@@ -132,7 +132,8 @@ export async function prepareExecutionContext(
 
   if (input.runLocation === "this_mac") {
     const gitContext = await getWorkspaceGitContext(sourceWorkspaceRoot, runner);
-    if (gitContext.status === "not_repository") {
+    // A local folder needs no Git executable unless the caller requested a branch.
+    if (gitContext.status === "not_repository" || (gitContext.status === "git_not_found" && !input.branch?.trim())) {
       return {
         ok: true,
         workspaceId: input.workspaceId,
@@ -420,7 +421,7 @@ async function runGit(runner: GitRunner, args: string[], cwd: string, env?: Reco
 }
 
 function isGitMissing(result: GitRunResult): boolean {
-  return Boolean(result.startError && /ENOENT|not found|spawn git/i.test(result.startError.message));
+  return result.startError?.code === "ENOENT";
 }
 
 function sanitizeGitError(result: GitRunResult): string {

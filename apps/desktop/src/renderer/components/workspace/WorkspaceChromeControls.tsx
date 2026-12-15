@@ -251,7 +251,9 @@ export function WorkspaceChromeControls({
             <button type="button" className={ROW_CLASS} onClick={() => { onOpenReview(); setEnvironmentOpen(false); }}>
               <GitCommitHorizontal size={15} aria-hidden="true" />
               <span className="min-w-0 flex-1">变更</span>
-              {reviewSummary?.status === "loading" ? <LoaderCircle size={13} className="animate-spin text-text-faint" aria-hidden="true" /> : hasChanges ? (
+              {environment?.git.available === false ? (
+                <span className="text-act-xs text-text-faint">本机没有可用的 Git</span>
+              ) : loadingEnvironment || reviewSummary?.status === "loading" ? <LoaderCircle size={13} className="animate-spin text-text-faint" aria-hidden="true" /> : hasChanges ? (
                 <span className="flex items-center gap-1 font-medium">
                   <span className="text-success">+{reviewSummary?.additions ?? 0}</span>
                   <span className="text-danger">-{reviewSummary?.deletions ?? 0}</span>
@@ -262,51 +264,55 @@ export function WorkspaceChromeControls({
               <Laptop size={15} aria-hidden="true" />
               <span className="min-w-0 flex-1">{environment?.locationKind === "worktree" ? "工作树" : "本机"}</span>
             </div>
-            {environment?.git.branch ? (
-              <Popover open={branchMenuOpen} onOpenChange={setBranchMenuOpen}>
-                <PopoverTrigger asChild>
-                  <button type="button" className={ROW_CLASS} title={environment.git.branch} aria-haspopup="menu">
+            {environment?.git.available && (
+              <>
+                {environment.git.branch ? (
+                  <Popover open={branchMenuOpen} onOpenChange={setBranchMenuOpen}>
+                    <PopoverTrigger asChild>
+                      <button type="button" className={ROW_CLASS} title={environment.git.branch} aria-haspopup="menu">
+                        <GitBranch size={15} aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{environment.git.branch}</span>
+                        <ChevronDown size={13} className="text-text-faint" aria-hidden="true" />
+                      </button>
+                    </PopoverTrigger>
+                    <BranchMenu
+                      branches={environment.git.branches ?? [{ name: environment.git.branch, current: true }]}
+                      busy={busy}
+                      onSelect={(branchName) => void switchBranch(branchName)}
+                      onCreate={() => {
+                        setBranchMenuOpen(false);
+                        setDialog({ kind: "branch" });
+                      }}
+                    />
+                  </Popover>
+                ) : (
+                  <button
+                    type="button"
+                    className={ROW_CLASS}
+                    disabled={busy}
+                    onClick={() => {
+                      if (!environment.git.repository) {
+                        setFeedback({ tone: "neutral", message: "当前目录不是 Git 仓库。" });
+                        return;
+                      }
+                      setDialog({ kind: "branch" });
+                    }}
+                  >
                     <GitBranch size={15} aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">{environment.git.branch}</span>
-                    <ChevronDown size={13} className="text-text-faint" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">创建分支</span>
                   </button>
-                </PopoverTrigger>
-                <BranchMenu
-                  branches={environment.git.branches ?? [{ name: environment.git.branch, current: true }]}
-                  busy={busy}
-                  onSelect={(branchName) => void switchBranch(branchName)}
-                  onCreate={() => {
-                    setBranchMenuOpen(false);
-                    setDialog({ kind: "branch" });
-                  }}
-                />
-              </Popover>
-            ) : (
-              <button
-                type="button"
-                className={ROW_CLASS}
-                disabled={busy}
-                onClick={() => {
-                  if (environment && !environment.git.repository) {
-                    setFeedback({ tone: "neutral", message: "当前目录不是 Git 仓库。" });
-                    return;
-                  }
-                  setDialog({ kind: "branch" });
-                }}
-              >
-                <GitBranch size={15} aria-hidden="true" />
-                <span className="min-w-0 flex-1">创建分支</span>
-              </button>
+                )}
+                <button
+                  type="button"
+                  className={ROW_CLASS}
+                  disabled={!canOpenGitPanel}
+                  onClick={() => setDialog({ kind: "git" })}
+                >
+                  <GitPullRequestArrow size={15} aria-hidden="true" />
+                  <span className="min-w-0 flex-1">提交或推送</span>
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              className={ROW_CLASS}
-              disabled={!canOpenGitPanel}
-              onClick={() => setDialog({ kind: "git" })}
-            >
-              <GitPullRequestArrow size={15} aria-hidden="true" />
-              <span className="min-w-0 flex-1">提交或推送</span>
-            </button>
           </section>
 
           <div className="h-px bg-line" />

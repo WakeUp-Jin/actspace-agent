@@ -253,6 +253,28 @@ describe("WorkspaceChromeControls", () => {
     expect(within(menu).getByRole("menuitem", { name: "创建并切换到新分支…" })).toBeInTheDocument();
   });
 
+  it("distinguishes a missing Git executable from a clean repository", async () => {
+    const bridge = installBridge({
+      "workspaces.getEnvironment": vi.fn(async () => ({
+        ...environment,
+        locationKind: "this_mac" as const,
+        git: { ...environment.git, available: false, repository: false, branch: undefined, branches: [], hasHead: false },
+      })),
+    });
+    const user = userEvent.setup();
+    const onOpenReview = vi.fn();
+    renderControls({ reviewSummary: null, onOpenReview });
+    await user.click(screen.getByRole("button", { name: "查看工作区环境" }));
+    const changes = await screen.findByRole("button", { name: /变更.*本机没有可用的 Git/ });
+    expect(screen.queryByText("无变更")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建分支" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "提交或推送" })).not.toBeInTheDocument();
+    expect(screen.getByText("本机")).toBeInTheDocument();
+    await user.click(changes);
+    expect(onOpenReview).toHaveBeenCalledOnce();
+    expect(bridge["workspaces.createBranch"]).not.toHaveBeenCalled();
+  });
+
   it("creates a branch from detached HEAD", async () => {
     const bridge = installBridge({
       "workspaces.getEnvironment": vi.fn(async () => ({

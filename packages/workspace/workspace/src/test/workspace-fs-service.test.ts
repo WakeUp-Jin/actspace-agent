@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, type TestContext } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,6 +16,19 @@ import type { GitRunner } from "../git/run-git.js";
 import type { AppDataRoots } from "../app-paths.js";
 
 const created: string[] = [];
+
+// Windows can create directory junctions without the optional file symlink privilege.
+// Keep file links in separate tests so an unavailable privilege never skips a directory check.
+async function fileSymlink(context: TestContext, target: string, path: string) {
+  try {
+    await symlink(target, path, "file");
+  } catch (error) {
+    if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+      context.skip("Windows did not allow creation of a file symlink");
+    }
+    throw error;
+  }
+}
 
 afterEach(async () => {
   await Promise.all(created.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -82,13 +95,21 @@ describe("listWorkspaceMarkdownFiles", () => {
     await put(workspaceRoot, ".hidden/h.md");
     await put(workspaceRoot, "dist/out.md");
     await put(workspaceRoot, "code.ts", "export {}");
-    await symlink(outside, join(workspaceRoot, "link-dir"));
-    await symlink(join(outside, "secret.md"), join(workspaceRoot, "link.md"));
+    await symlink(outside, join(workspaceRoot, "link-dir"), "junction");
     // 没有可用的 git 时同样走遍历。
     const noGit: GitRunner = async () => ({ stdout: "", stderr: "", exitCode: null, timedOut: false, truncated: false, startError: { code: "ENOENT", message: "git missing" } });
 
     expect(await listWorkspaceMarkdownFiles(workspaceRoot, { runGit: noGit })).toEqual({ ok: true, source: "walk", truncated: false, files: ["a.md", "b/two.md"] });
     expect(await listWorkspaceMarkdownFiles(workspaceRoot, { runGit: notRepo })).toEqual({ ok: true, source: "walk", truncated: false, files: ["a.md", "b/two.md"] });
+  });
+
+  it("excludes file symlinks when walking Markdown files", async context => {
+    const { workspaceRoot } = await makeWorkspace();
+    const outside = await mkdtemp(join(tmpdir(), "actspace-fs-outside-"));
+    created.push(outside);
+    await put(outside, "secret.md");
+    await fileSymlink(context, join(outside, "secret.md"), join(workspaceRoot, "link.md"));
+    expect(await listWorkspaceMarkdownFiles(workspaceRoot, { runGit: notRepo })).toMatchObject({ ok: true, source: "walk", files: [] });
   });
 
   it("excludes git-tracked markdown files that were deleted on disk", async () => {
@@ -220,29 +241,37 @@ describe("writeWorkspaceMarkdownFile", () => {
     expect((await readdir(workspaceRoot)).sort()).toEqual(["code.ts", "dir.md"]);
   });
 
-  it("rejects traversal, symlinks that leave the root, and markdown symlinks to non-markdown targets", async () => {
+  it("rejects traversal and directory links that leave the root", async () => {
+    const { workspaceRoot } = await makeWorkspace();
+    const outside = await mkdtemp(join(tmpdir(), "actspace-fs-outside-"));
+    created.push(outside);
+    await put(outside, "secret.md", "secret");
+    await symlink(outside, join(workspaceRoot, "escape"), "junction");
+
+    expect(await writeWorkspaceMarkdownFile({ workspaceRoot, relativePath: "../x.md", content: "y" })).toEqual({ ok: false, error: "escapes_root" });
+    expect(await writeWorkspaceMarkdownFile({ workspaceRoot, relativePath: "escape/secret.md", content: "y" })).toEqual({ ok: false, error: "escapes_root" });
+    expect(await writeWorkspaceMarkdownFile({ workspaceRoot: "relative", relativePath: "a.md", content: "y" })).toEqual({ ok: false, error: "escapes_root" });
+    expect(await readFile(join(outside, "secret.md"), "utf8")).toBe("secret");
+  });
+
+  it("rejects file symlinks to external or non-markdown targets", async context => {
     const { workspaceRoot } = await makeWorkspace();
     const outside = await mkdtemp(join(tmpdir(), "actspace-fs-outside-"));
     created.push(outside);
     await put(outside, "secret.md", "secret");
     await put(workspaceRoot, "plain.txt", "plain");
-    await symlink(outside, join(workspaceRoot, "escape"));
-    await symlink(join(outside, "secret.md"), join(workspaceRoot, "link.md"));
-    await symlink(join(workspaceRoot, "plain.txt"), join(workspaceRoot, "to-text.md"));
-
-    expect(await writeWorkspaceMarkdownFile({ workspaceRoot, relativePath: "../x.md", content: "y" })).toEqual({ ok: false, error: "escapes_root" });
-    expect(await writeWorkspaceMarkdownFile({ workspaceRoot, relativePath: "escape/secret.md", content: "y" })).toEqual({ ok: false, error: "escapes_root" });
+    await fileSymlink(context, join(outside, "secret.md"), join(workspaceRoot, "link.md"));
+    await fileSymlink(context, join(workspaceRoot, "plain.txt"), join(workspaceRoot, "to-text.md"));
     expect(await writeWorkspaceMarkdownFile({ workspaceRoot, relativePath: "link.md", content: "y" })).toEqual({ ok: false, error: "escapes_root" });
     expect(await writeWorkspaceMarkdownFile({ workspaceRoot, relativePath: "to-text.md", content: "y" })).toEqual({ ok: false, error: "not_markdown" });
-    expect(await writeWorkspaceMarkdownFile({ workspaceRoot: "relative", relativePath: "a.md", content: "y" })).toEqual({ ok: false, error: "escapes_root" });
     expect(await readFile(join(outside, "secret.md"), "utf8")).toBe("secret");
     expect(await readFile(join(workspaceRoot, "plain.txt"), "utf8")).toBe("plain");
   });
 
-  it("follows a symlink that stays inside the root and keeps the link", async () => {
+  it("follows a symlink that stays inside the root and keeps the link", async context => {
     const { workspaceRoot } = await makeWorkspace();
     await put(workspaceRoot, "real.md", "old");
-    await symlink(join(workspaceRoot, "real.md"), join(workspaceRoot, "alias.md"));
+    await fileSymlink(context, join(workspaceRoot, "real.md"), join(workspaceRoot, "alias.md"));
     expect(await writeWorkspaceMarkdownFile({ workspaceRoot, relativePath: "alias.md", content: "new" })).toMatchObject({ ok: true });
     expect(await readFile(join(workspaceRoot, "real.md"), "utf8")).toBe("new");
   });
@@ -364,13 +393,11 @@ describe("workspace root containment", () => {
     await writeFile(join(outside, "secret.txt"), "secret", "utf8");
     await mkdir(join(roots.dataRoot, "docs"));
     await writeFile(join(roots.dataRoot, "docs", "a.md"), "# a", "utf8");
-    await symlink(outside, join(roots.dataRoot, "escape"));
-    await symlink(join(outside, "secret.txt"), join(roots.dataRoot, "secret-link.txt"));
-    await symlink(join(roots.dataRoot, "docs"), join(roots.dataRoot, "docs-link"));
+    await symlink(outside, join(roots.dataRoot, "escape"), "junction");
+    await symlink(join(roots.dataRoot, "docs"), join(roots.dataRoot, "docs-link"), "junction");
 
     expect((await readWorkspaceFile({ relativePath: "escape/secret.txt" }, roots)).error).toBe("escapes_root");
-    expect((await readWorkspaceFile({ relativePath: "secret-link.txt" }, roots)).error).toBe("escapes_root");
-    expect((await statWorkspaceFile({ relativePath: "secret-link.txt" }, roots)).error).toBe("escapes_root");
+    expect((await statWorkspaceFile({ relativePath: "escape/secret.txt" }, roots)).error).toBe("escapes_root");
     // 不存在的目标也要按 symlink 解析后的位置判断，否则 escapes_root / not_found 的区别会泄露 root 外的文件是否存在。
     expect((await statWorkspaceFile({ relativePath: "escape/missing.txt" }, roots)).error).toBe("escapes_root");
     expect((await statWorkspaceFile({ relativePath: "docs/missing.txt" }, roots)).error).toBe("not_found");
@@ -379,6 +406,16 @@ describe("workspace root containment", () => {
     expect(inside.error).toBeUndefined();
     expect(inside.relativePath).toBe("docs-link/a.md");
     expect(inside.content).toBe("# a");
+  });
+
+  it("rejects reads and stats through an external file symlink", async context => {
+    const roots = await makeWorkspace();
+    const outside = await mkdtemp(join(tmpdir(), "actspace-fs-outside-"));
+    created.push(outside);
+    await writeFile(join(outside, "secret.txt"), "secret", "utf8");
+    await fileSymlink(context, join(outside, "secret.txt"), join(roots.dataRoot, "secret-link.txt"));
+    expect((await readWorkspaceFile({ relativePath: "secret-link.txt" }, roots)).error).toBe("escapes_root");
+    expect((await statWorkspaceFile({ relativePath: "secret-link.txt" }, roots)).error).toBe("escapes_root");
   });
 
   it("does not treat names starting with .. as escaping the root", async () => {

@@ -107,6 +107,29 @@ describe("workspace Git context service", () => {
     expect(await getWorkspaceGitContext(roots.workspaceRoot, outside)).toMatchObject({ status: "not_repository", branches: [] });
   });
 
+  it("allows a local session without Git but requires Git for an explicit branch or worktree", async () => {
+    const roots = await createRoots();
+    const runner: GitRunner = async () => ({ stdout: "", stderr: "", exitCode: null, timedOut: false, truncated: false, startError: { code: "ENOENT", message: "spawn git ENOENT" } });
+    const input = { runLocation: "this_mac" as const, workspaceId: "local", sourceWorkspaceRoot: roots.workspaceRoot };
+    expect(await prepareExecutionContext(input, roots, { runner })).toEqual({
+      ok: true, workspaceId: input.workspaceId, workspaceRoot: roots.workspaceRoot,
+    });
+    for (const request of [{ ...input, branch: "feature" }, { ...input, runLocation: "worktree" as const }]) {
+      expect(await prepareExecutionContext(request, roots, { runner })).toMatchObject({ ok: false, code: "git_not_found" });
+    }
+  });
+
+  it("keeps other Git errors visible while preparing a local session", async () => {
+    const roots = await createRoots();
+    const runner: GitRunner = async () => ({ stdout: "", stderr: "permission denied", exitCode: 128, timedOut: false, truncated: false });
+    const result = await prepareExecutionContext({ runLocation: "this_mac", sourceWorkspaceRoot: roots.workspaceRoot }, roots, { runner });
+    expect(result).toMatchObject({ ok: false, code: "command_failed" });
+    const denied: GitRunner = async () => ({ stdout: "", stderr: "", exitCode: null, timedOut: false, truncated: false, startError: { code: "EACCES", message: "spawn git EACCES" } });
+    expect(await getWorkspaceGitContext(roots.workspaceRoot, denied)).toMatchObject({ status: "failed" });
+    expect(await prepareExecutionContext({ runLocation: "this_mac", sourceWorkspaceRoot: roots.workspaceRoot }, roots, { runner: denied }))
+      .toMatchObject({ ok: false, code: "command_failed" });
+  });
+
   it("lists local branches and marks the current checkout", async () => {
     if (!gitAvailable) return;
     const roots = await createRoots();

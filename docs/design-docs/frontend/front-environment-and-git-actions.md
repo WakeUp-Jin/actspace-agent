@@ -17,7 +17,7 @@ Environment 是聊天态顶栏里的本地工作区控制面（`components/works
 
 popover 宽 304px，每次打开刷新环境状态，workspace 变化时清空旧状态；行高约 32px，图标 14–16px，分组用分隔线，不堆大卡片。顺序为：
 
-1. **变更**：当前 workspace 相对 `HEAD` 的 staged、unstaged、untracked 全部变更，行尾 `+N -M`（additions 用 success、deletions 用 danger），无变更显示「无变更」，加载中是 spinner。点击创建或聚焦当前 workspace 的右侧 Review Tab，不在 popover 内重复渲染 diff；Review 返回 partial 或 warning 时仍展示可用统计。
+1. **变更**：当前 workspace 相对 `HEAD` 的 staged、unstaged、untracked 全部变更，行尾 `+N -M`（additions 用 success、deletions 用 danger），无变更显示「无变更」，加载中是 spinner。点击创建或聚焦当前 workspace 的右侧 Review Tab，不在 popover 内重复渲染 diff；Review 返回 partial 或 warning 时仍展示可用统计。工作区确认 Git 不可用时，在「变更」行显示「本机没有可用的 Git」，保留进入审查面板的按钮，隐藏分支及提交推送入口。
 2. **本机 / 工作树**：`git rev-parse --git-dir` 与 `--git-common-dir` 指向不同目录时显示「工作树」，否则「本机」（非 Git 目录也是「本机」）；只展示环境类型，完整路径放 `title` / 次级可访问文本，避免同名目录歧义。
 3. **分支**：有 symbolic branch 时显示真实短名称并可打开分支菜单；无分支（detached HEAD 或尚未初始化）时显示「创建分支」。非 Git 目录点击只提示「当前目录不是 Git 仓库。」，不隐式 `git init`。
 4. **提交或推送**：仅在 Git repository 中可用，直接打开统一 Git 面板。

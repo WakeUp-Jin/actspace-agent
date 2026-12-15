@@ -203,6 +203,25 @@ async function checkApprovedExecution(root, home, sandbox, shell) {
 }
 
 if (win) {
+  test("native: a local session can start on Windows without Git on PATH", async t => {
+    const { cwd } = await fixture(t);
+    const entry = join(dirname(runtime.resolve("@actspace/workspace")), "workspace-git-context-service.js");
+    const { getWorkspaceGitContext, prepareExecutionContext } = await import(pathToFileURL(entry).href);
+    const previous = process.env.PATH;
+    try {
+      process.env.PATH = cwd;
+      assert.equal((await getWorkspaceGitContext(cwd)).status, "git_not_found");
+      const local = { sourceWorkspaceRoot: cwd, workspaceId: "local", runLocation: "this_mac" };
+      assert.deepEqual(await prepareExecutionContext(local, { workspaceRoot: cwd }), {
+        ok: true, workspaceId: "local", workspaceRoot: cwd,
+      });
+      assert.equal((await prepareExecutionContext({ ...local, branch: "example" }, { workspaceRoot: cwd })).code, "git_not_found");
+    } finally {
+      if (previous === undefined) delete process.env.PATH;
+      else process.env.PATH = previous;
+    }
+  });
+
   test("native: packaged Harness registers the PowerShell tool and starts the actual AppContainer plugin", async t => {
     const windowsSandboxPath = resolve(archive ? desktop : "dist", "sandbox-components/win32-x64/wxc-exec.exe");
     if (!archive && !process.env.CI && process.env.ACTSPACE_TEST_APPCONTAINER !== "1" &&
@@ -214,13 +233,20 @@ if (win) {
     const { CordisContextClass } = await load("cordis-adapter");
     const { createNodeSandboxHostPort, SANDBOX_HOST_PORT_ID } = await load("sandbox");
     const { ToolRuntime, PROCESS_HOST_PORT_ID } = await load("tool-runtime");
+    const pythonRoot = archive && join(desktop, "runtime/python");
+    const hostPorts = archive && createRequire(cli)("@actspace/agent-host/node-ports");
     const harness = join(dirname(runtime.resolve("@actspace/runtime")), "default-harness");
     const ctx = new CordisContextClass();
     const tools = new ToolRuntime();
     ctx.provide("tools.runtime", tools);
     ctx.provide("actspace.host.session", { dataRoot: home });
     ctx.provide(PROCESS_HOST_PORT_ID, { workspaceRoot, tmpRoot: join(home, "tmp") });
-    ctx.provide(SANDBOX_HOST_PORT_ID, createNodeSandboxHostPort({ windowsSandboxPath, dataRoot: home }));
+    const sandboxHost = hostPorts
+      ? hostPorts.createNodeSandboxHostServices({
+        windowsSandboxPath, dataRoot: home, python: hostPorts.resolveNodeHostPython({ ACTSPACE_PYTHON_RUNTIME: pythonRoot }, undefined, home),
+      })[SANDBOX_HOST_PORT_ID]
+      : createNodeSandboxHostPort({ windowsSandboxPath, dataRoot: home });
+    ctx.provide(SANDBOX_HOST_PORT_ID, sandboxHost);
     try {
       // Load the bundled files that a real session uses. Exercise this backend even on MXC hosts.
       for (const entry of ["sandbox", "sandbox-appcontainer", "plugins/pwsh-tools/plugin"]) {
@@ -240,6 +266,25 @@ if (win) {
       assert.equal(result.status, "completed", result.summary);
       assert.match(result.modelOutput[0].text, /插件隔离成功/);
       assert.equal(result.detail.find(item => item.label === "environment").value.sandboxed, true);
+      if (pythonRoot) {
+        await writeFile(join(workspaceRoot, "报告 测试.py"), [
+          "from pathlib import Path",
+          "import openpyxl, pypdf, sys",
+          "print('staged=' + sys.executable)",
+          "Path('报告.txt').write_text('隔离成功', encoding='utf-8')",
+        ].join("\n"));
+        const script = { command: "actspace-python '.\\报告 测试.py'", intent: "verify bundled Python under AppContainer" };
+        const resources = await tool.permission.extractResources(script, context);
+        assert.equal(resources[0]?.noSandbox, false);
+        assert.equal((await tool.permission.evaluate(script, resources, context)).kind, "ask");
+        const execution = await tool.executor.execute(script, {
+          sessionId: "test", callId: "python", workspaceRoot, signal: new AbortController().signal, admittedResources: resources,
+        });
+        assert.equal(execution.status, "completed", execution.summary);
+        assert.equal(execution.detail.find(item => item.label === "environment").value.sandboxed, true);
+        assert.match(execution.modelOutput[0].text, /staged=.*actspace-appcontainer-.*python\.exe/i);
+        assert.equal(await readFile(join(workspaceRoot, "报告.txt"), "utf8"), "隔离成功");
+      }
     } finally { await ctx.fiber.dispose(); }
     assert.equal(tools.registry.listDefinitions().length, 0);
   });
