@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpawnOptions } from "node:child_process";
 import { chmod, mkdir, mkdtemp, open, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { createHash } from "node:crypto";
@@ -7,9 +8,37 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserBridgeService } from "../browser-bridge-service.js";
 
+// The synthetic abb scripts run as separate processes. Windows cannot launch a Node shebang directly.
+vi.mock("node:child_process", async (load) => {
+  const child = await load<typeof import("node:child_process")>();
+  if (process.platform !== "win32") return child;
+  return {
+    ...child,
+    spawn: (file: string, args: string[], options: SpawnOptions) =>
+      /[\\/]abb\.exe(?:\.tmp-[\w-]+\.exe)?$/.test(file)
+        ? child.spawn(process.execPath, [file, ...args], options)
+        : child.spawn(file, args, options),
+  };
+});
+
+function abbScript(body: string) {
+  return `#!/usr/bin/env node
+const fs = require("node:fs");
+const action = process.argv[2];
+${body}
+`;
+}
+
 describe("BrowserBridgeService", () => {
   const tempDirs: string[] = [];
   const servers: Server[] = [];
+
+  beforeEach(async () => {
+    const root = await mkdtemp(join(tmpdir(), "browser-support-"));
+    tempDirs.push(root);
+    vi.stubEnv("ABB_SUPPORT_DIR", join(root, "Application Support", "AgentBrowserBridge"));
+    vi.stubEnv("ABB_SOCKET", undefined);
+  });
 
   afterEach(async () => {
     await Promise.all(servers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
@@ -17,7 +46,7 @@ describe("BrowserBridgeService", () => {
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  it("binds the verified instance, persists disconnect and ignores another Chrome profile", async () => {
+  it.skipIf(process.platform === "win32")("binds the verified POSIX socket, persists disconnect and ignores another Chrome profile", async () => {
     const root = await mkdtemp("/tmp/actspace-bc-");
     tempDirs.push(root);
     const support = join(root, "support");
@@ -103,7 +132,7 @@ describe("BrowserBridgeService", () => {
   });
 
   it("rejects a corrupted bundled binary before replacing installed files", async () => {
-    const root = await mkdtemp("/tmp/actspace-package-");
+    const root = await mkdtemp(join(tmpdir(), "actspace-package-"));
     tempDirs.push(root);
     const bundle = join(root, "bundle");
     await mkdir(join(bundle, "bin"), { recursive: true });
@@ -118,21 +147,25 @@ describe("BrowserBridgeService", () => {
   });
 
   it("restores the previous host and extension when native host registration fails", async () => {
-    const root = await mkdtemp("/tmp/actspace-rollback-");
+    const root = await mkdtemp(join(tmpdir(), "actspace-rollback-"));
     tempDirs.push(root);
     vi.stubEnv("ABB_CHROME_MANIFEST_PATH", join(root, "chrome-host.json"));
     const bundle = join(root, "bundle");
     const dataRoot = join(root, "data");
     await mkdir(join(bundle, "bin"), { recursive: true });
     await mkdir(join(bundle, "extension", "src"), { recursive: true });
-    const previous = "#!/bin/sh\necho 'Agent Browser Bridge previous'\n";
-    const replacement = "#!/bin/sh\nif [ \"$1\" = install-native-host ]; then exit 1; fi\necho 'Agent Browser Bridge replacement'\n";
+    const previous = abbScript('console.log("Agent Browser Bridge previous")');
+    const replacement = abbScript(`
+      if (action === "install-native-host") { console.error("fixture registration failed"); process.exit(1); }
+      console.log("Agent Browser Bridge replacement");
+    `);
     const extensionManifest = await readFile(join(process.cwd(), "../../../browser-bridge/apps/chrome-extension/manifest.json"), "utf8");
     const background = "// browser fixture\n";
     await writeFile(join(bundle, "bin", "abb"), replacement);
     await writeFile(join(bundle, "extension", "manifest.json"), extensionManifest);
     await writeFile(join(bundle, "extension", "src", "background.js"), background);
     await writeFile(join(bundle, "manifest.json"), JSON.stringify({ schemaVersion: 1, platform: process.platform, arch: process.arch,
+      hostVersion: "0.1.0-dev", extensionVersion: JSON.parse(extensionManifest).version, protocolVersion: "0.2.0",
       files: Object.fromEntries(Object.entries({ "bin/abb": replacement, "extension/manifest.json": extensionManifest, "extension/src/background.js": background })
         .map(([path, content]) => [path, createHash("sha256").update(content).digest("hex")])) }));
     const service = new BrowserBridgeService({ dataRoot, bundledRoot: bundle });
@@ -140,7 +173,7 @@ describe("BrowserBridgeService", () => {
     await mkdir(service.extensionDir, { recursive: true });
     await writeFile(service.binPath, previous, { mode: 0o755 });
     await writeFile(join(service.extensionDir, "manifest.json"), '{"version":"0.2.1"}');
-    expect((await service.installBundled()).ok).toBe(false);
+    expect(await service.installBundled()).toMatchObject({ ok: false, error: expect.stringContaining("fixture registration failed") });
     expect(await readFile(service.binPath, "utf8")).toBe(previous);
     expect(await readFile(join(service.extensionDir, "manifest.json"), "utf8")).toBe('{"version":"0.2.1"}');
   });
@@ -150,7 +183,7 @@ describe("BrowserBridgeService", () => {
     const sourceRoot = await mkdtemp(join(tmpdir(), "actspace-browser-bridge-source-"));
     tempDirs.push(dataRoot, sourceRoot);
     const sourceAbb = join(sourceRoot, "abb");
-    await writeFile(sourceAbb, "#!/bin/sh\necho 'Agent Browser Bridge test help'\n", "utf8");
+    await writeFile(sourceAbb, abbScript('console.log("Agent Browser Bridge test help")'), "utf8");
     await chmod(sourceAbb, 0o755);
 
     const service = new BrowserBridgeService({ dataRoot });
@@ -166,14 +199,14 @@ describe("BrowserBridgeService", () => {
     expect(service.socketPath).toContain(join("Application Support", "AgentBrowserBridge", "agent-browser-bridge.sock"));
   });
 
-  it("atomically replaces abb without mutating an already-open executable inode", async () => {
+  it("preserves the open abb and replaces it atomically once permitted", async () => {
     const dataRoot = await mkdtemp(join(tmpdir(), "actspace-browser-bridge-data-"));
     const sourceRoot = await mkdtemp(join(tmpdir(), "actspace-browser-bridge-source-"));
     tempDirs.push(dataRoot, sourceRoot);
     const oldSource = join(sourceRoot, "abb-old");
     const newSource = join(sourceRoot, "abb-new");
-    const oldScript = "#!/bin/sh\necho 'Agent Browser Bridge old help'\n";
-    const newScript = "#!/bin/sh\necho 'Agent Browser Bridge new help'\n";
+    const oldScript = abbScript('console.log("Agent Browser Bridge old help")');
+    const newScript = abbScript('console.log("Agent Browser Bridge new help")');
     await writeFile(oldSource, oldScript, "utf8");
     await writeFile(newSource, newScript, "utf8");
     await chmod(oldSource, 0o755);
@@ -184,13 +217,23 @@ describe("BrowserBridgeService", () => {
     const before = await stat(service.binPath);
     const openOldBinary = await open(service.binPath, "r");
 
-    expect((await service.installFromFile(newSource)).ok).toBe(true);
-    const after = await stat(service.binPath);
-    const oldContent = await openOldBinary.readFile({ encoding: "utf8" });
-    await openOldBinary.close();
-
-    expect(after.ino).not.toBe(before.ino);
-    expect(oldContent).toBe(oldScript);
+    let locked = false;
+    try {
+      const replacement = await service.installFromFile(newSource);
+      if (process.platform === "win32" && !replacement.ok) {
+        // NTFS may disallow replacement until the last reader releases the old binary.
+        expect(replacement.error).toMatch(/EBUSY|EPERM|EACCES/);
+        expect((await stat(service.binPath)).ino).toBe(before.ino);
+        locked = true;
+      } else {
+        expect(replacement.ok).toBe(true);
+      }
+      expect(await openOldBinary.readFile({ encoding: "utf8" })).toBe(oldScript);
+    } finally {
+      await openOldBinary.close();
+    }
+    if (locked) expect((await service.installFromFile(newSource)).ok).toBe(true);
+    expect((await stat(service.binPath)).ino).not.toBe(before.ino);
     expect(await readFile(service.binPath, "utf8")).toBe(newScript);
   });
 
@@ -200,9 +243,9 @@ describe("BrowserBridgeService", () => {
     tempDirs.push(dataRoot, sourceRoot);
     const validSource = join(sourceRoot, "abb-valid");
     const invalidSource = join(sourceRoot, "abb-invalid");
-    const validScript = "#!/bin/sh\necho 'Agent Browser Bridge valid help'\n";
+    const validScript = abbScript('console.log("Agent Browser Bridge valid help")');
     await writeFile(validSource, validScript, "utf8");
-    await writeFile(invalidSource, "#!/bin/sh\necho 'not abb'\n", "utf8");
+    await writeFile(invalidSource, abbScript('console.log("not abb")'), "utf8");
     await chmod(validSource, 0o755);
     await chmod(invalidSource, 0o755);
 
@@ -222,20 +265,12 @@ describe("BrowserBridgeService", () => {
     tempDirs.push(dataRoot, sourceRoot);
     const callsPath = join(sourceRoot, "calls.log");
     const sourceAbb = join(sourceRoot, "abb");
-    await writeFile(
-      sourceAbb,
-      [
-        "#!/bin/sh",
-        `echo "$1" >> "${callsPath}"`,
-        "case \"$1\" in",
-        "  help) echo 'Agent Browser Bridge test help' ;;",
-        "  doctor) sleep 0.05; echo '{\"summary\":\"ok\",\"checks\":[]}' ;;",
-        "  capabilities) echo '{\"phase\":\"test\"}' ;;",
-        "esac",
-        "",
-      ].join("\n"),
-      "utf8",
-    );
+    await writeFile(sourceAbb, abbScript(`
+      fs.appendFileSync(${JSON.stringify(callsPath)}, action + "\\n");
+      if (action === "help") console.log("Agent Browser Bridge test help");
+      if (action === "doctor") setTimeout(() => console.log('{"summary":"ok","checks":[]}'), 50);
+      if (action === "capabilities") console.log('{"phase":"test"}');
+    `));
     await chmod(sourceAbb, 0o755);
 
     const service = new BrowserBridgeService({ dataRoot });
@@ -250,6 +285,8 @@ describe("BrowserBridgeService", () => {
     const calls = (await readFile(callsPath, "utf8")).trim().split("\n");
 
     expect(first).toEqual(second);
+    expect(first.bridgeReady).toBe(false);
+    expect(service.isBrowserAllowed()).toBe(false);
     expect(calls).toEqual(["doctor", "capabilities"]);
   });
 
@@ -259,18 +296,12 @@ describe("BrowserBridgeService", () => {
     tempDirs.push(dataRoot, sourceRoot);
     const callsPath = join(sourceRoot, "calls.log");
     const sourceAbb = join(sourceRoot, "abb");
-    await writeFile(
-      sourceAbb,
-      [
-        "#!/bin/sh",
-        "if [ \"$1\" = help ]; then echo 'Agent Browser Bridge test help'; exit 0; fi",
-        `echo "$1" >> "${callsPath}"`,
-        "echo 'doctor failed' >&2",
-        "exit 1",
-        "",
-      ].join("\n"),
-      "utf8",
-    );
+    await writeFile(sourceAbb, abbScript(`
+      if (action === "help") { console.log("Agent Browser Bridge test help"); process.exit(0); }
+      fs.appendFileSync(${JSON.stringify(callsPath)}, action + "\\n");
+      console.error("doctor failed");
+      process.exit(1);
+    `));
     await chmod(sourceAbb, 0o755);
 
     const service = new BrowserBridgeService({ dataRoot, statusErrorRetryMs: 60_000 });
@@ -293,7 +324,7 @@ describe("BrowserBridgeService", () => {
     tempDirs.push(dataRoot, linkRoot);
     const repoRoot = await realpath(join(__dirname, "..", "..", "..", "..", ".."));
     const link = join(linkRoot, "repo");
-    await symlink(repoRoot, link);
+    await symlink(repoRoot, link, process.platform === "win32" ? "junction" : "dir");
     const service = new BrowserBridgeService({ dataRoot });
 
     expect(await service.buildAndInstall()).toMatchObject({ ok: false, error: expect.stringContaining("请先选择源码扩展目录") });
@@ -314,7 +345,10 @@ describe("BrowserBridgeService", () => {
     tempDirs.push(dataRoot, sourceRoot);
     const pidFile = join(sourceRoot, "help.pid");
     const source = join(sourceRoot, "abb-hang");
-    await writeFile(source, `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 30\n`, "utf8");
+    await writeFile(source, abbScript(`
+      fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+      setTimeout(() => {}, 30_000);
+    `));
     await chmod(source, 0o755);
 
     const service = new BrowserBridgeService({ dataRoot });

@@ -4,10 +4,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX socket ownership")
+	}
 	root, err := os.MkdirTemp("/tmp", "abb-i-")
 	if err != nil {
 		t.Fatal(err)
@@ -54,5 +58,26 @@ func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
 	}
 	if got := len(activeNativeHostInstances()); got != 2 {
 		t.Fatalf("malformed record admitted: %d", got)
+	}
+}
+
+func TestWindowsRejectsUnverifiableNativeHostInstance(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows ownership check")
+	}
+	t.Setenv("ABB_SUPPORT_DIR", t.TempDir())
+	socket, err := newNativeHostSocketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := publishNativeHostInstance(socket, "12345678-1234-1234-1234-123456789abc", "0.2.2", "0.2.0"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(nativeHostInstanceFile(socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ownedByCurrentUser(info) || len(activeNativeHostInstances()) != 0 {
+		t.Fatal("unverified Windows instance must not be trusted")
 	}
 }

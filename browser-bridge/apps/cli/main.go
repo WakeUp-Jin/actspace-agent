@@ -11,9 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	commandregistry "agent-browser-bridge/apps/cli/internal/commands"
@@ -1477,7 +1479,15 @@ func replaceBuiltBinaryAtomically(destination string, build func(tempPath string
 	if err := os.Chmod(tempPath, 0755); err != nil {
 		return err
 	}
-	if err := os.Rename(tempPath, destination); err != nil {
+	// Windows may keep a probe's executable mapped briefly after it exits.
+	// Only retry sharing violations and never remove the working binary.
+	const sharingViolation = syscall.Errno(32) // ERROR_SHARING_VIOLATION
+	err = os.Rename(tempPath, destination)
+	for attempt := 0; runtime.GOOS == "windows" && errors.Is(err, sharingViolation) && attempt < 5; attempt++ {
+		time.Sleep(40 * time.Millisecond << attempt)
+		err = os.Rename(tempPath, destination)
+	}
+	if err != nil {
 		return fmt.Errorf("replace native host binary atomically: %w", err)
 	}
 	return nil

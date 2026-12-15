@@ -31,10 +31,18 @@ export function createEngineDetector(): EngineDetector {
 export function detectEngine(engine: EngineId, opts: { env?: NodeJS.ProcessEnv } = {}): Promise<EngineAvailability> {
   return lookup(detectionKey(engine, opts).name, opts.env ?? process.env, opts.env !== undefined);
 }
+// A copied Windows environment is a plain object, without process.env's case-insensitive lookup.
+function searchVariable(env: NodeJS.ProcessEnv, name: "PATH" | "PATHEXT"): string | undefined {
+  if (process.platform !== "win32" || env[name] !== undefined) return env[name];
+  const key = Object.keys(env).find((key) => key.toUpperCase() === name);
+  return key === undefined ? undefined : env[key];
+}
 function detectionKey(engine: EngineId, opts: { env?: NodeJS.ProcessEnv }): { name: string; key: string } {
   const env = opts.env ?? process.env;
   const name = engine === "claude-code" ? "claude" : "codex";
-  return { name, key: [name, env.SHELL, env.PATH, env.PATHEXT, env.HOME, env.NVM_DIR, opts.env ? "injected" : "login"].join("\0") };
+  const path = searchVariable(env, "PATH");
+  const pathExt = searchVariable(env, "PATHEXT");
+  return { name, key: [name, env.SHELL, path, pathExt, env.HOME, env.NVM_DIR, opts.env ? "injected" : "login"].join("\0") };
 }
 async function executable(path: string): Promise<string | undefined> {
   try {
@@ -57,22 +65,22 @@ async function loginPath(env: NodeJS.ProcessEnv): Promise<string | undefined> {
   });
 }
 function version(command: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
-  return new Promise((resolveVersion) => {
+  return new Promise<string | undefined>((resolveVersion) => {
     execFile(
       command,
       ["--version"],
-      { env, timeout: 5000, encoding: "utf8", maxBuffer: 64 * 1024 },
+      { env, windowsHide: true, timeout: 5000, encoding: "utf8", maxBuffer: 64 * 1024 },
       (error, stdout, stderr) => {
         resolveVersion(error ? firstLine(stderr.trim() || stdout.trim() || error) : undefined);
       },
     );
-  });
+  }).catch(firstLine); // Synchronous spawn errors must not stop the search.
 }
 async function lookup(name: string, env: NodeJS.ProcessEnv, injected: boolean): Promise<EngineAvailability> {
   const path = !injected && process.platform !== "win32" ? await loginPath(env) : undefined;
   // Terminal PATH is also a fallback when a GUI login shell has a stale installation first.
-  const dirs = new Set([...(path ?? "").split(delimiter), ...(env.PATH ?? "").split(delimiter)].filter(Boolean));
-  const extensions = process.platform === "win32" ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";") : [""];
+  const dirs = new Set([...(path ?? "").split(delimiter), ...(searchVariable(env, "PATH") ?? "").split(delimiter)].filter(Boolean));
+  const extensions = process.platform === "win32" ? (searchVariable(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";") : [""];
   const seen = new Set<string>();
   let firstError: string | undefined;
   for (const dir of dirs) {
@@ -80,6 +88,10 @@ async function lookup(name: string, env: NodeJS.ProcessEnv, injected: boolean): 
       const command = await executable(resolve(dir, name + extension));
       if (!command || seen.has(command)) continue;
       seen.add(command);
+      if (process.platform === "win32" && /\.(cmd|bat)$/i.test(command)) {
+        firstError ??= `无法直接启动批处理脚本，请将 ${name}.exe 加入 PATH`;
+        continue;
+      }
       const error = await version(command, env);
       if (!error) return { available: true, command };
       firstError ??= error;

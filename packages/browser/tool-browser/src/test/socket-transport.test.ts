@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,8 +9,9 @@ describe("Browser socket lifetime", () => {
   const cleanups: Array<() => Promise<void>> = [];
   afterEach(async () => { await Promise.all(cleanups.splice(0).map((cleanup) => cleanup())); });
   async function fixture(onRequest: (request: { id: string; method: string; params: Record<string, unknown> }, reply: (body?: unknown, protocol?: string) => void) => void) {
-    const root = await mkdtemp("/tmp/browser-wire-");
-    const socketPath = join(root, "bridge.sock");
+    // Exercise Node's local stream transport without claiming the native host supports Windows pipes.
+    const root = process.platform === "win32" ? undefined : await mkdtemp("/tmp/browser-wire-");
+    const socketPath = root ? join(root, "bridge.sock") : `\\\\.\\pipe\\actspace-browser-${randomUUID()}`;
     const clients = new Set<Socket>();
     const server = createServer((client) => {
       clients.add(client);
@@ -33,7 +35,7 @@ describe("Browser socket lifetime", () => {
     cleanups.push(async () => {
       for (const client of clients) client.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      await rm(root, { recursive: true, force: true });
+      if (root) await rm(root, { recursive: true, force: true });
     });
     return new SocketBrowserBridgeTransport({ socketPath, sessionId: "session", turnId: "turn", timeoutMs: 300 });
   }

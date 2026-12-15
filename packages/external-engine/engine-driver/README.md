@@ -6,7 +6,8 @@
 
 公开入口导出 `createEngineDetector`、`detectEngine`、`codexCommandEnv`、`listModels`、`startEngine`、`claudeRecordPath`、`EngineStartError` 及相应类型。
 
-- `detectEngine` 默认读取登录 shell 的 PATH，并补上当前进程的 PATH；注入 `env` 时直接按所给 PATH 查找。候选依次执行 `--version`，每个最多 5 秒，跳过坏安装。`detectEngine` 每次都重新查；要缓存用 `createEngineDetector()`，每个检测器自己持有缓存（60 秒，最多 32 个环境，缓存不放在模块里，插件副本才不会各查各的）；全部候选失败时返回第一个错误的第一行。
+- `detectEngine` 默认在 macOS 和 Linux 读取登录 shell 的 PATH，并补上当前进程的 PATH。Windows 默认使用进程的 PATH。注入 `env` 时直接按所给 PATH 查找。候选依次执行 `--version`，每个最多 5 秒，跳过坏安装。`detectEngine` 每次都重新查；要缓存用 `createEngineDetector()`，每个检测器自己持有缓存（60 秒，最多 32 个环境，缓存不放在模块里，插件副本才不会各查各的）；全部候选失败时返回第一个错误的第一行。
+- Windows 上查找和缓存按大小写不敏感的 `PATH`、`PATHEXT` 工作。版本探测隐藏控制台窗口，跳过需要命令解释器的 `.cmd` 和 `.bat`，遇到启动失败继续尝试后续目录。请将可直接运行的 `codex.exe` 或 `claude.exe` 所在目录加入 PATH。
 - 非 Windows 平台的默认检测在 PATH 中找不到可用 Codex 时，继续检查 `NVM_DIR` 或 `~/.nvm` 的已安装 Node 版本。优先匹配数字形式的默认版本，同组从新到旧尝试。显式注入 `env` 时只查给定的 PATH。通过 NVM 回退找到的命令保留 bin 入口，`codexCommandEnv` 只给该子进程优先使用同目录的 Node，覆盖版本检测、登录检查和 app-server 启动。
 - `listModels` 临时启动 CLI 问一次就关：Claude 读 stream-json `initialize` 回包里的 `models`（跳过 `default`，名字取说明里「·」前那段），Codex 读 app-server 的 `model/list`；10 秒内失败返回空列表。
 - `startEngine` 在 15 秒内完成初始化；`command` 可指定假 CLI，`env` 合并在进程环境上。启动参数始终关闭用户钩子，不修改用户设置文件。

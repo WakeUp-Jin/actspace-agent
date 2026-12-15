@@ -4,4 +4,4 @@
 
 清空实例后等待扩展点击确认。显式选中和自动识别点击都会结束等待，套接字重连后沿用选中的实例。
 
-运行 `pnpm --filter @actspace/tool-browser test`，传输测试需要临时 Unix 套接字。
+运行 `pnpm --filter @actspace/tool-browser test`。传输测试在 macOS 和 Linux 使用临时 Unix 套接字，在 Windows 使用随机命名管道。安装、回滚和进程清理测试使用独立的 Node 模拟进程。真实 Chrome 连接仍需验证原生宿主登记和实例所有权，Windows 目前不支持基于 POSIX 所有权的实例选择。

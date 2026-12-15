@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -565,7 +566,7 @@ func TestReplaceBuiltBinaryAtomicallySwapsCompletedBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm()&0100 == 0 {
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0100 == 0 {
 		t.Fatalf("replacement is not executable: %v", info.Mode())
 	}
 	temps, err := filepath.Glob(filepath.Join(dir, ".abb-native-host-bin.tmp-*"))
@@ -574,6 +575,36 @@ func TestReplaceBuiltBinaryAtomicallySwapsCompletedBinary(t *testing.T) {
 	}
 	if len(temps) != 0 {
 		t.Fatalf("temporary binaries were not cleaned up: %v", temps)
+	}
+}
+
+func TestReplaceBuiltBinaryWaitsForWindowsProbeHandle(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows file sharing semantics")
+	}
+	destination := filepath.Join(t.TempDir(), "host.exe")
+	err := replaceBuiltBinaryAtomically(destination, func(path string) error {
+		if err := os.WriteFile(path, []byte("probed"), 0600); err != nil {
+			return err
+		}
+		handle, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		released := make(chan error, 1)
+		time.AfterFunc(70*time.Millisecond, func() { released <- handle.Close() })
+		t.Cleanup(func() {
+			if err := <-released; err != nil {
+				t.Error(err)
+			}
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("transient probe handle prevented replacement: %v", err)
+	}
+	if data, err := os.ReadFile(destination); err != nil || string(data) != "probed" {
+		t.Fatalf("replacement = %q, %v", data, err)
 	}
 }
 
@@ -597,6 +628,10 @@ func TestTabsWithoutSocketReturnsUnavailableInsteadOfStub(t *testing.T) {
 
 func TestDefaultSocketPathUsesStableSupportDir(t *testing.T) {
 	t.Setenv("ABB_SOCKET", "")
+	t.Setenv("ABB_SUPPORT_DIR", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	socketPath := defaultSocketPath()
 

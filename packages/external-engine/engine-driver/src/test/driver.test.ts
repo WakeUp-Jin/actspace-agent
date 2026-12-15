@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm, symlink, chmod, writeFile, realpath } from "node:fs/promises";
+import { fixtureCommand, installFixture } from "./fixtures/cli.js";
+import { mkdtemp, readFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   claudeRecordPath,
@@ -24,7 +24,6 @@ vi.mock("../process.js", async (importOriginal) => {
       actual.withTimeout(work, ms === 10_000 ? 300 : ms === 15_000 ? 600 : ms, message),
   };
 });
-const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const processes: EngineProcess[] = [];
 const dirs: string[] = [];
 afterEach(async () => {
@@ -42,7 +41,7 @@ async function start(engine: EngineId, scenario = "basic", extra: Partial<Engine
   const p = await startEngine(engine, {
     cwd,
     permission: "ask",
-    command: join(fixtures, engine === "codex" ? "fake-codex.mjs" : "fake-claude.mjs"),
+    command: fixtureCommand(engine === "codex" ? "codex" : "claude"),
     ...extra,
     env: { EE_FIXTURE_SCENARIO: scenario, EE_FIXTURE_TRACE: trace, ...extra.env },
   });
@@ -319,10 +318,8 @@ it("detects missing commands and throws EngineStartError", async () => {
   }
 });
 it("finds executable paths, isolates environments and caches detection for 60s per detector", async () => {
-  const dir = await temp(),
-    command = join(dir, "claude");
-  await writeFile(command, "#!/bin/sh\nexit 0\n");
-  await chmod(command, 0o755);
+  const dir = await temp();
+  const command = await installFixture(dir, "claude");
   const env = { ...process.env, PATH: dir };
   const detector = createEngineDetector();
   expect(await detector.detect("claude-code", { env })).toEqual({ available: true, command: await realpath(command) });
@@ -337,10 +334,8 @@ it("finds executable paths, isolates environments and caches detection for 60s p
   }
 });
 it("does not share detection results between detectors or with the plain lookup", async () => {
-  const dir = await temp(),
-    command = join(dir, "claude");
-  await writeFile(command, "#!/bin/sh\nexit 0\n");
-  await chmod(command, 0o755);
+  const dir = await temp();
+  const command = await installFixture(dir, "claude");
   const env = { ...process.env, PATH: dir };
   const first = createEngineDetector();
   expect(await first.detect("claude-code", { env })).toMatchObject({ available: true });
@@ -350,15 +345,19 @@ it("does not share detection results between detectors or with the plain lookup"
   expect(await detectEngine("claude-code", { env })).toMatchObject({ available: false });
 });
 it("computes the Claude project record path", () => {
-  expect(claudeRecordPath("/a/b.c", "x", "/home/test")).toBe("/home/test/.claude/projects/-a-b-c/x.jsonl");
+  if (process.platform === "win32") {
+    expect(claudeRecordPath("C:\\a\\b.c", "x", "C:\\home\\test")).toBe("C:\\home\\test\\.claude\\projects\\C--a-b-c\\x.jsonl");
+  } else {
+    expect(claudeRecordPath("/a/b.c", "x", "/home/test")).toBe("/home/test/.claude/projects/-a-b-c/x.jsonl");
+  }
 });
 for (const scenario of ["basic", "model-error", "model-timeout"])
   it(`lists Claude Code models from the initialize reply: ${scenario}`, async () => {
     const dir = await temp(),
       trace = join(dir, "trace.jsonl");
-    await symlink(resolve(fixtures, "fake-claude.mjs"), join(dir, "claude"));
+    await installFixture(dir, "claude");
     const models = await listModels("claude-code", {
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EE_FIXTURE_SCENARIO: scenario, EE_FIXTURE_TRACE: trace },
+      env: { ...process.env, PATH: dir, EE_FIXTURE_SCENARIO: scenario, EE_FIXTURE_TRACE: trace },
     });
     expect(models).toEqual(
       scenario === "basic"
@@ -377,9 +376,9 @@ for (const scenario of ["basic", "model-error", "model-timeout"])
 for (const scenario of ["basic", "model-error", "model-timeout"])
   it(`lists Codex models: ${scenario}`, async () => {
     const dir = await temp();
-    await symlink(resolve(fixtures, "fake-codex.mjs"), join(dir, "codex"));
+    await installFixture(dir, "codex");
     const models = await listModels("codex", {
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EE_FIXTURE_SCENARIO: scenario },
+      env: { ...process.env, PATH: dir, EE_FIXTURE_SCENARIO: scenario },
     });
     expect(models).toEqual(
       scenario === "basic"
@@ -390,13 +389,12 @@ for (const scenario of ["basic", "model-error", "model-timeout"])
 it("skips a broken first PATH candidate and starts the next working installation", async () => {
   const bad = await temp(),
     good = await temp();
-  await writeFile(join(bad, "codex"), "#!/bin/sh\necho 'broken first candidate' >&2\nexit 1\n");
-  await chmod(join(bad, "codex"), 0o755);
-  await symlink(join(fixtures, "fake-codex.mjs"), join(good, "codex"));
-  const env = { ...process.env, PATH: `${bad}:${good}:${process.env.PATH}` };
+  await installFixture(bad, "codex", "broken first candidate");
+  const command = await installFixture(good, "codex");
+  const env = { ...process.env, PATH: [bad, good].join(delimiter) };
   expect(await detectEngine("codex", { env })).toEqual({
     available: true,
-    command: await realpath(join(good, "codex")),
+    command: await realpath(command),
   });
   const p = await startEngine("codex", { cwd: tmpdir(), permission: "ask", env: env as Record<string, string> });
   processes.push(p);
@@ -405,8 +403,7 @@ it("skips a broken first PATH candidate and starts the next working installation
 });
 it("reports the first candidate's first error line when every installation fails", async () => {
   const dir = await temp();
-  await writeFile(join(dir, "codex"), "#!/bin/sh\necho 'first failure' >&2\necho 'second line' >&2\nexit 1\n");
-  await chmod(join(dir, "codex"), 0o755);
+  await installFixture(dir, "codex", "first failure\nsecond line");
   expect(await detectEngine("codex", { env: { ...process.env, PATH: dir } })).toEqual({
     available: false,
     reason: "first failure",
