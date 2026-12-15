@@ -8,6 +8,7 @@ import remarkRehype from "remark-rehype";
 import { unified, type PluggableList, type Processor } from "unified";
 import { visit } from "unist-util-visit";
 import { VFile } from "vfile";
+import { isWindowsDriveLink } from "../../markdown-common/paths";
 import type { HastNode } from "./hast-types";
 import type { BlockPipeline } from "./pipeline";
 
@@ -68,7 +69,12 @@ function transform(node: HastNode, index: number | undefined, parent: HastNode |
     for (const key in urlAttributes) {
       if (Object.hasOwn(urlAttributes, key) && Object.hasOwn(properties, key)) {
         const test = urlAttributes[key];
-        if (test === null || test.includes(node.tagName!)) properties[key] = defaultUrlTransform(String(properties[key] || ""));
+        if (test === null || test.includes(node.tagName!)) {
+          const value = String(properties[key] || "");
+          // 只把链接、图片中的盘符写成路径，避免被误判为 URL 协议。工作区边界由宿主组件校验。
+          const local = (node.tagName === "a" && key === "href") || (node.tagName === "img" && key === "src");
+          properties[key] = defaultUrlTransform(local && isWindowsDriveLink(value) ? `/${value}` : value);
+        }
       }
     }
   }

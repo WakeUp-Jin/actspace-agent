@@ -1,5 +1,6 @@
 /** 行内装饰：标题、强调、行内代码与路径、链接、图片、公式、原始 HTML（规范 §5）。 */
 import { Decoration } from "@codemirror/view";
+import { workspaceFileTitle } from "../../files/workspace-file-kind";
 import type { SyntaxNodeRef } from "./lezer-types";
 import { forEachLine, hide, isRevealed, lineClass, mark, replaceWith, trailingBlank, type InlineCtx, type InlineHandler } from "./inline-context";
 import { isRemoteImage, resolveCodePath, resolveImagePath, routeHref } from "./paths";
@@ -64,7 +65,7 @@ export const inlineCode: InlineHandler = (ctx, n) => {
   const resolved = resolveCodePath(text, ctx.pathCtx);
   if (resolved) {
     const where = resolved.line ? `${resolved.relativePath}:${resolved.line}` : resolved.relativePath;
-    mark(ctx, n.from, n.to, "md-path", { title: `在 ActSpace 中打开：${where}` });
+    mark(ctx, n.from, n.to, "md-path", { title: `${workspaceFileTitle(resolved.relativePath)} ${where}` });
     addFileIcon(ctx, first.to);
   } else {
     mark(ctx, n.from, n.to, "md-inline-code");

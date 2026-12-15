@@ -14,6 +14,9 @@
 
 ### 🛠 Changes Overview
 
+- 第七轮在原分支继续做分发前验收。解压包实机复现聊天中的盘符链接、中文空格绝对路径和反斜杠行内路径不可点。修复聊天与文档的路径解析、图片定位和文件打开提示。Markdown 保留行号定位，普通本机文件按系统关联打开，远端仍在应用内预览。
+- Windows 10 上的基线 ZIP 通过 13 项原生验收。使用独立数据、系统 PowerShell 5.1 和回环模型，从空配置添加两个模型和中文工作区。停止流式回复后切换到重建的渲染层，旧会话的盘符链接打开中文文档并选中第三行，反斜杠路径打开对应子目录中的报告。暂停队列只在手动继续后发送一次。Markdown 相关 22 份测试共 512 项通过。
+
 - 第六轮验证远程连接对 Windows 的依赖。修复连接插件使用固定 Unix SSH 路径、系统环境变量大小写和找不到系统客户端时的提示。原生测试只加载临时配置，在连接和登录前结束，未连接用户服务器。
 
 - 第五轮实机复现缺少 Git 时普通和 Agent 本机会话都无法发送。工作区按错误码识别缺失，只有未要求分支的本地会话可以继续。顶栏按实际 Git 能力呈现，图片结果和预览隐藏存储 UUID。扩展解压包回归并在无开发工具的 PATH 下复测。
@@ -55,6 +58,8 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 - 未实测 macOS、Linux、跨机交互、桌面命令审批、外部引擎和实际 Chrome 连接。Windows 便携包手动更新。当前 GitHub 推送没有可用认证，远端 CI、必需检查设置和发布仍待处理。本地未签名 ZIP 不含正式打包要求的 Linux 评测 CLI。
 
 ### 📁 Files Modified
+
+- `apps/desktop/src/renderer/components/{files,markdown-common,markdown-editor,messages/markdown}` 及对应测试
 
 - `packages/connections/connections/`、`packages/util/shared/src/child-process-env.ts`、`apps/desktop/src/renderer/components/settings/hosts/host-copy.ts`
 

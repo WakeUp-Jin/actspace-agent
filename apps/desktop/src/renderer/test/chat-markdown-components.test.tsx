@@ -160,11 +160,11 @@ describe("InlineCode 路径", () => {
 
   it("带行号的路径：用行号打开，提示里写明第几行", async () => {
     const openPath = vi.fn();
-    const { container } = render(<MarkdownProse content={"见 `src/app.ts:42` 附近"} onOpenWorkspaceFile={openPath} />);
+    const { container } = render(withHost({ workspaceRoot: "/repo", openPath }, <MarkdownProse content={"见 `docs/guide.md:42` 附近"} />));
     const chip = container.querySelector("code.md-path")!;
     expect(chip).toHaveAttribute("title", "在 ActSpace 中打开（第 42 行）");
     await userEvent.click(chip);
-    expect(openPath).toHaveBeenCalledWith("src/app.ts", 42);
+    expect(openPath).toHaveBeenCalledWith("docs/guide.md", 42);
   });
 
   it("键盘：聚焦后回车和空格都能打开", async () => {
@@ -207,6 +207,43 @@ describe("InlineCode 路径", () => {
 });
 
 describe("MarkdownLink", () => {
+  it("Windows 工作区内的盘符路径、反斜杠和带空格行号都能打开，其他路径与协议不导航", async () => {
+    const openPath = vi.fn();
+    const content = [
+      "[盘符](d:/项目%20Space/分发%20说明.md#L3)",
+      "[反斜杠](D:\\项目%20Space\\样例\\报告.md:7)",
+      "`D:\\项目 Space\\分发 说明.md:4`",
+      "`样例\\报告.md`",
+      "[工作区外](D:/项目%20Space2/文档.md)",
+      "[其他盘](E:/项目%20Space/文档.md)",
+      "[文件协议](file:///D:/项目%20Space/文档.md)",
+    ].join("\n\n");
+    const { container } = render(withHost({ openPath, workspaceRoot: "D:\\项目 Space" }, <MarkdownProse content={content} />));
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /盘\s*符/ })).toHaveAttribute("title", "在 ActSpace 中打开（第 3 行）");
+    for (const link of Array.from(container.querySelectorAll("a.md-link-file, code.md-path"))) await userEvent.click(link);
+    expect(openPath.mock.calls).toEqual([["分发 说明.md", 3], ["样例/报告.md", 7], ["分发 说明.md", 4], ["样例/报告.md"]]);
+  });
+
+  it("本机外部文件不承诺应用内预览或跳行，远端仍在应用中预览", () => {
+    const content = "[普通文件](result.txt) `src/app.ts:42` [图片](图.png)";
+    const view = render(withHost({ workspaceRoot: "D:\\项目", openPath: vi.fn() }, <MarkdownProse content={content} />));
+    expect(screen.getByRole("link", { name: /普\s*通文件/ })).toHaveAttribute("title", "用系统默认应用打开");
+    expect(view.container.querySelector("code.md-path")).toHaveAttribute("title", "用系统默认应用打开");
+    expect(screen.getByRole("link", { name: /图\s*片/ })).toHaveAttribute("title", "在 ActSpace 中打开");
+    view.unmount();
+    render(withHost({ openPath: vi.fn() }, <MarkdownProse content={"[普通文件](result.txt)"} />));
+    expect(screen.getByRole("link", { name: /普\s*通文件/ })).toHaveAttribute("title", "在 ActSpace 中打开");
+  });
+
+  it("仅加载当前 Windows 工作区内的本地图片", async () => {
+    const loadImage = vi.fn().mockResolvedValue("data:image/png;base64,AAAA");
+    const content = "![示例](D:/示例%20Space/图.png) ![越界](D:/其他/图.png)";
+    render(withHost({ loadImage, workspaceRoot: "D:\\示例 Space" }, <MarkdownProse content={content} />));
+    expect(await screen.findByAltText("示例")).toBeInTheDocument();
+    expect(loadImage.mock.calls).toEqual([["图.png"]]);
+  });
+
   it("网页链接新窗口打开，只放行 http/https/mailto", () => {
     render(<MarkdownProse content={"[甲](https://example.com) [乙](mailto:a@b.co) [丙](javascript:alert(1)) [丁](ftp://x.test)"} />);
     const link = screen.getByRole("link", { name: "甲" });

@@ -1,4 +1,5 @@
 import { useContext, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import { workspaceFileTitle } from "../../files/workspace-file-kind";
 import { classifyLinkTarget, resolveWorkspacePath } from "../../markdown-common/paths";
 import { FootnoteNumbersContext, IdPrefixContext } from "./contexts";
 import { footnoteKeyFromHref } from "./definitions";
@@ -52,7 +53,7 @@ export function MarkdownLink({ href, children, node: _node, ...rest }: LinkProps
           {...rest}
           href={href}
           className="md-link-file"
-          title={`在 ActSpace 中打开${target.line ? `（第 ${target.line} 行）` : ""}`}
+          title={workspaceFileTitle(path, target.line, Boolean(workspaceRoot))}
           onClick={(event) => {
             event.preventDefault();
             if (target.line) openPath(path, target.line);

@@ -5,6 +5,25 @@ import { isRemoteImage, resolveCodePath, resolveImagePath, routeHref } from "../
 const ctx: PathContext = { docPath: "docs/guide/note.md", baseDir: "docs/guide", workspaceRoot: "/work/space" };
 const rootCtx: PathContext = { docPath: "note.md", baseDir: "", workspaceRoot: "/work/space" };
 
+describe("Windows 工作区路径", () => {
+  const windows = { ...ctx, workspaceRoot: "D:\\项目 Space" };
+
+  it("盘符和反斜杠路径保留文件名及行号，相对路径沿用当前文档目录", () => {
+    expect(resolveCodePath("d:\\项目 Space\\分发 说明.md:3", windows)).toEqual({ relativePath: "分发 说明.md", line: 3 });
+    expect(resolveCodePath(".\\样例\\报告.md", windows)).toEqual({ relativePath: "docs/guide/样例/报告.md" });
+    expect(routeHref("D:/项目%20Space/分发%20说明.md#L5", windows)).toEqual({ kind: "path", relativePath: "分发 说明.md", line: 5 });
+    expect(routeHref("d:\\项目 Space\\资料\\报告.md:8", windows)).toEqual({ kind: "path", relativePath: "资料/报告.md", line: 8 });
+  });
+
+  it("拒绝其他盘、名称有相同前缀的邻居目录以及越界路径，Unix 仍区分大小写", () => {
+    for (const path of ["E:/项目 Space/文档.md", "D:/项目 Space 2/文档.md", "D:/项目 Space/../文档.md", "..\\..\\..\\文档.md", "file:///D:/项目%20Space/文档.md"]) {
+      expect(routeHref(path, windows)).toEqual({ kind: "none" });
+      expect(resolveCodePath(path, windows)).toBeNull();
+    }
+    expect(routeHref("/WORK/space/readme.md", ctx)).toEqual({ kind: "none" });
+  });
+});
+
 describe("resolveCodePath：行内代码路径（D12）", () => {
   it.each([
     ["src/app.ts", { relativePath: "src/app.ts" }],
