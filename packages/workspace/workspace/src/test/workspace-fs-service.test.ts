@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, type TestContext } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, open, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HOST_LIMITS } from "@actspace/shared/host-protocol";
@@ -221,6 +221,47 @@ describe("writeWorkspaceMarkdownFile", () => {
     expect((await readdir(join(workspaceRoot, "docs"))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     const stat = await statWorkspaceFile({ workspaceRoot, relativePath: "docs/a.md" }, roots);
     expect(result.ok && result.mtimeMs).toBe(stat.mtimeMs);
+  });
+
+  it.runIf(process.platform === "win32")("waits for a brief reader but keeps the original on persistent Windows sharing failure", async () => {
+    const { workspaceRoot } = await makeWorkspace();
+    const relativePath = "保存 样本.md";
+    const path = join(workspaceRoot, relativePath);
+    await put(workspaceRoot, relativePath, "old");
+    const write = () => writeWorkspaceMarkdownFile({ workspaceRoot, relativePath, content: "updated" });
+    const reader = await open(path, "r");
+    try {
+      expect(await write()).toEqual({ ok: false, error: "write_failed" });
+      expect(await readFile(path, "utf8")).toBe("old");
+      expect((await readdir(workspaceRoot)).filter(name => name.endsWith(".tmp"))).toEqual([]);
+      const pending = write();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      await reader.close();
+      expect(await pending).toMatchObject({ ok: true });
+      expect(await readFile(path, "utf8")).toBe("updated");
+    } finally { await reader.close(); }
+  });
+
+  it.runIf(process.platform === "win32")("preserves an external edit made while a save waits for a Windows reader", async () => {
+    const { workspaceRoot } = await makeWorkspace();
+    const relativePath = "保存冲突.md";
+    const path = join(workspaceRoot, relativePath);
+    await put(workspaceRoot, relativePath, "old");
+    const reader = await open(path, "r");
+    try {
+      const pending = writeWorkspaceMarkdownFile({ workspaceRoot, relativePath, content: "updated" });
+      // The sibling temp means the writer has taken its initial snapshot.
+      for (let n = 0; n < 100; n++) {
+        if ((await readdir(workspaceRoot)).some(name => name.endsWith(".tmp"))) break;
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      await writeFile(path, "external change");
+      await new Promise(resolve => setTimeout(resolve, 30));
+      await reader.close();
+      expect(await pending).toEqual({ ok: false, error: "write_failed" });
+      expect(await readFile(path, "utf8")).toBe("external change");
+      expect((await readdir(workspaceRoot)).filter(name => name.endsWith(".tmp"))).toEqual([]);
+    } finally { await reader.close(); }
   });
 
   it("accepts uppercase markdown extensions", async () => {

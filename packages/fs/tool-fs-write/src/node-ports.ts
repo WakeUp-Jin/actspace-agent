@@ -3,7 +3,8 @@ import { existsSync } from "node:fs";
 import { chmod, lstat, mkdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { isLexicallyInside, workspaceDisplayPath } from "@actspace/shared";
+import { setTimeout as delay } from "node:timers/promises";
+import { isLexicallyInside, replaceFileWithRetry, sameFileVersion, workspaceDisplayPath } from "@actspace/shared";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { canonicalizeFileResource, sliceWholeChars, TOOL_OUTPUT_LINE_CHARS, TOOL_OUTPUT_TEXT_CHARS, type ToolBodyResult, type ToolExecutionContext } from "@actspace/tool-runtime";
 import type { ToolPorts } from "./plugin.js";
@@ -23,7 +24,7 @@ async function writeFileTool(args: Readonly<Record<string, RuntimeJsonValue>>, c
     const created = !existsSync(filePath);
     const path = await displayPath(filePath, workspaceRoot);
     context.reportProgress({ message: `${created ? "Creating" : "Updating"} ${path}`, additions: 0, deletions: 0 });
-    await writeTextAtomic(filePath, content);
+    await writeTextAtomic(filePath, content, () => resolveWritablePath(pathArg, workspaceRoot, context));
     const { diff, additions, deletions } = createUnifiedDiff(path, oldContent, content);
     context.reportProgress({ message: `${created ? "Created" : "Updated"} ${path}`, additions, deletions });
     return completed(`${diff}\n\nFile ${created ? "created" : "updated"}: ${path}`, `${created ? "Created" : "Updated"} ${path}`, { type: created ? "create" : "update", path, additions, deletions }, filePath);
@@ -48,7 +49,7 @@ async function editFileTool(args: Readonly<Record<string, RuntimeJsonValue>>, co
     const after = oldText === "" ? newText : args.replace_all === true ? before.split(oldText).join(newText) : replaceOnePreservingLine(before, oldText, newText);
     const path = await displayPath(filePath, workspaceRoot);
     context.reportProgress({ message: `${exists ? "Updating" : "Creating"} ${path}`, additions: 0, deletions: 0 });
-    await writeTextAtomic(filePath, after);
+    await writeTextAtomic(filePath, after, () => resolveWritablePath(pathArg, workspaceRoot, context));
     const { diff, additions, deletions } = createUnifiedDiff(path, before, after);
     context.reportProgress({ message: `${exists ? "Updated" : "Created"} ${path}`, additions, deletions });
     return completed(`${diff}\n\nFile ${exists ? "updated" : "created"}: ${path}`, `${exists ? "Updated" : "Created"} ${path}`, { type: exists ? "update" : "create", path, additions, deletions }, filePath);
@@ -119,15 +120,19 @@ function isWithin(root: string, candidate: string): boolean {
   return isLexicallyInside(nodePath, root, candidate, { includeRoot: true });
 }
 
-async function writeTextAtomic(target: string, content: string): Promise<void> {
+async function writeTextAtomic(target: string, content: string, resolveTarget: () => Promise<string>): Promise<void> {
   await mkdir(dirname(target), { recursive: true });
   const temp = join(dirname(target), `.${randomUUID()}.tmp`);
-  let mode: number | undefined;
-  try { mode = (await stat(target)).mode; } catch { /* New file. */ }
+  const original = await stat(target).catch(() => undefined);
   try {
     await writeFile(temp, content, "utf8");
-    if (mode !== undefined) await chmod(temp, mode);
-    await rename(temp, target);
+    if (original) await chmod(temp, original.mode);
+    await replaceFileWithRetry(process.platform, delay, () => rename(temp, target), async () => {
+      if (await resolveTarget() !== target ||
+          (original ? !sameFileVersion(original, await stat(target)) : existsSync(target))) {
+        throw new Error("File changed while waiting to save");
+      }
+    });
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ContextTextRegistry } from "@actspace/context-texts";
 import { contextSource, historySource, InputSourceRegistry, metricsSource, sessionsOfTarget, sessionsSource } from "../sources.js";
@@ -30,7 +31,7 @@ describe("input sources", () => {
     expect(text).toContain("补生成了 2 份");
     expect(text).toContain("sessions-inventory.jsonl");
     expect(written).toHaveLength(1);
-    expect(written[0]![0]).toBe(`${ctx.runDir}/sessions-inventory.jsonl`);
+    expect(written[0]![0]).toBe(join(ctx.runDir, "sessions-inventory.jsonl"));
     expect(written[0]![2]).toBe("2026-12-01T12:00:00Z");
     expect(source.access).toContain("transcriptPath");
   });

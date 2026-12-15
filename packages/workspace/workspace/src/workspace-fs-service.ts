@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { replaceFileWithRetry, sameFileVersion } from "@actspace/shared";
 import type { HostParams, HostResult } from "@actspace/shared/host-protocol";
 import { HOST_LIMITS } from "@actspace/shared/host-protocol";
 type WorkspaceFileRenderKind = HostResult<"workspaces.readFile">["renderKind"];
@@ -380,19 +382,19 @@ export async function writeWorkspaceMarkdownFile(
   if (!inside) return { ok: false, error: "escapes_root" };
   if (!MARKDOWN_NAME.test(inside.rel) || !MARKDOWN_NAME.test(inside.abs)) return { ok: false, error: "not_markdown" };
 
-  let mode: number;
-  try {
-    const stats = await stat(inside.abs);
-    if (!stats.isFile()) return { ok: false, error: "not_found" };
-    mode = stats.mode & 0o777;
-  } catch {
-    return { ok: false, error: "not_found" };
-  }
+  const original = await stat(inside.abs).catch(() => undefined);
+  if (!original?.isFile()) return { ok: false, error: "not_found" };
 
   const temp = `${inside.abs}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
+    const mode = original.mode & 0o777;
     await writeFile(temp, input.content, { encoding: "utf8", mode, flag: "wx" });
-    await rename(temp, inside.abs);
+    await replaceFileWithRetry(process.platform, delay, () => rename(temp, inside.abs), async () => {
+      const target = await checkedFile(root, input.relativePath, true);
+      if (target !== inside.abs || !sameFileVersion(original, await stat(target))) {
+        throw new Error("Workspace document changed while waiting to save");
+      }
+    });
     const written = await stat(inside.abs);
     return { ok: true, mtimeMs: written.mtimeMs, size: written.size };
   } catch {

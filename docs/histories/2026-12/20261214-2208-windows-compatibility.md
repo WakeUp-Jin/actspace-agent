@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修复 Windows 中状态读取与临时文件替换冲突导致的间歇性 EPERM。自进化状态按文件串行化，工作区配置、文档和写文件工具只在短暂占用时重试最终替换。延迟保存用户文件前复核路径和元数据，失败后回收临时文件。
 - 修复 Windows 文档目录不可解析时桌面在创建窗口之前静默退出的问题。保留可用的重定向文档目录，否则回退到与桌面 Host 同名的工作区。启动异常提示用户并以非零状态退出。
 - 修复打开工作区环境时变更计数仍用旧快照的问题，隔离已过期请求的返回值并显示读取失败。移除输入框上没有菜单内容也没有操作的审查省略号。
 - 让 PowerShell 前台摘要识别 CLI 已继承的外层隔离，标记与 Bash 一致。修正 Windows 的 CLI 主目录、配置路径、后台任务报错和权限断言，Runtime 改用平台实际 shell 及工具文本、Git 原生工作树路径与按需仓库初始化。
@@ -69,6 +70,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/util/shared/src/{file-replacement,index,test/file-replacement.test}.ts`、`packages/harness-evolution/harness-engineer`、`packages/workspace/workspace`、`packages/fs/tool-fs-write` 和对应 README、测试。
 - `apps/desktop/src/main/{app-paths,index,test/app-paths.test}.ts`、`apps/cli/src/runtime-v2/seed-home.ts`、`packages/util/shared/src/home-layout.ts`、`scripts/test/platform.test.mjs`。
 - `apps/desktop/src/renderer/{components/{composer/ReviewStrip,workspace/WorkspaceChromeControls},test}`、环境与输入框规范和技术债表。
 - `apps/cli/src/test`、`packages/shell/tool-pwsh`、`packages/core/runtime/src/{space-acceptance.test.ts,startup/context-texts-boot.test.ts,test/tool-boundaries.test.ts}`、`scripts/test/desktop-service/remote-host-ssh-cancel.test.ts`
