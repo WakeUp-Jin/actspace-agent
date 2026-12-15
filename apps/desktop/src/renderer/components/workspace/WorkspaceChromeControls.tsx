@@ -129,20 +129,27 @@ export function WorkspaceChromeControls({
   // 附件来源从消息序列派生；只订阅这个小列表，流式输出时不随每帧重渲染。
   const sources = useTranscriptSelect<SourceItem[]>(useCallback((messages: MessageBlock[]) => collectSources(workspaceRoot, messages), [workspaceRoot]), jsonEqual);
 
+  const environmentRequest = useRef(0);
   const loadEnvironment = async () => {
+    const request = ++environmentRequest.current;
     const api = workspacesApi.getEnvironment;
     setLoadingEnvironment(true);
     try {
-      setEnvironment(await api({ workspaceRoot }));
+      const snapshot = await api({ workspaceRoot });
+      if (request === environmentRequest.current) setEnvironment(snapshot);
     } catch (error) {
+      if (request !== environmentRequest.current) return;
+      setEnvironment(null);
       console.error("Failed to load workspace environment", error);
       setFeedback({ tone: "danger", message: error instanceof Error ? error.message : "加载工作区环境失败。" });
     } finally {
-      setLoadingEnvironment(false);
+      if (request === environmentRequest.current) setLoadingEnvironment(false);
     }
   };
 
   useEffect(() => {
+    environmentRequest.current++;
+    setLoadingEnvironment(false);
     setEnvironment(null);
     setFeedback(null);
     setDialog(null);
@@ -228,6 +235,9 @@ export function WorkspaceChromeControls({
           setEnvironmentOpen(next);
           if (next) {
             setFeedback(null);
+            // Environment reads branch metadata. Change counts have a separate
+            // Review snapshot which may predate edits made outside the app.
+            onWorkspaceChanged?.();
             void loadEnvironment();
           }
         }}
@@ -253,7 +263,9 @@ export function WorkspaceChromeControls({
               <span className="min-w-0 flex-1">变更</span>
               {environment?.git.available === false ? (
                 <span className="text-act-xs text-text-faint">本机没有可用的 Git</span>
-              ) : loadingEnvironment || reviewSummary?.status === "loading" ? <LoaderCircle size={13} className="animate-spin text-text-faint" aria-hidden="true" /> : hasChanges ? (
+              ) : loadingEnvironment || reviewSummary?.status === "loading" ? <LoaderCircle size={13} className="animate-spin text-text-faint" aria-hidden="true" /> : reviewSummary?.status === "failed" ? (
+                <span className="text-act-xs text-text-faint">读取变更失败</span>
+              ) : hasChanges ? (
                 <span className="flex items-center gap-1 font-medium">
                   <span className="text-success">+{reviewSummary?.additions ?? 0}</span>
                   <span className="text-danger">-{reviewSummary?.deletions ?? 0}</span>

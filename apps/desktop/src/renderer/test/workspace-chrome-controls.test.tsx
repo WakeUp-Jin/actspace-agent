@@ -118,6 +118,23 @@ describe("WorkspaceChromeControls", () => {
     window.localStorage.clear();
   });
 
+  it("requests fresh change counts on each open and never describes a failed snapshot as clean", async () => {
+    installBridge();
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    renderControls({ onWorkspaceChanged: refresh, reviewSummary: { status: "failed" } });
+    const toggle = screen.getByRole("button", { name: "查看工作区环境" });
+    expect(refresh).not.toHaveBeenCalled();
+    await user.click(toggle);
+    expect(await screen.findByText("读取变更失败")).toBeVisible();
+    expect(screen.queryByText("无变更")).not.toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledOnce();
+    await user.keyboard("{Escape}");
+    expect(refresh).toHaveBeenCalledOnce();
+    await user.click(toggle);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("opens the Environment popover with worktree, branch, changes, and deduplicated sources", async () => {
     installBridge();
     const user = userEvent.setup();

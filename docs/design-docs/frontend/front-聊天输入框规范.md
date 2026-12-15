@@ -57,7 +57,7 @@ Composer 是整页的操作中心，一套可复用的输入系统，有两种 s
 
 - Initial：运行目标行（工作区 ⌄ / 分支 ⌄ / 运行位置 ⌄，无边框文字按钮，可换行；远端无分支按钮，Chat 只在远端显示运行位置）+ 多行 panel（输入在上、底部 `+` / 模式 chip / 模型 / 发送）。`Shift+Tab` 切 Plan（Chat 无效）；不显示 Review strip 与底部状态行，也没有权限控件：新会话的权限取「设置 → 通用 → 新会话 → 默认权限」。
 - Follow-up：
-  1. Review strip：Git workspace 有未提交改动时显示真实 `Review +N -M`；非 Git 目录显示无计数的 `Review`（进右侧 Review Tab 的初始化空态）；无改动不显示；远端会话和子 Agent 面板打开期间不显示。旁边的 `...` 只放真实 Review quick actions，不可用时写明原因。
+  1. Review strip：Git workspace 有未提交改动时显示真实 `Review +N -M`；非 Git 目录显示无计数的 `Review`（进右侧 Review Tab 的初始化空态）；无改动不显示；远端会话和子 Agent 面板打开期间不显示。点击 Review 打开右侧审查面板。没有额外操作时不显示省略号按钮。提交和推送入口位于顶栏的工作区环境。
   2. 发送队列托盘（有排队或已引导消息时）。
   3. panel。
   4. 状态行左侧是只读的运行位置（`⑂ 分支 · 💻 本机` / `⑂ 分支 · ⑂ 工作树` / `🖥 Host · 📁 工作区`）和权限控件，右侧是两个统计胶囊和 context 用量。对话中不能切机器，Chat 左侧为空。普通会话和 Space 成员页只改当前会话的权限，[Space 协调页](../多智能体协作/front-space-成员权限与审批托盘.md)统一改整个 Space 的权限。这些操作都不改新会话默认权限。

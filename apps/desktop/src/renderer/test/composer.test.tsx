@@ -300,10 +300,9 @@ describe("Composer follow-up bar", () => {
     });
 
     const reviewButton = screen.getByRole("button", { name: /审查待处理变更/ });
-    const reviewOverflowButton = screen.getByRole("button", { name: "更多审查操作" });
+    expect(screen.queryByRole("button", { name: "更多审查操作" })).not.toBeInTheDocument();
     expect(reviewButton).toHaveTextContent("Review+4253-5");
     expect(reviewButton).toHaveClass("rounded-act-pill", "enabled:hover:bg-surface-subtle", "enabled:hover:border-line-strong");
-    expect(reviewOverflowButton).toHaveClass("rounded-act-pill", "enabled:hover:bg-surface-subtle", "enabled:hover:border-line-strong");
     expect(screen.getByPlaceholderText("继续追问…")).toBeInTheDocument();
     expect(screen.queryByText("main")).not.toBeInTheDocument();
     expect(screen.getByText("本机")).toBeInTheDocument();
