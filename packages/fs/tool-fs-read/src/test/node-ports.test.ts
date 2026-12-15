@@ -29,7 +29,7 @@ describe("filesystem-read ports", () => {
     expect(JSON.stringify((await invoke(ports.read_file, { path: "..notes.md" })).modelOutput)).toContain("1|dotted-file");
     const nested = await invoke(ports.read_file, { path: "..data/value.txt" });
     expect(JSON.stringify(nested.modelOutput)).toContain("1|dotted-directory");
-    expect(nested.summary).toBe(`Read ${join("..data", "value.txt")}`);
+    expect(nested.summary).toBe("Read ..data/value.txt");
     const outside = await invoke(ports.read_file, { path: join("..", "outside.txt") });
     expect(outside).toMatchObject({ status: "failed" }); expect(JSON.stringify(outside.modelOutput)).toContain("Path escapes workspace boundary");
   });
@@ -201,7 +201,9 @@ describe("present", () => {
   it("rejects missing files, directories, symlinks, paths outside the workspace and oversized calls", async () => {
     const root = await workspace(); const outside = await workspace();
     await mkdir(join(root, "dir")); await writeFile(join(root, "file.txt"), "x"); await writeFile(join(outside, "secret.txt"), "s");
-    await symlink(join(root, "file.txt"), join(root, "link.txt"));
+    // A directory junction can be created by an ordinary Windows account.
+    if (process.platform === "win32") await symlink(join(root, "dir"), join(root, "link.txt"), "junction");
+    else await symlink(join(root, "file.txt"), join(root, "link.txt"));
     const ports = createNodeToolPorts({ workspaceRoot: root });
     await expect(invoke(ports.present, { files: [{ path: "missing.docx" }] })).resolves.toMatchObject({ status: "failed", failure: { code: "FILE_NOT_FOUND" } });
     await expect(invoke(ports.present, { files: [{ path: "dir" }] })).resolves.toMatchObject({ status: "failed", failure: { code: "NOT_A_FILE" } });

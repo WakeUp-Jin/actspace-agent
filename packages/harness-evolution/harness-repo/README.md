@@ -8,7 +8,7 @@
 - `src/repo.ts`：`ensureRepo(dataRoot)` 第一次使用时建 `<dataRoot>/harness/repo/`、`harness/worktrees/`，写 `AGENTS.md`（文本在 `src/templates/agents-md.ts`）和空的 `harness.yml`，做第一次提交。
 - `src/agent-config.ts`：`createAgentConfig` 提交 Space Worker 的初始配置和 append guidance；`removeAgentConfig` 提交身份删除带来的配置删除。两者与 `mergeEdit` 共用 main 写锁，按明确路径提交并保留其他 index 内容。自进化服务打开仓库及合并前，受限修复有名册及 Space 协调者成员记录的未跟踪 `context/system.md`，以及身份文件、配置目录都已不存在且全部已跟踪配置均为未暂存删除（` D`）的旧删除；其他脏文件仍阻止合并。
 - `src/edits.ts`：`startEdit` 建分支 `edit/<名字>` 和 worktree，记录写在 `<dataRoot>/harness/state/edits/<名字>.json`；可以同时撤销一个已批准的提交、复制内置插件。另有 `readEdit`、`listEdits`、`writeEdit`、`removeEdit`。
-- `src/copy-builtin.ts`：`copyBuiltin` 把运行时包 `dist/plugin-sources/<条目 id>/` 的源码原样复制进插件包，写 `manifest.json`（`copiedFrom`、`entry`），在 `patch.yml` 里加 `replace`，在 `harness.yml` 里启用这个包。
+- `src/copy-builtin.ts`：`copyBuiltin` 把运行时包 `dist/plugin-sources/<条目 id>/` 的源码原样复制进插件包，写 `manifest.json`（`copiedFrom`、`entry`），在 `patch.yml` 里加 `replace`，在 `harness.yml` 里启用这个包。返回给工具的 `copied` 清单使用 Git 风格的相对路径，在 Windows 上也用 `/`。
 - `src/submit.ts`：`commitWorktree` 把 worktree 提交到修改分支，文件里还有冲突标记时不提交；`syncWithMain` 把 `main` 合进修改分支，冲突时列出文件。
 - `src/read.ts`：`readRepoAt(dataRoot, ref)` 和 `readWorktree(dir)` 读出 `harness.yml`、启用的插件包和其中被 `patch.yml` 引用的插件，缺文件、格式错都变成 `EditFailure`。
 - `src/composition.ts`：`resolveComposition` 按"内置 → 各插件包 `patch.yml` → `overrides`"的顺序生成 Harness 和 Host 两份 Patch；`checkComposition` 应用 Patch 并检查服务提供方、工具重名、契约和能力；`changedEntries`、`classifyEffective` 算出改了哪些条目、什么时候生效。`bundleManifest` 和 `previewArtifact` 给构建和构建前的检查用。

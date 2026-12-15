@@ -1,9 +1,17 @@
 import nodePath from "node:path";
 import { describe, expect, it } from "vitest";
-import { isLexicallyInside, type PathRules, relativePathInside } from "../path-containment";
+import { isLexicallyInside, type PathRules, relativePathInside, workspaceDisplayPath } from "../path-containment";
 
 const posix: PathRules = nodePath.posix;
 const win32: PathRules = nodePath.win32;
+
+it("formats relative tool paths without rewriting outside paths or literal POSIX backslashes", () => {
+  expect(workspaceDisplayPath(win32, "D:\\项目", "d:\\项目\\子 目录\\a.md")).toBe("子 目录/a.md");
+  for (const path of ["D:\\项目", "D:\\项目二\\a.md", "E:\\项目\\a.md"]) {
+    expect(workspaceDisplayPath(win32, "D:\\项目", path)).toBe(path);
+  }
+  expect(workspaceDisplayPath(posix, "/w", "/w/src/a\\b")).toBe("src/a\\b");
+});
 
 describe("relativePathInside", () => {
   it.each([

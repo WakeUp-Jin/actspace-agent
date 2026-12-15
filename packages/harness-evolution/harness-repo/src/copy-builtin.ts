@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import type { PluginManifest } from "@actspace/cordis-adapter";
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import type { BundlePackage, CustomPluginManifest } from "./contracts.js";
@@ -33,7 +33,7 @@ export type CopyBuiltinInput = {
 };
 
 export type CopyBuiltinResult = {
-  /** Files written, relative to the worktree. */
+  /** Files written, relative to the worktree with Git's "/" separator. */
   copied: string[];
   /** Plugins whose folder already existed and were left as they are. */
   skipped: string[];
@@ -107,7 +107,7 @@ export async function copyBuiltin(input: CopyBuiltinInput): Promise<CopyBuiltinR
   const profile = input.profile ?? "harness.yml";
   await mkdir(dirname(join(input.worktree, profile)), { recursive: true });
   if (await enableBundle(join(input.worktree, profile), input.bundle)) copied.push(profile);
-  return { copied, skipped };
+  return { copied: copied.map(file => file.split(sep).join("/")), skipped };
 }
 
 export async function readSourceInfo(sourcesRoot: string, id: string): Promise<BuiltinSourceInfo> {

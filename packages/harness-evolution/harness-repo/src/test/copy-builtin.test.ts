@@ -1,5 +1,5 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { copyBuiltin, isCopyBuiltinError, readSourceInfo } from "../copy-builtin.js";
 import { ensureRepo, harnessPaths } from "../repo.js";
@@ -20,12 +20,12 @@ describe("copyBuiltin", () => {
     const dir = await worktree();
     const result = await copyBuiltin({ worktree: dir, sourcesRoot, pluginIds: ["filesystem-read"], bundle: "my-read", builtinManifests: BUILTIN_MANIFESTS });
     const source = await readSourceInfo(sourcesRoot, "filesystem-read");
-    const pluginDir = join("bundles", "my-read", "plugins", "filesystem-read");
+    const pluginDir = "bundles/my-read/plugins/filesystem-read";
     for (const file of source.files) {
-      expect(result.copied).toContain(join(pluginDir, file));
+      expect(result.copied).toContain(posix.join(pluginDir, file));
       expect(await readFile(join(dir, pluginDir, file))).toEqual(await readFile(join(sourcesRoot, "filesystem-read", file)));
     }
-    expect(result.copied).toEqual(expect.arrayContaining([join(pluginDir, "manifest.json"), "bundles/my-read/package.json", "bundles/my-read/patch.yml", "harness.yml"]));
+    expect(result.copied).toEqual(expect.arrayContaining([posix.join(pluginDir, "manifest.json"), "bundles/my-read/package.json", "bundles/my-read/patch.yml", "harness.yml"]));
 
     const manifest = parseManifest(await readFile(join(dir, pluginDir, "manifest.json"), "utf8"), "manifest.json", "my-read");
     expect(manifest).toEqual({ ok: true, value: {

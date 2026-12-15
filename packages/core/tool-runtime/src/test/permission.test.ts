@@ -171,7 +171,7 @@ describe("host-readable exact files", () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "actspace-host-readable-")));
     try {
       const real = join(root, "real"); await mkdir(real); await writeFile(join(real, "a.jsonl"), "");
-      await symlink(real, join(root, "link"));
+      await symlink(real, join(root, "link"), "junction");
       const files = new HostReadableFiles(); files.add(join(root, "link", "a.jsonl"));
       expect(files.has(join(real, "a.jsonl"))).toBe(true);
     } finally { await rm(root, { recursive: true, force: true }); }
@@ -181,7 +181,7 @@ describe("host-readable exact files", () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "actspace-host-removed-")));
     try {
       const real = join(root, "real"); await mkdir(join(real, "worktree"), { recursive: true });
-      await symlink(real, join(root, "link"));
+      await symlink(real, join(root, "link"), "junction");
       const added = join(root, "link", "worktree");
       const inside = join(real, "worktree", "x.ts");
       const roots = new HostWritableRoots(); roots.add(added, { sessionId: "s" });
@@ -201,7 +201,7 @@ describe("isPathWithin", () => {
     const base = await realpath(await mkdtemp(join(tmpdir(), "actspace-path-within-")));
     try {
       const real = join(base, "real"); const link = join(base, "link");
-      await mkdir(real); await symlink(real, link);
+      await mkdir(real); await symlink(real, link, "junction");
       expect(isPathWithin(link, real)).toBe(true);
       expect(isPathWithin(link, join(real, "..data", "a.txt"))).toBe(true);
       expect(isPathWithin(link, join(base, "real-sibling", "a.txt"))).toBe(false);

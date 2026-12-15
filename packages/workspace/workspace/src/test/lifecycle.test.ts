@@ -67,7 +67,7 @@ it("checks the whole file, then commits six verified chunks atomically for one c
     await expect(readTextChunk(workspaceRoot, { ...target, offset: 0, length: 2 })).rejects.toThrow(/size/);
     await writeFile(path, "ok\0bad");
     await expect(readTextChunk(workspaceRoot, { ...target, offset: 0, length: 2 })).rejects.toThrow(/plain/);
-    await symlink(tmpdir(), join(workspaceRoot, "out"));
+    await symlink(tmpdir(), join(workspaceRoot, "out"), "junction");
     await expect(readTextChunk(workspaceRoot, { relativePath: "out", offset: 0, length: 1 })).rejects.toThrow();
   } finally {
     writes.dispose();
@@ -109,7 +109,7 @@ it("mounts each local domain once, checks paths before registering and unloads e
   try {
     await mkdir(workspaceRoot, { recursive: true });
     await mkdir(project);
-    await symlink(dataRoot, join(folder, "alias"));
+    await symlink(dataRoot, join(folder, "alias"), "junction");
     root.context.provide?.("actspace.host.methods", registry);
     root.context.provide?.("actspace.host.workspace", {
       roots: { dataRoot, workspaceRoot, defaultWorkspaceRoot: workspaceRoot },
@@ -174,7 +174,7 @@ it("authorizes all published roots and rechecks historical, default and register
     expect(await service.registered(worktree)).toBe(true);
     for (const dir of [workspaceRoot,second]) {
       await rename(dir, dir+"-old");
-      await symlink(privateDir, dir);
+      await symlink(privateDir, dir, "junction");
     }
     for (const path of [base,privateDir,workspaceRoot,second]) {
       expect(await service.registered(path)).toBe(false);

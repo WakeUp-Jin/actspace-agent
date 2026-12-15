@@ -54,6 +54,8 @@ async function initRepository(roots: AppDataRoots): Promise<string> {
   await git(roots.workspaceRoot, ["init", "-b", "main"]);
   await git(roots.workspaceRoot, ["config", "user.email", "test@example.com"]);
   await git(roots.workspaceRoot, ["config", "user.name", "Actspace Test"]);
+  // Keep this worktree-isolation fixture byte-identical with Git for Windows autocrlf enabled globally.
+  await git(roots.workspaceRoot, ["config", "core.autocrlf", "false"]);
   await writeFile(join(roots.workspaceRoot, "README.md"), "initial\n", "utf8");
   await git(roots.workspaceRoot, ["add", "README.md"]);
   await git(roots.workspaceRoot, ["commit", "-m", "initial"]);
