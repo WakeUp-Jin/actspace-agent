@@ -15,13 +15,13 @@ vi.mock("electron", () => ({ ipcMain: {
   handle: (key, fn) => { if (handlers.has(key)) throw Error(key); handlers.set(key, fn); },
   on: (key, fn) => listeners.set(key, fn),
   removeHandler: key => handlers.delete(key), removeListener: key => listeners.delete(key),
-}, dialog: { showMessageBox }, Menu: {}, nativeImage: {}, nativeTheme: {}, shell: {}, app: {} }));
+}, dialog: { showMessageBox }, Menu: {}, nativeImage: {}, nativeTheme: {}, shell: {}, app: { getVersion: () => "desktop" } }));
 afterEach(() => { handlers.clear(); listeners.clear(); });
-function setup(desktopRoot?: string) {
+function setup(desktopRoot?: string, startup: Promise<void> = Promise.resolve()) {
   const send = vi.fn();
   const webContents = { mainFrame: {}, send };
-  const window = { isDestroyed: () => false, webContents, reload: vi.fn() };
-  const hello = { state: "ready", epoch: "e" };
+  const window = { isDestroyed: vi.fn(() => false), webContents, reload: vi.fn() };
+  const hello = { state: "ready", epoch: "e", programVersion: "initial" };
   const call = vi.fn(async (method, input, hostId?) => {
     if (method === "hosts.list") return [];
     if (method === "host.observe") return { subscriptionId: "global", snapshot: { approvals: [] } };
@@ -32,10 +32,35 @@ function setup(desktopRoot?: string) {
     return null;
   });
   const ipc = registerFixedRendererIpc({ rpc: new DesktopRpc({ call }), settings: { subscribeV4Changes: () => () => {} },
-    hello: () => hello, speech: { stop: vi.fn() }, getMainWindow: () => window, roots: { desktopRoot } });
+    startup, hello: () => hello, speech: { stop: vi.fn() }, getMainWindow: () => window.isDestroyed() ? undefined : window, roots: { desktopRoot } });
   const invoke = (spec, input?) => handlers.get(spec.channel)({ sender: webContents, senderFrame: webContents.mainFrame }, input);
   return { ipc, window, hello, call, send, invoke };
 }
+
+it("holds the initial renderer bootstrap until the local service finishes starting", async () => {
+  const startup = Promise.withResolvers<void>();
+  const { ipc, invoke, hello } = setup(undefined, startup.promise);
+  try {
+    const response = invoke(contract.app.getBootstrapState);
+    await Promise.resolve();
+    hello.programVersion = "ready-version";
+    startup.resolve();
+    await expect(response).resolves.toMatchObject({ appVersion: "ready-version" });
+  } finally { ipc.dispose(); }
+});
+
+it("does not start recovery if the window closed during startup", async () => {
+  const startup = Promise.withResolvers<void>();
+  const { ipc, invoke, hello, window, call } = setup(undefined, startup.promise);
+  try {
+    const response = invoke(contract.app.getBootstrapState);
+    hello.state = "blocked";
+    window.isDestroyed.mockReturnValue(true);
+    startup.resolve();
+    await expect(response).resolves.toMatchObject({ appVersion: "desktop" });
+    expect(call).not.toHaveBeenCalled();
+  } finally { ipc.dispose(); }
+});
 
 it("routes member actions to their owning Space without opening or writing a session", async () => {
   const { ipc, invoke, call } = setup();

@@ -69,6 +69,22 @@ describe("renderer bridge bootstrap", () => {
     expect(window.actspace).toBeUndefined();
   });
 
+  it("keeps the startup message and waits for the service before loading sessions", async () => {
+    document.getElementById("root")!.innerHTML = '<main role="status">正在启动 ActSpace…</main>';
+    const { setupBridge } = await import("./helpers/bridge");
+    const startup = Promise.withResolvers<null>();
+    const bootstrap = vi.fn(() => startup.promise);
+    setupBridge({ "app.getBootstrapState": bootstrap });
+    await import("../main");
+    await waitFor(() => expect(bootstrap).toHaveBeenCalledOnce());
+    expect(screen.getByRole("status")).toHaveTextContent("正在启动 ActSpace");
+    expect(mountedRoots).toHaveLength(0);
+    startup.resolve(null);
+    await waitFor(() => expect(screen.getByRole("button", { name: "新建会话" })).toBeInTheDocument());
+    expect(screen.queryByText("正在启动 ActSpace…")).not.toBeInTheDocument();
+    expect(bootstrap).toHaveBeenCalledOnce();
+  });
+
   it("boots the App against the mock bridge in development", async () => {
     await import("../main");
 

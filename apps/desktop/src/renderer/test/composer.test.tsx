@@ -1863,6 +1863,7 @@ describe("Composer follow-up status row", () => {
     );
 
     const sourceLabel = screen.getByLabelText(`工作树，${source}`);
+    expect(sourceLabel).toHaveClass("shrink-0", "whitespace-nowrap");
     expect(sourceLabel).toHaveAttribute("tabindex", "0");
     expect(sourceLabel).toHaveClass("focus-visible:ring-2");
     expect(sourceLabel).not.toHaveAttribute("role", "button");

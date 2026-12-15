@@ -62,6 +62,9 @@ const ROW_CONTAINER_CLASS = "@container min-w-0";
 const ROW_CLASS = "composer-status-row flex min-h-5 min-w-0 flex-nowrap items-center justify-between gap-x-3 px-3 text-act-xs leading-4 text-text-faint";
 const FACTS_CLASS = "flex min-w-0 items-center gap-1.5";
 const FACT_CLASS = "inline-flex min-w-0 items-center gap-1.5";
+// Keep the short location and the permission control intact. Let the branch
+// name yield space first when the right panel narrows the conversation.
+const FIXED_FACT_CLASS = `${FACT_CLASS} shrink-0 whitespace-nowrap`;
 const ICON_CLASS = "shrink-0 text-text-subtle";
 const SEP_CLASS = "shrink-0 opacity-60";
 const TRAILING_CLASS = "flex min-w-0 shrink-0 items-center gap-1";
@@ -126,7 +129,7 @@ export function ComposerStatusRow({ form, target, notReady, host, remoteDescript
             </Fragment>
           ))}
         </div>
-        {permissionControl ? <span className={FACT_CLASS}>{permissionControl}</span> : null}
+        {permissionControl ? <span className={FIXED_FACT_CLASS}>{permissionControl}</span> : null}
       </div>
       {trailing}
     </div>
@@ -150,7 +153,7 @@ function localFacts(target: Extract<RunTarget, { kind: "local" | "invalid" }>, b
     facts.push(
       <Tooltip>
         <TooltipTrigger asChild>
-          <span tabIndex={0} aria-label={`工作树，${source}`} className={`${FACT_CLASS} rounded-act-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}>
+          <span tabIndex={0} aria-label={`工作树，${source}`} className={`${FIXED_FACT_CLASS} rounded-act-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}>
             <GitFork className={ICON_CLASS} size={14} aria-hidden="true" />
             <span>工作树</span>
           </span>
@@ -160,7 +163,7 @@ function localFacts(target: Extract<RunTarget, { kind: "local" | "invalid" }>, b
     );
   } else {
     facts.push(
-      <span className={FACT_CLASS}>
+      <span className={FIXED_FACT_CLASS}>
         <Laptop className={ICON_CLASS} size={14} aria-hidden="true" />
         <span>本机</span>
       </span>,
@@ -194,7 +197,7 @@ function remoteFacts(target: Extract<RunTarget, { kind: "remote" }>, notReady: R
   const second = notReady?.label ? (
     <span className={FACT_CLASS}>
       {notReady.tone ? <RunTargetDot tone={notReady.tone} /> : null}
-      <span>{notReady.label}</span>
+      <span className="truncate">{notReady.label}</span>
     </span>
   ) : target.workspaceName ? (
     <span className={FACT_CLASS}>

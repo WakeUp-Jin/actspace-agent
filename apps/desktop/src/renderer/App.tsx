@@ -73,7 +73,6 @@ import type { ComposerExecutionContext, ComposerSendOptions, ComposerWorkspaceOp
 import type { NewSessionInput, SessionUiStatusKind } from "./components/Sidebar";
 import { orderQuickOpenProjects, resolveQuickOpenTarget } from "./quick-open-routing";
 import { isOrphanSession, sessionsByGroupKey } from "./components/sidebar/session-grouping";
-import { appApi } from "./api/app";
 import { approvalsApi } from "./api/approvals";
 import { dialogsApi } from "./api/dialogs";
 import { eventsApi } from "./api/events";
@@ -174,10 +173,9 @@ async function copyTextToClipboard(value: string): Promise<void> {
 
 const selectKnownHosts = (snapshot: HostDirectorySnapshot) => snapshot.loaded ? snapshot.hosts : null;
 
-export function App() {
+export function App({ bootstrapState }: { bootstrapState?: BootstrapState | null }) {
   const sessionStore = useMemo(() => new ClientSessionStore(), []);
   const [cellRetention] = useState(() => createSessionCellRetention(sessionStore));
-  const [bootstrapState, setBootstrapState] = useState<BootstrapState | null>(null);
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [browseGroups, setBrowseGroups] = useState<import("@actspace/shared").SessionListPage['groups']>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -458,15 +456,6 @@ export function App() {
       setLocalFlag(result.sessionId, "approvalPending", result.hasPending);
     }
   }, [liveRuns, localStore, patchLocal, setLocalFlag]);
-
-  useEffect(() => {
-    appApi.getBootstrapState()
-      .then(setBootstrapState)
-      .catch((error: unknown) => {
-        console.error("Failed to load bootstrap state", error);
-        setBootstrapState(null);
-      });
-  }, []);
 
   useEffect(() => {
     if (selectedWorkspaceRoot) return;

@@ -1,4 +1,4 @@
-import { dialog } from "electron";
+import { app, dialog } from "electron";
 import { DEFAULT_AGENT_ID, ENGLISH_LEARNING_CHANNELS, type AgentRecord, type SpaceCallResult } from "@actspace/shared";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
 import { HOST_IPC, isRecord, type HostEvent, type HostHello } from "@actspace/shared/host-protocol";
@@ -18,7 +18,12 @@ import { Submissions } from "./submissions";
 import { SpeechReceiver } from "../transfers";
 import type { DesktopSpeechPlayback } from "../speech-playback";
 
-type Options = NativeOptions & { hello(): HostHello | undefined; speech: DesktopSpeechPlayback; log(message: string, details?: Record<string, unknown>): void };
+type Options = NativeOptions & {
+  startup: Promise<void>;
+  hello(): HostHello | undefined;
+  speech: DesktopSpeechPlayback;
+  log(message: string, details?: Record<string, unknown>): void;
+};
 export type FixedRendererIpcRegistration = ReturnType<typeof registerFixedRendererIpc>;
 
 export function visibleAgents(result: SpaceCallResult<AgentRecord[]>): SpaceCallResult<AgentRecord[]> {
@@ -59,14 +64,19 @@ export function registerFixedRendererIpc(options: Options) {
   }
   ipc.handle(contract.app.relaunch, relaunch);
   ipc.handle(contract.app.getBootstrapState, async () => {
+    await options.startup;
+    const { dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot } = roots;
+    const paths = { dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot };
+    // Closing the startup window cancels the Host. There is no renderer left
+    // to receive a connection failure or a recovery dialog.
+    if (!getMainWindow()) return { appVersion: app.getVersion(), ...paths };
     const hello = options.hello();
     if (!hello) throw new Error("本机服务未连接");
     if (hello.state === "blocked") {
       const status = await rpc.request("recovery.status", {});
       if (status.failure) throw new Error(status.failure.message);
     }
-    const { dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot } = roots;
-    return { appVersion: hello.programVersion, dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot };
+    return { appVersion: hello.programVersion, ...paths };
   });
   ipc.handle(contract.tasks.submit, input => submissions.submit(input));
   ipc.handle(contract.tasks.command, async input => {

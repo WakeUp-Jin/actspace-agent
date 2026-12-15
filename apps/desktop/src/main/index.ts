@@ -134,7 +134,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   return win;
 }
 
-async function bootRuntime(roots: AppDataRoots): Promise<void> {
+async function bootRuntime(roots: AppDataRoots) {
   const packaged = app.isPackaged && !process.env.ACTSPACE_DEV_APP_ID;
   const resources = { packaged, resourcesPath: process.resourcesPath, repoRoot: join(__dirname, "../../../.."), env: process.env };
   service = new DesktopService({
@@ -181,14 +181,20 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     distRoot: join(__dirname, "..", "..", "dist"),
     log: (message, details) => void logMain(message, details),
   });
+  // Let Windows show a loading state while the local Host loads its plugins.
+  // getBootstrapState waits for this same attempt before the renderer mounts.
+  const startup = service.start().catch(async (error: unknown) => {
+    if (!shuttingDown) await logMain("v2 boot failed", { error: error instanceof Error ? error.message : String(error) });
+  });
   fixedRendererIpc = registerFixedRendererIpc({
+    startup,
     rpc, roots, settings: settingsService, speech: speechPlayback, hello: () => service?.hello,
     quickOpen: quickOpenShortcutController,
     localUpdate: localUpdateService,
     getMainWindow,
     log: (message, details) => void logMain(message, details),
   });
-  await service.start();
+  return { startup };
 }
 
 app.whenReady().then(async () => {
@@ -202,12 +208,12 @@ app.whenReady().then(async () => {
   app.setAppUserModelId(APP_ID);
   installContentSecurityPolicy(session.defaultSession, buildContentSecurityPolicy({ devServerUrl: DEV_SERVER_URL }));
   const roots = await ensureDataDirectories();
-  try {
-    await bootRuntime(roots);
-  } catch (error) {
-    await logMain("v2 boot failed", { error: error instanceof Error ? error.message : String(error) });
-  }
+  const { startup } = await bootRuntime(roots);
+  if (process.platform !== "win32") await startup;
+  if (shuttingDown) return;
   const window = await createMainWindow();
+  await startup;
+  if (shuttingDown) return;
   if (process.env.ACTSPACE_VERIFY_DESKTOP === "1" && process.send && process.env.ACTSPACE_HOME && process.env.ACTSPACE_DESKTOP_DATA_DIR) {
     const { verifyDesktop } = await import("./verify-desktop");
     await verifyDesktop(window, service);
