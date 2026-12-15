@@ -28,6 +28,9 @@
 
 - 第三轮修正 Bash 对隔离环境的错误承诺，普通请求在没有可用后端时明确提示沙箱外单次执行。修正前台取消返回非零退出的问题，补充真实 Git Bash 工具的审批、中文路径和退出码原生回归。见[第三轮结果](../../exec-runs/20261214-windows-v020/execution-summary.md#12-月-15-日第三轮命令和沙箱验收)。
 
+- 第四轮按用户要求在 Windows 停止探测、注册和展示 Bash，保留旧记录与 Unix 行为。修复直接运行包内 CLI 时的沙箱定位，补齐测试包本机入口文件，原生测试覆盖 CommonJS 入口及终端选择。
+- 修复搜索源和插件开关互相覆盖、搜索设置在挂载后不生效、图片服务回环地址校验不一致。修复外部引擎路径大小写和批处理启动异常、Windows 浏览器助手原子替换时的短暂占用。补充 Windows 进程夹具与真实桌面前后台停止验收，详见[第四轮结果](../../exec-runs/20261214-windows-v020/windows-acceptance.md)。
+
 ### 🧠 Design Intent (Why)
 
 解释器由执行命令的机器决定。把系统特有操作收在 Host、插件与少量文件系统适配处，保留 Unix 的同步、进程和沙箱语义。跨平台单测验证规则，原生用例验证真实文件系统、子进程和 Electron 行为。
@@ -47,6 +50,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/settings/settings/`、`packages/web/tool-web/`、`packages/image/tool-image-generation/`、`packages/external-engine/`、`browser-bridge/apps/cli/`
 - `packages/shell/tool-shell/`、`packages/shell/tool-pwsh/`、`packages/sandbox/sandbox-windows/`、`packages/sandbox/sandbox-appcontainer/`、`packages/core/runtime/`
 - `packages/host/agent-host/`、`packages/browser/tool-browser/`、`packages/session/`、`packages/composition/cordis-adapter/`
 - `apps/desktop/`、`apps/cli/`、`apps/site/`、`apps/web/`

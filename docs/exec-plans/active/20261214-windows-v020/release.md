@@ -7,7 +7,7 @@
 ## 1. 让两层测试守住合并
 
 1. **跨平台单测**。复用各包 Vitest 和脚本测试。运行 `pnpm build:deps` 后执行 `pnpm --filter @actspace/tool-pwsh --filter @actspace/sandbox-windows test`。任一系统都能验证三端工具选择、路径、参数、权限域隔离、能力缺失和错误映射。每个已修缺陷保留能重现原失败的断言。
-2. **原生集成**。代码 PR 和 main 上保留 Linux 全量检查，三端并行执行 `pnpm build` 和同一组原生回归用例。沿用仓库 CI 的 Node 22 和锁文件。将原生用例集中到 `scripts/test/platform.test.mjs`，以 `node --test scripts/test/platform.test.mjs` 在本机和 CI 复现。数据目录含中文与空格，覆盖 Host 启停、模拟会话写入和重开、文件释放、命令执行、取消和退出。Windows 普通用户验证 PowerShell 7、5.1、可选 Git Bash 和沙箱实际能力。其他两端验证原有解释器与隔离行为。预期具备的解释器或后端缺失要报错，不能用全量跳过代替通过。
+2. **原生集成**。代码 PR 和 main 上保留 Linux 全量检查，三端并行执行 `pnpm build` 和同一组原生回归用例。沿用仓库 CI 的 Node 22 和锁文件。将原生用例集中到 `scripts/test/platform.test.mjs`，以 `node --test scripts/test/platform.test.mjs` 在本机和 CI 复现。数据目录含中文与空格，覆盖 Host 启停、模拟会话写入和重开、文件释放、命令执行、取消和退出。Windows 普通用户验证 PowerShell 7、5.1、仅注册 PowerShell 和沙箱实际能力。其他两端验证原有解释器与隔离行为。预期具备的解释器或后端缺失要报错，不能用全量跳过代替通过。
 3. 将矩阵接入 `ci-gate.needs`。代码变更缺跑、失败、取消均使「CI 汇总」失败，纯文档 PR 沿用 `changes` 判定并上报汇总。检查名称稳定后，由有权限的维护者将「CI 汇总」与已有「仓库基础检查」同时设为 main 必需检查。直接检查本功能分支唯一 PR 的合并状态，不另建演示分支。路径过滤的发布工作流仅在相关改动时执行，新增 Windows 插件和发布资源要覆盖在触发条件内。
 4. 每次失败保留脱敏日志、系统版本、失败环节和复现命令。若某端失败仍能合并，先修汇总依赖或规则。三端通过前暂停打标签。发布工作流须独立核对待发布 SHA 的 CI 结果，避免手动运行或标签推送绕过 PR 检查。
 

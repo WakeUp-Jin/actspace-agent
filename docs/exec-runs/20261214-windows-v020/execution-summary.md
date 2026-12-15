@@ -4,6 +4,10 @@
 
 **Windows 10 已完成首轮真实桌面验收。** 通过 Computer Use 操作解压包，实测官方 DeepSeek 会话、文件、Space 和重启恢复。命令审批决定由程序模拟。以下区分各轮次、实际操作与未覆盖的功能。[总计划](../../exec-plans/active/20261214-windows-v020/README.md)和[执行过程](execution-process.md)覆盖本次夜间工作。只在 `codex/windows-compatibility-fix` 开发，基线为 `9a741a76`。尚无远端 PR 和三端 CI 结果。
 
+### 12 月 15 日第四轮 Windows 功能验收
+
+当前测试包为 `WIN10-NATIVE4-TEST`。Windows 默认只提供 PowerShell，不再探测或注册 Git Bash。Win10 实测 AppContainer 隔离、中文回写、取消与失败处理。真实桌面操作、服务集成和仍需其他设备或外部服务的项目分列在[Windows 功能验收表](windows-acceptance.md)。第三轮的 Bash 结论仅对应当时的旧包。
+
 ### 12 月 15 日第三轮命令和沙箱验收
 
 本机系统为 Windows 10 22H2 x64（19045）。**PowerShell 能在 AppContainer 离线运行。Git Bash 可用，但本机没有支持它的沙箱。** MXC 探测未满足 PSEC 条件，AppContainer 不接收 Bash 请求。不能用 PowerShell 的隔离结果推断 Bash 已隔离。
@@ -16,7 +20,7 @@
 | 进程生命周期 | Git Bash、PowerShell 7、5.1 各 6 项，覆盖成功、失败、前台超时、取消、后台停止和卸载。检查任务终态、进程清理和登记记录。PowerShell 还检查成功前原文件不变，失败、超时、取消和停止不回写。Bash 在本机直接操作临时测试工作区，没有副本回滚能力。 |
 | CLI 与 Computer Use | 本机模拟模型经随包 CLI 请求 Bash。工具说明、审批原因和资源标记均与本机能力一致。CLI 无审批端，返回 `APPROVAL_REQUIRED` 和退出码 4。打开桌面历史，展开回合及命令，看到 Denied、中文意图、命令、人工审批不可用原因。未通过桌面点击批准或执行命令。 |
 
-本轮最新本地包为 `ActSpace-0.2.0-rc.1-windows-x64-WIN10-SHELL2-TEST.zip`，SHA-256 为 `2aa949c9bc48d854191a4ed9e51abefb7bba6104b7e6f4ef8106501927f57b3d`。在 UI2 的基础上替换重建的 Bash 插件、默认 Harness 对应产物和源码副本，保留原包。未签名，仍缺两份正式发布所需的 Linux 评测 CLI。
+第三轮使用的本地包为 `ActSpace-0.2.0-rc.1-windows-x64-WIN10-SHELL2-TEST.zip`，SHA-256 为 `2aa949c9bc48d854191a4ed9e51abefb7bba6104b7e6f4ef8106501927f57b3d`。在 UI2 的基础上替换重建的 Bash 插件、默认 Harness 对应产物和源码副本，保留原包。未签名，仍缺两份正式发布所需的 Linux 评测 CLI。
 
 - 校验并解压后，严格模式下运行 [platform.test.mjs](../../../scripts/test/platform.test.mjs) 10/10 通过。五个 Shell 与沙箱包共 330 项通过、19 项跳过，其中 AppContainer 37/37。不同层级的检查有重叠，不合并计数。上表的开发命令和进程生命周期为本地追加验证。
 - 本轮仍未实机验收桌面待批卡上的批准与拒绝按钮、实时后台任务卡和 Windows 11 MXC 成功路径。AppContainer 的网络、Git 元数据、依赖目录及文件同步限制见[后端说明](../../../packages/sandbox/sandbox-appcontainer/README.md)。此前未覆盖的跨机与外部集成项仍待验收。
