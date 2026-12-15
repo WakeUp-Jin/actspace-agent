@@ -67,7 +67,7 @@ export function SidebarSearchBox({ query, onQueryChange, onClose }: SidebarSearc
         ref={inputRef}
         className={SEARCH_INPUT_CLASS}
         aria-label="搜索会话标题和片段"
-        placeholder="搜索会话标题或内容"
+        placeholder="搜索会话标题或片段"
         maxLength={300}
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}

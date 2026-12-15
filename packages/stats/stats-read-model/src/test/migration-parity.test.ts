@@ -85,7 +85,16 @@ it("同一数据目录的使用统计、七类 Harness 查询和上下文历史�
     const output: unknown[] = [];
     for (const range of ["day", "week", "month", "total"]) {
       for (const sessionKind of ["main", "child", "side", "all"]) for (const kind of HARNESS_STATS_QUERY_KINDS) output.push(hq.queryHarnessStats(db, { requestId: "r", kind, filter: { range, sessionKind } }, now));
-      for (const scope of ["global", "session"]) output.push(uq.queryUsageActivity(db, { scope, sessionId: "main", range, requestRowsPage: { page: 1 } }, false, now));
+      for (const scope of ["global", "session"]) {
+        const snapshot = uq.queryUsageActivity(db, { scope, sessionId: "main", range, requestRowsPage: { page: 1 } }, false, now);
+        // The pre-migration sample has no priced child requests. Check the added count
+        // separately and keep comparing every historical field to the original fixture.
+        for (const row of snapshot?.subagents ?? []) {
+          expect(row.knownCostRequestCount).toBe(0);
+          delete row.knownCostRequestCount;
+        }
+        output.push(snapshot);
+      }
     }
     for (const id of ["main", "child", "side"]) {
       const result = cq.queryContextHistory(db, id);

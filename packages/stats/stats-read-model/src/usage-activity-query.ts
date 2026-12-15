@@ -22,6 +22,7 @@ const SEP = "char(31)";
 /** worktree 会话归到来源工作区。 */
 const WORKSPACE_ROOT = "COALESCE(json_extract(worktree_json,'$.sourceWorkspaceRoot'),workspace_root,'')";
 const USD_COST = "CASE WHEN a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN a.cost_amount ELSE 0 END";
+const KNOWN_USD_COUNT = "SUM(CASE WHEN a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN 1 ELSE 0 END)";
 
 class Where {
   readonly conditions: string[] = []; readonly args: (string | number)[] = [];
@@ -81,7 +82,7 @@ export function queryUsageActivity(database: DatabaseSync, input: UsageStatistic
     timing: timingSql(database, filter, source, tools?.totals),
     series: seriesSql(database, range, offset, filter, source, now),
     ...(scope === "global" ? { heatmap: heatmapSql(database, offset, now) } : {}),
-    ...(harness && tools ? { tools: tools.rows, commands: commandRows(harness), skills: skillRows(harness), subagents: subagentRows(database, harness, since) } : { harnessUnavailable: true as const }),
+    ...(harness && tools ? { tools: tools.rows, commands: commandRows(harness, tools.rows), skills: skillRows(harness), subagents: subagentRows(database, harness, since) } : { harnessUnavailable: true as const }),
     auxiliary: auxiliarySql(database, base, rangeSource),
     filterOptions: filterOptions(database),
     rows, rowsPage: { page, pageSize, totalRows: filteredCount, totalPages: Math.max(1, Math.ceil(filteredCount / pageSize)), ...(next ? { nextCursor: next } : {}) },
@@ -122,7 +123,7 @@ function aggregateSql(database: DatabaseSync, filter: Where, source?: string): {
       COALESCE(SUM(a.total_tokens),0) AS total_tokens, COALESCE(SUM(a.input_tokens),0) AS input_tokens, COALESCE(SUM(a.output_tokens),0) AS output_tokens, COALESCE(SUM(a.cache_read_tokens),0) AS cache_read_tokens, COALESCE(SUM(a.cache_write_tokens),0) AS cache_write_tokens, COALESCE(SUM(a.reasoning_tokens),0) AS reasoning_tokens,
       COALESCE(SUM(a.ttft_ms),0) AS ttft_ms, COALESCE(SUM(a.ttft_samples),0) AS ttft_samples, COALESCE(SUM(a.decode_ms),0) AS decode_ms, COALESCE(SUM(a.decode_tokens),0) AS decode_tokens,
       SUM(CASE WHEN a.status!='running' AND a.total_tokens IS NULL THEN 1 ELSE 0 END) AS unknown_token_request_count, COALESCE(SUM(a.duration_ms),0) AS duration_ms,
-      COALESCE(SUM(${USD_COST}),0) AS cost_usd, SUM(CASE WHEN a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN 1 ELSE 0 END) AS known_cost_count,
+      COALESCE(SUM(${USD_COST}),0) AS cost_usd, ${KNOWN_USD_COUNT} AS known_cost_count,
       SUM(CASE WHEN a.status!='running' AND (a.cost_amount IS NULL OR COALESCE(a.cost_currency,'')!='USD') AND a.total_tokens_unknown=0 THEN 1 ELSE 0 END) AS unknown_cost_count,
       SUM(CASE WHEN a.historical_unverified=1 AND a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN 1 ELSE 0 END) AS unverified_count
       FROM usage_activity a ${filter.sql} GROUP BY ${key} ORDER BY total_tokens DESC, key`;
@@ -196,8 +197,8 @@ function heatmapSql(database: DatabaseSync, offset: number, now: Date): UsageHea
 
 /** 辅助模型各用途：不受模型 / 提供商筛选影响。 */
 function auxiliarySql(database: DatabaseSync, base: Where, rangeSource?: string): UsageAuxiliaryRow[] {
-  return (boundedRows(prepare(database, metricSql(`SELECT a.purpose AS purpose, COUNT(*) AS calls, COALESCE(SUM(a.duration_ms),0) AS duration_ms, COALESCE(SUM(a.total_tokens),0) AS tokens, COALESCE(SUM(${USD_COST}),0) AS cost FROM usage_activity a ${base.and("a.purpose IS NOT NULL")} GROUP BY a.purpose ORDER BY 2 DESC`, rangeSource)).iterate(...base.args)) as Row[])
-    .map(row => ({ purpose: String(row.purpose) as UsageAuxiliaryPurpose, calls: n(row.calls), durationMs: n(row.duration_ms), totalTokens: n(row.tokens), costUsd: n(row.cost) }));
+  return (boundedRows(prepare(database, metricSql(`SELECT a.purpose AS purpose, COUNT(*) AS calls, COALESCE(SUM(a.duration_ms),0) AS duration_ms, COALESCE(SUM(a.total_tokens),0) AS tokens, COALESCE(SUM(${USD_COST}),0) AS cost, ${KNOWN_USD_COUNT} AS known FROM usage_activity a ${base.and("a.purpose IS NOT NULL")} GROUP BY a.purpose ORDER BY 2 DESC`, rangeSource)).iterate(...base.args)) as Row[])
+    .map(row => ({ purpose: String(row.purpose) as UsageAuxiliaryPurpose, calls: n(row.calls), durationMs: n(row.duration_ms), totalTokens: n(row.tokens), costUsd: n(row.cost), knownCostRequestCount: n(row.known) }));
 }
 
 function filterOptions(database: DatabaseSync): { models: string[]; providers: string[]; workspaces: string[] } {
@@ -244,8 +245,15 @@ function toolRows(scope: HarnessScope): { rows: UsageToolRow[]; totals: { durati
   return { rows, totals };
 }
 
-function commandRows(scope: HarnessScope): UsageCommandRow[] {
+function commandRows(scope: HarnessScope, tools: UsageToolRow[]): UsageCommandRow[] {
   const programs = new Map<string, UsageCommandRow & { subcommands: { name: string; calls: number }[] }>();
+  // PowerShell is one command per completed tool call. Only non-denied results have a duration sample.
+  // Reuse existing rollups, including older sessions, without reading or parsing command text.
+  const shell = tools.find(tool => tool.name === "pwsh");
+  if (shell?.durationSamples) {
+    const { durationSamples, durationMs, failed } = shell;
+    programs.set("pwsh", { program: "pwsh", calls: durationSamples, durationSamples, durationMs, failed, subcommands: [] });
+  }
   for (const row of scope.all("t.program AS program,t.subcommand AS subcommand,SUM(t.calls) AS calls,SUM(t.failed) AS failed,SUM(t.duration_ms) AS duration_ms,SUM(t.duration_samples) AS duration_samples", "harness_bash_rollup", "GROUP BY 1,2")) {
     const name = String(row.program);
     const program = programs.get(name) ?? { program: name, calls: 0, failed: 0, durationMs: 0, durationSamples: 0, subcommands: [] };
@@ -284,7 +292,7 @@ function subagentRows(database: DatabaseSync, scope: HarnessScope, since: string
   const presets = new Map<string, UsageSubagentRow & { children: Set<string> }>();
   for (const row of merged.values()) {
     const preset = String(row.preset_id ?? "unknown");
-    const item = presets.get(preset) ?? { preset, calls: 0, failed: 0, durationMs: 0, durationSamples: 0, totalTokens: 0, costUsd: 0, children: new Set<string>() };
+    const item = presets.get(preset) ?? { preset, calls: 0, failed: 0, durationMs: 0, durationSamples: 0, totalTokens: 0, costUsd: 0, knownCostRequestCount: 0, children: new Set<string>() };
     item.calls++;
     if (row.status === "failed" || row.status === "error") item.failed++;
     if (row.duration_ms != null) { item.durationMs += n(row.duration_ms); item.durationSamples++; }
@@ -292,14 +300,20 @@ function subagentRows(database: DatabaseSync, scope: HarnessScope, since: string
     presets.set(preset, item);
   }
   const children = [...new Set([...presets.values()].flatMap(item => [...item.children]))];
-  const usage = new Map<string, { tokens: number; cost: number }>();
+  const usage = new Map<string, { tokens: number; cost: number; known: number }>();
   for (let index = 0; index < children.length; index += 500) {
     const chunk = children.slice(index, index + 500);
-    const rows = prepare(database, `SELECT session_id,COALESCE(SUM(total_tokens),0) AS tokens,COALESCE(SUM(CASE WHEN cost_amount IS NOT NULL AND cost_currency='USD' THEN cost_amount ELSE 0 END),0) AS cost FROM usage_activity WHERE session_id IN (${chunk.map(() => "?").join(",")})${since ? " AND started_at>=?" : ""} GROUP BY session_id`).all(...chunk, ...(since ? [since] : [])) as Row[];
-    for (const row of rows) usage.set(String(row.session_id), { tokens: n(row.tokens), cost: n(row.cost) });
+    const rows = prepare(database, `SELECT session_id,COALESCE(SUM(total_tokens),0) AS tokens,COALESCE(SUM(${USD_COST}),0) AS cost,${KNOWN_USD_COUNT} AS known FROM usage_activity a WHERE session_id IN (${chunk.map(() => "?").join(",")})${since ? " AND started_at>=?" : ""} GROUP BY session_id`).all(...chunk, ...(since ? [since] : [])) as Row[];
+    for (const row of rows) usage.set(String(row.session_id), { tokens: n(row.tokens), cost: n(row.cost), known: n(row.known) });
   }
   return [...presets.values()].map(({ children: ids, ...item }) => {
-    for (const id of ids) { const used = usage.get(id); if (used) { item.totalTokens += used.tokens; item.costUsd += used.cost; } }
+    for (const id of ids) {
+      const used = usage.get(id);
+      if (!used) continue;
+      item.totalTokens += used.tokens;
+      item.costUsd += used.cost;
+      item.knownCostRequestCount = (item.knownCostRequestCount ?? 0) + used.known;
+    }
     return item;
   }).sort((a, b) => b.calls - a.calls || a.preset.localeCompare(b.preset));
 }
@@ -322,10 +336,16 @@ const shiftSql = (offset: number) => `'${offset >= 0 ? "+" : ""}${offset} minute
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 const split = (value: unknown): string[] => typeof value === "string" ? value.split("\u001f").filter(Boolean) : [];
 
-export function toFtsQuery(value: string): string {
+export function toFtsQuery(value: string, { hanPrefix = false } = {}): string {
   // Treat operators as literal text; preserve explicitly quoted phrases.
   const tokens = value.trim().match(/"[^"]*"|[^\s"]+/g) ?? [];
-  return tokens.map(token => `"${token.replace(/^"|"$/g, "").replaceAll('"', '""')}"`).join(" AND ") || '""';
+  return tokens.map(token => {
+    const literal = token.replace(/^"|"$/g, "").replaceAll('"', '""');
+    // SQLite groups adjacent Han characters into one term. Expand only unquoted
+    // Han prefixes in the session browser. Keep usage filters and quotes exact.
+    const prefix = hanPrefix && !token.startsWith('"') && /\p{Script=Han}$/u.test(token);
+    return '"' + literal + (prefix ? '"*' : '"');
+  }).join(" AND ") || '""';
 }
 function encodeCursor(row: UsageActivityRow | undefined): string | null { return row ? Buffer.from(JSON.stringify({ startedAt: row.startedAt, sourceEventSeq: row.sourceEventSeq, activityId: row.activityId }), "utf8").toString("base64url") : null; }
 function decodeCursor(value: string | undefined): { startedAt: string; sourceEventSeq: number; activityId: string } | undefined {

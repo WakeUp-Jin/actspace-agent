@@ -12,6 +12,7 @@
 4. 底部 `Settings`：页面级入口，点击后侧栏被设置导航替换；不显示账号卡片。
 
 - 折叠按钮在 expanded / hidden 间切换，hidden 时 aria-label 为 `Expand session sidebar`。
+- 搜索框提示「搜索会话标题或片段」。每条用户和助手消息索引前 512 字符，支持中文词首和双引号精确词组，见[本地数据存储](../core-data-storage-design.md)。
 - Back / Forward 只遍历本次 Workbench 已访问的会话，不改 Session Journal；无历史时禁用；切到新会话后截断前进历史。
 - 展开态不放 logo / 品牌 wordmark；超长标题仍是紧凑单行，不变成多行卡片；会话列表滚动条平时不显示，鼠标进入侧栏（或键盘焦点在列表内）才淡入，颜色用 `--act-scrollbar-thumb-near`，样式在 `base.css` 的 `.sidebar-scrollbar`。
 

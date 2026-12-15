@@ -14,6 +14,22 @@ const withSummary = (patch: Partial<UsageActivitySnapshot["summary"]>, extra: Pa
 const known = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0 };
 
 describe("使用统计", () => {
+  it("命令统计覆盖 PowerShell，未定价的辅助请求和子 Agent 不显示为零美元", () => {
+    const sample = {
+      ...data, commands: [{ program: "pwsh", calls: 2, failed: 1, durationMs: 42, durationSamples: 2, subcommands: [] }],
+      auxiliary: [{ purpose: "session-title" as const, calls: 2, durationMs: 1000, totalTokens: 50, costUsd: 0, knownCostRequestCount: 0 }],
+      subagents: [{ preset: "explore", calls: 1, failed: 0, durationMs: 90, durationSamples: 1, totalTokens: 90, costUsd: 0, knownCostRequestCount: 0 }],
+    };
+    const { rerender } = render(<UsageStatisticsPage activitySnapshot={sample} />);
+    expect(metric("工具调用")).toHaveTextContent("命令执行 2 次");
+    expect(within(card("命令执行")).getByText("pwsh")).toBeInTheDocument();
+    const costs = () => card("子 Agent 与辅助模型");
+    expect(costs()).toHaveTextContent("费用未知");
+    expect(costs()).not.toHaveTextContent("$0.00");
+    rerender(<UsageStatisticsPage activitySnapshot={{ ...sample, auxiliary: [{ ...sample.auxiliary[0]!, knownCostRequestCount: 1 }] }} />);
+    expect(costs()).toHaveTextContent("$0.00");
+  });
+
   it("五张指标卡、八张卡片和六个明细 tab", () => {
     render(<UsageStatisticsPage activitySnapshot={data} />);
     expect(screen.getByRole("heading", { name: "使用统计" })).toBeInTheDocument();

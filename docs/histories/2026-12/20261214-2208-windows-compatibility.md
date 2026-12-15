@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修正统计页命令汇总与未知用量费用。Windows 的 pwsh 也计入命令执行，保留显式零价，辅助模型及子 Agent 无已知美元费用时显示「费用未知」。会话搜索支持无引号中文词前缀，保留引号精确搜索和统计筛选原语义。
 - Windows 服务进程测试改为套件结束后清理临时目录，避免早于 SQLite 和连接关闭的清理钩子报文件占用；目录写入失败按平台核对错误码，审批中断夹具用文件 URL 加载。单独复跑 50 项通过，测试进程正常退出。
 
 - 在 PATH 仅含 System32 的 Windows 10 下复现启动报错和插件页读取失败。桌面启动器与独立 Host 共用写锁探测，改用系统目录下的 PowerShell，保留进程启动时刻验证，冷启动上限改为 8 秒。新用户只读查看插件和历史时不再建仓，首次编辑仍由 Git 初始化，已有仓库保留修复流程。会话持久化 64 项通过。重建默认 Harness 后实机复开旧数据，插件 78 个，空自写插件包、空历史和 6 个随包技能均可读。
@@ -63,6 +64,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/{stats/stats-read-model,util/shared}`、`apps/desktop/src/renderer/{components/usage,components/sidebar,components/UsageStatisticsPage.tsx,test/usage-statistics-page.test.tsx}`、存储设计、会话栏和统计规范
 - `scripts/test/{service-domains,v2-member-approval}.test.mjs`
 - `packages/session/session-persistence-jsonl/src/process-start.ts`、`packages/harness-evolution/{plugin-manager,harness-repo}`、上述包的回归测试、`scripts/test/platform.test.mjs`、自写插件仓库设计和 Windows 验收表
 - `apps/desktop/src/renderer/components/{files,markdown-common,markdown-editor,messages/markdown}` 及对应测试

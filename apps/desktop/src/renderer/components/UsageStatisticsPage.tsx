@@ -27,7 +27,7 @@ import { DASH, average, fmtDateTime, fmtDuration, fmtInt, fmtPct, fmtRelativeDay
 import type { UsageQuery } from "./usage/usage-query";
 import {
   PURPOSE_LABEL, SUBCOMMAND_PROGRAMS, cacheHitRate, costDetail, fmtCacheHit, failureLabel, fmtTrend, gapNote, modelCostDetail, modelSpeed, modelTokenDetail, modelsWithLabels,
-  phaseSegments, priceDetail, rangeDays, timeDetail, tokenDetail, tokenModelSegments, tokenTypeSegments, toolTimeSegments, trendModel,
+  groupCost, phaseSegments, priceDetail, rangeDays, rowCost, timeDetail, tokenDetail, tokenModelSegments, tokenTypeSegments, toolTimeSegments, trendModel,
 } from "./usage/usage-stats-model";
 
 /* 使用统计（front-统计页规范.md §2）：用了多少。数据来自 usage.getActivity，筛选不持久化，tab / 视图存 activity.usage。 */
@@ -119,7 +119,7 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
     : range === "day" ? `每次请求 ${perRequest}`
       : `日均 ${costKnown && days ? fmtUsd(cost!.costUsd / days) : DASH} · 每次请求 ${perRequest}`;
   const toolCalls = data?.tools?.reduce((sum, tool) => sum + tool.calls, 0);
-  const bashCalls = data?.commands?.reduce((sum, command) => sum + command.calls, 0);
+  const commandCalls = data?.commands?.reduce((sum, command) => sum + command.calls, 0);
   const gap = gapNote(data);
   // 每次请求都没有用量时写「—」；显式的 0 照常显示。
   const tokensAllUnknown = Boolean(summary && summary.requestCount > 0 && summary.unknownTokenRequestCounts.total >= summary.requestCount);
@@ -180,7 +180,7 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
                   tip={cost?.unverifiedHistoricalRequestCount ? "包含来源未验证的历史记录" : undefined} onClick={() => { update({ trendMetric: "cost" }); jump("trend"); }} />
                 <MetricCard label="缓存命中率" value={summary ? fmtCacheHit(summary) : DASH} detail={summary ? `缓存读取 ${fmtTokens(summary.cacheReadTokens)}` : undefined} onClick={() => jump("tokens")} />
                 <MetricCard label="模型请求" value={fmtInt(summary?.requestCount)} detail={summary ? `失败 ${fmtInt(summary.failedRequestCount)} · 重试 ${fmtInt(summary.retryCount)}` : undefined} onClick={() => openDetail("models")} />
-                <MetricCard label="工具调用" value={fmtInt(toolCalls)} detail={bashCalls == null ? undefined : `Bash 命令 ${fmtInt(bashCalls)} 次`} onClick={() => jump("tools")} />
+                <MetricCard label="工具调用" value={fmtInt(toolCalls)} detail={commandCalls == null ? undefined : `命令执行 ${fmtInt(commandCalls)} 次`} onClick={() => jump("tools")} />
               </MetricRow>
               {gap ? (
                 <Tooltip>
@@ -231,22 +231,22 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
                   <RankList ariaLabel="工具调用" color="var(--act-context-tools)" rows={(data?.tools ?? []).map(toolRank)} />
                 </StatsCard>
                 <StatsCard id="commands" title="命令执行" icon={SquareTerminal} span={3} flash={flashId === "commands"} note={harnessNote}
-                  aside={bashCalls == null ? undefined : `${fmtInt(bashCalls)} 次`}>
+                  aside={commandCalls == null ? undefined : `${fmtInt(commandCalls)} 次`}>
                   <RankList ariaLabel="命令执行" color="var(--act-context-rules)" rows={(data?.commands ?? []).map(commandRank)} />
                 </StatsCard>
                 <StatsCard id="agents" title="子 Agent 与辅助模型" icon={Bot} span={3} flash={flashId === "agents"} note={harnessNote}>
                   <StatsScroll>
-                    <SubHeading aside={fmtUsd(data?.subagents?.reduce((sum, row) => sum + row.costUsd, 0))}>子 Agent</SubHeading>
+                    <SubHeading aside={groupCost(data?.subagents)}>子 Agent</SubHeading>
                     <RankList scroll={false} ariaLabel="子 Agent" color="var(--act-context-summarized)" empty="没有调用子 Agent" rows={(data?.subagents ?? []).map((row) => ({
                       key: row.preset, name: row.preset, value: row.calls,
-                      sub: `平均 ${fmtDuration(average(row.durationMs, row.durationSamples))} · ${fmtTokens(row.totalTokens)} · ${fmtUsd(row.costUsd)}`,
-                      detail: { title: row.preset, mono: true, rows: [["失败", `${fmtInt(row.failed)} 次`], ["平均耗时", fmtDuration(average(row.durationMs, row.durationSamples))], ["Token / 费用", `${fmtTokens(row.totalTokens)} / ${fmtUsd(row.costUsd)}`]] },
+                      sub: `平均 ${fmtDuration(average(row.durationMs, row.durationSamples))} · ${fmtTokens(row.totalTokens)} · ${rowCost(row)}`,
+                      detail: { title: row.preset, mono: true, rows: [["失败", `${fmtInt(row.failed)} 次`], ["平均耗时", fmtDuration(average(row.durationMs, row.durationSamples))], ["Token / 费用", `${fmtTokens(row.totalTokens)} / ${rowCost(row)}`]] },
                     }))} />
                     <div className="h-3" />
-                    <SubHeading aside={fmtUsd(data?.auxiliary?.reduce((sum, row) => sum + row.costUsd, 0))}>辅助模型</SubHeading>
+                    <SubHeading aside={groupCost(data?.auxiliary)}>辅助模型</SubHeading>
                     <RankList scroll={false} mono={false} ariaLabel="辅助模型" color="var(--act-context-system)" empty="没有辅助模型请求" rows={(data?.auxiliary ?? []).map((row) => ({
-                      key: row.purpose, name: PURPOSE_LABEL[row.purpose] ?? row.purpose, value: row.calls, sub: fmtUsd(row.costUsd),
-                      detail: { title: PURPOSE_LABEL[row.purpose] ?? row.purpose, rows: [["调用", `${fmtInt(row.calls)} 次`], ["费用", fmtUsd(row.costUsd)], ["平均每次", fmtUsd(average(row.costUsd, row.calls), true)]] },
+                      key: row.purpose, name: PURPOSE_LABEL[row.purpose] ?? row.purpose, value: row.calls, sub: rowCost(row),
+                      detail: { title: PURPOSE_LABEL[row.purpose] ?? row.purpose, rows: [["调用", `${fmtInt(row.calls)} 次`], ["费用", rowCost(row)], ["平均每次", rowCost(row, true)]] },
                     }))} />
                   </StatsScroll>
                 </StatsCard>

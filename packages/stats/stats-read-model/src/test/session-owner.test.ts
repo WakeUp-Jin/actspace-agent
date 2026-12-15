@@ -16,6 +16,23 @@ const source = (sessionId: string, space?: SessionQuerySource["header"]["space"]
 const row = (querySource: SessionQuerySource) => ({ sessionId: querySource.header.sessionId, title: "needle", revision: 0, createdAt: at, updatedAt: at, workspaceRoot: "/w", pinned: false, archived: false, accessState: "read-write", isChildSession: false, agentRunCount: 0, querySource });
 const event = (seq: number, ownerAgentId: string | null): SessionEventEnvelopeV1 => ({ recordKind: "event", seq, type: "session/agent-set", eventVersion: 1, time: at, criticality: "required", source: { ownerPluginId: "@actspace/core" }, provenance: { sourceEventSeqs: [], contributorIds: [], runtimeSelectionSeq: null }, surface: null, data: { ownerAgentId } });
 
+it("会话搜索识别连续中文词的前缀，带引号时按完整词匹配", () => {
+  const fallback = new UsageCatalogFallback();
+  try {
+    fallback.append({ ...row(source("cn")), title: "蓝桐验收计划", pinned: true, querySource: undefined }, [], true);
+    fallback.database.prepare("INSERT INTO session_excerpt_search(session_id,event_seq,content) VALUES(?,?,?)")
+      .run("cn", 3, "队列验收一：重启后继续");
+    const search = (search: string) => sessionPage(fallback.database, { search }).items.map(item => item.id);
+    expect(search("蓝桐")).toEqual(["cn"]);
+    expect(search("队列验收")).toEqual(["cn"]);
+    expect(search("队列 重启")).toEqual(["cn"]);
+    expect(search('"队列验收"')).toEqual([]);
+    expect(search('"队列验收一"')).toEqual(["cn"]);
+    expect(search("队列 OR 未命中")).toEqual([]);
+    expect(sessionPage(fallback.database, { search: "蓝桐", pinned: false }).items).toEqual([]);
+  } finally { fallback.close(); }
+});
+
 it("会话分页和单会话统计用同一占位标题，保留已保存的同名标题", () => {
   const fallback = new UsageCatalogFallback();
   try {

@@ -18,6 +18,25 @@ export const PURPOSE_LABEL: Record<UsageAuxiliaryPurpose, string> = {
 /** 程序名后面能跟子命令统计的程序（与主进程 BASH_SUBCOMMAND_PROGRAMS 一致）。 */
 export const SUBCOMMAND_PROGRAMS = new Set(["git", "pnpm", "npm", "yarn", "cargo", "go", "gh", "docker"]);
 
+type GroupCost = { costUsd: number; knownCostRequestCount?: number; calls: number };
+
+/** Older Hosts supplied only a sum. Without a priced request a zero sum is ambiguous. */
+function pricedCount(row: GroupCost): number {
+  return row.knownCostRequestCount ?? (row.costUsd ? row.calls : 0);
+}
+
+export function rowCost(row: GroupCost, perRequest = false): string {
+  const count = pricedCount(row);
+  if (!count) return perRequest ? DASH : "费用未知";
+  return perRequest ? fmtUsd(average(row.costUsd, count), true) : fmtUsd(row.costUsd);
+}
+
+export function groupCost(rows?: readonly GroupCost[]): string {
+  if (!rows?.length) return DASH;
+  if (!rows.some(pricedCount)) return "费用未知";
+  return fmtUsd(rows.reduce((sum, row) => sum + row.costUsd, 0));
+}
+
 /** 系列色：6 类上下文色 + info，按顺序循环。 */
 export const SERIES_COLORS = [
   "var(--act-context-tools)",
