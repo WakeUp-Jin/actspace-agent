@@ -143,7 +143,8 @@ function coreOutputChoice(): string {
 function coreScripting(bundledPython: boolean, powerShell = false): string {
   if (powerShell) {
     return coreScripting(bundledPython)
-      .replace("Running scripts (Bash):", "Running scripts on Windows: use pwsh with PowerShell syntax. Use relative paths in the workspace. In AppContainer, network access, Git metadata and tools installed on the host (including bundled Python) may be unavailable. Only successful runs copy back new or modified files.")
+      .replace("Running scripts (Bash):", "Running scripts on Windows: use pwsh with PowerShell syntax. Use relative paths in the workspace. In AppContainer, network access, Git metadata and host-installed tools may be unavailable. Only successful runs copy back new or modified files."
+        + (bundledPython ? " In AppContainer, invoke actspace-python explicitly to use a read-only copy of the bundled core runtime. The optional data extension is unavailable there." : ""))
       .replaceAll("$ACTSPACE_SCRATCH", "$env:ACTSPACE_SCRATCH")
       .replaceAll("python3", "python")
       .replace("Bash returns at most 8000 characters.", "Command output is limited.");

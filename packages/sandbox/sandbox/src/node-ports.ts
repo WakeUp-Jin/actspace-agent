@@ -7,7 +7,7 @@ import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
 
 /** Host side of the sandbox: spawning and process-group signals. Whether to sandbox is decided in the Harness. */
-export function createNodeSandboxHostPort(options: { readonly appContainerPath?: string; readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
+export function createNodeSandboxHostPort(options: { readonly pythonShim?: string; readonly appContainerPath?: string; readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
   const version = release();
   const build = process.platform === "win32" ? Number(version.split(".")[2]) : NaN;
   return Object.freeze({
@@ -16,6 +16,7 @@ export function createNodeSandboxHostPort(options: { readonly appContainerPath?:
     homeDir: homedir(),
     ...options.dataRoot === undefined ? {} : { secretsPath: homePath(options.dataRoot, "secrets") },
     resources: Object.freeze({
+      ...(options.pythonShim === undefined ? {} : { pythonShim: options.pythonShim }),
       ...(options.appContainerPath === undefined ? {} : { appContainerPath: options.appContainerPath }),
       ...(options.nonoPath === undefined ? {} : { nonoPath: options.nonoPath }),
       ...(options.windowsSandboxPath === undefined ? {} : { windowsSandboxPath: options.windowsSandboxPath }),

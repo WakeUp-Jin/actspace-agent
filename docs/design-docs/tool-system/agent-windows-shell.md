@@ -51,7 +51,9 @@ Windows 10 和 11 的 x64 Host 都先探测 Microsoft ProcessContainer。两个 
 
 ### AppContainer 的工作区副本
 
-后端为工作区和 `$env:ACTSPACE_SCRATCH` 各建一份临时副本，保留 `cwd` 相对位置。命令应优先使用相对路径。源工作区的 `.git`、禁止读取和禁止写入的路径均不复制。副本中的 `.git` 只保留受保护的空占位结构。AppContainer 子进程使用独立的用户目录和受限的 `PATH`，不继承用户的工具路径和 Host 的 `ACTSPACE_PYTHON`。依赖原始绝对路径、随包 Python、Git 元数据或联网的命令可能无法运行。
+后端为工作区和 `$env:ACTSPACE_SCRATCH` 各建一份临时副本，保留 `cwd` 相对位置。命令应优先使用相对路径。源工作区的 `.git`、禁止读取和禁止写入的路径均不复制。副本中的 `.git` 只保留受保护的空占位结构。AppContainer 子进程使用独立的用户目录和受限的 `PATH`，不继承用户的工具路径和 Host 的 `ACTSPACE_PYTHON`。依赖原始绝对路径、用户安装的工具、Git 元数据或联网的命令可能无法运行。
+
+运行随包 Python 时，命令里应明确写出 `actspace-python` 或 `$env:ACTSPACE_PYTHON`。Host 把已解析的入口交给沙箱端口。AppContainer 插件按需准备核心运行时的只读副本，原生组件只给当前命令提供副本中的入口，不传递可选数据扩展层。准备失败时终止，非零退出时丢弃工作区更改。限制见[AppContainer 运行约定](../../../packages/sandbox/sandbox-appcontainer/README.md)。
 
 副本只支持本地普通文件和目录，跳过源硬链接和常见依赖、构建目录，遇到其他链接、特殊文件或超出[快照上限](../../../packages/sandbox/sandbox-appcontainer/README.md)时拒绝准备。命令成功退出后才同步新增和修改的普通文件，原文件在此期间被改动会触发冲突。删除、重命名和新建空目录不作为同步操作。后台命令运行期间，外部编辑器看不到副本中的变化。命令非零退出、超时或取消时丢弃副本。
 

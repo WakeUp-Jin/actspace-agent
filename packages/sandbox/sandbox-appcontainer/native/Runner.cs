@@ -21,14 +21,21 @@ internal static partial class Runner {
         return text.Append('\\', slashes * 2).Append('"').ToString();
     }
 
-    static int PowerShell(string exe, string home, string cwd, string scratch, string script, IntPtr sid) {
+    static int PowerShell(string exe, string home, string cwd, string scratch, string script, IntPtr sid, string python = null) {
         var temp = Directory.CreateDirectory(Path.Combine(home, "Temp")).FullName;
         var win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        string env = string.Join("\0", new[] {
+        string path = Environment.SystemDirectory + ";" + Path.GetDirectoryName(exe);
+        string env = "";
+        if (python != null) {
+            var shim = Path.Combine(python, "shim");
+            path = shim + ";" + path;
+            env = "ACTSPACE_PYTHON=" + Path.Combine(shim, "actspace-python.cmd") + "\0";
+        }
+        env += string.Join("\0", new[] {
             "ACTSPACE_SCRATCH=" + scratch, "APPDATA=" + home,
             "COMSPEC=" + Path.Combine(Environment.SystemDirectory, "cmd.exe"),
             "HOMEDRIVE=" + home.Substring(0, 2), "HOMEPATH=" + home.Substring(2),
-            "LOCALAPPDATA=" + home, "PATH=" + Environment.SystemDirectory + ";" + Path.GetDirectoryName(exe),
+            "LOCALAPPDATA=" + home, "PATH=" + path,
             "PATHEXT=.COM;.EXE;.BAT;.CMD", "POWERSHELL_TELEMETRY_OPTOUT=1",
             "SystemRoot=" + win, "TEMP=" + temp, "TMP=" + temp, "USERPROFILE=" + home, "WINDIR=" + win
         }) + "\0\0";

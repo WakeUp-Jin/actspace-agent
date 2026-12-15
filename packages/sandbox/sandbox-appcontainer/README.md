@@ -9,7 +9,9 @@ Host 通过 `resources.appContainerPath` 提供 `appcontainer.exe` 的绝对路�
 Windows PowerShell 5.1 使用系统自带的程序。PowerShell 7 会额外复制所选安装中的运行时和一组内置模块到只读工具目录。此副本不计入工作区的容量上限。依赖其他模块或用户配置的脚本可能无法运行。
 
 - 在允许写入的目录中选择包含当前工作目录且最接近它的工作区根。工作区和会话临时目录使用独立的临时副本，保留工作目录相对于根的位置。脚本应优先用相对路径。PowerShell 的 `Work:` 驱动器表示工作区，调用 .NET 文件 API 时可用 `[Environment]::CurrentDirectory` 获取当前副本中的原生路径。硬编码的原工作区绝对路径可能无法访问。
-- 子进程使用独立用户目录和受限的环境变量。`PATH` 只包含系统目录和所选解释器目录，当前不传递 Host 的 `ACTSPACE_PYTHON` 和 Python 扩展层变量。脚本不能假定用户自己安装的工具或随包 Python 可用。
+- 子进程使用独立用户目录和受限的环境变量。默认 `PATH` 只包含系统目录和所选 PowerShell 目录，不继承 Host 的工具路径。
+- Host 提供随包 Python 入口且命令中明确写出 `actspace-python` 或 `ACTSPACE_PYTHON` 时，插件会单独复制核心解释器和标准库、核心依赖及启动脚本。副本对沙箱只读，入口加到本次命令的 `PATH` 并设置为 `ACTSPACE_PYTHON`。例如运行 `actspace-python '.\生成 报告.py'`。仅在下层脚本中引用解释器不会触发准备。扩展层、用户安装的工具及环境变量不随同传入。
+- 内置 Python 副本使用独立的快照限额，准备和清理需要额外时间。路径、清单、文件类型或大小不符合要求时，命令准备失败，沿用原有清理流程。
 - 系统临时目录本身不能作为工作区。会话临时目录只复制 `scratchDir` 内的 `ACTSPACE_SCRATCH` 子目录，未指定或越界时只提供空白临时目录，其中的文件不会回写。
 - 快照限本地绝对路径。两份副本合计最多 8,192 个条目、128 MiB，单文件最多 16 MiB，相对路径最多 48 层。跳过源文件中的硬链接和常见依赖、构建目录（`node_modules`、`.pnpm-store`、`dist`、`dist-electron`、`.cache`、`coverage`），不允许写回这些路径。其他位置遇到符号链接、目录联接、特殊文件或超限内容会拒绝准备或回写。
 - 策略禁止读取或写入的路径和所有层级的 `.git` 内容都不复制。副本中的占位目录只有 Host 能访问，命令无法将 Git 配置或钩子变更写回原仓库。需要 Git 元数据的操作可能失败。
@@ -20,6 +22,6 @@ Windows PowerShell 5.1 使用系统自带的程序。PowerShell 7 会额外复�
 
 `pnpm --filter @actspace/sandbox-appcontainer exec vitest run src/test/workspace.test.ts` 使用合成目录验证快照、冲突、路径限制与清理，可以在三端运行。原生隔离需要在 Windows 上另行验证。
 
-在 Windows x64 准备好随包组件后运行 `pnpm --filter @actspace/sandbox-appcontainer test`。将环境变量 `ACTSPACE_TEST_APPCONTAINER` 设为 `1` 可强制检查原生运行条件，缺少组件或平台不符会使测试失败。其他平台默认跳过原生测试。
+在 Windows x64 准备好随包组件后运行 `pnpm --filter @actspace/sandbox-appcontainer test`。将环境变量 `ACTSPACE_TEST_APPCONTAINER` 设为 `1` 可强制检查原生运行条件，缺少组件或平台不符会使测试失败。其他平台默认跳过原生测试。将 `ACTSPACE_TEST_BUNDLED_PYTHON` 指向解压包的 `resources/app/runtime/python` 可加测真实解释器、中文文件、核心依赖和非零退出。`src/test/python.test.ts` 在三端使用合成目录验证复制范围和拒绝条件。
 
 测试从 `SystemRoot` 定位系统自带的 Windows PowerShell 5.1，若 PATH 中有 `pwsh.exe` 则同时运行 PowerShell 7。用例在新建的临时目录内创建中文和空格路径，检查父子进程的文件访问、成功回写、退出码、取消及超时后的进程与副本清理。网络用例只连接测试进程在本机创建的临时回环监听端口。测试不更改已有用户目录和系统目录的权限。

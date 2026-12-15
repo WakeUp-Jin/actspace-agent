@@ -41,8 +41,8 @@ export function resolveNodeHostWindowsSandboxPath(env: NodeJS.ProcessEnv, repoRo
  * explicit launch flag; Desktop never sets it. `dataRoot` is the Host's home directory: the secrets file under it is
  * unreadable inside the sandbox, so every Host that runs tools passes it.
  */
-export function createNodeSandboxHostServices(options: { readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string }) {
-  return Object.freeze({ [SANDBOX_HOST_PORT_ID]: createNodeSandboxHostPort({ windowsSandboxPath: options.windowsSandboxPath, nonoPath: options.nonoPath ?? resolveNodeHostNonoPath(), inherited: options.sandboxInherited === true, ...options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot } }) });
+export function createNodeSandboxHostServices(options: { readonly python?: PythonRuntimeForBash; readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string }) {
+  return Object.freeze({ [SANDBOX_HOST_PORT_ID]: createNodeSandboxHostPort({ pythonShim: options.python?.shim, windowsSandboxPath: options.windowsSandboxPath, nonoPath: options.nonoPath ?? resolveNodeHostNonoPath(), inherited: options.sandboxInherited === true, ...options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot } }) });
 }
 /**
  * File and shell tools live in the Harness tree; the Host only grants them the filesystem (roots, artifact resolution)

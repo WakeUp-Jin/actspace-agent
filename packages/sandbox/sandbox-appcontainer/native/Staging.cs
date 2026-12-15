@@ -68,11 +68,14 @@ internal static partial class Runner {
             Grant(tools, principal, FileSystemRights.ReadAndExecute);
             exe = Path.Combine(tools, "pwsh.exe");
         } else if (args[4] != "5") throw new ArgumentException("Unsupported PowerShell.");
+        string python = Path.Combine(stage, "python");
+        if (Directory.Exists(python)) Grant(python, principal, FileSystemRights.ReadAndExecute);
+        else python = null;
         // Under an AppContainer, Windows PowerShell may not initialize a drive for C:.
         string script = "$ErrorActionPreference = 'Stop'\n" +
             "$null = New-PSDrive -Name Work -PSProvider FileSystem -Root '" + workspace.Replace("'", "''") + "'\n" +
             "Set-Location -LiteralPath 'Work:\\" + cwd.Substring(workspace.Length).TrimStart('\\').Replace("'", "''") + "'\n" +
             "[Environment]::CurrentDirectory = '" + cwd.Replace("'", "''") + "'\n" + args[5];
-        return PowerShell(exe, home, cwd, scratch, script, sid);
+        return PowerShell(exe, home, cwd, scratch, script, sid, python);
     }
 }

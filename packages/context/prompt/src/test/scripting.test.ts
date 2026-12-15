@@ -34,6 +34,10 @@ describe("scripting guidance", () => {
   it("describes both ways to run a script, the scratch directory and the output cap, and stays short", async () => {
     let installed = false;
     const scripting: ScriptingFacts = { scratchDirectory, python: { version: "3.12.16", corePackages: ["openpyxl", "pypdf"], extensionPackages: ["numpy", "pandas"], extensionInstalled: () => installed } };
+    const windows = await resolveById({ scripting: { ...scripting, powerShell: true } }, "core/scripting");
+    expect(windows).toContain("actspace-python");
+    expect(windows).toContain("read-only copy");
+    expect(windows).not.toContain("including bundled Python");
     const section = (await resolveById({ scripting }, "core/scripting")) as string;
     expect(section.split("\n").length).toBeLessThanOrEqual(10);
     expect(section).toContain("actspace-python -c '...'");

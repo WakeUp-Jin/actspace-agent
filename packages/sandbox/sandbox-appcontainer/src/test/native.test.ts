@@ -37,7 +37,7 @@ function argv(shell: string, command: string) {
 const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 const facts = { isolation: "sandboxed", backend: { id: "appcontainer" }, cleanup: "ok" };
 
-async function fixture() {
+async function fixture(pythonShim?: string) {
   expect(windows && existsSync(helper), "Prepare appcontainer.exe on Windows x64").toBe(true);
   const root = await realpath(await mkdtemp(join(tmpdir(), "actspace 隔离 ")));
   roots.push(root);
@@ -53,7 +53,7 @@ async function fixture() {
   for (const dir of [cwd, sessionScratch, homeDir, dirname(hook)]) await mkdir(dir, { recursive: true });
   for (const path of [secretsPath, config, hook, input]) await writeFile(path, "original");
 
-  const host = { ...createNodeSandboxHostPort({ windowsSandboxPath }), homeDir, secretsPath };
+  const host = { ...createNodeSandboxHostPort({ windowsSandboxPath, pythonShim }), homeDir, secretsPath };
   const service = createSandboxService({ host });
   service.register(createAppContainerBackend(host));
   expect(await service.status("tool", "pwsh")).toMatchObject({ available: true, backend: { id: "appcontainer" } });
@@ -90,6 +90,39 @@ function isolationChecks(name: string, secretsPath: string) {
 }
 
 describe.runIf(force || (windows && existsSync(helper)))("native Windows AppContainer", () => {
+  const python = process.env.ACTSPACE_TEST_BUNDLED_PYTHON;
+  it.runIf(python).each(shells)("PowerShell $version runs the bundled Python in the disposable workspace", async ({ path }) => {
+    const shim = join(python!, "shim", "actspace-python.cmd");
+    const f = await fixture(shim);
+    await writeFile(join(f.cwd, "读 写.py"), [
+      "import os, sys, pathlib, openpyxl, pypdf",
+      "assert not os.environ.get('ACTSPACE_PYTHON_EXT')",
+      "assert pathlib.Path('input.txt').read_text() == 'original'",
+      "pathlib.Path('中文.txt').write_text('已处理', encoding='utf8')",
+      "print('Python=' + sys.executable)",
+    ].join("\n"));
+    const run = f.start(path, "actspace-python '.\\读 写.py'", { timeoutMs: 60_000 });
+    const result = await run.execution.result;
+    expect(result, run.stderr()).toMatchObject({ outcome: { status: "exited", exitCode: 0 }, facts });
+    const staged = run.stdout().match(/Python=([^\r\n]+)/)?.[1];
+    expect(staged).toMatch(/actspace-appcontainer-.*python\.exe/i);
+    expect(existsSync(staged!)).toBe(false);
+    expect(await readFile(join(f.cwd, "中文.txt"), "utf8")).toBe("已处理");
+  }, 90_000);
+
+  it.runIf(python)("discards output after the bundled Python exits with an error", async () => {
+    const f = await fixture(join(python!, "shim", "actspace-python.cmd"));
+    await writeFile(join(f.cwd, "abort.py"), [
+      "from pathlib import Path",
+      "Path('input.txt').write_text('discard', encoding='utf8')",
+      "raise SystemExit(17)",
+    ].join("\n"));
+    const run = f.start(inbox, "& $env:ACTSPACE_PYTHON .\\abort.py", { timeoutMs: 60_000 });
+    const result = await run.execution.result;
+    expect(result, run.stderr()).toMatchObject({ outcome: { status: "exited", exitCode: 17 }, facts });
+    expect(await readFile(f.input, "utf8")).toBe("original");
+  }, 90_000);
+
   it.each(shells)("PowerShell $version isolates both processes and commits only workspace changes", async ({ version, path }) => {
     const f = await fixture();
     const child = Buffer.from(isolationChecks("child", f.secretsPath) + "\nexit 0", "utf16le").toString("base64");

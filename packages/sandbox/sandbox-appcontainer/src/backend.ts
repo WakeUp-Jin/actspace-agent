@@ -3,6 +3,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { CapabilityLevels, SandboxBackend, SandboxHostPort } from "@actspace/sandbox/types";
 import { interpreter, stageRuntime } from "./powershell.js";
+import { stagePython } from "./python.js";
 import { prepareWorkspace } from "./workspace.js";
 
 const capabilities: CapabilityLevels = Object.freeze({
@@ -73,6 +74,9 @@ export function createAppContainerBackend(host: SandboxHostPort): SandboxBackend
       const id = nonce();
       try {
         if (shell === "7") await stageRuntime(policy.argv[0], base);
+        if (host.resources.pythonShim && /\b(?:actspace-python|ACTSPACE_PYTHON)\b/i.test(policy.argv[5])) {
+          await stagePython(host.resources.pythonShim, base, policy.filesystem);
+        }
         return {
           spawn: helper(command, ["--run", id, basename(base), relative(stage.root, stage.cwd), shell, policy.argv[5]]),
           commit: stage.commit,
