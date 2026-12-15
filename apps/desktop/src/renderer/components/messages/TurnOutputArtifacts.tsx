@@ -12,6 +12,7 @@ type TurnOutputImage = {
   name: string;
   displayPath: string;
   sourcePath: string;
+  tooltip: string;
 };
 
 const ARTIFACT_PANEL_CLASS =
@@ -46,10 +47,16 @@ export function collectTurnOutputArtifacts(messages: MessageBlock[]): TurnOutput
       if (image.type !== "image" || !image.path) continue;
       const key = `image:${image.path}`;
       if (outputs.has(key)) continue;
+      // Session storage IDs are needed by IPC but are not useful file names.
+      const opaque = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(image.path);
+      const name = opaque && (!image.name || image.name === image.path || /^Generated image \d+$/i.test(image.name))
+        ? `图片 ${outputs.size + 1}`
+        : image.name || fileName(image.path);
       outputs.set(key, {
         id: key,
-        name: image.name || fileName(image.path),
-        displayPath: message.kind === "tool" ? image.name || displayArtifactPath(image.path) : displayArtifactPath(image.path),
+        name,
+        displayPath: opaque || (message.kind === "tool" && image.name) ? name : displayArtifactPath(image.path),
+        tooltip: opaque ? name : image.path,
         sourcePath: image.path,
       });
     }
@@ -116,17 +123,17 @@ export function TurnOutputArtifacts({
     if (!sessionId) return;
     try {
       const result = await dialogsApi.showArtifactContextMenu({ kind: "session_image", sessionId, artifactPath: artifact.sourcePath });
-      if (!result.shown) setError("无法打开 Artifact 菜单。");
+      if (!result.shown) setError("无法打开图片菜单。");
     } catch {
-      setError("无法打开 Artifact 菜单。");
+      setError("无法打开图片菜单。");
     }
   }
 
   const hasGeneratedImage = messages.some((message) => message.kind === "image_generation" && (message.status === "completed" || message.status === "partial"));
-  const summaryLabel = `${hasGeneratedImage ? "Generated " : ""}${outputs.length} ${outputs.length === 1 ? "image" : "images"}`;
+  const summaryLabel = `${hasGeneratedImage ? "已生成 " : ""}${outputs.length} 张图片`;
 
   return (
-    <section className={ARTIFACT_PANEL_CLASS} aria-label="Turn output artifacts">
+    <section className={ARTIFACT_PANEL_CLASS} aria-label="本轮图片">
       <header className={ARTIFACT_HEADER_CLASS}>
         <span>{summaryLabel}</span>
       </header>
@@ -143,7 +150,7 @@ export function TurnOutputArtifacts({
                   void showContextMenu(artifact);
                 }}
                 disabled={loadingId === artifact.id}
-                aria-label={`Open ${artifact.name}`}
+                aria-label={`打开 ${artifact.name}`}
               >
                 <span className="grid h-5 w-5 shrink-0 place-items-center text-text-faint" aria-hidden="true">
                   {loadingId === artifact.id ? <LoaderCircle size={14} className="animate-spin" /> : <ImageIcon size={14} />}
@@ -154,7 +161,7 @@ export function TurnOutputArtifacts({
               </button>
             </TooltipTrigger>
             <TooltipContent side="top" align="start" className="max-w-[420px] break-all font-normal">
-              {artifact.sourcePath}
+              {artifact.tooltip}
             </TooltipContent>
           </Tooltip>
         ))}

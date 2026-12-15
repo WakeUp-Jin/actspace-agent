@@ -46,14 +46,34 @@ function ActiveFileProbe() {
 }
 
 describe("image generation presentation", () => {
+  it("uses readable labels for generated image IDs while retaining their storage identity", async () => {
+    const ids = ["5c124986-f26a-426e-bc7e-ff3481976862", "1cb5dafc-c721-4542-929d-92336c108a28"];
+    const images = ids.map(path => ({ type: "image" as const, name: path, path, mimeType: "image/png" as const }));
+    const readArtifact = vi.fn(async () => ({ name: ids[1], relativePath: ids[1], mimeType: "image/png" as const, size: 68, dataUrl: "data:image/png;base64,AAAA" }));
+    setupBridge({ "sessions.readArtifact": readArtifact });
+    render(<RightPanelProvider>
+      <TurnOutputArtifacts messages={[{ ...imageMessage, images: [images[0], ...images] }]} sessionId="session-1" />
+      <ActiveTabTitleProbe />
+    </RightPanelProvider>);
+    expect(screen.getByText("已生成 2 张图片")).toBeInTheDocument();
+    expect(screen.getByText("图片 1")).toBeInTheDocument();
+    const second = screen.getByRole("button", { name: "打开 图片 2" });
+    await userEvent.hover(second);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("图片 2");
+    expect(document.body.textContent).not.toContain(ids[1]);
+    await userEvent.click(second);
+    expect(readArtifact).toHaveBeenCalledWith({ sessionId: "session-1", artifactPath: ids[1] });
+    expect(screen.getByTestId("active-tab-title")).toHaveTextContent("image:图片 2");
+  });
+
   it("previews a Browser screenshot stored as a generic tool artifact", async () => {
     const readSessionArtifact = vi.fn(async () => ({ name: "screenshot.jpeg", relativePath: "browser-shot", mimeType: "image/jpeg" as const, size: 68, dataUrl: "data:image/jpeg;base64,AAAA" }));
     setupBridge({ "sessions.readArtifact": readSessionArtifact });
     const screenshot: MessageBlock = { kind: "tool", id: "browser-shot", createdAt: "now", toolName: "browser_cua", title: "Screenshot", content: "Captured", artifacts: [{ type: "image", name: "Chrome 截图", path: "browser-artifact-id", mimeType: "image/jpeg" }] };
     render(<RightPanelProvider><TurnOutputArtifacts messages={[screenshot]} sessionId="session-1" /><ActiveTabProbe /></RightPanelProvider>);
-    expect(screen.getByText("1 image")).toBeInTheDocument();
+    expect(screen.getByText("1 张图片")).toBeInTheDocument();
     expect(screen.getByText("Chrome 截图")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open Chrome 截图" }));
+    await userEvent.click(screen.getByRole("button", { name: "打开 Chrome 截图" }));
     expect(readSessionArtifact).toHaveBeenCalledWith({ sessionId: "session-1", artifactPath: "browser-artifact-id" });
     expect(screen.getByTestId("active-tab-src")).toHaveTextContent("data:image/jpeg;base64,AAAA");
   });
@@ -122,7 +142,7 @@ describe("image generation presentation", () => {
       </RightPanelProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Open generated-01.png" }));
+    await userEvent.click(screen.getByRole("button", { name: "打开 generated-01.png" }));
 
     expect(readSessionArtifact).toHaveBeenCalledWith({
       sessionId: "session-1",
@@ -138,7 +158,7 @@ describe("image generation presentation", () => {
       </RightPanelProvider>,
     );
 
-    await userEvent.hover(screen.getByRole("button", { name: "Open generated-01.png" }));
+    await userEvent.hover(screen.getByRole("button", { name: "打开 generated-01.png" }));
 
     expect(await screen.findByRole("tooltip")).toHaveTextContent(imageMessage.images?.[0].path ?? "");
   });
@@ -153,7 +173,7 @@ describe("image generation presentation", () => {
       </RightPanelProvider>,
     );
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Open generated-01.png" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "打开 generated-01.png" }));
 
     expect(showArtifactContextMenu).toHaveBeenCalledWith({
       kind: "session_image",
@@ -176,7 +196,7 @@ describe("image generation presentation", () => {
     );
 
     const reply = screen.getByText("图片已经生成。");
-    const shelf = screen.getByRole("region", { name: "Turn output artifacts" });
+    const shelf = screen.getByRole("region", { name: "本轮图片" });
     expect(reply.compareDocumentPosition(shelf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -214,7 +234,7 @@ describe("image generation presentation", () => {
       </RightPanelProvider>,
     );
 
-    expect(screen.queryByRole("region", { name: "Turn output artifacts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "本轮图片" })).not.toBeInTheDocument();
   });
 
   it("keeps the artifact shelf hidden while the final reply is still streaming", () => {
@@ -237,7 +257,7 @@ describe("image generation presentation", () => {
     );
 
     expect(screen.getByText("正在整理结果。")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Turn output artifacts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "本轮图片" })).not.toBeInTheDocument();
   });
 });
 
