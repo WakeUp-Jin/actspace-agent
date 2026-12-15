@@ -34,8 +34,9 @@ export type RightPanelTabStripItem = {
 };
 
 // 右侧预留两个 chrome 控件（+ 新建对象 / 折叠面板）的宽度，tab 永远不会滑到按钮下方造成重叠。
+// 覆盖层右对齐，左边只让出与窗口导航重叠的宽度。
 const RIGHT_TABS_CLASS =
-  "relative z-[calc(var(--act-z-chrome)+1)] flex min-h-[var(--window-chrome-strip-height)] shrink-0 items-center border-b border-line py-0 pl-2.5 pr-[calc(2*var(--window-chrome-control-size)+28px)] [pointer-events:none] max-[600px]:pl-[var(--window-chrome-collapsed-left-width)]";
+  "relative z-[calc(var(--act-z-chrome)+1)] flex min-h-[var(--window-chrome-strip-height)] shrink-0 items-center border-b border-line py-0 pl-2.5 pr-[calc(2*var(--window-chrome-control-size)+28px)] [pointer-events:none] max-[880px]:pl-[max(10px,calc(var(--window-chrome-collapsed-left-width)+var(--compact-right-panel-width)-100vw))]";
 // 横向滚动条隐藏（scrollbar-none 见 electron.css）；溢出靠下拉而非可见滚动条。
 const RIGHT_TAB_SCROLL_CLASS =
   "scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [pointer-events:auto]";

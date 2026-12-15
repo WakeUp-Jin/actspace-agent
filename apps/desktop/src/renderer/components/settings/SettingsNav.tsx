@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { useLayoutEffect, useRef, type ComponentType } from "react";
 import { Server, Activity, Archive, ArrowLeft, ChartColumn, Cpu, Gauge, RefreshCw, Rss, Search, SlidersHorizontal, Sun, Wrench } from "lucide-react";
 
 export type SettingsSectionId =
@@ -55,7 +55,7 @@ export const SETTINGS_GROUPS: { label: string; sections: { id: SettingsSectionId
   },
 ];
 
-const NAV_GROUP_LABEL_CLASS = "px-2.5 pb-1 pt-3.5 text-act-xxs font-medium text-text-faint first:pt-1 max-[820px]:hidden";
+const NAV_GROUP_LABEL_CLASS = "px-2.5 pb-1 pt-3.5 text-act-xxs font-medium text-text-faint first:pt-1 max-[821px]:hidden";
 
 const NAV_ITEM_CLASS =
   "flex h-[30px] shrink-0 items-center gap-2.5 rounded-act-sm px-2.5 text-left text-act-sm transition-colors duration-(--motion-fast) ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30";
@@ -91,16 +91,30 @@ export function SettingsNav({
   onSelect: (id: SettingsSectionId) => void;
   onBack: () => void;
 }) {
+  const nav = useRef<HTMLElement>(null);
+  // 从侧栏变为横条时，原来可见的选中项可能移到窗口外。只在切页或尺寸变化时定位。
+  useLayoutEffect(() => {
+    const node = nav.current;
+    const selected = node?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!node || !selected) return;
+    const reveal = () => selected.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [active]);
+
   return (
     <nav
-      className="flex h-full w-[216px] shrink-0 flex-col gap-px border-r border-line bg-sidebar px-2.5 pb-4 pt-[calc(var(--window-chrome-strip-height)+10px)] max-[820px]:h-auto max-[820px]:w-full max-[820px]:flex-row max-[820px]:gap-0.5 max-[820px]:overflow-x-auto max-[820px]:border-b max-[820px]:border-r-0 max-[820px]:px-2 max-[820px]:pb-2 max-[820px]:pt-[calc(var(--window-chrome-strip-height)+8px)]"
+      ref={nav}
+      className="flex h-full w-[216px] shrink-0 flex-col gap-px overflow-y-auto scroll-p-2 border-r border-line bg-sidebar px-2.5 pb-4 pt-2.5 max-[821px]:h-auto max-[821px]:w-full max-[821px]:flex-row max-[821px]:gap-0.5 max-[821px]:overflow-x-auto max-[821px]:border-b max-[821px]:border-r-0 max-[821px]:overflow-y-hidden max-[821px]:p-2"
       aria-label="设置导航"
     >
       <button
         type="button"
         onClick={onBack}
         aria-label="返回应用"
-        className={`${NAV_ITEM_CLASS} ${NAV_ITEM_IDLE_CLASS} mb-1.5 h-7 gap-1.5 whitespace-nowrap max-[820px]:mb-0`}
+        className={`${NAV_ITEM_CLASS} ${NAV_ITEM_IDLE_CLASS} mb-1.5 h-7 gap-1.5 whitespace-nowrap max-[821px]:mb-0`}
       >
         <ArrowLeft size={14} />
         <span>返回应用</span>

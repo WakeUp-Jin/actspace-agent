@@ -5,6 +5,7 @@ import { DEFAULT_AGENT_ID, serverAgentAddress, type SessionListItem } from "@act
 import { Tooltip, TooltipTrigger } from "../ui/Tooltip";
 import { RowTooltipContent } from "./RowTooltipContent";
 import { IconButton } from "../ui/IconButton";
+import { isImeKey } from "../ui/ime";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/Popover";
 import { ContextMenu, ContextMenuTrigger } from "../ui/ContextMenu";
 import { openContextMenuAt, openContextMenuFromKeyboard, SessionContextMenuContent } from "./SessionContextMenu";
@@ -226,6 +227,7 @@ export function SessionRow({
   };
 
   const handleRenameKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event.nativeEvent)) return;
     if (event.key === "Enter") {
       event.preventDefault();
       focusTitleAfterRenameRef.current = true;

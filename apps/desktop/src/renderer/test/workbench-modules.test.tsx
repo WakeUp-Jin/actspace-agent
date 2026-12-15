@@ -38,6 +38,19 @@ function panelLayout(initial: { isOpen?: boolean } = {}) {
 describe("usePanelLayout", () => {
   afterEach(() => {
     window.localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the saved desktop widths when launched in a compact quick-open window", () => {
+    vi.stubGlobal("innerWidth", 640);
+    const saved = { leftMode: "expanded", leftWidth: 280, rightWidth: 510 };
+    window.localStorage.setItem(WORKBENCH_LAYOUT_STORAGE_KEY, JSON.stringify(saved));
+    const { result } = panelLayout({ isOpen: true });
+    expect(result.current.isCompactLayout).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem(WORKBENCH_LAYOUT_STORAGE_KEY) ?? "{}")).toEqual(saved);
+    act(() => result.current.handleContainerWidthChange(1440));
+    expect(result.current.displayedLeftWidth).toBe(280);
+    expect(result.current.rightWidth).toBe(510);
   });
 
   it("maps a stored legacy rail mode to hidden and clamps the stored widths", () => {
@@ -53,6 +66,8 @@ describe("usePanelLayout", () => {
   it("snaps the sidebar hidden below the drag threshold and reopens it at the minimum width from the keyboard", () => {
     const { result } = panelLayout();
     act(() => result.current.handleContainerWidthChange(1400));
+    act(() => result.current.resizeLeftPanel(149));
+    expect(result.current.displayedLeftWidth).toBe(200);
     act(() => result.current.resizeLeftPanel(148));
     expect(result.current.isSidebarHidden).toBe(true);
     act(() => result.current.keyResizeLeftPanel(160));

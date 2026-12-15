@@ -8,12 +8,20 @@ const STEPS: { stage: HostPairingStage; label: string; hint: string }[] = [
   { stage: "verify", label: "验证并保存连接", hint: "还在验证服务器并保存本机连接。请检查服务器是否仍在运行，以及本机存储是否可用。" },
 ];
 export function HostPairingProgress({ progress, tickMs }: { progress: Progress; tickMs: number }) {
-  const current = STEPS.findIndex(step => step.stage === progress.stage);
+  const windows = /^Win/i.test(navigator.platform);
+  const steps = windows ? STEPS.map(step => step.stage === "credentials"
+    ? { ...step, label: "保存本机凭据", hint: "正在保存本机凭据。请检查本机存储是否可用。" }
+    : step) : STEPS;
+  // 兼容 Host 的旧超时提示，保留超时秒数和连接码状态。
+  const error = windows && progress.stage === "credentials"
+    ? progress.error?.replace(/系统钥匙串一直没有回应[^。]*。/, "保存本机凭据超时，请检查本机存储是否可用。")
+    : progress.error;
+  const current = steps.findIndex(step => step.stage === progress.stage);
   const waiting = progress.state === "running";
   return (
     <div className="space-y-3">
       <ol aria-label="连接步骤" className="space-y-2 text-act-sm">
-        {STEPS.map((step, index) => {
+        {steps.map((step, index) => {
           const done = index < current || progress.state === "completed";
           const running = index === current && waiting;
           const failed = index === current && (progress.state === "failed" || progress.state === "cancelled");
@@ -29,8 +37,8 @@ export function HostPairingProgress({ progress, tickMs }: { progress: Progress; 
           );
         })}
       </ol>
-      {waiting && (progress.elapsedMs[current] ?? 0) + tickMs >= 8000 ? <p role="status" className="rounded-act-md bg-warning-soft px-3 py-2 text-act-sm text-on-warning">{STEPS[current]!.hint}</p> : null}
-      {progress.error ? <p role={progress.state === "failed" ? "alert" : "status"} className={`rounded-act-md px-3 py-2 text-act-sm ${progress.state === "failed" ? "bg-danger-soft text-on-danger" : "bg-surface-subtle text-text-muted"}`}>{progress.error}</p> : null}
+      {waiting && (progress.elapsedMs[current] ?? 0) + tickMs >= 8000 ? <p role="status" className="rounded-act-md bg-warning-soft px-3 py-2 text-act-sm text-on-warning">{steps[current]!.hint}</p> : null}
+      {error ? <p role={progress.state === "failed" ? "alert" : "status"} className={`rounded-act-md px-3 py-2 text-act-sm ${progress.state === "failed" ? "bg-danger-soft text-on-danger" : "bg-surface-subtle text-text-muted"}`}>{error}</p> : null}
     </div>
   );
 }

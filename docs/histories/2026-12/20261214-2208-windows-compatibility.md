@@ -23,6 +23,9 @@
 - Windows 桌面使用系统播放器处理英语学习音频。修复首段播放前停止仍发声的竞态，隐藏会话进程探测窗口。补充桌面回归与原生音频检查，修正 IPC 审计路径、流式事件夹具和 Git 超时后的文件占用。
 - 通过桌面读回随包 CLI 的 PowerShell 拒绝记录，发现 Windows 未登记工作区在侧栏被显示为完整路径。按路径样式解析末段名称，保持本地与远端的会话分组键不变。桌面全量回归 3,726 项通过、7 项跳过，追加路径修复后定向复测 188 项通过。
 
+- 第二轮修复紧凑面板遮住导航、设置项滚出视口、插件提示遮挡入口、分隔条无法吸附和窄窗覆写分栏偏好。补齐输入法合成边界、Windows 快捷键录制和配对存储提示。
+- 解压 UI2 后通过 Computer Use 验证拖动、方向键、缩放、真实拼音选词、草稿隔离和重启。新增[可重复的布局检查](../../FRONTEND_VERIFICATION.md#可复现的桌面布局检查)，分开记录[实机与浏览器模拟结果](../../exec-runs/20261214-windows-v020/ui-acceptance.md)。
+
 ### 🧠 Design Intent (Why)
 
 解释器由执行命令的机器决定。把系统特有操作收在 Host、插件与少量文件系统适配处，保留 Unix 的同步、进程和沙箱语义。跨平台单测验证规则，原生用例验证真实文件系统、子进程和 Electron 行为。
@@ -35,6 +38,8 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### Unverified & Leftovers（未验证与遗留）
 
+- 未实测系统 DPI 变更、多屏切换、Win 键全局组合和所有输入法。旧版已误录为 Ctrl 的 Win 组合需重录。
+
 - Windows 10 已验证 AppContainer 离线执行与无后端时的审批，未验证支持 ProcessContainer 的环境。禁止写入规则在 Windows 收紧为读写禁令，需检查 Git 兼容性，已登记到[技术债追踪](../../exec-plans/tech-debt-tracker.md)。
 - 未实测 macOS、Linux、跨机交互、桌面命令审批、外部引擎和实际 Chrome 连接。Windows 便携包手动更新。当前 GitHub 推送没有可用认证，远端 CI、必需检查设置和发布仍待处理。本地未签名 ZIP 不含正式打包要求的 Linux 评测 CLI。
 
@@ -44,4 +49,5 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 - `packages/host/agent-host/`、`packages/browser/tool-browser/`、`packages/session/`、`packages/composition/cordis-adapter/`
 - `apps/desktop/`、`apps/cli/`、`apps/site/`、`apps/web/`
 - `scripts/test/platform.test.mjs`、`scripts/desktop-release.mjs`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`
+- `scripts/acceptance/desktop-layout.mjs`、`docs/FRONTEND_VERIFICATION.md`
 - `scripts/check-ipc-channels.mjs`、`scripts/test/desktop-service/`、`docs/design-docs/`、`docs/exec-runs/20261214-windows-v020/`

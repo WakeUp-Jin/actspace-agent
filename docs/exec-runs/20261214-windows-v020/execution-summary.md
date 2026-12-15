@@ -4,7 +4,11 @@
 
 **Windows 10 已完成首轮真实桌面验收。** 通过 Computer Use 操作解压包，实测官方 DeepSeek 会话、文件、Space 和重启恢复。命令审批决定由程序模拟。以下区分各轮次、实际操作与未覆盖的功能。[总计划](../../exec-plans/active/20261214-windows-v020/README.md)和[执行过程](execution-process.md)覆盖本次夜间工作。只在 `codex/windows-compatibility-fix` 开发，基线为 `9a741a76`。尚无远端 PR 和三端 CI 结果。
 
-### 12 月 14 日至 15 日 Windows 10 22H2 桌面验收
+### 12 月 15 日第二轮界面验收
+
+最新本地测试包为 `WIN10-UI2-TEST`。[界面验收记录](ui-acceptance.md)列明判据、缩放复现路径、实机结果、自动化数据和未验范围。实机复测了侧栏拖动与键盘调宽、窄窗标签命中、设置末项和真实中文输入法。程序验证包括 110 组 Windows 布局、44 组其他平台模拟布局、3,764 项桌面测试和 9 项解压包原生测试。
+
+### 12 月 14 日至 15 日 Windows 10 22H2 首轮桌面验收
 
 | 场景 | 实际操作和结果 |
 | --- | --- |
@@ -22,7 +26,7 @@
 
 **仍需实测**　桌面命令审批按钮和后台任务活动卡、Chrome 扩展连接、外部引擎、跨机服务、真实渠道、语音合成、图片和联网工具，以及完整评测和更新发布。Windows 便携版手动更新，系统文件定位可用，macOS 的指定应用选择与源码更新流程未移植。没有将这些页面能打开作为功能通过的依据。
 
-### 本轮构建和复测范围
+### 首轮构建和复测范围
 
 - 本地便携测试包为 `ActSpace-0.2.0-rc.1-windows-x64-WIN10-CU2-TEST.zip`，SHA-256 为 `5dbcd2dedc16c8ba2f85740b444805da69f82e7d90991d06cf1fa569583c02ce`。复用 WIN10-VERIFIED 的依赖和运行时，重建桌面端与会话持久化模块，CU2 再更新工作区名称修复后的 renderer。原测试包保持不变。新包也未签名且缺少两份正式发布所需的 Linux 评测 CLI。
 - CU2 校验后解压，在 CI 严格模式并启用 AppContainer 原生检查，`scripts/test/platform.test.mjs` 通过 9/9，覆盖持久化、Host、浏览器助手、随包 Harness、默认审批、PowerShell 7.7.1 与 5.1、Git Bash 和 Electron。再次通过 Computer Use 打开拒绝记录并核对工作区名称，退出后无残留 ActSpace 进程。真实模型操作在前几轮完成，未在 CU2 上重复请求。

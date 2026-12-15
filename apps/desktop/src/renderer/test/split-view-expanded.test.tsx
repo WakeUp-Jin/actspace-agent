@@ -1,8 +1,10 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { SplitView } from "../components/SplitView";
 
-function renderSplit(rightExpanded: boolean) {
+function renderSplit(rightExpanded: boolean, props: Partial<ComponentProps<typeof SplitView>> = {}) {
   return render(
     <SplitView
       left={<div>left</div>}
@@ -19,6 +21,7 @@ function renderSplit(rightExpanded: boolean) {
       onContainerWidthChange={() => undefined}
       onLeftResize={() => undefined}
       onRightResize={() => undefined}
+      {...props}
     />,
   );
 }
@@ -36,5 +39,37 @@ describe("SplitView 右栏展开", () => {
     const { container } = renderSplit(false);
     expect((container.firstElementChild as HTMLElement).style.gridTemplateColumns).toBe("240px minmax(0, 1fr) 420px");
     expect(screen.getByRole("separator", { name: "右" })).toBeInTheDocument();
+  });
+});
+
+describe("SplitView 分隔条", () => {
+  it("左栏拖动可越过展开最小宽度触发隐藏，键盘 Home 仍停在展开下限", () => {
+    const onLeftResize = vi.fn();
+    const onLeftKeyResize = vi.fn();
+    renderSplit(false, { onLeftResize, onLeftKeyResize });
+    const handle = screen.getByRole("separator", { name: "左" });
+    fireEvent.keyDown(handle, { key: "Home" });
+    expect(onLeftKeyResize).toHaveBeenCalledWith(200);
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 240 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 148 });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(onLeftResize).toHaveBeenLastCalledWith(148);
+  });
+
+  it.each(["左", "右"])("从输入框点击%s分隔条后可直接按方向键调整", async (side) => {
+    const user = userEvent.setup();
+    const onLeftResize = vi.fn();
+    const onRightResize = vi.fn();
+    renderSplit(false, { main: <input />, onLeftResize, onRightResize });
+    await user.click(screen.getByRole("textbox"));
+    const handle = screen.getByRole("separator", { name: side });
+    await user.click(handle);
+    expect(handle).toHaveFocus();
+    await user.keyboard(side === "左" ? "{ArrowLeft}" : "{ArrowRight}");
+    if (side === "左") {
+      expect(onLeftResize).toHaveBeenCalledWith(224);
+    } else {
+      expect(onRightResize).toHaveBeenCalledWith(404);
+    }
   });
 });

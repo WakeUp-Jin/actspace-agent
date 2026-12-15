@@ -33,6 +33,19 @@ it.each([
   expect(alert).not.toHaveTextContent("服务器地址、网络");
 });
 
+it("Windows 本机凭据存储错误不会引导用户查找钥匙串或密钥环", async () => {
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  try {
+    setupBridge({
+      "hosts.list": async () => { throw new Error("System credential encryption is unavailable"); }, "events.hostsChanged": () => () => {},
+    });
+    render(<HostConnectionsSettings />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("本机凭据存储不可用");
+    expect(alert).not.toHaveTextContent(/钥匙串|密钥环|macOS/);
+  } finally { platform.mockRestore(); }
+});
+
 it("keeps revoked device authorization distinct from a local keyring failure", async () => {
   setupBridge({
     "hosts.list": async () => { throw new Error("Device credential unavailable; pair again"); }, "events.hostsChanged": () => () => {},

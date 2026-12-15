@@ -389,12 +389,12 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("已保存");
   });
 
-  it("keeps the settings nav fixed while the content pane owns vertical scrolling", async () => {
+  it("keeps settings navigation independently scrollable if the last entries do not fit", async () => {
     renderSettingsPage();
     expect(await screen.findByRole("heading", { name: "通用", level: 2 })).toBeInTheDocument();
 
     expect(screen.getByTestId("settings-page-shell")).toHaveClass("h-screen", "overflow-hidden");
-    expect(screen.getByRole("navigation", { name: "设置导航" })).not.toHaveClass("overflow-y-auto");
+    expect(screen.getByRole("navigation", { name: "设置导航" })).toHaveClass("overflow-y-auto");
     expect(screen.getByRole("main", { name: "设置内容" })).toHaveClass("overflow-y-auto");
   });
 

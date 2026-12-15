@@ -94,14 +94,14 @@ export function SplitView({
   }, [getAvailableMaxWidth, leftBounds, rightBounds]);
 
   const resizeSide = useCallback((side: SplitSide, width: number) => {
-    const nextWidth = getBoundedWidth(side, width);
     if (side === "left") {
-      onLeftResize(nextWidth);
+      // 左栏拖动需保留越过展开下限的距离，由工作台判断吸附隐藏或维持最小宽度。
+      onLeftResize(clamp(width, 0, getAvailableMaxWidth(side)));
       return;
     }
 
-    onRightResize(nextWidth);
-  }, [getBoundedWidth, onLeftResize, onRightResize]);
+    onRightResize(getBoundedWidth(side, width));
+  }, [getAvailableMaxWidth, getBoundedWidth, onLeftResize, onRightResize]);
 
   function handleSeparatorKeyDown(side: SplitSide, event: KeyboardEvent<HTMLDivElement>) {
     const step = event.shiftKey ? 40 : 16;
@@ -144,6 +144,7 @@ export function SplitView({
     }
 
     event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragState({
       pointerId: event.pointerId,

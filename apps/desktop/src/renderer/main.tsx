@@ -14,6 +14,9 @@ if (hasPreloadBridge()) {
   document.documentElement.classList.add("is-electron");
 }
 
+// Windows 和 Linux 的系统按钮在网页外。预览时沿用客户端平台的布局。
+if (navigator.platform.startsWith("Mac")) document.documentElement.classList.add("mac-window-controls");
+
 const root = document.getElementById("root")!;
 
 // bridge 先就位：外观重放会调 `appearance.setNativeTheme`，App 首帧就会读会话。

@@ -75,6 +75,7 @@
 - 定位 `side` + `align` + `collisionPadding={8}`，portal 到 body，不依赖祖先 `overflow-visible`。
 - Menu、ContextMenu、Select 共用 `menu-styles.ts`：面板 `rounded-act-md p-1 border-line bg-surface-raised shadow-act-popover`，菜单项 32px 高 `px-2 rounded-act-sm`，层级 `--act-z-popover`；菜单标题 `text-act-xxs text-text-faint`，危险项 `text-danger`。
 - 设置页行内编辑 `SettingEditor` 关闭后回到稳定入口；若用户已把焦点移到别处不抢回；输入法合成中的按键不触发取消。
+- 对话输入、会话及分组重命名、批注和 Agent 表单等编辑入口，合成期间的 Enter / Escape 留给输入法。使用 `components/ui/ime.ts` 判断 `isComposing` 和旧式 `keyCode === 229`，弹窗、面板外层的 Escape 监听也要避让。
 
 ## 5. 确认与撤销
 

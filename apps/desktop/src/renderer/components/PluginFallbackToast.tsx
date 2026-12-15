@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { IconButton } from "./ui/IconButton";
 import { pluginsApi } from "../api/plugins";
 import { Button } from "./ui/Button";
 import { fallbackBanner, shouldShowFallback } from "./extensions/plugin-bundles-model";
@@ -44,10 +46,13 @@ export function PluginFallbackToast({ onOpen }: { onOpen: () => void }) {
   return (
     <div
       role="status"
-      className="fixed bottom-6 left-1/2 z-(--act-z-system) flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-act-pill border border-line bg-surface-raised py-1.5 pl-4 pr-1.5 text-act-xs text-text-main shadow-act-popover"
+      className="fixed bottom-6 left-1/2 z-(--act-z-system) flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2 rounded-act-pill border border-line bg-surface-raised py-1.5 pl-4 pr-1.5 text-act-xs text-text-main shadow-act-popover max-[880px]:bottom-16"
     >
-      <span className="min-w-0 truncate">{text}</span>
+      <span className="min-w-0 truncate" title={text}>{text}</span>
       <Button size="xs" shape="pill" onClick={() => { setText(null); onOpen(); }}>查看</Button>
+      <IconButton label="关闭插件提示" tooltip={false} size="xs" shape="round" onClick={() => setText(null)}>
+        <X size={14} />
+      </IconButton>
     </div>
   );
 }

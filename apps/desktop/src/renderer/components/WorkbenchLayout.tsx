@@ -506,7 +506,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
             aria-label="关闭右侧面板浮层"
             onClick={isSpace ? closeSpacePanel : closeRightPanel}
           />
-          <div className="absolute inset-y-0 right-0 w-[min(100%,640px)] overflow-hidden bg-surface shadow-act-float">
+          <div className="absolute inset-y-0 right-0 w-[var(--compact-right-panel-width)] overflow-hidden bg-surface shadow-act-float">
             {rightPanel}
           </div>
         </div>

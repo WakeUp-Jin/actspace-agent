@@ -13,6 +13,7 @@ import { composerSendOptions } from "../composer/use-composer-send";
 import type { ComposerSendOptions } from "../composer/composer-types";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { isImeKey } from "../ui/ime";
 import type { TurnPromptDraft } from "./turn-prompt-draft";
 
 // 原地编辑器（agent-edit-resend-rewind.md §5.1）：Composer 的聚焦边框和阴影，正文自动长高到 240px 后内部滚动。
@@ -124,12 +125,13 @@ export function TurnPromptEditor({ sessionId, initial, onCancel, onSubmit }: Tur
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (isImeKey(event.nativeEvent)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       onCancel();
       return;
     }
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+    if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       submit();
     }

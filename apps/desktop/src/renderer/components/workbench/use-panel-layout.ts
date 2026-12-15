@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SidebarMode } from "../Sidebar";
+import { isImeKey } from "../ui/ime";
 
 type StoredWorkbenchLayout = {
   leftMode?: SidebarMode | "rail";
@@ -52,10 +53,10 @@ function loadStoredLayout(): ResolvedLayout {
     const resolvedMode: SidebarMode =
       stored.leftMode === "hidden" || stored.leftMode === "rail" ? "hidden" : "expanded";
     const resolvedLeftWidth = clamp(stored.leftWidth ?? LEFT_DEFAULT_WIDTH, LEFT_MIN_WIDTH, LEFT_MAX_WIDTH);
-    const initialRightMaxWidth = getRightMaxWidth(
-      window.innerWidth,
-      resolvedMode === "hidden" ? 0 : resolvedLeftWidth,
-    );
+    // 紧凑窗口显示覆盖层，不能用它的宽度截断桌面分栏偏好；恢复并排时再按可用空间校正。
+    const initialRightMaxWidth = window.innerWidth < SIDE_BY_SIDE_MIN_WIDTH
+      ? Number.POSITIVE_INFINITY
+      : getRightMaxWidth(window.innerWidth, resolvedMode === "hidden" ? 0 : resolvedLeftWidth);
     return {
       leftMode: resolvedMode,
       leftWidth: resolvedLeftWidth,
@@ -162,7 +163,7 @@ export function usePanelLayout({ isOpen: isRightPanelOpen, openPanel: openRightP
 
     function handleEscape(event: KeyboardEvent) {
       // 已被浮层或对话框处理过的 Esc（Radix 会 preventDefault）只关那一层，不连带关闭侧栏和右侧面板。
-      if (event.key !== "Escape" || event.defaultPrevented) {
+      if (event.key !== "Escape" || event.defaultPrevented || isImeKey(event)) {
         return;
       }
       setCompactSidebarOpen(false);

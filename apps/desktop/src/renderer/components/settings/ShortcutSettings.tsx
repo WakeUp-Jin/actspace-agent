@@ -11,7 +11,7 @@ import {
 import { SettingGroup, SettingRow, SettingsSelect, Toggle } from "./SettingsPrimitives";
 import { IconButton } from "../ui/IconButton";
 import { quickOpenApi } from "../../api/quick-open";
-import { formatAccelerator } from "../../shortcuts";
+import { formatAccelerator, usesWindowsKey } from "../../shortcuts";
 import { SessionSearch } from "../sidebar/SessionSearch";
 import { workspacesApi } from "../../api/workspaces";
 
@@ -28,7 +28,10 @@ export function getQuickOpenSettings(settings: AppSettings): QuickOpenShortcutSe
 export function acceleratorFromKeyboardEvent(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): string | null {
   if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return null;
   const modifiers: string[] = [];
-  if (event.metaKey || event.ctrlKey) modifiers.push("CommandOrControl");
+  // Windows 的 Meta 是 Win 键，Electron 用 Super 表示它。Win 和 Ctrl 可同时按下。
+  const win = event.metaKey && usesWindowsKey();
+  if (win) modifiers.push("Super");
+  if (event.ctrlKey || (event.metaKey && !win)) modifiers.push("CommandOrControl");
   if (event.altKey) modifiers.push("Alt");
   if (event.shiftKey) modifiers.push("Shift");
   if (modifiers.length === 0) return null;
@@ -69,7 +72,8 @@ export function ShortcutSettings({
       workspacesApi.list(),
     ]).then(([nextStatus, registry]) => {
       if (cancelled) return;
-      setStatus(nextStatus);
+      // 工作区列表可能比录制结果更晚返回，初始状态不能覆盖已完成的注册结果。
+      setStatus((current) => current ?? nextStatus);
       setWorkspaces(registry?.items.filter((workspace) => !workspace.hidden) ?? []);
     }).catch((error: unknown) => {
       if (!cancelled) console.error("Failed to load shortcut settings context", error);
