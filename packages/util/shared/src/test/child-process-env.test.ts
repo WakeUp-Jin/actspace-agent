@@ -128,6 +128,13 @@ describe("hostChildEnv", () => {
     });
   });
 
+  it("preserves the Windows ProgramData spelling used by system OpenSSH", () => {
+    for (const key of ["ProgramData", "PROGRAMDATA"]) {
+      const directory = { [key]: "C:\\ProgramData" };
+      expect(hostChildEnv({ ...directory, UNRELATED: "ignored" })).toEqual(directory);
+    }
+  });
+
   it("extras win over inherited values", () => {
     expect(hostChildEnv({ LANG: "en_US" }, { LANG: "C" }).LANG).toBe("C");
   });

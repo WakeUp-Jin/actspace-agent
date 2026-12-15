@@ -8,6 +8,8 @@
 
 2026-12-15　第二轮界面复验以相同用例和前端规范为基准。完成窗口布局、设置导航、中文输入法和侧栏交互修复及复测。见[分项判据、验证结果与未验范围](../../../exec-runs/20261214-windows-v020/ui-acceptance.md)。系统 DPI 和其他平台实机仍需单独验证。
 
+2026-12-15　第六轮修复 Windows 原生 OpenSSH 启动和缺失提示。通过独立配置验证本机客户端，不使用真实服务器凭据。远端配对、会话及重连留给独立测试实例。
+
 2026-12-15　第五轮用 Computer Use 验收长任务期间的文档读写、旧会话图片和 Agent 名册。修复无 Git 时创建本机会话失败、工作区状态和图片名称，补齐 AppContainer 随包 Python 核心运行时。余项和设备限制继续按[验收表](../../../exec-runs/20261214-windows-v020/windows-acceptance.md)追踪。
 
 2026-12-15　第四轮按用户要求改为 Windows 只提供 PowerShell，保留 Unix 的 Bash。验收进展见[Windows 功能验收表](../../../exec-runs/20261214-windows-v020/windows-acceptance.md)。

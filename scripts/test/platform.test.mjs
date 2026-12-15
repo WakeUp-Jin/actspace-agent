@@ -203,6 +203,18 @@ async function checkApprovedExecution(root, home, sandbox, shell) {
 }
 
 if (win) {
+  test("native: the Windows connection plugin launches the system OpenSSH client without a network connection", async t => {
+    const exe = join(process.env.SystemRoot ?? "C:\\Windows", "System32/OpenSSH/ssh.exe");
+    if (!existsSync(exe)) return t.skip("Windows OpenSSH client is not installed");
+    const { cwd } = await fixture(t);
+    const entry = join(dirname(runtime.resolve("@actspace/connections")), "ssh.js");
+    const { openSshTunnel } = await import(pathToFileURL(entry).href);
+    // An invalid option in an isolated config stops SSH before network access or authentication.
+    const config = join(cwd, "test.conf");
+    await writeFile(config, "ActSpaceInvalidOption yes\n");
+    await assert.rejects(openSshTunnel("fixture", 4317, config), /ActSpaceInvalidOption/i);
+  });
+
   test("native: a local session can start on Windows without Git on PATH", async t => {
     const { cwd } = await fixture(t);
     const entry = join(dirname(runtime.resolve("@actspace/workspace")), "workspace-git-context-service.js");

@@ -4,9 +4,13 @@
 
 **Windows 10 已完成首轮真实桌面验收。** 通过 Computer Use 操作解压包，实测官方 DeepSeek 会话、文件、Space 和重启恢复。命令审批决定由程序模拟。以下区分各轮次、实际操作与未覆盖的功能。[总计划](../../exec-plans/active/20261214-windows-v020/README.md)和[执行过程](execution-process.md)覆盖本次夜间工作。只在 `codex/windows-compatibility-fix` 开发，基线为 `9a741a76`。尚无远端 PR 和三端 CI 结果。
 
+### 12 月 15 日第六轮服务器连接依赖
+
+当前本地测试包为 `WIN10-NATIVE8-TEST`。修复「走 SSH」在 Windows 的系统客户端启动问题，保留直连逻辑。已验证 Windows OpenSSH 能加载独立配置并连接本机临时端口。远端身份验证、实际配对和重连待独立实例实测，详见[Windows 功能验收表](windows-acceptance.md)。
+
 ### 12 月 15 日第五轮 Windows 日常使用复验
 
-当前本地测试包为 `WIN10-NATIVE7-TEST`，解压包原生测试 12/12。Computer Use 实测后台子 Agent 运行 10 分 12 秒、同时编辑和保存中文文档、工具写文件、查看改动、重启和多图预览。切换到仅含系统工具的进程 PATH 后发现缺少 Git 会阻止创建普通会话和 Agent 会话。修复后在相同 PATH 下，两种会话都收到图片工具返回并回到空闲。此轮模型和绘图响应由本机模拟服务提供。沙箱补测随包 Python 的依据是两种 PowerShell 的原生集成，命令没有通过桌面授权。详细范围见[Windows 功能验收表](windows-acceptance.md)。
+当时的本地测试包为 `WIN10-NATIVE7-TEST`，解压包原生测试 12/12。Computer Use 实测后台子 Agent 运行 10 分 12 秒、同时编辑和保存中文文档、工具写文件、查看改动、重启和多图预览。切换到仅含系统工具的进程 PATH 后发现缺少 Git 会阻止创建普通会话和 Agent 会话。修复后在相同 PATH 下，两种会话都收到图片工具返回并回到空闲。此轮模型和绘图响应由本机模拟服务提供。沙箱补测随包 Python 的依据是两种 PowerShell 的原生集成，命令没有通过桌面授权。详细范围见[Windows 功能验收表](windows-acceptance.md)。
 
 ### 12 月 15 日第四轮 Windows 功能验收
 

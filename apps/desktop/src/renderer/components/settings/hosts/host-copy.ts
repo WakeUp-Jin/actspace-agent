@@ -24,6 +24,7 @@ export function connectionError(error: unknown): string {
   if (/already connected/.test(text)) return "这台服务器已经添加，请使用已有连接。";
   if (/rate|too many/i.test(text)) return "尝试次数过多，请稍后再试。";
   if (/certificate|CERT_|self.signed/i.test(text)) return "无法验证服务器证书，请检查证书配置。";
+  if (/System OpenSSH client not found/i.test(text)) return "本机找不到 OpenSSH 客户端，请检查是否已安装。";
   if (/Host key verification|REMOTE HOST IDENTIFICATION/.test(text)) return "SSH 服务器指纹未验证或已改变，请先在终端核实。";
   if (/Permission denied|authentication failed/i.test(text)) return "SSH 登录失败，请检查系统 SSH 密钥和配置。";
   if (/revoked|credential unavailable/i.test(text)) return "设备授权已失效，请移除连接后重新配对。";

@@ -69,7 +69,7 @@ const HOST_ENV_NAMES = new Set([
   // git 走 ssh 远端时要找 agent；代理变量让 git / ssh 在公司网络里也能出去。
   "SSH_AUTH_SOCK", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
   // Windows 上没有这些 git 起不来。
-  "SYSTEMROOT", "SystemRoot", "COMSPEC", "ComSpec", "PATHEXT", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "PROGRAMDATA",
+  "SYSTEMROOT", "SystemRoot", "COMSPEC", "ComSpec", "PATHEXT", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "PROGRAMDATA", "ProgramData",
 ]);
 const HOST_ENV_PREFIXES = ["LC_", "XDG_"];
 

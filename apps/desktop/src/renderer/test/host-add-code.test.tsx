@@ -135,6 +135,10 @@ describe("host-copy 纯函数", () => {
     expect(addressOverrideValid(SSH, "1.2.3.4")).toBe(false);
   });
 
+  it("本机缺少 SSH 客户端时不提示服务器地址错误", () => {
+    expect(connectionError(new Error("System OpenSSH client not found"))).toContain("OpenSSH 客户端");
+  });
+
   it("连接码无效的提示两种前缀都写", () => {
     expect(connectionError(new Error("Invalid connection code"))).toContain("actspace+ssh://");
   });
