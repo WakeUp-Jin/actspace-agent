@@ -83,9 +83,15 @@ import { HostClient } from "../../packages/client/client/dist/host/client.js";
 import { formatConnectionCode } from "../../packages/util/shared/dist/host-protocol/index.js";
 import { WebSocket } from "../../packages/connections/connections/node_modules/ws/wrapper.mjs";
 
-async function data(t) {
+// Per-test cleanups close the Host and SQLite handles first. Registering rm inside
+// data() would run it before those cleanups, so Windows would still hold the files.
+const dataRoots = [];
+after(async () => {
+  for (const root of dataRoots) await rm(root, { recursive: true, force: true, maxRetries: 3 });
+});
+async function data() {
   const root = await mkdtemp(join(tmpdir(), "b-domain-"));
-  after(() => rm(root, { recursive: true, force: true }));
+  dataRoots.push(root);
   return root;
 }
 const config = dataRoot => ({ schemaVersion: 1, dataRoot, listen:{address:"127.0.0.1",port:0}, allowedOrigins:[],
@@ -260,7 +266,7 @@ test("bundle I/O refusal prevents editing, a lost edit reply retains the target 
   t.after(async()=>{off();await store.dispose();});
   const save=()=>registry.resolve("plugins.setBundleEnabled")({expectedRevision:old,bundle,enabled:true},caller);
   await mkdir(store.path);
-  await assert.rejects(save(),{code:"EISDIR"});
+  await assert.rejects(save(),{code:process.platform === "win32" ? "EPERM" : "EISDIR"});
   assert.equal(edits,0);
   assert.equal(store.revision,old);
   await rm(store.path,{recursive:true});
