@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { win32 } from "node:path";
 
 let selfStart: number | undefined;
 /** Never infer another process's age from PID existence or a lease heartbeat. */
@@ -13,7 +14,8 @@ export function processStartedAt(pid: number): number | undefined {
 
 function probe(pid: number): number | undefined {
   const run = (file: string, args: string[]) => execFileSync(file, args, {
-    encoding: "utf8", timeout: 2000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+    // Cold PowerShell startup can exceed two seconds under load. A timeout still fails acquisition.
+    encoding: "utf8", timeout: process.platform === "win32" ? 8_000 : 2_000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
   }).trim();
   try {
     if (process.platform === "linux") {
@@ -24,7 +26,8 @@ function probe(pid: number): number | undefined {
       return Number.isSafeInteger(time) && time > 0 ? time : undefined;
     }
     const time = process.platform === "win32"
-      ? Number(run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `([DateTimeOffset](Get-Process -Id ${pid}).StartTime).ToUnixTimeMilliseconds()`]))
+      ? Number(run(win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe"),
+        ["-NoProfile", "-NonInteractive", "-Command", `([DateTimeOffset][Diagnostics.Process]::GetProcessById(${pid}).StartTime).ToUnixTimeMilliseconds()`]))
       : Date.parse(run("/bin/ps", ["-p", String(pid), "-o", "lstart="]) + " UTC");
     return Number.isSafeInteger(time) && time > 0 ? time : undefined;
   } catch { return undefined; }

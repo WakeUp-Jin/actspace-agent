@@ -14,6 +14,8 @@
 
 ### 🛠 Changes Overview
 
+- 在 PATH 仅含 System32 的 Windows 10 下复现启动报错和插件页读取失败。桌面启动器与独立 Host 共用写锁探测，改用系统目录下的 PowerShell，保留进程启动时刻验证，冷启动上限改为 8 秒。新用户只读查看插件和历史时不再建仓，首次编辑仍由 Git 初始化，已有仓库保留修复流程。会话持久化 64 项通过。重建默认 Harness 后实机复开旧数据，插件 78 个，空自写插件包、空历史和 6 个随包技能均可读。
+
 - 第七轮在原分支继续做分发前验收。解压包实机复现聊天中的盘符链接、中文空格绝对路径和反斜杠行内路径不可点。修复聊天与文档的路径解析、图片定位和文件打开提示。Markdown 保留行号定位，普通本机文件按系统关联打开，远端仍在应用内预览。
 - Windows 10 上的基线 ZIP 通过 13 项原生验收。使用独立数据、系统 PowerShell 5.1 和回环模型，从空配置添加两个模型和中文工作区。停止流式回复后切换到重建的渲染层，旧会话的盘符链接打开中文文档并选中第三行，反斜杠路径打开对应子目录中的报告。暂停队列只在手动继续后发送一次。Markdown 相关 22 份测试共 512 项通过。
 
@@ -59,6 +61,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/session/session-persistence-jsonl/src/process-start.ts`、`packages/harness-evolution/{plugin-manager,harness-repo}`、上述包的回归测试、`scripts/test/platform.test.mjs`、自写插件仓库设计和 Windows 验收表
 - `apps/desktop/src/renderer/components/{files,markdown-common,markdown-editor,messages/markdown}` 及对应测试
 
 - `packages/connections/connections/`、`packages/util/shared/src/child-process-env.ts`、`apps/desktop/src/renderer/components/settings/hosts/host-copy.ts`

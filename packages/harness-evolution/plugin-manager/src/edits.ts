@@ -176,13 +176,15 @@ export class PluginEdits {
 
   constructor(private readonly options: PluginEditsOptions) {}
 
-  /** Creates the repository when missing and registers the read-only roots and every open edit's worktree. */
+  /** Registers read-only roots and resumes existing edits. A fresh installation needs Git only on its first edit. */
   open(): Promise<void> {
     return this.#exclusive(async () => {
       const { repo } = harnessPaths(this.options.dataRoot);
-      await ensureRepo(this.options.dataRoot);
-      // Repair before edits sync/check/build, so approved artifacts include the legacy guidance too.
-      await withMainRepoWrite(this.options.dataRoot, () => repairLegacyAgentGuidance(this.options.dataRoot));
+      if (existsSync(join(repo, ".git"))) {
+        // Finish interrupted initialization and repair legacy guidance before existing edits resume.
+        await ensureRepo(this.options.dataRoot);
+        await withMainRepoWrite(this.options.dataRoot, () => repairLegacyAgentGuidance(this.options.dataRoot));
+      }
       for (const root of [repo, this.options.builtin.sourcesRoot, this.options.typesRoot]) {
         this.options.readableFiles?.addDirectory(root);
         this.#readable.push(root);
@@ -280,7 +282,7 @@ export class PluginEdits {
     const state = await readApprovedState(this.options.dataRoot, agent);
     const main = (await headOf(paths.repo)) ?? null;
     const approved = state.approved?.commit ?? null;
-    const baseline = approved ?? (await rootCommit(paths.repo));
+    const baseline = approved ?? (main && await rootCommit(paths.repo));
     let unapproved: InspectRuntimeView["unapproved"] = null;
     // An Agent's part of the repository is not a comparison of commit ids: main also moves for other Agents' edits.
     if (agent === undefined && main && baseline && main !== baseline) {

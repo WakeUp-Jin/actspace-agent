@@ -38,12 +38,17 @@ async function assertExited(pid) {
   assert.fail("Process " + pid + " still runs after shutdown");
 }
 
-async function fixture(t) {
+async function fixture(t, { systemPath = false } = {}) {
   const cwd = await mkdtemp(join(tmpdir(), "ActSpace 原生 "));
   t.after(() => rm(cwd, { recursive: true, force: true, maxRetries: 5 }));
   const home = join(cwd, "数据 目录");
   const env = { ...process.env, HOME: cwd, ACTSPACE_HOME: home, ACTSPACE_DESKTOP_DATA_DIR: join(cwd, "桌面") };
   for (const name of ["NODE_OPTIONS", "NODE_PATH", "ACTSPACE_DEV_APP_ID", "VITE_DEV_SERVER_URL", "ELECTRON_RUN_AS_NODE"]) delete env[name];
+  if (win && systemPath) {
+    // Both the launcher and the independent Host must work without Git or PowerShell on PATH.
+    for (const name of Object.keys(env)) if (name.toLowerCase() === "path") delete env[name];
+    env.PATH = join(process.env.SystemRoot, "System32");
+  }
   await mkdir(home);
   const cliEnv = archive ? { ...env, ELECTRON_RUN_AS_NODE: "1" } : env;
   return { cwd, home, env, cliEnv };
@@ -77,20 +82,37 @@ test("native: persist and resume append one turn each, then release files", asyn
   await rename(session, join(home, "已关闭"));
 });
 
-test("native: desktop Host reports ready and releases ownership on disconnect", async t => {
-  const { cwd, home, cliEnv } = await fixture(t);
+test("native: desktop Host lists plugin bundles on a fresh install and releases ownership on disconnect", async t => {
+  const { cwd, home, cliEnv } = await fixture(t, { systemPath: true });
   const child = spawn(executable, [cli, "host", "serve", "--desktop", "--mock", "--config", join(home, "host.json")], {
     cwd, env: cliEnv, stdio: ["ignore", "ignore", "inherit", "ipc"], timeout: 90_000, windowsHide: true,
   });
   const exit = once(child, "exit");
-  t.after(() => { if (child.exitCode === null && !child.signalCode) child.kill(); });
   const ready = once(child, "message");
-  child.send({ kind: "start", token: randomUUID() });
-  const [message] = await Promise.race([ready, exit]);
-  assert.equal(message?.kind, "listening");
-  assert.equal(message.state, "ready");
-  assert.equal(message.owner.pid, child.pid);
-  child.disconnect();
+  const token = randomUUID();
+  child.send({ kind: "start", token });
+  try {
+    const [message] = await Promise.race([ready, exit]);
+    assert.equal(message?.kind, "listening", message?.failure?.message);
+    assert.equal(message.state, "ready");
+    assert.equal(message.owner.pid, child.pid);
+    const { HostClient } = await import("../../packages/client/client/dist/host/client.js");
+    const socket = new WebSocket(`ws://127.0.0.1:${message.port}/rpc`);
+    await once(socket, "open");
+    const client = new HostClient(socket, 10_000);
+    try {
+      await client.authenticate({ localToken: token });
+      const inventory = await client.call("plugins.getBundles");
+      assert.equal(inventory.hostRunning, true);
+      assert.deepEqual(inventory.bundles, []);
+      assert.equal(existsSync(join(home, "harness/repo/.git")), false);
+    } finally {
+      client.close();
+    }
+  } finally {
+    if (child.connected) child.disconnect();
+    await exit;
+  }
   assert.deepEqual(await exit, [0, null]);
   assert.equal(existsSync(join(home, "host-admin/.writer-lock")), false);
 });
@@ -473,7 +495,7 @@ for (const [name, command] of shells) {
 
 if (archive || process.env.ACTSPACE_TEST_DESKTOP === "1") {
   test("native: renderer mounts with preload and a ready Host, then quits cleanly", async t => {
-    const { cwd, home, env } = await fixture(t);
+    const { cwd, home, env } = await fixture(t, { systemPath: true });
     const electron = archive ? executable : createRequire(join(desktop, "package.json"))("electron");
     const app = spawn(electron, archive ? [] : [desktop], {
       cwd, env: { ...env, ACTSPACE_VERIFY_DESKTOP: "1" },
