@@ -248,7 +248,7 @@ export const Composer = memo(function Composer({
 
   function createSendOptions(includeAttachments: boolean): ComposerSendOptions {
     return composerSendOptions({
-      model: model.selectedModelId,
+      model: engine ? undefined : model.selectedModelId,
       mode,
       selectedSkills,
       runtimeOptions: model.runtimeOptions,

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ResponseAnnotationReference } from "@actspace/shared";
 import type { HostUploadProgress } from "@actspace/shared/host-protocol";
+import { summarizeError } from "../../target/readiness";
 import { ResponseAnnotationPill } from "./ResponseAnnotationPill";
 
 export type ComposerNoticesProps = {
@@ -48,11 +49,22 @@ export function ComposerNotices({ annotations, statusNotice, sending, uploadProg
   );
 }
 
+function sendFailureText(message: string): string {
+  const text = summarizeError(message);
+  if (text === "NO_MODEL_CONFIGURED: 外部引擎不可用，请检查安装和登录状态。") return "外部引擎不可用，请检查安装和登录状态。";
+  if (text === "NO_MODEL_CONFIGURED: 请先设置可用的聊天模型。") return "请先设置可用的聊天模型。";
+  if (text === "Model is not published by this Host") return "所选模型已不可用，请重新选择模型。";
+  if (text === "Host is not ready; your draft has been preserved") return "服务尚未就绪，草稿已保留。请稍后重试。";
+  if (text === "Unable to create Session" || text === "Unable to create remote Session") return "无法创建会话，请稍后重试。";
+  if (message.startsWith("Error invoking remote method ") || text.startsWith("NO_MODEL_CONFIGURED:")) return "发送失败，请稍后重试。";
+  return message;
+}
+
 /** 发送失败的提示，在输入框上方。附件卡片用 aria-describedby 指向它的 id。 */
 export function ComposerSendErrorAlert({ message }: { message: string }) {
   return (
     <div id="composer-send-error" className="rounded-act-md border border-danger/30 bg-danger-subtle px-3 py-2 text-act-sm leading-5 text-danger" role="alert">
-      {message}
+      {sendFailureText(message)}
     </div>
   );
 }
