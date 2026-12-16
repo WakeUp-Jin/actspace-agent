@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 固定 2ce9a573 完成两种 Linux 架构的随包评测 CLI 持久化与恢复，Windows 干净打包、重开及 Chat 附件复验通过。
 - Windows 上 Chat 显示附件已发出，模型却只收到文件引用。改为校验同一批上传后把 UTF-8 文本随消息交给模型，保留原始附件与图片引用，错误映射回本地草稿。Agent 和 Plan 沿用文件引用。
 - 固定 f98fe5d0 做干净构建和整包复验，通过 Windows 便携包 17 项原生检查与逐文件校验。全仓暴露两个桌面测试文件问题，分别修复通道用例和原生进程助手定位，等待下一次完整回归。补记近四小时稳定性实测。
 - 在 Windows 手动压缩长消息时，模型报告的用量小于本地替换估算，旧逻辑把新摘要也扣掉了。将下限施加在保留部分后再加摘要，未报告基准的旧策略不变。
@@ -155,6 +156,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- Windows 分发前功能验收清单和 Windows 10 功能验收表。
 - `packages/host/agent-host/src/{chat-attachments,uploads,server,plugins/tasks}.ts`、`packages/util/shared/src/host-protocol/index.ts`、`packages/client/client/src/host/client.ts`、`packages/context/context-engine/src/conversion.ts`、`apps/desktop/src/main/remote-hosts/submissions.ts`、对应测试与模式规范。
 - Windows 验收清单与实测记录。
 - `packages/context/{context-engine/src/compaction,context-compaction/src/test/compaction.test}.ts`、上下文压缩和分隔线规范。
