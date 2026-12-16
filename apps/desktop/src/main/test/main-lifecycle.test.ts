@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { attachWindowLifecycle, createStderrWriter, installProcessErrorLogging, runShutdownSteps } from "../main-lifecycle";
+import { attachWindowLifecycle, claimDesktopInstance, createStderrWriter, installProcessErrorLogging, runShutdownSteps } from "../main-lifecycle";
 
 function fakeWindow() {
   return new EventEmitter();
@@ -42,6 +42,33 @@ describe("desktop diagnostics", () => {
 });
 
 describe("main window lifecycle", () => {
+  it("does not claim or handle launches for a profile already in use", () => {
+    const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => false });
+    expect(claimDesktopInstance(app, () => undefined)).toBe(false);
+    expect(app.listenerCount("second-instance")).toBe(0);
+  });
+
+  it("reuses the current window without resetting its size, session or draft", () => {
+    const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => true });
+    const calls: string[] = [];
+    const win = {
+      isMinimized: () => true,
+      restore: () => { calls.push("restore"); },
+      show: () => { calls.push("show"); },
+      focus: () => { calls.push("focus"); },
+    };
+    let current: typeof win | undefined;
+    expect(claimDesktopInstance(app, () => current)).toBe(true);
+    app.emit("second-instance"); // Initial startup, no window yet.
+    current = win;
+    app.emit("second-instance");
+    win.isMinimized = () => false;
+    app.emit("second-instance");
+    current = undefined;
+    app.emit("second-instance"); // Already shutting down.
+    expect(calls).toEqual(["restore", "show", "focus", "show", "focus"]);
+  });
+
   it("runs onClosed when the window closes", () => {
     const win = fakeWindow();
     const onClosed = vi.fn();

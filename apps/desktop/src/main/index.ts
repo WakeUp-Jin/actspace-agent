@@ -17,7 +17,7 @@ import { resolveDesktopNonoPath } from "./sandbox-resources";
 import { QuickOpenShortcutController } from "./quick-open-shortcut-controller";
 import { registerFixedRendererIpc, type FixedRendererIpcRegistration } from "./remote-hosts/desktop-adapter";
 import { LocalUpdateService } from "./local-update-service";
-import { attachWindowLifecycle, createStderrWriter, installProcessErrorLogging, quitDesktop } from "./main-lifecycle";
+import { attachWindowLifecycle, claimDesktopInstance, createStderrWriter, installProcessErrorLogging, quitDesktop } from "./main-lifecycle";
 import { attachNavigationGuards, blockWebviewAttachment, buildContentSecurityPolicy, createAppUrlMatcher, createMainWindowOptions, installContentSecurityPolicy } from "./window-security";
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
@@ -69,6 +69,12 @@ function configureAppPaths(): void {
 }
 
 configureAppPaths();
+
+// A second launch on Windows must exit before registering shortcuts or taking the desktop Host lease.
+if (process.platform === "win32" && pathConfigError === undefined &&
+    !claimDesktopInstance(app, () => shuttingDown ? undefined : getMainWindow())) {
+  app.exit(0);
+}
 
 async function ensureDataDirectories(): Promise<AppDataRoots> {
   const dataRoot = resolveActSpaceHome({ env: process.env, platform: pathPlatform(), homeDir: homedir() });

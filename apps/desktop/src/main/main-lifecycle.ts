@@ -1,5 +1,28 @@
+import type { BrowserWindow } from "electron";
+
 type LifecycleWindow = { on(event: "closed", listener: () => void): unknown };
 type Log = (message: string, details?: Record<string, unknown>) => void;
+
+type InstanceApp = {
+  requestSingleInstanceLock(): boolean;
+  on(event: "second-instance", listener: () => void): unknown;
+};
+
+/** Call after setting userData. Reopening a profile should not run the quick-open command or create another Host. */
+export function claimDesktopInstance(
+  app: InstanceApp,
+  getWindow: () => Pick<BrowserWindow, "isMinimized" | "restore" | "show" | "focus"> | undefined,
+): boolean {
+  if (!app.requestSingleInstanceLock()) return false;
+  app.on("second-instance", () => {
+    const win = getWindow();
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
+  return true;
+}
 
 export type WindowLifecycleDeps = {
   readonly onClosed: () => void;
