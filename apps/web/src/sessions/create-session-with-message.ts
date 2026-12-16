@@ -8,10 +8,11 @@ export async function createSessionWithMessage(store: HostsStore, hostId: string
   const content = text.trim();
   if (!content) return { ok: false, message: "请先输入指令" };
   const connection = store.connectionOf(hostId);
-  if (!connection) return { ok: false, message: "已断开，正在重连…" };
-  if (connection.description.role === "hand") return { ok: false, message: "这台服务器还没配置模型" };
-  if (store.getState().hosts.find(host => host.hostId === hostId)?.maintenance) return { ok: false, message: "服务器维护中，暂时不能发送" };
-  const workspace = connection.description.workspaces[0];
+  const host = store.getState().hosts.find(item => item.hostId === hostId);
+  if (!connection || !host?.description) return { ok: false, message: "已断开，正在重连…" };
+  if (host.role === "hand") return { ok: false, message: "这台服务器还没配置模型" };
+  if (host.maintenance) return { ok: false, message: "服务器维护中，暂时不能发送" };
+  const workspace = host.description.workspaces[0];
   if (!workspace) return { ok: false, message: "服务器没有可用的工作区" };
   let step = "创建会话";
   try {

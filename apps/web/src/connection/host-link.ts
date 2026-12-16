@@ -14,7 +14,6 @@ export type HostConnection = {
   readonly events: HostEventRouter;
   readonly hostId: string;
   readonly epoch: string;
-  readonly description: HostDescription;
   readonly hostSubscriptionId: string;
   readonly hostSnapshot: HostObserveSnapshot;
 };
@@ -25,7 +24,7 @@ export type ConnectionState = {
   readonly status: ConnectionStatus;
   readonly host: SavedHost | null;
   readonly connection: HostConnection | null;
-  /** 最近一次成功连接时的 host.describe；断线期间保留，列表和顶栏照常显示工作区名。 */
+  /** 最近一次成功的 host.describe，模型设置变化时更新，断线期间保留。 */
   readonly description: HostDescription | null;
   /** Host 在维护或恢复受阻：读操作照常，不能发送。 */
   readonly maintenance: boolean;
@@ -88,7 +87,7 @@ function errorOf(error: unknown, closeCode: number | undefined, url: string | un
 }
 
 /**
- * 连接状态机（front-web-pwa客户端规范 §4）：host.hello → auth.pair / auth.resume → host.describe → host.observe。
+ * 连接状态机（front-web-pwa客户端规范 §5）：host.hello → auth.pair / auth.resume → host.observe → host.describe。
  * HostClient 不重连、不重试写操作，这两件事在这里和调用方处理。
  */
 export class HostLink {
@@ -96,6 +95,7 @@ export class HostLink {
   readonly #listeners = new Set<() => void>();
   readonly #options: Required<Omit<HostLinkOptions, "target" | "host">> & { target?: HostLinkOptions["target"] };
   #generation = 0;
+  #descriptionRequest = 0;
   #attempt = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #socket: HostSocket | undefined;
@@ -122,6 +122,20 @@ export class HostLink {
 
   setMaintenance(maintenance: boolean): void {
     if (this.#state.maintenance !== maintenance) this.#set({ maintenance });
+  }
+
+  /** 只更新描述，保持现有连接和会话订阅。旧连接或较早的回包不能覆盖最新设置。 */
+  async refreshDescription(): Promise<void> {
+    const { connection } = this.#state;
+    if (!connection) return;
+    const request = ++this.#descriptionRequest;
+    const current = () => this.#state.connection === connection && this.#descriptionRequest === request;
+    try {
+      const description = await connection.client.call("host.describe") as HostDescription;
+      if (current()) this.#set({ description });
+    } catch (error) {
+      if (current()) this.reportError(error);
+    }
   }
 
   rename(name: string): void {
@@ -211,12 +225,14 @@ export class HostLink {
         : saved!;
       const events = new HostEventRouter();
       client.subscribe(events.accept);
-      const description = await client.call("host.describe") as HostDescription;
+      // 先订阅，避免读取模型列表到建立订阅之间漏掉配置变更。
       const observed = await client.call("host.observe") as { subscriptionId: string; snapshot: HostObserveSnapshot };
       if (stale()) { client.close(); return; }
       if (!isRecord(observed) || typeof observed.subscriptionId !== "string") throw new Error("Invalid host.observe response");
+      const description = await client.call("host.describe") as HostDescription;
+      if (stale()) { client.close(); return; }
       if (mode.kind === "pair") host = { ...host, name: description.hostName };
-      const connection: HostConnection = { id: generation, client, events, hostId: host.hostId, epoch: client.hello!.epoch, description, hostSubscriptionId: observed.subscriptionId, hostSnapshot: observed.snapshot };
+      const connection: HostConnection = { id: generation, client, events, hostId: host.hostId, epoch: client.hello!.epoch, hostSubscriptionId: observed.subscriptionId, hostSnapshot: observed.snapshot };
       this.#attempt = 0;
       this.#set({ status: "ready", host, connection, description, error: null, revokedReason: null, retryAt: null, maintenance: client.hello!.state !== "ready" || observed.snapshot.state !== "ready" });
     } catch (error) {

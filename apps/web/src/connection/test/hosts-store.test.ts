@@ -2,6 +2,7 @@ import { HostError, type HostObserveSnapshot } from "@actspace/shared/host-proto
 import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { HostsStore, normalizeHostUrl, RECONNECT_DELAYS_MS } from "../hosts-store";
 import { activeSavedHost, readSavedHosts, saveHost } from "../saved-hosts";
+import { createSessionWithMessage } from "../../sessions/create-session-with-message";
 import { fakeHosts, FakeSocket, RpcFailure, type FakeHostOptions } from "../../test/helpers/fake-host";
 
 const urls = { a: "ws://a:4317/rpc", b: "ws://b:4317/rpc" };
@@ -46,7 +47,7 @@ it("pairs two servers independently, persists names, and reconnects only the dro
   await vi.advanceTimersByTimeAsync(1000);
   expect(view(store).status).toBe("ready");
   expect(factory.forHost("b")).toHaveLength(1);
-  expect(factory.forHost("a")[0].sent.map(call => call.method)).toEqual(["host.hello", "auth.pair", "host.describe", "host.observe"]);
+  expect(factory.forHost("a")[0].sent.map(call => call.method)).toEqual(["host.hello", "auth.pair", "host.observe", "host.describe"]);
 });
 it("starts all saved servers once without switching the active server", async () => {
   saveHost(saved()); saveHost(saved("b"));
@@ -140,6 +141,48 @@ it("keeps maintenance connections and publishes hand role", async () => {
   expect(view(store)).toMatchObject({ role: "hand", maintenance: true, status: "ready" });
   factory.last().event("sub-host", { kind: "state", state: "ready" }); await settle(); expect(view(store).maintenance).toBe(false);
   store.reportError("a", new HostError("RECOVERY_BLOCKED", "blocked")); expect(view(store).maintenance).toBe(true);
+});
+const changed = (...changedNamespaces: string[]) => ({ kind: "settingsChanged", payload: { revision: "rev", changedNamespaces } });
+it("picks up a newly configured model on the right server without restarting its session subscriptions", async () => {
+  let configured = false;
+  const { store, factory } = setup({ role: "hand", extra: request => {
+    if (request.method === "host.describe" && configured) return { ...view(store).description, role: "agent", defaultModel: "demo/new" };
+    if (request.method === "sessions.create") return { sessionId: "created", historyGeneration: 0 };
+    if (request.method === "tasks.submit") return {};
+  } });
+  await pair(store); await pair(store, "b:4317");
+  store.rename("a", "测试甲");
+  const connection = store.connectionOf("a"), socket = factory.forHost("a")[0];
+  socket.event("sub-host", { kind: "activity", sessionId: "running", running: true });
+  socket.event("sub-host", changed("general")); await settle();
+  expect(view(store).role).toBe("hand");
+  expect(socket.sent.filter(call => call.method === "host.describe")).toHaveLength(1);
+  configured = true;
+  socket.event("sub-host", changed("models")); await settle();
+  expect(view(store)).toMatchObject({ role: "agent", name: "测试甲", description: { defaultModel: "demo/new" } });
+  expect(store.connectionOf("a")).toBe(connection);
+  expect([...view(store).running]).toEqual(["running"]);
+  expect(factory.forHost("b")[0].sent.filter(call => call.method === "host.describe")).toHaveLength(1);
+  expect(await createSessionWithMessage(store, "a", "新消息")).toEqual({ ok: true, sessionId: "created" });
+});
+it("ignores stale model details and preserves the connection on a failed refresh", async () => {
+  let release!: (value: unknown) => void, calls = 0;
+  const { store, factory } = setup({ extra: request => {
+    if (request.method !== "host.describe") return;
+    calls++;
+    if (calls === 2) return new Promise(resolve => { release = resolve; });
+    if (calls === 3) return { ...view(store).description, role: "hand", models: [], defaultModel: undefined };
+    if (calls === 4) throw new RpcFailure("INTERNAL");
+  } });
+  await pair(store);
+  const previous = view(store).description;
+  factory.last().event("sub-host", changed("models")); await settle();
+  factory.last().event("sub-host", changed("models")); await settle();
+  expect(view(store).role).toBe("hand");
+  release(previous); await settle();
+  factory.last().event("sub-host", changed("models")); await settle();
+  expect(view(store)).toMatchObject({ role: "hand", status: "ready", description: { models: [] } });
+  expect(await createSessionWithMessage(store, "a", "新消息")).toMatchObject({ ok: false, message: "这台服务器还没配置模型" });
 });
 it("aggregates approvals chronologically across servers, including timezone offsets, and removes settled requests", async () => {
   const newer = approval("new", "2026-12-02T03:00:00Z"), older = approval("old", "2026-12-02T10:00:00+08:00");
