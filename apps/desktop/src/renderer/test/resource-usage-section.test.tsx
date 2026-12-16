@@ -134,6 +134,9 @@ describe("ResourceUsageSection", () => {
     await screen.findByRole("heading", { name: "资源占用", level: 2 });
     act(() => handle.emit("resourceSample", { sample: sample({ agentProcessesAvailable: false }), point: { at: 2_000, cpuPercent: 1, rssKiB: 1, mainThreadDelayMs: 1 } }));
     const row = (await screen.findByText("Agent 子进程")).closest("tr")!;
+    expect(screen.queryByText("含 Agent Runtime")).toBeNull();
+    expect(screen.getByText("桌面合计")).toBeTruthy();
+    expect(row.textContent).toContain("未统计");
     expect(row.textContent).not.toContain("个");
     expect(row.querySelectorAll("td")[1]!.textContent).toBe("—");
   });

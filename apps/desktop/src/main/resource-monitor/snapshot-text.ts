@@ -2,7 +2,7 @@
 import type { ResourceGroupId, ResourceSample } from "@actspace/shared";
 
 export const RESOURCE_GROUP_LABELS: Record<ResourceGroupId, string> = {
-  main: "主进程（含 Agent Runtime）",
+  main: "主进程",
   renderer: "界面",
   gpu: "GPU",
   utility: "其他工具进程",
@@ -42,7 +42,7 @@ export function formatResourceSnapshot(context: SnapshotContext): string {
     `ActSpace 资源快照 ${new Date(sample.sampledAt).toISOString()}`,
     `版本 ${context.appVersion} · ${context.platform} · ${context.cores} 核 · CPU 100% = 一个核 · 内存为常驻内存（含共享页）`,
     "",
-    `合计 CPU ${formatCpu(sample.cpuPercent)} · 内存 ${formatKiB(sample.rssKiB)} · 主线程延迟 ${Math.round(sample.mainThreadDelayMs)} ms`,
+    `${sample.agentProcessesAvailable ? "合计" : "桌面合计（不含 Agent 子进程）"} CPU ${formatCpu(sample.cpuPercent)} · 内存 ${formatKiB(sample.rssKiB)} · 主线程延迟 ${Math.round(sample.mainThreadDelayMs)} ms`,
     "",
   ];
   for (const group of sample.groups) {

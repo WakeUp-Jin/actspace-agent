@@ -144,8 +144,6 @@ async function createMainWindow(): Promise<BrowserWindow> {
   attachWindowLifecycle(win, {
     onClosed: () => {
       if (mainWindow === win) mainWindow = undefined;
-      // 资源监控悬浮窗不该让应用在 Windows / Linux 上关不掉。
-      if (process.platform !== "darwin") resourceMonitor?.closeFloatWindow();
     },
   });
   resourceMonitor?.attachMainWindow(win);

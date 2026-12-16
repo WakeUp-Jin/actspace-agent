@@ -12,7 +12,6 @@ export const RESOURCE_GROUP_NAMES: Record<ResourceGroupId, string> = {
 
 /** 分组名后的灰色补充说明（只在设置页显示）。 */
 export const RESOURCE_GROUP_NOTES: Partial<Record<ResourceGroupId, string>> = {
-  main: "含 Agent Runtime",
   monitor: "不计入合计",
 };
 
@@ -32,7 +31,7 @@ export function formatDelayMs(ms: number): string {
 
 export type ResourceTone = "warning" | "danger" | null;
 
-/** 主进程长时间吃满一个核，界面和 Agent 都会卡。合计 CPU 不变色。 */
+/** 主进程长时间吃满一个核会影响界面和请求转发。合计 CPU 不变色。 */
 export function mainCpuTone(percent: number): ResourceTone {
   return percent >= 90 ? "warning" : null;
 }

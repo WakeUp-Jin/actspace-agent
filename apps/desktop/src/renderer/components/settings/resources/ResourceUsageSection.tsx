@@ -176,7 +176,7 @@ function ProcessTable({ sample }: { sample: ResourceSample }) {
           <GroupRows key={group.id} group={group} expanded={open.has(group.id)} onToggle={() => toggle(group.id)} agentAvailable={sample.agentProcessesAvailable} />
         ))}
         <tr className="border-t border-line font-medium text-text-main">
-          <td className="py-1.5">合计</td>
+          <td className="py-1.5">{sample.agentProcessesAvailable ? "合计" : "桌面合计"}</td>
           <td className={CELL}>{formatCpuPercent(sample.cpuPercent)}</td>
           <td className={CELL}>{formatMemoryKiB(sample.rssKiB)}</td>
         </tr>
@@ -191,7 +191,7 @@ function GroupRows({ group, expanded, onToggle, agentAvailable }: { group: Resou
   const unavailable = isAgent && !agentAvailable;
   const expandable = group.processes.length > 1 || (isAgent && group.processes.length > 0);
   const count = isAgent ? group.processes.reduce((total, row) => total + row.count, 0) : 0;
-  const note = RESOURCE_GROUP_NOTES[group.id];
+  const note = unavailable ? "未统计" : RESOURCE_GROUP_NOTES[group.id];
   const name = (
     <span className="flex min-w-0 items-center gap-1">
       <ChevronRight size={12} aria-hidden="true" className={cn("shrink-0 text-text-subtle", !expandable && "invisible", expanded && "rotate-90")} />
