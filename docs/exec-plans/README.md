@@ -15,7 +15,6 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
-| [Harness 自我改进第四版](active/20261216-harness-self-improve-v4/README.md) | 2026-12-16 立项并开始执行，编排模式：批 0 A 抽出检查函数 → 批 1 A 流程、B 仓库和权限、C 发现问题、D 评估（四个 Codex）并行 → 批 2 A 接线、C 第二段、E 桌面端（Sonnet）→ 批 3 独立审查、F 整体验收（Codex）、收尾。下一步：批 0、批 1 进行中，进度见计划的「进度记录」。 |
 | [服务边界 P0 验证](active/20261212-service-boundary-p0-verify.md) | 2026-12-12 P0 已完成。启动选内置 Node，转发区分入口和来源。双服务恢复有未覆盖项，Developer ID 加固包待用户确认。 |
 | [服务边界 V1 服务独立](active/20261212-service-boundary-v1/README.md) | 2026-12-12 夜间执行。契约第二轮 `7aeaff9f`，服务端 `5b88ed5c`。B、C、D 独立复验中，E 尚未切换桌面主进程。 |
 | [服务边界 V2 服务之间的往来](active/20261212-service-boundary-v2/README.md) | 2026-12-12 草案，编排模式。等 V1 通过。先派 A 做连接和调用，再并行派 B 做成员、C 改四处界面。 |

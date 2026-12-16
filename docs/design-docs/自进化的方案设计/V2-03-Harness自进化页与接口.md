@@ -112,7 +112,7 @@ Harness 自进化                                   历史   ⋯
   - 在哪跑：本机或云端（Modal）。第一次切到云端时提示模型的 key 会进入云端容器（V2-02 8.3），确认后才切过去。
   - 每题次数：默认 2。
   - 数据集：一个列表，默认一项 `terminal-bench-sample@2.0`；还可以加本机目录，默认的空目录在列表里显示为"自建题（空）"。
-  - 环境：显示 Docker、Python、`harbor`（云端时还有 `DAYTONA_API_KEY`）有没有。缺什么就写缺什么，不提供一键安装。
+  - 环境：本机显示 Docker、Python、`harbor` 有没有；云端不看 Docker，改看 Harbor 的 Modal 附加包和 Modal 登录信息（`~/.modal.toml`，或 `MODAL_TOKEN_ID` 加 `MODAL_TOKEN_SECRET`）。缺什么就写缺什么，不提供一键安装。
 
 ### 3.8 视觉
 
