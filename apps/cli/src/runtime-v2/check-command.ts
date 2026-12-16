@@ -5,8 +5,10 @@ import { parseArgs } from "node:util";
 import { ServiceSettings } from "@actspace/agent-host";
 import { harnessPaths, isBaseAgent, listEdits, MAIN_BRANCH, runGit } from "@actspace/harness-repo";
 import { checkPluginEdit } from "@actspace/plugin-manager";
+import type { AgentRuntimeService, BootedRuntimeProfile } from "@actspace/runtime";
+import type { ContextTextsService } from "@actspace/shared";
 import { bootCli } from "./host-adapter";
-import { loadRuntimeModule } from "./loader";
+import { loadRuntimeModule, type RuntimeModule } from "./loader";
 import { profileService } from "./profile-service";
 
 async function locate(directory: string) {
@@ -26,6 +28,37 @@ async function locate(directory: string) {
   return { dataRoot, worktree, branch, agentId, dirty };
 }
 
+// Host 的文本表合并了 main 注册的默认文本。沙箱可能让临时选择存储打不开，
+// 此时 Host 仍能启动，但需要直接挂载内置 main，不经过持久化选择。
+async function openMain(runtime: RuntimeModule, profile: BootedRuntimeProfile, agent: AgentRuntimeService) {
+  try {
+    if (agent.harnesses.running("main")) return await agent.harnesses.acquire("main");
+    return await runtime.mountHarness(profile.context, await agent.harnessInputs!.builtin("main"));
+  } catch (error) {
+    throw new Error("检查环境无法挂载 main：" + (error instanceof Error ? error.message : String(error)), { cause: error });
+  }
+}
+
+async function ensureTexts(runtime: RuntimeModule, main: Awaited<ReturnType<typeof openMain>>, texts: ContextTextsService, workspace: string) {
+  const tools = runtime.getLeasedService(main, runtime.TOOL_RUNTIME_SERVICE);
+  const prompt = runtime.getLeasedService(main, runtime.PROMPT_RUNTIME_SERVICE);
+  const registered = runtime.getLeasedService(main, runtime.CONTEXT_TEXTS_SERVICE);
+  if (!tools || !prompt || !registered) throw new Error("检查环境的 main 缺少工具、提示词或文本服务。");
+  // 启动时的全局文本登记是异步的。只解析全局来源，等到登记完成再做预览。
+  const source = await prompt.resolveForTurn(workspace, "check", true);
+  const definitions = tools.registry.listRegisteredDefinitions();
+  if (!definitions.length) throw new Error("检查环境的 main 没有注册任何工具。");
+  const expected = [
+    "system/core/identity",
+    ...registered.list().map(entry => entry.id),
+    ...definitions.map(tool => `tool/${tool.name}/description`),
+    ...(source.globalInstructions ?? []).map(rule => `system/${rule.id}`),
+    ...source.skills.list().map(skill => `skills/${skill.id}`),
+  ];
+  const missing = expected.find(id => !texts.entry(id));
+  if (missing) throw new Error(`检查环境的文本登记表不完整，缺少 ${missing}。`);
+}
+
 async function check(target: Awaited<ReturnType<typeof locate>>) {
   const { dataRoot, worktree, branch, agentId } = target;
   const runtime = await loadRuntimeModule();
@@ -37,30 +70,41 @@ async function check(target: Awaited<ReturnType<typeof locate>>) {
   const sharedDiffBase = agentId === undefined ? undefined :
     (await runGit(repo, ["merge-base", MAIN_BRANCH, branch])).stdout.trim();
 
-  // builtin 会发布内置产物。只读启动、工作目录和设置都使用临时根。
+  // 只读原目录的规则和 Skill。启动、设置、工作目录和内置产物全部隔离。
+  const source = await runtime.prepareUserPromptSource(dataRoot);
+  const skills = await source.loadGlobalSkills?.() ?? source.skills;
+  const userPromptSource = { ...source, skills, skillsLoaded: true, loadGlobalSkills: undefined };
   const root = await mkdtemp(join(tmpdir(), "actspace-check-"));
   try {
     const settings = await ServiceSettings.readOnly(root);
     try {
       const { profile } = await bootCli({
-        kind: "cli-run", settings, dataRoot: root, workspace: root,
+        kind: "cli-run", settings, dataRoot: root, workspace: root, userPromptSource,
         permissionMode: "default", mock: true, persistentArtifacts: false,
       });
       try {
-        const inputs = profileService(profile, "agent.runtime")?.harnessInputs;
+        const agent = profileService(profile, "agent.runtime");
+        const inputs = agent?.harnessInputs;
         const texts = profileService(profile, "context.texts");
-        if (!inputs || !texts) throw new Error("检查所需的 Harness 或文本登记表没有启动。");
-        return await checkPluginEdit({
-          dataRoot, worktree, branch, agentId, approvedCommit, sharedDiffBase,
-          sharedModules: inputs.sharedModules, compatibility: inputs.compatibility,
-          typesRoot: join(dirname(runtime.runtimeCordisConfigPath()), "dist", "plugin-types"),
-          builtinEntries: runtime.builtinEntriesOf(),
-          contextTexts: () => texts,
-          base: async id => {
-            const builtin = await inputs.builtin(id);
-            return { composition: builtin.composition, artifacts: [...builtin.artifacts.values()] };
-          },
-        });
+        if (!agent || !inputs || !texts) throw new Error("检查所需的 Harness 或文本登记表没有启动。");
+        const main = await openMain(runtime, profile, agent);
+        try {
+          await ensureTexts(runtime, main, texts, root);
+          return await checkPluginEdit({
+            dataRoot, worktree, branch, agentId, approvedCommit, sharedDiffBase,
+            sharedModules: inputs.sharedModules, compatibility: inputs.compatibility,
+            typesRoot: join(dirname(runtime.runtimeCordisConfigPath()), "dist", "plugin-types"),
+            builtinEntries: runtime.builtinEntriesOf(),
+            contextTexts: () => texts,
+            base: async id => {
+              const builtin = await inputs.builtin(id);
+              return { composition: builtin.composition, artifacts: [...builtin.artifacts.values()] };
+            },
+          });
+        } finally {
+          if ("release" in main) await main.release();
+          else await main.dispose();
+        }
       } finally { await profile.shutdown(); }
     } finally { await settings.dispose(); }
   } finally { await rm(root, { recursive: true, force: true }); }

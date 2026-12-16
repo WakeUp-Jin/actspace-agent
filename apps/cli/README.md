@@ -27,7 +27,9 @@ CLI 没有交互审批界面。默认遇到 `ask`（包括 full-access 下的 `d
 
 `host init` 默认创建回环监听配置。`host serve` 手动启动，`host stop` 等在运行的任务完成。systemd 安装时初始化和启动都传 `--systemd`。桌面应用通过 IPC 启动 `host serve --desktop --replace`，只在管道内交付临时令牌，子进程就绪后返回回环地址和本次持有者。
 
-`model add --provider <编号> --type <协议> --base-url <地址> --model <名称> --key-stdin` 从标准输入接收密钥。Anthropic 可选 `--auth-scheme bearer` 或 `x-api-key`。运行时只读服务密钥文件，不读取环境密钥。服务在线时由服务合并改动，离线时命令先取得同一把目录锁。模型改动从下一次运行生效。
+`model add --provider <编号> --type <协议> --base-url <地址> --model <名称> --key-stdin` 从标准输入接收密钥。Anthropic 可选 `--auth-scheme bearer` 或 `x-api-key`。服务在线时由服务合并改动，离线时命令先取得同一把目录锁。模型改动从下一次运行生效。
+
+`run --model` 接受接口模型名或 `提供商/接口模型名`。优先使用数据目录中已配置的模型。评估容器可用 `LLM_PROVIDER`（默认 `deepseek`）、`LLM_API`、`<PROVIDER>_BASE_URL` 和 `<PROVIDER>_API_KEY` 临时指定连接。变量名前缀使用提供商编号的大写形式，例如 `ACTSPACE_EVAL`。协议可选 `openai-completions`、`openai-responses` 或 `anthropic-messages`。可用 `LLM_AUTH_SCHEME` 指定 Anthropic 鉴权方式，用 `LLM_PROXY_URL` 指定该连接的代理。临时连接只在本次运行的内存里生效，不覆盖同名连接，也不向该连接添加模型。
 
 `pair` 先只读查询运行中服务的监听地址和实际端口。选址成功后，服务再次核对入口才签码。`host pair` 可单独签码。手动启动固定使用本机回环，可用 `--ssh-alias` 生成隧道连接码。桌面模式须先启用对外监听，配对不会使用桌面专用端口。
 
