@@ -69,6 +69,29 @@ describe("English learning controls", () => {
     expect(update.mock.calls.map(([input]) => input.expectedRevision)).toEqual(["1", "3"]);
   });
 
+  it("distinguishes same-titled local targets, excluding side chats and remote hosts", async () => {
+    const api = bridge();
+    const user = userEvent.setup();
+    const same = { title: "对照", updatedAt: "2026-09-08T12:00:00Z", agentRunCount: 0 };
+    const items = [
+      { ...same, id: "remote", hostId: "server" },
+      { ...same, id: "aside", sideChatParentId: "a" },
+      { ...same, id: "b" },
+      { ...same, id: "a" },
+    ];
+    api["sessions.list"].mockResolvedValue(items);
+    render(<EnglishLearningCapability />);
+    const toggle = screen.getByRole("switch", { name: "开启英语辅助学习" });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    expect(api["englishLearning.setTarget"]).toHaveBeenCalledWith({ enabled: true, sessionId: "a" });
+    await user.click(screen.getByRole("combobox", { name: "英语学习目标会话" }));
+    const choices = screen.getAllByRole("option");
+    expect(choices).toHaveLength(2);
+    expect(choices[0].textContent).not.toBe(choices[1].textContent);
+    await user.click(choices[1]);
+    expect(api["englishLearning.setTarget"]).toHaveBeenLastCalledWith({ enabled: true, sessionId: "b" });
+  });
   it("chooses the latest main session, enables it, and preserves state on failure", async () => {
     const api = bridge(); const user = userEvent.setup(); render(<EnglishLearningCapability />);
     const toggle = screen.getByRole("switch", { name: "开启英语辅助学习" });

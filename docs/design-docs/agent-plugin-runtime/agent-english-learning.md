@@ -37,7 +37,7 @@
 
 「英语辅助学习」卡片显示开关、目标会话、状态、「停止播放」和「语音配置」入口。说明文案为「让选定会话按英文、中文对照回答，并朗读英文」。
 
-- 初次选择默认取最近活跃的、未归档且可正常读取的主会话，按 `updatedAt` 降序，时间相同时按 `sessionId` 稳定排序；排除子会话和损坏会话。
+- 初次选择默认取最近活跃的、未归档且可正常读取的本机主会话，按 `updatedAt` 降序，时间相同时按 `sessionId` 稳定排序。主会话分叉可选，排除侧边对话、子会话、远程和损坏会话。同名项显示本地更新时间，时间也相同时按顺序编号。
 - 保存上次手动选择；再次进入时优先恢复有效选择，否则回退到最新会话。
 - 开启后目标固定，不因前台聊天切换、其他会话更新或新建会话自动改变。
 - 无可用会话时禁用开启，显示「请先创建会话」。
@@ -85,7 +85,7 @@ Session commit ── session/event ── 完成判断与英文提取
 
 ### 5.1 Session 目标与主 Agent 边界
 
-`enableSession()` 从 `session.runtime.getOpen()` 取得已恢复的 Session，不依赖 `agent.registry` 中是否存在正在运行的 Handle。插件通过 `PromptExtensionRegistry.registerMainSession()` 注册会话来源；Harness 读取扩展时明确传入真实 descriptor.kind，只有相同 Session 且 kind=main 才能获取。原有精确 scope 注册仍可用于短生命周期扩展。子 Agent、其他会话及 utility 请求不获得这条来源。
+`enableSession()` 优先复用 `session.runtime.getOpen()`，仅在启用时通过 `resume()` 恢复选中的历史会话。恢复过程中若停用、改选或连接断开，迟到结果不能重新绑定。归档目标时移除绑定、清空待播队列，恢复归档不会自动开启。插件通过 `PromptExtensionRegistry.registerMainSession()` 注册会话来源；Harness 读取扩展时明确传入真实 descriptor.kind，只有相同 Session 且 kind=main 才能获取。原有精确 scope 注册仍可用于短生命周期扩展。子 Agent、其他会话及 utility 请求不获得这条来源。
 
 切换、关闭或 Runtime dispose 移除来源并清空完成追踪，停止语音队列。一次主 Run 的 scope dispose 不关闭 Session 目标。重新打开 Session 后，完成事件读取当前 `session.runtime` Handle 的 Journal，不依赖已释放的 Run 对象。归档、删除和应用重启继续遵循上面的产品行为。
 
