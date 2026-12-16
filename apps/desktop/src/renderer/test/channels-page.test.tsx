@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChannelInput, ChannelView } from "@actspace/shared";
@@ -22,6 +22,69 @@ async function openConnect(user: ReturnType<typeof userEvent.setup>, label: stri
 const advancedToggle = () => screen.getByRole("button", { name: "高级设置" });
 
 describe("设置 › 渠道：列表", () => {
+  it("停在渠道列表时能看到断线与重连，隐藏后没有后台读取", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      const channel: ChannelView = {
+        id: "a", name: "收件", kind: "feishu", config: {}, hasSecret: true, spaceId: "spc_site", routes: {},
+        filter: {}, replyAllowed: false, createdAt: "today", updatedAt: "today", status: { state: "connected" },
+      };
+      let status = channel.status;
+      const read = vi.fn(async () => ({ ok: true as const, value: [{ ...channel, status }] }));
+      setupBridge({ "subscriptions.listChannels": read }, "space");
+      const view = renderPage();
+      expect(await screen.findByText("已连接")).toBeInTheDocument();
+      const tick = () => act(() => vi.advanceTimersByTimeAsync(10_000));
+      status = { state: "error", reason: "连接已断开" };
+      await tick();
+      expect(screen.getByRole("alert")).toHaveTextContent("连接已断开");
+      status = { state: "error", reason: "正在重连" };
+      await tick();
+      expect(screen.getByRole("alert")).toHaveTextContent("正在重连");
+      hidden.mockReturnValue(true);
+      status = { state: "connected" };
+      await tick();
+      expect(read).toHaveBeenCalledTimes(3);
+      hidden.mockReturnValue(false);
+      await tick();
+      expect(screen.getByText("已连接")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+      view.unmount();
+      await tick();
+      expect(read).toHaveBeenCalledTimes(4);
+    } finally { hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it("读取还没返回时不堆请求，编辑时忽略旧结果，取消后重新读", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      const user = userEvent.setup();
+      let finish!: () => void;
+      const pending = new Promise<void>(resolve => { finish = resolve; });
+      const read = vi.fn(async () => ({ ok: true as const, value: [] as ChannelView[] }));
+      read.mockImplementationOnce(async () => ({
+        ok: true, value: [{ id: "b", name: "项目", kind: "github", config: { login: "qa" }, hasSecret: true, spaceId: "spc_site",
+          routes: {}, filter: {}, replyAllowed: false, createdAt: "today", updatedAt: "today", status: { state: "connected" } }],
+      }));
+      read.mockImplementationOnce(async () => { await pending; return { ok: true, value: [] }; });
+      setupBridge({ "subscriptions.listChannels": read }, "space");
+      renderPage();
+      const edit = await screen.findByRole("button", { name: "编辑「项目」" });
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(read).toHaveBeenCalledTimes(2);
+      await user.click(edit);
+      await act(async () => { finish(); await pending; });
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("form", { name: "编辑GitHub" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "取消" }));
+      expect(await screen.findByRole("button", { name: "接入GitHub" })).toBeInTheDocument();
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally { hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
   it("一个都没接入时，飞书、邮件、GitHub 各一行「接入」，只有名字和「接入」；定时和 Webhook 不在这里", async () => {
     setupBridge(NONE, "space");
     renderPage();

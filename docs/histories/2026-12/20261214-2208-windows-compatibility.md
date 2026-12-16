@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 设置里的渠道状态原来在进入时读一次，飞书实际断线仍写已连接，恢复后也可能一直显示错误。现在只在列表可见时定期读 Host，比较时间戳、状态和原因。上次没读完不重发，表单编辑期间停止，取消编辑后重读。
 - 实测渠道变更后，平台重投的同一消息在新旧 Space 中各出现一次。单目标托管订阅现在用渠道账号和事件编号检查之前的收件记录。在追加成功和启动回放时建立索引，原订阅撤掉后仍识别已收消息。显式多目标保留原有逐 Space 去重逻辑，删除 Space 时按份释放。
 - 复核 Windows 完整开发构建、三小时持续会话、并发启动、跨系统评测包和便携 ZIP。分开记录不同提交的证据及设备与集成限制。
 - 快速唤起指定会话后重新进入设置会丢失标题。通过单个会话预览重读标题，处理等待期间切换目标和无法读取的情况，不在设置页面请求全部会话。
@@ -132,6 +133,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/renderer/components/settings/channels/ChannelsPage.tsx`、`test/channels-page.test.tsx`、渠道设计和更新日志。
 - `packages/im/subscription` 的事件索引、接收流程、渠道测试与说明，订阅及渠道设计、更新日志。
 - Windows 验收计划、实测记录和本历史。
 - 会话预览类型与 Host 实现、`apps/desktop/src/renderer/components/settings/ShortcutSettings.tsx`、Host 协议及快捷键查询测试、设置规范和发布记录。
