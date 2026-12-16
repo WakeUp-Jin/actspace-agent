@@ -143,7 +143,6 @@ export const desktopBridgeRoutes = Object.freeze({
   "harnessEvolution.getEdit": host("harnessEvolution.getEdit"),
   "harnessEvolution.decide": host("harnessEvolution.decide"),
   "harnessEvolution.retry": host("harnessEvolution.retry"),
-  "harnessEvolution.abandon": host("harnessEvolution.abandon"),
   "harnessEvolution.history": host("harnessEvolution.history"),
   "harnessEvolution.runNow": host("harnessEvolution.runNow"),
   "harnessEvolution.stop": host("harnessEvolution.stop"),

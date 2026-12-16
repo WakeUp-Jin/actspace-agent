@@ -22,11 +22,11 @@ git worktree add -b "edit/<key>" "<worktree>" main
 
 ## 检查和申请上线
 
-每次改插件后，在 worktree 根目录运行 \`./scripts/check.sh\`。有错误就修，直到通过。把验证结果记进计划，一起提交。
+每次改插件后，先提交，再在 worktree 根目录运行 \`./scripts/check.sh\`。配置和文本只检查已提交的内容。修正后先提交，再检查。把验证结果记进计划并提交。
 
 确认 \`git status --short\` 没有输出，再用 \`plugin_edit_submit\` 申请上线，写清改动摘要。Harness 工程师还要给出理由和依据。保留分支和 worktree，等评估和用户批准，不要自己合并到 \`main\`。
 
-申请只包含当时的提交。之后又改了，要重新检查、提交和申请。收到「需要更新」时，在自己的 worktree 运行 \`git merge main\`，解决冲突并完成合并，再跑检查、重新申请。
+申请只包含当时的提交。之后又改了，要重新提交、检查和申请。收到「需要更新」时，在自己的 worktree 运行 \`git merge main\`，解决冲突并完成合并，再跑检查、重新申请。
 
 决定放弃时，用 \`plugin_edit_discard\` 写明原因。不要自行删除分支或 worktree。
 `,

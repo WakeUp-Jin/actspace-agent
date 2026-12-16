@@ -243,7 +243,6 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "harnessEvolution.getEdit": bridge(read, "editId"),
   "harnessEvolution.decide": bridge(write),
   "harnessEvolution.retry": bridge(write, "editId"),
-  "harnessEvolution.abandon": bridge(write, "editId"),
   "harnessEvolution.history": bridge(read),
   "harnessEvolution.runNow": bridge(write),
   "harnessEvolution.stop": bridge(write),

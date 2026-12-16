@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { runGit } from "../git.js";
 import { ensureRepo, harnessPaths, INITIAL_PROFILE } from "../repo.js";
 import { REPO_AGENTS_MD } from "../templates/agents-md.js";
 
-const expectedFiles = ["AGENTS.md", "docs/PLANS_GUIDE.md", "docs/REPO_COLLAB_GUIDE.md", "docs/design-docs/index.md", "docs/exec-plans/templates/execution-plan.md", "harness.yml"];
+const expectedFiles = ["AGENTS.md", "docs/PLANS_GUIDE.md", "docs/REPO_COLLAB_GUIDE.md", "docs/design-docs/index.md", "docs/exec-plans/templates/execution-plan.md", "harness.yml", "scripts/check.sh"];
 
 async function checkGit(repo: string) {
   for (const [key, value] of Object.entries({
@@ -40,7 +40,16 @@ describe("ensureRepo", () => {
     expect(REPO_AGENTS_MD).not.toContain("git worktree");
     const rules = await readFile(join(repo, "docs/REPO_COLLAB_GUIDE.md"), "utf8");
     for (const term of ["git worktree add", "git commit", "git merge main", "scripts/check.sh", "plugin_edit_submit", "plugin_edit_discard"]) expect(rules).toContain(term);
+    expect(rules).toContain("先提交，再在 worktree");
+    expect((await runGit(repo, ["ls-tree", "HEAD", "scripts/check.sh"])).stdout).toMatch(/^100755 /);
     await checkGit(repo);
+  });
+
+  it("reports a missing check launcher with exit code 2", async () => {
+    const { repo } = await ensureRepo(await home());
+    const result = spawnSync("sh", ["scripts/check.sh"], { cwd: repo, encoding: "utf8", env: { PATH: process.env.PATH } });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("ACTSPACE_PLUGIN_CHECK");
   });
 
   it("uses the repository identity and disables hooks for plain git commits in a linked worktree", async () => {
@@ -75,7 +84,9 @@ describe("ensureRepo", () => {
     expect(await readFile(join(repo, "docs/PLANS_GUIDE.md"), "utf8")).toBe("自定计划");
     expect((await readFile(join(harnessHome, "state/main-head"), "utf8")).trim()).toBe(upgraded.head);
     await checkGit(repo);
+    expect((await runGit(repo, ["ls-tree", "HEAD", "scripts/check.sh"])).stdout).toMatch(/^100755 /);
     expect(await ensureRepo(dir)).toEqual(upgraded);
+    expect((await runGit(repo, ["rev-list", "--count", "HEAD", "--", "scripts/check.sh"])).stdout.trim()).toBe("1");
   });
 
   it("leaves an existing repository untouched", async () => {

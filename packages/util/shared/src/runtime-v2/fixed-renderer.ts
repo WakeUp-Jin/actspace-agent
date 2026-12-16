@@ -122,7 +122,6 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   getEvolutionEdit: "runtime-v2:fixed-renderer:get-evolution-edit",
   decideEvolutionEdit: "runtime-v2:fixed-renderer:decide-evolution-edit",
   retryEvolutionEdit: "runtime-v2:fixed-renderer:retry-evolution-edit",
-  abandonEvolutionEdit: "runtime-v2:fixed-renderer:abandon-evolution-edit",
   getEvolutionHistory: "runtime-v2:fixed-renderer:get-evolution-history",
   runEvolutionNow: "runtime-v2:fixed-renderer:run-evolution-now",
   stopEvolutionRun: "runtime-v2:fixed-renderer:stop-evolution-run",

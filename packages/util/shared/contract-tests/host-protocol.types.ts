@@ -167,7 +167,7 @@ export const legacy: import("../src/host-protocol").HostEvent = { subscriptionId
 // @ts-expect-error event values must be known topics
 notify({ subscriptionId: "1", generation: 2, epoch: "h", sourceHostId: "h", sourceEpoch: "h", cursor: 1, value: { kind: "invalid" } });
 
-type Ack = "usage.cancel" | "harnessStats.cancel" | "harnessEvolution.abandon" | "harnessEvolution.stop"
+type Ack = "usage.cancel" | "harnessStats.cancel" | "harnessEvolution.stop"
   | "hosts.cancelPairing" | "hosts.remove" | "hosts.reconnect" | "hosts.setHandEnabled";
 export type NullAcks = ExpectNever<{ [M in Ack]: Equal<HostResult<M>, null> extends true ? never : M }[Ack]>;
 export type NoVoidResults = ExpectNever<{ [M in HostMethod]: undefined extends HostResult<M> ? M : never }[HostMethod]>;

@@ -3,11 +3,11 @@ import { dirname, join } from "node:path";
 import { readApprovedState, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import { loadArtifact, type SelectionRecord } from "@actspace/harness-control";
-import { agentProfileFile, checkComposition, runGit } from "@actspace/harness-repo";
+import { recordMainHead, agentProfileFile, checkComposition, runGit } from "@actspace/harness-repo";
 import { afterEach, describe, expect, it } from "vitest";
 import { COORDINATOR_NO_EVOLUTION, type EditTarget, type PluginEditsAgents, type PluginEditsHarness } from "../edits.js";
 import { cleanTempDirs, BASE, NO_HOST, sharedModules } from "./fixtures.js";
-import { setup } from "./edits-fixture.js";
+import { checkoutEdit, commitFiles, setup } from "./edits-fixture.js";
 
 afterEach(cleanTempDirs);
 
@@ -69,9 +69,10 @@ async function world(options: { owners?: Record<string, EditTarget>; loaded?: re
 
 /** Starts `name` for `sessionId` with a private copy of the read-file plugin and changes one line. */
 async function copyFor(edits: PluginEditsAgentsEdits, sessionId: string, name: string, bundle: string): Promise<{ worktree: string; name: string }> {
-  const { record } = await edits.start({ name, purpose: "读文件时多给一行提示", sessionId, copy: ["filesystem-read"], bundle });
+  const { record } = await checkoutEdit(edits, { name, purpose: "读文件时多给一行提示", sessionId, copy: ["filesystem-read"], bundle });
   const file = join(record.worktree, `bundles/${bundle}/plugins/filesystem-read/src/line-range.ts`);
   await writeFile(file, `// ${name}\n${await readFile(file, "utf8")}`);
+  await commitFiles(record);
   return record;
 }
 type PluginEditsAgentsEdits = T["edits"];
@@ -113,6 +114,7 @@ describe("edits per Agent", () => {
     }
     await runGit(t.repo, ["add", "-A"]);
     await runGit(t.repo, ["commit", "-m", "文本"]);
+    await recordMainHead(t.dataRoot, (await runGit(t.repo, ["rev-parse", "main"])).stdout.trim());
     expect(await t.edits.agentConfig(X)).toEqual({ bundles: [], contextFiles: ["rules.md", "skills/check/SKILL.md"] });
     expect(await t.edits.agentConfig(Y)).toEqual({ bundles: [], contextFiles: ["other.md"] });
   }, 60_000);
@@ -139,7 +141,7 @@ describe("edits per Agent", () => {
     expect(t.multi.applied.map(item => item.id)).toEqual([X, Y]);
   }, 90_000);
 
-  it("X edits a package X and Y both enable: refused with the copy instruction; after copying it goes through and Y keeps the original", async () => {
+  it("X edits a package X and Y both enable: refused with the shared-bundle diagnostic; after copying it goes through and Y keeps the original", async () => {
     const t = await world({ loaded: [X, Y] });
     await copyFor(t.edits, "sx", "my-read", "my-read");
     expect((await t.edits.submit("my-read", "改一行", {}, {}, { sessionId: "sx" })).application).toBe("applied");
@@ -151,18 +153,21 @@ describe("edits per Agent", () => {
     await write(join(t.repo, profile), "bundles:\n  - my-read\noverrides: []\n");
     await runGit(t.repo, ["add", "-A"]);
     await runGit(t.repo, ["commit", "-m", "Y 也启用 my-read"]);
+    await recordMainHead(t.dataRoot, (await runGit(t.repo, ["rev-parse", "main"])).stdout.trim());
 
-    const { record } = await t.edits.start({ name: "more", purpose: "再改一行", sessionId: "sx" });
+    const { record } = await checkoutEdit(t.edits, { name: "more", purpose: "再改一行", sessionId: "sx" });
     const file = join(record.worktree, "bundles/my-read/plugins/filesystem-read/src/line-range.ts");
     await writeFile(file, `// more\n${await readFile(file, "utf8")}`);
+    await commitFiles(record);
     const refused = await t.edits.submit("more", "再改", {}, {}, { sessionId: "sx" });
     expect(refused.application).toBe("check-failed");
     expect(refused.failures?.[0]?.message).toContain("my-read");
-    expect(refused.nextStep).toContain("bundle:my-read");
+    expect(refused.failures?.[0]).toMatchObject({ check: "shared-bundle", nextStep: "" });
     expect(t.approvals).toHaveLength(1);
 
     // The instruction: the same edit gets a copy of the package, and X switches to the copy.
-    await t.edits.start({ name: "more", purpose: "再改一行", sessionId: "sx", copy: ["bundle:my-read"], bundle: "my-read-x" });
+    await t.edits.copy({ name: "more", copy: ["bundle:my-read"], bundle: "my-read-x" }, { sessionId: "sx" });
+    await commitFiles(record);
     const passed = await t.edits.submit("more", "再改", {}, {}, { sessionId: "sx" });
     expect(passed.application).toBe("applied");
     expect(await runGit(t.repo, ["show", `main:${agentProfileFile(X)}`]).then(r => r.stdout)).toContain("my-read-x");
@@ -173,12 +178,13 @@ describe("edits per Agent", () => {
 
   it("an Agent's plugin that depends on the session projection builder is checked like any other plugin and goes through", async () => {
     const t = await world({ loaded: ["main", X] });
-    const { record } = await t.edits.start({ name: "proj", purpose: "投影", sessionId: "sx", copy: ["filesystem-read"], bundle: "proj-read" });
+    const { record } = await checkoutEdit(t.edits, { name: "proj", purpose: "投影", sessionId: "sx", copy: ["filesystem-read"], bundle: "proj-read" });
     const manifest = join(record.worktree, "bundles/proj-read/plugins/filesystem-read/manifest.json");
     const text = JSON.parse(await readFile(manifest, "utf8"));
     await writeFile(manifest, JSON.stringify({ ...text, optionalInjects: [...(text.optionalInjects ?? []), "session.projection"] }, null, 2));
     // Batch 3 wiring: a projection id the Agent brings after the first live Session is allowed (it reaches the Sessions opened from then on),
     // so the commit check no longer stops it early. A clash with an existing id is refused where the ids are registered, with the reason.
+    await commitFiles(record);
     const submitted = await t.edits.submit("proj", "加投影", {}, {}, { sessionId: "sx" });
     expect(submitted.application).toBe("applied");
     expect(submitted.failures ?? []).toEqual([]);
@@ -187,7 +193,7 @@ describe("edits per Agent", () => {
 
   it("a coordinator Session does not evolve in the first version", async () => {
     const t = await world({ owners: { sc: { kind: "coordinator" } } });
-    await expect(t.edits.start({ name: "no", purpose: "改", sessionId: "sc", copy: ["filesystem-read"], bundle: "my-read" })).rejects.toThrow(COORDINATOR_NO_EVOLUTION);
+    await expect(t.edits.start({ name: "no", purpose: "改", sessionId: "sc" })).rejects.toThrow(COORDINATOR_NO_EVOLUTION);
   }, 60_000);
 });
 

@@ -5,7 +5,7 @@ const registered = ["read_file", "list_directory", "grep", "glob", "web_search",
 
 describe("subagentToolNames", () => {
   it("never gives a subagent the four plugin edit tools", () => {
-    const edits = ["harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"];
+    const edits = ["harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"];
     const parent = ["read_file", ...edits];
     expect(subagentToolNames("general", parent, [...registered, ...edits])).toEqual(["read_file", "send_message"]);
     expect(subagentToolNames("explore", parent, [...registered, ...edits])).not.toEqual(expect.arrayContaining(edits.slice(0, 1)));

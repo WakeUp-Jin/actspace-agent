@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { REPO_DOCS, RULES_PATH } from "./templates/docs.js";
+import { CHECK_SCRIPT, CHECK_SCRIPT_PATH } from "./templates/check-script.js";
 import { configureHarnessGit, runGit } from "./git.js";
 import { REPO_AGENTS_MD } from "./templates/agents-md.js";
 import { processState } from "./process-state.js";
@@ -52,7 +53,7 @@ async function ensure(dataRoot: string): Promise<EnsureRepoResult> {
   } else if (!existsSync(join(repo, ".git"))) await runGit(repo, ["init", "-b", MAIN_BRANCH]);
 
   await configureHarnessGit(repo);
-  const files: Record<string, string> = { "AGENTS.md": REPO_AGENTS_MD, ...REPO_DOCS };
+  const files: Record<string, string> = { "AGENTS.md": REPO_AGENTS_MD, ...REPO_DOCS, [CHECK_SCRIPT_PATH]: CHECK_SCRIPT };
   if (!existing) files["harness.yml"] = INITIAL_PROFILE;
   const pathsToCommit: string[] = [];
   for (const [name, content] of Object.entries(files)) {
@@ -68,7 +69,7 @@ async function ensure(dataRoot: string): Promise<EnsureRepoResult> {
       if (!(await lstat(file)).isFile()) throw new Error(`不是仓库文件：${file}`);
       if (name === "AGENTS.md") await writeFile(file, content);
       else if (existing) continue;
-    } else await writeFile(file, content, { flag: "wx" });
+    } else await writeFile(file, content, { flag: "wx", mode: name === CHECK_SCRIPT_PATH ? 0o755 : undefined });
     pathsToCommit.push(name);
   }
   await runGit(repo, ["add", "--", ...pathsToCommit]);

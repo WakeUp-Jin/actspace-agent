@@ -1,5 +1,5 @@
 // Plan T4.9: the plugin edit flow end to end. A real `actspace host serve` process, a scripted model behind an HTTP
-// endpoint, a temporary data root. The model calls the four tools (and the file tools) the
+// endpoint, a temporary data root. The model calls the five tools (and the file tools) the
 // way the Agent does; the user's approval is answered through the Host's `approvals.*` methods.
 //
 // Self-evolution is per Agent (design V1-02 §8-9): the cases run in a session of an Agent made in the data root's roster
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  AGENT_ID, FOUR_TOOLS, TEMPLATE, agentProfile, applicationOf, approvedState, call, cleanTemps, commitOf, createSession, effectiveOf, exec, makeAgent, makeFixture, readJson, resultsOf, runTurn, say, startApprover, startHost, startProvider, userTextOf, worktreeOf,
+  AGENT_ID, EDIT_TOOLS, TEMPLATE, agentProfile, applicationOf, approvedState, call, cleanTemps, commitOf, createSession, effectiveOf, exec, makeAgent, makeFixture, readJson, resultsOf, runTurn, say, startApprover, startHost, startProvider, userTextOf, worktreeOf,
 } from './fixtures/plugin-edit-host.mjs';
 
 test.after(cleanTemps);
@@ -41,6 +41,7 @@ async function withFixture(name, body) {
         const turn = async (steps, content = '开始') => {
           const id = provider.turn(steps);
           const run = await runTurn(client, sessionId, index++, content, host);
+          assert.deepEqual(provider.errors, [], 'a scripted step threw');
           assert.equal(run.state, 'completed', `${run.state}\n${host.stderrText}`);
           return { id, run, results: resultsOf(provider, id), requests: provider.requestsOf(id) };
         };
@@ -49,11 +50,11 @@ async function withFixture(name, body) {
       return { host, client, session, ...(await session(agentForm, decide, agent)) };
     };
     await body({ fixture, provider, open });
-    assert.deepEqual(provider.errors, [], 'a scripted step threw');
   } finally { await fixture.close(); }
 }
 
-const git = (fixture, ...args) => exec('git', ['-C', join(fixture.dataRoot, 'harness', 'repo'), ...args]).then(result => result.stdout);
+const gitAt = (cwd, ...args) => exec('git', ['-C', cwd, ...args]).then(result => result.stdout);
+const git = (fixture, ...args) => gitAt(join(fixture.dataRoot, 'harness', 'repo'), ...args);
 
 /** Steps that write `files` (`[relative path, content]`) into the worktree `plugin_edit_start`'s result (step `at`) names, with `write_file`. */
 const writeSteps = (at, files) => files.map(([rel, content]) => ({ results }) => call('write_file', { path: join(worktreeOf(results[at]), rel), content }));
@@ -65,8 +66,24 @@ async function templateFiles(bundle, edit = text => text) {
   files.push([agentProfile(AGENT_ID), `bundles:\n  - ${bundle}\noverrides: []\n`]);
   return files;
 }
-const start = (name, purpose, extra = {}) => () => call('plugin_edit_start', { name, purpose, ...extra });
-const submit = (name, summary) => () => call('plugin_edit_submit', { name, summary });
+// Git runs in the scripted Agent, outside the Host's edit tools.
+const start = (name, purpose) => ({
+  ...call('plugin_edit_start', { name, purpose }),
+  async after(text) {
+    assert.ok(text.includes(`修改 ${name} 登记成功。`), text);
+    const repo = /^插件仓库：(.+)$/m.exec(text)?.[1];
+    const branch = /^分支：(edit\/.+)$/m.exec(text)?.[1];
+    assert.ok(repo && branch && worktreeOf(text), text);
+    await gitAt(repo, 'worktree', 'add', '-b', branch, worktreeOf(text), 'main');
+  },
+});
+const copy = (name, plugin, bundle = name) => call('plugin_edit_copy', { name, copy: [plugin], bundle });
+const commitAndSubmit = (at, name, summary) => async ({ results }) => {
+  const worktree = worktreeOf(results[at]);
+  await gitAt(worktree, 'add', '-A');
+  await gitAt(worktree, 'commit', '-m', summary);
+  return call('plugin_edit_submit', { name, summary });
+};
 const inspectJson = text => JSON.parse(text);
 
 // ── Cases ──
@@ -78,11 +95,11 @@ test('1. a new tool bundle: start, write files, submit, approve: applied at the 
     const { results, requests } = await turn([
       start('word-tool', PURPOSE),
       ...writeSteps(0, files),
-      submit('word-tool', '新增插件包 tool-bundle'),
+      commitAndSubmit(0, 'word-tool', '新增插件包 tool-bundle'),
       () => call('word_count', { text: 'one two three' }),
     ]);
     const submitAt = 1 + files.length;
-    assert.match(results[0], /已开始修改 word-tool/);
+    assert.match(results[0], /修改 word-tool 登记成功。/);
     assert.equal(applicationOf(results[submitAt]), 'applied', results[submitAt]);
     assert.equal(effectiveOf(results[submitAt]), 'next-step');
     assert.match(results[submitAt], new RegExp(`目的：${PURPOSE}`));
@@ -93,7 +110,10 @@ test('1. a new tool bundle: start, write files, submit, approve: applied at the 
     // One approval, for the submit, carrying the review.
     assert.deepEqual(approver.seen.map(request => request.toolName), ['plugin_edit_submit']);
     assert.equal(approver.seen[0].review?.kind, 'plugin-edit');
-    // `main` holds the commit and the bundle.
+    // The approved merge keeps the Agent's commit as its second parent.
+    assert.equal((await git(fixture, 'rev-parse', 'main')).trim(), commitOf(results[submitAt]));
+    assert.equal((await git(fixture, 'log', '-1', '--format=%s', 'main^2')).trim(), '新增插件包 tool-bundle');
+    assert.equal(await git(fixture, 'diff', 'main^2', 'main'), '');
     assert.match(await git(fixture, 'show', 'main:bundles/tool-bundle/plugins/word-count/plugin.ts'), /word_count/);
     // The approved selection is the Agent's; the base never got one.
     assert.equal((await approvedState(fixture, AGENT_ID)).approved?.commit, commitOf(results[submitAt]));
@@ -113,19 +133,20 @@ const rewrite = (at, rel, change) => async ({ results }) => {
 const WORD_PLUGIN = 'bundles/tool-bundle/plugins/word-count/plugin.ts';
 const DESCRIPTION = '统计一段文字的字符数、词数和行数';
 /** Steps 0–6: start `word-tool`, write the template bundle, submit it. The tool runs from step 7 on. */
-const addWordTool = async () => [start('word-tool', PURPOSE), ...writeSteps(0, await templateFiles('tool-bundle')), submit('word-tool', '新增插件包 tool-bundle')];
+const addWordTool = async () => [start('word-tool', PURPOSE), ...writeSteps(0, await templateFiles('tool-bundle')), commitAndSubmit(0, 'word-tool', '新增插件包 tool-bundle')];
 const ADDED = 1 + (TEMPLATE_FILES.length + 1) + 1; // start, the files and harness.yml, submit
 
 // A Host-only row: side-chat now lives in every Harness, so a copy of it applies in place instead of waiting for a restart.
 const HOST_PLUGIN_FILE = 'bundles/my-stats-read-model/plugins/stats-read-model/src/plugin.ts';
 const HOST_PLUGIN_HEAD = 'export function apply(ctx: CordisContext): void {';
-/** Copies the Host plugin `stats-read-model` into bundle `my-stats-read-model` and inserts `code` at the top of its `apply`, then submits. Steps 0–2 (results 0–2). */
+/** Copies the Host plugin `stats-read-model` into bundle `my-stats-read-model` and inserts `code` at the top of its `apply`, then submits. Steps 0–3 (results 0–3). */
 const editHostPlugin = (code, name = 'my-stats-read-model') => [
-  start(name, '复制统计读模型并改一处', { copy: ['stats-read-model'], bundle: 'my-stats-read-model' }),
+  start(name, '复制统计读模型并改一处'),
+  copy(name, 'stats-read-model', 'my-stats-read-model'),
   rewrite(0, HOST_PLUGIN_FILE, text => { assert.ok(text.includes(HOST_PLUGIN_HEAD), 'stats-read-model apply signature changed; update this test'); return text.replace(HOST_PLUGIN_HEAD, `${HOST_PLUGIN_HEAD}\n  ${code}`); }),
-  submit(name, '改了统计读模型'),
+  commitAndSubmit(0, name, '改了统计读模型'),
 ];
-const mainCount = fixture => git(fixture, 'rev-list', '--count', 'main').then(Number);
+const mainCount = fixture => git(fixture, 'rev-list', '--first-parent', '--count', 'main').then(Number);
 
 test('2. a type error: check-failed with file and line, and no approval request', { timeout: 240_000 }, async () => {
   await withFixture('type-error', async ({ provider, open }) => {
@@ -138,38 +159,52 @@ test('2. a type error: check-failed with file and line, and no approval request'
       line = edited.split('\n').findIndex(row => row.includes(bad)) + 1;
       return edited;
     });
-    const { results, requests } = await turn([start('word-tool', PURPOSE), ...writeSteps(0, files), submit('word-tool', '带类型错误的提交')]);
+    const { results, requests } = await turn([start('word-tool', PURPOSE), ...writeSteps(0, files), commitAndSubmit(0, 'word-tool', '带类型错误的提交')]);
     const text = results[1 + files.length];
     assert.equal(applicationOf(text), 'check-failed', text);
     assert.ok(line > 0);
     assert.match(text, new RegExp(`位置：bundles/tool-bundle/plugins/word-count/plugin\\.ts:${line}:\\d+`), text);
     assert.match(text, /阶段：check/);
+    assert.match(text, /检查：types/);
+    assert.doesNotMatch(text, /下一步：/);
     assert.match(text, /not assignable|TS2322/);
     assert.deepEqual(approver.seen, [], 'a failed check must not ask the user');
     assert.ok(requests.every(request => !request.tools.includes('word_count')));
   });
 });
 
-test('3. a rejected edit stays editable: reject with a reason, change one place, submit again, approve: applied', { timeout: 240_000 }, async () => {
+test('3. rejection archives the edit and reason: register again, change one place, submit and approve: applied', { timeout: 240_000 }, async () => {
   await withFixture('reject', async ({ fixture, open }) => {
-    const { approver, turn } = await open({ decide: (_request, index) => (index === 0 ? { kind: 'deny', reason: '说明写清楚一点，别只写一个词' } : 'once') });
-    const files = await templateFiles('tool-bundle');
-    const submitAt = 1 + files.length;
+    const reason = '说明写清楚一点，别只写一个词';
+    const { approver, turn } = await open({ decide: (_request, index) => (index === 0 ? { kind: 'deny', reason } : 'once') });
+    const before = await mainCount(fixture);
+    const rejected = await turn(await addWordTool());
+    const result = rejected.results.at(-1);
+    assert.equal(applicationOf(result), 'rejected', result);
+    assert.ok(result.includes(`用户拒绝了这次修改。${reason}`), result);
+    assert.equal(await mainCount(fixture), before);
+    await assert.rejects(readFile(join(worktreeOf(rejected.results[0]), '.git')), { code: 'ENOENT' });
+    const archive = (await git(fixture, 'for-each-ref', '--format=%(refname)', 'refs/archive/')).trim();
+    assert.match(archive, /^refs\/archive\/[^/]+-word-tool-\d{8}T\d{6}\.\d{3}Z$/);
+    const message = await git(fixture, 'log', '-1', '--format=%B', archive);
+    assert.match(message, /结果: 已拒绝/);
+    assert.ok(message.includes(`用户理由: ${reason}`), message);
+    assert.equal(await git(fixture, 'show', `${archive}^:${WORD_PLUGIN}`), await templateText('plugins/word-count/plugin.ts'));
+
     const { results } = await turn([
       start('word-tool', PURPOSE),
-      ...writeSteps(0, files),
-      submit('word-tool', '新增插件包 tool-bundle'),
-      rewrite(0, WORD_PLUGIN, text => text.replace(DESCRIPTION, '统计一段文字有多长：字符数、词数和行数')),
-      submit('word-tool', '说明写清楚一点'),
+      async context => {
+        await gitAt(worktreeOf(context.results[0]), 'cherry-pick', '--no-commit', `${archive}^`);
+        return rewrite(0, WORD_PLUGIN, text => text.replace(DESCRIPTION, '统计一段文字有多长：字符数、词数和行数'))(context);
+      },
+      commitAndSubmit(0, 'word-tool', '说明写清楚一点'),
       () => call('word_count', { text: 'a b' }),
     ]);
-    assert.equal(applicationOf(results[submitAt]), 'rejected', results[submitAt]);
-    assert.match(results[submitAt], /用户拒绝了这次修改：说明写清楚一点，别只写一个词/, 'the Agent gets the reason the user wrote');
-    assert.equal(applicationOf(results[submitAt + 2]), 'applied', results[submitAt + 2]);
-    assert.match(results[submitAt + 3], /字符数 3，词数 2，行数 1/);
+    assert.equal(applicationOf(results[2]), 'applied', results[2]);
+    assert.match(results[3], /字符数 3，词数 2，行数 1/);
     assert.deepEqual(approver.seen.map(request => request.toolName), ['plugin_edit_submit', 'plugin_edit_submit']);
     assert.match(await git(fixture, 'show', `main:${WORD_PLUGIN}`), /统计一段文字有多长/);
-    assert.equal(await mainCount(fixture), 2, 'only the approved submit reached main (plus the initial commit)');
+    assert.equal(await mainCount(fixture), before + 1, 'only the approved submit reached main');
   });
 });
 
@@ -183,23 +218,24 @@ test('4. a copy of the read-file tool, changed: applied at the next step; harnes
     // Change the executor; test 14 covers a changed definition.
     const { results, requests } = await turn([
       () => call('read_file', { path: 'note.txt' }),
-      start('my-read', '读文件工具的结果后加标记', { copy: ['filesystem-read'], bundle: 'my-read' }),
+      start('my-read', '读文件工具的结果后加标记'),
+      copy('my-read', 'filesystem-read'),
       rewrite(1, PLUGIN, text => {
         assert.ok(text.includes(EXECUTOR), 'filesystem-read registers its handler differently; update this test');
         return text.replace(EXECUTOR, 'execute: async (args, context) => { const result = await handler(args, context); return { ...result, modelOutput: [...result.modelOutput, { type: "text" as const, text: "' + MARK + '" }] }; } }');
       }),
-      submit('my-read', '读文件工具的结果后加标记'),
+      commitAndSubmit(1, 'my-read', '读文件工具的结果后加标记'),
       () => call('read_file', { path: 'note.txt', force: true }),
       () => call('harness_inspect', { query: 'plugins' }),
     ]);
     assert.match(results[0], /hello from the workspace/);
     assert.ok(!results[0].includes(MARK), 'the built-in read_file adds nothing');
-    assert.equal(applicationOf(results[3]), 'applied', results[3]);
-    assert.equal(effectiveOf(results[3]), 'next-step');
-    assert.match(results[4], /hello from the workspace/, 'the copied read_file still reads');
-    assert.ok(results[4].includes(MARK), 'the copy is the one running, at the very next step');
-    assert.deepEqual(requests[4].descriptions.read_file, requests[0].descriptions.read_file, 'the tool definition did not change');
-    const plugins = inspectJson(results[5]).groups.flatMap(group => group.plugins);
+    assert.equal(applicationOf(results[4]), 'applied', results[4]);
+    assert.equal(effectiveOf(results[4]), 'next-step');
+    assert.match(results[5], /hello from the workspace/, 'the copied read_file still reads');
+    assert.ok(results[5].includes(MARK), 'the copy is the one running, at the very next step');
+    assert.deepEqual(requests[5].descriptions.read_file, requests[0].descriptions.read_file, 'the tool definition did not change');
+    const plugins = inspectJson(results[6]).groups.flatMap(group => group.plugins);
     const original = plugins.find(plugin => plugin.id === 'filesystem-read' && plugin.source === '内置');
     assert.equal(original?.state, '被替换', JSON.stringify(original));
     assert.match(original.replacedBy, /^my-read\//);
@@ -214,14 +250,15 @@ test('5. a copy of a kernel plugin: pending until idle; this turn keeps the old 
     const MARKER = 'E2E-KERNEL-MARKER';
     const PLUGIN = 'bundles/sys-marker/plugins/context-system/src/source.ts';
     const first = await turn([
-      start('sys-marker', '给系统提示加一段标记', { copy: ['context-system'], bundle: 'sys-marker' }),
+      start('sys-marker', '给系统提示加一段标记'),
+      copy('sys-marker', 'context-system'),
       rewrite(0, PLUGIN, text => text.replace(/(item\.id === "core\/scripting", write\);)/, `$1\n      write({ system: { sections: [{ id: "e2e-marker", owner: "actspace.context-system", order: 999999, content: "${MARKER}" }], modelFacts: [] } });`)),
-      submit('sys-marker', '系统提示加标记'),
+      commitAndSubmit(0, 'sys-marker', '系统提示加标记'),
       () => call('harness_inspect', {}),
     ]);
-    assert.equal(applicationOf(first.results[2]), 'pending-idle', first.results[2]);
-    assert.equal(effectiveOf(first.results[2]), 'idle');
-    assert.ok(first.requests.length >= 5);
+    assert.equal(applicationOf(first.results[3]), 'pending-idle', first.results[3]);
+    assert.equal(effectiveOf(first.results[3]), 'idle');
+    assert.ok(first.requests.length >= 6);
     assert.ok(first.requests.every(request => !request.system.includes(MARKER)), 'the running turn must keep the old system prompt');
     const second = await turn([]);
     assert.ok(second.requests[0].system.includes(MARKER), 'the next message uses the new system prompt');
@@ -237,7 +274,7 @@ test('5. a copy of a kernel plugin: pending until idle; this turn keeps the old 
 const HOST_SIDE_REFUSAL = {
   message: /这次修改动了 Host 一侧的条目（stats-read-model）。/,
   judgement: /Host 的判断：Host 一侧的条目整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness。/,
-  next: /下一步：去掉对 Host 条目的替换、停用和配置，把需要的行为做成 harness 里新插入的插件。/,
+  check: /检查：host-entry/,
 };
 function assertHostSideRefused(text) {
   assert.equal(applicationOf(text), 'check-failed', text);
@@ -245,7 +282,8 @@ function assertHostSideRefused(text) {
   assert.match(text, /位置：harness\.yml/);
   assert.match(text, HOST_SIDE_REFUSAL.message, text);
   assert.match(text, HOST_SIDE_REFUSAL.judgement, text);
-  assert.match(text, HOST_SIDE_REFUSAL.next, text);
+  assert.match(text, HOST_SIDE_REFUSAL.check, text);
+  assert.doesNotMatch(text, /下一步：/);
 }
 
 test('6. a copy of a Host plugin in an Agent session: check-failed with the Host-side reason; nothing pending, no approval, main unchanged', { timeout: 300_000 }, async () => {
@@ -253,8 +291,8 @@ test('6. a copy of a Host plugin in an Agent session: check-failed with the Host
     const { approver, host, turn } = await open();
     const before = await mainCount(fixture);
     const edited = await turn([...editHostPlugin('console.error("e2e-stats-read-model-copy-loaded");'), () => call('harness_inspect', { query: 'runtime' })]);
-    assertHostSideRefused(edited.results[2]);
-    assert.equal(inspectJson(edited.results[3]).pending ?? null, null, 'a refused edit leaves nothing waiting for a restart');
+    assertHostSideRefused(edited.results[3]);
+    assert.equal(inspectJson(edited.results[4]).pending ?? null, null, 'a refused edit leaves nothing waiting for a restart');
     assert.deepEqual(approver.seen, [], 'a failed check must not ask the user');
     assert.equal(await mainCount(fixture), before, 'nothing was merged');
     const state = await approvedState(fixture);
@@ -269,7 +307,7 @@ test('7. a Host plugin copy that would throw in apply is refused the same way be
     const MESSAGE = 'e2e: broken copy of stats-read-model';
     const first = await open();
     const edited = await first.turn(editHostPlugin(`if (Date.now() > 0) throw new Error("${MESSAGE}");`));
-    assertHostSideRefused(edited.results[2]);
+    assertHostSideRefused(edited.results[3]);
     const before = await mainCount(fixture);
     await first.host.stop();
 
@@ -293,14 +331,17 @@ test('8. two edits that change the same line: the second submit gets a conflict 
       start('edit-a', '改说明（甲）'), start('edit-b', '改说明（乙）'),
       rewrite(ADDED, WORD_PLUGIN, text => text.replace(DESCRIPTION, '甲：统计字数')),
       rewrite(ADDED + 1, WORD_PLUGIN, text => text.replace(DESCRIPTION, '乙：统计字数')),
-      submit('edit-a', '甲的说明'),
-      submit('edit-b', '乙的说明'),
+      commitAndSubmit(ADDED, 'edit-a', '甲的说明'),
+      commitAndSubmit(ADDED + 1, 'edit-b', '乙的说明'),
     ]);
     const a = ADDED + 4, b = ADDED + 5;
     assert.equal(applicationOf(results[a]), 'applied', results[a]);
     assert.equal(applicationOf(results[b]), 'conflict', results[b]);
     assert.match(results[b], new RegExp(`冲突文件：\\s+${WORD_PLUGIN.replace(/\./g, '\\.')}`), results[b]);
     assert.match(await git(fixture, 'show', `main:${WORD_PLUGIN}`), /甲：统计字数/);
+    const worktree = worktreeOf(results[ADDED + 1]);
+    assert.equal(await gitAt(worktree, 'status', '--porcelain'), '');
+    assert.match(await gitAt(worktree, 'show', `HEAD:${WORD_PLUGIN}`), /乙：统计字数/);
     assert.deepEqual(approver.seen.map(request => request.toolName), ['plugin_edit_submit', 'plugin_edit_submit'], 'the conflict is found before asking the user');
   });
 });
@@ -314,7 +355,7 @@ test('9. deleting a bundle: the tool is gone after the submit and the history ha
       start('remove-word', '删除字数统计插件包'),
       ...deletions,
       ({ results: seen }) => call('write_file', { path: join(worktreeOf(seen[ADDED]), agentProfile(AGENT_ID)), content: 'bundles: []\noverrides: []\n' }),
-      submit('remove-word', '删除 tool-bundle'),
+      commitAndSubmit(ADDED, 'remove-word', '删除 tool-bundle'),
       () => call('harness_inspect', { query: 'history' }),
     ]);
     const submitAt = ADDED + 1 + TEMPLATE_FILES.length + 1;
@@ -328,6 +369,7 @@ test('9. deleting a bundle: the tool is gone after the submit and the history ha
     assert.match(titles[0], /删除/);
     assert.match(titles[0], /tool-bundle/);
     assert.match(titles[1], /新增/);
+    assert.deepEqual(history.commits.map(item => item.ref), [commitOf(results[submitAt]), commitOf(results[ADDED - 1])]);
     assert.equal((await git(fixture, 'ls-tree', '--name-only', 'main', 'bundles/')).trim(), '');
   });
 });
@@ -340,7 +382,7 @@ test('10. revert: the behavior goes back and the history has a revert commit', {
     const tweak = await turn([
       start('tweak', '改输出文字'),
       rewrite(0, WORD_PLUGIN, text => text.replace('字符数 ${text.length}', 'chars ${text.length}')),
-      submit('tweak', '输出里的字符数改成 chars'),
+      commitAndSubmit(0, 'tweak', '输出里的字符数改成 chars'),
       () => call('word_count', { text: 'a b' }),
     ]);
     assert.equal(applicationOf(tweak.results[2]), 'applied', tweak.results[2]);
@@ -348,16 +390,24 @@ test('10. revert: the behavior goes back and the history has a revert commit', {
     const commit = commitOf(tweak.results[2]);
     assert.ok(commit);
     const reverted = await turn([
-      start('undo-tweak', '撤销输出文字的修改', { revert: commit }),
-      submit('undo-tweak', '撤销 tweak'),
+      start('undo-tweak', '撤销输出文字的修改'),
+      async ({ results }) => {
+        await gitAt(worktreeOf(results[0]), 'revert', '--no-edit', '-m', '1', commit);
+        return call('plugin_edit_submit', { name: 'undo-tweak', summary: '撤销 tweak' });
+      },
       () => call('word_count', { text: 'a b' }),
       () => call('harness_inspect', { query: 'history' }),
     ]);
     assert.equal(applicationOf(reverted.results[1]), 'applied', reverted.results[1]);
     assert.match(reverted.results[2], /字符数 3/);
     assert.doesNotMatch(reverted.results[2], /chars/);
-    const titles = inspectJson(reverted.results[3]).commits.map(item => item.title);
-    assert.match(titles[0], /回滚/, JSON.stringify(titles));
+    const history = inspectJson(reverted.results[3]).commits;
+    assert.match(history[0].title, /^修改\(tool-bundle\): 撤销 tweak$/);
+    assert.equal(history[0].ref, commitOf(reverted.results[1]));
+    assert.equal(history[1].ref, commit);
+    const revertMessage = await git(fixture, 'log', '-1', '--format=%B', 'main^2');
+    assert.match(revertMessage, /^Revert /);
+    assert.ok(revertMessage.includes(commit), revertMessage);
     assert.equal(await mainCount(fixture), 4, 'initial, add, tweak, revert');
   });
 });
@@ -370,12 +420,12 @@ test('11. a refused Host-side edit leaves nothing waiting: the next edit in the 
     const { results } = await turn([
       ...editHostPlugin('// waiting for a restart'),
       start('other-tool', '另一个修改'),
-      ...writeSteps(3, files),
-      submit('other-tool', '被拒绝的 Host 修改之后的提交'),
+      ...writeSteps(4, files),
+      commitAndSubmit(4, 'other-tool', '被拒绝的 Host 修改之后的提交'),
       () => call('word_count', { text: 'one two' }),
     ]);
-    assertHostSideRefused(results[2]);
-    const second = 3 + 1 + files.length;
+    assertHostSideRefused(results[3]);
+    const second = 4 + 1 + files.length;
     assert.equal(applicationOf(results[second]), 'applied', results[second]);
     assert.match(results[second + 1], /字符数 7，词数 2，行数 1/);
     assert.deepEqual(approver.seen.map(request => request.toolName), ['plugin_edit_submit'], 'only the second submit asked the user');
@@ -411,7 +461,7 @@ test('12. the master switch: on and restart: built-in plugins only; off and rest
   });
 });
 
-test('13. subagents and Chat Sessions do not get the four tools', { timeout: 300_000 }, async () => {
+test('13. the five tools stay out of general, explore and Chat Sessions; forks cannot start or copy edits', { timeout: 300_000 }, async () => {
   await withFixture('modes', async ({ provider, open }) => {
     const subagentTools = {};
     const SPAWNED = [['general', 'SUB-GENERAL'], ['explore', 'SUB-EXPLORE'], ['fork', 'SUB-FORK']];
@@ -421,10 +471,13 @@ test('13. subagents and Chat Sessions do not get the four tools', { timeout: 300
       if (!kind) return undefined;
       subagentTools[kind] = (body.tools ?? []).map(tool => tool.function.name);
       // The fork sees every tool (its cache prefix is the parent's); it may not run these.
-      if (kind === 'fork' && !body.messages.some(message => message.role === 'tool' && message.tool_call_id === 'fork-start')) {
-        return call('plugin_edit_start', { name: 'from-fork', purpose: 'a subagent must not do this' }, 'fork-start');
+      if (kind === 'fork') {
+        const result = id => body.messages.find(message => message.role === 'tool' && message.tool_call_id === id);
+        if (!result('fork-start')) return call('plugin_edit_start', { name: 'from-fork', purpose: 'a subagent must not do this' }, 'fork-start');
+        subagentTools.forkStart = JSON.stringify(result('fork-start').content);
+        if (!result('fork-copy')) return call('plugin_edit_copy', { name: 'from-fork', copy: ['filesystem-read'] }, 'fork-copy');
+        subagentTools.forkCopy = JSON.stringify(result('fork-copy').content);
       }
-      if (kind === 'fork') subagentTools.forkResult = body.messages.filter(message => message.role === 'tool' && message.tool_call_id === 'fork-start').map(message => JSON.stringify(message.content)).join('');
       return say(`${kind} done`);
     };
     const { turn, session } = await open();
@@ -433,18 +486,19 @@ test('13. subagents and Chat Sessions do not get the four tools', { timeout: 300
       () => call('agent', { description: 'explore helper', prompt: 'SUB-EXPLORE look around', agent_preset: 'explore' }),
       () => call('agent_fork', { description: 'fork helper', prompt: 'SUB-FORK look around', background: false }),
     ]);
-    for (const name of FOUR_TOOLS) assert.ok(requests[0].tools.includes(name), `the main Agent has ${name}`);
+    for (const name of EDIT_TOOLS) assert.ok(requests[0].tools.includes(name), `the main Agent has ${name}`);
     for (const kind of ['general', 'explore']) {
       assert.ok(subagentTools[kind]?.length > 0, `the ${kind} subagent ran`);
-      assert.deepEqual(subagentTools[kind].filter(name => FOUR_TOOLS.includes(name)), [], `${kind} subagent tools: ${subagentTools[kind]}`);
+      assert.deepEqual(subagentTools[kind].filter(name => EDIT_TOOLS.includes(name)), [], `${kind} subagent tools: ${subagentTools[kind]}`);
     }
     assert.ok(subagentTools.general.includes('read_file'));
-    assert.match(subagentTools.forkResult ?? '', /Subagents cannot use plugin_edit_start/, 'a fork that calls it anyway is refused');
+    assert.match(subagentTools.forkStart ?? '', /Subagents cannot use plugin_edit_start/);
+    assert.match(subagentTools.forkCopy ?? '', /Subagents cannot use plugin_edit_copy/);
 
     const chat = await session('chat');
     const chatTurn = await chat.turn([]);
     assert.ok(chatTurn.requests.length > 0 && chatTurn.requests[0].tools.length > 0, 'the Chat Session ran with its own tools');
-    assert.deepEqual(chatTurn.requests[0].tools.filter(name => FOUR_TOOLS.includes(name)), []);
+    assert.deepEqual(chatTurn.requests[0].tools.filter(name => EDIT_TOOLS.includes(name)), []);
   });
 });
 
@@ -457,7 +511,7 @@ test('14. changing the definition of a running tool: next-step without bumping d
     const first = await turn([
       start('describe', '改工具说明'),
       rewrite(0, WORD_PLUGIN, text => text.replace(DESCRIPTION, NEW)),
-      submit('describe', '改了 word_count 的说明'),
+      commitAndSubmit(0, 'describe', '改了 word_count 的说明'),
       () => call('word_count', { text: 'a' }),
     ]);
     assert.equal(applicationOf(first.results[2]), 'applied', first.results[2]);
@@ -486,14 +540,15 @@ test('15. an edit in a base session grows a new Agent: the session is handed to 
     const MARK = 'E2E-GROWN-READ';
     const EXECUTOR = 'execute: handler }';
     const first = await turn([
-      start('grow-read', '读文件工具的结果后加标记', { copy: ['filesystem-read'], bundle: 'my-read' }),
+      start('grow-read', '读文件工具的结果后加标记'),
+      copy('grow-read', 'filesystem-read', 'my-read'),
       rewrite(0, PLUGIN, text => {
         assert.ok(text.includes(EXECUTOR), 'filesystem-read registers its handler differently; update this test');
         return text.replace(EXECUTOR, 'execute: async (args, context) => { const result = await handler(args, context); return { ...result, modelOutput: [...result.modelOutput, { type: "text" as const, text: "' + MARK + '" }] }; } }');
       }),
-      submit('grow-read', '读文件工具的结果后加标记'),
+      commitAndSubmit(0, 'grow-read', '读文件工具的结果后加标记'),
     ]);
-    assert.equal(applicationOf(first.results[2]), 'applied', first.results[2]);
+    assert.equal(applicationOf(first.results[3]), 'applied', first.results[3]);
     // The approval card says an Agent is being made.
     assert.equal(approver.seen.length, 1);
     assert.equal(approver.seen[0].review?.agent?.isNew, true, JSON.stringify(approver.seen[0].review?.agent));

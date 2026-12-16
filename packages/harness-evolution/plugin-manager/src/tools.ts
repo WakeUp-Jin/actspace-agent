@@ -5,7 +5,8 @@ import type { ContextTextGetter } from "@actspace/shared";
 import type { InspectInput, InspectQuery, InspectResult } from "./inspect-types.js";
 
 /** `plugin_edit_start` input as the tool receives it; the Host adds the calling Session. */
-export type PluginEditStartInput = { name: string; purpose: string; copy?: string[]; bundle?: string; revert?: string };
+export type PluginEditStartInput = { name: string; purpose: string };
+export type PluginEditCopyInput = { name: string; copy?: string[]; bundle?: string };
 /** `reason` and `evidence` are for a passive edit (a Harness engineer's run); the Host requires them there and also preserves them for an active edit. */
 export type PluginEditSubmitInput = { name: string; summary: string; reason?: string; evidence?: PluginEditEvidence[]; replay?: string[] };
 export type PluginEditDiscardInput = { name: string; reason: string };
@@ -15,16 +16,16 @@ export class ToolInputError extends Error {
   override readonly name = "ToolInputError" as const;
 }
 
-export const PLUGIN_EDIT_TOOL_NAMES = ["harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"] as const;
+export const PLUGIN_EDIT_TOOL_NAMES = ["harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"] as const;
 export type PluginEditToolName = (typeof PLUGIN_EDIT_TOOL_NAMES)[number];
 
 const NAME = { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,39}$", description: "修改名：小写字母、数字、连字符，最长 40 个字符。" } as const;
 const QUERIES: readonly InspectQuery[] = ["entries", "plugins", "runtime", "edits", "history", "context"];
 
-/** Definitions of the four tools (design V1-04 §1–5): description and input schema. */
+/** Definitions of the five tools (design V1-04 §1–5): description and input schema. */
 export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string; inputSchema: Record<string, unknown> }> = {
   harness_inspect: {
-    description: "查询 Harness 现在运行成什么样。只读。不带参数返回概览。query 可以填：plugins（插件树：profile → 插件包 → 插件，带状态、依赖、生效时机；再带 plugin 返回某个插件的配置、清单和源码位置）、runtime（路径、已批准的提交、这次启动的情况）、entries（运行中的完整条目表）、edits（进行中的修改，和 harnessUsers，即正在使用 Harness 的数量）、history（最近的提交和放弃的修改）、context（文本登记表：每个文本条目的默认文本、摘要、别的包做过的追加和覆盖、最终文本，以及常驻用量；可以带 entry）。改插件之前先读 actspace-docs skill。",
+    description: "查询 Harness 现在运行成什么样。只读。不带参数返回概览。query 可以填：plugins（插件树：profile → 插件包 → 插件，带状态、依赖、生效时机；再带 plugin 返回某个插件的配置、清单和源码位置）、runtime（路径、已批准的提交、这次启动的情况）、entries（运行中的完整条目表）、edits（进行中的修改，和 harnessUsers，即正在使用 Harness 的数量）、history（第一父链提交和归档引用）、context（文本登记表：每个文本条目的默认文本、摘要、别的包做过的追加和覆盖、最终文本，以及常驻用量；可以带 entry）。",
     inputSchema: {
       type: "object",
       properties: {
@@ -36,22 +37,30 @@ export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string
     },
   },
   plugin_edit_start: {
-    description: "开始一次插件修改：Host 从 main 开一个 worktree，返回它的路径。之后在这个目录里写文件，再用 plugin_edit_submit 提交。只在用户要求新增、修改或删除插件时使用。同名的修改已经存在时返回它的现状。只改文本（系统提示词、工具说明、Skill 等）时不用复制插件：在 worktree 的 bundles/<包名>/context/ 下写文件，写法见 actspace-docs 的 references/context.md。",
+    description: "登记一次插件修改，返回仓库、分支名、worktree 和 Agent 目录。同名修改返回已有登记。",
     inputSchema: {
       type: "object",
       properties: {
         name: NAME,
         purpose: { type: "string", minLength: 1, description: "这次修改要解决什么。显示在审批卡上，也写进提交信息。" },
-        copy: { type: "array", items: { type: "string", minLength: 1 }, description: "要复制出来改的内置插件 id，可以多个。" },
-        bundle: { type: "string", minLength: 1, description: "复制到哪个插件包，默认用修改名。" },
-        revert: { type: "string", minLength: 1, description: "要回滚的提交 id。" },
       },
-      required: ["name", "purpose"],
-      additionalProperties: false,
+      required: ["name", "purpose"], additionalProperties: false,
+    },
+  },
+  plugin_edit_copy: {
+    description: "把内置插件或公共插件包复制到这次修改的 worktree。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: NAME,
+        copy: { type: "array", items: { type: "string", minLength: 1 }, description: "内置插件 id 或 bundle:<公共插件包名>。" },
+        bundle: { type: "string", minLength: 1, description: "目标包名。内置插件默认用 <Agent 标签>-<修改名>（底座用修改名），公共插件包默认用 <Agent 标签>-<原包名>。" },
+      },
+      required: ["name"], additionalProperties: false,
     },
   },
   plugin_edit_submit: {
-    description: "提交一次插件修改：Host 检查、请用户审批一次、构建、加载并合并。结果的 application 字段说明发生了什么，nextStep 说明下一步做什么。Harness 工程师（被动修改）提交时必须写 reason 和 evidence：Host 检查、构建后先评估，application 是 evaluating 就表示已经交给后台评估，结果和审批都不在这一轮里等；评估变差的报告会送回这个会话。",
+    description: "申请上线已提交的修改。Host 试合、检查和构建后，对话中的申请由用户当场审批，工程师的申请先进入后台评估。",
     inputSchema: {
       type: "object",
       properties: {
@@ -100,13 +109,17 @@ export function parseInspectInput(args: Args): InspectInput {
 }
 
 export function parseStartInput(args: Args): PluginEditStartInput {
+  if ("copy" in args || "bundle" in args || "revert" in args) throw new ToolInputError("登记只接受 name 和 purpose。");
+  return { name: editName(args), purpose: requiredString(args, "purpose") };
+}
+
+export function parseCopyInput(args: Args): PluginEditCopyInput {
   const copy = args.copy;
   if (copy !== undefined && (!Array.isArray(copy) || copy.some((item) => typeof item !== "string" || item.trim() === ""))) throw new ToolInputError("copy 要写内置插件 id 的列表，例如 [\"filesystem-read\"]。");
   const bundle = optionalString(args, "bundle");
-  const revert = optionalString(args, "revert");
   return {
-    name: editName(args), purpose: requiredString(args, "purpose"),
-    ...(copy !== undefined ? { copy: [...(copy as string[])] } : {}), ...(bundle !== undefined ? { bundle } : {}), ...(revert !== undefined ? { revert } : {}),
+    name: editName(args),
+    ...(copy !== undefined ? { copy: [...(copy as string[])] } : {}), ...(bundle !== undefined ? { bundle } : {}),
   };
 }
 
@@ -163,16 +176,12 @@ const STACK_LINES = 40;
 export function formatStart(result: StartEditResult, getText?: ContextTextGetter): string {
   // An Agent's edit is stored under a namespaced key; the model knows it by the name it gave.
   const name = result.record.displayName ?? result.record.name;
-  const lines = [
-    result.existing ? `修改 ${name} 已经存在，返回它的现状。` : `已开始修改 ${name}。`,
-    `worktree：${result.record.worktree}`,
-    `基于提交：${result.record.baseCommit}`,
-    `状态：${result.record.status}`,
-  ];
-  if (result.copied.length > 0) lines.push(`复制的文件：`, ...result.copied.map((file) => `  ${file}`));
-  if (result.failure) lines.push("", "这个修改上次的失败：", ...formatFailures([result.failure]));
-  lines.push("", `下一步：${result.nextStep}`);
-  return pluginEditText("start", { headline: lines[0]!, worktree: result.record.worktree, baseCommit: result.record.baseCommit, status: result.record.status, details: lines.slice(4, -2).length ? `\n${lines.slice(4, -2).join("\n")}` : "", nextStep: `${result.nextStep} 只改文本（系统提示词、工具说明、Skill 等）时不用复制插件：在 bundles/<包名>/context/ 下写文件，写法见 actspace-docs 的 references/context.md。` }, getText);
+  return pluginEditText("start", {
+    headline: "修改 " + name + (result.existing ? " 已登记。" : " 登记成功。"),
+    worktree: result.record.worktree, baseCommit: result.record.baseCommit, status: result.record.status,
+    details: "\n插件仓库：" + result.repo + "\n分支：" + result.record.branch + "\nAgent 目录：" + result.agentDirectory,
+    nextStep: "先读仓库的 AGENTS.md。",
+  }, getText);
 }
 
 /** `修改名：` is what the approval card matches against the result notice's `taskId`. */
@@ -185,8 +194,7 @@ export function formatSubmit(name: string, result: SubmitResult, getText?: Conte
   if (result.hostPlugins?.length) lines.push(`涉及的 Host 插件：${result.hostPlugins.join("、")}`);
   if (result.conflicts?.length) lines.push("冲突文件：", ...result.conflicts.map((file) => `  ${file}`));
   if (result.failures?.length) lines.push("", ...formatFailures(result.failures));
-  lines.push("", `下一步：${result.nextStep}`);
-  return pluginEditText("submit", { name, application: result.application, details: lines.slice(2, -2).length ? `\n${lines.slice(2, -2).join("\n")}` : "", nextStep: result.nextStep }, getText);
+  return pluginEditText("submit", { name, application: result.application, details: lines.length > 2 ? "\n" + lines.slice(2).join("\n") : "", nextStep: result.nextStep && !result.failures?.length ? "\n" + result.nextStep : "" }, getText);
 }
 
 export function formatDiscard(name: string, result: DiscardResult, getText?: ContextTextGetter): string {
@@ -194,18 +202,18 @@ export function formatDiscard(name: string, result: DiscardResult, getText?: Con
 }
 
 /**
- * Each failure as "阶段 / 插件 / 文件:行:列 / 消息 / Host 的判断 / 下一步", the messages whole; the call stacks go
+ * Each failure as "阶段 / 插件 / 文件:行:列 / 消息 / Host 的判断", the messages whole; the call stacks go
  * after all of them, at most 40 lines each.
  */
 export function formatFailures(failures: readonly EditFailure[]): string[] {
   const lines: string[] = [`失败 ${failures.length} 条：`];
   failures.forEach((failure, index) => {
     lines.push(`${index + 1}. 阶段：${failure.stage}`);
+    if (failure.check) lines.push("   检查：" + failure.check);
     if (failure.pluginId) lines.push(`   插件：${failure.pluginId}`);
     if (failure.file) lines.push(`   位置：${failure.file}${failure.line !== undefined ? `:${failure.line}${failure.column !== undefined ? `:${failure.column}` : ""}` : ""}`);
     lines.push(`   消息：${failure.message}`);
     if (failure.judgement) lines.push(`   Host 的判断：${failure.judgement}`);
-    lines.push(`   下一步：${failure.nextStep}`);
   });
   failures.forEach((failure, index) => {
     if (!failure.stack) return;

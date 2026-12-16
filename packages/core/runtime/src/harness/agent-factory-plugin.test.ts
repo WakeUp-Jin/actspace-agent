@@ -8,6 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_REGISTRY_SERVICE } from "@actspace/agent";
+import * as engineDriver from "@actspace/engine-driver";
 import { clearEngineRecords, registerEngineRecord } from "@actspace/engine-runner";
 import { CONTEXT_ASSEMBLY_SERVICE } from "@actspace/context-assembly";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -216,7 +217,10 @@ describe("engine Agent dispatch", () => {
     const registry = createCoreCodecRegistry();
     const storage = new JsonlSessionStorage({ dataRoot: root, runtimeId: "factory-engine", registry });
     const store = new SessionStore({ registry }, storage);
-    const previousPath = process.env.PATH;
+    // An empty PATH still allows login-shell and NVM discovery. Keep this missing-CLI case local.
+    const reason = "本机没有找到 codex 命令";
+    const detect = vi.fn(async () => ({ available: false as const, reason }));
+    const detector = vi.spyOn(engineDriver, "createEngineDetector").mockReturnValue({ detect });
     try {
       const session = await store.create({
         sessionId: "eng-1", createdAt: new Date().toISOString(), cwd: root, lineage: null,
@@ -235,7 +239,6 @@ describe("engine Agent dispatch", () => {
       const ctx = { get: (id: string) => services.get(id), provide: (id: string, value: unknown) => { services.set(id, value); } } as never;
       apply(ctx);
       const factory = services.get("agent.run-factory") as { create(input: unknown): Promise<{ execute(): Promise<{ outcome: string; value: { reason: string; error?: string } }>; dispose(): Promise<void> }> };
-      process.env.PATH = "";
       const run = await factory.create({
         session, runId: "run-1", scope: new AgentScope("run"), configuration: { mode: "agent" }, signal: new AbortController().signal,
         initial: { taskId: "msg-1", content: "hello" }, hasPendingSupplements: () => false, claimSupplements: async () => ({ tasks: [] }),
@@ -244,13 +247,14 @@ describe("engine Agent dispatch", () => {
       await run.dispose();
       expect(result.outcome).toBe("failed");
       expect(result.value.reason).toBe("failed");
-      expect(result.value.error).toBeTruthy();
+      expect(detect).toHaveBeenCalledWith("codex");
+      expect(result.value.error).toBe(reason);
       expect(published).not.toHaveBeenCalled();
       await session.flush();
       const events = (await store.inspect("eng-1")).events.map(event => event.type);
       expect(events).toEqual(["turn/start", "user/message", "turn/end"]);
     } finally {
-      process.env.PATH = previousPath;
+      detector.mockRestore();
       await storage.close();
       await rm(root, { recursive: true, force: true });
     }

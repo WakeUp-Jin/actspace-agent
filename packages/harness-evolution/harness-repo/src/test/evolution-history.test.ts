@@ -57,9 +57,7 @@ describe("passive edits in the repository", () => {
     const rejected = await start(dataRoot, "rejected-one", { trigger: PASSIVE });
     await discardEdit(dataRoot, rejected, "用户拒绝", { result: "已拒绝", userReason: "不想要 这个：换一个" });
     const worse = await start(dataRoot, "worse-one", { trigger: PASSIVE });
-    await discardEdit(dataRoot, worse, "评估变差", { result: "已放弃", because: "evaluation-worse" });
-    const expired = await start(dataRoot, "expired-one", { trigger: PASSIVE });
-    await discardEdit(dataRoot, expired, "已放弃", { result: "已放弃", because: "expired" });
+    await discardEdit(dataRoot, worse, "评估变差", { result: "已放弃" });
     const mine = await start(dataRoot, "mine");
     await discardEdit(dataRoot, mine, "不要了");
     for (let index = 0; index < 25; index++) await runGit(repo, ["commit", "--allow-empty", "-m", `手改 ${index}`]);
@@ -68,10 +66,18 @@ describe("passive edits in the repository", () => {
     expect((await history(dataRoot, "all")).commits).toHaveLength(26);
     const byName = Object.fromEntries((await history(dataRoot, "all")).archived.map(item => [item.name, item.detail]));
     expect(byName["rejected-one"]).toMatchObject({ purpose: "目的 rejected-one", trigger: "Harness 工程师", result: "已拒绝", userReason: "不想要 这个：换一个" });
-    expect(byName["worse-one"]).toMatchObject({ trigger: "Harness 工程师", result: "已放弃", because: "evaluation-worse" });
-    expect(byName["expired-one"]).toMatchObject({ result: "已放弃", because: "expired" });
+    expect(byName["worse-one"]).toMatchObject({ trigger: "Harness 工程师", result: "已放弃" });
     expect(byName["mine"]).toMatchObject({ session: "session-1" });
     expect(byName["mine"]?.trigger).toBeUndefined();
+  });
+
+  it("keeps a normal Session's rejection and abandonment reasons on their own archive entries", async () => {
+    const dataRoot = await tempDir("actspace-data-");
+    const rejected = await discardEdit(dataRoot, await start(dataRoot, "refused"), "暂不需要", { result: "已拒绝", userReason: "暂不需要" });
+    const dropped = await discardEdit(dataRoot, await start(dataRoot, "stopped"), "改用另一个方案");
+    const entries = await evolutionHistory(dataRoot);
+    expect(entries.find(entry => entry.ref === rejected.archiveRef)?.source).toEqual({ kind: "user", sessionId: "session-1", userReason: "暂不需要" });
+    expect(entries.find(entry => entry.ref === dropped.archiveRef)?.source).toEqual({ kind: "user", sessionId: "session-1", abandonedReason: "改用另一个方案" });
   });
 
   it("evolutionHistory lists applied, rejected and abandoned edits, active and passive, newest first", async () => {
@@ -83,7 +89,7 @@ describe("passive edits in the repository", () => {
     const rejected = await start(dataRoot, "rejected-one", { trigger: PASSIVE });
     await discardEdit(dataRoot, rejected, "用户拒绝", { result: "已拒绝", userReason: "不要" });
     const worse = await start(dataRoot, "worse-one", { trigger: PASSIVE });
-    await discardEdit(dataRoot, worse, "评估变差", { result: "已放弃", because: "evaluation-worse" });
+    await discardEdit(dataRoot, worse, "评估变差", { result: "已放弃" });
     const dropped = await start(dataRoot, "dropped-one");
     await discardEdit(dataRoot, dropped, "不要了");
 
@@ -92,10 +98,11 @@ describe("passive edits in the repository", () => {
     expect(find("目的 applied-one")).toMatchObject({ result: "applied", source: { kind: "harness-engineer" } });
     expect(find("目的 mine")).toMatchObject({ result: "applied", source: { kind: "user", sessionId: "session-1" } });
     expect(find("目的 rejected-one")).toMatchObject({ result: "rejected", source: { kind: "harness-engineer", userReason: "不要" } });
-    expect(find("目的 worse-one")).toMatchObject({ result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" } });
+    expect(find("目的 worse-one")).toMatchObject({ result: "abandoned", source: { kind: "harness-engineer", abandonedReason: "评估变差" } });
     expect(find("目的 dropped-one")).toMatchObject({ result: "abandoned", source: { kind: "user", sessionId: "session-1" } });
     // The initial commit is not an edit.
     expect(entries).toHaveLength(5);
+    for (const entry of entries) expect(entry.ref).toMatch(entry.result === "applied" ? /^[0-9a-f]{40}$/ : /^refs\/archive\//);
     const times = entries.map(entry => Date.parse(entry.at));
     expect(times).toEqual([...times].sort((a, b) => b - a));
   });

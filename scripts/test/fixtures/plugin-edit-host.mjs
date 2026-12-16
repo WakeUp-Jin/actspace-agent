@@ -22,7 +22,7 @@ const { writeAgentRecord } = await import(new URL('../../../packages/space/roste
 const exec = promisify(execFile);
 const cli = resolve('apps/cli/dist/cli.js');
 
-export const FOUR_TOOLS = ['harness_inspect', 'plugin_edit_start', 'plugin_edit_submit', 'plugin_edit_discard'];
+export const EDIT_TOOLS = ['harness_inspect', 'plugin_edit_start', 'plugin_edit_copy', 'plugin_edit_submit', 'plugin_edit_discard'];
 export const TEMPLATE = resolve('packages/skill/official-skills/skills/actspace-docs/templates/tool-bundle');
 export const pause = ms => new Promise(done => setTimeout(done, ms));
 
@@ -100,6 +100,8 @@ export async function startProvider(fixture) {
     const results = body.messages.filter(message => message.role === 'tool' && String(message.tool_call_id).startsWith(`${turn}-`)).map(messageText);
     const step = results.length;
     provider.requests.push({ turn, step, tools: names, descriptions: Object.fromEntries((body.tools ?? []).map(tool => [tool.function.name, tool.function.description])), system: JSON.stringify(body.messages[0] ?? ''), body });
+    // Let the scripted Agent act on a tool result (e.g. run git) before choosing its next call.
+    await active.steps[step - 1]?.after?.(results.at(-1));
     const next = active.steps[step];
     if (next === undefined) return say('done');
     const action = typeof next === 'function' ? await next({ results, step, body, tools: names }) : next;

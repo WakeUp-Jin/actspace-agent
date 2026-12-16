@@ -3,9 +3,9 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { writeApprovedState } from "@actspace/boot";
 import { ContextTextRegistry } from "@actspace/context-texts";
-import { headOf, runGit } from "@actspace/harness-repo";
+import { recordMainHead, headOf, runGit } from "@actspace/harness-repo";
 import { registerPluginEditNoticeTexts } from "../texts.js";
-import { setup } from "./edits-fixture.js";
+import { checkoutEdit, commitFiles, setup } from "./edits-fixture.js";
 import { cleanTempDirs } from "./fixtures.js";
 
 afterEach(cleanTempDirs);
@@ -31,6 +31,7 @@ it.each(["agent", "growth", "base", "delete"] as const)("reviews only this %s pr
   await write(t.repo, ownFile, append(oldText));
   await runGit(t.repo, ["add", "."]);
   await runGit(t.repo, ["commit", "-m", "target Agent's approved text"]);
+  await recordMainHead(t.dataRoot, (await runGit(t.repo, ["rev-parse", "main"])).stdout.trim());
   await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } }, agent);
 
   // Other Agents add shared-pool files after this Agent's approval. main uses these texts, the target does not.
@@ -45,16 +46,18 @@ it.each(["agent", "growth", "base", "delete"] as const)("reviews only this %s pr
   await write(t.repo, "bundles/foreign/context/skills/foreign/SKILL.md", skillText);
   await runGit(t.repo, ["add", "."]);
   await runGit(t.repo, ["commit", "-m", "unrelated Agent and base text changes"]);
+  await recordMainHead(t.dataRoot, (await runGit(t.repo, ["rev-parse", "main"])).stdout.trim());
   texts.registerBundles([{ name: "foreign", order: 0, files: foreignFiles, skills: [{ entryId: "skills/foreign", path: "context/skills/foreign/SKILL.md", text: skillText, description: "Other Agent skill" }] }], kind === "growth" ? { residentLimit: 1 } : undefined);
   if (kind === "base") await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } });
   const edits = t.another({ contextTexts: () => texts, ...(kind === "growth" ? { agents: { targetOf: () => ({ kind: "base" as const }), exists: async () => false, create: async () => { throw new Error("Rejected edits must not create an Agent"); } } } : {}) });
   await edits.open();
   const scope = kind === "base" ? { agentId: "main" } : kind === "growth" ? { sessionId: "ordinary" } : { agentId: agent };
-  const { record } = await edits.start({ name: "one-text", purpose: "Only change my tool guidance", sessionId: "ordinary", ...scope });
+  const { record } = await checkoutEdit(edits, { name: "one-text", purpose: "Only change my tool guidance", sessionId: "ordinary", ...scope });
   const file = kind === "base" ? "bundles/foreign/context/prompt/session-title.md" : `agents/${record.agentId}/context/${tool}.md`;
   const added = "New private guidance";
   if (kind === "delete") await rm(join(record.worktree, file));
   else await write(record.worktree, file, append(kind === "agent" ? `${oldText}\n${added}` : added));
+  await commitFiles(record);
   expect(await edits.submit("one-text", "Only one text", {}, {}, scope)).toMatchObject({ application: "rejected" });
   const review = t.approvals.at(-1)!;
   expect(review.files).toHaveLength(1);
@@ -82,13 +85,15 @@ it.each(["base", "agent"] as const)("reviews a profile-only text bundle disable 
   if (kind === "agent") await write(t.repo, `agents/${agent}/context/${tool}.md`, append("Private guidance"));
   await runGit(t.repo, ["add", "."]);
   await runGit(t.repo, ["commit", "-m", "Approved shared text bundle"]);
+  await recordMainHead(t.dataRoot, (await runGit(t.repo, ["rev-parse", "main"])).stdout.trim());
   await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } }, kind === "agent" ? agent : undefined);
   if (kind === "base") texts.registerBundles([{ name: "shared", order: 0, files: [{ entryId: tool, path: `context/${tool}.md`, mode: "append", text: sharedText }] }]);
   const edits = t.another({ contextTexts: () => texts });
   await edits.open();
   const scope = { agentId: kind === "base" ? "main" : agent };
-  const { record } = await edits.start({ name: "disable-text", purpose: "Disable an existing text bundle", sessionId: "ordinary", ...scope });
+  const { record } = await checkoutEdit(edits, { name: "disable-text", purpose: "Disable an existing text bundle", sessionId: "ordinary", ...scope });
   await write(record.worktree, profile, "bundles: []\noverrides: []\n");
+  await commitFiles(record);
   expect(await edits.submit("disable-text", "Only change the enabled list", {}, {}, scope)).toMatchObject({ application: "rejected" });
   const review = t.approvals.at(-1)!;
   expect(review.files).toMatchObject([{ path: profile, status: "modified" }]);
@@ -105,14 +110,16 @@ it.each(["growth", "base", "agent"] as const)("keeps the unused bundle warning w
     await write(t.repo, `agents/${agent}/context/${tool}.md`, append("Unchanged private guidance"));
     await runGit(t.repo, ["add", "."]);
     await runGit(t.repo, ["commit", "-m", "Agent private text"]);
+    await recordMainHead(t.dataRoot, (await runGit(t.repo, ["rev-parse", "main"])).stdout.trim());
     await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } }, agent);
   }
   const edits = t.another({ contextTexts: () => texts, ...(kind === "growth" ? { agents: { targetOf: () => ({ kind: "base" as const }), exists: async () => false, create: async () => { throw new Error("Rejected edits must not create an Agent"); } } } : {}) });
   await edits.open();
   const scope = kind === "base" ? { agentId: "main" } : kind === "growth" ? { sessionId: "ordinary" } : { agentId: agent };
-  const { record } = await edits.start({ name: "unused-text", purpose: "Write a text bundle without enabling it", sessionId: "ordinary", ...scope });
+  const { record } = await checkoutEdit(edits, { name: "unused-text", purpose: "Write a text bundle without enabling it", sessionId: "ordinary", ...scope });
   const file = `bundles/unused/context/${tool}.md`;
   await write(record.worktree, file, append("Not enabled"));
+  await commitFiles(record);
   expect(await edits.submit("unused-text", "Only a new unused file", {}, {}, scope)).toMatchObject({ application: "rejected" });
   const review = t.approvals.at(-1)!;
   expect(review.files).toMatchObject([{ path: file, status: "added" }]);
@@ -141,21 +148,25 @@ it.each(["base", "agent"] as const)("filters unrelated warnings but preserves a 
   await write(t.repo, `${prefix}/${warningPath}`, replacement("Missing variable"));
   await runGit(t.repo, ["add", "."]);
   await runGit(t.repo, ["commit", "-m", "Approved text with a missing-variable warning"]);
+  await recordMainHead(t.dataRoot, (await runGit(t.repo, ["rev-parse", "main"])).stdout.trim());
   await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } }, kind === "agent" ? agent : undefined);
   const edits = t.another({ contextTexts: () => texts });
   await edits.open();
   const scope = { agentId: kind === "base" ? "main" : agent };
   // Same bundle, different entry must not inherit the warning.
-  const unrelated = await edits.start({ name: "unrelated-warning", purpose: "Change a different entry", sessionId: "ordinary", ...scope });
+  const unrelated = await checkoutEdit(edits, { name: "unrelated-warning", purpose: "Change a different entry", sessionId: "ordinary", ...scope });
   await write(unrelated.record.worktree, `${prefix}/context/${tool}.md`, append("New guidance"));
+  await commitFiles(unrelated.record);
   expect(await edits.submit("unrelated-warning", "Unrelated edit", {}, {}, scope)).toMatchObject({ application: "rejected" });
   expect(t.approvals.at(-1)!.summary.filter(line => line.startsWith("上下文提醒："))).toEqual([]);
-  const related = await edits.start({ name: "related-warning", purpose: "Change the warned entry", sessionId: "ordinary", ...scope });
+  const related = await checkoutEdit(edits, { name: "related-warning", purpose: "Change the warned entry", sessionId: "ordinary", ...scope });
   await write(related.record.worktree, `${prefix}/${warningPath}`, replacement("Still missing the variable"));
+  await commitFiles(related.record);
   expect(await edits.submit("related-warning", "Related edit", {}, {}, scope)).toMatchObject({ application: "rejected" });
   expect(t.approvals.at(-1)!.summary.filter(line => line.startsWith("上下文提醒："))).toEqual([expect.stringContaining(`上下文提醒：${bundle}/${warningPath}：`)]);
-  const clean = await edits.start({ name: "no-warning", purpose: "Restore the variable", sessionId: "ordinary", ...scope });
+  const clean = await checkoutEdit(edits, { name: "no-warning", purpose: "Restore the variable", sessionId: "ordinary", ...scope });
   await write(clean.record.worktree, `${prefix}/${warningPath}`, replacement("Hello {{name}}"));
+  await commitFiles(clean.record);
   expect(await edits.submit("no-warning", "No warnings", {}, {}, scope)).toMatchObject({ application: "rejected" });
   expect(t.approvals.at(-1)!.summary).toEqual([`修改插件包 ${bundle}`, `覆盖文本 ${warnedId}`]);
 }, 60_000);

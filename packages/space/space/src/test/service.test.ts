@@ -3,34 +3,43 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { homePath } from "@actspace/shared";
 import { MainAgentInbox } from "@actspace/agent";
 import { TaskLedger } from "@actspace/agent-service";
-import { commitWorktree, ensureRepo, harnessPaths, mergeEdit, runGit, startEdit, syncWithMain } from "@actspace/harness-repo";
+import { commitWorktree, ensureRepo, headOf, mergeEdit, recordedMainHead, runGit, startEdit, verifyMain } from "@actspace/harness-repo";
 import { describe, expect, it, vi } from "vitest";
 import { begin, coreEvent, finish, fixture, fakeSession, event } from "./helpers.js";
 
 describe("Space membership and durable messages", () => {
   it("commits local guidance before private evolution, promotion and deletion without including user edits", async () => {
     const f = await fixture();
-    const { repo } = await ensureRepo(f.root);
+    const { repo, head: initial } = await ensureRepo(f.root);
     await writeFile(`${repo}/user-note.txt`, "user draft");
     await runGit(repo, ["add", "--", "user-note.txt"]);
     const local = await f.service.addMember(f.detail.space.id, {
       addedBy: "coordinator", create: { name: "Tester", guidance: "Test changes" },
     });
     const path = `agents/${local.agent.id}/context/system.md`;
+    const created = await headOf(repo);
+    expect(created).not.toBe(initial);
+    expect(await recordedMainHead(f.root)).toBe(created);
     expect((await runGit(repo, ["show", `main:${path}`])).stdout).toBe("---\nmode: append\n---\nTest changes");
     expect((await runGit(repo, ["diff", "--cached", "--name-only"])).stdout.trim()).toBe("user-note.txt");
-    // Keep the user's draft on disk, but finish their staged change so the normal dirty guard can allow evolution.
+    await expect(verifyMain(f.root)).rejects.toThrow("user-note.txt");
+    // Keep the user's draft on its own branch. A direct user commit on main must block evolution.
+    await runGit(repo, ["switch", "-c", "user-draft"]);
     await runGit(repo, ["commit", "-m", "user note"]);
+    await runGit(repo, ["switch", "main"]);
+    expect(await verifyMain(f.root)).toBe(created);
     const edit = (await startEdit(f.root, { name: "private-text", purpose: "private text", sessionId: local.member.sessionId, agentId: local.agent.id })).record;
     await writeFile(`${edit.worktree}/${path}`, "---\nmode: append\n---\nTest changes\nprivate improvement");
     await commitWorktree(edit, "private improvement");
-    await syncWithMain(edit);
-    expect(await mergeEdit(f.root, edit, { kind: "修改", bundle: "agent-context", summary: "private improvement", changes: ["private text"], verification: ["test"] })).toMatchObject({ status: "merged" });
+    const merged = await mergeEdit(f.root, edit, { kind: "修改", bundle: "agent-context", summary: "private improvement", changes: ["private text"], verification: ["test"] });
+    expect(merged).toMatchObject({ status: "merged", commit: await verifyMain(f.root) });
     expect((await runGit(repo, ["show", `main:${path}`])).stdout).toContain("private improvement");
     await f.roster.promote(local.agent.id);
     expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("");
     await f.roster.delete(local.agent.id);
-    expect((await runGit(harnessPaths(f.root).repo, ["ls-tree", "-r", "--name-only", "main", `agents/${local.agent.id}`])).stdout).toBe("");
+    expect(await verifyMain(f.root)).toBe(await headOf(repo));
+    expect((await runGit(repo, ["ls-tree", "-r", "--name-only", "main", `agents/${local.agent.id}`, "user-note.txt"])).stdout).toBe("");
+    expect((await runGit(repo, ["show", "user-draft:user-note.txt"])).stdout).toBe("user draft");
     expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("");
   });
   it("creates a base coordinator and owned Worker sessions in the Space workspace", async () => {

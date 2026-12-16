@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { readApprovedState, writeApprovedState, type ApprovedState, type LaunchChoice, type StartupSelection } from "@actspace/boot";
 import type { SharedArtifactModule } from "@actspace/cordis-adapter";
 import { remapArtifacts } from "@actspace/harness-control";
-import type { EditFailure } from "@actspace/harness-repo";
+import { harnessPaths, readEdit, runGit, resumeMerge, trialMerge, verifyMain, withMainRepoWrite, writeEdit, type EditFailure } from "@actspace/harness-repo";
+import { readActivation } from "./activation.js";
 import { BUILD_INFO_FILE, hostDigest, rebuildFromSource, type BuildInfo } from "./build.js";
 
 // ── Rebuild after an app upgrade (T3.4) ──────────────────────────────────────────────────────────
@@ -29,6 +30,29 @@ export type RefreshResult = {
   rebuilt: string[];
 };
 
+/** No plugin services are available before boot. Only reuse an already checked candidate if its inputs are unchanged. */
+async function verifyPending(input: RefreshInput, selection: StartupSelection): Promise<void> {
+  const { dataRoot, harnessId } = input;
+  await withMainRepoWrite(dataRoot, async () => {
+    const { pending } = await readApprovedState(dataRoot, harnessId);
+    const record = pending && await readEdit(dataRoot, pending.edit);
+    if (!record || pending?.commit !== selection.commit) throw new Error("等待生效的修改记录不可用。");
+    const interrupted = await readActivation(dataRoot, record.name);
+    if (interrupted) {
+      if (pending.commit !== interrupted.commit) throw new Error("上次生效中断：" + record.name);
+      return resumeMerge(dataRoot, interrupted.before, interrupted.commit);
+    }
+    const main = await verifyMain(dataRoot);
+    if (!record.submittedCommit || record.pendingMain === main) return;
+    const trial = await trialMerge(dataRoot, record.submittedCommit);
+    const { repo } = harnessPaths(dataRoot);
+    const paths = [record.agentId ? "agents/" + record.agentId : "harness.yml", ...Object.keys(selection.bundles).map(name => "bundles/" + name)];
+    const changed = await runGit(repo, ["diff", "--name-only", selection.commit, trial.tree, "--", ...paths]);
+    if (changed.stdout) throw new Error("等待生效的修改需要重新检查：" + changed.stdout.trim());
+    await writeEdit(dataRoot, { ...record, pendingMain: trial.main });
+  });
+}
+
 /**
  * Before the launcher's selection is mounted: every bundle whose artifact was built against another
  * set of shared modules (its `build.json` `hostDigest`), or whose artifact is gone, is rebuilt from
@@ -39,6 +63,7 @@ export type RefreshResult = {
 export async function refreshSelection(input: RefreshInput): Promise<RefreshResult> {
   const selection = input.launch.selection;
   if (!selection) return { launch: input.launch, rebuilt: [] };
+  if (input.launch.level === "pending") await verifyPending(input, selection);
   const current = hostDigest(input.sharedModules);
   const ids = new Map<string, string>();
   const rebuilt: string[] = [];
@@ -86,5 +111,5 @@ function rebuildFailure(bundle: string, failures: readonly EditFailure[]): strin
   if (!first) return `应用升级后，插件包 ${bundle} 重建失败。`;
   const where = first.file ? `${first.file}${first.line !== undefined ? `:${first.line}` : ""}：` : "";
   const more = failures.length > 1 ? `（共 ${failures.length} 条错误）` : "";
-  return `应用升级后，插件包 ${bundle} 重建失败：${where}${first.message}${more}。${first.nextStep}`;
+  return `应用升级后，插件包 ${bundle} 重建失败：${where}${first.message}${more}。`;
 }

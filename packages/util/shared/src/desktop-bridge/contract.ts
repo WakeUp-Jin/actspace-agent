@@ -176,7 +176,6 @@ const members = {
     getEdit: invoke<string, S.EvolutionEditDetail | null>(CH.getEvolutionEdit),
     decide: invoke<S.EvolutionDecideInput, S.EvolutionApplyResult>(CH.decideEvolutionEdit),
     retry: invoke<string, S.EvolutionApplyResult>(CH.retryEvolutionEdit),
-    abandon: invoke<string, void>(CH.abandonEvolutionEdit),
     history: invokeWithDefault<S.EvolutionAgentFilter, S.EvolutionHistoryEntry[]>(CH.getEvolutionHistory, {}),
     runNow: invoke<void, S.EvolutionRunNowResult>(CH.runEvolutionNow),
     stop: invoke<void, void>(CH.stopEvolutionRun),
