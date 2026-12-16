@@ -132,6 +132,26 @@ if (archive) {
 }
 
 if (archive && win) {
+  test("native: the portable Host searches Unicode files without ripgrep on PATH", async t => {
+    const { cwd, cliEnv } = await fixture(t, { systemPath: true });
+    delete cliEnv.ACTSPACE_RG_PATH;
+    const target = join(cwd, "资料 甲.md");
+    await writeFile(target, "检索成功🔖\r\n");
+    // Electron runs the deployed CommonJS Host with the same argv[1] used by the desktop launcher.
+    const probe = `
+      const { createRequire } = require("node:module");
+      const cli = createRequire(process.argv[1]);
+      const { createNodeToolHostServices } = cli("@actspace/agent-host/node-ports");
+      const { FILESYSTEM_HOST_PORT_ID } = createRequire(cli.resolve("@actspace/runtime"))("@actspace/tool-runtime");
+      const ports = createNodeToolHostServices({ workspaceRoot: process.cwd(), tmpRoot: process.env.TEMP });
+      process.stdout.write(ports[FILESYSTEM_HOST_PORT_ID].ripgrepPath || "");
+    `;
+    const { stdout: binary } = await exec(executable, ["-e", probe, cli], { env: cliEnv, cwd, timeout: 30000, windowsHide: true });
+    assert.equal(binary, join(desktop, "service/bin/rg.exe"));
+    const { stdout } = await exec(binary, ["--line-number", "检索", target], { env: cliEnv, cwd, timeout: 10000, windowsHide: true });
+    assert.equal(stdout.trim(), "1:检索成功🔖");
+  });
+
   test("native: bundled CommonJS Host resolves the Windows sandbox without a desktop override", () => {
     const { resolveNodeHostWindowsSandboxPath } = createRequire(cli)("@actspace/agent-host/node-ports");
     const cliDirectory = join(dirname(cli), "runtime-v2");

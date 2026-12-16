@@ -7,6 +7,33 @@ import { join } from "node:path";
 import test from "node:test";
 import { fetchRipgrep, ripgrepVersion } from "../agent-cli/fetch-ripgrep.mjs";
 
+test("Windows ripgrep extracts the pinned ZIP layout, executable and licenses under a Unicode path", { skip: process.platform !== "win32" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "搜索 组件 "));
+  try {
+    const asset = ripgrepVersion.assets["win32-x64"];
+    assert.match(asset.file, /^ripgrep-[\d.]+-x86_64-pc-windows-msvc\.zip$/);
+    assert.match(asset.binarySha256, /^[0-9a-f]{64}$/);
+    const folder = asset.file.slice(0, -4);
+    await mkdir(join(root, folder));
+    const files = ["rg.exe", "COPYING", "LICENSE-MIT", "UNLICENSE"];
+    for (const file of files) await writeFile(join(root, folder, file), file);
+    const archive = join(root, asset.file);
+    execFileSync(join(process.env.SystemRoot, "System32/tar.exe"), ["-a", "-cf", archive, "-C", root, folder]);
+    const out = join(root, "service/bin/rg.exe");
+    const config = { assets: { "win32-x64": {
+      file: asset.file, sha256: createHash("sha256").update(await readFile(archive)).digest("hex"),
+      binarySha256: createHash("sha256").update("rg.exe").digest("hex"),
+    } } };
+    await fetchRipgrep({ target: "win32-x64", out, config, cacheDir: root, download: () => assert.fail("cache miss") });
+    assert.equal(await readFile(out, "utf8"), "rg.exe");
+    for (const file of files.slice(1)) assert.equal(await readFile(join(root, "service/bin", "ripgrep-" + file), "utf8"), file);
+    config.assets["win32-x64"].binarySha256 = "0".repeat(64);
+    const rejected = join(root, "rejected/rg.exe");
+    await assert.rejects(fetchRipgrep({ target: "win32-x64", out: rejected, config, cacheDir: root }), /executable hash mismatch/);
+    await assert.rejects(readFile(rejected), { code: "ENOENT" });
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+});
+
 test("ripgrep pinned download is verified, cached, executable, licensed; tampering fails", async () => {
   const root = await mkdtemp(join(tmpdir(), "actspace-rg-test-"));
   try {

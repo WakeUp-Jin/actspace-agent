@@ -1,11 +1,15 @@
 import { realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
+import { ripgrepVersion } from "./agent-cli/fetch-ripgrep.mjs";
+import { sha256 } from "./sandbox/fetch-nono.mjs";
 
 // Resolve from inside the deployment. A link back to the workspace would fail on another machine.
 const root = realpathSync(process.argv[2]);
 function file(path) {
-  const actual = realpathSync(path);
+  let actual;
+  try { actual = realpathSync(path); }
+  catch (cause) { throw new Error("Cannot resolve service file: " + path, { cause }); }
   if (!actual.startsWith(root + sep) || !statSync(actual).isFile()) throw new Error("Missing or external service file: " + path);
   return actual;
 }
@@ -19,3 +23,8 @@ file(join(dirname(stats), "usage-read-model-worker.js"));
 file(join(dirname(runtimeEntry), "default-harness", "files.json"));
 const pluginManager = createRequire(file(runtime.resolve("@actspace/plugin-manager")));
 file(pluginManager.resolve("typescript"));
+if (process.platform === "win32") {
+  const binary = file(join(root, "bin/rg.exe"));
+  if (await sha256(binary) !== ripgrepVersion.assets["win32-x64"].binarySha256) throw new Error("Invalid bundled ripgrep executable");
+  for (const name of ["COPYING", "LICENSE-MIT", "UNLICENSE"]) file(join(root, "bin/ripgrep-" + name));
+}

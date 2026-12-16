@@ -30,6 +30,21 @@ it("finds executable platform optional dependencies from the installed main pack
 });
 
 describe("filesystem ripgrep grant", () => {
+  it("finds the Windows portable CLI's sibling executable independently of cwd and PATH", () => {
+    const root = mkdtempSync(join(tmpdir(), "搜索 组件 "));
+    try {
+      const entry = join(root, "service/dist/cli.js");
+      const binary = join(root, "service/bin/rg.exe");
+      mkdirSync(join(root, "service/bin"), { recursive: true });
+      expect(resolveNodeHostRipgrepPath({}, entry, "win32", "x64")).toBeUndefined();
+      writeFileSync(binary, "test");
+      expect(resolveNodeHostRipgrepPath({}, entry, "win32", "x64")).toBe(binary);
+      expect(resolveNodeHostRipgrepPath({ ACTSPACE_RG_PATH: "custom" }, entry, "win32", "x64")).toBe("custom");
+      expect(resolveNodeHostRipgrepPath({}, entry, "darwin", "x64")).toBeUndefined();
+      expect(resolveNodeHostRipgrepPath({}, join(root, "service/dist/index.js"), "win32", "x64")).toBeUndefined();
+    } finally { rmSync(root, { recursive: true, force: true, maxRetries: 3 }); }
+  });
+
   it("prefers an explicit environment path and leaves missing packages to PATH", () => {
     expect(resolveNodeHostRipgrepPath({ ACTSPACE_RG_PATH: "/custom/rg" }, "/missing/cli", "linux", "arm64")).toBe("/custom/rg");
     expect(resolveNodeHostRipgrepPath({}, "/missing/cli", "linux", "arm64")).toBeUndefined();

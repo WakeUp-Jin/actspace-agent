@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Windows x64 便携包内置 ripgrep 14.1.1 及许可，构建同时校验 ZIP 与可执行文件的 SHA-256，服务校验会拒绝遗漏、替换或包外文件。Host 从独立 CLI 入口定位组件，保留显式路径与源码开发的 PATH 退路。
 - 修复 Windows 超长工作区启动搜索或命令时进程异常退出。只在启动子进程时转换长路径，处理启动失败伴随的输出管道断开，不改变工具可读写范围。
 - 修复「手」掉线后工具入口已隐藏、旧清单仍无法收起的问题。重连后工具重新就绪时恢复展开状态。配对的 Agent 掉线时可保留离线草稿。
 - Windows 上启动终端退出后，写向已关闭管道的诊断日志会反复弹出 EPIPE。现在只停用失效的标准错误输出，主进程继续写文件日志并启动。另完成 7284 秒隔离服务稳定性验收。
@@ -96,6 +97,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- Windows 搜索组件涉及 `scripts/agent-cli/{fetch-ripgrep.mjs,ripgrep-version.json}`、`scripts/{release-package.sh,verify-service-package.mjs}`、`scripts/test/{fetch-ripgrep,platform}.test.mjs`、`.github/workflows/release.yml`、`packages/host/agent-host` 的路径解析、测试及 README，以及 `docs/{CICD,REPO_COLLAB_GUIDE}.md`。
 - `packages/fs/tool-fs-search` 和 `packages/sandbox/sandbox` 启动代码、测试及 README 补充长工作区、缺少程序和启动失败。
 - `apps/desktop/src/renderer/{components/settings/hosts/HostServerRow.tsx,test/host-settings-hands.test.tsx}`、设置页规范 §9 补充断线与重连场景。
 - `apps/desktop/src/main/{index,main-lifecycle,test/main-lifecycle.test}.ts`、`docs/RELIABILITY.md` 收敛早期错误与可选日志镜像，覆盖同步和异步管道写错。

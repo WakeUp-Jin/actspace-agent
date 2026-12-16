@@ -41,6 +41,7 @@
 ## 测试与验证
 
 - Windows 开发环境使用 Git for Windows，确保终端能找到 `git`。文档检查和 Linux 安装脚本测试通过 `git --exec-path` 定位 Bash 和配套工具，不需要修改系统 PATH 或配置 `.sh` 文件关联。Windows 上的安装测试使用隔离副本模拟链接，真实符号链接和 Unix 权限位由 POSIX 环境验证。
+- 文件搜索的源码测试需要 `rg`。Windows x64 开发机缺少它时，在仓库根目录执行 `node scripts/agent-cli/fetch-ripgrep.mjs .cache/agent-cli/bin/rg.exe`，再在当前 PowerShell 窗口执行 `$env:Path = "$PWD\.cache\agent-cli\bin;$env:Path"`。脚本校验下载文件，Windows 便携包自带该组件。
 - 每次有实质性代码变更，都应该让验证能力比改之前更强一点。
 - 优先沉淀成仓库里可直接运行的命令和脚本。
 - 如果项目包含 UI，要保证本地能独立启动、验证。

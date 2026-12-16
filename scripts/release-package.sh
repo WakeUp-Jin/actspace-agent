@@ -135,6 +135,8 @@ nono_relative="sandbox-components/bin/nono"
 if [[ "${platform}" == "darwin" || "${platform}" == "linux" ]]; then
   node "${repo_root}/scripts/sandbox/fetch-nono.mjs" --out "${deploy_dir}/${nono_relative}"
 elif [[ "${platform}" == "windows" ]]; then
+  phase "prepare Windows search tools"
+  node "${repo_root}/scripts/agent-cli/fetch-ripgrep.mjs" "${deploy_dir}/service/bin/rg.exe"
   phase "prepare Windows sandbox"
   node "${repo_root}/scripts/prepare-windows-sandbox.mjs"
   node "${repo_root}/scripts/prepare-appcontainer.mjs"

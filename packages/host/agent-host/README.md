@@ -1,5 +1,7 @@
 # @actspace/agent-host
 
+Windows x64 便携包的文件搜索使用 `resources/app/service/bin/rg.exe`。Host 按 CLI 入口定位该文件，配置 `ACTSPACE_RG_PATH` 时优先使用指定路径。Linux npm 安装仍从平台依赖定位，未随包提供的开发环境可用 PATH 上的 `rg`。
+
 `actspace-host/2` 服务由桌面子进程、手动命令或 systemd 启动。HostAdmin 用规范化目录、启动方式、PID、启动时间和随机持有号核对所有权。认证和恢复先于业务树装配，业务启动失败且清理完成时只保留最小组合。若启动和清理都失败，服务保留目录锁并终止启动，不尝试下一个组合。桌面 IPC 断开时中止启动或关闭服务，逆序清理。独立服务器停止时等待活跃轮次排空。只有所有清理成功才主动交还目录锁。清理超时或失败时保留锁，下一位写者须确认原进程已经退出。
 
 Windows x64 的桌面服务优先使用启动器指定的沙箱路径。直接运行解压包 `resources/app/service` 中的 Host 或 CLI 时，从同一包的 `resources/app/sandbox-components` 定位原生组件。源码开发沿用仓库的 `dist/sandbox-components`，不从工作目录或 PATH 寻找沙箱。Host 用已定位的随包 Python 填充沙箱端口的 `resources.pythonShim`。AppContainer 只从这个入口准备临时副本，命令传入的环境变量不能指定复制源。
