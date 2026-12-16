@@ -15,8 +15,11 @@ it("finds executable platform optional dependencies from the installed main pack
       const binary = join(pkg, "bin/nono");
       writeFileSync(binary, "binary"); chmodSync(binary, 0o755);
       expect(platformNonoPath(join(root, "bin/actspace-agent"), "linux", arch)).toBe(realpathSync(binary));
-      chmodSync(binary, 0o644);
-      expect(platformNonoPath(join(root, "bin/actspace-agent"), "linux", arch)).toBeUndefined();
+      // Windows checks existence for X_OK and has no POSIX executable bit.
+      if (process.platform !== "win32") {
+        chmodSync(binary, 0o644);
+        expect(platformNonoPath(join(root, "bin/actspace-agent"), "linux", arch)).toBeUndefined();
+      }
       rmSync(binary);
       expect(platformNonoPath(join(root, "bin/actspace-agent"), "linux", arch)).toBeUndefined();
     }

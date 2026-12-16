@@ -1,3 +1,4 @@
+import "../../../posix-test-paths.js";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
