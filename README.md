@@ -48,6 +48,8 @@ Team、Room、Kairos、Lab 和 fs-watch 不属于当前 v2 已交付能力。未
 
 拿到 Windows x64 便携 ZIP 后，先核对分发者提供的 SHA-256。完整解压到可写的新目录，运行 `ActSpace.exe`，在「设置」的「模型」中添加连接。更新前退出应用并备份主目录和桌面配置，默认分别为 `%USERPROFILE%\.actspace` 和 `%APPDATA%\ActSpace`，项目文件需要另行备份。新版本也解压到新目录，确认会话和设置正常后再处理旧目录。普通对话无需安装 Node.js 或 Git，工作树与提交等功能需要本机 Git。
 
+如果看到「数据目录正在使用中」，请等原来的 ActSpace 完全退出后点「重试」。点「退出」只会关掉这次启动的窗口。
+
 从源码开发时请使用 Node.js 22 和仓库锁定的 pnpm。Windows 下的仓库检查与打包脚本使用 Git for Windows 提供的 Bash，可直接在 PowerShell 中执行以下命令。打包准备工作见[构建与发布](docs/CICD.md)。
 
 ```sh

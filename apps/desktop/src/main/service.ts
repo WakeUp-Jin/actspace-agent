@@ -16,6 +16,7 @@ type Options = {
   entry: string; home: string; desktopRoot: string; version: string; windowsSandboxPath?: string; nono?: string; python?: string;
   onEvent(event: HostEvent): void; onConnected(hello: HostHello): Promise<void>;
   onDisconnected(): void; onFailure(message: string): void;
+  retryBusyLauncher?(): Promise<boolean>;
   onLocalServiceNotice?(value: LocalServiceNotice): void;
 };
 export interface Transport {
@@ -123,11 +124,21 @@ export class DesktopService implements Transport {
     return result;
   }
   async start() {
-    try { this.lease = await acquireDesktopLauncher(this.options.home); }
-    catch (error) {
-      this.failure = error instanceof Error ? error.message : String(error);
-      this.options.onFailure(this.failure);
-      throw error;
+    // Keep bootstrap pending while a previous desktop is shutting down. The
+    // owner must release its lease before this process can launch a Host.
+    for (;;) {
+      if (this.stopped) return;
+      try { this.lease = await acquireDesktopLauncher(this.options.home); break; }
+      catch (error) {
+        if (this.stopped) return;
+        if (this.options.retryBusyLauncher && error instanceof Error && "code" in error && error.code === "SESSION_WRITER_LOCKED") {
+          if (await this.options.retryBusyLauncher()) continue;
+          throw new Error("已取消启动。");
+        }
+        this.failure = error instanceof Error ? error.message : String(error);
+        this.options.onFailure(this.failure);
+        throw error;
+      }
     }
     if (this.stopped) { await this.lease.dispose(); return; }
     try { await this.launch(); }

@@ -155,6 +155,39 @@ test("desktop child authenticates, serves indexed reads and deltas, replaces its
   assert.equal(service.hello, undefined);
 });
 
+test("desktop keeps bootstrap pending on a busy launcher and retries only after a user choice", { timeout: 90000 }, async () => {
+  const { acquireDesktopLauncher } = await import("../../packages/host/agent-host/dist/admin.js");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "desktop-busy-")));
+  const home = join(root, "测试 数据"), desktopRoot = join(root, "client"), entry = join(root, "mock.mjs");
+  await mkdir(home); await mkdir(desktopRoot);
+  const cli = pathToFileURL(resolve("apps/cli/dist/cli.js")).href;
+  await writeFile(entry, 'process.argv.push("--mock"); process.exitCode = await (await import(' + JSON.stringify(cli) + ')).main();');
+  const failures = [], epochs = [];
+  const options = { home, desktopRoot, entry, version: "test", onEvent() {}, onDisconnected() {},
+    onConnected: async hello => { epochs.push(hello.epoch); }, onFailure: message => failures.push(message) };
+  const cancelled = new DesktopService({ ...options, retryBusyLauncher: async () => false });
+  let owner = await acquireDesktopLauncher(home);
+  let choices = 0;
+  const service = new DesktopService({ ...options, retryBusyLauncher: async () => {
+    assert.equal(epochs.length, 0);
+    assert.ok(++choices <= 2);
+    if (choices === 2) { await owner.dispose(); owner = undefined; }
+    return true;
+  } });
+  try {
+    await assert.rejects(cancelled.start(), /取消/);
+    assert.deepEqual(failures, []);
+    await service.start();
+    assert.equal(choices, 2);
+    assert.equal(epochs.length, 1);
+    assert.equal(service.hello.state, "ready");
+    assert.deepEqual(failures, []);
+  } finally {
+    await cancelled.stop(); await service.stop(); await owner?.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("desktop startup waits for a replacement child and a slow local handshake before releasing the renderer", { timeout: 90000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "desktop-retry-")));
   const entry = join(root, "slow.mjs");

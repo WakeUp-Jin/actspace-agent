@@ -114,6 +114,24 @@ function getMainWindow(): BrowserWindow | undefined {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
 }
 
+async function retryBusyLauncher(): Promise<boolean> {
+  if (shuttingDown) return false;
+  const options: Electron.MessageBoxOptions = {
+    type: "warning", title: "ActSpace", message: "数据目录正在使用中",
+    detail: "请先关闭使用同一数据目录的另一个 ActSpace 窗口。如果它正在退出，请稍等片刻后重试。",
+    buttons: ["重试", "退出"], defaultId: 0, cancelId: 1,
+  };
+  const win = getMainWindow();
+  const result = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  if (shuttingDown) return false;
+  if (result.response === 0) return true;
+  // This window still shows only the startup screen. Drop it before the
+  // pending bootstrap can mount a renderer with no local service.
+  getMainWindow()?.destroy();
+  app.quit();
+  return false;
+}
+
 async function createMainWindow(): Promise<BrowserWindow> {
   const indexHtmlPath = join(__dirname, "..", "..", "dist", "index.html");
   const win = new BrowserWindow(createMainWindowOptions({
@@ -158,6 +176,7 @@ async function bootRuntime(roots: AppDataRoots) {
     },
     onDisconnected: () => fixedRendererIpc?.disconnected(),
     onLocalServiceNotice: value => fixedRendererIpc?.localServiceNoticeChanged(value),
+    retryBusyLauncher: process.platform === "win32" && process.env.ACTSPACE_VERIFY_DESKTOP !== "1" ? retryBusyLauncher : undefined,
     onFailure: message => dialog.showErrorBox("本机服务无法连接", message),
   });
   const rpc = new DesktopRpc(service);
