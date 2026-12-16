@@ -157,7 +157,10 @@ export function buildUpdatePatch(source: SourceDefinition, state: FormState): Su
 
 /** 不用请求就知道的问题（红字）；没有返回 null。 */
 export function testPrecheck(source: SourceDefinition, state: FormState): string | null {
+  const next = scheduleNext(source, state.values);
+  if (next && !next.ok) return "时间格式不对";
   for (const field of visibleFilterFields(source, state.values)) {
+    if (isScheduleSource(source) && field.required && isEmpty(field, state.values[field.key])) return requiredMessage(field);
     if (REPO_KEYS.has(field.key) && field.required && isEmpty(field, state.values[field.key])) return "没填仓库，没法检查";
     if (WHITELIST_KEYS.has(field.key) && field.required && isEmpty(field, state.values[field.key])) return "白名单是空的，收不到任何人的信";
   }
