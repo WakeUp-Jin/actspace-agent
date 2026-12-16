@@ -99,7 +99,7 @@ export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, 
   const role = view?.role ?? null;
   const models = role === "agent" && view ? modelSummary(view) : null;
   const switchLabel = role === "hand" ? "给本机会话使用" : role === "agent" ? "同时当作手" : null;
-  const showTools = role === "hand" && view !== undefined && open && view.toolsState === "ready" && view.tools.length > 0;
+  const showTools = connected && role === "hand" && view !== undefined && open && view.toolsState === "ready" && view.tools.length > 0;
   return (
     <div role="listitem" aria-label={host.name} ref={rowRef}>
       <div className={cn("flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5", !connected && "[&_[data-dim]]:opacity-60")}>
