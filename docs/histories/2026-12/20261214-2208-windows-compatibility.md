@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Windows 外部引擎的版本、登录状态及交互进程统一隐藏控制台。错误流跨块解码，避免截断中文字符。
 - 修复只选外部引擎时被本机模型校验拦下的问题。引擎或服务器 Agent 只同步技能，普通会话照常同步模型选项。首次发送未被接收时，建好的会话独占恢复草稿。显示可操作的失败说明，避免把 IPC 和路径细节泄露到提示。
 - Windows 全量测试出现父、子任务关闭用例超时。用夹具进入等待状态的事件触发关闭，保留请求次数、任务状态和进程退出校验，不改实际 Host 的关闭时序。
 - 修复 Windows 重复启动：在设置好桌面端目录后按目录取得 Electron 单实例锁，已有实例恢复、显示并聚焦原窗口，重复进程在注册快捷键和启动 Host 之前以 0 退出。发布实测增加 Windows 锁持有断言。补记同名模型和连接测试状态的更新说明。
@@ -112,6 +113,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/core/runtime/src/harness/engine-probe.ts`、`packages/external-engine/engine-driver/` 进程、用例和说明。
 - `apps/desktop/src/renderer/` 下 Composer、输入框类型、发送与错误提示、会话网关和对应测试，聊天输入框规范、Space 界面规范和发布记录。
 - `scripts/test/host-subagent-drain-process.test.mjs` 覆盖子任务先到达或冷启动较慢的两种顺序。
 - `apps/desktop/src/main/{index,main-lifecycle,verify-desktop}.ts`、`apps/desktop/src/main/test/main-lifecycle.test.ts`、`docs/RELIABILITY.md`、`docs/releases/feature-release-notes.md` 记录单实例处理与验证。

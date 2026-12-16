@@ -1,4 +1,5 @@
 import { fixtureCommand, installFixture } from "./fixtures/cli.js";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -16,6 +17,7 @@ import {
   type EngineStartOptions,
 } from "../index.js";
 import { autoAllowedCommand } from "../codex.js";
+import { WireProcess } from "../process.js";
 vi.mock("../process.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../process.js")>();
   // Windows launches Node for both --version and the handshake. The shortened
@@ -308,6 +310,23 @@ it("does not auto allow a different executable, chained command or substitution"
     expect(autoAllowedCommand(command, ["actspace"])).toBe(false);
   expect(autoAllowedCommand(["/bin/zsh", "-lc", "actspace space board"], ["actspace"])).toBe(true);
 });
+it("preserves a split UTF-8 diagnostic sent by a native process", async () => {
+  const wire = new WireProcess(process.execPath, ["-e", `
+    const bytes = Buffer.from("fixture: 模型不可用\\nsecond line");
+    const offset = Buffer.byteLength("fixture: ") + 1;
+    process.stderr.write(bytes.subarray(0, offset));
+    process.stdin.once("data", () => process.stderr.end(bytes.subarray(offset)));
+  `], { cwd: process.cwd(), env: process.env }, () => {}, () => {});
+  try {
+    await once(wire.child.stderr, "data");
+    wire.child.stdin.end("continue");
+    await wire.exited;
+    expect(wire.error("fallback")).toBe("fixture: 模型不可用");
+  } finally {
+    await wire.end();
+  }
+});
+
 it("detects missing commands and throws EngineStartError", async () => {
   const env = { ...process.env, PATH: await temp() };
   for (const engine of ["claude-code", "codex"] as const) {
