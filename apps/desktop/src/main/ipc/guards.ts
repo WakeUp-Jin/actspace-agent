@@ -196,7 +196,6 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.harnessEvolution.getEdit, EDIT_ID],
   [contract.harnessEvolution.decide, input => isRecord(input) ? evolutionDecideProblem(input.id, input.decision, input.reason, input.agentName) ?? null : "Invalid decision"],
   [contract.harnessEvolution.retry, EDIT_ID],
-  [contract.harnessEvolution.abandon, EDIT_ID],
   [contract.harnessEvolution.history, evolutionFilter],
   [contract.harnessEvolution.runNow, NO_INPUT],
   [contract.harnessEvolution.stop, NO_INPUT],

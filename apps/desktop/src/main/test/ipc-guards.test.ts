@@ -168,7 +168,6 @@ const CASES: Record<string, Case> = {
   "skills.uninstall": { spec: contract.skills.uninstall, valid: [{ directory: "/d" }], invalid: [{}, "/d"] },
   "harnessEvolution.getEdit": { spec: contract.harnessEvolution.getEdit, valid: ["fix-grep"], invalid: [undefined, "", 1, {}, "a b", "../x"] },
   "harnessEvolution.retry": { spec: contract.harnessEvolution.retry, valid: ["fix-grep"], invalid: [undefined, "", 1, {}] },
-  "harnessEvolution.abandon": { spec: contract.harnessEvolution.abandon, valid: ["fix-grep"], invalid: [undefined, "", 1, {}] },
   "harnessEvolution.decide": {
     spec: contract.harnessEvolution.decide,
     valid: [{ id: "fix-grep", decision: "approve" }, { id: "fix-grep", decision: "reject" }, { id: "fix-grep", decision: "reject", reason: "不需要" }],

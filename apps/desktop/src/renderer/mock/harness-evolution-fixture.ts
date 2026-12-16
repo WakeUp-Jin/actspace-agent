@@ -102,15 +102,15 @@ export const MOCK_EVOLUTION_EDITS: readonly EvolutionEditSummary[] = [
   { id: "web-search-legacy", title: "停用旧的网页搜索插件", reason: "30 天里一次也没被调用，新的 web_fetch 已经覆盖它的用法。", status: "pending-review" },
   { id: "todo-check", title: "长任务每 10 步核对一次待办", reason: "超过 30 步的会话里，27% 结束时待办没勾完。", status: "evaluating" },
   { id: "edit-preview", title: "edit 成功后返回改动处前后 3 行", reason: "edit 之后紧跟一次 read 的情况占 41%。", status: "approved", effective: "idle" },
-  { id: "grep-limit", title: "grep 默认最多返回 200 条", status: "expired", statusNote: "和现在的 Harness 有冲突" },
+  { id: "grep-limit", title: "grep 默认最多返回 200 条", status: "needs-update", statusNote: "和现在的 Harness 有冲突" },
   { id: "compact-keep-tools", title: "压缩时保留最近 3 次工具调用的原文", status: "failed", statusNote: "加载时出错，旧版本在继续运行。" },
 ];
 
 export const MOCK_EVOLUTION_HISTORY: readonly EvolutionHistoryEntry[] = [
-  { id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
-  { id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" } },
-  { id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" } },
-  { id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" } },
+  { ref: "1111111111111111111111111111111111111111", id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
+  { ref: "2222222222222222222222222222222222222222", id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" } },
+  { ref: "refs/archive/rejected/auto-commit", id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" } },
+  { ref: "refs/archive/abandoned/drop-examples", id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedReason: "评估里 3 道题变差，改法不对" } },
 ];
 
 // ── V3 上下文自进化：改动种类、上下文改动、回放、常驻用量和提醒 ──
@@ -226,11 +226,11 @@ const V3_EDITS: readonly EvolutionEditSummary[] = [
 ];
 
 const V3_HISTORY: readonly EvolutionHistoryEntry[] = [
-  { id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["tool-plugin"] },
-  { id: "compaction-note", title: "压缩摘要里写明改过的文件路径", at: "2026-11-29T08:40:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["context"] },
-  { id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" }, kinds: ["auxiliary-plugin", "context"] },
-  { id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" }, kinds: ["context"] },
-  { id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" }, kinds: ["tool-plugin"] },
+  { ref: "5555555555555555555555555555555555555555", id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["tool-plugin"] },
+  { ref: "6666666666666666666666666666666666666666", id: "compaction-note", title: "压缩摘要里写明改过的文件路径", at: "2026-11-29T08:40:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["context"] },
+  { ref: "refs/archive/rejected/auto-commit", id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" }, kinds: ["auxiliary-plugin", "context"] },
+  { ref: "refs/archive/abandoned/drop-examples", id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedReason: "评估里 3 道题变差，改法不对" }, kinds: ["context"] },
+  { ref: "9999999999999999999999999999999999999999", id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" }, kinds: ["tool-plugin"] },
 ];
 
 const warning = (code: ContextTextWarning["code"], entryId: string, message: string, bundle: string): ContextTextWarning => ({ code, entryId, message: `${entryId} ${message}`, bundle });
@@ -255,7 +255,7 @@ export function mockHarnessEvolutionV3(options: { readonly reminders?: "none" | 
   });
 }
 
-/** 评估环境跟着评估位置走：本机查 Docker，云端查 Daytona API key。 */
+/** 评估环境跟着评估位置走：本机查 Docker，云端查 Modal 登录信息。 */
 function environmentFor(place: "local" | "cloud"): EvaluationEnvironment {
   const cloud = place === "cloud";
   return {
@@ -264,7 +264,7 @@ function environmentFor(place: "local" | "cloud"): EvaluationEnvironment {
       { id: "docker", ok: true, required: !cloud, detail: "27.3.1" },
       { id: "python", ok: true, required: true, detail: "3.12.4" },
       { id: "harbor", ok: true, required: true, detail: "0.1.40" },
-      { id: "daytona-api-key", ok: false, required: cloud, detail: cloud ? "没有设置 DAYTONA_API_KEY" : "只有云端评估需要" },
+      { id: "modal-token", ok: false, required: cloud, detail: cloud ? "没有 Modal 登录信息" : "只有云端评估需要" },
     ],
   };
 }
@@ -303,14 +303,13 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
     "harnessEvolution.decide": async ({ id, decision }: { id: string; decision: "approve" | "reject" }): Promise<EvolutionApplyResult> => {
       const edit = edits.find((item) => item.id === id);
       edits = edits.filter((item) => item.id !== id);
-      if (edit) history = [{ id, title: edit.title, at: new Date().toISOString(), result: decision === "approve" ? "applied" : "rejected", source: { kind: "harness-engineer" } }, ...history];
+      if (edit) history = [{ ref: decision === "approve" ? "e".repeat(40) : `refs/archive/rejected/${id}`, id, title: edit.title, at: new Date().toISOString(), result: decision === "approve" ? "applied" : "rejected", source: { kind: "harness-engineer" } }, ...history];
       return decision === "approve" ? { outcome: "approved", effective: reviews[id]?.effective ?? "next-step", applied: (reviews[id]?.effective ?? "next-step") === "next-step" } : { outcome: "rejected" };
     },
     "harnessEvolution.retry": async (id: string): Promise<EvolutionApplyResult> => {
       edits = edits.filter((item) => item.id !== id);
       return { outcome: "approved", effective: "next-step", applied: true };
     },
-    "harnessEvolution.abandon": async (id: string) => { edits = edits.filter((item) => item.id !== id); },
     "harnessEvolution.history": async (filter: EvolutionAgentFilter = {}) => mine(history, filter),
     "harnessEvolution.runNow": async () => ({ started: true as const, runId: "mock-run" }),
     "harnessEvolution.stop": async () => undefined,

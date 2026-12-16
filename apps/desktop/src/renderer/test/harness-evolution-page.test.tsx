@@ -12,13 +12,12 @@ afterEach(() => { vi.useRealTimers(); });
 const user = () => userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-/** 示例服务，加上对 decide / retry / abandon / runNow 等的调用记录；`extra` 再覆盖。 */
+/** 示例服务，加上对 decide / retry / runNow 等的调用记录；`extra` 再覆盖。 */
 function install(options: Parameters<typeof mockHarnessEvolution>[0] = {}, extra: BridgeOverrides = {}) {
   const base = mockHarnessEvolution(options);
   const spies = {
     decide: vi.fn(base["harnessEvolution.decide"]),
     retry: vi.fn(base["harnessEvolution.retry"]),
-    abandon: vi.fn(base["harnessEvolution.abandon"]),
     runNow: vi.fn(base["harnessEvolution.runNow"] as () => Promise<{ started: true; runId: string } | { started: false; reason: "already-running"; message: string }>),
     stop: vi.fn(base["harnessEvolution.stop"]),
     listEdits: vi.fn(base["harnessEvolution.listEdits"]),
@@ -28,7 +27,6 @@ function install(options: Parameters<typeof mockHarnessEvolution>[0] = {}, extra
     ...base,
     "harnessEvolution.decide": spies.decide,
     "harnessEvolution.retry": spies.retry,
-    "harnessEvolution.abandon": spies.abandon,
     "harnessEvolution.runNow": spies.runNow,
     "harnessEvolution.stop": spies.stop,
     "harnessEvolution.listEdits": spies.listEdits,
@@ -233,24 +231,27 @@ describe("处理中", () => {
     expect(within(approved).getByText("已批准，空闲后生效")).toBeInTheDocument();
     expect(within(approved).queryByRole("button")).toBeNull();
 
-    const expired = row("grep 默认最多返回 200 条");
-    expect(within(expired).getByText("已过期")).toBeInTheDocument();
-    expect(within(expired).getByText("和现在的 Harness 有冲突，Harness 工程师下次运行时会改好再提交。")).toBeInTheDocument();
-    expect(within(expired).getByRole("button", { name: /放弃/ })).toBeInTheDocument();
-    expect(within(expired).queryByRole("button", { name: /重试/ })).toBeNull();
+    const needsUpdate = row("grep 默认最多返回 200 条");
+    expect(within(needsUpdate).getByText("需要更新")).toBeInTheDocument();
+    expect(within(needsUpdate).getByText("和现在的 Harness 有冲突，等 Harness 工程师更新后重新申请。")).toBeInTheDocument();
+    expect(within(needsUpdate).getByRole("button", { name: /拒绝/ })).toBeInTheDocument();
+    expect(within(needsUpdate).queryByRole("button", { name: /批准/ })).toBeNull();
+    expect(within(needsUpdate).queryByRole("button", { name: /重试/ })).toBeNull();
 
     const failed = row("压缩时保留最近 3 次工具调用的原文");
     expect(within(failed).getByText("生效失败")).toBeInTheDocument();
     expect(within(failed).getByText("加载时出错，旧版本在继续运行。")).toBeInTheDocument();
     expect(within(failed).getByRole("button", { name: /重试/ })).toBeInTheDocument();
-    expect(within(failed).queryByRole("button", { name: /放弃/ })).toBeNull();
+    expect(within(failed).getByRole("button", { name: /拒绝/ })).toBeInTheDocument();
   });
 
-  it("放弃调用 abandon，重试调用 retry", async () => {
-    const { abandon, retry } = install();
+  it("需要更新的行点拒绝：理由框提交后调 decide(reject)，重试调用 retry", async () => {
+    const { decide, retry } = install();
     const { u, section } = await openProcessing();
-    await u.click(within(section).getByRole("button", { name: "放弃 grep 默认最多返回 200 条" }));
-    expect(abandon).toHaveBeenCalledWith("grep-limit");
+    await u.click(within(section).getByRole("button", { name: "拒绝 grep 默认最多返回 200 条" }));
+    const reason = within(section).getByRole("textbox", { name: "拒绝 grep 默认最多返回 200 条 的理由" });
+    await u.type(reason, "不需要{Enter}");
+    expect(decide).toHaveBeenCalledWith({ id: "grep-limit", decision: "reject", reason: "不需要" });
     await u.click(within(section).getByRole("button", { name: "重试 压缩时保留最近 3 次工具调用的原文" }));
     expect(retry).toHaveBeenCalledWith("compact-keep-tools");
   });
@@ -400,7 +401,7 @@ describe("历史、菜单和运行设置", () => {
     expect(screen.getByText("主动和被动的修改都在这里。")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "今天" })).toBeInTheDocument();
     expect(screen.getByText("Harness 工程师 · 你的理由：不要替我提交代码")).toBeInTheDocument();
-    expect(screen.getByText("Harness 工程师 · 评估变差，自己放弃了")).toBeInTheDocument();
+    expect(screen.getByText("Harness 工程师 · 放弃原因：评估里 3 道题变差，改法不对")).toBeInTheDocument();
     expect(screen.getByText("已放弃")).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "算一下项目周期" }));
     expect(onOpenSession).toHaveBeenCalledWith("mock-session-cycle");
@@ -462,7 +463,7 @@ describe("历史、菜单和运行设置", () => {
     const before = checkEnvironment.mock.calls.length;
     await u.click(within(dialog).getByRole("radio", { name: "云端" }));
     await u.click(within(dialog).getByRole("button", { name: "确认并切换到云端" }));
-    expect(await within(dialog).findByText("没有设置 DAYTONA_API_KEY")).toBeInTheDocument();
+    expect(await within(dialog).findByText("没有 Modal 登录信息")).toBeInTheDocument();
     expect(within(dialog).getByText("缺少")).toBeInTheDocument();
     expect(checkEnvironment.mock.calls.length).toBeGreaterThan(before);
   });

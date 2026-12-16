@@ -49,9 +49,10 @@ describe("列表", () => {
     expect(processingStatus(edit("a", "evaluating"))).toEqual({ text: "评估中", tone: "running" });
     expect(processingStatus(edit("a", "approved", { effective: "idle" })).text).toBe("已批准，空闲后生效");
     expect(processingStatus(edit("a", "approved")).text).toBe("已批准，排队生效");
-    expect(processingStatus(edit("a", "expired"))).toEqual({ text: "已过期", tone: "warn" });
+    expect(processingStatus(edit("a", "needs-update"))).toEqual({ text: "需要更新", tone: "warn" });
     expect(processingStatus(edit("a", "failed"))).toEqual({ text: "生效失败", tone: "danger" });
-    expect(processingNote(edit("a", "expired", { statusNote: "和现在的 Harness 有冲突。" }))).toBe("和现在的 Harness 有冲突，Harness 工程师下次运行时会改好再提交。");
+    expect(processingNote(edit("a", "needs-update", { statusNote: "和现在的 Harness 有冲突。" }))).toBe("和现在的 Harness 有冲突，等 Harness 工程师更新后重新申请。");
+    expect(processingNote(edit("a", "needs-update"))).toBe("和现在的版本合不上，等 Harness 工程师更新后重新申请。");
     expect(processingNote(edit("a", "failed", { statusNote: "加载时出错" }))).toBe("加载时出错");
   });
 
@@ -72,9 +73,9 @@ describe("决定后那一行", () => {
     expect(decidedView({ decision: "approve", result: { outcome: "approved", effective: "next-step", applied: true } }).suffix).toBe("已生效");
     expect(decidedView({ decision: "approve", result: { outcome: "approved", effective: "restart", applied: false } }).suffix).toBe("重启后生效");
   });
-  it("拒绝写已拒绝；过期、失败和没发出去写原因", () => {
+  it("拒绝写已拒绝；需要更新、失败和没发出去写原因", () => {
     expect(decidedView({ decision: "reject" })).toMatchObject({ prefix: "已拒绝", check: false });
-    expect(decidedView({ decision: "approve", result: { outcome: "expired", message: "有冲突" } })).toMatchObject({ tone: "warn", suffix: "已过期：有冲突" });
+    expect(decidedView({ decision: "approve", result: { outcome: "needs-update", message: "有冲突" } })).toMatchObject({ tone: "warn", suffix: "需要更新：有冲突" });
     expect(decidedView({ decision: "approve", result: { outcome: "failed", message: "加载失败" } })).toMatchObject({ tone: "danger", suffix: "生效失败：加载失败" });
     expect(decidedView({ decision: "approve", error: "Harness 还没有启动" }).suffix).toBe("没有发出去：Harness 还没有启动");
   });
@@ -94,7 +95,7 @@ describe("评估标签页", () => {
 });
 
 describe("历史", () => {
-  const entry = (id: string, day: number, source: EvolutionHistoryEntry["source"]): EvolutionHistoryEntry => ({ id, title: id, at: at(day), result: "applied", source });
+  const entry = (id: string, day: number, source: EvolutionHistoryEntry["source"]): EvolutionHistoryEntry => ({ id, title: id, at: at(day), result: "applied", source, ref: "a".repeat(40) });
   it("按天分组，新的在上", () => {
     const days = groupHistory([entry("old", 1, { kind: "harness-engineer" }), entry("new", 2, { kind: "harness-engineer" }), entry("also-old", 1, { kind: "harness-engineer" })], NOW);
     expect(days.map((day) => [day.label, day.entries.map((item) => item.id)])).toEqual([["今天", ["new"]], ["昨天", ["old", "also-old"]]]);
@@ -106,7 +107,8 @@ describe("历史", () => {
     expect(historySource(entry("a", 2, { kind: "user", sessionId: "s" }), (id) => (id === "s" ? "统计单词数" : undefined))).toEqual({ before: "你在「", link: { text: "统计单词数", sessionId: "s" }, after: "」里要求的" });
     expect(historySource(entry("a", 2, { kind: "user", sessionId: "other" }), () => undefined)).toEqual({ before: "你要求的", after: "" });
     expect(historySource(entry("a", 2, { kind: "harness-engineer", userReason: "不要" })).before).toBe("Harness 工程师 · 你的理由：不要");
-    expect(historySource(entry("a", 2, { kind: "harness-engineer", abandonedBecause: "evaluation-worse" })).before).toBe("Harness 工程师 · 评估变差，自己放弃了");
+    expect(historySource(entry("a", 2, { kind: "harness-engineer", abandonedReason: "3 道题变差" })).before).toBe("Harness 工程师 · 放弃原因：3 道题变差");
+    expect(historySource(entry("a", 2, { kind: "harness-engineer" })).before).toBe("Harness 工程师");
   });
 });
 

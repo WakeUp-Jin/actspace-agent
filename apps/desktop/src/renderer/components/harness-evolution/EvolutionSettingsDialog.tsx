@@ -14,7 +14,7 @@ import { SegmentedControl, SettingGroup, SettingRow, SettingsInput, Stepper, Tog
 import { harnessEvolutionApi } from "../../api/harness-evolution";
 import { friendlyError } from "./evolution-model";
 
-const CHECK_LABEL = { docker: "Docker", python: "Python", harbor: "Harbor", "daytona-api-key": "Daytona API key" } as const;
+const CHECK_LABEL = { docker: "Docker", python: "Python", harbor: "Harbor", "modal-token": "Modal 登录信息" } as const;
 const PLACE_OPTIONS = [{ value: "local", label: "本机" }, { value: "cloud", label: "云端" }] as const;
 
 function datasetLabel(source: EvolutionDatasetSource): string {
@@ -62,7 +62,7 @@ export function EvolutionSettingsDialog({ onClose }: { onClose: () => void }) {
       const next = await harnessEvolutionApi.setSettings(patch);
       setSettings(next);
       setTime(next.schedule.time);
-      // 评估位置变了，要检查的东西（本机查 Docker，云端查 Daytona API key）也变了，马上重新检查。
+      // 评估位置变了，要检查的东西（本机查 Docker，云端查 Modal 登录信息）也变了，马上重新检查。
       if (patch.evaluation?.place) check();
       return true;
     } catch (error) {
@@ -128,7 +128,7 @@ export function EvolutionSettingsDialog({ onClose }: { onClose: () => void }) {
               <SettingGroup title="评估">
                 <SettingRow
                   title="评估位置"
-                  description={confirmingCloud ? undefined : "本机用 Docker 跑；云端用 Daytona。"}
+                  description={confirmingCloud ? undefined : "本机用 Docker 跑；云端用 Modal。"}
                   control={<SegmentedControl ariaLabel="评估位置" value={settings.evaluation.place} options={PLACE_OPTIONS} onChange={choosePlace} />}
                 />
                 {confirmingCloud ? (
@@ -155,7 +155,7 @@ export function EvolutionSettingsDialog({ onClose }: { onClose: () => void }) {
                 />
               </SettingGroup>
 
-              <SettingGroup title="数据集" description="评估用的题。你自己建的题放在数据目录的 tasks 文件夹里，会一起带上。">
+              <SettingGroup title="数据集" description="评估用的题。你自己建的题按 Agent 分开，放在数据目录的 tasks 文件夹里，会一起带上。">
                 {settings.evaluation.datasets.map((source) => (
                   <SettingRow
                     key={datasetLabel(source)}

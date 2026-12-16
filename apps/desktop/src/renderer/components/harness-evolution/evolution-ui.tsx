@@ -1,6 +1,9 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
+import { EVOLUTION_DECISION_REASON_MAX_CHARS } from "@actspace/shared";
+import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
+import { SettingsInput } from "../settings/SettingsPrimitives";
 import { cn } from "../ui/cn";
 import { ToolLogShimmer } from "../messages/ToolLogShimmer";
 import { getToolLogRunningTextAttrs, TOOL_LOG_LINE_TEXT_RUNNING_CLASS } from "../messages/toolLogStyles";
@@ -70,5 +73,35 @@ export function KindPills({ labels, size = "md", className }: { labels: readonly
         <span key={label} className={cn("inline-flex items-center whitespace-nowrap rounded-full bg-surface-subtle text-text-muted", size === "md" ? "h-5.5 px-2.25 text-act-xs" : "h-4.5 px-1.75 text-act-xxs")}>{label}</span>
       ))}
     </span>
+  );
+}
+
+/** 拒绝的理由框：待审核、需要更新、失败三种行共用；理由选填，Enter 提交，Esc 取消。 */
+export function ReasonBox({ title, onCancel, onSubmit }: { title: string; onCancel: () => void; onSubmit: (reason?: string) => void }) {
+  const [reason, setReason] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current?.focus(); }, []);
+  const submit = () => onSubmit(reason.trim() || undefined);
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // 输入法选字时的 Enter 不是提交。
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter") { event.preventDefault(); submit(); }
+    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
+  };
+  return (
+    <div className="mt-3 flex items-center gap-2">
+      <SettingsInput
+        ref={input}
+        width="full"
+        aria-label={`拒绝 ${title} 的理由`}
+        placeholder="为什么不要？（选填，Harness 工程师以后会参考）"
+        maxLength={EVOLUTION_DECISION_REASON_MAX_CHARS}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <Button variant="ghost" shape="pill" onClick={onCancel}>取消</Button>
+      <Button variant="danger-solid" shape="pill" onClick={submit}>拒绝</Button>
+    </div>
   );
 }

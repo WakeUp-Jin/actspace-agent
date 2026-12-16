@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useState } from "react";
 import { Check } from "lucide-react";
-import { EVOLUTION_DECISION_REASON_MAX_CHARS, type ContextResidentUsage, type EvolutionEditDetail, type EvolutionEditSummary } from "@actspace/shared";
+import type { ContextResidentUsage, EvolutionEditDetail, EvolutionEditSummary } from "@actspace/shared";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { cn } from "../ui/cn";
-import { SettingsInput } from "../settings/SettingsPrimitives";
 import { EvolutionDetail } from "./EvolutionDetail";
-import { KindPills, LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
+import { KindPills, LinkButton, ReasonBox, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
 import { EvolutionNameDialog } from "./EvolutionNameDialog";
 import { EvolutionTarget } from "./EvolutionTarget";
 import { decidedView, kindLabels, type PendingRow, type QueuedDecision } from "./evolution-model";
@@ -113,35 +112,6 @@ function PendingItem({
       ) : null}
       {rejecting ? <ReasonBox title={edit.title} onCancel={onCancelReject} onSubmit={onReject} /> : null}
       {open ? <EvolutionDetail editId={edit.id} refreshKey={refreshKey} resident={resident} onOpenSession={onOpenSession} onLoaded={onDetailLoaded} /> : null}
-    </div>
-  );
-}
-
-function ReasonBox({ title, onCancel, onSubmit }: { title: string; onCancel: () => void; onSubmit: (reason?: string) => void }) {
-  const [reason, setReason] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); }, []);
-  const submit = () => onSubmit(reason.trim() || undefined);
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    // 输入法选字时的 Enter 不是提交。
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter") { event.preventDefault(); submit(); }
-    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
-  };
-  return (
-    <div className="mt-3 flex items-center gap-2">
-      <SettingsInput
-        ref={input}
-        width="full"
-        aria-label={`拒绝 ${title} 的理由`}
-        placeholder="为什么不要？（选填，Harness 工程师以后会参考）"
-        maxLength={EVOLUTION_DECISION_REASON_MAX_CHARS}
-        value={reason}
-        onChange={(event) => setReason(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      <Button variant="ghost" shape="pill" onClick={onCancel}>取消</Button>
-      <Button variant="danger-solid" shape="pill" onClick={submit}>拒绝</Button>
     </div>
   );
 }

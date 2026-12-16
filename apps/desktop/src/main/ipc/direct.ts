@@ -85,7 +85,6 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
   ipc.handle(contract.harnessEvolution.getEdit, input => rpc.request(routes["harnessEvolution.getEdit"].method, { editId: input }));
   ipc.handle(contract.harnessEvolution.decide, input => rpc.request(routes["harnessEvolution.decide"].method, input));
   ipc.handle(contract.harnessEvolution.retry, input => rpc.request(routes["harnessEvolution.retry"].method, { editId: input }));
-  ipc.handle(contract.harnessEvolution.abandon, async input => { await rpc.request(routes["harnessEvolution.abandon"].method, { editId: input }); });
   ipc.handle(contract.harnessEvolution.history, input => rpc.request(routes["harnessEvolution.history"].method, input));
   ipc.handle(contract.harnessEvolution.runNow, () => rpc.request(routes["harnessEvolution.runNow"].method, {}));
   ipc.handle(contract.harnessEvolution.stop, async () => { await rpc.request(routes["harnessEvolution.stop"].method, {}); });

@@ -19,7 +19,7 @@ const EDITS: readonly EvolutionEditSummary[] = [
   { id: "grow-1", title: "测试补全：从这条会话长出一个 Agent", reason: "你反复让它补测试。", status: "pending-review", createsAgent: true },
 ];
 const HISTORY: readonly EvolutionHistoryEntry[] = [
-  { id: "h-fe", title: "前端：已批准的旧修改", at: new Date().toISOString(), result: "applied", source: { kind: "harness-engineer" }, agentId: "agt_fe" },
+  { ref: "a".repeat(40), id: "h-fe", title: "前端：已批准的旧修改", at: new Date().toISOString(), result: "applied", source: { kind: "harness-engineer" }, agentId: "agt_fe" },
 ];
 
 function install() {
