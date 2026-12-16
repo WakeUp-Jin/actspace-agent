@@ -33,12 +33,14 @@
 - **评估期间不再收回写权限。** 评估和上线认的是申请时记下的那个提交（第 5 节），之后再提交的不算数。
 - **改动结束时收回。** 上线、拒绝、放弃之后，这次改动放开的权限都收回。
 
-B 提供登记接口（`tool-runtime`、`tool-shell`、`sandbox`），交回里给出名字；A 在批 2 接上。
+登记接口（B 已做，`tool-runtime` 的 `HostWritableRoots`）：登记用 `add(record.worktree, { allowDelete: true, sessionId: record.sessionId, pluginRepo: harnessPaths(dataRoot).repo })`，收回用 `remove(record.worktree)`。worktree 还没建时就可以登记。`tool-shell` 自己按会话查登记。A 在主体里接上，注意事项见 `tmp/reports/v4-b.md` 的「A 包接线」。
 
 ## 3. 检查
 
 - **查的内容和现在一样，不新增。** 现在实际是五样：文件格式、导入、类型、组合、文本条目。另有两条一直就有的规则：别的 Agent 也在用的插件包要先复制再改；不能带底座一侧的条目。V4-02 第 6 节写的是「四样」，A 改文档时改对。
-- **批 0：抽成一个函数。** A 把 `PluginEdits.#check`（`plugin-manager/src/edits.ts` 约 1068 行）里的检查搬到 `plugin-manager/src/check.ts` 并导出。入参：数据目录、要查的目录、它属于哪个 Agent（底座的不填）、取文本条目用的服务。返回失败列表。行为不变，现有测试照过。A 在批 0 的交回里给出签名，主会话写回这一节，然后才派 B。
+- **批 0：抽成一个函数。** A 把 `PluginEdits.#check`（`plugin-manager/src/edits.ts` 约 1068 行）里的检查搬到 `plugin-manager/src/check.ts` 并导出。入参：数据目录、要查的目录、它属于哪个 Agent（底座的不填）、取文本条目用的服务。返回失败列表。行为不变，现有测试照过。
+- **批 0 的结果（2026-12-16）。** `@actspace/plugin-manager` 导出 `checkPluginEdit(input: PluginEditCheckInput): Promise<PluginEditCheckResult>`，结果是 `{ ok: true, value }` 或 `{ ok: false, failures: EditFailure[] }`。入参除了上面四样，还要：`branch`（读配置、清单、文本用的 git 引用，传提交号，不传字面量 `HEAD`）、`worktree`（读源码和类型用的检出目录）、`approvedCommit`、`sharedModules`、`typesRoot`、`base`、`builtinEntries`、`compatibility`。每一项从哪里取、怎么只读启动，见 `tmp/reports/v4-a-batch0.md` 的「B 包接入」。
+- **检查看的是已提交的内容。** 配置、清单、文本按 git 引用读，源码和类型按检出目录读。worktree 里有未提交的改动时，命令照常跑，在标准错误里说一句「有未提交的改动，配置和文本只按已提交的内容检查」，`--json` 的结果里带 `dirty: true`。底座的闸门只认提交（第 5 节）。
 - **失败项只报哪里不对。** 哪一样检查、文件、行、列、说明。检查失败项上不再带「下一步该怎么做」的文字；`nextStep` 这个字段别处还在用，留着。
 - **命令。** `apps/cli` 加 `check` 子命令：`check --worktree <目录> [--json]`。只读启动：不调模型，不联网，不拿写入锁（`host-admin/.writer-lock`），只写临时目录。它调的就是上面那个函数。通过退出 0，不通过退出 1 并列出失败项，用法或环境不对退出 2。
 - **启动器。** 应用把能跑这个命令的启动器路径放进 `bash` 的环境变量 `ACTSPACE_PLUGIN_CHECK`，开发版和打包版都要有。
