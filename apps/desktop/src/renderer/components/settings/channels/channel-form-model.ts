@@ -184,6 +184,12 @@ const isEmptyValue = (field: SourceField, value: SpaceJsonValue | undefined): bo
   return submit === undefined || (Array.isArray(submit) && submit.length === 0);
 };
 
+/** 对没有预设的地址，只在服务器字段还没填全时提示并展开。 */
+export function needsServerSettings(source: SourceDefinition, state: ChannelFormState): boolean {
+  return presetMatch(source, state.config)?.kind === "unknown" && source.configSchema.account.some(field =>
+    field.advanced && field.required && isEmptyValue(field, state.config[field.key]));
+}
+
 function requiredMessage(field: SourceField): string {
   if (WHITELIST_KEYS.has(field.key)) return "发信人白名单不能空，至少填一个";
   if (REPO_KEYS.has(field.key)) return "填一个仓库，例如 shop/payments";

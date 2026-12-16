@@ -150,6 +150,38 @@ describe("设置 › 渠道：接入页", () => {
     expect(screen.queryByText("协调 Agent 可以在私聊和群里回复收到的消息。")).toBeNull();
   });
 
+  it("连接检查展开高级设置后，结果与操作仍可见", async () => {
+    const user = userEvent.setup();
+    setupBridge(NONE, "space");
+    const form = await openConnect(user, "飞书");
+    await user.type(within(form).getByLabelText(/App ID/), "cli_demo");
+    await user.type(within(form).getByLabelText(/App Secret/), "example");
+    const footer = within(form).getByRole("button", { name: "检查连接" }).closest("footer")!;
+    const scroll = vi.spyOn(footer, "scrollIntoView");
+    await user.click(within(form).getByRole("button", { name: "检查连接" }));
+    expect(await screen.findByText("产品讨论群")).toBeInTheDocument();
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+  });
+
+  it("检查过程中修改配置，旧的连接结果不再覆盖当前表单", async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const test = vi.fn(async () => { await pending; return { ok: true as const, value: { ok: true, message: "旧配置连接成功" } }; });
+    setupBridge({ ...NONE, "subscriptions.test": test }, "space");
+    const form = await openConnect(user, "飞书");
+    const account = within(form).getByLabelText(/App ID/);
+    await user.type(account, "cli_one");
+    await user.type(within(form).getByLabelText(/App Secret/), "example");
+    await user.click(within(form).getByRole("button", { name: "检查连接" }));
+    expect(test).toHaveBeenCalledTimes(1);
+    await user.type(account, "_changed");
+    finish();
+    await waitFor(() => expect(within(form).getByRole("button", { name: "检查连接" })).toBeEnabled());
+    expect(screen.queryByText("旧配置连接成功")).toBeNull();
+    expect(advancedToggle()).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("检查前手动展开高级设置：群列表还没取，写提示；名字的占位是自动名字", async () => {
     const user = userEvent.setup();
     setupBridge(NONE, "space");
@@ -256,6 +288,13 @@ describe("设置 › 渠道：接入页", () => {
     expect(advancedToggle()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("没认出这个邮箱，填一下服务器。")).toBeInTheDocument();
     expect(within(form).getByLabelText(/IMAP 服务器/)).toHaveValue("");
+    await user.type(within(form).getByLabelText(/IMAP 服务器/), "imap.example.test");
+    await user.type(within(form).getByLabelText(/SMTP 服务器/), "smtp.example.test");
+    expect(screen.queryByText(/填一下服务器/)).toBeNull();
+    await user.click(advancedToggle());
+    await user.click(within(form).getByLabelText(/邮箱地址/));
+    await user.tab();
+    expect(advancedToggle()).toHaveAttribute("aria-expanded", "false");
   });
 
   it("GitHub：按仓库指定列的是上面填的仓库", async () => {

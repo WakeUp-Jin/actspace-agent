@@ -14,7 +14,7 @@ import { DisconnectChannelDialog } from "./DisconnectChannelDialog";
 import { SourceFieldInput } from "./SourceFieldInput";
 import { CHANNEL_HELP, channelIntro, channelSpaceHint, ROUTE_WAITING } from "./channel-copy";
 import {
-  advancedFields, autoChannelName, buildChannelInput, buildRouteTargetsInput, buildTestInput, initialChannelState, outsideFields, presetMatch, routeItems,
+  advancedFields, autoChannelName, buildChannelInput, buildRouteTargetsInput, buildTestInput, initialChannelState, needsServerSettings, outsideFields, presetMatch, routeItems,
   setConfigValue, setFilterValue, setRoute, testFailText, testOkText, testPrecheck, validateChannel, type ChannelField, type ChannelFormState,
 } from "./channel-form-model";
 
@@ -49,6 +49,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
   const [targets, setTargets] = useState<TargetsLoad>({ status: "idle" });
   const [disconnecting, setDisconnecting] = useState(false);
   const stateRef = useRef(state);
+  const footerRef = useRef<HTMLElement>(null);
   stateRef.current = state;
   const targetsSeq = useRef(0);
 
@@ -80,13 +81,20 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
     return () => { targetsSeq.current += 1; };
   }, []);
 
+  // 高级设置和群列表会把底栏推到视口外。结果出来后只滚到刚好看得见的位置。
+  useEffect(() => {
+    if (testResult) footerRef.current?.scrollIntoView({ block: "nearest" });
+  }, [testResult, targets.status]);
+
   const runTest = async () => {
     const early = testPrecheck(source, state, channel);
     if (early) { setTestResult({ ok: false, text: early }); return; }
     setTesting(true);
     setTestResult(null);
+    const tested = stateRef.current;
     try {
-      const result = await testSubscriptionSource(source.kind, buildTestInput(source, stateRef.current, channel));
+      const result = await testSubscriptionSource(source.kind, buildTestInput(source, tested, channel));
+      if (stateRef.current !== tested) return;
       if (result.ok) {
         setTestResult({ ok: true, text: testOkText(result.message) });
         setAdvancedOpen(true);
@@ -95,7 +103,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
         setTestResult({ ok: false, text: testFailText(result.message) });
       }
     } catch (failure) {
-      setTestResult({ ok: false, text: testFailText(describeFailure(failure, "")) });
+      if (stateRef.current === tested) setTestResult({ ok: false, text: testFailText(describeFailure(failure, "")) });
     } finally {
       setTesting(false);
     }
@@ -137,8 +145,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
           idPrefix={idPrefix}
           value={state.config[field.key]}
           onChange={(next: SpaceJsonValue) => update(setConfigValue(source, state, field.key, next))}
-          // 邮箱地址改完：后缀没认出来就把高级设置展开，让用户填服务器。
-          {...(field.key === presetField ? { onBlur: () => { if (presetMatch(source, stateRef.current.config)?.kind === "unknown") setAdvancedOpen(true); } } : {})}
+          {...(field.key === presetField ? { onBlur: () => { if (needsServerSettings(source, stateRef.current)) setAdvancedOpen(true); } } : {})}
         />
       );
     }
@@ -223,7 +230,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
                   <Toggle checked={state.replyAllowed} onChange={(replyAllowed) => update({ ...state, replyAllowed })} ariaLabel="允许回复" />
                 </div>
               ) : null}
-              {match && advancedAccount.some((item) => item.scope === "account") ? (
+              {match && (match.kind === "known" || needsServerSettings(source, state)) && advancedAccount.some((item) => item.scope === "account") ? (
                 <p className="text-act-xs leading-relaxed text-text-muted">
                   {match.kind === "known" ? `按 ${match.suffix} 自动填好了，一般不用改。` : "没认出这个邮箱，填一下服务器。"}
                 </p>
@@ -236,7 +243,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
           ) : null}
         </div>
 
-        <footer className="flex flex-col gap-2.5 border-t border-line/60 pt-4">
+        <footer ref={footerRef} className="flex flex-col gap-2.5 border-t border-line/60 pt-4">
           <TestResultLine testing={testing} result={testResult} />
           {attempted && problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
           <FormError message={saveError} />
