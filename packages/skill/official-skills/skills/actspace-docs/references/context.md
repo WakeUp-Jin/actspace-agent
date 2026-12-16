@@ -169,10 +169,10 @@ Read a line range from a workspace file. Always pass offset and limit; never rea
 用户说「读大文件时总是一次读完，把上下文占满了」。
 
 1. 查现状：`harness_inspect`，`{ "query": "context", "entry": "tool/read_file/description" }`。看 `defaultText`、有没有别的包改过（`contributions`）、`resident` 还剩多少。
-2. `plugin_edit_start`，`name` 填 `read-big-files`，`purpose` 写「读大文件时分段读」。不带 `copy`。
-3. 在返回的 worktree 里写四处：
+2. `plugin_edit_start`，`name` 填 `read-big-files`，`purpose` 写「读大文件时分段读」。进入插件仓库读 `AGENTS.md`，按仓库规矩建好 worktree。
+3. 在自己的 worktree 里写四处：
 
-   `harness.yml`，把包名加进 `bundles`：
+   `agents/<agentId>/harness.yml`，把包名加进 `bundles`：
 
    ```yaml
    bundles:
@@ -201,7 +201,7 @@ Read a line range from a workspace file. Always pass offset and limit; never rea
    When a file is longer than 2000 lines, read it in ranges of at most 500 lines.
    ```
 
-4. `plugin_edit_submit`。检查通过后，用户在审批卡上看到「追加文本 `tool/read_file/description`」和这句话，批准。
+4. 按仓库规矩检查、提交后，用 `plugin_edit_submit` 申请上线。检查通过后，用户在审批卡上看到「追加文本 `tool/read_file/description`」和这句话，批准。
 5. 这一轮对话结束后新文本生效（空闲后生效）。告诉用户发下一条消息后再验证，见 `verification.md`。
 
 ### 例二：覆盖一个系统提示段
@@ -249,7 +249,7 @@ description: 审查 Pull Request 时使用：按固定清单检查改动，给�
 
 ## 提交检查不通过怎么办
 
-`plugin_edit_submit` 返回 `check-failed`，每条失败有文件、消息、下一步。常见的：
+`plugin_edit_submit` 返回 `check-failed`，按文件、行列和错误消息定位。常见的：
 
 | 消息大意 | 原因 | 怎么改 |
 |---|---|---|
