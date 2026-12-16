@@ -67,7 +67,7 @@
     "typecheck": "pnpm build:deps && pnpm --filter \"{apps/*}\" --fail-if-no-match typecheck",
     "check:site": "pnpm --filter @actspace/site check",
     "ci": "./scripts/ci.sh",
-    "check:docs": "./scripts/check-docs.sh",
+    "check:docs": "node scripts/run-bash.mjs ./scripts/check-docs.sh",
     "check:desktop-build-graph": "node scripts/generate-desktop-build-graph.mjs --check",
     "check:current-docs": "node scripts/check-current-docs.mjs",
     "check:secrets": "./scripts/check-secrets.sh",

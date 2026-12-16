@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { runSteps } from "../run-steps.mjs";
 
 const node = JSON.stringify(process.execPath);
+test("Bash checks preserve UTF-8 arguments, output and a failing exit code", () => {
+  const result = spawnSync(process.execPath, [resolve("scripts/run-bash.mjs"), "-c", 'printf "%s" "$1"; exit 7', "test", "中文 路径"], { encoding: "utf8" });
+  assert.equal(result.status, 7, result.stderr);
+  assert.equal(result.stdout, "中文 路径");
+});
 const exitWith = (code) => `${node} -e "process.exit(${code})"`;
 const touch = (file) => `${node} -e "require('node:fs').writeFileSync('${file}', '')"`;
 
