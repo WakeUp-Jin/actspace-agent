@@ -18,6 +18,9 @@ import {
 import { autoAllowedCommand } from "../codex.js";
 vi.mock("../process.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../process.js")>();
+  // Windows launches Node for both --version and the handshake. The shortened
+  // deadline can expire before the second process has even written its trace.
+  if (process.platform === "win32") return actual;
   return {
     ...actual,
     withTimeout: <T>(work: Promise<T>, ms: number, message: string) =>
@@ -232,8 +235,8 @@ for (const engine of ["claude-code", "codex"] as const)
         expect.objectContaining({ name: "EngineStartError", message: "fixture startup failed" }),
       );
     });
-    it("times out an unready CLI", async () => {
-      await expect(start(engine, "silent")).rejects.toBeInstanceOf(EngineStartError);
+    it("times out an unready CLI", { timeout: 25_000 }, async () => {
+      await expect(start(engine, "silent")).rejects.toMatchObject({ name: "EngineStartError", message: "外部引擎在 15 秒内没有就绪" });
     });
     it("fails exactly one active turn when the process crashes", async () => {
       const { p } = await start(engine, "crash");
@@ -352,7 +355,7 @@ it("computes the Claude project record path", () => {
   }
 });
 for (const scenario of ["basic", "model-error", "model-timeout"])
-  it(`lists Claude Code models from the initialize reply: ${scenario}`, async () => {
+  it(`lists Claude Code models from the initialize reply: ${scenario}`, { timeout: 20_000 }, async () => {
     const dir = await temp(),
       trace = join(dir, "trace.jsonl");
     await installFixture(dir, "claude");
@@ -370,21 +373,25 @@ for (const scenario of ["basic", "model-error", "model-timeout"])
     );
     // 只握手：没发用户消息，用户钩子关着。
     const frames = (await readFile(trace, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    expect(frames.some((frame) => frame.request?.subtype === "initialize")).toBe(true);
     expect(frames.some((frame) => frame.type === "user")).toBe(false);
     expect(frames.find((frame) => frame.type === "spawn").args).toContain('{"disableAllHooks":true}');
   });
 for (const scenario of ["basic", "model-error", "model-timeout"])
-  it(`lists Codex models: ${scenario}`, async () => {
-    const dir = await temp();
+  it(`lists Codex models: ${scenario}`, { timeout: 20_000 }, async () => {
+    const dir = await temp(), trace = join(dir, "trace.jsonl");
     await installFixture(dir, "codex");
     const models = await listModels("codex", {
-      env: { ...process.env, PATH: dir, EE_FIXTURE_SCENARIO: scenario },
+      env: { ...process.env, PATH: dir, EE_FIXTURE_SCENARIO: scenario, EE_FIXTURE_TRACE: trace },
     });
     expect(models).toEqual(
       scenario === "basic"
         ? [{ id: "fake-model", label: "Fake Model", efforts: ["low", "high"], defaultEffort: "high" }]
         : [],
     );
+    const frames = (await readFile(trace, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    expect(frames.some((frame) => frame.method === "model/list")).toBe(true);
+    expect(frames.some((frame) => frame.method === "turn/start")).toBe(false);
   });
 it("skips a broken first PATH candidate and starts the next working installation", async () => {
   const bad = await temp(),
