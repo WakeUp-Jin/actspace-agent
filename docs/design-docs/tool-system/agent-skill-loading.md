@@ -43,7 +43,9 @@ description: Use when building or reviewing frontend interfaces.
 
 ## Prompt 与正文读取
 
-Host 在构建运行所需的 prompt source 时调用 `discoverSkills()`。`core/skills-catalog` contributor 注入 `id/name/description/location/source` 与内容 digest provenance，不包含正文。Chat 模式不注入工作区 Skill catalog。
+Host 在每轮开始时读取 `settings.skills.disabled`，按有效条目的 ID 或历史显示名匹配。先合并项目、上下文文件包、主目录、用户和官方来源，再过滤给模型的目录。同 ID 被禁用时，优先级较低的副本也不会补位。设置页仍可管理被禁用的条目。切换开关从下一轮起生效，当前轮的多次模型请求沿用同一份选择。
+
+`core/skills-catalog` 提供 `id/name/description/location/source` 与内容摘要，不包含正文。Chat 模式不注入工作区 Skill 目录。
 
 模型可用通用 `read_file` 按 catalog 的绝对 `location` 读取正文，再相对 `SKILL.md` 所在目录探索资源。没有 `load_skill` 专用工具。
 

@@ -33,8 +33,7 @@ export async function discoverSkills(input: string | SkillDiscoveryOptions, root
   }
   if (options.officialRoot !== false) scanRoots.push({ root: options.officialRoot ?? officialSkillsRoot, source: `actspace-official@${OFFICIAL_SKILLS_VERSION}` });
   for (const { root, source } of scanRoots) await scanRoot(root, source, catalog, 0, { files: 0 });
-  const disabledIds = new Set(catalog.list().filter(skill => options.disabled?.includes(skill.id) || options.disabled?.includes(skill.name)).map(skill => skill.id));
-  return new SkillCatalog(catalog.all().filter(skill => !disabledIds.has(skill.id)));
+  return catalog.withoutDisabled(options.disabled);
 }
 
 async function scanRoot(root: string, source: string, catalog: SkillCatalog, depth: number, state: { files: number }): Promise<void> {

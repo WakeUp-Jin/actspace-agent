@@ -18,6 +18,7 @@ export type PromptHostPort = {
   readonly workspaceRoot: string;
   readonly resolveSource?: (workspaceRoot: string) => RuntimePromptSource | Promise<RuntimePromptSource>;
   readonly resolveUserSource?: () => RuntimePromptSource | Promise<RuntimePromptSource>;
+  readonly disabledSkillIds?: () => readonly string[];
 };
 export const PROMPT_HOST_PORT = serviceKey<PromptHostPort>(PROMPT_HOST_PORT_ID);
 
@@ -41,7 +42,10 @@ export class SystemPromptService extends Service implements PromptRuntimeService
   readonly createCoreContributors = createCoreContributors;
   private userTexts?: UserContextTexts;
   private disposed = false;
-  private readonly cache = new Map<string, { sessionId?: string; turnId: string; pending: Promise<RuntimePromptSource> }>();
+  private readonly cache = new Map<string, {
+    sessionId?: string; turnId: string; pending: Promise<RuntimePromptSource>;
+    disabled?: readonly string[]; view?: { source: RuntimePromptSource; filtered: RuntimePromptSource };
+  }>();
 
   constructor(ctx: CordisServiceContext, source: RuntimePromptSource, host: PromptHostPort, texts?: ContextTextsService) {
     super(ctx, PROMPT_RUNTIME_SERVICE.id);
@@ -52,16 +56,29 @@ export class SystemPromptService extends Service implements PromptRuntimeService
     this.resolveSource = async workspaceRoot => await host.resolveSource?.(workspaceRoot) ?? emptyRuntimePromptSource();
     this.resolveForTurn = (workspaceRoot, turnId, chat, sessionId) => {
       const key = `${sessionId ?? ""}\0${workspaceRoot}\0${turnId}\0${chat}`;
-      let pending = this.cache.get(key)?.pending;
-      if (!pending) {
-        pending = Promise.resolve(chat ? host.resolveUserSource?.() ?? emptyRuntimePromptSource() : this.resolveSource(workspaceRoot)).then(source => {
+      let entry = this.cache.get(key);
+      if (!entry) {
+        const disabled = chat ? undefined : host.disabledSkillIds?.();
+        const pending = Promise.resolve(chat ? host.resolveUserSource?.() ?? emptyRuntimePromptSource() : this.resolveSource(workspaceRoot)).then(source => {
           if (source.warnings.length) throw new Error(`Context rules source failed: ${source.warnings.join("; ")}`);
           return source;
         });
-        this.cache.set(key, { sessionId, turnId, pending });
+        entry = { sessionId, turnId, pending, disabled: disabled?.length ? [...disabled] : undefined };
+        this.cache.set(key, entry);
         if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
       }
-      return pending.then(source => userTexts ? userTexts.resolve(source) : source);
+      const turn = entry;
+      return turn.pending.then(async raw => {
+        // Keep the text registry complete. Only the model's view of the merged
+        // project, package and global catalog is filtered, once per generation.
+        const source = userTexts ? await userTexts.resolve(raw) : raw;
+        if (!turn.disabled) return source;
+        if (turn.view?.source === source) return turn.view.filtered;
+        const skills = source.skills.withoutDisabled(turn.disabled);
+        const filtered = skills === source.skills ? source : { ...source, skills };
+        turn.view = { source, filtered };
+        return filtered;
+      });
     };
     // Terminal journal facts also cover cancellation/recovery, unlike agent/turn-stopping.
     // Scan at most 256 entries, independent of journal length. Session ownership keeps

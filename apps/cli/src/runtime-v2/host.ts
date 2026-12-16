@@ -92,7 +92,11 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           [MODEL_CONNECTION_HOST_PORT_ID]: createHostModelConnectionPort(settings),
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes, modelSettings: settings },
           [runtime.HEADLESS_HOST_PORT_ID]: { enabled: false },
-          [runtime.PROMPT_HOST_PORT_ID]: { workspaceRoot, resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot), resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }) },
+          [runtime.PROMPT_HOST_PORT_ID]: {
+            workspaceRoot, disabledSkillIds: () => settings.current.skills.disabled,
+            resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot),
+            resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }),
+          },
           ...createNodeToolHostServices({ settings, windowsSandboxPath: resolveNodeHostWindowsSandboxPath(process.env, CLI_REPO_ROOT, __dirname), nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), readArtifact, resolveArtifact }),
         } });
         return runtime.bootProfileRuntime({ host, dataRoot: config.dataRoot, hostServices, gracefulShutdownMs: 10000, finalShutdownMs: 4000,

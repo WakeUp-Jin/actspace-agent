@@ -4,6 +4,8 @@ import { SkillCatalog } from "@actspace/skill";
 import { SystemPromptService } from "../plugin.js";
 import { emptyRuntimePromptSource, type RuntimePromptSource } from "../host-context.js";
 import { contribute } from "../context-source-support.js";
+import { ContextTextRegistry } from "../../../context-texts/src/registry.js";
+import { createSelectedSkillContributor } from "../skills/contributor.js";
 
 function fixture() {
   const ctx = new CordisContextClass();
@@ -18,6 +20,38 @@ function fixture() {
 }
 
 describe("prompt turn cache ownership", () => {
+  it("applies current disabled ids and old display names to the merged catalog once per turn", async () => {
+    const ctx = new CordisContextClass(), texts = new ContextTextRegistry();
+    const file = { name: "本机卡片", id: "local-card", path: "/cards/SKILL.md", source: "actspace-home",
+      contentDigest: "local", description: "本机", fileText: "---\nname: local-card\ndescription: 本机\n---\nBody" };
+    const skills = new SkillCatalog([file, { ...file, name: "project", id: "proj", source: ".agents/skills" }]);
+    const bundle = (label: string) => ({ name: "notes", root: "/notes", order: 0, files: [], skills: [{
+      entryId: "skills/review", path: "context/skills/review/SKILL.md", description: label,
+      text: `---\nname: review\ndescription: ${label}\n---\nBody`,
+    }] });
+    texts.registerBundles([bundle("before")]);
+    const host = { workspaceRoot: "/work", resolveSource: () => ({ ...emptyRuntimePromptSource(), skills }),
+      disabledSkillIds: vi.fn(() => ["本机卡片", "review"]) };
+    const prompt = new SystemPromptService(ctx, emptyRuntimePromptSource(), host, texts);
+    const start = (id: string) => prompt.resolveForTurn("/work", id, false, "session");
+    try {
+      const first = await start("one");
+      expect(first.skills.list().map(item => item.id)).toEqual(["proj"]);
+      expect(texts.entry("skills/local-card")).toBeDefined();
+      expect(host.disabledSkillIds).toHaveBeenCalledTimes(1);
+      host.disabledSkillIds.mockReturnValue(["proj"]);
+      expect(await start("one")).toBe(first);
+      expect(host.disabledSkillIds).toHaveBeenCalledTimes(1);
+      texts.registerBundles([bundle("after")]);
+      expect((await start("one")).skills.get("review")).toBeUndefined();
+      const next = await start("two");
+      expect(next.skills.list().map(item => item.id)).toEqual(["local-card", "review"]);
+      expect(next.skills.get("review")?.description).toBe("after");
+      expect(host.disabledSkillIds).toHaveBeenCalledTimes(2);
+      await expect(createSelectedSkillContributor(next.skills, "scope", ["proj"]).resolve({} as never)).rejects.toThrow("proj");
+    } finally { await ctx.fiber.dispose(); }
+  });
+
   it.each(["completed", "step-limit", "failed", "aborted", "interrupted", "forked"])("releases ended sources for %s without accumulating rounds", async reason => {
     const f = fixture();
     try {
