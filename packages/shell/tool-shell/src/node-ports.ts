@@ -8,12 +8,12 @@ export { sessionScratchDirectory } from "./scratch.js";
 import * as nodePath from "node:path";
 import { delimiter, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
-import { isLexicallyInside, toolChildEnv } from "@actspace/shared";
+import { homePath, isLexicallyInside, toolChildEnv } from "@actspace/shared";
 import { CONTEXT_TRACE_DETAIL_LABEL, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { spawnHostProcess } from "@actspace/sandbox/node-ports";
 import type { HostProcessSpec, SandboxExecution, SandboxRequest, SandboxResult, SandboxService } from "@actspace/sandbox/types";
 import type { BackgroundTaskHost, BackgroundTaskTerminal } from "@actspace/background-tasks";
-import type { ToolBodyResult, ToolExecutionContext } from "@actspace/tool-runtime";
+import type { HostWritableRoots, ToolBodyResult, ToolExecutionContext } from "@actspace/tool-runtime";
 import { redactToolText } from "@actspace/tool-runtime";
 import type { BashPythonRuntime, ToolPorts } from "./plugin.js";
 import { SessionBashLogs, sweepStaleScratchDirectories } from "./bash-log.js";
@@ -59,6 +59,7 @@ type BashOptions = {
   /** Holds `sessions/<sessionId>/bash-log/`, the command logs. */
   readonly dataRoot: string;
   readonly sandbox?: SandboxService;
+  readonly writableRoots?: HostWritableRoots;
   readonly background?: BackgroundTaskHost;
   /** Tests only: the per-Session `bash-log/` cap. */
   readonly sessionLogCapBytes?: number;
@@ -109,9 +110,19 @@ async function executeBash(
   if (typeof subscription === "string") return failed("INVALID_ARGUMENTS", subscription, false);
   const workspaceRoot = resolve(context.workspaceRoot || options.workspaceRoot);
   const cwd = resolve(workspaceRoot, stringArg(args, "cwd") || ".");
-  if (!within(workspaceRoot, cwd)) return failed("WORKSPACE_BOUNDARY_DENIED", "Bash cwd is outside the workspace.", false);
+  const edits = options.writableRoots?.pluginEdits(context.sessionId) ?? [];
   const realCwd = await realpath(cwd).catch(() => undefined);
-  if (realCwd === undefined || !within(await realpath(workspaceRoot), realCwd)) return failed("WORKSPACE_BOUNDARY_DENIED", "Bash cwd is unavailable or escapes the workspace.", false);
+  const workspace = await realpath(workspaceRoot);
+  const harness = await realpath(homePath(options.dataRoot, "harness")).catch(() => undefined);
+  const reserved = harness ? ["repo", "worktrees"].map(name => join(harness, name)) : [];
+  if (reserved.some(path => within(workspace, path) || within(path, workspace))) {
+    return failed("WORKSPACE_BOUNDARY_DENIED", "Workspace overlaps the plugin repository or worktrees.", false);
+  }
+  const pluginRoots = edits.flatMap(edit => [edit.repo, edit.worktree]);
+  const inWorkspace = realCwd && within(workspaceRoot, cwd) && within(workspace, realCwd);
+  if (!realCwd || (!inWorkspace && !pluginRoots.some(root => within(root, realCwd)))) {
+    return failed("WORKSPACE_BOUNDARY_DENIED", "Bash cwd is unavailable or outside the allowed directories.", false);
+  }
   const duplicate = registry.find(context.sessionId, realCwd, command);
   if (duplicate !== undefined) return backgrounded(duplicate, "already_running", options.getText);
   if (registry.running(context.sessionId) >= MAX_BACKGROUND_PER_SESSION) return failed("BASH_TASK_LIMIT", `Background task limit reached (${MAX_BACKGROUND_PER_SESSION}).`, false);
@@ -133,15 +144,21 @@ async function executeBash(
     const argv = [process.platform === "darwin" ? "/bin/zsh" : "/bin/bash", "-lc", command];
     const beforeStart = options.background?.trackProcess
       ? (pid: number) => options.background!.trackProcess!(context.sessionId, log.id, pid) : undefined;
+    const request = !noSandbox ? await sandboxedRequest(argv, realCwd, workspace, scratchRoot, env, harness, edits) : undefined;
+    if (edits.some(edit => edit.revoked.aborted)) return failed("WORKSPACE_BOUNDARY_DENIED", "Plugin edit closed.", false);
     const run = !options.sandbox
       ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env })
-      : options.sandbox.run({ beforeStart, ...(noSandbox
-        ? { purpose: "tool", isolation: "none", argv, cwd: realCwd, env, scratchDir: scratchRoot }
-        : await sandboxedRequest(argv, realCwd, workspaceRoot, scratchRoot, env)) });
+      : options.sandbox.run({ beforeStart, ...(request ?? { purpose: "tool", isolation: "none", argv, cwd: realCwd, env, scratchDir: scratchRoot }) });
     const sandboxed = !noSandbox;
     const monitor = new OutputMonitor(subscription, options.subscriptionMatchTimeoutMs);
     const processHandle = new ProcessHandle(run, log.path, monitor.handleChunk);
     registry.own(processHandle);
+    const revoke = () => processHandle.forceTerminate();
+    const grants = noSandbox ? edits.filter(edit => within(edit.worktree, realCwd) || within(edit.repo, realCwd)) : edits;
+    for (const edit of grants) edit.revoked.addEventListener("abort", revoke);
+    void processHandle.wait.then(() => {
+      for (const edit of grants) edit.revoked.removeEventListener("abort", revoke);
+    });
     // The monitor owns a thread once output arrives; whichever way this call ends, the thread ends with the process.
     void processHandle.wait.then(() => monitor.dispose());
     const abort = () => processHandle.kill();
@@ -277,9 +294,21 @@ function directRun(spec: HostProcessSpec): BashRun {
 }
 
 /** Canonical paths, so the policy and TMPDIR name the same directory. The log is written by this process, not the command. The tool template adds the .git denies. */
-async function sandboxedRequest(argv: readonly string[], cwd: string, workspaceRoot: string, scratchRoot: string, env: NodeJS.ProcessEnv): Promise<SandboxRequest> {
+async function sandboxedRequest(argv: readonly string[], cwd: string, workspace: string, scratchRoot: string, env: NodeJS.ProcessEnv,
+  harness: string | undefined, edits: ReturnType<HostWritableRoots["pluginEdits"]>): Promise<SandboxRequest> {
   const scratch = await realpath(scratchRoot);
-  return { purpose: "tool", isolation: "sandboxed", argv, cwd, env: { ...env, TMPDIR: scratch }, scratchDir: scratch, filesystem: { readWrite: [await realpath(workspaceRoot), scratch, await realpath(tmpdir())] } };
+  const temp = await realpath(tmpdir());
+  // A temporary data root must not implicitly open main or every other Session's worktree.
+  const readWrite = [workspace, scratch];
+  if (!harness || !within(temp, harness)) readWrite.push(temp);
+  // nono requires grant directories to exist. Git accepts an empty directory for worktree add.
+  for (const { worktree } of edits) {
+    await mkdir(worktree, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+  }
+  const pluginEdits = edits.map(({ repo, worktree }) => ({ repo, worktree }));
+  return { purpose: "tool", isolation: "sandboxed", argv, cwd, env: { ...env, TMPDIR: scratch }, scratchDir: scratch, filesystem: { readWrite }, pluginEdits };
 }
 
 /**
@@ -645,7 +674,7 @@ function backgroundBoundary(blockMs: number): { readonly promise: Promise<false>
   return { promise, cancel: () => { if (timer !== undefined) clearTimeout(timer); if (immediate !== undefined) clearImmediate(immediate); } };
 }
 
-function within(root: string, candidate: string): boolean { return isLexicallyInside(nodePath, root, candidate, { includeRoot: true }); }
+export function within(root: string, candidate: string): boolean { return isLexicallyInside(nodePath, root, candidate, { includeRoot: true }); }
 function stringArg(args: Readonly<Record<string, RuntimeJsonValue>>, name: string): string { return typeof args[name] === "string" ? args[name] : ""; }
 function clampInteger(value: RuntimeJsonValue | undefined, fallback: number, min: number, max: number): number { return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.trunc(value))) : fallback; }
 function dataImage(output: string): { readonly mediaType: string; readonly data: string } | undefined { const match = output.trim().match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=\r\n]+)$/i); return match?.[1] && match[2] ? { mediaType: match[1].toLowerCase(), data: match[2].replace(/\s/g, "") } : undefined; }

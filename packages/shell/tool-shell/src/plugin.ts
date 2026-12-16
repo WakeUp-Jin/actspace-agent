@@ -4,7 +4,7 @@ import { TEXTS } from "./texts.js";
 import { realpath } from "node:fs/promises";
 import { analyzeCommandPrefixGrant } from "./command-prefix.js";
 import { queryPathsWithinWorkspace } from "./query-paths.js";
-import { HOST_WRITABLE_ROOTS_SERVICE, isPathWithin, PROCESS_HOST_PORT, TOOL_RUNTIME_SERVICE, type BundledPythonGrant, type ProcessHostGrant } from "@actspace/tool-runtime";
+import { HOST_WRITABLE_ROOTS_SERVICE, type HostWritableRoots, isPathWithin, PROCESS_HOST_PORT, TOOL_RUNTIME_SERVICE, type BundledPythonGrant, type ProcessHostGrant } from "@actspace/tool-runtime";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { getBashHardRejectReason } from "./command-rules.js";
@@ -14,11 +14,11 @@ import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, ge
 import { BACKGROUND_TASK_HOST_PORT, type BackgroundTaskHost } from "@actspace/background-tasks";
 import { SANDBOX_SERVICE, type SandboxService } from "@actspace/sandbox/types";
 import { SHELL_TOOLS_PLUGIN_ID, type SHELL_TOOLS_TOOLS } from "./manifest.js";
-import { createNodeBashToolPorts } from "./node-ports.js";
+import { createNodeBashToolPorts, within } from "./node-ports.js";
 import { ScratchOwners, sessionScratchDirectory } from "./scratch.js";
 
-function createGrantedPorts(grant: ProcessHostGrant, background: BackgroundTaskHost | undefined, sandbox: SandboxService | undefined, dataRoot: string, scratchOwner: (sessionId: string) => string, getText?: import("@actspace/shared").ContextTextGetter): ToolPorts {
-  const ports = createNodeBashToolPorts({ getText, lifetime: grant.lifetime, workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
+function createGrantedPorts(grant: ProcessHostGrant, writableRoots: HostWritableRoots | undefined, background: BackgroundTaskHost | undefined, sandbox: SandboxService | undefined, dataRoot: string, scratchOwner: (sessionId: string) => string, getText?: import("@actspace/shared").ContextTextGetter): ToolPorts {
+  const ports = createNodeBashToolPorts({ writableRoots, getText, lifetime: grant.lifetime, workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
   grant.onProcesses?.(ports);
   return ports;
 }
@@ -69,12 +69,12 @@ export async function apply(ctx: CordisContext): Promise<void> {
   const sandbox = getService(ctx, SANDBOX_SERVICE);
   const grant = getService(ctx, PROCESS_HOST_PORT);
   const scratchOwners = grant?.lifetime?.use(Symbol.for("actspace.shell-tools.scratch-owners"), () => ({ value: new ScratchOwners() })) ?? new ScratchOwners();
-  const ports: ToolPorts = grant ? createGrantedPorts(grant, getService(ctx, BACKGROUND_TASK_HOST_PORT), sandbox, dataRoot, scratchOwners.ownerOf, getText) : {};
+  const writableRoots = getService(ctx, HOST_WRITABLE_ROOTS_SERVICE);
+  const ports: ToolPorts = grant ? createGrantedPorts(grant, writableRoots, getService(ctx, BACKGROUND_TASK_HOST_PORT), sandbox, dataRoot, scratchOwners.ownerOf, getText) : {};
   let registrations: readonly ToolRegistration[];
-  try { registrations = registerTools(runtime, ports, sandbox); }
+  try { registrations = registerTools(runtime, ports, sandbox, writableRoots); }
   catch (error) { await ports.dispose?.(); throw error; }
   // write_file / read_file inside the scratch directory need no workspace-scope approval; the Host cleans it up.
-  const writableRoots = getService(ctx, HOST_WRITABLE_ROOTS_SERVICE);
   const scratchRoot = ports.scratchRoot;
   if (scratchRoot !== undefined) writableRoots?.add(scratchRoot);
   const service: ShellToolsService = Object.freeze({
@@ -93,12 +93,12 @@ export async function apply(ctx: CordisContext): Promise<void> {
     if (failures.length) throw new AggregateError(failures.map((item) => item.reason), "shell-tools cleanup failed.");
   }, "shell-tools");
 }
-export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, sandbox?: SandboxService): readonly ToolRegistration[] {
+export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, sandbox?: SandboxService, writableRoots?: HostWritableRoots): readonly ToolRegistration[] {
   const registrations: ToolRegistration[] = [];
   try {
     for (const item of TOOL_DEFINITIONS) {
       const handler = ports[item.localName] ?? (async () => ({ status: "failed" as const, modelOutput: [{ type: "text" as const, text: `${item.localName} Host capability is unavailable.` }], summary: `${item.localName} unavailable`, failure: { code: "CAPABILITY_UNAVAILABLE", message: `${item.localName} Host capability is unavailable.`, retryable: false } }));
-      registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract(item.localName, sandbox, ports.scratchRoot) }) }));
+      registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract(item.localName, sandbox, ports.scratchRoot, writableRoots) }) }));
     }
     return Object.freeze(registrations);
   } catch (error) {
@@ -111,15 +111,18 @@ export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, sa
  * `noSandbox` on the process resource is what the user approves: `full-access`, an escalation request, or a sandbox that
  * is missing or cannot serve the tool template. Execution follows the admitted value, never a later mode or status.
  */
-function permissionContract(name: ToolName, sandbox: SandboxService | undefined, scratchRoot?: string): ToolPermissionContract {
+function permissionContract(name: ToolName, sandbox: SandboxService | undefined, scratchRoot?: string, writableRoots?: HostWritableRoots): ToolPermissionContract {
   if (name !== "bash") return { extractResources: () => [], evaluate: () => ({ kind: "allow" as const }) };
   const scriptRoots = scratchRoot === undefined ? [] : [scratchRoot];
   const contract: ToolPermissionContract = {
     grantAudience: { pluginId: SHELL_TOOLS_PLUGIN_ID, permissionDomain: "bash", policyVersion: 1 },
     extractResources: async (args, context) => {
       const command = typeof args.command === "string" ? args.command : "";
-      const workspaceRoot = await realpath(context.workspaceRoot);
+      const workspace = await realpath(context.workspaceRoot);
       const cwd = await realpath(resolve(context.workspaceRoot, typeof args.cwd === "string" ? args.cwd : "."));
+      const edits = context.sessionId ? writableRoots?.pluginEdits(context.sessionId) : undefined;
+      const workspaceRoot = edits?.flatMap(edit => [edit.worktree, edit.repo])
+        .find(root => within(root, cwd)) ?? workspace;
       const noSandbox = context.mode === "full-access" || escalation(args) === "requested" || !(await sandbox?.status("tool"))?.available;
       let analysis = !noSandbox && isPathWithin(workspaceRoot, cwd) ? analyzeCommandPrefixGrant(command) : undefined;
       if (analysis && !await queryPathsWithinWorkspace(analysis, cwd, workspaceRoot, scriptRoots)) analysis = undefined;
@@ -129,7 +132,10 @@ function permissionContract(name: ToolName, sandbox: SandboxService | undefined,
     evaluate: (args, resources, context) => {
       const command = typeof args.command === "string" ? args.command : "";
       const cwd = typeof args.cwd === "string" ? resolve(context.workspaceRoot, args.cwd) : context.workspaceRoot;
-      const reason = getBashHardRejectReason(command, cwd, context.workspaceRoot);
+      const resource = resources.find(item => item.kind === "process");
+      const root = resource?.workspaceRoot ?? context.workspaceRoot;
+      if (resource && !isPathWithin(root, resource.cwd)) return { kind: "deny", code: "WORKSPACE_BOUNDARY_DENIED", reason: "Bash cwd is outside the allowed directories." };
+      const reason = getBashHardRejectReason(command, resource?.cwd ?? cwd, root);
       if (reason) return { kind: "deny" as const, code: "BASH_COMMAND_DENIED", reason };
       const escalated = escalation(args);
       if (escalated === "invalid") return { kind: "deny" as const, code: "BASH_ESCALATION_INVALID", reason: "sandbox_permissions and justification must be given together." };
@@ -140,7 +146,7 @@ function permissionContract(name: ToolName, sandbox: SandboxService | undefined,
     suggestGrants: (_args, resources) => resources.flatMap(resource => resource.kind === "process" && resource.grantPrefix && resource.workspaceRoot && resource.noSandbox === false ? [{
       action: "process.execute" as const, access: "execute" as const,
       selector: { kind: "command_prefix" as const, prefix: resource.grantPrefix, cwdRoot: resource.workspaceRoot },
-      label: `允许当前会话在当前工作区内运行符合规则的 ${resource.grantPrefix.join(" ")} 命令；执行环境沿用现有设置`,
+      label: `允许当前会话在 ${resource.workspaceRoot} 内运行符合规则的 ${resource.grantPrefix.join(" ")} 命令；执行环境沿用现有设置`,
     }] : []),
   };
   return Object.freeze(contract);
@@ -154,7 +160,7 @@ function escalation(args: Readonly<Record<string, RuntimeJsonValue>>): "none" | 
 type DefinitionEntry = { readonly localName: ToolName; readonly definition: ToolDefinition };
 const SHELL = ["process"] as const;
 export const TOOL_DEFINITIONS: readonly DefinitionEntry[] = Object.freeze([
-  definition("bash", ["agent"], "Run one non-interactive command in the workspace. Large output returns a bounded head plus a full output file reference. Read the resolved output path with read_file offset/limit or grep; do not rerun the command with head to recover output. Use dedicated file and search tools instead of shell equivalents. Unless the session is in full-access, the command runs in a sandbox: the workspace and the temp directory are writable; writes outside the workspace or to .git/hooks and .git/config are blocked, and so is the keychain (git push over HTTPS, gh); credential directories are not readable; the network is open.", SHELL, "exclusive", objectSchema({ command: stringSchema("Shell command."), cwd: stringSchema("Working directory."), blockMs: { type: "integer", minimum: 0, maximum: 600_000, default: 30_000 }, intent: { type: "string", minLength: 1, maxLength: 120 }, notifyOnOutput: { type: "object", properties: { pattern: stringSchema("Regular expression matched against output lines."), reason: { type: "string", minLength: 1, maxLength: 80 }, debounceMs: { type: "integer", minimum: 5_000, default: 5_000 } }, required: ["pattern", "reason"], additionalProperties: false }, sandbox_permissions: { type: "string", enum: ["require_escalated"], description: "Run this command outside the sandbox. Requires justification and asks the user to approve this one run. Request it only after the sandbox blocked the command, or when the command clearly must write outside the workspace or use the keychain (git push over HTTPS, gh; in the sandbox gh misreports its token as invalid). Do not request it up front." }, justification: { type: "string", minLength: 1, maxLength: 200, description: "One sentence shown to the user on the approval card: why this command must run outside the sandbox. Only with sandbox_permissions." } }, ["command", "intent"]), ["/command"]),
+  definition("bash", ["agent"], "Run one non-interactive command in the workspace or a plugin repository or worktree registered to this session. Large output returns a bounded head plus a full output file reference. Read the resolved output path with read_file offset/limit or grep; do not rerun the command with head to recover output. Use dedicated file and search tools instead of shell equivalents. Unless the session is in full-access, the command runs in a sandbox: the workspace, temp directory, registered worktrees and their common .git are writable. The main checkout, .git/hooks and .git/config are protected, and so is the keychain (git push over HTTPS, gh); credential directories are not readable; the network is open.", SHELL, "exclusive", objectSchema({ command: stringSchema("Shell command."), cwd: stringSchema("Working directory."), blockMs: { type: "integer", minimum: 0, maximum: 600_000, default: 30_000 }, intent: { type: "string", minLength: 1, maxLength: 120 }, notifyOnOutput: { type: "object", properties: { pattern: stringSchema("Regular expression matched against output lines."), reason: { type: "string", minLength: 1, maxLength: 80 }, debounceMs: { type: "integer", minimum: 5_000, default: 5_000 } }, required: ["pattern", "reason"], additionalProperties: false }, sandbox_permissions: { type: "string", enum: ["require_escalated"], description: "Run this command outside the sandbox. Requires justification and asks the user to approve this one run. Request it only after the sandbox blocked the command, or when the command clearly must write outside the workspace or use the keychain (git push over HTTPS, gh; in the sandbox gh misreports its token as invalid). Do not request it up front." }, justification: { type: "string", minLength: 1, maxLength: 200, description: "One sentence shown to the user on the approval card: why this command must run outside the sandbox. Only with sandbox_permissions." } }, ["command", "intent"]), ["/command"]),
 ]);
 function definition(localName: ToolName, modes: ToolDefinition["modes"], description: string, capabilities: readonly string[], concurrency: ToolDefinition["concurrency"], inputSchema: ToolDefinition["inputSchema"], sensitiveArgumentPaths: readonly string[] = []): DefinitionEntry {
   return Object.freeze({ localName, definition: Object.freeze({ abiVersion: 2, pluginId: SHELL_TOOLS_PLUGIN_ID, name: localName, definitionVersion: 1, description, inputSchema, effects: capabilities.map((capabilityId) => ({ capabilityId, mode: capabilityId === "filesystem.write" ? "write" as const : capabilityId === "process" ? "execute" as const : "use" as const, resourceScope: "workspace" })), modes, concurrency, sensitiveArgumentPaths, resultSchemaVersion: 1 }) });

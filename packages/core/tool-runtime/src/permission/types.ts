@@ -57,6 +57,7 @@ export type PermissionDecision =
   | { readonly kind: "deny"; readonly code: string; readonly reason: string };
 
 export type ResourceExtractionContext = {
+  readonly sessionId?: string;
   /** The mode the call is admitted under; a change before execution re-admits the call. */
   readonly mode: PermissionMode;
   readonly workspaceRoot: string;

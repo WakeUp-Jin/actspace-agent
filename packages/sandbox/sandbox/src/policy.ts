@@ -79,10 +79,28 @@ export async function resolvePolicy(request: SandboxRequest, template: SandboxTe
   if (limits && Object.values(limits).some(value => !positive(value))) reasons.push("limits must be positive integers.");
   if (reasons.length) return { ok: false, reasons };
 
-  const readWrite = await canonicalAll(fs.readWrite ?? []);
+  const ordinary = await canonicalAll(fs.readWrite ?? []);
+  const pluginWrites: string[] = [];
+  const protectedGit: string[] = [];
+  for (const { repo, worktree } of request.pluginEdits ?? []) {
+    const git = join(repo, ".git");
+    const worktrees = join(dirname(repo), "worktrees");
+    if (basename(repo) !== "repo" || dirname(worktree) !== worktrees || !isAbsolute(repo) ||
+        await canonicalPath(git) !== git || await canonicalPath(worktree) !== worktree) {
+      return { ok: false, reasons: ["Invalid or redirected plugin edit paths."] };
+    }
+    if (ordinary.some(root => [repo, worktrees].some(path => contains(root, path) || contains(path, root)))) {
+      return { ok: false, reasons: ["Writable root overlaps the plugin repository or worktrees."] };
+    }
+    pluginWrites.push(git, worktree);
+    // Explicit write-deny is mandatory here, even on backends that normally restore Git files after exit.
+    protectedGit.push(join(git, "config"), join(git, "hooks"));
+  }
+  const readWrite = Object.freeze(unique([...ordinary, ...pluginWrites]).sort());
   const denyRead = await canonicalAll([...template.denyRead, ...DEFAULT_TEMPLATE.denyRead, ...fs.denyRead ?? []]);
   const derivedDenyWrite = readWrite.flatMap(root => template.denyWriteWithinWritable.map(path => join(root, path)));
-  const denyWrite = await canonicalAll([...derivedDenyWrite, ...fs.denyWrite ?? []]);
+  const denied = await canonicalAll([...derivedDenyWrite, ...protectedGit, ...fs.denyWrite ?? []]);
+  const denyWrite = Object.freeze(unique([...denied, ...protectedGit]).sort());
   const readPolicy: SandboxRead = read!.mode === "all" ? read! : { mode: "only", paths: await canonicalAll(read!.paths) };
   for (const root of readWrite) {
     if (root === "/") reasons.push("The filesystem root cannot be writable.");

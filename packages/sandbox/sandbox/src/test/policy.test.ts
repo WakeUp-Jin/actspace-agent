@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalPath, resolvePolicy, sandboxTemplate, templateCapabilities } from "../policy.js";
@@ -20,6 +20,34 @@ describe("sandbox policy", () => {
     expect(resolved.policy.filesystem.denyWrite).toEqual(["/scratch/.git/config", "/scratch/.git/hooks", "/work/.git/config", "/work/.git/hooks"]);
     expect(resolved.policy.requiredCapabilities).toEqual(["filesystem.read-deny", "filesystem.write", "filesystem.write-deny", "process.inherit"]);
     expect(Object.isFrozen(resolved.policy)).toBe(true);
+  });
+
+  it("only grants the linked tree and common git metadata, requiring real write protection", async () => {
+    const repo = "/data/harness/repo";
+    const worktree = "/data/harness/worktrees/edit";
+    const pluginEdits = [{ repo, worktree }];
+    for (const platform of ["darwin", "linux"] as const) {
+      const result = await resolvePolicy(request({ pluginEdits }), sandboxTemplate("tool", { homeDir: home, platform }));
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.policy.filesystem.readWrite).toEqual([join(repo, ".git"), worktree, "/scratch", "/work"]);
+      expect(result.policy.filesystem.denyWrite).toEqual(expect.arrayContaining([join(repo, ".git/hooks"), join(repo, ".git/config")]));
+      expect(result.policy.requiredCapabilities).toContain("filesystem.write-deny");
+    }
+    for (const root of ["/data", repo, "/data/harness/worktrees/other"]) {
+      expect(await resolvePolicy(request({ pluginEdits, filesystem: { readWrite: [root] } }), template)).toMatchObject({ ok: false });
+    }
+  });
+
+  it("rejects a registered worktree redirected to another directory", async ({ onTestFinished }) => {
+    const base = await canonicalPath(await mkdtemp(join(tmpdir(), "plugin-edits-")));
+    onTestFinished(() => rm(base, { recursive: true, force: true }));
+    const repo = join(base, "repo");
+    const worktree = join(base, "worktrees", "edit");
+    await mkdir(repo);
+    await mkdir(join(base, "worktrees"));
+    await symlink(repo, worktree);
+    expect(await resolvePolicy(request({ pluginEdits: [{ repo, worktree }] }), template)).toMatchObject({ ok: false });
   });
 
   it("allows narrowing the network but never widening it", async () => {
