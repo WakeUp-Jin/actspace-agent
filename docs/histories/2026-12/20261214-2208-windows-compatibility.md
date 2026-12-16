@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 冷启动时本机服务握手超时，第二个进程已连接，桌面却永久停留在空模型和会话读取失败。统一等待重试结果和初始订阅，允许本机握手等待 30 秒。重试耗尽只报告一次，原服务失败后 15 秒仍未退出时提示重启，不并行创建写入进程。
 - 手动停止的后台命令和子 Agent 原本会在 Host 重启后单独发起一次模型请求。让运行中与重启索引共用唤醒判据，保留通知供下一步领取，区分用户手动停止和任务自行中断。
 - 在别的客户端增删改订阅或调整渠道分流后，已打开的 Space 原来只收到状态，导致开关与状态矛盾、有效来信被标作已删除。现在配置提交后通知受影响的 Space 重读列表，不广播配置。保留读取期间的新状态，补读初次连接时才分配的地址，丢弃晚到的旧列表。
 - Windows 拼音浮条挡住右下角详情中的「停止」。将本机命令和子 Agent 共用的停止按钮放到底栏左侧，其他平台保留原位置。
@@ -123,6 +124,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/main/service.ts`、`scripts/test/desktop-forwarding.test.mjs`、可靠性说明与发布记录。
 - `packages/core/{agent,agent-loop,agent-service}`、`packages/util/shared/src/runtime-v2`、`packages/background-tasks/background-tasks`、后台任务设计和发布记录。
 - `packages/{im/subscription,util/shared}`、`apps/desktop/src/renderer/components/space/model/space-store.ts`、两端回归测试、Space 设计与发布记录。
 - `apps/desktop/src/renderer/components/right-panel/{TaskStopFooter,BackgroundTasksPanel,SubagentsPanel}.tsx`、对应测试、后台任务规范和发布记录。

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile, realpath, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, realpath, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -153,6 +153,96 @@ test("desktop child authenticates, serves indexed reads and deltas, replaces its
     await rm(root, { recursive: true, force: true });
   }
   assert.equal(service.hello, undefined);
+});
+
+test("desktop startup waits for a replacement child and a slow local handshake before releasing the renderer", { timeout: 90000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "desktop-retry-")));
+  const entry = join(root, "slow.mjs");
+  const marker = join(root, "launches");
+  const cli = pathToFileURL(resolve("apps/cli/dist/cli.js")).href;
+  await writeFile(entry, [
+    'import { appendFileSync, statSync } from "node:fs";',
+    'const marker = ' + JSON.stringify(marker) + ';',
+    'appendFileSync(marker, "x");',
+    'if (statSync(marker).size === 1) process.exit(1);',
+    'const send = process.send.bind(process);',
+    'process.send = (message, ...args) => {',
+    '  const sent = send(message, ...args);',
+    '  if (message?.kind === "listening") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6500);',
+    '  return sent;',
+    '};',
+    'process.argv.push("--mock");',
+    'process.exitCode = await (await import(' + JSON.stringify(cli) + ')).main();',
+  ].join("\n"));
+  const home = join(root, "data"), desktopRoot = join(root, "client");
+  await mkdir(home); await mkdir(desktopRoot);
+  const workspace = join(root, "workspace");
+  await mkdir(workspace);
+  await writeFile(join(home, "host.json"), JSON.stringify({ schemaVersion: 1, dataRoot: home,
+    listen: { address: "127.0.0.1", port: 0 }, allowedOrigins: [], workspaces: [{ id: "main", name: "Fixture", path: workspace }] }));
+  const failures = [];
+  let observed = false;
+  const service = new DesktopService({ home, desktopRoot, entry, version: "test",
+    onEvent() {}, onConnected: async () => { await service.call("host.observe", {}); observed = true; },
+    onDisconnected() {}, onFailure: message => failures.push(message) });
+  try {
+    await service.start();
+    assert.equal(observed, true);
+    assert.equal(service.hello?.state, "ready");
+    assert.deepEqual(failures, []);
+    assert.equal(await readFile(marker, "utf8"), "xx");
+  } finally {
+    await service.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("desktop startup reports one terminal failure after exhausting the local retries", { timeout: 30000 }, async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "desktop-exit-")));
+  const entry = join(home, "exit.mjs");
+  await writeFile(entry, 'process.once("message", () => process.exit(1));');
+  const failures = [];
+  const service = new DesktopService({ home, desktopRoot: home, entry, version: "test",
+    onEvent() {}, onConnected: async () => {}, onDisconnected() {}, onFailure: message => failures.push(message) });
+  try {
+    await assert.rejects(service.start(), /就绪前退出/);
+    assert.deepEqual(failures, ["服务在就绪前退出"]);
+    assert.equal(service.hello, undefined);
+  } finally {
+    await service.stop();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("desktop startup reports a failed child that stays alive without launching a second writer", { timeout: 40000 }, async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "desktop-failed-")));
+  const entry = join(home, "stuck.mjs");
+  const marker = join(home, "exit");
+  const launches = join(home, "launches");
+  await writeFile(entry, [
+    'import { appendFileSync, existsSync } from "node:fs";',
+    'appendFileSync(' + JSON.stringify(launches) + ', "x");',
+    'process.once("message", () => {',
+    '  process.send({ kind: "failed", failure: { message: "startup failed" } });',
+    '  setInterval(() => { if (existsSync(' + JSON.stringify(marker) + ')) process.exit(0); }, 50);',
+    '});',
+  ].join("\n"));
+  const failures = [];
+  const service = new DesktopService({ home, desktopRoot: home, entry, version: "test",
+    onEvent() {}, onConnected: async () => {}, onDisconnected() {}, onFailure: message => failures.push(message) });
+  const startup = service.start().then(() => "ready", error => error.message);
+  const cancel = new AbortController();
+  try {
+    const result = await Promise.race([startup, sleep(25000, "timed out", { signal: cancel.signal })]);
+    assert.match(result, /未退出/);
+    assert.deepEqual(failures, [result]);
+    assert.equal(await readFile(launches, "utf8"), "x");
+  } finally {
+    cancel.abort();
+    await writeFile(marker, "exit");
+    await service.stop();
+    await rm(home, { recursive: true, force: true });
+  }
 });
 
 test("a stalled child and shell have one quit origin and independent 15 and 35 second deadlines", { timeout: 65000 }, async t => {
