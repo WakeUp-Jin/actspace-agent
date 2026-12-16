@@ -98,6 +98,11 @@ Codex 用 `gpt-6.3-astra`，执行者 effort high，用 `hc run --bg` 启动。�
 
 - 2026-12-16 A 批 0、B 前四步、C 第一段、D 交回。主会话在沙箱外重跑 11 个包的测试，全过（含真实 Seatbelt），分包提交。接着派出 A 主体、B 的检查命令和启动器、C 的提示词。
 
+- 2026-12-16 A 主体、B 的检查命令和启动器、C 第二段、E 交回。主会话跑全仓验证，查出：space 的一条测试直接往 `main` 提交被 main 看守挡住（测试改成草稿放独立分支，看守不变）；`plugin-manager` 对 harness-repo 的错误类用了 `instanceof`；`scripts/test/` 两份进程级测试没跟上新流程（48 条，另派一个 Codex 改测试）；B 的打包脚本让一条部署测试失败；评估包两处不合仓库检查的写法、契约矩阵过期、V4-02 里一处路径写法（主会话改）。Runtime 的 `agent-factory-plugin.test.ts` 超时和 V4 无关，是测试依赖本机装没装 Codex，已隔离。
+- 2026-12-16 两个独立审查交回。A、B：必须修 5 条、应该修 8 条（`tmp/reports/v4-review-ab.md`）；C、D：必须修 3 条、应该修 4 条（`tmp/reports/v4-review-cd.md`）。全部认下并修，A、B 的十条由审查者用原复现脚本复查。
+
+- 2026-12-16 审查的问题修完，A、B 的十条经审查者两次复查（`v4-review-ab-2.md`、`v4-review-ab-3.md`）。全仓验证（重新生成、`pnpm build`、全仓类型检查、`pnpm test`、`pnpm test:scripts`、契约矩阵、`check:packages`、`check:docs`、lint、`ci.sh`）全过，分包提交。第三次复查留下三条小的（等空闲的续做被重启接手时没采纳基线、续做再次失败时原会话没有通知、恢复说明一段没限定状态），提交后接着修。
+
 ## 决策记录
 
 - 2026-12-16 用户说「开始执行，全部做完」。草案里列的六项待确认按主会话的建议执行：包的分法和执行者；工具怎么变（新增 `plugin_edit_copy`）；放开 Agent 跑 git 的权限；底座的闸门自己查、不执行仓库里的脚本；`main` 的看守；每个包检查通过后主会话在当前分支本地提交，不推送。
@@ -107,7 +112,13 @@ Codex 用 `gpt-6.3-astra`，执行者 effort high，用 `hc run --bg` 启动。�
 - 2026-12-16 用户定：放开主会话的 `hc` 命令；Codex 从这时起用完全访问启动，限制写在任务说明里。
 - 2026-12-16 批次调整：B、D 先于 A 主体做完，所以 A 在主体里直接接上 B 的登记接口和 D 的 `agentId`，页面接口提到主体最前面；C 的提示词不依赖 A，提前开始。
 - 2026-12-16 D 的云端改动和按 Agent 的改动交叠在 6 个文件里，拆开后中间那个提交编译不过，所以合成一个提交。要退回 Daytona 时由执行者正向改回，不靠 revert。
+- 2026-12-16 写入范围补充：去掉 `abandon` 要同步删 `shared/src/` 的 `desktop-bridge/routes.ts`、`host-protocol/index.ts`、`runtime-v2/fixed-renderer.ts` 各一行，归 A。自进化页的服务实现和 Host 路由在 `harness-engineer`（`service.ts`、`host-methods.ts`），页面接口在那里的跟随改动归 C。
 - 2026-12-16 检查命令遇到未提交的改动照常跑，只说一句事实（约定 3）。底座的闸门只认提交。
+- 2026-12-16 写入范围再补充，都归 A：`shared/contract-tests/host-protocol.types.ts`，`shared/src/test/` 的 `desktop-bridge-contract.test.ts`、`service-boundary.test.ts`，自进化几个包共用的 `README.md`（工具数和工具表），`subagent/src/test/preset.test.ts`。桌面端的 `renderer/test/fixtures/space-c2-preview.tsx` 不在 E 的清单里，历史条目缺 `ref` 导致类型检查不过，主会话改了一行。
+- 2026-12-16 检查失败项加一个选填的 `check` 字段（约定 3），说明是七项检查里的哪一项。原因：检查命令要告诉 Agent 是哪一类检查没过，光有文件和行号分不出来。A 实现，B 的命令直接透传。
+- 2026-12-16 CLI 包新增两个生产依赖 `@actspace/harness-repo`、`@actspace/plugin-manager`（检查命令要调 `checkPluginEdit`），主会话跑了 `pnpm install`，锁文件随 B 的提交。
+- 2026-12-16 批 1 后半和批 2 的提交按包分开，方便按块看。几个包的改动互相依赖（页面接口一变，工程师包和桌面端要一起跟），所以中间的提交单独编译不过，只有最后一个提交的状态跑过全仓验证。
+- 2026-12-16 审查后的几处决定：生效分步记录，动 `main` 之前先记下要做的事，全部成功才清理，中途失败后重试接着做（审查第 2、3 条）；批准较早申请的版本时，之后的提交和草稿存成查得到的快照再清理，不进改进历史（第 1 条）；申请和复查时分支改了别的 Agent 的目录就退回，失败类别 `agent-directory`（约定 3）；检查命令判断「改过哪些公共包」用合并基点，底座的闸门仍对比 `main`，为此 `checkPluginEdit` 和 `sharedPackageFailures` 各加选填的 `sharedDiffBase`（第 8 条）；用户会话发起的修改，拒绝理由和放弃原因也进改进历史（共享类型只加不改）；工程师提示词第 3 步加「写上来源会话和相关数字」。
 
 ## 收尾
 

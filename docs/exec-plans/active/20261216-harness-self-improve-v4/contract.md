@@ -41,7 +41,7 @@
 - **批 0：抽成一个函数。** A 把 `PluginEdits.#check`（`plugin-manager/src/edits.ts` 约 1068 行）里的检查搬到 `plugin-manager/src/check.ts` 并导出。入参：数据目录、要查的目录、它属于哪个 Agent（底座的不填）、取文本条目用的服务。返回失败列表。行为不变，现有测试照过。
 - **批 0 的结果（2026-12-16）。** `@actspace/plugin-manager` 导出 `checkPluginEdit(input: PluginEditCheckInput): Promise<PluginEditCheckResult>`，结果是 `{ ok: true, value }` 或 `{ ok: false, failures: EditFailure[] }`。入参除了上面四样，还要：`branch`（读配置、清单、文本用的 git 引用，传提交号，不传字面量 `HEAD`）、`worktree`（读源码和类型用的检出目录）、`approvedCommit`、`sharedModules`、`typesRoot`、`base`、`builtinEntries`、`compatibility`。每一项从哪里取、怎么只读启动，见 `tmp/reports/v4-a-batch0.md` 的「B 包接入」。
 - **检查看的是已提交的内容。** 配置、清单、文本按 git 引用读，源码和类型按检出目录读。worktree 里有未提交的改动时，命令照常跑，在标准错误里说一句「有未提交的改动，配置和文本只按已提交的内容检查」，`--json` 的结果里带 `dirty: true`。底座的闸门只认提交（第 5 节）。
-- **失败项只报哪里不对。** 哪一样检查、文件、行、列、说明。检查失败项上不再带「下一步该怎么做」的文字；`nextStep` 这个字段别处还在用，留着。
+- **失败项只报哪里不对。** 哪一样检查、文件、行、列、说明。「哪一样检查」是 `EditFailure` 上新加的可选字段 `check`，`checkPluginEdit` 返回的每个失败项都填：`"format"`（文件格式）、`"imports"`（导入）、`"types"`（类型）、`"composition"`（组合）、`"texts"`（文本条目）、`"shared-bundle"`（公共插件包没先复制）、`"host-entry"`（带了底座一侧的条目）、`"agent-directory"`（改了别的 Agent 的目录，`file` 是仓库相对路径；审查后加）。`stage` 不变。A 加字段并填；发现还有别的类别就加一个值，告诉主会话。检查失败项上不再带「下一步该怎么做」的文字；`nextStep` 这个字段别处还在用，留着。
 - **命令。** `apps/cli` 加 `check` 子命令：`check --worktree <目录> [--json]`。只读启动：不调模型，不联网，不拿写入锁（`host-admin/.writer-lock`），只写临时目录。它调的就是上面那个函数。通过退出 0，不通过退出 1 并列出失败项，用法或环境不对退出 2。
 - **启动器。** 应用把能跑这个命令的启动器路径放进 `bash` 的环境变量 `ACTSPACE_PLUGIN_CHECK`，开发版和打包版都要有。
 - **仓库里的脚本。** `scripts/check.sh` 调 `"$ACTSPACE_PLUGIN_CHECK" --worktree <当前 worktree> "$@"`。没有这个变量时报错并退出 2。工程师可以往脚本里加自己的检查。
