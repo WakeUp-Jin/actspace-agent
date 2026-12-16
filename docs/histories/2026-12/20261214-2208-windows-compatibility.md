@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 服务因设置修改、改绑或关闭学习而释放片段后，桌面仍在播放，取消时还会向服务重复确认失效片段。现在按服务播放状态中断取数或播放器，区分主动取消和超时。
 - 本机语音请求快速失败时，旧的合成中响应盖过较新的失败通知，页面卡在停止播放。现在操作结果、初次查询和通知统一按版本更新。
 - Win10 复现同时改语速和填写语音 Key 时，保存 Key 推进设置版本，剩下的参数反复保存失败。现在先按当前版本保存参数，成功后再写凭据并刷新版本。拒绝过期更新时保留输入且不写凭据。
 - Win10 上另一份桌面进程占着同一数据目录时，用户看到带内部标识的英文错误。占用解除后，会话列表重试也无法恢复。现在停在启动窗口等待用户重试或退出，重试前重新核对目录占用。
@@ -148,6 +149,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/main/{transfers,remote-hosts/desktop-adapter}.ts`、桥接和分块传输测试、语音设计文档。
 - `apps/desktop/src/renderer/components/settings/SpeechService.tsx`、语音状态测试和设计文档。
 - `apps/desktop/src/renderer/components/settings/{SpeechService,sections/ToolsSection}.tsx`、语音页面样例、测试和设计文档。
 - `apps/desktop/src/main/{index,service}.ts`、`scripts/test/desktop-forwarding.test.mjs` 和 Windows 使用说明。

@@ -1,4 +1,5 @@
 import { expect, it, vi, afterEach } from "vitest";
+import { createHash } from "node:crypto";
 import { desktopBridgeContract as contract, desktopBridgeRoutes } from "@actspace/shared/desktop-bridge";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { registerFixedRendererIpc } from "../remote-hosts/desktop-adapter";
@@ -32,12 +33,50 @@ function setup(desktopRoot?: string, startup: Promise<void> = Promise.resolve())
     return null;
   });
   const localService = { localServiceNotice: "unavailable" as const, retryLocalService: vi.fn() };
+  const speech = { play: vi.fn(), stop: vi.fn() };
+  const log = vi.fn();
   const ipc = registerFixedRendererIpc({ rpc: new DesktopRpc({ call }), settings: { subscribeV4Changes: () => () => {} },
     localService,
-    startup, hello: () => hello, speech: { stop: vi.fn() }, getMainWindow: () => window.isDestroyed() ? undefined : window, roots: { desktopRoot } });
+    startup, hello: () => hello, speech, log, getMainWindow: () => window.isDestroyed() ? undefined : window, roots: { desktopRoot } });
   const invoke = (spec, input?) => handlers.get(spec.channel)({ sender: webContents, senderFrame: webContents.mainFrame }, input);
-  return { ipc, window, hello, call, send, invoke, localService };
+  return { ipc, window, hello, call, send, invoke, localService, speech, log };
 }
+
+it("stops the desktop player when the service cancels a clip on a settings change", async () => {
+  const { ipc, hello, call, speech, log } = setup();
+  const bytes = Buffer.from("audio");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const subscriptionId = "global";
+  const playback = Promise.withResolvers<void>();
+  try {
+    await ipc.connected(hello);
+    speech.play.mockReturnValueOnce(playback.promise);
+    call.mockClear().mockResolvedValueOnce({ size: bytes.length, sha256, data: bytes.toString("base64") });
+    ipc.event({ subscriptionId, value: { kind: "speechReady", payload: {
+      clipId: "c", size: bytes.length, sha256, expiresAt: Date.now() + 5000,
+    } } });
+    await vi.waitFor(() => expect(speech.play).toHaveBeenCalledOnce());
+    const [, signal] = speech.play.mock.calls[0];
+    const change = (speechStatus: "playing" | "idle", revision: number) =>
+      ipc.event({ subscriptionId, value: { kind: "englishLearningStateChanged", payload: {
+        enabled: false, targetSessionId: null, promptStatus: "off", speechStatus, revision,
+        queuedSegments: 0, hasApiKey: true, notice: null, error: null,
+      } } });
+    change("playing", 2);
+    expect(signal.aborted).toBe(false);
+    change("idle", 3);
+    expect(signal.aborted).toBe(true);
+    change("idle", 4);
+    playback.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(speech.stop).toHaveBeenCalledOnce();
+    expect(call.mock.calls.map(([method]) => method)).toEqual(["englishLearning.readSpeech"]);
+    expect(log).not.toHaveBeenCalledWith("speech failed", expect.anything());
+  } finally {
+    playback.resolve();
+    ipc.dispose();
+  }
+});
 
 it("reports and retries a disconnected local transport without issuing a Host call", async () => {
   const { ipc, send, invoke, call, localService } = setup();

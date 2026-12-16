@@ -183,7 +183,7 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 1. A/B 同时运行，仅选定 A 的实际请求含双语节；同一工作目录、child Scope 和恢复后的新 Agent 均隔离正确。
 2. 请求快照中分节、最终 System Prompt、来源一致；工具循环、模型重试、压缩重建无重复节。
 3. 开启前在途回答、历史读取和失败轮次不朗读；英文被提取，中文、思考和工具内容不发送至 MiniMax。
-4. 切换、关闭、停止、退出和设置变更不会让迟到结果恢复播放，取消不影响主 Agent。
+4. 切换、关闭、停止、退出和设置变更不会让迟到结果恢复播放，取消不影响主 Agent。服务端结束播放时，桌面端也要取消仍在取数或播放的片段，不能向服务端重复确认已释放的片段。
 5. 缺 Key、无音色、额度不足、超时、无音频和播放器错误可见；秘密 canary 不出现在 Journal、状态、日志及读回设置中。
 6. Windows 设置 `ACTSPACE_TEST_WINDOWS_SPEECH=1`，运行桌面端 `speech-playback.test.ts`，用静音 MP3 验证播放、异常、取消与清理。此测试不调用 MiniMax。浏览器 mock 验证双主题和控件；真实 Electron 验证 IPC、Scope 开关、试听与系统音频；两者分别记录证据。
 

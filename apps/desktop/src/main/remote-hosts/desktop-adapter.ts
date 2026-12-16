@@ -298,7 +298,10 @@ export function registerFixedRendererIpc(options: Options) {
       case "spaceChanged": if (spaces.has(value.payload.spaceId)) send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, value.payload); return;
       case "reviewChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.reviewChanged, value.payload);
       case "harnessEvolutionChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.harnessEvolutionChanged, value.payload);
-      case "englishLearningStateChanged": return send(ENGLISH_LEARNING_CHANNELS.stateChanged, value.payload);
+      case "englishLearningStateChanged":
+        // Settings and target changes can stop playback without a renderer stop request.
+        if (value.payload.speechStatus !== "playing") void speech.cancel();
+        return send(ENGLISH_LEARNING_CHANNELS.stateChanged, value.payload);
       case "hostsChanged": topics.set(value.payload); return send(HOST_IPC.changed, value.payload);
       case "hostPairingProgress": return send(HOST_IPC.pairingProgress, value.payload);
       case "hostModelProgress": return send(HOST_IPC.modelProgress, value.payload);

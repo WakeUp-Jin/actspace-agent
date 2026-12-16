@@ -65,6 +65,23 @@ it.each(["played", "failed"])("finishes speech once after %s playback", async ou
   expect(call).toHaveBeenLastCalledWith("englishLearning.finishSpeech", { clipId: "c", outcome });
 });
 
+it("ignores a late read failure from a cancelled clip without losing its replacement", async () => {
+  const firstRead = Promise.withResolvers<ReturnType<typeof chunk>>();
+  const bytes = Buffer.from("audio");
+  const clip = { size: bytes.length, sha256: digest(bytes), expiresAt: Date.now() + 5000 };
+  const call = vi.fn(async () => chunk(bytes)).mockReturnValueOnce(firstRead.promise);
+  const play = vi.fn();
+  const receiver = new SpeechReceiver(new DesktopRpc({ call }), { play, stop: vi.fn() });
+  const first = receiver.receive({ ...clip, clipId: "old" });
+  await receiver.cancel();
+  const next = receiver.receive({ ...clip, clipId: "new" });
+  firstRead.reject(new Error("Unknown speech clip"));
+  await Promise.all([first, next]);
+  expect(play).toHaveBeenCalledOnce();
+  expect(call).toHaveBeenCalledTimes(3);
+  expect(call).toHaveBeenLastCalledWith("englishLearning.finishSpeech", { clipId: "new", outcome: "played" });
+});
+
 it("resumes an acknowledged prefix after disconnection, deduplicates submit and sends no local path", async () => {
   const { HostDisconnectedError } = await import("@actspace/client/host");
   const { Submissions } = await import("../remote-hosts/submissions");
