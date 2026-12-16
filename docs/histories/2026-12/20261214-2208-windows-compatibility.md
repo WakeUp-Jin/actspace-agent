@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 全量回归中两个后台命令测试各等了 30 秒。缩小到启动后立即停止时，Git Bash 可能留下持有输出管道的进程。Windows x64 构建现在把本地编译的作业监督程序放进服务依赖，登记后在作业内启动命令，取消和超时直接关闭作业。正常结束保留有意启动的独立进程。默认 Windows 会话仍只注册 PowerShell。 再启动开发构建时会核对源码和可执行文件摘要，避免替换正在运行的同一版本。
 - 修复切到另一会话或新建页后，原会话早已完成却在侧栏持续转圈的问题。主会话运行期间保留事件订阅，结束后按需释放，子智能体仍沿用父会话推送。
 - 本机服务连续中断后，桌面原来只显示一次错误，用户得关窗重开，容易丢掉未发的草稿。工作台现在会提示断线，允许在原窗口重新连接。仍保留启动时的失败处理、三次自动恢复上限和旧进程退出约束。重新订阅时也同步普通会话的任务快照，避免已经暂停却一直显示运行中。
 - 启动时其他来源依次注册，每次都通知已连接的来源重读同一配置。GitHub 会清掉轮询计时，短时间内把所有仓库再读多遍。现在只在这个来源实际使用的账号或订阅发生变化时更新，换凭据、改路由仍会生效。
@@ -137,6 +138,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/sandbox/sandbox` 的本机进程端口、类型、Windows 编译脚本、监督进程和文档，`apps/desktop/package.json`、`scripts/test/platform.test.mjs`、Windows Shell 规范和发布说明。
 - `packages/client/client/src/live/run-state.ts`、桌面 `App`、`LiveRunsProvider`、`DesktopSessionBridge` 和队列、观察集合测试，前端会话数据流规范和发布说明。
 - `apps/desktop` 的桌面连接、主进程桥、任务观察、断线提示、模拟实现和测试，`packages/util/shared` 的桥契约、路由和说明，`scripts/test/desktop-forwarding.test.mjs`、服务边界与输入框规范、发布说明。
 - `packages/im/subscription/src/service.ts`、`test/service.test.ts`、包说明和更新日志。

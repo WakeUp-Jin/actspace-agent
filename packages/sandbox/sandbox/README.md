@@ -12,4 +12,8 @@ Run `pnpm --filter @actspace/sandbox test`. Guard tests use real temporary files
 
 ## Process registration
 
-When `beforeStart` is supplied, the launcher waits for the durable receipt before running the command. EOF or a failed receipt prevents execution. POSIX uses a detached group and exec. On Windows a Node parent holds the recorded process tree. See `src/test/process-gate.test.ts`.
+When `beforeStart` is supplied, the launcher waits for the durable receipt before running the command. EOF or a failed receipt prevents execution. POSIX uses a detached group and exec. See `src/test/process-gate.test.ts`.
+
+On Windows x64 the build compiles `native/WindowsJob.cs` with the .NET Framework compiler into `dist/actspace-job.exe`. The desktop ZIP ships this file and its build metadata with the service. A rebuild reuses the executable only when the source, compiler script and output hashes still match. For tracked commands with absolute paths and for Git Bash, the supervisor joins a [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) before starting the command. It passes the original argument string and inherits the working directory and output handles. Cancelling the supervisor closes the job and stops its descendants, including children created during startup. Ordinary completion allows a deliberately started service to keep running. This is process lifetime management. The selected sandbox and approval still apply.
+
+Windows hosts without the helper use the earlier process tree cleanup, which can miss a child spawned during cancellation. The native release test requires the helper and checks argument fidelity and termination across three process generations.

@@ -2,7 +2,7 @@
 // in release.yml. Its Host must run under its own Electron, outside the checkout.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -410,6 +410,40 @@ if (win) {
 }
 
 if (win) {
+  test("native: the Windows job preserves arguments and cancels the entire command tree", { timeout: 30_000 }, async t => {
+    if (process.arch !== "x64") return t.skip("The Windows distribution targets x64");
+    const helper = join(dirname(runtime.resolve("@actspace/sandbox/node-ports")), "actspace-job.exe");
+    assert.ok(existsSync(helper), "Windows job supervisor missing");
+    const metadata = JSON.parse(await readFile(join(dirname(helper), "actspace-job.json"), "utf8"));
+    assert.equal(createHash("sha256").update(await readFile(helper)).digest("hex"), metadata.sha256);
+    const { cwd, cliEnv } = await fixture(t, { systemPath: true });
+    const sample = ["", "一 行 📦", "one\ntwo", 'a"b', "end with space \\", 'a\\"b'];
+    const command = [
+      "const { spawn } = require('node:child_process');",
+      "const next = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], {stdio: 'ignore', windowsHide: true});",
+      "process.stdout.write(JSON.stringify({pid:process.pid,child:next.pid,argv:process.argv.slice(1)})+'\\n');",
+    ].join("\n");
+    let registered, released = 0;
+    const child = spawnHostProcess({
+      command: executable, args: ["-e", command, "--", ...sample], env: cliEnv, cwd,
+      beforeStart: async pid => { registered = pid; return async () => { released++; }; },
+    });
+    let output = "";
+    child.onOutput(chunk => { if (chunk.stream === "stdout") output += chunk.text; });
+    try {
+      for (let i = 0; i < 200 && !output.includes("\n"); i++) await delay(50);
+      assert.equal(registered, child.pid);
+      assert.ok(output.includes("\n"), "Child never reported its process tree");
+    } finally {
+      child.signalGroup("SIGTERM");
+      await child.exited;
+    }
+    const result = JSON.parse(output.trim());
+    assert.deepEqual(result.argv, sample);
+    assert.equal(released, 1);
+    await Promise.all([child.pid, result.pid, result.child].map(assertExited));
+  });
+
   test("native: Windows exposes only PowerShell and binds one approval to one isolated command", async t => {
     const { cwd, home } = await fixture(t);
     const workspaceRoot = join(cwd, "PowerShell 工作区");

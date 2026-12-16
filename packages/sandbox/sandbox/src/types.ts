@@ -13,7 +13,7 @@ export interface HostProcess {
   onOutput(listener: (chunk: OutputChunk) => void): void;
   /** Resolves once the process exited and its stdio closed. */
   readonly exited: Promise<HostProcessExit>;
-  /** Signals the whole process group (single process on Windows). */
+  /** Stops the process group, or the owned job for tracked Windows x64 commands. */
   signalGroup(signal: "SIGTERM" | "SIGKILL"): void;
   /** Whether any process of the group is still alive after the leader exited. */
   groupAlive(): boolean;

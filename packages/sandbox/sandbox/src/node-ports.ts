@@ -3,6 +3,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { isAbsolute, join, toNamespacedPath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { fileURLToPath } from "node:url";
 import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
 
@@ -60,12 +61,19 @@ const windowsLauncher = `
   });
 `;
 
+const jobPath = process.platform === "win32" && process.arch === "x64" && import.meta.url?.startsWith("file:")
+  ? fileURLToPath(new URL("../dist/actspace-job.exe", import.meta.url)) : undefined;
+
 export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   const group = process.platform !== "win32";
   // EOF before the durable receipt means the parent died. exec keeps both pid and pgid.
   const gate = spec.beforeStart;
-  const command = !gate ? spec.command : group ? "/bin/sh" : process.execPath;
-  const args = !gate ? [...spec.args] : group
+  // On Windows the process tree can grow while taskkill enumerates it. Use an owned
+  // job for tracked commands and for Git Bash, whose launcher forks during startup.
+  const job = jobPath && isAbsolute(spec.command) && (gate || /[\\/]bash\.exe$/i.test(spec.command))
+    && isExecutableFile(jobPath) ? jobPath : undefined;
+  const command = job ?? (!gate ? spec.command : group ? "/bin/sh" : process.execPath);
+  const args = job ? [spec.command, ...spec.args] : !gate ? [...spec.args] : group
     ? ["-c", 'read -r ready && [ "$ready" = go ] && exec "$@" </dev/null', "launch", spec.command, ...spec.args]
     : ["-e", windowsLauncher, "--", spec.command, ...spec.args];
   const env = gate && !group && process.versions.electron ? { ...spec.env, ELECTRON_RUN_AS_NODE: "1" } : spec.env;
@@ -95,7 +103,7 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
     startError = String(error);
     child.stdin.end();
   }) : undefined;
-  if (!registered) child.stdin.end();
+  if (!registered) child.stdin.end(job ? "go\n" : undefined);
   const exited = new Promise<HostProcessExit>((resolveExit) => {
     child.once("close", async (exitCode, signal) => {
       const clean = await registered;
@@ -106,6 +114,7 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
     try {
       if (group && child.pid !== undefined) process.kill(-child.pid, signal);
+      else if (job && signal !== 0) return child.kill(signal);
       else if (signal !== 0 && child.pid && child.exitCode === null && child.signalCode === null) {
         execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true, stdio: "ignore", timeout: 5000 });
       } else if (signal !== 0) child.kill(signal);
