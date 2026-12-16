@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 固定 f98fe5d0 做干净构建和整包复验，通过 Windows 便携包 17 项原生检查与逐文件校验。全仓暴露两个桌面测试文件问题，分别修复通道用例和原生进程助手定位，等待下一次完整回归。补记近四小时稳定性实测。
 - 在 Windows 手动压缩长消息时，模型报告的用量小于本地替换估算，旧逻辑把新摘要也扣掉了。将下限施加在保留部分后再加摘要，未报告基准的旧策略不变。
 - 桌面流式消息测试在 Win10 加载沙箱入口时，构建工具把进程助手的路径当成页面资源，导致整个文件未运行。改用模块所在的本地目录定位随包的进程助手。
 - 补全本机服务状态和手动重连两个无输入桌面通道的校验用例。此前实现已登记，测试清单缺了这两项。
@@ -153,6 +154,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- Windows 验收清单与实测记录。
 - `packages/context/{context-engine/src/compaction,context-compaction/src/test/compaction.test}.ts`、上下文压缩和分隔线规范。
 - `packages/sandbox/sandbox/src/node-ports.ts` 和 Windows 验收表。
 - `apps/desktop/src/main/test/ipc-guards.test.ts`。
