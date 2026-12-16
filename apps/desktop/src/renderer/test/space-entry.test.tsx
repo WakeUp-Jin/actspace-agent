@@ -85,7 +85,8 @@ describe("Space 入口", () => {
     await screen.findByRole("tablist", { name: "Space 标签" });
     await user.click(screen.getByTitle("打开右侧面板"));
     const panel = await screen.findByTestId("compact-right-panel-overlay");
-    expect(await within(panel).findByRole("tab", { name: /成员/ })).toBeTruthy();
+    // The drawer mounts before Vite finishes importing the lazy SpaceRightPanel on a cold run.
+    expect(await within(panel).findByRole("tab", { name: /成员/ }, { timeout: 10_000 })).toBeTruthy();
     expect(within(panel).queryByText("侧边对话")).toBeNull();
   });
   describe("从设置返回应用", () => {
