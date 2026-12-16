@@ -616,6 +616,30 @@ describe("App message queue", () => {
     await waitFor(() => expect(fixture.executeCompaction).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "queue-a" })));
   });
 
+  it.each(["withdraw", "edit"])("reports a disconnection during %s without losing the queued message", async action => {
+    const fixture = setupQueueFixture();
+    renderApp();
+    await startFirstRun(fixture);
+    await queueText("keep me");
+    if (action === "withdraw") {
+      await userEvent.click(within(tray()!).getByRole("button", { name: "↳ 引导" }));
+    } else {
+      await userEvent.click(within(tray()!).getByRole("button", { name: "更多操作：排队消息 1" }));
+    }
+    const button = action === "withdraw"
+      ? await within(tray()!).findByRole("button", { name: "撤回" })
+      : await screen.findByRole("menuitem", { name: "编辑" });
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      fixture.taskCommand.mockRejectedValueOnce(new Error("IPC 断开"));
+      await userEvent.click(button);
+      expect(await screen.findByText("队列操作没有完成，请重试。")).toBeInTheDocument();
+      expect(within(tray()!).getByText("keep me")).toBeInTheDocument();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("edits a queued message back into the empty input", async () => {
     const fixture = setupQueueFixture();
     renderApp();

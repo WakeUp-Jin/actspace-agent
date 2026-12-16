@@ -130,6 +130,7 @@ export const Composer = memo(function Composer({
   // 能否发送看 readiness（15 T7）：远端看 Host，本机看有没有工作区。不能时的原因进发送按钮 tooltip 和状态行。
   const remoteReady = readiness.state === "ready";
   const targetNotReady = readiness.state !== "ready" ? describeReadiness(readiness, isRemoteTarget ? target.hostName : "") : null;
+  const reachable = hostReachable(readiness);
   const model = useComposerModel({
     target,
     sessionId: sessionId ?? null,
@@ -352,10 +353,11 @@ export const Composer = memo(function Composer({
           isAborting,
           isCompacting,
           queueEnabled: Boolean(messageQueue),
+          pausedWithItems: Boolean(messageQueue?.queue.paused && messageQueue.queue.items.length),
           canSend: sender.canSend,
           modelAvailable: model.available,
           notReady: targetNotReady,
-          hostReachable: hostReachable(readiness),
+          hostReachable: reachable,
         }}
         onSend={sendCurrentMessage}
         onAbort={onAbort}
@@ -507,6 +509,7 @@ export const Composer = memo(function Composer({
       {messageQueue ? (
         <MessageQueueTray
           controls={messageQueue}
+          blockedReason={reachable ? undefined : targetNotReady?.reason}
           inputEmpty={!message.trim() && attachments.length === 0 && responseAnnotations.length === 0}
         />
       ) : null}

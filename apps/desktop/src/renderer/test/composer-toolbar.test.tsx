@@ -9,6 +9,7 @@ const idle: ComposerSendState = {
   isAborting: false,
   isCompacting: false,
   queueEnabled: true,
+  pausedWithItems: false,
   canSend: false,
   modelAvailable: true,
   notReady: null,
@@ -16,6 +17,14 @@ const idle: ComposerSendState = {
 };
 
 describe("composerSendButtonState", () => {
+  it("describes a paused queue with leftovers without implying an immediate send", () => {
+    const state = composerSendButtonState({ ...idle, pausedWithItems: true, canSend: true });
+    expect(state.ariaLabel).toBe("加入队列");
+    expect(state.tooltip).toContain("继续发送");
+    expect(state.disabled).toBe(false);
+    expect(composerSendButtonState({ ...idle, canSend: true }).ariaLabel).toBe("发送消息");
+  });
+
   it("disables stop while the abort is in flight", () => {
     const state = composerSendButtonState({ ...idle, isStreaming: true, isAborting: true });
 

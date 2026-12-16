@@ -2022,6 +2022,29 @@ describe("Composer on a remote run target", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("无法读取机器信息：socket hang up");
   });
 
+  it("keeps a remote queue visible but read-only until its Host is reachable", () => {
+    const item = { id: "q", kind: "message" as const, text: "还没发", options: {} };
+    const messageQueue = {
+      queue: { items: [item], steering: [], paused: true },
+      running: false, steerBlockedReason: null,
+      onSteer: vi.fn(), onUnsteer: vi.fn(), onRemove: vi.fn(), onMoveUp: vi.fn(), onEdit: vi.fn(), onResume: vi.fn(),
+    };
+    const { unmount } = renderRemote({ messageQueue }, { state: "offline" });
+    expect(screen.getByText(item.text)).toBeInTheDocument();
+    for (const name of ["删除排队消息 1", "更多操作：排队消息 1", "继续发送"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(messageQueue.onResume).not.toHaveBeenCalled();
+    expect(messageQueue.onRemove).not.toHaveBeenCalled();
+    unmount();
+
+    renderRemote({ messageQueue }, { state: "describing" });
+    fireEvent.click(screen.getByRole("button", { name: "继续发送" }));
+    expect(messageQueue.onResume).toHaveBeenCalledOnce();
+  });
+
   it("lets a running task be stopped while the Host is connected but not while it is unreachable", async () => {
     const user = userEvent.setup();
     const onAbort = vi.fn();

@@ -31,6 +31,8 @@ export type ComposerSendState = {
   readonly canAbort?: boolean;
   /** 调用方接了消息队列：运行中有内容时发送即入队。 */
   readonly queueEnabled: boolean;
+  /** 停止后还有未发的排队消息，继续输入只会追加，需手动恢复。 */
+  readonly pausedWithItems: boolean;
   /** 有内容、模型可用、不在提交中。 */
   readonly canSend: boolean;
   readonly modelAvailable: boolean;
@@ -46,7 +48,7 @@ export type ComposerSendState = {
  */
 export function composerSendButtonState(state: ComposerSendState) {
   const showStop = state.isStreaming && !(state.queueEnabled && state.canSend);
-  const queueing = state.isStreaming && !showStop;
+  const queueing = !showStop && (state.isStreaming || (state.pausedWithItems && state.canSend));
   const stopBlockedByCompaction = showStop && state.isCompacting && state.canAbort === false;
   const stopUnreachable = showStop && state.notReady && !state.hostReachable ? state.notReady : null;
   const disabled = showStop ? state.isAborting || state.canAbort === false || stopUnreachable !== null : !state.canSend;
@@ -58,7 +60,7 @@ export function composerSendButtonState(state: ComposerSendState) {
     : showStop
       ? "停止 Agent"
       : queueing
-        ? "加入队列，当前运行结束后发送"
+        ? state.pausedWithItems ? "加入队列，点「继续发送」后依次发送" : "加入队列，当前运行结束后发送"
         : state.notReady
           ? state.notReady.reason
         : modelUnavailable

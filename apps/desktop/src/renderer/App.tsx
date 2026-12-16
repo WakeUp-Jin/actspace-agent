@@ -858,8 +858,9 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const handleUnsteerQueued = useCallback(async (id: string) => {
     const sessionId = activeSessionIdRef.current;
     const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    if (sessionId && snapshot) await taskCommand({ op: "designate", sessionId, taskId: id, runId: null, revision: snapshot.revision });
-  }, [taskCommand, taskQueue]);
+    if (sessionId && snapshot) await taskCommand({ op: "designate", sessionId, taskId: id, runId: null, revision: snapshot.revision })
+      .catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
+  }, [taskCommand, taskQueue, reportSessionFailure]);
   const handleResumeQueue = useCallback(() => {
     const sessionId = activeSessionIdRef.current;
     const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
@@ -877,10 +878,12 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
         return { ...attachment, previewUrl: preview.dataUrl };
       } catch { return attachment; } // Preview failure must not discard the durable attachment.
     }));
-    if (!await taskCommand({ op: "cancel", sessionId, taskId: id, revision: snapshot.revision })) return;
+    const removed = await taskCommand({ op: "cancel", sessionId, taskId: id, revision: snapshot.revision })
+      .catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
+    if (!removed) return;
     const draft = { id: Date.now(), sessionId, text: item.text, ...item.options, attachments };
     patchLocal(sessionId, { draft });
-  }, [taskCommand, taskQueue, localStore, patchLocal]);
+  }, [taskCommand, taskQueue, localStore, patchLocal, reportSessionFailure]);
 
   // 15 T12：建会话、configure、提交和 pending 记录在 session gateway 里。
   const sessionGateway = useMemo(() => createSessionGateway({
