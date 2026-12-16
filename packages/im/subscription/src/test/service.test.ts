@@ -355,6 +355,30 @@ describe("accounts, schemas and source state", () => {
     } finally { await f.cleanup(); }
   });
 
+  it("notifies only the affected source on startup, cross-source edits and credential changes", async () => {
+    const f = await fixture();
+    try {
+      const bot = fakeSource("bot", FEISHU_LIKE.schema, FEISHU_LIKE.extras);
+      f.service.registerSource(bot.registration);
+      const input = { kind: "bot", spaceId: "spc_one", config: { appId: "app" }, secret: "initial" };
+      const channel = await f.service.saveChannel(input);
+      const updated = vi.fn();
+      bot.host.onConfigurationChange(updated);
+      const schedule = fakeSource("scheduled");
+      f.service.registerSource(schedule.registration);
+      const other = await f.service.create("spc_one", { name: "Reminder", source: "scheduled" });
+      await f.service.update("spc_one", other.id, { enabled: false });
+      await f.service.saveChannel({ ...input, id: channel.id });
+      expect(updated).not.toHaveBeenCalled();
+      await f.service.saveChannel({ ...input, id: channel.id, secret: "updated" });
+      expect(updated).toHaveBeenCalledTimes(1);
+      expect(bot.host.configuration().accounts[0]?.secret).toBe("updated");
+      await f.service.saveChannel({ ...input, id: channel.id, secret: "updated", routes: { desk: "spc_two" } });
+      expect(updated).toHaveBeenCalledTimes(2);
+      expect(bot.host.configuration().subscriptions).toHaveLength(2);
+    } finally { await f.cleanup(); }
+  });
+
   it("isolates source-state namespaces, persists cursors, and notifies configuration changes", async () => {
     const f = await fixture();
     try {

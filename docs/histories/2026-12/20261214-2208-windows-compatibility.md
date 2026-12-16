@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 启动时其他来源依次注册，每次都通知已连接的来源重读同一配置。GitHub 会清掉轮询计时，短时间内把所有仓库再读多遍。现在只在这个来源实际使用的账号或订阅发生变化时更新，换凭据、改路由仍会生效。
 - 设置 GitHub 轮询 20 秒时界面原来会显示已保存，运行时依旧至少等 60 秒。另有五种配置检查提示错误，但保存后仍会替换生效值。增加非密钥字段的本地校验，失败保留原配置和凭据。旧版过短间隔继续照原有下限运行。检查和保存连续失败时只显示当前提示。
 - 设置里的渠道状态原来在进入时读一次，飞书实际断线仍写已连接，恢复后也可能一直显示错误。现在只在列表可见时定期读 Host，比较时间戳、状态和原因。上次没读完不重发，表单编辑期间停止，取消编辑后重读。
 - 实测渠道变更后，平台重投的同一消息在新旧 Space 中各出现一次。单目标托管订阅现在用渠道账号和事件编号检查之前的收件记录。在追加成功和启动回放时建立索引，原订阅撤掉后仍识别已收消息。显式多目标保留原有逐 Space 去重逻辑，删除 Space 时按份释放。
@@ -134,6 +135,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/im/subscription/src/service.ts`、`test/service.test.ts`、包说明和更新日志。
 - `packages/{util/shared,im/{subscription,im-github,im-email}}`、渠道表单与测试、渠道设计和更新日志。
 - `apps/desktop/src/renderer/components/settings/channels/ChannelsPage.tsx`、`test/channels-page.test.tsx`、渠道设计和更新日志。
 - `packages/im/subscription` 的事件索引、接收流程、渠道测试与说明，订阅及渠道设计、更新日志。

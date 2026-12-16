@@ -833,7 +833,9 @@ export class Subscriptions implements SubscriptionService {
           if (!this.#statuses.has(subscription.id) || ["stopped", "disabled"].includes(this.#statuses.get(subscription.id)!.state)) this.#status(spaceId, subscription.id, { state: "connecting" });
         }
       }
-      runtime.update(deepFreeze({ accounts: [...accounts.values()], subscriptions }));
+      // Registering or editing an unrelated source must not reset poll timers or reconnect healthy accounts.
+      const next = { accounts: [...accounts.values()], subscriptions };
+      if (!isDeepStrictEqual(runtime.configuration, next)) runtime.update(deepFreeze(next));
     }
     for (const [spaceId, state] of this.#spaces) for (const subscription of state.data.subscriptions) {
       if (!subscription.enabled || state.data.archived) this.#status(spaceId, subscription.id, { state: subscription.enabled ? "stopped" : "disabled" });
