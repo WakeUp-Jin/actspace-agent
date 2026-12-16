@@ -7,6 +7,7 @@
 // Case 15 is the other way in: an edit in a base session grows a new Agent and hands the session to it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -251,12 +252,13 @@ function assertHostSideRefused(text) {
 test('6. a copy of a Host plugin in an Agent session: check-failed with the Host-side reason; nothing pending, no approval, main unchanged', { timeout: 300_000 }, async () => {
   await withFixture('copy-host', async ({ fixture, open }) => {
     const { approver, host, turn } = await open();
-    const before = await mainCount(fixture);
+    assert.equal(existsSync(join(fixture.dataRoot, 'harness', 'repo', '.git')), false, 'opening a session does not initialize Git');
     const edited = await turn([...editHostPlugin('console.error("e2e-stats-read-model-copy-loaded");'), () => call('harness_inspect', { query: 'runtime' })]);
     assertHostSideRefused(edited.results[2]);
     assert.equal(inspectJson(edited.results[3]).pending ?? null, null, 'a refused edit leaves nothing waiting for a restart');
     assert.deepEqual(approver.seen, [], 'a failed check must not ask the user');
-    assert.equal(await mainCount(fixture), before, 'nothing was merged');
+    assert.equal(await mainCount(fixture), 1, 'only the initial commit from starting the first edit is present');
+    assert.equal((await git(fixture, 'ls-tree', '--name-only', 'main')).trim(), 'AGENTS.md\nharness.yml');
     const state = await approvedState(fixture);
     assert.equal(state.pending, undefined);
     assert.equal(state.approved, undefined);

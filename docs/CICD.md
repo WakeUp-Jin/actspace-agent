@@ -81,7 +81,9 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 - `pnpm lint`
 - `pnpm build:deps`
 - `pnpm typecheck`
-- `pnpm test`（= `pnpm test:scripts` + `pnpm -r --no-bail --if-present test`，由 `scripts/run-tests.mjs` 依次跑：前一段失败后一段照跑，一个包失败其余的包照跑，结尾列出失败的段和包，有失败就以 1 退出）
+- `pnpm test` 由 `scripts/run-tests.mjs` 先跑 `pnpm test:scripts` 再跑工作区的 `test`。任一段或包失败仍继续其余测试，最后汇总失败并以 1 退出。
+  - Windows 默认按文件串行跑进程测试，`ACTSPACE_SCRIPT_TEST_CONCURRENCY` 正整数可覆盖。包和 Vitest 文件也按顺序执行，真实 Host、Git 和 PowerShell 夹具的默认用例和钩子时限分别为 90 秒和 120 秒，保留用例自定义时限。`promo-video` 的 Node 测试单独运行。需要 Git for Windows 提供的 Bash 与 OpenSSL。
+  - 其他平台的包测试沿用 `pnpm -r --no-bail --if-present test`。
 - `pnpm package:desktop`
 - `pnpm dev:site`
 - `pnpm dev:web`

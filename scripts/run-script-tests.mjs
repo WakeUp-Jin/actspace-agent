@@ -19,10 +19,10 @@ const files = readdirSync(join(repoRoot, "scripts", "test"))
   .sort();
 const ordered = [...SLOW_FIRST.filter((name) => files.includes(name)), ...files.filter((name) => !SLOW_FIRST.includes(name))];
 
-// 睡眠中的两个文件不占 CPU，所以 4 核及以下也给 4 个并发槽；核更多时沿用 node 的默认值（核数 - 1）。
-// Multiple service builds can share a machine. Limit parallel processes without changing coverage or timeouts.
+// Windows 上每个进程级用例还会启动 Host、Git 或 PowerShell。避免多个套件同时冷启动挤占各自的时限。
 const limit = Number(process.env.ACTSPACE_SCRIPT_TEST_CONCURRENCY);
-const concurrency = Number.isSafeInteger(limit) && limit > 0 ? limit : Math.max(4, availableParallelism() - 1);
+const defaultConcurrency = process.platform === "win32" ? 1 : Math.max(4, availableParallelism() - 1);
+const concurrency = Number.isSafeInteger(limit) && limit > 0 ? limit : defaultConcurrency;
 const result = spawnSync(
   process.execPath,
   ["--test", `--test-concurrency=${concurrency}`, ...ordered.map((name) => join("scripts", "test", name))],
