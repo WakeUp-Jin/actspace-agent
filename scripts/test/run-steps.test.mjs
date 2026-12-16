@@ -24,6 +24,15 @@ test("Windows test steps keep the root out of recursion and pass Vitest flags on
 });
 
 const node = JSON.stringify(process.execPath);
+test("pnpm checks, hooks and release commands run Bash scripts without a Windows file association", () => {
+  const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+  for (const name of ["ci", "check:docs", "check:actions", "check:repo", "check:secrets", "hooks:install", "package:desktop", "package:desktop:dmg", "release-package"]) {
+    const command = scripts[name];
+    assert.match(command, /^node scripts\/run-bash\.mjs (?:\.\/)?scripts\/[\w-]+\.sh$/, name);
+    assert.ok(existsSync(command.split(" ").at(-1)), name);
+  }
+});
+
 test("Bash checks preserve UTF-8 arguments, output and a failing exit code", () => {
   const result = spawnSync(process.execPath, [resolve("scripts/run-bash.mjs"), "-c", 'printf "%s" "$1"; exit 7', "test", "中文 路径"], { encoding: "utf8" });
   assert.equal(result.status, 7, result.stderr);

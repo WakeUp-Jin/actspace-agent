@@ -137,6 +137,8 @@ Windows ZIP 在独立服务的 `bin` 下携带 `rg.exe` 和上游许可证。打
 
 Windows 的浏览器组件将 `go-winio` 和 `x/sys` 的许可证纳入哈希清单，打包与校验都检查两份文件。Go 缓存含 `browser-bridge/apps/cli/go.sum`。原生解压包测试用独立清单、真实助手进程和模拟扩展验证 Windows 命名管道、选择与重连，不写 Chrome 注册表。真实浏览器验收见[助手手册](../browser-bridge/README.md)。
 
+Windows 可直接从 PowerShell 运行 `pnpm check:repo`、`pnpm run ci` 和 `pnpm package:desktop`。安装 Git for Windows 并让终端能找到 `git.exe`，这些脚本会通过 `scripts/run-bash.mjs` 调用同一套工具，无需为 `.sh` 配置文件关联。pnpm 保留了 `ci` 命令，执行仓库脚本时要写 `run`。打包前准备好两份 Linux 评测 CLI 并备份需要保留的根目录 `dist/`，脚本会重建这个目录。
+
 ```sh
 pnpm install
 pnpm package:desktop
