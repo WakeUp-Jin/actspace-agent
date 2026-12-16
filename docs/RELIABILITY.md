@@ -50,7 +50,7 @@ Desktop 启动必须初始化：
 
 ## 本地排障入口
 
-- `pnpm dev:log`：启动 Desktop，并把监督器、构建、Electron main 和 renderer 日志写入 `logs/dev-*.log`，同时更新 `logs/latest-dev.log`。
+- `pnpm dev:log` 启动 Desktop，把监督器、构建、Electron main 和 renderer 日志写入 `logs/dev-*.log`，同时更新 `logs/latest-dev.log`。只清理超过 48 小时的 `dev-YYYYMMDD-HHMMSS.log`。正常关闭窗口后监听进程随之退出，监督器返回 0。初始构建或桌面启动失败仍返回非零。
 - 安装态主进程日志：桌面端目录的 `logs/desktop-v2.log`（超过 5 MB 滚动成 `.log.1`）。
 - 本地更新 helper：桌面端目录的 `tmp/local-update/status.json` 与 `update.log`。
 - `pnpm check:packages`：校验 workspace package、manifest、behavior、codec 和 lifecycle 边界。

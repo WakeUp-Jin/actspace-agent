@@ -35,7 +35,7 @@ function timestampForLog(date = new Date()) {
 async function removeExpiredLogs(logDir) {
   const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1_000;
   for (const entry of await readdir(logDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".log")) continue;
+    if (!entry.isFile() || !/^dev-\d{8}-\d{6}\.log$/.test(entry.name)) continue;
     const path = join(logDir, entry.name);
     if ((await stat(path)).mtimeMs < cutoff) await unlink(path);
   }
@@ -129,6 +129,8 @@ async function main() {
       "exec",
       "concurrently",
       "-k",
+      // Exiting Electron stops all watchers. Their forced exit must not turn a normal close into a failure.
+      "--success", "command-dev:electron:run",
       "pnpm:dev:deps",
       "pnpm:dev:client-bundle",
       "pnpm:dev:host-bundles",

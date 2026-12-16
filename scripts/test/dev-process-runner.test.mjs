@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import test from "node:test";
@@ -36,6 +36,8 @@ if (args.includes("build:electron")) {
     fs.appendFileSync(path.join(root, "events"), "build-done\\n");
   }, 100);
 } else if (args.includes("concurrently")) {
+  // The watchers stopped by -k do not exit successfully on Windows.
+  if (args[args.indexOf("--success") + 1] !== "command-dev:electron:run") process.exit(92);
   fs.appendFileSync(path.join(root, "events"), "launch\\n");
   process.exit(fs.readFileSync(path.join(root, "artifact"), "utf8") === "fresh" ? 0 : 91);
 }
@@ -44,6 +46,13 @@ if (args.includes("build:electron")) {
       const scripts = resolve(root, "scripts");
       await mkdir(scripts);
       await mkdir(resolve(root, "apps/desktop"), { recursive: true });
+      await mkdir(resolve(root, "logs"));
+      const expired = resolve(root, "logs/dev-20200101-120000.log");
+      const mainLog = resolve(root, "logs/desktop-v2.log");
+      for (const file of [expired, mainLog]) {
+        await writeFile(file, "old diagnostic");
+        await utimes(file, 1_600_000_000, 1_600_000_000);
+      }
       for (const name of ["desktop-dev.mjs", "dev-process-runner.mjs"]) {
         await copyFile(resolve(testRoot, "..", name), resolve(scripts, name));
       }
@@ -57,6 +66,8 @@ if (args.includes("build:electron")) {
       const [code] = await new Promise((resolveExit) => cli.once("exit", (...result) => resolveExit(result)));
       assert.equal(code, buildFails ? 23 : 0);
       assert.match(await readFile(resolve(root, "logs/latest-dev.log"), "utf8"), /actspace dev log/);
+      await assert.rejects(readFile(expired), { code: "ENOENT" });
+      assert.equal(await readFile(mainLog, "utf8"), "old diagnostic");
       assert.equal(await readFile(resolve(root, "events"), "utf8"), buildFails ? "build-start\n" : "build-start\nbuild-done\nlaunch\n");
     } finally {
       await rm(root, { recursive: true, force: true });
