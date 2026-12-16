@@ -39,7 +39,7 @@ it("配置按 Docker 服务端 arm64 / x64 / 云端生成，无代理不创建�
     resultDir: join(f.root, "unused"),
     containerProxy: "http://proxy",
   });
-  expect(cloud.environment).toEqual({ type: "daytona" });
+  expect(cloud.environment).toEqual({ type: "modal" });
   expect(await stat(join(f.root, "unused")).catch(() => undefined)).toBeUndefined();
 });
 it("临时配置保留认证、上下文和插件，注入代理并清理，原文件不变；空配置和失败也清理", async () => {

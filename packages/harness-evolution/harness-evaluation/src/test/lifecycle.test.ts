@@ -7,6 +7,7 @@ describe("Harness 评估插件", () => {
     expect(manifest.behaviors[0]?.provides).toContain(HARNESS_EVALUATION_SERVICE_ID);
     expect(manifest.behaviors[0]?.injects).toContain("actspace.host.session");
     expect(manifest.behaviors[0]?.optionalInjects).toContain(MODEL_CONNECTION_HOST_PORT_ID);
+    expect(manifest.behaviors[0]?.optionalInjects).toContain("space.roster");
   });
 });
 

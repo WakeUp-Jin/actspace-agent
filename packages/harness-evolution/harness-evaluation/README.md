@@ -6,19 +6,34 @@
 
 Host 中的环境检查和试跑都通过 `harness.evolution` 读取已提交的评估设置。
 
-- 本地 Docker 服务端为 arm64 / aarch64 时，按题目的原始 Dockerfile 原生构建环境；首次较慢，之后复用 Docker 构建缓存。x64 Docker 保留预构建镜像路径，Daytona 不变。
+- 本地 Docker 服务端为 arm64 / aarch64 时，按题目的原始 Dockerfile 原生构建环境。首次较慢，之后复用 Docker 构建缓存。x64 Docker 保留预构建镜像路径。
 - 有 HTTP 代理时，自动为构建注入容器可达的代理；在本次结果目录建立临时 `DOCKER_CONFIG`，保留原配置的认证、context 与插件路径，确认 buildx / compose 可用，评估结束后删除。原 Docker 配置不变；无代理时不创建。
-- 必需 Docker、Python 3.12 以上和 Harbor；已实跑 Harbor 0.20.0。云端还需要 `harbor[daytona]`、`DAYTONA_API_KEY`，以及设置里的云端凭据提示确认。
-- 从 `actspace.host.session` 读取数据目录；可选端口 `actspace.host.model-connection` 提供默认模型连接，没有连接返回「未评估」。桌面端的实现是 `createDesktopModelConnectionPort`，独立 Host 的实现是 `createEnvModelConnectionPort` / `createHostModelConnectionPort`。
-- 默认 `terminal-bench-sample@2.0`，每题 2 次。设置里的目录和非空的 `harness/evolution/tasks/` 一起交给 Harbor。Host 插件修改直接返回「评估不到」。
+- 两种环境都需要 Python 3.12 以上和 Harbor。本机还需要 Docker。云端使用 Modal，不检查 Docker。首次上云前要确认模型凭据会进入云端容器。
+- 从 `actspace.host.session` 读取数据目录。请求有 `agentId` 时，从 `space.roster` 取模型和连接编号，交给 `actspace.host.model-connection` 查询。未设模型时用应用默认模型。指定的模型或连接不可用时返回「未评估」。
+- 默认公开题为 `terminal-bench-sample@2.0`，每题 2 次。自建题放在 `harness/evolution/tasks/agents/<agentId>/<题名>/`，每题有自己的 `task.toml`。指定 Agent 时保留设置里的外部题集目录，`tasks/` 内只追加当前 Agent 的题。没有 `agentId` 时只跑公开题。Host 插件修改直接返回「评估不到」。
 - `actspace_agent.py` 只负责安装 Node / rg / CLI、执行固定版本、回报 token。容器使用任务本身的工作目录和 `--sandbox-inherited --approve-all --permission-mode full-access`。`ask` 逐次自动批准，仅用于用完即弃的外层沙箱；普通 CLI 默认立即拒绝审批并退出 4。外来产物先通过 CLI 的 `--foreign-artifacts` 重新定位，再做正常的 `validateCandidate`；不绕过产物文件或目标共享模块的完整性校验。
 - 连接和 Key 只放子进程环境，不写任务配置。Harbor 使用 HTTP 代理；本机的回环代理在 Docker 容器中改为 `host.docker.internal`。云端应配置云端可访问的代理。模型的输入 token 统计包含缓存命中。
 
 模型连接支持 OpenAI Completions / Responses 和 Anthropic。`ResolvedModelConnection.authScheme` 沿用桌面连接的 `x-api-key` / `bearer`，经 `LLM_AUTH_SCHEME` 交给 CLI；Bearer 只发送 `Authorization`，不再因鉴权方式返回「未评估」。
 
+### 云端准备
+
+用 uv 安装 Harbor 时，选择下面一条命令。走代理时把 Modal 的代理附加包装进同一个环境。
+
+```sh
+# 直连
+uv tool install --upgrade 'harbor[modal]'
+# 走代理
+uv tool install --upgrade 'harbor[modal]' --with 'modal[proxy]'
+```
+
+登录信息可以放在 `~/.modal.toml`，也可以同时设置 `MODAL_TOKEN_ID` 和 `MODAL_TOKEN_SECRET`。环境检查只看文件是否存在或两个变量是否齐全，不验证账号。两个变量的值会从评估日志中隐藏。
+
+Modal 需要 `linux-x64/actspace-agent.tar.gz`。缺包时，Linux 开发版调用仓库打包脚本生成。无法生成时，环境检查在 Harbor 一项说明缺少什么。其他系统需提前准备好 Linux 包，见下文「打包与验证」。
+
 ## 结果与基线
 
-配置、日志、逐题结果、`report.json` 放在 `harness/evolution/eval/<修改名>/<本次编号>/`。Harbor 判分失败时也可能退出 0，因此逐题检查 `result.json` 的异常、奖励和次数；奖励 0 是正常成绩。
+配置、日志、逐题结果、`report.json` 放在 `harness/evolution/eval/agents/<agentId>/<修改名>/<本次编号>/`。没有 `agentId` 时放在 `harness/evolution/eval/<修改名>/<本次编号>/`。Harbor 判分失败时也可能退出 0，因此逐题检查 `result.json` 的异常、奖励和次数。奖励 0 是正常成绩。
 
 异常按 Harbor 源码（`src/harbor/trial/errors.py`、`agents/installed/base.py`、`environments/`、`verifier/verifier.py`、`models/trial/error_policy.py`）区分：
 
@@ -39,7 +54,7 @@ Harbor 进程本身失败时重试整次一次，仍失败返回「未评估」�
 
 候选均分下降超过 `1 / 题目数` 才算变差；相等、持平或进步都通过。token 和耗时不参与判定。
 
-基线在 `harness/evolution/baselines/`，键包含 Harness 版本、数据集来源、默认模型及其协议、鉴权方式和连接地址、每题次数。每题校验和或题集变化时重跑当前版本。普通重试保留有效基线，只重跑候选。**调用方在候选批准并生效后调用 `adoptBaseline`**，把这次候选结果提升为传入版本的基线；没有成功评估结果时不做事。
+基线在 `harness/evolution/baselines/`，键包含 Harness 版本、数据集来源、评估模型及其协议、鉴权方式和连接地址、每题次数。每题校验和或题集变化时重跑当前版本。普通重试保留有效基线，只重跑候选。**调用方在候选批准并生效后调用 `adoptBaseline`**，按生效版本的 Harness id 找到对应目录，把候选结果提升为基线。没有成功评估结果时不做事。
 
 ## 打包与验证
 

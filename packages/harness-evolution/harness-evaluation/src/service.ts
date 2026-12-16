@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { access, mkdir, readdir, rm, writeFile } from "node:fs/promises";
-import { delimiter, dirname, join, resolve } from "node:path";
-import { readEvolutionSettings } from "@actspace/harness-repo";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAgentId, readEvolutionSettings } from "@actspace/harness-repo";
 import type {
+  AgentModelRef,
   EvaluationAbortSignal,
   EvaluationOutcome,
+  EvolutionDatasetSource,
   HarnessEvaluationService,
   ModelConnectionPort,
 } from "@actspace/shared";
@@ -25,6 +27,7 @@ import { type Baseline, baselineFile, editDirectory, readBaseline, writeJson } f
 import { runReplay, skippedReplay, type ReplayOptions, type ReplayRuntime } from "./replay.js";
 
 export type EvaluationOptions = ReplayOptions & {
+  getAgentModel?: (agentId: string) => Promise<AgentModelRef | null | undefined>;
   getSettings?: () => Promise<import("@actspace/shared").HarnessEvolutionSettings> | undefined;
   dataRoot: string;
   modelConnection?: ModelConnectionPort;
@@ -35,18 +38,45 @@ export type EvaluationOptions = ReplayOptions & {
 };
 const TWO_HOURS = 2 * 60 * 60 * 1000;
 
+async function evaluationModel(options: EvaluationOptions, agentId?: string) {
+  const ref = agentId === undefined ? undefined : await options.getAgentModel?.(agentId);
+  if (!ref) return options.modelConnection?.resolveDefaultModel();
+  const model = await options.modelConnection?.resolveModel?.(ref.model, ref.connectionId);
+  // Host 按完整模型键查表。连接被重新绑定时，不能悄悄换到另一条连接。
+  return ref.connectionId && model?.provider !== ref.connectionId ? undefined : model;
+}
+
+async function evaluationSources(dataRoot: string, datasets: readonly EvolutionDatasetSource[], agentId?: string) {
+  const root = homePath(dataRoot, "harnessEvolutionTasks");
+  const sources = datasets.filter(source => {
+    if (source.kind === "registry") return true;
+    if (agentId === undefined) return false;
+    // 保留设置里另加的目录。tasks 内的题只按 Agent 追加，避免把旧目录或别人的题当成公共题。
+    const path = relative(root, source.path);
+    return isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`);
+  });
+  if (agentId === undefined) return sources;
+  const tasks = join(root, "agents", agentId);
+  await mkdir(tasks, { recursive: true });
+  for (const entry of await readdir(tasks, { withFileTypes: true })) {
+    if (entry.isDirectory() && await access(join(tasks, entry.name, "task.toml")).then(() => true, () => false)) {
+      sources.push({ kind: "directory", path: tasks });
+      break;
+    }
+  }
+  return sources;
+}
+
 export function createHarnessEvaluation(options: EvaluationOptions): HarnessEvaluationService {
   const env = options.env ?? process.env;
   const settingsForEvaluation = () => options.getSettings?.() ?? readEvolutionSettings(options.dataRoot);
   const active = new Set<string>();
   return {
-    checkEnvironment: async () =>
-      checkEnvironment(
-        (await settingsForEvaluation()).evaluation.place,
-        evaluationEnvironment(env).env,
-      ),
+    checkEnvironment: async () => checkEnvironment((await settingsForEvaluation()).evaluation.place, env, undefined, options.resources),
     adoptBaseline: async ({ editName, version }) => {
-      const candidate = await readBaseline(join(editDirectory(options.dataRoot, editName), "candidate.json"));
+      const harnessId = version.split("@", 1)[0]!;
+      const root = editDirectory(options.dataRoot, editName, isAgentId(harnessId) ? harnessId : undefined);
+      const candidate = await readBaseline(join(root, "candidate.json"));
       if (!candidate) return;
       const { results, schemaVersion, ...identity } = candidate;
       const adopted = { ...identity, version };
@@ -54,7 +84,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
     },
     evaluate: async (request, signal) => {
       if (signal?.aborted || options.lifetime?.aborted) throw abortError();
-      const root = editDirectory(options.dataRoot, request.editName);
+      const root = editDirectory(options.dataRoot, request.editName, request.agentId);
       if (active.has(root)) return { status: "not-evaluated", reason: "error", message: "这个修改正在评估" };
       active.add(root);
       const controller = new AbortController();
@@ -110,7 +140,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           return await finish({ status: "unsupported", message: `命令行容器评估不到 Host 插件：${request.hostPlugins.join("、")}` });
         const settings = (await settingsForEvaluation()).evaluation;
         if (settings.place === "cloud") replaySkipReason = "未回放：评估设在云端，工作区只允许在本机 Docker 回放";
-        const environment = await checkEnvironment(settings.place, evaluationEnvironment(env).env, controller.signal);
+        const environment = await checkEnvironment(settings.place, env, controller.signal, options.resources);
         if (!environment.checks.find(check => check.id === "docker")?.ok && settings.place === "local") replaySkipReason = "未回放：没有可用的 Docker";
         if (controller.signal.aborted) throw abortError();
         if (!environment.available)
@@ -124,12 +154,9 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           });
         if (settings.place === "cloud" && !settings.cloudConfirmed)
           return await finish({ status: "not-evaluated", reason: "environment", message: "云端评估尚未确认模型凭据会进入云端容器" });
-        const model = await abortable(
-          options.modelConnection?.resolveDefaultModel() ?? Promise.resolve(undefined),
-          controller.signal,
-        );
+        const model = await abortable(evaluationModel(options, request.agentId), controller.signal);
         if (!model?.apiKey || !model.model || !model.baseUrl)
-          return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的默认模型连接" });
+          return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的评估模型连接" });
         const connection = evaluationEnvironment(env, model, settings.place);
         secrets = connection.secrets;
         const docker = await prepareDockerEvaluation({
@@ -146,20 +173,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           env: docker.env, environment: docker.environment, resources, defaultModel: model,
           addSecrets: values => { secrets = [...new Set([...secrets, ...values])]; },
         };
-        const sources = [...settings.datasets];
-        const tasks = homePath(options.dataRoot, "harnessEvolutionTasks");
-        await mkdir(tasks, { recursive: true });
-        const customTasks = await Promise.all(
-          (await readdir(tasks, { withFileTypes: true }))
-            .filter((entry) => entry.isDirectory())
-            .map((entry) =>
-              access(join(tasks, entry.name, "task.toml")).then(
-                () => true,
-                () => false,
-              ),
-            ),
-        );
-        if (customTasks.some(Boolean)) sources.push({ kind: "directory", path: tasks });
+        const sources = await evaluationSources(options.dataRoot, settings.datasets, request.agentId);
         if (!sources.length) throw new Error("没有可评估的数据集或自建题");
         const datasets = sources.map((source) => (source.kind === "registry" ? source.name : resolve(source.path)));
         const identity = {

@@ -23,8 +23,8 @@ export type HarnessEvolutionSettings = {
     /** 每道题跑几次，1–10。 */
     readonly trialsPerTask: number;
     /**
-     * 数据集列表。`<dataRoot>/harness/evolution/tasks/`（自建题目录，默认是空的）永远隐含在内：评估插件发现它里面有题就带上，
-     * 页面上把它显示成「自建题（空）」之类的一行，它不存在这个列表里，用户也不能从列表里删掉它。
+     * 评估取列表里的公开题和外部目录，另加 `harness/evolution/tasks/agents/<agentId>/` 下的自建题。
+     * 没有 Agent 时只跑公开题。自建题目录不写进设置。
      */
     readonly datasets: readonly EvolutionDatasetSource[];
     /** 用户确认过「模型的 key 会进入云端容器」（V2-02 §8.3）。第一次切到云端前必须先确认。 */

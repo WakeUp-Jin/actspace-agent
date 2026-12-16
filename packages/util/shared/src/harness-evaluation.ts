@@ -7,7 +7,7 @@
  */
 
 export const HARNESS_EVALUATION_SERVICE_ID = "harness.evaluation" as const;
-/** Host 一侧的模型连接接口：评估要把默认模型的连接传进容器（V2-02 §5.4）。桌面端用应用配置实现，独立 Host 先用环境变量实现。 */
+/** 评估通过 Host 取得 Agent 的模型连接，未指定模型时用默认连接。 */
 export const MODEL_CONNECTION_HOST_PORT_ID = "actspace.host.model-connection" as const;
 
 /** 取消信号。`shared` 的 `lib` 里没有 DOM 和 Node 类型，所以这里写结构；真正的 `AbortSignal` 可以直接传。 */
@@ -17,7 +17,7 @@ export interface EvaluationAbortSignal {
   removeEventListener(type: "abort", listener: () => void): void;
 }
 
-/** 评估在哪跑：本机 Docker，或云端 Daytona。 */
+/** 评估在哪跑：本机 Docker，或云端 Modal。 */
 export type EvaluationPlace = "local" | "cloud";
 
 /** 一个版本在一次评估里的总成绩。得分是判分脚本给的数（0–1），一道题跑多次取平均。 */
@@ -65,7 +65,7 @@ export type EvaluationReport = {
   readonly excludedTasks?: readonly { readonly task: string; readonly current: readonly EvaluationTrialException[]; readonly candidate: readonly EvaluationTrialException[] }[];
   /** 当前版本的成绩来自基线（这次只跑了候选）。 */
   readonly currentFromBaseline: boolean;
-  /** Harbor 的结果目录，在 `<dataRoot>/harness/evolution/eval/<修改名字>/` 下。 */
+  /** Harbor 的结果目录，与两个版本的选择文件放在同一修改目录下。 */
   readonly resultDir: string;
 };
 
@@ -121,7 +121,9 @@ export type HarnessEvaluationVersion = {
 };
 
 export type HarnessEvaluationRequest = {
-  /** 修改的名字；任务配置和 Harbor 结果放在 `<dataRoot>/harness/evolution/eval/<editName>/`。 */
+  /** 选择自建题、模型和结果目录。底座不传，只跑公开题。 */
+  readonly agentId?: string;
+  /** 修改的名字。 */
   readonly editName: string;
   readonly current: HarnessEvaluationVersion;
   readonly candidate: HarnessEvaluationVersion;
@@ -133,12 +135,12 @@ export type HarnessEvaluationRequest = {
   readonly reason?: string;
 };
 
-export type EvaluationEnvironmentCheckId = "docker" | "python" | "harbor" | "daytona-api-key";
+export type EvaluationEnvironmentCheckId = "docker" | "python" | "harbor" | "modal-token";
 
 export type EvaluationEnvironmentCheck = {
   readonly id: EvaluationEnvironmentCheckId;
   readonly ok: boolean;
-  /** 当前设置下是否必需：`daytona-api-key` 只在评估位置是云端时必需，其余都必需。 */
+  /** Docker 只在本机必需，Modal 登录信息只在云端必需。 */
   readonly required: boolean;
   /** 有就写版本，没有就写缺什么（不提供一键安装）。 */
   readonly detail?: string;
@@ -163,13 +165,13 @@ export interface HarnessEvaluationService {
   evaluate(request: HarnessEvaluationRequest, signal?: EvaluationAbortSignal): Promise<EvaluationOutcome>;
   checkEnvironment(): Promise<EvaluationEnvironment>;
   /**
-   * 候选被批准、生效以后成为当前版本：把 `eval/<editName>/` 里候选的结果存为 `version` 的基线（V2-02 §7）。
+   * 候选批准生效后，按 version 中的 Harness id 定位修改目录，把候选结果存为该版本的基线。
    * 没有对应的评估结果时什么也不做。
    */
   adoptBaseline(input: { readonly editName: string; readonly version: string }): Promise<void>;
 }
 
-/** 默认模型的连接，评估把它转成容器里的环境变量：`LLM_PROVIDER`、`LLM_API`、`<PROVIDER>_BASE_URL`、`<PROVIDER>_API_KEY`、`LLM_PROXY_URL`。 */
+/** 模型连接，评估把它转成容器里的环境变量：`LLM_PROVIDER`、`LLM_API`、`<PROVIDER>_BASE_URL`、`<PROVIDER>_API_KEY`、`LLM_PROXY_URL`。 */
 export type ResolvedModelConnection = {
   /** 传给命令行 `--model` 的模型 id。 */
   readonly model: string;
@@ -185,8 +187,8 @@ export type ResolvedModelConnection = {
 /** 没有默认模型或缺 key 时返回 `undefined`，评估据此返回 `not-evaluated`（原因 `no-model`）。 */
 export interface ModelConnectionPort {
   resolveDefaultModel(): Promise<ResolvedModelConnection | undefined>;
-  /** Lookup by the API model id recorded on request/header. Missing connection returns undefined. */
-  resolveModel?(model: string): Promise<ResolvedModelConnection | undefined>;
+  /** 按名册里的模型键或回放记录里的 API 模型名查找。 */
+  resolveModel?(model: string, connectionId?: string): Promise<ResolvedModelConnection | undefined>;
 }
 
 const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T/;

@@ -16,12 +16,19 @@ async function fixture(mode = "passed", timeoutMs?: number) {
   const bin = join(root, "bin"); await mkdir(bin);
   await writeEvolutionSettings(root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, trialsPerTask: 1 } });
   await writeFile(join(bin, "docker"), '#!/bin/sh\necho 29.3.1\n');
-  await writeFile(join(bin, "python3"), `#!/bin/sh\necho 'Python ${mode === "old-python" ? "3.11.9" : "3.13.0"}'\n`);
+  await writeFile(join(bin, "python3"), `#!/bin/sh
+if [ "$1" = "-c" ]; then
+  case "$2" in *harbor.environments.modal*) test "$FIXTURE_MODE" != no-modal;; *) exit 1;; esac
+  exit $?
+fi
+echo 'Python ${mode === "old-python" ? "3.11.9" : "3.13.0"}'
+`);
   const harbor = `#!${process.execPath}
 const fs = require('node:fs'); const path = require('node:path');
 if (process.argv.includes('--version')) { console.log('harbor 0.20.0'); process.exit(0); }
 const config = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('-c') + 1], 'utf8'));
 fs.appendFileSync(process.env.FIXTURE_CALLS, JSON.stringify(config) + '\\n');
+if (config.environment.type === 'modal') console.log(process.env.MODAL_TOKEN_ID, process.env.MODAL_TOKEN_SECRET);
 if (process.env.FIXTURE_MODE === 'timeout') { setInterval(() => {}, 1000); return; }
 if (process.env.FIXTURE_MODE === 'fail' || (process.env.FIXTURE_MODE === 'fail-first' && config.job_name === 'attempt-1')) { console.log(process.env.FIXTURE_API_KEY); process.exit(1); }
 const dir = path.join(config.jobs_dir, config.job_name); fs.mkdirSync(dir, {recursive:true});
@@ -50,9 +57,10 @@ fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({finished_at:'don
   for (const command of ["docker", "python3", "harbor"]) await chmod(join(bin, command), 0o755);
   const adapter = join(root, "actspace_agent.py"); await writeFile(adapter, "# fixture\n");
   const calls = join(root, "calls.jsonl");
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FIXTURE_MODE: mode, FIXTURE_CALLS: calls };
-  const service = createHarnessEvaluation({ dataRoot: root, env, resources: { archiveRoot: root, adapter }, modelConnection: { resolveDefaultModel: async () => model }, timeoutMs });
-  return { root, env, service, calls: async () => (await readFile(calls, "utf8")).trim().split("\n").map(line => JSON.parse(line)) };
+  const env: NodeJS.ProcessEnv = { HOME: root, PATH: bin, FIXTURE_MODE: mode, FIXTURE_CALLS: calls };
+  const resources = { archiveRoot: root, adapter };
+  const service = createHarnessEvaluation({ dataRoot: root, env, resources, modelConnection: { resolveDefaultModel: async () => model }, timeoutMs });
+  return { root, env, resources, service, calls: async () => (await readFile(calls, "utf8")).trim().split("\n").map(line => JSON.parse(line)) };
 }
 
 describe("Harbor 评估", () => {
@@ -91,13 +99,63 @@ describe("Harbor 评估", () => {
     expect(refreshed.status === "passed" && refreshed.report.currentFromBaseline).toBe(false);
     expect((await f.calls()).slice(-2).map(call => call.agents.length)).toEqual([1, 2]);
   });
-  it("按设置重复做题，并接入非空的自建题目录", async () => {
+  it("只带本 Agent 的题，按 Agent 存放结果并提升基线，底座和空目录只跑公开题", async () => {
     const f = await fixture();
     await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS });
-    const tasks = join(f.root, "harness/evolution/tasks/fixture"); await mkdir(tasks, { recursive: true }); await writeFile(join(tasks, "task.toml"), "version = '1.0'");
-    const result = await f.service.evaluate(request);
+    const tasks = join(f.root, "harness/evolution/tasks");
+    for (const folder of ["legacy", "agents/agt_other/other", "agents/agt_test/own"]) {
+      await mkdir(join(tasks, folder), { recursive: true });
+      await writeFile(join(tasks, folder, "task.toml"), "version = '1.0'");
+    }
+    const own = { ...request, agentId: "agt_test" };
+    const result = await f.service.evaluate(own);
     expect(result.status === "passed" && result.report.current.totalTrials).toBe(6);
-    expect((await f.calls())[0]).toMatchObject({ n_attempts: 2, datasets: [{ name: "terminal-bench-sample", version: "2.0" }, { path: join(f.root, "harness/evolution/tasks") }] });
+    const registry = { name: "terminal-bench-sample", version: "2.0" };
+    const [job] = await f.calls();
+    expect(job).toMatchObject({ n_attempts: 2, n_concurrent_trials: 4, datasets: [registry, { path: join(tasks, "agents/agt_test") }] });
+    expect(dirname(job.jobs_dir)).toBe(join(f.root, "harness/evolution/eval/agents/agt_test/test"));
+    await f.service.adoptBaseline({ editName: request.editName, version: "agt_test@2" });
+    expect(await f.service.evaluate({ ...own, current: { ...request.candidate, key: "agt_test@2" } }))
+      .toMatchObject({ report: { currentFromBaseline: true } });
+    await f.service.evaluate(request);
+    await f.service.evaluate({ ...request, agentId: "agt_empty" });
+    const calls = await f.calls();
+    expect(dirname(calls[2].jobs_dir)).toBe(join(f.root, "harness/evolution/eval/test"));
+    expect(calls.slice(2).map(call => call.datasets)).toEqual([[registry], [registry]]);
+    await expect(f.service.evaluate({ ...request, agentId: "../other" })).rejects.toThrow();
+  });
+  it("保留显式添加的外部题集，不能通过设置把别人的自建题带进来", async () => {
+    const f = await fixture();
+    const external = join(f.root, "extra");
+    const tasks = join(f.root, "harness/evolution/tasks");
+    const defaults = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
+    await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, datasets: [
+      ...defaults.evaluation.datasets, { kind: "directory", path: external },
+      { kind: "directory", path: tasks }, { kind: "directory", path: join(tasks, "agents/agt_other") },
+    ] } });
+    await f.service.evaluate({ ...request, agentId: "agt_test" });
+    await f.service.evaluate(request);
+    const registry = { name: "terminal-bench-sample", version: "2.0" };
+    expect((await f.calls()).map(job => job.datasets)).toEqual([[registry, { path: external }], [registry]]);
+  });
+  it("按名册模型和连接评估两版，只有没选模型才用默认连接", async () => {
+    const f = await fixture();
+    const ref = { model: "kimi:custom", connectionId: "fixture", thinking: null } as const;
+    const getAgentModel = vi.fn(async (id: string) => id === "agt_test" ? ref : null);
+    const resolveDefaultModel = vi.fn(async () => model);
+    const resolveModel = vi.fn(async () => ({ ...model, model: "custom" }));
+    const service = createHarnessEvaluation({ dataRoot: f.root, env: f.env, resources: f.resources, getAgentModel,
+      modelConnection: { resolveDefaultModel, resolveModel } });
+    const own = { ...request, agentId: "agt_test" };
+    expect(await service.evaluate(own)).toMatchObject({ status: "passed", report: { model: "custom" } });
+    expect(getAgentModel).toHaveBeenCalledWith("agt_test");
+    expect(resolveModel).toHaveBeenCalledWith(ref.model, ref.connectionId);
+    expect((await f.calls())[0].agents).toMatchObject([{ model_name: "custom" }, { model_name: "custom" }]);
+    resolveModel.mockResolvedValueOnce({ ...model, provider: "other" });
+    expect(await service.evaluate(own)).toMatchObject({ status: "not-evaluated", reason: "no-model" });
+    expect(resolveDefaultModel).not.toHaveBeenCalled();
+    expect(await service.evaluate({ ...request, agentId: "agt_empty" })).toMatchObject({ report: { model: "fixture" } });
+    expect(resolveDefaultModel).toHaveBeenCalledOnce();
   });
   it("解析默认模型的等待也在整次上限内", async () => {
     const f = await fixture();
@@ -174,12 +232,42 @@ describe("Harbor 评估", () => {
     expect(await noModel.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "no-model" });
     await noModel.adoptBaseline({ editName: "missing", version: "main@3" });
   });
-  it("云端需要 Daytona Key 和凭据确认", async () => {
+  it("云端需要完整的 Modal 登录信息和用户确认，不检查 Docker，日志隐藏两项凭据", async () => {
     const f = await fixture();
-    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" } });
-    expect(await f.service.checkEnvironment()).toMatchObject({ available: false });
-    f.env.DAYTONA_API_KEY = "fixture-daytona";
+    const evaluation = { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" as const };
+    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation });
+    await writeFile(join(f.root, "bin/docker"), '#!/bin/sh\necho invoked > "$HOME/docker-called"\nexit 1\n');
+    await mkdir(join(f.root, "linux-x64"));
+    await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
+    f.env.MODAL_TOKEN_ID = "fake-modal-id";
+    const check = await f.service.checkEnvironment();
+    expect(check.available).toBe(false);
+    expect(check.checks.filter(item => !item.ok).map(item => item.id)).toEqual(["modal-token"]);
+    expect(check.checks.some(item => item.id === "docker")).toBe(false);
+    f.env.MODAL_TOKEN_SECRET = "fake-modal-secret";
     expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment", message: expect.stringContaining("尚未确认") });
+    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...evaluation, cloudConfirmed: true } });
+    const result = await f.service.evaluate({ ...request, replay: ["s"] });
+    expect(result).toMatchObject({ status: "passed", replay: { status: "skipped" } });
+    const calls = await f.calls();
+    expect(calls).toMatchObject([{ environment: { type: "modal" } }]);
+    const log = await readFile(join(calls[0].jobs_dir, "harbor.log"), "utf8");
+    expect(log.trim()).toBe("[已隐藏] [已隐藏]");
+    expect(JSON.stringify({ result, calls })).not.toContain("fake-modal-");
+    expect(await readdir(f.root)).not.toContain("docker-called");
+  });
+  it("接受 ~/.modal.toml，Harbor 缺附加包或只有 arm64 包时说明缺项", async () => {
+    const f = await fixture("no-modal");
+    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" } });
+    await writeFile(join(f.root, ".modal.toml"), "");
+    await mkdir(join(f.root, "linux-arm64"));
+    await writeFile(join(f.root, "linux-arm64/actspace-agent.tar.gz"), "fixture");
+    const check = await f.service.checkEnvironment();
+    expect(check.available).toBe(false);
+    expect(check.checks.find(item => item.id === "modal-token")?.ok).toBe(true);
+    expect(check.checks.find(item => item.id === "harbor")).toMatchObject({ ok: false, detail: expect.stringContaining("uv tool install --upgrade 'harbor[modal]'") });
+    f.env.FIXTURE_MODE = "passed";
+    expect((await f.service.checkEnvironment()).checks.find(item => item.id === "harbor")).toMatchObject({ ok: false, detail: expect.stringContaining("linux-x64") });
   });
 });
 
