@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 使用同一归档重新构建 Linux 评测包和 Windows 便携版，完成 Win10 与隔离 Debian 虚拟机的配对、文件校验、桌面收发、模型更换、服务重启和重新连接试验。
 - Web 断线时也禁用待发消息的撤回按钮，保留队列和原有恢复流程。
 - Windows 与 Linux 虚拟机互通时，断开后桌面队列仍可继续、删除和编辑。改为保留内容并禁用操作，在编辑或撤回途中掉线时提示重试，修复两处未处理的 Promise 拒绝。暂停且仍有待发项时明确标为加入队列。
 - 修复外部引擎多次重启并从头编号时第三轮起的重复工具调用错误。用现有 Journal 校验索引查询历史编号并保留本轮预分配编号，不读取整段历史，截断输出仍保留原引擎调用编号。
@@ -116,6 +117,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `docs/exec-runs/20261214-windows-v020/windows-acceptance.md` 和验收清单补充制品校验、流式会话及跨系统记录。
 - `apps/web/src/pages/session/` 输入框、队列、测试和 Web/PWA 客户端规范。
 - `apps/desktop/src/renderer/` 下 App、Composer、MessageQueueTray、ComposerToolbar 与三组测试，聊天输入框规范和发布说明。
 - `packages/external-engine/engine-runner/` 执行器、回归与说明，`packages/session/session-journal/` 只读调用编号查询及规模测试。
