@@ -75,12 +75,12 @@ export function classifyLinkTarget(href: string): LinkTarget {
   if (raw.startsWith("//")) return { kind: "blocked" };
   // `a.ts:12` 形如协议，其实是“裸文件名 + 行号”：冒号后只有行号、冒号前带扩展名时按本地路径处理。
   const bareWithLine = /^([^:/?#\s]+\.[A-Za-z]\w{0,9}):(\d+)(?:-\d+)?$/.exec(raw);
-  if (bareWithLine) return { kind: "local", path: safeDecode(bareWithLine[1]), line: Number(bareWithLine[2]) };
+  if (bareWithLine) return { kind: "local", path: decodeLocalPath(bareWithLine[1]), line: Number(bareWithLine[2]) };
   if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !isWindowsDriveLink(raw)) {
     if (/^file:/i.test(raw)) return { kind: "local", path: safeDecode(raw.replace(/^file:\/\//i, "")) };
     return SAFE_PROTOCOL.test(raw) ? { kind: "external", url: raw } : { kind: "blocked" };
   }
-  let path = safeDecode(raw.replace(/[?#].*$/, "")).replace(/\\/g, "/");
+  let path = decodeLocalPath(raw.replace(/[?#].*$/, "")).replace(/\\/g, "/");
   // 聊天渲染器用 /D:/… 表示盘符路径，和文档面板收到的 D:/… 统一。
   if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1);
   const lineFromHash = /#L(\d+)/.exec(raw)?.[1];
@@ -149,6 +149,12 @@ export function dirnameOf(relativePath: string): string {
 /** `/…` 或 `C:/…`、`C:\\…` 形式的绝对路径。 */
 export function isAbsolutePath(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
+}
+
+// 已分离查询和片段，文件名中的 %23、%26、%2B 要还原。只解码一次，
+// 保留编码的正斜杠和冒号，避免把它们变成路径分隔符、盘符或行号标记。
+function decodeLocalPath(value: string): string {
+  try { return decodeURIComponent(value.replace(/%(?=2f|3a)/gi, "%25")); } catch { return value; }
 }
 
 function safeDecode(value: string): string {

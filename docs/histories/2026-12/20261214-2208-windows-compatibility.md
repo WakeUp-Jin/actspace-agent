@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 文档和聊天中本地链接的 `%23`、`%26`、`%2B` 原来留在文件名里，导致文件不存在、图片读不到。先分离查询、片段，再按本地文件名解码一次，保留编码的分隔符和冒号，外链不变。
 - Windows 重开会话先加载尾页，原本给读屏器把第二或第三轮读成第一轮，补页后键盘焦点对应的高亮也移位。现在沿用消息区的完整性判断，未读完历史只读提问摘要。刻度位置改变时按原提问重新定位。
 - 渠道检查连接后会展开高级设置，原本可能把结果和操作推到窗口下方。现在按需滚动显示底栏，忽略编辑前发起的旧检查。自定义邮件服务器字段齐全后不再提示补填。
 - Windows 发布脚本下载约 42 MB 的 MXC 包超过原有两分钟上限，导致整轮失败。下载改为最多十分钟，允许离线构建指定同版本原始包，两种路径继续校验压缩包和程序摘要。
@@ -127,6 +128,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/renderer/components/markdown-common/paths.ts`、通用、编辑器及聊天三处测试、Markdown 规范和发布记录。
 - `apps/desktop/src/renderer/components/{ConversationView,ConversationTurnRail,conversation/TurnNavigator}.tsx`、轮次导航回归与规范。
 - `apps/desktop/src/renderer/components/settings/channels/{ChannelForm.tsx,channel-form-model.ts}`、`test/channels-page.test.tsx` 和渠道设计。
 - `scripts/prepare-windows-sandbox.mjs`、`scripts/test/desktop-release.test.mjs`、`docs/CICD.md`。

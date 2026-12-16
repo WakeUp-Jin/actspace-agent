@@ -236,6 +236,17 @@ describe("MarkdownLink", () => {
     expect(screen.getByRole("link", { name: /普\s*通文件/ })).toHaveAttribute("title", "在 ActSpace 中打开");
   });
 
+  it("打开带编码井号的中文链接，并读取带加号和百分号的工作区图片", async () => {
+    const loadImage = vi.fn().mockResolvedValue("data:image/png;base64,AAAA");
+    const openPath = vi.fn();
+    const content = "[原文](D:/项目%231/正文%26%232.md#L3) ![色板](原色%2B%25.png)";
+    render(withHost({ openPath, loadImage, workspaceRoot: "D:\\项目#1" }, <MarkdownProse content={content} />));
+    expect(await screen.findByAltText("色板")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link"));
+    expect(openPath.mock.calls).toEqual([["正文&#2.md", 3]]);
+    expect(loadImage.mock.calls).toEqual([["原色+%.png"]]);
+  });
+
   it("仅加载当前 Windows 工作区内的本地图片", async () => {
     const loadImage = vi.fn().mockResolvedValue("data:image/png;base64,AAAA");
     const content = "![示例](D:/示例%20Space/图.png) ![越界](D:/其他/图.png)";
