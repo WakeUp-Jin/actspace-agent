@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 桌面保存同一草稿的连接测试结果。再次获取模型按探测前版本提交状态，避免旧地址的结果覆盖新配置。修改服务地址、代理、协议或密钥会使旧状态失效，CLI 改配置同样处理。修正失焦保存与重新获取的顺序，并在保存成功时清除旧提示。
 - 更新桌面 Git 进程测试。逐项校验 Windows 单进程长路径选项，超长路径仅在创建子进程时转成扩展格式，不写用户 Git 配置。
 - 从 Host 的只读设置视图解析当前会话使用的模型。两个中转服务提供同名模型时按实际安装写入连接编号。恢复旧记录只在完整键指向同一安装时兼容历史提供商前缀，显式选择仍需匹配，原始记录不改写。
 - 修复同一兼容协议下的同名模型在输入框折叠后都被标成 OpenRouter 的问题。按钮、悬停提示与用途从实际菜单分组取连接名。同名连接按编号排序加序号，列表和模型选择保留各自入口，不改写连接名及历史。
@@ -105,6 +106,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop` 的模型设置、主进程 IPC 与对应测试，`packages/util/shared` 模型输入，`packages/llm/llm-service` 和 `packages/settings/settings` 的连接写入与测试。
 - `scripts/test/desktop-service/run-git.test.ts`。
 - `packages/core/runtime/src` 的模型选择、设置视图与会话测试，`scripts/test` 的桌面服务用例和启动夹具。
 - `apps/desktop/src/renderer/{model-option-groups,target/use-model-catalog,components/{composer,settings/models},test}`、聊天输入框和设置页规范覆盖模型分组、切换和用途显示。

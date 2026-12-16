@@ -260,7 +260,9 @@ export function createModelConnectionsMock(): Partial<DesktopBridge["modelConnec
         baseUrl: input.baseUrl?.trim() || template.defaultBaseUrl || "",
         hasApiKey: Boolean(input.apiKey),
         enabled: true,
-        lastConnection: { status: "available", checkedAt: checkedAt() },
+        lastConnection: input.probe
+          ? { status: input.probe.ok ? "available" : "unavailable", checkedAt: input.probe.checkedAt }
+          : { status: "untested" },
         multiplier: input.multiplier ?? 1,
         proxy: input.proxy ?? { enabled: false, url: null },
         balance: Boolean(template.balance),
@@ -274,6 +276,11 @@ export function createModelConnectionsMock(): Partial<DesktopBridge["modelConnec
     update: async ({ connectionId, apiKey, managementKey, ...patch }) => {
       const connection = find(connectionId);
       if (!connection) return fail("连接不存在。");
+      if (apiKey?.trim() || (patch.protocol && patch.protocol !== connection.protocol)
+        || (patch.baseUrl !== undefined && patch.baseUrl !== connection.baseUrl)
+        || (patch.proxy && (patch.proxy.url !== connection.proxy.url || patch.proxy.enabled !== connection.proxy.enabled))) {
+        connection.lastConnection = { status: "untested" };
+      }
       Object.assign(connection, Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)));
       if (apiKey) connection.hasApiKey = true;
       if (managementKey !== undefined && connection.hasManagementKey !== undefined) connection.hasManagementKey = Boolean(managementKey);

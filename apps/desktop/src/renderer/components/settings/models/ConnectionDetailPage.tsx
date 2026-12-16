@@ -82,10 +82,24 @@ export function ConnectionDetailPage({ connectionId, initialExpanded, initialPro
     setFlashKeys(new Set(keys));
     flashTimer.current = window.setTimeout(() => setFlashKeys(new Set()), 1500);
   };
+  // 点击「获取」会先触发输入框失焦。串行保存字段，探测只能使用保存后的连接。
+  const saving = useRef<Promise<boolean> | null>(null);
+  const routeVersion = useRef(0);
   const update = async (field: string, patch: Omit<ConnectionUpdateInput, "connectionId">) => {
-    const result = await controller.run(() => modelConnectionsApi.update({ connectionId, ...patch }), null);
-    if (result.ok) saved.flash(field);
-    return result.ok;
+    const changesRoute = ["baseUrl", "apiKey", "protocol", "proxy"].includes(field);
+    if (changesRoute) routeVersion.current++;
+    const save = async () => {
+      const result = await controller.run(() => modelConnectionsApi.update({ connectionId, ...patch }), null);
+      if (result.ok) {
+        if (changesRoute) setFail(null);
+        saved.flash(field);
+      }
+      return result.ok;
+    };
+    const pending = saving.current ? saving.current.then(save) : save();
+    saving.current = pending;
+    try { return await pending; }
+    finally { if (saving.current === pending) saving.current = null; }
   };
 
   const models = connection.models.filter((model) => model.key !== pending?.model.key);
@@ -112,17 +126,23 @@ export function ConnectionDetailPage({ connectionId, initialExpanded, initialPro
   };
 
   const fetchModels = async () => {
+    const version = routeVersion.current;
     setFetching(true);
-    setFail(null);
     try {
+      if (saving.current && !(await saving.current)) return;
+      if (routeVersion.current !== version) return;
+      setFail(null);
       const probe = await modelConnectionsApi.probe({ kind: "saved", connectionId });
+      if (routeVersion.current !== version) return;
       await controller.reload();
+      if (routeVersion.current !== version) return;
       if (hasList(probe)) setPick(probe);
       else {
         setFail(failReason(probe));
         setDrafting(true);
       }
     } catch (cause) {
+      if (routeVersion.current !== version) return;
       setFail(cause instanceof Error ? cause.message : "连接失败。");
       setDrafting(true);
     } finally {

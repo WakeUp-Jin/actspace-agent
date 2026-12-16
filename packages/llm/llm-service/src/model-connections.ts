@@ -57,6 +57,16 @@ function resolvePromptCacheMode(protocol: ModelApi, mode?: SettingsV4ConnectionS
   return protocol === "anthropic-messages" ? mode ?? "short" : "off";
 }
 
+function probeState(probe: ConnectionCreateInput["probe"]): SettingsV4ConnectionSettings["lastConnection"] {
+  if (!probe) return { status: "untested" };
+  const { ok, checkedAt } = probe;
+  if (typeof ok !== "boolean" || typeof checkedAt !== "string" || checkedAt.length !== 24 ||
+      !Number.isFinite(Date.parse(checkedAt)) || new Date(checkedAt).toISOString() !== checkedAt) {
+    throw new ModelConnectionsError("invalid_input", "连接测试结果无效。");
+  }
+  return { status: ok ? "available" : "unavailable", checkedAt };
+}
+
 export class ModelConnectionsService {
   readonly settings: ModelSettingsView;
   constructor(store: ServiceSettings, private readonly network: ProviderNetworkService, revision?: string) {
@@ -99,7 +109,7 @@ export class ModelConnectionsService {
   async probe(input: ConnectionProbeInput): Promise<ConnectionProbeResult> {
     const checkedAt = new Date().toISOString();
     const invalid = (message: string): ConnectionProbeResult => ({ ok: false, message, checkedAt, errorKind: "invalid_request", listSource: "none", models: [] });
-    let target: { template: ProviderTemplate; protocol: ModelApi; baseUrl: string; apiKey: string; proxyUrl?: string; resolvedAuth?: CustomConnectionResolvedAuth; multiplier: number; connectionId?: string };
+    let target: { template: ProviderTemplate; protocol: ModelApi; baseUrl: string; apiKey: string; proxyUrl?: string; authMode?: SettingsV4ConnectionSettings["authMode"]; resolvedAuth?: CustomConnectionResolvedAuth; multiplier: number; connectionId?: string };
     if (input?.kind === "saved") {
       const connection = this.settings.models.connections[input.connectionId];
       if (!connection) return invalid("连接不存在。");
@@ -112,6 +122,7 @@ export class ModelConnectionsService {
         baseUrl: runtime.baseUrl,
         apiKey: runtime.apiKey,
         ...(runtime.transport ? { proxyUrl: runtime.transport.proxyUrl } : {}),
+        authMode: connection.authMode,
         ...(connection.resolvedAuth ? { resolvedAuth: connection.resolvedAuth } : {}),
         multiplier: connection.defaultPricingMultiplier ?? 1,
         connectionId: connection.connectionId,
@@ -132,7 +143,7 @@ export class ModelConnectionsService {
       apiKey: target.apiKey,
       baseUrl: target.baseUrl,
       model: "",
-      ...(target.protocol === "anthropic-messages" ? { authMode: "auto" as const } : {}),
+      ...(target.protocol === "anthropic-messages" ? { authMode: target.authMode ?? "auto" } : {}),
       ...(target.resolvedAuth ? { resolvedAuth: target.resolvedAuth } : {}),
       ...(target.proxyUrl ? { transport: { proxyUrl: target.proxyUrl } } : {}),
     });
@@ -181,7 +192,7 @@ export class ModelConnectionsService {
             baseUrl: draft.baseUrl,
             proxy,
             enabled: true,
-            lastConnection: { status: "untested" },
+            lastConnection: probeState(input.probe),
             defaultPricingMultiplier: multiplier,
             defaultModel: input.models[0]?.apiModel.trim() || null,
             ...(draft.protocol === "anthropic-messages" ? { authMode: "auto" as const, ...(input.resolvedAuth ? { resolvedAuth: input.resolvedAuth } : {}) } : {}),
@@ -215,12 +226,19 @@ export class ModelConnectionsService {
       // 协议变了：缓存模式回到新协议的默认值（Anthropic 5 分钟，其他关闭）。
       if (next.protocol !== current.protocol && next.protocol) next.promptCacheMode = resolvePromptCacheMode(next.protocol);
       const addressChanged = next.baseUrl !== current.baseUrl || next.protocol !== current.protocol;
+      const proxyChanged = next.proxy.enabled !== current.proxy.enabled || next.proxy.url !== current.proxy.url;
       const apiKey = input.apiKey?.trim() || undefined;
-      // 地址、协议或 Key 变了，之前测出来的认证方式和连接状态都作废。
-      if (addressChanged || apiKey) {
+      // 连接路径或凭据变了，不能再用旧探测的认证方式或状态。
+      if (addressChanged || proxyChanged || apiKey) {
         delete next.resolvedAuth;
         next.lastConnection = { status: "untested" };
-        if (next.protocol === "anthropic-messages") next.authMode = "auto";
+        if (next.protocol === "anthropic-messages") next.authMode ??= "auto";
+        else delete next.authMode;
+      } else if (input.probe) {
+        next.lastConnection = probeState(input.probe);
+        if (input.probe.ok && input.probe.resolvedAuth && next.authMode === "auto") {
+          next.resolvedAuth = input.probe.resolvedAuth;
+        }
       }
       const managementKey = input.managementKey === undefined || !(current.providerId === "openrouter") ? undefined : input.managementKey;
       await this.settings.applyModelsChange((models) => {

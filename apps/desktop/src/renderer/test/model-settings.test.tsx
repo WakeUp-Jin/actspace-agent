@@ -131,7 +131,9 @@ describe("设置 › 模型", () => {
     await userEvent.type(screen.getByLabelText("API Key"), "sk-ant-test");
     await userEvent.click(screen.getByRole("button", { name: "连接" }));
 
-    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ templateId: "anthropic", apiKey: "sk-ant-test", models: [] })));
+    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({
+      templateId: "anthropic", apiKey: "sk-ant-test", models: [], probe: { ok: true, checkedAt: expect.any(String) },
+    })));
     // 弹窗打开时页面其余部分对读屏隐藏，所以标题用 hidden 查。
     expect(await screen.findByRole("heading", { name: "Anthropic", level: 2, hidden: true })).toBeInTheDocument();
     const dialog = await screen.findByRole("dialog", { name: "选择要添加的模型" });
@@ -221,6 +223,30 @@ describe("设置 › 模型", () => {
     await userEvent.click(within(undoBar()).getByRole("button", { name: "关闭" }));
     await waitFor(() => expect(api.removeModel).toHaveBeenCalledWith({ key: relayKey("qwen3-coder-plus") }));
     expect(screen.queryByRole("button", { name: "展开 qwen3-coder-plus" })).not.toBeInTheDocument();
+  });
+
+  it("修改服务地址即清除旧探测提示，直接点获取时先等失焦保存", async () => {
+    await openConnection(/^Claude 中转/);
+    api.probe.mockResolvedValueOnce({ ok: false, message: "旧地址失败", checkedAt: new Date().toISOString(), models: [], listSource: "none" });
+    const fetch = () => screen.getByRole("button", { name: "获取可用模型" });
+    await userEvent.click(fetch());
+    expect(await screen.findByRole("alert")).toHaveTextContent("旧地址失败");
+    const address = screen.getByLabelText("服务地址");
+    await userEvent.clear(address);
+    await userEvent.type(address, "https://replacement.test");
+    await userEvent.tab();
+    await waitFor(() => expect(screen.queryByText(/旧地址失败/)).not.toBeInTheDocument());
+    expect(await screen.findByText("未测试")).toBeInTheDocument();
+    const pending = Promise.withResolvers<void>();
+    const save = api.update.getMockImplementation()!;
+    api.update.mockImplementationOnce(async input => { await pending.promise; return save(input); });
+    await userEvent.type(address, "/v1");
+    await userEvent.click(fetch());
+    expect(api.update).toHaveBeenCalledTimes(2);
+    expect(api.probe).toHaveBeenCalledTimes(1);
+    pending.resolve();
+    await screen.findByRole("dialog");
+    expect(api.probe).toHaveBeenCalledTimes(2);
   });
 
   it("获取可用模型：已添加的打勾置灰，全选只选没加过的", async () => {

@@ -37,6 +37,25 @@ function setup(desktopRoot?: string, startup: Promise<void> = Promise.resolve())
   return { ipc, window, hello, call, send, invoke };
 }
 
+it("records a saved probe against its original settings revision without forwarding provider text or models", async () => {
+  const { ipc, invoke, call } = setup();
+  try {
+    const input = { kind: "saved", connectionId: "c" };
+    const probe = { ok: false, checkedAt: "2026-11-12T01:02:03.004Z", message: "fixture-private", models: [] };
+    call.mockClear().mockResolvedValueOnce({ revision: "before" }).mockResolvedValueOnce(probe).mockResolvedValueOnce({ ok: true });
+    await expect(invoke(contract.modelConnections.probe, input)).resolves.toEqual(probe);
+    expect(call.mock.calls.map(args => args.slice(0, 2))).toEqual([
+      ["settings.getV4", {}],
+      ["modelConnections.probe", input],
+      ["modelConnections.update", { connectionId: "c", expectedRevision: "before", probe: { ok: false, checkedAt: probe.checkedAt } }],
+    ]);
+    const draft = { kind: "draft", draft: { templateId: "custom", apiKey: "fixture" } };
+    call.mockClear().mockResolvedValueOnce(probe);
+    await expect(invoke(contract.modelConnections.probe, draft)).resolves.toEqual(probe);
+    expect(call).toHaveBeenCalledTimes(1);
+  } finally { ipc.dispose(); }
+});
+
 it("holds the initial renderer bootstrap until the local service finishes starting", async () => {
   const startup = Promise.withResolvers<void>();
   const { ipc, invoke, hello } = setup(undefined, startup.promise);

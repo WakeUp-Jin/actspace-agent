@@ -1,0 +1,62 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { ServiceSettings } from "@actspace/settings";
+import { ModelConnectionsService } from "../model-connections.js";
+import { ProviderNetworkService } from "../provider-network.js";
+
+it("records only the latest tested status, ignoring stale results and invalidating changes to the route", async () => {
+  const root = await mkdtemp(join(tmpdir(), "model-probe-"));
+  let store = await ServiceSettings.open(root, async () => {});
+  let status = 200;
+  const network = new ProviderNetworkService({
+    directFetch: async () => Response.json({ data: [{ id: "relay" }], message: "fixture-private" }, { status }),
+  });
+  const service = () => new ModelConnectionsService(store, network, store.revision);
+  try {
+    const draft = { templateId: "custom", apiKey: "fixture-only", protocol: "openai-completions" as const, baseUrl: "https://fixture.invalid/v1" };
+    const original = store.revision;
+    const result = await service().probe({ kind: "draft", draft });
+    expect(result.ok).toBe(true);
+    expect(store.revision).toBe(original);
+    const stamp = { ok: true, checkedAt: result.checkedAt };
+    const created = await service().create({ ...draft, probe: stamp, models: [] });
+    if (!created.ok || !created.connectionId) throw Error("missing connection");
+    const { connectionId } = created;
+    const state = () => service().list().connections.find(c => c.connectionId === connectionId)!.lastConnection;
+    expect(state()).toEqual({ status: "available", checkedAt: stamp.checkedAt });
+    await store.dispose();
+    store = await ServiceSettings.open(root, async () => {});
+    await service().update({ connectionId, label: "中转", multiplier: 2 });
+    expect(state()).toEqual({ status: "available", checkedAt: stamp.checkedAt });
+    const previous = service();
+    status = 401;
+    const failed = await previous.probe({ kind: "saved", connectionId });
+    expect(failed.ok).toBe(false);
+    expect(state().status).toBe("available");
+    await previous.update({ connectionId, probe: failed });
+    expect(state()).toEqual({ status: "unavailable", checkedAt: failed.checkedAt });
+    const stale = service();
+    await service().update({ connectionId, apiKey: "fixture-replaced", probe: stamp });
+    await expect(stale.update({ connectionId, probe: stamp })).rejects.toThrow();
+    expect(state()).toEqual({ status: "untested" });
+    await service().update({ connectionId, probe: stamp });
+    expect(state().status).toBe("available");
+    await service().update({ connectionId, proxy: { enabled: true, url: "http://127.0.0.1:7001" } });
+    expect(state()).toEqual({ status: "untested" });
+    const manual = await service().create({ ...draft, models: [] });
+    if (!manual.ok) throw new Error(manual.error.message);
+    expect(manual.view.connections.find(c => c.connectionId === manual.connectionId)?.lastConnection).toEqual({ status: "untested" });
+    expect((await service().update({ connectionId, probe: { ok: true, checkedAt: "not-a-date" } })).ok).toBe(false);
+    await service().update({ connectionId, protocol: "anthropic-messages" });
+    await service().update({ connectionId, probe: { ...stamp, resolvedAuth: "bearer" } });
+    expect(store.current.models.connections[connectionId].resolvedAuth).toBe("bearer");
+    await service().update({ connectionId, apiKey: "fixture-next" });
+    expect(store.current.models.connections[connectionId].resolvedAuth).toBeUndefined();
+  } finally {
+    await network.dispose();
+    await store.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});

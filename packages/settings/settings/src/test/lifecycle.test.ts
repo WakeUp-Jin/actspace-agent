@@ -47,6 +47,24 @@ it("persists independent plugin and search switches when the next patch changes 
   expect(reopened.current.tools.disabledTools).toEqual(["read_file"]);
   await reopened.dispose();
 });
+it("preserves a tested connection when adding a model but forgets the result after a route change", async () => {
+  const store = await ServiceSettings.open(await home(), owned);
+  try {
+    const relay = { ...model, type: "anthropic-messages" as const, models: ["m"] };
+    await addModels(store, { ...relay, key: "fixture-only" }, store.revision);
+    await store.commit(store.revision, ["models"], ({ settings }) => {
+      const connection = settings.models.connections.fixture;
+      connection.authMode = "auto";
+      connection.resolvedAuth = "bearer";
+      connection.lastConnection = { status: "available", checkedAt: "2026-11-12T00:00:01.000Z" };
+    });
+    await addModels(store, { ...relay, models: ["n"] }, store.revision);
+    expect(store.current.models.connections.fixture).toMatchObject({ lastConnection: { status: "available" }, resolvedAuth: "bearer" });
+    await addModels(store, { ...relay, baseUrl: "http://127.0.0.1:7002" }, store.revision);
+    expect(store.current.models.connections.fixture.lastConnection).toEqual({ status: "untested" });
+    expect(store.current.models.connections.fixture.resolvedAuth).toBeUndefined();
+  } finally { await store.dispose(); }
+});
 it("switches references atomically, prepares before commit and never exposes credentials", async () => {
   const root = await home(), store = await ServiceSettings.open(root, owned);
   const first = "fixture-connection-before-rotation";

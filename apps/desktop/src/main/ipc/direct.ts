@@ -152,7 +152,20 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
   ipc.handle(contract.models.listUsable, input => rpc.request(routes["models.listUsable"].method, input));
 
   ipc.handle(contract.modelConnections.list, () => rpc.request(routes["modelConnections.list"].method, {}));
-  ipc.handle(contract.modelConnections.probe, input => rpc.request(routes["modelConnections.probe"].method, input));
+  ipc.handle(contract.modelConnections.probe, async input => {
+    const method = routes["modelConnections.probe"].method;
+    if (input.kind === "draft") return rpc.request(method, input);
+    // 先取版本。探测期间换了密钥或地址时，更新必须冲突，不能给新连接套上旧结果。
+    const expectedRevision = await revision();
+    const result = await rpc.request(method, input);
+    const saved = await rpc.request(routes["modelConnections.update"].method, {
+      connectionId: input.connectionId, expectedRevision, probe: {
+        ok: result.ok, checkedAt: result.checkedAt, ...(result.resolvedAuth ? { resolvedAuth: result.resolvedAuth } : {}),
+      },
+    });
+    if (!saved.ok) throw new Error(saved.error.message);
+    return result;
+  });
   ipc.handle(contract.modelConnections.create, async input => rpc.request(routes["modelConnections.create"].method, { ...input, expectedRevision: await revision() }));
   ipc.handle(contract.modelConnections.update, async input => rpc.request(routes["modelConnections.update"].method, { ...input, expectedRevision: await revision() }));
   ipc.handle(contract.modelConnections.remove, async input => rpc.request(routes["modelConnections.remove"].method, { ...input, expectedRevision: await revision() }));
