@@ -5,13 +5,12 @@ import type { ReactNode } from "react";
  * 每个栏都是满高容器，页面的顶栏和底部输入框在栏内布局，而不是相对视口。
  */
 export function Layout({ wide, list, detail }: { readonly wide: boolean; readonly list: ReactNode; readonly detail: ReactNode }) {
-  if (!wide) {
-    return <div className="relative mx-auto h-dvh w-full max-w-[720px] overflow-hidden">{detail ?? list}</div>;
-  }
+  // 保持当前栏在同一位置，避免跨断点时卸载会话，断线期间无法重新拉取已读内容。
+  const showList = wide || detail == null;
   return (
-    <div className="is-wide grid h-dvh grid-cols-[360px_minmax(0,1fr)] overflow-hidden">
-      <aside className="pane-sidebar relative h-full overflow-hidden border-r border-line">{list}</aside>
-      <main className="relative h-full overflow-hidden">{detail}</main>
+    <div className={wide ? "is-wide grid h-dvh grid-cols-[360px_minmax(0,1fr)] overflow-hidden" : "relative mx-auto h-dvh w-full max-w-[720px] overflow-hidden"}>
+      {showList && <aside className={wide ? "pane-sidebar relative h-full overflow-hidden border-r border-line" : "relative h-full overflow-hidden"}>{list}</aside>}
+      {detail != null && <main className="relative h-full overflow-hidden">{detail}</main>}
     </div>
   );
 }

@@ -29,6 +29,23 @@ it("Enter sends on wide screens and inserts a newline on narrow ones", async () 
   expect(b.send).not.toHaveBeenCalled();
 });
 
+it.each([
+  { running: true, paused: false, pending: false, label: "加入队列" },
+  { running: false, paused: true, pending: true, label: "加入队列" },
+  { running: false, paused: true, pending: false, label: "发送" },
+])("describes the actual submit action when running=$running paused=$paused pending=$pending", async ({ running, paused, pending, label }) => {
+  wide(false);
+  const composer = composerFor();
+  const tasks = taskSnapshot({ paused, queue: pending ? ["t1"] : [] });
+  const queued = pending ? [{ taskId: "t1", text: "第一个问题" }] : [];
+  render(<Composer hostId="h1" observation={{ ...observation, running, tasks } as never} composer={composer as never} awaitingApproval={false} queued={queued} denied={false} focusSignal={0} />, { wrapper: hostsWrapper(new FakeHostsStore(fakeConnection(fakeClient(() => null)))) });
+  const button = screen.getByRole("button", { name: label });
+  expect(button).toHaveAttribute("title", label);
+  await userEvent.click(button);
+  expect(composer.send).toHaveBeenCalledTimes(1);
+  expect(composer.resume).not.toHaveBeenCalled();
+});
+
 it("shows the deny placeholder and focuses the input", () => {
   wide(false);
   view(composerFor({ draft: "" }), true);

@@ -43,6 +43,8 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
   const [confirmFull, setConfirmFull] = useState(false);
   const { draft, setDraft, connected, maintenance } = composer;
   const action = primaryAction({ hasText: draft.trim().length > 0, running: observation.running, awaitingApproval, connected, maintenance });
+  // 停止后若队列为空，新消息会自动恢复执行。仍有待发任务时只入队。
+  const willQueue = observation.running || (observation.tasks?.paused === true && observation.tasks.queue.length > 0);
   const permission: PermissionMode = composer.permissionMode ?? "default";
   const nameOf = (id: string | null) => (id ? models.find(model => model.id === id)?.name ?? id : null);
   const chipLabel = [composer.model ? nameOf(composer.model) : "服务器默认", permission === "default" ? null : permissionModeLabel(permission)].filter(Boolean).join(" · ");
@@ -90,6 +92,7 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
           </Pressable>
         }
         action={action}
+        sendLabel={action === "send" && willQueue ? "加入队列" : "发送"}
         onSubmit={submit}
         attention={denied}
       />
