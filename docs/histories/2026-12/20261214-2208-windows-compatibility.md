@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 复核 Windows 完整开发构建、三小时持续会话、并发启动、跨系统评测包和便携 ZIP。分开记录不同提交的证据及设备与集成限制。
 - 快速唤起指定会话后重新进入设置会丢失标题。通过单个会话预览重读标题，处理等待期间切换目标和无法读取的情况，不在设置页面请求全部会话。
 - 从宽窗口的设置页快速唤起，右侧面板会挡住整个聊天区，键入却会修改看不到的草稿。按唤起意图直接收起右栏，保留原标签和宽度偏好。
 - 文档和聊天中本地链接的 `%23`、`%26`、`%2B` 原来留在文件名里，导致文件不存在、图片读不到。先分离查询、片段，再按本地文件名解码一次，保留编码的分隔符和冒号，外链不变。
@@ -130,6 +131,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- Windows 验收计划、实测记录和本历史。
 - 会话预览类型与 Host 实现、`apps/desktop/src/renderer/components/settings/ShortcutSettings.tsx`、Host 协议及快捷键查询测试、设置规范和发布记录。
 - `apps/desktop/src/renderer/components/WorkbenchLayout.tsx`、`test/workbench-responsive.test.tsx`、工作台布局规范和发布记录。
 - `apps/desktop/src/renderer/components/markdown-common/paths.ts`、通用、编辑器及聊天三处测试、Markdown 规范和发布记录。
