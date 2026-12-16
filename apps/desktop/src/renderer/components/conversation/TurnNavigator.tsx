@@ -59,15 +59,17 @@ export function useTurnNavigator(items: readonly ConversationTurnNavigationItem[
 
 export function TurnNavigator({
   items,
+  numbered,
   visible,
   activeTurnId,
   onNavigate,
 }: {
   items: ConversationTurnNavigationItem[];
+  numbered: boolean;
   visible: boolean;
   activeTurnId: string | null;
   onNavigate: (turnId: string) => void;
 }) {
   if (!visible) return null;
-  return <ConversationTurnRail items={items} activeTurnId={activeTurnId} onNavigate={onNavigate} />;
+  return <ConversationTurnRail items={items} numbered={numbered} activeTurnId={activeTurnId} onNavigate={onNavigate} />;
 }

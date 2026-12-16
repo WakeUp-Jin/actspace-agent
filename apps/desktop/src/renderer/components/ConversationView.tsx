@@ -478,6 +478,7 @@ export function ConversationView({
           )}
           <TurnNavigator
             items={turnNavigationItems}
+            numbered={turnNumbers !== null}
             visible={turnNavigator.railVisible}
             activeTurnId={turnNavigator.activeTurnId}
             onNavigate={navigateToTurn}

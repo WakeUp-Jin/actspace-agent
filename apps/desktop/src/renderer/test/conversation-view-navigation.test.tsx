@@ -5,6 +5,7 @@ import type { MessageBlock, ResponseAnnotationReference } from "@actspace/shared
 import { TestConversationView, type TestConversationViewProps } from "./helpers/workbench";
 import { RightPanelProvider } from "../components/right-panel/RightPanelContext";
 import { TooltipProvider } from "../components/ui/Tooltip";
+import { SessionBrowseContext } from "../session/SessionBrowseContext";
 
 // ConversationView 拆分（16 T13）后，轮次导航与两处 Composer 的接线。
 // jsdom 没有布局：视口尺寸用 defineProperty 模拟。
@@ -36,6 +37,43 @@ function scrollViewport(width: number) {
 }
 
 describe("ConversationView turn navigation", () => {
+  function partialConversation(hasEarlier: boolean) {
+    return (
+      <SessionBrowseContext.Provider value={{
+        groups: [], listLoading: false, listError: null, retryList: vi.fn(), loadMore: vi.fn(),
+        messageLoading: false, messageError: null, retryMessages: vi.fn(),
+        hasEarlier, earlierLoading: false, earlierError: null, loadEarlier: vi.fn(),
+      }}>
+        <TooltipProvider delayDuration={0}>
+          <RightPanelProvider>
+            <TestConversationView contextSnapshot={null} sessionId="session-1" messages={turnMessages(4).slice(hasEarlier ? 2 : 0)} />
+          </RightPanelProvider>
+        </TooltipProvider>
+      </SessionBrowseContext.Provider>
+    );
+  }
+
+  it("does not call the first loaded marker turn one until history is complete", () => {
+    const view = render(partialConversation(true));
+    scrollViewport(900);
+    const buttons = () => within(screen.getByRole("navigation", { name: "会话轮次导航" })).getAllByRole("button");
+    expect(buttons()[0]).toHaveAccessibleName("跳到对话：第 2 轮提问");
+    view.rerender(partialConversation(false));
+    expect(buttons()[1]).toHaveAccessibleName("跳到第 2 轮对话：第 2 轮提问");
+  });
+
+  it("keeps the keyboard focus marker on the same turn after prepending messages", () => {
+    const view = render(partialConversation(true));
+    scrollViewport(900);
+    const rail = screen.getByRole("navigation", { name: "会话轮次导航" });
+    const button = within(rail).getAllByRole("button")[0]!;
+    fireEvent.focus(button);
+    expect(button.firstElementChild).toHaveClass("w-6");
+    view.rerender(partialConversation(false));
+    expect(within(rail).getAllByRole("button")[1]).toBe(button);
+    expect(button.firstElementChild).toHaveClass("w-6");
+  });
+
   it("shows the turn rail only with at least three turns and a wide enough viewport", () => {
     const twoTurns = renderConversation({ messages: turnMessages(2) });
     scrollViewport(900);
