@@ -25,7 +25,7 @@
     "clean": "pnpm --filter @actspace/shared clean && pnpm --filter @actspace/runtime clean && pnpm --filter @actspace/agent-cli clean && pnpm --filter @actspace/desktop clean",
     "dev": "node scripts/desktop-dev.mjs",
     "dev:log": "node scripts/desktop-dev.mjs --log",
-    "dev:stop": "bash ./scripts/kill-dev-ports.sh",
+    "dev:stop": "node scripts/desktop-dev.mjs --stop",
     "dev:site": "pnpm --filter @actspace/site dev",
     "dev:web": "pnpm --filter @actspace/web dev",
     "build": "pnpm --filter @actspace/desktop build && pnpm build:cli-web",

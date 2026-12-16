@@ -114,6 +114,48 @@ test("stopping a managed command terminates its descendants", { timeout: 12_000 
   await waitUntil(() => !isAlive(childPid) && !isAlive(grandchildPid));
 });
 
+test("Windows dev:stop asks this checkout to stop its own command tree and ignores old requests", {
+  skip: process.platform !== "win32", timeout: 25_000,
+}, async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "dev 停止 "));
+  const scripts = resolve(root, "scripts");
+  const marker = resolve(root, "processes.json");
+  const launcher = resolve(scripts, "desktop-dev.mjs");
+  const exit = child => new Promise(done => child.once("exit", done));
+  let cli;
+  try {
+    const manifest = JSON.parse(await readFile(resolve(testRoot, "../../package.json"), "utf8"));
+    assert.equal(manifest.scripts["dev:stop"], "node scripts/desktop-dev.mjs --stop");
+    await mkdir(scripts);
+    for (const file of ["desktop-dev.mjs", "dev-process-runner.mjs"]) {
+      await copyFile(resolve(testRoot, "..", file), resolve(scripts, file));
+    }
+    const stop = () => exit(spawn(process.execPath, [launcher, "--stop"], { cwd: root, stdio: "ignore" }));
+    assert.equal(await stop(), 0);
+    const fake = resolve(root, "pnpm.cjs");
+    await writeFile(fake, `
+      const grandchild = require("node:child_process").spawn(process.execPath,
+        ["-e", "setTimeout(() => {}, 18000)"], { stdio: "ignore", windowsHide: true });
+      require("node:fs").writeFileSync("processes.json", JSON.stringify([process.pid, grandchild.pid]));
+    `);
+    cli = spawn(process.execPath, [launcher], {
+      cwd: root, env: { ...process.env, npm_execpath: fake }, stdio: "ignore",
+    });
+    const done = exit(cli);
+    let pids;
+    await waitUntil(async () => {
+      try { pids = JSON.parse(await readFile(marker, "utf8")); return true; } catch { return false; }
+    }, 8_000);
+    assert.ok(pids.every(isAlive));
+    assert.equal(await stop(), 0);
+    assert.equal(await done, 143);
+    await waitUntil(() => !pids.some(isAlive));
+  } finally {
+    if (cli?.pid && cli.exitCode === null) signalProcessTree(cli.pid, "SIGKILL");
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
 test("desktop dev CLI forwards SIGINT and exits with the conventional code", { skip: process.platform === "win32" }, async () => {
   const temporaryRoot = await mkdtemp(resolve(tmpdir(), "actspace-dev-runner-"));
   const fakePnpm = resolve(temporaryRoot, "pnpm");

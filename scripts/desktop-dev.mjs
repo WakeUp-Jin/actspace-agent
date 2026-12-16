@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import { createWriteStream } from "node:fs";
-import { link, lstat, mkdir, readdir, readlink, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { createWriteStream, unwatchFile, watchFile } from "node:fs";
+import { appendFile, link, lstat, mkdir, readdir, readlink, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exitCodeForSignal, startManagedCommand } from "./dev-process-runner.mjs";
@@ -12,6 +13,7 @@ const desktopRoot = join(repoRoot, "apps", "desktop");
 const logEnabled = process.argv.includes("--log");
 const FORCE_KILL_AFTER_MS = 4_000;
 const EXIT_CLEANUP_GRACE_MS = 250;
+const stopRequest = join(repoRoot, "logs", ".dev-stop");
 
 let activeCommand;
 let requestedSignal;
@@ -159,7 +161,30 @@ async function main() {
   process.exitCode = exitCode;
 }
 
-void main().catch(async (error) => {
+async function start() {
+  const windows = process.platform === "win32";
+  if (process.argv[2] === "--stop") {
+    if (windows) {
+      // A checkout can have several dev ports. Only its own launchers know which trees they own.
+      await mkdir(dirname(stopRequest), { recursive: true });
+      await appendFile(stopRequest, ".");
+      console.log("已向本仓库正在运行的开发进程发出停止请求。");
+    } else {
+      const result = spawnSync("bash", [join(repoRoot, "scripts/kill-dev-ports.sh")], { stdio: "inherit" });
+      if (result.error) throw result.error;
+      process.exitCode = result.status ?? 1;
+    }
+    return;
+  }
+  if (!windows) return main();
+  // React only to new requests. Deleting logs or starting up with an old marker is harmless.
+  watchFile(stopRequest, { interval: 250, persistent: false }, (current, previous) => {
+    if (current.size > previous.size && !requestedSignal) requestStop("SIGTERM");
+  });
+  try { await main(); } finally { unwatchFile(stopRequest); }
+}
+
+void start().catch(async (error) => {
   writeOutput(process.stderr, `${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
   if (forceKillTimer) clearTimeout(forceKillTimer);
   await closeLog();

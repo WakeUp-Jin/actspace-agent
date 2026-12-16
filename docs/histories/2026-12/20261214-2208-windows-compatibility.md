@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Windows 的 dev:stop 原先通过 Bash 寻找本机没有的 lsof，无法停止开发实例。现在只通知本工作目录的开发启动器，由它们自行停止所管理的进程树。保留 macOS 和 Linux 的原有入口。
 - 在 PowerShell 按 README 从源码运行检查和打包时，pnpm 原先把相对脚本路径的点号当成命令，直接失败。检查、Git 钩子安装和发布入口改用已有的 Bash 启动脚本。补充便携包使用和手动更新方法。
 - 全量回归中两个后台命令测试各等了 30 秒。缩小到启动后立即停止时，Git Bash 可能留下持有输出管道的进程。Windows x64 构建现在把本地编译的作业监督程序放进服务依赖，登记后在作业内启动命令，取消和超时直接关闭作业。正常结束保留有意启动的独立进程。默认 Windows 会话仍只注册 PowerShell。 再启动开发构建时会核对源码和可执行文件摘要，避免替换正在运行的同一版本。
 - 修复切到另一会话或新建页后，原会话早已完成却在侧栏持续转圈的问题。主会话运行期间保留事件订阅，结束后按需释放，子智能体仍沿用父会话推送。
@@ -139,6 +140,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `scripts/desktop-dev.mjs`、`scripts/test/dev-process-runner.test.mjs`、根 `package.json` 和 `README.md`。
 - 根 `package.json`、`scripts/test/run-steps.test.mjs`、`README.md`、`docs/CICD.md`。
 - `packages/sandbox/sandbox` 的本机进程端口、类型、Windows 编译脚本、监督进程和文档，`apps/desktop/package.json`、`scripts/test/platform.test.mjs`、Windows Shell 规范和发布说明。
 - `packages/client/client/src/live/run-state.ts`、桌面 `App`、`LiveRunsProvider`、`DesktopSessionBridge` 和队列、观察集合测试，前端会话数据流规范和发布说明。
