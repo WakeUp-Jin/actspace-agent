@@ -116,6 +116,7 @@ deploy_production_package @actspace/desktop "${deploy_dir}"
 phase "deploy independent Host service"
 pnpm --filter @actspace/agent-cli build
 deploy_production_package @actspace/agent-cli "${deploy_dir}/service"
+chmod 755 "${deploy_dir}/service/plugin-check.sh"
 
 phase "bundle actspace command"
 pnpm --filter @actspace/actspace-cli build

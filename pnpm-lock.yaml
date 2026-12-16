@@ -64,6 +64,12 @@ importers:
       '@actspace/approval':
         specifier: workspace:*
         version: link:../../packages/approval/approval
+      '@actspace/harness-repo':
+        specifier: workspace:*
+        version: link:../../packages/harness-evolution/harness-repo
+      '@actspace/plugin-manager':
+        specifier: workspace:*
+        version: link:../../packages/harness-evolution/plugin-manager
       '@actspace/runtime':
         specifier: workspace:*
         version: link:../../packages/core/runtime

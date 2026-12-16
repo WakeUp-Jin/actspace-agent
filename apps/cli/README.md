@@ -2,6 +2,14 @@
 
 `pnpm package:agent-cli` 生成带生产依赖的命令行包；运行需要 Node 22.19 以上。
 
+## 检查插件改动
+
+`actspace-agent check --worktree <目录> [--json]` 检查已登记的插件 worktree。数据目录由 `<数据目录>/harness/worktrees/<key>` 推出。配置、清单和文本取自当前提交，源码和类型取自检出目录。未提交的改动会触发标准错误提示和 JSON 的 `dirty: true`，检查照常进行。
+
+通过退出 0，检查失败退出 1，用法或环境错误退出 2。检查在临时目录启动，不调用模型，不联网，不获取数据目录写锁。
+
+`host` 和 `run` 把启动器路径 `ACTSPACE_PLUGIN_CHECK` 和当前可执行文件路径 `ACTSPACE_PLUGIN_CHECK_NODE` 传给 Bash。插件仓库的 `./scripts/check.sh` 用启动器运行同一条命令。桌面版用 Electron 以 Node 模式运行 `service/dist/cli.js`。
+
 ## 评估容器的外来产物
 
 `run --harness <选择文件> --foreign-artifacts <产物目录> --sandbox-inherited` 仅供 Harbor 评估容器使用。

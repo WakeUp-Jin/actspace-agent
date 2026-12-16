@@ -73,7 +73,7 @@ bundles/<包名>/
 
 - 文件路径去掉 `context/` 和 `.md`，就是它要改的条目的 id。
 - 一个包对一个条目只写一个文件。
-- 对不上任何条目的文件，提交时检查不通过，错误里会列出名字相近的 id，写错名字不会被悄悄忽略。
+- 对不上任何条目的文件，检查不通过，错误里会列出名字相近的 id，写错名字不会被悄悄忽略。
 - 一个包可以只有 `context/`，没有 `plugins/`。`package.json` 和 `patch.yml` 照常要有，`patch.yml` 写 `[]`。包名要写进 `harness.yml` 的 `bundles`，才会启用（见 `bundle.md`）。
 
 每个文件开头是一段用 `---` 包起来的头部，后面全部是文本，原样使用，不做任何格式转换。
@@ -201,7 +201,7 @@ Read a line range from a workspace file. Always pass offset and limit; never rea
    When a file is longer than 2000 lines, read it in ranges of at most 500 lines.
    ```
 
-4. 按仓库规矩检查、提交后，用 `plugin_edit_submit` 申请上线。检查通过后，用户在审批卡上看到「追加文本 `tool/read_file/description`」和这句话，批准。
+4. 按插件仓库的规矩（`docs/REPO_COLLAB_GUIDE.md`）先提交，再检查。通过后用 `plugin_edit_submit` 申请上线。用户在审批卡上看到「追加文本 `tool/read_file/description`」和这句话，批准。
 5. 这一轮对话结束后新文本生效（空闲后生效）。告诉用户发下一条消息后再验证，见 `verification.md`。
 
 ### 例二：覆盖一个系统提示段
@@ -220,7 +220,7 @@ Read a line range from a workspace file. Always pass offset and limit; never rea
    ```
 
 3. 默认文本里有 `{{变量}}` 的，覆盖里要保留，例如 `system/core/scripting` 里的 `{{interpreter}}`。
-4. 提交。`base` 和现在的默认文本对不上时，检查不通过，错误里给出现在的默认文本和摘要：照着改了再提交。
+4. 按仓库规矩先提交，再检查。`base` 和现在的默认文本对不上时，按错误里给出的默认文本和摘要修正，重新提交并检查。通过后申请上线。
 
 覆盖以后默认文本又变了（应用升级、提供它的插件被改了），覆盖仍然生效，同时出现一条「基于旧版默认文本」的提醒，在 `harness_inspect` 的 `warnings` 里能看到。处理办法：读一遍新的默认文本，更新覆盖的内容和 `base`，或者删掉这个覆盖。
 
@@ -245,11 +245,11 @@ description: 审查 Pull Request 时使用：按固定清单检查改动，给�
 3. 意见写成「文件:行号：问题，建议」，按严重程度排序。
 ```
 
-同目录放 `checklist.md`，Skill 正文按路径读它。提交后，这个 Skill 出现在每个请求的 Skill 目录里，只有一句描述计入常驻长度。已经有同名 Skill 的话，是覆盖，要带 `base`，见上面「包带 Skill」。
+同目录放 `checklist.md`，Skill 正文按路径读它。按仓库规矩先提交，再检查，通过后申请上线。生效后，这个 Skill 出现在每个请求的 Skill 目录里，只有一句描述计入常驻长度。已经有同名 Skill 的话，是覆盖，要带 `base`，见上面「包带 Skill」。
 
-## 提交检查不通过怎么办
+## 检查不通过怎么办
 
-`plugin_edit_submit` 返回 `check-failed`，按文件、行列和错误消息定位。常见的：
+本地检查不通过，或 `plugin_edit_submit` 返回 `check-failed` 时，按文件、行列和错误消息定位。修正后按仓库规矩重新提交、检查。常见的：
 
 | 消息大意 | 原因 | 怎么改 |
 |---|---|---|

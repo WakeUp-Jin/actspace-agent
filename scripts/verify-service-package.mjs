@@ -10,6 +10,10 @@ function file(path) {
   return actual;
 }
 const cli = createRequire(file(join(root, "dist/cli.js")));
+const check = file(join(root, "plugin-check.sh"));
+if (process.platform !== "win32" && !(statSync(check).mode & 0o111)) throw new Error("Plugin check launcher is not executable: " + check);
+file(cli.resolve("@actspace/harness-repo"));
+file(cli.resolve("@actspace/plugin-manager"));
 file(cli.resolve("@actspace/agent-host"));
 const runtimeEntry = file(cli.resolve("@actspace/runtime"));
 const runtime = createRequire(runtimeEntry);

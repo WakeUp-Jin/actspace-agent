@@ -10,7 +10,8 @@
   },
   "files": [
     "dist",
-    "cordis.yml"
+    "cordis.yml",
+    "plugin-check.sh"
   ],
   "scripts": {
     "clean": "rm -rf dist",
@@ -21,6 +22,8 @@
   "dependencies": {
     "@actspace/agent-service": "workspace:*",
     "@actspace/agent-host": "workspace:*",
+    "@actspace/harness-repo": "workspace:*",
+    "@actspace/plugin-manager": "workspace:*",
     "@actspace/runtime": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/approval": "workspace:*",

@@ -29,6 +29,7 @@
 - `actspace.host.session`（必需）
 - `actspace.host.model-connection`（可选）
 - `session.storage`（可选）
+- `space.roster`（可选）
 
 ## 注册的工具
 
