@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Web 版本更新提示增加关闭入口。窄屏可以继续阅读下方消息，稍后仍能更新。
 - 修复 Web 在宽窄布局切换时重建会话页导致断线期间已读消息及队列消失的问题。运行中和暂停且有待发任务时，提交入口明确提示加入队列。
 - 使用同一归档重新构建 Linux 评测包和 Windows 便携版，完成 Win10 与隔离 Debian 虚拟机的配对、文件校验、桌面收发、模型更换、服务重启和重新连接试验。
 - Web 断线时也禁用待发消息的撤回按钮，保留队列和原有恢复流程。
@@ -118,6 +119,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/web/src/ui/{Toast.tsx,test/ui.test.tsx}` 及 Web 规范记录常驻提示的关闭行为。
 - `apps/web/src/app/{Layout.tsx,test/Layout.test.tsx}`、`pages/session/{Composer,ComposerBox,test/Composer.test}.tsx`、`ui/SendButton.tsx`、Web 规范和更新记录。
 - `docs/exec-runs/20261214-windows-v020/windows-acceptance.md` 和验收清单补充制品校验、流式会话及跨系统记录。
 - `apps/web/src/pages/session/` 输入框、队列、测试和 Web/PWA 客户端规范。

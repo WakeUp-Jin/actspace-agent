@@ -221,6 +221,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 - 跨过单栏与双栏的断点时，当前会话或首页列表不重新挂载。网络断开期间也保留已经加载的正文、队列与草稿。
 - 高度用 `100dvh`；输入框聚焦时用 `visualViewport` 保持在键盘上方；顶栏和输入框避开 `env(safe-area-inset-*)`。
 - manifest、图标、`apple-mobile-web-app-capable`、`theme-color` 沿用 V1。生产构建只在安全上下文（`window.isSecureContext`）里注册 Service Worker。受信任的 HTTP 回环地址可缓存页面和提示升级，普通局域网 HTTP 来源不注册。恢复连接后才加载服务端会话。
+- 「有新版本」常驻提示提供「刷新」和「关闭提示」。关闭只收起提示，不触发页面重载。页面下次打开时，如更新仍在等待，可以再次选择刷新。
 
 ## 10. 安全
 
