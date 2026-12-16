@@ -1,5 +1,11 @@
 # 待办
 
+## 评估 V3（2027 年 1 月做）
+
+评估模块单独拿出来，专门用一个月优化它。2026 年 12 月只搭框架，见[评估 V2](design-docs/自进化的方案设计/评估-V2-框架.md)；到时候要谈的事列在它的第 10 节。
+
+- [ ] **评估 V3。** 单独讨论，单独写文档，单独做。数据集先自己建，怎么建到时候再谈。
+
 ## Harness 自进化 V3（上下文自进化）的验收（周六统一做）
 
 分支 `actspace-agent-harness-self-improve-v3`（本地，未推送）。设计见 [V3-01](design-docs/自进化的方案设计/V3-01-上下文自进化-总览.md)、[V3-02](design-docs/自进化的方案设计/V3-02-上下文自进化-文本条目与上下文文件.md)、[V3-03](design-docs/自进化的方案设计/V3-03-上下文自进化-修改流程-评估与页面.md)，验收步骤见 [执行计划](exec-plans/active/20261202-harness-self-improve-v3/h-acceptance.md)。第 1–16 项（自动检查、命令行真实模型、Docker 回放）已由 Sonnet/Codex 跑过；2026-12-03 Codex 又在开发版桌面端跑了第 17–20 项和第 10、11 项，除了自进化页的真实回放（当时 Docker 没开）都通过。结果在 worktree 的 `tmp/reports/v3-acceptance*.md`、`tmp/reports/v3-electron.md`，截图在 `tmp/v3-electron/`。下面是留给用户亲手看的。
