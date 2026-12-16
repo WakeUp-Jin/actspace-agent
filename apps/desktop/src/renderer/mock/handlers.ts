@@ -70,7 +70,10 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
 
   return {
     ...createSpaceMock(clock),
-    app: { getBootstrapState: async () => db.bootstrap, relaunch: async () => undefined },
+    app: {
+      getBootstrapState: async () => db.bootstrap, relaunch: async () => undefined,
+      getLocalServiceNotice: async () => null, retryLocalService: async () => undefined,
+    },
     resourceMonitor: { watch: async () => ({ history: [], latest: null }), copySnapshot: async () => "" },
     tasks: {
       command: async (command) => {

@@ -197,6 +197,71 @@ test("desktop startup waits for a replacement child and a slow local handshake b
   }
 });
 
+test("desktop leaves retries paused after three failures and restores the same window on manual reconnect", { timeout: 130000 }, async () => {
+  const { requestHostAdmin } = await import("../../packages/host/agent-host/dist/admin.js");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "desktop-reconnect-")));
+  const home = join(root, "data"), desktopRoot = join(root, "client"), workspace = join(root, "workspace");
+  await Promise.all([home, desktopRoot, workspace].map(path => mkdir(path)));
+  await writeFile(join(home, "host.json"), JSON.stringify({ schemaVersion: 1, dataRoot: home,
+    listen: { address: "127.0.0.1", port: 0 }, allowedOrigins: [], workspaces: [{ id: "main", name: "Fixture", path: workspace }] }));
+  const entry = join(root, "retry.mjs"), marker = join(root, "launches");
+  const cli = pathToFileURL(resolve("apps/cli/dist/cli.js")).href;
+  await writeFile(entry, [
+    'import { appendFileSync, existsSync, statSync } from "node:fs";',
+    'const marker = ' + JSON.stringify(marker) + ';',
+    'appendFileSync(marker, "x");',
+    'const attempt = statSync(marker).size;',
+    'if (attempt > 1 && attempt < 5) process.exit(1);',
+    'if (attempt === 5) await new Promise(() => {',
+    '  process.once("message", () => {',
+    '    process.send({ kind: "failed", failure: { message: "startup failed" } });',
+    '    setInterval(() => { if (existsSync(marker + ".exit")) process.exit(0); }, 50);',
+    '  });',
+    '});',
+    'process.argv.push("--mock");',
+    'process.exitCode = await (await import(' + JSON.stringify(cli) + ')).main();',
+  ].join("\n"));
+  const notices = [], failures = [], epochs = [];
+  const service = new DesktopService({ home, desktopRoot, entry, version: "test",
+    onEvent() {}, onDisconnected() {}, onFailure: message => failures.push(message),
+    onLocalServiceNotice: value => notices.push(value),
+    onConnected: async hello => { await service.call("host.observe", {}); epochs.push(hello.epoch); } });
+  try {
+    await service.start();
+    await requestHostAdmin(home, "stop");
+    for (let i = 0; i < 400 && !failures.length && notices.at(-1) !== "unavailable"; i++) await sleep(50);
+    assert.deepEqual(failures, []);
+    assert.deepEqual(notices, ["reconnecting", "unavailable"]);
+    assert.equal(service.localServiceNotice, "unavailable");
+    assert.equal(await readFile(marker, "utf8"), "xxxx");
+    service.retryLocalService();
+    service.retryLocalService();
+    assert.equal(service.localServiceNotice, "reconnecting");
+    for (let i = 0; i < 700 && service.localServiceNotice !== "waiting-for-exit"; i++) await sleep(50);
+    assert.equal(service.localServiceNotice, "waiting-for-exit");
+    service.retryLocalService();
+    assert.equal(service.localServiceNotice, "waiting-for-exit");
+    assert.equal(await readFile(marker, "utf8"), "xxxxx");
+    await writeFile(marker + ".exit", "");
+    for (let i = 0; i < 200 && service.localServiceNotice !== "unavailable"; i++) await sleep(50);
+    assert.equal(service.localServiceNotice, "unavailable");
+    service.retryLocalService();
+    for (let i = 0; i < 800 && service.localServiceNotice; i++) await sleep(50);
+    assert.equal(service.hello?.state, "ready");
+    assert.equal(epochs.length, 2);
+    assert.notEqual(epochs[0], epochs[1]);
+    assert.deepEqual(notices, ["reconnecting", "unavailable", "reconnecting", "waiting-for-exit", "unavailable", "reconnecting", null]);
+    service.retryLocalService();
+    assert.equal(await readFile(marker, "utf8"), "xxxxxx");
+    assert.deepEqual(failures, []);
+  } finally {
+    await writeFile(marker + ".exit", "");
+    await service.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+  assert.equal(notices.length, 7);
+});
+
 test("desktop startup reports one terminal failure after exhausting the local retries", { timeout: 30000 }, async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "desktop-exit-")));
   const entry = join(home, "exit.mjs");

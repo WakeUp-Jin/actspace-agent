@@ -16,11 +16,11 @@ it("accepts sparse child facts and rejects malformed or unrelated panel data", (
 });
 
 describe("V1 desktop bridge coverage", () => {
-  it("routes exactly 204 invokes, 19 events, 4 sends and 2 preload members without channel aliases", () => {
+  it("routes exactly 206 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
     const entries: Array<{ key: string; spec: BridgeSpec }> = Object.entries(desktopBridgeContract).flatMap(([domain, members]) =>
       Object.entries(members).map(([member, spec]) => ({ key: `${domain}.${member}`, spec })));
     expect(Object.keys(desktopBridgeContract)).toHaveLength(29);
-    expect(entries).toHaveLength(229);
+    expect(entries).toHaveLength(232);
     expect(Object.keys(routes).sort()).toEqual(entries.map(e => e.key).sort());
     const counts = { invoke: 0, event: 0, send: 0, local: 0 };
     const channels = new Set<string>();
@@ -28,8 +28,8 @@ describe("V1 desktop bridge coverage", () => {
       counts[spec.kind]++;
       if (spec.kind !== "local") channels.add(spec.channel);
     }
-    expect(counts).toEqual({ invoke: 204, event: 19, send: 4, local: 2 });
-    expect(channels.size).toBe(227);
+    expect(counts).toEqual({ invoke: 206, event: 20, send: 4, local: 2 });
+    expect(channels.size).toBe(230);
     expect(Object.keys(routes).filter(key => routes[key as keyof typeof routes].kind === "preload").sort())
       .toEqual(["appearance.setUiZoom", "dialogs.getPathForFile"]);
   });
@@ -64,6 +64,8 @@ describe("V1 desktop bridge coverage", () => {
     expect(routes["browserBridge.openExtensions"].kind).toBe("electron");
     expect(routes["plugins.setBundleEnabled"].methods).toEqual(["plugins.setBundleEnabled", "recovery.disable"]);
     expect(routes["app.relaunch"]).toEqual({ kind: "split", client: "restartService", methods: ["host.restart"] });
+    expect(routes["app.getLocalServiceNotice"].kind).toBe("electron");
+    expect(routes["app.retryLocalService"].kind).toBe("electron");
     expect(routes["updates.start"].kind).toBe("electron");
     expect(routes["hosts.download"].methods).toEqual(["artifacts.describe", "artifacts.read"]);
     expect(routes["sessions.readArtifact"].methods).toEqual(["artifacts.describe", "artifacts.read"]);
@@ -77,7 +79,7 @@ describe("V1 desktop bridge coverage", () => {
     expect(Math.ceil(HOST_LIMITS.chunkBytes / 3) * 4).toBeLessThan(HOST_LIMITS.frameBytes);
   });
 
-  it("maps the 13 host topic events, 2 session feeds and 4 native events separately", () => {
+  it("maps the 13 host topic events, 2 session feeds and 5 native events separately", () => {
     const host: string[] = [], session: string[] = [], native: string[] = [];
     for (const [key, route] of Object.entries(routes)) {
       if (!key.startsWith("events.")) continue;
@@ -92,7 +94,7 @@ describe("V1 desktop bridge coverage", () => {
     expect(host).toHaveLength(13);
     expect(host.sort()).toEqual([...HOST_BRIDGE_EVENTS].sort());
     expect(session.sort()).toEqual(["events.agentStream", "events.sessionLive"]);
-    expect(native.sort()).toEqual(["events.quickOpenRequested", "events.resourceFloatState", "events.resourceSample", "events.shuttingDown"]);
+    expect(native.sort()).toEqual(["events.localServiceNoticeChanged", "events.quickOpenRequested", "events.resourceFloatState", "events.resourceSample", "events.shuttingDown"]);
   });
 });
 

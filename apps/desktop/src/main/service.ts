@@ -8,7 +8,7 @@ import { acquireDesktopLauncher, readHostOwner, verifyHostOwner } from "@actspac
 import { HostClient } from "@actspace/client/host";
 import { HOST_METHODS, HOST_LIMITS, isHostForwardMethod, isRecord, type DesktopHostStart, type DesktopHostStartupResult,
   type HostEvent, type HostHello, type HostMethod, type HostParams, type HostResult } from "@actspace/shared/host-protocol";
-import type { HostCallHandler } from "@actspace/shared/desktop-bridge";
+import type { HostCallHandler, LocalServiceNotice } from "@actspace/shared/desktop-bridge";
 
 type Listening = Extract<DesktopHostStartupResult, { kind: "listening" }>;
 type Instance = { child: ChildProcess; done: Promise<void>; ready?: Listening; token: string; restarting?: boolean };
@@ -16,6 +16,7 @@ type Options = {
   entry: string; home: string; desktopRoot: string; version: string; windowsSandboxPath?: string; nono?: string; python?: string;
   onEvent(event: HostEvent): void; onConnected(hello: HostHello): Promise<void>;
   onDisconnected(): void; onFailure(message: string): void;
+  onLocalServiceNotice?(value: LocalServiceNotice): void;
 };
 export interface Transport {
   call(method: HostMethod, params: Readonly<Record<string, unknown>>, targetHostId?: string): Promise<unknown>;
@@ -91,8 +92,25 @@ export class DesktopService implements Transport {
   private failures = 0;
   private stable?: NodeJS.Timeout;
   private failure = "服务尚未连接";
+  private connectedOnce = false;
+  private notice: LocalServiceNotice = null;
   constructor(private readonly options: Options) {}
   get hello() { return this.client?.hello; }
+  get localServiceNotice() { return this.notice; }
+  private showNotice(value: LocalServiceNotice) {
+    if (this.stopped || this.notice === value) return;
+    this.notice = value;
+    this.options.onLocalServiceNotice?.(value);
+  }
+  retryLocalService() {
+    // Reuse the launcher lease and the same bounded retry path. Never replace a
+    // writer that hasn't exited or start another attempt on a second click.
+    if (this.stopped || !this.failed || !this.lease || this.notice !== "unavailable" || this.client) return;
+    this.failed = false;
+    this.failures = 0;
+    this.showNotice("reconnecting");
+    this.retry();
+  }
   async call(method: HostMethod, params: Readonly<Record<string, unknown>>, targetHostId?: string) {
     if (!this.client) throw new Error(this.failure);
     const instance = this.instance;
@@ -159,7 +177,7 @@ export class DesktopService implements Transport {
       // shutdown, in which case waiting indefinitely would strand the first window.
       if (!this.stopped) {
         const deadline = setTimeout(() => {
-          if (this.instance === instance) this.reportFailure("本机服务启动失败，原进程仍未退出。请关闭 ActSpace 后重试。");
+          if (this.instance === instance) this.reportFailure("本机服务启动失败，原进程仍未退出。请关闭 ActSpace 后重试。", true);
         }, 15_000);
         void done.then(() => clearTimeout(deadline));
       }
@@ -169,6 +187,7 @@ export class DesktopService implements Transport {
         if (this.instance !== instance) return;
         this.instance = undefined;
         this.disconnect();
+        if (this.notice === "waiting-for-exit") this.showNotice("unavailable");
         if (instance.restarting) this.failures = 0;
         this.retry();
       });
@@ -210,6 +229,9 @@ export class DesktopService implements Transport {
       client.subscribe(event => { if (this.client === client) this.options.onEvent(event); });
       await this.options.onConnected(client.hello);
       if (this.client !== client || this.stopped) throw new Error("服务已断开");
+      this.connectedOnce = true;
+      this.failure = "本机服务已断开";
+      this.showNotice(null);
       this.startupRetry?.resolve();
       this.startupRetry = undefined;
       this.stable = setTimeout(() => { this.failures = 0; }, 30_000);
@@ -221,24 +243,32 @@ export class DesktopService implements Transport {
     this.client = undefined;
     old?.close();
     if (old) this.options.onDisconnected();
+    if (old && this.connectedOnce && !this.failed) this.showNotice("reconnecting");
   }
-  private reportFailure(message: string) {
+  private reportFailure(message: string, waitingForExit = false) {
     if (this.stopped || this.failed) return;
     this.failed = true;
     clearTimeout(this.reconnect);
+    this.reconnect = undefined;
     this.failure = message;
     this.startupRetry?.reject(new Error(message));
     this.startupRetry = undefined;
-    this.options.onFailure(message);
+    if (this.connectedOnce && this.options.onLocalServiceNotice) {
+      this.showNotice(waitingForExit ? "waiting-for-exit" : "unavailable");
+    } else this.options.onFailure(message);
   }
   private retry() {
-    if (this.stopped || this.reconnect || this.failed) return;
+    if (this.stopped || this.reconnect || this.failed || this.client || (this.instance && !this.instance.ready)) return;
     if (++this.failures > 3) { this.reportFailure(this.failure); return; }
     this.reconnect = setTimeout(() => {
       this.reconnect = undefined;
       const current = this.instance;
       const attempt = current?.ready ? this.connect(current, current.ready) : this.launch();
-      void attempt.catch(error => { this.failure = error.message; if (current || !this.instance) this.retry(); });
+      void attempt.catch(error => {
+        if (current !== this.instance) return; // An exited child schedules its own retry.
+        this.failure = error.message;
+        this.retry();
+      });
     }, this.failures * 500);
   }
   async stop(startedAt = performance.now()) {

@@ -52,6 +52,8 @@ export const desktopBridgeRoutes = Object.freeze({
   "app.getBootstrapState": split("bootstrap", "host.hello", "recovery.status"),
   // V1 has one caller, the plugin restart button. App updates own their native relaunch.
   "app.relaunch": split("restartService", "host.restart"),
+  "app.getLocalServiceNotice": electron,
+  "app.retryLocalService": electron,
   "resourceMonitor.watch": electron,
   "resourceMonitor.copySnapshot": electron,
   "resourceMonitor.setFloatLayout": electron,
@@ -282,6 +284,7 @@ export const desktopBridgeRoutes = Object.freeze({
   "events.spaceChanged": hostEvent("spaceChanged"),
   "events.settingsChanged": hostEvent("settingsChanged"),
   "events.quickOpenRequested": electron,
+  "events.localServiceNoticeChanged": electron,
   "events.englishLearningStateChanged": hostEvent("englishLearningStateChanged"),
   "events.shuttingDown": electron,
   "events.hostsChanged": hostEvent("hostsChanged"),

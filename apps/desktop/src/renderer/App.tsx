@@ -67,6 +67,7 @@ import { draftAgentStore, useDraftAgentId } from "./session/draft-agent-store";
 import { ClientSessionStore, selectChatSession, projectChatWindow } from "@actspace/client/sessions";
 import { getSession, sessionsApi } from "./api/sessions";
 import { ShutdownOverlay } from "./components/ShutdownOverlay";
+import { LocalServiceBanner } from "./components/LocalServiceBanner";
 import { useChatModels } from "./hooks/use-chat-models";
 import type { ComposerModelPicks } from "./components/composer/use-composer-model";
 import type { ComposerExecutionContext, ComposerSendOptions, ComposerWorkspaceOption } from "./components/Composer";
@@ -1675,6 +1676,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
         />
       </SessionTranscriptProvider>
       </LiveRunsProvider>
+      <LocalServiceBanner />
       <ShutdownOverlay />
     </AppProviders>
   );

@@ -21,6 +21,9 @@ export interface DesktopFileHandle {
   readonly size: number;
 }
 
+/** Desktop owns the local transport. A missing notice means no recovery UI is needed. */
+export type LocalServiceNotice = "reconnecting" | "unavailable" | "waiting-for-exit" | null;
+
 export type HostArtifactRef = { hostId: string; sessionId: string; artifactId: string };
 export type HostCallInput<M extends HostForwardMethod = HostForwardMethod> = HostForwardParams<M>;
 /** The renderer projects host.describe to a directory entry, including an empty default for a hand. */
@@ -48,6 +51,8 @@ const members = {
     getBootstrapState: invoke<void, S.BootstrapState>(CH.bootstrapState),
     /** V1 只供插件开关的重启按钮调用。重启服务后重连。应用更新自行在 Electron 重启应用。 */
     relaunch: invoke<void, void>(CH.relaunchApp),
+    getLocalServiceNotice: invoke<void, LocalServiceNotice>(CH.getLocalServiceNotice),
+    retryLocalService: invoke<void, void>(CH.retryLocalService),
   },
   resourceMonitor: {
     /** 设置「资源占用」页可见时 `true`、离开或页面隐藏时 `false`；返回采集器当前的曲线与最新读数。 */
@@ -382,6 +387,7 @@ const members = {
     spaceChanged: event<S.SpacePush>(CH.spaceChanged),
     settingsChanged: event<S.SettingsV4ChangedNotification>(CH.settingsChangedV4),
     quickOpenRequested: event<void>(CH.quickOpenRequested),
+    localServiceNoticeChanged: event<LocalServiceNotice>(CH.localServiceNoticeChanged),
     englishLearningStateChanged: event<S.EnglishLearningState>(ENGLISH_LEARNING_CHANNELS.stateChanged),
     /** 主进程开始优雅退出；main 不带 payload 时按正常退出处理。 */
     shuttingDown: event<S.AppShutdownNotice>(CH.appShuttingDown, { reason: "normal" }),

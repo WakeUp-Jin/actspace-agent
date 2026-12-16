@@ -165,6 +165,8 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   // 无入参
   [contract.app.getBootstrapState, NO_INPUT],
   [contract.app.relaunch, NO_INPUT],
+  [contract.app.getLocalServiceNotice, NO_INPUT],
+  [contract.app.retryLocalService, NO_INPUT],
   [contract.resourceMonitor.copySnapshot, NO_INPUT],
   [contract.dialogs.selectImages, NO_INPUT],
   [contract.workspaces.list, NO_INPUT],

@@ -44,7 +44,7 @@ export class Observations {
     this.instance = epoch + ":" + randomUUID();
     this.sequence = 0;
     this.connected = true;
-    this.reconcile();
+    this.reconcile(this.connection > 0);
     this.changed("", { kind: "resync-required", reason: "runtime-changed" });
   }
   offline() {
@@ -62,11 +62,11 @@ export class Observations {
     this.active = id;
     this.reconcile();
   }
-  private reconcile() {
+  private reconcile(reconnecting = false) {
     const desired = new Set(this.selected);
     if (this.active) desired.add(this.active);
     for (const [id, watch] of this.watches) if (!desired.has(id)) this.drop(id, watch);
-    if (this.connected) for (const id of desired) if (!this.watches.has(id)) this.start(id);
+    if (this.connected) for (const id of desired) if (!this.watches.has(id)) this.start(id, 0, reconnecting);
   }
   private drop(id: string, watch: Watch) {
     clearTimeout(watch.timer);
@@ -88,16 +88,16 @@ export class Observations {
     this.watches.set(id, next);
     next.timer = setTimeout(() => this.start(id, next.retries), Math.min(5000, next.retries * 250));
   }
-  private start(id: string, retries = 0) {
+  private start(id: string, retries = 0, reconnecting = false) {
     const ref = sessionRef(id);
     const watch: Watch = { ref, hand: new HandPresentation(), stream: new FixedRendererStreamAdapter(() => watch.position?.snapshot.observation.snapshot.workspaceRoot ?? undefined, 33),
       buffer: [], bytes: 0, cursor: -1, retries };
     watch.stream.subscribe(value => this.callbacks.send(RUNTIME_FIXED_RENDERER_CHANNELS.agentStream, watch.hand.output(value)));
     this.watches.set(id, watch);
     watch.timer = setTimeout(() => this.retry(id, watch), 60_000);
-    void this.subscribe(id, watch).catch(() => this.retry(id, watch));
+    void this.subscribe(id, watch, reconnecting || retries > 0).catch(() => this.retry(id, watch));
   }
-  private async subscribe(id: string, watch: Watch) {
+  private async subscribe(id: string, watch: Watch, resuming: boolean) {
     const { ref } = watch;
     const connection = this.connection;
     const generation = ref.hostId ? this.callbacks.snapshotGeneration?.(ref.hostId) : undefined;
@@ -130,9 +130,9 @@ export class Observations {
     clearTimeout(watch.timer);
     watch.retries = 0;
     this.changed(id, { kind: "resync-required", reason: "runtime-changed" });
-    // Space tabs can miss the end of a run while another tab is observed.
-    // Refresh the coordinator's task ledger as well as each member's, even when idle.
-    if (position.snapshot.observation.snapshot.space)
+    // A disconnected renderer can miss the end of a run or a queue pause. Space
+    // tabs can also miss these while another tab is observed, even when idle.
+    if (resuming || position.snapshot.observation.snapshot.space)
       this.changed(id, { message: "task-queue-updated" });
     const run = tasks.runs.find(item => item.state === "running");
     if (run) {

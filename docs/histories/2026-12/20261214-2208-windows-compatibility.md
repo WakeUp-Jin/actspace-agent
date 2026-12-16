@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 本机服务连续中断后，桌面原来只显示一次错误，用户得关窗重开，容易丢掉未发的草稿。工作台现在会提示断线，允许在原窗口重新连接。仍保留启动时的失败处理、三次自动恢复上限和旧进程退出约束。重新订阅时也同步普通会话的任务快照，避免已经暂停却一直显示运行中。
 - 启动时其他来源依次注册，每次都通知已连接的来源重读同一配置。GitHub 会清掉轮询计时，短时间内把所有仓库再读多遍。现在只在这个来源实际使用的账号或订阅发生变化时更新，换凭据、改路由仍会生效。
 - 设置 GitHub 轮询 20 秒时界面原来会显示已保存，运行时依旧至少等 60 秒。另有五种配置检查提示错误，但保存后仍会替换生效值。增加非密钥字段的本地校验，失败保留原配置和凭据。旧版过短间隔继续照原有下限运行。检查和保存连续失败时只显示当前提示。
 - 设置里的渠道状态原来在进入时读一次，飞书实际断线仍写已连接，恢复后也可能一直显示错误。现在只在列表可见时定期读 Host，比较时间戳、状态和原因。上次没读完不重发，表单编辑期间停止，取消编辑后重读。
@@ -135,6 +136,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop` 的桌面连接、主进程桥、任务观察、断线提示、模拟实现和测试，`packages/util/shared` 的桥契约、路由和说明，`scripts/test/desktop-forwarding.test.mjs`、服务边界与输入框规范、发布说明。
 - `packages/im/subscription/src/service.ts`、`test/service.test.ts`、包说明和更新日志。
 - `packages/{util/shared,im/{subscription,im-github,im-email}}`、渠道表单与测试、渠道设计和更新日志。
 - `apps/desktop/src/renderer/components/settings/channels/ChannelsPage.tsx`、`test/channels-page.test.tsx`、渠道设计和更新日志。

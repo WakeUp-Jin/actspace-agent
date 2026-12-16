@@ -31,11 +31,28 @@ function setup(desktopRoot?: string, startup: Promise<void> = Promise.resolve())
     if (hostId && method === "sessions.page") return { sessionId: "s", snapshot: { sessionId: "s", historyGeneration: 0, sessionGrants: [] }, projection: {}, window: { events: [] } };
     return null;
   });
+  const localService = { localServiceNotice: "unavailable" as const, retryLocalService: vi.fn() };
   const ipc = registerFixedRendererIpc({ rpc: new DesktopRpc({ call }), settings: { subscribeV4Changes: () => () => {} },
+    localService,
     startup, hello: () => hello, speech: { stop: vi.fn() }, getMainWindow: () => window.isDestroyed() ? undefined : window, roots: { desktopRoot } });
   const invoke = (spec, input?) => handlers.get(spec.channel)({ sender: webContents, senderFrame: webContents.mainFrame }, input);
-  return { ipc, window, hello, call, send, invoke };
+  return { ipc, window, hello, call, send, invoke, localService };
 }
+
+it("reports and retries a disconnected local transport without issuing a Host call", async () => {
+  const { ipc, send, invoke, call, localService } = setup();
+  try {
+    call.mockClear();
+    expect(await invoke(contract.app.getLocalServiceNotice)).toBe("unavailable");
+    await invoke(contract.app.retryLocalService);
+    expect(localService.retryLocalService).toHaveBeenCalledOnce();
+    expect(call).not.toHaveBeenCalled();
+    ipc.localServiceNoticeChanged("reconnecting");
+    ipc.localServiceNoticeChanged(null);
+    expect(send).toHaveBeenCalledWith(RUNTIME_FIXED_RENDERER_CHANNELS.localServiceNoticeChanged, "reconnecting");
+    expect(send).toHaveBeenLastCalledWith(RUNTIME_FIXED_RENDERER_CHANNELS.localServiceNoticeChanged, null);
+  } finally { ipc.dispose(); }
+});
 
 it("records a saved probe against its original settings revision without forwarding provider text or models", async () => {
   const { ipc, invoke, call } = setup();

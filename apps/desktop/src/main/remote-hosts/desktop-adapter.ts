@@ -1,6 +1,6 @@
 import { app, dialog } from "electron";
 import { DEFAULT_AGENT_ID, ENGLISH_LEARNING_CHANNELS, type AgentRecord, type SpaceCallResult } from "@actspace/shared";
-import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
+import { desktopBridgeContract as contract, type LocalServiceNotice } from "@actspace/shared/desktop-bridge";
 import { HOST_IPC, isRecord, type HostEvent, type HostHello } from "@actspace/shared/host-protocol";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { registerNative, type NativeOptions } from "../ipc/native";
@@ -20,6 +20,7 @@ import type { DesktopSpeechPlayback } from "../speech-playback";
 
 type Options = NativeOptions & {
   startup: Promise<void>;
+  localService: { readonly localServiceNotice: LocalServiceNotice; retryLocalService(): void };
   hello(): HostHello | undefined;
   speech: DesktopSpeechPlayback;
   log(message: string, details?: Record<string, unknown>): void;
@@ -63,6 +64,11 @@ export function registerFixedRendererIpc(options: Options) {
     catch (error) { restart = false; throw error; }
   }
   ipc.handle(contract.app.relaunch, relaunch);
+  ipc.handle(contract.app.getLocalServiceNotice, () => options.localService.localServiceNotice);
+  ipc.handle(contract.app.retryLocalService, () => options.localService.retryLocalService());
+  function localServiceNoticeChanged(notice: LocalServiceNotice) {
+    send(RUNTIME_FIXED_RENDERER_CHANNELS.localServiceNoticeChanged, notice);
+  }
   ipc.handle(contract.app.getBootstrapState, async () => {
     await options.startup;
     const { dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot } = roots;
@@ -322,5 +328,5 @@ export function registerFixedRendererIpc(options: Options) {
     approvals.clear();
     void speech.cancel();
   }
-  return { requestQuickOpen, event, connected, disconnected, reset, dispose() { disconnected(); unsubscribe(); ipc.dispose(); } };
+  return { requestQuickOpen, localServiceNoticeChanged, event, connected, disconnected, reset, dispose() { disconnected(); unsubscribe(); ipc.dispose(); } };
 }

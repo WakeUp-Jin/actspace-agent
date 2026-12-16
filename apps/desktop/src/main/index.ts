@@ -157,6 +157,7 @@ async function bootRuntime(roots: AppDataRoots) {
       await logMain("desktop service connected", { state: hello.state, epoch: hello.epoch });
     },
     onDisconnected: () => fixedRendererIpc?.disconnected(),
+    onLocalServiceNotice: value => fixedRendererIpc?.localServiceNoticeChanged(value),
     onFailure: message => dialog.showErrorBox("本机服务无法连接", message),
   });
   const rpc = new DesktopRpc(service);
@@ -195,6 +196,7 @@ async function bootRuntime(roots: AppDataRoots) {
   });
   fixedRendererIpc = registerFixedRendererIpc({
     startup,
+    localService: service,
     rpc, roots, settings: settingsService, speech: speechPlayback, hello: () => service?.hello,
     quickOpen: quickOpenShortcutController,
     localUpdate: localUpdateService,
