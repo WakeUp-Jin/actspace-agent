@@ -15,7 +15,7 @@ const COUNT_CLASS = "w-7 shrink-0 text-right tabular-nums text-text-main";
 const FAILED_CLASS = "shrink-0 text-act-xxs tabular-nums text-danger";
 
 /**
- * ⑥ Bash 命令（规范 §5.1）：一行总览、值得注意、按程序。
+ * ⑥ 命令统计（规范 §5.1）：一行总览、值得注意、按程序。
  * 可展开的程序只展开到子命令；看具体某条命令去轨迹。
  */
 export function ContextBash({ stats }: { stats: ContextPanelBashStats }) {
@@ -34,13 +34,13 @@ export function ContextBash({ stats }: { stats: ContextPanelBashStats }) {
 
   const empty = stats.calls === 0;
   return (
-    <section className={CARD_CLASS} aria-label="Bash 命令" data-context-bash="">
+    <section className={CARD_CLASS} aria-label="命令统计" data-context-bash="">
       <div className={CARD_HEAD_CLASS}>
-        <span className={CARD_TITLE_CLASS}>Bash 命令</span>
+        <span className={CARD_TITLE_CLASS}>命令统计</span>
         {empty ? null : <span className={cn(CARD_META_CLASS, "tabular-nums")}>{bashProgramCount(stats)} 个程序</span>}
       </div>
       {empty ? (
-        <p className="m-0 px-3 pb-3.5 pt-2 text-act-xs text-text-faint">本会话还没有调用过 Bash。</p>
+        <p className="m-0 px-3 pb-3.5 pt-2 text-act-xs text-text-faint">本会话还没有执行过命令。</p>
       ) : (
         <>
           <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 px-3 pt-1.5 text-act-xs text-text-muted" data-bash-summary="">

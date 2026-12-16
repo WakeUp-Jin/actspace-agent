@@ -11,7 +11,7 @@ import { setupBridge } from "./helpers/bridge";
 
 function renderCard(stats: ContextPanelBashStats) {
   render(<TooltipProvider delayDuration={0}><ContextBash stats={stats} /></TooltipProvider>);
-  return screen.getByRole("region", { name: "Bash 命令" });
+  return screen.getByRole("region", { name: "命令统计" });
 }
 function programNames(card: HTMLElement): string[] {
   return Array.from(card.querySelectorAll<HTMLElement>("[data-bash-program]"), row => row.dataset.bashProgram!);
@@ -186,7 +186,7 @@ describe("ContextBash", () => {
 
   it("没有调用时只显示空状态", () => {
     const card = renderCard({ calls: 0, failed: 0, durationMs: 0, programs: [] });
-    expect(within(card).getByText("本会话还没有调用过 Bash。")).toBeInTheDocument();
+    expect(within(card).getByText("本会话还没有执行过命令。")).toBeInTheDocument();
     expect(card.querySelector("[data-bash-stat]")).toBeNull();
     expect(within(card).queryByText(/个程序/)).not.toBeInTheDocument();
   });
@@ -194,12 +194,12 @@ describe("ContextBash", () => {
   it("面板在后端数据里有 bash 时渲染卡片，bash 为 null 时不渲染", async () => {
     setupBridge();
     const { unmount } = render(<TooltipProvider delayDuration={0}><ContextPanel sessionId="bash-session" contextRevision={1} /></TooltipProvider>);
-    expect(await screen.findByRole("region", { name: "Bash 命令" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "命令统计" })).toBeInTheDocument();
     unmount();
 
     setupBridge({ "sessions.describeContextPanel": async () => ({ ...mockContextPanelView("bash-null"), bash: null }) });
     render(<TooltipProvider delayDuration={0}><ContextPanel sessionId="bash-null" contextRevision={1} /></TooltipProvider>);
     expect(await screen.findByRole("region", { name: "上下文事件" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Bash 命令" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "命令统计" })).not.toBeInTheDocument();
   });
 });

@@ -31,7 +31,7 @@ export function contextConnection(db: DatabaseSync, stage: boolean): ProjectionD
   return connection;
 }
 /**
- * Bash 命令统计（界面与计数口径见 `docs/design-docs/frontend/front-Context面板规范.md` §5）。`program_failed` 让每个失败调用对每个程序只记一次失败：
+ * 命令统计（界面与计数口径见 `docs/design-docs/frontend/front-Context面板规范.md` §5）。`program_failed` 让每个失败调用对每个程序只记一次失败：
  * 记在该程序在这次调用里第一次出现的那一行上。`context_bash_call.occurrences_json` 为 NULL 表示已计入，行保留用来去重；
  * 未计入时它是 `{ occurrences: [程序, 子命令][], command }`（旧格式是只有 occurrences 的数组）。
  * 「值得注意」（规范 §5.1）：`context_bash_command` 按命令原文计数找重复最多的，`context_bash_notable` 记最慢的一条与后台调用数。
@@ -243,11 +243,15 @@ function projectBashEvent(db: ProjectionDatabase, id: string, event: SessionEven
   const callId = data.callId;
   if (typeof callId !== "string") return;
   if (event.type === "tool/call") {
-    const borrowed = handCallTarget(data.name, data.args)?.tool === "bash";
-    if (!borrowed && data.name !== "bash") return;
-    const command = borrowed ? "" : record(data.args).command;
+    const borrowed = handCallTarget(data.name, data.args)?.tool;
+    const tool = borrowed ?? data.name;
+    if (tool !== "bash" && tool !== "pwsh") return;
+    // Only local Bash syntax is parsed. Count a local PowerShell invocation
+    // once, without copying its script or inferring programs from it.
+    const command = !borrowed && tool === "bash" ? record(data.args).command : "";
     if (typeof command !== "string") return;
-    const occurrences = borrowed ? [] : parseBashPrograms(command).map(item => [item.program, item.subcommand]);
+    const occurrences = borrowed ? [] : tool === "pwsh" ? [["pwsh", ""]]
+      : parseBashPrograms(command).map(item => [item.program, item.subcommand]);
     prepare(db, "INSERT OR IGNORE INTO context_bash_call VALUES(?,?,?,?)").run(id, callId, JSON.stringify({ occurrences, command: command.trim().slice(0, CONTEXT_BASH_COMMAND_TEXT_LIMIT) }), event.time);
     return;
   }
@@ -267,7 +271,10 @@ function projectBashEvent(db: ProjectionDatabase, id: string, event: SessionEven
   const saved = JSON.parse(call.occurrences_json) as [string, string][] | { occurrences: [string, string][]; command?: string };
   const pairs = Array.isArray(saved) ? saved : saved.occurrences;
   const commandText = Array.isArray(saved) ? "" : saved.command ?? "";
-  if (commandText) projectBashNotable(db, id, commandText, duration, hasBackgroundTask(data.detail));
+  if (commandText) projectBashNotable(db, id, commandText, duration);
+  if (hasBackgroundTask(data.detail)) {
+    prepare(db, "UPDATE context_bash_notable SET background_count=background_count+1 WHERE session_id=?").run(id);
+  }
   const failedPairs = new Set<string>(); const failedPrograms = new Set<string>();
   for (const [rawProgram, rawSubcommand] of pairs) {
     const known = prepare(db, "SELECT 1 FROM context_bash_program WHERE session_id=? AND program=? AND subcommand=?").get(id, rawProgram, rawSubcommand);
@@ -280,14 +287,13 @@ function projectBashEvent(db: ProjectionDatabase, id: string, event: SessionEven
     prepare(db, "INSERT INTO context_bash_program VALUES(?,?,?,1,?,?) ON CONFLICT(session_id,program,subcommand) DO UPDATE SET count=count+1,failed=failed+excluded.failed,program_failed=program_failed+excluded.program_failed").run(id, program, subcommand, Number(pairFailed), Number(programFailed));
   }
 }
-/** 与 `tool-card.ts` 同一判据：Bash 结果带 `background-task` 明细即转入（或本来就在）后台运行。 */
+/** 与 `tool-card.ts` 同一判据：命令结果带 `background-task` 明细即转入（或本来就在）后台运行。 */
 function hasBackgroundTask(detail: unknown): boolean {
   return Array.isArray(detail) && detail.some(entry => record(entry).label === "background-task");
 }
-/** 最慢的一条（耗时与「合计耗时」同一个 `duration`，同耗时保留先出现的）、命令原文重复次数、后台调用数。 */
-function projectBashNotable(db: ProjectionDatabase, id: string, command: string, duration: number, background: boolean): void {
+/** 最慢的一条（耗时与「合计耗时」同一个 `duration`，同耗时保留先出现的）、命令原文重复次数。 */
+function projectBashNotable(db: ProjectionDatabase, id: string, command: string, duration: number): void {
   prepare(db, "UPDATE context_bash_notable SET slowest_command=?,slowest_ms=? WHERE session_id=? AND ?>slowest_ms").run(command, duration, id, duration);
-  if (background) prepare(db, "UPDATE context_bash_notable SET background_count=background_count+1 WHERE session_id=?").run(id);
   const known = prepare(db, "SELECT 1 FROM context_bash_command WHERE session_id=? AND command=?").get(id, command);
   if (!known && Number((prepare(db, "SELECT COUNT(*) AS n FROM context_bash_command WHERE session_id=?").get(id) as { n: number }).n) >= CONTEXT_BASH_COMMAND_LIMIT) return;
   prepare(db, "INSERT INTO context_bash_command VALUES(?,?,1) ON CONFLICT(session_id,command) DO UPDATE SET count=count+1").run(id, command);

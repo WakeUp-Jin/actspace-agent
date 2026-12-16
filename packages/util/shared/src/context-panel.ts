@@ -40,7 +40,7 @@ export type ContextPanelView = {
   /** 对比基准：最近已持久化的请求输入；还没发过请求时为 null。 */
   previous: ContextPanelManifest | null;
   stats: ContextPanelStats | null;
-  /** 本会话的 Bash 命令统计；出现条件与 `stats` 相同，缺省表示旧后端。 */
+  /** 本会话的 命令统计（Bash 和 PowerShell）；出现条件与 `stats` 相同，缺省表示旧后端。 */
   bash?: ContextPanelBashStats | null;
   /** 按时间升序。 */
   trend: ContextPanelTrendPoint[];
@@ -117,7 +117,7 @@ export type ContextPanelStats = {
 };
 
 /**
- * Bash 命令统计（`docs/design-docs/frontend/front-Context面板规范.md` §5）。
+ * 命令统计（Bash 和 PowerShell）（`docs/design-docs/frontend/front-Context面板规范.md` §5）。
  * `name` 为 `""` 表示「其他」：程序名不合法或超出每会话 500 个组合；子命令为 `""` 表示没有子命令。
  */
 export type ContextPanelBashCount = { name: string; count: number; failed: number };
@@ -130,7 +130,7 @@ export type ContextPanelBashSlowest = { command: string; durationMs: number };
 export type ContextPanelBashMostFailed = { program: string; count: number };
 export type ContextPanelBashMostRepeated = { command: string; count: number };
 export type ContextPanelBashStats = {
-  /** 已有结果、且没有被拒绝的 Bash 调用数。 */
+  /** 已有结果、且没有被拒绝的命令调用数。 */
   calls: number;
   /** `status === "failed"` 的调用数。 */
   failed: number;
@@ -144,7 +144,7 @@ export type ContextPanelBashStats = {
   mostFailedProgram?: ContextPanelBashMostFailed | null;
   /** 命令原文完全相同、重复次数最多的一条；最多只出现 1 次时为 null。 */
   mostRepeated?: ContextPanelBashMostRepeated | null;
-  /** 转入（或本来就在）后台运行的 Bash 调用数。 */
+  /** 转入（或本来就在）后台运行的命令调用数。 */
   backgroundCount?: number;
 };
 
