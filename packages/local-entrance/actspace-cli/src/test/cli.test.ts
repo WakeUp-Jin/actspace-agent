@@ -11,7 +11,7 @@ function run(args: string[], env: NodeJS.ProcessEnv, input = "", command = proce
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
     const child = spawn(command, command === process.execPath ? [bin, ...args] : args, { env: { ...process.env, ACTSPACE_ENTRANCE: "", ACTSPACE_TOKEN: "", ...env }, stdio: "pipe" });
     let stdout = "", stderr = "";
-    child.stdout.on("data", b => { stdout += b; }); child.stderr.on("data", b => { stderr += b; });
+    child.stdout.setEncoding("utf8").on("data", b => { stdout += b; }); child.stderr.setEncoding("utf8").on("data", b => { stderr += b; });
     child.on("error", reject); child.on("close", code => resolve({ code, stdout, stderr })); child.stdin.end(input);
   });
 }
@@ -23,7 +23,7 @@ async function fakeEntrance() {
   let response: unknown = { id: 1, ok: true, result: { messageId: "ok" } };
   const server = createServer(socket => {
     let input = "";
-    socket.on("data", b => { input += b; if (input.includes("\n")) { received.push(JSON.parse(input)); socket.end(JSON.stringify(response) + "\n"); } });
+    socket.setEncoding("utf8").on("data", b => { input += b; if (input.includes("\n")) { received.push(JSON.parse(input)); socket.end(JSON.stringify(response) + "\n"); } });
   });
   await new Promise<void>(resolve => server.listen(address, resolve));
   cleanups.push(() => new Promise<void>(resolve => server.close(() => resolve())));
@@ -52,6 +52,16 @@ it("sends every command's exact method/params and supports stdin", async () => {
   f.setResponse({ id: 1, ok: true, result: "# manual\ncommands" });
   expect((await run(["--skill"], { ACTSPACE_ENTRANCE: f.address })).stdout).toBe(JSON.stringify("# manual\ncommands") + "\n");
 });
+it("keeps multibyte text intact across stdin pipe reads", async () => {
+  const f = await fakeEntrance();
+  const body = "中文🌕".repeat(14_000) + "\r\n完";
+  const result = await run(["space", "message", "--to", "本机 成员", "-"], { ACTSPACE_ENTRANCE: f.address }, body);
+  expect(result.code).toBe(0);
+  expect(f.received).toHaveLength(1);
+  expect(f.received[0].params.text).not.toContain("\uFFFD");
+  expect(f.received[0].params.text).toBe(body);
+});
+
 it("returns error/usage/connection codes 1/2/3 and local version code 0", async () => {
   const f = await fakeEntrance();
   f.setResponse({ id: 1, ok: false, error: { code: "MEMBER_ONLY", message: "成员身份" } });
