@@ -52,6 +52,16 @@ describe("catalog shape", () => {
     expect(catalog.groups.every((group) => group.models.length === 1)).toBe(true);
   });
 
+  it("keeps equally named connections separate and identifies them consistently across list order", () => {
+    const models = ["one", "two"].map(connectionId => ({
+      id: `openrouter:connection/${connectionId}/chat`, label: "Chat", provider: "openrouter" as const,
+      apiModel: "chat", connectionId, connectionLabel: "自定义中转",
+    }));
+    const names = (items: typeof models) => localModelCatalog(items).groups.map(group => group.label);
+    expect(names(models)).toEqual(["自定义中转（1）", "自定义中转（2）"]);
+    expect(names([...models].reverse())).toEqual(["自定义中转（2）", "自定义中转（1）"]);
+  });
+
   it("puts Host models in one group titled with the Host name", () => {
     expect(hostModelCatalog("Cloud", description)).toEqual({
       source: "host", defaultModelId: "a",

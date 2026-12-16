@@ -1,23 +1,18 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { groupModelsByProvider, type ProviderModelOptionLike } from "../model-option-groups";
+import { groupModelsByProvider, type ModelCatalogGroup, type ProviderModelOptionLike } from "../model-option-groups";
 import { useHostDirectory, type HostDescription, type HostDirectorySnapshot } from "./host-directory";
 import { locateSession } from "./locate-session";
 import { remoteSessionPrefs, type RemoteSessionPrefsStore } from "./remote-session-prefs";
 import type { RunTarget } from "./run-target";
 
 /** 15 S6：本机和远端共用的模型目录结构（03 §2.5）。09 的 ModelPicker 只读这个结构。 */
-export type CatalogModel = { readonly id: string; readonly label: string; readonly detail?: string };
-export type ModelCatalogGroup = { readonly key: string; readonly label: string; readonly models: readonly CatalogModel[] };
+export type { CatalogModel, ModelCatalogGroup } from "../model-option-groups";
 export type ModelCatalog = { readonly source: "local-providers" | "host"; readonly groups: readonly ModelCatalogGroup[]; readonly defaultModelId?: string };
 
 export function localModelCatalog<T extends ProviderModelOptionLike & { readonly id: string }>(models: T[], defaultModelId?: string): ModelCatalog {
   return {
     source: "local-providers",
-    groups: groupModelsByProvider(models).map((group) => ({
-      key: `${group.provider}:${group.label}`,
-      label: group.label,
-      models: group.models.map((model) => ({ id: model.id, label: model.label, detail: model.apiModel })),
-    })),
+    groups: groupModelsByProvider(models),
     ...(defaultModelId ? { defaultModelId } : {}),
   };
 }

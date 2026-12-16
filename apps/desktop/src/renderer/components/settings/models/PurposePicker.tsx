@@ -13,9 +13,9 @@ import {
 } from "../../composer/ModelPicker";
 import {
   PURPOSES,
+  connectionGroups,
   findModel,
   levelName,
-  pickerGroups,
   purposeSummary,
   thinkingKind,
   type PurposeMeta,
@@ -42,16 +42,10 @@ export function PurposePicker({
 }) {
   const [open, setOpen] = useState(false);
 
-  const summary = purposeSummary(connections, binding);
+  const groups = connectionGroups(connections, purpose);
+  const summary = purposeSummary(connections, binding, groups);
   const followLabel = purpose.follow ? purpose.followLabel ?? `跟随${PURPOSES.find((item) => item.id === purpose.follow)!.label}` : "未设置";
-  const catalog: ModelCatalog = {
-    source: "local-providers",
-    groups: pickerGroups(connections, purpose, "").map((group) => ({
-      key: group.connection.connectionId,
-      label: group.connection.label,
-      models: group.models.map((model) => ({ id: model.key, label: model.effective.label, detail: model.apiModel })),
-    })),
-  };
+  const catalog: ModelCatalog = { source: "local-providers", groups };
 
   const pick = (key: string) => {
     setOpen(false);

@@ -1474,6 +1474,24 @@ describe("Composer follow-up bar", () => {
     expect(within(menu).getByRole("group", { name: "Team Relay" })).toBeInTheDocument();
   });
 
+  it("identifies a relay by its group even when both connections serve the same API model", async () => {
+    const user = userEvent.setup();
+    const models = ["甲", "乙"].map(name => ({
+      ...reasoningModels[1], key: `openrouter:connection/${name}/gpt-5` as const,
+      connectionId: name, connectionLabel: `中转${name}`, apiModel: "gpt-5", label: "gpt-5",
+    }));
+    const change = vi.fn();
+    renderComposer({ models, defaultModelId: models[0].key, onSelectedModelChange: change });
+    const button = screen.getByRole("button", { name: "gpt-5 · 中转甲" });
+    expect(within(button).getByTitle("中转甲 / gpt-5")).toBeInTheDocument();
+    await user.click(button);
+    const second = screen.getByRole("group", { name: "中转乙" });
+    await user.click(within(second).getByRole("button", { name: "gpt-5" }));
+    expect(change).toHaveBeenCalledWith(models[1].key);
+    expect(button).toHaveTextContent("gpt-5 · 中转乙");
+    expect(within(button).getByTitle("中转乙 / gpt-5")).toBeInTheDocument();
+  });
+
   it("sends a supported OpenRouter reasoning effort and animates both popovers", async () => {
     const user = userEvent.setup();
     const { onSend } = renderComposer({

@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修复同一兼容协议下的同名模型在输入框折叠后都被标成 OpenRouter 的问题。按钮、悬停提示与用途从实际菜单分组取连接名。同名连接按编号排序加序号，列表和模型选择保留各自入口，不改写连接名及历史。
 - 同步 Windows 便携版的文件搜索、会话恢复、文档编辑、浏览器连接、Space 收件和网页模型同步等用户可感知的改进。沿用现有候选版本，未发布。
 - 修正扩展页已连接但桌面会话拿不到浏览器工具的问题。桌面启动提供浏览器能力，原有默认关闭和独立服务器的能力范围不变。每轮首个操作重验所选实例，完成、中断和失败时按会话与轮次释放连接。
 - 让 Windows 浏览器助手使用当前用户的 Chrome 原生消息清单及专用命名管道。修复低精度时钟下并发请求串号、旧助手无法升级、源码编译依赖 Bash 和中文错误被截断。连接检查核对助手与扩展身份，切换时仍需在目标资料内点击确认。
@@ -102,6 +103,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/renderer/{model-option-groups,target/use-model-catalog,components/{composer,settings/models},test}`、聊天输入框和设置页规范覆盖模型分组、切换和用途显示。
 - `docs/releases/feature-release-notes.md` 记录 12 月 16 日复验过的用户可见变化。
 - `apps/cli/src/runtime-v2/host.ts`、`packages/workspace/workspace`、`packages/browser/tool-browser`、`scripts/test/desktop-service.test.mjs` 及浏览器集成设计。增加真实服务模型请求、首次操作、取消与会话终止回归。
 - `browser-bridge/apps/cli`、`browser-bridge/go.work`、`packages/browser/tool-browser`、浏览器打包和校验脚本、`scripts/test` 及工作流。同步助手文档、集成设计与 CI 说明，Windows 制品检查两份依赖许可证。

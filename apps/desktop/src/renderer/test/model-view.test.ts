@@ -149,6 +149,18 @@ describe("model-view", () => {
     expect(toggleLevel(null, "low")).toEqual({ levels: ["low"] });
   });
 
+  it("names the selected connection in the purpose summary only when needed", () => {
+    const same = { effective: effective({ label: "Chat" }) };
+    const a = connection("a", [model("a/chat", same)], { label: "第一条" });
+    const b = connection("b", [model("b/chat", same)], { label: "第二条" });
+    const binding = { model: b.models[0].key, thinking: null };
+    expect(purposeSummary([b], binding)?.label).toBe("Chat");
+    expect(purposeSummary([a, b], binding)?.label).toBe("Chat · 第二条");
+    expect(purposeSummary([a, { ...b, label: "第一条" }], binding)?.label).toBe("Chat · 第一条（2）");
+    const c = connection("c", [model("c/fast", same), model("c/pro", same)], { label: "第三条" });
+    expect(purposeSummary([c], { ...binding, model: c.models[1].key })?.label).toBe("Chat · 第三条 · pro");
+  });
+
   it("groups models per enabled connection, filtered by purpose and query", () => {
     const vision = model("a/vision-pro", { effective: effective({ label: "Vision Pro", input: ["text", "image"] }) });
     const text = model("a/text-only");

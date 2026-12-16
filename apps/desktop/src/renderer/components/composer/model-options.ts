@@ -7,6 +7,7 @@ export type ComposerModelOption = {
   label: string;
   provider: LlmProviderId;
   apiModel: string;
+  connectionId?: string;
   connectionLabel?: string;
   thinkingDefault: boolean;
   supportsThinkingToggle: boolean;

@@ -59,6 +59,23 @@ describe("设置 › 模型", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "获取可用模型" })).toHaveFocus());
   });
 
+  it("同名连接在列表和用途菜单中使用同一序号", async () => {
+    const view = await api.list();
+    const relay = view.connections.find(c => c.connectionId === RELAY)!;
+    const other = { ...relay, connectionId: "custom:relay-2", models: relay.models.map(m => ({
+      ...m, key: m.key.replace("relay-1", "relay-2") as typeof m.key,
+    })) };
+    api.list.mockResolvedValue({ ...view, connections: [other, relay] });
+    await renderModels();
+    for (const name of [/^Claude 中转（1）/, /^Claude 中转（2）/]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    const selected = screen.getByRole("button", { name: "会话默认模型" });
+    expect(selected).toHaveTextContent("Claude Sonnet 4.5 · Claude 中转（1）");
+    await userEvent.click(selected);
+    expect(await screen.findByRole("group", { name: "Claude 中转（2）" })).toBeInTheDocument();
+  });
+
   it("列表页显示用途和连接，中转标出待补充的模型", async () => {
     await renderModels();
     expect(screen.getByRole("button", { name: "会话默认模型" })).toHaveTextContent("Claude Sonnet 4.5");
