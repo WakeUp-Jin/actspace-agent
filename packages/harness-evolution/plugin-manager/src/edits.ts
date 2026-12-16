@@ -1,27 +1,27 @@
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readApprovedState, writeApprovedState, publishHarnessCommit, type ApprovedState, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
-import type { PluginArtifact, SharedArtifactModule } from "@actspace/cordis-adapter";
+import type { PluginArtifact } from "@actspace/cordis-adapter";
 import type { ApplyResult, SelectionRecord, StartupReport } from "@actspace/harness-control";
 import { EDIT_NAME_MAX, repairLegacyAgentGuidance, withMainRepoWrite } from "@actspace/harness-repo";
 import {
-  agentProfileFile, agentSource, AGENT_CONTEXT_BUNDLE, AGENT_CONTEXT_FILES, BASE_AGENT_ID, editBelongsTo, editKey, INITIAL_PROFILE, isBaseAgent, reserveAgentId, sharedPackageFailures,
-  buildReview, checkContextFiles, contextReviewChanges, contextBundleNamesInRepo, gitSource, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
+  agentProfileFile, AGENT_CONTEXT_BUNDLE, BASE_AGENT_ID, editBelongsTo, editKey, INITIAL_PROFILE, isBaseAgent, reserveAgentId,
+  buildReview, contextReviewChanges, contextBundleNamesInRepo, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
   headOf, history, isContextBundleListChange, listEdits, MAIN_BRANCH, mergeEdit, readEdit, readRepoAt, readReview, resolveComposition, runGit, setProfileBundle, settleArtifactChanges, startEdit, syncWithMain, touchedParts, writeEdit, writeReview,
-  type BuiltinEntries, type BuiltinSources, type CheckCompositionInput, type CommitKind, type DiscardMeta, type DiscardResult, type EditFailure, type EditRecord, type EditStatus, type EditTrigger, type EffectiveTiming,
-  type RepoContent, type ResolvedPatches, type StartEditInput, type StartEditResult, type SubmitResult, type TouchedParts,
+  type BuiltinSources, type CheckCompositionInput, type CommitKind, type DiscardMeta, type DiscardResult, type EditFailure, type EditRecord, type EditStatus, type EditTrigger, type EffectiveTiming,
+  type RepoContent, type StartEditInput, type StartEditResult, type SubmitResult, type TouchedParts,
 } from "@actspace/harness-repo";
 import {
   evaluationOutcomeProblem, harnessRevisionKey,
-  type AgentConfigSummary, type ContextTextGetter, type ContextTextsView, type ContextTextVariables, type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
+  type AgentConfigSummary, type ContextTextGetter, type ContextTextVariables, type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
 } from "@actspace/shared";
 import { type HostReadableFiles, type HostWritableRoots } from "@actspace/tool-runtime";
 import { truncatePluginEditReview, type PluginEditEvidence, type PluginEditReview } from "@actspace/shared/runtime-v2";
 import { reviewContextWarnings } from "./context-warnings.js";
-import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources } from "./build.js";
+import { buildBundle, hostDigest } from "./build.js";
+import { checkPluginEdit, previewBundles, stageBundles, type CheckedPluginEdit, type PluginEditCheckOptions } from "./check.js";
 import { editStatusText, editView, pluginsView, type InspectInput, type InspectResult, type InspectRuntimeView, type PluginEditsInspection } from "./inspect.js";
 import { environmentProblem, EVALUATION_WORSE_NOTE, evaluationVerification, notEvaluated, renderWorseNotice, toEvolutionDetail, UNSUPPORTED_MESSAGE, worseNote } from "./passive.js";
 import { COORDINATOR_NO_EVOLUTION, pluginEditText, type PluginEditTextName } from "./texts.js";
@@ -72,29 +72,15 @@ export type PluginEditDecision = { approved: true } | { approved: false; reason?
 /** Asks the user once (T4.2 `requestPluginEdit`). `context` is the submitting tool call's context. */
 export type PluginEditApproval = (review: PluginEditReview, context: unknown) => Promise<PluginEditDecision>;
 
-export type PluginEditsOptions = {
-  /** The Runtime's data root: the plugin repository, worktrees, edit records and `approved.json` all live under `<dataRoot>/harness/`. */
-  dataRoot: string;
+export type PluginEditsOptions = PluginEditCheckOptions & {
   artifactRoot: string;
-  /** Shared modules of the running app; their specifiers are what plugin code may import besides relative paths and `node:`. */
-  sharedModules: readonly SharedArtifactModule[];
-  /** `plugin-types/` of the running app. */
-  typesRoot: string;
   /** `plugin-sources/` and the built-in manifests, for copying and for the review baseline. */
   builtin: BuiltinSources;
-  /** The built-in Harness composition and its artifacts. */
-  base: (agentId?: string) => Promise<CheckCompositionInput["base"]>;
-  /** Built-in entry ids by side (catalog `loaders`). */
-  builtinEntries: BuiltinEntries;
-  /** Host services, events, shared modules and codecs the composition is checked against. */
-  compatibility: CheckCompositionInput["host"];
   /** Entry ids that set when a change takes effect (design V1-02 §6.2). */
   timing: { kernelEntries: ReadonlySet<string>; contextSourceEntries: ReadonlySet<string>; selfEntries: ReadonlySet<string> };
   harness: PluginEditsHarness;
   approve: PluginEditApproval;
   deliverNotices?: () => Promise<void>;
-  /** The Host's context text table, which an Agent's text files are checked against too (an Agent's Harness registers the same built-in entries). */
-  contextTexts?: () => import("@actspace/shared").ContextTextsService;
   /** The inspected Harness's read-only table (undefined: not loaded). Never substitutes the Host/main table for an Agent. */
   inspectContextTexts?: (agentId?: string) => import("@actspace/shared").ContextTextsView | undefined;
   /** Per-Agent evolution: where a Session's edits go and the roster side of growing a new Agent. */
@@ -131,10 +117,9 @@ export type PluginEditChange = { name: string; status: EditStatus | "removed"; p
 type Steps = { extra?: PassiveSubmitExtra; approval: { context: unknown } | null; merge?: { kind: CommitKind; bundle: string }; beforeApply?(): void };
 /** The Agent an edit changes; `undefined` is the base. */
 const agentOf = (record: Pick<EditRecord, "agentId">): string | undefined => (isBaseAgent(record.agentId) ? undefined : record.agentId);
-type Checked = { context?: Awaited<ReturnType<typeof checkContextFiles>> & { before?: ContextTextsView }; repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
 type PrepareMode = "active" | "submit" | "approve";
 type Prepared = {
-  checked: Checked; base: CheckCompositionInput["base"]; state: ApprovedState; approvedCommit: string; decided: EffectiveTiming;
+  checked: CheckedPluginEdit; base: CheckCompositionInput["base"]; state: ApprovedState; approvedCommit: string; decided: EffectiveTiming;
   kernelPlugins: string[]; hostPlugins: string[]; review: PluginEditReview;
 };
 type Prepare = { ok: true; value: Prepared } | { ok: false; result: SubmitResult };
@@ -697,7 +682,7 @@ export class PluginEdits {
     const { repo } = harnessPaths(dataRoot);
     const { checked, base } = prepared;
     const built = new Map<string, PluginArtifact>();
-    const staged = await this.#stage(record);
+    const staged = await stageBundles(record.worktree, agentOf(record));
     try {
       for (const bundle of previewBundles(checked.resolved, checked.repo)) {
         const result = await buildBundle({ bundleRoot: staged.rootOf(bundle), sharedModules: this.options.sharedModules, artifactRoot: this.options.artifactRoot });
@@ -1064,73 +1049,12 @@ export class PluginEdits {
     } catch { return undefined; }
   }
 
-  /** Step 3: structure (reading the branch), imports, types, then the composition with stand-in artifacts. */
-  async #check(record: EditRecord, approvedCommit: string): Promise<{ ok: true; value: Checked } | { ok: false; failures: EditFailure[] }> {
-    const agent = agentOf(record);
-    const repo = await readRepoAt(this.options.dataRoot, record.branch, agent);
-    if (!repo.ok) return repo;
-    const resolved = resolveComposition({ builtin: this.options.builtinEntries, profile: repo.value.profile, bundles: repo.value.bundles });
-    if (!resolved.ok) return resolved;
-    const hostFailures = hostPatchFailures(resolved.value.host, this.options.builtinEntries, this.#getText());
-    if (hostFailures.length > 0) return { ok: false, failures: hostFailures };
-    if (agent !== undefined) {
-      // The Host's own entries are loaded once for everyone; an Agent's edit may only change its own Harness.
-      const hostOnly = resolved.value.host.operations;
-      if (hostOnly.length > 0) {
-        const entries = [...new Set(hostOnly.map(op => op.kind === "insert" ? op.entry.entryId : op.target))].join("、");
-        return { ok: false, failures: [{ stage: "check", file: "harness.yml", message: this.#t("host-entry-message", { entries }), judgement: this.#t("host-entry-judgement"), nextStep: this.#t("host-entry-next-step") }] };
-      }
-    }
-    const shared = await sharedPackageFailures({ dataRoot: this.options.dataRoot, branch: record.branch, agentId: agent, ...this.#getTextOption() });
-    if (shared.length > 0) return { ok: false, failures: shared };
-    const failures: EditFailure[] = [];
-    const allowed = this.options.sharedModules.map((module) => module.specifier);
-    const staged = await this.#stage(record);
-    try {
-      for (const bundle of previewBundles(resolved.value, repo.value)) {
-        const prefix = `bundles/${bundle}/`;
-        const bundleRoot = staged.rootOf(bundle);
-        failures.push(...checkImports(await readBundleSources(bundleRoot, prefix), allowed, prefix));
-        failures.push(...(await checkTypes(bundleRoot, this.options.typesRoot, prefix)));
-      }
-    } finally { await staged.dispose(); }
-    const { repo: root } = harnessPaths(this.options.dataRoot);
-    const changedPaths = await changedPathsBetween(this.options.dataRoot, MAIN_BRANCH, record.branch, agent);
-    const texts = this.options.contextTexts?.();
-    let before: ContextTextsView | undefined;
-    if (agent !== undefined && texts) {
-      // Rebuild the Agent's approved files with the registry's default-text builder. preview replaces the whole batch,
-      // so Host/main contributions never enter this baseline, even when the Agent is unloaded or has not grown yet.
-      const approved = await readRepoAt(this.options.dataRoot, approvedCommit, agent);
-      if (!approved.ok) return approved;
-      before = (await checkContextFiles({ repo: approved.value, source: agentSource(gitSource(root, approvedCommit), agent), changedPaths: [], texts, current: texts.preview([]) })).view;
-    }
-    const hasContext = contextBundleNamesInRepo(repo.value).size > 0 || ((before ?? texts)?.snapshot().bundles.length ?? 0) > 0 || changedPaths.some(path => /^bundles\/[^/]+\/context\//.test(path));
-    if (hasContext && !texts) throw new EditInputError("上下文文本登记表没有启动，不能检查上下文文件。");
-    const context = hasContext ? await checkContextFiles({ repo: repo.value, source: agent ? agentSource(gitSource(root, record.branch), agent) : gitSource(root, record.branch), changedPaths, texts: texts!, ...(before ? { current: before } : {}) }) : undefined;
-    if (context) failures.push(...context.failures);
-    if (failures.length > 0) return { ok: false, failures };
-    const composition = checkComposition({ base: await this.options.base(agent), patches: resolved.value, host: this.options.compatibility });
-    if (!composition.ok) return composition;
-    return { ok: true, value: { repo: repo.value, resolved: resolved.value, composition: composition.composition, ...(context ? { context: { ...context, ...(before ? { before } : {}) } } : {}) } };
-  }
-
-  /**
-   * Where each bundle's files are for checking and building. An Agent's `context/` folder is the package `agent-context`, which has no folder
-   * of its own under `bundles/`: it is staged (the folder's files plus the package files) under a temporary folder of that name.
-   */
-  async #stage(record: EditRecord): Promise<{ rootOf: (bundle: string) => string; dispose: () => Promise<void> }> {
-    const agent = agentOf(record);
-    const own = (bundle: string) => join(record.worktree, "bundles", bundle);
-    if (agent === undefined) return { rootOf: own, dispose: async () => undefined };
-    const source = join(record.worktree, "agents", agent, "context");
-    if (!existsSync(source)) return { rootOf: own, dispose: async () => undefined };
-    const temp = await mkdtemp(join(tmpdir(), "actspace-agent-context-"));
-    const root = join(temp, AGENT_CONTEXT_BUNDLE);
-    await mkdir(root, { recursive: true });
-    await cp(source, join(root, "context"), { recursive: true });
-    for (const [file, text] of Object.entries(AGENT_CONTEXT_FILES)) await writeFile(join(root, file), text);
-    return { rootOf: bundle => bundle === AGENT_CONTEXT_BUNDLE ? root : own(bundle), dispose: () => rm(temp, { recursive: true, force: true }) };
+  #check(record: EditRecord, approvedCommit: string) {
+    const { dataRoot, sharedModules, typesRoot, base, builtinEntries, compatibility, contextTexts } = this.options;
+    return checkPluginEdit({
+      dataRoot, sharedModules, typesRoot, base, builtinEntries, compatibility, contextTexts,
+      branch: record.branch, worktree: record.worktree, agentId: agentOf(record), approvedCommit,
+    });
   }
 
   /** Commit title for an Agent's edit: which bundles the files belong to, and whether they are new, gone or changed. */
@@ -1206,30 +1130,7 @@ export { COORDINATOR_NO_EVOLUTION };
 
 const EFFECTIVE_TEXT: Record<EffectiveTiming, string> = { "next-step": "下一步生效", idle: "空闲后生效", restart: "重启后生效" };
 
-/** Bundles whose plugins are inserted or replace something: these need checking and an artifact. */
-function previewBundles(resolved: ResolvedPatches, repo: RepoContent): string[] {
-  return [...new Set([...resolved.custom.map((item) => item.bundle), ...contextBundleNamesInRepo(repo)])].sort();
-}
-
-/**
- * A Host patch may only touch Host-only rows. A row that also loads inside each Harness has its Host copy for Host code
- * only, so patching it would change nothing a Harness runs; the launcher refuses such a patch too (`assertHostPatchTargets`),
- * and refusing it here keeps the edit from being approved and then failing at the next start.
- */
-export function hostPatchFailures(host: Patch, builtin: BuiltinEntries, getText?: ContextTextGetter): EditFailure[] {
-  const failures: EditFailure[] = [];
-  for (const operation of host.operations) {
-    if (operation.kind === "insert" || !builtin.harness.includes(operation.target)) continue;
-    const bundle = operation.id.startsWith("profile#") ? undefined : operation.id.slice(0, Math.max(0, operation.id.indexOf("#")));
-    failures.push({
-      stage: "check", file: bundle ? `bundles/${bundle}/patch.yml` : "harness.yml",
-      message: pluginEditText("host-patch-message", { target: operation.target }, getText),
-      judgement: pluginEditText("host-patch-judgement", {}, getText),
-      nextStep: pluginEditText("host-patch-next-step", { target: operation.target }, getText),
-    });
-  }
-  return failures;
-}
+export { hostPatchFailures } from "./check.js";
 
 function emptyPatch(id: string): Patch {
   return { id, provenance: "harness-repo", operations: [] };
