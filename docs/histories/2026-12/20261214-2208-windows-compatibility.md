@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 收拢 Windows 上工作区、审查和自写插件 Git 进程的长路径及管道错误。工作区与审查共用 Git 调用，进程级启用长文件名并按 Windows 命令行长度拆分批量对比。Git 拒绝超长根目录时可在本地使用普通会话，显式分支或工作树请求会报错。
 - Windows x64 便携包内置 ripgrep 14.1.1 及许可，构建同时校验 ZIP 与可执行文件的 SHA-256，服务校验会拒绝遗漏、替换或包外文件。Host 从独立 CLI 入口定位组件，保留显式路径与源码开发的 PATH 退路。
 - 修复 Windows 超长工作区启动搜索或命令时进程异常退出。只在启动子进程时转换长路径，处理启动失败伴随的输出管道断开，不改变工具可读写范围。
 - 修复「手」掉线后工具入口已隐藏、旧清单仍无法收起的问题。重连后工具重新就绪时恢复展开状态。配对的 Agent 掉线时可保留离线草稿。
@@ -97,6 +98,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/workspace/workspace` 的 Git 调用、审查引擎和 worker、会话准备及回归测试，以及 `packages/harness-evolution/harness-repo` 的 Git 调用、测试和两包 README。
 - Windows 搜索组件涉及 `scripts/agent-cli/{fetch-ripgrep.mjs,ripgrep-version.json}`、`scripts/{release-package.sh,verify-service-package.mjs}`、`scripts/test/{fetch-ripgrep,platform}.test.mjs`、`.github/workflows/release.yml`、`packages/host/agent-host` 的路径解析、测试及 README，以及 `docs/{CICD,REPO_COLLAB_GUIDE}.md`。
 - `packages/fs/tool-fs-search` 和 `packages/sandbox/sandbox` 启动代码、测试及 README 补充长工作区、缺少程序和启动失败。
 - `apps/desktop/src/renderer/{components/settings/hosts/HostServerRow.tsx,test/host-settings-hands.test.tsx}`、设置页规范 §9 补充断线与重连场景。

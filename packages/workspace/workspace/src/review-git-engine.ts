@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
 import { lstat, open, readFile, realpath } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { extname, relative, resolve, sep } from "node:path";
-import { hostChildEnv, isLexicallyInside } from "@actspace/shared";
+import { isLexicallyInside } from "@actspace/shared";
+import { GIT_ROOT_TOO_LONG, gitRootTooLong, runGitCommand } from "./git/run-git.js";
 import type {
   ReviewBranch,
   ReviewCapabilities,
@@ -38,7 +38,8 @@ const EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const SUMMARY_OUTPUT_LIMIT = 4 * 1024 * 1024;
 const FILE_PATCH_LIMIT = 1024 * 1024;
 const FULL_FILE_LIMIT = 2 * 1024 * 1024;
-const PATCH_ARGV_BUDGET = 96 * 1024;
+// Leave space for the executable, repo root, refs and switches under the Windows command-line limit.
+const PATCH_ARGV_BUDGET = process.platform === "win32" ? 24 * 1024 : 96 * 1024;
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
 
 export type ReviewGitCommandResult = {
@@ -518,6 +519,7 @@ export class ReviewGitEngine implements ReviewQueryProvider {
     }
     const result = await this.git(workspaceRoot, ["rev-parse", "--show-toplevel"], 64 * 1024, undefined, signal);
     if (gitMissing(result)) return { ok: false, code: "git_not_found", message: "本机没有可用的 Git。" };
+    if (gitRootTooLong(workspaceRoot, result.stderr)) return { ok: false, code: "invalid_workspace", message: GIT_ROOT_TOO_LONG };
     if (!gitSucceeded(result)) return { ok: false, code: "not_a_repository", message: "当前目录不是 Git 仓库。" };
     const repoRoot = await realpath(resolve(result.stdout.trim()));
     if (!isInside(repoRoot, workspaceRoot)) return { ok: false, code: "invalid_workspace", message: "工作区不在 Git 仓库内。" };
@@ -651,39 +653,13 @@ function diffCommand(
   };
 }
 
-export function runReviewGitCommand(
-  args: string[],
-  options: { cwd: string; timeoutMs: number; maxOutputChars: number; input?: string; signal?: AbortSignal },
-): Promise<ReviewGitCommandResult> {
-  return new Promise((resolveResult) => {
-    if (options.signal?.aborted) {
-      resolveResult({ stdout: "", stderr: "Review request was cancelled.", exitCode: null, timedOut: false, truncated: false, startError: "cancelled" });
-      return;
-    }
-    const child = execFile("git", ["-C", options.cwd, ...args], {
-      cwd: options.cwd,
-      timeout: options.timeoutMs,
-      maxBuffer: options.maxOutputChars,
-      windowsHide: true,
-      encoding: "utf8",
-      env: hostChildEnv(process.env, { GIT_TERMINAL_PROMPT: "0" }),
-    }, (error, stdout, stderr) => {
-      const err = error as (NodeJS.ErrnoException & { killed?: boolean }) | null;
-      resolveResult({
-        stdout: String(stdout ?? "").slice(0, options.maxOutputChars),
-        stderr: String(stderr ?? "").slice(0, options.maxOutputChars),
-        exitCode: error && typeof err?.code === "number" ? err.code : error ? null : 0,
-        timedOut: err?.killed === true,
-        truncated: String(stdout ?? "").length >= options.maxOutputChars || Boolean(error && /maxBuffer/.test(error.message)),
-        ...(error && typeof err?.code === "string" ? { startError: error.message } : {}),
-      });
-    });
-    const abort = () => child.kill();
-    options.signal?.addEventListener("abort", abort, { once: true });
-    child.once("close", () => options.signal?.removeEventListener("abort", abort));
-    if (options.input !== undefined) child.stdin?.end(options.input);
-  });
-}
+export const runReviewGitCommand: ReviewGitCommandRunner = async (args, options) => {
+  if (options.signal?.aborted) {
+    return { stdout: "", stderr: "Review request was cancelled.", exitCode: null, timedOut: false, truncated: false, startError: "cancelled" };
+  }
+  const { startError, ...result } = await runGitCommand(args, options);
+  return { ...result, ...(startError ? { startError: startError.message } : {}) };
+};
 
 function parseNameStatusZ(output: string): Array<Pick<GitSummaryRecord, "path" | "previousPath" | "status">> {
   const fields = parseNulFields(output);
@@ -994,7 +970,7 @@ function chunkFilesByArgv(files: ReviewFileSummary[]): ReviewFileSummary[][] {
   let current: ReviewFileSummary[] = [];
   let bytes = 0;
   for (const file of files) {
-    const fileBytes = Buffer.byteLength(file.path, "utf8") + 1;
+    const fileBytes = process.platform === "win32" ? file.path.length + 3 : Buffer.byteLength(file.path, "utf8") + 1;
     if (current.length > 0 && bytes + fileBytes > PATCH_ARGV_BUDGET) {
       chunks.push(current);
       current = [];
@@ -1063,7 +1039,7 @@ function gitSucceeded(result: ReviewGitCommandResult): boolean {
 }
 
 function gitMissing(result: ReviewGitCommandResult): boolean {
-  return Boolean(result.startError && /ENOENT|not found|spawn git/i.test(result.startError));
+  return Boolean(result.startError && /ENOENT|git(?:\.exe)? not found/i.test(result.startError));
 }
 
 function sanitizeGitFailure(result: ReviewGitCommandResult): string {

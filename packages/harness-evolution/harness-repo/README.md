@@ -4,7 +4,7 @@
 
 - `src/contracts.ts`：`EffectiveTiming`、`EditStage`、`EditFailure`、`BundlePackage`、`BundlePatchOp`、`CustomPluginManifest`、`HarnessProfile`、`EditRecord`、`SubmitResult` 等类型。设计见 `docs/design-docs/自进化的方案设计/V1-02`–`V1-04`。
 - `src/validate.ts`：`parseBundlePackage`、`parsePatch`、`parseManifest`、`parseProfile`。输入文件文本和路径，返回值或 `EditFailure[]`（`stage: "check"`，带行号和列号）。密钥字段的判断复用 `@actspace/cordis-adapter` 的 `findSecretConfigField`。
-- `src/git.ts`：`runGit`。不经过 shell 直接执行 `git`，不读用户和系统的 git 配置，提交身份固定为 `ActSpace <harness@actspace.local>`，不执行钩子。找不到 `git` 时抛 `GitUnavailableError`。
+- `src/git.ts`：`runGit`。不经过 shell 直接执行 `git`，不读用户和系统的 git 配置，提交身份固定为 `ActSpace <harness@actspace.local>`，不执行钩子。Windows 上仅为本次调用启用 `core.longpaths`。Git 无法进入超长工作目录时保留 Git 错误，找不到 `git` 时抛 `GitUnavailableError`。
 - `src/repo.ts`：`ensureRepo(dataRoot)` 第一次使用时建 `<dataRoot>/harness/repo/`、`harness/worktrees/`，写 `AGENTS.md`（文本在 `src/templates/agents-md.ts`）和空的 `harness.yml`，做第一次提交。
 - `src/agent-config.ts`：`createAgentConfig` 提交 Space Worker 的初始配置和 append guidance；`removeAgentConfig` 提交身份删除带来的配置删除。两者与 `mergeEdit` 共用 main 写锁，按明确路径提交并保留其他 index 内容。自进化服务打开仓库及合并前，受限修复有名册及 Space 协调者成员记录的未跟踪 `context/system.md`，以及身份文件、配置目录都已不存在且全部已跟踪配置均为未暂存删除（` D`）的旧删除；其他脏文件仍阻止合并。
 - `src/edits.ts`：`startEdit` 建分支 `edit/<名字>` 和 worktree，记录写在 `<dataRoot>/harness/state/edits/<名字>.json`；可以同时撤销一个已批准的提交、复制内置插件。另有 `readEdit`、`listEdits`、`writeEdit`、`removeEdit`。

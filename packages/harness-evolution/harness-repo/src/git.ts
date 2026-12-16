@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { toNamespacedPath } from "node:path";
 // Git for Windows understands /dev/null. Node's Windows device path is not a valid Git config file.
 const devNull = "/dev/null";
 
@@ -58,6 +59,7 @@ const FIXED_CONFIG = [
   "core.autocrlf=false",
   "core.quotepath=false",
   "core.fsmonitor=false",
+  ...(process.platform === "win32" ? ["core.longpaths=true"] : []),
   "init.defaultBranch=main",
   "advice.detachedHead=false",
   "merge.conflictStyle=merge",
@@ -91,11 +93,14 @@ export function runGit(cwd: string, args: readonly string[], options: RunGitOpti
   if (!existsSync(cwd)) return Promise.reject(new Error(`git 的工作目录不存在：${cwd}`));
   const fullArgs = [...FIXED_CONFIG.flatMap((item) => ["-c", item]), ...args];
   return new Promise((resolve, reject) => {
-    const child = spawn("git", fullArgs, { cwd, env, signal: options.signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const spawnCwd = process.platform === "win32" && cwd.length >= 260 ? toNamespacedPath(cwd) : cwd;
+    const child = spawn("git", fullArgs, { cwd: spawnCwd, env, signal: options.signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+    child.stdout.on("error", reject);
+    child.stderr.on("error", reject);
     child.on("error", (error: NodeJS.ErrnoException) => {
       reject(error.code === "ENOENT" ? new GitUnavailableError(error) : error);
     });

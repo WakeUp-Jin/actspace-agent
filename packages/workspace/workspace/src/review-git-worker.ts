@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { parentPort } from "node:worker_threads";
-import { hostChildEnv } from "@actspace/shared";
+import { gitInvocation } from "./git/run-git.js";
 import { parseReviewPatchBatch, runReviewGitCommand } from "./review-git-engine.js";
 import type { ReviewGitObjectOutcome } from "./review-git-engine.js";
 import type { ReviewWorkerRequest, ReviewWorkerResponse } from "./review-git-worker-client.js";
@@ -91,7 +91,8 @@ function runGitBuffer(cwd: string, args: string[], input: string, signal: AbortS
       reject(new Error("Review request was cancelled."));
       return;
     }
-    const child = spawn("git", ["-C", cwd, ...args], { cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: hostChildEnv(process.env, { GIT_TERMINAL_PROMPT: "0" }) });
+    const invocation = gitInvocation(cwd, args);
+    const child = spawn("git", invocation.args, { cwd: invocation.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: invocation.env });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let stdoutBytes = 0;
@@ -107,6 +108,9 @@ function runGitBuffer(cwd: string, args: string[], input: string, signal: AbortS
     });
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
     child.once("error", reject);
+    child.stdin.on("error", reject);
+    child.stdout.on("error", reject);
+    child.stderr.on("error", reject);
     child.once("close", (code) => {
       signal.removeEventListener("abort", abort);
       if (signal.aborted) {

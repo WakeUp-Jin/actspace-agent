@@ -72,6 +72,9 @@ describe("workspace Git context service", () => {
       return;
     }
     expect(result).toMatchObject({ status: "not_repository", branches: [] });
+    const input = { runLocation: "this_mac" as const, sourceWorkspaceRoot: roots.workspaceRoot };
+    expect(await prepareExecutionContext(input, roots)).toMatchObject({ ok: true });
+    expect(await prepareExecutionContext({ ...input, branch: "main" }, roots)).toMatchObject({ ok: false, code: "not_repository" });
   });
 
   // 15 验收反馈：git 的提示随系统语言翻译，中文系统下原来判断不出「不是仓库」。
@@ -131,6 +134,20 @@ describe("workspace Git context service", () => {
     expect(await prepareExecutionContext({ runLocation: "this_mac", sourceWorkspaceRoot: roots.workspaceRoot }, roots, { runner: denied }))
       .toMatchObject({ ok: false, code: "command_failed" });
   });
+
+  it.runIf(process.platform === "win32")("keeps long Windows folders usable locally when Git cannot enter them", async () => {
+    const roots = await createRoots();
+    const sourceWorkspaceRoot = join(roots.workspaceRoot, ...Array(22).fill("中文 Windows 工作区"));
+    await mkdir(sourceWorkspaceRoot, { recursive: true });
+    const input = { runLocation: "this_mac" as const, sourceWorkspaceRoot };
+    // Exercise real process creation as well as the specific Git for Windows error.
+    expect(await prepareExecutionContext(input, roots)).toMatchObject({ ok: true, workspaceRoot: sourceWorkspaceRoot });
+    const runner: GitRunner = async () => ({ stdout: "", stderr: "fatal: cannot change to '…': Filename too long", exitCode: 128, timedOut: false, truncated: false });
+    expect(await getWorkspaceGitContext(sourceWorkspaceRoot, runner)).toMatchObject({ status: "failed", error: expect.stringContaining("路径") });
+    expect(await prepareExecutionContext(input, roots, { runner })).toMatchObject({ ok: true });
+    expect(await prepareExecutionContext({ ...input, branch: "main" }, roots, { runner })).toMatchObject({ ok: false, code: "command_failed" });
+    expect(await prepareExecutionContext({ ...input, runLocation: "worktree" }, roots, { runner })).toMatchObject({ ok: false, code: "command_failed" });
+  }, 30_000);
 
   it("lists local branches and marks the current checkout", async () => {
     if (!gitAvailable) return;
