@@ -49,7 +49,7 @@ Host 在每轮开始时读取 `settings.skills.disabled`，按有效条目的 ID
 
 模型可用通用 `read_file` 按 catalog 的绝对 `location` 读取正文，再相对 `SKILL.md` 所在目录探索资源。没有 `load_skill` 专用工具。
 
-另有显式选择入口：`core/selected-skills` contributor 根据 selected IDs 读取正文，每份最多注入 65,536 字符；缺少选中 ID 或读取失败会让该 required contributor 失败。不能把这一入口误写成“正文只能通过工具读取”。
+显式选择时，`core/selected-skills` 按 ID 读取正文，每份最多注入 65,536 个字符。已选条目被禁用、移除或不可读时，本轮在请求模型前失败。会话中指出失效的 Skill 标识，并提示移除后再发。错误里不展示文件路径或底层异常。
 
 当前没有独立 Skill 正文持久库或不可压缩标记。已读内容遵循 Session Surface 与通用压缩规则，需要时重新读取。`allowed-tools` 等附加 frontmatter 不授予权限。
 
