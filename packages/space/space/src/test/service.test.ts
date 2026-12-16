@@ -344,6 +344,9 @@ describe("Worker lifecycle", () => {
     await finish(session, run, "completed");
     await f.service.sessionChanged(id);
     expect(await status()).toMatchObject({ status: "has-result" });
+    await f.service.archive(s.id);
+    await f.service.restore(s.id);
+    expect(await status()).toMatchObject({ status: "has-result" });
     f.service.markViewed(s.id, id);
     await vi.waitFor(async () => expect(await status()).toMatchObject({ status: "idle" }));
     run = await begin(session);

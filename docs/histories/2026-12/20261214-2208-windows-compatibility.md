@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修复从归档取回 Space 后空信箱的成员和协调 Agent 仍显示「停住」的问题。恢复投递后在写队列外按会话状态刷新，不用发送新消息来纠正界面，保留未读结果。
 - Windows 的 Host 进程验收改用实际 PowerShell 工具与回环模型。服务测试按实例组先等待每次重启的进程退出，再回收临时库，补上启动中断清理用例和跨系统路径断言。仅放宽 Windows 多次冷启动用例的总预算。
 - 修复仓库迁移检查在 Windows 解析盘符、空格和中文的问题，统一路径分隔符，除缺失目录外读取异常不再静默忽略。开发部署复用 pnpm 入口。将插件源码测试改为异步复制，避免 Node 22.24 在中文 TEMP 递归 cpSync 时直接退出。
 - 上下文面板的命令统计纳入本机与借用的 PowerShell。本机按调用记一个 pwsh，不解析脚本，借用只计总数。上下文索引版本升至 7，旧索引随读取重建。
@@ -76,6 +77,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/space/space` 的服务、说明与 admission、service 测试。
 - `scripts/test` 下桌面服务、Host 工具和阻塞恢复、V3 手夹具，以及站点 Markdown、后台任务、技能与名册的跨平台测试。
 - `scripts/check-package-cutover.mjs`、`check-v2-legacy-removal.mjs`、`dev-deploy.mjs`、对应脚本夹具与插件源码、开发目录及下载归档测试。
 - 统计读模型的 `context-history-projection.ts` 和 `context-history-version.ts`、共享上下文定义、桌面命令统计与前后端回归用例、统计包 README 和 Context 面板规范。

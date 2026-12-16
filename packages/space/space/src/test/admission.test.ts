@@ -2,6 +2,24 @@ import { describe, expect, it } from "vitest";
 import { fixture } from "./helpers.js";
 
 describe("Space session read-only admission", () => {
+  it.each([false, true])("restores idle sessions without mail to wake them (restart: %s)", async (restart) => {
+    const f = await fixture();
+    const { id, coordinator, members } = f.detail.space;
+    await f.service.archive(id);
+    const service = restart ? await f.reopen() : f.service;
+    const restored: string[] = [];
+    const stop = service.observe(id, (event) => {
+      if (event.type === "member-status" && event.state.status === "idle") restored.push(event.sessionId);
+    });
+    await service.restore(id);
+    stop();
+    expect(await service.get(id)).toMatchObject({
+      space: { state: "active" },
+      coordinator: { status: "idle" },
+      members: [{ status: "idle" }],
+    });
+    expect(restored.sort()).toEqual([coordinator.sessionId, members[0].sessionId].sort());
+  });
   it("admits an active Space's coordinator and member sessions, judged by the current record", async () => {
     const f = await fixture(),
       s = f.detail.space;
