@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 在 Windows 手动压缩长消息时，模型报告的用量小于本地替换估算，旧逻辑把新摘要也扣掉了。将下限施加在保留部分后再加摘要，未报告基准的旧策略不变。
 - 桌面流式消息测试在 Win10 加载沙箱入口时，构建工具把进程助手的路径当成页面资源，导致整个文件未运行。改用模块所在的本地目录定位随包的进程助手。
 - 补全本机服务状态和手动重连两个无输入桌面通道的校验用例。此前实现已登记，测试清单缺了这两项。
 - 英语学习重启后不能绑定尚未打开的旧会话，两个同名目标无法区分，归档后仍开启并露出内部编号。支持按需恢复本机主会话和分叉，延迟恢复不覆盖较新的选择。归档取消绑定及朗读，排除侧边对话和远程目标。
@@ -152,6 +153,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/context/{context-engine/src/compaction,context-compaction/src/test/compaction.test}.ts`、上下文压缩和分隔线规范。
 - `packages/sandbox/sandbox/src/node-ports.ts` 和 Windows 验收表。
 - `apps/desktop/src/main/test/ipc-guards.test.ts`。
 - `packages/english-learning/english-learning/src/service.ts`、`apps/desktop/src/renderer/components/extensions/EnglishLearningCapability.tsx`、生命周期与操作测试、设计文档。

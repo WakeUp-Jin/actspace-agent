@@ -64,7 +64,7 @@
 
 - **失败不留痕迹。** 摘要失败、被取消或被放弃时，对话保持原样，披露不重排、不清零。
 - **自动压缩失败不拖垮 Turn。** 只发一条实时消息 `compaction-failed`，Turn 继续。两种情况例外，错误照常向上抛：用户取消；Journal 已经写不进去。
-- **记录。** `compaction/end` 记触发方式、耗时和压缩前后的 token；`surface/replaced` 记被替换范围的估算和估算器版本。
+- **记录。** `compaction/end` 记触发方式、耗时和压缩前后的 token；`surface/replaced` 记被替换范围的估算和估算器版本。 扣除原条目时，保留部分的估算最低取 0，再加上新摘要的估算，避免服务商用量低于本地估算时抵消摘要。
 - **实时消息。** `compaction-started`、`compaction-finished`、`compaction-failed`，界面据此画压缩分隔线。
 
 ## 和硬容量检查的关系

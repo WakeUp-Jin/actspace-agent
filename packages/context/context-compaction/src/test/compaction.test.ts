@@ -131,6 +131,16 @@ describe("Compaction", () => {
     await session.close();
   });
 
+  it("counts the summary even when the removed estimate exceeds reported usage", async () => {
+    const session = await compactionSession();
+    try {
+      await assistant(session, "a-1", "reply-1", { inputTokens: 12, outputTokens: 2 });
+      const plugin = new CompactionPlugin(DEFAULT_COMPACTION_POLICY, { summarize: async () => ({ content: "summary" }) });
+      expect(await plugin.compact(session)).toBe(true);
+      expect(session.journal.events.at(-1)!.data).toMatchObject({ beforeTokens: 14, afterTokens: 10 });
+    } finally { await session.close(); }
+  });
+
   it("walks back past assistant messages without usable usage", async () => {
     const session = await compactionSession();
     await assistant(session, "a-1", "reply-1", { inputTokens: 120, outputTokens: 15 });

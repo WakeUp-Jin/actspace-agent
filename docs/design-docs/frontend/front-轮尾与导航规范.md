@@ -57,7 +57,7 @@
 - 共同结构：一行分隔线，字号 `text-act-xs`。completed 是居中分隔线：左右两段 1px 细线（线色比普通分隔线深一档，`compact-divider-line`），中间一组图标 + 文字；窄窗时中间一组换行，数据挪到第二行，不截断 token 和耗时。
 - running：小转圈 + `正在压缩上下文` + 已用时间（`8s`，每秒刷新，来自 `startedAt`）；两侧细线各有一道 `operational` 色的光从外端收向中间（`compact-divider-running`，减少动态效果时不显示）。进行中不显示条数，文本不做 opacity pulse、扫光或省略号动画。手动 `/compact` 被任务服务领取后进入 running，等待时显示在队列中，不再显示淡色 `/compact` 命令行。
 - completed：归档图标 + `以上 48 条消息已压缩` + `182K → 约 9.1K tokens · 23s` + `·` + `在轨迹中查看 ›`。
-  - 条数来自压缩区间大小；token 来自 `compaction/end.data.beforeTokens` / `afterTokens` / `beforeEstimated`：压缩前 = 最近一次有效实测用量（往前跳过没有 usage 或 usage 全空的回复；之后若又发生过压缩，改用那次压缩后的数）+ 之后新加内容的估算；压缩后 = 压缩前 - 被替换条目估算 + 摘要估算，总是写「约」；压缩前含估算（`beforeEstimated: true`）时也写「约」。旧 journal 缺这两项时只显示条数和耗时。
+  - 条数来自压缩区间大小；token 来自 `compaction/end.data.beforeTokens` / `afterTokens` / `beforeEstimated`：压缩前 = 最近一次有效实测用量（往前跳过没有 usage 或 usage 全空的回复；之后若又发生过压缩，改用那次压缩后的数）+ 之后新加内容的估算；压缩后 = max(0, 压缩前 - 被替换条目估算) + 摘要估算，总是写「约」；压缩前含估算（`beforeEstimated: true`）时也写「约」。旧 journal 缺这两项时只显示条数和耗时。
   - 耗时优先取 `compaction/end.data.durationMs`（含事务提交前的模型摘要等待），旧 journal 回退 `compaction/start` 与 `compaction/end` 的时间差。
   - `在轨迹中查看` 调用 `revealInTrajectory({ compactionId })` 切到轨迹并选中这次压缩的行；没有 `compactionId` 或不在工作台里时不显示。摘要不在消息流里展开，只在轨迹详情里看。
 - failed：红色分隔线（`text-on-danger` + `bg-danger-soft`），中间警告图标 + `上下文压缩失败` + 原因（单行截断，完整内容在 `title`）+ 下划线文字按钮 `重试`（走同一 `/compact` 路径）。压缩未成功不提交摘要事务；任务失败状态由 TaskSnapshot 恢复；自动压缩的非取消类失败不使主运行失败，live run 结束后改由对应会话的本地状态显示，直到下一次发送或压缩状态更新，不跨应用重启持久化。

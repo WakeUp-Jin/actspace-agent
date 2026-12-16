@@ -173,5 +173,8 @@ function compactionTokens(session: ContextSession, entries: ContextSession["jour
   const appended = entries.filter(entry => entry.sourceEventSeqs.some(seq => seq > baseline.seq)).reduce((sum, entry) => sum + estimateConversationNode(entry.node), 0);
   const beforeTokens = baseline.tokens + appended;
   const removed = replaced.conversation + replaced.summarizedConversation;
-  return { beforeTokens, afterTokens: Math.max(0, beforeTokens - removed + estimateConversationNode(summary, summary.messageId)), ...(baseline.estimated || appended > 0 ? { beforeEstimated: true as const } : {}) };
+  // The local estimate can exceed the provider's count. Clamp the retained
+  // context first so it can never cancel out the newly inserted summary.
+  const afterTokens = Math.max(0, beforeTokens - removed) + estimateConversationNode(summary, summary.messageId);
+  return { beforeTokens, afterTokens, ...(baseline.estimated || appended > 0 ? { beforeEstimated: true as const } : {}) };
 }
