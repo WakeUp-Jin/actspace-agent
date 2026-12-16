@@ -12,6 +12,26 @@ const email = () => fakeSource("email", EMAIL_LIKE.schema, EMAIL_LIKE.extras);
 const bot = { kind: "feishu", config: { appId: "cli_a1b2c3d4e5" }, secret: "app-secret" };
 
 describe("channel save and managed subscriptions (V1-07 第 4、5 节)", () => {
+  it("checks the public fields locally before publishing a channel or replacing its credential", async () => {
+    const f = await fixture();
+    try {
+      const source = feishu();
+      const validateChannel = vi.fn((): string | undefined => undefined);
+      f.service.registerSource({ ...source.registration, plugin: { ...source.registration.plugin, validateChannel } });
+      const initial = await f.service.saveChannel({ ...bot, spaceId: "spc_one" });
+      expect(validateChannel).toHaveBeenCalledWith({ config: bot.config, filter: {} });
+      expect(source.test).not.toHaveBeenCalled();
+      const before = new Map(f.secretValues);
+      validateChannel.mockReturnValue("请检查账号格式");
+      await expect(f.service.saveChannel({ ...bot, id: initial.id, secret: "replacement", spaceId: "spc_two" }))
+        .rejects.toMatchObject({ code: "INVALID_ARGUMENT", message: "请检查账号格式" });
+      expect(f.secretValues).toEqual(before);
+      expect((await f.service.listChannels())[0]?.spaceId).toBe("spc_one");
+      expect(await f.service.list("spc_two")).toEqual([]);
+      expect(source.host.configuration().subscriptions[0]?.spaceId).toBe("spc_one");
+    } finally { await f.cleanup(); }
+  });
+
   it("default Space only: one managed subscription that carries the channel's own filter", async () => {
     const f = await fixture();
     try {

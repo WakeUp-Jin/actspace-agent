@@ -87,6 +87,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
   }, [testResult, targets.status]);
 
   const runTest = async () => {
+    setSaveError(null);
     const early = testPrecheck(source, state, channel);
     if (early) { setTestResult({ ok: false, text: early }); return; }
     setTesting(true);
@@ -244,7 +245,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
         </div>
 
         <footer ref={footerRef} className="flex flex-col gap-2.5 border-t border-line/60 pt-4">
-          <TestResultLine testing={testing} result={testResult} />
+          <TestResultLine testing={testing} result={saveError ? null : testResult} />
           {attempted && problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
           <FormError message={saveError} />
           <div className="flex flex-wrap items-center gap-2">

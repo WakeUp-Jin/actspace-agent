@@ -294,6 +294,27 @@ describe("设置 › 渠道：接入页", () => {
     await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
   });
 
+  it("检查和保存都失败时只显示最近一次的结果，重新检查能清掉保存错误", async () => {
+    const user = userEvent.setup();
+    const message = "轮询间隔至少为 60 秒。";
+    setupBridge({
+      "subscriptions.test": async () => ({ ok: true as const, value: { ok: false, message } }),
+      "subscriptions.saveChannel": async () => ({ ok: false as const, code: "INVALID_ARGUMENT" as const, message }),
+    }, "space");
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "编辑「GitHub · wakeup」" }));
+    const form = within(await screen.findByRole("form", { name: "编辑GitHub" }));
+    const check = form.getByRole("button", { name: "检查连接" });
+    await user.click(check);
+    expect(await form.findByText(`连不上：${message}`)).toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "保存" }));
+    expect(await form.findByText(message)).toBeInTheDocument();
+    expect(form.getAllByText(/轮询间隔至少/)).toHaveLength(1);
+    await user.click(check);
+    expect(await form.findByText(`连不上：${message}`)).toBeInTheDocument();
+    expect(form.getAllByText(/轮询间隔至少/)).toHaveLength(1);
+  });
+
   it("保存失败：红字写原因，不离开表单", async () => {
     const user = userEvent.setup();
     setupBridge({ ...NONE, "subscriptions.saveChannel": async () => ({ ok: false as const, code: "INVALID_ARGUMENT" as const, message: "这个 Space 已经归档了。" }) }, "space");

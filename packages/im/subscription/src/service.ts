@@ -297,6 +297,8 @@ export class Subscriptions implements SubscriptionService {
       const filter = this.#fields(input.filter ?? {}, filterFields, undefined);
       const route = definition.channel?.route;
       if (route?.targets === "source") delete filter[route.field];
+      const problem = registration.plugin.validateChannel?.({ config, filter });
+      if (problem) throw new SpaceServiceError("INVALID_ARGUMENT", this.#redact(problem, [secret]));
       const routes = this.#channelRoutes(definition, input.spaceId, input.routes ?? {}, filter);
       // 新选的目标 Space 不能是归档的；原来就在用、后来才归档的不拦（归档状态在渠道行上显示）。
       const before = new Set(old ? [old.spaceId, ...Object.values(old.routes)] : []);

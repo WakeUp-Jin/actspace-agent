@@ -332,6 +332,8 @@ export interface SourcePlugin {
   send?(reply: OutboundReply): Promise<"sent" | "gone">;
   /** 保存前检查凭据和连通性。 */
   test?(input: SourceTestInput): Promise<SourceTestResult>;
+  /** 保存前同步校验非密钥字段。没有问题返回 undefined，否则返回短提示。这里不发请求。 */
+  validateChannel?(fields: Pick<SourceAccount, "config" | "filter">): string | undefined;
   /** 自己监听端口的来源（webhook）给出某条订阅现在的本机地址；还没分配就返回 `undefined`。地址里不能带密钥。 */
   endpoint?(subscriptionId: string): string | undefined;
   /** `SourceChannelRoute.targets` 为 `source` 的来源实现：列出分流可选项（飞书：机器人所在的群）。失败抛带中文原因的错误。 */
