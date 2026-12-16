@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, Square } from "lucide-react";
 import {
   DEFAULT_SPEECH_SETTINGS,
@@ -22,16 +22,18 @@ const SPEECH_MODEL_OPTIONS = SPEECH_MODELS.map((value) => ({ value, label: value
 /** 英语学习插件的语音状态（有没有 Key、在不在播放），订阅变化事件，按 revision 只收更新的。 */
 function useEnglishLearningState() {
   const [state, setState] = useState<EnglishLearningState | null>(null);
+  // An error or completion notification can arrive before the preview RPC
+  // resolves. Use the same ordering for action replies and pushed changes.
+  const accept = useCallback((next: EnglishLearningState) => {
+    setState(previous => !previous || next.revision >= previous.revision ? next : previous);
+  }, []);
   useEffect(() => {
     let cancelled = false;
-    const accept = (next: EnglishLearningState) => {
-      if (!cancelled) setState((previous) => (!previous || next.revision >= previous.revision ? next : previous));
-    };
     const remove = eventsApi.englishLearningStateChanged(accept);
-    void englishLearningApi.getState().then(accept).catch(() => undefined);
+    void englishLearningApi.getState().then(next => { if (!cancelled) accept(next); }).catch(() => undefined);
     return () => { cancelled = true; remove(); };
-  }, []);
-  return [state, setState] as const;
+  }, [accept]);
+  return [state, accept] as const;
 }
 
 /**
@@ -51,7 +53,7 @@ export function SpeechServiceRow({
   autoOpen?: boolean;
   onAutoOpened?: () => void;
 }) {
-  const [state, setState] = useEnglishLearningState();
+  const [state, accept] = useEnglishLearningState();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLElement | null>(null);
   const hasKey = state?.hasApiKey === true;
@@ -86,7 +88,7 @@ export function SpeechServiceRow({
           state={state}
           saved={saved}
           returnFocus={triggerRef.current}
-          onStateChange={setState}
+          onStateChange={accept}
           onUpdateNamespace={onUpdateNamespace}
           onRefresh={onRefresh}
           onClose={() => setOpen(false)}

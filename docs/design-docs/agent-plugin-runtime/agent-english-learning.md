@@ -170,7 +170,7 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 | `english-learning:set-target` | `{ enabled, sessionId }`；开启要求有效主会话 ID，关闭允许 null；服务串行更新并返回最新状态 |
 | `english-learning:stop` | 取消语音，保持提示词绑定；返回最新状态 |
 | `english-learning:preview` | 使用已保存语音配置试听；异步结果通过状态发布 |
-| `english-learning:state-changed` | 带递增 revision 的状态推送；Renderer 忽略旧 revision |
+| `english-learning:state-changed` | 状态推送带递增 revision。客户端按同一顺序处理推送、初次读取和操作返回值，较旧的结果不能盖过已显示的错误或结束状态 |
 
 语音配置沿用 settings namespace 更新机制；Key 保存/清除沿用现有凭据操作扩展 `speech-minimax`。上次选择存 `general.englishLearning.lastSessionId`；不在 general 持久保存 enabled 或音频任务。
 

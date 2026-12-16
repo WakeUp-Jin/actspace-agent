@@ -129,6 +129,30 @@ describe("English learning controls", () => {
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 
+  it("keeps a fast failure notification when preview returns an older synthesizing state", async () => {
+    const configured: EnglishLearningState = { ...initial, hasApiKey: true, speechStatus: "idle" };
+    let notify!: (value: EnglishLearningState) => void;
+    const error = { code: "minimax_1008", message: "MiniMax 余额不足，请检查账户额度。" };
+    setupBridge({
+      "englishLearning.getState": async () => configured,
+      "events.englishLearningStateChanged": (fn) => { notify = fn; return () => {}; },
+      "englishLearning.previewSpeech": async () => {
+        notify({ ...configured, revision: 2, speechStatus: "error", error });
+        return { ...configured, revision: 1, speechStatus: "synthesizing" };
+      },
+    });
+    render(<TooltipProvider><SettingsSaveNoticeProvider>
+      <SpeechServiceRow settingsV4={{ settings: { media: { speech: DEFAULT_SPEECH_SETTINGS } } } as never}
+        onUpdateNamespace={vi.fn()} onRefresh={vi.fn()} />
+    </SettingsSaveNoticeProvider></TooltipProvider>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "管理语音播放" }));
+    await user.click(screen.getByRole("button", { name: "试听已保存配置" }));
+    expect(await screen.findByText(error.message)).toBeVisible();
+    expect(screen.getByRole("button", { name: "试听已保存配置" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "停止播放" })).not.toBeInTheDocument();
+  });
+
   it("keeps the replacement key untouched on a preferences conflict", async () => {
     const { api, onUpdateNamespace } = renderSpeechRow(true);
     onUpdateNamespace.mockRejectedValueOnce(new Error("设置已变更。"));
