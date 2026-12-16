@@ -65,7 +65,8 @@ export function WorkspaceSection({
   onSelectSession,
   onNewSession,
 }: WorkspaceSectionProps) {
-  const { onOpenWorkspace, onArchiveWorkspace, onRemoveWorkspace } = useSessionActions();
+  const { onOpenWorkspace, onArchiveWorkspace, onRemoveWorkspace, isHarnessRun } = useSessionActions();
+  const internal = !group.hostId && isHarnessRun?.(group.workspaceRoot);
   const [menuOpen, setMenuOpen] = useState(false);
   const titleRowRef = useRef<HTMLDivElement | null>(null);
   const labelRef = useRef<HTMLButtonElement | null>(null);
@@ -136,7 +137,8 @@ export function WorkspaceSection({
                 className={`workspace-add-button ${WORKSPACE_ACTION_REVEAL_CLASS}`}
                 size="xs"
                 label="在工作区中新建会话"
-                tooltip="在此工作区中新建会话"
+                disabled={internal}
+                tooltip={internal ? "运行记录没有项目工作区" : "在此工作区中新建会话"}
                 onClick={(event) => {
                   event.stopPropagation();
                   onNewSession({ hostId: group.hostId, workspaceId: group.workspaceId, workspaceRoot: group.workspaceRoot, agentForm: "agent" });

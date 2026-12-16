@@ -41,6 +41,7 @@ import {
   createMessageBlocks,
   formatSessionTranscript,
   getLatestContextSnapshot,
+  isHarnessRunDirectory,
 } from "@actspace/shared";
 import type {
   AbortAgentRunInput,
@@ -243,7 +244,9 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const draftAgentId = useDraftAgentId();
   const [modelPicks, setModelPicks] = useState<ComposerModelPicks>({ owner: null, options: {} });
   const selectedChatModelId = modelPicks.modelId ?? defaultModelId ?? DEFAULT_MODEL_ID;
-  const [selectedWorkspaceRoot, setSelectedWorkspaceRoot] = useState<string | null>(null);
+  const isHarnessRun = useCallback((root?: string | null) => isHarnessRunDirectory(bootstrapState?.dataRoot, root), [bootstrapState?.dataRoot]);
+  const [requestedWorkspaceRoot, setSelectedWorkspaceRoot] = useState<string | null>(null);
+  const selectedWorkspaceRoot = isHarnessRun(requestedWorkspaceRoot) ? fallbackWorkspaceRoot : requestedWorkspaceRoot;
   const [workspaceGitContext, setWorkspaceGitContext] = useState<WorkspaceGitContext | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<string | undefined>(undefined);
   const [runLocation, setRunLocation] = useState<SessionRunLocation>("this_mac");
@@ -285,11 +288,18 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const liveStatus = useLiveRunSelect(liveRuns, selectedSessionId, selectLiveStatus, sameLiveStatus);
   const { isStreaming, isAborting, isCompacting, hasStreamingBlocks } = liveStatus;
   const { sessionRecord, historyBefore } = useChatSessionRecord(sessionStore, selectedSessionId, bootstrapState?.workspaceRoot);
+  // 工程师的运行目录在应用数据里。浏览轨迹时保留上一个项目，避免新会话继承运行目录。
+  const engineerRecord = Boolean(selectedSessionId && (sessionStore.peek(selectedSessionId)?.snapshot?.harnessEngineer ||
+    (isLocalSession(selectedSessionId) && isHarnessRun(sessionRecord?.meta.workspaceRoot))));
   const runTarget = useRunTarget({
     sessionId: selectedSessionId,
     sessionWorkspacePath: sessionRecord?.meta.workspaceRoot,
     locked: !!sessionRecord,
-    local: { workspaceRoot: sessionRecord?.meta.workspaceRoot ?? selectedWorkspaceRoot ?? fallbackWorkspaceRoot ?? undefined, branch: selectedBranch, worktree: sessionRecord?.meta.worktree, gitStatus: workspaceGitContext?.status },
+    local: {
+      harnessRun: engineerRecord,
+      workspaceRoot: sessionRecord?.meta.workspaceRoot ?? selectedWorkspaceRoot ?? fallbackWorkspaceRoot ?? undefined,
+      branch: selectedBranch, worktree: sessionRecord?.meta.worktree, gitStatus: workspaceGitContext?.status,
+    },
   });
   const { choices: targetChoices } = runTarget;
   const isLocalTarget = runTarget.target.kind === "local";
@@ -420,10 +430,10 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   }, [composerNotice]);
 
   const { reviewSummary, refreshReviewSummary } = useReviewSummary({
-    workspaceRoot: normalizeWorkspaceRoot(
+    workspaceRoot: engineerRecord ? null : normalizeWorkspaceRoot(
       sessionRecord?.meta.worktree?.workspaceRoot ?? selectedWorkspaceRoot ?? sessionRecord?.meta.workspaceRoot ?? fallbackWorkspaceRoot,
     ),
-    sessionId: sessionRecord?.meta.id ?? null,
+    sessionId: engineerRecord ? null : sessionRecord?.meta.id ?? null,
   });
 
   const refreshPendingApprovalStatuses = useCallback(async (sessionIds: string[]) => {
@@ -470,11 +480,11 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   }, [liveRuns, localStore, patchLocal, setLocalFlag]);
 
   useEffect(() => {
-    if (selectedWorkspaceRoot) return;
+    if (selectedWorkspaceRoot || engineerRecord) return;
     setSelectedWorkspaceRoot(normalizeWorkspaceRoot(
       sessionRecord?.meta.worktree?.sourceWorkspaceRoot ?? sessionRecord?.meta.workspaceRoot ?? fallbackWorkspaceRoot,
     ));
-  }, [fallbackWorkspaceRoot, selectedWorkspaceRoot, sessionRecord?.meta.workspaceRoot, sessionRecord?.meta.worktree?.sourceWorkspaceRoot]);
+  }, [engineerRecord, fallbackWorkspaceRoot, selectedWorkspaceRoot, sessionRecord?.meta.workspaceRoot, sessionRecord?.meta.worktree?.sourceWorkspaceRoot]);
 
   useEffect(() => {
     const lockedWorktree = sessionRecord?.meta.worktree;
@@ -485,7 +495,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       return;
     }
     const workspaceRoot = selectedWorkspaceRoot ?? fallbackWorkspaceRoot;
-    if (!isLocalTarget || !workspaceRoot) {
+    if (engineerRecord || !isLocalTarget || !workspaceRoot) {
       setWorkspaceGitContext(null);
       setSelectedBranch(undefined);
       setRunLocation("this_mac");
@@ -511,7 +521,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     return () => {
       cancelled = true;
     };
-  }, [isLocalTarget, fallbackWorkspaceRoot, selectedWorkspaceRoot, sessionRecord?.meta.id, sessionRecord?.meta.agentRunCount, sessionRecord?.meta.worktree]);
+  }, [engineerRecord, isLocalTarget, fallbackWorkspaceRoot, selectedWorkspaceRoot, sessionRecord?.meta.id, sessionRecord?.meta.agentRunCount, sessionRecord?.meta.worktree]);
 
   const visibleSessions = useMemo(() => {
     if (!workspaceRegistry) return sessions;
@@ -1174,12 +1184,13 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       });
 
       const restored = await readSessionPage(sessionId)
-      if (activeSessionIdRef.current !== sessionId) return;
+      if (activeSessionIdRef.current !== sessionId || sessionStore.peek(sessionId)?.snapshot?.harnessEngineer ||
+          (isLocalSession(sessionId) && isHarnessRun(restored?.meta.workspaceRoot))) return;
       setSelectedWorkspaceRoot(normalizeWorkspaceRoot(
         restored?.meta.worktree?.sourceWorkspaceRoot ?? restored?.meta.workspaceRoot ?? fallbackWorkspaceRoot,
       ));
     },
-    [fallbackWorkspaceRoot, refreshPendingApprovalStatuses, readSessionPage, setActiveSessionId],
+    [fallbackWorkspaceRoot, isHarnessRun, refreshPendingApprovalStatuses, readSessionPage, sessionStore, setActiveSessionId],
   );
 
   useEffect(() => {
@@ -1614,9 +1625,10 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     models: ordinaryChat ? chatModels : usableChatModels, draftRestore: composerDraftRestore,
   });
   const runTargetValue = useShallowStable<RunTargetValue>({
-    ...runTarget, workspaceOptions, selectedWorkspaceRoot, onSelectWorkspace: setSelectedWorkspaceRoot, execution: executionContext,
+    ...runTarget, workspaceOptions, selectedWorkspaceRoot: engineerRecord ? null : selectedWorkspaceRoot, onSelectWorkspace: setSelectedWorkspaceRoot, execution: executionContext,
   });
   const sessionActions = useShallowStable<SessionActionsValue>({
+    isHarnessRun,
     onNewSession: handleCreateSession, onAddWorkspace: handleAddWorkspace, onSelectSession: handleSelectSession, onTogglePin: handleTogglePin,
     onRenameSession: handleRenameSession, onCopySessionId: handleCopySessionId, onCopyTranscript: handleCopyTranscript, onForkSession: handleForkSession,
     onArchiveSession: handleArchiveSession, onRestoreSession: handleRestoreSession, onOpenWorkspace: handleOpenWorkspace, onArchiveWorkspace: handleArchiveWorkspace, onRemoveWorkspace: handleRemoveWorkspace,
@@ -1657,7 +1669,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   }, []);
   const sideChat = useShallowStable<SideChatRuntimeValue>({
     sessionStore, liveRuns, localStore, statuses: sessionStatuses, models: usableChatModels, defaultModelId, parentModelId: selectedChatModelId,
-    available: isLocalTarget, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
+    available: isLocalTarget && !engineerRecord, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
     setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat, restoreApprovals: restoreSideChatApprovals,
   });
 

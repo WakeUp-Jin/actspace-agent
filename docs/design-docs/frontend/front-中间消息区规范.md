@@ -48,6 +48,8 @@
 
 ## 编辑提问重发
 
+只读会话中的提问不可编辑重发，回复不可添加批注。切换到只读状态时关闭已有的提问编辑器。工程师轨迹里的回复保留复制和用量入口，不能从该轮分叉。
+
 点提问卡片原地编辑后重新发送：从这一轮重来，这一轮和之后的内容消失，上下文只留之前的轮次；工作区文件不回滚。后端语义见 [编辑提问重发](../agent-runtime/agent-edit-resend-rewind.md)。实现：`conversation/TurnPromptEditor.tsx`、`use-turn-editing.ts`、`turn-prompt-draft.ts`、`turn-edit-context.ts`。
 
 - 可编辑：会话空闲（没有运行中的回合、队列为空且没暂停）、提问已落盘（有 `runId` 和 `sourceSeq`，乐观显示的不行）、不是从父会话继承的轮次、由 `ConversationView` 提供了 `TurnEditContext`（侧边对话不提供）。可编辑卡片 `cursor-text`，hover 边框变 `line-strong`，`title` 为「点击编辑并重新发送」。拖选文字、点卡片里的按钮或链接不进入编辑。

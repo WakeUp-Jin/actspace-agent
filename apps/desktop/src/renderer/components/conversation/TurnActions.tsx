@@ -62,6 +62,7 @@ export function TurnActions({
   completeTurn,
   revealAlways = false,
   turnActive = false,
+  allowFork = true,
 }: {
   assistantMessages: AssistantMessageBlock[];
   sessionId: string | null;
@@ -70,6 +71,7 @@ export function TurnActions({
   revealAlways?: boolean;
   /** 这一轮还在运行：不能从它分叉。 */
   turnActive?: boolean;
+  allowFork?: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const onForkSession = useContext(SessionActionsContext)?.onForkSession;
@@ -120,7 +122,9 @@ export function TurnActions({
           <TooltipContent>更多操作</TooltipContent>
         </Tooltip>
         <MenuContent side="top" align="start" className="w-[178px]">
-          <MenuItem disabled={forkDisabled} title={forkLabel} onSelect={() => { if (!forkDisabled) onForkSession(sessionId, forkTurnId); }}>分叉会话</MenuItem>
+          {allowFork ? (
+            <MenuItem disabled={forkDisabled} title={forkLabel} onSelect={() => { if (!forkDisabled) onForkSession(sessionId, forkTurnId); }}>分叉会话</MenuItem>
+          ) : null}
           <MenuItem onSelect={() => void handleCopy(copyText)}>复制消息</MenuItem>
           <MenuItem onSelect={() => void handleCopy(latestAssistantMessage.id)}>复制请求 ID</MenuItem>
         </MenuContent>

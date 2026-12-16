@@ -189,6 +189,8 @@ type TurnViewProps = {
   onOpenWorkspaceFile?: (path: string, line?: number) => void;
   /** 提问卡片可以点开编辑（会话空闲、不是继承来的轮次）。 */
   editable?: boolean;
+  /** 工程师轨迹使用内部运行目录，不能用来建立用户会话。 */
+  allowFork?: boolean;
   /** 有提问正在编辑时，这一轮变淡的部分。 */
   dim?: TurnDim;
   /** 编辑后发送：变淡的部分淡出。 */
@@ -209,6 +211,7 @@ export const TurnView = memo(function TurnView({
   onOpenReadFile,
   onOpenWorkspaceFile,
   editable = false,
+  allowFork = true,
   dim,
   leaving = false,
 }: TurnViewProps) {
@@ -242,6 +245,7 @@ export const TurnView = memo(function TurnView({
           />
         ) : null}
         <TurnActions
+          allowFork={allowFork}
           completeTurn={Boolean(turn.user)}
           revealAlways={isLatest && !isActive}
           turnActive={isActive}

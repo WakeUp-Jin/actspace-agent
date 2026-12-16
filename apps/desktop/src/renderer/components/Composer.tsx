@@ -86,7 +86,8 @@ export const Composer = memo(function Composer({
   const effectiveContextSnapshot = useComposerContextSnapshot(sessionId, contextState, contextSnapshot);
   const overlays = useComposerOverlay();
   // 有队列时运行中也能输入；没有队列的调用方保持运行中锁定输入框。
-  const inputLocked = (isStreaming && !messageQueue) || readOnlyReason !== undefined;
+  const readOnly = readOnlyReason !== undefined;
+  const inputLocked = (isStreaming && !messageQueue) || readOnly;
   const attachmentState = useComposerAttachments({
     draftKey,
     readAttachmentDraft,
@@ -142,6 +143,7 @@ export const Composer = memo(function Composer({
     onSelectedModelChange,
     remoteReady,
     selectedSkills,
+    configure: !readOnly,
     engine,
   });
   const sender = useComposerSend({
@@ -216,7 +218,7 @@ export const Composer = memo(function Composer({
     overlays.close();
     slash.dismiss();
     slash.reset();
-  }, [draftKey, overlays.close, slash.dismiss, slash.reset]);
+  }, [draftKey, readOnly, overlays.close, slash.dismiss, slash.reset]);
 
   useEffect(() => {
     if (!slash.open) return;
@@ -242,6 +244,7 @@ export const Composer = memo(function Composer({
 
   function selectMode(nextMode: ComposerMode) {
     overlays.setOpen({ kind: "palette" }, false);
+    if (readOnly) return;
     void Promise.resolve(onModeChange?.(nextMode)).catch((error: unknown) => {
       sender.setError({ message: error instanceof Error ? error.message : String(error) });
     });
@@ -369,7 +372,7 @@ export const Composer = memo(function Composer({
     const entry = attachmentEntry({ isChatForm, acceptsFiles: capabilities.attachments.files, isRemoteTarget, documentParsing });
     return (
       <ComposerPalette
-        open={overlays.paletteOpen}
+        open={!readOnly && overlays.paletteOpen}
         onOpenChange={(open) => overlays.setOpen({ kind: "palette" }, open)}
         onReturnFocus={() => inputRef.current?.focus()}
         mode={mode}
@@ -404,7 +407,7 @@ export const Composer = memo(function Composer({
             uploadProgress={sender.uploadProgress}
             attachmentError={attachmentState.error}
           >
-            {renderAttachmentStrip()}
+            {!readOnly && renderAttachmentStrip()}
           </ComposerNotices>
           <div
             ref={layout.bodyRef}
@@ -412,7 +415,7 @@ export const Composer = memo(function Composer({
             data-layout={layout.layout}
           >
             {renderComposerInput()}
-            {renderToolbar()}
+            {!readOnly && renderToolbar()}
           </div>
           <SlashMenu
             surface={surface}
@@ -447,7 +450,7 @@ export const Composer = memo(function Composer({
         remoteDescription={choices?.description}
         branchLabel={branchLabel}
         runLocation={runLocation}
-        permissionControl={permissionControl}
+        permissionControl={readOnly ? undefined : permissionControl}
         engine={engine}
         context={{
           snapshot: effectiveContextSnapshot,
@@ -502,11 +505,11 @@ export const Composer = memo(function Composer({
           }
         />
       ) : null}
-      {renderReviewActionsStrip()}
-      {renderInitialContextRow()}
+      {!readOnly && renderReviewActionsStrip()}
+      {!readOnly && renderInitialContextRow()}
       {sender.error ? <ComposerSendErrorAlert message={sender.error.message} /> : null}
       {/* 队列托盘在输入框外面、紧贴在它上方（09）：不随输入框的圆角和单行 / 多行变化。 */}
-      {messageQueue ? (
+      {!readOnly && messageQueue ? (
         <MessageQueueTray
           controls={messageQueue}
           blockedReason={reachable ? undefined : targetNotReady?.reason}

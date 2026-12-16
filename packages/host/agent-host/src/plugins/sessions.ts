@@ -9,9 +9,9 @@ import { contextEstimateUsage, type ContextEstimateView } from "@actspace/shared
 
 export const sessionsPlugin = defineHostPlugin("sessions", ({ add, options, registry }) => {
   const { application: app, config, observations, approvals } = options;
-  /** 手会话是服务器内部的，不出现在会话列表里。 */
-  function visible<T extends { readonly sessionId: string; readonly space?: unknown }>(items: readonly T[]): readonly T[] {
-    return items.filter(item => !item.space && !isHandSession(options, item.sessionId));
+  /** Space、工程师和手会话由各自的入口管理，不出现在普通会话列表里。 */
+  function visible<T extends { readonly sessionId: string; readonly space?: unknown; readonly harnessEngineer?: unknown }>(items: readonly T[]): readonly T[] {
+    return items.filter(item => !item.space && !item.harnessEngineer && !isHandSession(options, item.sessionId));
   }
   add("sessions.list", async (params) => {
     fields(params, []); return visible(await app.listSessions());

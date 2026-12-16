@@ -73,12 +73,12 @@ export function useTurnEditing({
     }, LEAVE_MS);
   }, [editing, onResendTurn, sessionId]);
 
-  // 换会话、这一轮不见了、会话变忙：取消编辑。淡出期间不算（发送本身会让会话变忙）。
+  // 换会话、这一轮不再可编辑时取消。淡出期间不算（发送本身会让会话变忙）。
   useEffect(() => { setEditing(null); setLeaving(false); }, [sessionId]);
   useEffect(() => {
     if (!editing || leaving) return;
-    if (busy || !turns.some((turn) => turn.id === editing.turnId)) setEditing(null);
-  }, [busy, editing, leaving, turns]);
+    if (!editableTurnIds.has(editing.turnId)) setEditing(null);
+  }, [editableTurnIds, editing, leaving]);
 
   const editIndex = editing ? turns.findIndex((turn) => turn.id === editing.turnId) : -1;
   const dimOf = useCallback((index: number): TurnDim | undefined => {

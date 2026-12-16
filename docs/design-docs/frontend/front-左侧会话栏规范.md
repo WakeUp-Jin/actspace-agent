@@ -86,6 +86,8 @@
 
 ## 工作区操作菜单
 
+工程师的内部运行目录仅可能随旧版分叉出现在侧栏。该目录的「在工作区中新建会话」和记录的「分叉」均禁用，保留查看、复制和归档。全局「新建会话」仍使用用户项目。
+
 - 与会话右键菜单同一套主题感知浮层（`ContextMenu`），不用原生菜单；默认在名称右下方展开，碰撞时翻转，不被 sidebar `overflow` 裁切；打开时文件夹行保留 hover 底色。
 - 顺序固定：`在 IDE 中打开` / `归档全部` / separator / `从侧栏移除`（danger 文字，不用大面积红底）。支持方向键、`Enter` 执行、`Escape` 关闭并回焦名称按钮。
 - 在 IDE 中打开：目标是 Cursor（`main/workspace-ide-service.ts`）。renderer 只传 `workspaceId`，main 从 registry 重新解析路径并校验未隐藏、目录存在且是 directory；失败时不动数据，给非阻塞反馈。

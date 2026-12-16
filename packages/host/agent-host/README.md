@@ -35,6 +35,8 @@ Deployment and operation are described in the
 
 ## 协议登记和会话组合
 
+普通会话列表过滤工程师运行记录。客户端可以查看工程师轨迹，不能向原会话提交任务、修改模式或从内部运行目录分叉。停止、审批和撤销授权仍可用。旧版残留在该目录的普通分叉允许整理及归档，见[打开轨迹](../../../docs/design-docs/自进化的方案设计/V2-03-Harness自进化页与接口.md#42-打开轨迹)。
+
 `sessions.browse` 的非空搜索交给会话索引处理，缺少查询端口时返回 `MISSING_CAPABILITY`。普通浏览可从会话摘要分组。列表、普通浏览和全文搜索都隐藏内部手会话。
 
 Host 在最小组合中登记认证、控制和恢复方法。业务树启动成功后，`createHostRpc` 装配全局协议插件。`HostRpc` 负责分发。业务插件通过 `actspace.host.methods` 向当前服务的 `HostMethodRegistry` 登记方法和版本，卸载时撤销。握手只发布已登记的能力。分发前按共享方法表检查参数、写入状态和转发目标。调度统一交给 `@actspace/agent-service`。
