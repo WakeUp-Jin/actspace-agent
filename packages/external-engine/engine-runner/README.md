@@ -16,6 +16,6 @@
 
 实时通道和 `AgentLoop` 发同一套收尾信号：工具结果写进日志后发 `tool-finished`（停止时是 `aborted`），`turn/end` 写完后发 `run-state` 的 `completed` / `aborted` / `failed`；桌面端靠它们把工具行和运行状态从「运行中」收尾，缺了就会一直停着。
 
-同一会话第二轮引擎的调用编号会从头数，撞了日志里已有的就加这一轮编号前 8 位做前缀。工作量只跟本轮新写的内容有关，不扫描历史日志。
+引擎重启后可能从头编号。写入日志前，用 Journal 已有的校验索引和本轮已分配的编号检查重复。撞号时加本轮编号前 8 位做前缀，前缀仍冲突时改用新 UUID。引擎回包和记录文件定位仍使用原始编号。该检查不扫描历史日志。
 
 验证：`pnpm --filter @actspace/engine-runner typecheck`、`pnpm --filter @actspace/engine-runner test`。

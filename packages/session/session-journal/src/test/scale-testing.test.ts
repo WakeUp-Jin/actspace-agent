@@ -21,6 +21,13 @@ describe("synthetic session for scale tests", () => {
     expect(history.eventsRead).toBe(10);
   });
 
+  it.each([1_000, 10_000])("finds settled tool call IDs without reading an archive of %i events", count => {
+    const { journal, history } = syntheticJournal(count);
+    expect(journal.hasToolCallId("call-0-0")).toBe(true);
+    expect(journal.hasToolCallId("new-call")).toBe(false);
+    expect(history.eventsRead).toBe(0);
+  }, 30_000);
+
   it("shows the difference between a bounded read and a full read", () => {
     const reads = (count: number, operation: (journal: ReturnType<typeof syntheticJournal>["journal"]) => void) => {
       const { journal, history } = syntheticJournal(count);

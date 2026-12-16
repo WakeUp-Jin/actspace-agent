@@ -171,6 +171,11 @@ export class SessionJournal {
     return this.#validation;
   }
 
+  /** Includes settled calls and evicted events. Use the validator's existing index. */
+  hasToolCallId(callId: string): boolean {
+    return this.#validator.hasToolCallId(callId);
+  }
+
   claimableInboxMessageIds(target: "next-step" | "next-turn"): readonly string[] {
     return this.#validator.claimableInboxMessageIds(target);
   }

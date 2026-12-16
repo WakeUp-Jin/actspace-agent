@@ -63,11 +63,16 @@ export async function runEngineTurn(input: EngineTurnInput): Promise<EngineTurnR
   if (input.wake && !inbox.hasPendingNotifications()) return Object.freeze({ agentRunId, turnId, reason: "completed", steps: 0, finalText: "" });
 
   // 日志里的调用编号在整条会话里不能重复；引擎换了进程或线程后可能从头编号，重复时前面加这一轮的编号。
-  let usedCallIds: Set<string> | undefined;
+  // 同一步可能先收齐多个调用再写日志，把尚未提交的编号也算进去。
+  const assignedCallIds = new Set<string>();
+  const hasCallId = (id: string) => assignedCallIds.has(id) || session.journal.hasToolCallId(id);
   const journalCallId = (engineId: string): string => {
-    usedCallIds ??= new Set(session.journal.latestEvents(["tool/call"]).map((event) => (event.data as { callId?: unknown }).callId).filter((id): id is string => typeof id === "string"));
-    const id = usedCallIds.has(engineId) ? `${turnId.slice(0, 8)}-${engineId}` : engineId;
-    usedCallIds.add(id);
+    let id = engineId;
+    if (hasCallId(id)) {
+      id = `${turnId.slice(0, 8)}-${engineId}`;
+      if (hasCallId(id)) id = `${randomUUID()}-${engineId}`;
+    }
+    assignedCallIds.add(id);
     return id;
   };
   let steps = 0;
