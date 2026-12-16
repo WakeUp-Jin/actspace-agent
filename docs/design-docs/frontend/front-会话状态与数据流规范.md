@@ -160,6 +160,7 @@ type SessionLocalState = {
   - `view(sessionId)` 合成 `streamingBlocks`、`isStreaming`、`isAborting`、`activeAgentRunId`、`isRecoveredRun`，按会话缓存，`refresh` 时失效。App 用 `useLiveRunView(liveRuns, selectedSessionId)`。就地修改 run 后必须 `refresh`，否则视图不更新。
   - terminal runId 是有界集合，只保留最近 `TERMINAL_RUN_LIMIT = 200` 个，重复加入的移到最新。用于拒绝被 terminal 事件超越的旧快照（不让结束的 run 复活）。
   - `busyIds()` 成员不变时返回同一个 Set。
+  - Desktop 将运行中的主会话、当前选中会话和显式观察的会话合并上报。切到另一会话或新建页后，原会话仍接收完成、停止与失败事件。没有其他观察者时，运行结束就释放。子智能体的事件通过父会话接收，不单独打开任务队列。连接恢复或订阅重建时重新取任务快照，补齐中断期间的终态与队列暂停标记。
 - `TaskQueueStore`：任务快照、提交参数（`rememberOptions / forgetOptions`）、steer 正文，每项记下所属会话，`evict(sessionId)` 整体释放。
 - **`task-queue-updated` 只是信号**，收到后要再调一次 `tasks.command({ op: "snapshot" })` 拿快照，再 `applyTaskSnapshot`。
 - **补齐（hydrate）**：每个会话 id 只补齐一次审批和任务快照（`hydratedSessionIdsRef`）。启动时补齐当前列表；分页新增的 id 补齐一次；之后靠事件。列表变化（改标题、run 结束、分页）不能再触发对全部会话的刷新。

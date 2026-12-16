@@ -14,6 +14,24 @@ function bridgeFixture() {
 }
 
 describe("observed Session report", () => {
+  it("retains running sessions across selection changes and releases them without opening their history", () => {
+    const { bridge, store, setObservedSessions } = bridgeFixture();
+    bridge.start();
+    store.select("first");
+    bridge.setRunningSessions(["first"]);
+    store.select("other");
+    expect(setObservedSessions).toHaveBeenLastCalledWith(["first", "other"]);
+    const unwatch = bridge.watch("third");
+    const calls = setObservedSessions.mock.calls.length;
+    bridge.setRunningSessions(["third", "first"]);
+    unwatch();
+    store.beginRequest("other");
+    expect(setObservedSessions).toHaveBeenCalledTimes(calls);
+    bridge.setRunningSessions([]);
+    expect(setObservedSessions).toHaveBeenLastCalledWith(["other"]);
+    bridge.dispose();
+  });
+
   it("reports the selected and watched Sessions as one replaced set, only when it changes", () => {
     const { bridge, store, setObservedSessions } = bridgeFixture();
     bridge.start();

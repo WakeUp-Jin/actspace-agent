@@ -589,17 +589,35 @@ describe("App message queue", () => {
     await waitFor(() => expect(within(tray()!).getByRole("button", { name: "↳ 引导" })).toBeDisabled());
   });
 
+  it("keeps child runs on the parent subscription", async () => {
+    const fixture = setupQueueFixture();
+    const observed = vi.fn();
+    overrideBridge({ "sessions.setObserved": observed });
+    renderApp();
+    await startFirstRun(fixture);
+    await act(async () => fixture.event("queue-a", {
+      type: "agent_run_started", parentSessionId: "queue-a", sessionId: "queue-b", agentRunId: "child",
+    }));
+    expect(observed).toHaveBeenLastCalledWith(["queue-a"]);
+  });
+
   it("auto-sends a background session queue after its run completes", async () => {
     const fixture = setupQueueFixture();
+    const observed = vi.fn();
+    overrideBridge({ "sessions.setObserved": observed });
     renderApp();
     await startFirstRun(fixture);
     await queueText("background follow-up");
     await selectSession("queue-b", "Queue B");
     expect(tray()).toBeNull();
+    expect(observed).toHaveBeenLastCalledWith(["queue-a", "queue-b"]);
 
     await act(async () => fixture.finish("queue-a", "completed"));
     await waitFor(() => expect(fixture.sentTexts()).toEqual(["first question", "background follow-up"]));
     expect(fixture.startExecution.mock.calls[1][0].sessionId).toBe("queue-a");
+    expect(observed).toHaveBeenLastCalledWith(["queue-a", "queue-b"]);
+    await act(async () => fixture.finish("queue-a", "completed"));
+    await waitFor(() => expect(observed).toHaveBeenLastCalledWith(["queue-b"]));
   });
 
   it("queues /compact as a command without steering", async () => {

@@ -12,7 +12,7 @@ export type DesktopSessionApi = {
   readonly onSessionLiveEvent: (listener: (envelope: { readonly event: RuntimeLiveEvent }) => void) => () => void;
   readonly getSessionObservation?: (input: RuntimeSessionProjectionInput) => Promise<RuntimeSessionObservation>;
   /**
-   * 告诉主进程当前选中和订阅的会话全集（变化时整体替换），主进程据此不回收它们。
+   * 告诉主进程当前选中、运行和订阅的会话全集（变化时整体替换），主进程据此保留实时事件。
    * 不传则不上报，主进程只按 LRU 回收。
    */
   readonly setObservedSessions?: (sessionIds: readonly string[]) => void;
@@ -38,6 +38,7 @@ export class DesktopSessionBridge {
   readonly #refreshes = new Map<string, Promise<void>>();
   readonly #pendingRefresh = new Set<string>();
   readonly #watched = new Map<string, number>();
+  #running: readonly string[] = [];
   readonly #historyLoads = new Map<string, Promise<void>>();
   readonly #retryTimers = new Map<ReturnType<typeof setTimeout>, () => void>();
   readonly #retryDelaysMs: readonly number[];
@@ -46,11 +47,17 @@ export class DesktopSessionBridge {
   constructor(private readonly transport: DesktopSessionTransport, readonly store = new ClientSessionStore(), options: DesktopSessionBridgeOptions = {}) {
     this.#retryDelaysMs = options.retryDelaysMs ?? REFRESH_RETRY_DELAYS_MS;
   }
-  /** 选中 + 订阅的会话集合变化时上报一次；dispose 不上报，避免重建 bridge 时短暂清空。 */
+  /** 保留后台运行的结束事件，不为此打开或重读它们的消息页。 */
+  setRunningSessions(ids: readonly string[]): void {
+    this.#running = ids;
+    this.#reportObserved();
+  }
+  /** 选中、运行和订阅的会话合并上报。dispose 不上报，避免重建 bridge 时短暂清空。 */
   #reportObserved(): void {
     const report = this.transport.reportObserved;
     if (report === undefined || this.#disposed) return;
     const ids = new Set(this.#watched.keys());
+    for (const id of this.#running) ids.add(id);
     if (this.store.selectedSessionId !== null) ids.add(this.store.selectedSessionId);
     const sorted = [...ids].sort();
     const key = sorted.join("\n");
@@ -61,7 +68,12 @@ export class DesktopSessionBridge {
   start(): void {
     this.#disposed = false;
     this.#reportedObserved = null;
-    this.#unsubscribeStore ??= this.store.subscribe(() => this.#reportObserved());
+    let selected = this.store.selectedSessionId;
+    this.#unsubscribeStore ??= this.store.subscribe(() => {
+      if (this.store.selectedSessionId === selected) return;
+      selected = this.store.selectedSessionId;
+      this.#reportObserved();
+    });
     this.#reportObserved();
     this.#unsubscribeLive ??= this.transport.subscribeLive(event => this.#applyLive(event));
   }
@@ -152,6 +164,7 @@ export class DesktopSessionBridge {
   }
   dispose(): void {
     this.#watched.clear();
+    this.#running = [];
     this.#disposed = true; this.#unsubscribeLive?.(); this.#unsubscribeLive = undefined; this.#unsubscribeStore?.(); this.#unsubscribeStore = undefined; this.#pendingRefresh.clear();
     // 等待中的重试立即结束，循环看到 disposed 后退出。
     for (const [timer, resolve] of this.#retryTimers) { clearTimeout(timer); resolve(); }

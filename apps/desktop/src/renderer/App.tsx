@@ -750,7 +750,9 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
           : [];
         // 同一轮的重订阅重置：刚挂回的待答审批卡不在重置后的底稿里，主进程也不会为已知请求再推一次，先带过去。
         const previousState = event.recoveredReset && run?.agentRunId === event.agentRunId ? run.state : null;
-        run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true, ...(completedThinking.length ? { completedThinking } : {}), state: createEmptyStreamingState(), userBlock: null, aborting: false };
+        run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true,
+          ...(event.parentSessionId ? { parentSessionId: event.parentSessionId } : {}),
+          ...(completedThinking.length ? { completedThinking } : {}), state: createEmptyStreamingState(), userBlock: null, aborting: false };
         if (previousState) carryPendingApprovals(previousState, run.state, settledApprovalsRef.current);
         liveRuns.start(run);
         // 重置期间别的请求可能已经变化：按会话再读一次待答列表，两种到达顺序都以 Host 当前事实为准。
