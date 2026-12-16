@@ -20,7 +20,6 @@ it("puts approvals first, then newest first, with the right status and snippet",
     sessions: [item("old", "2026-12-01T00:00:00"), item("new", "2026-12-03T10:00:00"), item("wait", "2026-11-30T00:00:00", "重启 nginx"), item("run", "2026-12-02T00:00:00")],
     host: host({ running: new Set(["run"]), approvals: new Map([["wait", [commandApproval({ sessionId: "wait" })]]]) }),
     seen: { [JSON.stringify(["a", "old"])]: "2026-12-01T00:00:00", [JSON.stringify(["a", "new"])]: "2026-12-03T09:00:00", [JSON.stringify(["a", "run"])]: "2026-12-02T00:00:00", [JSON.stringify(["a", "wait"])]: "2026-11-30T00:00:00" },
-    now,
   });
   expect(rows.map(row => `${row.item.sessionId}:${row.status}`)).toEqual(["wait:approval", "new:unread", "run:running", "old:idle"]);
   expect(rows[0].snippet).not.toBe("Main");
@@ -29,6 +28,6 @@ it("puts approvals first, then newest first, with the right status and snippet",
 });
 
 it("does not mark the open session as unread", () => {
-  const rows = buildListRows({ sessions: [item("s", "2026-12-03T10:00:00")], host: host(), seen: { [JSON.stringify(["a", "s"])]: "2026-12-03T09:00:00" }, openSessionId: "s", now });
+  const rows = buildListRows({ sessions: [item("s", "2026-12-03T10:00:00")], host: host(), seen: { [JSON.stringify(["a", "s"])]: "2026-12-03T09:00:00" }, openSessionId: "s" });
   expect(rows[0].status).toBe("idle");
 });

@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+import { subscribeSessionClock } from "./session-clock";
 import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
 import { needsAttention, sessionStatusOf } from "./session-status";
 import { bucketByTime } from "./sidebar-view";
@@ -31,9 +32,10 @@ type SidebarTimeViewProps = {
 export function SidebarTimeView({
   sessions, workspaces, activeSessionId, busySessionIds, sessionStatuses, collapsed, onToggle, onSelectSession, workspaceLabelOf,
 }: SidebarTimeViewProps) {
+  const today = useSyncExternalStore(subscribeSessionClock, () => new Date().setHours(0, 0, 0, 0));
   const buckets = useMemo(
-    () => bucketByTime(sessions, new Date(), (session) => !session.archived && needsAttention(sessionStatusOf(session.id, busySessionIds, sessionStatuses))),
-    [busySessionIds, sessionStatuses, sessions],
+    () => bucketByTime(sessions, new Date(today), (session) => !session.archived && needsAttention(sessionStatusOf(session.id, busySessionIds, sessionStatuses))),
+    [busySessionIds, sessionStatuses, sessions, today],
   );
   const paging = useRemotePaging({ pinned: false, sessions });
   return (

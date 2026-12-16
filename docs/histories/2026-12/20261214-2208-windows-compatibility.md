@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修复桌面和 Web 的会话时间在列表静置时停留于「刚刚」。同一页面只共用一个分钟计时器，隐藏时暂停、恢复即同步，行只订阅显示文字。桌面时间视图按本地日期跨日重新分组。
 - 让 Windows 的文档检查直接用 Git for Windows 执行并传递退出码，不触发系统的 `.sh` 打开方式。安装器测试使用同一套工具，处理原生路径分隔符、换行参数、归档文件名和测试命令查找顺序。安装器本身未改动。
 - 修复 Windows 运行 nono 与 Seatbelt 内存用例时混入实际盘符的问题。仅测试中对模拟的 POSIX 目录使用对应的路径规则，临时配置仍在真实目录写入、读取和清理。Windows 的 X_OK 只检测存在，保留 POSIX 上原有的可执行位校验。
 - Web 在配对后先订阅再读取模型，收到模型变更只更新对应服务的描述。新建会话与模型菜单读取同一份状态，旧连接和乱序回包不覆盖新结果，保留实时审批、运行状态和设备上的名字。
@@ -81,6 +82,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/client/client/src/sessions/session-clock.ts` 和导出、包说明与测试，桌面 `sidebar` 的时间分组和行、Web `pages/sessions` 的列表模型和行及相邻用例、两端前端规范。
 - `scripts/{run-bash.mjs,test/agent-cli-release.test.mjs,test/run-steps.test.mjs}`、根 `package.json` 和仓库协作指南。
 - `packages/sandbox/{posix-test-paths.ts,sandbox-nono/src/test/{backend,binary}.test.ts,sandbox-seatbelt/src/test/backend.test.ts}` 及验收记录。
 - `apps/web/src/{connection/host-link.ts,connection/hosts-store.ts,connection/test/hosts-store.test.ts,sessions/create-session-with-message.ts,test/helpers/fake-session.tsx}`、Web / PWA 客户端规范和验收记录。

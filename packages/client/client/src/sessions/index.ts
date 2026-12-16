@@ -2,6 +2,7 @@ export * from "./live-overlay.js";
 export * from "./selectors.js";
 export * from "./session-snapshot.js";
 export * from "./session.js";
+export * from "./session-clock.js";
 export * from "./trajectory.js";
 export * from "./chat.js";
 export * from "./subagent-list.js";

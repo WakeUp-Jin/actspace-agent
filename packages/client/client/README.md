@@ -2,6 +2,8 @@
 
 这里放固定 renderer 的 IPC / Projection DTO。后端插件不得携带 React、CSS、HTML 或 renderer JavaScript。
 
+桌面和 Web 的列表从 `@actspace/client/sessions` 导入 `createSessionClock`，每个页面共享一个分钟计时器。列表只订阅显示的时间文字或当前日期，页面隐藏或最后一行卸载时停止计时。页面可见性由调用方提供，无需 React 依赖。
+
 HostClient 在接收会话快照时检查 `historyGeneration`，直连和转发执行相同校验。代次缺失或无效时返回 `INCOMPATIBLE_PROTOCOL`，不推进观察位置。历史代次与订阅代次独立，字段位置见 [共享契约](../../util/shared/README.md#会话历史代次)。
 
 服务拨号时把本机身份传给 `authenticate`，在持久化配对后安装 `setPeerHandler`。同一条 WebSocket 上，反向 `peer.request` 使用字符串编号，普通请求使用数字编号。只有共享协议列出的服务请求可以进入处理函数。

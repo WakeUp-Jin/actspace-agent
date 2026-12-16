@@ -24,7 +24,6 @@ export type ListRow = {
   readonly title: string;
   readonly status: RowStatus;
   readonly snippet: string;
-  readonly time: string;
 };
 
 export const STATUS_WORD: Readonly<Record<RowStatus, string>> = { approval: "等你审批", running: "运行中", unread: "已完成", idle: "空闲" };
@@ -33,14 +32,14 @@ export const STATUS_WORD: Readonly<Record<RowStatus, string>> = { approval: "等
  * 当前服务器的列表行：等你审批的在最上面，其余按 updatedAt 倒序。
  * 摘要只用已有数据：审批摘要或工作区名（Host 没有「最后一句回复」）。
  */
-export function buildListRows(input: { readonly sessions: readonly RuntimeSessionListItem[]; readonly host: HostView; readonly seen: Readonly<Record<string, string>>; readonly openSessionId?: string | null; readonly now?: Date }): ListRow[] {
-  const { sessions, host, seen, openSessionId = null, now = new Date() } = input;
+export function buildListRows(input: { readonly sessions: readonly RuntimeSessionListItem[]; readonly host: HostView; readonly seen: Readonly<Record<string, string>>; readonly openSessionId?: string | null }): ListRow[] {
+  const { sessions, host, seen, openSessionId = null } = input;
   const workspaces = host.description?.workspaces ?? [];
   const rows = sessions.map<ListRow>(item => {
     const requests: readonly ApprovalRequest[] = host.approvals.get(item.sessionId) ?? [];
     const status = rowStatus({ approvals: requests.length, running: host.running.has(item.sessionId), unread: isUnread(host.hostId, item.sessionId, item.updatedAt, openSessionId, seen) });
     const snippet = status === "approval" && requests[0] ? approvalSummary(requests[0]) : workspaceOf(item.workspaceRoot, workspaces).name;
-    return { item, title: sessionTitle(item), status, snippet, time: formatListTime(item.updatedAt, now) };
+    return { item, title: sessionTitle(item), status, snippet };
   });
   const rank = (row: ListRow) => (row.status === "approval" ? 0 : 1);
   return rows.sort((a, b) => rank(a) - rank(b) || (a.item.updatedAt < b.item.updatedAt ? 1 : a.item.updatedAt > b.item.updatedAt ? -1 : 0));
