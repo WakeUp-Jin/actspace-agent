@@ -23,7 +23,7 @@ it("reads output and stops for the user, refusing background agents", async () =
   const stopByUser = vi.fn(async () => ({ ...bash, status: "stopped", endedAt: 3_000, exitCode: null }));
   const application = app({ list: () => [], output, stopByUser });
   await expect(application.readBackgroundTaskOutput("s", "bash_1")).resolves.toEqual({ task: expect.objectContaining({ taskId: "bash_1", command: "pnpm dev" }), text: "ready" });
-  await expect(application.readBackgroundTaskOutput("s", "agent_1")).rejects.toThrow("is not a Bash command");
+  await expect(application.readBackgroundTaskOutput("s", "agent_1")).rejects.toThrow("is not a shell command");
   await expect(application.stopBackgroundTask("s", "bash_1")).resolves.toMatchObject({ status: "stopped", exitCode: null });
   expect(stopByUser).toHaveBeenCalledWith("s", "bash_1");
 });

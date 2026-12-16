@@ -24,6 +24,7 @@ async function connect(port, code) {
   const client = new HostClient(socket); await client.authenticate({ code, name: 'lifecycle fixture' }); return client;
 }
 test('real Host shares approval decisions across devices and exposes immutable tool results', { timeout: 60000 }, async () => {
+  const shell = process.platform === 'win32' ? 'pwsh' : 'bash';
   const root = await mkdtemp(join(tmpdir(), 'host-lifecycle-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   let requests = 0;
@@ -31,7 +32,7 @@ test('real Host shares approval decisions across devices and exposes immutable t
     for await (const _chunk of request) { /* consume request */ }
     requests++;
     response.writeHead(200, { 'content-type': 'text/event-stream' });
-    const delta = requests === 1 ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-bash', type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command: 'pwd', intent: 'Write isolated fixture result', sandbox_permissions: 'require_escalated', justification: 'Fixture runs outside the sandbox.' }) } }] } : requests === 2 ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-write', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'result.txt', content: 'host-tool-result' }) } }] } : { role: 'assistant', content: 'Created result.txt' };
+    const delta = requests === 1 ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-shell', type: 'function', function: { name: shell, arguments: JSON.stringify({ command: shell === 'pwsh' ? 'Get-Location' : 'pwd', intent: 'Write isolated fixture result', sandbox_permissions: 'require_escalated', justification: 'Fixture runs outside the sandbox.' }) } }] } : requests === 2 ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-write', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'result.txt', content: 'host-tool-result' }) } }] } : { role: 'assistant', content: 'Created result.txt' };
     for (const chunk of [{ choices: [{ index: 0, delta, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: requests <= 2 ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }]) response.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture', ...chunk })}\n\n`);
     response.end('data: [DONE]\n\n');
   });
@@ -60,7 +61,7 @@ test('real Host shares approval decisions across devices and exposes immutable t
     await second.call('sessions.observe', { sessionId });
     await first.call('tasks.submit', { sessionId, submissionId: 'tools', content: 'Run the fixture command' });
     const pending = await until(() => second.call('approvals.list', { sessionId }), value => value.length === 1, 'approval requested').catch(async error => { console.error(JSON.stringify({ requests, state: await second.call('tasks.command', { sessionId, op: 'snapshot' }), events: (await second.call('sessions.page', { sessionId })).window.events.filter(event => event.type.startsWith('tool/')).map(event => ({ type: event.type, data: event.data })) })); throw error; });
-    assert.equal(pending[0].toolName, 'bash');
+    assert.equal(pending[0].toolName, shell);
     await first.call('approvals.decide', { sessionId, requestId: pending[0].requestId, kind: 'once' });
     await assert.rejects(second.call('approvals.decide', { sessionId, requestId: pending[0].requestId, kind: 'deny' }), /settled|unavailable/);
     await until(() => second.call('tasks.command', { sessionId, op: 'snapshot' }), value => value.snapshot.runs[0]?.state === 'completed', 'tool run completed');

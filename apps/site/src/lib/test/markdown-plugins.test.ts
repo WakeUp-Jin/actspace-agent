@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { satteri } from "@astrojs/markdown-satteri";
 import { describe, expect, it } from "vitest";
 import { spaceCjk, spaceHastTree } from "../markdown/cjk-spacing.mjs";
@@ -42,14 +43,14 @@ describe("prose structure plugins", () => {
   });
 
   it("spaces blog headings but leaves docs headings (and their anchor slugs) untouched", async () => {
-    const blog = await render("## Agent设计\n", new URL("file:///site/src/content/blog/a.md"));
+    const blog = await render("## Agent设计\n", pathToFileURL("src/content/blog/a.md"));
     expect(blog.code).toContain(">Agent 设计</h2>");
-    const docs = await render("## Agent设计\n", new URL("file:///site/src/content/docs/a.md"));
+    const docs = await render("## Agent设计\n", pathToFileURL("src/content/docs/a.md"));
     expect(docs.code).toContain(">Agent设计</h2>");
   });
 
   it("splits manual heading numbers but keeps heading text and slugs", async () => {
-    const { code, metadata } = await render("## 2、Agent设计\n\n## 产品理念\n", new URL("file:///site/src/content/docs/a.md"));
+    const { code, metadata } = await render("## 2、Agent设计\n\n## 产品理念\n", pathToFileURL("src/content/docs/a.md"));
     expect(code).toContain('<span class="hn">2<span class="hn-sep">、</span></span><span class="ht">Agent设计</span>');
     expect(metadata.headings.map((heading) => [heading.slug, heading.text])).toEqual([
       ["2agent设计", "2、Agent设计"],
@@ -58,7 +59,7 @@ describe("prose structure plugins", () => {
   });
 
   it("marks Chinese-numeral heading numbers so the blog can style them like digits", async () => {
-    const { code, metadata } = await render("## 一、发现\n\n### 1.1、定义\n", new URL("file:///site/src/content/blog/a.md"));
+    const { code, metadata } = await render("## 一、发现\n\n### 1.1、定义\n", pathToFileURL("src/content/blog/a.md"));
     expect(code).toContain('<span class="hn hn-cjk">一<span class="hn-sep">、</span></span><span class="ht">发现</span>');
     expect(code).toContain('<span class="hn">1.1<span class="hn-sep">、</span></span><span class="ht">定义</span>');
     expect(metadata.headings.map((heading) => heading.text)).toEqual(["一、发现", "1.1、定义"]);

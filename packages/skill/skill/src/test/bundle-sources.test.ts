@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { ContextTextBundle } from "@actspace/shared";
 import { ContextTextRegistry } from "../../../../context/context-texts/src/registry.js";
@@ -14,7 +15,7 @@ it("reads service snapshots without rescanning and follows registry generation w
   const texts = new ContextTextRegistry(), other = new ContextTextRegistry();
   const old = texts.registerBundles([bundle("old")]);
   const newer = texts.registerBundles([bundle("new")]);
-  expect(packageSkills(texts).get("review")).toMatchObject({ description: "new", path: "/new/context/skills/review/SKILL.md", source: "package:new" });
+  expect(packageSkills(texts).get("review")).toMatchObject({ description: "new", path: join("/new", "context/skills/review/SKILL.md"), source: "package:new" });
   expect(packageSkills(other).list()).toEqual([]);
   newer();
   expect(packageSkills(texts).get("review")?.description).toBe("old");
@@ -29,9 +30,9 @@ it("reads service snapshots without rescanning and follows registry generation w
 it("uses preview's active contributions and its optional artifact root", () => {
   const texts = new ContextTextRegistry();
   const candidate = bundle("draft");
-  expect(packageSkills(texts.preview([candidate])).get("review")?.path).toBe("/draft/context/skills/review/SKILL.md");
+  expect(packageSkills(texts.preview([candidate])).get("review")?.path).toBe(join("/draft", "context/skills/review/SKILL.md"));
   const { root: _root, ...withoutRoot } = candidate;
-  expect(packageSkills(texts.preview([withoutRoot])).get("review")?.path).toBe("context/skills/review/SKILL.md");
+  expect(packageSkills(texts.preview([withoutRoot])).get("review")?.path).toBe(join("context", "skills", "review", "SKILL.md"));
   texts.register({ id: "skills/review", text: "changed default", variables: [], resident: true, owner: { kind: "user-file", path: "/global/SKILL.md", exists: true } });
   expect(packageSkills(texts.preview([candidate])).list()).toEqual([]);
   expect(texts.snapshot().bundles).toEqual([]);

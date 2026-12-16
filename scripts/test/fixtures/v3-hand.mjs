@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fixture, until } from "./paired-services.mjs";
 
+const shell = process.platform === "win32" ? "pwsh" : "bash";
 const revision = async side => (await side.call("settings.getV4")).revision;
 async function sharing(side, pairingId, tools, calls = true) {
   const policy = { calls, tools, permissionCeiling: "default" };
@@ -46,7 +47,7 @@ async function team(t, tool = false) {
       assert.equal(pending.origin.serverName, input.server);
       assert.equal(pending.origin.tool, input.tool);
       assert.equal(pending.toolName, "remote_hand");
-      assert.equal(pending.handCommand, input.tool === "bash" ? input.args.command : undefined);
+      assert.equal(pending.handCommand, input.tool === shell ? input.args.command : undefined);
       assert.equal(pending.handIntent, options.expectedIntent);
       await options.approve(pending, side, sessionId);
     }
@@ -109,8 +110,11 @@ test("V3 hand: real forward and reverse model calls, pairing limit and reconnect
   const again = await invoke(owner, read("executor"));
   assert.equal(again.result.status, "completed");
   assert.deepEqual(again.definition, first.definition);
-  const slow = { action: "call", server: "executor", tool: "bash", args: {
-    command: "printf x >> runs; sleep 3; printf recovered", intent: "Count fixture executions token-abcdefgh",
+  const slow = { action: "call", server: "executor", tool: shell, args: {
+    command: shell === "pwsh"
+      ? "Add-Content -LiteralPath 'runs' -Value 'x' -NoNewline -Encoding ASCII; Start-Sleep -Seconds 3; Write-Output 'recovered'"
+      : "printf x >> runs; sleep 3; printf recovered",
+    intent: "Count fixture executions token-abcdefgh",
     sandbox_permissions: "require_escalated", justification: "Write an isolated fixture counter.",
   } };
   const counter = () => readFile(join(executor.workspace, "runs"), "utf8");

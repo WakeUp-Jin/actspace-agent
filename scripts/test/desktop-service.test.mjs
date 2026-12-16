@@ -16,24 +16,34 @@ import { HostClient } from "../../packages/client/client/dist/host/client.js";
 
 const cli = resolve(process.env.ACTSPACE_HOST_TEST_CLI ?? "apps/cli/dist/cli.js");
 const exec = promisify(execFile);
+const desktopChildren = new WeakMap();
 
 async function start(t, { root, mode, prepare, mock = true } = {}) {
-  const first = !root;
-  root ??= await realpath(await mkdtemp(join(tmpdir(), "actspace-desktop-child-")));
+  if (!root) {
+    root = await realpath(await mkdtemp(join(tmpdir(), "actspace-desktop-child-")));
+    // A test can restart this host more than once. A timed-out restart may
+    // still own SQLite files when the first after-hook tries to remove them.
+    const instances = [];
+    desktopChildren.set(t, instances);
+    t.after(async () => {
+      for (const { child, exited } of instances) {
+        if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL");
+        await exited;
+      }
+      await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    });
+  }
   const home = join(root, "data");
-  const env = { ...process.env, HOME: root, ACTSPACE_HOME: home, ACTSPACE_DESKTOP_DATA_DIR: join(root, "app") };
+  const env = { ...process.env, HOME: root, USERPROFILE: root, ACTSPACE_HOME: home, ACTSPACE_DESKTOP_DATA_DIR: join(root, "app") };
   if (prepare) { await mkdir(home, { recursive: true }); await prepare(home, env); }
+  t.signal.throwIfAborted();
   const execArgv = mode ? ["--import", new URL("./fixtures/service-startup.mjs", import.meta.url).href] : [];
   if (mode) env.ACTSPACE_TEST_STARTUP = mode;
   const child = fork(cli, ["host", "serve", "--desktop", "--replace", ...(mock ? ["--mock"] : []), "--config", join(home, "host.json")], { env, execArgv, silent: true });
   let logs = "";
   for (const pipe of [child.stdout, child.stderr]) pipe.on("data", bytes => { logs += bytes; });
   const exited = once(child, "exit");
-  t.after(async () => {
-    if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL");
-    await exited;
-    if (first) await rm(root, { recursive: true, force: true });
-  });
+  desktopChildren.get(t).push({ child, exited });
   const token = randomUUID();
   const message = once(child, "message").then(([value]) => value);
   child.send({ kind: "start", token });
@@ -87,6 +97,20 @@ test("disconnect after locking but before readiness", { timeout: 20000 }, async 
   await assert.rejects(stat(lock), { code: "ENOENT" });
 });
 
+test("teardown stops a pending restart before removing its shared directory", { timeout: 30000 }, async t => {
+  let pending;
+  await t.test("leave the second child inside boot", async run => {
+    const first = await start(run, { mode: "pause" });
+    assert.equal((await Promise.race([first.message, first.exited])).kind, "inside-boot");
+    first.child.disconnect();
+    await first.exited;
+    pending = await start(run, { root: first.root, mode: "pause" });
+    assert.equal((await Promise.race([pending.message, pending.exited])).kind, "inside-boot");
+  });
+  assert.ok(pending.child.exitCode !== null || pending.child.signalCode !== null);
+  await assert.rejects(stat(pending.root), { code: "ENOENT" });
+});
+
 test("the recovery inventory and CLI build version survive a failure importing the Runtime entry", { timeout: 20000 }, async t => {
   const service = await start(t, { mode: "runtime" });
   const client = await authenticated(t, service, "blocked");
@@ -97,7 +121,8 @@ test("the recovery inventory and CLI build version survive a failure importing t
   assert.doesNotMatch(service.logs(), /synthetic-private-marker/);
 });
 
-test("an import failure in Node tool ports still permits recovery and offline inspection", { timeout: 30000 }, async t => {
+// Three complete launches including a real Git bundle on the Windows filesystem.
+test("an import failure in Node tool ports still permits recovery and offline inspection", { timeout: process.platform === "win32" ? 90000 : 30000 }, async t => {
   const service = await start(t, { mode: "ports", prepare: async home => {
     const { ensureRepo, runGit } = await import("../../packages/harness-evolution/harness-repo/dist/index.js");
     const { repo } = await ensureRepo(home);
