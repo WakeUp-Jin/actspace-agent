@@ -107,9 +107,11 @@ export type CoreEventType = keyof CoreEventDataMap;
 export type CoreRequestIds = { readonly requestId: string; readonly turnId: string; readonly stepId: string };
 
 export type CoreInboxTarget = "next-step" | "next-turn";
-/** 后台任务通知的展示信息；模型只读 `content`。 */
+/** 后台任务通知的元数据，模型只读 `content`。 */
 export type CoreInboxNotice = {
   readonly taskId: string; readonly kind: string; readonly title: string; readonly status: string;
+  /** 任务自行中断，仍应唤醒模型。用户手动停止的通知只在下一步领取。 */
+  readonly wakeOnStop?: true;
   /** 子智能体来信：发信人在这条会话里第几个派出（从 1 数），来信卡片的头像按它取号。 */
   readonly ordinal?: number;
 };

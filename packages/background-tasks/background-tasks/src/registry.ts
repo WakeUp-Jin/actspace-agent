@@ -204,7 +204,10 @@ export class BackgroundTaskRegistry {
     let delivery: BackgroundTaskDelivery;
     if (entry.delivery === "stopped") delivery = "stopped";
     else {
-      await this.#enqueue(source.sessionId, renderTaskNotification(notified(source), terminal, await this.#texts(source.sessionId)), { taskId: source.taskId, kind: source.kind, title: source.description, status: terminal.status });
+      await this.#enqueue(source.sessionId, renderTaskNotification(notified(source), terminal, await this.#texts(source.sessionId)), {
+        taskId: source.taskId, kind: source.kind, title: source.description, status: terminal.status,
+        ...(terminal.status === "stopped" ? { wakeOnStop: true } : {}),
+      });
       entry.delivery = "enqueued";
       delivery = "notified";
     }
@@ -218,7 +221,7 @@ export class BackgroundTaskRegistry {
     return entry.source.output(options);
   }
 
-  async #enqueue(sessionId: string, text: string, notice: { readonly taskId: string; readonly kind: BackgroundTaskKind; readonly title: string; readonly status: string }) {
+  async #enqueue(sessionId: string, text: string, notice: { readonly taskId: string; readonly kind: BackgroundTaskKind; readonly title: string; readonly status: string; readonly wakeOnStop?: true }) {
     return new MainAgentInbox(await this.options.openSession(sessionId)).enqueue(text, { ...notice, kind: noticeKind(notice.kind) });
   }
   async #append(sessionId: string, data: CoreEventDataMap["background/task"]): Promise<void> {

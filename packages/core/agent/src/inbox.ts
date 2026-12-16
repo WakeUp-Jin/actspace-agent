@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { coreEvent, INBOX_WAKE_SOURCES, isInboxSource, type CoreInboxNotice, type CoreInboxTarget, type InboxSourceId, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { coreEvent, INBOX_WAKE_SOURCES, isInboxSource, shouldWakeForInbox, type CoreInboxNotice, type CoreInboxTarget, type InboxSourceId, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { SessionHandle } from "@actspace/session-persistence";
 
 export type InboxTarget = CoreInboxTarget;
@@ -7,7 +7,7 @@ export type InboxTarget = CoreInboxTarget;
 export type InboxSource = InboxSourceId;
 /** Who wrote an inbox item and, for `agent_message`, which agent sent it. */
 export type InboxEnqueueOptions = { readonly source?: Exclude<InboxSource, "steer">; readonly senderId?: string };
-/** Display metadata for a background task notification; the model reads only `content`. */
+/** Background task notification metadata; the model reads only `content`. */
 export type InboxNotice = CoreInboxNotice;
 export type InboxItem = { readonly messageId: string; readonly target: InboxTarget; readonly content: RuntimeJsonValue; readonly enqueuedSeq: number; readonly source?: InboxSource; readonly senderId?: string; readonly notice?: InboxNotice };
 
@@ -46,8 +46,8 @@ export class MainAgentInbox {
     if (!pending.size) return [];
     return this.session.journal.claimableInboxMessageIds("next-step").map(id => pending.get(id)!);
   }
-  /** Undelivered notifications and agent messages keep a finished turn going and can wake an idle Session. */
-  hasPendingNotifications(): boolean { return this.#available().some(item => isWakeSource(item.source)); }
+  /** User stops remain claimable without keeping the turn going or waking an idle Session. */
+  hasPendingNotifications(): boolean { return this.#available().some(item => shouldWakeForInbox(item.source, item.notice)); }
   /** `opensTurn` marks claims that are the first input of a Host wake turn. */
   async claim(options: { readonly opensTurn?: boolean } = {}): Promise<readonly InboxItem[]> {
     const items = this.#available();
@@ -73,6 +73,8 @@ function text(value: RuntimeJsonValue | undefined): string | null { return typeo
 function inboxNotice(value: RuntimeJsonValue | undefined): InboxNotice | undefined {
   const data = record(value ?? null), taskId = text(data.taskId), kind = text(data.kind), title = text(data.title), status = text(data.status);
   const ordinal = typeof data.ordinal === "number" && Number.isFinite(data.ordinal) ? data.ordinal : undefined;
-  return taskId === null || kind === null || title === null || status === null ? undefined : { taskId, kind, title, status, ...(ordinal === undefined ? {} : { ordinal }) };
+  return taskId === null || kind === null || title === null || status === null ? undefined : {
+    taskId, kind, title, status, ...(ordinal === undefined ? {} : { ordinal }), ...(data.wakeOnStop === true ? { wakeOnStop: true } : {}),
+  };
 }
 function isWakeSource(source: InboxSource | undefined): boolean { return source !== undefined && INBOX_WAKE_SOURCES.includes(source); }
