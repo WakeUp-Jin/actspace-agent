@@ -17,7 +17,8 @@ export async function validateRunReferences(ports: ReferenceValidationPorts, inp
   if (!files.value.length && !annotations.value.length) return { ok: true, fileReferences: [], responseAnnotations: [] };
   const snapshot = await ports.inspectSession(input.sessionId);
   if (files.value.length) {
-    if (snapshot.agentForm === "chat") return { ok: false, issue: { code: "file_references_not_allowed", kind: "file" } };
+    // 会话建立后可以切换模式。仅旧投影没有当前模式时才看创建时的形态。
+    if ((snapshot.agentMode ?? snapshot.agentForm) === "chat") return { ok: false, issue: { code: "file_references_not_allowed", kind: "file" } };
     if (!snapshot.workspaceRoot) return { ok: false, issue: { code: "file_not_found", kind: "file", index: 0, relativePath: files.value[0].relativePath } };
     for (const [index, reference] of files.value.entries()) {
       const resolved = await ports.resolveFile(snapshot.workspaceRoot, reference.relativePath);

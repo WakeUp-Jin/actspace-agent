@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 结构化文件引用按当前模式校验，只有缺少模式的旧记录才按创建形态判断。
 - 修复工程师轨迹可以编辑重发、改变模式、分叉的问题。打开只读轨迹后新建会话沿用用户项目。旧分叉保留历史和整理入口，限制向内部运行目录提交。
 - 固定 2ce9a573 完成两种 Linux 架构的随包评测 CLI 持久化与恢复，Windows 干净打包、重开及 Chat 附件复验通过。
 - Windows 上 Chat 显示附件已发出，模型却只收到文件引用。改为校验同一批上传后把 UTF-8 文本随消息交给模型，保留原始附件与图片引用，错误映射回本地草稿。Agent 和 Plan 沿用文件引用。
@@ -157,6 +158,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- 共享包文件引用验证与测试、会话模式说明和更新记录。
 - 桌面 App、运行目标、会话侧栏和输入区，Host 会话和写入入口，共享主目录识别及对应测试、设计说明和更新记录。
 - Windows 分发前功能验收清单和 Windows 10 功能验收表。
 - `packages/host/agent-host/src/{chat-attachments,uploads,server,plugins/tasks}.ts`、`packages/util/shared/src/host-protocol/index.ts`、`packages/client/client/src/host/client.ts`、`packages/context/context-engine/src/conversion.ts`、`apps/desktop/src/main/remote-hosts/submissions.ts`、对应测试与模式规范。
