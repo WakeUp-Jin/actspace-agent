@@ -7,12 +7,14 @@ import { ensureCloudArchive } from "../resources.js";
 
 it("Harbor 使用 HTTP 代理，模型连接只进入环境，容器回环地址重新定位", () => {
   const model = { model: "m", provider: "custom", api: "anthropic-messages" as const, baseUrl: "https://example.invalid", apiKey: "secret", authScheme: "bearer" as const, proxyUrl: "http://127.0.0.1:7897" };
-  const result = evaluationEnvironment({ http_proxy: "http://127.0.0.1:7897", all_proxy: "socks5://127.0.0.1:7897" }, model);
+  const result = evaluationEnvironment({ http_proxy: "http://127.0.0.1:7897", all_proxy: "socks5://127.0.0.1:7897" }, { current: model, candidate: model });
   expect(result.env.all_proxy).toBe("http://127.0.0.1:7897");
-  expect(result.env.LLM_AUTH_SCHEME).toBe("bearer");
-  expect(result.env.CUSTOM_API_KEY).toBe("secret");
-  expect(result.env.LLM_PROXY_URL).toBe("http://host.docker.internal:7897");
-  expect(evaluationEnvironment({}, { ...model, proxyUrl: "https://proxy.example:7897" }, "cloud").env.LLM_PROXY_URL).toBe("https://proxy.example:7897");
+  expect(result.env.ACTSPACE_EVAL_CURRENT_AUTH_SCHEME).toBe("bearer");
+  expect(result.env.ACTSPACE_EVAL_CURRENT_API_KEY).toBe("secret");
+  expect(result.env.ACTSPACE_EVAL_CURRENT_PROXY_URL).toBe("http://host.docker.internal:7897");
+  const external = { ...model, proxyUrl: "https://proxy.example:7897" };
+  const cloud = evaluationEnvironment({}, { current: external, candidate: external }, "cloud");
+  expect(cloud.env.ACTSPACE_EVAL_CURRENT_PROXY_URL).toBe(external.proxyUrl);
   expect(evaluationEnvironment({ all_proxy: "socks5://localhost:1" }).env.all_proxy).toBeUndefined();
 });
 
@@ -25,7 +27,7 @@ it.each(["localhost", "127.0.0.1", "127.8.9.10", "[::1]"])("云端只给宿主�
   expect(containerProxy).toBeUndefined();
   expect(env.ACTSPACE_CONTAINER_PROXY_URL).toBeUndefined();
   const explicit = { provider: "test", model: "m", api: "anthropic-messages" as const, apiKey: "key", baseUrl: "https://example.invalid", proxyUrl: url };
-  expect(() => evaluationEnvironment(source, explicit, "cloud")).toThrow("模型代理");
+  expect(() => evaluationEnvironment(source, { current: explicit, candidate: explicit }, "cloud")).toThrow("模型代理");
   expect(evaluationEnvironment({ http_proxy: "http://proxy.example:7897" }, undefined, "cloud").env.ACTSPACE_CONTAINER_PROXY_URL).toBe("http://proxy.example:7897");
 });
 

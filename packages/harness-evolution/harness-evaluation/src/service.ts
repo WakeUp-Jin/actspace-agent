@@ -14,8 +14,9 @@ import type {
 import { homePath, isLexicallyInside } from "@actspace/shared";
 import { prepareDockerEvaluation } from "./docker.js";
 import { checkEnvironment, evaluationEnvironment } from "./environment.js";
-import { abortable, abortError, runCommand } from "./process.js";
-import { redactCloudArtifacts } from "./redact.js";
+import { IncompatibleHarnessError, runHarbor } from "./harbor.js";
+import { abortable, abortError } from "./process.js";
+import { redactEvaluationArtifacts } from "./redact.js";
 import { type EvaluationResources, evaluationResources } from "./resources.js";
 import {
   BaselineMismatchError,
@@ -125,7 +126,6 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
       const resultDir = join(root, `${Date.now()}-${randomUUID().slice(0, 8)}`);
       const logPath = join(resultDir, "harbor.log");
       let secrets: string[] = [];
-      let cloudSecrets: string[] = [];
       let cleanupDocker: (() => Promise<void>) | undefined;
       const clean = (error: unknown) =>
         secrets.reduce(
@@ -179,9 +179,8 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         const model = await abortable(evaluationModel(options, request.agentId), controller.signal);
         if (!model?.apiKey || !model.model || !model.baseUrl)
           return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的评估模型连接" });
-        const connection = evaluationEnvironment(env, model, settings.place);
+        const connection = evaluationEnvironment(env, { current: model, candidate: model }, settings.place);
         secrets = connection.secrets;
-        if (settings.place === "cloud") cloudSecrets = secrets;
         const docker = await prepareDockerEvaluation({
           place: settings.place,
           env: connection.env,
@@ -250,7 +249,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           const configPath = join(resultDir, `${jobName}.json`);
           await writeJson(configPath, config);
           try {
-            const run = await runCommand("harbor", ["run", "-c", configPath], {
+            const run = await runHarbor(configPath, join(resultDir, jobName), {
               env: {
                 ...docker.env,
                 PYTHONPATH: [dirname(resources.adapter), env.PYTHONPATH].filter(Boolean).join(delimiter),
@@ -275,7 +274,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
                 agents: config.agents.filter((agent) => agent.kwargs.variant === retry.side),
                 tasks: [{ ...retry.trial.taskConfig, source: null }],
               });
-              const retried = await runCommand("harbor", ["run", "-c", retryPath], {
+              const retried = await runHarbor(retryPath, join(resultDir, retryName), {
                 env: {
                   ...docker.env,
                   PYTHONPATH: [dirname(resources.adapter), env.PYTHONPATH].filter(Boolean).join(delimiter),
@@ -312,7 +311,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           } catch (error) {
             if (controller.signal.aborted) throw error;
             await writeJson(join(resultDir, `${jobName}-error.json`), { message: clean(error), ...(error instanceof ComparisonUnavailableError && error.details !== undefined ? { details: error.details } : {}) });
-            if (error instanceof ComparisonUnavailableError) throw error;
+            if (error instanceof ComparisonUnavailableError || error instanceof IncompatibleHarnessError) throw error;
             if (error instanceof BaselineMismatchError) baseline = undefined;
             if (attempt === 1) throw error;
           }
@@ -320,6 +319,11 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         throw new Error("评估没有返回结果");
       } catch (error) {
         if (signal?.aborted || options.lifetime?.aborted) throw abortError();
+        if (!timedOut && error instanceof IncompatibleHarnessError) {
+          replayRuntime = undefined;
+          replaySkipReason = clean(error);
+          return await finish({ status: "not-evaluated", reason: "environment", message: replaySkipReason, logPath });
+        }
         const outcome: EvaluationOutcome = {
           status: "not-evaluated",
           reason: timedOut ? "timeout" : "error",
@@ -333,7 +337,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         options.lifetime?.removeEventListener("abort", abort);
         try {
           await cleanupDocker?.();
-          if (cloudSecrets.length) await redactCloudArtifacts(resultDir, cloudSecrets);
+          if (secrets.length) await redactEvaluationArtifacts(resultDir, secrets);
         } finally { active.delete(root); }
       }
     },

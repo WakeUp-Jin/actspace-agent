@@ -15,7 +15,21 @@ Host 中的环境检查和试跑都通过 `harness.evolution` 读取已提交的
 - `actspace_agent.py` 只负责安装 Node / rg / CLI、执行固定版本、回报 token。容器使用任务本身的工作目录和 `--sandbox-inherited --approve-all --permission-mode full-access`。`ask` 逐次自动批准，仅用于用完即弃的外层沙箱；普通 CLI 默认立即拒绝审批并退出 4。外来产物先通过 CLI 的 `--foreign-artifacts` 重新定位，再做正常的 `validateCandidate`；不绕过产物文件或目标共享模块的完整性校验。
 - 连接和 Key 只放子进程环境，不写任务配置。Harbor 使用 HTTP 代理；本机的回环代理在 Docker 容器中改为 `host.docker.internal`。云端容器不继承本机回环代理，宿主仍可用它下载题集。若模型连接单独指定了回环代理，云端评估会停止并提示更换地址。模型的输入 token 统计包含缓存命中。
 
-模型连接支持 OpenAI Completions / Responses 和 Anthropic。`ResolvedModelConnection.authScheme` 沿用桌面连接的 `x-api-key` / `bearer`，经 `LLM_AUTH_SCHEME` 交给 CLI；Bearer 只发送 `Authorization`，不再因鉴权方式返回「未评估」。
+### 模型连接
+
+连接编号用于 Host 查询和基线匹配。编号里的冒号、点、空格和中文都会保留。Harbor 进程按版本接收两组变量，前缀为 `ACTSPACE_EVAL_CURRENT_` 和 `ACTSPACE_EVAL_CANDIDATE_`。本机 Docker、云端 Modal、单题重试和本机回放都用这套约定。适配器按任务的 `variant` 只向容器转发对应版本的连接，固定设置 `LLM_PROVIDER=actspace_eval`。
+
+| Harbor 变量后缀 | 容器变量 |
+| --- | --- |
+| `API` | `LLM_API` |
+| `BASE_URL` | `ACTSPACE_EVAL_BASE_URL` |
+| `API_KEY` | `ACTSPACE_EVAL_API_KEY` |
+| `AUTH_SCHEME`（可选） | `LLM_AUTH_SCHEME` |
+| `PROXY_URL`（可选） | `LLM_PROXY_URL` |
+
+评估按同一模型对比两版。回放优先使用原会话模型，重新设置两组变量，包括清除已不用的鉴权方式和代理。模型协议支持 OpenAI Completions / Responses 和 Anthropic，鉴权方式沿用桌面连接的 `x-api-key` 或 `bearer`。
+
+主进程在写日志和报告前隐藏模型密钥。Harbor 自写的文件可能短暂含原文。本机和云端评估结束前会递归清理本次任务目录，包括回放、重试、报错、取消和超时产生的文件。清理失败时不保留本次输出。
 
 ### 云端准备
 
@@ -28,7 +42,7 @@ uv tool install --upgrade 'harbor[modal]'
 uv tool install --upgrade 'harbor[modal]' --with 'modal[proxy]'
 ```
 
-登录信息可以放在 `~/.modal.toml`，也可以同时设置 `MODAL_TOKEN_ID` 和 `MODAL_TOKEN_SECRET`。环境检查只看文件是否存在或两个变量是否齐全，不验证账号。主进程写日志时隐藏两个变量的值。Harbor 自写的文件可能短暂含原文。云端评估结束前会递归清理本次任务目录，覆盖重试、报错、取消和超时。清理失败时不保留本次输出。
+登录信息可以放在 `~/.modal.toml`，也可以同时设置 `MODAL_TOKEN_ID` 和 `MODAL_TOKEN_SECRET`。环境检查只看文件是否存在或两个变量是否齐全，不验证账号。日志和任务目录也会清理这两个变量的值。
 
 Modal 需要 `linux-x64/actspace-agent.tar.gz`。缺包时，Linux 开发版调用仓库打包脚本生成。无法生成时，环境检查在 Harbor 一项说明缺少什么。其他系统需提前准备好 Linux 包，见下文「打包与验证」。
 
@@ -43,7 +57,9 @@ Modal 需要 `linux-x64/actspace-agent.tar.gz`。缺包时，Linux 开发版调�
 | Agent，记 0 分 | `AgentTimeoutError`、运行阶段的 `NonZeroAgentExitCodeError`、`OutputTokenExceededError`、`ContextWindowExceededError`、`ContextLengthExceededError`、`OutputLengthExceededError`、`AgentSafetyRefusalError`、`ContentPolicyViolationError`、`UnsupportedModelParametersError`。不重试，逐题报告保留异常类型。 |
 | 环境，单题重试一次 | `AgentSetupTimeoutError`、`EnvironmentStartTimeoutError`、`SandboxBuildFailedError`、`HealthcheckError`、`MemoryLimitExceededError` / `SandboxLikelyOutOfMemoryError`（整个环境的内存监测）、容器/Docker 异常、安装阶段的非零退出（含依赖 404）、`VerifierTimeoutError`、`AddTestsDirError`、`VerifierOutputParseError`、`DownloadVerifierDirError`、`RewardFileNotFoundError` / `RewardFileEmptyError`。 |
 | 环境，单题重试一次 | 模型服务/网络/凭据不可用：`ApiError`、`ApiRateLimitError`、`ApiUsageLimitError`、`ApiInternalServerError`、`ApiOverloadedError`、`ApiConnectionClosedError`、`ApiResponseStalledError`、`UnknownApiError`、`ApiProviderResourceNotFoundError`、`AgentAuthenticationError`、`ModelNotFoundError`、`AgentVersionTooOldError`、`NetworkConnectionError`。 |
-| 环境，单题重试一次 | 未识别异常、Harbor `RuntimeError`、无法读取逐题 `result.json`（本包标记 `ResultFileReadError`）、外来产物缺共享模块或选择不兼容。判分日志明确出现 QEMU 崩溃、架构错误或依赖下载 404 时标记 `VerifierEnvironmentError`，防止 Harbor 把环境失败写成零分。缺少逐题配置或整次结果无法读取时改为重试 Harbor 整次。 |
+| 环境，单题重试一次 | 未识别异常、Harbor `RuntimeError`、无法读取逐题 `result.json`（本包标记 `ResultFileReadError`）。判分日志明确出现 QEMU 崩溃、架构错误或依赖下载 404 时标记 `VerifierEnvironmentError`，防止 Harbor 把环境失败写成零分。缺少逐题配置或整次结果无法读取时改为重试 Harbor 整次。 |
+
+Harbor 运行期间检查每道题的 `agent/stderr.log`。出现 `HARNESS_SELECTION_INVALID` 或「外来产物重新定位失败」时立即停止本次评估，结果为「未评估」。已完成的题不参与比较，不写基线，不再重试或回放。Linux 命令行包与当前 Harness 不兼容时，在 Linux 上运行 `pnpm package:agent-cli --linux-portable` 重新打包，开发版产物目录为 `artifacts/agent-cli-managed/linux-{arm64,x64}/`。
 
 CLI 会把模型连接错误统一包装成 `NonZeroAgentExitCodeError`。若 `agent/result.json` 的 `error.code` 明确为 `authentication`、`permission`、`quota`、`rate-limit`、`provider`、`proxy`、`network`、`timeout`、`malformed-stream`，仍归环境并重试；这是 `llm-service/src/failure.ts` 的连接错误分类。`context-overflow`、`invalid-request` 和未知非零退出保留为 Agent 零分，不根据模型文本或工具输出猜测。
 
@@ -75,6 +91,6 @@ Harbor 进程本身失败时重试整次一次，仍失败返回「未评估」�
 
 每个会话独立 job，当前/候选各一次，`verifier.disable=true`，不要求奖励文件。优先按原会话的首个请求模型查连接；找不到或连接查询失败则使用评估默认模型，记录 `originalModel`、`model` 和 `modelFallback`。CLI 环境模式只认识当前配置的模型；配置型 Host 和桌面端能查可用模型目录。
 
-轨迹去掉请求快照与流片段，按 `session-journal` 的纯 `foldTranscript` 折叠（`session-transcript` 保留兼容重导出），工具调用压成一行，每条轨迹限制 16000 字符并保留头尾。`llm.service` 的 utility 路由发一次无 sessionId 的辅助请求，使用已登记的 `prompt/replay-judge`，匿名甲乙并随机顺序，记录顺序和判定理由。判定失败显示未知，回放及判定均不改变原 Harbor 评估结论。
+轨迹去掉请求快照与流片段，按 `session-journal` 的纯 `foldTranscript` 折叠（`session-transcript` 保留兼容重导出），工具调用压成一行，每条轨迹限制 16000 字符并保留头尾。`llm.service` 的 utility 路由发一次无 sessionId 的辅助请求，使用已登记的 `prompt/replay-judge`，匿名甲乙并随机顺序，记录顺序和判定理由。判定失败显示未知，回放及判定均不改变原 Harbor 评估结论。回放时遇到同样的选择不兼容错误，停止当前运行并跳过后续会话。
 
 回放结果在原报告的 `replay` 字段，以及 `replay/report.json`。每个 `replay/session-N/` 内有题目、`job.json`、`harbor.log`、`run/<trial>/agent/{trace.jsonl,final-response.md,result.json}` 和 `judge.json`；结果附两版原始轨迹与 trial 路径。`session.storage` 是可选 Host 服务，不进入 Harness 共享服务；缺失时明确跳过回放。

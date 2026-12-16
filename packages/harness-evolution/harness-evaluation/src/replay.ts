@@ -3,7 +3,8 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import type { LlmServiceContract } from "@actspace/llm-service";
 import type { ContextTextGetter, EvaluationReplay, EvaluationReplaySession, HarnessEvaluationRequest, ModelConnectionPort, ResolvedModelConnection } from "@actspace/shared";
 import { evaluationEnvironment } from "./environment.js";
-import { abortable, runCommand } from "./process.js";
+import { IncompatibleHarnessError, runHarbor } from "./harbor.js";
+import { abortable } from "./process.js";
 import { compressReplayTrace, judgeReplay, type ReplaySide, type ReplayJudgeOrder } from "./replay-judge.js";
 import { copyReplayWorkspace, object, readReplaySession, ReplaySkipped, snapshotReplayUserContext, type ReplaySession, type ReplayStorage } from "./replay-session.js";
 import type { EvaluationResources } from "./resources.js";
@@ -64,7 +65,9 @@ export async function runReplay(input: {
   await mkdir(root, { recursive: true });
   let context: string | undefined;
   const sessions: EvaluationReplaySession[] = [];
-  for (const [index, sessionId] of [...new Set(request.replay)].slice(0, 3).entries()) {
+  const ids = [...new Set(request.replay)].slice(0, 3);
+  let incompatible: string | undefined;
+  for (const [index, sessionId] of ids.entries()) {
     if (signal.aborted) { sessions.push({ sessionId, status: "skipped", reason: "未回放：评估已取消或超时" }); continue; }
     let details: Partial<EvaluationReplaySession> = {};
     const directory = join(root, `session-${index + 1}`);
@@ -77,7 +80,7 @@ export async function runReplay(input: {
       const model = resolved?.apiKey && resolved.baseUrl && resolved.model ? resolved : runtime.defaultModel;
       details = { ...details, model: model.model, modelFallback: model !== resolved };
       context ??= await snapshotReplayUserContext(options.dataRoot, join(root, "user-context"), signal, options.userHome);
-      const connection = evaluationEnvironment(runtime.env, model, "local");
+      const connection = evaluationEnvironment(runtime.env, { current: model, candidate: model }, "local");
       runtime.addSecrets(connection.secrets);
       const config = {
         job_name: "run", jobs_dir: directory, n_attempts: 1, n_concurrent_trials: 1,
@@ -88,7 +91,7 @@ export async function runReplay(input: {
       };
       const configPath = join(directory, "job.json");
       await writeJson(configPath, config);
-      const run = await runCommand("harbor", ["run", "-c", configPath], { env: { ...connection.env, PYTHONPATH: [dirname(runtime.resources.adapter), runtime.env.PYTHONPATH].filter(Boolean).join(delimiter) }, signal, logPath: join(directory, "harbor.log"), secrets: connection.secrets });
+      const run = await runHarbor(configPath, join(directory, config.job_name), { env: { ...connection.env, PYTHONPATH: [dirname(runtime.resources.adapter), runtime.env.PYTHONPATH].filter(Boolean).join(delimiter) }, signal, logPath: join(directory, "harbor.log"), secrets: connection.secrets });
       if (run.code !== 0) throw new Error(`回放 Harbor 退出码 ${run.code}`);
       const trials = await readReplayTrials(join(directory, "run"));
       details = { ...details, tracePaths: { current: trials.current.tracePath, candidate: trials.candidate.tracePath }, trialDirs: { current: trials.current.trialDir, candidate: trials.candidate.trialDir } };
@@ -105,9 +108,16 @@ export async function runReplay(input: {
       sessions.push(completed);
     } catch (error) {
       sessions.push({ ...details, sessionId, status: error instanceof ReplaySkipped || signal.aborted ? "skipped" : "error", reason: clean(error) });
+      if (error instanceof IncompatibleHarnessError) {
+        incompatible = clean(error);
+        for (const id of ids.slice(index + 1)) sessions.push({ sessionId: id, status: "skipped", reason: incompatible });
+        break;
+      }
     }
   }
-  const result: EvaluationReplay = { status: sessions.some(session => session.status === "ran") ? "ran" : sessions.some(session => session.status === "error") ? "error" : "skipped", sessions };
+  const result: EvaluationReplay = incompatible
+    ? { status: "error", reason: incompatible, sessions }
+    : { status: sessions.some(session => session.status === "ran") ? "ran" : sessions.some(session => session.status === "error") ? "error" : "skipped", sessions };
   await writeJson(join(root, "report.json"), result);
   return result;
 }

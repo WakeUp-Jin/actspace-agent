@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -28,10 +30,17 @@ const fs = require('node:fs'); const path = require('node:path');
 if (process.argv.includes('--version')) { console.log('harbor 0.20.0'); process.exit(0); }
 const config = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('-c') + 1], 'utf8'));
 fs.appendFileSync(process.env.FIXTURE_CALLS, JSON.stringify(config) + '\\n');
+const apiKey = process.env.ACTSPACE_EVAL_CANDIDATE_API_KEY;
+if (process.env.FIXTURE_ADAPTER) {
+ const check = require('node:child_process').spawnSync(process.env.FIXTURE_PYTHON,
+   ['-I', '-B', process.env.FIXTURE_ADAPTER, process.argv[process.argv.indexOf('-c') + 1]], {stdio:'inherit'});
+ if (check.status !== 0) process.exit(2);
+ console.log(apiKey);
+}
 if (config.environment.type === 'modal') console.log(process.env.MODAL_TOKEN_ID, process.env.MODAL_TOKEN_SECRET);
 if (process.env.FIXTURE_OUTPUT) {
  const dir = path.join(config.jobs_dir, config.job_name);
- const values = [process.env.MODAL_TOKEN_ID, process.env.MODAL_TOKEN_SECRET];
+ const values = [process.env.MODAL_TOKEN_ID, process.env.MODAL_TOKEN_SECRET, apiKey];
  if (!values.every(Boolean)) process.exit(2);
  fs.mkdirSync(path.join(dir, 'raw'), {recursive:true});
  fs.writeFileSync(path.join(dir,'job.log'), values.join(' '));
@@ -39,8 +48,17 @@ if (process.env.FIXTURE_OUTPUT) {
  fs.writeFileSync(path.join(process.env.HOME,'ready'), 'ready');
 }
 if (process.env.FIXTURE_MODE === 'timeout') { setInterval(() => {}, 1000); return; }
-if (process.env.FIXTURE_MODE === 'fail' || (process.env.FIXTURE_MODE === 'fail-first' && config.job_name === 'attempt-1')) { console.log(process.env.FIXTURE_API_KEY); process.exit(1); }
+if (process.env.FIXTURE_MODE === 'fail' || (process.env.FIXTURE_MODE === 'fail-first' && config.job_name === 'attempt-1')) { console.log(apiKey); process.exit(1); }
 const dir = path.join(config.jobs_dir, config.job_name); fs.mkdirSync(dir, {recursive:true});
+const invalid = process.env.FIXTURE_INVALID;
+if (invalid === 'first' || (invalid === 'replay' && config.verifier.disable) || (invalid === 'retry' && config.tasks)) {
+ const logs = path.join(dir, 'first-trial', 'agent');
+ fs.mkdirSync(logs, {recursive:true});
+ process.on('SIGINT', () => { fs.writeFileSync(path.join(dir, 'interrupted'), 'yes'); process.exit(130); });
+ fs.writeFileSync(path.join(logs, 'stderr.log'), '[HARNESS_SELECTION_INVALID] Pinned Harness cannot mount: HarnessControlError: Candidate expands Host shared services');
+ setTimeout(() => { fs.writeFileSync(path.join(dir, 'next-trial'), 'unexpected'); process.exit(3); }, 1500);
+ return;
+}
 if (config.verifier.disable) {
  if (process.env.FIXTURE_MODE === 'replay-fail') process.exit(1);
  for (const agent of config.agents) {
@@ -58,7 +76,12 @@ for (const agent of config.agents) for (let r = 0; r < config.n_attempts; r++) f
  if (process.env.FIXTURE_MODE === 'cli-proxy' && config.job_name === 'attempt-1' && i === 0 && agent.kwargs.variant === 'candidate') { fs.mkdirSync(path.join(dir,name,'agent')); fs.writeFileSync(path.join(dir,name,'agent/result.json'),JSON.stringify({error:{code:'proxy'}})); }
  if (process.env.FIXTURE_MODE === 'verifier-env' && i === 0) { fs.mkdirSync(path.join(dir,name,'verifier')); fs.writeFileSync(path.join(dir,name,'verifier/test-stdout.txt'),'qemu: uncaught target signal 11 (Segmentation fault) - core dumped'); }
  if (process.env.FIXTURE_MODE === 'missing-result' && config.job_name === 'attempt-1' && i === 0) { fs.writeFileSync(path.join(dir,name,'config.json'),JSON.stringify({agent,task:{path:'task-'+i,source:'sample'}})); count++; continue; }
- fs.writeFileSync(path.join(dir, name, 'result.json'), JSON.stringify({task_name: 'task-' + i, task_checksum: (process.env.FIXTURE_CHECKSUM || 'checksum-') + i, source:'sample', config:{agent,task:{path:"task-"+i,source:"sample"}}, agent_result:{n_input_tokens:10,n_output_tokens:2}, verifier_result:{rewards:{reward:agent.kwargs.variant === 'candidate' && process.env.FIXTURE_MODE === 'worse' ? 0 : 1}}, exception_info:process.env.FIXTURE_MODE === 'cli-proxy' && config.job_name === 'attempt-1' && i === 0 && agent.kwargs.variant === 'candidate' ? {exception_type:'NonZeroAgentExitCodeError'} : process.env.FIXTURE_MODE === 'exception' ? {exception_type:'ContainerError'} : process.env.FIXTURE_MODE === 'agent-fail' && agent.kwargs.variant === 'candidate' ? {exception_type:'AgentTimeoutError',exception_message:process.env.FIXTURE_API_KEY} : process.env.FIXTURE_MODE === 'one-env' && agent.kwargs.variant === 'candidate' && i === 0 ? {exception_type:'EnvironmentStartTimeoutError'} : process.env.FIXTURE_MODE === 'both-env' && i === 0 ? {exception_type:'SandboxBuildFailedError'} : null, started_at:'2026-12-01T00:00:00Z',finished_at:'2026-12-01T00:00:01Z'})); count++;
+ fs.writeFileSync(path.join(dir, name, 'result.json'), JSON.stringify({task_name: 'task-' + i, task_checksum: (process.env.FIXTURE_CHECKSUM || 'checksum-') + i, source:'sample', config:{agent,task:{path:"task-"+i,source:"sample"}}, agent_result:{n_input_tokens:10,n_output_tokens:2}, verifier_result:{rewards:{reward:agent.kwargs.variant === 'candidate' && process.env.FIXTURE_MODE === 'worse' ? 0 : 1}}, exception_info:process.env.FIXTURE_MODE === 'cli-proxy' && config.job_name === 'attempt-1' && i === 0 && agent.kwargs.variant === 'candidate' ? {exception_type:'NonZeroAgentExitCodeError'} : process.env.FIXTURE_MODE === 'exception' ? {exception_type:'ContainerError'} : process.env.FIXTURE_MODE === 'agent-fail' && agent.kwargs.variant === 'candidate' ? {exception_type:'AgentTimeoutError',exception_message:apiKey} : process.env.FIXTURE_MODE === 'one-env' && agent.kwargs.variant === 'candidate' && i === 0 ? {exception_type:'EnvironmentStartTimeoutError'} : process.env.FIXTURE_MODE === 'both-env' && i === 0 ? {exception_type:'SandboxBuildFailedError'} : null, started_at:'2026-12-01T00:00:00Z',finished_at:'2026-12-01T00:00:01Z'})); count++;
+}
+if (invalid === 'relocation') {
+ const logs = path.join(dir, 'candidate02', 'agent');
+ fs.mkdirSync(logs, {recursive:true});
+ fs.writeFileSync(path.join(logs, 'stderr.log'), '外来产物重新定位失败：缺少共享模块');
 }
 fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({finished_at:'done',n_total_trials:count,stats:{n_completed_trials:count,n_errored_trials:0,n_pending_trials:0,n_running_trials:0,n_cancelled_trials:0}}));
 `;
@@ -72,7 +95,69 @@ fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({finished_at:'don
   return { root, env, resources, service, calls: async () => (await readFile(calls, "utf8")).trim().split("\n").map(line => JSON.parse(line)) };
 }
 
+async function expectNoSecrets(root: string, markers: string[]) {
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = join(entry.parentPath, entry.name);
+    const data = await readFile(file);
+    for (const value of markers) expect(data.includes(value), file).toBe(false);
+  }
+}
+
+const python = spawnSync("python3", ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" });
+function checkAdapter(env: NodeJS.ProcessEnv) {
+  env.FIXTURE_PYTHON = python.stdout.trim();
+  env.FIXTURE_ADAPTER = fileURLToPath(new URL("./adapter-probe.py", import.meta.url));
+}
+
+const incompatible = "Linux 命令行包与当前 Harness 不兼容，需在 Linux 上运行 pnpm package:agent-cli --linux-portable 重新打包（开发版产物目录 artifacts/agent-cli-managed/linux-{arm64,x64}/）。";
+
 describe("Harbor 评估", () => {
+  it.each(["first", "retry", "relocation"])("选择不兼容立即停止评估 %s，不比较、不写基线、不回放", async invalid => {
+    const f = await replayFixture(invalid === "retry" ? "cli-proxy" : "passed");
+    f.env.FIXTURE_INVALID = invalid;
+    const result = await f.service.evaluate({ ...request, replay: ["s"] });
+    expect(result).toMatchObject({ status: "not-evaluated", reason: "environment", message: incompatible, replay: { status: "skipped" } });
+    const jobs = await f.calls();
+    expect(jobs.map(job => job.job_name)).toEqual(invalid === "retry" ? ["attempt-1", "attempt-1-task-1"] : ["attempt-1"]);
+    const last = jobs.at(-1);
+    if (invalid !== "relocation") {
+      const files = await readdir(join(last.jobs_dir, last.job_name));
+      expect(files).toContain("interrupted");
+      expect(files).not.toContain("next-trial");
+    }
+    expect(await readdir(last.jobs_dir)).not.toContain("attempt-1-trials.json");
+    expect(await readdir(dirname(last.jobs_dir))).not.toContain("candidate.json");
+    expect(await readdir(join(f.root, "harness/evolution"))).not.toContain("baselines");
+    expect(JSON.parse(await readFile(join(last.jobs_dir, "report.json"), "utf8"))).toEqual(result);
+  }, 12000);
+
+  it.skipIf(python.status !== 0).each(["deepseek:default", "openrouter:default", "cheaprouter.cc", "AiAPI", "CheapRouter 中转-Gemini"])(
+    "连接编号 %s 在两版及候选单题重试中只经环境传递密钥", async provider => {
+      const f = await fixture("cli-proxy");
+      checkAdapter(f.env);
+      const cloud = provider === "openrouter:default";
+      if (cloud) {
+        const defaults = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
+        await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, place: "cloud", cloudConfirmed: true, trialsPerTask: 1 } });
+        await mkdir(join(f.root, "linux-x64"));
+        await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
+        Object.assign(f.env, { MODAL_TOKEN_ID: "test-modal-id", MODAL_TOKEN_SECRET: "test-modal-secret" });
+      }
+      const service = createHarnessEvaluation({ dataRoot: f.root, env: f.env, resources: f.resources,
+        modelConnection: { resolveDefaultModel: async () => ({ ...model, provider }) } });
+      const result = await service.evaluate(request);
+      expect(result).toMatchObject({ status: "passed" });
+      const calls = await f.calls();
+      expect(calls).toMatchObject([
+        { environment: { type: cloud ? "modal" : "docker" }, agents: [{ kwargs: { variant: "current" } }, { kwargs: { variant: "candidate" } }] },
+        { job_name: "attempt-1-task-1", agents: [{ kwargs: { variant: "candidate" } }] },
+      ]);
+      expect(JSON.stringify({ calls, result })).not.toContain(model.apiKey);
+      expect(await readFile(join(calls[0].jobs_dir, "harbor.log"), "utf8")).toContain("[已隐藏]");
+      await expectNoSecrets(join(f.root, "harness/evolution"), [model.apiKey]);
+    },
+  );
   it("保存报告、复用当前基线，并在批准后提升候选基线", async () => {
     const f = await fixture();
     const first = await f.service.evaluate(request);
@@ -243,6 +328,7 @@ describe("Harbor 评估", () => {
     const [run] = await readdir(results);
     expect(await readFile(join(results, run!, "attempt-1-trials.json"), "utf8")).not.toContain(model.apiKey);
     expect(await readFile(join(results, run!, "report.json"), "utf8")).not.toContain(model.apiKey);
+    await expectNoSecrets(results, [model.apiKey]);
   });
   it("两边同题环境异常各重试一次后剔除，剩余题决定 N", async () => {
     const f = await fixture("both-env");
@@ -332,7 +418,7 @@ describe("Harbor 评估", () => {
     await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, place: "cloud", cloudConfirmed: true, trialsPerTask: 1 } });
     await mkdir(join(f.root, "linux-x64"));
     await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
-    const markers = ["test-modal-id-41", "test-modal-secret-52"];
+    const markers = ["test-modal-id-41", "test-modal-secret-52", model.apiKey];
     Object.assign(f.env, { MODAL_TOKEN_ID: markers[0], MODAL_TOKEN_SECRET: markers[1], FIXTURE_OUTPUT: "yes" });
     const controller = new AbortController();
     const run = f.service.evaluate(request, controller.signal);
@@ -355,13 +441,7 @@ describe("Harbor 评估", () => {
       expect(log.subarray(0, 3)).toEqual(Buffer.from([0, 255, 1]));
       expect(log.toString().endsWith("end")).toBe(true);
     }
-    const root = join(f.root, "harness/evolution");
-    for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      const file = join(entry.parentPath, entry.name);
-      const data = await readFile(file);
-      for (const value of markers) expect(data.includes(value), file).toBe(false);
-    }
+    await expectNoSecrets(join(f.root, "harness/evolution"), markers);
   }, 10000);
   it("接受 ~/.modal.toml，Harbor 缺附加包或只有 arm64 包时说明缺项", async () => {
     const f = await fixture("no-modal");
@@ -409,6 +489,31 @@ it("评估之后每个会话独立运行两版，回退模型、无分数结果�
   const report = JSON.parse(await readFile(join(dirname(calls[1].jobs_dir), "report.json"), "utf8"));
   expect(report.sessions[0].tracePaths).toHaveProperty("candidate");
 });
+it.skipIf(python.status !== 0)("回放换连接后两版都只收到原会话的密钥", async () => {
+  const f = await replayFixture();
+  checkAdapter(f.env);
+  const original = { ...model, model: "original", provider: "中转:replay", apiKey: "replay-only-key" };
+  f.lookup.mockResolvedValue(original);
+  const result = await f.service.evaluate({ ...request, replay: ["s"] });
+  expect(result).toMatchObject({ status: "passed", replay: { status: "ran", sessions: [{ model: "original", modelFallback: false }] } });
+  await expectNoSecrets(join(f.root, "harness/evolution"), [model.apiKey, original.apiKey]);
+});
+it("选择不兼容立即停止回放，保留主评估结论并跳过后续会话", async () => {
+  const f = await replayFixture();
+  f.env.FIXTURE_INVALID = "replay";
+  const result = await f.service.evaluate({ ...request, replay: ["s1", "s2", "s3"] });
+  expect(result).toMatchObject({ status: "passed", replay: { status: "error", reason: incompatible, sessions: [
+    { sessionId: "s1", status: "error", reason: incompatible },
+    { sessionId: "s2", status: "skipped", reason: incompatible },
+    { sessionId: "s3", status: "skipped", reason: incompatible },
+  ] } });
+  const jobs = await f.calls();
+  expect(jobs.map(job => job.job_name)).toEqual(["attempt-1", "run"]);
+  expect(await readdir(join(jobs[1].jobs_dir, "run"))).toContain("interrupted");
+  expect(f.lookup).toHaveBeenCalledOnce();
+  expect(JSON.parse(await readFile(join(dirname(jobs[1].jobs_dir), "report.json"), "utf8"))).toEqual(result.replay);
+}, 10000);
+
 it("原模型连接可用就使用它；回放进程失败不改变评估结论", async () => {
   const f = await replayFixture("replay-fail");
   f.lookup.mockResolvedValue({ ...model, model: "original" });

@@ -22,8 +22,8 @@ async function* masked(path: string, values: Buffer[]) {
   yield tail;
 }
 
-/** 只处理本次新建的云端任务目录。子进程退出后执行，即使取消也必须等到清理结束。 */
-export async function redactCloudArtifacts(root: string, secrets: readonly string[]) {
+/** 只处理本次新建的任务目录。子进程退出后执行，即使取消也必须等到清理结束。 */
+export async function redactEvaluationArtifacts(root: string, secrets: readonly string[]) {
   const values = secrets.filter(Boolean).map(value => Buffer.from(value)).sort((a, b) => b.length - a.length);
   if (!values.length) return;
   async function visit(directory: string) {
@@ -45,6 +45,6 @@ export async function redactCloudArtifacts(root: string, secrets: readonly strin
   } catch {
     // 不保留无法完成脱敏的本次输出。
     await rm(root, { recursive: true, force: true });
-    throw new Error("云端评估产物脱敏失败，本次输出未保留。");
+    throw new Error("评估产物脱敏失败，本次输出未保留。");
   }
 }

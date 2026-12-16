@@ -58,7 +58,7 @@ export async function checkEnvironment(place: EvaluationPlace, source: NodeJS.Pr
 }
 
 /** Harbor 的 HTTP 客户端不自带 SOCKS；容器里的回环代理要指向 Docker Host。 */
-export function evaluationEnvironment(source: NodeJS.ProcessEnv, model?: ResolvedModelConnection, place: EvaluationPlace = "local"): { env: NodeJS.ProcessEnv; containerProxy?: string; secrets: string[] } {
+export function evaluationEnvironment(source: NodeJS.ProcessEnv, models?: Record<"current" | "candidate", ResolvedModelConnection>, place: EvaluationPlace = "local"): { env: NodeJS.ProcessEnv; containerProxy?: string; secrets: string[] } {
   const env = { ...source };
   const http = [source.https_proxy, source.HTTPS_PROXY, source.http_proxy, source.HTTP_PROXY, source.all_proxy, source.ALL_PROXY].find(url => url && /^https?:/i.test(url));
   for (const name of ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]) { if (http) env[name] = http; else delete env[name]; }
@@ -73,21 +73,24 @@ export function evaluationEnvironment(source: NodeJS.ProcessEnv, model?: Resolve
   const containerProxy = http ? containerUrl(http) : undefined;
   if (containerProxy) env.ACTSPACE_CONTAINER_PROXY_URL = containerProxy;
   else delete env.ACTSPACE_CONTAINER_PROXY_URL;
-  if (model) {
-    const provider = model.provider.toUpperCase();
-    if (!/^[A-Z0-9_-]+$/.test(provider)) throw new Error("模型供应商标识无法用于环境变量");
-    Object.assign(env, { LLM_PROVIDER: model.provider, LLM_API: model.api, [`${provider}_BASE_URL`]: model.baseUrl, [`${provider}_API_KEY`]: model.apiKey });
-    if (model.authScheme) env.LLM_AUTH_SCHEME = model.authScheme; else delete env.LLM_AUTH_SCHEME;
-    if (model.proxyUrl) {
-      const proxy = containerUrl(model.proxyUrl);
-      if (!proxy) throw new Error("云端无法访问本机的模型代理，请改用云端可访问的地址或关闭模型代理。");
-      env.LLM_PROXY_URL = proxy;
-    } else delete env.LLM_PROXY_URL;
+  // Harbor 在同一个进程里调度两版。连接编号只用于 Host 查表和基线，变量名只取决于版本。
+  const secrets = new Set([source.MODAL_TOKEN_ID, source.MODAL_TOKEN_SECRET].filter((value): value is string => !!value));
+  for (const variant of ["current", "candidate"] as const) {
+    const prefix = `ACTSPACE_EVAL_${variant.toUpperCase()}_`;
+    const model = models?.[variant];
+    const proxy = model?.proxyUrl ? containerUrl(model.proxyUrl) : undefined;
+    if (model?.proxyUrl && !proxy) throw new Error("云端无法访问本机的模型代理，请改用云端可访问的地址或关闭模型代理。");
+    if (model?.apiKey) secrets.add(model.apiKey);
+    // 回放复用 Docker 环境，必须清除上一条连接的可选字段。
+    const fields = { API: model?.api, BASE_URL: model?.baseUrl, API_KEY: model?.apiKey, AUTH_SCHEME: model?.authScheme, PROXY_URL: proxy };
+    for (const [name, value] of Object.entries(fields)) {
+      if (value) env[prefix + name] = value;
+      else delete env[prefix + name];
+    }
   }
-  const secrets = [model?.apiKey, source.MODAL_TOKEN_ID, source.MODAL_TOKEN_SECRET].filter((value): value is string => !!value);
   if (place === "local") {
     delete env.MODAL_TOKEN_ID;
     delete env.MODAL_TOKEN_SECRET;
   }
-  return { env, containerProxy, secrets };
+  return { env, containerProxy, secrets: [...secrets] };
 }
