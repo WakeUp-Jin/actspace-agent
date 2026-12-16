@@ -255,6 +255,28 @@ describe("WorkbenchLayout narrow window behavior", () => {
     expect(screen.getByRole("separator", { name: "调整预览面板宽度" })).toBeInTheDocument();
   });
 
+  it("hides the previous right panel on quick open before the split view reports the new width", async () => {
+    const user = userEvent.setup();
+    setViewportWidth(1440);
+    const view = renderWorkbench({ composerFocusRequestId: 0 });
+    await user.type(screen.getByLabelText("消息输入框"), "留在这里");
+    await user.click(screen.getByRole("button", { name: "打开面板" }));
+    expect(screen.getByRole("button", { name: "关闭面板" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    await findSettingsBackButton();
+
+    // Settings unmounts the split view. Its last reported width still belongs to the wide window.
+    setViewportWidth(640);
+    view.rerender(<WorkbenchFixture composerFocusRequestId={1} />);
+    await waitFor(() => expect(screen.getByLabelText("消息输入框")).toHaveFocus());
+    expect(screen.getByLabelText("消息输入框")).toHaveValue("留在这里");
+    expect(screen.getByRole("button", { name: "打开面板" })).toBeInTheDocument();
+    expect(screen.queryByTestId("compact-right-panel-overlay")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "打开面板" }));
+    expect(screen.getByRole("button", { name: "关闭面板" })).toBeInTheDocument();
+  }, 15_000);
+
   it("restores an unsent draft after visiting Settings", async () => {
     const user = userEvent.setup();
     setViewportWidth(1120);

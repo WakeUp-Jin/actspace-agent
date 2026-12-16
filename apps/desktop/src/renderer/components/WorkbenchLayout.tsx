@@ -135,8 +135,10 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     setSessionMainView("chat");
     if (activeSessionId) sessionViewByIdRef.current.set(activeSessionId, "chat");
     setCompactSidebarOpen(false);
-    if (isCompactLayout) closeRightPanel();
-  }, [composerFocusRequestId, activeSessionId, isCompactLayout, closeRightPanel, setCompactSidebarOpen]);
+    // Quick Open requests a compact window. While Settings is open the split view
+    // is unmounted and its last measured width can still be the previous wide one.
+    closeRightPanel();
+  }, [composerFocusRequestId, activeSessionId, closeRightPanel, setCompactSidebarOpen]);
 
   const toggleSessionMainView = useCallback(() => {
     setSessionMainView((current) => {
