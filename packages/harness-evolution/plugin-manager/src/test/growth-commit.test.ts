@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { currentHarnessCommit, readApprovedState } from "@actspace/boot";
+import { currentHarnessCommit, readApprovedState, writeApprovedState } from "@actspace/boot";
 import { headOf, readEdit, readReview, runGit, writeEdit } from "@actspace/harness-repo";
 import { afterEach, expect, it, vi } from "vitest";
 import { harness, cleanup } from "../../../harness-control/src/test/fixtures.js";
@@ -203,6 +203,38 @@ it.each(["next-step", "idle", "restart"] as const)("restores a real lease after 
   expect(await headOf(t.repo)).toBe(merged);
   expect(await readActivation(t.dataRoot, record.name)).toBeUndefined();
   await reopened.close();
+}, 60_000);
+
+it.each(["idle", "restart"] as const)("notifies the original Session about a failed reload after merge (%s)", async effective => {
+  const t = await setup();
+  const record = await copyEdit(t.edits, "reload");
+  const selection = { commit: (await headOf(t.repo, record.branch))!, bundles: {}, hostDigest: "", hostEntries: [] };
+  await writeApprovedState(t.dataRoot, { ...await readApprovedState(t.dataRoot), pending: { ...selection, edit: record.name } });
+  faults.disk = true;
+  const failed = await activate(t.dataRoot, { record, selection, effective, at: new Date().toISOString() },
+    { kind: "修改", bundle: "my-read", summary: "修改", changes: [], verification: [] }, {});
+  expect(failed.status).toBe("apply-failed");
+  await t.edits.close();
+  const message = "再次加载 my-read 失败";
+  let idle!: () => Promise<void>;
+  const edits = t.another({ harness: { ...t.harness, running: () => BASE.composition, onIdle: work => {
+    idle = () => work(async () => ({ ok: false, failure: { stage: "apply", message, nextStep: "" } }));
+    return () => {};
+  } } });
+  await edits.open();
+  const retry = await edits.submit(record.name, "续做", {});
+  expect(retry.application).toBe(effective === "idle" ? "pending-idle" : "restart-required");
+  if (effective === "idle") await idle();
+  else expect(await edits.finishPending(undefined, { ok: false, error: new Error(message) })).toMatchObject({ status: "apply-failed" });
+  const notices = (await readApprovedState(t.dataRoot)).notices;
+  expect(notices).toEqual([expect.objectContaining({ sessionId: record.sessionId, edit: record.name, status: "apply-failed" })]);
+  const text = restartNoticeText(notices![0]!, t.texts.get);
+  expect(text).toContain(record.name);
+  expect(text).toContain("main 已合并");
+  expect(text).toContain(message);
+  expect(text).not.toMatch(/ENOSPC|换回旧版本|已回退/);
+  expect(t.delivered.count).toBe(1);
+  await edits.close();
 }, 60_000);
 
 it("preserves and announces both drafts after a snapshot notice write failed", async () => {

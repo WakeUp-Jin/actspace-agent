@@ -13,6 +13,7 @@ export const PLUGIN_EDIT_TEXTS = [
   ["evaluation-worse", "修改 {{edit}}（{{purpose}}）评估变差，已退回编辑中，没有进入待审核。\n{{report}}", ["edit", "purpose", "report"]],
   ["applied", "修改 {{edit}} 已经生效，并合并进 main（提交 {{commit}}）。", ["edit", "commit"]],
   ["applied-snapshot", "修改 {{edit}} 已按申请版本合并进 main（提交 {{commit}}）。收尾时的分支头、暂存内容和工作目录保存在 {{ref}}。", ["edit", "commit", "ref"]],
+  ["interrupted", "修改 {{edit}} 生效中断。{{message}}", ["edit", "message"]],
   ["load-failed", "修改 {{edit}} 没能加载，已经换回旧版本。错误：{{message}}。worktree 和修改记录已保留。{{details}}", ["edit", "message", "details"]],
   ["merge-failed", "修改 {{edit}} 加载成功，但合并进 main 失败：{{message}}。{{recovery}}。worktree 和修改记录已保留。", ["edit", "message", "recovery"]],
   // Host 一侧在改动前就拒绝的情况：给模型看的说明。

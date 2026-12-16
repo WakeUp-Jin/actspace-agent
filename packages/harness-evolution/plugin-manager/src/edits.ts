@@ -896,7 +896,9 @@ export class PluginEdits {
     const agent = agentOf(record);
     const cancel = harness.onIdle(apply => this.#exclusive(() => withMainRepoWrite(dataRoot, async () => {
       const latest = await readActivation(dataRoot, record.name);
-      if (latest?.commit === commit) await this.#resumeActivation(latest, apply);
+      if (latest?.commit !== commit) return;
+      const result = await this.#resumeActivation(latest, apply);
+      if (result.application === "load-failed") await this.options.deliverNotices?.();
     })), undefined, agent);
     this.#cancelIdle.set(agent ?? BASE_AGENT_ID, cancel);
   }

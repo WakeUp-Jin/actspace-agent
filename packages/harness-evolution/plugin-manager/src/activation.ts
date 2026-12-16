@@ -95,9 +95,18 @@ export async function failActivation(root: string, plan: Activation, error: unkn
     head === commit ? "main 已合并，批准选择尚未保存" : "目标提交 " + commit + "，当前 main 为 " + head;
   const message = progress + "。生效未完成：" + (error instanceof Error ? error.message : String(error));
   const failure: EditFailure = { stage: "apply", message, nextStep: "" };
-  await writeEdit(root, { ...record, status: "apply-failed", statusChangedAt: new Date().toISOString(), statusNote: message, failure });
+  const at = new Date().toISOString();
+  await writeEdit(root, { ...record, status: "apply-failed", statusChangedAt: at, statusNote: message, failure });
   if (state.pending?.edit === record.name) {
-    const { pending: _pending, trying: _trying, ...rest } = state;
+    const { pending, trying: _trying, ...rest } = state;
+    // A retry waits on the merged commit. The first attempt waits on the submitted commit.
+    if (pending.commit === commit && record.sessionId !== HOST_EDIT_SESSION && editTrigger(record).kind === "active") {
+      const notice: RestartNotice = {
+        at, edit: record.name, sessionId: record.sessionId, status: "apply-failed",
+        template: { id: "message/plugin-edit/interrupted", variables: { edit: record.displayName ?? record.name, message } },
+      };
+      rest.notices = [...(rest.notices ?? []), notice].slice(-MAX_FALLBACK_RECORDS);
+    }
     await writeApprovedState(root, rest, record.agentId);
   }
   return { status: "apply-failed" as const, failure };

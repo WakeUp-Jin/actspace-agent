@@ -1,11 +1,11 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { approvedStatePath, markTrying, readApprovedState, writeApprovedState } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import { defineBuiltinPluginManifest, inspectCordisAdmission, publishPluginArtifact } from "@actspace/cordis-adapter";
-import { commitWorktree, ensureRepo, headOf, harnessPaths, history, readEdit, runGit, startEdit, writeEdit } from "@actspace/harness-repo";
+import { commitWorktree, editsDir, ensureRepo, mergeEdit, headOf, harnessPaths, history, readEdit, runGit, startEdit, writeEdit } from "@actspace/harness-repo";
 import { BUILD_INFO_FILE, hostDigest } from "@actspace/plugin-manager";
 import { createProfileComposition, RUNTIME_PROFILE_IDS } from "../profiles/composition.js";
 import { harnessArtifactRoot } from "../profiles/host-selection.js";
@@ -15,7 +15,8 @@ import { createRuntimeHostServices } from "./host-services.js";
 import { deliverRestartNotices, launchApprovedReadOnly, launchWithFallback, type LaunchAttempt } from "./launch.js";
 import { getService } from "@actspace/cordis-adapter";
 import { MainAgentInbox } from "@actspace/agent";
-import { SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import { HARNESS_EVALUATION_SERVICE } from "@actspace/harness-evaluation";
+import { AGENT_RUNTIME_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 import type { BootedRuntimeProfile } from "./boot.js";
 import { RuntimeProfileConflictError } from "./errors.js";
 
@@ -255,6 +256,44 @@ it.each(["missing artifact", "apply error"])("read-only approved launch skips a 
   } finally { await result.shutdown(); }
 }, 60_000);
 
+
+it("adopts the running revision once when startup takes over an interrupted idle approval", async () => {
+  const { dataRoot, branchHead } = await pendingEdit("", "harness");
+  const state = await readApprovedState(dataRoot);
+  const { edit, ...selection } = state.pending!;
+  const record = { ...(await readEdit(dataRoot, edit))!, submittedCommit: branchHead, trigger: { kind: "passive" as const, runId: "run" } };
+  // The merge succeeded, but saving the approved selection failed. Retry is waiting for idle.
+  const journal = join(editsDir(dataRoot), edit + ".apply.json");
+  const merged = await mergeEdit(dataRoot, record, record.pendingMerge!, {
+    journal: async (commit, trial) => writeFile(journal, JSON.stringify({
+      record, selection, commit, before: trial.main, previous: state.approved, effective: "idle", at: new Date().toISOString(), baseline: "main@99",
+    })),
+  });
+  if (merged.status !== "merged") throw new Error(JSON.stringify(merged));
+  await writeEdit(dataRoot, { ...record, pendingMain: merged.commit });
+  await writeApprovedState(dataRoot, { ...state, pending: { ...state.pending!, commit: merged.commit } });
+  const adoptBaseline = vi.fn(async () => {});
+  const result = await launchWithFallback({ dataRoot, customDisabled: false, sharedModules: async () => [], started: deliverRestartNotices,
+    boot: async attempt => {
+      const profile = await boot(dataRoot, attempt);
+      const evaluation = getService(profile.context, HARNESS_EVALUATION_SERVICE);
+      if (evaluation) vi.spyOn(evaluation, "adoptBaseline").mockImplementation(adoptBaseline);
+      else profile.context.provide!(HARNESS_EVALUATION_SERVICE.id, { adoptBaseline });
+      return profile;
+    },
+  });
+  try {
+    expect(result).toMatchObject({ level: "pending", pending: { status: "applied", commit: merged.commit } });
+    const runtime = getService(result.value.context, AGENT_RUNTIME_SERVICE)!;
+    const revision = runtime.harnesses.inspect("main").current!.revision;
+    expect(revision).not.toBe(99);
+    expect(await (await runtime.pluginEdits()).finishPending(undefined, { ok: true })).toEqual({ status: "none" });
+    expect(adoptBaseline.mock.calls).toEqual([[{ editName: edit, version: "main@" + revision }]]);
+    expect(await headOf(harnessPaths(dataRoot).repo)).toBe(merged.commit);
+    expect(await readEdit(dataRoot, edit)).toBeUndefined();
+    await expect(readFile(journal)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally { await result.value.shutdown(); }
+}, 60_000);
 
 it.each([false, true])("loads a pending-idle Harness after exit and finalizes its actual result (throws=%s)", async fails => {
   const t = await pendingEdit(fails ? 'throw new Error("idle startup failed");' : "", "harness");
