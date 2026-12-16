@@ -92,11 +92,14 @@ it("shows the maintenance line above the input and disables sending", () => {
   expect(screen.getByRole("button", { name: "发送" })).toBeDisabled();
 });
 
-it("lists queued messages with a withdraw button", async () => {
+it.each([true, false])("keeps queued messages visible and requires a connection to withdraw, connected=%s", async connected => {
   wide(false);
-  const composer = composerFor();
+  const composer = composerFor({ connected });
   render(<Composer hostId="h1" observation={observation as never} composer={composer as never} awaitingApproval={false} queued={[{ taskId: "t1", text: "再查一下日志" } as never]} denied={false} focusSignal={0} />, { wrapper: hostsWrapper(new FakeHostsStore(fakeConnection(fakeClient(() => null)))) });
   expect(screen.getByText("再查一下日志")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "撤回" }));
-  expect(composer.cancelQueued).toHaveBeenCalledWith("t1");
+  const button = screen.getByRole("button", { name: "撤回" });
+  if (!connected) expect(button).toBeDisabled();
+  await userEvent.click(button);
+  if (connected) expect(composer.cancelQueued).toHaveBeenCalledWith("t1");
+  else expect(composer.cancelQueued).not.toHaveBeenCalled();
 });

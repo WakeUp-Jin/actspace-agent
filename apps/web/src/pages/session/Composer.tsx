@@ -65,7 +65,14 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
   return (
     <div className="composer-wrap">
       {maintenance ? <p role="status" className="m-0 px-3 pb-1.5 text-act-sm text-on-warning">服务器维护中，暂时不能发送</p> : null}
-      <QueueTray items={queued} paused={observation.tasks?.paused === true} resumeDisabled={!connected || maintenance || composer.resuming} onResume={() => void composer.resume()} onCancel={taskId => void composer.cancelQueued(taskId)} />
+      <QueueTray
+        items={queued}
+        paused={observation.tasks?.paused === true}
+        connected={connected}
+        resumeDisabled={maintenance || composer.resuming}
+        onResume={() => void composer.resume()}
+        onCancel={taskId => void composer.cancelQueued(taskId)}
+      />
       <ComposerBox
         value={draft}
         onChange={value => { setDraft(value); if (composer.error) composer.clearError(); }}

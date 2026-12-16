@@ -157,6 +157,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 - 圆角 18 的卡片，浮在底部，避开键盘和安全区。上面是多行文本，最多长到 6 行后内部滚动；下面一行左侧是模型和权限的小胶囊（显示「服务器默认」或当前模型名），右侧圆形主按钮。
 - **主按钮**：有文字是发送（墨色实心向上箭头）；没文字且正在运行或等审批时是停止（墨色实心方块，`tasks.command { op: "stop" }`）；其余置灰。手机上回车换行，只能点按钮发送；宽屏回车发送、Shift+回车换行。
 - **运行中发送**：Host 自动排队。排队的消息显示在输入框上方的小托盘里，每条一行，右侧「撤回」（`tasks.command { op: "cancel" }`）。
+- 断线时保留已有队列，禁用「撤回」和「继续发送」。重连后恢复可用，已暂停的队列仍需手动继续。
 - **小菜单**（点左下胶囊，从输入框上方弹出）：
   - 模型：第一项「跟随服务器（默认模型名）」，下面是 `host.describe().models`。选择调用 `tasks.command { op: "configure", configuration: { model } }`；选「跟随服务器」发 `model: null`（省略是保留，null 是清除）。只有用户选择时才发，打开、刷新、切换会话都不写配置。
   - 权限模式：自动 / 替我审批 / 完全权限（`default` / `auto-review` / `full-access`），文案和桌面端 `permissionModeLabel` 一致，每项一句说明；切到完全权限前二次确认，文案同桌面端。选择调用 `sessions.update { patch: { permissionMode, expectedRevision } }`，`CONFLICT` 时重取 revision 再试一次。

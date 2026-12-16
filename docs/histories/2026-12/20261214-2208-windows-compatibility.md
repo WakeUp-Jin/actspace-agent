@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Web 断线时也禁用待发消息的撤回按钮，保留队列和原有恢复流程。
 - Windows 与 Linux 虚拟机互通时，断开后桌面队列仍可继续、删除和编辑。改为保留内容并禁用操作，在编辑或撤回途中掉线时提示重试，修复两处未处理的 Promise 拒绝。暂停且仍有待发项时明确标为加入队列。
 - 修复外部引擎多次重启并从头编号时第三轮起的重复工具调用错误。用现有 Journal 校验索引查询历史编号并保留本轮预分配编号，不读取整段历史，截断输出仍保留原引擎调用编号。
 - Windows 外部引擎的版本、登录状态及交互进程统一隐藏控制台。错误流跨块解码，避免截断中文字符。
@@ -115,6 +116,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/web/src/pages/session/` 输入框、队列、测试和 Web/PWA 客户端规范。
 - `apps/desktop/src/renderer/` 下 App、Composer、MessageQueueTray、ComposerToolbar 与三组测试，聊天输入框规范和发布说明。
 - `packages/external-engine/engine-runner/` 执行器、回归与说明，`packages/session/session-journal/` 只读调用编号查询及规模测试。
 - `packages/core/runtime/src/harness/engine-probe.ts`、`packages/external-engine/engine-driver/` 进程、用例和说明。
