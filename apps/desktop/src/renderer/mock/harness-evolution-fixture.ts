@@ -223,6 +223,7 @@ const V3_EDITS: readonly EvolutionEditSummary[] = [
   { id: "quiet-bash", title: "bash 输出太长时，只留开头和结尾", reason: "bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。", status: "pending-review", kinds: ["tool-plugin"] },
   { id: "date-diff-notes", title: "新写 date_diff 工具，并给它补一句使用说明", reason: "近 7 天有 14 次在会话里手算日期差，算错了 3 次。", status: "pending-review", kinds: ["tool-plugin", "context"] },
   { id: "todo-check", title: "长任务每 10 步核对一次待办", reason: "超过 30 步的会话里，27% 结束时待办没勾完。", status: "evaluating", kinds: ["auxiliary-plugin"] },
+  { id: "tool-doc-tidy", title: "整理 grep 工具的使用说明，去掉重复的两句", status: "needs-update", statusNote: "和现在的 tool/grep/description 有冲突", kinds: ["context"] },
 ];
 
 const V3_HISTORY: readonly EvolutionHistoryEntry[] = [

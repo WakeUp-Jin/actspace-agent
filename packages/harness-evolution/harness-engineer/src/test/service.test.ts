@@ -1,5 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { engineerRunId, homePath, parseEngineerRunId, type HarnessEvaluationService } from "@actspace/shared";
 import { updateEvolutionSettings } from "@actspace/harness-repo";
@@ -497,18 +498,34 @@ describe("per Agent", () => {
 
   it("an Agent with no Session newer than its last run is left alone, and one that is gone from the roster is skipped", async () => {
     const { dataRoot, app, service, clock } = await agentSetup([X]);
-    await service.open();
-    app.listSessions = async () => [listed("x1", "2026-12-02T02:00:00Z", X), listed("y1", "2026-12-02T03:00:00Z", Y)];
-    await service.runNow();
-    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.endedAt !== undefined, "first run");
-    // The base group always runs; Y is not in the roster, so only X is added.
-    expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-1", `run-1@${X}`]);
-    clock.now = at(3, 20);
-    app.calls.created.length = 0;
-    await service.runNow();
-    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.runId === "run-2" && (await readEvolutionState(dataRoot)).lastRun?.endedAt !== undefined, "second run");
-    // X has nothing new since the first run: only the base group goes again.
-    expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-2"]);
-    await service.dispose();
+
+    async function runToCompletion(runId: string) {
+      const finished = Promise.withResolvers<void>();
+      const unsubscribe = service.subscribe(change => {
+        if (change.kind !== "run") return;
+        // The final notification is synchronous. Let the run's finally release its slot first.
+        void setImmediate().then(() => service.overview()).then(({ state }) => {
+          if (state !== "running") finished.resolve();
+        }, finished.reject);
+      });
+      try {
+        expect(await service.runNow()).toEqual({ started: true, runId });
+        await finished.promise;
+        expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ runId, endedAt: expect.any(String), outcome: "completed" });
+      } finally { unsubscribe(); }
+    }
+
+    try {
+      await service.open();
+      app.listSessions = async () => [listed("x1", "2026-12-02T02:00:00Z", X), listed("y1", "2026-12-02T03:00:00Z", Y)];
+      await runToCompletion("run-1");
+      // The base group always runs; Y is not in the roster, so only X is added.
+      expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-1", `run-1@${X}`]);
+      clock.now = at(3, 20);
+      app.calls.created.length = 0;
+      await runToCompletion("run-2");
+      // X has nothing new since the first run: only the base group goes again.
+      expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-2"]);
+    } finally { await service.dispose(); }
   });
 });

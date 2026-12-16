@@ -495,6 +495,22 @@ describe("V3：上下文自进化", () => {
     expect(screen.getByText("压缩摘要里写明改过的文件路径").parentElement).toHaveTextContent("上下文");
   });
 
+  it("处理中：V3 示例里有评估中和需要更新两条，需要更新的有拒绝、没有批准", async () => {
+    installV3();
+    const u = user();
+    await renderPage();
+    await u.click(screen.getByRole("button", { name: "还有 2 个在处理中" }));
+    const section = screen.getByRole("region", { name: "处理中的修改" });
+    const row = (title: string) => within(section).getByText(title).closest("div.flex") as HTMLElement;
+    expect(within(row("长任务每 10 步核对一次待办")).getByText("评估中", { selector: "span:not([aria-hidden])" })).toBeInTheDocument();
+    const needsUpdate = row("整理 grep 工具的使用说明，去掉重复的两句");
+    expect(within(needsUpdate).getByText("需要更新")).toBeInTheDocument();
+    expect(within(needsUpdate).getByText("和现在的 tool/grep/description 有冲突，等 Harness 工程师更新后重新申请。")).toBeInTheDocument();
+    expect(within(needsUpdate).getByRole("button", { name: /拒绝/ })).toBeInTheDocument();
+    expect(within(needsUpdate).queryByRole("button", { name: /批准/ })).toBeNull();
+    expect(within(needsUpdate).queryByRole("button", { name: /重试/ })).toBeNull();
+  });
+
   it("旧数据没有 kinds 时不显示标签", async () => {
     install();
     await renderPage();
