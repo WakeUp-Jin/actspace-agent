@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 桌面流式消息测试在 Win10 加载沙箱入口时，构建工具把进程助手的路径当成页面资源，导致整个文件未运行。改用模块所在的本地目录定位随包的进程助手。
 - 补全本机服务状态和手动重连两个无输入桌面通道的校验用例。此前实现已登记，测试清单缺了这两项。
 - 英语学习重启后不能绑定尚未打开的旧会话，两个同名目标无法区分，归档后仍开启并露出内部编号。支持按需恢复本机主会话和分叉，延迟恢复不覆盖较新的选择。归档取消绑定及朗读，排除侧边对话和远程目标。
 - 服务因设置修改、改绑或关闭学习而释放片段后，桌面仍在播放，取消时还会向服务重复确认失效片段。现在按服务播放状态中断取数或播放器，区分主动取消和超时。
@@ -151,6 +152,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/sandbox/sandbox/src/node-ports.ts` 和 Windows 验收表。
 - `apps/desktop/src/main/test/ipc-guards.test.ts`。
 - `packages/english-learning/english-learning/src/service.ts`、`apps/desktop/src/renderer/components/extensions/EnglishLearningCapability.tsx`、生命周期与操作测试、设计文档。
 - `apps/desktop/src/main/{transfers,remote-hosts/desktop-adapter}.ts`、桥接和分块传输测试、语音设计文档。

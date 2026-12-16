@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir, release } from "node:os";
-import { isAbsolute, join, toNamespacedPath } from "node:path";
+import { dirname, isAbsolute, join, toNamespacedPath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { homePath } from "@actspace/shared";
@@ -61,8 +61,9 @@ const windowsLauncher = `
   });
 `;
 
+// This is a native executable next to the built module, not a Vite asset.
 const jobPath = process.platform === "win32" && process.arch === "x64" && import.meta.url?.startsWith("file:")
-  ? fileURLToPath(new URL("../dist/actspace-job.exe", import.meta.url)) : undefined;
+  ? join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "actspace-job.exe") : undefined;
 
 export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   const group = process.platform !== "win32";
