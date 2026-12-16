@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -71,6 +72,30 @@ test("release accepts only the expected archives and consistent signing metadata
   const record = JSON.parse(await readFile(file, "utf8"));
   await writeFile(file, JSON.stringify({ ...record, signature: "ad-hoc", notarized: true }));
   await assert.rejects(run(), assert.AssertionError);
+});
+
+test("an offline Windows sandbox archive is checked before extraction and never replaced by a download", async t => {
+  const root = await mkdtemp(join(tmpdir(), "sandbox 离线-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const script = join(root, "prepare.mjs");
+  await writeFile(script, await readFile(new URL("../prepare-windows-sandbox.mjs", import.meta.url)));
+  const archive = join(root, "指定 软件包.tgz");
+  await writeFile(archive, "incomplete");
+  // No network or external tools are needed to reject an incomplete cache entry.
+  const preload = join(root, "no-tools.mjs");
+  await writeFile(preload, [
+    'import cp from "node:child_process";',
+    'import { syncBuiltinESMExports } from "node:module";',
+    'cp.execFileSync = () => { throw new Error("Unexpected external command"); };',
+    'syncBuiltinESMExports();',
+  ].join("\n"));
+  const result = spawnSync(process.execPath, ["--import", "./no-tools.mjs", script], {
+    cwd: root, env: { ...process.env, ACTSPACE_MXC_ARCHIVE: archive },
+    encoding: "utf8", windowsHide: true, timeout: 15000,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Error: MXC archive integrity mismatch/);
+  assert.equal(await readFile(archive, "utf8"), "incomplete");
 });
 
 test("Windows archives must contain both sandbox executables, the generated hash and the MXC license", async t => {

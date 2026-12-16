@@ -12,12 +12,14 @@ const digest = "9c2b91cee2a44e11b0b34a625effdbdfc241352385f720f2b309309289425f81
 const output = fileURLToPath(new URL("../dist/sandbox-components/win32-x64/", import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), "actspace-mxc-"));
 const archive = join(temporary, "mxc.tgz");
-function run(name, args) {
+function run(name, args, timeout = 120_000) {
   const tool = process.platform === "win32" ? join(process.env.SystemRoot, "System32", name + ".exe") : name;
-  execFileSync(tool, args, { windowsHide: true, timeout: 120000, stdio: "inherit" });
+  execFileSync(tool, args, { windowsHide: true, timeout, stdio: "inherit" });
 }
 try {
-  run("curl", ["--fail", "--silent", "--show-error", "--retry", "3", "--proto", "=https", "-o", archive, url]);
+  // Verify and extract the same private copy, including when supplied by an offline build.
+  if (process.env.ACTSPACE_MXC_ARCHIVE) await copyFile(process.env.ACTSPACE_MXC_ARCHIVE, archive);
+  else run("curl", ["--fail", "--silent", "--show-error", "--retry", "3", "--connect-timeout", "30", "--proto", "=https", "-o", archive, url], 600_000);
   if (createHash("sha512").update(await readFile(archive)).digest("base64") !== integrity) throw new Error("MXC archive integrity mismatch");
   const executable = "package/bin/x64/wxc-exec.exe";
   run("tar", ["-xzf", archive, "-C", temporary, executable, "package/LICENSE.md"]);
