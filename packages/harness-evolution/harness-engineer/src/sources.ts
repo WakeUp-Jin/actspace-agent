@@ -215,27 +215,3 @@ function historyFacts(entry: EvolutionHistoryEntry): string {
   const cut = (text: string) => text.replace(/\s+/g, " ").slice(0, 220);
   return [entry.kinds?.length ? `种类：${entry.kinds.map(kind => KIND_NAMES[kind]).join("、")}` : "", entry.rationale ? `依据：${cut(entry.rationale)}` : "", entry.evaluation ? `评估：${cut(entry.evaluation)}` : ""].filter(Boolean).map(text => `；${text}`).join("");
 }
-
-/** Read the target Harness's view; an unloaded target has no live context to report. */
-export function contextSource(deps: { readonly texts: (agentId?: string) => import("@actspace/shared").ContextTextsView | undefined }): InputSource {
-  return {
-    id: "context", name: "上下文现状",
-    description: "常驻文本用量、已被包改过的文本条目，以及需要处理的覆盖提醒。",
-    access: "`harness_inspect`，query 填 `context`；entry 填前缀（例如 `tool/`）列出这一类条目，填完整的 id 读默认文本、摘要和最终文本。",
-    async overview(context) {
-      const texts = deps.texts(context.agentId);
-      if (!texts) return "这个 Agent 的 Harness 尚未加载，暂时无法读取它的上下文现状；运行该 Agent 的会话后再查看。";
-      const snapshot = texts.snapshot();
-      const lines = [snapshot.resident.used < 0 ? `- 包让常驻文本净减少 ${-snapshot.resident.used} 字符；上限 ${snapshot.resident.limit} 字符` : `- 常驻用量：${snapshot.resident.used} / ${snapshot.resident.limit} 字符`];
-      const modified = snapshot.entries.filter(entry => entry.owner.kind === "bundle" || entry.appendedBy.length || entry.replacedBy);
-      lines.push(`- 改过的文本条目：${modified.length}`);
-      for (const entry of modified) lines.push(`- ${entry.id}：${[entry.owner.kind === "bundle" ? `新增 ${entry.owner.bundle}` : "", entry.replacedBy ? `覆盖 ${entry.replacedBy}` : "", entry.appendedBy.length ? `追加 ${entry.appendedBy.join("、")}` : "", entry.residentDelta < 0 ? `常驻文本净减少 ${-entry.residentDelta} 字符` : `常驻长度变化 ${entry.residentDelta} 字符`].filter(Boolean).join("；")}`);
-      if (snapshot.bundles.length === 0) lines.push("- 没有启用的上下文文件包，当前使用默认文本。");
-      if (snapshot.warnings.length) {
-        lines.push("", "需要处理的提醒：");
-        for (const warning of snapshot.warnings) { const where = [warning.bundle, warning.entryId ?? warning.path].filter(Boolean).join(" "); lines.push(`- ${where ? `${where}：` : ""}${warning.message}`); }
-      }
-      return lines.join("\n");
-    },
-  };
-}

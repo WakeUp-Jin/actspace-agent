@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ContextTextRegistry } from "@actspace/context-texts";
-import { contextSource, historySource, InputSourceRegistry, metricsSource, sessionsOfTarget, sessionsSource } from "../sources.js";
+import { historySource, InputSourceRegistry, metricsSource, sessionsOfTarget, sessionsSource } from "../sources.js";
 import { tempRoot } from "./helpers.js";
 
 const signal = new AbortController().signal;
@@ -109,49 +108,6 @@ describe("input sources", () => {
     expect(registry.list()).toHaveLength(1);
     expect(() => registry.register({ ...a, id: "Bad Id" })).toThrow("不合法");
   });
-});
-
-it("reads the target Agent's context and describes an unloaded Harness without substituting the base", async () => {
-  const base = new ContextTextRegistry();
-  const agent = new ContextTextRegistry();
-  agent.register({ id: "system/private", text: "private", variables: [], resident: true, owner: { kind: "builtin", pluginId: "test" } });
-  const rule = { id: "system/rules/global/fixture", text: "original rule", variables: [], resident: true, owner: { kind: "user-file" as const, path: "/fixture/AGENTS.md", exists: true } };
-  const withdrawRule = agent.register(rule);
-  agent.registerBundles([{ name: "private", order: 0, files: [
-    { entryId: "system/private", path: "context/system/private.md", mode: "append", text: "guidance" },
-    { entryId: rule.id, path: "context/system/rules/global/fixture.md", mode: "replace", base: agent.entry(rule.id)!.defaultDigest, text: "approved replacement" },
-  ] }]);
-  withdrawRule(); agent.register({ ...rule, text: "user changed the source rule" });
-  const texts = vi.fn((agentId?: string) => agentId === "agt_y" ? agent : agentId === "unloaded" ? undefined : base);
-  const source = contextSource({ texts });
-  const overview = await source.overview({ ...await context(), agentId: "agt_y" });
-  expect(overview).toContain("追加 private");
-  expect(overview).toContain("基于旧内容的覆盖已停用");
-  expect(texts).toHaveBeenLastCalledWith("agt_y");
-  expect(await source.overview({ ...await context(), agentId: "unloaded" })).toContain("Harness 尚未加载");
-  expect(await source.overview(await context())).not.toContain("追加 private");
-});
-
-for (const state of ["modified", "warning", "default"] as const) it(`context source: ${state}`, async () => {
-  const entry = { id: "tool/read_file/description", owner: { kind: "builtin" as const, pluginId: "read" }, resident: true, defaultLength: 12, residentDelta: 4, appendedBy: state === "modified" ? ["checks"] : [], warnings: [] };
-  const snapshot = { version: 1, entries: [entry], bundles: state === "default" ? [] : [{ name: "checks", order: 0, files: [] }], resident: { used: 123, limit: 8000 }, warnings: state === "warning" ? [{ code: "stale-base" as const, entryId: entry.id, bundle: "checks", message: "基于旧版默认文本" }] : [] };
-  const source = contextSource({ texts: () => ({ snapshot: () => snapshot }) as never });
-  const text = await source.overview(await context());
-  expect(text).toContain("123 / 8000");
-  if (state === "modified") expect(text).toContain("追加 checks");
-  if (state === "warning") expect(text).toContain("基于旧版默认文本");
-  if (state === "default") expect(text).toContain("当前使用默认文本");
-});
-
-it("context source describes reductions and includes added Skills among modified entries", async () => {
-  const texts = new ContextTextRegistry();
-  texts.register({ id: "system/test", text: "original default", variables: [], resident: true, owner: { kind: "builtin", pluginId: "test" } });
-  texts.registerBundles([{ name: "checks", order: 0, files: [{ entryId: "system/test", path: "context/system/test.md", mode: "replace", text: "", base: "000000000000" }], skills: [{ entryId: "skills/new", path: "context/skills/new/SKILL.md", text: "body", description: "new" }] }]);
-  const text = await contextSource({ texts: () => texts }).overview(await context());
-  expect(text).toContain("包让常驻文本净减少 13 字符；上限 8000 字符");
-  expect(text).toContain("改过的文本条目：2");
-  expect(text).toContain("skills/new：新增 checks；常驻长度变化 3 字符");
-  expect(text).toContain("常驻文本净减少 16 字符");
 });
 
 describe("input sources per Agent", () => {

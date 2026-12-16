@@ -11,7 +11,7 @@ import type { PluginEdits } from "@actspace/plugin-manager";
 import { SESSION_TRANSCRIPT_SERVICE } from "@actspace/session-transcript";
 import { STATS_READ_MODEL_SERVICE } from "@actspace/stats-read-model/types";
 import { HarnessEvolution } from "./service.js";
-import { contextSource, historySource, InputSourceRegistry, metricsSource, sessionsSource, HARNESS_INPUT_SOURCES_SERVICE } from "./sources.js";
+import { historySource, InputSourceRegistry, metricsSource, sessionsSource, HARNESS_INPUT_SOURCES_SERVICE } from "./sources.js";
 import { HARNESS_EVOLUTION_SERVICE } from "./types.js";
 
 /** 数据目录：和 Agent factory 一样，只读取现有 Session Host 端口的数据目录。 */
@@ -37,13 +37,12 @@ export function apply(ctx: CordisContext): void | Promise<void> {
   const edits = () => runtime.pluginEdits();
   registry.register(sessionsSource({ transcripts, listSessions: () => application.listSessions() }));
   registry.register(metricsSource({ stats: () => getService(ctx, STATS_READ_MODEL_SERVICE) }));
+  registry.register(historySource({ edits: () => edits().catch(() => undefined) }));
   const texts = (agentId?: string) => {
     if (runtime.harnesses?.running(agentId) === undefined) return undefined;
     const hub = requireService(ctx, serviceKey<{ view(harnessId: string): import("@actspace/shared").ContextTextsView }>("actspace.host.context-texts"), "harness-engineer");
     return hub.view(agentId ?? "main");
   };
-  registry.register(contextSource({ texts }));
-  registry.register(historySource({ edits: () => edits().catch(() => undefined) }));
   const contextTexts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "harness-engineer");
   if (!ctx.effect) throw new Error("Context text registration requires effect.");
   for (const entry of TEXTS) ctx.effect(() => contextTexts.register(entry));
