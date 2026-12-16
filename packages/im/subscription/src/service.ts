@@ -12,7 +12,7 @@ import {
   type SubscriptionService, type SubscriptionStatus, type SubscriptionView, type Unsubscribe,
   type ReplyExternalRequest, type ReplyExternalResult, type ReplyRetryRequest,
 } from "@actspace/shared";
-import { SpaceEvents, type EventEntry, type EventRow, type StoredReply } from "./events.js";
+import { ChannelReceipts, SpaceEvents, type EventEntry, type EventRow, type StoredReply } from "./events.js";
 import { SourceRuntime } from "./runtime.js";
 import { SubscriptionStorage, type GlobalSubscriptions, type SourceCursors, type SpaceSubscriptions } from "./storage.js";
 import { subscriptionSecretId, type SubscriptionSecrets } from "./service-keys.js";
@@ -33,6 +33,7 @@ export class Subscriptions implements SubscriptionService {
   #global: GlobalSubscriptions = { schemaVersion: 1, accounts: [] };
   #cursors: SourceCursors = {};
   #spaces = new Map<string, SpaceState>();
+  readonly #channelReceipts = new ChannelReceipts();
   #runtimes = new Map<string, SourceRuntime>();
   #statuses = new Map<string, SubscriptionStatus>();
   /** 来源上报的账号健康（V1-07 渠道状态汇总用）；`#kindHealth` 是来源整体的上报，账号没单独上报过时兜底。 */
@@ -82,7 +83,7 @@ export class Subscriptions implements SubscriptionService {
       const record = JSON.parse(await readFile(homePath(this.options.dataRoot, "spaces", spaceId, "space.json"), "utf8")) as { state?: string };
       if (record.state) data.archived = record.state === "archived";
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-    const events = new SpaceEvents(this.options.dataRoot, spaceId);
+    const events = new SpaceEvents(this.options.dataRoot, spaceId, this.#channelReceipts);
     const received = await events.open(data.subscriptions.map(subscription => subscription.id));
     const state = { data, events };
     this.#spaces.set(spaceId, state);
@@ -564,6 +565,7 @@ export class Subscriptions implements SubscriptionService {
         this.#observers.delete(spaceId);
       } finally {
         // A retry or restore must reopen the log, never reuse a closed writer.
+        this.#channelReceipts.forget(forgotten.events.entries);
         this.#spaces.delete(spaceId);
       }
     });
@@ -591,7 +593,13 @@ export class Subscriptions implements SubscriptionService {
         // The persisted subscription order is creation order, independent of the source's target order.
         const matches = state.data.subscriptions.filter(subscription => targets.has(subscription.id) && subscription.enabled && subscription.source === kind && subscription.account === event.account);
         if (!matches.length) continue;
-        if (state.events.entries.has(event.id)) { duplicate = true; continue; }
+        // A managed channel routes to one Space. A retry after rerouting still belongs to its original Space.
+        // Explicit fan-out retains per-Space dedup so a partial write can be retried.
+        const channel = matches[0].managedBy;
+        if (state.events.entries.has(event.id) || (channel && targets.size === 1 && this.#channelReceipts.has(channel, event.id))) {
+          duplicate = true;
+          continue;
+        }
         const primary = matches[0];
         const subscriptionIds = matches.map(subscription => subscription.id);
         // perf-allow: snapshot just this incoming event, never the journal or event index
@@ -950,6 +958,7 @@ export class Subscriptions implements SubscriptionService {
     await this.#tail;
     await Promise.allSettled([...this.#background]);
     await Promise.all([...this.#spaces.values()].map(state => state.events.close()));
+    this.#channelReceipts.clear();
     this.#runtimes.clear(); this.#spaces.clear(); this.#knownSecrets.clear(); this.#observers.clear(); this.#statuses.clear(); this.#subscriptionSpace.clear(); this.#accountHealth.clear(); this.#kindHealth.clear();
   }
 }
