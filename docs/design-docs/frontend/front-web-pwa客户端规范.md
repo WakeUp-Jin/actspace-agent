@@ -31,7 +31,7 @@
 - Agent / Plan / Chat 模式切换、推理强度。
 - 附件、图片、语音、`@` 文件引用、斜杠命令。
 - 已归档会话、搜索、筛选。
-- 推送通知（网页关掉就收不到，等 HTTPS 以后再做）、离线外壳。
+- 推送通知（网页关掉就收不到）、离线查看会话历史。
 - 桌面端独有能力：终端、Git、文件树、浏览器、右侧面板、轨迹页。
 
 ## 3. 架构
@@ -139,7 +139,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 ### 6.2 会话页
 
-- **顶栏**：返回、会话标题，下面一行状态点 + 状态词 + 服务器名。
+- **顶栏**：返回、会话标题，下面一行状态点 + 状态词 + 服务器名。窄屏保留完整的单行状态词，过长的服务器名截断。
 - **进入时**：`sessions.observe` 拿快照交给 `ClientSessionStore`；运行中按 V1 的方式用 `sessions.output` 回放未定稿的正文，之后 `host.event` 按 `kind` 分发（`projection`、`live`、`tasks`、`approvals`）。离开时 `sessions.unobserve`；滚到顶用 `sessions.page` 加载更早的消息；重连后重新 observe，`epoch` 变了整体替换。这部分和 V1 一样。
 - **时间线**按轮次拆分（规则和桌面端 `turns.ts` 一样）：
   - 用户消息：右侧浅灰底卡片，圆角 12；超过 6 行折叠，「展开 / 收起」。
@@ -215,10 +215,11 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 - `< 1024px` 单栏；`≥ 1024px` 两栏：左栏 360px 是会话列表，右栏是会话页（沿用 V1）。宽屏下底部面板改成居中对话框，宽 420px。
 - 高度用 `100dvh`；输入框聚焦时用 `visualViewport` 保持在键盘上方；顶栏和输入框避开 `env(safe-area-inset-*)`。
-- manifest、图标、`apple-mobile-web-app-capable`、`theme-color` 沿用 V1。Service Worker 只在安全上下文（`window.isSecureContext`）里注册；http 下不注册，也没有「有新版本」提示。
+- manifest、图标、`apple-mobile-web-app-capable`、`theme-color` 沿用 V1。生产构建只在安全上下文（`window.isSecureContext`）里注册 Service Worker。受信任的 HTTP 回环地址可缓存页面和提示升级，普通局域网 HTTP 来源不注册。恢复连接后才加载服务端会话。
 
 ## 10. 安全
 
+- 多服务器连接用独立静态站点或 Vite。Host 直接托管 `webRoot` 时还会通过响应头把连接限制在当前 Host。
 - 设备凭证等于那台服务器的完整访问权，存在 `localStorage`：网页不加载任何第三方脚本；Markdown 不渲染 HTML；不用 `dangerouslySetInnerHTML`（代码高亮除外，只用转义后的文本）。
 - 不在浏览器保存模型 Key。设备管理在服务器上：`actspace-agent devices` 查看，`actspace-agent revoke` 撤销，撤销后网页立刻断开并显示「已被移除」。
 - CSP 写在 `index.html` 的 `<meta http-equiv="Content-Security-Policy">` 里，静态服务器不用另配：`default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'`（`connect-src` 放行 `ws:` 是因为要连任意服务器）。部署说明写进 `apps/web/README.md`。

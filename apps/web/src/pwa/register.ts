@@ -1,4 +1,4 @@
-/** Service Worker 只在安全上下文里注册；http 下浏览器不允许，也就没有「有新版本」提示（规范 §9）。 */
+/** 生产构建只在安全上下文注册，包括浏览器信任的本机回环来源（规范 §9）。 */
 export function canRegisterServiceWorker(): boolean {
   return typeof window !== "undefined" && window.isSecureContext && "serviceWorker" in navigator && import.meta.env.PROD;
 }

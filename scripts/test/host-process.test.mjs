@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
@@ -12,6 +12,19 @@ const require = createRequire(realpathSync(resolve(process.env.ACTSPACE_HOST_TES
 const { WebSocket } = require('ws');
 const exec = promisify(execFile);
 const cli = resolve(process.env.ACTSPACE_HOST_TEST_CLI ?? 'apps/cli/dist/cli.js');
+test('the Web development example passes host check without a configured provider', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'actspace Web 示例-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = join(root, 'dev-host.config.json');
+  await copyFile(new URL('../../apps/web/dev-host.config.example.json', import.meta.url), config);
+  await mkdir(join(root, '.dev-workspace'));
+  await mkdir(join(root, 'dist'));
+  const { stdout } = await exec(process.execPath, [cli, 'host', 'check', '--config', config], {
+    cwd: root,
+    env: { ...process.env, ACTSPACE_HOME: join(root, '.host-data'), HOME: root, USERPROFILE: root },
+  });
+  assert.match(stdout, /Host configuration valid/);
+});
 function client(port) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/rpc`); let next = 1;
   const pending = new Map();

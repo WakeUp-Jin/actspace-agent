@@ -22,8 +22,12 @@ const mount = (observe: unknown, extra: (method: string) => unknown = () => null
 it("shows the title, a status line with the server name, and a back button", async () => {
   mount(observeResult("s1", { title: "整理发票" }));
   expect(await screen.findByText("整理发票")).toBeVisible();
-  expect(screen.getByText("空闲")).toBeVisible();
-  expect(screen.getByText("h1")).toBeVisible();
+  const status = screen.getByText("空闲");
+  expect(status).toBeVisible();
+  expect(status).toHaveClass("shrink-0", "whitespace-nowrap");
+  const hostName = screen.getByText("h1");
+  expect(hostName).toBeVisible();
+  expect(hostName).toHaveClass("truncate");
   await userEvent.click(screen.getByRole("button", { name: "返回会话列表" }));
   expect(location.pathname).toBe("/");
 });
