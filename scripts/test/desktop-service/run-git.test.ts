@@ -1,9 +1,9 @@
 import * as childProcess from "node:child_process";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, toNamespacedPath } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { isGitRunSuccess, runGitCommand, type GitRunResult } from "../../../packages/workspace/workspace/dist/git/run-git.js";
+import { gitInvocation, isGitRunSuccess, runGitCommand, type GitRunResult } from "../../../packages/workspace/workspace/dist/git/run-git.js";
 
 const calls = vi.hoisted(() => [] as unknown[][]);
 vi.mock("node:child_process", async (importOriginal) => {
@@ -50,9 +50,19 @@ describe("runGitCommand", () => {
     await runGitCommand(["--version"], options(cwd));
     const [file, args, execOptions] = calls[0] as [string, string[], { cwd: string; env: NodeJS.ProcessEnv }];
     expect(file).toBe("git");
-    expect(args).toEqual(["-C", cwd, "--version"]);
+    expect(args).toEqual(process.platform === "win32"
+      ? ["-c", "core.longpaths=true", "-C", cwd, "--version"]
+      : ["-C", cwd, "--version"]);
     expect(execOptions.cwd).toBe(cwd);
     expect(execOptions.env.GIT_TERMINAL_PROMPT).toBe("0");
+  });
+
+  it.runIf(process.platform === "win32")("keeps a long path readable for Git and uses the extended path only for process creation", () => {
+    const cwd = join(tmpdir(), "工作区", "a".repeat(150), "b".repeat(150));
+    const invocation = gitInvocation(cwd, ["status"]);
+    expect(invocation.cwd).toBe(toNamespacedPath(cwd));
+    expect(invocation.args).toEqual(["-c", "core.longpaths=true", "-C", cwd, "status"]);
+    expect(invocation.env).toMatchObject({ LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" });
   });
 
   it("adds caller env vars but never lets them re-enable terminal prompts", async () => {
