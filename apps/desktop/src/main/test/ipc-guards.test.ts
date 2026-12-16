@@ -238,6 +238,7 @@ const CASES: Record<string, Case> = {
 
 /** 无入参通道只接受 undefined。 */
 const NO_INPUT_SPECS: InvokeSpec<unknown, unknown>[] = [
+  contract.app.getLocalServiceNotice, contract.app.retryLocalService,
   contract.app.getBootstrapState, contract.app.relaunch, contract.resourceMonitor.copySnapshot, contract.dialogs.selectImages, contract.workspaces.list, contract.workspaces.listOpenTools,
   contract.harnessStats.getStatus, contract.settings.get, contract.settings.getV4, contract.settings.readSystemPrompt, contract.settings.getSearchUsage,
   contract.quickOpen.consume, contract.quickOpen.getShortcutStatus, contract.modelConnections.list, contract.englishLearning.getState, contract.englishLearning.stopSpeech,
