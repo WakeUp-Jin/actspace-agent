@@ -27,6 +27,35 @@ it("lists running commands first, then ended ones, with environment and exit sta
   expect(screen.getByRole("button", { name: /跑全量测试/ }).querySelector(".bash-real-env-badge")).not.toBeNull();
 });
 
+it.each([
+  ["隔离开始\r\n", 1], ["第一行\r\n第二行\r\n", 2], ["甲\n\n", 2], ["甲\n乙", 2], ["", 0],
+] as const)("counts output lines without adding a row for the final newline (%j)", async (text, count) => {
+  overrideBridge({ "tasks.listBackground": vi.fn().mockResolvedValue([dev]), "tasks.readBackgroundOutput": vi.fn().mockResolvedValue({ task: dev, text }) });
+  renderPanel({ taskId: "bash_dev", revision: 1 });
+  expect(await screen.findByText(`输出 · ${count} 行`)).toBeInTheDocument();
+});
+
+it("does not claim a copy succeeded when the clipboard rejects and lets the user retry", async () => {
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    overrideBridge({ "tasks.listBackground": vi.fn().mockResolvedValue([dev]), "tasks.readBackgroundOutput": vi.fn().mockResolvedValue({ task: dev, text: "内容\r\n" }) });
+    renderPanel({ taskId: "bash_dev", revision: 1 });
+    await screen.findByText("内容");
+    fireEvent.click(screen.getByRole("button", { name: "复制输出" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("复制失败");
+    expect(screen.queryByRole("button", { name: "已复制" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "复制输出" }));
+    expect(await screen.findByRole("button", { name: "已复制" })).toBeInTheDocument();
+    expect(writeText).toHaveBeenLastCalledWith("内容\r\n");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  } finally {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
 it("opens a command's live output and stops it for the user", async () => {
   const read = vi.fn().mockResolvedValue({ task: dev, text: "$ pnpm dev\nready" });
   const stop = vi.fn().mockResolvedValue({ ...dev, status: "stopped", endedAt: now, exitCode: null });
@@ -61,6 +90,7 @@ it("turns the chat's 后台 tag into a link to the panel only where the conversa
   const message = { id: "b1", kind: "bash", createdAt: "now", title: "Bash command", status: "running", command: "pnpm dev", background: true, backgroundTaskId: "bash_dev", sandboxed: true } as Extract<MessageBlock, { kind: "bash" }>;
   const open = vi.fn();
   const { unmount } = render(<TooltipProvider><BackgroundTaskLinkContext.Provider value={open}><BashRunBlock message={message} /></BackgroundTaskLinkContext.Provider></TooltipProvider>);
+  expect(screen.getByRole("button", { name: "后台" })).toHaveAttribute("title", "在右侧查看后台任务详情");
   fireEvent.click(screen.getByRole("button", { name: "后台" }));
   expect(open).toHaveBeenCalledWith("bash_dev");
   expect(screen.getByRole("button", { expanded: false })).not.toHaveTextContent("后台");
