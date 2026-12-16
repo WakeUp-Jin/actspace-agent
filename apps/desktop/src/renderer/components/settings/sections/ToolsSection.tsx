@@ -125,6 +125,7 @@ export function ToolsSection({
           <SpeechServiceRow
             settingsV4={settingsV4}
             onUpdateNamespace={onUpdateNamespace}
+            onRefresh={onRefresh}
             autoOpen={focusSpeech}
             onAutoOpened={onSpeechFocused}
           />

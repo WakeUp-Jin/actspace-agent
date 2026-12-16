@@ -27,4 +27,4 @@ setupBridge({
     return { ok: true, snapshot };
   },
 });
-createRoot(document.getElementById("root")!).render(<TooltipProvider><main className="min-h-screen bg-app-bg p-4 text-text-main"><div className="mx-auto flex max-w-3xl flex-col gap-8"><p className="text-[12px] text-text-faint">固定样例 · 不保存数据、不调用语音</p><EnglishLearningCapability /><SettingGroup title="媒体" headingLevel={3}><SpeechServiceRow settingsV4={snapshot as never} onUpdateNamespace={async () => null} /></SettingGroup></div></main></TooltipProvider>);
+createRoot(document.getElementById("root")!).render(<TooltipProvider><main className="min-h-screen bg-app-bg p-4 text-text-main"><div className="mx-auto flex max-w-3xl flex-col gap-8"><p className="text-[12px] text-text-faint">固定样例 · 不保存数据、不调用语音</p><EnglishLearningCapability /><SettingGroup title="媒体" headingLevel={3}><SpeechServiceRow settingsV4={snapshot as never} onUpdateNamespace={async () => null} onRefresh={async () => {}} /></SettingGroup></div></main></TooltipProvider>);

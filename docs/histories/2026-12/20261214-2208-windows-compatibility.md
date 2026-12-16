@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Win10 复现同时改语速和填写语音 Key 时，保存 Key 推进设置版本，剩下的参数反复保存失败。现在先按当前版本保存参数，成功后再写凭据并刷新版本。拒绝过期更新时保留输入且不写凭据。
 - Win10 上另一份桌面进程占着同一数据目录时，用户看到带内部标识的英文错误。占用解除后，会话列表重试也无法恢复。现在停在启动窗口等待用户重试或退出，重试前重新核对目录占用。
 - 同一来源内多个 Skill 共用 ID 时，先按目录名选出有效项，再按显示名排列。设置与运行时共用目录遍历、深度和条数限制。
 - 发送前已选 Skill 被停用或移除时，会话从笼统的上下文错误改为指出不可用标识和处理办法。保留其他来源的错误边界。
@@ -146,6 +147,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/renderer/components/settings/{SpeechService,sections/ToolsSection}.tsx`、语音页面样例、测试和设计文档。
 - `apps/desktop/src/main/{index,service}.ts`、`scripts/test/desktop-forwarding.test.mjs` 和 Windows 使用说明。
 - `packages/skill/skill/src/{skill-file,discovery,fixed-renderer-skills}.ts` 与列表测试、Skill 加载设计。
 - `packages/context/context-engine/src/registry.ts`、`packages/context/prompt/src/skills/contributor.ts`、上下文集成测试。

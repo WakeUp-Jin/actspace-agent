@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DEFAULT_SPEECH_SETTINGS, type EnglishLearningState } from "@actspace/shared";
+import { DEFAULT_SPEECH_SETTINGS, type EnglishLearningState, type SettingsV4UpdateInput } from "@actspace/shared";
 import { EnglishLearningCapability } from "../components/extensions/EnglishLearningCapability";
 import { SpeechServiceRow } from "../components/settings/SpeechService";
+import { useSettings } from "../components/settings/use-settings";
 import { SettingsSaveNoticeProvider } from "../components/settings/SettingsPrimitives";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { setupBridge } from "./helpers/bridge";
@@ -29,6 +30,45 @@ function bridge() {
 }
 
 describe("English learning controls", () => {
+  it("saves speed and the first key once, then uses the new revision for the next edit", async () => {
+    let revision = 1;
+    let speed = 1;
+    let hasApiKey = false;
+    const snapshot = () => ({ version: 4, revision: String(revision),
+      settings: { media: { speech: { ...DEFAULT_SPEECH_SETTINGS, speed } } } });
+    const setKey = vi.fn(async () => { hasApiKey = true; revision++; return { ok: true }; });
+    const update = vi.fn(async (change: SettingsV4UpdateInput) => {
+      if (change.namespace !== "media" || !change.patch.speech) throw new Error("Expected speech settings");
+      if (change.expectedRevision !== String(revision)) return { ok: false, latest: snapshot(), message: "设置已变更。" };
+      speed = change.patch.speech.speed; revision++;
+      return { ok: true, snapshot: snapshot() };
+    });
+    setupBridge({ "settings.get": async () => ({}), "settings.getV4": async () => snapshot(),
+      "settings.updateV4": update, "providers.setKey": setKey, "events.englishLearningStateChanged": () => () => {},
+      "englishLearning.getState": async () => ({ ...initial, hasApiKey, revision }) });
+    function Fixture() {
+      const { settingsV4, updateNamespace, refresh } = useSettings();
+      return <SpeechServiceRow settingsV4={settingsV4} onUpdateNamespace={updateNamespace} onRefresh={refresh} />;
+    }
+    render(<TooltipProvider><SettingsSaveNoticeProvider><Fixture /></SettingsSaveNoticeProvider></TooltipProvider>);
+    const user = userEvent.setup();
+    const open = await screen.findByRole("button", { name: "配置语音播放" });
+    await waitFor(() => expect(open).toBeEnabled());
+    await user.click(open);
+    await user.type(screen.getByLabelText("MiniMax 语音 API Key"), "local-placeholder");
+    await user.click(screen.getByRole("button", { name: "语音语速增大" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(speed).toBe(1.1);
+    await user.click(await screen.findByRole("button", { name: "管理语音播放" }));
+    await user.click(screen.getByRole("button", { name: "语音语速增大" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(speed).toBe(1.2);
+    expect(setKey).toHaveBeenCalledOnce();
+    expect(update.mock.calls.map(([input]) => input.expectedRevision)).toEqual(["1", "3"]);
+  });
+
   it("chooses the latest main session, enables it, and preserves state on failure", async () => {
     const api = bridge(); const user = userEvent.setup(); render(<EnglishLearningCapability />);
     const toggle = screen.getByRole("switch", { name: "开启英语辅助学习" });
@@ -56,7 +96,7 @@ describe("English learning controls", () => {
     render(
       <TooltipProvider delayDuration={0}>
         <SettingsSaveNoticeProvider>
-          <SpeechServiceRow settingsV4={{ version: 4, revision: "one", settings: { media: { speech: { ...DEFAULT_SPEECH_SETTINGS } } } } as never} onUpdateNamespace={onUpdateNamespace} />
+          <SpeechServiceRow settingsV4={{ version: 4, revision: "one", settings: { media: { speech: { ...DEFAULT_SPEECH_SETTINGS } } } } as never} onUpdateNamespace={onUpdateNamespace} onRefresh={vi.fn()} />
         </SettingsSaveNoticeProvider>
       </TooltipProvider>,
     );
@@ -87,6 +127,19 @@ describe("English learning controls", () => {
     expect(onUpdateNamespace).toHaveBeenCalledWith({ namespace: "media", patch: { speech: { ...DEFAULT_SPEECH_SETTINGS, model: "speech-2.8-hd", voiceId: "my-voice" } } });
     expect(await screen.findByRole("button", { name: "管理语音播放" })).toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("keeps the replacement key untouched on a preferences conflict", async () => {
+    const { api, onUpdateNamespace } = renderSpeechRow(true);
+    onUpdateNamespace.mockRejectedValueOnce(new Error("设置已变更。"));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "管理语音播放" }));
+    await user.type(screen.getByLabelText("MiniMax 语音 API Key"), "local-replacement");
+    await user.click(screen.getByRole("button", { name: "语音语速增大" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByText("保存失败，输入已保留，请重试。")).toBeVisible();
+    expect(api["providers.setKey"]).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("MiniMax 语音 API Key")).toHaveValue("local-replacement");
   });
 
   it("speech row with a key saves only the key when preferences are unchanged, and disconnects in two steps", async () => {
