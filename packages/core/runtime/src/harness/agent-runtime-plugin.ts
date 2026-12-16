@@ -30,7 +30,7 @@ import { processStartedAt } from "@actspace/session-persistence-jsonl";
 import { ProcessJournal, BackgroundTaskRegistry, BACKGROUND_TASK_TEXTS } from "@actspace/background-tasks";
 import { ManagedRuns } from "./managed-runs.js";
 import { SANDBOX_SERVICE } from "@actspace/sandbox/types";
-import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import { AGENT_FACTORY_SERVICE, AGENT_MODEL_SETTINGS_VIEW, AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
 const CONSUMER = "Agent runtime plugin";
 /** The roster's service, looked up when an edit needs to create or name an Agent (it may not be mounted). */
@@ -105,7 +105,7 @@ export class AgentRuntimeService {
       }, {
         owner: async id => getService(ctx, ROSTER)?.get(id),
         usable: key => getService(ctx, MODELS_HOST_PORT)?.listUsableModels().some(m => m.key === key) ?? false,
-        models: () => getService(ctx, serviceKey<{ snapshot(): import("@actspace/shared/host-protocol").ServiceSettingsSnapshot }>("settings.service"))?.snapshot().settings.models,
+        models: () => getService(ctx, AGENT_MODEL_SETTINGS_VIEW)?.snapshot().settings.models,
         limit: mode => {
           if (!host.toolEnvironment.permissionModeExplicit) return mode;
           const configured = host.toolEnvironment.permissionMode;

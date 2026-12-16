@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 从 Host 的只读设置视图解析当前会话使用的模型。两个中转服务提供同名模型时按实际安装写入连接编号。恢复旧记录只在完整键指向同一安装时兼容历史提供商前缀，显式选择仍需匹配，原始记录不改写。
 - 修复同一兼容协议下的同名模型在输入框折叠后都被标成 OpenRouter 的问题。按钮、悬停提示与用途从实际菜单分组取连接名。同名连接按编号排序加序号，列表和模型选择保留各自入口，不改写连接名及历史。
 - 同步 Windows 便携版的文件搜索、会话恢复、文档编辑、浏览器连接、Space 收件和网页模型同步等用户可感知的改进。沿用现有候选版本，未发布。
 - 修正扩展页已连接但桌面会话拿不到浏览器工具的问题。桌面启动提供浏览器能力，原有默认关闭和独立服务器的能力范围不变。每轮首个操作重验所选实例，完成、中断和失败时按会话与轮次释放连接。
@@ -103,6 +104,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/core/runtime/src` 的模型选择、设置视图与会话测试，`scripts/test` 的桌面服务用例和启动夹具。
 - `apps/desktop/src/renderer/{model-option-groups,target/use-model-catalog,components/{composer,settings/models},test}`、聊天输入框和设置页规范覆盖模型分组、切换和用途显示。
 - `docs/releases/feature-release-notes.md` 记录 12 月 16 日复验过的用户可见变化。
 - `apps/cli/src/runtime-v2/host.ts`、`packages/workspace/workspace`、`packages/browser/tool-browser`、`scripts/test/desktop-service.test.mjs` 及浏览器集成设计。增加真实服务模型请求、首次操作、取消与会话终止回归。

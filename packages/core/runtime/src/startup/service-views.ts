@@ -30,7 +30,7 @@ import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
 import type { PWSH_SESSION_HOST_VIEW } from "@actspace/tool-pwsh";
 import type { SHELL_SESSION_HOST_VIEW } from "@actspace/tool-shell";
 import type { TODO_SESSIONS_VIEW } from "@actspace/tool-todo";
-import type { AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import type { AGENT_MODEL_SETTINGS_VIEW, AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
 /**
  * 视图和真实服务的对照表，只做类型检查，运行时没有内容。
@@ -56,6 +56,7 @@ export type ServiceViewConformance = {
   readonly spaceMethods: Covers<Methods, ServiceOf<typeof SPACE_METHODS_VIEW>>;
   readonly statsMethods: Covers<Methods, ServiceOf<typeof STATS_METHODS_VIEW>>;
   readonly rosterSettings: Covers<ServiceOf<typeof SETTINGS_HOST>, ServiceOf<typeof ROSTER_SETTINGS_VIEW>>;
+  readonly agentModelSettings: Covers<ServiceOf<typeof SETTINGS_HOST>, ServiceOf<typeof AGENT_MODEL_SETTINGS_VIEW>>;
   readonly rosterModels: Covers<ServiceOf<typeof MODELS_HOST_PORT>, ServiceOf<typeof ROSTER_MODELS_VIEW>>;
   readonly spaceUsage: Covers<ServiceOf<typeof STATS_READ_MODEL_SERVICE>, ServiceOf<typeof SPACE_USAGE_VIEW>>;
   readonly evaluationEvolution: Covers<ServiceOf<typeof HARNESS_EVOLUTION_SERVICE>, ServiceOf<typeof EVALUATION_EVOLUTION_VIEW>>;

@@ -223,6 +223,26 @@ it("round trips API name, route and installed key and respects a cleared default
   } finally { await host.close(); await store.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
+it("resumes the exact installation in an old selection whose connection was recorded as a provider", async () => {
+  const root = await mkdtemp(join(tmpdir(), "model-legacy-"));
+  const store = await ServiceSettings.open(root, async () => {});
+  const host = await recordingHost({ owner: async () => undefined, models: () => store.current.models });
+  try {
+    for (const id of ["one", "two"]) await addModels(store, {
+      id, type: "openai-completions", baseUrl: "https://fixture.invalid", models: ["same/chat"], key: "fixture", makeDefault: true,
+    }, store.revision);
+    const [original, other] = Object.values(store.current.models.definitions);
+    expect(store.current.models.taskBindings.defaultChat).toBe(other!.key);
+    const session = await host.sessions.createEphemeral("legacy");
+    const selection = { model: original!.key, connectionId: original!.provider, thinkingEnabled: true };
+    await session.append(coreEvent("session/model-set", { selection }));
+    await host.runs.run("legacy", { content: "continue" });
+    expect(host.parentConfigs.at(-1)).toMatchObject({ model: original!.key, connectionId: "one", thinkingEnabled: true });
+    await expect(host.runs.configure("legacy", selection)).rejects.toThrow(/连接不可用/);
+    expect(host.sessions.snapshot(session).modelSelection).toEqual(selection);
+  } finally { await host.close(); await store.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
 it("runs a Session without an owner Agent on the base Harness, as before", async () => {
   const host = await recordingHost();
   try {

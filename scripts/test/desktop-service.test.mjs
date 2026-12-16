@@ -238,6 +238,37 @@ test("desktop service forks a submitted upload into a separately owned downloada
   assert.equal((await service.exited)[0], 0, service.logs());
 });
 
+test("desktop records the selected connection when two relays offer the same model", { timeout: 90000 }, async t => {
+  const service = await start(t, { mock: false });
+  const client = await authenticated(t, service, "ready");
+  const add = async label => {
+    const { revision } = await client.call("settings.getV4");
+    const saved = await client.call("modelConnections.create", {
+      expectedRevision: revision, templateId: "custom", protocol: "openai-completions", label,
+      baseUrl: "http://127.0.0.1:1/v1", apiKey: "fixture-only", models: [{ apiModel: "fixture-chat" }],
+    });
+    assert.equal(saved.ok, true, saved.error?.message);
+    return saved.connectionId;
+  };
+  const a = await add("甲");
+  const b = await add("乙");
+  assert.notEqual(a, b);
+  const { models } = await client.call("models.listUsable", { purpose: "chat" });
+  const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
+  const expected = [];
+  for (const id of [a, b]) {
+    const model = models.find(m => m.connectionId === id);
+    assert.equal(model?.apiModel, "fixture-chat");
+    await client.call("tasks.command", { sessionId, op: "configure", configuration: { model: model.key } });
+    expected.push([model.key, id]);
+  }
+  service.child.disconnect();
+  assert.equal((await service.exited)[0], 0, service.logs());
+  const journal = await readFile(join(service.home, "sessions", sessionId, "journal.jsonl"), "utf8");
+  const selections = journal.trim().split("\n").map(line => JSON.parse(line)).filter(event => event.type === "session/model-set");
+  assert.deepEqual(selections.map(({ data }) => [data.selection.model, data.selection.connectionId]), expected);
+});
+
 test("desktop exposes browser tools to the Agent after opt-in and restart", { timeout: 90000 }, async t => {
   const { startAgentProvider } = await import("./fixtures/agent-provider.mjs");
   const { promise, resolve: received } = Promise.withResolvers();

@@ -1,5 +1,6 @@
-import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, serviceKey } from "@actspace/cordis-adapter";
+import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, serviceKey, serviceView } from "@actspace/cordis-adapter";
 import { MODELS_HOST_PORT_ID, ROSTER_SERVICE_ID, type ModelsHostPort, type RosterService } from "@actspace/shared";
+import type { ServiceSettingsV4 } from "@actspace/shared/host-protocol";
 import type { AgentFactoryService } from "./harness/agent-factory-plugin.js";
 import type { AgentRuntimeHostPort } from "./harness/agent-host-port.js";
 import type { AgentRuntimeService } from "./harness/agent-runtime-plugin.js";
@@ -21,6 +22,8 @@ export const AGENT_RUNTIME_SERVICE = bindServiceType<AgentRuntimeService>(ACTSPA
 export const AGENT_FACTORY_SERVICE = serviceKey<AgentFactoryService>(ACTSPACE_SERVICE_IDS.agentFactory);
 
 export const MODELS_HOST_PORT = serviceKey<ModelsHostPort>(MODELS_HOST_PORT_ID);
+/** 会话选择只读 Host 的公开模型配置。一次性 CLI 运行可以不提供设置端口。 */
+export const AGENT_MODEL_SETTINGS_VIEW = serviceView<{ snapshot(): { settings: Pick<ServiceSettingsV4, "models"> } }>("actspace.host.settings");
 /** Host 交给 Runtime 入口的那张表：Host 身份和它提供的全部服务。 */
 export const RUNTIME_CORDIS_HOST_PORT = serviceKey<RuntimeCordisHost>(ACTSPACE_SERVICE_IDS.host);
 

@@ -25,7 +25,13 @@ export function selection(models: ReturnType<ModelPolicy["models"]>, requested: 
     if (!definition || (usable && !usable(definition.key))) return;
     const installed = models.installed[definition.key];
     const id = installed?.connectionId;
-    if (!id || !installed.enabled || (connection && id !== connection) || !models.connections[id]?.enabled) return;
+    if (!id || !installed.enabled || !models.connections[id]?.enabled) return;
+    if (connection && id !== connection) {
+      // 旧桌面曾把模型键的提供商前缀存成连接。仅在恢复且完整键确实指向这条安装时兼容。
+      const legacy = !explicit && connection === definition.provider && key === definition.key
+        && key.startsWith(`${definition.provider}:connection/${encodeURIComponent(id)}/`);
+      if (!legacy) return;
+    }
     return { model: definition.key, connectionId: id, thinkingEnabled: definition.thinkingDefault };
   };
   const match = find(requested.model, requested.connectionId);
