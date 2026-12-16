@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 补回独立挂载桌面根组件时的工作区读取，启动入口已提供结果时不重复请求。右侧标签栏在侧聊标题异步变长、标签更换或窗口缩窄后露出活动标签的收起按钮，停止消息在桌面显示「已停止」。
 - 修复 Windows 上评估子进程 UTF-8 分块出现乱码，以及临时 Docker 配置关联已有 contexts 需特权的问题。测试用 Node 启动本地替身进程并通过真实管道验证输出和取消，保留插件构建失败的诊断信息。
 - Windows 的主窗口在本机服务加载时显示启动状态。首次连接结束再加载会话，启动中主动关闭不产生缺少服务的错误。缩窄对话栏时优先截断分支名，保留工作树和权限控件的单行显示。
 - 修复 Windows 中状态读取与临时文件替换冲突导致的间歇性 EPERM。自进化状态按文件串行化，工作区配置、文档和写文件工具只在短暂占用时重试最终替换。延迟保存用户文件前复核路径和元数据，失败后回收临时文件。
@@ -72,6 +73,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- 桌面 `App.tsx`、`render-message.tsx`、`RightPanelTabStrip.tsx`、对应回归用例与右侧面板规范。
 - `packages/harness-evolution/harness-evaluation/{README.md,src/docker.ts,src/process.ts,src/test}` 与 `plugin-manager/src/test/agents.test.ts`。
 - `apps/desktop/index.html`、`src/main/{index,remote-hosts/desktop-adapter,test/service-bridge.test}.ts`、`src/renderer/{main,App,components/composer/ComposerStatusRow}.tsx`、对应测试及前端 bridge 和工作树规范。
 - `packages/util/shared/src/{file-replacement,index,test/file-replacement.test}.ts`、`packages/harness-evolution/harness-engineer`、`packages/workspace/workspace`、`packages/fs/tool-fs-write` 和对应 README、测试。

@@ -3023,7 +3023,7 @@ sessionId: input.sessionId,
     });
 
     expect(await screen.findByText("stop me")).toBeTruthy();
-    expect(await screen.findByText("Stopped")).toBeTruthy();
+    expect(await screen.findByText("已停止")).toBeTruthy();
     expect((screen.getByLabelText("消息输入框") as HTMLTextAreaElement).disabled).toBe(false);
     expect(getSessionMock.mock.calls.length).toBeGreaterThanOrEqual(2);
   });

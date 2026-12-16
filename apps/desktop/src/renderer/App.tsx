@@ -73,6 +73,7 @@ import type { ComposerExecutionContext, ComposerSendOptions, ComposerWorkspaceOp
 import type { NewSessionInput, SessionUiStatusKind } from "./components/Sidebar";
 import { orderQuickOpenProjects, resolveQuickOpenTarget } from "./quick-open-routing";
 import { isOrphanSession, sessionsByGroupKey } from "./components/sidebar/session-grouping";
+import { appApi } from "./api/app";
 import { approvalsApi } from "./api/approvals";
 import { dialogsApi } from "./api/dialogs";
 import { eventsApi } from "./api/events";
@@ -173,7 +174,17 @@ async function copyTextToClipboard(value: string): Promise<void> {
 
 const selectKnownHosts = (snapshot: HostDirectorySnapshot) => snapshot.loaded ? snapshot.hosts : null;
 
-export function App({ bootstrapState }: { bootstrapState?: BootstrapState | null }) {
+export function App({ bootstrapState: initialState }: { bootstrapState?: BootstrapState | null }) {
+  const [fallbackState, setFallbackState] = useState<BootstrapState | null>(null);
+  const bootstrapState = initialState === undefined ? fallbackState : initialState;
+  // main.tsx supplies the completed startup attempt (null on failure).
+  // A direct mount still needs the workspace fallback from the bridge.
+  useEffect(() => {
+    if (initialState !== undefined) return;
+    void appApi.getBootstrapState().then(setFallbackState).catch((error: unknown) => {
+      console.error("Failed to load bootstrap state", error);
+    });
+  }, [initialState]);
   const sessionStore = useMemo(() => new ClientSessionStore(), []);
   const [cellRetention] = useState(() => createSessionCellRetention(sessionStore));
   const [sessions, setSessions] = useState<SessionListItem[]>([]);

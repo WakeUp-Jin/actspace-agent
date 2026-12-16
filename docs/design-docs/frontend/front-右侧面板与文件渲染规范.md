@@ -48,7 +48,7 @@ Chrome-right 有两个浮层控件（「+」新建对象、PanelRight 折叠）�
 Tab 过多时不加可见滚动条，用三层兜底：
 
 - Tab 保持内容宽度（标题最宽 160px，超出截断），不挤成不可读的窄条。
-- 行内可横向滚动但隐藏滚动条（`scrollbar-none`）；切换或新增 Tab 时激活 Tab 自动 `scrollIntoView`。
+- 行内可横向滚动但隐藏滚动条（`scrollbar-none`）。切换、新增 Tab、标题更新或可视宽度改变时，将激活 Tab 连同关闭或收起按钮滚入可见区域。
 - 溢出时（`ResizeObserver` 检测 `scrollWidth > clientWidth`）右侧出现一个溢出下拉 ⌄（「所有标签页」），列出全部 Tab 供点选与关闭，作为无滚动条时的可达性兜底。
 
 激活的 Tab 用 `surface-subtle` 底和 medium 字重，非激活透明、悬停 `hover-overlay`。
