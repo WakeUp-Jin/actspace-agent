@@ -10,7 +10,7 @@ export async function convertMessages(values: readonly RuntimeJsonValue[], sessi
     for (const value of values) {
       if (!isRecord(value) || !Array.isArray(value.content)) continue;
       for (const block of value.content) {
-        if (!isRecord(block) || block.type !== "artifact" || !isRecord(block.artifact)) continue;
+        if (!isRecord(block) || block.type !== "artifact" || typeof block.text === "string" || !isRecord(block.artifact)) continue;
         const { artifactId, mediaType } = block.artifact;
         if (typeof artifactId !== "string" || typeof mediaType !== "string" || mediaType.startsWith("image/") || paths.has(artifactId)) continue;
         if (resolveArtifact) {

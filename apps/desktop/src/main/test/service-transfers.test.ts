@@ -4,7 +4,7 @@ import { DesktopRpc } from "../service";
 import { RemoteArtifacts } from "../remote-hosts/artifacts";
 import { RemoteSessionRouter, attachmentUploadSources } from "../remote-hosts/session-router";
 import { SpeechReceiver, saveMarkdown } from "../transfers";
-import { HOST_LIMITS } from "@actspace/shared/host-protocol";
+import { HOST_LIMITS, HostError, type AttachmentRejection } from "@actspace/shared/host-protocol";
 vi.mock("electron", () => ({ dialog: {}, Menu: {} }));
 
 const ref = { sessionId: "fork", hostId: "" };
@@ -80,6 +80,32 @@ it("ignores a late read failure from a cancelled clip without losing its replace
   expect(play).toHaveBeenCalledOnce();
   expect(call).toHaveBeenCalledTimes(3);
   expect(call).toHaveBeenLastCalledWith("englishLearning.finishSpeech", { clipId: "new", outcome: "played" });
+});
+
+it("restores the selected attachment ids and releases staging after a Chat refusal", async () => {
+  const { Submissions } = await import("../remote-hosts/submissions");
+  const attachments = ["first", "second"].map(id => ({ id, name: id + ".txt", artifactId: id, kind: "file" as const }));
+  const bytes = Buffer.from("two");
+  const aborted: string[] = [];
+  let attachment: AttachmentRejection = { code: "invalid_utf8", index: 1 };
+  const rpc = new DesktopRpc({ call: async (method, params) => {
+    if (method === "tasks.lookup") return { task: null };
+    if (method === "uploads.begin") return { ...params, id: params.name, offset: 0 };
+    if (method === "uploads.write" || method === "uploads.finish") return { id: params.uploadId, offset: 3, complete: true };
+    if (method === "tasks.submit") throw new HostError("FORBIDDEN", "附件校验失败", false, attachment);
+    if (method === "uploads.abort") { aborted.push(String(params.uploadId)); return {}; }
+    throw new Error(method);
+  } });
+  const submitter = new Submissions(rpc, new RemoteSessionRouter(rpc), { read: async (_, id) => ({ bytes, name: id + ".txt" }) }, vi.fn());
+  const input = { sessionId: "s", submissionId: "one", userInput: "读附件", attachments };
+  await expect(submitter.submit(input)).resolves.toMatchObject({ acknowledgement: "rejected", attachmentIssue: {
+    code: "invalid_utf8", fileName: "second.txt", attachmentId: "second",
+  } });
+  expect(aborted).toEqual(["first.txt", "second.txt"]);
+  attachment = { code: "total_text_too_large", counts: [100000, 180000] };
+  await expect(submitter.submit(input)).resolves.toMatchObject({ acknowledgement: "rejected", attachmentIssue: {
+    code: "total_text_too_large", textCharacterCounts: { first: 100000, second: 180000 },
+  } });
 });
 
 it("resumes an acknowledged prefix after disconnection, deduplicates submit and sends no local path", async () => {

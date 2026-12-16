@@ -64,6 +64,8 @@ wrong (malformed request -32600, unknown method -32601, invalid parameters
 check. Anything else, including a plain `TypeError`, is a Host fault: the device
 gets -32603 `Host operation failed` and the detail goes to the Host log only.
 
+Chat 模式下，`tasks.submit` 先校验上传归属与摘要，再由 `chat-attachments.ts` 读取用户选择的文本附件。整批通过才绑定任务，模型从消息获得正文。图片、Agent 和 Plan 的附件沿用文件引用。若校验失败，Host 返回问题文件的序号或各文件的字符数，客户端负责匹配草稿里的附件。格式与上限见[会话模式规范](../../../docs/design-docs/agent-runtime/agent-forms-and-modes.md)。
+
 会话分叉时，`host.artifacts` 校验父会话归属和文件摘要，把已绑定任务的上传附件、工作区快照和工具产物复制为子会话独有的文件。副本保留原名，用新 ID 读取。分叉失败时只清理当次副本和元数据，父会话的上传绑定不变。
 
 `artifacts.read` reads only the requested range. The whole-file digest check is

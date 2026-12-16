@@ -95,11 +95,13 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     const referenceBlocks: RuntimeJsonValue[] = [...fileReferenceBlocks(referencesInput.fileReferences), ...responseExcerptBlocks(referencesInput.responseAnnotations)];
     if (!params.content.trim() && ids.length === 0 && !referenceBlocks.length) throw new HostRequestError("Task content is empty");
     if (!ids.length && !referenceBlocks.length) return admit(params.content);
-    const references = ids.length ? await uploads.pin(context.deviceId, sessionId, ids as string[], submissionId) : [];
+    const chat = (session?.agentMode ?? session?.agentForm) === "chat";
+    const references = ids.length ? await uploads.pin(context.deviceId, sessionId, ids as string[], submissionId, chat ? "chat" : "reference") : [];
     const blocks: RuntimeJsonValue[] = params.content ? [{ type: "text", text: params.content }, ...referenceBlocks] : [...referenceBlocks];
     for (const ref of references) {
-      const stored = await uploads.resolve(sessionId, ref.id);
-      blocks.push({ type: "artifact", artifact: { artifactId: ref.id, mediaType: stored.mediaType }, label: ref.name });
+      const stored = ref.chat ?? await uploads.resolve(sessionId, ref.id);
+      blocks.push({ type: "artifact", artifact: { artifactId: ref.id, mediaType: stored.mediaType }, label: ref.name,
+        ...(ref.chat?.text !== undefined ? { text: ref.chat.text } : {}) });
     }
     const total = references.reduce((sum, file) => sum + file.size, 0);
     const progress = (state: "submitting" | "finished") => {

@@ -27,6 +27,20 @@ it("refuses a changed Host identity before transmitting credentials", async () =
   await expect(authentication).rejects.toThrow("identity changed");
   expect(socket.sent.join("")).not.toContain("secret");
 });
+it("retains validated attachment indices but ignores malformed rejection details", async () => {
+  const socket = new Socket(), client = new HostClient(socket);
+  const valid = { code: "invalid_utf8", index: 1 };
+  const total = { code: "total_text_too_large", counts: [160000, 120000] };
+  for (const attachment of [valid, total, { ...valid, index: -1 }, { ...total, counts: ["x"] }, { ...valid, code: "unknown" }]) {
+    const pending = client.call("tasks.submit", { sessionId: "s", submissionId: "one", content: "hello" });
+    const { id } = JSON.parse(socket.sent.at(-1)!);
+    const error = { code: -32000, message: "invalid attachment", data: { kind: "FORBIDDEN", attachment } };
+    socket.emit("message", { data: JSON.stringify({ jsonrpc: "2.0", id, error }) });
+    await expect(pending).rejects.toMatchObject({ kind: "FORBIDDEN", attachment: attachment === valid || attachment === total ? attachment : undefined });
+  }
+  socket.close();
+});
+
 it("rejects unacknowledged mutations on disconnect without resubmission", async () => {
   const socket = new Socket(), client = new HostClient(socket);
   const pending = client.call("tasks.submit", { sessionId: "session", submissionId: "one", content: "hello" });

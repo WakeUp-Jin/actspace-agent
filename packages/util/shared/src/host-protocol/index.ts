@@ -21,8 +21,28 @@ export type SessionRef = { readonly hostId: string; readonly sessionId: string }
 export function sessionRefKey(ref: SessionRef): string { return JSON.stringify([ref.hostId, ref.sessionId]); }
 export type HostConnectionState = "connecting" | "connected" | "offline" | "revoked" | "incompatible";
 export type HostErrorKind = "UNAUTHENTICATED" | "REVOKED" | "INCOMPATIBLE_PROTOCOL" | "CONFLICT" | "MAINTENANCE" | "NOT_FOUND" | "LIMIT_EXCEEDED" | "RECOVERY_BLOCKED" | "MISSING_CAPABILITY" | "FORBIDDEN";
+/** The Host knows upload order. Only the submitting client knows the draft's attachment ids. */
+export type AttachmentRejection =
+  | { readonly code: Exclude<S.ChatAttachmentIssue["code"], "total_text_too_large">; readonly index: number }
+  | { readonly code: "total_text_too_large"; readonly counts: readonly number[] };
+
+export function attachmentRejection(value: unknown): AttachmentRejection | undefined {
+  if (!isRecord(value)) return undefined;
+  const { code, index, counts } = value;
+  if (code === "total_text_too_large") {
+    if (Array.isArray(counts) && counts.length > 0 && counts.length <= HOST_LIMITS.messageFiles &&
+        counts.every(n => Number.isSafeInteger(n) && n >= 0 && n <= HOST_LIMITS.fileBytes)) return { code, counts };
+    return undefined;
+  }
+  if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0 || index >= HOST_LIMITS.messageFiles) return undefined;
+  switch (code) {
+    case "unsupported_format": case "not_file": case "unreadable": case "invalid_utf8":
+    case "binary_content": case "text_too_large": case "image_too_large": return { code, index };
+    default: return undefined;
+  }
+}
 export class HostError extends Error {
-  constructor(readonly kind: HostErrorKind, message: string, readonly retryable = false) { super(message); this.name = "HostError"; }
+  constructor(readonly kind: HostErrorKind, message: string, readonly retryable = false, readonly attachment?: AttachmentRejection) { super(message); this.name = "HostError"; }
 }
 /**
  * The request cannot be run as sent: malformed JSON-RPC (-32600), an unknown method (-32601) or invalid

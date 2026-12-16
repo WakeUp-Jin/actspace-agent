@@ -123,6 +123,8 @@ Chat 复用当前 Chat prompt：不主动读取/注入工作区 AGENTS、cwd/Git
 
 Plan/Agent 保持工作区上下文和现有 Skills 机制，但 Skill 文字不能扩大工具权限。Chat 下不消费 selected Skills；切换不删除草稿或附件，发送前按目标模式的既有附件规则校验，不支持的附件要求用户移除或换模式，不能静默丢弃。
 
+以 Chat 模式提交时，Host 把用户主动附加的 TXT、Markdown、JSON 和 CSV 按 UTF-8 解码，正文随文件名和媒体类型进入消息，原文件仍可从会话读取。单个文本文件最多 1 MiB，去掉开头的 UTF-8 BOM 后保留换行，按 JavaScript 字符串长度计算，每条消息合计最多 256,000。PNG、JPEG、WebP 和 GIF 保留为图片引用。提交前若发现编码错误、二进制内容、格式不支持或超限，拒绝整条消息，桌面端保留草稿并在移除问题附件后重新判断提示。已经发送的消息不追溯改写。
+
 Chat 继续消费已有 `chatCompactionTriggerRatio` 设置，按当前模式判断，不再按旧 preset 判断；模式切换不自动触发一次压缩。动态模式事实由 Context runtime 来源写成独立的 Context supplement，不进对话 Surface，也不改写 `user/message`；旧会话里用户消息末尾的 runtime-context 块照常读取，renderer/transcript 隐藏；同一模式稳定输入仍应保持 prompt 前缀稳定，跨模式切换不承诺相同前缀。
 
 Desktop Composer 统一展示 Chat / Plan / Agent 模式菜单；删除形态切换导致新建并归档空会话的路径。活动会话禁用切换并提示先停止。新建入口可以预选模式，但最终创建同一形态；默认新建继续 Agent。

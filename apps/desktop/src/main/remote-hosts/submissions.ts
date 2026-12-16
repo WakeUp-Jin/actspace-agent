@@ -1,12 +1,24 @@
 import { createHash } from "node:crypto";
 import { HostDisconnectedError } from "@actspace/client/host";
 import { rewindErrorMessage, type SubmitTaskInput, type TaskSubmissionResult } from "@actspace/shared/runtime-v2";
-import { HOST_IPC, isRecord } from "@actspace/shared/host-protocol";
+import { HOST_IPC, isRecord, attachmentRejection } from "@actspace/shared/host-protocol";
+import type { ChatAttachmentIssue } from "@actspace/shared";
 import type { DesktopRpc } from "../service";
 import type { RemoteArtifacts } from "./artifacts";
 import { sessionRef, RemoteSessionRouter, attachmentUploadSources } from "./session-router";
 
 type Pending = { hash: string; ids: string[]; uncertain?: boolean; active?: Promise<TaskSubmissionResult> };
+function draftIssue(error: unknown, files: SubmitTaskInput["attachments"]): ChatAttachmentIssue | undefined {
+  const issue = isRecord(error) && attachmentRejection(error.attachment);
+  if (!issue || !files?.length) return;
+  if (issue.code === "total_text_too_large") {
+    if (files.length !== issue.counts.length) return;
+    return { code: issue.code, textCharacterCounts: Object.fromEntries(files.map((file, i) => [file.id, issue.counts[i]!])) };
+  }
+  const file = files[issue.index];
+  return file && { code: issue.code, fileName: file.name, attachmentId: file.id };
+}
+
 export class Submissions {
   private readonly pending = new Map<string, Pending>();
   constructor(private readonly rpc: DesktopRpc, private readonly router: RemoteSessionRouter, private readonly files: RemoteArtifacts,
@@ -58,7 +70,9 @@ export class Submissions {
       if (attachments?.length) {
         this.send(HOST_IPC.uploadProgress, { sessionId: id, submissionId, bytes: 0, total: 0, state: "finished" });
       }
+      const attachmentIssue = rejected && submitted ? draftIssue(error, attachments) : undefined;
       return { status: "submission-failed", acknowledgement: rejected ? "rejected" : "unknown",
+        ...(attachmentIssue ? { attachmentIssue } : {}),
         message: (input.rewind && rejected ? rewindErrorMessage(error) : undefined) ?? (error instanceof Error ? error.message : "提交失败") };
     }
   }

@@ -209,7 +209,10 @@ export class HostGateway {
         return { jsonrpc: "2.0", id, result: result ?? null };
       } catch (error) {
         const validId = typeof id === "string" || typeof id === "number" ? id : null;
-        if (error instanceof HostError) return { jsonrpc: "2.0", id: validId, error: { code: -32000, message: error.message, data: { kind: error.kind, retryable: error.retryable } } };
+        if (error instanceof HostError) {
+          const data = { kind: error.kind, retryable: error.retryable, ...(error.attachment ? { attachment: error.attachment } : {}) };
+          return { jsonrpc: "2.0", id: validId, error: { code: -32000, message: error.message, data } };
+        }
         if (error instanceof HostRequestError) return { jsonrpc: "2.0", id: validId, error: { code: error.code, message: error.message } };
         // Anything else is a Host fault. Its message can name local paths or internals, so it is reported to the operator and never to the device.
         this.options.onFailure?.(method, error);
