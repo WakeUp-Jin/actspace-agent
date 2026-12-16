@@ -2,6 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   DEFAULT_QUICK_OPEN_ACCELERATOR,
+  SESSION_TITLE_PLACEHOLDER,
   type AppSettings,
   type QuickOpenShortcutSettings,
   type QuickOpenShortcutStatus,
@@ -11,6 +12,7 @@ import {
 import { SettingGroup, SettingRow, SettingsSelect, Toggle } from "./SettingsPrimitives";
 import { IconButton } from "../ui/IconButton";
 import { quickOpenApi } from "../../api/quick-open";
+import { sessionsApi } from "../../api/sessions";
 import { formatAccelerator, usesWindowsKey } from "../../shortcuts";
 import { SessionSearch } from "../sidebar/SessionSearch";
 import { workspacesApi } from "../../api/workspaces";
@@ -56,7 +58,8 @@ export function ShortcutSettings({
   const [status, setStatus] = useState<QuickOpenShortcutStatus | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceEntry[]>([]);
   const [choosingSession, setChoosingSession] = useState(false);
-  const [chosenTitle, setChosenTitle] = useState<string | null>(null);
+  const sessionId = quickOpen.target.kind === "session" ? quickOpen.target.sessionId : null;
+  const [chosen, setChosen] = useState<{ id: string; title: string } | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [saving, setSaving] = useState(false);
   const recorderRef = useRef<HTMLButtonElement>(null);
@@ -82,6 +85,19 @@ export function ShortcutSettings({
       cancelled = true;
     };
   }, []);
+
+  // 只取当前目标的预览，不为显示名称翻页或读取所有会话。
+  useEffect(() => {
+    if (!sessionId) { setChosen(null); return; }
+    if (chosen?.id === sessionId) return;
+    let active = true;
+    void sessionsApi.getPreview({ sessionId }).catch(() => null).then(preview => {
+      if (!active) return;
+      const title = preview ? preview.title?.trim() || SESSION_TITLE_PLACEHOLDER : "无法读取会话，请重新选择";
+      setChosen({ id: sessionId, title });
+    });
+    return () => { active = false; };
+  }, [sessionId, chosen?.id]);
 
   const update = async (input: QuickOpenShortcutUpdateInput) => {
     if (saving) return false;
@@ -212,10 +228,13 @@ export function ShortcutSettings({
           <SettingRow
             disabled={dependentDisabled}
             title="默认会话"
-            description={chosenTitle ?? undefined}
+            description={chosen?.id === sessionId ? chosen.title : undefined}
             control={<SessionSearch buttonLabel="选择快速唤起会话" disabled={dependentDisabled || saving} onSelect={(sessionId, title) => {
               void update({ target: { kind: "session", sessionId } }).then(saved => {
-                if (saved) { setChosenTitle(title ?? null); setChoosingSession(false); }
+                if (saved) {
+                  if (title) setChosen({ id: sessionId, title });
+                  setChoosingSession(false);
+                }
               });
             }} />}
           />

@@ -171,7 +171,7 @@ export const sessionsPlugin = defineHostPlugin("sessions", ({ add, options, regi
     try {
       const snapshot = await app.inspectSession(sessionId);
       const estimate = await app.readSessionProjectionValue(sessionId, "contextEstimate") as ContextEstimateView | undefined;
-      return { sessionId, workspaceRoot: snapshot.workspaceRoot ?? config.workspaces[0]?.path ?? "",
+      return { sessionId, title: snapshot.metadata.title ?? undefined, workspaceRoot: snapshot.workspaceRoot ?? config.workspaces[0]?.path ?? "",
         contextSnapshot: estimate ? contextEstimateUsage(estimate, snapshot) : null };
     } catch { return null; }
   });

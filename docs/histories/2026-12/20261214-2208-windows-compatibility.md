@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 快速唤起指定会话后重新进入设置会丢失标题。通过单个会话预览重读标题，处理等待期间切换目标和无法读取的情况，不在设置页面请求全部会话。
 - 从宽窗口的设置页快速唤起，右侧面板会挡住整个聊天区，键入却会修改看不到的草稿。按唤起意图直接收起右栏，保留原标签和宽度偏好。
 - 文档和聊天中本地链接的 `%23`、`%26`、`%2B` 原来留在文件名里，导致文件不存在、图片读不到。先分离查询、片段，再按本地文件名解码一次，保留编码的分隔符和冒号，外链不变。
 - Windows 重开会话先加载尾页，原本给读屏器把第二或第三轮读成第一轮，补页后键盘焦点对应的高亮也移位。现在沿用消息区的完整性判断，未读完历史只读提问摘要。刻度位置改变时按原提问重新定位。
@@ -129,6 +130,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- 会话预览类型与 Host 实现、`apps/desktop/src/renderer/components/settings/ShortcutSettings.tsx`、Host 协议及快捷键查询测试、设置规范和发布记录。
 - `apps/desktop/src/renderer/components/WorkbenchLayout.tsx`、`test/workbench-responsive.test.tsx`、工作台布局规范和发布记录。
 - `apps/desktop/src/renderer/components/markdown-common/paths.ts`、通用、编辑器及聊天三处测试、Markdown 规范和发布记录。
 - `apps/desktop/src/renderer/components/{ConversationView,ConversationTurnRail,conversation/TurnNavigator}.tsx`、轮次导航回归与规范。
