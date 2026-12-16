@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Win10 复现了 UTF-8 BOM 文件无法安装、小写 skill.md 安装后不可见、缺省标识取错的问题。现在安装与读取共用文件头规则，扩展页按操作结果显示提示。
 - 提交 61bbba29 的 12 组检查、类型和构建通过。首次全仓回归保留命令工具两个超时的实测记录，改动后另行复跑。用该提交的完整 ZIP 验证普通用户并发启动和跨版本设置、中文草稿与文件定位。
 - Windows 的 dev:stop 原先通过 Bash 寻找本机没有的 lsof，无法停止开发实例。现在只通知本工作目录的开发启动器，由它们自行停止所管理的进程树。保留 macOS 和 Linux 的原有入口。
 - 在 PowerShell 按 README 从源码运行检查和打包时，pnpm 原先把相对脚本路径的点号当成命令，直接失败。检查、Git 钩子安装和发布入口改用已有的 Bash 启动脚本。补充便携包使用和手动更新方法。
@@ -141,6 +142,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/skill/skill` 文件发现与安装、`SkillsSection.tsx` 及相关测试和说明。
 - Windows 验收表的分发前复核和运行记录，Windows 执行清单。
 - `scripts/desktop-dev.mjs`、`scripts/test/dev-process-runner.test.mjs`、根 `package.json` 和 `README.md`。
 - 根 `package.json`、`scripts/test/run-steps.test.mjs`、`README.md`、`docs/CICD.md`。

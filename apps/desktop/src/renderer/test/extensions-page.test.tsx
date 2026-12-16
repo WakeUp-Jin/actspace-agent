@@ -97,6 +97,24 @@ describe("ExtensionsPage", () => {
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
   });
 
+  it("uses the install result to distinguish errors from success even if a name includes 失败", async () => {
+    const user = userEvent.setup();
+    installSkill.mockResolvedValueOnce({ ok: false, error: "所选目录里没有有效的 SKILL.md。" })
+      .mockResolvedValueOnce({ ok: true, name: "失败记录汇总" });
+    render(<ExtensionsPage />);
+    await user.click(screen.getByRole("tab", { name: "Skills" }));
+    const install = await screen.findByRole("button", { name: "安装 Skill" });
+    await user.click(install);
+    const problem = await screen.findByText("所选目录里没有有效的 SKILL.md。");
+    expect(problem).toHaveAttribute("role", "alert");
+    expect(problem).toHaveClass("text-on-danger");
+    await user.click(install);
+    const success = await screen.findByText("已安装 Skill：失败记录汇总");
+    expect(success).toHaveAttribute("role", "status");
+    expect(success).toHaveClass("text-on-success");
+    expect(screen.queryByText("所选目录里没有有效的 SKILL.md。")).not.toBeInTheDocument();
+  });
+
   it("retains install, uninstall confirmation and catalog refresh", async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);

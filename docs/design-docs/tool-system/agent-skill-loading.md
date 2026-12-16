@@ -24,6 +24,8 @@ description: Use when building or reviewing frontend interfaces.
 
 当前解析器只提取简单的逐行键值，不是完整 YAML 解析器。内部 `id` 优先取 frontmatter `id`，其次 `name`，最后目录名；必须匹配小写字母数字/连字符规则且不超过 64 字符。`description` 必须非空且不超过 1,024 字符。`name` 缺省时采用 `id`。
 
+本地文件允许开头有一个 UTF-8 BOM，换行可以是 LF 或 CRLF。Windows 的文件名匹配不区分大小写，解析目录名时兼容盘符路径的反斜杠。读取时保留原文与文件摘要。正文摘要只计算文件头之后的内容。
+
 不合法 frontmatter、ID 或 description 不进入 catalog。当前没有单条 Skill warning/shadowed DTO；目录读取失败会跳过，已发现文件读取失败可能传播为发现失败，不能承诺所有错误都只产生 warning。
 
 ## 发现根与去重
@@ -52,7 +54,7 @@ Host 在构建运行所需的 prompt source 时调用 `discoverSkills()`。`core
 ## 所有权与安全
 
 - `packages/context/prompt/src/host-context.ts`：读取全局和项目两条规则链，发现 Skills，形成 prompt source。
-- `packages/context/prompt/src/skills/`：扫描、catalog、prompt contributor。
+- `packages/skill/skill/src/` 负责发现文件、建立目录并处理桌面端安装与卸载。提示段由 `packages/context/prompt/src/skills/` 提供。
 - `packages/core/runtime/src/harness/agent-factory-plugin.ts`：在 Harness 内装配 contributor，按 Agent mode 选择来源。
 - 文件工具：按统一 Tool Runtime 的读取权限执行正文与资源读取。
 - Host：负责来源目录与凭据边界；renderer 不直接读本地 Skill 文件。

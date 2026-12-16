@@ -2,9 +2,53 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { discoverSkills, parseSkillText } from "../discovery.js";
 import { installFixedRendererSkill, listFixedRendererSkills, uninstallFixedRendererSkill } from "../fixed-renderer-skills.js";
 
 const OFFICIAL_IDS = ["actspace-docs", "data-analysis", "office-docx", "office-pptx", "office-xlsx", "pdf"];
+
+it("derives missing skill ids from Windows directories and preserves the original file for provenance", () => {
+  const text = "---\r\ndescription: 预览\r\n---\r\n正文\r\n";
+  const path = String.raw`D:\示例 项目\skills\win-notes\SKILL.md`;
+  const plain = parseSkillText(text, path, "test");
+  expect(plain).toMatchObject({ id: "win-notes", name: "win-notes", fileText: text });
+  const original = `\uFEFF${text}`;
+  const bom = parseSkillText(original, path, "test");
+  expect(bom).toMatchObject({ id: "win-notes", fileText: original, contentDigest: plain?.contentDigest });
+  expect(bom?.fileDigest).not.toBe(plain?.fileDigest);
+});
+
+for (const filename of ["SKILL.md", "skill.md"]) {
+  it.skipIf(filename !== "SKILL.md" && process.platform !== "win32")(`installs, lists and disables a UTF-8 BOM ${filename} consistently`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "技能 目录 "));
+    const opts = { workspaceRoot: join(root, "workspace"), dataRoot: join(root, "data"), homeDir: join(root, "home"), disabled: [] };
+    const source = join(root, "win-notes");
+    try {
+      await mkdir(source);
+      await writeFile(join(source, filename), "\uFEFF---\r\ndescription: 中文测试\r\n---\r\n# 示例");
+      expect(await installFixedRendererSkill(opts.dataRoot, source)).toEqual({ ok: true, name: "win-notes" });
+      const list = await listFixedRendererSkills(opts);
+      expect(list.items.find(item => item.id === "win-notes")).toMatchObject({ description: "中文测试", removable: true });
+      const runtime = { ...opts, officialRoot: false as const };
+      expect((await discoverSkills(runtime)).list().map(item => item.id)).toEqual(["win-notes"]);
+      expect((await discoverSkills({ ...runtime, disabled: ["win-notes"] })).list()).toEqual([]);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+}
+
+it("returns actionable results for an empty skill directory and a duplicate installation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skill-errors-"));
+  const dataRoot = join(root, "data"), source = join(root, "notes");
+  try {
+    await mkdir(source);
+    expect(await installFixedRendererSkill(dataRoot, source)).toMatchObject({ ok: false, error: expect.stringContaining("SKILL.md") });
+    await writeFile(join(source, "SKILL.md"), "---\nname: notes\ndescription: 旧版\n---\n旧版");
+    expect((await installFixedRendererSkill(dataRoot, source)).ok).toBe(true);
+    await writeFile(join(source, "SKILL.md"), "---\nname: notes\ndescription: 新版\n---\n新版");
+    expect(await installFixedRendererSkill(dataRoot, source)).toMatchObject({ ok: false, error: expect.stringContaining("同名目录") });
+    expect((await discoverSkills({ dataRoot, workspaceRoot: root, officialRoot: false })).get("notes")?.description).toBe("旧版");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 it("lists packaged official Skills by stable id, honors disabling and shows local shadowing", async () => {
   const root = await mkdtemp(join(tmpdir(), "renderer-skills-"));
