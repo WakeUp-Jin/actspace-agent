@@ -42,7 +42,18 @@ export class SpaceEvents {
       },
     });
   }
-  open(): Promise<void> { return this.store.open(row => this.fold(row)); }
+  /** Recover receipt times during the existing replay. Later delivery/reply rows do not count as new receipts. */
+  async open(subscriptionIds: readonly string[]): Promise<ReadonlyMap<string, string | undefined>> {
+    const received = new Map<string, string | undefined>(subscriptionIds.map(id => [id, undefined]));
+    await this.store.open(row => {
+      this.fold(row);
+      if (row.stage !== "stored") return;
+      for (const id of row.subscriptionIds ?? [row.subscriptionId]) {
+        if (received.has(id)) received.set(id, row.at);
+      }
+    });
+    return received;
+  }
   async append(row: EventRow): Promise<void> { await this.store.append(row, durable => this.fold(durable)); }
   fold(row: EventRow): void {
     const key = row.eventId;

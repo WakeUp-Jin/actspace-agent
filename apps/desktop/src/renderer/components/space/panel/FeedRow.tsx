@@ -2,7 +2,7 @@ import { memo } from "react";
 import { ArrowRight, ArrowUpRight, Check, Hourglass, LoaderCircle, X } from "lucide-react";
 import type { SpaceDetail } from "@actspace/shared";
 import { PlainButton } from "../../ui/PlainButton";
-import { agoText } from "../roster/roster-format";
+import { SpaceTime } from "../SpaceTime";
 import { resolveParty, type ResolvedParty, type SpaceEvent } from "../model/space-selectors";
 import { useSourceDefinitions } from "../settings/source-meta";
 import { AllTile, PartyAvatar } from "./PartyAvatar";
@@ -106,7 +106,7 @@ export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, st
         {line.text}
         {line.reply ? <ReplyBadge state={line.reply.state} error={line.reply.error} /> : null}
       </span>
-      <span className="pt-px text-act-xxs leading-4 tabular-nums text-text-faint">{agoText(event.at)}</span>
+      <span className="pt-px text-act-xxs leading-4 tabular-nums text-text-faint"><SpaceTime at={event.at} /></span>
       <span
         className="pointer-events-none absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-act-pill border border-line bg-surface px-1.5 py-px text-act-xxs text-text-muted opacity-0 transition-opacity duration-(--motion-fast) group-hover:opacity-100 group-focus-visible:opacity-100"
         aria-hidden="true"

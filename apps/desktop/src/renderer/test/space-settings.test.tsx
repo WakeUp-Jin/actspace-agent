@@ -53,6 +53,7 @@ import { SpaceSettingsCrumb } from "../components/space/settings/SpaceSettingsCr
 import { SpaceSettingsPage } from "../components/space/settings/SpaceSettingsPage";
 import { SubscriptionsSection } from "../components/space/settings/SubscriptionsSection";
 import { SubscriptionForm } from "../components/space/settings/SubscriptionForm";
+import { SubscriptionRow } from "../components/space/settings/SubscriptionRow";
 import { deleteDescription } from "../components/space/settings/DangerSection";
 import { resetSourceDefinitionsCache } from "../components/space/settings/source-meta";
 import { resetAgentDetailCache } from "../components/space/settings/use-agent-detail";
@@ -305,6 +306,28 @@ describe("订阅表单", () => {
     render(<SubscriptionForm spaceId="spc_1" source={source} onCancel={onCancel} onSaved={onSaved} {...extra} />);
     return { onSaved, onCancel };
   };
+
+  it("订阅列表的收件时间和定时预览在页面静置时更新", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-04T00:59:30Z"));
+      const item = view({
+        source: "schedule", name: "晨报", enabled: false,
+        status: { state: "disabled", lastEventAt: new Date().toISOString() },
+        filter: { mode: "daily", time: "09:00", timezone: "Asia/Shanghai", text: "早上好" },
+      });
+      render(<SubscriptionRow view={item} sourceName="定时" enabled={false} onEdit={vi.fn()} onToggle={vi.fn()} />);
+      renderForm(SCHEDULE, { record: item });
+      expect(screen.getByText(/上次收到 刚刚/)).toBeInTheDocument();
+      expect(screen.getByTestId("schedule-next")).toHaveTextContent("今天 09:00");
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(screen.getByText(/上次收到 1分钟前/)).toBeInTheDocument();
+      expect(screen.getByTestId("schedule-next")).toHaveTextContent("明天 09:00");
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
 
   it("定时来源：按方式显示输入，校验红字点保存之后才出现", async () => {
     const user = userEvent.setup();

@@ -83,10 +83,14 @@ export class Subscriptions implements SubscriptionService {
       if (record.state) data.archived = record.state === "archived";
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     const events = new SpaceEvents(this.options.dataRoot, spaceId);
-    await events.open();
+    const received = await events.open(data.subscriptions.map(subscription => subscription.id));
     const state = { data, events };
     this.#spaces.set(spaceId, state);
-    for (const subscription of data.subscriptions) this.#subscriptionSpace.set(subscription.id, spaceId);
+    for (const subscription of data.subscriptions) {
+      this.#subscriptionSpace.set(subscription.id, spaceId);
+      const lastEventAt = received.get(subscription.id);
+      if (lastEventAt) this.#statuses.set(subscription.id, { state: subscription.enabled ? "stopped" : "disabled", lastEventAt });
+    }
     return state;
   }
 

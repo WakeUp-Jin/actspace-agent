@@ -41,6 +41,34 @@ describe("subscription endpoint", () => {
 });
 
 describe("durable external events", () => {
+  it("restores the last stored timestamp for each matching subscription even after disabling it", async () => {
+    const f = await fixture();
+    let recovered: ReturnType<typeof createSubscriptionService> | undefined;
+    try {
+      const source = fakeSource(); f.service.registerSource(source.registration);
+      const first = await f.service.create("spc_one", { source: "fake", name: "A" });
+      const second = await f.service.create("spc_one", { source: "fake", name: "B" });
+      await f.service.create("spc_one", { source: "fake", name: "C" });
+      const shared = event([first.id, second.id]);
+      const last = event([first.id], { id: "evt-2", at: "2026-12-04T01:02:03Z" });
+      expect(await source.host.receive(shared)).toBe("stored");
+      expect(await source.host.receive(last)).toBe("stored");
+      await f.service.flushPending();
+      await f.service.update("spc_one", second.id, { enabled: false });
+      await f.service.dispose();
+
+      recovered = createSubscriptionService(f.options);
+      const live = fakeSource(); recovered.registerSource(live.registration);
+      await recovered.open();
+      expect(await live.host.receive(shared)).toBe("duplicate");
+      await recovered.flushPending();
+      const subscriptions = await recovered.list("spc_one");
+      expect(subscriptions.map((item) => item.status.lastEventAt)).toEqual([last.at, shared.at, undefined]);
+      expect(subscriptions[1]?.status.state).toBe("disabled");
+      expect(f.deliver).toHaveBeenCalledTimes(2);
+    } finally { await recovered?.dispose(); await f.cleanup(); }
+  });
+
   it("acknowledges only durable storage and deduplicates concurrent ids per subscription", async () => {
     const f = await fixture();
     try {

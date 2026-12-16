@@ -15,7 +15,7 @@ import { ServerTag } from "./ServerTag";
 import { TemporaryTag } from "./TemporaryTag";
 import { modelLabelOf } from "./agent-model-options";
 import { engineOfAgent, unavailableText } from "./engine-agent";
-import { agoText } from "./roster-format";
+import { SpaceTime } from "../SpaceTime";
 import { isServerAgent, serverModelText, useServerAgentView } from "./server-agent";
 
 const CHIP_CLASS = "inline-flex h-5 items-center whitespace-nowrap rounded-act-xs bg-surface-subtle px-1.75 text-act-xs text-text-muted";
@@ -202,7 +202,7 @@ function DetailBody({ agent, detail, models, spaces, engineAvailable, notify, on
             const summary = record.spaceId ? spaces.get(record.spaceId) : undefined;
             const isWork = record.spaceId !== undefined;
             const title = record.title?.trim() || (isWork ? `${space?.spaceName ?? "Space"} 的工作记录` : "一对一会话");
-            const note = isWork ? `工作记录 · ${summary?.archivedAt ? "已归档" : space?.spaceName ?? "Space"}` : `一对一会话 · ${agoText(record.updatedAt)}`;
+            const note = isWork ? `工作记录 · ${summary?.archivedAt ? "已归档" : space?.spaceName ?? "Space"}` : <>一对一会话 · <SpaceTime at={record.updatedAt} /></>;
             return (
               <PlainButton
                 key={record.sessionId}

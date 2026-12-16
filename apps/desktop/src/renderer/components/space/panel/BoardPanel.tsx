@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { BoardActor, BoardNotice, BoardTask, SpaceDetail } from "@actspace/shared";
 import { PlainButton } from "../../ui/PlainButton";
-import { agoText } from "../roster/roster-format";
+import { SpaceTime } from "../SpaceTime";
 import { TASK_STATUS_LABEL, resolveParty } from "../model/space-selectors";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import { selectSpaceUi, useSpaceView, viewActions, viewStore } from "../model/view-store";
@@ -43,7 +43,7 @@ const TaskRow = /* @__PURE__ */ memo(function TaskRow({ task, detail, lit, open,
         <div className="space-row-fresh mb-2 ml-17 mr-2 mt-0.5 flex flex-col gap-1 text-act-xs leading-relaxed text-text-main">
           <div><span className="mr-1.5 text-text-faint">具体要求</span>{task.detail || "没有写具体要求"}</div>
           <div><span className="mr-1.5 text-text-faint">最近进展</span>{task.note ? task.note : "还没有进展"}</div>
-          <div className="text-text-muted">派给 {name} · {TASK_STATUS_LABEL[task.status]} · {agoText(task.updatedAt)}</div>
+          <div className="text-text-muted">派给 {name} · {TASK_STATUS_LABEL[task.status]} · <SpaceTime at={task.updatedAt} /></div>
         </div>
       ) : null}
     </div>
@@ -61,7 +61,7 @@ const NoticeRow = /* @__PURE__ */ memo(function NoticeRow({ notice, detail, lit 
       <PartyAvatar party={author} spaceAvatar={detail.space.avatar} size={22} />
       <div>
         <div className={`text-act-sm leading-normal [overflow-wrap:anywhere] ${withdrawn ? "text-text-faint line-through" : "text-text-main"}`}>{notice.text}</div>
-        <div className="mt-px text-act-xxs text-text-faint">{partyName(author)} · {agoText(notice.createdAt)}{withdrawn ? " · 已撤回" : ""}</div>
+        <div className="mt-px text-act-xxs text-text-faint">{partyName(author)} · <SpaceTime at={notice.createdAt} />{withdrawn ? " · 已撤回" : ""}</div>
       </div>
     </div>
   );
