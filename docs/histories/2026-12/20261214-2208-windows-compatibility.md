@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Windows 全量测试出现父、子任务关闭用例超时。用夹具进入等待状态的事件触发关闭，保留请求次数、任务状态和进程退出校验，不改实际 Host 的关闭时序。
 - 修复 Windows 重复启动：在设置好桌面端目录后按目录取得 Electron 单实例锁，已有实例恢复、显示并聚焦原窗口，重复进程在注册快捷键和启动 Host 之前以 0 退出。发布实测增加 Windows 锁持有断言。补记同名模型和连接测试状态的更新说明。
 - 同一提交的 Linux 评测归档已在离线虚拟机生成。首次按仓库完整发布脚本在独立 Windows 源码目录构建 ZIP，核实随包组件和 Windows PowerShell 5.1 解压。保留该包作为回归基准。
 - 在准备请求时固定实际提供商、连接编号和模型安装键，重试沿用原值。无定价、取消及自动标题等辅助请求都保留连接来源。统计页按同名连接分别显示和筛选，升级前明确写有中转编号的金额归并，缺少身份的旧记录不推断、不重算。
@@ -110,6 +111,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `scripts/test/host-subagent-drain-process.test.mjs` 覆盖子任务先到达或冷启动较慢的两种顺序。
 - `apps/desktop/src/main/{index,main-lifecycle,verify-desktop}.ts`、`apps/desktop/src/main/test/main-lifecycle.test.ts`、`docs/RELIABILITY.md`、`docs/releases/feature-release-notes.md` 记录单实例处理与验证。
 - Windows 验收清单与执行记录。此次只记录实测，未提交归档、缓存或虚拟机。
 - `agent-host`、`llm-service`、`agent-loop`、`prompt`、`tool-image-inspection`、`shared`、`stats-read-model`、`client` 的请求与统计投影，桌面统计页和三个设计文档。
