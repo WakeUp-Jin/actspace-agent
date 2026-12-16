@@ -1,7 +1,8 @@
 package main
 
 import (
-	"net"
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,14 +10,15 @@ import (
 )
 
 func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("requires POSIX socket ownership")
+	root := t.TempDir()
+	if runtime.GOOS != "windows" {
+		var err error
+		root, err = os.MkdirTemp("/tmp", "abb-i-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(root) })
 	}
-	root, err := os.MkdirTemp("/tmp", "abb-i-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
 	t.Setenv("ABB_SUPPORT_DIR", root)
 	t.Setenv("ABB_SOCKET", "")
 	first, err := newNativeHostSocketPath()
@@ -31,12 +33,21 @@ func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
 		t.Fatal("host sockets must be unique")
 	}
 	for _, socket := range []string{first, second} {
-		listener, err := net.Listen("unix", socket)
+		listener, err := listenBridge(socket)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { listener.Close(); os.Remove(socket) })
-		if err := os.Chmod(socket, 0600); err != nil {
+		t.Cleanup(func() { listener.Close() })
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				conn.Close()
+			}
+		}()
+		if err := probeSocket(socket); err != nil {
 			t.Fatal(err)
 		}
 		if err := publishNativeHostInstance(socket, "12345678-1234-1234-1234-123456789abc", "0.2.2", "0.2.0"); err != nil {
@@ -59,6 +70,26 @@ func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
 	if got := len(activeNativeHostInstances()); got != 2 {
 		t.Fatalf("malformed record admitted: %d", got)
 	}
+	var output bytes.Buffer
+	if err := handleNativeInstances([]string{"--json", "--request-selection"}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishInstanceSelection(second, "12345678-1234-1234-1234-123456789abc"); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	if err := handleNativeInstances([]string{"--json"}, &output); err != nil {
+		t.Fatal(err)
+	}
+	var records []struct{ HostID, SelectionHash string }
+	if err := json.Unmarshal(output.Bytes(), &records); err != nil || len(records) != 2 {
+		t.Fatalf("expected two verified records: %v %s", err, output.String())
+	}
+	for _, record := range records {
+		if (record.HostID == nativeHostID(second)) != (len(record.SelectionHash) == 64) {
+			t.Fatalf("wrong selection: %+v", record)
+		}
+	}
 }
 
 func TestWindowsRejectsUnverifiableNativeHostInstance(t *testing.T) {
@@ -73,11 +104,25 @@ func TestWindowsRejectsUnverifiableNativeHostInstance(t *testing.T) {
 	if err := publishNativeHostInstance(socket, "12345678-1234-1234-1234-123456789abc", "0.2.2", "0.2.0"); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(nativeHostInstanceFile(socket))
+	if len(activeNativeHostInstances()) != 0 {
+		t.Fatal("unverified Windows instance must not be trusted")
+	}
+	var record nativeHostInstance
+	path := nativeHostInstanceFile(socket)
+	if !readInstanceRecord(path, 0, &record) {
+		t.Fatal("private record not readable")
+	}
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ownedByCurrentUser(info) || len(activeNativeHostInstances()) != 0 {
-		t.Fatal("unverified Windows instance must not be trusted")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if readInstanceRecord(path, 0, &record) {
+		t.Fatal("inherited directory access must not be treated as an owner-only record")
 	}
 }

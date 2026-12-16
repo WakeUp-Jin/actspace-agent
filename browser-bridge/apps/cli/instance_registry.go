@@ -2,10 +2,11 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,11 +31,11 @@ func newNativeHostSocketPath() (string, error) {
 	if _, err := rand.Read(bytes); err != nil {
 		return "", err
 	}
-	return filepath.Join(defaultSupportDir(), "s-"+hex.EncodeToString(bytes)+".sock"), nil
+	return nativeHostSocket("s-" + hex.EncodeToString(bytes) + ".sock"), nil
 }
 
 func nativeHostInstanceFile(socketPath string) string {
-	return filepath.Join(defaultSupportDir(), "instances", filepath.Base(socketPath)+".json")
+	return filepath.Join(defaultSupportDir(), "instances", nativeHostID(socketPath)+".json")
 }
 
 func publishNativeHostInstance(socketPath string, extensionID string, extensionVersion string, protocolVersion string) error {
@@ -45,27 +46,27 @@ func publishNativeHostInstance(socketPath string, extensionID string, extensionV
 		return fmt.Errorf("unsupported extension protocol version")
 	}
 	path := nativeHostInstanceFile(socketPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
 	record := nativeHostInstance{
-		HostID: filepath.Base(socketPath), ExtensionID: extensionID, SocketPath: socketPath,
+		HostID: nativeHostID(socketPath), ExtensionID: extensionID, SocketPath: socketPath,
 		HostVersion: version, ExtensionVersion: extensionVersion, ProtocolVersion: protocolVersion,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}
+	return writeInstanceRecord(path, record)
+}
+
+func writeInstanceRecord(path string, record any) error {
 	payload, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".instance-*")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	temp, err := createPrivateRecord(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
 	defer os.Remove(temp.Name())
-	if err := temp.Chmod(0600); err != nil {
-		temp.Close()
-		return err
-	}
 	if _, err := temp.Write(payload); err != nil {
 		temp.Close()
 		return err
@@ -76,6 +77,29 @@ func publishNativeHostInstance(socketPath string, extensionID string, extensionV
 	return os.Rename(temp.Name(), path)
 }
 
+func readInstanceRecord(path string, maxAge time.Duration, target any) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || !isPrivateRecord(file, opened) {
+		return false
+	}
+	if maxAge > 0 && time.Since(opened.ModTime()) > maxAge {
+		return false
+	}
+	payload, err := io.ReadAll(io.LimitReader(file, 4097))
+	return err == nil && len(payload) <= 4096 && json.Unmarshal(payload, target) == nil
+}
+
+var hostRecordName = regexp.MustCompile(`^s-[a-f0-9]{16}\.sock\.json$`)
+
 func activeNativeHostInstances() []nativeHostInstance {
 	dir := filepath.Join(defaultSupportDir(), "instances")
 	files, err := os.ReadDir(dir)
@@ -84,31 +108,19 @@ func activeNativeHostInstances() []nativeHostInstance {
 	}
 	instances := make([]nativeHostInstance, 0, len(files))
 	for _, file := range files {
-		if file.IsDir() || filepath.Ext(file.Name()) != ".json" {
+		if file.IsDir() || !hostRecordName.MatchString(file.Name()) {
 			continue
 		}
 		path := filepath.Join(dir, file.Name())
-		metadata, err := os.Lstat(path)
-		if err != nil || !ownedPrivateFile(metadata) {
-			continue
-		}
-		payload, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
 		var instance nativeHostInstance
-		if json.Unmarshal(payload, &instance) != nil ||
+		if !readInstanceRecord(path, 0, &instance) ||
 			!extensionInstanceIDPattern.MatchString(instance.ExtensionID) ||
-			instance.HostID != filepath.Base(instance.SocketPath) ||
 			file.Name() != instance.HostID+".json" ||
-			filepath.Dir(instance.SocketPath) != defaultSupportDir() {
+			instance.SocketPath != nativeHostSocket(instance.HostID) ||
+			instance.ProtocolVersion != "0.2.0" || !privateInstanceEndpoint(instance.SocketPath) {
 			continue
 		}
-		socketMetadata, err := os.Lstat(instance.SocketPath)
-		if err != nil || !ownedPrivateSocket(socketMetadata) {
-			continue
-		}
-		conn, err := net.DialTimeout("unix", instance.SocketPath, 100*time.Millisecond)
+		conn, err := dialBridge(instance.SocketPath, 100*time.Millisecond)
 		if err != nil {
 			continue
 		}
@@ -119,12 +131,15 @@ func activeNativeHostInstances() []nativeHostInstance {
 	return instances
 }
 
-func ownedPrivateFile(info os.FileInfo) bool {
-	return info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 && ownedByCurrentUser(info)
+func selectionFile(socketPath string) string {
+	return filepath.Join(defaultSupportDir(), "instances", "selection-"+nativeHostID(socketPath)+".json")
 }
 
-func ownedPrivateSocket(info os.FileInfo) bool {
-	return info.Mode()&os.ModeSocket != 0 && info.Mode().Perm()&0077 == 0 && ownedByCurrentUser(info)
+type instanceSelection struct {
+	Nonce      string `json:"nonce"`
+	InstanceID string `json:"instanceId"`
+	HostID     string `json:"hostId"`
+	SelectedAt string `json:"selectedAt"`
 }
 
 func publishInstanceSelection(socketPath string, extensionID string) error {
@@ -132,39 +147,45 @@ func publishInstanceSelection(socketPath string, extensionID string) error {
 		return fmt.Errorf("invalid extension instance ID")
 	}
 	challengePath := filepath.Join(defaultSupportDir(), "instances", "selection-challenge.json")
-	info, err := os.Stat(challengePath)
-	if err != nil || time.Since(info.ModTime()) > 5*time.Minute || info.Mode().Perm()&0077 != 0 {
-		return fmt.Errorf("no active selection challenge")
-	}
 	var challenge struct {
 		Nonce string `json:"nonce"`
 	}
-	payload, err := os.ReadFile(challengePath)
-	if err != nil || json.Unmarshal(payload, &challenge) != nil || len(challenge.Nonce) < 24 {
-		return fmt.Errorf("invalid selection challenge")
+	if !readInstanceRecord(challengePath, 5*time.Minute, &challenge) || len(challenge.Nonce) < 24 {
+		return fmt.Errorf("no active selection challenge")
 	}
-	selection := map[string]string{"nonce": challenge.Nonce, "instanceId": extensionID,
-		"hostId": filepath.Base(socketPath), "selectedAt": time.Now().UTC().Format(time.RFC3339Nano)}
-	encoded, err := json.Marshal(selection)
-	if err != nil {
-		return err
+	return writeInstanceRecord(selectionFile(socketPath), instanceSelection{
+		Nonce: challenge.Nonce, InstanceID: extensionID, HostID: nativeHostID(socketPath),
+		SelectedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	})
+}
+
+// Internal companion to the desktop connection picker. Windows cannot use POSIX
+// mode and uid checks in Node, so the helper validates the opened records and pipes.
+func handleNativeInstances(args []string, stdout io.Writer) error {
+	if len(args) == 2 && args[0] == "--json" && args[1] == "--request-selection" {
+		challenge := map[string]string{"nonce": rand.Text()}
+		path := filepath.Join(defaultSupportDir(), "instances", "selection-challenge.json")
+		if err := writeInstanceRecord(path, challenge); err != nil {
+			return err
+		}
+		return writeJSON(stdout, challenge)
 	}
-	path := filepath.Join(defaultSupportDir(), "instances", "selection-"+filepath.Base(socketPath)+".json")
-	temp, err := os.CreateTemp(filepath.Dir(path), ".selection-*")
-	if err != nil {
-		return err
+	if len(args) != 1 || args[0] != "--json" {
+		return fmt.Errorf("usage: abb native-instances --json [--request-selection]")
 	}
-	defer os.Remove(temp.Name())
-	if err := temp.Chmod(0600); err != nil {
-		temp.Close()
-		return err
+	type candidate struct {
+		nativeHostInstance
+		SelectionHash string `json:"selectionHash,omitempty"`
 	}
-	if _, err := temp.Write(encoded); err != nil {
-		temp.Close()
-		return err
+	records := []candidate{}
+	for _, instance := range activeNativeHostInstances() {
+		entry := candidate{nativeHostInstance: instance}
+		var click instanceSelection
+		if readInstanceRecord(selectionFile(instance.SocketPath), 5*time.Minute, &click) &&
+			click.InstanceID == instance.ExtensionID && click.HostID == instance.HostID {
+			entry.SelectionHash = fmt.Sprintf("%x", sha256.Sum256([]byte(click.Nonce)))
+		}
+		records = append(records, entry)
 	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
+	return writeJSON(stdout, records)
 }

@@ -259,6 +259,7 @@ jobs:
           go-version-file: browser-bridge/apps/cli/go.mod
           cache-dependency-path: |
             browser-bridge/apps/cli/go.mod
+            browser-bridge/apps/cli/go.sum
             browser-bridge/packages/protocol/go.mod
 
       # 验证打包脚本还能跑通，不上传产物；正式产物由 release.yml 负责。
@@ -386,6 +387,7 @@ jobs:
           cache-dependency-path: |
             browser-bridge/go.work
             browser-bridge/apps/cli/go.mod
+            browser-bridge/apps/cli/go.sum
             browser-bridge/packages/protocol/go.mod
 
       # 这个 job 里有两处自己起 go 的地方：check-browser-command-registry.mjs 的 go run，和 apps/cli 测试里

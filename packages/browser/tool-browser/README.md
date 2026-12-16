@@ -4,4 +4,6 @@
 
 清空实例后等待扩展点击确认。显式选中和自动识别点击都会结束等待，套接字重连后沿用选中的实例。
 
-运行 `pnpm --filter @actspace/tool-browser test`。传输测试在 macOS 和 Linux 使用临时 Unix 套接字，在 Windows 使用随机命名管道。安装、回滚和进程清理测试使用独立的 Node 模拟进程。真实 Chrome 连接仍需验证原生宿主登记和实例所有权，Windows 目前不支持基于 POSIX 所有权的实例选择。
+Windows 的支持目录为 `%LOCALAPPDATA%\AgentBrowserBridge`。用户发起连接或修复时，助手会检查当前用户的 Chrome 登记，拒绝覆盖其他来源。Windows 实例选择使用 Go 助手校验过的记录和本地命名管道。已选择源码时保留该来源，点击「从源码编译」直接运行 Go，随包安装无需 Go 或 Bash。
+
+运行 `pnpm --filter @actspace/tool-browser test`。传输测试在 macOS 和 Linux 使用临时 Unix 套接字，在 Windows 使用随机命名管道。Windows 解压包的 `scripts/test/platform.test.mjs` 用独立清单、随包助手和合成扩展验证并发请求、选择和重连。真实 Chrome 登记、授权和页面操作需单独验收，详见 [Browser Bridge](../../../browser-bridge/README.md)。

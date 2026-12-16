@@ -41,7 +41,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "Start a socket server for long-lived agent connections.")
 			fmt.Fprintln(stdout, "")
 			fmt.Fprintln(stdout, "Options:")
-			fmt.Fprintln(stdout, "  --socket <path>    Unix socket path to listen on (required)")
+			fmt.Fprintln(stdout, "  --socket <path>    Local socket path or Windows ActSpace named pipe (required)")
 			fmt.Fprintln(stdout, "  --timeout <sec>    Idle timeout in seconds (default: 300)")
 			return 0
 		default:

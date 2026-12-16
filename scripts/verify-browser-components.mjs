@@ -10,7 +10,8 @@ export async function verifyBrowserComponents(root, platform = process.platform,
       manifest.protocolVersion !== "0.2.0" || !manifest.files || typeof manifest.files !== "object") {
     throw new Error("Browser component manifest is incompatible.");
   }
-  for (const required of ["bin/abb", "extension/manifest.json", "extension/src/background.js"]) {
+  const licenses = platform === "win32" ? ["licenses/go-winio-LICENSE", "licenses/x-sys-LICENSE"] : [];
+  for (const required of ["bin/abb", "extension/manifest.json", "extension/src/background.js", ...licenses]) {
     if (!manifest.files[required]) throw new Error(`Browser component is missing: ${required}`);
   }
   for (const [relative, expected] of Object.entries(manifest.files)) {

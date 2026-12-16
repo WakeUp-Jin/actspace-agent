@@ -40,6 +40,10 @@ on:
       - 'packages/harness-evolution/harness-evaluation/**'
       - 'scripts/package-browser-components.mjs'
       - 'scripts/verify-browser-components.mjs'
+      - 'scripts/test/fixtures/native-browser.mjs'
+      - 'browser-bridge/apps/cli/**'
+      - 'browser-bridge/go.work'
+      - 'packages/browser/tool-browser/**'
       - 'scripts/check-provider-proxy-package.mjs'
       - 'scripts/sandbox/**'
       - 'scripts/python-runtime/**'
@@ -166,6 +170,7 @@ jobs:
           cache: ${{ matrix.platform == 'linux' || github.event_name == 'pull_request' }}
           cache-dependency-path: |
             browser-bridge/apps/cli/go.mod
+            browser-bridge/apps/cli/go.sum
             browser-bridge/packages/protocol/go.mod
 
       - name: 安装依赖

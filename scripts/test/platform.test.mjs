@@ -172,6 +172,13 @@ if (archive && win) {
     const { stdout } = await exec(installed.abbPath, ["help"], { env, cwd, windowsHide: true, timeout: 10000 });
     assert.match(stdout, /Agent Browser Bridge/);
   });
+
+  test("native: bundled browser host verifies Windows pipes, selection and reconnect without Chrome", { timeout: 120000 }, async t => {
+    const { cwd, home } = await fixture(t);
+    const { verifyNativeBrowser } = await import("./fixtures/native-browser.mjs");
+    await verifyNativeBrowser({ cwd, home, bundledRoot: join(desktop, "browser-components"),
+      packageDir: dirname(runtime.resolve("@actspace/tool-browser")) });
+  });
 }
 
 // Exercise the same discovery logic and the same backend that the packaged Host loads.

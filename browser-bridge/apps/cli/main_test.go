@@ -19,6 +19,17 @@ import (
 	"agent-browser-bridge/packages/protocol"
 )
 
+func TestBridgeRequestIDsDoNotCollideWithinAClockTick(t *testing.T) {
+	ids := make(map[string]bool)
+	for range 2000 {
+		id := randomRequestSuffix()
+		if id == "" || ids[id] {
+			t.Fatalf("duplicate bridge request id %q", id)
+		}
+		ids[id] = true
+	}
+}
+
 func TestHandleClientRequestsKeepsConnectionOpen(t *testing.T) {
 	client, server := net.Pipe()
 	done := make(chan struct{})
@@ -632,8 +643,16 @@ func TestDefaultSocketPathUsesStableSupportDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 
 	socketPath := defaultSocketPath()
+	if runtime.GOOS == "windows" {
+		if socketPath != `\\.\pipe\actspace-abb-agent-browser-bridge.sock` ||
+			defaultSupportDir() != filepath.Join(os.Getenv("LOCALAPPDATA"), "AgentBrowserBridge") {
+			t.Fatalf("unexpected Windows endpoints: %s %s", socketPath, defaultSupportDir())
+		}
+		return
+	}
 
 	if filepath.Base(socketPath) != "agent-browser-bridge.sock" {
 		t.Fatalf("unexpected socket filename: %s", socketPath)

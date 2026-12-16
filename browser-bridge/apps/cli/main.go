@@ -134,6 +134,7 @@ type bridgeHost struct {
 type bridgeConnectionState struct {
 	host         *bridgeHost
 	mu           sync.Mutex
+	needsEnd     bool
 	sessionID    string
 	turnID       string
 	attachedTabs map[int]int
@@ -166,7 +167,7 @@ var cliCommands = []command{
 		Summary:     "Install the Chrome Native Messaging host manifest.",
 		Description: "Writes the Chrome Native Messaging manifest that allows the Agent Browser Bridge extension to launch abb as its local host.",
 		Options: []string{
-			"--manifest-path <path>: override the manifest destination",
+			"--manifest-path <path>: write a standalone manifest without Windows registry changes",
 			"--binary <path>: override the abb executable path",
 			"--extension-id <id>: Chrome extension id allowed to connect",
 			"--json: print machine-readable install report",
@@ -375,6 +376,8 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		err = handleHost(args[1:], stdout, stderr)
 	case "doctor":
 		err = handleDoctor(args[1:], stdout)
+	case "native-instances":
+		err = handleNativeInstances(args[1:], stdout)
 	case "capabilities":
 		err = handleCapabilities(args[1:], stdout)
 	case "backends":
@@ -525,6 +528,7 @@ func handleInstallNativeHost(args []string, stdout io.Writer) error {
 		return err
 	}
 	manifestPath := defaultChromeManifestPath()
+	standalone := standaloneManifest()
 	binaryPath := ""
 	extensionID := configuredExtensionID()
 	for i := 0; i < len(rest); i++ {
@@ -535,6 +539,7 @@ func handleInstallNativeHost(args []string, stdout io.Writer) error {
 				return errors.New("--manifest-path requires a value")
 			}
 			manifestPath = rest[i]
+			standalone = true
 		case "--binary":
 			i++
 			if i >= len(rest) {
@@ -552,6 +557,12 @@ func handleInstallNativeHost(args []string, stdout io.Writer) error {
 			return fmt.Errorf("unknown option %q", rest[i])
 		}
 	}
+	if binaryPath == "" && runtime.GOOS == "windows" {
+		binaryPath, err = os.Executable()
+		if err != nil {
+			return err
+		}
+	}
 	if binaryPath == "" {
 		binaryPath, err = ensureDevHostWrapper()
 		if err != nil {
@@ -559,7 +570,7 @@ func handleInstallNativeHost(args []string, stdout io.Writer) error {
 		}
 	}
 	allowedOrigin := extensionOrigin(extensionID)
-	report, err := installNativeHostManifest(manifestPath, binaryPath, allowedOrigin)
+	report, err := installChromeHost(manifestPath, binaryPath, allowedOrigin, standalone)
 	if err != nil {
 		return err
 	}
@@ -1272,7 +1283,14 @@ func currentDoctorReport() doctorReport {
 		},
 	}
 	if manifest, err := readNativeHostManifest(manifestPath); err == nil {
-		checks = append(checks, assessNativeHostManifest(manifestPath, manifest))
+		check := assessNativeHostManifest(manifestPath, manifest)
+		if check.Status == "ok" && !standaloneManifest() {
+			if err := checkChromeRegistration(manifestPath); err != nil {
+				check.Status = "error"
+				check.Detail = err.Error()
+			}
+		}
+		checks = append(checks, check)
 	} else {
 		checks = append(checks, checkResult{Name: "native_messaging_host", Status: "missing", Backend: "extension", Detail: "Run abb install-native-host after building or selecting the abb binary."})
 	}
@@ -1345,12 +1363,15 @@ func defaultSocketPath() string {
 	if len(instances) > 1 {
 		return ""
 	}
-	return filepath.Join(defaultSupportDir(), "agent-browser-bridge.sock")
+	return nativeHostSocket("agent-browser-bridge.sock")
 }
 
 func defaultChromeManifestPath() string {
 	if value := os.Getenv("ABB_CHROME_MANIFEST_PATH"); value != "" {
 		return value
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(defaultSupportDir(), "NativeMessagingHosts", nativeHostName+".json")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -1362,6 +1383,14 @@ func defaultChromeManifestPath() string {
 func defaultSupportDir() string {
 	if value := os.Getenv("ABB_SUPPORT_DIR"); value != "" {
 		return value
+	}
+	if runtime.GOOS == "windows" {
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			return filepath.Join(local, "AgentBrowserBridge")
+		}
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, "AppData", "Local", "AgentBrowserBridge")
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -1493,6 +1522,12 @@ func replaceBuiltBinaryAtomically(destination string, build func(tempPath string
 	return nil
 }
 
+// With either explicit location the CLI is operating on a private fixture or a custom layout.
+// Never change Chrome's configured host in this case.
+func standaloneManifest() bool {
+	return os.Getenv("ABB_CHROME_MANIFEST_PATH") != "" || os.Getenv("ABB_SUPPORT_DIR") != ""
+}
+
 func installNativeHostManifest(manifestPath string, binaryPath string, allowedOrigin string) (installReport, error) {
 	if err := os.MkdirAll(filepath.Dir(manifestPath), 0755); err != nil {
 		return installReport{}, err
@@ -1542,7 +1577,7 @@ func readNativeHostManifest(path string) (protocol.NativeHostManifest, error) {
 }
 
 func probeSocket(path string) error {
-	conn, err := net.DialTimeout("unix", path, 250*time.Millisecond)
+	conn, err := dialBridge(path, 250*time.Millisecond)
 	if err != nil {
 		return err
 	}
@@ -1554,7 +1589,7 @@ func sendCLIRequest(socketPath string, method string, params any) (protocol.Resp
 	if socketPath == "" {
 		return protocol.ResponseEnvelope{}, fmt.Errorf("multiple Chrome extension instances are connected; choose one with --socket")
 	}
-	conn, err := net.DialTimeout("unix", socketPath, defaultTimeout)
+	conn, err := dialBridge(socketPath, defaultTimeout)
 	if err != nil {
 		return protocol.ResponseEnvelope{}, fmt.Errorf("%s: bridge socket is unavailable at %s", protocol.ErrorSocketUnavailable, socketPath)
 	}
@@ -1564,7 +1599,7 @@ func sendCLIRequest(socketPath string, method string, params any) (protocol.Resp
 	}
 	request := protocol.RequestEnvelope{
 		ProtocolVersion: protocol.ProtocolVersion,
-		ID:              fmt.Sprintf("cli_%d", time.Now().UnixNano()),
+		ID:              "cli_" + randomRequestSuffix(),
 		Method:          method,
 		Params:          params,
 	}
@@ -1594,11 +1629,17 @@ func runBrokerHost(stdin io.Reader, stdout io.Writer, stderr io.Writer, socketPa
 		pending:   map[string]chan protocol.ResponseEnvelope{},
 		events:    NewEventBus(),
 	}
-	errCh := make(chan error, 2)
+	// Start listening before announcing readiness to the extension.
+	listener, err := listenBridge(socketPath)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
 	defer os.Remove(nativeHostInstanceFile(socketPath))
-	defer os.Remove(socketPath)
+	defer os.Remove(selectionFile(socketPath))
+	errCh := make(chan error, 2)
 	go func() {
-		errCh <- host.serveSocket()
+		errCh <- host.serveSocket(listener)
 	}()
 	go func() {
 		errCh <- host.readExtensionLoop()
@@ -1606,19 +1647,7 @@ func runBrokerHost(stdin io.Reader, stdout io.Writer, stderr io.Writer, socketPa
 	return <-errCh
 }
 
-func (h *bridgeHost) serveSocket() error {
-	if err := os.MkdirAll(filepath.Dir(h.socket), 0700); err != nil {
-		return err
-	}
-	listener, err := net.Listen("unix", h.socket)
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	defer os.Remove(h.socket)
-	if err := os.Chmod(h.socket, 0600); err != nil {
-		return err
-	}
+func (h *bridgeHost) serveSocket(listener net.Listener) error {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -1629,7 +1658,7 @@ func (h *bridgeHost) serveSocket() error {
 }
 
 func (h *bridgeHost) handleClient(conn net.Conn) {
-	connID := fmt.Sprintf("native_conn_%d", time.Now().UnixNano())
+	connID := "native_conn_" + randomRequestSuffix()
 	events := h.events.Subscribe(connID)
 	commandEventID := connID + "_command_state"
 	commandEvents := h.events.Subscribe(commandEventID)
@@ -1720,6 +1749,10 @@ func (state *bridgeConnectionState) forward(request protocol.RequestEnvelope) pr
 
 func (state *bridgeConnectionState) forwardWithCancellation(request protocol.RequestEnvelope, cancelled func() bool) protocol.ResponseEnvelope {
 	state.mu.Lock()
+	// Opening a pipe to check liveness or identity never starts an extension session.
+	if request.Method == protocol.MethodSessionStart || strings.HasPrefix(request.Method, "agent_browser_bridge.backend.") {
+		state.needsEnd = true
+	}
 	sessionID := state.sessionID
 	turnID := state.turnID
 	state.mu.Unlock()
@@ -1733,13 +1766,17 @@ func (state *bridgeConnectionState) forwardWithCancellation(request protocol.Req
 		payload, err := json.Marshal(response.Result)
 		var info map[string]any
 		if err == nil && json.Unmarshal(payload, &info) == nil && info != nil {
-			info["hostId"] = filepath.Base(state.host.socket)
+			info["hostId"] = nativeHostID(state.host.socket)
 			info["hostVersion"] = version
 			response.Result = info
 		}
 	}
 	var params protocol.TabTargetParams
 	switch request.Method {
+	case protocol.MethodSessionEnd:
+		state.mu.Lock()
+		state.needsEnd = false
+		state.mu.Unlock()
 	case protocol.MethodBackendAttach:
 		if protocol.DecodeParams(request.Params, &params) == nil && params.TabID > 0 {
 			state.mu.Lock()
@@ -1758,6 +1795,7 @@ func (state *bridgeConnectionState) forwardWithCancellation(request protocol.Req
 
 func (state *bridgeConnectionState) cleanup() {
 	state.mu.Lock()
+	needsEnd := state.needsEnd
 	tabIDs := expandedAttachedTabs(state.attachedTabs)
 	state.attachedTabs = map[int]int{}
 	state.browser.reset()
@@ -1765,14 +1803,17 @@ func (state *bridgeConnectionState) cleanup() {
 	for _, tabID := range tabIDs {
 		state.forward(protocol.RequestEnvelope{
 			ProtocolVersion: protocol.ProtocolVersion,
-			ID:              fmt.Sprintf("cleanup_%d_%d", tabID, time.Now().UnixNano()),
+			ID:              "cleanup_" + randomRequestSuffix(),
 			Method:          protocol.MethodBackendDetach,
 			Params:          protocol.TabTargetParams{TabID: tabID},
 		})
 	}
+	if !needsEnd && len(tabIDs) == 0 {
+		return
+	}
 	state.forward(protocol.RequestEnvelope{
 		ProtocolVersion: protocol.ProtocolVersion,
-		ID:              fmt.Sprintf("cleanup_session_%d", time.Now().UnixNano()),
+		ID:              "cleanup_session_" + randomRequestSuffix(),
 		Method:          protocol.MethodSessionEnd,
 	})
 }
@@ -1871,7 +1912,7 @@ func (h *bridgeHost) forwardToExtension(request protocol.RequestEnvelope) protoc
 
 func (h *bridgeHost) forwardToExtensionWithCancellation(request protocol.RequestEnvelope, cancelled func() bool) protocol.ResponseEnvelope {
 	originalID := request.ID
-	request.ID = fmt.Sprintf("host_%d_%s", time.Now().UnixNano(), randomRequestSuffix())
+	request.ID = "host_" + randomRequestSuffix()
 	request.ProtocolVersion = protocol.ProtocolVersion
 	ch := make(chan protocol.ResponseEnvelope, 1)
 	h.mu.Lock()

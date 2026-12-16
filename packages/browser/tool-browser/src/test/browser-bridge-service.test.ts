@@ -196,7 +196,11 @@ describe("BrowserBridgeService", () => {
     expect(skill).toContain("doctor --json");
     expect(skill).toContain("standard `browser_*` tools");
     expect(skill).toContain("Do not invoke `abb` through Bash for tabs");
-    expect(service.socketPath).toContain(join("Application Support", "AgentBrowserBridge", "agent-browser-bridge.sock"));
+    if (process.platform === "win32") {
+      expect(service.socketPath).toBe("\\\\.\\pipe\\actspace-abb-agent-browser-bridge.sock");
+    } else {
+      expect(service.socketPath).toContain(join("Application Support", "AgentBrowserBridge", "agent-browser-bridge.sock"));
+    }
   });
 
   it("preserves the open abb and replaces it atomically once permitted", async () => {
@@ -316,6 +320,30 @@ describe("BrowserBridgeService", () => {
     expect(second).toEqual(first);
     expect(first.lastError).toContain("doctor failed");
     expect(calls).toEqual(["doctor"]);
+  });
+
+  it("preserves multibyte errors from the native helper across writes", async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), "actspace-browser-bridge-"));
+    tempDirs.push(dataRoot);
+    const source = join(dataRoot, "abb-split");
+    await writeFile(source, abbScript(`
+      const bytes = Buffer.from("登记失败");
+      process.stderr.write(bytes.subarray(0, 2));
+      setTimeout(() => { process.stderr.write(bytes.subarray(2)); process.exitCode = 1; }, 40);
+    `));
+    const service = new BrowserBridgeService({ dataRoot });
+    expect(await service.installFromFile(source)).toMatchObject({ ok: false, error: expect.stringContaining("登记失败") });
+  });
+
+  it("does not silently replace an unavailable source extension", async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), "actspace-browser-bridge-"));
+    tempDirs.push(dataRoot);
+    const service = new BrowserBridgeService({ dataRoot });
+    await mkdir(service.pluginRoot, { recursive: true });
+    const sourceRoot = join(dataRoot, "missing");
+    await writeFile(join(service.pluginRoot, "connection.json"), JSON.stringify({ schemaVersion: 1, enabled: false, sourceRoot }));
+    expect(await service.connect()).toMatchObject({ ok: false, error: expect.stringContaining("已选的 Chrome 扩展") });
+    expect((await service.getStatus()).sourceRoot).toBe(sourceRoot);
   });
 
   it("stores the source root as a real path and only builds from the saved root", async () => {

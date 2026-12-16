@@ -135,6 +135,8 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 
 Windows ZIP 在独立服务的 `bin` 下携带 `rg.exe` 和上游许可证。打包按 [ripgrep 清单](../scripts/agent-cli/ripgrep-version.json) 校验 MSVC x64 压缩包与可执行文件，缓存目录为 `.cache/agent-cli/ripgrep`。原生测试在仅有 System32 的 PATH 下用随包 Host 定位搜索程序并检索中文文件。用户无需另外安装 ripgrep。
 
+Windows 的浏览器组件将 `go-winio` 和 `x/sys` 的许可证纳入哈希清单，打包与校验都检查两份文件。Go 缓存含 `browser-bridge/apps/cli/go.sum`。原生解压包测试用独立清单、真实助手进程和模拟扩展验证 Windows 命名管道、选择与重连，不写 Chrome 注册表。真实浏览器验收见[助手手册](../browser-bridge/README.md)。
+
 ```sh
 pnpm install
 pnpm package:desktop

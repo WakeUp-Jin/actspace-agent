@@ -1299,7 +1299,8 @@ func decodeCommandParams(params map[string]any, target any) error {
 }
 
 func randomRequestSuffix() string {
-	return fmt.Sprintf("%d", time.Now().UnixNano())
+	// Windows can return the same UnixNano value for several concurrent pipe requests.
+	return rand.Text()
 }
 
 func legacyRequest(handler string, params map[string]any) (string, map[string]any, bool) {

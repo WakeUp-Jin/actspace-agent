@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -23,12 +24,10 @@ type Server struct {
 }
 
 func NewServer(socketPath string, idleTimeout time.Duration) (*Server, error) {
-	if err := os.MkdirAll(socketPathDir(socketPath), 0755); err != nil {
-		return nil, fmt.Errorf("create socket dir: %w", err)
+	if runtime.GOOS != "windows" {
+		_ = os.Remove(socketPath)
 	}
-	_ = os.Remove(socketPath)
-
-	listener, err := net.Listen("unix", socketPath)
+	listener, err := listenBridge(socketPath)
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", socketPath, err)
 	}
@@ -54,7 +53,6 @@ func (s *Server) Start() {
 func (s *Server) Stop() {
 	close(s.done)
 	s.listener.Close()
-	os.Remove(s.socketPath)
 
 	s.mu.Lock()
 	for _, sess := range s.sessions {
@@ -80,7 +78,7 @@ func (s *Server) acceptLoop() {
 }
 
 func (s *Server) handleConn(conn net.Conn) {
-	connID := fmt.Sprintf("conn_%d", time.Now().UnixNano())
+	connID := "conn_" + randomRequestSuffix()
 	events := s.eventBus.Subscribe(connID)
 	defer func() {
 		s.eventBus.Unsubscribe(connID)
@@ -222,13 +220,4 @@ func errorResp(id, code, message string) protocol.ResponseEnvelope {
 		OK:              false,
 		Error:           &protocol.ErrorShape{Code: code, Message: message},
 	}
-}
-
-func socketPathDir(path string) string {
-	for i := len(path) - 1; i >= 0; i-- {
-		if path[i] == '/' {
-			return path[:i]
-		}
-	}
-	return "."
 }

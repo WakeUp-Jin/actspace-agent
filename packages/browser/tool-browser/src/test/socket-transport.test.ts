@@ -9,7 +9,7 @@ describe("Browser socket lifetime", () => {
   const cleanups: Array<() => Promise<void>> = [];
   afterEach(async () => { await Promise.all(cleanups.splice(0).map((cleanup) => cleanup())); });
   async function fixture(onRequest: (request: { id: string; method: string; params: Record<string, unknown> }, reply: (body?: unknown, protocol?: string) => void) => void) {
-    // Exercise Node's local stream transport without claiming the native host supports Windows pipes.
+    // OS-level native host discovery is exercised separately against the packaged helper.
     const root = process.platform === "win32" ? undefined : await mkdtemp("/tmp/browser-wire-");
     const socketPath = root ? join(root, "bridge.sock") : `\\\\.\\pipe\\actspace-browser-${randomUUID()}`;
     const clients = new Set<Socket>();

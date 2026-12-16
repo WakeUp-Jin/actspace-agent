@@ -80,7 +80,8 @@ GOCACHE=/private/tmp/abb-go-cache go run . finalize-tabs --keep '[]' --json
 
 这些部分仍未达到最终产品成熟度：
 
-- Linux/Windows Native Messaging manifest installation.
+- Linux Native Messaging 清单安装。
+- Windows 已实现当前用户登记与命名管道。仍需在独立 Windows 用户下用真实 Chrome 验收登记、加载扩展、切换用户资料、断开、升级及重启。临时清单与合成扩展测试无法覆盖 Chrome 的安装策略与权限提示。
 - 独立 CDP backend fallback。
 - `tabGroups`、downloads、完整事件流和更复杂 session deliverable 管理。
 - 上层 Agent Runtime 的真实消费集成。

@@ -45,7 +45,7 @@ packages/browser/tool-browser/src/
   ├── definitions.ts       ← 9 个分类工具 + help + run
   ├── plugin.ts            ← 工具注册、permission 与 executor 入口
   ├── generated-actions.ts ← 从 Go registry 生成的 action metadata
-  └── node-capability.ts   ← Unix socket、Turn 生命周期、action/batch dispatch
+  └── node-capability.ts   ← 本地 IPC、Turn 生命周期、action/batch dispatch
 ```
 
 职责：
@@ -77,7 +77,7 @@ browser-bridge/apps/cli/
 ```
 
 职责：
-- 暴露 Unix socket server（Runtime 通过 socket 连接）
+- 暴露本地 IPC 服务，在 Unix 使用域套接字，在 Windows 使用命名管道
 - 实现高层命令（`click`、`fill`、`navigate` 等），包含重试、等待、错误包装
 - 管理 CDP attach/detach 状态
 - 将 extension 推送的事件路由到正确的客户端
@@ -128,7 +128,9 @@ browser-bridge/apps/chrome-extension/
 
 ### Runtime ↔ Go bridge
 
-传输：每个 Chrome 扩展实例启动自己的 Native Host，Host 使用独立 Unix socket，并在当前用户私有目录发布带实例 ID 与版本的记录。Desktop 验证实例、socket 和只读 probe 后绑定一个目标。旧 CLI 默认 socket 只作为无新实例时的兼容入口；多个在线实例不能隐式选择。
+每个 Chrome 扩展实例启动独立的 Native Host，在当前用户私有目录发布实例 ID、版本和通信地址。Unix 使用独立域套接字。Windows 使用当前用户专用的本地命名管道，Go 助手先验证实例文件与管道的所有者及访问控制列表，再通过 `native-instances --json` 报告在线实例。Windows 选择请求由同一助手写入，仅返回与扩展点击对应的随机值摘要供客户端比对。
+
+Desktop 检查实际响应的实例标识与版本，完成只读探测后绑定一个目标。没有新实例时 CLI 保留默认地址。多个在线实例不能隐式选择。已选实例掉线时等待原目标恢复，切换资料需要在目标 Chrome 点击扩展图标。
 
 Runtime 不额外启动 `abb serve`。Chrome Extension 负责拉起 Native Host；同一 Session Turn 的 Browser transport 复用已验证的目标 socket。测试可通过 `ABB_SOCKET` / `ABB_SUPPORT_DIR` 隔离路径。
 
