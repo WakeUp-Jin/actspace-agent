@@ -17,7 +17,7 @@ import { resolveDesktopNonoPath } from "./sandbox-resources";
 import { QuickOpenShortcutController } from "./quick-open-shortcut-controller";
 import { registerFixedRendererIpc, type FixedRendererIpcRegistration } from "./remote-hosts/desktop-adapter";
 import { LocalUpdateService } from "./local-update-service";
-import { attachWindowLifecycle, installProcessErrorLogging, quitDesktop } from "./main-lifecycle";
+import { attachWindowLifecycle, createStderrWriter, installProcessErrorLogging, quitDesktop } from "./main-lifecycle";
 import { attachNavigationGuards, blockWebviewAttachment, buildContentSecurityPolicy, createAppUrlMatcher, createMainWindowOptions, installContentSecurityPolicy } from "./window-security";
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
@@ -37,10 +37,11 @@ let bootstrapFailed = false;
 
 blockWebviewAttachment(app);
 
+const writeStderr = createStderrWriter(process.stderr);
 installProcessErrorLogging((message, details) => {
   // 日志目录还没准备好时，错误只能写到 stderr。
   if (startupLogPath) void logMain(message, details);
-  else process.stderr.write(formatLogLine(message, details));
+  else writeStderr(formatLogLine(message, details));
 });
 
 function pathPlatform(): ActSpaceDataRootPlatform {
@@ -96,7 +97,7 @@ async function ensureDataDirectories(): Promise<AppDataRoots> {
 async function logMain(message: string, details?: Record<string, unknown>): Promise<void> {
   const line = formatLogLine(message, details);
   if (startupLogPath) await appendFile(startupLogPath, line, "utf8").catch(() => undefined);
-  if (process.env.ACTSPACE_LOG_STDERR === "1") process.stderr.write(line);
+  if (process.env.ACTSPACE_LOG_STDERR === "1") writeStderr(line);
 }
 
 function formatLogLine(message: string, details?: Record<string, unknown>): string {

@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Windows 上启动终端退出后，写向已关闭管道的诊断日志会反复弹出 EPIPE。现在只停用失效的标准错误输出，主进程继续写文件日志并启动。另完成 7284 秒隔离服务稳定性验收。
 - 修复搜索取消后还会尝试下一家、读页断线误报 5 MiB 超限和未读响应滞留。主动停止不重试，读到一半断线允许重试，超限与 HTTP 错误保持独立。
 - 修复模型测试同时连接同一代理时遗留连接的问题。模型列表与余额请求的超时现在覆盖响应正文，丢弃错误正文会释放连接。
 - 修复 Harness 选择记录测试重开同一目录后并发清理引起的 EPERM。临时根仅在创建时登记，所有记录实例关闭后只清理一次。
@@ -93,6 +94,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/main/{index,main-lifecycle,test/main-lifecycle.test}.ts`、`docs/RELIABILITY.md` 收敛早期错误与可选日志镜像，覆盖同步和异步管道写错。
 - `packages/web/tool-web/{README.md,src/node-ports.ts,src/test/interruptions.test.ts}`、`docs/design-docs/tool-system/agent-web-tools.md` 同步搜索、读页的取消、释放、超限和重试契约。
 - `packages/llm/llm-service/{README.md,src/provider-{network,proxy}.ts,src/test/provider-{network,proxy}.test.ts}` 核对共享代理、初始化失败重试、关闭、正文超时和错误收尾。
 - `packages/harness-evolution/harness-control/src/test/selection-store.test.ts` 调整临时目录的所有权登记和释放顺序。

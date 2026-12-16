@@ -39,6 +39,21 @@ export async function runShutdownSteps(steps: readonly ShutdownStep[], log: Log)
 
 type ProcessLike = Pick<NodeJS.EventEmitter, "on" | "off">;
 
+/** The launcher can close its pipe before Electron is ready. Never log that failure back to the pipe. */
+export function createStderrWriter(stream: NodeJS.WritableStream): (line: string) => void {
+  let listening = false;
+  let failed = false;
+  return (line) => {
+    if (failed || !stream.writable) return;
+    if (!listening) {
+      listening = true;
+      stream.on("error", () => { failed = true; });
+    }
+    try { stream.write(line); }
+    catch { failed = true; }
+  };
+}
+
 /**
  * Log uncaught exceptions and unhandled rejections from the main process.
  * Exceptions use the monitor event so Electron's default handling stays as is.

@@ -1,10 +1,45 @@
 import { EventEmitter } from "node:events";
+import { PassThrough, Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { attachWindowLifecycle, installProcessErrorLogging, runShutdownSteps } from "../main-lifecycle";
+import { attachWindowLifecycle, createStderrWriter, installProcessErrorLogging, runShutdownSteps } from "../main-lifecycle";
 
 function fakeWindow() {
   return new EventEmitter();
 }
+
+describe("desktop diagnostics", () => {
+  it("keeps one listener and stops mirroring logs when the launcher's pipe breaks", () => {
+    const stream = new PassThrough();
+    const mirror = createStderrWriter(stream);
+    expect(stream.listenerCount("error")).toBe(0);
+    mirror("starting\n");
+    mirror("ready\n");
+    expect(stream.listenerCount("error")).toBe(1);
+    stream.emit("error", Object.assign(new Error("broken pipe"), { code: "EPIPE" }));
+    mirror("closing\n");
+    expect(stream.read().toString()).toBe("starting\nready\n");
+  });
+
+  it("does not raise an uncaught exception when a write fails asynchronously", async () => {
+    const stream = new Writable({ write(_line, _encoding, done) {
+      queueMicrotask(() => done(Object.assign(new Error("broken pipe"), { code: "EPIPE" })));
+    } });
+    const closed = new Promise<void>((resolve) => stream.once("close", resolve));
+    const mirror = createStderrWriter(stream);
+    mirror("starting\n");
+    await closed;
+    expect(() => mirror("ready\n")).not.toThrow();
+  });
+
+  it("does not retry a synchronous stderr failure", () => {
+    const stream = new PassThrough();
+    const write = vi.spyOn(stream, "write").mockImplementation(() => { throw new Error("stream closed"); });
+    const mirror = createStderrWriter(stream);
+    mirror("starting\n");
+    mirror("ready\n");
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("main window lifecycle", () => {
   it("runs onClosed when the window closes", () => {

@@ -13,6 +13,8 @@ Desktop 启动必须初始化：
 - 桌面端目录（Electron `userData`，默认 `~/Library/Application Support/ActSpace/`，`ACTSPACE_DESKTOP_DATA_DIR` 覆盖）：只放窗口位置、本地更新、远程 Host 这类桌面外壳自己的状态；
 - 开发态仓库 `logs/` 或安装态桌面端目录的 `logs/`：本地排障日志。`desktop-v2.log` 启动时超过 5 MB 就滚动成 `.log.1`。
 
+桌面主进程在 `ACTSPACE_LOG_STDERR=1` 时把日志另写一份到标准错误。启动终端提前关闭或管道失效时停止这份输出，文件日志和应用启动继续，不把管道错误递归写回同一输出。
+
 每个目录放什么见[目录布局设计](design-docs/core-directory-layout.md)。应用数据目录和用户 workspace 必须分离。文件工具默认操作显式 workspace；Session、凭据、运行时诊断和临时产物不得隐式成为 workspace 内容。
 
 ## Session Journal
