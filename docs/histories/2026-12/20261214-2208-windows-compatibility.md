@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 同一来源内多个 Skill 共用 ID 时，先按目录名选出有效项，再按显示名排列。设置与运行时共用目录遍历、深度和条数限制。
 - 发送前已选 Skill 被停用或移除时，会话从笼统的上下文错误改为指出不可用标识和处理办法。保留其他来源的错误边界。
 - 禁用的 Skill 原先仍出现在发给模型的目录中。现在按轮次读取禁用设置，合并来源后移除对应标识，保留扩展页管理能力。
 - Win10 复现了 UTF-8 BOM 文件无法安装、小写 skill.md 安装后不可见、缺省标识取错的问题。现在安装与读取共用文件头规则，扩展页按操作结果显示提示。
@@ -144,6 +145,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/skill/skill/src/{skill-file,discovery,fixed-renderer-skills}.ts` 与列表测试、Skill 加载设计。
 - `packages/context/context-engine/src/registry.ts`、`packages/context/prompt/src/skills/contributor.ts`、上下文集成测试。
 - CLI 的两条 Host 启动路径、`@actspace/skill`、`@actspace/prompt` 的轮次缓存和测试。
 - `packages/skill/skill` 文件发现与安装、`SkillsSection.tsx` 及相关测试和说明。

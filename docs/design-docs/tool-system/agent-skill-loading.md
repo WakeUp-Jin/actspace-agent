@@ -26,20 +26,22 @@ description: Use when building or reviewing frontend interfaces.
 
 本地文件允许开头有一个 UTF-8 BOM，换行可以是 LF 或 CRLF。Windows 的文件名匹配不区分大小写，解析目录名时兼容盘符路径的反斜杠。读取时保留原文与文件摘要。正文摘要只计算文件头之后的内容。
 
-不合法 frontmatter、ID 或 description 不进入 catalog。当前没有单条 Skill warning/shadowed DTO；目录读取失败会跳过，已发现文件读取失败可能传播为发现失败，不能承诺所有错误都只产生 warning。
+文件头、ID 或描述不符合规则时跳过该条目。扩展页会列出单文件读取警告并标记同 ID 的低优先级条目。运行时遇到已发现文件的读取错误仍可能终止发现。
 
 ## 发现根与去重
 
-按以下顺序扫描，先加入的相同 `id` 生效：
+按以下顺序扫描，先加入的相同 `id` 生效。扩展列表和运行时都按目录遍历顺序确定优先级，按显示名排序只影响展示。
 
 1. `<workspaceRoot>/.actspace/skills/`
 2. `<workspaceRoot>/.agents/skills/`
 3. `<workspaceRoot>/.claude/skills/`
-4. `<主目录>/skills/`（`dataRoot` 下的 `skills/`，桌面端和命令行就是 `~/.actspace/skills/`；用户自己放的和设置里安装的都在这里）
-5. `<home>/.agents/skills/`
-6. `<home>/.claude/skills/`
+4. 已加载的上下文文件包中的 Skill
+5. `<主目录>/skills/`（桌面端和命令行默认为 `~/.actspace/skills/`，含手动放入和通过扩展页安装的内容）
+6. `<home>/.agents/skills/`
+7. `<home>/.claude/skills/`
+8. 随应用提供的官方 Skill
 
-每个根按目录名稳定排序，递归深度上限为 6，每根最多处理 512 个 `SKILL.md`。重复判断使用 `id`，不是显示名称。Catalog 保留来源和绝对路径；来源标识按根目录依次是 `.actspace/skills`、`.agents/skills`、`.claude/skills`、`actspace-home`（界面显示「主目录」）、`agents-user`、`claude-user`。旧的 `<dataRoot>/.actspace/skills` 根和 `actspace-userData`、`actspace-userData-legacy` 标识已删除。主目录、规则文件的两条链和开发版隔离见[目录布局设计](../core-directory-layout.md)第 5、6 节。
+按目录名排序，递归深度上限为 6，每个扫描根最多处理 512 个 `SKILL.md`。目录保留绝对路径及来源，依次为 `.actspace/skills`、`.agents/skills`、`.claude/skills`、`package:<包名>`、`actspace-home`（界面显示「主目录」）、`agents-user`、`claude-user`、`actspace-official@<版本>`。主目录、规则文件的两条链和开发版隔离见[目录布局设计](../core-directory-layout.md)第 5、6 节。
 
 ## Prompt 与正文读取
 

@@ -1,6 +1,33 @@
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+
 /** The settings list and runtime discovery must accept the same local files. */
-export function isSkillFile(name: string): boolean {
+function isSkillFile(name: string): boolean {
   return name === "SKILL.md" || (process.platform === "win32" && name.toLowerCase() === "skill.md");
+}
+
+/** Keep the priority of duplicate ids independent of their translated display names. */
+export async function visitSkillFiles(root: string, visit: (path: string) => Promise<void>, options?: { skipUnreadable: boolean }): Promise<void> {
+  let files = 0;
+  async function walk(folder: string, depth: number): Promise<void> {
+    if (depth > 6) return;
+    let entries;
+    try { entries = await readdir(folder, { withFileTypes: true }); } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (options?.skipUnreadable || code === "ENOENT" || code === "ENOTDIR") return;
+      throw error;
+    }
+    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+      if (files >= 512) break;
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) await walk(path, depth + 1);
+      else if (entry.isFile() && isSkillFile(entry.name)) {
+        files++;
+        await visit(path);
+      }
+    }
+  }
+  await walk(root, 0);
 }
 
 export function readSkillHeader(text: string, path: string) {

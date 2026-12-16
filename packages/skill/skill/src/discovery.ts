@@ -1,10 +1,10 @@
 import { officialSkillsRoot, OFFICIAL_SKILLS_VERSION } from "@actspace/official-skills";
 import { homePath } from "@actspace/shared";
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { SkillCatalog, type SkillRecord } from "./catalog.js";
-import { isSkillFile, readSkillHeader } from "./skill-file.js";
+import { readSkillHeader, visitSkillFiles } from "./skill-file.js";
 
 /** Source id of `<dataRoot>/skills`: the user's own Skills and the ones installed from Settings. */
 export const ACTSPACE_HOME_SKILL_SOURCE = "actspace-home";
@@ -32,25 +32,13 @@ export async function discoverSkills(input: string | SkillDiscoveryOptions, root
     scanRoots.push({ root: resolve(options.homeDir, ".claude/skills"), source: "claude-user" });
   }
   if (options.officialRoot !== false) scanRoots.push({ root: options.officialRoot ?? officialSkillsRoot, source: `actspace-official@${OFFICIAL_SKILLS_VERSION}` });
-  for (const { root, source } of scanRoots) await scanRoot(root, source, catalog, 0, { files: 0 });
+  for (const { root, source } of scanRoots) {
+    await visitSkillFiles(root, async path => {
+      const skill = await parseSkill(path, source);
+      if (skill !== null) catalog.add(skill);
+    });
+  }
   return catalog.withoutDisabled(options.disabled);
-}
-
-async function scanRoot(root: string, source: string, catalog: SkillCatalog, depth: number, state: { files: number }): Promise<void> {
-  if (depth > 6 || state.files >= 512) return;
-  let entries;
-  try { entries = await readdir(root, { withFileTypes: true }); } catch (error) {
-    if (error && typeof error === "object" && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return;
-    throw error;
-  }
-  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-    const fullPath = join(root, entry.name);
-    if (entry.isDirectory()) { await scanRoot(fullPath, source, catalog, depth + 1, state); continue; }
-    if (!entry.isFile() || !isSkillFile(entry.name)) continue;
-    state.files += 1;
-    const skill = await parseSkill(fullPath, source);
-    if (skill !== null) catalog.add(skill);
-  }
 }
 
 export async function parseSkill(path: string, source: string): Promise<SkillRecord | null> {

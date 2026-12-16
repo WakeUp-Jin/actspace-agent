@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -47,6 +47,37 @@ it("returns actionable results for an empty skill directory and a duplicate inst
     await writeFile(join(source, "SKILL.md"), "---\nname: notes\ndescription: 新版\n---\n新版");
     expect(await installFixedRendererSkill(dataRoot, source)).toMatchObject({ ok: false, error: expect.stringContaining("同名目录") });
     expect((await discoverSkills({ dataRoot, workspaceRoot: root, officialRoot: false })).get("notes")?.description).toBe("旧版");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it("never merges an installation into an existing folder, even when no filenames overlap", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skill-reserve-"));
+  try {
+    const dataRoot = join(root, "data"), target = join(dataRoot, "skills", "notes"), source = join(root, "notes");
+    await mkdir(target, { recursive: true });
+    await writeFile(join(target, "keep.md"), "原件");
+    await mkdir(source);
+    await writeFile(join(source, "SKILL.md"), "---\nname: notes\ndescription: 新版\n---\n新版");
+    await writeFile(join(source, "A.md"), "仅在安装来源中");
+    expect(await installFixedRendererSkill(dataRoot, source)).toMatchObject({ ok: false, error: expect.stringContaining("同名目录") });
+    expect(await readdir(target)).toEqual(["keep.md"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it("chooses the first folder for duplicate ids even when its title sorts last", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skill-order-"));
+  try {
+    const opts = { workspaceRoot: root, dataRoot: join(root, "data"), homeDir: join(root, "home"), disabled: ["Z Notes"] };
+    for (const [dir, name] of [["first", "Z Notes"], ["last", "A Notes"]]) {
+      const folder = join(opts.dataRoot, "skills", dir);
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, "SKILL.md"), `---\nid: notes\nname: ${name}\ndescription: 测试\n---\n正文`);
+    }
+    const active = (await listFixedRendererSkills(opts)).items.filter(item => item.id === "notes" && !item.shadowed);
+    expect(active).toMatchObject([{ name: "Z Notes", enabledForAgent: false }]);
+    const runtime = { ...opts, officialRoot: false as const };
+    expect((await discoverSkills({ ...runtime, disabled: [] })).get("notes")?.path).toBe(active[0].location);
+    expect((await discoverSkills(runtime)).list()).toEqual([]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

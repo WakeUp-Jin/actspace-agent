@@ -1,9 +1,9 @@
 import { officialSkillsRoot, OFFICIAL_SKILLS_VERSION } from "@actspace/official-skills";
-import { cp, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, stat } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { basename, dirname, join, resolve } from "node:path";
 import { homePath, isLexicallyInside, type SkillInstallResult, type SkillListResult, type SkillUninstallResult } from "@actspace/shared";
-import { isSkillFile, readSkillHeader } from "./skill-file.js";
+import { readSkillHeader, visitSkillFiles } from "./skill-file.js";
 
 type SkillCandidate = {
   readonly id: string;
@@ -42,17 +42,18 @@ export async function listFixedRendererSkills(input: {
   const warnings: string[] = [];
   for (const root of roots) {
     const candidates = await scanSkills(root.path, root.source, root.scope, warnings);
-    for (const candidate of candidates) {
+    const group = candidates.map(candidate => {
       const shadowed = seen.has(candidate.id);
       seen.add(candidate.id);
-      items.push({
+      return {
         ...candidate,
         status: "available",
         removable: isInside(managedRoot, candidate.directory),
         enabledForAgent: !disabled.has(candidate.id) && !disabled.has(candidate.name),
         shadowed,
-      });
-    }
+      } as const;
+    });
+    items.push(...group.sort((left, right) => left.name.localeCompare(right.name)));
   }
   return { items, warnings };
 }
@@ -98,29 +99,14 @@ export async function uninstallFixedRendererSkill(dataRoot: string, directory: s
 
 async function scanSkills(root: string, source: string, scope: "project" | "user" | "official", warnings: string[]): Promise<SkillCandidate[]> {
   const items: SkillCandidate[] = [];
-  await walk(root, 0, async (path) => {
+  await visitSkillFiles(root, async (path) => {
     const skill = await readSkill(path, source, scope).catch((error: unknown) => {
       warnings.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     });
     if (skill !== null) items.push(skill);
-  });
-  return items.sort((left, right) => left.name.localeCompare(right.name));
-}
-
-async function walk(root: string, depth: number, visit: (path: string) => Promise<void>): Promise<void> {
-  if (depth > 6) return;
-  let entries;
-  try {
-    entries = await readdir(root, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-    const path = join(root, entry.name);
-    if (entry.isDirectory()) await walk(path, depth + 1, visit);
-    else if (entry.isFile() && isSkillFile(entry.name)) await visit(path);
-  }
+  }, { skipUnreadable: true });
+  return items;
 }
 
 async function readSkill(path: string, source: string, scope: "project" | "user" | "official"): Promise<SkillCandidate | null> {
