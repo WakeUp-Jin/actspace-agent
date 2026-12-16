@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修复 Harness 选择记录测试重开同一目录后并发清理引起的 EPERM。临时根仅在创建时登记，所有记录实例关闭后只清理一次。
 - 外部引擎测试中 Windows 版 CLI 在 300 毫秒前可能还没启动第二个进程，导致假阴性或未经握手就返回空模型。让 Windows 测试走原有 10 秒和 15 秒时限，增加实际握手发出且未发用户消息的断言。独立 Host 断连重启测试使用统一冷启动等待。
 - 修复恢复订阅后列表显示「还没收到过」和静置时相对时间停止。启动回放在现有读取中恢复各匹配订阅最近的 stored 时间，包括已停用和同一事件命中的次订阅。Space 看板、动态、名册记录、订阅收件和预览复用页面可见时钟。
 - 校正定时订阅检查与预览相差 8 小时的显示。检查结果使用订阅时区和日期，事件保留 UTC。无效时间直接提示，避免极大间隔显示 NaN，旧表单检查晚到后不能覆盖新配置。
@@ -90,6 +91,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/harness-evolution/harness-control/src/test/selection-store.test.ts` 调整临时目录的所有权登记和释放顺序。
 - `packages/external-engine/engine-driver/src/test/driver.test.ts`、`scripts/test/host-process.test.mjs` 补强引擎协议与打包后断连恢复测试。
 - `packages/im/subscription` 事件回放、状态初始化、文档和恢复用例，桌面 `space` 的相对时间、订阅行与预览，Space UI 规范与静置测试。
 - `packages/im/im-schedule`、桌面 `space/settings` 订阅表单、校验和时间预览、Space 设置测试及前端规范同步。

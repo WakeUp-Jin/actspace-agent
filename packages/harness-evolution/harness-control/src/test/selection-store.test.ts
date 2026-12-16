@@ -4,9 +4,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SelectionStore } from "../selection-store.js";
 import type { SelectionRecord } from "../contracts.js";
-const stores: SelectionStore[] = []; const roots: string[] = [];
-afterEach(async () => { await Promise.all(stores.splice(0).map(s => s.close())); await Promise.all(roots.splice(0).map(p => rm(p, { recursive: true, force: true }))); });
-async function create(root?: string) { root ??= await mkdtemp(join(tmpdir(), "harness-store-")); roots.push(root); const store = new SelectionStore(root, "test"); stores.push(store); await store.open(); return store; }
+const stores: SelectionStore[] = [];
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(stores.splice(0).map(store => store.close()));
+  await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true })));
+});
+async function create(root?: string) {
+  // Reopening a store reuses its directory. Register cleanup only at allocation.
+  if (root === undefined) {
+    root = await mkdtemp(join(tmpdir(), "harness-store-"));
+    roots.push(root);
+  }
+  const store = new SelectionStore(root, "test");
+  stores.push(store);
+  await store.open();
+  return store;
+}
 const record = (revision: number): SelectionRecord => ({ schemaVersion: 2, source: "request", harnessId: "main", revision, executionDigest: "execution", timestamp: new Date().toISOString() });
 it("recovers durable revisions and rejects another writer", async () => {
   const first = await create(); await first.append(record(1));
