@@ -1,5 +1,6 @@
 type ProviderFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 type ProxyDispatcher = { close(): Promise<void> };
+type ProxyEntry = { readonly dispatcher: ProxyDispatcher; readonly fetch: ProviderFetch };
 type UndiciModule = {
   readonly ProxyAgent: new (url: string) => ProxyDispatcher;
   readonly fetch: (input: unknown, init?: Record<string, unknown>) => Promise<Response>;
@@ -20,13 +21,24 @@ export function isProviderProxyError(value: unknown): value is ProviderProxyErro
 }
 
 export class ProviderProxyPool {
-  readonly #entries = new Map<string, { readonly dispatcher: ProxyDispatcher; readonly fetch: ProviderFetch }>();
+  readonly #entries = new Map<string, Promise<ProxyEntry>>();
   constructor(private readonly load: ProviderProxyPoolLoader = loadUndici) {}
 
   async getFetch(rawUrl: string): Promise<ProviderFetch> {
     const url = normalizeProviderProxyUrl(rawUrl);
-    const existing = this.#entries.get(url);
-    if (existing !== undefined) return existing.fetch;
+    let entry = this.#entries.get(url);
+    if (!entry) {
+      // Publish the pending load before yielding so concurrent probes and disposal see it.
+      entry = this.#create(url);
+      this.#entries.set(url, entry);
+      void entry.catch(() => {
+        if (this.#entries.get(url) === entry) this.#entries.delete(url);
+      });
+    }
+    return (await entry).fetch;
+  }
+
+  async #create(url: string): Promise<ProxyEntry> {
     let undici: UndiciModule;
     let dispatcher: ProxyDispatcher;
     try {
@@ -43,14 +55,16 @@ export class ProviderProxyPool {
         throw new ProviderProxyError({ cause: error });
       }
     };
-    this.#entries.set(url, { dispatcher, fetch });
-    return fetch;
+    return { dispatcher, fetch };
   }
 
   async dispose(): Promise<void> {
     const entries = [...this.#entries.values()];
     this.#entries.clear();
-    const results = await Promise.allSettled(entries.map(({ dispatcher }) => dispatcher.close()));
+    const results = await Promise.allSettled(entries.map(async (pending) => {
+      const entry = await pending.catch(() => undefined);
+      await entry?.dispatcher.close();
+    }));
     const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
     if (failed !== undefined) throw failed.reason;
   }
