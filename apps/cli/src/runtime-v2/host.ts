@@ -53,7 +53,10 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
         }
       }
       let active: import("@actspace/runtime").BootedRuntimeProfile | undefined;
-      const capabilities = ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const;
+      // The desktop workspace provides the local browser port. The separate plugin
+      // switch still defaults to off and a standalone server gets no browser grant.
+      const baseCapabilities = ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const;
+      const capabilities = desktop ? [...baseCapabilities, "browser"] as const : baseCapabilities;
       const workspaceRoot = config.workspaces[0].path;
       const host = { hostKind: "host" as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: randomUUID(), workspaceRef: workspaceRoot, capabilityCeiling: capabilities };
       const capabilitySet = { ids: capabilities, has: (id: string) => (capabilities as readonly string[]).includes(id), get: <T>(id: string): T => { throw new Error(`Unavailable capability ${id}`); } };

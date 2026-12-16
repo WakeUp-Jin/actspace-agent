@@ -183,7 +183,7 @@ transport 连接后先发送 `agent_browser_bridge.session.start`，参数为 `s
 
 ### 可见集合与注册生命周期
 
-`plugin.ts` 在 Browser capability ready 时注册全部 11 工具，scope dispose 时注销工具；只有 `disposeHost !== false` 时同时释放 Host capability，Desktop 默认 Harness 传入 false，由 Host 管理共享 capability。`packages/core/agent/src/agent-mode-policy.ts` 将 Browser 工具列入 Agent 模式白名单，Chat / Plan 不包含它们。`browser_help` 用于查询命令，不改变下一次请求的工具集合。
+桌面启动时提供 `browser` 能力，独立服务器保持原有能力范围。插件开关默认关闭，启用并重启后，`plugin.ts` 在宿主端口就绪时注册 11 个工具。插件卸载时注销工具。默认 Harness 传入 `disposeHost: false`，共享端口由 Host 管理。工具定义声明只在 Agent 模式可见，Chat 和 Plan 不包含它们。连接与注册独立，执行时仍需已验证的扩展和对应的操作许可。
 
 ## 连接生命周期
 
@@ -206,7 +206,7 @@ Turn 开始
 
 ### 惰性连接
 
-不是 turn 一开始就连接，而是第一次调用浏览器工具时才建立连接。如果整个 turn 不涉及浏览器，不产生任何连接开销。
+每轮首次调用浏览器工具时核验已保存的目标，使用最新端点建立连接，无需用户先打开扩展页。后续调用复用连接，并检查是否仍允许操作。没有浏览器调用的轮次无需连接。工作区通过 `session/event` 监听 `turn/end`，按会话和轮次释放连接，覆盖完成、失败和取消。分叉保留的同名轮次不会关闭父会话的连接。
 
 ### 断线重连
 

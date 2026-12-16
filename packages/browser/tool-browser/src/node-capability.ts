@@ -23,6 +23,8 @@ export type BrowserBridgeTransport = {
 export type NodeBrowserCapabilityOptions = {
   readonly ready: boolean;
   readonly socketPath: string;
+  /** Refresh the selected endpoint lazily. A desktop user need not open the extension panel first. */
+  readonly prepareTurn?: () => Promise<void>;
   readonly isAllowed?: () => boolean;
   readonly timeoutMs?: number;
   readonly maxFrameBytes?: number;
@@ -49,7 +51,7 @@ export function createNodeBrowserCapability(options: NodeBrowserCapabilityOption
   };
   return Object.freeze({
     ready: options.ready,
-    endTurn: (sessionId, turnId) => end(keyFor(sessionId, turnId)),
+    endTurn: (sessionId, turnId) => turns.size ? end(keyFor(sessionId, turnId)) : Promise.resolve(),
     dispose: async () => {
       const entries = [...turns.values()];
       turns.clear();
@@ -57,8 +59,17 @@ export function createNodeBrowserCapability(options: NodeBrowserCapabilityOption
       await Promise.allSettled(entries.map((entry) => entry.transport.dispose()));
     },
     async command(name, args, context) {
-      if (!options.ready || options.isAllowed?.() === false) return failure("BROWSER_UNAVAILABLE", "Chrome is disconnected in Settings.", true);
       const key = keyFor(context.sessionId, context.turnId);
+      if (options.ready && options.prepareTurn && !turns.has(key) && !context.signal.aborted) {
+        try {
+          await options.prepareTurn();
+        } catch {
+          return failure("BROWSER_UNAVAILABLE", "Could not verify the Chrome connection. Check the browser plugin in Extensions.", true);
+        }
+      }
+      if (context.signal.aborted) return failure("TOOL_ABORTED", "Browser command stopped before connecting.", false);
+      if (!options.ready || options.isAllowed?.() === false) return failure("BROWSER_UNAVAILABLE", "Chrome is disconnected. Check the browser plugin in Extensions.", true);
+      // Concurrent first actions share the status probe. Re-read the map after awaiting it.
       let entry = turns.get(key);
       if (!entry) {
         entry = { transport: transportFactory({ sessionId: context.sessionId, turnId: context.turnId }), pending: 0, ending: false };

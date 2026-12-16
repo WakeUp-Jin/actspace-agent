@@ -189,14 +189,19 @@ test("disable a broken plugin over the recovery gateway and restart with the sam
   await next.exited;
 });
 
+async function configureDesktopModel(home, env, baseUrl) {
+  const config = join(home, "host.json");
+  const workspace = join(dirname(home), "workspace");
+  await mkdir(workspace);
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: home, listen: { address: "127.0.0.1", port: 0 },
+    allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: workspace }] }));
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions",
+    "--base-url", baseUrl, "--model", "fixture", "--key", "fixture-only"], { env });
+}
+
 test("desktop service forks a submitted upload into a separately owned downloadable artifact", { timeout: 30000 }, async t => {
   const service = await start(t, { prepare: async (home, env) => {
-    const config = join(home, "host.json"), workspace = join(dirname(home), "workspace");
-    await mkdir(workspace);
-    await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: home, listen: { address: "127.0.0.1", port: 0 },
-      allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: workspace }] }));
-    await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions",
-      "--base-url", "http://127.0.0.1:1", "--model", "fixture", "--key", "fixture-only"], { env });
+    await configureDesktopModel(home, env, "http://127.0.0.1:1");
   } });
   const client = await authenticated(t, service, "ready");
   const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
@@ -233,6 +238,34 @@ test("desktop service forks a submitted upload into a separately owned downloada
   assert.equal((await service.exited)[0], 0, service.logs());
 });
 
+test("desktop exposes browser tools to the Agent after opt-in and restart", { timeout: 90000 }, async t => {
+  const { startAgentProvider } = await import("./fixtures/agent-provider.mjs");
+  const { promise, resolve: received } = Promise.withResolvers();
+  const provider = await startAgentProvider({ onRequest(_entry, body) {
+    if (body.tools?.length) received(body.tools.map(tool => tool.function.name).filter(name => name.startsWith("browser_")));
+  } });
+  t.after(() => provider.close());
+  const service = await start(t, { mock: false, prepare: async (home, env) => {
+    await configureDesktopModel(home, env, provider.baseUrl);
+    const settings = await ServiceSettings.open(home, async () => {});
+    try {
+      await settings.commit(settings.revision, ["tools"], draft => { draft.settings.tools.plugins = { "browser-tools": true }; });
+    } finally { await settings.dispose(); }
+    env.ABB_SUPPORT_DIR = join(home, "browser");
+    env.ABB_CHROME_MANIFEST_PATH = join(home, "standalone.json");
+  } });
+  const client = await authenticated(t, service, "ready");
+  const catalog = (await client.call("recovery.status")).plugins;
+  assert.equal(catalog.find(row => row.id === "browser-tools")?.loaded, true);
+  const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
+  await client.call("tasks.submit", { sessionId, submissionId: "tools", content: "desktop tool inventory" });
+  const names = await promise;
+  assert.ok(names.includes("browser_help") && names.includes("browser_tabs"), JSON.stringify(names));
+  assert.equal(new Set(names).size, 11);
+  service.child.disconnect();
+  assert.equal((await service.exited)[0], 0, service.logs());
+});
+
 test("parent disconnect during an active turn cancels the request before a new owner starts", { timeout: 45000 }, async t => {
   const provider = createServer();
   provider.listen(0, "127.0.0.1");
@@ -240,13 +273,7 @@ test("parent disconnect during an active turn cancels the request before a new o
   t.after(() => { provider.closeAllConnections(); provider.close(); });
   const received = once(provider, "request");
   const service = await start(t, { mock: false, prepare: async (home, env) => {
-    const config = join(home, "host.json");
-    const workspace = join(dirname(home), "workspace");
-    await mkdir(workspace);
-    await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: home, listen: { address: "127.0.0.1", port: 0 },
-      allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: workspace }] }));
-    await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions",
-      "--base-url", "http://127.0.0.1:" + provider.address().port + "/v1", "--model", "fixture", "--key", "fixture-only"], { env });
+    await configureDesktopModel(home, env, "http://127.0.0.1:" + provider.address().port + "/v1");
   } });
   const client = await authenticated(t, service, "ready");
   const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });

@@ -45,6 +45,47 @@ function fakeTransport(trace: Array<{ readonly method: string; readonly params: 
 }
 
 describe("v2 Browser Bridge capability", () => {
+  it("checks the saved connection only on the first browser action of a turn and gates every action", async () => {
+    let allowed = false;
+    let probes = 0;
+    const trace: { method: string; params: unknown }[] = [];
+    const browser = createNodeBrowserCapability({
+      ready: true, socketPath: "/unused", isAllowed: () => allowed,
+      prepareTurn: async () => { probes++; allowed = true; },
+      transportFactory: () => fakeTransport(trace),
+    });
+    const call = () => browser.command("browser_help", {}, context());
+    expect(probes).toBe(0);
+    expect((await call()).status).toBe("completed");
+    expect((await call()).status).toBe("completed");
+    allowed = false;
+    expect((await call()).failure?.code).toBe("BROWSER_UNAVAILABLE");
+    expect(probes).toBe(1);
+    await browser.endTurn?.("session-1", "turn-1");
+    expect((await browser.command("browser_help", {}, { ...context(), turnId: "turn-2" })).status).toBe("completed");
+    expect(probes).toBe(2);
+    await browser.dispose?.();
+    expect(trace.filter(item => item.method === "dispose")).toHaveLength(2);
+  });
+
+  it("does not start a browser session after a failed or cancelled check", async () => {
+    let opened = false;
+    const controller = new AbortController();
+    let tries = 0;
+    const browser = createNodeBrowserCapability({
+      ready: true, socketPath: "/unused",
+      prepareTurn: async () => {
+        if (tries++ === 0) throw new Error("offline");
+        controller.abort();
+      },
+      transportFactory: () => { opened = true; return fakeTransport([]); },
+    });
+    const check = () => browser.command("browser_help", {}, { ...context(), signal: controller.signal });
+    expect((await check()).failure?.code).toBe("BROWSER_UNAVAILABLE");
+    expect((await check()).failure?.code).toBe("TOOL_ABORTED");
+    expect(opened).toBe(false);
+  });
+
   it.each([
     ["download", "cua", "download_media"],
     ["file_upload", "io", "set_file_chooser_files"],

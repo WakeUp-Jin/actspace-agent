@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import {
   ACTSPACE_SERVICE_IDS,
+  containNotification,
   getService,
   provideService,
   serviceKey,
@@ -68,17 +69,31 @@ export function installLocalServices(
     get socketPath() {
       return browser.socketPath;
     },
+    prepareTurn: async () => {
+      if (ready) await browser.getStatus();
+    },
     isAllowed: () => ready && browser.isBrowserAllowed(),
   });
   browser.setBrowserDisposer(async () => capability.dispose?.());
   browser.setTurnTerminator(async (s, t) => capability.endTurn?.(s, t));
   provideService(ctx, BROWSER_TOOLS_HOST_PORT, capability);
+  // Journal termination covers completion, cancellation and failure. A fork may
+  // replay a parent's turn id, so only release the transport of the owning session.
+  const offTurn = ctx.on?.("session/event", containNotification(ctx, function (
+    this: { sessionId?: string } | undefined,
+    event: { type: string; data?: { turnId?: string } },
+  ) {
+    if (event.type === "turn/end" && this?.sessionId && event.data?.turnId) {
+      return browser.endTurn(this.sessionId, event.data.turnId);
+    }
+  }));
   const markReady = () => { ready = true; browser.setRuntimeReady(true); };
   const offReady = registry.onProfileReady?.(markReady);
   if (!offReady) markReady();
   ctx.effect?.(
     () => async () => {
       offReady?.();
+      if (typeof offTurn === "function") offTurn();
       if (ready) browser.setRuntimeReady(false);
       ready = false;
       browser.dispose();

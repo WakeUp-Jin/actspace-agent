@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修正扩展页已连接但桌面会话拿不到浏览器工具的问题。桌面启动提供浏览器能力，原有默认关闭和独立服务器的能力范围不变。每轮首个操作重验所选实例，完成、中断和失败时按会话与轮次释放连接。
 - 让 Windows 浏览器助手使用当前用户的 Chrome 原生消息清单及专用命名管道。修复低精度时钟下并发请求串号、旧助手无法升级、源码编译依赖 Bash 和中文错误被截断。连接检查核对助手与扩展身份，切换时仍需在目标资料内点击确认。
 - Space 窄窗抽屉的回归测试在 Windows 冷启动时可能早于异步面板加载完成。将等待限于实际成员标签出现，沿用同文件设置页等待上限。
 - 收拢 Windows 上工作区、审查和自写插件 Git 进程的长路径及管道错误。工作区与审查共用 Git 调用，进程级启用长文件名并按 Windows 命令行长度拆分批量对比。Git 拒绝超长根目录时可在本地使用普通会话，显式分支或工作树请求会报错。
@@ -100,6 +101,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/cli/src/runtime-v2/host.ts`、`packages/workspace/workspace`、`packages/browser/tool-browser`、`scripts/test/desktop-service.test.mjs` 及浏览器集成设计。增加真实服务模型请求、首次操作、取消与会话终止回归。
 - `browser-bridge/apps/cli`、`browser-bridge/go.work`、`packages/browser/tool-browser`、浏览器打包和校验脚本、`scripts/test` 及工作流。同步助手文档、集成设计与 CI 说明，Windows 制品检查两份依赖许可证。
 - `apps/desktop/src/renderer/test/space-entry.test.tsx` 的窄窗口右栏异步断言。
 - `packages/workspace/workspace` 的 Git 调用、审查引擎和 worker、会话准备及回归测试，以及 `packages/harness-evolution/harness-repo` 的 Git 调用、测试和两包 README。
