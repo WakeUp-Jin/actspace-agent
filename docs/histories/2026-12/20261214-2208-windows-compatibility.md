@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 桌面 Markdown 回放用例等待数学与 HTML 两个动态模块真实渲染后再比对，失败保证卸载。不改变产品的渲染时序、逐帧计数或四倍降频判据。
 - 桌面保存同一草稿的连接测试结果。再次获取模型按探测前版本提交状态，避免旧地址的结果覆盖新配置。修改服务地址、代理、协议或密钥会使旧状态失效，CLI 改配置同样处理。修正失焦保存与重新获取的顺序，并在保存成功时清除旧提示。
 - 更新桌面 Git 进程测试。逐项校验 Windows 单进程长路径选项，超长路径仅在创建子进程时转成扩展格式，不写用户 Git 配置。
 - 从 Host 的只读设置视图解析当前会话使用的模型。两个中转服务提供同名模型时按实际安装写入连接编号。恢复旧记录只在完整键指向同一安装时兼容历史提供商前缀，显式选择仍需匹配，原始记录不改写。
@@ -106,6 +107,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/renderer/test/chat-markdown-throttle.test.tsx`。
 - `apps/desktop` 的模型设置、主进程 IPC 与对应测试，`packages/util/shared` 模型输入，`packages/llm/llm-service` 和 `packages/settings/settings` 的连接写入与测试。
 - `scripts/test/desktop-service/run-git.test.ts`。
 - `packages/core/runtime/src` 的模型选择、设置视图与会话测试，`scripts/test` 的桌面服务用例和启动夹具。
