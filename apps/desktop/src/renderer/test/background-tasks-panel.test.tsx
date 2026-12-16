@@ -56,6 +56,16 @@ it("does not claim a copy succeeded when the clipboard rejects and lets the user
   }
 });
 
+it("moves the Windows stop control away from the bottom-right IME toolbar", async () => {
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  try {
+    overrideBridge({ "tasks.listBackground": vi.fn().mockResolvedValue([dev]), "tasks.readBackgroundOutput": vi.fn().mockResolvedValue({ task: dev, text: "ok" }) });
+    renderPanel({ taskId: "bash_dev", revision: 1 });
+    const stop = await screen.findByRole("button", { name: "停止" });
+    expect(stop.closest("footer")).toHaveClass("flex-row-reverse");
+  } finally { platform.mockRestore(); }
+});
+
 it("opens a command's live output and stops it for the user", async () => {
   const read = vi.fn().mockResolvedValue({ task: dev, text: "$ pnpm dev\nready" });
   const stop = vi.fn().mockResolvedValue({ ...dev, status: "stopped", endedAt: now, exitCode: null });

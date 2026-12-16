@@ -4,7 +4,7 @@ import type { BackgroundBashTaskView } from "@actspace/shared/runtime-v2";
 import { tasksApi } from "../../api/tasks";
 import { useRunTargetContext } from "../../target/run-target-context";
 import { EnvironmentIcon } from "../messages/BashRunBlock";
-import { Button } from "../ui/Button";
+import { TaskStopFooter } from "./TaskStopFooter";
 import { IconButton } from "../ui/IconButton";
 import type { BackgroundTaskFocus } from "./RightPanelContext";
 
@@ -187,14 +187,8 @@ function BackgroundTaskDetail({ sessionId, task, controls, onBack, onTask }: {
         {outputError ? <span role="alert">无法读取输出：{outputError}</span> : text === undefined ? "正在读取输出…" : text || (running ? "还没有输出。" : "没有输出。")}
       </pre>
     </div> : null}
-    {controls ? <footer className="flex shrink-0 items-center gap-3 px-4 py-3 text-act-xs text-text-muted">
-      {running ? <>
-        <span className="flex-1">{stopError ? <span role="alert" className="text-on-danger">停止失败：{stopError}</span> : "停止后会告诉模型是你停的"}</span>
-        <Button variant="danger" busy={stopping} disabled={stopping} onClick={() => void stop()}>
-          {stopping ? null : <Square size={11} fill="currentColor" aria-hidden="true" />}停止
-        </Button>
-      </> : <span>命令已结束。</span>}
-    </footer> : null}
+    {controls && running ? <TaskStopFooter stopping={stopping} error={stopError} hint="停止后会告诉模型是你停的" onStop={() => void stop()} /> : null}
+    {controls && !running ? <footer className="shrink-0 px-4 py-3 text-act-xs text-text-muted">命令已结束。</footer> : null}
   </section>;
 }
 

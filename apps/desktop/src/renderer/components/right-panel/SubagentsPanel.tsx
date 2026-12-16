@@ -2,7 +2,7 @@ import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy, FolderOpen, LoaderCircle, Square } from "lucide-react";
 import { subagentKindLabel, type MessageBlock, type SubAgentTranscriptRef, type SubagentListItem } from "@actspace/shared";
 import { IconButton } from "../ui/IconButton";
-import { Button } from "../ui/Button";
+import { TaskStopFooter } from "./TaskStopFooter";
 import { ActivityLine, AgentAvatar, SubagentStatus, agentModelLabel, formatAgentDuration } from "../messages/AgentIdentity";
 import { MarkdownProse } from "../messages/MarkdownProse";
 import { TurnView } from "../conversation/TurnView";
@@ -205,12 +205,7 @@ function SubagentDetail({ sessionId, item, view, controls, onToggleView, onBack,
     {view === "trajectory"
       ? <div className="flex min-h-0 flex-1 flex-col" aria-label="子 Agent 执行轨迹"><TrajectoryView sessionId={item.agentId} variant="panel" afterSeq={item.inheritedThroughSeq} /></div>
       : <TranscriptDetail sessionId={sessionId} item={item} />}
-    {running && controls ? <footer className="flex shrink-0 items-center gap-3 border-t border-line px-4 py-3 text-act-xs text-text-muted">
-      <span className="flex-1">{stopError ? <span role="alert" className="text-on-danger">停止失败：{stopError}</span> : null}</span>
-      <Button variant="danger" busy={stopping} disabled={stopping} onClick={onStop}>
-        {stopping ? null : <Square size={11} fill="currentColor" aria-hidden="true" />}停止
-      </Button>
-    </footer> : null}
+    {running && controls ? <TaskStopFooter stopping={stopping} error={stopError} divider onStop={onStop} /> : null}
   </section>;
 }
 

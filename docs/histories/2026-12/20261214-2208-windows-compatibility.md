@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Windows 拼音浮条挡住右下角详情中的「停止」。将本机命令和子 Agent 共用的停止按钮放到底栏左侧，其他平台保留原位置。
 - Windows 输出只有一行但以 CRLF 结束时，后台任务面板原来显示两行。修正行数，保留空行，不在每次计时渲染分割字符串。复制失败允许重试，读取失败时禁止复制过期内容。远端命令卡片改为提示查看详情。
 - Web 版本更新提示增加关闭入口。窄屏可以继续阅读下方消息，稍后仍能更新。
 - 修复 Web 在宽窄布局切换时重建会话页导致断线期间已读消息及队列消失的问题。运行中和暂停且有待发任务时，提交入口明确提示加入队列。
@@ -120,6 +121,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/renderer/components/right-panel/{TaskStopFooter,BackgroundTasksPanel,SubagentsPanel}.tsx`、对应测试、后台任务规范和发布记录。
 - `apps/desktop/src/renderer/components/{right-panel/BackgroundTasksPanel,messages/BashRunBlock}.tsx`、`test/background-tasks-panel.test.tsx` 和后台面板规范。
 - `apps/web/src/ui/{Toast.tsx,test/ui.test.tsx}` 及 Web 规范记录常驻提示的关闭行为。
 - `apps/web/src/app/{Layout.tsx,test/Layout.test.tsx}`、`pages/session/{Composer,ComposerBox,test/Composer.test}.tsx`、`ui/SendButton.tsx`、Web 规范和更新记录。

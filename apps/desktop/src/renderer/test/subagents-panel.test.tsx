@@ -254,7 +254,7 @@ it("shows an ended engine agent without child session records as its final reply
   expect(transcript).toHaveBeenCalledTimes(2);
 });
 
-it("stops a running agent from its detail footer", async () => {
+it.each(["Win32", "MacIntel"])("stops a running agent from its detail footer on %s", async platform => {
   const interrupt = vi.fn().mockResolvedValue({ ok: true });
   overrideBridge({
     "sessions.getSubagents": vi.fn().mockResolvedValue([item("scan", "running")]),
@@ -262,8 +262,13 @@ it("stops a running agent from its detail footer", async () => {
     "sessions.interruptSubagent": interrupt,
   });
   panel({ agentId: "scan", view: "chat", revision: 1 });
-  fireEvent.click(await screen.findByRole("button", { name: "停止" }));
-  await waitFor(() => expect(interrupt).toHaveBeenCalledWith({ sessionId: "parent", agentId: "scan" }));
+  const os = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+  try {
+    const stop = await screen.findByRole("button", { name: "停止" });
+    expect(stop.closest("footer")?.classList.contains("flex-row-reverse")).toBe(platform === "Win32");
+    fireEvent.click(stop);
+    await waitFor(() => expect(interrupt).toHaveBeenCalledWith({ sessionId: "parent", agentId: "scan" }));
+  } finally { os.mockRestore(); }
 });
 
 it("returns to the list with a note when the focused agent is not found", async () => {
