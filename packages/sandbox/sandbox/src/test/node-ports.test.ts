@@ -5,6 +5,32 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createNodeSandboxHostPort, findBundledNono, repoNonoPath, spawnHostProcess } from "../node-ports.js";
 
 describe("node sandbox host port", () => {
+  it.runIf(process.platform === "win32").each([false, true])("starts the command in its long Windows workspace (launch receipt %s)", async gated => {
+    const root = await mkdtemp(join(tmpdir(), "进程工作区 "));
+    try {
+      const cwd = join(root, ...Array(24).fill("项目归档 长目录 2026"));
+      await mkdir(cwd, { recursive: true });
+      await writeFile(join(cwd, "文件.txt"), "工作区已就绪");
+      const child = spawnHostProcess({
+        command: process.execPath, cwd, env: process.env,
+        args: ["-e", "process.stdout.write(require('node:fs').readFileSync('文件.txt', 'utf8'))"],
+        ...(gated ? { beforeStart: async () => async () => {} } : {}),
+      });
+      let result = "";
+      child.onOutput(chunk => { result += chunk.text; });
+      expect(await child.exited).toEqual({ exitCode: 0, signal: null });
+      expect(result).toBe("工作区已就绪");
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+  });
+
+  it("reports a missing working directory without emitting an uncaught pipe error", async () => {
+    const root = await mkdtemp(join(tmpdir(), "missing-cwd-"));
+    try {
+      const child = spawnHostProcess({ command: process.execPath, args: ["-v"], cwd: join(root, "missing"), env: process.env });
+      expect((await child.exited).startError).toMatch(/ENOENT/);
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+  });
+
   it("streams output and reports exit", async () => {
     const child = spawnHostProcess({ command: process.execPath, args: ["-e", "process.stdout.write('a\\n'); process.stderr.write('b'); process.exitCode = 4"], cwd: process.cwd(), env: process.env });
     const chunks: string[] = [];

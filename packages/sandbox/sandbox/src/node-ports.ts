@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir, release } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, toNamespacedPath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
@@ -69,12 +69,18 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
     ? ["-c", 'read -r ready && [ "$ready" = go ] && exec "$@" </dev/null', "launch", spec.command, ...spec.args]
     : ["-e", windowsLauncher, "--", spec.command, ...spec.args];
   const env = gate && !group && process.versions.electron ? { ...spec.env, ELECTRON_RUN_AS_NODE: "1" } : spec.env;
-  const child = spawn(command, args, { cwd: spec.cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: group, windowsHide: true });
+  const cwd = !group && spec.cwd.length >= 260 ? toNamespacedPath(spec.cwd) : spec.cwd;
+  const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: group, windowsHide: true });
   child.stdin.on("error", () => { /* The child was stopped while waiting. */ });
   const listeners = new Set<(chunk: OutputChunk) => void>();
   const forward = (stream: OutputChunk["stream"]) => {
     const decoder = new StringDecoder("utf8");
     const emit = (text: string) => { if (text) for (const listener of listeners) listener({ stream, text }); };
+    // Windows may report ENOTCONN on both pipes after a spawn error. The child reports the launch failure.
+    child[stream].on("error", (error) => {
+      if (child.pid === undefined) return;
+      for (const listener of listeners) listener({ stream: "stderr", text: `${stream}: ${error.message}\n` });
+    });
     child[stream].on("data", (value: Buffer) => emit(decoder.write(value)));
     child[stream].on("end", () => emit(decoder.end()));
   };

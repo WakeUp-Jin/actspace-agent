@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { toNamespacedPath } from "node:path";
 import { toolChildEnv } from "@actspace/shared";
 
 // 单次输出上限：一次宽泛的 grep 很容易命中几百行，全部进模型上下文和会话日志。截断时提示模型缩小范围。
@@ -11,7 +12,11 @@ export async function runRipgrep(command: string | undefined, args: readonly str
     let stderr = "";
     let truncated = false;
     let settled = false;
-    const child = spawn(command || "rg", [...args], { cwd, windowsHide: true, env: toolChildEnv(process.env), stdio: ["ignore", "pipe", "pipe"] });
+    // Only the Windows process launcher needs the extended path. Keep search results workspace-relative.
+    const child = spawn(command || "rg", [...args], {
+      cwd: process.platform === "win32" && cwd.length >= 260 ? toNamespacedPath(cwd) : cwd,
+      windowsHide: true, env: toolChildEnv(process.env), stdio: ["ignore", "pipe", "pipe"],
+    });
     const finish = (exitCode: number | null, error = stderr.trim()) => {
       if (settled) return;
       settled = true;
@@ -34,7 +39,15 @@ export async function runRipgrep(command: string | undefined, args: readonly str
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (text: string) => { stdout = append(stdout, text); });
     child.stderr.on("data", (text: string) => { stderr = append(stderr, text); });
-    child.on("error", (error) => finish(null, error.message.includes("ENOENT") ? "ripgrep (rg) is required for grep/glob tools but was not found." : error.message));
+    // Failed CreateProcess calls can also emit ENOTCONN on both pipes. Report the original spawn error.
+    const pipeError = (error: Error) => {
+      if (settled || child.pid === undefined) return;
+      child.kill();
+      finish(null, error.message);
+    };
+    child.stdout.on("error", pipeError);
+    child.stderr.on("error", pipeError);
+    child.on("error", (error: NodeJS.ErrnoException) => finish(null, error.code === "ENOENT" ? "ripgrep (rg) is required for grep/glob tools but was not found." : error.message));
     child.on("close", (code) => finish(code));
   });
 }

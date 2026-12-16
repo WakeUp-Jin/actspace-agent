@@ -16,6 +16,24 @@ async function invoke(handler: ((args: Readonly<Record<string, RuntimeJsonValue>
 import { createNodeToolPorts as createNodeToolPorts } from "../node-ports.js";
 import { runRipgrep } from "../run-ripgrep.js";
 describe("filesystem-search ports", () => {
+  it.runIf(process.platform === "win32")("searches from a workspace beyond MAX_PATH without exposing the Windows prefix", async () => {
+    const root = join(await workspace(), ...Array(24).fill("项目归档 长目录 2026"));
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, "说明.md"), "长路径检索\n");
+    const tools = createNodeToolPorts({ workspaceRoot: root });
+    expect((await invoke(tools.grep, { pattern: "路径" })).modelOutput).toEqual([{ type: "text", text: "Found 1 match:\n\n说明.md:1:长路径检索" }]);
+    expect(JSON.stringify((await invoke(tools.glob, { pattern: "*.md" })).modelOutput)).toContain("说明.md");
+  });
+
+  it("reports a missing binary as a failed search and keeps the Host running", async () => {
+    const root = await workspace();
+    const tools = createNodeToolPorts({ workspaceRoot: root, ripgrepPath: join(root, "missing-ripgrep.exe") });
+    for (const method of [tools.grep, tools.glob]) {
+      const result = await invoke(method, { pattern: "sample" });
+      expect(result).toMatchObject({ status: "failed", failure: { code: "SEARCH_FAILED", message: expect.stringContaining("not found") } });
+    }
+  });
+
   it("formats only the filename and preserves Windows paths in matched text", async () => {
     const root = await workspace();
     await mkdir(join(root, "文 档"));
