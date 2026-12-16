@@ -9,6 +9,40 @@ import { event, fakeSource, FEISHU_LIKE, fixture } from "./helpers.js";
 
 afterEach(() => vi.useRealTimers());
 
+describe("subscription list invalidation", () => {
+  it("signals successful create, edit and delete to the owning Space without sending any configuration", async () => {
+    const f = await fixture();
+    try {
+      const source = fakeSource("hook"); f.service.registerSource(source.registration);
+      const changes: SubscriptionChange[] = [];
+      const other: SubscriptionChange[] = [];
+      f.service.observe("spc_one", change => changes.push(change));
+      f.service.observe("spc_two", change => other.push(change));
+      const sub = await f.service.create("spc_one", { source: "hook", name: "Hook", enabled: false });
+      await expect(f.service.update("spc_one", sub.id, { name: " " })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      await f.service.update("spc_one", sub.id, { name: "Renamed" });
+      await f.service.delete("spc_one", sub.id);
+      expect(changes.filter(change => change.type === "list-changed")).toEqual(Array(3).fill({ type: "list-changed" }));
+      expect(other).toEqual([]);
+    } finally { await f.cleanup(); }
+  });
+
+  it("invalidates both Spaces when a channel moves", async () => {
+    const f = await fixture();
+    try {
+      const source = fakeSource("chan", FEISHU_LIKE.schema, FEISHU_LIKE.extras); f.service.registerSource(source.registration);
+      const config = { kind: "chan", config: { appId: "cli_shared" } };
+      const channel = await f.service.saveChannel({ ...config, secret: "not-public", spaceId: "spc_one" });
+      const affected: string[] = [];
+      for (const id of ["spc_one", "spc_two"]) {
+        f.service.observe(id, change => { if (change.type === "list-changed") affected.push(id); });
+      }
+      await f.service.saveChannel({ ...config, id: channel.id, spaceId: "spc_two" });
+      expect(affected.sort()).toEqual(["spc_one", "spc_two"]);
+    } finally { await f.cleanup(); }
+  });
+});
+
 describe("subscription endpoint", () => {
   it("reads the source's live local address into the view without any secret, and drops it when disabled", async () => {
     const f = await fixture();

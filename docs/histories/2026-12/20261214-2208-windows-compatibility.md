@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 在别的客户端增删改订阅或调整渠道分流后，已打开的 Space 原来只收到状态，导致开关与状态矛盾、有效来信被标作已删除。现在配置提交后通知受影响的 Space 重读列表，不广播配置。保留读取期间的新状态，补读初次连接时才分配的地址，丢弃晚到的旧列表。
 - Windows 拼音浮条挡住右下角详情中的「停止」。将本机命令和子 Agent 共用的停止按钮放到底栏左侧，其他平台保留原位置。
 - Windows 输出只有一行但以 CRLF 结束时，后台任务面板原来显示两行。修正行数，保留空行，不在每次计时渲染分割字符串。复制失败允许重试，读取失败时禁止复制过期内容。远端命令卡片改为提示查看详情。
 - Web 版本更新提示增加关闭入口。窄屏可以继续阅读下方消息，稍后仍能更新。
@@ -121,6 +122,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `packages/{im/subscription,util/shared}`、`apps/desktop/src/renderer/components/space/model/space-store.ts`、两端回归测试、Space 设计与发布记录。
 - `apps/desktop/src/renderer/components/right-panel/{TaskStopFooter,BackgroundTasksPanel,SubagentsPanel}.tsx`、对应测试、后台任务规范和发布记录。
 - `apps/desktop/src/renderer/components/{right-panel/BackgroundTasksPanel,messages/BashRunBlock}.tsx`、`test/background-tasks-panel.test.tsx` 和后台面板规范。
 - `apps/web/src/ui/{Toast.tsx,test/ui.test.tsx}` 及 Web 规范记录常驻提示的关闭行为。

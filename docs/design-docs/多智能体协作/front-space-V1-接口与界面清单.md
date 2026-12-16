@@ -81,6 +81,7 @@ Space 里每个 Agent 的对话本身不需要新接口：它就是一条会话�
 | `board-changed` | 看板有变化 | 变了的那一条 |
 | `library-changed` | 新交付写入后库清单有变化，每批一次 | 不带数据，打开的库面板重读 `spaces.library` |
 | `message` | 有一条消息、结果通知或外部事件送到 | 流水里的那一行：谁发给谁、时间、开头几十个字 |
+| `subscription` 中的 `list-changed` | 订阅增删改或渠道分流改变了本 Space 的订阅列表 | 不带数据，已打开的 Space 重读订阅列表 |
 | `subscription-status` | 某条订阅连上了、出错了、收到事件了 | 订阅、新状态 |
 | `keep-suggested` | 协调 Agent 提议留下某个局部 Worker Agent | 是哪个 |
 | `subscription-proposed` | 协调 Agent 提议加一条订阅 | 提议的内容 |

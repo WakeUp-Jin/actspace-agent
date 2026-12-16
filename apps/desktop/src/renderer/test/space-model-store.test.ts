@@ -277,6 +277,72 @@ describe("推送合并", () => {
     expect(h.store.getState().detail?.members.map((m) => m.agentId)).toEqual(["be"]);
   });
 
+  it("另一客户端增改删订阅时同步列表，旧的读取结果不能覆盖新的开关", async () => {
+    const row: SubscriptionView = {
+      id: "sb1", spaceId: "spc_test", name: "回调", source: "webhook", filter: {}, replyAllowed: false, enabled: true, hasSecret: true,
+      createdAt: "2026-12-01T00:00:00Z", createdBy: "user", status: { state: "connected" },
+    };
+    const slow = deferred<SubscriptionView[]>();
+    const disabled: SubscriptionView = { ...row, name: "已改名", enabled: false, status: { state: "disabled" } };
+    const subscriptions = vi.fn<SpaceStoreApi["subscriptions"]>()
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([row]).mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce([disabled]).mockResolvedValueOnce([]);
+    const h = harness({ subscriptions });
+    await ready(h, []);
+    const changed = () => h.change({ type: "subscription", change: { type: "list-changed" } } as SpaceChange);
+    changed();
+    await flush();
+    expect(h.store.getState().subscriptions).toEqual({ status: "ready", value: [row] });
+    h.store.reloadSubscriptions();
+    changed();
+    await flush();
+    slow.resolve([row]);
+    await flush();
+    expect(h.store.getState().subscriptions).toEqual({ status: "ready", value: [disabled] });
+    changed();
+    await flush();
+    expect(h.store.getState().subscriptions).toEqual({ status: "ready", value: [] });
+  });
+
+  it("列表还在读取时到来的收件状态不被旧快照覆盖", async () => {
+    const row: SubscriptionView = {
+      id: "sb1", spaceId: "spc_test", name: "回调", source: "webhook", filter: {}, replyAllowed: false, enabled: true, hasSecret: true,
+      createdAt: "2026-12-01T00:00:00Z", createdBy: "user", status: { state: "connected" },
+    };
+    const slow = deferred<SubscriptionView[]>();
+    const subscriptions = vi.fn<SpaceStoreApi["subscriptions"]>().mockResolvedValueOnce([row]).mockReturnValueOnce(slow.promise);
+    const h = harness({ subscriptions });
+    await ready(h, []);
+    h.store.reloadSubscriptions();
+    const status = { state: "connected", lastEventAt: "2026-12-04T00:00:00Z" } as const;
+    h.change({ type: "subscription", change: { type: "status", subscriptionId: row.id, status } } as SpaceChange);
+    slow.resolve([{ ...row, name: "改名" }]);
+    await flush();
+    expect(subscriptions).toHaveBeenCalledTimes(2);
+    expect(h.store.getState().subscriptions).toEqual({ status: "ready", value: [{ ...row, name: "改名", status }] });
+  });
+
+  it("首次列表返回前收到已连接状态时补读地址，不因收件重复请求", async () => {
+    const row: SubscriptionView = {
+      id: "sb1", spaceId: "spc_test", name: "回调", source: "webhook", filter: {}, replyAllowed: false, enabled: true, hasSecret: true,
+      createdAt: "2026-12-01T00:00:00Z", createdBy: "user", status: { state: "connecting" },
+    };
+    const connected: SubscriptionView = { ...row, status: { state: "connected", lastEventAt: "2026-12-02T10:00:00Z" },
+      endpoint: `http://127.0.0.1:4318/webhook/${"b".repeat(48)}` };
+    const first = deferred<SubscriptionView[]>();
+    const subscriptions = vi.fn<SpaceStoreApi["subscriptions"]>().mockReturnValueOnce(first.promise).mockResolvedValueOnce([connected]);
+    const h = harness({ subscriptions });
+    h.open();
+    h.handlers().onSnapshot(makeDetail([]));
+    for (const status of [{ state: "connected" }, connected.status]) {
+      h.change({ type: "subscription", change: { type: "status", subscriptionId: "sb1", status } } as SpaceChange);
+    }
+    first.resolve([row]);
+    await flush();
+    expect(subscriptions).toHaveBeenCalledTimes(2);
+    expect(h.store.getState().subscriptions).toEqual({ status: "ready", value: [connected] });
+  });
+
   it("订阅状态变成已连接时重读列表，拿到来源这时才分配的本机地址；重读失败不弄坏现有列表", async () => {
     const view = (patch: Partial<SubscriptionView>): SubscriptionView => ({
       id: "sb1", spaceId: "spc_test", name: "回调", source: "webhook", filter: {}, replyAllowed: false, enabled: true, hasSecret: true,

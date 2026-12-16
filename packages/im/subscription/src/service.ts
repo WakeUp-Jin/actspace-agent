@@ -190,6 +190,7 @@ export class Subscriptions implements SubscriptionService {
     await this.#persistSecret("subscription", id, secret, () => this.#storage.writeSpace(spaceId, data));
     state.data = data;
     this.#subscriptionSpace.set(id, spaceId);
+    this.#emit(spaceId, { type: "list-changed" });
     await this.#refresh();
     return this.#saved(this.#view(record), generated ? secret : undefined);
   }
@@ -210,6 +211,7 @@ export class Subscriptions implements SubscriptionService {
       const data = { ...state.data, subscriptions: state.data.subscriptions.map(item => item.id === subscriptionId ? record : item) };
       await this.#persistSecret("subscription", old.id, secret, () => this.#storage.writeSpace(spaceId, data));
       state.data = data;
+      this.#emit(spaceId, { type: "list-changed" });
       await this.#refresh();
       return this.#saved(this.#view(record), generated ? secret : undefined);
     });
@@ -223,6 +225,7 @@ export class Subscriptions implements SubscriptionService {
       state.data = data;
       this.#subscriptionSpace.delete(subscriptionId);
       this.#statuses.delete(subscriptionId);
+      this.#emit(spaceId, { type: "list-changed" });
       await this.#refresh();
     });
   }
@@ -435,6 +438,7 @@ export class Subscriptions implements SubscriptionService {
       state.data = data;
       for (const subscription of current) if (!keep.has(subscription.id)) { this.#subscriptionSpace.delete(subscription.id); this.#statuses.delete(subscription.id); }
       for (const subscription of subscriptions) if (subscription.managedBy === accountId) this.#subscriptionSpace.set(subscription.id, spaceId);
+      this.#emit(spaceId, { type: "list-changed" });
     }
   }
   async #alignKind(kind: string): Promise<void> {

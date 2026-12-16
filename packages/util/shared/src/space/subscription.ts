@@ -236,8 +236,10 @@ export type SubscriptionProposal = SubscriptionProposalInput & {
   readonly status: SubscriptionProposalStatus;
 };
 
-/** 订阅相关的变化（界面的 `subscription-status`、`subscription-proposed`）。 */
+/** 订阅列表、实时状态、提案和回复的变化。 */
 export type SubscriptionChange =
+  /** 配置已提交，通知当前 Space 重读列表。事件本身不携带配置或回调地址。 */
+  | { readonly type: "list-changed" }
   | { readonly type: "status"; readonly subscriptionId: string; readonly status: SubscriptionStatus }
   | { readonly type: "proposed"; readonly proposal: SubscriptionProposal }
   /** 回复外部的状态变了（发送中 → 已发 / 失败），界面上那条回复据此更新。 */
