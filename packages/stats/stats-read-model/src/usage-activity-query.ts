@@ -33,6 +33,11 @@ class Where {
   and(condition: string): string { return this.conditions.length ? `${this.sql} AND ${condition}` : `WHERE ${condition}`; }
 }
 
+// 旧桌面用 openrouter 作为自定义中转的兼容前缀。只根据明确记录的连接编号归组。
+// 同时适用于已缓存的小时汇总与明细，无需重算旧费用或回读整个会话。
+const LEGACY_RELAY = `a.provider_id='openrouter' AND a.connection_id GLOB 'custom-${"[0-9a-f]".repeat(8)}'`;
+const PROVIDER = `CASE WHEN ${LEGACY_RELAY} THEN a.connection_id ELSE a.provider_id END`;
+
 export function queryUsageActivity(database: DatabaseSync, input: UsageStatisticsGetInput, fallback: boolean, now = new Date()): UsageActivitySnapshot | null {
   if (typeof input.search === "string" && input.search.length > 300) throw new Error("Usage search exceeds 300 characters.");
   const scope = input.scope ?? (input.sessionId ? "session" : "global");
@@ -49,7 +54,14 @@ export function queryUsageActivity(database: DatabaseSync, input: UsageStatistic
   if (input.workspaceRoot !== undefined) base.add(`a.session_id IN (SELECT session_id FROM session_catalog WHERE ${WORKSPACE_ROOT}=?)`, input.workspaceRoot);
   const filter = base.clone();
   if (input.model !== undefined) filter.add("a.model = ?", input.model);
-  if (input.providerId !== undefined) filter.add("a.provider_id = ?", input.providerId);
+  if (input.providerId !== undefined) {
+    // 保留普通提供商的索引等值查找。
+    if (/^custom-[0-9a-f]{8}$/.test(input.providerId)) {
+      filter.add("(a.provider_id = ? OR (a.provider_id = 'openrouter' AND a.connection_id = ?))", input.providerId, input.providerId);
+    } else if (input.providerId === "openrouter") {
+      filter.add(`a.provider_id = ? AND ${PROVIDER} = ?`, input.providerId, input.providerId);
+    } else filter.add("a.provider_id = ?", input.providerId);
+  }
   if (input.status && input.status !== "all") filter.add("a.status = ?", input.status);
   const search = input.search?.trim();
   const titleMatches = search ? n((prepare(database, "SELECT COUNT(*) AS n FROM session_search WHERE session_search MATCH ?").get(toFtsQuery(search)) as Row).n) : 0;
@@ -67,8 +79,14 @@ export function queryUsageActivity(database: DatabaseSync, input: UsageStatistic
   const pageWhere = cursor ? filter.and("(a.started_at,a.source_event_seq,a.activity_id) < (?,?,?)") : filter.sql;
   const pageArgs = cursor ? [...filter.args, cursor.startedAt, cursor.sourceEventSeq, cursor.activityId] : filter.args;
   const pageIndex = filteredCount < 10_000 ? "" : input.model !== undefined ? "INDEXED BY usage_activity_model_page_idx" : input.providerId !== undefined ? "INDEXED BY usage_activity_provider_page_idx" : input.status && input.status !== "all" ? "INDEXED BY usage_activity_status_page_idx" : "INDEXED BY usage_activity_started_idx";
-  const pageRows = filteredCount === 0 ? [] : boundedRows(prepare(database, `SELECT a.row_json FROM usage_activity a ${pageIndex} ${pageWhere} ORDER BY a.started_at DESC, a.source_event_seq DESC, a.activity_id DESC LIMIT ? OFFSET ?`).iterate(...pageArgs, pageSize + 1, cursor ? 0 : (page - 1) * pageSize)) as { row_json: string }[];
-  const rows = pageRows.slice(0, pageSize).map(row => JSON.parse(row.row_json) as UsageActivityRow);
+  const pageRows = filteredCount === 0 ? [] : boundedRows(prepare(database,
+    `SELECT a.row_json, ${PROVIDER} AS provider FROM usage_activity a ${pageIndex} ${pageWhere}
+     ORDER BY a.started_at DESC, a.source_event_seq DESC, a.activity_id DESC LIMIT ? OFFSET ?`
+  ).iterate(...pageArgs, pageSize + 1, cursor ? 0 : (page - 1) * pageSize)) as { row_json: string; provider: string | null }[];
+  const rows = pageRows.slice(0, pageSize).map(row => {
+    const activity = JSON.parse(row.row_json) as UsageActivityRow;
+    return row.provider && row.provider !== activity.providerId ? { ...activity, providerId: row.provider } : activity;
+  });
   const next = pageRows.length > pageSize ? encodeCursor(rows.at(-1)) : null;
   const harness = fallback ? undefined : new HarnessScope(database, scope === "session" ? input.sessionId : undefined, since, input.workspaceRoot);
   const tools = harness ? toolRows(harness) : undefined;
@@ -117,9 +135,11 @@ function costSummarySql(database: DatabaseSync, filter: Where, source?: string):
 
 function aggregateSql(database: DatabaseSync, filter: Where, source?: string): { providers: UsageActivityAggregate[]; models: UsageActivityAggregate[] } {
   const read = (kind: "providers" | "models"): UsageActivityAggregate[] => {
-    const key = kind === "models" ? "COALESCE(a.provider_id,'未知服务商') || '/' || COALESCE(a.connection_id,'') || '/' || COALESCE(a.model,'未知模型')" : "COALESCE(a.provider_id,'未知服务商') || '/' || COALESCE(a.connection_id,'')";
-    const label = kind === "models" ? "COALESCE(a.model,'未知模型')" : "COALESCE(a.provider_id,'未知服务商')";
-    const sql = `SELECT ${key} AS key, ${label} AS label, MAX(a.provider_id) AS provider_id, MAX(a.connection_id) AS connection_id, COUNT(*) AS count, SUM(CASE WHEN a.status='error' THEN 1 ELSE 0 END) AS error_count,
+    const provider = `COALESCE(${PROVIDER},'未知服务商')`;
+    const group = `${provider} || '/' || COALESCE(a.connection_id,'')`;
+    const key = kind === "models" ? `${group} || '/' || COALESCE(a.model,'未知模型')` : group;
+    const label = kind === "models" ? "COALESCE(a.model,'未知模型')" : provider;
+    const sql = `SELECT ${key} AS key, ${label} AS label, MAX(${PROVIDER}) AS provider_id, MAX(a.connection_id) AS connection_id, COUNT(*) AS count, SUM(CASE WHEN a.status='error' THEN 1 ELSE 0 END) AS error_count,
       COALESCE(SUM(a.total_tokens),0) AS total_tokens, COALESCE(SUM(a.input_tokens),0) AS input_tokens, COALESCE(SUM(a.output_tokens),0) AS output_tokens, COALESCE(SUM(a.cache_read_tokens),0) AS cache_read_tokens, COALESCE(SUM(a.cache_write_tokens),0) AS cache_write_tokens, COALESCE(SUM(a.reasoning_tokens),0) AS reasoning_tokens,
       COALESCE(SUM(a.ttft_ms),0) AS ttft_ms, COALESCE(SUM(a.ttft_samples),0) AS ttft_samples, COALESCE(SUM(a.decode_ms),0) AS decode_ms, COALESCE(SUM(a.decode_tokens),0) AS decode_tokens,
       SUM(CASE WHEN a.status!='running' AND a.total_tokens IS NULL THEN 1 ELSE 0 END) AS unknown_token_request_count, COALESCE(SUM(a.duration_ms),0) AS duration_ms,
@@ -205,7 +225,7 @@ function filterOptions(database: DatabaseSync): { models: string[]; providers: s
   const distinct = (sql: string) => (boundedRows(prepare(database, sql).iterate()) as Row[]).map(row => String(row.value));
   return {
     models: distinct("SELECT DISTINCT model AS value FROM usage_total_rollups WHERE model IS NOT NULL AND model<>'' ORDER BY 1"),
-    providers: distinct("SELECT DISTINCT provider_id AS value FROM usage_total_rollups WHERE provider_id IS NOT NULL AND provider_id<>'' ORDER BY 1"),
+    providers: distinct(`SELECT DISTINCT ${PROVIDER} AS value FROM usage_total_rollups a WHERE a.provider_id IS NOT NULL AND a.provider_id<>'' ORDER BY 1`),
     workspaces: distinct(`SELECT DISTINCT ${WORKSPACE_ROOT} AS value FROM session_catalog WHERE ${WORKSPACE_ROOT}<>'' ORDER BY 1`),
   };
 }

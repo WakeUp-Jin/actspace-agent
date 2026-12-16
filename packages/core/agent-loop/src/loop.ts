@@ -337,7 +337,13 @@ export class AgentLoop {
       const estimate = this.checkContextCapacity({ ...converted.input, messages: prepared.request.messages, tools: prepared.request.tools, options: prepared.request.options }, prepared.request.contextWindow ?? null, () => prepared.release());
       const contextWindow = prepared.request.contextWindow ?? null;
       converted = { ...converted, context: await converted.engine.recordPrepared(converted.context, { modelKey: `${prepared.request.routeId}/${prepared.request.model}`, label: prepared.request.model, contextWindow, autoCompactAtTokens: step.compaction?.threshold?.(contextWindow) ?? null }) };
-      const metadata: PreparedRequestMetadata = { route: prepared.request.routeId, model: prepared.request.model, registrationId: origin.registration.registrationId, adapterVersion: origin.registration.adapter.adapterVersion, defaults: origin.request.options as RuntimeJsonValue, retryPolicy: retryPolicySnapshot(origin.registration.retryPolicy ?? DEFAULT_LLM_RETRY_POLICY) as unknown as RuntimeJsonValue, contextWindow };
+      const metadata: PreparedRequestMetadata = {
+        route: prepared.request.routeId, model: prepared.request.model, contextWindow,
+        ...(prepared.request.modelIdentity ? { modelIdentity: prepared.request.modelIdentity } : {}),
+        registrationId: origin.registration.registrationId, adapterVersion: origin.registration.adapter.adapterVersion,
+        defaults: origin.request.options as RuntimeJsonValue,
+        retryPolicy: retryPolicySnapshot(origin.registration.retryPolicy ?? DEFAULT_LLM_RETRY_POLICY) as unknown as RuntimeJsonValue,
+      };
       const records = requestRecords(converted.context, { ...prepared.request, sessionId }, metadata as unknown as RuntimeJsonValue, this.options.compositionDigest, this.options.hostCapabilityDigest);
       await converted.engine.bindRequest(converted.context);
       await this.options.session.append(coreEvent("request/header", { requestId, turnId, stepId, routeId: prepared.request.routeId, model: prepared.request.model, contextWindow, attempt, agentMode: mode, agentModeRevision: step.modeRevision }));

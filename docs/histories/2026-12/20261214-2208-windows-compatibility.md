@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 在准备请求时固定实际提供商、连接编号和模型安装键，重试沿用原值。无定价、取消及自动标题等辅助请求都保留连接来源。统计页按同名连接分别显示和筛选，升级前明确写有中转编号的金额归并，缺少身份的旧记录不推断、不重算。
 - 桌面 Markdown 回放用例等待数学与 HTML 两个动态模块真实渲染后再比对，失败保证卸载。不改变产品的渲染时序、逐帧计数或四倍降频判据。
 - 桌面保存同一草稿的连接测试结果。再次获取模型按探测前版本提交状态，避免旧地址的结果覆盖新配置。修改服务地址、代理、协议或密钥会使旧状态失效，CLI 改配置同样处理。修正失焦保存与重新获取的顺序，并在保存成功时清除旧提示。
 - 更新桌面 Git 进程测试。逐项校验 Windows 单进程长路径选项，超长路径仅在创建子进程时转成扩展格式，不写用户 Git 配置。
@@ -107,6 +108,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `agent-host`、`llm-service`、`agent-loop`、`prompt`、`tool-image-inspection`、`shared`、`stats-read-model`、`client` 的请求与统计投影，桌面统计页和三个设计文档。
 - `apps/desktop/src/renderer/test/chat-markdown-throttle.test.tsx`。
 - `apps/desktop` 的模型设置、主进程 IPC 与对应测试，`packages/util/shared` 模型输入，`packages/llm/llm-service` 和 `packages/settings/settings` 的连接写入与测试。
 - `scripts/test/desktop-service/run-git.test.ts`。

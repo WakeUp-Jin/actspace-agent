@@ -60,6 +60,35 @@ function seed(): DatabaseSync {
 }
 
 describe("使用统计查询", () => {
+  it("同一中转升级前后的记录合并，旧的未定价记录和真实 OpenRouter 保持独立", () => {
+    const db = new DatabaseSync(":memory:");
+    createReadModelSchema(db);
+    const id = "custom-123456ab";
+    const at = hoursAgo(2);
+    try {
+      db.prepare("INSERT INTO session_catalog(session_id,title,revision,workspace_root) VALUES(?,?,?,?)").run("a", "会话", 1, "/w");
+      insertUsageActivities(db, { sessionId: "a", title: "会话", throughJournalSeq: 4, rows: [
+        { ...row("a", { id: "legacy", at, provider: "openrouter", cost: 0.02 }), connectionId: id },
+        { ...row("a", { id: "current", at, provider: id, cost: 0.02 }), connectionId: id },
+        { ...row("a", { id: "official", at, provider: "openrouter", cost: 0.07 }), connectionId: "openrouter-123456ab" },
+        row("a", { id: "unknown", at, provider: "default" }),
+      ] });
+      for (const scope of [{}, { workspaceRoot: "/w" }, { sessionId: "a" }]) {
+        const result = queryUsageActivity(db, { ...scope, range: "month", providerId: id }, false, NOW)!;
+        expect(result.summary.requestCount).toBe(2);
+        expect(result.costSummary?.costUsd).toBeCloseTo(0.04);
+        expect(result.aggregates?.models).toHaveLength(1);
+        expect(result.rows.map(r => r.providerId)).toEqual([id, id]);
+        expect(result.filterOptions?.providers).toEqual([id, "default", "openrouter"]);
+        const official = queryUsageActivity(db, { ...scope, range: "month", providerId: "openrouter" }, false, NOW)!;
+        expect(official.rows.map(r => r.requestId)).toEqual(["official"]);
+      }
+      const total = queryUsageActivity(db, { range: "month" }, false, NOW)!;
+      expect(total.aggregates?.providers).toHaveLength(3);
+      expect(total.costSummary).toMatchObject({ knownCostRequestCount: 3, unknownCostRequestCount: 1 });
+    } finally { db.close(); }
+  });
+
   it("汇总、耗时分段、辅助模型与 Harness 各组", () => {
     const db = seed();
     const result = queryUsageActivity(db, { scope: "global", range: "month" }, false, NOW)!;

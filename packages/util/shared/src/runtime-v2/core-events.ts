@@ -130,6 +130,7 @@ export type CoreAuxiliaryRequestData = (
   readonly attempt: number;
   readonly routeId: string;
   readonly model: string;
+  readonly modelIdentity?: import("../model-catalog").RequestModelIdentity;
   readonly startedAt: string;
 };
 

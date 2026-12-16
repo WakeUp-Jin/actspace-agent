@@ -33,6 +33,12 @@ export type ModelCatalogSnapshot = {
   contentHash: string;
   entries: ModelCatalogEntry[];
 };
+/** 准备请求时确定的公开安装信息。即使没有价格、请求取消或失败，也不依赖事后配置推断。 */
+export type RequestModelIdentity = {
+  readonly providerId: string;
+  readonly connectionId: string;
+  readonly modelKey: string;
+};
 export type ModelPricingSnapshot = {
   providerId: string;
   connectionId: string | null;

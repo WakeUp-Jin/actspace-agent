@@ -17,6 +17,7 @@ export type LogicalRequestCandidate = {
 export type PreparedRequestMetadata = {
   readonly route: string;
   readonly model: string;
+  readonly modelIdentity?: import("@actspace/shared").RequestModelIdentity;
   readonly registrationId: string;
   readonly adapterVersion: string;
   readonly defaults: RuntimeJsonValue;

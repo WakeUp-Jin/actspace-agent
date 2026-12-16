@@ -100,17 +100,21 @@ export function tokenTypeSegments(summary: Summary): DonutSegment[] {
   ].map((segment) => ({ ...segment, valueLabel: fmtTokens(segment.value) }));
 }
 
-export function tokenModelSegments(models: readonly UsageActivityAggregate[]): DonutSegment[] {
-  return modelsWithLabels(models).filter((model) => model.totalTokens > 0).map((model, index) => ({
+export function tokenModelSegments(models: readonly UsageActivityAggregate[], names?: ReadonlyMap<string, string>): DonutSegment[] {
+  return modelsWithLabels(models, names).filter((model) => model.totalTokens > 0).map((model, index) => ({
     key: model.key, label: model.displayLabel, value: model.totalTokens, color: SERIES_COLORS[index % SERIES_COLORS.length], valueLabel: fmtTokens(model.totalTokens),
   }));
 }
 
 /** 同名模型挂在多个提供商下时，图例里带上提供商以免混淆。 */
-export function modelsWithLabels(models: readonly UsageActivityAggregate[]): (UsageActivityAggregate & { displayLabel: string })[] {
+export function modelsWithLabels(models: readonly UsageActivityAggregate[], names?: ReadonlyMap<string, string>) {
   const counts = new Map<string, number>();
   for (const model of models) counts.set(model.label, (counts.get(model.label) ?? 0) + 1);
-  return models.map((model) => ({ ...model, displayLabel: (counts.get(model.label) ?? 0) > 1 ? `${model.label} · ${model.providerId ?? "未知"}` : model.label }));
+  return models.map((model) => {
+    const providerLabel = names?.get(model.connectionId ?? "") ?? model.providerId;
+    const displayLabel = (counts.get(model.label) ?? 0) > 1 ? `${model.label} · ${providerLabel ?? "未知"}` : model.label;
+    return { ...model, providerLabel, displayLabel };
+  });
 }
 
 const timeValue = (ms: number, count: number) => `${fmtDuration(ms)} · ${fmtInt(count)} 次`;

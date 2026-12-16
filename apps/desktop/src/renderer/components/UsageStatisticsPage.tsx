@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { distinctGroupLabels } from "../model-option-groups";
 import { BookOpen, Bot, ChartColumn, Clock, Code, Database, Gauge, RefreshCw, SquareTerminal } from "lucide-react";
 import type {
   SettingsV4NamespacePatch,
@@ -104,6 +105,13 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
   const harnessNote = modelFiltered ? "不受模型、提供商筛选影响" : undefined;
 
   const options = data?.filterOptions;
+  const connections = settingsV4?.settings.models?.connections;
+  const names = useMemo(() => {
+    const groups = Object.values(connections ?? {}).map(({ connectionId, displayName }) => ({
+      key: connectionId, label: displayName?.trim() || connectionId,
+    }));
+    return new Map(distinctGroupLabels(groups).map(({ key, label }) => [key, label]));
+  }, [connections]);
   const workspaceLabel = (path: string) => workspaces.find((entry) => entry.path === path)?.label ?? path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
   const select = (label: string, value: string, values: readonly string[], allLabel: string, onChange: (value: string) => void, format: (value: string) => string = (value) => value) => (
     <SettingsSelect size="sm" ariaLabel={label} value={value || ALL} onChange={(next) => onChange(next === ALL ? "" : next)}
@@ -126,7 +134,7 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
   const loadingFirst = Boolean(isLoading && !data);
   const timeUntimed = data?.timing?.untimedRequests ?? 0;
 
-  const tokenSegments = summary ? (prefs.tokenView === "type" ? tokenTypeSegments(summary) : tokenModelSegments(data?.aggregates?.models ?? [])) : [];
+  const tokenSegments = summary ? (prefs.tokenView === "type" ? tokenTypeSegments(summary) : tokenModelSegments(data?.aggregates?.models ?? [], names)) : [];
   const timeSegments = data ? (prefs.timeView === "phase" ? phaseSegments(data) : toolTimeSegments(data)) : [];
   const timeTotal = timeSegments.reduce((sum, segment) => sum + segment.value, 0);
   const trend = data?.series ? trendModel(data.series, prefs.trendMetric) : null;
@@ -141,7 +149,7 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="统计筛选">
             <SegmentedControl size="sm" ariaLabel="统计时间范围" value={range} options={RANGE_OPTIONS} onChange={(value) => update({ range: RANGE_TO_PREF[value] })} />
             {select("筛选模型", model, options?.models ?? [], "全部模型", setModel)}
-            {select("筛选提供商", providerId, options?.providers ?? [], "全部提供商", setProviderId)}
+            {select("筛选提供商", providerId, options?.providers ?? [], "全部提供商", setProviderId, id => names.get(id) ?? id)}
             {select("筛选工作区", workspaceRoot, options?.workspaces ?? [], "全部工作区", setWorkspaceRoot, workspaceLabel)}
             <IconButton label="刷新使用统计" variant="ghost" className="ml-auto" disabled={isLoading} onClick={() => query(data?.rowsPage.page ?? 1)}>
               <RefreshCw size={15} aria-hidden="true" className={isLoading ? "animate-spin motion-reduce:animate-none" : undefined} />
@@ -266,9 +274,9 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
                     <DataTable ariaLabel="请求明细" columns={REQUEST_COLUMNS} rows={data?.rows ?? []} rowKey={(row) => row.activityId} empty="所选范围内暂无请求"
                       footer={data ? <Pager page={data.rowsPage.page} totalPages={data.rowsPage.totalPages} totalRows={data.rowsPage.totalRows} busy={isLoading} onPageChange={query} /> : null} />
                   ) : prefs.activeTab === "models" ? (
-                    <DataTable ariaLabel="模型" columns={MODEL_COLUMNS} rows={modelsWithLabels(data?.aggregates?.models ?? [])} rowKey={(row) => row.key} sort={modelSort} onSortChange={setModelSort} />
+                    <DataTable ariaLabel="模型" columns={MODEL_COLUMNS} rows={modelsWithLabels(data?.aggregates?.models ?? [], names)} rowKey={(row) => row.key} sort={modelSort} onSortChange={setModelSort} />
                   ) : prefs.activeTab === "providers" ? (
-                    <DataTable ariaLabel="提供商" columns={PROVIDER_COLUMNS} rows={providerRows(data)} rowKey={(row) => row.key} defaultSort={{ key: "cost", dir: "desc" }} />
+                    <DataTable ariaLabel="提供商" columns={PROVIDER_COLUMNS} rows={providerRows(data, names)} rowKey={(row) => row.key} defaultSort={{ key: "cost", dir: "desc" }} />
                   ) : prefs.activeTab === "tools" ? (
                     <DataTable ariaLabel="工具" columns={TOOL_COLUMNS} rows={data?.tools ?? []} rowKey={(row) => row.name} sort={toolSort} onSortChange={setToolSort} />
                   ) : prefs.activeTab === "commands" ? (
@@ -366,10 +374,10 @@ const REQUEST_COLUMNS: TableColumn<UsageActivityRow>[] = [
   { key: "status", label: "状态", render: (row) => <Pill tone={STATUS_PILL[row.status].tone}>{STATUS_PILL[row.status].label}</Pill> },
 ];
 
-type ModelRow = UsageActivityAggregate & { displayLabel: string };
+type ModelRow = ReturnType<typeof modelsWithLabels>[number];
 const MODEL_COLUMNS: TableColumn<ModelRow>[] = [
   { key: "model", label: "模型", mono: true, render: (row) => row.label, sortValue: (row) => row.label },
-  { key: "provider", label: "提供商", render: (row) => <span className="text-text-muted">{row.providerId ?? DASH}</span>, sortValue: (row) => row.providerId ?? "" },
+  { key: "provider", label: "提供商", render: (row) => <span className="text-text-muted">{row.providerLabel ?? DASH}</span>, sortValue: (row) => row.providerLabel ?? "" },
   { key: "requests", label: "请求", align: "right", render: (row) => fmtInt(row.count), sortValue: (row) => row.count },
   { key: "tokens", label: "Token", align: "right", render: (row) => <HoverValue label="Token 明细" detail={modelTokenDetail(row)}>{fmtTokens(row.totalTokens)}</HoverValue>, sortValue: (row) => row.totalTokens },
   { key: "cache", label: "缓存命中", align: "right", render: (row) => fmtCacheHit(row), sortValue: (row) => cacheHitRate(row) },
@@ -382,9 +390,12 @@ const MODEL_COLUMNS: TableColumn<ModelRow>[] = [
 ];
 
 type ProviderRow = UsageActivityAggregate & { modelCount: number };
-function providerRows(data: UsageActivitySnapshot | null): ProviderRow[] {
+function providerRows(data: UsageActivitySnapshot | null, names: ReadonlyMap<string, string>): ProviderRow[] {
   const models = data?.aggregates?.models ?? [];
-  return (data?.aggregates?.providers ?? []).map((provider) => ({ ...provider, modelCount: models.filter((model) => model.key.startsWith(`${provider.key}/`)).length }));
+  return (data?.aggregates?.providers ?? []).map((provider) => ({
+    ...provider, label: names.get(provider.connectionId ?? "") ?? provider.label,
+    modelCount: models.filter((model) => model.key.startsWith(`${provider.key}/`)).length,
+  }));
 }
 const PROVIDER_COLUMNS: TableColumn<ProviderRow>[] = [
   { key: "provider", label: "提供商", mono: true, render: (row) => row.label, sortValue: (row) => row.label },

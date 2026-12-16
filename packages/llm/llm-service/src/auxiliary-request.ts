@@ -24,6 +24,7 @@ export type AuxiliaryRequestStart = AuxiliaryRequestOwner & {
   readonly attempt: number;
   readonly routeId: string;
   readonly model: string;
+  readonly modelIdentity?: import("@actspace/shared").RequestModelIdentity;
 };
 export type AuxiliaryRequestEnd = {
   readonly status: "completed" | "failed" | "aborted";

@@ -44,7 +44,7 @@ it("applies a relay multiplier once, preserves prepared prices on retry and uses
   const retry = await bill(original.forAttempt!({ ...original.request, requestId: "retry" }));
   expect(retry.cost).toBeCloseTo(43 / 1_000_000, 12);
   expect(retry.costProvenance?.pricingSnapshot).toMatchObject({
-    connectionId: "relay", modelKey: key, apiModel: "custom", multiplier: 0.5, rates: { input: 2, output: 8, cacheRead: 0.5, cacheWrite: 2.5 },
+    providerId: "relay", connectionId: "relay", modelKey: key, apiModel: "custom", multiplier: 0.5, rates: { input: 2, output: 8, cacheRead: 0.5, cacheWrite: 2.5 },
   });
   for (const route of ["default", "utility", "auto-review"]) {
     const current = await bill(prepare(route));
@@ -55,7 +55,11 @@ it("applies a relay multiplier once, preserves prepared prices on retry and uses
 
 it("leaves missing relay rates unknown and distinguishes them from an explicit zero", async () => {
   const { store, key, prepare } = await relay();
-  expect((await bill(prepare())).cost).toBeNull();
+  const missing = prepare();
+  const unpriced = await bill(missing);
+  expect(unpriced.cost).toBeNull();
+  expect(missing.request.modelIdentity).toEqual({ providerId: "relay", connectionId: "relay", modelKey: key });
+  expect(unpriced.costProvenance).toEqual({ version: 1, basis: "unknown", reason: "model-price-unavailable", pricingSnapshot: null });
   for (const cacheRead of [null, 0]) {
     await store.commit(store.revision, ["models"], ({ settings: { models } }) => {
       models.overrides = { [key]: { rates: { input: 0, output: 0, cacheWrite: 0, cacheRead } } };
@@ -64,6 +68,10 @@ it("leaves missing relay rates unknown and distinguishes them from an explicit z
     expect(usage.costProvenance?.pricingSnapshot?.rates.cacheRead).toBe(cacheRead);
     expect(usage.cost).toBe(cacheRead);
   }
+  const attempt = missing.forAttempt!({ ...missing.request, requestId: "retry", modelIdentity: undefined });
+  expect(attempt.request.modelIdentity).toEqual(missing.request.modelIdentity);
+  const retry = await bill(attempt);
+  expect(retry.costProvenance).toEqual(unpriced.costProvenance);
 });
 
 it("uses the selected catalog alias after clearing a manual price and respects unsupported provider tariffs", async () => {
