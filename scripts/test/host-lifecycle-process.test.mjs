@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import { waitForHostStart } from './fixtures/host-start.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -22,7 +23,7 @@ async function connect(port, code) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await once(socket, 'open');
   const client = new HostClient(socket); await client.authenticate({ code, name: 'lifecycle fixture' }); return client;
 }
-test('real Host drains active provider work, resumes queued content on restart, and bounds force stop', { timeout: 60000 }, async () => {
+test('real Host drains active provider work, resumes queued content on restart, and bounds force stop', { timeout: process.platform === "win32" ? 120_000 : 60_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-lifecycle-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const waiting = []; let requests = 0;
@@ -41,12 +42,8 @@ test('real Host drains active provider work, resumes queued content on restart, 
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   const start = async () => {
     const processHandle = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] }); children.push(processHandle);
-    let output = '', errors = ''; processHandle.stderr.on('data', bytes => { errors += bytes; });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`start timeout: ${errors}`)), 10000);
-      processHandle.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } });
-      processHandle.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${errors}`)); });
-    }); return processHandle;
+    await waitForHostStart(processHandle);
+    return processHandle;
   };
   const finish = response => {
     for (const chunk of [

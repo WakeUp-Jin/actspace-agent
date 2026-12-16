@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import { waitForHostStart } from './fixtures/host-start.mjs';
 import "./fixtures/v3-hand.mjs";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,12 +46,8 @@ test('real Host shares approval decisions across devices and exposes immutable t
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   const start = async () => {
     const processHandle = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] }); children.push(processHandle);
-    let output = '', errors = ''; processHandle.stderr.on('data', bytes => { errors += bytes; });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`start timeout: ${errors}`)), 10000);
-      processHandle.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } });
-      processHandle.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${errors}`)); });
-    }); return processHandle;
+    await waitForHostStart(processHandle);
+    return processHandle;
   };
   try {
     await start();

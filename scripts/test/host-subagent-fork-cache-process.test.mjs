@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import { waitForHostStart } from './fixtures/host-start.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -60,12 +61,7 @@ test('a forked subagent sends its first request with the parent\'s prompt, permi
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   try {
     const host = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] }); children.push(host);
-    let output = '', errors = ''; host.stderr.on('data', bytes => { errors += bytes; });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`start timeout: ${errors}`)), 10000);
-      host.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } });
-      host.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${errors}`)); });
-    });
+    const stderr = await waitForHostStart(host);
     const client = await connect(port, (await management('pair')).code); clients.push(client);
     const sessionId = (await client.call('sessions.create', { workspaceId: 'main' })).sessionId;
     await client.call('tasks.submit', { sessionId, submissionId: 'parent', content: 'Read both files, then fork.' });
@@ -74,7 +70,7 @@ test('a forked subagent sends its first request with the parent\'s prompt, permi
       const { readdir, readFile } = await import('node:fs/promises');
       const journals = [];
       for (const id of await readdir(join(root, 'data/sessions')).catch(() => [])) journals.push((await readFile(join(root, 'data/sessions', id, 'journal.jsonl'), 'utf8').catch(() => '')).split('\n').map(line => line.slice(0, 300)).slice(-15).join('\n'));
-      throw new Error(`${error.message}\n${JSON.stringify(summary, null, 1)}\n${errors}\n${journals.join('\n----\n')}`);
+      throw new Error(`${error.message}\n${JSON.stringify(summary, null, 1)}\n${stderr()}\n${journals.join('\n----\n')}`);
     });
 
     const parent = bodies.find(body => !isFork(body) && toolMessages(body) === 2);

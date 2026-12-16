@@ -83,6 +83,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 - `pnpm typecheck`
 - `pnpm test` 由 `scripts/run-tests.mjs` 先跑 `pnpm test:scripts` 再跑工作区的 `test`。任一段或包失败仍继续其余测试，最后汇总失败并以 1 退出。
   - Windows 默认按文件串行跑进程测试，`ACTSPACE_SCRIPT_TEST_CONCURRENCY` 正整数可覆盖。包和 Vitest 文件也按顺序执行，真实 Host、Git 和 PowerShell 夹具的默认用例和钩子时限分别为 90 秒和 120 秒，保留用例自定义时限。`promo-video` 的 Node 测试单独运行。需要 Git for Windows 提供的 Bash 与 OpenSSL。
+  - Windows 的 Host 与 CLI 进程测试为冷启动额外留出 20 秒。Node 在 Windows 上调用 `child.kill("SIGINT")` 会强制结束进程。CLI 中断测试用仅测试加载的 IPC 夹具递交 SIGINT，检查正常收尾和二次中断。控制台实际按下 Ctrl+C 的行为单独实测。
   - 其他平台的包测试沿用 `pnpm -r --no-bail --if-present test`。
 - `pnpm package:desktop`
 - `pnpm dev:site`

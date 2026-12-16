@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import { waitForHostStart } from './fixtures/host-start.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -46,12 +47,8 @@ test('real Host drains an active parent and child before closing', { timeout: 60
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   const start = async () => {
     const processHandle = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] }); children.push(processHandle);
-    let output = '', errors = ''; processHandle.stderr.on('data', bytes => { errors += bytes; });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`start timeout: ${errors}`)), 10000);
-      processHandle.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } });
-      processHandle.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${errors}`)); });
-    }); return processHandle;
+    await waitForHostStart(processHandle);
+    return processHandle;
   };
   const finish = response => {
     for (const chunk of [

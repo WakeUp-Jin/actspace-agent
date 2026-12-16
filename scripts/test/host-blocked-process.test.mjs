@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import { waitForHostStart } from './fixtures/host-start.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -21,7 +22,7 @@ async function connect(port, code) {
 }
 // Windows starts two independent Hosts and multiple CLI management processes.
 // Keep the per-start and shutdown deadlines below independent of the total.
-for (const [lockedSession, extended] of [[false, false], [true, false], [false, true]]) test(`blocked recovery retains diagnostics and can stop normally (locked Session: ${lockedSession})${extended ? ' with optional domains' : ''}`, { timeout: process.platform === "win32" ? 60000 : 20000 }, async () => {
+for (const [lockedSession, extended] of [[false, false], [true, false], [false, true]]) test(`blocked recovery retains diagnostics and can stop normally (locked Session: ${lockedSession})${extended ? ' with optional domains' : ''}`, { timeout: process.platform === "win32" ? 120_000 : 20_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-lifecycle-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const waiting = [];
@@ -40,12 +41,8 @@ for (const [lockedSession, extended] of [[false, false], [true, false], [false, 
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   const start = async () => {
     const processHandle = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] }); children.push(processHandle);
-    let output = '', errors = ''; processHandle.stderr.on('data', bytes => { errors += bytes; });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`start timeout: ${errors}`)), 10000);
-      processHandle.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } });
-      processHandle.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${errors}`)); });
-    }); return processHandle;
+    await waitForHostStart(processHandle);
+    return processHandle;
   };
   try {
     await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", `http://127.0.0.1:${provider.address().port}/v1`, "--model", "fixture", "--key", "fixture-only"]);
