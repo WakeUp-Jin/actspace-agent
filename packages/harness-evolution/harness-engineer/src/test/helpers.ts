@@ -52,7 +52,7 @@ export function fakeApp(): FakeApp {
 }
 
 export type FakeEdits = EvolutionEdits & {
-  readonly calls: Record<"decide" | "retry" | "abandon", unknown[][]>;
+  readonly calls: Record<"decide" | "retry", unknown[][]>;
   emit(change: { name: string; status: string; passive: boolean }): void;
   edits: EvolutionEditDetail[];
   history: EvolutionHistoryEntry[];
@@ -61,11 +61,10 @@ export type FakeEdits = EvolutionEdits & {
 export function fakeEdits(): FakeEdits {
   const listeners = new Set<(change: never) => void>();
   const edits: FakeEdits = {
-    calls: { decide: [], retry: [], abandon: [] },
+    calls: { decide: [], retry: [] },
     edits: [], history: [],
     decide: (async (...args: unknown[]) => { edits.calls.decide.push(args); return { outcome: "rejected" }; }) as never,
     retry: (async (...args: unknown[]) => { edits.calls.retry.push(args); return { outcome: "approved", effective: "idle", applied: false }; }) as never,
-    abandon: (async (...args: unknown[]) => { edits.calls.abandon.push(args); }) as never,
     evolutionEdits: async (filter?: { readonly agentId?: string }) => filter?.agentId ? edits.edits.filter((edit) => edit.agentId === filter.agentId) : edits.edits,
     evolutionEdit: async (name: string) => edits.edits.find((edit) => edit.id === name),
     evolutionHistory: async () => edits.history,

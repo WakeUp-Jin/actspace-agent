@@ -20,10 +20,6 @@ export function registerEvolutionMethods(registry: Registry, service: HarnessEvo
       (p) => service.decide(p.id, p.decision, p.reason, p.agentName),
     );
     on("harnessEvolution.retry", { editId: "s" }, (p) => service.retry(p.editId));
-    on("harnessEvolution.abandon", { editId: "s" }, async (p) => {
-      await service.abandon(p.editId);
-      return null;
-    });
     on("harnessEvolution.history", filter, async (p) => [
       ...(await service.history(p.agentId && p.agentId !== DEFAULT_AGENT_ID ? p : undefined)),
     ]);

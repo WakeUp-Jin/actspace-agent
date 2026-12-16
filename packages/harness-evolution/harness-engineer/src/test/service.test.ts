@@ -25,20 +25,34 @@ async function setup(overrides: Partial<HarnessEvolutionDeps> & { now?: () => nu
 }
 
 it("filters the context usage and override warnings by the selected Agent (D2)", async () => {
-  const contextSnapshot = vi.fn((agentId?: string) => agentId === "agt_y" ? { version: 1, entries: [], bundles: [], resident: { used: 31, limit: 8000 }, warnings: [{ code: "user-content-changed" as const, message: "Y 覆盖停用" }] } : undefined);
+  const contextSnapshot = vi.fn(async (agentId?: string) => agentId === "agt_y" ? { version: 1, entries: [], bundles: [], resident: { used: 31, limit: 8000 }, warnings: [{ code: "user-content-changed" as const, message: "Y 覆盖停用" }] } : undefined);
   const { service } = await setup({ contextSnapshot });
   try {
     expect(await service.overview({ agentId: "agt_y" })).toMatchObject({ resident: { used: 31, limit: 8000 }, contextWarnings: [{ message: "Y 覆盖停用" }] });
     expect(contextSnapshot).toHaveBeenLastCalledWith("agt_y");
-    expect(await service.overview({ agentId: "unloaded" })).not.toHaveProperty("resident");
+    expect(await service.overview({ agentId: "missing" })).not.toHaveProperty("resident");
+  } finally { await service.dispose(); }
+});
+
+it("keeps the overview available if reading the selected Harness fails", async () => {
+  const error = new Error("无法装配 Harness");
+  const { service, errors } = await setup({ contextSnapshot: async () => { throw error; } });
+  try {
+    const overview = await service.overview({ agentId: "broken" });
+    expect(overview).toMatchObject({ state: "never-run", pendingReviewCount: 0 });
+    expect(overview).not.toHaveProperty("resident");
+    expect(overview).not.toHaveProperty("contextWarnings");
+    expect(errors).toContain(error);
   } finally { await service.dispose(); }
 });
 
 describe("schedule", () => {
   it("starts a run when the daily time comes, only when the Harness is idle", async () => {
-    const { dataRoot, app, clock, service } = await setup();
+    const contextSnapshot = vi.fn(async () => undefined);
+    const { dataRoot, app, clock, service } = await setup({ contextSnapshot });
     await service.open();
     expect((await service.overview()).nextRunAt).toBe(new Date(at(3, 3)).toISOString());
+    contextSnapshot.mockClear();
     clock.now = at(3, 2, 59);
     await service.tick();
     expect(app.calls.created).toHaveLength(0);
@@ -49,6 +63,7 @@ describe("schedule", () => {
     app.idle = true;
     await service.tick();
     await until(() => app.calls.submitted.length === 1, "submit");
+    expect(contextSnapshot).not.toHaveBeenCalled();
     expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ runId: "run-1", trigger: "scheduled" });
     expect((await service.overview()).state).toBe("running");
     app.taskState = "completed";
@@ -310,22 +325,22 @@ describe("service methods", () => {
     edits.edits = [
       { id: "a", title: "A", reason: "为了 A", status: "pending-review", runId: "r" },
       { id: "b", title: "B", status: "evaluating" },
-      { id: "c", title: "C", status: "expired", statusNote: "冲突" },
+      { id: "c", title: "C", status: "needs-update", statusNote: "冲突" },
     ];
-    edits.history = [{ id: "h", title: "H", at: "2026-12-01T00:00:00.000Z", result: "applied", source: { kind: "user" } }];
+    edits.history = [{ id: "h", ref: "a".repeat(40), title: "H", at: "2026-12-01T00:00:00.000Z", result: "applied", source: { kind: "user" } }];
     await service.open();
     expect(await service.overview()).toMatchObject({ pendingReviewCount: 1, processingCount: 2, state: "never-run" });
     expect(await service.listEdits()).toEqual([
       { id: "a", title: "A", reason: "为了 A", status: "pending-review" },
       { id: "b", title: "B", status: "evaluating" },
-      { id: "c", title: "C", status: "expired", statusNote: "冲突" },
+      { id: "c", title: "C", status: "needs-update", statusNote: "冲突" },
     ]);
     expect(await service.getEdit("a")).toMatchObject({ runId: "r" });
     expect(await service.getEdit("zzz")).toBeUndefined();
     await service.decide("a", "reject", "不要");
     await service.retry("b");
-    await service.abandon("c");
-    expect(edits.calls).toEqual({ decide: [["a", "reject", "不要"]], retry: [["b"]], abandon: [["c"]] });
+    await service.decide("c", "reject");
+    expect(edits.calls).toEqual({ decide: [["a", "reject", "不要"], ["c", "reject", undefined]], retry: [["b"]] });
     expect(await service.history()).toBe(edits.history);
     await service.dispose();
   });
@@ -337,7 +352,7 @@ describe("service methods", () => {
       { id: "b", title: "B", status: "pending-review", agentId: "agt_two" },
       { id: "c", title: "C", status: "evaluating", agentId: "agt_one" },
       { id: "d", title: "D", status: "failed", agentId: "agt_two" },
-      { id: "e", title: "E", status: "expired" },
+      { id: "e", title: "E", status: "needs-update" },
     ];
     await service.open();
     expect(await service.overview()).toMatchObject({ pendingReviewCount: 2, processingCount: 3 });

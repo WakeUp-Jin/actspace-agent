@@ -1,5 +1,6 @@
 import { DEFAULT_AGENT_ID } from "@actspace/shared";
 import { join } from "node:path";
+import { harnessPaths } from "@actspace/harness-repo";
 import { serviceKey } from "@actspace/cordis-adapter";
 import { BUILTIN_ENGINE_AGENT_IDS, HARNESS_STATS_BASE_AGENT, type HarnessStatsQueryResult, type HarnessRevisionMetrics, type HarnessStatsRange } from "@actspace/shared";
 import type { EvolutionHistoryEntry, EvolutionEditDetail } from "@actspace/shared";
@@ -78,7 +79,7 @@ export function sessionsSource(deps: {
     id: "sessions",
     name: "历史会话",
     description: "每个会话一份可读的 transcript.md，加一份会话清单。",
-    access: "读清单里每条的 transcriptPath；用 grep 在会话目录里搜索；读不完就派子 Agent 分头读。",
+    access: "按清单里的 transcriptPath 读会话记录。用 grep 在会话目录里搜索。",
     async overview(context) {
       const transcripts = deps.transcripts();
       const listing = deps.listSessions();
@@ -167,33 +168,37 @@ export type EditsHistoryPort = {
 
 const HISTORY_SHOWN = 40;
 const RESULT_LABEL = { applied: "已生效", rejected: "已拒绝", abandoned: "已放弃" } as const;
-const STATUS_LABEL = { evaluating: "评估中", "pending-review": "待审核", approved: "已批准，排队生效", expired: "已过期", failed: "生效失败" } as const;
+const STATUS_LABEL = { evaluating: "评估中", "pending-review": "待审核", approved: "已批准，排队生效", "needs-update": "需要更新", failed: "生效失败" } as const;
 
-/** 改进历史：生效、拒绝、放弃的修改，以及处理中和已过期的修改。就是插件仓库，不另存一份。 */
+/** 改进历史：生效、拒绝、放弃的修改，以及仍在处理的修改。 */
 export function historySource(deps: { readonly edits: () => Promise<EditsHistoryPort | undefined> }): InputSource {
   return {
     id: "history",
     name: "改进历史",
-    description: "以前的修改：已生效的、被拒绝的（带理由）、自己放弃的，以及现在处理中和已过期的。",
+    description: `最近 ${HISTORY_SHOWN} 条改进记录、拒绝或放弃的原因，以及仍在处理的修改。`,
     access: "`harness_inspect`，query 填 `history` 返回全部历史（不限条数），填 `edits` 返回进行中的修改。",
     async overview(context) {
       const edits = await deps.edits();
       if (!edits) throw new Error("修改流程没有启动，没法读改进历史。");
       // Agent 只读自己的历史和进行中的修改；底座（普通会话）读全部：普通会话长出新 Agent 的改进，也要知道，别重复提。
-      const filter = context?.agentId === undefined ? undefined : { agentId: context.agentId };
+      const filter = context.agentId === undefined ? undefined : { agentId: context.agentId };
       const [history, open] = await Promise.all([edits.evolutionHistory(filter), edits.evolutionEdits(filter)]);
-      const lines = [`- 历史共 ${history.length} 条（已生效 ${count(history, "applied")}，已拒绝 ${count(history, "rejected")}，已放弃 ${count(history, "abandoned")}）`];
+      const lines = [
+        `插件仓库：\`${harnessPaths(context.dataRoot).repo}\``,
+        "用 git 读这些引用和里面的文档。",
+        "",
+        `- 历史共 ${history.length} 条（已生效 ${count(history, "applied")}，已拒绝 ${count(history, "rejected")}，已放弃 ${count(history, "abandoned")}）`,
+      ];
       if (history.length > 0) {
         lines.push("", `## 最近 ${Math.min(HISTORY_SHOWN, history.length)} 条（全部用 \`harness_inspect\` history 读）`);
-        for (const entry of history.slice(0, HISTORY_SHOWN)) lines.push(`- ${entry.at.slice(0, 10)} ${RESULT_LABEL[entry.result]}：${entry.title}${sourceNote(entry)}${historyFacts(entry)}`);
-        lines.push("", "被拒绝的修改不要再提；被放弃的先想清楚为什么放弃。");
+        for (const entry of history.slice(0, HISTORY_SHOWN)) {
+          lines.push(`- ${entry.at.slice(0, 10)} ${RESULT_LABEL[entry.result]}：${oneLine(entry.title)}${sourceNote(entry)}；ref：\`${entry.ref}\`${historyFacts(entry)}`);
+        }
       }
       if (open.length > 0) {
         lines.push("", "## 现在处理中的修改");
         for (const edit of open) lines.push(`- ${edit.id}（${STATUS_LABEL[edit.status]}）：${edit.title}${edit.statusNote ? `，${edit.statusNote}` : ""}`);
       }
-      const expired = open.filter((edit) => edit.status === "expired");
-      if (expired.length > 0) lines.push("", `其中 ${expired.length} 个已过期：改好之后重新提交，或者用 \`plugin_edit_discard\` 放弃。`);
       return lines.join("\n");
     },
   };
@@ -202,16 +207,18 @@ export function historySource(deps: { readonly edits: () => Promise<EditsHistory
 function count(history: readonly EvolutionHistoryEntry[], result: EvolutionHistoryEntry["result"]): number {
   return history.filter((entry) => entry.result === result).length;
 }
-function sourceNote(entry: EvolutionHistoryEntry): string {
-  if (entry.source.kind === "user") return "（用户在会话里要求的）";
-  if (entry.source.userReason) return `（Harness 工程师提出；用户的理由：${entry.source.userReason}）`;
-  return entry.source.abandonedBecause === "evaluation-worse" ? "（Harness 工程师提出；评估变差，自己放弃了）" : "（Harness 工程师提出）";
+function oneLine(text: string): string { return text.replace(/\s+/g, " "); }
+function sourceNote({ source, result }: EvolutionHistoryEntry): string {
+  const origin = source.kind === "user" ? "用户在会话里要求的" : "Harness 工程师提出";
+  if (result === "rejected" && source.userReason) return `（${origin}；用户的理由：${oneLine(source.userReason)}）`;
+  if (result === "abandoned" && source.abandonedReason) return `（${origin}；放弃原因：${oneLine(source.abandonedReason)}）`;
+  return `（${origin}）`;
 }
 function num(value: number | null): string { return value === null ? "无" : String(Math.round(value)); }
 function pct(value: number | null): string { return value === null ? "无" : `${(value * 100).toFixed(1)}%`; }
 
 const KIND_NAMES = { context: "上下文", "tool-plugin": "工具插件", "auxiliary-plugin": "辅助插件" } as const;
 function historyFacts(entry: EvolutionHistoryEntry): string {
-  const cut = (text: string) => text.replace(/\s+/g, " ").slice(0, 220);
+  const cut = (text: string) => oneLine(text).slice(0, 220);
   return [entry.kinds?.length ? `种类：${entry.kinds.map(kind => KIND_NAMES[kind]).join("、")}` : "", entry.rationale ? `依据：${cut(entry.rationale)}` : "", entry.evaluation ? `评估：${cut(entry.evaluation)}` : ""].filter(Boolean).map(text => `；${text}`).join("");
 }

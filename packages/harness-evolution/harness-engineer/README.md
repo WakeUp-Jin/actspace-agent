@@ -1,17 +1,17 @@
 # Harness engineer
 
-Harness 工程师和「Harness 自进化」页背后的 Host 服务：按设置定时启动 Harness 工程师（一个带标记的主会话）、给它准备输入和提示词，并把修改的列表、决定、历史、设置和环境检查合成 `harness.evolution` 服务。设计见 `docs/design-docs/自进化的方案设计/` 的 V2-01、V2-03。
+Harness 工程师和「Harness 自进化」页背后的 Host 服务：按设置定时启动 Harness 工程师（一个带标记的主会话）、给它准备输入和提示词，并把修改的列表、决定、历史、设置和环境检查合成 `harness.evolution` 服务。设计见 `docs/design-docs/自进化的方案设计/` 的 V2-01、V2-03、V4-02、V4-03。
 
 ## 做什么
 
-- 提供全局服务 `harness.evolution`：`overview(filter?)`（带 `{agentId}` 时待审核数、处理中数、常驻用量和覆盖提醒都取这个 Agent；未加载的 Harness 省略用量和提醒）、`listEdits`、`getEdit`、`decide`、`retry`、`abandon`、`history`、`runNow`、`stop`、`lastRunSession`、`getSettings`、`setSettings`、`checkEnvironment`、`subscribe`。接口和全部入参、返回类型在 `@actspace/shared` 的 `harness-evolution.ts`；本包的 `./types` 只建服务键。
-  - 修改的列表、详情、决定、重试、放弃、历史，转给 `agent.runtime` 的 `pluginEdits()`（`plugin-manager` 的 `PluginEdits`）。服务启动时调用它一次，这样重启前处于「评估中」的修改会重新拉起评估。
+- 提供全局服务 `harness.evolution`：`overview(filter?)`（带 `{agentId}` 时待审核数、处理中数、常驻用量和覆盖提醒都取这个 Agent；通过 `PluginEdits.inspectContextTexts` 按需读取，未加载的 Agent 也能查询。取不到视图时省略用量和提醒）、`listEdits`、`getEdit`、`decide`、`retry`、`history`、`runNow`、`stop`、`lastRunSession`、`getSettings`、`setSettings`、`checkEnvironment`、`subscribe`。接口和全部入参、返回类型在 `@actspace/shared` 的 `harness-evolution.ts`；本包的 `./types` 只建服务键。
+  - 修改的列表、详情、决定、重试、历史，转给 `agent.runtime` 的 `pluginEdits()`（`plugin-manager` 的 `PluginEdits`）。服务启动时调用它一次，这样重启前处于「评估中」的修改会重新拉起评估。
   - `checkEnvironment` 转给 `harness.evaluation`；没有这个服务时返回 `available: false`。
   - Host 从设置服务读取自进化设置，调度与评估共用同一份。配置与版本一起提交后才重排时间并发通知。重启时用已发布的时间核对调度文件。独立运行且未接入 Host 的组合使用 `@actspace/harness-repo`。
 - 提供 `harness.input-sources`：输入源的登记表。每个输入源有 id、名称、说明、读法（`access`）和 `overview(ctx)`，一次运行开始时每个源写一份概览。内置三个：
   - `sessions`：补生成会话的 transcript，写 `sessions-inventory.jsonl`，概览里有会话数和上次运行以来的新会话数；
   - `metrics`：近 7 天、近 30 天的 Harness 指标和提示（读统计读取服务，统计还在补数据时等一会儿）；
-  - `history`：改进历史（含用户的拒绝理由、放弃原因）和仍在处理的修改（含已过期的）。
+  - `history`：最近 40 条改进历史和仍在处理的修改（含需要更新的）。每条历史带上线提交号或归档引用，普通会话和工程师发起的修改都按结果列出拒绝理由或放弃原因。
   - 以后新增输入源就是注册一项，不改调度和提示词。
   - 名册里的两个外部引擎 Agent（`agt_claude-code`、`agt_codex`）不是 ActSpace 的循环在跑，被动自进化跳过它们的会话，Harness 工程师的目标列表里也不列它们。
 - 提示词在独立的插件 `actspace.harness-engineer-prompt`（`./prompt-plugin`），只给带 `harnessEngineer` 标记的会话加系统提示词（`harness-engineer/v1`），可以单独修改。正文在 `src/engineer-prompt.ts`。

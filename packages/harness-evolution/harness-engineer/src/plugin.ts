@@ -5,7 +5,7 @@ import { CONTEXT_TEXTS_SERVICE_ID, ROSTER_SERVICE_ID, type ContextTextsService, 
 import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
 import { TEXTS } from "./texts.js";
 import { AgentApplication } from "@actspace/agent-service";
-import { ACTSPACE_SERVICE_IDS, getService, provideService, serviceView, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
+import { ACTSPACE_SERVICE_IDS, getService, provideService, serviceView, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { HARNESS_EVALUATION_SERVICE } from "@actspace/harness-evaluation/types";
 import type { PluginEdits } from "@actspace/plugin-manager";
 import { SESSION_TRANSCRIPT_SERVICE } from "@actspace/session-transcript";
@@ -17,7 +17,7 @@ import { HARNESS_EVOLUTION_SERVICE } from "./types.js";
 /** 数据目录：和 Agent factory 一样，只读取现有 Session Host 端口的数据目录。 */
 export const HARNESS_ENGINEER_HOST_VIEW = serviceView<{ readonly dataRoot: string }>(ACTSPACE_SERVICE_IDS.hostSession);
 /** 修改流程的入口。`PluginEdits` 在 Host 里首次用到才创建，调度插件启动时调用一次，处于评估中的修改重启后才会重新评估。 */
-export const HARNESS_ENGINEER_AGENT_RUNTIME_VIEW = serviceView<{ pluginEdits(): Promise<PluginEdits>; readonly harnesses?: { running(agentId?: string): unknown | undefined } }>(ACTSPACE_SERVICE_IDS.agentRuntime);
+export const HARNESS_ENGINEER_AGENT_RUNTIME_VIEW = serviceView<{ pluginEdits(): Promise<PluginEdits> }>(ACTSPACE_SERVICE_IDS.agentRuntime);
 
 /** Host 的诊断出口：后台出错（修改流程、一次运行）记在这里，没人在等它们的结果。 */
 export const HARNESS_ENGINEER_DIAGNOSTIC_VIEW = serviceView<{ readonly onHarnessDiagnostic?: (error: unknown) => void }>(ACTSPACE_SERVICE_IDS.hostAgent);
@@ -38,11 +38,6 @@ export function apply(ctx: CordisContext): void | Promise<void> {
   registry.register(sessionsSource({ transcripts, listSessions: () => application.listSessions() }));
   registry.register(metricsSource({ stats: () => getService(ctx, STATS_READ_MODEL_SERVICE) }));
   registry.register(historySource({ edits: () => edits().catch(() => undefined) }));
-  const texts = (agentId?: string) => {
-    if (runtime.harnesses?.running(agentId) === undefined) return undefined;
-    const hub = requireService(ctx, serviceKey<{ view(harnessId: string): import("@actspace/shared").ContextTextsView }>("actspace.host.context-texts"), "harness-engineer");
-    return hub.view(agentId ?? "main");
-  };
   const contextTexts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "harness-engineer");
   if (!ctx.effect) throw new Error("Context text registration requires effect.");
   for (const entry of TEXTS) ctx.effect(() => contextTexts.register(entry));
@@ -56,7 +51,10 @@ export function apply(ctx: CordisContext): void | Promise<void> {
     sources: () => registry.list(),
     // 名册不一定比本插件先挂载，每次用到时才取；取不到就不筛。
     agents: { exists: async (agentId) => { const roster = getService(ctx, ROSTER); return roster === undefined ? true : (await roster.get(agentId)) !== null; }, nameOf: async (agentId) => (await getService(ctx, ROSTER)?.get(agentId))?.name },
-    contextSnapshot: agentId => texts(agentId)?.snapshot(),
+    contextSnapshot: async agentId => {
+      const view = await (await edits()).inspectContextTexts(agentId);
+      return view?.snapshot();
+    },
     onError: (error) => { getService(ctx, HARNESS_ENGINEER_DIAGNOSTIC_VIEW)?.onHarnessDiagnostic?.(error); },
   });
   provideService(ctx, HARNESS_EVOLUTION_SERVICE, service);
