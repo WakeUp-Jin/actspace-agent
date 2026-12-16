@@ -9,19 +9,31 @@ function fixture(fn) {
   const root = mkdtempSync(join(tmpdir(), "actspace-deploy-"));
   try {
     // Isolate archives and the build from real builds: pnpm is a recording mock too.
-    for (const dir of ["scripts", "mocks", "dist/agent-cli-release"]) mkdirSync(join(root, dir), { recursive: true });
+    for (const dir of ["scripts", "dist/agent-cli-release"]) mkdirSync(join(root, dir), { recursive: true });
     cpSync(resolve("scripts/dev-deploy.mjs"), join(root, "scripts/dev-deploy.mjs"));
     for (const name of ["agent-cli-1.2.3.tgz", "agent-cli-linux-x64-1.2.3.tgz", "agent-cli-linux-arm64-1.2.3.tgz"]) writeFileSync(join(root, "dist/agent-cli-release", name), "fixture");
     const trace = join(root, "trace");
-    const mock = `#!/usr/bin/env node
+    // A PATH mock with a shebang cannot shadow the native Windows clients.
+    // This test child always records the call and never starts another process.
+    const mock = join(root, "record-command.cjs");
+    writeFileSync(mock, `
 const fs = require('node:fs');
-const name = require('node:path').basename(process.argv[1]), args = process.argv.slice(2);
-fs.appendFileSync(process.env.TRACE, JSON.stringify({name,args})+'\\n');
-if (process.env.FAIL_STEP && args.join(' ').includes(process.env.FAIL_STEP)) process.exit(9);
-if (args[0] === '-G' && !process.env.NO_HOSTNAME) console.log('hostname ' + (process.env.HOSTNAME_VALUE ?? '192.0.2.10'));
-`;
-    for (const name of ["ssh", "scp", "pnpm"]) writeFileSync(join(root, "mocks", name), mock, { mode: 0o755 });
-    const run = (args, extra = {}) => spawnSync(process.execPath, [join(root, "scripts/dev-deploy.mjs"), ...args], { encoding: "utf8", env: { ...process.env, PATH: `${join(root, "mocks")}:${process.env.PATH}`, TRACE: trace, ...extra } });
+require('node:child_process').spawnSync = (command, argv) => {
+  const pnpm = command === process.execPath && argv[0] === process.env.npm_execpath;
+  const name = pnpm ? 'pnpm' : command;
+  const args = pnpm ? argv.slice(1) : argv;
+  if (!['ssh', 'scp', 'pnpm'].includes(name)) throw new Error('Unexpected command ' + name);
+  if (process.platform === 'win32' && name === 'pnpm' && !pnpm) throw new Error('Cannot launch a cmd shim directly');
+  fs.appendFileSync(process.env.TRACE, JSON.stringify({name,args})+'\\n');
+  const failed = process.env.FAIL_STEP && args.join(' ').includes(process.env.FAIL_STEP);
+  const stdout = args[0] === '-G' && !process.env.NO_HOSTNAME ? 'hostname ' + (process.env.HOSTNAME_VALUE ?? '192.0.2.10') + '\\n' : '';
+  return {status: failed ? 9 : 0, stdout};
+};
+require('node:module').syncBuiltinESMExports();
+`);
+    const run = (args, extra = {}) => spawnSync(process.execPath, ["--require", mock, join(root, "scripts/dev-deploy.mjs"), ...args], {
+      encoding: "utf8", cwd: root, env: { ...process.env, npm_execpath: join(root, "fake pnpm.cjs"), TRACE: trace, ...extra },
+    });
     const calls = () => readFileSync(trace, "utf8").trim().split("\n").map(line => JSON.parse(line));
     fn({ run, calls });
   } finally { rmSync(root, { recursive: true, force: true }); }

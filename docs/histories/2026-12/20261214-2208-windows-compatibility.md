@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修复仓库迁移检查在 Windows 解析盘符、空格和中文的问题，统一路径分隔符，除缺失目录外读取异常不再静默忽略。开发部署复用 pnpm 入口。将插件源码测试改为异步复制，避免 Node 22.24 在中文 TEMP 递归 cpSync 时直接退出。
 - 上下文面板的命令统计纳入本机与借用的 PowerShell。本机按调用记一个 pwsh，不解析脚本，借用只计总数。上下文索引版本升至 7，旧索引随读取重建。
 - 补回独立挂载桌面根组件时的工作区读取，启动入口已提供结果时不重复请求。右侧标签栏在侧聊标题异步变长、标签更换或窗口缩窄后露出活动标签的收起按钮，停止消息在桌面显示「已停止」。
 - 修复 Windows 上评估子进程 UTF-8 分块出现乱码，以及临时 Docker 配置关联已有 contexts 需特权的问题。测试用 Node 启动本地替身进程并通过真实管道验证输出和取消，保留插件构建失败的诊断信息。
@@ -74,6 +75,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `scripts/check-package-cutover.mjs`、`check-v2-legacy-removal.mjs`、`dev-deploy.mjs`、对应脚本夹具与插件源码、开发目录及下载归档测试。
 - 统计读模型的 `context-history-projection.ts` 和 `context-history-version.ts`、共享上下文定义、桌面命令统计与前后端回归用例、统计包 README 和 Context 面板规范。
 - 桌面 `App.tsx`、`render-message.tsx`、`RightPanelTabStrip.tsx`、对应回归用例与右侧面板规范。
 - `packages/harness-evolution/harness-evaluation/{README.md,src/docker.ts,src/process.ts,src/test}` 与 `plugin-manager/src/test/agents.test.ts`。

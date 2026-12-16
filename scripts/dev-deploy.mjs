@@ -19,6 +19,12 @@ function parse(args) {
   return { mode, alias, skipBuild, port };
 }
 function run(step, command, args, capture = false) {
+  // Like desktop-dev, reuse the invoking pnpm entry on Windows. A .cmd
+  // shim cannot be spawned directly, and no shell is needed for these args.
+  if (process.platform === "win32" && command === "pnpm" && process.env.npm_execpath) {
+    command = process.execPath;
+    args = [process.env.npm_execpath, ...args];
+  }
   const result = spawnSync(command, args, { cwd: root, encoding: "utf8", stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit" });
   if (result.error || result.status !== 0) throw new Error(`${step} failed${result.error ? `: ${result.error.message}` : ` (exit ${result.status})`}`);
   return result.stdout ?? "";

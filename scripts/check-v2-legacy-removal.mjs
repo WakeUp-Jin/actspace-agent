@@ -1,7 +1,8 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = resolve(new URL("..", import.meta.url).pathname);
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const strict = process.argv.includes("--strict");
 const forbidden = [
   "@actspace/agent-core",
@@ -38,7 +39,7 @@ if (hits.length > 0) {
 }
 
 async function scan(path) {
-  const relativePath = relative(root, path);
+  const relativePath = relative(root, path).replaceAll("\\", "/");
   if (path.endsWith(".ts") || path.endsWith(".tsx")) {
     const text = await readFile(path, "utf8");
     for (const token of forbidden) {
@@ -47,13 +48,16 @@ async function scan(path) {
     return;
   }
   let entries;
-  try { entries = await readdir(path, { withFileTypes: true }); } catch { return; }
+  try { entries = await readdir(path, { withFileTypes: true }); } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
   for (const entry of entries) {
     const target = join(path, entry.name);
     if (entry.isDirectory()) await scan(target);
     else if (/\.(?:ts|tsx|js|mjs|cjs)$/.test(entry.name) && !entry.name.endsWith(".test.ts") && !entry.name.endsWith(".test.tsx")) {
       const text = await readFile(target, "utf8");
-      const relativeTarget = relative(root, target);
+      const relativeTarget = relative(root, target).replaceAll("\\", "/");
       for (const token of forbidden) {
         if (text.includes(token) && !allowedCurrentReferences.get(relativeTarget)?.has(token)) hits.push(`${relativeTarget}: ${token}`);
       }

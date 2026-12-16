@@ -23,7 +23,8 @@ test("ripgrep pinned download is verified, cached, executable, licensed; tamperi
     await fetchRipgrep(options);
     await fetchRipgrep(options);
     assert.equal(downloads, 1);
-    assert.equal((await stat(out)).mode & 0o777, 0o755);
+    assert.equal(await readFile(out, "utf8"), "rg");
+    if (process.platform !== "win32") assert.equal((await stat(out)).mode & 0o777, 0o755);
     assert.equal(await readFile(join(root, "bin/ripgrep-LICENSE-MIT"), "utf8"), "LICENSE-MIT");
     await rm(options.cacheDir, { recursive: true });
     await assert.rejects(fetchRipgrep({ ...options, download: async (_url, file) => writeFile(file, "bad") }), /hash mismatch/);

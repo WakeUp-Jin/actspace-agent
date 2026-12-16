@@ -1,7 +1,8 @@
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = resolve(new URL("..", import.meta.url).pathname);
+const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const strict = process.argv.includes("--strict");
 const sourceRoots = ["apps", "packages", "scripts"];
 const findings = {
@@ -60,7 +61,10 @@ const pluginReferenceFiles = new Set([
 
 async function walk(path) {
   let entries;
-  try { entries = await readdir(path, { withFileTypes: true }); } catch { return; }
+  try { entries = await readdir(path, { withFileTypes: true }); } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
   for (const entry of entries) {
     if (entry.name === "node_modules" || entry.name.startsWith("dist") || entry.name === ".tmp" || entry.name === ".astro") continue;
     const target = join(path, entry.name);
@@ -86,7 +90,7 @@ function referencesWorkspacePlugins(source, path) {
 
 async function scanFile(path) {
   const source = await readFile(path, "utf8");
-  const label = relative(repoRoot, path);
+  const label = relative(repoRoot, path).replaceAll("\\", "/");
   // Test fixtures intentionally contain retired package names to exercise the
   // documentation checker; they are not runtime reachability edges.
   if (label.startsWith("scripts/test/")) return;

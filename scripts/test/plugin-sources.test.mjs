@@ -34,9 +34,11 @@ function listFiles(dir, relative = "") {
 }
 
 /** 把一份副本放到仓库外（像 worktree 那样），补上 `"type": "module"` 的 package.json。 */
-function placeOutsideRepo(id) {
-  const dir = fs.mkdtempSync(path.join(tmpdir(), `actspace-copy-${id}-`));
-  fs.cpSync(path.join(outDir, PLUGIN_SOURCES_DIR, id), dir, { recursive: true });
+async function placeOutsideRepo(t, id) {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), `actspace-源码副本-${id}-`));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Recursive cpSync can terminate Node 22.24 on Windows under a Chinese TEMP path.
+  await fs.promises.cp(path.join(outDir, PLUGIN_SOURCES_DIR, id), dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "package.json"), '{ "type": "module" }\n');
   return dir;
 }
@@ -88,9 +90,8 @@ test("package-sources holds package.json and non-test src of every shared intern
   }
 });
 
-test("the filesystem-read copy type-checks with plugin-types alone, from outside the repository", (t) => {
-  const dir = placeOutsideRepo("filesystem-read");
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test("the filesystem-read copy type-checks with plugin-types alone, from outside the repository", async (t) => {
+  const dir = await placeOutsideRepo(t, "filesystem-read");
   const typesRoot = path.join(outDir, PLUGIN_TYPES_DIR);
   const source = JSON.parse(fs.readFileSync(path.join(dir, "source.json"), "utf8"));
   const { program, diagnostics } = checkWithPluginTypes(typesRoot, source.files.filter((file) => /\.tsx?$/.test(file)).map((file) => path.join(dir, file)));
