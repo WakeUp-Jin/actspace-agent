@@ -1,4 +1,4 @@
-import { surfaceNode } from "@actspace/shared/runtime-v2";
+import { advancesSessionActivity, surfaceNode } from "@actspace/shared/runtime-v2";
 import type { SessionEventEnvelopeV1 } from "./event-envelope.js";
 import type { SessionHeaderV1 } from "./header.js";
 
@@ -47,7 +47,7 @@ const LINE_LIMIT = 200;
  */
 export function reduceTranscript(state: TranscriptState, event: SessionEventEnvelopeV1, inheritedThroughSeq = -1): TranscriptState {
   const data = record(event.data);
-  const base = { ...state, lastTime: event.time, throughSeq: event.seq };
+  const base = { ...state, lastTime: advancesSessionActivity(event.type) ? event.time : state.lastTime, throughSeq: event.seq };
   if (event.type === "session/title-set" || event.type === "session/title") {
     if (typeof data.title === "string" && data.title.trim()) return { ...base, title: data.title.trim() };
     // A manual rename to an empty title clears it.

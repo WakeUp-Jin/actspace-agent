@@ -18,6 +18,14 @@ function header(overrides: Partial<SessionHeaderV1> = {}): SessionHeaderV1 {
 }
 
 describe("session transcript rendering", () => {
+  it("keeps the last activity time when a shutdown record advances the Journal", () => {
+    seq = 0;
+    const message = user("hello");
+    const seed = { ...event("session/end-seed", { sessionId: "s-main", lastSeq: 0 }), time: "2026-11-01T00:00:00Z" };
+    expect(foldTranscript([message, seed])).toMatchObject({ lastTime: message.time, throughSeq: seed.seq });
+    expect(foldTranscript([seed]).lastTime).toBeNull();
+  });
+
   it("keeps conversation text, drops reasoning and chunks, and cuts tool results to one line", () => {
     seq = 0;
     const events = [

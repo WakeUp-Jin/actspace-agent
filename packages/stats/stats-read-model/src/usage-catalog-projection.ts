@@ -1,7 +1,7 @@
 import { prepare } from "./usage-sql.js";
 import type { ProjectionDatabase } from "./usage-sql.js";
 import type { SessionQuerySource } from "@actspace/session-storage";
-import { isBackgroundWake, surfaceNode, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { advancesSessionActivity, isBackgroundWake, surfaceNode, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 
 /** Query-only fields. No transcript, recovery state, tools or Agent context. */
@@ -23,7 +23,7 @@ export function projectQueryCatalog(db: ProjectionDatabase, descriptor: SessionQ
       const text = excerptText(node.content);
       if (text.trim()) excerpt.run(h.sessionId, event.seq, titleText(text, 512));
     }
-    row.updated_at = new Date(event.time).toISOString();
+    if (advancesSessionActivity(event.type)) row.updated_at = new Date(event.time).toISOString();
     const data = (event.data && typeof event.data === "object" && !Array.isArray(event.data) ? event.data : {}) as Record<string, RuntimeJsonValue>;
     projectPendingTaskHint(db, h.sessionId, event.type, data);
     if (event.type === "session/title-set") row.title = typeof data.title === "string" ? titleText(data.title) : null;

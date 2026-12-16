@@ -11,6 +11,8 @@ import { projectHarnessJournalBatch } from "./harness-stats-projection.js";
 export type JournalBatch = { catalogOnly?: boolean; source: UsageJournalSource; events: readonly SessionEventEnvelopeV1[]; cursor: string; first: boolean; final: boolean; reset: boolean };
 export type JournalState = { revision: number | null; cursor?: string; stamp?: string; codecSetDigest?: string; building?: boolean };
 type Build = { target: number; stamp: string; codec: string; revision: number; cursor: string | null };
+// v1 counted shutdown records as activity. Only the catalog needs a fresh fold.
+const CATALOG_PROJECTOR_VERSION = "2";
 const usageTables = ["usage_activity", "usage_projection_events", "usage_projection_requests", "usage_projection_groups", "usage_projection_turns", ...HARNESS_SESSION_TABLES];
 const tables = ["session_catalog", "catalog_pending_tasks", "catalog_run_triggers", "usage_activity", "usage_projection_events", "usage_projection_requests", "usage_projection_groups", "usage_projection_turns", "session_excerpt_search", "session_search", ...HARNESS_SESSION_TABLES];
 const tablePattern = new RegExp(`\\b(${tables.join("|")})\\b`, "g");
@@ -60,7 +62,12 @@ export function publishedState(db: DatabaseSync, sessionId: string, catalog = fa
 export function resumableState(db: DatabaseSync, sessionId: string, catalog: boolean, target?: { throughSeq: number; stamp?: string; codecSetDigest?: string }): JournalState {
   const row = getBuild(db, sessionId, catalog);
   if (row && target && matches(row, target)) return { building: true, revision: row.revision, cursor: row.cursor ?? undefined, stamp: row.stamp, codecSetDigest: row.codec };
-  return publishedState(db, sessionId, catalog);
+  const state = publishedState(db, sessionId, catalog);
+  if (catalog && state.cursor) {
+    const version = prepare(db, "SELECT value FROM index_state WHERE key=?").get(`catalog-projector:${sessionId}`) as { value: string } | undefined;
+    if (version?.value !== CATALOG_PROJECTOR_VERSION) return { ...state, cursor: undefined };
+  }
+  return state;
 }
 function getBuild(db: DatabaseSync, id: string, catalog: boolean): Build | undefined {
   return prepare(db, "SELECT target,stamp,codec,revision,cursor FROM read_model_builds WHERE session_id=? AND projection=?").get(id, catalog ? "catalog" : "usage") as Build | undefined;
@@ -163,6 +170,8 @@ async function publish(db: DatabaseSync, source: UsageJournalSource, cursor: str
       for (const table of ["catalog_pending_tasks", "catalog_run_triggers", "session_excerpt_search"]) await copy(table);
       prepare(db, "INSERT INTO session_search(rowid,session_id,content) SELECT rowid,session_id,COALESCE(title,'') FROM session_catalog WHERE session_id=?").run(id);
       saveState(db, source, cursor, source.throughJournalSeq, true);
+      // Only a completed rebuild can certify the activity projected from earlier events.
+      prepare(db, "INSERT OR REPLACE INTO index_state(key,value) VALUES(?,?)").run(`catalog-projector:${id}`, CATALOG_PROJECTOR_VERSION);
     }
     if (!catalog) {
       for (const table of usageTables) await copy(table);

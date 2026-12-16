@@ -233,7 +233,7 @@ async function sync(sources: readonly Source[], catalogRows: readonly CatalogRow
         prepare(database, "DELETE FROM session_search WHERE rowid IN (SELECT rowid FROM session_catalog WHERE session_id=?)").run(row.session_id);
         prepare(database, "DELETE FROM session_excerpt_search WHERE session_id=?").run(row.session_id);
         prepare(database, "DELETE FROM session_catalog WHERE session_id = ?").run(row.session_id);
-        for (const prefix of ["session:", "cursor:", "stamp:", "codec:", "catalog-session:", "catalog-cursor:", "catalog-stamp:", "catalog-codec:"]) {
+        for (const prefix of ["session:", "cursor:", "stamp:", "codec:", "catalog-session:", "catalog-cursor:", "catalog-stamp:", "catalog-codec:", "catalog-projector:"]) {
           prepare(database, "DELETE FROM index_state WHERE key = ?").run(`${prefix}${row.session_id}`);
         }
       }

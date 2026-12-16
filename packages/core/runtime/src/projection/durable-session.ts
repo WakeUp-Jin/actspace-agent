@@ -1,5 +1,5 @@
 import { applyContextEstimate, initialContextEstimate, viewContextEstimate, type ContextEstimateState } from "@actspace/shared";
-import { mainAgentFormFromPresetId, TOOL_RECOVERY_SUMMARY, type RuntimeAgentMode, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView } from "@actspace/shared/runtime-v2";
+import { advancesSessionActivity, mainAgentFormFromPresetId, TOOL_RECOVERY_SUMMARY, type RuntimeAgentMode, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView } from "@actspace/shared/runtime-v2";
 import { SessionSurface, type SessionSurfaceView, type EventCodecRegistry, type SessionEventEnvelopeV1, type SessionHeaderV1 } from "@actspace/session-journal";
 import { registerSessionFacts, sessionFacts, SessionProjectionRegistry, type SessionProjectionService } from "@actspace/session-projection";
 import { createRunningToolView, completeToolView, projectFailure, projectRendererHint, type RendererAllowlist } from "./tool-dto.js";
@@ -46,8 +46,8 @@ export class SessionReadModel {
       apply: (state, event) => event.type === "session/workspace-set" && isRecord(event.data) && typeof event.data.workspaceRoot === "string" && event.data.workspaceRoot.trim() ? event.data.workspaceRoot : state,
     });
     this.projections.register<string>({
-      key: "updatedAt", stateVersion: 1, init: () => header.createdAt, view: state => state,
-      apply: (_, event) => event.time,
+      key: "updatedAt", stateVersion: 2, init: () => header.createdAt, view: state => state,
+      apply: (state, event) => advancesSessionActivity(event.type) ? event.time : state,
     });
     // Constant work per appended event; ownership never scans Session history.
     this.projections.register<string | null>({

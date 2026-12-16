@@ -166,7 +166,7 @@ Usage、轨迹和窗口分页分别消费辅助事实：每次尝试计一次请
 - LLM 请求错误：在同一 `step` 内先写 `llm/retry-started`，重试结果写 `llm/retry`；重试耗尽后写 `step/end(status=error)` 和 `turn/end(status=error)`，通知面发 `agent/error`。
 - 用户取消或 Host abort：停止流式消费，保留已写入 chunk，写收束的 `assistant/message`（如可形成）及 `step/end/turn/end(reason=aborted)`。
 - 进程崩溃：Provider 处理物理有效前缀，Session 业务根据未闭合 Turn/Step/Tool 追加恢复事实；TaskLedger 把未结束 Run 标为中断并暂停队列，不恢复旧 Loop 内存或自动从新 Step 继续。
-- `session/end-seed` 只在正常 flush/dispose 路径写入，不能作为业务成功标志。
+- `session/end-seed` 只在正常 flush/dispose 路径写入，不能作为业务成功标志。保留事件原始时间并推进日志水位，关闭本身不改变会话的最近活动时间。
 
 ## 7. 表面投影
 

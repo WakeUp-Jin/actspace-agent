@@ -1,4 +1,4 @@
-import { surfaceNode } from "@actspace/shared/runtime-v2";
+import { advancesSessionActivity, surfaceNode } from "@actspace/shared/runtime-v2";
 import type { RuntimeDesktopSessionProjection, RuntimeEventWindow, RuntimeJsonValue, RuntimeLiveEvent, RuntimeSessionSnapshot, RuntimeSessionUpdate } from "@actspace/shared/runtime-v2";
 import { liveOverlayFromEvent, type ClientLiveOverlay } from "./live-overlay.js";
 import { emptyClientSessionCell, type ClientSessionCell } from "./session-snapshot.js";
@@ -208,7 +208,8 @@ export class ClientSessionStore {
     const messages = node ? snapshot.messages.concat([{ kind: node.kind, messageId: node.messageId, content: node.content, ...(node.kind === "tool-result" ? { callId: node.callId } : {}) }]) : snapshot.messages;
     const values: Record<string, RuntimeJsonValue | undefined> = { ...cell.projectionValues, ...update.values };
     const tools = update.tool ? withToolUpdated(snapshot.tools, update.tool) : snapshot.tools;
-    const nextSnapshot = { ...snapshot, throughJournalSeq: event.seq, updatedAt: event.time, messages, tools,
+    const updatedAt = advancesSessionActivity(event.type) ? event.time : snapshot.updatedAt;
+    const nextSnapshot = { ...snapshot, throughJournalSeq: event.seq, updatedAt, messages, tools,
       metadata: (values.metadata ?? snapshot.metadata) as RuntimeSessionSnapshot["metadata"],
       ...(update.values.modelSelection === undefined ? {} : { modelSelection: update.values.modelSelection as RuntimeSessionSnapshot["modelSelection"] }),
       todos: (values.todos ?? snapshot.todos) as RuntimeSessionSnapshot["todos"],
