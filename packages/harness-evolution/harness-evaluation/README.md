@@ -11,8 +11,9 @@ Host 中的环境检查和试跑都通过 `harness.evolution` 读取已提交的
 - 两种环境都需要 Python 3.12 以上和 Harbor。本机还需要 Docker。云端使用 Modal，不检查 Docker。首次上云前要确认模型凭据会进入云端容器。
 - 从 `actspace.host.session` 读取数据目录。请求有 `agentId` 时，从 `space.roster` 取模型和连接编号，交给 `actspace.host.model-connection` 查询。未设模型时用应用默认模型。指定的模型或连接不可用时返回「未评估」。
 - 默认公开题为 `terminal-bench-sample@2.0`，每题 2 次。自建题放在 `harness/evolution/tasks/agents/<agentId>/<题名>/`，每题有自己的 `task.toml`。指定 Agent 时保留设置里的外部题集目录，`tasks/` 内只追加当前 Agent 的题。没有 `agentId` 时只跑公开题。Host 插件修改直接返回「评估不到」。
+- 外部目录解析后指向 `tasks/` 或其子目录时会被忽略。自建题目录、题集下的题目目录和 `task.toml` 不使用符号链接，遇到链接会返回「未评估」。
 - `actspace_agent.py` 只负责安装 Node / rg / CLI、执行固定版本、回报 token。容器使用任务本身的工作目录和 `--sandbox-inherited --approve-all --permission-mode full-access`。`ask` 逐次自动批准，仅用于用完即弃的外层沙箱；普通 CLI 默认立即拒绝审批并退出 4。外来产物先通过 CLI 的 `--foreign-artifacts` 重新定位，再做正常的 `validateCandidate`；不绕过产物文件或目标共享模块的完整性校验。
-- 连接和 Key 只放子进程环境，不写任务配置。Harbor 使用 HTTP 代理；本机的回环代理在 Docker 容器中改为 `host.docker.internal`。云端应配置云端可访问的代理。模型的输入 token 统计包含缓存命中。
+- 连接和 Key 只放子进程环境，不写任务配置。Harbor 使用 HTTP 代理；本机的回环代理在 Docker 容器中改为 `host.docker.internal`。云端容器不继承本机回环代理，宿主仍可用它下载题集。若模型连接单独指定了回环代理，云端评估会停止并提示更换地址。模型的输入 token 统计包含缓存命中。
 
 模型连接支持 OpenAI Completions / Responses 和 Anthropic。`ResolvedModelConnection.authScheme` 沿用桌面连接的 `x-api-key` / `bearer`，经 `LLM_AUTH_SCHEME` 交给 CLI；Bearer 只发送 `Authorization`，不再因鉴权方式返回「未评估」。
 
@@ -27,13 +28,13 @@ uv tool install --upgrade 'harbor[modal]'
 uv tool install --upgrade 'harbor[modal]' --with 'modal[proxy]'
 ```
 
-登录信息可以放在 `~/.modal.toml`，也可以同时设置 `MODAL_TOKEN_ID` 和 `MODAL_TOKEN_SECRET`。环境检查只看文件是否存在或两个变量是否齐全，不验证账号。两个变量的值会从评估日志中隐藏。
+登录信息可以放在 `~/.modal.toml`，也可以同时设置 `MODAL_TOKEN_ID` 和 `MODAL_TOKEN_SECRET`。环境检查只看文件是否存在或两个变量是否齐全，不验证账号。主进程写日志时隐藏两个变量的值。Harbor 自写的文件可能短暂含原文。云端评估结束前会递归清理本次任务目录，覆盖重试、报错、取消和超时。清理失败时不保留本次输出。
 
 Modal 需要 `linux-x64/actspace-agent.tar.gz`。缺包时，Linux 开发版调用仓库打包脚本生成。无法生成时，环境检查在 Harbor 一项说明缺少什么。其他系统需提前准备好 Linux 包，见下文「打包与验证」。
 
 ## 结果与基线
 
-配置、日志、逐题结果、`report.json` 放在 `harness/evolution/eval/agents/<agentId>/<修改名>/<本次编号>/`。没有 `agentId` 时放在 `harness/evolution/eval/<修改名>/<本次编号>/`。Harbor 判分失败时也可能退出 0，因此逐题检查 `result.json` 的异常、奖励和次数。奖励 0 是正常成绩。
+目录中的修改名使用登记后的仓库键，包含 Agent 标签。配置、日志、逐题结果、`report.json` 放在 `harness/evolution/eval/agents/<agentId>/<修改名>/<本次编号>/`。没有 `agentId` 时放在 `harness/evolution/eval/<修改名>/<本次编号>/`。Harbor 判分失败时也可能退出 0，因此逐题检查 `result.json` 的异常、奖励和次数。奖励 0 是正常成绩。
 
 异常按 Harbor 源码（`src/harbor/trial/errors.py`、`agents/installed/base.py`、`environments/`、`verifier/verifier.py`、`models/trial/error_policy.py`）区分：
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { access, mkdir, readdir, rm, writeFile } from "node:fs/promises";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { access, lstat, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import * as nodePath from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { isAgentId, readEvolutionSettings } from "@actspace/harness-repo";
 import type {
   AgentModelRef,
@@ -10,10 +11,11 @@ import type {
   HarnessEvaluationService,
   ModelConnectionPort,
 } from "@actspace/shared";
-import { homePath } from "@actspace/shared";
+import { homePath, isLexicallyInside } from "@actspace/shared";
 import { prepareDockerEvaluation } from "./docker.js";
 import { checkEnvironment, evaluationEnvironment } from "./environment.js";
 import { abortable, abortError, runCommand } from "./process.js";
+import { redactCloudArtifacts } from "./redact.js";
 import { type EvaluationResources, evaluationResources } from "./resources.js";
 import {
   BaselineMismatchError,
@@ -46,24 +48,43 @@ async function evaluationModel(options: EvaluationOptions, agentId?: string) {
   return ref.connectionId && model?.provider !== ref.connectionId ? undefined : model;
 }
 
-async function evaluationSources(dataRoot: string, datasets: readonly EvolutionDatasetSource[], agentId?: string) {
-  const root = homePath(dataRoot, "harnessEvolutionTasks");
-  const sources = datasets.filter(source => {
-    if (source.kind === "registry") return true;
-    if (agentId === undefined) return false;
-    // 保留设置里另加的目录。tasks 内的题只按 Agent 追加，避免把旧目录或别人的题当成公共题。
-    const path = relative(root, source.path);
-    return isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`);
-  });
-  if (agentId === undefined) return sources;
-  const tasks = join(root, "agents", agentId);
-  await mkdir(tasks, { recursive: true });
-  for (const entry of await readdir(tasks, { withFileTypes: true })) {
-    if (entry.isDirectory() && await access(join(tasks, entry.name, "task.toml")).then(() => true, () => false)) {
-      sources.push({ kind: "directory", path: tasks });
-      break;
-    }
+// Harbor 会自行枚举整个题集。不能只验证第一道题就把带有目录链接的题集交给它。
+async function hasTasks(directory: string) {
+  let found = false;
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) throw new Error(`题集内不能使用链接：${join(directory, entry.name)}`);
+    if (!entry.isDirectory()) continue;
+    const file = join(directory, entry.name, "task.toml");
+    const info = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (info?.isSymbolicLink()) throw new Error(`题目配置不能使用链接：${file}`);
+    if (info?.isFile()) found = true;
   }
+  return found;
+}
+
+async function evaluationSources(dataRoot: string, datasets: readonly EvolutionDatasetSource[], agentId?: string) {
+  if (agentId === undefined) return datasets.filter(source => source.kind === "registry");
+  const root = homePath(dataRoot, "harnessEvolutionTasks");
+  const agents = join(root, "agents");
+  const tasks = join(agents, agentId);
+  for (const directory of [root, agents, tasks]) {
+    await mkdir(directory, { recursive: true });
+    if ((await lstat(directory)).isSymbolicLink()) throw new Error(`自建题目录不能使用链接：${directory}`);
+  }
+  const realRoot = await realpath(root);
+  const sources: EvolutionDatasetSource[] = [];
+  for (const source of datasets) {
+    if (source.kind === "directory") {
+      if (isLexicallyInside(nodePath, root, source.path, { includeRoot: true })) continue;
+      const directory = await realpath(source.path);
+      if (isLexicallyInside(nodePath, realRoot, directory, { includeRoot: true })) continue;
+      await hasTasks(directory);
+    }
+    sources.push(source);
+  }
+  if (await hasTasks(tasks)) sources.push({ kind: "directory", path: tasks });
   return sources;
 }
 
@@ -104,6 +125,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
       const resultDir = join(root, `${Date.now()}-${randomUUID().slice(0, 8)}`);
       const logPath = join(resultDir, "harbor.log");
       let secrets: string[] = [];
+      let cloudSecrets: string[] = [];
       let cleanupDocker: (() => Promise<void>) | undefined;
       const clean = (error: unknown) =>
         secrets.reduce(
@@ -159,6 +181,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的评估模型连接" });
         const connection = evaluationEnvironment(env, model, settings.place);
         secrets = connection.secrets;
+        if (settings.place === "cloud") cloudSecrets = secrets;
         const docker = await prepareDockerEvaluation({
           place: settings.place,
           env: connection.env,
@@ -308,8 +331,10 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);
         options.lifetime?.removeEventListener("abort", abort);
-        active.delete(root);
-        await cleanupDocker?.();
+        try {
+          await cleanupDocker?.();
+          if (cloudSecrets.length) await redactCloudArtifacts(resultDir, cloudSecrets);
+        } finally { active.delete(root); }
       }
     },
   };

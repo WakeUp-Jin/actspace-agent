@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { EvaluationAbortSignal, EvaluationEnvironment, EvaluationEnvironmentCheck, EvaluationPlace, ResolvedModelConnection } from "@actspace/shared";
+import { isLoopbackHostAddress } from "@actspace/shared";
 import { runCommand } from "./process.js";
 import { ensureCloudArchive, evaluationResources, type EvaluationResources } from "./resources.js";
 
@@ -63,17 +64,25 @@ export function evaluationEnvironment(source: NodeJS.ProcessEnv, model?: Resolve
   for (const name of ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]) { if (http) env[name] = http; else delete env[name]; }
   const containerUrl = (url: string) => {
     const parsed = new URL(url);
-    if (place === "local" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) parsed.hostname = "host.docker.internal";
+    if (isLoopbackHostAddress(parsed.hostname.replace(/\.$/, ""))) {
+      if (place === "cloud") return undefined;
+      parsed.hostname = "host.docker.internal";
+    }
     return parsed.href.replace(/\/$/, "");
   };
   const containerProxy = http ? containerUrl(http) : undefined;
   if (containerProxy) env.ACTSPACE_CONTAINER_PROXY_URL = containerProxy;
+  else delete env.ACTSPACE_CONTAINER_PROXY_URL;
   if (model) {
     const provider = model.provider.toUpperCase();
     if (!/^[A-Z0-9_-]+$/.test(provider)) throw new Error("模型供应商标识无法用于环境变量");
     Object.assign(env, { LLM_PROVIDER: model.provider, LLM_API: model.api, [`${provider}_BASE_URL`]: model.baseUrl, [`${provider}_API_KEY`]: model.apiKey });
     if (model.authScheme) env.LLM_AUTH_SCHEME = model.authScheme; else delete env.LLM_AUTH_SCHEME;
-    if (model.proxyUrl) env.LLM_PROXY_URL = containerUrl(model.proxyUrl); else delete env.LLM_PROXY_URL;
+    if (model.proxyUrl) {
+      const proxy = containerUrl(model.proxyUrl);
+      if (!proxy) throw new Error("云端无法访问本机的模型代理，请改用云端可访问的地址或关闭模型代理。");
+      env.LLM_PROXY_URL = proxy;
+    } else delete env.LLM_PROXY_URL;
   }
   const secrets = [model?.apiKey, source.MODAL_TOKEN_ID, source.MODAL_TOKEN_SECRET].filter((value): value is string => !!value);
   if (place === "local") {

@@ -1,8 +1,8 @@
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { writeEvolutionSettings } from "@actspace/harness-repo";
+import { editKey, writeEvolutionSettings } from "@actspace/harness-repo";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, type HarnessEvaluationRequest } from "@actspace/shared";
 import { createHarnessEvaluation } from "../service.js";
 import { compareResults, type VersionResults } from "../results.js";
@@ -29,6 +29,15 @@ if (process.argv.includes('--version')) { console.log('harbor 0.20.0'); process.
 const config = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('-c') + 1], 'utf8'));
 fs.appendFileSync(process.env.FIXTURE_CALLS, JSON.stringify(config) + '\\n');
 if (config.environment.type === 'modal') console.log(process.env.MODAL_TOKEN_ID, process.env.MODAL_TOKEN_SECRET);
+if (process.env.FIXTURE_OUTPUT) {
+ const dir = path.join(config.jobs_dir, config.job_name);
+ const values = [process.env.MODAL_TOKEN_ID, process.env.MODAL_TOKEN_SECRET];
+ if (!values.every(Boolean)) process.exit(2);
+ fs.mkdirSync(path.join(dir, 'raw'), {recursive:true});
+ fs.writeFileSync(path.join(dir,'job.log'), values.join(' '));
+ fs.writeFileSync(path.join(dir,'raw/diagnostic.bin'), Buffer.concat([Buffer.from([0,255,1]), Buffer.alloc(65530), Buffer.from(values.join('|') + 'end')]));
+ fs.writeFileSync(path.join(process.env.HOME,'ready'), 'ready');
+}
 if (process.env.FIXTURE_MODE === 'timeout') { setInterval(() => {}, 1000); return; }
 if (process.env.FIXTURE_MODE === 'fail' || (process.env.FIXTURE_MODE === 'fail-first' && config.job_name === 'attempt-1')) { console.log(process.env.FIXTURE_API_KEY); process.exit(1); }
 const dir = path.join(config.jobs_dir, config.job_name); fs.mkdirSync(dir, {recursive:true});
@@ -126,7 +135,7 @@ describe("Harbor 评估", () => {
   });
   it("保留显式添加的外部题集，不能通过设置把别人的自建题带进来", async () => {
     const f = await fixture();
-    const external = join(f.root, "extra");
+    const external = join(f.root, "extra"); await mkdir(external);
     const tasks = join(f.root, "harness/evolution/tasks");
     const defaults = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
     await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, datasets: [
@@ -137,6 +146,65 @@ describe("Harbor 评估", () => {
     await f.service.evaluate(request);
     const registry = { name: "terminal-bench-sample", version: "2.0" };
     expect((await f.calls()).map(job => job.datasets)).toEqual([[registry, { path: external }], [registry]]);
+  });
+  it("按带 Agent 标签的仓库键评估和提升基线，仍拒绝非法键", async () => {
+    const f = await fixture();
+    const agentId = "agt_1234567890";
+    const editName = editKey(agentId, "x".repeat(40));
+    const own = { ...request, agentId, editName };
+    expect(editName).toHaveLength(52);
+    expect(await f.service.evaluate(own)).toMatchObject({ status: "passed" });
+    const [job] = await f.calls();
+    expect(dirname(job.jobs_dir)).toBe(join(f.root, "harness/evolution/eval/agents", agentId, editName));
+    await f.service.adoptBaseline({ editName, version: agentId + "@2" });
+    expect(await f.service.evaluate({ ...own, current: { ...own.candidate, key: agentId + "@2" } }))
+      .toMatchObject({ report: { currentFromBaseline: true } });
+    for (const bad of ["../other", "a/b", "x".repeat(61)]) await expect(f.service.evaluate({ ...own, editName: bad })).rejects.toThrow();
+  });
+  it("外部目录的别名不能带入旧题或其他 Agent 的题", async () => {
+    const f = await fixture();
+    const tasks = join(f.root, "harness/evolution/tasks");
+    const other = join(tasks, "agents/agt_other");
+    const own = join(tasks, "agents/agt_test");
+    for (const dir of [other, own, tasks]) {
+      await mkdir(join(dir, "question"), { recursive: true });
+      await writeFile(join(dir, "question/task.toml"), "");
+    }
+    await symlink(other, join(f.root, "alias"), "junction");
+    await symlink(tasks, join(f.root, "legacy"), "junction");
+    const defaults = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
+    await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, datasets: [
+      ...defaults.evaluation.datasets, { kind: "directory", path: join(f.root, "alias") }, { kind: "directory", path: join(f.root, "legacy") },
+    ] } });
+    expect(await f.service.evaluate({ ...request, agentId: "agt_test" })).toMatchObject({ status: "passed" });
+    expect((await f.calls())[0].datasets).toEqual([{ name: "terminal-bench-sample", version: "2.0" }, { path: own }]);
+  });
+  it.each(["root", "agents", "owner", "question", "external", "manifest"] as const)("拒绝题集目录链接或配置链接 %s，不把混合目录交给 Harbor", async kind => {
+    const f = await fixture();
+    const tasks = join(f.root, "harness/evolution/tasks");
+    const agents = join(tasks, "agents");
+    const own = join(agents, "agt_test");
+    const external = join(f.root, "extra");
+    const target = join(f.root, "unrelated");
+    await mkdir(target);
+    await writeFile(join(target, "task.toml"), "");
+    const alias = {
+      root: tasks, agents, owner: own, question: join(own, "other"),
+      external: join(external, "other"), manifest: join(own, "question/task.toml"),
+    }[kind];
+    await mkdir(dirname(alias), { recursive: true });
+    if (kind === "manifest") await symlink(join(target, "task.toml"), alias, "file");
+    else await symlink(target, alias, "junction");
+    if (kind === "question") {
+      await mkdir(join(own, "valid"));
+      await writeFile(join(own, "valid/task.toml"), "");
+    }
+    if (kind === "external") {
+      const defaults = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
+      await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, datasets: [{ kind: "directory", path: external }] } });
+    }
+    expect(await f.service.evaluate({ ...request, agentId: "agt_test" })).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("链接") });
+    expect(await readdir(f.root)).not.toContain("calls.jsonl");
   });
   it("按名册模型和连接评估两版，只有没选模型才用默认连接", async () => {
     const f = await fixture();
@@ -239,6 +307,7 @@ describe("Harbor 评估", () => {
     await writeFile(join(f.root, "bin/docker"), '#!/bin/sh\necho invoked > "$HOME/docker-called"\nexit 1\n');
     await mkdir(join(f.root, "linux-x64"));
     await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
+    f.env.https_proxy = "http://127.0.0.1:7897";
     f.env.MODAL_TOKEN_ID = "fake-modal-id";
     const check = await f.service.checkEnvironment();
     expect(check.available).toBe(false);
@@ -251,11 +320,49 @@ describe("Harbor 评估", () => {
     expect(result).toMatchObject({ status: "passed", replay: { status: "skipped" } });
     const calls = await f.calls();
     expect(calls).toMatchObject([{ environment: { type: "modal" } }]);
+    expect(calls[0].verifier.env).toEqual({});
     const log = await readFile(join(calls[0].jobs_dir, "harbor.log"), "utf8");
     expect(log.trim()).toBe("[已隐藏] [已隐藏]");
     expect(JSON.stringify({ result, calls })).not.toContain("fake-modal-");
     expect(await readdir(f.root)).not.toContain("docker-called");
   });
+  it.each(["passed", "fail", "cli-proxy", "cancel", "timeout"])("云端 %s 结束后递归检查所有产物中的两项登录值", async mode => {
+    const f = await fixture(mode === "cancel" ? "timeout" : mode, mode === "timeout" ? 2000 : undefined);
+    const defaults = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
+    await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, place: "cloud", cloudConfirmed: true, trialsPerTask: 1 } });
+    await mkdir(join(f.root, "linux-x64"));
+    await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
+    const markers = ["test-modal-id-41", "test-modal-secret-52"];
+    Object.assign(f.env, { MODAL_TOKEN_ID: markers[0], MODAL_TOKEN_SECRET: markers[1], FIXTURE_OUTPUT: "yes" });
+    const controller = new AbortController();
+    const run = f.service.evaluate(request, controller.signal);
+    if (mode === "cancel") {
+      const stopped = expect(run).rejects.toMatchObject({ name: "AbortError" });
+      try { await vi.waitFor(async () => expect(await readdir(f.root)).toContain("ready"), { timeout: 3000 }); }
+      finally { controller.abort(); }
+      await stopped;
+    } else {
+      const result = await run;
+      expect(result).toMatchObject(mode === "fail" || mode === "timeout"
+        ? { status: "not-evaluated", reason: mode === "timeout" ? "timeout" : "error" } : { status: "passed" });
+      for (const value of markers) expect(JSON.stringify(result)).not.toContain(value);
+    }
+    const calls = await f.calls();
+    expect(calls.map(job => job.job_name)).toEqual(mode === "cli-proxy" ? ["attempt-1", "attempt-1-task-1"]
+      : mode === "fail" ? ["attempt-1", "attempt-2"] : ["attempt-1"]);
+    for (const job of calls) {
+      const log = await readFile(join(job.jobs_dir, job.job_name, "raw/diagnostic.bin"));
+      expect(log.subarray(0, 3)).toEqual(Buffer.from([0, 255, 1]));
+      expect(log.toString().endsWith("end")).toBe(true);
+    }
+    const root = join(f.root, "harness/evolution");
+    for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const file = join(entry.parentPath, entry.name);
+      const data = await readFile(file);
+      for (const value of markers) expect(data.includes(value), file).toBe(false);
+    }
+  }, 10000);
   it("接受 ~/.modal.toml，Harbor 缺附加包或只有 arm64 包时说明缺项", async () => {
     const f = await fixture("no-modal");
     await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" } });

@@ -10,7 +10,7 @@ import { HARNESS_EVALUATION_SERVICE, MODEL_CONNECTION_PORT } from "./types.js";
 // 和 Agent factory 一样，只读取现有 Session Host 端口的数据目录。
 export const EVALUATION_HOST_VIEW = serviceView<{ readonly dataRoot: string }>(ACTSPACE_SERVICE_IDS.hostSession);
 export const EVALUATION_STORAGE_VIEW = serviceView<ReplayStorage>(ACTSPACE_SERVICE_IDS.sessionStorage);
-const ROSTER = serviceView<Pick<RosterService, "get">>(ROSTER_SERVICE_ID);
+export const EVALUATION_ROSTER_VIEW = serviceView<Pick<RosterService, "get">>(ROSTER_SERVICE_ID);
 export const EVALUATION_EVOLUTION_VIEW = serviceView<Pick<HarnessEvolutionService, "getSettings">>(HARNESS_EVOLUTION_SERVICE_ID);
 export const inject = ["context.texts", "llm.service", "actspace.host.session"];
 
@@ -25,7 +25,7 @@ export function apply(ctx: CordisContext): void {
   provideService(ctx, HARNESS_EVALUATION_SERVICE, createHarnessEvaluation({ dataRoot: host.dataRoot, lifetime: lifetime.signal,
     getSettings: () => getService(ctx, EVALUATION_EVOLUTION_VIEW)?.getSettings(),
     storage: getService(ctx, EVALUATION_STORAGE_VIEW), llm, getText: (id, variables) => texts.get(id, variables),
-    getAgentModel: async agentId => (await getService(ctx, ROSTER)?.get(agentId))?.model,
+    getAgentModel: async agentId => (await getService(ctx, EVALUATION_ROSTER_VIEW)?.get(agentId))?.model,
     modelConnection: {
       resolveDefaultModel: async () => getService(ctx, MODEL_CONNECTION_PORT)?.resolveDefaultModel(),
       resolveModel: async (model, connectionId) => getService(ctx, MODEL_CONNECTION_PORT)?.resolveModel?.(model, connectionId),

@@ -16,6 +16,19 @@ it("Harbor 使用 HTTP 代理，模型连接只进入环境，容器回环地址
   expect(evaluationEnvironment({ all_proxy: "socks5://localhost:1" }).env.all_proxy).toBeUndefined();
 });
 
+it.each(["localhost", "127.0.0.1", "127.8.9.10", "[::1]"])("云端只给宿主保留回环代理 %s", host => {
+  const url = "http://" + host + ":7897";
+  const source = { https_proxy: url, ALL_PROXY: "socks5://localhost:7897", ACTSPACE_CONTAINER_PROXY_URL: url, LLM_PROXY_URL: url };
+  const { env, containerProxy } = evaluationEnvironment(source, undefined, "cloud");
+  expect(env.https_proxy).toBe(url);
+  expect(env.ALL_PROXY).toBe(url);
+  expect(containerProxy).toBeUndefined();
+  expect(env.ACTSPACE_CONTAINER_PROXY_URL).toBeUndefined();
+  const explicit = { provider: "test", model: "m", api: "anthropic-messages" as const, apiKey: "key", baseUrl: "https://example.invalid", proxyUrl: url };
+  expect(() => evaluationEnvironment(source, explicit, "cloud")).toThrow("模型代理");
+  expect(evaluationEnvironment({ http_proxy: "http://proxy.example:7897" }, undefined, "cloud").env.ACTSPACE_CONTAINER_PROXY_URL).toBe("http://proxy.example:7897");
+});
+
 it("用现有打包参数补齐 x64 包，失败时清理临时文件，有包后不再打包", async () => {
   const root = await mkdtemp(join(tmpdir(), "evaluation-archive-"));
   try {

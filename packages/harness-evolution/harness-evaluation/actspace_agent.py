@@ -27,8 +27,9 @@ class ActSpaceAgent(BaseInstalledAgent):
 
     def _environment(self):
         provider = os.environ.get("LLM_PROVIDER", "deepseek").upper()
-        names = ["LLM_PROVIDER", "LLM_API", "LLM_PROXY_URL", "LLM_AUTH_SCHEME", "http_proxy", "https_proxy",
-                 "all_proxy", f"{provider}_BASE_URL", f"{provider}_API_KEY"]
+        # 宿主下载可以使用本机代理。容器只接受评估插件为它选定的代理。
+        names = ["LLM_PROVIDER", "LLM_API", "LLM_PROXY_URL", "LLM_AUTH_SCHEME",
+                 f"{provider}_BASE_URL", f"{provider}_API_KEY"]
         env = {name: os.environ[name] for name in names if name in os.environ}
         if self.user_context_root:
             env["HOME"] = "/installed-agent/home"
