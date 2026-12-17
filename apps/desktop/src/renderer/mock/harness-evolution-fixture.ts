@@ -1,6 +1,5 @@
 import type {
   ContextTextWarning,
-  EvaluationEnvironment,
   EvaluationReplay,
   EvolutionAgentFilter,
   EvolutionApplyResult,
@@ -12,6 +11,7 @@ import type {
 } from "@actspace/shared";
 import type { PluginEditReview, PluginEditReviewContextChange } from "@actspace/shared/runtime-v2";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS } from "@actspace/shared";
+import { createMockEvaluation, type MockEvaluationOptions } from "./harness-evaluation-fixture";
 
 /**
  * 「Harness 自进化」页的示例数据：四条待审核（修改、新写、停用、评估不到）、四种处理中状态、历史和设置。
@@ -216,12 +216,16 @@ const V3_REVIEWS: Record<string, PluginEditReview> = {
   }),
 };
 
+// 会长出新 Agent 的那条沿用 date-diff-notes 的审阅内容（只换编号），用来看长标题截断和「批准并起名」。
+V3_REVIEWS["date-diff-agent"] = { ...V3_REVIEWS["date-diff-notes"]!, edit: "date-diff-agent" };
+
 const V3_EDITS: readonly EvolutionEditSummary[] = [
   { id: "read-hints", title: "读大文件时先用 offset / limit 分段读", reason: "近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。", status: "pending-review", kinds: ["context"] },
   { id: "slim-identity", title: "精简系统提示里的身份说明", reason: "其中关于会话记录的一句，模型从来用不上，每个请求白占 103 字符。", status: "pending-review", kinds: ["context"] },
   { id: "tune-context", title: "补分段读的说明，删掉一句身份提示，并带上评审 Skill", reason: "三处都和近 7 天的压缩与浪费有关；评审 Skill 把常用的评审步骤放到按需加载里。", status: "pending-review", kinds: ["context"] },
   { id: "quiet-bash", title: "bash 输出太长时，只留开头和结尾", reason: "bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。", status: "pending-review", kinds: ["tool-plugin"] },
   { id: "date-diff-notes", title: "新写 date_diff 工具，并给它补一句使用说明", reason: "近 7 天有 14 次在会话里手算日期差，算错了 3 次。", status: "pending-review", kinds: ["tool-plugin", "context"] },
+  { id: "date-diff-agent", title: "把日期、时区和工作日的计算整理成一个专门处理时间问题的新 Agent，并带上常用的评审步骤和一份使用说明", reason: "近 7 天有 14 次在会话里手算日期差，算错了 3 次。", status: "pending-review", kinds: ["tool-plugin", "context"], createsAgent: true, agentName: "日期助手" },
   { id: "todo-check", title: "长任务每 10 步核对一次待办", reason: "超过 30 步的会话里，27% 结束时待办没勾完。", status: "evaluating", kinds: ["auxiliary-plugin"] },
   { id: "tool-doc-tidy", title: "整理 grep 工具的使用说明，去掉重复的两句", status: "needs-update", statusNote: "和现在的 tool/grep/description 有冲突", kinds: ["context"] },
 ];
@@ -246,28 +250,15 @@ export const V3_REMINDERS: Record<"none" | "one" | "three", readonly ContextText
 };
 
 /** 「Harness 自进化」页的 V3 示例：改动种类、上下文改动、回放结果、常驻用量与提醒。`reminders` 是 0 / 1 / 3 条提醒，`resident` 是常驻用量（负数是净减少）。 */
-export function mockHarnessEvolutionV3(options: { readonly reminders?: "none" | "one" | "three"; readonly resident?: "normal" | "negative" | "hot" } = {}) {
+export function mockHarnessEvolutionV3(options: { readonly reminders?: "none" | "one" | "three"; readonly resident?: "normal" | "negative" | "hot"; readonly evaluation?: MockEvaluationOptions } = {}) {
   const used = options.resident === "negative" ? -320 : options.resident === "hot" ? 7480 : 2140;
   return mockHarnessEvolution({
     edits: V3_EDITS,
     reviews: V3_REVIEWS,
     history: V3_HISTORY,
     overview: { resident: { used, limit: 8000 }, contextWarnings: V3_REMINDERS[options.reminders ?? "one"] },
+    ...(options.evaluation ? { evaluation: options.evaluation } : {}),
   });
-}
-
-/** 评估环境跟着评估位置走：本机查 Docker，云端查 Modal 登录信息。 */
-function environmentFor(place: "local" | "cloud"): EvaluationEnvironment {
-  const cloud = place === "cloud";
-  return {
-    available: !cloud,
-    checks: [
-      { id: "docker", ok: true, required: !cloud, detail: "27.3.1" },
-      { id: "python", ok: true, required: true, detail: "3.12.4" },
-      { id: "harbor", ok: true, required: true, detail: "0.1.40" },
-      { id: "modal-token", ok: false, required: cloud, detail: cloud ? "没有 Modal 登录信息" : "只有云端评估需要" },
-    ],
-  };
 }
 
 export type MockHarnessEvolutionOptions = {
@@ -276,6 +267,8 @@ export type MockHarnessEvolutionOptions = {
   /** 每条修改的审阅内容，默认是上面那四条的；V3 示例用自己的一组。 */
   readonly reviews?: Readonly<Record<string, PluginEditReview>>;
   readonly history?: readonly EvolutionHistoryEntry[];
+  /** 评估环境的示例状态（Docker、Harbor、云端是否已连接），见 `harness-evaluation-fixture.ts`。 */
+  readonly evaluation?: MockEvaluationOptions;
 };
 
 export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) {
@@ -283,6 +276,10 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
   let history = [...(options.history ?? MOCK_EVOLUTION_HISTORY)];
   const reviews = options.reviews ?? MOCK_EVOLUTION_REVIEWS;
   let settings: HarnessEvolutionSettings = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
+  const evaluation = createMockEvaluation(
+    { place: () => settings.evaluation.place, setPlace: (place) => { settings = { ...settings, evaluation: { ...settings.evaluation, place } }; } },
+    options.evaluation,
+  );
   // 和后端一致：带 `agentId` 只看这个 Agent 的（`main` 是底座，记录上没有 agentId 的也算底座）。
   const mine = <T extends { readonly agentId?: string }>(items: readonly T[], filter: EvolutionAgentFilter): T[] =>
     filter.agentId === undefined ? [...items] : items.filter((item) => (item.agentId ?? "main") === filter.agentId);
@@ -320,6 +317,6 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
       settings = { ...settings, schedule: { ...settings.schedule, ...patch.schedule }, evaluation: { ...settings.evaluation, ...patch.evaluation } };
       return settings;
     },
-    "harnessEvolution.checkEnvironment": async () => environmentFor(settings.evaluation.place),
+    ...evaluation,
   };
 }

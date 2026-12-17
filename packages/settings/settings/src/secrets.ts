@@ -18,8 +18,8 @@ export async function replaceJson(path: string, data: unknown) {
     } finally { await dir?.close().catch(() => undefined); }
   } finally { await unlink(temp).catch(() => undefined); }
 }
-export type SecretPurpose = "connection" | "subscription" | "speech" | "image" | "search" | "remote" | "management";
-const valid = /^(connection|subscription|speech|image|search|remote|management):[a-zA-Z0-9_.:-]{1,320}$/;
+export type SecretPurpose = "connection" | "subscription" | "speech" | "image" | "search" | "remote" | "management" | "evaluation";
+const valid = /^(connection|subscription|speech|image|search|remote|management|evaluation):[a-zA-Z0-9_.:-]{1,320}$/;
 const unsafe = () => new Error("secrets.json 必须为本人所有的普通文件，请检查所有者并执行 chmod 600 secrets.json");
 function verify(info: import("node:fs").Stats) {
   if (!info.isFile() || info.nlink !== 1 || (process.platform !== "win32" &&

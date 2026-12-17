@@ -27,8 +27,6 @@ export type HarnessEvolutionSettings = {
      * 没有 Agent 时只跑公开题。自建题目录不写进设置。
      */
     readonly datasets: readonly EvolutionDatasetSource[];
-    /** 用户确认过「模型的 key 会进入云端容器」（V2-02 §8.3）。第一次切到云端前必须先确认。 */
-    readonly cloudConfirmed: boolean;
   };
 };
 
@@ -48,7 +46,6 @@ export const DEFAULT_HARNESS_EVOLUTION_SETTINGS: HarnessEvolutionSettings = Obje
     place: "local",
     trialsPerTask: 2,
     datasets: Object.freeze([Object.freeze({ kind: "registry", name: DEFAULT_EVOLUTION_DATASET } as const)]),
-    cloudConfirmed: false,
   }),
 });
 
@@ -68,10 +65,10 @@ export function normalizeEvolutionSettings(raw: unknown): HarnessEvolutionSettin
       time: typeof schedule.time === "string" && TIME_PATTERN.test(schedule.time) ? schedule.time : defaults.schedule.time,
     },
     evaluation: {
-      place: evaluation.place === "local" || evaluation.place === "cloud" ? evaluation.place : defaults.evaluation.place,
+      // 旧值 "cloud" 当时只有 Modal。
+      place: evaluation.place === "cloud" ? "modal" : evaluation.place === "local" || evaluation.place === "modal" || evaluation.place === "daytona" ? evaluation.place : defaults.evaluation.place,
       trialsPerTask: isTrials(evaluation.trialsPerTask) ? evaluation.trialsPerTask : defaults.evaluation.trialsPerTask,
       datasets: datasets ?? defaults.evaluation.datasets,
-      cloudConfirmed: typeof evaluation.cloudConfirmed === "boolean" ? evaluation.cloudConfirmed : defaults.evaluation.cloudConfirmed,
     },
   };
 }
@@ -89,13 +86,10 @@ export function evolutionSettingsPatchProblem(current: HarnessEvolutionSettings,
   if (patch.evaluation !== undefined) {
     const evaluation = patch.evaluation;
     if (!isRecord(evaluation)) return "evaluation must be an object";
-    for (const key of Object.keys(evaluation)) if (!["place", "trialsPerTask", "datasets", "cloudConfirmed"].includes(key)) return `unknown evaluation field ${key}`;
-    if (evaluation.place !== undefined && evaluation.place !== "local" && evaluation.place !== "cloud") return "evaluation.place must be local or cloud";
+    for (const key of Object.keys(evaluation)) if (!["place", "trialsPerTask", "datasets"].includes(key)) return `unknown evaluation field ${key}`;
+    if (evaluation.place !== undefined && evaluation.place !== "local" && evaluation.place !== "modal" && evaluation.place !== "daytona") return "evaluation.place must be local, modal or daytona";
     if (evaluation.trialsPerTask !== undefined && !isTrials(evaluation.trialsPerTask)) return `evaluation.trialsPerTask must be an integer from ${EVOLUTION_TRIALS_RANGE.min} to ${EVOLUTION_TRIALS_RANGE.max}`;
-    if (evaluation.cloudConfirmed !== undefined && typeof evaluation.cloudConfirmed !== "boolean") return "evaluation.cloudConfirmed must be a boolean";
     if (evaluation.datasets !== undefined && (!Array.isArray(evaluation.datasets) || !evaluation.datasets.every(isDatasetSource))) return "evaluation.datasets must be a list of registry names or directories";
-    const confirmed = evaluation.cloudConfirmed ?? current.evaluation.cloudConfirmed;
-    if (evaluation.place === "cloud" && !confirmed) return "switching evaluation to the cloud needs the cloud notice confirmed first (evaluation.cloudConfirmed)";
   }
   return undefined;
 }

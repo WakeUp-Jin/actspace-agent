@@ -183,7 +183,10 @@ const members = {
     lastRunSession: invoke<void, S.EvolutionRunSession | null>(CH.getEvolutionRunSession),
     getSettings: invoke<void, S.HarnessEvolutionSettings>(CH.getEvolutionSettings),
     setSettings: invoke<S.HarnessEvolutionSettingsPatch, S.HarnessEvolutionSettings>(CH.setEvolutionSettings),
-    checkEnvironment: invoke<void, S.EvaluationEnvironment>(CH.checkEvolutionEnvironment),
+    checkEnvironment: invoke<void, S.EvaluationEnvironmentStatus>(CH.checkEvolutionEnvironment),
+    installEvaluationComponent: invoke<{ provider: S.EvaluationCloudProvider }, S.EvaluationProviderResult>(CH.installEvolutionEvaluationComponent),
+    connectEvaluationProvider: invoke<S.EvaluationProviderConnectInput, S.EvaluationProviderResult>(CH.connectEvolutionEvaluationProvider),
+    disconnectEvaluationProvider: invoke<{ provider: S.EvaluationCloudProvider }, S.EvaluationProviderResult>(CH.disconnectEvolutionEvaluationProvider),
   },
   /**
    * 名册（Space V1）：全局 Agent 的增删改查。每个 invoke 返回 `SpaceCallResult`（服务报错时 `{ ok: false, code, message }`，不抛）；

@@ -28,6 +28,7 @@
 - `llm.service`（必需）
 - `actspace.host.session`（必需）
 - `actspace.host.model-connection`（可选）
+- `actspace.host.evaluation-credentials`（可选）
 - `session.storage`（可选）
 - `space.roster`（可选）
 

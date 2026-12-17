@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { editKey, writeEvolutionSettings } from "@actspace/harness-repo";
-import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, type HarnessEvaluationRequest } from "@actspace/shared";
+import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, type EvaluationCredentials, type EvaluationCredentialsPort, type HarnessEvaluationRequest } from "@actspace/shared";
 import { createHarnessEvaluation } from "../service.js";
 import { compareResults, type VersionResults } from "../results.js";
 
@@ -13,6 +13,16 @@ const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 const model = { model: "fixture", provider: "fixture", api: "openai-completions" as const, baseUrl: "https://fixture.invalid", apiKey: "secret-never-write" };
 const request: HarnessEvaluationRequest = { editName: "test", current: { key: "main@1", selectionFile: "/current.json", artifactRoot: "/artifacts" }, candidate: { key: "main@2", selectionFile: "/candidate.json", artifactRoot: "/artifacts" }, hostPlugins: [] };
+/** 内存里的假登录信息端口：评估只经它拿 Key。 */
+function memoryCredentials(initial: EvaluationCredentials = {}) {
+  const store: { value: EvaluationCredentials } = { value: initial };
+  const port: EvaluationCredentialsPort = {
+    read: async () => store.value,
+    save: async next => { store.value = { ...store.value, ...next }; },
+    clear: async provider => { const { [provider]: _removed, ...rest } = store.value; store.value = rest; },
+  };
+  return { store, port };
+}
 async function fixture(mode = "passed", timeoutMs?: number) {
   const root = await mkdtemp(join(tmpdir(), "evaluation-")); roots.push(root);
   const bin = join(root, "bin"); await mkdir(bin);
@@ -20,7 +30,7 @@ async function fixture(mode = "passed", timeoutMs?: number) {
   await writeFile(join(bin, "docker"), '#!/bin/sh\necho 29.3.1\n');
   await writeFile(join(bin, "python3"), `#!/bin/sh
 if [ "$1" = "-c" ]; then
-  case "$2" in *harbor.environments.modal*) test "$FIXTURE_MODE" != no-modal;; *) exit 1;; esac
+  case "$3" in *_HAS_MODAL*) test "$FIXTURE_MODE" != no-modal;; *_HAS_DAYTONA*) test "$FIXTURE_MODE" != no-daytona;; *) exit 1;; esac
   exit $?
 fi
 echo 'Python ${mode === "old-python" ? "3.11.9" : "3.13.0"}'
@@ -38,6 +48,7 @@ if (process.env.FIXTURE_ADAPTER) {
  console.log(apiKey);
 }
 if (config.environment.type === 'modal') console.log(process.env.MODAL_TOKEN_ID, process.env.MODAL_TOKEN_SECRET);
+fs.appendFileSync(process.env.FIXTURE_CALLS + '.env', JSON.stringify({ modal: process.env.MODAL_TOKEN_ID, daytona: process.env.DAYTONA_API_KEY }) + '\\n');
 if (process.env.FIXTURE_OUTPUT) {
  const dir = path.join(config.jobs_dir, config.job_name);
  const values = [process.env.MODAL_TOKEN_ID, process.env.MODAL_TOKEN_SECRET, apiKey];
@@ -91,8 +102,9 @@ fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({finished_at:'don
   const calls = join(root, "calls.jsonl");
   const env: NodeJS.ProcessEnv = { HOME: root, PATH: bin, FIXTURE_MODE: mode, FIXTURE_CALLS: calls };
   const resources = { archiveRoot: root, adapter };
-  const service = createHarnessEvaluation({ dataRoot: root, env, resources, modelConnection: { resolveDefaultModel: async () => model }, timeoutMs });
-  return { root, env, resources, service, calls: async () => (await readFile(calls, "utf8")).trim().split("\n").map(line => JSON.parse(line)) };
+  const credentials = memoryCredentials();
+  const service = createHarnessEvaluation({ dataRoot: root, env, resources, modelConnection: { resolveDefaultModel: async () => model }, timeoutMs, credentials: () => credentials.port });
+  return { root, env, resources, service, ...credentials, calls: async () => (await readFile(calls, "utf8")).trim().split("\n").map(line => JSON.parse(line)) };
 }
 
 async function expectNoSecrets(root: string, markers: string[]) {
@@ -139,12 +151,12 @@ describe("Harbor 评估", () => {
       const cloud = provider === "openrouter:default";
       if (cloud) {
         const defaults = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
-        await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, place: "cloud", cloudConfirmed: true, trialsPerTask: 1 } });
+        await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, place: "modal", trialsPerTask: 1 } });
         await mkdir(join(f.root, "linux-x64"));
         await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
-        Object.assign(f.env, { MODAL_TOKEN_ID: "test-modal-id", MODAL_TOKEN_SECRET: "test-modal-secret" });
+        f.store.value = { modal: { tokenId: "test-modal-id", tokenSecret: "test-modal-secret" } };
       }
-      const service = createHarnessEvaluation({ dataRoot: f.root, env: f.env, resources: f.resources,
+      const service = createHarnessEvaluation({ dataRoot: f.root, env: f.env, resources: f.resources, credentials: () => f.port,
         modelConnection: { resolveDefaultModel: async () => ({ ...model, provider }) } });
       const result = await service.evaluate(request);
       expect(result).toMatchObject({ status: "passed" });
@@ -378,7 +390,7 @@ describe("Harbor 评估", () => {
   });
   it("检查缺失环境、无模型和 Host 修改，不启动 Harbor", async () => {
     const f = await fixture("old-python");
-    expect(await f.service.checkEnvironment()).toMatchObject({ available: false, checks: expect.arrayContaining([expect.objectContaining({ id: "python", ok: false })]) });
+    expect(await f.service.checkEnvironment()).toMatchObject({ base: { ok: false, detail: "没有找到 Python 3.12 以上" }, modal: { component: "missing" } });
     expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment" });
     expect(await f.service.evaluate({ ...request, hostPlugins: ["host-plugin"] })).toMatchObject({ status: "unsupported" });
     const good = await fixture();
@@ -386,22 +398,25 @@ describe("Harbor 评估", () => {
     expect(await noModel.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "no-model" });
     await noModel.adoptBaseline({ editName: "missing", version: "main@3" });
   });
-  it("云端需要完整的 Modal 登录信息和用户确认，不检查 Docker，日志隐藏两项凭据", async () => {
+  it("选了 Modal 但没有连接就不评估，环境变量里的 Token 不算连接", async () => {
     const f = await fixture();
-    const evaluation = { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" as const };
+    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
+    await mkdir(join(f.root, "linux-x64"));
+    await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
+    Object.assign(f.env, { MODAL_TOKEN_ID: "fake-modal-id", MODAL_TOKEN_SECRET: "fake-modal-secret" });
+    await writeFile(join(f.root, ".modal.toml"), "");
+    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment", message: expect.stringContaining("没有连接 Modal") });
+    await expect(f.calls()).rejects.toThrow();
+  });
+  it("云端不检查 Docker，Modal 的登录信息来自应用，日志和结果隐藏两项凭据", async () => {
+    const f = await fixture();
+    const evaluation = { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" as const };
     await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation });
     await writeFile(join(f.root, "bin/docker"), '#!/bin/sh\necho invoked > "$HOME/docker-called"\nexit 1\n');
     await mkdir(join(f.root, "linux-x64"));
     await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
     f.env.https_proxy = "http://127.0.0.1:7897";
-    f.env.MODAL_TOKEN_ID = "fake-modal-id";
-    const check = await f.service.checkEnvironment();
-    expect(check.available).toBe(false);
-    expect(check.checks.filter(item => !item.ok).map(item => item.id)).toEqual(["modal-token"]);
-    expect(check.checks.some(item => item.id === "docker")).toBe(false);
-    f.env.MODAL_TOKEN_SECRET = "fake-modal-secret";
-    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment", message: expect.stringContaining("尚未确认") });
-    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...evaluation, cloudConfirmed: true } });
+    f.store.value = { modal: { tokenId: "fake-modal-id", tokenSecret: "fake-modal-secret" } };
     const result = await f.service.evaluate({ ...request, replay: ["s"] });
     expect(result).toMatchObject({ status: "passed", replay: { status: "skipped" } });
     const calls = await f.calls();
@@ -412,14 +427,42 @@ describe("Harbor 评估", () => {
     expect(JSON.stringify({ result, calls })).not.toContain("fake-modal-");
     expect(await readdir(f.root)).not.toContain("docker-called");
   });
+  it("Daytona：Harbor 收到 daytona 配置，子进程环境里有 Key、没有 Modal 的 Token", async () => {
+    const f = await fixture();
+    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "daytona", trialsPerTask: 1 } });
+    await mkdir(join(f.root, "linux-x64"));
+    await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
+    f.env.MODAL_TOKEN_ID = "env-modal-id";
+    f.store.value = { modal: { tokenId: "ak-FAKE-0000000000", tokenSecret: "as-FAKE" }, daytona: { apiKey: "dtn_fake_000000000" } };
+    const result = await f.service.evaluate(request);
+    expect(result).toMatchObject({ status: "passed" });
+    expect(await f.calls()).toMatchObject([{ environment: { type: "daytona" } }]);
+    const envs = (await readFile(`${join(f.root, "calls.jsonl")}.env`, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    expect(envs).toEqual([{ daytona: "dtn_fake_000000000" }]);
+    expect(JSON.stringify(result)).not.toContain("dtn_fake_");
+  });
+  it("评估组件正在安装时不评估", async () => {
+    const f = await fixture();
+    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
+    await writeFile(join(f.root, "bin/uv"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "uv 0.9.0"; exit 0; fi\nsleep 30\n');
+    await chmod(join(f.root, "bin/uv"), 0o755);
+    await writeFile(join(f.root, "bin/python3"), '#!/bin/sh\nif [ "$1" = "-c" ]; then exit 1; fi\necho "Python 3.13.0"\n');
+    const lifetime = new AbortController();
+    const service = createHarnessEvaluation({ dataRoot: f.root, env: f.env, resources: f.resources, modelConnection: { resolveDefaultModel: async () => model }, credentials: () => f.port, lifetime: lifetime.signal });
+    try {
+      expect(await service.installComponent("modal")).toMatchObject({ ok: true, status: { modal: { component: "installing" } } });
+      expect(await service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment", message: "评估组件正在安装，装完后再试" });
+    } finally { lifetime.abort(); }
+  });
   it.each(["passed", "fail", "cli-proxy", "cancel", "timeout"])("云端 %s 结束后递归检查所有产物中的两项登录值", async mode => {
     const f = await fixture(mode === "cancel" ? "timeout" : mode, mode === "timeout" ? 2000 : undefined);
     const defaults = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
-    await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, place: "cloud", cloudConfirmed: true, trialsPerTask: 1 } });
+    await writeEvolutionSettings(f.root, { ...defaults, evaluation: { ...defaults.evaluation, place: "modal", trialsPerTask: 1 } });
     await mkdir(join(f.root, "linux-x64"));
     await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
     const markers = ["test-modal-id-41", "test-modal-secret-52", model.apiKey];
-    Object.assign(f.env, { MODAL_TOKEN_ID: markers[0], MODAL_TOKEN_SECRET: markers[1], FIXTURE_OUTPUT: "yes" });
+    f.store.value = { modal: { tokenId: markers[0]!, tokenSecret: markers[1]! } };
+    Object.assign(f.env, { FIXTURE_OUTPUT: "yes" });
     const controller = new AbortController();
     const run = f.service.evaluate(request, controller.signal);
     if (mode === "cancel") {
@@ -443,18 +486,19 @@ describe("Harbor 评估", () => {
     }
     await expectNoSecrets(join(f.root, "harness/evolution"), markers);
   }, 10000);
-  it("接受 ~/.modal.toml，Harbor 缺附加包或只有 arm64 包时说明缺项", async () => {
+  it("Harbor 缺云端组件或只有 arm64 包时说明缺项，~/.modal.toml 不算连接", async () => {
     const f = await fixture("no-modal");
-    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" } });
+    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
     await writeFile(join(f.root, ".modal.toml"), "");
+    f.store.value = { modal: { tokenId: "ak-FAKE-0000000000", tokenSecret: "as-FAKE" } };
     await mkdir(join(f.root, "linux-arm64"));
     await writeFile(join(f.root, "linux-arm64/actspace-agent.tar.gz"), "fixture");
-    const check = await f.service.checkEnvironment();
-    expect(check.available).toBe(false);
-    expect(check.checks.find(item => item.id === "modal-token")?.ok).toBe(true);
-    expect(check.checks.find(item => item.id === "harbor")).toMatchObject({ ok: false, detail: expect.stringContaining("uv tool install --upgrade 'harbor[modal]'") });
+    const status = await f.service.checkEnvironment();
+    expect(status.modal).toMatchObject({ connected: true, component: "missing" });
+    expect(status.daytona).toMatchObject({ connected: false, component: "installed" });
+    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("缺少 Modal 组件") });
     f.env.FIXTURE_MODE = "passed";
-    expect((await f.service.checkEnvironment()).checks.find(item => item.id === "harbor")).toMatchObject({ ok: false, detail: expect.stringContaining("linux-x64") });
+    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("linux-x64") });
   });
 });
 
@@ -522,7 +566,7 @@ it("原模型连接可用就使用它；回放进程失败不改变评估结论"
 });
 it("云端或没有 Docker 明确跳过回放，不上传工作区", async () => {
   const f = await replayFixture();
-  await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" } });
+  await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
   expect(await f.service.evaluate({ ...request, replay: ["s"] })).toMatchObject({ replay: { status: "skipped", reason: expect.stringContaining("云端") } });
   await writeEvolutionSettings(f.root, DEFAULT_HARNESS_EVOLUTION_SETTINGS);
   await writeFile(join(f.root, "bin/docker"), "#!/bin/sh\nexit 1\n");

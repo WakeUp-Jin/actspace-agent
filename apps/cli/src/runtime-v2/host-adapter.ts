@@ -3,9 +3,9 @@ import { join } from "node:path";
 import type { RuntimeLiveEvent } from "@actspace/shared/runtime-v2";
 import { CliApprovalBroker } from "./approval";
 import { environmentLlmPort, environmentModel, environmentModelPort } from "./environment-model";
-import { NodeArtifactStore, NodeLlmAdapter, modelConfig, createHostModelRoutes, createHostModelConnectionPort } from "@actspace/agent-host/node-ports";
+import { NodeArtifactStore, NodeLlmAdapter, modelConfig, createHostModelRoutes, createHostModelConnectionPort, createHostEvaluationCredentialsPort } from "@actspace/agent-host/node-ports";
 import { loadRuntimeModule } from "./loader";
-import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
+import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID, EVALUATION_CREDENTIALS_HOST_PORT_ID } from "@actspace/shared";
 import type { RuntimePermissionMode } from "./types";
 
 /** The CLI runs from `apps/cli/dist/runtime-v2`; a repo checkout keeps the fetched nono under `<repo>/dist/sandbox-components`. */
@@ -78,6 +78,7 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
         "host.artifacts": artifacts,
         [MODELS_HOST_PORT_ID]: currentModelHostPort(model),
         [MODEL_CONNECTION_HOST_PORT_ID]: temporary ? environmentModelPort(temporary, stored) : stored,
+        [EVALUATION_CREDENTIALS_HOST_PORT_ID]: createHostEvaluationCredentialsPort(settings),
         [runtime.LLM_HOST_PORT_ID]: llm,
         ...(options.mock ? { ...toolModule.createUnavailableToolHostServices(), ...toolModule.createNodeSandboxHostServices(sandbox) } : toolModule.createNodeToolHostServices({ ...sandbox, settings, python: toolModule.resolveNodeHostPython(process.env, CLI_REPO_ROOT, options.dataRoot), onShellProcesses: (control) => options.onForceCleanup?.(control.forceTerminate), workspaceRoot: options.workspace, tmpRoot: homePath(options.dataRoot, "tmp"), model: model ?? "default", readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId) })),
         [runtime.PROMPT_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspace, resolveUserSource: async () => options.userPromptSource ?? runtime.prepareUserPromptSource(options.dataRoot), resolveSource: async (workspaceRoot: string) => runtime.prepareRuntimePromptSource({ dataRoot: options.dataRoot, workspaceRoot }) }),

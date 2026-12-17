@@ -4,6 +4,8 @@ import { SettingsPage } from "../../components/settings/SettingsPage";
 import type { SettingsSectionId } from "../../components/settings/SettingsNav";
 import { TooltipProvider } from "../../components/ui/Tooltip";
 import "../../styles/index.css";
+import { mockEvaluationOptionsFromSearch } from "../../mock/harness-evaluation-fixture";
+import { mockHarnessEvolution } from "../../mock/harness-evolution-fixture";
 import { setupBridge, type BridgeOverrides } from "../helpers/bridge";
 
 const query = new URLSearchParams(location.search);
@@ -75,6 +77,8 @@ const bridge: BridgeOverrides = {
   "quickOpen.getShortcutStatus": async () => ({ registered: true, accelerator: "CommandOrControl+Shift+Space" }),
   "englishLearning.getState": async () => ({ revision: 1, hasApiKey: false, speechStatus: "idle", error: null }),
   "settings.getSearchUsage": async () => ({ ok: false, error: "预览样例：不查询用量。" }),
+  // ?section=evolution：设置 › 自进化；评估环境的 &docker= &base= &connected= &component= 同自进化页的 mock。
+  ...mockHarnessEvolution({ evaluation: mockEvaluationOptionsFromSearch(query) }),
 };
 
 // 未建模的成员由 mock bridge 的默认 handler 兜底。

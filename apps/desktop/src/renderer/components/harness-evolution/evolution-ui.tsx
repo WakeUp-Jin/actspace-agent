@@ -76,8 +76,8 @@ export function KindPills({ labels, size = "md", className }: { labels: readonly
   );
 }
 
-/** 拒绝的理由框：待审核、需要更新、失败三种行共用；理由选填，Enter 提交，Esc 取消。 */
-export function ReasonBox({ title, onCancel, onSubmit }: { title: string; onCancel: () => void; onSubmit: (reason?: string) => void }) {
+/** 拒绝的理由框：详情页、需要更新、失败三处共用；理由选填，Enter 提交，Esc 取消。 */
+export function ReasonBox({ title, onCancel, onSubmit, className }: { title: string; onCancel: () => void; onSubmit: (reason?: string) => void; className?: string }) {
   const [reason, setReason] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); }, []);
@@ -89,19 +89,49 @@ export function ReasonBox({ title, onCancel, onSubmit }: { title: string; onCanc
     else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
   };
   return (
-    <div className="mt-3 flex items-center gap-2">
+    <div className={cn("mt-3 flex items-center gap-2", className)}>
       <SettingsInput
         ref={input}
         width="full"
         aria-label={`拒绝 ${title} 的理由`}
-        placeholder="为什么不要？（选填，Harness 工程师以后会参考）"
+        placeholder="拒绝理由，选填"
         maxLength={EVOLUTION_DECISION_REASON_MAX_CHARS}
         value={reason}
         onChange={(event) => setReason(event.target.value)}
         onKeyDown={onKeyDown}
       />
       <Button variant="ghost" shape="pill" onClick={onCancel}>取消</Button>
-      <Button variant="danger-solid" shape="pill" onClick={submit}>拒绝</Button>
+      <Button variant="primary" shape="pill" onClick={submit}>拒绝</Button>
+    </div>
+  );
+}
+
+/** 批准会长出新 Agent 的修改时的起名行：名字必填，空时「批准」置灰；Enter 提交，Esc 取消。 */
+export function NameBox({ defaultName, onCancel, onSubmit, className }: { defaultName: string; onCancel: () => void; onSubmit: (name: string) => void; className?: string }) {
+  const [name, setName] = useState(defaultName);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  const trimmed = name.trim();
+  const submit = () => { if (trimmed) onSubmit(trimmed); };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter") { event.preventDefault(); submit(); }
+    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
+  };
+  return (
+    <div className={cn("mt-3 flex items-center gap-2", className)}>
+      <label htmlFor="evolution-agent-name" className="shrink-0 whitespace-nowrap text-act-sm text-text-muted">新 Agent 的名字</label>
+      <SettingsInput
+        ref={input}
+        id="evolution-agent-name"
+        width="full"
+        maxLength={60}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <Button variant="ghost" shape="pill" onClick={onCancel}>取消</Button>
+      <Button variant="primary" shape="pill" disabled={!trimmed} onClick={submit}>批准</Button>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 # Harness evaluation
 
-用 Harbor 对比当前 Harness 与候选。提供 `harness.evaluation`：`evaluate(request, signal)`、`checkEnvironment()`、`adoptBaseline({ editName, version })`。请求、结果与模型连接类型复用 `@actspace/shared`，设置由 `@actspace/harness-repo` 读取。
+用 Harbor 对比当前 Harness 与候选。提供 `harness.evaluation`：`evaluate(request, signal)`、`checkEnvironment()`（返回本机 Docker、Modal、Daytona 三种环境的状态）、`installComponent(provider)`（后台安装这一家的 Harbor 组件，立刻返回）、`connectProvider(input)`（验证并保存登录信息）、`disconnectProvider(provider)`、`adoptBaseline({ editName, version })`。请求、结果与模型连接类型复用 `@actspace/shared`，设置由 `@actspace/harness-repo` 读取。
 
 ## 运行
 
@@ -8,16 +8,16 @@ Host 中的环境检查和试跑都通过 `harness.evolution` 读取已提交的
 
 - 本地 Docker 服务端为 arm64 / aarch64 时，按题目的原始 Dockerfile 原生构建环境。首次较慢，之后复用 Docker 构建缓存。x64 Docker 保留预构建镜像路径。
 - 有 HTTP 代理时，自动为构建注入容器可达的代理；在本次结果目录建立临时 `DOCKER_CONFIG`，保留原配置的认证、context 与插件路径，确认 buildx / compose 可用，评估结束后删除。原 Docker 配置不变；无代理时不创建。
-- 两种环境都需要 Python 3.12 以上和 Harbor。本机还需要 Docker。云端使用 Modal，不检查 Docker。首次上云前要确认模型凭据会进入云端容器。
+- 三种环境（本机 Docker、Modal、Daytona）都需要 Python 3.12 以上和 Harbor。本机还需要 Docker，云端不检查 Docker，但要求选中的那一家已连接、Harbor 里有这一家的组件。`evaluation.place` 取 `local`、`modal`、`daytona`，一次只用选中的那一家，不自动切换。
 - 从 `actspace.host.session` 读取数据目录。请求有 `agentId` 时，从 `space.roster` 取模型和连接编号，交给 `actspace.host.model-connection` 查询。未设模型时用应用默认模型。指定的模型或连接不可用时返回「未评估」。
 - 默认公开题为 `terminal-bench-sample@2.0`，每题 2 次。自建题放在 `harness/evolution/tasks/agents/<agentId>/<题名>/`，每题有自己的 `task.toml`。指定 Agent 时保留设置里的外部题集目录，`tasks/` 内只追加当前 Agent 的题。没有 `agentId` 时只跑公开题。Host 插件修改直接返回「评估不到」。
 - 外部目录解析后指向 `tasks/` 或其子目录时会被忽略。自建题目录、题集下的题目目录和 `task.toml` 不使用符号链接，遇到链接会返回「未评估」。
 - `actspace_agent.py` 只负责安装 Node / rg / CLI、执行固定版本、回报 token。容器使用任务本身的工作目录和 `--sandbox-inherited --approve-all --permission-mode full-access`。`ask` 逐次自动批准，仅用于用完即弃的外层沙箱；普通 CLI 默认立即拒绝审批并退出 4。外来产物先通过 CLI 的 `--foreign-artifacts` 重新定位，再做正常的 `validateCandidate`；不绕过产物文件或目标共享模块的完整性校验。
-- 连接和 Key 只放子进程环境，不写任务配置。Harbor 使用 HTTP 代理；本机的回环代理在 Docker 容器中改为 `host.docker.internal`。云端容器不继承本机回环代理，宿主仍可用它下载题集。若模型连接单独指定了回环代理，云端评估会停止并提示更换地址。模型的输入 token 统计包含缓存命中。
+- 连接和 Key 只放子进程环境，不写任务配置。Harbor 使用 HTTP 代理；本机的回环代理在 Docker 容器中改为 `host.docker.internal`。云端容器（Modal、Daytona 一样）不继承本机回环代理，宿主仍可用它下载题集。若模型连接单独指定了回环代理，云端评估会停止并提示更换地址。模型的输入 token 统计包含缓存命中。
 
 ### 模型连接
 
-连接编号用于 Host 查询和基线匹配。编号里的冒号、点、空格和中文都会保留。Harbor 进程按版本接收两组变量，前缀为 `ACTSPACE_EVAL_CURRENT_` 和 `ACTSPACE_EVAL_CANDIDATE_`。本机 Docker、云端 Modal、单题重试和本机回放都用这套约定。适配器按任务的 `variant` 只向容器转发对应版本的连接，固定设置 `LLM_PROVIDER=actspace_eval`。
+连接编号用于 Host 查询和基线匹配。编号里的冒号、点、空格和中文都会保留。Harbor 进程按版本接收两组变量，前缀为 `ACTSPACE_EVAL_CURRENT_` 和 `ACTSPACE_EVAL_CANDIDATE_`。本机 Docker、云端（Modal、Daytona）、单题重试和本机回放都用这套约定。适配器按任务的 `variant` 只向容器转发对应版本的连接，固定设置 `LLM_PROVIDER=actspace_eval`。
 
 | Harbor 变量后缀 | 容器变量 |
 | --- | --- |
@@ -33,18 +33,15 @@ Host 中的环境检查和试跑都通过 `harness.evolution` 读取已提交的
 
 ### 云端准备
 
-用 uv 安装 Harbor 时，选择下面一条命令。走代理时把 Modal 的代理附加包装进同一个环境。
+在设置的「自进化」页选一家云端（Modal 或 Daytona）并点「连接」：应用先在本机装好 Harbor 里这一家的组件（缺了才装），再用填写的 Key 向对方验证，通过才保存。
 
-```sh
-# 直连
-uv tool install --upgrade 'harbor[modal]'
-# 走代理
-uv tool install --upgrade 'harbor[modal]' --with 'modal[proxy]'
-```
+- 登录信息存在 Host 的密钥文件里（`secrets.json`，和模型密钥同一种存法），评估插件经 `actspace.host.evaluation-credentials` 端口读写；明文不出 Host 进程，界面只拿到遮盖后的写法。没有这个端口时，云端显示为没连接。
+- 只认应用里保存的这一份。环境变量里的 `MODAL_TOKEN_ID`、`DAYTONA_API_KEY` 等和 `~/.modal.toml` 都不算已连接；评估开始前会先从环境里删掉这些变量，再写入选中那一家的。日志和任务目录会清理 Token、Secret 和 API Key 的值（Daytona 的 API 地址不是密钥，不清理）。
+- 安装在后台跑（Host 请求最长 30 秒，装不完），界面隔几秒调 `checkEnvironment` 看进度。安装用 `uv tool install --force 'harbor[<组件>]==<已装版本>' --with …`，会按这次的参数整个重装 Harbor 的工具环境，所以另一家已装的组件会一并带上；用户自己另外装的附加包会被去掉。安装失败的原因记在内存里，Host 重启后清空。
+- Daytona 的 SDK 限定在 2.0 以下（`daytona<2`）：Harbor 0.20.0 和 SDK 2.x 不兼容，导入会失败；Harbor 升级后要重新确认。
+- 排查时可以手动装同样的组件，例如 `uv tool install --force 'harbor[modal]==0.20.0' --with 'modal[api-proxy-support]'`。从访达启动的应用 `PATH` 里可能没有 `~/.local/bin`，这时找不到 `harbor` 和 `uv`，卡片上会显示没有找到 Harbor。
 
-登录信息可以放在 `~/.modal.toml`，也可以同时设置 `MODAL_TOKEN_ID` 和 `MODAL_TOKEN_SECRET`。环境检查只看文件是否存在或两个变量是否齐全，不验证账号。日志和任务目录也会清理这两个变量的值。
-
-Modal 需要 `linux-x64/actspace-agent.tar.gz`。缺包时，Linux 开发版调用仓库打包脚本生成。无法生成时，环境检查在 Harbor 一项说明缺少什么。其他系统需提前准备好 Linux 包，见下文「打包与验证」。
+云端需要 `linux-x64/actspace-agent.tar.gz`。缺包时，Linux 开发版调用仓库打包脚本生成。无法生成时，环境检查在 Harbor 一项说明缺少什么。其他系统需提前准备好 Linux 包，见下文「打包与验证」。
 
 ## 结果与基线
 
@@ -83,7 +80,7 @@ Harbor 进程本身失败时重试整次一次，仍失败返回「未评估」�
 
 ## 会话回放
 
-`evaluate` 收到 `replay` 会话 id 后，在原评估结束后，最多对三个会话分别运行一次 Harbor job。需要本机 Docker；云端评估、没有 Docker、带附件、没有独立首条用户文本或工作区不可用时，结果写明「未回放」。首条消息含结构化引用也跳过，避免丢失原始输入。
+`evaluate` 收到 `replay` 会话 id 后，在原评估结束后，最多对三个会话分别运行一次 Harbor job。需要本机 Docker；云端评估（Modal、Daytona）、没有 Docker、带附件、没有独立首条用户文本或工作区不可用时，结果写明「未回放」。首条消息含结构化引用也跳过，避免丢失原始输入。
 
 指令保留首条用户文本原文，工作区使用**当前文件**，不是历史快照。git 目录仅复制已跟踪的普通文件，其他目录复制全部普通文件；忽略符号链接，复制文件超过 200 MiB 时跳过并删除半成品。题目基础镜像为带 apt 的 `ubuntu:24.04`，不带项目运行环境的历史状态。
 

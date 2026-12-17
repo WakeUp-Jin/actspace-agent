@@ -20,4 +20,4 @@ for config in job["agents"]:
     assert env["ACTSPACE_EVAL_API_KEY"] == key
     assert env["ACTSPACE_EVAL_BASE_URL"] == "https://fixture.invalid"
     assert [name for name in env if name.endswith("_API_KEY")] == ["ACTSPACE_EVAL_API_KEY"]
-    assert not any(name.startswith("MODAL_") for name in env)
+    assert not any(name.startswith(("MODAL_", "DAYTONA_")) for name in env)

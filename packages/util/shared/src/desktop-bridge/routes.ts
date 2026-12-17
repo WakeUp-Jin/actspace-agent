@@ -150,6 +150,9 @@ export const desktopBridgeRoutes = Object.freeze({
   "harnessEvolution.getSettings": host("harnessEvolution.getSettings"),
   "harnessEvolution.setSettings": host("harnessEvolution.setSettings"),
   "harnessEvolution.checkEnvironment": host("harnessEvolution.checkEnvironment"),
+  "harnessEvolution.installEvaluationComponent": host("harnessEvolution.installEvaluationComponent"),
+  "harnessEvolution.connectEvaluationProvider": host("harnessEvolution.connectEvaluationProvider"),
+  "harnessEvolution.disconnectEvaluationProvider": host("harnessEvolution.disconnectEvaluationProvider"),
 
   "agents.list": adapter("agents.list"),
   "agents.get": host("agents.get"),

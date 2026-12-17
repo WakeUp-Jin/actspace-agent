@@ -11,7 +11,7 @@ import type { SidebarView } from "../Sidebar";
 const START_SECTION: Record<string, SettingsSectionId> = { "harness-stats": "harnessStats", "usage-stats": "usage" };
 // `?mock=hands&view=settings` 打开「设置 → Agent 服务器」；不带 `view=settings` 时 `hands` 场景从聊天页开始（看审批卡的服务器标签）。
 const HANDS_SETTINGS = "hands";
-// `?mock=harness-evolution` 直接打开左侧「Harness 自进化」页（不是设置里的分区）。
+// `?mock=harness-evolution` 直接打开左侧「Harness 自进化」页；加 `&view=settings` 打开「设置 → 自进化」。
 const EVOLUTION_MOCK = "harness-evolution";
 
 function params(): URLSearchParams | null {
@@ -23,13 +23,14 @@ function params(): URLSearchParams | null {
 
 export function devStartView(): SidebarView | null {
   const mock = params()?.get("mock");
-  if (mock === EVOLUTION_MOCK) return "evolution";
+  if (mock === EVOLUTION_MOCK) return params()?.get("view") === "settings" ? "settings" : "evolution";
   return mock ? "settings" : null;
 }
 
 export function devStartSettingsSection(): SettingsSectionId | null {
   const mock = params()?.get("mock");
   if (mock === HANDS_SETTINGS) return "hosts";
+  if (mock === EVOLUTION_MOCK) return "evolution";
   return mock ? START_SECTION[mock] ?? null : null;
 }
 

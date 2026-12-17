@@ -12,6 +12,7 @@ export const manifest = defineBuiltinPluginManifest({
   frontend: null,
   injects: ["context.texts", "llm.service", "actspace.host.session"],
   // 没有 Host 提供模型连接时，服务仍然加载，`evaluate` 返回 `not-evaluated`（`no-model`）。
-  optionalInjects: ["actspace.host.model-connection", "session.storage", "space.roster"],
+  // 没有 Host 保存登录信息时，云端显示为没连接。
+  optionalInjects: ["actspace.host.model-connection", "actspace.host.evaluation-credentials", "session.storage", "space.roster"],
   contributions: { services: ["harness.evaluation"], tools: [], prompts: [], events: [] },
 });

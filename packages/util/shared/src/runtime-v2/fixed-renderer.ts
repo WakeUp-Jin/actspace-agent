@@ -129,6 +129,9 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   getEvolutionSettings: "runtime-v2:fixed-renderer:get-evolution-settings",
   setEvolutionSettings: "runtime-v2:fixed-renderer:set-evolution-settings",
   checkEvolutionEnvironment: "runtime-v2:fixed-renderer:check-evolution-environment",
+  installEvolutionEvaluationComponent: "runtime-v2:fixed-renderer:install-evolution-evaluation-component",
+  connectEvolutionEvaluationProvider: "runtime-v2:fixed-renderer:connect-evolution-evaluation-provider",
+  disconnectEvolutionEvaluationProvider: "runtime-v2:fixed-renderer:disconnect-evolution-evaluation-provider",
   harnessEvolutionChanged: "runtime-v2:fixed-renderer:harness-evolution-changed",
   // Space V1：名册、Space、订阅（agents / spaces / subscriptions 三个域）
   listAgents: "runtime-v2:fixed-renderer:list-agents",

@@ -9,6 +9,7 @@
 export const HARNESS_EVALUATION_SERVICE_ID = "harness.evaluation" as const;
 /** 评估通过 Host 取得 Agent 的模型连接，未指定模型时用默认连接。 */
 export const MODEL_CONNECTION_HOST_PORT_ID = "actspace.host.model-connection" as const;
+export const EVALUATION_CREDENTIALS_HOST_PORT_ID = "actspace.host.evaluation-credentials" as const;
 
 /** 取消信号。`shared` 的 `lib` 里没有 DOM 和 Node 类型，所以这里写结构；真正的 `AbortSignal` 可以直接传。 */
 export interface EvaluationAbortSignal {
@@ -17,8 +18,10 @@ export interface EvaluationAbortSignal {
   removeEventListener(type: "abort", listener: () => void): void;
 }
 
-/** 评估在哪跑：本机 Docker，或云端 Modal。 */
-export type EvaluationPlace = "local" | "cloud";
+/** 评估在哪跑：本机 Docker，或一家云端沙箱。 */
+export type EvaluationPlace = "local" | "modal" | "daytona";
+export type EvaluationCloudProvider = Exclude<EvaluationPlace, "local">;
+export const EVALUATION_CLOUD_PROVIDERS = ["modal", "daytona"] as const satisfies readonly EvaluationCloudProvider[];
 
 /** 一个版本在一次评估里的总成绩。得分是判分脚本给的数（0–1），一道题跑多次取平均。 */
 export type EvaluationVersionScore = {
@@ -51,7 +54,8 @@ export type EvaluationReport = {
   /** 数据集来源的名字或目录。 */
   readonly datasets: readonly string[];
   readonly model: string;
-  readonly place: EvaluationPlace;
+  /** `"cloud"` 只出现在旧报告里（当时云端只有 Modal）。 */
+  readonly place: EvaluationPlace | "cloud";
   readonly trialsPerTask: number;
   readonly taskCount: number;
   /** 一道题的分量，`1 / taskCount`；变差的阈值。 */
@@ -135,12 +139,12 @@ export type HarnessEvaluationRequest = {
   readonly reason?: string;
 };
 
-export type EvaluationEnvironmentCheckId = "docker" | "python" | "harbor" | "modal-token";
+export type EvaluationEnvironmentCheckId = "docker" | "python" | "harbor" | "credentials";
 
 export type EvaluationEnvironmentCheck = {
   readonly id: EvaluationEnvironmentCheckId;
   readonly ok: boolean;
-  /** Docker 只在本机必需，Modal 登录信息只在云端必需。 */
+  /** Docker 只在本机必需，登录信息只在云端必需。 */
   readonly required: boolean;
   /** 有就写版本，没有就写缺什么（不提供一键安装）。 */
   readonly detail?: string;
@@ -151,6 +155,100 @@ export type EvaluationEnvironment = {
   readonly available: boolean;
   readonly checks: readonly EvaluationEnvironmentCheck[];
 };
+
+/** Host 一侧保存评估登录信息的接口，评估插件用它读写。 */
+export type EvaluationCredentials = {
+  readonly modal?: { readonly tokenId: string; readonly tokenSecret: string };
+  readonly daytona?: { readonly apiKey: string; readonly apiUrl?: string };
+};
+
+export interface EvaluationCredentialsPort {
+  read(): Promise<EvaluationCredentials>;
+  /** 只写入参里给出的那一家，另一家不动。`daytona.apiUrl` 是 `undefined` 时删掉已存的地址。 */
+  save(credentials: EvaluationCredentials): Promise<void>;
+  clear(provider: EvaluationCloudProvider): Promise<void>;
+}
+
+export type EvaluationEnvironmentItem = { readonly ok: boolean; readonly detail?: string };
+
+export type EvaluationComponentState = "installed" | "missing" | "installing" | "failed";
+
+export type EvaluationProviderStatus = {
+  readonly connected: boolean;
+  /** 已保存的 Key 的遮盖写法，只用于显示。Modal 取 Token ID，Daytona 取 API Key。 */
+  readonly label?: string;
+  /** 只有 Daytona，且用户改过时才有。 */
+  readonly apiUrl?: string;
+  /** Harbor 里这家的组件。 */
+  readonly component: EvaluationComponentState;
+  /** `component` 是 `failed` 时，上一次安装失败的原因。 */
+  readonly componentError?: string;
+};
+
+export type EvaluationEnvironmentStatus = {
+  /** Python 和 Harbor，三种环境都要。 */
+  readonly base: EvaluationEnvironmentItem;
+  /** 本机 Docker。 */
+  readonly local: EvaluationEnvironmentItem;
+  readonly modal: EvaluationProviderStatus;
+  readonly daytona: EvaluationProviderStatus;
+};
+
+export type EvaluationProviderConnectInput =
+  | { readonly provider: "modal"; readonly tokenId?: string; readonly tokenSecret?: string }
+  | { readonly provider: "daytona"; readonly apiKey?: string; readonly apiUrl?: string };
+
+export type EvaluationProviderFailure = "invalid" | "busy" | "component" | "rejected" | "network" | "unavailable";
+
+export type EvaluationProviderResult =
+  | { readonly ok: true; readonly status: EvaluationEnvironmentStatus; /** 这一家之前没连过，这次连上了。 */ readonly newlyConnected?: boolean }
+  | { readonly ok: false; readonly reason: EvaluationProviderFailure; /** 直接显示给用户的一句话。 */ readonly message: string };
+
+/** 遮盖已保存的 Key 用于显示：长度不少于 12 时前 4 位 + `…` + 后 4 位，更短时 `…` + 后 2 位。 */
+export function maskCredential(value: string): string {
+  if (value.length >= 12) return `${value.slice(0, 4)}…${value.slice(-4)}`;
+  return `…${value.slice(-2)}`;
+}
+
+const PROVIDER_VALUE_MAX = 4096;
+const CONNECT_FIELDS: Readonly<Record<EvaluationCloudProvider, readonly string[]>> = {
+  modal: ["provider", "tokenId", "tokenSecret"],
+  daytona: ["provider", "apiKey", "apiUrl"],
+};
+
+/**
+ * 连接入参的形状检查，合法返回 `undefined`。它不知道有没有已保存的值，所以「都留空」在这里算合法。
+ * 留空表示沿用已保存的值；Daytona 的 `apiUrl` 空字符串表示恢复默认地址。
+ */
+export function evaluationProviderConnectProblem(input: unknown): string | undefined {
+  if (!isRecord(input)) return "input must be an object";
+  const provider = input.provider;
+  if (provider !== "modal" && provider !== "daytona") return "provider must be modal or daytona";
+  const allowed = CONNECT_FIELDS[provider];
+  for (const key of Object.keys(input)) if (!allowed.includes(key)) return `unknown field: ${key}`;
+  for (const key of allowed) {
+    if (key === "provider") continue;
+    const value = input[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string") return `${key} must be a string`;
+    if (value.length > PROVIDER_VALUE_MAX) return `${key} is too long`;
+  }
+  if (provider === "modal") {
+    const filled = (key: string) => typeof input[key] === "string" && (input[key] as string).trim().length > 0;
+    if (filled("tokenId") !== filled("tokenSecret")) return "tokenId and tokenSecret must be given together";
+  } else if (typeof input.apiUrl === "string") {
+    const url = input.apiUrl.trim();
+    if (url.length > 0 && !/^https?:\/\//i.test(url)) return "apiUrl must start with http:// or https://";
+  }
+  return undefined;
+}
+
+/** `{ provider }` 的形状检查：只有 `provider` 一个字段，值是 `modal` 或 `daytona`。 */
+export function evaluationProviderProblem(input: unknown): string | undefined {
+  if (!isRecord(input)) return "input must be an object";
+  for (const key of Object.keys(input)) if (key !== "provider") return `unknown field: ${key}`;
+  return input.provider === "modal" || input.provider === "daytona" ? undefined : "provider must be modal or daytona";
+}
 
 /**
  * `harness.evaluation`：评估插件（`@actspace/harness-evaluation`）提供的 Host 服务。
@@ -163,7 +261,13 @@ export interface HarnessEvaluationService {
    * `signal` 被取消时 reject，抛 `AbortError`，不当成一种结果。
    */
   evaluate(request: HarnessEvaluationRequest, signal?: EvaluationAbortSignal): Promise<EvaluationOutcome>;
-  checkEnvironment(): Promise<EvaluationEnvironment>;
+  checkEnvironment(): Promise<EvaluationEnvironmentStatus>;
+  /** 开始安装这一家的 Harbor 组件，立刻返回，不等装完；进度看 `checkEnvironment` 里的 `component`。 */
+  installComponent(provider: EvaluationCloudProvider): Promise<EvaluationProviderResult>;
+  /** 验证并保存这一家的登录信息；留空的值沿用已保存的。 */
+  connectProvider(input: EvaluationProviderConnectInput): Promise<EvaluationProviderResult>;
+  /** 清掉这一家保存的内容。 */
+  disconnectProvider(provider: EvaluationCloudProvider): Promise<EvaluationProviderResult>;
   /**
    * 候选批准生效后，按 version 中的 Harness id 定位修改目录，把候选结果存为该版本的基线。
    * 没有对应的评估结果时什么也不做。
@@ -252,7 +356,7 @@ function evaluationReportProblem(report: unknown): string | undefined {
   if (typeof report.generatedAt !== "string" || !ISO_PATTERN.test(report.generatedAt)) return "evaluation.report.generatedAt must be an ISO timestamp";
   if (!Array.isArray(report.datasets) || report.datasets.some((item) => typeof item !== "string")) return "evaluation.report.datasets must be an array of strings";
   for (const field of ["model", "resultDir"] as const) if (typeof report[field] !== "string" || report[field].length === 0) return `evaluation.report.${field} must be a non-empty string`;
-  if (report.place !== "local" && report.place !== "cloud") return "evaluation.report.place must be local or cloud";
+  if (report.place !== "local" && report.place !== "modal" && report.place !== "daytona" && report.place !== "cloud") return "evaluation.report.place must be local, modal, daytona or cloud";
   for (const field of ["trialsPerTask", "taskCount"] as const) if (!Number.isSafeInteger(report[field]) || (report[field] as number) < 1) return `evaluation.report.${field} must be a positive integer`;
   for (const field of ["taskWeight", "delta"] as const) if (typeof report[field] !== "number" || !Number.isFinite(report[field])) return `evaluation.report.${field} must be a number`;
   if (typeof report.currentFromBaseline !== "boolean") return "evaluation.report.currentFromBaseline must be a boolean";

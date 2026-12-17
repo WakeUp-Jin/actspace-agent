@@ -1,43 +1,33 @@
-import { useState } from "react";
 import { Check } from "lucide-react";
-import type { ContextResidentUsage, EvolutionEditDetail, EvolutionEditSummary } from "@actspace/shared";
+import type { EvolutionEditSummary } from "@actspace/shared";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { cn } from "../ui/cn";
-import { EvolutionDetail } from "./EvolutionDetail";
-import { KindPills, LinkButton, ReasonBox, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
-import { EvolutionNameDialog } from "./EvolutionNameDialog";
-import { EvolutionTarget } from "./EvolutionTarget";
-import { decidedView, kindLabels, type PendingRow, type QueuedDecision } from "./evolution-model";
+import { LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
+import { EvolutionMeta } from "./EvolutionTarget";
+import { decidedView, type PendingRow, type QueuedDecision } from "./evolution-model";
+
+/** 点列表上的「拒绝」「批准并起名」进详情页时，要带出的输入行。 */
+export type DetailInputMode = "reject" | "name";
 
 /**
- * 待审核列表（版式 D1：标题 + 一句原因，列表上没有小字、胶囊和图标）。
- * 点标题展开三个标签页；点「拒绝」出现理由框，Enter 提交；决定后那一行变成一句结果，5 秒内可以撤销。
+ * 待审核列表（V2-03 §3.3）：每条两行，标题单行截断，下面是「改的是谁 · 种类」，原因不在列表上。
+ * 点标题进详情页；「批准」直接批准；「拒绝」「批准并起名」进详情页并带出输入行。
+ * 决定后那一行变成一句结果，5 秒内可以撤销。
  */
 export function EvolutionPending({
   rows,
-  resident,
-  detailVersion,
-  onDecide,
+  onOpen,
+  onApprove,
   onUndo,
   onRetry,
-  onOpenSession,
-  onDetailLoaded,
 }: {
   rows: readonly PendingRow[];
-  /** 现在的常驻用量；上下文改动的「批准后」用它算。 */
-  resident?: ContextResidentUsage;
-  /** 每条修改的详情版本；Host 推来某条变了的通知时加一，展开着的详情重新取。 */
-  detailVersion: (id: string) => number;
-  onDecide: (edit: EvolutionEditSummary, index: number, decision: "approve" | "reject", reason?: string, agentName?: string) => void;
+  onOpen: (edit: EvolutionEditSummary, mode?: DetailInputMode) => void;
+  onApprove: (edit: EvolutionEditSummary, index: number) => void;
   onUndo: (id: string) => void;
   onRetry: (id: string) => void;
-  onOpenSession?: (sessionId: string) => void;
-  onDetailLoaded: (detail: EvolutionEditDetail) => void;
 }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [rejectingId, setRejectingId] = useState<string | null>(null);
-
   return (
     <RowGroup aria-label="待审核的修改" role="list" className="mt-7">
       {rows.map((row, index) => (
@@ -45,20 +35,7 @@ export function EvolutionPending({
           {row.kind === "decided" ? (
             <DecidedLine entry={row.entry} onUndo={onUndo} onRetry={onRetry} />
           ) : (
-            <PendingItem
-              edit={row.edit}
-              open={openId === row.id}
-              rejecting={rejectingId === row.id}
-              refreshKey={detailVersion(row.id)}
-              resident={resident}
-              onToggle={() => setOpenId((current) => (current === row.id ? null : row.id))}
-              onStartReject={() => setRejectingId(row.id)}
-              onCancelReject={() => setRejectingId(null)}
-              onApprove={(agentName) => { setOpenId(null); onDecide(row.edit, index, "approve", undefined, agentName); }}
-              onReject={(reason) => { setRejectingId(null); setOpenId(null); onDecide(row.edit, index, "reject", reason); }}
-              onOpenSession={onOpenSession}
-              onDetailLoaded={onDetailLoaded}
-            />
+            <PendingItem edit={row.edit} onOpen={onOpen} onApprove={() => onApprove(row.edit, index)} />
           )}
         </div>
       ))}
@@ -66,52 +43,20 @@ export function EvolutionPending({
   );
 }
 
-function PendingItem({
-  edit, open, rejecting, refreshKey, resident, onToggle, onStartReject, onCancelReject, onApprove, onReject, onOpenSession, onDetailLoaded,
-}: {
-  edit: EvolutionEditSummary;
-  open: boolean;
-  rejecting: boolean;
-  refreshKey: number;
-  resident?: ContextResidentUsage;
-  onToggle: () => void;
-  onStartReject: () => void;
-  onCancelReject: () => void;
-  onApprove: (agentName?: string) => void;
-  onReject: (reason?: string) => void;
-  onOpenSession?: (sessionId: string) => void;
-  onDetailLoaded: (detail: EvolutionEditDetail) => void;
-}) {
-  const [naming, setNaming] = useState(false);
+function PendingItem({ edit, onOpen, onApprove }: { edit: EvolutionEditSummary; onOpen: (edit: EvolutionEditSummary, mode?: DetailInputMode) => void; onApprove: () => void }) {
   const creates = edit.createsAgent === true;
   return (
-    <div className={cn("px-4 py-3.5 transition-colors duration-(--motion-fast)", open ? "bg-surface-subtle/50" : "hover:bg-surface-subtle/40")}>
-      <div className="flex items-start gap-3">
-        <PlainButton aria-expanded={open} onClick={onToggle} className="min-w-0 flex-1 rounded-act-xs">
-          <div className="text-act-base font-medium leading-snug text-text-main">{edit.title}</div>
-          {edit.reason ? <div className="mt-0.5 text-act-sm leading-normal text-text-muted">{edit.reason}</div> : null}
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <EvolutionTarget agentId={edit.agentId} agentName={edit.agentName} createsAgent={creates} />
-            <KindPills labels={kindLabels(edit.kinds)} />
-          </div>
-        </PlainButton>
-        {rejecting ? null : (
-          <div className="flex shrink-0 gap-1 pt-px">
-            <Button variant="ghost" shape="pill" aria-label={`拒绝 ${edit.title}`} onClick={onStartReject}>拒绝</Button>
-            <Button variant={open ? "primary" : "secondary"} shape="pill" aria-label={`${creates ? "批准并起名" : "批准"} ${edit.title}`} onClick={creates ? () => setNaming(true) : () => onApprove()}>{creates ? "批准并起名" : "批准"}</Button>
-          </div>
-        )}
+    <div className="flex items-center gap-3 px-4 py-3 transition-colors duration-(--motion-fast) hover:bg-surface-subtle/40">
+      <PlainButton data-edit-id={edit.id} onClick={() => onOpen(edit)} className="min-w-0 flex-1 rounded-act-xs">
+        <div title={edit.title} className="truncate text-act-base font-medium leading-snug text-text-main">{edit.title}</div>
+        <EvolutionMeta edit={edit} />
+      </PlainButton>
+      <div className="flex shrink-0 gap-1">
+        <Button variant="ghost" shape="pill" aria-label={`拒绝 ${edit.title}`} onClick={() => onOpen(edit, "reject")}>拒绝</Button>
+        {creates
+          ? <Button variant="secondary" shape="pill" aria-label={`批准并起名 ${edit.title}`} onClick={() => onOpen(edit, "name")}>批准并起名</Button>
+          : <Button variant="secondary" shape="pill" aria-label={`批准 ${edit.title}`} onClick={onApprove}>批准</Button>}
       </div>
-      {naming ? (
-        <EvolutionNameDialog
-          defaultName={edit.agentName ?? ""}
-          description={edit.reason}
-          onCancel={() => setNaming(false)}
-          onConfirm={(name) => { setNaming(false); onApprove(name); }}
-        />
-      ) : null}
-      {rejecting ? <ReasonBox title={edit.title} onCancel={onCancelReject} onSubmit={onReject} /> : null}
-      {open ? <EvolutionDetail editId={edit.id} refreshKey={refreshKey} resident={resident} onOpenSession={onOpenSession} onLoaded={onDetailLoaded} /> : null}
     </div>
   );
 }

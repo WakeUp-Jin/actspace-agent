@@ -751,12 +751,12 @@ describe("SettingsPage", () => {
     expect(await screen.findByRole("dialog", { name: "语音播放 · MiniMax" })).toBeInTheDocument();
   });
 
-  it("能力分组的顺序是 模型、工具、搜索与网页读取、Agent 服务器、渠道，且没有子 Agent", async () => {
+  it("能力分组的顺序是 模型、工具、搜索与网页读取、Agent 服务器、渠道、自进化，且没有子 Agent", async () => {
     renderSettingsPage();
     await screen.findByRole("heading", { name: "通用", level: 2 });
     const nav = screen.getByRole("navigation", { name: "设置导航" });
     const labels = within(nav).getAllByRole("button").map((button) => button.textContent?.trim());
-    const order = ["模型", "工具", "搜索与网页读取", "Agent 服务器", "渠道"].map((label) => labels.findIndex((item) => item?.startsWith(label)));
+    const order = ["模型", "工具", "搜索与网页读取", "Agent 服务器", "渠道", "自进化"].map((label) => labels.findIndex((item) => item?.startsWith(label)));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(labels.some((item) => item?.startsWith("子 Agent"))).toBe(false);

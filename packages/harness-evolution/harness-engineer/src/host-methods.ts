@@ -1,7 +1,7 @@
-import { DEFAULT_AGENT_ID } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, evaluationProviderConnectProblem, evaluationProviderProblem } from "@actspace/shared";
 import { choice, install, type Registry } from "@actspace/host-methods";
 import type { HarnessEvolution } from "./service.js";
-import { HostError } from "@actspace/shared/host-protocol";
+import { HostError, HostRequestError } from "@actspace/shared/host-protocol";
 
 export function registerEvolutionMethods(registry: Registry, service: HarnessEvolution) {
   if (registry.evolution) service.bindSettings(registry.evolution);
@@ -35,6 +35,23 @@ export function registerEvolutionMethods(registry: Registry, service: HarnessEvo
       return service.setSettings(patch);
     });
     on("harnessEvolution.checkEnvironment", {}, () => service.checkEnvironment());
+    const provider = { provider: choice("modal", "daytona") };
+    const checked = <T>(problem: string | undefined, run: () => T): T => {
+      if (problem) throw new HostRequestError(`Invalid parameters: ${problem}`);
+      return run();
+    };
+    on("harnessEvolution.installEvaluationComponent", provider, (p) =>
+      checked(evaluationProviderProblem(p), () => service.installEvaluationComponent(p.provider)),
+    );
+    // 值可以是空串（沿用已保存的，或恢复默认地址），长度上限由 `evaluationProviderConnectProblem` 管，所以这里用 `text`。
+    on(
+      "harnessEvolution.connectEvaluationProvider",
+      { ...provider, "tokenId?": "text", "tokenSecret?": "text", "apiKey?": "text", "apiUrl?": "text" },
+      (p) => checked(evaluationProviderConnectProblem(p), () => service.connectEvaluationProvider(p)),
+    );
+    on("harnessEvolution.disconnectEvaluationProvider", provider, (p) =>
+      checked(evaluationProviderProblem(p), () => service.disconnectEvaluationProvider(p.provider)),
+    );
   });
   const off = service.subscribe((payload) => registry.publish({ kind: "harnessEvolutionChanged", payload }));
   return () => {

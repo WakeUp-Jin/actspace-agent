@@ -6,12 +6,14 @@ import { isAgentId, readEvolutionSettings } from "@actspace/harness-repo";
 import type {
   AgentModelRef,
   EvaluationAbortSignal,
+  EvaluationCredentialsPort,
   EvaluationOutcome,
   EvolutionDatasetSource,
   HarnessEvaluationService,
   ModelConnectionPort,
 } from "@actspace/shared";
 import { homePath, isLexicallyInside } from "@actspace/shared";
+import { createEvaluationProviders } from "./components.js";
 import { prepareDockerEvaluation } from "./docker.js";
 import { checkEnvironment, evaluationEnvironment } from "./environment.js";
 import { IncompatibleHarnessError, runHarbor } from "./harbor.js";
@@ -38,6 +40,8 @@ export type EvaluationOptions = ReplayOptions & {
   resources?: EvaluationResources;
   timeoutMs?: number;
   lifetime?: EvaluationAbortSignal;
+  /** Host 保存评估登录信息的接口；没有时云端显示为没连接。 */
+  credentials?: () => EvaluationCredentialsPort | undefined;
 };
 const TWO_HOURS = 2 * 60 * 60 * 1000;
 
@@ -93,8 +97,12 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
   const env = options.env ?? process.env;
   const settingsForEvaluation = () => options.getSettings?.() ?? readEvolutionSettings(options.dataRoot);
   const active = new Set<string>();
+  const providers = createEvaluationProviders({ env, lifetime: options.lifetime, credentials: () => options.credentials?.(), busy: () => active.size > 0 });
   return {
-    checkEnvironment: async () => checkEnvironment((await settingsForEvaluation()).evaluation.place, env, undefined, options.resources),
+    checkEnvironment: () => providers.status(),
+    installComponent: provider => providers.install(provider),
+    connectProvider: input => providers.connect(input),
+    disconnectProvider: provider => providers.disconnect(provider),
     adoptBaseline: async ({ editName, version }) => {
       const harnessId = version.split("@", 1)[0]!;
       const root = editDirectory(options.dataRoot, editName, isAgentId(harnessId) ? harnessId : undefined);
@@ -161,8 +169,11 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         if (request.hostPlugins.length)
           return await finish({ status: "unsupported", message: `命令行容器评估不到 Host 插件：${request.hostPlugins.join("、")}` });
         const settings = (await settingsForEvaluation()).evaluation;
-        if (settings.place === "cloud") replaySkipReason = "未回放：评估设在云端，工作区只允许在本机 Docker 回放";
-        const environment = await checkEnvironment(settings.place, env, controller.signal, options.resources);
+        if (providers.installing())
+          return await finish({ status: "not-evaluated", reason: "environment", message: "评估组件正在安装，装完后再试" });
+        const credentials = settings.place === "local" ? {} : await options.credentials?.()?.read().catch(() => ({})) ?? {};
+        if (settings.place !== "local") replaySkipReason = "未回放：评估设在云端，工作区只允许在本机 Docker 回放";
+        const environment = await checkEnvironment(settings.place, env, controller.signal, options.resources, credentials);
         if (!environment.checks.find(check => check.id === "docker")?.ok && settings.place === "local") replaySkipReason = "未回放：没有可用的 Docker";
         if (controller.signal.aborted) throw abortError();
         if (!environment.available)
@@ -174,12 +185,10 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
               .map((check) => check.detail)
               .join("；"),
           });
-        if (settings.place === "cloud" && !settings.cloudConfirmed)
-          return await finish({ status: "not-evaluated", reason: "environment", message: "云端评估尚未确认模型凭据会进入云端容器" });
         const model = await abortable(evaluationModel(options, request.agentId), controller.signal);
         if (!model?.apiKey || !model.model || !model.baseUrl)
           return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的评估模型连接" });
-        const connection = evaluationEnvironment(env, { current: model, candidate: model }, settings.place);
+        const connection = evaluationEnvironment(env, { current: model, candidate: model }, settings.place, credentials);
         secrets = connection.secrets;
         const docker = await prepareDockerEvaluation({
           place: settings.place,

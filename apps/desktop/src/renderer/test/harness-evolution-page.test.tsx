@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EvolutionEditSummary, EvolutionOverview } from "@actspace/shared";
 import { HarnessEvolutionPage } from "../components/harness-evolution/HarnessEvolutionPage";
-import { mockHarnessEvolution, mockHarnessEvolutionV3 } from "../mock/harness-evolution-fixture";
+import { MOCK_EVOLUTION_EDITS, mockHarnessEvolution, mockHarnessEvolutionV3 } from "../mock/harness-evolution-fixture";
 import { setupBridge, type BridgeOverrides } from "./helpers/bridge";
 
 beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
@@ -40,41 +40,112 @@ const QUIET = "bash 输出太长时，只留开头和结尾";
 const pendingList = () => screen.getByRole("list", { name: "待审核的修改" });
 const titleButton = (title: string) => within(pendingList()).getByText(title).closest("button")!;
 
-async function renderPage(onOpenSession?: (id: string) => void) {
-  const view = render(<HarnessEvolutionPage onOpenSession={onOpenSession} />);
+async function renderPage(onOpenSession?: (id: string) => void, onOpenSettings?: () => void) {
+  const view = render(<HarnessEvolutionPage onOpenSession={onOpenSession} onOpenSettings={onOpenSettings} />);
   await screen.findByRole("list", { name: "待审核的修改" });
   return view;
 }
 
 describe("待审核列表", () => {
-  it("D1：标题加一句原因，点标题展开三个标签页", async () => {
+  it("每条两行：单行截断的标题加「改的是谁」，列表上没有原因，页面没有副标题", async () => {
+    install();
+    await renderPage();
+    expect(screen.getByRole("heading", { name: "Harness 自进化" })).toBeInTheDocument();
+    const items = within(pendingList()).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(within(pendingList()).queryByText("bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。")).toBeNull();
+    expect(screen.queryByText(/批准了才生效/)).toBeNull();
+    const title = within(items[0]!).getByText(QUIET);
+    expect(title).toHaveClass("truncate");
+    expect(title).toHaveAttribute("title", QUIET);
+    expect(within(items[0]!).getByText("底座")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("main", { name: "修改详情" })).toBeNull();
+  });
+
+  it("拒绝：进详情页，理由行在页内，Enter 提交，回列表，5 秒后带理由发给 Host", async () => {
+    const { decide } = install();
+    const u = user();
+    await renderPage();
+    await u.click(screen.getByRole("button", { name: `拒绝 ${QUIET}` }));
+    const detail = await screen.findByRole("main", { name: "修改详情" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const reason = within(detail).getByRole("textbox", { name: `拒绝 ${QUIET} 的理由` });
+    expect(reason).toHaveFocus();
+    await u.type(reason, "不要替我改");
+    await u.keyboard("{Enter}");
+    expect(screen.queryByRole("main", { name: "修改详情" })).toBeNull();
+    expect(screen.getByText("已拒绝")).toBeInTheDocument();
+    expect(decide).not.toHaveBeenCalled();
+    await advance(5000);
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(decide).toHaveBeenCalledWith({ id: "quiet-bash", decision: "reject", reason: "不要替我改" });
+  });
+
+  it("理由行：Escape 只取消理由行，留在详情页，焦点回到「拒绝」；什么都不发", async () => {
+    const { decide } = install();
+    const u = user();
+    await renderPage();
+    await u.click(screen.getByRole("button", { name: `拒绝 ${QUIET}` }));
+    const detail = await screen.findByRole("main", { name: "修改详情" });
+    await u.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: /的理由/ })).toBeNull();
+    expect(screen.getByRole("main", { name: "修改详情" })).toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: `拒绝 ${QUIET}` })).toHaveFocus();
+    await advance(6000);
+    expect(decide).not.toHaveBeenCalled();
+    await u.keyboard("{Escape}");
+    expect(screen.queryByRole("main", { name: "修改详情" })).toBeNull();
+    expect(decide).not.toHaveBeenCalled();
+  });
+});
+
+describe("详情页", () => {
+  const detailMain = () => screen.getByRole("main", { name: "修改详情" });
+  const sectionLabels = () => within(detailMain()).getAllByRole("region").map((node) => node.getAttribute("aria-label"));
+
+  it("点标题进详情页：顶栏「‹ Harness 自进化」加决定按钮，大标题，一行小字，依次是原因、依据、评估、改了什么", async () => {
     install();
     const u = user();
     await renderPage();
-    expect(screen.getByRole("heading", { name: "Harness 自进化" })).toBeInTheDocument();
-    expect(within(pendingList()).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(pendingList()).getByText("bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。")).toBeInTheDocument();
-    expect(screen.queryByRole("tablist", { name: "修改详情" })).toBeNull();
+    await u.click(titleButton(QUIET));
+    const detail = await screen.findByRole("main", { name: "修改详情" });
+    expect(screen.queryByRole("list", { name: "待审核的修改" })).toBeNull();
+    expect(within(detail).getByRole("button", { name: "返回 Harness 自进化" })).toBeInTheDocument();
+    expect(within(detail).getByRole("heading", { level: 1, name: QUIET })).toBeInTheDocument();
+    expect(within(detail).getAllByText(QUIET)).toHaveLength(1);
+    expect(within(detail).getByText("Harness 工程师提出")).toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: `拒绝 ${QUIET}` })).toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: `批准 ${QUIET}` })).toBeInTheDocument();
+    await within(detail).findByRole("region", { name: "改了什么" });
+    expect(sectionLabels()).toEqual(["原因", "依据", "评估", "改了什么"]);
+    expect(within(detail).getByText("bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。")).toBeInTheDocument();
+    expect(within(detail).getByText("近 7 天，bash 输出占上下文的 34%，是所有工具里最多的。")).toBeInTheDocument();
+    expect(within(detail).getByText("评估通过，多做对 2 次")).toBeInTheDocument();
+    expect(within(detail).getByText("12 / 20")).toBeInTheDocument();
+    await u.click(within(detail).getByRole("button", { name: "每道题" }));
+    expect(within(detail).getByText("sqlite-with-gcov")).toBeInTheDocument();
+    expect(within(detail).getByText("替换内置插件 core.shell")).toBeInTheDocument();
+    expect(within(detail).getByText("空闲后生效")).toBeInTheDocument();
+    await u.click(within(detail).getByRole("button", { name: /bundles\/quiet-bash\/plugins\/shell\/output\.ts/ }));
+    expect(within(detail).getByText(/lines\.length <= 200/)).toBeInTheDocument();
+  });
+
+  it("返回箭头和 Esc 都回列表，焦点回到那一行的标题", async () => {
+    install();
+    const u = user();
+    await renderPage();
+    await u.click(titleButton(QUIET));
+    await screen.findByRole("main", { name: "修改详情" });
+    await u.click(screen.getByRole("button", { name: "返回 Harness 自进化" }));
+    expect(await screen.findByRole("list", { name: "待审核的修改" })).toBeInTheDocument();
+    expect(titleButton(QUIET)).toHaveFocus();
 
     await u.click(titleButton(QUIET));
-    const tabs = await screen.findByRole("tablist", { name: "修改详情" });
-    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["依据", "评估", "改了什么"]);
-    expect(screen.getByText("近 7 天，bash 输出占上下文的 34%，是所有工具里最多的。")).toBeInTheDocument();
-
-    await u.click(within(tabs).getByRole("tab", { name: "评估" }));
-    expect(screen.getByText("评估通过，多做对 2 次")).toBeInTheDocument();
-    expect(screen.getByText("12 / 20")).toBeInTheDocument();
-    await u.click(screen.getByRole("button", { name: "每道题" }));
-    expect(screen.getByText("sqlite-with-gcov")).toBeInTheDocument();
-
-    await u.click(within(tabs).getByRole("tab", { name: "改了什么" }));
-    expect(screen.getByText("替换内置插件 core.shell")).toBeInTheDocument();
-    expect(screen.getByText("空闲后生效")).toBeInTheDocument();
-    await u.click(screen.getByRole("button", { name: /bundles\/quiet-bash\/plugins\/shell\/output\.ts/ }));
-    expect(screen.getByText(/lines\.length <= 200/)).toBeInTheDocument();
-
-    await u.click(titleButton(QUIET));
-    expect(screen.queryByRole("tablist", { name: "修改详情" })).toBeNull();
+    await screen.findByRole("main", { name: "修改详情" });
+    await u.keyboard("{Escape}");
+    expect(await screen.findByRole("list", { name: "待审核的修改" })).toBeInTheDocument();
+    expect(titleButton(QUIET)).toHaveFocus();
   });
 
   it("评估不到和未评估各有自己的话；依据里的会话链接用已有的打开会话", async () => {
@@ -83,43 +154,87 @@ describe("待审核列表", () => {
     const u = user();
     await renderPage(onOpenSession);
     await u.click(titleButton("会话空闲 10 分钟后，提前压缩上下文"));
-    await u.click(await screen.findByRole("tab", { name: "评估" }));
-    expect(screen.getByText("评估在容器里跑命令行版本，Host 插件的改动跑不到，所以没有评估结果。你可以照常批准。")).toBeInTheDocument();
+    expect(await screen.findByText("评估在容器里跑命令行版本，Host 插件的改动跑不到，所以没有评估结果。你可以照常批准。")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "返回 Harness 自进化" }));
     await u.click(titleButton("停用旧的网页搜索插件"));
-    await u.click(await screen.findByRole("tab", { name: "评估" }));
-    expect(screen.getByText("未评估")).toBeInTheDocument();
+    expect(await screen.findByText("未评估")).toBeInTheDocument();
     expect(screen.getByText("没有装好 Docker，所以没有评估。")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "返回 Harness 自进化" }));
 
     await u.click(titleButton(QUIET));
     await u.click(await screen.findByRole("button", { name: /修复登录回调/ }));
     expect(onOpenSession).toHaveBeenCalledWith("mock-session-login");
   });
 
-  it("拒绝：理由框，Enter 提交，5 秒后带理由发给 Host", async () => {
+  it("顶栏的「批准」：回列表，那一行写结果，5 秒内可以撤销，过了 5 秒才发给 Host", async () => {
     const { decide } = install();
     const u = user();
     await renderPage();
-    await u.click(screen.getByRole("button", { name: `拒绝 ${QUIET}` }));
-    const reason = screen.getByRole("textbox", { name: `拒绝 ${QUIET} 的理由` });
-    expect(reason).toHaveFocus();
-    await u.type(reason, "不要替我改");
-    await u.keyboard("{Enter}");
-    expect(screen.getByText("已拒绝")).toBeInTheDocument();
+    await u.click(titleButton(QUIET));
+    await screen.findByRole("main", { name: "修改详情" });
+    await u.click(screen.getByRole("button", { name: `批准 ${QUIET}` }));
+    expect(screen.queryByRole("main", { name: "修改详情" })).toBeNull();
+    expect(screen.getByText("· 空闲后生效")).toBeInTheDocument();
     expect(decide).not.toHaveBeenCalled();
-    await advance(5000);
-    expect(decide).toHaveBeenCalledTimes(1);
-    expect(decide).toHaveBeenCalledWith({ id: "quiet-bash", decision: "reject", reason: "不要替我改" });
-  });
-
-  it("拒绝的理由框：Escape 取消，什么都不发", async () => {
-    const { decide } = install();
-    const u = user();
-    await renderPage();
-    await u.click(screen.getByRole("button", { name: `拒绝 ${QUIET}` }));
-    await u.keyboard("{Escape}");
-    expect(screen.queryByRole("textbox", { name: /的理由/ })).toBeNull();
+    await u.click(screen.getByRole("button", { name: `撤销 ${QUIET}` }));
     await advance(6000);
     expect(decide).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: `批准 ${QUIET}` })).toBeInTheDocument();
+  });
+
+  it("会长出新 Agent 的修改：列表和顶栏都是「批准并起名」，名字行在页内，Enter 提交", async () => {
+    const edits = MOCK_EVOLUTION_EDITS.map((edit) => edit.id === "quiet-bash" ? { ...edit, createsAgent: true, agentName: "日志助手" } : edit);
+    const { decide } = install({ edits });
+    const u = user();
+    await renderPage();
+    expect(screen.queryByRole("button", { name: `批准 ${QUIET}` })).toBeNull();
+    await u.click(screen.getByRole("button", { name: `批准并起名 ${QUIET}` }));
+    const detail = await screen.findByRole("main", { name: "修改详情" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const name = within(detail).getByRole("textbox", { name: "新 Agent 的名字" });
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue("日志助手");
+    expect(within(detail).queryByRole("button", { name: `批准并起名 ${QUIET}` })).toBeNull();
+    await u.keyboard("{Escape}");
+    expect(within(screen.getByRole("main", { name: "修改详情" })).getByRole("button", { name: `批准并起名 ${QUIET}` })).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: `批准并起名 ${QUIET}` }));
+    await u.keyboard("{Enter}");
+    expect(screen.queryByRole("main", { name: "修改详情" })).toBeNull();
+    await advance(5000);
+    expect(decide).toHaveBeenCalledWith({ id: "quiet-bash", decision: "approve", agentName: "日志助手" });
+  });
+
+  it("这条修改在别处已经决定：详情页回到列表", async () => {
+    let edits: EvolutionEditSummary[] = [
+      { id: "a", title: "第一条修改", status: "pending-review" },
+      { id: "b", title: "第二条修改", status: "pending-review" },
+    ];
+    const { handle } = install({}, {
+      "harnessEvolution.listEdits": async () => edits,
+      "harnessEvolution.overview": async () => ({ state: "idle", pendingReviewCount: edits.length, processingCount: 0 }),
+    });
+    const u = user();
+    await renderPage();
+    await u.click(titleButton("第一条修改"));
+    await screen.findByRole("main", { name: "修改详情" });
+    edits = edits.filter((edit) => edit.id !== "a");
+    act(() => handle.emit("harnessEvolutionChanged", { kind: "edit", editId: "a" }));
+    expect(await screen.findByRole("list", { name: "待审核的修改" })).toBeInTheDocument();
+    expect(screen.queryByRole("main", { name: "修改详情" })).toBeNull();
+    expect(screen.queryByText("第一条修改")).toBeNull();
+  });
+
+  it("打开着的详情在这条修改变了时重新取", async () => {
+    const { handle, getEdit } = install();
+    const u = user();
+    await renderPage();
+    await u.click(titleButton(QUIET));
+    await screen.findByRole("region", { name: "改了什么" });
+    expect(getEdit).toHaveBeenCalledTimes(1);
+    act(() => handle.emit("harnessEvolutionChanged", { kind: "edit", editId: "quiet-bash" }));
+    await advance(10);
+    expect(getEdit).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("main", { name: "修改详情" })).toBeInTheDocument();
   });
 });
 
@@ -226,6 +341,9 @@ describe("处理中", () => {
     const evaluating = row("长任务每 10 步核对一次待办");
     expect(within(evaluating).getByText("评估中", { selector: "span:not([aria-hidden])" })).toBeInTheDocument();
     expect(within(evaluating).queryByRole("button")).toBeNull();
+    expect(within(evaluating).getByText("底座")).toBeInTheDocument();
+    expect(within(section).queryByText("超过 30 步的会话里，27% 结束时待办没勾完。")).toBeNull();
+    expect(within(section).getByText("长任务每 10 步核对一次待办")).toHaveClass("truncate");
 
     const approved = row("edit 成功后返回改动处前后 3 行");
     expect(within(approved).getByText("已批准，空闲后生效")).toBeInTheDocument();
@@ -376,21 +494,9 @@ describe("空状态、Host 不可用和推送刷新", () => {
     act(() => handle.emit("harnessEvolutionChanged", { kind: "edit", editId: "b" }));
     expect(await screen.findByText("第二条修改")).toBeInTheDocument();
   });
-
-  it("展开着的详情在这条修改变了时重新取", async () => {
-    const { handle, getEdit } = install();
-    const u = user();
-    await renderPage();
-    await u.click(titleButton(QUIET));
-    await screen.findByRole("tablist", { name: "修改详情" });
-    expect(getEdit).toHaveBeenCalledTimes(1);
-    act(() => handle.emit("harnessEvolutionChanged", { kind: "edit", editId: "quiet-bash" }));
-    await advance(10);
-    expect(getEdit).toHaveBeenCalledTimes(2);
-  });
 });
 
-describe("历史、菜单和运行设置", () => {
+describe("历史和菜单", () => {
   it("历史：按天分组，主动修改的会话可以点开，返回回到待审核", async () => {
     install();
     const onOpenSession = vi.fn();
@@ -398,15 +504,19 @@ describe("历史、菜单和运行设置", () => {
     await renderPage(onOpenSession);
     await u.click(screen.getByRole("button", { name: "历史" }));
     expect(await screen.findByRole("heading", { name: "自进化历史" })).toBeInTheDocument();
-    expect(screen.getByText("主动和被动的修改都在这里。")).toBeInTheDocument();
+    expect(screen.queryByText("主动和被动的修改都在这里。")).toBeNull();
+    expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
     expect(screen.getByRole("region", { name: "今天" })).toBeInTheDocument();
     expect(screen.getByText("Harness 工程师 · 你的理由：不要替我提交代码")).toBeInTheDocument();
     expect(screen.getByText("Harness 工程师 · 放弃原因：评估里 3 道题变差，改法不对")).toBeInTheDocument();
     expect(screen.getByText("已放弃")).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "算一下项目周期" }));
     expect(onOpenSession).toHaveBeenCalledWith("mock-session-cycle");
-    await u.click(screen.getByRole("button", { name: "返回" }));
+    expect(screen.getByText("大文件默认只读前 400 行")).toHaveAttribute("title", "大文件默认只读前 400 行");
+    expect(screen.getByText("大文件默认只读前 400 行")).toHaveClass("truncate");
+    await u.click(screen.getByRole("button", { name: "返回 Harness 自进化" }));
     expect(await screen.findByRole("list", { name: "待审核的修改" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Harness 自进化" })).toBeInTheDocument();
   });
 
   it("⋯ 菜单：查看上次运行的轨迹、下次自动运行", async () => {
@@ -430,42 +540,16 @@ describe("历史、菜单和运行设置", () => {
     expect(await screen.findByText("还没有运行记录。")).toBeInTheDocument();
   });
 
-  it("运行设置：开关、评估位置要先确认云端、环境检查", async () => {
-    const setSettings = vi.fn(mockHarnessEvolution()["harnessEvolution.setSettings"]);
-    install({}, { "harnessEvolution.setSettings": setSettings });
+  it("⋯ 菜单里点「设置」会调用 onOpenSettings，页面上不会弹出设置弹窗", async () => {
+    install();
+    const onOpenSettings = vi.fn();
     const u = user();
-    await renderPage();
+    await renderPage(undefined, onOpenSettings);
     await u.click(screen.getByRole("button", { name: "更多" }));
-    await u.click(await screen.findByRole("menuitem", { name: "运行设置…" }));
-    const dialog = await screen.findByRole("dialog", { name: "运行设置" });
-    await u.click(await within(dialog).findByRole("switch", { name: "每天自动运行" }));
-    expect(setSettings).toHaveBeenCalledWith({ schedule: { enabled: false } });
-    expect(await within(dialog).findByText("Docker")).toBeInTheDocument();
-    expect(within(dialog).getAllByText("已就绪")).toHaveLength(3);
-
-    await u.click(within(dialog).getByRole("radio", { name: "云端" }));
-    expect(setSettings).toHaveBeenCalledTimes(1);
-    await u.click(within(dialog).getByRole("button", { name: "确认并切换到云端" }));
-    expect(setSettings).toHaveBeenLastCalledWith({ evaluation: { place: "cloud", cloudConfirmed: true } });
-  });
-
-  it("评估位置变了，评估环境马上重新检查，不用点「重新检查」", async () => {
-    const base = mockHarnessEvolution();
-    const checkEnvironment = vi.fn(base["harnessEvolution.checkEnvironment"]);
-    // 环境检查和设置要共用同一份示例状态，检查结果才会跟着评估位置变。
-    install({}, { "harnessEvolution.checkEnvironment": checkEnvironment, "harnessEvolution.getSettings": base["harnessEvolution.getSettings"], "harnessEvolution.setSettings": base["harnessEvolution.setSettings"] });
-    const u = user();
-    await renderPage();
-    await u.click(screen.getByRole("button", { name: "更多" }));
-    await u.click(await screen.findByRole("menuitem", { name: "运行设置…" }));
-    const dialog = await screen.findByRole("dialog", { name: "运行设置" });
-    expect(await within(dialog).findByText("只有云端评估需要")).toBeInTheDocument();
-    const before = checkEnvironment.mock.calls.length;
-    await u.click(within(dialog).getByRole("radio", { name: "云端" }));
-    await u.click(within(dialog).getByRole("button", { name: "确认并切换到云端" }));
-    expect(await within(dialog).findByText("没有 Modal 登录信息")).toBeInTheDocument();
-    expect(within(dialog).getByText("缺少")).toBeInTheDocument();
-    expect(checkEnvironment.mock.calls.length).toBeGreaterThan(before);
+    expect(screen.queryByRole("menuitem", { name: /^运行/ })).toBeNull();
+    await u.click(await screen.findByRole("menuitem", { name: "设置" }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -476,18 +560,20 @@ describe("V3：上下文自进化", () => {
   const TUNE = "补分段读的说明，删掉一句身份提示，并带上评审 Skill";
   const installV3 = (options: Parameters<typeof mockHarnessEvolutionV3>[0] = {}) => setupBridge(mockHarnessEvolutionV3(options));
   const item = (title: string) => within(pendingList()).getByText(title).closest("[role=listitem]") as HTMLElement;
-  const openTab = async (u: ReturnType<typeof user>, title: string, tab: string) => {
+  const openDetail = async (u: ReturnType<typeof user>, title: string) => {
     await u.click(titleButton(title));
-    await u.click(within(await screen.findByRole("tablist", { name: "修改详情" })).getByRole("tab", { name: tab }));
+    return within(await screen.findByRole("main", { name: "修改详情" }));
   };
+  const sections = (detail: { getAllByRole: (role: string) => HTMLElement[] }) => detail.getAllByRole("region").map((node) => node.getAttribute("aria-label"));
 
-  it("待审核里的每一条在原因下面带改动种类标签，历史里在来源后面", async () => {
+  it("待审核里的每一条在标题下面写改动种类（文字，不是标签），历史里在来源后面", async () => {
     installV3();
     const u = user();
     await renderPage();
-    expect(within(within(item(READ_HINTS)).getByTestId("kind-pills")).getByText("上下文")).toBeInTheDocument();
-    expect(within(item("bash 输出太长时，只留开头和结尾")).getByTestId("kind-pills")).toHaveTextContent("工具插件");
-    expect(within(item("新写 date_diff 工具，并给它补一句使用说明")).getByTestId("kind-pills")).toHaveTextContent("工具插件上下文");
+    expect(item(READ_HINTS)).toHaveTextContent("底座·上下文");
+    expect(item("bash 输出太长时，只留开头和结尾")).toHaveTextContent("底座·工具插件");
+    expect(item("新写 date_diff 工具，并给它补一句使用说明")).toHaveTextContent("底座·工具插件、上下文");
+    expect(within(pendingList()).queryByTestId("kind-pills")).toBeNull();
 
     await u.click(screen.getByRole("button", { name: "历史" }));
     await screen.findByRole("heading", { name: "自进化历史" });
@@ -511,49 +597,49 @@ describe("V3：上下文自进化", () => {
     expect(within(needsUpdate).queryByRole("button", { name: /重试/ })).toBeNull();
   });
 
-  it("旧数据没有 kinds 时不显示标签", async () => {
+  it("旧数据没有 kinds 时，列表第二行只有「改的是谁」", async () => {
     install();
     await renderPage();
-    expect(screen.queryByTestId("kind-pills")).toBeNull();
+    expect(within(pendingList()).getAllByRole("listitem")[0]).not.toHaveTextContent("·");
   });
 
-  it("回放标签只在有回放时出现：回放了的、没回放的各一条；没有回放的修改没有这个标签", async () => {
+  it("回放一节只在有回放时出现：回放了的、没回放的各一条；没有回放的修改没有这一节", async () => {
     installV3();
     const u = user();
     await renderPage();
-    await u.click(titleButton(READ_HINTS));
-    const tabs = await screen.findByRole("tablist", { name: "修改详情" });
-    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["依据", "评估", "回放", "改了什么"]);
-    await u.click(within(tabs).getByRole("tab", { name: "回放" }));
-    expect(screen.getByText("3 个会话：2 个有改善，1 个没看出区别", { exact: false })).toBeInTheDocument();
-    const sessions = screen.getAllByTestId("replay-session");
+    let detail = await openDetail(u, READ_HINTS);
+    await detail.findByRole("region", { name: "改了什么" });
+    expect(sections(detail)).toEqual(["原因", "依据", "评估", "回放", "改了什么"]);
+    expect(detail.getByText("3 个会话：2 个有改善，1 个没看出区别", { exact: false })).toBeInTheDocument();
+    const sessions = detail.getAllByTestId("replay-session");
     expect(sessions).toHaveLength(3);
     expect(within(sessions[0]!).getByText("有改善")).toBeInTheDocument();
     expect(within(sessions[1]!).getByText(/原会话用 claude-opus-5-5/)).toBeInTheDocument();
     expect(within(sessions[0]!).getByRole("button", { name: "复制现在的轨迹路径" })).toBeInTheDocument();
-    expect(screen.getByText("只回放每个会话的第一条消息，用的是现在的工作区；结果只作参考，不影响批准。")).toBeInTheDocument();
+    expect(detail.getByText("只回放每个会话的第一条消息，用的是现在的工作区；结果只作参考，不影响批准。")).toBeInTheDocument();
 
-    await u.click(titleButton(READ_HINTS));
-    await u.click(titleButton("bash 输出太长时，只留开头和结尾"));
-    expect(within(await screen.findByRole("tablist", { name: "修改详情" })).queryByRole("tab", { name: "回放" })).toBeNull();
+    await u.click(screen.getByRole("button", { name: "返回 Harness 自进化" }));
+    detail = await openDetail(u, "bash 输出太长时，只留开头和结尾");
+    await detail.findByRole("region", { name: "改了什么" });
+    expect(sections(detail)).toEqual(["原因", "依据", "评估", "改了什么"]);
   });
 
-  it("没回放的修改：回放标签写明原因，并说修改照常等你决定", async () => {
+  it("没回放的修改：回放一节写明原因，并说修改照常等你决定", async () => {
     installV3();
     const u = user();
     await renderPage();
-    await openTab(u, SLIM, "回放");
-    expect(screen.getByText("修改照常等你决定。", { exact: false })).toBeInTheDocument();
-    expect(screen.queryByTestId("replay-session")).toBeNull();
+    const detail = await openDetail(u, SLIM);
+    expect(await detail.findByText("修改照常等你决定。", { exact: false })).toBeInTheDocument();
+    expect(detail.queryByTestId("replay-session")).toBeNull();
   });
 
   it("有变差的会话时，汇总里写出来；带附件跳过的写未回放", async () => {
     installV3();
     const u = user();
     await renderPage();
-    await openTab(u, TUNE, "回放");
-    expect(screen.getByText("3 个会话：0 个有改善，1 个没看出区别，1 个变差，1 个没有结论", { exact: false })).toBeInTheDocument();
-    const sessions = screen.getAllByTestId("replay-session");
+    const detail = await openDetail(u, TUNE);
+    expect(await detail.findByText("3 个会话：0 个有改善，1 个没看出区别，1 个变差，1 个没有结论", { exact: false })).toBeInTheDocument();
+    const sessions = detail.getAllByTestId("replay-session");
     expect(within(sessions[0]!).getByText("变差")).toBeInTheDocument();
     expect(within(sessions[2]!).getByText("未回放")).toBeInTheDocument();
   });
@@ -562,7 +648,7 @@ describe("V3：上下文自进化", () => {
     installV3();
     const u = user();
     await renderPage();
-    await openTab(u, TUNE, "改了什么");
+    await openDetail(u, TUNE);
     const group = await screen.findByTestId("context-changes");
     expect(within(group).getByText(/4 个文本条目/)).toBeInTheDocument();
     expect(group).toHaveTextContent(/常驻 [+\u2212][\d,]+ 字符 · 批准后/);

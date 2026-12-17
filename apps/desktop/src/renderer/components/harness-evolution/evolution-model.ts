@@ -143,11 +143,11 @@ export function processingStatus(edit: EvolutionEditSummary): ProcessingStatusVi
 
 const trimEnd = (text: string) => text.trim().replace(/[。.]+$/, "");
 
-/** 处理中那一行的说明：需要更新写合不上的原因，并说明等工程师更新后重新申请；失败写原因；其余用一句原因。 */
+/** 处理中那一行的说明：需要更新写合不上的原因，并说明等工程师更新后重新申请；生效失败写原因；评估中和已批准排队不写原因。 */
 export function processingNote(edit: EvolutionEditSummary): string | undefined {
   if (edit.status === "needs-update") return `${edit.statusNote ? trimEnd(edit.statusNote) : "和现在的版本合不上"}，等 Harness 工程师更新后重新申请。`;
   if (edit.status === "failed") return edit.statusNote ?? edit.reason;
-  return edit.reason;
+  return undefined;
 }
 
 // ── 决定后那一行 ──
@@ -269,6 +269,11 @@ export const KIND_TEXT: Record<EvolutionChangeKind, string> = { context: "上下
 /** 一条修改要显示的种类标签；Host 没写 `kinds`（旧数据）就不显示。 */
 export function kindLabels(kinds: readonly EvolutionChangeKind[] | undefined): string[] {
   return (kinds ?? []).map((kind) => KIND_TEXT[kind]);
+}
+
+/** 列表、处理中和详情页小字里的种类：有多种时用「、」连起来，没有就是空串。 */
+export function kindsText(kinds: readonly EvolutionChangeKind[] | undefined): string {
+  return kindLabels(kinds).join("、");
 }
 
 // ── 运行卡片：常驻用量和提醒 ──

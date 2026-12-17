@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EvolutionEditSummary, EvolutionHistoryEntry, EvolutionOverview } from "@actspace/shared";
 import {
   decidedView, dayLabel, evaluationView, friendlyError, groupHistory, historySource, nextRunText, pendingRows,
-  kindLabels, processingNote, processingStatus, reminderViews, replayOf, replayView, residentView, runCardView, splitEdits, whenText, type QueuedDecision,
+  kindLabels, kindsText, processingNote, processingStatus, reminderViews, replayOf, replayView, residentView, runCardView, splitEdits, whenText, type QueuedDecision,
 } from "../components/harness-evolution/evolution-model";
 
 const NOW = new Date(2026, 11, 2, 15, 0);
@@ -54,6 +54,8 @@ describe("列表", () => {
     expect(processingNote(edit("a", "needs-update", { statusNote: "和现在的 Harness 有冲突。" }))).toBe("和现在的 Harness 有冲突，等 Harness 工程师更新后重新申请。");
     expect(processingNote(edit("a", "needs-update"))).toBe("和现在的版本合不上，等 Harness 工程师更新后重新申请。");
     expect(processingNote(edit("a", "failed", { statusNote: "加载时出错" }))).toBe("加载时出错");
+    expect(processingNote(edit("a", "evaluating", { reason: "超过 30 步的会话里，27% 结束时待办没勾完。" }))).toBeUndefined();
+    expect(processingNote(edit("a", "approved"))).toBeUndefined();
   });
 
   it("已决定的行：还在待审核里的原地替换，Host 已移走的回到原来的位置", () => {
@@ -124,6 +126,8 @@ describe("V3：改动种类、常驻用量、提醒", () => {
     expect(kindLabels(["context", "tool-plugin"])).toEqual(["上下文", "工具插件"]);
     expect(kindLabels(["auxiliary-plugin"])).toEqual(["辅助插件"]);
     expect(kindLabels(undefined)).toEqual([]);
+    expect(kindsText(["tool-plugin", "context"])).toBe("工具插件、上下文");
+    expect(kindsText(undefined)).toBe("");
   });
 
   it("常驻行：用量、百分比、接近上限；负数写净减少且不画条", () => {

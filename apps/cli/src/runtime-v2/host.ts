@@ -4,7 +4,7 @@ import { profileService } from "./profile-service";
 import type { HostConfig } from "@actspace/agent-host";
 import { CLI_VERSION } from "../version";
 import { recoveryCatalog } from "./recovery-catalog";
-import { DEFAULT_SPEECH_SETTINGS, DEFAULT_AGENT_ID, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
+import { DEFAULT_SPEECH_SETTINGS, DEFAULT_AGENT_ID, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID, EVALUATION_CREDENTIALS_HOST_PORT_ID } from "@actspace/shared";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 
 export async function startRemoteHost(config: HostConfig, options: import("@actspace/agent-host").LaunchOptions & { mock?: boolean } = {}) {
@@ -41,7 +41,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
       const { SPACE_REMOTE_HOST_PORT_ID } = await import("@actspace/tool-space-remote");
       const { CLI_REPO_ROOT } = await import("./host-adapter");
       const { createHostModelRoutes, createHostModelsPort, createNodeToolHostServices, resolveNodeHostNonoPath,
-        resolveNodeHostPython, createHostModelConnectionPort } = await import("@actspace/agent-host/node-ports");
+        resolveNodeHostPython, createHostModelConnectionPort, createHostEvaluationCredentialsPort } = await import("@actspace/agent-host/node-ports");
       const disabled = new Set(desktop ? [] : runtime.seedDisabledPlugins(config.plugins));
       const disabledHost = new Set(desktop ? ["headless-runner"] : runtime.SEED_DISABLED_HOST_ENTRIES);
       for (const row of recoveryCatalog) {
@@ -87,6 +87,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           [SPACE_REMOTE_HOST_PORT_ID]: hostModule.createSpaceRemoteHostPort({ memberFiles, artifacts: hostArtifacts }),
           [MODELS_HOST_PORT_ID]: createHostModelsPort(settings),
           [MODEL_CONNECTION_HOST_PORT_ID]: createHostModelConnectionPort(settings),
+          [EVALUATION_CREDENTIALS_HOST_PORT_ID]: createHostEvaluationCredentialsPort(settings),
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes, modelSettings: settings },
           [runtime.HEADLESS_HOST_PORT_ID]: { enabled: false },
           [runtime.PROMPT_HOST_PORT_ID]: { workspaceRoot, resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot), resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }) },

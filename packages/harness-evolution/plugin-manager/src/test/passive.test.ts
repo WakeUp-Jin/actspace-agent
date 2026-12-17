@@ -5,7 +5,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { createHarnessEvaluation } from "@actspace/harness-evaluation";
 import { publishHarnessCommit, readApprovedState } from "@actspace/boot";
 import { createAgentConfig, headOf, evolutionHistory, history, readEdit, readReview, runGit, writeEdit } from "@actspace/harness-repo";
-import type { EvaluationEnvironment, EvaluationOutcome, EvaluationReport, HarnessEvaluationService } from "@actspace/shared";
+import type { EvaluationEnvironmentStatus, EvaluationOutcome, EvaluationReport, HarnessEvaluationService } from "@actspace/shared";
 import type { PluginEdits, PluginEditChange, PluginEditsHarness } from "../edits.js";
 import { commitFiles, copyEdit, setup, touchEdit } from "./edits-fixture.js";
 import { restartNoticeText } from "../restart.js";
@@ -28,7 +28,7 @@ afterEach(cleanTempDirs);
 
 const EVIDENCE = [{ text: "读文件总是读到旧内容", sessionId: "s-9" }];
 const IDLE = { kernelEntries: new Set(["filesystem-read"]), contextSourceEntries: new Set<string>(), selfEntries: new Set<string>() };
-const ENV_OK: EvaluationEnvironment = { available: true, checks: [{ id: "docker", ok: true, required: true }] };
+const ENV_OK: EvaluationEnvironmentStatus = { base: { ok: true }, local: { ok: true }, modal: { connected: false, component: "missing" }, daytona: { connected: false, component: "missing" } };
 
 function report(current: number, candidate: number): EvaluationReport {
   const score = (mean: number) => ({ meanScore: mean, correctTrials: Math.round(mean * 10), totalTrials: 10 });
@@ -42,12 +42,17 @@ function report(current: number, candidate: number): EvaluationReport {
 const PASSED: EvaluationOutcome = { status: "passed", report: report(0.5, 0.6) };
 const WORSE: EvaluationOutcome = { status: "worse", report: report(0.6, 0.3) };
 
+const UNAVAILABLE = { ok: false, reason: "unavailable", message: "评估服务不可用。" } as const;
+
 /** A fake `harness.evaluation`: `outcome` is what `evaluate` answers (or a function that decides), and every call is recorded. */
-function fakeEvaluation(outcome: EvaluationOutcome | ((request: Parameters<HarnessEvaluationService["evaluate"]>[0]) => Promise<EvaluationOutcome>), environment: EvaluationEnvironment = ENV_OK) {
+function fakeEvaluation(outcome: EvaluationOutcome | ((request: Parameters<HarnessEvaluationService["evaluate"]>[0]) => Promise<EvaluationOutcome>), environment: EvaluationEnvironmentStatus = ENV_OK) {
   const calls = { evaluate: [] as Parameters<HarnessEvaluationService["evaluate"]>[0][], adopt: [] as Parameters<HarnessEvaluationService["adoptBaseline"]>[0][] };
   const service: HarnessEvaluationService = {
     evaluate: async request => { calls.evaluate.push(request); return typeof outcome === "function" ? outcome(request) : outcome; },
     checkEnvironment: async () => environment,
+    installComponent: async () => UNAVAILABLE,
+    connectProvider: async () => UNAVAILABLE,
+    disconnectProvider: async () => UNAVAILABLE,
     adoptBaseline: async input => { calls.adopt.push(input); },
   };
   const evaluation = {
@@ -160,16 +165,16 @@ it("without an evaluation service, or with Host plugins in the change, the edit 
   await evaluated(t, t.edits, "no-service");
   expect((await readReview(t.dataRoot, "no-service"))?.review.evaluation).toMatchObject({ status: "not-evaluated", reason: "environment" });
 
-  const missing = fakeEvaluation(PASSED, { available: false, checks: [{ id: "docker", ok: false, required: true, detail: "没有 docker" }] });
-  const noDocker = t.another({ evaluation: missing.evaluation });
-  await noDocker.open();
-  await copyEdit(noDocker, "no-docker", "engineer-2");
-  const done = reaches(noDocker, "no-docker", "pending-review");
-  await noDocker.submit("no-docker", "x", {}, { reason: "r", evidence: EVIDENCE });
+  const missing = fakeEvaluation(PASSED, { ...ENV_OK, base: { ok: false, detail: "没有找到 Harbor" } });
+  const noHarbor = t.another({ evaluation: missing.evaluation });
+  await noHarbor.open();
+  await copyEdit(noHarbor, "no-harbor", "engineer-2");
+  const done = reaches(noHarbor, "no-harbor", "pending-review");
+  await noHarbor.submit("no-harbor", "x", {}, { reason: "r", evidence: EVIDENCE });
   await done;
-  expect((await readReview(t.dataRoot, "no-docker"))?.review.evaluation).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("docker") });
+  expect((await readReview(t.dataRoot, "no-harbor"))?.review.evaluation).toMatchObject({ status: "not-evaluated", message: "评估环境缺：没有找到 Harbor" });
   expect(missing.calls.evaluate).toHaveLength(0);
-  await noDocker.close();
+  await noHarbor.close();
 
   // The read-file plugin is a Host entry here: the change touches a Host plugin, which the container cannot run.
   const host = await setup({ hostReadFile: true, evaluation: fakeEvaluation(PASSED).evaluation });

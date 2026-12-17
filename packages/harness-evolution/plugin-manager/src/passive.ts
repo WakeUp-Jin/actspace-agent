@@ -1,7 +1,7 @@
 import { pluginEditText } from "./texts.js";
 import { editTrigger, type EditRecord, type EffectiveTiming, type StoredReview } from "@actspace/harness-repo";
 import type {
-  EvaluationEnvironment, EvaluationNotRunReason, EvaluationOutcome, EvaluationReport, EvolutionEditDetail, EvolutionEditStatus, EvolutionEffectiveTiming,
+  EvaluationEnvironmentStatus, EvaluationNotRunReason, EvaluationOutcome, EvaluationReport, EvolutionEditDetail, EvolutionEditStatus, EvolutionEffectiveTiming,
 } from "@actspace/shared";
 
 // 被动修改（V2-01 §8）里不依赖修改流程状态的那部分：评估结果的文字、页面上的状态映射。
@@ -16,11 +16,10 @@ export function notEvaluated(reason: EvaluationNotRunReason, message: string, lo
   return { status: "not-evaluated", reason, message, ...(logPath ? { logPath } : {}) };
 }
 
-/** `checkEnvironment` 里必需而缺的项，合成一句话；都满足返回 `undefined`。 */
-export function environmentProblem(environment: EvaluationEnvironment): string | undefined {
-  if (environment.available) return undefined;
-  const missing = environment.checks.filter((check) => check.required && !check.ok).map((check) => `${check.id}${check.detail ? `（${check.detail}）` : ""}`);
-  return `评估环境缺：${missing.join("、") || "未知"}`;
+/** 只看 Python 和 Harbor，三种评估环境都要它们；选中的环境（Docker、云端连接和组件）由 `evaluate()` 自己检查并给出原因。都满足返回 `undefined`。 */
+export function environmentProblem(environment: EvaluationEnvironmentStatus): string | undefined {
+  if (environment.base.ok) return undefined;
+  return `评估环境缺：${environment.base.detail ?? "未知"}`;
 }
 
 /** 提交信息「验证」一栏里写评估的结果。 */

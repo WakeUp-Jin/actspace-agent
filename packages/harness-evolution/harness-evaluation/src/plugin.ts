@@ -5,7 +5,7 @@ import { LLM_SERVICE } from "@actspace/llm-service";
 import { REPLAY_JUDGE_TEXT } from "./replay-judge.js";
 import type { ReplayStorage } from "./replay-session.js";
 import { createHarnessEvaluation } from "./service.js";
-import { HARNESS_EVALUATION_SERVICE, MODEL_CONNECTION_PORT } from "./types.js";
+import { EVALUATION_CREDENTIALS_PORT, HARNESS_EVALUATION_SERVICE, MODEL_CONNECTION_PORT } from "./types.js";
 
 // 和 Agent factory 一样，只读取现有 Session Host 端口的数据目录。
 export const EVALUATION_HOST_VIEW = serviceView<{ readonly dataRoot: string }>(ACTSPACE_SERVICE_IDS.hostSession);
@@ -24,6 +24,7 @@ export function apply(ctx: CordisContext): void {
   ctx.effect?.(() => unregister, "harness.evaluation.texts");
   provideService(ctx, HARNESS_EVALUATION_SERVICE, createHarnessEvaluation({ dataRoot: host.dataRoot, lifetime: lifetime.signal,
     getSettings: () => getService(ctx, EVALUATION_EVOLUTION_VIEW)?.getSettings(),
+    credentials: () => getService(ctx, EVALUATION_CREDENTIALS_PORT),
     storage: getService(ctx, EVALUATION_STORAGE_VIEW), llm, getText: (id, variables) => texts.get(id, variables),
     getAgentModel: async agentId => (await getService(ctx, EVALUATION_ROSTER_VIEW)?.get(agentId))?.model,
     modelConnection: {

@@ -15,6 +15,8 @@ describe("Settings semantics", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "更新" }));
     expect(onSelect).toHaveBeenCalledWith("update");
+    fireEvent.click(screen.getByRole("button", { name: "自进化" }));
+    expect(onSelect).toHaveBeenCalledWith("evolution");
   });
 
   it("exposes the toggle as a switch whose checked state follows clicks", () => {

@@ -375,7 +375,10 @@ describe("service methods", () => {
   });
 
   it("forwards the environment check to harness.evaluation, and reports unavailable without it", async () => {
-    const environment = { available: true, checks: [{ id: "docker" as const, ok: true, required: true }] };
+    const environment = {
+      base: { ok: true }, local: { ok: true },
+      modal: { connected: false, component: "missing" as const }, daytona: { connected: false, component: "missing" as const },
+    };
     const evaluation = { checkEnvironment: vi.fn(async () => environment) } as unknown as HarnessEvaluationService;
     const withService = await setup({ evaluation: () => evaluation });
     await withService.service.open();
@@ -383,8 +386,83 @@ describe("service methods", () => {
     await withService.service.dispose();
     const without = await setup();
     await without.service.open();
-    expect(await without.service.checkEnvironment()).toEqual({ available: false, checks: [] });
+    expect(await without.service.checkEnvironment()).toEqual({
+      base: { ok: false, detail: "评估服务不可用" }, local: { ok: false },
+      modal: { connected: false, component: "missing" }, daytona: { connected: false, component: "missing" },
+    });
+    const unavailable = { ok: false, reason: "unavailable", message: "评估服务不可用。" };
+    expect(await without.service.installEvaluationComponent("modal")).toEqual(unavailable);
+    expect(await without.service.connectEvaluationProvider({ provider: "daytona", apiKey: "dtn_fake" })).toEqual(unavailable);
+    expect(await without.service.disconnectEvaluationProvider("modal")).toEqual(unavailable);
     await without.service.dispose();
+  });
+
+  describe("evaluation providers", () => {
+    const status = {
+      base: { ok: true }, local: { ok: true },
+      modal: { connected: true, label: "ak-1…abcd", component: "installed" as const }, daytona: { connected: false, component: "missing" as const },
+    };
+    const fakeEvaluation = (overrides: Record<string, unknown> = {}) => ({
+      installComponent: vi.fn(async () => ({ ok: true, status })),
+      connectProvider: vi.fn(async () => ({ ok: true, status })),
+      disconnectProvider: vi.fn(async () => ({ ok: true, status })),
+      ...overrides,
+    }) as unknown as HarnessEvaluationService & { installComponent: ReturnType<typeof vi.fn>; connectProvider: ReturnType<typeof vi.fn>; disconnectProvider: ReturnType<typeof vi.fn> };
+
+    it("forwards install to the evaluation service", async () => {
+      const evaluation = fakeEvaluation();
+      const { service } = await setup({ evaluation: () => evaluation });
+      await service.open();
+      expect(await service.installEvaluationComponent("daytona")).toEqual({ ok: true, status });
+      expect(evaluation.installComponent).toHaveBeenCalledWith("daytona");
+      await service.dispose();
+    });
+
+    it("selects the provider only when the connection is new", async () => {
+      const evaluation = fakeEvaluation({ connectProvider: vi.fn(async () => ({ ok: true, status, newlyConnected: true })) });
+      const { service } = await setup({ evaluation: () => evaluation });
+      await service.open();
+      const input = { provider: "modal" as const, tokenId: "ak-FAKE", tokenSecret: "as-FAKE" };
+      expect(await service.connectEvaluationProvider(input)).toEqual({ ok: true, status, newlyConnected: true });
+      expect(evaluation.connectProvider).toHaveBeenCalledWith(input);
+      expect((await service.getSettings()).evaluation.place).toBe("modal");
+      await service.dispose();
+
+      const again = fakeEvaluation();
+      const second = await setup({ evaluation: () => again });
+      await second.service.open();
+      await second.service.connectEvaluationProvider({ provider: "daytona", apiKey: "dtn_fake" });
+      expect((await second.service.getSettings()).evaluation.place).toBe("local");
+      await second.service.dispose();
+
+      const failed = fakeEvaluation({ connectProvider: vi.fn(async () => ({ ok: false, reason: "rejected", message: "Modal 没有接受这个 Token。" })) });
+      const third = await setup({ evaluation: () => failed });
+      await third.service.open();
+      expect(await third.service.connectEvaluationProvider(input)).toMatchObject({ ok: false, reason: "rejected" });
+      expect((await third.service.getSettings()).evaluation.place).toBe("local");
+      await third.service.dispose();
+    });
+
+    it("goes back to the local environment only when the selected provider is disconnected", async () => {
+      const evaluation = fakeEvaluation();
+      const { dataRoot, service } = await setup({ evaluation: () => evaluation });
+      await service.open();
+      await updateEvolutionSettings(dataRoot, { evaluation: { place: "modal" } });
+      await service.disconnectEvaluationProvider("daytona");
+      expect((await service.getSettings()).evaluation.place).toBe("modal");
+      expect(await service.disconnectEvaluationProvider("modal")).toEqual({ ok: true, status });
+      expect(evaluation.disconnectProvider).toHaveBeenLastCalledWith("modal");
+      expect((await service.getSettings()).evaluation.place).toBe("local");
+      await service.dispose();
+
+      const failed = fakeEvaluation({ disconnectProvider: vi.fn(async () => ({ ok: false, reason: "busy", message: "组件还在安装，稍后再试。" })) });
+      const second = await setup({ evaluation: () => failed });
+      await second.service.open();
+      await updateEvolutionSettings(second.dataRoot, { evaluation: { place: "modal" } });
+      expect(await second.service.disconnectEvaluationProvider("modal")).toMatchObject({ ok: false, reason: "busy" });
+      expect((await second.service.getSettings()).evaluation.place).toBe("modal");
+      await second.service.dispose();
+    });
   });
 
   it("reads and writes settings, rejecting a bad patch", async () => {

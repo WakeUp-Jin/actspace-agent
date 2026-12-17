@@ -250,6 +250,9 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "harnessEvolution.getSettings": bridge(read),
   "harnessEvolution.setSettings": bridge(config),
   "harnessEvolution.checkEnvironment": bridge(read),
+  "harnessEvolution.installEvaluationComponent": bridge(write),
+  "harnessEvolution.connectEvaluationProvider": bridge(write),
+  "harnessEvolution.disconnectEvaluationProvider": bridge(write),
 
   "agents.list": rpc<S.RosterListOptions, S.SpaceCallResult<Agents.HostAgentRecord[]>>(read),
   "agents.get": bridge(read, "agentId"),

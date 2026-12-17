@@ -11,8 +11,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleExclamationPoint, Minus, Plus, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleExclamationPoint, Minus, Plus, RotateCcw } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
+import { BackIconButton } from "../ui/BackIconButton";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
@@ -77,9 +78,7 @@ export function PageHeader({
     <header className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 items-center gap-3">
         {onBack ? (
-          <IconButton label={backLabel ? `返回${backLabel}` : "返回"} tooltip={backLabel ? `返回${backLabel}` : "返回"} tooltipSide="bottom" className="-ml-2 shrink-0" onClick={onBack}>
-            <ChevronLeft size={18} aria-hidden="true" />
-          </IconButton>
+          <BackIconButton backLabel={backLabel} onClick={onBack} />
         ) : null}
         {leading ? <span className="shrink-0 [&>*]:h-10 [&>*]:w-10">{leading}</span> : null}
         <div className="flex min-w-0 flex-col gap-1">
