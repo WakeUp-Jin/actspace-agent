@@ -82,6 +82,22 @@ describe("resource format", () => {
 });
 
 describe("ResourceUsageSection", () => {
+  it("reflects a float window closing elsewhere and saves the next change with the new revision", async () => {
+    let current = settingsSnapshot(true);
+    const updateV4 = vi.fn(async () => ({ ok: true as const, snapshot: { ...settingsSnapshot(true), revision: "revision-3" } }));
+    const handle = setupBridge({ "settings.getV4": async () => current, "settings.updateV4": updateV4 });
+    renderResources();
+    const toggle = await screen.findByRole("switch", { name: "显示悬浮窗" });
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+
+    current = { ...settingsSnapshot(false), revision: "revision-2" };
+    act(() => handle.emit("settingsChanged", { revision: "revision-2", changedNamespaces: ["general"] }));
+
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    await userEvent.click(toggle);
+    await waitFor(() => expect(updateV4).toHaveBeenCalledWith({ namespace: "general", patch: { performanceMonitoring: true }, expectedRevision: "revision-2" }));
+  });
+
   it("watches while open, renders pushed samples, and unwatches on unmount", async () => {
     const watch = vi.fn(async (active?: boolean) => ({ history: active ? [{ at: 0, cpuPercent: 10, rssKiB: 1024, mainThreadDelayMs: 5 }] : [], latest: null }));
     const handle = setupBridge({ "settings.getV4": vi.fn(async () => settingsSnapshot(false)), "resourceMonitor.watch": watch });

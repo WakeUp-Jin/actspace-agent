@@ -2,11 +2,19 @@
 
 ## 执行状态
 
-**Windows 10 已完成首轮真实桌面验收。** 通过 Computer Use 操作解压包，实测官方 DeepSeek 会话、文件、Space 和重启恢复。命令审批决定由程序模拟。以下区分各轮次、实际操作与未覆盖的功能。[总计划](../../exec-plans/active/20261214-windows-v020/README.md)和[执行过程](execution-process.md)覆盖本次夜间工作。只在 `codex/windows-compatibility-fix` 开发，基线为 `9a741a76`。尚无远端 PR 和三端 CI 结果。
+**Windows 10 已完成多轮真实桌面和独立成品验收。** 仅在 `codex/windows-compatibility-fix` 本地提交，不推送、创建 PR 或发布。基线为 `9a741a76`。通过 Computer Use 操作解压包，首轮实测官方 DeepSeek 会话、文件、Space 和重启恢复，后续使用隔离配置与合成服务补测。命令审批决定由程序模拟。以下区分各轮次、实际操作与未覆盖的功能。[总计划](../../exec-plans/active/20261214-windows-v020/README.md)和[执行过程](execution-process.md)覆盖本次工作。远端三端 CI 仍未运行。
+
+### 12 月 17 日独立成品与设置同步复验
+
+- 固定 `834f38c7`，从独立源码目录按正式入口构建完整 Windows ZIP，包含同一源码的 Linux x64 与 arm64 评测 CLI。x64 在离线 Linux 虚拟机构建并验证，arm64 另经 QEMU 执行实际 CLI 的持久化与恢复。包未签名，仅供本地验收。
+- Windows 发布原生验证 17/17 通过。Windows PowerShell 5.1 解压后，29,825 个文件逐一核对 SHA-256 与归档相同，全量 CRC 通过。浏览器组件、Python、PowerShell 沙箱、ripgrep 和两个 Linux 包均在包内，归档未发现不安全路径、冲突或敏感配置。
+- 追加的双客户端编辑重发、附件、13 次并发启动与重开检查通过。持续负载 1,214 秒完成 240 个任务、4 次 Host 重启、12 次重连及 1,200 次内容核对，无错误。此结果与此前四小时、八小时的稳定性试验分别记录，不合并计数。
+- 实际桌面操作确认修改首轮后旧的后续轮次被替换，重启只恢复修改后的两轮。中文 Markdown 保存后重开与磁盘一致。关闭资源监控悬浮窗时发现设置页开关未同步，磁盘配置已经正确关闭，主窗继续正常工作。
+- 对该缺陷先补失败回归，再让设置页订阅现有设置通知，同时保护读取顺序、回调更新和卸载清理。两份定向测试共 17 项通过。全仓回归与修复后独立成品复验继续执行，`834f38c7` 成品保留为对照。
 
 ### 12 月 15 日第六轮服务器连接依赖
 
-当前本地测试包为 `WIN10-NATIVE8-TEST`。修复「走 SSH」在 Windows 的系统客户端启动问题，保留直连逻辑。已验证 Windows OpenSSH 能加载独立配置并连接本机临时端口。远端身份验证、实际配对和重连待独立实例实测，详见[Windows 功能验收表](windows-acceptance.md)。
+当时的本地测试包为 `WIN10-NATIVE8-TEST`。修复「走 SSH」在 Windows 的系统客户端启动问题，保留直连逻辑。已验证 Windows OpenSSH 能加载独立配置并连接本机临时端口。远端身份验证、实际配对和重连待独立实例实测，详见[Windows 功能验收表](windows-acceptance.md)。
 
 ### 12 月 15 日第五轮 Windows 日常使用复验
 

@@ -158,6 +158,7 @@
 - 悬浮窗开关沿用 `general.performanceMonitoring: boolean`，默认关闭；语义从「显示性能面板」改为「显示悬浮窗」。不新增迁移。
 - 悬浮窗位置和展开状态是本机窗口状态，不进设置文件，存在桌面端目录（Electron `userData`）的 `resource-monitor-window.json` 里，不在主目录（与设置文件分开，避免拖一下窗口就改设置 revision）。
 - 主进程订阅设置变化：开关变了就开 / 关悬浮窗；悬浮窗上点 `×` 由主进程写回设置。
+- 设置页接收同一设置变更通知。悬浮窗通过 `×` 或 Windows Alt+F4 关闭后，已打开的「显示悬浮窗」开关同步关闭，再次开启使用最新 revision。
 
 ## 7. 不做
 
