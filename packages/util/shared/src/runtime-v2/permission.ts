@@ -179,7 +179,7 @@ export type PluginEditReview = {
 };
 
 /** A file diff longer than `fileLines` is cut; a review larger than `requestBytes` (UTF-8 JSON) is cut from the largest file down. */
-export const PLUGIN_EDIT_REVIEW_LIMITS = { fileLines: 2000, requestBytes: 400 * 1024, reasonChars: 300, evidenceItems: 20, evidenceChars: 400 } as const;
+export const PLUGIN_EDIT_REVIEW_LIMITS = { fileLines: 2000, requestBytes: 400 * 1024, titleChars: 40, reasonChars: 300, evidenceItems: 20, evidenceChars: 400 } as const;
 
 /** Applies `PLUGIN_EDIT_REVIEW_LIMITS`, marking every cut file `truncated`. A passive edit's reason and evidence are cut to their limits too (no marker), so the result always passes `pluginEditReviewProblem`. */
 export function truncatePluginEditReview(input: PluginEditReview): PluginEditReview {

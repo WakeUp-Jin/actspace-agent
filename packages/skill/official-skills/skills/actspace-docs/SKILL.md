@@ -30,7 +30,7 @@ ActSpace 的后端由插件组成。Agent 可以像开发者一样新增、修�
 | `harness_inspect` | 查询现在运行成什么样：插件树、路径、进行中的修改、历史，以及发给模型的文本条目和常驻用量（`query: "context"`） | 不需要，只读 |
 | `plugin_edit_start` | 登记改动，返回仓库、分支名、worktree 路径和 Agent 目录 | 不需要 |
 | `plugin_edit_copy` | 把内置插件或公共插件包复制到已建好的 worktree | 不需要 |
-| `plugin_edit_submit` | 为分支上已提交的改动申请上线 | 用户批准后才能上线 |
+| `plugin_edit_submit` | 为分支上已提交的改动申请上线。`summary` 是标题，只写改了什么，最长 40 个字符。问题和原因写进 `reason` | 用户批准后才能上线 |
 | `plugin_edit_discard` | 放弃改动，写明原因并归档 | 不需要 |
 
 怎么开始见 `references/workflow.md`。

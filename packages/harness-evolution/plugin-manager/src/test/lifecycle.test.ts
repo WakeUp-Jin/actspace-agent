@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { HostReadableFiles, HostWritableRoots, type ToolExecutionContext, type ToolRuntime } from "@actspace/tool-runtime";
+import { HostReadableFiles, HostWritableRoots, materializeToolArguments, type ToolExecutionContext, type ToolRuntime } from "@actspace/tool-runtime";
 import type { SubmitResult } from "@actspace/harness-repo";
 import { apply, type PluginEditsPort } from "../plugin.js";
 import { PluginEditRoots } from "../roots.js";
@@ -112,6 +112,23 @@ describe("plugin edit tools", () => {
       ["discard", { name: "weather", reason: "不要了" }],
     ]);
     expect(calls.every((call) => (call.context as ToolExecutionContext).sessionId === "session-1")).toBe(true);
+  });
+
+  it("accepts a 40-character title and rejects 41 before submitting to the Host", async () => {
+    const { port, calls } = fakePort();
+    const m = mount(port);
+    const { inputSchema } = m.registered.find(item => item.definition.name === "plugin_edit_submit")!.definition;
+    expect(inputSchema).toMatchObject({ properties: { summary: { description: expect.stringMatching(/标题，只写改了什么.*40/) } } });
+    const submit = (summary: string) => m.call("plugin_edit_submit", materializeToolArguments(inputSchema, { name: "weather", summary }));
+    const title = "改".repeat(40);
+    expect(await submit(title)).toMatchObject({ status: "completed" });
+    for (const summary of [title + "动", "改".repeat(39) + "🌦"]) {
+      const result = await submit(summary);
+      expect(result).toMatchObject({ status: "failed", failure: { code: "INVALID_INPUT" } });
+      expect(result.modelOutput[0].text).toMatch(/summary.*40.*41.*标题只写改了什么/);
+    }
+    expect(calls.map(call => call.input)).toEqual([{ name: "weather", summary: title }]);
+    await m.dispose();
   });
 
   it("rejects bad input of each tool before reaching the Host", async () => {

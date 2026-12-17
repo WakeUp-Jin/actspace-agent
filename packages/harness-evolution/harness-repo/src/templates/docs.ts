@@ -24,7 +24,7 @@ git worktree add -b "edit/<key>" "<worktree>" main
 
 每次改插件后，先提交，再在 worktree 根目录运行 \`./scripts/check.sh\`。配置和文本只检查已提交的内容。修正后先提交，再检查。把验证结果记进计划并提交。
 
-确认 \`git status --short\` 没有输出，再用 \`plugin_edit_submit\` 申请上线，写清改动摘要。Harness 工程师还要给出理由和依据。保留分支和 worktree，等评估和用户批准，不要自己合并到 \`main\`。
+确认 \`git status --short\` 没有输出，再用 \`plugin_edit_submit\` 申请上线。\`summary\` 是标题，只写改了什么，最长 40 个字符。问题和原因写进 \`reason\`。Harness 工程师还要在 \`evidence\` 里列出依据。保留分支和 worktree，等评估和用户批准，不要自己合并到 \`main\`。
 
 申请只包含当时的提交。之后又改了，要重新提交、检查和申请。收到「需要更新」时，在自己的 worktree 运行 \`git merge main\`，解决冲突并完成合并，再跑检查、重新申请。
 

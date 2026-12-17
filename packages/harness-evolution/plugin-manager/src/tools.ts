@@ -65,9 +65,10 @@ export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string
       type: "object",
       properties: {
         name: NAME,
-        summary: { type: "string", minLength: 1, description: "一句话说明改了什么，写进提交信息。" },
+        // Check length in parseSubmitInput so the model gets the actual count and can shorten the title.
+        summary: { type: "string", minLength: 1, description: `标题，只写改了什么，最长 ${PLUGIN_EDIT_REVIEW_LIMITS.titleChars} 个字符。合并时写进提交信息的首行。` },
         replay: { type: "array", maxItems: 3, items: { type: "string", minLength: 1 }, description: "被动修改可选：这次修改想解决的问题是在哪几个会话里发现的，填会话 id，最多 3 个。Host 会把这些会话的第一条消息在当前版本和候选版本上各跑一遍，比较问题还在不在。主动修改忽略这一项。" },
-        reason: { type: "string", minLength: 1, maxLength: PLUGIN_EDIT_REVIEW_LIMITS.reasonChars, description: "被动修改必填：一句话说明为什么要改这里，显示在待审核列表的标题下面。" },
+        reason: { type: "string", minLength: 1, maxLength: PLUGIN_EDIT_REVIEW_LIMITS.reasonChars, description: "被动修改必填。用一句话写清问题和修改原因。" },
         evidence: {
           type: "array", maxItems: PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems,
           items: {
@@ -124,12 +125,14 @@ export function parseCopyInput(args: Args): PluginEditCopyInput {
 }
 
 export function parseSubmitInput(args: Args): PluginEditSubmitInput {
+  const summary = requiredString(args, "summary");
+  if (summary.length > PLUGIN_EDIT_REVIEW_LIMITS.titleChars) throw new ToolInputError(`summary 最长 ${PLUGIN_EDIT_REVIEW_LIMITS.titleChars} 个字符，现在写了 ${summary.length} 个。标题只写改了什么。`);
   const reason = optionalString(args, "reason");
   if (reason !== undefined && reason.length > PLUGIN_EDIT_REVIEW_LIMITS.reasonChars) throw new ToolInputError(`reason 最长 ${PLUGIN_EDIT_REVIEW_LIMITS.reasonChars} 个字符。`);
   const evidence = parseEvidence(args.evidence);
   const replay = args.replay;
   if (replay !== undefined && (!Array.isArray(replay) || replay.length > 3 || replay.some(id => typeof id !== "string" || !id.trim()))) throw new ToolInputError(Array.isArray(replay) && replay.length > 3 ? `replay 最多 3 个会话 id，现在写了 ${replay.length} 个。` : "replay 要写成会话 id 的列表，每一项是非空字符串，最多 3 个。");
-  return { name: editName(args), summary: requiredString(args, "summary"), ...(reason !== undefined ? { reason } : {}), ...(evidence ? { evidence } : {}), ...(replay !== undefined ? { replay: replay as string[] } : {}) };
+  return { name: editName(args), summary, ...(reason !== undefined ? { reason } : {}), ...(evidence ? { evidence } : {}), ...(replay !== undefined ? { replay: replay as string[] } : {}) };
 }
 
 function parseEvidence(value: unknown): PluginEditEvidence[] | undefined {

@@ -84,6 +84,7 @@ describe("harness engineer prompt", () => {
       "plugin_edit_submit", "reason", "evidence", "sessionId", "model", "replay",
       "评估变差", "需要更新", "plugin_edit_discard", "不出评估题",
     ]) expect(HARNESS_ENGINEER_PROMPT).toContain(phrase);
+    expect(HARNESS_ENGINEER_PROMPT).toContain("`summary` 是标题，只写改了什么，不超过 40 个字。问题和原因写进 `reason`。");
     expect(HARNESS_ENGINEER_PROMPT).not.toMatch(/已过期|\{\{[^{}\s]+\}\}/);
   });
 
