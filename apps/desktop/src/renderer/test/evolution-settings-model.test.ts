@@ -1,13 +1,37 @@
 import { describe, expect, it } from "vitest";
 import type { EvaluationEnvironmentStatus, EvaluationProviderStatus } from "@actspace/shared";
-import { cardAction, cardFoot, connectInput, connectProblem, connectReady, parseDataset } from "../components/settings/evolution/evolution-settings-model";
+import { cardAction, cardFoot, connectInput, connectProblem, connectReady, harborRow, parseDataset, proxyProblem } from "../components/settings/evolution/evolution-settings-model";
 
-const none: EvaluationProviderStatus = { connected: false, component: "missing" };
-const ready: EvaluationProviderStatus = { connected: true, label: "ak-F…0000", component: "installed" };
+const none: EvaluationProviderStatus = { connected: false };
+const ready: EvaluationProviderStatus = { connected: true, label: "ak-F…0000" };
 
 function status(overrides: Partial<EvaluationEnvironmentStatus> = {}): EvaluationEnvironmentStatus {
-  return { base: { ok: true }, local: { ok: true }, modal: none, daytona: none, ...overrides };
+  return { harbor: { state: "installed", version: "0.20.0" }, local: { ok: true }, modal: none, daytona: none, ...overrides };
 }
+
+describe("harborRow", () => {
+  it("七种状态各是什么", () => {
+    expect(harborRow(undefined)).toEqual({ text: "正在检查…", tone: "muted", busy: false });
+    expect(harborRow({ state: "missing" })).toEqual({ action: "install", busy: false });
+    expect(harborRow({ state: "installing" })).toEqual({ busy: true });
+    expect(harborRow({ state: "installed", version: "0.20.0" })).toEqual({ text: "已安装 0.20.0", tone: "muted", busy: false });
+    expect(harborRow({ state: "outdated" })).toEqual({ action: "update", busy: false });
+    expect(harborRow({ state: "failed", error: "boom" })).toEqual({ action: "reinstall", busy: false, error: "boom" });
+    expect(harborRow({ state: "failed" })).toEqual({ action: "reinstall", busy: false });
+    expect(harborRow({ state: "unavailable" })).toEqual({ text: "不可用", tone: "faint", busy: false });
+  });
+});
+
+describe("proxyProblem", () => {
+  it("留空没有问题；http(s) 开头（不分大小写）没有问题；其它给出一句话", () => {
+    expect(proxyProblem("")).toBeUndefined();
+    expect(proxyProblem("   ")).toBeUndefined();
+    expect(proxyProblem("http://127.0.0.1:7890")).toBeUndefined();
+    expect(proxyProblem("  HTTPS://proxy.local  ")).toBeUndefined();
+    expect(proxyProblem("ftp://x")).toBe("代理地址要以 http:// 或 https:// 开头。");
+    expect(proxyProblem("127.0.0.1:7890")).toBe("代理地址要以 http:// 或 https:// 开头。");
+  });
+});
 
 describe("cardFoot", () => {
   it("本机 Docker：还没拿到状态、已就绪、没运行", () => {
@@ -17,25 +41,27 @@ describe("cardFoot", () => {
     expect(cardFoot("local", status({ local: { ok: false, detail: "没有安装 Docker" } }))).toMatchObject({ text: "没有安装 Docker", action: "recheck" });
   });
 
-  it("云端：没连接是「连接」，连好是遮盖过的 Key 加管理，组件不可用是红字", () => {
-    expect(cardFoot("modal", null)).toEqual({ kind: "connect" });
-    expect(cardFoot("modal", status())).toEqual({ kind: "connect" });
+  it("云端：没连接是「连接」（Harbor 没装好时不可用），连好是遮盖过的 Key 加管理", () => {
+    expect(cardFoot("modal", null)).toEqual({ kind: "connect", disabled: true });
+    expect(cardFoot("modal", status())).toEqual({ kind: "connect", disabled: false });
+    for (const state of ["missing", "installing", "outdated", "failed", "unavailable"] as const) {
+      expect(cardFoot("daytona", status({ harbor: { state } }))).toEqual({ kind: "connect", disabled: true });
+    }
     expect(cardFoot("modal", status({ modal: ready }))).toEqual({ kind: "text", text: "ak-F…0000", tone: "muted", mono: true, action: "manage" });
-    expect(cardFoot("daytona", status({ daytona: { connected: true, label: "dtn_…0000", component: "missing" } }))).toEqual({ kind: "text", text: "缺少 Daytona 组件", tone: "danger", action: "manage" });
-    expect(cardFoot("modal", status({ modal: { connected: true, label: "ak-F…0000", component: "failed", componentError: "x" } }))).toMatchObject({ text: "缺少 Modal 组件", tone: "danger" });
-    expect(cardFoot("modal", status({ modal: { connected: false, component: "installing" } }))).toEqual({ kind: "connect" });
+    expect(cardFoot("modal", status({ harbor: { state: "missing" }, modal: ready }))).toMatchObject({ action: "manage" });
   });
 });
 
 describe("cardAction", () => {
-  it("本机直接选中；云端连好且组件可用才选中，其它打开连接弹窗", () => {
+  it("本机和已连接的云端选中；没连接的云端 Harbor 装好才打开弹窗，否则不响应", () => {
     expect(cardAction("local", null)).toBe("select");
     expect(cardAction("local", status({ local: { ok: false, detail: "Docker 没有运行" } }))).toBe("select");
     expect(cardAction("modal", status())).toBe("open-dialog");
-    expect(cardAction("modal", null)).toBe("open-dialog");
+    expect(cardAction("modal", null)).toBe("none");
+    expect(cardAction("modal", status({ harbor: { state: "missing" } }))).toBe("none");
+    expect(cardAction("daytona", status({ harbor: { state: "installing" } }))).toBe("none");
     expect(cardAction("modal", status({ modal: ready }))).toBe("select");
-    expect(cardAction("daytona", status({ daytona: { connected: true, label: "x", component: "failed" } }))).toBe("open-dialog");
-    expect(cardAction("daytona", status({ daytona: { connected: true, label: "x", component: "installing" } }))).toBe("open-dialog");
+    expect(cardAction("daytona", status({ harbor: { state: "failed" }, daytona: { connected: true, label: "x" } }))).toBe("select");
   });
 });
 

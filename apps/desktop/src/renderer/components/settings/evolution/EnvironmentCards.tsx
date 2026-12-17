@@ -16,7 +16,7 @@ const inside = (handler: (event: MouseEvent<HTMLElement>) => void) => (event: Mo
 
 /**
  * 评估环境：三张卡片单选（本机 Docker、Modal、Daytona）。
- * 点卡片做什么由 `cardAction` 定：能选就选，否则打开连接弹窗；方向键只在三张之间移动焦点，Enter 或空格才触发那张卡片的动作。
+ * 点卡片做什么由 `cardAction` 定：能选就选，没连接的云端在 Harbor 装好后打开连接弹窗，没装好时不响应；方向键只在三张之间移动焦点，Enter 或空格才触发那张卡片的动作。
  */
 export function EnvironmentCards({
   place,
@@ -34,9 +34,10 @@ export function EnvironmentCards({
   const cards = useRef(new Map<EvaluationPlace, HTMLElement>());
 
   const activate = (target: EvaluationPlace, trigger: HTMLElement) => {
-    if (cardAction(target, status) === "select") {
+    const action = cardAction(target, status);
+    if (action === "select") {
       if (target !== place) onSelect(target);
-    } else if (target !== "local") {
+    } else if (action === "open-dialog" && target !== "local") {
       onOpenDialog(target, trigger);
     }
   };
@@ -81,7 +82,7 @@ export function EnvironmentCards({
             <span className="col-span-2 col-start-1 row-start-2 mt-3 text-act-sm font-medium leading-snug text-text-main max-[600px]:col-span-1 max-[600px]:col-start-2 max-[600px]:row-start-1 max-[600px]:mt-0">{name}</span>
             <span className="col-span-2 col-start-1 row-start-3 mt-1 flex min-h-7 items-center justify-between gap-2 max-[600px]:col-span-1 max-[600px]:col-start-3 max-[600px]:row-start-1 max-[600px]:mt-0">
               {foot.kind === "connect" ? (
-                <Button variant="secondary" aria-label={`连接 ${name}`} onClick={inside((event) => onOpenDialog(id as "modal" | "daytona", event.currentTarget))}>连接</Button>
+                <Button variant="secondary" aria-label={`连接 ${name}`} disabled={foot.disabled} onClick={inside((event) => onOpenDialog(id as "modal" | "daytona", event.currentTarget))}>连接</Button>
               ) : (
                 <>
                   <span className={`min-w-0 truncate text-act-xs ${foot.tone === "danger" ? "text-on-danger" : "text-text-muted"} ${foot.mono ? "font-mono" : ""}`}>{foot.text}</span>

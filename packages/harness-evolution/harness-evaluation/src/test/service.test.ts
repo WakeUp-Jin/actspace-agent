@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { editKey, writeEvolutionSettings } from "@actspace/harness-repo";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, type EvaluationCredentials, type EvaluationCredentialsPort, type HarnessEvaluationRequest } from "@actspace/shared";
 import { createHarnessEvaluation } from "../service.js";
+import { installFakeHarbor } from "./harbor-fixture.js";
 import { compareResults, type VersionResults } from "../results.js";
 
 const roots: string[] = [];
@@ -28,13 +29,6 @@ async function fixture(mode = "passed", timeoutMs?: number) {
   const bin = join(root, "bin"); await mkdir(bin);
   await writeEvolutionSettings(root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, trialsPerTask: 1 } });
   await writeFile(join(bin, "docker"), '#!/bin/sh\necho 29.3.1\n');
-  await writeFile(join(bin, "python3"), `#!/bin/sh
-if [ "$1" = "-c" ]; then
-  case "$3" in *_HAS_MODAL*) test "$FIXTURE_MODE" != no-modal;; *_HAS_DAYTONA*) test "$FIXTURE_MODE" != no-daytona;; *) exit 1;; esac
-  exit $?
-fi
-echo 'Python ${mode === "old-python" ? "3.11.9" : "3.13.0"}'
-`);
   const harbor = `#!${process.execPath}
 const fs = require('node:fs'); const path = require('node:path');
 if (process.argv.includes('--version')) { console.log('harbor 0.20.0'); process.exit(0); }
@@ -96,8 +90,9 @@ if (invalid === 'relocation') {
 }
 fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({finished_at:'done',n_total_trials:count,stats:{n_completed_trials:count,n_errored_trials:0,n_pending_trials:0,n_running_trials:0,n_cancelled_trials:0}}));
 `;
-  await writeFile(join(bin, "harbor"), harbor);
-  for (const command of ["docker", "python3", "harbor"]) await chmod(join(bin, command), 0o755);
+  // 应用自己装的 Harbor；mode 为 no-harbor 时模拟没装。
+  if (mode !== "no-harbor") await installFakeHarbor(root, { harbor });
+  await chmod(join(bin, "docker"), 0o755);
   const adapter = join(root, "actspace_agent.py"); await writeFile(adapter, "# fixture\n");
   const calls = join(root, "calls.jsonl");
   const env: NodeJS.ProcessEnv = { HOME: root, PATH: bin, FIXTURE_MODE: mode, FIXTURE_CALLS: calls };
@@ -389,8 +384,13 @@ describe("Harbor 评估", () => {
     await expect(promise).rejects.toMatchObject({ name: "AbortError" });
   });
   it("检查缺失环境、无模型和 Host 修改，不启动 Harbor", async () => {
-    const f = await fixture("old-python");
-    expect(await f.service.checkEnvironment()).toMatchObject({ base: { ok: false, detail: "没有找到 Python 3.12 以上" }, modal: { component: "missing" } });
+    const f = await fixture("no-harbor");
+    f.env.ACTSPACE_UV_PATH = join(f.root, "no-uv");
+    expect(await f.service.checkEnvironment()).toMatchObject({ harbor: { state: "unavailable" }, local: { ok: true } });
+    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment", message: "没有安装 Harbor" });
+    f.env.ACTSPACE_UV_PATH = join(f.root, "uv");
+    await writeFile(join(f.root, "uv"), "#!/bin/sh\n");
+    expect(await f.service.checkEnvironment()).toMatchObject({ harbor: { state: "missing" } });
     expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment" });
     expect(await f.service.evaluate({ ...request, hostPlugins: ["host-plugin"] })).toMatchObject({ status: "unsupported" });
     const good = await fixture();
@@ -441,17 +441,17 @@ describe("Harbor 评估", () => {
     expect(envs).toEqual([{ daytona: "dtn_fake_000000000" }]);
     expect(JSON.stringify(result)).not.toContain("dtn_fake_");
   });
-  it("评估组件正在安装时不评估", async () => {
-    const f = await fixture();
+  it("Harbor 正在安装时不评估", async () => {
+    const f = await fixture("no-harbor");
     await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
-    await writeFile(join(f.root, "bin/uv"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "uv 0.9.0"; exit 0; fi\nsleep 30\n');
-    await chmod(join(f.root, "bin/uv"), 0o755);
-    await writeFile(join(f.root, "bin/python3"), '#!/bin/sh\nif [ "$1" = "-c" ]; then exit 1; fi\necho "Python 3.13.0"\n');
+    await writeFile(join(f.root, "uv"), "#!/bin/sh\nsleep 30\n");
+    await chmod(join(f.root, "uv"), 0o755);
+    f.env.ACTSPACE_UV_PATH = join(f.root, "uv");
     const lifetime = new AbortController();
     const service = createHarnessEvaluation({ dataRoot: f.root, env: f.env, resources: f.resources, modelConnection: { resolveDefaultModel: async () => model }, credentials: () => f.port, lifetime: lifetime.signal });
     try {
-      expect(await service.installComponent("modal")).toMatchObject({ ok: true, status: { modal: { component: "installing" } } });
-      expect(await service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment", message: "评估组件正在安装，装完后再试" });
+      expect(await service.installHarbor({})).toMatchObject({ ok: true, status: { harbor: { state: "installing" } } });
+      expect(await service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment", message: "Harbor 正在安装，装完后再试" });
     } finally { lifetime.abort(); }
   });
   it.each(["passed", "fail", "cli-proxy", "cancel", "timeout"])("云端 %s 结束后递归检查所有产物中的两项登录值", async mode => {
@@ -486,19 +486,22 @@ describe("Harbor 评估", () => {
     }
     await expectNoSecrets(join(f.root, "harness/evolution"), markers);
   }, 10000);
-  it("Harbor 缺云端组件或只有 arm64 包时说明缺项，~/.modal.toml 不算连接", async () => {
-    const f = await fixture("no-modal");
+  it("云端没装 Harbor 或只有 arm64 包时说明缺项，~/.modal.toml 不算连接", async () => {
+    const f = await fixture("no-harbor");
     await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
     await writeFile(join(f.root, ".modal.toml"), "");
     f.store.value = { modal: { tokenId: "ak-FAKE-0000000000", tokenSecret: "as-FAKE" } };
     await mkdir(join(f.root, "linux-arm64"));
     await writeFile(join(f.root, "linux-arm64/actspace-agent.tar.gz"), "fixture");
+    f.env.ACTSPACE_UV_PATH = join(f.root, "no-uv");
     const status = await f.service.checkEnvironment();
-    expect(status.modal).toMatchObject({ connected: true, component: "missing" });
-    expect(status.daytona).toMatchObject({ connected: false, component: "installed" });
-    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("缺少 Modal 组件") });
-    f.env.FIXTURE_MODE = "passed";
-    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("linux-x64") });
+    expect(status.harbor).toEqual({ state: "unavailable" });
+    expect(status.modal).toMatchObject({ connected: true });
+    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("没有安装 Harbor") });
+    const installed = await fixture();
+    await writeEvolutionSettings(installed.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
+    installed.store.value = { modal: { tokenId: "ak-FAKE-0000000000", tokenSecret: "as-FAKE" } };
+    expect(await installed.service.evaluate(request)).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("linux-x64") });
   });
 });
 

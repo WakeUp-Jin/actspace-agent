@@ -53,6 +53,8 @@ pnpm install
 pnpm dev:log
 ```
 
+开发版要在「设置 → 自进化」里安装 Harbor，先跑一次 `pnpm evaluation:fetch-uv`，把钉版本的 uv 放到 `dist/evaluation/uv/`；发布包自带 uv，不用这一步。
+
 Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，由 Electron main 写入权限为 `0600` 的 `~/.actspace/secrets.json`。`pnpm dev` 默认用单独的 `~/.actspace-dev/`，第一次从正式主目录复制设置和密钥。Desktop 不读取仓库 `.env` 中的 provider key。
 
 CLI 通过当前 shell 的显式环境变量读取 provider 配置。先在本机安全地设置 `DEEPSEEK_API_KEY`，再运行：

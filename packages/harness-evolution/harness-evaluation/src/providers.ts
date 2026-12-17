@@ -1,5 +1,4 @@
 import type { EvaluationCloudProvider, EvaluationCredentials, EvaluationPlace } from "@actspace/shared";
-import { EVALUATION_CLOUD_PROVIDERS } from "@actspace/shared";
 
 /** 验证 Modal Token：退出码 0 通过，3 对方不认，其它算连不上。只打印异常类名，不打印 Key。 */
 const MODAL_VERIFY = `import asyncio, os, sys
@@ -32,12 +31,6 @@ except Exception as e:
 type ProviderInfo = {
   readonly name: string;
   readonly credential: string;
-  /** Harbor 的附加包名。 */
-  readonly extra: string;
-  /** 安装时要带的附加依赖。 */
-  readonly requirements: readonly string[];
-  /** 在 Harbor 的 Python 环境里检查这家的组件能不能导入。 */
-  readonly probe: string;
   /** 在 Harbor 的 Python 环境里验证登录信息。 */
   readonly verify: string;
 };
@@ -46,18 +39,11 @@ export const PROVIDERS = {
   modal: {
     name: "Modal",
     credential: "Token",
-    extra: "modal",
-    requirements: ["modal[api-proxy-support]"],
-    probe: "from harbor.environments.modal import _HAS_MODAL as ok\nraise SystemExit(not ok)",
     verify: MODAL_VERIFY,
   },
   daytona: {
     name: "Daytona",
     credential: "API Key",
-    extra: "daytona",
-    // Harbor 0.20.0 和 Daytona SDK 2.x 不兼容，必须限制在 2.0 以下。
-    requirements: ["daytona<2"],
-    probe: "from harbor.environments.daytona.environment import _HAS_DAYTONA as ok\nraise SystemExit(not ok)",
     verify: DAYTONA_VERIFY,
   },
 } as const satisfies Record<EvaluationCloudProvider, ProviderInfo>;
@@ -84,29 +70,4 @@ export function providerEnv(place: EvaluationPlace, credentials: EvaluationCrede
     return { env: { DAYTONA_API_KEY: apiKey, ...(apiUrl ? { DAYTONA_API_URL: apiUrl } : {}) }, secrets: [apiKey] };
   }
   return { env: {}, secrets: [] };
-}
-
-// uv tool 安装的 harbor 通常有独立的 Python 环境。用入口脚本指定的解释器执行传进来的代码。
-const LAUNCHER = `
-import os, shutil, sys
-with open(shutil.which("harbor"), "rb") as entry:
-    interpreter = entry.readline(512).decode(errors="ignore").strip().removeprefix("#!")
-if not os.path.basename(interpreter).startswith("python"):
-    interpreter = sys.executable
-os.execv(interpreter, [interpreter, "-P", "-c", sys.argv[1]])
-`;
-
-/** 传给 `python3` 的参数：在 Harbor 自己的 Python 环境里执行 `code`。代码经参数传入，不拼字符串。 */
-export function harborPython(code: string): string[] {
-  return ["-c", LAUNCHER, code];
-}
-
-/** `uv tool install` 的参数。每次都整个重装，所以要留下的组件必须全部写上；按固定顺序去重。 */
-export function installArguments(version: string, providers: readonly EvaluationCloudProvider[]): string[] {
-  const chosen = EVALUATION_CLOUD_PROVIDERS.filter(provider => providers.includes(provider));
-  const extras = chosen.map(provider => PROVIDERS[provider].extra).join(",");
-  return [
-    "tool", "install", "--force", `harbor[${extras}]==${version}`,
-    ...chosen.flatMap(provider => PROVIDERS[provider].requirements.flatMap(requirement => ["--with", requirement])),
-  ];
 }

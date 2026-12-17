@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluationOutcomeProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evaluationReplayProblem, maskCredential } from "../harness-evaluation";
+import { evaluationHarborInstallProblem, evaluationOutcomeProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evaluationReplayProblem, maskCredential } from "../harness-evaluation";
 
 describe("evaluationOutcomeProblem", () => {
   it("names a missing or wrong status", () => {
@@ -77,5 +77,27 @@ describe("evaluationProviderProblem", () => {
     expect(evaluationProviderProblem({ provider: "modal", extra: 1 })).toContain("extra");
     expect(evaluationProviderProblem({})).toContain("provider");
     for (const input of [undefined, "modal", []]) expect(evaluationProviderProblem(input)).toContain("object");
+  });
+});
+
+describe("evaluationHarborInstallProblem", () => {
+  it("accepts an empty object and an http(s) proxy, blank counts as not given", () => {
+    expect(evaluationHarborInstallProblem({})).toBeUndefined();
+    expect(evaluationHarborInstallProblem({ proxyUrl: undefined })).toBeUndefined();
+    expect(evaluationHarborInstallProblem({ proxyUrl: "" })).toBeUndefined();
+    expect(evaluationHarborInstallProblem({ proxyUrl: "   " })).toBeUndefined();
+    expect(evaluationHarborInstallProblem({ proxyUrl: "HTTP://a" })).toBeUndefined();
+    expect(evaluationHarborInstallProblem({ proxyUrl: " https://127.0.0.1:7897 " })).toBeUndefined();
+    expect(evaluationHarborInstallProblem({ proxyUrl: `http://${"a".repeat(4089)}` })).toBeUndefined();
+  });
+
+  it("names the bad shape", () => {
+    expect(evaluationHarborInstallProblem({ proxyUrl: "ftp://x" })).toContain("proxyUrl");
+    expect(evaluationHarborInstallProblem({ proxyUrl: "socks5://127.0.0.1:7897" })).toContain("proxyUrl");
+    expect(evaluationHarborInstallProblem({ proxyUrl: 1 })).toContain("proxyUrl");
+    expect(evaluationHarborInstallProblem({ proxyUrl: `http://${"a".repeat(4090)}` })).toContain("too long");
+    expect(evaluationHarborInstallProblem({ proxyUrl: "http://a", extra: 1 })).toContain("extra");
+    expect(evaluationHarborInstallProblem({ provider: "modal" })).toContain("provider");
+    for (const input of [undefined, null, "http://a", 1, []]) expect(evaluationHarborInstallProblem(input)).toContain("object");
   });
 });

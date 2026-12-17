@@ -1,6 +1,6 @@
 # Harness evaluation
 
-用 Harbor 对比当前 Harness 与候选。提供 `harness.evaluation`：`evaluate(request, signal)`、`checkEnvironment()`（返回本机 Docker、Modal、Daytona 三种环境的状态）、`installComponent(provider)`（后台安装这一家的 Harbor 组件，立刻返回）、`connectProvider(input)`（验证并保存登录信息）、`disconnectProvider(provider)`、`adoptBaseline({ editName, version })`。请求、结果与模型连接类型复用 `@actspace/shared`，设置由 `@actspace/harness-repo` 读取。
+用 Harbor 对比当前 Harness 与候选。提供 `harness.evaluation`：`evaluate(request, signal)`、`checkEnvironment()`（返回本机 Docker、Modal、Daytona 三种环境的状态）、`installHarbor({ proxyUrl? })`（后台安装应用自己的 Harbor，立刻返回）、`connectProvider(input)`（验证并保存登录信息）、`disconnectProvider(provider)`、`adoptBaseline({ editName, version })`。请求、结果与模型连接类型复用 `@actspace/shared`，设置由 `@actspace/harness-repo` 读取。
 
 ## 运行
 
@@ -8,7 +8,7 @@ Host 中的环境检查和试跑都通过 `harness.evolution` 读取已提交的
 
 - 本地 Docker 服务端为 arm64 / aarch64 时，按题目的原始 Dockerfile 原生构建环境。首次较慢，之后复用 Docker 构建缓存。x64 Docker 保留预构建镜像路径。
 - 有 HTTP 代理时，自动为构建注入容器可达的代理；在本次结果目录建立临时 `DOCKER_CONFIG`，保留原配置的认证、context 与插件路径，确认 buildx / compose 可用，评估结束后删除。原 Docker 配置不变；无代理时不创建。
-- 三种环境（本机 Docker、Modal、Daytona）都需要 Python 3.12 以上和 Harbor。本机还需要 Docker，云端不检查 Docker，但要求选中的那一家已连接、Harbor 里有这一家的组件。`evaluation.place` 取 `local`、`modal`、`daytona`，一次只用选中的那一家，不自动切换。
+- 三种环境（本机 Docker、Modal、Daytona）都用应用自己装的 Harbor（见下文「Harbor 的安装」），不查用户机器上的 Python、`harbor` 和 `uv`，也不查 `PATH`。本机还需要 Docker，云端不检查 Docker，但要求选中的那一家已连接。`evaluation.place` 取 `local`、`modal`、`daytona`，一次只用选中的那一家，不自动切换。
 - 从 `actspace.host.session` 读取数据目录。请求有 `agentId` 时，从 `space.roster` 取模型和连接编号，交给 `actspace.host.model-connection` 查询。未设模型时用应用默认模型。指定的模型或连接不可用时返回「未评估」。
 - 默认公开题为 `terminal-bench-sample@2.0`，每题 2 次。自建题放在 `harness/evolution/tasks/agents/<agentId>/<题名>/`，每题有自己的 `task.toml`。指定 Agent 时保留设置里的外部题集目录，`tasks/` 内只追加当前 Agent 的题。没有 `agentId` 时只跑公开题。Host 插件修改直接返回「评估不到」。
 - 外部目录解析后指向 `tasks/` 或其子目录时会被忽略。自建题目录、题集下的题目目录和 `task.toml` 不使用符号链接，遇到链接会返回「未评估」。
@@ -33,15 +33,24 @@ Host 中的环境检查和试跑都通过 `harness.evolution` 读取已提交的
 
 ### 云端准备
 
-在设置的「自进化」页选一家云端（Modal 或 Daytona）并点「连接」：应用先在本机装好 Harbor 里这一家的组件（缺了才装），再用填写的 Key 向对方验证，通过才保存。
+在设置的「自进化」页先安装 Harbor，再选一家云端（Modal 或 Daytona）点「连接」：用填写的 Key 在应用自己的 Harbor 环境里向对方验证，通过才保存。Harbor 没装好时连接返回「先安装 Harbor。」。
 
 - 登录信息存在 Host 的密钥文件里（`secrets.json`，和模型密钥同一种存法），评估插件经 `actspace.host.evaluation-credentials` 端口读写；明文不出 Host 进程，界面只拿到遮盖后的写法。没有这个端口时，云端显示为没连接。
 - 只认应用里保存的这一份。环境变量里的 `MODAL_TOKEN_ID`、`DAYTONA_API_KEY` 等和 `~/.modal.toml` 都不算已连接；评估开始前会先从环境里删掉这些变量，再写入选中那一家的。日志和任务目录会清理 Token、Secret 和 API Key 的值（Daytona 的 API 地址不是密钥，不清理）。
-- 安装在后台跑（Host 请求最长 30 秒，装不完），界面隔几秒调 `checkEnvironment` 看进度。安装用 `uv tool install --force 'harbor[<组件>]==<已装版本>' --with …`，会按这次的参数整个重装 Harbor 的工具环境，所以另一家已装的组件会一并带上；用户自己另外装的附加包会被去掉。安装失败的原因记在内存里，Host 重启后清空。
-- Daytona 的 SDK 限定在 2.0 以下（`daytona<2`）：Harbor 0.20.0 和 SDK 2.x 不兼容，导入会失败；Harbor 升级后要重新确认。
-- 排查时可以手动装同样的组件，例如 `uv tool install --force 'harbor[modal]==0.20.0' --with 'modal[api-proxy-support]'`。从访达启动的应用 `PATH` 里可能没有 `~/.local/bin`，这时找不到 `harbor` 和 `uv`，卡片上会显示没有找到 Harbor。
+- Daytona 的 SDK 限定在 2.0 以下（`daytona<2`，写在 `harbor/requirements.in` 里）：Harbor 0.20.0 和 SDK 2.x 不兼容，导入会失败；Harbor 升级后要重新确认。
 
-云端需要 `linux-x64/actspace-agent.tar.gz`。缺包时，Linux 开发版调用仓库打包脚本生成。无法生成时，环境检查在 Harbor 一项说明缺少什么。其他系统需提前准备好 Linux 包，见下文「打包与验证」。
+### Harbor 的安装
+
+`harbor-install.ts`。评估、环境检查和验证 Key 都用这一份，应用不碰用户自己装的 Harbor（例如 `uv tool` 里的）。
+
+- 依赖清单在 `harbor/`：`requirements.in` 写钉死的 Harbor 0.20.0 和 Modal、Daytona 组件，`requirements.lock` 是带哈希、适用所有平台的 Python 3.12 清单。改了 `requirements.in` 后运行 `pnpm --filter @actspace/harness-evaluation harbor:lock` 重新生成。
+- `uv` 随应用带：环境变量 `ACTSPACE_UV_PATH`（桌面主进程传给 Host）指到哪就用哪，文件不在就是没有；没传时才找仓库 `dist/evaluation/uv/<平台>-<架构>/uv`（Windows 是 `uv.exe`）。发布版在应用里 `evaluation/bin/uv`。从不查 `PATH`。远程 Host 没有 `uv`，状态显示 `unavailable`。
+- 装在 `<主目录>/runtime/harbor/<清单摘要>/`，摘要是 `requirements.lock` 内容 sha256 的前 16 位；uv 下载的 Python 放 `runtime/harbor/python/`。装好后写 `actspace-ready.json`（`digest`、`harborVersion`、`installedAt`），有它且摘要对得上才算 `installed`。清单变了而旧目录还在是 `outdated`，重新安装后旧目录被删，`python/` 留下。
+- 安装在后台跑（Host 请求最长 30 秒，装不完），界面隔几秒调 `checkEnvironment` 看进度。步骤是 `uv venv --python 3.12 --managed-python`、`uv pip install --require-hashes -r requirements.lock`、在环境里导入三个包并读出版本号，整个最长 15 分钟，失败时删掉半成品目录。失败的原因（输出最后一行，去掉代理地址，最长 300 字符）记在内存里，Host 重启后清空。
+- 代理地址（`proxyUrl`）只在这次安装里用，写进子进程的 `HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY` 和小写形式，不保存；不填时继承 Host 的环境。
+- 评估中或正在安装时再装、连接、断开都返回 busy；评估开始时 Harbor 正在安装则「未评估」。
+
+云端需要 `linux-x64/actspace-agent.tar.gz`。缺包时，Linux 开发版调用仓库打包脚本生成。无法生成时，环境检查在 Harbor 一项说明缺少什么（没装 Harbor 时也写在这一项里）。其他系统需提前准备好 Linux 包，见下文「打包与验证」。
 
 ## 结果与基线
 
@@ -76,7 +85,7 @@ Harbor 进程本身失败时重试整次一次，仍失败返回「未评估」�
 
 在 Linux 运行 `pnpm package:agent-cli --linux-portable` 会先拒绝含本机二进制的生产依赖，再把同一份 JS 包输出给两种架构的 Node。桌面发布工作流先准备这两个包；本地 macOS 打包需先准备这些文件，或设置 `ACTSPACE_EVALUATION_CLI_ROOT`。CLI 包自身不带 Node，适配器按容器架构安装 Node。
 
-`pnpm --filter @actspace/harness-evaluation test` 使用假 Harbor 进程验证判定、基线、重试、超时、取消和环境分支；真实运行另行验证 Docker、模型和题目。
+`pnpm --filter @actspace/harness-evaluation test` 使用假 Harbor 进程和假 `uv`（`ACTSPACE_UV_PATH` 指向一个脚本）验证判定、基线、重试、超时、取消、安装和环境分支；真实运行另行验证 Docker、模型和题目。
 
 ## 会话回放
 

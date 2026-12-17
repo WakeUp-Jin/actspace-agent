@@ -16,10 +16,10 @@ export function notEvaluated(reason: EvaluationNotRunReason, message: string, lo
   return { status: "not-evaluated", reason, message, ...(logPath ? { logPath } : {}) };
 }
 
-/** 只看 Python 和 Harbor，三种评估环境都要它们；选中的环境（Docker、云端连接和组件）由 `evaluate()` 自己检查并给出原因。都满足返回 `undefined`。 */
+/** 只看应用自己装的 Harbor，三种评估环境都要它；选中的环境（Docker、云端连接）由 `evaluate()` 自己检查并给出原因。装好返回 `undefined`。 */
 export function environmentProblem(environment: EvaluationEnvironmentStatus): string | undefined {
-  if (environment.base.ok) return undefined;
-  return `评估环境缺：${environment.base.detail ?? "未知"}`;
+  if (environment.harbor.state === "installed") return undefined;
+  return "评估环境缺：没有安装 Harbor";
 }
 
 /** 提交信息「验证」一栏里写评估的结果。 */

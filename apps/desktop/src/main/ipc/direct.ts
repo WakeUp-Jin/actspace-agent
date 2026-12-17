@@ -92,7 +92,7 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
   ipc.handle(contract.harnessEvolution.getSettings, () => rpc.request(routes["harnessEvolution.getSettings"].method, {}));
   ipc.handle(contract.harnessEvolution.setSettings, async input => rpc.request(routes["harnessEvolution.setSettings"].method, { ...input, expectedRevision: await revision() }));
   ipc.handle(contract.harnessEvolution.checkEnvironment, () => rpc.request(routes["harnessEvolution.checkEnvironment"].method, {}));
-  ipc.handle(contract.harnessEvolution.installEvaluationComponent, input => rpc.request(routes["harnessEvolution.installEvaluationComponent"].method, input));
+  ipc.handle(contract.harnessEvolution.installHarbor, input => rpc.request(routes["harnessEvolution.installHarbor"].method, input));
   ipc.handle(contract.harnessEvolution.connectEvaluationProvider, input => rpc.request(routes["harnessEvolution.connectEvaluationProvider"].method, input));
   ipc.handle(contract.harnessEvolution.disconnectEvaluationProvider, input => rpc.request(routes["harnessEvolution.disconnectEvaluationProvider"].method, input));
 

@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_ID, evaluationProviderConnectProblem, evaluationProviderProblem } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem } from "@actspace/shared";
 import { choice, install, type Registry } from "@actspace/host-methods";
 import type { HarnessEvolution } from "./service.js";
 import { HostError, HostRequestError } from "@actspace/shared/host-protocol";
@@ -40,8 +40,9 @@ export function registerEvolutionMethods(registry: Registry, service: HarnessEvo
       if (problem) throw new HostRequestError(`Invalid parameters: ${problem}`);
       return run();
     };
-    on("harnessEvolution.installEvaluationComponent", provider, (p) =>
-      checked(evaluationProviderProblem(p), () => service.installEvaluationComponent(p.provider)),
+    // 代理地址可以是空串（算没填），长度上限和格式由 `evaluationHarborInstallProblem` 管。
+    on("harnessEvolution.installHarbor", { "proxyUrl?": "text" }, (p) =>
+      checked(evaluationHarborInstallProblem(p), () => service.installHarbor(p)),
     );
     // 值可以是空串（沿用已保存的，或恢复默认地址），长度上限由 `evaluationProviderConnectProblem` 管，所以这里用 `text`。
     on(

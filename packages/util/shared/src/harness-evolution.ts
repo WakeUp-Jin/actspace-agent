@@ -1,4 +1,4 @@
-import type { EvaluationCloudProvider, EvaluationEnvironmentStatus, EvaluationProviderConnectInput, EvaluationProviderResult } from "./harness-evaluation";
+import type { EvaluationCloudProvider, EvaluationEnvironmentStatus, EvaluationHarborInstallInput, EvaluationHarborInstallResult, EvaluationProviderConnectInput, EvaluationProviderResult } from "./harness-evaluation";
 import type { HarnessEvolutionSettings, HarnessEvolutionSettingsPatch } from "./harness-evolution-settings";
 import type { PluginEditReview } from "./runtime-v2/permission";
 import type { ContextResidentUsage, ContextTextWarning } from "./context-texts";
@@ -189,8 +189,8 @@ export interface HarnessEvolutionService {
   /** 合并写入，返回写入后的完整设置。不合法的 patch 抛错（见 `evolutionSettingsPatchProblem`）。 */
   setSettings(patch: HarnessEvolutionSettingsPatch): Promise<HarnessEvolutionSettings>;
   checkEnvironment(): Promise<EvaluationEnvironmentStatus>;
-  /** 开始安装这一家的评估组件，立刻返回，不等装完；进度看 `checkEnvironment` 里的 `component`。 */
-  installEvaluationComponent(provider: EvaluationCloudProvider): Promise<EvaluationProviderResult>;
+  /** 开始安装应用自己的 Harbor，立刻返回，不等装完；进度看 `checkEnvironment` 里的 `harbor`。 */
+  installHarbor(input: EvaluationHarborInstallInput): Promise<EvaluationHarborInstallResult>;
   /** 验证并保存这一家的登录信息。第一次连上时把评估环境设成这一家。 */
   connectEvaluationProvider(input: EvaluationProviderConnectInput): Promise<EvaluationProviderResult>;
   /** 清掉这一家保存的内容；断开的正是选中的那一家时，评估环境回到本机。 */

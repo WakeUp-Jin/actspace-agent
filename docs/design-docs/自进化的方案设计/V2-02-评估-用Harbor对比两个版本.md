@@ -104,13 +104,21 @@ Harbor ──② 通过适配器把我们的命令行装进容器并启动──
 
 | 在哪跑 | 需要 |
 |---|---|
-| 本机 Docker | Python 3.12 以上、Harbor、Docker |
-| Modal | Python 3.12 以上、Harbor、Harbor 的 Modal 组件、Linux x64 的 Agent 包、应用里连接好的 Token。不需要 Docker |
-| Daytona | Python 3.12 以上、Harbor、Harbor 的 Daytona 组件、Linux x64 的 Agent 包、应用里连接好的 API Key。不需要 Docker |
+| 本机 Docker | 应用装好的 Harbor、Docker |
+| Modal | 应用装好的 Harbor、Linux x64 的 Agent 包、应用里连接好的 Token。不需要 Docker |
+| Daytona | 应用装好的 Harbor、Linux x64 的 Agent 包、应用里连接好的 API Key。不需要 Docker |
 
-这些不随应用打包。评估插件检查是否可用，并说明缺什么。
+**Harbor 由应用安装。** Harbor 本身要 Python，官方没有免 Python 的版本，所以不随应用打包（装好后约 370 MB），用户在「设置 → 自进化」点「安装」才装：
 
-云端组件在用户点「连接」时由应用安装（`uv tool install`，Harbor 版本不变；Daytona 的 SDK 限定在 2.0 以下，因为 Harbor 0.20.0 和 2.x 不兼容）。登录信息只认应用里保存的，不读环境变量，也不读 `~/.modal.toml`。
+- 应用随包带一份 `uv`（每个平台一份，压缩后 15–18 MB）。点「安装」后，用它下载 Python 3.12，再按仓库里钉死的依赖清单把 Harbor 0.20.0 和 Modal、Daytona 组件一次装全。依赖清单带每个包的哈希，换一个版本就是换一份清单。
+- 装在主目录的 `runtime/harbor/` 下，不碰用户自己的 Python、`uv` 和 Harbor。机器上已经有 Harbor 的也不用，只认应用装的这一份，版本由应用负责。
+- 安装可以填代理地址，只在这次下载时用；不填就跟着启动应用时环境里的代理走。评估时用的代理不受它影响。
+- 应用升级后依赖清单变了，原来装的那份算「需要更新」，再点一次装新的，装好后删旧的。
+- 远程 Host 和命令行里没有随包的 `uv` 时，评估环境显示不可用，不去查 `PATH`。
+
+Harbor 升到 0.28 放到评估 V3：要打开本机 Docker 的目录实时挂载（`auto_mounting`，否则发现 Linux 包不兼容就提前中止的逻辑会失效），`n_attempts` 改名 `n_samples`。Daytona 的 SDK 现在限定在 2.0 以下，因为 Harbor 0.20.0 和 2.x 不兼容。
+
+登录信息只认应用里保存的，不读环境变量，也不读 `~/.modal.toml`。
 
 ## 6. 数据集来源
 

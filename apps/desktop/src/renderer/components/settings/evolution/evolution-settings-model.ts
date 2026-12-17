@@ -1,6 +1,7 @@
 import type {
   EvaluationCloudProvider,
   EvaluationEnvironmentStatus,
+  EvaluationHarborStatus,
   EvaluationPlace,
   EvaluationProviderConnectInput,
   EvolutionDatasetSource,
@@ -57,7 +58,7 @@ export const ENVIRONMENT_ORDER: readonly EvaluationPlace[] = ["local", "modal", 
 /** 卡片底部：一段文字（可带红色）加可选的一个按钮。 */
 export type CardFoot =
   | { readonly kind: "text"; readonly text: string; readonly tone: "muted" | "danger"; readonly mono?: boolean; readonly action?: "recheck" | "manage" }
-  | { readonly kind: "connect" };
+  | { readonly kind: "connect"; readonly disabled: boolean };
 
 export function cardFoot(place: EvaluationPlace, status: EvaluationEnvironmentStatus | null): CardFoot {
   if (place === "local") {
@@ -66,16 +67,42 @@ export function cardFoot(place: EvaluationPlace, status: EvaluationEnvironmentSt
     return { kind: "text", text: status.local.detail ?? "Docker 没有运行", tone: "danger", action: "recheck" };
   }
   const provider = status?.[place];
-  if (!provider?.connected) return { kind: "connect" };
-  if (provider.component === "installed") return { kind: "text", text: provider.label ?? "", tone: "muted", mono: true, action: "manage" };
-  return { kind: "text", text: `缺少 ${EVALUATION_PROVIDER_COPY[place].name} 组件`, tone: "danger", action: "manage" };
+  if (!provider?.connected) return { kind: "connect", disabled: status?.harbor.state !== "installed" };
+  return { kind: "text", text: provider.label ?? "", tone: "muted", mono: true, action: "manage" };
 }
 
-/** 点卡片：本机直接选中；云端连好且组件可用才选中，其它打开连接弹窗。 */
-export function cardAction(place: EvaluationPlace, status: EvaluationEnvironmentStatus | null): "select" | "open-dialog" {
+/** 点卡片：本机、已连接的云端直接选中；没连接的云端 Harbor 装好了才打开连接弹窗，否则不响应。 */
+export function cardAction(place: EvaluationPlace, status: EvaluationEnvironmentStatus | null): "select" | "open-dialog" | "none" {
   if (place === "local") return "select";
-  const provider = status?.[place];
-  return provider?.connected && provider.component === "installed" ? "select" : "open-dialog";
+  if (status?.[place].connected) return "select";
+  return status?.harbor.state === "installed" ? "open-dialog" : "none";
+}
+
+/** Harbor 行右边显示什么：一段文字、一个按钮，或转圈；失败原因放在行下面。 */
+export type HarborRow = {
+  readonly text?: string;
+  readonly tone?: "muted" | "faint";
+  readonly action?: "install" | "update" | "reinstall";
+  readonly busy: boolean;
+  readonly error?: string;
+};
+
+export function harborRow(harbor: EvaluationHarborStatus | undefined): HarborRow {
+  if (!harbor) return { text: "正在检查…", tone: "muted", busy: false };
+  switch (harbor.state) {
+    case "installed": return { text: harbor.version ? `已安装 ${harbor.version}` : "已安装", tone: "muted", busy: false };
+    case "installing": return { busy: true };
+    case "missing": return { action: "install", busy: false };
+    case "outdated": return { action: "update", busy: false };
+    case "failed": return { action: "reinstall", busy: false, ...(harbor.error ? { error: harbor.error } : {}) };
+    case "unavailable": return { text: "不可用", tone: "faint", busy: false };
+  }
+}
+
+/** 代理地址写了就要以 http:// 或 https:// 开头；没有问题（或留空）返回 undefined。 */
+export function proxyProblem(text: string): string | undefined {
+  const value = text.trim();
+  return value !== "" && !/^https?:\/\//i.test(value) ? "代理地址要以 http:// 或 https:// 开头。" : undefined;
 }
 
 export type ConnectForm = Readonly<Partial<Record<EvaluationFieldId, string>>>;

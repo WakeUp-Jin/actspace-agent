@@ -28,7 +28,7 @@ afterEach(cleanTempDirs);
 
 const EVIDENCE = [{ text: "读文件总是读到旧内容", sessionId: "s-9" }];
 const IDLE = { kernelEntries: new Set(["filesystem-read"]), contextSourceEntries: new Set<string>(), selfEntries: new Set<string>() };
-const ENV_OK: EvaluationEnvironmentStatus = { base: { ok: true }, local: { ok: true }, modal: { connected: false, component: "missing" }, daytona: { connected: false, component: "missing" } };
+const ENV_OK: EvaluationEnvironmentStatus = { harbor: { state: "installed", version: "0.20.0" }, local: { ok: true }, modal: { connected: false }, daytona: { connected: false } };
 
 function report(current: number, candidate: number): EvaluationReport {
   const score = (mean: number) => ({ meanScore: mean, correctTrials: Math.round(mean * 10), totalTrials: 10 });
@@ -50,7 +50,7 @@ function fakeEvaluation(outcome: EvaluationOutcome | ((request: Parameters<Harne
   const service: HarnessEvaluationService = {
     evaluate: async request => { calls.evaluate.push(request); return typeof outcome === "function" ? outcome(request) : outcome; },
     checkEnvironment: async () => environment,
-    installComponent: async () => UNAVAILABLE,
+    installHarbor: async () => UNAVAILABLE,
     connectProvider: async () => UNAVAILABLE,
     disconnectProvider: async () => UNAVAILABLE,
     adoptBaseline: async input => { calls.adopt.push(input); },
@@ -165,14 +165,14 @@ it("without an evaluation service, or with Host plugins in the change, the edit 
   await evaluated(t, t.edits, "no-service");
   expect((await readReview(t.dataRoot, "no-service"))?.review.evaluation).toMatchObject({ status: "not-evaluated", reason: "environment" });
 
-  const missing = fakeEvaluation(PASSED, { ...ENV_OK, base: { ok: false, detail: "没有找到 Harbor" } });
+  const missing = fakeEvaluation(PASSED, { ...ENV_OK, harbor: { state: "missing" } });
   const noHarbor = t.another({ evaluation: missing.evaluation });
   await noHarbor.open();
   await copyEdit(noHarbor, "no-harbor", "engineer-2");
   const done = reaches(noHarbor, "no-harbor", "pending-review");
   await noHarbor.submit("no-harbor", "x", {}, { reason: "r", evidence: EVIDENCE });
   await done;
-  expect((await readReview(t.dataRoot, "no-harbor"))?.review.evaluation).toMatchObject({ status: "not-evaluated", message: "评估环境缺：没有找到 Harbor" });
+  expect((await readReview(t.dataRoot, "no-harbor"))?.review.evaluation).toMatchObject({ status: "not-evaluated", message: "评估环境缺：没有安装 Harbor" });
   expect(missing.calls.evaluate).toHaveLength(0);
   await noHarbor.close();
 

@@ -97,10 +97,10 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
   const env = options.env ?? process.env;
   const settingsForEvaluation = () => options.getSettings?.() ?? readEvolutionSettings(options.dataRoot);
   const active = new Set<string>();
-  const providers = createEvaluationProviders({ env, lifetime: options.lifetime, credentials: () => options.credentials?.(), busy: () => active.size > 0 });
+  const providers = createEvaluationProviders({ dataRoot: options.dataRoot, env, lifetime: options.lifetime, credentials: () => options.credentials?.(), busy: () => active.size > 0 });
   return {
     checkEnvironment: () => providers.status(),
-    installComponent: provider => providers.install(provider),
+    installHarbor: input => providers.installHarbor(input),
     connectProvider: input => providers.connect(input),
     disconnectProvider: provider => providers.disconnect(provider),
     adoptBaseline: async ({ editName, version }) => {
@@ -170,10 +170,10 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           return await finish({ status: "unsupported", message: `命令行容器评估不到 Host 插件：${request.hostPlugins.join("、")}` });
         const settings = (await settingsForEvaluation()).evaluation;
         if (providers.installing())
-          return await finish({ status: "not-evaluated", reason: "environment", message: "评估组件正在安装，装完后再试" });
+          return await finish({ status: "not-evaluated", reason: "environment", message: "Harbor 正在安装，装完后再试" });
         const credentials = settings.place === "local" ? {} : await options.credentials?.()?.read().catch(() => ({})) ?? {};
         if (settings.place !== "local") replaySkipReason = "未回放：评估设在云端，工作区只允许在本机 Docker 回放";
-        const environment = await checkEnvironment(settings.place, env, controller.signal, options.resources, credentials);
+        const environment = await checkEnvironment(settings.place, env, await providers.harbor.status(), controller.signal, options.resources, credentials);
         if (!environment.checks.find(check => check.id === "docker")?.ok && settings.place === "local") replaySkipReason = "未回放：没有可用的 Docker";
         if (controller.signal.aborted) throw abortError();
         if (!environment.available)
@@ -185,6 +185,8 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
               .map((check) => check.detail)
               .join("；"),
           });
+        const harbor = (await providers.harbor.paths())?.harbor;
+        if (!harbor) return await finish({ status: "not-evaluated", reason: "environment", message: "没有安装 Harbor" });
         const model = await abortable(evaluationModel(options, request.agentId), controller.signal);
         if (!model?.apiKey || !model.model || !model.baseUrl)
           return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的评估模型连接" });
@@ -201,7 +203,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         const resources = options.resources ?? (await evaluationResources());
         await access(resources.adapter);
         if (settings.place === "local") replayRuntime = {
-          env: docker.env, environment: docker.environment, resources, defaultModel: model,
+          harbor, env: docker.env, environment: docker.environment, resources, defaultModel: model,
           addSecrets: values => { secrets = [...new Set([...secrets, ...values])]; },
         };
         const sources = await evaluationSources(options.dataRoot, settings.datasets, request.agentId);
@@ -258,7 +260,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           const configPath = join(resultDir, `${jobName}.json`);
           await writeJson(configPath, config);
           try {
-            const run = await runHarbor(configPath, join(resultDir, jobName), {
+            const run = await runHarbor(harbor, configPath, join(resultDir, jobName), {
               env: {
                 ...docker.env,
                 PYTHONPATH: [dirname(resources.adapter), env.PYTHONPATH].filter(Boolean).join(delimiter),
@@ -283,7 +285,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
                 agents: config.agents.filter((agent) => agent.kwargs.variant === retry.side),
                 tasks: [{ ...retry.trial.taskConfig, source: null }],
               });
-              const retried = await runHarbor(retryPath, join(resultDir, retryName), {
+              const retried = await runHarbor(harbor, retryPath, join(resultDir, retryName), {
                 env: {
                   ...docker.env,
                   PYTHONPATH: [dirname(resources.adapter), env.PYTHONPATH].filter(Boolean).join(delimiter),

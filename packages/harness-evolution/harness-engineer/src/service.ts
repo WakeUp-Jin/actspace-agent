@@ -10,6 +10,8 @@ import {
   homePath,
   type ContextTextsSnapshot,
   type EvaluationCloudProvider,
+  type EvaluationHarborInstallInput,
+  type EvaluationHarborInstallResult,
   type EvaluationEnvironmentStatus,
   type EvaluationProviderConnectInput,
   type EvaluationProviderResult,
@@ -69,6 +71,7 @@ const DEFAULT_POLL_MS = 1000;
 const QUIET_POLLS = 2;
 const APP_EXIT = "应用退出";
 const UNAVAILABLE: EvaluationProviderResult = Object.freeze({ ok: false, reason: "unavailable", message: "评估服务不可用。" });
+const HARBOR_UNAVAILABLE: EvaluationHarborInstallResult = Object.freeze({ ok: false, reason: "unavailable", message: "评估服务不可用。" });
 
 class StopError extends Error {}
 type ActiveRun = { stopError?: StopError; readonly runId: string; readonly controller: AbortController; done: Promise<void>; /** 上一次运行的开始时间，给会话清单标「新会话」。 */ readonly previousStartedAt?: string; sessionId?: string };
@@ -435,14 +438,14 @@ export class HarnessEvolution implements HarnessEvolutionService {
   async checkEnvironment(): Promise<EvaluationEnvironmentStatus> {
     const evaluation = this.#deps.evaluation();
     if (!evaluation) return {
-      base: { ok: false, detail: "评估服务不可用" }, local: { ok: false },
-      modal: { connected: false, component: "missing" }, daytona: { connected: false, component: "missing" },
+      harbor: { state: "unavailable" }, local: { ok: false },
+      modal: { connected: false }, daytona: { connected: false },
     };
     return evaluation.checkEnvironment();
   }
-  async installEvaluationComponent(provider: EvaluationCloudProvider): Promise<EvaluationProviderResult> {
+  async installHarbor(input: EvaluationHarborInstallInput): Promise<EvaluationHarborInstallResult> {
     const evaluation = this.#deps.evaluation();
-    return evaluation ? evaluation.installComponent(provider) : UNAVAILABLE;
+    return evaluation ? evaluation.installHarbor(input) : HARBOR_UNAVAILABLE;
   }
   /** 第一次连上某一家时，把评估环境设成它。 */
   async connectEvaluationProvider(input: EvaluationProviderConnectInput): Promise<EvaluationProviderResult> {

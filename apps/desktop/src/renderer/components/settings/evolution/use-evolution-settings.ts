@@ -5,11 +5,11 @@ import { harnessEvolutionApi } from "../../../api/harness-evolution";
 import { friendlyError } from "../../harness-evolution/evolution-model";
 import { useSettingsSaveNotice } from "../SettingsPrimitives";
 
-/** 组件正在安装时，隔这么久重新看一次状态（Host 请求最长 30 秒，安装在后台跑）。 */
+/** Harbor 正在安装时，隔这么久重新看一次状态（Host 请求最长 30 秒，安装在后台跑）。 */
 export const INSTALL_POLL_MS = 3000;
 
 function installing(status: EvaluationEnvironmentStatus | null): boolean {
-  return status?.modal.component === "installing" || status?.daytona.component === "installing";
+  return status?.harbor.state === "installing";
 }
 
 /** 设置 › 自进化 这一页的数据：自进化设置和评估环境状态。 */
@@ -71,7 +71,7 @@ export function useEvolutionSettings() {
     }
   }, []);
 
-  // 某一家在装组件：每 3 秒看一次，不再是 installing 就停；页面卸载时一起停。
+  // Harbor 在安装：每 3 秒看一次，不再是 installing 就停；页面卸载时一起停。
   const isInstalling = installing(status);
   useEffect(() => {
     if (!isInstalling) return undefined;

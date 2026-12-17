@@ -139,14 +139,14 @@ export type HarnessEvaluationRequest = {
   readonly reason?: string;
 };
 
-export type EvaluationEnvironmentCheckId = "docker" | "python" | "harbor" | "credentials";
+export type EvaluationEnvironmentCheckId = "docker" | "harbor" | "credentials";
 
 export type EvaluationEnvironmentCheck = {
   readonly id: EvaluationEnvironmentCheckId;
   readonly ok: boolean;
   /** Docker 只在本机必需，登录信息只在云端必需。 */
   readonly required: boolean;
-  /** 有就写版本，没有就写缺什么（不提供一键安装）。 */
+  /** 有就写版本，没有就写缺什么。 */
   readonly detail?: string;
 };
 
@@ -171,7 +171,16 @@ export interface EvaluationCredentialsPort {
 
 export type EvaluationEnvironmentItem = { readonly ok: boolean; readonly detail?: string };
 
-export type EvaluationComponentState = "installed" | "missing" | "installing" | "failed";
+/** 应用自己装的 Harbor 的状态：没装、要更新（清单变了）、正在装、装失败，或这台机器上没有随应用的 uv。 */
+export type EvaluationHarborState = "installed" | "missing" | "outdated" | "installing" | "failed" | "unavailable";
+
+export type EvaluationHarborStatus = {
+  readonly state: EvaluationHarborState;
+  /** `installed` 时的 Harbor 版本。 */
+  readonly version?: string;
+  /** `failed` 时的原因：安装输出最后一行非空内容，已去掉密钥，最长 300 字符。 */
+  readonly error?: string;
+};
 
 export type EvaluationProviderStatus = {
   readonly connected: boolean;
@@ -179,26 +188,29 @@ export type EvaluationProviderStatus = {
   readonly label?: string;
   /** 只有 Daytona，且用户改过时才有。 */
   readonly apiUrl?: string;
-  /** Harbor 里这家的组件。 */
-  readonly component: EvaluationComponentState;
-  /** `component` 是 `failed` 时，上一次安装失败的原因。 */
-  readonly componentError?: string;
 };
 
 export type EvaluationEnvironmentStatus = {
-  /** Python 和 Harbor，三种环境都要。 */
-  readonly base: EvaluationEnvironmentItem;
+  /** 应用自己装的 Harbor，三种环境都要。 */
+  readonly harbor: EvaluationHarborStatus;
   /** 本机 Docker。 */
   readonly local: EvaluationEnvironmentItem;
   readonly modal: EvaluationProviderStatus;
   readonly daytona: EvaluationProviderStatus;
 };
 
+/** 安装 Harbor 的入参。代理地址只在这次安装里用，不保存。 */
+export type EvaluationHarborInstallInput = { readonly proxyUrl?: string };
+
+export type EvaluationHarborInstallResult =
+  | { readonly ok: true; readonly status: EvaluationEnvironmentStatus }
+  | { readonly ok: false; readonly reason: "invalid" | "busy" | "unavailable"; /** 直接显示给用户的一句话。 */ readonly message: string };
+
 export type EvaluationProviderConnectInput =
   | { readonly provider: "modal"; readonly tokenId?: string; readonly tokenSecret?: string }
   | { readonly provider: "daytona"; readonly apiKey?: string; readonly apiUrl?: string };
 
-export type EvaluationProviderFailure = "invalid" | "busy" | "component" | "rejected" | "network" | "unavailable";
+export type EvaluationProviderFailure = "invalid" | "busy" | "harbor" | "rejected" | "network" | "unavailable";
 
 export type EvaluationProviderResult =
   | { readonly ok: true; readonly status: EvaluationEnvironmentStatus; /** 这一家之前没连过，这次连上了。 */ readonly newlyConnected?: boolean }
@@ -250,6 +262,19 @@ export function evaluationProviderProblem(input: unknown): string | undefined {
   return input.provider === "modal" || input.provider === "daytona" ? undefined : "provider must be modal or daytona";
 }
 
+/** 安装入参的形状检查，合法返回 `undefined`。只允许 `proxyUrl` 一个键；去掉首尾空白后为空算没填。 */
+export function evaluationHarborInstallProblem(input: unknown): string | undefined {
+  if (!isRecord(input)) return "input must be an object";
+  for (const key of Object.keys(input)) if (key !== "proxyUrl") return `unknown field: ${key}`;
+  const value = input.proxyUrl;
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") return "proxyUrl must be a string";
+  if (value.length > PROVIDER_VALUE_MAX) return "proxyUrl is too long";
+  const url = value.trim();
+  if (url.length > 0 && !/^https?:\/\//i.test(url)) return "proxyUrl must start with http:// or https://";
+  return undefined;
+}
+
 /**
  * `harness.evaluation`：评估插件（`@actspace/harness-evaluation`）提供的 Host 服务。
  * 调用方是修改流程（`PluginEdits`，P2）和 `harness.evolution`（环境检查，P5）。
@@ -262,8 +287,8 @@ export interface HarnessEvaluationService {
    */
   evaluate(request: HarnessEvaluationRequest, signal?: EvaluationAbortSignal): Promise<EvaluationOutcome>;
   checkEnvironment(): Promise<EvaluationEnvironmentStatus>;
-  /** 开始安装这一家的 Harbor 组件，立刻返回，不等装完；进度看 `checkEnvironment` 里的 `component`。 */
-  installComponent(provider: EvaluationCloudProvider): Promise<EvaluationProviderResult>;
+  /** 开始安装应用自己的 Harbor（含 Modal、Daytona 组件），立刻返回，不等装完；进度看 `checkEnvironment` 里的 `harbor`。 */
+  installHarbor(input: EvaluationHarborInstallInput): Promise<EvaluationHarborInstallResult>;
   /** 验证并保存这一家的登录信息；留空的值沿用已保存的。 */
   connectProvider(input: EvaluationProviderConnectInput): Promise<EvaluationProviderResult>;
   /** 清掉这一家保存的内容。 */

@@ -376,8 +376,8 @@ describe("service methods", () => {
 
   it("forwards the environment check to harness.evaluation, and reports unavailable without it", async () => {
     const environment = {
-      base: { ok: true }, local: { ok: true },
-      modal: { connected: false, component: "missing" as const }, daytona: { connected: false, component: "missing" as const },
+      harbor: { state: "installed" as const, version: "0.20.0" }, local: { ok: true },
+      modal: { connected: false }, daytona: { connected: false },
     };
     const evaluation = { checkEnvironment: vi.fn(async () => environment) } as unknown as HarnessEvaluationService;
     const withService = await setup({ evaluation: () => evaluation });
@@ -387,11 +387,11 @@ describe("service methods", () => {
     const without = await setup();
     await without.service.open();
     expect(await without.service.checkEnvironment()).toEqual({
-      base: { ok: false, detail: "评估服务不可用" }, local: { ok: false },
-      modal: { connected: false, component: "missing" }, daytona: { connected: false, component: "missing" },
+      harbor: { state: "unavailable" }, local: { ok: false },
+      modal: { connected: false }, daytona: { connected: false },
     });
     const unavailable = { ok: false, reason: "unavailable", message: "评估服务不可用。" };
-    expect(await without.service.installEvaluationComponent("modal")).toEqual(unavailable);
+    expect(await without.service.installHarbor({})).toEqual(unavailable);
     expect(await without.service.connectEvaluationProvider({ provider: "daytona", apiKey: "dtn_fake" })).toEqual(unavailable);
     expect(await without.service.disconnectEvaluationProvider("modal")).toEqual(unavailable);
     await without.service.dispose();
@@ -399,22 +399,22 @@ describe("service methods", () => {
 
   describe("evaluation providers", () => {
     const status = {
-      base: { ok: true }, local: { ok: true },
-      modal: { connected: true, label: "ak-1…abcd", component: "installed" as const }, daytona: { connected: false, component: "missing" as const },
+      harbor: { state: "installed" as const, version: "0.20.0" }, local: { ok: true },
+      modal: { connected: true, label: "ak-1…abcd" }, daytona: { connected: false },
     };
     const fakeEvaluation = (overrides: Record<string, unknown> = {}) => ({
-      installComponent: vi.fn(async () => ({ ok: true, status })),
+      installHarbor: vi.fn(async () => ({ ok: true, status })),
       connectProvider: vi.fn(async () => ({ ok: true, status })),
       disconnectProvider: vi.fn(async () => ({ ok: true, status })),
       ...overrides,
-    }) as unknown as HarnessEvaluationService & { installComponent: ReturnType<typeof vi.fn>; connectProvider: ReturnType<typeof vi.fn>; disconnectProvider: ReturnType<typeof vi.fn> };
+    }) as unknown as HarnessEvaluationService & { installHarbor: ReturnType<typeof vi.fn>; connectProvider: ReturnType<typeof vi.fn>; disconnectProvider: ReturnType<typeof vi.fn> };
 
     it("forwards install to the evaluation service", async () => {
       const evaluation = fakeEvaluation();
       const { service } = await setup({ evaluation: () => evaluation });
       await service.open();
-      expect(await service.installEvaluationComponent("daytona")).toEqual({ ok: true, status });
-      expect(evaluation.installComponent).toHaveBeenCalledWith("daytona");
+      expect(await service.installHarbor({ proxyUrl: "http://127.0.0.1:7897" })).toEqual({ ok: true, status });
+      expect(evaluation.installHarbor).toHaveBeenCalledWith({ proxyUrl: "http://127.0.0.1:7897" });
       await service.dispose();
     });
 

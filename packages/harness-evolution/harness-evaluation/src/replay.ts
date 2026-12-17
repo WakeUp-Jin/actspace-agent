@@ -12,7 +12,8 @@ import { writeJson } from "./storage.js";
 
 export const REPLAY_BASE_IMAGE = "ubuntu:24.04";
 export type ReplayRuntime = {
-  env: NodeJS.ProcessEnv; environment: { type: string }; resources: EvaluationResources;
+  /** 应用自己装的 Harbor 的可执行文件。 */
+  harbor: string; env: NodeJS.ProcessEnv; environment: { type: string }; resources: EvaluationResources;
   defaultModel: ResolvedModelConnection; addSecrets(secrets: readonly string[]): void;
 };
 export type ReplayOptions = { dataRoot: string; storage?: ReplayStorage; modelConnection?: ModelConnectionPort; llm?: LlmServiceContract; getText?: ContextTextGetter; userHome?: string };
@@ -91,7 +92,7 @@ export async function runReplay(input: {
       };
       const configPath = join(directory, "job.json");
       await writeJson(configPath, config);
-      const run = await runHarbor(configPath, join(directory, config.job_name), { env: { ...connection.env, PYTHONPATH: [dirname(runtime.resources.adapter), runtime.env.PYTHONPATH].filter(Boolean).join(delimiter) }, signal, logPath: join(directory, "harbor.log"), secrets: connection.secrets });
+      const run = await runHarbor(runtime.harbor, configPath, join(directory, config.job_name), { env: { ...connection.env, PYTHONPATH: [dirname(runtime.resources.adapter), runtime.env.PYTHONPATH].filter(Boolean).join(delimiter) }, signal, logPath: join(directory, "harbor.log"), secrets: connection.secrets });
       if (run.code !== 0) throw new Error(`回放 Harbor 退出码 ${run.code}`);
       const trials = await readReplayTrials(join(directory, "run"));
       details = { ...details, tracePaths: { current: trials.current.tracePath, candidate: trials.candidate.tracePath }, trialDirs: { current: trials.current.trialDir, candidate: trials.candidate.trialDir } };

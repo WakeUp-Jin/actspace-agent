@@ -5,6 +5,7 @@ import { SettingGroup, SettingRow, SettingsInput, Toggle } from "../SettingsPrim
 import { DatasetGroup } from "./DatasetGroup";
 import { EnvironmentCards } from "./EnvironmentCards";
 import { EnvironmentKeyDialog } from "./EnvironmentKeyDialog";
+import { HarborGroup } from "./HarborGroup";
 import { useEvolutionSettings } from "./use-evolution-settings";
 
 /** 设置 › 自进化：定时运行、评估环境、评估（V2-03 §3.7）。 */
@@ -55,9 +56,7 @@ export function EvolutionSettings() {
 
       <section className="flex min-w-0 flex-col gap-2.5">
         <h3 className="px-0.5 text-act-sm font-semibold text-text-main">评估环境</h3>
-        {status && !status.base.ok ? (
-          <p role="alert" className="px-0.5 text-act-xs text-on-danger">{status.base.detail ?? "评估服务不可用"}。</p>
-        ) : null}
+        <HarborGroup status={status} onStatus={state.applyStatus} />
         <EnvironmentCards
           place={settings.evaluation.place}
           status={status}

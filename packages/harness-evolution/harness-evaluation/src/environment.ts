@@ -1,44 +1,38 @@
-import type { EvaluationAbortSignal, EvaluationCredentials, EvaluationEnvironment, EvaluationEnvironmentCheck, EvaluationPlace, ResolvedModelConnection } from "@actspace/shared";
+import type { EvaluationAbortSignal, EvaluationCredentials, EvaluationEnvironment, EvaluationEnvironmentCheck, EvaluationHarborStatus, EvaluationPlace, ResolvedModelConnection } from "@actspace/shared";
 import { isLoopbackHostAddress } from "@actspace/shared";
 import { runCommand } from "./process.js";
-import { harborPython, PROVIDER_ENV_NAMES, PROVIDERS, providerEnv } from "./providers.js";
+import { PROVIDER_ENV_NAMES, PROVIDERS, providerEnv } from "./providers.js";
 import { ensureCloudArchive, evaluationResources, type EvaluationResources } from "./resources.js";
 
-export async function checkEnvironment(place: EvaluationPlace, source: NodeJS.ProcessEnv, signal?: EvaluationAbortSignal, resources?: EvaluationResources, credentials: EvaluationCredentials = {}): Promise<EvaluationEnvironment> {
+export async function checkEnvironment(place: EvaluationPlace, source: NodeJS.ProcessEnv, harborStatus: EvaluationHarborStatus, signal?: EvaluationAbortSignal, resources?: EvaluationResources, credentials: EvaluationCredentials = {}): Promise<EvaluationEnvironment> {
   const { env } = evaluationEnvironment(source, undefined, place);
   const cloud = place !== "local";
-  const [python, harbor, docker] = await Promise.all([
-    probe("python", "python3", ["--version"], version => { const match = /Python (\d+)\.(\d+)/.exec(version); return !!match && (+match[1]! > 3 || (+match[1]! === 3 && +match[2]! >= 12)); }),
-    probe("harbor", "harbor", ["--version"], () => true),
-    cloud ? undefined : probe("docker", "docker", ["info", "--format", "{{.ServerVersion}}"], () => true),
-  ]);
-  const checks: EvaluationEnvironmentCheck[] = docker ? [docker, python, harbor] : [python, harbor];
+  const docker = cloud ? undefined : await probeDocker();
+  const installed = harborStatus.state === "installed";
+  const harbor = { id: "harbor" as const, ok: installed, required: true, detail: installed ? harborStatus.version : "没有安装 Harbor" };
+  const checks: EvaluationEnvironmentCheck[] = docker ? [docker, harbor] : [harbor];
   if (cloud) {
     const { name } = PROVIDERS[place];
     const connected = !!credentials[place];
     checks.push({ id: "credentials", ok: connected, required: true, detail: connected ? "已连接" : `没有连接 ${name}` });
-    const problems: string[] = [];
-    if (!harbor.ok || !(await probe("harbor", "python3", harborPython(PROVIDERS[place].probe), () => true)).ok)
-      problems.push(`缺少 ${name} 组件`);
     const ready = await (resources ? Promise.resolve(resources) : evaluationResources())
       .then(files => ensureCloudArchive(files, env, signal)).catch(() => false);
-    if (!ready) problems.push("缺少 linux-x64 的 Agent 包，无法自动生成。请在 Linux 上运行 pnpm package:agent-cli --linux-portable");
-    if (problems.length) {
+    if (!ready) {
+      const archive = "缺少 linux-x64 的 Agent 包，无法自动生成。请在 Linux 上运行 pnpm package:agent-cli --linux-portable";
+      harbor.detail = [installed ? undefined : harbor.detail, archive].filter(Boolean).join("；");
       harbor.ok = false;
-      harbor.detail = problems.join("；");
     }
   }
   return { available: checks.every(check => !check.required || check.ok), checks };
-  async function probe(id: "docker" | "python" | "harbor", command: string, args: string[], valid: (version: string) => boolean) {
+  async function probeDocker(): Promise<EvaluationEnvironmentCheck> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000); timer.unref();
     const abort = () => controller.abort(); signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) controller.abort();
     try {
-      const result = await runCommand(command, args, { env, signal: controller.signal });
-      const ok = result.code === 0 && valid(result.stdout);
-      return { id, ok, required: true, detail: ok ? result.stdout.trim() : `需要可用的 ${id === "python" ? "Python 3.12 以上" : command}` };
-    } catch { return { id, ok: false, required: true, detail: `需要可用的 ${id === "python" ? "Python 3.12 以上" : command}` }; }
+      const result = await runCommand("docker", ["info", "--format", "{{.ServerVersion}}"], { env, signal: controller.signal });
+      return { id: "docker", ok: result.code === 0, required: true, detail: result.code === 0 ? result.stdout.trim() : "需要可用的 docker" };
+    } catch { return { id: "docker", ok: false, required: true, detail: "需要可用的 docker" }; }
     finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
   }
 }

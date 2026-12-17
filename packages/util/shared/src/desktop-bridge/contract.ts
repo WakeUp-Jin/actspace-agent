@@ -184,7 +184,7 @@ const members = {
     getSettings: invoke<void, S.HarnessEvolutionSettings>(CH.getEvolutionSettings),
     setSettings: invoke<S.HarnessEvolutionSettingsPatch, S.HarnessEvolutionSettings>(CH.setEvolutionSettings),
     checkEnvironment: invoke<void, S.EvaluationEnvironmentStatus>(CH.checkEvolutionEnvironment),
-    installEvaluationComponent: invoke<{ provider: S.EvaluationCloudProvider }, S.EvaluationProviderResult>(CH.installEvolutionEvaluationComponent),
+    installHarbor: invoke<S.EvaluationHarborInstallInput, S.EvaluationHarborInstallResult>(CH.installEvolutionHarbor),
     connectEvaluationProvider: invoke<S.EvaluationProviderConnectInput, S.EvaluationProviderResult>(CH.connectEvolutionEvaluationProvider),
     disconnectEvaluationProvider: invoke<{ provider: S.EvaluationCloudProvider }, S.EvaluationProviderResult>(CH.disconnectEvolutionEvaluationProvider),
   },

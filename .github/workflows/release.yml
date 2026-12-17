@@ -27,6 +27,7 @@ on:
       - 'scripts/verify-browser-components.mjs'
       - 'scripts/check-provider-proxy-package.mjs'
       - 'scripts/sandbox/**'
+      - 'scripts/evaluation/**'
       - 'scripts/python-runtime/**'
       - 'scripts/verify-python-runtime.mjs'
       - 'packages/shell/python-runtime/lock.json'

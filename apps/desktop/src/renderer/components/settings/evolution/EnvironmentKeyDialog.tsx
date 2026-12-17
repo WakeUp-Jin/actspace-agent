@@ -16,11 +16,10 @@ import {
   type EvaluationField,
 } from "./evolution-settings-model";
 
-type Phase = "idle" | "installing" | "verifying" | "disconnecting";
+type Phase = "idle" | "verifying" | "disconnecting";
 
 /**
- * 云端环境的连接弹窗（Modal、Daytona）。提交时缺组件就先装、再验证，通过才保存；
- * 安装在 Host 里后台跑，页面每 3 秒看一次状态（`useEvolutionSettings`），这里跟着 `status` 往下走。
+ * 云端环境的连接弹窗（Modal、Daytona）。提交时直接验证，通过才保存；Harbor 由设置页上的 Harbor 行安装。
  */
 export function EnvironmentKeyDialog({
   provider,
@@ -46,7 +45,6 @@ export function EnvironmentKeyDialog({
   const [advanced, setAdvanced] = useState(Boolean(saved.apiUrl));
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [installStarted, setInstallStarted] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -74,43 +72,14 @@ export function EnvironmentKeyDialog({
     }
   };
 
-  // 组件的下一个状态：装好了接着验证；装失败、缺组件就停在这里。
-  const proceed = (component: EvaluationEnvironmentStatus[EvaluationCloudProvider]["component"], reason?: string) => {
-    if (component === "installed") void verify();
-    else if (component === "failed") { setPhase("idle"); setError(reason ?? `安装 ${copy.name} 组件失败。`); }
-    else if (component === "missing") { setPhase("idle"); setError(`缺少 ${copy.name} 组件。`); }
-  };
-
   const submit = async () => {
     if (busy || !ready) return;
     setError(null);
-    // 地址这类明显的错在界面上先拦住，不进入安装和验证，输入留着。
+    // 地址这类明显的错在界面上先拦住，不进入验证，输入留着。
     const problem = connectProblem(connectInput(provider, form, saved.apiUrl));
     if (problem) { setError(problem); return; }
-    if (saved.component === "installed") { await verify(); return; }
-    setPhase("installing");
-    setInstallStarted(false);
-    try {
-      const result = await harnessEvolutionApi.installEvaluationComponent({ provider });
-      if (!alive.current) return;
-      if (!result.ok) { setPhase("idle"); setError(result.message); return; }
-      onStatus(result.status);
-      setInstallStarted(true);
-    } catch (failure) {
-      if (alive.current) { setPhase("idle"); setError(friendlyError(failure, "评估服务不可用。")); }
-    }
+    await verify();
   };
-
-  // 每次渲染都换成最新的 proceed，下面的 effect 只在组件状态变化时读它。
-  const proceedRef = useRef(proceed);
-  proceedRef.current = proceed;
-  const component = saved.component;
-  const componentError = saved.componentError;
-  useEffect(() => {
-    if (phase !== "installing" || !installStarted || component === "installing") return;
-    setInstallStarted(false);
-    proceedRef.current(component, componentError);
-  }, [phase, installStarted, component, componentError]);
 
   const disconnect = async () => {
     setPhase("disconnecting");
@@ -122,7 +91,7 @@ export function EnvironmentKeyDialog({
     }
   };
 
-  const statusLine = phase === "installing" ? `正在安装 ${copy.name} 组件…` : phase === "verifying" ? `正在验证 ${copy.secretName}…` : null;
+  const statusLine = phase === "verifying" ? `正在验证 ${copy.secretName}…` : null;
   const field = (item: EvaluationField, first: boolean) => (
     <ServiceField
       key={item.id}

@@ -33,7 +33,7 @@ async function hasInvalidSelection(jobDir: string, checked: Map<string, string>)
 }
 
 /** 只停止当前 Harbor 进程组，保留外部取消和整次超时各自的语义。 */
-export async function runHarbor(configPath: string, jobDir: string, options: {
+export async function runHarbor(harbor: string, configPath: string, jobDir: string, options: {
   env: NodeJS.ProcessEnv; signal: AbortSignal; logPath: string; secrets: readonly string[];
 }) {
   const stop = new AbortController();
@@ -48,7 +48,7 @@ export async function runHarbor(configPath: string, jobDir: string, options: {
   }, 200);
   let run;
   try {
-    run = await runCommand("harbor", ["run", "-c", configPath], { ...options, signal });
+    run = await runCommand(harbor, ["run", "-c", configPath], { ...options, signal });
   } catch (error) {
     if (options.signal.aborted) throw abortError();
     if (stop.signal.aborted) throw new IncompatibleHarnessError();

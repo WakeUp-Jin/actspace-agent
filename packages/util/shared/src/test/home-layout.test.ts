@@ -116,6 +116,7 @@ describe("layout tables", () => {
       spaces: "spaces",
       plugins: "plugins",
       pythonExtensions: "runtime/python-ext",
+      harborRuntime: "runtime/harbor",
       cache: "cache",
       run: "run",
       tmp: "tmp",

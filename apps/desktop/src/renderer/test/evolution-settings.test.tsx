@@ -23,7 +23,7 @@ function install(evaluation: MockEvaluationOptions = {}) {
   const spies = {
     setSettings: vi.fn(base["harnessEvolution.setSettings"]),
     checkEnvironment: vi.fn(base["harnessEvolution.checkEnvironment"]),
-    install: vi.fn(base["harnessEvolution.installEvaluationComponent"]),
+    install: vi.fn(base["harnessEvolution.installHarbor"]),
     connect: vi.fn(base["harnessEvolution.connectEvaluationProvider"]),
     disconnect: vi.fn(base["harnessEvolution.disconnectEvaluationProvider"]),
   };
@@ -31,7 +31,7 @@ function install(evaluation: MockEvaluationOptions = {}) {
     "harnessEvolution.getSettings": base["harnessEvolution.getSettings"],
     "harnessEvolution.setSettings": spies.setSettings,
     "harnessEvolution.checkEnvironment": spies.checkEnvironment,
-    "harnessEvolution.installEvaluationComponent": spies.install,
+    "harnessEvolution.installHarbor": spies.install,
     "harnessEvolution.connectEvaluationProvider": spies.connect,
     "harnessEvolution.disconnectEvaluationProvider": spies.disconnect,
   });
@@ -157,16 +157,111 @@ describe("设置 › 自进化", () => {
     expect(spies.setSettings).not.toHaveBeenCalled();
   });
 
-  it("Harbor 缺失：评估环境组顶部有一行提示", async () => {
-    install({ base: "none" });
+  it("Harbor 没装：行上有「安装」按钮；没连接的云端「连接」不可用，点卡片不开弹窗", async () => {
+    install({ harbor: "none" });
+    const u = user();
     await renderSettings();
-    expect(await screen.findByRole("alert")).toHaveTextContent("没有找到 Harbor。");
+    expect(screen.getByText("Harbor")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "安装" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "连接 Modal" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "连接 Daytona" })).toBeDisabled();
+    await u.click(card("Modal"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // 本机 Docker 不受影响。
+    expect(card("本机 Docker")).toHaveAttribute("aria-checked", "true");
   });
 
-  it("连接 Modal：缺组件先安装、再轮询、再验证，成功后弹窗关掉，卡片显示遮盖过的 Key 并被选中", async () => {
+  it("点「安装」：不带代理地址；先是「正在安装…」，轮询到装好后显示「已安装 0.20.0」，「连接」变可用", async () => {
+    const spies = install({ harbor: "none" });
+    const u = user();
+    await renderSettings();
+    await u.click(screen.getByRole("button", { name: "安装" }));
+    expect(spies.install).toHaveBeenCalledWith({});
+    expect(await screen.findByText("正在安装…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "安装" })).toBeNull();
+    expect(screen.getByRole("button", { name: "连接 Modal" })).toBeDisabled();
+
+    await advance(3100);
+    expect(await screen.findByText("已安装 0.20.0")).toBeInTheDocument();
+    expect(screen.queryByText("正在安装…")).toBeNull();
+    expect(screen.getByRole("button", { name: "连接 Modal" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "安装" })).toBeNull();
+  });
+
+  it("展开「高级设置」填代理地址再点「安装」：请求里带这个地址", async () => {
+    const spies = install({ harbor: "none" });
+    const u = user();
+    await renderSettings();
+    expect(screen.queryByLabelText("代理地址")).toBeNull();
+    const toggle = screen.getByRole("button", { name: "高级设置" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await u.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const input = screen.getByLabelText("代理地址");
+    expect(input).toHaveAttribute("placeholder", "http://127.0.0.1:7890");
+    await u.type(input, "http://127.0.0.1:7897");
+    await u.click(screen.getByRole("button", { name: "安装" }));
+    expect(spies.install).toHaveBeenCalledWith({ proxyUrl: "http://127.0.0.1:7897" });
+  });
+
+  it("代理地址不是 http(s) 开头：行下面红字，不发请求；改动输入后红字消失", async () => {
+    const spies = install({ harbor: "none" });
+    const u = user();
+    await renderSettings();
+    await u.click(screen.getByRole("button", { name: "高级设置" }));
+    await u.type(screen.getByLabelText("代理地址"), "ftp://x");
+    await u.click(screen.getByRole("button", { name: "安装" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("代理地址要以 http:// 或 https:// 开头。");
+    expect(spies.install).not.toHaveBeenCalled();
+    await u.type(screen.getByLabelText("代理地址"), "s");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("安装失败：行下面「安装失败：」加原因，按钮是「重新安装」", async () => {
+    install({ harbor: "none", install: "fail" });
+    const u = user();
+    await renderSettings();
+    await u.click(screen.getByRole("button", { name: "安装" }));
+    await advance(3100);
+    expect(await screen.findByRole("button", { name: "重新安装" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("安装失败：error: Failed to fetch: `https://pypi.org/simple/modal/` Connection refused");
+  });
+
+  it("起始就是失败：显示原因和「重新安装」；是旧清单：显示「更新」；不可用：淡色文字没有按钮", async () => {
+    install({ harbor: "failed" });
+    await renderSettings();
+    expect(screen.getByRole("alert")).toHaveTextContent("安装失败：");
+    expect(screen.getByRole("button", { name: "重新安装" })).toBeInTheDocument();
+    cleanup();
+
+    install({ harbor: "outdated" });
+    await renderSettings();
+    expect(screen.getByRole("button", { name: "更新" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "连接 Modal" })).toBeDisabled();
+    cleanup();
+
+    install({ harbor: "unavailable" });
+    await renderSettings();
+    expect(screen.getByText("不可用")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(安装|更新|重新安装)$/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "连接 Modal" })).toBeDisabled();
+  });
+
+  it("安装请求被拒绝（正在评估）：用底部提示显示原因，按钮还在", async () => {
+    const spies = install({ harbor: "none" });
+    spies.install.mockResolvedValueOnce({ ok: false, reason: "busy", message: "正在评估，结束后再试。" });
+    const u = user();
+    await renderSettings();
+    await u.click(screen.getByRole("button", { name: "安装" }));
+    expect(await screen.findByText("正在评估，结束后再试。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "安装" })).toBeEnabled();
+  });
+
+  it("连接 Modal：提交后直接验证，没有安装那一步；成功后弹窗关掉，卡片显示遮盖过的 Key 并被选中", async () => {
     const spies = install();
     const u = user();
     await renderSettings();
+    expect(screen.getByText("已安装 0.20.0")).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "连接 Modal" }));
     const dialog = await screen.findByRole("dialog", { name: "Modal" });
     expect(within(dialog).getByText("评估时，模型的 API Key 会发送至 Modal")).toBeInTheDocument();
@@ -174,15 +269,12 @@ describe("设置 › 自进化", () => {
     await fillModal(u, dialog);
     await u.click(within(dialog).getByRole("button", { name: "连接" }));
 
-    expect(spies.install).toHaveBeenCalledWith({ provider: "modal" });
-    expect(within(dialog).getByText("正在安装 Modal 组件…")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "连接中…" })).toBeDisabled();
-    expect(within(dialog).getByRole("button", { name: "取消" })).toBeDisabled();
-    expect(spies.connect).not.toHaveBeenCalled();
-
-    await advance(3100);
+    expect(spies.install).not.toHaveBeenCalled();
     expect(spies.connect).toHaveBeenCalledWith({ provider: "modal", tokenId: FAKE_ID, tokenSecret: FAKE_SECRET });
     expect(within(dialog).getByText("正在验证 Token…")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/正在安装/)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "连接中…" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "取消" })).toBeDisabled();
     await advance(1100);
 
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -193,20 +285,6 @@ describe("设置 › 自进化", () => {
     expect(await screen.findByText("已连接")).toBeInTheDocument();
   });
 
-  it("安装组件失败：显示原因，不去连接", async () => {
-    const spies = install({ component: "failed" });
-    const u = user();
-    await renderSettings();
-    await u.click(screen.getByRole("button", { name: "连接 Modal" }));
-    const dialog = await screen.findByRole("dialog", { name: "Modal" });
-    await fillModal(u, dialog);
-    await u.click(within(dialog).getByRole("button", { name: "连接" }));
-    await advance(3100);
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("安装 Modal 组件失败：");
-    expect(spies.connect).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole("button", { name: "取消" })).toBeEnabled();
-  });
-
   it("Key 被拒绝：显示返回的话，弹窗不关，输入还在", async () => {
     const spies = install();
     const u = user();
@@ -215,7 +293,6 @@ describe("设置 › 自进化", () => {
     const dialog = await screen.findByRole("dialog", { name: "Modal" });
     await fillModal(u, dialog, "bad-FAKE-0000000000");
     await u.click(within(dialog).getByRole("button", { name: "连接" }));
-    await advance(3100);
     await advance(1100);
     expect(spies.connect).toHaveBeenCalledTimes(1);
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Modal 没有接受这个 Token。");
