@@ -88,6 +88,11 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     const runOf = (n: number) => (before.journal.readEvents().find(event => event.type === "user/message" && (event.data as { content: string }).content === `prompt ${n}`)!.data as { agentRunId: string }).agentRunId;
     const run2 = runOf(2);
 
+    // A client with a longer, replaced Journal should see a conflict, not an out-of-range read.
+    await expect(app.rewindAndSubmit("main", { runId: run2, expectedThroughSeq: seen + 10 }, "edit-ahead", "old")).rejects.toMatchObject({ code: "REWIND_CONFLICT" });
+    expect(bash.stopped).toEqual([]);
+    expect(subagentStops).toEqual([]);
+
     // A client that saw an older position conflicts once a newer Turn exists after it.
     const stale = before.journal.readEvents().find(event => event.type === "turn/start" && (event.data as { turnId: string }).turnId === "turn-4")!.seq - 1;
     await expect(app.rewindAndSubmit("main", { runId: run2, expectedThroughSeq: stale }, "edit-stale", "edited")).rejects.toMatchObject({ code: "REWIND_CONFLICT" });
@@ -139,11 +144,21 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     during = undefined;
     expect(await generation()).toBe(1);
     expect((await sessions.readProjection({ sessionId: "main", beforeSeq: 1 })).snapshot.historyGeneration).toBe(1);
+    expect((await runs.service.snapshot("main")).historyGeneration).toBe(1);
+    // The first Run survived the rewrite. Its id and even the latest seq cannot identify this history.
+    for (const expectedHistoryGeneration of [undefined, 0, 2]) {
+      const position = { runId: run1, expectedThroughSeq: after.journal.lastSeq, expectedHistoryGeneration };
+      await expect(app.rewindAndSubmit("main", position, "other-window", "obsolete")).rejects.toMatchObject({ code: "REWIND_CONFLICT" });
+    }
+    expect(await generation()).toBe(1);
+    expect(subagentStops).toEqual(["main"]);
+    expect(runs.service.isHeld("main")).toBe(false);
     // This cut removes the first rewind marker. Counting surviving markers would reuse generation 1.
-    const earlier = await app.rewindAndSubmit("main", { runId: run1, expectedThroughSeq: after.journal.lastSeq }, "edit-earlier", "again");
+    const earlier = await app.rewindAndSubmit("main", { runId: run1, expectedThroughSeq: after.journal.lastSeq, expectedHistoryGeneration: 1 }, "edit-earlier", "again");
     await runs.service.waitForTask("main", earlier.task.taskId);
     expect(sessions.getOpen("main")!.journal.readEvents().filter(event => event.type === "session/rewound")).toHaveLength(1);
     expect(await generation()).toBe(2);
+    expect((await runs.service.snapshot("main")).historyGeneration).toBe(2);
   } finally {
     removeGate();
     await background.dispose();

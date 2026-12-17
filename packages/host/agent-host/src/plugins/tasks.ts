@@ -3,7 +3,7 @@ import { fileReferenceBlocks, responseExcerptBlocks } from "@actspace/shared";
 import { validateRunReferences } from "@actspace/shared/composer-reference-validation";
 import { resolveWorkspaceFileReference } from "../node-ports/workspace-file-reference.js";
 import { isDeepStrictEqual } from "node:util";
-import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskConfiguration } from "@actspace/shared/runtime-v2";
+import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskConfiguration, type TaskRewind } from "@actspace/shared/runtime-v2";
 import { HostError, HostRequestError, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
 import type { HostConfig } from "../config.js";
 
@@ -59,11 +59,17 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     await admitAgent(registry, context, session?.ownerAgentId, config.defaultModel !== undefined ||
       !!(selection && resolvePublishedModel(config.providers, selection.model, selection.connectionId)));
     const agentRunId = params.agentRunId === undefined ? undefined : stringParam(params, "agentRunId", 128);
-    let rewind: { runId: string; expectedThroughSeq: number } | undefined;
+    let rewind: TaskRewind | undefined;
     if (params.rewind !== undefined) {
       if (!isRecord(params.rewind)) throw new HostRequestError("Invalid rewind");
-      fields(params.rewind, ["runId", "expectedThroughSeq"]);
-      rewind = { runId: stringParam(params.rewind, "runId", 128), expectedThroughSeq: integerParam(params.rewind, "expectedThroughSeq", Number.MAX_SAFE_INTEGER) };
+      fields(params.rewind, ["runId", "expectedThroughSeq", "expectedHistoryGeneration"]);
+      rewind = {
+        runId: stringParam(params.rewind, "runId", 128),
+        expectedThroughSeq: integerParam(params.rewind, "expectedThroughSeq", Number.MAX_SAFE_INTEGER),
+        ...(params.rewind.expectedHistoryGeneration === undefined ? {} : {
+          expectedHistoryGeneration: integerParam(params.rewind, "expectedHistoryGeneration", Number.MAX_SAFE_INTEGER),
+        }),
+      };
     }
     // A rewind replaces the edited Turn; any other submission queues behind the Session's work.
     const admit = async (content: RuntimeJsonValue) => {
@@ -83,6 +89,11 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
         : isRecord(stored) && stored.kind === "composer-task" && isRecord(stored.original) && isDeepStrictEqual({ fileReferences: [], responseAnnotations: [], ...stored.original }, original);
       if (!matches) throw new HostError("CONFLICT", "Submission identity already belongs to different content");
       return app.submitTask(sessionId, submissionId, stored, agentRunId);
+    }
+    // Reject known stale edits before pinning uploads. The application checks again under its hold.
+    if (rewind && session?.historyGeneration !== undefined &&
+        ((rewind.expectedHistoryGeneration ?? 0) !== session.historyGeneration || rewind.expectedThroughSeq > session.throughJournalSeq)) {
+      throw new HostError("CONFLICT", "REWIND_CONFLICT");
     }
     const referencesInput = await validateRunReferences({
       inspectSession: id => app.inspectSession(id), readSessionProjection: input => app.readSessionProjection(input),

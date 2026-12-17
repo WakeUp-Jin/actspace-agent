@@ -81,12 +81,16 @@ export class ClientSessionStore {
   applySnapshot(snapshot: RuntimeSessionSnapshot, options: { readonly requestGeneration?: number; readonly runtimeInstanceId?: string } = {}): boolean {
     const cell = this.#cell(snapshot.sessionId);
     if (options.requestGeneration !== undefined && options.requestGeneration !== cell.requestGeneration) return false;
-    if (cell.snapshot !== null && snapshot.throughJournalSeq < cell.snapshot.throughJournalSeq) return false;
-    if (options.runtimeInstanceId !== undefined && cell.runtimeInstanceId !== null && options.runtimeInstanceId !== cell.runtimeInstanceId) {
+    const history = snapshot.historyGeneration ?? 0;
+    const previous = cell.snapshot?.historyGeneration ?? 0;
+    if (history < previous || (cell.snapshot && history === previous && snapshot.throughJournalSeq < cell.snapshot.throughJournalSeq)) return false;
+    if (history > previous || (options.runtimeInstanceId !== undefined && cell.runtimeInstanceId !== null && options.runtimeInstanceId !== cell.runtimeInstanceId)) {
       this.#overlays.delete(snapshot.sessionId);
     }
     this.#cells.set(snapshot.sessionId, Object.freeze({
-      ...cell,
+      ...(history > previous ? emptyClientSessionCell(snapshot.sessionId) : cell),
+      requestGeneration: cell.requestGeneration,
+      lastLiveSeq: cell.lastLiveSeq,
       snapshot,
       status: "ready",
       error: null,
@@ -140,7 +144,12 @@ export class ClientSessionStore {
     const cell = this.#cell(envelope.sessionId);
     if (requestGeneration !== undefined && requestGeneration !== cell.requestGeneration) return false;
     if (envelope.snapshot.sessionId !== envelope.sessionId || envelope.snapshot.throughJournalSeq !== envelope.throughJournalSeq) throw new Error("Session projection revision mismatch.");
-    if (this.#resetting.delete(envelope.sessionId)) {
+    // A reconnect can miss session/rewound entirely. Never merge windows across histories,
+    // even when the replacement has already grown past the previous last seq.
+    const history = envelope.snapshot.historyGeneration ?? 0;
+    const previous = cell.snapshot?.historyGeneration ?? 0;
+    if (history < previous) return false;
+    if (this.#resetting.delete(envelope.sessionId) || history > previous) {
       const values: Record<string, RuntimeJsonValue> = {};
       const revisions: Record<string, number> = {};
       for (const [key, value] of Object.entries(envelope.values)) if (value !== undefined) { values[key] = value; revisions[key] = envelope.throughJournalSeq; }

@@ -6,6 +6,8 @@
 
 HostClient 在接收会话快照时检查 `historyGeneration`，直连和转发执行相同校验。代次缺失或无效时返回 `INCOMPATIBLE_PROTOCOL`，不推进观察位置。历史代次与订阅代次独立，字段位置见 [共享契约](../../util/shared/README.md#会话历史代次)。
 
+`ClientSessionStore` 仅合并同代的消息页。漏收回退通知后也会整体采用更高代次，忽略之后到达的旧代次响应。
+
 服务拨号时把本机身份传给 `authenticate`，在持久化配对后安装 `setPeerHandler`。同一条 WebSocket 上，反向 `peer.request` 使用字符串编号，普通请求使用数字编号。只有共享协议列出的服务请求可以进入处理函数。
 
 客户端调用 `client.call(method, params, undefined, { targetHostId })` 通过入口服务转发。业务方法和参数保持原形，目标在请求顶层。入口服务检查目标连接的能力，向对端发送带 `forwarded: true` 的业务请求。设备不能设置该标记，已转发的请求不能再指定目标。

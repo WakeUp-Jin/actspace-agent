@@ -980,13 +980,16 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
    * 再带 `rewind` 提交。成功后会话整体重载；失败时卸下乐观 run、恢复原来的消息流，错误抛给编辑器（它会重新打开）。
    */
   const resendTurn = useCallback(async (edit: TurnResend) => {
-    const { sessionId, runId, fromSeq, text, options } = edit;
+    const { sessionId, runId, fromSeq, text, options, position } = edit;
     const refuse = (message: string) => {
       setComposerNotice({ sessionId, text: message });
       return new Error(message);
     };
-    const expectedThroughSeq = sessionStore.peek(sessionId)?.snapshot?.throughJournalSeq;
-    if (expectedThroughSeq === undefined) throw refuse(REWIND_ERROR_MESSAGES.REWIND_CONFLICT);
+    const current = sessionStore.peek(sessionId)?.snapshot;
+    if (!position || !current || sessionStore.isResetting(sessionId) || position.historyGeneration !== (current.historyGeneration ?? 0)) {
+      throw refuse(REWIND_ERROR_MESSAGES.REWIND_CONFLICT);
+    }
+    const rewind = { runId, expectedThroughSeq: position.throughJournalSeq, expectedHistoryGeneration: position.historyGeneration };
     if (liveRuns.has(sessionId) || sendsInFlightRef.current.get(sessionId)) throw refuse(REWIND_ERROR_MESSAGES.SESSION_BUSY);
     patchLocal(sessionId, { lastSendOptions: options, rewinding: { fromSeq } });
     setFailedForSession(sessionId, false);
@@ -996,11 +999,14 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     const inFlight = sendsInFlightRef.current;
     inFlight.set(sessionId, (inFlight.get(sessionId) ?? 0) + 1);
     try {
-      await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, { agentRunId, rewind: { runId, expectedThroughSeq } });
+      await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, { agentRunId, rewind });
     } catch (error) {
       endOptimistic();
       patchLocal(sessionId, { rewinding: undefined });
       recheckSessionOwner(sessionId);
+      // A rejection can be the first sign that we missed an update while disconnected.
+      void readSessionPage(sessionId);
+      void refreshTaskQueue(sessionId).catch(reportSessionFailure(sessionId, QUEUE_REFRESH_FAILED));
       throw refuse(error instanceof Error ? error.message : String(error));
     } finally {
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
@@ -1009,7 +1015,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     // 实时事件可能晚到或丢失：发起回退的窗口自己重载一次（重复的重载由 store 的整体替换标记合并）。
     handleSessionRewound(sessionId);
     if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
-  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound, recheckSessionOwner]);
+  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound, recheckSessionOwner, readSessionPage, refreshTaskQueue, reportSessionFailure]);
 
   const handleSend = useCallback(async (
     text: string,

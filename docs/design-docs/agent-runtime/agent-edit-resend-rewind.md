@@ -19,7 +19,7 @@
 | 什么时候能编辑 | 会话空闲：没有运行中的 run、没有排队或已引导的消息、没有进行中的压缩。从父会话复制来的轮次（分叉、侧边对话继承的部分）不能编辑 |
 | 发送后 | 被编辑的轮次和之后的轮次立刻从消息流移除，新提问以「发送中」出现在原位置；之后照常开始新的一轮 |
 | 后端做法 | 整份旧日志归档到会话的 `recovery/`，日志重写成被编辑轮之前的前缀，释放会话后重新打开，所有投影从新日志推出 |
-| 过期检查 | 前端带上它看到的日志位置；那之后又出现了新的轮次就拒绝，让用户先看最新内容 |
+| 过期检查 | 以开始编辑时的历史代次和日志位置为准。另一端已改写历史，或此后有新一轮时，保留现有对话并提示重新编辑 |
 | 文件 | 不回滚工作区文件 |
 | 被移除的轮次 | 界面上找不回；旧日志留在 `recovery/` 里，只用于排查 |
 | 运行中的后台任务、子 Agent | 停掉，不发完成通知 |
@@ -38,16 +38,16 @@
 type SubmitTaskInput = {
   // ...原有字段
   /** 从这一轮重来：先回退再接纳这条提问。 */
-  readonly rewind?: { readonly runId: string; readonly expectedThroughSeq: number };
+  readonly rewind?: { readonly runId: string; readonly expectedThroughSeq: number; readonly expectedHistoryGeneration?: number };
   /** 希望这条任务开始时使用的 run id；空闲会话的乐观显示用它对上 live run（§5.2）。 */
   readonly agentRunId?: string;
 };
 ```
 
 - `runId`：被编辑那一轮的 run（durable 用户块上的 `runId`）。
-- `expectedThroughSeq`：前端当前看到的日志位置（cell 快照的 `throughJournalSeq`）。
+- `expectedThroughSeq` 和 `expectedHistoryGeneration` 取自打开编辑器时同一份快照的 `throughJournalSeq` 和 `historyGeneration`。输入、淡出和失败恢复期间都沿用这两个值。旧客户端未传代次只表示第 0 代。
 - 提交仍按 `submissionId` 去重：同一个 `submissionId` 已有任务就直接返回它，不再回退。这样回退成功但回执丢失时，重试不会再回退一次。
-- 远端 Host 的 `tasks.submit` 同样接受 `rewind`、`runId` 两个参数。
+- 远端 Host 的 `tasks.submit` 同样接受 `rewind`、`agentRunId`。先按上条处理重复请求，再检查代次和越界序号，已过期的编辑不会消耗上传件。旧服务可能拒绝新增字段，配对双方应同步更新。
 
 桌面端 `tasks.submit` 先照常准备内容（引用校验、附件导入），准备失败按现有方式拒绝，不动会话；准备好后有 `rewind` 就调 `registry.rewindAndSubmit(...)`，否则调 `submitTask`。
 
@@ -56,8 +56,8 @@ type SubmitTaskInput = {
 `rewindAndSubmit(sessionId, rewind, submissionId, content, agentRunId?) => TaskReceipt`，按顺序：
 
 1. **占住会话**。`AgentService.hold(sessionId)`：被占住的会话不开始新 run（`canStart` 返回 false），可以接纳任务、取消任务。同一会话同时只能有一次回退，`submitTask`、改工作模式等写操作在回退期间返回 `SESSION_BUSY`。
-2. **检查空闲**。有运行中 run、有 claimed 任务、队列里有用户任务时返回 `SESSION_BUSY`。队列里只有后台唤醒任务时取消它们。
-3. **过期检查**。`flush` 后，`expectedThroughSeq` 之后出现了 `turn/start` 或 `user/message` 就返回 `REWIND_CONFLICT`。后台结算、标题更新这类事件不算冲突。
+2. **检查空闲**。存在运行中的 run、claimed 任务或排队的用户任务时返回 `SESSION_BUSY`。此时保留后台唤醒任务。
+3. **过期检查**。占住会话后重新取当前写入句柄并 `flush`。代次不一致、位置超过当前日志末尾，或最新的 `turn/start`、`user/message` 序号超过编辑起点时，返回 `REWIND_CONFLICT`。读取日志索引，不扫描历史。标题更新和后台结算不算新一轮。检查通过后才取消排队的后台唤醒。
 4. **停掉后台工作**。运行中的子 Agent 用新方法 `SubagentManager.stopAll(rootId)` 停掉：中断并等它结算，结算不写收件箱、不唤醒主 Agent，`delivery` 记 `lost`。运行中的后台 Bash 用 `registry.stop(sessionId, taskId, "rewind")`（已有，结果不通知）。等全部结算完。
 5. **算切点**（§3.3），得到前缀、收尾事件和要清理的子会话。
 6. **重写日志**（§3.4），拿到重新打开的会话。
@@ -145,7 +145,7 @@ JSONL 存储的两个新方法（`SessionStorage` 上可选，内存测试存储
 | 代码 | 什么时候 | 前端提示 |
 |---|---|---|
 | `SESSION_BUSY` | 有运行、有排队，或者正在回退 | 正在运行或有排队消息，结束后再编辑。 |
-| `REWIND_CONFLICT` | 前端看到的位置之后又有了新的一轮 | 这段对话有了新内容，看过最新内容后再编辑。 |
+| `REWIND_CONFLICT` | 打开编辑器之后有新一轮，或历史已改写、日志位置无效 | 这段对话有了新内容，看过最新内容后再编辑。 |
 | `REWIND_TURN_NOT_FOUND` / `REWIND_INHERITED` / `REWIND_UNAVAILABLE` | 见上 | 这条提问不能再编辑。 |
 
 桌面端把它们转成 `TaskSubmissionResult` 的 `submission-failed` / `rejected`，带上面的提示文案。远端 Host 用 `HostError("CONFLICT" | "BUSY" | ...)`，桌面远端适配器转成同样的结果。
@@ -178,11 +178,11 @@ JSONL 存储的两个新方法（`SessionStorage` 上可选，内存测试存储
 
 - 编辑时，编辑器所在轮的正文、轮尾，以及之后所有轮次加一个变淡类：`opacity 0.3`、降低饱和度、不响应鼠标。只用 token 和已有工具类，不写死颜色。
 - 发送：
-  1. 被编辑轮和之后的轮次用 0.24s 淡出后从消息流移除（会话本地状态 `rewinding = { fromRunId }`，消息流按它过滤）。
+  1. 变淡的部分在 240ms 内淡出。此时连续按回车只提交一次。会话本地状态 `rewinding = { fromSeq }` 让消息流隐藏原轮及之后的内容。
   2. 生成新的 run id，立刻在 `LiveRunStore` 里挂一个乐观 run：用户块就是编辑后的内容，`waitingForModel = true`。界面上它出现在原位置，显示「发送中」。
   3. 调 `tasks.submit`，带 `rewind` 和 `agentRunId`。
   4. 成功：会话整体重载（§5.4），重载完清掉 `rewinding`。Host 用这个 run id 开始 run，`agent_run_started` 对上同一个 run，用户块原地继续，不重挂。
-  5. 失败：卸下乐观 run，清掉 `rewinding`，这一轮重新进入编辑，编辑器里是刚才的内容，下方 Composer 的提示行显示 §3.7 的文案。
+  5. 失败后卸下乐观 run，清掉 `rewinding`，刷新会话与任务。原轮仍可编辑时恢复输入和初始位置，Composer 显示失败原因。历史已变时需先保留输入，退出编辑，查看最新内容后再打开。
 
 ### 5.3 吸顶提问条
 
@@ -193,11 +193,11 @@ JSONL 存储的两个新方法（`SessionStorage` 上可选，内存测试存储
 
 ### 5.4 回退后的整体重载
 
-`ClientSessionStore` 只接受更大的 seq，回退后要显式重置：
+`ClientSessionStore` 只在同一代历史中合并消息和页。重连时即使错过回退通知，也要整体采用更高代次的快照，丢掉旧页、旧投影和临时叠加内容。迟到的低代次响应无论序号大小都忽略。
 
 - 新方法 `ClientSessionStore.reset(sessionId)`：`requestGeneration + 1`（丢弃进行中的旧读取），记一个「下次整体替换」标记。标记在时：这个会话的日志增量更新直接丢掉；下一次 `applyEnvelope` 不和旧窗口、旧消息合并，整体替换快照、窗口、投影值，然后清掉标记。旧内容在新内容到达前继续显示，不闪加载态。
 - `DesktopSessionBridge`：收到类型为 `session/rewound` 的日志更新，先 `reset` 再刷新；新方法 `reset(sessionId)` 供发起回退的窗口在提交成功后直接调用。
-- App：收到 `session/rewound` 后，`TaskQueueStore.evict(sessionId)`（任务快照的 revision 也变小了）并重新取任务快照；本地状态里清掉 `messageQueue`、`compactionFailure`、`bashUpdates`。
+- App 收到 `session/rewound` 后调用 `taskQueue.forgetSnapshot(sessionId)`，重取任务快照，清掉本地队列和压缩失败提示。桌面和 Web 仅在同一代次内比较任务 `revision`。较新代次不回放旧任务通知，若上一份快照确认的运行已被移除，释放对应的实时状态。刚提交、尚未确认的新提问保留。
 - 远端会话：桌面远端适配器把 Host 的日志更新照常转成 live 日志更新，类型判断在 bridge 里，不另加通道。
 - Web 客户端：`SessionObserver` 收到 `session/rewound` 的投影更新，同样 `reset` 再刷新，并重新取任务快照、卸下 live run。Web 端本次不提供编辑入口。
 

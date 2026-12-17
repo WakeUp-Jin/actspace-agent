@@ -4,7 +4,7 @@ import { TaskError, type TaskSnapshot, type TaskRecord, type RunRecord } from ".
 import { TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT, TASK_OWNER, validateSchedulingEvent } from "./task-events.js";
 
 /** Keep inherited Journal facts for provenance, but never inherit executable state. */
-export function projectTasks(sessionId: string, events: readonly SessionEventEnvelopeV1[], initial?: TaskSnapshot): TaskSnapshot {
+export function projectTasks(sessionId: string, events: readonly SessionEventEnvelopeV1[], initial?: TaskSnapshot, historyGeneration = initial?.historyGeneration ?? 0): TaskSnapshot {
   const tasks = new Map<string, TaskRecord>(initial?.tasks.map(task => [task.taskId, task]));
   const submissions = new Set(initial?.tasks.map(task => task.submissionId));
   const runs = new Map<string, RunRecord>(initial?.runs.map(run => [run.runId, run]));
@@ -122,6 +122,6 @@ export function projectTasks(sessionId: string, events: readonly SessionEventEnv
   }
   // Records were validated individually above. A projection spans many records and
   // must not inherit the Journal's per-record byte limit.
-  return freezeRuntimeJson({ sessionId, revision, paused, tasks: [...tasks.values()], queue, runs: [...runs.values()] });
+  return freezeRuntimeJson({ sessionId, ...(historyGeneration ? { historyGeneration } : {}), revision, paused, tasks: [...tasks.values()], queue, runs: [...runs.values()] });
 }
 function invalid(): never { throw new TaskError("INVALID_EVENT"); }

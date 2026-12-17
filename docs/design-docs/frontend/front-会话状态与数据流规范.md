@@ -172,7 +172,7 @@ type SessionLocalState = {
 
 ### 6.1 会话回退后的重载
 
-Host 回退会话时日志被改写成更短的前缀，序号和任务快照修订号都会变小，增量合并不再成立（[编辑提问重发](../agent-runtime/agent-edit-resend-rewind.md) §5.4）。
+Host 回退后会重用日志序号和任务修订号，同一序号也可能对应不同内容。只有同一 `historyGeneration` 的页面可以合并、同代的 `revision` 可以比较。断线错过回退事件时，更高代次的快照仍能替换旧历史，旧代次的迟到响应也不能覆盖它。详见[编辑提问重发](../agent-runtime/agent-edit-resend-rewind.md) §5.4。
 
 - 收到 `session/rewound`（以及发起回退的窗口在提交成功后）：`ClientSessionStore.reset(sessionId)` 丢掉在途读取、拒绝日志增量，下一份信封整体替换 cell；`DesktopSessionBridge` 对它整页重读（未被观看的保留 cell 也 reset，重新打开时直接替换）。
 - App 同时 `taskQueue.forgetSnapshot`（下一份更小修订号的快照直接接受）、清空本地队列投影和压缩失败块、重读任务快照，重载完清掉 `rewinding`。

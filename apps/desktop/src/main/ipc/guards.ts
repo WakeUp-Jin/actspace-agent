@@ -218,7 +218,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.resourceMonitor.watch, input => typeof input === "boolean" ? null : "Invalid monitoring state"],
   // 任务与审批
   [contract.tasks.command, taskCommand],
-  [contract.tasks.submit, shape({ sessionId: "string", submissionId: "string", userInput: "string", attachments: "array?", fileReferences: "array?", responseAnnotations: "array?", rewind: optional(nested({ runId: "string", expectedThroughSeq: integer(0) })), agentRunId: "string?" }, "Invalid task submission")],
+  [contract.tasks.submit, shape({ sessionId: "string", submissionId: "string", userInput: "string", attachments: "array?", fileReferences: "array?", responseAnnotations: "array?", rewind: optional(nested({ runId: "string", expectedThroughSeq: integer(0), expectedHistoryGeneration: value => value === undefined || integer(0)(value) })), agentRunId: "string?" }, "Invalid task submission")],
   [contract.tasks.abort, shape({ sessionId: "string", agentRunId: "string" }, "Invalid agent run")],
   [contract.tasks.listBackground, sessionRef],
   [contract.tasks.readBackgroundOutput, backgroundTask],

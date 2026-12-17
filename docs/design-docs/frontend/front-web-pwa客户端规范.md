@@ -142,7 +142,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 ### 6.2 会话页
 
 - **顶栏**：返回、会话标题，下面一行状态点 + 状态词 + 服务器名。窄屏保留完整的单行状态词，过长的服务器名截断。
-- **进入时**：`sessions.observe` 拿快照交给 `ClientSessionStore`；运行中按 V1 的方式用 `sessions.output` 回放未定稿的正文，之后 `host.event` 按 `kind` 分发（`projection`、`live`、`tasks`、`approvals`）。离开时 `sessions.unobserve`；滚到顶用 `sessions.page` 加载更早的消息；重连后重新 observe，`epoch` 变了整体替换。这部分和 V1 一样。
+- 进入时用 `sessions.observe` 取得快照并交给 `ClientSessionStore`，运行中的正文通过 `sessions.output` 补齐。`host.event` 按 `kind` 分发，离开时 `sessions.unobserve`。滚到顶用 `sessions.page` 加载更早的消息。重连后重新观察，`epoch` 变化时整体替换。即使 `epoch` 没变，遇到更新的历史代次也整体采用该代的消息与任务，忽略旧代的迟到响应。
 - **时间线**按轮次拆分（规则和桌面端 `turns.ts` 一样）：
   - 用户消息：右侧浅灰底卡片，圆角 12；超过 6 行折叠，「展开 / 收起」。
   - 回复：无底色正文，Markdown；代码块带复制按钮。

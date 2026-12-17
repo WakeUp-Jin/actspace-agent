@@ -133,6 +133,18 @@ describe("live run store", () => {
 describe("task queue store", () => {
   const snapshot = (sessionId: string, revision: number, runs: TaskSnapshot["runs"] = []): TaskSnapshot => ({ sessionId, revision, paused: false, queue: [], tasks: [], runs });
 
+  it("accepts a shorter task queue after a missed rewind and ignores the old response arriving later", () => {
+    const tasks = createTaskQueueStore();
+    const before = snapshot("s1", 70);
+    const next = { ...snapshot("s1", 28), historyGeneration: 1 };
+    expect(tasks.accept(before)).not.toBeNull();
+    expect(tasks.accept(next)).toEqual({ previous: undefined });
+    expect(tasks.accept(before)).toBeNull();
+    expect(tasks.snapshot("s1")).toBe(next);
+    expect(tasks.accept({ ...next, revision: 18 })).toBeNull();
+    expect(tasks.accept({ ...next, revision: 29 })?.previous).toBe(next);
+  });
+
   it("keeps newer revisions and releases everything a session held on evict", () => {
     const tasks = createTaskQueueStore();
     expect(tasks.accept(snapshot("s1", 3))).not.toBeNull();
@@ -204,6 +216,20 @@ describe("task queue store", () => {
       const effects = { tasks, runs, patchLocal: vi.fn(), notice: vi.fn(), refreshSession };
       return { tasks, runs, refreshSession, effects };
     };
+
+    it("releases a run removed by a missed rewind without removing a new local send", () => {
+      const { runs, effects } = setup();
+      const running = { ...terminal("old"), state: "running" } as const;
+      applyTaskSnapshot(snapshot("s1", 60, [running]), effects);
+      expect(runs.has("s1")).toBe(true);
+      applyTaskSnapshot({ ...snapshot("s1", 25), historyGeneration: 1 }, effects);
+      expect(runs.has("s1")).toBe(false);
+      expect(runs.isTerminal("old")).toBe(true);
+      const pending = run("s1", "optimistic");
+      runs.start(pending);
+      applyTaskSnapshot({ ...snapshot("s1", 16), historyGeneration: 2 }, effects);
+      expect(runs.get("s1")).toBe(pending);
+    });
 
     it("rereads durable messages first, then unloads the run (recovered = false)", async () => {
       const { runs, refreshSession, effects } = setup();

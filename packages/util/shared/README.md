@@ -14,6 +14,8 @@
 
 `HostSessionSnapshot.historyGeneration` 是必填的非负安全整数。同一来源服务、同一会话的历史从 0 开始，每次编辑重发成功重写时加一。追加、改名、观察重连和服务重启保持原值。只拼接同代页面。收到更新的代次时，旧代次的全部查询页和迟到响应都失效。
 
+`TaskRewind` 使用编辑器打开时的 `expectedHistoryGeneration` 和 `expectedThroughSeq`。未传代次的旧请求只适用于从未回退的历史。`TaskSnapshot.historyGeneration` 在第 0 代可省略。桌面端和 Web 端先比较任务快照代次，再比较同代的 `revision`。
+
 | Host 返回 | 代次位置 |
 | --- | --- |
 | `sessions.page`（`HostSessionPage`）、`sessions.tool` | `snapshot.historyGeneration` |
