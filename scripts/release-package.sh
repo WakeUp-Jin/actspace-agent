@@ -82,7 +82,7 @@ if [[ -z "${app_executable_name}" ]]; then
   app_executable_name="actspace"
 fi
 generated_at="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-git_sha="${GITHUB_SHA:-$(git -C "${repo_root}" rev-parse HEAD 2>/dev/null || echo unknown)}"
+git_sha="${RELEASE_SHA:-${GITHUB_SHA:-$(git -C "${repo_root}" rev-parse HEAD 2>/dev/null || echo unknown)}}"
 
 rm -rf "${dist_dir}"
 mkdir -p "${artifact_root}"

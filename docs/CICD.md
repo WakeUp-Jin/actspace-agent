@@ -16,11 +16,11 @@
 | 工作流 | 触发 | 内容 |
 |---|---|---|
 | `base-checks.yml` | `pull_request`（**不带路径过滤**）、`push: main`、手动 | `repository-checks`（`scripts/ci.sh` + markdownlint）。每个 PR 都会产生这个 check，是 `main` ruleset 的 required status check。 |
-| `ci.yml` | 每个 PR、涉及工程输入的 main push、手动 | `changes` 判断改动。Linux 保留 lint、类型、脚本、包、桌面、官网与 Browser Bridge 全量检查。`build` 由三端并行构建并运行原生回归，`ci-gate` 汇总。 |
+| `ci.yml` | 每个 PR、涉及工程输入的 main push、手动 | `changes` 判断改动，PR 改桌面版本时预检双语说明。Linux 保留 lint、类型、脚本、包、桌面、官网与 Browser Bridge 全量检查。`build` 由三端并行构建并运行原生回归，`ci-gate` 汇总。 |
 | `agent-cli-binaries.yml` | `pull_request` 改到 CLI / packages / 打包脚本或它跑的测试时、手动 | 在 CLI 支持的最低 Node 大版本上跑两个并行 job：`managed-esm`（构建并校验 managed package，artifact 保留 3 天）、`process-tests`（CLI 进程级测试，跑的是 workspace 里的 `apps/cli/dist/cli.js`，不读打出来的包）。 |
 | `supply-chain-security.yml` | `pull_request` 改到依赖清单 / lockfile / patches 时（`docs/**` 下的原型 `package.json` 不算）、每周一定时、手动 | 依赖变更审查（仅 PR）、OSV 扫描。 |
 | `codeql.yml` | `push: main`、`pull_request`（均忽略纯文档路径和 issue 模板）、每周一定时、手动 | CodeQL `javascript-typescript` 与 `actions` 两种语言，`security-and-quality` 查询集；忽略测试、fixture、dist、生成文件和 `scripts/acceptance/**`（`.github/codeql/codeql-config.yml`）。不要在仓库设置里同时开启 CodeQL default setup。本地复现：用 [CodeQL CLI](https://github.com/github/codeql-action/releases) `database create --language=javascript-typescript --codescanning-config=.github/codeql/codeql-config.yml` 建库后 `database analyze --format=sarif-latest`，结果与 GitHub 一致。 |
-| `release.yml` | 推送 `v*` 标签、手动、改动打包脚本与相关插件的 PR | 四档成品运行验收。仅已通过 main CI 且标签一致的版本生成来源证明、SBOM、双语说明及草稿。 |
+| `release.yml` | 本仓库 main push CI 成功、推送 `v*` 标签、手动、改动打包相关文件的 PR | 合并后自动发布未打标签的桌面版本。四档验收通过后直接公开，带后缀的版本标为 Pre-release。PR 和空标签手动运行仅演练。 |
 | `site-pages.yml` | 手动 | GitHub Pages 备用部署，不随 `main` 自动发布。 |
 
 `netlify.toml` 是官网默认部署配置；在 Netlify 连接 GitHub 后由 Netlify 构建并发布 `apps/site`，不走 Actions。
@@ -60,7 +60,7 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 别处的 Markdown 不排除：官网内容（`apps/site/src/content/**`）、内置 skill、prompt 和测试夹具是构建和测试的输入，改了要跑 CI。维护时注意三点：
 
 - 让某个 job 读 `docs/` 下的新文件时，要把它加到 `push.paths` 的第 3 段和 `changes` 里 `case` 的开头，否则只改它的提交不会跑 CI。
-- `main` 上只改文档的提交没有 `ci.yml` 的运行（`仓库基础检查` 照常跑）。发布时按[发布前的 main CI 检查](#发布前的-main-ci-检查)核对祖先提交和完整改动。
+- `main` 上只改文档的提交没有 `ci.yml` 的运行（`仓库基础检查` 照常跑）。发布时按[标签推送与手动运行](#标签推送与手动运行)核对祖先提交和完整改动。
 - GitHub 的 `paths` 只取 diff 的前 300 个文件做匹配。一次 push 到 `main` 超过 300 个文件、排在前面的 300 个又全是被排除的文档时，工作流不会触发，要到 Actions 页手动运行 `CI`。手动运行可验证工程，但不能代替发布所需的 main push CI。PR 和发布回退用本地 `git diff`，没有这个上限。
 
 PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送：PR 里只要有一个提交改了代码，之后每次推送都会跑工程 job，哪怕那次只改文档。
@@ -252,25 +252,28 @@ Linux 的 `browser-bridge` job 跑协议和 CLI 测试，并交叉编译 Windows
 - Windows 上，检查或打开实例记录遇到共享冲突、原子替换遇到共享冲突或拒绝访问时，最多重试 5 次，累计等待 155 毫秒。替换失败保留原记录。
 - CLI 在私有记录里保存 PID 和可取得的进程启动标识。端点消失或连接失败后，只有确认进程已退出或 PID 已复用，并复读确认记录未变，才删除该实例的 JSON。暂时无法连接、缺少 PID 或无法确认进程状态时保留记录。Windows、macOS 和 Linux 都会比较可用的启动标识。
 
-### 发布前的 main CI 检查
+### 合并后自动发布
 
-`release.yml` 对标签推送和手动运行先查询目标 SHA 在 `main` 上最近一次 `ci.yml` push 运行。已有运行必须成功，失败或取消会阻止发布。若仍在运行，等待完成后重试。PR 只做打包预检，不使用签名凭据。
+1. 在 PR 里更新 `apps/desktop/package.json` 的版本、`docs/releases/feature-release-notes.md` 中的中文条目和 `scripts/desktop-release-notes.json` 中的英文摘要、日期、目标版本与上一标签。候选版和正式版共用三段数字的目标版本。例如 `0.2.0-rc.1` 对应 `version` 为 `0.2.0`、`previous` 为 `v0.1.0`、`date` 为 `2026-12-14` 的说明，中文条目标题要含独立的 `0.2.0`。
+2. PR 的 `changes` 对比合并结果和第一父提交的桌面版本。版本变化时运行 `node scripts/desktop-release.mjs check-notes`，复用正式发布的双语说明校验。更改打包相关文件的 PR 另跑四档成品验证，仅上传各档清单，不使用签名凭据。
+3. 合并后，本仓库 `main` 的 `ci.yml` push 运行成功会触发 `release.yml`。它读取该次运行的 `head_sha` 上的桌面版本。若 `v<version>` 已存在，直接跳过打包和发布。只看标签是否存在，因此即使这次合并没改版本号，尚未打标签的版本也会发布。仅改被 CI 排除的文档不会触发这条路径。
+4. 工作流核对同一次 CI 的「CI 汇总」与 Windows、macOS、Linux 三项「构建与原生验证」，检出同一提交并完成下述验收。全部成功后自动在该提交上创建标签并公开 Release。版本含 `-` 时标为 Pre-release，不设为 Latest。其余版本标为 Latest。正式版需在新 PR 中改成例如 `0.2.0`，重新构建并验收四档，禁止改名复用候选包。
 
-只有查不到运行时，工作流才检出完整历史，确认目标在 `origin/main` 的第一父链上。[`scripts/desktop-release-ci.rb`](../scripts/desktop-release-ci.rb) 沿这条链向前查找最近通过 push CI 的祖先，逐提交用 `git diff --name-only --no-renames -z` 检查改动，改名的两端都要检查。脚本直接读取 `ci.yml` 的 `push.paths`，每个路径都必须被排除。遇到工程输入、无法识别的规则或找不到合格祖先时停止发布。
+### 标签推送与手动运行
 
-无论使用哪次运行，`CI 汇总` 和三端的 `构建与原生验证` 都必须成功。标签仍须指向目标 SHA，版本必须与桌面端一致。修改过滤规则后，在仓库根目录运行 `ruby scripts/test/desktop-release-ci.test.rb` 验证。
+推送 `v*` 标签或手动填写 tag 时，标签必须已存在、指向本次提交且与桌面版本一致。通过验收后按同样规则直接公开。手动留空 tag 只演练打包和验证，四档包留在 Actions 三天，不创建标签或 Release。
 
-### 版本与验收
+这两条路径先查询目标 SHA 在 `main` 上最近一次 `ci.yml` push 运行。已有运行必须成功，失败或取消会阻止发布。若仍在运行，等待完成后重试。只有查不到运行时才检出完整历史，确认目标在 `origin/main` 的第一父链上。[检查脚本](../scripts/desktop-release-ci.rb) 沿这条链查找最近通过 push CI 的祖先，逐提交用 `git diff --name-only --no-renames -z` 检查改动，改名的两端都要检查。每个路径都必须被 `ci.yml` 的 `push.paths` 排除。遇到工程输入、无法识别的规则或找不到合格祖先时停止发布。无论使用哪次运行，都要核对 CI 汇总和三端原生验证。修改过滤规则后运行 `ruby scripts/test/desktop-release-ci.test.rb`。
 
-1. 更新 `apps/desktop/package.json` 的版本、`docs/releases/feature-release-notes.md` 中的日期条目和 `scripts/desktop-release-notes.json` 中的英文摘要、日期、目标版本与上一标签。候选版与正式版共用同一组功能说明。macOS 短版本只保留三段数字，构建号由工作流运行序号和重试号构成，应用包与清单保留完整版本。
-2. 合入 main 后，按上述规则核对 push CI 和三端验证结果。手动运行「发布」并留空 tag 可只演练，不创建标签或草稿。四档包留在 Actions 三天。更改打包相关文件的 PR 也跑四档验证，仅上传各自清单，不使用签名凭据。
-3. 每档运行 `node scripts/desktop-release.mjs verify`，从清单检查平台、架构、版本、提交和大小。在源码树外解压 ZIP 或 tar.gz，使用包内 Electron 和服务重跑原生用例，确认 Windows 平铺布局可加载插件。macOS 另用 `hdiutil verify` 校验 DMG。通过后清单才写入 SHA-256。
-4. 经授权推送与桌面版本严格匹配的标签，例如 `v0.2.0-rc.1`。手动填写标签也只接受指向本次提交的现有标签。候选草稿标记为预发布，不设为 Latest。核对附件和已知限制，获准后再公开。正式版改为 `0.2.0`，在新提交上重新验证、打 `v0.2.0` 并重建四档，禁止改名复用候选包。
-5. 汇总阶段运行 `node scripts/desktop-release.mjs notes`，核对四份清单和六个应用包，生成中英文更新、完整对比与下载指引。验收失败保留诊断，停止发布。已公开版本使用新版本号修订，回退前用副本确认数据兼容性。工作流不覆盖已有草稿或公开版本。
+### 验收与公开
+
+- 每档运行 `node scripts/desktop-release.mjs verify`，从清单检查平台、架构、版本、提交和大小。在源码树外解压 ZIP 或 tar.gz，使用包内 Electron 和服务重跑原生用例，确认 Windows 平铺布局可加载插件。macOS 另用 `hdiutil verify` 校验 DMG。通过后清单才写入 SHA-256。macOS 短版本只保留三段数字，构建号由工作流运行序号和重试号构成，应用包与清单保留完整版本。
+- 发布任务生成来源证明和 SBOM，再运行 `node scripts/desktop-release.mjs notes`，核对四份清单和六个应用包，生成双语说明、完整对比、下载指引和校验文件。验收失败即停止。
+- 同提交的发布运行按 SHA 串行，最后的发布任务再按标签串行。公开前复查标签和已有 Release，避免竞争或覆盖。只有最后的任务可写入发布和来源证明。`gh release create` 上传全部附件后自动公开。若上传中断，工作流仅清理带有本次运行和尝试编号的未公开记录。自动路径用 `--target` 指定通过 CI 的提交，`GITHUB_TOKEN` 创建的标签不会重复触发标签推送流程。已公开的版本使用新版本号修订，回退前用副本确认数据兼容性。
 
 ### 产物
 
-每个 tag 的草稿 Release 挂着：
+每个公开 Release 提供以下文件和证明。
 
 - `actspace-desktop-darwin-arm64.tar.gz` / `.dmg`、`actspace-desktop-darwin-x64.tar.gz` / `.dmg`：macOS，`.dmg` 里拖 `ActSpace.app` 到 Applications。
 - `actspace-desktop-linux-x64.tar.gz`：解压后运行 `./actspace`。
