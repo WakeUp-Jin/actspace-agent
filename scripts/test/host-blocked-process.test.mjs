@@ -20,9 +20,10 @@ async function connect(port, code) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await once(socket, 'open');
   const client = new HostClient(socket); await client.authenticate({ code, name: 'lifecycle fixture' }); return client;
 }
-// Windows starts two independent Hosts and multiple CLI management processes.
+// Two independent Hosts and multiple CLI management processes can take
+// over 20s under concurrent CI load, even on Linux.
 // Keep the per-start and shutdown deadlines below independent of the total.
-for (const [lockedSession, extended] of [[false, false], [true, false], [false, true]]) test(`blocked recovery retains diagnostics and can stop normally (locked Session: ${lockedSession})${extended ? ' with optional domains' : ''}`, { timeout: process.platform === "win32" ? 120_000 : 20_000 }, async () => {
+for (const [lockedSession, extended] of [[false, false], [true, false], [false, true]]) test(`blocked recovery retains diagnostics and can stop normally (locked Session: ${lockedSession})${extended ? ' with optional domains' : ''}`, { timeout: process.platform === "win32" ? 120_000 : 60_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-lifecycle-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const waiting = [];

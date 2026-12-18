@@ -91,10 +91,14 @@ describe("shell-tools ports", () => {
       invoke(ports.bash, { command, cwd, blockMs }, sessionId, undefined, root, false);
     const denied = { failure: { code: "WORKSPACE_BOUNDARY_DENIED" } };
     try {
-      expect(await run(repo, `git worktree add -b edit/a '${worktree}' main`)).toMatchObject({ status: "completed" });
+      // A background handoff also reports "completed". Wait for the actual
+      // checkout before starting git in the new tree, even on a cold macOS runner.
+      const added = await ports.bash!({ cwd: repo, command: `git worktree add -b edit/a '${worktree}' main` },
+        { ...context("a", undefined, root, false), backgroundAllowed: false });
+      expect(added.status, added.summary).toBe("completed");
+      expect(await readFile(join(worktree, "tracked"), "utf8")).toBe("initial");
       const status = await run(worktree);
       expect(status.status, status.summary).toBe("completed");
-      expect(await readFile(join(worktree, "tracked"), "utf8")).toBe("initial");
       expect(await run(other)).toMatchObject(denied);
       expect(await run(worktree, "pwd", "b")).toMatchObject(denied);
       expect(await run(repo, "pwd", "c")).toMatchObject(denied);
@@ -116,7 +120,7 @@ describe("shell-tools ports", () => {
       expect(policies.at(-1)!.filesystem.readWrite).not.toContain(worktree);
       expect(await run(repo, "pwd", "b")).toMatchObject({ status: "completed" });
     } finally { await ports.dispose(); }
-  });
+  }, 30_000);
 
   it("refuses a workspace that contains the plugin repository only for a sandboxed run", async () => {
     const root = await realpath(await workspace());

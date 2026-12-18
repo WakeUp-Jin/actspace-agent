@@ -37,6 +37,7 @@ internal static partial class Runner {
             "HOMEDRIVE=" + home.Substring(0, 2), "HOMEPATH=" + home.Substring(2),
             "LOCALAPPDATA=" + home, "PATH=" + path,
             "PATHEXT=.COM;.EXE;.BAT;.CMD", "POWERSHELL_TELEMETRY_OPTOUT=1",
+            "PSModulePath=" + Path.Combine(Path.GetDirectoryName(exe), "Modules"),
             "SystemRoot=" + win, "TEMP=" + temp, "TMP=" + temp, "USERPROFILE=" + home, "WINDIR=" + win
         }) + "\0\0";
         var line = new StringBuilder(Quote(exe) + " -NoLogo -NoProfile -NonInteractive -Command " + Quote(script));

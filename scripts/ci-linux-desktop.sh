@@ -6,8 +6,13 @@ set -euo pipefail
 if [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true) == 1 ]]; then
   case "$1" in
     source)
-      executable=$(node -p 'require("node:module").createRequire(process.cwd() + "/apps/desktop/package.json")("electron")')
-      [[ $executable =~ ^/[a-zA-Z0-9_./@+-]+/electron/dist/electron$ ]]
+      # Requiring Electron on a cold runner also prints download progress.
+      # Resolve the pnpm symlink before the first launch downloads dist/.
+      executable=$(realpath -m apps/desktop/node_modules/electron/dist/electron)
+      if [[ ! $executable =~ ^/[a-zA-Z0-9_./@+-]+/electron/dist/electron$ ]]; then
+        echo "Unexpected Electron executable path: $executable" >&2
+        exit 1
+      fi
       ;;
     archive)
       export TMPDIR
