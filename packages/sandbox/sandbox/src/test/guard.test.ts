@@ -88,6 +88,14 @@ describe("Linux git guards", () => {
     await expect(lstat(join(empty, ".git/hooks"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("treats a guarded path under a `.git` pointer file as absent when a worktree fills an empty directory", async () => {
+    const root = await workspace(); const worktree = join(root, "worktree"); await mkdir(worktree);
+    const initial = await snapshotGuardedPaths([worktree], guarded);
+    await writeFile(join(worktree, ".git"), `gitdir: ${join(root, "common/worktrees/a")}\n`);
+    expect(await restoreGuardedPaths(initial)).toEqual({ restored: [], failed: [] });
+    expect(await readFile(join(worktree, ".git"), "utf8")).toContain("gitdir:");
+  });
+
   it("reports restoration failures and continues restoring independent paths", async () => {
     const root = await workspace(); await repo(root); const path = join(root, ".git/hooks");
     const snapshot = await snapshotGuardedPaths([root], guarded);

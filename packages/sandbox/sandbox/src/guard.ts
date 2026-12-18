@@ -91,7 +91,8 @@ async function restorePaths(snapshots: readonly Snapshot[]): Promise<SandboxGuar
 
 async function optionalStat(path: string) {
   try { return await lstat(path); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+  // ENOTDIR: an ancestor became a file, as when `git worktree add` fills an empty directory with a `.git` pointer file. Nothing exists at the path.
+  catch (error) { if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined; throw error; }
 }
 async function capture(path: string): Promise<Node | undefined> {
   const stat = await optionalStat(path);
