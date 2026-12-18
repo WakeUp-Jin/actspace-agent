@@ -2,6 +2,8 @@
 
 The sandbox service resolves purpose policies, selects a backend, and owns each command through process completion and cleanup.
 
+Concurrent selections share a pending backend probe. A successful result lasts until unregistration. After an unavailable result or exception, the next selection after 60 seconds probes again.
+
 The Windows launcher uses an extended path for working directories of 260 characters or more, including launches gated on a receipt. A failed launch can also close the output pipes with errors. The Host reports the original launch failure and remains available. Individual programs may still impose shorter path limits.
 
 On Linux, the `tool` template guards `.git/hooks` and `.git/config` under every writable root instead of requiring `filesystem.write-deny`. Before spawning it snapshots hook content, modes, and config; after completion it restores additions, deletions and modifications. Worktree `.git` pointers and relative `commondir` pointers are resolved before snapshotting and protected against changes. Overlapping commands share the earliest active baseline; filesystem checks and restoration serialize, while commands remain concurrent. Normal process exit checks and restores guards without terminating surviving child processes (for example, a background service). Cancellation and timeout retain the existing process-group cleanup and residual reporting. Explicit caller `denyWrite` requirements still require backend support. macOS retains OS write protection; evaluation templates and approved unsandboxed runs do not use these guards.

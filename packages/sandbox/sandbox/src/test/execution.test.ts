@@ -51,6 +51,36 @@ describe("backend selection", () => {
     expect(backend.probes).toBe(2);
   });
 
+  it.each(["timeout", "throw"])("shares pending probes and retries a %s after 60 seconds", async failure => {
+    const registry = new BackendRegistry();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const backend = fakeBackend("windows", 1, async () => {
+      if (backend.probes > 1) return { available: true, version: "1", capabilities: FULL };
+      await pending;
+      if (failure === "throw") throw new Error("timeout");
+      return { available: false, reason: "timeout" };
+    });
+    registry.register(backend);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    try {
+      const first = registry.select([]);
+      await Promise.resolve();
+      clock.mockReturnValue(90_000);
+      const second = registry.select([]);
+      finish();
+      expect(await Promise.all([first, second])).toMatchObject([{ ok: false }, { ok: false }]);
+      clock.mockReturnValue(149_999);
+      expect(await registry.select([])).toMatchObject({ ok: false });
+      expect(backend.probes).toBe(1);
+      clock.mockReturnValue(150_000);
+      expect(await Promise.all([registry.select([]), registry.select([])])).toMatchObject([{ ok: true }, { ok: true }]);
+      clock.mockReturnValue(500_000);
+      expect(await registry.select([])).toMatchObject({ ok: true });
+      expect(backend.probes).toBe(2);
+    } finally { clock.mockRestore(); }
+  });
+
   it("turns a throwing probe into an unavailable reason", async () => {
     const registry = new BackendRegistry();
     registry.register(fakeBackend("broken", 1, async () => { throw new Error("boom"); }));

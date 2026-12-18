@@ -32,7 +32,7 @@ Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不�
 
 ## Windows 沙箱后端
 
-Windows 10 和 11 的 x64 Host 都先探测 Microsoft ProcessContainer。两个 Windows 插件通过 `sandbox.register` 注册，卸载时注销。macOS 和 Linux 不加载其原生程序。由通用 Host 端口托管进程，工具和审批界面各自独立。
+Windows 10 和 11 的 x64 Host 都先探测 Microsoft ProcessContainer。并发选择共享同一次探测。成功结果保留到后端注销，失败或异常后冷却 60 秒，期满后下次选择时重新探测。两个 Windows 插件通过 `sandbox.register` 注册，卸载时注销。macOS 和 Linux 不加载其原生程序。由通用 Host 端口托管进程，工具和审批界面各自独立。
 
 | 后端 | 优先级 | 使用条件和限制 |
 | --- | --- | --- |

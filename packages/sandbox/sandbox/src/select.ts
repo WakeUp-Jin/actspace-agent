@@ -4,10 +4,12 @@ export type BackendSelection =
   | { readonly ok: true; readonly backend: SandboxBackend; readonly version: string; readonly capabilities: CapabilityLevels }
   | { readonly ok: false; readonly reasons: readonly string[] };
 
+const PROBE_COOLDOWN_MS = 60_000;
+
 /** Ordered by priority; a backend qualifies only when every required capability is `full`. */
 export class BackendRegistry {
   readonly #backends: SandboxBackend[] = [];
-  readonly #probes = new Map<SandboxBackend, Promise<BackendProbe>>();
+  readonly #probes = new Map<SandboxBackend, { result: Promise<BackendProbe>; retryAt: number }>();
 
   register(backend: SandboxBackend): () => void {
     if (this.#backends.some(item => item.id === backend.id)) throw new Error(`Sandbox backend already registered: ${backend.id}`);
@@ -40,11 +42,18 @@ export class BackendRegistry {
   }
 
   #probe(backend: SandboxBackend): Promise<BackendProbe> {
-    let probe = this.#probes.get(backend);
-    if (!probe) {
-      probe = backend.probe().catch((error: unknown) => ({ available: false as const, reason: `probe failed: ${error instanceof Error ? error.message : String(error)}` }));
-      this.#probes.set(backend, probe);
-    }
-    return probe;
+    const cached = this.#probes.get(backend);
+    if (cached && Date.now() < cached.retryAt) return cached.result;
+
+    // One entry per registered backend. Start the cooldown at failure, never while probing.
+    const result = Promise.resolve().then(() => backend.probe()).catch((error: unknown) => ({
+      available: false as const, reason: `probe failed: ${error instanceof Error ? error.message : String(error)}`,
+    }));
+    const entry = { result, retryAt: Infinity };
+    this.#probes.set(backend, entry);
+    void result.then(probe => {
+      if (!probe.available) entry.retryAt = Date.now() + PROBE_COOLDOWN_MS;
+    });
+    return result;
   }
 }
