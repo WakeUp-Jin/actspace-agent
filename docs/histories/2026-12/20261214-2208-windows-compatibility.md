@@ -16,6 +16,7 @@
 
 ### 🛠 Changes Overview
 
+- PR #158 的包测试第二片中，Browser Bridge 实例选择与启动状态文件读取在同一时段超时。两个包本地并行复跑三轮均通过。将该片限制为两个包各两个 Vitest worker，保留测试时限和断言。
 - 在 Windows PowerShell 5.1 的 AppContainer 回归用例中关闭模块自动加载，复现 Windows Server 上缺少 `Write-Output` 的问题。显式加载内置 Utility 模块，保持网络隔离和写回断言。
 
 - PR #158 第二轮复验中，工作树测试等待实际检出后再查状态，避免把后台任务登记成功当作检出完成。Linux 启动脚本直接解析 Electron 安装路径，避免首次下载提示混入路径。AppContainer 指定内置模块目录，并在 Windows PowerShell 5.1 中先加载驱动器命令。按并发实测调整双 Host 恢复用例总时限，保留独立启动和关闭期限。
