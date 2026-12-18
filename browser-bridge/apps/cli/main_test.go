@@ -503,8 +503,26 @@ func TestAssessNativeHostManifestReportsExtensionOriginMismatch(t *testing.T) {
 	}
 }
 
-func TestEnsureDevHostWrapperUsesBuiltBinary(t *testing.T) {
+func TestDevHostUsesBuiltBinary(t *testing.T) {
 	t.Setenv("ABB_SUPPORT_DIR", t.TempDir())
+
+	if runtime.GOOS == "windows" {
+		// Windows installs the running executable directly, without a shell wrapper.
+		path := filepath.Join(t.TempDir(), "host.json")
+		var stdout, stderr bytes.Buffer
+		if run([]string{"install-native-host", "--manifest-path", path}, &stdout, &stderr) != 0 {
+			t.Fatal(stderr.String())
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := readNativeHostManifest(path)
+		if err != nil || manifest.Path != exe {
+			t.Fatalf("expected current executable %q, got %+v, %v", exe, manifest, err)
+		}
+		return
+	}
 
 	wrapperPath, err := ensureDevHostWrapper()
 	if err != nil {
