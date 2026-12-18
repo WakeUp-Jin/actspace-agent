@@ -115,6 +115,30 @@ it("closing the main window stops the monitor without changing the saved prefere
   expect(fixture.read).toHaveBeenCalledTimes(1);
 });
 
+it("reopens once when enabled between destroy and the delayed closed event", async () => {
+  const { window, changeLocal } = await open();
+  window.destroy = () => { window.destroyed = true; };
+  await changeLocal({ performanceMonitoring: false });
+  await changeLocal({ performanceMonitoring: true });
+  expect(window.destroyed).toBe(true);
+  expect(fixture.windows).toHaveLength(1);
+  window.emit("closed");
+  await vi.waitFor(() => expect(fixture.windows[1]?.showInactive).toHaveBeenCalledOnce());
+  expect(fixture.windows).toHaveLength(2);
+});
+
+it("does not retry a failed load after a delayed closed event", async () => {
+  let reject!: (reason: Error) => void;
+  fixture.load.mockReturnValueOnce(new Promise<void>((_, fail) => { reject = fail; }));
+  const { window, log } = await open();
+  window.destroy = () => { window.destroyed = true; };
+  reject(new Error("load failed"));
+  await vi.waitFor(() => expect(window.destroyed).toBe(true));
+  window.emit("closed");
+  expect(fixture.read).toHaveBeenCalledOnce();
+  expect(log).toHaveBeenCalledOnce();
+});
+
 it("restores one visible monitor when re-enabled before a cancelled load settles", async () => {
   let reject!: (reason: Error) => void;
   const first = new Promise<void>((_resolve, fail) => { reject = fail; });

@@ -69,6 +69,7 @@ export class ResourceMonitorController {
   private floatWindow: BrowserWindow | null = null;
   private floatUnsubscribe: (() => void) | null = null;
   private floatOpening = false;
+  private closingForToggle = false;
   private floatExpanded = false;
   private saveTimer: NodeJS.Timeout | null = null;
   private pageUnsubscribe: (() => void) | null = null;
@@ -153,7 +154,10 @@ export class ResourceMonitorController {
     if (this.disposed) return;
     const enabled = this.floatEnabled();
     if (enabled && !this.floatWindow && !this.floatOpening) void this.openFloat();
-    if (!enabled && this.floatWindow) this.closeFloatWindow();
+    if (!enabled && this.floatWindow && !this.closingForToggle) {
+      this.closingForToggle = true;
+      this.closeFloatWindow();
+    }
   }
 
   private async turnFloatOff(): Promise<void> {
@@ -221,6 +225,11 @@ export class ResourceMonitorController {
         this.floatUnsubscribe?.();
         this.floatUnsubscribe = null;
         if (this.floatWindow === window) this.floatWindow = null;
+        // 仅补上关闭途中被旧窗口挡住的开关请求，加载或设置写入失败时不自动重试。
+        if (this.closingForToggle) {
+          this.closingForToggle = false;
+          this.syncFloat();
+        }
       });
       window.webContents.on("did-finish-load", () => {
         if (window.isDestroyed()) return;
