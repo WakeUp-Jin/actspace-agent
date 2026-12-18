@@ -144,6 +144,9 @@ jobs:
       - name: Build Electron main and preload
         run: pnpm --filter @actspace/desktop build:electron
 
+      - name: Test release CI gate
+        run: ruby scripts/test/desktop-release-ci.test.rb
+
       - name: Test
         run: pnpm test:scripts
 
