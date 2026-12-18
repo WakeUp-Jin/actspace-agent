@@ -1,6 +1,6 @@
 # 三端 CI 与 v0.2.0 发布
 
-**批次 2 和 3**　集成、CI 定义、候选版本和打包验证逻辑已提交到同一功能分支。Windows 本机已完成独立源码构建的完整便携 ZIP 与两种 Linux 评测 CLI 验收，包未签名。当前仅在本地提交，不推送、创建 PR 或发布。远端三端 CI、四档正式制品、主分支规则与 Release 待验证，详见[执行摘要](../../../exec-runs/20261214-windows-v020/execution-summary.md)。
+**批次 2 和 3**　集成、CI 定义、候选版本和打包验证逻辑已提交到同一功能分支。Windows 本机已完成独立源码构建的完整便携 ZIP 与两种 Linux 评测 CLI 验收，包未签名。本机验收后进入 PR 评审阶段，用户已授权推送任务分支并提交 PR。远端三端 CI、四档正式制品、主分支规则与 Release 待验证，详见[执行摘要](../../../exec-runs/20261214-windows-v020/execution-summary.md)。
 
 本批统一维护 `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`scripts/` 中的打包和验证脚本、`apps/desktop/package.json` 的版本、[更新日志](../../../releases/feature-release-notes.md) 和 CI 文档。Windows 首版交付 x64 便携 ZIP，不含安装器和自动更新。
 

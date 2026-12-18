@@ -1,6 +1,6 @@
 # Windows 正式支持与 ActSpace v0.2.0
 
-**状态**　2026-12-17 已完成 Windows 10 本机实现、多轮真实桌面、完整 ZIP 和两种 Linux 评测 CLI 的独立构建验收。设置同步修复 `57f15b07` 的新成品原生、文件、界面、持续负载及全仓回归均通过。全部改动集中在 `codex/windows-compatibility-fix`，以 `main` 的 `9a741a76` 为基线。目前只做本地提交，不推送、创建 PR 或发布，远端三端 CI 未运行。执行摘要待用户阅读，随后按夜间模式约定收尾计划。详见[执行摘要](../../../exec-runs/20261214-windows-v020/execution-summary.md)。
+**状态**　2026-12-17 已完成 Windows 10 本机实现、多轮真实桌面、完整 ZIP 和两种 Linux 评测 CLI 的独立构建验收。设置同步修复 `57f15b07` 的新成品原生、文件、界面、持续负载及全仓回归均通过。全部改动集中在 `codex/windows-compatibility-fix`，以 `main` 的 `9a741a76` 为基线。12 月 18 日用户授权更新日志、推送同名分支并向 `main` 提交 PR。三端 CI 以远端检查为准，合并和发布另行处理。执行摘要待用户阅读，随后按夜间模式约定收尾计划。详见[执行摘要](../../../exec-runs/20261214-windows-v020/execution-summary.md)。
 
 ### Windows 桌面追加验收
 

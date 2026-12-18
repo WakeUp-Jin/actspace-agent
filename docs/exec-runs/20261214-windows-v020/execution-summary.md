@@ -2,7 +2,7 @@
 
 ## 执行状态
 
-**Windows 10 已完成多轮真实桌面和独立成品验收。** 仅在 `codex/windows-compatibility-fix` 本地提交，不推送、创建 PR 或发布。基线为 `9a741a76`。通过 Computer Use 操作解压包，首轮实测官方 DeepSeek 会话、文件、Space 和重启恢复，后续使用隔离配置与合成服务补测。命令审批决定由程序模拟。以下区分各轮次、实际操作与未覆盖的功能。[总计划](../../exec-plans/active/20261214-windows-v020/README.md)和[执行过程](execution-process.md)覆盖本次工作。远端三端 CI 仍未运行。
+**Windows 10 已完成多轮真实桌面和独立成品验收。** 本地验收分支为 `codex/windows-compatibility-fix`，基线为 `9a741a76`。12 月 18 日用户授权补充更新日志并向 `main` 提交 PR。通过 Computer Use 操作解压包，首轮实测官方 DeepSeek 会话、文件、Space 和重启恢复，后续使用隔离配置与合成服务补测。桌面已实际点击拒绝，单次允许由测试客户端操作。以下区分各轮次、实际操作与未覆盖的功能。[总计划](../../exec-plans/active/20261214-windows-v020/README.md)和[执行过程](execution-process.md)覆盖本次工作。本地验收不包含远端三端 CI，结果以 PR 检查为准。
 
 ### 12 月 17 日独立成品与设置同步复验
 
@@ -107,9 +107,9 @@ Windows ZIP 为 `actspace-desktop-windows-x64.zip`，355,906,051 字节，SHA-25
 
 ## 人工验证指引
 
-### 后续获得远端交付授权后
+### PR 评审与跨平台复验
 
-本轮遵照用户要求仅本地提交，不执行以下远端步骤。三端 CI 与正式发布仍需另行授权和验收。
+本次授权覆盖推送任务分支与创建 PR。合并、修改分支保护、打标签及发布均需另行确认。
 
 1. 将当前分支推送至同名远端，向 `main` 提一个 PR。查看三个系统的「构建与原生验证」及「CI 汇总」。有管理权限的维护者需把「CI 汇总」加入主分支必需检查，保留「仓库基础检查」。
 2. 在支持 ProcessContainer 拒绝路径规则的 Windows x64 环境构建。执行以下 PowerShell 命令，确认父子进程验证走到隔离成功，不能只看到能力不足的提示。
