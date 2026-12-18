@@ -12,7 +12,10 @@ type InstanceApp = {
 export function claimDesktopInstance(
   app: InstanceApp,
   getWindow: () => Pick<BrowserWindow, "isMinimized" | "restore" | "show" | "focus"> | undefined,
+  platform: NodeJS.Platform = process.platform,
 ): boolean {
+  // Finder already routes normal relaunches to the macOS app. Keep CLI launches unchanged.
+  if (platform !== "win32" && platform !== "linux") return true;
   if (!app.requestSingleInstanceLock()) return false;
   app.on("second-instance", () => {
     const win = getWindow();

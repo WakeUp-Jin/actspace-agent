@@ -6,8 +6,8 @@ import type { DesktopService } from "./service";
 // Only the explicitly requested, isolated CI launch uses this one-way report.
 // Require an actual round-trip, a live preload bridge and a rendered control.
 export async function verifyDesktop(window: BrowserWindow, service: DesktopService | undefined): Promise<void> {
-  if (process.platform === "win32" && !app.hasSingleInstanceLock()) {
-    throw new Error("Desktop does not own the Windows profile lock");
+  if ((process.platform === "win32" || process.platform === "linux") && !app.hasSingleInstanceLock()) {
+    throw new Error("Desktop does not own the desktop profile lock");
   }
   const status = await service?.call("recovery.status", {});
   if (!status || typeof status !== "object" || !("state" in status) || status.state !== "ready") {

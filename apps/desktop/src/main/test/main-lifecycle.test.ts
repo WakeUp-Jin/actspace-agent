@@ -42,13 +42,20 @@ describe("desktop diagnostics", () => {
 });
 
 describe("main window lifecycle", () => {
-  it("does not claim or handle launches for a profile already in use", () => {
-    const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => false });
-    expect(claimDesktopInstance(app, () => undefined)).toBe(false);
+  it("leaves macOS activation to the system", () => {
+    const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: vi.fn(() => false) });
+    expect(claimDesktopInstance(app, () => undefined, "darwin")).toBe(true);
+    expect(app.requestSingleInstanceLock).not.toHaveBeenCalled();
     expect(app.listenerCount("second-instance")).toBe(0);
   });
 
-  it("reuses the current window without resetting its size, session or draft", () => {
+  it.each(["win32", "linux"] as const)("does not claim an occupied profile on %s", platform => {
+    const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => false });
+    expect(claimDesktopInstance(app, () => undefined, platform)).toBe(false);
+    expect(app.listenerCount("second-instance")).toBe(0);
+  });
+
+  it.each(["win32", "linux"] as const)("restores and focuses the existing window on %s", platform => {
     const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => true });
     const calls: string[] = [];
     const win = {
@@ -58,7 +65,7 @@ describe("main window lifecycle", () => {
       focus: () => { calls.push("focus"); },
     };
     let current: typeof win | undefined;
-    expect(claimDesktopInstance(app, () => current)).toBe(true);
+    expect(claimDesktopInstance(app, () => current, platform)).toBe(true);
     app.emit("second-instance"); // Initial startup, no window yet.
     current = win;
     app.emit("second-instance");

@@ -71,8 +71,8 @@ function configureAppPaths(): void {
 
 configureAppPaths();
 
-// A second launch on Windows must exit before registering shortcuts or taking the desktop Host lease.
-if (process.platform === "win32" && pathConfigError === undefined &&
+// A second launch on Windows or Linux must exit before registering shortcuts or taking the desktop Host lease.
+if (pathConfigError === undefined &&
     !claimDesktopInstance(app, () => shuttingDown ? undefined : getMainWindow())) {
   app.exit(0);
 }
