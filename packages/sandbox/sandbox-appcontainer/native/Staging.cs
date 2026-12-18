@@ -46,6 +46,10 @@ internal static partial class Runner {
         new DirectoryInfo(git).SetAccessControl(permissions);
     }
 
+    static string PowerShellLiteral(string value) {
+        return "'" + Regex.Replace(value, "['\u2018-\u201B]", "$&$&") + "'";
+    }
+
     static int Run(string[] args, IntPtr sid, string home) {
         if (!Regex.IsMatch(args[2], @"\Aactspace-appcontainer-[A-Za-z0-9]{6}\z"))
             throw new ArgumentException("Invalid staging directory.");
@@ -75,9 +79,9 @@ internal static partial class Runner {
         string script = "$ErrorActionPreference = 'Stop'\n" +
             // Server images may not auto-load the drive and output cmdlets in an isolated profile.
             (args[4] == "5" ? "Import-Module Microsoft.PowerShell.Management,Microsoft.PowerShell.Utility -ErrorAction Stop\n" : "") +
-            "$null = New-PSDrive -Name Work -PSProvider FileSystem -Root '" + workspace.Replace("'", "''") + "'\n" +
-            "Set-Location -LiteralPath 'Work:\\" + cwd.Substring(workspace.Length).TrimStart('\\').Replace("'", "''") + "'\n" +
-            "[Environment]::CurrentDirectory = '" + cwd.Replace("'", "''") + "'\n" + args[5];
+            "$null = New-PSDrive -Name Work -PSProvider FileSystem -Root " + PowerShellLiteral(workspace) + "\n" +
+            "Set-Location -LiteralPath " + PowerShellLiteral("Work:\\" + cwd.Substring(workspace.Length).TrimStart('\\')) + "\n" +
+            "[Environment]::CurrentDirectory = " + PowerShellLiteral(cwd) + "\n" + args[5];
         return PowerShell(exe, home, cwd, scratch, script, sid, python);
     }
 }

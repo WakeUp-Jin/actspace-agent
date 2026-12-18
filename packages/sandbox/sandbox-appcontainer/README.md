@@ -26,4 +26,4 @@ Host 通过 `resources.appContainerPath` 提供 `appcontainer.exe` 的绝对路�
 
 在 Windows x64 准备好随包组件后运行 `pnpm --filter @actspace/sandbox-appcontainer test`。将环境变量 `ACTSPACE_TEST_APPCONTAINER` 设为 `1` 可强制检查原生运行条件，缺少组件或平台不符会使测试失败。其他平台默认跳过原生测试。将 `ACTSPACE_TEST_BUNDLED_PYTHON` 指向解压包的 `resources/app/runtime/python` 可加测真实解释器、中文文件、核心依赖和非零退出。`src/test/python.test.ts` 在三端使用合成目录验证复制范围和拒绝条件。
 
-测试从 `SystemRoot` 定位系统自带的 Windows PowerShell 5.1，若 PATH 中有运行时完整的 `pwsh.exe` 则同时运行 PowerShell 7。用例在新建的临时目录内创建中文和空格路径，检查父子进程的文件访问、成功回写、退出码、取消及超时后的进程与副本清理。网络用例只连接测试进程在本机创建的临时回环监听端口。测试不更改已有用户目录和系统目录的权限。
+测试从 `SystemRoot` 定位系统自带的 Windows PowerShell 5.1，若 PATH 中有运行时完整的 `pwsh.exe` 则同时运行 PowerShell 7。用例在新建的临时目录内创建含中文、空格、直单引号和弯单引号的路径，检查父子进程的文件访问、成功回写、退出码、取消及超时后的进程与副本清理。网络用例只连接测试进程在本机创建的临时回环监听端口。测试不更改已有用户目录和系统目录的权限。

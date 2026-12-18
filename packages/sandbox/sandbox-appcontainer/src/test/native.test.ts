@@ -46,12 +46,12 @@ function argv(shell: string, command: string) {
 const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 const facts = { isolation: "sandboxed", backend: { id: "appcontainer" }, cleanup: "ok" };
 
-async function fixture(pythonShim?: string) {
+async function fixture(pythonShim?: string, directory = "子目录 A") {
   expect(windows && existsSync(helper), "Prepare appcontainer.exe on Windows x64").toBe(true);
   const root = await realpath(await mkdtemp(join(tmpdir(), "actspace 隔离 ")));
   roots.push(root);
   const workspace = join(root, "工作 区");
-  const cwd = join(workspace, "子目录 A");
+  const cwd = join(workspace, directory);
   const scratchDir = join(root, "scratch");
   const sessionScratch = join(scratchDir, "session");
   const homeDir = join(root, "home");
@@ -99,6 +99,20 @@ function isolationChecks(name: string, secretsPath: string) {
 }
 
 describe.runIf(force || (windows && existsSync(helper)))("native Windows AppContainer", () => {
+  it.each(shells)("PowerShell $version preserves straight and curly quotes in both working directories", async ({ path }) => {
+    const directory = "路径 'a‘b’c‚d‛e";
+    const f = await fixture(undefined, directory);
+    const run = f.start(path, [
+      "Write-Output (Get-Location).Path",
+      "Write-Output ([Environment]::CurrentDirectory)",
+      "Get-Content -LiteralPath './input.txt' -Raw",
+    ].join("\n"));
+    const result = await run.execution.result;
+    expect(result, run.stderr()).toMatchObject({ outcome: { status: "exited", exitCode: 0 }, facts });
+    expect(run.stdout().split(/\r?\n/).filter(line => line.endsWith(directory))).toHaveLength(2);
+    expect(run.stdout()).toContain("original");
+  }, 45_000);
+
   const python = process.env.ACTSPACE_TEST_BUNDLED_PYTHON;
   it.runIf(python).each(shells)("PowerShell $version runs the bundled Python in the disposable workspace", async ({ path }) => {
     const shim = join(python!, "shim", "actspace-python.cmd");
