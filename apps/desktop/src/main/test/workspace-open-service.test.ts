@@ -71,6 +71,22 @@ describe("workspace open service", () => {
     expect(runner).not.toHaveBeenCalled();
   });
 
+  it.each(["win32", "linux"] as const)("opens the workspace and its directories on %s and checks shell errors", async platform => {
+    const roots = await makeRoots();
+    const folder = join(roots.workspaceRoot, "子目录");
+    await mkdir(folder);
+    const runner = vi.fn();
+    vi.mocked(shell.openPath).mockResolvedValue("");
+    const input = { toolId: "finder" as const };
+    expect(await openWorkspaceInTool(input, roots, runner, platform)).toMatchObject({ ok: true });
+    expect(await openWorkspaceInTool({ ...input, relativePath: "子目录" }, roots, runner, platform)).toMatchObject({ ok: true });
+    expect(vi.mocked(shell.openPath).mock.calls).toEqual([[roots.workspaceRoot], [folder]]);
+    vi.mocked(shell.openPath).mockResolvedValueOnce("Access denied");
+    expect(await openWorkspaceInTool(input, roots, runner, platform)).toMatchObject({ ok: false, error: "open_failed" });
+    expect(shell.showItemInFolder).not.toHaveBeenCalled();
+    expect(runner).not.toHaveBeenCalled();
+  });
+
   it("opens only the mapped app with the validated workspace", async () => {
     const roots = await makeRoots();
     const runner = vi.fn(async () => ({ ok: true }));

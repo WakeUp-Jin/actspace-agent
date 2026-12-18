@@ -161,8 +161,13 @@ export async function openWorkspaceInTool(
     const result = { workspaceRoot, toolId: input.toolId, relativePath };
     if (input.toolId !== "finder") return { ...result, ok: false, error: "unsupported_platform", message: "当前系统不支持此应用。" };
     try {
-      // 仅定位服务已校验的目标，不用默认程序打开或执行它。
-      shell.showItemInFolder(target);
+      if (targetIsDirectory) {
+        const error = await shell.openPath(target);
+        if (error) return { ...result, ok: false, error: "open_failed", message: error };
+      } else {
+        // 文件只在父目录中选中，避免用默认程序执行。
+        shell.showItemInFolder(target);
+      }
       return { ...result, ok: true };
     } catch {
       return { ...result, ok: false, error: "open_failed", message: "无法在文件管理器中显示，请重试。" };
