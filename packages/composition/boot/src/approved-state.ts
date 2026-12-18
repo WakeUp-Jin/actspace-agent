@@ -37,7 +37,7 @@ export type RestartNotice = {
   edit: string;
   sessionId: string;
   /** `evaluation-worse`：被动修改评估变差，退回 Harness 工程师的会话（V2-02 §4）；运行时写进会话以后还要唤醒它。 */
-  status: "applied" | "apply-failed" | "restart-failed" | "merge-failed" | "evaluation-worse";
+  status: "applied" | "apply-failed" | "restart-failed" | "merge-failed" | "evaluation-worse" | "needs-update";
   /** What the model reads, one short paragraph. */
   text?: string;
   template?: { id: string; variables: import("@actspace/shared").ContextTextVariables };

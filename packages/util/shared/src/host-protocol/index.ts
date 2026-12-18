@@ -263,7 +263,6 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "harnessEvolution.getEdit": bridge(read, "editId"),
   "harnessEvolution.decide": bridge(write),
   "harnessEvolution.retry": bridge(write, "editId"),
-  "harnessEvolution.abandon": bridge(write, "editId"),
   "harnessEvolution.history": bridge(read),
   "harnessEvolution.runNow": bridge(write),
   "harnessEvolution.stop": bridge(write),
@@ -271,6 +270,9 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "harnessEvolution.getSettings": bridge(read),
   "harnessEvolution.setSettings": bridge(config),
   "harnessEvolution.checkEnvironment": bridge(read),
+  "harnessEvolution.installHarbor": bridge(write),
+  "harnessEvolution.connectEvaluationProvider": bridge(write),
+  "harnessEvolution.disconnectEvaluationProvider": bridge(write),
 
   "agents.list": rpc<S.RosterListOptions, S.SpaceCallResult<Agents.HostAgentRecord[]>>(read),
   "agents.get": bridge(read, "agentId"),

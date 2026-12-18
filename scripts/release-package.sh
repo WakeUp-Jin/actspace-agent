@@ -116,6 +116,7 @@ deploy_production_package @actspace/desktop "${deploy_dir}"
 phase "deploy independent Host service"
 pnpm --filter @actspace/agent-cli build
 deploy_production_package @actspace/agent-cli "${deploy_dir}/service"
+chmod 755 "${deploy_dir}/service/plugin-check.sh"
 
 phase "bundle actspace command"
 pnpm --filter @actspace/actspace-cli build
@@ -124,6 +125,25 @@ cp -R "${repo_root}/packages/local-entrance/actspace-cli/bin" "${deploy_dir}/act
 
 phase "prepare evaluation resources"
 node "${repo_root}/scripts/package-evaluation-resources.mjs" "${deploy_dir}" "${evaluation_cli_root}"
+# The app installs Harbor itself with this pinned uv (never one on PATH). Downloads are pinned by sha256 in
+# scripts/evaluation/uv-version.json, so a failure here fails the package.
+phase "bundle uv"
+case "${platform}-${artifact_arch}" in
+  darwin-arm64) uv_target="darwin-arm64" ;;
+  darwin-x64) uv_target="darwin-x64" ;;
+  linux-x64) uv_target="linux-x64" ;;
+  linux-arm64) uv_target="linux-arm64" ;;
+  windows-x64) uv_target="win32-x64" ;;
+  *)
+    echo "No bundled uv for ${platform}-${artifact_arch}." >&2
+    exit 1
+    ;;
+esac
+uv_relative="evaluation/bin/uv"
+if [[ "${platform}" == "windows" ]]; then
+  uv_relative="evaluation/bin/uv.exe"
+fi
+node "${repo_root}/scripts/evaluation/fetch-uv.mjs" --target "${uv_target}" --out "${deploy_dir}/${uv_relative}"
 
 phase "check provider proxy package"
 node "${repo_root}/scripts/check-provider-proxy-package.mjs" "${deploy_dir}/service"
@@ -221,9 +241,11 @@ case "${platform}" in
     node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}"
     packaged_nono="${packaged_app}/Contents/Resources/app/${nono_relative}"
     packaged_python="${packaged_app}/Contents/Resources/app/${python_runtime_relative}"
+    packaged_uv="${packaged_app}/Contents/Resources/app/${uv_relative}"
     if [[ -n "${mac_codesign_identity}" ]]; then
       # --deep does not reach loose executables under Resources.
       codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${packaged_nono}"
+      codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${packaged_uv}"
       # Likewise every Mach-O in the Python runtime: extension modules and dylibs first, then the interpreter with
       # the entitlements cffi / ctypes need under the hardened runtime.
       find "${packaged_python}" -type f \( -name "*.so" -o -name "*.dylib" \) -print0 \
@@ -252,6 +274,8 @@ case "${platform}" in
     codesign --verify --strict --verbose=2 "${packaged_nono}"
     "${packaged_nono}" --version | grep -qx "nono $(node -p "require('${repo_root}/scripts/sandbox/nono-version.json').version")" \
       || { echo "Packaged nono does not report the pinned version." >&2; exit 1; }
+    "${packaged_uv}" --version | grep -qE "^uv $(node -p "require('${repo_root}/scripts/evaluation/uv-version.json').version")( |$)" \
+      || { echo "Packaged uv does not report the pinned version." >&2; exit 1; }
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${packaged_python}"
     # The checks above run code inside the signed bundle; anything they wrote (a stray .pyc) breaks the seal.
     if [[ -n "${mac_codesign_identity}" ]] || is_truthy "${mac_ad_hoc_sign}"; then
@@ -307,6 +331,8 @@ case "${platform}" in
     cp -R "${deploy_dir}" "${artifact_root}/resources/app"
     node "${repo_root}/scripts/verify-service-package.mjs" "${artifact_root}/resources/app/service"
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${artifact_root}/resources/app/${python_runtime_relative}"
+    "${artifact_root}/resources/app/${uv_relative}" --version | grep -qE "^uv $(node -p "require('${repo_root}/scripts/evaluation/uv-version.json').version")( |$)" \
+      || { echo "Packaged uv does not report the pinned version." >&2; exit 1; }
     ;;
   windows)
     if [[ ! -f "${electron_runtime_dir}/electron.exe" ]]; then
@@ -322,6 +348,9 @@ case "${platform}" in
     node "${repo_root}/scripts/verify-service-package.mjs" "${artifact_root}/resources/app/service"
     node "${repo_root}/scripts/verify-browser-components.mjs" "${artifact_root}/resources/app/browser-components"
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${artifact_root}/resources/app/${python_runtime_relative}"
+    # Windows packages can be built on a machine that cannot run the binary, so only check that it is there.
+    [[ -f "${artifact_root}/resources/app/${uv_relative}" ]] \
+      || { echo "Packaged uv.exe is missing." >&2; exit 1; }
     # Fail fast instead of letting the archiver chase links; .bin shims are plain .cmd files on Windows.
     if leftover_link="$(find "${artifact_root}" -type l -print -quit)" && [[ -n "${leftover_link}" ]]; then
       echo "Windows package must not contain symlinks or junctions, found: ${leftover_link}" >&2

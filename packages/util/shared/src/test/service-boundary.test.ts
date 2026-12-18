@@ -16,11 +16,11 @@ it("accepts sparse child facts and rejects malformed or unrelated panel data", (
 });
 
 describe("V1 desktop bridge coverage", () => {
-  it("routes exactly 206 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
+  it("routes exactly 208 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
     const entries: Array<{ key: string; spec: BridgeSpec }> = Object.entries(desktopBridgeContract).flatMap(([domain, members]) =>
       Object.entries(members).map(([member, spec]) => ({ key: `${domain}.${member}`, spec })));
     expect(Object.keys(desktopBridgeContract)).toHaveLength(29);
-    expect(entries).toHaveLength(232);
+    expect(entries).toHaveLength(234);
     expect(Object.keys(routes).sort()).toEqual(entries.map(e => e.key).sort());
     const counts = { invoke: 0, event: 0, send: 0, local: 0 };
     const channels = new Set<string>();
@@ -28,8 +28,8 @@ describe("V1 desktop bridge coverage", () => {
       counts[spec.kind]++;
       if (spec.kind !== "local") channels.add(spec.channel);
     }
-    expect(counts).toEqual({ invoke: 206, event: 20, send: 4, local: 2 });
-    expect(channels.size).toBe(230);
+    expect(counts).toEqual({ invoke: 208, event: 20, send: 4, local: 2 });
+    expect(channels.size).toBe(232);
     expect(Object.keys(routes).filter(key => routes[key as keyof typeof routes].kind === "preload").sort())
       .toEqual(["appearance.setUiZoom", "dialogs.getPathForFile"]);
   });
@@ -102,7 +102,7 @@ describe("V1 Host catalog", () => {
   it("derives unique recognized method names from the typed specs", () => {
     expect(HOST_PROTOCOL).toBe("actspace-host/2");
     expect(HOST_METHODS).toEqual(Object.keys(specs));
-    expect(new Set(HOST_METHODS).size).toBe(217);
+    expect(new Set(HOST_METHODS).size).toBe(219);
     expect(HOST_METHODS.filter(method => method.startsWith("hand."))).toEqual([
       "hand.tools", "hand.evaluate", "hand.call", "hand.readOutput", "hand.cancel", "hand.result",
     ]);

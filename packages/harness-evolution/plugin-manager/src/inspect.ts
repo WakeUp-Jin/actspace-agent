@@ -15,7 +15,7 @@ const STATUS_TEXT: Record<EditStatus, string> = {
   "approved-queued": "已批准，排队生效",
   "pending-idle": "等待空闲",
   "pending-restart": "等待重启",
-  expired: "已过期",
+  "needs-update": "需要更新",
   "apply-failed": "生效失败",
   "restart-failed": "重启后加载失败",
 };

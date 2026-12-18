@@ -1,5 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { engineerRunId, homePath, parseEngineerRunId, type HarnessEvaluationService } from "@actspace/shared";
 import { updateEvolutionSettings } from "@actspace/harness-repo";
@@ -25,20 +26,34 @@ async function setup(overrides: Partial<HarnessEvolutionDeps> & { now?: () => nu
 }
 
 it("filters the context usage and override warnings by the selected Agent (D2)", async () => {
-  const contextSnapshot = vi.fn((agentId?: string) => agentId === "agt_y" ? { version: 1, entries: [], bundles: [], resident: { used: 31, limit: 8000 }, warnings: [{ code: "user-content-changed" as const, message: "Y 覆盖停用" }] } : undefined);
+  const contextSnapshot = vi.fn(async (agentId?: string) => agentId === "agt_y" ? { version: 1, entries: [], bundles: [], resident: { used: 31, limit: 8000 }, warnings: [{ code: "user-content-changed" as const, message: "Y 覆盖停用" }] } : undefined);
   const { service } = await setup({ contextSnapshot });
   try {
     expect(await service.overview({ agentId: "agt_y" })).toMatchObject({ resident: { used: 31, limit: 8000 }, contextWarnings: [{ message: "Y 覆盖停用" }] });
     expect(contextSnapshot).toHaveBeenLastCalledWith("agt_y");
-    expect(await service.overview({ agentId: "unloaded" })).not.toHaveProperty("resident");
+    expect(await service.overview({ agentId: "missing" })).not.toHaveProperty("resident");
+  } finally { await service.dispose(); }
+});
+
+it("keeps the overview available if reading the selected Harness fails", async () => {
+  const error = new Error("无法装配 Harness");
+  const { service, errors } = await setup({ contextSnapshot: async () => { throw error; } });
+  try {
+    const overview = await service.overview({ agentId: "broken" });
+    expect(overview).toMatchObject({ state: "never-run", pendingReviewCount: 0 });
+    expect(overview).not.toHaveProperty("resident");
+    expect(overview).not.toHaveProperty("contextWarnings");
+    expect(errors).toContain(error);
   } finally { await service.dispose(); }
 });
 
 describe("schedule", () => {
   it("starts a run when the daily time comes, only when the Harness is idle", async () => {
-    const { dataRoot, app, clock, service } = await setup();
+    const contextSnapshot = vi.fn(async () => undefined);
+    const { dataRoot, app, clock, service } = await setup({ contextSnapshot });
     await service.open();
     expect((await service.overview()).nextRunAt).toBe(new Date(at(3, 3)).toISOString());
+    contextSnapshot.mockClear();
     clock.now = at(3, 2, 59);
     await service.tick();
     expect(app.calls.created).toHaveLength(0);
@@ -49,6 +64,7 @@ describe("schedule", () => {
     app.idle = true;
     await service.tick();
     await until(() => app.calls.submitted.length === 1, "submit");
+    expect(contextSnapshot).not.toHaveBeenCalled();
     expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ runId: "run-1", trigger: "scheduled" });
     expect((await service.overview()).state).toBe("running");
     app.taskState = "completed";
@@ -310,22 +326,22 @@ describe("service methods", () => {
     edits.edits = [
       { id: "a", title: "A", reason: "为了 A", status: "pending-review", runId: "r" },
       { id: "b", title: "B", status: "evaluating" },
-      { id: "c", title: "C", status: "expired", statusNote: "冲突" },
+      { id: "c", title: "C", status: "needs-update", statusNote: "冲突" },
     ];
-    edits.history = [{ id: "h", title: "H", at: "2026-12-01T00:00:00.000Z", result: "applied", source: { kind: "user" } }];
+    edits.history = [{ id: "h", ref: "a".repeat(40), title: "H", at: "2026-12-01T00:00:00.000Z", result: "applied", source: { kind: "user" } }];
     await service.open();
     expect(await service.overview()).toMatchObject({ pendingReviewCount: 1, processingCount: 2, state: "never-run" });
     expect(await service.listEdits()).toEqual([
       { id: "a", title: "A", reason: "为了 A", status: "pending-review" },
       { id: "b", title: "B", status: "evaluating" },
-      { id: "c", title: "C", status: "expired", statusNote: "冲突" },
+      { id: "c", title: "C", status: "needs-update", statusNote: "冲突" },
     ]);
     expect(await service.getEdit("a")).toMatchObject({ runId: "r" });
     expect(await service.getEdit("zzz")).toBeUndefined();
     await service.decide("a", "reject", "不要");
     await service.retry("b");
-    await service.abandon("c");
-    expect(edits.calls).toEqual({ decide: [["a", "reject", "不要"]], retry: [["b"]], abandon: [["c"]] });
+    await service.decide("c", "reject");
+    expect(edits.calls).toEqual({ decide: [["a", "reject", "不要"], ["c", "reject", undefined]], retry: [["b"]] });
     expect(await service.history()).toBe(edits.history);
     await service.dispose();
   });
@@ -337,7 +353,7 @@ describe("service methods", () => {
       { id: "b", title: "B", status: "pending-review", agentId: "agt_two" },
       { id: "c", title: "C", status: "evaluating", agentId: "agt_one" },
       { id: "d", title: "D", status: "failed", agentId: "agt_two" },
-      { id: "e", title: "E", status: "expired" },
+      { id: "e", title: "E", status: "needs-update" },
     ];
     await service.open();
     expect(await service.overview()).toMatchObject({ pendingReviewCount: 2, processingCount: 3 });
@@ -359,7 +375,10 @@ describe("service methods", () => {
   });
 
   it("forwards the environment check to harness.evaluation, and reports unavailable without it", async () => {
-    const environment = { available: true, checks: [{ id: "docker" as const, ok: true, required: true }] };
+    const environment = {
+      harbor: { state: "installed" as const, version: "0.20.0" }, local: { ok: true },
+      modal: { connected: false }, daytona: { connected: false },
+    };
     const evaluation = { checkEnvironment: vi.fn(async () => environment) } as unknown as HarnessEvaluationService;
     const withService = await setup({ evaluation: () => evaluation });
     await withService.service.open();
@@ -367,8 +386,83 @@ describe("service methods", () => {
     await withService.service.dispose();
     const without = await setup();
     await without.service.open();
-    expect(await without.service.checkEnvironment()).toEqual({ available: false, checks: [] });
+    expect(await without.service.checkEnvironment()).toEqual({
+      harbor: { state: "unavailable" }, local: { ok: false },
+      modal: { connected: false }, daytona: { connected: false },
+    });
+    const unavailable = { ok: false, reason: "unavailable", message: "评估服务不可用。" };
+    expect(await without.service.installHarbor({})).toEqual(unavailable);
+    expect(await without.service.connectEvaluationProvider({ provider: "daytona", apiKey: "dtn_fake" })).toEqual(unavailable);
+    expect(await without.service.disconnectEvaluationProvider("modal")).toEqual(unavailable);
     await without.service.dispose();
+  });
+
+  describe("evaluation providers", () => {
+    const status = {
+      harbor: { state: "installed" as const, version: "0.20.0" }, local: { ok: true },
+      modal: { connected: true, label: "ak-1…abcd" }, daytona: { connected: false },
+    };
+    const fakeEvaluation = (overrides: Record<string, unknown> = {}) => ({
+      installHarbor: vi.fn(async () => ({ ok: true, status })),
+      connectProvider: vi.fn(async () => ({ ok: true, status })),
+      disconnectProvider: vi.fn(async () => ({ ok: true, status })),
+      ...overrides,
+    }) as unknown as HarnessEvaluationService & { installHarbor: ReturnType<typeof vi.fn>; connectProvider: ReturnType<typeof vi.fn>; disconnectProvider: ReturnType<typeof vi.fn> };
+
+    it("forwards install to the evaluation service", async () => {
+      const evaluation = fakeEvaluation();
+      const { service } = await setup({ evaluation: () => evaluation });
+      await service.open();
+      expect(await service.installHarbor({ proxyUrl: "http://127.0.0.1:7897" })).toEqual({ ok: true, status });
+      expect(evaluation.installHarbor).toHaveBeenCalledWith({ proxyUrl: "http://127.0.0.1:7897" });
+      await service.dispose();
+    });
+
+    it("selects the provider only when the connection is new", async () => {
+      const evaluation = fakeEvaluation({ connectProvider: vi.fn(async () => ({ ok: true, status, newlyConnected: true })) });
+      const { service } = await setup({ evaluation: () => evaluation });
+      await service.open();
+      const input = { provider: "modal" as const, tokenId: "ak-FAKE", tokenSecret: "as-FAKE" };
+      expect(await service.connectEvaluationProvider(input)).toEqual({ ok: true, status, newlyConnected: true });
+      expect(evaluation.connectProvider).toHaveBeenCalledWith(input);
+      expect((await service.getSettings()).evaluation.place).toBe("modal");
+      await service.dispose();
+
+      const again = fakeEvaluation();
+      const second = await setup({ evaluation: () => again });
+      await second.service.open();
+      await second.service.connectEvaluationProvider({ provider: "daytona", apiKey: "dtn_fake" });
+      expect((await second.service.getSettings()).evaluation.place).toBe("local");
+      await second.service.dispose();
+
+      const failed = fakeEvaluation({ connectProvider: vi.fn(async () => ({ ok: false, reason: "rejected", message: "Modal 没有接受这个 Token。" })) });
+      const third = await setup({ evaluation: () => failed });
+      await third.service.open();
+      expect(await third.service.connectEvaluationProvider(input)).toMatchObject({ ok: false, reason: "rejected" });
+      expect((await third.service.getSettings()).evaluation.place).toBe("local");
+      await third.service.dispose();
+    });
+
+    it("goes back to the local environment only when the selected provider is disconnected", async () => {
+      const evaluation = fakeEvaluation();
+      const { dataRoot, service } = await setup({ evaluation: () => evaluation });
+      await service.open();
+      await updateEvolutionSettings(dataRoot, { evaluation: { place: "modal" } });
+      await service.disconnectEvaluationProvider("daytona");
+      expect((await service.getSettings()).evaluation.place).toBe("modal");
+      expect(await service.disconnectEvaluationProvider("modal")).toEqual({ ok: true, status });
+      expect(evaluation.disconnectProvider).toHaveBeenLastCalledWith("modal");
+      expect((await service.getSettings()).evaluation.place).toBe("local");
+      await service.dispose();
+
+      const failed = fakeEvaluation({ disconnectProvider: vi.fn(async () => ({ ok: false, reason: "busy", message: "组件还在安装，稍后再试。" })) });
+      const second = await setup({ evaluation: () => failed });
+      await second.service.open();
+      await updateEvolutionSettings(second.dataRoot, { evaluation: { place: "modal" } });
+      expect(await second.service.disconnectEvaluationProvider("modal")).toMatchObject({ ok: false, reason: "busy" });
+      expect((await second.service.getSettings()).evaluation.place).toBe("modal");
+      await second.service.dispose();
+    });
   });
 
   it("reads and writes settings, rejecting a bad patch", async () => {
@@ -482,18 +576,34 @@ describe("per Agent", () => {
 
   it("an Agent with no Session newer than its last run is left alone, and one that is gone from the roster is skipped", async () => {
     const { dataRoot, app, service, clock } = await agentSetup([X]);
-    await service.open();
-    app.listSessions = async () => [listed("x1", "2026-12-02T02:00:00Z", X), listed("y1", "2026-12-02T03:00:00Z", Y)];
-    await service.runNow();
-    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.endedAt !== undefined, "first run");
-    // The base group always runs; Y is not in the roster, so only X is added.
-    expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-1", `run-1@${X}`]);
-    clock.now = at(3, 20);
-    app.calls.created.length = 0;
-    await service.runNow();
-    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.runId === "run-2" && (await readEvolutionState(dataRoot)).lastRun?.endedAt !== undefined, "second run");
-    // X has nothing new since the first run: only the base group goes again.
-    expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-2"]);
-    await service.dispose();
+
+    async function runToCompletion(runId: string) {
+      const finished = Promise.withResolvers<void>();
+      const unsubscribe = service.subscribe(change => {
+        if (change.kind !== "run") return;
+        // The final notification is synchronous. Let the run's finally release its slot first.
+        void setImmediate().then(() => service.overview()).then(({ state }) => {
+          if (state !== "running") finished.resolve();
+        }, finished.reject);
+      });
+      try {
+        expect(await service.runNow()).toEqual({ started: true, runId });
+        await finished.promise;
+        expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ runId, endedAt: expect.any(String), outcome: "completed" });
+      } finally { unsubscribe(); }
+    }
+
+    try {
+      await service.open();
+      app.listSessions = async () => [listed("x1", "2026-12-02T02:00:00Z", X), listed("y1", "2026-12-02T03:00:00Z", Y)];
+      await runToCompletion("run-1");
+      // The base group always runs; Y is not in the roster, so only X is added.
+      expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-1", `run-1@${X}`]);
+      clock.now = at(3, 20);
+      app.calls.created.length = 0;
+      await runToCompletion("run-2");
+      // X has nothing new since the first run: only the base group goes again.
+      expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-2"]);
+    } finally { await service.dispose(); }
   });
 });

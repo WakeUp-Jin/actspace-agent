@@ -1,3 +1,4 @@
+import { recordMainHead } from "../main-head.js";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -40,6 +41,7 @@ async function pool() {
   await write(repo, agentProfileFile(Y), "bundles:\n  - shared\noverrides: []\n");
   await runGit(repo, ["add", "-A"]);
   await runGit(repo, ["commit", "-m", "两个 Agent 的配置"]);
+  await recordMainHead(dataRoot, (await headOf(repo))!);
   return { dataRoot, repo };
 }
 
@@ -74,6 +76,7 @@ describe("an Agent's view of the repository", () => {
     await write(repo, `agents/${X}/context/rules.md`, "X 自己的规则\n");
     await runGit(repo, ["add", "-A"]);
     await runGit(repo, ["commit", "-m", "X 的文本"]);
+    await recordMainHead(dataRoot, (await headOf(repo))!);
     const view = await readRepoAt(dataRoot, "main", X);
     expect(view.ok ? [] : view.failures).toEqual([]);
     if (!view.ok) return;
@@ -96,13 +99,13 @@ describe("the shared-package rule", () => {
     return record;
   }
 
-  it("refuses to change a package another Agent also enables, with the copy instruction", async () => {
+  it("refuses to change a package another Agent also enables", async () => {
     const { dataRoot } = await pool();
     const record = await editFiles(dataRoot, X, { "bundles/shared/patch.yml": "# 改过\n[]\n" });
     const failures = await sharedPackageFailures({ dataRoot, branch: record.branch, agentId: X });
     expect(failures).toHaveLength(1);
     expect(failures[0]!.message).toContain("shared");
-    expect(`${failures[0]!.message}${failures[0]!.nextStep}`).toMatch(/复制/);
+    expect(failures[0]).toMatchObject({ check: "shared-bundle", nextStep: "" });
   });
 
   it("lets an Agent change a package only it enables, and add a new one", async () => {
@@ -142,6 +145,7 @@ describe("the shared-package rule", () => {
     await write(repo, agentProfileFile(Y), "bundles:\n  - shared\n  - mine\noverrides: []\n");
     await runGit(repo, ["add", "-A"]);
     await runGit(repo, ["commit", "-m", "Y 也用 mine"]);
+    await recordMainHead(dataRoot, (await headOf(repo))!);
     const edit = (await readEdit(dataRoot, record.name))!;
     const result = await mergeEdit(dataRoot, edit, MERGE);
     expect(result.status).toBe("blocked");

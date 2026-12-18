@@ -3,11 +3,11 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StartupReport } from "@actspace/harness-control";
 import type { ContextTextEntryDetail } from "@actspace/shared";
-import { harnessPaths, runGit } from "@actspace/harness-repo";
+import { createAgentConfig, harnessPaths, runGit } from "@actspace/harness-repo";
 import { afterEach, describe, expect, it } from "vitest";
 import { pluginsView, type InspectEditsView, type InspectHistoryView, type InspectOverview, type InspectPluginsView, type InspectResult, type InspectRuntimeView, type PluginsInput } from "../inspect.js";
 import { BASE, BUILTIN, cleanTempDirs, FS_READ_MANIFEST, SOURCES_ROOT, TYPES_ROOT } from "./fixtures.js";
-import { copyEdit, setup } from "./edits-fixture.js";
+import { checkoutEdit, copyEdit, setup } from "./edits-fixture.js";
 
 afterEach(cleanTempDirs);
 
@@ -135,6 +135,8 @@ describe("harness_inspect", () => {
     const clean: InspectRuntimeView = as(await t.edits.inspect({ query: "runtime" }), "runtime");
     expect(clean).toMatchObject({ appVersion: "9.9.9", level: "builtin", customDisabled: true, unapproved: null, pending: null, lastFallback: null, mainCommit: t.initial });
     expect(clean.paths).toMatchObject({ home: join(t.dataRoot, "harness"), repo: t.repo, docs: "/app/skills/actspace-docs", sources: SOURCES_ROOT, types: TYPES_ROOT });
+    await createAgentConfig(t.dataRoot, "agt_other", "guidance");
+    expect(as(await t.edits.inspect({ query: "runtime" }), "runtime").unapproved).toBeNull();
     await writeFile(join(t.repo, "note.md"), "手改\n");
     await runGit(t.repo, ["add", "note.md"]);
     await runGit(t.repo, ["commit", "-m", "绕过流程"]);
@@ -145,11 +147,11 @@ describe("harness_inspect", () => {
 
   it("edits: name, purpose, worktree, base commit, status, and how far behind main", async () => {
     const t = await setup({ inspection });
-    const waiting = await t.edits.start({ name: "waiting", purpose: "以后再说", sessionId: "s1" });
+    const waiting = await checkoutEdit(t.edits, { name: "waiting", purpose: "以后再说", sessionId: "s1" });
     await copyEdit(t.edits, "my-read");
     await t.edits.submit("my-read", "改一行", {});
     const view: InspectEditsView = as(await t.edits.inspect({ query: "edits" }), "edits");
-    expect(view.edits).toEqual([{ name: "waiting", purpose: "以后再说", worktree: waiting.record.worktree, baseCommit: t.initial, branch: waiting.record.branch, status: "editing", statusText: "编辑中", behindMain: 1 }]);
+    expect(view.edits).toEqual([{ name: "waiting", purpose: "以后再说", worktree: waiting.record.worktree, baseCommit: t.initial, branch: waiting.record.branch, status: "editing", statusText: "编辑中", behindMain: 2 }]);
   }, 60_000);
 
   it("history: recent commits on main and discarded edits", async () => {
@@ -201,7 +203,7 @@ it("context detail, prefixes and overview read the Session Agent's table without
   }));
   const edits = t.another({
     agents: { targetOf: sessionId => ({ kind: "agent", agentId: sessionId }), exists: async () => true, create: async () => {} },
-    inspectContextTexts: agentId => agentId === undefined ? t.texts : views.get(agentId),
+    inspectContextTexts: async agentId => agentId === undefined ? t.texts : views.get(agentId),
   });
   for (const agentId of views.keys()) {
     const scope = { sessionId: agentId };
@@ -214,15 +216,24 @@ it("context detail, prefixes and overview read the Session Agent's table without
   expect(as(await edits.inspect(), "overview").context?.modified).toBe(0);
 });
 
-it("an unloaded Agent reports context unavailable instead of showing the Host's base table", async () => {
+it("loads an Agent view on demand, even without a cached view", async () => {
+  const t = await setup();
+  const id = "tool/read_file/description";
+  t.texts.register({ id, text: "private", variables: [], resident: true, owner: { kind: "builtin", pluginId: "read" } });
+  const edits = t.another({ contextTexts: undefined, inspectContextTexts: async agent => agent === "agt_unloaded" ? t.texts : undefined });
+  const result = await edits.inspect({ query: "context", entry: id }, { agentId: "agt_unloaded" });
+  expect(as(result, "context").entry?.finalText).toBe("private");
+});
+
+it("missing Agent view resolver never leaks the base table", async () => {
   const t = await setup();
   t.texts.register({ id: "tool/read_file/description", text: "base only", variables: [], resident: true, owner: { kind: "builtin", pluginId: "read" } });
   // Also cover callers that have only the legacy Host registry and no Agent view resolver.
-  for (const inspectContextTexts of [undefined, () => undefined]) {
+  for (const inspectContextTexts of [undefined, async () => undefined]) {
     const edits = t.another({ inspectContextTexts });
-    await expect(edits.inspect({ query: "context" }, { agentId: "agt_unloaded" })).rejects.toThrow(/这个 Agent 的 Harness 尚未加载.*运行一轮/);
+    await expect(edits.inspect({ query: "context" }, { agentId: "agt_unloaded" })).rejects.toThrow(/上下文文本登记表不可用/);
     const overview = as(await edits.inspect({}, { agentId: "agt_unloaded" }), "overview");
     expect(overview.context).toBeUndefined();
-    expect(overview.contextUnavailable).toMatch(/这个 Agent 的 Harness 尚未加载/);
+    expect(overview.contextUnavailable).toMatch(/上下文文本登记表不可用/);
   }
 });

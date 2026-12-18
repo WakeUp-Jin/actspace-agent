@@ -67,6 +67,8 @@ export type SandboxRequest = {
   readonly argv: readonly string[];
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
+  /** Canonical Host registrations for the calling Session. The common checkout stays read-only. */
+  readonly pluginEdits?: readonly { readonly repo: string; readonly worktree: string }[];
   readonly filesystem?: { readonly read?: SandboxRead; readonly readWrite?: readonly string[]; readonly denyRead?: readonly string[]; readonly denyWrite?: readonly string[] };
   readonly network?: SandboxNetwork;
   readonly timeoutMs?: number;

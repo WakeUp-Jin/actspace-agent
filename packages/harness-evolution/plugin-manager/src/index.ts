@@ -1,4 +1,5 @@
 export * from "./build.js";
+export { checkPluginEdit, type PluginEditCheckInput, type PluginEditCheckOptions, type PluginEditCheckResult, type CheckedPluginEdit } from "./check.js";
 export * from "./refresh.js";
 export * from "./edits.js";
 export * from "./inspect.js";

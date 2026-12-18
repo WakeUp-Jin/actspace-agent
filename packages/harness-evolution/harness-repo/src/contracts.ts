@@ -7,6 +7,7 @@ export type EditStage = "sync" | "check" | "build" | "apply" | "restart-load";
 /** One failure reported back to the Agent: where it happened, what went wrong, and what to do next. */
 export type EditFailure = {
   stage: EditStage;
+  check?: "format" | "imports" | "types" | "composition" | "texts" | "shared-bundle" | "host-entry" | "agent-directory";
   pluginId?: string;
   file?: string;
   line?: number;
@@ -46,23 +47,22 @@ export type CustomPluginManifest = {
 export type HarnessProfile = { bundles: string[]; overrides: BundlePatchOp[] };
 
 /**
- * Where an edit is. The first four are version 1's. A passive edit (proposed by the Harness engineer, V2-01 §8.2) adds the rest:
+ * States of an active or passive edit (V4-02 §7–8):
  *
  * ```
  * editing ──submit passes──▶ evaluating ──▶ pending-review ──approve──▶ approved-queued ──▶ pending-idle / pending-restart ──▶ applied (record removed)
  *    ▲                          │ worse                 │ reject → archived              │
- *    └──────────────────────────┘                       └───────────────────────────────┴─ sync conflict or check fails → expired
+ *    └──────────────────────────┘                       └───────────────────────────────┴─ sync conflict or check fails → needs-update
  * ```
  *
  * - `evaluating`: build done, `harness.evaluation` is running in the background; the edit holds no lock and no waiting slot.
  * - `pending-review`: waits for the user on the Harness self-improvement page; the review is stored next to the record.
  * - `approved-queued`: approved, but the single waiting slot (`approved.json` `pending`) is taken; continues when the earlier edit is applied.
- * - `expired`: on approval `main` had moved and the re-sync or re-check failed; `statusNote` says why. The worktree stays.
- * - `apply-failed`: approved, but applying it failed at a timing other than restart (next step or idle); old version keeps running, `failure` says where. Retryable.
+ * - `needs-update`: the trial merge, check or build failed after main advanced or on approval; `statusNote` says why. The worktree stays.
+ * - `apply-failed`: approved, but loading, promotion or cleanup failed. `failure` says how far it got. Retryable.
  * - `restart-failed`: unchanged: applying it failed while loading after a restart.
  *
  * "生效失败" on the page is `apply-failed` or `restart-failed`. A *passive* edit that fails to apply goes to `apply-failed`; an *active* edit that fails at idle still goes back to `editing` with `failure` as in version 1.
- * Old records only have the first four values and read unchanged.
  */
 export type EditStatus =
   | "editing"
@@ -71,7 +71,7 @@ export type EditStatus =
   | "approved-queued"
   | "pending-idle"
   | "pending-restart"
-  | "expired"
+  | "needs-update"
   | "apply-failed"
   | "restart-failed";
 
@@ -80,7 +80,11 @@ export type EditTrigger = { kind: "active" } | { kind: "passive"; /** The Harnes
 
 /** One in-progress edit, kept under `edits/<name>.json` under `<dataRoot>/harness/state/`. */
 export type EditRecord = {
-  schemaVersion: 1;
+  schemaVersion: 2;
+  /** Immutable branch tip captured when the Agent submitted. */
+  submittedCommit?: string;
+  /** main used to build a selection waiting for idle or restart. */
+  pendingMain?: string;
   name: string;
   purpose: string;
   branch: string;
@@ -101,18 +105,16 @@ export type EditRecord = {
   status: EditStatus;
   /** Active (the user asked in a conversation) or passive (a Harness engineer run). Absent means active. */
   trigger?: EditTrigger;
-  /** Why the edit is `expired`, or why applying it failed; shown on the page. */
+  /** Why the edit is `needs-update`, or why applying it failed; shown on the page. */
   statusNote?: string;
   /** When `status` last changed, ISO. */
   statusChangedAt?: string;
-  /** The approved commit this edit undoes (`plugin_edit_start` `revert`); the merge commit is then a 回滚. */
-  revert?: string;
   failure?: EditFailure;
-  /** Set with `pending-restart`: the commit fields worked out at submit, used when the restart merges the edit. */
+  /** Set while waiting for idle or restart: the commit fields worked out at submit, used when the restart merges the edit. */
   pendingMerge?: Omit<import("./merge.js").MergeInput, "trigger">;
 };
 
-/** The trigger of a record: version 1 records have none and are active. */
+/** The trigger of a record: a missing trigger means active. */
 export function editTrigger(record: Pick<EditRecord, "trigger">): EditTrigger {
   return record.trigger ?? { kind: "active" };
 }

@@ -197,7 +197,6 @@ const CONTEXT_SEED: ReadonlyArray<readonly [string, number, ReadonlyArray<readon
   ["summarizedConversation", 3.2, [["compaction/summary", 3.2, 9, "other"]]],
   ["conversation", 26.6, [["用户消息", 2.1, 100, "other"], ["模型回复", 6.4, 100, "other"], ["工具结果", 18.1, 100, "other"]]],
 ];
-export const MOCK_CHURN_SOURCE_KEY = "rules:environment";
 
 function context(scale: number): HarnessStatsContext {
   const requests = Math.round(REQUESTS * scale);
@@ -342,7 +341,6 @@ function flags(scale: number): HarnessFlag[] {
     { rule: "tool-costly-unused", level: "warn", title: "notebook_edit 占用高、使用少", detail: `定义约 650 token，出现在 ${Math.round(REQUESTS * scale).toLocaleString("zh-CN")} 次请求里，只调用 0 次（0.0%）`, category: "占用 vs 使用", target: { card: "usage-vs", tab: "tools", key: "notebook_edit" } },
     { rule: "plugin-load-failure", level: "error", title: "插件加载失败：review-helper", detail: `自进化插件，最近一次失败：${LOAD_ERROR}。`, category: "插件运行时", target: { card: "runtime", tab: "load", key: "review-helper" } },
     { rule: "tool-failure-rate", level: "error", title: "工具失败率高：bash 5.3%", detail: `${calls.toLocaleString("zh-CN")} 次调用里失败 ${failed} 次，大多是退出码非 0。`, category: "工具明细", target: { card: "detail", tab: "tools", key: "bash" } },
-    { rule: "context-churn", level: "info", title: "上下文来源变化频繁：environment", detail: "61% 的请求里内容和上一次不同，会让缓存失效。", category: "上下文来源", target: { card: "sources", tab: "rules", key: MOCK_CHURN_SOURCE_KEY } },
   ];
 }
 

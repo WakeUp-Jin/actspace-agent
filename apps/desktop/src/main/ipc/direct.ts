@@ -85,7 +85,6 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
   ipc.handle(contract.harnessEvolution.getEdit, input => rpc.request(routes["harnessEvolution.getEdit"].method, { editId: input }));
   ipc.handle(contract.harnessEvolution.decide, input => rpc.request(routes["harnessEvolution.decide"].method, input));
   ipc.handle(contract.harnessEvolution.retry, input => rpc.request(routes["harnessEvolution.retry"].method, { editId: input }));
-  ipc.handle(contract.harnessEvolution.abandon, async input => { await rpc.request(routes["harnessEvolution.abandon"].method, { editId: input }); });
   ipc.handle(contract.harnessEvolution.history, input => rpc.request(routes["harnessEvolution.history"].method, input));
   ipc.handle(contract.harnessEvolution.runNow, () => rpc.request(routes["harnessEvolution.runNow"].method, {}));
   ipc.handle(contract.harnessEvolution.stop, async () => { await rpc.request(routes["harnessEvolution.stop"].method, {}); });
@@ -93,6 +92,9 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
   ipc.handle(contract.harnessEvolution.getSettings, () => rpc.request(routes["harnessEvolution.getSettings"].method, {}));
   ipc.handle(contract.harnessEvolution.setSettings, async input => rpc.request(routes["harnessEvolution.setSettings"].method, { ...input, expectedRevision: await revision() }));
   ipc.handle(contract.harnessEvolution.checkEnvironment, () => rpc.request(routes["harnessEvolution.checkEnvironment"].method, {}));
+  ipc.handle(contract.harnessEvolution.installHarbor, input => rpc.request(routes["harnessEvolution.installHarbor"].method, input));
+  ipc.handle(contract.harnessEvolution.connectEvaluationProvider, input => rpc.request(routes["harnessEvolution.connectEvaluationProvider"].method, input));
+  ipc.handle(contract.harnessEvolution.disconnectEvaluationProvider, input => rpc.request(routes["harnessEvolution.disconnectEvaluationProvider"].method, input));
 
   ipc.handle(contract.agents.get, input => rpc.request(routes["agents.get"].method, { agentId: input }));
   ipc.handle(contract.agents.detail, input => rpc.request(routes["agents.detail"].method, { agentId: input }));

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CordisContextClass } from "@actspace/cordis-adapter";
 import type { SandboxService } from "@actspace/sandbox/types";
-import { materializeToolArguments, PROCESS_HOST_PORT_ID, ToolRuntime, type ProcessHostGrant } from "@actspace/tool-runtime";
+import { HostWritableRoots, materializeToolArguments, PROCESS_HOST_PORT_ID, ToolRuntime, type ProcessHostGrant } from "@actspace/tool-runtime";
 import { describe, expect, it, vi } from "vitest";
 import { manifest } from "../manifest.js";
 import { apply, registerTools, TOOL_DEFINITIONS, type ShellToolsService } from "../plugin.js";
@@ -26,6 +26,34 @@ describe("shell-tools lifecycle", () => {
     expect(description).not.toContain("Git Bash");
     expect(description).toContain("outside the sandbox");
     expect(description).not.toContain("the network is open");
+  });
+  it("applies workspace command rules and approval to registered plugin roots only", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "bash-edits-")));
+    try {
+      const repo = join(dir, "repo");
+      const worktree = join(dir, "worktrees", "a");
+      const workspaceRoot = join(dir, "workspace");
+      await mkdir(repo);
+      await mkdir(worktree, { recursive: true });
+      await mkdir(workspaceRoot);
+      const roots = new HostWritableRoots();
+      roots.add(worktree, { sessionId: "s", pluginRepo: repo });
+      const runtime = new ToolRuntime();
+      registerTools(runtime, {}, sandboxWithStatus(true), roots);
+      const policy = runtime.registry.capture("bash").permission;
+      const admitted = async (cwd: string, command: string, sessionId = "s") => {
+        const args = { command, cwd };
+        const context = { sessionId, workspaceRoot, mode: "default" as const, hostCapabilities: ["process"] };
+        const resources = await policy.extractResources(args, { ...context, canonicalizeFile: async () => { throw new Error("unused"); } });
+        return policy.evaluate(args, resources, context);
+      };
+      expect(await admitted(repo, "git status")).toMatchObject({ kind: "ask", reusable: true });
+      expect(await admitted(worktree, "git commit -m update")).toMatchObject({ kind: "ask" });
+      expect(await admitted(worktree, "rm -rf /")).toMatchObject({ kind: "deny" });
+      expect(await admitted(worktree, "git status", "other")).toMatchObject({ kind: "deny" });
+      roots.remove(worktree);
+      expect(await admitted(repo, "git status")).toMatchObject({ kind: "deny" });
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
   it("allows full-access Bash after hard guards while default mode still asks", async () => {
     const runtime = new ToolRuntime();

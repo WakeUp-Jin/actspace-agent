@@ -1,3 +1,4 @@
+import { runGit } from "@actspace/harness-repo";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,12 +62,15 @@ it("applies and restarts a pure context bundle with the official default-Harness
     const first = await launch();
     expect(await request("before-context")).not.toContain(marker);
     await expect.poll(() => first.runtime.harnesses.users()).toBe(0);
-    const { record } = await edits!.start({ name: "texts", purpose: "append check guidance", sessionId: "before-context" });
+    const { record, repo: mainRepo } = await edits!.start({ name: "texts", purpose: "append check guidance", sessionId: "before-context" });
+    await runGit(mainRepo, ["worktree", "add", "-b", record.branch, record.worktree, "main"]);
     const bundleRoot = join(record.worktree, "bundles/texts"); await mkdir(join(bundleRoot, "context"), { recursive: true });
     await writeFile(join(bundleRoot, "package.json"), JSON.stringify({ name: "texts", version: "1", type: "module", description: "context only" }));
     await writeFile(join(bundleRoot, "patch.yml"), "[]\n");
     await writeFile(join(bundleRoot, "context/system.md"), `---\nmode: append\n---\n${marker}\n`);
     await writeFile(join(record.worktree, "harness.yml"), "bundles:\n  - texts\noverrides: []\n");
+    await runGit(record.worktree, ["add", "-A"]);
+    await runGit(record.worktree, ["commit", "-m", "private guidance"]);
     expect(await edits!.submit("texts", "append check guidance", {})).toMatchObject({ effective: "idle" });
     await expect.poll(() => first.texts.entry("system/bundle/texts")?.finalText).toContain(marker);
     const approved = (await readApprovedState(dataRoot)).approved!;
@@ -84,7 +88,10 @@ it("applies and restarts a pure context bundle with the official default-Harness
     expect(await request("after-restart")).toContain(marker);
     await expect.poll(() => restarted.runtime.harnesses.users()).toBe(0);
     const disable = await edits!.start({ name: "disable-texts", purpose: "remove guidance", sessionId: "after-restart" });
+    await runGit(disable.repo, ["worktree", "add", "-b", disable.record.branch, disable.record.worktree, "main"]);
     await writeFile(join(disable.record.worktree, "harness.yml"), "bundles: []\noverrides: []\n");
+    await runGit(disable.record.worktree, ["add", "-A"]);
+    await runGit(disable.record.worktree, ["commit", "-m", "disable"]);
     expect(await edits!.submit("disable-texts", "disable context bundle", {})).toMatchObject({ effective: "idle" });
     await expect.poll(() => restarted.texts.entry("system/bundle/texts")).toBeUndefined();
     expect(await request("after-disable")).not.toContain(marker);

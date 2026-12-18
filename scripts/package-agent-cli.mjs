@@ -42,6 +42,7 @@ if (major < 22 || (major === 22 && minor < 19)) {
 require("../dist/cli.js").main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 `, "utf8");
 await chmod(launcher, 0o755);
+await chmod(join(packageRoot, "plugin-check.sh"), 0o755);
 const manifestPath = join(packageRoot, "package.json");
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
 manifest.bin = { "actspace-agent": "bin/actspace-agent" };

@@ -1,6 +1,9 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
+import { EVOLUTION_DECISION_REASON_MAX_CHARS } from "@actspace/shared";
+import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
+import { SettingsInput } from "../settings/SettingsPrimitives";
 import { cn } from "../ui/cn";
 import { ToolLogShimmer } from "../messages/ToolLogShimmer";
 import { getToolLogRunningTextAttrs, TOOL_LOG_LINE_TEXT_RUNNING_CLASS } from "../messages/toolLogStyles";
@@ -70,5 +73,65 @@ export function KindPills({ labels, size = "md", className }: { labels: readonly
         <span key={label} className={cn("inline-flex items-center whitespace-nowrap rounded-full bg-surface-subtle text-text-muted", size === "md" ? "h-5.5 px-2.25 text-act-xs" : "h-4.5 px-1.75 text-act-xxs")}>{label}</span>
       ))}
     </span>
+  );
+}
+
+/** 拒绝的理由框：详情页、需要更新、失败三处共用；理由选填，Enter 提交，Esc 取消。 */
+export function ReasonBox({ title, onCancel, onSubmit, className }: { title: string; onCancel: () => void; onSubmit: (reason?: string) => void; className?: string }) {
+  const [reason, setReason] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current?.focus(); }, []);
+  const submit = () => onSubmit(reason.trim() || undefined);
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // 输入法选字时的 Enter 不是提交。
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter") { event.preventDefault(); submit(); }
+    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
+  };
+  return (
+    <div className={cn("mt-3 flex items-center gap-2", className)}>
+      <SettingsInput
+        ref={input}
+        width="full"
+        aria-label={`拒绝 ${title} 的理由`}
+        placeholder="拒绝理由，选填"
+        maxLength={EVOLUTION_DECISION_REASON_MAX_CHARS}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <Button variant="ghost" shape="pill" onClick={onCancel}>取消</Button>
+      <Button variant="primary" shape="pill" onClick={submit}>拒绝</Button>
+    </div>
+  );
+}
+
+/** 批准会长出新 Agent 的修改时的起名行：名字必填，空时「批准」置灰；Enter 提交，Esc 取消。 */
+export function NameBox({ defaultName, onCancel, onSubmit, className }: { defaultName: string; onCancel: () => void; onSubmit: (name: string) => void; className?: string }) {
+  const [name, setName] = useState(defaultName);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  const trimmed = name.trim();
+  const submit = () => { if (trimmed) onSubmit(trimmed); };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter") { event.preventDefault(); submit(); }
+    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
+  };
+  return (
+    <div className={cn("mt-3 flex items-center gap-2", className)}>
+      <label htmlFor="evolution-agent-name" className="shrink-0 whitespace-nowrap text-act-sm text-text-muted">新 Agent 的名字</label>
+      <SettingsInput
+        ref={input}
+        id="evolution-agent-name"
+        width="full"
+        maxLength={60}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <Button variant="ghost" shape="pill" onClick={onCancel}>取消</Button>
+      <Button variant="primary" shape="pill" disabled={!trimmed} onClick={submit}>批准</Button>
+    </div>
   );
 }

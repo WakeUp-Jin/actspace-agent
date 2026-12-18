@@ -1,16 +1,27 @@
+import { isMainHeadError, MainHeadError, recordMainHead } from "../main-head.js";
+import { isTrialError, TrialError } from "../trial.js";
 import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readEdit, startEdit } from "../edits.js";
 import { runGit } from "../git.js";
-import { discardEdit, formatCommitMessage, history, mergeEdit, parseCommitMessage, type CommitFields } from "../merge.js";
+import { snapshotAfterSubmit, discardEdit, formatCommitMessage, history, mergeEdit, resumeMerge, parseCommitMessage, type CommitFields } from "../merge.js";
 import { harnessPaths, headOf } from "../repo.js";
 import { commitWorktree } from "../submit.js";
 import { cleanTempDirs, tempDir } from "./fixtures.js";
 import { homePath } from "@actspace/shared";
 
 afterEach(cleanTempDirs);
+
+it("recognizes guard and trial errors without a shared constructor", () => {
+  const guard = new MainHeadError("main 已改变");
+  const trial = new TrialError("冲突", ["a.txt"]);
+  expect(isMainHeadError({ name: guard.name, message: guard.message })).toBe(true);
+  expect(isTrialError({ name: trial.name, message: trial.message, conflicts: trial.conflicts })).toBe(true);
+  expect(isTrialError({ name: trial.name, message: trial.message, conflicts: [null] })).toBe(false);
+  expect(isMainHeadError(trial)).toBe(false);
+});
 
 async function write(root: string, file: string, content: string): Promise<void> {
   await mkdir(dirname(join(root, file)), { recursive: true });
@@ -65,6 +76,7 @@ describe("mergeEdit", () => {
     await write(repo, paths[1]!, "---\nmode: append\n---\nremoved guidance");
     await runGit(repo, ["add", "--", ...paths]);
     await runGit(repo, ["commit", "--only", "-m", "old Agent configuration", "--", ...paths]);
+    await recordMainHead(dirname(dirname(repo)), (await headOf(repo))!);
     await rm(join(repo, dir), { recursive: true });
     return { dir, paths };
   }
@@ -160,13 +172,16 @@ describe("mergeEdit", () => {
     await commitWorktree(record, "第一步");
     await write(record.worktree, "bundles/weather/b.txt", "b\n");
     await commitWorktree(record, "第二步");
+    const tip = await headOf(repo, record.branch);
 
     const result = await mergeEdit(dataRoot, record, INPUT);
     expect(result.status).toBe("merged");
     if (result.status !== "merged") return;
-    expect((await runGit(repo, ["rev-list", "--count", `${before}..main`])).stdout.trim()).toBe("1");
+    expect((await runGit(repo, ["rev-list", "--first-parent", "--count", `${before}..main`])).stdout.trim()).toBe("1");
+    expect((await runGit(repo, ["show", "-s", "--format=%P", "main"])).stdout.trim()).toBe(before + " " + tip);
+    expect((await runGit(repo, ["log", "--format=%s", "main^1..main^2"])).stdout.trim().split("\n")).toEqual(["第二步", "第一步"]);
     expect(await headOf(repo)).toBe(result.commit);
-    expect((await runGit(repo, ["show", "--name-only", "--format=", "main"])).stdout.trim().split("\n").sort()).toEqual(["bundles/weather/a.txt", "bundles/weather/b.txt"]);
+    expect((await runGit(repo, ["diff", "--name-only", "main^1", "main"])).stdout.trim().split("\n").sort()).toEqual(["bundles/weather/a.txt", "bundles/weather/b.txt"]);
 
     const { commits } = await history(dataRoot);
     expect(commits[0]).toMatchObject({ commit: result.commit, title: "新增(weather): 加一个查天气的工具" });
@@ -176,6 +191,49 @@ describe("mergeEdit", () => {
     expect(existsSync(record.worktree)).toBe(false);
     expect((await runGit(repo, ["branch", "--list", record.branch])).stdout.trim()).toBe("");
     expect(await readEdit(dataRoot, record.name)).toBeUndefined();
+  });
+
+  it("retains each later tip, index and draft across snapshot retries without duplicating an unchanged snapshot", async () => {
+    const { dataRoot, record, repo } = await setup();
+    const edit = { ...record, submittedCommit: await headOf(repo, record.branch) };
+    const save = () => snapshotAfterSubmit(dataRoot, edit, "merged");
+    await write(record.worktree, "notes.md", "draft");
+    const first = await save();
+    expect(await save()).toEqual(first);
+    await write(record.worktree, "notes.md", "staged");
+    await runGit(record.worktree, ["add", "notes.md"]);
+    await write(record.worktree, "notes.md", "draft");
+    const second = await save();
+    expect(second).toHaveLength(2);
+    expect(await save()).toEqual(second);
+    await runGit(record.worktree, ["commit", "-m", "later"]);
+    const third = await save();
+    expect(third).toHaveLength(3);
+    expect((await runGit(repo, ["rev-parse", third[2] + "^1"])).stdout.trim()).toBe(await headOf(repo, record.branch));
+    await write(record.worktree, "notes.md", "updated");
+    const last = await save();
+    expect(last).toHaveLength(4);
+    expect((await runGit(repo, ["show", first[0] + ":notes.md"])).stdout).toBe("draft");
+    expect((await runGit(repo, ["show", second[1] + "^2:notes.md"])).stdout).toBe("staged");
+    expect((await runGit(repo, ["show", last[3] + ":notes.md"])).stdout).toBe("updated");
+  });
+
+  it("records the exact merge before checkout and resumes it once", async () => {
+    const { dataRoot, record, repo } = await setup();
+    await write(record.worktree, "draft.txt", "submitted");
+    await commitWorktree(record, "提交");
+    const before = (await headOf(repo))!;
+    let planned = "";
+    await expect(mergeEdit(dataRoot, record, INPUT, { journal: async commit => {
+      planned = commit;
+      expect(await headOf(repo)).toBe(before);
+      expect(existsSync(join(repo, "draft.txt"))).toBe(false);
+      throw new Error("interrupted before checkout");
+    } })).rejects.toThrow("interrupted before checkout");
+    await resumeMerge(dataRoot, before, planned);
+    await resumeMerge(dataRoot, before, planned);
+    expect(await headOf(repo)).toBe(planned);
+    expect(existsSync(record.worktree)).toBe(true);
   });
 
   it("reports an empty edit and keeps it", async () => {
@@ -196,7 +254,7 @@ describe("mergeEdit", () => {
     await commitWorktree(record, "mine");
     const result = await mergeEdit(dataRoot, record, INPUT);
     expect(result.status).toBe("blocked");
-    if (result.status === "blocked") expect(result.failures[0]!.nextStep).toContain("同步");
+    if (result.status === "blocked") expect(result.failures[0]).toMatchObject({ message: expect.stringContaining("冲突"), nextStep: "" });
     expect(await headOf(repo)).toBe(head);
     expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("");
     expect(existsSync(record.worktree)).toBe(true);
@@ -217,10 +275,13 @@ describe("discardEdit", () => {
     const { dataRoot, record, repo } = await setup();
     await write(record.worktree, "bundles/weather/committed.txt", "committed\n");
     await commitWorktree(record, "已提交");
+    await write(record.worktree, "bundles/weather/draft.txt", "only staged");
+    await runGit(record.worktree, ["add", "bundles/weather/draft.txt"]);
     await write(record.worktree, "bundles/weather/draft.txt", "not committed yet\n");
 
     const result = await discardEdit(dataRoot, record, "用户不要了");
-    expect(result.archiveRef).toMatch(/^refs\/archive\/weather-\d{8}T\d{6}Z$/);
+    expect((await runGit(repo, ["show", `${result.archiveRef}^2:bundles/weather/draft.txt`])).stdout).toBe("only staged");
+    expect(result.archiveRef).toMatch(/^refs\/archive\/weather-\d{8}T\d{6}\.\d{3}Z$/);
     expect((await runGit(repo, ["show", `${result.archiveRef}:bundles/weather/draft.txt`])).stdout).toBe("not committed yet\n");
     expect((await runGit(repo, ["show", `${result.archiveRef}:bundles/weather/committed.txt`])).stdout).toBe("committed\n");
     expect(existsSync(record.worktree)).toBe(false);
@@ -228,7 +289,24 @@ describe("discardEdit", () => {
     expect(await readEdit(dataRoot, record.name)).toBeUndefined();
 
     const { archived } = await history(dataRoot);
-    expect(archived).toEqual([expect.objectContaining({ ref: result.archiveRef, name: "weather", commit: result.commit, title: "放弃 weather: 用户不要了" })]);
+    expect(archived).toEqual([expect.objectContaining({ ref: result.archiveRef, name: "weather", commit: result.commit, title: "已放弃 weather: 用户不要了" })]);
+  });
+
+  it("archives unresolved markers and a staged draft without editing the real index", async () => {
+    const { dataRoot, record, repo } = await setup();
+    await write(record.worktree, "same.txt", "ours\n");
+    await commitWorktree(record, "分支");
+    await write(repo, "same.txt", "theirs\n");
+    await runGit(repo, ["add", "same.txt"]);
+    await runGit(repo, ["commit", "-m", "另一分支"]);
+    await runGit(record.worktree, ["merge", "main"], { okCodes: [1] });
+    await write(record.worktree, "extra.txt", "only staged");
+    await runGit(record.worktree, ["add", "extra.txt"]);
+    await write(record.worktree, "extra.txt", "worktree");
+    const { archiveRef } = await discardEdit(dataRoot, record, "放弃");
+    expect((await runGit(repo, ["show", archiveRef + ":same.txt"])).stdout).toContain("<<<<<<<");
+    expect((await runGit(repo, ["show", archiveRef + "^2:extra.txt"])).stdout).toBe("only staged");
+    expect((await runGit(repo, ["show", archiveRef + ":extra.txt"])).stdout).toBe("worktree");
   });
 
   it("archives an edit whose worktree folder is already gone", async () => {

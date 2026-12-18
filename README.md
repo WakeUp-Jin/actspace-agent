@@ -46,7 +46,7 @@ Team、Room、Kairos、Lab 和 fs-watch 不属于当前 v2 已交付能力。未
 
 ## 开始使用
 
-拿到 Windows x64 便携 ZIP 后，先核对分发者提供的 SHA-256。完整解压到可写的新目录，运行 `ActSpace.exe`，在「设置」的「模型」中添加连接。更新前退出应用并备份主目录和桌面配置，默认分别为 `%USERPROFILE%\.actspace` 和 `%APPDATA%\ActSpace`，项目文件需要另行备份。新版本也解压到新目录，确认会话和设置正常后再处理旧目录。普通对话无需安装 Node.js 或 Git，工作树与提交等功能需要本机 Git。
+拿到 Windows x64 便携 ZIP 后，先核对分发者提供的 SHA-256。完整解压到可写的新目录，运行 `ActSpace.exe`，在「设置」的「模型」中添加连接。更新前退出应用并备份主目录和桌面配置，默认分别为 `%USERPROFILE%\.actspace` 和 `%APPDATA%\ActSpace`，项目文件需要另行备份。新版本也解压到新目录，确认会话和设置正常后再处理旧目录。普通对话无需安装 Node.js 或 Git，工作树与提交等功能需要本机 Git。自进化插件试合需要 Git for Windows 2.38 或更高版本。
 
 如果看到「数据目录正在使用中」，请等原来的 ActSpace 完全退出后点「重试」。点「退出」只会关掉这次启动的窗口。
 
@@ -58,6 +58,8 @@ cd actspace-agent
 pnpm install
 pnpm dev:log
 ```
+
+开发版要在「设置 → 自进化」里安装 Harbor，先跑一次 `pnpm evaluation:fetch-uv`，把钉版本的 uv 放到 `dist/evaluation/uv/`；发布包自带 uv，不用这一步。
 
 结束开发时可直接关闭开发窗口，或在启动终端按 Ctrl+C。Windows 上还可以在同一份源码目录的另一个终端执行 `pnpm dev:stop`，通知运行中的 `pnpm dev` 和 `pnpm dev:log` 退出。请等原终端返回后再启动。已独立运行的便携版和其他项目不受影响。
 

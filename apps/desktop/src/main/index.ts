@@ -14,6 +14,7 @@ import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { desktopFallbackWorkspace, resolveAppDataRoots } from "./app-paths";
 import { rotateLogIfOversized } from "./log-rotation";
 import { resolveDesktopNonoPath } from "./sandbox-resources";
+import { resolveDesktopUvPath } from "./evaluation-resources";
 import { QuickOpenShortcutController } from "./quick-open-shortcut-controller";
 import { registerFixedRendererIpc, type FixedRendererIpcRegistration } from "./remote-hosts/desktop-adapter";
 import { LocalUpdateService } from "./local-update-service";
@@ -166,7 +167,7 @@ async function bootRuntime(roots: AppDataRoots) {
     windowsSandboxPath: process.platform === "win32" && process.arch === "x64"
       ? join(packaged ? join(resources.resourcesPath, "app") : join(resources.repoRoot, "dist"), "sandbox-components", "win32-x64", "wxc-exec.exe")
       : undefined,
-    nono: resolveDesktopNonoPath(resources), python: resolveDesktopPythonRuntime(resources)?.root,
+    nono: resolveDesktopNonoPath(resources), python: resolveDesktopPythonRuntime(resources)?.root, uv: resolveDesktopUvPath(resources),
     onEvent: event => fixedRendererIpc?.event(event),
     onConnected: async hello => {
       await fixedRendererIpc?.connected(hello);

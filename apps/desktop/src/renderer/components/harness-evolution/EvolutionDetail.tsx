@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ContextResidentUsage, EvolutionEditDetail } from "@actspace/shared";
 import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 import { Button } from "../ui/Button";
-import { SegmentedControl } from "../settings/SettingsPrimitives";
 import { UnifiedDiffLines } from "../messages/FileDiffBlock";
 import { countDiff } from "../messages/plugin-edit-model";
 import { harnessEvolutionApi } from "../../api/harness-evolution";
@@ -12,30 +11,33 @@ import { barPercent, EFFECTIVE_TEXT, evaluationView, friendlyError, REPLAY_FOOTN
 import { DisclosureButton, LinkButton } from "./evolution-ui";
 import { cn } from "../ui/cn";
 
-type DetailTab = "basis" | "evaluation" | "replay" | "changes";
-const TABS = [
-  { value: "basis", label: "依据" },
-  { value: "evaluation", label: "评估" },
-  { value: "replay", label: "回放" },
-  { value: "changes", label: "改了什么" },
-] as const satisfies readonly { value: DetailTab; label: string }[];
-/** 「回放」标签只在这条修改有回放结果（跑了、跳过或出错）时出现。 */
-const tabsFor = (hasReplay: boolean) => TABS.filter((tab) => hasReplay || tab.value !== "replay");
-
 type DetailState =
   | { readonly phase: "loading" }
   | { readonly phase: "error"; readonly message: string }
   | { readonly phase: "ready"; readonly detail: EvolutionEditDetail | null };
 
-/** 展开一条修改后的三个标签页：依据、评估、改了什么（V2-03 §3.4）。展开时才向 Host 取详情。 */
+/** 详情页里的一节：左边一个小标签，右边是内容，节与节之间一条分隔线（V2-03 §3.3）。 */
+function Section({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-5 gap-y-2 border-b border-line py-5 text-act-md leading-normal last:border-b-0 max-[600px]:grid-cols-1">
+      <h2 className="m-0 text-act-sm font-normal text-text-faint">{label}</h2>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+/** 修改详情的各节：原因、依据、评估、回放（有才显示）、改了什么，一列往下排（V2-03 §3.3）。进详情页才向 Host 取详情。 */
 export function EvolutionDetail({
   editId,
+  reason,
   refreshKey,
   resident,
   onOpenSession,
   onLoaded,
 }: {
   editId: string;
+  /** 列表上已有的一句原因；详情里的原因更晚才到时以详情为准。 */
+  reason?: string;
   /** 变了就重新取一次（Host 推来这条修改变了的通知）。 */
   refreshKey: number;
   /** 现在的常驻用量，「改了什么」里算「批准后」。 */
@@ -43,7 +45,6 @@ export function EvolutionDetail({
   onOpenSession?: (sessionId: string) => void;
   onLoaded?: (detail: EvolutionEditDetail) => void;
 }) {
-  const [tab, setTab] = useState<DetailTab>("basis");
   const [state, setState] = useState<DetailState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
   // onLoaded 只是把结果记到页面上，不该让详情重取，所以放进 ref。
@@ -63,35 +64,27 @@ export function EvolutionDetail({
     return () => { canceled = true; };
   }, [editId, refreshKey, attempt]);
 
-  if (state.phase === "loading") return <p role="status" className="mt-3.5 text-act-sm text-text-faint">正在读取…</p>;
+  if (state.phase === "loading") return <p role="status" className="mt-6 text-act-sm text-text-faint">正在读取…</p>;
   if (state.phase === "error") {
     return (
-      <div role="alert" className="mt-3.5 flex items-center gap-3 text-act-sm text-danger">
+      <div role="alert" className="mt-6 flex items-center gap-3 text-act-sm text-danger">
         <span>{state.message}</span>
         <Button variant="secondary" size="xs" onClick={() => { setState({ phase: "loading" }); setAttempt((value) => value + 1); }}>重试</Button>
       </div>
     );
   }
   const review = state.detail?.review;
-  const idPrefix = `evolution-${editId}`;
-  const tabs = tabsFor(review !== undefined && replayOf(review) !== undefined);
-  const shownTab = tabs.some((item) => item.value === tab) ? tab : "basis";
+  // 没有审阅内容（评估还没出）时各节都不显示；待审核的修改总有审阅内容。
+  if (!review) return null;
+  const why = review.reason ?? reason;
+  const hasReplay = replayOf(review) !== undefined;
   return (
-    <div className="mt-3.5">
-      <SegmentedControl<DetailTab> semantics="tabs" size="sm" value={shownTab} options={tabs} onChange={setTab} ariaLabel="修改详情" idPrefix={idPrefix} />
-      <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-${shownTab}`} className="pt-3.5 text-act-sm leading-normal">
-        {!review ? (
-          <p className="text-text-muted">还没有审阅内容。评估完成后，这里会有依据、评估结果和改动。</p>
-        ) : shownTab === "basis" ? (
-          <BasisPane review={review} onOpenSession={onOpenSession} />
-        ) : shownTab === "evaluation" ? (
-          <EvaluationPane review={review} />
-        ) : shownTab === "replay" ? (
-          <ReplayPane review={review} onOpenSession={onOpenSession} />
-        ) : (
-          <ChangesPane review={review} resident={resident} editId={editId} />
-        )}
-      </div>
+    <div className="mt-6 border-t border-line">
+      {why ? <Section label="原因"><p className="m-0 text-text-main">{why}</p></Section> : null}
+      <Section label="依据"><BasisPane review={review} onOpenSession={onOpenSession} /></Section>
+      <Section label="评估"><EvaluationPane review={review} /></Section>
+      {hasReplay ? <Section label="回放"><ReplayPane review={review} onOpenSession={onOpenSession} /></Section> : null}
+      <Section label="改了什么"><ChangesPane review={review} resident={resident} editId={editId} /></Section>
     </div>
   );
 }

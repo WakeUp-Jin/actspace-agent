@@ -1,4 +1,4 @@
-import type { EvaluationEnvironment } from "./harness-evaluation";
+import type { EvaluationCloudProvider, EvaluationEnvironmentStatus, EvaluationHarborInstallInput, EvaluationHarborInstallResult, EvaluationProviderConnectInput, EvaluationProviderResult } from "./harness-evaluation";
 import type { HarnessEvolutionSettings, HarnessEvolutionSettingsPatch } from "./harness-evolution-settings";
 import type { PluginEditReview } from "./runtime-v2/permission";
 import type { ContextResidentUsage, ContextTextWarning } from "./context-texts";
@@ -54,7 +54,7 @@ export type EvolutionOverview = {
   readonly nextRunAt?: string;
   /** 待审核的数量，左侧入口显示它。 */
   readonly pendingReviewCount: number;
-  /** 「还有 N 个在处理中」的 N：评估中、已批准排队、已过期、生效失败。 */
+  /** 「还有 N 个在处理中」的 N：评估中、已批准排队、需要更新、生效失败。 */
   readonly processingCount: number;
   /** Absent on older Hosts. Units are characters, not tokens. */
   readonly resident?: ContextResidentUsage;
@@ -66,11 +66,11 @@ export type EvolutionOverview = {
  * - `evaluating`：评估中；
  * - `pending-review`：待审核，用户来决定；
  * - `approved`：已批准，排队或等空闲、等重启生效（`effective` 写明时机）；
- * - `expired`：已过期，批准时同步冲突或检查不过，`statusNote` 写原因；
+ * - `needs-update`：需要更新，试合冲突或检查不过，`statusNote` 写原因；
  * - `failed`：生效失败，`statusNote` 写原因，可以重试。
  * 编辑中（Harness 工程师还在改）不出现在页面上；已生效、已归档的进历史。
  */
-export type EvolutionEditStatus = "evaluating" | "pending-review" | "approved" | "expired" | "failed";
+export type EvolutionEditStatus = "evaluating" | "pending-review" | "approved" | "needs-update" | "failed";
 
 /** 列表上的一行：标题（修改的「目的」）、一句原因、状态。 */
 export type EvolutionEditSummary = {
@@ -86,7 +86,7 @@ export type EvolutionEditSummary = {
   /** 标题下面那一句原因，`PluginEditReview.reason`；还没有审阅内容（评估中）时没有。 */
   readonly reason?: string;
   readonly status: EvolutionEditStatus;
-  /** 过期的冲突原因、生效失败的原因；没有就不写。 */
+  /** 需要更新的原因、生效失败的原因；没有就不写。 */
   readonly statusNote?: string;
   /** `approved` 时，生效时机；还没排到时可能还不知道。 */
   readonly effective?: EvolutionEffectiveTiming;
@@ -112,23 +112,33 @@ export type EvolutionAgentFilter = { readonly agentId?: string };
 export type EvolutionApplyResult =
   | { readonly outcome: "approved"; readonly effective: EvolutionEffectiveTiming; /** 已经生效（下一步生效、并且已经落地）。 */ readonly applied: boolean }
   | { readonly outcome: "rejected" }
-  | { readonly outcome: "expired"; readonly message: string }
+  | { readonly outcome: "needs-update"; readonly message: string }
   | { readonly outcome: "failed"; readonly message: string };
 
 /** 历史一行的结果：已生效、已拒绝、已放弃。 */
 export type EvolutionHistoryResult = "applied" | "rejected" | "abandoned";
 
 export type EvolutionHistorySource =
-  | { readonly kind: "user"; readonly sessionId?: string; readonly sessionTitle?: string }
+  | {
+      readonly kind: "user";
+      readonly sessionId?: string;
+      readonly sessionTitle?: string;
+      /** 用户在审批卡中填写的拒绝理由。 */
+      readonly userReason?: string;
+      /** 普通会话里放弃修改时填写的原因。 */
+      readonly abandonedReason?: string;
+    }
   | {
       readonly kind: "harness-engineer";
       /** 用户拒绝时填的理由。 */
       readonly userReason?: string;
-      /** 修改被放弃的原因：评估变差，自己放弃了。 */
-      readonly abandonedBecause?: "evaluation-worse";
+      /** 工程师放弃时填写的原因。 */
+      readonly abandonedReason?: string;
     };
 
 export type EvolutionHistoryEntry = {
+  /** 上线提交号或完整归档引用。 */
+  readonly ref: string;
   readonly id: string;
   /** 改的是哪个 Agent 的 harness；底座的没有这一项。 */
   readonly agentId?: string;
@@ -166,12 +176,10 @@ export interface HarnessEvolutionService {
   listEdits(filter?: EvolutionAgentFilter): Promise<readonly EvolutionEditSummary[]>;
   /** 没有这个修改（已处理、已归档）时返回 `undefined`。 */
   getEdit(id: string): Promise<EvolutionEditDetail | undefined>;
-  /** 批准或拒绝一个待审核的修改。拒绝时 `reason` 可选，写进归档。修改不在待审核时抛错。 */
+  /** 待审核的修改可以批准或拒绝。需要更新和生效失败的修改也可以拒绝，理由选填。 */
   decide(id: string, decision: EvolutionDecision, reason?: string, agentName?: string): Promise<EvolutionApplyResult>;
   /** 生效失败后重新执行生效那一步。 */
   retry(id: string): Promise<EvolutionApplyResult>;
-  /** 放弃一个已过期的修改：归档，不写理由。 */
-  abandon(id: string): Promise<void>;
   /** 全部历史，主动和被动都有，最新的在前。 */
   history(filter?: EvolutionAgentFilter): Promise<readonly EvolutionHistoryEntry[]>;
   runNow(): Promise<EvolutionRunNowResult>;
@@ -180,7 +188,13 @@ export interface HarnessEvolutionService {
   getSettings(): Promise<HarnessEvolutionSettings>;
   /** 合并写入，返回写入后的完整设置。不合法的 patch 抛错（见 `evolutionSettingsPatchProblem`）。 */
   setSettings(patch: HarnessEvolutionSettingsPatch): Promise<HarnessEvolutionSettings>;
-  checkEnvironment(): Promise<EvaluationEnvironment>;
+  checkEnvironment(): Promise<EvaluationEnvironmentStatus>;
+  /** 开始安装应用自己的 Harbor，立刻返回，不等装完；进度看 `checkEnvironment` 里的 `harbor`。 */
+  installHarbor(input: EvaluationHarborInstallInput): Promise<EvaluationHarborInstallResult>;
+  /** 验证并保存这一家的登录信息。第一次连上时把评估环境设成这一家。 */
+  connectEvaluationProvider(input: EvaluationProviderConnectInput): Promise<EvaluationProviderResult>;
+  /** 清掉这一家保存的内容；断开的正是选中的那一家时，评估环境回到本机。 */
+  disconnectEvaluationProvider(provider: EvaluationCloudProvider): Promise<EvaluationProviderResult>;
   /** 返回取消订阅的函数。 */
   subscribe(listener: HarnessEvolutionListener): () => void;
 }

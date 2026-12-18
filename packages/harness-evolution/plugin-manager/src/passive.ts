@@ -1,12 +1,12 @@
 import { pluginEditText } from "./texts.js";
 import { editTrigger, type EditRecord, type EffectiveTiming, type StoredReview } from "@actspace/harness-repo";
 import type {
-  EvaluationEnvironment, EvaluationNotRunReason, EvaluationOutcome, EvaluationReport, EvolutionEditDetail, EvolutionEditStatus, EvolutionEffectiveTiming,
+  EvaluationEnvironmentStatus, EvaluationNotRunReason, EvaluationOutcome, EvaluationReport, EvolutionEditDetail, EvolutionEditStatus, EvolutionEffectiveTiming,
 } from "@actspace/shared";
 
 // 被动修改（V2-01 §8）里不依赖修改流程状态的那部分：评估结果的文字、页面上的状态映射。
 
-/** 评估变差退回编辑中时，修改记录的 `statusNote` 以它开头；放弃时据此记下原因类型。 */
+/** 评估变差退回编辑中时，修改记录的 `statusNote` 以它开头。 */
 export const EVALUATION_WORSE_NOTE = "评估变差";
 
 /** 容器里跑的是命令行，Host 插件的改动评估不到（V2-03 §3.4）。 */
@@ -16,11 +16,10 @@ export function notEvaluated(reason: EvaluationNotRunReason, message: string, lo
   return { status: "not-evaluated", reason, message, ...(logPath ? { logPath } : {}) };
 }
 
-/** `checkEnvironment` 里必需而缺的项，合成一句话；都满足返回 `undefined`。 */
-export function environmentProblem(environment: EvaluationEnvironment): string | undefined {
-  if (environment.available) return undefined;
-  const missing = environment.checks.filter((check) => check.required && !check.ok).map((check) => `${check.id}${check.detail ? `（${check.detail}）` : ""}`);
-  return `评估环境缺：${missing.join("、") || "未知"}`;
+/** 只看应用自己装的 Harbor，三种评估环境都要它；选中的环境（Docker、云端连接）由 `evaluate()` 自己检查并给出原因。装好返回 `undefined`。 */
+export function environmentProblem(environment: EvaluationEnvironmentStatus): string | undefined {
+  if (environment.harbor.state === "installed") return undefined;
+  return "评估环境缺：没有安装 Harbor";
 }
 
 /** 提交信息「验证」一栏里写评估的结果。 */
@@ -49,9 +48,8 @@ export function renderWorseNotice(edit: string, purpose: string, report: Evaluat
     `数据集：${report.datasets.join("、")}；模型：${report.model}；每题 ${report.trialsPerTask} 次，共 ${report.taskCount} 题。`,
     ...(worseTasks.length > 0 ? ["变差的题：", ...worseTasks.map((task) => `  ${task.task}：现在 ${task.current.correctTrials} / ${task.trials}，改了以后 ${task.candidate.correctTrials} / ${task.trials}`)] : []),
     `Harbor 的结果目录：${report.resultDir}`,
-    `下一步：读结果目录里变差的题，改 worktree 里的代码后再用 plugin_edit_submit 提交；这个改法不对的话，用 plugin_edit_discard 放弃。`,
   ];
-  return pluginEditText("evaluation-worse", { edit, purpose, report: lines.slice(1, -1).join("\n") }, getText);
+  return pluginEditText("evaluation-worse", { edit, purpose, report: lines.slice(1).join("\n") }, getText);
 }
 
 /** 修改记录 → 页面上的状态；编辑中不上页面（返回 `undefined`）。 */
@@ -60,7 +58,7 @@ export function evolutionStatusOf(status: EditRecord["status"]): EvolutionEditSt
     case "evaluating": return "evaluating";
     case "pending-review": return "pending-review";
     case "approved-queued": case "pending-idle": case "pending-restart": return "approved";
-    case "expired": return "expired";
+    case "needs-update": return "needs-update";
     case "apply-failed": case "restart-failed": return "failed";
     case "editing": return undefined;
   }

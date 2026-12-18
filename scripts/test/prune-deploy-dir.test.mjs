@@ -112,10 +112,14 @@ test("Windows Host deploy retries a cold cache without deleting the desktop tree
         return 1
       else
         [[ ! -e "$dest/partial" && -f "$deploy_dir/desktop" ]] || exit 3
-        mkdir -p "$dest" && touch "$dest/cli"
+        mkdir -p "$dest" && touch "$dest/cli" "$dest/plugin-check.sh"
       fi
     }
     ${fragment}
   `, "test", shellPath(root)], { env, stdio: "pipe" });
   assert.ok(existsSync(join(root, "app/service/cli")));
+  assert.ok(existsSync(join(root, "app/desktop")));
+  assert.ok(!existsSync(join(root, "app/service/partial")));
+  const launcher = await lstat(join(root, "app/service/plugin-check.sh"));
+  if (process.platform !== "win32") assert.equal(launcher.mode & 0o777, 0o755);
 });

@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { editTrigger } from "../contracts.js";
-import { editsDir, isEditInputError, listEdits, readEdit, removeEdit, startEdit, writeEdit } from "../edits.js";
+import { archiveOldEdits, copyEditFiles, editsDir, isEditInputError, listEdits, readEdit, registerEdit, removeEdit, startEdit, writeEdit } from "../edits.js";
 import { runGit } from "../git.js";
 import { ensureRepo, harnessPaths, headOf } from "../repo.js";
 import { BUILTIN_MANIFESTS, cleanTempDirs, requireSources, tempDir } from "./fixtures.js";
@@ -15,11 +15,74 @@ async function setup(): Promise<{ dataRoot: string }> {
 }
 const base = { purpose: "试一下", sessionId: "session-1" };
 
-it.each(["apply-in-place", "apply-swap"])("reads legacy failure stage %s as apply", async stage => {
+it("moves version 1 and its review without changing the branch or worktree", async () => {
+  const { dataRoot } = await setup();
+  const { record, repo } = await startEdit(dataRoot, { name: "legacy", ...base });
+  const json = JSON.stringify({ ...record, schemaVersion: 1 });
+  const dir = editsDir(dataRoot);
+  await writeFile(join(dir, "legacy.json"), json);
+  await writeFile(join(dir, "legacy.review.json"), "old review");
+  await archiveOldEdits(dataRoot);
+  expect(await listEdits(dataRoot)).toEqual([]);
+  expect(await readFile(join(dir, "../edits-v1/legacy.json"), "utf8")).toBe(json);
+  expect(await readFile(join(dir, "../edits-v1/legacy.review.json"), "utf8")).toBe("old review");
+  expect(await headOf(repo, record.branch)).toBe(record.baseCommit);
+  expect(existsSync(record.worktree)).toBe(true);
+});
+
+it("resumes v1 migration after moving only the review and never replaces it", async () => {
   const { dataRoot } = await setup();
   const { record } = await startEdit(dataRoot, { name: "legacy", ...base });
-  await writeFile(join(editsDir(dataRoot), "legacy.json"), JSON.stringify({ ...record, failure: { stage, message: "old failure", nextStep: "fix" } }));
-  expect((await readEdit(dataRoot, "legacy"))?.failure).toMatchObject({ stage: "apply", message: "old failure" });
+  const dir = editsDir(dataRoot);
+  const archive = join(dir, "../edits-v1");
+  const json = JSON.stringify({ ...record, schemaVersion: 1 });
+  await writeFile(join(dir, "legacy.json"), json);
+  await mkdir(archive);
+  await writeFile(join(archive, "legacy.review.json"), "original review");
+  await archiveOldEdits(dataRoot);
+  await archiveOldEdits(dataRoot);
+  expect(existsSync(join(dir, "legacy.json"))).toBe(false);
+  expect(await readFile(join(archive, "legacy.json"), "utf8")).toBe(json);
+  expect(await readFile(join(archive, "legacy.review.json"), "utf8")).toBe("original review");
+});
+
+it("leaves both v1 reviews intact if their destinations really conflict", async () => {
+  const { dataRoot } = await setup();
+  const { record } = await startEdit(dataRoot, { name: "legacy", ...base });
+  const dir = editsDir(dataRoot);
+  const archive = join(dir, "../edits-v1");
+  await writeFile(join(dir, "legacy.json"), JSON.stringify({ ...record, schemaVersion: 1 }));
+  await writeFile(join(dir, "legacy.review.json"), "new");
+  await mkdir(archive);
+  await writeFile(join(archive, "legacy.review.json"), "old");
+  await expect(archiveOldEdits(dataRoot)).rejects.toThrow("已存在");
+  expect(await readFile(join(dir, "legacy.review.json"), "utf8")).toBe("new");
+  expect(await readFile(join(archive, "legacy.review.json"), "utf8")).toBe("old");
+});
+
+it("does not register a fresh edit over a migrated v1 branch or draft", async () => {
+  const { dataRoot } = await setup();
+  const input = { ...base, name: "tune", agentId: "agt_x" };
+  const { record, repo } = await startEdit(dataRoot, input);
+  const draft = join(record.worktree, "draft.md");
+  await writeFile(draft, "old draft");
+  await writeFile(join(editsDir(dataRoot), record.name + ".json"), JSON.stringify({ ...record, schemaVersion: 1 }));
+  await archiveOldEdits(dataRoot);
+  await expect(registerEdit(dataRoot, { ...input, purpose: "新修改" })).rejects.toThrow(record.branch);
+  expect(await readEdit(dataRoot, record.name)).toBeUndefined();
+  expect(await readFile(draft, "utf8")).toBe("old draft");
+  expect(await headOf(repo, record.branch)).toBe(record.baseCommit);
+});
+
+it("distinguishes a preserved draft directory from an empty precreated worktree", async () => {
+  const { dataRoot } = await setup();
+  await ensureRepo(dataRoot);
+  const { worktrees } = harnessPaths(dataRoot);
+  await mkdir(join(worktrees, "empty"));
+  await mkdir(join(worktrees, "draft"));
+  await writeFile(join(worktrees, "draft", "note"), "old");
+  await expect(registerEdit(dataRoot, { ...base, name: "draft" })).rejects.toThrow("draft");
+  expect((await registerEdit(dataRoot, { ...base, name: "empty" })).existing).toBe(false);
 });
 
 /** Commits a file straight to `main` (what a merged edit leaves behind). */
@@ -38,9 +101,8 @@ describe("startEdit", () => {
     const { repo, worktrees } = harnessPaths(dataRoot);
     const main = await headOf(repo);
     expect(result.existing).toBe(false);
-    expect(result.record).toEqual({ schemaVersion: 1, name: "weather-tools", purpose: "试一下", branch: "edit/weather-tools", worktree: join(worktrees, "weather-tools"), baseCommit: main, sessionId: "session-1", status: "editing" });
-    expect(result.nextStep).toContain("actspace-docs");
-    expect(result.nextStep).toContain(join(worktrees, "weather-tools"));
+    expect(result.record).toEqual({ schemaVersion: 2, name: "weather-tools", purpose: "试一下", branch: "edit/weather-tools", worktree: join(worktrees, "weather-tools"), baseCommit: main, sessionId: "session-1", status: "editing" });
+    expect(result.repo).toBe(repo);
     expect(existsSync(join(worktrees, "weather-tools", "harness.yml"))).toBe(true);
     expect((await runGit(join(worktrees, "weather-tools"), ["symbolic-ref", "--short", "HEAD"])).stdout.trim()).toBe("edit/weather-tools");
     expect(JSON.parse(await readFile(join(editsDir(dataRoot), "weather-tools.json"), "utf8"))).toEqual(result.record);
@@ -66,44 +128,11 @@ describe("startEdit", () => {
   it("copies missing plugins on a repeated call without touching earlier copies", async () => {
     const builtin = { sourcesRoot: requireSources(), builtinManifests: BUILTIN_MANIFESTS };
     const { dataRoot } = await setup();
-    const first = await startEdit(dataRoot, { name: "read-tweak", ...base }, builtin);
-    expect(first.copied).toEqual([]);
-    const second = await startEdit(dataRoot, { name: "read-tweak", ...base, copy: ["filesystem-read"] }, builtin);
-    const plugin = join(first.record.worktree, "bundles/read-tweak/plugins/filesystem-read/src/plugin.ts");
-    expect(second.copied).toContain("bundles/read-tweak/plugins/filesystem-read/src/plugin.ts");
-    await writeFile(plugin, "// mine\n");
-    const third = await startEdit(dataRoot, { name: "read-tweak", ...base, copy: ["filesystem-read"] }, builtin);
-    expect(third.copied).toEqual([]);
-    expect(await readFile(plugin, "utf8")).toBe("// mine\n");
-  });
-
-  it("rejects unknown copy ids before creating anything", async () => {
-    const builtin = { sourcesRoot: requireSources(), builtinManifests: BUILTIN_MANIFESTS };
-    const { dataRoot } = await setup();
-    await expect(startEdit(dataRoot, { name: "bad-copy", ...base, copy: ["nope"] }, builtin)).rejects.toThrow(/nope/);
-    expect(await readEdit(dataRoot, "bad-copy")).toBeUndefined();
-    expect(existsSync(join(harnessPaths(dataRoot).worktrees, "bad-copy"))).toBe(false);
-  });
-
-  it("reverts an approved commit into the new worktree", async () => {
-    const { dataRoot } = await setup();
-    const commit = await commitOnMain(dataRoot, "notes.txt", "one\n", "add notes");
-    const result = await startEdit(dataRoot, { name: "undo-notes", ...base, revert: commit });
-    expect(result.failure).toBeUndefined();
-    expect(existsSync(join(result.record.worktree, "notes.txt"))).toBe(false);
-    expect(result.record.baseCommit).toBe(commit);
-  });
-
-  it("returns a sync failure with conflict markers when the revert conflicts", async () => {
-    const { dataRoot } = await setup();
-    await commitOnMain(dataRoot, "notes.txt", "one\n", "add notes");
-    const commit = await commitOnMain(dataRoot, "notes.txt", "two\n", "change notes");
-    await commitOnMain(dataRoot, "notes.txt", "three\n", "change notes again");
-    const result = await startEdit(dataRoot, { name: "undo-notes", ...base, revert: commit });
-    expect(result.failure?.stage).toBe("sync");
-    expect(result.failure?.message).toContain("notes.txt");
-    expect(result.nextStep).toContain("冲突");
-    expect(await readFile(join(result.record.worktree, "notes.txt"), "utf8")).toContain("<<<<<<<");
+    const { record } = await startEdit(dataRoot, { name: "read-tweak", ...base });
+    const files = await copyEditFiles(dataRoot, record, { copy: ["filesystem-read"] }, builtin);
+    expect(files).toContain("bundles/read-tweak/patch.yml");
+    expect(await copyEditFiles(dataRoot, record, { copy: ["filesystem-read"] }, builtin)).toEqual([]);
+    await expect(copyEditFiles(dataRoot, record, { copy: ["nope"] }, builtin)).rejects.toThrow(/nope/);
   });
 
   it("rejects bad names", async () => {
@@ -125,7 +154,7 @@ describe("startEdit", () => {
 });
 
 describe("edit record status and trigger", () => {
-  it("reads a version 1 record as an active edit with no note", async () => {
+  it("reads a version 2 record as an active edit with no note", async () => {
     const { dataRoot } = await setup();
     const { record } = await startEdit(dataRoot, { name: "old-style", ...base });
     const read = await readEdit(dataRoot, "old-style");
@@ -140,7 +169,7 @@ describe("edit record status and trigger", () => {
   it("round trips a passive record with the new statuses", async () => {
     const { dataRoot } = await setup();
     const { record } = await startEdit(dataRoot, { name: "passive-one", ...base });
-    for (const status of ["evaluating", "pending-review", "approved-queued", "expired", "apply-failed"] as const) {
+    for (const status of ["evaluating", "pending-review", "approved-queued", "needs-update", "apply-failed"] as const) {
       await writeEdit(dataRoot, { ...record, status, trigger: { kind: "passive", runId: "run-1" }, statusNote: `note for ${status}`, statusChangedAt: "2026-12-02T03:00:00.000Z" });
       expect(await readEdit(dataRoot, "passive-one")).toMatchObject({ status, trigger: { kind: "passive", runId: "run-1" }, statusNote: `note for ${status}` });
     }

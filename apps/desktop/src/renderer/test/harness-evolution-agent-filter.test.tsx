@@ -19,7 +19,7 @@ const EDITS: readonly EvolutionEditSummary[] = [
   { id: "grow-1", title: "测试补全：从这条会话长出一个 Agent", reason: "你反复让它补测试。", status: "pending-review", createsAgent: true },
 ];
 const HISTORY: readonly EvolutionHistoryEntry[] = [
-  { id: "h-fe", title: "前端：已批准的旧修改", at: new Date().toISOString(), result: "applied", source: { kind: "harness-engineer" }, agentId: "agt_fe" },
+  { ref: "a".repeat(40), id: "h-fe", title: "前端：已批准的旧修改", at: new Date().toISOString(), result: "applied", source: { kind: "harness-engineer" }, agentId: "agt_fe" },
 ];
 
 function install() {
@@ -40,7 +40,7 @@ describe("Harness 自进化 · 哪个 Agent", () => {
     expect(within(group).getByRole("radio", { name: /底座/ })).toBeInTheDocument();
     expect(await within(group).findByRole("radio", { name: /前端 Agent/ })).toBeInTheDocument();
     expect(screen.getByText("3 条等你决定")).toBeInTheDocument();
-    expect(screen.getByText(/每条修改只改一个 Agent/)).toBeInTheDocument();
+    expect(screen.queryByText(/每条修改只改一个 Agent/)).toBeNull();
   });
 
   it("选一个 Agent 后只列它的修改，头部数字也跟着变", async () => {
@@ -78,11 +78,13 @@ describe("Harness 自进化 · 哪个 Agent", () => {
     const u = user();
     render(<HarnessEvolutionPage />);
     await u.click(await screen.findByRole("button", { name: /批准并起名/ }));
-    const dialog = await screen.findByRole("dialog", { name: "给新 Agent 起名" });
-    expect(dialog).toHaveTextContent("批准后它直接进名册");
-    expect(within(dialog).getByRole("button", { name: "批准" })).toBeDisabled();
-    await u.type(within(dialog).getByLabelText(/名字/), "测试补全");
-    await u.click(within(dialog).getByRole("button", { name: "批准" }));
+    const detail = await screen.findByRole("main", { name: "修改详情" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const nameInput = within(detail).getByLabelText(/名字/);
+    await u.clear(nameInput);
+    expect(within(detail).getByRole("button", { name: "批准" })).toBeDisabled();
+    await u.type(nameInput, "测试补全");
+    await u.click(within(detail).getByRole("button", { name: "批准" }));
     await advance(6000);
     expect(decide).toHaveBeenCalledWith(expect.objectContaining({ id: "grow-1", decision: "approve", agentName: "测试补全" }));
   });

@@ -107,16 +107,21 @@ describe("Harness 统计页", () => {
     expect(within(runtime).getByText(/review-helper: 缺少服务 actspace\.review/)).toBeInTheDocument();
   });
 
-  it("值得关注：上下文来源变化频繁选中该类别；占用少用展开对应行", async () => {
+  it("值得关注：占用少用展开对应行", async () => {
     install();
     await ready();
-    await userEvent.click(screen.getByRole("button", { name: /上下文来源变化频繁：environment/ }));
-    const sources = card("来源 · 规则与注入");
-    expect(within(sources).getAllByText("常变 · 打断缓存")).toHaveLength(2); // environment 61%、active-paths 34%
     await userEvent.click(screen.getByRole("button", { name: /notebook_edit 占用高、使用少/ }));
     const row = within(card("占用 vs 使用")).getByRole("button", { name: /notebook_edit/, expanded: true });
     expect(within(row).getByText("建议")).toBeInTheDocument();
     expect(within(row).getByText("一直占着上下文，一次没用")).toBeInTheDocument();
+  });
+
+  it("来源卡：变化率高的来源带「常变 · 打断缓存」胶囊，来自数字，不来自提醒", async () => {
+    install();
+    await ready();
+    await userEvent.click(within(card("每次请求里放了什么")).getByRole("button", { name: /规则与注入/ }));
+    const sources = card("来源 · 规则与注入");
+    expect(within(sources).getAllByText("常变 · 打断缓存")).toHaveLength(2); // environment 61%、active-paths 34%
   });
 
   it("指标卡：都比上一版本低时全绿", async () => {

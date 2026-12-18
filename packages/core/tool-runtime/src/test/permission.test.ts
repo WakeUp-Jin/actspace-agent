@@ -152,6 +152,39 @@ describe("host-readable exact files", () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it("pins a future plugin worktree, scopes Bash to its Session and revokes the last repository grant", async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), "actspace-edit-")));
+    try {
+      const repo = join(base, "repo");
+      const worktree = join(base, "worktrees", "a");
+      await mkdir(repo);
+      await mkdir(join(base, "worktrees"));
+      const roots = new HostWritableRoots();
+      const scratch = join(base, "scratch");
+      const releaseBash = roots.acquire(scratch);
+      const releasePwsh = roots.acquire(scratch);
+      expect(() => roots.add(worktree, { pluginRepo: repo })).toThrow();
+      roots.add(worktree, { sessionId: "owner", pluginRepo: repo, allowDelete: true });
+      expect(roots.pluginEdits("other")).toEqual([]);
+      const grant = roots.pluginEdits("owner")[0]!;
+      expect(grant).toMatchObject({ repo, worktree });
+      roots.add(worktree, { sessionId: "owner", pluginRepo: repo, allowDelete: true });
+      expect(grant.revoked.aborted).toBe(false);
+      expect(roots.has(join(repo, ".git"), "write", "owner")).toBe(false);
+      releaseBash();
+      expect(roots.has(scratch)).toBe(true);
+      releasePwsh();
+      expect(roots.has(scratch)).toBe(false);
+      expect(grant.revoked.aborted).toBe(false);
+      await symlink(repo, worktree, process.platform === "win32" ? "junction" : "dir");
+      expect(roots.has(join(repo, "file"), "write", "owner")).toBe(false);
+      expect(() => roots.add(worktree, { sessionId: "owner", pluginRepo: repo })).toThrow();
+      roots.remove(worktree);
+      expect(roots.pluginEdits("owner")).toEqual([]);
+      expect(grant.revoked.aborted).toBe(true);
+    } finally { await rm(base, { recursive: true, force: true }); }
+  });
+
   it("opens a whole directory registered with addDirectory for reads only", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "actspace-host-readable-dir-")));
     try {

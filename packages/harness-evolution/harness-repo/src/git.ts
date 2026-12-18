@@ -114,3 +114,16 @@ export function runGit(cwd: string, args: readonly string[], options: RunGitOpti
     child.stdin.end(options.input ?? "");
   });
 }
+
+/** Plain git in a linked worktree reads the common repository's local settings. */
+export async function configureHarnessGit(repo: string): Promise<void> {
+  for (const [key, value] of [
+    ["user.name", HARNESS_GIT_IDENTITY.name],
+    ["user.email", HARNESS_GIT_IDENTITY.email],
+    ["core.hooksPath", devNull],
+    // Agent commits and Host checks must agree on the bytes of a checkout.
+    ["core.autocrlf", "false"],
+    ["commit.gpgsign", "false"],
+    ["tag.gpgsign", "false"],
+  ] as const) await runGit(repo, ["config", "--local", "--replace-all", key, value]);
+}

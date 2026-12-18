@@ -76,7 +76,7 @@ describe("seed server without a model", () => {
     const list = await service.tools();
     expect(list.tools.map(tool => tool.name).sort()).toEqual(HAND_TOOLS_WITHOUT_SEARCH);
     expect(list.workspaceRoot).toBe(workspace);
-    for (const hidden of ["remote_hand", "present", "agent", "agent_fork", "send_message", "list_subagent_models", "harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"]) {
+    for (const hidden of ["remote_hand", "present", "agent", "agent_fork", "send_message", "list_subagent_models", "harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"]) {
       expect(list.tools.map(tool => tool.name)).not.toContain(hidden);
     }
     expect(list.digest).toMatch(/^[0-9a-f]{64}$/);

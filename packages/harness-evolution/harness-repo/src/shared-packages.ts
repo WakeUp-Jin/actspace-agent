@@ -26,15 +26,15 @@ export async function packageUsers(dataRoot: string, ref: string): Promise<Map<s
 
 /**
  * The shared-package rule (V1-02 §3): an Agent's edit may not change a package of the pool that another Agent also enables.
- * Changing it would change that Agent's next turn too. The failure says how to get a private copy.
+ * Changing it would change that Agent's next turn too.
  *
- * `existing` is judged against `main`: a package the edit adds is its own. `changedPaths` are the real repository paths the
- * edit changes against `main`. A package the Agent itself no longer enables after the edit is still checked (it was edited).
+ * Existence and users are always read from `main`. Compare the trial merge to `main` by default, or an
+ * unmerged branch to its merge base. A package the Agent no longer enables after the edit is still checked.
  */
-export async function sharedPackageFailures(input: { dataRoot: string; branch: string; agentId: string | undefined; edit?: string; getText?: ContextTextGetter }): Promise<EditFailure[]> {
+export async function sharedPackageFailures(input: { dataRoot: string; branch: string; sharedDiffBase?: string; agentId: string | undefined; edit?: string; getText?: ContextTextGetter }): Promise<EditFailure[]> {
   if (isBaseAgent(input.agentId)) return [];
   const { repo } = harnessPaths(input.dataRoot);
-  const changed = (await runGit(repo, ["diff", "--no-renames", "--name-only", "-z", MAIN_BRANCH, input.branch])).stdout.split("\0").filter(Boolean);
+  const changed = (await runGit(repo, ["diff", "--no-renames", "--name-only", "-z", input.sharedDiffBase ?? MAIN_BRANCH, input.branch])).stdout.split("\0").filter(Boolean);
   const touched = [...new Set(changed.flatMap(path => /^bundles\/([^/]+)\//.exec(path)?.[1] ?? []))].sort();
   if (touched.length === 0) return [];
   const users = await packageUsers(input.dataRoot, MAIN_BRANCH);
@@ -48,7 +48,7 @@ export async function sharedPackageFailures(input: { dataRoot: string; branch: s
       stage: "check", file: `bundles/${name}/`,
       message: sharedPackageText("shared-package-message", { name, others: others.map(agent => agent === BASE_AGENT_ID ? "底座" : agent).join("、") }, input.getText),
       judgement: sharedPackageText("shared-package-judgement", {}, input.getText),
-      nextStep: sharedPackageText("shared-package-next-step", { name }, input.getText),
+      check: "shared-bundle", nextStep: "",
     });
   }
   return failures;

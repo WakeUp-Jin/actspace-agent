@@ -141,7 +141,7 @@ describe("default Harness", () => {
     expect(visible("plan")).toEqual(["add_member", "agent", "agent_fork", "assign_task", "board_read", "board_update", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "message_agents", "propose_subscription", "read_file", "reply_external", "send_file", "send_message", "session_history", "suggest_keep", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
     // This fixture has no process grant. Windows must expose neither a fallback Bash nor an unusable PowerShell.
     expect(visible("agent").filter(name => name === "pwsh" || name === "bash")).toEqual(process.platform === "win32" ? [] : ["bash"]);
-    expect(visible("agent")).toEqual(expect.arrayContaining(["edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"]));
+    expect(visible("agent")).toEqual(expect.arrayContaining(["edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"]));
     expect(visible("agent")).not.toContain("web");
     expect(visible("chat")).not.toContain("deep_search");
     controls.deepSearchAvailable = true;
@@ -290,7 +290,7 @@ it("derives the main Agent form from the catalog entries that declare tools", ()
   expect(members.get("actspace.browser-tools")?.required).toBe(false);
   expect(members.get("actspace.subagent-codex")).toMatchObject({ version: 1, required: false, toolNames: ["agent_codex"] });
   expect(members.get("actspace.stats-query")).toMatchObject({ version: 1, required: true, toolNames: ["harness_stats"] });
-  expect(members.get("actspace.plugin-manager")).toMatchObject({ required: true, toolNames: ["harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"] });
+  expect(members.get("actspace.plugin-manager")).toMatchObject({ required: true, toolNames: ["harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"] });
   expect(MAIN_AGENT_FORM.members.every(member => !member.id.startsWith("actspace.context"))).toBe(true);
 });
 

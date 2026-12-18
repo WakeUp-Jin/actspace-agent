@@ -26,6 +26,7 @@ import { SessionDefaultsSection } from "./sections/SessionDefaultsSection";
 import { TaskModelDefaultsSection } from "./sections/TaskModelDefaultsSection";
 import { ToolsSection } from "./sections/ToolsSection";
 import { ChannelsPage } from "./channels/ChannelsPage";
+import { EvolutionSettings } from "./evolution/EvolutionSettings";
 import type { ChannelEntry } from "../space/nav/space-nav-context";
 import { UsageStatisticsPage } from "../UsageStatisticsPage";
 import type { UsageQuery } from "../usage/usage-query";
@@ -251,6 +252,8 @@ function SettingsContent({
       );
     case "channels":
       return <ChannelsPage entry={channelEntry ?? null} {...(onChannelEntryHandled ? { onEntryHandled: onChannelEntryHandled } : {})} />;
+    case "evolution":
+      return <PageShell title="自进化"><EvolutionSettings /></PageShell>;
     case "usage":
       return (
         <UsageStatisticsPage

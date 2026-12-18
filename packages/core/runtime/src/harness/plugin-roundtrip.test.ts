@@ -6,7 +6,7 @@ import { getLeasedService, getService, inspectCordisAdmission } from "@actspace/
 import { createNodeToolHostServices } from "@actspace/agent-host/node-ports";
 import { EMPTY_LLM_USAGE, type LlmAdapterDispatchInput } from "@actspace/llm-service";
 import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources, type PluginEdits } from "@actspace/plugin-manager";
-import { checkComposition, readWorktree, resolveComposition } from "@actspace/harness-repo";
+import { runGit, checkComposition, readWorktree, resolveComposition } from "@actspace/harness-repo";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { PLUGIN_CATALOG } from "../plugin-catalog.js";
 import { createProfileComposition, RUNTIME_PROFILE_IDS } from "../profiles/composition.js";
@@ -150,7 +150,9 @@ describe("Harness plugin idle in-place roundtrip (design V1-05 §10)", () => {
     const runtime = getService(t.launched.value.context, AGENT_RUNTIME_SERVICE)!;
     const inputs = runtime.harnessInputs!;
     const before = runtime.harnesses.inspect("main");
-    const { record } = await t.edits.start({ name: bundle, purpose: `原样复制 ${id}`, sessionId, copy: [id], bundle });
+    const { record, repo: mainRepo } = await t.edits.start({ name: bundle, purpose: `原样复制 ${id}`, sessionId });
+    await runGit(mainRepo, ["worktree", "add", "-b", record.branch, record.worktree, "main"]);
+    await t.edits.copy({ name: bundle, copy: [id], bundle });
     try {
       // Deliberately bypass submit/classifyEffective: even kernel and self entries must use applyInPlace.
       const repo = await readWorktree(record.worktree);

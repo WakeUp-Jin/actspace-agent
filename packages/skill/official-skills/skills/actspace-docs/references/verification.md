@@ -2,7 +2,7 @@
 
 什么时候读：`plugin_edit_submit` 返回了 `applied`、`pending-idle` 或 `restart-required`，你要确认插件真的在运行，或者确认文本改动真的生效，再向用户报告。
 
-提交通过只说明检查、构建、加载都过了，不说明插件做了它该做的事。报告"完成"之前，要有证据。
+先确认是否已生效，再验证行为。评估中、待审核、等待空闲或重启时，不能把分支上的改动当成已上线。
 
 ## 第一步：用 `harness_inspect` 看状态
 
@@ -21,7 +21,7 @@
 
 带上 `plugin` 参数再查一次，能看到这个插件的配置、完整清单和源码位置。
 
-再用 `{ "query": "history" }` 看 `main` 上有没有这条提交；用 `{ "query": "runtime" }` 看 `approvedCommit` 是不是它。
+用 `{ "query": "history" }` 核对上线记录。`ref` 指向 `main` 上的合并提交。拒绝和放弃的记录指向归档，不算上线。
 
 ## 第二步：按 `effective` 验证行为
 
@@ -80,5 +80,4 @@
 ## 验证没过
 
 - 状态不对（没出现、`加载失败`）：回到 `recovery.md`。
-- 状态对但行为不对：再开一次修改改代码。上一次的修改已经合并，所以用 `plugin_edit_start` 新开一个，不带 `copy`；worktree 里是 `main` 的当前内容。
-- 想退回去：`plugin_edit_start` 带 `revert`，见 `workflow.md`。
+- 状态对但行为不对，或要恢复之前的行为，按 `workflow.md` 登记新改动。用历史里的 `ref` 查原来的内容。

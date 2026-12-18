@@ -181,7 +181,12 @@ Runtime 合同已暴露 `GrantLifetime`。Desktop 接受 `once | session | deny`
 
 Host 可读路径例外：工具环境可带 `isHostReadablePath`，命中的路径在读操作时跳过 workspace scope 审批，写和删除不受影响。当前唯一来源是会话记录：`<dataRoot>/sessions/<id>/transcript.md`（不含 `sessions` 目录本身，避免目录搜索读到 Journal），见[会话记录 Markdown](../agent-runtime/agent-session-transcript.md)。
 
-Host 可写目录例外：工具环境可带 `isHostWritablePath`，命中的路径在读和写操作时跳过 workspace scope 审批，删除仍 `ask`。来源是 `tool-runtime` 插件提供的服务 `actspace.host-writable-roots`（`HostWritableRoots`，目录级，只接受 Host 自建目录的 canonical 路径）；当前唯一登记方是 `tool-shell`，登记它的 scratch 根 `tmp/bash/<process>/`（主目录下），每个 Session 的脚本放在其下 `scripts/<sessionId>/`，由 Bash 以 `ACTSPACE_SCRATCH` 导出，见[脚本执行](../tool-system/agent-script-execution.md)。Bash 的工作区内路径授权同样接受这个目录里的脚本路径（`queryPathsWithinWorkspace` 的 `extraRoots`）。
+Host 在 `actspace.host-writable-roots` 登记工作区外的可写目录。文件工具按真实路径和访问类型查询，写入和删除 `.git` 仍然硬拒绝。
+
+- `tool-shell` 登记 `tmp/bash/<process>/`。读写免范围审批，删除仍询问。`ACTSPACE_SCRATCH` 和脚本路径授权见[脚本执行](../tool-system/agent-script-execution.md)。
+- `plugin-manager` 用 `HostWritableRoots.add(worktree, { sessionId, allowDelete: true, pluginRepo: repo })` 登记一次改动。文件工具按原规则可读写、删除该 worktree 的文件。`pluginRepo` 只供 Bash 使用，不向文件工具开放仓库写入。
+- Bash 用当前会话编号查 `pluginEdits(sessionId)`。登记的仓库和 worktree 可以作为工作目录，命令仍走原有审批。授权前缀限定在对应的真实根目录。执行前重新核对登记，别的会话不能借用。
+- 评估期间保留登记。上线、拒绝、放弃时 `remove(worktree)`，终止带有该授权的命令。最后一个登记撤销后，该会话不能再以插件仓库为工作目录。
 
 ## 8. 文件 canonicalization
 

@@ -374,20 +374,9 @@ export function flags(scope: Scope): HarnessFlag[] {
   if (!plugin.runtimeEmpty && scope.rangeDays >= R.serviceNeverCalled.minRangeDays)
     for (const service of plugin.services) if (service.calls === 0 && service.method === "")
       out.push({ rule: "service-never-called", level: "info", title: `服务 ${service.service} 从未被调用`, detail: `由 ${service.providerPluginId ?? "未知插件"} 提供，所选范围内 0 次调用`, category: "插件运行时", target: { card: "runtime", tab: "services", key: service.service } });
-  const unread = skillRows(scope).filter(skill => skill.listed >= R.skillNeverRead.minListed && skill.skillReads + skill.assetReads === 0);
-  if (unread.length > 3) {
-    const names = unread.slice(0, 5).map(skill => skill.id).join("、");
-    out.push({ rule: "skill-never-read", level: "info", title: `${unread.length} 个 Skill 从未被读取`, detail: `每个都列出了至少 ${R.skillNeverRead.minListed} 次，0 次读取：${names}${unread.length > 5 ? " 等" : ""}`, category: "占用 vs 使用", target: { card: "usage-vs", tab: "skills" } });
-  } else for (const skill of unread)
-    out.push({ rule: "skill-never-read", level: "info", title: `Skill ${skill.id} 从未被读取`, detail: `列出 ${skill.listed} 次，0 次读取`, category: "占用 vs 使用", target: { card: "usage-vs", tab: "skills", key: skill.id } });
   const d = disclosure(scope);
   if (d.compaction.count >= R.compactionReread.minCompactions && (d.compaction.rereadRate ?? 0) > R.compactionReread.minRate)
     out.push({ rule: "compaction-reread", level: "warn", title: `压缩后重读率 ${pct(d.compaction.rereadRate ?? 0)}`, detail: `${d.compaction.count} 次压缩里，压缩后 5 步内又读了之前读过的文件`, category: "压缩", target: { card: "compaction" } });
-  const slept = n(scope.get("SUM(t.slept_paths) AS slept", "harness_disclosure_rollup").slept);
-  if (slept >= R.misSleep.minSleepingPaths && (d.misSleepRate ?? 0) > R.misSleep.minRate)
-    out.push({ rule: "mis-sleep", level: "warn", title: `误睡率 ${pct(d.misSleepRate ?? 0)}`, detail: `${slept} 条路径睡下后，有的在下一个周期就被读了`, category: "渐进式披露", target: { card: "disclosure", tab: "sleep" } });
-  for (const source of sourceRows(scope)) if (source.kind !== "tools" && source.appearances >= R.contextChurn.minAppearances && (source.changeRate ?? 0) > R.contextChurn.minChangeRate)
-    out.push({ rule: "context-churn", level: "info", title: `上下文来源 ${source.id} 变化频繁`, detail: `出现 ${source.appearances} 次，${pct(source.changeRate ?? 0)} 的请求里内容变了，会打断缓存`, category: "上下文来源", target: { card: "sources", tab: source.bucket, key: source.key } });
   const order = { error: 0, warn: 1, info: 2 } as const;
   return out.sort((a, b) => order[a.level] - order[b.level]);
 }

@@ -8,7 +8,8 @@
   "types": "dist/index.d.ts",
   "files": [
     "dist",
-    "actspace_agent.py"
+    "actspace_agent.py",
+    "harbor"
   ],
   "exports": {
     ".": {
@@ -35,7 +36,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --globals --passWithNoTests"
+    "test": "vitest run --globals --passWithNoTests",
+    "harbor:lock": "uv pip compile harbor/requirements.in --universal --python-version 3.12 --generate-hashes --custom-compile-command \"pnpm --filter @actspace/harness-evaluation harbor:lock\" -o harbor/requirements.lock"
   },
   "dependencies": {
     "@actspace/cordis-adapter": "workspace:*",

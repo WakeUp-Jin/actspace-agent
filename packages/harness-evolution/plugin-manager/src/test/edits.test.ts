@@ -1,9 +1,11 @@
 import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { readApprovedState, writeApprovedState, } from "@actspace/boot";
-import type { ApplyFailure, } from "@actspace/harness-control";
+import { readApprovedState, writeApprovedState } from "@actspace/boot";
+import type { ApplyFailure } from "@actspace/harness-control";
 import {
+  createAgentConfig,
+  runGit,
   headOf,
   history,
   listEdits,
@@ -13,9 +15,10 @@ import {
   type EditRecord,
 } from "@actspace/harness-repo";
 import { afterEach, describe, expect, it } from "vitest";
-import { clearRestartNotices, finishPendingEdit, HOST_EDIT_SESSION } from "../restart.js";
-import { cleanTempDirs } from "./fixtures.js";
-import { copyEdit, setup } from "./edits-fixture.js";
+import { clearRestartNotices, finishPendingEdit, HOST_EDIT_SESSION, restartNoticeText } from "../restart.js";
+import { refreshSelection } from "../refresh.js";
+import { cleanTempDirs, sharedModules, TYPES_ROOT } from "./fixtures.js";
+import { checkoutEdit, commitFiles, copyEdit, setup } from "./edits-fixture.js";
 
 afterEach(cleanTempDirs);
 
@@ -23,7 +26,30 @@ const pluginFile = (record: EditRecord, path: string) =>
   join(record.worktree, "bundles/my-read/plugins/filesystem-read/src", path);
 
 describe("PluginEdits", () => {
-  it("submit runs all seven steps: commit, sync, check, approve, build, apply in place, merge", async () => {
+  it("registers a session grant without a checkout, copies without committing and refuses an unclean or mismatched checkout", async () => {
+    const t = await setup();
+    const { record } = await t.edits.start({ name: "registered", purpose: "登记", sessionId: "one" });
+    expect(record.schemaVersion).toBe(2);
+    expect(existsSync(record.worktree)).toBe(false);
+    expect(await headOf(t.repo, record.branch)).toBeUndefined();
+    expect(t.roots.pluginEdits("one")).toMatchObject([{ repo: realpathSync(t.repo) }]);
+    expect(t.roots.pluginEdits("two")).toEqual([]);
+    const copy = { name: record.name, copy: ["filesystem-read"] };
+    await expect(t.edits.copy(copy, { sessionId: "one" })).rejects.toThrow("分支不存在");
+    await runGit(t.repo, ["worktree", "add", "-b", record.branch, record.worktree, "main"]);
+    await expect(t.edits.copy(copy, { sessionId: "two" })).rejects.toThrow("其他会话");
+    await t.edits.copy(copy, { sessionId: "one" });
+    expect(await headOf(t.repo, record.branch)).toBe(t.initial);
+    expect(await t.edits.submit(record.name, "x", {})).toMatchObject({ application: "check-failed", failures: [{ message: expect.stringContaining("未提交") }] });
+    expect(await headOf(t.repo, record.branch)).toBe(t.initial);
+    await commitFiles(record);
+    await runGit(record.worktree, ["switch", "-c", "other"]);
+    expect(await t.edits.submit(record.name, "x", {})).toMatchObject({ application: "check-failed", failures: [{ message: expect.stringContaining(record.branch) }] });
+    expect(t.approvals).toEqual([]);
+  });
+
+
+  it("submit checks and builds a trial merge before approval and applies before merging", async () => {
     const t = await setup();
     const record = await copyEdit(t.edits, "my-read");
     const inside = join(realpathSync(record.worktree), "x.ts");
@@ -89,25 +115,27 @@ describe("PluginEdits", () => {
       pluginFile(record, "extra.ts"),
       `import pad from "left-pad";\nexport const padded = pad("a", 3);\n`,
     );
+    await commitFiles(record);
     const result = await t.edits.submit("bad-import", "加一个导入", {});
     expect(result.application).toBe("check-failed");
-    expect(result.failures?.[0]).toMatchObject({ stage: "check", file: expect.stringContaining("extra.ts"), line: 1 });
+    expect(result.failures?.[0]).toMatchObject({ stage: "check", check: "imports", nextStep: "", file: expect.stringContaining("extra.ts"), line: 1 });
     expect(t.approvals).toHaveLength(0);
     expect(await headOf(t.repo)).toBe(t.initial);
   }, 60_000);
 
-  it("rejected: the user says no; nothing is built or applied and the edit stays", async () => {
+  it("rejected: the user says no; the edit is archived without applying", async () => {
     const t = await setup({ approve: async () => ({ approved: false, reason: "先别改读文件" }) });
     const record = await copyEdit(t.edits, "rejected");
     const result = await t.edits.submit("rejected", "改一行", {});
     expect(result).toMatchObject({ application: "rejected", purpose: record.purpose, nextStep: expect.stringContaining("先别改读文件") });
     expect(t.applied).toHaveLength(0);
-    expect((await readEdit(t.dataRoot, "rejected"))?.status).toBe("editing");
-    expect(existsSync(record.worktree)).toBe(true);
+    expect(await readEdit(t.dataRoot, "rejected")).toBeUndefined();
+    expect(existsSync(record.worktree)).toBe(false);
+    expect((await history(t.dataRoot)).archived[0]?.detail).toMatchObject({ result: "已拒绝", userReason: "先别改读文件" });
     expect(await headOf(t.repo)).toBe(t.initial);
   }, 60_000);
 
-  it("a turn stopped while asking counts as rejected and says the edit can be submitted again", async () => {
+  it("a turn stopped while asking counts as rejected and reports the retained edit", async () => {
     const t = await setup({ approve: async () => ({ approved: false, stopped: true }) });
     const record = await copyEdit(t.edits, "stopped");
     const result = await t.edits.submit("stopped", "改一行", {});
@@ -115,7 +143,7 @@ describe("PluginEdits", () => {
       application: "rejected",
       purpose: record.purpose,
       summary: expect.any(String),
-      nextStep: "这一轮被停止了，修改还在，可以再次提交。",
+      nextStep: "这一轮被停止了，修改还在。",
     });
     expect(t.applied).toHaveLength(0);
     expect((await readEdit(t.dataRoot, "stopped"))?.status).toBe("editing");
@@ -126,6 +154,7 @@ describe("PluginEdits", () => {
     const record = await copyEdit(t.edits, "clash");
     await writeFile(pluginFile(record, "clash.ts"), "export const a = 1;\n");
     await writeFile(pluginFile(record, "clash.js"), "export const a = 1;\n");
+    await commitFiles(record);
     const result = await t.edits.submit("clash", "加两个文件", {});
     expect(result.application).toBe("build-failed");
     expect(result.failures?.[0]?.stage).toBe("build");
@@ -174,7 +203,7 @@ describe("PluginEdits", () => {
     await copyEdit(t.edits, "waiting");
     const result = await t.edits.submit("waiting", "改一行", {});
     expect(result.application).toBe("check-failed");
-    expect(result.failures?.[0]?.judgement).toContain("有一个修改在等待生效：host-edit");
+    expect(result.failures?.[0]?.message).toContain("有一个修改在等待生效：host-edit");
     expect(t.approvals).toHaveLength(0);
   }, 60_000);
 
@@ -194,7 +223,8 @@ describe("PluginEdits", () => {
 
   it("toggles the full daily-workspace-activity-reporter-tools bundle in both directions", async () => {
     const t = await setup(), bundle = "daily-workspace-activity-reporter-tools";
-    await t.edits.start({name:"daily",purpose:"测试长包名",sessionId:"session-1",copy:["filesystem-read"],bundle});
+    const { record } = await checkoutEdit(t.edits, {name:"daily",purpose:"测试长包名",sessionId:"session-1",copy:["filesystem-read"],bundle});
+    await commitFiles(record);
     expect((await t.edits.submit("daily", "加入插件", {})).application).toBe("applied");
     for (const enabled of [false, true]) {
       expect((await t.edits.setBundleEnabled(bundle,enabled)).application).toBe("applied");
@@ -246,7 +276,6 @@ describe("PluginEdits", () => {
     };
     expect((await runtime()).unapproved).toBeNull();
     await writeFile(join(t.repo, "note.md"), "手改\n");
-    const { runGit } = await import("@actspace/harness-repo");
     await runGit(t.repo, ["add", "note.md"]);
     await runGit(t.repo, ["commit", "-m", "绕过流程"]);
     const overview = await runtime();
@@ -292,6 +321,25 @@ describe("restart edits", () => {
         verification: ["检查通过", "构建成功", "重启后生效"],
       },
     });
+  }, 60_000);
+
+  it("rechecks a pending restart after an unrelated main advance while the service was offline", async () => {
+    const t = await restartEdit();
+    const selection = (await readApprovedState(t.dataRoot)).pending!;
+    const tip = (await readEdit(t.dataRoot, selection.edit))!.submittedCommit;
+    await t.edits.close();
+    await createAgentConfig(t.dataRoot, "agt_other", "another Agent");
+    const main = await headOf(t.repo);
+    expect(main).not.toBe(t.initial);
+    const launch = { level: "pending" as const, selection };
+    const refreshed = await refreshSelection({
+      dataRoot: t.dataRoot, artifactRoot: join(t.dataRoot, "artifacts"),
+      sharedModules: await sharedModules(), typesRoot: TYPES_ROOT, launch,
+    });
+    expect(refreshed).toEqual({ launch, rebuilt: [] });
+    expect(await readEdit(t.dataRoot, selection.edit)).toMatchObject({ pendingMain: main, submittedCommit: tip });
+    expect(await finishPendingEdit({ dataRoot: t.dataRoot }, { ok: true })).toMatchObject({ status: "applied" });
+    expect((await runGit(t.repo, ["rev-parse", "main^1", "main^2"])).stdout.trim().split("\n")).toEqual([main, tip]);
   }, 60_000);
 
   it("finishPendingEdit ok: merges into main, promotes the selection to approved and lastGood, and queues a notice", async () => {
@@ -347,6 +395,7 @@ describe("restart edits", () => {
     const state = await readApprovedState(t.dataRoot);
     expect(state.pending).toBeUndefined();
     expect(state.approved?.commit).toBe(t.initial);
+    expect(restartNoticeText(state.notices![0]!, t.texts.get)).not.toMatch(/改了再提交|plugin_edit_|详情用/);
     expect(state.fallbacks).toEqual([
       expect.objectContaining({
         scope: "host",
@@ -414,7 +463,7 @@ describe("untouched custom bundles stay out of an edit's timing and affected plu
     expect((await t.edits.submit("host-read", "Host 复制", {})).application).toBe("restart-required");
     await finishPendingEdit({ dataRoot: t.dataRoot, now: () => new Date("2026-11-29T00:00:00Z") }, { ok: true });
 
-    const { record } = await t.edits.start({ name: "kernel-copy", purpose: "复制内核插件", sessionId: "session-1" });
+    const { record } = await checkoutEdit(t.edits, { name: "kernel-copy", purpose: "复制内核插件", sessionId: "session-1" });
     const bundle = join(record.worktree, "bundles/my-kernel");
     await mkdir(join(bundle, "plugins/tools-runtime"), { recursive: true });
     await writeFile(join(bundle, "package.json"), JSON.stringify({ name: "my-kernel", version: "0.1.0", description: "内核插件的自写版本", type: "module" }));
@@ -426,6 +475,7 @@ describe("untouched custom bundles stay out of an edit's timing and affected plu
     await writeFile(join(bundle, "plugins/tools-runtime/plugin.ts"), KERNEL_PLUGIN("first"));
     const profile = join(record.worktree, "harness.yml");
     await writeFile(profile, setProfileBundle(await readFile(profile, "utf8"), "my-kernel", true));
+    await commitFiles(record);
     const added = await t.edits.submit("kernel-copy", "内核复制", {});
     expect(added).toMatchObject({ application: "applied", effective: "idle" });
     expect(t.approvals).toHaveLength(2);
@@ -434,8 +484,9 @@ describe("untouched custom bundles stay out of an edit's timing and affected plu
 
   it("changing only the kernel copy is idle and names only the kernel plugin", async () => {
     const t = await withHostAndKernelCopies();
-    const { record } = await t.edits.start({ name: "kernel-boundary", purpose: "只改内核复制", sessionId: "session-1" });
+    const { record } = await checkoutEdit(t.edits, { name: "kernel-boundary", purpose: "只改内核复制", sessionId: "session-1" });
     await writeFile(join(record.worktree, "bundles/my-kernel/plugins/tools-runtime/plugin.ts"), KERNEL_PLUGIN("second"));
+    await commitFiles(record);
     const result = await t.edits.submit("kernel-boundary", "只改内核", {});
     const review = t.approvals.at(-1)!;
     expect(review.files.map((file) => file.path)).toEqual(["bundles/my-kernel/plugins/tools-runtime/plugin.ts"]);
@@ -445,9 +496,10 @@ describe("untouched custom bundles stay out of an edit's timing and affected plu
 
   it("changing the Host copy still needs a restart", async () => {
     const t = await withHostAndKernelCopies();
-    const { record } = await t.edits.start({ name: "host-boundary", purpose: "改 Host 复制", sessionId: "session-1" });
+    const { record } = await checkoutEdit(t.edits, { name: "host-boundary", purpose: "改 Host 复制", sessionId: "session-1" });
     const file = join(record.worktree, "bundles/my-read/plugins/filesystem-read/src/line-range.ts");
     await writeFile(file, `// changed\n${await readFile(file, "utf8")}`);
+    await commitFiles(record);
     const result = await t.edits.submit("host-boundary", "改 Host", {});
     expect(t.approvals.at(-1)).toMatchObject({ effective: "restart", kernelPlugins: [], hostPlugins: ["filesystem-read"], hostCapabilities: ["filesystem.read"] });
     expect(result).toMatchObject({ application: "restart-required", effective: "restart" });

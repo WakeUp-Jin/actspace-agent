@@ -32,27 +32,60 @@ describe("harness engineer prompt", () => {
     expect(prompt.isAttached("normal")).toBe(false);
     const write = vi.fn();
     registered[0]!.contribution.get({}, write);
-    expect(JSON.stringify(write.mock.calls[0]![0])).toContain(HARNESS_ENGINEER_PROMPT_ID);
+    expect(HARNESS_ENGINEER_PROMPT_ID).toBe("harness-engineer/v1");
+    expect(write.mock.calls[0]![0]).toMatchObject({
+      system: { sections: [{ id: HARNESS_ENGINEER_PROMPT_ID, entry: { id: "system/harness-engineer/v1" } }] },
+    });
     handlers.get("session/disposed")!({ sessionId: "engineer" });
     expect(removed).toEqual(["engineer"]);
     expect(prompt.isAttached("engineer")).toBe(false);
   });
 
-  it("states the engineer's job, the four kinds of output, and what to do with worse or expired edits", () => {
-    for (const phrase of ["改进当前的 Harness", "上下文改动", "工具插件", "辅助插件", "停用一个插件", "reason", "evidence", "sessionId", "被用户拒绝过的", "子 Agent", "评估变差", "plugin_edit_discard", "已过期", "不出评估题"]) {
-      expect(HARNESS_ENGINEER_PROMPT).toContain(phrase);
-    }
+  it("uses three inputs and looks up the target's text when deciding what to change", () => {
+    expect(HARNESS_ENGINEER_PROMPT).toContain("会话、Harness 指标和改进历史");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("先看用户不满意的地方");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("用 `harness_inspect` 的 `context`");
+    expect(HARNESS_ENGINEER_PROMPT).not.toContain("上下文现状");
   });
 
-  it("tells the engineer how to choose and write a context change, using names the code accepts", () => {
+  it("separates analysis from editing and delegates batches by default", () => {
+    expect(HARNESS_ENGINEER_PROMPT).toContain("## 分析会话");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("默认把会话分批交给子 Agent 阅读");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("子 Agent 只读会话");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("你自己动手修改");
+  });
+
+  it("asks for firsthand evidence without suggesting a conclusion", () => {
+    expect(HARNESS_ENGINEER_PROMPT).toContain("只交回证据，不下结论");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("哪个会话、哪一段、发生了什么，附上原话");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("不要让子 Agent 验证你的猜想");
+  });
+
+  it("requires the engineer to group recurring problems and verify the original passages", () => {
+    expect(HARNESS_ENGINEER_PROMPT).toContain("你自己归并多个会话里反复出现的问题");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("只出现一次的不改");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("决定修改前，回到原会话核对关键段落");
+  });
+
+  it("leaves repository procedures to AGENTS.md and separates registration from copying", () => {
+    expect(HARNESS_ENGINEER_PROMPT).toContain("进插件仓库先读它的 `AGENTS.md`。");
+    expect(HARNESS_ENGINEER_PROMPT).not.toMatch(/git|worktree|分支|提交|检查/i);
+    expect(HARNESS_ENGINEER_PROMPT).toContain("用 `plugin_edit_start` 登记");
+    expect(HARNESS_ENGINEER_PROMPT).toContain("用 `plugin_edit_copy` 复制");
+  });
+
+  it("requires session and metric evidence in every plan, including small edits", () => {
+    expect(HARNESS_ENGINEER_PROMPT).toContain("改动较大时，先写设计规范，列出问题、会话证据、指标和改法。每次改动都写执行计划，写上来源会话和相关数字。");
+  });
+
+  it("keeps the scope, evidence and evaluation rules for proposed changes", () => {
     for (const phrase of [
-      "能用上下文改动解决的，不写代码", "常驻文本", "8000", "tool/read_file/description",
-      "`harness_inspect`", "`context`", "`entry`", "`mode: append`", "`mode: replace`", "`base`", "基于旧版默认文本",
-      "`replay`", "`model`", "references/context.md", "message/plugin-edit/submit", "「修改名：」",
-      "一次运行改谁", "Worker Agent", "bundle:<包名>", "先复制一份",
+      "Worker Agent", "工具插件", "辅助插件", "停用", "常驻文本", "references/context.md",
+      "plugin_edit_submit", "reason", "evidence", "sessionId", "model", "replay",
+      "评估变差", "需要更新", "plugin_edit_discard", "不出评估题",
     ]) expect(HARNESS_ENGINEER_PROMPT).toContain(phrase);
-    // The prompt is a text entry without variables: a literal {{name}} would count as an undeclared variable in an override.
-    expect(HARNESS_ENGINEER_PROMPT).not.toMatch(/\{\{[^{}\s]+\}\}/);
+    expect(HARNESS_ENGINEER_PROMPT).toContain("`summary` 是标题，只写改了什么，不超过 40 个字。问题和原因写进 `reason`。");
+    expect(HARNESS_ENGINEER_PROMPT).not.toMatch(/已过期|\{\{[^{}\s]+\}\}/);
   });
 
   it("two Harness copies do not interfere: a session gets the prompt only from the copy of the Harness that runs its Agent (V1-02 §5)", () => {

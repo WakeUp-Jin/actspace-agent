@@ -105,10 +105,7 @@ export type HarnessFlagRuleId =
   | "plugin-load-failure"
   | "listener-errors"
   | "service-never-called"
-  | "skill-never-read"
-  | "compaction-reread"
-  | "mis-sleep"
-  | "context-churn";
+  | "compaction-reread";
 
 /** 点击后跳到哪张卡片（或底部明细），切到哪个 tab，定位哪一行。 */
 export type HarnessStatsTarget = {
@@ -343,10 +340,7 @@ export const HARNESS_FLAG_RULES = {
   pluginLoadFailure: { minFailures: 1 },
   listenerErrors: { minErrors: 1 },
   serviceNeverCalled: { minRangeDays: 7 },
-  skillNeverRead: { minListed: 200 },
   compactionReread: { minRate: 0.2, minCompactions: 10 },
-  misSleep: { minRate: 0.1, minSleepingPaths: 50 },
-  contextChurn: { minChangeRate: 0.2, minAppearances: 200 },
 } as const;
 
 /** 压缩后多少步内重读算“压缩后重读”；查索引后多少步内读了索引里的文件算“索引转化”。 */

@@ -1,0 +1,5 @@
+# Harbor 0.20.0 和 Daytona SDK 2.x 不兼容，daytona 必须限制在 2.0 以下。
+# 改了这个文件要重新生成 requirements.lock：pnpm --filter @actspace/harness-evaluation harbor:lock
+harbor[modal,daytona]==0.20.0
+modal[api-proxy-support]
+daytona<2

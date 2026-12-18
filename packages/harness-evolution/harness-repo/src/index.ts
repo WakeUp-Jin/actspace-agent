@@ -6,6 +6,8 @@ export * from "./evolution-history.js";
 export * from "./evolution-settings.js";
 export * from "./git.js";
 export * from "./merge.js";
+export * from "./main-head.js";
+export * from "./trial.js";
 export * from "./profile.js";
 export * from "./read.js";
 export * from "./repo.js";

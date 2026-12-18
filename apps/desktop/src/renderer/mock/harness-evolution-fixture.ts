@@ -1,6 +1,5 @@
 import type {
   ContextTextWarning,
-  EvaluationEnvironment,
   EvaluationReplay,
   EvolutionAgentFilter,
   EvolutionApplyResult,
@@ -12,6 +11,7 @@ import type {
 } from "@actspace/shared";
 import type { PluginEditReview, PluginEditReviewContextChange } from "@actspace/shared/runtime-v2";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS } from "@actspace/shared";
+import { createMockEvaluation, type MockEvaluationOptions } from "./harness-evaluation-fixture";
 
 /**
  * 「Harness 自进化」页的示例数据：四条待审核（修改、新写、停用、评估不到）、四种处理中状态、历史和设置。
@@ -102,15 +102,15 @@ export const MOCK_EVOLUTION_EDITS: readonly EvolutionEditSummary[] = [
   { id: "web-search-legacy", title: "停用旧的网页搜索插件", reason: "30 天里一次也没被调用，新的 web_fetch 已经覆盖它的用法。", status: "pending-review" },
   { id: "todo-check", title: "长任务每 10 步核对一次待办", reason: "超过 30 步的会话里，27% 结束时待办没勾完。", status: "evaluating" },
   { id: "edit-preview", title: "edit 成功后返回改动处前后 3 行", reason: "edit 之后紧跟一次 read 的情况占 41%。", status: "approved", effective: "idle" },
-  { id: "grep-limit", title: "grep 默认最多返回 200 条", status: "expired", statusNote: "和现在的 Harness 有冲突" },
+  { id: "grep-limit", title: "grep 默认最多返回 200 条", status: "needs-update", statusNote: "和现在的 Harness 有冲突" },
   { id: "compact-keep-tools", title: "压缩时保留最近 3 次工具调用的原文", status: "failed", statusNote: "加载时出错，旧版本在继续运行。" },
 ];
 
 export const MOCK_EVOLUTION_HISTORY: readonly EvolutionHistoryEntry[] = [
-  { id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
-  { id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" } },
-  { id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" } },
-  { id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" } },
+  { ref: "1111111111111111111111111111111111111111", id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
+  { ref: "2222222222222222222222222222222222222222", id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" } },
+  { ref: "refs/archive/rejected/auto-commit", id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" } },
+  { ref: "refs/archive/abandoned/drop-examples", id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedReason: "评估里 3 道题变差，改法不对" } },
 ];
 
 // ── V3 上下文自进化：改动种类、上下文改动、回放、常驻用量和提醒 ──
@@ -216,21 +216,26 @@ const V3_REVIEWS: Record<string, PluginEditReview> = {
   }),
 };
 
+// 会长出新 Agent 的那条沿用 date-diff-notes 的审阅内容（只换编号），用来看长标题截断和「批准并起名」。
+V3_REVIEWS["date-diff-agent"] = { ...V3_REVIEWS["date-diff-notes"]!, edit: "date-diff-agent" };
+
 const V3_EDITS: readonly EvolutionEditSummary[] = [
   { id: "read-hints", title: "读大文件时先用 offset / limit 分段读", reason: "近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。", status: "pending-review", kinds: ["context"] },
   { id: "slim-identity", title: "精简系统提示里的身份说明", reason: "其中关于会话记录的一句，模型从来用不上，每个请求白占 103 字符。", status: "pending-review", kinds: ["context"] },
   { id: "tune-context", title: "补分段读的说明，删掉一句身份提示，并带上评审 Skill", reason: "三处都和近 7 天的压缩与浪费有关；评审 Skill 把常用的评审步骤放到按需加载里。", status: "pending-review", kinds: ["context"] },
   { id: "quiet-bash", title: "bash 输出太长时，只留开头和结尾", reason: "bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。", status: "pending-review", kinds: ["tool-plugin"] },
   { id: "date-diff-notes", title: "新写 date_diff 工具，并给它补一句使用说明", reason: "近 7 天有 14 次在会话里手算日期差，算错了 3 次。", status: "pending-review", kinds: ["tool-plugin", "context"] },
+  { id: "date-diff-agent", title: "把日期、时区和工作日的计算整理成一个专门处理时间问题的新 Agent，并带上常用的评审步骤和一份使用说明", reason: "近 7 天有 14 次在会话里手算日期差，算错了 3 次。", status: "pending-review", kinds: ["tool-plugin", "context"], createsAgent: true, agentName: "日期助手" },
   { id: "todo-check", title: "长任务每 10 步核对一次待办", reason: "超过 30 步的会话里，27% 结束时待办没勾完。", status: "evaluating", kinds: ["auxiliary-plugin"] },
+  { id: "tool-doc-tidy", title: "整理 grep 工具的使用说明，去掉重复的两句", status: "needs-update", statusNote: "和现在的 tool/grep/description 有冲突", kinds: ["context"] },
 ];
 
 const V3_HISTORY: readonly EvolutionHistoryEntry[] = [
-  { id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["tool-plugin"] },
-  { id: "compaction-note", title: "压缩摘要里写明改过的文件路径", at: "2026-11-29T08:40:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["context"] },
-  { id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" }, kinds: ["auxiliary-plugin", "context"] },
-  { id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" }, kinds: ["context"] },
-  { id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" }, kinds: ["tool-plugin"] },
+  { ref: "5555555555555555555555555555555555555555", id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["tool-plugin"] },
+  { ref: "6666666666666666666666666666666666666666", id: "compaction-note", title: "压缩摘要里写明改过的文件路径", at: "2026-11-29T08:40:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["context"] },
+  { ref: "refs/archive/rejected/auto-commit", id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" }, kinds: ["auxiliary-plugin", "context"] },
+  { ref: "refs/archive/abandoned/drop-examples", id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedReason: "评估里 3 道题变差，改法不对" }, kinds: ["context"] },
+  { ref: "9999999999999999999999999999999999999999", id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" }, kinds: ["tool-plugin"] },
 ];
 
 const warning = (code: ContextTextWarning["code"], entryId: string, message: string, bundle: string): ContextTextWarning => ({ code, entryId, message: `${entryId} ${message}`, bundle });
@@ -245,28 +250,15 @@ export const V3_REMINDERS: Record<"none" | "one" | "three", readonly ContextText
 };
 
 /** 「Harness 自进化」页的 V3 示例：改动种类、上下文改动、回放结果、常驻用量与提醒。`reminders` 是 0 / 1 / 3 条提醒，`resident` 是常驻用量（负数是净减少）。 */
-export function mockHarnessEvolutionV3(options: { readonly reminders?: "none" | "one" | "three"; readonly resident?: "normal" | "negative" | "hot" } = {}) {
+export function mockHarnessEvolutionV3(options: { readonly reminders?: "none" | "one" | "three"; readonly resident?: "normal" | "negative" | "hot"; readonly evaluation?: MockEvaluationOptions } = {}) {
   const used = options.resident === "negative" ? -320 : options.resident === "hot" ? 7480 : 2140;
   return mockHarnessEvolution({
     edits: V3_EDITS,
     reviews: V3_REVIEWS,
     history: V3_HISTORY,
     overview: { resident: { used, limit: 8000 }, contextWarnings: V3_REMINDERS[options.reminders ?? "one"] },
+    ...(options.evaluation ? { evaluation: options.evaluation } : {}),
   });
-}
-
-/** 评估环境跟着评估位置走：本机查 Docker，云端查 Daytona API key。 */
-function environmentFor(place: "local" | "cloud"): EvaluationEnvironment {
-  const cloud = place === "cloud";
-  return {
-    available: !cloud,
-    checks: [
-      { id: "docker", ok: true, required: !cloud, detail: "27.3.1" },
-      { id: "python", ok: true, required: true, detail: "3.12.4" },
-      { id: "harbor", ok: true, required: true, detail: "0.1.40" },
-      { id: "daytona-api-key", ok: false, required: cloud, detail: cloud ? "没有设置 DAYTONA_API_KEY" : "只有云端评估需要" },
-    ],
-  };
 }
 
 export type MockHarnessEvolutionOptions = {
@@ -275,6 +267,8 @@ export type MockHarnessEvolutionOptions = {
   /** 每条修改的审阅内容，默认是上面那四条的；V3 示例用自己的一组。 */
   readonly reviews?: Readonly<Record<string, PluginEditReview>>;
   readonly history?: readonly EvolutionHistoryEntry[];
+  /** 评估环境的示例状态（Docker、Harbor、云端是否已连接），见 `harness-evaluation-fixture.ts`。 */
+  readonly evaluation?: MockEvaluationOptions;
 };
 
 export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) {
@@ -282,6 +276,10 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
   let history = [...(options.history ?? MOCK_EVOLUTION_HISTORY)];
   const reviews = options.reviews ?? MOCK_EVOLUTION_REVIEWS;
   let settings: HarnessEvolutionSettings = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
+  const evaluation = createMockEvaluation(
+    { place: () => settings.evaluation.place, setPlace: (place) => { settings = { ...settings, evaluation: { ...settings.evaluation, place } }; } },
+    options.evaluation,
+  );
   // 和后端一致：带 `agentId` 只看这个 Agent 的（`main` 是底座，记录上没有 agentId 的也算底座）。
   const mine = <T extends { readonly agentId?: string }>(items: readonly T[], filter: EvolutionAgentFilter): T[] =>
     filter.agentId === undefined ? [...items] : items.filter((item) => (item.agentId ?? "main") === filter.agentId);
@@ -303,14 +301,13 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
     "harnessEvolution.decide": async ({ id, decision }: { id: string; decision: "approve" | "reject" }): Promise<EvolutionApplyResult> => {
       const edit = edits.find((item) => item.id === id);
       edits = edits.filter((item) => item.id !== id);
-      if (edit) history = [{ id, title: edit.title, at: new Date().toISOString(), result: decision === "approve" ? "applied" : "rejected", source: { kind: "harness-engineer" } }, ...history];
+      if (edit) history = [{ ref: decision === "approve" ? "e".repeat(40) : `refs/archive/rejected/${id}`, id, title: edit.title, at: new Date().toISOString(), result: decision === "approve" ? "applied" : "rejected", source: { kind: "harness-engineer" } }, ...history];
       return decision === "approve" ? { outcome: "approved", effective: reviews[id]?.effective ?? "next-step", applied: (reviews[id]?.effective ?? "next-step") === "next-step" } : { outcome: "rejected" };
     },
     "harnessEvolution.retry": async (id: string): Promise<EvolutionApplyResult> => {
       edits = edits.filter((item) => item.id !== id);
       return { outcome: "approved", effective: "next-step", applied: true };
     },
-    "harnessEvolution.abandon": async (id: string) => { edits = edits.filter((item) => item.id !== id); },
     "harnessEvolution.history": async (filter: EvolutionAgentFilter = {}) => mine(history, filter),
     "harnessEvolution.runNow": async () => ({ started: true as const, runId: "mock-run" }),
     "harnessEvolution.stop": async () => undefined,
@@ -320,6 +317,6 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
       settings = { ...settings, schedule: { ...settings.schedule, ...patch.schedule }, evaluation: { ...settings.evaluation, ...patch.evaluation } };
       return settings;
     },
-    "harnessEvolution.checkEnvironment": async () => environmentFor(settings.evaluation.place),
+    ...evaluation,
   };
 }

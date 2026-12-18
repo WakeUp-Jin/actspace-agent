@@ -214,8 +214,12 @@ export class AgentRuntimeService {
           },
           agents: agentsPort(ctx, sessions),
           contextTexts: () => requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER),
-          inspectContextTexts: agentId => this.harnesses.running(agentId) === undefined ? undefined
-            : requireService(ctx, CONTEXT_TEXTS_HOST_PORT, CONSUMER).view(agentId ?? "main"),
+          inspectContextTexts: async (agentId = "main") => {
+            const lease = await this.harnesses.acquire(agentId);
+            // The hub builds an independent view from this Harness's registrations while leased.
+            try { return this.#contextTextsView(agentId); }
+            finally { await lease.release(); }
+          },
           // An edit resumed after a restart can reach its evaluation before the evaluation plugin is mounted: wait for it during startup.
           evaluationService: async () => {
             for (;;) {
@@ -292,7 +296,7 @@ export class AgentRuntimeService {
         try {
           const session = target.sessions.getOpen(notice.sessionId) ?? await target.sessions.resume(notice.sessionId);
           // An evaluation that came out worse goes back to the Harness engineer's Session, and wakes it: the engineer reads the report and goes on.
-          const evaluation = notice.status === "evaluation-worse";
+          const evaluation = notice.status === "evaluation-worse" || notice.status === "needs-update";
           const inbox = new MainAgentInbox(session);
           const kind = evaluation ? "evaluation" : "plugin-edit";
           // A crash may have left durable mail in the inbox and its source in approved state.
@@ -421,7 +425,14 @@ export function agentLaunch(input: AgentLaunchInput): Pick<ConstructorParameters
         failed.set(harnessId, new Set([choice.crashedPending.commit]));
         try { await finishPendingEdit({ dataRoot, agentId: harnessId }, { ok: false, error: new Error(choice.crashedPending.message) }); } catch (error) { input.report(error); }
       }
-      return prepare(harnessId, choice);
+      try { return await prepare(harnessId, choice); }
+      catch (error) {
+        if (choice.level !== "pending" || !choice.selection) throw error;
+        const tried = new Set([choice.selection.commit]);
+        failed.set(harnessId, tried);
+        await finishPendingEdit({ dataRoot, agentId: harnessId }, { ok: false, error });
+        return prepare(harnessId, lowerChoice(await readApprovedState(dataRoot, harnessId), "pending", tried));
+      }
     },
     onLaunchFailed: async (harnessId, launch, error) => {
       const selection = launch.selection;
@@ -460,7 +471,7 @@ export function agentsPort(ctx: CordisContext, sessions: import("../session/sess
       if (snapshot.space?.role === "coordinator") return { kind: "coordinator" };
       return snapshot.ownerAgentId && snapshot.ownerAgentId !== DEFAULT_AGENT_ID ? { kind: "agent", agentId: snapshot.ownerAgentId } : { kind: "base" };
     },
-    exists: async agentId => { const service = roster(); return service === undefined ? true : (await service.get(agentId)) !== null; },
+    exists: async agentId => { const service = roster(); return service !== undefined && (await service.get(agentId)) !== null; },
     nameOf: async agentId => (await roster()?.get(agentId))?.name,
     create: async ({ agentId, name, description, sessionId, scope }) => {
       const service = roster();
