@@ -21,6 +21,18 @@ test("release notes use the selected dated entry and include the real version", 
   assert.throws(() => releaseNotes(version, "owner/repo", "", copy, []), /Missing/);
 });
 
+test("PR preflight validates the desktop version and both languages without build artifacts", () => {
+  const result = spawnSync(process.execPath, ["scripts/desktop-release.mjs", "check-notes"], {
+    cwd: new URL("../../", import.meta.url), encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  for (const invalid of [{ version: "0.0.0" }, { date: "2000-01-01" }, { english: " " }, { previous: "" }]) {
+    assert.throws(() => releaseNotes(version, "owner/repo", log, { ...copy, ...invalid }, []), assert.AssertionError);
+  }
+  const empty = "### " + copy.date + " — ActSpace " + copy.version + "\n\n";
+  assert.throws(() => releaseNotes(version, "owner/repo", empty, copy, []), /Missing Chinese/);
+});
+
 async function fixture(t) {
   const dist = await mkdtemp(join(tmpdir(), "release-check-"));
   t.after(() => rm(dist, { recursive: true, force: true }));

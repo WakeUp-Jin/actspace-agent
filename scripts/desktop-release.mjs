@@ -87,6 +87,8 @@ async function verify(dist, version, sha) {
 
 export function releaseNotes(version, repository, log, copy, platforms) {
   assert.equal(copy.version, version.split("-")[0], "Prepare bilingual notes for this version");
+  assert.match(copy.previous, /^v\d+\.\d+\.\d+(?:-[\w.-]+)?$/, "Missing previous release tag");
+  assert.match(copy.date, /^\d{4}-\d{2}-\d{2}$/, "Missing release date");
   assert.ok(copy.english?.trim(), "Missing English release notes");
   const entry = log.replaceAll("\r\n", "\n").split(/^### /m).find(item =>
     item.startsWith(copy.date + " — ") && item.split("\n")[0].split(/\s+/).includes(copy.version));
@@ -131,10 +133,14 @@ export async function assemble(dist, version, sha, tag, repository, log, copy) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { version } = await readJson("apps/desktop/package.json");
-  const { GITHUB_SHA, RELEASE_TAG, GITHUB_REPOSITORY } = process.env;
-  assert.match(GITHUB_SHA, /^[0-9a-f]{40}$/);
-  if (process.argv[2] === "verify") await verify("dist", version, GITHUB_SHA);
-  else if (process.argv[2] === "notes") await assemble("dist", version, GITHUB_SHA, RELEASE_TAG, GITHUB_REPOSITORY,
-    await readFile("docs/releases/feature-release-notes.md", "utf8"), await readJson("scripts/desktop-release-notes.json"));
-  else throw new Error("Expected verify or notes");
+  const { RELEASE_SHA: sha = process.env.GITHUB_SHA, RELEASE_TAG, GITHUB_REPOSITORY } = process.env;
+  const command = process.argv[2];
+  if (command !== "check-notes") assert.match(sha, /^[0-9a-f]{40}$/);
+  if (command === "verify") await verify("dist", version, sha);
+  else if (command === "notes" || command === "check-notes") {
+    const log = await readFile("docs/releases/feature-release-notes.md", "utf8");
+    const copy = await readJson("scripts/desktop-release-notes.json");
+    if (command === "check-notes") releaseNotes(version, GITHUB_REPOSITORY, log, copy, []);
+    else await assemble("dist", version, sha, RELEASE_TAG, GITHUB_REPOSITORY, log, copy);
+  } else throw new Error("Expected verify, notes or check-notes");
 }

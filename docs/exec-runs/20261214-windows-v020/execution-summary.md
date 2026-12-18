@@ -95,7 +95,7 @@ Windows ZIP 为 `actspace-desktop-windows-x64.zip`，355,906,051 字节，SHA-25
 | Windows 启动与持久化 | 修复开发命令、Host 目录访问、Cordis 目录识别、会话写入与恢复、进程清理及浏览器助手安装 |
 | 独立插件 | `@actspace/tool-pwsh`、`@actspace/sandbox-windows` 和 `@actspace/sandbox-appcontainer` 通过 Host 接口协作。原 Bash 工具与 Unix 后端保留 |
 | 两层验证 | 包级回归测试覆盖三端分支。原生测试复用同一入口检查开发构建和解压制品 |
-| CI 与发布 | 三端成功才可通过代码变更的 CI 汇总。四档制品逐个解压验证，准备双语候选版草稿和校验文件 |
+| CI 与发布 | 三端成功才可通过代码变更的 CI 汇总。四档制品逐个解压验证，准备双语候选版说明和校验文件。后续自动公开流程见 [CI/CD 说明](../../CICD.md) |
 
 ## 首轮程序验证记录
 

@@ -58,6 +58,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
 
+      - name: 桌面版本变化时预检双语发布说明
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          base="$(git show HEAD^1:apps/desktop/package.json | jq -er .version)"
+          version="$(jq -er .version apps/desktop/package.json)"
+          if [[ "$version" != "$base" ]]; then
+            node scripts/desktop-release.mjs check-notes
+          fi
+
       - name: Detect code changes
         id: filter
         env:
