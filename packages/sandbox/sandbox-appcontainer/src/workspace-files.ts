@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
-import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
+import { lstat, open, realpath, unlink, type FileHandle } from "node:fs/promises";
 import * as path from "node:path";
 import { isLexicallyInside } from "@actspace/shared";
 
@@ -118,19 +118,41 @@ async function replaceContents(handle: FileHandle, bytes: Buffer) {
   await handle.truncate(bytes.length);
 }
 
+export type Undo = { path: string; restore: () => Promise<void> };
+
 // Keep ownership and ACLs. Never truncate by name or silently overwrite a newly appeared file.
-export async function writeChecked(file: string, bytes: Buffer, original?: Original) {
+export async function writeChecked(file: string, bytes: Buffer, original: Original | undefined, record: (restore: Undo["restore"]) => void) {
   const flags = original ? constants.O_RDWR : constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL;
   const handle = await open(file, flags | noFollow, 0o600);
+  let identity: string | undefined;
+  let written: string | undefined;
+  let complete = false;
   try {
     const before = original && await readChecked(handle, original.stamp);
     if (original && (!before || digest(before) !== original.hash)) throw new Error("AppContainer file conflict.");
+    // Register before the first write so even a short write or failed close is covered.
+    record(async () => {
+      const current = await inspect(file);
+      if (key(current) !== identity || stamp(current) !== written) throw new Error("AppContainer rollback conflict.");
+      const target = await open(file, (before ? constants.O_RDWR : constants.O_RDONLY) | noFollow);
+      try {
+        const content = await readChecked(target, stamp(current));
+        if (complete && !content.equals(bytes)) throw new Error("AppContainer rollback conflict.");
+        if (before) await replaceContents(target, before);
+      } finally { await target.close(); }
+      if (!before) {
+        if (stamp(await inspect(file)) !== written) throw new Error("AppContainer rollback conflict.");
+        await unlink(file);
+      }
+    });
+    identity = key(await handle.stat({ bigint: true }));
     const info = await inspect(file);
-    if (!info.isFile() || key(info) !== key(await handle.stat({ bigint: true }))) throw new Error("AppContainer destination changed.");
-    try { await replaceContents(handle, bytes); }
-    catch (error) {
-      if (before) await replaceContents(handle, before);
-      throw error;
-    }
-  } finally { await handle.close(); }
+    if (!info.isFile() || key(info) !== identity) throw new Error("AppContainer destination changed.");
+    await replaceContents(handle, bytes);
+    complete = true;
+  } finally {
+    // Windows can finalize the modification time on close.
+    try { await handle.close(); }
+    finally { if (identity) written = stamp(await inspect(file)); }
+  }
 }

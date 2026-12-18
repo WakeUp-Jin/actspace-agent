@@ -259,7 +259,7 @@ function renderPluginPage(entry, ctx) {
   if (entry.id === "sandbox-appcontainer" || entry.id === "pwsh-tools") {
     lines.push("", "## AppContainer 写回", "",
       "在 AppContainer 中，`pwsh` 只有正常以 0 退出才回写副本中新增和修改的普通文件。非零退出、超时或取消时，结果会说明副本改动已丢弃，工作区未改变。",
-      "", "删除和重命名不会同步，原路径保留，改名目标不会写回。生成目录（如 node_modules、dist、coverage）整棵跳过并报告。其他新增和修改通过冲突检查后照常写回。结果最多列出 10 个跳过项，改名显示为「原路径 → 新路径」。");
+      "", "删除和重命名不会同步，原路径保留，改名目标不会写回。生成目录（如 node_modules、dist、coverage）整棵跳过并报告。其他新增和修改通过冲突检查后照常写回。写入失败时尝试回滚，无法恢复的路径会列在错误中。结果最多列出 10 个跳过项，改名显示为「原路径 → 新路径」。");
   }
   if (events.length > 0) lines.push("", "## 登记的事件类型", "", ...list(events));
   lines.push(

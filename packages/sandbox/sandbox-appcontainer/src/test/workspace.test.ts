@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { SandboxPolicy } from "@actspace/sandbox/types";
 import { afterEach, expect, it, vi } from "vitest";
+import * as files from "../workspace-files.js";
 import { Budget } from "../workspace-files.js";
 import { prepareWorkspace } from "../workspace.js";
 
@@ -327,4 +328,27 @@ it("reports the actual snapshot usage, limit and escalation option", () => {
   expect(() => new Budget().entry(49)).toThrow(/depth.*49.*48.*sandbox_permissions/);
   for (let i = 0; i < 8; i++) budget.file(16n * 1024n * 1024n);
   expect(() => budget.file(1n)).toThrow(/total size in bytes.*134217729.*134217728.*sandbox_permissions/);
+});
+
+it.each([false, true])("rolls back earlier writes across both trees and reports conflicts (concurrent edit %s)", async concurrent => {
+  const { cwd, session, prepare } = await fixture();
+  const view = await prepare();
+  await writeFile(join(view.cwd, "notes"), "updated");
+  await mkdir(join(view.cwd, "new-dir"));
+  await writeFile(join(view.cwd, "new-dir", "added"), "added");
+  await writeFile(join(view.scratch, "script.ps1"), "scratch edit");
+  const write = files.writeChecked;
+  const spy = vi.spyOn(files, "writeChecked").mockImplementation(async (...args) => {
+    await write(...args);
+    if (args[0] === join(session, "script.ps1")) {
+      if (concurrent) await writeFile(join(cwd, "notes"), "external edit");
+      throw new Error("disk failure");
+    }
+  });
+  try {
+    await expect(view.commit()).rejects.toThrow(concurrent ? /disk failure.*Rollback failed.*workspace.*notes/ : /^disk failure$/);
+    expect(await readFile(join(cwd, "notes"), "utf8")).toBe(concurrent ? "external edit" : "baseline");
+    expect(await readFile(join(session, "script.ps1"), "utf8")).toContain("Write-Output");
+    expect(existsSync(join(cwd, "new-dir"))).toBe(false);
+  } finally { spy.mockRestore(); }
 });

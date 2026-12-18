@@ -1,9 +1,9 @@
-import { lstat, mkdir, mkdtemp, opendir, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, opendir, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { SandboxPolicy, SkippedPath } from "@actspace/sandbox/types";
 import {
-  Budget, checkName, checkTarget, directory, inside, inspect, key, localPath, type Original, readSnapshot, writeChecked,
+  Budget, checkName, checkTarget, directory, inside, inspect, key, localPath, type Original, readSnapshot, type Undo, writeChecked,
 } from "./workspace-files.js";
 
 type Tree = {
@@ -164,7 +164,7 @@ async function snapshot(root: string, source: string | undefined, excluded: read
   return tree;
 }
 
-async function target(change: Change, create: boolean) {
+async function target(change: Change, undo?: Undo[]) {
   const { tree, name } = change;
   const root = tree.source!;
   const file = join(root, name);
@@ -180,8 +180,14 @@ async function target(change: Change, create: boolean) {
     if (original) await directory(parent, original);
     else {
       await checkTarget(parent);
-      if (!create) break;
+      if (!undo) break;
       await mkdir(parent, { mode: 0o700 });
+      undo.push({ path: join(basename(tree.root), part), async restore() {
+        const expected = tree.directories.get(part);
+        if (!expected) throw new Error("Unverified directory.");
+        await directory(parent, expected);
+        await rmdir(parent); // Never remove unrelated contents.
+      } });
       tree.directories.set(part, await directory(parent));
     }
   }
@@ -197,8 +203,28 @@ async function synchronize(trees: Tree[], copies: Map<string, string>): Promise<
     await tree.checkGit();
     await scan(tree, budget, copies, writeback);
   }
-  for (const change of changes) await checkTarget(await target(change, false), change.original);
-  for (const change of changes) await writeChecked(await target(change, true), change.bytes, change.original);
+  for (const change of changes) await checkTarget(await target(change), change.original);
+  // Only changed originals are retained, bounded by the initial snapshot budget.
+  const undo: Undo[] = [];
+  try {
+    for (const change of changes) {
+      const file = await target(change, undo);
+      await writeChecked(file, change.bytes, change.original, restore => {
+        undo.push({ path: join(basename(change.tree.root), change.name), async restore() {
+          await target(change);
+          await restore();
+        } });
+      });
+    }
+  } catch (error) {
+    const inconsistent: string[] = [];
+    for (const item of undo.reverse()) {
+      try { await item.restore(); }
+      catch { inconsistent.push(item.path); }
+    }
+    if (inconsistent.length) throw new Error(`${error}. Rollback failed, potentially inconsistent paths: ${inconsistent.join(", ")}`, { cause: error });
+    throw error;
+  }
   for (const [path, renamedTo] of renames) skipped.push({ path, renamedTo });
   for (const path of missing) if (!renames.has(path)) skipped.push({ path });
   return skipped;
