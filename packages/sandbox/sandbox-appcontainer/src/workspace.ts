@@ -17,6 +17,7 @@ type Tree = {
 };
 type Writeback = {
   changes: Change[];
+  skipped: SkippedPath[];
   missing: Set<string>;
   renames: Map<string, string>;
 };
@@ -92,13 +93,17 @@ async function scan(tree: Tree, budget: Budget, copies: Map<string, string>, wri
     const entries = new Set<string>();
     for await (const item of await opendir(join(from, parent))) {
       if (writeback && !parent && item.name === ".git") continue; // checked separately
-      budget.entry(depth);
       checkName(item.name);
       const folded = item.name.normalize("NFC").toLowerCase();
       if (entries.has(folded)) throw new Error("AppContainer snapshot path collision.");
       entries.add(folded);
       const name = join(parent, item.name);
-      if (folded === ".git" || generated.has(folded) || denied(tree, name)) {
+      const path = join(basename(tree.root), name);
+      if (generated.has(folded)) {
+        writeback?.skipped.push({ path, reason: "generated" });
+        continue;
+      }
+      if (folded === ".git" || denied(tree, name)) {
         if (writeback) throw new Error("AppContainer write to a denied path.");
         continue;
       }
@@ -108,10 +113,10 @@ async function scan(tree: Tree, budget: Budget, copies: Map<string, string>, wri
       // Never read these bytes or overwrite a link. A newly staged file with that name
       // will fail checkTarget because it already exists in the original tree.
       if (!writeback && item.isFile() && (await lstat(file)).nlink !== 1) continue;
+      budget.entry(depth);
       const info = await inspect(file);
       // Match by copy identity, never content. An independent new file can have the
       // same bytes as a deleted file. Both trees share the bounded snapshot index.
-      const path = join(basename(tree.root), name);
       const previous = writeback && copies.get(key(info));
       const moved = previous !== undefined && previous !== path;
       writeback?.missing.delete(path);
@@ -185,8 +190,8 @@ async function target(change: Change, create: boolean) {
 
 async function synchronize(trees: Tree[], copies: Map<string, string>): Promise<SkippedPath[]> {
   const budget = new Budget();
-  const writeback: Writeback = { changes: [], missing: new Set(copies.values()), renames: new Map() };
-  const { changes, missing, renames } = writeback;
+  const writeback: Writeback = { changes: [], skipped: [], missing: new Set(copies.values()), renames: new Map() };
+  const { changes, missing, renames, skipped } = writeback;
   for (const tree of trees) {
     await directory(tree.root, tree.identity);
     await tree.checkGit();
@@ -194,7 +199,6 @@ async function synchronize(trees: Tree[], copies: Map<string, string>): Promise<
   }
   for (const change of changes) await checkTarget(await target(change, false), change.original);
   for (const change of changes) await writeChecked(await target(change, true), change.bytes, change.original);
-  const skipped: SkippedPath[] = [];
   for (const [path, renamedTo] of renames) skipped.push({ path, renamedTo });
   for (const path of missing) if (!renames.has(path)) skipped.push({ path });
   return skipped;

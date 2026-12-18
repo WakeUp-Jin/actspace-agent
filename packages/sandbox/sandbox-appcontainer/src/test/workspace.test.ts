@@ -3,7 +3,8 @@ import { link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { SandboxPolicy } from "@actspace/sandbox/types";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { Budget } from "../workspace-files.js";
 import { prepareWorkspace } from "../workspace.js";
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -252,8 +253,20 @@ it("keeps installed dependencies and output trees out of the snapshot and writeb
   const view = await prepare();
   expect(existsSync(join(view.cwd, "node_modules"))).toBe(false);
   expect(existsSync(join(view.cwd, "dist"))).toBe(false);
-  await mkdir(join(view.cwd, "node_modules"));
-  await expect(view.commit()).rejects.toThrow(/denied/);
+  for (const name of ["node_modules", "DIST", "coverage"]) {
+    await mkdir(join(view.cwd, name));
+    await writeFile(join(view.cwd, name, "ignored"), "generated");
+  }
+  await writeFile(join(view.cwd, "notes"), "updated");
+  await writeFile(join(view.cwd, "new"), "added");
+  const skipped = await view.commit();
+  expect(skipped).toHaveLength(3);
+  for (const name of ["node_modules", "DIST", "coverage"]) {
+    expect(skipped).toContainEqual({ path: join("workspace", "项目", name), reason: "generated" });
+    expect(existsSync(join(cwd, name, "ignored"))).toBe(false);
+  }
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("updated");
+  expect(await readFile(join(cwd, "new"), "utf8")).toBe("added");
 });
 
 it("refuses to write through a parent replaced while the child was running", async () => {
@@ -288,7 +301,30 @@ it("bounds the initial snapshot and writeback before allocating large buffers", 
   const { cwd, prepare } = await fixture();
   const view = await prepare();
   await truncate(join(view.cwd, "notes"), 16 * 1024 * 1024 + 1);
-  await expect(view.commit()).rejects.toThrow(/size exceeded/);
+  await expect(view.commit()).rejects.toThrow(/file size in bytes exceeded.*16777217.*16777216.*sandbox_permissions/);
   await truncate(join(cwd, "notes"), 16 * 1024 * 1024 + 1);
-  await expect(prepare()).rejects.toThrow(/size exceeded/);
+  await expect(prepare()).rejects.toThrow(/file size in bytes exceeded.*16777217.*16777216.*sandbox_permissions/);
+});
+
+it("counts only included entries on both passes", async () => {
+  const { cwd, prepare } = await fixture();
+  await mkdir(join(cwd, "coverage"));
+  await link(join(cwd, "notes"), join(cwd, "linked"));
+  const entries = vi.spyOn(Budget.prototype, "entry");
+  try {
+    const view = await prepare();
+    expect(entries).toHaveBeenCalledTimes(2); // 项目 and script.ps1
+    await mkdir(join(view.cwd, "dist"));
+    await view.commit();
+    expect(entries).toHaveBeenCalledTimes(4);
+  } finally { entries.mockRestore(); }
+});
+
+it("reports the actual snapshot usage, limit and escalation option", () => {
+  const budget = new Budget();
+  for (let i = 0; i < 8192; i++) budget.entry(48);
+  expect(() => budget.entry(1)).toThrow(/entry count.*8193.*8192.*sandbox_permissions/);
+  expect(() => new Budget().entry(49)).toThrow(/depth.*49.*48.*sandbox_permissions/);
+  for (let i = 0; i < 8; i++) budget.file(16n * 1024n * 1024n);
+  expect(() => budget.file(1n)).toThrow(/total size in bytes.*134217729.*134217728.*sandbox_permissions/);
 });

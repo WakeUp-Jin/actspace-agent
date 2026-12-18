@@ -185,7 +185,7 @@ it.each([
 });
 
 it("lists skipped paths and rename pairs with bounded output", async () => {
-  const skipped = [{ path: "workspace/a", renamedTo: "workspace/b" }, ...Array.from({ length: 30 }, (_, i) => ({ path: "workspace/removed-" + i }))];
+  const skipped = [{ path: "workspace/a", renamedTo: "workspace/b" }, { path: "workspace/dist", reason: "generated" as const }, ...Array.from({ length: 30 }, (_, i) => ({ path: "workspace/removed-" + i }))];
   const { invoke, executor } = await setup({
     outcome: { status: "exited", exitCode: 0, signal: null },
     facts: { isolation: "sandboxed", cleanup: "ok", writeback: { status: "committed", skipped } },
@@ -193,7 +193,7 @@ it("lists skipped paths and rename pairs with bounded output", async () => {
   try {
     const result = await invoke();
     expect(result.status).toBe("completed");
-    expect(result.summary).toMatch(/still exist.*workspace\/a → workspace\/b.*workspace\/removed-0.*more/);
+    expect(result.summary).toMatch(/still exist.*workspace\/a → workspace\/b.*workspace\/dist \(generated\).*workspace\/removed-0.*22 more/);
     expect(result.summary).not.toContain("removed-29");
     expect(result.modelOutput).toEqual([{ type: "text", text: result.summary }]);
   } finally { await executor.dispose(); }

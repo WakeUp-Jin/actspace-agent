@@ -5,14 +5,22 @@ import * as path from "node:path";
 import { isLexicallyInside } from "@actspace/shared";
 
 const MAX_FILE = 16 * 1024 * 1024;
+const MAX_TOTAL = 128 * 1024 * 1024;
+function exceeded(limit: string, actual: number | bigint, maximum: number): never {
+  throw new Error(`AppContainer snapshot ${limit} exceeded (actual ${actual}, maximum ${maximum}). Request execution outside the sandbox with sandbox_permissions="require_escalated" and justification.`);
+}
+
 export class Budget {
   private entries = 0;
-  private remaining = 128 * 1024 * 1024;
+  private total = 0;
   entry(depth: number) {
-    if (++this.entries > 8_192 || depth > 48) throw new Error("AppContainer snapshot entry count or depth exceeded.");
+    if (++this.entries > 8_192) exceeded("entry count", this.entries, 8_192);
+    if (depth > 48) exceeded("depth", depth, 48);
   }
   file(size: bigint) {
-    if (size > BigInt(MAX_FILE) || (this.remaining -= Number(size)) < 0) throw new Error("AppContainer snapshot file or total size exceeded.");
+    if (size > BigInt(MAX_FILE)) exceeded("file size in bytes", size, MAX_FILE);
+    this.total += Number(size);
+    if (this.total > MAX_TOTAL) exceeded("total size in bytes", this.total, MAX_TOTAL);
   }
 }
 

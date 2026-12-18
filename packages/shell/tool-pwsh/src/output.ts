@@ -68,9 +68,10 @@ function writebackNotice(writeback: SandboxResult["facts"]["writeback"]) {
   const { skipped } = writeback;
   if (!skipped.length) return "";
   const short = (path: string) => path.length <= 160 ? path : path.slice(0, 78) + "…" + path.slice(-80);
-  const paths = skipped.slice(0, 10).map(({ path, renamedTo }) => renamedTo ? short(path) + " → " + short(renamedTo) : short(path));
+  const paths = skipped.slice(0, 10).map(({ path, renamedTo, reason }) =>
+    reason ? short(path) + " (" + reason + ")" : renamedTo ? short(path) + " → " + short(renamedTo) : short(path));
   const rest = skipped.length - paths.length;
-  return redactToolText(" Skipped deletions and renames. Original paths still exist in the workspace or scratch directory: "
+  return redactToolText(" Skipped during writeback (deleted or renamed originals still exist): "
     + paths.join(", ") + (rest ? " and " + rest + " more." : "."));
 }
 

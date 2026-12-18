@@ -97,7 +97,7 @@ export type SandboxPolicy = {
 
 export type BackendProbe = { readonly available: true; readonly version: string; readonly capabilities: CapabilityLevels } | { readonly available: false; readonly reason: string };
 /** Paths are relative to the staged roots, prefixed with workspace or scratch. */
-export type SkippedPath = { readonly path: string; readonly renamedTo?: string };
+export type SkippedPath = { readonly path: string; readonly renamedTo?: string; readonly reason?: "generated" };
 export type PreparedLaunch = {
   readonly spawn: HostProcessSpec;
   /** A staged backend writes its copy back only on a clean exit. */
