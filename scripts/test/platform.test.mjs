@@ -5,7 +5,7 @@ import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -39,7 +39,8 @@ async function assertExited(pid) {
 }
 
 async function fixture(t, { systemPath = false } = {}) {
-  const cwd = await mkdtemp(join(tmpdir(), "ActSpace 原生 "));
+  // Windows runners may expose TEMP via a short name. AppContainer requires canonical roots.
+  const cwd = await mkdtemp(join(await realpath(tmpdir()), "ActSpace 原生 "));
   t.after(() => rm(cwd, { recursive: true, force: true, maxRetries: 5 }));
   const home = join(cwd, "数据 目录");
   const env = { ...process.env, HOME: cwd, ACTSPACE_HOME: home, ACTSPACE_DESKTOP_DATA_DIR: join(cwd, "桌面") };

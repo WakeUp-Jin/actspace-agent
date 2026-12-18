@@ -30,6 +30,16 @@ it("serializes writers, rejects stale revisions and preserves fields on re-read"
   expect(reopened.current).toMatchObject({ skills: { disabled: ["x"] }, tools: { disabledTools: ["y"] } });
   expect(reopened.current.general).not.toHaveProperty("shortcuts");
 });
+it("rejects unknown namespace and reserved patch keys without advancing the revision", async () => {
+  const store = await ServiceSettings.open(await home(), owned);
+  try {
+    for (const update of [
+      { namespace: "__proto__", patch: { disabled: [] } },
+      { namespace: "skills", patch: { ["__proto__"]: {}, disabled: [] } },
+    ]) await expect(store.update({ ...update, expectedRevision: "0" } as never)).rejects.toThrow("Invalid service settings");
+    expect(store.revision).toBe("0");
+  } finally { await store.dispose(); }
+});
 it("persists independent plugin and search switches when the next patch changes another row", async () => {
   const store = await ServiceSettings.open(await home(), owned);
   for (const patch of [

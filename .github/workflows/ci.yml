@@ -324,7 +324,7 @@ jobs:
           ACTSPACE_TEST_DESKTOP: '1'
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a node --test scripts/test/platform.test.mjs
+            bash scripts/ci-linux-desktop.sh source node --test scripts/test/platform.test.mjs
           else
             node --test scripts/test/platform.test.mjs
           fi

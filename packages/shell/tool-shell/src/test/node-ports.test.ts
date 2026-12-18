@@ -79,7 +79,9 @@ describe("shell-tools ports", () => {
     const other = join(dataRoot, "harness", "worktrees", "b");
     await mkdir(other, { recursive: true });
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
-    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=test@actspace.local", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "initial"]);
+    await writeFile(join(repo, "tracked"), "initial");
+    execFileSync("git", ["-C", repo, "add", "tracked"]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=test@actspace.local", "-c", "commit.gpgsign=false", "commit", "-m", "initial"]);
     const writableRoots = new HostWritableRoots();
     writableRoots.add(worktree, { sessionId: "a", pluginRepo: repo });
     writableRoots.add(other, { sessionId: "b", pluginRepo: repo });
@@ -90,7 +92,9 @@ describe("shell-tools ports", () => {
     const denied = { failure: { code: "WORKSPACE_BOUNDARY_DENIED" } };
     try {
       expect(await run(repo, `git worktree add -b edit/a '${worktree}' main`)).toMatchObject({ status: "completed" });
-      expect(await run(worktree)).toMatchObject({ status: "completed" });
+      const status = await run(worktree);
+      expect(status.status, status.summary).toBe("completed");
+      expect(await readFile(join(worktree, "tracked"), "utf8")).toBe("initial");
       expect(await run(other)).toMatchObject(denied);
       expect(await run(worktree, "pwd", "b")).toMatchObject(denied);
       expect(await run(repo, "pwd", "c")).toMatchObject(denied);

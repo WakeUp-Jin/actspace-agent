@@ -8,7 +8,7 @@ import type { ProcessHostGrant } from "@actspace/tool-runtime";
 export function createShellScratch(tmpRoot: string) {
   const path = join(tmpRoot, "bash", randomUUID());
   mkdirSync(path, { recursive: true, mode: 0o700 });
-  const root = realpathSync(path);
+  const root = realpathSync.native(path);
   const owners = new Map<string, string>();
   const owner = (id: string) => owners.get(id) ?? id;
   const value: NonNullable<ProcessHostGrant["scratch"]> = {

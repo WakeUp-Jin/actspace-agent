@@ -347,7 +347,11 @@ export class ServiceSettings {
             Object.assign(settings.tools.searchProviders, searchProviders);
           }
           Object.assign(settings.tools, fields);
-        } else Object.assign(settings[input.namespace], input.patch);
+        } else if (input.namespace === "general") settings.general = { ...settings.general, ...input.patch };
+        else if (input.namespace === "media") settings.media = { ...settings.media, ...input.patch };
+        else if (input.namespace === "skills") settings.skills = { ...settings.skills, ...input.patch };
+        else if (input.namespace === "subagents") settings.subagents = { ...settings.subagents, ...input.patch };
+        else invalid();
       });
       return { ok: true, snapshot };
     } catch (error) {

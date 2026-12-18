@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,7 +64,7 @@ export async function verifyWindowsSandbox(app, dist) {
 async function verify(dist, version, sha) {
   const target = (process.platform === "win32" ? "windows" : process.platform) + "-" + process.arch;
   const { path, manifest, checksums } = await validateFiles(dist, target, version, sha);
-  const unpacked = await mkdtemp(join(tmpdir(), "actspace-"));
+  const unpacked = await mkdtemp(join(await realpath(tmpdir()), "actspace-"));
   try {
     const tar = process.platform === "win32" ? join(process.env.SystemRoot, "System32/tar.exe") : "tar";
     execFileSync(tar, ["-xf", join(dist, manifest.artifact), "-C", unpacked], { stdio: "inherit" });

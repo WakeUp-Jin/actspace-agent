@@ -103,13 +103,16 @@ async function startDefaultLoop() {
   return { directory, sessions, runtime, agentRegistry, controls, sandboxStatus, deepSearchFetch, documentFetch, entered, dispose };
 }
 
+// These cases publish the full set of artifacts on disk alongside other CI workers.
+const artifactTimeout = 60_000;
+
 describe("default Harness", () => {
   let loop: Awaited<ReturnType<typeof startDefaultLoop>>;
   // 首次发布并挂载内核和工具插件单独计时。用例内还会真正执行两次原地更新。
   beforeAll(async () => {
     loop = await startDefaultLoop();
     return loop.dispose;
-  }, 20_000);
+  }, artifactTimeout);
 
   it("executes the default Loop from its fixed closure with Harness-owned policies", async ({ onTestFinished }) => {
     const { directory, sessions, runtime, agentRegistry, controls, sandboxStatus, deepSearchFetch, documentFetch, entered } = loop;
@@ -272,7 +275,7 @@ describe("default Harness", () => {
       expect(child).toMatchObject({ ok: true, text: expect.stringContaining("alternative child") });
       expect(oldParent.revision).toBe(2);
     } finally { await oldParent.release(); }
-  }, 20_000);
+  }, artifactTimeout);
 });
 
 it("derives the main Agent form from the catalog entries that declare tools", () => {
@@ -359,7 +362,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
     expect(checkHarnessCompatibility(patched, [...request.artifacts.values(), alternative], host)).toEqual([]);
     expect(patched.digest).not.toBe(request.composition.digest);
   } finally { await rm(artifactRoot, { recursive: true, force: true }); }
-}, process.platform === "win32" ? 20_000 : undefined);
+}, artifactTimeout);
 
 it("keeps kernel service implementations out of the tool plugin artifacts", async () => {
   // 每个工具插件单独打包。插件按服务定义取内核的服务，定义所在的包如果让打包器保留了整个模块，
@@ -415,4 +418,4 @@ it("puts the Host's plugin settings over each manifest's config defaults", async
     expect(config("subagent-claude-code")).toEqual({});
     expect(config("shell-tools")).toEqual({});
   } finally { await rm(artifactRoot, { recursive: true, force: true }); }
-});
+}, artifactTimeout);

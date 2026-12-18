@@ -342,7 +342,8 @@ export function commandEnvironment(sessionScratch: string, python: BashPythonRun
 
 /** The scratch directory exists from the start so its canonical path can be registered as Host-writable. */
 function canonicalScratchRoot(path: string): string {
-  try { mkdirSync(path, { recursive: true, mode: 0o700 }); return realpathSync(path); } catch { return path; }
+  // Match fs.promises.realpath in the sandbox, including Windows 8.3 aliases.
+  try { mkdirSync(path, { recursive: true, mode: 0o700 }); return realpathSync.native(path); } catch { return path; }
 }
 
 /** The admitted process resource is what the user approved; direct callers without one only get an explicit request. */

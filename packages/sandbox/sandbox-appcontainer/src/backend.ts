@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, open } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { CapabilityLevels, SandboxBackend, SandboxHostPort } from "@actspace/sandbox/types";
 import { interpreter, stageRuntime } from "./powershell.js";
@@ -13,12 +13,20 @@ const capabilities: CapabilityLevels = Object.freeze({
   "process.inherit": "full", "process.resource-limits": "unsupported",
 });
 
+async function readResource(path: string) {
+  const file = await open(path, "r");
+  try {
+    const opened = await file.stat({ bigint: true });
+    const entry = await lstat(path, { bigint: true });
+    if (!entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino) throw new Error("Invalid AppContainer resource.");
+    return await file.readFile();
+  } finally { await file.close(); }
+}
+
 async function verify(command: string) {
-  const hashFile = command + ".sha256";
-  if (!isAbsolute(command) || basename(command) !== "appcontainer.exe" ||
-      !(await lstat(command)).isFile() || !(await lstat(hashFile)).isFile()) throw new Error("Invalid AppContainer resource.");
-  const digest = createHash("sha256").update(await readFile(command)).digest("hex");
-  if (digest !== (await readFile(hashFile, "ascii")).trim()) throw new Error("AppContainer checksum mismatch.");
+  if (!isAbsolute(command) || basename(command) !== "appcontainer.exe") throw new Error("Invalid AppContainer resource.");
+  const digest = createHash("sha256").update(await readResource(command)).digest("hex");
+  if (digest !== (await readResource(command + ".sha256")).toString("ascii").trim()) throw new Error("AppContainer checksum mismatch.");
   return digest;
 }
 

@@ -29,7 +29,8 @@ if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $user -or
 export async function windowsAdminDirectory(path: string, create: boolean): Promise<void> {
   const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   await promisify(execFile)(powershell, ["-NoProfile", "-NonInteractive", "-Command", checkDirectory], {
-    windowsHide: true, timeout: 10_000,
+    // A cold Windows PowerShell launch on the hosted runner can exceed ten seconds.
+    windowsHide: true, timeout: 30_000,
     env: { ...process.env, ACTSPACE_ADMIN_DIR: path, ACTSPACE_ADMIN_CREATE: create ? "1" : "0" },
   });
 }
