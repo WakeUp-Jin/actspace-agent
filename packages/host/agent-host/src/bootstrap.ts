@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { ServiceSettings, modelConfig, checkSecrets } from "@actspace/settings";
+import { startCatalogSync } from "./catalog-sync.js";
 import { acceptModelChange } from "./model-command.js";
 import { createControl, ExternalListener } from "./control.js";
 import { hostname } from "node:os";
@@ -39,6 +40,7 @@ export interface HostRuntimeInput {
 }
 
 export interface LaunchOptions {
+  mock?: boolean;
   programVersion?: string;
   registerRecovery?(registry: HostMethodRegistry, settings: ServiceSettings): Promise<() => void>;
   launch?: import("./config.js").ServiceLaunch;
@@ -147,6 +149,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
     primary.own(() => business.close());
     const { own } = business;
     try {
+      if (desktop && !options.mock) own(await startCatalogSync(settings, options.log));
       const artifacts = new NodeArtifactStore(config.dataRoot);
       own(() => artifacts.dispose());
       const uploads = new HostUploads(join(config.dataRoot, "host-uploads"));

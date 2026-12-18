@@ -1,19 +1,19 @@
-import { isRelayTemplate, templateForConnection, type ModelConnectionPort, type ResolvedModelConnection, type ModelPricingBinding } from "@actspace/shared";
+import { isRelayTemplate, templateForConnection, type ModelConnectionPort, type ResolvedModelConnection, type ModelCatalogSnapshot, type ModelPricingBinding } from "@actspace/shared";
 import type { ServiceSettingsV4 } from "@actspace/shared/host-protocol";
 import type { ServiceSettings } from "@actspace/settings";
 import { effectiveModelDefinitions } from "@actspace/llm-service";
 import type { PiAiModelFacts } from "@actspace/llm-pi-ai";
 
-export type ModelSettings = Pick<ServiceSettings, "current" | "read" | "prepareModels">;
+export type ModelSettings = Pick<ServiceSettings, "current" | "read" | "prepareModels" | "modelCatalog">;
 /** Effective model facts (user override > provider facts > catalog) for one published model. Unknown stays null / undefined. */
 export type HostModelFacts = {
   readonly modelFacts: PiAiModelFacts;
   readonly pricing: ModelPricingBinding;
 };
-export function connectionTable({ models }: ServiceSettingsV4, read: (id: string) => string | undefined) {
+export function connectionTable({ models }: ServiceSettingsV4, read: (id: string) => string | undefined, catalog?: ModelCatalogSnapshot) {
   const byKey = new Map<string, ResolvedModelConnection>();
   const facts = new Map<ResolvedModelConnection, HostModelFacts>();
-  for (const def of Object.values(effectiveModelDefinitions(models))) {
+  for (const def of Object.values(effectiveModelDefinitions(models, catalog))) {
     if (!def) continue;
     const installed = models.installed[def.key];
     if (!installed?.enabled || !installed.connectionId) continue;
@@ -56,7 +56,7 @@ export function connectionTable({ models }: ServiceSettingsV4, read: (id: string
   };
 }
 export function createHostModelConnectionPort(store: ModelSettings): ModelConnectionPort {
-  const current = () => connectionTable(store.current, id => store.read("connection", id));
+  const current = () => connectionTable(store.current, id => store.read("connection", id), store.modelCatalog);
   return Object.freeze({ resolveDefaultModel: async () => current().main,
     resolveModel: async (model: string | undefined) => model ? current().resolve(model) : undefined });
 }

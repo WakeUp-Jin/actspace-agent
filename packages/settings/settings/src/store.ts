@@ -1,3 +1,5 @@
+import type { ModelCatalogSnapshot } from "@actspace/shared";
+import { BUILTIN_MODEL_CATALOG } from "@actspace/shared/model-catalog-data";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -104,7 +106,7 @@ export function validateEndpoint(value: string) {
   if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" &&
     !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)))) throw new HostRequestError("Provider requires HTTPS or loopback");
 }
-type Prepare = (settings: ServiceSettingsV4, read: (id: string) => string | undefined) => () => void;
+type Prepare = (settings: ServiceSettingsV4, read: (id: string) => string | undefined, catalog: ModelCatalogSnapshot) => () => void;
 
 type DomainWrite = {
   onEvolution?: () => Promise<void>;
@@ -186,6 +188,18 @@ export class ServiceSettings {
   // perf-allow: 主动读取或保存设置时复制公开字段，隔离调用方的修改，不含会话数据。
   snapshot(): ServiceSettingsSnapshot { return { version: 4, revision: this.revision, settings: structuredClone(this.#state.settings) }; }
   subscribe(listener: (event: ServiceSettingsChanged) => void) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
+  #catalog = BUILTIN_MODEL_CATALOG;
+  get modelCatalog() { return this.#catalog; }
+  /** Serialize with settings writes so an older prepared router cannot overwrite a refresh. */
+  publishModelCatalog(catalog: ModelCatalogSnapshot) {
+    return this.#enqueue(async () => {
+      if (catalog.contentHash === this.#catalog.contentHash) return;
+      const switches = [...this.#prepare].map(prepare => prepare(this.current, id => this.read("connection", id), catalog));
+      this.#catalog = catalog;
+      for (const activate of switches) activate();
+      this.#notify(["models"]);
+    });
+  }
   prepareModels(prepare: Prepare) { this.#prepare.add(prepare); return () => this.#prepare.delete(prepare); }
   read(purpose: SecretPurpose, name: string) {
     const id = purpose + ":" + name;
@@ -413,7 +427,7 @@ export class ServiceSettings {
     validate(draft.settings);
     if (draft.settings.general.agentInstructions.systemPromptPath !== join(this.root, "AGENTS.md")) invalid();
     const switches = changedNamespaces.includes("models") ? [...this.#prepare].map(prepare =>
-      prepare(draft.settings, id => Object.hasOwn(secrets, "connection:" + id) ? secrets["connection:" + id] ?? undefined : this.read("connection", id))) : [];
+      prepare(draft.settings, id => Object.hasOwn(secrets, "connection:" + id) ? secrets["connection:" + id] ?? undefined : this.read("connection", id), this.#catalog)) : [];
     const retire = await this.#secrets.stage(secrets, draft.refs);
     await this.assertOwned();
     const durable = await replaceJson(this.path, draft);

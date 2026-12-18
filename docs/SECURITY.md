@@ -13,7 +13,7 @@
 - **本地凭据文件**：Desktop 设置页录入的 LLM、搜索和图片服务 Key 以明文写入 `<主目录>/secrets.json` v2（默认 `~/.actspace/secrets.json`，命令行和桌面端读同一份）；文件在创建、原子替换和启动读取时都收紧为 `0600`。`0600` 表示仅文件所有者可读写，避免 `0644` 允许同机其他用户读取，但它不是加密：当前 macOS 账号下的进程、备份或同步工具仍可能读取该文件。`pnpm dev` 默认用单独的开发主目录 `~/.actspace-dev/`，第一次从正式主目录复制 `settings.json`、`secrets.json`、`workspaces.json`，之后不再同步；想让开发版用真实数据要自己设置 `ACTSPACE_HOME`（见[目录布局设计](design-docs/core-directory-layout.md)第 9 节）。凭据不放系统密钥串，是为了命令行和开发版也读得到，改用钥匙串需要单独设计。工具沙箱和评估沙箱的拒读名单包含 `secrets.json` 的真实路径，沙箱里的命令读不到它；沙箱关闭时文件权限挡不住 Agent 自己运行的命令，这是已知限制。
 - **主进程边界**：`secrets.json` 只由 Electron main 读取；renderer、typed preload、settings view、session、Trace 和普通日志只接收 `hasApiKey`、连接状态或脱敏错误码，不接收文件正文或明文 Key。凭据不提交到仓库，也不得复制到 `settings.json`。
 - **OpenRouter key 边界**：OpenRouter 调用 Key 与 Management Key 在 `secrets.json` 中使用独立字段；renderer 只读取是否已配置、连接状态和脱敏诊断，不读取明文。
-- **模型目录边界**：OpenRouter 目录由 main 进程使用对应 provider 连接读取，不携带用户凭据。外部目录响应仍按不可信数据处理，只归一化白名单字段并限制响应和字符串大小。
+- **模型目录边界**：桌面本机 Host 定时从 models.dev 和 OpenRouter 的固定 HTTPS 地址读取公共目录，拒绝重定向，不携带连接凭据或本机模型列表。用户主动探测连接时，Host 单独使用该连接的凭据。外部目录响应仍按不可信数据处理，只归一化白名单字段并限制响应和字符串大小。
 - **服务商级代理目标边界**：代理配置归属于单个 LLM 服务商，只注入该服务商的 HTTP client，不写入全局 `HTTP_PROXY` / `HTTPS_PROXY`，也不影响工具、更新器或其他服务商。首版只接受 `http://` / `https://` 代理地址，不在代理 URL 中保存用户名和密码。
 - **搜索 provider key 边界**：`ZHIPU_API_KEY` / `TAVILY_API_KEY` / `TINYFISH_API_KEY` / `EXA_API_KEY` 是 `web_search` 工具的外部搜索 API 密钥，边界与 LLM key 相同——经设置页写入 main-only `secrets.json`，只在 main Host / Runtime 运行时读取，不进入 renderer 明文状态。
 - **图片生成 key 边界**：`IMAGE_GENERATION_API_KEY` 经设置页写入 main-only `secrets.json`，并以内存配置注入 `generate_image` executor；renderer 只接收 `hasApiKey`、Base URL、模型名和本地产物引用。上游 Base64、Authorization header、签名 URL 与原始错误正文不得进入 session、renderer 或日志。

@@ -178,13 +178,29 @@ async function connect(port: number) {
   return { call, hello, ws };
 }
 const localToken = "a".repeat(48);
+it("starts catalog sync on desktop and releases outstanding downloads on stop", async () => {
+  const cfg = await config(), { r } = runtime();
+  const signals: AbortSignal[] = [];
+  const download = vi.spyOn(globalThis, "fetch").mockImplementation((_, options) => new Promise((_, reject) => {
+    const signal = options!.signal!;
+    signals.push(signal);
+    signal.addEventListener("abort", () => reject(signal.reason));
+  }));
+  const host = await bootstrapHost(cfg, { launch: "desktop", localToken, log() {}, bootRuntime: async () => r });
+  try {
+    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(2));
+    expect(signals.every(signal => !signal.aborted)).toBe(true);
+  } finally { await host.stop(); }
+  expect(signals.every(signal => signal.aborted)).toBe(true);
+});
+
 it("keeps a recovery-only gateway after unloading business resources, supports disabling, rollback and restart", async () => {
   const cfg = await config(), { r } = runtime();
   const good = await bootstrapHost(cfg, { log() {}, bootRuntime: async () => r });
   await good.stop();
   const stopped = vi.fn();
   const log = vi.fn();
-  const host = await bootstrapHost(cfg, { launch: "desktop", localToken, log, onStopped: stopped, programVersion: "fixture-server-73",
+  const host = await bootstrapHost(cfg, { launch: "desktop", mock: true, localToken, log, onStopped: stopped, programVersion: "fixture-server-73",
     plugins: store => [{ id: "fixture", scope: "global", directory: "test", loaded: false, enabled: store.current.tools.plugins?.fixture !== false,
       title: "fixture", description: "test", canDisable: true }],
     bootRuntime: async () => { throw Object.assign(new Error("sensitive"), { pluginId: "fixture" }); } });
@@ -271,7 +287,7 @@ it("allows authenticated direct control but rejects forwarding that same authori
 });
 it("shares one identity across listeners and keeps the startup credential out of devices", async () => {
   const cfg = await config(), { r } = runtime();
-  const host = await bootstrapHost(cfg, { launch: "desktop", localToken, log() {}, bootRuntime: async () => r });
+  const host = await bootstrapHost(cfg, { launch: "desktop", mock: true, localToken, log() {}, bootRuntime: async () => r });
   const { call, ws } = await connect(host.port);
   try {
     await expect(call("auth.pair", { code: "invalid", name: "x" })).rejects.toMatchObject({ kind: "FORBIDDEN" });
@@ -314,7 +330,7 @@ it("shares one identity across listeners and keeps the startup credential out of
 });
 it("unwinds exactly once if the parent disappears during boot", async () => {
   const cfg = await config(), { r } = runtime(), abort = new AbortController();
-  await expect(bootstrapHost(cfg, { log() {}, signal: abort.signal, launch: "desktop", localToken,
+  await expect(bootstrapHost(cfg, { log() {}, signal: abort.signal, launch: "desktop", mock: true, localToken,
     bootRuntime: async () => { abort.abort(); return r; } })).rejects.toMatchObject({ name: "AbortError" });
   expect(r.shutdown).toHaveBeenCalledTimes(1);
   const lock = new HostAdmin(cfg.dataRoot, async () => null);

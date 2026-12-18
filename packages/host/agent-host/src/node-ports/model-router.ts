@@ -22,7 +22,7 @@ function prepareTable(input: Parameters<typeof connectionTable>, options: Option
     }
     adapters.set(entry, adapter);
   }
-  return { table, adapters };
+  return { table, adapters, catalog: input[2] };
 }
 
 /** All three routes switch in one synchronous commit. Prepared attempts retain their original binding. */
@@ -32,19 +32,19 @@ export class HostModelRouter implements LlmAdapter {
   #active: ReturnType<typeof prepareTable>;
   readonly #unsubscribe: () => void;
   constructor(store: ModelSettings, options: Options) {
-    this.#active = prepareTable([store.current, id => store.read("connection", id)], options, this.#pool);
-    this.#unsubscribe = store.prepareModels((settings, read) => {
-      const next = prepareTable([settings, read], options, this.#pool);
+    this.#active = prepareTable([store.current, id => store.read("connection", id), store.modelCatalog], options, this.#pool);
+    this.#unsubscribe = store.prepareModels((settings, read, catalog) => {
+      const next = prepareTable([settings, read, catalog], options, this.#pool);
       return () => { this.#active = next; };
     });
   }
   prepare(input: LlmAdapterPrepareInput): LlmPreparedAdapterCall {
-    const { table, adapters } = this.#active;
+    const { table, adapters, catalog } = this.#active;
     const entry = table.resolve(input.request.model, input.request.routeId);
     if (!entry) throw new Error(table.main ? "Model is not published by this Host" : "This Host has no model configured; add one with actspace-agent model add.");
     const { pricing, modelFacts } = table.factsOf(entry)!;
     const modelIdentity = Object.freeze({ providerId: pricing.providerId, connectionId: entry.provider, modelKey: pricing.modelKey });
-    const prepared = adapters.get(entry)!.prepare({ ...input, request: { ...input.request, model: entry.model, contextWindow: modelFacts.contextWindow } }, modelFacts, pricing);
+    const prepared = adapters.get(entry)!.prepare({ ...input, request: { ...input.request, model: entry.model, contextWindow: modelFacts.contextWindow } }, modelFacts, pricing, catalog);
     const bind = (call: LlmPreparedAdapterCall): LlmPreparedAdapterCall => ({
       request: Object.freeze({ ...call.request, modelIdentity }),
       dispatch: dispatch => call.dispatch({ ...dispatch, credential: { apiKey: entry.apiKey, baseUrl: entry.baseUrl } }),
@@ -67,10 +67,10 @@ export function createHostModelRoutes(store: ModelSettings, options: Options): L
 
 export function createHostModelsPort(store: ServiceSettings): ModelsHostPort {
   const view = new ModelSettingsView(store);
-  let cache: { revision: string; items: ReturnType<ModelsHostPort["listUsableModels"]> } | undefined;
+  let cache: { revision: string; catalog: ServiceSettings["modelCatalog"]; items: ReturnType<ModelsHostPort["listUsableModels"]> } | undefined;
   const listUsableModels = () => {
-    if (cache?.revision !== store.revision) {
-      cache = { revision: store.revision, items: Object.freeze(view.usable("chat").map(model => Object.freeze(usableModelSummary(model)))) };
+    if (cache?.revision !== store.revision || cache.catalog !== store.modelCatalog) {
+      cache = { revision: store.revision, catalog: store.modelCatalog, items: Object.freeze(view.usable("chat").map(model => Object.freeze(usableModelSummary(model)))) };
     }
     return cache.items;
   };

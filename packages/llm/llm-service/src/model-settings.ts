@@ -4,7 +4,7 @@ import { BUILTIN_MODEL_CATALOG } from "@actspace/shared/model-catalog-data";
 import { mergeModels, type ServiceSettings } from "@actspace/settings";
 
 /** Definitions with the four-layer effective values (user override > provider facts > catalog) applied. Shared by the settings view and the Host request path. */
-export function effectiveModelDefinitions(models: SettingsV4Models): SettingsV4Models["definitions"] {
+export function effectiveModelDefinitions(models: SettingsV4Models, catalog = BUILTIN_MODEL_CATALOG): SettingsV4Models["definitions"] {
   const definitions = { ...models.definitions };
   for (const def of Object.values(definitions)) {
     if (!def) continue;
@@ -12,7 +12,7 @@ export function effectiveModelDefinitions(models: SettingsV4Models): SettingsV4M
     const connection = id && models.connections[id];
     if (!connection) continue;
     const protocol = connection.protocol ?? def.api;
-    const effective = resolveEffectiveModel({ apiModel: def.apiModel, protocol, catalog: BUILTIN_MODEL_CATALOG,
+    const effective = resolveEffectiveModel({ apiModel: def.apiModel, protocol, catalog,
       catalogProvider: templateForConnection(connection).catalogProvider, providerFacts: providerFactsOf(def),
       overrides: models.overrides?.[def.key], multiplier: connection.defaultPricingMultiplier ?? 1 });
     definitions[def.key] = applyEffectiveToDefinition(def, effective, protocol);
@@ -23,8 +23,8 @@ export function effectiveModelDefinitions(models: SettingsV4Models): SettingsV4M
 export class ModelSettingsView {
   constructor(private readonly store: ServiceSettings, private readonly revision?: string) {}
   get models() { return this.store.current.models; }
-  catalog() { return BUILTIN_MODEL_CATALOG; }
-  getModelSnapshot() { return { definitions: effectiveModelDefinitions(this.models) }; }
+  catalog() { return this.store.modelCatalog; }
+  getModelSnapshot() { return { definitions: effectiveModelDefinitions(this.models, this.catalog()) }; }
   usable(purpose: ModelPurpose) {
     return Object.values(this.getModelSnapshot().definitions).flatMap(def => {
       if (!def) return [];

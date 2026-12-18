@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DesktopBridge } from "@actspace/shared/desktop-bridge";
 import { SettingsPage } from "../components/settings/SettingsPage";
@@ -12,6 +12,7 @@ import { setupBridge, type BridgeOverrides } from "./helpers/bridge";
  * 每个方法包一层 vi.fn 方便断言调用参数。
  */
 type Api = Required<DesktopBridge["modelConnections"]>;
+let bridge: ReturnType<typeof setupBridge>;
 let api: { [K in keyof Api]: ReturnType<typeof vi.fn<Api[K]>> };
 
 const RELAY = "custom:relay-1";
@@ -20,7 +21,7 @@ const relayKey = (apiModel: string) => `custom:connection/${encodeURIComponent(R
 beforeEach(() => {
   const mock = createModelConnectionsMock() as Api;
   api = Object.fromEntries(Object.entries(mock).map(([name, fn]) => [name, vi.fn(fn)])) as typeof api;
-  setupBridge(Object.fromEntries(Object.entries(api).map(([name, fn]) => [`modelConnections.${name}`, fn])) as BridgeOverrides);
+  bridge = setupBridge(Object.fromEntries(Object.entries(api).map(([name, fn]) => [`modelConnections.${name}`, fn])) as BridgeOverrides);
 });
 
 function renderModels() {
@@ -39,6 +40,24 @@ async function openConnection(name: RegExp) {
 }
 
 describe("设置 › 模型", () => {
+  it("refreshes an open detail page on catalog updates and ignores late reads", async () => {
+    await openConnection(/^Claude 中转/);
+    expect(screen.getByText("不在模型目录中")).toBeInTheDocument();
+    const stale = await api.list();
+    const fresh = structuredClone(stale);
+    const models = fresh.connections.find(row => row.connectionId === RELAY)!.models;
+    const updated = models.find(row => row.apiModel === "qwen3-coder-plus")!;
+    updated.effective = { ...models[0].effective, label: "New catalog model" };
+    let release!: (view: typeof stale) => void;
+    api.list.mockImplementationOnce(() => new Promise(resolve => { release = resolve; })).mockResolvedValueOnce(fresh);
+    const refresh = () => bridge.emit("settingsChanged", { revision: "unchanged", changedNamespaces: ["models"] });
+    act(refresh);
+    act(refresh);
+    expect(await screen.findByText("New catalog model")).toBeInTheDocument();
+    await act(async () => release(stale));
+    expect(screen.queryByText("不在模型目录中")).toBeNull();
+  });
+
   it("lists OpenCode Go under 聚合平台, described by its site", async () => {
     await renderModels();
     await userEvent.click(screen.getByRole("button", { name: /添加连接/ }));
