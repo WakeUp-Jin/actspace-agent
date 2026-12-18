@@ -163,7 +163,7 @@ describe("shell-tools ports", () => {
         for (const policy of recording.policies) {
           const outputRoot = policy.scratchDir;
           expect(outputRoot.startsWith(await realpath(tmpRoot))).toBe(true);
-          expect(policy).toMatchObject({ purpose: "tool", isolation: "sandboxed", cwd: await realpath(root), env: { TMPDIR: outputRoot } });
+          expect(policy).toMatchObject({ purpose: "tool", isolation: "sandboxed", network: { mode: "unrestricted" }, cwd: await realpath(root), env: { TMPDIR: outputRoot } });
           expect(policy.filesystem.readWrite).toEqual(expect.arrayContaining([await realpath(root), outputRoot, await realpath(tmpdir())]));
           const gitPaths = [join(await realpath(root), ".git", "hooks"), join(await realpath(root), ".git", "config")];
           if (process.platform === "linux") {

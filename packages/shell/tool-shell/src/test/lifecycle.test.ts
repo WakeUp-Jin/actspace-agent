@@ -3,11 +3,12 @@ import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CordisContextClass } from "@actspace/cordis-adapter";
+import { sandboxTemplate } from "@actspace/sandbox";
 import type { SandboxService } from "@actspace/sandbox/types";
 import { HostWritableRoots, materializeToolArguments, PROCESS_HOST_PORT_ID, ToolRuntime, type ProcessHostGrant } from "@actspace/tool-runtime";
 import { describe, expect, it, vi } from "vitest";
 import { manifest } from "../manifest.js";
-import { apply, registerTools, TOOL_DEFINITIONS, type ShellToolsService } from "../plugin.js";
+import { apply, bashDefinitions, registerTools, TOOL_DEFINITIONS, type ShellToolsService } from "../plugin.js";
 
 /** Only `status` matters for permissions; running is covered in node-ports.test.ts. */
 function sandboxWithStatus(available: boolean): SandboxService {
@@ -21,11 +22,32 @@ function sandboxWithStatus(available: boolean): SandboxService {
 }
 
 describe("shell-tools lifecycle", () => {
-  it("describes Bash isolation as conditional on the execution host", () => {
-    const description = TOOL_DEFINITIONS.find(item => item.localName === "bash")!.definition.description;
-    expect(description).not.toContain("Git Bash");
-    expect(description).toContain("outside the sandbox");
-    expect(description).not.toContain("the network is open");
+  it.each(["darwin", "linux"] as const)("describes the %s tool sandbox policy", platform => {
+    const template = sandboxTemplate("tool", { platform, homeDir: "/home/test" })!;
+    const [{ definition }] = bashDefinitions(platform, { available: true, isolation: "sandboxed", reasons: [], backend: { id: "nono", version: "1" } });
+    expect(template.network.mode).toBe("unrestricted");
+    expect(definition.description).toContain("the network is open");
+    expect(definition.description).toContain("full-access");
+    expect(definition.description).not.toContain("Git Bash");
+    if (platform === "darwin") {
+      expect(template.denyRead).toContain(join("/home/test", "Library/Keychains"));
+      expect(definition.description).toContain("keychain");
+      expect(definition.description).toContain("git push over HTTPS");
+      expect(definition.description).toContain("gh");
+    } else {
+      expect(template.denyRead).toContain(join("/home/test", ".local/share/keyrings"));
+      expect(definition.description).toContain("keyring");
+      expect(JSON.stringify(definition)).not.toContain("keychain");
+    }
+  });
+  it("distinguishes Seatbelt, unavailable and inherited isolation", () => {
+    const describeHost = (status: Awaited<ReturnType<SandboxService["status"]>>) => bashDefinitions("darwin", status)[0].definition.description;
+    expect(describeHost({ available: true, isolation: "sandboxed", backend: { id: "seatbelt", version: "1" }, reasons: [] }))
+      .toMatch(/the network is open.*keychain files.*git push over HTTPS.*gh/);
+    expect(describeHost({ available: false, isolation: "sandboxed", reasons: [] })).toMatch(/one-time approval.*host/i);
+    const inherited = describeHost({ available: true, isolation: "inherited", reasons: [] });
+    expect(inherited).toContain("outer sandbox");
+    expect(inherited).not.toContain("the network is open");
   });
   it("applies workspace command rules and approval to registered plugin roots only", async () => {
     const dir = await realpath(await mkdtemp(join(tmpdir(), "bash-edits-")));
@@ -255,6 +277,8 @@ describe("shell-tools lifecycle", () => {
           continue;
         }
         expect(runtime.registry.listDefinitions().map(item => item.name)).toEqual(["bash"]);
+        expect(runtime.registry.listDefinitions()[0].description).toContain("No compatible Bash sandbox");
+        expect(service.definitions[0].definition.description).toBe(runtime.registry.listDefinitions()[0].description);
         expect(service.hasRunningBackgroundTask("s")).toBe(false);
         if (grant) {
           // A forked subagent keeps its parent's system prompt, so its scratch directory has to be the parent's.

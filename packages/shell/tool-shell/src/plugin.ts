@@ -12,7 +12,7 @@ import { detectScriptCommand, type RuntimeJsonValue } from "@actspace/shared/run
 import type { ToolBodyResult, ToolExecutionContext, ToolDefinition, ToolRuntimeContract, ToolPermissionContract } from "@actspace/tool-runtime";
 import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, getService, provideService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { BACKGROUND_TASK_HOST_PORT, type BackgroundTaskHost } from "@actspace/background-tasks";
-import { SANDBOX_SERVICE, type SandboxService } from "@actspace/sandbox/types";
+import { SANDBOX_SERVICE, type SandboxService, type SandboxStatus } from "@actspace/sandbox/types";
 import { SHELL_TOOLS_PLUGIN_ID, type SHELL_TOOLS_TOOLS } from "./manifest.js";
 import { createNodeBashToolPorts, within } from "./node-ports.js";
 import { ScratchOwners, sessionScratchDirectory } from "./scratch.js";
@@ -76,18 +76,19 @@ export async function apply(ctx: CordisContext): Promise<void> {
   for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
   const getText: import("@actspace/shared").ContextTextGetter = (id, variables) => texts.get(id, variables);
   const sandbox = getService(ctx, SANDBOX_SERVICE);
+  const definitions = bashDefinitions(process.platform, await sandbox?.status("tool", "bash") ?? { available: false, isolation: "sandboxed", reasons: [] });
   const grant = getService(ctx, PROCESS_HOST_PORT);
   const scratchOwners = grant?.lifetime?.use(Symbol.for("actspace.shell-tools.scratch-owners"), () => ({ value: new ScratchOwners() })) ?? new ScratchOwners();
   const writableRoots = getService(ctx, HOST_WRITABLE_ROOTS_SERVICE);
   const ports: ToolPorts = grant ? createGrantedPorts(grant, writableRoots, getService(ctx, BACKGROUND_TASK_HOST_PORT), sandbox, dataRoot, scratchOwners.ownerOf, getText) : {};
   let registrations: readonly ToolRegistration[];
-  try { registrations = registerTools(runtime, ports, sandbox, writableRoots); }
+  try { registrations = registerTools(runtime, ports, sandbox, writableRoots, definitions); }
   catch (error) { await ports.dispose?.(); throw error; }
   // write_file / read_file inside the scratch directory need no workspace-scope approval; the Host cleans it up.
   const scratchRoot = ports.scratchRoot;
   const release = scratchRoot === undefined ? undefined : writableRoots?.acquire(scratchRoot);
   const service: ShellToolsService = Object.freeze({
-    registrations, definitions: ports.available === false ? [] : TOOL_DEFINITIONS, hasRunningBackgroundTask: ports.hasRunningBackgroundTask ?? (() => false), scratchRoot, python: ports.python,
+    registrations, definitions: ports.available === false ? [] : definitions, hasRunningBackgroundTask: ports.hasRunningBackgroundTask ?? (() => false), scratchRoot, python: ports.python,
     ...(scratchRoot === undefined ? {} : {
       scratchDirectory: (sessionId: string) => grant?.scratch?.directory(sessionId) ?? sessionScratchDirectory(scratchRoot, scratchOwners.ownerOf(sessionId)),
       shareScratchDirectory: (sessionId: string, ownerSessionId: string) => grant?.scratch?.share(sessionId, ownerSessionId) ?? scratchOwners.share(sessionId, ownerSessionId),
@@ -102,10 +103,10 @@ export async function apply(ctx: CordisContext): Promise<void> {
     if (failures.length) throw new AggregateError(failures.map((item) => item.reason), "shell-tools cleanup failed.");
   }, "shell-tools");
 }
-export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, sandbox?: SandboxService, writableRoots?: HostWritableRoots): readonly ToolRegistration[] {
+export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, sandbox?: SandboxService, writableRoots?: HostWritableRoots, definitions = TOOL_DEFINITIONS): readonly ToolRegistration[] {
   const registrations: ToolRegistration[] = [];
   try {
-    for (const item of TOOL_DEFINITIONS) {
+    for (const item of definitions) {
       const handler = ports[item.localName] ?? (async () => ({ status: "failed" as const, modelOutput: [{ type: "text" as const, text: `${item.localName} Host capability is unavailable.` }], summary: `${item.localName} unavailable`, failure: { code: "CAPABILITY_UNAVAILABLE", message: `${item.localName} Host capability is unavailable.`, retryable: false } }));
       registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, ...(ports.available === false ? { visible: () => false } : {}), executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract(item.localName, sandbox, ports.scratchRoot, writableRoots) }) }));
     }
@@ -171,9 +172,33 @@ function escalation(args: Readonly<Record<string, RuntimeJsonValue>>): "none" | 
 }
 type DefinitionEntry = { readonly localName: ToolName; readonly definition: ToolDefinition };
 const SHELL = ["process"] as const;
-export const TOOL_DEFINITIONS: readonly DefinitionEntry[] = Object.freeze([
-  definition("bash", ["agent"], "Run one non-interactive command in the workspace or a plugin repository or worktree registered to this session. Large output returns a bounded head plus a full output file reference. Read the resolved output path with read_file offset/limit or grep; do not rerun the command with head to recover output. Use dedicated file and search tools instead of shell equivalents. Isolation depends on the execution host and the shell. In default mode, if no compatible sandbox is available, running outside the sandbox requires one-time approval. In a sandbox, use the workspace, temporary files or registered worktrees. The main checkout, Git hooks and Git configuration are protected. Do not assume network access.", SHELL, "exclusive", objectSchema({ command: stringSchema("Shell command."), cwd: stringSchema("Working directory."), blockMs: { type: "integer", minimum: 0, maximum: 600_000, default: 30_000 }, intent: { type: "string", minLength: 1, maxLength: 120 }, notifyOnOutput: { type: "object", properties: { pattern: stringSchema("Regular expression matched against output lines."), reason: { type: "string", minLength: 1, maxLength: 80 }, debounceMs: { type: "integer", minimum: 5_000, default: 5_000 } }, required: ["pattern", "reason"], additionalProperties: false }, sandbox_permissions: { type: "string", enum: ["require_escalated"], description: "Run this command outside the sandbox. Requires justification and asks the user to approve this one run. Request it only after the sandbox blocked the command, or when the command clearly must write outside the workspace or use the keychain (git push over HTTPS, gh; in the sandbox gh misreports its token as invalid). Do not request it up front." }, justification: { type: "string", minLength: 1, maxLength: 200, description: "One sentence shown to the user on the approval card: why this command must run outside the sandbox. Only with sandbox_permissions." } }, ["command", "intent"]), ["/command"]),
-]);
+export function bashDefinitions(platform: NodeJS.Platform, status?: SandboxStatus): readonly DefinitionEntry[] {
+  const inherited = status?.isolation === "inherited";
+  const sandboxed = !inherited && (status?.available ?? true);
+  const mac = platform === "darwin";
+  const hostAccess = "Outside the sandbox, including in full-access, the network is open under host permissions and host credential access applies.";
+  const approval = "In default mode, running outside the sandbox requires one-time approval.";
+  const credentials = platform === "linux" ? "Linux keyring files are also protected."
+    : !mac ? ""
+    : status?.backend?.id === "nono" ? "The macOS keychain is blocked (git push over HTTPS, gh)."
+    : "The sandbox blocks reads of macOS keychain files. Authentication can fail for git push over HTTPS and gh.";
+  const isolation = inherited ? "The outer sandbox controls network and credential access even in full-access. This tool cannot lift its restrictions."
+    : !sandboxed ? `No compatible Bash sandbox is available. ${approval} ${hostAccess}`
+    : `In the sandbox the network is open. Use the workspace, temporary files or registered worktrees. The plugin main checkout, Git hooks and Git configuration are protected. Credential directories are unreadable. ${credentials} ${approval} ${hostAccess}`;
+  const escalationHint = inherited ? "Cannot bypass the outer sandbox."
+    : "Run this command outside the sandbox. Requires justification and asks the user to approve this one run. Request it only after the sandbox blocked the command, or when the command clearly must write outside the workspace"
+      + (sandboxed && mac ? " or use the keychain (git push over HTTPS, gh). In the sandbox gh may report an invalid token" : "")
+      + ". Do not request it up front.";
+  return Object.freeze([
+    definition("bash", ["agent"], "Run one non-interactive command in the workspace or a plugin repository or worktree registered to this session. Large output returns a bounded head plus a full output file reference. Read the resolved output path with read_file offset/limit or grep; do not rerun the command with head to recover output. Use dedicated file and search tools instead of shell equivalents. " + isolation, SHELL, "exclusive", objectSchema({
+      command: stringSchema("Shell command."), cwd: stringSchema("Working directory."), blockMs: { type: "integer", minimum: 0, maximum: 600_000, default: 30_000 }, intent: { type: "string", minLength: 1, maxLength: 120 },
+      notifyOnOutput: { type: "object", properties: { pattern: stringSchema("Regular expression matched against output lines."), reason: { type: "string", minLength: 1, maxLength: 80 }, debounceMs: { type: "integer", minimum: 5_000, default: 5_000 } }, required: ["pattern", "reason"], additionalProperties: false },
+      sandbox_permissions: { type: "string", enum: ["require_escalated"], description: escalationHint },
+      justification: { type: "string", minLength: 1, maxLength: 200, description: "One sentence shown to the user on the approval card: why this command must run outside the sandbox. Only with sandbox_permissions." },
+    }, ["command", "intent"]), ["/command"]),
+  ]);
+}
+export const TOOL_DEFINITIONS = bashDefinitions(process.platform);
 function definition(localName: ToolName, modes: ToolDefinition["modes"], description: string, capabilities: readonly string[], concurrency: ToolDefinition["concurrency"], inputSchema: ToolDefinition["inputSchema"], sensitiveArgumentPaths: readonly string[] = []): DefinitionEntry {
   return Object.freeze({ localName, definition: Object.freeze({ abiVersion: 2, pluginId: SHELL_TOOLS_PLUGIN_ID, name: localName, definitionVersion: 1, description, inputSchema, effects: capabilities.map((capabilityId) => ({ capabilityId, mode: capabilityId === "filesystem.write" ? "write" as const : capabilityId === "process" ? "execute" as const : "use" as const, resourceScope: "workspace" })), modes, concurrency, sensitiveArgumentPaths, resultSchemaVersion: 1 }) });
 }
