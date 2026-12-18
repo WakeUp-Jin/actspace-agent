@@ -1,6 +1,7 @@
 import { extname } from "node:path";
 import { formatChatAttachmentIssue } from "@actspace/shared";
 import { HostError, type AttachmentRejection } from "@actspace/shared/host-protocol";
+import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { UploadReference } from "./uploads.js";
 
 const TEXT_BYTES = 1024 * 1024;
@@ -46,4 +47,14 @@ export async function prepareChatFiles(
     throw new HostError("LIMIT_EXCEEDED", formatChatAttachmentIssue({ code, limit: TOTAL_CHARACTERS }), false, { code, counts });
   }
   return result;
+}
+
+// TaskLedger 先保存整个 composer-task，user/message 只用 prepared。按本次消息序列化一次，
+// 为 1 MiB 事件中的运行配置（最多 100 个 256 字符的技能 ID，每字符最多转义成 6 字节）、标识和信封留空间。
+const CHAT_TASK_BYTES = 1024 * 1024 - 160 * 1024;
+
+export function checkChatTaskSize(task: RuntimeJsonValue): void {
+  if (Buffer.byteLength(JSON.stringify(task), "utf8") > CHAT_TASK_BYTES) {
+    throw new HostError("LIMIT_EXCEEDED", `消息和附件编码后超过 ${CHAT_TASK_BYTES / 1024} KiB（单条记录上限 1 MiB，含运行配置）。请缩短正文或拆分附件后重试。`);
+  }
 }

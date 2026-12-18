@@ -8,6 +8,7 @@ import { HostError, HostRequestError, integerParam, isRecord, stringParam } from
 import type { HostConfig } from "../config.js";
 
 import { defineHostPlugin, fields, workspace, type Params } from "./plugin.js";
+import { checkChatTaskSize, type ChatFile } from "../chat-attachments.js";
 import { TaskPositions } from "../task-positions.js";
 import { admitAgent } from "../agent-admission.js";
 
@@ -107,12 +108,21 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     if (!params.content.trim() && ids.length === 0 && !referenceBlocks.length) throw new HostRequestError("Task content is empty");
     if (!ids.length && !referenceBlocks.length) return admit(params.content);
     const chat = (session?.agentMode ?? session?.agentForm) === "chat";
-    const references = ids.length ? await uploads.pin(context.deviceId, sessionId, ids as string[], submissionId, chat ? "chat" : "reference") : [];
     const blocks: RuntimeJsonValue[] = params.content ? [{ type: "text", text: params.content }, ...referenceBlocks] : [...referenceBlocks];
-    for (const ref of references) {
-      const stored = ref.chat ?? await uploads.resolve(sessionId, ref.id);
-      blocks.push({ type: "artifact", artifact: { artifactId: ref.id, mediaType: stored.mediaType }, label: ref.name,
-        ...(ref.chat?.text !== undefined ? { text: ref.chat.text } : {}) });
+    const task = { kind: "composer-task", original, prepared: blocks };
+    const appendFile = (ref: { id: string; name: string }, { mediaType, text }: ChatFile) => {
+      blocks.push({ type: "artifact", artifact: { artifactId: ref.id, mediaType }, label: ref.name,
+        ...(text !== undefined ? { text } : {}) });
+    };
+    const references = ids.length ? await uploads.pin(
+      context.deviceId, sessionId, ids as string[], submissionId, chat ? "chat" : "reference",
+      files => {
+        for (const ref of files) appendFile(ref, ref.chat);
+        if (files.some(ref => ref.chat.text !== undefined)) checkChatTaskSize(task);
+      },
+    ) : [];
+    if (!chat) {
+      for (const ref of references) appendFile(ref, await uploads.resolve(sessionId, ref.id));
     }
     const total = references.reduce((sum, file) => sum + file.size, 0);
     const progress = (state: "submitting" | "finished") => {
@@ -120,7 +130,7 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     };
     progress("submitting");
     try {
-      return await admit({ kind: "composer-task", original, prepared: blocks });
+      return await admit(task);
     } finally { progress("finished"); }
   });
   add("tasks.lookup", async (params) => {

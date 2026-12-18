@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { HOST_LIMITS } from "@actspace/shared/host-protocol";
+import { checkChatTaskSize } from "../chat-attachments.js";
 import { HostUploads } from "../uploads.js";
 import type { HostRpcOptions } from "../rpc.js";
 import { fixtureRpc } from "./rpc-fixture.js";
@@ -26,8 +27,8 @@ async function fixture() {
     application, uploads, state: () => "ready",
     config: { workspaces: [], providers: [], defaultModel: "local/model" },
   } as unknown as HostRpcOptions);
-  const submit = (uploadIds: string[]) => rpc.dispatch("tasks.submit",
-    { sessionId: "s", submissionId: "one", content: "读附件", uploadIds },
+  const submit = (uploadIds: string[], content = "读附件") => rpc.dispatch("tasks.submit",
+    { sessionId: "s", submissionId: "one", content, uploadIds },
     { deviceId: "d", connectionId: "c", notify() {}, onClose() {}, afterReply() {} });
   async function upload(name: string, data: string | Buffer) {
     const bytes = Buffer.from(data);
@@ -93,4 +94,32 @@ it("refuses content that changed after upload and does not pin it", async () => 
   await expect(submit([id])).rejects.toMatchObject({ kind: "RECOVERY_BLOCKED" });
   expect(submitTask).not.toHaveBeenCalled();
   await uploads.abort("d", "s", id);
+});
+
+it.each([
+  ["JSON 转义", "\u0001".repeat(256_000), "读附件"],
+  ["中文附件和正文", "字".repeat(256_000), "读".repeat(100_000)],
+  ["正文在 original 和 prepared 各存一次", "字".repeat(256_000), "读".repeat(50_000)],
+])("rejects oversized Chat events before pinning or submitting (%s)", async (_, text, content) => {
+  const { uploads, submitTask, upload, submit } = await fixture();
+  const id = await upload("文本.txt", text);
+  await expect(submit([id], content)).rejects.toMatchObject({ kind: "LIMIT_EXCEEDED", message: expect.stringContaining("1 MiB") });
+  expect(submitTask).not.toHaveBeenCalled();
+  await uploads.abort("d", "s", id);
+});
+
+it("allows the full character quota in Chinese when the serialized task fits", async () => {
+  const { submitTask, upload, submit } = await fixture();
+  const text = "字".repeat(256_000);
+  await submit([await upload("中文.txt", text)]);
+  expect(submitTask.mock.calls[0]![2].prepared[1].text).toBe(text);
+});
+
+it("allows exactly 864 KiB of task JSON and rejects one byte more", () => {
+  const task = { prepared: [{ text: "" }] };
+  const overhead = Buffer.byteLength(JSON.stringify(task));
+  task.prepared[0]!.text = "x".repeat(864 * 1024 - overhead);
+  expect(() => checkChatTaskSize(task)).not.toThrow();
+  task.prepared[0]!.text += "x";
+  expect(() => checkChatTaskSize(task)).toThrow("864 KiB");
 });
