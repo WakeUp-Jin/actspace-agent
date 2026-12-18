@@ -33,12 +33,31 @@ describe("Interpreter selection on the executing Host", () => {
 
   it("prefers 7 in a non-system drive, avoids relative PATH and only falls back during detection", async () => {
     const env = { Path: '.;tools;"D:\\Apps\\PowerShell\\7"', SystemRoot: "C:\\Windows" };
-    const probe = vi.fn(async path => path === shell.path ? shell : undefined);
-    expect(await discoverPowerShell("win32", env, probe)).toEqual(shell);
+    const root = await temporary();
+    for (const file of ["pwsh.exe", "pwsh.dll", "pwsh.runtimeconfig.json", "pwsh.deps.json", "System.Management.Automation.dll"]) {
+      await writeFile(join(root, file), "");
+    }
+    const installed = { ...shell, path: join(root, "pwsh.exe") };
+    const probe = vi.fn(async path => path === shell.path ? installed : undefined);
+    expect(await discoverPowerShell("win32", env, probe)).toEqual(installed);
     expect(probe).toHaveBeenCalledTimes(1);
     const fallback = { path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", version: "5.1.19041.1", identity: "legacy" };
     expect(await discoverPowerShell("win32", env, async path => path === fallback.path ? fallback : undefined)).toEqual(fallback);
     expect(await discoverPowerShell("win32", env, async () => undefined)).toBeUndefined();
+  });
+
+  it("skips a version-reporting shim and records why 5.1 was selected", async () => {
+    const root = await temporary();
+    const shim = { ...shell, path: join(root, "pwsh.exe") };
+    await writeFile(shim.path, "");
+    const env = { Path: "D:\\Scoop\\shims" };
+    const probe = async (path: string) => path.endsWith("pwsh.exe") ? shim : { path, version: "5.1.123", identity: "legacy" };
+    expect(await discoverPowerShell("win32", env, probe)).toMatchObject({
+      version: "5.1.123", fallbackReason: expect.stringContaining("pwsh.dll"),
+    });
+    await mkdir(join(root, "pwsh.dll"));
+    expect(await discoverPowerShell("win32", env, probe)).toMatchObject({ version: "5.1.123" });
+    expect(await discoverPowerShell("win32", env, async () => shim)).toBeUndefined();
   });
 
   it("mounts without Bash and hides unavailable PowerShell while preserving old calls", async () => {

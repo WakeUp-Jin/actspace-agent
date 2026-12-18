@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CordisContextClass } from "@actspace/cordis-adapter";
 import { createNodeSandboxHostPort, createSandboxService, SANDBOX_HOST_PORT_ID, SANDBOX_SERVICE_ID, type SandboxHostPort, type SandboxPolicy } from "@actspace/sandbox";
 import { describe, expect, it, vi } from "vitest";
 import { apply, createAppContainerBackend, manifest } from "../index.js";
-import { interpreter } from "../powershell.js";
+import { interpreter, stageRuntime } from "../powershell.js";
 
 it("records the local OS and architecture without inferring backend capabilities", () => {
   const host = createNodeSandboxHostPort();
@@ -21,6 +21,15 @@ it("refuses unrelated interpreters and mode switching flags", () => {
   expect(() => interpreter(["pwsh.exe", ...flags])).toThrow();
   expect(() => interpreter(["C:\\test\\powershell.exe", ...flags])).toThrow();
   expect(() => interpreter(["C:\\test\\pwsh.exe", "-File", ...flags])).toThrow();
+});
+
+it("rechecks the PowerShell installation before staging", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pwsh-stage-")));
+  try {
+    const exe = join(root, "pwsh.exe");
+    await writeFile(exe, "");
+    await expect(stageRuntime(exe, root)).rejects.toThrow(/Incomplete pwsh runtime.*pwsh.dll/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 it("requires an actual success probe, checks the digest again and never runs a changed helper", async () => {

@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, win32 } from "node:path";
+import { pwshRuntimeIssue } from "@actspace/sandbox/node-ports";
 
 const flags = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
 
@@ -18,11 +19,10 @@ export function interpreter(argv: readonly string[]) {
 // never granting the profile access to the Host installation or the rest of its PATH.
 export async function stageRuntime(exe: string, base: string) {
   const source = dirname(exe);
-  if (!isAbsolute(source) || basename(exe).toLowerCase() !== "pwsh.exe" ||
+  if (!isAbsolute(source) ||
       (await realpath(exe)).toLowerCase() !== exe.toLowerCase()) throw new Error("Unexpected pwsh installation.");
-  for (const file of ["pwsh.dll", "pwsh.runtimeconfig.json", "pwsh.deps.json", "System.Management.Automation.dll"]) {
-    if (!(await lstat(join(source, file))).isFile()) throw new Error("Incomplete pwsh runtime.");
-  }
+  const issue = await pwshRuntimeIssue(exe);
+  if (issue) throw new Error(issue);
   let bytes = 0;
   let count = 0;
   async function copy(from: string, to: string, depth: number) {

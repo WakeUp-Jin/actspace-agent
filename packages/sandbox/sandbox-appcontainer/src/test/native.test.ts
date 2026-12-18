@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createNodeSandboxHostPort, createSandboxService, type SandboxRequest } from "@actspace/sandbox";
+import { pwshRuntimeIssue } from "@actspace/sandbox/node-ports";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAppContainerBackend } from "../index.js";
 
@@ -16,8 +17,16 @@ const force = process.env.ACTSPACE_TEST_APPCONTAINER === "1";
 const windows = process.platform === "win32" && process.arch === "x64";
 const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
 const inbox = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-const pwsh = windows && (process.env.PATH ?? process.env.Path ?? "").split(";")
-  .map(dir => dir.replace(/^"|"$/g, "")).filter(isAbsolute).map(dir => join(dir, "pwsh.exe")).find(existsSync);
+async function installedPwsh() {
+  if (!windows) return;
+  for (const dir of (process.env.PATH ?? process.env.Path ?? "").split(";")) {
+    const location = dir.replace(/^"|"$/g, "");
+    if (!isAbsolute(location)) continue;
+    const exe = await realpath(join(location, "pwsh.exe")).catch(() => undefined);
+    if (exe && !await pwshRuntimeIssue(exe)) return exe;
+  }
+}
+const pwsh = await installedPwsh();
 const shells = [{ version: "5.1", path: inbox }, ...(pwsh ? [{ version: "7", path: pwsh }] : [])];
 
 const roots: string[] = [];

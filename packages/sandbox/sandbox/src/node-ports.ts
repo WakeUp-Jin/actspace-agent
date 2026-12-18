@@ -1,11 +1,21 @@
 import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { homedir, release } from "node:os";
-import { dirname, isAbsolute, join, toNamespacedPath } from "node:path";
+import { basename, dirname, isAbsolute, join, toNamespacedPath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
+
+/** Activation and staging must agree about the files next to a PowerShell 7 executable. */
+export async function pwshRuntimeIssue(exe: string): Promise<string | undefined> {
+  if (basename(exe).toLowerCase() !== "pwsh.exe") return "Unexpected pwsh executable name.";
+  for (const file of ["pwsh.dll", "pwsh.runtimeconfig.json", "pwsh.deps.json", "System.Management.Automation.dll"]) {
+    const entry = await lstat(join(dirname(exe), file)).catch(() => undefined);
+    if (!entry?.isFile()) return `Incomplete pwsh runtime: missing or invalid ${file}.`;
+  }
+}
 
 /** Host side of the sandbox: spawning and process-group signals. Whether to sandbox is decided in the Harness. */
 export function createNodeSandboxHostPort(options: { readonly pythonShim?: string; readonly appContainerPath?: string; readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {

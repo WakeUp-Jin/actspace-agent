@@ -1,12 +1,13 @@
 import { realpath, stat } from "node:fs/promises";
 import { dirname, win32 } from "node:path";
-import { createNodeSandboxHostPort } from "@actspace/sandbox/node-ports";
+import { createNodeSandboxHostPort, pwshRuntimeIssue } from "@actspace/sandbox/node-ports";
 import { toolChildEnv } from "@actspace/shared";
 
 export type PowerShell = {
   readonly path: string;
   readonly version: string;
   readonly identity: string;
+  readonly fallbackReason?: string;
 };
 
 const flags = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"] as const;
@@ -34,16 +35,22 @@ export async function unchanged(shell: PowerShell): Promise<boolean> {
   catch { return false; }
 }
 
-/** Version-only probe at plugin activation. Once selected, execution never retries a different binary. */
+/** Version and runtime probe at plugin activation. Once selected, execution never retries a different binary. */
 export async function discoverPowerShell(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
   probe = probeVersion,
 ): Promise<PowerShell | undefined> {
   if (platform !== "win32") return;
+  let fallbackReason: string | undefined;
   for (const path of candidates(env)) {
     const shell = await probe(path);
-    if (shell && (/^7\./.test(shell.version) || /^5\.1\./.test(shell.version))) return Object.freeze(shell);
+    if (!shell) continue;
+    if (/^7\./.test(shell.version)) {
+      const issue = await pwshRuntimeIssue(shell.path);
+      if (issue) { fallbackReason ??= issue; continue; }
+    } else if (!/^5\.1\./.test(shell.version) || win32.basename(path).toLowerCase() !== "powershell.exe") continue;
+    return Object.freeze(fallbackReason ? { ...shell, fallbackReason } : shell);
   }
   return undefined;
 }

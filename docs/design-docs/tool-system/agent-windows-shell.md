@@ -8,11 +8,11 @@
 
 | 执行端 | 默认工具 | 解释器选择 |
 | --- | --- | --- |
-| Windows | `pwsh` | 优先 PowerShell 7，未安装时使用 Windows PowerShell 5.1，并在工具说明里标明实际版本 |
+| Windows | `pwsh` | 优先运行时完整的 PowerShell 7，未安装或只有不完整的 shim 时使用 Windows PowerShell 5.1，并在工具说明里标明实际版本 |
 | macOS | `bash` | 保留现有 `/bin/zsh -lc` |
 | Linux | `bash` | 保留现有 `/bin/bash -lc` |
 
-Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不探测 Git Bash 或注册 `bash`。命令插件保留空的 `tools.shell-tools` 服务供现有调用方读取。两个 PowerShell 版本都不可用时隐藏 `pwsh`，报告缺失和安装建议，其他工具仍然可用。若旧会话或远程调用引用了缺失的工具，返回能力不可用。解释器选择在审批前完成。选定的解释器启动失败、命令报错或执行超时，都不能换解释器重试。
+Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不探测 Git Bash 或注册 `bash`。命令插件保留空的 `tools.shell-tools` 服务供现有调用方读取。两个 PowerShell 版本都不可用时隐藏 `pwsh`，报告缺失和安装建议，其他工具仍然可用。若旧会话或远程调用引用了缺失的工具，返回能力不可用。解释器选择在审批前完成。PowerShell 7 版本通过后还会核验同目录的 `pwsh.dll`、`pwsh.runtimeconfig.json`、`pwsh.deps.json` 和 `System.Management.Automation.dll`。跳过不完整安装后，选中结果的 `fallbackReason` 会记录原因。选定的解释器启动失败、命令报错或执行超时，都不能换解释器重试。
 
 ## 插件与进程边界
 
