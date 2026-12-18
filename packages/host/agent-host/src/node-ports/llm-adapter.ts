@@ -21,12 +21,12 @@ export class NodeLlmAdapter implements LlmAdapter {
   constructor(private readonly options: { readonly mock: boolean; readonly model?: string; readonly provider: NodePiAiProvider; readonly readArtifact: (sessionId: string, artifactId: string) => Promise<{ readonly bytes: Uint8Array; readonly mediaType: string }> }) {}
 
   /** The adapter is pooled across settings changes, so effective model facts arrive per call, not per instance. */
-  prepare(input: LlmAdapterPrepareInput, modelFacts?: PiAiModelFacts, pricing?: ModelPricingBinding): LlmPreparedAdapterCall {
+  prepare(input: LlmAdapterPrepareInput, modelFacts?: PiAiModelFacts, pricing?: ModelPricingBinding, catalog = BUILTIN_MODEL_CATALOG): LlmPreparedAdapterCall {
     if (this.options.mock) return { request: input.request, dispatch: ({ signal }) => Promise.resolve(mockStream(signal)) };
     const apiModel = this.options.model ?? input.request.model;
     const engineOptions = {
       // Snapshot this model once per prepared call, independent of session length. Retries reuse it.
-      pricing: resolveModelPricing(BUILTIN_MODEL_CATALOG, {
+      pricing: resolveModelPricing(catalog, {
         ...(pricing ?? { providerId: this.options.provider.providerId, modelKey: input.request.model }),
         apiModel, baseUrl: this.options.provider.baseUrl,
       }),

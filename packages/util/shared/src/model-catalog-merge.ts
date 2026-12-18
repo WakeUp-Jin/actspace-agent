@@ -1,7 +1,7 @@
 import type { CatalogRates, ModelCatalogEntry, ModelCatalogPriceOverride } from "./model-catalog";
 
 /**
- * 模型目录合并规则（`pnpm models:generate` 使用，运行时不调用）。
+ * 模型目录合并规则（生成脚本和本机 Host 共用）。
  * - 已有条目整条锁定，不随上游变化；上游新条目新增；上游下架的条目保留。
  * - 改价清单每次都重新覆盖对应条目的价格；清单指向不存在的条目时报错。
  * 本文件只允许 type import：生成脚本单独转译并加载它。

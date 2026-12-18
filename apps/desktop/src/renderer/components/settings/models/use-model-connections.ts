@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ModelConnectionsResult, ModelConnectionsView } from "@actspace/shared";
+import { eventsApi } from "../../../api/events";
 import { modelConnectionsApi } from "../../../api/model-connections";
 import { useSettingsSaveNotice } from "../SettingsPrimitives";
 
@@ -14,20 +15,33 @@ export function useModelConnections(onChanged?: () => void) {
   const changed = useRef(onChanged);
   changed.current = onChanged;
 
+  const generation = useRef(0);
   const reload = useCallback(async () => {
+    const request = ++generation.current;
     try {
-      setView(await modelConnectionsApi.list());
+      const next = await modelConnectionsApi.list();
+      if (request !== generation.current) return;
+      setView(next);
       setError(null);
     } catch (cause) {
+      if (request !== generation.current) return;
       setError(cause instanceof Error ? cause.message : "读取模型设置失败。");
     }
   }, []);
 
   useEffect(() => {
+    const unsubscribe = eventsApi.settingsChanged(({ changedNamespaces }) => {
+      if (changedNamespaces.includes("models")) void reload();
+    });
     void reload();
+    return () => {
+      ++generation.current;
+      unsubscribe();
+    };
   }, [reload]);
 
   const run = useCallback(async (mutation: () => Promise<ModelConnectionsResult>, savedText?: string | null): Promise<ModelConnectionsResult> => {
+    const request = ++generation.current;
     let result: ModelConnectionsResult;
     try {
       result = await mutation();
@@ -39,7 +53,7 @@ export function useModelConnections(onChanged?: () => void) {
       setError(result.error.message);
       return result;
     }
-    setView(result.view);
+    if (request === generation.current) setView(result.view);
     setError(null);
     if (savedText !== null) notify(savedText);
     changed.current?.();

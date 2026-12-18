@@ -53,6 +53,7 @@ export * from "./english-learning";
 
 export * from "./model-catalog";
 export * from "./model-catalog-normalize";
+export { mergeModelCatalog, catalogEntryKey } from "./model-catalog-merge";
 export * from "./model-pricing";
 export * from "./model-thinking-profiles";
 export * from "./model-catalog-match";
