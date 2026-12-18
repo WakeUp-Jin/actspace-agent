@@ -1,10 +1,13 @@
 import { stat } from "node:fs/promises";
+import * as nodePath from "node:path";
+import { isLexicallyInside } from "@actspace/shared";
+import { shell } from "electron";
 import { DesktopRpc } from "../service";
 function fixture(roots: AppDataRoots) {
   return new DesktopRpc({ async call(method, params) {
     const path = join(roots.workspaceRoot, String(params.relativePath));
     if (method === "workspaces.resolvePath") return { path: await realpath(path).catch(() => path) };
-    if (method !== "workspaces.statFile" || !path.startsWith(roots.workspaceRoot + "/")) return { error: "escapes_root" };
+    if (method !== "workspaces.statFile" || !isLexicallyInside(nodePath, roots.workspaceRoot, path, { includeRoot: false })) return { error: "escapes_root" };
     return stat(path).catch(() => ({ error: "not_found" }));
   } });
 }
@@ -83,14 +86,19 @@ describe("artifact context menu service", () => {
       size: 4,
       sessionImageDataUrl: "data:image/png;base64,AAAA",
     }).map((item) => item.label);
-    const fileLabels = createArtifactContextMenuTemplate({
+    const fileMenu = createArtifactContextMenuTemplate({
       kind: "workspace_file",
       path: "/tmp/report.md",
       size: 6,
-    }).map((item) => item.label);
+    });
 
     expect(imageLabels).toContain("Copy image");
-    expect(fileLabels).toContain("Copy file contents");
-    expect(fileLabels).toContain("Reveal in Finder");
+    expect(fileMenu.map((item) => item.label)).toContain("Copy file contents");
+    const label = process.platform === "darwin" ? "在 Finder 中显示" : process.platform === "win32" ? "在文件资源管理器中显示" : "在文件管理器中显示";
+    const reveal = fileMenu.find((item) => item.label === label);
+    expect(reveal).toBeDefined();
+    (reveal!.click as () => void)();
+    expect(shell.showItemInFolder).toHaveBeenCalledWith("/tmp/report.md");
+    expect(shell.openPath).not.toHaveBeenCalled();
   });
 });

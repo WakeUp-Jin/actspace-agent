@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react";
-import type { HostsState, HostsStore, HostConnection, HostView } from "../../connection/hosts-store";
+import type { HostsState, HostsStore, HostConnection, HostDescription, HostView } from "../../connection/hosts-store";
 import { HostEventRouter } from "../../connection/host-events";
 import { HostsContext } from "../../connection/use-hosts";
 
@@ -12,13 +12,14 @@ export function fakeClient(handler: (method: string, params: Record<string, unkn
   return { calls, call: async (method, params = {}) => { calls.push({ method, params }); return handler(method, params, calls); } };
 }
 
+type FakeConnection = HostConnection & { readonly description: HostDescription };
 let nextId = 1;
-export function fakeConnection(client: FakeClient, options: { hostId?: string; epoch?: string; models?: { id: string; provider: string; name: string }[] } = {}): HostConnection {
+export function fakeConnection(client: FakeClient, options: { hostId?: string; epoch?: string; models?: { id: string; provider: string; name: string }[] } = {}): FakeConnection {
   return {
     id: nextId++, client: client as unknown as HostConnection["client"], events: new HostEventRouter(), hostId: options.hostId ?? "h1", epoch: options.epoch ?? "e1",
     description: { role: "agent", hostName: options.hostId ?? "h1", platform: { os: "linux", arch: "arm64" }, state: "ready", workspaces: [{ id: "main", name: "Main", path: "/work/main" }], models: options.models ?? [{ id: "mock/mock", provider: "mock", name: "mock" }], defaultModel: options.models?.[0]?.id ?? "mock/mock", capabilities: { terminal: false, gitReview: false, browser: false } },
     hostSubscriptionId: "sub-host", hostSnapshot: { approvals: [], state: "ready", running: [] },
-  } as HostConnection;
+  } as FakeConnection;
 }
 
 /** 支持多个独立连接；每次 set 只替换指定的服务器。 */
@@ -27,15 +28,15 @@ export class FakeHostsStore {
   readonly #connections = new Map<string, HostConnection | null>();
   #state: HostsState = { activeHostId: null, hosts: [], pendingApprovals: [] };
   readonly #listeners = new Set<() => void>();
-  constructor(connections: HostConnection | readonly HostConnection[] | null) {
-    for (const connection of connections === null ? [] : Array.isArray(connections) ? connections : [connections as HostConnection]) this.set(connection, false, connection.hostId);
+  constructor(connections: FakeConnection | readonly FakeConnection[] | null) {
+    for (const connection of connections === null ? [] : Array.isArray(connections) ? connections : [connections as FakeConnection]) this.set(connection, false, connection.hostId);
   }
   subscribe = (listener: () => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   getState = () => this.#state;
   connectionOf = (hostId: string) => this.#connections.get(hostId) ?? null;
   reportError = (hostId: string, error: unknown) => { this.errors.push({ hostId, error }); };
   approvalDecided = (_hostId: string, _sessionId: string, _requestId: string) => undefined;
-  set(connection: HostConnection | null, maintenance = false, hostId = connection?.hostId ?? "h1") {
+  set(connection: FakeConnection | null, maintenance = false, hostId = connection?.hostId ?? "h1") {
     this.#connections.set(hostId, connection);
     const old = this.#state.hosts.find(host => host.hostId === hostId);
     const view: HostView = { hostId, name: hostId, address: `${hostId}:4317`, url: `ws://${hostId}:4317/rpc`, deviceName: "browser", pairedAt: "now",

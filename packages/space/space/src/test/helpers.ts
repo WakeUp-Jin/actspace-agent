@@ -14,6 +14,8 @@ import type { SpaceRuntimePort } from "../ports.js";
 import { MainAgentInbox } from "@actspace/agent";
 
 const cleanup: Array<() => Promise<void>> = [];
+// Executors keep SQLite handles inside the fixture. Close them before deleting its root.
+export function onFixtureClose(close: () => Promise<void>): void { cleanup.push(close); }
 afterEach(async () => {
   vi.useRealTimers();
   for (const close of cleanup.splice(0).reverse()) await close();

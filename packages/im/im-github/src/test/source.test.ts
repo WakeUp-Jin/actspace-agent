@@ -51,6 +51,40 @@ function fixture(subscriptions = [sub]) {
   return { host, events, state };
 }
 describe("GitHub source", () => {
+  it("rejects invalid channel fields before testing credentials or saving, including intervals under 60", async () => {
+    const request = vi.fn();
+    const source = new GitHubSource(request as typeof fetch);
+    const fields = { config: account.config, filter: sub.filter };
+    expect(source.validateChannel(fields)).toBeUndefined();
+    expect(source.validateChannel({ ...fields, filter: { ...sub.filter, pollSeconds: 60 } })).toBeUndefined();
+    for (const [patch, hint] of [
+      [{ repositories: ["owner"] }, "owner/repo"],
+      [{ events: ["typo"] }, "pulls"],
+      [{ pollSeconds: 20 }, "60"],
+    ] as [Record<string, SpaceJsonValue>, string][]) {
+      const filter = { ...sub.filter, ...patch };
+      expect(source.validateChannel({ config: account.config, filter })).toContain(hint);
+      const result = await source.test({ account, filter });
+      expect(result).toMatchObject({ ok: false, message: expect.stringContaining(hint) });
+      expect(result.message).not.toContain("Error:");
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("continues polling old channels that saved an interval below the runtime minimum", async () => {
+    const { host } = fixture([{ ...sub, filter: { ...sub.filter, pollSeconds: 20 } }]);
+    let now = 1;
+    const request = vi.fn(async () => new Response("[]"));
+    const source = new GitHubSource(request as typeof fetch, () => now);
+    await source.poll(host);
+    now += 20_000;
+    await source.poll(host);
+    expect(request).toHaveBeenCalledTimes(1);
+    now += 40_000;
+    await source.poll(host);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it("respects server polling intervals and keeps due times isolated", async () => {
     let now = 0;
     const request = vi.fn(async () => Response.json([], { headers: { "x-poll-interval": "120" } }));

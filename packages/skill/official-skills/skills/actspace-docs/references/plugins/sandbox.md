@@ -38,7 +38,10 @@
 
 - [`sandbox-nono`](sandbox-nono.md)：`sandbox`（必需）
 - [`sandbox-seatbelt`](sandbox-seatbelt.md)：`sandbox`（必需）
+- [`sandbox-windows`](sandbox-windows.md)：`sandbox`（必需）
+- [`sandbox-appcontainer`](sandbox-appcontainer.md)：`sandbox`（必需）
 - [`shell-tools`](shell-tools.md)：`sandbox`（可选）
+- [`pwsh-tools`](pwsh-tools.md)：`sandbox`（可选）
 
 ## 改动何时生效
 

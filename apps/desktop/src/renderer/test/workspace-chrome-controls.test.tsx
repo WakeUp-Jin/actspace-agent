@@ -114,7 +114,25 @@ describe("WorkspaceChromeControls", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     window.localStorage.clear();
+  });
+
+  it("requests fresh change counts on each open and never describes a failed snapshot as clean", async () => {
+    installBridge();
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    renderControls({ onWorkspaceChanged: refresh, reviewSummary: { status: "failed" } });
+    const toggle = screen.getByRole("button", { name: "查看工作区环境" });
+    expect(refresh).not.toHaveBeenCalled();
+    await user.click(toggle);
+    expect(await screen.findByText("读取变更失败")).toBeVisible();
+    expect(screen.queryByText("无变更")).not.toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledOnce();
+    await user.keyboard("{Escape}");
+    expect(refresh).toHaveBeenCalledOnce();
+    await user.click(toggle);
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it("opens the Environment popover with worktree, branch, changes, and deduplicated sources", async () => {
@@ -252,6 +270,28 @@ describe("WorkspaceChromeControls", () => {
     expect(within(menu).getByRole("menuitem", { name: "创建并切换到新分支…" })).toBeInTheDocument();
   });
 
+  it("distinguishes a missing Git executable from a clean repository", async () => {
+    const bridge = installBridge({
+      "workspaces.getEnvironment": vi.fn(async () => ({
+        ...environment,
+        locationKind: "this_mac" as const,
+        git: { ...environment.git, available: false, repository: false, branch: undefined, branches: [], hasHead: false },
+      })),
+    });
+    const user = userEvent.setup();
+    const onOpenReview = vi.fn();
+    renderControls({ reviewSummary: null, onOpenReview });
+    await user.click(screen.getByRole("button", { name: "查看工作区环境" }));
+    const changes = await screen.findByRole("button", { name: /变更.*本机没有可用的 Git/ });
+    expect(screen.queryByText("无变更")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建分支" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "提交或推送" })).not.toBeInTheDocument();
+    expect(screen.getByText("本机")).toBeInTheDocument();
+    await user.click(changes);
+    expect(onOpenReview).toHaveBeenCalledOnce();
+    expect(bridge["workspaces.createBranch"]).not.toHaveBeenCalled();
+  });
+
   it("creates a branch from detached HEAD", async () => {
     const bridge = installBridge({
       "workspaces.getEnvironment": vi.fn(async () => ({
@@ -320,7 +360,11 @@ describe("WorkspaceChromeControls", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "提交或推送" })).not.toBeInTheDocument());
   });
 
-  it("keeps Tab inside the Git panel, commits on Cmd+Enter, ignores Escape while busy and returns focus", async () => {
+  it.each([
+    ["Win32", "Ctrl+Enter", "{Control>}{Enter}{/Control}"],
+    ["MacIntel", "⌘↵", "{Meta>}{Enter}{/Meta}"],
+  ])("keeps Tab inside the Git panel, commits on the displayed shortcut on %s and returns focus", async (platform, label, keys) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
     let finish!: () => void;
     const bridge = installBridge({
       "workspaces.commit": vi.fn(() => new Promise((resolve) => {
@@ -335,6 +379,7 @@ describe("WorkspaceChromeControls", () => {
     await user.click(await screen.findByRole("button", { name: "提交或推送" }));
     const dialog = await screen.findByRole("dialog", { name: "提交或推送" });
     const message = within(dialog).getByRole("textbox", { name: "提交说明" });
+    expect(within(dialog).getByText(label)).toBeVisible();
     expect(message).toHaveFocus();
     await user.tab({ shift: true });
     await user.tab({ shift: true });
@@ -344,7 +389,7 @@ describe("WorkspaceChromeControls", () => {
 
     await user.click(message);
     await user.type(message, "ship it");
-    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await user.keyboard(keys);
     expect(bridge["workspaces.commit"]).toHaveBeenCalledWith(expect.objectContaining({ message: "ship it" }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "提交或推送" })).toBeInTheDocument();

@@ -2,6 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   DEFAULT_QUICK_OPEN_ACCELERATOR,
+  SESSION_TITLE_PLACEHOLDER,
   type AppSettings,
   type QuickOpenShortcutSettings,
   type QuickOpenShortcutStatus,
@@ -11,6 +12,8 @@ import {
 import { SettingGroup, SettingRow, SettingsSelect, Toggle } from "./SettingsPrimitives";
 import { IconButton } from "../ui/IconButton";
 import { quickOpenApi } from "../../api/quick-open";
+import { sessionsApi } from "../../api/sessions";
+import { formatAccelerator, usesWindowsKey } from "../../shortcuts";
 import { SessionSearch } from "../sidebar/SessionSearch";
 import { workspacesApi } from "../../api/workspaces";
 
@@ -27,7 +30,10 @@ export function getQuickOpenSettings(settings: AppSettings): QuickOpenShortcutSe
 export function acceleratorFromKeyboardEvent(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): string | null {
   if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return null;
   const modifiers: string[] = [];
-  if (event.metaKey || event.ctrlKey) modifiers.push("CommandOrControl");
+  // Windows 的 Meta 是 Win 键，Electron 用 Super 表示它。Win 和 Ctrl 可同时按下。
+  const win = event.metaKey && usesWindowsKey();
+  if (win) modifiers.push("Super");
+  if (event.ctrlKey || (event.metaKey && !win)) modifiers.push("CommandOrControl");
   if (event.altKey) modifiers.push("Alt");
   if (event.shiftKey) modifiers.push("Shift");
   if (modifiers.length === 0) return null;
@@ -41,16 +47,6 @@ export function acceleratorFromKeyboardEvent(event: Pick<KeyboardEvent, "key" | 
   return [...modifiers, key].join("+");
 }
 
-export function formatAccelerator(accelerator: string): string {
-  if (typeof navigator === "undefined" || !/Mac|iPhone|iPad/.test(navigator.platform)) return accelerator;
-  return accelerator
-    .replace("CommandOrControl+", "⌘")
-    .replace("Command+", "⌘")
-    .replace("Control+", "⌃")
-    .replace("Alt+", "⌥")
-    .replace("Shift+", "⇧");
-}
-
 export function ShortcutSettings({
   settings,
   onSettingsChange,
@@ -62,7 +58,8 @@ export function ShortcutSettings({
   const [status, setStatus] = useState<QuickOpenShortcutStatus | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceEntry[]>([]);
   const [choosingSession, setChoosingSession] = useState(false);
-  const [chosenTitle, setChosenTitle] = useState<string | null>(null);
+  const sessionId = quickOpen.target.kind === "session" ? quickOpen.target.sessionId : null;
+  const [chosen, setChosen] = useState<{ id: string; title: string } | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [saving, setSaving] = useState(false);
   const recorderRef = useRef<HTMLButtonElement>(null);
@@ -78,7 +75,8 @@ export function ShortcutSettings({
       workspacesApi.list(),
     ]).then(([nextStatus, registry]) => {
       if (cancelled) return;
-      setStatus(nextStatus);
+      // 工作区列表可能比录制结果更晚返回，初始状态不能覆盖已完成的注册结果。
+      setStatus((current) => current ?? nextStatus);
       setWorkspaces(registry?.items.filter((workspace) => !workspace.hidden) ?? []);
     }).catch((error: unknown) => {
       if (!cancelled) console.error("Failed to load shortcut settings context", error);
@@ -87,6 +85,19 @@ export function ShortcutSettings({
       cancelled = true;
     };
   }, []);
+
+  // 只取当前目标的预览，不为显示名称翻页或读取所有会话。
+  useEffect(() => {
+    if (!sessionId) { setChosen(null); return; }
+    if (chosen?.id === sessionId) return;
+    let active = true;
+    void sessionsApi.getPreview({ sessionId }).catch(() => null).then(preview => {
+      if (!active) return;
+      const title = preview ? preview.title?.trim() || SESSION_TITLE_PLACEHOLDER : "无法读取会话，请重新选择";
+      setChosen({ id: sessionId, title });
+    });
+    return () => { active = false; };
+  }, [sessionId, chosen?.id]);
 
   const update = async (input: QuickOpenShortcutUpdateInput) => {
     if (saving) return false;
@@ -217,10 +228,13 @@ export function ShortcutSettings({
           <SettingRow
             disabled={dependentDisabled}
             title="默认会话"
-            description={chosenTitle ?? undefined}
+            description={chosen?.id === sessionId ? chosen.title : undefined}
             control={<SessionSearch buttonLabel="选择快速唤起会话" disabled={dependentDisabled || saving} onSelect={(sessionId, title) => {
               void update({ target: { kind: "session", sessionId } }).then(saved => {
-                if (saved) { setChosenTitle(title ?? null); setChoosingSession(false); }
+                if (saved) {
+                  if (title) setChosen({ id: sessionId, title });
+                  setChoosingSession(false);
+                }
               });
             }} />}
           />
@@ -229,10 +243,7 @@ export function ShortcutSettings({
   );
 }
 
-/**
- * 把格式化后的快捷键拆成键帽。macOS 的修饰符是单字符（⌘⇧），其他平台用 "+" 连接；
- * 非 macOS 保留 "+" 分隔，使按钮文字与原始 accelerator 一致。
- */
+/** 把格式化后的快捷键拆成键帽。macOS 的修饰符是单字符（⌘⇧），其他平台用 "+" 连接。 */
 function acceleratorKeys(formatted: string): Array<{ label: string; separator: boolean }> {
   if (formatted.includes("+")) {
     return formatted.split("+").map((label, index) => ({ label, separator: index > 0 }));

@@ -396,11 +396,11 @@ it.each([true, false])("records only visible lender grants and retains local sug
   expect((await service.evaluate("pair", { ...input, callId: "next" })).decision).toBe(hidden ? "ask" : "allow");
 });
 
-it("bounds the redacted Bash intent before review without changing the executed action", async () => {
+it.each(["bash", "pwsh"])("bounds the redacted %s intent before review without changing the executed action", async toolName => {
   const { service, register, execute, rule, events } = fixture();
-  register("bash");
+  register(toolName);
   const intent = "verify token-abcdefgh " + "😀".repeat(300);
-  const request = { ...input, toolName: "bash", arguments: { command: "pwd", intent } };
+  const request = { ...input, toolName, arguments: { command: "pwd", intent } };
   const ask = await service.evaluate("pair", request);
   if (ask.decision !== "ask") throw new Error("Missing review");
   const text = String(ask.arguments.intent);
@@ -416,11 +416,11 @@ it("bounds the redacted Bash intent before review without changing the executed 
   expect(allowed).not.toHaveProperty("arguments.intent");
 });
 
-it("returns a redacted, bounded Bash command only for review and keeps it out of the hand journal", async () => {
+it.each(["bash", "pwsh"])("returns a redacted, bounded %s command only for review and keeps it out of the hand journal", async toolName => {
   const { service, register, execute, rule, events } = fixture();
-  register("bash");
+  register(toolName);
   const command = "echo token-abcdefgh " + "😀".repeat(3000);
-  const request = { ...input, toolName: "bash", arguments: { command } };
+  const request = { ...input, toolName, arguments: { command } };
   const ask = await service.evaluate("pair", request);
   if (ask.decision !== "ask") throw new Error("Missing review");
   const text = String(ask.arguments.command);

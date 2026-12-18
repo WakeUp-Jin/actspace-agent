@@ -1,4 +1,4 @@
-import type { ModelConnectionPort, ResolvedModelConnection, ModelPricingBinding } from "@actspace/shared";
+import { isRelayTemplate, templateForConnection, type ModelConnectionPort, type ResolvedModelConnection, type ModelPricingBinding } from "@actspace/shared";
 import type { ServiceSettingsV4 } from "@actspace/shared/host-protocol";
 import type { ServiceSettings } from "@actspace/settings";
 import { effectiveModelDefinitions } from "@actspace/llm-service";
@@ -25,9 +25,11 @@ export function connectionTable({ models }: ServiceSettingsV4, read: (id: string
     const proxyUrl = connection.proxy.enabled ? connection.proxy.url : undefined;
     const entry = Object.freeze({ model: def.apiModel, provider: id, api: connection.protocol ?? def.api, baseUrl: connection.baseUrl,
       apiKey, ...(authScheme ? { authScheme } : {}), ...(proxyUrl ? { proxyUrl } : {}) });
+    // 自定义连接的 definition.provider 可能只是旧模型键的兼容前缀。
+    const template = templateForConnection(connection);
     facts.set(entry, {
       pricing: {
-        providerId: def.provider, connectionId: id, modelKey: def.key, multiplier: def.effective?.multiplier,
+        providerId: isRelayTemplate(template) ? id : template.id, connectionId: id, modelKey: def.key, multiplier: def.effective?.multiplier,
         configured: def.effective?.rates ?? undefined, configuredByUser: def.effective?.sources.rates === "user",
         unsupportedBilling: def.effective?.ratesUnsupported,
       },

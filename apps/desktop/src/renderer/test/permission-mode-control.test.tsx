@@ -93,7 +93,7 @@ describe("PermissionModeControl", () => {
 
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("开启完全权限？")).toBeInTheDocument();
-    expect(within(dialog).getByText("Bash 命令将不在沙箱中运行，可直接修改本机文件。")).toBeInTheDocument();
+    expect(within(dialog).getByText("命令将不在沙箱中运行，可直接修改本机文件。")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
     expect(setSessionPermissionMode).not.toHaveBeenCalled();
 

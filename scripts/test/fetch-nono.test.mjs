@@ -34,8 +34,11 @@ test("installs the binary from a verified archive and reuses the cache", async (
     const cacheDir = join(dir, "cache");
     await fetchNono({ target: "darwin-arm64", out, config, cacheDir, download });
     assert.deepEqual(downloads, ["https://example.invalid/nono-test.tar.gz"]);
-    assert.equal((await stat(out)).mode & 0o777, 0o755);
-    assert.match(execFileSync(out, { encoding: "utf8" }), /nono 0\.0\.0-test/);
+    assert.deepEqual(await readFile(out), await readFile(join(dir, "nono")));
+    if (process.platform !== "win32") {
+      assert.equal((await stat(out)).mode & 0o777, 0o755);
+      assert.match(execFileSync(out, { encoding: "utf8" }), /nono 0\.0\.0-test/);
+    }
     await fetchNono({ target: "darwin-arm64", out, config, cacheDir, download });
     assert.equal(downloads.length, 1);
   } finally { await rm(dir, { recursive: true, force: true }); }

@@ -26,6 +26,8 @@ import type {
 import type { ComposerReviewSummary } from "../Composer";
 import { useTranscriptSelect } from "../../session/transcript-context";
 import { jsonEqual } from "../../json-equal";
+import { formatAccelerator } from "../../shortcuts";
+import { workspaceLabelFromRoot } from "../../workspace-label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 import { Button } from "../ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/Dialog";
@@ -79,7 +81,7 @@ function sourceIcon(kind: SourceItem["kind"]) {
 
 function collectSources(workspaceRoot: string, messages: MessageBlock[]): SourceItem[] {
   const sources = new Map<string, SourceItem>();
-  const workspaceLabel = workspaceRoot.replace(/\/+$/, "").split("/").filter(Boolean).at(-1) ?? workspaceRoot;
+  const workspaceLabel = workspaceLabelFromRoot(workspaceRoot, workspaceRoot);
   sources.set(`workspace:${workspaceRoot}`, {
     id: `workspace:${workspaceRoot}`,
     kind: "workspace",
@@ -127,20 +129,27 @@ export function WorkspaceChromeControls({
   // 附件来源从消息序列派生；只订阅这个小列表，流式输出时不随每帧重渲染。
   const sources = useTranscriptSelect<SourceItem[]>(useCallback((messages: MessageBlock[]) => collectSources(workspaceRoot, messages), [workspaceRoot]), jsonEqual);
 
+  const environmentRequest = useRef(0);
   const loadEnvironment = async () => {
+    const request = ++environmentRequest.current;
     const api = workspacesApi.getEnvironment;
     setLoadingEnvironment(true);
     try {
-      setEnvironment(await api({ workspaceRoot }));
+      const snapshot = await api({ workspaceRoot });
+      if (request === environmentRequest.current) setEnvironment(snapshot);
     } catch (error) {
+      if (request !== environmentRequest.current) return;
+      setEnvironment(null);
       console.error("Failed to load workspace environment", error);
       setFeedback({ tone: "danger", message: error instanceof Error ? error.message : "加载工作区环境失败。" });
     } finally {
-      setLoadingEnvironment(false);
+      if (request === environmentRequest.current) setLoadingEnvironment(false);
     }
   };
 
   useEffect(() => {
+    environmentRequest.current++;
+    setLoadingEnvironment(false);
     setEnvironment(null);
     setFeedback(null);
     setDialog(null);
@@ -226,6 +235,9 @@ export function WorkspaceChromeControls({
           setEnvironmentOpen(next);
           if (next) {
             setFeedback(null);
+            // Environment reads branch metadata. Change counts have a separate
+            // Review snapshot which may predate edits made outside the app.
+            onWorkspaceChanged?.();
             void loadEnvironment();
           }
         }}
@@ -249,7 +261,11 @@ export function WorkspaceChromeControls({
             <button type="button" className={ROW_CLASS} onClick={() => { onOpenReview(); setEnvironmentOpen(false); }}>
               <GitCommitHorizontal size={15} aria-hidden="true" />
               <span className="min-w-0 flex-1">变更</span>
-              {reviewSummary?.status === "loading" ? <LoaderCircle size={13} className="animate-spin text-text-faint" aria-hidden="true" /> : hasChanges ? (
+              {environment?.git.available === false ? (
+                <span className="text-act-xs text-text-faint">本机没有可用的 Git</span>
+              ) : loadingEnvironment || reviewSummary?.status === "loading" ? <LoaderCircle size={13} className="animate-spin text-text-faint" aria-hidden="true" /> : reviewSummary?.status === "failed" ? (
+                <span className="text-act-xs text-text-faint">读取变更失败</span>
+              ) : hasChanges ? (
                 <span className="flex items-center gap-1 font-medium">
                   <span className="text-success">+{reviewSummary?.additions ?? 0}</span>
                   <span className="text-danger">-{reviewSummary?.deletions ?? 0}</span>
@@ -260,51 +276,55 @@ export function WorkspaceChromeControls({
               <Laptop size={15} aria-hidden="true" />
               <span className="min-w-0 flex-1">{environment?.locationKind === "worktree" ? "工作树" : "本机"}</span>
             </div>
-            {environment?.git.branch ? (
-              <Popover open={branchMenuOpen} onOpenChange={setBranchMenuOpen}>
-                <PopoverTrigger asChild>
-                  <button type="button" className={ROW_CLASS} title={environment.git.branch} aria-haspopup="menu">
+            {environment?.git.available && (
+              <>
+                {environment.git.branch ? (
+                  <Popover open={branchMenuOpen} onOpenChange={setBranchMenuOpen}>
+                    <PopoverTrigger asChild>
+                      <button type="button" className={ROW_CLASS} title={environment.git.branch} aria-haspopup="menu">
+                        <GitBranch size={15} aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{environment.git.branch}</span>
+                        <ChevronDown size={13} className="text-text-faint" aria-hidden="true" />
+                      </button>
+                    </PopoverTrigger>
+                    <BranchMenu
+                      branches={environment.git.branches ?? [{ name: environment.git.branch, current: true }]}
+                      busy={busy}
+                      onSelect={(branchName) => void switchBranch(branchName)}
+                      onCreate={() => {
+                        setBranchMenuOpen(false);
+                        setDialog({ kind: "branch" });
+                      }}
+                    />
+                  </Popover>
+                ) : (
+                  <button
+                    type="button"
+                    className={ROW_CLASS}
+                    disabled={busy}
+                    onClick={() => {
+                      if (!environment.git.repository) {
+                        setFeedback({ tone: "neutral", message: "当前目录不是 Git 仓库。" });
+                        return;
+                      }
+                      setDialog({ kind: "branch" });
+                    }}
+                  >
                     <GitBranch size={15} aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">{environment.git.branch}</span>
-                    <ChevronDown size={13} className="text-text-faint" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">创建分支</span>
                   </button>
-                </PopoverTrigger>
-                <BranchMenu
-                  branches={environment.git.branches ?? [{ name: environment.git.branch, current: true }]}
-                  busy={busy}
-                  onSelect={(branchName) => void switchBranch(branchName)}
-                  onCreate={() => {
-                    setBranchMenuOpen(false);
-                    setDialog({ kind: "branch" });
-                  }}
-                />
-              </Popover>
-            ) : (
-              <button
-                type="button"
-                className={ROW_CLASS}
-                disabled={busy}
-                onClick={() => {
-                  if (environment && !environment.git.repository) {
-                    setFeedback({ tone: "neutral", message: "当前目录不是 Git 仓库。" });
-                    return;
-                  }
-                  setDialog({ kind: "branch" });
-                }}
-              >
-                <GitBranch size={15} aria-hidden="true" />
-                <span className="min-w-0 flex-1">创建分支</span>
-              </button>
+                )}
+                <button
+                  type="button"
+                  className={ROW_CLASS}
+                  disabled={!canOpenGitPanel}
+                  onClick={() => setDialog({ kind: "git" })}
+                >
+                  <GitPullRequestArrow size={15} aria-hidden="true" />
+                  <span className="min-w-0 flex-1">提交或推送</span>
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              className={ROW_CLASS}
-              disabled={!canOpenGitPanel}
-              onClick={() => setDialog({ kind: "git" })}
-            >
-              <GitPullRequestArrow size={15} aria-hidden="true" />
-              <span className="min-w-0 flex-1">提交或推送</span>
-            </button>
           </section>
 
           <div className="h-px bg-line" />
@@ -625,7 +645,7 @@ function GitActionDialog({
               <button type="button" aria-label="提交" className="flex min-h-9 w-full items-center gap-2 rounded-act-md border-0 bg-hover-overlay px-2.5 text-left text-act-sm text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:text-text-faint" disabled={!canCommit} onClick={() => void onGitAction("commit", commitInput)}>
                 <GitCommitHorizontal size={15} aria-hidden="true" />
                 <span className="flex-1">提交</span>
-                <kbd aria-hidden="true" className="rounded bg-surface-subtle px-1.5 py-0.5 text-act-xxs text-text-faint">⌘↵</kbd>
+                <kbd aria-hidden="true" className="rounded bg-surface-subtle px-1.5 py-0.5 text-act-xxs text-text-faint">{formatAccelerator("CommandOrControl+Enter")}</kbd>
               </button>
               <button type="button" className={MENU_ITEM_CLASS} disabled={!canCommit} onClick={() => void onGitAction("commit_and_push", commitInput)}>
                 <MonitorUp size={15} aria-hidden="true" /> 提交并推送

@@ -1,7 +1,16 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, createConnection } from "node:net";
+import { win32 } from "node:path";
 import { hostChildEnv } from "@actspace/shared";
 export interface SshTunnel { port: number; close(): Promise<void> }
+
+// Use the system client on each platform, never a binary in a workspace or Git installation.
+export function sshExecutable(platform: NodeJS.Platform = process.platform, systemRoot = process.env.SystemRoot): string {
+  if (platform !== "win32") return "/usr/bin/ssh";
+  const root = systemRoot && /^[a-z]:[\\/]/i.test(systemRoot) ? systemRoot : "C:\\Windows";
+  return win32.join(root, "System32", "OpenSSH", "ssh.exe");
+}
+
 /** Only forwards to server loopback; relies on the user's existing OpenSSH trust configuration. */
 export async function openSshTunnel(alias: string, remotePort: number, configFile?: string, signal?: AbortSignal): Promise<SshTunnel> {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(alias) || !Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535) throw new Error("Invalid SSH host alias or port");
@@ -11,10 +20,12 @@ export async function openSshTunnel(alias: string, remotePort: number, configFil
   const port = (server.address() as { port: number }).port;
   await new Promise<void>(resolve => server.close(() => resolve()));
   signal?.throwIfAborted();
-  const child = spawn("/usr/bin/ssh", [...(configFile ? ["-F", configFile] : []), "-N", "-T", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "StrictHostKeyChecking=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3", "-L", `127.0.0.1:${port}:127.0.0.1:${remotePort}`, "--", alias], { stdio: ["ignore", "ignore", "pipe"], env: hostChildEnv(process.env) });
+  const child = spawn(sshExecutable(), [...(configFile ? ["-F", configFile] : []), "-N", "-T", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "StrictHostKeyChecking=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3", "-L", `127.0.0.1:${port}:127.0.0.1:${remotePort}`, "--", alias], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: hostChildEnv(process.env) });
   let error = "", failure: Error | undefined;
   child.stderr.on("data", bytes => { error = (error + String(bytes)).slice(-4096); });
-  child.once("error", value => { failure = value; });
+  child.once("error", (value: NodeJS.ErrnoException) => {
+    failure = value.code === "ENOENT" ? new Error("System OpenSSH client not found") : value;
+  });
   child.once("exit", () => { failure = new Error(error.trim() || "SSH tunnel exited"); });
   try {
     for (let attempt = 0; attempt < 120; attempt++) {
@@ -35,7 +46,7 @@ function listening(port: number): Promise<boolean> {
   });
 }
 async function stop(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>(resolve => {
     const timer = setTimeout(() => child.kill("SIGKILL"), 1000);
     child.once("exit", () => { clearTimeout(timer); resolve(); }); child.kill("SIGTERM");

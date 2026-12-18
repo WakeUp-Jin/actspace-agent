@@ -1,13 +1,15 @@
 import { mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { canonicalPath, resolvePolicy, sandboxTemplate, templateCapabilities } from "../policy.js";
 import { homePath } from "@actspace/shared";
 import type { SandboxRequest } from "../types.js";
 
-const home = "/Users/agent";
+const home = resolve("/Users/agent");
+const work = resolve("/work");
+const scratch = resolve("/scratch");
 const template = sandboxTemplate("tool", { homeDir: home, platform: "darwin" })!;
-const request = (overrides: Partial<SandboxRequest> = {}): SandboxRequest => ({ purpose: "tool", isolation: "sandboxed", argv: ["/bin/zsh", "-lc", "true"], cwd: "/work", env: { A: "1" }, scratchDir: "/scratch", filesystem: { readWrite: ["/work", "/scratch"] }, ...overrides });
+const request = (overrides: Partial<SandboxRequest> = {}): SandboxRequest => ({ purpose: "tool", isolation: "sandboxed", argv: ["/bin/zsh", "-lc", "true"], cwd: work, env: { A: "1" }, scratchDir: scratch, filesystem: { readWrite: [work, scratch] }, ...overrides });
 
 describe("sandbox policy", () => {
   it("merges the tool template over defaults and derives git write protection for each writable root", async () => {
@@ -16,25 +18,25 @@ describe("sandbox policy", () => {
     if (!resolved.ok) return;
     expect(resolved.policy.network).toEqual({ mode: "unrestricted" });
     expect(resolved.policy.filesystem.read).toEqual({ mode: "all" });
-    expect(resolved.policy.filesystem.denyRead).toEqual(expect.arrayContaining([`${home}/.ssh`, `${home}/.aws`, `${home}/Library/Keychains`, "/Library/Keychains"]));
-    expect(resolved.policy.filesystem.denyWrite).toEqual(["/scratch/.git/config", "/scratch/.git/hooks", "/work/.git/config", "/work/.git/hooks"]);
+    expect(resolved.policy.filesystem.denyRead).toEqual(expect.arrayContaining([join(home, ".ssh"), join(home, ".aws"), join(home, "Library/Keychains"), resolve("/Library/Keychains")]));
+    expect(resolved.policy.filesystem.denyWrite).toEqual([join(scratch, ".git/config"), join(scratch, ".git/hooks"), join(work, ".git/config"), join(work, ".git/hooks")]);
     expect(resolved.policy.requiredCapabilities).toEqual(["filesystem.read-deny", "filesystem.write", "filesystem.write-deny", "process.inherit"]);
     expect(Object.isFrozen(resolved.policy)).toBe(true);
   });
 
   it("only grants the linked tree and common git metadata, requiring real write protection", async () => {
-    const repo = "/data/harness/repo";
-    const worktree = "/data/harness/worktrees/edit";
+    const repo = resolve("/data/harness/repo");
+    const worktree = resolve("/data/harness/worktrees/edit");
     const pluginEdits = [{ repo, worktree }];
     for (const platform of ["darwin", "linux"] as const) {
       const result = await resolvePolicy(request({ pluginEdits }), sandboxTemplate("tool", { homeDir: home, platform }));
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      expect(result.policy.filesystem.readWrite).toEqual([join(repo, ".git"), worktree, "/scratch", "/work"]);
+      expect(result.policy.filesystem.readWrite).toEqual([join(repo, ".git"), worktree, scratch, work]);
       expect(result.policy.filesystem.denyWrite).toEqual(expect.arrayContaining([join(repo, ".git/hooks"), join(repo, ".git/config")]));
       expect(result.policy.requiredCapabilities).toContain("filesystem.write-deny");
     }
-    for (const root of ["/data", repo, "/data/harness/worktrees/other"]) {
+    for (const root of [resolve("/data"), repo, resolve("/data/harness/worktrees/other")]) {
       expect(await resolvePolicy(request({ pluginEdits, filesystem: { readWrite: [root] } }), template)).toMatchObject({ ok: false });
     }
   });
@@ -46,7 +48,7 @@ describe("sandbox policy", () => {
     const worktree = join(base, "worktrees", "edit");
     await mkdir(repo);
     await mkdir(join(base, "worktrees"));
-    await symlink(repo, worktree);
+    await symlink(repo, worktree, process.platform === "win32" ? "junction" : "dir");
     expect(await resolvePolicy(request({ pluginEdits: [{ repo, worktree }] }), template)).toMatchObject({ ok: false });
   });
 
@@ -59,9 +61,9 @@ describe("sandbox policy", () => {
   });
 
   it("rejects writable paths that overlap denied reads, relative paths, and missing templates", async () => {
-    expect(await resolvePolicy(request({ filesystem: { readWrite: [home] } }), template)).toEqual({ ok: false, reasons: expect.arrayContaining([expect.stringContaining(`${home}/.ssh`)]) });
-    expect(await resolvePolicy(request({ filesystem: { readWrite: [`${home}/.ssh/keys`] } }), template)).toMatchObject({ ok: false });
-    expect(await resolvePolicy(request({ filesystem: { readWrite: ["/"] } }), template)).toMatchObject({ ok: false });
+    expect(await resolvePolicy(request({ filesystem: { readWrite: [home] } }), template)).toEqual({ ok: false, reasons: expect.arrayContaining([expect.stringContaining(join(home, ".ssh"))]) });
+    expect(await resolvePolicy(request({ filesystem: { readWrite: [join(home, ".ssh/keys")] } }), template)).toMatchObject({ ok: false });
+    expect(await resolvePolicy(request({ filesystem: { readWrite: [resolve("/")] } }), template)).toMatchObject({ ok: false });
     expect(await resolvePolicy(request({ cwd: "relative" }), template)).toMatchObject({ ok: false });
     expect(await resolvePolicy(request({ argv: [] }), template)).toMatchObject({ ok: false });
     expect(await resolvePolicy(request(), undefined)).toEqual({ ok: false, reasons: ['No sandbox template for purpose "tool".'] });
@@ -69,17 +71,17 @@ describe("sandbox policy", () => {
 
   it("treats a name that merely starts with two dots as inside its parent", async () => {
     // 可写目录里面有一个禁止读取的 `..secrets`，两者重叠，要拒绝。
-    const overlapping = await resolvePolicy(request({ filesystem: { readWrite: ["/work"], denyRead: ["/work/..secrets"] } }), template);
-    expect(overlapping).toEqual({ ok: false, reasons: ["Writable path /work overlaps denied read path /work/..secrets."] });
+    const overlapping = await resolvePolicy(request({ filesystem: { readWrite: [work], denyRead: [join(work, "..secrets")] } }), template);
+    expect(overlapping).toEqual({ ok: false, reasons: [`Writable path ${work} overlaps denied read path ${join(work, "..secrets")}.`] });
     // 模板只允许读 /data 时，/data/..cache 在里面，/data/../etc 不在。
-    const narrow = { ...template, read: { mode: "only" as const, paths: ["/data"] } };
-    expect(await resolvePolicy(request({ filesystem: { readWrite: ["/work"], read: { mode: "only", paths: ["/data/..cache"] } } }), narrow)).toMatchObject({ ok: true });
-    expect(await resolvePolicy(request({ filesystem: { readWrite: ["/work"], read: { mode: "only", paths: ["/data/../etc"] } } }), narrow)).toEqual({ ok: false, reasons: [expect.stringContaining("Read access is wider")] });
+    const narrow = { ...template, read: { mode: "only" as const, paths: [resolve("/data")] } };
+    expect(await resolvePolicy(request({ filesystem: { readWrite: [work], read: { mode: "only", paths: [resolve("/data/..cache")] } } }), narrow)).toMatchObject({ ok: true });
+    expect(await resolvePolicy(request({ filesystem: { readWrite: [work], read: { mode: "only", paths: ["/data/../etc"] } } }), narrow)).toEqual({ ok: false, reasons: [expect.stringContaining("Read access is wider")] });
   });
 
   it("fingerprints limits only, stably", async () => {
     const a = await resolvePolicy(request(), template);
-    const b = await resolvePolicy(request({ argv: ["/bin/sh", "-c", "other"], env: { B: "2" }, filesystem: { readWrite: ["/scratch", "/work"] } }), template);
+    const b = await resolvePolicy(request({ argv: ["/bin/sh", "-c", "other"], env: { B: "2" }, filesystem: { readWrite: [scratch, work] } }), template);
     const c = await resolvePolicy(request({ network: { mode: "blocked" } }), template);
     expect(a.ok && b.ok && c.ok).toBe(true);
     if (!a.ok || !b.ok || !c.ok) return;
@@ -90,8 +92,8 @@ describe("sandbox policy", () => {
 
   it("reports template capabilities and platform-specific private paths", () => {
     expect(templateCapabilities(template)).toEqual(["filesystem.read-deny", "filesystem.write", "filesystem.write-deny", "process.inherit"]);
-    const linux = sandboxTemplate("tool", { homeDir: "/home/agent", platform: "linux" })!;
-    expect(linux.denyRead).toContain("/home/agent/.local/share/keyrings");
+    const linux = sandboxTemplate("tool", { homeDir: resolve("/home/agent"), platform: "linux" })!;
+    expect(linux.denyRead).toContain(resolve("/home/agent/.local/share/keyrings"));
     expect(linux.denyWriteWithinWritable).toEqual([]);
     expect(linux.guardedWithinWritable).toEqual([".git/hooks", ".git/config"]);
     expect(templateCapabilities(linux)).not.toContain("filesystem.write-deny");
@@ -106,7 +108,7 @@ describe("sandbox policy", () => {
     expect(resolved.ok).toBe(true);
     if (!resolved.ok) return;
     expect(resolved.policy.network).toEqual({ mode: "allowlist", domains: ["api.example.com", "b.example.com"], localPorts: [3000, 8080], upstreamProxy: "127.0.0.1:7897" });
-    expect(resolved.policy.filesystem.denyRead).toContain(`${home}/.ssh`);
+    expect(resolved.policy.filesystem.denyRead).toContain(join(home, ".ssh"));
     expect(resolved.policy.requiredCapabilities).toEqual(["filesystem.read-deny", "filesystem.write", "filesystem.write-deny", "network.allowlist", "network.local-ports", "network.upstream-proxy", "process.inherit"]);
     expect(await run({ mode: "allowlist", domains: [] })).toEqual({ ok: false, reasons: [expect.stringContaining("at least one domain")] });
     expect(await run({ mode: "allowlist", domains: [], localPorts: [11434] })).toMatchObject({ ok: true });
@@ -129,37 +131,41 @@ describe("sandbox policy", () => {
 
   it("canonicalizes symlinks through the longest existing prefix", async () => {
     const root = await mkdtemp(join(tmpdir(), "sandbox-policy-"));
-    await mkdir(join(root, "real"));
-    await symlink(join(root, "real"), join(root, "link"));
-    const real = await canonicalPath(join(root, "real"));
-    expect(await canonicalPath(join(root, "link", "missing", "file"))).toBe(join(real, "missing", "file"));
+    try {
+      await mkdir(join(root, "real"));
+      await symlink(join(root, "real"), join(root, "link"), process.platform === "win32" ? "junction" : "dir");
+      const real = await canonicalPath(join(root, "real"));
+      expect(await canonicalPath(join(root, "link", "missing", "file"))).toBe(join(real, "missing", "file"));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   describe("secrets file", () => {
-    const dataRoot = "/Users/agent/.actspace";
+    const dataRoot = join(home, ".actspace");
     const secretsPath = homePath(dataRoot, "secrets");
 
     it("denies reading the secrets file under the Host's dataRoot", async () => {
       const selected = sandboxTemplate("tool", { homeDir: home, platform: "darwin", secretsPath })!;
       expect(selected.denyRead).toContain(secretsPath);
-      const resolved = await resolvePolicy(request({ filesystem: { readWrite: ["/work"] } }), selected);
+      const resolved = await resolvePolicy(request({ filesystem: { readWrite: [work] } }), selected);
       if (!resolved.ok) throw new Error(resolved.reasons.join());
       expect(resolved.policy.filesystem.denyRead).toContain(secretsPath);
     });
 
     it("follows a custom dataRoot instead of the user's home", async () => {
-      const custom = homePath("/srv/actspace-data", "secrets");
+      const custom = homePath(resolve("/srv/actspace-data"), "secrets");
       const selected = sandboxTemplate("tool", { homeDir: home, platform: "darwin", secretsPath: custom })!;
       const resolved = await resolvePolicy(request(), selected);
       if (!resolved.ok) throw new Error(resolved.reasons.join());
-      expect(resolved.policy.filesystem.denyRead).toContain("/srv/actspace-data/secrets.json");
+      expect(resolved.policy.filesystem.denyRead).toContain(resolve("/srv/actspace-data/secrets.json"));
       expect(resolved.policy.filesystem.denyRead).not.toContain(secretsPath);
     });
 
     it("rejects a writable root that contains the secrets file", async () => {
       const selected = sandboxTemplate("tool", { homeDir: home, platform: "darwin", secretsPath })!;
-      for (const root of [dataRoot, "/Users/agent", secretsPath]) {
-        const resolved = await resolvePolicy(request({ filesystem: { readWrite: [root, "/scratch"] } }), selected);
+      for (const root of [dataRoot, home, secretsPath]) {
+        const resolved = await resolvePolicy(request({ filesystem: { readWrite: [root, scratch] } }), selected);
         expect(resolved).toEqual({ ok: false, reasons: expect.arrayContaining([`Writable path ${root} overlaps denied read path ${secretsPath}.`]) });
       }
     });

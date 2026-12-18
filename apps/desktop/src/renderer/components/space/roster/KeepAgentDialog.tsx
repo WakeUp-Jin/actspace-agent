@@ -4,6 +4,7 @@ import { promoteAgent } from "../../../api/agents";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialog";
+import { isImeKey, keepOpenDuringComposition } from "../../ui/ime";
 import { FieldInput, FormError, FormField } from "./FormField";
 import { GrowOverlay } from "./GrowOverlay";
 
@@ -39,7 +40,7 @@ export function KeepAgentDialog({ agent, onClose, onKept }: {
   if (grown) return <GrowOverlay agentId={grown.id} name={grown.name} avatar={grown.avatar} onDone={onClose} />;
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
-      <DialogContent size="md" closeOnOutsideClick={false} className="p-5">
+      <DialogContent size="md" closeOnOutsideClick={false} className="p-5" onEscapeKeyDown={keepOpenDuringComposition}>
         <DialogTitle className="text-act-lg font-semibold text-text-main">留下它</DialogTitle>
         <DialogBody className="mt-4 flex flex-col gap-3">
           <FormField label="名字" required htmlFor="keep-agent-name">
@@ -49,7 +50,11 @@ export function KeepAgentDialog({ agent, onClose, onKept }: {
               maxLength={40}
               autoFocus
               onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void keep(); } }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || isImeKey(event.nativeEvent)) return;
+                event.preventDefault();
+                void keep();
+              }}
             />
           </FormField>
           <FormError message={error} />

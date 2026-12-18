@@ -1,4 +1,5 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import "../../../posix-test-paths.js";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolvePolicy, sandboxTemplate, type SandboxHostPort, type SandboxPolicy, type SandboxRequest } from "@actspace/sandbox";
@@ -137,6 +138,11 @@ function fakeHost(platform: NodeJS.Platform, nonoPath: string | undefined, run: 
 }
 
 describe("nono backend", () => {
+  async function scratchDir(prefix: string) {
+    const directory = await mkdtemp(join(tmpdir(), prefix));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    return directory;
+  }
   it("is unavailable without the bundled binary, off macOS/Linux, or when the probe fails", async () => {
     expect(await createNonoBackend(fakeHost("darwin", undefined)).probe()).toEqual({ available: false, reason: "The bundled nono binary was not found." });
     expect(await createNonoBackend(fakeHost("win32", "/n")).probe()).toEqual({ available: false, reason: "nono does not support win32." });
@@ -152,7 +158,7 @@ describe("nono backend", () => {
   });
 
   it("writes the config to scratch, wraps argv, strips NONO_ variables and removes the file on dispose", async () => {
-    const scratch = await mkdtemp(join(tmpdir(), "nono-prepare-"));
+    const scratch = await scratchDir("nono-prepare-");
     const tree = { ...TREE, "/work": "dir" as const, [scratch]: "dir" as const };
     const policy = { ...await policyFor("darwin"), scratchDir: scratch, env: { HOME: "/Users/agent", NONO_ALLOW: "/" }, filesystem: { ...(await policyFor("darwin")).filesystem, readWrite: ["/work"] } };
     const launch = await createNonoBackend(fakeHost("darwin", "/n"), fakeFs(tree)).prepare(policy);
@@ -178,12 +184,12 @@ describe("nono backend", () => {
   });
 
   it.each(["darwin", "linux"] as const)("uses nono run with a profile for allowlists on %s and drops the caller's proxy", async platform => {
-    const scratch = await mkdtemp(join(tmpdir(), "nono-run-"));
+    const scratch = await scratchDir("nono-run-");
     const tree = { ...TREE, "/work": "dir" as const, [scratch]: "dir" as const };
     const allowlisted = { ...sandboxTemplate("tool", { homeDir: "/Users/agent", platform })!, denyWriteWithinWritable: [] };
-    const resolved = await resolvePolicy(request({ scratchDir: scratch, filesystem: { readWrite: ["/work"] }, env: { HOME: "/Users/agent", HTTPS_PROXY: "http://corp:8080", NONO_ALLOW: "/" }, network: { mode: "allowlist", domains: ["a.com"] } }), allowlisted);
+    const resolved = await resolvePolicy(request({ filesystem: { readWrite: ["/work"] }, env: { HOME: "/Users/agent", HTTPS_PROXY: "http://corp:8080", NONO_ALLOW: "/" }, network: { mode: "allowlist", domains: ["a.com"] } }), allowlisted);
     if (!resolved.ok) throw new Error(resolved.reasons.join());
-    const launch = await createNonoBackend(fakeHost(platform, "/n"), fakeFs(tree)).prepare(resolved.policy);
+    const launch = await createNonoBackend(fakeHost(platform, "/n"), fakeFs(tree)).prepare({ ...resolved.policy, scratchDir: scratch });
     const configPath = launch.spawn.args[6];
     expect(launch.spawn).toEqual({ command: "/n", args: ["run", "-s", "--no-diagnostics", "--no-audit", "--no-rollback", "-p", configPath, "--", "/bin/zsh", "-lc", "true"], cwd: "/work", env: { HOME: "/Users/agent" } });
     const profile = JSON.parse(await readFile(configPath, "utf8"));

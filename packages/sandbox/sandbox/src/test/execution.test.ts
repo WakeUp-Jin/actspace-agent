@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { createSandboxService } from "../service.js";
 import { BackendRegistry } from "../select.js";
 import type { SandboxRequest } from "../types.js";
@@ -24,6 +25,19 @@ describe("backend selection", () => {
     expect(await failing.select(["filesystem.write-deny"])).toEqual({ ok: false, reasons: ["nono: not bundled", "partial 2: filesystem.write-deny=partial"] });
   });
 
+  it("skips incompatible backends before probing, preserving priority and generic lookups", async () => {
+    const registry = new BackendRegistry();
+    const pwsh = fakeBackend("appcontainer", 100);
+    registry.register(Object.assign(pwsh, { tools: ["pwsh"] as const }));
+    expect(await registry.select([], "bash")).toEqual({ ok: false, reasons: ["appcontainer: does not support bash."] });
+    expect(pwsh.probes).toBe(0);
+    registry.register(fakeBackend("portable", 50));
+    expect(await registry.select([], "bash")).toMatchObject({ ok: true, backend: { id: "portable" } });
+    expect(await registry.select([], "pwsh")).toMatchObject({ ok: true, backend: { id: "appcontainer" } });
+    expect(await registry.select([])).toMatchObject({ ok: true, backend: { id: "appcontainer" } });
+    expect(pwsh.probes).toBe(1);
+  });
+
   it("caches probes until the backend is unregistered, and rejects duplicate ids", async () => {
     const registry = new BackendRegistry();
     const backend = fakeBackend("nono", 100);
@@ -37,6 +51,36 @@ describe("backend selection", () => {
     expect(backend.probes).toBe(2);
   });
 
+  it.each(["timeout", "throw"])("shares pending probes and retries a %s after 60 seconds", async failure => {
+    const registry = new BackendRegistry();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const backend = fakeBackend("windows", 1, async () => {
+      if (backend.probes > 1) return { available: true, version: "1", capabilities: FULL };
+      await pending;
+      if (failure === "throw") throw new Error("timeout");
+      return { available: false, reason: "timeout" };
+    });
+    registry.register(backend);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    try {
+      const first = registry.select([]);
+      await Promise.resolve();
+      clock.mockReturnValue(90_000);
+      const second = registry.select([]);
+      finish();
+      expect(await Promise.all([first, second])).toMatchObject([{ ok: false }, { ok: false }]);
+      clock.mockReturnValue(149_999);
+      expect(await registry.select([])).toMatchObject({ ok: false });
+      expect(backend.probes).toBe(1);
+      clock.mockReturnValue(150_000);
+      expect(await Promise.all([registry.select([]), registry.select([])])).toMatchObject([{ ok: true }, { ok: true }]);
+      clock.mockReturnValue(500_000);
+      expect(await registry.select([])).toMatchObject({ ok: true });
+      expect(backend.probes).toBe(2);
+    } finally { clock.mockRestore(); }
+  });
+
   it("turns a throwing probe into an unavailable reason", async () => {
     const registry = new BackendRegistry();
     registry.register(fakeBackend("broken", 1, async () => { throw new Error("boom"); }));
@@ -45,8 +89,45 @@ describe("backend selection", () => {
 });
 
 describe("sandbox execution", () => {
+  it.each([0, 19])("commits only a clean exit, reports conflicts and always disposes (%i)", async exitCode => {
+    const host = fakeHost();
+    const service = createSandboxService({ host, timing });
+    const backend = fakeBackend("staged", 50);
+    const events: string[] = [];
+    service.register({ ...backend, async prepare(policy) {
+      return { ...await backend.prepare(policy),
+        async commit() { events.push("commit"); throw new Error("conflict"); },
+        async dispose() { events.push("dispose"); },
+      };
+    } });
+    const run = service.run(request());
+    while (!host.processes[0]) await tick();
+    host.processes[0].exit({ exitCode });
+    const result = await run.result;
+    expect(result.facts.writeback).toEqual(exitCode === 0 ? undefined : { status: "discarded" });
+    expect(events).toEqual(exitCode === 0 ? ["commit", "dispose"] : ["dispose"]);
+    expect(result.facts.cleanup).toEqual(exitCode === 0 ? { failed: "conflict" } : "ok");
+  });
+
+  it.each(["exited", "timed_out", "cancelled"] as const)("reports staged writeback for %s", async status => {
+    const host = fakeHost();
+    const service = createSandboxService({ host, timing });
+    const backend = fakeBackend("staged", 50);
+    const skipped = [{ path: "workspace/a", renamedTo: "workspace/b" }];
+    service.register({ ...backend, async prepare(policy) {
+      return { ...await backend.prepare(policy), async commit() { return skipped; } };
+    } });
+    const run = service.run(request(status === "timed_out" ? { timeoutMs: 20 } : {}));
+    while (!host.processes[0]) await tick();
+    if (status === "exited") host.processes[0].exit({ exitCode: 0 });
+    if (status === "cancelled") run.terminate();
+    expect(await run.result).toMatchObject({ outcome: { status }, facts: {
+      cleanup: "ok", writeback: status === "exited" ? { status: "committed", skipped } : { status: "discarded" },
+    } });
+  });
+
   it("the policy handed to the backend denies reading the Host's secrets file", async () => {
-    const secretsPath = "/data/actspace/secrets.json";
+    const secretsPath = resolve("/data/actspace/secrets.json");
     const host = { ...fakeHost(), secretsPath };
     const service = createSandboxService({ host, timing });
     const backend = fakeBackend("nono", 100, { available: true, version: "1.0.0", capabilities: { ...FULL, "network.allowlist": "full" } });
@@ -59,11 +140,12 @@ describe("sandbox execution", () => {
   });
 
   it("refuses to run when a writable root contains the secrets file", async () => {
-    const host = { ...fakeHost(), secretsPath: "/data/actspace/secrets.json" };
+    const root = resolve("/data/actspace");
+    const host = { ...fakeHost(), secretsPath: join(root, "secrets.json") };
     const service = createSandboxService({ host, timing });
     service.register(fakeBackend("nono", 100));
-    const result = await service.run(request({ filesystem: { readWrite: ["/data/actspace", "/scratch"] } })).result;
-    expect(JSON.stringify(result.outcome)).toContain("Writable path /data/actspace overlaps denied read path /data/actspace/secrets.json.");
+    const result = await service.run(request({ filesystem: { readWrite: [root, resolve("/scratch")] } })).result;
+    expect(result.outcome).toEqual({ status: "prepare_failed", reasons: [`Writable path ${root} overlaps denied read path ${host.secretsPath}.`] });
   });
 
   it("runs through the selected backend and reports facts separately from the exit", async () => {
@@ -139,6 +221,23 @@ describe("sandbox execution", () => {
     expect((await stuck.result).outcome).toEqual({ status: "cancelled", exitCode: null, signal: null, residual: true });
   });
 
+  it("starts the grace period only after asynchronous signalling completes", async () => {
+    const host = fakeHost({ ignore: ["SIGTERM"] });
+    const service = createSandboxService({ host, timing });
+    service.register(fakeBackend("windows", 100));
+    const run = service.run(request());
+    while (!host.processes[0]) await tick();
+    const child = host.processes[0];
+    let finish!: () => void;
+    const pendingSignal = new Promise<void>(resolve => { finish = resolve; });
+    Object.assign(child, { pendingSignal });
+    run.terminate();
+    await new Promise(resolve => setTimeout(resolve, timing.killGraceMs * 2));
+    expect(child.signals).toEqual(["SIGTERM"]);
+    finish();
+    expect((await run.result).outcome).toMatchObject({ status: "cancelled", signal: "SIGKILL", residual: false });
+  });
+
   it("kills surviving descendants after the leader exits and reports residue when they persist", async () => {
     const host = fakeHost({ descendantsSurvive: true, ignore: ["SIGKILL"] });
     const service = createSandboxService({ host, timing });
@@ -206,6 +305,21 @@ describe("sandbox execution", () => {
 });
 
 describe("sandbox service status", () => {
+  it("applies the same tool restrictions at approval and launch without running outside the sandbox", async () => {
+    const host = fakeHost({ startError: "unexpected spawn" });
+    const service = createSandboxService({ host, timing });
+    const backend = fakeBackend("appcontainer", 50);
+    service.register(Object.assign(backend, { tools: ["pwsh"] as const }));
+    expect(await service.status()).toMatchObject({ available: true });
+    expect(await service.status("tool", "pwsh")).toMatchObject({ available: true });
+    const bash = await service.status("tool", "bash");
+    expect(bash.available).toBe(false);
+    const result = await service.run(request({ tool: "bash" })).result;
+    expect(result.outcome).toEqual({ status: "prepare_failed", reasons: bash.reasons });
+    expect(backend.prepared).toHaveLength(0);
+    expect(host.processes).toHaveLength(0);
+  });
+
   it("reports the selected backend or the reasons nothing qualifies", async () => {
     const service = createSandboxService({ host: fakeHost(), timing });
     expect(await service.status()).toEqual({ available: false, isolation: "sandboxed", reasons: ["No sandbox backend is registered."] });

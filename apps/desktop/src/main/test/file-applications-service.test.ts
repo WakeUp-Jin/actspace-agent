@@ -1,8 +1,10 @@
 import { DesktopRpc } from "../service";
+import * as nodePath from "node:path";
+import { isLexicallyInside } from "@actspace/shared";
 function fixture(roots: AppDataRoots) {
   return new DesktopRpc({ async call(method, params) {
     const path = join(roots.workspaceRoot, String(params.relativePath));
-    if (method !== "workspaces.resolvePath" || !path.startsWith(roots.workspaceRoot + "/")) throw Error("outside workspace");
+    if (method !== "workspaces.resolvePath" || !isLexicallyInside(nodePath, roots.workspaceRoot, path, { includeRoot: false })) throw Error("outside workspace");
     return { path: await realpath(path) };
   } });
 }

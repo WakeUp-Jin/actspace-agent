@@ -1,6 +1,7 @@
 import { Check, Copy, FileText, TextWrap } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { loadAppearance } from "../../../appearance/storage";
+import { workspaceFileTitle } from "../../files/workspace-file-kind";
 import { parseInlinePath, resolveWorkspacePath } from "../../markdown-common/paths";
 import { PlainButton } from "../../ui/PlainButton";
 import { MermaidDiagramBlock } from "../MermaidDiagramBlock";
@@ -54,7 +55,7 @@ function CodeTitle({ title }: { title: string }) {
   const path = hit && resolveWorkspacePath(hit.path, { workspaceRoot });
   if (hit && path && openPath) {
     return (
-      <PlainButton className="md-code-title is-path" title={`在 ActSpace 中打开 ${title}`} onClick={() => (hit.line ? openPath(path, hit.line) : openPath(path))}>
+      <PlainButton className="md-code-title is-path" title={`${workspaceFileTitle(path, hit.line, Boolean(workspaceRoot))} ${title}`} onClick={() => (hit.line ? openPath(path, hit.line) : openPath(path))}>
         <FileText size={12} aria-hidden="true" />
         <span>{title}</span>
       </PlainButton>

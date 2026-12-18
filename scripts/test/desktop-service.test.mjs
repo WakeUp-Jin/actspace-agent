@@ -16,24 +16,34 @@ import { HostClient } from "../../packages/client/client/dist/host/client.js";
 
 const cli = resolve(process.env.ACTSPACE_HOST_TEST_CLI ?? "apps/cli/dist/cli.js");
 const exec = promisify(execFile);
+const desktopChildren = new WeakMap();
 
 async function start(t, { root, mode, prepare, mock = true } = {}) {
-  const first = !root;
-  root ??= await realpath(await mkdtemp(join(tmpdir(), "actspace-desktop-child-")));
+  if (!root) {
+    root = await realpath(await mkdtemp(join(tmpdir(), "actspace-desktop-child-")));
+    // A test can restart this host more than once. A timed-out restart may
+    // still own SQLite files when the first after-hook tries to remove them.
+    const instances = [];
+    desktopChildren.set(t, instances);
+    t.after(async () => {
+      for (const { child, exited } of instances) {
+        if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL");
+        await exited;
+      }
+      await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    });
+  }
   const home = join(root, "data");
-  const env = { ...process.env, HOME: root, ACTSPACE_HOME: home, ACTSPACE_DESKTOP_DATA_DIR: join(root, "app") };
+  const env = { ...process.env, HOME: root, USERPROFILE: root, ACTSPACE_HOME: home, ACTSPACE_DESKTOP_DATA_DIR: join(root, "app") };
   if (prepare) { await mkdir(home, { recursive: true }); await prepare(home, env); }
+  t.signal.throwIfAborted();
   const execArgv = mode ? ["--import", new URL("./fixtures/service-startup.mjs", import.meta.url).href] : [];
   if (mode) env.ACTSPACE_TEST_STARTUP = mode;
   const child = fork(cli, ["host", "serve", "--desktop", "--replace", ...(mock ? ["--mock"] : []), "--config", join(home, "host.json")], { env, execArgv, silent: true });
   let logs = "";
   for (const pipe of [child.stdout, child.stderr]) pipe.on("data", bytes => { logs += bytes; });
   const exited = once(child, "exit");
-  t.after(async () => {
-    if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL");
-    await exited;
-    if (first) await rm(root, { recursive: true, force: true });
-  });
+  desktopChildren.get(t).push({ child, exited });
   const token = randomUUID();
   const message = once(child, "message").then(([value]) => value);
   child.send({ kind: "start", token });
@@ -87,6 +97,20 @@ test("disconnect after locking but before readiness", { timeout: 20000 }, async 
   await assert.rejects(stat(lock), { code: "ENOENT" });
 });
 
+test("teardown stops a pending restart before removing its shared directory", { timeout: 30000 }, async t => {
+  let pending;
+  await t.test("leave the second child inside boot", async run => {
+    const first = await start(run, { mode: "pause" });
+    assert.equal((await Promise.race([first.message, first.exited])).kind, "inside-boot");
+    first.child.disconnect();
+    await first.exited;
+    pending = await start(run, { root: first.root, mode: "pause" });
+    assert.equal((await Promise.race([pending.message, pending.exited])).kind, "inside-boot");
+  });
+  assert.ok(pending.child.exitCode !== null || pending.child.signalCode !== null);
+  await assert.rejects(stat(pending.root), { code: "ENOENT" });
+});
+
 test("the recovery inventory and CLI build version survive a failure importing the Runtime entry", { timeout: 20000 }, async t => {
   const service = await start(t, { mode: "runtime" });
   const client = await authenticated(t, service, "blocked");
@@ -97,7 +121,8 @@ test("the recovery inventory and CLI build version survive a failure importing t
   assert.doesNotMatch(service.logs(), /synthetic-private-marker/);
 });
 
-test("an import failure in Node tool ports still permits recovery and offline inspection", { timeout: 30000 }, async t => {
+// Three complete launches including a real Git bundle on the Windows filesystem.
+test("an import failure in Node tool ports still permits recovery and offline inspection", { timeout: process.platform === "win32" ? 90000 : 30000 }, async t => {
   const service = await start(t, { mode: "ports", prepare: async home => {
     const { ensureRepo, runGit } = await import("../../packages/harness-evolution/harness-repo/dist/index.js");
     const { repo } = await ensureRepo(home);
@@ -164,14 +189,19 @@ test("disable a broken plugin over the recovery gateway and restart with the sam
   await next.exited;
 });
 
+async function configureDesktopModel(home, env, baseUrl) {
+  const config = join(home, "host.json");
+  const workspace = join(dirname(home), "workspace");
+  await mkdir(workspace);
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: home, listen: { address: "127.0.0.1", port: 0 },
+    allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: workspace }] }));
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions",
+    "--base-url", baseUrl, "--model", "fixture", "--key", "fixture-only"], { env });
+}
+
 test("desktop service forks a submitted upload into a separately owned downloadable artifact", { timeout: 30000 }, async t => {
   const service = await start(t, { prepare: async (home, env) => {
-    const config = join(home, "host.json"), workspace = join(dirname(home), "workspace");
-    await mkdir(workspace);
-    await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: home, listen: { address: "127.0.0.1", port: 0 },
-      allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: workspace }] }));
-    await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions",
-      "--base-url", "http://127.0.0.1:1", "--model", "fixture", "--key", "fixture-only"], { env });
+    await configureDesktopModel(home, env, "http://127.0.0.1:1");
   } });
   const client = await authenticated(t, service, "ready");
   const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
@@ -208,6 +238,65 @@ test("desktop service forks a submitted upload into a separately owned downloada
   assert.equal((await service.exited)[0], 0, service.logs());
 });
 
+test("desktop records the selected connection when two relays offer the same model", { timeout: 90000 }, async t => {
+  const service = await start(t, { mock: false });
+  const client = await authenticated(t, service, "ready");
+  const add = async label => {
+    const { revision } = await client.call("settings.getV4");
+    const saved = await client.call("modelConnections.create", {
+      expectedRevision: revision, templateId: "custom", protocol: "openai-completions", label,
+      baseUrl: "http://127.0.0.1:1/v1", apiKey: "fixture-only", models: [{ apiModel: "fixture-chat" }],
+    });
+    assert.equal(saved.ok, true, saved.error?.message);
+    return saved.connectionId;
+  };
+  const a = await add("甲");
+  const b = await add("乙");
+  assert.notEqual(a, b);
+  const { models } = await client.call("models.listUsable", { purpose: "chat" });
+  const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
+  const expected = [];
+  for (const id of [a, b]) {
+    const model = models.find(m => m.connectionId === id);
+    assert.equal(model?.apiModel, "fixture-chat");
+    await client.call("tasks.command", { sessionId, op: "configure", configuration: { model: model.key } });
+    expected.push([model.key, id]);
+  }
+  service.child.disconnect();
+  assert.equal((await service.exited)[0], 0, service.logs());
+  const journal = await readFile(join(service.home, "sessions", sessionId, "journal.jsonl"), "utf8");
+  const selections = journal.trim().split("\n").map(line => JSON.parse(line)).filter(event => event.type === "session/model-set");
+  assert.deepEqual(selections.map(({ data }) => [data.selection.model, data.selection.connectionId]), expected);
+});
+
+test("desktop exposes browser tools to the Agent after opt-in and restart", { timeout: 90000 }, async t => {
+  const { startAgentProvider } = await import("./fixtures/agent-provider.mjs");
+  const { promise, resolve: received } = Promise.withResolvers();
+  const provider = await startAgentProvider({ onRequest(_entry, body) {
+    if (body.tools?.length) received(body.tools.map(tool => tool.function.name).filter(name => name.startsWith("browser_")));
+  } });
+  t.after(() => provider.close());
+  const service = await start(t, { mock: false, prepare: async (home, env) => {
+    await configureDesktopModel(home, env, provider.baseUrl);
+    const settings = await ServiceSettings.open(home, async () => {});
+    try {
+      await settings.commit(settings.revision, ["tools"], draft => { draft.settings.tools.plugins = { "browser-tools": true }; });
+    } finally { await settings.dispose(); }
+    env.ABB_SUPPORT_DIR = join(home, "browser");
+    env.ABB_CHROME_MANIFEST_PATH = join(home, "standalone.json");
+  } });
+  const client = await authenticated(t, service, "ready");
+  const catalog = (await client.call("recovery.status")).plugins;
+  assert.equal(catalog.find(row => row.id === "browser-tools")?.loaded, true);
+  const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
+  await client.call("tasks.submit", { sessionId, submissionId: "tools", content: "desktop tool inventory" });
+  const names = await promise;
+  assert.ok(names.includes("browser_help") && names.includes("browser_tabs"), JSON.stringify(names));
+  assert.equal(new Set(names).size, 11);
+  service.child.disconnect();
+  assert.equal((await service.exited)[0], 0, service.logs());
+});
+
 test("parent disconnect during an active turn cancels the request before a new owner starts", { timeout: 45000 }, async t => {
   const provider = createServer();
   provider.listen(0, "127.0.0.1");
@@ -215,13 +304,7 @@ test("parent disconnect during an active turn cancels the request before a new o
   t.after(() => { provider.closeAllConnections(); provider.close(); });
   const received = once(provider, "request");
   const service = await start(t, { mock: false, prepare: async (home, env) => {
-    const config = join(home, "host.json");
-    const workspace = join(dirname(home), "workspace");
-    await mkdir(workspace);
-    await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: home, listen: { address: "127.0.0.1", port: 0 },
-      allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: workspace }] }));
-    await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions",
-      "--base-url", "http://127.0.0.1:" + provider.address().port + "/v1", "--model", "fixture", "--key", "fixture-only"], { env });
+    await configureDesktopModel(home, env, "http://127.0.0.1:" + provider.address().port + "/v1");
   } });
   const client = await authenticated(t, service, "ready");
   const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });

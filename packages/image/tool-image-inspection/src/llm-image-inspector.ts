@@ -46,6 +46,7 @@ export function createLlmImageInspector(options: LlmImageInspectorOptions): Imag
           sessionId: input.sessionId, agentRunId: input.agentRunId, turnId: input.turnId, stepId: input.stepId, callId: input.callId,
           logicalRequestId, attemptId: prepared.request.requestId, attempt, purpose: "image-inspection",
           routeId: prepared.request.routeId, model: prepared.request.model,
+          ...(prepared.request.modelIdentity ? { modelIdentity: prepared.request.modelIdentity } : {}),
         });
       } catch (error) { prepared.release(); throw error; }
 

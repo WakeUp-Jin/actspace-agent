@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync, realpathSync } from "node:fs";
 import { mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { shellPath } from "./shell-path.js";
 import { sessionScratchDirectory } from "./scratch.js";
 export { sessionScratchDirectory } from "./scratch.js";
 import * as nodePath from "node:path";
@@ -42,7 +43,7 @@ const SANDBOX_DENIAL_SIGNATURES = ["operation not permitted", "eperm"] as const;
 const SANDBOX_DENIAL_TAIL_BYTES = 8 * 1024;
 const SANDBOX_DENIAL_HINT = "The sandbox may have blocked this command: it ran in the sandbox and the output reports \"operation not permitted\". If it really needs to write outside the workspace or use the keychain, retry the same command once with sandbox_permissions: \"require_escalated\" and a one-sentence justification; the user will be asked to approve. If it should not need that, change the approach instead.";
 
-export type NodeBashToolPorts = Pick<ToolPorts, "bash" | "python"> & {
+export type NodeBashToolPorts = Pick<ToolPorts, "bash" | "python" | "available"> & {
   readonly hasRunningBackgroundTask: (sessionId: string) => boolean;
   /** Canonical `bash/<process>/`: the sandbox `TMPDIR`, and the root of every Session's `scripts/<sessionId>/`. */
   readonly scratchRoot: string;
@@ -52,6 +53,7 @@ export type NodeBashToolPorts = Pick<ToolPorts, "bash" | "python"> & {
 
 type BashOptions = {
   readonly getText?: import("@actspace/shared").ContextTextGetter;
+  readonly scratch?: import("@actspace/tool-runtime").ProcessHostGrant["scratch"];
   readonly lifetime?: import("@actspace/tool-runtime").HostResourceOwner;
   readonly workspaceRoot: string;
   /** Holds `bash/<process>/`, the sandbox `TMPDIR`; removed when the Harness unloads. */
@@ -81,15 +83,17 @@ type BashOptions = {
 export function createNodeBashToolPorts(options: BashOptions): NodeBashToolPorts {
   const create = () => {
     const bashRoot = join(options.tmpRoot, "bash");
-    const ownScratch = join(bashRoot, randomUUID());
+    const ownScratch = options.scratch?.root ?? join(bashRoot, randomUUID());
     const scratchRoot = canonicalScratchRoot(ownScratch);
-    const registry = new BashTaskRegistry(scratchRoot, new SessionBashLogs(options.dataRoot, options.sessionLogCapBytes), options.background);
+    const registry = new BashTaskRegistry(scratchRoot, new SessionBashLogs(options.dataRoot, options.sessionLogCapBytes), options.background, !options.scratch);
     void sweepStaleScratchDirectories(bashRoot, ownScratch).catch((error: unknown) => console.warn("[shell-tools] scratch sweep failed", error));
     return { value: { scratchRoot, registry }, dispose: () => registry.dispose() };
   };
+  const shell = shellPath(process.platform, process.env);
   const { scratchRoot, registry } = options.lifetime?.use(Symbol.for("actspace.shell-tools.processes"), create) ?? create().value;
   return Object.freeze({
-    bash: (args, context) => executeBash(args, context, options, registry),
+    available: !!shell,
+    bash: (args, context) => executeBash(args, context, options, registry, shell),
     hasRunningBackgroundTask: (sessionId) => registry.running(sessionId) > 0,
     scratchRoot,
     ...(options.python === undefined ? {} : { python: options.python }),
@@ -103,9 +107,11 @@ async function executeBash(
   context: ToolExecutionContext,
   options: BashOptions,
   registry: BashTaskRegistry,
+  shell: string | undefined,
 ): Promise<ToolBodyResult> {
   const command = stringArg(args, "command");
   if (!command) return failed("INVALID_ARGUMENTS", "command is required", false);
+  if (!shell) return failed("BASH_UNAVAILABLE", "Git Bash not found. Install Git for Windows and add Git to PATH, then restart ActSpace.", false);
   const subscription = parseOutputSubscription(args.notifyOnOutput);
   if (typeof subscription === "string") return failed("INVALID_ARGUMENTS", subscription, false);
   const workspaceRoot = resolve(context.workspaceRoot || options.workspaceRoot);
@@ -127,13 +133,13 @@ async function executeBash(
   }
   const duplicate = registry.find(context.sessionId, realCwd, command);
   if (duplicate !== undefined) return backgrounded(duplicate, "already_running", options.getText);
-  if (registry.running(context.sessionId) >= MAX_BACKGROUND_PER_SESSION) return failed("BASH_TASK_LIMIT", `Background task limit reached (${MAX_BACKGROUND_PER_SESSION}).`, false);
+  if (registry.running(context.sessionId) + (options.background?.runningCount?.(context.sessionId, "pwsh") ?? 0) >= MAX_BACKGROUND_PER_SESSION) return failed("BASH_TASK_LIMIT", `Background task limit reached (${MAX_BACKGROUND_PER_SESSION}).`, false);
 
   if (!noSandbox && !options.sandbox) return failed("SANDBOX_PREPARE_FAILED", "Bash needs the sandbox, but the sandbox plugin is not loaded. The command did not run; retry with sandbox_permissions: require_escalated and a justification to run it outside the sandbox after approval.", false);
 
   // The scratch directory is recreated per command: another process's sweep may have taken an idle one.
   const scratchRoot = registry.scratchRoot;
-  const sessionScratch = sessionScratchDirectory(scratchRoot, options.scratchOwner?.(context.sessionId) ?? context.sessionId);
+  const sessionScratch = options.scratch?.directory(context.sessionId) ?? sessionScratchDirectory(scratchRoot, options.scratchOwner?.(context.sessionId) ?? context.sessionId);
   await mkdir(sessionScratch, { recursive: true, mode: 0o700 });
   const env = commandEnvironment(sessionScratch, options.python);
   const log = await registry.logs.create(context.sessionId);
@@ -142,14 +148,18 @@ async function executeBash(
   try {
     await registry.pruneLogs(context.sessionId, log.path);
     if (context.signal.aborted) return failed("TOOL_ABORTED", "Bash was cancelled before process creation.", true);
-    const argv = [process.platform === "darwin" ? "/bin/zsh" : "/bin/bash", "-lc", command];
+    const argv = [shell, "-lc", command];
     const beforeStart = options.background?.trackProcess
       ? (pid: number) => options.background!.trackProcess!(context.sessionId, log.id, pid) : undefined;
-    const request = !noSandbox ? await sandboxedRequest(argv, realCwd, workspace, scratchRoot, env, harness, edits) : undefined;
+    const request = noSandbox
+      ? { purpose: "tool" as const, isolation: "none" as const, argv, cwd: realCwd, env, scratchDir: scratchRoot }
+      : await sandboxedRequest(argv, realCwd, workspace, scratchRoot, env, harness, edits);
     if (edits.some(edit => edit.revoked.aborted)) return failed("WORKSPACE_BOUNDARY_DENIED", "Plugin edit closed.", false);
+    // Resolving the sandbox roots can outlive the turn that requested the command.
+    if (context.signal.aborted) return failed("TOOL_ABORTED", "Bash was cancelled before process creation.", true);
     const run = !options.sandbox
       ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env })
-      : options.sandbox.run({ beforeStart, ...(request ?? { purpose: "tool", isolation: "none", argv, cwd: realCwd, env, scratchDir: scratchRoot }) });
+      : options.sandbox.run({ tool: "bash", beforeStart, ...request });
     const sandboxed = !noSandbox;
     const monitor = new OutputMonitor(subscription, options.subscriptionMatchTimeoutMs);
     const processHandle = new ProcessHandle(run, log.path, monitor.handleChunk);
@@ -173,7 +183,8 @@ async function executeBash(
         processHandle.wait.then(() => true),
         boundary.promise,
       ]);
-      if (completedInTime || processHandle.settled) { monitor.dispose(); return await foreground(command, realCwd, await processHandle.wait, processHandle.outputPath, context); }
+      // Cancellation can race the foreground deadline. Never register a dying command as a new task.
+      if (completedInTime || processHandle.settled || context.signal.aborted) { monitor.dispose(); return await foreground(command, realCwd, await processHandle.wait, processHandle.outputPath, context); }
       if (foregroundOnly) {
         processHandle.kill();
         await processHandle.wait;
@@ -331,7 +342,8 @@ export function commandEnvironment(sessionScratch: string, python: BashPythonRun
 
 /** The scratch directory exists from the start so its canonical path can be registered as Host-writable. */
 function canonicalScratchRoot(path: string): string {
-  try { mkdirSync(path, { recursive: true, mode: 0o700 }); return realpathSync(path); } catch { return path; }
+  // Match fs.promises.realpath in the sandbox, including Windows 8.3 aliases.
+  try { mkdirSync(path, { recursive: true, mode: 0o700 }); return realpathSync.native(path); } catch { return path; }
 }
 
 /** The admitted process resource is what the user approved; direct callers without one only get an explicit request. */
@@ -368,7 +380,7 @@ type BashTask = {
 class BashTaskRegistry {
   readonly #tasks = new Map<string, BashTask>();
   readonly #processes = new Set<ProcessHandle>();
-  constructor(readonly scratchRoot: string, readonly logs: SessionBashLogs, private readonly background?: BackgroundTaskHost) {}
+  constructor(readonly scratchRoot: string, readonly logs: SessionBashLogs, private readonly background?: BackgroundTaskHost, private readonly ownsScratch = true) {}
 
   /** Runs after a log is created (`keep` is that log) and after a background task ends; never fails the command. */
   async pruneLogs(sessionId: string, keep?: string): Promise<void> {
@@ -435,7 +447,7 @@ class BashTaskRegistry {
     await Promise.all(owned.map((process) => process.wait));
     for (const task of this.#tasks.values()) { clearTimeout(task.timer); task.monitor.dispose(); }
     // Logs stay with their Sessions; only the sandbox scratch directory goes.
-    await rm(this.scratchRoot, { force: true, recursive: true });
+    if (this.ownsScratch) await rm(this.scratchRoot, { force: true, recursive: true });
     this.#tasks.clear();
   }
 
@@ -504,6 +516,9 @@ async function foreground(command: string, cwd: string, status: ProcessStatus, o
       : failed("SANDBOX_PREPARE_FAILED", `The sandbox could not run this command, so it did not run (sandbox=${status.sandbox}):\n- ${status.notStarted.join("\n- ")}`, false);
   }
   if (status.outputError !== undefined) return failed("BASH_OUTPUT_FAILED", `Failed to persist Bash output: ${status.outputError}`, true);
+  if (context.signal.aborted && status.stopped) {
+    return { ...failed("TOOL_ABORTED", "Bash was cancelled during execution.", false), detail: [environmentDetail(status.isolation === "sandboxed")] };
+  }
   const summary = `Bash ${status.exitCode === 0 ? "completed" : "failed"} in ${status.durationMs}ms (exit ${status.exitCode ?? "signal"}, sandboxed=${status.isolation === "sandboxed"}, sandbox=${status.sandbox}).`;
   const detail = [environmentDetail(status.isolation === "sandboxed")];
   const image = status.exitCode === 0 && status.totalChars <= INLINE_OUTPUT_CHARS ? dataImage(status.output) : undefined;

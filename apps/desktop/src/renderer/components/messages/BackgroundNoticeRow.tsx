@@ -30,7 +30,7 @@ export function backgroundNoticeLabel(message: Pick<BackgroundNoticeMessage, "ta
   if (message.taskKind === "agent_message") return `${message.title} 发来消息`;
   if (message.taskKind === "plugin-edit") return pluginEditNoticeLabel(message);
   if (message.taskKind === "evaluation") return message.status === "evaluation-worse" ? `${message.title} · 变差，已退回` : message.title;
-  return `后台任务 · ${message.taskKind === "agent" ? "Agent" : "Bash"}: ${message.title} · ${STATUS_LABELS[message.status] ?? message.status}`;
+  return `后台任务 · ${message.taskKind === "agent" ? "Agent" : message.taskKind === "pwsh" ? "PowerShell" : "Bash"}: ${message.title} · ${STATUS_LABELS[message.status] ?? message.status}`;
 }
 
 /** 展开后显示的内容：子智能体完成看结论（没有就看 summary），来信看正文，Bash 看通知原文。 */
@@ -63,7 +63,7 @@ export function BackgroundNoticeRow({ message, onOpenSubagent }: { message: Back
   const openBackgroundTask = useContext(BackgroundTaskLinkContext);
   // 本机会话的后台任务已有 Bash 卡片上的入口；通知行的按钮只给远端会话（它们没有那张卡片）。
   const { target } = useRunTargetContext();
-  const openableTask = openBackgroundTask && target.kind === "remote" && message.taskKind === "bash";
+  const openableTask = openBackgroundTask && target.kind === "remote" && (message.taskKind === "bash" || message.taskKind === "pwsh");
   return (
     <article className={BLOCK_CLASS}>
       <div className={DIVIDER_CLASS}>

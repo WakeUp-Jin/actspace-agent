@@ -10,8 +10,7 @@ ActSpace 的浏览器 / PWA 客户端：手机和电脑浏览器通过 WebSocket
 
 ```sh
 pnpm install
-pnpm --filter "@actspace/client..." build     # web 通过 package exports 使用 @actspace/client 的 dist
-pnpm --filter @actspace/agent-cli build        # 得到 apps/cli/dist/cli.js（actspace-agent）
+pnpm --filter "@actspace/agent-cli..." --filter "@actspace/web..." build
 ```
 
 ## 准备 Host 配置
@@ -22,13 +21,22 @@ cp dev-host.config.example.json dev-host.config.json   # 已在 .gitignore
 mkdir -p .dev-workspace                                 # 示例工作区；可改成任意已有目录的绝对路径
 ```
 
-配置里的相对路径都相对配置文件本身。`providers[].keyEnv` 指定的环境变量**必须存在**（mock 模式下也会检查），真实 key 只通过环境变量提供，不写进文件。
+在 Windows PowerShell 中，进入 `apps/web` 后用 `Copy-Item dev-host.config.example.json dev-host.config.json` 和 `New-Item -ItemType Directory -Force .dev-workspace`。已有配置时保留原文件。
+
+配置里的相对路径都相对配置文件本身。示例的 `webRoot` 指向上一步生成的 `dist`，即使使用 Vite 也需要先建好目录。运行 `node ../cli/dist/cli.js host check --config dev-host.config.json` 校验。本机开发只使用回环来源，提示只允许本机网页符合预期。旧示例中的 `providers` 和 `defaultModel` 已移到服务设置，保留这两个字段会导致 Host 拒绝加载。
+
+### 让演示 Host 可以对话
+
+刚复制的配置只提供「手」服务。要在网页发送演示消息，先在 `apps/web` 目录为这份测试配置加一个本机占位模型，两个预览流程都只需设置一次。以下地址和占位值仅用于 `--mock`，不用输入真实密钥。使用真实模型时跳过这步。
+
+```sh
+node ../cli/dist/cli.js model add --config dev-host.config.json --provider fixture --type openai-completions --base-url http://127.0.0.1:1 --model test --default --key fixture-only
+```
 
 ## 流程一：开发（Vite 热更新）
 
 ```sh
 # 终端 1：Host（--mock 不调用真实模型，回复是固定的演示文本）
-export DEEPSEEK_API_KEY=sk-test-mock  # --mock 下任意非空值即可
 node ../cli/dist/cli.js host serve --mock --config dev-host.config.json
 
 # 终端 2：页面，http://127.0.0.1:5174（desktop 占用 5173）
@@ -42,22 +50,24 @@ node ../cli/dist/cli.js host pair --config dev-host.config.json
 
 ## 流程二：同源预览（Host 托管 dist）
 
+Host 托管的页面只允许连接当前 Host。需要在网页切换多台服务器时，用流程一或下文的独立静态站点打开页面。
+
 ```sh
 pnpm --filter @actspace/web build                       # 产出 apps/web/dist，配置里 webRoot 指向它
-node ../cli/dist/cli.js host serve --config dev-host.config.json
+node ../cli/dist/cli.js host serve --mock --config dev-host.config.json
 # 浏览器打开 http://127.0.0.1:4317 ，再用 host pair 生成配对码
 ```
 
 ## 用真实模型
 
-去掉 `--mock`，把 `DEEPSEEK_API_KEY` 换成真实 key：
+在 `apps/web` 目录通过 `model add` 为同一个 Host 配置模型。下面的命令从已设置的环境变量经标准输入读取密钥。PowerShell 中将管道左侧换成 `$env:DEEPSEEK_API_KEY`。模型和凭据由 Host 分开保存。
 
 ```sh
-export DEEPSEEK_API_KEY=sk-...
+printf '%s' "$DEEPSEEK_API_KEY" | node ../cli/dist/cli.js model add --config dev-host.config.json --provider deepseek --type openai-completions --base-url https://api.deepseek.com --model deepseek-chat --default --key-stdin
 node ../cli/dist/cli.js host serve --config dev-host.config.json
 ```
 
-用其他服务商时修改 `providers`：`type` 可选 `openai-completions`、`openai-responses`、`anthropic-messages`；`baseUrl` 必须是 https（或回环 http）；`defaultModel` 写成 `<provider id>/<model>`。
+其他服务商的 `--type` 可选 `openai-completions`、`openai-responses`、`anthropic-messages`。`--base-url` 使用 HTTPS 或回环 HTTP，`--default` 把第一个指定的模型设为默认。
 
 ## 单独部署网页
 
@@ -70,7 +80,9 @@ pnpm deploy:dev:web EV2
 pnpm deploy:dev:web EV2 --port 4318 --skip-build
 ```
 
-网页必须用 `http://` 打开：本版 Agent 用明文 `ws://`，HTTPS 页面会阻止它。CSP 已写在 `index.html` 的 meta 标签里，静态服务不用另配。静态服务要把不存在的路径（`/assets/` 以外）回退到 `index.html`，否则会话地址直接打开或刷新会 404；nginx 写 `try_files $uri /index.html;`。http 下浏览器不注册 Service Worker，没有离线外壳或推送；页面开着时接收审批。
+连接明文 `ws://` 的 Agent 时，用 `http://` 打开网页，HTTPS 页面会阻止明文连接。CSP 已写在 `index.html` 的 meta 标签里，静态服务不用另配。静态服务要把不存在的路径（`/assets/` 以外）回退到 `index.html`，否则会话地址直接打开或刷新会 404。nginx 写 `try_files $uri /index.html;`。
+
+生产构建只在浏览器判定为安全上下文时注册 Service Worker。回环地址（如 `http://127.0.0.1`）可以测试缓存和「有新版本」提示，普通局域网 HTTP 地址不能。离线时即使能重新打开已缓存的页面，也要等 Host 重新连接后才能加载会话。审批通知只在页面打开时接收。
 
 网页可以和 Agent 分开部署。种子安装默认 `allowedOrigins: ["*"]`；`host serve` 的配置需明确填写网页的精确 http(s) 来源（不带末尾斜杠）或 `"*"`，默认不变。访问仍需要一次性配对码和设备凭证，凭证不通过 cookie 发送。
 

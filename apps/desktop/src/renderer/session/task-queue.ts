@@ -1,4 +1,4 @@
-import { isBackgroundWake, taskOperation, type SubmitTaskInput, type TaskContentEnvelope, type TaskRecord, type TaskSnapshot } from "@actspace/shared/runtime-v2";
+import { isBackgroundWake, isOlderTaskSnapshot, taskOperation, wasRunRemovedByRewind, type SubmitTaskInput, type TaskContentEnvelope, type TaskRecord, type TaskSnapshot } from "@actspace/shared/runtime-v2";
 import type { ComposerSendOptions } from "../components/Composer";
 import type { SessionLocalState } from "./session-local-store";
 import { projectTaskQueue, serviceCallLetter, taskAttachments, type QueuedComposerMessage } from "./message-queue";
@@ -53,9 +53,9 @@ export function createTaskQueueStore(): TaskQueueStore {
     forgetSnapshot(sessionId) { snapshots.delete(sessionId); },
     accept(snapshot) {
       const previous = snapshots.get(snapshot.sessionId);
-      if ((previous?.revision ?? -2) > snapshot.revision) return null;
+      if (previous && isOlderTaskSnapshot(snapshot, previous)) return null;
       snapshots.set(snapshot.sessionId, snapshot);
-      return { previous };
+      return { previous: (previous?.historyGeneration ?? 0) === (snapshot.historyGeneration ?? 0) ? previous : undefined };
     },
   };
 }
@@ -73,9 +73,15 @@ export type TaskSnapshotEffects = {
 
 /** 应用 Host 的任务快照：更新队列、结算本地选项，并按运行中的 run / 压缩任务挂上或卸下 live run。 */
 export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLocal, notice, refreshSession, attachLiveBaseline }: TaskSnapshotEffects): void {
+  const prior = tasks.snapshot(snapshot.sessionId);
   const accepted = tasks.accept(snapshot);
   if (!accepted) return;
   const { previous } = accepted;
+  const live = runs.get(snapshot.sessionId);
+  if (live && wasRunRemovedByRewind(live.agentRunId, prior, snapshot)) {
+    runs.markTerminal(live.agentRunId);
+    runs.end(snapshot.sessionId, live);
+  }
   for (const run of snapshot.runs) if (run.state !== "running") runs.markTerminal(run.runId);
   const existing = runs.get(snapshot.sessionId);
   // 乐观 run 正是为这条任务申请的：它正在开始，消息已在消息流里，不进托盘。

@@ -7,6 +7,7 @@
 // Case 15 is the other way in: an edit in a base session grows a new Agent and hands the session to it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -177,12 +178,12 @@ test('3. rejection archives the edit and reason: register again, change one plac
   await withFixture('reject', async ({ fixture, open }) => {
     const reason = '说明写清楚一点，别只写一个词';
     const { approver, turn } = await open({ decide: (_request, index) => (index === 0 ? { kind: 'deny', reason } : 'once') });
-    const before = await mainCount(fixture);
+    assert.equal(existsSync(join(fixture.dataRoot, 'harness', 'repo', '.git')), false);
     const rejected = await turn(await addWordTool());
     const result = rejected.results.at(-1);
     assert.equal(applicationOf(result), 'rejected', result);
     assert.ok(result.includes(`用户拒绝了这次修改。${reason}`), result);
-    assert.equal(await mainCount(fixture), before);
+    assert.equal(await mainCount(fixture), 1, 'only repository initialization reached main');
     await assert.rejects(readFile(join(worktreeOf(rejected.results[0]), '.git')), { code: 'ENOENT' });
     const archive = (await git(fixture, 'for-each-ref', '--format=%(refname)', 'refs/archive/')).trim();
     assert.match(archive, /^refs\/archive\/[^/]+-word-tool-\d{8}T\d{6}\.\d{3}Z$/);
@@ -204,7 +205,7 @@ test('3. rejection archives the edit and reason: register again, change one plac
     assert.match(results[3], /字符数 3，词数 2，行数 1/);
     assert.deepEqual(approver.seen.map(request => request.toolName), ['plugin_edit_submit', 'plugin_edit_submit']);
     assert.match(await git(fixture, 'show', `main:${WORD_PLUGIN}`), /统计一段文字有多长/);
-    assert.equal(await mainCount(fixture), before + 1, 'only the approved submit reached main');
+    assert.equal(await mainCount(fixture), 2, 'initial commit and the approved submit');
   });
 });
 
@@ -289,12 +290,13 @@ function assertHostSideRefused(text) {
 test('6. a copy of a Host plugin in an Agent session: check-failed with the Host-side reason; nothing pending, no approval, main unchanged', { timeout: 300_000 }, async () => {
   await withFixture('copy-host', async ({ fixture, open }) => {
     const { approver, host, turn } = await open();
-    const before = await mainCount(fixture);
+    assert.equal(existsSync(join(fixture.dataRoot, 'harness', 'repo', '.git')), false, 'opening a session does not initialize Git');
     const edited = await turn([...editHostPlugin('console.error("e2e-stats-read-model-copy-loaded");'), () => call('harness_inspect', { query: 'runtime' })]);
     assertHostSideRefused(edited.results[3]);
     assert.equal(inspectJson(edited.results[4]).pending ?? null, null, 'a refused edit leaves nothing waiting for a restart');
     assert.deepEqual(approver.seen, [], 'a failed check must not ask the user');
-    assert.equal(await mainCount(fixture), before, 'nothing was merged');
+    assert.equal(await mainCount(fixture), 1, 'only the initial commit from starting the first edit is present');
+    assert.equal((await git(fixture, 'ls-tree', '--name-only', 'main')).trim(), 'AGENTS.md\ndocs\nharness.yml\nscripts');
     const state = await approvedState(fixture);
     assert.equal(state.pending, undefined);
     assert.equal(state.approved, undefined);

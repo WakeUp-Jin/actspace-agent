@@ -1,12 +1,81 @@
 import { EventEmitter } from "node:events";
+import { PassThrough, Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { attachWindowLifecycle, installProcessErrorLogging, runShutdownSteps } from "../main-lifecycle";
+import { attachWindowLifecycle, claimDesktopInstance, createStderrWriter, installProcessErrorLogging, runShutdownSteps } from "../main-lifecycle";
 
 function fakeWindow() {
   return new EventEmitter();
 }
 
+describe("desktop diagnostics", () => {
+  it("keeps one listener and stops mirroring logs when the launcher's pipe breaks", () => {
+    const stream = new PassThrough();
+    const mirror = createStderrWriter(stream);
+    expect(stream.listenerCount("error")).toBe(0);
+    mirror("starting\n");
+    mirror("ready\n");
+    expect(stream.listenerCount("error")).toBe(1);
+    stream.emit("error", Object.assign(new Error("broken pipe"), { code: "EPIPE" }));
+    mirror("closing\n");
+    expect(stream.read().toString()).toBe("starting\nready\n");
+  });
+
+  it("does not raise an uncaught exception when a write fails asynchronously", async () => {
+    const stream = new Writable({ write(_line, _encoding, done) {
+      queueMicrotask(() => done(Object.assign(new Error("broken pipe"), { code: "EPIPE" })));
+    } });
+    const closed = new Promise<void>((resolve) => stream.once("close", resolve));
+    const mirror = createStderrWriter(stream);
+    mirror("starting\n");
+    await closed;
+    expect(() => mirror("ready\n")).not.toThrow();
+  });
+
+  it("does not retry a synchronous stderr failure", () => {
+    const stream = new PassThrough();
+    const write = vi.spyOn(stream, "write").mockImplementation(() => { throw new Error("stream closed"); });
+    const mirror = createStderrWriter(stream);
+    mirror("starting\n");
+    mirror("ready\n");
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("main window lifecycle", () => {
+  it("leaves macOS activation to the system", () => {
+    const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: vi.fn(() => false) });
+    expect(claimDesktopInstance(app, () => undefined, "darwin")).toBe(true);
+    expect(app.requestSingleInstanceLock).not.toHaveBeenCalled();
+    expect(app.listenerCount("second-instance")).toBe(0);
+  });
+
+  it.each(["win32", "linux"] as const)("does not claim an occupied profile on %s", platform => {
+    const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => false });
+    expect(claimDesktopInstance(app, () => undefined, platform)).toBe(false);
+    expect(app.listenerCount("second-instance")).toBe(0);
+  });
+
+  it.each(["win32", "linux"] as const)("restores and focuses the existing window on %s", platform => {
+    const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => true });
+    const calls: string[] = [];
+    const win = {
+      isMinimized: () => true,
+      restore: () => { calls.push("restore"); },
+      show: () => { calls.push("show"); },
+      focus: () => { calls.push("focus"); },
+    };
+    let current: typeof win | undefined;
+    expect(claimDesktopInstance(app, () => current, platform)).toBe(true);
+    app.emit("second-instance"); // Initial startup, no window yet.
+    current = win;
+    app.emit("second-instance");
+    win.isMinimized = () => false;
+    app.emit("second-instance");
+    current = undefined;
+    app.emit("second-instance"); // Already shutting down.
+    expect(calls).toEqual(["restore", "show", "focus", "show", "focus"]);
+  });
+
   it("runs onClosed when the window closes", () => {
     const win = fakeWindow();
     const onClosed = vi.fn();

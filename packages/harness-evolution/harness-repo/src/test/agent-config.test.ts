@@ -65,7 +65,7 @@ it("does not adopt symlinked legacy guidance even with coordinator membership", 
   await mkdir(external);
   await writeFile(join(external, "system.md"), "user content");
   await mkdir(join(repo, "agents", id), { recursive: true });
-  await symlink(external, join(repo, "agents", id, "context"));
+  await symlink(external, join(repo, "agents", id, "context"), "junction");
   const before = await headOf(repo);
   // An untracked directory symlink appears as context, not as the allowlisted system.md file.
   const { repairLegacyAgentGuidance } = await import("../agent-config.js");

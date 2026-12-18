@@ -5,6 +5,7 @@ import { modelsApi } from "../../../api/models";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialog";
+import { isImeKey, keepOpenDuringComposition } from "../../ui/ime";
 import { PlainButton } from "../../ui/PlainButton";
 import { Select } from "../../ui/Select";
 import { cn } from "../../ui/cn";
@@ -64,7 +65,8 @@ export function AgentFormDialog({ agent, nextAvatar, onClose, onSaved, notify }:
   const title = agent ? "编辑 Agent" : "新建 Agent";
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
-      <DialogContent size="md" closeOnOutsideClick={false} className="p-5" onKeyDown={(event) => {
+      <DialogContent size="md" closeOnOutsideClick={false} className="p-5" onEscapeKeyDown={keepOpenDuringComposition} onKeyDown={(event) => {
+        if (isImeKey(event.nativeEvent)) return;
         if (event.key === "Enter" && !event.shiftKey && !pending && (event.target as HTMLElement).tagName === "INPUT") { event.preventDefault(); void save(); }
       }}>
         <DialogTitle className="text-act-lg font-semibold text-text-main">{title}</DialogTitle>

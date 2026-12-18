@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AppSettings,
   SecretProviderId,
@@ -7,11 +7,12 @@ import type {
   SettingsV4NamespacePatch,
   SettingsV4Snapshot,
 } from "@actspace/shared";
+import { eventsApi } from "../../api/events";
 import { providersApi } from "../../api/providers";
 import { settingsApi } from "../../api/settings";
 
-// 设置页的数据：首次加载旧版设置和 v4 快照，各 section 通过这里保存。
-// 每次保存成功都把最新的旧版设置回传给 onSettingsChange（上层的 Composer 默认模型等依赖它）。
+// 设置页的数据：加载旧版设置和 v4 快照，并订阅其他窗口及 Host 的设置变更。
+// 保存或刷新成功后回传旧版设置（上层的 Composer 默认模型等依赖它）。
 
 function mergeSettings(current: AppSettings, input: SettingsUpdateInput): AppSettings {
   return {
@@ -26,33 +27,36 @@ export function useSettings(onSettingsChange?: (settings: AppSettings) => void) 
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [settingsV4, setSettingsV4] = useState<SettingsV4Snapshot | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const readVersion = useRef(0);
+  const changed = useRef(onSettingsChange);
+  changed.current = onSettingsChange;
 
-  useEffect(() => {
-    void Promise.all([
-      settingsApi.get(),
-      settingsApi.getV4(),
-    ])
-      .then(([next, nextV4]) => {
-        setSettings(next);
-        setSettingsV4(nextV4);
-        setSettingsError(null);
-      })
-      .catch((error: unknown) => {
-        console.error("Failed to load settings", error);
-        setSettingsError("读取设置失败。");
-      });
+  const loadSettings = useCallback(async (notify: boolean) => {
+    const request = ++readVersion.current;
+    try {
+      const [next, nextV4] = await Promise.all([settingsApi.get(), settingsApi.getV4()]);
+      if (request !== readVersion.current) return;
+      setSettings(next);
+      setSettingsV4(nextV4);
+      setSettingsError(null);
+      if (notify) changed.current?.(next);
+    } catch (error) {
+      if (request !== readVersion.current) return;
+      console.error("Failed to load settings", error);
+      setSettingsError("读取设置失败。");
+    }
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const next = await settingsApi.get();
-      setSettings(next);
-      setSettingsV4(await settingsApi.getV4());
-      onSettingsChange?.(next);
-    } catch (error) {
-      console.error("Failed to refresh settings", error);
-    }
-  }, [onSettingsChange]);
+  const refresh = useCallback(() => loadSettings(true), [loadSettings]);
+
+  useEffect(() => {
+    const unsubscribe = eventsApi.settingsChanged(() => { void refresh(); });
+    void loadSettings(false);
+    return () => {
+      ++readVersion.current;
+      unsubscribe();
+    };
+  }, [loadSettings, refresh]);
 
   const updateNamespace = useCallback(async (input: SettingsV4NamespacePatch): Promise<SettingsV4Snapshot | null> => {
     if (!settingsV4) return null;

@@ -1,7 +1,8 @@
 import { realpathSync } from 'node:fs';
+import { waitForHostStart } from './fixtures/host-start.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
@@ -12,13 +13,26 @@ const require = createRequire(realpathSync(resolve(process.env.ACTSPACE_HOST_TES
 const { WebSocket } = require('ws');
 const exec = promisify(execFile);
 const cli = resolve(process.env.ACTSPACE_HOST_TEST_CLI ?? 'apps/cli/dist/cli.js');
+test('the Web development example passes host check without a configured provider', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'actspace Web 示例-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = join(root, 'dev-host.config.json');
+  await copyFile(new URL('../../apps/web/dev-host.config.example.json', import.meta.url), config);
+  await mkdir(join(root, '.dev-workspace'));
+  await mkdir(join(root, 'dist'));
+  const { stdout } = await exec(process.execPath, [cli, 'host', 'check', '--config', config], {
+    cwd: root,
+    env: { ...process.env, ACTSPACE_HOME: join(root, '.host-data'), HOME: root, USERPROFILE: root },
+  });
+  assert.match(stdout, /Host configuration valid/);
+});
 function client(port) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/rpc`); let next = 1;
   const pending = new Map();
   ws.on('message', bytes => { const value = JSON.parse(String(bytes)); const entry = pending.get(value.id); if (!entry) return; pending.delete(value.id); value.error ? entry.reject(new Error(JSON.stringify(value.error))) : entry.resolve(value.result); });
   return { ws, async call(method, params = {}) { if (ws.readyState === 0) await once(ws, 'open'); const id = next++; return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params })); }); } };
 }
-test('independent Host completes after disconnect and preserves rewritten history across restart', { timeout: 60000 }, async () => {
+test('independent Host completes after disconnect and preserves rewritten history across restart', { timeout: process.platform === "win32" ? 120_000 : 60_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'actspace-host-process-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const config = join(root, 'host.json'); const env = { ...process.env };
@@ -26,11 +40,10 @@ test('independent Host completes after disconnect and preserves rewritten histor
   const net = await import('node:net'); const reservation = net.createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening'); const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
   await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
   await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", 'http://127.0.0.1:1', "--model", "test", "--key", "fixture-only"]);
-  let host, error = '';
+  let host, diagnostics;
   async function start() {
     host = spawn(process.execPath, [cli, 'host', 'serve', '--config', config, '--mock'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = ''; host.stderr.on('data', bytes => { error += bytes; });
-    await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Host start timed out ${error}`)), 10000); host.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } }); host.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${error}`)); }); });
+    diagnostics = await waitForHostStart(host);
   }
   try {
     await start();
@@ -65,7 +78,7 @@ test('independent Host completes after disconnect and preserves rewritten histor
     assert.equal((await second.call('sessions.page', { ...ref, beforeSeq: 1 })).snapshot.historyGeneration, 1);
     assert.equal((await second.call('sessions.update', { ...ref, patch: { title: 'renamed' } })).historyGeneration, 1);
     second.ws.close(); await once(second.ws, 'close');
-    const exited = once(host, 'exit'); await management('stop'); const [exitCode] = await exited; assert.equal(exitCode, 0, error);
+    const exited = once(host, 'exit'); await management('stop'); const [exitCode] = await exited; assert.equal(exitCode, 0, diagnostics());
     await start();
     const third = client(port);
     await third.call('host.hello', { protocol: 'actspace-host/2', programVersion: 'test', capabilities: {} });
@@ -77,6 +90,6 @@ test('independent Host completes after disconnect and preserves rewritten histor
     assert.notEqual(reopened.epoch, observed.epoch);
     assert.equal(reopened.snapshot.observation.snapshot.historyGeneration, 1);
     third.ws.close(); await once(third.ws, 'close');
-    const stopped = once(host, 'exit'); await management('stop'); assert.equal((await stopped)[0], 0, error);
+    const stopped = once(host, 'exit'); await management('stop'); assert.equal((await stopped)[0], 0, diagnostics());
   } finally { if (host && host.exitCode === null && host.signalCode === null) { const exited = once(host, 'exit'); host.kill('SIGKILL'); await exited; } await rm(root, { recursive: true, force: true }); }
 });

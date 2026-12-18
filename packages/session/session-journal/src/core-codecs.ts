@@ -182,7 +182,7 @@ function validateSessionRewound(type: PersistedExtensionEventType, data: Readonl
 function validateBackgroundTaskData(type: PersistedExtensionEventType, data: Readonly<Record<string, RuntimeJsonValue>>): void {
   requireId(data.taskId, type, "taskId");
   if (data.op === "start") {
-    if (data.kind !== "bash" && data.kind !== "agent") throw invalid(type, "kind must be bash or agent");
+    if (data.kind !== "bash" && data.kind !== "pwsh" && data.kind !== "agent") throw invalid(type, "kind must be bash, pwsh or agent");
     requireId(data.callId, type, "callId");
     if (typeof data.description !== "string") throw invalid(type, "description must be a string");
     requireTimestamp(data.startedAt, type, "startedAt");

@@ -2,6 +2,7 @@
 
 全局插件 `actspace.connections` 管理配对、连接、手、服务器成员和单跳转发。启动时依赖方法注册表 `actspace.host.methods` 和配置 `actspace.host.connections`，后者提供程序版本、代次、设置和业务服务查询入口。设置服务的 `remote` 端口将连接清单和设备凭据引用放在同一版本提交。配对验证在写入队列之外进行。新增、移除和手的开关在提交后更新内存和通知。
 
+- `ssh.ts` 只为 SSH 类型的连接启动系统 OpenSSH。Windows 使用系统目录下的 `System32\OpenSSH\ssh.exe`，macOS 和 Linux 使用 `/usr/bin/ssh`。本机要有可用的 SSH 配置、主机信任记录和非交互式登录能力，缺少客户端时报告错误。直连不依赖 SSH。配对码与私钥均不应放入工单、聊天或测试日志。
 - `registry.ts` 使用 HostClient 和 `actspace-host/2`。预检、认证及重连都使用启动入口提供的程序版本。重连后按新握手的能力调用，不重试已发的写操作。
 - 服务握手携带本机 `serviceHostId`。接受方签发的设备编号同时是 `pairingId`。拨号方存好凭据后发 `peer.ready`，双方通过同一条 WebSocket 发送 `peer.request`。普通重连保持配对代次，吊销后停止重连。离线移除后重新配对时，接受方在签发新凭据的同一次写入中吊销旧代。
 - `peers.ts` 按配对保存本机策略。`peers.policy` 离线可读，`peers.setPolicy` 要求设置版本。实例调用和借工具在拨号方默认关闭、接受方默认开启，权限上限初值均为 `default`。工具判断和执行各核对一次，关掉借用时撤掉清单，原调用仍可按原编号取消或取结果。反向请求不能自行打开开关。两向调用都要提交匹配的判断编号和决定，只有人工批准能带上对应的会话许可建议。

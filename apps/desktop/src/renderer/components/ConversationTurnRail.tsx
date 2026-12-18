@@ -30,10 +30,20 @@ const PREVIEW_INPUT_CLASS =
 const PREVIEW_REPLY_CLASS =
   "mt-2 border-t border-line pt-2 line-clamp-3 whitespace-pre-wrap break-words text-act-xs leading-normal text-text-muted";
 
-function previewLabel(item: ConversationTurnNavigationItem, index: number): string {
+function previewLabel(item: ConversationTurnNavigationItem, number: number | null): string {
   const compactInput = item.input.replace(/\s+/g, " ").trim();
   const suffix = compactInput ? `：${compactInput.slice(0, 48)}` : "";
-  return `跳到第 ${index + 1} 轮对话${suffix}`;
+  return number === null ? `跳到对话${suffix}` : `跳到第 ${number} 轮对话${suffix}`;
+}
+
+function useMarkerIndex(items: ConversationTurnNavigationItem[]) {
+  const [marker, setMarker] = useState<{ id: string; index: number } | null>(null);
+  // 只在补页或删除使原位置失效时重新定位，流式更新不扫描列表。
+  if (marker && items[marker.index]?.id !== marker.id) {
+    const index = items.findIndex(item => item.id === marker.id);
+    setMarker(index < 0 ? null : { id: marker.id, index });
+  }
+  return [marker?.index ?? null, setMarker] as const;
 }
 
 function markerWidthClass(index: number, waveCenterIndex: number | null, active: boolean): string {
@@ -45,20 +55,22 @@ function markerWidthClass(index: number, waveCenterIndex: number | null, active:
 
 export function ConversationTurnRail({
   items,
+  numbered,
   activeTurnId,
   onNavigate,
 }: {
   items: ConversationTurnNavigationItem[];
+  numbered: boolean;
   activeTurnId: string | null;
   onNavigate: (turnId: string) => void;
 }) {
   const dense = items.length > 14;
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+  const [hoveredIndex, setHovered] = useMarkerIndex(items);
+  const [focusedIndex, setFocused] = useMarkerIndex(items);
   const waveCenterIndex = hoveredIndex ?? focusedIndex;
 
   return (
-    <nav className={RAIL_CLASS} aria-label="会话轮次导航" onPointerLeave={() => setHoveredIndex(null)}>
+    <nav className={RAIL_CLASS} aria-label="会话轮次导航" onPointerLeave={() => setHovered(null)}>
       <div className={dense ? RAIL_STACK_DENSE_CLASS : RAIL_STACK_CLASS}>
         {items.map((item, index) => {
           const active = item.id === activeTurnId;
@@ -69,11 +81,11 @@ export function ConversationTurnRail({
                 <button
                   type="button"
                   className={`${MARKER_BUTTON_CLASS} ${dense ? MARKER_BUTTON_DENSE_CLASS : MARKER_BUTTON_DEFAULT_CLASS}`}
-                  aria-label={previewLabel(item, index)}
+                  aria-label={previewLabel(item, numbered ? index + 1 : null)}
                   aria-current={active ? "location" : undefined}
-                  onPointerEnter={() => setHoveredIndex(index)}
-                  onFocus={() => setFocusedIndex(index)}
-                  onBlur={() => setFocusedIndex(null)}
+                  onPointerEnter={() => setHovered({ id: item.id, index })}
+                  onFocus={() => setFocused({ id: item.id, index })}
+                  onBlur={() => setFocused(null)}
                   onClick={() => onNavigate(item.id)}
                 >
                   <span className={`${MARKER_CLASS} ${markerWidth}${active ? ` ${MARKER_ACTIVE_CLASS}` : ""}`} aria-hidden="true" />

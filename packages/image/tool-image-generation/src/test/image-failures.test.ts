@@ -14,6 +14,21 @@ function secretError(code: string) {
 }
 
 describe("image failure stages", () => {
+  it.each(["localhost", "127.0.0.1", "[::1]"])("accepts a configured loopback provider on %s", async hostname => {
+    const baseUrl = `http://${hostname}:9123/v1`;
+    const fetchImpl = vi.fn().mockResolvedValue(response([{ b64_json: png.toString("base64") }]));
+    const ports = createNodeToolPorts({ generation: { ...credential, baseUrl }, fetchImpl });
+    expect(await ports.generate_image!(args, context())).toMatchObject({ status: "completed" });
+    expect(fetchImpl.mock.calls[0]?.[0].href).toBe(`${baseUrl}/images/generations`);
+  });
+
+  it.each(["http://provider.example", "ftp://localhost", "http://localhost.example"])("rejects unsupported provider %s", async baseUrl => {
+    const fetchImpl = vi.fn();
+    const ports = createNodeToolPorts({ generation: { ...credential, baseUrl }, fetchImpl });
+    expect(await ports.generate_image!(args, context())).toMatchObject({ failure: { code: "IMAGE_GENERATION_NOT_CONFIGURED" } });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("reports request network codes without exposing upstream details", async () => {
     const fetchImpl = vi.fn().mockRejectedValue(secretError("ECONNRESET"));
     const ports = createNodeToolPorts({ generation: credential, fetchImpl });

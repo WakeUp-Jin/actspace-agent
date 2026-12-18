@@ -11,7 +11,11 @@ export async function completeAuxiliaryText(prepared: PreparedLlmCall, input: {
   readonly maxTextLength?: number;
 }) {
   try {
-    const attempt = await input.recorder.start({ ...input.owner, logicalRequestId: input.logicalRequestId ?? prepared.request.requestId, attemptId: prepared.request.requestId, attempt: 1, routeId: prepared.request.routeId, model: prepared.request.model });
+    const attempt = await input.recorder.start({
+      ...input.owner, logicalRequestId: input.logicalRequestId ?? prepared.request.requestId,
+      attemptId: prepared.request.requestId, attempt: 1, routeId: prepared.request.routeId, model: prepared.request.model,
+      ...(prepared.request.modelIdentity ? { modelIdentity: prepared.request.modelIdentity } : {}),
+    });
     let usage = EMPTY_LLM_USAGE, text = "", stopReason: string | null = null;
     let status: AuxiliaryRequestEnd["status"] = "failed";
     let failure: unknown;

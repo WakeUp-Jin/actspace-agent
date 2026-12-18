@@ -97,13 +97,24 @@ export class ProviderNetworkService {
       const url = anthropic
         ? `${base}/v1/models?limit=1000${afterId ? `&after_id=${encodeURIComponent(afterId)}` : ""}`
         : `${base}/models`;
-      const response = await this.#withTimeout((signal) => fetchImpl(url, { method: "GET", headers: customConnectionHeaders(runtime, scheme), signal }));
-      if (!response.ok) {
+      const result = await this.#withTimeout(async (signal) => {
+        const response = await fetchImpl(url, { method: "GET", headers: customConnectionHeaders(runtime, scheme), signal });
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          return { ok: false as const, status: response.status };
+        }
+        const payload: unknown = await response.json().catch((error: unknown) => {
+          if (error instanceof SyntaxError) return null;
+          throw error;
+        });
+        return { ok: true as const, payload };
+      });
+      if (!result.ok) {
         // 后续页失败时保留已经拿到的部分，不让整次探测失败。
         if (page > 0) break;
-        return { status: response.status };
+        return { status: result.status };
       }
-      const payload = await response.json().catch(() => null) as unknown;
+      const { payload } = result;
       const rows = isRecord(payload) && Array.isArray(payload.data) ? payload.data.filter(isRecord) : [];
       for (const row of rows) {
         if (typeof row.id !== "string" || !row.id.trim() || models.has(row.id)) continue;
@@ -123,7 +134,7 @@ export class ProviderNetworkService {
     return runtime.transport?.proxyUrl ? await this.#proxyFetch(runtime.transport.proxyUrl) : this.#directFetch;
   }
 
-  async #withTimeout(request: (signal: AbortSignal) => Promise<Response>): Promise<Response> {
+  async #withTimeout<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.#timeoutMs);
     timeout.unref?.();
@@ -138,9 +149,7 @@ export class ProviderNetworkService {
     const generatedAt = this.#now().toISOString();
     if (!runtime) return { provider, isConfigured: false, isAvailable: null, generatedAt, displayBalance: null };
     try {
-      const response = await this.#request(runtime, balanceUrl(runtime));
-      if (!response.ok) throw new Error(`provider_status_${response.status}`);
-      const payload = await response.json() as unknown;
+      const payload = await this.#requestBalance(runtime);
       return balanceSnapshot(provider, payload, generatedAt);
     } catch (error) {
       const kind = classifyNetworkFailure(error);
@@ -154,26 +163,26 @@ export class ProviderNetworkService {
     await this.#proxies.dispose();
   }
 
-  async #request(runtime: ProviderNetworkRuntime, url: string): Promise<Response> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.#timeoutMs);
-    timeout.unref?.();
-    try {
+  async #requestBalance(runtime: ProviderNetworkRuntime): Promise<unknown> {
+    return this.#withTimeout(async (signal) => {
       const fetchImpl = runtime.transport?.proxyUrl
         ? await this.#proxyFetch(runtime.transport.proxyUrl)
         : this.#directFetch;
-      return await fetchImpl(url, {
+      const response = await fetchImpl(balanceUrl(runtime), {
         method: "GET",
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${runtime.apiKey}`,
           ...(runtime.provider === "openrouter" ? { "HTTP-Referer": "https://actspace.ai", "X-Title": "ActSpace" } : {}),
         },
-        signal: controller.signal,
+        signal,
       });
-    } finally {
-      clearTimeout(timeout);
-    }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(`provider_status_${response.status}`);
+      }
+      return response.json();
+    });
   }
 }
 

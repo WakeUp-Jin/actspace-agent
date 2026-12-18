@@ -14,13 +14,17 @@ export const HOST_STATE_NAMES: Record<HostConnectionState, string> = {
 
 export function connectionError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  if (/System credential encryption|safeStorage\.(?:encryptString|decryptString)|errKCAuthFailed/i.test(text)) return "本机凭据存储不可用，无法安全保存或读取服务器授权。请检查系统钥匙串或密钥环的解锁状态与访问权限后重试；若配对码已被使用，请重新生成。";
+  if (/System credential encryption|safeStorage\.(?:encryptString|decryptString)|errKCAuthFailed/i.test(text)) {
+    const check = /^Win/i.test(navigator.platform) ? "本机存储空间和访问权限" : "系统钥匙串或密钥环的解锁状态与访问权限";
+    return `本机凭据存储不可用，无法安全保存或读取服务器授权。请检查${check}后重试。若配对码已被使用，请重新生成。`;
+  }
   if (/Invalid connection code/i.test(text)) return "连接码无效，请粘贴服务器上打印的以 actspace:// 或 actspace+ssh:// 开头的整行。";
   if (/Invalid URL|WSS URL|Invalid Host endpoint/.test(text)) return "请输入有效的服务器地址，例如 wss://agent.example.com/rpc。";
   if (/Pairing code.*invalid|expired/i.test(text)) return "配对码无效或已过期，请在服务器生成新的配对码后重试。";
   if (/already connected/.test(text)) return "这台服务器已经添加，请使用已有连接。";
   if (/rate|too many/i.test(text)) return "尝试次数过多，请稍后再试。";
   if (/certificate|CERT_|self.signed/i.test(text)) return "无法验证服务器证书，请检查证书配置。";
+  if (/System OpenSSH client not found/i.test(text)) return "本机找不到 OpenSSH 客户端，请检查是否已安装。";
   if (/Host key verification|REMOTE HOST IDENTIFICATION/.test(text)) return "SSH 服务器指纹未验证或已改变，请先在终端核实。";
   if (/Permission denied|authentication failed/i.test(text)) return "SSH 登录失败，请检查系统 SSH 密钥和配置。";
   if (/revoked|credential unavailable/i.test(text)) return "设备授权已失效，请移除连接后重新配对。";

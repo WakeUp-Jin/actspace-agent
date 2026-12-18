@@ -351,7 +351,7 @@ describe("workspace environment service", () => {
     const snapshot = await getWorkspaceEnvironment({}, roots, missing);
     expect(snapshot.git).toMatchObject({ available: false, repository: false });
     const created = await createWorkspaceBranch({ branchName: "feature" }, roots, missing);
-    expect(created).toMatchObject({ ok: false, error: "git_not_found" });
+    expect(created).toMatchObject({ ok: false, error: "git_not_found", message: "Git is not available on this machine." });
   });
 
   it("keeps Git available but not a repository for other start errors", async () => {

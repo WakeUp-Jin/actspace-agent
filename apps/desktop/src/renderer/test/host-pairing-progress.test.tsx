@@ -8,6 +8,27 @@ const CODE = "actspace://127.0.0.1:4317/K7QD-M2XP";
 const onAdded = vi.fn(async () => undefined);
 function panel() { return render(<AddServerPanel onAdded={onAdded} viewOf={() => undefined} listError={null} />); }
 
+it("Windows 配对进度、慢提示与超时都使用本机凭据文案并保留连接码状态", async () => {
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  try {
+    vi.useFakeTimers();
+    let requestId = "";
+    const bridge = setupBridge({ "hosts.addByCode": input => { requestId = input.requestId!; return new Promise(() => {}); } });
+    panel();
+    fireEvent.change(screen.getByLabelText("连接码"), { target: { value: CODE } });
+    fireEvent.click(screen.getByRole("button", { name: "连接" }));
+    act(() => bridge.emit("hostPairingProgress", { requestId, stage: "credentials", state: "running", elapsedMs: [400, 600, 0, 0] }));
+    expect(screen.getByLabelText("保存本机凭据：进行中")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    expect(screen.getByText(/正在保存本机凭据/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/钥匙串|密钥环|macOS/);
+    act(() => bridge.emit("hostPairingProgress", { requestId, stage: "credentials", state: "failed", elapsedMs: [400, 600, 59000, 0],
+      error: "连接已超过 60 秒，系统钥匙串一直没有回应，请检查是否有未处理的钥匙串授权窗口。这个连接码已经用掉了，请在服务器上重新生成。" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/60 秒.*本机凭据.*连接码已经用掉/);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/钥匙串|密钥环|macOS/);
+  } finally { platform.mockRestore(); }
+});
+
 it("shows stages, elapsed time and delayed system authorization help", async () => {
   vi.useFakeTimers();
   let requestId = "";

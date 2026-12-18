@@ -42,9 +42,13 @@ export function addModels(store: ServiceSettings, input: AddModels, revision: st
     if (!key && !store.read("connection", id)) throw new HostRequestError("No key for " + id + ". Use --key-stdin.");
     const existing = target.connections[id];
     const provider = existing?.providerId ?? (isProviderId(id) ? id : "openrouter");
+    const authMode = type === "anthropic-messages" ? input.authScheme ?? existing?.authMode : undefined;
+    const changed = !existing || key !== undefined || existing.baseUrl !== baseUrl || existing.protocol !== type || existing.authMode !== authMode;
     target.connections[id] = {
-      ...(existing ?? { proxy: { enabled: false, url: null }, lastConnection: { status: "untested" }, defaultPricingMultiplier: 1 }), enabled: true, baseUrl, connectionId: id, providerId: provider, protocol: type,
-      authMode: type === "anthropic-messages" ? input.authScheme ?? existing?.authMode : undefined,
+      ...(existing ?? { proxy: { enabled: false, url: null }, defaultPricingMultiplier: 1 }),
+      enabled: true, baseUrl, connectionId: id, providerId: provider, protocol: type, authMode,
+      lastConnection: changed ? { status: "untested" } : existing.lastConnection,
+      resolvedAuth: changed ? undefined : existing.resolvedAuth,
       defaultModel: input.makeDefault ? models[0] : existing?.defaultModel ?? models[0],
     };
     for (const model of models) {

@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,7 +14,42 @@ function context(sessionId = "session", notifyAgent?: (content: RuntimeJsonValue
 async function invoke(handler: ((args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext) => Promise<ToolBodyResult>) | undefined, args: Readonly<Record<string, RuntimeJsonValue>>, sessionId = "session", notifyAgent?: (content: RuntimeJsonValue) => Promise<void>, workspaceRoot = "") { if (!handler) throw new Error("handler unavailable"); return handler(args, context(sessionId, notifyAgent, workspaceRoot)); }
 
 import { createNodeToolPorts as createNodeToolPorts } from "../node-ports.js";
+import { runRipgrep } from "../run-ripgrep.js";
 describe("filesystem-search ports", () => {
+  it.runIf(process.platform === "win32")("searches from a workspace beyond MAX_PATH without exposing the Windows prefix", async () => {
+    const root = join(await workspace(), ...Array(24).fill("项目归档 长目录 2026"));
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, "说明.md"), "长路径检索\n");
+    const tools = createNodeToolPorts({ workspaceRoot: root });
+    expect((await invoke(tools.grep, { pattern: "路径" })).modelOutput).toEqual([{ type: "text", text: "Found 1 match:\n\n说明.md:1:长路径检索" }]);
+    expect(JSON.stringify((await invoke(tools.glob, { pattern: "*.md" })).modelOutput)).toContain("说明.md");
+  });
+
+  it("reports a missing binary as a failed search and keeps the Host running", async () => {
+    const root = await workspace();
+    const tools = createNodeToolPorts({ workspaceRoot: root, ripgrepPath: join(root, "missing-ripgrep.exe") });
+    for (const method of [tools.grep, tools.glob]) {
+      const result = await invoke(method, { pattern: "sample" });
+      expect(result).toMatchObject({ status: "failed", failure: { code: "SEARCH_FAILED", message: expect.stringContaining("not found") } });
+    }
+  });
+
+  it("formats only the filename and preserves Windows paths in matched text", async () => {
+    const root = await workspace();
+    await mkdir(join(root, "文 档"));
+    await writeFile(join(root, "文 档", "路径.md"), "第一行\r\n记录 D:\\资料\\位置:12: 保留\r\n");
+    const ports = createNodeToolPorts({ workspaceRoot: root });
+    const result = await invoke(ports.grep, { pattern: "记录", path: "文 档/路径.md" });
+    expect(result.modelOutput).toEqual([{ type: "text", text: "Found 1 match:\n\n文 档/路径.md:2:记录 D:\\资料\\位置:12: 保留" }]);
+    const glob = await invoke(ports.glob, { pattern: "*.md" });
+    expect(JSON.stringify(glob)).toContain("文 档/路径.md");
+    expect(JSON.stringify(glob)).not.toContain(JSON.stringify(root).slice(1, -1));
+  });
+  it("reports a ripgrep error even with empty stdout", async () => {
+    const root = await workspace();
+    const result = await invoke(createNodeToolPorts({ workspaceRoot: root }).grep, { pattern: "[" });
+    expect(result).toMatchObject({ status: "failed", failure: { code: "SEARCH_FAILED" } });
+  });
   it("searches and globs with bounded, workspace-relative output", async () => {
     const root = await workspace(); await mkdir(join(root, "src")); await writeFile(join(root, "src", "old.ts"), "export const value = 'needle';\n"); await writeFile(join(root, "src", "new.ts"), "export const next = 'needle';\n"); await utimes(join(root, "src", "old.ts"), new Date("2024-01-01"), new Date("2024-01-01")); await utimes(join(root, "src", "new.ts"), new Date("2025-01-01"), new Date("2025-01-01"));
     const ports = createNodeToolPorts({ workspaceRoot: root });
@@ -36,14 +71,13 @@ describe("filesystem-search output decoding", () => {
     // 代替 rg 的脚本：把一行输出从「中」的三个字节中间切开，分两次写，中间停一下，让两半落在两个数据块里。
     const fakeRipgrep = join(root, "fake-rg.mjs");
     await writeFile(fakeRipgrep, [
-      "#!/usr/bin/env node",
       "const bytes = Buffer.from('notes.md:1:中文注释\\n', 'utf8');",
       "const cut = bytes.indexOf(0xe4) + 1;",
       "process.stdout.write(bytes.subarray(0, cut), () => setTimeout(() => process.stdout.write(bytes.subarray(cut)), 100));",
     ].join("\n"));
-    await chmod(fakeRipgrep, 0o755);
-    const result = await invoke(createNodeToolPorts({ workspaceRoot: root, ripgrepPath: fakeRipgrep }).grep, { pattern: "注释" });
-    const text = (result.modelOutput as { text: string }[])[0].text;
+    const result = await runRipgrep(process.execPath, [fakeRipgrep], root, new AbortController().signal);
+    expect(result.exitCode).toBe(0);
+    const text = result.stdout;
     expect(text).toContain("notes.md:1:中文注释");
     expect(text).not.toContain("\uFFFD");
   });

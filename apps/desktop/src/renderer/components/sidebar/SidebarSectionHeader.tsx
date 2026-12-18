@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
+import { isImeKey } from "../ui/ime";
 import { NAV_SECTION_LABEL_BASE_CLASS, NAV_SECTION_ACTIONS_CLASS } from "./styles";
 
 const SECTION_HEADER_CLASS = "nav-section-title group/nav-title relative flex min-w-0 items-center justify-between gap-2 px-2";
@@ -66,11 +67,12 @@ export function SidebarSearchBox({ query, onQueryChange, onClose }: SidebarSearc
         ref={inputRef}
         className={SEARCH_INPUT_CLASS}
         aria-label="搜索会话标题和片段"
-        placeholder="搜索会话标题或内容"
+        placeholder="搜索会话标题或片段"
         maxLength={300}
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {
+          if (isImeKey(event.nativeEvent)) return;
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); }
         }}
         onBlur={(event) => {

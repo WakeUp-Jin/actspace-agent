@@ -43,6 +43,8 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
   const [confirmFull, setConfirmFull] = useState(false);
   const { draft, setDraft, connected, maintenance } = composer;
   const action = primaryAction({ hasText: draft.trim().length > 0, running: observation.running, awaitingApproval, connected, maintenance });
+  // 停止后若队列为空，新消息会自动恢复执行。仍有待发任务时只入队。
+  const willQueue = observation.running || (observation.tasks?.paused === true && observation.tasks.queue.length > 0);
   const permission: PermissionMode = composer.permissionMode ?? "default";
   const nameOf = (id: string | null) => (id ? models.find(model => model.id === id)?.name ?? id : null);
   const chipLabel = [composer.model ? nameOf(composer.model) : "服务器默认", permission === "default" ? null : permissionModeLabel(permission)].filter(Boolean).join(" · ");
@@ -65,7 +67,14 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
   return (
     <div className="composer-wrap">
       {maintenance ? <p role="status" className="m-0 px-3 pb-1.5 text-act-sm text-on-warning">服务器维护中，暂时不能发送</p> : null}
-      <QueueTray items={queued} paused={observation.tasks?.paused === true} resumeDisabled={!connected || maintenance || composer.resuming} onResume={() => void composer.resume()} onCancel={taskId => void composer.cancelQueued(taskId)} />
+      <QueueTray
+        items={queued}
+        paused={observation.tasks?.paused === true}
+        connected={connected}
+        resumeDisabled={maintenance || composer.resuming}
+        onResume={() => void composer.resume()}
+        onCancel={taskId => void composer.cancelQueued(taskId)}
+      />
       <ComposerBox
         value={draft}
         onChange={value => { setDraft(value); if (composer.error) composer.clearError(); }}
@@ -83,6 +92,7 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
           </Pressable>
         }
         action={action}
+        sendLabel={action === "send" && willQueue ? "加入队列" : "发送"}
         onSubmit={submit}
         attention={denied}
       />

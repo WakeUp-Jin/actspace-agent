@@ -4,10 +4,11 @@ import { expect, it } from "vitest";
 import { evaluationEnvironment } from "../environment.js";
 
 // 只需要 Python 标准库。用替身加载适配器，不依赖 Harbor 或云端账户。
-const python = spawnSync("python3", ["--version"]);
+const interpreter = process.platform === "win32" ? "python" : "python3";
+const python = spawnSync(interpreter, ["--version"]);
 function runAdapter(check: string, env: NodeJS.ProcessEnv = {}) {
   const adapter = fileURLToPath(new URL("../../actspace_agent.py", import.meta.url));
-  const result = spawnSync("python3", ["-I", "-B", "-c", `
+  const result = spawnSync(interpreter, ["-I", "-B", "-c", `
 import os, runpy, sys
 from unittest.mock import Mock
 for name in ("harbor.agents.installed.base", "harbor.environments.base", "harbor.models.agent.context"):

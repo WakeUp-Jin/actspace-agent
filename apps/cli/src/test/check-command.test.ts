@@ -31,6 +31,11 @@ afterEach(async () => {
 });
 
 function run(cwd: string, program: string, ...args: string[]) {
+  // Windows 无法直接执行 .sh，调用脚本对应的 CLI 入口。
+  if (process.platform === "win32" && program.endsWith(".sh")) {
+    args = [resolve("dist/cli.js"), "check", "--worktree", dirname(dirname(program)), ...args];
+    program = process.execPath;
+  }
   const env = toolChildEnv({
     PATH: process.env.PATH, HOME: root, TMPDIR: join(root, "scratch"), ACTSPACE_HOME: data,
     ACTSPACE_PLUGIN_CHECK: process.env.ACTSPACE_PLUGIN_CHECK, ACTSPACE_PLUGIN_CHECK_NODE: process.env.ACTSPACE_PLUGIN_CHECK_NODE,

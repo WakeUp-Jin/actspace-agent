@@ -10,6 +10,7 @@ import {
   type PurposeId,
   type ThinkingLevel,
 } from "@actspace/shared";
+import { distinctGroupLabels, selectedModelText, type ModelCatalogGroup } from "../../../model-option-groups";
 
 /** 设置 › 模型的格式化与判断。纯函数，组件只管排版。 */
 
@@ -196,11 +197,21 @@ export function findModel(connections: readonly ConnectionView[], key: string | 
   return null;
 }
 
-export function purposeSummary(connections: readonly ConnectionView[], binding: PurposeBinding): { label: string; level: string; missing: boolean } | null {
+export function connectionGroups(connections: readonly ConnectionView[], purpose?: PurposeMeta): ModelCatalogGroup[] {
+  const available = purpose ? pickerGroups(connections, purpose, "") : connections.map(connection => ({ connection, models: connection.models }));
+  return distinctGroupLabels(available.map(({ connection, models }) => ({
+    key: connection.connectionId,
+    label: connection.label,
+    models: models.map(model => ({ id: model.key, label: model.effective.label, detail: model.apiModel })),
+  })));
+}
+
+export function purposeSummary(connections: readonly ConnectionView[], binding: PurposeBinding, groups?: readonly ModelCatalogGroup[]): { label: string; level: string; missing: boolean } | null {
   if (!binding.model) return null;
   const model = findModel(connections, binding.model);
   if (!model) return { label: "模型已不可用，重新选择", level: "", missing: true };
-  return { label: model.effective.label, level: purposeLevelLabel(model.effective.thinking, binding.thinking), missing: false };
+  const label = selectedModelText(groups ?? connectionGroups(connections), model.key)?.label ?? model.effective.label;
+  return { label, level: purposeLevelLabel(model.effective.thinking, binding.thinking), missing: false };
 }
 
 const FAMILY_LOGOS: readonly [RegExp, ProviderLogoKey][] = [

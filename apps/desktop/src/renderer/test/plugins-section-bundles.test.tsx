@@ -274,6 +274,17 @@ describe("自写插件包 group in 扩展 › 插件", () => {
 });
 
 describe("PluginFallbackToast", () => {
+  it("can dismiss the startup notice without opening plugins or waiting for the timer", async () => {
+    window.localStorage.removeItem("actspace.plugin-fallback-notified");
+    setupBridge({ "plugins.getBundles": vi.fn(async () => mockState()) });
+    const onOpen = vi.fn();
+    render(<PluginFallbackToast onOpen={onOpen} />);
+    const toast = await screen.findByRole("status");
+    await userEvent.click(within(toast).getByRole("button", { name: "关闭插件提示" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("shows once per fallback record and opens the plugin page", async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();

@@ -1,3 +1,4 @@
+import { syncDirectory } from "../storage.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,7 +26,7 @@ export class NodeArtifactStore {
       try { await file.writeFile(input.bytes); await file.sync(); } finally { await file.close(); }
       const meta = await open(metadataPath, "wx", 0o600);
       try { await meta.writeFile(`${JSON.stringify(metadata)}\n`); await meta.sync(); } finally { await meta.close(); }
-      const directory = await open(this.root, "r"); try { await directory.sync(); } finally { await directory.close(); }
+      await syncDirectory(this.root);
       return ref;
     } catch (error) {
       await Promise.allSettled([rm(path, { force: true }), rm(metadataPath, { force: true })]);

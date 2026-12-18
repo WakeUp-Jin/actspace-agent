@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import { waitForHostStart } from './fixtures/host-start.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -22,7 +23,7 @@ async function connect(port, code) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await once(socket, 'open');
   const client = new HostClient(socket); await client.authenticate({ code, name: 'lifecycle fixture' }); return client;
 }
-test('real Host drains an active parent and child before closing', { timeout: 60000 }, async () => {
+test('real Host drains an active parent and child before closing', { timeout: process.platform === 'win32' ? 120_000 : 60_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-lifecycle-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const waiting = []; let requests = 0;
@@ -30,7 +31,12 @@ test('real Host drains an active parent and child before closing', { timeout: 60
     for await (const _chunk of request) { /* consume request */ }
     requests++;
     response.writeHead(200, { 'content-type': 'text/event-stream' });
-    if (requests === 2) { waiting.push(response); response.write(': child waiting\n\n'); return; }
+    if (requests === 2) {
+      waiting.push(response);
+      response.write(': child waiting\n\n');
+      provider.emit('child-waiting');
+      return;
+    }
     const delta = requests === 1
       ? { role: 'assistant', tool_calls: [{ index: 0, id: 'delegate-child', type: 'function', function: { name: 'agent', arguments: JSON.stringify({ description: 'Child fixture', prompt: 'Return the child fixture result', background: false }) } }] }
       : { role: 'assistant', content: 'Parent consumed child result' };
@@ -46,12 +52,8 @@ test('real Host drains an active parent and child before closing', { timeout: 60
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   const start = async () => {
     const processHandle = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] }); children.push(processHandle);
-    let output = '', errors = ''; processHandle.stderr.on('data', bytes => { errors += bytes; });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`start timeout: ${errors}`)), 10000);
-      processHandle.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } });
-      processHandle.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${errors}`)); });
-    }); return processHandle;
+    await waitForHostStart(processHandle);
+    return processHandle;
   };
   const finish = response => {
     for (const chunk of [
@@ -66,7 +68,14 @@ test('real Host drains an active parent and child before closing', { timeout: 60
     // The fixture counts task requests. A named session needs no background title request.
     const sessionId = (await client.call('sessions.create', { workspaceId: 'main', title: 'subagent-drain fixture' })).sessionId;
     await client.call('tasks.submit', { sessionId, submissionId: 'parent', content: 'Delegate to an agent' });
-    await until(async () => requests, value => value === 2, 'child provider request');
+    // The child can already be waiting when submit returns. Cold Windows startup can also
+    // take longer than the old 150 × 30 ms poll. Begin the drain only on the actual request.
+    if (!waiting.length) {
+      await once(provider, 'child-waiting', { signal: AbortSignal.timeout(20_000) }).catch(error => {
+        throw new Error(`Child did not reach the provider (requests: ${requests}, Host exit: ${host.exitCode})`, { cause: error });
+      });
+    }
+    assert.equal(requests, 2);
     const before = await management('status'); assert.equal(before.subagents, 1);
     await management('stop');
     const draining = await until(() => management('status'), value => value.state === 'draining', 'drain');

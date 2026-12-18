@@ -19,7 +19,7 @@ export class TaskLedger {
   readonly #bySubmission = new Map<string, number>();
   readonly #byTask = new Map<string, number>();
   private constructor(readonly session: SessionHandle) {
-    this.#snapshot = projectTasks(session.header.sessionId, session.journal.readEvents());
+    this.#snapshot = projectTasks(session.header.sessionId, session.journal.readEvents(), undefined, session.header.historyGeneration);
     this.#index();
   }
   #index() {

@@ -43,6 +43,7 @@ const COMPOSER_KEYS = {
 } satisfies Record<keyof ComposerContextValue, true>;
 
 const SESSION_ACTION_KEYS = {
+  isHarnessRun: true,
   onNewSession: true, onAddWorkspace: true, onSelectSession: true, onTogglePin: true, onRenameSession: true, onCopySessionId: true,
   onCopyTranscript: true, onForkSession: true, onArchiveSession: true, onRestoreSession: true, onOpenWorkspace: true, onArchiveWorkspace: true,
   onRemoveWorkspace: true,

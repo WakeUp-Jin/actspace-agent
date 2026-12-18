@@ -7,8 +7,9 @@ import { Button } from "../ui/Button";
 import { useSessionActions, type NewSessionInput } from "../../session/session-actions-context";
 import { useSessionBrowse } from "../../session/SessionBrowseContext";
 import { useHostDirectory, type HostDirectorySnapshot } from "../../target/host-directory";
+import { workspaceLabelFromRoot } from "../../workspace-label";
 import {
-  groupSessionsByWorkspace, isInRegisteredWorkspace, isOrphanSession, sessionsByGroupKey, sessionWorkspaceLabel, workspaceLabelFromRoot,
+  groupSessionsByWorkspace, isInRegisteredWorkspace, isOrphanSession, sessionsByGroupKey, sessionWorkspaceLabel,
   type WorkspaceGroup,
 } from "./session-grouping";
 import {

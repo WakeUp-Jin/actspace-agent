@@ -61,6 +61,15 @@ describe("parseInlinePath 的 absolute 选项", () => {
 });
 
 describe("classifyLinkTarget", () => {
+  it("区分文件名里的编码字符、真实片段和行号，只解码一次", () => {
+    expect(classifyLinkTarget("图%23L5%26%2B%25.md?x=1#L7")).toEqual({ kind: "local", path: "图#L5&+%.md", line: 7 });
+    expect(classifyLinkTarget("稿%232.md:3")).toEqual({ kind: "local", path: "稿#2.md", line: 3 });
+    expect(classifyLinkTarget("原文%2523%2F%3a.md")).toEqual({ kind: "local", path: "原文%23%2F%3a.md" });
+    expect(classifyLinkTarget("100%.md")).toEqual({ kind: "local", path: "100%.md" });
+    const external = "https://example.test/%23a?x=%26%2B#L9";
+    expect(classifyLinkTarget(external)).toEqual({ kind: "external", url: external });
+  });
+
   it("区分锚点、外链、本地、不可点", () => {
     expect(classifyLinkTarget("#安装")).toEqual({ kind: "anchor", id: "安装" });
     expect(classifyLinkTarget("https://example.com/x?y=1")).toEqual({ kind: "external", url: "https://example.com/x?y=1" });

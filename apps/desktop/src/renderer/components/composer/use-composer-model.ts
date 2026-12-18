@@ -6,7 +6,7 @@ import type { SessionModelSelection } from "@actspace/shared/runtime-v2";
 import { tasksApi } from "../../api/tasks";
 import { jsonEqual } from "../../json-equal";
 import { useProjectionSelect } from "../../session";
-import { formatSelectedModelLabel } from "../../model-option-groups";
+import { selectedModelText } from "../../model-option-groups";
 import type { RunTarget } from "../../target/run-target";
 import { useModelCatalog } from "../../target/use-model-catalog";
 import type { ModelPickerOptions } from "./ModelPicker";
@@ -78,6 +78,7 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, mo
         label: model.label,
         provider: model.provider,
         apiModel: model.apiModel,
+        connectionId: model.connectionId,
         connectionLabel: model.connectionLabel,
         thinkingDefault: model.thinkingDefault,
         supportsThinkingToggle: model.capabilities.thinkingToggle,
@@ -151,20 +152,13 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, mo
   const remoteSelectedModel = isRemoteTarget
     ? catalog.catalog.groups.flatMap((group) => group.models).find((model) => model.id === catalog.selectedModelId)
     : undefined;
+  const local = isRemoteTarget ? undefined : selectedModelText(catalog.catalog.groups, selectedModelId);
   const displayLabel = isRemoteTarget
     ? remoteSelectedModel?.label ?? (catalog.catalog.groups.length === 0 ? "等待 Host 模型" : catalog.selectedModelId || "选择模型")
-    : selectedModelSpec
-      ? formatSelectedModelLabel(selectedModelSpec, modelList)
-      : modelList.length === 0
-        ? "未连接模型"
-        : selectedModelId;
+    : local?.label ?? (modelList.length === 0 ? "未连接模型" : selectedModelId);
   const title = isRemoteTarget
     ? `${target.kind === "remote" ? target.hostName : ""} / ${displayLabel}`
-    : selectedModelSpec
-      ? `${selectedModelSpec.provider} / ${selectedModelSpec.label} / ${selectedModelSpec.apiModel}`
-      : modelList.length === 0
-        ? "请先在设置中连接模型服务"
-        : selectedModelId;
+    : local?.title ?? (modelList.length === 0 ? "请先在设置中连接模型服务" : selectedModelId);
 
   return {
     /** 本机选中的模型 id（发送时带上；远端由 Host 侧的选择决定）。 */

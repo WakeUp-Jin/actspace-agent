@@ -4,6 +4,7 @@
 
 ## 配置
 
+- 保存前在本地检查邮箱、服务器及端口、认证方式和发信人白名单。端口限 1 到 65535 的整数，白名单必须有至少一个完整邮箱地址。校验失败不建立连接。
 - 账号：`email`，以及标为高级设置（`advanced`）的 `imapHost`、`imapPort`（默认 993）、`imapSecure`（默认 true）、`smtpHost`、`smtpPort`（默认 465）、`smtpSecure`（默认 true）。
 - 渠道：登记时带 `channel: { nameFrom: "email" }`（没有分流，只送默认 Space）和 `accountPresets`，按邮箱后缀预填服务器：qq.com 和 foxmail.com、163.com、126.com、yeah.net、gmail.com、icloud.com 和 me.com（iCloud 发信是 587 加 STARTTLS）。Outlook 只支持 OAuth，不在表里。关闭直接 TLS 时强制 STARTTLS，不降级成明文登录。
 - 密码/授权码仅经 `SourceRuntimeAccount.secret` 提供。仅支持密码或授权码，不支持 OAuth。

@@ -52,7 +52,7 @@ const LibraryRow = /* @__PURE__ */ memo(function LibraryRow({ entry, onOpen }: {
 
 export type LibraryPanelProps = { spaceId: string; tabKey: TabKey };
 
-/** 右栏「库」：Space 交付过的文件，一行一个（库设计文档 §2）；点文件在 Finder 里显示。进入标签时重读一次，开着时收到库变化就重读。 */
+/** 右栏「库」：Space 交付过的文件，一行一个（库设计文档 §2）；点文件在文件管理器里显示。进入标签时重读一次，开着时收到库变化就重读。 */
 export function LibraryPanel({ spaceId }: LibraryPanelProps) {
   const model = useSpaceModel(spaceId);
   const actions = useSpaceStoreActions(spaceId);
@@ -66,7 +66,7 @@ export function LibraryPanel({ spaceId }: LibraryPanelProps) {
   const library = model.library;
 
   const reveal = useCallback((path: string) => {
-    revealSpaceLibraryFile(spaceId, path).catch((error: unknown) => notifySpace(describeFailure(error, "没能在 Finder 中显示这个文件。")));
+    revealSpaceLibraryFile(spaceId, path).catch((error: unknown) => notifySpace(describeFailure(error, "没能在文件管理器中显示这个文件。")));
   }, [spaceId]);
 
   const retry = useCallback(() => actions?.reloadLibrary(), [actions]);

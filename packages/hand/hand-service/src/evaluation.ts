@@ -97,7 +97,7 @@ export function evaluateAction(
     arguments: args, expiresAt: Date.now() + HAND_EVALUATION_TTL_MS,
   };
   if (action.decision === "allow") {
-    if (toolName !== "bash") return { ...evaluation, decision: "allow" };
+    if (toolName !== "bash" && toolName !== "pwsh") return { ...evaluation, decision: "allow" };
     const { intent: _, ...rest } = args;
     return { ...evaluation, arguments: rest, decision: "allow" };
   }
@@ -105,7 +105,7 @@ export function evaluateAction(
   return {
     ...evaluation, decision: "ask", noSandbox: !context.sandbox,
     // Only an ask exposes a bounded preview to the caller's human or model reviewer.
-    ...(toolName === "bash" ? { arguments: {
+    ...(toolName === "bash" || toolName === "pwsh" ? { arguments: {
       ...args,
       ...(typeof action.args.command === "string" ? { command: handCommandPreview(action.args.command) } : {}),
       ...(typeof action.args.intent === "string" ? { intent: handIntentPreview(action.args.intent) } : {}),

@@ -154,6 +154,18 @@ node "${repo_root}/scripts/package-browser-components.mjs" "${deploy_dir}/browse
 nono_relative="sandbox-components/bin/nono"
 if [[ "${platform}" == "darwin" || "${platform}" == "linux" ]]; then
   node "${repo_root}/scripts/sandbox/fetch-nono.mjs" --out "${deploy_dir}/${nono_relative}"
+elif [[ "${platform}" == "windows" ]]; then
+  phase "prepare Windows search tools"
+  node "${repo_root}/scripts/agent-cli/fetch-ripgrep.mjs" "${deploy_dir}/service/bin/rg.exe"
+  phase "prepare Windows sandbox"
+  node "${repo_root}/scripts/prepare-windows-sandbox.mjs"
+  node "${repo_root}/scripts/prepare-appcontainer.mjs"
+  test -s "${dist_dir}/sandbox-components/win32-x64/appcontainer.exe"
+  test -s "${dist_dir}/sandbox-components/win32-x64/appcontainer.exe.sha256"
+  test -s "${dist_dir}/sandbox-components/win32-x64/wxc-exec.exe"
+  test -s "${dist_dir}/sandbox-components/win32-x64/LICENSE.md"
+  mkdir -p "${deploy_dir}/sandbox-components"
+  cp -R "${dist_dir}/sandbox-components/win32-x64" "${deploy_dir}/sandbox-components/"
 fi
 # The bundled Python the bash tool exposes as `actspace-python` (core layer; the data extension downloads on demand).
 # Downloads are pinned by sha256 in packages/shell/python-runtime/lock.json, so a failure here fails the package.
@@ -216,8 +228,11 @@ case "${platform}" in
       /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable ${app_executable_name}" "${packaged_app}/Contents/Info.plist" 2>/dev/null \
         || /usr/libexec/PlistBuddy -c "Add :CFBundleExecutable string ${app_executable_name}" "${packaged_app}/Contents/Info.plist" 2>/dev/null \
         || true
-      /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${app_version}" "${packaged_app}/Contents/Info.plist" 2>/dev/null || true
-      /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${app_version}" "${packaged_app}/Contents/Info.plist" 2>/dev/null || true
+      # plist requires numeric versions. Keep the complete SemVer in package.json and the manifest.
+      short_version="${app_version%%-*}"
+      build_number="${GITHUB_RUN_NUMBER:-$(date -u +%s)}"
+      /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${short_version}" "${packaged_app}/Contents/Info.plist"
+      /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${build_number}.${GITHUB_RUN_ATTEMPT:-1}" "${packaged_app}/Contents/Info.plist"
       /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile icon.icns" "${packaged_app}/Contents/Info.plist" 2>/dev/null \
         || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string icon.icns" "${packaged_app}/Contents/Info.plist" 2>/dev/null \
         || true

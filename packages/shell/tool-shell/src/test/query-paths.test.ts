@@ -8,7 +8,7 @@ it("checks query operands and Git -C against real workspace paths", async () => 
   try {
     const workspace = join(root, "workspace"); await mkdir(workspace);
     await writeFile(join(workspace, "inside"), "ok"); await writeFile(join(root, "outside"), "no");
-    await symlink(join(root, "outside"), join(workspace, "link"));
+    await symlink(join(root, "outside"), join(workspace, "link"), process.platform === "win32" ? "junction" : "dir");
     expect(await queryPathsWithinWorkspace({ queryPaths: ["inside"] }, workspace, workspace)).toBe(true);
     for (const path of ["../outside", "link", "missing"]) expect(await queryPathsWithinWorkspace({ queryPaths: [path] }, workspace, workspace)).toBe(false);
     expect(await queryPathsWithinWorkspace({ directory: "..", queryPaths: [] }, workspace, workspace)).toBe(false);

@@ -3,11 +3,12 @@ import { fileReferenceBlocks, responseExcerptBlocks } from "@actspace/shared";
 import { validateRunReferences } from "@actspace/shared/composer-reference-validation";
 import { resolveWorkspaceFileReference } from "../node-ports/workspace-file-reference.js";
 import { isDeepStrictEqual } from "node:util";
-import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskConfiguration } from "@actspace/shared/runtime-v2";
+import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskConfiguration, type TaskRewind } from "@actspace/shared/runtime-v2";
 import { HostError, HostRequestError, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
 import type { HostConfig } from "../config.js";
 
 import { defineHostPlugin, fields, workspace, type Params } from "./plugin.js";
+import { checkChatTaskSize, type ChatFile } from "../chat-attachments.js";
 import { TaskPositions } from "../task-positions.js";
 import { admitAgent } from "../agent-admission.js";
 
@@ -59,11 +60,17 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     await admitAgent(registry, context, session?.ownerAgentId, config.defaultModel !== undefined ||
       !!(selection && resolvePublishedModel(config.providers, selection.model, selection.connectionId)));
     const agentRunId = params.agentRunId === undefined ? undefined : stringParam(params, "agentRunId", 128);
-    let rewind: { runId: string; expectedThroughSeq: number } | undefined;
+    let rewind: TaskRewind | undefined;
     if (params.rewind !== undefined) {
       if (!isRecord(params.rewind)) throw new HostRequestError("Invalid rewind");
-      fields(params.rewind, ["runId", "expectedThroughSeq"]);
-      rewind = { runId: stringParam(params.rewind, "runId", 128), expectedThroughSeq: integerParam(params.rewind, "expectedThroughSeq", Number.MAX_SAFE_INTEGER) };
+      fields(params.rewind, ["runId", "expectedThroughSeq", "expectedHistoryGeneration"]);
+      rewind = {
+        runId: stringParam(params.rewind, "runId", 128),
+        expectedThroughSeq: integerParam(params.rewind, "expectedThroughSeq", Number.MAX_SAFE_INTEGER),
+        ...(params.rewind.expectedHistoryGeneration === undefined ? {} : {
+          expectedHistoryGeneration: integerParam(params.rewind, "expectedHistoryGeneration", Number.MAX_SAFE_INTEGER),
+        }),
+      };
     }
     // A rewind replaces the edited Turn; any other submission queues behind the Session's work.
     const admit = async (content: RuntimeJsonValue) => {
@@ -84,6 +91,11 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
       if (!matches) throw new HostError("CONFLICT", "Submission identity already belongs to different content");
       return app.submitTask(sessionId, submissionId, stored, agentRunId);
     }
+    // Reject known stale edits before pinning uploads. The application checks again under its hold.
+    if (rewind && session?.historyGeneration !== undefined &&
+        ((rewind.expectedHistoryGeneration ?? 0) !== session.historyGeneration || rewind.expectedThroughSeq > session.throughJournalSeq)) {
+      throw new HostError("CONFLICT", "REWIND_CONFLICT");
+    }
     const referencesInput = await validateRunReferences({
       inspectSession: id => app.inspectSession(id), readSessionProjection: input => app.readSessionProjection(input),
       async resolveFile(root, path) {
@@ -95,11 +107,22 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     const referenceBlocks: RuntimeJsonValue[] = [...fileReferenceBlocks(referencesInput.fileReferences), ...responseExcerptBlocks(referencesInput.responseAnnotations)];
     if (!params.content.trim() && ids.length === 0 && !referenceBlocks.length) throw new HostRequestError("Task content is empty");
     if (!ids.length && !referenceBlocks.length) return admit(params.content);
-    const references = ids.length ? await uploads.pin(context.deviceId, sessionId, ids as string[], submissionId) : [];
+    const chat = (session?.agentMode ?? session?.agentForm) === "chat";
     const blocks: RuntimeJsonValue[] = params.content ? [{ type: "text", text: params.content }, ...referenceBlocks] : [...referenceBlocks];
-    for (const ref of references) {
-      const stored = await uploads.resolve(sessionId, ref.id);
-      blocks.push({ type: "artifact", artifact: { artifactId: ref.id, mediaType: stored.mediaType }, label: ref.name });
+    const task = { kind: "composer-task", original, prepared: blocks };
+    const appendFile = (ref: { id: string; name: string }, { mediaType, text }: ChatFile) => {
+      blocks.push({ type: "artifact", artifact: { artifactId: ref.id, mediaType }, label: ref.name,
+        ...(text !== undefined ? { text } : {}) });
+    };
+    const references = ids.length ? await uploads.pin(
+      context.deviceId, sessionId, ids as string[], submissionId, chat ? "chat" : "reference",
+      files => {
+        for (const ref of files) appendFile(ref, ref.chat);
+        if (files.some(ref => ref.chat.text !== undefined)) checkChatTaskSize(task);
+      },
+    ) : [];
+    if (!chat) {
+      for (const ref of references) appendFile(ref, await uploads.resolve(sessionId, ref.id));
     }
     const total = references.reduce((sum, file) => sum + file.size, 0);
     const progress = (state: "submitting" | "finished") => {
@@ -107,7 +130,7 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     };
     progress("submitting");
     try {
-      return await admit({ kind: "composer-task", original, prepared: blocks });
+      return await admit(task);
     } finally { progress("finished"); }
   });
   add("tasks.lookup", async (params) => {

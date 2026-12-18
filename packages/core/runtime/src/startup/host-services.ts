@@ -1,3 +1,4 @@
+import { createShellScratch } from "./shell-scratch.js";
 import type { RuntimeHostDescriptor } from "@actspace/shared/runtime-v2";
 import { FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID, type HostResourceOwner, type ToolCapabilitySet, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
 
@@ -49,7 +50,12 @@ export function createRuntimeHostServices(input: RuntimeHostServicesInput): Runt
   const services = { ...(input.services ?? {}) };
   for (const id of [FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID]) {
     const grant = services[id];
-    if (grant && typeof grant === "object") services[id] = Object.freeze({ ...grant, lifetime });
+    if (!grant || typeof grant !== "object") continue;
+    if (id === PROCESS_HOST_PORT_ID && "tmpRoot" in grant && typeof grant.tmpRoot === "string" && !("scratch" in grant)) {
+      const scratch = createShellScratch(grant.tmpRoot);
+      finalizers.push(scratch.dispose);
+      services[id] = Object.freeze({ ...grant, lifetime, scratch: scratch.value });
+    } else services[id] = Object.freeze({ ...grant, lifetime });
   }
   const dispose = async () => {
     if (closed) return;

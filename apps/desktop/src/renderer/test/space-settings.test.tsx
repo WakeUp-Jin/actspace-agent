@@ -53,6 +53,7 @@ import { SpaceSettingsCrumb } from "../components/space/settings/SpaceSettingsCr
 import { SpaceSettingsPage } from "../components/space/settings/SpaceSettingsPage";
 import { SubscriptionsSection } from "../components/space/settings/SubscriptionsSection";
 import { SubscriptionForm } from "../components/space/settings/SubscriptionForm";
+import { SubscriptionRow } from "../components/space/settings/SubscriptionRow";
 import { deleteDescription } from "../components/space/settings/DangerSection";
 import { resetSourceDefinitionsCache } from "../components/space/settings/source-meta";
 import { resetAgentDetailCache } from "../components/space/settings/use-agent-detail";
@@ -287,6 +288,7 @@ describe("订阅表单的校验和定时的下一次", () => {
     expect(nextRun({ ...daily, mode: "cron", cron: "0 9 * * 1-5" }, now)).toEqual({ ok: true, text: "下一次：今天 09:00" });
     expect(nextRun({ ...daily, mode: "cron", cron: "61 9 * * *" }, now)).toEqual({ ok: false });
     expect(nextRun({ ...daily, timezone: "不是时区" }, now)).toEqual({ ok: false });
+    expect(nextRun({ ...daily, mode: "interval", minutes: "1e24" }, now)).toEqual({ ok: false });
   });
 
   it("删除说明：只写局部 Agent，交付的文件在工作目录里不会被删", () => {
@@ -304,6 +306,28 @@ describe("订阅表单", () => {
     render(<SubscriptionForm spaceId="spc_1" source={source} onCancel={onCancel} onSaved={onSaved} {...extra} />);
     return { onSaved, onCancel };
   };
+
+  it("订阅列表的收件时间和定时预览在页面静置时更新", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-04T00:59:30Z"));
+      const item = view({
+        source: "schedule", name: "晨报", enabled: false,
+        status: { state: "disabled", lastEventAt: new Date().toISOString() },
+        filter: { mode: "daily", time: "09:00", timezone: "Asia/Shanghai", text: "早上好" },
+      });
+      render(<SubscriptionRow view={item} sourceName="定时" enabled={false} onEdit={vi.fn()} onToggle={vi.fn()} />);
+      renderForm(SCHEDULE, { record: item });
+      expect(screen.getByText(/上次收到 刚刚/)).toBeInTheDocument();
+      expect(screen.getByTestId("schedule-next")).toHaveTextContent("今天 09:00");
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(screen.getByText(/上次收到 1分钟前/)).toBeInTheDocument();
+      expect(screen.getByTestId("schedule-next")).toHaveTextContent("明天 09:00");
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
 
   it("定时来源：按方式显示输入，校验红字点保存之后才出现", async () => {
     const user = userEvent.setup();
@@ -367,6 +391,30 @@ describe("订阅表单", () => {
     mocks.testSubscriptionSource.mockResolvedValueOnce({ ok: false, message: "端口被占用" });
     await user.click(screen.getByRole("button", { name: "检查连接" }));
     expect(await screen.findByText("连不上：端口被占用")).toBeInTheDocument();
+  });
+
+  it("定时检查指出无效时间，修改配置后忽略旧结果", async () => {
+    const user = userEvent.setup();
+    renderForm(SCHEDULE);
+    await user.type(screen.getByLabelText(/触发时发的话/), "晨报");
+    const minutes = screen.getByLabelText(/间隔分钟/);
+    const check = screen.getByRole("button", { name: "检查连接" });
+    await user.type(minutes, "0");
+    await user.click(check);
+    expect(screen.getByTestId("test-result")).toHaveTextContent("时间格式不对");
+    expect(mocks.testSubscriptionSource).not.toHaveBeenCalled();
+    await user.clear(minutes);
+    await user.type(minutes, "20");
+    let finish!: (result: { ok: boolean; message: string }) => void;
+    mocks.testSubscriptionSource.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await user.click(check);
+    await user.clear(minutes);
+    await user.type(minutes, "30");
+    await act(async () => { finish({ ok: true, message: "旧时间已通过" }); });
+    expect(screen.queryByText("旧时间已通过")).toBeNull();
+    mocks.testSubscriptionSource.mockResolvedValueOnce({ ok: true, message: "新时间已通过" });
+    await user.click(check);
+    expect(await screen.findByText("新时间已通过")).toBeInTheDocument();
   });
 
   it("保存失败：红字写在底栏，不关表单", async () => {

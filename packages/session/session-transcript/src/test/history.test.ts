@@ -22,7 +22,7 @@ it("清单保留四种会话的元数据、轮数、路径和更新边界，排�
   expect(rows.map(row => row.id)).toEqual(["main", "fork", "side", "child"]);
   expect(rows.map(row => row.kind)).toEqual(["主会话", "分叉", "侧边对话", "委派子会话"]);
   expect(rows.map(row => row.updatedSinceLastRun)).toEqual([false, true, false, false]);
-  expect(rows[0]).toMatchObject({ title: "标题\n换行", createdAt: at, updatedAt: at, workspaceRoot: "/repo", turnCount: 3, transcriptPath: "/data/sessions/main/transcript.md" });
+  expect(rows[0]).toMatchObject({ title: "标题\n换行", createdAt: at, updatedAt: at, workspaceRoot: "/repo", turnCount: 3, transcriptPath: join("/data", "sessions", "main", "transcript.md") });
   expect(JSON.parse(sessionInventory("/data", [sessions[0]])).updatedSinceLastRun).toBe(true);
   expect(sessionInventory("/data", [sessions[4]])).toBe("");
 });

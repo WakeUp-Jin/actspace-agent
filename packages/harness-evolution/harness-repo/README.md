@@ -4,13 +4,13 @@
 
 - `src/contracts.ts`：`EffectiveTiming`、`EditStage`、`EditFailure`、`BundlePackage`、`BundlePatchOp`、`CustomPluginManifest`、`HarnessProfile`、`EditRecord`、`SubmitResult` 等类型。设计见 `docs/design-docs/自进化的方案设计/V1-02`–`V1-04`。
 - `src/validate.ts`：`parseBundlePackage`、`parsePatch`、`parseManifest`、`parseProfile`。输入文件文本和路径，返回值或 `EditFailure[]`（`stage: "check"`，带行号和列号）。密钥字段的判断复用 `@actspace/cordis-adapter` 的 `findSecretConfigField`。
-- `src/git.ts`：`runGit`。不经过 shell 直接执行 `git`，不读用户和系统的 git 配置，提交身份固定为 `ActSpace <harness@actspace.local>`，不执行钩子。找不到 `git` 时抛 `GitUnavailableError`。
-- `src/repo.ts`：`ensureRepo(dataRoot)` 第一次使用时建 `<dataRoot>/harness/repo/`、`harness/worktrees/`，写 `AGENTS.md`（文本在 `src/templates/agents-md.ts`）和空的 `harness.yml`，做第一次提交。
+- `src/git.ts`：`runGit`。不经过 shell 直接执行 `git`，不读用户和系统的 git 配置，提交身份固定为 `ActSpace <harness@actspace.local>`，不执行钩子。Windows 上仅为本次调用启用 `core.longpaths`。Git 无法进入超长工作目录时保留 Git 错误，找不到 `git` 时抛 `GitUnavailableError`。
+- `src/repo.ts`：`ensureRepo(dataRoot)` 第一次使用时建 `<dataRoot>/harness/repo/`、`harness/worktrees/`，写 `AGENTS.md`（文本在 `src/templates/agents-md.ts`）和空的 `harness.yml`，做第一次提交。初始化和升级通过临时索引保留其他暂存内容及 `scripts/check.sh` 的可执行位。内部仓库固定 `core.autocrlf=false`，Windows 上已有仓库缺少本地设置时自动补齐，避免普通 Git 与 Host 对换行的处理不一致。
 - `src/agent-config.ts`：`createAgentConfig` 提交 Space Worker 的初始配置和 append guidance；`removeAgentConfig` 提交身份删除带来的配置删除。两者与 `mergeEdit` 共用 main 写锁，按明确路径提交并保留其他 index 内容。自进化服务打开仓库及合并前，受限修复有名册及 Space 协调者成员记录的未跟踪 `context/system.md`，以及身份文件、配置目录都已不存在且全部已跟踪配置均为未暂存删除（` D`）的旧删除；其他脏文件仍阻止合并。
 - `src/edits.ts` 的 `registerEdit` 只登记修改，`editHead` 核对分支、worktree 和提交，`copyEditFiles` 复制内置插件或公共插件包。设置页用 `startEdit` 同时建分支和 worktree。第 2 版记录在 `harness/state/edits/<名字>.json`，第 1 版记录移到 `harness/state/edits-v1/`。
 - `src/main-head.ts` 管理仓库写锁。底座写入 `main` 后记下提交号，申请、试合和批准前核对提交号和检出目录。
 - `src/trial.ts` 用 Git 2.38 以上的 `merge-tree` 试合 `main` 和申请时的提交。检查和构建使用独立的临时检出目录。
-- `src/copy-builtin.ts`：`copyBuiltin` 把运行时包 `dist/plugin-sources/<条目 id>/` 的源码原样复制进插件包，写 `manifest.json`（`copiedFrom`、`entry`），在 `patch.yml` 里加 `replace`，在 `harness.yml` 里启用这个包。
+- `src/copy-builtin.ts`：`copyBuiltin` 把运行时包 `dist/plugin-sources/<条目 id>/` 的源码原样复制进插件包，写 `manifest.json`（`copiedFrom`、`entry`），在 `patch.yml` 里加 `replace`，在 `harness.yml` 里启用这个包。返回给工具的 `copied` 清单使用 Git 风格的相对路径，在 Windows 上也用 `/`。
 - `src/submit.ts` 提供底层操作。设置页用 `commitWorktree` 提交开关变化。工程师调用 `plugin_edit_submit` 时，底座不会调用 `commitWorktree` 或 `syncWithMain`。
 - `src/read.ts`：`readRepoAt(dataRoot, ref)` 和 `readWorktree(dir)` 读出 `harness.yml`、启用的插件包和其中被 `patch.yml` 引用的插件，缺文件、格式错都变成 `EditFailure`。
 - `src/composition.ts`：`resolveComposition` 按"内置 → 各插件包 `patch.yml` → `overrides`"的顺序生成 Harness 和 Host 两份 Patch；`checkComposition` 应用 Patch 并检查服务提供方、工具重名、契约和能力；`changedEntries`、`classifyEffective` 算出改了哪些条目、什么时候生效。`bundleManifest` 和 `previewArtifact` 给构建和构建前的检查用。

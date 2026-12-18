@@ -22,6 +22,15 @@ const loadAll = async (): Promise<Loaded> => {
 
 type Editing = { readonly source: SourceDefinition; readonly channel?: ChannelView };
 
+/** 配置有更新时间，连接状态和失败原因可以独立变化。 */
+function sameChannels(previous: readonly ChannelView[], next: readonly ChannelView[]): boolean {
+  return previous.length === next.length && previous.every((channel, index) => {
+    const other = next[index];
+    return channel.id === other.id && channel.updatedAt === other.updatedAt
+      && channel.status.state === other.status.state && channel.status.reason === other.status.reason;
+  });
+}
+
 /** 新接入时默认选哪个 Space：带来的那个、最近看过的那个、第一个，都要没归档；一个都没有是空串。 */
 export function pickDefaultSpace(spaces: readonly SpaceSummary[], ...preferred: readonly (string | null | undefined)[]): string {
   const active = spaces.filter((space) => space.state === "active");
@@ -34,12 +43,31 @@ export function pickDefaultSpace(spaces: readonly SpaceSummary[], ...preferred: 
  * 点「接入」「编辑」整页换成接入页，不弹窗。密钥只进不出。
  */
 export function ChannelsPage({ entry, onEntryHandled }: { entry?: ChannelEntry | null; onEntryHandled?: () => void }) {
-  const { state, reload } = useAsyncLoad(loadAll, []);
+  const { state, reload, replace } = useAsyncLoad(loadAll, []);
   const spaceList = useSpaceList();
   const lastViewed = useSpaceView((view) => view.spaceId);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [entrySpaceId, setEntrySpaceId] = useState<string | null>(null);
   const notify = useSettingsSaveNotice();
+
+  // 状态推送只到正在查看的单个 Space。全局列表可见时只读渠道，不逐个订阅所有 Space。
+  useEffect(() => {
+    if (editing || state.status !== "ready" || spaceList.status !== "ready") return;
+    let active = true;
+    let busy = false;
+    const timer = window.setInterval(async () => {
+      if (document.hidden || busy) return;
+      busy = true;
+      try {
+        const channels = await listChannels();
+        if (active && !sameChannels(state.value.channels, channels)) replace({ ...state.value, channels });
+      } catch {
+        // 用整页加载确认并在失败时呈现原有的重试入口。
+        if (active) reload();
+      } finally { busy = false; }
+    }, 10_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [editing, state, spaceList.status, reload, replace]);
 
   // 带着目标进来：只消费一次。有渠道 id 就直接进它的编辑页；找不到就停在列表。
   useEffect(() => {
@@ -75,7 +103,7 @@ export function ChannelsPage({ entry, onEntryHandled }: { entry?: ChannelEntry |
           {...(editing.channel ? { channel: editing.channel } : {})}
           defaultSpaceId={defaultSpaceId}
           spaces={spaces}
-          onBack={() => setEditing(null)}
+          onBack={() => { setEditing(null); reload(); }}
           onSaved={() => { notify(editing.channel ? "已保存" : `已接入${editing.source.displayName}`); setEditing(null); reload(); }}
           onDisconnected={() => { notify(`已断开${editing.source.displayName}`); setEditing(null); reload(); }}
         />

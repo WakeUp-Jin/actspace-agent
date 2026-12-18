@@ -42,12 +42,18 @@ function docFromRead(relativePath: string, result: WorkspaceReadFileResult): Doc
       isStale: false,
     };
   }
-  const content = result.content ?? "";
+  // CodeMirror counts one character per line break. Keep both sides of the
+  // dirty comparison in editor coordinates and restore disk bytes only on save.
+  const raw = result.content ?? "";
+  const bom = raw.startsWith("\uFEFF");
+  const eol = raw.match(/\r\n?|\n/)?.[0] ?? "\n";
+  const content = (bom ? raw.slice(1) : raw).replace(/\r\n?/g, "\n");
   return {
     relativePath,
     status: "ready",
     original: content,
     draft: content,
+    format: { eol, bom },
     mtimeMs: result.mtimeMs,
     size: result.size,
     truncated: Boolean(result.truncated),
@@ -70,14 +76,16 @@ export async function saveDocsDoc(
 ): Promise<string | null> {
   if (!workspaceRoot) return "没有可写入的工作区。";
   if (!isDocsDocDirty(doc)) return null;
-  const content = doc.draft;
+  const { draft, format } = doc;
+  const body = format && format.eol !== "\n" ? draft.replaceAll("\n", format.eol) : draft;
+  const content = format?.bom ? "\uFEFF" + body : body;
   try {
     const result = await workspacesApi.writeMarkdownFile({ workspaceRoot, relativePath: doc.relativePath, content });
     if (result.ok === false) return DOCS_SAVE_ERROR_TEXT[result.error] ?? DOCS_SAVE_ERROR_TEXT.write_failed;
     setDocsDoc((current) => {
       if (!current || current.relativePath !== doc.relativePath) return current;
       // 保存期间用户可能又敲了字：原文只推进到刚写下去的那一版，之后的改动仍算未保存。
-      return { ...current, original: content, mtimeMs: result.mtimeMs, size: result.size, isStale: false };
+      return { ...current, original: draft, mtimeMs: result.mtimeMs, size: result.size, isStale: false };
     });
     return null;
   } catch {
@@ -119,7 +127,7 @@ export function useDocsDraft({
       const stashed = next.status === "ready" && !next.truncated ? takeDocsDraft(root, relativePath) : null;
       if (stashed) {
         const changed = stashed.mtimeMs !== next.mtimeMs || stashed.size !== next.size;
-        next = { ...next, original: stashed.original, draft: stashed.draft, isStale: changed };
+        next = { ...next, original: stashed.original, draft: stashed.draft, format: stashed.format, isStale: changed };
       }
       setDocsDoc(next);
     },

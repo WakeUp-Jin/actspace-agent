@@ -10,7 +10,7 @@
 
 提示词注入与英文朗读由同一个插件控制。其他主会话、子 Agent、标题生成、压缩摘要及其他后台模型调用不受影响。开启状态持续绑定一个 Session；主 Run 结束不关闭能力，后续主 Run 按 Session 身份继续获得来源。用户无需安装 Skill、配置 Hook 或复制提示词。
 
-首版范围：单目标会话、成功完成回答后的英文朗读、MiniMax 同步合成、macOS 播放、固定桌面端控制界面。暂不提供逐 token 朗读、多会话混播、中文朗读、自动翻译历史消息、语音输入、发音评分、词汇本、插件市场或通用 Hook 编辑器。
+首版范围：单目标会话、成功完成回答后的英文朗读、MiniMax 同步合成、macOS 与 Windows 播放、固定桌面端控制界面。暂不提供逐 token 朗读、多会话混播、中文朗读、自动翻译历史消息、语音输入、发音评分、词汇本、插件市场或通用 Hook 编辑器。
 
 ## 2. 当前实现证据
 
@@ -37,7 +37,7 @@
 
 「英语辅助学习」卡片显示开关、目标会话、状态、「停止播放」和「语音配置」入口。说明文案为「让选定会话按英文、中文对照回答，并朗读英文」。
 
-- 初次选择默认取最近活跃的、未归档且可正常读取的主会话，按 `updatedAt` 降序，时间相同时按 `sessionId` 稳定排序；排除子会话和损坏会话。
+- 初次选择默认取最近活跃的、未归档且可正常读取的本机主会话，按 `updatedAt` 降序，时间相同时按 `sessionId` 稳定排序。主会话分叉可选，排除侧边对话、子会话、远程和损坏会话。同名项显示本地更新时间，时间也相同时按顺序编号。
 - 保存上次手动选择；再次进入时优先恢复有效选择，否则回退到最新会话。
 - 开启后目标固定，不因前台聊天切换、其他会话更新或新建会话自动改变。
 - 无可用会话时禁用开启，显示「请先创建会话」。
@@ -70,7 +70,7 @@ Session commit ── session/event ── 完成判断与英文提取
                                                 │
                                       MiniMax 合成与串行队列
                                                 │
-工具页语音配置 ── 设置服务 ── 本机 Agent 服务 ── afplay 播放
+工具页语音配置 ── 设置服务 ── 本机 Agent 服务 ── 桌面系统播放器
 ```
 
 - 插件拥有：目标绑定、作用域监听、提示词变换、已注入请求标记、英文文本处理、MiniMax Provider 和串行语音队列。
@@ -85,7 +85,7 @@ Session commit ── session/event ── 完成判断与英文提取
 
 ### 5.1 Session 目标与主 Agent 边界
 
-`enableSession()` 从 `session.runtime.getOpen()` 取得已恢复的 Session，不依赖 `agent.registry` 中是否存在正在运行的 Handle。插件通过 `PromptExtensionRegistry.registerMainSession()` 注册会话来源；Harness 读取扩展时明确传入真实 descriptor.kind，只有相同 Session 且 kind=main 才能获取。原有精确 scope 注册仍可用于短生命周期扩展。子 Agent、其他会话及 utility 请求不获得这条来源。
+`enableSession()` 优先复用 `session.runtime.getOpen()`，仅在启用时通过 `resume()` 恢复选中的历史会话。恢复过程中若停用、改选或连接断开，迟到结果不能重新绑定。归档目标时移除绑定、清空待播队列，恢复归档不会自动开启。插件通过 `PromptExtensionRegistry.registerMainSession()` 注册会话来源；Harness 读取扩展时明确传入真实 descriptor.kind，只有相同 Session 且 kind=main 才能获取。原有精确 scope 注册仍可用于短生命周期扩展。子 Agent、其他会话及 utility 请求不获得这条来源。
 
 切换、关闭或 Runtime dispose 移除来源并清空完成追踪，停止语音队列。一次主 Run 的 scope dispose 不关闭 Session 目标。重新打开 Session 后，完成事件读取当前 `session.runtime` Handle 的 Journal，不依赖已释放的 Run 对象。归档、删除和应用重启继续遵循上面的产品行为。
 
@@ -137,6 +137,8 @@ Session commit ── session/event ── 完成判断与英文提取
 | speed | 默认 1.0，合法范围 0.5–2.0 |
 | hasApiKey | 只读投影，由凭据存在性派生 |
 
+同一次保存里修改语音参数并填入新 Key 时，先按打开设置时的版本提交语音参数。版本冲突时保留输入，不写入新 Key。参数提交成功后再独立保存 Key，更新或断开成功都要刷新设置版本，避免接下来的编辑沿用旧版本。如果第二次写入失败，已保存的语音参数仍然生效。
+
 MiniMax Key 单独存于现有 main-only secret store，凭据 ID 为 `speech-minimax`，不混用文本模型连接 Key。Renderer 仅在用户输入保存时传入新 Key，保存后清空输入；读取只返回存在性。Host 每次合成解析当前配置和凭据，不将 Key 放入插件 manifest/config、Session、日志或错误 DTO。
 
 首版使用中国站 `https://api.minimaxi.com/v1/t2a_v2`，Bearer 认证、非流式响应、hex 音频、MP3；国际站账户与中国站凭据不默认为兼容，不自动跨区域切换。设置页说明使用 MiniMax 中国站 Key、英文文本会发送至 MiniMax。
@@ -156,7 +158,7 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 - 切换、关闭、停止、设置变更和 Runtime shutdown 都递增绑定或播放版本，取消 AbortController 并使迟到结果失效；仅停止播放不撤销提示词绑定。
 - MiniMax 鉴权、余额、超时或播放错误清空当前语音队列并显示脱敏错误，双语规则继续有效。取消不显示为故障。
 - Host 只在自己的临时目录生成随机文件名，不使用外部 event ID 拼路径；播放完成/失败/取消后删除音频，启动时清理本能力遗留临时目录。
-- macOS 用 `spawn('afplay', [path])`，禁止 shell 拼接；关闭后等待子进程退出并有有界清理。非 macOS 保留双语能力，显示「当前平台暂不支持语音播放」。
+- macOS 用 `spawn('afplay', [path])`。Windows 隐藏启动系统 Windows PowerShell 5.1，使用 WPF MediaPlayer 播放私有工作目录内的固定文件名，不在命令中拼接用户路径或音频。依赖系统媒体组件和音频设备。取消与关闭时等待播放器退出并限时清理。Linux 保留双语能力，显示「当前平台暂不支持语音播放」。
 
 ## 9. 控制契约与状态
 
@@ -168,7 +170,7 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 | `english-learning:set-target` | `{ enabled, sessionId }`；开启要求有效主会话 ID，关闭允许 null；服务串行更新并返回最新状态 |
 | `english-learning:stop` | 取消语音，保持提示词绑定；返回最新状态 |
 | `english-learning:preview` | 使用已保存语音配置试听；异步结果通过状态发布 |
-| `english-learning:state-changed` | 带递增 revision 的状态推送；Renderer 忽略旧 revision |
+| `english-learning:state-changed` | 状态推送带递增 revision。客户端按同一顺序处理推送、初次读取和操作返回值，较旧的结果不能盖过已显示的错误或结束状态 |
 
 语音配置沿用 settings namespace 更新机制；Key 保存/清除沿用现有凭据操作扩展 `speech-minimax`。上次选择存 `general.englishLearning.lastSessionId`；不在 general 持久保存 enabled 或音频任务。
 
@@ -181,9 +183,9 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 1. A/B 同时运行，仅选定 A 的实际请求含双语节；同一工作目录、child Scope 和恢复后的新 Agent 均隔离正确。
 2. 请求快照中分节、最终 System Prompt、来源一致；工具循环、模型重试、压缩重建无重复节。
 3. 开启前在途回答、历史读取和失败轮次不朗读；英文被提取，中文、思考和工具内容不发送至 MiniMax。
-4. 切换、关闭、停止、退出和设置变更不会让迟到结果恢复播放，取消不影响主 Agent。
+4. 切换、关闭、停止、退出和设置变更不会让迟到结果恢复播放，取消不影响主 Agent。服务端结束播放时，桌面端也要取消仍在取数或播放的片段，不能向服务端重复确认已释放的片段。
 5. 缺 Key、无音色、额度不足、超时、无音频和播放器错误可见；秘密 canary 不出现在 Journal、状态、日志及读回设置中。
-6. 浏览器 mock 验证双主题和控件；真实 Electron 验证 IPC、Scope 开关、试听与系统音频；两者分别记录证据。
+6. Windows 设置 `ACTSPACE_TEST_WINDOWS_SPEECH=1`，运行桌面端 `speech-playback.test.ts`，用静音 MP3 验证播放、异常、取消与清理。此测试不调用 MiniMax。浏览器 mock 验证双主题和控件；真实 Electron 验证 IPC、Scope 开关、试听与系统音频；两者分别记录证据。
 
 回退优先关闭能力并停队列；代码回退移除 Desktop 装配与入口即可。新增设置默认值兼容旧配置，回退不改写 Session Journal、不删除历史回答。凭据只有用户显式清除时删除。
 

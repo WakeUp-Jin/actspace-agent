@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { MessageBlock } from "@actspace/shared";
 import { collectEditedFilePaths } from "../components/workbench/edited-files";
 import { usePanelLayout, WORKBENCH_LAYOUT_STORAGE_KEY } from "../components/workbench/use-panel-layout";
 import { useSessionHistory } from "../components/workbench/use-session-history";
+import { useNewSessionShortcut } from "../components/workbench/use-new-session-shortcut";
 
 // 16 T15：WorkbenchLayout 拆出的布局 / 会话历史 / 编辑路径三个模块。
 
@@ -37,6 +38,19 @@ function panelLayout(initial: { isOpen?: boolean } = {}) {
 describe("usePanelLayout", () => {
   afterEach(() => {
     window.localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the saved desktop widths when launched in a compact quick-open window", () => {
+    vi.stubGlobal("innerWidth", 640);
+    const saved = { leftMode: "expanded", leftWidth: 280, rightWidth: 510 };
+    window.localStorage.setItem(WORKBENCH_LAYOUT_STORAGE_KEY, JSON.stringify(saved));
+    const { result } = panelLayout({ isOpen: true });
+    expect(result.current.isCompactLayout).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem(WORKBENCH_LAYOUT_STORAGE_KEY) ?? "{}")).toEqual(saved);
+    act(() => result.current.handleContainerWidthChange(1440));
+    expect(result.current.displayedLeftWidth).toBe(280);
+    expect(result.current.rightWidth).toBe(510);
   });
 
   it("maps a stored legacy rail mode to hidden and clamps the stored widths", () => {
@@ -52,6 +66,8 @@ describe("usePanelLayout", () => {
   it("snaps the sidebar hidden below the drag threshold and reopens it at the minimum width from the keyboard", () => {
     const { result } = panelLayout();
     act(() => result.current.handleContainerWidthChange(1400));
+    act(() => result.current.resizeLeftPanel(149));
+    expect(result.current.displayedLeftWidth).toBe(200);
     act(() => result.current.resizeLeftPanel(148));
     expect(result.current.isSidebarHidden).toBe(true);
     act(() => result.current.keyResizeLeftPanel(160));
@@ -154,6 +170,30 @@ describe("usePanelLayout", () => {
     act(() => result.current.toggleRightPanel());
     expect(result.current.isSidebarHidden).toBe(true);
     expect(openPanel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useNewSessionShortcut", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(["Win32", "Linux x86_64", "MacIntel"])("only accepts the local modifier on %s", (platform) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    const onNewSession = vi.fn();
+    const { unmount } = renderHook(() => useNewSessionShortcut(onNewSession));
+    const shortcut = { key: "n", metaKey: platform === "MacIntel", ctrlKey: platform !== "MacIntel" };
+    fireEvent.keyDown(window, { ...shortcut, metaKey: !shortcut.metaKey, ctrlKey: !shortcut.ctrlKey });
+    fireEvent.keyDown(window, { ...shortcut, metaKey: true, ctrlKey: true });
+    const handled = new KeyboardEvent("keydown", { ...shortcut, cancelable: true });
+    handled.preventDefault();
+    window.dispatchEvent(handled);
+    render(<div role="dialog"><input /></div>);
+    fireEvent.keyDown(screen.getByRole("textbox"), shortcut);
+    expect(onNewSession).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, shortcut);
+    expect(onNewSession).toHaveBeenCalledTimes(1);
+    unmount();
+    fireEvent.keyDown(window, shortcut);
+    expect(onNewSession).toHaveBeenCalledTimes(1);
   });
 });
 

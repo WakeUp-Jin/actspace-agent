@@ -1,4 +1,5 @@
 import type { RuntimeJsonValue } from "./runtime-v2";
+import type { RequestModelIdentity } from "./model-catalog";
 import type { LlmUsageCost } from "./session";
 import type { UsageActivityRow, UsageActivityTokens } from "./usage-statistics";
 
@@ -13,6 +14,16 @@ export function convertUsageCostToUsd(
 }
 
 type UsageRecord = Readonly<Record<string, RuntimeJsonValue>>;
+
+/** 从请求快照投影安装标识。只保留这三个公开字段，旧会话可缺省。 */
+export function requestModelIdentity(value: unknown): RequestModelIdentity | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const { providerId, connectionId, modelKey } = value as Record<string, unknown>;
+  if (typeof providerId !== "string" || !providerId || typeof connectionId !== "string" || !connectionId ||
+      typeof modelKey !== "string" || !modelKey) return;
+  return { providerId, connectionId, modelKey };
+}
+
 const nonNegative = (value: RuntimeJsonValue | undefined): number | null => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : null;
 
 /** 日志里一份 usage 记录 → 用量明细的 token 数；四项都没报时总数为 null。会话投影和统计读取服务共用。 */

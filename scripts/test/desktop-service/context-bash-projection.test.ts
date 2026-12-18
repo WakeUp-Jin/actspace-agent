@@ -96,7 +96,30 @@ describe("context history Bash 统计", () => {
     expect(first).toMatchObject({ calls: 2, failed: 1, programs: [{ name: "ls", count: 2 }, { name: "pwd", count: 1, failed: 1 }] });
   });
 
-  it("结果还没到不计入；非 Bash 工具不计入", async () => {
+  it("counts PowerShell without parsing or persisting a script, and ignores denied calls", async () => {
+    const db = database();
+    const journal = new Journal()
+      .call("a", "Get-Location", 0, "pwsh")
+      .push("tool-workflow/run-start", 50, { name: "pwsh", callId: "a" })
+      .result("a", "failed", 80, "pwsh")
+      .call("b", "Get-Location", 100, "pwsh")
+      .push("tool/result", 110, { name: "pwsh", callId: "b", status: "completed", detail: [{ label: "background-task" }] })
+      .call("c", "Get-Location", 120, "pwsh").result("c", "denied", 121, "pwsh")
+      .push("tool/call", 150, { callId: "remote", name: "remote_hand", args: { action: "call", server: "peer", tool: "pwsh", args: "[REDACTED]" } })
+      .result("remote", "completed", 158, "remote_hand");
+    try {
+      await commit(db, journal.events.slice(0, 1), 1, true);
+      expect(db.prepare("SELECT occurrences_json FROM context_bash_call").get()?.occurrences_json).not.toContain("Get-Location");
+      await commit(db, journal.events.slice(1), journal.events.length, false);
+      expect(bash(db)).toEqual({
+        calls: 3, failed: 1, durationMs: 48, programs: [{ name: "pwsh", count: 2, failed: 1, subcommands: [] }],
+        slowest: null, mostFailedProgram: { program: "pwsh", count: 1 }, mostRepeated: null, backgroundCount: 1,
+      });
+      expect(db.prepare("SELECT command FROM context_bash_command").all()).toEqual([]);
+    } finally { db.close(); }
+  });
+
+  it("结果还没到不计入；非命令工具不计入", async () => {
     const db = database();
     const journal = new Journal().call("a", "npm run build", 0).start("a", 10).call("b", "ls", 20, "read_file").result("b", "completed", 30, "read_file");
     await commit(db, journal.events, journal.events.length, true);

@@ -1,3 +1,4 @@
+import { syncBackup, syncDirectory } from "./sync.js";
 import { createHash, randomUUID } from "node:crypto";
 import { copyFile, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -25,7 +26,7 @@ export async function repairTornJsonlSession(options: {
   try {
     if (createHash("sha256").update(await readFile(inspection.journalPath)).digest("hex") !== digest) throw new Error("Journal changed after inspection; inspect again before repair.");
     await copyFile(inspection.journalPath, backup);
-    await syncFile(backup);
+    await syncBackup(backup);
     if (createHash("sha256").update(await readFile(backup)).digest("hex") !== digest) throw new Error("Backup changed during repair.");
     await rename(backup, forensicPath);
     await syncDirectory(recoveryDir);
@@ -50,14 +51,4 @@ export async function repairTornJsonlSession(options: {
     await rm(temporaryPath, { force: true }).catch(() => undefined);
     await lease.dispose();
   }
-}
-
-async function syncFile(path: string): Promise<void> {
-  const handle = await open(path, "r");
-  try { await handle.sync(); } finally { await handle.close(); }
-}
-
-async function syncDirectory(path: string): Promise<void> {
-  const handle = await open(path, "r");
-  try { await handle.sync(); } finally { await handle.close(); }
 }

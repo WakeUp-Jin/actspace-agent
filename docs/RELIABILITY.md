@@ -13,6 +13,12 @@ Desktop 启动必须初始化：
 - 桌面端目录（Electron `userData`，默认 `~/Library/Application Support/ActSpace/`，`ACTSPACE_DESKTOP_DATA_DIR` 覆盖）：只放窗口位置、本地更新、远程 Host 这类桌面外壳自己的状态；
 - 开发态仓库 `logs/` 或安装态桌面端目录的 `logs/`：本地排障日志。`desktop-v2.log` 启动时超过 5 MB 就滚动成 `.log.1`。
 
+Windows 在选定桌面端目录后用 Electron 单实例锁保护该目录。重复打开同一应用会恢复并聚焦原窗口，保留当前会话和未发草稿。第二个进程直接退出，不再注册快捷键或启动 Host。需要并排运行两个独立实例时，分别指定不同的 `ACTSPACE_HOME` 和 `ACTSPACE_DESKTOP_DATA_DIR`。单实例锁不替代 Host 对主目录的独占检查。
+
+Windows 启动时先显示加载窗口。本机服务首次就绪前失败，主进程在原有的三次重试结束前继续等候，连接成功并完成初始订阅后界面再读工作区、会话和模型。本机握手允许 30 秒。失败后原进程超过 15 秒仍未退出时提示用户关闭应用后重试，不能并行拉起新的写入进程。
+
+桌面主进程在 `ACTSPACE_LOG_STDERR=1` 时把日志另写一份到标准错误。启动终端提前关闭或管道失效时停止这份输出，文件日志和应用启动继续，不把管道错误递归写回同一输出。
+
 每个目录放什么见[目录布局设计](design-docs/core-directory-layout.md)。应用数据目录和用户 workspace 必须分离。文件工具默认操作显式 workspace；Session、凭据、运行时诊断和临时产物不得隐式成为 workspace 内容。
 
 ## Session Journal
@@ -50,7 +56,7 @@ Desktop 启动必须初始化：
 
 ## 本地排障入口
 
-- `pnpm dev:log`：启动 Desktop，并把监督器、构建、Electron main 和 renderer 日志写入 `logs/dev-*.log`，同时更新 `logs/latest-dev.log`。
+- `pnpm dev:log` 启动 Desktop，把监督器、构建、Electron main 和 renderer 日志写入 `logs/dev-*.log`，同时更新 `logs/latest-dev.log`。只清理超过 48 小时的 `dev-YYYYMMDD-HHMMSS.log`。正常关闭窗口后监听进程随之退出，监督器返回 0。初始构建或桌面启动失败仍返回非零。
 - 安装态主进程日志：桌面端目录的 `logs/desktop-v2.log`（超过 5 MB 滚动成 `.log.1`）。
 - 本地更新 helper：桌面端目录的 `tmp/local-update/status.json` 与 `update.log`。
 - `pnpm check:packages`：校验 workspace package、manifest、behavior、codec 和 lifecycle 边界。

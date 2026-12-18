@@ -28,6 +28,7 @@ export * from "./context-panel";
 export * from "./context-texts";
 export * from "./home-layout";
 export * from "./path-containment";
+export * from "./file-replacement";
 export * from "./child-process-env";
 export * from "./session";
 export * from "./subagent-labels";

@@ -1,4 +1,6 @@
+import { X } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { IconButton } from "./IconButton";
 import { cx } from "./cx";
 
 type ToastItem = { readonly id: number; readonly message: string; readonly tone: "info" | "danger"; readonly action?: { readonly label: string; readonly run: () => void }; readonly sticky: boolean };
@@ -36,6 +38,7 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
                 {item.action.label}
               </button>
             ) : null}
+            {item.sticky ? <IconButton size="md" label="关闭提示" onClick={() => dismiss(item.id)}><X size={16} aria-hidden /></IconButton> : null}
           </div>
         ))}
       </div>

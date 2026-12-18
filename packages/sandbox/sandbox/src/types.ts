@@ -11,19 +11,22 @@ export type HostProcessExit = { readonly exitCode: number | null; readonly signa
 export interface HostProcess {
   readonly pid: number | undefined;
   onOutput(listener: (chunk: OutputChunk) => void): void;
-  /** Resolves once the process exited and its stdio closed. */
+  /** Resolves once the process exited, its stdio closed and any pending tree termination finished. */
   readonly exited: Promise<HostProcessExit>;
-  /** Signals the whole process group (single process on Windows). */
+  /** Stops the process group, or the owned job for tracked Windows x64 commands. */
   signalGroup(signal: "SIGTERM" | "SIGKILL"): void;
+  /** Pending tree termination, when signalling needs an asynchronous helper. */
+  readonly pendingSignal?: Promise<void>;
   /** Whether any process of the group is still alive after the leader exited. */
   groupAlive(): boolean;
 }
 export interface SandboxHostPort {
   readonly platform: NodeJS.Platform;
+  readonly system?: { readonly release: string; readonly arch: string; readonly build?: number };
   readonly homeDir: string;
   /** Absolute path of the Host's secrets file; templates deny reading it. Hosts that run tools pass it from their `dataRoot`. */
   readonly secretsPath?: string;
-  readonly resources: { readonly nonoPath?: string };
+  readonly resources: { readonly pythonShim?: string; readonly appContainerPath?: string; readonly windowsSandboxPath?: string; readonly nonoPath?: string };
   /** Set only by an explicit Host launch flag: this process already runs inside an outer sandbox. */
   readonly inherited?: true;
   spawn(spec: HostProcessSpec): HostProcess;
@@ -32,6 +35,7 @@ export interface SandboxHostPort {
 }
 
 export type SandboxPurpose = "tool";
+export type SandboxTool = "bash" | "pwsh";
 export type SandboxNetwork =
   | { readonly mode: "unrestricted" }
   | { readonly mode: "blocked" }
@@ -58,6 +62,8 @@ export type CapabilityLevels = Readonly<Record<SandboxCapability, CapabilityLeve
 export type SandboxRequest = {
   readonly beforeStart?: ProcessGate;
   readonly purpose: SandboxPurpose;
+  /** The same tool identity used for the approval-time availability check. */
+  readonly tool?: SandboxTool;
   /** `none` is only for execution outside the sandbox that the user already approved. */
   readonly isolation: "sandboxed" | "none";
   readonly argv: readonly string[];
@@ -92,9 +98,18 @@ export type SandboxPolicy = {
 };
 
 export type BackendProbe = { readonly available: true; readonly version: string; readonly capabilities: CapabilityLevels } | { readonly available: false; readonly reason: string };
-export type PreparedLaunch = { readonly spawn: HostProcessSpec; dispose(): Promise<void> };
+/** Paths are relative to the staged roots, prefixed with workspace or scratch. */
+export type SkippedPath = { readonly path: string; readonly renamedTo?: string; readonly reason?: "generated" | "possible short-name alias" };
+export type PreparedLaunch = {
+  readonly spawn: HostProcessSpec;
+  /** A staged backend writes its copy back only on a clean exit. */
+  commit?(): Promise<readonly SkippedPath[] | void>;
+  dispose(): Promise<void>;
+};
 export interface SandboxBackend {
   readonly id: string;
+  /** Omit when the backend handles all tools. */
+  readonly tools?: readonly SandboxTool[];
   /** Higher wins: nono 100, seatbelt 50. */
   readonly priority: number;
   probe(): Promise<BackendProbe>;
@@ -111,6 +126,7 @@ export type SandboxFacts = {
   readonly backend?: { readonly id: string; readonly version: string };
   readonly capabilities?: CapabilityLevels;
   readonly policyFingerprint?: string;
+  readonly writeback?: { readonly status: "discarded" } | { readonly status: "committed"; readonly skipped: readonly SkippedPath[] };
   readonly cleanup: "ok" | { readonly failed: string };
 };
 export type SandboxGuardResult = { readonly restored: readonly string[]; readonly failed: readonly { readonly path: string; readonly reason: string }[] };
@@ -127,7 +143,7 @@ export type SandboxStatus = { readonly available: boolean; readonly isolation: "
 export interface SandboxService {
   /** Returns the unregister function. */
   register(backend: SandboxBackend): () => void;
-  status(purpose?: SandboxPurpose): Promise<SandboxStatus>;
+  status(purpose?: SandboxPurpose, tool?: SandboxTool): Promise<SandboxStatus>;
   run(request: SandboxRequest): SandboxExecution;
 }
 /** No options: inherited mode comes from the Host port, so a Harness composition cannot turn the sandbox off. */

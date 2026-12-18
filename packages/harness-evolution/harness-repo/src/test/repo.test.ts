@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runGit } from "../git.js";
@@ -11,7 +11,8 @@ const expectedFiles = ["AGENTS.md", "docs/PLANS_GUIDE.md", "docs/REPO_COLLAB_GUI
 
 async function checkGit(repo: string) {
   for (const [key, value] of Object.entries({
-    "user.name": "ActSpace", "user.email": "harness@actspace.local", "core.hooksPath": devNull, "commit.gpgsign": "false", "tag.gpgsign": "false",
+    "core.autocrlf": "false",
+    "user.name": "ActSpace", "user.email": "harness@actspace.local", "core.hooksPath": "/dev/null", "commit.gpgsign": "false", "tag.gpgsign": "false",
   })) expect((await runGit(repo, ["config", "--local", "--get", key])).stdout.trim()).toBe(value);
 }
 
@@ -31,6 +32,7 @@ describe("ensureRepo", () => {
     expect(result).toMatchObject({ repo, created: true });
     const files = (await runGit(repo, ["ls-tree", "--name-only", "-r", "HEAD"])).stdout.trim().split("\n");
     expect(files).toEqual(expectedFiles);
+    expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("");
     expect((await runGit(repo, ["rev-list", "--count", "HEAD"])).stdout.trim()).toBe("1");
     expect((await runGit(repo, ["symbolic-ref", "--short", "HEAD"])).stdout.trim()).toBe("main");
     expect(await readFile(join(repo, "harness.yml"), "utf8")).toBe(INITIAL_PROFILE);
@@ -56,10 +58,14 @@ describe("ensureRepo", () => {
     const dir = await home();
     const { repo } = await ensureRepo(dir);
     const worktree = join(harnessPaths(dir).worktrees, "plain");
-    await runGit(repo, ["worktree", "add", "-b", "edit/plain", worktree, "main"]);
+    await writeFile(join(dir, ".gitconfig"), "[core]\n\tautocrlf = true\n");
+    const env = { HOME: dir, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1" };
+    execFileSync("git", ["worktree", "add", "--quiet", "-b", "edit/plain", worktree, "main"], { cwd: repo, env });
+    expect(await readFile(join(worktree, "AGENTS.md"), "utf8")).toBe(REPO_AGENTS_MD);
+    expect((await runGit(worktree, ["status", "--porcelain"])).stdout).toBe("");
     await writeFile(join(repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     const git = (...args: string[]) => execFileSync("git", args, {
-      cwd: worktree, encoding: "utf8", env: { HOME: dir, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1" },
+      cwd: worktree, encoding: "utf8", env,
     });
     git("commit", "--allow-empty", "-m", "plain");
     expect(git("log", "-1", "--format=%an <%ae>|%cn <%ce>").trim()).toBe("ActSpace <harness@actspace.local>|ActSpace <harness@actspace.local>");
@@ -87,6 +93,15 @@ describe("ensureRepo", () => {
     expect((await runGit(repo, ["ls-tree", "HEAD", "scripts/check.sh"])).stdout).toMatch(/^100755 /);
     expect(await ensureRepo(dir)).toEqual(upgraded);
     expect((await runGit(repo, ["rev-list", "--count", "HEAD", "--", "scripts/check.sh"])).stdout.trim()).toBe("1");
+  });
+
+  it.runIf(process.platform === "win32")("pins line endings for existing Windows repositories without changing main", async () => {
+    const dir = await home();
+    const first = await ensureRepo(dir);
+    await runGit(first.repo, ["config", "--local", "--unset", "core.autocrlf"]);
+    expect(await ensureRepo(dir)).toEqual({ ...first, created: false });
+    await checkGit(first.repo);
+    expect((await runGit(first.repo, ["status", "--porcelain"])).stdout).toBe("");
   });
 
   it("leaves an existing repository untouched", async () => {

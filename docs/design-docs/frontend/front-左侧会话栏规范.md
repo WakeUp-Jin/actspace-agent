@@ -6,12 +6,13 @@
 
 自上而下四块：
 
-1. 顶部窗口区：红绿灯 + 折叠按钮 + 会话历史 Back / Forward。这些是窗口级 chrome（由 `WindowChromeBar` 渲染，不属于 sidebar 内部），顶部不放搜索按钮。
-2. 顶部主入口：`新建会话`（`⌘N`）/ `新建 Space` / `Agent 名册`（Ghost 线条图标加全局 Agent 个数，进名册页）/ `扩展` / `Harness 自进化`。选中态用中性高亮，入口共用同一套 hover / active 语言。
+1. 顶部窗口区：macOS 红绿灯 + 折叠按钮 + 会话历史 Back / Forward。这些是窗口级 chrome（由 `WindowChromeBar` 渲染，不属于 sidebar 内部），顶部不放搜索按钮。
+2. 顶部主入口：`新建会话`（macOS 用 `⌘N`，Windows 和 Linux 用 `Ctrl+N`，侧栏折叠时同样可用）/ `新建 Space` / `Agent 名册`（Ghost 线条图标加全局 Agent 个数，进名册页）/ `扩展` / `Harness 自进化`。选中态用中性高亮，入口共用同一套 hover / active 语言。
 3. 分区列表：`Space` 区（Space 的行由 Space 区自己管，见多智能体协作界面规范）→ `已置顶` → `工作区`（按工作区分组）或 `会话`（单列表 / 按时间）。带 `space` 字段的会话（Space 里的成员会话）不进这些列表，只在 Space 里看。
 4. 底部 `Settings`：页面级入口，点击后侧栏被设置导航替换；不显示账号卡片。
 
 - 折叠按钮在 expanded / hidden 间切换，hidden 时 aria-label 为 `Expand session sidebar`。
+- 搜索框提示「搜索会话标题或片段」。每条用户和助手消息索引前 512 字符，支持中文词首和双引号精确词组，见[本地数据存储](../core-data-storage-design.md)。
 - Back / Forward 只遍历本次 Workbench 已访问的会话，不改 Session Journal；无历史时禁用；切到新会话后截断前进历史。
 - 展开态不放 logo / 品牌 wordmark；超长标题仍是紧凑单行，不变成多行卡片；会话列表滚动条平时不显示，鼠标进入侧栏（或键盘焦点在列表内）才淡入，颜色用 `--act-scrollbar-thumb-near`，样式在 `base.css` 的 `.sidebar-scrollbar`。
 
@@ -70,7 +71,7 @@
 ## 工作区
 
 - 「工作区」是父级标题，下面挂多个工作区文件夹；父级可折叠（默认展开）。
-- 工作区按会话创建时记录的 `workspaceRoot` 归类，名称取登记名，其次 `path.basename(workspaceRoot)`。
+- 工作区按会话创建时记录的 `workspaceRoot` 归类，名称优先取登记名，否则取路径末段。按路径本身识别 Windows 盘符、UNC 和 POSIX 格式，保留原路径作为分组依据和提示。
 - 文件夹行：高 30px，grid `[icon-slot 16px | name 1fr | actions auto]`，文件夹名 X 位置等于下方会话标题 X 位置。
   - icon-slot：默认文件夹图标（展开 `FolderOpen` / 收起 `Folder`，当前会话在其中时用强调色）；悬停整行时淡出、`ChevronDown` 淡入叠在同一格，收起时箭头转向右。点击折叠，不进 Tab 顺序。
   - 名称：点击折叠 / 展开（`aria-expanded`），`title` 是完整路径；`Shift+F10` / Context Menu 键打开操作菜单。
@@ -85,6 +86,8 @@
 
 ## 工作区操作菜单
 
+工程师的内部运行目录仅可能随旧版分叉出现在侧栏。该目录的「在工作区中新建会话」和记录的「分叉」均禁用，保留查看、复制和归档。全局「新建会话」仍使用用户项目。
+
 - 与会话右键菜单同一套主题感知浮层（`ContextMenu`），不用原生菜单；默认在名称右下方展开，碰撞时翻转，不被 sidebar `overflow` 裁切；打开时文件夹行保留 hover 底色。
 - 顺序固定：`在 IDE 中打开` / `归档全部` / separator / `从侧栏移除`（danger 文字，不用大面积红底）。支持方向键、`Enter` 执行、`Escape` 关闭并回焦名称按钮。
 - 在 IDE 中打开：目标是 Cursor（`main/workspace-ide-service.ts`）。renderer 只传 `workspaceId`，main 从 registry 重新解析路径并校验未隐藏、目录存在且是 directory；失败时不动数据，给非阻塞反馈。
@@ -94,7 +97,7 @@
 ## 会话行
 
 - 高 30px，grid `marker 16px | title 1fr | end auto`，gap 6px，不做卡片。标题 13px / 500，跑完未看的标题加粗；单列表、按时间、搜索结果和非工作区分组下的置顶区在标题后标工作区名（11px faint，最多占 34%）。
-- 行尾平时显示中文相对时间（刚刚 / 5分钟 / 3小时 / 2天 / 2个月 / 1年）；待审批显示 warning 色「待审批」；已归档显示「已归档」标签。悬停、键盘聚焦或菜单打开时行尾让位给操作按钮。双击标题重命名。
+- 行尾平时显示中文相对时间（刚刚 / 5分钟 / 3小时 / 2天 / 2个月 / 1年）。列表共用一分钟计时器，页面隐藏时暂停，重新可见时立刻校准。跨本地午夜更新日期分组。时间变化不重取会话。待审批显示 warning 色「待审批」，已归档显示「已归档」标签。悬停、键盘聚焦或菜单打开时行尾让位给操作按钮。双击标题重命名。
 - 带 `sideChatParentId` 的会话不进侧栏（后端 `listPage` 也排除）；主会话行标 GitFork 图标和 `sideChatCount`（aria-label「N 个侧边对话」），侧边对话在右侧面板打开。
 
 ### 左侧 marker（唯一状态点）

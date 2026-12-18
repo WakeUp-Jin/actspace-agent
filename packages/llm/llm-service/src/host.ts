@@ -8,6 +8,7 @@ import { ProviderNetworkService } from "./provider-network.js";
 
 const protocol = choice("openai-completions", "openai-responses", "anthropic-messages");
 const proxy = (value: unknown) => check(value, { enabled: "b", url: "nullable" });
+const probe = (value: unknown) => check(value, { ok: "b", checkedAt: "s", "resolvedAuth?": choice("x-api-key", "bearer") });
 const draft = { templateId: "s", apiKey: "s", "label?": "text", "protocol?": protocol, "baseUrl?": "s", "proxy?": proxy } as const;
 const multiplier = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0;
 const models = (value: unknown) => Array.isArray(value) && value.every(m => check(m, { apiModel: "s", "providerFacts?": "o", "overrides?": "o" }));
@@ -57,9 +58,9 @@ export function modelMethods(registry: Registry, store: ServiceSettings, network
     on("modelConnections.getBalance", { connectionId: "s" }, p => service().getBalance(p));
     on("modelConnections.preview", { apiModel: "s", "connectionId?": "s", "templateId?": "s", "protocol?": protocol,
       "multiplier?": multiplier, "overrides?": "o" }, p => service().preview(p));
-    on("modelConnections.create", { ...draft, "multiplier?": multiplier, "resolvedAuth?": choice("x-api-key", "bearer"), models },
+    on("modelConnections.create", { ...draft, "multiplier?": multiplier, "resolvedAuth?": choice("x-api-key", "bearer"), "probe?": probe, models },
       ({ expectedRevision, ...p }) => service(expectedRevision).create(p));
-    on("modelConnections.update", { connectionId: "s", "label?": "text", "protocol?": protocol, "baseUrl?": "s",
+    on("modelConnections.update", { connectionId: "s", "label?": "text", "protocol?": protocol, "baseUrl?": "s", "probe?": probe,
       "apiKey?": "text", "proxy?": proxy, "multiplier?": multiplier, "enabled?": "b", "promptCacheMode?": "s", "managementKey?": "nullable" },
       ({ expectedRevision, ...p }) => service(expectedRevision).update(p));
     on("modelConnections.remove", { connectionId: "s" }, p => service(p.expectedRevision).remove(p));

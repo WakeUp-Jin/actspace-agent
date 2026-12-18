@@ -76,9 +76,9 @@ export class WireProcess {
     onMessage: (message: Record<string, unknown>) => void,
     onExit: (error: string) => void,
   ) {
-    this.child = spawn(command, args, { ...opts, stdio: ["pipe", "pipe", "pipe"] });
-    this.child.stderr.on("data", (chunk) => {
-      if (this.#stderr.length < 8192) this.#stderr += chunk.toString().slice(0, 8192 - this.#stderr.length);
+    this.child = spawn(command, args, { ...opts, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    this.child.stderr.setEncoding("utf8").on("data", (text: string) => {
+      if (this.#stderr.length < 8192) this.#stderr += text.slice(0, 8192 - this.#stderr.length);
     });
     this.child.stdin.on("error", () => undefined);
     createInterface({ input: this.child.stdout }).on("line", (line) => {

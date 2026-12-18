@@ -30,6 +30,33 @@ function fixture(filter: Readonly<Record<string, SpaceJsonValue>> = { ...base, m
   return { host, events, state };
 }
 describe("schedule source", () => {
+  it("reports the next run in the subscription timezone and keeps stored events in UTC", async () => {
+    let now = Date.parse("2026-12-04T15:59:30Z");
+    const source = new ScheduleSource(() => now);
+    const filter = { ...base, mode: "daily", time: "00:00" };
+    const { host, events } = fixture(filter);
+    expect((await source.test({ filter })).message).toMatch(/12月5日 00:00.*Asia\/Shanghai/);
+    const west = { ...filter, time: "14:30", timezone: "America/New_York" };
+    expect((await source.test({ filter: west })).message).toMatch(/12月4日 14:30.*America\/New_York/);
+    await source.tick(host);
+    now += 31_000;
+    await source.tick(host);
+    expect(events.map((event) => event.at)).toEqual(["2026-12-04T16:00:00.000Z"]);
+  });
+  it("gives actionable errors instead of exposing exception names", async () => {
+    const source = new ScheduleSource();
+    for (const filter of [
+      { ...base, mode: "daily", time: "25:61" },
+      { ...base, mode: "daily", time: "12:30", timezone: "bad" },
+      { ...base, mode: "cron", cron: "70 25 * * *" },
+      { ...base, mode: "interval", minutes: 1e24 },
+    ]) {
+      const result = await source.test({ filter });
+      expect(result.ok).toBe(false);
+      expect(result.message).toMatch(/时间|时区|间隔|表达式/);
+      expect(result.message).not.toContain("Error:");
+    }
+  });
   it("calculates interval, daily, weekly and five-field cron in the requested timezone", () => {
     const now = Date.parse("2026-12-04T00:00:00Z");
     expect(nextOccurrence({ ...base, mode: "interval", minutes: 2 }, now)).toBe(now + 120_000);

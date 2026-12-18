@@ -12,6 +12,26 @@ const email = () => fakeSource("email", EMAIL_LIKE.schema, EMAIL_LIKE.extras);
 const bot = { kind: "feishu", config: { appId: "cli_a1b2c3d4e5" }, secret: "app-secret" };
 
 describe("channel save and managed subscriptions (V1-07 第 4、5 节)", () => {
+  it("checks the public fields locally before publishing a channel or replacing its credential", async () => {
+    const f = await fixture();
+    try {
+      const source = feishu();
+      const validateChannel = vi.fn((): string | undefined => undefined);
+      f.service.registerSource({ ...source.registration, plugin: { ...source.registration.plugin, validateChannel } });
+      const initial = await f.service.saveChannel({ ...bot, spaceId: "spc_one" });
+      expect(validateChannel).toHaveBeenCalledWith({ config: bot.config, filter: {} });
+      expect(source.test).not.toHaveBeenCalled();
+      const before = new Map(f.secretValues);
+      validateChannel.mockReturnValue("请检查账号格式");
+      await expect(f.service.saveChannel({ ...bot, id: initial.id, secret: "replacement", spaceId: "spc_two" }))
+        .rejects.toMatchObject({ code: "INVALID_ARGUMENT", message: "请检查账号格式" });
+      expect(f.secretValues).toEqual(before);
+      expect((await f.service.listChannels())[0]?.spaceId).toBe("spc_one");
+      expect(await f.service.list("spc_two")).toEqual([]);
+      expect(source.host.configuration().subscriptions[0]?.spaceId).toBe("spc_one");
+    } finally { await f.cleanup(); }
+  });
+
   it("default Space only: one managed subscription that carries the channel's own filter", async () => {
     const f = await fixture();
     try {
@@ -254,6 +274,74 @@ describe("forgetSpace and startup alignment (V1-07 第 4.3 节)", () => {
       await next.listChannels();
       expect((await next.list("spc_one"))[0]!.filter.excludeChats).toEqual(["chat_a"]);
     } finally { await next?.dispose(); await f.cleanup(); }
+  });
+});
+
+describe("channel redelivery after a routing change", () => {
+  it("keeps receipts when a room switches Spaces, including a restart without the old subscription", async () => {
+    const f = await fixture(); let next: ReturnType<typeof createSubscriptionService> | undefined;
+    try {
+      const source = feishu(); f.service.registerSource(source.registration);
+      const channel = await f.service.saveChannel({ ...bot, spaceId: "spc_one", routes: { room: "spc_two" } });
+      const [one] = await f.service.list("spc_one");
+      const [two] = await f.service.list("spc_two");
+      const incoming = (sub: string, id: string) => event([sub], { id, account: channel.id });
+      expect(await source.host.receive(incoming(two!.id, "first"))).toBe("stored");
+      await f.service.flushPending();
+      await f.service.saveChannel({ ...bot, id: channel.id, spaceId: "spc_one" });
+      expect(await f.service.list("spc_two")).toEqual([]);
+      expect(await source.host.receive(incoming(one!.id, "first"))).toBe("duplicate");
+      expect((await f.service.list("spc_one"))[0]!.status.lastEventAt).toBeUndefined();
+      expect(await source.host.receive(incoming(one!.id, "second"))).toBe("stored");
+      await f.service.flushPending();
+      await f.service.dispose();
+      next = createSubscriptionService(f.options);
+      const live = feishu(); next.registerSource(live.registration);
+      await next.open();
+      expect(await live.host.receive(incoming(one!.id, "first"))).toBe("duplicate");
+      await next.saveChannel({ ...bot, id: channel.id, spaceId: "spc_three" });
+      const [three] = await next.list("spc_three");
+      expect(await live.host.receive(incoming(three!.id, "first"))).toBe("duplicate");
+      expect(await live.host.receive(incoming(three!.id, "second"))).toBe("duplicate");
+      expect(await live.host.receive(incoming(three!.id, "new"))).toBe("stored");
+      await next.flushPending();
+      expect(f.deliver.mock.calls.map(([request]) => request.spaceId)).toEqual(["spc_two", "spc_one", "spc_three"]);
+    } finally { await next?.dispose(); await f.cleanup(); }
+  });
+
+  it("keeps accounts independent and releases a receipt only with the last stored copy", async () => {
+    const f = await fixture();
+    try {
+      const source = feishu(); f.service.registerSource(source.registration);
+      const shared = await f.service.saveChannel({ ...bot, spaceId: "spc_one", routes: { room: "spc_two", other: "spc_three" } });
+      const other = await f.service.saveChannel({ ...bot, config: { appId: "other" }, spaceId: "spc_four" });
+      const target = async (id: string) => (await f.service.list(id))[0]!.id;
+      const explicit = [await target("spc_one"), await target("spc_two")];
+      expect(await source.host.receive(event(explicit, { account: shared.id }))).toBe("stored");
+      await f.service.flushPending();
+      const retry = event([await target("spc_three")], { account: shared.id });
+      expect(await source.host.receive(event([await target("spc_four")], { account: other.id }))).toBe("stored");
+      await f.service.forgetSpace("spc_two");
+      expect(await source.host.receive(retry)).toBe("duplicate");
+      await f.service.saveChannel({ ...bot, id: shared.id, spaceId: "spc_three" });
+      await f.service.forgetSpace("spc_one");
+      expect(await source.host.receive(retry)).toBe("stored");
+    } finally { await f.cleanup(); }
+  });
+
+  it("does not reserve a channel event id when the first append failed", async () => {
+    const f = await fixture();
+    try {
+      const source = feishu(); f.service.registerSource(source.registration);
+      const channel = await f.service.saveChannel({ ...bot, spaceId: "spc_one", routes: { room: "spc_two" } });
+      const incoming = async (id: string) => event([(await f.service.list(id))[0]!.id], { account: channel.id });
+      await mkdir(join(f.dataRoot, "spaces/spc_two/events.jsonl"));
+      await expect(source.host.receive(await incoming("spc_two"))).rejects.toThrow();
+      await f.service.saveChannel({ ...bot, id: channel.id, spaceId: "spc_one" });
+      expect(await source.host.receive(await incoming("spc_one"))).toBe("stored");
+      await f.service.flushPending();
+      expect(f.deliver).toHaveBeenCalledTimes(1);
+    } finally { await f.cleanup(); }
   });
 });
 

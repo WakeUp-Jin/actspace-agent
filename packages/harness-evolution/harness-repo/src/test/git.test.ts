@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +13,19 @@ async function tempDir(): Promise<string> {
 afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
 
 describe("runGit", () => {
+  it.runIf(process.platform === "win32")("tracks deeply nested files and handles a long Windows cwd without a pipe crash", async () => {
+    const dir = await tempDir();
+    await runGit(dir, ["init", "-b", "main"]);
+    const cwd = join(dir, ...Array(20).fill("Package 路径 1234"));
+    await mkdir(cwd, { recursive: true });
+    await writeFile(join(cwd, "内容.txt"), "ok\n");
+    await runGit(dir, ["add", "-A"]);
+    expect((await runGit(dir, ["ls-files"])).stdout).toContain("内容.txt");
+    // Some Git for Windows versions reject the cwd itself. This is a Git error, not missing Git.
+    const error = await runGit(cwd, ["status", "--short"]).then(() => undefined, (caught: unknown) => caught);
+    if (error) expect(isGitCommandError(error)).toBe(true);
+  }, 30_000);
+
   it("runs git with a fixed identity and no hooks", async () => {
     const dir = await tempDir();
     await runGit(dir, ["init", "-b", "main"]);

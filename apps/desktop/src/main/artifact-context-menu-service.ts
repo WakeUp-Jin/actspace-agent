@@ -3,6 +3,7 @@ import type { ArtifactContextMenuInput, ArtifactContextMenuResult } from "@actsp
 import type { DesktopRpc } from "./service";
 import { readChunks } from "./transfers";
 import { openInCursor } from "./platform-actions";
+import { revealFileLabel } from "../file-manager";
 
 export type ResolvedArtifactContextTarget = {
   path: string;
@@ -74,7 +75,7 @@ export function createArtifactContextMenuTemplate(
     },
     copyArtifact,
     {
-      label: "Reveal in Finder",
+      label: revealFileLabel(process.platform),
       click: () => shell.showItemInFolder(target.path),
     },
   ];

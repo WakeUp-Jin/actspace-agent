@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StartupReport } from "@actspace/harness-control";
 import type { ContextTextEntryDetail } from "@actspace/shared";
-import { createAgentConfig, runGit } from "@actspace/harness-repo";
+import { createAgentConfig, harnessPaths, runGit } from "@actspace/harness-repo";
 import { afterEach, describe, expect, it } from "vitest";
 import { pluginsView, type InspectEditsView, type InspectHistoryView, type InspectOverview, type InspectPluginsView, type InspectResult, type InspectRuntimeView, type PluginsInput } from "../inspect.js";
 import { BASE, BUILTIN, cleanTempDirs, FS_READ_MANIFEST, SOURCES_ROOT, TYPES_ROOT } from "./fixtures.js";
@@ -19,6 +20,27 @@ const find = (view: InspectPluginsView, group: string, id: string) => view.group
 const inspection = { appVersion: "9.9.9", docsRoot: "/app/skills/actspace-docs" };
 
 describe("harness_inspect", () => {
+  it("a fresh Host can inspect built-ins and empty history before the first edit creates a repository", async () => {
+    const t = await setup();
+    const dataRoot = join(t.dataRoot, "新用户");
+    const { repo } = harnessPaths(dataRoot);
+    const edits = t.another({ dataRoot });
+    try {
+      await edits.open();
+      const plugins = as(await edits.inspect({ query: "plugins" }), "plugins");
+      expect(find(plugins, "内置", "filesystem-read")).toBeDefined();
+      expect(await edits.inspect({ query: "runtime" })).toMatchObject({ mainCommit: null, unapproved: null });
+      expect(await edits.inspect({ query: "history" })).toMatchObject({ commits: [], archived: [] });
+      expect(existsSync(repo)).toBe(false);
+      await edits.start({ name: "first", purpose: "第一次修改", sessionId: "s" });
+      expect(existsSync(join(repo, ".git"))).toBe(true);
+      expect(await edits.inspect({ query: "runtime" })).toMatchObject({ mainCommit: expect.any(String) });
+    } finally {
+      await edits.close();
+      await t.edits.close();
+    }
+  }, 60_000);
+
   it("entries returns the full mounted rows rather than rebuilding them from repository state", async () => {
     const t = await setup();
     const edits = t.another({ harness: { ...t.harness, running: () => BASE.composition } });

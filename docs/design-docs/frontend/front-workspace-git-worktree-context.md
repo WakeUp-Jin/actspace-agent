@@ -75,6 +75,8 @@
 
 ## Follow-up 状态行
 
+- 右栏展开或分栏变窄时优先截断分支名。本机、工作树和权限入口保持单行，工作树仍可通过焦点或悬停查看原工作区。
+
 ```text
 ⑂ main · 💻 本机                               [权限]   ◔ 42%
 ⑂ actspace/92803054 · ⑂ 工作树                 [权限]   ◔ 42%
@@ -115,7 +117,7 @@ type RunTarget =
 | `localFileOpen` | 可用 | 同上（打开文件改为经 Host 下载） | 同上 |
 | `workspacePanels`（文档、改动等依赖本机路径的面板） | 可用 | 同上 | 同上 |
 | `agentPanels`（子 Agent、后台任务；上下文面板远端本来就有） | 可用 | 可用（数据来自 Host 的 `sessions.panel`） | 「会话标识损坏」 |
-| `agentPanelControls`（停止子 Agent、停止后台命令与读输出、子 Agent 轨迹、在 Finder 中显示） | 可用 | 「远端机器暂不支持」：这些要本机运行时，面板只读、对应入口不显示 | 同上 |
+| `agentPanelControls`（停止子 Agent、停止后台命令与读输出、子 Agent 轨迹、在系统文件管理器中显示） | 可用 | 「远端机器暂不支持」：这些要本机运行时，面板只读、对应入口不显示 | 同上 |
 | `review`（Review 面板、改动摘要条、工作区标题栏控件） | 可用 | 同上 | 同上 |
 | `attachments` | 只收图片（Chat 形态另放开文件） | 图片和文件都收（经 Host 上传） | 都不收 |
 

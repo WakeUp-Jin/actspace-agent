@@ -34,6 +34,16 @@ From the repository root, this also works:
 
 The build writes the `abb` binary to `browser-bridge/skill/scripts/abb`.
 
+On Windows the desktop source build runs Go directly and installs a tested `abb.exe`. From `browser-bridge/`, use `go build -o <output-dir>/abb.exe ./apps/cli` and `go test ./packages/protocol/... ./apps/cli/...`. The packaged app includes the helper, extension and licenses. It needs neither Go nor Bash to connect.
+
+## Windows connection
+
+Start the connection from ActSpace. The helper places the manifest in `%LOCALAPPDATA%\AgentBrowserBridge\NativeMessagingHosts` and registers its absolute path under `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.agent_browser_bridge.host`. An existing registration for another source stops the operation. Follow the app instructions to load the unpacked extension in Chrome and review its permissions. Disconnecting stops tool calls and keeps the installation for later use.
+
+Each host has a local named pipe restricted to its user. The helper verifies the owner and access list before reporting a candidate. ActSpace checks the running versions, instance ID and read-only tab probe. To switch profiles, click the extension in the target profile when prompted.
+
+For isolated tests, set both `ABB_SUPPORT_DIR` and `ABB_CHROME_MANIFEST_PATH` to temporary locations. Either override or the install command's `--manifest-path` selects standalone installation without registry writes. The packaged Windows test uses synthetic extension frames and real pipes.
+
 ## Local Checks
 
 ```sh

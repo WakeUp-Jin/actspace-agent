@@ -35,11 +35,17 @@ export const configSchema: SourceConfigSchema = {
 
 export function nextOccurrence(filter: Readonly<Record<string, SpaceJsonValue>>, now: number): number {
   if (typeof filter.timezone !== "string") throw new Error("请填写有效时区，例如 Asia/Shanghai。");
-  new Intl.DateTimeFormat("en", { timeZone: filter.timezone });
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: filter.timezone });
+  } catch {
+    throw new Error("请填写有效时区，例如 Asia/Shanghai。");
+  }
   if (filter.mode === "interval") {
     if (typeof filter.minutes !== "number" || !Number.isFinite(filter.minutes) || filter.minutes < 1)
       throw new Error("定时间隔至少为 1 分钟。");
-    return now + filter.minutes * 60_000;
+    const next = now + filter.minutes * 60_000;
+    if (!Number.isFinite(new Date(next).getTime())) throw new Error("定时间隔过长，请缩短间隔。");
+    return next;
   }
   let pattern: string;
   if (filter.mode === "cron") {
@@ -61,9 +67,19 @@ export function nextOccurrence(filter: Readonly<Record<string, SpaceJsonValue>>,
       throw new Error("星期必须是 0 到 6。");
     pattern = `${minute} ${hour} * * ${filter.mode === "weekly" ? filter.weekday : "*"}`;
   }
-  const next = new Cron(pattern, { timezone: filter.timezone, paused: true }).nextRun(new Date(now));
+  let next: Date | null;
+  try {
+    next = new Cron(pattern, { timezone: filter.timezone, paused: true }).nextRun(new Date(now));
+  } catch {
+    throw new Error("请检查五段 cron 表达式的格式和取值范围。");
+  }
   if (!next) throw new Error("这个定时规则没有下一次时间，请修改。");
   return next.getTime();
+}
+
+function checkedNext(filter: SourceTestInput["filter"], now: number): number {
+  if (typeof filter.text !== "string" || !filter.text.trim()) throw new Error("请填写触发时发的话。");
+  return nextOccurrence(filter, now);
 }
 
 export class ScheduleSource implements SourcePlugin {
@@ -73,19 +89,20 @@ export class ScheduleSource implements SourcePlugin {
   constructor(private readonly now: () => number = Date.now) {}
   async test(input: SourceTestInput): Promise<SourceTestResult> {
     try {
-      if (typeof input.filter.text !== "string" || !input.filter.text.trim()) throw new Error("请填写触发时发的话。");
-      const next = nextOccurrence(input.filter, this.now());
-      return { ok: true, message: `下次触发：${new Date(next).toISOString()}` };
+      const next = checkedNext(input.filter, this.now());
+      const timeZone = String(input.filter.timezone);
+      const local = new Date(next).toLocaleString("zh-CN", {
+        timeZone, year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      });
+      return { ok: true, message: `下次触发：${local}（${timeZone}）` };
     } catch (error) {
-      return { ok: false, message: String(error) };
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
   }
   /** 每次检查只遍历当前订阅，与会话历史长度无关。 */
   async tick(host: SourceHost): Promise<void> {
     for (const sub of host.configuration().subscriptions) {
       try {
-        const valid = await this.test({ filter: sub.filter });
-        if (!valid.ok) throw new Error(valid.message);
         const key = `schedule:${sub.id}`;
         const fingerprint = JSON.stringify(sub.filter);
         const saved = await host.state.get(key);
@@ -93,10 +110,11 @@ export class ScheduleSource implements SourcePlugin {
           Record<string, SpaceJsonValue>
         >;
         const now = this.now();
+        const following = checkedNext(sub.filter, now);
         const due =
           state.fingerprint === fingerprint && typeof state.next === "number"
             ? state.next
-            : nextOccurrence(sub.filter, now);
+            : following;
         if (due <= now) {
           let pending = typeof state.pending === "number" ? state.pending : due;
           if (typeof state.pending !== "number") {
@@ -127,7 +145,7 @@ export class ScheduleSource implements SourcePlugin {
             text: String(sub.filter.text),
           });
         }
-        await host.state.set(key, { fingerprint, next: due <= now ? nextOccurrence(sub.filter, now) : due });
+        await host.state.set(key, { fingerprint, next: due <= now ? following : due });
         host.report({ state: "connected", subscriptionId: sub.id });
       } catch (error) {
         host.report({ state: "error", subscriptionId: sub.id, reason: String(error) });

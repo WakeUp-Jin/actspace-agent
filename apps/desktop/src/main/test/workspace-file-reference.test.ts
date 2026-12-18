@@ -37,11 +37,20 @@ describe("resolveWorkspaceFileReference", () => {
   });
 
   it("rejects a symlink that points outside the workspace but accepts one that stays inside", async () => {
-    await symlink(join(base, "outside", "secret.txt"), join(workspace, "leak.txt"));
-    await symlink(join(base, "outside"), join(workspace, "leak-dir"));
+    await symlink(join(base, "outside"), join(workspace, "leak-dir"), "junction");
+    await expect(resolveWorkspaceFileReference(workspace, "leak-dir/secret.txt")).resolves.toEqual({ ok: false, code: "file_outside_workspace" });
+    // 普通 Windows 账户无文件符号链接权限时，仍验证末段越界和工作区内别名。
+    try {
+      await symlink(join(base, "outside", "secret.txt"), join(workspace, "leak.txt"));
+    } catch (error) {
+      if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      await symlink(join(workspace, "src", "nested"), join(workspace, "alias"), "junction");
+      await expect(resolveWorkspaceFileReference(workspace, "leak-dir")).resolves.toEqual({ ok: false, code: "file_outside_workspace" });
+      await expect(resolveWorkspaceFileReference(workspace, "alias/a.ts")).resolves.toEqual({ ok: true });
+      return;
+    }
     await symlink(join(workspace, "src", "nested", "a.ts"), join(workspace, "alias.ts"));
     await expect(resolveWorkspaceFileReference(workspace, "leak.txt")).resolves.toEqual({ ok: false, code: "file_outside_workspace" });
-    await expect(resolveWorkspaceFileReference(workspace, "leak-dir/secret.txt")).resolves.toEqual({ ok: false, code: "file_outside_workspace" });
     await expect(resolveWorkspaceFileReference(workspace, "alias.ts")).resolves.toEqual({ ok: true });
   });
 

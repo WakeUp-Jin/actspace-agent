@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ExtensionsPage } from "../components/extensions/ExtensionsPage";
 import { extensionsSettings, extensionSkills, extensionBrowserStatus, extensionPlugins } from "./fixtures/extensionsFixture";
-import { setupBridge } from "./helpers/bridge";
+import { overrideBridge, setupBridge } from "./helpers/bridge";
 
 describe("ExtensionsPage", () => {
   const updateSettings = vi.fn();
@@ -28,6 +28,18 @@ describe("ExtensionsPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("reveals the extension directory in Explorer on Windows", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    const reveal = vi.fn(async () => ({ ok: true }));
+    overrideBridge({
+      "browserBridge.getStatus": async () => ({ ...extensionBrowserStatus, enabled: true, runState: "extension_offline" }),
+      "browserBridge.revealExtensionDirectory": reveal,
+    });
+    render(<ExtensionsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "在文件资源管理器中显示" }));
+    expect(reveal).toHaveBeenCalledTimes(1);
   });
 
   it("shows Chrome connection without requiring a source path and navigates tabs with the keyboard", async () => {
@@ -83,6 +95,24 @@ describe("ExtensionsPage", () => {
     expect(toggle).toHaveAttribute("aria-checked", "true");
     await user.click(toggle);
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
+  });
+
+  it("uses the install result to distinguish errors from success even if a name includes 失败", async () => {
+    const user = userEvent.setup();
+    installSkill.mockResolvedValueOnce({ ok: false, error: "所选目录里没有有效的 SKILL.md。" })
+      .mockResolvedValueOnce({ ok: true, name: "失败记录汇总" });
+    render(<ExtensionsPage />);
+    await user.click(screen.getByRole("tab", { name: "Skills" }));
+    const install = await screen.findByRole("button", { name: "安装 Skill" });
+    await user.click(install);
+    const problem = await screen.findByText("所选目录里没有有效的 SKILL.md。");
+    expect(problem).toHaveAttribute("role", "alert");
+    expect(problem).toHaveClass("text-on-danger");
+    await user.click(install);
+    const success = await screen.findByText("已安装 Skill：失败记录汇总");
+    expect(success).toHaveAttribute("role", "status");
+    expect(success).toHaveClass("text-on-success");
+    expect(screen.queryByText("所选目录里没有有效的 SKILL.md。")).not.toBeInTheDocument();
   });
 
   it("retains install, uninstall confirmation and catalog refresh", async () => {

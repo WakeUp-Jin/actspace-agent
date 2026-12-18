@@ -84,6 +84,7 @@ Then run again:     pnpm deploy:dev:agent EV2 --skip-build
 | 直连 | 放行 TCP 端口（默认 4317） | 不需要别的 |
 | 走 SSH | 不用开端口 | 能用 SSH 配置里的别名登录这台服务器 |
 
+- Windows 上走 SSH 时使用 Windows 系统目录里的 `System32\OpenSSH\ssh.exe`，沿用本机已有的 SSH 配置。macOS 和 Linux 继续使用 `/usr/bin/ssh`。直连不启动 SSH 客户端。没有安装客户端、指纹未核实和登录失败分别提示。
 - 直连码也能走 SSH：`addByCode` 加可选参数 `sshAlias`。带了它就生成 `{ kind: "ssh", alias: sshAlias, port: 码里的端口 }` 端点，配对码用码里的，名称取别名，`address` 不看。SSH 码带了 `sshAlias` 时用它代替码里的别名。别名规则和 SSH 码一样，不合规就按连接码无效拒绝。
 - 新 IPC `hosts.sshHosts()`，返回 `{ alias, hostName }[]`：读 `~/.ssh/config`（含它 `Include` 的文件，相对路径按 `~/.ssh/` 算，支持通配），取每个 `Host` 行里不带 `*`、`?`、`!` 且符合别名规则的名字，`hostName` 是这一段里的 `HostName`，没写就是 `null`；同名只留第一个；文件不存在或读不了返回空列表。只读文件，不执行 `ssh`，不把别的配置项交给 renderer。
 - 直连停在「连上服务器」这一步失败时，界面自动把连接方式切到「走 SSH」，用同一个连接码重试：没连上的配对码没有被用掉。

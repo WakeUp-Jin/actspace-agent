@@ -290,7 +290,7 @@ describe("SettingsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "通用" }));
     const toggle = await screen.findByRole("switch", { name: "启用快速唤起" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("button", { name: "录制快速唤起快捷键" })).toHaveTextContent("CommandOrControl+Shift+Space");
+    expect(screen.getByRole("button", { name: "录制快速唤起快捷键" })).toHaveTextContent("Ctrl+Shift+Space");
 
     await userEvent.click(toggle);
 
@@ -389,13 +389,46 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("已保存");
   });
 
-  it("keeps the settings nav fixed while the content pane owns vertical scrolling", async () => {
+  it("keeps settings navigation independently scrollable if the last entries do not fit", async () => {
     renderSettingsPage();
     expect(await screen.findByRole("heading", { name: "通用", level: 2 })).toBeInTheDocument();
 
     expect(screen.getByTestId("settings-page-shell")).toHaveClass("h-screen", "overflow-hidden");
-    expect(screen.getByRole("navigation", { name: "设置导航" })).not.toHaveClass("overflow-y-auto");
+    expect(screen.getByRole("navigation", { name: "设置导航" })).toHaveClass("overflow-y-auto");
     expect(screen.getByRole("main", { name: "设置内容" })).toHaveClass("overflow-y-auto");
+  });
+
+  it("Windows 的 PowerShell 工具偏好可独立关闭和恢复，不更改 Bash 审批或其他工具", async () => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    try {
+      const update = stubToolsV4({ disabledTools: ["bash", "grep"], bash: { alwaysAsk: true } });
+      renderSettingsPage();
+      await userEvent.click(await screen.findByRole("button", { name: "工具" }));
+      const powerShell = await screen.findByRole("switch", { name: "PowerShell 终端" });
+      expect(screen.queryByText(/本机 Windows.*PowerShell 7.*5\.1/)).not.toBeInTheDocument();
+      expect(powerShell).toHaveAttribute("aria-checked", "true");
+      expect(screen.queryByRole("switch", { name: "Bash 终端" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: /执行前确认/ })).not.toBeInTheDocument();
+      await userEvent.click(powerShell);
+      await waitFor(() => expect(powerShell).toHaveAttribute("aria-checked", "false"));
+      expect(update.mock.calls[0]?.[0]?.patch).toEqual({ disabledTools: ["bash", "grep", "pwsh"] });
+      await userEvent.click(powerShell);
+      await waitFor(() => expect(powerShell).toHaveAttribute("aria-checked", "true"));
+      expect(update.mock.calls[1]?.[0]?.patch).toEqual({ disabledTools: ["bash", "grep"] });
+      expect(screen.queryByRole("switch", { name: /Bash/ })).not.toBeInTheDocument();
+    } finally { platform.mockRestore(); }
+  });
+
+  it.each(["MacIntel", "Linux x86_64"])("在 %s 上只显示 Bash 终端偏好", async (host) => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue(host);
+    try {
+      stubToolsV4();
+      renderSettingsPage();
+      await userEvent.click(await screen.findByRole("button", { name: "工具" }));
+      expect(await screen.findByRole("switch", { name: "Bash 终端" })).toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "PowerShell 终端" })).not.toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "执行前确认" })).toBeEnabled();
+    } finally { platform.mockRestore(); }
   });
 
   it("toggling 执行前确认 writes bash.alwaysAsk into the v4 tools namespace", async () => {
@@ -448,6 +481,19 @@ describe("SettingsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "工具" }));
     expect(await screen.findByRole("switch", { name: "执行前确认" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Bash 终端" })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("Windows 便携版不引导用户选择 macOS 源码或安装目标", async () => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    try {
+      renderSettingsPage();
+      await userEvent.click(await screen.findByRole("button", { name: "更新" }));
+      expect(await screen.findByText("Windows 便携版")).toBeInTheDocument();
+      expect(screen.queryByText(/解压新版/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "选择目录" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "构建并更新" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Actspace\.app/)).not.toBeInTheDocument();
+    } finally { platform.mockRestore(); }
   });
 
   it("本地更新分区可选择源码目录并启动更新", async () => {

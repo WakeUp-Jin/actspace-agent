@@ -3,6 +3,25 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Sheet } from "../Sheet";
 import { Button } from "../Button";
+import { ToastProvider, useToast } from "../Toast";
+
+it("lets readers dismiss a persistent update prompt without refreshing", async () => {
+  const run = vi.fn();
+  function Prompt() {
+    const toast = useToast();
+    return <Button onClick={() => toast.show("有新版本", { sticky: true, action: { label: "刷新", run } })}>提示更新</Button>;
+  }
+  render(<ToastProvider><Prompt /></ToastProvider>);
+  const trigger = screen.getByRole("button", { name: "提示更新" });
+  await userEvent.click(trigger);
+  await userEvent.click(screen.getByRole("button", { name: "关闭提示" }));
+  expect(run).not.toHaveBeenCalled();
+  expect(screen.queryByText("有新版本")).not.toBeInTheDocument();
+  await userEvent.click(trigger);
+  await userEvent.click(screen.getByRole("button", { name: "刷新" }));
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("有新版本")).not.toBeInTheDocument();
+});
 
 function Nested() {
   const [outer, setOuter] = useState(false);

@@ -54,7 +54,9 @@ export async function prepareDockerEvaluation(options: {
         () => false,
       )
     )
-      await symlink(contexts, join(directory, "contexts"), "dir");
+      // A Windows directory junction does not require Developer Mode. Cleanup
+      // removes only the link in this run's temporary Docker configuration.
+      await symlink(contexts, join(directory, "contexts"), process.platform === "win32" ? "junction" : "dir");
     const childEnv = { ...env, DOCKER_CONFIG: directory };
     for (const plugin of ["buildx", "compose"]) {
       const check = await runCommand("docker", [plugin, "version"], { env: childEnv, signal });

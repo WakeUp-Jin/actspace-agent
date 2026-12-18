@@ -62,6 +62,7 @@ type SearchOutcome = { readonly provider?: WebSearchProviderId; readonly results
 async function webSearch(args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext, credentials: WebSearchCredentials, fetchImpl: typeof fetch): Promise<ToolBodyResult> {
   const query = stringArg(args, "query").trim();
   if (!query) return failed("INVALID_ARGUMENTS", "query is required", false);
+  if (context.signal.aborted) return searchCancelled();
   const maxResults = clampInteger(args.max_results, 5, 1, 10);
   const domestic = credentials.zhipu ? provider("zhipu", credentials.zhipu, fetchImpl) : undefined;
   const international = (["tavily", "tinyfish", "exa"] as const).flatMap((id) => credentials[id] ? [provider(id, credentials[id], fetchImpl)] : []);
@@ -72,6 +73,7 @@ async function webSearch(args: Readonly<Record<string, RuntimeJsonValue>>, conte
     runProviderFallback(international, query, maxResults, context.signal),
     credentials.deepseek ? runProvider(provider("deepseek", credentials.deepseek, fetchImpl), query, maxResults, context.signal) : Promise.resolve<SearchOutcome>({ results: [] }),
   ]);
+  if (context.signal.aborted) return searchCancelled();
   const lanes = [{ label: "deepseek", outcome: deepseekResult }, { label: "international", outcome: internationalResult }, { label: "domestic", outcome: domesticResult }] as const;
   if (lanes.every(({ outcome }) => outcome.results.length === 0)) {
     const details = lanes.flatMap(({ label, outcome }) => outcome.failure ? [`${label}: ${outcome.failure}`] : []);
@@ -113,7 +115,10 @@ function provider(id: WebSearchProviderId, apiKey: string, fetchImpl: typeof fet
 async function jsonRequest(id: WebSearchProviderId, fetchImpl: typeof fetch, url: string, init: RequestInit, signal: AbortSignal): Promise<unknown> {
   try {
     const response = await fetchImpl(url, { ...init, signal: combinedSignal(signal, SEARCH_TIMEOUT_MS), redirect: "error" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      discardBody(response);
+      throw new Error(`HTTP ${response.status}`);
+    }
     return await response.json();
   } catch (error) {
     // Never forward upstream bodies or transport errors, which may echo credentials.
@@ -130,6 +135,7 @@ async function runProvider(candidate: SearchProvider, query: string, maxResults:
 async function runProviderFallback(candidates: readonly SearchProvider[], query: string, maxResults: number, signal: AbortSignal): Promise<SearchOutcome> {
   const failures: string[] = [];
   for (const candidate of candidates) {
+    if (signal.aborted) break;
     const outcome = await runProvider(candidate, query, maxResults, signal);
     if (outcome.provider !== undefined) return outcome;
     if (outcome.failure) failures.push(outcome.failure);
@@ -193,7 +199,7 @@ async function webFetch(
   if (!raw) return failed("INVALID_ARGUMENTS", "url is required", false);
   const parsed = parsePublicUrl(raw);
   if (parsed instanceof Error) return failed("WEB_FETCH_URL_DENIED", parsed.message, false);
-  if (context.signal.aborted) return failed("WEB_FETCH_CANCELLED", "Web fetch cancelled.", false);
+  if (context.signal.aborted) return fetchCancelled();
   const cacheKey = `${deepseekApiKey ? "deepseek" : "local"}:${parsed.toString()}`;
   const cached = cache.get(cacheKey);
   if (cached !== undefined && cached.expiresAt >= Date.now()) return completed(cached.value, `Fetched ${parsed.toString()} from cache`);
@@ -201,15 +207,20 @@ async function webFetch(
   let fallbackNote = "";
   if (deepseekApiKey) {
     try { await publicAddresses(parsed.hostname, resolveHostname); }
-    catch { return failed("WEB_FETCH_URL_DENIED", "Target must resolve to a public address.", false); }
+    catch { return context.signal.aborted ? fetchCancelled() : failed("WEB_FETCH_URL_DENIED", "Target must resolve to a public address.", false); }
+    if (context.signal.aborted) return fetchCancelled();
     try {
       const remote = await fetchImpl("https://api.deepseek.com/v1/tools/fetch", {
         method: "POST", headers: { Authorization: `Bearer ${deepseekApiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({ url: parsed.toString() }), redirect: "error", signal: combinedSignal(context.signal, FETCH_TIMEOUT_MS),
       });
-      if (remote.status === 403) return failed("WEB_FETCH_URL_DENIED", "DeepSeek rejected this URL under its safety policy.", false);
-      if (!remote.ok) throw new Error(`HTTP ${remote.status}`);
+      if (!remote.ok) {
+        discardBody(remote);
+        if (remote.status === 403) return failed("WEB_FETCH_URL_DENIED", "DeepSeek rejected this URL under its safety policy.", false);
+        throw new Error(`HTTP ${remote.status}`);
+      }
       const bytes = await readBoundedBody(remote, MAX_RESPONSE_BYTES);
+      if (context.signal.aborted) return fetchCancelled();
       const page = record(JSON.parse(bytes.toString("utf8")));
       const body = stringValue(page?.content)?.trim();
       if (!body) throw new Error("No readable content");
@@ -219,24 +230,38 @@ async function webFetch(
       cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, value });
       return completed(value, `Fetched ${parsed} via DeepSeek`);
     } catch {
-      if (context.signal.aborted) return failed("WEB_FETCH_CANCELLED", "Web fetch cancelled.", false);
+      if (context.signal.aborted) return fetchCancelled();
       fallbackNote = "Note: DeepSeek fetch unavailable; used local fetch.";
     }
   }
   let response: Response, finalUrl: string;
   try { const page = await fetchFollowingSafeRedirects(parsed, context.signal, requestPage, resolveHostname); response = page.response; finalUrl = page.url.toString(); }
-  catch (error) { return failed("WEB_FETCH_FAILED", safeError("web_fetch", error), true); }
-  if (!response.ok) return failed("WEB_FETCH_HTTP_ERROR", `Fetching ${raw} returned HTTP ${response.status} ${response.statusText}.`, response.status >= 500 || response.status === 429);
+  catch (error) { return context.signal.aborted ? fetchCancelled() : failed("WEB_FETCH_FAILED", safeError("web_fetch", error), true); }
+  if (!response.ok || context.signal.aborted) {
+    discardBody(response);
+    if (context.signal.aborted) return fetchCancelled();
+    return failed("WEB_FETCH_HTTP_ERROR", `Fetching ${raw} returned HTTP ${response.status} ${response.statusText}.`, response.status >= 500 || response.status === 429);
+  }
   const declared = Number(response.headers.get("content-length") ?? "0");
-  if (declared > MAX_RESPONSE_BYTES) return failed("WEB_FETCH_TOO_LARGE", `Response exceeds ${MAX_RESPONSE_BYTES} bytes.`, false);
-  const bytes = await readBoundedBody(response, MAX_RESPONSE_BYTES).catch((error) => error);
-  if (bytes instanceof Error) return failed("WEB_FETCH_TOO_LARGE", bytes.message, false);
+  if (declared > MAX_RESPONSE_BYTES) {
+    discardBody(response);
+    return failed("WEB_FETCH_TOO_LARGE", `Response exceeds ${MAX_RESPONSE_BYTES} bytes.`, false);
+  }
+  let bytes: Buffer;
+  try { bytes = await readBoundedBody(response, MAX_RESPONSE_BYTES); }
+  catch (error) {
+    if (context.signal.aborted) return fetchCancelled();
+    if (error instanceof ResponseTooLarge) return failed("WEB_FETCH_TOO_LARGE", error.message, false);
+    return failed("WEB_FETCH_FAILED", "The response was interrupted while reading the page.", true);
+  }
+  if (context.signal.aborted) return fetchCancelled();
   const contentType = response.headers.get("content-type") ?? "";
   const mime = (contentType.split(";")[0] ?? "").trim().toLowerCase();
   if (!(mime.startsWith("text/") || mime.includes("json") || mime.includes("xml") || mime.includes("javascript") || mime === "")) return failed("WEB_FETCH_UNSUPPORTED_TYPE", `Unsupported content type "${mime || "unknown"}".`, false);
   const body = decodeBody(bytes, contentType);
   const title = mime.includes("html") ? extractHtmlTitle(body) : undefined;
   let content = mime.includes("html") ? await htmlToMarkdown(body) : body.trim();
+  if (context.signal.aborted) return fetchCancelled();
   if (!content) return failed("WEB_FETCH_EMPTY", `Fetched ${raw} but found no readable text content.`, false);
   const originalChars = content.length;
   if (content.length > MAX_MARKDOWN_CHARS) content = `${content.slice(0, MAX_MARKDOWN_CHARS)}\n\n[Content truncated: showing first ${MAX_MARKDOWN_CHARS} of ${originalChars} characters]`;
@@ -250,11 +275,13 @@ async function webFetch(
 async function fetchFollowingSafeRedirects(start: URL, signal: AbortSignal, requestPage: PageRequest, resolveHostname: (hostname: string) => Promise<readonly string[]>): Promise<{ readonly response: Response; readonly url: URL }> {
   let current = start;
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect += 1) {
+    signal.throwIfAborted();
     const addresses = await publicAddresses(current.hostname, resolveHostname);
+    signal.throwIfAborted();
     const response = await requestPage(current, addresses, { signal: combinedSignal(signal, FETCH_TIMEOUT_MS), headers: { "User-Agent": "actspace-agent", Accept: "text/markdown;q=1.0, text/html;q=0.9, text/plain;q=0.8, application/json;q=0.7, */*;q=0.1" } });
     if (![301, 302, 303, 307, 308].includes(response.status)) return { response, url: current };
     // A redirect's body is never read; cancelling it releases the connection.
-    void response.body?.cancel().catch(() => undefined);
+    discardBody(response);
     const location = response.headers.get("location");
     if (!location) throw new Error("Redirect response is missing Location.");
     if (redirect === MAX_REDIRECTS) throw new Error(`Redirect limit exceeded (${MAX_REDIRECTS}).`);
@@ -275,11 +302,25 @@ function parsePublicUrl(raw: string): URL | Error {
 
 async function resolveHostnameAddresses(hostname: string): Promise<readonly string[]> { return (await lookup(hostname, { all: true, verbatim: true })).map(({ address }) => address); }
 
+function searchCancelled(): ToolBodyResult { return failed("WEB_SEARCH_CANCELLED", "Web search cancelled.", false); }
+function fetchCancelled(): ToolBodyResult { return failed("WEB_FETCH_CANCELLED", "Web fetch cancelled.", false); }
+function discardBody(response: Response): void { void response.body?.cancel().catch(() => undefined); }
+class ResponseTooLarge extends Error {}
+
 async function readBoundedBody(response: Response, maxBytes: number): Promise<Buffer> {
   if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let total = 0;
-  while (true) { const next = await reader.read(); if (next.done) break; total += next.value.byteLength; if (total > maxBytes) { await reader.cancel(); throw new Error(`Response exceeds ${maxBytes} bytes.`); } chunks.push(next.value); }
-  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total);
+  while (true) {
+    const next = await reader.read();
+    if (next.done) break;
+    total += next.value.byteLength;
+    if (total > maxBytes) {
+      void reader.cancel().catch(() => undefined);
+      throw new ResponseTooLarge(`Response exceeds ${maxBytes} bytes.`);
+    }
+    chunks.push(next.value);
+  }
+  return Buffer.concat(chunks, total);
 }
 
 function decodeBody(buffer: Buffer, contentType: string): string {

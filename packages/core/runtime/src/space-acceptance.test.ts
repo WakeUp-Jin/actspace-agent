@@ -2,11 +2,12 @@ import { execFile } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, it } from "vitest";
 import { getService, inspectCordisAdmission, serviceKey } from "@actspace/cordis-adapter";
 import { createNodeToolHostServices } from "@actspace/agent-host/node-ports";
+import { ensureRepo } from "@actspace/harness-repo";
 import {
   APPLICATION_AGENT_RUNTIME_VIEW,
   AgentApplication,
@@ -192,14 +193,15 @@ function handles(context: BootedRuntimeProfile["context"]) {
 
 const quiet: Script = (_request, { text }) => text("ok");
 
-it.each(["shutdown", "stop"] as const)("A11: %s while Bash awaits approval preserves the cause across restart without replaying Bash", async action => {
+it.each(["shutdown", "stop"] as const)("A11: %s during shell approval preserves the cause across restart without replaying the command", async action => {
   const { dataRoot, workspace } = await fixtureRoot("actspace-space-a11-");
   const seen: Seen[] = [];
   const approvals: string[] = [];
-  const marker = join(workspace, "old-bash-ran");
+  const shell = process.platform === "win32" ? "pwsh" : "bash";
+  const marker = join(workspace, "old-command-ran");
   let worker = "", reply = false;
   const adapter = adapterOf((request, { text, call }) => request.sessionId === worker && !reply
-    ? call("bash", { command: "echo old-bash-ran > old-bash-ran", intent: "A11 restart regression" }, "a11-bash")
+    ? call(shell, { command: shell === "pwsh" ? "Set-Content old-command-ran marker" : "echo marker > old-command-ran", intent: "A11 restart regression" }, "a11-shell")
     : text("收到新信"), seen);
   const extras: BootExtras = { approvalBroker: { requestApproval: async (request, signal) => {
     approvals.push(request.toolName);
@@ -215,8 +217,8 @@ it.each(["shutdown", "stop"] as const)("A11: %s while Bash awaits approval prese
   const spaceId = detail.space.id;
   worker = detail.space.members[0]!.sessionId;
   const send = (spaces: typeof first.spaces, text: string) => spaces.deliver({ kind: "agent", spaceId, from: { kind: "coordinator" }, to: [{ kind: "agent", agentId: agent.id }], text });
-  await send(first.spaces, "运行旧轮次，等待 Bash 审批");
-  await until(() => approvals.length === 1, "Bash approval");
+  await send(first.spaces, "运行旧轮次，等待终端审批");
+  await until(() => approvals.length === 1, "shell approval");
   const runId = (await first.view.runs.service.snapshot(worker)).runs.find(run => run.state === "running")!.runId;
   if (action === "stop") {
     expect(await first.view.runs.service.stop(worker, runId)).toBe(true);
@@ -246,7 +248,7 @@ it.each(["shutdown", "stop"] as const)("A11: %s while Bash awaits approval prese
   expect(coordinatorText).toContain(action === "shutdown" ? "被打断" : "被用户停下");
   if (action === "shutdown") expect(coordinatorText).not.toContain("被用户停下");
   expect(seen.filter(item => item.sessionId === worker)).toHaveLength(recovered.length);
-  expect(approvals).toEqual(["bash"]);
+  expect(approvals).toEqual([shell]);
   await expect(readFile(marker, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 
   await send(next.spaces, "这是重启后的新信");
@@ -255,7 +257,7 @@ it.each(["shutdown", "stop"] as const)("A11: %s while Bash awaits approval prese
   expect(runs).toHaveLength(recovered.length + 1);
   expect(runs.at(-1)!.state).toBe("completed");
   expect(seen.filter(item => item.sessionId === worker)).toHaveLength(runs.length);
-  expect(approvals).toEqual(["bash"]);
+  expect(approvals).toEqual([shell]);
   await expect(readFile(marker, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 }, 120_000);
 
@@ -829,9 +831,9 @@ it("item 18: in a git directory the first Worker uses the original directory and
   expect(cwdOf(second.sessionId)).toBe(second.worktree!.path);
   expect(second.worktree!.path).not.toBe(repo);
   expect(items.find((item) => item.sessionId === second.sessionId)!.worktree?.sourceWorkspaceRoot).toBe(repo);
-  expect((await run("git", ["worktree", "list", "--porcelain"], { cwd: repo })).stdout).toContain(
-    second.worktree!.path,
-  );
+  const worktrees = (await run("git", ["worktree", "list", "--porcelain", "-z"], { cwd: repo })).stdout;
+  expect(worktrees.split("\0").filter(line => line.startsWith("worktree ")).map(line => normalize(line.slice(9))))
+    .toContain(normalize(second.worktree!.path));
   // A later member joins with its own worktree too.
   const third = await spaces.addMember(detail.space.id, { agentId: agents[2].id, addedBy: "user" });
   expect(third.member.worktree?.path).toBeDefined();
@@ -881,9 +883,9 @@ it("RosterService.detail(id).config shows an Agent's enabled packages and own co
     description: "有自己的文本",
     model: { model: WORKER_MODEL, thinking: null },
   });
-  // The first read opens the Harness repository; nothing is approved for this Agent yet.
+  // A read no longer initializes Git. Prepare a repository explicitly for the test edit.
   expect((await roster.detail(agent.id))!.config).toEqual({ bundles: [], contextFiles: [] });
-  const repo = homePath(dataRoot, "harnessRepo");
+  const { repo } = await ensureRepo(dataRoot);
   const file = join(repo, "agents", agent.id, "context", "rules.md");
   await mkdir(join(file, ".."), { recursive: true });
   await writeFile(file, "这个 Agent 自己的规则\n");

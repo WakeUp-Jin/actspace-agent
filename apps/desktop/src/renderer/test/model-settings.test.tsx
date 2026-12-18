@@ -59,6 +59,23 @@ describe("设置 › 模型", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "获取可用模型" })).toHaveFocus());
   });
 
+  it("同名连接在列表和用途菜单中使用同一序号", async () => {
+    const view = await api.list();
+    const relay = view.connections.find(c => c.connectionId === RELAY)!;
+    const other = { ...relay, connectionId: "custom:relay-2", models: relay.models.map(m => ({
+      ...m, key: m.key.replace("relay-1", "relay-2") as typeof m.key,
+    })) };
+    api.list.mockResolvedValue({ ...view, connections: [other, relay] });
+    await renderModels();
+    for (const name of [/^Claude 中转（1）/, /^Claude 中转（2）/]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    const selected = screen.getByRole("button", { name: "会话默认模型" });
+    expect(selected).toHaveTextContent("Claude Sonnet 4.5 · Claude 中转（1）");
+    await userEvent.click(selected);
+    expect(await screen.findByRole("group", { name: "Claude 中转（2）" })).toBeInTheDocument();
+  });
+
   it("列表页显示用途和连接，中转标出待补充的模型", async () => {
     await renderModels();
     expect(screen.getByRole("button", { name: "会话默认模型" })).toHaveTextContent("Claude Sonnet 4.5");
@@ -114,7 +131,9 @@ describe("设置 › 模型", () => {
     await userEvent.type(screen.getByLabelText("API Key"), "sk-ant-test");
     await userEvent.click(screen.getByRole("button", { name: "连接" }));
 
-    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ templateId: "anthropic", apiKey: "sk-ant-test", models: [] })));
+    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({
+      templateId: "anthropic", apiKey: "sk-ant-test", models: [], probe: { ok: true, checkedAt: expect.any(String) },
+    })));
     // 弹窗打开时页面其余部分对读屏隐藏，所以标题用 hidden 查。
     expect(await screen.findByRole("heading", { name: "Anthropic", level: 2, hidden: true })).toBeInTheDocument();
     const dialog = await screen.findByRole("dialog", { name: "选择要添加的模型" });
@@ -204,6 +223,30 @@ describe("设置 › 模型", () => {
     await userEvent.click(within(undoBar()).getByRole("button", { name: "关闭" }));
     await waitFor(() => expect(api.removeModel).toHaveBeenCalledWith({ key: relayKey("qwen3-coder-plus") }));
     expect(screen.queryByRole("button", { name: "展开 qwen3-coder-plus" })).not.toBeInTheDocument();
+  });
+
+  it("修改服务地址即清除旧探测提示，直接点获取时先等失焦保存", async () => {
+    await openConnection(/^Claude 中转/);
+    api.probe.mockResolvedValueOnce({ ok: false, message: "旧地址失败", checkedAt: new Date().toISOString(), models: [], listSource: "none" });
+    const fetch = () => screen.getByRole("button", { name: "获取可用模型" });
+    await userEvent.click(fetch());
+    expect(await screen.findByRole("alert")).toHaveTextContent("旧地址失败");
+    const address = screen.getByLabelText("服务地址");
+    await userEvent.clear(address);
+    await userEvent.type(address, "https://replacement.test");
+    await userEvent.tab();
+    await waitFor(() => expect(screen.queryByText(/旧地址失败/)).not.toBeInTheDocument());
+    expect(await screen.findByText("未测试")).toBeInTheDocument();
+    const pending = Promise.withResolvers<void>();
+    const save = api.update.getMockImplementation()!;
+    api.update.mockImplementationOnce(async input => { await pending.promise; return save(input); });
+    await userEvent.type(address, "/v1");
+    await userEvent.click(fetch());
+    expect(api.update).toHaveBeenCalledTimes(2);
+    expect(api.probe).toHaveBeenCalledTimes(1);
+    pending.resolve();
+    await screen.findByRole("dialog");
+    expect(api.probe).toHaveBeenCalledTimes(2);
   });
 
   it("获取可用模型：已添加的打勾置灰，全选只选没加过的", async () => {

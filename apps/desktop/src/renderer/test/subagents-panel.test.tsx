@@ -221,10 +221,10 @@ it("opens a Codex / Claude Code agent like a local one: child session transcript
   // 记录文件只是一行入口。
   expect(screen.getByText("Codex 记录文件")).toBeInTheDocument();
   expect(screen.getByTitle("/data/sessions/codex-1/transcript.md")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "在 Finder 中显示" }));
+  fireEvent.click(screen.getByRole("button", { name: "在文件管理器中显示" }));
   await waitFor(() => expect(reveal).toHaveBeenCalledWith({ sessionId: "parent", agentId: "codex-1" }));
   expect(screen.queryByRole("alert")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "在 Finder 中显示" }));
+  fireEvent.click(screen.getByRole("button", { name: "在文件管理器中显示" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("找不到这个记录文件");
   // 轨迹：切过去读同一个子会话。
   fireEvent.click(screen.getByRole("button", { name: "查看执行轨迹" }));
@@ -254,7 +254,7 @@ it("shows an ended engine agent without child session records as its final reply
   expect(transcript).toHaveBeenCalledTimes(2);
 });
 
-it("stops a running agent from its detail footer", async () => {
+it.each(["Win32", "MacIntel"])("stops a running agent from its detail footer on %s", async platform => {
   const interrupt = vi.fn().mockResolvedValue({ ok: true });
   overrideBridge({
     "sessions.getSubagents": vi.fn().mockResolvedValue([item("scan", "running")]),
@@ -262,8 +262,13 @@ it("stops a running agent from its detail footer", async () => {
     "sessions.interruptSubagent": interrupt,
   });
   panel({ agentId: "scan", view: "chat", revision: 1 });
-  fireEvent.click(await screen.findByRole("button", { name: "停止" }));
-  await waitFor(() => expect(interrupt).toHaveBeenCalledWith({ sessionId: "parent", agentId: "scan" }));
+  const os = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+  try {
+    const stop = await screen.findByRole("button", { name: "停止" });
+    expect(stop.closest("footer")?.classList.contains("flex-row-reverse")).toBe(platform === "Win32");
+    fireEvent.click(stop);
+    await waitFor(() => expect(interrupt).toHaveBeenCalledWith({ sessionId: "parent", agentId: "scan" }));
+  } finally { os.mockRestore(); }
 });
 
 it("returns to the list with a note when the focused agent is not found", async () => {

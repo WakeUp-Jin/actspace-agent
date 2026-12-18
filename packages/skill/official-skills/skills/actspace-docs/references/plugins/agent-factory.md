@@ -36,6 +36,7 @@
 - `context.texts`（必需）
 - `context.engine`（必需）
 - `context.assembly`（必需）
+- `actspace.host.process`（可选）
 
 ## 注册的工具
 

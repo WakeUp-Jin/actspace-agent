@@ -144,6 +144,9 @@ jobs:
       - name: Build Electron main and preload
         run: pnpm --filter @actspace/desktop build:electron
 
+      - name: Test release CI gate
+        run: ruby scripts/test/desktop-release-ci.test.rb
+
       - name: Test
         run: pnpm test:scripts
 
@@ -172,8 +175,8 @@ jobs:
       # desktop 单独一个分片 job；其余包分两台跑。第 1 片是下面列出的目录，第 2 片是剩下的全部：
       # 两片的 filter 由同一份清单生成，一正一反，所以新增的包目录不用登记，自动落在第 2 片。
       # 测试只读 build:deps 的产物，包之间没有先后依赖，--no-sort 让 pnpm 不必按依赖拓扑一批一批地等。
-      # 第 2 片同时只跑 2 个包（pnpm 默认 4 个）：它是四十多个小包，已知的时间敏感用例都在里面；每个包的 vitest 自己还要开
-      # 最多 3 个 worker，4 个包一起跑时十几个进程抢 4 个核。降到 2 个之后各包快一倍，整片的时间不变。
+      # 第 2 片限制为 2 个包各 2 个 Vitest worker，避免在 4 核 runner 上
+      # 多个包同时启动进程、读写临时文件时挤占彼此的测试时间。
       # 第 1 片用默认并发：它的时间集中在 apps/cli、apps/web、packages/core/runtime 三个各要 20 s 上下的包上，
       # 只开 2 个时它们排成两条队，这一步从 50 s 涨到 74 s。
       # 只带排除式 --filter 时 pnpm 会把 workspace 根（actspace）也选进来，根的 test 会递归回 pnpm -r test，所以要一并排除。
@@ -185,8 +188,12 @@ jobs:
           for dir in './packages/core/**' './packages/context/**' './apps/*'; do
             if [ "$SHARD" = 1 ]; then args+=(--filter "$dir"); else args+=(--filter "!$dir"); fi
           done
-          if [ "$SHARD" = 2 ]; then args+=(--workspace-concurrency=2); fi
-          pnpm -r --no-sort --if-present "${args[@]}" --filter '!@actspace/desktop' --filter '!actspace' test
+          test_args=()
+          if [ "$SHARD" = 2 ]; then
+            args+=(--workspace-concurrency=2)
+            test_args+=(--maxWorkers 2)
+          fi
+          pnpm -r --no-sort --if-present "${args[@]}" --filter '!@actspace/desktop' --filter '!actspace' test "${test_args[@]}"
 
   test-desktop:
     name: 桌面端测试 (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -212,15 +219,25 @@ jobs:
 
       # desktop 单包 300 多个测试文件、CPU 时间 6 min 以上，单台 4 vCPU runner 要 2 min 多；按文件数切到三台。
       # 片数只由上面的 matrix 决定，这里和 job 名都取 strategy.job-total。
-      # 加片数之前先数并发：账户同时只能跑 20 个 job，各工作流全部触发时已经是 21 个（见 docs/CICD.md）。
+      # 加片数前先核算所有工作流共享的并发额度（见 docs/CICD.md）。
       - name: Test
         run: pnpm --filter @actspace/desktop exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   build:
-    name: 构建
+    name: 构建与原生验证 (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    # 每个 runner 只写一个独立结果。删掉或跳过单端也不能让汇总通过。
+    outputs:
+      Linux: ${{ steps.verified.outputs.Linux }}
+      macOS: ${{ steps.verified.outputs.macOS }}
+      Windows: ${{ steps.verified.outputs.Windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -236,30 +253,97 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # PR 上验证发布路径能把 desktop、CLI、Web 都构建出来。
       - name: Build
-        if: github.event_name == 'pull_request'
+        if: runner.os != 'Linux' || github.event_name == 'pull_request'
         run: pnpm build
 
-      # main 上（和手动触发时）换成下面三步：打包脚本的第一步就是 pnpm build 里的 desktop 构建，
+      # Linux 在 main 上（和手动触发时）换成下面三步：打包脚本的第一步就是 pnpm build 里的 desktop 构建，
       # 之后再补 CLI 和 Web。构建的内容和 PR 上一样，只是 desktop 不用构建两遍。
-      # 打包脚本会 go build 浏览器桥 CLI（scripts/package-browser-components.mjs）。
+      # Linux 打包脚本会 go build 浏览器桥 CLI，Windows 直接运行含注册表与命名管道的原生测试。
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: github.event_name != 'pull_request'
+        if: runner.os == 'Windows' || (runner.os == 'Linux' && github.event_name != 'pull_request')
         with:
           go-version-file: browser-bridge/apps/cli/go.mod
           cache-dependency-path: |
             browser-bridge/apps/cli/go.mod
+            browser-bridge/apps/cli/go.sum
             browser-bridge/packages/protocol/go.mod
 
       # 验证打包脚本还能跑通，不上传产物；正式产物由 release.yml 负责。
       - name: Package desktop (smoke)
-        if: github.event_name != 'pull_request'
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
         run: ./scripts/release-package.sh
 
       - name: Build CLI and Web
-        if: github.event_name != 'pull_request'
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
         run: pnpm build:cli-web
+
+      - name: Prepare Windows sandbox
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          node scripts/prepare-windows-sandbox.mjs
+          node scripts/prepare-appcontainer.mjs
+          echo "ACTSPACE_TEST_APPCONTAINER=1" >> "$GITHUB_ENV"
+
+      - name: Shell and backend contracts
+        run: >-
+          pnpm --workspace-concurrency=2 --filter @actspace/tool-pwsh --filter @actspace/tool-shell
+          --filter @actspace/sandbox --filter @actspace/sandbox-windows --filter @actspace/sandbox-appcontainer
+          test --testTimeout 25000 --maxWorkers 2
+
+      - name: Windows session and plugin regression
+        if: runner.os == 'Windows'
+        run: >-
+          pnpm --workspace-concurrency=2 --filter @actspace/cordis-adapter --filter @actspace/session-persistence-jsonl
+          --filter @actspace/append-store --filter @actspace/session-transcript test --testTimeout 25000 --maxWorkers 2
+
+      - name: Windows command previews and approval recovery
+        if: runner.os == 'Windows'
+        run: pnpm --filter @actspace/desktop test hand-presentation remote-host-approval --maxWorkers 2 --testTimeout 25000
+
+      - name: Windows Browser Bridge Go tests
+        if: runner.os == 'Windows'
+        working-directory: browser-bridge
+        run: go test ./apps/cli/...
+
+      - name: Windows browser helper replacement
+        if: runner.os == 'Windows'
+        run: pnpm --filter @actspace/tool-browser test replace-executable
+
+      - name: Windows Host, Space and background tasks
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          # TLS tests need OpenSSL. Git for Windows ships it in usr/bin.
+          export PATH="$PATH:/usr/bin"
+          openssl version
+          pnpm --workspace-concurrency=2 --filter @actspace/agent-host --filter @actspace/space \
+            --filter @actspace/background-tasks test --testTimeout 25000 --maxWorkers 2
+
+      - name: Native Unix sandbox
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          export ACTSPACE_NONO_PATH="$GITHUB_WORKSPACE/dist/sandbox-components/bin/nono"
+          node scripts/sandbox/fetch-nono.mjs --out "$ACTSPACE_NONO_PATH"
+          pnpm --filter @actspace/sandbox-nono --filter @actspace/sandbox-seatbelt test --testTimeout 25000 --maxWorkers 2
+          echo "ACTSPACE_NONO_PATH=$ACTSPACE_NONO_PATH" >> "$GITHUB_ENV"
+
+      - name: Native regression and desktop launch
+        shell: bash
+        env:
+          ACTSPACE_TEST_DESKTOP: '1'
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            bash scripts/ci-linux-desktop.sh source node --test scripts/test/platform.test.mjs
+          else
+            node --test scripts/test/platform.test.mjs
+          fi
+
+      - id: verified
+        shell: bash
+        run: echo "$RUNNER_OS=passed" >> "$GITHUB_OUTPUT"
 
   site:
     name: 官网
@@ -315,6 +399,7 @@ jobs:
           cache-dependency-path: |
             browser-bridge/go.work
             browser-bridge/apps/cli/go.mod
+            browser-bridge/apps/cli/go.sum
             browser-bridge/packages/protocol/go.mod
 
       # 这个 job 里有两处自己起 go 的地方：check-browser-command-registry.mjs 的 go run，和 apps/cli 测试里
@@ -349,7 +434,7 @@ jobs:
           GOOS=darwin GOARCH=arm64 go build -o /dev/null .
 
   # 汇总 job：每个 PR 都会运行并报告一次结果，是 ci.yml 里唯一适合设为 required status check 的 job。
-  # 被 changes 判定跳过的 job 结果是 skipped，算通过；任何一个 failure 或 cancelled 都让它失败。
+  # 纯文档可跳过工程 job。代码变更额外检查三端回执，任何失败或取消均拒绝。
   # 用 always() 而不是 !cancelled()：运行被取消时这个 job 也要跑并失败，否则 skipped 会被 ruleset 当成通过。
   ci-gate:
     name: CI 汇总
@@ -369,6 +454,14 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: echo "${NEEDS}"
+
+      - name: Require all native results for code changes
+        if: >-
+          needs.changes.outputs.code != 'false' &&
+          (needs.build.outputs.Linux != 'passed' || needs.build.outputs.macOS != 'passed' || needs.build.outputs.Windows != 'passed')
+        run: |
+          echo "::error::缺少 Linux、macOS 或 Windows 原生验证结果"
+          exit 1
 
       - name: Fail when any job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')

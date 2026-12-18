@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Square } from "lucide-react";
 import type { EnglishLearningState, SessionListItem } from "@actspace/shared";
 import { Toggle } from "../settings/SettingsPrimitives";
@@ -14,11 +14,30 @@ export const SPEECH_STATUS_LABELS: Record<EnglishLearningState["speechStatus"], 
 };
 const button = "inline-flex h-8 items-center gap-1.5 rounded-act-md border border-line bg-surface px-3 text-act-xs text-text-main hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50";
 
+function targetOptions(sessions: SessionListItem[]) {
+  if (!sessions.length) return [{ value: "", label: "请先创建会话" }];
+  const titles = sessions.map(item => item.title.trim() || "未命名会话");
+  const counts = new Map<string, number>();
+  for (const title of titles) counts.set(title, (counts.get(title) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return sessions.map(({ id, updatedAt }, index) => {
+    const title = titles[index]!;
+    if (counts.get(title) === 1) return { value: id, label: title };
+    const time = new Date(updatedAt);
+    const suffix = Number.isNaN(time.getTime()) ? "" : time.toLocaleString("zh-CN", { hour12: false });
+    const label = suffix ? `${title} · ${suffix}` : title;
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    return { value: id, label: n > 1 ? `${label}（${n}）` : label };
+  });
+}
+
 export function EnglishLearningCapability({ onConfigure }: { onConfigure?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [state, setState] = useState<EnglishLearningState | null>(null);
   const latest = useRef<EnglishLearningState | null>(null);
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
+  const options = useMemo(() => targetOptions(sessions), [sessions]);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,6 +46,7 @@ export function EnglishLearningCapability({ onConfigure }: { onConfigure?: () =>
     let cancelled = false;
     const accept = (next: EnglishLearningState) => {
       if (cancelled || (latest.current && next.revision < latest.current.revision)) return;
+      if (latest.current?.enabled && !next.enabled) setReload(value => value + 1);
       latest.current = next;
       setState(next);
       if (next.targetSessionId) setSelected(next.targetSessionId);
@@ -35,7 +55,9 @@ export function EnglishLearningCapability({ onConfigure }: { onConfigure?: () =>
     setError(null);
     void Promise.all([englishLearningApi.getState(), sessionsApi.list(), settingsApi.getV4()]).then(([next, list, settings]) => {
       if (cancelled) return;
-      const sorted = list.filter((item) => !item.archived && !item.isChildSession && (!item.accessState || ["read-write", "degraded"].includes(item.accessState))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      const sorted = list.filter((item) => !item.hostId && !item.sideChatParentId && !item.archived && !item.isChildSession &&
+        (!item.accessState || ["read-write", "degraded"].includes(item.accessState)))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
       setSessions(sorted);
       const last = (latest.current && latest.current.revision > next.revision ? latest.current : next).targetSessionId ?? settings?.settings.general.englishLearning?.lastSessionId;
       setSelected(sorted.some((item) => item.id === last) ? last! : sorted[0]?.id ?? "");
@@ -70,7 +92,7 @@ export function EnglishLearningCapability({ onConfigure }: { onConfigure?: () =>
       {(expanded || error) && <div id="english-learning-details" className="flex flex-col gap-4 border-t border-line px-4 py-4">
         <div className="flex flex-col gap-2 text-act-xs text-text-muted"><span>目标会话</span>
           <Select ariaLabel="英语学习目标会话" value={selected} disabled={busy || !state} onValueChange={(next) => void change(state?.enabled ?? false, next)} className="w-full min-w-0"
-            options={sessions.length ? sessions.map((session) => ({ value: session.id, label: session.title || "未命名会话" })) : [{ value: "", label: "请先创建会话" }]} />
+            options={options} />
         </div>
         <p role="status" className="text-act-xs text-text-faint">{!state ? "加载中…" : state.enabled ? `双语已开启 · ${SPEECH_STATUS_LABELS[state.speechStatus]}` : "已关闭 · 开启后从下一次模型请求生效"}{state && state.queuedSegments > 0 ? ` · 待播 ${state.queuedSegments} 段` : ""}</p>
         {state?.notice && <p className="text-act-xs text-text-faint">{state.notice}</p>}

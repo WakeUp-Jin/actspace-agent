@@ -1,8 +1,11 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAIN_AGENT_DESCRIPTOR } from "@actspace/agent";
+import { ContextSourceRegistry, type Context } from "@actspace/context-engine";
+import { SkillCatalog } from "@actspace/skill";
+import { createSelectedSkillContributor } from "../skills/contributor.js";
 import { AgentScope } from "@actspace/scope";
 import { RequestAssembler } from "../assembler.js";
 import { createCoreContributors } from "../core-contributors.js";
@@ -13,6 +16,22 @@ const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
 
 describe("runtime Prompt sources", () => {
+  it("names a missing or no longer readable selection without exposing filesystem errors", async () => {
+    const root = await mkdtemp(join(tmpdir(), "actspace-missing-selection-")); roots.push(root);
+    const catalog = new SkillCatalog([{ id: "gone", name: "本地卡片", description: "仅测试", path: join(root, "SKILL.md"),
+      contentDigest: "before", source: "actspace-home" }]);
+    const input: Context = { request: { sessionId: "s", requestId: "r", routeId: "route", model: "model", options: {} },
+      content: { system: { sections: [], modelFacts: [] }, conversation: { entries: [], replaceGeneration: 0 }, tools: [], supplements: [] },
+      status: { throughJournalSeq: -1, cycle: 0, paths: [], facts: [], plugins: {} } };
+    for (const id of ["gone", "disabled", "../not-a-skill"]) {
+      const registry = new ContextSourceRegistry();
+      registry.register({ id: "context-skills", owner: "actspace.context-skills", order: 30, criticality: "required", fields: ["system"],
+        get: async () => { await createSelectedSkillContributor(catalog, "main", [id]).resolve({} as never); } });
+      const label = id.startsWith(".") ? "" : `「${id}」`;
+      await expect(registry.apply(input)).rejects.toMatchObject({ message: `所选 Skill${label}已不可用。请移除后重新发送。` });
+    }
+  });
+
   it("assembles identity, Host facts, workspace instructions and a selected Skill into one auditable prompt", async () => {
     const root = await mkdtemp(join(tmpdir(), "actspace-prompt-source-")); roots.push(root);
     const dataRoot = join(root, "data"); const workspaceRoot = join(root, "workspace"); const homeDir = join(root, "home");
@@ -153,7 +172,8 @@ describe("rule files", () => {
     const { dataRoot, homeDir, workspace } = await layout();
     await put(join(workspace, "AGENTS.md"), "SAME\n");
     await put(join(workspace, "CLAUDE.md"), "  SAME");
-    await symlink(join(workspace, "AGENTS.md"), join(workspace, "AGENTS.local.md"));
+    const alias = process.platform === "win32" ? link : symlink;
+    await alias(join(workspace, "AGENTS.md"), join(workspace, "AGENTS.local.md"));
     await put(join(workspace, "CLAUDE.local.md"), "GLOBAL TEXT");
     await put(join(dataRoot, "AGENTS.md"), "GLOBAL TEXT");
     await put(join(homeDir, ".agents", "AGENTS.md"), "   ");

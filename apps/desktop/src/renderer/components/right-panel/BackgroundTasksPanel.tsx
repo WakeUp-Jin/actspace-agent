@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, Copy, LoaderCircle, Square, SquareTerminal, X } from "lucide-react";
 import type { BackgroundBashTaskView } from "@actspace/shared/runtime-v2";
 import { tasksApi } from "../../api/tasks";
 import { useRunTargetContext } from "../../target/run-target-context";
 import { EnvironmentIcon } from "../messages/BashRunBlock";
-import { Button } from "../ui/Button";
+import { TaskStopFooter } from "./TaskStopFooter";
 import { IconButton } from "../ui/IconButton";
 import type { BackgroundTaskFocus } from "./RightPanelContext";
 
-// 只列后台 Bash：后台子 Agent 已经在「子 Agent」面板里。登记表只在当前进程里，应用重启前的任务不在列表中。
+// 只列后台命令，后台子 Agent 已经在「子 Agent」面板里。登记表只在当前进程里，应用重启前的任务不在列表中。
 const POLL_MS = 1000;
 const rowClass = "w-full rounded-act-md px-3 py-2.5 text-left hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring";
 
@@ -97,6 +97,7 @@ function BackgroundTaskDetail({ sessionId, task, controls, onBack, onTask }: {
   const [outputError, setOutputError] = useState<string>();
   const [follow, setFollow] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string>();
   const outputRef = useRef<HTMLPreElement | null>(null);
@@ -130,8 +131,14 @@ function BackgroundTaskDetail({ sessionId, task, controls, onBack, onTask }: {
 
   async function copy() {
     if (text === undefined) return;
-    await navigator.clipboard?.writeText(text);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyFailed(false);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      setCopyFailed(true);
+    }
   }
   async function stop() {
     setStopping(true);
@@ -141,7 +148,13 @@ function BackgroundTaskDetail({ sessionId, task, controls, onBack, onTask }: {
     finally { setStopping(false); }
   }
 
-  const lineCount = text ? text.split("\n").length : 0;
+  const lineCount = useMemo(() => {
+    if (!text) return 0;
+    // 日志末尾的 CRLF 或 LF 结束当前行，不另算一行。避免为每一行创建字符串。
+    let count = text.endsWith("\n") ? 0 : 1;
+    for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) count++;
+    return count;
+  }, [text]);
   return <section className="flex h-full min-h-0 flex-col" aria-label="后台任务详情">
     <header className="flex shrink-0 items-center gap-3 px-4 pt-3 pb-2">
       <IconButton label="返回后台任务列表" tooltip="返回" onClick={onBack}><ArrowLeft size={16} /></IconButton>
@@ -160,27 +173,22 @@ function BackgroundTaskDetail({ sessionId, task, controls, onBack, onTask }: {
     </dl>
     {controls ? <div className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-act-md border border-line bg-surface-subtle">
       <div className="flex shrink-0 items-center gap-2 border-b border-line py-1 pr-1 pl-3 text-act-xs text-text-faint">
-        <span className="flex-1">输出{text === undefined ? "" : ` · ${lineCount} 行`}</span>
+        <span className="flex-1">输出{text === undefined || outputError ? "" : ` · ${lineCount} 行`}</span>
         <label className="flex cursor-pointer items-center gap-1.5 text-text-muted">
           <input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />
           跟随最新
         </label>
-        <IconButton label={copied ? "已复制" : "复制输出"} size="sm" disabled={!text} onClick={() => void copy()}>
+        <IconButton label={copied ? "已复制" : "复制输出"} size="sm" disabled={!text || !!outputError} onClick={() => void copy()}>
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </IconButton>
       </div>
+      {copyFailed ? <p role="alert" className="m-0 px-3 pt-2 text-act-xs text-on-danger">复制失败，请重试或选中文字手动复制。</p> : null}
       <pre ref={outputRef} aria-label="后台命令输出" className="m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-3 py-2.5 font-mono text-[length:var(--act-font-mono-size,13px)] leading-relaxed text-text-muted [word-break:break-word]">
         {outputError ? <span role="alert">无法读取输出：{outputError}</span> : text === undefined ? "正在读取输出…" : text || (running ? "还没有输出。" : "没有输出。")}
       </pre>
     </div> : null}
-    {controls ? <footer className="flex shrink-0 items-center gap-3 px-4 py-3 text-act-xs text-text-muted">
-      {running ? <>
-        <span className="flex-1">{stopError ? <span role="alert" className="text-on-danger">停止失败：{stopError}</span> : "停止后会告诉模型是你停的"}</span>
-        <Button variant="danger" busy={stopping} disabled={stopping} onClick={() => void stop()}>
-          {stopping ? null : <Square size={11} fill="currentColor" aria-hidden="true" />}停止
-        </Button>
-      </> : <span>命令已结束。</span>}
-    </footer> : null}
+    {controls && running ? <TaskStopFooter stopping={stopping} error={stopError} hint="停止后会告诉模型是你停的" onStop={() => void stop()} /> : null}
+    {controls && !running ? <footer className="shrink-0 px-4 py-3 text-act-xs text-text-muted">命令已结束。</footer> : null}
   </section>;
 }
 

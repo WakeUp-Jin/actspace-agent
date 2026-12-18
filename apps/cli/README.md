@@ -4,7 +4,7 @@
 
 ## 检查插件改动
 
-`actspace-agent check --worktree <目录> [--json]` 检查已登记的插件 worktree。数据目录由 `<数据目录>/harness/worktrees/<key>` 推出。配置、清单和文本取自当前提交，源码和类型取自检出目录。未提交的改动会触发标准错误提示和 JSON 的 `dirty: true`，检查照常进行。
+`actspace-agent check --worktree <目录> [--json]` 检查已登记的插件 worktree。数据目录由 `<数据目录>/harness/worktrees/<key>` 推出。配置、清单和文本取自当前提交，源码和类型取自检出目录。未提交的改动会触发标准错误提示和 JSON 的 `dirty: true`，检查照常进行。Windows 下可在 PowerShell 直接调用这条命令，工作目录的路径包含空格时请加双引号。
 
 通过退出 0，检查失败退出 1，用法或环境错误退出 2。检查在临时目录启动，不调用模型，不联网，不获取数据目录写锁。
 

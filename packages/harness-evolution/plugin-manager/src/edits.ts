@@ -173,15 +173,17 @@ export class PluginEdits {
 
   constructor(private readonly options: PluginEditsOptions) {}
 
-  /** Creates the repository when missing and registers the read-only roots and every open edit's worktree. */
+  /** Registers read-only roots and resumes existing edits. A fresh installation needs Git only on its first edit. */
   open(): Promise<void> {
     return this.#exclusive(async () => {
       const { repo } = harnessPaths(this.options.dataRoot);
-      await ensureRepo(this.options.dataRoot);
-      await archiveOldEdits(this.options.dataRoot);
-      await withMainRepoWrite(this.options.dataRoot, () => recoverActivations(this.options.dataRoot));
-      // Repair before checking candidates, so approved artifacts include the legacy guidance too.
-      await withMainRepoWrite(this.options.dataRoot, () => repairLegacyAgentGuidance(this.options.dataRoot));
+      if (existsSync(join(repo, ".git"))) {
+        await ensureRepo(this.options.dataRoot);
+        await archiveOldEdits(this.options.dataRoot);
+        await withMainRepoWrite(this.options.dataRoot, () => recoverActivations(this.options.dataRoot));
+        // Repair before checking candidates, so approved artifacts include the legacy guidance too.
+        await withMainRepoWrite(this.options.dataRoot, () => repairLegacyAgentGuidance(this.options.dataRoot));
+      }
       for (const root of [repo, this.options.builtin.sourcesRoot, this.options.typesRoot]) {
         this.options.readableFiles?.addDirectory(root);
         this.#readable.push(root);

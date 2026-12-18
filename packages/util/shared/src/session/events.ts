@@ -63,7 +63,7 @@ export type UserMessagePayload = {
  */
 export type BackgroundNotice = {
   taskId: string;
-  taskKind: "bash" | "agent" | "subagent" | "agent_message" | "plugin-edit" | "evaluation" | "space";
+  taskKind: "bash" | "pwsh" | "agent" | "subagent" | "agent_message" | "plugin-edit" | "evaluation" | "space";
   title: string;
   status: string;
   /** 子智能体来信（`agent_message`）：发信人第几个派出（从 1 数），头像按它取号；老数据没有。 */

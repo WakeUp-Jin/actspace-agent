@@ -269,6 +269,8 @@ export type UsageSubagentRow = {
   durationSamples: number;
   totalTokens: number;
   costUsd: number;
+  /** 有明确美元费用的请求数，包含显式零。旧 Host 不提供。 */
+  knownCostRequestCount?: number;
 };
 
 export type UsageAuxiliaryRow = {
@@ -277,6 +279,8 @@ export type UsageAuxiliaryRow = {
   durationMs: number;
   totalTokens: number;
   costUsd: number;
+  /** 有明确美元费用的请求数，包含显式零。旧 Host 不提供。 */
+  knownCostRequestCount?: number;
 };
 export type UsageActivitySnapshot = {
   readModel?: UsageReadModelInfo;

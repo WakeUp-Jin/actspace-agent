@@ -18,6 +18,7 @@ import type {
   RuntimeRunTurnResponse,
   RuntimeSessionListItem,
   RuntimeSessionSnapshot,
+  TaskRewind,
 } from "@actspace/shared/runtime-v2";
 import { BUILTIN_ENGINE_AGENT_IDS, isLexicallyInside, type ManagedContextProjection } from "@actspace/shared";
 
@@ -79,7 +80,7 @@ export type ApplicationRunService = {
 };
 
 /** The parts of `@actspace/background-tasks`' registry the application reads; kept structural like the other runtime services. */
-type BackgroundTaskRecordLike = Omit<BackgroundBashTaskView, "command" | "cwd" | "sandboxed"> & { readonly kind: string; readonly bash?: Pick<BackgroundBashTaskView, "command" | "cwd" | "sandboxed"> };
+type BackgroundTaskRecordLike = Omit<BackgroundBashTaskView, "command" | "cwd" | "sandboxed"> & { readonly kind: string; readonly pwsh?: Pick<BackgroundBashTaskView, "command" | "cwd" | "sandboxed">; readonly bash?: Pick<BackgroundBashTaskView, "command" | "cwd" | "sandboxed"> };
 type BackgroundTaskRegistryLike = {
   hasRunning(sessionId?: string): boolean;
   list(sessionId: string): readonly BackgroundTaskRecordLike[];
@@ -163,7 +164,7 @@ export type AgentApplicationContract = {
 };
 
 /** The edited Turn's Run, and the Journal position the client saw when it decided to edit. */
-export type RewindRequest = { readonly runId: string; readonly expectedThroughSeq: number };
+export type RewindRequest = TaskRewind;
 
 /** Fork at a Journal position, or at the end of one finished Turn (a fork from an assistant reply). */
 export type ForkBoundary = { readonly turnId: string };
@@ -237,11 +238,20 @@ export class AgentApplication implements AgentApplicationContract {
       if (tasks.runs.some(run => run.state === "running") || tasks.tasks.some(task => task.state === "claimed")) throw new TaskError("SESSION_BUSY");
       const queued = tasks.queue.map(id => tasks.tasks.find(task => task.taskId === id)!);
       if (queued.some(task => !isBackgroundWake(task.content))) throw new TaskError("SESSION_BUSY");
+      // A rewrite can reuse both the old seq and the first Run id. Check the current writer
+      // under the hold, before cancelling any pending wake or stopping background work.
+      session = await this.#sessions.resume(sessionId);
+      await session.flush();
+      const { journal, header } = session;
+      if (header.historyGeneration !== (rewind.expectedHistoryGeneration ?? 0) ||
+          rewind.expectedThroughSeq > journal.lastSeq ||
+          (journal.latestEvent("turn/start")?.seq ?? -1) > rewind.expectedThroughSeq ||
+          (journal.latestEvent("user/message")?.seq ?? -1) > rewind.expectedThroughSeq) {
+        throw new RewindError("REWIND_CONFLICT", "这段对话有了新内容。");
+      }
       // Only background wakes are waiting; they would read notifications the rewind is about to re-home.
       let revision = tasks.revision;
       for (const task of queued) revision = (await service.cancel(sessionId, task.taskId, revision)).revision;
-      await session.flush();
-      if (session.journal.readEvents(rewind.expectedThroughSeq + 1).some(event => event.type === "turn/start" || event.type === "user/message")) throw new RewindError("REWIND_CONFLICT", "这段对话有了新内容。");
       // Running work is stopped without notifying anyone; each stop writes its settle before returning.
       await this.#subagents?.stopAll?.(sessionId);
       const backgroundTasks = this.#backgroundTasks;
@@ -301,7 +311,7 @@ export class AgentApplication implements AgentApplicationContract {
       throw error;
     }
   }
-  /** Background Bash commands of a Session, newest first; background Agents are listed by the 子 Agent panel. */
+  /** Background shell commands of a Session, newest first; background Agents are listed by the 子 Agent panel. */
   listBackgroundTasks(sessionId: string): readonly BackgroundBashTaskView[] {
     return (this.#backgroundTasks?.list(sessionId) ?? []).flatMap(task => { const view = bashTaskView(task); return view ? [view] : []; });
   }
@@ -575,11 +585,12 @@ export interface ApplicationEvents {
 declare module "@actspace/cordis-adapter" { interface DomainEvents extends ApplicationEvents {} }
 
 function bashTaskView(task: BackgroundTaskRecordLike): BackgroundBashTaskView | undefined {
-  if (task.kind !== "bash" || !task.bash) return undefined;
-  return { taskId: task.taskId, callId: task.callId, description: task.description, ...task.bash, status: task.status, startedAt: task.startedAt, ...(task.endedAt === undefined ? {} : { endedAt: task.endedAt }), ...(task.exitCode === undefined ? {} : { exitCode: task.exitCode }) };
+  const details = task.kind === "pwsh" ? task.pwsh : task.kind === "bash" ? task.bash : undefined;
+  if (!details) return undefined;
+  return { taskId: task.taskId, callId: task.callId, description: task.description, ...details, ...(task.kind === "pwsh" ? { interpreter: "pwsh" as const } : {}), status: task.status, startedAt: task.startedAt, ...(task.endedAt === undefined ? {} : { endedAt: task.endedAt }), ...(task.exitCode === undefined ? {} : { exitCode: task.exitCode }) };
 }
 function requireBashTaskView(task: BackgroundTaskRecordLike): BackgroundBashTaskView {
   const view = bashTaskView(task);
-  if (!view) throw new Error(`Background task ${task.taskId} is not a Bash command.`);
+  if (!view) throw new Error(`Background task ${task.taskId} is not a shell command.`);
   return view;
 }

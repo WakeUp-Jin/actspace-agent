@@ -6,9 +6,21 @@ import {
   HOME_LAYOUT,
   desktopPath,
   homePath,
+  isHarnessRunDirectory,
   resolveActSpaceDesktopDataRoot,
   resolveActSpaceHome,
 } from "../home-layout";
+
+it("recognizes only the current home's Harness run directories, including old Windows paths", () => {
+  const root = "D:\\User Files\\测试\\.actspace\\";
+  expect(isHarnessRunDirectory(root, "d:/user files/测试/.ACTSPACE/harness/evolution/runs/h1")).toBe(true);
+  expect(isHarnessRunDirectory(root, homePath(root, "harnessEvolutionRuns"))).toBe(true);
+  expect(isHarnessRunDirectory(root, homePath(root, "harnessEvolutionRuns") + "-workspace\\h1")).toBe(false);
+  expect(isHarnessRunDirectory("/data", "/Data/harness/evolution/runs/h1")).toBe(false);
+  expect(isHarnessRunDirectory("/data", "/data/harness/evolution/runs/h1")).toBe(true);
+  expect(isHarnessRunDirectory(undefined, "/harness/evolution/runs/h1")).toBe(false);
+  expect(isHarnessRunDirectory(root, null)).toBe(false);
+});
 
 describe("resolveActSpaceHome", () => {
   it("defaults to ~/.actspace on every platform", () => {

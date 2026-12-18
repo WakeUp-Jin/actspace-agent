@@ -160,6 +160,7 @@ type SessionLocalState = {
   - `view(sessionId)` 合成 `streamingBlocks`、`isStreaming`、`isAborting`、`activeAgentRunId`、`isRecoveredRun`，按会话缓存，`refresh` 时失效。App 用 `useLiveRunView(liveRuns, selectedSessionId)`。就地修改 run 后必须 `refresh`，否则视图不更新。
   - terminal runId 是有界集合，只保留最近 `TERMINAL_RUN_LIMIT = 200` 个，重复加入的移到最新。用于拒绝被 terminal 事件超越的旧快照（不让结束的 run 复活）。
   - `busyIds()` 成员不变时返回同一个 Set。
+  - Desktop 将运行中的主会话、当前选中会话和显式观察的会话合并上报。切到另一会话或新建页后，原会话仍接收完成、停止与失败事件。没有其他观察者时，运行结束就释放。子智能体的事件通过父会话接收，不单独打开任务队列。连接恢复或订阅重建时重新取任务快照，补齐中断期间的终态与队列暂停标记。
 - `TaskQueueStore`：任务快照、提交参数（`rememberOptions / forgetOptions`）、steer 正文，每项记下所属会话，`evict(sessionId)` 整体释放。
 - **`task-queue-updated` 只是信号**，收到后要再调一次 `tasks.command({ op: "snapshot" })` 拿快照，再 `applyTaskSnapshot`。
 - **补齐（hydrate）**：每个会话 id 只补齐一次审批和任务快照（`hydratedSessionIdsRef`）。启动时补齐当前列表；分页新增的 id 补齐一次；之后靠事件。列表变化（改标题、run 结束、分页）不能再触发对全部会话的刷新。
@@ -171,7 +172,7 @@ type SessionLocalState = {
 
 ### 6.1 会话回退后的重载
 
-Host 回退会话时日志被改写成更短的前缀，序号和任务快照修订号都会变小，增量合并不再成立（[编辑提问重发](../agent-runtime/agent-edit-resend-rewind.md) §5.4）。
+Host 回退后会重用日志序号和任务修订号，同一序号也可能对应不同内容。只有同一 `historyGeneration` 的页面可以合并、同代的 `revision` 可以比较。断线错过回退事件时，更高代次的快照仍能替换旧历史，旧代次的迟到响应也不能覆盖它。详见[编辑提问重发](../agent-runtime/agent-edit-resend-rewind.md) §5.4。
 
 - 收到 `session/rewound`（以及发起回退的窗口在提交成功后）：`ClientSessionStore.reset(sessionId)` 丢掉在途读取、拒绝日志增量，下一份信封整体替换 cell；`DesktopSessionBridge` 对它整页重读（未被观看的保留 cell 也 reset，重新打开时直接替换）。
 - App 同时 `taskQueue.forgetSnapshot`（下一份更小修订号的快照直接接受）、清空本地队列投影和压缩失败块、重读任务快照，重载完清掉 `rewinding`。

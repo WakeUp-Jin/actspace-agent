@@ -73,8 +73,23 @@ export function homePath(home: string, entry: keyof typeof HOME_LAYOUT, ...segme
   return layoutPath(home, HOME_LAYOUT[entry], segments);
 }
 
+/** 兼容旧版从工程师轨迹分叉留下的会话：没有工程师标记，仍指向本机内部运行目录。 */
+export function isHarnessRunDirectory(home: string | undefined, root: string | null | undefined): boolean {
+  if (!home || !root) return false;
+  const windows = isAbsolute(home, "win32");
+  const normalize = (path: string) => windows ? path.replaceAll("\\", "/").toLowerCase() : path;
+  const runs = normalize(homePath(home, "harnessEvolutionRuns"));
+  const path = normalize(root);
+  return path === runs || path.startsWith(runs + "/");
+}
+
 export function desktopPath(desktopRoot: string, entry: keyof typeof DESKTOP_LAYOUT, ...segments: string[]): string {
   return layoutPath(desktopRoot, DESKTOP_LAYOUT[entry], segments);
+}
+
+/** 桌面 Host 首次启动创建在数据目录旁的工作区名称。 */
+export function desktopWorkspaceDirectoryName(dataDirectoryName: string): string {
+  return "." + dataDirectoryName.replace(/^\.+/, "") + "-workspace";
 }
 
 export type ActSpaceHomeOptions = {

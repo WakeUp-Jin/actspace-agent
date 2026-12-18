@@ -7,7 +7,7 @@ export type ToolName = (typeof WEB_TOOLS_TOOLS)[number];
 export type ToolHandler = (args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext) => Promise<ToolBodyResult>;
 export type ToolPorts = Partial<Readonly<Record<ToolName, ToolHandler>>> & { readonly dispose?: () => Promise<void> };
 export const WEB_TOOLS_HOST_PORT_ID = "actspace.host.tools.web-tools" as const;
-/** `available` 说某个工具此刻有没有条件用；返回 false 的工具不注册（例如没有搜索 key 时的 `web_search`）。不写就全部注册。 */
+/** 有处理函数的工具按当前 Host 设置判断可见性和能否执行，设置可在挂载后变化。 */
 export type HostPort = { readonly available?: (tool: ToolName) => boolean; readonly createPorts: () => ToolPorts | Promise<ToolPorts> };
 export const WEB_TOOLS_HOST_PORT = serviceKey<HostPort>(WEB_TOOLS_HOST_PORT_ID);
 export type ToolRegistration = { readonly name: string; readonly localName: ToolName; readonly handle: ReturnType<ToolRuntimeContract["register"]> };
@@ -32,9 +32,20 @@ export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, av
   const registrations: ToolRegistration[] = [];
   try {
     for (const item of TOOL_DEFINITIONS) {
-      if (available?.(item.localName) === false) continue;
-      const handler = ports[item.localName] ?? (async () => ({ status: "failed" as const, modelOutput: [{ type: "text" as const, text: `${item.localName} Host capability is unavailable.` }], summary: `${item.localName} unavailable`, failure: { code: "CAPABILITY_UNAVAILABLE", message: `${item.localName} Host capability is unavailable.`, retryable: false } }));
-      registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract() }) }));
+      const handler = ports[item.localName];
+      const visible = () => available?.(item.localName) !== false;
+      if (!handler && !visible()) continue;
+      const execute: ToolHandler = async (args, context) => {
+        if (handler && visible()) return handler(args, context);
+        const message = `${item.localName} Host capability is unavailable.`;
+        return { status: "failed", modelOutput: [{ type: "text", text: message }], summary: `${item.localName} unavailable`, failure: { code: "CAPABILITY_UNAVAILABLE", message, retryable: false } };
+      };
+      const handle = runtime.register({
+        definition: item.definition, visible,
+        executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute },
+        permission: permissionContract(),
+      });
+      registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle }));
     }
     return Object.freeze(registrations);
   } catch (error) {

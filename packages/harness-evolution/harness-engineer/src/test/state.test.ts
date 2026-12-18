@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -14,6 +14,35 @@ describe("evolution state", () => {
     expect(await readEvolutionState(root)).toEqual(state);
     await writeFile(evolutionStateFile(root), "{ not json");
     expect(await readEvolutionState(root)).toEqual({ schemaVersion: 1 });
+  });
+
+  it("serves complete snapshots during frequent reads and replacements", async () => {
+    const root = await mkdtemp(join(tmpdir(), "evolution-并发 "));
+    try {
+      const states = Array.from({ length: 32 }, (_, i) => ({ schemaVersion: 1 as const, nextRunAt: new Date(1_800_000_000_000 + i * 1000).toISOString() }));
+      await writeEvolutionState(root, states[0]!);
+      for (const state of states) {
+        const [before, , after] = await Promise.all([readEvolutionState(root), writeEvolutionState(root, state), readEvolutionState(root)]);
+        expect(states).toContainEqual(before);
+        expect(states).toContainEqual(after);
+      }
+      expect(await readEvolutionState(root)).toEqual(states.at(-1));
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it("leaves the destination intact, cleans the temporary file and releases a failed write", async () => {
+    const root = await mkdtemp(join(tmpdir(), "evolution-busy-"));
+    const file = evolutionStateFile(root);
+    try {
+      await mkdir(file, { recursive: true });
+      await writeFile(join(file, "marker"), "keep");
+      await expect(writeEvolutionState(root, { schemaVersion: 1 })).rejects.toThrow();
+      expect(await readFile(join(file, "marker"), "utf8")).toBe("keep");
+      await expect(readFile(`${file}.${process.pid}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
+      await rm(file, { recursive: true });
+      await writeEvolutionState(root, { schemaVersion: 1, missedSchedule: true });
+      expect(await readEvolutionState(root)).toMatchObject({ missedSchedule: true });
+    } finally { await rm(root, { recursive: true, force: true }); }
   });
 
   it("drops fields of the wrong type", () => {

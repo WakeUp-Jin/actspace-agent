@@ -22,6 +22,7 @@ const SEP = "char(31)";
 /** worktree 会话归到来源工作区。 */
 const WORKSPACE_ROOT = "COALESCE(json_extract(worktree_json,'$.sourceWorkspaceRoot'),workspace_root,'')";
 const USD_COST = "CASE WHEN a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN a.cost_amount ELSE 0 END";
+const KNOWN_USD_COUNT = "SUM(CASE WHEN a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN 1 ELSE 0 END)";
 
 class Where {
   readonly conditions: string[] = []; readonly args: (string | number)[] = [];
@@ -31,6 +32,11 @@ class Where {
   /** 再加一个条件后的 WHERE 子句（不改自身）。 */
   and(condition: string): string { return this.conditions.length ? `${this.sql} AND ${condition}` : `WHERE ${condition}`; }
 }
+
+// 旧桌面用 openrouter 作为自定义中转的兼容前缀。只根据明确记录的连接编号归组。
+// 同时适用于已缓存的小时汇总与明细，无需重算旧费用或回读整个会话。
+const LEGACY_RELAY = `a.provider_id='openrouter' AND a.connection_id GLOB 'custom-${"[0-9a-f]".repeat(8)}'`;
+const PROVIDER = `CASE WHEN ${LEGACY_RELAY} THEN a.connection_id ELSE a.provider_id END`;
 
 export function queryUsageActivity(database: DatabaseSync, input: UsageStatisticsGetInput, fallback: boolean, now = new Date()): UsageActivitySnapshot | null {
   if (typeof input.search === "string" && input.search.length > 300) throw new Error("Usage search exceeds 300 characters.");
@@ -48,7 +54,14 @@ export function queryUsageActivity(database: DatabaseSync, input: UsageStatistic
   if (input.workspaceRoot !== undefined) base.add(`a.session_id IN (SELECT session_id FROM session_catalog WHERE ${WORKSPACE_ROOT}=?)`, input.workspaceRoot);
   const filter = base.clone();
   if (input.model !== undefined) filter.add("a.model = ?", input.model);
-  if (input.providerId !== undefined) filter.add("a.provider_id = ?", input.providerId);
+  if (input.providerId !== undefined) {
+    // 保留普通提供商的索引等值查找。
+    if (/^custom-[0-9a-f]{8}$/.test(input.providerId)) {
+      filter.add("(a.provider_id = ? OR (a.provider_id = 'openrouter' AND a.connection_id = ?))", input.providerId, input.providerId);
+    } else if (input.providerId === "openrouter") {
+      filter.add(`a.provider_id = ? AND ${PROVIDER} = ?`, input.providerId, input.providerId);
+    } else filter.add("a.provider_id = ?", input.providerId);
+  }
   if (input.status && input.status !== "all") filter.add("a.status = ?", input.status);
   const search = input.search?.trim();
   const titleMatches = search ? n((prepare(database, "SELECT COUNT(*) AS n FROM session_search WHERE session_search MATCH ?").get(toFtsQuery(search)) as Row).n) : 0;
@@ -66,8 +79,14 @@ export function queryUsageActivity(database: DatabaseSync, input: UsageStatistic
   const pageWhere = cursor ? filter.and("(a.started_at,a.source_event_seq,a.activity_id) < (?,?,?)") : filter.sql;
   const pageArgs = cursor ? [...filter.args, cursor.startedAt, cursor.sourceEventSeq, cursor.activityId] : filter.args;
   const pageIndex = filteredCount < 10_000 ? "" : input.model !== undefined ? "INDEXED BY usage_activity_model_page_idx" : input.providerId !== undefined ? "INDEXED BY usage_activity_provider_page_idx" : input.status && input.status !== "all" ? "INDEXED BY usage_activity_status_page_idx" : "INDEXED BY usage_activity_started_idx";
-  const pageRows = filteredCount === 0 ? [] : boundedRows(prepare(database, `SELECT a.row_json FROM usage_activity a ${pageIndex} ${pageWhere} ORDER BY a.started_at DESC, a.source_event_seq DESC, a.activity_id DESC LIMIT ? OFFSET ?`).iterate(...pageArgs, pageSize + 1, cursor ? 0 : (page - 1) * pageSize)) as { row_json: string }[];
-  const rows = pageRows.slice(0, pageSize).map(row => JSON.parse(row.row_json) as UsageActivityRow);
+  const pageRows = filteredCount === 0 ? [] : boundedRows(prepare(database,
+    `SELECT a.row_json, ${PROVIDER} AS provider FROM usage_activity a ${pageIndex} ${pageWhere}
+     ORDER BY a.started_at DESC, a.source_event_seq DESC, a.activity_id DESC LIMIT ? OFFSET ?`
+  ).iterate(...pageArgs, pageSize + 1, cursor ? 0 : (page - 1) * pageSize)) as { row_json: string; provider: string | null }[];
+  const rows = pageRows.slice(0, pageSize).map(row => {
+    const activity = JSON.parse(row.row_json) as UsageActivityRow;
+    return row.provider && row.provider !== activity.providerId ? { ...activity, providerId: row.provider } : activity;
+  });
   const next = pageRows.length > pageSize ? encodeCursor(rows.at(-1)) : null;
   const harness = fallback ? undefined : new HarnessScope(database, scope === "session" ? input.sessionId : undefined, since, input.workspaceRoot);
   const tools = harness ? toolRows(harness) : undefined;
@@ -81,7 +100,7 @@ export function queryUsageActivity(database: DatabaseSync, input: UsageStatistic
     timing: timingSql(database, filter, source, tools?.totals),
     series: seriesSql(database, range, offset, filter, source, now),
     ...(scope === "global" ? { heatmap: heatmapSql(database, offset, now) } : {}),
-    ...(harness && tools ? { tools: tools.rows, commands: commandRows(harness), skills: skillRows(harness), subagents: subagentRows(database, harness, since) } : { harnessUnavailable: true as const }),
+    ...(harness && tools ? { tools: tools.rows, commands: commandRows(harness, tools.rows), skills: skillRows(harness), subagents: subagentRows(database, harness, since) } : { harnessUnavailable: true as const }),
     auxiliary: auxiliarySql(database, base, rangeSource),
     filterOptions: filterOptions(database),
     rows, rowsPage: { page, pageSize, totalRows: filteredCount, totalPages: Math.max(1, Math.ceil(filteredCount / pageSize)), ...(next ? { nextCursor: next } : {}) },
@@ -116,13 +135,15 @@ function costSummarySql(database: DatabaseSync, filter: Where, source?: string):
 
 function aggregateSql(database: DatabaseSync, filter: Where, source?: string): { providers: UsageActivityAggregate[]; models: UsageActivityAggregate[] } {
   const read = (kind: "providers" | "models"): UsageActivityAggregate[] => {
-    const key = kind === "models" ? "COALESCE(a.provider_id,'未知服务商') || '/' || COALESCE(a.connection_id,'') || '/' || COALESCE(a.model,'未知模型')" : "COALESCE(a.provider_id,'未知服务商') || '/' || COALESCE(a.connection_id,'')";
-    const label = kind === "models" ? "COALESCE(a.model,'未知模型')" : "COALESCE(a.provider_id,'未知服务商')";
-    const sql = `SELECT ${key} AS key, ${label} AS label, MAX(a.provider_id) AS provider_id, MAX(a.connection_id) AS connection_id, COUNT(*) AS count, SUM(CASE WHEN a.status='error' THEN 1 ELSE 0 END) AS error_count,
+    const provider = `COALESCE(${PROVIDER},'未知服务商')`;
+    const group = `${provider} || '/' || COALESCE(a.connection_id,'')`;
+    const key = kind === "models" ? `${group} || '/' || COALESCE(a.model,'未知模型')` : group;
+    const label = kind === "models" ? "COALESCE(a.model,'未知模型')" : provider;
+    const sql = `SELECT ${key} AS key, ${label} AS label, MAX(${PROVIDER}) AS provider_id, MAX(a.connection_id) AS connection_id, COUNT(*) AS count, SUM(CASE WHEN a.status='error' THEN 1 ELSE 0 END) AS error_count,
       COALESCE(SUM(a.total_tokens),0) AS total_tokens, COALESCE(SUM(a.input_tokens),0) AS input_tokens, COALESCE(SUM(a.output_tokens),0) AS output_tokens, COALESCE(SUM(a.cache_read_tokens),0) AS cache_read_tokens, COALESCE(SUM(a.cache_write_tokens),0) AS cache_write_tokens, COALESCE(SUM(a.reasoning_tokens),0) AS reasoning_tokens,
       COALESCE(SUM(a.ttft_ms),0) AS ttft_ms, COALESCE(SUM(a.ttft_samples),0) AS ttft_samples, COALESCE(SUM(a.decode_ms),0) AS decode_ms, COALESCE(SUM(a.decode_tokens),0) AS decode_tokens,
       SUM(CASE WHEN a.status!='running' AND a.total_tokens IS NULL THEN 1 ELSE 0 END) AS unknown_token_request_count, COALESCE(SUM(a.duration_ms),0) AS duration_ms,
-      COALESCE(SUM(${USD_COST}),0) AS cost_usd, SUM(CASE WHEN a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN 1 ELSE 0 END) AS known_cost_count,
+      COALESCE(SUM(${USD_COST}),0) AS cost_usd, ${KNOWN_USD_COUNT} AS known_cost_count,
       SUM(CASE WHEN a.status!='running' AND (a.cost_amount IS NULL OR COALESCE(a.cost_currency,'')!='USD') AND a.total_tokens_unknown=0 THEN 1 ELSE 0 END) AS unknown_cost_count,
       SUM(CASE WHEN a.historical_unverified=1 AND a.cost_amount IS NOT NULL AND a.cost_currency='USD' THEN 1 ELSE 0 END) AS unverified_count
       FROM usage_activity a ${filter.sql} GROUP BY ${key} ORDER BY total_tokens DESC, key`;
@@ -196,15 +217,15 @@ function heatmapSql(database: DatabaseSync, offset: number, now: Date): UsageHea
 
 /** 辅助模型各用途：不受模型 / 提供商筛选影响。 */
 function auxiliarySql(database: DatabaseSync, base: Where, rangeSource?: string): UsageAuxiliaryRow[] {
-  return (boundedRows(prepare(database, metricSql(`SELECT a.purpose AS purpose, COUNT(*) AS calls, COALESCE(SUM(a.duration_ms),0) AS duration_ms, COALESCE(SUM(a.total_tokens),0) AS tokens, COALESCE(SUM(${USD_COST}),0) AS cost FROM usage_activity a ${base.and("a.purpose IS NOT NULL")} GROUP BY a.purpose ORDER BY 2 DESC`, rangeSource)).iterate(...base.args)) as Row[])
-    .map(row => ({ purpose: String(row.purpose) as UsageAuxiliaryPurpose, calls: n(row.calls), durationMs: n(row.duration_ms), totalTokens: n(row.tokens), costUsd: n(row.cost) }));
+  return (boundedRows(prepare(database, metricSql(`SELECT a.purpose AS purpose, COUNT(*) AS calls, COALESCE(SUM(a.duration_ms),0) AS duration_ms, COALESCE(SUM(a.total_tokens),0) AS tokens, COALESCE(SUM(${USD_COST}),0) AS cost, ${KNOWN_USD_COUNT} AS known FROM usage_activity a ${base.and("a.purpose IS NOT NULL")} GROUP BY a.purpose ORDER BY 2 DESC`, rangeSource)).iterate(...base.args)) as Row[])
+    .map(row => ({ purpose: String(row.purpose) as UsageAuxiliaryPurpose, calls: n(row.calls), durationMs: n(row.duration_ms), totalTokens: n(row.tokens), costUsd: n(row.cost), knownCostRequestCount: n(row.known) }));
 }
 
 function filterOptions(database: DatabaseSync): { models: string[]; providers: string[]; workspaces: string[] } {
   const distinct = (sql: string) => (boundedRows(prepare(database, sql).iterate()) as Row[]).map(row => String(row.value));
   return {
     models: distinct("SELECT DISTINCT model AS value FROM usage_total_rollups WHERE model IS NOT NULL AND model<>'' ORDER BY 1"),
-    providers: distinct("SELECT DISTINCT provider_id AS value FROM usage_total_rollups WHERE provider_id IS NOT NULL AND provider_id<>'' ORDER BY 1"),
+    providers: distinct(`SELECT DISTINCT ${PROVIDER} AS value FROM usage_total_rollups a WHERE a.provider_id IS NOT NULL AND a.provider_id<>'' ORDER BY 1`),
     workspaces: distinct(`SELECT DISTINCT ${WORKSPACE_ROOT} AS value FROM session_catalog WHERE ${WORKSPACE_ROOT}<>'' ORDER BY 1`),
   };
 }
@@ -244,8 +265,15 @@ function toolRows(scope: HarnessScope): { rows: UsageToolRow[]; totals: { durati
   return { rows, totals };
 }
 
-function commandRows(scope: HarnessScope): UsageCommandRow[] {
+function commandRows(scope: HarnessScope, tools: UsageToolRow[]): UsageCommandRow[] {
   const programs = new Map<string, UsageCommandRow & { subcommands: { name: string; calls: number }[] }>();
+  // PowerShell is one command per completed tool call. Only non-denied results have a duration sample.
+  // Reuse existing rollups, including older sessions, without reading or parsing command text.
+  const shell = tools.find(tool => tool.name === "pwsh");
+  if (shell?.durationSamples) {
+    const { durationSamples, durationMs, failed } = shell;
+    programs.set("pwsh", { program: "pwsh", calls: durationSamples, durationSamples, durationMs, failed, subcommands: [] });
+  }
   for (const row of scope.all("t.program AS program,t.subcommand AS subcommand,SUM(t.calls) AS calls,SUM(t.failed) AS failed,SUM(t.duration_ms) AS duration_ms,SUM(t.duration_samples) AS duration_samples", "harness_bash_rollup", "GROUP BY 1,2")) {
     const name = String(row.program);
     const program = programs.get(name) ?? { program: name, calls: 0, failed: 0, durationMs: 0, durationSamples: 0, subcommands: [] };
@@ -284,7 +312,7 @@ function subagentRows(database: DatabaseSync, scope: HarnessScope, since: string
   const presets = new Map<string, UsageSubagentRow & { children: Set<string> }>();
   for (const row of merged.values()) {
     const preset = String(row.preset_id ?? "unknown");
-    const item = presets.get(preset) ?? { preset, calls: 0, failed: 0, durationMs: 0, durationSamples: 0, totalTokens: 0, costUsd: 0, children: new Set<string>() };
+    const item = presets.get(preset) ?? { preset, calls: 0, failed: 0, durationMs: 0, durationSamples: 0, totalTokens: 0, costUsd: 0, knownCostRequestCount: 0, children: new Set<string>() };
     item.calls++;
     if (row.status === "failed" || row.status === "error") item.failed++;
     if (row.duration_ms != null) { item.durationMs += n(row.duration_ms); item.durationSamples++; }
@@ -292,14 +320,20 @@ function subagentRows(database: DatabaseSync, scope: HarnessScope, since: string
     presets.set(preset, item);
   }
   const children = [...new Set([...presets.values()].flatMap(item => [...item.children]))];
-  const usage = new Map<string, { tokens: number; cost: number }>();
+  const usage = new Map<string, { tokens: number; cost: number; known: number }>();
   for (let index = 0; index < children.length; index += 500) {
     const chunk = children.slice(index, index + 500);
-    const rows = prepare(database, `SELECT session_id,COALESCE(SUM(total_tokens),0) AS tokens,COALESCE(SUM(CASE WHEN cost_amount IS NOT NULL AND cost_currency='USD' THEN cost_amount ELSE 0 END),0) AS cost FROM usage_activity WHERE session_id IN (${chunk.map(() => "?").join(",")})${since ? " AND started_at>=?" : ""} GROUP BY session_id`).all(...chunk, ...(since ? [since] : [])) as Row[];
-    for (const row of rows) usage.set(String(row.session_id), { tokens: n(row.tokens), cost: n(row.cost) });
+    const rows = prepare(database, `SELECT session_id,COALESCE(SUM(total_tokens),0) AS tokens,COALESCE(SUM(${USD_COST}),0) AS cost,${KNOWN_USD_COUNT} AS known FROM usage_activity a WHERE session_id IN (${chunk.map(() => "?").join(",")})${since ? " AND started_at>=?" : ""} GROUP BY session_id`).all(...chunk, ...(since ? [since] : [])) as Row[];
+    for (const row of rows) usage.set(String(row.session_id), { tokens: n(row.tokens), cost: n(row.cost), known: n(row.known) });
   }
   return [...presets.values()].map(({ children: ids, ...item }) => {
-    for (const id of ids) { const used = usage.get(id); if (used) { item.totalTokens += used.tokens; item.costUsd += used.cost; } }
+    for (const id of ids) {
+      const used = usage.get(id);
+      if (!used) continue;
+      item.totalTokens += used.tokens;
+      item.costUsd += used.cost;
+      item.knownCostRequestCount = (item.knownCostRequestCount ?? 0) + used.known;
+    }
     return item;
   }).sort((a, b) => b.calls - a.calls || a.preset.localeCompare(b.preset));
 }
@@ -322,10 +356,16 @@ const shiftSql = (offset: number) => `'${offset >= 0 ? "+" : ""}${offset} minute
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 const split = (value: unknown): string[] => typeof value === "string" ? value.split("\u001f").filter(Boolean) : [];
 
-export function toFtsQuery(value: string): string {
+export function toFtsQuery(value: string, { hanPrefix = false } = {}): string {
   // Treat operators as literal text; preserve explicitly quoted phrases.
   const tokens = value.trim().match(/"[^"]*"|[^\s"]+/g) ?? [];
-  return tokens.map(token => `"${token.replace(/^"|"$/g, "").replaceAll('"', '""')}"`).join(" AND ") || '""';
+  return tokens.map(token => {
+    const literal = token.replace(/^"|"$/g, "").replaceAll('"', '""');
+    // SQLite groups adjacent Han characters into one term. Expand only unquoted
+    // Han prefixes in the session browser. Keep usage filters and quotes exact.
+    const prefix = hanPrefix && !token.startsWith('"') && /\p{Script=Han}$/u.test(token);
+    return '"' + literal + (prefix ? '"*' : '"');
+  }).join(" AND ") || '""';
 }
 function encodeCursor(row: UsageActivityRow | undefined): string | null { return row ? Buffer.from(JSON.stringify({ startedAt: row.startedAt, sourceEventSeq: row.sourceEventSeq, activityId: row.activityId }), "utf8").toString("base64url") : null; }
 function decodeCursor(value: string | undefined): { startedAt: string; sourceEventSeq: number; activityId: string } | undefined {

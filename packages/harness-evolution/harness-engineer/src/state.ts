@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { homePath } from "@actspace/shared";
+import { setTimeout as delay } from "node:timers/promises";
+import { homePath, replaceFileWithRetry } from "@actspace/shared";
 
 /** 一次运行是怎么被启动的：手动、定时到点、错过之后补跑。 */
 export type EvolutionRunTrigger = "manual" | "scheduled" | "catch-up";
@@ -40,10 +41,23 @@ export function evolutionStateFile(dataRoot: string): string {
   return homePath(dataRoot, "harnessEvolutionState");
 }
 
+// A continuously refreshed state view can otherwise keep the destination open
+// across every Windows rename attempt. Order I/O for this one state file only.
+const pending = new Map<string, Promise<void>>();
+function withStateFile<T>(file: string, action: () => Promise<T>): Promise<T> {
+  if (process.platform !== "win32") return action();
+  const result = (pending.get(file) ?? Promise.resolve()).then(action);
+  const clear = () => { if (pending.get(file) === tail) pending.delete(file); };
+  const tail = result.then(clear, clear);
+  pending.set(file, tail);
+  return result;
+}
+
 /** 读不到、不是 JSON 或字段不对时当作空状态，从不抛错。 */
 export async function readEvolutionState(dataRoot: string): Promise<EvolutionState> {
   let raw: unknown;
-  try { raw = JSON.parse(await readFile(evolutionStateFile(dataRoot), "utf8")); } catch { return EMPTY_EVOLUTION_STATE; }
+  const file = evolutionStateFile(dataRoot);
+  try { raw = JSON.parse(await withStateFile(file, () => readFile(file, "utf8"))); } catch { return EMPTY_EVOLUTION_STATE; }
   return normalizeEvolutionState(raw);
 }
 
@@ -84,10 +98,17 @@ function normalizeRun(raw: unknown): EvolutionRunRecord | undefined {
 /** 原子写（临时文件加 rename）。 */
 export async function writeEvolutionState(dataRoot: string, state: EvolutionState): Promise<void> {
   const file = evolutionStateFile(dataRoot);
-  await mkdir(dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  await writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
-  await rename(temp, file);
+  await withStateFile(file, async () => {
+    await mkdir(dirname(file), { recursive: true });
+    const temp = `${file}.${process.pid}.tmp`;
+    try {
+      await writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
+      await replaceFileWithRetry(process.platform, delay, () => rename(temp, file));
+    } catch (error) {
+      await unlink(temp).catch(() => undefined);
+      throw error;
+    }
+  });
 }
 
 /** 下一次本机时间 `HH:mm` 的整点，严格晚于 `nowMs`。 */

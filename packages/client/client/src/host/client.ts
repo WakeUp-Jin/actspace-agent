@@ -1,4 +1,4 @@
-import { isPeerRequest, peerRequestTimeout, validSessionHistoryResult, type PeerRequest } from "@actspace/shared/host-protocol";
+import { attachmentRejection, isPeerRequest, peerRequestTimeout, validSessionHistoryResult, type PeerRequest } from "@actspace/shared/host-protocol";
 import { matches, notification, positioned } from "./notification.js";
 import { HOST_PROTOCOL, HOST_LIMITS, isHostMethod, type HostCapabilities, type HostObservationPosition, HostError, isRecord, type HostHello, type HostMethod, type HostEvent, type HostErrorKind } from "@actspace/shared/host-protocol";
 /** Minimal browser-compatible WebSocket port; Node transport is injected by the Host shell. */
@@ -168,7 +168,9 @@ export class HostClient {
     if (isRecord(item.error)) {
       const message = typeof item.error.message === "string" ? item.error.message : "Host request failed";
       const data = item.error.data;
-      pending.reject(isRecord(data) && errorKind(data.kind) ? new HostError(data.kind, message, data.retryable === true) : new Error(message));
+      pending.reject(isRecord(data) && errorKind(data.kind)
+        ? new HostError(data.kind, message, data.retryable === true, attachmentRejection(data.attachment))
+        : new Error(message));
     } else if ("result" in item) {
       const { method, params, targetHostId } = pending;
       if (!validSessionHistoryResult(method, item.result)) {

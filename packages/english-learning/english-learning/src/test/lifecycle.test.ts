@@ -17,13 +17,54 @@ export function fakeHost(): SpeechHostPort {
 }
 
 describe("English learning lifecycle and scoped prompt", () => {
+  it("resumes only the chosen cold main Session and detaches it on archive", async () => {
+    const root = await createCordisRoot();
+    const extensions = new PromptExtensionRegistry();
+    root.context.provide?.("actspace.host.prompt", { extensions });
+    const resume = vi.fn(async (id: string) => ({
+      header: { sessionId: id, lineage: id === "cold" ? null : { origin: id } },
+      journal: { lastSeq: 13, latestEvent: () => ({ data: { archived: id === "archived" } }) },
+    }));
+    root.context.provide?.("session.runtime", { getOpen: () => undefined, resume });
+    const service = new EnglishLearningService(root.context, fakeHost());
+    try {
+      await expect(service.enableSession("cold")).resolves.toMatchObject({ enabled: true, targetSessionId: "cold" });
+      expect(resume).toHaveBeenCalledExactlyOnceWith("cold");
+      await expect(service.enableSession("side-chat")).rejects.toThrow("主会话");
+      await expect(service.enableSession("delegation")).rejects.toThrow("主会话");
+      expect(service.getState().targetSessionId).toBe("cold");
+      const archive = { type: "session/archived-set", seq: 14, data: { archived: true } };
+      await emitNotification(root.context, "session/event", archive, { sessionId: "other" });
+      expect(service.getState().enabled).toBe(true);
+      await emitNotification(root.context, "session/event", archive, { sessionId: "cold" });
+      await vi.waitFor(() => expect(service.getState()).toMatchObject({ enabled: false, targetSessionId: null }));
+      expect(extensions.list("cold", "run", "main")).toHaveLength(0);
+      await expect(service.enableSession("archived")).rejects.toThrow("已归档");
+      await expect(service.enableSession("fork")).resolves.toMatchObject({ enabled: true, targetSessionId: "fork" });
+    } finally { await service.dispose(); await root.dispose(); }
+  });
+  it("cannot restore the prompt after the requesting desktop has disconnected", async () => {
+    const root = await createCordisRoot();
+    const extensions = new PromptExtensionRegistry();
+    root.context.provide?.("actspace.host.prompt", { extensions });
+    const opening = Promise.withResolvers<unknown>();
+    root.context.provide?.("session.runtime", { getOpen: () => undefined, resume: () => opening.promise });
+    const service = new EnglishLearningService(root.context, fakeHost());
+    try {
+      const pending = service.enableSession("old");
+      await service.disable();
+      opening.resolve({ header: { sessionId: "old", lineage: null }, journal: { lastSeq: 10, latestEvent: () => undefined } });
+      await expect(pending).resolves.toMatchObject({ enabled: false, targetSessionId: null });
+      expect(extensions.list("old", "run", "main")).toHaveLength(0);
+    } finally { await service.dispose(); await root.dispose(); }
+  });
   it("enables an idle Session without a live Run Agent", async () => {
     const root = await createCordisRoot();
     root.context.provide?.("context.texts", new ContextTextRegistry());
     const extensions = new PromptExtensionRegistry();
     root.context.provide?.("actspace.host.prompt", { extensions });
     root.context.provide?.("agent.registry", { list: () => [] });
-    root.context.provide?.("session.runtime", { getOpen: (id: string) => id === "idle" ? { header: { sessionId: id, lineage: null }, journal: { lastSeq: -1, events: [] } } : undefined });
+    root.context.provide?.("session.runtime", { getOpen: (id: string) => id === "idle" ? { header: { sessionId: id, lineage: null }, journal: { lastSeq: -1, latestEvent: () => undefined } } : undefined });
     const service = new EnglishLearningService(root.context, fakeHost());
     try {
       await expect(service.enableSession("idle")).resolves.toMatchObject({ enabled: true, targetSessionId: "idle" });
@@ -34,13 +75,13 @@ describe("English learning lifecycle and scoped prompt", () => {
     root.context.provide?.("context.texts", new ContextTextRegistry());
     const extensions = new PromptExtensionRegistry();
     root.context.provide?.("actspace.host.prompt", { extensions });
-    let current = { header: { sessionId: "s", lineage: null }, journal: { lastSeq: 40, events: [] } };
+    let current = { header: { sessionId: "s", lineage: null }, journal: { lastSeq: 40, latestEvent: () => undefined } };
     root.context.provide?.("session.runtime", { getOpen: (id: string) => id === "s" ? current : undefined });
     const service = new EnglishLearningService(root.context, fakeHost());
     try {
       await service.enableSession("s");
       const before = service.getState().revision;
-      current = { header: { sessionId: "s", lineage: null }, journal: { lastSeq: 12, events: [] } };
+      current = { header: { sessionId: "s", lineage: null }, journal: { lastSeq: 12, latestEvent: () => undefined } };
       await emitNotification(root.context, "session/event", { type: "session/rewound", seq: 12, data: {} }, { sessionId: "s" });
       await new Promise(resolve => setTimeout(resolve, 0));
       expect(service.getState()).toMatchObject({ enabled: true, targetSessionId: "s" });

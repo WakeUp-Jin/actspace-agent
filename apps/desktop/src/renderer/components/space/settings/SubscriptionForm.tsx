@@ -37,10 +37,10 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
   const [saving, setSaving] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [check, setCheck] = useState<{ input: FormState; result: TestResult | null } | null>(null);
+  const testing = check?.result === null;
 
-  const patch = (partial: Partial<FormState>) => { setState((current) => ({ ...current, ...partial })); setTestResult(null); setSaveError(null); };
+  const patch = (partial: Partial<FormState>) => { setState((current) => ({ ...current, ...partial })); setCheck(null); setSaveError(null); };
   const setValue = (key: string, value: SpaceJsonValue) => patch({ values: { ...state.values, [key]: value } });
   const problem = useMemo(() => validateForm(source, state, record ? { record } : {}), [source, state, record]);
   const secretField = secretFieldOf(source);
@@ -48,16 +48,15 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
 
   const runTest = async () => {
     const early = testPrecheck(source, state);
-    if (early) { setTestResult({ ok: false, text: early }); return; }
-    setTesting(true);
-    setTestResult(null);
+    if (early) { setCheck({ input: state, result: { ok: false, text: early } }); return; }
+    setCheck({ input: state, result: null });
+    // A late response belongs to the exact draft that was tested.
+    const finish = (result: TestResult) => setCheck((current) => current?.input === state ? { input: state, result } : current);
     try {
       const result = await testSubscriptionSource(source.kind, buildTestInput(source, state));
-      setTestResult(result.ok ? { ok: true, text: testOkText(source, result.message) } : { ok: false, text: testFailText(result.message) });
+      finish(result.ok ? { ok: true, text: testOkText(source, result.message) } : { ok: false, text: testFailText(result.message) });
     } catch (failure) {
-      setTestResult({ ok: false, text: testFailText(describeFailure(failure, "")) });
-    } finally {
-      setTesting(false);
+      finish({ ok: false, text: testFailText(describeFailure(failure, "")) });
     }
   };
 
@@ -110,7 +109,7 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
       ) : null}
 
       <footer className="flex flex-col gap-2.5 border-t border-line/60 pt-4">
-        <TestResultLine testing={testing} result={testResult} />
+        <TestResultLine testing={testing} result={check?.result ?? null} />
         {attempted && problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
         <FormError message={saveError} />
         <div className="flex flex-wrap items-center gap-2">

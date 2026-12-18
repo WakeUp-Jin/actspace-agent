@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { HOST_LIMITS, HostError, HostRequestError } from "@actspace/shared/host-protocol";
 import { SerialGate, writeDurableJson } from "./storage.js";
 import { VerifiedContent } from "./verified-content.js";
+import { prepareChatFiles, type ChatFile } from "./chat-attachments.js";
 
 type Upload = {
   version: 1; id: string; deviceId: string; sessionId: string; name: string;
@@ -11,6 +12,7 @@ type Upload = {
   complete: boolean; pins: string[];
 };
 export type UploadReference = Pick<Upload, "id" | "name" | "size" | "sha256" | "offset" | "complete">;
+type ChatUpload = UploadReference & { chat: ChatFile };
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const UPLOAD_ID = /^[0-9a-f-]{36}$/;
 /** One writer per Host data root. Metadata is the acknowledged offset authority. */
@@ -145,14 +147,20 @@ export class HostUploads {
     });
   }
   /** Persist pins before accepting a task; callers reconcile orphan pins against the task ledger. */
-  pin(deviceId: string, sessionId: string, ids: readonly string[], submissionId: string): Promise<readonly UploadReference[]> {
+  pin(
+    deviceId: string, sessionId: string, ids: readonly string[], submissionId: string, mode?: "chat" | "reference",
+    beforePinChat?: (files: readonly ChatUpload[]) => void,
+  ): Promise<readonly (UploadReference & { chat?: ChatFile })[]> {
     return this.#gate.run(async () => {
       if (ids.length > HOST_LIMITS.messageFiles || new Set(ids).size !== ids.length) throw new HostError("LIMIT_EXCEEDED", "Too many attachments");
       const values = await Promise.all(ids.map(id => this.#read(id)));
       for (const value of values) { this.#check(value, deviceId, sessionId); if (!value.complete) throw new HostError("CONFLICT", "Attachment incomplete"); }
       if (values.reduce((sum, value) => sum + value.size, 0) > HOST_LIMITS.messageBytes) throw new HostError("LIMIT_EXCEEDED", "Attachments exceed message limit");
+      const chat = mode === "chat" ? await prepareChatFiles(values, value => this.#readContent(value)) : undefined;
+      const files = chat?.map((file, index) => ({ ...this.#reference(values[index]!), chat: file }));
+      if (files) beforePinChat?.(files);
       for (const value of values) if (!value.pins.includes(submissionId)) { await this.#save({ ...value, pins: [...value.pins, submissionId] }); this.#staged?.delete(value.id); }
-      return values.map(value => this.#reference(value));
+      return files ?? values.map(value => this.#reference(value));
     });
   }
   abort(deviceId: string, sessionId: string, id: string): Promise<void> {
@@ -185,8 +193,10 @@ export class HostUploads {
     });
   }
   async readForSession(sessionId: string, id: string) {
-    const value = await this.describe(sessionId, id);
-    const bytes = await readFile(join(this.#directory(id), "content"));
+    return this.#readContent(await this.describe(sessionId, id));
+  }
+  async #readContent(value: UploadReference) {
+    const bytes = await readFile(join(this.#directory(value.id), "content"));
     if (bytes.length !== value.size || digest(bytes) !== value.sha256) throw new HostError("RECOVERY_BLOCKED", "Artifact integrity check failed");
     return { bytes, mediaType: detectMediaType(bytes.subarray(0, 12)), fileName: value.name };
   }

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile, realpath, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, realpath, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -153,6 +153,194 @@ test("desktop child authenticates, serves indexed reads and deltas, replaces its
     await rm(root, { recursive: true, force: true });
   }
   assert.equal(service.hello, undefined);
+});
+
+test("desktop keeps bootstrap pending on a busy launcher and retries only after a user choice", { timeout: 90000 }, async () => {
+  const { acquireDesktopLauncher } = await import("../../packages/host/agent-host/dist/admin.js");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "desktop-busy-")));
+  const home = join(root, "测试 数据"), desktopRoot = join(root, "client"), entry = join(root, "mock.mjs");
+  await mkdir(home); await mkdir(desktopRoot);
+  const cli = pathToFileURL(resolve("apps/cli/dist/cli.js")).href;
+  await writeFile(entry, 'process.argv.push("--mock"); process.exitCode = await (await import(' + JSON.stringify(cli) + ')).main();');
+  const failures = [], epochs = [];
+  const options = { home, desktopRoot, entry, version: "test", onEvent() {}, onDisconnected() {},
+    onConnected: async hello => { epochs.push(hello.epoch); }, onFailure: message => failures.push(message) };
+  const cancelled = new DesktopService({ ...options, retryBusyLauncher: async () => false });
+  let owner = await acquireDesktopLauncher(home);
+  let choices = 0;
+  const service = new DesktopService({ ...options, retryBusyLauncher: async () => {
+    assert.equal(epochs.length, 0);
+    assert.ok(++choices <= 2);
+    if (choices === 2) { await owner.dispose(); owner = undefined; }
+    return true;
+  } });
+  try {
+    await assert.rejects(cancelled.start(), /取消/);
+    assert.deepEqual(failures, []);
+    await service.start();
+    assert.equal(choices, 2);
+    assert.equal(epochs.length, 1);
+    assert.equal(service.hello.state, "ready");
+    assert.deepEqual(failures, []);
+  } finally {
+    await cancelled.stop(); await service.stop(); await owner?.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("desktop startup waits for a replacement child and a slow local handshake before releasing the renderer", { timeout: 90000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "desktop-retry-")));
+  const entry = join(root, "slow.mjs");
+  const marker = join(root, "launches");
+  const cli = pathToFileURL(resolve("apps/cli/dist/cli.js")).href;
+  await writeFile(entry, [
+    'import { appendFileSync, statSync } from "node:fs";',
+    'const marker = ' + JSON.stringify(marker) + ';',
+    'appendFileSync(marker, "x");',
+    'if (statSync(marker).size === 1) process.exit(1);',
+    'const send = process.send.bind(process);',
+    'process.send = (message, ...args) => {',
+    '  const sent = send(message, ...args);',
+    '  if (message?.kind === "listening") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6500);',
+    '  return sent;',
+    '};',
+    'process.argv.push("--mock");',
+    'process.exitCode = await (await import(' + JSON.stringify(cli) + ')).main();',
+  ].join("\n"));
+  const home = join(root, "data"), desktopRoot = join(root, "client");
+  await mkdir(home); await mkdir(desktopRoot);
+  const workspace = join(root, "workspace");
+  await mkdir(workspace);
+  await writeFile(join(home, "host.json"), JSON.stringify({ schemaVersion: 1, dataRoot: home,
+    listen: { address: "127.0.0.1", port: 0 }, allowedOrigins: [], workspaces: [{ id: "main", name: "Fixture", path: workspace }] }));
+  const failures = [];
+  let observed = false;
+  const service = new DesktopService({ home, desktopRoot, entry, version: "test",
+    onEvent() {}, onConnected: async () => { await service.call("host.observe", {}); observed = true; },
+    onDisconnected() {}, onFailure: message => failures.push(message) });
+  try {
+    await service.start();
+    assert.equal(observed, true);
+    assert.equal(service.hello?.state, "ready");
+    assert.deepEqual(failures, []);
+    assert.equal(await readFile(marker, "utf8"), "xx");
+  } finally {
+    await service.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("desktop leaves retries paused after three failures and restores the same window on manual reconnect", { timeout: 130000 }, async () => {
+  const { requestHostAdmin } = await import("../../packages/host/agent-host/dist/admin.js");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "desktop-reconnect-")));
+  const home = join(root, "data"), desktopRoot = join(root, "client"), workspace = join(root, "workspace");
+  await Promise.all([home, desktopRoot, workspace].map(path => mkdir(path)));
+  await writeFile(join(home, "host.json"), JSON.stringify({ schemaVersion: 1, dataRoot: home,
+    listen: { address: "127.0.0.1", port: 0 }, allowedOrigins: [], workspaces: [{ id: "main", name: "Fixture", path: workspace }] }));
+  const entry = join(root, "retry.mjs"), marker = join(root, "launches");
+  const cli = pathToFileURL(resolve("apps/cli/dist/cli.js")).href;
+  await writeFile(entry, [
+    'import { appendFileSync, existsSync, statSync } from "node:fs";',
+    'const marker = ' + JSON.stringify(marker) + ';',
+    'appendFileSync(marker, "x");',
+    'const attempt = statSync(marker).size;',
+    'if (attempt > 1 && attempt < 5) process.exit(1);',
+    'if (attempt === 5) await new Promise(() => {',
+    '  process.once("message", () => {',
+    '    process.send({ kind: "failed", failure: { message: "startup failed" } });',
+    '    setInterval(() => { if (existsSync(marker + ".exit")) process.exit(0); }, 50);',
+    '  });',
+    '});',
+    'process.argv.push("--mock");',
+    'process.exitCode = await (await import(' + JSON.stringify(cli) + ')).main();',
+  ].join("\n"));
+  const notices = [], failures = [], epochs = [];
+  const service = new DesktopService({ home, desktopRoot, entry, version: "test",
+    onEvent() {}, onDisconnected() {}, onFailure: message => failures.push(message),
+    onLocalServiceNotice: value => notices.push(value),
+    onConnected: async hello => { await service.call("host.observe", {}); epochs.push(hello.epoch); } });
+  try {
+    await service.start();
+    await requestHostAdmin(home, "stop");
+    for (let i = 0; i < 400 && !failures.length && notices.at(-1) !== "unavailable"; i++) await sleep(50);
+    assert.deepEqual(failures, []);
+    assert.deepEqual(notices, ["reconnecting", "unavailable"]);
+    assert.equal(service.localServiceNotice, "unavailable");
+    assert.equal(await readFile(marker, "utf8"), "xxxx");
+    service.retryLocalService();
+    service.retryLocalService();
+    assert.equal(service.localServiceNotice, "reconnecting");
+    for (let i = 0; i < 700 && service.localServiceNotice !== "waiting-for-exit"; i++) await sleep(50);
+    assert.equal(service.localServiceNotice, "waiting-for-exit");
+    service.retryLocalService();
+    assert.equal(service.localServiceNotice, "waiting-for-exit");
+    assert.equal(await readFile(marker, "utf8"), "xxxxx");
+    await writeFile(marker + ".exit", "");
+    for (let i = 0; i < 200 && service.localServiceNotice !== "unavailable"; i++) await sleep(50);
+    assert.equal(service.localServiceNotice, "unavailable");
+    service.retryLocalService();
+    for (let i = 0; i < 800 && service.localServiceNotice; i++) await sleep(50);
+    assert.equal(service.hello?.state, "ready");
+    assert.equal(epochs.length, 2);
+    assert.notEqual(epochs[0], epochs[1]);
+    assert.deepEqual(notices, ["reconnecting", "unavailable", "reconnecting", "waiting-for-exit", "unavailable", "reconnecting", null]);
+    service.retryLocalService();
+    assert.equal(await readFile(marker, "utf8"), "xxxxxx");
+    assert.deepEqual(failures, []);
+  } finally {
+    await writeFile(marker + ".exit", "");
+    await service.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+  assert.equal(notices.length, 7);
+});
+
+test("desktop startup reports one terminal failure after exhausting the local retries", { timeout: 30000 }, async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "desktop-exit-")));
+  const entry = join(home, "exit.mjs");
+  await writeFile(entry, 'process.once("message", () => process.exit(1));');
+  const failures = [];
+  const service = new DesktopService({ home, desktopRoot: home, entry, version: "test",
+    onEvent() {}, onConnected: async () => {}, onDisconnected() {}, onFailure: message => failures.push(message) });
+  try {
+    await assert.rejects(service.start(), /就绪前退出/);
+    assert.deepEqual(failures, ["服务在就绪前退出"]);
+    assert.equal(service.hello, undefined);
+  } finally {
+    await service.stop();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("desktop startup reports a failed child that stays alive without launching a second writer", { timeout: 40000 }, async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "desktop-failed-")));
+  const entry = join(home, "stuck.mjs");
+  const marker = join(home, "exit");
+  const launches = join(home, "launches");
+  await writeFile(entry, [
+    'import { appendFileSync, existsSync } from "node:fs";',
+    'appendFileSync(' + JSON.stringify(launches) + ', "x");',
+    'process.once("message", () => {',
+    '  process.send({ kind: "failed", failure: { message: "startup failed" } });',
+    '  setInterval(() => { if (existsSync(' + JSON.stringify(marker) + ')) process.exit(0); }, 50);',
+    '});',
+  ].join("\n"));
+  const failures = [];
+  const service = new DesktopService({ home, desktopRoot: home, entry, version: "test",
+    onEvent() {}, onConnected: async () => {}, onDisconnected() {}, onFailure: message => failures.push(message) });
+  const startup = service.start().then(() => "ready", error => error.message);
+  const cancel = new AbortController();
+  try {
+    const result = await Promise.race([startup, sleep(25000, "timed out", { signal: cancel.signal })]);
+    assert.match(result, /未退出/);
+    assert.deepEqual(failures, [result]);
+    assert.equal(await readFile(launches, "utf8"), "x");
+  } finally {
+    cancel.abort();
+    await writeFile(marker, "exit");
+    await service.stop();
+    await rm(home, { recursive: true, force: true });
+  }
 });
 
 test("a stalled child and shell have one quit origin and independent 15 and 35 second deadlines", { timeout: 65000 }, async t => {

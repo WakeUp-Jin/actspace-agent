@@ -20,6 +20,11 @@ function envelope(seq: number, type: string, data: SessionEventEnvelopeV1["data"
 }
 
 describe("chat projection identity", () => {
+  it("preserves a PowerShell command and its interpreter in approval rows", () => {
+    const args = { command: "Write-Output $env:ACTSPACE_SCRATCH", intent: "check scratch" };
+    expect(toolPreview("pwsh", undefined, {}, { args }, undefined, "s", "r", "running"))
+      .toMatchObject({ kind: "bash", title: "PowerShell", command: args.command, intent: args.intent });
+  });
   it("只为缺少标题的记录显示占位文案，不修改原始快照", () => {
     const saved = snapshot([]);
     expect(projectChatSession(saved, [], "/w").meta.title).toBe("新会话");

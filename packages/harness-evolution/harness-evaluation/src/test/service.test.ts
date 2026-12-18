@@ -1,6 +1,7 @@
+import "./node-commands.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -28,8 +29,8 @@ async function fixture(mode = "passed", timeoutMs?: number) {
   const root = await mkdtemp(join(tmpdir(), "evaluation-")); roots.push(root);
   const bin = join(root, "bin"); await mkdir(bin);
   await writeEvolutionSettings(root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, trialsPerTask: 1 } });
-  await writeFile(join(bin, "docker"), '#!/bin/sh\necho 29.3.1\n');
-  const harbor = `#!${process.execPath}
+  await writeFile(join(bin, "docker.cjs"), 'console.log("29.3.1");');
+  const harbor = `
 const fs = require('node:fs'); const path = require('node:path');
 if (process.argv.includes('--version')) { console.log('harbor 0.20.0'); process.exit(0); }
 const config = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('-c') + 1], 'utf8'));
@@ -92,10 +93,9 @@ fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({finished_at:'don
 `;
   // 应用自己装的 Harbor；mode 为 no-harbor 时模拟没装。
   if (mode !== "no-harbor") await installFakeHarbor(root, { harbor });
-  await chmod(join(bin, "docker"), 0o755);
   const adapter = join(root, "actspace_agent.py"); await writeFile(adapter, "# fixture\n");
   const calls = join(root, "calls.jsonl");
-  const env: NodeJS.ProcessEnv = { HOME: root, PATH: bin, FIXTURE_MODE: mode, FIXTURE_CALLS: calls };
+  const env: NodeJS.ProcessEnv = { HOME: root, PATH: bin, FIXTURE_BIN: bin, FIXTURE_MODE: mode, FIXTURE_CALLS: calls };
   const resources = { archiveRoot: root, adapter };
   const credentials = memoryCredentials();
   const service = createHarnessEvaluation({ dataRoot: root, env, resources, modelConnection: { resolveDefaultModel: async () => model }, timeoutMs, credentials: () => credentials.port });
@@ -111,7 +111,7 @@ async function expectNoSecrets(root: string, markers: string[]) {
   }
 }
 
-const python = spawnSync("python3", ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" });
+const python = spawnSync(process.platform === "win32" ? "python" : "python3", ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" });
 function checkAdapter(env: NodeJS.ProcessEnv) {
   env.FIXTURE_PYTHON = python.stdout.trim();
   env.FIXTURE_ADAPTER = fileURLToPath(new URL("./adapter-probe.py", import.meta.url));
@@ -130,7 +130,8 @@ describe("Harbor 评估", () => {
     const last = jobs.at(-1);
     if (invalid !== "relocation") {
       const files = await readdir(join(last.jobs_dir, last.job_name));
-      expect(files).toContain("interrupted");
+      // Windows terminates the child directly, without a catchable SIGINT.
+      if (process.platform !== "win32") expect(files).toContain("interrupted");
       expect(files).not.toContain("next-trial");
     }
     expect(await readdir(last.jobs_dir)).not.toContain("attempt-1-trials.json");
@@ -271,7 +272,7 @@ describe("Harbor 评估", () => {
     expect(await f.service.evaluate({ ...request, agentId: "agt_test" })).toMatchObject({ status: "passed" });
     expect((await f.calls())[0].datasets).toEqual([{ name: "terminal-bench-sample", version: "2.0" }, { path: own }]);
   });
-  it.each(["root", "agents", "owner", "question", "external", "manifest"] as const)("拒绝题集目录链接或配置链接 %s，不把混合目录交给 Harbor", async kind => {
+  it.for(["root", "agents", "owner", "question", "external", "manifest"] as const)("拒绝题集目录链接或配置链接 %s，不把混合目录交给 Harbor", async (kind, context) => {
     const f = await fixture();
     const tasks = join(f.root, "harness/evolution/tasks");
     const agents = join(tasks, "agents");
@@ -285,8 +286,13 @@ describe("Harbor 评估", () => {
       external: join(external, "other"), manifest: join(own, "question/task.toml"),
     }[kind];
     await mkdir(dirname(alias), { recursive: true });
-    if (kind === "manifest") await symlink(join(target, "task.toml"), alias, "file");
-    else await symlink(target, alias, "junction");
+    if (kind === "manifest") {
+      try { await symlink(join(target, "task.toml"), alias, "file"); }
+      catch (error) {
+        if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") context.skip("Windows did not allow creation of a file symlink");
+        throw error;
+      }
+    } else await symlink(target, alias, "junction");
     if (kind === "question") {
       await mkdir(join(own, "valid"));
       await writeFile(join(own, "valid/task.toml"), "");
@@ -389,7 +395,7 @@ describe("Harbor 评估", () => {
     expect(await f.service.checkEnvironment()).toMatchObject({ harbor: { state: "unavailable" }, local: { ok: true } });
     expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment", message: "没有安装 Harbor" });
     f.env.ACTSPACE_UV_PATH = join(f.root, "uv");
-    await writeFile(join(f.root, "uv"), "#!/bin/sh\n");
+    await writeFile(join(f.root, "uv"), "process.exit(0)");
     expect(await f.service.checkEnvironment()).toMatchObject({ harbor: { state: "missing" } });
     expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", reason: "environment" });
     expect(await f.service.evaluate({ ...request, hostPlugins: ["host-plugin"] })).toMatchObject({ status: "unsupported" });
@@ -412,7 +418,7 @@ describe("Harbor 评估", () => {
     const f = await fixture();
     const evaluation = { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" as const };
     await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation });
-    await writeFile(join(f.root, "bin/docker"), '#!/bin/sh\necho invoked > "$HOME/docker-called"\nexit 1\n');
+    await writeFile(join(f.root, "bin/docker.cjs"), 'require("node:fs").writeFileSync(require("node:path").join(process.env.HOME, "docker-called"), "invoked"); process.exit(1);');
     await mkdir(join(f.root, "linux-x64"));
     await writeFile(join(f.root, "linux-x64/actspace-agent.tar.gz"), "fixture");
     f.env.https_proxy = "http://127.0.0.1:7897";
@@ -444,8 +450,7 @@ describe("Harbor 评估", () => {
   it("Harbor 正在安装时不评估", async () => {
     const f = await fixture("no-harbor");
     await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
-    await writeFile(join(f.root, "uv"), "#!/bin/sh\nexec /bin/sleep 30\n");
-    await chmod(join(f.root, "uv"), 0o755);
+    await writeFile(join(f.root, "uv"), "setTimeout(() => {}, 30000);");
     f.env.ACTSPACE_UV_PATH = join(f.root, "uv");
     const lifetime = new AbortController();
     const service = createHarnessEvaluation({ dataRoot: f.root, env: f.env, resources: f.resources, modelConnection: { resolveDefaultModel: async () => model }, credentials: () => f.port, lifetime: lifetime.signal });
@@ -556,7 +561,9 @@ it("选择不兼容立即停止回放，保留主评估结论并跳过后续会�
   ] } });
   const jobs = await f.calls();
   expect(jobs.map(job => job.job_name)).toEqual(["attempt-1", "run"]);
-  expect(await readdir(join(jobs[1].jobs_dir, "run"))).toContain("interrupted");
+  const files = await readdir(join(jobs[1].jobs_dir, "run"));
+  if (process.platform !== "win32") expect(files).toContain("interrupted");
+  expect(files).not.toContain("next-trial");
   expect(f.lookup).toHaveBeenCalledOnce();
   expect(JSON.parse(await readFile(join(dirname(jobs[1].jobs_dir), "report.json"), "utf8"))).toEqual(result.replay);
 }, 10000);
@@ -572,7 +579,7 @@ it("云端或没有 Docker 明确跳过回放，不上传工作区", async () =>
   await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
   expect(await f.service.evaluate({ ...request, replay: ["s"] })).toMatchObject({ replay: { status: "skipped", reason: expect.stringContaining("云端") } });
   await writeEvolutionSettings(f.root, DEFAULT_HARNESS_EVOLUTION_SETTINGS);
-  await writeFile(join(f.root, "bin/docker"), "#!/bin/sh\nexit 1\n");
+  await writeFile(join(f.root, "bin/docker.cjs"), "process.exit(1);");
   expect(await f.service.evaluate({ ...request, replay: ["s"] })).toMatchObject({ replay: { status: "skipped", reason: expect.stringContaining("Docker") } });
   expect(f.lookup).not.toHaveBeenCalled();
 });

@@ -5,7 +5,8 @@ type WorkspaceRegistry = HostResult<"workspaces.list">;
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, basename, resolve } from "node:path";
-import { homePath, type SessionListItem } from "@actspace/shared";
+import { setTimeout as delay } from "node:timers/promises";
+import { homePath, replaceFileWithRetry, type SessionListItem } from "@actspace/shared";
 
 /** 首次启动兜底工作区的名字。登记后就是普通工作区：可以移除，移除后不再重建。 */
 const DEFAULT_WORKSPACE_LABEL = "默认工作区";
@@ -332,7 +333,7 @@ async function writeWorkspaceRegistry(dataRoot: string, registry: WorkspaceRegis
   const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await writeFile(tmp, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
-    await rename(tmp, filePath);
+    await replaceFileWithRetry(process.platform, delay, () => rename(tmp, filePath));
   } finally {
     await unlink(tmp).catch(() => undefined);
   }

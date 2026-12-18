@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, copyFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
 test("cutover distinguishes workspace plugins from package-local paths in the same file", async () => {
-  const root = await mkdtemp(join(tmpdir(), "actspace-cutover-"));
+  const root = await mkdtemp(join(tmpdir(), "actspace 检查 #-"));
   try {
     await mkdir(join(root, "scripts"));
     const script = join(root, "scripts/check-package-cutover.mjs");
@@ -20,6 +20,29 @@ test("cutover distinguishes workspace plugins from package-local paths in the sa
       assert.ok(result.stdout.includes(`genericPlugins: ${legacy ? 1 : 0}`));
       if (legacy) assert.match(result.stdout, /scripts\/scale-test-coverage\.json/);
     }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("legacy check scans paths containing spaces and honours only the named exception", async () => {
+  const root = await mkdtemp(join(tmpdir(), "actspace 旧接口 #-"));
+  try {
+    const script = join(root, "scripts/check-v2-legacy-removal.mjs");
+    await mkdir(join(root, "scripts"));
+    await copyFile("scripts/check-v2-legacy-removal.mjs", script);
+    for (const entry of ["apps/cli/src/cli.ts", "apps/desktop/src/main/index.ts", "apps/desktop/src/preload/index.ts"]) {
+      await mkdir(dirname(join(root, entry)), { recursive: true });
+      await writeFile(join(root, entry), "");
+    }
+    const profiles = join(root, "packages/core/runtime/src/profiles");
+    await mkdir(profiles, { recursive: true });
+    const check = () => spawnSync(process.execPath, [script, "--strict"], { encoding: "utf8" });
+    await writeFile(join(profiles, "composition.ts"), '"session.jsonl"');
+    const allowed = check();
+    assert.equal(allowed.status, 0, allowed.stderr);
+    await writeFile(join(profiles, "other.ts"), '"session.jsonl"');
+    const forbidden = check();
+    assert.equal(forbidden.status, 1, forbidden.stderr);
+    assert.ok(forbidden.stderr.includes("packages/core/runtime/src/profiles/other.ts: session.jsonl"));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

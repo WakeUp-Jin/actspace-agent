@@ -14,6 +14,13 @@ export type ContextSource = {
   readonly get: (context: Context, contribute: (content: Partial<Context["content"]>) => void) => void | Promise<void>;
 };
 
+/** Only a caller-sanitized selection label is public. Never include the source's I/O error in it. */
+export class UnavailableContextSelectionError extends Error {
+  constructor(label: string, options?: ErrorOptions) {
+    super(`所选 ${label}已不可用。请移除后重新发送。`, options);
+  }
+}
+
 /** One registry per Agent scope; callbacks receive only detached read-only views. */
 export class ContextSourceRegistry {
   constructor(private readonly requiredIds: readonly string[] = []) {}
@@ -74,7 +81,10 @@ export class ContextSourceRegistry {
         toolsProvided ||= sourceTools;
         diagnostics.push({ contributorId: source.id, ownerPluginId: source.owner, order: source.order });
       } catch (error) {
-        if (source.criticality === "required") throw new Error(`Required context source ${source.id} failed.`, { cause: error });
+        if (source.criticality === "required") {
+          if (error instanceof UnavailableContextSelectionError) throw error;
+          throw new Error(`Required context source ${source.id} failed.`, { cause: error });
+        }
         diagnostics.push({ contributorId: source.id, ownerPluginId: source.owner, skipped: true, reason: "resolve-failed" });
       } finally { open = false; }
     }

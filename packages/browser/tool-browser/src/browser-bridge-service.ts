@@ -5,8 +5,9 @@
  * 安装 `abb`、注册 native host、暴露 doctor/capabilities 状态。
  */
 import { constants } from "node:fs";
-import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { replaceExecutable } from "./replace-executable.js";
+import { chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -47,7 +48,9 @@ interface DoctorJson {
 }
 
 type ConnectionConfig = { schemaVersion: 1; enabled: boolean; selectedInstanceId?: string; sourceRoot?: string; selectionRequested?: boolean };
-type InstanceRecord = BrowserBridgeInstance & { socketPath: string; protocolVersion: string };
+type InstanceRecord = BrowserBridgeInstance & { socketPath: string; protocolVersion: string; selectionHash?: string };
+const WINDOWS_PIPE = "\\\\.\\pipe\\actspace-abb-";
+const INSTANCE_FILE = /^s-[0-9a-f]{16}\.sock\.json$/;
 const INSTANCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXTENSION_ID = "eneeikpgpieikinaimmgmdiafbgbanei";
 
@@ -128,7 +131,7 @@ export class BrowserBridgeService {
   }
 
   get binPath(): string {
-    return join(this.pluginRoot, "bin", "abb");
+    return join(this.pluginRoot, "bin", process.platform === "win32" ? "abb.exe" : "abb");
   }
 
   get skillDir(): string {
@@ -144,11 +147,9 @@ export class BrowserBridgeService {
   }
 
   get socketPath(): string {
-    if (process.env.ABB_SOCKET) return process.env.ABB_SOCKET;
     if (this.selectedSocketPath) return this.selectedSocketPath;
-    const supportDir = process.env.ABB_SUPPORT_DIR
-      ?? join(homedir(), "Library", "Application Support", "AgentBrowserBridge");
-    return join(supportDir, "agent-browser-bridge.sock");
+    if (process.env.ABB_SOCKET) return process.env.ABB_SOCKET;
+    return this.endpoint("agent-browser-bridge.sock");
   }
 
   private get configPath(): string { return join(this.pluginRoot, "connection.json"); }
@@ -194,18 +195,23 @@ export class BrowserBridgeService {
   }
 
   async connect(): Promise<BrowserBridgeInstallResult> {
+    const config = await this.connectionConfig();
     const installed = await this.isInstalled();
-    const extension = await stat(join(this.extensionDir, "manifest.json")).then(() => true, () => false);
-    if (!installed || !extension) {
+    const extensionDir = config.sourceRoot ? join(resolvePluginDir(config.sourceRoot), "apps", "chrome-extension") : this.extensionDir;
+    const extension = await stat(join(extensionDir, "manifest.json")).then(() => true, () => false);
+    if (config.sourceRoot && !extension) return { ok: false, error: "找不到已选的 Chrome 扩展，请重新选择源码目录或切换到随包扩展。" };
+    // Earlier Windows helpers could write a manifest but had no Windows transport.
+    const upgrade = installed && extension && process.platform === "win32" && this.bundledRoot && !config.sourceRoot &&
+      !(await this.runAbb(["native-instances", "--json"])).ok;
+    if (!installed || !extension || upgrade) {
       const prepared = await this.installBundled();
       if (!prepared.ok) return prepared;
     } else {
       const registered = await this.installNativeHost();
       if (!registered.ok) return { ok: false, error: registered.error };
     }
-    const config = await this.connectionConfig();
     await this.saveConfig({ ...config, enabled: true });
-    return { ok: true, abbPath: this.binPath, extensionDir: this.extensionDir };
+    return { ok: true, abbPath: this.binPath, extensionDir };
   }
 
   /**
@@ -271,22 +277,46 @@ export class BrowserBridgeService {
   }
 
   private supportDir(): string {
-    return process.env.ABB_SUPPORT_DIR ?? join(homedir(), "Library", "Application Support", "AgentBrowserBridge");
+    if (process.env.ABB_SUPPORT_DIR) return process.env.ABB_SUPPORT_DIR;
+    if (process.platform === "win32") return join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "AgentBrowserBridge");
+    return join(homedir(), "Library", "Application Support", "AgentBrowserBridge");
+  }
+
+  private endpoint(hostId: string): string {
+    return process.platform === "win32" ? WINDOWS_PIPE + hostId : join(this.supportDir(), hostId);
   }
 
   private async discoverInstances(): Promise<InstanceRecord[]> {
     const folder = join(this.supportDir(), "instances");
-    const names = await readdir(folder).catch(() => []);
-    const candidates: InstanceRecord[] = [];
-    for (const name of names.filter((value) => /^s-[0-9a-f]{16}\.sock\.json$/.test(value)).slice(0, 20)) {
+    const names = (await readdir(folder).catch(() => [])).filter(name => INSTANCE_FILE.test(name));
+    if (!names.length) return [];
+    // Node cannot check a Windows SID or access list. Only abb may authenticate the record and pipe.
+    const verified = new Map<string, Record<string, unknown>>();
+    if (process.platform === "win32") {
+      const result = await this.runAbb(["native-instances", "--json"]);
+      if (!result.ok) return [];
       try {
-        const record = JSON.parse(await readOwnedFile(join(folder, name))) as Record<string, unknown>;
-        const socketPath = join(this.supportDir(), name.slice(0, -5));
-        if (record.hostId !== basename(socketPath) || record.socketPath !== socketPath ||
+        const list: unknown = JSON.parse(result.stdout);
+        if (!Array.isArray(list)) return [];
+        for (const item of list) {
+          if (typeof item?.hostId === "string") verified.set(item.hostId, item);
+        }
+      } catch { return []; }
+    }
+    const candidates: InstanceRecord[] = [];
+    const eligible = process.platform === "win32" ? names.filter(name => verified.has(name.slice(0, -5))) : names;
+    for (const name of eligible.slice(0, 20)) {
+      try {
+        const hostId = name.slice(0, -5);
+        const record = process.platform === "win32" ? verified.get(hostId) : JSON.parse(await readOwnedFile(join(folder, name))) as Record<string, unknown>;
+        const socketPath = this.endpoint(hostId);
+        if (!record || record.hostId !== hostId || record.socketPath !== socketPath ||
           typeof record.extensionInstanceId !== "string" || !INSTANCE_ID.test(record.extensionInstanceId) ||
           record.protocolVersion !== "0.2.0" || typeof record.hostVersion !== "string" || typeof record.extensionVersion !== "string") continue;
-        const socket = await stat(socketPath);
-        if (!socket.isSocket() || socket.uid !== process.getuid?.() || socket.mode & 0o077) continue;
+        if (process.platform !== "win32") {
+          const socket = await stat(socketPath);
+          if (!socket.isSocket() || socket.uid !== process.getuid?.() || socket.mode & 0o077) continue;
+        }
         const info = await this.run(this.binPath, ["info", "--json", "--socket", socketPath], undefined, 2_000);
         if (!info.ok) continue;
         const response = JSON.parse(info.stdout) as Record<string, unknown>;
@@ -296,7 +326,8 @@ export class BrowserBridgeService {
           running.hostId !== record.hostId || running.hostVersion !== record.hostVersion) continue;
         candidates.push({ instanceId: record.extensionInstanceId, hostId: record.hostId,
           hostVersion: record.hostVersion, extensionVersion: record.extensionVersion,
-          protocolVersion: record.protocolVersion, socketPath });
+          protocolVersion: record.protocolVersion, socketPath,
+          selectionHash: typeof record.selectionHash === "string" ? record.selectionHash : undefined });
       } catch { /* Stale or untrusted records are never selectable. */ }
     }
     return candidates;
@@ -310,6 +341,14 @@ export class BrowserBridgeService {
       if (!challenge || Date.now() - challenge.mtimeMs > 5 * 60_000) this.selectionNonce = undefined;
     }
     if (!this.selectionNonce) {
+      if (process.platform === "win32") {
+        const result = await this.runAbb(["native-instances", "--json", "--request-selection"]);
+        if (!result.ok) throw new Error(commandFailureDetail(result));
+        const { nonce } = JSON.parse(result.stdout) as { nonce?: unknown };
+        if (typeof nonce !== "string" || nonce.length < 24) throw new Error("无法确认 Chrome 实例选择请求。");
+        this.selectionNonce = nonce;
+        return undefined;
+      }
       this.selectionNonce = randomUUID();
       await mkdir(folder, { recursive: true, mode: 0o700 });
       await writeFile(challengePath, JSON.stringify({ nonce: this.selectionNonce }), { mode: 0o600 });
@@ -317,6 +356,10 @@ export class BrowserBridgeService {
     }
     const matches: InstanceRecord[] = [];
     for (const candidate of candidates) {
+      if (process.platform === "win32") {
+        if (candidate.selectionHash === createHash("sha256").update(this.selectionNonce).digest("hex")) matches.push(candidate);
+        continue;
+      }
       try {
         const selected = JSON.parse(await readOwnedFile(join(folder, `selection-${candidate.hostId}.json`), 5 * 60_000)) as Record<string, unknown>;
         if (selected.nonce === this.selectionNonce && selected.instanceId === candidate.instanceId && selected.hostId === candidate.hostId) matches.push(candidate);
@@ -495,15 +538,23 @@ export class BrowserBridgeService {
     }
 
     this.log("browser-bridge build started", { pluginDir });
-    const build = await this.run("bash", [buildScript], pluginDir, BROWSER_BRIDGE_BUILD_TIMEOUT_MS, (line) => {
-      this.log("[plugin:browser-bridge] build", { line });
-    });
-    if (!build.ok) {
-      return { ok: false, error: `编译失败：${build.error ?? (build.stderr || "未知错误")}` };
+    const line = (line: string) => this.log("[plugin:browser-bridge] build", { line });
+    const windows = process.platform === "win32";
+    await mkdir(this.pluginRoot, { recursive: true });
+    const staging = windows ? await mkdtemp(join(this.pluginRoot, "build-")) : undefined;
+    try {
+      const binary = staging ? join(staging, "abb.exe") : sourceBinary;
+      const build = windows
+        ? await this.run("go", ["build", "-o", binary, "."], join(pluginDir, "apps", "cli"), BROWSER_BRIDGE_BUILD_TIMEOUT_MS, line)
+        : await this.run("bash", [buildScript], pluginDir, BROWSER_BRIDGE_BUILD_TIMEOUT_MS, line);
+      if (!build.ok) {
+        return { ok: false, error: `编译失败：${build.error ?? (build.stderr || "未知错误")}` };
+      }
+      const installed = await this.installFromFile(binary);
+      if (!installed.ok) return installed;
+    } finally {
+      if (staging) await rm(staging, { recursive: true, force: true, maxRetries: 5 });
     }
-
-    const installed = await this.installFromFile(sourceBinary);
-    if (!installed.ok) return installed;
     const selected = await this.setSourceExtension(repoRoot);
     if (!selected.ok) return { ok: false, error: selected.error };
     const registered = await this.installNativeHost();
@@ -565,7 +616,7 @@ export class BrowserBridgeService {
           await rename(backup, this.extensionDir);
         } else if (!hadExtension) await rm(this.extensionDir, { recursive: true, force: true });
         if (hadBinary && await stat(binaryBackup).then(() => true, () => false)) {
-          await rename(binaryBackup, this.binPath);
+          await replaceExecutable(binaryBackup, this.binPath);
           await chmod(this.binPath, 0o755);
           await this.installNativeHost();
         } else if (!hadBinary) await rm(this.binPath, { force: true });
@@ -587,7 +638,7 @@ export class BrowserBridgeService {
     await Promise.allSettled([
       ...extensionEntries.filter((name) => /^extension\.backup-[0-9a-f-]{36}$/.test(name))
         .map((name) => rm(join(this.pluginRoot, name), { recursive: true, force: true })),
-      ...binaryEntries.filter((name) => /^abb\.backup-[0-9a-f-]{36}$/.test(name))
+      ...binaryEntries.filter((name) => /^abb(?:\.exe)?\.backup-[0-9a-f-]{36}$/.test(name))
         .map((name) => rm(join(dirname(this.binPath), name), { force: true })),
     ]);
   }
@@ -602,7 +653,7 @@ export class BrowserBridgeService {
   }
 
   async installFromFile(sourcePath: string): Promise<BrowserBridgeInstallResult> {
-    const tmpPath = `${this.binPath}.tmp-${process.pid}-${randomUUID()}`;
+    const tmpPath = `${this.binPath}.tmp-${process.pid}-${randomUUID()}${process.platform === "win32" ? ".exe" : ""}`;
     try {
       await mkdir(dirname(this.binPath), { recursive: true });
       await copyFile(sourcePath, tmpPath);
@@ -618,7 +669,7 @@ export class BrowserBridgeService {
         this.lastError = error;
         return { ok: false, error };
       }
-      await rename(tmpPath, this.binPath);
+      await replaceExecutable(tmpPath, this.binPath);
       await this.writeManagedSkill();
       this.lastError = undefined;
       this.invalidateStatusState();
@@ -637,7 +688,9 @@ export class BrowserBridgeService {
     if (!(await this.isInstalled())) {
       return { ok: false, error: "browser-bridge 尚未安装，请先编译并安装 abb。" };
     }
-    const manifestPath = process.env.ABB_CHROME_MANIFEST_PATH ?? join(homedir(), "Library", "Application Support", "Google", "Chrome", "NativeMessagingHosts", "com.agent_browser_bridge.host.json");
+    const manifestPath = process.env.ABB_CHROME_MANIFEST_PATH || (process.platform === "win32"
+      ? join(this.supportDir(), "NativeMessagingHosts", "com.agent_browser_bridge.host.json")
+      : join(homedir(), "Library", "Application Support", "Google", "Chrome", "NativeMessagingHosts", "com.agent_browser_bridge.host.json"));
     try {
       const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
       const origins = manifest.allowed_origins;
@@ -662,7 +715,7 @@ export class BrowserBridgeService {
   private async isInstalled(): Promise<boolean> {
     try {
       const binary = await stat(this.binPath);
-      return binary.isFile() && (binary.mode & 0o111) !== 0;
+      return binary.isFile() && (process.platform === "win32" || (binary.mode & 0o111) !== 0);
     } catch {
       return false;
     }
@@ -796,6 +849,7 @@ function runCommand(
     try {
       child = spawn(command, args, {
         cwd,
+        windowsHide: true,
         env: toolChildEnv(process.env),
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -821,8 +875,7 @@ function runCommand(
 
     let stdout = "";
     let stderr = "";
-    const collect = (kind: "stdout" | "stderr", chunk: Buffer) => {
-      const text = chunk.toString("utf8");
+    const collect = (kind: "stdout" | "stderr", text: string) => {
       if (kind === "stdout") stdout += text;
       else stderr += text;
       if (onLine) {
@@ -832,8 +885,13 @@ function runCommand(
       }
     };
 
-    child.stdout?.on("data", (chunk: Buffer) => collect("stdout", chunk));
-    child.stderr?.on("data", (chunk: Buffer) => collect("stderr", chunk));
+    child.stdout?.setEncoding("utf8").on("data", (text: string) => collect("stdout", text));
+    child.stderr?.setEncoding("utf8").on("data", (text: string) => collect("stderr", text));
+    const pipeFailed = (error: Error) => {
+      finish({ ok: false, stdout: "", stderr: "", error: error.message });
+    };
+    child.stdout?.on("error", pipeFailed);
+    child.stderr?.on("error", pipeFailed);
 
     timer = setTimeout(() => {
       try {

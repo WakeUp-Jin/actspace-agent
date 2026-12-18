@@ -21,15 +21,16 @@ import type { ReviewStripSummary } from "./ReviewStrip";
 // 09 T30：Composer 对外的类型。Composer.tsx 原样 re-export，调用方和测试仍从 "components/Composer" 导入。
 
 export type ComposerSendOptions = {
-  model: ModelSelectionId;
   mode: ComposerMode;
   selectedSkills: string[];
-  thinkingEnabled: boolean;
-  reasoningEffort?: ModelReasoningEffort;
   attachments?: ComposerAttachment[];
   fileReferences?: FileReference[];
   responseAnnotations?: ResponseAnnotationReference[];
-};
+} & (
+  | { model: ModelSelectionId; thinkingEnabled: boolean; reasoningEffort?: ModelReasoningEffort }
+  // 外部引擎和服务器 Agent 由名册或对端选模型，输入框不提供本机模型选项。
+  | { model?: never; thinkingEnabled?: never; reasoningEffort?: never }
+);
 
 export type ComposerWorkspaceOption = {
   value: string;

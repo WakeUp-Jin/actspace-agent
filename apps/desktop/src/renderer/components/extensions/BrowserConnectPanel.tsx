@@ -3,6 +3,7 @@ import { ChevronDown, Copy, ExternalLink, FolderOpen, LoaderCircle } from "lucid
 import type { BrowserBridgeStatus } from "@actspace/shared";
 import { Button } from "../ui/Button";
 import { browserBridgeApi } from "../../api/browser-bridge";
+import { revealFileLabel } from "../../../file-manager";
 
 export function BrowserConnectPanel({ status, refresh }: { status: BrowserBridgeStatus | null; refresh: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
@@ -55,7 +56,7 @@ export function BrowserConnectPanel({ status, refresh }: { status: BrowserBridge
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => void action(() => browserBridgeApi.openExtensions())}><ExternalLink size={14} className="mr-1.5" />打开扩展页</Button>
           <Button variant="secondary" disabled={busy} onClick={() => void action(async () => { await navigator.clipboard.writeText(status.extensionDir!); return { ok: true }; })}><Copy size={14} className="mr-1.5" />复制目录</Button>
-          <Button variant="secondary" disabled={busy} onClick={() => void action(() => browserBridgeApi.revealExtensionDirectory())}><FolderOpen size={14} className="mr-1.5" />在 Finder 中显示</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void action(() => browserBridgeApi.revealExtensionDirectory())}><FolderOpen size={14} className="mr-1.5" />{revealFileLabel(navigator.platform)}</Button>
         </div>
       </div>}
       {status?.enabled && <div className="flex flex-wrap gap-2">

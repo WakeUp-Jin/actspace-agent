@@ -38,12 +38,24 @@ export async function writeFloatWindowState(file: string, state: FloatWindowStat
   await writeFile(file, `${JSON.stringify(state)}\n`, "utf8");
 }
 
-/** 记住的位置还在某块屏幕上（标题栏至少露出一半）就用它，否则放主屏右上角。 */
-export function resolveFloatPosition(saved: Pick<FloatWindowState, "x" | "y"> | null, width: number, workAreas: readonly Rect[], primary: Rect): { x: number; y: number } {
-  if (saved) {
-    const visible = workAreas.some(area => saved.x + width / 2 >= area.x && saved.x + width / 2 <= area.x + area.width
-      && saved.y >= area.y && saved.y + FLOAT_HEIGHT_COLLAPSED / 2 <= area.y + area.height);
-    if (visible) return { x: saved.x, y: saved.y };
-  }
-  return { x: primary.x + primary.width - width - MARGIN, y: primary.y + MARGIN };
+/** 只在越界时留出边距，保留用户主动贴边摆放的位置。 */
+function fitAxis(value: number, start: number, available: number, length: number): number {
+  const space = Math.max(0, available - length);
+  const margin = Math.min(MARGIN, Math.floor(space / 2));
+  if (value < start) return start + margin;
+  if (value > start + space) return start + space - margin;
+  return value;
+}
+
+/** 按标题栏中心选择屏幕，恢复和展开时同时保证右侧按钮和下方读数可见。 */
+export function resolveFloatPosition(
+  saved: Pick<FloatWindowState, "x" | "y"> | null, width: number, workAreas: readonly Rect[], primary: Rect, height = FLOAT_HEIGHT_COLLAPSED,
+): { x: number; y: number } {
+  const display = saved && workAreas.find(area => saved.x + width / 2 >= area.x && saved.x + width / 2 <= area.x + area.width
+    && saved.y >= area.y && saved.y + FLOAT_HEIGHT_COLLAPSED / 2 <= area.y + area.height);
+  const area = display ?? primary;
+  return {
+    x: fitAxis(display && saved ? saved.x : primary.x + primary.width - width - MARGIN, area.x, area.width, width),
+    y: fitAxis(display && saved ? saved.y : primary.y + MARGIN, area.y, area.height, height),
+  };
 }

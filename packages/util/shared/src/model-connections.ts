@@ -116,11 +116,15 @@ export type ConnectionModelInput = {
 export type ConnectionCreateInput = ConnectionDraftInput & {
   multiplier?: number;
   resolvedAuth?: CustomConnectionResolvedAuth;
+  /** 同一个草稿刚完成探测时填写。持久化只需要结果和时间。 */
+  probe?: Pick<ConnectionProbeResult, "ok" | "checkedAt">;
   models: ConnectionModelInput[];
 };
 
 export type ConnectionUpdateInput = {
   connectionId: string;
+  /** 保存现有连接的探测结果时，使用发起探测前的设置版本。 */
+  probe?: Pick<ConnectionProbeResult, "ok" | "checkedAt" | "resolvedAuth">;
   label?: string;
   protocol?: ModelApi;
   baseUrl?: string;

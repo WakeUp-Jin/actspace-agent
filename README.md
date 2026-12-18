@@ -37,7 +37,7 @@ Actspace 是一个本地优先的 Agent 桌面应用，也是一套可观察、�
 - Desktop 通过 WSS 或 SSH 隧道连接自管 Host，统一展示本地/远端会话，支持远端审批、取消、附件上传与结果访问。
 - 持久 Session Journal、恢复、Fork、Compaction、Inbox、Todo 与一次性 Agent / Explore Subagent。
 - DeepSeek、Kimi、OpenRouter 模型配置，以及 provider 级代理和 usage 统计。
-- 文件读写、Grep / Glob、Bash、Web、图片分析和图片生成等工具能力。
+- 文件读写、Grep / Glob、命令执行（Windows 使用 PowerShell，macOS 和 Linux 使用 Bash）、Web、图片分析和图片生成等工具能力。
 - 工具参数校验、策略、审批、执行、结果与 Session-owned artifact。
 - 固定 Desktop renderer，通过 Runtime Projection 展示消息、工具、Context、Usage、Trajectory 和诊断数据。
 - Browser Bridge 保留为顶层 Host capability；真实 Chrome 链路仍属于独立发布验收门禁。操控浏览器与英语学习默认不加载，在 扩展 › 插件 中开启后重启生效。
@@ -45,6 +45,12 @@ Actspace 是一个本地优先的 Agent 桌面应用，也是一套可观察、�
 Team、Room、Kairos、Lab 和 fs-watch 不属于当前 v2 已交付能力。未来能力以 [`docs/roadmap.md`](docs/roadmap.md) 和对应 execution plan 为准。
 
 ## 开始使用
+
+拿到 Windows x64 便携 ZIP 后，先核对分发者提供的 SHA-256。完整解压到可写的新目录，运行 `ActSpace.exe`，在「设置」的「模型」中添加连接。更新前退出应用并备份主目录和桌面配置，默认分别为 `%USERPROFILE%\.actspace` 和 `%APPDATA%\ActSpace`，项目文件需要另行备份。新版本也解压到新目录，确认会话和设置正常后再处理旧目录。普通对话无需安装 Node.js 或 Git，工作树与提交等功能需要本机 Git。自进化插件试合需要 Git for Windows 2.38 或更高版本。
+
+如果看到「数据目录正在使用中」，请等原来的 ActSpace 完全退出后点「重试」。点「退出」只会关掉这次启动的窗口。
+
+从源码开发时请使用 Node.js 22 和仓库锁定的 pnpm。Windows 下的仓库检查与打包脚本使用 Git for Windows 提供的 Bash，可直接在 PowerShell 中执行以下命令。打包准备工作见[构建与发布](docs/CICD.md)。
 
 ```sh
 git clone https://github.com/WakeUp-Jin/actspace-agent.git
@@ -55,7 +61,9 @@ pnpm dev:log
 
 开发版要在「设置 → 自进化」里安装 Harbor，先跑一次 `pnpm evaluation:fetch-uv`，把钉版本的 uv 放到 `dist/evaluation/uv/`；发布包自带 uv，不用这一步。
 
-Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，由 Electron main 写入权限为 `0600` 的 `~/.actspace/secrets.json`。`pnpm dev` 默认用单独的 `~/.actspace-dev/`，第一次从正式主目录复制设置和密钥。Desktop 不读取仓库 `.env` 中的 provider key。
+结束开发时可直接关闭开发窗口，或在启动终端按 Ctrl+C。Windows 上还可以在同一份源码目录的另一个终端执行 `pnpm dev:stop`，通知运行中的 `pnpm dev` 和 `pnpm dev:log` 退出。请等原终端返回后再启动。已独立运行的便携版和其他项目不受影响。
+
+Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，保存在主目录的 `secrets.json`，请勿分享。`pnpm dev` 默认用单独的 `~/.actspace-dev/`，第一次从正式主目录复制设置和密钥。Desktop 不读取仓库 `.env` 中的 provider key。
 
 CLI 通过当前 shell 的显式环境变量读取 provider 配置。先在本机安全地设置 `DEEPSEEK_API_KEY`，再运行：
 

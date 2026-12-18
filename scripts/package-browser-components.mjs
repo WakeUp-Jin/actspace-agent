@@ -19,6 +19,15 @@ const extension = join(destination, "extension");
 await rm(destination, { recursive: true, force: true });
 await mkdir(join(destination, "bin"), { recursive: true });
 execFileSync("go", ["build", "-o", host, "."], { cwd: hostSource, stdio: "inherit" });
+if (process.platform === "win32") {
+  const licenses = join(destination, "licenses");
+  await mkdir(licenses, { recursive: true });
+  for (const [moduleName, name] of [["github.com/Microsoft/go-winio", "go-winio"], ["golang.org/x/sys", "x-sys"]]) {
+    const directory = execFileSync("go", ["list", "-m", "-f", "{{.Dir}}", moduleName], { cwd: hostSource, encoding: "utf8", windowsHide: true }).trim();
+    if (!isAbsolute(directory)) throw new Error("Missing Go module: " + moduleName);
+    await cp(join(directory, "LICENSE"), join(licenses, name + "-LICENSE"));
+  }
+}
 if (process.platform === "darwin") {
   if (process.env.ACTSPACE_MAC_CODESIGN_IDENTITY) {
     execFileSync("codesign", ["--force", "--options", "runtime", "--timestamp", "--sign", process.env.ACTSPACE_MAC_CODESIGN_IDENTITY, host], { stdio: "inherit" });

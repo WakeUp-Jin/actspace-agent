@@ -60,13 +60,42 @@ function seed(): DatabaseSync {
 }
 
 describe("使用统计查询", () => {
+  it("同一中转升级前后的记录合并，旧的未定价记录和真实 OpenRouter 保持独立", () => {
+    const db = new DatabaseSync(":memory:");
+    createReadModelSchema(db);
+    const id = "custom-123456ab";
+    const at = hoursAgo(2);
+    try {
+      db.prepare("INSERT INTO session_catalog(session_id,title,revision,workspace_root) VALUES(?,?,?,?)").run("a", "会话", 1, "/w");
+      insertUsageActivities(db, { sessionId: "a", title: "会话", throughJournalSeq: 4, rows: [
+        { ...row("a", { id: "legacy", at, provider: "openrouter", cost: 0.02 }), connectionId: id },
+        { ...row("a", { id: "current", at, provider: id, cost: 0.02 }), connectionId: id },
+        { ...row("a", { id: "official", at, provider: "openrouter", cost: 0.07 }), connectionId: "openrouter-123456ab" },
+        row("a", { id: "unknown", at, provider: "default" }),
+      ] });
+      for (const scope of [{}, { workspaceRoot: "/w" }, { sessionId: "a" }]) {
+        const result = queryUsageActivity(db, { ...scope, range: "month", providerId: id }, false, NOW)!;
+        expect(result.summary.requestCount).toBe(2);
+        expect(result.costSummary?.costUsd).toBeCloseTo(0.04);
+        expect(result.aggregates?.models).toHaveLength(1);
+        expect(result.rows.map(r => r.providerId)).toEqual([id, id]);
+        expect(result.filterOptions?.providers).toEqual([id, "default", "openrouter"]);
+        const official = queryUsageActivity(db, { ...scope, range: "month", providerId: "openrouter" }, false, NOW)!;
+        expect(official.rows.map(r => r.requestId)).toEqual(["official"]);
+      }
+      const total = queryUsageActivity(db, { range: "month" }, false, NOW)!;
+      expect(total.aggregates?.providers).toHaveLength(3);
+      expect(total.costSummary).toMatchObject({ knownCostRequestCount: 3, unknownCostRequestCount: 1 });
+    } finally { db.close(); }
+  });
+
   it("汇总、耗时分段、辅助模型与 Harness 各组", () => {
     const db = seed();
     const result = queryUsageActivity(db, { scope: "global", range: "month" }, false, NOW)!;
     // 40 天前的请求不在 30 天范围内。
     expect(result.summary).toMatchObject({ requestCount: 7, failedRequestCount: 1, retryCount: 1, totalTokens: 2090 });
     expect(result.timing).toMatchObject({ ttftMs: 400, ttftSamples: 1, decodeMs: 2000, decodeTokens: 100, untimedRequests: 5, toolMs: 800, toolSamples: 4, approvalWaitMs: 1500, approvalSamples: 1, auxiliaryMs: 3000, auxiliaryCount: 1 });
-    expect(result.auxiliary).toEqual([{ purpose: "compaction", calls: 1, durationMs: 3000, totalTokens: 50, costUsd: 0 }]);
+    expect(result.auxiliary).toEqual([{ purpose: "compaction", calls: 1, durationMs: 3000, totalTokens: 50, costUsd: 0, knownCostRequestCount: 0 }]);
     // 同一模型在不同提供商下分开算。
     expect(result.aggregates!.models.map(model => model.key).sort()).toEqual(["p1//m1", "p1//m2", "p2//m1"]);
     expect(result.filterOptions).toEqual({ models: ["m1", "m2"], providers: ["p1", "p2"], workspaces: ["/w/one", "/w/two"] });
@@ -82,8 +111,34 @@ describe("使用统计查询", () => {
     // 只列读过的 Skill；文件按次数倒序。
     expect(result.skills).toEqual([{ skillId: "writer", skillReads: 1, assetReads: 2, lastReadAt: hoursAgo(2), files: ["refs/style.md", "SKILL.md"] }]);
     // 父子两侧的行按 invocation 合并；Token / 费用来自子会话。
-    expect(result.subagents).toEqual([{ preset: "explore", calls: 1, failed: 0, durationMs: 5000, durationSamples: 1, totalTokens: 500, costUsd: 0.25 }]);
+    expect(result.subagents).toEqual([{ preset: "explore", calls: 1, failed: 0, durationMs: 5000, durationSamples: 1, totalTokens: 500, costUsd: 0.25, knownCostRequestCount: 1 }]);
     expect(result.harnessUnavailable).toBeUndefined();
+  });
+
+  it("PowerShell 按已执行的调用计数，能与旧的 Bash 程序记录合并，工作区筛选仍有效", () => {
+    const db = seed();
+    const hour = hoursAgo(2).slice(0, 13);
+    const tool = db.prepare("INSERT INTO harness_tool_rollup(session_id,hour,revision,mode,model,tool,calls,failed,duration_ms,duration_samples) VALUES(?,?,?,?,?,?,?,?,?,?)");
+    tool.run("a", hour, "main@1", "agent", "m1", "pwsh", 4, 1, 200, 2);
+    tool.run("b", hour, "main@1", "agent", "m1", "pwsh", 1, 0, 0, 0);
+    const commands = (workspaceRoot: string) => queryUsageActivity(db, { scope: "global", range: "month", workspaceRoot }, false, NOW)!.commands;
+    expect(commands("/w/one")).toContainEqual({ program: "pwsh", calls: 2, failed: 1, durationMs: 200, durationSamples: 2, subcommands: [] });
+    expect(commands("/w/two")).toEqual([]);
+    db.prepare("UPDATE harness_bash_rollup SET program='pwsh' WHERE program='ls'").run();
+    expect(commands("/w/one")!.filter(row => row.program === "pwsh")).toEqual([{ program: "pwsh", calls: 3, failed: 1, durationMs: 205, durationSamples: 3, subcommands: [] }]);
+  });
+
+  it("辅助模型分组使用已知费用请求数，保留显式零和同一小时的多次调用", () => {
+    const db = seed();
+    insertUsageActivities(db, { sessionId: "b", title: "会话 b", throughJournalSeq: 2, rows: [
+      row("b", { id: "t1", at: hoursAgo(1), purpose: "session-title", cost: 0 }),
+      row("b", { id: "t2", at: hoursAgo(1), purpose: "session-title", cost: 0 }),
+      row("b", { id: "t3", at: hoursAgo(1), purpose: "session-title" }),
+    ] });
+    for (const input of [{}, { workspaceRoot: "/w/two" }]) {
+      const snapshot = queryUsageActivity(db, { scope: "global", range: "month", ...input }, false, NOW)!;
+      expect(snapshot.auxiliary?.find(row => row.purpose === "session-title")).toMatchObject({ calls: 3, costUsd: 0, knownCostRequestCount: 2 });
+    }
   });
 
   it("工作区筛选把 worktree 会话归到来源工作区，Harness 各组同样筛选", () => {

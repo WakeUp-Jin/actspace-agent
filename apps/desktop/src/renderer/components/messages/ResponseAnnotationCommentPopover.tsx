@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { COMPOSER_REFERENCE_LIMITS, codePointLength, type ResponseAnnotationReference } from "@actspace/shared";
 import { IconButton } from "../ui/IconButton";
+import { isImeKey } from "../ui/ime";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/Popover";
 import { useResponseAnnotations } from "./response-annotation-context";
 
@@ -165,7 +166,10 @@ function CommentPopover({
           input.setSelectionRange(input.value.length, input.value.length);
         }}
         // Esc 只关闭评论框，不改评论；PopoverContent 已阻止它再冒泡去关 Composer 的其他浮层。
-        onEscapeKeyDown={() => onCancel()}
+        onEscapeKeyDown={(event) => {
+          if (isImeKey(event)) event.preventDefault();
+          else onCancel();
+        }}
         // 关闭后的焦点由 onSave / onCancel 决定（还给 Composer 或留在用户新点的地方），不回到打开前的元素。
         onCloseAutoFocus={(event) => event.preventDefault()}
       >
@@ -180,7 +184,7 @@ function CommentPopover({
             value={value}
             onChange={(event) => setValue(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key !== "Enter" || event.shiftKey || isImeKey(event.nativeEvent)) return;
               event.preventDefault();
               submit();
             }}

@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
+import { subscribeSessionClock } from "../../sidebar/session-clock";
 import type { SourceDefinition, SourceField, SpaceJsonValue } from "@actspace/shared";
 import { SegmentedControl, SettingsSelect } from "../../settings/SettingsPrimitives";
 import { SourceFieldInput } from "../../settings/channels/SourceFieldInput";
@@ -37,7 +38,8 @@ export function FilterFields({ source, values, onChange, idPrefix }: Props) {
 }
 
 function ScheduleFields({ source, values, onChange, idPrefix }: Props) {
-  const next = scheduleNext(source, values);
+  const minute = useSyncExternalStore(subscribeSessionClock, () => Math.floor(Date.now() / 60_000));
+  const next = scheduleNext(source, values, minute * 60_000);
   const nextLine = next ? (
     <p key="next-run" role="status" className={`text-act-xs ${next.ok ? "text-text-muted" : "text-on-danger"}`} data-testid="schedule-next">{next.ok ? next.text : "时间格式不对"}</p>
   ) : null;

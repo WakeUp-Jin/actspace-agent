@@ -28,6 +28,18 @@ function setup() {
 async function flush() { for (let i = 0; i < 40; i++) await Promise.resolve(); }
 afterEach(() => vi.useRealTimers());
 describe("Email source", () => {
+  it("checks addresses, server ports and the whitelist without touching the network on save", () => {
+    const s = setup();
+    const fields = { config: account.config, filter: { senders: ["friend@example.org"] } };
+    expect(s.source.validateChannel(fields)).toBeUndefined();
+    expect(s.source.validateChannel({ ...fields, config: { ...account.config, email: "bad" } })).toContain("邮箱");
+    for (const patch of [{ imapPort: 65536 }, { smtpPort: 0 }, { smtpPort: 465.5 }]) {
+      expect(s.source.validateChannel({ ...fields, config: { ...account.config, ...patch } })).toContain("端口");
+    }
+    expect(s.source.validateChannel({ ...fields, filter: { senders: ["invalid"] } })).toContain("白名单");
+    expect(s.client.connect).not.toHaveBeenCalled();
+  });
+
   it("requires a nonempty valid whitelist before connecting, fixes IMAP ID and supports NOOP fallback", async () => {
     const s = setup();
     expect(configSchema.filter.find(f => f.key === "senders")?.required).toBe(true);

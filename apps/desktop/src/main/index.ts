@@ -11,14 +11,14 @@ import type { AppDataRoots } from "./app-paths";
 import { homedir } from "node:os";
 import { ActSpaceLegacyPathEnvError, homePath, resolveActSpaceDesktopDataRoot, resolveActSpaceHome, type ActSpaceDataRootPlatform } from "@actspace/shared";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
-import { resolveAppDataRoots } from "./app-paths";
+import { desktopFallbackWorkspace, resolveAppDataRoots } from "./app-paths";
 import { rotateLogIfOversized } from "./log-rotation";
 import { resolveDesktopNonoPath } from "./sandbox-resources";
 import { resolveDesktopUvPath } from "./evaluation-resources";
 import { QuickOpenShortcutController } from "./quick-open-shortcut-controller";
 import { registerFixedRendererIpc, type FixedRendererIpcRegistration } from "./remote-hosts/desktop-adapter";
 import { LocalUpdateService } from "./local-update-service";
-import { attachWindowLifecycle, installProcessErrorLogging, quitDesktop } from "./main-lifecycle";
+import { attachWindowLifecycle, claimDesktopInstance, createStderrWriter, installProcessErrorLogging, quitDesktop } from "./main-lifecycle";
 import { attachNavigationGuards, blockWebviewAttachment, buildContentSecurityPolicy, createAppUrlMatcher, createMainWindowOptions, installContentSecurityPolicy } from "./window-security";
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
@@ -34,13 +34,15 @@ let fixedRendererIpc: FixedRendererIpcRegistration | undefined;
 let quickOpenShortcutController: QuickOpenShortcutController | undefined;
 let localUpdateService: LocalUpdateService | undefined;
 let shuttingDown = false;
+let bootstrapFailed = false;
 
 blockWebviewAttachment(app);
 
+const writeStderr = createStderrWriter(process.stderr);
 installProcessErrorLogging((message, details) => {
   // 日志目录还没准备好时，错误只能写到 stderr。
   if (startupLogPath) void logMain(message, details);
-  else process.stderr.write(formatLogLine(message, details));
+  else writeStderr(formatLogLine(message, details));
 });
 
 function pathPlatform(): ActSpaceDataRootPlatform {
@@ -69,11 +71,18 @@ function configureAppPaths(): void {
 
 configureAppPaths();
 
+// A second launch on Windows or Linux must exit before registering shortcuts or taking the desktop Host lease.
+if (pathConfigError === undefined &&
+    !claimDesktopInstance(app, () => shuttingDown ? undefined : getMainWindow())) {
+  app.exit(0);
+}
+
 async function ensureDataDirectories(): Promise<AppDataRoots> {
+  const dataRoot = resolveActSpaceHome({ env: process.env, platform: pathPlatform(), homeDir: homedir() });
   const roots = await resolveAppDataRoots({
-    dataRoot: resolveActSpaceHome({ env: process.env, platform: pathPlatform(), homeDir: homedir() }),
+    dataRoot,
     desktopRoot: app.getPath("userData"),
-    defaultWorkspaceRoot: join(app.getPath("documents"), "ActSpace", "default-workspace"),
+    defaultWorkspaceRoot: desktopFallbackWorkspace(dataRoot, () => app.getPath("documents")),
     cwd: process.cwd(),
     env: process.env,
   });
@@ -95,7 +104,7 @@ async function ensureDataDirectories(): Promise<AppDataRoots> {
 async function logMain(message: string, details?: Record<string, unknown>): Promise<void> {
   const line = formatLogLine(message, details);
   if (startupLogPath) await appendFile(startupLogPath, line, "utf8").catch(() => undefined);
-  if (process.env.ACTSPACE_LOG_STDERR === "1") process.stderr.write(line);
+  if (process.env.ACTSPACE_LOG_STDERR === "1") writeStderr(line);
 }
 
 function formatLogLine(message: string, details?: Record<string, unknown>): string {
@@ -106,19 +115,36 @@ function getMainWindow(): BrowserWindow | undefined {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
 }
 
+async function retryBusyLauncher(): Promise<boolean> {
+  if (shuttingDown) return false;
+  const options: Electron.MessageBoxOptions = {
+    type: "warning", title: "ActSpace", message: "数据目录正在使用中",
+    detail: "请先关闭使用同一数据目录的另一个 ActSpace 窗口。如果它正在退出，请稍等片刻后重试。",
+    buttons: ["重试", "退出"], defaultId: 0, cancelId: 1,
+  };
+  const win = getMainWindow();
+  const result = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  if (shuttingDown) return false;
+  if (result.response === 0) return true;
+  // This window still shows only the startup screen. Drop it before the
+  // pending bootstrap can mount a renderer with no local service.
+  getMainWindow()?.destroy();
+  app.quit();
+  return false;
+}
+
 async function createMainWindow(): Promise<BrowserWindow> {
   const indexHtmlPath = join(__dirname, "..", "..", "dist", "index.html");
   const win = new BrowserWindow(createMainWindowOptions({
     preload: join(__dirname, "..", "preload", "index.bundle.js"),
     title: APP_DISPLAY_NAME,
+    workArea: screen.getPrimaryDisplay().workAreaSize,
   }));
   mainWindow = win;
   attachNavigationGuards(win, createAppUrlMatcher({ devServerUrl: DEV_SERVER_URL, indexHtmlPath }));
   attachWindowLifecycle(win, {
     onClosed: () => {
       if (mainWindow === win) mainWindow = undefined;
-      // 资源监控悬浮窗不该让应用在 Windows / Linux 上关不掉。
-      if (process.platform !== "darwin") resourceMonitor?.closeFloatWindow();
     },
   });
   resourceMonitor?.attachMainWindow(win);
@@ -132,12 +158,15 @@ async function createMainWindow(): Promise<BrowserWindow> {
   return win;
 }
 
-async function bootRuntime(roots: AppDataRoots): Promise<void> {
+async function bootRuntime(roots: AppDataRoots) {
   const packaged = app.isPackaged && !process.env.ACTSPACE_DEV_APP_ID;
   const resources = { packaged, resourcesPath: process.resourcesPath, repoRoot: join(__dirname, "../../../.."), env: process.env };
   service = new DesktopService({
     entry: packaged ? join(process.resourcesPath, "app", "service", "dist", "cli.js") : join(__dirname, "../../../cli/dist/cli.js"),
     home: roots.dataRoot, desktopRoot: roots.desktopRoot, version: app.getVersion(),
+    windowsSandboxPath: process.platform === "win32" && process.arch === "x64"
+      ? join(packaged ? join(resources.resourcesPath, "app") : join(resources.repoRoot, "dist"), "sandbox-components", "win32-x64", "wxc-exec.exe")
+      : undefined,
     nono: resolveDesktopNonoPath(resources), python: resolveDesktopPythonRuntime(resources)?.root, uv: resolveDesktopUvPath(resources),
     onEvent: event => fixedRendererIpc?.event(event),
     onConnected: async hello => {
@@ -145,6 +174,8 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
       await logMain("desktop service connected", { state: hello.state, epoch: hello.epoch });
     },
     onDisconnected: () => fixedRendererIpc?.disconnected(),
+    onLocalServiceNotice: value => fixedRendererIpc?.localServiceNoticeChanged(value),
+    retryBusyLauncher: process.platform === "win32" && process.env.ACTSPACE_VERIFY_DESKTOP !== "1" ? retryBusyLauncher : undefined,
     onFailure: message => dialog.showErrorBox("本机服务无法连接", message),
   });
   const rpc = new DesktopRpc(service);
@@ -176,14 +207,21 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     distRoot: join(__dirname, "..", "..", "dist"),
     log: (message, details) => void logMain(message, details),
   });
+  // Let Windows show a loading state while the local Host loads its plugins.
+  // getBootstrapState waits for this same attempt before the renderer mounts.
+  const startup = service.start().catch(async (error: unknown) => {
+    if (!shuttingDown) await logMain("v2 boot failed", { error: error instanceof Error ? error.message : String(error) });
+  });
   fixedRendererIpc = registerFixedRendererIpc({
+    startup,
+    localService: service,
     rpc, roots, settings: settingsService, speech: speechPlayback, hello: () => service?.hello,
     quickOpen: quickOpenShortcutController,
     localUpdate: localUpdateService,
     getMainWindow,
     log: (message, details) => void logMain(message, details),
   });
-  await service.start();
+  return { startup };
 }
 
 app.whenReady().then(async () => {
@@ -197,19 +235,35 @@ app.whenReady().then(async () => {
   app.setAppUserModelId(APP_ID);
   installContentSecurityPolicy(session.defaultSession, buildContentSecurityPolicy({ devServerUrl: DEV_SERVER_URL }));
   const roots = await ensureDataDirectories();
-  try {
-    await bootRuntime(roots);
-  } catch (error) {
-    await logMain("v2 boot failed", { error: error instanceof Error ? error.message : String(error) });
+  const { startup } = await bootRuntime(roots);
+  if (process.platform !== "win32") await startup;
+  if (shuttingDown) return;
+  const window = await createMainWindow();
+  await startup;
+  if (shuttingDown) return;
+  if (process.env.ACTSPACE_VERIFY_DESKTOP === "1" && process.send && process.env.ACTSPACE_HOME && process.env.ACTSPACE_DESKTOP_DATA_DIR) {
+    const { verifyDesktop } = await import("./verify-desktop");
+    await verifyDesktop(window, service);
+    app.quit();
+    return;
   }
-  await createMainWindow();
   app.on("activate", async () => {
     // 资源监控悬浮窗也是窗口，不能按窗口总数判断主窗口在不在。
     if (!getMainWindow()) await createMainWindow();
   });
-}).catch((error: unknown) => {
-  void logMain("desktop bootstrap failed", { error: error instanceof Error ? error.message : String(error) });
-  app.quit();
+}).catch(async (error: unknown) => {
+  if (shuttingDown) return;
+  bootstrapFailed = true;
+  const message = error instanceof Error ? error.message : String(error);
+  try {
+    await logMain("desktop bootstrap failed", { error: message });
+    if (process.env.ACTSPACE_VERIFY_DESKTOP !== "1") {
+      const hint = startupLogPath ? "\n\n启动日志位于 " + startupLogPath : "";
+      dialog.showErrorBox("ActSpace 无法启动", "请检查数据目录是否可用、磁盘空间是否充足，然后重试。" + hint);
+    }
+  } finally {
+    app.quit();
+  }
 });
 
 app.on("window-all-closed", () => {
@@ -228,5 +282,5 @@ app.on("before-quit", (event) => {
     ["resource monitor", () => resourceMonitor?.dispose()],
     ["speech playback", () => speechPlayback?.dispose()],
     ["fixed renderer ipc", () => fixedRendererIpc?.dispose()],
-  ], (message, details) => void logMain(message, details), code => app.exit(code));
+  ], (message, details) => void logMain(message, details), code => app.exit(bootstrapFailed ? 1 : code));
 });

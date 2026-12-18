@@ -10,12 +10,29 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cliEntry = join(repoRoot, "apps", "cli", "dist", "cli.js");
+// CLI startup on Windows includes loading the Harness and probing PowerShell.
+const startupAllowance = process.platform === "win32" ? 20_000 : 0;
+
+// child.kill on Windows terminates the process instead of delivering a console interrupt.
+// Relay only the test signal over IPC. The CLI still performs its normal abort, flush and exit.
+function spawnInterruptible(args, env) {
+  const stdio = ["ignore", "pipe", "pipe"];
+  if (process.platform === "win32") {
+    args = ["--import", new URL("./fixtures/cli-interrupt.mjs", import.meta.url).href, ...args];
+    stdio.push("ipc");
+  }
+  return spawn(process.execPath, args, { cwd: repoRoot, env, stdio });
+}
+
+function interrupt(child) {
+  return process.platform === "win32" ? child.connected && child.send("SIGINT") : child.kill("SIGINT");
+}
 
 test("CLI run aborts an active headless Profile turn on SIGINT and exits 130", async () => {
   const temporaryRoot = await mkdtemp(join(tmpdir(), "actspace-cli-sigint-"));
   let child;
   try {
-    child = spawn(process.execPath, [
+    child = spawnInterruptible([
       cliEntry,
       "run",
       "--mock",
@@ -26,11 +43,7 @@ test("CLI run aborts an active headless Profile turn on SIGINT and exits 130", a
       repoRoot,
       "--input",
       "process signal smoke",
-    ], {
-      cwd: repoRoot,
-      env: { ...process.env, HOME: join(temporaryRoot, "home") },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    ], { ...process.env, HOME: join(temporaryRoot, "home") });
 
     let stdout = "";
     let stderr = "";
@@ -42,7 +55,7 @@ test("CLI run aborts an active headless Profile turn on SIGINT and exits 130", a
       stdout += chunk;
       if (signaled || !hasStartedEvent(stdout)) return;
       signaled = true;
-      child.kill("SIGINT");
+      interrupt(child);
     });
 
     const { code, signal } = await waitForExit(child, 10_000);
@@ -64,7 +77,7 @@ test("a second SIGINT force-exits an already aborting CLI run with code 130", as
   const temporaryRoot = await mkdtemp(join(tmpdir(), "actspace-cli-double-sigint-"));
   let child;
   try {
-    child = spawn(process.execPath, [
+    child = spawnInterruptible([
       cliEntry,
       "run",
       "--mock",
@@ -75,11 +88,7 @@ test("a second SIGINT force-exits an already aborting CLI run with code 130", as
       repoRoot,
       "--input",
       "double signal smoke",
-    ], {
-      cwd: repoRoot,
-      env: { ...process.env, HOME: join(temporaryRoot, "home") },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    ], { ...process.env, HOME: join(temporaryRoot, "home") });
 
     let stdout = "";
     let stderr = "";
@@ -91,10 +100,10 @@ test("a second SIGINT force-exits an already aborting CLI run with code 130", as
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
       if (!firstSent && hasRunState(stdout, "started")) {
-        firstSent = child.kill("SIGINT");
+        firstSent = interrupt(child);
         return;
       }
-      if (firstSent && !secondSent && hasRunState(stdout, "aborted")) secondSent = child.kill("SIGINT");
+      if (firstSent && !secondSent && hasRunState(stdout, "aborted")) secondSent = interrupt(child);
     });
 
     const { code, signal } = await waitForExit(child, 10_000);
@@ -123,11 +132,12 @@ function jsonLines(output) {
 }
 
 function waitForExit(child, timeoutMs) {
+  const budget = timeoutMs + startupAllowance;
   return new Promise((resolveExit, reject) => {
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(new Error(`CLI process did not exit within ${timeoutMs}ms.`));
-    }, timeoutMs);
+      reject(new Error(`CLI process did not exit within ${budget}ms.`));
+    }, budget);
     timer.unref?.();
     child.once("error", (error) => {
       clearTimeout(timer);
@@ -202,7 +212,9 @@ for (const scenario of ["retry-once", "persistent-error", "retry-wait"]) {
       const env = { ...process.env, HOME: join(root, "home"), FIXTURE_RETRY_DELAY_MS: scenario === "retry-wait" ? "30000" : "10" };
       const args = ["run", "--jsonl", "--persist", "--data-dir", join(root, "data"), "--workspace", root, "--model", "fixture/fixture-main", "--input", "retry fixture task"];
       const launch = (entry, extra = []) => {
-        child = spawn(process.execPath, [entry, ...args, ...extra], { cwd: repoRoot, env, stdio: ["ignore", "pipe", "pipe"] });
+        child = scenario === "retry-wait" && !extra.length
+          ? spawnInterruptible([entry, ...args], env)
+          : spawn(process.execPath, [entry, ...args, ...extra], { cwd: repoRoot, env, stdio: ["ignore", "pipe", "pipe"] });
         let stdout = "", stderr = "";
         child.stdout.on("data", chunk => { stdout += chunk; });
         child.stderr.on("data", chunk => { stderr += chunk; });
@@ -212,7 +224,7 @@ for (const scenario of ["retry-once", "persistent-error", "retry-wait"]) {
       let journalPath;
       if (scenario === "retry-wait") {
         // Wait for durable retry intent, not a timing guess after HTTP arrival.
-        const deadline = Date.now() + 10_000;
+        const deadline = Date.now() + 10_000 + startupAllowance;
         while (Date.now() < deadline) {
           const { readdir } = await import("node:fs/promises");
           const ids = await readdir(join(root, "data/sessions")).catch(() => []);
@@ -226,7 +238,7 @@ for (const scenario of ["retry-once", "persistent-error", "retry-wait"]) {
         }
         assert.ok(journalPath, "never reached persisted retry wait");
         assert.equal(provider.requests.length, 1);
-        first.child.kill("SIGINT");
+        assert.ok(interrupt(first.child));
       }
       const exit = await first.exit;
       const { stdout, stderr } = first.output();

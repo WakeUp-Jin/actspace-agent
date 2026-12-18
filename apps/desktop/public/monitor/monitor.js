@@ -83,7 +83,8 @@
         }
       }
     }
-    html += `<tr class="total"><td>合计</td><td class="cpu num">${fCpu(latest.cpuPercent)}</td><td class="mem num">${fMem(latest.rssKiB)}</td></tr>`;
+    const total = latest.agentProcessesAvailable ? "合计" : "桌面合计";
+    html += `<tr class="total"><td>${total}</td><td class="cpu num">${fCpu(latest.cpuPercent)}</td><td class="mem num">${fMem(latest.rssKiB)}</td></tr>`;
     el.rows.innerHTML = html;
   }
 

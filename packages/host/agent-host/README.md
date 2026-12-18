@@ -1,10 +1,16 @@
 # @actspace/agent-host
 
+Windows x64 便携包的文件搜索使用 `resources/app/service/bin/rg.exe`。Host 按 CLI 入口定位该文件，配置 `ACTSPACE_RG_PATH` 时优先使用指定路径。Linux npm 安装仍从平台依赖定位，未随包提供的开发环境可用 PATH 上的 `rg`。
+
 `actspace-host/2` 服务由桌面子进程、手动命令或 systemd 启动。HostAdmin 用规范化目录、启动方式、PID、启动时间和随机持有号核对所有权。认证和恢复先于业务树装配，业务启动失败且清理完成时只保留最小组合。若启动和清理都失败，服务保留目录锁并终止启动，不尝试下一个组合。桌面 IPC 断开时中止启动或关闭服务，逆序清理。独立服务器停止时等待活跃轮次排空。只有所有清理成功才主动交还目录锁。清理超时或失败时保留锁，下一位写者须确认原进程已经退出。
+
+Windows x64 的桌面服务优先使用启动器指定的沙箱路径。直接运行解压包 `resources/app/service` 中的 Host 或 CLI 时，从同一包的 `resources/app/sandbox-components` 定位原生组件。源码开发沿用仓库的 `dist/sandbox-components`，不从工作目录或 PATH 寻找沙箱。Host 用已定位的随包 Python 填充沙箱端口的 `resources.pythonShim`。AppContainer 只从这个入口准备临时副本，命令传入的环境变量不能指定复制源。
 
 桌面父进程从 `@actspace/agent-host/admin` 导入 `acquireDesktopLauncher`、`readHostOwner` 和 `verifyHostOwner`，核对目录和进程时无需加载业务服务。
 
 会话插件和侧聊插件在返回会话快照前校验 `historyGeneration`。分页和初次观察使用同一个投影来源，翻到重写位置之前也能读到当前历史代次。字段位置见 [共享契约](../../util/shared/README.md#会话历史代次)。
+
+`tasks.submit` 接受编辑时记录的日志位置和历史代次。已接纳的同一提交先返回原回执。新编辑若代次过期或序号越界，在导入上传件前返回 `REWIND_CONFLICT`，最终由应用层在占住会话后复核。
 
 启动检查通过后，服务在受保护的装配阶段加载业务端口。业务启动失败时，恢复组合通过离线检查器提供只读的 `plugins.getBundles`。正常启用插件包会清除对应的恢复停用记录。
 
@@ -19,6 +25,8 @@ Deployment and operation are described in the
 
 服务从设置插件取得 `default`、`utility`、`auto-review` 三条路由。图像检查通过默认路由取当前模型。切换配置后，新请求用新绑定，已准备的请求保留原选择。启动时先等 Space 就绪，再由 `agentRuntime.recoverSessions()` 恢复会话。
 
+每次搜索或读取网页时，Host 按当前设置提供所需的凭据。关闭「允许联网搜索」后，Chat、Plan 和 Agent 都停止发起新的搜索，包括深度搜索。普通搜索的 DeepSeek 来源需显式启用，其他来源保留已有默认值并遵守各自的开关。深度搜索和使用 DeepSeek 抓取网页各自需要单独启用，网页读取独立于联网搜索。
+
 服务描述与管理状态按可用的默认聊天模型报告角色。创建会话和提交任务共用 `agent-admission.ts`。指定实例可以使用独立绑定，外部引擎始终检查可用性。
 
 ## Space 成员文件
@@ -28,6 +36,8 @@ Deployment and operation are described in the
 收件端排他创建暂存文件，记录设备号、文件号和创建时间。写完并同步后，每次用硬链接占用目标名前都先保存文件身份和候选路径。若进程在放置与记录收据之间中止，按原编号查询或重送会核验成品身份、大小和摘要，补记收据。即使暂存名消失或被占用，也能认回成品。只清理身份相符的暂存文件。无法确定是否已经放置时保留现场并返回 `CONFLICT`。
 
 ## 协议登记和会话组合
+
+普通会话列表过滤工程师运行记录。客户端可以查看工程师轨迹，不能向原会话提交任务、修改模式或从内部运行目录分叉。停止、审批和撤销授权仍可用。旧版残留在该目录的普通分叉允许整理及归档，见[打开轨迹](../../../docs/design-docs/自进化的方案设计/V2-03-Harness自进化页与接口.md#42-打开轨迹)。
 
 `sessions.browse` 的非空搜索交给会话索引处理，缺少查询端口时返回 `MISSING_CAPABILITY`。普通浏览可从会话摘要分组。列表、普通浏览和全文搜索都隐藏内部手会话。
 
@@ -57,6 +67,8 @@ wrong (malformed request -32600, unknown method -32601, invalid parameters
 -32602) and its message goes back as written, so throw it for every parameter
 check. Anything else, including a plain `TypeError`, is a Host fault: the device
 gets -32603 `Host operation failed` and the detail goes to the Host log only.
+
+Chat 模式下，`tasks.submit` 先校验上传归属与摘要，再由 `chat-attachments.ts` 读取用户选择的文本附件。整批通过才绑定任务，模型从消息获得正文。图片、Agent 和 Plan 的附件沿用文件引用。单个文件或字符总数校验失败时，Host 返回问题文件的序号或各文件的字符数，客户端负责匹配草稿里的附件。含文本附件的任务还会按完整 `composer-task` 的 UTF-8 JSON 大小校验。1 MiB 事件中预留 160 KiB 给运行配置和事件元数据，任务超过 864 KiB 时返回 `LIMIT_EXCEEDED`，附件仍可移除或重新提交。格式与上限见[会话模式规范](../../../docs/design-docs/agent-runtime/agent-forms-and-modes.md)。
 
 会话分叉时，`host.artifacts` 校验父会话归属和文件摘要，把已绑定任务的上传附件、工作区快照和工具产物复制为子会话独有的文件。副本保留原名，用新 ID 读取。分叉失败时只清理当次副本和元数据，父会话的上传绑定不变。
 

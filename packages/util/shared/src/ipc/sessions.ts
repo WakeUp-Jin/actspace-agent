@@ -54,6 +54,7 @@ export type SessionPreviewInput = {
 
 export type SessionPreviewResult = {
   sessionId: string;
+  title?: string;
   workspaceId?: string;
   workspaceRoot?: string;
   model?: string;

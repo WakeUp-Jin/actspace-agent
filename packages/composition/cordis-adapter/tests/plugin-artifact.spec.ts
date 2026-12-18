@@ -43,7 +43,7 @@ it("rejects traversal, symlinks, missing files and unexpected published files", 
   const input = await fixture();
   await expect(publishPluginArtifact({ ...input, files: ["../escape"] })).rejects.toThrow("path");
   await expect(publishPluginArtifact({ ...input, files: [...input.files, "missing"] })).rejects.toThrow();
-  await symlink(join(input.sourceRoot, "dep.mjs"), join(input.sourceRoot, "link.mjs"));
+  await symlink(input.sourceRoot, join(input.sourceRoot, "link.mjs"), "junction");
   await expect(publishPluginArtifact({ ...input, files: [...input.files, "link.mjs"] })).rejects.toThrow("symlink");
   const artifact = await publishPluginArtifact(input);
   await writeFile(join(artifact.root, "extra.mjs"), "");

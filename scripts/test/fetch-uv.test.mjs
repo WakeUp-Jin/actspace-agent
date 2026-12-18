@@ -7,18 +7,29 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fetchUv, parseArgs, readUvVersion, uvExecutableName, uvTarget } from "../evaluation/fetch-uv.mjs";
 
+const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+const posixFixture = "#!/bin/sh\necho 'uv 0.0.0-test'\n";
+
+async function verifyPosixFixture(out) {
+  assert.equal(await readFile(out, "utf8"), posixFixture);
+  if (process.platform !== "win32") {
+    assert.equal((await stat(out)).mode & 0o777, 0o755);
+    assert.match(execFileSync(out, { encoding: "utf8" }), /uv 0\.0\.0-test/);
+  }
+}
+
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "actspace-fetch-uv-"));
   // Same layout as the official archives: tar.gz has a folder, zip has the files at the top.
   await mkdir(join(dir, "pkg", "uv-test"), { recursive: true });
-  await writeFile(join(dir, "pkg", "uv-test", "uv"), "#!/bin/sh\necho 'uv 0.0.0-test'\n");
+  await writeFile(join(dir, "pkg", "uv-test", "uv"), posixFixture);
   await writeFile(join(dir, "pkg", "uv-test", "uvx"), "other");
   const archive = join(dir, "uv-test.tar.gz");
-  execFileSync("tar", ["-czf", archive, "-C", join(dir, "pkg"), "uv-test"]);
+  execFileSync(tar, ["-czf", archive, "-C", join(dir, "pkg"), "uv-test"]);
   await writeFile(join(dir, "pkg", "uv.exe"), "MZ-test");
   await writeFile(join(dir, "pkg", "uvx.exe"), "other");
   const zip = join(dir, "uv-test.zip");
-  execFileSync("tar", ["-a", "-cf", zip, "-C", join(dir, "pkg"), "uv.exe", "uvx.exe"]);
+  execFileSync(tar, ["-a", "-cf", zip, "-C", join(dir, "pkg"), "uv.exe", "uvx.exe"]);
   const hash = async (file) => createHash("sha256").update(await readFile(file)).digest("hex");
   const config = {
     version: "0.0.0-test",
@@ -51,8 +62,7 @@ test("installs the binary from a verified archive and reuses the cache", async (
     const cacheDir = join(dir, "cache");
     await fetchUv({ target: "darwin-arm64", out, config, cacheDir, download });
     assert.deepEqual(downloads, ["https://example.invalid/uv-test.tar.gz"]);
-    assert.equal((await stat(out)).mode & 0o777, 0o755);
-    assert.match(execFileSync(out, { encoding: "utf8" }), /uv 0\.0\.0-test/);
+    await verifyPosixFixture(out);
     await fetchUv({ target: "darwin-arm64", out, config, cacheDir, download });
     assert.equal(downloads.length, 1);
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -91,7 +101,7 @@ test("downloads again when the cached archive is corrupted", async () => {
     const out = join(dir, "out", "uv");
     await fetchUv({ target: "darwin-arm64", out, config, cacheDir, download });
     assert.equal(downloads, 1);
-    assert.match(execFileSync(out, { encoding: "utf8" }), /uv 0\.0\.0-test/);
+    await verifyPosixFixture(out);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

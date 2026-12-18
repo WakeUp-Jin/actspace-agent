@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChannelInput, ChannelView } from "@actspace/shared";
@@ -22,6 +22,69 @@ async function openConnect(user: ReturnType<typeof userEvent.setup>, label: stri
 const advancedToggle = () => screen.getByRole("button", { name: "高级设置" });
 
 describe("设置 › 渠道：列表", () => {
+  it("停在渠道列表时能看到断线与重连，隐藏后没有后台读取", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      const channel: ChannelView = {
+        id: "a", name: "收件", kind: "feishu", config: {}, hasSecret: true, spaceId: "spc_site", routes: {},
+        filter: {}, replyAllowed: false, createdAt: "today", updatedAt: "today", status: { state: "connected" },
+      };
+      let status = channel.status;
+      const read = vi.fn(async () => ({ ok: true as const, value: [{ ...channel, status }] }));
+      setupBridge({ "subscriptions.listChannels": read }, "space");
+      const view = renderPage();
+      expect(await screen.findByText("已连接")).toBeInTheDocument();
+      const tick = () => act(() => vi.advanceTimersByTimeAsync(10_000));
+      status = { state: "error", reason: "连接已断开" };
+      await tick();
+      expect(screen.getByRole("alert")).toHaveTextContent("连接已断开");
+      status = { state: "error", reason: "正在重连" };
+      await tick();
+      expect(screen.getByRole("alert")).toHaveTextContent("正在重连");
+      hidden.mockReturnValue(true);
+      status = { state: "connected" };
+      await tick();
+      expect(read).toHaveBeenCalledTimes(3);
+      hidden.mockReturnValue(false);
+      await tick();
+      expect(screen.getByText("已连接")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+      view.unmount();
+      await tick();
+      expect(read).toHaveBeenCalledTimes(4);
+    } finally { hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it("读取还没返回时不堆请求，编辑时忽略旧结果，取消后重新读", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      const user = userEvent.setup();
+      let finish!: () => void;
+      const pending = new Promise<void>(resolve => { finish = resolve; });
+      const read = vi.fn(async () => ({ ok: true as const, value: [] as ChannelView[] }));
+      read.mockImplementationOnce(async () => ({
+        ok: true, value: [{ id: "b", name: "项目", kind: "github", config: { login: "qa" }, hasSecret: true, spaceId: "spc_site",
+          routes: {}, filter: {}, replyAllowed: false, createdAt: "today", updatedAt: "today", status: { state: "connected" } }],
+      }));
+      read.mockImplementationOnce(async () => { await pending; return { ok: true, value: [] }; });
+      setupBridge({ "subscriptions.listChannels": read }, "space");
+      renderPage();
+      const edit = await screen.findByRole("button", { name: "编辑「项目」" });
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(read).toHaveBeenCalledTimes(2);
+      await user.click(edit);
+      await act(async () => { finish(); await pending; });
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("form", { name: "编辑GitHub" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "取消" }));
+      expect(await screen.findByRole("button", { name: "接入GitHub" })).toBeInTheDocument();
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally { hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
   it("一个都没接入时，飞书、邮件、GitHub 各一行「接入」，只有名字和「接入」；定时和 Webhook 不在这里", async () => {
     setupBridge(NONE, "space");
     renderPage();
@@ -150,6 +213,38 @@ describe("设置 › 渠道：接入页", () => {
     expect(screen.queryByText("协调 Agent 可以在私聊和群里回复收到的消息。")).toBeNull();
   });
 
+  it("连接检查展开高级设置后，结果与操作仍可见", async () => {
+    const user = userEvent.setup();
+    setupBridge(NONE, "space");
+    const form = await openConnect(user, "飞书");
+    await user.type(within(form).getByLabelText(/App ID/), "cli_demo");
+    await user.type(within(form).getByLabelText(/App Secret/), "example");
+    const footer = within(form).getByRole("button", { name: "检查连接" }).closest("footer")!;
+    const scroll = vi.spyOn(footer, "scrollIntoView");
+    await user.click(within(form).getByRole("button", { name: "检查连接" }));
+    expect(await screen.findByText("产品讨论群")).toBeInTheDocument();
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+  });
+
+  it("检查过程中修改配置，旧的连接结果不再覆盖当前表单", async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const test = vi.fn(async () => { await pending; return { ok: true as const, value: { ok: true, message: "旧配置连接成功" } }; });
+    setupBridge({ ...NONE, "subscriptions.test": test }, "space");
+    const form = await openConnect(user, "飞书");
+    const account = within(form).getByLabelText(/App ID/);
+    await user.type(account, "cli_one");
+    await user.type(within(form).getByLabelText(/App Secret/), "example");
+    await user.click(within(form).getByRole("button", { name: "检查连接" }));
+    expect(test).toHaveBeenCalledTimes(1);
+    await user.type(account, "_changed");
+    finish();
+    await waitFor(() => expect(within(form).getByRole("button", { name: "检查连接" })).toBeEnabled());
+    expect(screen.queryByText("旧配置连接成功")).toBeNull();
+    expect(advancedToggle()).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("检查前手动展开高级设置：群列表还没取，写提示；名字的占位是自动名字", async () => {
     const user = userEvent.setup();
     setupBridge(NONE, "space");
@@ -197,6 +292,27 @@ describe("设置 › 渠道：接入页", () => {
     expect(saved.mock.calls[0]![0]).not.toHaveProperty("name");
     expect(await screen.findByText("已接入飞书")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+  });
+
+  it("检查和保存都失败时只显示最近一次的结果，重新检查能清掉保存错误", async () => {
+    const user = userEvent.setup();
+    const message = "轮询间隔至少为 60 秒。";
+    setupBridge({
+      "subscriptions.test": async () => ({ ok: true as const, value: { ok: false, message } }),
+      "subscriptions.saveChannel": async () => ({ ok: false as const, code: "INVALID_ARGUMENT" as const, message }),
+    }, "space");
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "编辑「GitHub · wakeup」" }));
+    const form = within(await screen.findByRole("form", { name: "编辑GitHub" }));
+    const check = form.getByRole("button", { name: "检查连接" });
+    await user.click(check);
+    expect(await form.findByText(`连不上：${message}`)).toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "保存" }));
+    expect(await form.findByText(message)).toBeInTheDocument();
+    expect(form.getAllByText(/轮询间隔至少/)).toHaveLength(1);
+    await user.click(check);
+    expect(await form.findByText(`连不上：${message}`)).toBeInTheDocument();
+    expect(form.getAllByText(/轮询间隔至少/)).toHaveLength(1);
   });
 
   it("保存失败：红字写原因，不离开表单", async () => {
@@ -256,6 +372,13 @@ describe("设置 › 渠道：接入页", () => {
     expect(advancedToggle()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("没认出这个邮箱，填一下服务器。")).toBeInTheDocument();
     expect(within(form).getByLabelText(/IMAP 服务器/)).toHaveValue("");
+    await user.type(within(form).getByLabelText(/IMAP 服务器/), "imap.example.test");
+    await user.type(within(form).getByLabelText(/SMTP 服务器/), "smtp.example.test");
+    expect(screen.queryByText(/填一下服务器/)).toBeNull();
+    await user.click(advancedToggle());
+    await user.click(within(form).getByLabelText(/邮箱地址/));
+    await user.tab();
+    expect(advancedToggle()).toHaveAttribute("aria-expanded", "false");
   });
 
   it("GitHub：按仓库指定列的是上面填的仓库", async () => {

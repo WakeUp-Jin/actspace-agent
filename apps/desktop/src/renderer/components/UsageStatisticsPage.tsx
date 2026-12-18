@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { distinctGroupLabels } from "../model-option-groups";
 import { BookOpen, Bot, ChartColumn, Clock, Code, Database, Gauge, RefreshCw, SquareTerminal } from "lucide-react";
 import type {
   SettingsV4NamespacePatch,
@@ -27,7 +28,7 @@ import { DASH, average, fmtDateTime, fmtDuration, fmtInt, fmtPct, fmtRelativeDay
 import type { UsageQuery } from "./usage/usage-query";
 import {
   PURPOSE_LABEL, SUBCOMMAND_PROGRAMS, cacheHitRate, costDetail, fmtCacheHit, failureLabel, fmtTrend, gapNote, modelCostDetail, modelSpeed, modelTokenDetail, modelsWithLabels,
-  phaseSegments, priceDetail, rangeDays, timeDetail, tokenDetail, tokenModelSegments, tokenTypeSegments, toolTimeSegments, trendModel,
+  groupCost, phaseSegments, priceDetail, rangeDays, rowCost, timeDetail, tokenDetail, tokenModelSegments, tokenTypeSegments, toolTimeSegments, trendModel,
 } from "./usage/usage-stats-model";
 
 /* 使用统计（front-统计页规范.md §2）：用了多少。数据来自 usage.getActivity，筛选不持久化，tab / 视图存 activity.usage。 */
@@ -104,6 +105,13 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
   const harnessNote = modelFiltered ? "不受模型、提供商筛选影响" : undefined;
 
   const options = data?.filterOptions;
+  const connections = settingsV4?.settings.models?.connections;
+  const names = useMemo(() => {
+    const groups = Object.values(connections ?? {}).map(({ connectionId, displayName }) => ({
+      key: connectionId, label: displayName?.trim() || connectionId,
+    }));
+    return new Map(distinctGroupLabels(groups).map(({ key, label }) => [key, label]));
+  }, [connections]);
   const workspaceLabel = (path: string) => workspaces.find((entry) => entry.path === path)?.label ?? path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
   const select = (label: string, value: string, values: readonly string[], allLabel: string, onChange: (value: string) => void, format: (value: string) => string = (value) => value) => (
     <SettingsSelect size="sm" ariaLabel={label} value={value || ALL} onChange={(next) => onChange(next === ALL ? "" : next)}
@@ -119,14 +127,14 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
     : range === "day" ? `每次请求 ${perRequest}`
       : `日均 ${costKnown && days ? fmtUsd(cost!.costUsd / days) : DASH} · 每次请求 ${perRequest}`;
   const toolCalls = data?.tools?.reduce((sum, tool) => sum + tool.calls, 0);
-  const bashCalls = data?.commands?.reduce((sum, command) => sum + command.calls, 0);
+  const commandCalls = data?.commands?.reduce((sum, command) => sum + command.calls, 0);
   const gap = gapNote(data);
   // 每次请求都没有用量时写「—」；显式的 0 照常显示。
   const tokensAllUnknown = Boolean(summary && summary.requestCount > 0 && summary.unknownTokenRequestCounts.total >= summary.requestCount);
   const loadingFirst = Boolean(isLoading && !data);
   const timeUntimed = data?.timing?.untimedRequests ?? 0;
 
-  const tokenSegments = summary ? (prefs.tokenView === "type" ? tokenTypeSegments(summary) : tokenModelSegments(data?.aggregates?.models ?? [])) : [];
+  const tokenSegments = summary ? (prefs.tokenView === "type" ? tokenTypeSegments(summary) : tokenModelSegments(data?.aggregates?.models ?? [], names)) : [];
   const timeSegments = data ? (prefs.timeView === "phase" ? phaseSegments(data) : toolTimeSegments(data)) : [];
   const timeTotal = timeSegments.reduce((sum, segment) => sum + segment.value, 0);
   const trend = data?.series ? trendModel(data.series, prefs.trendMetric) : null;
@@ -141,7 +149,7 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="统计筛选">
             <SegmentedControl size="sm" ariaLabel="统计时间范围" value={range} options={RANGE_OPTIONS} onChange={(value) => update({ range: RANGE_TO_PREF[value] })} />
             {select("筛选模型", model, options?.models ?? [], "全部模型", setModel)}
-            {select("筛选提供商", providerId, options?.providers ?? [], "全部提供商", setProviderId)}
+            {select("筛选提供商", providerId, options?.providers ?? [], "全部提供商", setProviderId, id => names.get(id) ?? id)}
             {select("筛选工作区", workspaceRoot, options?.workspaces ?? [], "全部工作区", setWorkspaceRoot, workspaceLabel)}
             <IconButton label="刷新使用统计" variant="ghost" className="ml-auto" disabled={isLoading} onClick={() => query(data?.rowsPage.page ?? 1)}>
               <RefreshCw size={15} aria-hidden="true" className={isLoading ? "animate-spin motion-reduce:animate-none" : undefined} />
@@ -180,7 +188,7 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
                   tip={cost?.unverifiedHistoricalRequestCount ? "包含来源未验证的历史记录" : undefined} onClick={() => { update({ trendMetric: "cost" }); jump("trend"); }} />
                 <MetricCard label="缓存命中率" value={summary ? fmtCacheHit(summary) : DASH} detail={summary ? `缓存读取 ${fmtTokens(summary.cacheReadTokens)}` : undefined} onClick={() => jump("tokens")} />
                 <MetricCard label="模型请求" value={fmtInt(summary?.requestCount)} detail={summary ? `失败 ${fmtInt(summary.failedRequestCount)} · 重试 ${fmtInt(summary.retryCount)}` : undefined} onClick={() => openDetail("models")} />
-                <MetricCard label="工具调用" value={fmtInt(toolCalls)} detail={bashCalls == null ? undefined : `Bash 命令 ${fmtInt(bashCalls)} 次`} onClick={() => jump("tools")} />
+                <MetricCard label="工具调用" value={fmtInt(toolCalls)} detail={commandCalls == null ? undefined : `命令执行 ${fmtInt(commandCalls)} 次`} onClick={() => jump("tools")} />
               </MetricRow>
               {gap ? (
                 <Tooltip>
@@ -231,22 +239,22 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
                   <RankList ariaLabel="工具调用" color="var(--act-context-tools)" rows={(data?.tools ?? []).map(toolRank)} />
                 </StatsCard>
                 <StatsCard id="commands" title="命令执行" icon={SquareTerminal} span={3} flash={flashId === "commands"} note={harnessNote}
-                  aside={bashCalls == null ? undefined : `${fmtInt(bashCalls)} 次`}>
+                  aside={commandCalls == null ? undefined : `${fmtInt(commandCalls)} 次`}>
                   <RankList ariaLabel="命令执行" color="var(--act-context-rules)" rows={(data?.commands ?? []).map(commandRank)} />
                 </StatsCard>
                 <StatsCard id="agents" title="子 Agent 与辅助模型" icon={Bot} span={3} flash={flashId === "agents"} note={harnessNote}>
                   <StatsScroll>
-                    <SubHeading aside={fmtUsd(data?.subagents?.reduce((sum, row) => sum + row.costUsd, 0))}>子 Agent</SubHeading>
+                    <SubHeading aside={groupCost(data?.subagents)}>子 Agent</SubHeading>
                     <RankList scroll={false} ariaLabel="子 Agent" color="var(--act-context-summarized)" empty="没有调用子 Agent" rows={(data?.subagents ?? []).map((row) => ({
                       key: row.preset, name: row.preset, value: row.calls,
-                      sub: `平均 ${fmtDuration(average(row.durationMs, row.durationSamples))} · ${fmtTokens(row.totalTokens)} · ${fmtUsd(row.costUsd)}`,
-                      detail: { title: row.preset, mono: true, rows: [["失败", `${fmtInt(row.failed)} 次`], ["平均耗时", fmtDuration(average(row.durationMs, row.durationSamples))], ["Token / 费用", `${fmtTokens(row.totalTokens)} / ${fmtUsd(row.costUsd)}`]] },
+                      sub: `平均 ${fmtDuration(average(row.durationMs, row.durationSamples))} · ${fmtTokens(row.totalTokens)} · ${rowCost(row)}`,
+                      detail: { title: row.preset, mono: true, rows: [["失败", `${fmtInt(row.failed)} 次`], ["平均耗时", fmtDuration(average(row.durationMs, row.durationSamples))], ["Token / 费用", `${fmtTokens(row.totalTokens)} / ${rowCost(row)}`]] },
                     }))} />
                     <div className="h-3" />
-                    <SubHeading aside={fmtUsd(data?.auxiliary?.reduce((sum, row) => sum + row.costUsd, 0))}>辅助模型</SubHeading>
+                    <SubHeading aside={groupCost(data?.auxiliary)}>辅助模型</SubHeading>
                     <RankList scroll={false} mono={false} ariaLabel="辅助模型" color="var(--act-context-system)" empty="没有辅助模型请求" rows={(data?.auxiliary ?? []).map((row) => ({
-                      key: row.purpose, name: PURPOSE_LABEL[row.purpose] ?? row.purpose, value: row.calls, sub: fmtUsd(row.costUsd),
-                      detail: { title: PURPOSE_LABEL[row.purpose] ?? row.purpose, rows: [["调用", `${fmtInt(row.calls)} 次`], ["费用", fmtUsd(row.costUsd)], ["平均每次", fmtUsd(average(row.costUsd, row.calls), true)]] },
+                      key: row.purpose, name: PURPOSE_LABEL[row.purpose] ?? row.purpose, value: row.calls, sub: rowCost(row),
+                      detail: { title: PURPOSE_LABEL[row.purpose] ?? row.purpose, rows: [["调用", `${fmtInt(row.calls)} 次`], ["费用", rowCost(row)], ["平均每次", rowCost(row, true)]] },
                     }))} />
                   </StatsScroll>
                 </StatsCard>
@@ -266,9 +274,9 @@ export function UsageStatisticsPage({ activitySnapshot: data = null, isLoading, 
                     <DataTable ariaLabel="请求明细" columns={REQUEST_COLUMNS} rows={data?.rows ?? []} rowKey={(row) => row.activityId} empty="所选范围内暂无请求"
                       footer={data ? <Pager page={data.rowsPage.page} totalPages={data.rowsPage.totalPages} totalRows={data.rowsPage.totalRows} busy={isLoading} onPageChange={query} /> : null} />
                   ) : prefs.activeTab === "models" ? (
-                    <DataTable ariaLabel="模型" columns={MODEL_COLUMNS} rows={modelsWithLabels(data?.aggregates?.models ?? [])} rowKey={(row) => row.key} sort={modelSort} onSortChange={setModelSort} />
+                    <DataTable ariaLabel="模型" columns={MODEL_COLUMNS} rows={modelsWithLabels(data?.aggregates?.models ?? [], names)} rowKey={(row) => row.key} sort={modelSort} onSortChange={setModelSort} />
                   ) : prefs.activeTab === "providers" ? (
-                    <DataTable ariaLabel="提供商" columns={PROVIDER_COLUMNS} rows={providerRows(data)} rowKey={(row) => row.key} defaultSort={{ key: "cost", dir: "desc" }} />
+                    <DataTable ariaLabel="提供商" columns={PROVIDER_COLUMNS} rows={providerRows(data, names)} rowKey={(row) => row.key} defaultSort={{ key: "cost", dir: "desc" }} />
                   ) : prefs.activeTab === "tools" ? (
                     <DataTable ariaLabel="工具" columns={TOOL_COLUMNS} rows={data?.tools ?? []} rowKey={(row) => row.name} sort={toolSort} onSortChange={setToolSort} />
                   ) : prefs.activeTab === "commands" ? (
@@ -366,10 +374,10 @@ const REQUEST_COLUMNS: TableColumn<UsageActivityRow>[] = [
   { key: "status", label: "状态", render: (row) => <Pill tone={STATUS_PILL[row.status].tone}>{STATUS_PILL[row.status].label}</Pill> },
 ];
 
-type ModelRow = UsageActivityAggregate & { displayLabel: string };
+type ModelRow = ReturnType<typeof modelsWithLabels>[number];
 const MODEL_COLUMNS: TableColumn<ModelRow>[] = [
   { key: "model", label: "模型", mono: true, render: (row) => row.label, sortValue: (row) => row.label },
-  { key: "provider", label: "提供商", render: (row) => <span className="text-text-muted">{row.providerId ?? DASH}</span>, sortValue: (row) => row.providerId ?? "" },
+  { key: "provider", label: "提供商", render: (row) => <span className="text-text-muted">{row.providerLabel ?? DASH}</span>, sortValue: (row) => row.providerLabel ?? "" },
   { key: "requests", label: "请求", align: "right", render: (row) => fmtInt(row.count), sortValue: (row) => row.count },
   { key: "tokens", label: "Token", align: "right", render: (row) => <HoverValue label="Token 明细" detail={modelTokenDetail(row)}>{fmtTokens(row.totalTokens)}</HoverValue>, sortValue: (row) => row.totalTokens },
   { key: "cache", label: "缓存命中", align: "right", render: (row) => fmtCacheHit(row), sortValue: (row) => cacheHitRate(row) },
@@ -382,9 +390,12 @@ const MODEL_COLUMNS: TableColumn<ModelRow>[] = [
 ];
 
 type ProviderRow = UsageActivityAggregate & { modelCount: number };
-function providerRows(data: UsageActivitySnapshot | null): ProviderRow[] {
+function providerRows(data: UsageActivitySnapshot | null, names: ReadonlyMap<string, string>): ProviderRow[] {
   const models = data?.aggregates?.models ?? [];
-  return (data?.aggregates?.providers ?? []).map((provider) => ({ ...provider, modelCount: models.filter((model) => model.key.startsWith(`${provider.key}/`)).length }));
+  return (data?.aggregates?.providers ?? []).map((provider) => ({
+    ...provider, label: names.get(provider.connectionId ?? "") ?? provider.label,
+    modelCount: models.filter((model) => model.key.startsWith(`${provider.key}/`)).length,
+  }));
 }
 const PROVIDER_COLUMNS: TableColumn<ProviderRow>[] = [
   { key: "provider", label: "提供商", mono: true, render: (row) => row.label, sortValue: (row) => row.label },

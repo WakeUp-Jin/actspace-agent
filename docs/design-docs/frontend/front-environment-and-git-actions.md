@@ -11,13 +11,15 @@ Environment 是聊天态顶栏里的本地工作区控制面（`components/works
 - Environment 是单个 icon-only 按钮（`aria-label="查看工作区环境"`，tooltip「工作区环境」），挂在中间栏右侧，popover 向下对齐末端展开；右侧对象栏的对象菜单与右侧面板不跟着它堆叠。
 - 只在聊天态且 Review 可用、非 Chat 模式、有执行根时显示（`WorkbenchLayout`）；非聊天页面和 Chat 会话不显示，避免误导为绑定当前会话 workspace。
 - 紧凑窗口（< 880px）下右侧对象覆盖层打开后，中间栏的 Environment 暂时退场，避免挡住对象 Tab；popover 做碰撞避让，不参与主区宽度计算。
-- 「在外部应用中打开」不在这里：它是右侧文件视图里针对当前文件的 `OpenInAppMenu`，见右侧面板规范；支持的外部应用（VS Code、Cursor、Finder、Terminal、iTerm2）的探测、图标和打开都在 main，renderer 只传稳定 tool id 和 workspaceRoot / relativePath，不传命令或应用路径。
+- 「在外部应用中打开」不在这里：它是右侧文件视图里针对当前文件的 `OpenInAppMenu`，见右侧面板规范；macOS 的 VS Code、Cursor、Finder、Terminal、iTerm2 由 main 探测和打开，Windows 和 Linux 可在系统文件管理器定位文件，renderer 只传稳定 tool id 和 workspaceRoot / relativePath，不传命令或应用路径。
 
 ## 信息模型
 
+每次打开工作区环境，同时刷新分支信息和当前会话执行目录的 Review 摘要。工作树的改动计数只属于该工作树。读取失败时显示「读取变更失败」。切换工作区后丢弃旧目录迟到的环境响应。
+
 popover 宽 304px，每次打开刷新环境状态，workspace 变化时清空旧状态；行高约 32px，图标 14–16px，分组用分隔线，不堆大卡片。顺序为：
 
-1. **变更**：当前 workspace 相对 `HEAD` 的 staged、unstaged、untracked 全部变更，行尾 `+N -M`（additions 用 success、deletions 用 danger），无变更显示「无变更」，加载中是 spinner。点击创建或聚焦当前 workspace 的右侧 Review Tab，不在 popover 内重复渲染 diff；Review 返回 partial 或 warning 时仍展示可用统计。
+1. **变更**：当前 workspace 相对 `HEAD` 的 staged、unstaged、untracked 全部变更，行尾 `+N -M`（additions 用 success、deletions 用 danger），无变更显示「无变更」，加载中是 spinner。点击创建或聚焦当前 workspace 的右侧 Review Tab，不在 popover 内重复渲染 diff；Review 返回 partial 或 warning 时仍展示可用统计。工作区确认 Git 不可用时，在「变更」行显示「本机没有可用的 Git」，保留进入审查面板的按钮，隐藏分支及提交推送入口。
 2. **本机 / 工作树**：`git rev-parse --git-dir` 与 `--git-common-dir` 指向不同目录时显示「工作树」，否则「本机」（非 Git 目录也是「本机」）；只展示环境类型，完整路径放 `title` / 次级可访问文本，避免同名目录歧义。
 3. **分支**：有 symbolic branch 时显示真实短名称并可打开分支菜单；无分支（detached HEAD 或尚未初始化）时显示「创建分支」。非 Git 目录点击只提示「当前目录不是 Git 仓库。」，不隐式 `git init`。
 4. **提交或推送**：仅在 Git repository 中可用，直接打开统一 Git 面板。
@@ -41,7 +43,7 @@ popover 宽 304px，每次打开刷新环境状态，workspace 变化时清空�
 
 - 顶部是当前分支（detached HEAD 时是「新分支」并默认进入新分支模式、预填 `actspace/<session-title-slug>`）和 `+N -M`；下方「提交说明」留空时 main 用本地确定性规则生成默认 message（不调用付费模型）。
 - 「包含未暂存的变更」默认勾选：`git add -A` + `git commit -m <message>`；取消勾选只提交已暂存内容，没有 staged changes 时明确返回 nothing to commit。
-- 底部「提交」（支持 ⌘↵）、「提交并推送」、「推送」；没有可提交变更时禁用前两项，推送按分支 / upstream 状态决定是否可用。detached HEAD 下提交会先创建用户填写的新分支再提交，推送不隐式创建分支。commit hook 失败时保留 Git 状态，不跳过 hook、不自动 reset。
+- 底部「提交」（macOS 用 ⌘↵，Windows 和 Linux 用 Ctrl+Enter）、「提交并推送」、「推送」；没有可提交变更时禁用前两项，推送按分支 / upstream 状态决定是否可用。detached HEAD 下提交会先创建用户填写的新分支再提交，推送不隐式创建分支。commit hook 失败时保留 Git 状态，不跳过 hook、不自动 reset。
 - 推送：已有 upstream 用普通 `git push`；无 upstream 且单 remote 用 `git push -u <remote> <branch>`；多 remote 先弹「选择远程仓库」，不猜目标；无 remote 报 `No Git remote configured`，不自动新增。推送失败展示脱敏后的 Git 错误，不重试、不 force、不 pull、不 rebase。「提交并推送」中提交成功而推送失败时，必须区分「本地提交已完成」和「推送未完成」。
 - 操作结果以反馈行呈现在 Environment popover 底部（如「已提交 abc123」「已推送 main」「已创建并切换到 …」）。
 

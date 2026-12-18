@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import { PROTOCOL_LABELS, findProviderTemplate, type ConnectionView } from "@actspace/shared";
+import { distinctGroupLabels } from "../../../model-option-groups";
 import { Button } from "../../ui/Button";
 import { ProviderLogo } from "../ProviderLogo";
 import { SettingGroup, SettingLinkRow, SettingTag, StatusDot, type StatusTone } from "../SettingsPrimitives";
@@ -19,6 +20,7 @@ export function ConnectionLogo({ connection, size }: { connection: ConnectionVie
 
 export function ConnectionListSection({ connections }: { connections: readonly ConnectionView[] }) {
   const { go } = useModelsPage();
+  const rows = distinctGroupLabels(connections.map(connection => ({ key: connection.connectionId, label: connection.label, connection })));
   return (
     <SettingGroup
       title="模型连接"
@@ -32,14 +34,14 @@ export function ConnectionListSection({ connections }: { connections: readonly C
     >
       {connections.length === 0 ? (
         <div className="px-4 py-4 text-act-sm text-text-muted">还没有连接。</div>
-      ) : connections.map((connection) => {
+      ) : rows.map(({ label, connection }) => {
         const pending = pendingCount(connection);
         const status = connectionStatus(connection);
         return (
           <SettingLinkRow
             key={connection.connectionId}
             leading={<ConnectionLogo connection={connection} size="sm" />}
-            title={<>{connection.label}{connection.relay ? <SettingTag>中转</SettingTag> : null}</>}
+            title={<>{label}{connection.relay ? <SettingTag>中转</SettingTag> : null}</>}
             description={PROTOCOL_LABELS[connection.protocol]}
             value={<span className="tabular-nums">{connection.models.length} 个模型</span>}
             trailing={(

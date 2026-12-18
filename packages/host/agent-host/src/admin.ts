@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import { mkdir, open, readdir, rm, lstat, realpath, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { processStartedAt, SessionWriterLease } from "@actspace/session-persistence-jsonl";
 import { isRecord, type HostLockOwner, type HostReplacementRequest } from "@actspace/shared/host-protocol";
+import { windowsAdminDirectory } from "./windows-admin-directory.js";
 import { writeDurableJson } from "./storage.js";
 export type AdminCommand = "status" | "pair-endpoint" | "pair" | "devices" | "revoke" | "stop" | "replace" | "model";
 export interface AdminRequest {
@@ -76,6 +77,13 @@ async function replaceHost(owner: HostLockOwner, signal?: AbortSignal) {
   }
 }
 
+// On Windows the queue is protected by its owner-only directory ACL, not POSIX mode bits.
+function privateEntry(info: Stats): boolean {
+  return process.platform === "win32"
+    ? info.isDirectory() || info.nlink === 1
+    : (info.mode & 0o077) === 0 && (!process.getuid || info.uid === process.getuid());
+}
+
 /** Private queue. Only this holder can authorize its own replacement. */
 export class HostAdmin {
   #lease: SessionWriterLease | undefined;
@@ -84,9 +92,10 @@ export class HostAdmin {
   readonly root: string;
   constructor(dataRoot: string, private readonly dispatch: (request: AdminRequest) => Promise<unknown>, private readonly options: LaunchOptions = {}) { this.root = join(dataRoot, "host-admin"); }
   async open(): Promise<void> {
-    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    if (process.platform === "win32") await windowsAdminDirectory(this.root, true);
+    else await mkdir(this.root, { recursive: true, mode: 0o700 });
     const info = await lstat(this.root);
-    if (info.isSymbolicLink() || !info.isDirectory() || (info.mode & 0o077) !== 0 || (process.getuid && info.uid !== process.getuid())) throw new Error("Host admin directory must be owned by current user with mode 0700");
+    if (info.isSymbolicLink() || !info.isDirectory() || !privateEntry(info)) throw new Error("Host admin directory must be owned by current user with mode 0700");
     const kind = this.options.launch ?? "manual";
     const root = await realpath(join(this.root, ".."));
     const before = await readHostOwner(root);
@@ -116,14 +125,16 @@ export class HostAdmin {
       for (const name of (await readdir(this.root)).slice(0, 256)) {
         if (!/^[0-9a-f-]{36}\.(request|response)\.json$/.test(name)) continue;
         const path = join(this.root, name);
-        // O_NOFOLLOW 打开后用同一句柄 stat 与读：检查与读取之间文件不会被换掉；符号链接在 open 时就被拒绝。
-        const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => undefined);
+        const entry = process.platform === "win32" ? await lstat(path) : undefined;
+        if (entry && !entry.isFile()) continue;
+        const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => undefined);
         if (!handle) continue;
         let text: string;
         try {
           const info = await handle.stat();
+          if (entry && (entry.dev !== info.dev || entry.ino !== info.ino)) continue;
           if (Date.now() - info.mtimeMs > 60_000) { await rm(path, { force: true }); continue; }
-          if (!info.isFile() || !name.endsWith(".request.json") || info.size > 4096 || (info.mode & 0o077) !== 0 || (process.getuid && info.uid !== process.getuid())) continue;
+          if (!info.isFile() || !name.endsWith(".request.json") || info.size > 4096 || !privateEntry(info)) continue;
           text = await handle.readFile("utf8");
         } finally { await handle.close(); }
         const nonce = name.slice(0, 36);
@@ -156,20 +167,24 @@ function isAdminRequest(request: Record<string, unknown>): request is AdminReque
 }
 export async function requestHostAdmin(dataRoot: string, command: AdminCommand, options: Pick<AdminRequest, "deviceId" | "force" | "owner" | "port" | "challenge" | "endpoint"> = {}): Promise<unknown> {
   const root = join(dataRoot, "host-admin"), info = await lstat(root);
-  if (info.isSymbolicLink() || !info.isDirectory() || (info.mode & 0o077) !== 0 || (process.getuid && info.uid !== process.getuid())) throw new Error("Unsafe Host admin directory");
+  if (info.isSymbolicLink() || !info.isDirectory() || !privateEntry(info)) throw new Error("Unsafe Host admin directory");
+  if (process.platform === "win32") await windowsAdminDirectory(root, false);
   const nonce = randomUUID(), requestPath = join(root, `${nonce}.request.json`), responsePath = join(root, `${nonce}.response.json`);
   await writeDurableJson(requestPath, { nonce, command, ...options, createdAt: Date.now() });
   try {
     for (let attempt = 0; attempt < 100; attempt++) {
       try {
-        const handle = await open(responsePath, constants.O_RDONLY | constants.O_NOFOLLOW).catch((error: NodeJS.ErrnoException) => {
+        const entry = process.platform === "win32" ? await lstat(responsePath) : undefined;
+        if (entry && !entry.isFile()) throw new Error("Unsafe admin response");
+        const handle = await open(responsePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch((error: NodeJS.ErrnoException) => {
           if (error.code === "ELOOP") throw new Error("Unsafe admin response");
           throw error;
         });
         let text: string;
         try {
           const responseInfo = await handle.stat();
-          if (!responseInfo.isFile() || responseInfo.size > 1024 * 1024 || (responseInfo.mode & 0o077) !== 0 || (process.getuid && responseInfo.uid !== process.getuid())) throw new Error("Unsafe admin response");
+          if (entry && (entry.dev !== responseInfo.dev || entry.ino !== responseInfo.ino)) throw new Error("Unsafe admin response");
+          if (!responseInfo.isFile() || responseInfo.size > 1024 * 1024 || !privateEntry(responseInfo)) throw new Error("Unsafe admin response");
           text = await handle.readFile("utf8");
         } finally { await handle.close(); }
         const response: unknown = JSON.parse(text);

@@ -121,5 +121,6 @@ export function nextRun(draft: ScheduleDraft, now: number = Date.now()): NextRun
   } else if (draft.mode === "cron") {
     target = nextCron(draft.cron, fakeNow);
   }
-  return target === null ? BAD : { ok: true, text: `下一次：${describe(target, fakeNow)}` };
+  if (target === null || !Number.isFinite(new Date(target).getTime())) return BAD;
+  return { ok: true, text: `下一次：${describe(target, fakeNow)}` };
 }

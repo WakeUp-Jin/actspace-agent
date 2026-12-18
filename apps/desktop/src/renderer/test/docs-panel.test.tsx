@@ -57,6 +57,14 @@ beforeEach(() => {
 });
 
 describe("文档面板", () => {
+  it("在本机文件管理器中定位文档，不调用默认应用", async () => {
+    const openFile = vi.fn(async () => ({ ok: true }));
+    overrideBridge({ "workspaces.openFile": openFile });
+    await renderDocs({ select: README });
+    await userEvent.click(await screen.findByRole("button", { name: "在文件管理器中显示" }));
+    expect(openFile).toHaveBeenCalledWith({ workspaceRoot: "/ws", relativePath: README, action: "reveal" });
+  });
+
   it("没选文档时给出提示，树里只有 Markdown，文件夹显示篇数", async () => {
     await renderDocs();
     expect(await screen.findByText("从右侧选择一篇文档")).toBeInTheDocument();
@@ -177,6 +185,35 @@ describe("文档面板", () => {
     expect(await screen.findByRole("img", { name: "有未保存的改动" })).toBeInTheDocument();
     await editorWith("草稿内容");
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Windows", "\r\n", "\uFEFF"],
+    ["Windows UTF-8", "\r\n", ""],
+    ["LF", "\n", ""],
+  ])("保存并撤销编辑时保留 %s 文本格式，换行不会被误判为改动", async (_kind, eol, bom) => {
+    const write = vi.fn(async (input: { content: string }) => ({ ok: true as const, mtimeMs: 2000, size: input.content.length }));
+    const source = "# 标题\n\n正文\n";
+    const content = bom + source.replaceAll("\n", eol);
+    overrideBridge({
+      "workspaces.readFile": async ({ relativePath }: { relativePath: string }) => ({
+        relativePath, renderKind: "markdown" as const, content, size: content.length, mtimeMs: 1000,
+      }),
+      "workspaces.writeMarkdownFile": write,
+    });
+    await renderDocs({ select: "AGENTS.md" });
+    const view = await editorWith("正文");
+    expect(getDocument(view)).toBe(source);
+    expect(dirtyDot()).toBeNull();
+    await act(async () => { view.dispatch({ selection: { anchor: view.state.doc.length } }); });
+    await typeSynced(view, "新行\n");
+    await waitFor(() => expect(dirtyDot()).toBeInTheDocument());
+    await act(async () => { pressKey(view, { key: "s", keyCode: 83, ctrlKey: true }); });
+    await waitFor(() => expect(write).toHaveBeenCalledWith(expect.objectContaining({ content: content + "新行" + eol })));
+    await waitFor(() => expect(dirtyDot()).toBeNull());
+    await typeSynced(view, "X");
+    await act(async () => { view.dispatch({ changes: { from: view.state.doc.length - 1, to: view.state.doc.length } }); });
+    await waitFor(() => expect(dirtyDot()).toBeNull());
   });
 
   it("⌘S 保存调用 writeMarkdownFile，保存后圆点消失", async () => {

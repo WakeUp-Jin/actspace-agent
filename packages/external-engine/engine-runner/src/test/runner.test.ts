@@ -1,7 +1,7 @@
+import { fixtureCommand } from "../../../engine-driver/src/test/fixtures/cli.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { detectEngine, startEngine, type EngineId, type EngineStartOptions } from "@actspace/engine-driver";
 import { createCoreCodecRegistry } from "@actspace/session-journal";
@@ -10,7 +10,6 @@ import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import type { ApprovalDecision, ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { OUTPUT_LIMIT, TRUNCATED_NOTE, engineSessionOf, runEngineTurn, type EngineLiveEvent, type EnginePermissionMode, type EngineSession, type EngineTurnInput } from "../index.js";
 
-const fixtures = fileURLToPath(new URL("../../../engine-driver/src/test/fixtures/", import.meta.url));
 const dirs: string[] = [];
 let root = "";
 let store: SessionStore;
@@ -88,7 +87,7 @@ async function run(setup: Setup = {}) {
     driver: {
       detect: detectEngine,
       start: (id, options) => { starts.push(options); return startEngine(id, options); },
-      command: join(fixtures, engine === "codex" ? "fake-codex.mjs" : "fake-claude.mjs"),
+      command: fixtureCommand(engine === "codex" ? "codex" : "claude"),
     },
   });
   await session.flush();
@@ -134,6 +133,19 @@ describe("engine runner", () => {
     expect(second.starts[0]!.resumeId).toBe(ref!.externalId);
     expect(second.result.error).toBeUndefined();
     expect(second.result.reason).toBe("completed");
+  });
+
+  it.each(["claude-code", "codex"] as const)("keeps tool calls unique when %s restarts its numbering every turn", async (engine) => {
+    const first = await run({ engine });
+    const second = await run({ engine, session: first.session, runId: "2" });
+    const third = await run({ engine, session: first.session, runId: "3" });
+    expect(third.result.error).toBeUndefined();
+    expect(third.result.reason).toBe("completed");
+    const calls = data<{ callId: string }>(third.events, "tool/call").map(call => call.callId);
+    const original = data<{ callId: string }>(first.events, "tool/call")[0]!.callId;
+    expect(calls).toEqual([original, `${second.result.turnId.slice(0, 8)}-${original}`, `${third.result.turnId.slice(0, 8)}-${original}`]);
+    expect(data<{ callId: string }>(third.events, "tool/result").map(result => result.callId)).toEqual(calls);
+    expect(third.inspected.accessState).toBe("read-write");
   });
 
   it("runs a Codex turn through the same path", async () => {

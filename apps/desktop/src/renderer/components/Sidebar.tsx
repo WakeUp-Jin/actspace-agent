@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { useSessionBrowse } from "../session/SessionBrowseContext";
+import { formatAccelerator } from "../shortcuts";
 import { Blocks, Grid2x2Plus, Settings, Sparkles, SquarePen } from "lucide-react";
 import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
 import { useSessionActions, type NewSessionInput } from "../session/session-actions-context";
@@ -91,7 +92,7 @@ export const Sidebar = memo(function Sidebar({
           >
             <SquarePen size={14} />
             <span className={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}>新建会话</span>
-            <span className={SIDEBAR_PRIMARY_ACTION_SHORTCUT_CLASS} aria-hidden="true">⌘N</span>
+            <span className={SIDEBAR_PRIMARY_ACTION_SHORTCUT_CLASS} aria-hidden="true">{formatAccelerator("CommandOrControl+N")}</span>
           </button>
         </div>
         <PlainButton className={SIDEBAR_PRIMARY_ACTION_CLASS} onClick={() => onNewSpace?.()}>

@@ -36,7 +36,7 @@ export function SkillsSection({
   const [items, setItems] = useState<SkillCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -45,7 +45,7 @@ export function SkillsSection({
       setItems(result.items);
     } catch (error) {
       console.error("Failed to list skills", error);
-      setMessage("加载 Skill 列表失败。");
+      setMessage({ ok: false, text: "加载 Skill 列表失败。" });
     } finally {
       setLoading(false);
     }
@@ -65,7 +65,7 @@ export function SkillsSection({
     try {
       await onUpdate({ skills: { disabled: [...disabled] } });
     } catch {
-      setMessage("保存失败，请重试。当前启用状态未更改。");
+      setMessage({ ok: false, text: "保存失败，请重试。当前启用状态未更改。" });
     } finally {
       setSaving(false);
     }
@@ -76,13 +76,13 @@ export function SkillsSection({
     try {
       const result = await skillsApi.install();
       if (result.ok) {
-        setMessage(`已安装 Skill：${result.name ?? ""}`);
+        setMessage({ ok: true, text: `已安装 Skill：${result.name ?? ""}` });
         await refresh();
       } else if (!result.canceled) {
-        setMessage(result.error ?? "安装失败。");
+        setMessage({ ok: false, text: result.error ?? "安装失败。" });
       }
     } catch {
-      setMessage("安装失败，请稍后重试。");
+      setMessage({ ok: false, text: "安装失败，请稍后重试。" });
     }
   };
 
@@ -92,13 +92,13 @@ export function SkillsSection({
     try {
       const result = await skillsApi.uninstall({ directory: item.directory });
       if (result.ok) {
-        setMessage(`已卸载：${item.name}`);
+        setMessage({ ok: true, text: `已卸载：${item.name}` });
         await refresh();
       } else {
-        setMessage(result.error ?? "卸载失败。");
+        setMessage({ ok: false, text: result.error ?? "卸载失败。" });
       }
     } catch {
-      setMessage("卸载失败，请稍后重试。");
+      setMessage({ ok: false, text: "卸载失败，请稍后重试。" });
     }
   };
 
@@ -123,7 +123,9 @@ export function SkillsSection({
       </div>
 
       {message ? (
-        <p className={`text-act-xs ${message.includes("失败") ? "text-on-danger" : "text-on-success"}`}>{message}</p>
+        <p role={message.ok ? "status" : "alert"} className={`break-words text-act-xs ${message.ok ? "text-on-success" : "text-on-danger"}`}>
+          {message.text}
+        </p>
       ) : null}
 
       <SettingGroup

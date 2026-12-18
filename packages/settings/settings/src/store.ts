@@ -336,7 +336,22 @@ export class ServiceSettings {
     try {
       const snapshot = await this.commit(input.expectedRevision, [input.namespace], ({ settings }) => {
         if (input.namespace === "models") mergeModels(settings, input.patch);
-        else Object.assign(settings[input.namespace], input.patch);
+        else if (input.namespace === "tools") {
+          const { plugins, searchProviders, ...fields } = input.patch;
+          if (plugins !== undefined) {
+            if (!isRecord(plugins)) invalid();
+            settings.tools.plugins = { ...settings.tools.plugins, ...plugins };
+          }
+          if (searchProviders !== undefined) {
+            if (!isRecord(searchProviders)) invalid();
+            Object.assign(settings.tools.searchProviders, searchProviders);
+          }
+          Object.assign(settings.tools, fields);
+        } else if (input.namespace === "general") settings.general = { ...settings.general, ...input.patch };
+        else if (input.namespace === "media") settings.media = { ...settings.media, ...input.patch };
+        else if (input.namespace === "skills") settings.skills = { ...settings.skills, ...input.patch };
+        else if (input.namespace === "subagents") settings.subagents = { ...settings.subagents, ...input.patch };
+        else invalid();
       });
       return { ok: true, snapshot };
     } catch (error) {

@@ -20,8 +20,8 @@ it("snapshots workspace results and rejects cross-session reads and symlink esca
     await rm(join(workspace, "result.txt"));
     const reopened = new HostArtifacts(new HostUploads(join(root, "uploads")), new NodeArtifactStore(join(root, "data")));
     expect(Buffer.from((await reopened.read("s", ref.id, 0, 100)).data, "base64").toString()).toBe("original");
-    await writeFile(join(root, "secret"), "outside"); await symlink(join(root, "secret"), join(workspace, "escape"));
-    await expect(artifacts.reference("s", workspace, "escape")).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    await writeFile(join(root, "secret"), "outside"); await symlink(root, join(workspace, "escape"), "junction");
+    await expect(artifacts.reference("s", workspace, "escape/secret")).rejects.toMatchObject({ kind: "FORBIDDEN" });
     await expect(artifacts.reference("s", workspace, "../secret")).rejects.toMatchObject({ kind: "FORBIDDEN" });
     await writeFile(join(workspace, "..notes.txt"), "dots");
     expect(await artifacts.reference("s", workspace, "..notes.txt")).toMatchObject({ name: "..notes.txt", size: 4 });

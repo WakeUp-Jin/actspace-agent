@@ -50,6 +50,9 @@ export function ToolsSection({
   const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const imageTriggerRef = useRef<HTMLElement | null>(null);
   const image = settings.imageGeneration ?? { hasApiKey: false, baseUrl: DEFAULT_IMAGE_GENERATION_BASE_URL, model: DEFAULT_IMAGE_GENERATION_MODEL };
+  // 工具偏好只写桌面本机服务。解释器是否可用由执行端插件判断。
+  const windows = /^Win/i.test(navigator.platform);
+  const bashApprovalLabel = "执行前确认";
   const bashEnabled = tools.isEnabled("bash");
   const browserEnabled = tools.isEnabled(BROWSER_TOOL_GROUP) && tools.isEnabled("browser_help");
   const browserExecutionTools = BROWSER_TOOL_ITEMS.filter((tool) => tool.kind !== "capability");
@@ -122,6 +125,7 @@ export function ToolsSection({
           <SpeechServiceRow
             settingsV4={settingsV4}
             onUpdateNamespace={onUpdateNamespace}
+            onRefresh={onRefresh}
             autoOpen={focusSpeech}
             onAutoOpened={onSpeechFocused}
           />
@@ -156,25 +160,25 @@ export function ToolsSection({
       </SettingGroup>
 
       <SettingGroup title="终端" headingLevel={3}>
-        {PRIMARY_TOOL_ITEMS.filter((tool) => tool.name === "bash").map((tool) => (
+        {PRIMARY_TOOL_ITEMS.filter((tool) => tool.name === (windows ? "pwsh" : "bash")).map((tool) => (
           <SettingRow
             key={tool.name}
             title={tool.label}
-            control={<Toggle checked={bashEnabled} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
+            control={<Toggle checked={tools.isEnabled(tool.name)} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
           />
         ))}
-        <SettingRow
+        {!windows && <SettingRow
           disabled={!bashEnabled}
-          title="执行前确认"
+          title={bashApprovalLabel}
           control={
             <Toggle
               checked={bashAlwaysAsk}
               disabled={!bashEnabled}
               onChange={(next) => writeToolsPatch({ bash: { alwaysAsk: next } }, () => onUpdate({ agent: { bashAlwaysAsk: next } }), "Bash review settings")}
-              ariaLabel="执行前确认"
+              ariaLabel={bashApprovalLabel}
             />
           }
-        />
+        />}
       </SettingGroup>
 
       {browserPluginLoaded ? <SettingGroup title="浏览器" headingLevel={3}>

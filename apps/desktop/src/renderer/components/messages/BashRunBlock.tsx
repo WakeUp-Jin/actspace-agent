@@ -204,7 +204,7 @@ function BashExecutionBlock({
       <button
         type="button"
         className={`${BACKGROUND_TAG_CLASS} ${BACKGROUND_TAG_LINK_CLASS}`}
-        title="在右侧「后台任务」里查看输出"
+        title="在右侧查看后台任务详情"
         onClick={() => openBackgroundTask(backgroundTaskId)}
       >
         后台

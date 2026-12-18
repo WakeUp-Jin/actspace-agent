@@ -8,6 +8,7 @@
 
 import { CodeXml, Folder, MonitorUp, SquareTerminal } from "lucide-react";
 import type { WorkspaceOpenTool, WorkspaceOpenToolId } from "@actspace/shared";
+import { fileManagerName } from "../../../file-manager";
 
 const LAST_TOOL_KEY = "actspace.workspace.open-tool.v1";
 
@@ -20,14 +21,14 @@ const LAST_TOOL_KEY = "actspace.workspace.open-tool.v1";
 export const OPEN_TOOL_LABELS: Record<WorkspaceOpenToolId, string> = {
   vscode: "VS Code",
   cursor: "Cursor",
-  finder: "Finder",
+  get finder() { return fileManagerName(navigator.platform); },
   terminal: "Terminal",
   iterm2: "iTerm2",
 };
 
 const TOOL_IDS = new Set<string>(Object.keys(OPEN_TOOL_LABELS));
 
-/** Finder 一定存在，所以它是最安全的兜底默认值。 */
+/** 默认选择系统文件管理器。 */
 export function readStoredOpenTool(): WorkspaceOpenToolId {
   const stored = typeof window === "undefined" ? null : window.localStorage.getItem(LAST_TOOL_KEY);
   return stored && TOOL_IDS.has(stored) ? (stored as WorkspaceOpenToolId) : "finder";

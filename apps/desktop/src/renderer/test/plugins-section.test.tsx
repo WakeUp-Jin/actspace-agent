@@ -141,6 +141,18 @@ describe("PluginsSection", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Codex 子智能体" }));
     await waitFor(() => expect(updateV4).toHaveBeenCalledWith({ expectedRevision: "r1", namespace: "tools", patch: { plugins: { "subagent-codex": false } } }));
   });
+  it("keeps the Python panel searchable without advertising Bash on Windows", async () => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    try {
+      setup();
+      const { rerender } = render(<PluginsSection query="Python" />);
+      expect(await screen.findByText("命令行")).toBeVisible();
+      expect(await screen.findByText("脚本运行时 · Python 3.12.16")).toBeVisible();
+      rerender(<PluginsSection query="Bash" />);
+      expect(screen.queryByText("命令行")).not.toBeInTheDocument();
+    } finally { platform.mockRestore(); }
+  });
+
   it("mounts the script runtime panel under the 命令行 row only when the fold is open, and starts the extension download", async () => {
     const { getPython, installPython } = setup();
     render(<PluginsSection />);

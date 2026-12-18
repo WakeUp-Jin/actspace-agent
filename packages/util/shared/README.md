@@ -14,6 +14,8 @@
 
 `HostSessionSnapshot.historyGeneration` 是必填的非负安全整数。同一来源服务、同一会话的历史从 0 开始，每次编辑重发成功重写时加一。追加、改名、观察重连和服务重启保持原值。只拼接同代页面。收到更新的代次时，旧代次的全部查询页和迟到响应都失效。
 
+`TaskRewind` 使用编辑器打开时的 `expectedHistoryGeneration` 和 `expectedThroughSeq`。未传代次的旧请求只适用于从未回退的历史。`TaskSnapshot.historyGeneration` 在第 0 代可省略。桌面端和 Web 端先比较任务快照代次，再比较同代的 `revision`。
+
 | Host 返回 | 代次位置 |
 | --- | --- |
 | `sessions.page`（`HostSessionPage`）、`sessions.tool` | `snapshot.historyGeneration` |
@@ -27,7 +29,7 @@
 
 | 需要查什么 | 唯一登记处 | 用法 |
 | --- | --- | --- |
-| 渲染进程的成员、通道和输入输出 | [desktopBridgeContract](src/desktop-bridge/contract.ts) | 29 组，204 个调用、19 个事件、4 个单向发送、2 个本地成员 |
+| 渲染进程的成员、通道和输入输出 | [desktopBridgeContract](src/desktop-bridge/contract.ts) | 29 组，206 个调用、20 个事件、4 个单向发送、2 个本地成员 |
 | 每个成员的去向 | [desktopBridgeRoutes](src/desktop-bridge/routes.ts) | 以 `领域.成员` 索引，`DesktopBridgeRouteMap` 检查漏项、错名和目标 |
 | 协议方法、参数、结果和登记策略 | [HOST_METHOD_SPECS](src/host-protocol/index.ts) | `HostMethod`、`HostParams<M>`、`HostResult<M>`、`HostCall<M>`、`HostMethodRegistration<M, Context>` |
 | 启动、恢复、锁、设备 | [control.ts](src/host-protocol/control.ts) | `HostHelloParams`、`HostHello`、`HostRecoveryStatus`、`DesktopHostStart` 和 `DesktopHostStartupResult` |
@@ -80,6 +82,7 @@
 
 - 桌面 IPC 的 `hosts.call` 用 `HostCallHandler<Context>` 按输入推导结果。Host 协议方法表中已去掉这一层包装。生成的 `DesktopPreloadBridge` 按目标推导，`DesktopBridge` 保留渲染进程可注入局部 mock 的视图。只在请求 `host.describe` 时允许目录投影。线上顶层空回执统一为 JSON 的 null，主进程负责转换成原桥的 void。旧手的动态参数、结果、详情和渲染属性只传 JSON 值。
 - V1 的 `app.relaunch` 仅由插件重启按钮使用，调用 `host.restart` 再重连。安装更新需要的应用重启由 Electron 更新流程负责。
+- `app.getLocalServiceNotice` 和 `events.localServiceNoticeChanged` 在 Electron 内部同步断线状态。`app.retryLocalService` 仅在自动重连停止、旧进程已退出或可以重新连接时生效。它复用原启动租约和重试上限，保留当前渲染窗口与草稿。
 - `sessions.liveOutput` 先取现有观察快照的 `output.runId` 和 `revision`。冷启动临时调用 `sessions.observe`，没有输出返回 null，有输出用 `sessions.output` 读到基线。无论读完、失败还是取消，均只撤本次创建的临时订阅。
 - 编辑旧消息且附件没有本地路径时，按原来源和会话调用 `artifacts.describe/read`，核对字节和摘要后走目标会话的 `uploads.*`，最终仍用 `uploadIds` 提交。
 

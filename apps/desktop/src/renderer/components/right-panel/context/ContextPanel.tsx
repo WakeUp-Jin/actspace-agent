@@ -19,7 +19,7 @@ const NOTE_CLASS = "m-0 px-3 py-1.5 text-center text-act-xxs text-text-faint";
 
 /**
  * 右侧面板的 Context Tab（见 `front-Context面板规范.md`）：
- * 当前上下文、会话统计、路径、上下文明细、趋势、事件、Bash 命令七块。只看占用，会话原文在轨迹里读。
+ * 当前上下文、会话统计、路径、上下文明细、趋势、事件、命令统计七块。只看占用，会话原文在轨迹里读。
  * 后端 `describeContextPanel` 未实现时是过渡视图：没有对比、趋势和事件，底部写明。
  */
 export function ContextPanel({ sessionId, contextRevision, contextState, workspaceRoot }: {
@@ -72,7 +72,7 @@ export function ContextPanel({ sessionId, contextRevision, contextState, workspa
           {view.limits?.trend.truncated || view.limits?.events.truncated ? <p className={NOTE_CLASS}>展示最近 {view.limits.trend.returnedCount} 次请求、{view.limits.events.returnedCount} 个事件；会话统计包含全部历史。</p> : null}
         </>
       ) : (
-        <p className={NOTE_CLASS}>趋势、事件、路径和 Bash 命令需要后端数据，暂未提供</p>
+        <p className={NOTE_CLASS}>趋势、事件、路径和命令统计需要后端数据，暂未提供</p>
       )}
       <p className={cn(NOTE_CLASS, "pb-3.5 pt-2.5")}>≈ 为本地估算</p>
     </div>

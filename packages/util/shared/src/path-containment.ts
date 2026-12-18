@@ -25,6 +25,13 @@ export function relativePathInside(rules: PathRules, root: string, candidate: st
   return nested;
 }
 
+/** 文件工具对外展示工作区内相对路径。根目录、工作区外及其他盘符的原路径保持不变。 */
+export function workspaceDisplayPath(rules: PathRules, root: string, candidate: string): string {
+  const nested = relativePathInside(rules, root, candidate);
+  if (!nested) return candidate;
+  return rules.sep === "\\" ? nested.replaceAll("\\", "/") : nested;
+}
+
 /**
  * `candidate` 是不是在 `root` 里面。`candidate` 就是 `root` 本身时算不算由 `includeRoot` 决定，每个调用点都要写明。
  *

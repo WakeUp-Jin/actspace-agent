@@ -28,6 +28,7 @@ export const TOOL_ITEMS: ToolCatalogItem[] = [
   { name: "web_search", label: "联网搜索", conditional: true },
   { name: "generate_image", label: "图片生成", conditional: true },
   { name: "inspect_image", label: "图片分析", conditional: true },
+  { name: "pwsh", label: "PowerShell 终端", conditional: true },
   { name: "bash", label: "Bash 终端" },
   { name: "browser_cua", label: "截图与鼠标键盘操作", conditional: true, group: "browser", kind: "tool" },
   { name: "browser_dom", label: "按页面节点操作", conditional: true, group: "browser", kind: "tool" },

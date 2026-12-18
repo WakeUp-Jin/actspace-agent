@@ -75,7 +75,9 @@ describe("AgentRoster", () => {
     expect(agent).toMatchObject({ schemaVersion: 1, name: "Reviewer", scope: "global", origin: "user", model: null, avatar: 1 });
     expect(agent.id).toMatch(/^agt_/);
     const path = homePath(dataRoot, "agents", agent.id, "agent.json");
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    const metadata = await stat(path);
+    expect(metadata.isFile()).toBe(true);
+    if (process.platform !== "win32") expect(metadata.mode & 0o777).toBe(0o600);
     const model = { model: "openai:gpt-6.1" as const, thinking: "high" as const };
     const updated = await roster.update(agent.id, { name: "Coder", description: "reviews changes", avatar: 3, model });
     expect(Object.isFrozen(updated.model)).toBe(true);

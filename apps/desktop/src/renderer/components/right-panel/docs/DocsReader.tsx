@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { ChevronsLeft, ChevronsRight, Copy, FolderOpen, LoaderCircle, Maximize2, Minimize2, ExternalLink, TriangleExclamationPoint } from "lucide-react";
 import { WORKSPACE_TEXT_PREVIEW_LIMIT_BYTES } from "@actspace/shared";
 import { workspacesApi } from "../../../api/workspaces";
+import { revealFileLabel } from "../../../../file-manager";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { MarkdownEditor, type MarkdownEditorHandle } from "../../markdown-editor";
@@ -15,7 +16,7 @@ import type { DocsListingStatus } from "./use-docs-listing";
  * 「MD 文档」面板的正文区（树的左侧）：操作栏 + 提示条 + Markdown 编辑器 + 空状态。
  * 预览和源码是同一个编辑器（`markdown-editor/`，懒加载）的两种模式，切换只重新配置，光标和撤销历史都保留。
  * 路径（工作区名弱化、文件名主色，未保存时文件名旁有圆点）在左，操作在右：
- * 预览 / 源码、大纲、在 Finder 中显示、用默认应用打开、复制路径、展开面板、收起文件树。
+ * 预览 / 源码、大纲、在文件管理器中显示、用默认应用打开、复制路径、展开面板、收起文件树。
  */
 
 const HEADER_CLASS = "flex h-10 shrink-0 items-center gap-1 border-b border-line pl-3 pr-2";
@@ -110,7 +111,7 @@ export function DocsReader({
             <DocsOutline editorRef={editorRef} disabled={!ready} />
             {/* 面板窄时先收掉三个次要操作，保证文件名、未保存圆点、展开面板和收起文件树始终看得见。 */}
             <div className="hidden items-center gap-1 @[460px]:flex">
-            <IconButton label="在 Finder 中显示" onClick={() => void run("reveal")}>
+            <IconButton label={revealFileLabel(navigator.platform)} onClick={() => void run("reveal")}>
               <FolderOpen size={15} aria-hidden="true" />
             </IconButton>
             <IconButton label="用默认应用打开" onClick={() => void run("open")}>

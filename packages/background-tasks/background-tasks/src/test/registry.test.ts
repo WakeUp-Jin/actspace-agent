@@ -37,6 +37,16 @@ function setup(...ids: string[]) {
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe("BackgroundTaskRegistry", () => {
+  it("still wakes the model if a background task was interrupted without a user stop", async () => {
+    const { registry, wakes, inbox } = setup("parent");
+    const task = agentSource("agent_1");
+    await registry.register(task);
+    task.finish({ status: "stopped", summary: "interrupted" });
+    await flush(); await flush();
+    expect(wakes).toEqual(["parent"]);
+    expect(inbox().hasPendingNotifications()).toBe(true);
+  });
+
   it("records start and settle, notifies once and wakes the Session", async () => {
     const { registry, wakes, facts, inbox } = setup("parent");
     const task = source("bash_1");
@@ -78,6 +88,7 @@ describe("BackgroundTaskRegistry", () => {
     expect(pending[0]).toMatchObject({ source: "task_notification", notice: { taskId: "bash_1", kind: "bash", status: "stopped" } });
     expect(String(pending[0].content)).toContain("The user stopped background bash task");
     expect(wakes).toEqual([]);
+    expect(inbox().hasPendingNotifications()).toBe(false);
     // Stopping an ended task again neither stops nor notifies twice.
     await registry.stopByUser("parent", "bash_1");
     expect(inbox().pending()).toHaveLength(1);
@@ -100,6 +111,22 @@ describe("BackgroundTaskRegistry", () => {
     expect(registry.list("parent")).toEqual([]);
     expect(() => registry.get("parent", "bash_1")).toThrow(expect.objectContaining({ code: "TASK_NOT_FOUND" }));
     await expect(registry.stop("parent", "bash_1", "x")).rejects.toMatchObject({ code: "TASK_NOT_FOUND" });
+  });
+
+  it("reconciles mixed Bash and PowerShell journals exactly once per command", async () => {
+    const first = setup("parent");
+    await first.registry.register(source("bash_legacy"));
+    await first.registry.register({ ...source("pwsh_new"), kind: "pwsh" });
+    expect(first.registry.runningCount("parent", "pwsh")).toBe(1);
+    const session = first.sessions.get("parent")!;
+    const second = new BackgroundTaskRegistry({ openSession: async () => session, wake: () => undefined });
+    await second.reconcile(session);
+    await second.reconcile(session);
+    expect(first.inbox().pending()).toMatchObject([
+      { notice: { kind: "bash", taskId: "bash_legacy", status: "lost" } },
+      { notice: { kind: "pwsh", taskId: "pwsh_new", status: "lost" } },
+    ]);
+    expect(first.facts().filter(event => event.op === "settle")).toHaveLength(2);
   });
 
   it("ignores agent tasks recorded before subagents joined the registry", async () => {

@@ -300,10 +300,9 @@ describe("Composer follow-up bar", () => {
     });
 
     const reviewButton = screen.getByRole("button", { name: /审查待处理变更/ });
-    const reviewOverflowButton = screen.getByRole("button", { name: "更多审查操作" });
+    expect(screen.queryByRole("button", { name: "更多审查操作" })).not.toBeInTheDocument();
     expect(reviewButton).toHaveTextContent("Review+4253-5");
     expect(reviewButton).toHaveClass("rounded-act-pill", "enabled:hover:bg-surface-subtle", "enabled:hover:border-line-strong");
-    expect(reviewOverflowButton).toHaveClass("rounded-act-pill", "enabled:hover:bg-surface-subtle", "enabled:hover:border-line-strong");
     expect(screen.getByPlaceholderText("继续追问…")).toBeInTheDocument();
     expect(screen.queryByText("main")).not.toBeInTheDocument();
     expect(screen.getByText("本机")).toBeInTheDocument();
@@ -650,6 +649,8 @@ describe("Composer follow-up bar", () => {
     expect(sendButton).toHaveAttribute("aria-disabled", "true");
     await user.hover(sendButton);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("请先在设置中连接模型服务");
+    await user.click(screen.getByText("未连接模型"));
+    expect(await screen.findByText("请在「设置 › 模型」中添加连接。")).toBeInTheDocument();
   });
 
   it("grows the input height to fit pasted multi-line content", async () => {
@@ -1473,6 +1474,24 @@ describe("Composer follow-up bar", () => {
     expect(within(menu).getByRole("group", { name: "Team Relay" })).toBeInTheDocument();
   });
 
+  it("identifies a relay by its group even when both connections serve the same API model", async () => {
+    const user = userEvent.setup();
+    const models = ["甲", "乙"].map(name => ({
+      ...reasoningModels[1], key: `openrouter:connection/${name}/gpt-5` as const,
+      connectionId: name, connectionLabel: `中转${name}`, apiModel: "gpt-5", label: "gpt-5",
+    }));
+    const change = vi.fn();
+    renderComposer({ models, defaultModelId: models[0].key, onSelectedModelChange: change });
+    const button = screen.getByRole("button", { name: "gpt-5 · 中转甲" });
+    expect(within(button).getByTitle("中转甲 / gpt-5")).toBeInTheDocument();
+    await user.click(button);
+    const second = screen.getByRole("group", { name: "中转乙" });
+    await user.click(within(second).getByRole("button", { name: "gpt-5" }));
+    expect(change).toHaveBeenCalledWith(models[1].key);
+    expect(button).toHaveTextContent("gpt-5 · 中转乙");
+    expect(within(button).getByTitle("中转乙 / gpt-5")).toBeInTheDocument();
+  });
+
   it("sends a supported OpenRouter reasoning effort and animates both popovers", async () => {
     const user = userEvent.setup();
     const { onSend } = renderComposer({
@@ -1862,6 +1881,7 @@ describe("Composer follow-up status row", () => {
     );
 
     const sourceLabel = screen.getByLabelText(`工作树，${source}`);
+    expect(sourceLabel).toHaveClass("shrink-0", "whitespace-nowrap");
     expect(sourceLabel).toHaveAttribute("tabindex", "0");
     expect(sourceLabel).toHaveClass("focus-visible:ring-2");
     expect(sourceLabel).not.toHaveAttribute("role", "button");
@@ -2000,6 +2020,29 @@ describe("Composer on a remote run target", () => {
     expect(failed).toHaveAttribute("aria-disabled", "true");
     await user.hover(failed);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("无法读取机器信息：socket hang up");
+  });
+
+  it("keeps a remote queue visible but read-only until its Host is reachable", () => {
+    const item = { id: "q", kind: "message" as const, text: "还没发", options: {} };
+    const messageQueue = {
+      queue: { items: [item], steering: [], paused: true },
+      running: false, steerBlockedReason: null,
+      onSteer: vi.fn(), onUnsteer: vi.fn(), onRemove: vi.fn(), onMoveUp: vi.fn(), onEdit: vi.fn(), onResume: vi.fn(),
+    };
+    const { unmount } = renderRemote({ messageQueue }, { state: "offline" });
+    expect(screen.getByText(item.text)).toBeInTheDocument();
+    for (const name of ["删除排队消息 1", "更多操作：排队消息 1", "继续发送"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(messageQueue.onResume).not.toHaveBeenCalled();
+    expect(messageQueue.onRemove).not.toHaveBeenCalled();
+    unmount();
+
+    renderRemote({ messageQueue }, { state: "describing" });
+    fireEvent.click(screen.getByRole("button", { name: "继续发送" }));
+    expect(messageQueue.onResume).toHaveBeenCalledOnce();
   });
 
   it("lets a running task be stopped while the Host is connected but not while it is unreachable", async () => {

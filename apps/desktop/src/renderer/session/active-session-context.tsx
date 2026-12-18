@@ -8,6 +8,7 @@ export type TurnResend = {
   readonly sessionId: string;
   readonly runId: string;
   readonly fromSeq: number;
+  readonly position: { readonly throughJournalSeq: number; readonly historyGeneration: number } | undefined;
   readonly text: string;
   readonly options: ComposerSendOptions;
 };

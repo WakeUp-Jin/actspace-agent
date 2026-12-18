@@ -7,7 +7,7 @@
 Host 中的环境检查和试跑都通过 `harness.evolution` 读取已提交的评估设置。
 
 - 本地 Docker 服务端为 arm64 / aarch64 时，按题目的原始 Dockerfile 原生构建环境。首次较慢，之后复用 Docker 构建缓存。x64 Docker 保留预构建镜像路径。
-- 有 HTTP 代理时，自动为构建注入容器可达的代理；在本次结果目录建立临时 `DOCKER_CONFIG`，保留原配置的认证、context 与插件路径，确认 buildx / compose 可用，评估结束后删除。原 Docker 配置不变；无代理时不创建。
+- 有 HTTP 代理时，自动为构建注入容器可达的代理；在本次结果目录建立临时 `DOCKER_CONFIG`，保留原配置的认证、context 与插件路径，确认 buildx / compose 可用，评估结束后删除。原 Docker 配置不变；无代理时不创建。Windows 用目录联接读取已有 Docker 上下文，清理只移除临时目录中的联接。
 - 三种环境（本机 Docker、Modal、Daytona）都用应用自己装的 Harbor（见下文「Harbor 的安装」），不查用户机器上的 Python、`harbor` 和 `uv`，也不查 `PATH`。本机还需要 Docker，云端不检查 Docker，但要求选中的那一家已连接。`evaluation.place` 取 `local`、`modal`、`daytona`，一次只用选中的那一家，不自动切换。
 - 从 `actspace.host.session` 读取数据目录。请求有 `agentId` 时，从 `space.roster` 取模型和连接编号，交给 `actspace.host.model-connection` 查询。未设模型时用应用默认模型。指定的模型或连接不可用时返回「未评估」。
 - 默认公开题为 `terminal-bench-sample@2.0`，每题 2 次。自建题放在 `harness/evolution/tasks/agents/<agentId>/<题名>/`，每题有自己的 `task.toml`。指定 Agent 时保留设置里的外部题集目录，`tasks/` 内只追加当前 Agent 的题。没有 `agentId` 时只跑公开题。Host 插件修改直接返回「评估不到」。

@@ -165,6 +165,8 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   // 无入参
   [contract.app.getBootstrapState, NO_INPUT],
   [contract.app.relaunch, NO_INPUT],
+  [contract.app.getLocalServiceNotice, NO_INPUT],
+  [contract.app.retryLocalService, NO_INPUT],
   [contract.resourceMonitor.copySnapshot, NO_INPUT],
   [contract.dialogs.selectImages, NO_INPUT],
   [contract.workspaces.list, NO_INPUT],
@@ -217,7 +219,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.resourceMonitor.watch, input => typeof input === "boolean" ? null : "Invalid monitoring state"],
   // 任务与审批
   [contract.tasks.command, taskCommand],
-  [contract.tasks.submit, shape({ sessionId: "string", submissionId: "string", userInput: "string", attachments: "array?", fileReferences: "array?", responseAnnotations: "array?", rewind: optional(nested({ runId: "string", expectedThroughSeq: integer(0) })), agentRunId: "string?" }, "Invalid task submission")],
+  [contract.tasks.submit, shape({ sessionId: "string", submissionId: "string", userInput: "string", attachments: "array?", fileReferences: "array?", responseAnnotations: "array?", rewind: optional(nested({ runId: "string", expectedThroughSeq: integer(0), expectedHistoryGeneration: value => value === undefined || integer(0)(value) })), agentRunId: "string?" }, "Invalid task submission")],
   [contract.tasks.abort, shape({ sessionId: "string", agentRunId: "string" }, "Invalid agent run")],
   [contract.tasks.listBackground, sessionRef],
   [contract.tasks.readBackgroundOutput, backgroundTask],
@@ -348,8 +350,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
     const value = input as Record<string, unknown>;
     return check(value, value.kind === "draft" ? { draft: nested(connectionDraft) } : { connectionId: "string" }, "Invalid connection probe");
   }],
-  [contract.modelConnections.create, shape({ ...connectionDraft, multiplier: "number?", resolvedAuth: optional(oneOf(["x-api-key", "bearer"])), models: connectionModels }, "Invalid model connection")],
-  [contract.modelConnections.update, shape({ connectionId: "string", label: "string?", protocol: optional(oneOf(["openai-completions", "openai-responses", "anthropic-messages"])), baseUrl: "string?", apiKey: "string?", proxy: "record?", multiplier: "number?", enabled: "boolean?", managementKey: "string?", promptCacheMode: optional(oneOf(["short", "long", "off"])) }, "Invalid model connection")],
+  [contract.modelConnections.create, shape({ ...connectionDraft, multiplier: "number?", resolvedAuth: optional(oneOf(["x-api-key", "bearer"])),
+    probe: optional(nested({ ok: "boolean", checkedAt: "string" })), models: connectionModels }, "Invalid model connection")],
+  [contract.modelConnections.update, shape({ connectionId: "string", probe: value => value === undefined, label: "string?", protocol: optional(oneOf(["openai-completions", "openai-responses", "anthropic-messages"])), baseUrl: "string?", apiKey: "string?", proxy: "record?", multiplier: "number?", enabled: "boolean?", managementKey: "string?", promptCacheMode: optional(oneOf(["short", "long", "off"])) }, "Invalid model connection")],
   [contract.modelConnections.remove, connectionIdInput],
   [contract.modelConnections.addModels, shape({ connectionId: "string", models: connectionModels }, "Invalid connection models")],
   [contract.modelConnections.updateModel, shape({ key: modelKey, overrides: nullable(isRecord) }, "Invalid model patch")],

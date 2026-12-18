@@ -87,7 +87,12 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   if (argv[0] === "--version" && argv.length === 1) { console.log("0.1.0"); return 0; }
   let command: Command;
   try {
-    command = await parseCommand(argv, async () => { let text = ""; for await (const chunk of process.stdin) text += chunk; return text; });
+    command = await parseCommand(argv, async () => {
+      process.stdin.setEncoding("utf8");
+      let text = "";
+      for await (const chunk of process.stdin) text += chunk;
+      return text;
+    });
   } catch (error) { console.error((error as Error).message); return 2; }
   try {
     const address = process.env.ACTSPACE_ENTRANCE;

@@ -140,7 +140,7 @@ it("applies each named session and decision union, and bounds requested windows"
 it("archives distinct sessions, changes workspaces, previews and opens and lists a parent's side chats", async () => {
   const updateSessionWorkspace = vi.fn(), updateSessionMetadata = vi.fn(async (id:string) => { if (id==="bad") throw Error(); });
   const rpc = fixtureRpc(options({
-    inspectSession:async()=>({sessionId:"s",workspaceRoot:"/old"}), updateSessionMetadata, updateSessionWorkspace,
+    inspectSession:async()=>({sessionId:"s",workspaceRoot:"/old",metadata:{title:"上次选择"}}), updateSessionMetadata, updateSessionWorkspace,
     readSessionProjectionValue:async()=>undefined, openSideChat:async(parent:string,id:string)=>({
       snapshot:{sessionId:id},inheritedTurnCount:parent==="s"?3:0,runningTurnExcluded:true}),
     readSessionProjection:async({sessionId}:{sessionId:string})=>({sessionId,snapshot:{historyGeneration:0}}),
@@ -152,7 +152,7 @@ it("archives distinct sessions, changes workspaces, previews and opens and lists
   expect(updateSessionMetadata).toHaveBeenCalledTimes(2);
   expect(await rpc.dispatch("sessions.setWorkspace",{...session,workspaceId:"main"},caller)).toEqual({ok:true});
   expect(updateSessionWorkspace).toHaveBeenCalledWith("s","/example");
-  expect(await rpc.dispatch("sessions.getPreview",session,caller)).toEqual({...session,workspaceRoot:"/old",contextSnapshot:null});
+  expect(await rpc.dispatch("sessions.getPreview",session,caller)).toEqual({...session,title:"上次选择",workspaceRoot:"/old",contextSnapshot:null});
   expect(await rpc.dispatch("sessions.openSideChat",parent,caller)).toMatchObject({session:{sessionId:expect.any(String),snapshot:{historyGeneration:0}},inheritedTurnCount:3,runningTurnExcluded:true});
   expect(await rpc.dispatch("sessions.listSideChats",parent,caller)).toMatchObject([{id:"a",title:"",sideChatParentId:"s"},{id:"b",title:"New chat"}]);
 });

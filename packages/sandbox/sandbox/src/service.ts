@@ -13,11 +13,11 @@ export function createSandboxService(options: { readonly host: SandboxHostPort; 
   const template = (purpose: SandboxPurpose) => sandboxTemplate(purpose, { homeDir: options.host.homeDir, platform: options.host.platform, ...options.host.secretsPath === undefined ? {} : { secretsPath: options.host.secretsPath } });
   return Object.freeze({
     register: backend => registry.register(backend),
-    status: async (purpose = "tool") => {
+    status: async (purpose = "tool", tool) => {
       if (mode === "inherited") return { available: true, isolation: "inherited", reasons: [] };
       const selected = template(purpose);
       if (!selected) return { available: false, isolation: "sandboxed", reasons: [`No sandbox template for purpose "${purpose}".`] };
-      const selection = await registry.select(templateCapabilities(selected));
+      const selection = await registry.select(templateCapabilities(selected), tool);
       return selection.ok
         ? { available: true, isolation: "sandboxed", backend: { id: selection.backend.id, version: selection.version }, reasons: [] }
         : { available: false, isolation: "sandboxed", reasons: selection.reasons };

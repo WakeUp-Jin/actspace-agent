@@ -14,6 +14,14 @@ import { createNonoBackend } from "@actspace/sandbox-nono";
 import { createSeatbeltBackend } from "@actspace/sandbox-seatbelt";
 import { SANDBOX_CAPABILITIES, type SandboxBackend, type SandboxPolicy, type SandboxService } from "@actspace/sandbox/types";
 
+// Windows launches a Git Bash login shell per command. Keep boot time out of the
+// cancellation latency measurement and out of tests intending a foreground result.
+const launchBudget = process.platform === "win32" ? 8_000 : 2_000;
+const commandTestTimeout = process.platform === "win32" ? 30_000 : 5_000;
+function modelText(result: ToolBodyResult) {
+  return result.modelOutput.map(block => block.type === "text" ? block.text : "").join("\n");
+}
+
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
 
@@ -71,7 +79,9 @@ describe("shell-tools ports", () => {
     const other = join(dataRoot, "harness", "worktrees", "b");
     await mkdir(other, { recursive: true });
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
-    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=test@actspace.local", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "initial"]);
+    await writeFile(join(repo, "tracked"), "initial");
+    execFileSync("git", ["-C", repo, "add", "tracked"]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=test@actspace.local", "-c", "commit.gpgsign=false", "commit", "-m", "initial"]);
     const writableRoots = new HostWritableRoots();
     writableRoots.add(worktree, { sessionId: "a", pluginRepo: repo });
     writableRoots.add(other, { sessionId: "b", pluginRepo: repo });
@@ -81,8 +91,14 @@ describe("shell-tools ports", () => {
       invoke(ports.bash, { command, cwd, blockMs }, sessionId, undefined, root, false);
     const denied = { failure: { code: "WORKSPACE_BOUNDARY_DENIED" } };
     try {
-      expect(await run(repo, `git worktree add -b edit/a '${worktree}' main`)).toMatchObject({ status: "completed" });
-      expect(await run(worktree)).toMatchObject({ status: "completed" });
+      // A background handoff also reports "completed". Wait for the actual
+      // checkout before starting git in the new tree, even on a cold macOS runner.
+      const added = await ports.bash!({ cwd: repo, command: `git worktree add -b edit/a '${worktree}' main` },
+        { ...context("a", undefined, root, false), backgroundAllowed: false });
+      expect(added.status, added.summary).toBe("completed");
+      expect(await readFile(join(worktree, "tracked"), "utf8")).toBe("initial");
+      const status = await run(worktree);
+      expect(status.status, status.summary).toBe("completed");
       expect(await run(other)).toMatchObject(denied);
       expect(await run(worktree, "pwd", "b")).toMatchObject(denied);
       expect(await run(repo, "pwd", "c")).toMatchObject(denied);
@@ -104,7 +120,7 @@ describe("shell-tools ports", () => {
       expect(policies.at(-1)!.filesystem.readWrite).not.toContain(worktree);
       expect(await run(repo, "pwd", "b")).toMatchObject({ status: "completed" });
     } finally { await ports.dispose(); }
-  });
+  }, 30_000);
 
   it("refuses a workspace that contains the plugin repository only for a sandboxed run", async () => {
     const root = await realpath(await workspace());
@@ -128,7 +144,7 @@ describe("shell-tools ports", () => {
     try {
       for (const command of ["printf baseline", "git status --short --branch -uno", "git log -1 --oneline"]) {
         const started = Date.now();
-        const result = await invoke(ports.bash, { command, intent: "execution baseline", blockMs: 2_000 }, "session", undefined, "", mode.noSandbox);
+        const result = await invoke(ports.bash, { command, intent: "execution baseline", blockMs: launchBudget }, "session", undefined, "", mode.noSandbox);
         console.info(JSON.stringify({ mode: mode.label, command, ms: Date.now() - started, summary: result.summary.split("\n")[0] }));
         expect(result.status).toBe(command.startsWith("git log") ? "failed" : "completed");
         expect(result.summary).toContain(mode.summary);
@@ -138,7 +154,7 @@ describe("shell-tools ports", () => {
       expect(result.summary).toContain("block_timeout");
       const taskId = JSON.stringify(result).match(/bash_[0-9a-f-]+/)![0];
       const source = lastHost.sources.get(taskId)!;
-      await vi.waitFor(async () => expect((await source.output()).text).toContain("ready"));
+      await vi.waitFor(async () => expect((await source.output()).text).toContain("ready"), { timeout: launchBudget });
       await source.stop("test");
       expect(lastHost.terminals.get(taskId)).toMatchObject({ status: "stopped" });
       expect(ports.hasRunningBackgroundTask("session")).toBe(false);
@@ -147,7 +163,7 @@ describe("shell-tools ports", () => {
         for (const policy of recording.policies) {
           const outputRoot = policy.scratchDir;
           expect(outputRoot.startsWith(await realpath(tmpRoot))).toBe(true);
-          expect(policy).toMatchObject({ purpose: "tool", isolation: "sandboxed", cwd: await realpath(root), env: { TMPDIR: outputRoot } });
+          expect(policy).toMatchObject({ purpose: "tool", isolation: "sandboxed", network: { mode: "unrestricted" }, cwd: await realpath(root), env: { TMPDIR: outputRoot } });
           expect(policy.filesystem.readWrite).toEqual(expect.arrayContaining([await realpath(root), outputRoot, await realpath(tmpdir())]));
           const gitPaths = [join(await realpath(root), ".git", "hooks"), join(await realpath(root), ".git", "config")];
           if (process.platform === "linux") {
@@ -159,7 +175,7 @@ describe("shell-tools ports", () => {
         }
       }
     } finally { await ports.dispose(); }
-  });
+  }, commandTestTimeout);
 
   it.each([
     ["the sandbox plugin is missing", undefined, /sandbox plugin is not loaded/],
@@ -169,7 +185,7 @@ describe("shell-tools ports", () => {
     const root = await workspace(); const tmpRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: make?.().sandbox });
     try {
-      const result = await invoke(ports.bash, { command: "touch should-not-exist", intent: "sandbox refusal", blockMs: 2_000 }, "session", undefined, "", false);
+      const result = await invoke(ports.bash, { command: "touch should-not-exist", intent: "sandbox refusal", blockMs: launchBudget }, "session", undefined, "", false);
       expect(result).toMatchObject({ status: "failed", failure: { code: "SANDBOX_PREPARE_FAILED", retryable: false } });
       expect(result.failure!.message).toMatch(reason);
       await expect(readFile(join(root, "should-not-exist"))).rejects.toThrow();
@@ -245,30 +261,30 @@ describe("shell-tools ports", () => {
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: recordingSandbox().sandbox });
     const denied = "printf 'touch: /x: Operation not permitted\\n' >&2; exit 1";
     try {
-      const hinted = await invoke(ports.bash, { command: denied, blockMs: 2_000 }, "session", undefined, "", false);
+      const hinted = await invoke(ports.bash, { command: denied, blockMs: launchBudget }, "session", undefined, "", false);
       expect(hinted).toMatchObject({ status: "failed", failure: { code: "BASH_EXIT_NONZERO" } });
       expect(JSON.stringify(hinted.modelOutput)).toContain('sandbox_permissions: \\"require_escalated\\"');
       // What the user sees is unchanged.
       expect(hinted.summary).not.toContain("sandbox_permissions");
       expect(hinted.summary).toContain("exit 1, sandboxed=true, sandbox=fake");
       for (const [command, noSandbox] of [[denied, true], ["printf 'Operation not permitted\\n'; exit 2", false], ["printf 'Operation not permitted\\n'", false]] as const) {
-        expect(JSON.stringify((await invoke(ports.bash, { command, blockMs: 2_000 }, "session", undefined, "", noSandbox)).modelOutput), command).not.toContain("sandbox_permissions");
+        expect(JSON.stringify((await invoke(ports.bash, { command, blockMs: launchBudget }, "session", undefined, "", noSandbox)).modelOutput), command).not.toContain("sandbox_permissions");
       }
       const background = await invoke(ports.bash, { command: "sleep 0.1; printf 'EPERM: operation not permitted, mkdir'; exit 255", intent: "denied later", blockMs: 0 }, "session", undefined, "", false);
       const taskId = JSON.stringify(background).match(/bash_[0-9a-f-]+/)![0];
       await vi.waitFor(() => expect(lastHost.terminals.get(taskId)?.summary).toMatch(/^Background command failed with exit code 255\. The sandbox may have blocked/), { timeout: 3_000 });
     } finally { await ports.dispose(); }
-  });
+  }, commandTestTimeout);
 
   it("follows the admitted resource over the arguments and falls back to an explicit escalation request", async () => {
     const root = await workspace(); const tmpRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });
     try {
-      const smuggled = await ports.bash!({ command: "printf hi", sandbox_permissions: "require_escalated", justification: "x", blockMs: 2_000 }, context("session", undefined, "", false));
+      const smuggled = await ports.bash!({ command: "printf hi", sandbox_permissions: "require_escalated", justification: "x", blockMs: launchBudget }, context("session", undefined, "", false));
       expect(smuggled.failure?.code).toBe("SANDBOX_PREPARE_FAILED");
       const { admittedResources: _, ...direct } = context();
-      expect((await ports.bash!({ command: "printf hi", blockMs: 2_000 }, direct)).failure?.code).toBe("SANDBOX_PREPARE_FAILED");
-      expect(await ports.bash!({ command: "printf hi", sandbox_permissions: "require_escalated", justification: "x", blockMs: 2_000 }, direct)).toMatchObject({ status: "completed" });
+      expect((await ports.bash!({ command: "printf hi", blockMs: launchBudget }, direct)).failure?.code).toBe("SANDBOX_PREPARE_FAILED");
+      expect(await ports.bash!({ command: "printf hi", sandbox_permissions: "require_escalated", justification: "x", blockMs: launchBudget }, direct)).toMatchObject({ status: "completed" });
     } finally { await ports.dispose(); }
   });
 
@@ -286,14 +302,18 @@ describe("shell-tools ports", () => {
     const root = await workspace(); const tmpRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: mode.sandbox?.().sandbox });
     const controller = new AbortController();
-    const started = Date.now(); const timer = setTimeout(() => controller.abort(), 100);
+    const ready = join(root, "ready.txt");
     try {
-      const result = await ports.bash!({ command: "printf ready; sleep 30", intent: "cancel foreground", blockMs: 5_000 }, { ...context("session", undefined, "", mode.noSandbox), signal: controller.signal });
-      expect(result.status).toBe("failed");
+      const pending = ports.bash!({ command: "printf ready > ready.txt; sleep 30", intent: "cancel foreground", blockMs: 15_000 }, { ...context("session", undefined, "", mode.noSandbox), signal: controller.signal });
+      await vi.waitFor(async () => expect(await readFile(ready, "utf8")).toBe("ready"), { timeout: launchBudget });
+      const started = Date.now();
+      controller.abort();
+      const result = await pending;
+      expect(result).toMatchObject({ status: "failed", failure: { code: "TOOL_ABORTED" } });
       expect(Date.now() - started).toBeLessThan(2_000);
       expect(ports.hasRunningBackgroundTask("session")).toBe(false);
-    } finally { clearTimeout(timer); await ports.dispose(); }
-  });
+    } finally { controller.abort(); await ports.dispose(); }
+  }, commandTestTimeout);
   it("runs foreground Bash, streams background output and isolates tasks by Session", async () => {
     const root = await workspace(); const tmpRoot = await workspace(); const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });
     const foreground = await invoke(ports.bash, { command: "printf hello", intent: "verify output", blockMs: 5_000 });
@@ -318,7 +338,7 @@ describe("shell-tools ports", () => {
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });
     try {
       const inside = await invoke(ports.bash, { command: "pwd", cwd: "..data", intent: "verify cwd", blockMs: 5_000 });
-      expect(inside).toMatchObject({ status: "completed" }); expect(JSON.stringify(inside)).toContain(join("workspace", "..data"));
+      expect(inside).toMatchObject({ status: "completed" }); expect(JSON.stringify(inside)).toContain("workspace/..data");
       const outside = await invoke(ports.bash, { command: "pwd", cwd: "..", intent: "verify cwd", blockMs: 5_000 });
       expect(outside).toMatchObject({ status: "failed", failure: { code: "WORKSPACE_BOUNDARY_DENIED" } });
     } finally { await ports.dispose(); }
@@ -404,7 +424,7 @@ describe("shell-tools ports", () => {
       const result = await invoke(ports.bash, { command: "printf '%s' \"$ACTSPACE_SCRATCH\"", intent: "scratch env", blockMs: 5_000 }, "session-a");
       const expected = join(ports.scratchRoot, "scripts", "session-a");
       expect(result.status).toBe("completed");
-      expect(JSON.stringify(result.modelOutput)).toContain(expected);
+      expect(modelText(result)).toContain(expected);
       expect(existsSync(expected)).toBe(true);
     } finally { await ports.dispose(); }
     expect(existsSync(ports.scratchRoot)).toBe(false);
@@ -415,7 +435,7 @@ describe("shell-tools ports", () => {
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, scratchOwner: sessionId => sessionId === "fork" ? "parent" : sessionId });
     try {
       const result = await invoke(ports.bash, { command: "printf '%s' \"$ACTSPACE_SCRATCH\"", intent: "scratch env", blockMs: 5_000 }, "fork");
-      expect(JSON.stringify(result.modelOutput)).toContain(join(ports.scratchRoot, "scripts", "parent"));
+      expect(modelText(result)).toContain(join(ports.scratchRoot, "scripts", "parent"));
       expect(existsSync(join(ports.scratchRoot, "scripts", "fork"))).toBe(false);
     } finally { await ports.dispose(); }
   });
@@ -432,14 +452,14 @@ describe("shell-tools ports", () => {
       expect(ports.python).toBe(python);
       const first = await invoke(ports.bash, { command: "actspace-python -c 'x'; printf ' py=%s ext=%s' \"$ACTSPACE_PYTHON\" \"${ACTSPACE_PYTHON_EXT-unset}\"", intent: "python env", blockMs: 5_000 }, "session-a");
       expect(first.status).toBe("completed");
-      const firstText = JSON.stringify(first.modelOutput);
+      const firstText = modelText(first);
       expect(firstText).toContain("shim -c x");
       expect(firstText).toContain(`py=${python.shim} ext=unset`);
       extension = "/data/runtime/python-ext/abc/site-packages";
       const second = await invoke(ports.bash, { command: "printf 'ext=%s' \"$ACTSPACE_PYTHON_EXT\"", intent: "python ext", blockMs: 5_000 }, "session-a");
-      expect(JSON.stringify(second.modelOutput)).toContain(`ext=${extension}`);
+      expect(modelText(second)).toContain(`ext=${extension}`);
     } finally { await ports.dispose(); }
-  });
+  }, commandTestTimeout);
 
   it("writes a background log into the Session directory, keeps it after dispose and removes only the scratch directory", async () => {
     const root = await workspace(); const tmpRoot = await workspace(); const dataRoot = await workspace();
@@ -447,24 +467,36 @@ describe("shell-tools ports", () => {
     const background = await invoke(ports.bash, { command: "printf ready; sleep 30", intent: "keep log", blockMs: 0 }, "child-session");
     const taskId = JSON.stringify(background).match(/bash_[0-9a-f-]+/)![0];
     const logPath = join(dataRoot, "sessions", "child-session", "bash-log", `${taskId}.log`);
-    expect(JSON.stringify(background.modelOutput)).toContain(`output_path: ${logPath}`);
+    expect(modelText(background)).toContain(`output_path: ${logPath}`);
     expect(background.detail).toContainEqual({ label: "actspace.context.trace", value: { kind: "trace", path: logPath, description: "Background Bash log: keep log" } });
     expect(lastHost.sources.get(taskId)!.bash).toMatchObject({ outputPath: logPath });
-    await vi.waitFor(async () => expect(await readFile(logPath, "utf8")).toBe("ready"));
+    await vi.waitFor(async () => expect(await readFile(logPath, "utf8")).toBe("ready"), { timeout: launchBudget });
     const [scratch] = await readdir(join(tmpRoot, "bash"));
     await ports.dispose();
     expect(await readFile(logPath, "utf8")).toBe("ready");
     expect(existsSync(join(tmpRoot, "bash", scratch))).toBe(false);
-  });
+  }, commandTestTimeout);
 
   it("allows five running background tasks per Session", async () => {
     const root = await workspace(); const tmpRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });
+    // Keep all slots occupied until the sixth request returns. Let each Bash
+    // exit on its own so teardown cannot race Git Bash spawning sleep.
+    const wait = "while [[ ! -f release && $SECONDS -lt 30 ]]; do sleep 0.1; done";
     try {
-      for (let index = 0; index < 5; index += 1) expect((await invoke(ports.bash, { command: `sleep 30 # ${index}`, intent: "fill", blockMs: 0 })).summary).toContain("running in the background");
-      expect(await invoke(ports.bash, { command: "sleep 30 # 5", intent: "one more", blockMs: 0 })).toMatchObject({ status: "failed", failure: { code: "BASH_TASK_LIMIT", message: "Background task limit reached (5)." } });
-    } finally { await ports.dispose(); }
-  });
+      for (let index = 0; index < 5; index += 1) {
+        const task = await invoke(ports.bash, { command: wait + " # " + index, intent: "fill", blockMs: 0 });
+        expect(task.summary).toContain("running in the background");
+      }
+      expect(lastHost.sources.size).toBe(5);
+      expect(await invoke(ports.bash, { command: wait + " # 5", intent: "one more", blockMs: 0 })).toMatchObject({ status: "failed", failure: { code: "BASH_TASK_LIMIT", message: "Background task limit reached (5)." } });
+    } finally {
+      try {
+        await writeFile(join(root, "release"), "");
+        await Promise.all([...lastHost.sources.values()].map(source => source.done));
+      } finally { await ports.dispose(); }
+    }
+  }, commandTestTimeout);
 
   it("prunes the oldest finished logs past the Session cap, never a running one, and reports each to the Host", async () => {
     const root = await workspace(); const tmpRoot = await workspace(); const dataRoot = await workspace();
@@ -479,18 +511,25 @@ describe("shell-tools ports", () => {
     await writeFile(join(logs, "notes.txt"), "z".repeat(5_000));
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, dataRoot, sessionLogCapBytes: 1_000 });
     try {
-      // Starting a command prunes the oldest log; 600 bytes are left.
-      const running = await invoke(ports.bash, { command: "node -e \"process.stdout.write('r'.repeat(700))\"; sleep 30", intent: "running", blockMs: 0 });
+      // Keep the 700-byte writer live until the assertions release it. Avoid the race
+      // between Git Bash starting a new sleep process and teardown killing its parent.
+      const running = await invoke(ports.bash, { command: "printf '%0700d' 0; while [[ ! -f release && $SECONDS -lt 30 ]]; do sleep 0.1; done", intent: "running", blockMs: 0 });
       const runningId = JSON.stringify(running).match(/bash_[0-9a-f-]+/)![0];
       expect(lastHost.pruned).toEqual([{ sessionId: "session", taskId: old(1) }]);
-      await vi.waitFor(async () => expect((await readFile(join(logs, `${runningId}.log`), "utf8")).length).toBe(700));
+      await vi.waitFor(async () => expect((await readFile(join(logs, `${runningId}.log`), "utf8")).length).toBe(700), { timeout: launchBudget });
       // A finishing task is checked again: 1300 bytes, the older finished log goes; the running one stays although it is bigger.
       const done = await invoke(ports.bash, { command: "sleep 0.1", intent: "finishes", blockMs: 0 });
       const doneId = JSON.stringify(done).match(/bash_[0-9a-f-]+/)![0];
-      await vi.waitFor(() => expect(lastHost.pruned.map(item => item.taskId)).toEqual([old(1), old(2)]), { timeout: 3_000 });
+      await vi.waitFor(() => expect(lastHost.terminals.get(doneId)?.status).toBe("completed"), { timeout: launchBudget });
+      expect(lastHost.terminals.has(runningId)).toBe(false);
+      expect(lastHost.pruned.map(item => item.taskId)).toEqual([old(1), old(2)]);
       expect((await readdir(logs)).sort()).toEqual([`${doneId}.log`, `${runningId}.log`, "notes.txt"].sort());
-    } finally { await ports.dispose(); }
-  });
+    } finally {
+      await writeFile(join(root, "release"), "");
+      try { await Promise.all([...lastHost.sources.values()].map(source => source.done)); }
+      finally { await ports.dispose(); }
+    }
+  }, commandTestTimeout);
 
   it("runs subagent commands in the foreground and kills them at the time limit", async () => {
     const root = await workspace(); const tmpRoot = await workspace();
@@ -581,7 +620,7 @@ it("keeps background processes and scratch across port replacement until the Hos
   } finally { await resource?.dispose?.(); }
   expect(existsSync(old.scratchRoot)).toBe(false);
   expect(old.hasRunningBackgroundTask("session")).toBe(false);
-});
+}, commandTestTimeout);
 
 // The backend runs commands unchanged: these verify manager/consumer wiring, not OS isolation.
 describe("Linux guard result propagation", () => {
@@ -598,8 +637,8 @@ describe("Linux guard result propagation", () => {
     await mkdir(join(root, ".git/hooks"), { recursive: true }); await writeFile(join(root, ".git/config"), "original");
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: linuxSandbox() });
     try {
-      const result = await invoke(ports.bash, { command: "sleep 0.1; printf changed > .git/config; printf hook > .git/hooks/new", intent: "guard test", blockMs: background ? 0 : 2_000 }, "session", undefined, "", false);
-      let output = JSON.stringify(result);
+      const result = await invoke(ports.bash, { command: "sleep 0.1; printf changed > .git/config; printf hook > .git/hooks/new", intent: "guard test", blockMs: background ? 0 : launchBudget }, "session", undefined, "", false);
+      let output = modelText(result);
       if (background) {
         const source = [...lastHost.sources.values()][0]; const terminal = await source.done;
         expect(terminal.status).toBe("completed"); expect(terminal.exitCode).toBe(0);
@@ -609,15 +648,22 @@ describe("Linux guard result propagation", () => {
       expect(output).toContain("; restored."); expect(output).toContain(`Command modified ${join(root, ".git/config")}; restored.`); expect(output).toContain(join(root, ".git/hooks/new"));
       expect(await readFile(join(root, ".git/config"), "utf8")).toBe("original"); expect(existsSync(join(root, ".git/hooks/new"))).toBe(false);
     } finally { await ports.dispose(); }
-  });
+  }, commandTestTimeout);
 
   it.each([false, true])("maps restore failure to failed and preserves exit 0 (background=%s)", async background => {
     const root = await realpath(await workspace()); const tmpRoot = await workspace(); const outside = await workspace();
     await mkdir(join(root, ".git")); await writeFile(join(root, ".git/config"), "original");
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: linuxSandbox() });
     try {
-      const command = `sleep 0.1; mv .git saved-git; ln -s '${outside}' .git; exit 0`;
-      const result = await invoke(ports.bash, { command, intent: "guard failure", blockMs: background ? 0 : 2_000 }, "session", undefined, "", false);
+      // Git Bash ln -s may copy files instead of creating a reparse point. Use
+      // Node to replace the parent with a genuine directory link on every OS.
+      await writeFile(join(root, "replace-parent.cjs"), [
+        'const fs = require("node:fs");',
+        'fs.renameSync(".git", "saved-git");',
+        'fs.symlinkSync(' + JSON.stringify(outside) + ', ".git", process.platform === "win32" ? "junction" : "dir");',
+      ].join("\n"));
+      const command = "sleep 0.1; node replace-parent.cjs";
+      const result = await invoke(ports.bash, { command, intent: "guard failure", blockMs: background ? 0 : launchBudget }, "session", undefined, "", false);
       if (background) {
         const source = [...lastHost.sources.values()][0]; const terminal = await source.done;
         expect(terminal.status).toBe("failed"); expect(terminal.exitCode).toBe(0);
@@ -627,7 +673,7 @@ describe("Linux guard result propagation", () => {
         expect(result.status).toBe("failed"); expect(JSON.stringify(result)).toContain("SANDBOX_RESTORE_FAILED"); expect(result.summary).toContain("exit 0"); expect(result.summary).toContain(join(root, ".git/config"));
       }
     } finally { await ports.dispose(); }
-  });
+  }, commandTestTimeout);
 });
 
 
@@ -646,4 +692,4 @@ it("puts the registered background hint into Bash model output", async () => {
     expect(changed).toContain("Shell override");
     expect(changed).not.toContain(resolveText(id));
   } finally { await ports.dispose(); }
-});
+}, commandTestTimeout);

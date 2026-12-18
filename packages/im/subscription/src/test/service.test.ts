@@ -9,6 +9,40 @@ import { event, fakeSource, FEISHU_LIKE, fixture } from "./helpers.js";
 
 afterEach(() => vi.useRealTimers());
 
+describe("subscription list invalidation", () => {
+  it("signals successful create, edit and delete to the owning Space without sending any configuration", async () => {
+    const f = await fixture();
+    try {
+      const source = fakeSource("hook"); f.service.registerSource(source.registration);
+      const changes: SubscriptionChange[] = [];
+      const other: SubscriptionChange[] = [];
+      f.service.observe("spc_one", change => changes.push(change));
+      f.service.observe("spc_two", change => other.push(change));
+      const sub = await f.service.create("spc_one", { source: "hook", name: "Hook", enabled: false });
+      await expect(f.service.update("spc_one", sub.id, { name: " " })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      await f.service.update("spc_one", sub.id, { name: "Renamed" });
+      await f.service.delete("spc_one", sub.id);
+      expect(changes.filter(change => change.type === "list-changed")).toEqual(Array(3).fill({ type: "list-changed" }));
+      expect(other).toEqual([]);
+    } finally { await f.cleanup(); }
+  });
+
+  it("invalidates both Spaces when a channel moves", async () => {
+    const f = await fixture();
+    try {
+      const source = fakeSource("chan", FEISHU_LIKE.schema, FEISHU_LIKE.extras); f.service.registerSource(source.registration);
+      const config = { kind: "chan", config: { appId: "cli_shared" } };
+      const channel = await f.service.saveChannel({ ...config, secret: "not-public", spaceId: "spc_one" });
+      const affected: string[] = [];
+      for (const id of ["spc_one", "spc_two"]) {
+        f.service.observe(id, change => { if (change.type === "list-changed") affected.push(id); });
+      }
+      await f.service.saveChannel({ ...config, id: channel.id, spaceId: "spc_two" });
+      expect(affected.sort()).toEqual(["spc_one", "spc_two"]);
+    } finally { await f.cleanup(); }
+  });
+});
+
 describe("subscription endpoint", () => {
   it("reads the source's live local address into the view without any secret, and drops it when disabled", async () => {
     const f = await fixture();
@@ -41,6 +75,34 @@ describe("subscription endpoint", () => {
 });
 
 describe("durable external events", () => {
+  it("restores the last stored timestamp for each matching subscription even after disabling it", async () => {
+    const f = await fixture();
+    let recovered: ReturnType<typeof createSubscriptionService> | undefined;
+    try {
+      const source = fakeSource(); f.service.registerSource(source.registration);
+      const first = await f.service.create("spc_one", { source: "fake", name: "A" });
+      const second = await f.service.create("spc_one", { source: "fake", name: "B" });
+      await f.service.create("spc_one", { source: "fake", name: "C" });
+      const shared = event([first.id, second.id]);
+      const last = event([first.id], { id: "evt-2", at: "2026-12-04T01:02:03Z" });
+      expect(await source.host.receive(shared)).toBe("stored");
+      expect(await source.host.receive(last)).toBe("stored");
+      await f.service.flushPending();
+      await f.service.update("spc_one", second.id, { enabled: false });
+      await f.service.dispose();
+
+      recovered = createSubscriptionService(f.options);
+      const live = fakeSource(); recovered.registerSource(live.registration);
+      await recovered.open();
+      expect(await live.host.receive(shared)).toBe("duplicate");
+      await recovered.flushPending();
+      const subscriptions = await recovered.list("spc_one");
+      expect(subscriptions.map((item) => item.status.lastEventAt)).toEqual([last.at, shared.at, undefined]);
+      expect(subscriptions[1]?.status.state).toBe("disabled");
+      expect(f.deliver).toHaveBeenCalledTimes(2);
+    } finally { await recovered?.dispose(); await f.cleanup(); }
+  });
+
   it("acknowledges only durable storage and deduplicates concurrent ids per subscription", async () => {
     const f = await fixture();
     try {
@@ -290,6 +352,30 @@ describe("accounts, schemas and source state", () => {
       expect(await f.service.list("spc_one")).toEqual([]); expect(await f.service.list("spc_two")).toEqual([]);
       expect(f.secretValues.size).toBe(0);
       await expect(f.service.deleteChannel(channel.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    } finally { await f.cleanup(); }
+  });
+
+  it("notifies only the affected source on startup, cross-source edits and credential changes", async () => {
+    const f = await fixture();
+    try {
+      const bot = fakeSource("bot", FEISHU_LIKE.schema, FEISHU_LIKE.extras);
+      f.service.registerSource(bot.registration);
+      const input = { kind: "bot", spaceId: "spc_one", config: { appId: "app" }, secret: "initial" };
+      const channel = await f.service.saveChannel(input);
+      const updated = vi.fn();
+      bot.host.onConfigurationChange(updated);
+      const schedule = fakeSource("scheduled");
+      f.service.registerSource(schedule.registration);
+      const other = await f.service.create("spc_one", { name: "Reminder", source: "scheduled" });
+      await f.service.update("spc_one", other.id, { enabled: false });
+      await f.service.saveChannel({ ...input, id: channel.id });
+      expect(updated).not.toHaveBeenCalled();
+      await f.service.saveChannel({ ...input, id: channel.id, secret: "updated" });
+      expect(updated).toHaveBeenCalledTimes(1);
+      expect(bot.host.configuration().accounts[0]?.secret).toBe("updated");
+      await f.service.saveChannel({ ...input, id: channel.id, secret: "updated", routes: { desk: "spc_two" } });
+      expect(updated).toHaveBeenCalledTimes(2);
+      expect(bot.host.configuration().subscriptions).toHaveLength(2);
     } finally { await f.cleanup(); }
   });
 

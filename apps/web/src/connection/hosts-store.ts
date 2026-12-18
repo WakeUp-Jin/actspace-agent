@@ -174,6 +174,13 @@ export class HostsStore {
         connectedHost(host!.hostId, lastConnectedAt, this.#storage);
         entry.stop = connection.events.on(connection.hostSubscriptionId, value => {
           if (entry.connection !== connection || !isRecord(value)) return;
+          if (value.kind === "settingsChanged") {
+            const payload = value.payload;
+            if (isRecord(payload) && Array.isArray(payload.changedNamespaces) && payload.changedNamespaces.includes("models")) {
+              void link.refreshDescription();
+            }
+            return;
+          }
           if (value.kind === "approvals" && typeof value.sessionId === "string" && Array.isArray(value.requests)) this.#approvals(entry, value.sessionId, value.requests as ApprovalRequest[]);
           else if (value.kind === "activity" && typeof value.sessionId === "string" && typeof value.running === "boolean") {
             if (entry.view.running.has(value.sessionId) === value.running) return;

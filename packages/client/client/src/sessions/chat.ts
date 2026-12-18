@@ -13,6 +13,7 @@ import {
   readResponseExcerptBlocks,
   hasVisibleText,
   usageActivityCost,
+  requestModelIdentity,
   usageActivityTokens,
 } from "@actspace/shared";
 import { foldSubagentTree, lastActivationModel, surfaceNode, TOOL_RECOVERY_SUMMARY, type SessionSurfaceNodeV1, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView, type SubagentView } from "@actspace/shared/runtime-v2";
@@ -189,9 +190,9 @@ export function projectChatEvents(
       const cacheMissTokens = nonNegative(usage.cacheWriteTokens);
       const reasoningTokens = nonNegative(usage.reasoningTokens);
       const cost = usageActivityCost(usage);
-      // request/context 里的 route 常是 "default"；计价快照里有真实的提供方和模型。
       const pricing = cost.costProvenance?.pricingSnapshot;
-      const provider = pricing?.providerId ?? (auxiliary ? string(data.routeId) : request?.provider) ?? "default";
+      const provider = pricing?.providerId ?? (auxiliary
+        ? requestModelIdentity(data.modelIdentity)?.providerId ?? string(data.routeId) : request?.provider) ?? "default";
       const model = pricing?.apiModel ?? (auxiliary ? string(data.model) : request?.model) ?? "default";
       projected.push({ ...base, id: eventId(event), llmCallId: requestId, type: "llm_usage", payload: { llmCallId: requestId, attempt: auxiliary ? finiteInteger(data.attempt) ?? 1 : 1, durationMs: 0, provider, model, promptTokens, completionTokens, totalTokens: promptTokens + completionTokens + cacheHitTokens + cacheMissTokens, reasoningTokens, cacheHitTokens, cacheMissTokens, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost.costUsd ?? 0, currency: "USD" }, costBasis: cost.costBasis === "unavailable" ? "unavailable" : cost.costBasis === "estimated" ? "estimated" : "priced" } });
       continue;
@@ -363,7 +364,9 @@ function buildIndex(snapshot: RuntimeSessionSnapshot, journal: readonly SessionE
     if (event.type === "request/context") {
       const requestId = string(data.requestId); const snapshotData = record(data.snapshot); const prepared = record(snapshotData.prepared);
       if (requestId && turnId && stepId) {
-        requestById.set(requestId, { requestId, agentRunId: runByTurn.get(turnId) ?? runId ?? "system", turnId, stepId, model: string(prepared.model) ?? "default", provider: string(prepared.route) ?? "default", time: event.time });
+        requestById.set(requestId, { requestId, agentRunId: runByTurn.get(turnId) ?? runId ?? "system", turnId, stepId,
+          model: string(prepared.model) ?? "default",
+          provider: requestModelIdentity(prepared.modelIdentity)?.providerId ?? string(prepared.route) ?? "default", time: event.time });
         lastRequestByStep.set(stepId, requestId);
       }
     }
@@ -441,7 +444,7 @@ function identityFor(event: SessionEventEnvelopeV1, data: EventRecord, index: Ev
 
 function backgroundNotice(value: RuntimeJsonValue | undefined, opensTurn: boolean): BackgroundNotice | undefined {
   const notice = record(value); const taskId = string(notice.taskId); const kind = notice.kind;
-  return taskId && (kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "plugin-edit" || kind === "evaluation" || kind === "space") ? { taskId, taskKind: kind, title: string(notice.title) ?? taskId, status: string(notice.status) ?? "completed", ...(typeof notice.ordinal === "number" ? { ordinal: notice.ordinal } : {}), opensTurn } : undefined;
+  return taskId && (kind === "bash" || kind === "pwsh" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "plugin-edit" || kind === "evaluation" || kind === "space") ? { taskId, taskKind: kind, title: string(notice.title) ?? taskId, status: string(notice.status) ?? "completed", ...(typeof notice.ordinal === "number" ? { ordinal: notice.ordinal } : {}), opensTurn } : undefined;
 }
 /** 入队事件里的插件修改通知；别的通知（bash、子智能体、来信）仍然等 Agent 读到时才显示。 */
 function pluginEditNotice(data: EventRecord): BackgroundNotice | undefined {

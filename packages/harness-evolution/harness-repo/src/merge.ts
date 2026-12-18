@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { editTrigger, type EditFailure, type EditRecord } from "./contracts.js";
 import { changeKinds } from "./context-review.js";
 import { readRepoAt } from "./read.js";
@@ -306,6 +306,8 @@ export type HarnessHistory = { commits: HistoryCommit[]; archived: ArchivedEdit[
 /** Recent commits on `main` (fields parsed when the message has the fixed format) and archived edits, newest first. `"all"` reads everything. */
 export async function history(dataRoot: string, limit: number | "all" = 20): Promise<HarnessHistory> {
   const { repo } = harnessPaths(dataRoot);
+  // Before the first edit there is no history. An empty directory must not pick up a parent repository.
+  if (!existsSync(join(repo, ".git"))) return { commits: [], archived: [] };
   const log = (await runGit(repo, ["log", "--first-parent", MAIN_BRANCH, ...(limit === "all" ? [] : [`-n${limit}`]), "--format=%H%x1f%cI%x1f%B%x1e"])).stdout;
   const commits = log.split("\x1e").map((item) => item.trim()).filter(Boolean).map((item): HistoryCommit => {
     const [commit = "", date = "", message = ""] = item.split("\x1f");

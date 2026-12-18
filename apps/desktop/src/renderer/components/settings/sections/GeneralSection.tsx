@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isImeKey } from "../../ui/ime";
 import { SettingGroup, SettingLinkRow, SettingEditor, SettingsInput, useSettingsSaveNotice, useSingleEditor } from "../SettingsPrimitives";
 import { type SectionProps, SETTINGS_TEXTAREA_CLASS } from "./shared";
 
@@ -82,7 +83,7 @@ export function GeneralSection({ settingsV4, onUpdateNamespace }: SectionProps) 
             placeholder="例如：Jin"
             onChange={(event) => setDisplayName(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") void savePersonalization();
+              if (event.key === "Enter" && !isImeKey(event.nativeEvent)) void savePersonalization();
             }}
           />
         </SettingEditor>

@@ -1,5 +1,6 @@
 import { constants, existsSync } from "node:fs";
-import { lstat, mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { REPO_DOCS, RULES_PATH } from "./templates/docs.js";
@@ -40,7 +41,14 @@ async function ensure(dataRoot: string): Promise<EnsureRepoResult> {
   const state = homePath(dataRoot, "harnessState");
   const marker = join(state, "main-head");
   if (existing) {
-    if ((await runGit(repo, ["ls-tree", "--name-only", existing, "--", RULES_PATH])).stdout) return { repo, created: false, head: existing };
+    if ((await runGit(repo, ["ls-tree", "--name-only", existing, "--", RULES_PATH])).stdout) {
+      // Repositories created before the Windows update may still inherit Git for Windows defaults.
+      if (process.platform === "win32" &&
+          !(await runGit(repo, ["config", "--local", "--get", "core.autocrlf"], { okCodes: [1] })).stdout) {
+        await runGit(repo, ["config", "--local", "core.autocrlf", "false"]);
+      }
+      return { repo, created: false, head: existing };
+    }
     const recorded = await readFile(marker, "utf8").catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
       return undefined;
@@ -81,8 +89,21 @@ async function ensure(dataRoot: string): Promise<EnsureRepoResult> {
     }
     pathsToCommit.push(name);
   }
-  await runGit(repo, ["add", "--", ...pathsToCommit]);
-  await runGit(repo, ["commit", "--only", "-m", existing ? "更新仓库规矩" : "初始化自写插件仓库", "--", ...pathsToCommit]);
+  // On Windows commit --only reads the worktree again and drops the executable bit.
+  // Stage just our files in a temporary index, preserving unrelated staged changes.
+  const dir = await mkdtemp(join(tmpdir(), "actspace-repo-init-"));
+  const env = { GIT_INDEX_FILE: join(dir, "index") };
+  try {
+    if (existing) await runGit(repo, ["read-tree", existing], { env });
+    await runGit(repo, ["add", "--", ...pathsToCommit], { env });
+    if (pathsToCommit.includes(CHECK_SCRIPT_PATH)) {
+      await runGit(repo, ["update-index", "--chmod=+x", "--", CHECK_SCRIPT_PATH], { env });
+    }
+    await runGit(repo, ["commit", "-m", existing ? "更新仓库规矩" : "初始化自写插件仓库"], { env });
+    await runGit(repo, ["reset", "--quiet", "HEAD", "--", ...pathsToCommit]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
   const head = await headOf(repo);
   if (!head) throw new Error(`初始化 ${repo} 后读不到 main 的提交。`);
   await mkdir(state, { recursive: true });

@@ -64,6 +64,11 @@ export type SessionEventCandidateV1 = Omit<
   "recordKind" | "seq" | "time" | "criticality" | "provenance"
 > & { readonly provenance?: SessionEventProvenanceV1 };
 
+/** 正常关闭时的收尾记录只推进日志水位，不改变会话排序、未读标记或最后活动时间。 */
+export function advancesSessionActivity(eventType: string): boolean {
+  return eventType !== "session/end-seed";
+}
+
 /** `surfaceNode` 只需要这三个字段，client 和渲染进程里的事件形状也能直接用。 */
 export type SurfaceNodeSource = {
   readonly type: string;

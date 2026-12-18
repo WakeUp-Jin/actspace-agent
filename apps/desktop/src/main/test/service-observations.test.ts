@@ -42,6 +42,28 @@ it.each([
     expect(send).not.toHaveBeenCalledWith(channels.agentStream, expect.anything());
   } finally { watches.offline(); }
 });
+it.each(["local", "paired"])("refreshes a %s queue once after a disconnect without a live finish event", async kind => {
+  const sessionId = kind === "local" ? "s" : id;
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot })
+    .mockResolvedValueOnce({ ...position, epoch: "new", subscriptionId: "resumed", snapshot: {
+      ...snapshot, tasks: { paused: true, runs: [{ runId: "run", state: "interrupted" }] },
+    } });
+  const { watches, send, approvals } = fixture(call, sessionId);
+  const refreshes = () => send.mock.calls.filter(([channel, payload]) => channel === channels.sessionLiveEvent
+    && payload.event?.sessionId === sessionId && payload.event.message === "task-queue-updated");
+  try {
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
+    expect(refreshes()).toHaveLength(0);
+    watches.offline();
+    watches.online("new");
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledTimes(2));
+    expect(refreshes()).toHaveLength(1);
+    watches.select([sessionId]);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalledWith(channels.agentStream, expect.anything());
+  } finally { watches.offline(); }
+});
+
 it.each(["selected", "temporary"])("releases a stale %s snapshot without publishing its baseline or approvals", async kind => {
   const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: { ...snapshot, output: { runId: "r", revision: 1 } } }).mockResolvedValue(null);
   const callbacks = { send: vi.fn(), child: vi.fn(), approvals: vi.fn(), invalidate: vi.fn(), snapshot: vi.fn(async () => false) };

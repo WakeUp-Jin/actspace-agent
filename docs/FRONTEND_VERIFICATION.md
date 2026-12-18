@@ -122,6 +122,23 @@ pnpm dev
 
 Web 使用独立 Host 协议与浏览器存储；Desktop renderer 的 `?mock=` 不覆盖 Web 连接、认证、重连、任务队列或浏览器下载。Web 工程检查运行 `pnpm --filter @actspace/web test` 与 `build`，真实路线还需隔离 Host、有效模型配置及浏览器交互。停止 / 失败后验证暂停状态、普通发送仍排队、显式继续、刷新后恢复入口；审批触控目标在 390px 浅深主题至少 44px。iPhone / Tailscale、PWA 安装与系统通知需真实设备单独验收。
 
+## 可复现的桌面布局检查
+
+在仓库根目录启动 `pnpm --filter @actspace/desktop dev:renderer`，指定空闲的 `VITE_DEV_PORT`。在另一个终端运行 [desktop-layout.mjs](../scripts/acceptance/desktop-layout.mjs)。下面的 PowerShell 示例要求两个终端使用相同端口，使用本机 Chrome 和仓库外的临时依赖，不修改应用依赖或用户浏览器配置。
+
+```powershell
+$env:VITE_DEV_PORT = '5279'
+$layoutDeps = Join-Path $env:TEMP 'actspace-layout-test'
+npm.cmd install --prefix "$layoutDeps" --ignore-scripts --no-save playwright-core@1.56.1
+$env:NODE_PATH = Join-Path $layoutDeps 'node_modules'
+$env:ACTSPACE_LAYOUT_REPORT = Join-Path $layoutDeps 'images'
+node scripts/acceptance/desktop-layout.mjs
+```
+
+脚本只允许回环地址的模拟页面。浅色、深色各跑 5 档渲染比例，覆盖 480 到 1440px 的 11 档宽度，包括 880px 分栏临界点两侧。三个左上角按钮各为 22×22 CSS px，标签组不能侵入按钮区域，整页横向溢出不超过 1 CSS px。再在 1120×480 的窗口点击「更新」，切换至 480×740、820×740、1120×420，选中项须完整可见。脚本还在 1 倍下分别模拟另外两个平台的 `navigator.platform`，比较工作台左侧留白和设置页顶部位置。去掉 `ACTSPACE_LAYOUT_REPORT` 可跳过截图。
+
+设备像素比只改变渲染密度。Electron 页面缩放、Windows 系统 DPI、跨显示器拖动、原生标题栏和中文输入法须单独记录。视觉对照使用同一版本、主题、字号、场景和逻辑尺寸，按区域层级、控件命中与交互结果判断，系统字体栅格和原生标题栏允许随平台不同。
+
 ## 计划与收尾写法
 
 计划阶段写明：这次改动属于哪一类；用浏览器 renderer 还是 Electron；是否需要用户截图或 Computer Use。收尾阶段写明：实际运行过的命令；是否看过浏览器或 Electron 窗口；没能验证的部分和原因。例如：

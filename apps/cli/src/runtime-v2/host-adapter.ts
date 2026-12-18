@@ -58,7 +58,7 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
           ? [{ routeId: "default", providerId: "mock", credentialRef: "mock", defaults: {}, modelPattern: "*", adapter: new NodeLlmAdapter({ mock: true, model, provider: { providerId: "mock", route: "openai-completions", baseUrl: "http://127.0.0.1" }, readArtifact }) }]
           : createHostModelRoutes(settings, { readArtifact })),
       });
-    const sandbox = { nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true, dataRoot: options.dataRoot };
+    const sandbox = { windowsSandboxPath: toolModule.resolveNodeHostWindowsSandboxPath(process.env, CLI_REPO_ROOT, __dirname), nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true, dataRoot: options.dataRoot };
     const approval = new CliApprovalBroker(options.approveAll === true);
     const capabilities = host.capabilityCeiling;
     const capabilitySet = Object.freeze({
@@ -81,7 +81,11 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
         [EVALUATION_CREDENTIALS_HOST_PORT_ID]: createHostEvaluationCredentialsPort(settings),
         [runtime.LLM_HOST_PORT_ID]: llm,
         ...(options.mock ? { ...toolModule.createUnavailableToolHostServices(), ...toolModule.createNodeSandboxHostServices(sandbox) } : toolModule.createNodeToolHostServices({ ...sandbox, settings, python: toolModule.resolveNodeHostPython(process.env, CLI_REPO_ROOT, options.dataRoot), onShellProcesses: (control) => options.onForceCleanup?.(control.forceTerminate), workspaceRoot: options.workspace, tmpRoot: homePath(options.dataRoot, "tmp"), model: model ?? "default", readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId) })),
-        [runtime.PROMPT_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspace, resolveUserSource: async () => options.userPromptSource ?? runtime.prepareUserPromptSource(options.dataRoot), resolveSource: async (workspaceRoot: string) => runtime.prepareRuntimePromptSource({ dataRoot: options.dataRoot, workspaceRoot }) }),
+        [runtime.PROMPT_HOST_PORT_ID]: Object.freeze({
+          workspaceRoot: options.workspace, disabledSkillIds: () => settings.current.skills.disabled,
+          resolveUserSource: async () => options.userPromptSource ?? runtime.prepareUserPromptSource(options.dataRoot),
+          resolveSource: (workspaceRoot: string) => runtime.prepareRuntimePromptSource({ dataRoot: options.dataRoot, workspaceRoot }),
+        }),
         [runtime.HEADLESS_HOST_PORT_ID]: options.headlessInput === undefined
           ? Object.freeze({ enabled: false })
           : Object.freeze({ enabled: true, content: options.headlessInput, persistent: options.persistentArtifacts !== false, workspaceRoot: options.workspace, sessionId: options.headlessSessionId, title: titleFromInput(options.headlessInput), model, onSessionCreated: options.onHeadlessSession, appExit: (_code: number) => undefined }),

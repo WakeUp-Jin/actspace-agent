@@ -95,6 +95,8 @@ request/context         每次写
     compositionDigest, hostCapabilityDigest } }
 ```
 
+准备请求时已选定安装的，`prepared.modelIdentity` 只记录 `providerId`、`connectionId` 和 `modelKey`。辅助请求在开始和结束事件中带相同的公开字段。旧会话可缺省，无价格时不据当前设置补写。
+
 - 删除的字段：
   - `messages`；
   - `tools`；

@@ -54,7 +54,7 @@ it("keeps write/edit/delete result paths workspace-relative through a symlink ro
   const root = await workspace();
   const alias = join(root, "alias");
   const physical = await workspace();
-  await symlink(physical, alias, "dir");
+  await symlink(physical, alias, "junction");
   await mkdir(join(physical, "nested"));
   const ports = createNodeToolPorts({ workspaceRoot: alias });
   for (const [name, args, access] of [

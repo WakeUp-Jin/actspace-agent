@@ -24,12 +24,24 @@ export type RunRecord = {
 };
 export type TaskSnapshot = {
   readonly sessionId: string;
+  /** Revisions are only comparable within the same Journal history. Omitted for the original history. */
+  readonly historyGeneration?: number;
   readonly revision: number;
   readonly paused: boolean;
   readonly tasks: readonly TaskRecord[];
   readonly queue: readonly string[];
   readonly runs: readonly RunRecord[];
 };
+export function isOlderTaskSnapshot(next: TaskSnapshot, current: TaskSnapshot): boolean {
+  const history = next.historyGeneration ?? 0;
+  const previous = current.historyGeneration ?? 0;
+  return history < previous || (history === previous && next.revision < current.revision);
+}
+/** A reconnect may miss both the terminal event and the rewind. An unconfirmed local send is never an old run. */
+export function wasRunRemovedByRewind(runId: string, previous: TaskSnapshot | null | undefined, next: TaskSnapshot): boolean {
+  return !!previous && (next.historyGeneration ?? 0) > (previous.historyGeneration ?? 0) &&
+    previous.runs.some(run => run.runId === runId) && !next.runs.some(run => run.runId === runId);
+}
 export type TaskReceipt = {
   readonly task: TaskRecord;
   readonly revision: number;
@@ -72,8 +84,12 @@ export type SubmitTaskInput = {
   /** The Run id the client already shows this prompt under; the Host starts the task with it. */
   readonly agentRunId?: string;
 };
-/** The edited Turn's Run, and the Journal position (`throughJournalSeq`) the client saw. */
-export type TaskRewind = { readonly runId: string; readonly expectedThroughSeq: number };
+/** The edited Turn and the Journal revision visible when the editor opened. A missing generation means the original history only. */
+export type TaskRewind = {
+  readonly runId: string;
+  readonly expectedThroughSeq: number;
+  readonly expectedHistoryGeneration?: number;
+};
 /** Rewind refusals the client shows with its own wording (agent-edit-resend-rewind.md §3.7). */
 export const REWIND_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   SESSION_BUSY: "正在运行或有排队消息，结束后再编辑。",
@@ -115,6 +131,8 @@ export function isBackgroundWake(content: RuntimeJsonValue | undefined): boolean
 
 /** A background Bash command as the right-panel 「后台任务」 shows it. Background Agents live in the 子 Agent panel. */
 export type BackgroundBashTaskView = {
+  /** Older Bash records predate the interpreter discriminator. */
+  readonly interpreter?: "bash" | "pwsh";
   readonly taskId: string;
   /** Tool call that started it; the chat's Bash row carries the same id. */
   readonly callId: string;

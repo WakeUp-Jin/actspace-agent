@@ -57,6 +57,11 @@ export type SessionGateway = {
 
 export type SubmitExtra = { readonly agentRunId?: string; readonly rewind?: TaskRewind };
 
+/** 首发可能已经建好会话。告诉提交者草稿归属，避免再写一份到新建页。 */
+export class RestoredDraftError extends Error {
+  constructor(message: string, readonly sessionId: string) { super(message); }
+}
+
 const NOT_READY = "Host is not ready; your draft has been preserved";
 const CONFIGURE_FAILED = "无法更新任务配置，草稿已保留。";
 const UNKNOWN = "提交尚未确认，再次发送将核对同一次提交。";
@@ -102,19 +107,22 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
       const submissionId = saved?.content === serialized ? saved.id : deps.newSubmissionId();
       deps.rememberOptions(sessionId, submissionId, options, extra.agentRunId);
       if (!rewinding) deps.pending.write(sessionId, { content: serialized, id: submissionId, draft: { sessionId, text, attachments: options.attachments?.map(withoutPreview), fileReferences: options.fileReferences, responseAnnotations: options.responseAnnotations } });
-      const restore = (error: string, issues?: Pick<TaskSubmissionFailure, "attachmentIssue" | "referenceIssue">) => {
-        if (rewinding) return;
+      const refuse = (message: string, issues?: Pick<TaskSubmissionFailure, "attachmentIssue" | "referenceIssue">) => {
+        if (rewinding) return new Error(message);
+        const error = issues?.attachmentIssue ? formatChatAttachmentIssue(issues.attachmentIssue)
+          : issues?.referenceIssue ? formatComposerReferenceIssue(issues.referenceIssue) : message;
         deps.restoreDraft(sessionId, { id: deps.now(), sessionId, text, attachments: options.attachments, fileReferences: options.fileReferences, responseAnnotations: options.responseAnnotations, error, ...issues });
+        return new RestoredDraftError(message, sessionId);
       };
       try {
-        const configured = await deps.configure(sessionId, { model, thinkingEnabled: options.thinkingEnabled, reasoningEffort: options.reasoningEffort, selectedSkillIds: options.selectedSkills });
+        const selection = options.model === undefined ? {} : { model, thinkingEnabled: options.thinkingEnabled, reasoningEffort: options.reasoningEffort };
+        const configured = await deps.configure(sessionId, { ...selection, selectedSkillIds: options.selectedSkills });
         if (!configured) throw new Error(CONFIGURE_FAILED);
       } catch (error) {
         if (!rewinding) deps.pending.clear(sessionId);
         deps.forgetOptions(submissionId);
         const message = error instanceof Error ? error.message : CONFIGURE_FAILED;
-        restore(message);
-        throw new Error(message);
+        throw refuse(message);
       }
       const attempt = async (): Promise<TaskSubmissionResult> => {
         try { return await deps.submit({ ...submitted, submissionId, ...(extra.agentRunId ? { agentRunId: extra.agentRunId } : {}), ...(extra.rewind ? { rewind: extra.rewind } : {}) }); }
@@ -132,8 +140,7 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
         }
         const message = result.acknowledgement === "unknown" ? UNKNOWN : result.message;
         const issues = { ...(result.attachmentIssue ? { attachmentIssue: result.attachmentIssue } : {}), ...(result.referenceIssue ? { referenceIssue: result.referenceIssue } : {}) };
-        restore(result.attachmentIssue ? formatChatAttachmentIssue(result.attachmentIssue) : result.referenceIssue ? formatComposerReferenceIssue(result.referenceIssue) : message, issues);
-        throw new Error(message);
+        throw refuse(message, issues);
       }
       if (!rewinding) deps.pending.clear(sessionId);
       return result;

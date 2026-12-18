@@ -32,6 +32,25 @@ const harness = { harnessId: "main", generationId: "generation-1", revision: 1 }
 function gate() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 
 describe("durable content queue", () => {
+  it("does not start a run for a user stop on restart, including after rebuilding the index", async () => {
+    const { session, store, root, candidates } = await fixture(true);
+    const notice = { taskId: "command", title: "中文命令", kind: "bash", status: "stopped" };
+    const data = { operation: "enqueue", target: "next-step", source: "task_notification" } as const;
+    await session.append(coreEvent("agent/inbox/spliced", { ...data, notice, content: "stopped", messageId: "u" }));
+    await session.flush();
+    expect(candidates.has("tasks")).toBe(false);
+    await session.close();
+    await writeFile(join(root, "run", "restart-candidates.json"), "{");
+    const cold = new RestartCandidates(root);
+    await cold.install(store);
+    expect(cold.ids()).toEqual([]);
+    const resumed = await store.open("tasks");
+    resources.push(() => resumed.close());
+    await resumed.append(coreEvent("agent/inbox/spliced", { ...data, notice: { ...notice, status: "lost" }, content: "lost", messageId: "l" }));
+    await resumed.flush();
+    expect(cold.has("tasks")).toBe(true);
+  });
+
   it("does not poison the ledger when only the completed envelope exceeds the record limit", async () => {
     const { ledger, session } = await fixture();
     await expect(ledger.submit("near-limit", "x".repeat(1024 * 1024 - 250))).rejects.toMatchObject({ code: "INVALID_EVENT" });

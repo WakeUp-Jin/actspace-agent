@@ -117,11 +117,15 @@ Chat 生图可产生费用和 Session Artifact，因此不是“完全只读”�
 
 ## 7. 上下文、附件与界面
 
+Host 按提交时的模式校验结构化文件引用。Chat 拒绝新增工作区引用，Agent 和 Plan 按会话工作区验证每个文件。只有旧投影缺少 `agentMode` 时才回退到 `agentForm`。切换模式不重写历史消息中的引用。此处的引用与用户主动上传的附件分开处理。
+
 Chat 复用当前 Chat prompt：不主动读取/注入工作区 AGENTS、cwd/Git、Skills catalog/正文；保留用户指令、用户附件和会话历史。模式过滤必须发生在工作区 source 读取之前，不能只过滤最后渲染的文本。
 
 从 Agent/Plan 切到 Chat 后，先前工具结果、用户消息及摘要仍在会话历史中。因此“Chat 不新增工作区上下文”不等于“Chat 看不到历史项目内容”；需要独立对话时新建会话。此限制需在用户说明中明确，不静默清空或改写历史。
 
 Plan/Agent 保持工作区上下文和现有 Skills 机制，但 Skill 文字不能扩大工具权限。Chat 下不消费 selected Skills；切换不删除草稿或附件，发送前按目标模式的既有附件规则校验，不支持的附件要求用户移除或换模式，不能静默丢弃。
+
+以 Chat 模式提交时，Host 把用户主动附加的 TXT、Markdown、JSON 和 CSV 按 UTF-8 解码，正文随文件名和媒体类型进入消息，原文件仍可从会话读取。单个文本文件最多 1 MiB，去掉开头的 UTF-8 BOM 后保留换行，按 JavaScript 字符串长度计算，每条消息合计最多 256,000。PNG、JPEG、WebP 和 GIF 保留为图片引用。提交前若发现编码错误、二进制内容、格式不支持或超限，拒绝整条消息，桌面端保留草稿并在移除问题附件后重新判断提示。已经发送的消息不追溯改写。
 
 Chat 继续消费已有 `chatCompactionTriggerRatio` 设置，按当前模式判断，不再按旧 preset 判断；模式切换不自动触发一次压缩。动态模式事实由 Context runtime 来源写成独立的 Context supplement，不进对话 Surface，也不改写 `user/message`；旧会话里用户消息末尾的 runtime-context 块照常读取，renderer/transcript 隐藏；同一模式稳定输入仍应保持 prompt 前缀稳定，跨模式切换不承诺相同前缀。
 

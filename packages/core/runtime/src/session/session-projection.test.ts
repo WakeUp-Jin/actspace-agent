@@ -13,11 +13,11 @@ import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
-async function fixture(turns = 25) {
+async function fixture(turns = 25, now?: () => string) {
   const root = await mkdtemp(join(tmpdir(), "projection-")); roots.push(root);
   const registry = createCoreCodecRegistry();
   const header = createSessionHeader({ sessionId: "s", createdAt: "2026-09-21T00:00:00Z", cwd: "/workspace", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "1", manifestDigest: "test", plugins: [], codecSetDigest: registry.digest } });
-  const journal = new SessionJournal({ registry });
+  const journal = new SessionJournal({ registry, now });
   const turn = (id: number) => {
     journal.append({ type: "turn/start", eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data: { turnId: `t${id}` }, surface: null });
     journal.append({ type: "user/message", eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data: { messageId: `u${id}`, content: `question ${id}` }, surface: { kind: "append" } });
@@ -222,16 +222,19 @@ describe("production Session projections", () => {
   });
 
   it("keeps the global index at the Journal tail after close and repairs stale entries on cold reads", async () => {
-    const f = await fixture(1); const controller = f.controller();
-    await controller.browseSessions(); await controller.resume("s"); await controller.closeAll();
+    const activity = "2026-09-21T01:00:00.000Z";
+    const f = await fixture(1, () => activity); const controller = f.controller();
+    expect((await controller.browseSessions()).items[0].updatedAt).toBe(activity);
+    await controller.resume("s"); await controller.closeAll();
     const index = join(f.root, "global-session-index.json");
     const tail = JSON.parse((await readFile(f.path, "utf8")).trim().split("\n").at(-1)!);
     expect(tail.type).toBe("session/end-seed");
+    expect(tail.time).not.toBe(activity);
     await writeFile(index, JSON.stringify({ version: 1, summaries: [{ sessionId: "s", throughJournalSeq: tail.seq - 1 }] }));
     const reader = f.controller();
-    expect((await reader.globalSessionSummaries())[0].throughJournalSeq).toBe(tail.seq);
-    expect((await reader.inspect("s")).throughJournalSeq).toBe(tail.seq);
-
+    expect((await reader.globalSessionSummaries())[0]).toMatchObject({ throughJournalSeq: tail.seq, updatedAt: activity });
+    expect(await reader.inspect("s")).toMatchObject({ throughJournalSeq: tail.seq, updatedAt: activity });
+    expect((await reader.browseSessions()).items[0].updatedAt).toBe(activity);
   });
 
   it("defers large tool results for browsing but preserves failed status and complete reads", async () => {

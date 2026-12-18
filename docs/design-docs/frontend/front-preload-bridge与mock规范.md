@@ -86,6 +86,7 @@ renderer 与 Electron main 之间只有一条通道：`window.actspace`。它的
   - preload 已暴露 bridge → `electron`；
   - 开发模式（`import.meta.env.DEV`）→ 动态 import `mock/install-mock-bridge`，按 `?mock=<场景>` 注入，返回 `mock`；生产构建不包含 mock 代码；
   - 其余情况 → `missing`，渲染「无法连接桌面服务 / Desktop bridge missing」致命页，不渲染 App。
+- Windows 注册完 IPC 后就创建主窗口。连接期间 `index.html` 的 `role="status"` 显示「正在启动 ActSpace…」。`main.tsx` 通过 `appApi.getBootstrapState()` 等待本机服务首次连接结束，再把结果传给 App 并加载会话。连接失败仍挂载原有恢复界面，关闭启动中的窗口仍走正常退出。
 - App 没有 mock 分支：浏览器里跑的是同一套 App 代码，只是 bridge 换成了 mock。
 
 ## 6.1 侧边对话 IPC

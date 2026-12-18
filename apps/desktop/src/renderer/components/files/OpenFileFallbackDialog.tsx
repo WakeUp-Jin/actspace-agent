@@ -5,6 +5,7 @@ import { canChooseApplication, useFileApplications } from "../turn-tail/useFileA
 import { Button } from "../ui/Button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/Dialog";
 import { ApplicationLabel } from "./ApplicationLabel";
+import { revealFileLabel } from "../../../file-manager";
 
 export type OpenFileFallbackTarget = { workspaceRoot: string; relativePath: string };
 
@@ -29,12 +30,12 @@ function useVsCodeMissing(): boolean {
 }
 
 /**
- * 点了文件但系统里没有任何应用能打开它时的兜底：选一个应用、在 Finder 中显示、一行 VS Code 提示。
+ * 点了文件但系统里没有任何应用能打开它时的兜底：选一个应用、在文件管理器中显示、一行 VS Code 提示。
  * 只在这一刻出现；不在启动时检测软件。
  */
 export function OpenFileFallbackDialog({ target, onClose }: { target: OpenFileFallbackTarget; onClose: () => void }) {
   const { workspaceRoot, relativePath } = target;
-  const name = relativePath.split("/").pop() || relativePath;
+  const name = relativePath.split(/[\\/]/).pop() || relativePath;
   const apps = useFileApplications(workspaceRoot, relativePath, canChooseApplication());
   const vscodeMissing = useVsCodeMissing();
   const [pending, setPending] = useState(false);
@@ -87,7 +88,7 @@ export function OpenFileFallbackDialog({ target, onClose }: { target: OpenFileFa
           <DialogFooter className="items-center justify-between">
             <Button variant="secondary" size="md" disabled={pending} onClick={() => void run({ action: "reveal" })}>
               <FolderOpen size={14} aria-hidden="true" />
-              在 Finder 中显示
+              {revealFileLabel(navigator.platform)}
             </Button>
             <Button variant="ghost" size="md" onClick={onClose}>取消</Button>
           </DialogFooter>

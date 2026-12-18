@@ -62,12 +62,18 @@ async function regularFile(root: string, path: string): Promise<Buffer> {
     if ((await lstat(current)).isSymbolicLink()) throw new Error(`Artifact symlink is forbidden: ${path}`);
   }
   // 最后一段不走 lstat 再 readFile：O_NOFOLLOW 打开后用同一句柄 stat 和读，检查与读取之间文件不会被换掉。
-  const handle = await open(join(current, parts[parts.length - 1]!), constants.O_RDONLY | constants.O_NOFOLLOW).catch((error: NodeJS.ErrnoException) => {
+  const file = join(current, parts[parts.length - 1]!);
+  // Windows lacks O_NOFOLLOW. Reject reparse-point links and compare the opened handle to the directory entry.
+  const entry = process.platform === "win32" ? await lstat(file, { bigint: true }) : undefined;
+  if (entry?.isSymbolicLink()) throw new Error(`Artifact symlink is forbidden: ${path}`);
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ELOOP") throw new Error(`Artifact symlink is forbidden: ${path}`);
     throw error;
   });
   try {
-    if (!(await handle.stat()).isFile()) throw new Error(`Artifact requires a regular file: ${path}`);
+    const opened = await handle.stat({ bigint: true });
+    if (entry && (entry.dev !== opened.dev || entry.ino !== opened.ino)) throw new Error("Artifact file changed during open");
+    if (!opened.isFile()) throw new Error(`Artifact requires a regular file: ${path}`);
     return await handle.readFile();
   } finally {
     await handle.close();
@@ -153,7 +159,14 @@ export async function publishPluginArtifact(input: PublishPluginArtifact): Promi
       return await verifyPluginArtifact({ artifactId, root, manifest });
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     try { await rename(staging, root); }
-    catch (error) { if (!["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      // Windows reports a competing publication as EPERM. Only reuse a real
+      // directory and verify its contents below, just like EEXIST on POSIX.
+      if (process.platform === "win32" && code === "EPERM") {
+        if (!await lstat(root).then(info => info.isDirectory(), () => false)) throw error;
+      } else if (code !== "EEXIST" && code !== "ENOTEMPTY") throw error;
+    }
     return await verifyPluginArtifact({ artifactId, root, manifest });
   } finally { await rm(staging, { recursive: true, force: true }); }
 }

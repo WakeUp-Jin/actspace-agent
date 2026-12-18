@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
+import { ClientSessionStore } from "@actspace/client/sessions";
+import { SessionProjectionProvider } from "../session";
+import { projectionFixture } from "./projection-fixture";
 import type { MessageBlock } from "@actspace/shared";
 import type { TaskSnapshot } from "@actspace/shared/runtime-v2";
 import { TestConversationView, type TestConversationViewProps } from "./helpers/workbench";
@@ -84,11 +87,37 @@ describe("editing a prompt in the message flow", () => {
     await user.type(input, "改过的第二问");
     vi.useFakeTimers();
     fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", repeat: true });
     expect(turnOf("第 3 轮提问").querySelector(".opacity-0")).not.toBeNull();
     await act(async () => { vi.advanceTimersByTime(300); });
     expect(onResendTurn).toHaveBeenCalledOnce();
     expect(onResendTurn.mock.calls[0][0]).toMatchObject({ sessionId: "session-1", runId: "run-2", fromSeq: 20, text: "改过的第二问" });
     expect(screen.queryByRole("textbox", { name: "编辑提问内容" })).toBeNull();
+  });
+
+  it("keeps the history the user saw on opening, even when another window edits during typing or fade-out", async () => {
+    const store = new ClientSessionStore();
+    const install = (generation: number, seq: number) => {
+      const base = projectionFixture("s", seq);
+      store.applyEnvelope({ ...base, snapshot: { ...base.snapshot, historyGeneration: generation } });
+    };
+    install(2, 52);
+    const onResendTurn = vi.fn(async (_edit: TurnResend) => undefined);
+    render(<TooltipProvider><RightPanelProvider>
+      <SessionProjectionProvider sessionId="s" store={store}>
+        <TestConversationView sessionId="s" messages={turns(3)} onResendTurn={onResendTurn} />
+      </SessionProjectionProvider>
+    </RightPanelProvider></TooltipProvider>);
+    await userEvent.setup().click(screen.getByText("第 1 轮提问"));
+    const input = screen.getByRole("textbox", { name: "编辑提问内容" });
+    act(() => install(2, 64));
+    vi.useFakeTimers();
+    fireEvent.keyDown(input, { key: "Enter" });
+    act(() => install(3, 66));
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(onResendTurn.mock.calls[0][0]).toMatchObject({
+      sessionId: "s", runId: "run-1", position: { throughJournalSeq: 52, historyGeneration: 2 },
+    });
   });
 
   it("does not send on Enter while an input method is composing, or with nothing to send", async () => {

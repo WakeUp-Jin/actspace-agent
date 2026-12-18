@@ -113,10 +113,12 @@ export function ConversationView({
   const placeholderAgent = ownerLookup.agent ?? null;
   // 名册确认这条会话的 Agent 已被删除：会话保留为只读，不能发送也不能编辑重发；读取中和读取失败不算已删除。
   const ownerDeleted = Boolean(sessionId && ownerAgentId) && ownerLookup.status === "missing";
+  const { target, selectedWorkspaceRoot } = useRunTargetContext();
+  const engineerRecord = projectionView?.harnessEngineer || (target.kind === "local" && target.harnessRun);
+  const readOnlyReason = engineerRecord ? HARNESS_ENGINEER_READ_ONLY : ownerDeleted ? DELETED_AGENT_READ_ONLY : undefined;
   // 外部引擎会话（Claude Code、Codex）：输入框不放模型切换，没有编辑重发。
   // 服务器成员会话（本机上的那份副本）同样收窄；新建页上选了服务器 Agent 是一条远程会话，输入框照常。
   const isEngineSession = engineOfAgent(placeholderAgent) !== undefined || (sessionId ? hasNarrowInput(ownerAgentId) : engineOfAgentId(draftAgentId) !== undefined);
-  const { target, selectedWorkspaceRoot } = useRunTargetContext();
   // 14 S9：App 读页失败用 browse.messageError；投影 cell 的打开 / refresh 失败（bridge 重试用完前也会先显示）用 cell 的 status/error。
   const projectionError = projectionView?.status === "error" ? `会话同步失败：${projectionView.error ?? "未知错误"}` : null;
   // 15 S2：key 损坏时不去读页，也不给「重试」。
@@ -171,7 +173,7 @@ export function ConversationView({
     return numbers;
   }, [browse?.hasEarlier, turns]);
   const turnEditing = useTurnEditing({
-    sessionId: sessionId ?? null, turns, lineage, onResendTurn: isEngineSession || ownerDeleted ? undefined : onResendTurn, readTaskSnapshot,
+    sessionId: sessionId ?? null, turns, lineage, onResendTurn: isEngineSession || readOnlyReason ? undefined : onResendTurn, readTaskSnapshot,
     busy: isStreaming || Boolean(messageQueue && (!isQueueEmpty(messageQueue.queue) || messageQueue.queue.paused)),
   });
   const turnNavigationItems = useMemo(
@@ -194,7 +196,7 @@ export function ConversationView({
   // 可批注的回复随 messages 变化；经 ref 读取，canAnnotate 保持稳定，选区监听不随每次流式刷新重挂。
   const annotatableIdsRef = useRef<ReadonlySet<string>>(new Set());
   annotatableIdsRef.current = useMemo(() => annotatableMessageIds(messages), [messages]);
-  const canAnnotate = useCallback((messageId: string) => annotatableIdsRef.current.has(messageId), []);
+  const canAnnotate = useCallback((messageId: string) => !readOnlyReason && annotatableIdsRef.current.has(messageId), [readOnlyReason]);
   const annotations = useResponseAnnotationState({ draftKey, draftRestore, readAnnotationDraft, writeAnnotationDraft, scrollContainerRef, canAnnotate });
   // 评论框保存 / 取消后把焦点还给 Composer：和上层的聚焦请求叠加成同一个递增 id。
   const [annotationFocusRequest, setAnnotationFocusRequest] = useState(0);
@@ -397,7 +399,7 @@ export function ConversationView({
     inputHistory,
     focusRequestId,
     permissionControl,
-    readOnlyReason: projectionView?.harnessEngineer ? HARNESS_ENGINEER_READ_ONLY : ownerDeleted ? DELETED_AGENT_READ_ONLY : undefined,
+    readOnlyReason,
     placeholder: placeholderAgent ? newSessionPlaceholder(placeholderAgent) : undefined,
     engine: isEngineSession,
   };
@@ -410,7 +412,7 @@ export function ConversationView({
   }
   return (
     <ResponseAnnotationContext.Provider value={annotations.contextValue}>
-    <CompactionRetryContext.Provider value={onRetryCompaction}>
+    <CompactionRetryContext.Provider value={readOnlyReason ? undefined : onRetryCompaction}>
     <BackgroundTaskLinkContext.Provider value={openBackgroundTask}>
     <SubagentStatusContext.Provider value={subagentStatuses}>
     <SubagentOrdinalContext.Provider value={subagentOrdinals}>
@@ -462,6 +464,7 @@ export function ConversationView({
                       onOpenReadFile={openReadFile}
                       onOpenWorkspaceFile={openWorkspaceFile}
                       editable={turnEditing.editableTurnIds.has(turn.id)}
+                      allowFork={!engineerRecord}
                       dim={turnEditing.dimOf(turnIndex)}
                       leaving={turnEditing.leaving}
                     />
@@ -478,6 +481,7 @@ export function ConversationView({
           )}
           <TurnNavigator
             items={turnNavigationItems}
+            numbered={turnNumbers !== null}
             visible={turnNavigator.railVisible}
             activeTurnId={turnNavigator.activeTurnId}
             onNavigate={navigateToTurn}

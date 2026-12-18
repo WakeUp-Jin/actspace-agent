@@ -9,12 +9,14 @@ registerHooks({
     return next(name, context);
   },
   load(url, context, next) {
-    if (mode === "runtime" && url.endsWith("/core/runtime/dist/index.js")) throw new Error("synthetic-private-marker");
+    // The checkout resolves a workspace package, the Windows distribution a plain directory.
+    const runtime = url.endsWith("/core/runtime/dist/index.js") || url.endsWith("/@actspace/runtime/dist/index.js");
+    if (mode === "runtime" && runtime) throw new Error("synthetic-private-marker");
     if (mode === "optional" && url.endsWith("/english-learning/dist/plugin.js")) {
       throw new Error("synthetic-private-marker");
     }
     const loaded = next(url, context);
-    if (mode === "pause" && url.endsWith("/core/runtime/dist/index.js")) {
+    if (mode === "pause" && runtime) {
       const wait = 'if (process.connected) { process.send({kind:"inside-boot"}); await new Promise(resolve => process.once("disconnect", resolve)); }\n';
       return { ...loaded, source: wait + loaded.source };
     }

@@ -12,6 +12,10 @@ test("validates the complete bundled Chrome component and rejects corruption", a
     await mkdir(join(root, "bin"));
     await mkdir(join(root, "extension", "src"), { recursive: true });
     const files = { "bin/abb": "host", "extension/manifest.json": '{"version":"0.2.2"}', "extension/src/background.js": "extension" };
+    if (process.platform === "win32") {
+      await mkdir(join(root, "licenses"));
+      Object.assign(files, { "licenses/go-winio-LICENSE": "go-winio", "licenses/x-sys-LICENSE": "x/sys" });
+    }
     const hashes = {};
     for (const [path, content] of Object.entries(files)) {
       await writeFile(join(root, path), content);
@@ -21,6 +25,13 @@ test("validates the complete bundled Chrome component and rejects corruption", a
     await writeFile(join(root, "manifest.json"), JSON.stringify(manifest));
     assert.equal((await verifyBrowserComponents(root)).extensionVersion, "0.2.2");
     await assert.rejects(verifyBrowserComponents(root, process.platform, "wrong-arch"), /incompatible/);
+    for (const name of ["licenses/go-winio-LICENSE", "licenses/x-sys-LICENSE"]) {
+      const incomplete = { ...hashes, "licenses/go-winio-LICENSE": hashes["bin/abb"], "licenses/x-sys-LICENSE": hashes["bin/abb"] };
+      delete incomplete[name];
+      await writeFile(join(root, "manifest.json"), JSON.stringify({ ...manifest, platform: "win32", files: incomplete }));
+      await assert.rejects(verifyBrowserComponents(root, "win32"), { message: "Browser component is missing: " + name });
+    }
+    await writeFile(join(root, "manifest.json"), JSON.stringify(manifest));
     await writeFile(join(root, "extension", "src", "background.js"), "tampered");
     await assert.rejects(verifyBrowserComponents(root), /hash mismatch/);
     await writeFile(join(root, "extension", "src", "background.js"), files["extension/src/background.js"]);

@@ -137,8 +137,8 @@ function filterModelGroups(catalog: ModelCatalog, query: string): ModelCatalogGr
 
 /** 列表为空时的提示：远端还没拿到模型时说明在等 Host。 */
 function modelListEmptyText(catalog: ModelCatalog): string {
-  const totalModels = catalog.groups.reduce((count, group) => count + group.models.length, 0);
-  return totalModels === 0 && catalog.source === "host" ? "等待 Host 模型" : "没有匹配的模型。";
+  if (catalog.groups.some(group => group.models.length > 0)) return "没有匹配的模型。";
+  return catalog.source === "host" ? "等待 Host 模型" : "请在「设置 › 模型」中添加连接。";
 }
 
 /** 同一分组里有同名模型时，第二行显示详情区分。 */

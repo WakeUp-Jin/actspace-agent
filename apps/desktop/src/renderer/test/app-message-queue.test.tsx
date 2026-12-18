@@ -589,17 +589,35 @@ describe("App message queue", () => {
     await waitFor(() => expect(within(tray()!).getByRole("button", { name: "↳ 引导" })).toBeDisabled());
   });
 
+  it("keeps child runs on the parent subscription", async () => {
+    const fixture = setupQueueFixture();
+    const observed = vi.fn();
+    overrideBridge({ "sessions.setObserved": observed });
+    renderApp();
+    await startFirstRun(fixture);
+    await act(async () => fixture.event("queue-a", {
+      type: "agent_run_started", parentSessionId: "queue-a", sessionId: "queue-b", agentRunId: "child",
+    }));
+    expect(observed).toHaveBeenLastCalledWith(["queue-a"]);
+  });
+
   it("auto-sends a background session queue after its run completes", async () => {
     const fixture = setupQueueFixture();
+    const observed = vi.fn();
+    overrideBridge({ "sessions.setObserved": observed });
     renderApp();
     await startFirstRun(fixture);
     await queueText("background follow-up");
     await selectSession("queue-b", "Queue B");
     expect(tray()).toBeNull();
+    expect(observed).toHaveBeenLastCalledWith(["queue-a", "queue-b"]);
 
     await act(async () => fixture.finish("queue-a", "completed"));
     await waitFor(() => expect(fixture.sentTexts()).toEqual(["first question", "background follow-up"]));
     expect(fixture.startExecution.mock.calls[1][0].sessionId).toBe("queue-a");
+    expect(observed).toHaveBeenLastCalledWith(["queue-a", "queue-b"]);
+    await act(async () => fixture.finish("queue-a", "completed"));
+    await waitFor(() => expect(observed).toHaveBeenLastCalledWith(["queue-b"]));
   });
 
   it("queues /compact as a command without steering", async () => {
@@ -614,6 +632,30 @@ describe("App message queue", () => {
 
     await act(async () => fixture.finish("queue-a", "completed"));
     await waitFor(() => expect(fixture.executeCompaction).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "queue-a" })));
+  });
+
+  it.each(["withdraw", "edit"])("reports a disconnection during %s without losing the queued message", async action => {
+    const fixture = setupQueueFixture();
+    renderApp();
+    await startFirstRun(fixture);
+    await queueText("keep me");
+    if (action === "withdraw") {
+      await userEvent.click(within(tray()!).getByRole("button", { name: "↳ 引导" }));
+    } else {
+      await userEvent.click(within(tray()!).getByRole("button", { name: "更多操作：排队消息 1" }));
+    }
+    const button = action === "withdraw"
+      ? await within(tray()!).findByRole("button", { name: "撤回" })
+      : await screen.findByRole("menuitem", { name: "编辑" });
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      fixture.taskCommand.mockRejectedValueOnce(new Error("IPC 断开"));
+      await userEvent.click(button);
+      expect(await screen.findByText("队列操作没有完成，请重试。")).toBeInTheDocument();
+      expect(within(tray()!).getByText("keep me")).toBeInTheDocument();
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("edits a queued message back into the empty input", async () => {

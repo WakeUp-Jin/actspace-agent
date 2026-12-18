@@ -1,6 +1,24 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
+
+// The private working directory is the only variable input. Never interpolate a path or clip into PowerShell.
+const windowsPlayer = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationCore
+$player = [System.Windows.Media.MediaPlayer]::new()
+$frame = [System.Windows.Threading.DispatcherFrame]::new()
+$script:played = $false
+$player.add_MediaFailed({ $frame.Continue = $false })
+$player.add_MediaEnded({ $script:played = $true; $frame.Continue = $false })
+try {
+  $player.Open([Uri]::new([IO.Path]::GetFullPath('speech.mp3')))
+  $player.Play()
+  [System.Windows.Threading.Dispatcher]::PushFrame($frame)
+} finally { $player.Close() }
+if (!$script:played) { exit 1 }
+`;
+
 export class DesktopSpeechPlayback {
   readonly supported: boolean;
   private readonly root: string;
@@ -12,8 +30,8 @@ export class DesktopSpeechPlayback {
   private generation = 0;
   private readonly pending = new Set<Promise<void>>();
 
-  constructor(tmpRoot: string, private readonly spawnPlayer: typeof spawn = spawn, platform = process.platform) {
-    this.supported = platform === "darwin";
+  constructor(tmpRoot: string, private readonly spawnPlayer: typeof spawn = spawn, private readonly platform = process.platform) {
+    this.supported = platform === "darwin" || platform === "win32";
     this.root = join(tmpRoot, "english-learning-audio");
     this.ready = this.cleanStart();
     // Retain the rejection for play(), but avoid an unhandled rejection during boot.
@@ -28,18 +46,24 @@ export class DesktopSpeechPlayback {
   }
 
   private async playOnce(audio: Uint8Array, signal: AbortSignal): Promise<void> {
-    await this.ready;
-    await this.stop();
+    const stopping = this.stop();
+    const generation = this.generation;
+    await Promise.all([this.ready, stopping]);
     signal.throwIfAborted();
     if (this.disposed || !this.supported) throw new Error("语音播放器不可用。");
-    const generation = this.generation;
+    if (generation !== this.generation) return;
     const directory = await mkdtemp(join(this.root, "play-"));
     try {
       const path = join(directory, "speech.mp3");
       await writeFile(path, audio, { mode: 0o600 });
       signal.throwIfAborted();
       if (this.disposed || generation !== this.generation) return;
-      const child = this.spawnPlayer("afplay", [path], { stdio: "ignore" });
+      const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+      const child = this.platform === "win32"
+        ? this.spawnPlayer(win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+          ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-Command", windowsPlayer],
+          { cwd: directory, stdio: "ignore", windowsHide: true, env: { SystemRoot: systemRoot } })
+        : this.spawnPlayer("afplay", [path], { stdio: "ignore" });
       this.child = child;
       const playback = new Promise<void>((resolve, reject) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +75,7 @@ export class DesktopSpeechPlayback {
           clearTimeout(timer); clearTimeout(killTimer);
           signal.removeEventListener("abort", abort);
           if (this.child === child) { this.child = undefined; this.finishPlayback = undefined; }
-          failed && !signal.aborted ? reject(new Error("语音播放失败。")) : resolve();
+          failed && !signal.aborted && generation === this.generation ? reject(new Error("语音播放失败。")) : resolve();
         };
         this.finishPlayback = () => finish(false);
         const abort = () => {
@@ -68,7 +92,7 @@ export class DesktopSpeechPlayback {
       });
       this.settled = playback.catch(() => {});
       await playback;
-    } finally { await rm(directory, { recursive: true, force: true }); }
+    } finally { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); }
   }
 
   async stop(): Promise<void> {

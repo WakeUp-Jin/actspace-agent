@@ -152,6 +152,10 @@ export class SessionEventValidator {
     }
   }
 
+  hasToolCallId(callId: string): boolean {
+    return this.relations.toolIds.has(callId);
+  }
+
   claimableInboxMessageIds(target: "next-step" | "next-turn"): readonly string[] {
     return claimableInbox(this.relations, target);
   }

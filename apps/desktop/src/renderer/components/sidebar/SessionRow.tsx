@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { Archive, ArchiveArrowUp, GitFork, Ellipsis, Pin, PinOff } from "lucide-react";
 import { DEFAULT_AGENT_ID, serverAgentAddress, type SessionListItem } from "@actspace/shared";
 import { Tooltip, TooltipTrigger } from "../ui/Tooltip";
 import { RowTooltipContent } from "./RowTooltipContent";
 import { IconButton } from "../ui/IconButton";
+import { isImeKey } from "../ui/ime";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/Popover";
 import { ContextMenu, ContextMenuTrigger } from "../ui/ContextMenu";
 import { openContextMenuAt, openContextMenuFromKeyboard, SessionContextMenuContent } from "./SessionContextMenu";
 import { isSessionBusy, SESSION_STATUS_META, type SessionUiStatusKind } from "./session-status";
 import { formatRelativeTimeZh } from "./sidebar-view";
+import { subscribeSessionClock } from "./session-clock";
 import { DropIndicator } from "./DropIndicator";
 import { AgentRowMarker, AgentRowName } from "./AgentRowMarker";
 import type { RowDrag } from "./use-sidebar-drag";
@@ -59,6 +61,11 @@ const SESSION_STATUS_POPOVER_CLASS = "session-status-menu w-44 px-2 py-1.5 text-
 const SESSION_STATUS_MENU_LABEL_CLASS = "font-medium text-text-main";
 const SESSION_STATUS_MENU_DETAIL_CLASS = "mt-0.5 leading-snug text-text-faint";
 const SESSION_STATUS_DOT_CLASS = "session-status-dot block transition-opacity duration-(--motion-fast) ease-in-out";
+
+function SessionTime({ updatedAt }: { updatedAt: string }) {
+  const time = useSyncExternalStore(subscribeSessionClock, () => formatRelativeTimeZh(updatedAt));
+  return <span className={`session-row-time ${SESSION_ROW_TIME_CLASS}`}>{time}</span>;
+}
 
 // 点击状态点弹出的说明（16 T16b 改用 ui/Popover）。IconButton 自带 Tooltip，不能套 PopoverTrigger，所以用 PopoverAnchor 定位；
 // 点按钮本身不算点外面，否则按下时关闭、松开时又被 onClick 打开。打开期间行的悬停提示由 SessionRow 收起（和右键菜单一样），
@@ -226,6 +233,7 @@ export function SessionRow({
   };
 
   const handleRenameKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event.nativeEvent)) return;
     if (event.key === "Enter") {
       event.preventDefault();
       focusTitleAfterRenameRef.current = true;
@@ -243,7 +251,7 @@ export function SessionRow({
     ? <span className={`session-row-archived-tag ${SESSION_ROW_ARCHIVED_TAG_CLASS}`}>已归档</span>
     : status === "waiting_approval"
       ? <span className={`session-row-time ${SESSION_ROW_TIME_CLASS} ${SESSION_ROW_WAITING_CLASS}`}>待审批</span>
-      : <span className={`session-row-time ${SESSION_ROW_TIME_CLASS}`}>{formatRelativeTimeZh(session.updatedAt)}</span>;
+      : <SessionTime updatedAt={session.updatedAt} />;
 
   return (
     <ContextMenu onOpenChange={setMenuOpen}>

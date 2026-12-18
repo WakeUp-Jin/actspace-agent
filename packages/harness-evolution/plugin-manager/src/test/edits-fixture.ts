@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { publishHarnessCommit, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import { loadArtifact, type ApplyFailure, type SelectionRecord, type StartupReport } from "@actspace/harness-control";
-import { runGit, checkComposition, harnessPaths, headOf, type EditRecord } from "@actspace/harness-repo";
+import { runGit, ensureRepo, checkComposition, harnessPaths, headOf, type EditRecord } from "@actspace/harness-repo";
 import { HostWritableRoots } from "@actspace/tool-runtime";
 import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 import { PluginEdits, type PluginEditApproval, type PluginEditsHarness, type PluginEditsOptions } from "../edits.js";
@@ -63,6 +63,8 @@ export async function setup(options: { approve?: PluginEditApproval; failure?: A
     deliverNotices: async () => { delivered.count++; },
     onError: error => { errors.push(error); },
   };
+  // This fixture represents an existing installation with an initial commit.
+  await ensureRepo(dataRoot);
   const edits = new PluginEdits(config);
   await edits.open();
   const { repo } = harnessPaths(dataRoot);

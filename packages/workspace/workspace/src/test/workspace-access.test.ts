@@ -77,7 +77,7 @@ describe("resolveWorkspaceAccess", () => {
   it("rejects a symlink inside a registered root that points outside it", async () => {
     const root = await tempDir("actspace-access-root-");
     const outside = await tempDir("actspace-access-outside-");
-    await symlink(outside, join(root, "escape"));
+    await symlink(outside, join(root, "escape"), "junction");
 
     const error = await rejection(resolveWorkspaceAccess({ workspaceRoot: join(root, "escape") }, deps(registryOf(root))));
 
@@ -88,7 +88,7 @@ describe("resolveWorkspaceAccess", () => {
     const root = await tempDir("actspace-access-root-");
     const aliasParent = await tempDir("actspace-access-alias-");
     const alias = join(aliasParent, "alias");
-    await symlink(root, alias);
+    await symlink(root, alias, "junction");
 
     expect(await resolveWorkspaceAccess({ workspaceRoot: alias }, deps(registryOf(root)))).toBe(await realpath(root));
   });

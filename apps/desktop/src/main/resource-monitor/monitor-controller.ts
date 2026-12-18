@@ -69,6 +69,7 @@ export class ResourceMonitorController {
   private floatWindow: BrowserWindow | null = null;
   private floatUnsubscribe: (() => void) | null = null;
   private floatOpening = false;
+  private closingForToggle = false;
   private floatExpanded = false;
   private saveTimer: NodeJS.Timeout | null = null;
   private pageUnsubscribe: (() => void) | null = null;
@@ -110,11 +111,14 @@ export class ResourceMonitorController {
     const reset = () => this.unwatchPage();
     window.webContents.on("did-start-loading", reset);
     window.webContents.on("render-process-gone", reset);
-    window.on("closed", reset);
+    window.on("closed", () => {
+      reset();
+      // 非 macOS 的主窗口关闭后要退出。先停掉订阅，避免销毁悬浮窗时重新创建它。
+      if (process.platform !== "darwin") this.dispose();
+    });
   }
 
-  /** 非 macOS 关主窗口要退出应用：先关悬浮窗，`window-all-closed` 才会触发。不改开关。 */
-  closeFloatWindow(): void {
+  private closeFloatWindow(): void {
     this.floatWindow?.destroy();
   }
 
@@ -150,7 +154,10 @@ export class ResourceMonitorController {
     if (this.disposed) return;
     const enabled = this.floatEnabled();
     if (enabled && !this.floatWindow && !this.floatOpening) void this.openFloat();
-    if (!enabled && this.floatWindow) this.closeFloatWindow();
+    if (!enabled && this.floatWindow && !this.closingForToggle) {
+      this.closingForToggle = true;
+      this.closeFloatWindow();
+    }
   }
 
   private async turnFloatOff(): Promise<void> {
@@ -165,6 +172,7 @@ export class ResourceMonitorController {
 
   private async openFloat(): Promise<void> {
     this.floatOpening = true;
+    let opening: BrowserWindow | undefined;
     try {
       const saved = await readFloatWindowState(this.floatStatePath);
       if (this.disposed || !this.floatEnabled() || this.floatWindow) return;
@@ -197,18 +205,31 @@ export class ResourceMonitorController {
           spellcheck: false,
         },
       });
+      opening = window;
       this.floatWindow = window;
-      window.setAlwaysOnTop(true, "floating");
+      // Win10 上 floating 会让 isAlwaysOnTop() 变回 false，切回工作台就看不到悬浮窗了。
+      window.setAlwaysOnTop(true, process.platform === "win32" ? "normal" : "floating");
       window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
       const indexHtmlPath = join(this.options.distRoot, "monitor", "index.html");
       attachNavigationGuards(window, createAppUrlMatcher({ devServerUrl: this.options.devServerUrl, indexHtmlPath }));
       window.on("moved", () => this.schedulePositionSave());
+      if (process.platform === "win32") {
+        window.on("close", event => {
+          if (this.disposed || !this.floatEnabled()) return;
+          // Alt+F4 与窗内的 × 一致。主窗口退出时直接 destroy，不改偏好。
+          event.preventDefault();
+          void this.turnFloatOff();
+        });
+      }
       window.on("closed", () => {
         this.floatUnsubscribe?.();
         this.floatUnsubscribe = null;
         if (this.floatWindow === window) this.floatWindow = null;
-        // 关闭期间开关又被打开了（例如快速开关）：重新打开。
-        if (!this.disposed) this.syncFloat();
+        // 仅补上关闭途中被旧窗口挡住的开关请求，加载或设置写入失败时不自动重试。
+        if (this.closingForToggle) {
+          this.closingForToggle = false;
+          this.syncFloat();
+        }
       });
       window.webContents.on("did-finish-load", () => {
         if (window.isDestroyed()) return;
@@ -223,9 +244,15 @@ export class ResourceMonitorController {
       if (this.options.devServerUrl) await window.loadURL(new URL("monitor/index.html", this.options.devServerUrl).href);
       else await window.loadFile(indexHtmlPath);
     } catch (error) {
-      this.options.log("resource monitor float open failed", { error: error instanceof Error ? error.message : String(error) });
+      if (!this.disposed && !opening?.isDestroyed()) {
+        this.options.log("resource monitor float open failed", { error: error instanceof Error ? error.message : String(error) });
+        this.closeFloatWindow();
+        opening = undefined;
+      }
     } finally {
       this.floatOpening = false;
+      // 加载途中关掉又重开的请求此前被 floatOpening 挡住了。
+      if (opening?.isDestroyed()) this.syncFloat();
     }
   }
 
@@ -238,8 +265,13 @@ export class ResourceMonitorController {
     const nextWidth = expanded ? FLOAT_WIDTH_EXPANDED : FLOAT_WIDTH_COLLAPSED;
     const bounds = window.getBounds();
     if (bounds.width !== nextWidth || bounds.height !== nextHeight) {
-      // 宽度变化时保持右边缘不动（默认停在屏幕右上角，往左展开）。
-      window.setBounds({ x: bounds.x + bounds.width - nextWidth, y: bounds.y, width: nextWidth, height: nextHeight });
+      // Windows 非整数缩放下，读回的宽度有取整和边框偏差。只应用两种布局的宽差，避免每次切换都向右漂移。
+      const previousWidth = this.floatExpanded ? FLOAT_WIDTH_EXPANDED : FLOAT_WIDTH_COLLAPSED;
+      const position = resolveFloatPosition(
+        { x: bounds.x + previousWidth - nextWidth, y: bounds.y }, nextWidth,
+        screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea, nextHeight,
+      );
+      window.setBounds({ ...position, width: nextWidth, height: nextHeight });
     }
     if (expanded !== this.floatExpanded) {
       this.floatExpanded = expanded;

@@ -8,7 +8,7 @@ import { basename, join, resolve } from "node:path";
 import { homePath } from "@actspace/shared";
 import type { HostWorktreePort, SessionWorktreeContext, WorkspacePreparationPayload } from "@actspace/shared";
 import type { AppDataRoots } from "./app-paths.js";
-import { isGitRunSuccess, runGitCommand, type GitRunResult, type GitRunner } from "./git/run-git.js";
+import { GIT_ROOT_TOO_LONG, gitRootTooLong, isGitRunSuccess, runGitCommand, type GitRunResult, type GitRunner } from "./git/run-git.js";
 
 const GIT_TIMEOUT_MS = 10_000;
 const GIT_MAX_OUTPUT_CHARS = 1024 * 1024;
@@ -47,6 +47,10 @@ export async function getWorkspaceGitContext(
   workspaceRoot: string,
   runner: GitRunner = runGitCommand,
 ): Promise<WorkspaceGitContext> {
+  return inspectWorkspaceGit(workspaceRoot, runner, false);
+}
+
+async function inspectWorkspaceGit(workspaceRoot: string, runner: GitRunner, allowLocalFolder: boolean): Promise<WorkspaceGitContext> {
   const resolvedRoot = resolve(workspaceRoot);
   if (!(await isDirectory(resolvedRoot))) {
     return contextFailure("failed", resolvedRoot, "Workspace folder was not found.");
@@ -58,6 +62,10 @@ export async function getWorkspaceGitContext(
     return contextFailure("git_not_found", resolvedRoot, "Git is not available on this machine.");
   }
   if (!isGitRunSuccess(repository)) {
+    if (gitRootTooLong(resolvedRoot, repository.stderr)) {
+      // A plain local session does not need Git. Branch and worktree requests must surface the failure.
+      return allowLocalFolder ? contextFailure("not_repository", resolvedRoot) : contextFailure("failed", resolvedRoot, GIT_ROOT_TOO_LONG);
+    }
     const error = sanitizeGitError(repository);
     return /not a git repository/i.test(error)
       ? contextFailure("not_repository", resolvedRoot)
@@ -131,8 +139,9 @@ export async function prepareExecutionContext(
   }
 
   if (input.runLocation === "this_mac") {
-    const gitContext = await getWorkspaceGitContext(sourceWorkspaceRoot, runner);
-    if (gitContext.status === "not_repository") {
+    const allowLocalFolder = !input.branch?.trim();
+    const gitContext = await inspectWorkspaceGit(sourceWorkspaceRoot, runner, allowLocalFolder);
+    if (allowLocalFolder && (gitContext.status === "not_repository" || gitContext.status === "git_not_found")) {
       return {
         ok: true,
         workspaceId: input.workspaceId,
@@ -420,7 +429,7 @@ async function runGit(runner: GitRunner, args: string[], cwd: string, env?: Reco
 }
 
 function isGitMissing(result: GitRunResult): boolean {
-  return Boolean(result.startError && /ENOENT|not found|spawn git/i.test(result.startError.message));
+  return result.startError?.code === "ENOENT";
 }
 
 function sanitizeGitError(result: GitRunResult): string {

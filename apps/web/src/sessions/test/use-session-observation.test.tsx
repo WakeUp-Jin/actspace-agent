@@ -66,6 +66,20 @@ it("pages older history through sessions.page with beforeSeq", async () => {
   expect(client.calls.find(call => call.method === "sessions.page")?.params).toEqual({ sessionId: "s1", beforeSeq: 4 });
 });
 
+it("compares queue revisions only within the same history on reconnect", async () => {
+  const client = fakeClient(method => method === "sessions.observe" ? observeResult("s1", { tasks: taskSnapshot({ revision: 70, runs: [run()] }) }) : null);
+  const store = new FakeHostsStore(fakeConnection(client));
+  const { result } = renderHook(() => useSessionObservation("h1", "s1"), { wrapper: hostsWrapper(store) });
+  await waitFor(() => expect(result.current.status).toBe("ready"));
+  expect(result.current.running).toBe(true);
+  const updated = { ...taskSnapshot({ revision: 28 }), historyGeneration: 1 };
+  await act(async () => result.current.applyTasks(updated));
+  expect(result.current.running).toBe(false);
+  expect(result.current.tasks).toMatchObject({ historyGeneration: 1, revision: 28 });
+  await act(async () => result.current.applyTasks(taskSnapshot({ revision: 74 })));
+  expect(result.current.tasks).toMatchObject({ historyGeneration: 1, revision: 28 });
+});
+
 it("reloads the whole Session and its task snapshot when the Journal was rewound", async () => {
   let rewound = false;
   const client = fakeClient(method => {

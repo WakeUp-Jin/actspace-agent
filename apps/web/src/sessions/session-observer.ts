@@ -2,7 +2,7 @@ import { FixedRendererStreamAdapter, createEmptyStreamingState, createLiveRunSto
 import { ClientSessionStore, selectChatSession, type ClientSessionCell } from "@actspace/client/sessions";
 import type { MessageBlock, RuntimeStreamEvent, SessionRecord } from "@actspace/shared";
 import { isRecord } from "@actspace/shared/host-protocol";
-import { mergePieces, type AgentLiveEvent, type ApprovalRequest, type PermissionMode, type LiveOutputPage, type LiveOutputPiece, type RuntimeDesktopSessionProjection, type RuntimeSessionObservation, type TaskSnapshot } from "@actspace/shared/runtime-v2";
+import { isOlderTaskSnapshot, mergePieces, wasRunRemovedByRewind, type AgentLiveEvent, type ApprovalRequest, type PermissionMode, type LiveOutputPage, type LiveOutputPiece, type RuntimeDesktopSessionProjection, type RuntimeSessionObservation, type TaskSnapshot } from "@actspace/shared/runtime-v2";
 import type { HostConnection } from "../connection/hosts-store";
 import { buildTranscript, type TranscriptItem } from "./transcript-model";
 
@@ -162,9 +162,14 @@ export class SessionObserver {
 
   /** tasks.command 的回包带最新快照，直接采用。 */
   applyTasks(snapshot: TaskSnapshot): void {
-    if (this.#tasks && snapshot.revision < this.#tasks.revision) return;
-    this.#tasks = snapshot;
+    if (this.#tasks && isOlderTaskSnapshot(snapshot, this.#tasks)) return;
     const run = this.#live.get(this.sessionId);
+    if (run && wasRunRemovedByRewind(run.agentRunId, this.#tasks, snapshot)) {
+      this.#live.markTerminal(run.agentRunId);
+      this.#live.end(this.sessionId, run);
+      this.#runStartedAt = null;
+    }
+    this.#tasks = snapshot;
     const record = run && snapshot.runs.find(item => item.runId === run.agentRunId);
     if (run && record && record.state !== "running") void this.#finishRun(run);
     this.#schedule();

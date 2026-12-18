@@ -1,4 +1,5 @@
 import { useContext, type ComponentPropsWithoutRef, type KeyboardEvent } from "react";
+import { workspaceFileTitle } from "../../files/workspace-file-kind";
 import { isAbsolutePath, resolveWorkspacePath } from "../../markdown-common/paths";
 import { MarkdownHostContext } from "./host";
 import { withFileIcon } from "./FileIconLead";
@@ -21,7 +22,7 @@ export function InlineCode({ node: _node, children, "data-path": rawPath, "data-
     open();
   };
   return (
-    <code {...props} className="md-path" role="button" tabIndex={0} title={`在 ActSpace 中打开${line ? `（第 ${line} 行）` : ""}`} onClick={open} onKeyDown={onKeyDown}>
+    <code {...props} className="md-path" role="button" tabIndex={0} title={workspaceFileTitle(path, line, Boolean(workspaceRoot))} onClick={open} onKeyDown={onKeyDown}>
       {withFileIcon(children)}
     </code>
   );

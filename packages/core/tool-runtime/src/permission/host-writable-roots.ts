@@ -27,6 +27,21 @@ export class HostWritableRoots {
   readonly #roots = new Map<string, HostWritableRootOptions>();
   /** Path as added → canonical key, so `remove` still finds a root whose directory is already gone. */
   readonly #keys = new Map<string, string>();
+  readonly #scratchRefs = new Map<string, number>();
+  /** Both shell plugins may use the same Host-owned root in one Harness. */
+  acquire(root: string): () => void {
+    const count = this.#scratchRefs.get(root) ?? 0;
+    if (count === 0) this.add(root);
+    this.#scratchRefs.set(root, count + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const remaining = (this.#scratchRefs.get(root) ?? 1) - 1;
+      if (remaining) this.#scratchRefs.set(root, remaining);
+      else { this.#scratchRefs.delete(root); this.remove(root); }
+    };
+  }
   add(root: string, options: HostWritableRootOptions = {}): void {
     // The directory may not exist until git worktree add. Pin its parent, never a link at the leaf.
     let key = canonical(root);

@@ -1,12 +1,43 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { runSteps } from "../run-steps.mjs";
+import { testSteps } from "../run-tests.mjs";
+
+test("Windows test steps keep the root out of recursion and pass Vitest flags only to Vitest packages", () => {
+  const [scripts, packages, promo] = testSteps("win32");
+  assert.equal(scripts.command, "pnpm test:scripts");
+  const manifest = path => JSON.parse(readFileSync(path, "utf8"));
+  const excluded = Array.from(packages.command.matchAll(/--filter "!([^"]+)"/g), match => match[1]);
+  assert.deepEqual(excluded, [manifest("package.json").name, "@actspace/promo-video"]);
+  assert.match(packages.command, /--no-bail .*run test --maxWorkers=1/);
+  assert.match(promo.command, /--filter @actspace\/promo-video .* test$/);
+  for (const file of globSync(["apps/*/package.json", "packages/*/*/package.json"])) {
+    const { name, scripts } = manifest(file);
+    if (scripts?.test) assert.equal(/\bvitest run\b/.test(scripts.test), !excluded.includes(name), file);
+  }
+  assert.equal(testSteps("linux")[1].command, "pnpm -r --no-bail --if-present test");
+});
 
 const node = JSON.stringify(process.execPath);
+test("pnpm checks, hooks and release commands run Bash scripts without a Windows file association", () => {
+  const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+  for (const name of ["ci", "check:docs", "check:actions", "check:repo", "check:secrets", "hooks:install", "package:desktop", "package:desktop:dmg", "release-package"]) {
+    const command = scripts[name];
+    assert.match(command, /^node scripts\/run-bash\.mjs (?:\.\/)?scripts\/[\w-]+\.sh$/, name);
+    assert.ok(existsSync(command.split(" ").at(-1)), name);
+  }
+});
+
+test("Bash checks preserve UTF-8 arguments, output and a failing exit code", () => {
+  const result = spawnSync(process.execPath, [resolve("scripts/run-bash.mjs"), "-c", 'printf "%s" "$1"; exit 7', "test", "中文 路径"], { encoding: "utf8" });
+  assert.equal(result.status, 7, result.stderr);
+  assert.equal(result.stdout, "中文 路径");
+});
 const exitWith = (code) => `${node} -e "process.exit(${code})"`;
 const touch = (file) => `${node} -e "require('node:fs').writeFileSync('${file}', '')"`;
 

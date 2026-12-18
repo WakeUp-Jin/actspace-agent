@@ -31,7 +31,7 @@
 - Agent / Plan / Chat 模式切换、推理强度。
 - 附件、图片、语音、`@` 文件引用、斜杠命令。
 - 已归档会话、搜索、筛选。
-- 推送通知（网页关掉就收不到，等 HTTPS 以后再做）、离线外壳。
+- 推送通知（网页关掉就收不到）、离线查看会话历史。
 - 桌面端独有能力：终端、Git、文件树、浏览器、右侧面板、轨迹页。
 
 ## 3. 架构
@@ -82,6 +82,8 @@
 - 在服务器列表里显示「没配模型」，列表页显示一句说明：「这台服务器还没配置模型，只能当桌面端的手用。在服务器上运行 `actspace-agent model add` 后就能在手机上用。」
 - 不显示新建会话输入框。
 
+连接后收到 `settingsChanged` 且变更包含 `models` 时，只重新读取这台服务器的 `host.describe`。角色、模型菜单和新建会话使用同一份结果。模型增减无需刷新页面，保留已有会话订阅、运行状态、审批和设备上的名字。
+
 ### 4.3 开发部署脚本
 
 开发阶段不发 npm。加一个脚本：本机执行 `pnpm release:agent-cli` 打包，`scp` 三个 tgz 到指定的 ssh 别名，在服务器上用安装脚本的本地包模式安装或升级。网页也有一条：`pnpm --filter @actspace/web build` 后把 `dist/` 传到指定服务器的目录，用任意静态服务（如 nginx）提供。具体命令写进执行计划。
@@ -91,7 +93,7 @@
 **连接页**：标题「连接到你的 Agent」，一个输入框粘贴连接码（`actspace://IP:端口/XXXX-XXXX`，能读剪贴板时右侧有「粘贴」按钮，见 3.1），下面「或手动填写」：服务器地址（`IP:端口`）和配对码两个输入框；一个「连接」按钮。底部一行小字：「连接未加密，只在信任的网络或自己的服务器上使用」。
 
 - 连接码用 `parseConnectionCode` 解析，得到地址和配对码；手填时地址补上 `ws://` 和 `/rpc`，配对码用 `normalizePairCode` 整理。
-- 依次 `host.hello`、`auth.pair { code, name }`（`name` 默认「浏览器 · 系统」，如「Safari · iPhone」）、`host.describe`；成功后存入服务器列表，设为当前服务器，进入会话列表。
+- 依次 `host.hello`、`auth.pair { code, name }`（`name` 默认「浏览器 · 系统」，如「Safari · iPhone」）、`host.observe`、`host.describe`。先订阅再读模型，避免配对期间漏掉设置变更。成功后存入服务器列表，设为当前服务器，进入会话列表。
 - 第一次打开（列表为空）直接是连接页；之后从设置页或服务器切换面板的「添加服务器」进入，左上角有返回。
 - 同一台服务器（`hostId` 相同）再配对一次，替换旧记录，不重复添加。
 
@@ -124,7 +126,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 - **顶栏**：大标题「会话」，右侧设置按钮。标题下面是**服务器胶囊**：状态点 + 当前服务器名 + 向下箭头；其他服务器有等审批的会话时，胶囊里多一段琥珀色「另 N 台等你」。点胶囊打开服务器切换面板（6.4）。胶囊下面一行汇总：「1 个等你 · 3 个运行中 · 2 个完成」，没有的项不显示。
 - **列表**：当前服务器全部未归档会话，一行一个，行间细分隔线。顺序：等你审批的在最上面，其余按 `updatedAt` 倒序。等你审批的行用浅琥珀底。
-- **行**：第一行标题（15px，加粗）+ 右侧时间（刚刚 / N 分钟前 / 今天时分 / 昨天 / 月/日）；第二行状态点 + 状态词 + 一句摘要。
+- **行**：第一行标题（15px，加粗）+ 右侧时间（刚刚 / N 分钟前 / 今天时分 / 昨天 / 月/日）。相对时间每分钟更新一次，页面从后台恢复时立刻校准，不重新拉取会话。第二行状态点 + 状态词 + 一句摘要。
 
   | 状态 | 条件 | 状态词与颜色 | 摘要 |
   | --- | --- | --- | --- |
@@ -139,8 +141,8 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 ### 6.2 会话页
 
-- **顶栏**：返回、会话标题，下面一行状态点 + 状态词 + 服务器名。
-- **进入时**：`sessions.observe` 拿快照交给 `ClientSessionStore`；运行中按 V1 的方式用 `sessions.output` 回放未定稿的正文，之后 `host.event` 按 `kind` 分发（`projection`、`live`、`tasks`、`approvals`）。离开时 `sessions.unobserve`；滚到顶用 `sessions.page` 加载更早的消息；重连后重新 observe，`epoch` 变了整体替换。这部分和 V1 一样。
+- **顶栏**：返回、会话标题，下面一行状态点 + 状态词 + 服务器名。窄屏保留完整的单行状态词，过长的服务器名截断。
+- 进入时用 `sessions.observe` 取得快照并交给 `ClientSessionStore`，运行中的正文通过 `sessions.output` 补齐。`host.event` 按 `kind` 分发，离开时 `sessions.unobserve`。滚到顶用 `sessions.page` 加载更早的消息。重连后重新观察，`epoch` 变化时整体替换。即使 `epoch` 没变，遇到更新的历史代次也整体采用该代的消息与任务，忽略旧代的迟到响应。
 - **时间线**按轮次拆分（规则和桌面端 `turns.ts` 一样）：
   - 用户消息：右侧浅灰底卡片，圆角 12；超过 6 行折叠，「展开 / 收起」。
   - 回复：无底色正文，Markdown；代码块带复制按钮。
@@ -155,6 +157,8 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 - 圆角 18 的卡片，浮在底部，避开键盘和安全区。上面是多行文本，最多长到 6 行后内部滚动；下面一行左侧是模型和权限的小胶囊（显示「服务器默认」或当前模型名），右侧圆形主按钮。
 - **主按钮**：有文字是发送（墨色实心向上箭头）；没文字且正在运行或等审批时是停止（墨色实心方块，`tasks.command { op: "stop" }`）；其余置灰。手机上回车换行，只能点按钮发送；宽屏回车发送、Shift+回车换行。
 - **运行中发送**：Host 自动排队。排队的消息显示在输入框上方的小托盘里，每条一行，右侧「撤回」（`tasks.command { op: "cancel" }`）。
+- 断线时保留已有队列，禁用「撤回」和「继续发送」。重连后恢复可用，已暂停的队列仍需手动继续。
+- 输入文字且可以提交时，任务运行中或队列暂停且仍有待发任务，主按钮提示「加入队列」。暂停但已清空时提示「发送」，由 Host 自动继续。
 - **小菜单**（点左下胶囊，从输入框上方弹出）：
   - 模型：第一项「跟随服务器（默认模型名）」，下面是 `host.describe().models`。选择调用 `tasks.command { op: "configure", configuration: { model } }`；选「跟随服务器」发 `model: null`（省略是保留，null 是清除）。只有用户选择时才发，打开、刷新、切换会话都不写配置。
   - 权限模式：自动 / 替我审批 / 完全权限（`default` / `auto-review` / `full-access`），文案和桌面端 `permissionModeLabel` 一致，每项一句说明；切到完全权限前二次确认，文案同桌面端。选择调用 `sessions.update { patch: { permissionMode, expectedRevision } }`，`CONFLICT` 时重取 revision 再试一次。
@@ -214,11 +218,14 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 ## 9. 布局与 PWA
 
 - `< 1024px` 单栏；`≥ 1024px` 两栏：左栏 360px 是会话列表，右栏是会话页（沿用 V1）。宽屏下底部面板改成居中对话框，宽 420px。
+- 跨过单栏与双栏的断点时，当前会话或首页列表不重新挂载。网络断开期间也保留已经加载的正文、队列与草稿。
 - 高度用 `100dvh`；输入框聚焦时用 `visualViewport` 保持在键盘上方；顶栏和输入框避开 `env(safe-area-inset-*)`。
-- manifest、图标、`apple-mobile-web-app-capable`、`theme-color` 沿用 V1。Service Worker 只在安全上下文（`window.isSecureContext`）里注册；http 下不注册，也没有「有新版本」提示。
+- manifest、图标、`apple-mobile-web-app-capable`、`theme-color` 沿用 V1。生产构建只在安全上下文（`window.isSecureContext`）里注册 Service Worker。受信任的 HTTP 回环地址可缓存页面和提示升级，普通局域网 HTTP 来源不注册。恢复连接后才加载服务端会话。
+- 「有新版本」常驻提示提供「刷新」和「关闭提示」。关闭只收起提示，不触发页面重载。页面下次打开时，如更新仍在等待，可以再次选择刷新。
 
 ## 10. 安全
 
+- 多服务器连接用独立静态站点或 Vite。Host 直接托管 `webRoot` 时还会通过响应头把连接限制在当前 Host。
 - 设备凭证等于那台服务器的完整访问权，存在 `localStorage`：网页不加载任何第三方脚本；Markdown 不渲染 HTML；不用 `dangerouslySetInnerHTML`（代码高亮除外，只用转义后的文本）。
 - 不在浏览器保存模型 Key。设备管理在服务器上：`actspace-agent devices` 查看，`actspace-agent revoke` 撤销，撤销后网页立刻断开并显示「已被移除」。
 - CSP 写在 `index.html` 的 `<meta http-equiv="Content-Security-Policy">` 里，静态服务器不用另配：`default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'`（`connect-src` 放行 `ws:` 是因为要连任意服务器）。部署说明写进 `apps/web/README.md`。

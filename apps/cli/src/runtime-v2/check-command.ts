@@ -1,6 +1,6 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, normalize, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ServiceSettings } from "@actspace/agent-host";
 import { harnessPaths, isBaseAgent, listEdits, MAIN_BRANCH, runGit } from "@actspace/harness-repo";
@@ -18,8 +18,9 @@ async function locate(directory: string) {
   if (dirname(worktree) !== worktrees) throw new Error("目录不在 harness/worktrees 下。");
   const [top, common, branch] = (await runGit(worktree, [
     "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "HEAD",
-  ])).stdout.trimEnd().split("\n");
-  if (top !== worktree || common !== join(repo, ".git") || !branch) throw new Error("worktree 不属于旁边的 harness/repo。");
+  ])).stdout.trimEnd().split(/\r?\n/);
+  // Git for Windows 输出正斜杠，realpath 和 join 使用系统分隔符。
+  if (!branch || normalize(top) !== worktree || normalize(common) !== join(repo, ".git")) throw new Error("worktree 不属于旁边的 harness/repo。");
   const record = (await listEdits(dataRoot)).find(edit => edit.name === basename(worktree));
   if (!record || await realpath(record.worktree) !== worktree) throw new Error("没有登记这个 worktree。");
   const agentId = isBaseAgent(record.agentId) ? undefined : record.agentId;

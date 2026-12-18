@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { TextDecoder } from "node:util";
 import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from "imapflow";
 import nodemailer from "nodemailer";
-import type { OutboundReply, SourceAbortSignal, SourceAccountPreset, SourceConfigSchema, SourceHost, SourcePlugin, SourceReceiveResult, SourceRuntimeAccount, SourceTestInput, SourceTestResult } from "@actspace/shared";
+import type { OutboundReply, SourceAbortSignal, SourceAccount, SourceAccountPreset, SourceConfigSchema, SourceHost, SourcePlugin, SourceReceiveResult, SourceRuntimeAccount, SourceTestInput, SourceTestResult } from "@actspace/shared";
 import { runAccounts, waitForAbort } from "./accounts.js";
 import { SOURCE_TEXTS } from "./texts.js";
 
@@ -37,13 +37,18 @@ export const accountPresets: readonly SourceAccountPreset[] = [
 ];
 const CLIENT_INFO = Object.freeze({ name: "ActSpace", version: "1.0.0", vendor: "ActSpace" });
 
-function settings(account: SourceRuntimeAccount) {
-  const c = account.config;
+function mailboxSettings(c: SourceRuntimeAccount["config"]) {
   if (c.authType === "oauth" || c.oauth || c.accessToken) throw new Error("第一版不支持 OAuth，请使用支持 IMAP 的邮箱及密码或授权码。");
-  if (typeof c.email !== "string" || !/^[^\s@<>]+@[^\s@<>]+$/.test(c.email) || typeof c.imapHost !== "string" || !c.imapHost || typeof c.smtpHost !== "string" || !c.smtpHost || !account.secret) throw new Error("请填写邮箱、IMAP/SMTP 服务器和密码或授权码。");
+  if (typeof c.email !== "string" || !/^[^\s@<>]+@[^\s@<>]+$/.test(c.email) || typeof c.imapHost !== "string" || !c.imapHost || typeof c.smtpHost !== "string" || !c.smtpHost) throw new Error("请填写邮箱、IMAP/SMTP 服务器和密码或授权码。");
   for (const key of ["imapPort", "smtpPort"]) if (c[key] !== undefined && (typeof c[key] !== "number" || !Number.isInteger(c[key]) || c[key] < 1 || c[key] > 65535)) throw new Error("服务器端口应为 1 到 65535 的整数。");
-  return { email: c.email, imapHost: c.imapHost, smtpHost: c.smtpHost, imapPort: Number(c.imapPort ?? 993), smtpPort: Number(c.smtpPort ?? 465), imapSecure: c.imapSecure !== false, smtpSecure: c.smtpSecure !== false, password: account.secret };
+  return { email: c.email, imapHost: c.imapHost, smtpHost: c.smtpHost, imapPort: Number(c.imapPort ?? 993), smtpPort: Number(c.smtpPort ?? 465), imapSecure: c.imapSecure !== false, smtpSecure: c.smtpSecure !== false };
 }
+function settings(account: SourceRuntimeAccount) {
+  const mailbox = mailboxSettings(account.config);
+  if (!account.secret) throw new Error("请填写邮箱密码或授权码。");
+  return { ...mailbox, password: account.secret };
+}
+const whitelistMessage = "发信人白名单必填，请至少填写一个完整邮箱地址。";
 export function validWhitelist(filter: SourceTestInput["filter"]): boolean {
   return Array.isArray(filter.senders) && filter.senders.length > 0 && filter.senders.every(s => typeof s === "string" && /^[^\s@<>]+@[^\s@<>]+$/.test(s));
 }
@@ -67,6 +72,11 @@ function header(headers: Buffer | undefined, key: string): string {
 }
 
 export class EmailSource implements SourcePlugin {
+  validateChannel({ config, filter }: Pick<SourceAccount, "config" | "filter">): string | undefined {
+    if (!validWhitelist(filter)) return whitelistMessage;
+    try { mailboxSettings(config); } catch (error) { return (error as Error).message; }
+    return undefined;
+  }
   readonly kind = "email";
   readonly configSchema = configSchema;
   readonly registered = true;
@@ -157,7 +167,7 @@ export class EmailSource implements SourcePlugin {
   }
 
   async test(input: SourceTestInput): Promise<SourceTestResult> {
-    if (!validWhitelist(input.filter)) return { ok: false, message: "发信人白名单必填，请至少填写一个完整邮箱地址。" };
+    if (!validWhitelist(input.filter)) return { ok: false, message: whitelistMessage };
     if (!input.account) return { ok: false, message: "请选择邮箱账号。第一版仅支持密码或授权码，不支持 OAuth。" };
     try { settings(input.account); } catch (error) { return { ok: false, message: (error as Error).message }; }
     const client = this.deps.imap(input.account);

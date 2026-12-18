@@ -12,7 +12,17 @@ const resolveById = async (options: Partial<Options>, id: string) => {
 };
 
 describe("scripting guidance", () => {
-  it("is absent without Bash and in Chat mode", () => {
+  it("follows the execution Host for PowerShell syntax without changing Unix commands", async () => {
+    const section = await resolveById({ scripting: { scratchDirectory, powerShell: true } }, "core/scripting");
+    expect(section).toContain("pwsh");
+    expect(section).not.toMatch(/bash/i);
+    expect(section).toContain("AppContainer");
+    expect(section).toContain("$env:ACTSPACE_SCRATCH");
+    expect(section).not.toContain("python3");
+    expect(await resolveById({ scripting: { scratchDirectory } }, "core/scripting")).toContain("Running scripts (Bash)");
+  });
+
+  it("is absent without a command tool and in Chat mode", () => {
     const ids = (options: Partial<Options>) => createCoreContributors({ ...base, ...options } as Options).map((item) => item.id);
     expect(ids({})).not.toContain("core/scripting");
     expect(ids({ scripting: { scratchDirectory } })).toContain("core/scripting");
@@ -24,6 +34,10 @@ describe("scripting guidance", () => {
   it("describes both ways to run a script, the scratch directory and the output cap, and stays short", async () => {
     let installed = false;
     const scripting: ScriptingFacts = { scratchDirectory, python: { version: "3.12.16", corePackages: ["openpyxl", "pypdf"], extensionPackages: ["numpy", "pandas"], extensionInstalled: () => installed } };
+    const windows = await resolveById({ scripting: { ...scripting, powerShell: true } }, "core/scripting");
+    expect(windows).toContain("actspace-python");
+    expect(windows).toContain("read-only copy");
+    expect(windows).not.toContain("including bundled Python");
     const section = (await resolveById({ scripting }, "core/scripting")) as string;
     expect(section.split("\n").length).toBeLessThanOrEqual(10);
     expect(section).toContain("actspace-python -c '...'");

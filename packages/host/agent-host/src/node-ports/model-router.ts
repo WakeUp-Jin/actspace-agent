@@ -43,9 +43,10 @@ export class HostModelRouter implements LlmAdapter {
     const entry = table.resolve(input.request.model, input.request.routeId);
     if (!entry) throw new Error(table.main ? "Model is not published by this Host" : "This Host has no model configured; add one with actspace-agent model add.");
     const { pricing, modelFacts } = table.factsOf(entry)!;
+    const modelIdentity = Object.freeze({ providerId: pricing.providerId, connectionId: entry.provider, modelKey: pricing.modelKey });
     const prepared = adapters.get(entry)!.prepare({ ...input, request: { ...input.request, model: entry.model, contextWindow: modelFacts.contextWindow } }, modelFacts, pricing);
     const bind = (call: LlmPreparedAdapterCall): LlmPreparedAdapterCall => ({
-      request: call.request,
+      request: Object.freeze({ ...call.request, modelIdentity }),
       dispatch: dispatch => call.dispatch({ ...dispatch, credential: { apiKey: entry.apiKey, baseUrl: entry.baseUrl } }),
       forAttempt: call.forAttempt ? request => bind(call.forAttempt!(request)) : undefined,
     });

@@ -203,14 +203,28 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
     const request = ++libraryRequest;
     loadPart(() => api.library(spaceId), (part) => { if (request === libraryRequest) patchModel((m) => ({ ...m, library: part })); });
   };
-  const loadSubscriptions = () => loadPart(() => api.subscriptions(spaceId), (part) => patchModel((m) => ({ ...m, subscriptions: part })));
-  /** 静默重读订阅列表：成功才替换，失败保持现有列表（不把好好的列表变成读取失败）。 */
-  const refreshSubscriptions = (): void => {
-    const mine = sideEpoch;
-    api.subscriptions(spaceId).then(
-      (value) => { if (mine === sideEpoch) patchModel((m) => ({ ...m, subscriptions: { status: "ready", value } })); },
-      () => undefined,
-    );
+  // 只采用最后一次读取，期间每个订阅只保留最新的推送状态，避免旧快照覆盖刚收到的事件。
+  let pendingStatuses: Map<string, SubscriptionStatus> | undefined;
+  const loadSubscriptions = (silent = false) => {
+    const pending = new Map<string, SubscriptionStatus>();
+    pendingStatuses = pending;
+    loadPart(() => api.subscriptions(spaceId), (part) => {
+      if (pendingStatuses !== pending) return;
+      pendingStatuses = undefined;
+      if (part.status !== "ready") {
+        if (!silent || model.subscriptions.status !== "ready") patchModel((m) => ({ ...m, subscriptions: part }));
+        return;
+      }
+      let justConnected = false;
+      const value = pending.size === 0 ? part.value : part.value.map((item) => {
+        const status = pending.get(item.id);
+        if (item.status.state !== "connected" && status?.state === "connected") justConnected = true;
+        return status ? { ...item, status } : item;
+      });
+      patchModel((m) => ({ ...m, subscriptions: { status: "ready", value } }));
+      // 列表返回前就连上的来源还需要补读一次地址。
+      if (justConnected) loadSubscriptions(true);
+    });
   };
   const loadProposals = () => loadPart(() => api.proposals(spaceId), (part) => patchModel((m) => ({ ...m, proposals: part })));
   const loadSide = () => { sideEpoch += 1; loadBoard(); loadMessages(); loadLibrary(); loadSubscriptions(); loadProposals(); };
@@ -276,13 +290,17 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
   };
   const applySubscriptionChange = (change: SubscriptionChange) => {
     switch (change.type) {
+      case "list-changed":
+        loadSubscriptions(true);
+        return;
       case "status":
+        pendingStatuses?.set(change.subscriptionId, change.status);
         if (model.subscriptions.status === "ready") {
           const before = model.subscriptions.value.find((item) => item.id === change.subscriptionId);
           const value = applySubscriptionStatus(model.subscriptions.value, change.subscriptionId, change.status);
           patchModel((m) => ({ ...m, subscriptions: { status: "ready", value } }));
           // 刚连上：来源这时才分配本机地址（webhook 的 endpoint），状态推送里没有它，重读一次列表。
-          if (before && before.status.state !== "connected" && change.status.state === "connected") refreshSubscriptions();
+          if (!pendingStatuses && before?.status.state !== "connected" && change.status.state === "connected") loadSubscriptions(true);
         }
         return;
       case "proposed":

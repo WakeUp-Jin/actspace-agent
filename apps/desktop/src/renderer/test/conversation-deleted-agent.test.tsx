@@ -38,6 +38,7 @@ describe("会话的 Agent 已被删除", () => {
     renderOwned("agt_gone");
     const input = await screen.findByPlaceholderText(READ_ONLY);
     expect(input).toBeDisabled();
+    expect(screen.queryByLabelText("输入框工具栏")).toBeNull();
   });
 
   it("读取失败不算已删除：输入框照常可用", async () => {

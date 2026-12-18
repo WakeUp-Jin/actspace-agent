@@ -1,18 +1,38 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { lstat } from "node:fs/promises";
+import { homedir, release } from "node:os";
+import { basename, dirname, isAbsolute, join, toNamespacedPath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
 
+/** Activation and staging must agree about the files next to a PowerShell 7 executable. */
+export async function pwshRuntimeIssue(exe: string): Promise<string | undefined> {
+  if (basename(exe).toLowerCase() !== "pwsh.exe") return "Unexpected pwsh executable name.";
+  for (const file of ["pwsh.dll", "pwsh.runtimeconfig.json", "pwsh.deps.json", "System.Management.Automation.dll"]) {
+    const entry = await lstat(join(dirname(exe), file)).catch(() => undefined);
+    if (!entry?.isFile()) return `Incomplete pwsh runtime: missing or invalid ${file}.`;
+  }
+}
+
 /** Host side of the sandbox: spawning and process-group signals. Whether to sandbox is decided in the Harness. */
-export function createNodeSandboxHostPort(options: { readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
+export function createNodeSandboxHostPort(options: { readonly pythonShim?: string; readonly appContainerPath?: string; readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
+  const version = release();
+  const build = process.platform === "win32" ? Number(version.split(".")[2]) : NaN;
   return Object.freeze({
     platform: process.platform,
+    system: Object.freeze({ release: version, arch: process.arch, ...(Number.isInteger(build) ? { build } : {}) }),
     homeDir: homedir(),
     ...options.dataRoot === undefined ? {} : { secretsPath: homePath(options.dataRoot, "secrets") },
-    resources: Object.freeze(options.nonoPath === undefined ? {} : { nonoPath: options.nonoPath }),
+    resources: Object.freeze({
+      ...(options.pythonShim === undefined ? {} : { pythonShim: options.pythonShim }),
+      ...(options.appContainerPath === undefined ? {} : { appContainerPath: options.appContainerPath }),
+      ...(options.nonoPath === undefined ? {} : { nonoPath: options.nonoPath }),
+      ...(options.windowsSandboxPath === undefined ? {} : { windowsSandboxPath: options.windowsSandboxPath }),
+    }),
     ...options.inherited ? { inherited: true as const } : {},
     spawn: spawnHostProcess,
     run: runBounded,
@@ -36,6 +56,8 @@ function isExecutableFile(path: string): boolean {
   try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; }
 }
 
+const runTaskkill = promisify(execFile);
+
 // Windows has no exec(2). A waiting Node parent remains the root of the recorded process tree.
 // The command and arguments are separate argv entries and never interpolated into the program.
 const windowsLauncher = `
@@ -52,21 +74,35 @@ const windowsLauncher = `
   });
 `;
 
+// This is a native executable next to the built module, not a Vite asset.
+const jobPath = process.platform === "win32" && process.arch === "x64" && import.meta.url?.startsWith("file:")
+  ? join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "actspace-job.exe") : undefined;
+
 export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   const group = process.platform !== "win32";
   // EOF before the durable receipt means the parent died. exec keeps both pid and pgid.
   const gate = spec.beforeStart;
-  const command = !gate ? spec.command : group ? "/bin/sh" : process.execPath;
-  const args = !gate ? [...spec.args] : group
+  // On Windows the process tree can grow while taskkill enumerates it. Use an owned
+  // job for tracked commands and for Git Bash, whose launcher forks during startup.
+  const job = jobPath && isAbsolute(spec.command) && (gate || /[\\/]bash\.exe$/i.test(spec.command))
+    && isExecutableFile(jobPath) ? jobPath : undefined;
+  const command = job ?? (!gate ? spec.command : group ? "/bin/sh" : process.execPath);
+  const args = job ? [spec.command, ...spec.args] : !gate ? [...spec.args] : group
     ? ["-c", 'read -r ready && [ "$ready" = go ] && exec "$@" </dev/null', "launch", spec.command, ...spec.args]
     : ["-e", windowsLauncher, "--", spec.command, ...spec.args];
   const env = gate && !group && process.versions.electron ? { ...spec.env, ELECTRON_RUN_AS_NODE: "1" } : spec.env;
-  const child = spawn(command, args, { cwd: spec.cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: group, windowsHide: true });
+  const cwd = !group && spec.cwd.length >= 260 ? toNamespacedPath(spec.cwd) : spec.cwd;
+  const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: group, windowsHide: true });
   child.stdin.on("error", () => { /* The child was stopped while waiting. */ });
   const listeners = new Set<(chunk: OutputChunk) => void>();
   const forward = (stream: OutputChunk["stream"]) => {
     const decoder = new StringDecoder("utf8");
     const emit = (text: string) => { if (text) for (const listener of listeners) listener({ stream, text }); };
+    // Windows may report ENOTCONN on both pipes after a spawn error. The child reports the launch failure.
+    child[stream].on("error", (error) => {
+      if (child.pid === undefined) return;
+      for (const listener of listeners) listener({ stream: "stderr", text: `${stream}: ${error.message}\n` });
+    });
     child[stream].on("data", (value: Buffer) => emit(decoder.write(value)));
     child[stream].on("end", () => emit(decoder.end()));
   };
@@ -81,30 +117,46 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
     startError = String(error);
     child.stdin.end();
   }) : undefined;
-  if (!registered) child.stdin.end();
+  if (!registered) child.stdin.end(job ? "go\n" : undefined);
+  let pendingKill: Promise<void> | undefined;
   const exited = new Promise<HostProcessExit>((resolveExit) => {
     child.once("close", async (exitCode, signal) => {
+      // taskkill may still be terminating descendants when the leader closes.
+      await pendingKill;
       const clean = await registered;
       if (clean) await clean().catch(() => undefined);
       resolveExit({ exitCode, signal, ...(startError === undefined ? {} : { startError }) });
     });
   });
-  const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
+  const alive = () => child.exitCode === null && child.signalCode === null;
+  const signalGroup = (signal: "SIGTERM" | "SIGKILL") => {
+    if (!group && !job && child.pid && alive()) {
+      // /F is used for both signals. Share an in-flight request on immediate escalation.
+      const pid = child.pid;
+      pendingKill ??= runTaskkill(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
+        ["/T", "/F", "/PID", String(pid)], { windowsHide: true, timeout: 5000 })
+        .then(() => {}, () => {
+          // A restricted Host may be unable to enumerate the tree. Still stop the owned child.
+          try { if (alive()) child.kill(signal); } catch { /* Check for residue after signalling. */ }
+        }).finally(() => { pendingKill = undefined; });
+      return;
+    }
     try {
       if (group && child.pid !== undefined) process.kill(-child.pid, signal);
-      else if (signal !== 0 && gate && child.pid && child.exitCode === null && child.signalCode === null) {
-        execFileSync("taskkill.exe", ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true, stdio: "ignore", timeout: 5000 });
-      } else if (signal !== 0) child.kill(signal);
-      else return child.exitCode === null && child.signalCode === null;
-      return true;
-    } catch { return false; } // Group already gone.
+      else child.kill(signal);
+    } catch { /* Already gone or inaccessible. Check for residue after signalling. */ }
+  };
+  const groupAlive = () => {
+    if (!group || child.pid === undefined) return alive();
+    try { process.kill(-child.pid, 0); return true; }
+    catch { return false; }
   };
   return Object.freeze({
     pid: child.pid,
     onOutput: (listener: (chunk: OutputChunk) => void) => { listeners.add(listener); },
     exited,
-    signalGroup: (signal: "SIGTERM" | "SIGKILL") => { signalGroup(signal); },
-    groupAlive: () => signalGroup(0),
+    signalGroup, groupAlive,
+    get pendingSignal() { return pendingKill; },
   });
 }
 
@@ -114,6 +166,7 @@ async function runBounded(spec: HostProcessSpec & { readonly timeoutMs: number }
   let stderr = "";
   child.onOutput((chunk) => { if (chunk.stream === "stdout") stdout += chunk.text; else stderr += chunk.text; });
   let timedOut = false;
+  // exited waits for pendingKill even if the probe closes before taskkill.
   const timer = setTimeout(() => { timedOut = true; child.signalGroup("SIGKILL"); }, spec.timeoutMs);
   timer.unref?.();
   const exit = await child.exited.finally(() => clearTimeout(timer));

@@ -114,14 +114,14 @@ export function SettingsPage({
       data-testid="settings-page-shell"
       className="flex h-screen min-h-0 flex-col overflow-hidden bg-app-bg text-text-main"
     >
-      <div className="window-chrome-bar" role="presentation">
+      <div className="window-chrome-bar h-[var(--settings-window-inset)]" role="presentation">
         <div className="chrome-left" />
         <div className="chrome-center" />
         <div className="chrome-right" />
       </div>
 
-      {/* 导航列与内容区各自延伸到窗口顶部，顶部 chrome 区域不再是一条独立色带。 */}
-      <div className="flex min-h-0 flex-1 overflow-hidden max-[820px]:flex-col">
+      {/* 短窗口也能把导航末项滚到可点击区域，macOS 为系统按钮留出独立空间。 */}
+      <div className="mt-[var(--settings-window-inset)] flex min-h-0 flex-1 overflow-hidden max-[821px]:flex-col">
         <SettingsNav
           active={section}
           onSelect={navigate}
@@ -130,7 +130,7 @@ export function SettingsPage({
         <main
           ref={mainRef}
           aria-label="设置内容"
-          className={`mt-[var(--window-chrome-strip-height)] min-h-0 flex-1 bg-app-bg max-[820px]:mt-0 overflow-y-auto`}
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-app-bg"
         >
           {settings ? (
             <SettingsContent

@@ -45,7 +45,15 @@ export async function saveMarkdown(rpc: DesktopRpc, input: WorkspaceWriteMarkdow
 export class SpeechReceiver {
   private active?: AbortController;
   constructor(private readonly rpc: DesktopRpc, private readonly player: Pick<DesktopSpeechPlayback, "play" | "stop">) {}
-  cancel() { this.active?.abort(); return this.player.stop(); }
+  async cancel() {
+    const controller = this.active;
+    if (!controller) return;
+    // The Host has released the clip (or the connection has gone away).
+    // Detach before aborting so a late read or player exit cannot acknowledge it.
+    this.active = undefined;
+    controller.abort();
+    await this.player.stop();
+  }
   async receive(clip: SpeechClip) {
     this.active?.abort();
     const controller = this.active = new AbortController();
@@ -60,10 +68,14 @@ export class SpeechReceiver {
       signal.throwIfAborted();
       await this.player.play(audio, signal);
       outcome = "played";
+    } catch (error) {
+      if (this.active === controller) throw error;
     } finally {
       clearTimeout(timer);
-      if (this.active === controller) this.active = undefined;
-      await this.rpc.request("englishLearning.finishSpeech", { clipId: clip.clipId, outcome: signal.aborted ? "stopped" : outcome });
+      if (this.active === controller) {
+        this.active = undefined;
+        await this.rpc.request("englishLearning.finishSpeech", { clipId: clip.clipId, outcome: signal.aborted ? "stopped" : outcome });
+      }
     }
   }
 }

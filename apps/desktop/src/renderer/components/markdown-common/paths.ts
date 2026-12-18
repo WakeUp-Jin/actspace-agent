@@ -26,21 +26,21 @@ const COMMON_EXT = new Set([
 ]);
 
 /** 一段路径：可选 `./`、`../` 前缀，若干目录，文件名必须带扩展名，可带 `:行号` 或 `:行号-行号`。 */
-const PATH_RE = /^((?:\.{1,2}\/)*(?:[\w@\u4e00-\u9fa5.+-]+\/)*[\w@\u4e00-\u9fa5+-][\w@\u4e00-\u9fa5.+-]*\.([A-Za-z][\w]{0,9}))(?::(\d+)(?:-(\d+))?)?$/;
+const PATH_RE = /^((?:\.{1,2}\/)*(?:[\w@\u4e00-\u9fa5. +()-]+\/)*[\w@\u4e00-\u9fa5+-][\w@\u4e00-\u9fa5. +()-]*\.([A-Za-z][\w]{0,9}))(?::(\d+)(?:-(\d+))?)?$/;
 
 /**
  * 行内代码的整段文字是不是一个文件路径（D12）。
  * - 整段是一个路径，可带 `:行号` / `:行号-行号`；
  * - 包含 `/`，或者扩展名是常见的文件扩展名；
- * - 不含空白，不是 URL，不是 `~` 路径；
+ * - 只有明确带 Windows 盘符的绝对路径允许空格，不是 URL，不是 `~` 路径；
  * - 绝对路径（`/…`、`C:\…`）默认不认；`absolute: true` 时认出来、原样返回，
  *   由调用方用 `resolveWorkspacePath(…, { workspaceRoot })` 判断是否在工作区内（工作区外的会得到 null）。
  */
 export function parseInlinePath(text: string, { absolute = false }: { absolute?: boolean } = {}): PathRef | null {
-  if (!text || text.length > 400 || /\s/.test(text)) return null;
+  if (!text || text.length > 400) return null;
   const root = absolute ? /^(?:[A-Za-z]:[\\/]|\/)(?!\/)/.exec(text)?.[0] ?? "" : "";
-  const rest = root ? text.slice(root.length).replace(/\\/g, "/") : text;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(rest) || rest.startsWith("/") || rest.startsWith("~") || /^[A-Za-z]:[\\/]/.test(rest)) return null;
+  if (!root.includes(":") && /\s/.test(text)) return null;
+  const rest = text.slice(root.length).replace(/\\/g, "/");
   const m = PATH_RE.exec(rest);
   if (!m) return null;
   const [, relative, ext, line, lineEnd] = m;
@@ -62,6 +62,11 @@ export type LinkTarget =
 
 const SAFE_PROTOCOL = /^(?:https?:|mailto:)/i;
 
+// remark 在生成 href/src 时会把反斜杠写成 %5C。只处理明确的盘符绝对路径。
+export function isWindowsDriveLink(value: string): boolean {
+  return /^[a-z]:(?:[\\/]|%5c)/i.test(value);
+}
+
 /** Markdown 链接、图片目标的分类：`#片段`、外链（只放行 http / https / mailto）、本地路径、其余不可点。 */
 export function classifyLinkTarget(href: string): LinkTarget {
   const raw = href.trim();
@@ -70,14 +75,14 @@ export function classifyLinkTarget(href: string): LinkTarget {
   if (raw.startsWith("//")) return { kind: "blocked" };
   // `a.ts:12` 形如协议，其实是“裸文件名 + 行号”：冒号后只有行号、冒号前带扩展名时按本地路径处理。
   const bareWithLine = /^([^:/?#\s]+\.[A-Za-z]\w{0,9}):(\d+)(?:-\d+)?$/.exec(raw);
-  if (bareWithLine) return { kind: "local", path: safeDecode(bareWithLine[1]), line: Number(bareWithLine[2]) };
-  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
-    // Windows 盘符（`C:\…`、`C:/…`）是本地绝对路径，按本地处理，后面解析时会被判为工作区外。
-    if (/^[A-Za-z]:[\\/]/.test(raw)) return { kind: "local", path: raw.replace(/\\/g, "/") };
+  if (bareWithLine) return { kind: "local", path: decodeLocalPath(bareWithLine[1]), line: Number(bareWithLine[2]) };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !isWindowsDriveLink(raw)) {
     if (/^file:/i.test(raw)) return { kind: "local", path: safeDecode(raw.replace(/^file:\/\//i, "")) };
     return SAFE_PROTOCOL.test(raw) ? { kind: "external", url: raw } : { kind: "blocked" };
   }
-  let path = safeDecode(raw.replace(/[?#].*$/, ""));
+  let path = decodeLocalPath(raw.replace(/[?#].*$/, "")).replace(/\\/g, "/");
+  // 聊天渲染器用 /D:/… 表示盘符路径，和文档面板收到的 D:/… 统一。
+  if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1);
   const lineFromHash = /#L(\d+)/.exec(raw)?.[1];
   let line = lineFromHash ? Number(lineFromHash) : undefined;
   const suffix = /:(\d+)(?:-\d+)?$/.exec(path);
@@ -106,8 +111,13 @@ export function resolveWorkspacePath(raw: string, { baseDir = "", workspaceRoot,
   if (!path || path.startsWith("~")) return null;
   if (path.startsWith("/") || /^[A-Za-z]:\//.test(path)) {
     const root = workspaceRoot?.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-    if (!root || !path.startsWith(`${root}/`)) return null;
-    path = path.slice(root.length + 1);
+    if (!root) return null;
+    // 只在盘符工作区比较时忽略大小写，传给文件系统的相对路径仍保留原文。
+    const prefix = `${root}/`;
+    if (/^[A-Za-z]:\//.test(prefix)) {
+      if (path.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase()) return null;
+    } else if (!path.startsWith(prefix)) return null;
+    path = path.slice(prefix.length);
     return normalizeSegments(path.split("/"));
   }
   const explicitRelative = path.startsWith("./") || path.startsWith("../");
@@ -139,6 +149,12 @@ export function dirnameOf(relativePath: string): string {
 /** `/…` 或 `C:/…`、`C:\\…` 形式的绝对路径。 */
 export function isAbsolutePath(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
+}
+
+// 已分离查询和片段，文件名中的 %23、%26、%2B 要还原。只解码一次，
+// 保留编码的正斜杠和冒号，避免把它们变成路径分隔符、盘符或行号标记。
+function decodeLocalPath(value: string): string {
+  try { return decodeURIComponent(value.replace(/%(?=2f|3a)/gi, "%25")); } catch { return value; }
 }
 
 function safeDecode(value: string): string {

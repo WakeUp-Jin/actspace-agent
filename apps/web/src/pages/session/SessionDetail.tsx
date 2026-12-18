@@ -125,7 +125,11 @@ export function SessionDetail({ hostId, sessionId }: { readonly hostId: string; 
       <PageHeader
         title={observation.title ?? "新会话"}
         left={wide ? <span className="w-2" /> : <HeaderButton label="返回会话列表" onClick={() => navigate({ name: "home" })}><ChevronLeft size={22} aria-hidden /></HeaderButton>}
-        sub={<><span className="status-dot" data-tone={status.tone} aria-hidden /><span className={WORD_COLOR[status.tone]}>{status.word}</span>{hostName ? <><span aria-hidden className="text-text-subtle">·</span><span className="truncate">{hostName}</span></> : null}</>}
+        sub={<>
+          <span className="status-dot" data-tone={status.tone} aria-hidden />
+          <span className={`shrink-0 whitespace-nowrap ${WORD_COLOR[status.tone]}`}>{status.word}</span>
+          {hostName ? <><span aria-hidden className="text-text-subtle">·</span><span className="truncate">{hostName}</span></> : null}
+        </>}
       />
       <div ref={scroller} onScroll={onScroll} className="page-scroll no-scrollbar">
         <div className="timeline mx-auto max-w-[760px] px-4 pb-6 pt-4">

@@ -13,6 +13,20 @@ function isLocalUpdateActive(state: LocalUpdateState | null): boolean {
 }
 
 export function LocalUpdateSection() {
+  const windows = /^Win/i.test(navigator.platform);
+  if (windows || navigator.platform.startsWith("Linux")) {
+    return (
+      <SettingGroup title="手动更新" headingLevel={3}>
+        <SettingRow
+          title={windows ? "Windows 便携版" : "Linux 桌面版"}
+        />
+      </SettingGroup>
+    );
+  }
+  return <MacLocalUpdateSection />;
+}
+
+function MacLocalUpdateSection() {
   const [state, setState] = useState<LocalUpdateState | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);

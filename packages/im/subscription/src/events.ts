@@ -21,17 +21,46 @@ export type EventRow = ExternalEventRecord & {
 };
 export type EventEntry = {
   record: EventRow;
+  /** The stored row has the account. Delivery receipts intentionally omit the payload. */
+  account?: string;
   event?: ExternalEvent;
   delivered: boolean;
   reply?: StoredReply;
 };
+
+/** A channel retry can arrive after its target Space changed. Counts cover old duplicates and explicit fan-out. */
+export class ChannelReceipts {
+  readonly #counts = new Map<string, Map<string, number>>();
+
+  has(account: string, eventId: string): boolean { return this.#counts.get(account)?.has(eventId) ?? false; }
+
+  add(account: string, eventId: string): void {
+    let ids = this.#counts.get(account);
+    if (!ids) { ids = new Map(); this.#counts.set(account, ids); }
+    ids.set(eventId, (ids.get(eventId) ?? 0) + 1);
+  }
+
+  forget(entries: ReadonlyMap<string, EventEntry>): void {
+    for (const [id, { account }] of entries) {
+      if (!account) continue;
+      const ids = this.#counts.get(account);
+      if (!ids) continue;
+      const count = ids.get(id) ?? 0;
+      if (count > 1) ids.set(id, count - 1);
+      else ids.delete(id);
+      if (!ids.size) this.#counts.delete(account);
+    }
+  }
+
+  clear(): void { this.#counts.clear(); }
+}
 
 /** One replay on open; thereafter O(1) lookup/append. No event journal reads on receive/reply. */
 export class SpaceEvents {
   readonly entries = new Map<string, EventEntry>();
   readonly pending = new Set<string>();
   readonly store: AppendOnlyJsonl<EventRow>;
-  constructor(root: string, spaceId: string) {
+  constructor(root: string, spaceId: string, private readonly receipts: ChannelReceipts) {
     this.store = new AppendOnlyJsonl({
       root: homePath(root, "spaces", spaceId), fileName: "events.jsonl",
       validate: row => {
@@ -42,11 +71,26 @@ export class SpaceEvents {
       },
     });
   }
-  open(): Promise<void> { return this.store.open(row => this.fold(row)); }
+  /** Recover receipt times during the existing replay. Later delivery/reply rows do not count as new receipts. */
+  async open(subscriptionIds: readonly string[]): Promise<ReadonlyMap<string, string | undefined>> {
+    const received = new Map<string, string | undefined>(subscriptionIds.map(id => [id, undefined]));
+    await this.store.open(row => {
+      this.fold(row);
+      if (row.stage !== "stored") return;
+      for (const id of row.subscriptionIds ?? [row.subscriptionId]) {
+        if (received.has(id)) received.set(id, row.at);
+      }
+    });
+    return received;
+  }
   async append(row: EventRow): Promise<void> { await this.store.append(row, durable => this.fold(durable)); }
   fold(row: EventRow): void {
     const key = row.eventId;
     const entry = this.entries.get(key) ?? { record: row, event: row.event, delivered: false };
+    if (row.stage === "stored" && row.event?.account && !entry.account) {
+      entry.account = row.event.account;
+      this.receipts.add(entry.account, key);
+    }
     entry.record = row;
     if (row.event) entry.event = row.event;
     if (row.stage === "delivered") entry.delivered = true;

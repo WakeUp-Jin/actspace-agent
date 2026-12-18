@@ -4,6 +4,7 @@ Host 内唯一的 Session 任务调度所有者。依赖结构化 `RunFactory` �
 
 - `task-ledger.ts`：串行 Journal mutation、持久回执、内容去重、CAS revision、领取和恢复。
 - `task-projection.ts`：只投影 owning Session 的任务；fork 不继承活动队列。
+- 编辑重发在占住会话后核对历史代次和最新轮次。过期时保留队列与后台工作，重复提交按已有回执处理。回退后从新日志头读取代次并随任务快照返回。
 - `run-manager.ts`：每会话一个执行槽；开始时选 Harness，停止并等待清理后归还租约。
 - `execution-budget.ts`：审批等待暂停执行预算，绝对 deadline 保持生效。
 - `service.ts` 管理每条会话的调度器。提交、唤醒、恢复和独占操作从取得调度器之前开始计数，完成或报错时各自释放。等待准入、读取配置和任务落盘期间，即使队列仍为空，Runtime 也不能按空闲会话回收。打开 Session 不创建 Loop。

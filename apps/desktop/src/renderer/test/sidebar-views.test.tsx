@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
@@ -60,6 +60,26 @@ function storedOptions() {
 }
 
 describe("Sidebar views", () => {
+  it("refreshes elapsed time and moves an idle session to yesterday at local midnight", () => {
+    vi.useFakeTimers();
+    const start = new Date(2026, 11, 15, 23, 59, 30);
+    vi.setSystemTime(start);
+    localStorage.setItem(SIDEBAR_VIEW_STORAGE_KEY, JSON.stringify({ options: { groupBy: "time" } }));
+    const { container, unmount } = renderSidebar({ sessions: [{ ...SESSIONS[0], updatedAt: start.toISOString() }] });
+    try {
+      expect(container.querySelector('[data-time-bucket="today"] .session-row-time')).toHaveTextContent("刚刚");
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(container.querySelector('[data-time-bucket="yesterday"] .session-row-time')).toHaveTextContent("1分钟");
+      vi.setSystemTime(new Date(start.getTime() + 51 * 60_000));
+      fireEvent(document, new Event("visibilitychange"));
+      expect(container.querySelector(".session-row-time")).toHaveTextContent("51分钟");
+    } finally {
+      unmount();
+      localStorage.removeItem(SIDEBAR_VIEW_STORAGE_KEY);
+      vi.useRealTimers();
+    }
+  });
+
   it("groups by time with 需要处理 first and disables manual sort", async () => {
     const { container } = renderSidebar({ sessionStatuses: { a2: "failed" } });
     await pickView("按时间");

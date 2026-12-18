@@ -144,7 +144,7 @@ Desktop fork 会将该前缀实际引用的附件与工具制品复制为子会�
 
 ## 日志
 
-- `pnpm dev:log` 写 `logs/dev-*.log` 并更新 `logs/latest-dev.log`；
+- `pnpm dev:log` 写 `logs/dev-YYYYMMDD-HHMMSS.log` 并更新 `logs/latest-dev.log`。只清理同名格式且超过 48 小时的开发日志，保留桌面主进程及其他日志。
 - 安装态 main 日志写桌面端目录的 `logs/desktop-v2.log`，启动时超过 5 MB 就滚动成 `.log.1`，最多占两份；
 - 每个会话的命令日志跟着会话走，在 `sessions/<id>/bash-log/`；
 - 本地更新 helper 写桌面端目录的 `tmp/local-update/status.json` 与 `update.log`；

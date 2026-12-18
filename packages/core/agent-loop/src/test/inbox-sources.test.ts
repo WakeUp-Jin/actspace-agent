@@ -30,6 +30,21 @@ describe("MainAgentInbox sources", () => {
     expect(inbox.hasPendingNotifications()).toBe(false);
   });
 
+  it("keeps a legacy user stop for the next step without waking or discarding it", async () => {
+    const handle = session();
+    const original = new MainAgentInbox(handle);
+    const notice = { taskId: "sub", kind: "subagent", title: "验收", status: "stopped" };
+    const stopped = await original.enqueue("stopped", notice);
+    const inbox = new MainAgentInbox(handle);
+    expect(inbox.hasPendingNotifications()).toBe(false);
+    await inbox.discardAll("abort");
+    expect(inbox.pending()).toEqual([stopped]);
+    const done = await inbox.enqueue("done", { ...notice, taskId: "other", status: "completed" });
+    expect(inbox.hasPendingNotifications()).toBe(true);
+    expect(await inbox.claim()).toEqual([stopped, done]);
+    expect(await inbox.claim()).toEqual([]);
+  });
+
   it("requires a sender for agent messages", async () => {
     await expect(new MainAgentInbox(session()).enqueue("hi", undefined, { source: "agent_message" })).rejects.toThrow(/senderId/);
   });

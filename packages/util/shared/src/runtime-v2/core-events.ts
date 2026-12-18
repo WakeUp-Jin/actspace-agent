@@ -82,7 +82,7 @@ export type CoreEventDataMap = {
   "session/end-seed": { readonly sessionId: string; readonly lastSeq: number };
 
   "background/task":
-    | { readonly op: "start"; readonly taskId: string; readonly kind: "bash" | "agent"; readonly callId: string; readonly description: string; readonly startedAt: string; readonly transcriptPath?: string }
+    | { readonly op: "start"; readonly taskId: string; readonly kind: "bash" | "pwsh" | "agent"; readonly callId: string; readonly description: string; readonly startedAt: string; readonly transcriptPath?: string }
     | { readonly op: "settle"; readonly taskId: string; readonly status: "completed" | "failed" | "stopped" | "lost"; readonly exitCode?: number | null; readonly endedAt: string; readonly delivery: "notified" | "stopped" | "lost" }
     | { readonly op: "prune"; readonly taskId: string; readonly prunedAt: string; readonly reason: "session-cap" };
   /** `preset` 只有 `local` 有，`inheritedThroughSeq` 只有 `fork` 有。 */
@@ -107,9 +107,11 @@ export type CoreEventType = keyof CoreEventDataMap;
 export type CoreRequestIds = { readonly requestId: string; readonly turnId: string; readonly stepId: string };
 
 export type CoreInboxTarget = "next-step" | "next-turn";
-/** 后台任务通知的展示信息；模型只读 `content`。 */
+/** 后台任务通知的元数据，模型只读 `content`。 */
 export type CoreInboxNotice = {
   readonly taskId: string; readonly kind: string; readonly title: string; readonly status: string;
+  /** 任务自行中断，仍应唤醒模型。用户手动停止的通知只在下一步领取。 */
+  readonly wakeOnStop?: true;
   /** 子智能体来信：发信人在这条会话里第几个派出（从 1 数），来信卡片的头像按它取号。 */
   readonly ordinal?: number;
 };
@@ -130,6 +132,7 @@ export type CoreAuxiliaryRequestData = (
   readonly attempt: number;
   readonly routeId: string;
   readonly model: string;
+  readonly modelIdentity?: import("../model-catalog").RequestModelIdentity;
   readonly startedAt: string;
 };
 

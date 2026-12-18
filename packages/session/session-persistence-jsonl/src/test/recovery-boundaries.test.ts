@@ -1,6 +1,6 @@
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { createCoreCodecRegistry, createSessionHeader } from "@actspace/session-journal";
 import { afterEach, expect, it, vi } from "vitest";
@@ -32,7 +32,7 @@ vi.mock("node:fs/promises", async importOriginal => {
       }
       const sync = file.sync.bind(file);
       file.sync = async () => {
-        const step = path.includes(".backup-") ? "backup" : path.endsWith("/recovery") ? "recovery-dir"
+        const step = path.includes(".backup-") ? "backup" : basename(path) === "recovery" ? "recovery-dir"
           : path.includes(".repair-") ? "prefix" : fault.trace.includes("replace") ? "final-dir" : "parent-dir";
         await hit(step);
         await sync();
@@ -54,7 +54,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const dir of roots.splice(0)) await rm(dir, { recursive: true, force: true });
 });
-const steps = ["copy","backup","publish-backup","recovery-dir","parent-dir","open-prefix","write-prefix","prefix","ownership","replace","final-dir"];
+const steps = ["copy","backup","publish-backup","recovery-dir","parent-dir","open-prefix","write-prefix","prefix","ownership","replace","final-dir"]
+  .filter(step => process.platform !== "win32" || !step.endsWith("-dir"));
 it.each([...steps, "handoff", "journal-change", "success"])("protects the full journal at %s", async cut => {
   const dataRoot = await root();
   const registry = createCoreCodecRegistry();

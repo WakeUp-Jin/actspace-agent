@@ -50,7 +50,7 @@ export function SessionList({
   workspaceLabelOf,
   rowDrag,
 }: SessionListProps) {
-  const { onTogglePin, onRenameSession: onRename, onCopySessionId, onCopyTranscript, onForkSession: onFork, onArchiveSession: onArchive, onRestoreSession: onRestore } = useSessionActions();
+  const { isHarnessRun, onTogglePin, onRenameSession: onRename, onCopySessionId, onCopyTranscript, onForkSession: onFork, onArchiveSession: onArchive, onRestoreSession: onRestore } = useSessionActions();
   const [extra, setExtra] = useState(0);
   const paging = useRemotePaging({ pinned: groupKey === "pinned", group, sessions });
   const statusOf = (session: SessionListItem) => sessionStatusOf(session.id, busySessionIds, sessionStatuses);
@@ -83,7 +83,7 @@ export function SessionList({
           onRename={onRename ? (title) => onRename(session.id, title) : undefined}
           onCopySessionId={onCopySessionId ? () => onCopySessionId(session.id) : undefined}
           onCopyTranscript={onCopyTranscript ? () => onCopyTranscript(session.id) : undefined}
-          onFork={onFork ? () => onFork(session.id) : undefined}
+          onFork={onFork && (session.hostId || !isHarnessRun?.(session.workspaceRoot)) ? () => onFork(session.id) : undefined}
           onArchive={onArchive ? () => onArchive(session.id) : undefined}
           onRestore={onRestore ? () => onRestore(session.id) : undefined}
         />

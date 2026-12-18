@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // Keep the Host's cold import out of whichever command test runs first.
 import * as agentHost from "@actspace/agent-host";
@@ -39,9 +39,10 @@ describe("seed home", () => {
   });
 
   it("puts the desktop default workspace beside the data directory with a single leading dot", () => {
-    expect(desktopWorkspacePath("/Users/me/.actspace-dev/host.json")).toBe("/Users/me/.actspace-dev-workspace");
-    expect(desktopWorkspacePath("/Users/me/.actspace/host.json")).toBe("/Users/me/.actspace-workspace");
-    expect(desktopWorkspacePath("/srv/actspace/host.json")).toBe("/srv/.actspace-workspace");
+    const parent = resolve(tmpdir(), "用户 目录");
+    expect(desktopWorkspacePath(join(parent, ".actspace-dev", "host.json"))).toBe(join(parent, ".actspace-dev-workspace"));
+    expect(desktopWorkspacePath(join(parent, ".actspace", "host.json"))).toBe(join(parent, ".actspace-workspace"));
+    expect(desktopWorkspacePath(join(parent, "actspace", "host.json"))).toBe(join(parent, ".actspace-workspace"));
   });
 
   it("ignores environment credentials and the old env file", async () => {
@@ -128,7 +129,9 @@ describe("server commands", () => {
     expect(config.providers).toEqual([{ id: "deepseek", type: "openai-completions", baseUrl: "https://api.deepseek.com", models: ["deepseek-chat"], modelKeys: ["deepseek:connection/deepseek/deepseek-chat"] }]);
     expect(config.defaultModel).toBe("deepseek/deepseek-chat");
     expect(added.text()).not.toContain("sk-test");
-    expect((await stat(join(root, "secrets.json"))).mode & 0o777).toBe(0o600);
+    const keyFile = await stat(join(root, "secrets.json"));
+    expect(keyFile.isFile()).toBe(true);
+    if (process.platform !== "win32") expect(keyFile.mode & 0o777).toBe(0o600);
     expect(await readFile(join(root, "service-settings.json"), "utf8")).not.toContain("sk-test");
     expect(await readFile(join(root, "host.json"), "utf8")).not.toContain("providers");
     const more = io(root);
@@ -244,7 +247,7 @@ describe("pair --ssh-alias", () => {
       expect(shown.text()).not.toContain("0.0.0.0");
       await expect(runSeedCommand(["pair", "--address", "192.0.2.1"], io(root).target)).rejects.toThrow("local");
     } finally { await host.stop(); }
-  });
+  }, 30_000);
   it("prints the direct code and the SSH tunnel code on two lines that share one pairing code", async () => {
     const root = await home();
     await writeFile(join(root, "host.json"), JSON.stringify(seedHostConfig({ workspace: root })));

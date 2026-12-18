@@ -42,7 +42,10 @@ export function ConnectionSetupPage({ draft }: { draft: ConnectionDraft }) {
         return;
       }
       const result = await controller.run(
-        () => modelConnectionsApi.create({ ...fields, ...(probe.resolvedAuth ? { resolvedAuth: probe.resolvedAuth } : {}), models: [] }),
+        () => modelConnectionsApi.create({
+          ...fields, ...(probe.resolvedAuth ? { resolvedAuth: probe.resolvedAuth } : {}),
+          probe: { ok: probe.ok, checkedAt: probe.checkedAt }, models: [],
+        }),
         "连接已保存",
       );
       if ("error" in result) {

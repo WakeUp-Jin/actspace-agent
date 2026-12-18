@@ -1,6 +1,6 @@
-import { dialog } from "electron";
+import { app, dialog } from "electron";
 import { DEFAULT_AGENT_ID, ENGLISH_LEARNING_CHANNELS, type AgentRecord, type SpaceCallResult } from "@actspace/shared";
-import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
+import { desktopBridgeContract as contract, type LocalServiceNotice } from "@actspace/shared/desktop-bridge";
 import { HOST_IPC, isRecord, type HostEvent, type HostHello } from "@actspace/shared/host-protocol";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { registerNative, type NativeOptions } from "../ipc/native";
@@ -18,7 +18,13 @@ import { Submissions } from "./submissions";
 import { SpeechReceiver } from "../transfers";
 import type { DesktopSpeechPlayback } from "../speech-playback";
 
-type Options = NativeOptions & { hello(): HostHello | undefined; speech: DesktopSpeechPlayback; log(message: string, details?: Record<string, unknown>): void };
+type Options = NativeOptions & {
+  startup: Promise<void>;
+  localService: { readonly localServiceNotice: LocalServiceNotice; retryLocalService(): void };
+  hello(): HostHello | undefined;
+  speech: DesktopSpeechPlayback;
+  log(message: string, details?: Record<string, unknown>): void;
+};
 export type FixedRendererIpcRegistration = ReturnType<typeof registerFixedRendererIpc>;
 
 export function visibleAgents(result: SpaceCallResult<AgentRecord[]>): SpaceCallResult<AgentRecord[]> {
@@ -58,15 +64,25 @@ export function registerFixedRendererIpc(options: Options) {
     catch (error) { restart = false; throw error; }
   }
   ipc.handle(contract.app.relaunch, relaunch);
+  ipc.handle(contract.app.getLocalServiceNotice, () => options.localService.localServiceNotice);
+  ipc.handle(contract.app.retryLocalService, () => options.localService.retryLocalService());
+  function localServiceNoticeChanged(notice: LocalServiceNotice) {
+    send(RUNTIME_FIXED_RENDERER_CHANNELS.localServiceNoticeChanged, notice);
+  }
   ipc.handle(contract.app.getBootstrapState, async () => {
+    await options.startup;
+    const { dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot } = roots;
+    const paths = { dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot };
+    // Closing the startup window cancels the Host. There is no renderer left
+    // to receive a connection failure or a recovery dialog.
+    if (!getMainWindow()) return { appVersion: app.getVersion(), ...paths };
     const hello = options.hello();
     if (!hello) throw new Error("本机服务未连接");
     if (hello.state === "blocked") {
       const status = await rpc.request("recovery.status", {});
       if (status.failure) throw new Error(status.failure.message);
     }
-    const { dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot } = roots;
-    return { appVersion: hello.programVersion, dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot };
+    return { appVersion: hello.programVersion, ...paths };
   });
   ipc.handle(contract.tasks.submit, input => submissions.submit(input));
   ipc.handle(contract.tasks.command, async input => {
@@ -282,7 +298,10 @@ export function registerFixedRendererIpc(options: Options) {
       case "spaceChanged": if (spaces.has(value.payload.spaceId)) send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, value.payload); return;
       case "reviewChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.reviewChanged, value.payload);
       case "harnessEvolutionChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.harnessEvolutionChanged, value.payload);
-      case "englishLearningStateChanged": return send(ENGLISH_LEARNING_CHANNELS.stateChanged, value.payload);
+      case "englishLearningStateChanged":
+        // Settings and target changes can stop playback without a renderer stop request.
+        if (value.payload.speechStatus !== "playing") void speech.cancel();
+        return send(ENGLISH_LEARNING_CHANNELS.stateChanged, value.payload);
       case "hostsChanged": topics.set(value.payload); return send(HOST_IPC.changed, value.payload);
       case "hostPairingProgress": return send(HOST_IPC.pairingProgress, value.payload);
       case "hostModelProgress": return send(HOST_IPC.modelProgress, value.payload);
@@ -312,5 +331,5 @@ export function registerFixedRendererIpc(options: Options) {
     approvals.clear();
     void speech.cancel();
   }
-  return { requestQuickOpen, event, connected, disconnected, reset, dispose() { disconnected(); unsubscribe(); ipc.dispose(); } };
+  return { requestQuickOpen, localServiceNoticeChanged, event, connected, disconnected, reset, dispose() { disconnected(); unsubscribe(); ipc.dispose(); } };
 }

@@ -309,9 +309,12 @@
   --act-space-pop-ease: cubic-bezier(0.3, 1.5, 0.4, 1);
 
   --window-chrome-strip-height: 44px;
-  --window-chrome-left-padding: 86px;
+  --window-chrome-left-padding: 16px;
   --window-chrome-control-size: 22px;
-  --window-chrome-collapsed-left-width: 146px;
+  /* 三个按钮、两段间距和右侧内边距。 */
+  --window-chrome-collapsed-left-width: calc(var(--window-chrome-left-padding) + 3 * var(--window-chrome-control-size) + 16px);
+  --compact-right-panel-width: min(100vw, 640px);
+  --settings-window-inset: 0px;
   --window-chrome-collapsed-right-width: 34px;
 
   --conversation-inline-padding: 32px;
@@ -804,4 +807,9 @@
 :root[data-accent="orange"] {
   --act-palette-light-accent: #b4501f;
   --act-palette-dark-accent: #f2995f;
+}
+
+:root.mac-window-controls {
+  --window-chrome-left-padding: 86px;
+  --settings-window-inset: var(--window-chrome-strip-height);
 }

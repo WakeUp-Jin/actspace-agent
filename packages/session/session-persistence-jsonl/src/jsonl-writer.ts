@@ -1,3 +1,4 @@
+import { syncDirectory } from "./sync.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -49,7 +50,8 @@ export class JsonlSessionWriter {
       if (existing) throw new SessionError("INVALID_HEADER", `Session Journal already exists at ${journalPath}.`);
       await hooks.before?.("rename");
       await rename(temporaryPath, journalPath);
-      await syncDirectory(directory, hooks);
+      await hooks.before?.("directory-fsync");
+      await syncDirectory(directory);
       return JsonlSessionWriter.open(journalPath, hooks);
     } catch (error) {
       await temporary.close().catch(() => undefined);
@@ -128,16 +130,6 @@ async function writeAll(
     if (result.bytesWritten <= 0) throw new Error("File write made no progress.");
     offset += result.bytesWritten;
     await hooks.afterWriteChunk?.(operation, offset, bytes.length);
-  }
-}
-
-async function syncDirectory(directory: string, hooks: JsonlWriterHooks): Promise<void> {
-  await hooks.before?.("directory-fsync");
-  const handle = await open(directory, "r");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
   }
 }
 

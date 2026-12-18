@@ -1,5 +1,31 @@
+import type { BrowserWindow } from "electron";
+
 type LifecycleWindow = { on(event: "closed", listener: () => void): unknown };
 type Log = (message: string, details?: Record<string, unknown>) => void;
+
+type InstanceApp = {
+  requestSingleInstanceLock(): boolean;
+  on(event: "second-instance", listener: () => void): unknown;
+};
+
+/** Call after setting userData. Reopening a profile should not run the quick-open command or create another Host. */
+export function claimDesktopInstance(
+  app: InstanceApp,
+  getWindow: () => Pick<BrowserWindow, "isMinimized" | "restore" | "show" | "focus"> | undefined,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  // Finder already routes normal relaunches to the macOS app. Keep CLI launches unchanged.
+  if (platform !== "win32" && platform !== "linux") return true;
+  if (!app.requestSingleInstanceLock()) return false;
+  app.on("second-instance", () => {
+    const win = getWindow();
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
+  return true;
+}
 
 export type WindowLifecycleDeps = {
   readonly onClosed: () => void;
@@ -38,6 +64,21 @@ export async function runShutdownSteps(steps: readonly ShutdownStep[], log: Log)
 }
 
 type ProcessLike = Pick<NodeJS.EventEmitter, "on" | "off">;
+
+/** The launcher can close its pipe before Electron is ready. Never log that failure back to the pipe. */
+export function createStderrWriter(stream: NodeJS.WritableStream): (line: string) => void {
+  let listening = false;
+  let failed = false;
+  return (line) => {
+    if (failed || !stream.writable) return;
+    if (!listening) {
+      listening = true;
+      stream.on("error", () => { failed = true; });
+    }
+    try { stream.write(line); }
+    catch { failed = true; }
+  };
+}
 
 /**
  * Log uncaught exceptions and unhandled rejections from the main process.

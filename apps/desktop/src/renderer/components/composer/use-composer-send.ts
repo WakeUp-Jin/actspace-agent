@@ -2,26 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatAttachmentIssue, ComposerAttachment, ComposerMode, ModelSelectionId, ResponseAnnotationReference } from "@actspace/shared";
 import type { HostUploadProgress } from "@actspace/shared/host-protocol";
 import { eventsApi } from "../../api/events";
+import { RestoredDraftError } from "../../session/session-gateway";
 import { revokeAttachmentPreview } from "./attachment-preview";
 import type { ComposerSendOptions } from "./composer-types";
 import type { ComposerModelRuntimeOptions } from "./model-options";
 
 /** 发送时带上的模型、模式、Skills 和运行时选项；推理强度只在开着 Thinking 时带。/compact 不带附件和回复引用。 */
 export function composerSendOptions(input: {
-  readonly model: ModelSelectionId;
+  readonly model: ModelSelectionId | undefined;
   readonly mode: ComposerMode;
   readonly selectedSkills: string[];
   readonly runtimeOptions: ComposerModelRuntimeOptions;
   readonly attachments?: ComposerAttachment[];
   readonly responseAnnotations?: readonly ResponseAnnotationReference[];
 }): ComposerSendOptions {
-  const options: ComposerSendOptions = {
+  const common = { mode: input.mode, selectedSkills: input.selectedSkills };
+  const options: ComposerSendOptions = input.model === undefined ? common : {
+    ...common,
     model: input.model,
-    mode: input.mode,
-    selectedSkills: input.selectedSkills,
     thinkingEnabled: input.runtimeOptions.thinkingEnabled,
   };
-  if (input.runtimeOptions.thinkingEnabled && input.runtimeOptions.reasoningEffort) options.reasoningEffort = input.runtimeOptions.reasoningEffort;
+  if (options.thinkingEnabled && input.runtimeOptions.reasoningEffort) options.reasoningEffort = input.runtimeOptions.reasoningEffort;
   if (input.attachments && input.attachments.length > 0) options.attachments = input.attachments;
   if (input.responseAnnotations && input.responseAnnotations.length > 0) options.responseAnnotations = [...input.responseAnnotations];
   return options;
@@ -68,6 +69,7 @@ export function useComposerSend({ sessionId, draftKey, writeDraft, onSend, remot
     let sendResult: void | Promise<void>;
     try { sendResult = onSend(message.trim(), options); } catch (sendError) { sendResult = Promise.reject(sendError); }
     void Promise.resolve(sendResult).then(() => { sentAttachments.forEach(revokeAttachmentPreview); }).catch((sendError: unknown) => {
+      if (draftKey && sendError instanceof RestoredDraftError && sendError.sessionId !== draftKey) return;
       if (draftKey) writeDraft?.(draftKey, message);
       if (activeDraftKeyRef.current !== draftKey) return;
       // 兜底：App 已经恢复过草稿（带格式化的错误和附件问题）时，不覆盖它。

@@ -46,3 +46,9 @@ export const INBOX_WAKE_SOURCES: readonly InboxSourceId[] = Object.freeze(["task
 export function isInboxSource(value: unknown): value is InboxSourceId {
   return typeof value === "string" && (INBOX_SOURCES as readonly string[]).includes(value);
 }
+
+/** 手动停止时不自动开启新一轮，旧日志里没有额外标志的停止通知也留到下一步。 */
+export function shouldWakeForInbox(source: unknown, notice?: { readonly status?: unknown; readonly wakeOnStop?: unknown }): boolean {
+  if (!isInboxSource(source) || !INBOX_WAKE_SOURCES.includes(source)) return false;
+  return source !== "task_notification" || notice?.status !== "stopped" || notice.wakeOnStop === true;
+}

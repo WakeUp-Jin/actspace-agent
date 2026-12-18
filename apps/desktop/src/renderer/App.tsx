@@ -1,4 +1,5 @@
 import { refreshAgent } from "./components/space/model/use-roster";
+import { workspaceLabelFromRoot } from "./workspace-label";
 import { useShallowStable } from "./hooks/useShallowStable";
 import { remoteSessionPrefs } from "./target/remote-session-prefs";
 import { useRunTarget } from "./target/use-run-target";
@@ -40,6 +41,7 @@ import {
   createMessageBlocks,
   formatSessionTranscript,
   getLatestContextSnapshot,
+  isHarnessRunDirectory,
 } from "@actspace/shared";
 import type {
   AbortAgentRunInput,
@@ -66,6 +68,7 @@ import { draftAgentStore, useDraftAgentId } from "./session/draft-agent-store";
 import { ClientSessionStore, selectChatSession, projectChatWindow } from "@actspace/client/sessions";
 import { getSession, sessionsApi } from "./api/sessions";
 import { ShutdownOverlay } from "./components/ShutdownOverlay";
+import { LocalServiceBanner } from "./components/LocalServiceBanner";
 import { useChatModels } from "./hooks/use-chat-models";
 import type { ComposerModelPicks } from "./components/composer/use-composer-model";
 import type { ComposerExecutionContext, ComposerSendOptions, ComposerWorkspaceOption } from "./components/Composer";
@@ -123,18 +126,12 @@ function normalizeWorkspaceRoot(root: string | undefined | null): string | null 
   return trimmed ? trimmed : null;
 }
 
-function workspaceLabelFromRoot(root: string): string {
-  const normalized = root.replace(/\/+$/, "");
-  const segments = normalized.split("/").filter(Boolean);
-  return segments[segments.length - 1] ?? root;
-}
-
 function createWorkspaceOptionsFromRoots(roots: Array<string | undefined | null>): ComposerWorkspaceOption[] {
   const options = new Map<string, ComposerWorkspaceOption>();
   for (const root of roots) {
     const normalized = normalizeWorkspaceRoot(root);
     if (!normalized || options.has(normalized)) continue;
-    options.set(normalized, { value: normalized, label: workspaceLabelFromRoot(normalized) });
+    options.set(normalized, { value: normalized, label: workspaceLabelFromRoot(normalized, normalized) });
   }
   return [...options.values()];
 }
@@ -179,10 +176,19 @@ async function copyTextToClipboard(value: string): Promise<void> {
 
 const selectKnownHosts = (snapshot: HostDirectorySnapshot) => snapshot.loaded ? snapshot.hosts : null;
 
-export function App() {
+export function App({ bootstrapState: initialState }: { bootstrapState?: BootstrapState | null }) {
+  const [fallbackState, setFallbackState] = useState<BootstrapState | null>(null);
+  const bootstrapState = initialState === undefined ? fallbackState : initialState;
+  // main.tsx supplies the completed startup attempt (null on failure).
+  // A direct mount still needs the workspace fallback from the bridge.
+  useEffect(() => {
+    if (initialState !== undefined) return;
+    void appApi.getBootstrapState().then(setFallbackState).catch((error: unknown) => {
+      console.error("Failed to load bootstrap state", error);
+    });
+  }, [initialState]);
   const sessionStore = useMemo(() => new ClientSessionStore(), []);
   const [cellRetention] = useState(() => createSessionCellRetention(sessionStore));
-  const [bootstrapState, setBootstrapState] = useState<BootstrapState | null>(null);
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [browseGroups, setBrowseGroups] = useState<import("@actspace/shared").SessionListPage['groups']>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -238,7 +244,9 @@ export function App() {
   const draftAgentId = useDraftAgentId();
   const [modelPicks, setModelPicks] = useState<ComposerModelPicks>({ owner: null, options: {} });
   const selectedChatModelId = modelPicks.modelId ?? defaultModelId ?? DEFAULT_MODEL_ID;
-  const [selectedWorkspaceRoot, setSelectedWorkspaceRoot] = useState<string | null>(null);
+  const isHarnessRun = useCallback((root?: string | null) => isHarnessRunDirectory(bootstrapState?.dataRoot, root), [bootstrapState?.dataRoot]);
+  const [requestedWorkspaceRoot, setSelectedWorkspaceRoot] = useState<string | null>(null);
+  const selectedWorkspaceRoot = isHarnessRun(requestedWorkspaceRoot) ? fallbackWorkspaceRoot : requestedWorkspaceRoot;
   const [workspaceGitContext, setWorkspaceGitContext] = useState<WorkspaceGitContext | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<string | undefined>(undefined);
   const [runLocation, setRunLocation] = useState<SessionRunLocation>("this_mac");
@@ -280,11 +288,18 @@ export function App() {
   const liveStatus = useLiveRunSelect(liveRuns, selectedSessionId, selectLiveStatus, sameLiveStatus);
   const { isStreaming, isAborting, isCompacting, hasStreamingBlocks } = liveStatus;
   const { sessionRecord, historyBefore } = useChatSessionRecord(sessionStore, selectedSessionId, bootstrapState?.workspaceRoot);
+  // 工程师的运行目录在应用数据里。浏览轨迹时保留上一个项目，避免新会话继承运行目录。
+  const engineerRecord = Boolean(selectedSessionId && (sessionStore.peek(selectedSessionId)?.snapshot?.harnessEngineer ||
+    (isLocalSession(selectedSessionId) && isHarnessRun(sessionRecord?.meta.workspaceRoot))));
   const runTarget = useRunTarget({
     sessionId: selectedSessionId,
     sessionWorkspacePath: sessionRecord?.meta.workspaceRoot,
     locked: !!sessionRecord,
-    local: { workspaceRoot: sessionRecord?.meta.workspaceRoot ?? selectedWorkspaceRoot ?? fallbackWorkspaceRoot ?? undefined, branch: selectedBranch, worktree: sessionRecord?.meta.worktree, gitStatus: workspaceGitContext?.status },
+    local: {
+      harnessRun: engineerRecord,
+      workspaceRoot: sessionRecord?.meta.workspaceRoot ?? selectedWorkspaceRoot ?? fallbackWorkspaceRoot ?? undefined,
+      branch: selectedBranch, worktree: sessionRecord?.meta.worktree, gitStatus: workspaceGitContext?.status,
+    },
   });
   const { choices: targetChoices } = runTarget;
   const isLocalTarget = runTarget.target.kind === "local";
@@ -415,10 +430,10 @@ export function App() {
   }, [composerNotice]);
 
   const { reviewSummary, refreshReviewSummary } = useReviewSummary({
-    workspaceRoot: normalizeWorkspaceRoot(
+    workspaceRoot: engineerRecord ? null : normalizeWorkspaceRoot(
       sessionRecord?.meta.worktree?.workspaceRoot ?? selectedWorkspaceRoot ?? sessionRecord?.meta.workspaceRoot ?? fallbackWorkspaceRoot,
     ),
-    sessionId: sessionRecord?.meta.id ?? null,
+    sessionId: engineerRecord ? null : sessionRecord?.meta.id ?? null,
   });
 
   const refreshPendingApprovalStatuses = useCallback(async (sessionIds: string[]) => {
@@ -465,20 +480,11 @@ export function App() {
   }, [liveRuns, localStore, patchLocal, setLocalFlag]);
 
   useEffect(() => {
-    appApi.getBootstrapState()
-      .then(setBootstrapState)
-      .catch((error: unknown) => {
-        console.error("Failed to load bootstrap state", error);
-        setBootstrapState(null);
-      });
-  }, []);
-
-  useEffect(() => {
-    if (selectedWorkspaceRoot) return;
+    if (selectedWorkspaceRoot || engineerRecord) return;
     setSelectedWorkspaceRoot(normalizeWorkspaceRoot(
       sessionRecord?.meta.worktree?.sourceWorkspaceRoot ?? sessionRecord?.meta.workspaceRoot ?? fallbackWorkspaceRoot,
     ));
-  }, [fallbackWorkspaceRoot, selectedWorkspaceRoot, sessionRecord?.meta.workspaceRoot, sessionRecord?.meta.worktree?.sourceWorkspaceRoot]);
+  }, [engineerRecord, fallbackWorkspaceRoot, selectedWorkspaceRoot, sessionRecord?.meta.workspaceRoot, sessionRecord?.meta.worktree?.sourceWorkspaceRoot]);
 
   useEffect(() => {
     const lockedWorktree = sessionRecord?.meta.worktree;
@@ -489,7 +495,7 @@ export function App() {
       return;
     }
     const workspaceRoot = selectedWorkspaceRoot ?? fallbackWorkspaceRoot;
-    if (!isLocalTarget || !workspaceRoot) {
+    if (engineerRecord || !isLocalTarget || !workspaceRoot) {
       setWorkspaceGitContext(null);
       setSelectedBranch(undefined);
       setRunLocation("this_mac");
@@ -515,7 +521,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [isLocalTarget, fallbackWorkspaceRoot, selectedWorkspaceRoot, sessionRecord?.meta.id, sessionRecord?.meta.agentRunCount, sessionRecord?.meta.worktree]);
+  }, [engineerRecord, isLocalTarget, fallbackWorkspaceRoot, selectedWorkspaceRoot, sessionRecord?.meta.id, sessionRecord?.meta.agentRunCount, sessionRecord?.meta.worktree]);
 
   const visibleSessions = useMemo(() => {
     if (!workspaceRegistry) return sessions;
@@ -754,7 +760,9 @@ export function App() {
           : [];
         // 同一轮的重订阅重置：刚挂回的待答审批卡不在重置后的底稿里，主进程也不会为已知请求再推一次，先带过去。
         const previousState = event.recoveredReset && run?.agentRunId === event.agentRunId ? run.state : null;
-        run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true, ...(completedThinking.length ? { completedThinking } : {}), state: createEmptyStreamingState(), userBlock: null, aborting: false };
+        run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true,
+          ...(event.parentSessionId ? { parentSessionId: event.parentSessionId } : {}),
+          ...(completedThinking.length ? { completedThinking } : {}), state: createEmptyStreamingState(), userBlock: null, aborting: false };
         if (previousState) carryPendingApprovals(previousState, run.state, settledApprovalsRef.current);
         liveRuns.start(run);
         // 重置期间别的请求可能已经变化：按会话再读一次待答列表，两种到达顺序都以 Host 当前事实为准。
@@ -863,8 +871,9 @@ export function App() {
   const handleUnsteerQueued = useCallback(async (id: string) => {
     const sessionId = activeSessionIdRef.current;
     const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    if (sessionId && snapshot) await taskCommand({ op: "designate", sessionId, taskId: id, runId: null, revision: snapshot.revision });
-  }, [taskCommand, taskQueue]);
+    if (sessionId && snapshot) await taskCommand({ op: "designate", sessionId, taskId: id, runId: null, revision: snapshot.revision })
+      .catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
+  }, [taskCommand, taskQueue, reportSessionFailure]);
   const handleResumeQueue = useCallback(() => {
     const sessionId = activeSessionIdRef.current;
     const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
@@ -882,10 +891,12 @@ export function App() {
         return { ...attachment, previewUrl: preview.dataUrl };
       } catch { return attachment; } // Preview failure must not discard the durable attachment.
     }));
-    if (!await taskCommand({ op: "cancel", sessionId, taskId: id, revision: snapshot.revision })) return;
+    const removed = await taskCommand({ op: "cancel", sessionId, taskId: id, revision: snapshot.revision })
+      .catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
+    if (!removed) return;
     const draft = { id: Date.now(), sessionId, text: item.text, ...item.options, attachments };
     patchLocal(sessionId, { draft });
-  }, [taskCommand, taskQueue, localStore, patchLocal]);
+  }, [taskCommand, taskQueue, localStore, patchLocal, reportSessionFailure]);
 
   // 15 T12：建会话、configure、提交和 pending 记录在 session gateway 里。
   const sessionGateway = useMemo(() => createSessionGateway({
@@ -969,13 +980,16 @@ export function App() {
    * 再带 `rewind` 提交。成功后会话整体重载；失败时卸下乐观 run、恢复原来的消息流，错误抛给编辑器（它会重新打开）。
    */
   const resendTurn = useCallback(async (edit: TurnResend) => {
-    const { sessionId, runId, fromSeq, text, options } = edit;
+    const { sessionId, runId, fromSeq, text, options, position } = edit;
     const refuse = (message: string) => {
       setComposerNotice({ sessionId, text: message });
       return new Error(message);
     };
-    const expectedThroughSeq = sessionStore.peek(sessionId)?.snapshot?.throughJournalSeq;
-    if (expectedThroughSeq === undefined) throw refuse(REWIND_ERROR_MESSAGES.REWIND_CONFLICT);
+    const current = sessionStore.peek(sessionId)?.snapshot;
+    if (!position || !current || sessionStore.isResetting(sessionId) || position.historyGeneration !== (current.historyGeneration ?? 0)) {
+      throw refuse(REWIND_ERROR_MESSAGES.REWIND_CONFLICT);
+    }
+    const rewind = { runId, expectedThroughSeq: position.throughJournalSeq, expectedHistoryGeneration: position.historyGeneration };
     if (liveRuns.has(sessionId) || sendsInFlightRef.current.get(sessionId)) throw refuse(REWIND_ERROR_MESSAGES.SESSION_BUSY);
     patchLocal(sessionId, { lastSendOptions: options, rewinding: { fromSeq } });
     setFailedForSession(sessionId, false);
@@ -985,11 +999,14 @@ export function App() {
     const inFlight = sendsInFlightRef.current;
     inFlight.set(sessionId, (inFlight.get(sessionId) ?? 0) + 1);
     try {
-      await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, { agentRunId, rewind: { runId, expectedThroughSeq } });
+      await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, { agentRunId, rewind });
     } catch (error) {
       endOptimistic();
       patchLocal(sessionId, { rewinding: undefined });
       recheckSessionOwner(sessionId);
+      // A rejection can be the first sign that we missed an update while disconnected.
+      void readSessionPage(sessionId);
+      void refreshTaskQueue(sessionId).catch(reportSessionFailure(sessionId, QUEUE_REFRESH_FAILED));
       throw refuse(error instanceof Error ? error.message : String(error));
     } finally {
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
@@ -998,7 +1015,7 @@ export function App() {
     // 实时事件可能晚到或丢失：发起回退的窗口自己重载一次（重复的重载由 store 的整体替换标记合并）。
     handleSessionRewound(sessionId);
     if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
-  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound, recheckSessionOwner]);
+  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound, recheckSessionOwner, readSessionPage, refreshTaskQueue, reportSessionFailure]);
 
   const handleSend = useCallback(async (
     text: string,
@@ -1173,12 +1190,13 @@ export function App() {
       });
 
       const restored = await readSessionPage(sessionId)
-      if (activeSessionIdRef.current !== sessionId) return;
+      if (activeSessionIdRef.current !== sessionId || sessionStore.peek(sessionId)?.snapshot?.harnessEngineer ||
+          (isLocalSession(sessionId) && isHarnessRun(restored?.meta.workspaceRoot))) return;
       setSelectedWorkspaceRoot(normalizeWorkspaceRoot(
         restored?.meta.worktree?.sourceWorkspaceRoot ?? restored?.meta.workspaceRoot ?? fallbackWorkspaceRoot,
       ));
     },
-    [fallbackWorkspaceRoot, refreshPendingApprovalStatuses, readSessionPage, setActiveSessionId],
+    [fallbackWorkspaceRoot, isHarnessRun, refreshPendingApprovalStatuses, readSessionPage, sessionStore, setActiveSessionId],
   );
 
   useEffect(() => {
@@ -1613,9 +1631,10 @@ export function App() {
     models: ordinaryChat ? chatModels : usableChatModels, draftRestore: composerDraftRestore,
   });
   const runTargetValue = useShallowStable<RunTargetValue>({
-    ...runTarget, workspaceOptions, selectedWorkspaceRoot, onSelectWorkspace: setSelectedWorkspaceRoot, execution: executionContext,
+    ...runTarget, workspaceOptions, selectedWorkspaceRoot: engineerRecord ? null : selectedWorkspaceRoot, onSelectWorkspace: setSelectedWorkspaceRoot, execution: executionContext,
   });
   const sessionActions = useShallowStable<SessionActionsValue>({
+    isHarnessRun,
     onNewSession: handleCreateSession, onAddWorkspace: handleAddWorkspace, onSelectSession: handleSelectSession, onTogglePin: handleTogglePin,
     onRenameSession: handleRenameSession, onCopySessionId: handleCopySessionId, onCopyTranscript: handleCopyTranscript, onForkSession: handleForkSession,
     onArchiveSession: handleArchiveSession, onRestoreSession: handleRestoreSession, onOpenWorkspace: handleOpenWorkspace, onArchiveWorkspace: handleArchiveWorkspace, onRemoveWorkspace: handleRemoveWorkspace,
@@ -1656,7 +1675,7 @@ export function App() {
   }, []);
   const sideChat = useShallowStable<SideChatRuntimeValue>({
     sessionStore, liveRuns, localStore, statuses: sessionStatuses, models: usableChatModels, defaultModelId, parentModelId: selectedChatModelId,
-    available: isLocalTarget, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
+    available: isLocalTarget && !engineerRecord, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
     setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat, restoreApprovals: restoreSideChatApprovals,
   });
 
@@ -1677,6 +1696,7 @@ export function App() {
         />
       </SessionTranscriptProvider>
       </LiveRunsProvider>
+      <LocalServiceBanner />
       <ShutdownOverlay />
     </AppProviders>
   );

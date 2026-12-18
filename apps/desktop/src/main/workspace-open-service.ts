@@ -3,6 +3,8 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as nodePath from "node:path";
 import { dirname, resolve } from "node:path";
+import { shell } from "electron";
+import { fileManagerName } from "../file-manager";
 import {
   isLexicallyInside,
   type WorkspaceOpenInput,
@@ -56,10 +58,13 @@ export type WorkspaceAppIconLoader = (input: { bundlePath: string; iconPath?: st
 export async function listWorkspaceOpenTools(
   runner: OpenCommandRunner = runOpenCommand,
   loadIcon?: WorkspaceAppIconLoader,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<WorkspaceOpenToolsResult> {
+  // 沿用已有的 finder 标识，非 macOS 只列出可用的系统文件管理器。
+  if (platform !== "darwin") return { tools: [{ id: "finder", label: fileManagerName(platform), available: true }] };
   const tools = await Promise.all(
     (Object.entries(TOOL_DEFINITIONS) as Array<[WorkspaceOpenToolId, AppDefinition]>).map(async ([id, definition]) => {
-      const available = process.platform === "darwin" && (await runner(["-Ra", definition.appName])).ok;
+      const available = (await runner(["-Ra", definition.appName])).ok;
       const bundlePath = available ? await findAppBundle(definition.bundlePaths) : undefined;
       const iconPath = bundlePath ? await findAppIcon(bundlePath, definition.iconFiles) : undefined;
       const iconDataUrl = bundlePath && loadIcon ? await loadIcon({ bundlePath, iconPath }) : undefined;
@@ -119,6 +124,7 @@ export async function openWorkspaceInTool(
   roots: AppDataRoots,
   checkedPath: string,
   runner: OpenCommandRunner = runOpenCommand,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<WorkspaceOpenResult> {
   const workspaceRoot = resolve(input.workspaceRoot ?? roots.defaultWorkspaceRoot);
   const definition = TOOL_DEFINITIONS[input.toolId];
@@ -151,8 +157,21 @@ export async function openWorkspaceInTool(
   }
   const relativePath = requested || undefined;
 
-  if (process.platform !== "darwin") {
-    return { ok: false, workspaceRoot, toolId: input.toolId, relativePath, error: "unsupported_platform", message: "Workspace opening is currently available on macOS." };
+  if (platform !== "darwin") {
+    const result = { workspaceRoot, toolId: input.toolId, relativePath };
+    if (input.toolId !== "finder") return { ...result, ok: false, error: "unsupported_platform", message: "当前系统不支持此应用。" };
+    try {
+      if (targetIsDirectory) {
+        const error = await shell.openPath(target);
+        if (error) return { ...result, ok: false, error: "open_failed", message: error };
+      } else {
+        // 文件只在父目录中选中，避免用默认程序执行。
+        shell.showItemInFolder(target);
+      }
+      return { ...result, ok: true };
+    } catch {
+      return { ...result, ok: false, error: "open_failed", message: "无法在文件管理器中显示，请重试。" };
+    }
   }
 
   const installed = await runner(["-Ra", definition.appName]);

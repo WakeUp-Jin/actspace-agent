@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TurnChanges } from "../turn-tail/turn-tail-data";
-import { latestStashedDocsPath, stashDocsDraft } from "./docs/docs-draft-store";
+import { latestStashedDocsPath, stashDocsDraft, type StashedDocsDraft } from "./docs/docs-draft-store";
 import { ancestorDirs, type DocsFilter } from "./docs/docs-tree-model";
 
 /**
@@ -71,17 +71,11 @@ export function workspaceFileTabId(relativePath: string, target?: WorkspaceFileT
 }
 
 /** 「文档」面板当前打开的那一篇：原文、草稿和读盘时的新鲜度基线。 */
-export type DocsDocState = {
+export type DocsDocState = StashedDocsDraft & {
   relativePath: string;
   status: "loading" | "ready" | "error";
   /** status 为 error 时给用户看的说明。 */
   message?: string;
-  /** 最近一次读盘 / 保存后的内容，用来判断草稿是否改过。 */
-  original: string;
-  draft: string;
-  /** 读取或保存时的 mtime / 字节数（磁盘完整大小），用于与磁盘现值比对。 */
-  mtimeMs: number;
-  size: number;
   /** 文件超过读取上限，内容只是前一段：源码只读，避免保存时丢掉后半部分。 */
   truncated: boolean;
   /** 磁盘上已变化，等用户显式重新加载。 */
@@ -340,7 +334,7 @@ export function RightPanelProvider({
     // 未保存的草稿不能随换根丢掉：先暂存，切回同一个根时恢复。
     const leaving = docsDocRef.current;
     if (current.root && leaving && leaving.status === "ready" && isDocsDocDirty(leaving)) {
-      stashDocsDraft(current.root, leaving.relativePath, { original: leaving.original, draft: leaving.draft, mtimeMs: leaving.mtimeMs, size: leaving.size });
+      stashDocsDraft(current.root, leaving.relativePath, { original: leaving.original, draft: leaving.draft, format: leaving.format, mtimeMs: leaving.mtimeMs, size: leaving.size });
     }
     // 新根下如果有暂存的草稿，直接重新选中那一篇（读盘后由 use-docs-draft 套回草稿）。
     const restorePath = nextRoot ? latestStashedDocsPath(nextRoot) : null;

@@ -18,6 +18,13 @@ const sample: ResourceSample = {
 };
 
 describe("snapshot text", () => {
+  it("identifies totals without local service metrics on Windows", () => {
+    const text = formatResourceSnapshot({
+      sample: { ...sample, agentProcessesAvailable: false, groups: [] },
+      platform: "win32 x64", cores: 8, appVersion: "0.2", footprint: null,
+    });
+    expect(text).toContain("桌面合计（不含 Agent 子进程）");
+  });
   it("parses footprint headers", () => {
     const stdout = "======\nFinder [661]: 64-bit    Footprint: 187 MB (16384 bytes per page)\n======\nActSpace [10]: 64-bit    Footprint: 1.2 GB (16384 bytes per page)\n";
     expect([...parseFootprint(stdout)]).toEqual([[661, "187 MB"], [10, "1.2 GB"]]);
@@ -30,6 +37,7 @@ describe("snapshot text", () => {
     expect(text).toContain("  主进程  pid 10  CPU 8.0% · RSS 200 MB · footprint 166 MB");
     expect(text).toContain("  node ×2  pid 20  CPU — · RSS 440 MB");
     expect(text).toContain("监控自身（不计入合计）");
+    expect(text).not.toContain("含 Agent Runtime");
   });
 
   it("still produces text when footprint fails", () => {
@@ -40,6 +48,13 @@ describe("snapshot text", () => {
 
 describe("float window position", () => {
   const primary = { x: 0, y: 25, width: 1440, height: 875 };
+  it("keeps the close button and expanded readings in the saved display after a scale change", () => {
+    const left = { x: -1280, y: 0, width: 1280, height: 720 };
+    expect(resolveFloatPosition({ x: 1250, y: 871 }, 360, [primary], primary, 400)).toEqual({ x: 1064, y: 484 });
+    expect(resolveFloatPosition({ x: -240, y: 610 }, 360, [left, primary], primary, 400)).toEqual({ x: -376, y: 304 });
+    expect(resolveFloatPosition({ x: -10, y: 42 }, 360, [primary], primary)).toEqual({ x: 16, y: 42 });
+    expect(resolveFloatPosition({ x: 120, y: 76 }, 360, [primary], primary, 400)).toEqual({ x: 120, y: 76 });
+  });
   it("parses only well-formed saved state", () => {
     expect(parseFloatWindowState("{\"x\":10.4,\"y\":20,\"expanded\":true}")).toEqual({ x: 10, y: 20, expanded: true });
     expect(parseFloatWindowState("{\"x\":\"10\",\"y\":20}")).toBeNull();

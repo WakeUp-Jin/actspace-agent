@@ -29,6 +29,23 @@ it("Enter sends on wide screens and inserts a newline on narrow ones", async () 
   expect(b.send).not.toHaveBeenCalled();
 });
 
+it.each([
+  { running: true, paused: false, pending: false, label: "加入队列" },
+  { running: false, paused: true, pending: true, label: "加入队列" },
+  { running: false, paused: true, pending: false, label: "发送" },
+])("describes the actual submit action when running=$running paused=$paused pending=$pending", async ({ running, paused, pending, label }) => {
+  wide(false);
+  const composer = composerFor();
+  const tasks = taskSnapshot({ paused, queue: pending ? ["t1"] : [] });
+  const queued = pending ? [{ taskId: "t1", text: "第一个问题" }] : [];
+  render(<Composer hostId="h1" observation={{ ...observation, running, tasks } as never} composer={composer as never} awaitingApproval={false} queued={queued} denied={false} focusSignal={0} />, { wrapper: hostsWrapper(new FakeHostsStore(fakeConnection(fakeClient(() => null)))) });
+  const button = screen.getByRole("button", { name: label });
+  expect(button).toHaveAttribute("title", label);
+  await userEvent.click(button);
+  expect(composer.send).toHaveBeenCalledTimes(1);
+  expect(composer.resume).not.toHaveBeenCalled();
+});
+
 it("shows the deny placeholder and focuses the input", () => {
   wide(false);
   view(composerFor({ draft: "" }), true);
@@ -92,11 +109,14 @@ it("shows the maintenance line above the input and disables sending", () => {
   expect(screen.getByRole("button", { name: "发送" })).toBeDisabled();
 });
 
-it("lists queued messages with a withdraw button", async () => {
+it.each([true, false])("keeps queued messages visible and requires a connection to withdraw, connected=%s", async connected => {
   wide(false);
-  const composer = composerFor();
+  const composer = composerFor({ connected });
   render(<Composer hostId="h1" observation={observation as never} composer={composer as never} awaitingApproval={false} queued={[{ taskId: "t1", text: "再查一下日志" } as never]} denied={false} focusSignal={0} />, { wrapper: hostsWrapper(new FakeHostsStore(fakeConnection(fakeClient(() => null)))) });
   expect(screen.getByText("再查一下日志")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "撤回" }));
-  expect(composer.cancelQueued).toHaveBeenCalledWith("t1");
+  const button = screen.getByRole("button", { name: "撤回" });
+  if (!connected) expect(button).toBeDisabled();
+  await userEvent.click(button);
+  if (connected) expect(composer.cancelQueued).toHaveBeenCalledWith("t1");
+  else expect(composer.cancelQueued).not.toHaveBeenCalled();
 });

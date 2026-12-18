@@ -1,51 +1,53 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import "./node-commands.js";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EvaluationCredentials, EvaluationCredentialsPort } from "@actspace/shared";
 import { createEvaluationProviders } from "../components.js";
-import { installFakeHarbor, manifestDigest } from "./harbor-fixture.js";
+import { harborBin, installFakeHarbor, manifestDigest } from "./harbor-fixture.js";
 
 const MODAL = { tokenId: "ak-FAKE-0000000000", tokenSecret: "as-FAKE" };
 const DAYTONA_KEY = "dtn_fake_000000000";
 const PROXY = "http://user:pw-FAKE@127.0.0.1:7897";
-const HARBOR = "#!/bin/sh\necho 0.20.0\n";
-
-// 假的 Harbor Python：导入检查输出版本号；验证 Key 的两段代码把环境变量写进文件，按 FIXTURE_VERIFY 退出。
-const PYTHON = `#!/bin/sh
-D="$FIXTURE_DIR"
-if [ "$1" = "-P" ] && [ "$2" = "-c" ]; then
-  case "$3" in
-    *importlib.metadata*) echo 0.20.0; exit 0;;
-    *_Client.verify*) printf '%s\\n' "$@" > "$D/verify-args"; echo "$MODAL_TOKEN_ID|$MODAL_TOKEN_SECRET" > "$D/verify-env"; exit "\${FIXTURE_VERIFY:-0}";;
-    *api-keys/current*) printf '%s\\n' "$@" > "$D/verify-args"; echo "$DAYTONA_API_KEY|$DAYTONA_API_URL" > "$D/verify-env"; exit "\${FIXTURE_VERIFY:-0}";;
-  esac
-fi
-exit 1
+const HARBOR = 'console.log("0.20.0");';
+const PYTHON = String.raw`
+const fs = require("node:fs");
+const dir = process.env.FIXTURE_DIR;
+const args = process.argv.slice(2);
+if (args[0] !== "-P" || args[1] !== "-c") process.exit(1);
+const code = args[2];
+if (code.includes("importlib.metadata")) { console.log("0.20.0"); process.exit(0); }
+const env = process.env;
+const values = code.includes("_Client.verify") ? [env.MODAL_TOKEN_ID, env.MODAL_TOKEN_SECRET]
+  : code.includes("api-keys/current") ? [env.DAYTONA_API_KEY, env.DAYTONA_API_URL] : null;
+if (!values) process.exit(1);
+fs.writeFileSync(dir + "/verify-args", args.join("\n"));
+fs.writeFileSync(dir + "/verify-env", values.join("|") + "\n");
+process.exit(Number(env.FIXTURE_VERIFY || 0));
 `;
 
-// 假的 uv：venv 建出假的 bin/python、bin/harbor；pip install 记下参数；标记文件控制失败和卡住。
-const UV = `#!/bin/sh
-D="$FIXTURE_DIR"
-case "$1" in
-  venv)
-    echo x >> "$D/uv-count"
-    printf '%s\\n' "$@" > "$D/uv-venv-args"
-    /usr/bin/env | /usr/bin/sort > "$D/uv-env"
-    echo started > "$D/uv-started"
-    /bin/mkdir -p "$2/bin"
-    /bin/cat > "$2/bin/python" <<'PY'
-${PYTHON}PY
-    /bin/cp "$D/fake-harbor" "$2/bin/harbor"
-    /bin/chmod +x "$2/bin/python" "$2/bin/harbor"
-    ;;
-  pip)
-    printf '%s\\n' "$@" > "$D/uv-args"
-    while [ -f "$D/uv-hang" ] && [ ! -f "$D/uv-release" ]; do sleep 0.05; done
-    if [ -f "$D/uv-fail" ]; then echo "resolving..."; echo "error: no solution found via $HTTPS_PROXY for ak-FAKE-0000000000"; echo; exit 2; fi
-    ;;
-esac
-exit 0
+const UV = String.raw`
+const fs = require("node:fs");
+const dir = process.env.FIXTURE_DIR;
+const args = process.argv.slice(2);
+if (args[0] === "venv") {
+  fs.appendFileSync(dir + "/uv-count", "x\n");
+  fs.writeFileSync(dir + "/uv-venv-args", args.join("\n"));
+  fs.writeFileSync(dir + "/uv-env", Object.entries(process.env).map(([key, value]) => key + "=" + value + "\n").join(""));
+  fs.writeFileSync(dir + "/uv-started", "started");
+  const win = process.platform === "win32";
+  const bin = args[1] + (win ? "/Scripts" : "/bin");
+  fs.mkdirSync(bin, { recursive: true });
+  for (const name of ["python", "harbor"]) fs.copyFileSync(dir + "/fake-" + name, bin + "/" + name + (win ? ".exe" : ""));
+} else if (args[0] === "pip") {
+  fs.writeFileSync(dir + "/uv-args", args.join("\n"));
+  while (fs.existsSync(dir + "/uv-hang") && !fs.existsSync(dir + "/uv-release")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  if (fs.existsSync(dir + "/uv-fail")) {
+    console.log("resolving...\nerror: no solution found via " + process.env.HTTPS_PROXY + " for ak-FAKE-0000000000\n");
+    process.exit(2);
+  }
+} else process.exit(1);
 `;
 
 const roots: string[] = [];
@@ -55,11 +57,10 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {
 async function fixture(options: { have?: readonly string[]; uv?: boolean; installed?: boolean; credentials?: EvaluationCredentials; port?: boolean; env?: NodeJS.ProcessEnv } = {}) {
   const root = await mkdtemp(join(tmpdir(), "components-")); roots.push(root);
   const bin = join(root, "bin"); await mkdir(bin);
-  const script = async (path: string, body: string) => { await writeFile(path, body); await chmod(path, 0o755); };
-  await script(join(bin, "docker"), '#!/bin/sh\necho probe >> "$FIXTURE_DIR/probes"\nif [ -f "$FIXTURE_DIR/docker-down" ]; then exit 1; fi\necho 29.3.1\n');
-  await symlink("/bin/sleep", join(bin, "sleep"));
-  await script(join(root, "fake-harbor"), HARBOR);
-  await script(join(root, "uv"), UV);
+  await writeFile(join(bin, "docker.cjs"), 'const fs = require("node:fs"); const dir = process.env.FIXTURE_DIR; fs.appendFileSync(dir + "/probes", "probe\\n"); if (fs.existsSync(dir + "/docker-down")) process.exit(1); console.log("29.3.1");');
+  await writeFile(join(root, "fake-harbor"), HARBOR);
+  await writeFile(join(root, "fake-python"), PYTHON);
+  await writeFile(join(root, "uv"), UV);
   for (const name of options.have ?? []) await writeFile(join(root, name), "");
   // 目录名带空格，路径没处理好的话装不了。
   const dataRoot = join(root, "data root"); await mkdir(dataRoot);
@@ -70,7 +71,7 @@ async function fixture(options: { have?: readonly string[]; uv?: boolean; instal
     save: async next => { port.saved.push(next); store.value = { ...store.value, ...next }; },
     clear: async provider => { const { [provider]: _removed, ...rest } = store.value; store.value = rest; },
   };
-  const env: NodeJS.ProcessEnv = { PATH: bin, HOME: root, FIXTURE_DIR: root, ...(options.uv === false ? { ACTSPACE_UV_PATH: join(root, "no-uv") } : { ACTSPACE_UV_PATH: join(root, "uv") }), ...options.env };
+  const env: NodeJS.ProcessEnv = { FIXTURE_BIN: bin, PATH: bin, HOME: root, FIXTURE_DIR: root, ...(options.uv === false ? { ACTSPACE_UV_PATH: join(root, "no-uv") } : { ACTSPACE_UV_PATH: join(root, "uv") }), ...options.env };
   if (options.installed) await installFakeHarbor(dataRoot, { harbor: HARBOR, python: PYTHON });
   let running = false;
   const providers = createEvaluationProviders({ dataRoot, env, credentials: () => options.port === false ? undefined : port, busy: () => running });
@@ -100,7 +101,7 @@ describe("环境状态", () => {
   });
 
   it("没有 docker 命令和 docker info 失败是两种文字", async () => {
-    const none = await fixture(); await rm(join(none.root, "bin/docker"));
+    const none = await fixture(); await rm(join(none.root, "bin/docker.cjs"));
     expect((await none.providers.status()).local).toEqual({ ok: false, detail: "没有安装 Docker" });
     const down = await fixture({ have: ["docker-down"] });
     expect((await down.providers.status()).local).toEqual({ ok: false, detail: "Docker 没有运行" });
@@ -165,7 +166,7 @@ describe("安装 Harbor", () => {
     await f.finishInstall();
     const target = join(f.dataRoot, "runtime/harbor", await manifestDigest());
     const args = (await f.read("uv-args")).trim().split("\n");
-    expect(args).toEqual(["pip", "install", "--python", join(target, "bin/python"), "--require-hashes", "-r", expect.stringMatching(/harbor\/requirements\.lock$/)]);
+    expect(args).toEqual(["pip", "install", "--python", harborBin(target, "python"), "--require-hashes", "-r", expect.stringMatching(/harbor[\\/]requirements\.lock$/)]);
     const env = await f.read("uv-env");
     expect(env).toContain(`UV_PYTHON_INSTALL_DIR=${join(f.dataRoot, "runtime/harbor/python")}\n`);
     for (const line of ["UV_NO_CONFIG=1", "UV_NO_CACHE=1", "UV_PYTHON_DOWNLOADS=automatic"]) expect(env).toContain(`${line}\n`);
@@ -176,7 +177,8 @@ describe("安装 Harbor", () => {
     await f.providers.installHarbor({ proxyUrl: ` ${PROXY} ` });
     await f.finishInstall();
     const env = await f.read("uv-env");
-    for (const name of ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"]) expect(env).toContain(`${name}=${PROXY}\n`);
+    // Windows environment names are case-insensitive and Node passes only one spelling.
+    for (const name of process.platform === "win32" ? ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"] : ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"]) expect(env).toContain(`${name}=${PROXY}\n`);
     const inherited = await fixture({ env: { https_proxy: "http://outer.example:1" } });
     await inherited.providers.installHarbor({ proxyUrl: "  " });
     await inherited.finishInstall();

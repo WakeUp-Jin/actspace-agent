@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, LoaderCircle, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 
@@ -34,8 +34,9 @@ export type RightPanelTabStripItem = {
 };
 
 // 右侧预留两个 chrome 控件（+ 新建对象 / 折叠面板）的宽度，tab 永远不会滑到按钮下方造成重叠。
+// 覆盖层右对齐，左边只让出与窗口导航重叠的宽度。
 const RIGHT_TABS_CLASS =
-  "relative z-[calc(var(--act-z-chrome)+1)] flex min-h-[var(--window-chrome-strip-height)] shrink-0 items-center border-b border-line py-0 pl-2.5 pr-[calc(2*var(--window-chrome-control-size)+28px)] [pointer-events:none] max-[600px]:pl-[var(--window-chrome-collapsed-left-width)]";
+  "relative z-[calc(var(--act-z-chrome)+1)] flex min-h-[var(--window-chrome-strip-height)] shrink-0 items-center border-b border-line py-0 pl-2.5 pr-[calc(2*var(--window-chrome-control-size)+28px)] [pointer-events:none] max-[880px]:pl-[max(10px,calc(var(--window-chrome-collapsed-left-width)+var(--compact-right-panel-width)-100vw))]";
 // 横向滚动条隐藏（scrollbar-none 见 electron.css）；溢出靠下拉而非可见滚动条。
 const RIGHT_TAB_SCROLL_CLASS =
   "scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [pointer-events:auto]";
@@ -78,33 +79,30 @@ export function RightPanelTabStrip({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef<HTMLSpanElement>(null);
+  const tabOrder = items.map((item) => item.id).join("\0");
   const [overflow, setOverflow] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // 检测横向溢出：scrollWidth > clientWidth 时显示溢出下拉按钮。
-  useEffect(() => {
+  // 新侧聊标题和角标会异步改变宽度，溢出按钮出现时还会再挤窄一次。
+  // 同时观察可视区和标签宽度，把关闭按钮也滚入可见区。
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const measure = () => setOverflow(el.scrollWidth - el.clientWidth > 1);
+    const measure = () => {
+      const available = el.clientWidth + (anchorRef.current?.offsetWidth ?? 0);
+      const next = el.scrollWidth - available > 1;
+      setOverflow(next);
+      if (!next) setMenuOpen(false);
+      activeRef.current?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    for (const child of Array.from(el.children)) observer.observe(child);
     return () => observer.disconnect();
-  }, [items.length]);
-
-  // 激活的 tab 自动滚入可见区（切换/新增 tab 后）。
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !activeId) return;
-    for (const child of Array.from(el.children)) {
-      const node = child as HTMLElement;
-      if (node.dataset.tabId === activeId && typeof node.scrollIntoView === "function") {
-        node.scrollIntoView({ inline: "nearest", block: "nearest" });
-        break;
-      }
-    }
-  }, [activeId, items.length]);
+  }, [activeId, tabOrder]);
 
   // 溢出下拉的外点 / Esc 关闭。
   useEffect(() => {
@@ -138,6 +136,7 @@ export function RightPanelTabStrip({
           return (
             <span
               key={tab.id}
+              ref={isActive ? activeRef : undefined}
               data-tab-id={tab.id}
               className={`${RIGHT_TAB_GROUP_BASE} ${isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS}`}
             >

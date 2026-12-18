@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,17 @@ import (
 	commandregistry "agent-browser-bridge/apps/cli/internal/commands"
 	"agent-browser-bridge/packages/protocol"
 )
+
+func TestBridgeRequestIDsDoNotCollideWithinAClockTick(t *testing.T) {
+	ids := make(map[string]bool)
+	for range 2000 {
+		id := randomRequestSuffix()
+		if id == "" || ids[id] {
+			t.Fatalf("duplicate bridge request id %q", id)
+		}
+		ids[id] = true
+	}
+}
 
 func TestHandleClientRequestsKeepsConnectionOpen(t *testing.T) {
 	client, server := net.Pipe()
@@ -491,8 +503,26 @@ func TestAssessNativeHostManifestReportsExtensionOriginMismatch(t *testing.T) {
 	}
 }
 
-func TestEnsureDevHostWrapperUsesBuiltBinary(t *testing.T) {
+func TestDevHostUsesBuiltBinary(t *testing.T) {
 	t.Setenv("ABB_SUPPORT_DIR", t.TempDir())
+
+	if runtime.GOOS == "windows" {
+		// Windows installs the running executable directly, without a shell wrapper.
+		path := filepath.Join(t.TempDir(), "host.json")
+		var stdout, stderr bytes.Buffer
+		if run([]string{"install-native-host", "--manifest-path", path}, &stdout, &stderr) != 0 {
+			t.Fatal(stderr.String())
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := readNativeHostManifest(path)
+		if err != nil || manifest.Path != exe {
+			t.Fatalf("expected current executable %q, got %+v, %v", exe, manifest, err)
+		}
+		return
+	}
 
 	wrapperPath, err := ensureDevHostWrapper()
 	if err != nil {
@@ -565,7 +595,7 @@ func TestReplaceBuiltBinaryAtomicallySwapsCompletedBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm()&0100 == 0 {
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0100 == 0 {
 		t.Fatalf("replacement is not executable: %v", info.Mode())
 	}
 	temps, err := filepath.Glob(filepath.Join(dir, ".abb-native-host-bin.tmp-*"))
@@ -574,6 +604,36 @@ func TestReplaceBuiltBinaryAtomicallySwapsCompletedBinary(t *testing.T) {
 	}
 	if len(temps) != 0 {
 		t.Fatalf("temporary binaries were not cleaned up: %v", temps)
+	}
+}
+
+func TestReplaceBuiltBinaryWaitsForWindowsProbeHandle(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows file sharing semantics")
+	}
+	destination := filepath.Join(t.TempDir(), "host.exe")
+	err := replaceBuiltBinaryAtomically(destination, func(path string) error {
+		if err := os.WriteFile(path, []byte("probed"), 0600); err != nil {
+			return err
+		}
+		handle, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		released := make(chan error, 1)
+		time.AfterFunc(70*time.Millisecond, func() { released <- handle.Close() })
+		t.Cleanup(func() {
+			if err := <-released; err != nil {
+				t.Error(err)
+			}
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("transient probe handle prevented replacement: %v", err)
+	}
+	if data, err := os.ReadFile(destination); err != nil || string(data) != "probed" {
+		t.Fatalf("replacement = %q, %v", data, err)
 	}
 }
 
@@ -597,8 +657,20 @@ func TestTabsWithoutSocketReturnsUnavailableInsteadOfStub(t *testing.T) {
 
 func TestDefaultSocketPathUsesStableSupportDir(t *testing.T) {
 	t.Setenv("ABB_SOCKET", "")
+	t.Setenv("ABB_SUPPORT_DIR", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 
 	socketPath := defaultSocketPath()
+	if runtime.GOOS == "windows" {
+		if socketPath != `\\.\pipe\actspace-abb-agent-browser-bridge.sock` ||
+			defaultSupportDir() != filepath.Join(os.Getenv("LOCALAPPDATA"), "AgentBrowserBridge") {
+			t.Fatalf("unexpected Windows endpoints: %s %s", socketPath, defaultSupportDir())
+		}
+		return
+	}
 
 	if filepath.Base(socketPath) != "agent-browser-bridge.sock" {
 		t.Fatalf("unexpected socket filename: %s", socketPath)

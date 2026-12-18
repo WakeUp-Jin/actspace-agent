@@ -3,7 +3,7 @@ import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionStore } from "@actspace/session-persistence";
-import { INBOX_WAKE_SOURCES, isInboxSource } from "@actspace/shared/runtime-v2";
+import { shouldWakeForInbox } from "@actspace/shared/runtime-v2";
 import { fields } from "./restart.js";
 import { QUEUE_EVENT, RUN_EVENT, TASK_EVENT } from "./task-events.js";
 
@@ -98,7 +98,7 @@ function activity(id: string, seed: readonly SessionEventEnvelopeV1[]) {
       state.seq = event.seq;
       if (event.type === "agent/inbox/spliced") {
         const key = "letter:" + d.messageId;
-        if (d.operation === "enqueue" && isInboxSource(d.source) && INBOX_WAKE_SOURCES.includes(d.source)) { pending.add(key); return true; }
+        if (d.operation === "enqueue" && shouldWakeForInbox(d.source, fields(d.notice))) { pending.add(key); return true; }
         if (d.operation !== "enqueue") pending.delete(key);
       }
       if (event.type === "background/task" || event.type === "permission/asked" || event.type === "permission/decided") {

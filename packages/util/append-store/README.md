@@ -5,7 +5,7 @@
 ## 行格式与保证
 
 - 每行 `{seq, record, checksum}`：`seq` 从 1 连续递增，`checksum` 是 `{seq, record}` 的 sha256。
-- `append` 写入一行后对文件和目录都 fsync，返回后才算确认。
+- `append` 写入一行后对文件执行 fsync，并在 macOS 和 Linux 上同步目录（Windows 不支持目录 fsync），返回后才算确认。
 - 打开时逐行校验顺序号和校验和，校验失败直接拒绝并保持失败状态；末尾不完整的半行先存进 `recovery/partial-<uuid>.jsonl` 当证据，再截掉。
 - 可选 `migrate`：旧行转换成新行后，用临时文件加 rename 原子重写整份日志。
 - 内存里的当前状态不在这个库里：调用方在 `open(onRecord)` 和 `append(record, onAppended)` 的回调里自己折叠。`validate(record, seq)` 在重放和追加前调用，抛错就拒绝这一行。

@@ -1,8 +1,9 @@
 import { officialSkillsRoot, OFFICIAL_SKILLS_VERSION } from "@actspace/official-skills";
-import { cp, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, stat } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { basename, dirname, join, resolve } from "node:path";
 import { homePath, isLexicallyInside, type SkillInstallResult, type SkillListResult, type SkillUninstallResult } from "@actspace/shared";
+import { readSkillHeader, visitSkillFiles } from "./skill-file.js";
 
 type SkillCandidate = {
   readonly id: string;
@@ -41,24 +42,33 @@ export async function listFixedRendererSkills(input: {
   const warnings: string[] = [];
   for (const root of roots) {
     const candidates = await scanSkills(root.path, root.source, root.scope, warnings);
-    for (const candidate of candidates) {
+    const group = candidates.map(candidate => {
       const shadowed = seen.has(candidate.id);
       seen.add(candidate.id);
-      items.push({
+      return {
         ...candidate,
         status: "available",
         removable: isInside(managedRoot, candidate.directory),
         enabledForAgent: !disabled.has(candidate.id) && !disabled.has(candidate.name),
         shadowed,
-      });
-    }
+      } as const;
+    });
+    items.push(...group.sort((left, right) => left.name.localeCompare(right.name)));
   }
   return { items, warnings };
 }
 
 export async function installFixedRendererSkill(dataRoot: string, sourceDir: string): Promise<SkillInstallResult> {
-  const skill = await readSkill(join(sourceDir, "SKILL.md"), "selected", "user");
-  if (skill === null) return { ok: false, error: "所选目录里没有有效的 SKILL.md。" };
+  let skill;
+  try {
+    skill = await readSkill(join(sourceDir, "SKILL.md"), "selected", "user");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "EISDIR") {
+      return { ok: false, error: "无法读取 SKILL.md。请检查文件权限。" };
+    }
+  }
+  if (!skill) return { ok: false, error: "所选目录里没有有效的 SKILL.md。请选择包含该文件的目录。" };
   const root = resolve(homePath(dataRoot, "skills"));
   const target = resolve(root, basename(sourceDir));
   if (!isInside(root, target)) return { ok: false, error: "Skill 安装路径无效。" };
@@ -67,6 +77,10 @@ export async function installFixedRendererSkill(dataRoot: string, sourceDir: str
     await cp(sourceDir, target, { recursive: true, errorOnExist: true, force: false });
     return { ok: true, name: skill.name };
   } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST" || code === "ERR_FS_CP_EEXIST") {
+      return { ok: false, error: "安装位置已有同名目录。请为所选目录改名后重试。" };
+    }
     return { ok: false, error: error instanceof Error ? error.message : "Skill 安装失败。" };
   }
 }
@@ -85,47 +99,22 @@ export async function uninstallFixedRendererSkill(dataRoot: string, directory: s
 
 async function scanSkills(root: string, source: string, scope: "project" | "user" | "official", warnings: string[]): Promise<SkillCandidate[]> {
   const items: SkillCandidate[] = [];
-  await walk(root, 0, async (path) => {
+  await visitSkillFiles(root, async (path) => {
     const skill = await readSkill(path, source, scope).catch((error: unknown) => {
       warnings.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     });
     if (skill !== null) items.push(skill);
-  });
-  return items.sort((left, right) => left.name.localeCompare(right.name));
-}
-
-async function walk(root: string, depth: number, visit: (path: string) => Promise<void>): Promise<void> {
-  if (depth > 6) return;
-  let entries;
-  try {
-    entries = await readdir(root, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-    const path = join(root, entry.name);
-    if (entry.isDirectory()) await walk(path, depth + 1, visit);
-    else if (entry.isFile() && entry.name === "SKILL.md") await visit(path);
-  }
+  }, { skipUnreadable: true });
+  return items;
 }
 
 async function readSkill(path: string, source: string, scope: "project" | "user" | "official"): Promise<SkillCandidate | null> {
   const text = await readFile(path, "utf8");
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
-  if (match === null) return null;
-  const fields = new Map<string, string>();
-  for (const line of match[1].split(/\r?\n/)) {
-    const separator = line.indexOf(":");
-    if (separator <= 0) continue;
-    fields.set(line.slice(0, separator).trim(), line.slice(separator + 1).trim().replace(/^['"]|['"]$/g, ""));
-  }
-  const directory = dirname(path);
-  const id = fields.get("id") ?? fields.get("name") ?? basename(directory);
-  const name = fields.get("name") ?? id;
-  const description = fields.get("description") ?? "";
-  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || !description || description.length > 1024 || !(await stat(path)).isFile()) return null;
-  return { id, name, description, source, location: path, directory, scope };
+  const header = readSkillHeader(text, path);
+  if (!header || !(await stat(path)).isFile()) return null;
+  const { id, name, description } = header;
+  return { id, name, description, source, location: path, directory: dirname(path), scope };
 }
 
 /** 严格在 `root` 下面：`root` 本身不算，卸载时不能把整个用户 Skill 目录删掉。 */

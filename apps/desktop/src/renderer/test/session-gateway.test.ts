@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { useComposerSend } from "../components/composer/use-composer-send";
+import { setupBridge } from "./helpers/bridge";
 import type { ComposerSendOptions } from "../components/Composer";
 import type { PendingSubmissionRecord } from "../session/pending-submission";
 import { createSessionGateway, type SendTarget, type SessionGatewayDeps } from "../session/session-gateway";
@@ -76,6 +79,14 @@ describe("ensureSession", () => {
 });
 
 describe("submit", () => {
+  it("configures skills without a hidden Host model for an engine session", async () => {
+    const { value } = deps();
+    const engine: ComposerSendOptions = { mode: "agent", selectedSkills: ["office-docx"] };
+    await createSessionGateway(value).submit("s", "hi", engine, "stale-remote-model");
+    expect(value.configure).toHaveBeenCalledWith("s", { selectedSkillIds: ["office-docx"] });
+    expect(value.submit).toHaveBeenCalledTimes(1);
+  });
+
   it("records the submission first, configures, submits and clears the record", async () => {
     const order: string[] = [];
     const { value, store } = deps();
@@ -123,6 +134,41 @@ describe("submit", () => {
     const draft = value.restoreDraft.mock.calls[0][1];
     expect(draft).toMatchObject({ id: 42, sessionId: "s", text: "hi", attachmentIssue });
     expect(draft).not.toHaveProperty("status");
+  });
+
+  it.each(["configure", "rejected", "unknown"] as const)("restores a failed first message only in the new session (%s)", async failure => {
+    setupBridge();
+    const { value } = deps();
+    if (failure === "configure") value.configure.mockResolvedValue(false);
+    else value.submit.mockResolvedValue({ status: "submission-failed", acknowledgement: failure, message: "failed" });
+    const gateway = createSessionGateway(value);
+    const writeDraft = vi.fn();
+    const restoreDraft = vi.fn();
+    const { result, unmount } = renderHook(() => useComposerSend({
+      draftKey: "__draft__", writeDraft, restoreDraft, text: "first message", attachments: [],
+      ready: true, remote: false, clearDraft: vi.fn(),
+      onSend: async (text, input) => { await gateway.submit("created", text, input, "m"); },
+    }));
+    await act(async () => { result.current.send(options); });
+    unmount();
+    expect(value.restoreDraft).toHaveBeenCalledWith("created", expect.objectContaining({ text: "first message" }));
+    expect(writeDraft).not.toHaveBeenCalled();
+    expect(restoreDraft).not.toHaveBeenCalled();
+  });
+
+  it("keeps the new-chat draft if creating a session fails before submission", async () => {
+    setupBridge();
+    const writeDraft = vi.fn();
+    const restoreDraft = vi.fn();
+    const { result, unmount } = renderHook(() => useComposerSend({
+      draftKey: "__draft__", writeDraft, restoreDraft, text: "first message", attachments: [],
+      ready: true, remote: false, clearDraft: vi.fn(),
+      onSend: async () => { throw new Error("creation failed"); },
+    }));
+    await act(async () => { result.current.send(options); });
+    unmount();
+    expect(writeDraft).toHaveBeenCalledWith("__draft__", "first message");
+    expect(restoreDraft).toHaveBeenCalledWith("first message", []);
   });
 
   it("does not submit when configure fails", async () => {

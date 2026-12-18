@@ -1,14 +1,21 @@
-import { accessSync, constants, readFileSync } from "node:fs";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /** Resolve once while granting filesystem access; never read manifests on each search. */
 export function resolveNodeHostRipgrepPath(env: NodeJS.ProcessEnv = process.env, entry = process.argv[1], platform = process.platform, arch = process.arch): string | undefined {
   return env.ACTSPACE_RG_PATH || platformRipgrepPath(entry, platform, arch);
 }
 
-/** Resolve optional platform packages from the installed CLI, including a replaced npm scope. */
+/** Resolve the Windows desktop service or Linux optional packages from the installed CLI. */
 export function platformRipgrepPath(entry = process.argv[1], platform = process.platform, arch = process.arch): string | undefined {
+  if (platform === "win32" && arch === "x64" && entry && basename(entry) === "cli.js") {
+    const dist = dirname(resolve(entry));
+    const service = dirname(dist);
+    if (basename(dist) !== "dist" || basename(service) !== "service") return undefined;
+    const binary = join(service, "bin", "rg.exe");
+    return statSync(binary, { throwIfNoEntry: false })?.isFile() ? binary : undefined;
+  }
   if (platform !== "linux" || !["x64", "arm64"].includes(arch) || !entry) return undefined;
   let directory = dirname(resolve(entry));
   for (;;) {

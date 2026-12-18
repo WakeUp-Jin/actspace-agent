@@ -2,14 +2,13 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeStreamEvent, SessionListItem, SessionRecord } from "@actspace/shared";
-import type { RuntimeLiveEvent } from "@actspace/shared/runtime-v2";
 import { App } from "../App";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { setupBridge } from "./helpers/bridge";
 import { recordProjectionFixture } from "./projection-fixture";
 
 /**
- * 流式输出时的渲染隔离（卡顿修复 R1）：当前会话每帧都有 live 文本和 journal chunk，后台会话也在出事件，
+ * 流式输出时的渲染隔离（卡顿修复 R1）：当前会话每帧都有 live 文本，后台会话也在出事件，
  * 但左栏、右栏、输入框这三块外壳不应随帧重渲染，只有消息区跟着更新。
  *
  * 渲染次数用「外壳每次渲染都会重新渲染的直接子组件」计数：子组件本身不做 memo，
@@ -53,16 +52,6 @@ function record(id: string, title: string): SessionRecord {
   } as unknown as SessionRecord;
 }
 
-function chunkEvent(sessionId: string, seq: number, content: string): RuntimeLiveEvent {
-  return {
-    kind: "journal-update", schemaVersion: 1, runtimeInstanceId: "r1", liveSeq: seq + 1, sessionId, throughJournalSeq: seq,
-    update: {
-      sessionId, throughJournalSeq: seq, values: {},
-      event: { recordKind: "event", seq, type: "assistant/chunk", eventVersion: 1, criticality: "ignorable", time: NOW, source: { ownerPluginId: "@actspace/core" }, data: { agentRunId: "run-live", messageId: "a-live", kind: "assistant-delta", content }, surface: null, provenance: { sourceEventSeqs: [], contributorIds: [], runtimeSelectionSeq: null } },
-    },
-  } as unknown as RuntimeLiveEvent;
-}
-
 function frame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
@@ -70,22 +59,22 @@ function frame(): Promise<void> {
 function mount() {
   const items = [item("s-1", "First"), item("s-2", "Second")];
   const stream = new Set<(event: RuntimeStreamEvent) => void>();
-  const live = new Set<(payload: unknown) => void>();
+  const getPage = vi.fn(async ({ sessionId }: { sessionId: string }) => recordProjectionFixture(record(sessionId, items.find((entry) => entry.id === sessionId)!.title)));
   setupBridge({
     "app.getBootstrapState": async () => ({ appVersion: "test", dataRoot: "/tmp/test", sessionRoot: "/tmp/test", logRoot: "/tmp/test", tmpRoot: "/tmp/test", workspaceRoot: "/tmp/workspace" }),
     "workspaces.list": async () => ({ version: 1, items: [{ id: "default", kind: "folder", label: "workspace", path: "/tmp/workspace", order: 0, createdAt: NOW, updatedAt: NOW }] }),
     "sessions.list": async () => items,
     "sessions.listPage": async () => ({ items, groups: [{ workspaceRoot: "/tmp/workspace", pinned: false, hasMore: false }], indexing: false, failed: 0 }),
-    "sessions.getPage": async ({ sessionId }: { sessionId: string }) => recordProjectionFixture(record(sessionId, items.find((entry) => entry.id === sessionId)!.title)),
+    "sessions.getPage": getPage,
+    "sessions.getProjectionSnapshot": getPage,
     "approvals.listPending": async () => [],
     "tasks.command": async ({ sessionId }: { sessionId: string }) => ({ snapshot: { sessionId, revision: 1, paused: false, tasks: [], queue: [], runs: [] } }),
     "events.agentStream": (callback: (event: RuntimeStreamEvent) => void) => { stream.add(callback); return () => { stream.delete(callback); }; },
-    "events.sessionLive": (callback: (payload: unknown) => void) => { live.add(callback); return () => { live.delete(callback); }; },
     "review.getSnapshot": async () => ({ ok: false, code: "not_available", message: "No changes" }),
   } as never);
   return {
+    getPage,
     stream: (event: RuntimeStreamEvent) => { for (const listener of stream) listener(event); },
-    live: (event: RuntimeLiveEvent) => { for (const listener of live) listener({ event }); },
   };
 }
 
@@ -107,21 +96,21 @@ async function measure(openRightPanel: boolean, foreground = true) {
   await act(async () => { await frame(); });
 
   const before = { ...renders };
+  bridge.getPage.mockClear();
+  // 与 Host 一致：前后台正文增量只走 agentStream。旧日志里的 assistant/chunk 不会逐帧推送。
   for (let index = 0; index < FRAMES; index++) {
     await act(async () => {
       if (foreground) {
         bridge.stream({ type: "assistant_text_delta", sessionId: "s-1", agentRunId: "run-live", delta: `w${index} ` } as RuntimeStreamEvent);
-        bridge.live(chunkEvent("s-1", 10 + index, `w${index} `));
       }
-      // 后台会话同时在出流式增量和 journal 事件。
       bridge.stream({ type: "assistant_text_delta", sessionId: "s-2", agentRunId: "run-bg", delta: `bg${index} ` } as RuntimeStreamEvent);
-      bridge.live(chunkEvent("s-2", 10 + index, `bg${index} `));
       await frame();
     });
   }
   await act(async () => { await frame(); });
   const delta = { sidebar: renders.sidebar - before.sidebar, rightPanel: renders.rightPanel - before.rightPanel, composer: renders.composer - before.composer, layout: renders.layout - before.layout };
   console.log(`[render-isolation] rightPanelOpen=${openRightPanel} renders per ${FRAMES} frames`, JSON.stringify(delta));
+  expect(bridge.getPage).not.toHaveBeenCalled();
   // 消息区跟着更新；只有后台会话在出流时当前会话的消息区不动。
   if (foreground) expect(document.body.textContent).toContain("w80");
   else expect(document.body.textContent).not.toContain("bg");

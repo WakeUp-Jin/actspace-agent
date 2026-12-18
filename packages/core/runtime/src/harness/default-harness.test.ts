@@ -103,13 +103,16 @@ async function startDefaultLoop() {
   return { directory, sessions, runtime, agentRegistry, controls, sandboxStatus, deepSearchFetch, documentFetch, entered, dispose };
 }
 
+// These cases publish the full set of artifacts on disk alongside other CI workers.
+const artifactTimeout = 60_000;
+
 describe("default Harness", () => {
   let loop: Awaited<ReturnType<typeof startDefaultLoop>>;
   // 首次发布并挂载内核和工具插件单独计时。用例内还会真正执行两次原地更新。
   beforeAll(async () => {
     loop = await startDefaultLoop();
     return loop.dispose;
-  }, 20_000);
+  }, artifactTimeout);
 
   it("executes the default Loop from its fixed closure with Harness-owned policies", async ({ onTestFinished }) => {
     const { directory, sessions, runtime, agentRegistry, controls, sandboxStatus, deepSearchFetch, documentFetch, entered } = loop;
@@ -139,7 +142,9 @@ describe("default Harness", () => {
     expect(visible("chat")).toEqual(["generate_image", "web"]);
     // The Space tools are registered with the base Harness; each model request drops them for a Session that is not in a Space (tool-space lifecycle test).
     expect(visible("plan")).toEqual(["add_member", "agent", "agent_fork", "assign_task", "board_read", "board_update", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "message_agents", "propose_subscription", "read_file", "reply_external", "send_file", "send_message", "session_history", "suggest_keep", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
-    expect(visible("agent")).toEqual(expect.arrayContaining(["bash", "edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"]));
+    // This fixture has no process grant. Windows must expose neither a fallback Bash nor an unusable PowerShell.
+    expect(visible("agent").filter(name => name === "pwsh" || name === "bash")).toEqual(process.platform === "win32" ? [] : ["bash"]);
+    expect(visible("agent")).toEqual(expect.arrayContaining(["edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"]));
     expect(visible("agent")).not.toContain("web");
     expect(visible("chat")).not.toContain("deep_search");
     controls.deepSearchAvailable = true;
@@ -270,14 +275,14 @@ describe("default Harness", () => {
       expect(child).toMatchObject({ ok: true, text: expect.stringContaining("alternative child") });
       expect(oldParent.revision).toBe(2);
     } finally { await oldParent.release(); }
-  }, 20_000);
+  }, artifactTimeout);
 });
 
 it("derives the main Agent form from the catalog entries that declare tools", () => {
   const members = new Map(MAIN_AGENT_FORM.members.map(member => [member.id, member]));
   expect([...members.keys()]).toEqual([
     "actspace.filesystem-read", "actspace.filesystem-search", "actspace.filesystem-write", "actspace.web-tools", "actspace.deep-search", "actspace.tool-remote-hand", "actspace.image-generation",
-    "actspace.shell-tools", "actspace.image-inspection", "actspace.document", "actspace.todo", "actspace.browser-tools", "actspace.background-tasks",
+    "actspace.shell-tools", "actspace.pwsh-tools", "actspace.image-inspection", "actspace.document", "actspace.todo", "actspace.browser-tools", "actspace.background-tasks",
     "actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code", "actspace.stats-query", "actspace.plugin-manager",
     // The Space tools are registered in the base Harness; each request filters them out for a Session that is not in a Space (tool-space test).
     "actspace.space-tools",
@@ -308,11 +313,13 @@ it("resolves every module in the Host's shared list to an existing file", async 
   for (const module of modules) expect(module.url.startsWith("file:"), module.specifier).toBe(true);
 });
 
-it("registers the sandbox manager and both backends as replaceable Harness entries", () => {
+it("registers the sandbox manager and all platform backends as replaceable Harness entries", () => {
   const rows = new Map(DEFAULT_HARNESS_ENTRIES.map(row => [row[0], row]));
   expect(rows.get("sandbox")).toEqual(["sandbox", ["sandbox"], ["actspace.host.sandbox"]]);
   expect(rows.get("sandbox-nono")).toEqual(["sandbox-nono", [], ["sandbox", "actspace.host.sandbox"]]);
   expect(rows.get("sandbox-seatbelt")).toEqual(["sandbox-seatbelt", [], ["sandbox", "actspace.host.sandbox"]]);
+  expect(rows.get("sandbox-windows")).toEqual(["sandbox-windows", [], ["sandbox", "actspace.host.sandbox"]]);
+  expect(rows.get("sandbox-appcontainer")).toEqual(["sandbox-appcontainer", [], ["sandbox", "actspace.host.sandbox"]]);
 });
 
 it("publishes every tool plugin as its own artifact so a patch replaces one plugin without touching the kernel", async () => {
@@ -321,7 +328,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
   try {
     const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"] });
     const toolPlugins = harnessToolPluginEntries();
-    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "space-remote"]);
+    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "pwsh-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "space-remote"]);
     expect(request.artifacts.size).toBe(toolPlugins.length + 1);
     expect(request.composition.manifests.map(manifest => manifest.pluginId)).toEqual([DEFAULT_HARNESS_KERNEL_ID, ...toolPlugins.map(entry => entry.manifest.pluginId)]);
     // The kernel keeps the loop, context and tools runtime; it no longer carries any tool plugin.
@@ -337,6 +344,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
     expect(request.composition.entries.map(entry => entry.entryId)).toEqual(DEFAULT_HARNESS_ENTRIES.map(([id]) => id));
     expect(request.composition.entries.every(entry => typeof entry.artifactId === "string" && entry.provenance.startsWith("builtin:"))).toBe(true);
     const entry = (id: string) => request.composition.entries.find(row => row.entryId === id)!;
+    expect(entry("sandbox-appcontainer")).toMatchObject({ pluginId: DEFAULT_HARNESS_KERNEL_ID, artifactId: request.artifacts.get(pluginId(DEFAULT_HARNESS_KERNEL_ID))!.artifactId });
     expect(entry("agent-factory")).toMatchObject({ pluginId: DEFAULT_HARNESS_KERNEL_ID, artifactId: request.artifacts.get(pluginId(DEFAULT_HARNESS_KERNEL_ID))!.artifactId });
     expect(entry("filesystem-read")).toMatchObject({ pluginId: "actspace.filesystem-read", pluginVersion: "2.0.0", artifactId: request.artifacts.get(pluginId("actspace.filesystem-read"))!.artifactId });
 
@@ -354,7 +362,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
     expect(checkHarnessCompatibility(patched, [...request.artifacts.values(), alternative], host)).toEqual([]);
     expect(patched.digest).not.toBe(request.composition.digest);
   } finally { await rm(artifactRoot, { recursive: true, force: true }); }
-});
+}, artifactTimeout);
 
 it("keeps kernel service implementations out of the tool plugin artifacts", async () => {
   // 每个工具插件单独打包。插件按服务定义取内核的服务，定义所在的包如果让打包器保留了整个模块，
@@ -410,4 +418,4 @@ it("puts the Host's plugin settings over each manifest's config defaults", async
     expect(config("subagent-claude-code")).toEqual({});
     expect(config("shell-tools")).toEqual({});
   } finally { await rm(artifactRoot, { recursive: true, force: true }); }
-});
+}, artifactTimeout);

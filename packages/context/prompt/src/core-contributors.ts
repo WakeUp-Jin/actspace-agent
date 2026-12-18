@@ -15,7 +15,7 @@ export type CoreContributorOptions = {
   readonly profile?: "agent" | "chat";
   /** Agent mode exposes `present`; its output-choice guidance is omitted elsewhere. */
   readonly deliverables?: boolean;
-  /** Script execution through Bash; absent when the Harness has no Bash tool. */
+  /** Script execution follows the tools available on the execution Host. */
   readonly scripting?: ScriptingFacts;
 };
 
@@ -25,6 +25,7 @@ export type CoreContributorOptions = {
  * is the fallback). `extensionInstalled` is read on every assembly so a download that finishes mid-Session shows up.
  */
 export type ScriptingFacts = {
+  readonly powerShell?: boolean;
   readonly scratchDirectory: (sessionId: string) => string;
   readonly python?: {
     readonly version: string;
@@ -46,7 +47,10 @@ export function createCoreContributors(options: CoreContributorOptions): readonl
   if (!chat && options.deliverables) contributors.push(contributor(options.scopeId, "core/output-choice", "core", 20, "prompt-section", coreOutputChoice()));
   const scripting = options.scripting;
   if (!chat && scripting) {
-    contributors.push(contributor(options.scopeId, "core/scripting", "core", 30, "prompt-section", coreScripting(scripting.python !== undefined), { id: scripting.python ? "system/core/scripting-bundled" : "system/core/scripting", variables: { interpreter: scripting.python ? "actspace-python" : "python3" } }));
+    contributors.push(contributor(options.scopeId, "core/scripting", "core", 30, "prompt-section", coreScripting(scripting.python !== undefined, scripting.powerShell), {
+      id: "system/core/scripting" + (scripting.powerShell ? "-pwsh" : "") + (scripting.python ? "-bundled" : ""),
+      variables: { interpreter: scripting.python ? "actspace-python" : scripting.powerShell ? "python" : "python3" },
+    }));
     contributors.push(Object.freeze({
       id: "host/scripting-facts", ownerPluginId: "@actspace/core", scopeId: options.scopeId, kind: "model-fact", layer: "host", order: 15, criticality: "required",
       resolve: (input) => ({ value: scriptingFacts(scripting, input.sessionId), provenance: { contributorId: "host/scripting-facts", ownerPluginId: "@actspace/core", layer: "host", order: 15 } }),
@@ -136,7 +140,15 @@ function coreOutputChoice(): string {
  * Kept to about ten lines: the two ways to run a script, where temporary files go, how to handle large output, and
  * which interpreter to use. Package names live in the model fact, not here.
  */
-function coreScripting(bundledPython: boolean): string {
+function coreScripting(bundledPython: boolean, powerShell = false): string {
+  if (powerShell) {
+    return coreScripting(bundledPython)
+      .replace("Running scripts (Bash):", "Running scripts on Windows: use pwsh with PowerShell syntax. Use relative paths in the workspace. In AppContainer, network access, Git metadata and host-installed tools may be unavailable. Only successful runs copy back new or modified files."
+        + (bundledPython ? " In AppContainer, invoke actspace-python explicitly to use a read-only copy of the bundled core runtime. The optional data extension is unavailable there." : ""))
+      .replaceAll("$ACTSPACE_SCRATCH", "$env:ACTSPACE_SCRATCH")
+      .replaceAll("python3", "python")
+      .replace("Bash returns at most 8000 characters.", "Command output is limited.");
+  }
   const interpreter = bundledPython ? "actspace-python" : "python3";
   return [
     "Running scripts (Bash):",
@@ -187,7 +199,9 @@ export function registerCoreTexts(texts: import("@actspace/shared").ContextTexts
     ["core/identity", coreIdentity(), []], ["core/safety", coreSafety(), []], ["core/output-choice", coreOutputChoice(), []],
     ["chat/identity", chatIdentity(), []], ["chat/safety", chatSafety(), []],
     ["core/scripting", coreScripting(false).replaceAll("`python3", "`{{interpreter}}"), ["interpreter"]],
+    ["core/scripting-pwsh", coreScripting(false, true).replaceAll("`python", "`{{interpreter}}"), ["interpreter"]],
     ["core/scripting-bundled", coreScripting(true).replaceAll("`actspace-python", "`{{interpreter}}"), ["interpreter"]],
+    ["core/scripting-pwsh-bundled", coreScripting(true, true).replaceAll("`actspace-python", "`{{interpreter}}"), ["interpreter"]],
   ];
   const removals = values.map(([id, text, variables]) => texts.register({ id: `system/${id}`, text, variables, resident: true, owner: { kind: "builtin", pluginId: "actspace.context-system" } }));
   return () => { for (const remove of removals) remove(); };

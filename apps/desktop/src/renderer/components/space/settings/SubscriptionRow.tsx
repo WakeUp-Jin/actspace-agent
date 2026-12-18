@@ -2,7 +2,7 @@ import { memo } from "react";
 import type { SubscriptionView } from "@actspace/shared";
 import { Button } from "../../ui/Button";
 import { SettingRow, Toggle } from "../../settings/SettingsPrimitives";
-import { agoText } from "../roster/roster-format";
+import { SpaceTime } from "../SpaceTime";
 import { SourceIconTile } from "./SourcePicker";
 import { HEALTH_LABEL, HEALTH_TEXT_CLASS } from "./source-meta";
 
@@ -27,7 +27,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({ view, sourceName,
       )}
       description={(
         <>
-          <span>{sourceName} · {lastEventAt ? `上次收到 ${agoText(lastEventAt)}` : "还没收到过"}</span>
+          <span>{sourceName} · {lastEventAt ? <>上次收到 <SpaceTime at={lastEventAt} /></> : "还没收到过"}</span>
           {state === "error" && reason ? <span role="alert" className="mt-0.5 block text-on-danger">{reason}</span> : null}
         </>
       )}

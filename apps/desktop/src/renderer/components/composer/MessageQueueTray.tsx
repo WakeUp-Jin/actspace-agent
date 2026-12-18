@@ -51,8 +51,14 @@ function rowText(item: QueuedComposerMessage): string {
  * Composer 顶部的消息队列托盘：运行中发送的消息在这里排队，当前运行结束后依次发出；
  * 「↳ 引导」把一条送进正在运行的回合。已引导、还没被读到的消息排在最上面，可以撤回。
  */
-export function MessageQueueTray({ controls, inputEmpty }: { controls: MessageQueueControls; inputEmpty: boolean }) {
-  const { queue, running, steerBlockedReason } = controls;
+export function MessageQueueTray({ controls, inputEmpty, blockedReason }: {
+  controls: MessageQueueControls;
+  inputEmpty: boolean;
+  blockedReason?: string;
+}) {
+  const { queue, running } = controls;
+  const blocked = Boolean(blockedReason);
+  const steerBlockedReason = blockedReason ?? controls.steerBlockedReason;
   if (queue.items.length === 0 && queue.steering.length === 0) return null;
 
   const counts = [
@@ -60,7 +66,7 @@ export function MessageQueueTray({ controls, inputEmpty }: { controls: MessageQu
     queue.steering.length > 0 ? `${queue.steering.length} 条已引导` : null,
   ].filter(Boolean).join(" · ");
   // 原来的标题行去掉了，计数和发送时机放进第一行图标的提示里。
-  const hint = queue.paused || queue.items.length === 0 ? null : running ? "当前运行结束后依次发送" : "即将发送";
+  const hint = blockedReason ?? (queue.paused || queue.items.length === 0 ? null : running ? "当前运行结束后依次发送" : "即将发送");
   const summary = hint ? `${counts}，${hint}` : counts;
   const renderLead = (index: number, icon: ReactNode) => {
     if (index !== 0) return <span className={ROW_LEAD_CLASS} aria-hidden="true">{icon}</span>;
@@ -109,7 +115,7 @@ export function MessageQueueTray({ controls, inputEmpty }: { controls: MessageQu
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="xs" onClick={() => controls.onUnsteer(item.id)}>撤回</Button>
+                <Button variant="ghost" size="xs" disabled={blocked} onClick={() => controls.onUnsteer(item.id)}>撤回</Button>
               </TooltipTrigger>
               <TooltipContent>读到之前可以撤回，撤回后回到队列</TooltipContent>
             </Tooltip>
@@ -129,21 +135,21 @@ export function MessageQueueTray({ controls, inputEmpty }: { controls: MessageQu
               {meta ? <span className={META_CLASS}>{meta}</span> : null}
               <span className={ROW_ACTIONS_CLASS}>
                 {renderSteerButton(item)}
-                <IconButton label={`删除排队消息 ${index + 1}`} tooltip="删除" size="xs" onClick={() => controls.onRemove(item.id)}>
+                <IconButton label={`删除排队消息 ${index + 1}`} tooltip={blockedReason ?? "删除"} disabled={blocked} size="xs" onClick={() => controls.onRemove(item.id)}>
                   <Trash size={13} aria-hidden="true" />
                 </IconButton>
                 <Menu>
-                  <MenuTrigger asChild>
-                    <IconButton label={`更多操作：排队消息 ${index + 1}`} tooltip="更多" size="xs">
+                  <MenuTrigger asChild disabled={blocked}>
+                    <IconButton label={`更多操作：排队消息 ${index + 1}`} tooltip={blockedReason ?? "更多"} size="xs">
                       <Ellipsis size={14} aria-hidden="true" />
                     </IconButton>
                   </MenuTrigger>
                   <MenuContent align="end" className="w-40">
-                    <MenuItem disabled={!inputEmpty} onSelect={() => controls.onEdit(item.id)}>
+                    <MenuItem disabled={blocked || !inputEmpty} onSelect={() => controls.onEdit(item.id)}>
                       编辑
                       {inputEmpty ? null : <small className="ml-auto text-act-xxs text-text-faint">先清空输入框</small>}
                     </MenuItem>
-                    <MenuItem disabled={index === 0} onSelect={() => controls.onMoveUp(item.id)}>上移</MenuItem>
+                    <MenuItem disabled={blocked || index === 0} onSelect={() => controls.onMoveUp(item.id)}>上移</MenuItem>
                   </MenuContent>
                 </Menu>
               </span>
@@ -154,7 +160,7 @@ export function MessageQueueTray({ controls, inputEmpty }: { controls: MessageQu
       {queue.paused ? (
         <div className={PAUSED_ROW_CLASS}>
           <span className="min-w-0 flex-1 truncate" role="status">已暂停</span>
-          <Button variant="ghost" size="xs" onClick={controls.onResume}>继续发送</Button>
+          <Button variant="ghost" size="xs" disabled={blocked} onClick={controls.onResume}>继续发送</Button>
         </div>
       ) : null}
     </section>

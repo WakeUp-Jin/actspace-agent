@@ -2,7 +2,7 @@ import { prepare } from "./usage-sql.js";
 import type { ProjectionDatabase } from "./usage-sql.js";
 import { projectSessionUsageActivities } from "./usage-activities.js";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
-import type { UsageActivityRow } from "@actspace/shared";
+import { requestModelIdentity, type UsageActivityRow } from "@actspace/shared";
 
 /** `inheritedThroughSeq`: events at or below it were copied from a fork / side-chat parent and are not counted here (see `inheritedThroughSeq` in shared). */
 export type UsageJournalSource = { querySource?: import("@actspace/session-storage").SessionQuerySource; sessionId: string; title: string | null; throughJournalSeq: number; workspaceRoot: string | null; inheritedThroughSeq?: number };
@@ -137,7 +137,15 @@ export function compactUsageEvent(event: SessionEventEnvelopeV1): SessionEventEn
   for (const field of selected) if (data[field] !== undefined) result[field] = data[field];
   if (event.type === "request/context") {
     const prepared = record(record(data.snapshot).prepared);
-    result.snapshot = { prepared: { ...(typeof prepared.route === "string" ? { route: prepared.route } : {}), ...(typeof prepared.model === "string" ? { model: prepared.model } : {}) } };
+    const modelIdentity = requestModelIdentity(prepared.modelIdentity);
+    result.snapshot = { prepared: {
+      ...(typeof prepared.route === "string" ? { route: prepared.route } : {}),
+      ...(typeof prepared.model === "string" ? { model: prepared.model } : {}),
+      ...(modelIdentity ? { modelIdentity } : {}),
+    } };
+  } else if (event.type === "llm/auxiliary-start") {
+    const identity = requestModelIdentity(data.modelIdentity);
+    if (identity) result.modelIdentity = identity;
   }
   return { ...event, surface: null, data: result as SessionEventEnvelopeV1["data"] };
 }

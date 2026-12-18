@@ -72,7 +72,7 @@ describe("session transcript plugin", () => {
       const target = join(dataRoot, "run", "sessions.jsonl");
       await service.writeInventory(target, []);
       expect(await readFile(target, "utf8")).toBe("");
-      expect((await stat(target)).mode & 0o777).toBe(0o600);
+      if (process.platform !== "win32") expect((await stat(target)).mode & 0o777).toBe(0o600);
     } finally { await root.dispose(); }
   });
 
@@ -98,7 +98,7 @@ describe("session transcript plugin", () => {
       const written: unknown[] = [];
       const write = (value: unknown) => { written.push(value); };
       await sources("s-main")[0].get({ request: { sessionId: "s-main" }, status: { plugins: { "actspace.loop": { mode: "agent" } } } } as never, write as never);
-      expect(JSON.stringify(written)).toContain(join(dataRoot, "sessions"));
+      expect(JSON.stringify(written)).toContain(JSON.stringify(join(dataRoot, "sessions")).slice(1, -1));
       written.length = 0;
       await sources("s-main")[0].get({ request: { sessionId: "s-main" }, status: { plugins: { "actspace.loop": { mode: "chat" } } } } as never, write as never);
       expect(written).toEqual([]);
@@ -200,7 +200,7 @@ describe("session transcript plugin", () => {
       const text = await readFile(path, "utf8");
       expect(text).toContain("- Description: review auth module\n- Preset: general\n- Model: gpt-5.5");
       expect(text).toContain("- [#2] bash: pnpm test\n  → running");
-      expect((await stat(path)).mode & 0o777).toBe(0o600);
+      if (process.platform !== "win32") expect((await stat(path)).mode & 0o777).toBe(0o600);
       childEvents.push(event(3, "tool/result", { callId: "c1", name: "bash", status: "completed", modelOutput: [{ type: "text", text: "12 passed" }], detail: [] }));
       await service.refresh("child-2");
       expect(await readFile(path, "utf8")).toContain("- [#2] bash: pnpm test\n  → completed: 12 passed");
@@ -235,6 +235,9 @@ describe("transcript read paths", () => {
     const dataRoot = "/data/actspace";
     const log = "/data/actspace/sessions/abc-123/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log";
     expect(isBashLogReadPath(dataRoot, log)).toBe(true);
+    expect(isBashLogReadPath(dataRoot, log.replaceAll("bash", "pwsh"))).toBe(true);
+    expect(isBashLogReadPath(dataRoot, log.replace("bash-log", "pwsh-log"))).toBe(false);
+    expect(isBashLogReadPath(dataRoot, log.replace("bash_", "pwsh_"))).toBe(false);
     expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/bash-log")).toBe(false);
     expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/bash-log/notes.log")).toBe(false);
     expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/bash-log/bash_1.log")).toBe(false);

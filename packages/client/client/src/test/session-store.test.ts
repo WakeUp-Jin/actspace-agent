@@ -31,6 +31,39 @@ function page(sessionId: string, revision: number, fromSeq: number, pageThrough:
 }
 
 describe("ClientSessionStore", () => {
+  it.each([8, 30, 45])("replaces a missed rewind even if the new Journal has reached seq %i", revision => {
+    const store = new ClientSessionStore();
+    const initial = page("s", 30, 0, 30);
+    store.applyEnvelope({ ...initial, deferredToolCalls: ["old-tool"] });
+    const update = page("s", revision, revision - 2, revision);
+    const rewritten = { ...update, snapshot: { ...update.snapshot, historyGeneration: 1 } };
+    expect(store.applyEnvelope(rewritten)).toBe(true);
+    expect(store.get("s").window).toEqual(update.window);
+    expect(store.get("s").deferredToolCalls).toEqual([]);
+    expect(store.get("s").snapshot?.historyGeneration).toBe(1);
+    const current = store.get("s");
+    expect(store.applyEnvelope(page("s", 80, 0, 80))).toBe(false);
+    expect(store.applySnapshot(snapshot("s", 80))).toBe(false);
+    expect(store.get("s")).toBe(current);
+    store.reset("s");
+    expect(store.applyEnvelope(initial)).toBe(false);
+    expect(store.isResetting("s")).toBe(true);
+    expect(store.applyEnvelope(rewritten)).toBe(true);
+    expect(store.isResetting("s")).toBe(false);
+  });
+
+  it("advances across a shutdown seed without making a read conversation look new", () => {
+    const store = new ClientSessionStore();
+    const initial = envelope("s", 0, null);
+    store.applyEnvelope(initial);
+    const seed = { ...journalEvent(1), type: "session/end-seed", data: { sessionId: "s", lastSeq: 0 } };
+    expect(store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: 1, event: seed, values: {} })).toBe(true);
+    expect(store.get("s").snapshot).toMatchObject({ throughJournalSeq: 1, updatedAt: initial.snapshot.updatedAt });
+    const next = { ...journalEvent(2), time: "2026-10-07T02:00:00.000Z" };
+    expect(store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: 2, event: next, values: {} })).toBe(true);
+    expect(store.get("s").snapshot?.updatedAt).toBe(next.time);
+  });
+
   it("updates the full saved model selection, retains omissions and honors explicit null", () => {
     const store = new ClientSessionStore();
     const initial = envelope("s", 0, null);

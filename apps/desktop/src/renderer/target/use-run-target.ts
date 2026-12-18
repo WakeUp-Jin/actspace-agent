@@ -16,7 +16,7 @@ export type RunTargetInput = {
   readonly sessionWorkspacePath?: string | null;
   /** 已有会话时运行目标不可再改。 */
   readonly locked: boolean;
-  readonly local: { readonly workspaceRoot?: string; readonly branch?: string; readonly worktree?: SessionWorktreeContext; readonly gitStatus?: WorkspaceGitContext["status"] };
+  readonly local: { readonly workspaceRoot?: string; readonly branch?: string; readonly worktree?: SessionWorktreeContext; readonly gitStatus?: WorkspaceGitContext["status"]; readonly harnessRun?: boolean };
 };
 
 export type RunTargetState = {
@@ -89,8 +89,9 @@ export function useRunTarget({ sessionId, sessionWorkspacePath, locked, local }:
   const target = useMemo<RunTarget>(() => {
     if (invalidKey !== null) return { kind: "invalid", key: invalidKey };
     if (hostId) return { kind: "remote", hostId, hostName, workspaceId, workspaceName };
+    if (local.harnessRun) return { kind: "local", harnessRun: true };
     return { kind: "local", workspaceRoot: local.workspaceRoot, branch: local.branch, worktree: local.worktree };
-  }, [invalidKey, hostId, hostName, workspaceId, workspaceName, local.workspaceRoot, local.branch, local.worktree]);
+  }, [invalidKey, hostId, hostName, workspaceId, workspaceName, local.harnessRun, local.workspaceRoot, local.branch, local.worktree]);
   const capabilities = useMemo(() => capabilitiesOf(target, { gitStatus: local.gitStatus }), [target, local.gitStatus]);
   const directory = useHostDirectory(selectSnapshot);
   const readiness = useShallowStable(resolveReadiness({ target, directory, workspaceId, modelId: remoteModelId || undefined }));

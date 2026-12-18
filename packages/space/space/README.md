@@ -4,6 +4,7 @@ Host 全局的 `space.service`。`SpaceManager` 实现共享包的 SpaceService�
 
 - `ready()` 只加载 Space 记录和追加存储；不依赖 agent.runtime。
 - Host 挂载 agent.runtime 后调用一次 `start()`，核对停用、角色和归档待办。运行时发现的本机续跑候选交给 `recoverMember`。
+- 取回 Space 时，空信箱不会唤醒新一轮。恢复投递后，仍显示「停住」的本机会话按当前事实重新计算状态并推送给已打开的面板，保留未读结果。
 - 会话和调度经 `SpaceRuntimePort`，插件在调用处取现有 AgentApplication/AgentService，不把 agent.runtime 注入装载依赖。
 - 外部事件正文由订阅模块的 `formatExternalEvent` 生成，deliver 原样投递 `request.text`。`(spaceId, event.id)` 的稳定消息 id、信箱增量投影和消息索引共同保证崩溃重试不重复入箱。
 - 正文只存收信会话；messages.jsonl 只存 80 字预览及索引。外部事件预览从 `request.event.text` 原文截取，用内部 `previewSource: "event"` 标记以免重启后误作旧包装；旧索引只在加载时将无来源标记且以 `<external_event source="` 开头的 external 预览统一显示为「（早期记录，没有保存内容预览）」，不尝试恢复未保存的正文、不重写日志。结果通知有稳定 id，本机用户直聊的轮次不通知。远程面板输入走成员调用。

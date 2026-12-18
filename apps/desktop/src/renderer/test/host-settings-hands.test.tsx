@@ -67,6 +67,23 @@ describe("Agent 服务器列表", () => {
     expect(setHandEnabled).toHaveBeenLastCalledWith({ connectionId: "conn-devbox", enabled: true });
   });
 
+  it("断线时隐藏已展开的旧工具清单，重连后恢复展开状态", async () => {
+    const user = userEvent.setup();
+    const handle = await renderPage();
+    const target = within(row("ubuntu-dev"));
+    await user.click(target.getByRole("button", { name: /14 个工具/ }));
+    expect(target.getByRole("list", { name: "工具清单" })).toBeInTheDocument();
+    const connected = handle.db.hosts;
+    act(() => handle.emit("hostsChanged", connected.map(host =>
+      host.id === "conn-ubuntu" ? { ...host, state: "offline" as const } : host)));
+    expect(target.getByText(/离线/)).toBeInTheDocument();
+    expect(target.queryByRole("list", { name: "工具清单" })).not.toBeInTheDocument();
+    expect(target.queryByRole("button", { name: /14 个工具/ })).not.toBeInTheDocument();
+    act(() => handle.emit("hostsChanged", connected));
+    expect(target.getByRole("button", { name: /14 个工具/ })).toHaveAttribute("aria-expanded", "true");
+    expect(target.getByRole("list", { name: "工具清单" })).toBeInTheDocument();
+  });
+
   it("离线的服务器没有开关，有「重新连接」，点了走 hosts.reconnect", async () => {
     const user = userEvent.setup();
     const reconnect = vi.fn(async () => undefined);

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { ReviewGitEngine } from "../review-git-engine.js";
+import { ReviewGitEngine, runReviewGitCommand } from "../review-git-engine.js";
+import { runGitCommand } from "../git/run-git.js";
 
 const execFileAsync = promisify(execFile);
 const created: string[] = [];
@@ -19,7 +20,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-  await Promise.all(created.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+  await Promise.all(created.splice(0).map((path) => rm(path, { recursive: true, force: true, maxRetries: 5 })));
 });
 
 async function makeRepo(): Promise<string> {
@@ -48,6 +49,40 @@ function workspace(root: string) {
 }
 
 describe("ReviewGitEngine", () => {
+  it.runIf(process.platform === "win32")("stages long Windows paths and splits a large review into runnable git commands", async () => {
+    const root = await makeRepo();
+    if (!gitAvailable) return;
+    const directory = join(root, ...Array(16).fill("review files 123456"));
+    await mkdir(directory, { recursive: true });
+    const count = 108;
+    await Promise.all(Array.from({ length: count }, (_, i) => writeFile(join(directory, `记录 ${i}.txt`), `第 ${i} 行\n`)));
+    const add = await runGitCommand(["-c", "core.autocrlf=false", "add", "-A"], { cwd: root, timeoutMs: 15_000, maxOutputChars: 16_384 });
+    expect(add.exitCode, add.stderr).toBe(0);
+    let batches = 0;
+    const engine = new ReviewGitEngine({ runner: (args, options) => {
+      if (args.some(arg => arg.startsWith("--unified="))) batches++;
+      return runReviewGitCommand(args, options);
+    } });
+    const input = { ...workspace(root), generation: 1, signal: new AbortController().signal };
+    const snapshot = await engine.getSnapshot({ ...input, selection: { kind: "staged" } });
+    expect(snapshot.files).toHaveLength(count);
+    const result = await engine.getFileDiffs({ ...input, snapshot, requests: snapshot.files.map(file => ({ fileId: file.id })) });
+    expect(batches).toBeGreaterThan(1);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.outcomes).toHaveLength(count);
+      expect(result.outcomes.every(item => item.status !== "failed" && item.diff.hunks.length === 1)).toBe(true);
+    }
+  }, 60_000);
+
+  it.runIf(process.platform === "win32")("returns a start error for an oversized single Windows argument", async () => {
+    const root = await makeRepo();
+    if (!gitAvailable) return;
+    const options = { cwd: root, timeoutMs: 10_000, maxOutputChars: 4096 };
+    const result = await runGitCommand(["status", "--", "a".repeat(33_000)], options);
+    expect(result).toMatchObject({ exitCode: null, startError: { code: "ENAMETOOLONG" } });
+  });
+
   it("returns a typed notAvailable snapshot outside Git", async () => {
     const root = await mkdtemp(join(tmpdir(), "actspace-review-engine-"));
     created.push(root);

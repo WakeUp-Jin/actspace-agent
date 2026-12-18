@@ -1,4 +1,5 @@
 import { createCallExecutor } from "./call-executor.js";
+import { isHarnessRunDirectory } from "@actspace/shared";
 import type { PeerIdentity, PeerPolicy, CallExecutor, HandOperation } from "@actspace/shared/host-protocol";
 import { mountGlobalPlugins } from "./plugins/index.js";
 import { missing, type Params } from "./plugins/plugin.js";
@@ -176,7 +177,7 @@ export class HostRpc {
       throw new HostError("FORBIDDEN", "Tool sharing disabled");
     if (method === "sessions.archiveMany" && Array.isArray(params.sessionIds)) {
       for (const sessionId of new Set(params.sessionIds))
-        await this.#allowWrite(stringParam({ sessionId }, "sessionId", 128));
+        await this.#allowWrite(stringParam({ sessionId }, "sessionId", 128), method, params);
     }
     if (policy.scope !== "session") return run(params, context);
     const id = stringParam(params, "sessionField" in policy ? policy.sessionField : "sessionId", 128);
@@ -184,13 +185,24 @@ export class HostRpc {
     if (!lease) throw missing(method);
     try {
       if (!lease.getService?.(sessionService(method, params))) throw missing(method);
-      if (write && method !== "approvals.decide") await this.#allowWrite(id);
+      if (write && method !== "approvals.decide") await this.#allowWrite(id, method, params);
       return await run(params, context);
     } finally { await lease.release(); }
   }
-  async #allowWrite(id: string) {
+  async #allowWrite(id: string, method: HostMethod, params: Params) {
     const snapshot = await this.options.application?.inspectSession?.(id);
     if (snapshot?.space?.binding) throw new HostError("FORBIDDEN", "Write through the owning Space");
+    // 工程师由内部调度器驱动。客户端可停止工作、撤销授权，不能改写轨迹或从运行目录派生普通会话。
+    if (!snapshot?.harnessEngineer) {
+      if (!isHarnessRunDirectory(this.options.config?.dataRoot, snapshot?.workspaceRoot)) return;
+      // 旧版分叉还在普通会话列表里，允许整理、归档这些历史记录。
+      if (method === "sessions.archiveMany" || (method === "sessions.update" && isRecord(params.patch) &&
+          params.patch.mode === undefined && params.patch.permissionMode === undefined)) return;
+    }
+    if (method === "tasks.command" && (params.op === "stop" || params.op === "cancel")) return;
+    if (method === "tasks.stopBackground" || method === "sessions.interruptSubagent" ||
+        method === "sessions.revokeGrant" || method === "uploads.abort") return;
+    throw new HostError("FORBIDDEN", "Harness 工程师的运行记录只读");
   }
 }
 

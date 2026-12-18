@@ -18,6 +18,8 @@ export type NewSessionInput = {
  * 由 App 提供，WorkbenchLayout 和 Sidebar 读取。未提供的操作在侧栏里只做视觉占位。
  */
 export type SessionActionsValue = {
+  /** 旧版本的分叉可能仍指向工程师内部运行目录。只检查本机工作区。 */
+  readonly isHarnessRun?: (root?: string | null) => boolean;
   readonly onNewSession?: (input?: NewSessionInput) => void;
   readonly onAddWorkspace?: () => void;
   readonly onSelectSession?: (sessionId: string) => void;

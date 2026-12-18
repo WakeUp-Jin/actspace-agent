@@ -29,6 +29,12 @@ export const FILESYSTEM_HOST_PORT = serviceKey<FilesystemHostGrant>(FILESYSTEM_H
 
 export const PROCESS_HOST_PORT_ID = "actspace.host.process" as const;
 export type ProcessHostGrant = {
+  /** Shared by shell plugins and forked sessions for the lifetime of this Host. */
+  readonly scratch?: {
+    readonly root: string;
+    directory(sessionId: string): string;
+    share(sessionId: string, ownerSessionId: string): () => void;
+  };
   readonly lifetime?: HostResourceOwner;
   readonly workspaceRoot: string;
   readonly tmpRoot: string;

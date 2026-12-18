@@ -24,7 +24,8 @@ describe("Review performance budgets", () => {
     expect(reviewLoadPolicy(1, 1, REVIEW_LOAD_LIMITS.changedBytes + 1)).toEqual({ mode: "single-file", reason: "changed-bytes" });
   });
 
-  it("loads fifty tracked files with one grouped patch command", async () => {
+  // 并行测试下 Windows 多次启动 Git 可能超过 5 秒；性能预算按批量命令次数验证。
+  it("loads fifty tracked files with one grouped patch command", { timeout: 30_000 }, async () => {
     const root = await makeRepo();
     const commands: string[][] = [];
     const runner: ReviewGitCommandRunner = async (args, options) => {
@@ -72,5 +73,5 @@ async function makeRepo(): Promise<string> {
 }
 
 async function git(cwd: string, args: string[]): Promise<void> {
-  await execFileAsync("git", args, { cwd });
+  await execFileAsync("git", args, { cwd, windowsHide: true });
 }

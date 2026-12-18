@@ -30,7 +30,7 @@ describe("Bash hard rejections", () => {
     "pnpm test >/dev/null",
     "python3 run.py < input.txt",
     "python3 -c 'print(1)' <<< 'stdin text'",
-    `echo hi > ${join(tmpdir(), "scratch", "out.txt")}`,
+    `echo hi > "${join(tmpdir(), "scratch", "out.txt").replaceAll("\\", "/")}"`,
     "echo hi > /tmp/out.txt",
     "sleep 1 &",
     "pnpm test;",

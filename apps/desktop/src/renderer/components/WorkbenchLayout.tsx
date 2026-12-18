@@ -28,6 +28,7 @@ import { collectEditedFilePaths } from "./workbench/edited-files";
 import { PermissionModeControl } from "./workbench/PermissionModeControl";
 import { LEFT_MAX_WIDTH, LEFT_MIN_WIDTH, MAIN_MIN_WIDTH, RIGHT_MIN_WIDTH, usePanelLayout } from "./workbench/use-panel-layout";
 import { useSessionHistory } from "./workbench/use-session-history";
+import { useNewSessionShortcut } from "./workbench/use-new-session-shortcut";
 import { useSpacePanel } from "./space/use-space-panel";
 import { useSpaceShell } from "./space/use-space-shell";
 import { SpaceNavContext, type ChannelEntry } from "./space/nav/space-nav-context";
@@ -134,8 +135,10 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     setSessionMainView("chat");
     if (activeSessionId) sessionViewByIdRef.current.set(activeSessionId, "chat");
     setCompactSidebarOpen(false);
-    if (isCompactLayout) closeRightPanel();
-  }, [composerFocusRequestId, activeSessionId, isCompactLayout, closeRightPanel, setCompactSidebarOpen]);
+    // Quick Open requests a compact window. While Settings is open the split view
+    // is unmounted and its last measured width can still be the previous wide one.
+    closeRightPanel();
+  }, [composerFocusRequestId, activeSessionId, closeRightPanel, setCompactSidebarOpen]);
 
   const toggleSessionMainView = useCallback(() => {
     setSessionMainView((current) => {
@@ -193,6 +196,15 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const closeCompactSidebar = useCallback(() => setCompactSidebarOpen(false), [setCompactSidebarOpen]);
   const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()), openChannelSettings, openHostSettings });
   const handleSelectView = space.selectView;
+
+  const startNewSession = useCallback(() => {
+    handleSelectView("chat");
+    setSessionMainView("chat");
+    if (isCompactLayout || (docsExpanded && activeRightTab?.kind === "docs")) closeRightPanel();
+    onNewSession?.();
+    setReturnFocusRequest((value) => value + 1);
+  }, [handleSelectView, isCompactLayout, docsExpanded, activeRightTab?.kind, closeRightPanel, onNewSession]);
+  useNewSessionShortcut(view !== "settings" && onNewSession ? startNewSession : undefined);
 
   /** 依据、历史和运行轨迹里的会话链接：回到对话视图并打开那个会话。 */
   const openEvolutionSession = useCallback((sessionId: string) => {
@@ -501,7 +513,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
             aria-label="关闭右侧面板浮层"
             onClick={isSpace ? closeSpacePanel : closeRightPanel}
           />
-          <div className="absolute inset-y-0 right-0 w-[min(100%,640px)] overflow-hidden bg-surface shadow-act-float">
+          <div className="absolute inset-y-0 right-0 w-[var(--compact-right-panel-width)] overflow-hidden bg-surface shadow-act-float">
             {rightPanel}
           </div>
         </div>

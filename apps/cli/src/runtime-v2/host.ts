@@ -40,7 +40,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
       signal?.throwIfAborted();
       const { SPACE_REMOTE_HOST_PORT_ID } = await import("@actspace/tool-space-remote");
       const { CLI_REPO_ROOT } = await import("./host-adapter");
-      const { createHostModelRoutes, createHostModelsPort, createNodeToolHostServices, resolveNodeHostNonoPath,
+      const { createHostModelRoutes, createHostModelsPort, createNodeToolHostServices, resolveNodeHostNonoPath, resolveNodeHostWindowsSandboxPath,
         resolveNodeHostPython, createHostModelConnectionPort, createHostEvaluationCredentialsPort } = await import("@actspace/agent-host/node-ports");
       const disabled = new Set(desktop ? [] : runtime.seedDisabledPlugins(config.plugins));
       const disabledHost = new Set(desktop ? ["headless-runner"] : runtime.SEED_DISABLED_HOST_ENTRIES);
@@ -53,7 +53,10 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
         }
       }
       let active: import("@actspace/runtime").BootedRuntimeProfile | undefined;
-      const capabilities = ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const;
+      // The desktop workspace provides the local browser port. The separate plugin
+      // switch still defaults to off and a standalone server gets no browser grant.
+      const baseCapabilities = ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const;
+      const capabilities = desktop ? [...baseCapabilities, "browser"] as const : baseCapabilities;
       const workspaceRoot = config.workspaces[0].path;
       const host = { hostKind: "host" as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: randomUUID(), workspaceRef: workspaceRoot, capabilityCeiling: capabilities };
       const capabilitySet = { ids: capabilities, has: (id: string) => (capabilities as readonly string[]).includes(id), get: <T>(id: string): T => { throw new Error(`Unavailable capability ${id}`); } };
@@ -90,8 +93,12 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           [EVALUATION_CREDENTIALS_HOST_PORT_ID]: createHostEvaluationCredentialsPort(settings),
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes, modelSettings: settings },
           [runtime.HEADLESS_HOST_PORT_ID]: { enabled: false },
-          [runtime.PROMPT_HOST_PORT_ID]: { workspaceRoot, resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot), resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }) },
-          ...createNodeToolHostServices({ settings, nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), readArtifact, resolveArtifact }),
+          [runtime.PROMPT_HOST_PORT_ID]: {
+            workspaceRoot, disabledSkillIds: () => settings.current.skills.disabled,
+            resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot),
+            resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }),
+          },
+          ...createNodeToolHostServices({ settings, windowsSandboxPath: resolveNodeHostWindowsSandboxPath(process.env, CLI_REPO_ROOT, __dirname), nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), readArtifact, resolveArtifact }),
         } });
         return runtime.bootProfileRuntime({ host, dataRoot: config.dataRoot, hostServices, gracefulShutdownMs: 10000, finalShutdownMs: 4000,
           // The seed (design agent-core-seed-and-hand.md 5): what a freshly installed server loads; the config's `plugins` adds or removes built-in entries.

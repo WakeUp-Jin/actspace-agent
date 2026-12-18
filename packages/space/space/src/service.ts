@@ -171,7 +171,8 @@ export class SpaceManager implements SpaceService {
         results: await loadViewed(this.options.dataRoot, record.id, "results.json") };
       for (const id of this.#sessionIds(record)) {
         const run = state.results.get(id);
-        if (run && state.viewed.get(id) !== run) this.#memberStates.set(id, { status: "has-result" });
+        if (record.state === "archived") this.#memberStates.set(id, { status: "halted" });
+        else if (run && state.viewed.get(id) !== run) this.#memberStates.set(id, { status: "has-result" });
       }
       this.#states.set(record.id, state);
       this.#refresh(state);
@@ -551,6 +552,11 @@ export class SpaceManager implements SpaceService {
     }).then(async record => {
       const state = this.#states.get(id);
       if (state) await this.#resumeMail(state);
+      // Empty inboxes produce no runtime event on wake. Recompute and publish
+      // their state outside the mutation queue: sessionChanged can deliver mail.
+      for (const sessionId of this.#sessionIds(record)) {
+        if (this.#memberStates.get(sessionId)?.status === "halted") await this.sessionChanged(sessionId);
+      }
       return record;
     });
   }

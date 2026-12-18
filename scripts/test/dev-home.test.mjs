@@ -78,7 +78,7 @@ test("first use copies preferences and workspaces only", async () => {
   });
 });
 
-test("credentials stay isolated and the dev home is 0700", { skip: process.platform === "win32" }, async () => {
+test("credentials stay isolated and the dev home is 0700 on POSIX", async () => {
   await withTempRoot(async (root) => {
     const realHome = join(root, "real");
     const devHome = join(root, "dev");
@@ -88,7 +88,7 @@ test("credentials stay isolated and the dev home is 0700", { skip: process.platf
     await seedDevHome({ devHome, realHome });
 
     await assert.rejects(stat(join(devHome, "secrets.json")), { code: "ENOENT" });
-    assert.equal((await stat(devHome)).mode & 0o777, 0o700);
+    if (process.platform !== "win32") assert.equal((await stat(devHome)).mode & 0o777, 0o700);
   });
 });
 
@@ -127,11 +127,12 @@ test("nothing happens when the dev home is the real home", async () => {
     const home = join(root, "same");
     await mkdir(home, { recursive: true });
     await writeFile(join(home, "secrets.json"), "{}", { mode: 0o644 });
+    const initialMode = (await stat(join(home, "secrets.json"))).mode;
 
     const copied = await seedDevHome({ devHome: home, realHome: home });
 
     assert.deepEqual(copied, []);
-    assert.equal((await stat(join(home, "secrets.json"))).mode & 0o777, 0o644);
+    assert.equal((await stat(join(home, "secrets.json"))).mode, initialMode);
     assert.deepEqual((await readdir(home)).sort(), ["secrets.json"]);
   });
 });

@@ -54,6 +54,8 @@ async function initRepository(roots: AppDataRoots): Promise<string> {
   await git(roots.workspaceRoot, ["init", "-b", "main"]);
   await git(roots.workspaceRoot, ["config", "user.email", "test@example.com"]);
   await git(roots.workspaceRoot, ["config", "user.name", "Actspace Test"]);
+  // Keep this worktree-isolation fixture byte-identical with Git for Windows autocrlf enabled globally.
+  await git(roots.workspaceRoot, ["config", "core.autocrlf", "false"]);
   await writeFile(join(roots.workspaceRoot, "README.md"), "initial\n", "utf8");
   await git(roots.workspaceRoot, ["add", "README.md"]);
   await git(roots.workspaceRoot, ["commit", "-m", "initial"]);
@@ -70,6 +72,9 @@ describe("workspace Git context service", () => {
       return;
     }
     expect(result).toMatchObject({ status: "not_repository", branches: [] });
+    const input = { runLocation: "this_mac" as const, sourceWorkspaceRoot: roots.workspaceRoot };
+    expect(await prepareExecutionContext(input, roots)).toMatchObject({ ok: true });
+    expect(await prepareExecutionContext({ ...input, branch: "main" }, roots)).toMatchObject({ ok: false, code: "not_repository" });
   });
 
   // 15 验收反馈：git 的提示随系统语言翻译，中文系统下原来判断不出「不是仓库」。
@@ -106,6 +111,43 @@ describe("workspace Git context service", () => {
     const outside: GitRunner = async () => ({ stdout: "", stderr: "fatal: not a git repository (or any of the parent directories): .git\n", exitCode: 128, timedOut: false, truncated: false });
     expect(await getWorkspaceGitContext(roots.workspaceRoot, outside)).toMatchObject({ status: "not_repository", branches: [] });
   });
+
+  it("allows a local session without Git but requires Git for an explicit branch or worktree", async () => {
+    const roots = await createRoots();
+    const runner: GitRunner = async () => ({ stdout: "", stderr: "", exitCode: null, timedOut: false, truncated: false, startError: { code: "ENOENT", message: "spawn git ENOENT" } });
+    const input = { runLocation: "this_mac" as const, workspaceId: "local", sourceWorkspaceRoot: roots.workspaceRoot };
+    expect(await prepareExecutionContext(input, roots, { runner })).toEqual({
+      ok: true, workspaceId: input.workspaceId, workspaceRoot: roots.workspaceRoot,
+    });
+    for (const request of [{ ...input, branch: "feature" }, { ...input, runLocation: "worktree" as const }]) {
+      expect(await prepareExecutionContext(request, roots, { runner })).toMatchObject({ ok: false, code: "git_not_found" });
+    }
+  });
+
+  it("keeps other Git errors visible while preparing a local session", async () => {
+    const roots = await createRoots();
+    const runner: GitRunner = async () => ({ stdout: "", stderr: "permission denied", exitCode: 128, timedOut: false, truncated: false });
+    const result = await prepareExecutionContext({ runLocation: "this_mac", sourceWorkspaceRoot: roots.workspaceRoot }, roots, { runner });
+    expect(result).toMatchObject({ ok: false, code: "command_failed" });
+    const denied: GitRunner = async () => ({ stdout: "", stderr: "", exitCode: null, timedOut: false, truncated: false, startError: { code: "EACCES", message: "spawn git EACCES" } });
+    expect(await getWorkspaceGitContext(roots.workspaceRoot, denied)).toMatchObject({ status: "failed" });
+    expect(await prepareExecutionContext({ runLocation: "this_mac", sourceWorkspaceRoot: roots.workspaceRoot }, roots, { runner: denied }))
+      .toMatchObject({ ok: false, code: "command_failed" });
+  });
+
+  it.runIf(process.platform === "win32")("keeps long Windows folders usable locally when Git cannot enter them", async () => {
+    const roots = await createRoots();
+    const sourceWorkspaceRoot = join(roots.workspaceRoot, ...Array(22).fill("中文 Windows 工作区"));
+    await mkdir(sourceWorkspaceRoot, { recursive: true });
+    const input = { runLocation: "this_mac" as const, sourceWorkspaceRoot };
+    // Exercise real process creation as well as the specific Git for Windows error.
+    expect(await prepareExecutionContext(input, roots)).toMatchObject({ ok: true, workspaceRoot: sourceWorkspaceRoot });
+    const runner: GitRunner = async () => ({ stdout: "", stderr: "fatal: cannot change to '…': Filename too long", exitCode: 128, timedOut: false, truncated: false });
+    expect(await getWorkspaceGitContext(sourceWorkspaceRoot, runner)).toMatchObject({ status: "failed", error: expect.stringContaining("路径") });
+    expect(await prepareExecutionContext(input, roots, { runner })).toMatchObject({ ok: true });
+    expect(await prepareExecutionContext({ ...input, branch: "main" }, roots, { runner })).toMatchObject({ ok: false, code: "command_failed" });
+    expect(await prepareExecutionContext({ ...input, runLocation: "worktree" }, roots, { runner })).toMatchObject({ ok: false, code: "command_failed" });
+  }, 30_000);
 
   it("lists local branches and marks the current checkout", async () => {
     if (!gitAvailable) return;

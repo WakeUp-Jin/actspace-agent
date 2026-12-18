@@ -56,7 +56,7 @@ for (const interrupt of [false,true]) test(interrupt
     "--base-url","http://127.0.0.1:"+provider.address().port+"/v1","--model","fixture","--key","fixture-only"],{env});
   let stderr = "";
   const launch = async stop => {
-    const args = stop ? ["--import",resolve("scripts/test/fixtures/approval-crash.mjs")] : [];
+    const args = stop ? ["--import",new URL("./fixtures/approval-crash.mjs", import.meta.url).href] : [];
     child = spawn(process.execPath,[...args,cli,"host","serve","--config",config],
       {env:{...env,TEST_APPROVAL_STOP:stop}, stdio:["ignore","pipe","pipe"]});
     exited = once(child,"exit");

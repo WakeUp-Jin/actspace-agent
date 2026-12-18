@@ -29,4 +29,26 @@ describe("web-tools lifecycle", () => {
     expect(() => runtime.registry.capture("web_search")).toThrow(/not active/);
     for (const item of registrations) await item.handle.dispose();
   });
+  it("rechecks a mounted search handler before listing or executing it", async () => {
+    const runtime = new ToolRuntime();
+    let enabled = false;
+    let calls = 0;
+    const registrations = registerTools(runtime, {
+      web_search: async () => { calls++; return { status: "completed", modelOutput: [], summary: "ok" }; },
+    }, name => name !== "web_search" || enabled);
+    try {
+      const names = () => runtime.registry.listDefinitions().map(item => item.name);
+      expect(names()).not.toContain("web_search");
+      enabled = true;
+      expect(names()).toContain("web_search");
+      const { executor } = runtime.registry.capture("web_search");
+      await executor.execute({ query: "sample" }, {} as never);
+      enabled = false;
+      expect(names()).not.toContain("web_search");
+      expect(await executor.execute({ query: "sample" }, {} as never)).toMatchObject({ status: "failed" });
+      expect(calls).toBe(1);
+    } finally {
+      for (const item of registrations) await item.handle.dispose();
+    }
+  });
 });

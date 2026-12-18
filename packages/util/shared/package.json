@@ -83,7 +83,7 @@
     }
   },
   "scripts": {
-    "clean": "rm -rf dist",
+    "clean": "node ../../../scripts/clean-dist.mjs",
     "build": "pnpm run clean && tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",

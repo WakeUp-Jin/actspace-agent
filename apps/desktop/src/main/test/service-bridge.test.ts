@@ -1,4 +1,5 @@
 import { expect, it, vi, afterEach } from "vitest";
+import { createHash } from "node:crypto";
 import { desktopBridgeContract as contract, desktopBridgeRoutes } from "@actspace/shared/desktop-bridge";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { registerFixedRendererIpc } from "../remote-hosts/desktop-adapter";
@@ -15,13 +16,13 @@ vi.mock("electron", () => ({ ipcMain: {
   handle: (key, fn) => { if (handlers.has(key)) throw Error(key); handlers.set(key, fn); },
   on: (key, fn) => listeners.set(key, fn),
   removeHandler: key => handlers.delete(key), removeListener: key => listeners.delete(key),
-}, dialog: { showMessageBox }, Menu: {}, nativeImage: {}, nativeTheme: {}, shell: {}, app: {} }));
+}, dialog: { showMessageBox }, Menu: {}, nativeImage: {}, nativeTheme: {}, shell: {}, app: { getVersion: () => "desktop" } }));
 afterEach(() => { handlers.clear(); listeners.clear(); });
-function setup(desktopRoot?: string) {
+function setup(desktopRoot?: string, startup: Promise<void> = Promise.resolve()) {
   const send = vi.fn();
   const webContents = { mainFrame: {}, send };
-  const window = { isDestroyed: () => false, webContents, reload: vi.fn() };
-  const hello = { state: "ready", epoch: "e" };
+  const window = { isDestroyed: vi.fn(() => false), webContents, reload: vi.fn() };
+  const hello = { state: "ready", epoch: "e", programVersion: "initial" };
   const call = vi.fn(async (method, input, hostId?) => {
     if (method === "hosts.list") return [];
     if (method === "host.observe") return { subscriptionId: "global", snapshot: { approvals: [] } };
@@ -31,11 +32,110 @@ function setup(desktopRoot?: string) {
     if (hostId && method === "sessions.page") return { sessionId: "s", snapshot: { sessionId: "s", historyGeneration: 0, sessionGrants: [] }, projection: {}, window: { events: [] } };
     return null;
   });
+  const localService = { localServiceNotice: "unavailable" as const, retryLocalService: vi.fn() };
+  const speech = { play: vi.fn(), stop: vi.fn() };
+  const log = vi.fn();
   const ipc = registerFixedRendererIpc({ rpc: new DesktopRpc({ call }), settings: { subscribeV4Changes: () => () => {} },
-    hello: () => hello, speech: { stop: vi.fn() }, getMainWindow: () => window, roots: { desktopRoot } });
+    localService,
+    startup, hello: () => hello, speech, log, getMainWindow: () => window.isDestroyed() ? undefined : window, roots: { desktopRoot } });
   const invoke = (spec, input?) => handlers.get(spec.channel)({ sender: webContents, senderFrame: webContents.mainFrame }, input);
-  return { ipc, window, hello, call, send, invoke };
+  return { ipc, window, hello, call, send, invoke, localService, speech, log };
 }
+
+it("stops the desktop player when the service cancels a clip on a settings change", async () => {
+  const { ipc, hello, call, speech, log } = setup();
+  const bytes = Buffer.from("audio");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const subscriptionId = "global";
+  const playback = Promise.withResolvers<void>();
+  try {
+    await ipc.connected(hello);
+    speech.play.mockReturnValueOnce(playback.promise);
+    call.mockClear().mockResolvedValueOnce({ size: bytes.length, sha256, data: bytes.toString("base64") });
+    ipc.event({ subscriptionId, value: { kind: "speechReady", payload: {
+      clipId: "c", size: bytes.length, sha256, expiresAt: Date.now() + 5000,
+    } } });
+    await vi.waitFor(() => expect(speech.play).toHaveBeenCalledOnce());
+    const [, signal] = speech.play.mock.calls[0];
+    const change = (speechStatus: "playing" | "idle", revision: number) =>
+      ipc.event({ subscriptionId, value: { kind: "englishLearningStateChanged", payload: {
+        enabled: false, targetSessionId: null, promptStatus: "off", speechStatus, revision,
+        queuedSegments: 0, hasApiKey: true, notice: null, error: null,
+      } } });
+    change("playing", 2);
+    expect(signal.aborted).toBe(false);
+    change("idle", 3);
+    expect(signal.aborted).toBe(true);
+    change("idle", 4);
+    playback.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(speech.stop).toHaveBeenCalledOnce();
+    expect(call.mock.calls.map(([method]) => method)).toEqual(["englishLearning.readSpeech"]);
+    expect(log).not.toHaveBeenCalledWith("speech failed", expect.anything());
+  } finally {
+    playback.resolve();
+    ipc.dispose();
+  }
+});
+
+it("reports and retries a disconnected local transport without issuing a Host call", async () => {
+  const { ipc, send, invoke, call, localService } = setup();
+  try {
+    call.mockClear();
+    expect(await invoke(contract.app.getLocalServiceNotice)).toBe("unavailable");
+    await invoke(contract.app.retryLocalService);
+    expect(localService.retryLocalService).toHaveBeenCalledOnce();
+    expect(call).not.toHaveBeenCalled();
+    ipc.localServiceNoticeChanged("reconnecting");
+    ipc.localServiceNoticeChanged(null);
+    expect(send).toHaveBeenCalledWith(RUNTIME_FIXED_RENDERER_CHANNELS.localServiceNoticeChanged, "reconnecting");
+    expect(send).toHaveBeenLastCalledWith(RUNTIME_FIXED_RENDERER_CHANNELS.localServiceNoticeChanged, null);
+  } finally { ipc.dispose(); }
+});
+
+it("records a saved probe against its original settings revision without forwarding provider text or models", async () => {
+  const { ipc, invoke, call } = setup();
+  try {
+    const input = { kind: "saved", connectionId: "c" };
+    const probe = { ok: false, checkedAt: "2026-11-12T01:02:03.004Z", message: "fixture-private", models: [] };
+    call.mockClear().mockResolvedValueOnce({ revision: "before" }).mockResolvedValueOnce(probe).mockResolvedValueOnce({ ok: true });
+    await expect(invoke(contract.modelConnections.probe, input)).resolves.toEqual(probe);
+    expect(call.mock.calls.map(args => args.slice(0, 2))).toEqual([
+      ["settings.getV4", {}],
+      ["modelConnections.probe", input],
+      ["modelConnections.update", { connectionId: "c", expectedRevision: "before", probe: { ok: false, checkedAt: probe.checkedAt } }],
+    ]);
+    const draft = { kind: "draft", draft: { templateId: "custom", apiKey: "fixture" } };
+    call.mockClear().mockResolvedValueOnce(probe);
+    await expect(invoke(contract.modelConnections.probe, draft)).resolves.toEqual(probe);
+    expect(call).toHaveBeenCalledTimes(1);
+  } finally { ipc.dispose(); }
+});
+
+it("holds the initial renderer bootstrap until the local service finishes starting", async () => {
+  const startup = Promise.withResolvers<void>();
+  const { ipc, invoke, hello } = setup(undefined, startup.promise);
+  try {
+    const response = invoke(contract.app.getBootstrapState);
+    await Promise.resolve();
+    hello.programVersion = "ready-version";
+    startup.resolve();
+    await expect(response).resolves.toMatchObject({ appVersion: "ready-version" });
+  } finally { ipc.dispose(); }
+});
+
+it("does not start recovery if the window closed during startup", async () => {
+  const startup = Promise.withResolvers<void>();
+  const { ipc, invoke, hello, window, call } = setup(undefined, startup.promise);
+  try {
+    const response = invoke(contract.app.getBootstrapState);
+    hello.state = "blocked";
+    window.isDestroyed.mockReturnValue(true);
+    startup.resolve();
+    await expect(response).resolves.toMatchObject({ appVersion: "desktop" });
+    expect(call).not.toHaveBeenCalled();
+  } finally { ipc.dispose(); }
+});
 
 it("routes member actions to their owning Space without opening or writing a session", async () => {
   const { ipc, invoke, call } = setup();

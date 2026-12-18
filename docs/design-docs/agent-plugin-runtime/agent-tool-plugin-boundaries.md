@@ -30,6 +30,8 @@ Tool Runtime 只拥有注册、参数验证、权限准入、prepared execution�
 
 `browser-tools` 保留原有 Browser Bridge Host 边界。文件工具之间不复用注册、permission audience 或 Host factory；小型路径校验 helper 保存在各自包内，均复用 Tool Runtime 的 canonical resource 契约。
 
+文件工具呈现工作区内文件时使用以 `/` 分隔的相对路径，保留获准的工作区外绝对路径。grep 用 ripgrep 的空字符分隔文件名和行号，只格式化文件名，不改命中正文。grep 和 glob 区分无匹配和搜索失败。展示格式不参与权限判断。
+
 ## 启动与生命周期
 
 1. Profile / Bundle 组合各插件 manifest，Patch 可以禁用或移除一个工具 entry。

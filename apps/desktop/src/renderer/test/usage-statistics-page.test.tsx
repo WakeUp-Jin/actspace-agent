@@ -14,6 +14,43 @@ const withSummary = (patch: Partial<UsageActivitySnapshot["summary"]>, extra: Pa
 const known = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0 };
 
 describe("使用统计", () => {
+  it("同名模型按连接区分，筛选提交连接编号，金额未知时保持未知", async () => {
+    const settings = prefs({ activeTab: "models" });
+    const ids = ["custom-b", "custom-a"];
+    settings.settings.models = { connections: Object.fromEntries(ids.map(id => [id, { connectionId: id, displayName: "中转" }])) } as SettingsV4Snapshot["settings"]["models"];
+    const models = ids.map(id => ({
+      ...data.aggregates!.models[0]!, key: `${id}/${id}/shared`, label: "shared", providerId: id, connectionId: id,
+      costSummary: { costUsd: 0, knownCostRequestCount: 0, unknownCostRequestCount: 1, unverifiedHistoricalRequestCount: 0 },
+    }));
+    const sample = { ...data, aggregates: { ...data.aggregates!, models }, filterOptions: { ...data.filterOptions!, providers: ids } };
+    const onQuery = vi.fn();
+    render(<UsageStatisticsPage activitySnapshot={sample} settingsV4={settings} onQuery={onQuery} />);
+    const table = within(screen.getByRole("table", { name: "模型" }));
+    expect(table.getAllByText("shared")).toHaveLength(2);
+    expect(table.getByText("中转（1）")).toBeInTheDocument();
+    expect(table.getByText("中转（2）")).toBeInTheDocument();
+    expect(table.queryByText("$0.00")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "筛选提供商" }));
+    await userEvent.click(await screen.findByRole("option", { name: "中转（2）" }));
+    expect(onQuery).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: "custom-b" }));
+  });
+
+  it("命令统计覆盖 PowerShell，未定价的辅助请求和子 Agent 不显示为零美元", () => {
+    const sample = {
+      ...data, commands: [{ program: "pwsh", calls: 2, failed: 1, durationMs: 42, durationSamples: 2, subcommands: [] }],
+      auxiliary: [{ purpose: "session-title" as const, calls: 2, durationMs: 1000, totalTokens: 50, costUsd: 0, knownCostRequestCount: 0 }],
+      subagents: [{ preset: "explore", calls: 1, failed: 0, durationMs: 90, durationSamples: 1, totalTokens: 90, costUsd: 0, knownCostRequestCount: 0 }],
+    };
+    const { rerender } = render(<UsageStatisticsPage activitySnapshot={sample} />);
+    expect(metric("工具调用")).toHaveTextContent("命令执行 2 次");
+    expect(within(card("命令执行")).getByText("pwsh")).toBeInTheDocument();
+    const costs = () => card("子 Agent 与辅助模型");
+    expect(costs()).toHaveTextContent("费用未知");
+    expect(costs()).not.toHaveTextContent("$0.00");
+    rerender(<UsageStatisticsPage activitySnapshot={{ ...sample, auxiliary: [{ ...sample.auxiliary[0]!, knownCostRequestCount: 1 }] }} />);
+    expect(costs()).toHaveTextContent("$0.00");
+  });
+
   it("五张指标卡、八张卡片和六个明细 tab", () => {
     render(<UsageStatisticsPage activitySnapshot={data} />);
     expect(screen.getByRole("heading", { name: "使用统计" })).toBeInTheDocument();

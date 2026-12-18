@@ -32,7 +32,9 @@ const host = { hostKind: "cli-run" as const, capabilityCeiling: ["filesystem.rea
 function scriptedAdapter() {
   const steps = [
     { name: "read_file", arguments: { path: "note.txt" } },
-    { name: "bash", arguments: { command: "printf roundtrip", intent: "往返测试" } },
+    process.platform === "win32"
+      ? { name: "pwsh", arguments: { command: "Write-Output roundtrip", intent: "往返测试" } }
+      : { name: "bash", arguments: { command: "printf roundtrip", intent: "往返测试" } },
     { name: "todo_write", arguments: { todos: [{ content: "核对往返结果", status: "pending" }] } },
   ];
   return {

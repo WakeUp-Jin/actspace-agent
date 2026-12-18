@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { appendRowChecksum } from "@actspace/append-store";
 import type { EventRow } from "../events.js";
 import { createSubscriptionService } from "../service.js";
-import { event, fakeSource, fixture } from "./helpers.js";
+import { event, fakeSource, FEISHU_LIKE, fixture } from "./helpers.js";
 
 vi.mock("node:fs/promises", async importOriginal => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -16,11 +16,17 @@ async function measure(historySize: number) {
   try {
     const source = fakeSource(); f.service.registerSource(source.registration);
     const subscription = await f.service.create("spc_one", { source: "fake", name: "Inbox", replyAllowed: true });
+    const channelSource = () => fakeSource("chat", FEISHU_LIKE.schema, FEISHU_LIKE.extras);
+    f.service.registerSource(channelSource().registration);
+    const channel = await f.service.saveChannel({ kind: "chat", config: { appId: "unit" }, secret: "local", spaceId: "spc_one", routes: { desk: "spc_two" } });
+    const managed = (await f.service.list("spc_one")).find(row => row.managedBy === channel.id)!;
+    const [other] = await f.service.list("spc_two");
     await f.service.dispose();
     const lines: string[] = [];
     for (let i = 0; i < historySize; i++) {
-      const payload = event([subscription.id], { id: `historical-${i}` });
-      const stored: EventRow = { schemaVersion: 1, eventId: payload.id, subscriptionId: subscription.id, subscriptionIds: [subscription.id], at: payload.at, sender: payload.sender, conversation: payload.conversation, stage: "stored", event: payload };
+      const target = i % 2 === 0 ? managed : subscription;
+      const payload = event([target.id], { id: `historical-${i}`, ...(target.account ? { account: target.account } : {}) });
+      const stored: EventRow = { schemaVersion: 1, eventId: payload.id, subscriptionId: target.id, subscriptionIds: [target.id], at: payload.at, sender: payload.sender, conversation: payload.conversation, stage: "stored", event: payload };
       const { event: _event, ...base } = stored;
       const delivered: EventRow = { ...base, stage: "delivered" };
       for (const record of [stored, delivered]) {
@@ -31,8 +37,12 @@ async function measure(historySize: number) {
     await writeFile(join(f.dataRoot, "spaces/spc_one/events.jsonl"), lines.join("\n") + "\n");
     service = createSubscriptionService(f.options);
     const live = fakeSource(); service.registerSource(live.registration);
+    const chat = channelSource(); service.registerSource(chat.registration);
     await service.open(); await service.listChannels(); await service.flushPending();
     vi.mocked(readFile).mockClear();
+    for (const i of [0, historySize - 2]) {
+      expect(await chat.host.receive(event([other!.id], { id: `historical-${i}`, account: channel.id }))).toBe("duplicate");
+    }
     expect(await live.host.receive(event([subscription.id]))).toBe("stored");
     await service.flushPending();
     expect(await live.host.receive(event([subscription.id]))).toBe("duplicate");

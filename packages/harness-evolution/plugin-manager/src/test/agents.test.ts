@@ -132,10 +132,12 @@ describe("edits per Agent", () => {
     const t = await world({ loaded: [X, Y] });
     await copyFor(t.edits, "sx", "tune", "x-read");
     await copyFor(t.edits, "sy", "tune", "y-read");
-    expect((await t.edits.submit("tune", "X 的", {}, {}, { sessionId: "sx" })).application).toBe("applied");
+    const submittedX = await t.edits.submit("tune", "X 的", {}, {}, { sessionId: "sx" });
+    expect(submittedX.application, JSON.stringify(submittedX.failures)).toBe("applied");
     // Y's edit with the same name is still its own, still open, and still submits.
     expect((await t.edits.evolutionEdits({ agentId: Y })).length).toBe(0);
-    expect((await t.edits.submit("tune", "Y 的", {}, {}, { sessionId: "sy" })).application).toBe("applied");
+    const submittedY = await t.edits.submit("tune", "Y 的", {}, {}, { sessionId: "sy" });
+    expect(submittedY.application, JSON.stringify(submittedY.failures)).toBe("applied");
     expect(await bundlesOf(t.dataRoot, X)).toEqual(["x-read"]);
     expect(await bundlesOf(t.dataRoot, Y)).toEqual(["y-read"]);
     expect(t.multi.applied.map(item => item.id)).toEqual([X, Y]);

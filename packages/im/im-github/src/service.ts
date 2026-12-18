@@ -3,6 +3,7 @@ import type {
   ExternalEvent,
   OutboundReply,
   SourceAbortSignal,
+  SourceAccount,
   SourceConfigSchema,
   SourceHost,
   SourcePlugin,
@@ -52,19 +53,29 @@ function strings(value: unknown): string[] {
 function repositories(sub: SourceRuntimeSubscription): string[] {
   return strings(sub.filter.repositories);
 }
-function validate(input: SourceTestInput): void {
+function channelProblem(
+  { config, filter }: Pick<SourceAccount, "config" | "filter">,
+  mode: "input" | "poll" = "input",
+): string | undefined {
+  if (typeof config.login !== "string" || !config.login.trim()) return "请填写 GitHub 用户名。";
+  if (
+    !Array.isArray(filter.repositories) || !filter.repositories.length ||
+    filter.repositories.some((repo) => typeof repo !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repo))
+  ) return "请填写仓库，格式为 owner/repo。";
+  if (
+    !Array.isArray(filter.events) || !filter.events.length ||
+    filter.events.some((kind) => typeof kind !== "string" || !["pulls", "comments", "reviews"].includes(kind))
+  ) return "请选择 pulls、comments 或 reviews 事件。";
+  // 旧配置可能写入过小的值。运行时继续按至少 60 秒轮询，只在检查和保存时要求改正。
+  const seconds = filter.pollSeconds;
+  if (mode === "input" && seconds !== undefined && (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 60))
+    return "轮询间隔至少为 60 秒。";
+  return undefined;
+}
+function validate(input: SourceTestInput, mode: "input" | "poll" = "input"): void {
   if (!input.account?.secret) throw new Error("请填写 GitHub 访问令牌。");
-  if (!input.account.config.login) throw new Error("请填写 GitHub 用户名。");
-  if (
-    !strings(input.filter.repositories).length ||
-    strings(input.filter.repositories).some((repo) => !/^[\w.-]+\/[\w.-]+$/.test(repo))
-  )
-    throw new Error("请填写仓库，格式为 owner/repo。");
-  if (
-    !strings(input.filter.events).length ||
-    strings(input.filter.events).some((kind) => !["pulls", "comments", "reviews"].includes(kind))
-  )
-    throw new Error("请选择 pulls、comments 或 reviews 事件。");
+  const problem = channelProblem({ config: input.account.config, filter: input.filter }, mode);
+  if (problem) throw new Error(problem);
 }
 export function accepts(
   sub: SourceRuntimeSubscription,
@@ -91,6 +102,7 @@ export class GitHubSource implements SourcePlugin {
   readonly kind = "github" as const;
   readonly registered = true;
   readonly configSchema = configSchema;
+  readonly validateChannel = channelProblem;
   private readonly due = new Map<string, number>();
   private controller?: AbortController;
   private replyChain: Promise<unknown> = Promise.resolve();
@@ -149,7 +161,7 @@ export class GitHubSource implements SourcePlugin {
       }
       return { ok: true, message: "GitHub 账号与仓库读取正常。回复需 Pull requests: Write（或 Issues: Write）。" };
     } catch (error) {
-      return { ok: false, message: String(error) };
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
   }
   /** 每次只检查当前仓库的响应页；页内去重状态有界（每页至多 100 个 id）。 */
@@ -162,7 +174,7 @@ export class GitHubSource implements SourcePlugin {
       const subs = config.subscriptions.filter((sub) => sub.account === account.id);
       let interval = Math.max(60, ...subs.map((sub) => Number(sub.filter.pollSeconds) || 60));
       try {
-        for (const sub of subs) validate({ account, filter: sub.filter });
+        for (const sub of subs) validate({ account, filter: sub.filter }, "poll");
         for (const repo of new Set(subs.flatMap(repositories))) {
           for (const kind of ["pulls", "comments", "reviews"]) {
             if (!subs.some((sub) => repositories(sub).includes(repo) && strings(sub.filter.events).includes(kind)))
@@ -263,7 +275,7 @@ export class GitHubSource implements SourcePlugin {
         host.report({ state: "connected", accountId: account.id });
       } catch (error) {
         if (!this.controller?.signal.aborted)
-          host.report({ state: "error", accountId: account.id, reason: String(error) });
+          host.report({ state: "error", accountId: account.id, reason: error instanceof Error ? error.message : String(error) });
       }
       this.due.set(account.id, Math.max(this.due.get(account.id) ?? 0, this.now() + interval * 1_000));
     }

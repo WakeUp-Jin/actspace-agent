@@ -90,7 +90,7 @@ export async function createWorkspaceBranch(
 
   const state = await readGitRepositoryState(workspace.workspaceRoot, runner);
   if (!state.available) {
-    return mutationFailure("create_branch", "branch", workspace.workspaceRoot, "git_not_found", "Git is not available on this Mac.");
+    return mutationFailure("create_branch", "branch", workspace.workspaceRoot, "git_not_found", "Git is not available on this machine.");
   }
   if (!state.repository) {
     return mutationFailure("create_branch", "branch", workspace.workspaceRoot, "not_repository", "Current workspace is not a Git repository.");
@@ -132,7 +132,7 @@ export async function switchWorkspaceBranch(
 
   const state = await readGitRepositoryState(workspace.workspaceRoot, runner);
   if (!state.available) {
-    return mutationFailure("switch_branch", "branch", workspace.workspaceRoot, "git_not_found", "Git is not available on this Mac.");
+    return mutationFailure("switch_branch", "branch", workspace.workspaceRoot, "git_not_found", "Git is not available on this machine.");
   }
   if (!state.repository) {
     return mutationFailure("switch_branch", "branch", workspace.workspaceRoot, "not_repository", "Current workspace is not a Git repository.");
@@ -257,7 +257,7 @@ async function commitChangesInWorkspace(
 
   const state = await readGitRepositoryState(workspaceRoot, runner);
   if (!state.available) {
-    return mutationFailure(action, "commit", workspaceRoot, "git_not_found", "Git is not available on this Mac.");
+    return mutationFailure(action, "commit", workspaceRoot, "git_not_found", "Git is not available on this machine.");
   }
   if (!state.repository) {
     return mutationFailure(action, "commit", workspaceRoot, "not_repository", "Current workspace is not a Git repository.");
@@ -334,7 +334,7 @@ async function resolvePushTarget(
     return {
       ok: false,
       error: state.available ? "not_repository" : "git_not_found",
-      message: state.available ? "Current workspace is not a Git repository." : "Git is not available on this Mac.",
+      message: state.available ? "Current workspace is not a Git repository." : "Git is not available on this machine.",
     };
   }
   const branch = branchOverride || state.branch;
@@ -380,7 +380,7 @@ async function validateBranchName(
 ): Promise<{ ok: true } | { ok: false; error: "git_not_found" | "invalid_branch"; message: string }> {
   const validation = await runGit(runner, ["check-ref-format", "--branch", branchName], workspaceRoot);
   if (isGitRunSuccess(validation)) return { ok: true };
-  if (gitMissing(validation)) return { ok: false, error: "git_not_found", message: "Git is not available on this Mac." };
+  if (gitMissing(validation)) return { ok: false, error: "git_not_found", message: "Git is not available on this machine." };
   return { ok: false, error: "invalid_branch", message: "Branch name is not valid." };
 }
 
@@ -540,7 +540,7 @@ function gitMissing(result: GitRunResult): boolean {
 
 function sanitizeGitError(result: GitRunResult, workspaceRoot: string): string {
   if (result.timedOut) return "Git command timed out.";
-  if (gitMissing(result)) return "Git is not available on this Mac.";
+  if (gitMissing(result)) return "Git is not available on this machine.";
   const raw = (result.stderr || result.stdout || result.startError?.code || "Git command failed.").trim();
   return raw
     .replaceAll(workspaceRoot, "<workspace>")

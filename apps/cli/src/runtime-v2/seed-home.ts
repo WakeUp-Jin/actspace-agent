@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir, networkInterfaces } from "node:os";
 import { isIP } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
+import { desktopWorkspaceDirectoryName } from "@actspace/shared";
 import { resolveRuntimeDataRoot } from "./data-root";
 
 export const HOST_CONFIG_FILE = "host.json";
@@ -20,7 +21,7 @@ export function defaultWorkspacePath(home: string = homedir()): string { return 
 /** 桌面端首次启动时的默认工作目录：数据目录旁边的同名目录加 `-workspace`（`~/.actspace-dev` → `~/.actspace-dev-workspace`）。 */
 export function desktopWorkspacePath(configPath: string): string {
   const dataDir = dirname(configPath);
-  return resolve(dataDir, "..", "." + basename(dataDir).replace(/^\.+/, "") + "-workspace");
+  return resolve(dataDir, "..", desktopWorkspaceDirectoryName(basename(dataDir)));
 }
 
 export function seedHostConfig(options: { workspace?: string; server?: boolean } = {}) {

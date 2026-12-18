@@ -26,6 +26,7 @@ export interface JsonlStorageOptions {
 export class JsonlSessionStorage implements SessionStorage {
   readonly identity = Symbol("jsonl-session-storage");
   readonly #handles = new Set<SessionStorageHandle>();
+  readonly #prepareDiscard = new WeakMap<SessionStorageHandle, () => Promise<void>>();
   #closed = false;
   #queryReader?: JsonlQueryReader;
   readonly #queryProofs = new Map<string, { idle(): Promise<void>; stamp?: string; token: string; owned(): Promise<void> }>();
@@ -144,6 +145,7 @@ export class JsonlSessionStorage implements SessionStorage {
 
   async discard(handle: SessionStorageHandle): Promise<void> {
     if (!this.#handles.has(handle) || handle.access !== "write") throw new Error("Cannot discard a session without its writer.");
+    if (process.platform === "win32") await this.#prepareDiscard.get(handle)!();
     await handle.assertOwned();
     const layout = sessionFileLayout(this.options.dataRoot, handle.header.sessionId);
     const retired = join(layout.root, `.discard-${randomUUID()}`);
@@ -243,6 +245,16 @@ export class JsonlSessionStorage implements SessionStorage {
         if (failures.length) throw new AggregateError(failures.map(r => r.reason), "Storage handle cleanup failed.");
       }),
     };
+    if (writer && process.platform === "win32") {
+      // Windows cannot move a directory containing open files. Drain queued writes
+      // and close the journal, but retain the lease until the rename completes.
+      this.#prepareDiscard.set(handle, () => serialize(async () => {
+        await assertOwned();
+        blocked = true;
+        await writer.close();
+        history.close();
+      }));
+    }
     this.#handles.add(handle); return handle;
   }
 }

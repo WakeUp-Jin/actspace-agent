@@ -14,6 +14,36 @@ it("does not load all historical Sessions when General settings opens", async ()
   expect(list).not.toHaveBeenCalled(); expect(listPage).not.toHaveBeenCalled();
 });
 
+it("restores just the configured Session title and ignores an older preview", async () => {
+  let finish!: (value: { sessionId: string; title: string }) => void;
+  const pending = new Promise<{ sessionId: string; title: string }>(resolve => { finish = resolve; });
+  const getPreview = vi.fn(async ({ sessionId }: { sessionId: string }) => {
+    if (sessionId === "earlier") return pending;
+    if (sessionId === "gone") return null;
+    return { sessionId, title: "日常整理" };
+  });
+  const list = vi.fn(async () => []);
+  const listPage = vi.fn(async () => ({ items: [], groups: [], indexing: false, failed: 0 }));
+  const bridge = setupBridge({ "sessions.getPreview": getPreview, "sessions.list": list, "sessions.listPage": listPage });
+  function settingsFor(sessionId: string) {
+    return <ShortcutSettings settings={{ ...bridge.db.settings, shortcuts: { quickOpen: {
+      enabled: true, accelerator: "CommandOrControl+Shift+Space", target: { kind: "session", sessionId },
+    } } }} onSettingsChange={() => {}} />;
+  }
+  const view = render(settingsFor("earlier"));
+  await waitFor(() => expect(getPreview).toHaveBeenCalledWith({ sessionId: "earlier" }));
+  view.rerender(settingsFor("chosen"));
+  expect(await screen.findByText("日常整理")).toBeInTheDocument();
+  finish({ sessionId: "earlier", title: "旧选择" });
+  await pending;
+  expect(screen.queryByText("旧选择")).not.toBeInTheDocument();
+  view.rerender(settingsFor("gone"));
+  expect(screen.queryByText("日常整理")).not.toBeInTheDocument();
+  expect(await screen.findByText("无法读取会话，请重新选择")).toBeInTheDocument();
+  expect(list).not.toHaveBeenCalled();
+  expect(listPage).not.toHaveBeenCalled();
+});
+
 it("searches paged Session metadata only on demand and can choose a later page", async () => {
   const user = userEvent.setup();
   const list = vi.fn(async () => { throw new Error("Must not replay all Sessions"); });

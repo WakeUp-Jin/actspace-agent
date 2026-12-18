@@ -7,6 +7,48 @@ import type { HostRequestContext } from "../server.js";
 const WITH_MODEL = { workspaces: [{ id: "main", path: "/workspace" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" };
 const NO_MODEL = { workspaces: [{ id: "main", path: "/workspace" }], providers: [] };
 const context: HostRequestContext = { deviceId: "d", connectionId: "c", notify() {}, onClose() {}, afterReply() {} };
+it("keeps Harness runs out of user lists and prevents client writes and branches from internal run directories", async () => {
+  const run = { sessionId: "run", harnessEngineer: { runId: "h1" } };
+  const ordinary = { sessionId: "ordinary" };
+  const taskCommand = vi.fn(async () => ({ snapshot: { tasks: [] } }));
+  const mutate = vi.fn();
+  const rpc = fixtureRpc({
+    state: () => "ready", config: WITH_MODEL,
+    application: {
+      listSessions: async () => [run, ordinary],
+      inspectSession: async (id: string) => id === run.sessionId ? run : ordinary,
+      taskCommand, submitTask: mutate, forkMainSession: mutate, openSideChat: mutate, archiveSessions: mutate, setAgentMode: mutate,
+    },
+  } as unknown as HostRpcOptions);
+  await expect(rpc.dispatch("sessions.list", {}, context)).resolves.toEqual([ordinary]);
+  const sessionId = run.sessionId;
+  await rpc.dispatch("tasks.command", { sessionId, op: "snapshot" }, context);
+  await rpc.dispatch("tasks.command", { sessionId, op: "stop", runId: "active" }, context);
+  for (const [method, params] of [
+    ["tasks.submit", { sessionId, submissionId: "one", content: "continue" }],
+    ["tasks.command", { sessionId, op: "resume", revision: 2 }],
+    ["sessions.update", { sessionId, patch: { mode: "plan", expectedRevision: 0 } }],
+    ["sessions.fork", { sessionId, boundarySeq: 1, newSessionId: "child" }],
+    ["sessions.openSideChat", { parentSessionId: sessionId }],
+    ["sessions.archiveMany", { sessionIds: [ordinary.sessionId, sessionId] }],
+  ] as const) {
+    await expect(rpc.dispatch(method, params, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  }
+  expect(mutate).not.toHaveBeenCalled();
+  expect(taskCommand).toHaveBeenCalledTimes(2);
+});
+it("also prevents task submission from a legacy fork in the Host's Harness run directory", async () => {
+  const submitTask = vi.fn();
+  const rpc = fixtureRpc({
+    state: () => "ready", config: { ...WITH_MODEL, dataRoot: "D:/QA/Home" },
+    application: {
+      inspectSession: async () => ({ workspaceRoot: "d:\\qa\\home\\harness\\evolution\\runs\\one", lineage: { origin: "fork" } }),
+      taskCommand: async () => ({ snapshot: { tasks: [] } }), submitTask,
+    },
+  } as unknown as HostRpcOptions);
+  await expect(rpc.dispatch("tasks.submit", { sessionId: "old", submissionId: "one", content: "continue" }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  expect(submitTask).not.toHaveBeenCalled();
+});
 it("keeps ordinary attachments as artifact references instead of exposing Host paths in user text", async () => {
   const submitTask = vi.fn();
   const rpc = fixtureRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) }, uploads: { pin: async () => [{ id: "file", name: "notes.txt", size: 15 }], resolve: async () => ({ mediaType: "text/plain", path: "/private/host/uploads/file" }) } } as unknown as HostRpcOptions);
@@ -83,6 +125,12 @@ it("passes a rewind and the client's Run id to the application and maps rewind r
   expect(submitTask).toHaveBeenCalledWith("s", "a", "hi", "run-new");
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "b", content: "edited", rewind: { runId: "run-2", expectedThroughSeq: 40 }, agentRunId: "run-new" }, context);
   expect(rewindAndSubmit).toHaveBeenCalledWith("s", { runId: "run-2", expectedThroughSeq: 40 }, "b", "edited", "run-new");
+  const rewind = { runId: "run-1", expectedThroughSeq: 16, expectedHistoryGeneration: 2 };
+  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "fresh", content: "new", rewind }, context);
+  expect(rewindAndSubmit).toHaveBeenCalledWith("s", rewind, "fresh", "new", undefined);
+  for (const expectedHistoryGeneration of [-1, 1.2, "1", null, Number.MAX_SAFE_INTEGER + 1]) {
+    await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "bad", content: "x", rewind: { ...rewind, expectedHistoryGeneration } }, context)).rejects.toBeInstanceOf(HostRequestError);
+  }
   await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "c", content: "x", rewind: { runId: "r", expectedThroughSeq: -2 } }, context)).rejects.toBeInstanceOf(HostRequestError);
   await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "c", content: "x", rewind: { runId: "r", expectedThroughSeq: 1, extra: true } }, context)).rejects.toBeInstanceOf(HostRequestError);
   for (const [code, kind] of [["SESSION_BUSY", "CONFLICT"], ["REWIND_CONFLICT", "CONFLICT"], ["REWIND_INHERITED", "FORBIDDEN"]] as const) {
@@ -92,6 +140,21 @@ it("passes a rewind and the client's Run id to the application and maps rewind r
   const unrelated = new Error("SESSION_BUSY");
   rewindAndSubmit.mockRejectedValueOnce(unrelated);
   await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "e", content: "edited", rewind: { runId: "r", expectedThroughSeq: 1 } }, context)).rejects.toBe(unrelated);
+});
+
+it("checks history before pinning attachments, but still answers a retry of an accepted edit", async () => {
+  const submitTask = vi.fn(async () => ({})), rewindAndSubmit = vi.fn(), pin = vi.fn();
+  const rpc = fixtureRpc({ state: () => "ready", config: WITH_MODEL, uploads: { pin }, application: {
+    inspectSession: async () => ({ historyGeneration: 1, throughJournalSeq: 19 }),
+    taskCommand: async () => ({ snapshot: { sessionId: "s", revision: 19, tasks: [{ taskId: "t", submissionId: "accepted", content: "revised" }] } }),
+    rewindAndSubmit, submitTask,
+  } } as unknown as HostRpcOptions);
+  const input = { sessionId: "s", content: "revised", rewind: { runId: "r", expectedThroughSeq: 18, expectedHistoryGeneration: 0 } };
+  await expect(rpc.dispatch("tasks.submit", { ...input, submissionId: "old", uploadIds: ["a"] }, context)).rejects.toMatchObject({ kind: "CONFLICT", message: "REWIND_CONFLICT" });
+  expect(pin).not.toHaveBeenCalled();
+  await rpc.dispatch("tasks.submit", { ...input, submissionId: "accepted" }, context);
+  expect(submitTask).toHaveBeenCalledWith("s", "accepted", "revised", undefined);
+  expect(rewindAndSubmit).not.toHaveBeenCalled();
 });
 
 const hand = (overrides: Record<string, unknown> = {}) => ({

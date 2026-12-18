@@ -57,6 +57,8 @@ export function createEmptyStreamingState(): StreamingState {
 
 /** Renderer-owned live projection. Runtime owns execution; selection never disposes this state. */
 export type SessionRunState = {
+  /** A subagent streams through its parent and needs no separate task subscription. */
+  parentSessionId?: string;
   operationTaskId?: string;
   /** Reattached after renderer reload; completion comes from the host stream. */
   recovered?: boolean;

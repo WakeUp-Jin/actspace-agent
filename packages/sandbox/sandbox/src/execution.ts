@@ -19,18 +19,21 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   let killSent: (() => void) | undefined;
   let killWasSent = false;
-  const sendKill = () => {
+  const sendKill = async () => {
     if (!child || killWasSent) return;
     killWasSent = true;
     if (killTimer !== undefined) clearTimeout(killTimer);
     child.signalGroup("SIGKILL");
-    killSent?.();
+    if (child.pendingSignal) await child.pendingSignal;
+    if (!finished) killSent?.();
   };
-  const stop = (reason: StopReason) => {
+  const stop = async (reason: StopReason) => {
     if (finished || stopReason) return;
     stopReason = reason;
     if (!child) return; // Still preparing; the run loop observes stopReason before spawning.
     child.signalGroup("SIGTERM");
+    if (child.pendingSignal) await child.pendingSignal;
+    if (finished || killWasSent) return;
     killTimer = setTimeout(sendKill, timing.killGraceMs);
     killTimer.unref?.();
   };
@@ -45,7 +48,7 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
     let launch: PreparedLaunch | undefined;
     let spec: HostProcessSpec;
     if (isolation === "sandboxed") {
-      const selection = await input.registry.select(policy.requiredCapabilities);
+      const selection = await input.registry.select(policy.requiredCapabilities, input.request.tool);
       if (!selection.ok) return { outcome: { status: "prepare_failed", reasons: selection.reasons }, facts: { ...facts, cleanup: "ok" } };
       facts = { ...facts, backend: { id: selection.backend.id, version: selection.version }, capabilities: selection.capabilities };
       try { launch = await selection.backend.prepare(policy); }
@@ -60,7 +63,19 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
       if (killTimer !== undefined) clearTimeout(killTimer);
       const guard = snapshot === undefined ? undefined : await restoreGuardedPaths(snapshot);
       let cleanup: SandboxFacts["cleanup"] = "ok";
-      if (launch) try { await launch.dispose(); } catch (error) { cleanup = { failed: message(error) }; }
+      if (launch?.commit && outcome.status !== "prepare_failed") {
+        if (outcome.status === "exited" && outcome.exitCode === 0 && !outcome.signal && !guard?.failed.length) {
+          try {
+            const skipped = await launch.commit();
+            facts = { ...facts, writeback: { status: "committed", skipped: skipped ?? [] } };
+          } catch (error) { cleanup = { failed: message(error) }; }
+        } else {
+          facts = { ...facts, writeback: { status: "discarded" } };
+        }
+      }
+      if (launch) try { await launch.dispose(); } catch (error) {
+        cleanup = { failed: cleanup === "ok" ? message(error) : [cleanup.failed, message(error)].join(", ") };
+      }
       return { outcome, facts: { ...facts, cleanup }, ...(guard === undefined ? {} : { guard }) };
     };
     if (stopReason) return finish({ status: stopReason, exitCode: null, signal: null, residual: false });
@@ -91,8 +106,8 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
 
   return Object.freeze({
     onOutput: (listener: (chunk: OutputChunk) => void) => { listeners.add(listener); },
-    terminate: () => stop("cancelled"),
-    forceTerminate: () => { stop("cancelled"); sendKill(); },
+    terminate: () => { void stop("cancelled"); },
+    forceTerminate: () => { void stop("cancelled"); void sendKill(); },
     result,
   });
 }
@@ -101,6 +116,7 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
 async function groupSurvives(child: HostProcess, waitMs: number): Promise<boolean> {
   if (!child.groupAlive()) return false;
   child.signalGroup("SIGKILL");
+  if (child.pendingSignal) await child.pendingSignal;
   for (let waited = 0; waited < waitMs; waited += RESIDUAL_POLL_MS) {
     await new Promise(resolveWait => setTimeout(resolveWait, RESIDUAL_POLL_MS));
     if (!child.groupAlive()) return false;

@@ -92,9 +92,15 @@ function replay(text: string, options: { frameStep?: number; onFrame?: FrameChec
 /** 两个懒加载 chunk（数学、HTML）先加载好：回放和一次性渲染都直接用，不比较加载前的原文状态。 */
 async function preloadChunks() {
   const preload = render(view("公式 $x$ 和 <kbd>K</kbd>", false));
-  await waitFor(() => expect(preload.container.querySelector(".katex")).not.toBeNull());
-  await waitFor(() => expect(preload.container.querySelector("kbd")).not.toBeNull());
-  preload.unmount();
+  try {
+    // Windows 冷加载两个动态模块有时超过一秒。只等到真实 DOM 就绪，不改变回放时钟。
+    await waitFor(() => {
+      expect(preload.container.querySelector(".katex")).not.toBeNull();
+      expect(preload.container.querySelector("kbd")).not.toBeNull();
+    }, { timeout: 10_000 });
+  } finally {
+    preload.unmount();
+  }
 }
 
 describe("等价：逐帧回放结束后的 DOM 与一次性渲染相同", () => {

@@ -154,10 +154,16 @@
       "path": "./../../sandbox/sandbox/tsconfig.build.json"
     },
     {
+      "path": "./../../sandbox/sandbox-appcontainer/tsconfig.build.json"
+    },
+    {
       "path": "./../../sandbox/sandbox-nono/tsconfig.build.json"
     },
     {
       "path": "./../../sandbox/sandbox-seatbelt/tsconfig.build.json"
+    },
+    {
+      "path": "./../../sandbox/sandbox-windows/tsconfig.build.json"
     },
     {
       "path": "./../scope/tsconfig.build.json"
@@ -239,6 +245,9 @@
     },
     {
       "path": "./../../image/tool-image-inspection/tsconfig.build.json"
+    },
+    {
+      "path": "./../../shell/tool-pwsh/tsconfig.build.json"
     },
     {
       "path": "./../../hand/tool-remote-hand/tsconfig.build.json"

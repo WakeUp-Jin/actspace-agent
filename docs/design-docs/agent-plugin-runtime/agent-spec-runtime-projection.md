@@ -719,6 +719,8 @@ accepted 与 durable 不合并。对外宣称“已持久化”的 API 必须经
 
 ### Global Aggregate
 
+会话的 `updatedAt` 从 `createdAt` 起算，按日志顺序取最后一个非 `session/end-seed` 事件的时间。收尾记录仍推进 `throughJournalSeq`。Runtime、客户端增量、列表索引与转录的最后活动时间遵循同一规则，正常退出不会把旧会话移到顶部或标成未读。列表投影 v2 在首次读取旧索引时按会话分批重建，保留使用统计游标。
+
 Global Index 保存每个 Session 的摘要贡献，并用新水位替换旧贡献。它不保存完整消息，也不作为 Agent resume 输入。Usage Index 保存按 Session 水位校验的 `UsageActivityRow[]`，统计页从这些行聚合，缺失时才回到 Journal replay。
 
 ```ts

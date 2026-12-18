@@ -1,4 +1,4 @@
-import { normalizeModelKey, type UsageActivityRow, type UsageActivityStatus, usageActivityCost, usageActivityTokens } from "@actspace/shared";
+import { normalizeModelKey, requestModelIdentity, type RequestModelIdentity, type UsageActivityRow, type UsageActivityStatus, usageActivityCost, usageActivityTokens } from "@actspace/shared";
 import type { RuntimeJsonValue, RuntimeSessionSnapshot, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 
 
@@ -14,6 +14,7 @@ type ActivityRequestState = {
   providerId?: string;
   model?: string;
   modelKey?: UsageActivityRow["modelKey"];
+  identity?: RequestModelIdentity;
   attempt?: number;
   header: SessionEventEnvelopeV1;
   context?: SessionEventEnvelopeV1;
@@ -81,6 +82,7 @@ export function projectSessionUsageActivities(snapshot: UsageSession, journal: r
       state.context = event;
       const contextSnapshot = record(data.snapshot);
       const prepared = record(contextSnapshot.prepared);
+      state.identity = requestModelIdentity(prepared.modelIdentity);
       state.providerId = string(prepared.route) ?? state.providerId;
       state.model = string(prepared.model) ?? state.model;
       state.modelKey = modelKeyFor(state.providerId, state.model);
@@ -143,7 +145,8 @@ function activityRowForAuxiliary(snapshot: UsageSession, start: SessionEventEnve
   const usage = record(terminal.usage);
   const cost = usageActivityCost(usage);
   const pricing = cost.costProvenance?.pricingSnapshot;
-  const providerId = pricing?.providerId ?? string(data.routeId) ?? undefined;
+  const identity = requestModelIdentity(data.modelIdentity) ?? pricing;
+  const providerId = identity?.providerId ?? string(data.routeId) ?? undefined;
   const model = pricing?.apiModel ?? string(data.model) ?? undefined;
   const startedAt = string(data.startedAt) ?? start.time;
   const endedAt = end ? string(terminal.finishedAt) ?? end.time : undefined;
@@ -155,8 +158,8 @@ function activityRowForAuxiliary(snapshot: UsageSession, start: SessionEventEnve
     requestId: string(data.attemptId) ?? undefined, callId: string(data.callId) ?? undefined,
     logicalRequestId: string(data.logicalRequestId) ?? undefined, purpose: data.purpose as UsageActivityRow["purpose"],
     routeId: string(data.routeId) ?? undefined, providerId, model,
-    modelKey: modelKeyFor(providerId, model),
-    ...(pricing?.connectionId ? { connectionId: pricing.connectionId } : {}),
+    modelKey: normalizeModelKey(identity?.modelKey) ?? modelKeyFor(providerId, model),
+    ...(identity?.connectionId ? { connectionId: identity.connectionId } : {}),
     ...(snapshot.workspaceRoot ? { workspaceRoot: snapshot.workspaceRoot } : {}),
     startedAt, ...(endedAt ? { endedAt, durationMs: duration(startedAt, endedAt) } : {}),
     attempt: finiteInteger(data.attempt) ?? undefined,
@@ -174,6 +177,11 @@ function activityRowForRequest(snapshot: UsageSession, state: ActivityRequestSta
   const reason = string(terminalData.finishReason) ?? string(terminalData.reason);
   const status = terminal ? requestActivityStatus(reason) : state.retry ? "error" : "running";
   const cost = usageActivityCost(usage);
+  const pricing = cost.costProvenance?.pricingSnapshot;
+  const identity = state.identity ?? pricing;
+  const providerId = identity?.providerId ?? state.providerId;
+  const model = pricing?.apiModel ?? state.model;
+  const modelKey = normalizeModelKey(identity?.modelKey) ?? state.modelKey;
   const relatedEventSeqs = [state.header.seq, state.context?.seq, state.retry?.seq, state.retryStarted?.seq, state.assistant?.seq, state.stepEnd?.seq].filter((seq): seq is number => typeof seq === "number");
   const endedAt = terminal?.time ?? state.retry?.time;
   // 首字时间只在新日志里有；老会话缺失时两段都不记（页面算「没有首字记录」）。
@@ -190,9 +198,10 @@ function activityRowForRequest(snapshot: UsageSession, state: ActivityRequestSta
     requestId: state.requestId,
     ...(state.retry?.data && string(retryData.retryId) ? { retryId: string(retryData.retryId)! } : {}),
     ...(state.retryOfRequestId ? { retryOfRequestId: state.retryOfRequestId } : {}),
-    ...(state.providerId ? { providerId: state.providerId } : {}),
-    ...(state.modelKey ? { modelKey: state.modelKey } : {}),
-    ...(state.model ? { model: state.model } : {}),
+    ...(providerId ? { providerId } : {}),
+    ...(modelKey ? { modelKey } : {}),
+    ...(model ? { model } : {}),
+    ...(identity?.connectionId ? { connectionId: identity.connectionId } : {}),
     ...(snapshot.workspaceRoot ? { workspaceRoot: snapshot.workspaceRoot } : {}),
     startedAt: state.header.time,
     ...(endedAt ? { endedAt } : {}),
@@ -202,7 +211,6 @@ function activityRowForRequest(snapshot: UsageSession, state: ActivityRequestSta
     ...(state.attempt === undefined ? {} : { attempt: state.attempt }),
     tokens: usageActivityTokens(usage),
     ...cost,
-    ...(cost.costProvenance?.pricingSnapshot ? { providerId: cost.costProvenance.pricingSnapshot.providerId, model: cost.costProvenance.pricingSnapshot.apiModel, ...(cost.costProvenance.pricingSnapshot.connectionId ? { connectionId: cost.costProvenance.pricingSnapshot.connectionId } : {}) } : {}),
     status,
     sourceEventSeq: state.header.seq,
     relatedEventSeqs: [...new Set(relatedEventSeqs)].sort((left, right) => left - right),

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, Square } from "lucide-react";
 import {
   DEFAULT_SPEECH_SETTINGS,
@@ -22,16 +22,18 @@ const SPEECH_MODEL_OPTIONS = SPEECH_MODELS.map((value) => ({ value, label: value
 /** 英语学习插件的语音状态（有没有 Key、在不在播放），订阅变化事件，按 revision 只收更新的。 */
 function useEnglishLearningState() {
   const [state, setState] = useState<EnglishLearningState | null>(null);
+  // An error or completion notification can arrive before the preview RPC
+  // resolves. Use the same ordering for action replies and pushed changes.
+  const accept = useCallback((next: EnglishLearningState) => {
+    setState(previous => !previous || next.revision >= previous.revision ? next : previous);
+  }, []);
   useEffect(() => {
     let cancelled = false;
-    const accept = (next: EnglishLearningState) => {
-      if (!cancelled) setState((previous) => (!previous || next.revision >= previous.revision ? next : previous));
-    };
     const remove = eventsApi.englishLearningStateChanged(accept);
-    void englishLearningApi.getState().then(accept).catch(() => undefined);
+    void englishLearningApi.getState().then(next => { if (!cancelled) accept(next); }).catch(() => undefined);
     return () => { cancelled = true; remove(); };
-  }, []);
-  return [state, setState] as const;
+  }, [accept]);
+  return [state, accept] as const;
 }
 
 /**
@@ -41,25 +43,27 @@ function useEnglishLearningState() {
 export function SpeechServiceRow({
   settingsV4,
   onUpdateNamespace,
+  onRefresh,
   autoOpen = false,
   onAutoOpened,
 }: {
   settingsV4?: SettingsV4Snapshot | null;
   onUpdateNamespace: (input: SettingsV4NamespacePatch) => Promise<SettingsV4Snapshot | null>;
+  onRefresh: () => Promise<void>;
   autoOpen?: boolean;
   onAutoOpened?: () => void;
 }) {
-  const [state, setState] = useEnglishLearningState();
+  const [state, accept] = useEnglishLearningState();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLElement | null>(null);
   const hasKey = state?.hasApiKey === true;
   const saved = settingsV4?.settings.media.speech ?? DEFAULT_SPEECH_SETTINGS;
 
   useEffect(() => {
-    if (!autoOpen || !state) return;
+    if (!autoOpen || !state || !settingsV4) return;
     setOpen(true);
     onAutoOpened?.();
-  }, [autoOpen, state, onAutoOpened]);
+  }, [autoOpen, state, settingsV4, onAutoOpened]);
 
   return (
     <>
@@ -71,7 +75,7 @@ export function SpeechServiceRow({
           <ServiceRowControl
             label="语音播放"
             configured={hasKey}
-            disabled={!state}
+            disabled={!state || !settingsV4}
             onOpen={(trigger) => {
               triggerRef.current = trigger;
               setOpen(true);
@@ -84,8 +88,9 @@ export function SpeechServiceRow({
           state={state}
           saved={saved}
           returnFocus={triggerRef.current}
-          onStateChange={setState}
+          onStateChange={accept}
           onUpdateNamespace={onUpdateNamespace}
+          onRefresh={onRefresh}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -99,6 +104,7 @@ export function SpeechSettingsDialog({
   returnFocus,
   onStateChange,
   onUpdateNamespace,
+  onRefresh,
   onClose,
 }: {
   state: EnglishLearningState | null;
@@ -106,6 +112,7 @@ export function SpeechSettingsDialog({
   returnFocus?: HTMLElement | null;
   onStateChange: (state: EnglishLearningState) => void;
   onUpdateNamespace: (input: SettingsV4NamespacePatch) => Promise<SettingsV4Snapshot | null>;
+  onRefresh: () => Promise<void>;
   onClose: () => void;
 }) {
   const notifySaved = useSettingsSaveNotice();
@@ -133,16 +140,20 @@ export function SpeechSettingsDialog({
     setBusy("save");
     setError(null);
     try {
+      // Setting a Key also advances the Host revision. Save preferences against
+      // the displayed snapshot first so a conflict never changes the Key.
+      const speech: SpeechSettings = { ...DEFAULT_SPEECH_SETTINGS, model, voiceId: voice.trim(), speed };
+      if (speech.model !== saved.model || speech.voiceId !== saved.voiceId || speech.speed !== saved.speed) {
+        await onUpdateNamespace({ namespace: "media", patch: { speech } });
+      }
       if (key.trim()) {
         const result = await providersApi.setKey({ provider: "speech-minimax", apiKey: key.trim() });
         if (!result.ok) {
           setError(result.error ?? "Key 保存失败，请重试。");
           return;
         }
-      }
-      const speech: SpeechSettings = { ...DEFAULT_SPEECH_SETTINGS, model, voiceId: voice.trim(), speed };
-      if (speech.model !== saved.model || speech.voiceId !== saved.voiceId || speech.speed !== saved.speed) {
-        await onUpdateNamespace({ namespace: "media", patch: { speech } });
+        setKey("");
+        await onRefresh();
       }
       onStateChange(await englishLearningApi.getState());
       notifySaved();
@@ -160,6 +171,7 @@ export function SpeechSettingsDialog({
     try {
       const result = await providersApi.clearKey({ provider: "speech-minimax" });
       if (!result.ok) throw new Error();
+      await onRefresh();
       onStateChange(await englishLearningApi.getState());
       notifySaved("已断开");
       onClose();
