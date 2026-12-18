@@ -164,7 +164,6 @@ export function ToolsSection({
           <SettingRow
             key={tool.name}
             title={tool.label}
-            description={tool.description}
             control={<Toggle checked={tools.isEnabled(tool.name)} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
           />
         ))}

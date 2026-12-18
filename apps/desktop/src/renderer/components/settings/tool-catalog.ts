@@ -8,7 +8,7 @@
 export interface ToolCatalogItem {
   name: string;
   label: string;
-  /** 只写敏感能力警示或运行条件；普通工具标题已够，不写说明。 */
+  /** 只有敏感能力开关写一句警示；普通工具标题已够，不写说明。 */
   description?: string;
   /** true 表示是否可用取决于供应商或 Host 扩展配置。 */
   conditional?: boolean;
@@ -28,7 +28,7 @@ export const TOOL_ITEMS: ToolCatalogItem[] = [
   { name: "web_search", label: "联网搜索", conditional: true },
   { name: "generate_image", label: "图片生成", conditional: true },
   { name: "inspect_image", label: "图片分析", conditional: true },
-  { name: "pwsh", label: "PowerShell 终端", description: "仅在本机 Windows 上生效，需可用的 PowerShell 7 或 Windows PowerShell 5.1。", conditional: true },
+  { name: "pwsh", label: "PowerShell 终端", conditional: true },
   { name: "bash", label: "Bash 终端" },
   { name: "browser_cua", label: "截图与鼠标键盘操作", conditional: true, group: "browser", kind: "tool" },
   { name: "browser_dom", label: "按页面节点操作", conditional: true, group: "browser", kind: "tool" },

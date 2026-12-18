@@ -405,7 +405,7 @@ describe("SettingsPage", () => {
       renderSettingsPage();
       await userEvent.click(await screen.findByRole("button", { name: "工具" }));
       const powerShell = await screen.findByRole("switch", { name: "PowerShell 终端" });
-      expect(screen.getByText(/本机 Windows.*PowerShell 7.*5\.1/)).toBeInTheDocument();
+      expect(screen.queryByText(/本机 Windows.*PowerShell 7.*5\.1/)).not.toBeInTheDocument();
       expect(powerShell).toHaveAttribute("aria-checked", "true");
       expect(screen.queryByRole("switch", { name: "Bash 终端" })).not.toBeInTheDocument();
       expect(screen.queryByRole("switch", { name: /执行前确认/ })).not.toBeInTheDocument();
@@ -488,7 +488,8 @@ describe("SettingsPage", () => {
     try {
       renderSettingsPage();
       await userEvent.click(await screen.findByRole("button", { name: "更新" }));
-      expect(await screen.findByText(/解压新版.*ActSpace.exe/)).toBeInTheDocument();
+      expect(await screen.findByText("Windows 便携版")).toBeInTheDocument();
+      expect(screen.queryByText(/解压新版/)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "选择目录" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "构建并更新" })).not.toBeInTheDocument();
       expect(screen.queryByText(/Actspace\.app/)).not.toBeInTheDocument();

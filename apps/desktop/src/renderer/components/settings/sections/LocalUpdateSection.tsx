@@ -19,9 +19,6 @@ export function LocalUpdateSection() {
       <SettingGroup title="手动更新" headingLevel={3}>
         <SettingRow
           title={windows ? "Windows 便携版" : "Linux 桌面版"}
-          description={windows
-            ? "退出 ActSpace，解压新版 ZIP 到新目录，运行其中的 ActSpace.exe。"
-            : "退出 ActSpace，使用新版 Linux 软件包更新应用。"}
         />
       </SettingGroup>
     );
