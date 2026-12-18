@@ -60,7 +60,7 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 别处的 Markdown 不排除：官网内容（`apps/site/src/content/**`）、内置 skill、prompt 和测试夹具是构建和测试的输入，改了要跑 CI。维护时注意三点：
 
 - 让某个 job 读 `docs/` 下的新文件时，要把它加到 `push.paths` 的第 3 段和 `changes` 里 `case` 的开头，否则只改它的提交不会跑 CI。
-- `main` 上只改文档的提交没有 `ci.yml` 的运行（`仓库基础检查` 照常跑）。发布时按[发布前的 main CI 检查](#发布前的-main-ci-检查)核对祖先提交和完整改动。
+- `main` 上只改文档的提交没有 `ci.yml` 的运行（`仓库基础检查` 照常跑）。发布时按[标签推送与手动运行](#标签推送与手动运行)核对祖先提交和完整改动。
 - GitHub 的 `paths` 只取 diff 的前 300 个文件做匹配。一次 push 到 `main` 超过 300 个文件、排在前面的 300 个又全是被排除的文档时，工作流不会触发，要到 Actions 页手动运行 `CI`。手动运行可验证工程，但不能代替发布所需的 main push CI。PR 和发布回退用本地 `git diff`，没有这个上限。
 
 PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送：PR 里只要有一个提交改了代码，之后每次推送都会跑工程 job，哪怕那次只改文档。
