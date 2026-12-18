@@ -73,8 +73,8 @@ internal static partial class Runner {
         else python = null;
         // Under an AppContainer, Windows PowerShell may not initialize a drive for C:.
         string script = "$ErrorActionPreference = 'Stop'\n" +
-            // Server images may not auto-load the drive cmdlets in an isolated profile.
-            (args[4] == "5" ? "Import-Module Microsoft.PowerShell.Management -ErrorAction Stop\n" : "") +
+            // Server images may not auto-load the drive and output cmdlets in an isolated profile.
+            (args[4] == "5" ? "Import-Module Microsoft.PowerShell.Management,Microsoft.PowerShell.Utility -ErrorAction Stop\n" : "") +
             "$null = New-PSDrive -Name Work -PSProvider FileSystem -Root '" + workspace.Replace("'", "''") + "'\n" +
             "Set-Location -LiteralPath 'Work:\\" + cwd.Substring(workspace.Length).TrimStart('\\').Replace("'", "''") + "'\n" +
             "[Environment]::CurrentDirectory = '" + cwd.Replace("'", "''") + "'\n" + args[5];

@@ -6,7 +6,7 @@
 
 Host 通过 `resources.appContainerPath` 提供 `appcontainer.exe` 的绝对路径。未指定时，插件在 `resources.windowsSandboxPath` 指向的 `wxc-exec.exe` 同目录查找它。探测和启动前都要校验同目录的 `appcontainer.exe.sha256`。开发构建的资源目录为仓库根目录下的 `dist/sandbox-components/win32-x64/`。
 
-Windows PowerShell 5.1 使用系统自带的程序，在创建工作区驱动器前加载 `Microsoft.PowerShell.Management`。PowerShell 7 会额外复制所选安装中的运行时和一组内置模块到只读工具目录。启动时把 `PSModulePath` 设为解释器自己的 `Modules` 目录。此副本不计入工作区的容量上限。依赖其他模块或用户配置的脚本可能无法运行。
+启动时把 `PSModulePath` 设为解释器自己的 `Modules` 目录。Windows PowerShell 5.1 使用系统自带的程序，在创建工作区驱动器前加载 `Microsoft.PowerShell.Management` 和 `Microsoft.PowerShell.Utility`。PowerShell 7 会额外复制所选安装中的运行时和一组内置模块到只读工具目录。此副本不计入工作区的容量上限。依赖其他模块或用户配置的脚本可能无法运行。
 
 - 在允许写入的目录中选择包含当前工作目录且最接近它的工作区根。工作区和会话临时目录使用独立的临时副本，保留工作目录相对于根的位置。脚本应优先用相对路径。PowerShell 的 `Work:` 驱动器表示工作区，调用 .NET 文件 API 时可用 `[Environment]::CurrentDirectory` 获取当前副本中的原生路径。硬编码的原工作区绝对路径可能无法访问。
 - 子进程使用独立用户目录和受限的环境变量。默认 `PATH` 只包含系统目录和所选 PowerShell 目录，不继承 Host 的工具路径。

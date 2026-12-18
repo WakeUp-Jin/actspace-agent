@@ -127,6 +127,8 @@ describe.runIf(force || (windows && existsSync(helper)))("native Windows AppCont
     const f = await fixture();
     const child = Buffer.from(isolationChecks("child", f.secretsPath) + "\nexit 0", "utf16le").toString("base64");
     const run = f.start(path, [
+      // Windows Server can lack module auto-loading in a fresh AppContainer.
+      ...(version === "5.1" ? ["$PSModuleAutoLoadingPreference = 'None'"] : []),
       isolationChecks("parent", f.secretsPath),
       "& ([IO.Path]::Combine($PSHOME, '" + basename(path) + "')) -NoLogo -NoProfile -NonInteractive -EncodedCommand " + child,
       "if ($LASTEXITCODE -ne 0) { exit 42 }",

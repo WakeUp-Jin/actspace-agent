@@ -16,6 +16,8 @@
 
 ### 🛠 Changes Overview
 
+- 在 Windows PowerShell 5.1 的 AppContainer 回归用例中关闭模块自动加载，复现 Windows Server 上缺少 `Write-Output` 的问题。显式加载内置 Utility 模块，保持网络隔离和写回断言。
+
 - PR #158 第二轮复验中，工作树测试等待实际检出后再查状态，避免把后台任务登记成功当作检出完成。Linux 启动脚本直接解析 Electron 安装路径，避免首次下载提示混入路径。AppContainer 指定内置模块目录，并在 Windows PowerShell 5.1 中先加载驱动器命令。按并发实测调整双 Host 恢复用例总时限，保留独立启动和关闭期限。
 
 - 12 月 18 日跟进 PR #158 的三端检查。修复计划标题层级。Ubuntu 的源码及解压包测试只给待测程序加载临时 AppArmor 规则，保留 Chromium 沙箱。Windows 的共享脚本目录和验收目录使用系统规范路径，避免短路径别名导致路径核对失败。给冷启动的管理目录权限检查和真实插件构建单独设置超时。工作树用例核对检出内容并输出失败原因。
