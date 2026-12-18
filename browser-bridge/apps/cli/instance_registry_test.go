@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 )
 
@@ -124,5 +125,31 @@ func TestWindowsRejectsUnverifiableNativeHostInstance(t *testing.T) {
 	}
 	if readInstanceRecord(path, 0, &record) {
 		t.Fatal("inherited directory access must not be treated as an owner-only record")
+	}
+}
+
+func TestRecordRetryIsBoundedAndWindowsOnly(t *testing.T) {
+	for _, tc := range []struct {
+		err   error
+		retry bool
+	}{
+		{os.ErrPermission, false},
+		{&os.PathError{Op: "open", Err: syscall.Errno(5)}, false},
+		{&os.PathError{Op: "open", Err: syscall.Errno(32)}, true},
+		{&os.LinkError{Op: "rename", Err: syscall.Errno(5)}, true},
+	} {
+		err := tc.err
+		attempts := 0
+		got := retryRecordIO(func() error {
+			attempts++
+			return err
+		})
+		want := 1
+		if runtime.GOOS == "windows" && tc.retry {
+			want = 6
+		}
+		if got != err || attempts != want {
+			t.Fatalf("got %v after %d attempts, want %v after %d", got, attempts, err, want)
+		}
 	}
 }

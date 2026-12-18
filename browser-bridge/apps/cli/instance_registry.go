@@ -5,12 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
+	"syscall"
 	"time"
 )
 
@@ -74,15 +77,41 @@ func writeInstanceRecord(path string, record any) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), path)
+	return retryRecordIO(func() error { return os.Rename(temp.Name(), path) })
+}
+
+// Bound the wait to 155 ms per record. Replacing a destination still open
+// without delete sharing can also surface as access denied on Windows.
+func retryRecordIO(operation func() error) error {
+	const sharingViolation = syscall.Errno(32)
+	const accessDenied = syscall.Errno(5)
+	err := operation()
+	for attempt := 0; runtime.GOOS == "windows" && err != nil && attempt < 5; attempt++ {
+		link, rename := err.(*os.LinkError)
+		if !errors.Is(err, sharingViolation) && !(rename && link.Op == "rename" && errors.Is(err, accessDenied)) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond << attempt)
+		err = operation()
+	}
+	return err
 }
 
 func readInstanceRecord(path string, maxAge time.Duration, target any) bool {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	file, err := os.Open(path)
+	var info os.FileInfo
+	var file *os.File
+	err := retryRecordIO(func() error {
+		var err error
+		info, err = os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return os.ErrInvalid
+		}
+		file, err = os.Open(path)
+		return err
+	})
 	if err != nil {
 		return false
 	}
