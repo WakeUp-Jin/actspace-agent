@@ -60,8 +60,15 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
       if (killTimer !== undefined) clearTimeout(killTimer);
       const guard = snapshot === undefined ? undefined : await restoreGuardedPaths(snapshot);
       let cleanup: SandboxFacts["cleanup"] = "ok";
-      if (launch?.commit && outcome.status === "exited" && outcome.exitCode === 0 && !outcome.signal && !guard?.failed.length) {
-        try { await launch.commit(); } catch (error) { cleanup = { failed: message(error) }; }
+      if (launch?.commit && outcome.status !== "prepare_failed") {
+        if (outcome.status === "exited" && outcome.exitCode === 0 && !outcome.signal && !guard?.failed.length) {
+          try {
+            const skipped = await launch.commit();
+            facts = { ...facts, writeback: { status: "committed", skipped: skipped ?? [] } };
+          } catch (error) { cleanup = { failed: message(error) }; }
+        } else {
+          facts = { ...facts, writeback: { status: "discarded" } };
+        }
       }
       if (launch) try { await launch.dispose(); } catch (error) {
         cleanup = { failed: cleanup === "ok" ? message(error) : [cleanup.failed, message(error)].join(", ") };

@@ -17,7 +17,7 @@ function definition(shell?: PowerShell): ToolDefinition {
     modes: ["agent"], concurrency: "exclusive", sensitiveArgumentPaths: ["/command"], resultSchemaVersion: 1,
     effects: [{ capabilityId: "process", mode: "execute", resourceScope: "workspace" }],
     description: shell
-      ? "Run one non-interactive PowerShell " + shell.version + " command on Windows without a profile. Use PowerShell syntax and the dedicated file tools for file operations. Large results include an output artifact. Use task_output to read background output."
+      ? "Run one non-interactive PowerShell " + shell.version + " command on Windows without a profile. Use PowerShell syntax and the dedicated file tools for file operations. Large results include an output artifact. Use task_output to read background output. In AppContainer, only exit 0 writes back new and modified files. Deletions and renames are not synchronized."
       : unavailable,
     inputSchema: {
       type: "object", additionalProperties: false, required: ["command", "intent"],

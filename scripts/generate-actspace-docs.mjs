@@ -256,6 +256,11 @@ function renderPluginPage(entry, ctx) {
     lines.push("", "## 需要的 Host 能力", "", ...list(host.required ?? [], (item) => `\`${item}\`（必需）`), ...list(host.optional ?? [], (item) => `\`${item}\`（可选）`));
   }
   lines.push("", "## 注册的工具", "", ...(tools.length > 0 ? list(tools) : ["没有。"]));
+  if (entry.id === "sandbox-appcontainer" || entry.id === "pwsh-tools") {
+    lines.push("", "## AppContainer 写回", "",
+      "在 AppContainer 中，`pwsh` 只有正常以 0 退出才回写副本中新增和修改的普通文件。非零退出、超时或取消时，结果会说明副本改动已丢弃，工作区未改变。",
+      "", "删除和重命名不会同步，原路径保留，改名目标不会写回。其他新增和修改通过冲突检查后照常写回。结果最多列出 10 个跳过项，改名显示为「原路径 → 新路径」。");
+  }
   if (events.length > 0) lines.push("", "## 登记的事件类型", "", ...list(events));
   lines.push(
     "", "## 谁依赖它", "",

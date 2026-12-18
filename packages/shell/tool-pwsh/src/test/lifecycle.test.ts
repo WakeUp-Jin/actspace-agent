@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CordisContextClass } from "@actspace/cordis-adapter";
-import type { SandboxRequest, SandboxService } from "@actspace/sandbox/types";
+import type { SandboxRequest, SandboxResult, SandboxService } from "@actspace/sandbox/types";
 import type { BackgroundTaskHost } from "@actspace/background-tasks";
 import { grantCoversProcess, ToolRuntime, type ToolExecutionContext, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { discoverPowerShell, type PowerShell } from "../interpreter.js";
@@ -78,6 +78,7 @@ describe("PowerShell admission", () => {
     const [registration] = registerTools(runtime, { execute }, shell);
     try {
       expect(runtime.registry.listDefinitions()).toMatchObject([{ name: "pwsh", modes: ["agent"], description: expect.stringContaining(shell.version) }]);
+      expect(runtime.registry.listDefinitions()[0].description).toMatch(/AppContainer.*exit 0.*deletions and renames/i);
       const run = async (argv: Args) => runtime.executeBatch([{
         name: "pwsh", callId: "call", arguments: argv, sessionId: "s", agentRunId: "r", turnId: "t", stepId: "step",
       }], runtimeEnv(await temporary()));
@@ -144,7 +145,7 @@ describe("PowerShell admission", () => {
   });
 });
 
-async function setup() {
+async function setup(result?: SandboxResult) {
   const root = await temporary();
   // Ordinary synthetic file stands in for the selected executable. No OS command is launched.
   const path = join(root, "pwsh.exe");
@@ -153,7 +154,7 @@ async function setup() {
   const selected: PowerShell = { ...shell, path, identity: [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(":") };
   const run = vi.fn((_request: SandboxRequest) => ({
     onOutput() {}, terminate() {}, forceTerminate() {},
-    result: Promise.resolve({ outcome: { status: "prepare_failed", reasons: ["unavailable"] }, facts: { isolation: "sandboxed", cleanup: "ok" } } as const),
+    result: Promise.resolve(result ?? { outcome: { status: "prepare_failed", reasons: ["unavailable"] }, facts: { isolation: "sandboxed", cleanup: "ok" } } as const),
   }));
   const sandbox = { ...available, run };
   const background = { runningCount: vi.fn(() => 0) } as unknown as BackgroundTaskHost;
@@ -165,6 +166,38 @@ async function setup() {
   } as ToolExecutionContext);
   return { run, control, executor, invoke, background, path };
 }
+
+it.each([
+  { status: "exited", exitCode: 1, signal: null },
+  { status: "exited", exitCode: null, signal: "SIGTERM" },
+  { status: "timed_out", exitCode: null, signal: "SIGKILL", residual: false },
+  { status: "cancelled", exitCode: null, signal: "SIGTERM", residual: false },
+] as const)("explains discarded changes on $status ($signal) only with writeback facts", async outcome => {
+  const facts = { isolation: "sandboxed", cleanup: "ok" } as const;
+  const staged = await setup({ outcome, facts: { ...facts, writeback: { status: "discarded" } } });
+  const direct = await setup({ outcome, facts });
+  try {
+    const result = await staged.invoke();
+    const notice = expect.stringMatching(/discarded.*workspace.*unchanged/i);
+    expect(result).toMatchObject({ status: "failed", summary: notice, failure: { message: notice }, modelOutput: [{ text: notice }] });
+    expect((await direct.invoke()).summary).not.toMatch(/discarded/i);
+  } finally { await staged.executor.dispose(); await direct.executor.dispose(); }
+});
+
+it("lists skipped paths and rename pairs with bounded output", async () => {
+  const skipped = [{ path: "workspace/a", renamedTo: "workspace/b" }, ...Array.from({ length: 30 }, (_, i) => ({ path: "workspace/removed-" + i }))];
+  const { invoke, executor } = await setup({
+    outcome: { status: "exited", exitCode: 0, signal: null },
+    facts: { isolation: "sandboxed", cleanup: "ok", writeback: { status: "committed", skipped } },
+  });
+  try {
+    const result = await invoke();
+    expect(result.status).toBe("completed");
+    expect(result.summary).toMatch(/still exist.*workspace\/a → workspace\/b.*workspace\/removed-0.*more/);
+    expect(result.summary).not.toContain("removed-29");
+    expect(result.modelOutput).toEqual([{ type: "text", text: result.summary }]);
+  } finally { await executor.dispose(); }
+});
 
 it("does not fall back when the sandbox rejects preparation", async () => {
   const { invoke, run, executor } = await setup();

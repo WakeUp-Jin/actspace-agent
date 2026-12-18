@@ -1,7 +1,7 @@
 import { lstat, mkdir, mkdtemp, opendir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
-import type { SandboxPolicy } from "@actspace/sandbox/types";
+import { basename, dirname, join, relative } from "node:path";
+import type { SandboxPolicy, SkippedPath } from "@actspace/sandbox/types";
 import {
   Budget, checkName, checkTarget, directory, inside, inspect, key, localPath, type Original, readSnapshot, writeChecked,
 } from "./workspace-files.js";
@@ -14,6 +14,11 @@ type Tree = {
   excluded: readonly string[];
   checkGit: () => Promise<void>;
   identity: string;
+};
+type Writeback = {
+  changes: Change[];
+  missing: Set<string>;
+  renames: Map<string, string>;
 };
 type Change = { tree: Tree; name: string; bytes: Buffer; original?: Original };
 
@@ -81,14 +86,12 @@ const generated = new Set(["node_modules", ".pnpm-store", "dist", "dist-electron
 
 // Snapshot and writeback both scan bounded trees. Only changed bytes are retained for
 // preflight, so validation of both trees finishes before touching either original.
-async function scan(tree: Tree, budget: Budget, changes?: Change[]) {
-  const from = changes ? tree.root : tree.source!;
-  const unseen = new Set([...tree.originals.keys(), ...tree.directories.keys()]);
-  unseen.delete("");
-  async function visit(parent: string, depth: number) {
+async function scan(tree: Tree, budget: Budget, copies: Map<string, string>, writeback?: Writeback) {
+  const from = writeback ? tree.root : tree.source!;
+  async function visit(parent: string, depth: number, movedParent = false) {
     const entries = new Set<string>();
     for await (const item of await opendir(join(from, parent))) {
-      if (changes && !parent && item.name === ".git") continue; // checked separately
+      if (writeback && !parent && item.name === ".git") continue; // checked separately
       budget.entry(depth);
       checkName(item.name);
       const folded = item.name.normalize("NFC").toLowerCase();
@@ -96,7 +99,7 @@ async function scan(tree: Tree, budget: Budget, changes?: Change[]) {
       entries.add(folded);
       const name = join(parent, item.name);
       if (folded === ".git" || generated.has(folded) || denied(tree, name)) {
-        if (changes) throw new Error("AppContainer write to a denied path.");
+        if (writeback) throw new Error("AppContainer write to a denied path.");
         continue;
       }
       if (!item.isDirectory() && !item.isFile()) throw new Error("AppContainer refuses links and special files.");
@@ -104,35 +107,45 @@ async function scan(tree: Tree, budget: Budget, changes?: Change[]) {
       // A package manager can hard-link project manifests into deployment folders.
       // Never read these bytes or overwrite a link. A newly staged file with that name
       // will fail checkTarget because it already exists in the original tree.
-      if (!changes && item.isFile() && (await lstat(file)).nlink !== 1) continue;
+      if (!writeback && item.isFile() && (await lstat(file)).nlink !== 1) continue;
       const info = await inspect(file);
-      unseen.delete(name);
+      // Match by copy identity, never content. An independent new file can have the
+      // same bytes as a deleted file. Both trees share the bounded snapshot index.
+      const path = join(basename(tree.root), name);
+      const previous = writeback && copies.get(key(info));
+      const moved = previous !== undefined && previous !== path;
+      writeback?.missing.delete(path);
+      if (moved) writeback?.renames.set(previous, path);
       if (info.isDirectory()) {
         if (tree.originals.has(name)) throw new Error("AppContainer file replaced by a directory.");
-        if (!changes) {
+        if (!writeback) {
           tree.directories.set(name, key(info));
-          await mkdir(join(tree.root, name), { mode: 0o700 });
+          const copy = join(tree.root, name);
+          await mkdir(copy, { mode: 0o700 });
+          copies.set(await directory(copy), path);
         }
-        await visit(name, depth + 1);
+        // Still validate every entry below a moved directory, but never recreate it.
+        await visit(name, depth + 1, movedParent || moved);
         continue;
       }
       if (tree.directories.has(name)) throw new Error("AppContainer directory replaced by a file.");
       if (!tree.source) { budget.file(info.size); continue; }
       const { original, bytes } = await readSnapshot(file, info, budget);
-      if (!changes) {
+      if (!writeback) {
         tree.originals.set(name, original);
-        await writeFile(join(tree.root, name), bytes, { flag: "wx", mode: 0o600 });
-      } else {
+        const copy = join(tree.root, name);
+        await writeFile(copy, bytes, { flag: "wx", mode: 0o600 });
+        copies.set(key(await inspect(copy)), path);
+      } else if (!moved && !movedParent) {
         const before = tree.originals.get(name);
-        if (before?.hash !== original.hash) changes.push({ tree, name, original: before, bytes });
+        if (before?.hash !== original.hash) writeback.changes.push({ tree, name, original: before, bytes });
       }
     }
   }
   await visit("", 1);
-  if (changes && unseen.size) throw new Error("AppContainer does not synchronize deletions.");
 }
 
-async function snapshot(root: string, source: string | undefined, excluded: readonly string[], budget: Budget): Promise<Tree> {
+async function snapshot(root: string, source: string | undefined, excluded: readonly string[], budget: Budget, copies: Map<string, string>): Promise<Tree> {
   await mkdir(root, { mode: 0o700 });
   const tree: Tree = {
     root, source, excluded: source ? excluded.filter(file => inside(source, file)) : [],
@@ -141,7 +154,7 @@ async function snapshot(root: string, source: string | undefined, excluded: read
   };
   if (source) {
     tree.directories.set("", await directory(source));
-    await scan(tree, budget);
+    await scan(tree, budget, copies);
   }
   return tree;
 }
@@ -170,16 +183,21 @@ async function target(change: Change, create: boolean) {
   return file;
 }
 
-async function synchronize(trees: Tree[]) {
+async function synchronize(trees: Tree[], copies: Map<string, string>): Promise<SkippedPath[]> {
   const budget = new Budget();
-  const changes: Change[] = [];
+  const writeback: Writeback = { changes: [], missing: new Set(copies.values()), renames: new Map() };
+  const { changes, missing, renames } = writeback;
   for (const tree of trees) {
     await directory(tree.root, tree.identity);
     await tree.checkGit();
-    await scan(tree, budget, changes);
+    await scan(tree, budget, copies, writeback);
   }
   for (const change of changes) await checkTarget(await target(change, false), change.original);
   for (const change of changes) await writeChecked(await target(change, true), change.bytes, change.original);
+  const skipped: SkippedPath[] = [];
+  for (const [path, renamedTo] of renames) skipped.push({ path, renamedTo });
+  for (const path of missing) if (!renames.has(path)) skipped.push({ path });
+  return skipped;
 }
 
 /** Commit only after the backend confirms that the child and its descendants have exited. */
@@ -188,7 +206,7 @@ export async function prepareWorkspace(policy: SandboxPolicy) {
   const roots = chooseRoots(policy, temp);
   const base = await mkdtemp(join(temp, "actspace-appcontainer-"));
   const identity = await directory(base);
-  let commit: Promise<void> | undefined;
+  let commit: Promise<SkippedPath[]> | undefined;
   let cleanup: Promise<void> | undefined;
   function dispose() {
     return cleanup ??= (async () => {
@@ -199,17 +217,18 @@ export async function prepareWorkspace(policy: SandboxPolicy) {
   }
   try {
     const budget = new Budget();
+    const copies = new Map<string, string>();
     const privateScratch = inside(roots.workspace, roots.scratchBase) ? roots.scratchBase : roots.scratch;
     const workspace = await snapshot(join(base, "workspace"), roots.workspace,
-      privateScratch ? [...roots.excluded, privateScratch] : roots.excluded, budget);
-    const scratch = await snapshot(join(base, "scratch"), roots.scratch, roots.excluded, budget);
+      privateScratch ? [...roots.excluded, privateScratch] : roots.excluded, budget, copies);
+    const scratch = await snapshot(join(base, "scratch"), roots.scratch, roots.excluded, budget, copies);
     const cwd = join(workspace.root, relative(roots.workspace, roots.cwd));
     await directory(cwd);
     return {
       root: workspace.root, cwd, scratch: scratch.root,
       commit() {
         if (cleanup) return Promise.reject(new Error("AppContainer snapshot was disposed."));
-        return commit ??= synchronize([workspace, scratch]);
+        return commit ??= synchronize([workspace, scratch], copies);
       },
       dispose,
     };

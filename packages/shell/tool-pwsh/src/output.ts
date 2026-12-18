@@ -61,6 +61,19 @@ export async function pruneLogs(directory: string, sessionId: string, host: Back
   }
 }
 
+/** Bound the summary by both path count and length, including both ends of each rename. */
+function writebackNotice(writeback: SandboxResult["facts"]["writeback"]) {
+  if (!writeback) return "";
+  if (writeback.status === "discarded") return " File changes in the temporary copy were discarded. The workspace is unchanged.";
+  const { skipped } = writeback;
+  if (!skipped.length) return "";
+  const short = (path: string) => path.length <= 160 ? path : path.slice(0, 78) + "…" + path.slice(-80);
+  const paths = skipped.slice(0, 10).map(({ path, renamedTo }) => renamedTo ? short(path) + " → " + short(renamedTo) : short(path));
+  const rest = skipped.length - paths.length;
+  return redactToolText(" Skipped deletions and renames. Original paths still exist in the workspace or scratch directory: "
+    + paths.join(", ") + (rest ? " and " + rest + " more." : "."));
+}
+
 export async function openOutput(log: Log) {
   await mkdir(log.directory, { recursive: true, mode: 0o700 });
   const file = await open(log.path, "wx", 0o600);
@@ -91,7 +104,8 @@ export async function openOutput(log: Log) {
       await close();
       const exitCode = outcome.status === "prepare_failed" ? null : outcome.exitCode;
       const sandboxed = facts.isolation === "sandboxed";
-      const failure = (code: string, message: string) => ({ code, message: redactToolText(message) });
+      const notice = writebackNotice(facts.writeback);
+      const failure = (code: string, message: string) => ({ code, message: redactToolText(message) + notice });
       const error = guard?.failed.length ? failure("SANDBOX_RESTORE_FAILED", "PowerShell sandbox restoration failed.")
         : facts.cleanup !== "ok" ? failure("SANDBOX_CLEANUP_FAILED", facts.cleanup.failed)
         : writeError ? failure("PWSH_OUTPUT_FAILED", writeError)
@@ -99,9 +113,9 @@ export async function openOutput(log: Log) {
         : outcome.status === "prepare_failed" ? failure(sandboxed ? "SANDBOX_PREPARE_FAILED" : "PWSH_START_FAILED", outcome.reasons.join("\n"))
         : outcome.status === "timed_out" ? failure("PWSH_TIMEOUT", "PowerShell timed out.")
         : outcome.status === "cancelled" ? failure("TOOL_ABORTED", "PowerShell was stopped.")
-        : exitCode !== 0 ? failure("PWSH_EXIT_NONZERO", "PowerShell failed (exit " + (exitCode ?? outcome.signal) + ").")
+        : exitCode !== 0 || outcome.signal ? failure("PWSH_EXIT_NONZERO", "PowerShell failed (exit " + (exitCode ?? outcome.signal) + ").")
         : undefined;
-      const summary = (error?.message ?? "PowerShell completed (exit 0).")
+      const summary = (error?.message ?? "PowerShell completed (exit 0)." + notice)
         + (facts.isolation === "inherited" ? " (sandboxed=false, sandbox=inherited)" : "");
       const terminal: BackgroundTaskTerminal = {
         status: !error ? "completed" : error.code === "TOOL_ABORTED" ? "stopped" : "failed",

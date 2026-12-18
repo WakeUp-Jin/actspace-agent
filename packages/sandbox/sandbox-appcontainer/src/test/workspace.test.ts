@@ -161,12 +161,56 @@ it.each(["existing", "new"] as const)("checks %s destination conflicts before an
   expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
 });
 
-it("rejects removal of existing files", async () => {
-  const { cwd, prepare } = await fixture();
+it("reports skipped deletions while writing independent additions and edits", async () => {
+  const { cwd, session, prepare } = await fixture();
   const view = await prepare();
   await rm(join(view.cwd, "notes"));
-  await expect(view.commit()).rejects.toThrow(/deletion/);
+  await writeFile(join(view.cwd, "added"), "baseline");
+  await writeFile(join(view.scratch, "script.ps1"), "changed");
+  expect(await view.commit()).toEqual([{ path: join("workspace", "项目", "notes") }]);
   expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+  expect(await readFile(join(cwd, "added"), "utf8")).toBe("baseline");
+  expect(await readFile(join(session, "script.ps1"), "utf8")).toBe("changed");
+});
+
+it("leaves renamed files at their original paths and preflights unrelated changes", async () => {
+  const { cwd, session, prepare } = await fixture();
+  const view = await prepare();
+  await rename(join(view.cwd, "notes"), join(view.cwd, "renamed"));
+  await writeFile(join(view.cwd, "added"), "new");
+  await writeFile(join(view.scratch, "script.ps1"), "updated");
+  await writeFile(join(session, "script.ps1"), "concurrent");
+  await expect(view.commit()).rejects.toThrow(/conflict/);
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+  expect(existsSync(join(cwd, "renamed"))).toBe(false);
+  expect(existsSync(join(cwd, "added"))).toBe(false);
+});
+
+it("reports both ends of renames even after editing moved files across trees", async () => {
+  const { cwd, session, prepare } = await fixture();
+  const view = await prepare();
+  await rename(join(view.cwd, "notes"), join(view.scratch, "moved"));
+  await writeFile(join(view.scratch, "moved"), "changed");
+  await writeFile(join(view.cwd, "added"), "baseline");
+  expect(await view.commit()).toEqual([{ path: join("workspace", "项目", "notes"), renamedTo: join("scratch", "moved") }]);
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+  expect(existsSync(join(session, "moved"))).toBe(false);
+  expect(await readFile(join(cwd, "added"), "utf8")).toBe("baseline");
+});
+
+it("skips a renamed directory but still validates its contents", async () => {
+  const { source, cwd, prepare } = await fixture();
+  const view = await prepare();
+  const moved = join(view.root, "renamed");
+  await rename(view.cwd, moved);
+  await writeFile(join(moved, "added"), "new");
+  expect(await view.commit()).toContainEqual({ path: join("workspace", "项目"), renamedTo: join("workspace", "renamed") });
+  expect(existsSync(join(source, "renamed"))).toBe(false);
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+  const unsafe = await prepare();
+  await rename(unsafe.cwd, join(unsafe.root, "renamed"));
+  await mkdir(join(unsafe.root, "renamed", ".git"));
+  await expect(unsafe.commit()).rejects.toThrow(/denied/);
 });
 
 const linkType = process.platform === "win32" ? "junction" : "dir";

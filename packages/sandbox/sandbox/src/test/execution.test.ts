@@ -74,8 +74,26 @@ describe("sandbox execution", () => {
     while (!host.processes[0]) await tick();
     host.processes[0].exit({ exitCode });
     const result = await run.result;
+    expect(result.facts.writeback).toEqual(exitCode === 0 ? undefined : { status: "discarded" });
     expect(events).toEqual(exitCode === 0 ? ["commit", "dispose"] : ["dispose"]);
     expect(result.facts.cleanup).toEqual(exitCode === 0 ? { failed: "conflict" } : "ok");
+  });
+
+  it.each(["exited", "timed_out", "cancelled"] as const)("reports staged writeback for %s", async status => {
+    const host = fakeHost();
+    const service = createSandboxService({ host, timing });
+    const backend = fakeBackend("staged", 50);
+    const skipped = [{ path: "workspace/a", renamedTo: "workspace/b" }];
+    service.register({ ...backend, async prepare(policy) {
+      return { ...await backend.prepare(policy), async commit() { return skipped; } };
+    } });
+    const run = service.run(request(status === "timed_out" ? { timeoutMs: 20 } : {}));
+    while (!host.processes[0]) await tick();
+    if (status === "exited") host.processes[0].exit({ exitCode: 0 });
+    if (status === "cancelled") run.terminate();
+    expect(await run.result).toMatchObject({ outcome: { status }, facts: {
+      cleanup: "ok", writeback: status === "exited" ? { status: "committed", skipped } : { status: "discarded" },
+    } });
   });
 
   it("the policy handed to the backend denies reading the Host's secrets file", async () => {
