@@ -106,6 +106,20 @@ describe("shell-tools ports", () => {
     } finally { await ports.dispose(); }
   });
 
+  it("refuses a workspace that contains the plugin repository only for a sandboxed run", async () => {
+    const root = await realpath(await workspace());
+    await mkdir(join(root, "data", "harness", "repo"), { recursive: true });
+    await mkdir(join(root, "data", "harness", "worktrees"), { recursive: true });
+    const { sandbox, policies } = recordingSandbox();
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot: join(root, "data"), dataRoot: join(root, "data"), sandbox });
+    const run = (noSandbox: boolean) => invoke(ports.bash, { command: "pwd", blockMs: 5000 }, "session", undefined, root, noSandbox);
+    try {
+      expect(await run(false)).toMatchObject({ failure: { code: "WORKSPACE_BOUNDARY_DENIED", message: expect.stringContaining("overlaps") } });
+      expect(policies).toHaveLength(0);
+      expect(await run(true)).toMatchObject({ status: "completed" });
+    } finally { await ports.dispose(); }
+  });
+
   it.each(MODES)("measures real foreground commands and background termination ($label)", async mode => {
     const root = await workspace(); const tmpRoot = await workspace();
     execFileSync("git", ["init", "-q", root]);

@@ -111,11 +111,13 @@ async function executeBash(
   const workspaceRoot = resolve(context.workspaceRoot || options.workspaceRoot);
   const cwd = resolve(workspaceRoot, stringArg(args, "cwd") || ".");
   const edits = options.writableRoots?.pluginEdits(context.sessionId) ?? [];
+  const noSandbox = admittedNoSandbox(args, context);
   const realCwd = await realpath(cwd).catch(() => undefined);
   const workspace = await realpath(workspaceRoot);
   const harness = await realpath(homePath(options.dataRoot, "harness")).catch(() => undefined);
   const reserved = harness ? ["repo", "worktrees"].map(name => join(harness, name)) : [];
-  if (reserved.some(path => within(workspace, path) || within(path, workspace))) {
+  // Only a sandboxed run grants the workspace as writable, so only it can expose the plugin repository through the workspace.
+  if (!noSandbox && reserved.some(path => within(workspace, path) || within(path, workspace))) {
     return failed("WORKSPACE_BOUNDARY_DENIED", "Workspace overlaps the plugin repository or worktrees.", false);
   }
   const pluginRoots = edits.flatMap(edit => [edit.repo, edit.worktree]);
@@ -127,7 +129,6 @@ async function executeBash(
   if (duplicate !== undefined) return backgrounded(duplicate, "already_running", options.getText);
   if (registry.running(context.sessionId) >= MAX_BACKGROUND_PER_SESSION) return failed("BASH_TASK_LIMIT", `Background task limit reached (${MAX_BACKGROUND_PER_SESSION}).`, false);
 
-  const noSandbox = admittedNoSandbox(args, context);
   if (!noSandbox && !options.sandbox) return failed("SANDBOX_PREPARE_FAILED", "Bash needs the sandbox, but the sandbox plugin is not loaded. The command did not run; retry with sandbox_permissions: require_escalated and a justification to run it outside the sandbox after approval.", false);
 
   // The scratch directory is recreated per command: another process's sweep may have taken an idle one.
