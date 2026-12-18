@@ -221,6 +221,23 @@ describe("sandbox execution", () => {
     expect((await stuck.result).outcome).toEqual({ status: "cancelled", exitCode: null, signal: null, residual: true });
   });
 
+  it("starts the grace period only after asynchronous signalling completes", async () => {
+    const host = fakeHost({ ignore: ["SIGTERM"] });
+    const service = createSandboxService({ host, timing });
+    service.register(fakeBackend("windows", 100));
+    const run = service.run(request());
+    while (!host.processes[0]) await tick();
+    const child = host.processes[0];
+    let finish!: () => void;
+    const pendingSignal = new Promise<void>(resolve => { finish = resolve; });
+    Object.assign(child, { pendingSignal });
+    run.terminate();
+    await new Promise(resolve => setTimeout(resolve, timing.killGraceMs * 2));
+    expect(child.signals).toEqual(["SIGTERM"]);
+    finish();
+    expect((await run.result).outcome).toMatchObject({ status: "cancelled", signal: "SIGKILL", residual: false });
+  });
+
   it("kills surviving descendants after the leader exits and reports residue when they persist", async () => {
     const host = fakeHost({ descendantsSurvive: true, ignore: ["SIGKILL"] });
     const service = createSandboxService({ host, timing });

@@ -65,7 +65,7 @@ Windows 本地 Host 的管理目录由当前账户创建并校验所有权及访
 
 ## 后台任务与旧会话
 
-Windows x64 构建时用系统 .NET Framework 编译 `@actspace/sandbox` 的 `actspace-job.exe`，随包放在服务依赖中。登记完成后，监督进程先加入 [Windows 作业对象](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)，再启动已选择的命令。取消或超时时，关闭监督进程会同时结束作业内的子进程，避免启动和停止同时发生时遗漏后创建的进程。正常退出允许显式启动的后台服务继续运行。这里仅处理进程生命周期，审批、隔离后端和写回条件保持不变。
+Windows x64 构建时用系统 .NET Framework 编译 `@actspace/sandbox` 的 `actspace-job.exe`，随包放在服务依赖中。登记完成后，监督进程先加入 [Windows 作业对象](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)，再启动已选择的命令。取消或超时时，关闭监督进程会同时结束作业内的子进程，避免启动和停止同时发生时遗漏后创建的进程。没有作业对象时，Host 异步执行 `taskkill`，最多等待 5 秒，失败后尝试终止直属子进程。探测和命令清理会等待该操作完成。正常退出允许显式启动的后台服务继续运行。这里仅处理进程生命周期，审批、隔离后端和写回条件保持不变。
 
 复用 Host 的[后台任务登记表](../collaboration/agent-background-tasks.md)。允许转后台的调用在 `blockMs` 到期后返回任务 ID，子智能体的前台限制保持不变。新 PowerShell 任务的 `kind` 为 `pwsh`，同步扩展共享事件类型、Journal 校验、恢复逻辑和客户端展示。原有 `bash`、`agent` 事件及 Bash 日志原样读取，无需迁移。
 

@@ -67,6 +67,7 @@ describe("node sandbox host port", () => {
       expect(child.groupAlive()).toBe(true);
     } finally {
       child.signalGroup("SIGTERM");
+      await child.pendingSignal;
     }
     expect((await child.exited).exitCode).not.toBe(0);
     expect(child.groupAlive()).toBe(false);

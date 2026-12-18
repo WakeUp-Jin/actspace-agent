@@ -11,10 +11,12 @@ export type HostProcessExit = { readonly exitCode: number | null; readonly signa
 export interface HostProcess {
   readonly pid: number | undefined;
   onOutput(listener: (chunk: OutputChunk) => void): void;
-  /** Resolves once the process exited and its stdio closed. */
+  /** Resolves once the process exited, its stdio closed and any pending tree termination finished. */
   readonly exited: Promise<HostProcessExit>;
   /** Stops the process group, or the owned job for tracked Windows x64 commands. */
   signalGroup(signal: "SIGTERM" | "SIGKILL"): void;
+  /** Pending tree termination, when signalling needs an asynchronous helper. */
+  readonly pendingSignal?: Promise<void>;
   /** Whether any process of the group is still alive after the leader exited. */
   groupAlive(): boolean;
 }

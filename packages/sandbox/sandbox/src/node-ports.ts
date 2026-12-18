@@ -1,10 +1,11 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { homedir, release } from "node:os";
 import { basename, dirname, isAbsolute, join, toNamespacedPath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
 
@@ -54,6 +55,8 @@ export function repoNonoPath(repoRoot: string, platform: NodeJS.Platform = proce
 function isExecutableFile(path: string): boolean {
   try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; }
 }
+
+const runTaskkill = promisify(execFile);
 
 // Windows has no exec(2). A waiting Node parent remains the root of the recorded process tree.
 // The command and arguments are separate argv entries and never interpolated into the program.
@@ -115,36 +118,45 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
     child.stdin.end();
   }) : undefined;
   if (!registered) child.stdin.end(job ? "go\n" : undefined);
+  let pendingKill: Promise<void> | undefined;
   const exited = new Promise<HostProcessExit>((resolveExit) => {
     child.once("close", async (exitCode, signal) => {
+      // taskkill may still be terminating descendants when the leader closes.
+      await pendingKill;
       const clean = await registered;
       if (clean) await clean().catch(() => undefined);
       resolveExit({ exitCode, signal, ...(startError === undefined ? {} : { startError }) });
     });
   });
-  const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
+  const alive = () => child.exitCode === null && child.signalCode === null;
+  const signalGroup = (signal: "SIGTERM" | "SIGKILL") => {
+    if (!group && !job && child.pid && alive()) {
+      // /F is used for both signals. Share an in-flight request on immediate escalation.
+      const pid = child.pid;
+      pendingKill ??= runTaskkill(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
+        ["/T", "/F", "/PID", String(pid)], { windowsHide: true, timeout: 5000 })
+        .then(() => {}, () => {
+          // A restricted Host may be unable to enumerate the tree. Still stop the owned child.
+          try { if (alive()) child.kill(signal); } catch { /* Check for residue after signalling. */ }
+        }).finally(() => { pendingKill = undefined; });
+      return;
+    }
     try {
       if (group && child.pid !== undefined) process.kill(-child.pid, signal);
-      else if (job && signal !== 0) return child.kill(signal);
-      else if (signal !== 0 && child.pid && child.exitCode === null && child.signalCode === null) {
-        execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true, stdio: "ignore", timeout: 5000 });
-      } else if (signal !== 0) child.kill(signal);
-      else return child.exitCode === null && child.signalCode === null;
-      return true;
-    } catch {
-      // A restricted Windows Host may be unable to enumerate the tree. Still stop the owned child.
-      if (!group && signal !== 0 && child.exitCode === null && child.signalCode === null) {
-        try { return child.kill(signal); } catch { return false; }
-      }
-      return false;
-    }
+      else child.kill(signal);
+    } catch { /* Already gone or inaccessible. Check for residue after signalling. */ }
+  };
+  const groupAlive = () => {
+    if (!group || child.pid === undefined) return alive();
+    try { process.kill(-child.pid, 0); return true; }
+    catch { return false; }
   };
   return Object.freeze({
     pid: child.pid,
     onOutput: (listener: (chunk: OutputChunk) => void) => { listeners.add(listener); },
     exited,
-    signalGroup: (signal: "SIGTERM" | "SIGKILL") => { signalGroup(signal); },
-    groupAlive: () => signalGroup(0),
+    signalGroup, groupAlive,
+    get pendingSignal() { return pendingKill; },
   });
 }
 
@@ -154,6 +166,7 @@ async function runBounded(spec: HostProcessSpec & { readonly timeoutMs: number }
   let stderr = "";
   child.onOutput((chunk) => { if (chunk.stream === "stdout") stdout += chunk.text; else stderr += chunk.text; });
   let timedOut = false;
+  // exited waits for pendingKill even if the probe closes before taskkill.
   const timer = setTimeout(() => { timedOut = true; child.signalGroup("SIGKILL"); }, spec.timeoutMs);
   timer.unref?.();
   const exit = await child.exited.finally(() => clearTimeout(timer));
