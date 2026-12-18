@@ -29,6 +29,13 @@ type nativeHostInstance struct {
 	StartedAt        string `json:"startedAt"`
 }
 
+// Process identity stays in the private registry, outside the CLI response.
+type nativeHostRecord struct {
+	nativeHostInstance
+	PID          int   `json:"pid,omitempty"`
+	ProcessStart int64 `json:"processStart,omitempty,string"`
+}
+
 func newNativeHostSocketPath() (string, error) {
 	bytes := make([]byte, 8)
 	if _, err := rand.Read(bytes); err != nil {
@@ -54,7 +61,9 @@ func publishNativeHostInstance(socketPath string, extensionID string, extensionV
 		HostVersion: version, ExtensionVersion: extensionVersion, ProtocolVersion: protocolVersion,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	return writeInstanceRecord(path, record)
+	pid := os.Getpid()
+	start, _ := hostProcessState(pid)
+	return writeInstanceRecord(path, nativeHostRecord{nativeHostInstance: record, PID: pid, ProcessStart: start})
 }
 
 func writeInstanceRecord(path string, record any) error {
@@ -129,6 +138,24 @@ func readInstanceRecord(path string, maxAge time.Duration, target any) bool {
 
 var hostRecordName = regexp.MustCompile(`^s-[a-f0-9]{16}\.sock\.json$`)
 
+func removeExitedHostRecord(path string, record nativeHostRecord) {
+	// Legacy records, invalid PIDs and inconclusive process queries are not evidence of exit.
+	if record.PID <= 0 || record.PID > 1<<31-1 {
+		return
+	}
+	start, gone := hostProcessState(record.PID)
+	reused := start > 0 && record.ProcessStart > 0 && start != record.ProcessStart
+	if !gone && !reused {
+		return
+	}
+	// A host may have republished while the probe was in flight.
+	var current nativeHostRecord
+	if readInstanceRecord(path, 0, &current) && current == record {
+		_ = os.Remove(path)
+	}
+}
+
+// Work is proportional to the number of registry entries, with one bounded probe per host.
 func activeNativeHostInstances() []nativeHostInstance {
 	dir := filepath.Join(defaultSupportDir(), "instances")
 	files, err := os.ReadDir(dir)
@@ -141,20 +168,27 @@ func activeNativeHostInstances() []nativeHostInstance {
 			continue
 		}
 		path := filepath.Join(dir, file.Name())
-		var instance nativeHostInstance
+		var instance nativeHostRecord
 		if !readInstanceRecord(path, 0, &instance) ||
 			!extensionInstanceIDPattern.MatchString(instance.ExtensionID) ||
 			file.Name() != instance.HostID+".json" ||
 			instance.SocketPath != nativeHostSocket(instance.HostID) ||
-			instance.ProtocolVersion != "0.2.0" || !privateInstanceEndpoint(instance.SocketPath) {
+			instance.ProtocolVersion != "0.2.0" {
+			continue
+		}
+		if !privateInstanceEndpoint(instance.SocketPath) {
+			if _, err := os.Lstat(instance.SocketPath); os.IsNotExist(err) {
+				removeExitedHostRecord(path, instance)
+			}
 			continue
 		}
 		conn, err := dialBridge(instance.SocketPath, 100*time.Millisecond)
 		if err != nil {
+			removeExitedHostRecord(path, instance)
 			continue
 		}
 		conn.Close()
-		instances = append(instances, instance)
+		instances = append(instances, instance.nativeHostInstance)
 	}
 	sort.Slice(instances, func(i, j int) bool { return instances[i].HostID < instances[j].HostID })
 	return instances

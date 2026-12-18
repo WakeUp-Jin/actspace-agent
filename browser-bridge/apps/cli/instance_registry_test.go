@@ -4,13 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
 )
 
-func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
+func useInstanceRegistry(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	if runtime.GOOS != "windows" {
 		var err error
@@ -22,6 +24,11 @@ func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
 	}
 	t.Setenv("ABB_SUPPORT_DIR", root)
 	t.Setenv("ABB_SOCKET", "")
+	return root
+}
+
+func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
+	root := useInstanceRegistry(t)
 	first, err := newNativeHostSocketPath()
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +61,16 @@ func TestNativeHostInstancesDoNotStealSockets(t *testing.T) {
 		if err := publishNativeHostInstance(socket, "12345678-1234-1234-1234-123456789abc", "0.2.2", "0.2.0"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Even a mismatched start token must not trigger cleanup on a successful probe.
+	var reachable nativeHostRecord
+	path := nativeHostInstanceFile(first)
+	if !readInstanceRecord(path, 0, &reachable) {
+		t.Fatal("missing first host")
+	}
+	reachable.ProcessStart++
+	if err := writeInstanceRecord(path, reachable); err != nil {
+		t.Fatal(err)
 	}
 	instances := activeNativeHostInstances()
 	if len(instances) != 2 {
@@ -151,5 +168,72 @@ func TestRecordRetryIsBoundedAndWindowsOnly(t *testing.T) {
 		if got != err || attempts != want {
 			t.Fatalf("got %v after %d attempts, want %v after %d", got, attempts, err, want)
 		}
+	}
+}
+
+func TestNativeHostCleanupRequiresFailedProbeAndConfirmedExit(t *testing.T) {
+	useInstanceRegistry(t)
+	socket, err := newNativeHostSocketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := nativeHostInstanceFile(socket)
+	if err := publishNativeHostInstance(socket, "12345678-1234-1234-1234-123456789abc", "0.2.2", "0.2.0"); err != nil {
+		t.Fatal(err)
+	}
+	var live nativeHostRecord
+	if !readInstanceRecord(path, 0, &live) || live.PID != os.Getpid() {
+		t.Fatalf("missing host PID: %+v", live)
+	}
+	if (runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux") && live.ProcessStart == 0 {
+		t.Fatal("missing host process start time")
+	}
+	check := func(name string, record nativeHostRecord, remove bool) {
+		t.Helper()
+		if err := writeInstanceRecord(path, record); err != nil {
+			t.Fatal(err)
+		}
+		if len(activeNativeHostInstances()) != 0 {
+			t.Fatal("unreachable instance admitted")
+		}
+		_, err := os.Lstat(path)
+		if (remove && !os.IsNotExist(err)) || (!remove && err != nil) {
+			t.Fatalf("%s: remove=%v, stat=%v", name, remove, err)
+		}
+	}
+	check("live but unavailable", live, false)
+	check("legacy", nativeHostRecord{nativeHostInstance: live.nativeHostInstance}, false)
+	if live.ProcessStart != 0 {
+		reused := live
+		reused.ProcessStart++
+		check("reused PID", reused, true)
+	}
+	child := exec.Command(os.Args[0], "-test.run=^$")
+	if err := child.Run(); err != nil {
+		t.Fatal(err)
+	}
+	dead := live
+	dead.PID, dead.ProcessStart = child.Process.Pid, 0
+	check("exited host", dead, true)
+	if runtime.GOOS != "windows" {
+		listener, err := listenBridge(socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A killed Unix host leaves the socket on disk but no longer accepts connections.
+		listener.(interface{ SetUnlinkOnClose(bool) }).SetUnlinkOnClose(false)
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+		check("refused connection with live PID", live, false)
+		check("refused connection with dead PID", dead, true)
+	}
+
+	if err := writeInstanceRecord(path, live); err != nil {
+		t.Fatal(err)
+	}
+	removeExitedHostRecord(path, dead)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("removed replacement record: %v", err)
 	}
 }

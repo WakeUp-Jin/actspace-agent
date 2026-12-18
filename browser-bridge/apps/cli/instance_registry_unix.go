@@ -47,3 +47,10 @@ func privateInstanceEndpoint(path string) bool {
 	info, err := os.Lstat(path)
 	return err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm()&0077 == 0 && ownedByCurrentUser(info)
 }
+
+func hostProcessState(pid int) (start int64, gone bool) {
+	if err := syscall.Kill(pid, 0); err != nil {
+		return 0, err == syscall.ESRCH
+	}
+	return hostProcessStart(pid), false
+}
