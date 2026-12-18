@@ -352,3 +352,43 @@ it.each([false, true])("rolls back earlier writes across both trees and reports 
     expect(existsSync(join(cwd, "new-dir"))).toBe(false);
   } finally { spy.mockRestore(); }
 });
+
+it("copies and writes literal tilde-number names in both directions", async () => {
+  const { cwd, prepare } = await fixture();
+  await writeFile(join(cwd, "image~1.png"), "old");
+  const view = await prepare();
+  expect(await readFile(join(view.cwd, "image~1.png"), "utf8")).toBe("old");
+  await writeFile(join(view.cwd, "image~1.png"), "new");
+  await writeFile(join(view.cwd, "notes~2.md"), "added");
+  expect(await view.commit()).toEqual([]);
+  expect(await readFile(join(cwd, "image~1.png"), "utf8")).toBe("new");
+  expect(await readFile(join(cwd, "notes~2.md"), "utf8")).toBe("added");
+});
+
+it("skips only the ambiguous name when the destination resolves elsewhere", async () => {
+  const { cwd, base, prepare } = await fixture();
+  const view = await prepare();
+  const alias = "SHORT~1";
+  await symlink(base, join(cwd, alias), linkType);
+  await mkdir(join(view.cwd, alias));
+  await writeFile(join(view.cwd, alias, "unrelated"), "no");
+  await writeFile(join(view.cwd, "notes"), "ok");
+  expect(await view.commit()).toEqual([{ path: join("workspace", "项目", alias), reason: "possible short-name alias" }]);
+  expect(existsSync(join(base, "unrelated"))).toBe(false);
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("ok");
+  expect(await files.unambiguousName(alias, join(cwd, alias))).toBe(false);
+  expect(await files.unambiguousName(alias, join(cwd, "missing"))).toBe(false);
+});
+
+it("reports an unresolvable source name without discarding the rest of the snapshot", async () => {
+  const { cwd, prepare } = await fixture();
+  await writeFile(join(cwd, "unknown~1"), "private");
+  const check = files.unambiguousName;
+  const spy = vi.spyOn(files, "unambiguousName").mockImplementation(async (...args) => args[0] !== "unknown~1" && check(...args));
+  try {
+    const view = await prepare();
+    expect(existsSync(join(view.cwd, "unknown~1"))).toBe(false);
+    expect(await readFile(join(view.cwd, "notes"), "utf8")).toBe("baseline");
+    expect(await view.commit()).toEqual([{ path: join("workspace", "项目", "unknown~1"), reason: "possible short-name alias" }]);
+  } finally { spy.mockRestore(); }
+});

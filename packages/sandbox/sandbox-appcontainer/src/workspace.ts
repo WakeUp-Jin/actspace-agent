@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { SandboxPolicy, SkippedPath } from "@actspace/sandbox/types";
 import {
-  Budget, checkName, checkTarget, directory, inside, inspect, key, localPath, type Original, readSnapshot, type Undo, writeChecked,
+  Budget, checkName, checkTarget, directory, inside, inspect, key, localPath, type Original, readSnapshot, type Undo, unambiguousName, writeChecked,
 } from "./workspace-files.js";
 
 type Tree = {
@@ -14,6 +14,7 @@ type Tree = {
   excluded: readonly string[];
   checkGit: () => Promise<void>;
   identity: string;
+  skipped: SkippedPath[];
 };
 type Writeback = {
   changes: Change[];
@@ -93,7 +94,7 @@ async function scan(tree: Tree, budget: Budget, copies: Map<string, string>, wri
     const entries = new Set<string>();
     for await (const item of await opendir(join(from, parent))) {
       if (writeback && !parent && item.name === ".git") continue; // checked separately
-      checkName(item.name);
+      checkName(item.name, true);
       const folded = item.name.normalize("NFC").toLowerCase();
       if (entries.has(folded)) throw new Error("AppContainer snapshot path collision.");
       entries.add(folded);
@@ -113,6 +114,12 @@ async function scan(tree: Tree, budget: Budget, copies: Map<string, string>, wri
       // Never read these bytes or overwrite a link. A newly staged file with that name
       // will fail checkTarget because it already exists in the original tree.
       if (!writeback && item.isFile() && (await lstat(file)).nlink !== 1) continue;
+      const destination = writeback ? tree.source : tree.root;
+      if (!await unambiguousName(item.name, file, destination && join(destination, name))) {
+        tree.skipped.push({ path, reason: "possible short-name alias" });
+        writeback?.missing.delete(path);
+        continue;
+      }
       budget.entry(depth);
       const info = await inspect(file);
       // Match by copy identity, never content. An independent new file can have the
@@ -154,7 +161,7 @@ async function snapshot(root: string, source: string | undefined, excluded: read
   await mkdir(root, { mode: 0o700 });
   const tree: Tree = {
     root, source, excluded: source ? excluded.filter(file => inside(source, file)) : [],
-    identity: await directory(root), originals: new Map(), directories: new Map(),
+    skipped: [], identity: await directory(root), originals: new Map(), directories: new Map(),
     checkGit: await placeholder(root),
   };
   if (source) {
@@ -202,6 +209,7 @@ async function synchronize(trees: Tree[], copies: Map<string, string>): Promise<
     await directory(tree.root, tree.identity);
     await tree.checkGit();
     await scan(tree, budget, copies, writeback);
+    for (const item of tree.skipped) skipped.push(item);
   }
   for (const change of changes) await checkTarget(await target(change), change.original);
   // Only changed originals are retained, bounded by the initial snapshot budget.

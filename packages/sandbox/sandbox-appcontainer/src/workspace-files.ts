@@ -30,10 +30,24 @@ const stamp = (stat: BigIntStats) => [key(stat), stat.size, stat.mtimeNs, stat.c
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const noFollow = constants.O_NOFOLLOW ?? 0;
 
-// NTFS treats some distinct spellings as the same path. Do not accept device names,
-// short-name aliases, alternate streams or trailing dots/spaces in either tree.
-export function checkName(name: string) {
-  if (/[<>:"/\\|?*\x00-\x1f]|[. ]$|~[0-9]+(?:\.|$)/u.test(name)
+const possibleShortName = /~[0-9]+(?:\.|$)/u;
+
+// Directory enumeration gives the long spelling. Check both trees since a literal
+// name in one may resolve to an automatically assigned 8.3 alias in the other.
+export async function unambiguousName(name: string, file: string, destination?: string) {
+  if (!possibleShortName.test(name)) return true;
+  try {
+    if (await realpath(file) !== file) return false;
+    if (!destination) return true;
+    try { await lstat(destination); }
+    catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT"; }
+    return await realpath(destination) === destination;
+  } catch { return false; }
+}
+
+// Non-enumerated paths (policy roots and bundled runtime) remain strict.
+export function checkName(name: string, enumerated = false) {
+  if ((!enumerated && possibleShortName.test(name)) || /[<>:"/\\|?*\x00-\x1f]|[. ]$/u.test(name)
     || /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu.test(name)) {
     throw new Error("Unsafe AppContainer snapshot path.");
   }
