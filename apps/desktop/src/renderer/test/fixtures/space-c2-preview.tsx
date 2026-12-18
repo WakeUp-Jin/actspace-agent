@@ -32,7 +32,7 @@ const base = mockHarnessEvolution({
     { id: "grow-1", title: "把「补测试」长成一个 Agent", reason: "你在这条会话里反复让它补测试。", status: "pending-review", createsAgent: true, kinds: ["context"] },
     { id: "local-1", title: "局部：文档整理的措辞", reason: "文档里的语气不统一。", status: "pending-review", agentId: "agt_doc", agentName: "文档整理", kinds: ["context"] },
   ],
-  history: [{ id: "h-fe", title: "前端：已批准的旧修改", at: new Date().toISOString(), result: "applied", source: { kind: "harness-engineer" }, agentId: "agt_fe" }],
+  history: [{ id: "h-fe", ref: "a".repeat(40), title: "前端：已批准的旧修改", at: new Date().toISOString(), result: "applied", source: { kind: "harness-engineer" }, agentId: "agt_fe" }],
 });
 
 const DOC: AgentRecord = { schemaVersion: 1, id: "agt_doc", name: "文档整理", description: "把结论整理成能直接发布的文档。", avatar: 4, model: null, scope: { space: "spc_checkout" }, origin: "coordinator", createdAt: "2026-12-01T09:00:00.000Z" };

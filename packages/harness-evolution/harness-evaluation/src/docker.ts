@@ -14,7 +14,7 @@ export async function prepareDockerEvaluation(options: {
 }) {
   const { place, env, resultDir, containerProxy, signal } = options;
   const cleanup = async () => {};
-  if (place === "cloud") return { environment: { type: "daytona" }, env, cleanup };
+  if (place !== "local") return { environment: { type: place }, env, cleanup };
   const architecture = await runCommand("docker", ["info", "--format", "{{.Architecture}}"], { env, signal });
   if (architecture.code !== 0) throw new Error("无法读取 Docker 服务端架构");
   const environment = {

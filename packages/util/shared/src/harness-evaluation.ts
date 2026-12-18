@@ -7,8 +7,9 @@
  */
 
 export const HARNESS_EVALUATION_SERVICE_ID = "harness.evaluation" as const;
-/** Host 一侧的模型连接接口：评估要把默认模型的连接传进容器（V2-02 §5.4）。桌面端用应用配置实现，独立 Host 先用环境变量实现。 */
+/** 评估通过 Host 取得 Agent 的模型连接，未指定模型时用默认连接。 */
 export const MODEL_CONNECTION_HOST_PORT_ID = "actspace.host.model-connection" as const;
+export const EVALUATION_CREDENTIALS_HOST_PORT_ID = "actspace.host.evaluation-credentials" as const;
 
 /** 取消信号。`shared` 的 `lib` 里没有 DOM 和 Node 类型，所以这里写结构；真正的 `AbortSignal` 可以直接传。 */
 export interface EvaluationAbortSignal {
@@ -17,8 +18,10 @@ export interface EvaluationAbortSignal {
   removeEventListener(type: "abort", listener: () => void): void;
 }
 
-/** 评估在哪跑：本机 Docker，或云端 Daytona。 */
-export type EvaluationPlace = "local" | "cloud";
+/** 评估在哪跑：本机 Docker，或一家云端沙箱。 */
+export type EvaluationPlace = "local" | "modal" | "daytona";
+export type EvaluationCloudProvider = Exclude<EvaluationPlace, "local">;
+export const EVALUATION_CLOUD_PROVIDERS = ["modal", "daytona"] as const satisfies readonly EvaluationCloudProvider[];
 
 /** 一个版本在一次评估里的总成绩。得分是判分脚本给的数（0–1），一道题跑多次取平均。 */
 export type EvaluationVersionScore = {
@@ -51,7 +54,8 @@ export type EvaluationReport = {
   /** 数据集来源的名字或目录。 */
   readonly datasets: readonly string[];
   readonly model: string;
-  readonly place: EvaluationPlace;
+  /** `"cloud"` 只出现在旧报告里（当时云端只有 Modal）。 */
+  readonly place: EvaluationPlace | "cloud";
   readonly trialsPerTask: number;
   readonly taskCount: number;
   /** 一道题的分量，`1 / taskCount`；变差的阈值。 */
@@ -65,7 +69,7 @@ export type EvaluationReport = {
   readonly excludedTasks?: readonly { readonly task: string; readonly current: readonly EvaluationTrialException[]; readonly candidate: readonly EvaluationTrialException[] }[];
   /** 当前版本的成绩来自基线（这次只跑了候选）。 */
   readonly currentFromBaseline: boolean;
-  /** Harbor 的结果目录，在 `<dataRoot>/harness/evolution/eval/<修改名字>/` 下。 */
+  /** Harbor 的结果目录，与两个版本的选择文件放在同一修改目录下。 */
   readonly resultDir: string;
 };
 
@@ -121,7 +125,9 @@ export type HarnessEvaluationVersion = {
 };
 
 export type HarnessEvaluationRequest = {
-  /** 修改的名字；任务配置和 Harbor 结果放在 `<dataRoot>/harness/evolution/eval/<editName>/`。 */
+  /** 选择自建题、模型和结果目录。底座不传，只跑公开题。 */
+  readonly agentId?: string;
+  /** 修改的名字。 */
   readonly editName: string;
   readonly current: HarnessEvaluationVersion;
   readonly candidate: HarnessEvaluationVersion;
@@ -133,14 +139,14 @@ export type HarnessEvaluationRequest = {
   readonly reason?: string;
 };
 
-export type EvaluationEnvironmentCheckId = "docker" | "python" | "harbor" | "daytona-api-key";
+export type EvaluationEnvironmentCheckId = "docker" | "harbor" | "credentials";
 
 export type EvaluationEnvironmentCheck = {
   readonly id: EvaluationEnvironmentCheckId;
   readonly ok: boolean;
-  /** 当前设置下是否必需：`daytona-api-key` 只在评估位置是云端时必需，其余都必需。 */
+  /** Docker 只在本机必需，登录信息只在云端必需。 */
   readonly required: boolean;
-  /** 有就写版本，没有就写缺什么（不提供一键安装）。 */
+  /** 有就写版本，没有就写缺什么。 */
   readonly detail?: string;
 };
 
@@ -149,6 +155,125 @@ export type EvaluationEnvironment = {
   readonly available: boolean;
   readonly checks: readonly EvaluationEnvironmentCheck[];
 };
+
+/** Host 一侧保存评估登录信息的接口，评估插件用它读写。 */
+export type EvaluationCredentials = {
+  readonly modal?: { readonly tokenId: string; readonly tokenSecret: string };
+  readonly daytona?: { readonly apiKey: string; readonly apiUrl?: string };
+};
+
+export interface EvaluationCredentialsPort {
+  read(): Promise<EvaluationCredentials>;
+  /** 只写入参里给出的那一家，另一家不动。`daytona.apiUrl` 是 `undefined` 时删掉已存的地址。 */
+  save(credentials: EvaluationCredentials): Promise<void>;
+  clear(provider: EvaluationCloudProvider): Promise<void>;
+}
+
+export type EvaluationEnvironmentItem = { readonly ok: boolean; readonly detail?: string };
+
+/** 应用自己装的 Harbor 的状态：没装、要更新（清单变了）、正在装、装失败，或这台机器上没有随应用的 uv。 */
+export type EvaluationHarborState = "installed" | "missing" | "outdated" | "installing" | "failed" | "unavailable";
+
+export type EvaluationHarborStatus = {
+  readonly state: EvaluationHarborState;
+  /** `installed` 时的 Harbor 版本。 */
+  readonly version?: string;
+  /** `failed` 时的原因：安装输出最后一行非空内容，已去掉密钥，最长 300 字符。 */
+  readonly error?: string;
+};
+
+export type EvaluationProviderStatus = {
+  readonly connected: boolean;
+  /** 已保存的 Key 的遮盖写法，只用于显示。Modal 取 Token ID，Daytona 取 API Key。 */
+  readonly label?: string;
+  /** 只有 Daytona，且用户改过时才有。 */
+  readonly apiUrl?: string;
+};
+
+export type EvaluationEnvironmentStatus = {
+  /** 应用自己装的 Harbor，三种环境都要。 */
+  readonly harbor: EvaluationHarborStatus;
+  /** 本机 Docker。 */
+  readonly local: EvaluationEnvironmentItem;
+  readonly modal: EvaluationProviderStatus;
+  readonly daytona: EvaluationProviderStatus;
+};
+
+/** 安装 Harbor 的入参。代理地址只在这次安装里用，不保存。 */
+export type EvaluationHarborInstallInput = { readonly proxyUrl?: string };
+
+export type EvaluationHarborInstallResult =
+  | { readonly ok: true; readonly status: EvaluationEnvironmentStatus }
+  | { readonly ok: false; readonly reason: "invalid" | "busy" | "unavailable"; /** 直接显示给用户的一句话。 */ readonly message: string };
+
+export type EvaluationProviderConnectInput =
+  | { readonly provider: "modal"; readonly tokenId?: string; readonly tokenSecret?: string }
+  | { readonly provider: "daytona"; readonly apiKey?: string; readonly apiUrl?: string };
+
+export type EvaluationProviderFailure = "invalid" | "busy" | "harbor" | "rejected" | "network" | "unavailable";
+
+export type EvaluationProviderResult =
+  | { readonly ok: true; readonly status: EvaluationEnvironmentStatus; /** 这一家之前没连过，这次连上了。 */ readonly newlyConnected?: boolean }
+  | { readonly ok: false; readonly reason: EvaluationProviderFailure; /** 直接显示给用户的一句话。 */ readonly message: string };
+
+/** 遮盖已保存的 Key 用于显示：长度不少于 12 时前 4 位 + `…` + 后 4 位，更短时 `…` + 后 2 位。 */
+export function maskCredential(value: string): string {
+  if (value.length >= 12) return `${value.slice(0, 4)}…${value.slice(-4)}`;
+  return `…${value.slice(-2)}`;
+}
+
+const PROVIDER_VALUE_MAX = 4096;
+const CONNECT_FIELDS: Readonly<Record<EvaluationCloudProvider, readonly string[]>> = {
+  modal: ["provider", "tokenId", "tokenSecret"],
+  daytona: ["provider", "apiKey", "apiUrl"],
+};
+
+/**
+ * 连接入参的形状检查，合法返回 `undefined`。它不知道有没有已保存的值，所以「都留空」在这里算合法。
+ * 留空表示沿用已保存的值；Daytona 的 `apiUrl` 空字符串表示恢复默认地址。
+ */
+export function evaluationProviderConnectProblem(input: unknown): string | undefined {
+  if (!isRecord(input)) return "input must be an object";
+  const provider = input.provider;
+  if (provider !== "modal" && provider !== "daytona") return "provider must be modal or daytona";
+  const allowed = CONNECT_FIELDS[provider];
+  for (const key of Object.keys(input)) if (!allowed.includes(key)) return `unknown field: ${key}`;
+  for (const key of allowed) {
+    if (key === "provider") continue;
+    const value = input[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string") return `${key} must be a string`;
+    if (value.length > PROVIDER_VALUE_MAX) return `${key} is too long`;
+  }
+  if (provider === "modal") {
+    const filled = (key: string) => typeof input[key] === "string" && (input[key] as string).trim().length > 0;
+    if (filled("tokenId") !== filled("tokenSecret")) return "tokenId and tokenSecret must be given together";
+  } else if (typeof input.apiUrl === "string") {
+    const url = input.apiUrl.trim();
+    if (url.length > 0 && !/^https?:\/\//i.test(url)) return "apiUrl must start with http:// or https://";
+  }
+  return undefined;
+}
+
+/** `{ provider }` 的形状检查：只有 `provider` 一个字段，值是 `modal` 或 `daytona`。 */
+export function evaluationProviderProblem(input: unknown): string | undefined {
+  if (!isRecord(input)) return "input must be an object";
+  for (const key of Object.keys(input)) if (key !== "provider") return `unknown field: ${key}`;
+  return input.provider === "modal" || input.provider === "daytona" ? undefined : "provider must be modal or daytona";
+}
+
+/** 安装入参的形状检查，合法返回 `undefined`。只允许 `proxyUrl` 一个键；去掉首尾空白后为空算没填。 */
+export function evaluationHarborInstallProblem(input: unknown): string | undefined {
+  if (!isRecord(input)) return "input must be an object";
+  for (const key of Object.keys(input)) if (key !== "proxyUrl") return `unknown field: ${key}`;
+  const value = input.proxyUrl;
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") return "proxyUrl must be a string";
+  if (value.length > PROVIDER_VALUE_MAX) return "proxyUrl is too long";
+  const url = value.trim();
+  if (url.length > 0 && !/^https?:\/\//i.test(url)) return "proxyUrl must start with http:// or https://";
+  return undefined;
+}
 
 /**
  * `harness.evaluation`：评估插件（`@actspace/harness-evaluation`）提供的 Host 服务。
@@ -161,15 +286,21 @@ export interface HarnessEvaluationService {
    * `signal` 被取消时 reject，抛 `AbortError`，不当成一种结果。
    */
   evaluate(request: HarnessEvaluationRequest, signal?: EvaluationAbortSignal): Promise<EvaluationOutcome>;
-  checkEnvironment(): Promise<EvaluationEnvironment>;
+  checkEnvironment(): Promise<EvaluationEnvironmentStatus>;
+  /** 开始安装应用自己的 Harbor（含 Modal、Daytona 组件），立刻返回，不等装完；进度看 `checkEnvironment` 里的 `harbor`。 */
+  installHarbor(input: EvaluationHarborInstallInput): Promise<EvaluationHarborInstallResult>;
+  /** 验证并保存这一家的登录信息；留空的值沿用已保存的。 */
+  connectProvider(input: EvaluationProviderConnectInput): Promise<EvaluationProviderResult>;
+  /** 清掉这一家保存的内容。 */
+  disconnectProvider(provider: EvaluationCloudProvider): Promise<EvaluationProviderResult>;
   /**
-   * 候选被批准、生效以后成为当前版本：把 `eval/<editName>/` 里候选的结果存为 `version` 的基线（V2-02 §7）。
+   * 候选批准生效后，按 version 中的 Harness id 定位修改目录，把候选结果存为该版本的基线。
    * 没有对应的评估结果时什么也不做。
    */
   adoptBaseline(input: { readonly editName: string; readonly version: string }): Promise<void>;
 }
 
-/** 默认模型的连接，评估把它转成容器里的环境变量：`LLM_PROVIDER`、`LLM_API`、`<PROVIDER>_BASE_URL`、`<PROVIDER>_API_KEY`、`LLM_PROXY_URL`。 */
+/** 模型连接，评估把它转成容器里的环境变量：`LLM_PROVIDER`、`LLM_API`、`<PROVIDER>_BASE_URL`、`<PROVIDER>_API_KEY`、`LLM_PROXY_URL`。 */
 export type ResolvedModelConnection = {
   /** 传给命令行 `--model` 的模型 id。 */
   readonly model: string;
@@ -185,8 +316,8 @@ export type ResolvedModelConnection = {
 /** 没有默认模型或缺 key 时返回 `undefined`，评估据此返回 `not-evaluated`（原因 `no-model`）。 */
 export interface ModelConnectionPort {
   resolveDefaultModel(): Promise<ResolvedModelConnection | undefined>;
-  /** Lookup by the API model id recorded on request/header. Missing connection returns undefined. */
-  resolveModel?(model: string): Promise<ResolvedModelConnection | undefined>;
+  /** 按名册里的模型键或回放记录里的 API 模型名查找。 */
+  resolveModel?(model: string, connectionId?: string): Promise<ResolvedModelConnection | undefined>;
 }
 
 const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T/;
@@ -250,7 +381,7 @@ function evaluationReportProblem(report: unknown): string | undefined {
   if (typeof report.generatedAt !== "string" || !ISO_PATTERN.test(report.generatedAt)) return "evaluation.report.generatedAt must be an ISO timestamp";
   if (!Array.isArray(report.datasets) || report.datasets.some((item) => typeof item !== "string")) return "evaluation.report.datasets must be an array of strings";
   for (const field of ["model", "resultDir"] as const) if (typeof report[field] !== "string" || report[field].length === 0) return `evaluation.report.${field} must be a non-empty string`;
-  if (report.place !== "local" && report.place !== "cloud") return "evaluation.report.place must be local or cloud";
+  if (report.place !== "local" && report.place !== "modal" && report.place !== "daytona" && report.place !== "cloud") return "evaluation.report.place must be local, modal, daytona or cloud";
   for (const field of ["trialsPerTask", "taskCount"] as const) if (!Number.isSafeInteger(report[field]) || (report[field] as number) < 1) return `evaluation.report.${field} must be a positive integer`;
   for (const field of ["taskWeight", "delta"] as const) if (typeof report[field] !== "number" || !Number.isFinite(report[field])) return `evaluation.report.${field} must be a number`;
   if (typeof report.currentFromBaseline !== "boolean") return "evaluation.report.currentFromBaseline must be a boolean";

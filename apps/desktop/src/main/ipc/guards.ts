@@ -1,7 +1,7 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
 import { isHostForwardMethod, isRecord, isSpacePanelInput, type SpacePanelMethod } from "@actspace/shared/host-protocol";
 import { SERVER_AGENT_ID_PREFIX, serverAgentAddress } from "@actspace/shared";
-import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
+import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
 /**
  * IPC 入参 guard：只校验类型和形状，不校验业务规则（路径是否注册、会话是否存在等仍由 handler 负责）。
@@ -196,15 +196,16 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.harnessEvolution.getEdit, EDIT_ID],
   [contract.harnessEvolution.decide, input => isRecord(input) ? evolutionDecideProblem(input.id, input.decision, input.reason, input.agentName) ?? null : "Invalid decision"],
   [contract.harnessEvolution.retry, EDIT_ID],
-  [contract.harnessEvolution.abandon, EDIT_ID],
   [contract.harnessEvolution.history, evolutionFilter],
   [contract.harnessEvolution.runNow, NO_INPUT],
   [contract.harnessEvolution.stop, NO_INPUT],
   [contract.harnessEvolution.lastRunSession, NO_INPUT],
   [contract.harnessEvolution.getSettings, NO_INPUT],
-  // 合并时再用当前设置检查「切云端要先确认」；这里只校验形状。
-  [contract.harnessEvolution.setSettings, input => evolutionSettingsPatchProblem(DEFAULT_HARNESS_EVOLUTION_SETTINGS, isRecord(input) && isRecord(input.evaluation) && input.evaluation.place === "cloud" ? { ...input, evaluation: { ...input.evaluation, cloudConfirmed: input.evaluation.cloudConfirmed ?? true } } : input) ?? null],
+  [contract.harnessEvolution.setSettings, input => evolutionSettingsPatchProblem(DEFAULT_HARNESS_EVOLUTION_SETTINGS, input) ?? null],
   [contract.harnessEvolution.checkEnvironment, NO_INPUT],
+  [contract.harnessEvolution.installHarbor, input => evaluationHarborInstallProblem(input) ?? null],
+  [contract.harnessEvolution.connectEvaluationProvider, input => evaluationProviderConnectProblem(input) ?? null],
+  [contract.harnessEvolution.disconnectEvaluationProvider, input => evaluationProviderProblem(input) ?? null],
   [contract.pythonRuntime.getStatus, NO_INPUT],
   [contract.pythonRuntime.installExtension, NO_INPUT],
   [contract.skills.install, NO_INPUT],

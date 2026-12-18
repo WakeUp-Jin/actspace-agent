@@ -48,9 +48,15 @@ async function preparePending({ dataRoot, workspace, bundle, copy, mutate, appli
     const edits = runtime.createPluginEdits(profile.context.get('agent.runtime'), { approve: async () => ({ approved: true }) });
     await edits.open();
     try {
-      const { record } = await edits.start({ name: bundle, purpose: `原样复制 ${copy.join('、')}`, sessionId: 'roundtrip', copy, bundle, ...(agentId ? { agentId } : {}) });
+      const scope = agentId ? { agentId } : {};
+      const purpose = `原样复制 ${copy.join('、')}`;
+      const { record, repo } = await edits.start({ name: bundle, purpose, sessionId: 'roundtrip', ...scope });
+      await exec('git', ['-C', repo, 'worktree', 'add', '-b', record.branch, record.worktree, 'main']);
+      await edits.copy({ name: bundle, copy, bundle }, scope);
       if (mutate) await mutate(join(record.worktree, 'bundles', bundle));
-      const submitted = await edits.submit(bundle, `原样复制 ${copy.join('、')}`, {}, {}, agentId ? { agentId } : {});
+      await exec('git', ['-C', record.worktree, 'add', '-A']);
+      await exec('git', ['-C', record.worktree, 'commit', '-m', purpose]);
+      const submitted = await edits.submit(bundle, purpose, {}, {}, scope);
       assert.equal(submitted.application, application, JSON.stringify(submitted, null, 2));
       return record;
     } finally { await edits.close(); }

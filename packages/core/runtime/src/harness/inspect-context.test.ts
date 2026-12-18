@@ -1,3 +1,4 @@
+import { runGit } from "@actspace/harness-repo";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -57,7 +58,8 @@ it("inspects the same private tool text used by a roster Agent and a newly grown
     for (const kind of ["global", "local"] as const) {
       const sessionId = `inspect-${kind}`;
       await sessions.create(sessionId, workspace, "agent", undefined, undefined, kind === "global" ? { agentId: global.id } : undefined);
-      const { record } = await writer.start({ name: `inspect-${kind}`, purpose: "append private tool guidance", sessionId });
+      const { record, repo: mainRepo } = await writer.start({ name: `inspect-${kind}`, purpose: "append private tool guidance", sessionId });
+      await runGit(mainRepo, ["worktree", "add", "-b", record.branch, record.worktree, "main"]);
       const marker = `INSPECT_${kind.toUpperCase()}_PRIVATE_GUIDANCE`;
       const file = join(record.worktree, `agents/${record.agentId}/context/tool/read_file/description.md`);
       await mkdir(dirname(file), { recursive: true });
@@ -67,18 +69,22 @@ it("inspects the same private tool text used by a roster Agent and a newly grown
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, `---\nmode: append\n---\nHOST_${kind}_PRIVATE\n`);
       }
+      await runGit(record.worktree, ["add", "-A"]);
+      await runGit(record.worktree, ["commit", "-m", "private guidance"]);
       expect(await writer.submit(record.displayName ?? record.name, "private guidance", {}, {}, { sessionId })).toMatchObject({ application: "applied" });
       const agentId = sessions.snapshot(sessions.getOpen(sessionId)!).ownerAgentId!;
       expect(agentId).toBe(record.agentId);
       if (kind === "local") expect(await roster.get(agentId)).toMatchObject({ scope: { session: sessionId } });
       expect(runtime.harnesses.running(agentId)).toBeUndefined();
-      await expect(inspector.inspect({ query: "context", entry: id }, { sessionId })).rejects.toThrow(/这个 Agent 的 Harness 尚未加载/);
-      const unloaded = await inspector.inspect({}, { sessionId });
-      expect(unloaded).toMatchObject({ contextUnavailable: expect.stringContaining("尚未加载") });
-      expect(unloaded).not.toHaveProperty("context");
-      // Inspection did not load the Agent merely to answer the query.
-      expect(runtime.harnesses.running(agentId)).toBeUndefined();
-    expect(await runtime.runs.run(sessionId, { content: "Check the workspace.", model: "test" })).toMatchObject({ outcome: "completed" });
+      const before = requests.length;
+      const detached = await inspector.inspectContextTexts(agentId);
+      expect(runtime.harnesses.users(agentId)).toBe(0);
+      expect(detached?.entry(id)?.finalText).toContain(marker);
+      expect(await inspector.inspect({ query: "context", entry: id }, { sessionId })).toMatchObject({ entry: { finalText: expect.stringContaining(marker) } });
+      expect(await inspector.inspect({}, { sessionId })).toMatchObject({ context: { modified: 4 } });
+      expect(runtime.harnesses.users(agentId)).toBe(0);
+      expect(requests).toHaveLength(before);
+      expect(await runtime.runs.run(sessionId, { content: "Check the workspace.", model: "test" })).toMatchObject({ outcome: "completed" });
       const actual = requests.at(-1)!.tools.find(tool => tool.name === "read_file")!.description;
       expect(actual).toContain(marker);
       const exact = await inspector.inspect({ query: "context", entry: id }, { sessionId });

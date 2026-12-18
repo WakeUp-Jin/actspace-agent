@@ -14,6 +14,7 @@ import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { resolveAppDataRoots } from "./app-paths";
 import { rotateLogIfOversized } from "./log-rotation";
 import { resolveDesktopNonoPath } from "./sandbox-resources";
+import { resolveDesktopUvPath } from "./evaluation-resources";
 import { QuickOpenShortcutController } from "./quick-open-shortcut-controller";
 import { registerFixedRendererIpc, type FixedRendererIpcRegistration } from "./remote-hosts/desktop-adapter";
 import { LocalUpdateService } from "./local-update-service";
@@ -137,7 +138,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   service = new DesktopService({
     entry: packaged ? join(process.resourcesPath, "app", "service", "dist", "cli.js") : join(__dirname, "../../../cli/dist/cli.js"),
     home: roots.dataRoot, desktopRoot: roots.desktopRoot, version: app.getVersion(),
-    nono: resolveDesktopNonoPath(resources), python: resolveDesktopPythonRuntime(resources)?.root,
+    nono: resolveDesktopNonoPath(resources), python: resolveDesktopPythonRuntime(resources)?.root, uv: resolveDesktopUvPath(resources),
     onEvent: event => fixedRendererIpc?.event(event),
     onConnected: async hello => {
       await fixedRendererIpc?.connected(hello);

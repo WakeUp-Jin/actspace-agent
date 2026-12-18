@@ -51,7 +51,7 @@ export function EvolutionHistory({
               return (
                 <div key={`${entry.id}-${entry.at}`} className="flex items-center gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <div className="text-act-md text-text-main">{entry.title}</div>
+                    <div title={entry.title} className="truncate text-act-md text-text-main">{entry.title}</div>
                     <div className="mt-px flex flex-wrap items-center gap-x-2 gap-y-0.5 text-act-xs text-text-faint">
                       <span>
                         <span>{source.before}</span>

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { verifyPluginArtifact } from "@actspace/cordis-adapter";
 import {
   buildReview, changedEntries, checkComposition, classifyEffective, commitWorktree, ensureRepo, harnessPaths, headOf, history, mergeEdit, readRepoAt,
-  resolveComposition, startEdit, syncWithMain,
+  resolveComposition, copyEditFiles, startEdit, syncWithMain,
 } from "@actspace/harness-repo";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildBundle, checkImports, checkTypes, readBundleSources } from "../build.js";
@@ -18,9 +18,10 @@ describe("plugin edit pipeline", () => {
     const { head: approved } = await ensureRepo(dataRoot);
 
     // Start the edit with a copy of the built-in read-file plugin.
-    const started = await startEdit(dataRoot, { name: "my-read", purpose: "读文件时多给一行提示", sessionId: "session-1", copy: ["filesystem-read"] }, { sourcesRoot: SOURCES_ROOT, builtinManifests: new Map([["filesystem-read", FS_READ_MANIFEST]]) });
+    const started = await startEdit(dataRoot, { name: "my-read", purpose: "读文件时多给一行提示", sessionId: "session-1" });
+    const copied = await copyEditFiles(dataRoot, started.record, { copy: ["filesystem-read"] }, { sourcesRoot: SOURCES_ROOT, builtinManifests: new Map([["filesystem-read", FS_READ_MANIFEST]]) });
     expect(started).toMatchObject({ existing: false, record: { name: "my-read", branch: "edit/my-read", status: "editing" } });
-    expect(started.copied).toContain("bundles/my-read/patch.yml");
+    expect(copied).toContain("bundles/my-read/patch.yml");
     const { record } = started;
 
     // The Agent changes one line.

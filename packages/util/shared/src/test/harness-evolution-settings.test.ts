@@ -13,7 +13,7 @@ describe("evolution settings", () => {
     expect(DEFAULT_HARNESS_EVOLUTION_SETTINGS).toEqual({
       schemaVersion: 1,
       schedule: { enabled: true, time: "03:00" },
-      evaluation: { place: "local", trialsPerTask: 2, datasets: [{ kind: "registry", name: DEFAULT_EVOLUTION_DATASET }], cloudConfirmed: false },
+      evaluation: { place: "local", trialsPerTask: 2, datasets: [{ kind: "registry", name: DEFAULT_EVOLUTION_DATASET }] },
     });
   });
 
@@ -27,25 +27,34 @@ describe("evolution settings", () => {
     const settings = normalizeEvolutionSettings({
       extra: 1,
       schedule: { enabled: false, time: "07:30" },
-      evaluation: { place: "cloud", trialsPerTask: 5, cloudConfirmed: true, datasets: [{ kind: "directory", path: "/tmp/tasks" }, { kind: "registry" }, 3] },
+      evaluation: { place: "daytona", trialsPerTask: 5, datasets: [{ kind: "directory", path: "/tmp/tasks" }, { kind: "registry" }, 3] },
     });
     expect(settings.schedule).toEqual({ enabled: false, time: "07:30" });
-    expect(settings.evaluation).toEqual({ place: "cloud", trialsPerTask: 5, cloudConfirmed: true, datasets: [{ kind: "directory", path: "/tmp/tasks" }] });
+    expect(settings.evaluation).toEqual({ place: "daytona", trialsPerTask: 5, datasets: [{ kind: "directory", path: "/tmp/tasks" }] });
+  });
+
+  it("reads the old place value cloud as modal and drops the old cloudConfirmed field", () => {
+    const settings = normalizeEvolutionSettings({ evaluation: { place: "cloud", cloudConfirmed: true, trialsPerTask: 3 } });
+    expect(settings.evaluation.place).toBe("modal");
+    expect(settings.evaluation).not.toHaveProperty("cloudConfirmed");
+    expect(normalizeEvolutionSettings({ evaluation: { place: "modal" } }).evaluation.place).toBe("modal");
   });
 
   it("merges a patch and leaves other fields alone", () => {
     const next = applyEvolutionSettingsPatch(DEFAULT_HARNESS_EVOLUTION_SETTINGS, { schedule: { time: "04:15" }, evaluation: { trialsPerTask: 3 } });
     expect(next.schedule).toEqual({ enabled: true, time: "04:15" });
-    expect(next.evaluation).toMatchObject({ place: "local", trialsPerTask: 3, cloudConfirmed: false });
+    expect(next.evaluation).toMatchObject({ place: "local", trialsPerTask: 3 });
   });
 
-  it("refuses to switch to the cloud before the notice is confirmed, allows it with confirmation", () => {
-    expect(evolutionSettingsPatchProblem(DEFAULT_HARNESS_EVOLUTION_SETTINGS, { evaluation: { place: "cloud" } })).toContain("cloud notice");
-    expect(() => applyEvolutionSettingsPatch(DEFAULT_HARNESS_EVOLUTION_SETTINGS, { evaluation: { place: "cloud" } })).toThrow("cloud notice");
-    const confirmed = applyEvolutionSettingsPatch(DEFAULT_HARNESS_EVOLUTION_SETTINGS, { evaluation: { place: "cloud", cloudConfirmed: true } });
-    expect(confirmed.evaluation.place).toBe("cloud");
-    expect(applyEvolutionSettingsPatch(confirmed, { evaluation: { place: "local" } }).evaluation.cloudConfirmed).toBe(true);
-    expect(evolutionSettingsPatchProblem(confirmed, { evaluation: { place: "cloud" } })).toBeUndefined();
+  it("switches to a cloud provider without any confirmation, and refuses the old values", () => {
+    for (const place of ["modal", "daytona"] as const) {
+      expect(evolutionSettingsPatchProblem(DEFAULT_HARNESS_EVOLUTION_SETTINGS, { evaluation: { place } })).toBeUndefined();
+      const next = applyEvolutionSettingsPatch(DEFAULT_HARNESS_EVOLUTION_SETTINGS, { evaluation: { place } });
+      expect(next.evaluation.place).toBe(place);
+      expect(next.evaluation).not.toHaveProperty("cloudConfirmed");
+    }
+    expect(evolutionSettingsPatchProblem(DEFAULT_HARNESS_EVOLUTION_SETTINGS, { evaluation: { place: "cloud" } })).toBe("evaluation.place must be local, modal or daytona");
+    expect(evolutionSettingsPatchProblem(DEFAULT_HARNESS_EVOLUTION_SETTINGS, { evaluation: { cloudConfirmed: true } })).toContain("unknown evaluation field cloudConfirmed");
   });
 
   it("names the bad patch field", () => {

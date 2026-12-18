@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
-import type { ToolExecutionContext } from "@actspace/tool-runtime";
+import { HostWritableRoots, type ToolExecutionContext } from "@actspace/tool-runtime";
 import type { ToolBodyResult } from "@actspace/tool-runtime";
 import type { BackgroundTaskHost, BackgroundTaskSource, BackgroundTaskTerminal } from "@actspace/background-tasks";
 import { createSandboxService } from "@actspace/sandbox";
@@ -63,6 +63,63 @@ let lastHost: ReturnType<typeof fakeHost>;
 function createNodeToolPorts(options: Omit<Parameters<typeof createNodeBashToolPorts>[0], "background" | "dataRoot"> & { readonly sandbox?: SandboxService; readonly dataRoot?: string }) { lastHost = fakeHost(); return createNodeBashToolPorts({ ...options, dataRoot: options.dataRoot ?? options.tmpRoot, background: lastHost.host }); }
 import { getBashHardRejectReason } from "../command-rules.js";
 describe("shell-tools ports", () => {
+  it("runs git in the registered checkout and future worktree only until revocation", async () => {
+    const root = await workspace();
+    const dataRoot = await realpath(await workspace());
+    const repo = join(dataRoot, "harness", "repo");
+    const worktree = join(dataRoot, "harness", "worktrees", "a");
+    const other = join(dataRoot, "harness", "worktrees", "b");
+    await mkdir(other, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=test@actspace.local", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "initial"]);
+    const writableRoots = new HostWritableRoots();
+    writableRoots.add(worktree, { sessionId: "a", pluginRepo: repo });
+    writableRoots.add(other, { sessionId: "b", pluginRepo: repo });
+    const { sandbox, policies } = recordingSandbox();
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot: dataRoot, dataRoot, writableRoots, sandbox });
+    const run = (cwd: string, command = "git status --short", sessionId = "a", blockMs = 5000) =>
+      invoke(ports.bash, { command, cwd, blockMs }, sessionId, undefined, root, false);
+    const denied = { failure: { code: "WORKSPACE_BOUNDARY_DENIED" } };
+    try {
+      expect(await run(repo, `git worktree add -b edit/a '${worktree}' main`)).toMatchObject({ status: "completed" });
+      expect(await run(worktree)).toMatchObject({ status: "completed" });
+      expect(await run(other)).toMatchObject(denied);
+      expect(await run(worktree, "pwd", "b")).toMatchObject(denied);
+      expect(await run(repo, "pwd", "c")).toMatchObject(denied);
+      for (const { filesystem } of policies) {
+        expect(filesystem.readWrite).toEqual(expect.arrayContaining([worktree, join(repo, ".git")]));
+        expect(filesystem.readWrite).not.toContain(repo);
+        expect(filesystem.readWrite).not.toContain(other);
+        expect(filesystem.readWrite).not.toContain(await realpath(tmpdir()));
+        expect(filesystem.denyWrite).toEqual(expect.arrayContaining([join(repo, ".git/config"), join(repo, ".git/hooks")]));
+      }
+      await run(worktree, "sleep 30", "a", 20);
+      expect(ports.hasRunningBackgroundTask("a")).toBe(true);
+      writableRoots.remove(worktree);
+      await vi.waitFor(() => expect(ports.hasRunningBackgroundTask("a")).toBe(false));
+      expect(await run(worktree)).toMatchObject(denied);
+      expect(await run(repo)).toMatchObject(denied);
+      expect(await run(root, "pwd")).toMatchObject({ status: "completed" });
+      expect(policies.at(-1)!.filesystem.readWrite).not.toContain(join(repo, ".git"));
+      expect(policies.at(-1)!.filesystem.readWrite).not.toContain(worktree);
+      expect(await run(repo, "pwd", "b")).toMatchObject({ status: "completed" });
+    } finally { await ports.dispose(); }
+  });
+
+  it("refuses a workspace that contains the plugin repository only for a sandboxed run", async () => {
+    const root = await realpath(await workspace());
+    await mkdir(join(root, "data", "harness", "repo"), { recursive: true });
+    await mkdir(join(root, "data", "harness", "worktrees"), { recursive: true });
+    const { sandbox, policies } = recordingSandbox();
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot: join(root, "data"), dataRoot: join(root, "data"), sandbox });
+    const run = (noSandbox: boolean) => invoke(ports.bash, { command: "pwd", blockMs: 5000 }, "session", undefined, root, noSandbox);
+    try {
+      expect(await run(false)).toMatchObject({ failure: { code: "WORKSPACE_BOUNDARY_DENIED", message: expect.stringContaining("overlaps") } });
+      expect(policies).toHaveLength(0);
+      expect(await run(true)).toMatchObject({ status: "completed" });
+    } finally { await ports.dispose(); }
+  });
+
   it.each(MODES)("measures real foreground commands and background termination ($label)", async mode => {
     const root = await workspace(); const tmpRoot = await workspace();
     execFileSync("git", ["init", "-q", root]);
@@ -143,6 +200,35 @@ describe("shell-tools ports", () => {
       expect(existsSync(join(root, ".git", "hooks", "pre-commit"))).toBe(false);
     } finally { await rm(outside, { force: true }); await ports.dispose(); }
   }, 30_000);
+
+  it.runIf(process.platform === "darwin")("keeps main, config and hooks read-only while git adds a linked worktree in Seatbelt", async () => {
+    const root = await workspace();
+    const dataRoot = await realpath(await workspace());
+    const repo = join(dataRoot, "harness", "repo");
+    const worktree = join(dataRoot, "harness", "worktrees", "edit");
+    await mkdir(join(dataRoot, "harness", "worktrees"), { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    await writeFile(join(repo, "tracked"), "original");
+    execFileSync("git", ["-C", repo, "add", "tracked"]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=test@actspace.local", "-c", "commit.gpgsign=false", "commit", "-m", "initial"]);
+    const writableRoots = new HostWritableRoots();
+    writableRoots.add(worktree, { sessionId: "session", pluginRepo: repo });
+    const sandbox = createSandboxService({ host: createNodeSandboxHostPort() });
+    sandbox.register(createSeatbeltBackend(createNodeSandboxHostPort()));
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot: dataRoot, dataRoot, sandbox, writableRoots });
+    const run = (cwd: string, command: string) => invoke(ports.bash, { command, cwd }, "session", undefined, root, false);
+    try {
+      const added = await run(repo, `git worktree add -b edit/test '${worktree}' main`);
+      expect(added.status, added.summary).toBe("completed");
+      expect((await run(worktree, "printf changed > tracked && git add tracked")).status).toBe("completed");
+      for (const path of ["tracked", ".git/hooks/pre-commit", ".git/config"]) {
+        expect((await run(repo, `printf changed > ${path}`)).status).toBe("failed");
+      }
+      expect(await readFile(join(repo, "tracked"), "utf8")).toBe("original");
+      expect(await readFile(join(repo, ".git/config"), "utf8")).toContain("[core]");
+      expect(existsSync(join(repo, ".git/hooks/pre-commit"))).toBe(false);
+    } finally { await ports.dispose(); }
+  }, 30000);
 
   it("recognises a sandbox denial only for a failed sandboxed run that reports EPERM", () => {
     const sandboxed = (exitCode: number | null) => ({ isolation: "sandboxed" as const, exitCode });

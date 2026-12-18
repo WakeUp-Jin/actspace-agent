@@ -38,6 +38,7 @@
 
 - `harness_inspect`
 - `plugin_edit_start`
+- `plugin_edit_copy`
 - `plugin_edit_submit`
 - `plugin_edit_discard`
 

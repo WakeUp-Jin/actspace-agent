@@ -122,7 +122,6 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   getEvolutionEdit: "runtime-v2:fixed-renderer:get-evolution-edit",
   decideEvolutionEdit: "runtime-v2:fixed-renderer:decide-evolution-edit",
   retryEvolutionEdit: "runtime-v2:fixed-renderer:retry-evolution-edit",
-  abandonEvolutionEdit: "runtime-v2:fixed-renderer:abandon-evolution-edit",
   getEvolutionHistory: "runtime-v2:fixed-renderer:get-evolution-history",
   runEvolutionNow: "runtime-v2:fixed-renderer:run-evolution-now",
   stopEvolutionRun: "runtime-v2:fixed-renderer:stop-evolution-run",
@@ -130,6 +129,9 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   getEvolutionSettings: "runtime-v2:fixed-renderer:get-evolution-settings",
   setEvolutionSettings: "runtime-v2:fixed-renderer:set-evolution-settings",
   checkEvolutionEnvironment: "runtime-v2:fixed-renderer:check-evolution-environment",
+  installEvolutionHarbor: "runtime-v2:fixed-renderer:install-evolution-harbor",
+  connectEvolutionEvaluationProvider: "runtime-v2:fixed-renderer:connect-evolution-evaluation-provider",
+  disconnectEvolutionEvaluationProvider: "runtime-v2:fixed-renderer:disconnect-evolution-evaluation-provider",
   harnessEvolutionChanged: "runtime-v2:fixed-renderer:harness-evolution-changed",
   // Space V1：名册、Space、订阅（agents / spaces / subscriptions 三个域）
   listAgents: "runtime-v2:fixed-renderer:list-agents",

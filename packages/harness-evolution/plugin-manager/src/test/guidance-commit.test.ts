@@ -5,7 +5,7 @@ import { createAgentConfig, runGit } from "@actspace/harness-repo";
 import { readApprovedState } from "@actspace/boot";
 import { loadArtifact } from "@actspace/harness-control";
 import { homePath } from "@actspace/shared";
-import { setup } from "./edits-fixture.js";
+import { checkoutEdit, commitFiles, setup } from "./edits-fixture.js";
 import { cleanTempDirs } from "./fixtures.js";
 
 afterEach(cleanTempDirs);
@@ -26,10 +26,11 @@ it.each([false, true])("approves, checks, builds and merges private text with %s
     nameOf: async () => "Guided worker", create: async () => {}, adopt: async () => {}, remove: async () => {},
   }, harness: { running: () => undefined, users: () => 0, onIdle: () => () => {} } });
   await edits.open();
-  const { record } = await edits.start({ name: "private-text", purpose: "private improvement", sessionId: "worker" });
+  const { record } = await checkoutEdit(edits, { name: "private-text", purpose: "private improvement", sessionId: "worker" });
   const path = `agents/${id}/context/tool/read_file/description.md`;
   await mkdir(dirname(join(record.worktree, path)), { recursive: true });
   await writeFile(join(record.worktree, path), "---\nmode: append\n---\nprivate improvement");
+  await commitFiles(record);
   const result = await edits.submit("private-text", "private improvement", {}, {}, { sessionId: "worker" });
   expect(result.failures ?? []).toEqual([]);
   expect(result).toMatchObject({ application: "applied" });

@@ -13,6 +13,7 @@ from harbor.models.agent.context import AgentContext
 class ActSpaceAgent(BaseInstalledAgent):
     def __init__(self, *args, archive_root, artifact_root, selection_file, variant, user_context_root=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.env_prefix = {"current": "ACTSPACE_EVAL_CURRENT_", "candidate": "ACTSPACE_EVAL_CANDIDATE_"}[variant]
         self.archive_root = Path(archive_root)
         self.artifact_root = Path(artifact_root)
         self.selection_file = Path(selection_file)
@@ -26,10 +27,14 @@ class ActSpaceAgent(BaseInstalledAgent):
         return "/opt/actspace-agent/bin/actspace-agent --version"
 
     def _environment(self):
-        provider = os.environ.get("LLM_PROVIDER", "deepseek").upper()
-        names = ["LLM_PROVIDER", "LLM_API", "LLM_PROXY_URL", "LLM_AUTH_SCHEME", "http_proxy", "https_proxy",
-                 "all_proxy", f"{provider}_BASE_URL", f"{provider}_API_KEY"]
-        env = {name: os.environ[name] for name in names if name in os.environ}
+        # 容器只接收当前版本的连接。固定别名与连接编号无关。
+        env = {"LLM_PROVIDER": "actspace_eval"}
+        for field, name in (("API", "LLM_API"), ("BASE_URL", "ACTSPACE_EVAL_BASE_URL"),
+                            ("API_KEY", "ACTSPACE_EVAL_API_KEY"), ("AUTH_SCHEME", "LLM_AUTH_SCHEME"),
+                            ("PROXY_URL", "LLM_PROXY_URL")):
+            value = os.environ.get(self.env_prefix + field)
+            if value:
+                env[name] = value
         if self.user_context_root:
             env["HOME"] = "/installed-agent/home"
         proxy = os.environ.get("ACTSPACE_CONTAINER_PROXY_URL")

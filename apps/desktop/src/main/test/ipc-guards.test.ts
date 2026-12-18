@@ -168,7 +168,6 @@ const CASES: Record<string, Case> = {
   "skills.uninstall": { spec: contract.skills.uninstall, valid: [{ directory: "/d" }], invalid: [{}, "/d"] },
   "harnessEvolution.getEdit": { spec: contract.harnessEvolution.getEdit, valid: ["fix-grep"], invalid: [undefined, "", 1, {}, "a b", "../x"] },
   "harnessEvolution.retry": { spec: contract.harnessEvolution.retry, valid: ["fix-grep"], invalid: [undefined, "", 1, {}] },
-  "harnessEvolution.abandon": { spec: contract.harnessEvolution.abandon, valid: ["fix-grep"], invalid: [undefined, "", 1, {}] },
   "harnessEvolution.decide": {
     spec: contract.harnessEvolution.decide,
     valid: [{ id: "fix-grep", decision: "approve" }, { id: "fix-grep", decision: "reject" }, { id: "fix-grep", decision: "reject", reason: "不需要" }],
@@ -176,8 +175,15 @@ const CASES: Record<string, Case> = {
   },
   "harnessEvolution.setSettings": {
     spec: contract.harnessEvolution.setSettings,
-    valid: [{}, { schedule: { time: "03:30" } }, { evaluation: { trialsPerTask: 3 } }, { evaluation: { place: "cloud", cloudConfirmed: true } }],
-    invalid: [undefined, "x", { schedule: { time: "3am" } }, { evaluation: { trialsPerTask: 0 } }, { evaluation: { place: "mars" } }, { unknown: 1 }],
+    valid: [{}, { schedule: { time: "03:30" } }, { evaluation: { trialsPerTask: 3 } }, { evaluation: { place: "modal" } }, { evaluation: { place: "daytona" } }],
+    invalid: [undefined, "x", { schedule: { time: "3am" } }, { evaluation: { trialsPerTask: 0 } }, { evaluation: { place: "mars" } }, { evaluation: { place: "cloud" } }, { evaluation: { cloudConfirmed: true } }, { unknown: 1 }],
+  },
+  "harnessEvolution.installHarbor": { spec: contract.harnessEvolution.installHarbor, valid: [{}, { proxyUrl: "" }, { proxyUrl: "http://127.0.0.1:7897" }, { proxyUrl: "HTTPS://a" }], invalid: [undefined, "x", [], { proxyUrl: 1 }, { proxyUrl: "ftp://x" }, { proxyUrl: "http://a".padEnd(4097, "a") }, { proxyUrl: "http://a", extra: 1 }] },
+  "harnessEvolution.disconnectEvaluationProvider": { spec: contract.harnessEvolution.disconnectEvaluationProvider, valid: [{ provider: "modal" }, { provider: "daytona" }], invalid: [undefined, "modal", {}, { provider: "e2b" }, { provider: "modal", extra: 1 }] },
+  "harnessEvolution.connectEvaluationProvider": {
+    spec: contract.harnessEvolution.connectEvaluationProvider,
+    valid: [{ provider: "modal" }, { provider: "modal", tokenId: "ak-FAKE", tokenSecret: "as-FAKE" }, { provider: "daytona", apiKey: "dtn_fake", apiUrl: "https://example.test/api" }],
+    invalid: [undefined, "modal", {}, { provider: "e2b" }, { provider: "modal", tokenId: "ak-FAKE" }, { provider: "daytona", apiUrl: "ftp://x" }, { provider: "modal", extra: 1 }],
   },
   // 自进化：按 Agent 筛选
   "harnessEvolution.overview": { spec: contract.harnessEvolution.overview, valid: [undefined, {}, { agentId: "agt_1" }, { agentId: null }], invalid: [null, "agt_1", { agentId: 1 }] },

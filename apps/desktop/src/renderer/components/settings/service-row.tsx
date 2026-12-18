@@ -65,9 +65,13 @@ export type ServiceDialogBusy = "save" | "disconnect" | null;
 /** 服务配置小弹窗：标题是行名，下面是字段；保存失败的错误留在弹窗里。进行中不能关，点遮罩不关。 */
 export function ServiceDialog({
   title,
+  titleMark,
   returnFocus,
   busy,
   error,
+  status,
+  saveLabel = "保存",
+  busyLabel = "保存中…",
   saveDisabled = false,
   onClose,
   onSave,
@@ -75,9 +79,16 @@ export function ServiceDialog({
   children,
 }: {
   title: string;
+  /** 标题左边的图标块，例如品牌标志。 */
+  titleMark?: ReactNode;
   returnFocus?: HTMLElement | null;
   busy: ServiceDialogBusy;
   error: string | null;
+  /** 进行中的一行说明（「正在验证…」），放在错误的位置，和错误不会同时出现。 */
+  status?: ReactNode;
+  /** 主按钮的文字，默认「保存」；进行中显示 `busyLabel`。 */
+  saveLabel?: string;
+  busyLabel?: string;
   saveDisabled?: boolean;
   onClose: () => void;
   onSave: () => void;
@@ -87,7 +98,10 @@ export function ServiceDialog({
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent size="sm" closeOnOutsideClick={false} returnFocus={returnFocus} className="max-h-[86vh] overflow-y-auto p-5">
-        <DialogTitle className="text-act-lg font-semibold text-text-main">{title}</DialogTitle>
+        <DialogTitle className={titleMark ? "flex items-center gap-2.5 text-act-lg font-semibold text-text-main" : "text-act-lg font-semibold text-text-main"}>
+          {titleMark}
+          {title}
+        </DialogTitle>
         <form
           className="mt-4 grid gap-4"
           onSubmit={(event) => {
@@ -96,6 +110,7 @@ export function ServiceDialog({
           }}
         >
           {children}
+          {status ? <p role="status" className="flex items-center gap-2 text-act-xs text-text-muted">{status}</p> : null}
           {error ? <p role="alert" className="text-act-xs text-on-danger">{error}</p> : null}
           <div className="mt-2 flex items-center justify-between gap-3">
             <div>
@@ -104,7 +119,7 @@ export function ServiceDialog({
             <div className="flex items-center gap-2">
               <Button variant="secondary" onClick={onClose} disabled={Boolean(busy)}>取消</Button>
               <Button type="submit" variant="primary" disabled={Boolean(busy) || saveDisabled}>
-                {busy === "save" ? "保存中…" : "保存"}
+                {busy === "save" ? busyLabel : saveLabel}
               </Button>
             </div>
           </div>
@@ -121,10 +136,11 @@ export const SERVICE_INPUT_CLASS =
  * 弹窗里的一个字段：小标题 + 控件，可带一行附注（如数据会发给谁）。
  * 字段里可能有多个控件（输入框 + 试听、步进器），所以不用 <label> 包裹；控件自己带 aria-label。
  */
-export function ServiceField({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
+export function ServiceField({ label, labelAction, note, children }: { label: string; /** 标题右边的链接，例如「获取 Token」。 */ labelAction?: ReactNode; note?: ReactNode; children: ReactNode }) {
+  const heading = <span className="text-act-xs font-semibold text-text-muted">{label}</span>;
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-act-xs font-semibold text-text-muted">{label}</span>
+      {labelAction ? <div className="flex items-center justify-between gap-3">{heading}{labelAction}</div> : heading}
       {children}
       {note ? <span className="text-act-xxs text-text-faint">{note}</span> : null}
     </div>

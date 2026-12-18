@@ -1,3 +1,4 @@
+import { registerEdit, writeEdit } from "@actspace/harness-repo";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +17,8 @@ const sel = (commit: string): StartupSelection => ({ commit, hostDigest: "d", bu
 async function launcher(readOnly = false) {
   const dataRoot = await mkdtemp(join(tmpdir(), "actspace-agent-launch-"));
   dirs.push(dataRoot);
+  const { record } = await registerEdit(dataRoot, { name: "e", sessionId: "s", purpose: "test" });
+  await writeEdit(dataRoot, { ...record, agentId: X, status: "pending-idle" });
   const finished: { agentId: string; ok: boolean }[] = [];
   const reported: unknown[] = [];
   const hooks = agentLaunch({
@@ -103,6 +106,12 @@ describe("the roster and Session side of per-Agent edits", () => {
     expect(await port({ ownerAgentId: X }).agents.targetOf("s")).toEqual({ kind: "agent", agentId: X });
     expect(await port({ space: { role: "coordinator" } }).agents.targetOf("s")).toEqual({ kind: "coordinator" });
     expect(await port({ space: { role: "worker" }, ownerAgentId: X }).agents.targetOf("s")).toEqual({ kind: "agent", agentId: X });
+  });
+
+  it("does not treat a missing roster as proof that a reserved Agent exists", async () => {
+    const agents = agentsPort({ get: () => undefined } as never, {} as never);
+    expect(await agents.exists(X)).toBe(false);
+    await expect(agents.create({ agentId: X, name: "助手", description: "检查", sessionId: "s", scope: "session" })).rejects.toThrow("名册");
   });
 
   it("growth creates the Agent in the roster with the reserved id, hands the Session over through the journal, and can take it back", async () => {

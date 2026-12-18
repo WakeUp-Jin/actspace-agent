@@ -71,3 +71,8 @@ it("actspace-docs routing table points only at files that exist", async () => {
 it("actspace-docs never mentions the V1 plugin_manager tool", async () => {
   for (const file of await markdownFiles(actspaceDocsRoot)) expect(await readFile(file, "utf8"), file).not.toContain("plugin_manager");
 });
+
+it("distinguishes a failed load from an interrupted activation after merge in the recovery reference", async () => {
+  const text = await readFile(join(actspaceDocsRoot, "references", "recovery.md"), "utf8");
+  expect(text).toMatch(/合并前加载失败，`main` 不变[\s\S]*main 已合并[\s\S]*apply-failed[\s\S]*同名修改再次申请[\s\S]*pending-idle[\s\S]*restart-required/);
+});

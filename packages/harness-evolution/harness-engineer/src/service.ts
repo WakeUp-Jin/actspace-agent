@@ -8,7 +8,13 @@ import type { PluginEdits } from "@actspace/plugin-manager";
 import {
   engineerRunId,
   homePath,
-  type EvaluationEnvironment,
+  type ContextTextsSnapshot,
+  type EvaluationCloudProvider,
+  type EvaluationHarborInstallInput,
+  type EvaluationHarborInstallResult,
+  type EvaluationEnvironmentStatus,
+  type EvaluationProviderConnectInput,
+  type EvaluationProviderResult,
   type EvolutionAgentFilter,
   type EvolutionDecision,
   type EvolutionEditDetail,
@@ -36,7 +42,7 @@ export type EngineerApplication = Pick<
   "createMainSession" | "updateSessionPermissionMode" | "updateSessionMetadata" | "submitTask" | "taskCommand" | "isRunActive" | "abortRun" | "listBackgroundTasks" | "listSessions" | "isIdleForReconfigure" | "latestSessionEvent"
 >;
 /** 修改流程里 `harness.evolution` 要用的那几个方法（P2 的 `PluginEdits`）。 */
-export type EvolutionEdits = Pick<PluginEdits, "decide" | "retry" | "abandon" | "evolutionEdits" | "evolutionEdit" | "evolutionHistory" | "subscribe">;
+export type EvolutionEdits = Pick<PluginEdits, "decide" | "retry" | "evolutionEdits" | "evolutionEdit" | "evolutionHistory" | "subscribe">;
 
 export type HarnessEvolutionDeps = {
   readonly getText?: import("@actspace/shared").ContextTextGetter;
@@ -49,7 +55,8 @@ export type HarnessEvolutionDeps = {
   readonly sources: () => readonly InputSource[];
   /** 名册：哪些 Agent 还在、叫什么。不给就把名下有会话的 Agent 都当作还在（测试、没有名册的运行）。 */
   readonly agents?: { exists(agentId: string): Promise<boolean>; nameOf(agentId: string): Promise<string | undefined> };
-  readonly contextSnapshot?: (agentId?: string) => import("@actspace/shared").ContextTextsSnapshot | undefined;
+  /** 仅页面概览按需取。读取时会申请 Harness 租约，不能在空闲闸门内调用。 */
+  readonly contextSnapshot?: (agentId?: string) => Promise<ContextTextsSnapshot | undefined>;
   readonly now?: () => number;
   /** 检查定时的间隔，默认 30 秒。 */
   readonly tickMs?: number;
@@ -63,6 +70,8 @@ const DEFAULT_TICK_MS = 30_000;
 const DEFAULT_POLL_MS = 1000;
 const QUIET_POLLS = 2;
 const APP_EXIT = "应用退出";
+const UNAVAILABLE: EvaluationProviderResult = Object.freeze({ ok: false, reason: "unavailable", message: "评估服务不可用。" });
+const HARBOR_UNAVAILABLE: EvaluationHarborInstallResult = Object.freeze({ ok: false, reason: "unavailable", message: "评估服务不可用。" });
 
 class StopError extends Error {}
 type ActiveRun = { stopError?: StopError; readonly runId: string; readonly controller: AbortController; done: Promise<void>; /** 上一次运行的开始时间，给会话清单标「新会话」。 */ readonly previousStartedAt?: string; sessionId?: string };
@@ -361,15 +370,18 @@ export class HarnessEvolution implements HarnessEvolutionService {
 
   async overview(filter?: EvolutionAgentFilter): Promise<EvolutionOverview> {
     await this.#ready;
-    const last = this.#state.lastRun;
     const edits = await this.#listEdits(filter);
     const settings = await this.getSettings();
+    let snapshot: ContextTextsSnapshot | undefined;
+    try { snapshot = await this.#deps.contextSnapshot?.(filter?.agentId); }
+    catch (error) { this.#deps.onError?.(error); }
+    const last = this.#state.lastRun;
     return {
       state: this.#active ? "running" : !last ? "never-run" : last.outcome === "failed" ? "last-failed" : "idle",
       ...(last ? { lastRunAt: last.startedAt } : {}),
       ...(!this.#active && last?.outcome === "failed" && last.error ? { lastRunError: last.error } : {}),
       ...(settings.schedule.enabled && this.#state.nextRunAt ? { nextRunAt: this.#state.nextRunAt } : {}),
-      ...contextUsage(this.#deps.contextSnapshot?.(filter?.agentId)),
+      ...(snapshot ? { resident: snapshot.resident, contextWarnings: snapshot.warnings } : {}),
       pendingReviewCount: edits.filter((edit) => edit.status === "pending-review").length,
       processingCount: edits.filter((edit) => edit.status !== "pending-review").length,
     };
@@ -391,7 +403,6 @@ export class HarnessEvolution implements HarnessEvolutionService {
   async getEdit(id: string): Promise<EvolutionEditDetail | undefined> { return (await this.#editsPort()).evolutionEdit(id); }
   async decide(id: string, decision: EvolutionDecision, reason?: string, agentName?: string) { return (await this.#editsPort()).decide(id, decision, reason, ...(agentName === undefined ? [] : [agentName])); }
   async retry(id: string) { return (await this.#editsPort()).retry(id); }
-  async abandon(id: string): Promise<void> { await (await this.#editsPort()).abandon(id); }
   async history(filter?: EvolutionAgentFilter) {
     try { return await (await this.#editsPort()).evolutionHistory(...(filter ? [filter] : [])); } catch (error) { this.#deps.onError?.(error); return []; }
   }
@@ -424,10 +435,33 @@ export class HarnessEvolution implements HarnessEvolutionService {
     await published(settings);
     return settings;
   }
-  async checkEnvironment(): Promise<EvaluationEnvironment> {
+  async checkEnvironment(): Promise<EvaluationEnvironmentStatus> {
     const evaluation = this.#deps.evaluation();
-    if (!evaluation) return { available: false, checks: [] };
+    if (!evaluation) return {
+      harbor: { state: "unavailable" }, local: { ok: false },
+      modal: { connected: false }, daytona: { connected: false },
+    };
     return evaluation.checkEnvironment();
+  }
+  async installHarbor(input: EvaluationHarborInstallInput): Promise<EvaluationHarborInstallResult> {
+    const evaluation = this.#deps.evaluation();
+    return evaluation ? evaluation.installHarbor(input) : HARBOR_UNAVAILABLE;
+  }
+  /** 第一次连上某一家时，把评估环境设成它。 */
+  async connectEvaluationProvider(input: EvaluationProviderConnectInput): Promise<EvaluationProviderResult> {
+    const evaluation = this.#deps.evaluation();
+    if (!evaluation) return UNAVAILABLE;
+    const result = await evaluation.connectProvider(input);
+    if (result.ok && result.newlyConnected) await this.setSettings({ evaluation: { place: input.provider } });
+    return result;
+  }
+  /** 断开的正是选中的那一家时，评估环境回到本机。 */
+  async disconnectEvaluationProvider(provider: EvaluationCloudProvider): Promise<EvaluationProviderResult> {
+    const evaluation = this.#deps.evaluation();
+    if (!evaluation) return UNAVAILABLE;
+    const result = await evaluation.disconnectProvider(provider);
+    if (result.ok && (await this.getSettings()).evaluation.place === provider) await this.setSettings({ evaluation: { place: "local" } });
+    return result;
   }
 
   subscribe(listener: HarnessEvolutionListener): () => void {
@@ -442,10 +476,6 @@ export class HarnessEvolution implements HarnessEvolutionService {
 }
 
 const TRIGGER_LABEL: Record<EvolutionRunTrigger, string> = { manual: "手动运行", scheduled: "定时运行", "catch-up": "错过的定时，补跑" };
-
-function contextUsage(snapshot: import("@actspace/shared").ContextTextsSnapshot | undefined) {
-  return snapshot ? { resident: snapshot.resident, contextWarnings: snapshot.warnings } : {};
-}
 
 function summary(edit: EvolutionEditDetail): EvolutionEditSummary {
   return { id: edit.id, ...(edit.agentId ? { agentId: edit.agentId } : {}), ...(edit.agentName ? { agentName: edit.agentName } : {}), ...(edit.createsAgent ? { createsAgent: true } : {}), title: edit.title, status: edit.status, ...(edit.kinds ? { kinds: edit.kinds } : {}), ...(edit.reason ? { reason: edit.reason } : {}), ...(edit.statusNote ? { statusNote: edit.statusNote } : {}), ...(edit.effective ? { effective: edit.effective } : {}) };

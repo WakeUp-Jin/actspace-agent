@@ -10,7 +10,7 @@ describe("hostPatchFailures", () => {
     const failures = hostPatchFailures(host({ id: "mine#1", kind: "disable", target: "side-chat" }, { id: "profile#2", kind: "replace-config", target: "context-texts", config: {} }), builtin);
     expect(failures).toHaveLength(2);
     expect(failures[0]).toMatchObject({ stage: "check", file: "bundles/mine/patch.yml" });
-    expect(failures[0]!.nextStep).toContain("改成在 harness 里装副本");
+    expect(failures[0]).toMatchObject({ check: "host-entry", nextStep: "" });
     expect(failures[1]!.file).toBe("harness.yml");
   });
   it("leaves Host-only rows and inserts alone", () => {

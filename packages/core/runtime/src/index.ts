@@ -34,7 +34,7 @@ export { PLUGIN_CATALOG, PLUGIN_PACKAGES_OUTSIDE_DEFAULT, SEED_DISABLED_HARNESS_
 export type { EffectiveCatalogEntry, PluginCatalogEntry, PluginLoader } from "./plugin-catalog.js";
 export { LlmRouteRegistry, LlmService, ProviderProxyPool } from "@actspace/llm-service";
 export { PiAiAdapter } from "@actspace/llm-pi-ai";
-export { ToolRuntime } from "@actspace/tool-runtime";
+export { ToolRuntime, TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 export { HEADLESS_HOST_PORT_ID } from "@actspace/headless";
 export type { HeadlessHostPort, HeadlessRunResult, HeadlessRunner } from "@actspace/headless";
 export { prepareRuntimePromptSource, prepareUserPromptSource } from "@actspace/prompt";
@@ -44,12 +44,13 @@ export { LLM_HOST_PORT_ID } from "@actspace/llm-service";
 export type { LlmHostPort } from "@actspace/llm-service";
 export type { PiAiWireRoute, PiAiConnectionOptions, PiAiAdapterOptions } from "@actspace/llm-pi-ai";
 export type { ApprovalBroker, ApprovalDecision, ApprovalRequest } from "@actspace/approval";
-export { PROMPT_HOST_PORT_ID } from "@actspace/prompt";
+export { PROMPT_HOST_PORT_ID, PROMPT_RUNTIME_SERVICE } from "@actspace/prompt";
+export { CONTEXT_TEXTS_SERVICE } from "@actspace/context-texts";
 export type { PromptHostPort, PromptRuntimeService } from "@actspace/prompt";
 export { SESSION_CODEC_HOST_PORT_ID } from "@actspace/session-journal";
 export type { ToolArtifactOwner, ToolArtifactRef, ToolBodyResult, ToolCapabilitySet, ToolExecutionContext } from "@actspace/tool-runtime";
 export type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
-export { loadConfiguredPlugins, emptyPluginSet, getService } from "@actspace/cordis-adapter";
+export { loadConfiguredPlugins, emptyPluginSet, getService, getLeasedService } from "@actspace/cordis-adapter";
 export { HARNESS_CONTROL_SERVICE } from "@actspace/harness-control";
 export { inspectCordisAdmission } from "@actspace/cordis-adapter";
 export type { ExplicitPluginConfig, LoadedPluginSet, PluginManifest, PluginBehaviorDescriptor, PluginCodecDescriptor } from "@actspace/cordis-adapter";
@@ -60,6 +61,6 @@ export type { BootDiagnostic } from "@actspace/diagnostics";
 export type { AgentLoopLiveEvent } from "@actspace/agent-loop";
 
 
-export { readApprovedState } from "@actspace/boot";
+export { mountHarness, readApprovedState } from "@actspace/boot";
 
 export { loadHostSelection } from "./profiles/host-selection.js";

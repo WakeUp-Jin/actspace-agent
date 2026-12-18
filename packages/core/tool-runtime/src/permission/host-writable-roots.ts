@@ -1,7 +1,8 @@
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import * as nodePath from "node:path";
+import { isLexicallyInside } from "@actspace/shared";
 import { serviceKey } from "@actspace/cordis-adapter";
-import { isPathWithin } from "./file-resource.js";
 
 /** Harness service id of {@link HostWritableRoots}. */
 export const HOST_WRITABLE_ROOTS_SERVICE_ID = "actspace.host-writable-roots";
@@ -11,6 +12,8 @@ export type HostWritableRootOptions = {
   readonly allowDelete?: boolean;
   /** Only this Session and its subagents get the exception. Unset: every Session. */
   readonly sessionId?: string;
+  /** A linked plugin worktree. Only the registering Session can run Bash here and in the common repository. */
+  readonly pluginRepo?: string;
 };
 
 /**
@@ -20,17 +23,39 @@ export type HostWritableRootOptions = {
  * denied by the file classification whatever is registered here. Only Host code adds roots here.
  */
 export class HostWritableRoots {
+  readonly #leases = new Map<string, AbortController>();
   readonly #roots = new Map<string, HostWritableRootOptions>();
   /** Path as added → canonical key, so `remove` still finds a root whose directory is already gone. */
   readonly #keys = new Map<string, string>();
   add(root: string, options: HostWritableRootOptions = {}): void {
-    const key = canonical(root);
+    // The directory may not exist until git worktree add. Pin its parent, never a link at the leaf.
+    let key = canonical(root);
+    if (options.pluginRepo !== undefined) {
+      const repo = realpathSync(options.pluginRepo);
+      key = join(realpathSync(dirname(root)), basename(root));
+      if (!options.sessionId || basename(repo) !== "repo" || dirname(key) !== join(dirname(repo), "worktrees") ||
+          (existsSync(key) && realpathSync(key) !== key)) throw new Error("Invalid plugin worktree registration.");
+      options = { ...options, pluginRepo: repo };
+    }
+    const prior = this.#roots.get(key);
+    if (prior?.sessionId !== options.sessionId || prior?.pluginRepo !== options.pluginRepo) {
+      this.#leases.get(key)?.abort();
+      this.#leases.delete(key);
+    }
+    if (options.pluginRepo && !this.#leases.has(key)) this.#leases.set(key, new AbortController());
     this.#keys.set(resolve(root), key);
     this.#roots.set(key, Object.freeze({ ...options }));
   }
+  pluginEdits(sessionId: string): readonly { repo: string; worktree: string; revoked: AbortSignal }[] {
+    const edits = [];
+    for (const [worktree, options] of this.#roots) {
+      if (options.pluginRepo && options.sessionId === sessionId) edits.push({ repo: options.pluginRepo, worktree, revoked: this.#leases.get(worktree)!.signal });
+    }
+    return edits;
+  }
   has(canonicalPath: string, access: "read" | "write" | "delete" = "write", sessionId?: string): boolean {
     for (const [root, options] of this.#roots) {
-      if (!isPathWithin(root, canonicalPath)) continue;
+      if (!isLexicallyInside(nodePath, root, canonicalPath, { includeRoot: true })) continue;
       if (access === "delete" && options.allowDelete !== true) continue;
       if (options.sessionId !== undefined && options.sessionId !== sessionId) continue;
       return true;
@@ -41,6 +66,8 @@ export class HostWritableRoots {
     const key = this.#keys.get(resolve(root)) ?? canonical(root);
     this.#keys.delete(resolve(root));
     this.#roots.delete(key);
+    this.#leases.get(key)?.abort();
+    this.#leases.delete(key);
   }
 }
 

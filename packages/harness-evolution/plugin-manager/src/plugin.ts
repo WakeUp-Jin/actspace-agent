@@ -6,8 +6,8 @@ import type { ContextTextsService, ContextTextGetter } from "@actspace/shared";
 import type { InspectInput, InspectResult } from "./inspect-types.js";
 import type { PluginEditRootsSnapshot } from "./roots.js";
 import {
-  formatDiscard, formatStart, formatSubmit, inspectOutput, parseDiscardInput, parseInspectInput, parseStartInput, parseSubmitInput, PLUGIN_EDIT_TOOL_NAMES, PLUGIN_EDIT_TOOLS,
-  stackLines, type PluginEditDiscardInput, type PluginEditStartInput, type PluginEditSubmitInput, type PluginEditToolName,
+  formatDiscard, formatStart, formatSubmit, inspectOutput, parseCopyInput, parseDiscardInput, parseInspectInput, parseStartInput, parseSubmitInput, PLUGIN_EDIT_TOOL_NAMES, PLUGIN_EDIT_TOOLS,
+  stackLines, type PluginEditCopyInput, type PluginEditDiscardInput, type PluginEditStartInput, type PluginEditSubmitInput, type PluginEditToolName,
 } from "./tools.js";
 
 /**
@@ -19,6 +19,7 @@ export type PluginEditsPort = {
   readonly roots: { subscribe(listener: (snapshot: PluginEditRootsSnapshot) => void): () => void };
   inspect(input: InspectInput, context: ToolExecutionContext): Promise<InspectResult>;
   start(input: PluginEditStartInput, context: ToolExecutionContext): Promise<StartEditResult>;
+  copy(input: PluginEditCopyInput, context: ToolExecutionContext): Promise<string[]>;
   submit(input: PluginEditSubmitInput, context: ToolExecutionContext): Promise<SubmitResult>;
   discard(input: PluginEditDiscardInput, context: ToolExecutionContext): Promise<DiscardResult>;
 };
@@ -30,7 +31,7 @@ export const inject = ["context.texts", "tools.runtime", "actspace.host.agent", 
 
 const INPUT_ERRORS = new Set(["ToolInputError", "EditInputError", "InspectInputError", "CopyBuiltinError"]);
 
-/** A per-generation entry: registers the four tools and keeps this generation's file access in step with the Host's roots. */
+/** A per-generation entry: registers the five tools and keeps this generation's file access in step with the Host's roots. */
 export function apply(ctx: CordisContext): void {
   const texts = requireService(ctx, serviceKey<ContextTextsService>("context.texts"), "plugin-manager");
   const stopTexts = registerPluginEditTexts(texts);
@@ -82,6 +83,17 @@ async function run(name: PluginEditToolName, port: PluginEditsPort | undefined, 
         const result = await port.start(parseStartInput(args), context);
         const editName = result.record.displayName ?? result.record.name;
         return completed(result.existing ? `修改 ${editName} 已存在` : `开始修改 ${editName}`, formatStart(result, getText));
+      }
+      case "plugin_edit_copy": {
+        const copied = await port.copy(parseCopyInput(args), context);
+        if (!copied.length) return completed("复制插件", "没有新增文件。");
+        const targets = new Set<string>();
+        for (const file of copied) {
+          const directory = /^bundles\/[^/]+\//.exec(file.replaceAll("\\", "/"))?.[0];
+          if (directory) targets.add(directory);
+        }
+        const directories = [...targets].map(path => "目标目录：" + path);
+        return completed("复制插件", [...directories, ...copied.filter(path => !targets.has(path))].join("\n"));
       }
       case "plugin_edit_submit": {
         const input = parseSubmitInput(args);

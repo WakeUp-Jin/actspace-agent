@@ -171,8 +171,13 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
     }
     // The Host runs from here on: a failure to record the outcome is reported, never turned into another start.
     try {
-      if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: true });
-      else await markSucceeded(dataRoot, choice.level, options.disabledBundles?.length ? selection : attempt.launch.selection);
+      if (choice.level === "pending") {
+        // Let the running manager adopt a resumed evaluation at the revision this Host actually loaded.
+        const runtime = getService((value as Partial<BootedRuntimeProfile> | undefined)?.context, AGENT_RUNTIME_SERVICE);
+        pending = runtime
+          ? await (await runtime.pluginEdits()).finishPending(undefined, { ok: true })
+          : await finishPendingEdit({ dataRoot, now }, { ok: true });
+      } else await markSucceeded(dataRoot, choice.level, options.disabledBundles?.length ? selection : attempt.launch.selection);
     } catch (error) { options.onError?.(error); }
     return done(value, choice.level, (pending?.status === "applied" ? pending.commit : undefined) ?? attempt.launch.selection?.commit);
   }

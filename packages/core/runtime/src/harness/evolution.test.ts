@@ -1,3 +1,4 @@
+import { harnessPaths, runGit } from "@actspace/harness-repo";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -43,21 +44,21 @@ function scriptedAdapter(script: Script, seen: string[][], worktreeOf: () => Pro
       seen.push(names);
       if (script.phase === "idle") { yield text("done"); return; }
       const done = input.request.messages.filter(message => message.role === "tool").length;
-      if (done === 0) { yield call("plugin_edit_start", { name: "word-tool", purpose: PURPOSE }, "start"); return; }
-      if (done === 1) {
+      if (done === 0 || done === 2) { yield call("plugin_edit_start", { name: "word-tool", purpose: PURPOSE }, "start-" + done); return; }
+      if (done === 1 || done === 3) {
         script.worktree = await worktreeOf();
         await cp(TEMPLATE, join(script.worktree, "bundles", "tool-bundle"), { recursive: true });
         await mkdir(dirname(join(script.worktree, script.enableList)), { recursive: true });
         await writeFile(join(script.worktree, script.enableList), "bundles:\n  - tool-bundle\noverrides: []\n");
-        yield call("plugin_edit_submit", { name: "word-tool", summary: "新增插件包 tool-bundle" }, "submit-1"); return;
+        if (done === 3) {
+          const file = join(script.worktree, "bundles", "tool-bundle", "plugins", "word-count", "plugin.ts");
+          await writeFile(file, (await readFile(file, "utf8")).replace("统计一段文字的字符数", "统计一段文字有多长：字符数"));
+        }
+        await runGit(script.worktree, ["add", "-A"]);
+        await runGit(script.worktree, ["commit", "-m", PURPOSE]);
+        yield call("plugin_edit_submit", { name: "word-tool", summary: done === 1 ? "新增插件包 tool-bundle" : "说明写清楚一点" }, "submit-" + done); return;
       }
-      if (done === 2) {
-        // The first submit was denied with a reason: change one place, submit again.
-        const file = join(script.worktree, "bundles", "tool-bundle", "plugins", "word-count", "plugin.ts");
-        await writeFile(file, (await readFile(file, "utf8")).replace("统计一段文字的字符数", "统计一段文字有多长：字符数"));
-        yield call("plugin_edit_submit", { name: "word-tool", summary: "说明写清楚一点" }, "submit-2"); return;
-      }
-      if (done === 3) { yield call("word_count", { text: "one two three" }, "use"); return; }
+      if (done === 4) { yield call("word_count", { text: "one two three" }, "use"); return; }
       yield text("完成");
     })(),
   };
@@ -109,7 +110,9 @@ it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit a
   const adapter = scriptedAdapter(script, seen, async () => {
     const view = await (await runtimeOf().pluginEdits()).inspect({ query: "edits" }, { sessionId: "local" });
     if (view.query !== "edits") throw new Error("harness_inspect edits returned another view");
-    return view.edits.find(edit => edit.name === "word-tool")!.worktree;
+    const edit = view.edits.find(edit => edit.name === "word-tool")!;
+    await runGit(harnessPaths(dataRoot).repo, ["worktree", "add", "-b", edit.branch, edit.worktree, "main"]);
+    return edit.worktree;
   });
   const launch = async () => { launched = await launchWithFallback({ dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, attempt, approvals, adapter) }); };
 
@@ -121,16 +124,16 @@ it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit a
   await sessions.create("local", workspace, "agent", undefined, undefined, { agentId: agent.id });
   expect(await runtimeOf().runs.run("local", { agentRunId: "develop-run", content: "加一个字数统计工具", model: "test" })).toMatchObject({ outcome: "completed" });
 
-  // The tool results, in order: start, the denied submit, the approved submit, the new tool.
+  // The tool results, in order: start, the denied submit, start again, the approved submit, the new tool.
   const results = (await sessions.inspectEvents("local")).filter(event => event.type === "tool/result").map(event => JSON.stringify(event.data));
-  expect(results).toHaveLength(4);
-  expect(results[0]).toContain("已开始修改 word-tool");
+  expect(results).toHaveLength(5);
+  expect(results[0]).toContain("修改 word-tool 登记成功");
   expect(results[1]).toContain("application: rejected");
   expect(results[1]).toContain("说明再写清楚一点");
-  expect(results[2]).toContain("application: applied");
-  expect(results[2]).toContain("effective: next-step");
-  expect(results[2]).toContain(`目的：${PURPOSE}`);
-  expect(results[3]).toContain("字符数 13，词数 3，行数 1");
+  expect(results[3]).toContain("application: applied");
+  expect(results[3]).toContain("effective: next-step");
+  expect(results[3]).toContain(`目的：${PURPOSE}`);
+  expect(results[4]).toContain("字符数 13，词数 3，行数 1");
 
   // One approval per submit, carrying the review; the tools' other calls asked nothing.
   expect(approvals.map(request => request.toolName)).toEqual(["plugin_edit_submit", "plugin_edit_submit"]);
@@ -138,8 +141,8 @@ it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit a
 
   // The new tool shows up in the same turn, after the approved submit and not before.
   expect(seen.length).toBeGreaterThanOrEqual(4);
-  expect(seen.slice(0, 3).every(names => !names.includes("word_count"))).toBe(true);
-  expect(seen[3]).toContain("word_count");
+  expect(seen.slice(0, 4).every(names => !names.includes("word_count"))).toBe(true);
+  expect(seen[4]).toContain("word_count");
 
   // `main` has the commit; the bundle is listed.
   const edits = await runtimeOf().pluginEdits();

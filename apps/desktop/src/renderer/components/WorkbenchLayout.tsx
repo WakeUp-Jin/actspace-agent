@@ -185,6 +185,11 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     setView("settings");
   }, []);
 
+  const openEvolutionSettings = useCallback(() => {
+    setSettingsSection("evolution");
+    setView("settings");
+  }, []);
+
   const closeCompactSidebar = useCallback(() => setCompactSidebarOpen(false), [setCompactSidebarOpen]);
   const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()), openChannelSettings, openHostSettings });
   const handleSelectView = space.selectView;
@@ -288,7 +293,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     mainContent = (
       <div className="h-full min-h-0 pt-[var(--window-chrome-strip-height)]">
         <Suspense fallback={null}>
-          <HarnessEvolutionPage onOpenSession={openEvolutionSession} resolveSessionTitle={resolveEvolutionSessionTitle} initialAgentId={space.evolutionAgentId} />
+          <HarnessEvolutionPage onOpenSession={openEvolutionSession} resolveSessionTitle={resolveEvolutionSessionTitle} initialAgentId={space.evolutionAgentId} onOpenSettings={openEvolutionSettings} />
         </Suspense>
       </div>
     );

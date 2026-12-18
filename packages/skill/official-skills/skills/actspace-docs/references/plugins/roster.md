@@ -39,6 +39,7 @@
 
 - [`space`](space.md)：`space.roster`（必需）
 - [`agent-runtime`](agent-runtime.md)：`space.roster`（必需）
+- [`harness-evaluation`](harness-evaluation.md)：`space.roster`（可选）
 - [`space-tools`](space-tools.md)：`space.roster`（必需）
 
 ## 改动何时生效

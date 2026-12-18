@@ -35,10 +35,19 @@ describe("evolution settings file", () => {
     const first = await updateEvolutionSettings(dataRoot, { evaluation: { trialsPerTask: 4 } });
     expect(first.evaluation.trialsPerTask).toBe(4);
     expect(first.schedule).toEqual(DEFAULT_HARNESS_EVOLUTION_SETTINGS.schedule);
-    await expect(updateEvolutionSettings(dataRoot, { evaluation: { place: "cloud" } })).rejects.toThrow("cloud notice");
+    await expect(updateEvolutionSettings(dataRoot, { evaluation: { place: "cloud" } })).rejects.toThrow("local, modal or daytona");
     expect((await readEvolutionSettings(dataRoot)).evaluation.place).toBe("local");
-    const cloud = await updateEvolutionSettings(dataRoot, { evaluation: { place: "cloud", cloudConfirmed: true } });
-    expect(cloud.evaluation).toMatchObject({ place: "cloud", trialsPerTask: 4, cloudConfirmed: true });
+    const modal = await updateEvolutionSettings(dataRoot, { evaluation: { place: "modal" } });
+    expect(modal.evaluation).toMatchObject({ place: "modal", trialsPerTask: 4 });
+    expect(modal.evaluation).not.toHaveProperty("cloudConfirmed");
+    expect(JSON.parse(await readFile(evolutionSettingsFile(dataRoot), "utf8")).evaluation).not.toHaveProperty("cloudConfirmed");
+  });
+
+  it("reads the old place value cloud as modal", async () => {
+    const dataRoot = await tempDir();
+    await mkdir(dirname(evolutionSettingsFile(dataRoot)), { recursive: true });
+    await writeFile(evolutionSettingsFile(dataRoot), JSON.stringify({ schemaVersion: 1, evaluation: { place: "cloud", cloudConfirmed: true } }));
+    expect((await readEvolutionSettings(dataRoot)).evaluation.place).toBe("modal");
   });
 
   it("serializes concurrent updates so neither is lost", async () => {

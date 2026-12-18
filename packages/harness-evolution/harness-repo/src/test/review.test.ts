@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EditRecord } from "../contracts.js";
-import { startEdit } from "../edits.js";
+import { startEdit, copyEditFiles } from "../edits.js";
 import { runGit } from "../git.js";
 import { harnessPaths, headOf } from "../repo.js";
 import type { RepoContent } from "../read.js";
@@ -37,7 +37,8 @@ describe("buildReview", () => {
   it("diffs a copied built-in plugin against the built-in source", async () => {
     const sourcesRoot = requireSources();
     const dataRoot = await tempDir("actspace-data-");
-    const started = await startEdit(dataRoot, { name: "my-read", purpose: "读文件多给一行", sessionId: "s", copy: ["filesystem-read"] }, { sourcesRoot, builtinManifests: BUILTIN_MANIFESTS });
+    const started = await startEdit(dataRoot, { name: "my-read", purpose: "读文件多给一行", sessionId: "s" });
+    await copyEditFiles(dataRoot, started.record, { copy: ["filesystem-read"] }, { sourcesRoot, builtinManifests: BUILTIN_MANIFESTS });
     const approved = (await headOf(harnessPaths(dataRoot).repo))!;
     await changeOneLine(started.record.worktree);
     await commitWorktree(started.record, "复制读文件并改一行");
@@ -74,7 +75,8 @@ describe("buildReview", () => {
   it("describes a later change with modify and remove lines", async () => {
     const sourcesRoot = requireSources();
     const dataRoot = await tempDir("actspace-data-");
-    const first = await startEdit(dataRoot, { name: "my-read", purpose: "复制", sessionId: "s", copy: ["filesystem-read"] }, { sourcesRoot, builtinManifests: BUILTIN_MANIFESTS });
+    const first = await startEdit(dataRoot, { name: "my-read", purpose: "复制", sessionId: "s" });
+    await copyEditFiles(dataRoot, first.record, { copy: ["filesystem-read"] }, { sourcesRoot, builtinManifests: BUILTIN_MANIFESTS });
     await commitWorktree(first.record, "复制");
     await mergeToMain(dataRoot, first.record);
     const approved = (await headOf(harnessPaths(dataRoot).repo))!;

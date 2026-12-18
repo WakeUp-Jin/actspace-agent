@@ -2,11 +2,12 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readApprovedState } from "@actspace/boot";
 import { getService, inspectCordisAdmission, type PluginArtifact } from "@actspace/cordis-adapter";
 import { createNodeToolHostServices } from "@actspace/agent-host/node-ports";
 import type { SelectionDescription } from "@actspace/harness-control";
 import { buildBundle, hostDigest, type PluginEdits } from "@actspace/plugin-manager";
-import { checkComposition, readWorktree, resolveComposition } from "@actspace/harness-repo";
+import { runGit, checkComposition, readWorktree, resolveComposition } from "@actspace/harness-repo";
 import { createProfileComposition, RUNTIME_PROFILE_IDS } from "../profiles/composition.js";
 import { runtimeCordisConfigPath } from "../config-path.js";
 import { AGENT_RUNTIME_SERVICE } from "../service-keys.js";
@@ -68,7 +69,9 @@ describe("evaluation candidate boots pinned in a fresh data root", () => {
   async function candidateFor(name: string, plugin: string | undefined, change: (worktree: string) => Promise<void>): Promise<SelectionDescription> {
     const runtime = getService(launched.value.context, AGENT_RUNTIME_SERVICE)!;
     const inputs = runtime.harnessInputs!;
-    const { record } = await edits.start({ name, purpose: `测试 ${name}`, sessionId: `s-${name}`, ...(plugin ? { copy: [plugin], bundle: name } : {}) });
+    const { record, repo: mainRepo } = await edits.start({ name, purpose: `测试 ${name}`, sessionId: `s-${name}` });
+    await runGit(mainRepo, ["worktree", "add", "-b", record.branch, record.worktree, "main"]);
+    if (plugin) await edits.copy({ name, copy: [plugin], bundle: name });
     await change(record.worktree);
     const repo = await readWorktree(record.worktree);
     if (!repo.ok) throw new Error(JSON.stringify(repo.failures));
@@ -113,6 +116,34 @@ describe("evaluation candidate boots pinned in a fresh data root", () => {
   it("modify: a copy of a built-in plugin replaces it", async () => {
     const description = await candidateFor("shell-copy", "shell-tools", worktree => prefix("// 评估候选")(join(worktree, "bundles/shell-copy/plugins/shell-tools/src/command-rules.ts")));
     expect(entryOf((await bootPinned(description)).mounted, "shell-tools")?.pluginId).toBe("custom.shell-copy");
+  }, 180_000);
+
+  it("uses an unloaded Agent's approved artifacts and separates selections by commit", async () => {
+    const runtime = getService(launched.value.context, AGENT_RUNTIME_SERVICE)!;
+    const agentId = "agt_unloaded";
+    const name = "my-read";
+    const { record, repo } = await edits.start({ name, agentId, purpose: "独立版本", sessionId: "test" });
+    await runGit(repo, ["worktree", "add", "-b", record.branch, record.worktree, "main"]);
+    await edits.copy({ name, copy: ["filesystem-read"], bundle: name }, { agentId });
+    await runGit(record.worktree, ["add", "-A"]);
+    await runGit(record.worktree, ["commit", "-m", "独立版本"]);
+    expect(await edits.submit(name, "独立版本", {}, {}, { agentId })).toMatchObject({ application: "applied" });
+    const approved = (await readApprovedState(dataRoot, agentId)).approved!;
+    expect(runtime.harnesses.inspect(agentId).current).toBeUndefined();
+    const candidate = { commit: "one", hostDigest: approved.hostDigest, bundles: {}, hostEntries: [] };
+    const first = await writeEvaluationVersions(runtime, { agentId, editName: name, candidate });
+    const next = await writeEvaluationVersions(runtime, { agentId, editName: name, candidate: { ...candidate, commit: "two" } });
+    expect(first.current.key).toBe(next.current.key);
+    expect(first.candidate.key).toBe(agentId + "@1");
+    expect(next.candidate.selectionFile).not.toBe(first.candidate.selectionFile);
+    const baseline = JSON.parse(await readFile(first.current.selectionFile, "utf8")) as SelectionDescription;
+    expect(baseline.artifactIds).toContain(approved.bundles[name]);
+    expect(entryOf(baseline, "filesystem-read")?.pluginId).toBe("custom.my-read");
+    expect(await edits.setBundleEnabled(name, false, { agentId })).toMatchObject({ application: "applied" });
+    expect(runtime.harnesses.inspect(agentId).current).toBeUndefined();
+    const disabled = await writeEvaluationVersions(runtime, { agentId, editName: name, candidate: { ...candidate, commit: "three" } });
+    expect(disabled.current.key).not.toBe(first.current.key);
+    expect(JSON.parse(await readFile(disabled.current.selectionFile, "utf8")).artifactIds).not.toContain(approved.bundles[name]);
   }, 180_000);
 
   it("new: an inserted plugin comes alongside the built-in ones", async () => {

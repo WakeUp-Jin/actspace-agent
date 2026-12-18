@@ -136,6 +136,7 @@ export const SEED_USAGE = [
 export function usage(): string {
   return [
     "Usage:",
+    "  actspace-agent check --worktree <目录> [--json]",
     "  actspace-agent run --input <text> [--workspace <path>] [options]",
     "  actspace-agent run --input-file <path> [--workspace <path>] [options]",
     "  <task> | actspace-agent run [--workspace <path>] [options]",

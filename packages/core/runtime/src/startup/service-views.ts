@@ -9,7 +9,7 @@ import type { DISCLOSURE_HOST_VIEW } from "@actspace/context-disclosure";
 import type { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import type { ENGLISH_LEARNING_SESSIONS_VIEW } from "@actspace/english-learning";
 import type { HAND_SESSIONS_VIEW } from "@actspace/hand-service";
-import type { EVALUATION_EVOLUTION_VIEW, EVALUATION_HOST_VIEW, EVALUATION_STORAGE_VIEW } from "@actspace/harness-evaluation";
+import type { EVALUATION_EVOLUTION_VIEW, EVALUATION_HOST_VIEW, EVALUATION_ROSTER_VIEW, EVALUATION_STORAGE_VIEW } from "@actspace/harness-evaluation";
 import type { HEADLESS_AGENT_RUNTIME_VIEW, HEADLESS_SESSIONS_VIEW } from "@actspace/headless";
 import type { HARNESS_EVOLUTION_SERVICE, HARNESS_ENGINEER_AGENT_RUNTIME_VIEW, HARNESS_ENGINEER_DIAGNOSTIC_VIEW, HARNESS_ENGINEER_HOST_VIEW } from "@actspace/harness-engineer";
 import type { HARNESS_ENGINEER_SESSIONS_VIEW } from "@actspace/harness-engineer/prompt-plugin";
@@ -102,6 +102,7 @@ export type ServiceViewConformance = {
   readonly toolSpaceDelivery: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof TOOL_SPACE_DELIVERY_VIEW>>;
   readonly toolSpaceBoard: Covers<ServiceOf<typeof SPACE_BOARD_SERVICE>, ServiceOf<typeof TOOL_SPACE_BOARD_VIEW>>;
   readonly toolSpaceRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof TOOL_SPACE_ROSTER_VIEW>>;
+  readonly evaluationRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof EVALUATION_ROSTER_VIEW>>;
   // The subscription module is an optional Host capability: Space reads it with getService, never injects it.
   readonly spaceSubscription: Covers<ServiceOf<typeof SUBSCRIPTION_SERVICE>, ServiceOf<typeof SPACE_SUBSCRIPTION_VIEW>>;
   readonly spaceBoardHost: Covers<SessionHost, ServiceOf<typeof SPACE_BOARD_HOST_VIEW>>;

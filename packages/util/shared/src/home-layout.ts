@@ -50,6 +50,8 @@ export const HOME_LAYOUT = Object.freeze({
   spaces: "spaces",
   plugins: "plugins",
   pythonExtensions: "runtime/python-ext",
+  /** 评估用的 Harbor：按依赖清单摘要分目录的 Python 环境，加 uv 下载的 Python（`python/`）。 */
+  harborRuntime: "runtime/harbor",
   cache: "cache",
   /** 运行中的应用才有的文件：本机入口的套接字 `run/entrance.sock`（外部引擎 Agent）。应用退出时删掉。 */
   run: "run",

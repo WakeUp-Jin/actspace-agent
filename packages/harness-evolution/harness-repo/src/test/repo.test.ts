@@ -1,10 +1,19 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runGit } from "../git.js";
 import { ensureRepo, harnessPaths, INITIAL_PROFILE } from "../repo.js";
 import { REPO_AGENTS_MD } from "../templates/agents-md.js";
+
+const expectedFiles = ["AGENTS.md", "docs/PLANS_GUIDE.md", "docs/REPO_COLLAB_GUIDE.md", "docs/design-docs/index.md", "docs/exec-plans/templates/execution-plan.md", "harness.yml", "scripts/check.sh"];
+
+async function checkGit(repo: string) {
+  for (const [key, value] of Object.entries({
+    "user.name": "ActSpace", "user.email": "harness@actspace.local", "core.hooksPath": devNull, "commit.gpgsign": "false", "tag.gpgsign": "false",
+  })) expect((await runGit(repo, ["config", "--local", "--get", key])).stdout.trim()).toBe(value);
+}
 
 const dirs: string[] = [];
 async function home(): Promise<string> {
@@ -21,12 +30,63 @@ describe("ensureRepo", () => {
     const { repo } = harnessPaths(dir);
     expect(result).toMatchObject({ repo, created: true });
     const files = (await runGit(repo, ["ls-tree", "--name-only", "-r", "HEAD"])).stdout.trim().split("\n");
-    expect(files).toEqual(["AGENTS.md", "harness.yml"]);
+    expect(files).toEqual(expectedFiles);
     expect((await runGit(repo, ["rev-list", "--count", "HEAD"])).stdout.trim()).toBe("1");
     expect((await runGit(repo, ["symbolic-ref", "--short", "HEAD"])).stdout.trim()).toBe("main");
     expect(await readFile(join(repo, "harness.yml"), "utf8")).toBe(INITIAL_PROFILE);
     expect(await readFile(join(repo, "AGENTS.md"), "utf8")).toBe(REPO_AGENTS_MD);
     expect(REPO_AGENTS_MD).toContain("actspace-docs");
+    expect(REPO_AGENTS_MD).toContain("docs/REPO_COLLAB_GUIDE.md");
+    expect(REPO_AGENTS_MD).not.toContain("git worktree");
+    const rules = await readFile(join(repo, "docs/REPO_COLLAB_GUIDE.md"), "utf8");
+    for (const term of ["git worktree add", "git commit", "git merge main", "scripts/check.sh", "plugin_edit_submit", "plugin_edit_discard"]) expect(rules).toContain(term);
+    expect(rules).toContain("先提交，再在 worktree");
+    expect((await runGit(repo, ["ls-tree", "HEAD", "scripts/check.sh"])).stdout).toMatch(/^100755 /);
+    await checkGit(repo);
+  });
+
+  it("reports a missing check launcher with exit code 2", async () => {
+    const { repo } = await ensureRepo(await home());
+    const result = spawnSync("sh", ["scripts/check.sh"], { cwd: repo, encoding: "utf8", env: { PATH: process.env.PATH } });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("ACTSPACE_PLUGIN_CHECK");
+  });
+
+  it("uses the repository identity and disables hooks for plain git commits in a linked worktree", async () => {
+    const dir = await home();
+    const { repo } = await ensureRepo(dir);
+    const worktree = join(harnessPaths(dir).worktrees, "plain");
+    await runGit(repo, ["worktree", "add", "-b", "edit/plain", worktree, "main"]);
+    await writeFile(join(repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const git = (...args: string[]) => execFileSync("git", args, {
+      cwd: worktree, encoding: "utf8", env: { HOME: dir, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1" },
+    });
+    git("commit", "--allow-empty", "-m", "plain");
+    expect(git("log", "-1", "--format=%an <%ae>|%cn <%ce>").trim()).toBe("ActSpace <harness@actspace.local>|ActSpace <harness@actspace.local>");
+  });
+
+  it("upgrades main once, preserving existing plans and unrelated staged work", async () => {
+    const dir = await home();
+    const { repo, home: harnessHome } = harnessPaths(dir);
+    await mkdir(join(repo, "docs"), { recursive: true });
+    await runGit(repo, ["init", "-b", "main"]);
+    await writeFile(join(repo, "AGENTS.md"), "旧指引");
+    await writeFile(join(repo, "docs/PLANS_GUIDE.md"), "自定计划");
+    await runGit(repo, ["add", "."]);
+    await runGit(repo, ["commit", "-m", "legacy"]);
+    await writeFile(join(repo, "other"), "pending");
+    await runGit(repo, ["add", "other"]);
+    const upgraded = await ensureRepo(dir);
+    expect(upgraded.created).toBe(false);
+    expect((await runGit(repo, ["log", "--format=%s"])).stdout.trim().split("\n")).toEqual(["更新仓库规矩", "legacy"]);
+    expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("A  other\n");
+    expect(await readFile(join(repo, "AGENTS.md"), "utf8")).toBe(REPO_AGENTS_MD);
+    expect(await readFile(join(repo, "docs/PLANS_GUIDE.md"), "utf8")).toBe("自定计划");
+    expect((await readFile(join(harnessHome, "state/main-head"), "utf8")).trim()).toBe(upgraded.head);
+    await checkGit(repo);
+    expect((await runGit(repo, ["ls-tree", "HEAD", "scripts/check.sh"])).stdout).toMatch(/^100755 /);
+    expect(await ensureRepo(dir)).toEqual(upgraded);
+    expect((await runGit(repo, ["rev-list", "--count", "HEAD", "--", "scripts/check.sh"])).stdout.trim()).toBe("1");
   });
 
   it("leaves an existing repository untouched", async () => {
@@ -50,6 +110,6 @@ describe("ensureRepo", () => {
     await runGit(dir, ["init", "-b", "main", repo]);
     const result = await ensureRepo(dir);
     expect(result.created).toBe(true);
-    expect((await runGit(repo, ["ls-tree", "--name-only", "-r", "HEAD"])).stdout.trim().split("\n")).toEqual(["AGENTS.md", "harness.yml"]);
+    expect((await runGit(repo, ["ls-tree", "--name-only", "-r", "HEAD"])).stdout.trim().split("\n")).toEqual(expectedFiles);
   });
 });

@@ -2,16 +2,20 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { RuntimeLiveEvent } from "@actspace/shared/runtime-v2";
 import { CliApprovalBroker } from "./approval";
-import { NodeArtifactStore, NodeLlmAdapter, modelConfig, createHostModelRoutes, createHostModelConnectionPort } from "@actspace/agent-host/node-ports";
+import { environmentLlmPort, environmentModel, environmentModelPort } from "./environment-model";
+import { NodeArtifactStore, NodeLlmAdapter, modelConfig, createHostModelRoutes, createHostModelConnectionPort, createHostEvaluationCredentialsPort } from "@actspace/agent-host/node-ports";
 import { loadRuntimeModule } from "./loader";
-import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
+import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID, EVALUATION_CREDENTIALS_HOST_PORT_ID } from "@actspace/shared";
 import type { RuntimePermissionMode } from "./types";
 
 /** The CLI runs from `apps/cli/dist/runtime-v2`; a repo checkout keeps the fetched nono under `<repo>/dist/sandbox-components`. */
 export const CLI_REPO_ROOT = join(__dirname, "../../../..");
 
 
-type BootCliOptions = { readonly settings: import("@actspace/agent-host").ServiceSettings; readonly onForceCleanup?: (cleanup: () => void) => void; readonly kind: "cli-run"; readonly workspace: string; readonly dataRoot: string; readonly persistentArtifacts?: boolean; readonly permissionMode: RuntimePermissionMode; readonly permissionModeExplicit?: boolean; readonly sandboxInherited?: boolean; readonly approveAll?: boolean; readonly pinnedHarness?: import("@actspace/runtime").PinnedHarness; readonly mock: boolean; readonly model?: string; readonly headlessInput?: string; readonly headlessSessionId?: string; readonly env?: NodeJS.ProcessEnv; readonly onLiveEvent?: (event: Omit<RuntimeLiveEvent, "schemaVersion" | "runtimeInstanceId" | "liveSeq" | "throughJournalSeq">) => void; readonly onHeadlessSession?: (sessionId: string, abort: () => boolean) => void };
+type BootCliOptions = {
+  /** A check runs in a temporary Host but reads the same global rules and Skills as the submitting Host. */
+  readonly userPromptSource?: import("@actspace/runtime").RuntimePromptSource;
+  readonly settings: import("@actspace/agent-host").ServiceSettings; readonly onForceCleanup?: (cleanup: () => void) => void; readonly kind: "cli-run"; readonly workspace: string; readonly dataRoot: string; readonly persistentArtifacts?: boolean; readonly permissionMode: RuntimePermissionMode; readonly permissionModeExplicit?: boolean; readonly sandboxInherited?: boolean; readonly approveAll?: boolean; readonly pinnedHarness?: import("@actspace/runtime").PinnedHarness; readonly mock: boolean; readonly model?: string; readonly headlessInput?: string; readonly headlessSessionId?: string; readonly env?: NodeJS.ProcessEnv; readonly onLiveEvent?: (event: Omit<RuntimeLiveEvent, "schemaVersion" | "runtimeInstanceId" | "liveSeq" | "throughJournalSeq">) => void; readonly onHeadlessSession?: (sessionId: string, abort: () => boolean) => void };
 
 function reportSkippedBundle(name: string) {
   const label = /^[A-Za-z0-9._-]{1,256}$/.test(name) ? " " + name : "";
@@ -27,11 +31,14 @@ export async function bootCli(options: BootCliOptions) {
 async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnType<typeof loadRuntimeModule>>, attempt?: import("@actspace/runtime").LaunchAttempt) {
   if (options.approveAll && !options.sandboxInherited) throw new Error("--approve-all requires --sandbox-inherited");
   const { settings } = options;
-  const config = { ...modelConfig(settings.current), schemaVersion: 1 as const, listen: { address: "127.0.0.1", port: 0 },
-    allowedOrigins: [], dataRoot: options.dataRoot, workspaces: [{ id: "main", name: "Workspace", path: options.workspace }] };
-  const model = options.model ?? config.defaultModel;
+  const model = options.model ?? modelConfig(settings.current).defaultModel;
   if (!options.mock && !model) throw new Error("No model configured. Run actspace-agent model add --key-stdin.");
-  if (!options.mock && !config.providers.some(p => p.models.some(name => p.id + "/" + name === model) && settings.read("connection", p.id)))
+  const stored = createHostModelConnectionPort(settings);
+  const configured = model && await stored.resolveModel?.(model);
+  const temporary = !configured && options.model
+    ? environmentModel(options.model, options.env ?? process.env, settings.current.models.connections)
+    : undefined;
+  if (!options.mock && !configured && !temporary)
     throw new Error("Model unavailable or missing key. Run actspace-agent model add --key-stdin.");
   const host = { hostKind: options.kind, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: randomUUID(), workspaceRef: options.workspace };
   // The trusted CLI assembly is now a checked-in cordis.yml tree. External
@@ -44,10 +51,13 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
   let shutdown: (() => Promise<unknown>) | undefined;
   try {
     const readArtifact = artifacts.readForSession.bind(artifacts);
-    const routes = options.mock
-      ? [{ routeId: "default", providerId: "mock", credentialRef: "mock", defaults: {}, modelPattern: "*", adapter: new NodeLlmAdapter({ mock: true, model, provider: { providerId: "mock", route: "openai-completions", baseUrl: "http://127.0.0.1" }, readArtifact }) }]
-      : createHostModelRoutes(settings, { readArtifact });
-    const credentials = { resolve: async () => ({}) };
+    const llm = temporary && !options.mock ? environmentLlmPort(temporary, readArtifact)
+      : Object.freeze({
+        credentials: { resolve: async () => ({}) },
+        routes: Object.freeze(options.mock
+          ? [{ routeId: "default", providerId: "mock", credentialRef: "mock", defaults: {}, modelPattern: "*", adapter: new NodeLlmAdapter({ mock: true, model, provider: { providerId: "mock", route: "openai-completions", baseUrl: "http://127.0.0.1" }, readArtifact }) }]
+          : createHostModelRoutes(settings, { readArtifact })),
+      });
     const sandbox = { nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true, dataRoot: options.dataRoot };
     const approval = new CliApprovalBroker(options.approveAll === true);
     const capabilities = host.capabilityCeiling;
@@ -67,10 +77,11 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
         "host.approval": approval,
         "host.artifacts": artifacts,
         [MODELS_HOST_PORT_ID]: currentModelHostPort(model),
-        [MODEL_CONNECTION_HOST_PORT_ID]: createHostModelConnectionPort(settings),
-        [runtime.LLM_HOST_PORT_ID]: Object.freeze({ credentials, routes: Object.freeze(routes) }),
+        [MODEL_CONNECTION_HOST_PORT_ID]: temporary ? environmentModelPort(temporary, stored) : stored,
+        [EVALUATION_CREDENTIALS_HOST_PORT_ID]: createHostEvaluationCredentialsPort(settings),
+        [runtime.LLM_HOST_PORT_ID]: llm,
         ...(options.mock ? { ...toolModule.createUnavailableToolHostServices(), ...toolModule.createNodeSandboxHostServices(sandbox) } : toolModule.createNodeToolHostServices({ ...sandbox, settings, python: toolModule.resolveNodeHostPython(process.env, CLI_REPO_ROOT, options.dataRoot), onShellProcesses: (control) => options.onForceCleanup?.(control.forceTerminate), workspaceRoot: options.workspace, tmpRoot: homePath(options.dataRoot, "tmp"), model: model ?? "default", readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId) })),
-        [runtime.PROMPT_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspace, resolveUserSource: async () => runtime.prepareUserPromptSource(options.dataRoot), resolveSource: async (workspaceRoot: string) => runtime.prepareRuntimePromptSource({ dataRoot: options.dataRoot, workspaceRoot }) }),
+        [runtime.PROMPT_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspace, resolveUserSource: async () => options.userPromptSource ?? runtime.prepareUserPromptSource(options.dataRoot), resolveSource: async (workspaceRoot: string) => runtime.prepareRuntimePromptSource({ dataRoot: options.dataRoot, workspaceRoot }) }),
         [runtime.HEADLESS_HOST_PORT_ID]: options.headlessInput === undefined
           ? Object.freeze({ enabled: false })
           : Object.freeze({ enabled: true, content: options.headlessInput, persistent: options.persistentArtifacts !== false, workspaceRoot: options.workspace, sessionId: options.headlessSessionId, title: titleFromInput(options.headlessInput), model, onSessionCreated: options.onHeadlessSession, appExit: (_code: number) => undefined }),

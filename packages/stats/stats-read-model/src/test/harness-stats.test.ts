@@ -16,7 +16,7 @@ import { archiveHarnessSession, ingestHarnessArchive } from "../harness-stats-ar
 import { ingestHarnessRuntimeFiles } from "../harness-stats-runtime-ingest.js";
 import { projectUsageJournalBatch } from "../usage-journal-projection.js";
 import { UsageSessionFallback } from "../usage-session-fallback.js";
-import { estimateItem, foldContextEstimate, viewContextEstimate, type UsageActivityRow } from "@actspace/shared";
+import { estimateItem, foldContextEstimate, HARNESS_FLAG_RULES, viewContextEstimate, type UsageActivityRow } from "@actspace/shared";
 
 const BASE = Date.parse("2026-10-30T08:00:00.000Z");
 const TOOLS = [{ name: "read_file", pluginId: "x", description: "Read a file from the workspace.", inputSchema: { type: "object", properties: { path: { type: "string" } } } }, { name: "bash", pluginId: "x", description: "Run a shell command.", inputSchema: {} }];
@@ -168,6 +168,26 @@ describe("Harness 统计投影", () => {
     expect(overview.metrics).toMatchObject({ requests: 1, toolCalls: 3, compactions: 1, rereadRate: 1, foldedTokens: 100, cacheBrokenRate: null });
     expect(overview.metrics!.toolFailureRate).toBeCloseTo(1 / 3);
     expect(overview.metrics!.topFailedTool).toEqual({ name: "read_file", failed: 1 });
+  });
+
+  it("只保留 7 条提醒，仍能查到 Skill 读取次数、上下文变化率和误睡率", () => {
+    const db = database();
+    for (let i = 0; i < 10; i++) projectHarnessJournalBatch(db, `s${i}`, journal());
+    // 三项都达到原来的提醒条件，压缩后重读仍应提醒。
+    db.exec(`
+      INSERT INTO harness_skill_rollup(session_id,hour,revision,mode,model,skill_id,listed,skill_reads,asset_reads)
+        VALUES('s0','2026-10-30T08','main@3','agent','m1','unused',200,0,0);
+      UPDATE harness_entry_rollup SET appearances=20, compared=18, changes=9 WHERE kind='skills';
+      INSERT INTO harness_disclosure_rollup(session_id,hour,revision,mode,model,slept_paths,mis_sleeps)
+        VALUES('sleep','2026-10-30T08','main@3','agent','m1',50,10);
+    `);
+    expect(query(db, "usage-vs").skills).toMatchObject([{ id: "writer", skillReads: 10 }, { id: "unused", listed: 200, skillReads: 0 }]);
+    expect(query(db, "context").sources.find(row => row.kind === "skills")).toMatchObject({ appearances: 200, changeRate: 0.5 });
+    expect(query(db, "disclosure").misSleepRate).toBe(0.2);
+    expect(query(db, "overview").flags.map(flag => flag.rule)).toEqual(["compaction-reread"]);
+    expect(Object.keys(HARNESS_FLAG_RULES).sort()).toEqual([
+      "compactionReread", "listenerErrors", "pluginCostlyUnused", "pluginLoadFailure", "serviceNeverCalled", "toolCostlyUnused", "toolFailureRate",
+    ]);
   });
 
   it("指标卡与上一版本对比：每个版本各算一份", () => {

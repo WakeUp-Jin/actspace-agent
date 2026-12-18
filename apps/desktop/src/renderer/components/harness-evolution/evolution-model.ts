@@ -135,7 +135,7 @@ export function processingStatus(edit: EvolutionEditSummary): ProcessingStatusVi
   switch (edit.status) {
     case "evaluating": return { text: "评估中", tone: "running" };
     case "approved": return { text: edit.effective === "idle" ? "已批准，空闲后生效" : edit.effective === "restart" ? "已批准，重启后生效" : "已批准，排队生效", tone: "plain" };
-    case "expired": return { text: "已过期", tone: "warn" };
+    case "needs-update": return { text: "需要更新", tone: "warn" };
     case "failed": return { text: "生效失败", tone: "danger" };
     case "pending-review": return { text: "待审核", tone: "plain" };
   }
@@ -143,11 +143,11 @@ export function processingStatus(edit: EvolutionEditSummary): ProcessingStatusVi
 
 const trimEnd = (text: string) => text.trim().replace(/[。.]+$/, "");
 
-/** 处理中那一行的说明：过期写冲突的原因，并说明下次运行会改好再提交；失败写原因；其余用一句原因。 */
+/** 处理中那一行的说明：需要更新写合不上的原因，并说明等工程师更新后重新申请；生效失败写原因；评估中和已批准排队不写原因。 */
 export function processingNote(edit: EvolutionEditSummary): string | undefined {
-  if (edit.status === "expired") return `${edit.statusNote ? trimEnd(edit.statusNote) : "和现在的 Harness 有冲突"}，Harness 工程师下次运行时会改好再提交。`;
+  if (edit.status === "needs-update") return `${edit.statusNote ? trimEnd(edit.statusNote) : "和现在的版本合不上"}，等 Harness 工程师更新后重新申请。`;
   if (edit.status === "failed") return edit.statusNote ?? edit.reason;
-  return edit.reason;
+  return undefined;
 }
 
 // ── 决定后那一行 ──
@@ -177,7 +177,7 @@ export function decidedView(input: {
   const { decision, effective, result, error } = input;
   if (error) return { tone: "danger", check: false, suffix: `没有发出去：${error}` };
   if (decision === "reject") return { tone: "plain", check: false, prefix: "已拒绝" };
-  if (result?.outcome === "expired") return { tone: "warn", check: false, suffix: `已过期：${result.message}` };
+  if (result?.outcome === "needs-update") return { tone: "warn", check: false, suffix: `需要更新：${result.message}` };
   if (result?.outcome === "failed") return { tone: "danger", check: false, suffix: `生效失败：${result.message}` };
   if (result?.outcome === "approved") {
     return { tone: "ok", check: true, suffix: effectiveWhen(result.effective, result.applied) };
@@ -234,7 +234,7 @@ export const HISTORY_RESULT_TEXT: Record<EvolutionHistoryResult, string> = { app
 /** 来源一行：前半句、可以点开的会话标题（有会话才有）、后半句。 */
 export type HistorySourceView = { readonly before: string; readonly link?: { readonly text: string; readonly sessionId?: string }; readonly after: string };
 
-/** 主动修改写「你在「会话标题」里要求的」，被动修改写「Harness 工程师」，后面接用户的理由或「评估变差，自己放弃了」。 */
+/** 主动修改写「你在「会话标题」里要求的」，被动修改写「Harness 工程师」，后面接用户的理由或工程师放弃的原因。 */
 export function historySource(entry: EvolutionHistoryEntry, resolveSessionTitle?: (sessionId: string) => string | undefined): HistorySourceView {
   const { source } = entry;
   if (source.kind === "user") {
@@ -243,7 +243,7 @@ export function historySource(entry: EvolutionHistoryEntry, resolveSessionTitle?
     return title ? { before: "你在「", link: { text: title, sessionId: source.sessionId }, after: "」里要求的" } : { before: "你要求的", after: "" };
   }
   if (source.userReason) return { before: `Harness 工程师 · 你的理由：${source.userReason}`, after: "" };
-  if (source.abandonedBecause === "evaluation-worse") return { before: "Harness 工程师 · 评估变差，自己放弃了", after: "" };
+  if (source.abandonedReason) return { before: `Harness 工程师 · 放弃原因：${source.abandonedReason}`, after: "" };
   return { before: "Harness 工程师", after: "" };
 }
 
@@ -269,6 +269,11 @@ export const KIND_TEXT: Record<EvolutionChangeKind, string> = { context: "上下
 /** 一条修改要显示的种类标签；Host 没写 `kinds`（旧数据）就不显示。 */
 export function kindLabels(kinds: readonly EvolutionChangeKind[] | undefined): string[] {
   return (kinds ?? []).map((kind) => KIND_TEXT[kind]);
+}
+
+/** 列表、处理中和详情页小字里的种类：有多种时用「、」连起来，没有就是空串。 */
+export function kindsText(kinds: readonly EvolutionChangeKind[] | undefined): string {
+  return kindLabels(kinds).join("、");
 }
 
 // ── 运行卡片：常驻用量和提醒 ──

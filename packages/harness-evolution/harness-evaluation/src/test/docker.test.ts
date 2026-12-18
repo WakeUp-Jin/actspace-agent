@@ -21,7 +21,7 @@ async function fixture() {
   await chmod(command, 0o755);
   return { root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, FIXTURE_ARCH: "aarch64" } };
 }
-it("配置按 Docker 服务端 arm64 / x64 / 云端生成，无代理不创建目录", async () => {
+it("配置按 Docker 服务端 arm64 / x64 / Modal / Daytona 生成，无代理不创建目录", async () => {
   const f = await fixture();
   for (const arch of ["arm64", "aarch64", "x86_64"]) {
     const result = await prepareDockerEvaluation({
@@ -33,13 +33,15 @@ it("配置按 Docker 服务端 arm64 / x64 / 云端生成，无代理不创建�
     expect(result.env.DOCKER_CONFIG).toBeUndefined();
     await result.cleanup();
   }
-  const cloud = await prepareDockerEvaluation({
-    place: "cloud",
-    env: { PATH: "" },
-    resultDir: join(f.root, "unused"),
-    containerProxy: "http://proxy",
-  });
-  expect(cloud.environment).toEqual({ type: "daytona" });
+  for (const place of ["modal", "daytona"] as const) {
+    const cloud = await prepareDockerEvaluation({
+      place,
+      env: { PATH: "" },
+      resultDir: join(f.root, "unused"),
+      containerProxy: "http://proxy",
+    });
+    expect(cloud.environment).toEqual({ type: place });
+  }
   expect(await stat(join(f.root, "unused")).catch(() => undefined)).toBeUndefined();
 });
 it("临时配置保留认证、上下文和插件，注入代理并清理，原文件不变；空配置和失败也清理", async () => {

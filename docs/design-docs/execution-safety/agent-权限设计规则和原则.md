@@ -90,6 +90,7 @@ Bash 是高风险 Host capability，除通用原则外还需要：
 - cwd、timeout、环境变量与输出上限在执行前规范化；
 - 复合 shell 结构不能只按首个 token 判断风险；
 - 网络、包安装、Git 写操作和工作区外写入必须进入明确策略；
+- 插件改动按会话登记。Bash 在插件仓库和自己的 worktree 里沿用工作区的审批规则。沙箱只额外放开自己的 worktree 和公共 `.git`，保护 `hooks`、`config` 和 `main` 的检出文件。文件工具仍不得写删 `.git`。评估期间保留登记，上线、拒绝或放弃后撤销；
 - abort 后若子进程状态不确定，返回 `outcome_unknown`，不伪装成普通取消；
 - stdout/stderr 流式输出受限，完整大输出进入 Artifact，而不是无限写入 Journal。
 

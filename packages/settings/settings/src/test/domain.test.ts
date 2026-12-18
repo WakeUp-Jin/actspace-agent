@@ -159,3 +159,19 @@ it("isolates plugin and bundle baselines from repeated recovery writes before an
   }
   await store.dispose();
 });
+
+it("stores evaluation credentials under their own purpose, readable after reopening and gone after delete", async () => {
+  const root = await mkdtemp(join(tmpdir(), "settings-evaluation-"));
+  const store = await ServiceSettings.open(root, async () => {});
+  try {
+    const port = store.port("evaluation");
+    await port.set("modal-token-id", "ak-FAKE");
+    expect(await port.get("modal-token-id")).toBe("ak-FAKE");
+    expect(await store.port("subscription").get("modal-token-id")).toBeUndefined();
+    const reopened = await ServiceSettings.readOnly(root);
+    try { expect(await reopened.port("evaluation").get("modal-token-id")).toBe("ak-FAKE"); }
+    finally { await reopened.dispose(); }
+    await port.delete("modal-token-id");
+    expect(await port.get("modal-token-id")).toBeUndefined();
+  } finally { await store.dispose(); await rm(root, { recursive: true, force: true }); }
+});

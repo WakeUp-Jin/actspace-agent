@@ -1,17 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { access, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import * as nodePath from "node:path";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { readEvolutionSettings } from "@actspace/harness-repo";
+import { isAgentId, readEvolutionSettings } from "@actspace/harness-repo";
 import type {
+  AgentModelRef,
   EvaluationAbortSignal,
+  EvaluationCredentialsPort,
   EvaluationOutcome,
+  EvolutionDatasetSource,
   HarnessEvaluationService,
   ModelConnectionPort,
 } from "@actspace/shared";
-import { homePath } from "@actspace/shared";
+import { homePath, isLexicallyInside } from "@actspace/shared";
+import { createEvaluationProviders } from "./components.js";
 import { prepareDockerEvaluation } from "./docker.js";
 import { checkEnvironment, evaluationEnvironment } from "./environment.js";
-import { abortable, abortError, runCommand } from "./process.js";
+import { IncompatibleHarnessError, runHarbor } from "./harbor.js";
+import { abortable, abortError } from "./process.js";
+import { redactEvaluationArtifacts } from "./redact.js";
 import { type EvaluationResources, evaluationResources } from "./resources.js";
 import {
   BaselineMismatchError,
@@ -25,6 +32,7 @@ import { type Baseline, baselineFile, editDirectory, readBaseline, writeJson } f
 import { runReplay, skippedReplay, type ReplayOptions, type ReplayRuntime } from "./replay.js";
 
 export type EvaluationOptions = ReplayOptions & {
+  getAgentModel?: (agentId: string) => Promise<AgentModelRef | null | undefined>;
   getSettings?: () => Promise<import("@actspace/shared").HarnessEvolutionSettings> | undefined;
   dataRoot: string;
   modelConnection?: ModelConnectionPort;
@@ -32,21 +40,73 @@ export type EvaluationOptions = ReplayOptions & {
   resources?: EvaluationResources;
   timeoutMs?: number;
   lifetime?: EvaluationAbortSignal;
+  /** Host 保存评估登录信息的接口；没有时云端显示为没连接。 */
+  credentials?: () => EvaluationCredentialsPort | undefined;
 };
 const TWO_HOURS = 2 * 60 * 60 * 1000;
+
+async function evaluationModel(options: EvaluationOptions, agentId?: string) {
+  const ref = agentId === undefined ? undefined : await options.getAgentModel?.(agentId);
+  if (!ref) return options.modelConnection?.resolveDefaultModel();
+  const model = await options.modelConnection?.resolveModel?.(ref.model, ref.connectionId);
+  // Host 按完整模型键查表。连接被重新绑定时，不能悄悄换到另一条连接。
+  return ref.connectionId && model?.provider !== ref.connectionId ? undefined : model;
+}
+
+// Harbor 会自行枚举整个题集。不能只验证第一道题就把带有目录链接的题集交给它。
+async function hasTasks(directory: string) {
+  let found = false;
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) throw new Error(`题集内不能使用链接：${join(directory, entry.name)}`);
+    if (!entry.isDirectory()) continue;
+    const file = join(directory, entry.name, "task.toml");
+    const info = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (info?.isSymbolicLink()) throw new Error(`题目配置不能使用链接：${file}`);
+    if (info?.isFile()) found = true;
+  }
+  return found;
+}
+
+async function evaluationSources(dataRoot: string, datasets: readonly EvolutionDatasetSource[], agentId?: string) {
+  if (agentId === undefined) return datasets.filter(source => source.kind === "registry");
+  const root = homePath(dataRoot, "harnessEvolutionTasks");
+  const agents = join(root, "agents");
+  const tasks = join(agents, agentId);
+  for (const directory of [root, agents, tasks]) {
+    await mkdir(directory, { recursive: true });
+    if ((await lstat(directory)).isSymbolicLink()) throw new Error(`自建题目录不能使用链接：${directory}`);
+  }
+  const realRoot = await realpath(root);
+  const sources: EvolutionDatasetSource[] = [];
+  for (const source of datasets) {
+    if (source.kind === "directory") {
+      if (isLexicallyInside(nodePath, root, source.path, { includeRoot: true })) continue;
+      const directory = await realpath(source.path);
+      if (isLexicallyInside(nodePath, realRoot, directory, { includeRoot: true })) continue;
+      await hasTasks(directory);
+    }
+    sources.push(source);
+  }
+  if (await hasTasks(tasks)) sources.push({ kind: "directory", path: tasks });
+  return sources;
+}
 
 export function createHarnessEvaluation(options: EvaluationOptions): HarnessEvaluationService {
   const env = options.env ?? process.env;
   const settingsForEvaluation = () => options.getSettings?.() ?? readEvolutionSettings(options.dataRoot);
   const active = new Set<string>();
+  const providers = createEvaluationProviders({ dataRoot: options.dataRoot, env, lifetime: options.lifetime, credentials: () => options.credentials?.(), busy: () => active.size > 0 });
   return {
-    checkEnvironment: async () =>
-      checkEnvironment(
-        (await settingsForEvaluation()).evaluation.place,
-        evaluationEnvironment(env).env,
-      ),
+    checkEnvironment: () => providers.status(),
+    installHarbor: input => providers.installHarbor(input),
+    connectProvider: input => providers.connect(input),
+    disconnectProvider: provider => providers.disconnect(provider),
     adoptBaseline: async ({ editName, version }) => {
-      const candidate = await readBaseline(join(editDirectory(options.dataRoot, editName), "candidate.json"));
+      const harnessId = version.split("@", 1)[0]!;
+      const root = editDirectory(options.dataRoot, editName, isAgentId(harnessId) ? harnessId : undefined);
+      const candidate = await readBaseline(join(root, "candidate.json"));
       if (!candidate) return;
       const { results, schemaVersion, ...identity } = candidate;
       const adopted = { ...identity, version };
@@ -54,7 +114,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
     },
     evaluate: async (request, signal) => {
       if (signal?.aborted || options.lifetime?.aborted) throw abortError();
-      const root = editDirectory(options.dataRoot, request.editName);
+      const root = editDirectory(options.dataRoot, request.editName, request.agentId);
       if (active.has(root)) return { status: "not-evaluated", reason: "error", message: "这个修改正在评估" };
       active.add(root);
       const controller = new AbortController();
@@ -109,8 +169,11 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         if (request.hostPlugins.length)
           return await finish({ status: "unsupported", message: `命令行容器评估不到 Host 插件：${request.hostPlugins.join("、")}` });
         const settings = (await settingsForEvaluation()).evaluation;
-        if (settings.place === "cloud") replaySkipReason = "未回放：评估设在云端，工作区只允许在本机 Docker 回放";
-        const environment = await checkEnvironment(settings.place, evaluationEnvironment(env).env, controller.signal);
+        if (providers.installing())
+          return await finish({ status: "not-evaluated", reason: "environment", message: "Harbor 正在安装，装完后再试" });
+        const credentials = settings.place === "local" ? {} : await options.credentials?.()?.read().catch(() => ({})) ?? {};
+        if (settings.place !== "local") replaySkipReason = "未回放：评估设在云端，工作区只允许在本机 Docker 回放";
+        const environment = await checkEnvironment(settings.place, env, await providers.harbor.status(), controller.signal, options.resources, credentials);
         if (!environment.checks.find(check => check.id === "docker")?.ok && settings.place === "local") replaySkipReason = "未回放：没有可用的 Docker";
         if (controller.signal.aborted) throw abortError();
         if (!environment.available)
@@ -122,15 +185,12 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
               .map((check) => check.detail)
               .join("；"),
           });
-        if (settings.place === "cloud" && !settings.cloudConfirmed)
-          return await finish({ status: "not-evaluated", reason: "environment", message: "云端评估尚未确认模型凭据会进入云端容器" });
-        const model = await abortable(
-          options.modelConnection?.resolveDefaultModel() ?? Promise.resolve(undefined),
-          controller.signal,
-        );
+        const harbor = (await providers.harbor.paths())?.harbor;
+        if (!harbor) return await finish({ status: "not-evaluated", reason: "environment", message: "没有安装 Harbor" });
+        const model = await abortable(evaluationModel(options, request.agentId), controller.signal);
         if (!model?.apiKey || !model.model || !model.baseUrl)
-          return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的默认模型连接" });
-        const connection = evaluationEnvironment(env, model, settings.place);
+          return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的评估模型连接" });
+        const connection = evaluationEnvironment(env, { current: model, candidate: model }, settings.place, credentials);
         secrets = connection.secrets;
         const docker = await prepareDockerEvaluation({
           place: settings.place,
@@ -143,23 +203,10 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         const resources = options.resources ?? (await evaluationResources());
         await access(resources.adapter);
         if (settings.place === "local") replayRuntime = {
-          env: docker.env, environment: docker.environment, resources, defaultModel: model,
+          harbor, env: docker.env, environment: docker.environment, resources, defaultModel: model,
           addSecrets: values => { secrets = [...new Set([...secrets, ...values])]; },
         };
-        const sources = [...settings.datasets];
-        const tasks = homePath(options.dataRoot, "harnessEvolutionTasks");
-        await mkdir(tasks, { recursive: true });
-        const customTasks = await Promise.all(
-          (await readdir(tasks, { withFileTypes: true }))
-            .filter((entry) => entry.isDirectory())
-            .map((entry) =>
-              access(join(tasks, entry.name, "task.toml")).then(
-                () => true,
-                () => false,
-              ),
-            ),
-        );
-        if (customTasks.some(Boolean)) sources.push({ kind: "directory", path: tasks });
+        const sources = await evaluationSources(options.dataRoot, settings.datasets, request.agentId);
         if (!sources.length) throw new Error("没有可评估的数据集或自建题");
         const datasets = sources.map((source) => (source.kind === "registry" ? source.name : resolve(source.path)));
         const identity = {
@@ -213,7 +260,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           const configPath = join(resultDir, `${jobName}.json`);
           await writeJson(configPath, config);
           try {
-            const run = await runCommand("harbor", ["run", "-c", configPath], {
+            const run = await runHarbor(harbor, configPath, join(resultDir, jobName), {
               env: {
                 ...docker.env,
                 PYTHONPATH: [dirname(resources.adapter), env.PYTHONPATH].filter(Boolean).join(delimiter),
@@ -238,7 +285,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
                 agents: config.agents.filter((agent) => agent.kwargs.variant === retry.side),
                 tasks: [{ ...retry.trial.taskConfig, source: null }],
               });
-              const retried = await runCommand("harbor", ["run", "-c", retryPath], {
+              const retried = await runHarbor(harbor, retryPath, join(resultDir, retryName), {
                 env: {
                   ...docker.env,
                   PYTHONPATH: [dirname(resources.adapter), env.PYTHONPATH].filter(Boolean).join(delimiter),
@@ -275,7 +322,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           } catch (error) {
             if (controller.signal.aborted) throw error;
             await writeJson(join(resultDir, `${jobName}-error.json`), { message: clean(error), ...(error instanceof ComparisonUnavailableError && error.details !== undefined ? { details: error.details } : {}) });
-            if (error instanceof ComparisonUnavailableError) throw error;
+            if (error instanceof ComparisonUnavailableError || error instanceof IncompatibleHarnessError) throw error;
             if (error instanceof BaselineMismatchError) baseline = undefined;
             if (attempt === 1) throw error;
           }
@@ -283,6 +330,11 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         throw new Error("评估没有返回结果");
       } catch (error) {
         if (signal?.aborted || options.lifetime?.aborted) throw abortError();
+        if (!timedOut && error instanceof IncompatibleHarnessError) {
+          replayRuntime = undefined;
+          replaySkipReason = clean(error);
+          return await finish({ status: "not-evaluated", reason: "environment", message: replaySkipReason, logPath });
+        }
         const outcome: EvaluationOutcome = {
           status: "not-evaluated",
           reason: timedOut ? "timeout" : "error",
@@ -294,8 +346,10 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);
         options.lifetime?.removeEventListener("abort", abort);
-        active.delete(root);
-        await cleanupDocker?.();
+        try {
+          await cleanupDocker?.();
+          if (secrets.length) await redactEvaluationArtifacts(resultDir, secrets);
+        } finally { active.delete(root); }
       }
     },
   };

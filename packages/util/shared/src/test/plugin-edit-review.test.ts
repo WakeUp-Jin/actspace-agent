@@ -125,7 +125,8 @@ describe("plugin edit review", () => {
       expect(pluginEditReviewProblem({ ...review(), evidence: [{ text: "ok", sessionId: "" }] })).toContain("evidence[0].sessionId");
       expect(pluginEditReviewProblem({ ...review(), evidence: Array.from({ length: 21 }, () => ({ text: "x" })) })).toContain("review.evidence");
       expect(pluginEditReviewProblem({ ...review(), evaluation: { status: "maybe" } })).toContain("evaluation.status");
-      expect(pluginEditReviewProblem({ ...review(), evaluation: { status: "passed", report: { ...report, place: "moon" } } })).toContain("evaluation.report.place");
+      expect(pluginEditReviewProblem({ ...review(), evaluation: { status: "passed", report: { ...report, place: "moon" } } })).toBe("evaluation.report.place must be local, modal, daytona or cloud");
+      for (const place of ["cloud", "modal", "daytona"] as const) expect(pluginEditReviewProblem({ ...review(), evaluation: { status: "passed", report: { ...report, place } } })).toBeUndefined();
       expect(pluginEditReviewProblem({ ...review(), evaluation: { status: "not-evaluated", reason: "nope", message: "x" } })).toContain("evaluation.reason");
     });
 

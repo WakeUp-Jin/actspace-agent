@@ -9,7 +9,7 @@
 | 字段 | 是什么 | 你能做什么 |
 |---|---|---|
 | `home` | Harness 的根目录，一般是 `~/.actspace/harness/` | 只是上级目录 |
-| `repo` | git 仓库。`main` 是已批准的版本 | 只读 |
+| `repo` | 插件仓库，检出 `main` | 读文件，在这里开分支和 worktree |
 | `worktrees` | 进行中的修改，每个修改一个子目录 | 自己的 worktree 可读、可写、可删 |
 | `docs` | 这个 skill 的目录 | 只读 |
 | `sources` | 内置插件的源码副本 | 只读 |
@@ -21,15 +21,17 @@
 
 ```
 repo/
-  AGENTS.md              这个仓库自己的规则
-  harness.yml            启用哪些插件包，加上 profile 自己的覆盖
+  AGENTS.md              仓库导航
+  docs/                  仓库规矩、设计规范、执行计划
+  scripts/check.sh       检查脚本
+  agents/<agentId>/      这个 Agent 的 harness.yml 和 context/
   bundles/<包名>/        一个文件夹就是一个插件包
-worktrees/<修改名>/      和 repo 一样的结构，是这次修改的工作副本
+worktrees/<key>/         和 repo 一样的结构，是这次修改的工作副本
 ```
 
 - 只在自己的 worktree 里写。不要直接改 `repo/`。
-- git 操作全部交给 Host。不要运行会改仓库的 git 命令。
-- 要看别人写过什么，读 `repo/bundles/`；要看某次提交改了什么，用 `harness_inspect` 的 `history`。
+- 分支名和 worktree 路径用 `plugin_edit_start` 返回的值。
+- 要看别人写过什么，读 `repo/bundles/`；要看某次提交改了什么，用 `harness_inspect` 的 `history` 查 `ref`，再用 `git show` 读。
 
 ## 内置插件的源码副本
 
@@ -41,7 +43,7 @@ worktrees/<修改名>/      和 repo 一样的结构，是这次修改的工作�
 - 想知道有哪些条目：`harness_inspect` 的 `plugins`；或者读 `references/plugins/index.md`。
 - 某个插件的源码位置：`harness_inspect` 的 `plugins` 带上 `plugin`，看返回的 `sourceLocation`。
 
-想改一个内置插件，不要自己抄文件。开始修改时用 `copy`，Host 会原样复制。见 `modify-builtin.md`。
+想改一个内置插件，不要自己抄文件。建好 worktree 后用 `plugin_edit_copy`。见 `modify-builtin.md`。
 
 ## 内部包的源码
 
@@ -58,12 +60,12 @@ worktrees/<修改名>/      和 repo 一样的结构，是这次修改的工作�
 
 | 位置 | 文件工具 | 命令行 |
 |---|---|---|
-| 自己的 worktree | 读、写、删都不单独审批 | 只读 |
-| `repo/` | 只读，不单独审批 | 只读 |
-| 源码副本和类型声明 | 只读，不单独审批 | 只读 |
-| 任何 `.git` 路径 | 不能写 | 沙箱里不能写 |
+| 本会话登记的 worktree | 读写、删除免范围审批 | 可作为工作目录，可写 |
+| `repo/` | 只读 | 可作为工作目录，不能改 `main` 的检出文件 |
+| 源码副本和类型声明 | 只读 | 只读 |
+| `.git` | 不能写或删 | 登记期间可写仓库的 `.git`，不含 `hooks` 和 `config` |
 
-worktree 里的写入不会生效，只有 `plugin_edit_submit` 通过之后才生效，所以写文件不用审批。
+命令沿用工作区的审批规则。评估期间保留登记，上线、拒绝或放弃后收回。
 
 ## 路径对不上时
 

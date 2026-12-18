@@ -12,13 +12,8 @@ export const SHARED_PACKAGE_TEXTS = [
   ],
   [
     "shared-package-judgement",
-    "一个 Agent 的修改只能影响它自己。插件包是公共的，改它之前要先复制成这个 Agent 自己的一份。",
+    "这次修改直接改动了公共插件包。",
     [],
-  ],
-  [
-    "shared-package-next-step",
-    '把这次的修改放进一个新包：用 plugin_edit_start 在同一个修改名上再调用一次，copy 写 ["bundle:{{name}}"]，bundle 写新包名（例如 {{name}}-mine）。Host 会把 {{name}} 现在的内容连同你已经做的改动复制成新包，把 {{name}} 还原成别人在用的样子，并把你的 harness.yml 从 {{name}} 换成新包。然后再提交。',
-    ["name"],
   ],
 ] as const;
 export type SharedPackageTextName = (typeof SHARED_PACKAGE_TEXTS)[number][0];

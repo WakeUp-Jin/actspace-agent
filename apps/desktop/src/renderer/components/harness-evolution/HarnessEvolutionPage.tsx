@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ellipsis } from "lucide-react";
 import type { EvolutionEditDetail, EvolutionEditSummary } from "@actspace/shared";
+import { BackIconButton } from "../ui/BackIconButton";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { eventsApi } from "../../api/events";
 import { harnessEvolutionApi } from "../../api/harness-evolution";
 import { EvolutionAgentFilter, FILTER_ALL } from "./EvolutionAgentFilter";
+import { EvolutionDetailPage } from "./EvolutionDetailPage";
 import { EvolutionHistory } from "./EvolutionHistory";
-import { EvolutionPending } from "./EvolutionPending";
+import { EvolutionPending, type DetailInputMode } from "./EvolutionPending";
 import { EvolutionProcessing } from "./EvolutionProcessing";
 import { EvolutionRunCard } from "./EvolutionRunCard";
-import { EvolutionSettingsDialog } from "./EvolutionSettingsDialog";
 import { friendlyError, nextRunText, pendingRows, splitEdits, trajectoryMenuLabel } from "./evolution-model";
 import { useDecisionQueue } from "./use-decision-queue";
 import { useEvolutionAgentChoices, useEvolutionFeed, useEvolutionHistory } from "./use-harness-evolution";
@@ -19,10 +20,11 @@ import { useEvolutionAgentChoices, useEvolutionFeed, useEvolutionHistory } from 
 type PageView = "todo" | "history";
 
 /**
- * 左侧「Harness 自进化」页（V2-03 §3）：Harness 工程师的运行卡片、待审核的修改、处理中的修改、历史和运行设置。
+ * 左侧「Harness 自进化」页（V2-03 §3）：Harness 工程师的运行卡片、待审核的修改、处理中的修改、历史；
+ * 点一条待审核修改的标题，整页换成它的详情，Esc 或顶栏的「Harness 自进化」回列表。
  * 所有数据来自 Host 的 `harness.evolution`；Host 没起来时只显示一句话和「重试」。
  */
-export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initialAgentId }: { onOpenSession?: (sessionId: string) => void; resolveSessionTitle?: (sessionId: string) => string | undefined; /** 从名册「看它的修改」进来时，筛选一开始就是这个 Agent。 */ initialAgentId?: string }) {
+export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initialAgentId, onOpenSettings }: { onOpenSession?: (sessionId: string) => void; resolveSessionTitle?: (sessionId: string) => string | undefined; /** 从名册「看它的修改」进来时，筛选一开始就是这个 Agent。 */ initialAgentId?: string; /** `⋯` 菜单里的「设置」：打开 设置 › 自进化。 */ onOpenSettings?: () => void }) {
   const [agentFilter, setAgentFilter] = useState<string>(initialAgentId ?? FILTER_ALL);
   useEffect(() => { if (initialAgentId) setAgentFilter(initialAgentId); }, [initialAgentId]);
   const agentId = agentFilter === FILTER_ALL ? undefined : agentFilter;
@@ -30,7 +32,6 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
   const choices = useEvolutionAgentChoices();
   const queue = useDecisionQueue();
   const [view, setView] = useState<PageView>("todo");
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { history, reload: reloadHistory } = useEvolutionHistory(view === "history", agentId);
   const now = new Date();
@@ -44,6 +45,16 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
       : { ...current, all: current.all + 1 });
   }), []);
   const detailVersion = useCallback((id: string) => versions.all + (versions.byEdit[id] ?? 0), [versions]);
+
+  // 详情页：记着最近一次从列表里拿到的那条修改，刷新失败时页面不跳回列表。
+  const [detail, setDetail] = useState<{ edit: EvolutionEditSummary; mode?: DetailInputMode } | null>(null);
+  const listNode = useRef<HTMLElement | null>(null);
+  const listScrollTop = useRef(0);
+  const focusEditId = useRef<string | null>(null);
+  const listRef = useCallback((node: HTMLElement | null) => {
+    listNode.current = node;
+    if (node) node.scrollTop = listScrollTop.current;
+  }, []);
 
   const effectiveById = useRef(new Map<string, EvolutionEditDetail["effective"]>());
   const onDetailLoaded = useCallback((detail: EvolutionEditDetail) => {
@@ -65,19 +76,60 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
   const { pending, processing } = useMemo(() => splitEdits(edits), [edits]);
   const rows = useMemo(() => pendingRows(pending, queue.decisions), [pending, queue.decisions]);
 
+  // 详情页打开期间这条修改不再待审核（别处已经决定、被取走），就回列表。
+  const detailId = detail?.edit.id;
+  const detailEdit = detailId ? pending.find((edit) => edit.id === detailId) : undefined;
+  const detailGone = feed.phase === "ready" && detailId !== undefined && detailEdit === undefined;
+  useEffect(() => { if (detailGone) setDetail(null); }, [detailGone]);
+  useEffect(() => {
+    if (detail === null && focusEditId.current) {
+      listNode.current?.querySelector<HTMLElement>(`[data-edit-id="${CSS.escape(focusEditId.current)}"]`)?.focus();
+      focusEditId.current = null;
+    }
+  }, [detail]);
+
+  const openDetail = (edit: EvolutionEditSummary, mode?: DetailInputMode) => {
+    listScrollTop.current = listNode.current?.scrollTop ?? 0;
+    setDetail({ edit, ...(mode ? { mode } : {}) });
+  };
+  const backToList = () => { focusEditId.current = detailId ?? null; setDetail(null); };
+  const decide = (edit: EvolutionEditSummary, decision: "approve" | "reject", reason?: string, agentName?: string) => {
+    const index = Math.max(0, rows.findIndex((row) => row.id === edit.id));
+    queue.decide({ id: edit.id, title: edit.title, decision, reason, agentName, index, effective: effectiveById.current.get(edit.id) });
+  };
+
   const available = feed.phase === "ready";
   const inHistory = view === "history";
 
+  if (detail && !detailGone && feed.phase !== "loading") {
+    const edit = detailEdit ?? detail.edit;
+    return (
+      <main key="detail" aria-label="修改详情" className="flex h-full min-h-0 min-w-0 flex-col bg-app-bg text-text-main">
+        <EvolutionDetailPage
+          key={edit.id}
+          edit={edit}
+          initialMode={detail.mode}
+          resident={feed.phase === "ready" ? feed.overview.resident : undefined}
+          refreshKey={detailVersion(edit.id)}
+          onBack={backToList}
+          onApprove={(agentName) => { decide(edit, "approve", undefined, agentName); setDetail(null); }}
+          onReject={(reason) => { decide(edit, "reject", reason); setDetail(null); }}
+          onOpenSession={onOpenSession}
+          onDetailLoaded={onDetailLoaded}
+        />
+      </main>
+    );
+  }
+
   return (
-    <main aria-label="Harness 自进化内容" className="h-full min-h-0 min-w-0 overflow-y-auto bg-app-bg text-text-main">
-      <div className="mx-auto w-full max-w-[736px] px-12 pb-24 pt-9 max-[600px]:px-4 max-[600px]:pb-16 max-[600px]:pt-6">
+    <main key="list" ref={listRef} aria-label="Harness 自进化内容" className="h-full min-h-0 min-w-0 overflow-y-auto bg-app-bg text-text-main">
+      <div className="mx-auto w-full max-w-[856px] px-12 pb-24 pt-9 max-[600px]:px-4 max-[600px]:pb-16 max-[600px]:pt-6">
         <header>
           <div className="flex items-center gap-3">
+            {inHistory ? <BackIconButton backLabel="Harness 自进化" onClick={() => setView("todo")} /> : null}
             <h1 className="min-w-0 flex-1 truncate text-act-xl font-semibold tracking-tight text-text-main">{inHistory ? "自进化历史" : "Harness 自进化"}</h1>
             <div className="flex shrink-0 items-center gap-1">
-              {inHistory ? (
-                <Button variant="ghost" shape="pill" onClick={() => setView("todo")}>返回</Button>
-              ) : (
+              {inHistory ? null : (
                 <Button variant="ghost" shape="pill" disabled={!available} onClick={() => setView("history")}>历史</Button>
               )}
               <Menu>
@@ -90,7 +142,7 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
                   <MenuItem disabled={!onOpenSession} onSelect={() => void openLastRun()}>
                     {feed.phase === "ready" ? trajectoryMenuLabel(feed.overview) : "查看上次运行的轨迹"}
                   </MenuItem>
-                  <MenuItem onSelect={() => setSettingsOpen(true)}>运行设置…</MenuItem>
+                  <MenuItem onSelect={() => onOpenSettings?.()}>设置</MenuItem>
                   {feed.phase === "ready" && nextRunText(feed.overview, now) ? (
                     <>
                       <MenuSeparator />
@@ -101,11 +153,8 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
               </Menu>
             </div>
           </div>
-          <p className="mt-1.5 text-act-sm text-text-faint">
-            {inHistory ? "主动和被动的修改都在这里。" : "从工作记录和会话历史里得出的改进提议，批准了才生效。每条修改只改一个 Agent。"}
-          </p>
           {!inHistory && feed.phase === "ready" ? (
-            <p className="mt-1 text-act-sm text-text-muted tabular-nums">{feed.overview.pendingReviewCount} 条等你决定</p>
+            <p className="mt-1.5 text-act-sm text-text-muted tabular-nums">{feed.overview.pendingReviewCount} 条等你决定</p>
           ) : null}
         </header>
 
@@ -131,13 +180,10 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
             {rows.length > 0 ? (
               <EvolutionPending
                 rows={rows}
-                resident={feed.overview.resident}
-                detailVersion={detailVersion}
-                onDecide={(edit, index, decision, reason, agentName) => queue.decide({ id: edit.id, title: edit.title, decision, reason, agentName, index, effective: effectiveById.current.get(edit.id) })}
+                onOpen={openDetail}
+                onApprove={(edit) => decide(edit, "approve")}
                 onUndo={queue.undo}
                 onRetry={queue.retry}
-                onOpenSession={onOpenSession}
-                onDetailLoaded={onDetailLoaded}
               />
             ) : (
               <div className="mt-20 text-center">
@@ -149,7 +195,6 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
           </>
         ) : null}
       </div>
-      {settingsOpen ? <EvolutionSettingsDialog onClose={() => setSettingsOpen(false)} /> : null}
     </main>
   );
 }

@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { EvaluationReport, EvaluationTrialException, EvaluationVersionScore } from "@actspace/shared";
+import { incompatibleHarness } from "./harbor.js";
 
 type Trial = { score: number; exception?: EvaluationTrialException; taskConfig?: Record<string, unknown>; inputTokens: number; outputTokens: number; durationMs: number };
 type HarborFailure = { exception_type: string; exception_message?: string; exception_traceback?: string };
@@ -34,7 +35,7 @@ const connectionErrors = new Set(["authentication", "permission", "quota", "rate
 
 /** 安装也会抛 NonZeroAgentExitCodeError，先看阶段，不能只看类型。 */
 export function classifyException(error: HarborFailure, stderr = "", cliCode?: string): "agent" | "environment" {
-  if (/_setup_agent|self\.install\(|async def install|EnvironmentStart|SandboxBuild/.test(error.exception_traceback ?? "") || /外来产物重新定位失败|HARNESS_SELECTION_INVALID/.test(stderr)) return "environment";
+  if (/_setup_agent|self\.install\(|async def install|EnvironmentStart|SandboxBuild/.test(error.exception_traceback ?? "") || incompatibleHarness(stderr)) return "environment";
   if (error.exception_type === "NonZeroAgentExitCodeError" && cliCode && connectionErrors.has(cliCode)) return "environment";
   if (agentErrors.has(error.exception_type)) return "agent";
   return "environment";
