@@ -11,7 +11,7 @@ class ReleaseCITest < Minitest::Test
   PUBLISH = RELEASE_STEPS.find { |step| step["id"] == "publish" }.fetch("run")
   ENVIRONMENT = {
     "GITHUB_EVENT_NAME" => "workflow_run", "GITHUB_REPOSITORY" => "test/repo", "GITHUB_OUTPUT" => "/dev/stdout",
-    "GITHUB_SHA" => "new-main", "RELEASE_SHA" => "tested", "CI_RUN_ID" => "42",
+    "GITHUB_SHA" => "tested", "CI_HEAD_SHA" => "tested", "CI_RUN_ID" => "42",
     "RELEASE_TAG" => "v0.2.0-rc.1", "TITLE" => "Release title"
   }.freeze
 
@@ -37,7 +37,7 @@ class ReleaseCITest < Minitest::Test
     Open3.capture3(ENVIRONMENT.merge(overrides), "bash", "-c", stub + script)
   end
 
-  def test_main_ci_only_and_pinned_checkout
+  def test_main_ci_only_and_default_checkout
     trigger = (WORKFLOW["on"] || WORKFLOW.fetch(true)).fetch("workflow_run")
     assert_equal({ "workflows" => ["CI"], "types" => ["completed"], "branches" => ["main"] }, trigger)
     condition = JOBS.dig("gate", "if")
@@ -45,14 +45,23 @@ class ReleaseCITest < Minitest::Test
      "head_repository.full_name == github.repository", "path == '.github/workflows/ci.yml'"].each do |rule|
       assert_includes condition, "github.event.workflow_run.#{rule}"
     end
-    assert_includes WORKFLOW.dig("env", "RELEASE_SHA"), "github.event.workflow_run.head_sha"
-    %w[evaluation-cli package release].each do |job|
-      checkout = JOBS.dig(job, "steps").find { |step| step["uses"].to_s.start_with?("actions/checkout@") }
-      assert_equal "${{ env.RELEASE_SHA }}", checkout.dig("with", "ref")
+    assert_equal "${{ github.event.workflow_run.head_sha }}", CHECK.dig("env", "CI_HEAD_SHA")
+    assert_nil WORKFLOW.dig("env", "RELEASE_SHA")
+    %w[gate evaluation-cli package release].each do |job|
+      checkouts = JOBS.dig(job, "steps").select { |step| step["uses"].to_s.start_with?("actions/checkout@") }
+      refute_empty checkouts, job
+      checkouts.each { |step| assert_nil step.dig("with", "ref"), job }
     end
     assert_equal false, JOBS.dig("release", "concurrency", "cancel-in-progress")
     assert_includes JOBS.dig("release", "concurrency", "group"), "needs.gate.outputs.tag"
     assert_includes JOBS.dig("release", "if"), "needs.gate.outputs.tag != ''"
+  end
+
+  def test_advanced_main_skips_before_looking_up_the_version
+    out, err, status = simulate(CHECK.fetch("run"), "GITHUB_SHA" => "new-main", "RELEASE_TAG" => "")
+    assert status.success?, err
+    assert_includes out.lines.map(&:chomp), "skip=true"
+    refute_match(/^(tag|run)=/, out)
   end
 
   def test_existing_tag_skips_before_packaging_and_is_rechecked_under_lock
@@ -75,7 +84,7 @@ class ReleaseCITest < Minitest::Test
   def test_public_release_flags_and_commit
     %w[workflow_run push workflow_dispatch].each do |event|
       %w[v0.2.0 v0.2.0-rc.1 v0.2.0-beta.2].each do |tag|
-        out, err, status = simulate(PUBLISH, "GITHUB_EVENT_NAME" => event, "RELEASE_TAG" => tag)
+        out, err, status = simulate(PUBLISH, "GITHUB_EVENT_NAME" => event, "RELEASE_TAG" => tag, "CI_HEAD_SHA" => nil)
         assert status.success?, err
         target = event == "workflow_run" ? "--target tested" : "--verify-tag"
         channel = tag.include?("-") ? "--prerelease --latest=false" : "--latest"
@@ -86,7 +95,7 @@ class ReleaseCITest < Minitest::Test
     refute simulate(PUBLISH, "RELEASES" => "v0.2.0-rc.1").last.success?
     refute simulate(PUBLISH, "CREATE_STATUS" => "1").last.success?
     %w[push workflow_dispatch].each do |event|
-      env = { "GITHUB_EVENT_NAME" => event, "GITHUB_SHA" => "tested" }
+      env = { "GITHUB_EVENT_NAME" => event, "CI_HEAD_SHA" => "" }
       out, err, status = simulate(CHECK.fetch("run"), env)
       assert status.success?, err
       assert_equal ["tag=v0.2.0-rc.1", "run=12"], out.lines.map(&:chomp)

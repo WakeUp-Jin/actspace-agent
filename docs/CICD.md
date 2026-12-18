@@ -256,8 +256,9 @@ Linux 的 `browser-bridge` job 跑协议和 CLI 测试，并交叉编译 Windows
 
 1. 在 PR 里更新 `apps/desktop/package.json` 的版本、`docs/releases/feature-release-notes.md` 中的中文条目和 `scripts/desktop-release-notes.json` 中的英文摘要、日期、目标版本与上一标签。候选版和正式版共用三段数字的目标版本。例如 `0.2.0-rc.1` 对应 `version` 为 `0.2.0`、`previous` 为 `v0.1.0`、`date` 为 `2026-12-14` 的说明，中文条目标题要含独立的 `0.2.0`。
 2. PR 的 `changes` 对比合并结果和第一父提交的桌面版本。版本变化时运行 `node scripts/desktop-release.mjs check-notes`，复用正式发布的双语说明校验。更改打包相关文件的 PR 另跑四档成品验证，仅上传各档清单，不使用签名凭据。
-3. 合并后，本仓库 `main` 的 `ci.yml` push 运行成功会触发 `release.yml`。它读取该次运行的 `head_sha` 上的桌面版本。若 `v<version>` 已存在，直接跳过打包和发布。只看标签是否存在，因此即使这次合并没改版本号，尚未打标签的版本也会发布。仅改被 CI 排除的文档不会触发这条路径。
-4. 工作流核对同一次 CI 的「CI 汇总」与 Windows、macOS、Linux 三项「构建与原生验证」，检出同一提交并完成下述验收。全部成功后自动在该提交上创建标签并公开 Release。版本含 `-` 时标为 Pre-release，不设为 Latest。其余版本标为 Latest。正式版需在新 PR 中改成例如 `0.2.0`，重新构建并验收四档，禁止改名复用候选包。
+3. 合并后，本仓库 `main` 的 `ci.yml` push 运行成功会触发 `release.yml`。发布工作流先核对触发时的 `github.sha` 与 CI 的 `workflow_run.head_sha`。若两者不同，说明 `main` 已前进，本次成功跳过，由新提交的 CI 通过后再触发发布。仅改被 CI 排除的文档不会触发这条路径，此时需等下一次 `main` push CI 通过。
+4. 两者一致时，工作流读取 `github.sha` 上的桌面版本。若 `v<version>` 已存在，直接跳过打包和发布。只看标签是否存在，因此即使这次合并没改版本号，尚未打标签的版本也会发布。
+5. 工作流核对同一次 CI 的「CI 汇总」与 Windows、macOS、Linux 三项「构建与原生验证」。各任务默认检出 `github.sha`，清单、验收和创建标签均使用该提交。全部成功后自动创建标签并公开 Release。版本含 `-` 时标为 Pre-release，不设为 Latest。其余版本标为 Latest。正式版需在新 PR 中改成例如 `0.2.0`，重新构建并验收四档，禁止改名复用候选包。
 
 ### 标签推送与手动运行
 
