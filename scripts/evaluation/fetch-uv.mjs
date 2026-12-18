@@ -54,12 +54,12 @@ export async function fetchUv({ target, out, config, cacheDir = CACHE_DIR, downl
   try {
     let extracted;
     if (asset.file.endsWith(".zip")) {
-      // bsdtar reads zip; it ships with macOS, Windows 10+ and most Linux images.
-      execFileSync("tar", ["-xf", archive, "-C", work, executable]);
+      // bsdtar reads zip. On Windows, `tar` on PATH may be Git's GNU tar, which cannot read zip and treats `D:\…` as a remote host.
+      execFileSync(TAR, ["-xf", archive, "-C", work, executable]);
       extracted = join(work, executable);
     } else {
       const folder = asset.file.replace(/\.tar\.gz$/, "");
-      execFileSync("tar", ["-xzf", archive, "-C", work, `${folder}/${executable}`]);
+      execFileSync(TAR, ["-xzf", archive, "-C", work, `${folder}/${executable}`]);
       extracted = join(work, folder, executable);
     }
     await mkdir(dirname(out), { recursive: true });
@@ -68,6 +68,9 @@ export async function fetchUv({ target, out, config, cacheDir = CACHE_DIR, downl
   } finally { await rm(work, { recursive: true, force: true }); }
   return { target, out, version: config.version };
 }
+
+/** The system bsdtar on Windows 10+; `tar` from PATH elsewhere. */
+const TAR = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
 
 /** curl honours https_proxy, which Node's fetch does not. */
 function curlDownload(url, file) { execFileSync("curl", ["-fsSL", "--retry", "3", "-o", file, url], { stdio: "inherit" }); }

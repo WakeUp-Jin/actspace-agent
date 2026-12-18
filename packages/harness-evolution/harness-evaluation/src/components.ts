@@ -122,7 +122,7 @@ export function createEvaluationProviders(options: {
       else {
         const url = input.apiUrl.trim();
         if (url && !/^https?:\/\//i.test(url)) return fail("invalid", "API 地址要以 http:// 或 https:// 开头。");
-        apiUrl = url ? url.replace(/\/+$/, "") : undefined;
+        apiUrl = url ? withoutTrailingSlashes(url) : undefined;
       }
       merged = { daytona: { apiKey, ...(apiUrl ? { apiUrl } : {}) } };
       label = maskCredential(apiKey);
@@ -151,4 +151,11 @@ export function createEvaluationProviders(options: {
   }
 
   return { status, installHarbor, connect, disconnect, installing: harbor.active, harbor };
+}
+
+/** 去掉末尾的斜杠；不用正则，免得长串斜杠拖慢匹配。 */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end--;
+  return url.slice(0, end);
 }

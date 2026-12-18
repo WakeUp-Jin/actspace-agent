@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { lstat, mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { REPO_DOCS, RULES_PATH } from "./templates/docs.js";
@@ -62,14 +62,23 @@ async function ensure(dataRoot: string): Promise<EnsureRepoResult> {
     let parent = repo;
     for (const component of name.split("/").slice(0, -1)) {
       parent = join(parent, component);
-      if (existsSync(parent) && !(await lstat(parent)).isDirectory()) throw new Error(`不是仓库目录：${parent}`);
+      const stat = await lstat(parent).catch(() => undefined);
+      if (stat && !stat.isDirectory()) throw new Error(`不是仓库目录：${parent}`);
     }
     await mkdir(dirname(file), { recursive: true });
-    if (existsSync(file)) {
-      if (!(await lstat(file)).isFile()) throw new Error(`不是仓库文件：${file}`);
-      if (name === "AGENTS.md") await writeFile(file, content);
-      else if (existing) continue;
-    } else await writeFile(file, content, { flag: "wx", mode: name === CHECK_SCRIPT_PATH ? 0o755 : undefined });
+    if (!await writeNewFile(file, content, name === CHECK_SCRIPT_PATH ? 0o755 : undefined)) {
+      // 已有的文件：先打开（不跟随链接）再检查，写的就是检查过的那一份。
+      const handle = await open(file, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0)).catch((error: NodeJS.ErrnoException) => {
+        throw error.code === "ELOOP" || error.code === "EISDIR" ? new Error(`不是仓库文件：${file}`) : error;
+      });
+      try {
+        if (!(await handle.stat()).isFile()) throw new Error(`不是仓库文件：${file}`);
+        if (name === "AGENTS.md") {
+          await handle.truncate(0);
+          await handle.write(content, 0);
+        } else if (existing) continue;
+      } finally { await handle.close(); }
+    }
     pathsToCommit.push(name);
   }
   await runGit(repo, ["add", "--", ...pathsToCommit]);
@@ -88,5 +97,16 @@ export async function headOf(repo: string, ref = MAIN_BRANCH): Promise<string | 
     return (await runGit(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${ref}^{commit}`])).stdout.trim() || undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** 文件不存在时新建并返回 true；已存在（包括链接）时不动它，返回 false。 */
+async function writeNewFile(file: string, content: string, mode: number | undefined): Promise<boolean> {
+  try {
+    await writeFile(file, content, { flag: "wx", mode });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
   }
 }

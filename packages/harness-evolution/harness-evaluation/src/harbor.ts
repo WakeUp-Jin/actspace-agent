@@ -1,4 +1,5 @@
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { abortError, runCommand } from "./process.js";
 
@@ -20,14 +21,19 @@ async function hasInvalidSelection(jobDir: string, checked: Map<string, string>)
     const agent = join(jobDir, trial.name, "agent");
     if (!(await lstat(agent).catch(() => undefined))?.isDirectory()) continue;
     const path = join(agent, "stderr.log");
-    const file = await lstat(path).catch(() => undefined);
-    if (!file?.isFile() || !file.size) continue;
-    const version = `${file.mtimeMs}:${file.size}`;
-    if (checked.get(path) === version) continue;
-    const stderr = await readFile(path, "utf8").catch(() => undefined);
-    if (stderr === undefined) continue;
-    if (incompatibleHarness(stderr)) return true;
-    checked.set(path, version);
+    // 先打开再看文件信息，读的就是检查过的那一份；不跟随链接。
+    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => undefined);
+    if (!handle) continue;
+    try {
+      const file = await handle.stat();
+      if (!file.isFile() || !file.size) continue;
+      const version = `${file.mtimeMs}:${file.size}`;
+      if (checked.get(path) === version) continue;
+      const stderr = await handle.readFile("utf8").catch(() => undefined);
+      if (stderr === undefined) continue;
+      if (incompatibleHarness(stderr)) return true;
+      checked.set(path, version);
+    } finally { await handle.close(); }
   }
   return false;
 }

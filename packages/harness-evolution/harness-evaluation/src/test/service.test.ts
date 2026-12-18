@@ -444,7 +444,7 @@ describe("Harbor 评估", () => {
   it("Harbor 正在安装时不评估", async () => {
     const f = await fixture("no-harbor");
     await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal" } });
-    await writeFile(join(f.root, "uv"), "#!/bin/sh\nsleep 30\n");
+    await writeFile(join(f.root, "uv"), "#!/bin/sh\nexec /bin/sleep 30\n");
     await chmod(join(f.root, "uv"), 0o755);
     f.env.ACTSPACE_UV_PATH = join(f.root, "uv");
     const lifetime = new AbortController();
