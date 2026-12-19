@@ -1,4 +1,4 @@
-import { beats } from "../soundtrack.js";
+import { cue } from "../cues.js";
 import { at, chrome, icons, lines } from "./shared.js";
 
 // 「是什么」：一句话交代任务，右边按视频尺寸重画的界面把它做完。
@@ -32,7 +32,7 @@ const stepRows = STEPS.map(({ icon, name, target, diff }, index) => {
 
 export const work = {
   id: "work",
-  duration: beats(10),
+  duration: cue("work").duration,
   enter: 0.8,
   html: `
     <div class="grain"></div>

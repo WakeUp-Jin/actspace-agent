@@ -1,3 +1,4 @@
+import { cue } from "../cues.js";
 import { beats } from "../soundtrack.js";
 import { at, lines, markUrl } from "./shared.js";
 
@@ -17,7 +18,7 @@ const TURN = beats(6);
 const problemField = problems
   .map(
     ({ shape, x, y, tile, w, h, r }, index) => `
-      <div class="problem" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;">
+      <div class="problem" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;--drift:${(TURN + 1 + index * 0.22).toFixed(2)}s;">
         <i class="problem-space tile-${tile}" style="border-radius:${r}px;${at(TURN + 0.05 + index * 0.11)}"></i>
         <i class="problem-glyph glyph-${shape}" style="${at(0.9 + index * 0.09)}"></i>
       </div>`,
@@ -26,7 +27,7 @@ const problemField = problems
 
 export const hook = {
   id: "hook",
-  duration: beats(12),
+  duration: cue("hook").duration,
   html: `
     <div class="grain"></div>
     <div class="hook-copy">
@@ -42,7 +43,7 @@ export const hook = {
 
 export const brand = {
   id: "brand",
-  duration: beats(8),
+  duration: cue("brand").duration,
   enter: 0.9,
   transition: "iris",
   html: `

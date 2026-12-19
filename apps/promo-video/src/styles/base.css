@@ -124,6 +124,14 @@ i, em { font-style: normal; }
     radial-gradient(40% 50% at 100% 96%, var(--peach-soft) 0, transparent 70%),
     #ece6c6;
 }
+.stage-night::before {
+  background:
+    radial-gradient(55% 70% at 90% 4%, #4b4188 0, transparent 64%),
+    radial-gradient(50% 70% at 4% 26%, #263a5e 0, transparent 66%),
+    radial-gradient(45% 60% at 34% 108%, #3b3070 0, transparent 70%),
+    #1a1d31;
+}
+.stage-night::after { opacity: 0.34; mix-blend-mode: soft-light; }
 .grain { position: absolute; inset: 0; background: var(--grain); opacity: 0.1; mix-blend-mode: multiply; pointer-events: none; }
 
 /* 分镜角标 */
