@@ -70,6 +70,8 @@ describe("ConversationView turn navigation", () => {
     const rail = screen.getByRole("navigation", { name: "会话轮次导航" });
     const button = within(rail).getAllByRole("button")[0]!;
     fireEvent.focus(button);
+    // 聚焦会弹出这一轮的提示，等它定位完。
+    await act(async () => {});
     expect(button.firstElementChild).toHaveClass("w-6");
     view.rerender(partialConversation(false));
     expect(within(rail).getAllByRole("button")[1]).toBe(button);

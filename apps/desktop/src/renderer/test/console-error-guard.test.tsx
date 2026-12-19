@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { createConsoleErrorGuard } from "./helpers/console-error-guard";
 
@@ -104,6 +104,21 @@ describe("setup.ts 接上的守卫", () => {
       return null;
     }
     render(<LogsOnUnmount />);
+  });
+
+  it.fails("用例结束时还在 Promise 链上的更新也算：卸载界面之前先等它们落地", () => {
+    // React 的警告里只带得上组件名，所以名字里写明是故意的。
+    function LateUpdateOnPurpose() {
+      const [label, setLabel] = useState("loading");
+      useEffect(() => {
+        // 链要够长：短的在 Vitest 自己从用例走到 afterEach 的那几次让出里就落地了，测不出 setup.ts 有没有等。
+        let chain = Promise.resolve();
+        for (let link = 0; link < 200; link += 1) chain = chain.then(() => {});
+        void chain.then(() => setLabel("loaded"));
+      }, []);
+      return <span>{label}</span>;
+    }
+    render(<LateUpdateOnPurpose />);
   });
 
   it("用例自己接住并断言的 console.error 不算", () => {
