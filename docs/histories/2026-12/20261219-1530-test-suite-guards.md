@@ -52,6 +52,10 @@
 - **未验证**：新的测试入口在 Windows 和 macOS 上没有跑过，Windows 分支沿用原来的串行、单 worker 和时限参数，只有单元测试覆盖。启动预算只在 Linux 上比对。
 - **遗留**：已登记到 `docs/exec-plans/tech-debt-tracker.md` 的「测试套件遗留」和 `docs/exec-plans/perf-backlog.md` 的「启动」。主要几项：13 个只在 Windows、macOS 上跑的测试文件 CI 没有覆盖，其中 12 个补一个 CI 步骤就能跑，1 个要真实音频设备；8 个只能手动打开的测试开关；没有覆盖率数据；全量测试的时间集中在少数几个文件上，每跑一次在系统临时目录里留下约 250 个目录；Host 启动时加载了 TypeScript 编译器、飞书 SDK 和邮件收发的代码，没有配置这些功能也会加载。
 
+### 📚 学习沉淀
+
+- 扩写 `docs/learnings/2026-11/runner-image-rollout-mixes-old-and-new.md`：镜像版本相同时，CI 的机器之间也会差约 1.5 倍。这次对比 `main` 和 PR 的 CI 耗时，脚本测试快了六分钟、包测试第 2 片慢了两分钟，两样都差点算到这次改动头上；取同一步骤（`pnpm build:deps`）和没动过的包的耗时当读数之后，才看出变的是机器。
+
 ### 📁 Files Modified
 
 - `scripts/run-tests.mjs`、`scripts/test-scope.mjs`、`scripts/run-script-tests.mjs`、`scripts/quiet-test-reporter.mjs`
@@ -61,4 +65,4 @@
 - `scripts/test/` 下对应的五个测试文件和两个夹具
 - `packages/client/client/src/test/session-store-append-perf.test.ts`、`packages/composition/cordis-adapter/tests/cordis-lifecycle.spec.ts`、`packages/core/runtime/src/test/shell-scratch.test.ts`、`packages/core/runtime/src/startup/` 下的 `session-storage-boot`、`harness-stats-boot`、`subscription-boot` 三个测试文件、`packages/sandbox/sandbox-appcontainer/src/test/workspace.test.ts`、`packages/util/diagnostics/src/test/diagnostics.test.ts`、`packages/util/diagnostics/tsconfig.json`
 - `package.json`、`AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`.github/PULL_REQUEST_TEMPLATE.md`
-- `docs/design-docs/agent-plugin-runtime/agent-testing.md`、`docs/coding-standards/perf-memory-conventions.md`、`docs/CICD.md`、`docs/REPO_COLLAB_GUIDE.md`、`docs/exec-plans/perf-backlog.md`、`docs/exec-plans/tech-debt-tracker.md`
+- `docs/design-docs/agent-plugin-runtime/agent-testing.md`、`docs/coding-standards/perf-memory-conventions.md`、`docs/CICD.md`、`docs/REPO_COLLAB_GUIDE.md`、`docs/exec-plans/perf-backlog.md`、`docs/exec-plans/tech-debt-tracker.md`、`docs/learnings/2026-11/runner-image-rollout-mixes-old-and-new.md`
