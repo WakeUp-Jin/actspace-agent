@@ -12,14 +12,14 @@
 
 ### 🛠 Changes Overview
 
-**Scope:** `scripts/test/service-domains.test.mjs`、`scripts/check-test-suite.mjs`、根 `package.json`、`docs/design-docs/agent-plugin-runtime/agent-testing.md`、`docs/exec-plans/tech-debt-tracker.md`、`docs/exec-plans/perf-backlog.md`
+**Scope:** `scripts/test/service-domains.test.mjs`、`scripts/check-test-suite.mjs`、根 `package.json`、`docs/design-docs/agent-plugin-runtime/agent-testing.md`、`docs/exec-plans/tech-debt-tracker.md`
 
 **Key Actions:**
 
 - **[重复运行]**: `service-domains.test.mjs` 末尾导入了另外五个测试文件，而 `run-script-tests.mjs` 本来就会跑 `scripts/test/` 下的每个文件，所以这五个文件的 27 条用例每次 `pnpm test:scripts` 都跑两遍。去掉这五行导入；`pnpm test:agent-host:process` 原来靠这几行带上它们，改成在命令里直接写出这五个文件。
 - **[检查]**: `pnpm check:test-suite` 加第 7 条规则：测试文件不导入别的测试文件。
 - **[没有拆分]**: `plugin-roundtrip` 没有拆。量下来它慢在另一件事上，见下一节。
-- **[文档]**: 性能清单 S1 和技术债「测试 / 耗时」按这次量到的数重写。
+- **[文档]**: 技术债「测试 / 耗时」按这次量到的数重写。性能清单 S1 起初也在这里重写过，后来撤回了：S1 的数字和方案在另一个 PR 里重新量、重新写，两个 PR 改同一行会冲突，内容也会有两个版本。
 
 ### 🧠 Design Intent (Why)
 
@@ -58,4 +58,3 @@
 - `package.json`
 - `docs/design-docs/agent-plugin-runtime/agent-testing.md`
 - `docs/exec-plans/tech-debt-tracker.md`
-- `docs/exec-plans/perf-backlog.md`
