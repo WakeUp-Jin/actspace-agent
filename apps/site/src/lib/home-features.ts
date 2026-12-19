@@ -23,8 +23,8 @@ export const todayCapabilities: Capability[] = [
 // done / next 须与 docs/roadmap.md 的条目对得上，next 没有对应的未完成条目时不写。
 export const directions: Direction[] = [
   { id: 'context', status: 'live', name: '上下文管理引擎', summary: '长任务压缩与可检查的上下文。', done: '插件化上下文、结构化压缩、渐进披露与上下文面板', next: 'Agent 记忆模块', icon: 'M12 3 3 8l9 5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5' },
-  { id: 'harness', status: 'live', name: 'Harness 自进化', summary: '工具、上下文与行为都是插件，Agent 按你的项目改进它们。', done: '在会话里新增或修改工具；Harness 工程师定时提出修改，评估后由你批准', icon: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 12a6 6 0 0 1-6 6H9M18 3v.5' },
-  { id: 'space', status: 'live', name: 'Agent 与 Space', summary: '各有专长的 Agent，在 Space 里一起解决一件事。', done: 'Agent 名册、Space 与协调 Agent、订阅与渠道、服务器上的 Agent', icon: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9' },
+  { id: 'harness', status: 'live', name: 'Harness 自进化', summary: '工具、上下文与行为都是插件，Agent 按你的项目改进它们。', done: 'V1–V4：会话里新增或修改工具；Harness 自己发现问题、提出修改，评估后由你批准', next: 'Agent 评估模块', icon: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 12a6 6 0 0 1-6 6H9M18 3v.5' },
+  { id: 'space', status: 'live', name: 'Agent 与 Space', summary: '各有专长的 Agent，在 Space 里一起解决一件事。', done: '多 Agent 协作运行时：名册、协调 Agent、消息与共享看板；Claude Code、Codex 和服务器上的 Agent 都能当成员', next: 'Agent 记忆模块', icon: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9' },
 ];
 
 // 真实界面功能块（components/home/FeatureShot.astro）：左边说明，右边截图。

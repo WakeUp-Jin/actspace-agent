@@ -205,7 +205,7 @@ Context estimate = 由 Journal 折叠出的可解释估算
 
 Context estimate 只表示当前、最近一次或下次请求预计会携带的有效上下文；压缩后有效 Surface 变小，后续请求的 estimate 也应变小。压缩替换事件上记录的被替换估算是写入时算法的结果，以后换算法时压缩之后的合计会有偏差，用 `estimatorVersion` 识别。`Provider usage` 另行作为会话累计用量展示，它聚合每次真实 provider request 的输入、输出及缓存 Token，压缩不会清零，也不参与 Context 的容量百分比。
 
-主进程 SQLite 上下文历史（`context-history-projection.ts`）和 Harness 统计（`harness-stats-projection.ts`）调用同一个折叠函数，在每个 `request/context` 时取当时的状态记趋势与明细，不读日志里的估算数。
+服务里统计插件的 SQLite 上下文历史（`packages/stats/stats-read-model/src/context-history-projection.ts`）和 Harness 统计（同目录 `harness-stats-projection.ts`）调用同一个折叠函数，在每个 `request/context` 时取当时的状态记趋势与明细，不读日志里的估算数。
 
 不能用 Context estimate 回写或修正历史 provider usage。UI 消费完整 bucket，不再压缩成 provider usage 的两桶适配；未知 bucket 必须有稳定兜底。若新增 MCP/Subagent 专用类别，先扩展 `@actspace/shared` 的估算明细定义，再接 renderer。弹窗尺寸、数字格式与临时模型选择见 [Context 面板与 Composer](agent-context-model-facts-and-composer.md)。
 

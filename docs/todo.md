@@ -1,5 +1,61 @@
 # 待办
 
+这里只放等用户亲手做的事：真机验收、要拍板的决定、要用户账号才能做的发布。做完一项就删掉那一行；整节做完删掉整节。已经合并的功能不在这里重复写状态，状态看设计文档和 `docs/histories/`。
+
+## v0.2.0 正式版
+
+`v0.2.0-rc.1` 已在 2026-12-18 公开为 Pre-release（Windows 正式支持，PR #158）。做过什么见 `docs/histories/2026-12/20261214-2208-windows-compatibility.md`，没覆盖到的项在[技术债「Windows 桌面体验」](exec-plans/tech-debt-tracker.md#windows-桌面体验)。
+
+- [ ] **发正式版。** 候选版试用没问题后，在一个 PR 里把 `apps/desktop/package.json` 的版本改成 `0.2.0`、更新发布说明，合入后由 `release.yml` 自动打 `v0.2.0` 并公开为 Latest（步骤见 [CICD](CICD.md)「合并后自动发布」）。不要改名复用候选包。发完确认四档产物（macOS arm64、x64，Linux x64，Windows x64）、更新清单和校验和能下载。
+- [ ] **把「CI 汇总」设成 `main` 的必需检查。** 要仓库管理权限，和已有的「仓库基础检查」一起设。
+
+## 服务边界 V1–V3 要拍板的事
+
+实现已合入 `main`（PR #153）。下面是夜间执行时编排者先批准、留给用户确认的决定。计划和执行记录已经删除，原文从 git 历史里读（`git show d7be2aaf:docs/exec-runs/20261212-service-boundary-v3/execution-summary.md`，V1、V2 把文件名里的 `v3` 换掉、读 `execution-process.md`）。
+
+V2 服务之间的往来：
+
+- [ ] **新增的 Space 方法。** `spaces.sendMember`、`spaces.stopMember`、`spaces.setMemberPermission`；`spaces.markViewed` 用 `viewId`，收据带 `workDir`；删旧代理声明、desk 和用户 `files.place`。
+- [ ] **改权限失败时的行为。** 失败时保留已生效项，不发布新默认值；`tool_approval_required` 加可选 `origin`、`preview`。
+- [ ] **加入前说明。** 现在不加契约和界面，`userForwarding` 只供预检。说明放在哪里、首次调用前的空面板要不要给输入框，还没定。
+- [ ] **窗口修复的范围。** 修复扩到了实时消息、权限控件和借手来源，是否接受。
+
+V3 手：
+
+- [ ] **借用 Bash 的审批预览。** `ApprovalRequest.handCommand`：人工和审批模型看同一条脱敏预览，上限 4096 个 UTF-16 单元；格式识别不能覆盖任意文本。授权范围需要遮盖时只给单次审批。
+- [ ] **待提交判断的上限。** 每会话、每配对各 2000 个，全服务 4000 个；`ask` 身份保留 6 小时，没送达的取消会延长占位。
+- [ ] **原始参数。** 本人客户端仍收到 `assistant/message` 原始参数，要不要脱敏；借手 glob、grep 要不要回传脱敏表达式。
+- [ ] **公共层脱敏也作用在本机。** 本机工具结果的键、标签和错误路径也被脱敏，是否接受。
+
+2026-12-13 真实验收时编排者定的六条：
+
+- [ ] **工具状态以服务日志为准。** 未派发记 `not-started`，不计执行次数；已派发但没有结果记 `outcome-unknown`，计一次。
+- [ ] **借手 Bash 的执行目的。** 用可选字段 `ApprovalRequest.handIntent` 传脱敏、限长后的目的，实时待答和恢复共用，不写进日志。
+- [ ] **库的刷新。** `SpaceChange` 加 `library-changed`，交付让库清单变化时服务发通知，打开的库随即重读。
+- [ ] **删除实例。** 普通实例没有会话或只有空闲会话时可删；运行、排队或待续的任务会阻止删除；删除后旧会话保留原归属、只读。
+- [ ] **Space 的工作目录。** 创建或重置时没指定、又取不到默认工作目录就报错，提示手选。
+- [ ] **验证者的推理强度**改成 `high`。
+
+V1：
+
+- [ ] **手工添加的文本模型。** 工具能力未知时仍可选、保留未知，是否接受。
+
+验收里记下的非必改问题登记在[技术债「服务边界 V1–V3 遗留」](exec-plans/tech-debt-tracker.md#服务边界-v1v3-遗留)。
+
+## 外部引擎 Agent 与服务器上的 Agent
+
+- [ ] **外部引擎 Agent 的朗读（E16）。** E1–E15 已通过；让 Claude Code 或 Codex 成员回一段话，点朗读听一遍。设计见[外部引擎 Agent](design-docs/多智能体协作/agent-space-外部引擎Agent.md)。
+- [ ] **服务器 Agent 进 Space 的双机流程。** 真实服务器上走一遍：协调 Agent 把工作交给服务器成员、只借用服务器的工具两种模式各一次。自动化只覆盖了本机。设计见[服务器上的 Agent](design-docs/多智能体协作/agent-space-服务器Agent.md)。
+
+## 2026-12-04 整体验收留给用户的
+
+那次整体验收（A–G 七组）已做完，发现的问题当周修完。留给用户的四项：
+
+- [ ] **飞书。** 在飞书开放平台建企业自建应用：开「机器人」，权限开 `im:message.p2p_msg:readonly`、`im:message.group_at_msg:readonly`、`im:message:send_as_bot`，事件订阅选「长连接」并添加 `im.message.receive_v1`，发布后记下 App ID 和 App Secret；在 ActSpace 的「设置 › 渠道」接入并选默认 Space（设计见 [Space V1-07 渠道](design-docs/多智能体协作/agent-space-V1-07-渠道.md)）。要看四件事：单聊能收到并带外部来源标记；群里 @ 机器人能收到、不 @ 收不到；协调者回复后飞书里能看到，关掉「允许回复」后回不去；设了过滤后别的会话、别的人发的进不来。
+- [ ] **iPhone。** 见下面「手机端 V2 的真机验收」。
+- [ ] **打包版「构建并更新」。** 它会替换日常用的应用，验收时没做，由用户决定什么时候做。
+- [ ] **桌面端要不要自己的心跳。** 现在服务端每 20 秒 ping、超过 60 秒没有 pong 才断，桌面端没有自己的心跳，半开连接最长 60 秒才发现。用户当时定「暂不做」，要不要做留待决定。
+
 ## 评估 V3（2027 年 1 月做）
 
 评估模块单独拿出来，专门用一个月优化它。2026 年 12 月只搭框架，见[评估 V2](design-docs/自进化的方案设计/评估-V2-框架.md)；到时候要谈的事列在它的第 10 节。
@@ -40,9 +96,9 @@
 - [ ] **打包后的 Electron 和正式版。** 验收只用开发版数据目录，打包版和正式版没有验。
 - [ ] **自进化页在真实数据下看一遍。** 看「需要更新」「生效失败」的行（只有拒绝，没有批准），拒绝时带理由，历史里显示理由。
 
-## Harness 自进化 V3（上下文自进化）的验收（周六统一做）
+## Harness 自进化 V3（上下文自进化）要亲手看的事项
 
-分支 `actspace-agent-harness-self-improve-v3`（本地，未推送）。设计见 [V3-01](design-docs/自进化的方案设计/V3-01-上下文自进化-总览.md)、[V3-02](design-docs/自进化的方案设计/V3-02-上下文自进化-文本条目与上下文文件.md)、[V3-03](design-docs/自进化的方案设计/V3-03-上下文自进化-修改流程-评估与页面.md)，验收步骤见 [执行计划](exec-plans/active/20261202-harness-self-improve-v3/h-acceptance.md)。第 1–16 项（自动检查、命令行真实模型、Docker 回放）已由 Sonnet/Codex 跑过；2026-12-03 Codex 又在开发版桌面端跑了第 17–20 项和第 10、11 项，除了自进化页的真实回放（当时 Docker 没开）都通过。结果在 worktree 的 `tmp/reports/v3-acceptance*.md`、`tmp/reports/v3-electron.md`，截图在 `tmp/v3-electron/`。下面是留给用户亲手看的。
+第三版已合入 `main`（PR #135、#136）。设计见 [V3-01](design-docs/自进化的方案设计/V3-01-上下文自进化-总览.md)、[V3-02](design-docs/自进化的方案设计/V3-02-上下文自进化-文本条目与上下文文件.md)、[V3-03](design-docs/自进化的方案设计/V3-03-上下文自进化-修改流程-评估与页面.md)。自动检查、命令行真实模型、Docker 回放和开发版桌面端的验收都跑过，除了自进化页的真实回放（当时 Docker 没开）都通过。下面是留给用户亲手看的。
 
 - [ ] **桌面端实机。** 会话里让 Agent 给 `read_file` 的说明追加一句：审批卡写出「追加文本 tool/read_file/description」，展开是文本对比；批准后下一轮，上下文面板里这条说明标出包名和「追加」。
 - [ ] **自进化页。** 待审核和历史里有改动种类胶囊；修改详情有上下文改动一组（展开是 diff）和单独的「回放」标签；运行卡片里有常驻用量和提醒。**先打开 Docker**：真实回放这次没跑到，要让工程师做一次带 `replay` 的被动修改，看回放标签里的三选一结论和轨迹。
@@ -50,20 +106,16 @@
 - [ ] **设置页。** 插件包行写出改了几个文本条目、带了几个 Skill；Skill 来源里有「包」。
 - [ ] **覆盖过期。** 给 `~/.actspace/AGENTS.md` 写一个覆盖，生效后改这个文件，下一轮覆盖停用、原文生效，自进化页显示提醒。
 - [ ] **命令行没覆盖的两处。** 新会话的标题请求用覆盖后的 `prompt/session-title`；工具输出超长时截断提示用覆盖后的文本。
-- [ ] **两个待定的小决定。** Harness 仓库的提交信息里会带「上下文提醒：…」行，留还是去；没有 utility 模型时回放判定现在记「未能判定」，要不要改成用 default 模型判定。
-- [ ] **验收后的收尾。** 写 history，删执行计划目录和 `exec-plans/README.md` 里那一行，删演示稿 `design-docs/frontend/harness-v3-context-demo.html`，提 PR。
 
-## 种子 Agent 与「手」V1 剩下的验收（2026-12-02 晚上做）
+## 种子 Agent 与「手」
 
-V1 已经在 Docker arm64 容器和用户的 x64 云服务器（ssh 别名 `EV`）上验收通过，下面三项还没做。设计见 [种子 Agent 与「手」](design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md)，验收步骤见 [执行计划](exec-plans/active/20261201-core-agent-seed-and-hand/acceptance.md)。
+V1 已合入 `main`（PR #132），在 Docker arm64 容器和 x64 云服务器上验收通过；公网 IP 直连后来在测试服务器 EV2 上走通（2026-12-07）。设计见 [种子 Agent 与「手」](design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md)。只剩一项：
 
-- [ ] **公网 IP 直连。** 在云安全组放行 TCP 4317（最好只放行自己的 IP），服务器上 `systemctl --user enable --now actspace-agent`，用 `actspace-agent pair --address <公网IP>` 生成连接码，桌面端直接粘贴连接，不走 SSH 转发。验完按需关掉端口或停服务。
 - [ ] **发布到 npm（稳定后再发）。** 开发阶段不发官方 npm，用本机打包、scp 到服务器安装。稳定后：用户给出组织名，`! npm login` 登录一次；`ACTSPACE_NPM_SCOPE=@<组织> pnpm release:agent-cli` 打包后发布三个包，等 npmmirror 同步，在服务器上用文档里的一行命令安装，确认能装上并打印连接码。
-- [ ] **验收后的收尾。** 上面两项都过了，删掉执行计划目录 `exec-plans/active/20261201-core-agent-seed-and-hand/` 和它在 `exec-plans/README.md` 的那一行，删掉连接 demo `design-docs/frontend/core-agent-connect-demo.html`，把设计规范的状态改成已发布。
 
-## 手机端 V2 的真机验收（周六统一测）
+## 手机端 V2 的真机验收
 
-V2 已合并（PR #133），在测试服务器 EV2 上用 Chromium 手机视口验收通过（33 / 0 / 1）；下面是只能在 iPhone 上做的部分。设计见 [手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)，执行摘要见 [execution-summary](exec-runs/20261202-mobile-web-client/execution-summary.md)。
+V2 已合并（PR #133），在测试服务器 EV2 上用 Chromium 手机视口验收通过（33 / 0 / 1）；下面是只能在 iPhone 上做的部分。设计见 [手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
 
 **准备**（验收后为了安全，EV2 上的服务停了、模型 key 删了）：
 
@@ -84,7 +136,5 @@ iPhone Safari 打开 `http://43.142.183.224:4318/`：
 - [ ] **添加到主屏幕。** 从主屏幕打开，仍记得服务器、自动连上并显示列表（http 下没有 Service Worker，离线打不开是预期内的）。
 - [ ] **横竖屏和键盘。** 横竖屏各看一眼，没有横向滚动；键盘弹出时输入框不被遮挡。
 - [ ] **深色模式**（可选）。设置 → 外观 → 深色，走一遍列表、会话、审批面板。
-- [ ] **用完停服务。** `ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'`，并删掉 `~/.actspace/env` 里的 key 行：这是公网明文 ws。
-- [ ] **验收后的收尾。** 删掉执行计划目录 `exec-plans/active/20261202-mobile-web-client/` 和它在 `exec-plans/README.md` 的那一行、执行记录 `exec-runs/20261202-mobile-web-client/`、三份 demo `design-docs/frontend/mobile-{client,approval,multi-server}-demo.html`；规范状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。
-
-EV2 的 4317 已经放行，V1 的「公网 IP 直连」也可以同一天在 EV2 上做。
+- [ ] **用完停服务。** `ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'`，并在桌面端「Agent 服务器」里移除这台服务器上的模型（key 存在服务器的 `~/.actspace/secrets.json` 里）：这是公网明文 ws。
+- [ ] **验收后的收尾。** [Web / PWA 规范](design-docs/frontend/front-web-pwa客户端规范.md)的状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。

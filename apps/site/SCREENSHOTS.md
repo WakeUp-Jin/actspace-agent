@@ -14,7 +14,7 @@
 
 裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。聚焦区域 `rect` 在 `src/lib/home-features.ts`，量法是取对应元素的外框再除以裁切框；换图后必须重新量，`src/lib/test/home-features.test.ts` 只保证不出界。
 
-`home/space.png`（「支付链路提速」，画面里还是 Actor）官网已经不用，首页的 Space 块用的是 `home/space-team.png`。文件留着，是因为 `docs/design-docs/site-v6/demos/` 的历史原型还在引用它。
+`home/space.png`（2026-10 的前端演示界面「支付链路提速」，画面里还是 Actor）已删除：首页的 Space 块用的是按 Space V1 重拍的 `home/space-team.png`，引用旧图的 site-v6 原型也删了。旧图在 git 历史里。
 
 手机网页端没有拍：它需要连接真实的 Host，用模拟模型时回复是一句占位英文，放到官网上不合适。要补图，需要接一个真实模型跑一段会话再拍。
 
@@ -31,7 +31,6 @@
 | `home/trajectory.png` | `mock=long-session&trajectoryFixture=complete`，点「查看执行轨迹」，940×760、DPR3、侧栏收起；`docs/trajectory-inspector.png` 是同一张 |
 | `home/approval.png` | `mock=approval-prefix`，760×470、DPR3（该宽度下侧栏自动隐藏），用 pointer 事件打开「会话权限模式」菜单。2026-11-10 在 Linux 上用 puppeteer-core 重拍：审批卡底栏的「真实环境」文字已改成执行环境图标，权限菜单多了「替我审批」；Linux 上要先用 fontconfig 把 `PingFang SC` → `Noto Sans CJK SC`、`-apple-system` → `Inter` 别名，否则字体和其他几张 macOS 截图对不上 |
 | `home/context-panel.png` | `mock=long-session`，localStorage `actspace.workbench.layout.v1` 设 `rightWidth: 440`，1440×1400 视口（矮了统计格会挤），折叠工具与会话内容分组，只裁右侧面板列；`docs/context-panel.png` 是它切成左右两栏 |
-| `home/space.png` | 点侧栏「支付链路提速」，1060×800、DPR3、侧栏收起 |
 | `docs/workspace-overview.png` | `mock=turn-deliverables`，1440×900、DPR2，侧栏展开 |
 
 `home/turn-deliverables.png`（改动与交付块）在 2026-12-19 首页改版时随那一块一起删了，图在 git 历史里。要重拍：`mock=turn-deliverables`，820×2000 CSS、DPR3、侧栏收起，从第二轮用户消息裁到第三轮用量胶囊下方。

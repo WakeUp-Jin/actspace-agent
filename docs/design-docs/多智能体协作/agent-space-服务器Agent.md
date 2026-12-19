@@ -72,7 +72,7 @@
 ## 3. 整体结构
 
 ```text
-                     电脑（桌面端，Electron 主进程）                                 服务器（种子 Agent）
+                     电脑（桌面端）                                                  服务器（种子 Agent）
 ┌──────────────────────────────────────────────────────────────┐      ┌────────────────────────────────┐
 │ 协调 Agent ──发信──▶ 成员的信箱 ──叫醒──▶ 会话的运行管理          │      │                                │
 │                                          │                    │      │                                │
@@ -100,7 +100,7 @@
 
 运行管理、信箱、叫醒、结果通知、成员状态都不改，和外部引擎一样，它们只看本机会话日志和「这一轮的结果」。
 
-所有电脑这边的部分都在 Electron 主进程里：Space、agent-service、Harness 和服务器连接在同一个进程，远程运行器用 Host 端口拿到服务器调用能力，和 `tool-remote-hand` 现在调 `hand.call` 的路子一样（`REMOTE_HAND_HOST_PORT_ID`）。
+写这一节时所有电脑这边的部分都在 Electron 主进程里，现在都在主进程拉起的本机服务里：Space、agent-service、Harness 和服务器连接在同一个进程，远程运行器用 Host 端口拿到服务器调用能力，和 `tool-remote-hand` 现在调 `hand.call` 的路子一样（`REMOTE_HAND_HOST_PORT_ID`）。
 
 ## 4. 名册里的服务器 Agent
 
@@ -116,7 +116,7 @@
 | 怎么来的 | 添加服务器成功后写一条，id 固定为 `agt_srv_<hostId>`。应用启动时按服务器列表补齐，已有就不动 |
 | 名字 | 用服务器在设置里的名字，服务器改名时跟着改 |
 | 角色 | 读服务器最近一次的描述（`host.describe` 的 `role`）。连不上时用上次的。没配模型是「手」，配了是「Agent」 |
-| 模型 | 显示服务器上配的模型，只读。改模型走设置 › Agent 服务器 现有的「模型」（`host.setModel`），它改的是整台服务器 |
+| 模型 | 显示服务器上配的模型，只读。改模型走设置 › Agent 服务器 现有的「模型」（`hosts.setModel`），它改的是整台服务器 |
 | 范围 | `global`，一直在名册里 |
 | 能改什么 | 什么都不能改：不能删除、改名、改说明、改头像、提升。复用 `assertMutable`，错误码沿用 `BUILTIN_READONLY` 的做法，另起一个码 `SERVER_READONLY`，话写「服务器 Agent 跟着设置里的服务器走，要改名或删除请去设置 › Agent 服务器。」 |
 | 头像 | 所有服务器 Agent 共用蓝底深蓝猫咪固定头像，不参加普通 Agent 的头像补号 |
@@ -363,9 +363,9 @@
 
 这条会话属于服务器 Agent（`agentId` 是 `agt_srv_<hostId>`），桌面端只在本机记这个归属，建远程会话时不把 `agentId` 传给服务器。现在桌面端拒绝「远程 + agentId」（`ipc/guards.ts`），改成：`agentId` 是服务器 Agent 时，运行位置就是它的服务器。
 
-## 14. 界面：要看 demo 定的事
+## 14. 界面：看设计稿定的事
 
-demo：[server-agent-space-demo.html](server-agent-space-demo.html)。2026-12-10 选定：第 8 项「乙」，其余「甲」；第 4 项的开关改放在 Space 设置 › 成员（R19）。规则写在界面规范第 23 节。
+2026-12-10 在设计稿上选定（设计稿已删除）：第 8 项「乙」，其余「甲」；第 4 项的开关改放在 Space 设置 › 成员（R19）。规则写在界面规范第 23 节。
 
 | # | 地方 | 要定什么 |
 | --- | --- | --- |
@@ -400,7 +400,7 @@ demo：[server-agent-space-demo.html](server-agent-space-demo.html)。2026-12-10
 | `packages/hand/tool-remote-hand` | 按会话回答「给不给这个会话」（第 12 节） |
 | `packages/host/agent-host` | `spaceMember` 会话、`spaceContext`、反向通道、`files.place`、`host.describe` 的能力列表 |
 | 新：`space-member-remote` | 服务器上的 Space 工具（第 8 节），进种子清单 |
-| `apps/desktop` 主进程 | 服务器增删改名时同步名册；处理电脑调用；把服务器调用能力作为 Host 端口给远程运行器；审批托盘读远程审批 |
+| `apps/desktop` 主进程（服务边界之后这些搬到了本机服务） | 服务器增删改名时同步名册；处理电脑调用；把服务器调用能力作为 Host 端口给远程运行器；审批托盘读远程审批 |
 | `apps/desktop` 界面 | 界面规范第 23 节；新建会话页 Agent 选择器列服务器 Agent；「运行位置」菜单去掉「远端机器」 |
 
 ### 16.1 写计划前核实过的（2026-12-10）

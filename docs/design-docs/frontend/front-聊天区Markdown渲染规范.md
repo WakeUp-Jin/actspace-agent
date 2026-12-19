@@ -162,7 +162,7 @@ MarkdownProse（content, onOpenWorkspaceFile）
 ## 7. 安全
 
 - 原始 HTML 只按白名单渲染且渲染前一定先清理；链接协议只放行 `http`、`https`、`mailto`；远程图片不加载；KaTeX `trust: false`。
-- 本地路径和图片：前端用 `isSafeWorkspaceRelativePath` 检查，主进程经 `workspace-access.ts` 再检查一次 `escapes_root`。
+- 本地路径和图片：前端用 `isSafeWorkspaceRelativePath` 检查，服务里的 workspace 插件（`packages/workspace/workspace/src/workspace-fs-service.ts`）再检查一次 `escapes_root`。
 
 ## 8. 与批注的兼容
 

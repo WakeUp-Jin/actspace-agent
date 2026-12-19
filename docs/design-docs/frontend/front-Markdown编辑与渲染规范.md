@@ -124,7 +124,7 @@ DocsReader（React，面板外壳）
 | 工作区内的绝对路径 | 去掉工作区根前缀变成相对路径 |
 | 工作区外绝对路径、`~` 开头、越出工作区的 `..` | 不识别，按普通文字或链接显示，不可点 |
 
-解析后用 `isSafeWorkspaceRelativePath` 检查；主进程再做一次 `escapes_root`，前端检查只是为了不显示成可点。
+解析后用 `isSafeWorkspaceRelativePath` 检查；读文件时服务里的 workspace 插件（`packages/workspace/workspace/src/workspace-fs-service.ts`）再做一次 `escapes_root` 检查，前端检查只是为了不显示成可点。
 
 ### 7.3 打开（单击直接打开）
 
@@ -149,7 +149,7 @@ DocsReader（React，面板外壳）
 ## 9. 安全
 
 - 原始 HTML 一律按原文显示，不插入 DOM，不执行；widget 只用 `textContent` 或清理后的内容写 DOM（Mermaid SVG 走 `sanitizeMermaidSvg`；KaTeX `trust: false` 并限制 `maxSize`、`maxExpand`）。
-- 外链只放行 `http`、`https`、`mailto`，统一经 `openExternalSafely`，不新开窗口、不让主窗口导航出去；本地路径与图片前端检查 + 主进程 `workspace-access.ts` 解析并检查 `escapes_root`，越界的不显示成可点也不加载；远程图片不加载、不发网络请求。
+- 外链只放行 `http`、`https`、`mailto`，统一经 `openExternalSafely`，不新开窗口、不让主窗口导航出去；本地路径与图片前端检查 + 服务里的 workspace 插件解析并检查 `escapes_root`，越界的不显示成可点也不加载；远程图片不加载、不发网络请求。
 - 渲染器目前没有 CSP；以后加 CSP 时要允许 CM6 注入 `<style>`（`style-src` 需 nonce 或 `'unsafe-inline'`）以及 KaTeX 字体。
 
 ## 10. 性能与体积

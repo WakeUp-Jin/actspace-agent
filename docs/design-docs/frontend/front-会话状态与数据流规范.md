@@ -61,11 +61,11 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 流式输出时每个 delta 都会来事件，每秒可达上百个。渲染成本 = 渲染次数 × 渲染范围 × 每次解析量，三项都要压住：
 
 - **流式文字不进日志**：新会话不写 `assistant/chunk`，正文 / 思考增量只走实时通道（[流式输出只走实时通道](../agent-plugin-runtime/agent-spec-live-assistant-stream.md)）。日志里只有每次调用一条 `assistant/message`，流式期间没有逐 token 的 journal-update。
-- **主进程先合并**：正文 / 思考增量只走 `agentStream` 一条通道，`FixedRendererStreamAdapter` 在桌面端以 `RENDERER_STREAM_INTERVAL_MS`（33ms，`main/runtime-v2/runtime-registry.ts`）合并同一条消息的连续增量。`sessionLiveEvent` 不转发 `assistant-delta` / `reasoning-delta`，只转发 `run-state` 与 journal 事件，逐条直接发送。任何 journal 事件（工具、`assistant/message`、run 边界、审批）发送前先冲掉积压的增量帧，定稿消息不会越过它之前的片段。
-- **实时底稿**：主进程的 `LiveOutputBuffer`（`@actspace/shared/runtime-v2` 的 `live-output.ts`）保存每个会话当前运行里还没定稿的正文与思考，按 `messageId` 分组，带请求的 `requestId`。
+- **主进程先合并**：正文 / 思考增量只走 `agentStream` 一条通道，主进程给每个订阅中的会话建一个 `FixedRendererStreamAdapter`（实现在 `@actspace/client/live`，Web 端共用），以 33ms（`apps/desktop/src/main/remote-hosts/observations.ts`）合并同一条消息的连续增量。`sessionLiveEvent` 不转发 `assistant-delta` / `reasoning-delta`，只转发 `run-state` 与 journal 事件，逐条直接发送。任何 journal 事件（工具、`assistant/message`、run 边界、审批）发送前先冲掉积压的增量帧，定稿消息不会越过它之前的片段。
+- **实时底稿**：服务里的 `LiveOutputBuffer`（`@actspace/shared/runtime-v2` 的 `live-output.ts`，由 `packages/host/agent-host/src/live-output.ts` 使用）保存每个会话当前运行里还没定稿的正文与思考，按 `messageId` 分组，带请求的 `requestId`。
   - 每接受一个增量，全局 `revision` 加一；合并后的增量帧带上它包含的最后一个 `liveRevision`。
   - `assistant/message` 写入日志后删掉这条消息，运行结束时整份删除。
-  - `sessions.liveOutput({ sessionId })` 先冲掉积压帧再读底稿，所以之前发出的帧都不超过底稿的 `revision`，之后的帧都更大。远程会话返回 `null`，由远程适配器在 `agent_run_started(recoveredReset)` 之后自己推底稿。
+  - `sessions.liveOutput({ sessionId })` 由主进程读：按 `sessions.observe` 快照里的 `output.revision` 分页读 `sessions.output`，拼成底稿；界面丢掉 `revision` 不大于底稿的帧。本机和远程会话走同一条路径。主进程重新订阅一个正在运行的会话时，会自己先发 `agent_run_started(recoveredReset)` 再发 `live_output_baseline`。
 - **按帧合并通知**：`R/session/frame-batch.ts` 的 `scheduleFrame` 是渲染进程共用的帧调度器。`LiveRunStore`（`createLiveRunStore(limit, { scheduleNotify })`）对 `assistant_text_delta`、`assistant_thinking_delta`、`tool_call_streaming` 只登记、下一帧统一通知；Session bridge 收到的 journal 事件都是结构性的，直接应用。
 - **结构性事件立即生效**：run 开始 / 结束、工具结果、`assistant/message` 等不排队，顺序不变。新增高频事件类型时才往 LiveRunStore 的延迟集合里加，结构性事件不能加。
 - **Chat 投影不读 chunk**：Chat 投影忽略 `assistant/chunk`（旧会话里有，新会话没有），崩溃留下的孤儿 chunk 不显示为进行中。正文由 LiveRunStore 按帧显示，历史块保持引用不变。
