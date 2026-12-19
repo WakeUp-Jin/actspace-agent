@@ -83,6 +83,7 @@
     "gen:contract-matrix": "node scripts/contract-matrix/generate.mjs",
     "check:frontend-theme": "node scripts/check-frontend-theme-colors.mjs",
     "check:frontend-tokens": "node scripts/check-frontend-design-tokens.mjs",
+    "check:bundle-size": "node scripts/check-frontend-bundle-size.mjs",
     "check:hot-path-reads": "node scripts/check-hot-path-reads.mjs",
     "check:scale-tests": "node scripts/check-scale-test-coverage.mjs",
     "check:path-containment": "node scripts/check-path-containment.mjs",
