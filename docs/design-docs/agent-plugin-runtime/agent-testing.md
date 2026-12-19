@@ -126,7 +126,7 @@ src/test/golden/
 
 ## 测试要真的在跑
 
-测试文件在仓库里，不等于它在跑。`pnpm check:test-suite`（接在 `pnpm test:scripts` 里，CI 每次都跑）拦下面六种「写了但没跑」，例外登记在 `scripts/test-suite-manifest.json`，每条写明原因：
+测试文件在仓库里，不等于它在跑。`pnpm check:test-suite`（接在 `pnpm test:scripts` 里，CI 每次都跑）拦下面六种「写了但没跑」和一种「跑了两遍」，例外登记在 `scripts/test-suite-manifest.json`，每条写明原因：
 
 | 规则 | 没过时怎么办 |
 |---|---|
@@ -136,6 +136,7 @@ src/test/golden/
 | 由环境变量决定跑不跑的用例要登记（`envGates`）：CI 里设了这个变量的写 `enabledIn`，只能手动跑的写 `manual`（完整命令） | 能进 CI 就在 workflow 里设上；不能就登记手动命令 |
 | 只在 Windows 或 macOS 上跑的用例，CI 要有一步在那个平台上跑它；没有的登记（`platformUncovered`） | 把包加进 `ci.yml` 里 `build` 任务对应平台的测试步骤 |
 | 有 `test` 脚本却没有测试文件的包要登记（`noTests`） | 补测试；确实没有可测的逻辑就登记 |
+| 测试文件不导入别的测试文件：入口会单独跑被导入的那个，导入后它的用例每次都跑两遍 | 删掉这个 `import`；要共用的代码放进不叫 `*.test.*` 的文件 |
 
 清单只该变短。往里加一条之前先想能不能让它真的跑起来；加了就在 PR 说明里写明。登记在案但还没解决的缺口同时记在[技术债](../../exec-plans/tech-debt-tracker.md)的「测试套件遗留」。
 
