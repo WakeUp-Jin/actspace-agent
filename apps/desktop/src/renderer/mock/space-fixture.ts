@@ -26,7 +26,7 @@ import { lastRunId, seedSession } from "./scenarios/seed";
 import { mockSpaceStoreOf, remoteStatus, type MockSpace, type MockSpaceStore } from "./space-store";
 
 /**
- * `?mock=space` 的数据：终版 demo（docs/design-docs/多智能体协作/space-v1-demo-final.html）的三个 Space ——
+ * `?mock=space` 的数据：三个 Space ——
  * 「结算页改版」（进行中，每一种成员状态、看板、消息流水、外部事件、订阅和三种待你决定的东西都有）、
  * 「官网活动页」（空）、「旧版结算页」（已归档，成员停住）。
  * 时间都相对真实的「现在」，所以 `awaitingDecision`、消息时间线看起来是刚发生的。

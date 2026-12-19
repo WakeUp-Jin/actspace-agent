@@ -174,7 +174,7 @@
 
 ## 9. Agent 服务器
 
-`PageShell title="Agent 服务器"`，「服务器」一组（服务器列表加一行「添加服务器」）和「添加服务器」一组。代码在 `components/settings/HostConnectionsSettings.tsx`（入口）和 `settings/hosts/`（`HostServerRow`、`AddServerPanel`、`HostModelEditor`、`HostModelSourcePicker`、`HostModelSteps`、纯函数 `host-copy.ts`）。设计稿：[agent-server-page-demo.html](agent-server-page-demo.html)（添加服务器、行上的连接方式标签、移除确认，2026-12-09 定）；工具清单和角色标签沿用 [core-agent-connect-demo.html](core-agent-connect-demo.html) 第 2 部分。服务器的两种身份（「手」和完整 Agent）见 [Core Agent 种子与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md)。
+`PageShell title="Agent 服务器"`，「服务器」一组（服务器列表加一行「添加服务器」）和「添加服务器」一组。代码在 `components/settings/HostConnectionsSettings.tsx`（入口）和 `settings/hosts/`（`HostServerRow`、`AddServerPanel`、`HostModelEditor`、`HostModelSourcePicker`、`HostModelSteps`、纯函数 `host-copy.ts`）。添加服务器、行上的连接方式标签、移除确认 2026-12-09 定，工具清单和角色标签 2026-12-01 定；浏览器里用 `?mock=hands` 打开。服务器的两种身份（「手」和完整 Agent）见 [Core Agent 种子与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md)。
 
 - **一条列表**：每台服务器一行，不分「手」和「Agent」两组。行首状态点（沿用运行位置菜单的 `RunTargetDot`），名字后面一个角色标签（手：蓝，带手形图标；Agent：绿；角色还没读到时不显示）。副行：地址（等宽，直连写 `主机:端口`，SSH 写 `别名:端口`）、连接方式标签（「直连」或「SSH」）、状态文字、 手显示可展开的「N 个工具」、Agent 显示「deepseek-chat」或「deepseek-chat 等 N 个模型」。状态是点加文字两者并用，这是设计稿的做法，和[文案规范 §4](front-文案与状态表达规范.md#4-状态表达)「文字或图标其一」冲突的一处例外，因为状态点在这里同时是运行位置菜单里同一个点的另一处出现；离线写「离线」，不写「正在重试」（重试没有被确认）。
 - **开关**只在已连接时出现：手是「给本机会话使用」（默认开），Agent 是「同时当作手」（默认关），都经 `hosts.setHandEnabled`，写入后由 `events.hostHandsChanged` 刷新。非已连接的行没有开关，有「重新连接」（连接中禁用）；所有行有「移除」：点了在这一行下面出红色确认条「移除 〈服务器名〉」，按钮「取消」「移除」，确认后才移除（移除后要重新拿连接码配对）。出错原因在行下方，沿用 `connectionError` 的可读写法。找不到本机 OpenSSH 客户端时单独提示检查安装，和服务器不可达、指纹未验证、登录失败区分。
@@ -200,7 +200,7 @@
 
     「重试」重发同一个请求；「返回修改」回到编辑区，草稿还在；「重新连接」走 `hosts.reconnect`，连上即完成。
 - **工具清单**默认收起，点「N 个工具」在行内展开成两列（窄宽一列），显示服务器上的原工具名（等宽）。名字超长或不合法的工具标「不可用」，`title` 写原因。清单下面不写脚注（[文案规范 §2](front-文案与状态表达规范.md) 第 8、9 条）。读取中写「正在读取工具」，读取失败写「工具清单读取失败」。断线时隐藏清单，重连后仍为「手」且工具就绪时恢复原展开状态。
-- **添加服务器**：没有服务器时页面直接显示「添加服务器」这一组；有服务器时点列表最后一行「添加服务器」，在列表下面展开同一组，组标题右侧「收起」。组里是带编号的两步，样子见 [agent-server-page-demo.html](agent-server-page-demo.html)。不再有「手动填写地址」「通过 SSH 隧道」两张手填表单。
+- **添加服务器**：没有服务器时页面直接显示「添加服务器」这一组；有服务器时点列表最后一行「添加服务器」，在列表下面展开同一组，组标题右侧「收起」。组里是带编号的两步：①在本机仓库目录运行部署命令，②粘贴连接码。不再有「手动填写地址」「通过 SSH 隧道」两张手填表单。
   - **① 在本机仓库目录运行**：「服务器」下拉列出本机 SSH 配置里的主机（`hosts.sshHosts`），选项写「别名 — 主机地址」，默认第一台；别名里带 `.` 的不列（部署命令不接受）。下面是深色命令块 `pnpm deploy:dev:agent <别名>`：亮色主题下也是深色，等宽，行首的 `$` 不进复制内容，别名跟着下拉变；右侧「复制」，点后变「已复制」约 2 秒。本机没有 SSH 主机时下拉换成输入框「SSH 主机」。这一步不显示命令的终端输出。这是开发阶段的命令；安装包发布后换成在服务器上运行的一行安装命令，步骤标题同时改成「在服务器上运行」。
   - **② 粘贴连接码**：一个等宽输入框（占位 `actspace://…`）和「连接」。粘贴整行（前后空白、夹在终端输出里都行）。直连码 `actspace://主机:端口/码` 和 SSH 码 `actspace+ssh://别名:端口/码` 都接受（形式见[设计第 3 节](../agent-plugin-runtime/agent-seed-deploy-and-remote-model.md#3-部署命令打印的内容)）。解析成功后下面写「地址 主机:端口」（SSH 码写「SSH 主机 别名:端口」）；格式不对写「连接码无效，请粘贴服务器上打印的以 actspace:// 或 actspace+ssh:// 开头的整行。」，「连接」禁用。
   - **连接方式**：解析成功后一直显示分段「直连」「走 SSH」。「直连」旁标签写「需开 〈端口〉 端口」（端口取自码）；「走 SSH」旁标签没选中时写「无需开端口」，选中后写「经 〈别名〉」，并在下面出「SSH 主机」下拉（同一份 `hosts.sshHosts`）。粘的是直连码默认「直连」，可以手动切到「走 SSH」，主机预选主机地址和码里地址相同的那台，没有相同的就选第一台。粘的是 SSH 码默认「走 SSH」，主机是码里的别名，「直连」置灰（SSH 码里没有服务器地址）。「连接」走 `hosts.addByCode`：选了「走 SSH」就带上 `sshAlias`，名称取别名。

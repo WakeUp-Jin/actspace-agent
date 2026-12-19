@@ -13,20 +13,15 @@
 | [Space V1-04 消息](agent-space-V1-04-消息.md) | 用现有信箱送消息、保证每条都叫醒、做完一轮的自动通知、消息流水 | 后端和界面已实现 |
 | [Space V1-05 共享看板](agent-space-V1-05-共享看板.md) | 任务和通知、谁能写、派活、通知怎么带给干活的 Agent、怎么存 | 后端和界面已实现 |
 | [Space V1-06 订阅](agent-space-V1-06-订阅.md) | 订阅模块、来源接口、五种来源的接法（飞书、定时、GitHub 的 PR、邮件、通用 webhook）、回复、密钥 | 后端和界面已实现 |
-| [Space V1-07 渠道](agent-space-V1-07-渠道.md) | 飞书、邮件、GitHub 挪到全局设置「渠道」：接入一次，选默认 Space，按群 / 按仓库指定；托管订阅、分流、接入页。改写 V1-06 第 4、9 节和界面规范第 11、16 节的部分做法 | 已实现（12-05）；视觉见 [channels-settings-demo.html](channels-settings-demo.html) |
+| [Space V1-07 渠道](agent-space-V1-07-渠道.md) | 飞书、邮件、GitHub 挪到全局设置「渠道」：接入一次，选默认 Space，按群 / 按仓库指定；托管订阅、分流、接入页。改写 V1-06 第 4、9 节和界面规范第 11、16 节的部分做法 | 已实现（12-05） |
 | [外部引擎 Agent：Claude Code 与 Codex](agent-space-外部引擎Agent.md) | 把本机的 Claude Code、Codex 做成名册里两个固定的 Agent：接在「跑一轮」上、驱动怎么和两个 CLI 说话、过程怎么精简地写进工作记录、`actspace` 命令和本机入口、权限和审批、普通会话里的两个插件工具怎么换到同一套驱动 | 已实现（2026-12-07），等 Electron 实机验收；界面六项选定「甲」，规则在界面规范第 22 节；Windows 没验 |
-| [external-engine-agent-demo.html](external-engine-agent-demo.html) | 外部引擎 Agent 界面的 demo：名册、不可用与设置、Space 里、单独聊、工作记录、插件页，每项甲、乙两种 | 六项都选「甲」，视觉以「甲」为准；已实现，demo 暂留着 |
 | [服务器上的 Agent 进 Space](agent-space-服务器Agent.md) | 连上的服务器进名册；配了模型的当 Worker Agent，每个 Space 里可以关成手只给协调 Agent 用；跨服务调用、审批和文件交付 | 已接入独立服务。界面规则在界面规范第 23 节，当前机制见[服务边界 V2](../架构优化/服务边界-V2-04-Space成员和审批.md) |
-| [server-agent-space-demo.html](server-agent-space-demo.html) | 服务器 Agent 进 Space 的界面 demo：八处，每处甲、乙两种 | 第 8 项选「乙」，其余选「甲」（12-10）；视觉以选定的为准 |
-| [Space V1 接口与界面清单](front-space-V1-接口与界面清单.md) | 给界面的接口和实时事件、成员状态、界面清单、旧设计 D1–D31 哪些还成立、要出 demo 才能定的事。不含视觉 | 已实现（Electron 实机验收见 history）；界面规则见界面规范 |
-| [Space V1 界面规范](front-space-V1-界面规范.md) | 每个界面在哪、显示什么、能做什么、各种状态、文案、动画；成员状态；对 demo 的纠正；后端给界面的字段。视觉细节以终版 demo 为准 | 设计已确认（2026-12-04），已实现；第 22 节是外部引擎 Agent 的界面（12-07），第 23 节是服务器 Agent（12-10） |
+| [Space V1 接口与界面清单](front-space-V1-接口与界面清单.md) | 给界面的接口和实时事件、成员状态、界面清单、旧设计 D1–D31 哪些还成立、看设计稿时定的事。不含视觉 | 已实现（Electron 实机验收见 history）；界面规则见界面规范 |
+| [Space V1 界面规范](front-space-V1-界面规范.md) | 每个界面在哪、显示什么、能做什么、各种状态、文案、动画；成员状态；和设计稿不一样的决定；后端给界面的字段。视觉细节以已实现的界面为准 | 设计已确认（2026-12-04），已实现；第 22 节是外部引擎 Agent 的界面（12-07），第 23 节是服务器 Agent（12-10） |
 | [Space 消息流收敛](front-space-消息流收敛.md) | 中栏消息流去重：派活和信合成一行、别人发来的话用输入行、成员标签开头一张「任务」卡、提醒和处理过的卡不画、看板任务展开去灰底；不用气泡 | 已实现（2026-12-05） |
-| [space-stream-demo.html](space-stream-demo.html) | 消息流收敛的 demo：「现在」和「最终版」对比，左边整体、右边分点 | 视觉以「最终版」为准 |
 | [Space 成员权限与审批托盘](front-space-成员权限与审批托盘.md) | 协调页和 Space 设置统一改权限，成员页只改当前会话。审批托盘的「完全权限」只放开发来审批的成员 | 已实现（2026-12-05），输入区菜单更新于 2026-12-13 |
 | [Space 统计](front-space-统计.md) | 右栏「统计」标签：放什么、每个数的口径、后端要补的四处 | 已实现（2026-12-06） |
 | [Space 库](front-space-库.md) | 库 = 整个 Space 交付过的文件清单：只收 `present`，一行一个文件，交付记录文件 | 已实现（2026-12-06） |
-| [space-approval-tray-demo.html](space-approval-tray-demo.html) | 审批托盘 demo：「现在」、甲（选定）、乙（对照） | 视觉以「甲」为准 |
-| [space-v1-demo-final.html](space-v1-demo-final.html) | Space V1 终版可交互 demo，数据全部 mock；直接用浏览器打开 | 视觉以它为准，规则以界面规范为准 |
 | [后续需要留意的事情](agent-space-后续需要留意的事情.md) | 第一版为了先跑起来而接受的后果，和讨论时发现、现在不处理但要盯着的问题（L1–L24） | 随概念讨论一起记 |
 | [Space 工作台设计](front-space-工作台设计.md) | 术语、决策（D1–D31）、布局、交互、状态与动效 | 术语、早期决策（D1–D31）的去留和布局骨架；已按 V1 更新，规则以界面规范为准 |
 | [assets/demo/](assets/demo/) | 头像素材：6 色 Space 头像、5 色小球，256px；桌面端 `apps/desktop/src/renderer/assets/space/` 由它缩放而来 | — |

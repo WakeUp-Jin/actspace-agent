@@ -64,4 +64,4 @@
 
 ## 资产与 demo
 
-- 规范和 token 为准；demo 只用于选方向，选定后结论写进区域规范、demo 删除。现在还留着的 demo 都已选定方向并实现，各自等一次用户验收后删除：`core-agent-connect-demo.html`（连接服务器与「手」，只留选中的方向，[设置页规范 §9](front-设置页规范.md#9-agent-服务器)的工具清单和角色标签还引用它，见 [种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md)）。`agent-server-page-demo.html`（「Agent 服务器」添加流程，选定甲，结论已写进设置页规范 §9）。手机端三份：`mobile-client-demo.html`（风格样张，选定甲）、`mobile-approval-demo.html`（审批卡，选定甲-3）、`mobile-multi-server-demo.html`（多服务器），结论已写进 Web / PWA 规范，iPhone 真机验收后删除。`harness-v3-context-demo.html`（上下文自进化的审批卡、自进化页和上下文面板），用户看过 `docs/todo.md` 里第三版那几项后删除。等 Electron 复验视觉后就删的有四份：`context-panel-polish-demo.html`（上下文面板）、`stats-redesign-demo.html`（统计页）、`subagent-compact-demo.html`（子智能体卡片）、`thinking-compact-demo.html`（简化思考过程，选定 D）。
+- 规范和 token 为准；demo 只用于选方向，选定后结论写进区域规范、demo 删除。这个目录现在没有留着的 demo（2026-12-19 全部删除）：已实现的界面就是视觉基准，浏览器里用 [FRONTEND_VERIFICATION](../../FRONTEND_VERIFICATION.md) 的 `?mock=` 场景打开。要看某份旧 demo，从 git 历史里取，例如 `git show d7be2aaf:docs/design-docs/frontend/stats-redesign-demo.html`。

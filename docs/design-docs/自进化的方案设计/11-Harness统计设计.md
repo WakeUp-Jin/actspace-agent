@@ -187,7 +187,7 @@ v18 起统计文件不再写 `health` 行，旧文件里的 health 行读取时�
 
 ## 7. 页面
 
-2026-11-07 起页面按 [统计页规范](../frontend/front-统计页规范.md) §1、§3 重做（视觉见 `docs/design-docs/frontend/stats-redesign-demo.html`）：不再分 7 个 tab，改为工具条 + 值得关注 + 5 张带「比上一版本」的指标卡 + 卡片网格（占用 vs 使用、每次请求里放了什么、上下文来源、压缩、渐进式披露、插件运行时、版本对比）+ 底部明细 tab。去掉工作区筛选；Token 与费用仍只在「使用统计」。
+2026-11-07 起页面按 [统计页规范](../frontend/front-统计页规范.md) §1、§3 重做：不再分 7 个 tab，改为工具条 + 值得关注 + 5 张带「比上一版本」的指标卡 + 卡片网格（占用 vs 使用、每次请求里放了什么、上下文来源、压缩、渐进式披露、插件运行时、版本对比）+ 底部明细 tab。去掉工作区筛选；Token 与费用仍只在「使用统计」。
 
 查询 kind 对应改为 `options / overview / usage-vs / context / disclosure / plugins / versions`（`packages/util/shared/src/harness-stats.ts`），页面按卡片并行请求，结果按「kind + 筛选 + 数据版本」缓存；§5 的增量同步与数据版本机制不变。
 

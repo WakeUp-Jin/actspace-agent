@@ -106,7 +106,6 @@ V1：
 - [ ] **设置页。** 插件包行写出改了几个文本条目、带了几个 Skill；Skill 来源里有「包」。
 - [ ] **覆盖过期。** 给 `~/.actspace/AGENTS.md` 写一个覆盖，生效后改这个文件，下一轮覆盖停用、原文生效，自进化页显示提醒。
 - [ ] **命令行没覆盖的两处。** 新会话的标题请求用覆盖后的 `prompt/session-title`；工具输出超长时截断提示用覆盖后的文本。
-- [ ] **验收后的收尾。** 删演示稿 `design-docs/frontend/harness-v3-context-demo.html`，并去掉 `design-docs/frontend/README.md`「资产与 demo」里提到它的那一句。
 
 ## 种子 Agent 与「手」
 
@@ -138,4 +137,4 @@ iPhone Safari 打开 `http://43.142.183.224:4318/`：
 - [ ] **横竖屏和键盘。** 横竖屏各看一眼，没有横向滚动；键盘弹出时输入框不被遮挡。
 - [ ] **深色模式**（可选）。设置 → 外观 → 深色，走一遍列表、会话、审批面板。
 - [ ] **用完停服务。** `ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'`，并删掉 `~/.actspace/env` 里的 key 行：这是公网明文 ws。
-- [ ] **验收后的收尾。** 删掉三份 demo `design-docs/frontend/mobile-{client,approval,multi-server}-demo.html` 和规范、`design-docs/frontend/README.md` 里对它们的引用；规范状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。
+- [ ] **验收后的收尾。** [Web / PWA 规范](design-docs/frontend/front-web-pwa客户端规范.md)的状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。

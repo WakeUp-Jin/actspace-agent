@@ -24,8 +24,7 @@ import type {
 } from "@actspace/shared";
 
 /**
- * 浏览器 mock 下「Harness 统计」页的数据，取自已确认的 demo 第 4 版
- * （docs/design-docs/frontend/stats-redesign-demo.html：30 天、主会话、版本 @12、3,842 次请求）。
+ * 浏览器 mock 下「Harness 统计」页的数据（30 天、主会话、版本 @12、3,842 次请求）。
  * 时间范围和会话类型按比例缩放计数；版本筛选决定指标卡看哪个版本；其余筛选不影响数据。
  * `?mock=harness-stats` 直接打开到这个页面（见 components/harness-stats/dev-start.ts）。
  */

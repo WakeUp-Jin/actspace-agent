@@ -2,11 +2,13 @@
 
 这份文档管 Space 第一版的界面：每个界面在哪、显示什么、能做什么、各种状态、文案、动画。执行者照着做。
 
-视觉细节（颜色、间距、字号、布局）以终版 demo [space-v1-demo-final.html](space-v1-demo-final.html) 为准，这里不重复；只写 demo 看不出来的规则，和 demo 里需要纠正的地方。demo 和本文不一致时，听本文。demo 顶部的演示栏（播放、重置、主题切换）不进产品。
+视觉细节（颜色、间距、字号、布局）以已实现的界面为准，这里不重复：代码在 `apps/desktop/src/renderer/components/space/`，浏览器里用 `?mock=space` 能打开全部界面（见 [FRONTEND_VERIFICATION](../../FRONTEND_VERIFICATION.md)）。本文只写从界面上看不出来的规则。
+
+设计时用的 HTML demo 在实现完成后已经删除（2026-12-19）。下文提到「demo」的地方说的都是那份设计稿：第 20 节「对 demo 的纠正」记的是当时和设计稿不一样的决定，决定本身仍然有效。
 
 接口和事件见 [接口与界面清单](front-space-V1-接口与界面清单.md)，后端怎么运转见 [V1 总览](agent-space-V1-01-总览.md)，这里不复述。
 
-> 状态：设计已确认（2026-12-04），实现见执行计划。
+> 状态：设计已确认（2026-12-04），已实现。
 
 约定：
 
@@ -326,7 +328,7 @@
 
 ## 16. 全局设置页「渠道」
 
-规则见 [V1-07 渠道](agent-space-V1-07-渠道.md) 第 7.1、7.2 节，视觉见 [channels-settings-demo.html](channels-settings-demo.html)。
+规则见 [V1-07 渠道](agent-space-V1-07-渠道.md) 第 7.1、7.2 节。代码在 `apps/desktop/src/renderer/components/settings/channels/`。
 
 密钥不进界面层：界面只提交，读回来只有「已设置」。
 
@@ -504,7 +506,7 @@ demo 的 CSS 里写了没用到的动画（箭头绘制、胶囊抖动、`.growi
 
 ## 22. 外部引擎 Agent（Claude Code、Codex）
 
-名册里两个固定的 Agent，规则见 [外部引擎 Agent](agent-space-外部引擎Agent.md)。视觉以 [demo](external-engine-agent-demo.html) 的「甲」为准，六项都选了「甲」（2026-12-07）。官方标志是 Lobe Icons 的 `claudecode-color`、`codex-color`（MIT，来源写在 `apps/desktop/src/renderer/assets/source-marks/README.md`），按固定 id 画，所有用到头像的地方都一样。
+名册里两个固定的 Agent，规则见 [外部引擎 Agent](agent-space-外部引擎Agent.md)。界面方向 2026-12-07 选定（设计稿里六项都选了「甲」），下表就是选定的规则，视觉以已实现的界面为准。官方标志是 Lobe Icons 的 `claudecode-color`、`codex-color`（MIT，来源写在 `apps/desktop/src/renderer/assets/source-marks/README.md`），按固定 id 画，所有用到头像的地方都一样。
 
 | 项 | 规则 |
 | --- | --- |
@@ -520,7 +522,7 @@ demo 的 CSS 里写了没用到的动画（箭头绘制、胶囊抖动、`.growi
 
 ## 23. 服务器 Agent
 
-连上的服务器在名册里、在 Space 里的样子，规则见 [服务器上的 Agent 进 Space](agent-space-服务器Agent.md)。除头像和服务器说明行外，视觉以 [demo](server-agent-space-demo.html) 为准，第 8 项选「乙」，其余选「甲」（2026-12-10）。所有服务器 Agent 共用[蓝底深蓝猫咪](assets/demo/server-agent-cat.svg)固定头像，按 `origin: "server"` 画，不参加头像补号。
+连上的服务器在名册里、在 Space 里的样子，规则见 [服务器上的 Agent 进 Space](agent-space-服务器Agent.md)。界面方向 2026-12-10 选定（设计稿的八处里第 8 项选「乙」，其余选「甲」），下表就是选定的规则，视觉以已实现的界面为准（`?mock=space` 的 Space「远程成员」）。所有服务器 Agent 共用[蓝底深蓝猫咪](assets/demo/server-agent-cat.svg)固定头像，按 `origin: "server"` 画，不参加头像补号。
 
 | 项 | 规则 |
 | --- | --- |
