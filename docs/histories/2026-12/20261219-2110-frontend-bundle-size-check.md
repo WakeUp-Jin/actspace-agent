@@ -51,11 +51,12 @@
   - 两次都已还原并重新构建，入口文件名和大小回到原来的值。
 - **静态 import 的解析**：两份构建产物里共 210 个 JS 分块，逐个和 `es-module-lexer` 的结果比对，全部一致（113 个分块有静态 import，共 407 条）。把 Web 的 `index.html` 里的预加载清单删掉再量，大小不变。
 - **工程检查**：单测 14 条；`pnpm test:scripts`（462 通过、7 跳过）、`pnpm lint`、`pnpm check:docs`、`npm run ci`。
+- **CI**：PR 的第一轮里，这一步在 Linux 的 `build` job 上跑了并通过，量出来的文件名和大小与本机相同（桌面 `index-CCtz10r0.js` 1725.92 kB，Web 四个文件共 591.54 kB）；macOS、Windows 的 job 没有这一步。
+- **CodeQL 报的一条告警**（第一轮 CI 的「CodeQL」检查因此失败）：「Potential file system race condition」，指向读分块内容的那一行。同一个文件在前两行先用 `existsSync`、`statSync` 查过，规则认为查完到读之间文件可能变。改成直接读一次，用读到的字节数当大小，文件不存在按 `ENOENT` 处理；`index.html` 和上限文件是同样的先查后读，一起改了。改完量出来的数字不变，单测 14 条照常通过。
 
 ### Unverified & Leftovers（未验证与遗留）
 
 - **未验证**：
-  - 这一步在 CI 上的结果要看推送之后的运行。
   - main 上的那条构建路径（打包脚本加 `pnpm build:cli-web`）只在合并之后才会跑到。依据是打包脚本的第一步就是 `pnpm --filter @actspace/desktop build`，和 PR 上的构建是同一条命令。
   - macOS、Windows 上不跑这一步。哪天某一端的前端构建有了平台分支，要重新核对三端产物是否还相同。
 - **遗留**（登记在 `docs/exec-plans/tech-debt-tracker.md`）：懒加载分块、CSS、上限以内的慢慢变大不在检查里。
