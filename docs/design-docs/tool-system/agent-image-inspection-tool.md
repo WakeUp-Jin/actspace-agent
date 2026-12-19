@@ -13,7 +13,7 @@
 
 ## 配置与 Host 接线
 
-Desktop 使用 `ModelRuntimeService.resolveImageInspectionModel()` 解析用户配置的视觉模型；`tool-host-services.ts` 将模型、`default` route 和 `IMAGE_INSPECTION_CREDENTIAL_REF` 交给 `createLlmImageInspector()`。凭据由 Host resolver 解析，工具参数不能改选 Provider 或传入 Key。插件必须取得 `llm.auxiliary-requests`，并与 LLM Service 一起传入 Host `createPorts`；Desktop、CLI 和远端 Host 使用相同记录器契约，缺失记录器时拒绝装载，不能静默执行不可追踪的请求。
+`tool-host-services.ts` 把视觉模型和 `default` route 交给 `createLlmImageInspector()`。凭据由服务的 LLM 路由解析，工具参数不能改选 Provider 或传入 Key。插件必须取得 `llm.auxiliary-requests`，并与 LLM Service 一起传入 Host `createPorts`；Desktop、CLI 和远端 Host 使用相同记录器契约，缺失记录器时拒绝装载，不能静默执行不可追踪的请求。
 
 Desktop 的 Harness 和工具端口可跨设置修改存活，因此必须在每次 `inspect_image` 调用时解析当前视觉模型，不得在 `createPorts` 中缓存解析结果。首次配置、替换及移除最后一个可用配置应在下一次调用生效，无需重启；没有可用模型时返回未配置错误，不读取图片或发送请求。用途“跟随”仍遵循现有可用模型回退。已经 prepare 的请求保持其请求身份，设置修改不重路由进行中的请求。
 

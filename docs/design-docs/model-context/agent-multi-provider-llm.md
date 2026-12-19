@@ -519,11 +519,11 @@ settings.json
 
 敏感值：
 
-- Desktop Key 集中写入 main-only `<主目录>/secrets.json` v2 明文文件，创建、原子替换和启动读取时都收紧为 `0600`。
-- renderer 的 `AppSettings` 只收到 `hasApiKey`、连接状态和非敏感配置。
-- 明文 key 只在 main Host / v2 Runtime 创建 runtime config、连接测试和目录请求时短暂使用。
+- Key 由服务里的设置插件集中写入 `<主目录>/secrets.json` 第 2 版明文文件，按 `0600` 新建和原子替换；文件所有者或权限不对时拒绝读写。
+- 客户端只收到 `hasApiKey`、连接状态和非敏感配置，不能回读已存的 Key。
+- 明文 Key 只在服务进程里创建请求级凭据、做连接测试和目录请求时短暂使用。
 
-Electron 的真实 turn、上下文压缩、Explore 和回复可视化等直接 LLM 消费路径统一通过 `ModelRuntimeService` 装配显式 `ProviderRuntimeConfig`；不把 Desktop 设置页保存的 LLM Key 回写 `process.env`。环境变量入口继续只保留给 CLI、CI、测试和兼容场景，但新增供应商不应继续扩张散落的手写 Map。
+会话请求、上下文压缩、子智能体和图片检查等 LLM 消费路径都走服务里的 LLM 路由，凭据由请求级解析器提供，不回写 `process.env`。服务不从环境变量读模型 Key；只有一次性的 `actspace-agent run --model` 在指定模型没有配置时，用环境变量建一个只在本次运行里生效的临时连接（见 `apps/cli/README.md`）。完整规则见 [SECURITY](../../SECURITY.md)「密钥与环境变量管理」。
 
 ## IPC 边界
 

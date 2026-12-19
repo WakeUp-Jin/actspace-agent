@@ -74,9 +74,7 @@ Runtime 按插件、Scope 与 Agent mode 提供 generate_image
 | 默认模型名称 | `gpt-image-2` | 用户可在设置页覆盖，但不作为单次工具参数 |
 | 默认 Base URL | `https://www.duckcoding.ai/v1` | 用户可在设置页覆盖 |
 | Endpoint | `<normalizedBaseUrl>/images/generations` | OpenAI-compatible Images API |
-| CLI 环境 Key | `IMAGE_GENERATION_API_KEY` | Desktop 使用显式 Host 配置；不回写全局环境 |
-| CLI 环境 Base URL | `IMAGE_GENERATION_BASE_URL` | 默认 DuckCoding，设置页值可覆盖 |
-| CLI 环境模型名称 | `IMAGE_GENERATION_MODEL` | 默认 `gpt-image-2`，设置页值可覆盖 |
+| Key 的来源 | 设置插件的 `image` 前缀 | 服务在每次调用时读取，不从环境变量读，也不回写全局环境 |
 
 图片生成服务与现有配置保持三类分离：
 
@@ -279,7 +277,7 @@ interface ImageGenerationSettingsView {
 - UI 只读取 `hasApiKey`，不读取旧 Key 明文，也不把 Key 写进 renderer store。
 - Key 以明文写入 main-only `secrets.json` v2，文件权限固定为 `0600`；renderer 不读取文件或明文。
 - Base URL 和模型名称规范化后写入 `settings.json`，不进入 `secrets.json`。
-- Desktop Host 在调用时读取 `ModelRuntimeService.getToolEnvironment().imageGeneration`，向 executor 注入显式 apiKey/baseUrl/model；executor 不直接读取 `process.env`。CLI 可由环境配置构建自己的 Host 端口。
+- 服务在每次调用时从设置插件读取图片服务的 Key（`image` 前缀）和 `media.imageGeneration` 里的服务地址、模型，向 executor 注入显式 apiKey/baseUrl/model（`packages/host/agent-host/src/node-ports/tool-host-services.ts`）；executor 不直接读取 `process.env`。
 - 插件注册不依赖 Key。每一步按模式、Scope 和工具开关决定可见性。每次调用读取最新的 Base URL、模型和 Key，执行时缺配置仍返回不可重试的 `IMAGE_GENERATION_NOT_CONFIGURED`。
 - V0 保存 Key 时不额外发起付费图片探针；第一次真实生成请求完成鉴权验证。
 
