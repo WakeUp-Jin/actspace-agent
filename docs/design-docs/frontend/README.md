@@ -59,9 +59,9 @@
 - [统计页](front-统计页规范.md)：使用统计与 Harness 统计的共同骨架、指标口径、卡片、明细表与存储改动。
 - [会话状态与数据流](front-会话状态与数据流规范.md)：cell / live run / 本地状态、合并规则、evict。
 - [Preload bridge 与 Mock](front-preload-bridge与mock规范.md)：`window.actspace` 契约、`api/<域>`、新增 IPC 步骤、mock 与测试打桩。
-- [Web / PWA 客户端](front-web-pwa客户端规范.md)：`apps/web` 手机端（V2 设计中）：连多台服务器、对话、审批。
+- [Web / PWA 客户端](front-web-pwa客户端规范.md)：`apps/web` 手机端（V2 已实现，iPhone 真机待验）：连多台服务器、对话、审批。
 - 相关：[Review 变更来源](../core-review-change-sources.md)（右侧 Review 标签与六种 scope）、[Space 工作台](../多智能体协作/front-space-工作台设计.md)。
 
 ## 资产与 demo
 
-- 规范和 token 为准；demo 只用于选方向，选定后结论写进区域规范、demo 删除。`core-agent-connect-demo.html`（连接服务器与「手」，方向已选、只留选中的，实现验收后删除，见 [种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md)）。`agent-server-page-demo.html`（「Agent 服务器」添加流程，选定甲，结论已写进[设置页规范 §9](front-设置页规范.md#9-agent-服务器)，实现验收后删除）。手机端三份：`mobile-client-demo.html`（风格样张，选定甲）、`mobile-approval-demo.html`（审批卡，选定甲-3）、`mobile-multi-server-demo.html`（多服务器），结论已写进 Web / PWA 规范，实现期间只作参考，验收后删除。已选定方向、等 Electron 复验视觉后就删的 demo 有四份：`context-panel-polish-demo.html`（上下文面板）、`stats-redesign-demo.html`（统计页）、`subagent-compact-demo.html`（子智能体卡片）、`thinking-compact-demo.html`（简化思考过程，选定 D）。
+- 规范和 token 为准；demo 只用于选方向，选定后结论写进区域规范、demo 删除。现在还留着的 demo 都已选定方向并实现，各自等一次用户验收后删除：`core-agent-connect-demo.html`（连接服务器与「手」，只留选中的方向，[设置页规范 §9](front-设置页规范.md#9-agent-服务器)的工具清单和角色标签还引用它，见 [种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md)）。`agent-server-page-demo.html`（「Agent 服务器」添加流程，选定甲，结论已写进设置页规范 §9）。手机端三份：`mobile-client-demo.html`（风格样张，选定甲）、`mobile-approval-demo.html`（审批卡，选定甲-3）、`mobile-multi-server-demo.html`（多服务器），结论已写进 Web / PWA 规范，iPhone 真机验收后删除。`harness-v3-context-demo.html`（上下文自进化的审批卡、自进化页和上下文面板），用户看过 `docs/todo.md` 里第三版那几项后删除。等 Electron 复验视觉后就删的有四份：`context-panel-polish-demo.html`（上下文面板）、`stats-redesign-demo.html`（统计页）、`subagent-compact-demo.html`（子智能体卡片）、`thinking-compact-demo.html`（简化思考过程，选定 D）。

@@ -184,7 +184,7 @@
 
 `plugin_edit_submit` 的审批用专用卡（`components/messages/PluginEditApproval.tsx`，由 `ToolLogLine` 分发），其它工具的审批不变。审批只有一种：一次修改批一次，不按改动内容分级、不贴"影响大小"之类的标签。Agent 在 worktree 里写代码不审批，只有提交（要生效）时审批。
 
-卡片平时只有一行，改动细节收在「查看改动」里。演示稿：`docs/design-docs/frontend/plugin-edit-approval-demo.html` 的 D3。
+卡片平时只有一行，改动细节收在「查看改动」里。
 
 - **这一行**：插件图标、动词「修改插件」、修改名（`review.edit`，加粗）、`·`、做什么、`·`、总的 `+N -M`；行尾可选一段 warning 色的关键事实；最右是三个 xs 胶囊按钮：「查看改动」（ghost）、拒绝（ghost）、批准（`accent`）。没有"本会话允许"。
 - **做什么**取自 `review.changes.tools`：有新增、修改、去掉的工具时依次写「新增工具 a、b」「修改工具 c」「去掉工具 d」，多类用"，"连接；有文本条目改动（`review.changes.context`）时接在工具后面、同样用"，"连接：只有一个条目写「追加文本 tool/read_file/description」（动词加条目 id），多个写「追加文本 tool/read_file/description 等 3 个」；动词按种类取「追加文本」「覆盖文本」「去掉文本」「新增 Skill」「覆盖 Skill」，种类不一样时动词统一写「修改文本」，id 和「等 N 个」的写法不变。没有工具和文本条目变化（或旧数据没有 `changes`）时取 `summary` 第一行冒号前的部分；都没有时写"插件修改"。

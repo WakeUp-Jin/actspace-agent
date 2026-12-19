@@ -29,7 +29,6 @@
 | [space-v1-demo-final.html](space-v1-demo-final.html) | Space V1 终版可交互 demo，数据全部 mock；直接用浏览器打开 | 视觉以它为准，规则以界面规范为准 |
 | [后续需要留意的事情](agent-space-后续需要留意的事情.md) | 第一版为了先跑起来而接受的后果，和讨论时发现、现在不处理但要盯着的问题（L1–L24） | 随概念讨论一起记 |
 | [Space 工作台设计](front-space-工作台设计.md) | 术语、决策（D1–D31）、布局、交互、状态与动效 | 术语、早期决策（D1–D31）的去留和布局骨架；已按 V1 更新，规则以界面规范为准 |
-| [space-demo.html](space-demo.html) | 早期的可交互 demo（Actor 模型），数据全部 mock；直接用浏览器打开 | 已被终版 demo 取代，只作历史参考 |
 | [assets/demo/](assets/demo/) | 头像素材：6 色 Space 头像、5 色小球，256px；桌面端 `apps/desktop/src/renderer/assets/space/` 由它缩放而来 | — |
 
 ## 和其他专题的关系
