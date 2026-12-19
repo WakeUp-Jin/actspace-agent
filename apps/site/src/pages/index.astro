@@ -1,34 +1,68 @@
 ---
+// 首页：一句定义 + 插件舞台，接着三句话、逐项对照，再按「改自己 → 有名字 → 一起做 → 看得见」展开。
+// 规范见 apps/site/DESIGN.md「首页」。截图都来自桌面端的浏览器演示模式（示例数据），重拍方法见 apps/site/SCREENSHOTS.md。
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Hero from "../components/home/Hero.astro";
-import TodaySection from "../components/home/TodaySection.astro";
+import Essentials from "../components/home/Essentials.astro";
+import Difference from "../components/home/Difference.astro";
+import Mark from "../components/home/Mark.astro";
+import EvolveLoop from "../components/home/EvolveLoop.astro";
 import FeatureShot from "../components/home/FeatureShot.astro";
-import DirectionStrip from "../components/home/DirectionStrip.astro";
-import HarnessBlock from "../components/home/HarnessBlock.astro";
+import TodaySection from "../components/home/TodaySection.astro";
+import Everywhere from "../components/home/Everywhere.astro";
+import Beliefs from "../components/home/Beliefs.astro";
 import ClosingSection from "../components/home/ClosingSection.astro";
-import { approvalPoints, contextPoints, deliverablePoints, trajectoryPoints } from "../lib/home-features";
-import { spaceTeamPoints } from "../lib/home-v7";
+import { approvalPoints, contextPoints, definition, evolutionDetailPoints, productNote, rosterPoints, spaceTeamPoints, trajectoryPoints } from "../lib/home-features";
 import { sitePath } from "../lib/site-path";
-import deliverablesShot from "../assets/screenshots/home/turn-deliverables.png";
+import evolutionShot from "../assets/screenshots/home/evolution-detail.png";
+import rosterShot from "../assets/screenshots/home/agent-roster.png";
+import spaceShot from "../assets/screenshots/home/space-team.png";
+import contextShot from "../assets/screenshots/home/context-panel.png";
 import trajectoryShot from "../assets/screenshots/home/trajectory.png";
 import approvalShot from "../assets/screenshots/home/approval.png";
-import contextShot from "../assets/screenshots/home/context-panel.png";
-import spaceShot from "../assets/screenshots/home/space-team.png";
 import "../styles/home.css";
-// 截图都来自桌面端的浏览器演示模式（示例数据），重拍方法见 apps/site/SCREENSHOTS.md。
-const productNote = "产品界面 · 示例数据";
 ---
-<BaseLayout title="ActSpace — 会自我进化的 Agent 运行空间" description="唯变所适。先把本地 Coding Agent 做扎实，用久了，它会在不同场景里长成各有专长的 Agent。">
+<BaseLayout title="ActSpace — 会改进自己的本地 Agent 工作台" description={definition}>
   <main id="main-content" class="home">
     <Hero/>
-    <TodaySection/>
+    <Essentials/>
+    <Difference/>
+
+    <Mark label="它怎么改自己" note="不是让模型随便改代码。每一次修改都走同样的四步，最后一步永远是你。" id="harness"/>
+    <EvolveLoop/>
     <FeatureShot
-      id="deliverables" status="live" tag="编辑与 Review" stage="mint"
-      title="改动一眼看清"
-      description="每轮回复末尾列出改了哪些文件、生成了什么，点开就能审阅。"
-      points={deliverablePoints} image={deliverablesShot} windowTitle="ActSpace · 整理季度报告" note={productNote}
-      alt="ActSpace 界面（示例数据）：回复末尾的改动卡列出 6 个文件的增删行数，下方是 summary.csv、report.md 等交付文件，最后一轮显示用量 10.7K tok"
-      link={{ href: sitePath("/docs/review/"), label: "了解审阅与改动" }}
+      id="evolution" status="live" tag="Harness 自进化" stage="mint"
+      title="每一次修改，都讲得清原因"
+      description="一条修改点开就是一页：为什么改、有没有用、改了什么，看完再决定。"
+      points={evolutionDetailPoints} image={evolutionShot} windowTitle="ActSpace · Harness 自进化" note={productNote}
+      alt="ActSpace 界面（示例数据）：一条自进化修改的详情页，标题是 bash 输出太长时只留开头和结尾，依次列出原因、依据、评估通过（现在 12/20、改了以后 14/20）和改了什么，右上角是拒绝和批准按钮"
+      link={{ href: sitePath("/docs/harness-evolution/"), label: "了解 Harness 自进化" }}
+    />
+    <FeatureShot
+      id="roster" status="live" tag="Agent 名册" stage="slate" reverse natural
+      title="改出来的东西，都有名字"
+      description="自进化只改它自己，不动底座。想用哪一个，就在它下面开会话。"
+      points={rosterPoints} image={rosterShot} windowTitle="ActSpace · Agent 名册" note={productNote}
+      alt="ActSpace 界面（示例数据）：Agent 名册里有 12 个 Agent，第一行是我的 Agent、Claude Code、Codex，中间是前端、测试、后端、审查、数据库、界面还原，最后一行是服务器上的 EV2、巡检 Agent 和只借工具的 EV"
+      link={{ href: sitePath("/docs/agent-roster/"), label: "了解 Agent 名册" }}
+    />
+    <FeatureShot
+      id="space" status="live" tag="Space" stage="peach" natural
+      title="事情大了，几个 Agent 一起做"
+      description="你只和协调 Agent 说要什么，它拆任务、派给合适的成员、盯到做完。"
+      points={spaceTeamPoints} image={spaceShot} windowTitle="ActSpace · Space 结算页改版" note={productNote}
+      alt="ActSpace 界面（示例数据）：Space「结算页改版」里，协调 Agent 把页面拆分、补测试、接口分给前端、测试、后端 Agent，并新建了文档整理；下方是写入文件和新增订阅两条等你决定的事，右栏按状态列出成员"
+      link={{ href: sitePath("/docs/space/"), label: "了解 Space" }}
+    />
+
+    <Mark label="全程看得见，管得住" note="模型这次看到了什么、做了哪几步、哪一步问过你，都查得到。" id="visible"/>
+    <FeatureShot
+      id="context" status="live" tag="上下文管理引擎" stage="mint" portrait
+      title="每次请求带了什么，摆出来"
+      description="旧历史压成结构化摘要，用到的内容才放进来，各占多少一眼看清。"
+      points={contextPoints} image={contextShot} windowTitle="上下文面板" note={productNote}
+      alt="ActSpace 上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细，带一次自动压缩的趋势图，以及 Skill 注入、压缩等上下文事件"
+      link={{ href: sitePath("/docs/context/"), label: "了解上下文管理" }}
     />
     <FeatureShot
       id="trajectory" status="live" tag="执行轨迹" stage="slate" reverse
@@ -46,30 +80,14 @@ const productNote = "产品界面 · 示例数据";
       alt="ActSpace 界面（示例数据）：Agent 请求运行 pnpm test，审批卡标着真实环境，右侧是拒绝、本会话允许 pnpm 和运行三个按钮；下方打开的权限模式菜单里有自动和完全权限两项"
       link={{ href: sitePath("/docs/tools-and-approvals/"), label: "了解工具与审批" }}
     />
-    <DirectionStrip/>
-    <FeatureShot
-      id="context" status="live" tag="上下文管理引擎" stage="mint" portrait
-      title="长任务不失忆"
-      description="旧历史压成结构化摘要，用到的内容才放进来，每次请求带了什么都看得到。"
-      points={contextPoints} image={contextShot} windowTitle="上下文面板" note={productNote}
-      alt="ActSpace 上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细，带一次自动压缩的趋势图，以及 Skill 注入、压缩等上下文事件"
-      link={{ href: sitePath("/docs/context/"), label: "了解上下文管理" }}
-    />
-    <HarnessBlock/>
-    <FeatureShot
-      id="space" status="live" tag="Agent 与 Space" stage="slate" natural
-      title="几个 Agent，一起解决问题"
-      description="事情一个 Agent 做不完时，建一个 Space，你只和协调 Agent 说。"
-      points={spaceTeamPoints} image={spaceShot} windowTitle="ActSpace · Space 结算页改版" note={productNote}
-      alt="ActSpace 界面（示例数据）：Space「结算页改版」里，协调 Agent 把任务分给几个 Agent，右栏按状态列出成员，输入框上方是等你批准的操作"
-      link={{ href: sitePath("/docs/space/"), label: "了解 Space" }}
-    />
+
+    <TodaySection/>
+    <Everywhere/>
+    <Beliefs/>
     <ClosingSection/>
   </main>
 </BaseLayout>
 <script>
-import { initializeLoops } from "../scripts/home-loop";
 import { initializeFocusStages } from "../scripts/home-focus";
-initializeLoops();
 initializeFocusStages();
 </script>

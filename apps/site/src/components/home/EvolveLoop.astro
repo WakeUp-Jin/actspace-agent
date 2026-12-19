@@ -1,11 +1,8 @@
 ---
 // 自进化的四步：发现 → 修改 → 评估 → 你决定。纯文字，不画示意窗口；界面见紧跟着的真实截图块。
-import { evolveSteps } from '../../lib/home-v7';
-
-interface Props { bare?: boolean; }
-const { bare = false } = Astro.props;
+import { evolveSteps } from '../../lib/home-features';
 ---
-<ol class:list={['evolve-loop', { wrap: !bare }]} aria-label="自进化的四步">
+<ol class="wrap evolve-loop" aria-label="自进化的四步">
   {evolveSteps.map((step, index) => <li class:list={{ last: index === evolveSteps.length - 1 }}>
     <span class="evolve-index">0{index + 1}</span>
     <h3>{step.title}</h3>

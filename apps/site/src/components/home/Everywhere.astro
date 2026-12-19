@@ -1,16 +1,13 @@
 ---
 // 在哪用、事情怎么进来。
-import { channels, platforms } from '../../lib/home-v7';
+import { channels, platforms } from '../../lib/home-features';
 import { sitePath } from '../../lib/site-path';
-
-interface Props { bare?: boolean; title?: string; }
-const { bare = false, title = '电脑、服务器、手机，都是同一个 ActSpace' } = Astro.props;
 ---
-<section class:list={['everywhere', { wrap: !bare }]} id={bare ? undefined : 'everywhere'} aria-labelledby={bare ? undefined : 'everywhere-title'} aria-label={bare ? '支持的平台' : undefined}>
-  {!bare && <div class="section-head">
-    <h2 id="everywhere-title">{title}</h2>
+<section class="wrap everywhere" id="everywhere" aria-labelledby="everywhere-title">
+  <div class="section-head">
+    <h2 id="everywhere-title">电脑、服务器、手机，都是同一个 ActSpace</h2>
     <p>桌面端是主场。Agent 也可以常驻在服务器上，或者只把服务器的工具借过来用；人不在电脑前，用手机网页批一下审批。</p>
-  </div>}
+  </div>
   <ul class="platform-grid">
     {platforms.map((item) => <li>
       <span class="today-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={item.icon}/></svg></span>

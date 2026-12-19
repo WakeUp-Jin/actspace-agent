@@ -1,13 +1,9 @@
 ---
 import { getImage } from 'astro:assets';
+import { RELEASES_URL } from '../../lib/home-features';
 import { sitePath } from '../../lib/site-path';
 import character from '../../assets/blog/covers/character-01.png';
 
-interface Props {
-  /** 标题按行给，每行一个元素。不传时用现行首页的标题。 */
-  title?: string[];
-}
-const { title = ['会自我进化的', 'Agent 运行空间'] } = Astro.props;
 // 精灵只在窗口侧栏「Agent 名册」前出现这一处，作为小图标；不是首屏主角。
 const avatar = await getImage({ src: character, width: 48, format: 'webp', quality: 85 });
 // 每个插件：id、名称、悬停说明、线性图标（24 视口的 path，和窗口里的图标同一套笔画）。
@@ -34,15 +30,13 @@ const categories = [['sys', '系统提示词'], ['tools', '工具'], ['rules', '
   <div class="wrap hero-inner">
     <div class="hero-top">
       <div>
-        <h1 id="hero-title" tabindex="-1">{title.map((line) => <span>{line}</span>)}</h1>
+        <h1 id="hero-title" tabindex="-1"><span>会改进自己的</span><span>本地 Agent 工作台</span></h1>
       </div>
       <div>
-        <slot name="lede"><p class="lede"><b>每一个问题，都有它的空间。</b>今天它在本地项目里读代码、调工具、交付可审阅的改动；用久了，会在不同场景里长成各有专长的 Agent。</p></slot>
+        <p class="lede"><b>Agent 在你的电脑上读代码、跑命令、改文件。</b>用久了，它会按你的项目改进自己的工具和提示词：改之前先评估，由你批准。开源，模型自己接。</p>
         <div class="hero-actions">
-          <slot name="actions">
-            <a class="button primary" href={sitePath('/docs/getting-started/')}>快速开始 <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="text-link" href={sitePath('/docs/what-is-actspace/#产品理念')}>阅读产品理念 <span class="arrow" aria-hidden="true">→</span></a>
-          </slot>
+          <a class="button primary" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载 ActSpace <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href={sitePath('/docs/getting-started/')}>快速开始 <span class="arrow" aria-hidden="true">→</span></a>
         </div>
       </div>
     </div>

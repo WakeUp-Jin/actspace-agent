@@ -16,8 +16,7 @@ export default defineConfig({
   base,
   output: "static",
   trailingSlash: "always",
-  // /preview/ 下是开发预览页，不进站点地图。
-  integrations: [sitemap({ filter: (page) => !page.includes("/preview/") })],
+  integrations: [sitemap()],
   markdown: {
     processor: satteri({
       mdastPlugins: [docsLinks({ base })],
