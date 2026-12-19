@@ -20,6 +20,8 @@
   | 设置页的内容区（`settings/SettingsPage.tsx`） | 「这一页出错了」 | 换页 |
 
   Web 端（`apps/web`）不引用桌面端的组件，有自己的一份，只包根部，见 [Web / PWA 客户端规范](front-web-pwa客户端规范.md) §6.6。
+
+  边界接住的错误打在控制台：`[哪一块] render failed`、错误的堆栈、`Component stack:`。主进程把页面 error 级的控制台输出写进 `desktop-v2.log`（条目见 [稳定性与可运维性](../../RELIABILITY.md)「本地排障入口」），所以这些在重新加载之后还查得到。主进程只拿得到文本，错误对象在日志里只剩一行消息：要留堆栈就打 `error.stack`。事件回调和异步代码里没接住的错误由 `uncaught-errors.ts` 补打一条带堆栈的。
 - 不进基础层：`SplitView`（工作台布局底座）、消息块（`BashRunBlock` 等）、只在一处用的列表项。
 - 区域组件放 `components/<区域>/`，不新建 `features/`；拆分与文件行数规则见 [新功能开发清单](front-新功能开发清单.md)。
 

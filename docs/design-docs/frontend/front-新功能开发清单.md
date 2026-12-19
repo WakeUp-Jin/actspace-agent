@@ -74,6 +74,7 @@
 | 打开外部链接一律经 `M/platform-actions.ts` 的 `openExternalSafely`（只放行 `https:`、`http:`、`mailto:`）；不新开窗口，不让主窗口导航到外部页面 | [SECURITY](../../SECURITY.md)「外部打开白名单」「导航防护」 | 评审 |
 | 新注册的 IPC 走 `createIpcRegistrar`，自动做 sender 校验 | [SECURITY](../../SECURITY.md)「IPC sender 校验 fail-closed」 | `pnpm check:ipc-channels` |
 | 明文 Key 不进 renderer：renderer 只拿 `hasApiKey`、连接状态和脱敏错误 | [SECURITY](../../SECURITY.md)「密钥与环境变量管理」 | 评审 |
+| `console.error` 的内容会写进 `desktop-v2.log`：不把密钥、令牌、整段用户内容打进去。要留堆栈就打 `error.stack`，错误对象在日志里只剩一行消息 | [SECURITY](../../SECURITY.md)「页面报错进日志」 | 评审 |
 
 ## 8. 测试与 mock
 
