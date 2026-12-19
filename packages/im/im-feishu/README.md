@@ -2,6 +2,8 @@
 
 向 `im.subscription` 登记 `feishu` 来源。每个被启用订阅引用的账号共用一条官方 SDK WebSocket 长连接，配置变化时先关闭旧连接；卸载或取消时关闭连接与计时器。
 
+SDK（连同依赖约 7 MB 代码）在第一次要连飞书时才加载：建立长连接、测试连接、读群列表、发回复。没有配置飞书渠道的 Host 不加载它，`src/test/lazy-sdk.test.ts` 守着这一点。
+
 ## 配置
 
 - 账号 `appId`，密钥经 `SourceRuntimeAccount.secret` 提供，不写入非密钥配置。飞书企业自建应用需启用机器人能力、长连接接收事件、`im.message.receive_v1` 接收消息及回复权限。
