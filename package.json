@@ -94,6 +94,7 @@
     "check:renderer-bridge": "node scripts/check-renderer-bridge-access.mjs",
     "check:home-layout": "node scripts/check-home-layout.mjs",
     "check:test-suite": "node scripts/check-test-suite.mjs",
+    "check:startup-budget": "node scripts/check-startup-budget.mjs",
     "check:actions": "node scripts/run-bash.mjs ./scripts/check-action-pinning.sh",
     "repo:stats": "node scripts/repo-stats.mjs",
     "refactor:stats": "node scripts/refactor-stats.mjs",
