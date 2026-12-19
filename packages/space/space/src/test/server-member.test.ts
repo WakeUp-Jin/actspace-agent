@@ -121,8 +121,10 @@ describe("server members", () => {
     const { member } = await f.service.addMember(space.id, { agentId: f.agent.id, addedBy: "user" });
     expect(member.displayName).toBe("测试服");
     await f.sync("h1", "新名字", model);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect((await f.service.get(space.id))!.space.members.find((m) => m.agentId === f.agent.id)?.displayName).toBe("新名字");
+    // 改名是名册变化之后另起的一次保存，没有东西可以 await，所以轮询到它落盘。
+    await vi.waitFor(async () =>
+      expect((await f.service.get(space.id))!.space.members.find((m) => m.agentId === f.agent.id)?.displayName).toBe("新名字"),
+    );
     await f.roster.syncServerAgents("h1", []);
     await new Promise((resolve) => setTimeout(resolve, 20));
     const next = await f.reopen();
