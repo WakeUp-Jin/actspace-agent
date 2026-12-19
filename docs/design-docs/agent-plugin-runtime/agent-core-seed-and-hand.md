@@ -4,7 +4,7 @@
 
 把后端做成一个能装到 Linux 服务器上的小 Agent（种子），并规定它不配模型时怎样把自己的工具交给桌面端的 Agent 使用。
 
-> 状态：**V1 已实现**（2026-12-02，Docker arm64 容器验收通过；真实服务器、x64、npm 发布未验，遗留见技术债「种子 Agent 与「手」遗留」）。定稿于 2026-12-01。概念、界面方向和第 15 节的决定都已和用户确认，第 14 节的事实已核实并写进正文。执行计划见 [种子 Agent 与「手」（V1）](../../exec-plans/active/20261201-core-agent-seed-and-hand/README.md)。[连接与交互 demo](../frontend/core-agent-connect-demo.html) 只留选中的方向，实现验收后删除。
+> 状态：**V1 已实现**（2026-12-02，Docker arm64 容器和 x64 云服务器验收通过，公网直连 2026-12-07 走通；npm 发布未做，遗留见技术债「种子 Agent 与「手」遗留」）。定稿于 2026-12-01。概念、界面方向和第 15 节的决定都已和用户确认，第 14 节的事实已核实并写进正文。[连接与交互 demo](../frontend/core-agent-connect-demo.html) 只留选中的方向；添加服务器那一部分已由[设置页规范 §9](../frontend/front-设置页规范.md#9-agent-服务器)重新设计。
 
 ## 1. 目标
 
@@ -141,7 +141,7 @@
 | `web-tools` | `web`、`web_search`、`web_fetch` |
 | `background-tasks` | `task_list`、`task_output`、`task_stop` |
 
-- `web_search` 要有搜索服务的 key 才能用（`ZHIPU_API_KEY`、`TAVILY_API_KEY`、`TINYFISH_API_KEY`、`EXA_API_KEY` 任一个）。现在没 key 也会注册，调用时才报 `WEB_SEARCH_NOT_CONFIGURED`。改成：网页插件的 Host 端口加 `available()`，没有 key 就不注册 `web_search`，手的清单里也就没有它。`web_fetch` 不要 key。
+- `web_search` 要有搜索服务可用才注册（设置里配了智谱、Tavily、TinyFish、Exa 任一个的 Key，或打开了 DeepSeek 搜索）。网页插件的 Host 端口用 `available()` 回答，没有可用的搜索服务就不注册 `web_search`，手的清单里也就没有它。`web_fetch` 不要 key。
 - `web` 这个工具只在聊天模式可用，`web_search`、`web_fetch` 只在计划和 Agent 模式可用。按「模式原样照搬」，Agent 模式下桌面端看到的是后两个。
 
 后台任务的三个工具必须在里面：`bash` 跑超过 30 秒会转成后台任务，只回一个输出文件路径，Agent 要靠 `task_output` 去看结果。
