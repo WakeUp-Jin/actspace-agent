@@ -337,13 +337,14 @@ jobs:
 
       # 这几个包里有只在 Windows 上跑的用例：超过 MAX_PATH 的路径、Path 和 PathExt、换行符、文件被占用时的保存。
       # 文件搜索的测试调真实的 rg，windows-latest 不预装：fetch-ripgrep 下载固定版本并校验 sha256。
+      # --no-bail：一个包失败不拦后面的包，一次运行就看到全部失败。
       - name: Windows paths, Git and file search
         if: runner.os == 'Windows'
         shell: bash
         run: |
           node scripts/agent-cli/fetch-ripgrep.mjs .cache/agent-cli/bin/rg.exe
           export PATH="$PWD/.cache/agent-cli/bin:$PATH"
-          pnpm --workspace-concurrency=2 --filter @actspace/engine-driver --filter @actspace/tool-fs-search \
+          pnpm --workspace-concurrency=2 --no-bail --filter @actspace/engine-driver --filter @actspace/tool-fs-search \
             --filter @actspace/harness-repo --filter @actspace/skill --filter @actspace/workspace \
             test --testTimeout 25000 --maxWorkers 2
 
