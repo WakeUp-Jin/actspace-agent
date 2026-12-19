@@ -15,7 +15,7 @@
 
 裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。聚焦区域 `rect` 在 `src/lib/home-v7.ts`，量法是取对应元素的外框再除以裁切框；换图后必须重新量，`src/lib/test/home-v7.test.ts` 只保证不出界。
 
-`home/space.png`（「支付链路提速」，画面里还是 Actor）只有现行首页在用，选定候选后随现行首页一起删除。
+`home/space.png`（「支付链路提速」，画面里还是 Actor）官网已经不用，现行首页的 Space 块也换成了 `home/space-team.png`。文件留着，是因为 `docs/design-docs/site-v6/demos/` 的历史原型还在引用它。
 
 手机网页端没有拍：它需要连接真实的 Host，用模拟模型时回复是一句占位英文，放到官网上不合适。要补图，需要接一个真实模型跑一段会话再拍。
 
