@@ -1,0 +1,52 @@
+---
+// 候选 C 的首屏：四个时刻的真实界面轮流出现，讲「越用越是你的 Agent」这条线。
+// 时刻标签是叙事顺序，不是功能上线时间；切换逻辑在 scripts/home-moments.ts。
+import { Image } from 'astro:assets';
+import { sitePath } from '../../lib/site-path';
+import { definition, productNote, RELEASES_URL } from '../../lib/home-v7';
+import overviewShot from '../../assets/screenshots/home/workspace.png';
+import evolutionShot from '../../assets/screenshots/home/evolution-list.png';
+import rosterShot from '../../assets/screenshots/home/agent-roster.png';
+import spaceShot from '../../assets/screenshots/home/space-team.png';
+
+const moments = [
+  { when: '今天', title: '交给它一件事', detail: '它读项目、改文件、跑命令，最后列出改了什么。', window: 'ActSpace · 整理季度报告', image: overviewShot, alt: 'ActSpace 界面（示例数据）：左侧栏有新建会话、新建 Space、Agent 名册、扩展、Harness 自进化和工作区，中间是会话「整理季度报告」的一轮回复，末尾列出已编辑 report.md、交付文件和用量 10.7K tok' },
+  { when: '用了一阵', title: '它提出改自己', detail: 'Harness 工程师读完历史会话，提了 6 条修改。', window: 'ActSpace · Harness 自进化', image: evolutionShot, alt: 'ActSpace 界面（示例数据）：Harness 自进化页，Harness 工程师 12 月 2 日 03:00 运行过，下面列出 6 条等你决定的修改，每条有拒绝和批准按钮' },
+  { when: '你批准之后', title: '它有了名字', detail: '改出来的东西归到一个 Agent，留在名册里。', window: 'ActSpace · Agent 名册', image: rosterShot, alt: 'ActSpace 界面（示例数据）：Agent 名册里有 12 个 Agent，包括我的 Agent、Claude Code、Codex、前端 Agent、测试 Agent 和服务器上的 Agent' },
+  { when: '事情变大时', title: '它们一起做', detail: '几个 Agent 进同一个 Space，协调 Agent 派活。', window: 'ActSpace · Space 结算页改版', image: spaceShot, alt: 'ActSpace 界面（示例数据）：Space「结算页改版」里，协调 Agent 把任务分给前端、测试、后端 Agent，右栏按等你决定、出错、工作中、有结果分组' },
+];
+---
+<section class="moments-hero" aria-labelledby="hero-title">
+  <div class="wrap">
+    <div class="hero-top">
+      <h1 id="hero-title" tabindex="-1"><span>越用，</span><span>越是你的 Agent。</span></h1>
+      <div>
+        <p class="lede">{definition}</p>
+        <div class="hero-actions">
+          <a class="button primary" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载 ActSpace <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href={sitePath('/docs/getting-started/')}>快速开始 <span class="arrow" aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    </div>
+    <div class="stage stage-peach moments" data-moments>
+      <span class="mock-note">{productNote}</span>
+      <div class="moment-tabs" role="tablist" aria-label="四个时刻">
+        {moments.map((moment, index) => <button type="button" role="tab" id={`moment-tab-${index}`} aria-controls={`moment-panel-${index}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1} data-moment-tab={index} data-window={moment.window}>
+          <span>{moment.when}</span><b>{moment.title}</b><small>{moment.detail}</small>
+        </button>)}
+      </div>
+      <div class="win moment-win">
+        <div class="win-bar"><i></i><i></i><i></i><em data-moment-window>{moments[0].window}</em></div>
+        <div class="moment-view">
+          {moments.map((moment, index) => <div class:list={['moment-panel', { on: index === 0 }]} role="tabpanel" id={`moment-panel-${index}`} aria-labelledby={`moment-tab-${index}`} aria-hidden={index === 0 ? 'false' : 'true'} data-moment-panel={index}>
+            <Image src={moment.image} alt={moment.alt} format="webp" quality={88} widths={[800, 1200, 1600, 2000]} sizes="(max-width: 1180px) 100vw, 900px" loading={index === 0 ? 'eager' : 'lazy'} draggable="false" />
+          </div>)}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<script>
+import { initializeMoments } from '../../scripts/home-moments';
+initializeMoments();
+</script>

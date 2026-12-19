@@ -1,0 +1,161 @@
+---
+// 首页候选 B「问答」：想法优先。整页是一篇按读者会问的问题排开的文章，每一问先给一句回答，
+// 再给解释和一张真实界面；左侧导轨跟着滚动标出当前这一问。说明见 docs/design-docs/site-v7/README.md。
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import PreviewBar from '../../components/home-v7/PreviewBar.astro';
+import Difference from '../../components/home-v7/Difference.astro';
+import EvolveLoop from '../../components/home-v7/EvolveLoop.astro';
+import Everywhere from '../../components/home-v7/Everywhere.astro';
+import ShotFigure from '../../components/home-v7/ShotFigure.astro';
+import Closing from '../../components/home-v7/Closing.astro';
+import { RELEASES_URL } from '../../lib/home-v7';
+import { sitePath } from '../../lib/site-path';
+import overviewShot from '../../assets/screenshots/home/workspace.png';
+import evolutionShot from '../../assets/screenshots/home/evolution-detail.png';
+import rosterShot from '../../assets/screenshots/home/agent-roster.png';
+import spaceShot from '../../assets/screenshots/home/space-team.png';
+import trajectoryShot from '../../assets/screenshots/home/trajectory.png';
+import approvalShot from '../../assets/screenshots/home/approval.png';
+import '../../styles/home.css';
+import '../../styles/home-v7.css';
+
+const questions = [
+  { id: 'what', short: '它是什么', question: 'ActSpace 是什么？' },
+  { id: 'different', short: '有什么不同', question: '和现在的 Agent 有什么不同？' },
+  { id: 'evolve', short: '怎么改自己', question: '它怎么改进自己？' },
+  { id: 'roster', short: '改完去哪了', question: '改出来的东西去哪了？' },
+  { id: 'space', short: '一个不够时', question: '一个 Agent 不够怎么办？' },
+  { id: 'visible', short: '看得见吗', question: '我怎么知道它在干什么？' },
+  { id: 'start', short: '从哪开始', question: '从哪里开始？' },
+];
+---
+<BaseLayout title="ActSpace 是什么 — 一个会改进自己的本地 Agent 工作台" description="ActSpace 是一个开源的桌面 Agent 应用：Agent 在你的电脑上读代码、跑命令、改文件，并按你的项目改进自己。这一页用七个问题说清它是什么、和现在的 Agent 有什么不同。">
+  <meta slot="head" name="robots" content="noindex" />
+  <main id="main-content" class="home home-v7 home-essay">
+    <PreviewBar current="b"/>
+
+    <section class="wrap essay-hero" aria-labelledby="hero-title">
+      <div class="essay-hero-main">
+        <p class="essay-kicker">开源的桌面 Agent 应用 · macOS / Windows / Linux</p>
+        <h1 id="hero-title" tabindex="-1">ActSpace 是什么？</h1>
+        <p class="essay-answer">一个装在你电脑上的 Agent 工作台。<br>它替你干活，也改进自己。</p>
+        <div class="hero-actions">
+          <a class="button primary" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载 ActSpace <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href={sitePath('/docs/getting-started/')}>快速开始 <span class="arrow" aria-hidden="true">→</span></a>
+        </div>
+      </div>
+      <nav class="essay-toc" aria-label="这一页回答的问题">
+        <p>这一页回答七个问题</p>
+        <ol>
+          {questions.map((item, index) => <li><a href={`#${item.id}`}><span>0{index + 1}</span>{item.question}</a></li>)}
+        </ol>
+      </nav>
+    </section>
+
+    <div class="wrap essay-body">
+      <nav class="essay-rail" aria-label="章节">
+        <ol>
+          {questions.map((item, index) => <li><a href={`#${item.id}`} data-rail-link><span>0{index + 1}</span>{item.short}</a></li>)}
+        </ol>
+      </nav>
+
+      <div class="essay-column">
+        <section class="qa" id="what" aria-labelledby="what-title">
+          <p class="qa-index">01</p>
+          <h2 id="what-title">ActSpace 是什么？</h2>
+          <p class="qa-lead">它是一个桌面应用。你选一个本地目录，接上自己的模型，把一件事交给 Agent。</p>
+          <p>Agent 在你的电脑上读项目、改文件、跑命令和测试，最后把改了什么、生成了什么列给你审。会改变环境的操作，它先停下来问你。会话和设置都留在本机的 <code>~/.actspace/</code>，代码开源。</p>
+          <p>到这里，它和你用过的 Coding Agent 差不多。不一样的在后面。</p>
+          <ShotFigure label="图 1" image={overviewShot} windowTitle="ActSpace · 整理季度报告" stage="peach"
+            caption="左边是入口和工作区，中间是对话。每轮回复末尾列出改了哪些文件、交付了什么、用了多少。"
+            alt="ActSpace 界面（示例数据）：左侧栏有新建会话、新建 Space、Agent 名册、扩展、Harness 自进化和工作区，中间是会话「整理季度报告」的一轮回复，末尾列出已编辑 report.md、交付文件和用量 10.7K tok"/>
+        </section>
+
+        <section class="qa" id="different" aria-labelledby="different-title">
+          <p class="qa-index">02</p>
+          <h2 id="different-title">和现在的 Agent 有什么不同？</h2>
+          <p class="qa-lead">多数 Agent 是做好的成品，所有人用同一个。ActSpace 里，模型之外的每一部分都可以换，而且 Agent 自己会换。</p>
+          <p>一个 Agent 除了模型，还有一整层东西：它有哪些工具、系统提示词怎么写、上下文满了怎么压缩、什么操作要问你。这一层叫 harness。在多数产品里它是厂商定好的，你只能适应它。在 ActSpace 里，这一层的每一块都是插件。</p>
+          <blockquote class="pull">
+            <p>没有一个 Agent 能解决所有问题。</p>
+            <footer>一套工具、一段提示词、一种压缩方式，都是对「问题长什么样」的假设。假设对上了就好用，对不上就别扭。</footer>
+          </blockquote>
+          <Difference bare/>
+        </section>
+
+        <section class="qa" id="evolve" aria-labelledby="evolve-title">
+          <p class="qa-index">03</p>
+          <h2 id="evolve-title">它怎么改进自己？</h2>
+          <p class="qa-lead">走四步：发现、修改、评估、你决定。最后一步永远是你。</p>
+          <EvolveLoop bare/>
+          <blockquote class="pull">
+            <p>会改自己，不等于放任自己。</p>
+            <footer>每一次修改都有原因、有对比、有 diff，要你点头，也随时退得回去。</footer>
+          </blockquote>
+          <ShotFigure label="图 2" image={evolutionShot} windowTitle="ActSpace · Harness 自进化" stage="mint"
+            caption="一条修改的详情：bash 输出占了 34% 的上下文，所以只留开头和结尾。同一组题，现在 12/20，改了以后 14/20。右上角批准或拒绝。"
+            alt="ActSpace 界面（示例数据）：一条自进化修改的详情页，标题是 bash 输出太长时只留开头和结尾，依次列出原因、依据、评估通过（现在 12/20、改了以后 14/20）和改了什么，右上角是拒绝和批准按钮"/>
+          <p>改的可以是代码，比如新写一个工具、替换一个内置插件；也可以只是文本，比如系统提示词、工具说明、规则和 Skill。新代码加载失败时，自动回到上一个批准过的版本。<a class="inline-link" href={sitePath('/docs/harness-evolution/')}>了解 Harness 自进化 →</a></p>
+        </section>
+
+        <section class="qa" id="roster" aria-labelledby="roster-title">
+          <p class="qa-index">04</p>
+          <h2 id="roster-title">改出来的东西去哪了？</h2>
+          <p class="qa-lead">归到一个有名字的 Agent 身上，留在 Agent 名册里。</p>
+          <p>每个 Agent 有自己的名字、模型和配置，自进化只改它自己，不动所有人共用的底座。普通会话里改出来的东西，可以「长成」一个新的 Agent，你起个名字、点「留下」，它就进名册。下次遇到同类问题，直接在它下面开会话。</p>
+          <ShotFigure label="图 3" image={rosterShot} windowTitle="ActSpace · Agent 名册" stage="slate"
+            caption="名册里不只有 ActSpace 自己的 Agent：本机的 Claude Code、Codex，以及服务器上的 Agent 也在这里。"
+            alt="ActSpace 界面（示例数据）：Agent 名册里有 12 个 Agent，第一行是我的 Agent、Claude Code、Codex，中间是前端、测试、后端、审查、数据库、界面还原，最后一行是服务器上的 EV2、巡检 Agent 和只借工具的 EV"/>
+          <blockquote class="pull">
+            <p>经验要留得下来。</p>
+            <footer>一个 Agent 在你的项目里学到的东西，不该随会话结束而消失。</footer>
+          </blockquote>
+        </section>
+
+        <section class="qa" id="space" aria-labelledby="space-title">
+          <p class="qa-index">05</p>
+          <h2 id="space-title">一个 Agent 不够怎么办？</h2>
+          <p class="qa-lead">把几个 Agent 放进同一个 Space。你只和协调 Agent 说要什么。</p>
+          <p>协调 Agent 看名册，把任务拆开派给合适的成员，缺人就新建一个，盯到做完。每个成员是一条真实的会话，谁在工作、谁出错了、谁等你批准，右栏按状态分好。飞书消息、GitHub PR、邮件、定时和 Webhook 的事件可以直接送进 Space，会标明「来自外面，不是你的指令」。</p>
+          <ShotFigure label="图 4" image={spaceShot} windowTitle="ActSpace · Space 结算页改版" stage="peach"
+            caption="Space「结算页改版」：协调 Agent 把活分给前端、测试、后端 Agent，写文件和加订阅先等你点头。"
+            alt="ActSpace 界面（示例数据）：Space「结算页改版」里，协调 Agent 把页面拆分、补测试、接口分给前端、测试、后端 Agent，并新建了文档整理；下方是写入文件和新增订阅两条等你决定的事，右栏按等你决定、出错、工作中、有结果、已停下、空闲列出 6 个成员"/>
+          <p><a class="inline-link" href={sitePath('/docs/space/')}>了解 Space →</a></p>
+        </section>
+
+        <section class="qa" id="visible" aria-labelledby="visible-title">
+          <p class="qa-index">06</p>
+          <h2 id="visible-title">我怎么知道它在干什么？</h2>
+          <p class="qa-lead">模型这次看到了什么、做了哪几步、哪一步问过你，都查得到。</p>
+          <blockquote class="pull">
+            <p>看不见的东西没法信任。</p>
+            <footer>一个会改自己的 Agent，更要把过程摆在明面上。</footer>
+          </blockquote>
+          <div class="shot-pair">
+            <ShotFigure label="图 5" image={trajectoryShot} windowTitle="ActSpace · 执行轨迹" stage="slate"
+              caption="执行轨迹：读了什么、跑了什么、哪里失败，按时间排好。"
+              alt="ActSpace 界面（示例数据）：执行轨迹顶部是按轮次排开的输入、模型、工具时间线，下面逐行列出用户、助手和工具调用，其中一条检查命令失败、一条被用户停止"/>
+            <ShotFigure label="图 6" image={approvalShot} windowTitle="ActSpace · 清理构建产物" stage="mint"
+              caption="审批：会改变环境的命令先问你，放行到什么程度由你定。"
+              alt="ActSpace 界面（示例数据）：Agent 请求运行 pnpm test，审批卡标着真实环境，右侧是拒绝、本会话允许 pnpm 和运行三个按钮；下方打开的权限模式菜单里有自动和完全权限两项"/>
+          </div>
+          <p>右侧的上下文面板把每次请求拆开：系统提示词、工具、规则、Skills 和会话内容各占多少，哪一段被压缩过。<a class="inline-link" href={sitePath('/docs/context/')}>了解上下文管理 →</a></p>
+        </section>
+
+        <section class="qa" id="start" aria-labelledby="start-title">
+          <p class="qa-index">07</p>
+          <h2 id="start-title">从哪里开始？</h2>
+          <p class="qa-lead">下载桌面端，接上一个模型，交给它一件小事。</p>
+          <p>不用先理解上面这些。第一天它就是一个能干活的 Agent；剩下的，用着用着会自己出现。</p>
+          <Everywhere bare/>
+        </section>
+      </div>
+    </div>
+
+    <Closing title={['给下一个问题，', '一个空间']}/>
+  </main>
+</BaseLayout>
+<script>
+import { initializeRail } from '../../scripts/home-rail';
+initializeRail();
+</script>

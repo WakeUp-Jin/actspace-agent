@@ -1,0 +1,31 @@
+---
+// 「和现在的 Agent 有什么不同」：逐项对照。左列是多数 Agent 产品的常见做法，不点名具体产品。
+import { differences } from '../../lib/home-v7';
+
+interface Props {
+  title?: string;
+  lede?: string;
+  /** 放在文章式版面里时不要外层标题，只要表。 */
+  bare?: boolean;
+  id?: string;
+}
+const { title = '和现在的 Agent 有什么不同', lede = '多数 Agent 是做好的成品，所有人用同一个。ActSpace 里，模型之外的每一部分都可以换，而且 Agent 自己会换。', bare = false, id = 'difference' } = Astro.props;
+---
+<section class:list={['difference', { wrap: !bare, bare }]} id={bare ? undefined : id} aria-labelledby={bare ? undefined : `${id}-title`} aria-label={bare ? '和多数 Agent 产品的对照' : undefined}>
+  {!bare && <div class="section-head">
+    <h2 id={`${id}-title`}>{title}</h2>
+    <p>{lede}</p>
+  </div>}
+  <table class="diff-table">
+    <thead>
+      <tr><th scope="col"><span class="sr-only">对照项</span></th><th scope="col">多数 Agent 产品</th><th scope="col" class="ours">ActSpace</th></tr>
+    </thead>
+    <tbody>
+      {differences.map((row) => <tr>
+        <th scope="row">{row.topic}</th>
+        <td data-label="多数 Agent 产品">{row.common}</td>
+        <td class="ours" data-label="ActSpace">{row.ours}</td>
+      </tr>)}
+    </tbody>
+  </table>
+</section>

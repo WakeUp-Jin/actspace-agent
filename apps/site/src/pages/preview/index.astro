@@ -1,0 +1,53 @@
+---
+// 首页候选对比页：三个版本的一句话、叙事顺序和入口。选定后这一页连同没选中的候选一起删除。
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { definition } from '../../lib/home-v7';
+import { sitePath } from '../../lib/site-path';
+import '../../styles/home.css';
+import '../../styles/home-v7.css';
+
+const versions = [
+  {
+    id: 'a', name: 'A · 直说', angle: '产品优先',
+    line: ['会改进自己的', '本地 Agent 工作台'],
+    pitch: '首屏直接给定义，三句话说完是什么、做什么、不同在哪，然后逐项对照。适合第一次来、想快速判断「这是不是我要的东西」的人。',
+    order: ['一句定义 + 插件舞台', '三句话', '和现在的 Agent 逐项对照', '它怎么改自己', 'Agent 名册', 'Space', '看得见、管得住', '基础功能', '在哪用', '我们的想法'],
+  },
+  {
+    id: 'b', name: 'B · 问答', angle: '想法优先',
+    line: ['ActSpace 是什么？'],
+    pitch: '整页是一篇文章，按读者会问的七个问题排开，每一问先给一句回答，再给解释、一句主张和一张真实界面。文字最多，立场最明确。',
+    order: ['它是什么', '和现在的 Agent 有什么不同', '它怎么改进自己', '改出来的东西去哪了', '一个 Agent 不够怎么办', '我怎么知道它在干什么', '从哪里开始'],
+  },
+  {
+    id: 'c', name: 'C · 时间线', angle: '差异优先',
+    line: ['越用，', '越是你的 Agent。'],
+    pitch: '首屏用四个时刻的真实界面讲一条线：今天交给它一件事，用了一阵它提出改自己，批准之后它有了名字，事情变大时它们一起做。正文沿同一条线展开。',
+    order: ['四个时刻的首屏', '今天：交付与基础功能', '用了一阵：自进化', '你批准之后：Agent 名册', '事情变大时：Space', '从头到尾：看得见', '所以有什么不同', '在哪用'],
+  },
+];
+---
+<BaseLayout title="首页候选对比 | ActSpace" description="ActSpace 官网首页的三个候选版本：一句话定位、叙事顺序和首屏各不相同。">
+  <meta slot="head" name="robots" content="noindex" />
+  <main id="main-content" class="home home-v7 chooser">
+    <header class="wrap chooser-head">
+      <p class="essay-kicker">开发预览 · 首页候选</p>
+      <h1>三个首页，回答同一个问题</h1>
+      <p class="chooser-question">ActSpace 是做什么的？</p>
+      <p class="chooser-answer">{definition}</p>
+      <p class="chooser-note">三个版本用的是同一套事实和同一批真实截图，纸本视觉也不变。不同的是一句话怎么说、先讲什么后讲什么、首屏放什么。</p>
+    </header>
+    <ul class="wrap chooser-grid">
+      {versions.map((version) => <li>
+        <a class="chooser-card" href={sitePath(`/preview/home-${version.id}/`)}>
+          <span class="chooser-tag"><b>{version.name}</b>{version.angle}</span>
+          <strong>{version.line.map((line) => <span>{line}</span>)}</strong>
+          <p>{version.pitch}</p>
+          <ol>{version.order.map((step) => <li>{step}</li>)}</ol>
+          <span class="text-link">打开这一版 <span class="arrow" aria-hidden="true">→</span></span>
+        </a>
+      </li>)}
+    </ul>
+    <p class="wrap chooser-foot">选定版本之前，现行首页不动。<a class="inline-link" href={sitePath('/')}>查看现行首页 →</a></p>
+  </main>
+</BaseLayout>
