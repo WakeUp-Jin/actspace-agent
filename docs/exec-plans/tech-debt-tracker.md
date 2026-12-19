@@ -8,7 +8,7 @@
 
 ## Windows 桌面体验
 
-- 2026-12-17　[多轮实机验收](../exec-runs/20261214-windows-v020/execution-summary.md)已覆盖日常会话、文档、Space、设置、后台活动、拒绝审批和退出恢复。单次允许仍由测试客户端操作，桌面「允许」按钮、真实外部引擎账号、Chrome 扩展授权、休眠恢复和多屏待验。无 Git 本地会话与两种 Linux 评测 CLI 已验证，普通用户不能创建文件符号链接，有该能力的 Windows 环境还需运行工作区的 4 项文件链接用例。Windows 当前可使用默认应用和资源管理器，尚无 macOS 的关联应用列表。便携 ZIP 未签名，使用手动更新，远端三端 CI 尚未执行。空配置首窗和 Host 就绪是不同指标，后续在并行构建等高负载下分别记录。
+- 2026-12-17　多轮实机验收（`docs/histories/2026-12/20261214-2208-windows-compatibility.md`）已覆盖日常会话、文档、Space、设置、后台活动、拒绝审批和退出恢复。单次允许仍由测试客户端操作，桌面「允许」按钮、真实外部引擎账号、Chrome 扩展授权、休眠恢复和多屏待验。无 Git 本地会话与两种 Linux 评测 CLI 已验证，普通用户不能创建文件符号链接，有该能力的 Windows 环境还需运行工作区的 4 项文件链接用例。Windows 当前可使用默认应用和资源管理器，尚无 macOS 的关联应用列表。便携 ZIP 未签名，使用手动更新，远端三端 CI 尚未执行。空配置首窗和 Host 就绪是不同指标，后续在并行构建等高负载下分别记录。
 
 ## Agent 存储遗留
 
@@ -23,7 +23,7 @@
 | 2026-09-26 | renderer 间距 | 组件中仍有 `p-[7px]`、`gap-[9px]`、`py-[5px]` 等间距写死值。2026-11-10 统计：desktop 45 文件 99 处、web 6 文件 8 处，共 107；值集中在 `7px`（32）、`3px`（18）、`5px`（10）、`18px`（10），工具类集中在 `gap`（24）、`py`（20）、`pl`（15）。已按文件计数写入 `scripts/spacing-literal-baseline.json`，`check:frontend-tokens` 守住只减不增；`w-[…]` / `h-[…]` / `max-w-[…]` 等尺寸任意值（约 230 处）不在此列。 | 不做一次性全量替换（会改 50 个文件的视觉，无法逐个复看）。改到哪个文件就把它的任意值收到相邻刻度并收紧基线，规则见 token 规范 §6；存量集中的 `right-panel/`（24）、`space/`（18）、`messages/`（17）可以各开一个小任务整批收。 |
 | 2026-09-26 | 内容边界 CSS | `styles/markdown.css`、`diff.css`、`tool-result.css`、`web-tool.css` 内部仍用 px 字号。 | 这些文件服务模型输出和第三方 DOM，改为 `var(--text-act-*)` 前需逐个对照渲染结果。 |
 | 2026-11-09 | 图标尺寸 | `front-视觉token规范.md` §12 定了图标尺寸档位（12 / 14 / 16 / 18 / 20 / 22），但 renderer 与 web 里仍有约 190 处 `size={11 / 13 / 15 / 17 / 19 / 21}` 等非档位值（15 约 100 处、13 约 85 处），没有纳入 `check:frontend-tokens`。 | 按区域在 Electron 里对照收敛到相邻档位（13→14、15→16），改完再给脚本加 `size` 档位规则；期间不新增非档位值。 |
-| 2026-09-26 | 未迁移的按钮形态 | 菜单项（Composer 命令菜单、模型列表）、下拉触发器（Composer 模式 / 模型选择器）、分段控件（预览 / 源码切换）仍是各自的样式常量；Composer 附件删除按钮、Sidebar 会话行置顶 / 归档等内联按钮未改为 `IconButton`。2026-10-06：消息操作菜单和 `SettingsSelect` 已由 Desktop 前端重构 16 改用 `ui/Menu`、`ui/Select`；原生按钮数由 `check:frontend-tokens` 的基线守住，不再增加。 | Composer 的随 09 迁移；分段控件随 `active/20260926-frontend-ui-components-foundation.md` 的 `Tabs`。 |
+| 2026-09-26 | 未迁移的按钮形态 | 菜单项（Composer 命令菜单、模型列表）、下拉触发器（Composer 模式 / 模型选择器）、分段控件（预览 / 源码切换）仍是各自的样式常量；Composer 附件删除按钮、Sidebar 会话行置顶 / 归档等内联按钮未改为 `IconButton`。2026-10-06：消息操作菜单和 `SettingsSelect` 已由 Desktop 前端重构 16 改用 `ui/Menu`、`ui/Select`；原生按钮数由 `check:frontend-tokens` 的基线守住，不再增加。 | Composer 的随 09 迁移；分段控件见下面「基础组件」一行。 |
 
 ## Desktop 前端组件遗留
 
@@ -32,12 +32,16 @@
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
 | 2026-10-06 | renderer / 文件行数 | `settings/SettingsPrimitives.tsx` 868 行、`workspace/WorkspaceChromeControls.tsx` 683 行（2026-12-19 复查），超过 500 行（RightPanel 已拆到 `right-panel/`，不再超标）。SettingsPrimitives 剩下的组件都被两个以上设置文件使用，再降要拆成多个文件。 | SettingsPrimitives 按行 / 表单控件 / 菜单拆成 `settings/primitives/`；WorkspaceChromeControls 按控件拆。 |
-| 2026-11-10 | renderer / 文件行数 | 2026-11-10 复查 `main`，超过 500 行且未登记的还有 5 个：`App.tsx` 1703（2026-12-19 复查；11 `useState`、17 `useEffect`、66 `useCallback`、11 `useRef`，会话列表、工作区、队列、发送、evict、侧边对话全在一个函数里）、`trajectory/builder.ts` 791、`stats/stats-ui.tsx` 617、`harness-stats/HarnessStatsCards.tsx` 523、`components/Composer.tsx` 523。 | `App.tsx` 走 [App 装配层拆分计划](active/20261110-app-assembly-split.md)；`builder.ts` 按事件种类拆成 `trajectory/builders/`（纯函数，带单测）；`stats-ui.tsx` 把 `DataTable`、环形图、`StatsCard` 各自成文件；`HarnessStatsCards.tsx` 按卡片拆；`Composer.tsx` 刚过线，随 09 的 Composer 收尾一起看。 |
+| 2026-11-10 | renderer / 文件行数 | 2026-11-10 复查 `main`，超过 500 行且未登记的还有 5 个：`App.tsx` 1703（2026-12-19 复查；11 `useState`、17 `useEffect`、66 `useCallback`、11 `useRef`，会话列表、工作区、队列、发送、evict、侧边对话全在一个函数里）、`trajectory/builder.ts` 791、`stats/stats-ui.tsx` 617、`harness-stats/HarnessStatsCards.tsx` 523、`components/Composer.tsx` 523。 | `App.tsx` 见下面「`App.tsx` 装配层」一行；`builder.ts` 按事件种类拆成 `trajectory/builders/`（纯函数，带单测）；`stats-ui.tsx` 把 `DataTable`、环形图、`StatsCard` 各自成文件；`HarnessStatsCards.tsx` 按卡片拆；`Composer.tsx` 刚过线，随 09 的 Composer 收尾一起看。 |
 | 2026-10-06 | renderer / 手写弹层 | `right-panel/RightPanelTabStrip.tsx` 的标签溢出菜单（菜单项里嵌「关闭标签」按钮）没有迁到 `components/ui/`，仍自己监听 Escape 和外部点击（`ModelMultiSelector` 已随模型页重做删除）。 | 先改交互（关闭按钮挪出菜单项或改子菜单）再换 `ui/Menu`。 |
 | 2026-10-06 | renderer / 死入口 | `ProviderKeyModal` 打不开：`SettingsPage` 传下去的 `onConnectProvider` 在 `settings/sections/` 里没有调用方（16 之前的 `ProvidersSection` 也只解构不调用）。 | 确认 Provider Key 是否已全部改由模型连接向导录入；是就删掉 `ProviderKeyModal` 和这条 prop，否则补上入口。 |
 | 2026-10-06 | renderer / 窄窗 | 窗口最小宽度 480 时打开侧栏覆盖层，会话右键菜单的「复制」子菜单（208px）左右都放不下，翻到左侧后左边约 52px 出界。Radix 只翻转，不在水平方向挪。 | 子菜单加 `max-w-[calc(100vw-16px)]` 并允许文字截断，或窄窗下把两个复制项平铺到主菜单。 |
 | 2026-10-06 | renderer / Composer 跨会话状态 | Composer 不按会话重挂（16 之前两个有消息的会话之间也不重挂）：远端会话 A 发送中切到 B，B 的发送按钮也被 `sending` 禁用，直到 A 的请求结束；A 里选的模型运行时选项会带到 B。A 发送中切走、随后失败时，附件只靠 App 的恢复草稿（不带预览）找回，原来的预览 URL 不释放。 | `sending` 按 `draftKey` 记；运行时选项按会话存；失败时把附件写回 A 的附件草稿，和 `draftRestore` 的顺序一起定。09（2026-10-07）只把这部分搬进 `composer/use-composer-send.ts`、`use-composer-model.ts`，行为未改，建议单独做一个「Composer 草稿按会话隔离」小计划。 |
 | 2026-11-10 | renderer / 无障碍 | Biome a11y 组已按 `recommended` 打开（零命中的进 error、8 条共 22 处为 warn），但存量几十处、修法等于重做交互语义的 6 条仍关着：`useSemanticElements` 44、`useAriaPropsSupportedByRole` 39、`noStaticElementInteractions` 30、`noNoninteractiveElementInteractions` 30、`noNoninteractiveTabindex` 11、`useFocusableInteractive` 11，主要是 `div` / `tr` 上的 `onClick` 和手写 `role`。分层与各条原因见 `docs/coding-standards/lint-conventions.md`。 | 先清 22 处 warn 并升 error（`useKeyWithClickEvents` 的 6 处多数可以直接换 `PlainButton`）；6 条 off 的规则等桌面端 a11y 专题，按 `right-panel/`、`trajectory/`、`settings/` 分批打开。 |
+| 2026-12-19 | renderer / `App.tsx` 装配层 | `App.tsx` 1703 行，会话列表、当前会话读取、工作区与模型、任务队列与审批、发送与中止、evict、会话动作、侧边对话八件事写在一个函数体里。2026-11-10 立过拆分计划（每件事拆成一个 `use-*` hook，App 只留装配，目标 300 行以内；Context 字段和 `WorkbenchLayout` 的 prop 不变，现有 `test/app-*.test.tsx` 一行不改地通过），一直没开始，2026-12-19 降级到这里。 | 要做时重新立项。原计划带每件事的行数、目标文件和里程碑顺序：`git show d7be2aaf:docs/exec-plans/active/20261110-app-assembly-split.md`。 |
+| 2026-12-19 | renderer / 基础组件 | `components/ui/` 还没有 `Switch` 和 `Textarea`：开关写在 `settings/SettingsPrimitives.tsx`，输入框是 Composer 自己的。标签条已有 `UnderlineTabs`，分段控件（预览 / 源码切换）还是各自的样式常量。2026-09-26 的前端基础组件计划只剩这几件，2026-12-19 降级到这里。 | 先盘点设置页开关、各处输入框的真实复用点，再各做一个切片；规范写进 `docs/design-docs/frontend/front-组件与交互模式规范.md`。 |
+| 2026-12-19 | renderer / Composer `@` 文件引用 | 编辑器内的 `@` 文件引用没有实现：Composer 正文还是原生 `textarea`，仓库里只有 ProseMirror 依赖和 `test/editor-poc.test.tsx` 的可行性验证。内容块契约和回复批注已经交付。2026-09-28 的计划只剩这一段，2026-12-19 降级到这里。 | 目标设计在 `docs/design-docs/frontend/front-composer-file-mentions-and-response-annotations.md` 第 4 节。要做时重新立项，原子计划和验收清单：`git show d7be2aaf:docs/exec-plans/active/20260928-composer-mentions-annotations/pb-editor-file-mentions.md`。 |
+| 2026-12-19 | renderer / 回复批注的实机边界 | 回复批注交互重做（2026-10-01）在真实 Electron 里主要流程通过，四条边界没有签收：中文候选态 Enter 只确认候选、鼠标按住时隐藏、视口底部翻转；定位失败的几种降级（未加载、不匹配、唯一回退、歧义）；提交前失败时正文、评论、引用原样恢复且不串会话；评论框滚出再回屏、跟随系统主题翻转。 | 改到回复批注时补验；逐项记录在 `git show d7be2aaf:docs/exec-runs/20260928-composer-mentions-annotations/pa2-computer-use/acceptance.md`。 |
 
 ## Desktop 安全遗留
 
@@ -251,6 +255,7 @@
 | 2026-11-29 | 自写插件底座 | Electron 验收 E1–E12 已在开发版上用 CDP 跑过，全部通过（三处失败修好后复验）。还没覆盖的：原生窗口和菜单层面；真实模型下 Agent 照 `actspace-docs` 写插件的成功率；`构建并更新` 后打包版的启动器、重建、回退，以及"立即重启"能不能自己重开窗口（开发模式下不会）。 |
 | 2026-12-02 | Harness 自进化 | P7 的 Electron 1–10 项在开发版上用 CDP 跑过并通过，验收后的修复（HV2-01 失败原因显示、HV2-02 候选评估启动、HV2-04/05/06 页面细节）只过了单测和浏览器截图，没有在 Electron 里复验。Daytona 云端评估、带 Linux 命令行包的正式安装包、真实 Bearer 服务凭据都没有实跑。 |
 | 2026-12-03 | 手机端 V2 | 只在 Chromium 移动模拟（Playwright，390×844 触屏）里验过。iPhone Safari 的配对、流式回复、两种审批、添加到主屏幕后重开、横竖屏和软键盘都没验，步骤见 `docs/todo.md`「手机端 V2 的真机验收」。 |
+| 2026-12-13 | 服务边界 V1–V3 | 真实验收只用了 DeepSeek 和 ad-hoc 签名的包。没验：`actspace space present`（只有外部引擎成员有命令交付入口）；Developer ID 签名和公证；审批预览的截断（真实运行没触发）；加密直连（公网直连用的是明文 `ws`）；网页端「结果未知」的真实样本；出借端独立策略直接拒绝；多设备同时答复；真实断电；跨机时钟偏差和 6 小时保留期。 |
 
 ## 外部引擎 Agent 遗留
 
@@ -258,6 +263,21 @@
 |---|---|---|---|
 | 2026-12-07 | engine-runner / 免审批读 | 允许读引擎记录文件的精确路径登记在内存里，应用重启后清空；旧会话要再跑一轮才重新登记，在那之前读这些路径会弹审批。 | 有用户反馈再改成从会话日志 `request/header` 的 `engine.recordPath` 启动时重建。 |
 | 2026-12-12 | 服务 / 对外连接 | 服务器上的服务默认监听所有网卡，不加密也能连，配对令牌明文传输。服务与客户端边界设计的决定 22 定了这一轮不改。 | 做对外加密时一起改：默认只听本机，对外要 `wss://` 或走 SSH。 |
+
+## 服务边界 V1–V3 遗留
+
+2026-12-13 服务边界（#153）真实验收时记下的非必改问题。之后没有逐条复查，改到对应区域时先确认还在不在。各包复验时的未验范围在 `docs/histories/2026-12/` 的 `20261212-1750-service-boundary-v1.md`、`20261212-2333-service-boundary-v2.md`、`20261213-0026-service-boundary-v3.md`。
+
+| 日期 | 区域 | 债务描述 | 后续动作 |
+|---|---|---|---|
+| 2026-12-13 | 服务器 / 入口 | 远程服务器没有新建实例的界面或命令行入口；服务器 CLI 不能列出实例和会话，也没有删除模型连接的命令；本机 `apps/cli` 不能连接远程服务；手机网页端没有实例名册。 | 按使用反馈排。 |
+| 2026-12-13 | 模型连接 | 「更换模型」或移除后再添加会留下重复连接；桌面下发的连接把 `providerId` 写成 `openrouter`，实际地址是 DeepSeek；没有模型的实例只显示「默认模型」。 | 改服务器模型配置时一起修。 |
+| 2026-12-13 | 审批与权限的文案 | 离线改权限时报英文 `Peer disconnected`；展开拒绝结果后仍显示 `Denied`；「替我审批」受权限上限约束变成「自动」时没有提示；两台设备给出相反答复时，没生效的一方没有提示；托盘不显示请求在沙箱外执行的理由；借手 `glob`、`grep` 的审批卡不显示匹配模式。 | 改审批卡或托盘时一起修。 |
+| 2026-12-13 | 会话显示 | 中断后续跑达到上限时只显示 `Worked for 34s`；设备被撤销后会话页停在「已断开 / 加载中」；命令运行中切走再回来，工具行丢失命令预览；同名默认成员在托盘和库里难以区分；成员改名或移出后，库里的来源名称不自动刷新。 | 有用户反馈再排。 |
+| 2026-12-13 | 手机网页端显示 | 第一条命令待批时，把排队的第二条标成「执行了 1 个命令」；约 25 秒的一轮显示成「工作了 1 秒」；已中止的读取、搜索块仍写「读取了 / 搜索了」。 | 改 `apps/web` 时间线时一起修。 |
+| 2026-12-13 | 状态和记录 | 刷新后有时打开另一条普通会话；快照到达前快速发送，可能把默认值写进会话；Agent 查询失败的结果会被缓存，窗口内不重试；旧审批清理可能中止完全同号的新执行；断线时没送达的取消会占用待提交判断的名额。 | 有复现再修。 |
+| 2026-12-13 | 交付文件 | 最终文件落地和交付收据之间没有跨文件的原子事务：整份意图或收据被手工删掉可能重复放置，中止可能留下空暂存文件或临时记录。只在本机 APFS 上用 SIGKILL 验过，没验跨文件系统和断电。 | 有重复交付的反馈再做。 |
+| 2026-12-13 | 测试 | 全量测试在负载下偶发超时，涉及 `packages/external-engine/engine-driver/src/test/driver.test.ts`、`packages/harness-evolution/harness-repo/src/test/evolution-history.test.ts`、`packages/harness-evolution/plugin-manager/src/test/refresh.test.ts`，单个 worker 复跑都通过，没查到具体原因；Space 包的 `server-member.test.ts` 等 20 毫秒就检查改名结果，负载高时可能读到旧名。 | 再次偶发时查原因。 |
 
 ## 文档遗留
 

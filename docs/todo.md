@@ -4,23 +4,43 @@
 
 ## v0.2.0 正式版
 
-`v0.2.0-rc.1` 已在 2026-12-18 公开为 Pre-release（Windows 正式支持，PR #158）。计划见 [Windows 正式支持与 v0.2.0](exec-plans/active/20261214-windows-v020/README.md)。
+`v0.2.0-rc.1` 已在 2026-12-18 公开为 Pre-release（Windows 正式支持，PR #158）。做过什么见 `docs/histories/2026-12/20261214-2208-windows-compatibility.md`，没覆盖到的项在[技术债「Windows 桌面体验」](exec-plans/tech-debt-tracker.md#windows-桌面体验)。
 
-- [ ] **读 Windows 执行摘要。** [execution-summary](exec-runs/20261214-windows-v020/execution-summary.md)，没覆盖到的项在[技术债「Windows 桌面体验」](exec-plans/tech-debt-tracker.md#windows-桌面体验)。
-- [ ] **发正式版。** 候选版试用没问题后，按[发布计划](exec-plans/active/20261214-windows-v020/release.md)第 3 节把版本改成 `0.2.0`、打 `v0.2.0`，确认四档产物和更新清单。发完删除计划和执行记录。
+- [ ] **发正式版。** 候选版试用没问题后，在一个 PR 里把 `apps/desktop/package.json` 的版本改成 `0.2.0`、更新发布说明，合入后由 `release.yml` 自动打 `v0.2.0` 并公开为 Latest（步骤见 [CICD](CICD.md)「合并后自动发布」）。不要改名复用候选包。发完确认四档产物（macOS arm64、x64，Linux x64，Windows x64）、更新清单和校验和能下载。
+- [ ] **把「CI 汇总」设成 `main` 的必需检查。** 要仓库管理权限，和已有的「仓库基础检查」一起设。
 
 ## 服务边界 V1–V3 要拍板的事
 
-实现已合入 `main`（PR #153）。下面几条是夜间执行时编排者先批准、留给用户确认的决定，原文在 [V2 计划](exec-plans/active/20261212-service-boundary-v2/README.md)和 [V3 计划](exec-plans/active/20261212-service-boundary-v3.md)的「决策记录」「后续」。确认完这两份计划就可以删。
+实现已合入 `main`（PR #153）。下面是夜间执行时编排者先批准、留给用户确认的决定。计划和执行记录已经删除，原文从 git 历史里读（`git show d7be2aaf:docs/exec-runs/20261212-service-boundary-v3/execution-summary.md`，V1、V2 把文件名里的 `v3` 换掉、读 `execution-process.md`）。
 
-- [ ] **V2 新增的 Space 方法。** `spaces.sendMember`、`spaces.stopMember`、`spaces.setMemberPermission`；`spaces.markViewed` 用 `viewId`，收据带 `workDir`；删旧代理声明、desk 和用户 `files.place`。
-- [ ] **V2 改权限失败时的行为。** 失败时保留已生效项，不发布新默认值；`tool_approval_required` 加可选 `origin`、`preview`。
-- [ ] **V2 加入前说明。** 不加契约和界面，`userForwarding` 只供预检；说明位置、首次调用前输入框还没定。
-- [ ] **V3 借用 Bash 的审批预览。** `ApprovalRequest.handCommand`：人工和审批模型看同一条脱敏预览，上限 4096 个 UTF-16 单元。
-- [ ] **V3 待提交判断的上限。** 每会话、每配对各 2000 个，全服务 4000 个；`ask` 身份保留 6 小时。
-- [ ] **V3 原始参数。** 本人客户端仍收到 `assistant/message` 原始参数，要不要脱敏；借手 glob、grep 要不要回传脱敏表达式。
-- [ ] **V1 手工添加的文本模型。** 工具能力未知时仍可选、保留未知，是否接受。
-- [ ] **读 V3 执行摘要。** [execution-summary](exec-runs/20261212-service-boundary-v3/execution-summary.md)。V1、V2 只有过程记录，遗留都在对应 history 的「未验证与遗留」。
+V2 服务之间的往来：
+
+- [ ] **新增的 Space 方法。** `spaces.sendMember`、`spaces.stopMember`、`spaces.setMemberPermission`；`spaces.markViewed` 用 `viewId`，收据带 `workDir`；删旧代理声明、desk 和用户 `files.place`。
+- [ ] **改权限失败时的行为。** 失败时保留已生效项，不发布新默认值；`tool_approval_required` 加可选 `origin`、`preview`。
+- [ ] **加入前说明。** 现在不加契约和界面，`userForwarding` 只供预检。说明放在哪里、首次调用前的空面板要不要给输入框，还没定。
+- [ ] **窗口修复的范围。** 修复扩到了实时消息、权限控件和借手来源，是否接受。
+
+V3 手：
+
+- [ ] **借用 Bash 的审批预览。** `ApprovalRequest.handCommand`：人工和审批模型看同一条脱敏预览，上限 4096 个 UTF-16 单元；格式识别不能覆盖任意文本。授权范围需要遮盖时只给单次审批。
+- [ ] **待提交判断的上限。** 每会话、每配对各 2000 个，全服务 4000 个；`ask` 身份保留 6 小时，没送达的取消会延长占位。
+- [ ] **原始参数。** 本人客户端仍收到 `assistant/message` 原始参数，要不要脱敏；借手 glob、grep 要不要回传脱敏表达式。
+- [ ] **公共层脱敏也作用在本机。** 本机工具结果的键、标签和错误路径也被脱敏，是否接受。
+
+2026-12-13 真实验收时编排者定的六条：
+
+- [ ] **工具状态以服务日志为准。** 未派发记 `not-started`，不计执行次数；已派发但没有结果记 `outcome-unknown`，计一次。
+- [ ] **借手 Bash 的执行目的。** 用可选字段 `ApprovalRequest.handIntent` 传脱敏、限长后的目的，实时待答和恢复共用，不写进日志。
+- [ ] **库的刷新。** `SpaceChange` 加 `library-changed`，交付让库清单变化时服务发通知，打开的库随即重读。
+- [ ] **删除实例。** 普通实例没有会话或只有空闲会话时可删；运行、排队或待续的任务会阻止删除；删除后旧会话保留原归属、只读。
+- [ ] **Space 的工作目录。** 创建或重置时没指定、又取不到默认工作目录就报错，提示手选。
+- [ ] **验证者的推理强度**改成 `high`。
+
+V1：
+
+- [ ] **手工添加的文本模型。** 工具能力未知时仍可选、保留未知，是否接受。
+
+验收里记下的非必改问题登记在[技术债「服务边界 V1–V3 遗留」](exec-plans/tech-debt-tracker.md#服务边界-v1v3-遗留)。
 
 ## 外部引擎 Agent 与服务器上的 Agent
 
