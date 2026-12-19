@@ -7,7 +7,19 @@
 - `components/ui/` 只放通用控件，不接收 `modelId`、`sessionId`、`toolName` 这类业务字段；业务组件消费它，不重写按钮、菜单、浮层的样式。
 - 复杂交互（浮层定位、焦点、Esc、键盘导航）基于 Radix 封装；简单控件（`Button`、`IconButton`）用原生 HTML。需要新外观先在基础组件加 variant，不在业务组件新建 `*_BUTTON_CLASS` 常量。
 - 现有原语：`Button` `IconButton` `PlainButton` `Tooltip` `HoverCard` `Menu` `ContextMenu` `Select` `Popover` `Dialog` `ConfirmDialog` `UnderlineTabs` `JsonTree` `ErrorBoundary`。`Switch`、`Textarea` 仍是业务组件自写（设置页 `Toggle`、Composer 输入框），登记在 `docs/exec-plans/tech-debt-tracker.md`「Desktop 前端组件遗留」。
-- 渲染时抛错由 `ErrorBoundary` 接住，只换掉出错的那一块，外面照常可用。现在包了四处：整窗（`main.tsx`，显示「界面出错了」和「重新加载」）、右侧面板的标签内容、设置页的内容区、聊天区单条回复的 Markdown（退回原文）。局部的占位用同文件的 `RenderFailure`（中文主提示、「重试」、收起的「详情」）；`resetKey` 传「内容已经换掉」的依据（标签 id、页 id、正文），它变了就自动重新渲染。新增一块能独立坏掉的界面（面板、整页、单条内容）时照此包一层。事件回调和异步代码里的错误不经过它。
+- 渲染时抛错由 `ErrorBoundary` 接住，只换掉出错的那一块，外面照常可用。局部的占位用同文件的 `RenderFailure`（中文主提示、「重试」、收起的「详情」）；`resetKey` 传「内容已经换掉」的依据，它变了就自动重新渲染。新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时照此包一层。事件回调和异步代码里的错误不经过它。现在包的位置，从外到里：
+
+  | 位置 | 出错时显示 | `resetKey`：什么变了算内容已经换掉 |
+  |---|---|---|
+  | 整窗（`main.tsx`） | 「界面出错了」和「重新加载」 | 无 |
+  | 主栏当前的页：会话、Space、名册、扩展、Harness 自进化（`workbench/MainBoundary.tsx`） | 「这一页出错了」；侧栏、标题栏、右栏照常 | 换页、换会话、换 Space、会话和轨迹互切 |
+  | 会话里每一轮的提问和回复，各一层（`conversation/TurnView.tsx`） | 「这条消息显示出错了」/「这一轮的回复显示出错了」；另一部分、其他轮次和输入框照常 | 这一轮的消息变了。还在流式输出时不逐帧重试，结束时重试一次 |
+  | 单条回复的 Markdown（`messages/MarkdownProse.tsx`） | 退回原文 | 正文变了。流式期间同上 |
+  | 侧栏的 Space 列表和会话列表，各一层（`Sidebar.tsx`） | 「Space 列表出错了」/「会话列表出错了」；另一个列表、上面的入口和「设置」照常 | 会话列表：列表数据变了。Space 列表没有，只能点「重试」 |
+  | 右侧面板的标签内容（`RightPanel.tsx`） | 「面板出错了」 | 换标签、换会话 |
+  | 设置页的内容区（`settings/SettingsPage.tsx`） | 「这一页出错了」 | 换页 |
+
+  Web 端（`apps/web`）不引用桌面端的组件，有自己的一份，只包根部，见 [Web / PWA 客户端规范](front-web-pwa客户端规范.md) §6.6。
 - 不进基础层：`SplitView`（工作台布局底座）、消息块（`BashRunBlock` 等）、只在一处用的列表项。
 - 区域组件放 `components/<区域>/`，不新建 `features/`；拆分与文件行数规则见 [新功能开发清单](front-新功能开发清单.md)。
 
