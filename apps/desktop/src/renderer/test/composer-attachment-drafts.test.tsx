@@ -143,7 +143,7 @@ describe("Composer attachment drafts", () => {
 });
 
 describe("ConversationView composer mount", () => {
-  it("keeps the same Composer when the conversation leaves the blank state", () => {
+  it("keeps the same Composer when the conversation leaves the blank state", async () => {
     const firstMessage: MessageBlock = { kind: "user", id: "user-1", content: "你好", createdAt: "2026-06-02T00:00:00.000Z" };
     const view = (messages: MessageBlock[]) => (
       <TooltipProvider delayDuration={0}>
@@ -153,6 +153,7 @@ describe("ConversationView composer mount", () => {
       </TooltipProvider>
     );
     const rendered = render(view([]));
+    await act(async () => {});
     const input = screen.getByLabelText("消息输入框");
     expect(rendered.container.querySelector(".composer-panel-initial")).not.toBeNull();
     input.focus();

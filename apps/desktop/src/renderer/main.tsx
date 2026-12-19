@@ -6,6 +6,8 @@ import { loadAppearance } from "./appearance/storage";
 import { appApi } from "./api/app";
 import { hasPreloadBridge } from "./api/bridge";
 import { ensureBridge, renderBridgeMissing } from "./bridge-bootstrap";
+import { AppCrashScreen } from "./components/AppCrashScreen";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { remoteSessionPrefs } from "./target/remote-session-prefs";
 import { migrateLegacyRemoteModels, newSessionModels } from "./target/use-model-catalog";
@@ -38,9 +40,11 @@ void ensureBridge().then(async (source) => {
   migrateLegacyRemoteModels(window.localStorage, remoteSessionPrefs, newSessionModels);
   ReactDOM.createRoot(root).render(
     <React.StrictMode>
-      <TooltipProvider delayDuration={350} skipDelayDuration={120}>
-        <App bootstrapState={bootstrapState} />
-      </TooltipProvider>
+      <ErrorBoundary area="app" fallback={({ error }) => <AppCrashScreen error={error} onReload={() => window.location.reload()} />}>
+        <TooltipProvider delayDuration={350} skipDelayDuration={120}>
+          <App bootstrapState={bootstrapState} />
+        </TooltipProvider>
+      </ErrorBoundary>
     </React.StrictMode>
   );
 }).catch((error: unknown) => {

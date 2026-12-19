@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { isAbsoluteWorkDir, WorkDirPicker } from "../components/space/dialogs/WorkDirPicker";
@@ -28,6 +28,7 @@ describe("WorkDirPicker", () => {
     expect(trigger).toHaveTextContent("默认工作区");
     unmount();
     render(<Harness initial="jink-test" />);
+    await act(async () => {});
     expect(screen.getByRole("button", { name: "工作目录" })).toHaveTextContent("找不到这个文件夹，重新选一个");
   });
 

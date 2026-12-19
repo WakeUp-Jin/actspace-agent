@@ -34,6 +34,7 @@ import {
 import { useSessionNarrowInput } from "./space/model/use-session-engine";
 import { useFileFreshness } from "./right-panel/useFileFreshness";
 import { WorkspaceOperationBar } from "./right-panel/WorkspaceOperationBar";
+import { ErrorBoundary, RenderFailure } from "./ui/ErrorBoundary";
 
 const RIGHT_PANEL_CLASS = "flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-line bg-surface";
 // 右面板纵向两段：① tab 条（全宽）→ ② 内容。文件标签（本机图片）在内容上方多一条操作栏；
@@ -74,6 +75,7 @@ export const RightPanel = memo(function RightPanel({
 
   // 侧边对话只在它的主会话下出现；切到别的会话时它的 tab 隐藏，激活的那个退回启动页。
   const visibleActiveTab = activeTab && !isVisibleTab(activeTab, sessionId ?? null) ? null : activeTab;
+  const bodyTab = visibleActiveTab && isTabDisabled(visibleActiveTab, developmentEnabled, agentPanelsEnabled) ? null : visibleActiveTab;
   const showFileBar = developmentEnabled && isWorkspaceFileTab(activeTab);
 
   return (
@@ -81,19 +83,26 @@ export const RightPanel = memo(function RightPanel({
       <RightPanelTabs developmentEnabled={developmentEnabled} agentPanelsEnabled={agentPanelsEnabled} sessionId={sessionId ?? null} />
       {showFileBar ? <WorkspaceOperationBar activeTab={activeTab} workspaceRoot={workspaceRoot} /> : null}
       <div className={RIGHT_PANEL_CONTENT_CLASS}>
-        <RightPanelBody
-          tab={visibleActiveTab && isTabDisabled(visibleActiveTab, developmentEnabled, agentPanelsEnabled) ? null : visibleActiveTab}
-          developmentEnabled={developmentEnabled}
-          agentPanelsEnabled={agentPanelsEnabled}
-          contextState={contextState}
-          contextRevision={contextRevision}
-          sessionId={sessionId}
-          workspaceRoot={workspaceRoot}
-          fileRevalidateKey={fileRevalidateKey}
-          editedPaths={editedPaths}
-          onOpenReview={onOpenReview}
-          onSendToAgent={onSendToAgent}
-        />
+        {/* 一个标签的内容渲染出错时，标签条和对话区照常可用；换标签或换会话就重新渲染。 */}
+        <ErrorBoundary
+          area="right-panel"
+          resetKey={`${bodyTab?.id ?? ""}\u0000${sessionId ?? ""}`}
+          fallback={({ error, retry }) => <RenderFailure className="p-4" message="面板出错了" error={error} onRetry={retry} />}
+        >
+          <RightPanelBody
+            tab={bodyTab}
+            developmentEnabled={developmentEnabled}
+            agentPanelsEnabled={agentPanelsEnabled}
+            contextState={contextState}
+            contextRevision={contextRevision}
+            sessionId={sessionId}
+            workspaceRoot={workspaceRoot}
+            fileRevalidateKey={fileRevalidateKey}
+            editedPaths={editedPaths}
+            onOpenReview={onOpenReview}
+            onSendToAgent={onSendToAgent}
+          />
+        </ErrorBoundary>
       </div>
       <DocsLeaveDialog workspaceRoot={workspaceRoot} />
     </aside>

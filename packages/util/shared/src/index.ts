@@ -64,7 +64,8 @@ export * from "./model-connections";
 
 export * from "./deepseek-model-facts";
 
-export * from "./custom-model-reasoning";
+// 只导出类型：这个模块引用生成的模型目录，导出运行时成员会把整份目录带进桌面渲染端和 Web 的首屏包。
+export type { CustomModelReasoning, ReasoningMatch } from "./custom-model-reasoning";
 export * from "./custom-connection-address";
 export * from "./host-address";
 

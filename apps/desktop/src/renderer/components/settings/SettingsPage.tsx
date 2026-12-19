@@ -28,6 +28,7 @@ import { ToolsSection } from "./sections/ToolsSection";
 import { ChannelsPage } from "./channels/ChannelsPage";
 import { EvolutionSettings } from "./evolution/EvolutionSettings";
 import type { ChannelEntry } from "../space/nav/space-nav-context";
+import { ErrorBoundary, RenderFailure } from "../ui/ErrorBoundary";
 import { UsageStatisticsPage } from "../UsageStatisticsPage";
 import type { UsageQuery } from "../usage/usage-query";
 import { HarnessStatsPage } from "../harness-stats/HarnessStatsPage";
@@ -133,36 +134,43 @@ export function SettingsPage({
           className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-app-bg"
         >
           {settings ? (
-            <SettingsContent
-              section={section}
-              settings={settings}
-              onUpdate={update}
-              onConnectProvider={setKeyModalProvider}
-              onClearProvider={clearProviderKey}
-              onSaveProviderKey={saveProviderKey}
-              onNavigate={navigate}
-              onArchivedSessionsChange={onArchivedSessionsChange}
-              onRefresh={refresh}
-              settingsV4={settingsV4}
-              onUpdateNamespace={updateNamespace}
-              onReplaceSettings={replaceSettings}
-              usageActivitySnapshot={usageActivitySnapshot}
-              usageProgress={usageProgress}
-              onUsageCancel={onUsageCancel}
-              usageLoading={usageLoading}
-              usageError={usageError}
-              onUsageQuery={onUsageQuery}
-              workspaces={workspaces}
-              channelEntry={channelEntry}
-              onChannelEntryHandled={onChannelEntryHandled}
-              hostEntry={hostEntry}
-              onHostEntryHandled={onHostEntryHandled}
-              onCreateHostSession={onCreateHostSession}
-              focusTarget={focusTarget}
-              onFocusHandled={() => setFocusTarget(null)}
-              focusSpeech={focusSpeech && section === "tools"}
-              onSpeechFocused={onSpeechFocused}
-            />
+            // 一页渲染出错时，左侧导航和「返回应用」照常可用；换一页就重新渲染。
+            <ErrorBoundary
+              area="settings"
+              resetKey={section}
+              fallback={({ error, retry }) => <PageShell><RenderFailure message="这一页出错了" error={error} onRetry={retry} /></PageShell>}
+            >
+              <SettingsContent
+                section={section}
+                settings={settings}
+                onUpdate={update}
+                onConnectProvider={setKeyModalProvider}
+                onClearProvider={clearProviderKey}
+                onSaveProviderKey={saveProviderKey}
+                onNavigate={navigate}
+                onArchivedSessionsChange={onArchivedSessionsChange}
+                onRefresh={refresh}
+                settingsV4={settingsV4}
+                onUpdateNamespace={updateNamespace}
+                onReplaceSettings={replaceSettings}
+                usageActivitySnapshot={usageActivitySnapshot}
+                usageProgress={usageProgress}
+                onUsageCancel={onUsageCancel}
+                usageLoading={usageLoading}
+                usageError={usageError}
+                onUsageQuery={onUsageQuery}
+                workspaces={workspaces}
+                channelEntry={channelEntry}
+                onChannelEntryHandled={onChannelEntryHandled}
+                hostEntry={hostEntry}
+                onHostEntryHandled={onHostEntryHandled}
+                onCreateHostSession={onCreateHostSession}
+                focusTarget={focusTarget}
+                onFocusHandled={() => setFocusTarget(null)}
+                focusSpeech={focusSpeech && section === "tools"}
+                onSpeechFocused={onSpeechFocused}
+              />
+            </ErrorBoundary>
           ) : settingsError ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-act-sm text-text-faint">
               {settingsError}

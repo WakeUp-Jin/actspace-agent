@@ -39,6 +39,7 @@ it("Windows 录制 Win 组合时只提交 Electron 注册值，重新打开设�
   expect(update).toHaveBeenCalledExactlyOnceWith({ accelerator: "Super+Alt+K" });
   view.unmount();
   render(<ShortcutSettings settings={saved.mock.calls[0]![0]} onSettingsChange={saved} />);
+  await act(async () => {});
   expect(button()).toHaveTextContent("Win+Alt+K");
 });
 

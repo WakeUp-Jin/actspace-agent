@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TestWorkbenchLayout } from "./helpers/workbench";
@@ -32,6 +32,8 @@ describe("Space 入口", () => {
     act(() => viewStore.reset());
   });
   afterEach(() => {
+    // 先卸载再复位：还停在 Space 页时复位，外壳发现「没有在看的 Space」会再进第一个 Space、重新读它，读完已经在 act 之外。
+    cleanup();
     window.localStorage.clear();
     setViewportWidth(originalInnerWidth);
     act(() => { viewStore.reset(); clearSpaceToast(); });

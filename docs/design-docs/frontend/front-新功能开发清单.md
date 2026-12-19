@@ -35,6 +35,7 @@
 | 看起来是按钮的，用 `R/components/ui/Button` / `IconButton`；保留原生 `<button>` 的要写 `type="button"` 并有可见 focus | [组件规范](front-组件与交互模式规范.md) §2 | `pnpm check:frontend-tokens`（原生按钮数只许减） |
 | 对话框、确认框、菜单、右键菜单、下拉、浮层、悬停卡片只用 `R/components/ui/` 的原语；业务组件不写 `createPortal`、`role="dialog"`，也不为关弹层自己监听 Escape 或 document 点击 | [组件规范](front-组件与交互模式规范.md) §4 | `pnpm check:frontend-tokens` |
 | 只有图标的按钮必须有可读名称和 Tooltip | [组件规范](front-组件与交互模式规范.md) §3 | 评审 |
+| 新增一块能独立坏掉的界面（面板、整页、单条内容）时，外面包 `R/components/ui/ErrorBoundary`，渲染抛错只换掉这一块 | [组件规范](front-组件与交互模式规范.md) §1 | 评审；现有四处由 `R/test/error-boundary.test.tsx` 覆盖 |
 
 ## 4. 文件放在哪、什么时候拆
 
@@ -78,6 +79,7 @@
 | 规则 | 详见 | 检查 |
 | --- | --- | --- |
 | 用例里用 `setupBridge` / `overrideBridge` 换 bridge，不给 `window.actspace` 赋值 | [Preload bridge 与 Mock 规范](front-preload-bridge与mock规范.md) §8 | 评审 |
+| 用例里没预期到的 `console.error`（包括 React 的「not wrapped in act」）会让用例失败：预期内的报错接住并断言，act 警告按对照表改用例 | 同上 §8 | `pnpm --filter @actspace/desktop test` |
 | 新增 IPC 时在 `R/mock/handlers.ts` 补默认实现，或明确不补；新增 mock 场景要同步更新验证文档的场景表 | 同上 §4、§7 | 评审 |
 | 拆出的纯函数和 `use-*` hook 要有单测 | 本页第 4 节 | 评审 |
 | `apps/web` 同样受 `check:frontend-tokens` 和 `check:frontend-theme` 约束，原生 `<button>`、`createPortal`、`role="dialog"` 只允许写在 `apps/web/src/ui/` | [Web / PWA 客户端规范](front-web-pwa客户端规范.md) | `pnpm check:frontend-tokens` |
