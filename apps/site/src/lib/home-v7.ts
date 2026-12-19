@@ -8,6 +8,13 @@ export const RELEASES_URL = 'https://github.com/WakeUp-Jin/actspace-agent/releas
 export const REPO_URL = 'https://github.com/WakeUp-Jin/actspace-agent';
 export const productNote = '产品界面 · 示例数据';
 
+/** 页脚标语：每个候选页的页脚用自己的一句话，方便直接看换了之后的样子。 */
+export const taglines = {
+  a: '会改进自己的本地 Agent 工作台',
+  b: '装在你电脑上的 Agent 工作台，替你干活，也改进自己',
+  c: '越用，越是你的 Agent',
+} as const;
+
 /** 一句定义：三个版本的首屏都要能在这一句里回答「它是什么」。 */
 export const definition =
   'ActSpace 是一个开源的桌面 Agent 应用。Agent 在你的电脑上读代码、跑命令、改文件，交付可以审阅的结果；用久了，它会按你的项目改进自己的工具和提示词，改之前先评估，由你批准。';

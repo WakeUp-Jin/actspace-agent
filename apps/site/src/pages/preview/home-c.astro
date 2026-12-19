@@ -12,7 +12,7 @@ import Mark from '../../components/home-v7/Mark.astro';
 import Everywhere from '../../components/home-v7/Everywhere.astro';
 import Closing from '../../components/home-v7/Closing.astro';
 import { contextPoints, deliverablePoints, trajectoryPoints } from '../../lib/home-features';
-import { evolutionDetailPoints, productNote, rosterPoints, spaceTeamPoints } from '../../lib/home-v7';
+import { evolutionDetailPoints, productNote, rosterPoints, spaceTeamPoints, taglines } from '../../lib/home-v7';
 import { sitePath } from '../../lib/site-path';
 import deliverablesShot from '../../assets/screenshots/home/turn-deliverables.png';
 import evolutionShot from '../../assets/screenshots/home/evolution-detail.png';
@@ -23,7 +23,7 @@ import trajectoryShot from '../../assets/screenshots/home/trajectory.png';
 import '../../styles/home.css';
 import '../../styles/home-v7.css';
 ---
-<BaseLayout title="ActSpace — 越用，越是你的 Agent" description="ActSpace 是一个开源的桌面 Agent 应用：Agent 在你的电脑上替你干活，用久了按你的项目改进自己，改出来的东西归一个有名字的 Agent，事情大了几个 Agent 一起做。">
+<BaseLayout footerTagline={taglines.c} title="ActSpace — 越用，越是你的 Agent" description="ActSpace 是一个开源的桌面 Agent 应用：Agent 在你的电脑上替你干活，用久了按你的项目改进自己，改出来的东西归一个有名字的 Agent，事情大了几个 Agent 一起做。">
   <meta slot="head" name="robots" content="noindex" />
   <main id="main-content" class="home home-v7 home-timeline">
     <PreviewBar current="c"/>

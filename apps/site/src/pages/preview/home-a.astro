@@ -14,7 +14,7 @@ import Everywhere from '../../components/home-v7/Everywhere.astro';
 import Beliefs from '../../components/home-v7/Beliefs.astro';
 import Closing from '../../components/home-v7/Closing.astro';
 import { approvalPoints, contextPoints, trajectoryPoints } from '../../lib/home-features';
-import { evolutionDetailPoints, productNote, RELEASES_URL, rosterPoints, spaceTeamPoints } from '../../lib/home-v7';
+import { evolutionDetailPoints, productNote, RELEASES_URL, rosterPoints, spaceTeamPoints, taglines } from '../../lib/home-v7';
 import { sitePath } from '../../lib/site-path';
 import evolutionShot from '../../assets/screenshots/home/evolution-detail.png';
 import rosterShot from '../../assets/screenshots/home/agent-roster.png';
@@ -25,7 +25,7 @@ import approvalShot from '../../assets/screenshots/home/approval.png';
 import '../../styles/home.css';
 import '../../styles/home-v7.css';
 ---
-<BaseLayout title="ActSpace — 会改进自己的本地 Agent 工作台" description="ActSpace 是一个开源的桌面 Agent 应用：Agent 在你的电脑上读代码、跑命令、改文件，并按你的项目改进自己的工具和提示词，改之前先评估，由你批准。">
+<BaseLayout footerTagline={taglines.a} title="ActSpace — 会改进自己的本地 Agent 工作台" description="ActSpace 是一个开源的桌面 Agent 应用：Agent 在你的电脑上读代码、跑命令、改文件，并按你的项目改进自己的工具和提示词，改之前先评估，由你批准。">
   <meta slot="head" name="robots" content="noindex" />
   <main id="main-content" class="home home-v7">
     <PreviewBar current="a"/>
@@ -43,7 +43,7 @@ import '../../styles/home-v7.css';
     <EvolveLoop/>
     <FeatureShot
       id="evolution" status="live" tag="Harness 自进化" stage="mint"
-      title="每一次修改，都讲得清为什么"
+      title="每一次修改，都讲得清原因"
       description="一条修改点开就是一页：为什么改、有没有用、改了什么，看完再决定。"
       points={evolutionDetailPoints} image={evolutionShot} windowTitle="ActSpace · Harness 自进化" note={productNote}
       alt="ActSpace 界面（示例数据）：一条自进化修改的详情页，标题是 bash 输出太长时只留开头和结尾，依次列出原因、依据、评估通过（现在 12/20、改了以后 14/20）和改了什么，右上角是拒绝和批准按钮"

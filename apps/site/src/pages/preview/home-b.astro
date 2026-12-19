@@ -8,7 +8,7 @@ import EvolveLoop from '../../components/home-v7/EvolveLoop.astro';
 import Everywhere from '../../components/home-v7/Everywhere.astro';
 import ShotFigure from '../../components/home-v7/ShotFigure.astro';
 import Closing from '../../components/home-v7/Closing.astro';
-import { RELEASES_URL } from '../../lib/home-v7';
+import { RELEASES_URL, taglines } from '../../lib/home-v7';
 import { sitePath } from '../../lib/site-path';
 import overviewShot from '../../assets/screenshots/home/workspace.png';
 import evolutionShot from '../../assets/screenshots/home/evolution-detail.png';
@@ -29,7 +29,7 @@ const questions = [
   { id: 'start', short: '从哪开始', question: '从哪里开始？' },
 ];
 ---
-<BaseLayout title="ActSpace 是什么 — 一个会改进自己的本地 Agent 工作台" description="ActSpace 是一个开源的桌面 Agent 应用：Agent 在你的电脑上读代码、跑命令、改文件，并按你的项目改进自己。这一页用七个问题说清它是什么、和现在的 Agent 有什么不同。">
+<BaseLayout footerTagline={taglines.b} title="ActSpace 是什么 — 一个会改进自己的本地 Agent 工作台" description="ActSpace 是一个开源的桌面 Agent 应用：Agent 在你的电脑上读代码、跑命令、改文件，并按你的项目改进自己。这一页用七个问题说清它是什么、和现在的 Agent 有什么不同。">
   <meta slot="head" name="robots" content="noindex" />
   <main id="main-content" class="home home-v7 home-essay">
     <PreviewBar current="b"/>
