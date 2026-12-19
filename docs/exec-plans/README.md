@@ -15,7 +15,6 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
-| [官网首页 V7](active/20261219-site-home-v7.md) | 2026-12-19 三个候选和对比页已做好，在官网 `/preview/` 下；开发计划里自进化 V2、Agent 与 Space 已按用户确认改成已完成。下一步：用户看过实际效果后选一版和一句话，再把它搬到 `/` 并删除其余候选。 |
 | [Windows 正式支持与 v0.2.0](active/20261214-windows-v020/README.md) | 2026-12-17 修复 `57f15b07` 的完整 Windows ZIP、两种 Linux 评测 CLI、原生、桌面、持续负载和全仓回归均通过。进入 PR 评审阶段，三端 CI 以远端检查为准。待用户阅读[执行摘要](../exec-runs/20261214-windows-v020/execution-summary.md)后收尾。 |
 | [服务边界 P0 验证](active/20261212-service-boundary-p0-verify.md) | 2026-12-12 P0 已完成。启动选内置 Node，转发区分入口和来源。双服务恢复有未覆盖项，Developer ID 加固包待用户确认。 |
 | [服务边界 V1 服务独立](active/20261212-service-boundary-v1/README.md) | 2026-12-12 夜间执行。契约第二轮 `7aeaff9f`，服务端 `5b88ed5c`。B、C、D 独立复验中，E 尚未切换桌面主进程。 |

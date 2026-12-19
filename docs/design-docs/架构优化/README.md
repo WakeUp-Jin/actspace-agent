@@ -8,7 +8,7 @@ ActSpace 是一个人在做的产品。如果大公司的 Agent 产品有什么�
 
 ## 判断线
 
-定位来自 [ActSpace 产品概念思路（初稿）](../ActSpace产品概念思路初稿.md)：**会自我进化的 Agent 运行空间**。官网和 [roadmap](../../roadmap.md) 的三个方向是：上下文管理引擎、Harness 自进化、Actor 与 Space。
+定位来自 [ActSpace 产品概念思路（初稿）](../ActSpace产品概念思路初稿.md)：**会自我进化的 Agent 运行空间**。官网和 [roadmap](../../roadmap.md) 的三个方向是：上下文管理引擎、Harness 自进化、Agent 与 Space。
 
 信念“唯变所适”要求空间“加上需要的，去掉多余的”。减法就是 ActSpace 践行自己的信念：一个主张去掉多余的产品，自己不能臃肿。气质“有分寸”也一样：知道自己的场景在哪，不越界，不硬做。
 

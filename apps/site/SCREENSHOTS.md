@@ -1,21 +1,20 @@
 # 官网与文档截图清单
 
-## 2026-12-19 首页 V7 候选与新文档
+## 2026-12-19 首页 V7 与新文档
 
-新功能的截图同样来自桌面端渲染进程的浏览器 mock（示例数据），在 Linux 上用 puppeteer-core 拍，字体别名同下文 `home/approval.png` 一行。每张都是 DPR3，拍之前用「收起会话侧栏」按钮收起侧栏（`workspace.png` 除外），并移除页面底部的提示条（`[role=status].fixed`，mock 里固定有一条插件加载失败的提示）。
+新功能的截图同样来自桌面端渲染进程的浏览器 mock（示例数据），在 Linux 上用 puppeteer-core 拍，字体别名同下文 `home/approval.png` 一行。每张都是 DPR3，拍之前用「收起会话侧栏」按钮收起侧栏，并移除页面底部的提示条（`[role=status].fixed`，mock 里固定有一条插件加载失败的提示）。
 
 | 文件 | 场景与参数 | 用在哪 |
 | --- | --- | --- |
-| `home/workspace.png` | `mock=turn-deliverables`，1180×740，侧栏展开，对话滚到底 | 候选 B 图 1、候选 C 首屏「今天」 |
-| `home/evolution-list.png` | `mock=harness-evolution`，1180×800 视口，裁 `[150, 44, 880, 740]` | 候选 C 首屏、文档 Harness 自进化 |
-| `home/evolution-detail.png` | 同上，点开「bash 输出太长时，只留开头和结尾」，裁 `[150, 44, 880, 650]` | 候选 A、B、C，文档 Harness 自进化 |
-| `home/agent-roster.png` | `mock=space`，点侧栏「Agent 名册」，1180×800 视口，裁 `[40, 44, 1100, 640]` | 候选 A、B、C，文档 Agent 名册 |
-| `home/space-team.png` | `mock=space`，点侧栏「结算页改版」，1180×800 视口，裁 `[0, 0, 1180, 700]` | 候选 A、B、C，文档 Space |
+| `home/evolution-list.png` | `mock=harness-evolution`，1180×800 视口，裁 `[150, 44, 880, 740]` | 文档 Harness 自进化 |
+| `home/evolution-detail.png` | 同上，点开「bash 输出太长时，只留开头和结尾」，裁 `[150, 44, 880, 650]` | 首页「Harness 自进化」块、文档 Harness 自进化 |
+| `home/agent-roster.png` | `mock=space`，点侧栏「Agent 名册」，1180×800 视口，裁 `[40, 44, 1100, 640]` | 首页「Agent 名册」块、文档 Agent 名册 |
+| `home/space-team.png` | `mock=space`，点侧栏「结算页改版」，1180×800 视口，裁 `[0, 0, 1180, 700]` | 首页「Space」块、文档 Space |
 | `home/agent-servers.png` | `mock=hands&view=settings`，1180×800 视口，裁 `[346, 14, 704, 390]` | 文档 服务器上的 Agent 与「手」 |
 
-裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。聚焦区域 `rect` 在 `src/lib/home-v7.ts`，量法是取对应元素的外框再除以裁切框；换图后必须重新量，`src/lib/test/home-v7.test.ts` 只保证不出界。
+裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。聚焦区域 `rect` 在 `src/lib/home-features.ts`，量法是取对应元素的外框再除以裁切框；换图后必须重新量，`src/lib/test/home-features.test.ts` 只保证不出界。
 
-`home/space.png`（「支付链路提速」，画面里还是 Actor）官网已经不用，现行首页的 Space 块也换成了 `home/space-team.png`。文件留着，是因为 `docs/design-docs/site-v6/demos/` 的历史原型还在引用它。
+`home/space.png`（「支付链路提速」，画面里还是 Actor）官网已经不用，首页的 Space 块用的是 `home/space-team.png`。文件留着，是因为 `docs/design-docs/site-v6/demos/` 的历史原型还在引用它。
 
 手机网页端没有拍：它需要连接真实的 Host，用模拟模型时回复是一句占位英文，放到官网上不合适。要补图，需要接一个真实模型跑一段会话再拍。
 
@@ -29,12 +28,13 @@
 
 | 文件 | 场景与参数 |
 | --- | --- |
-| `home/turn-deliverables.png` | `mock=turn-deliverables`，820×2000 CSS、DPR3、侧栏收起；从第二轮用户消息裁到第三轮用量胶囊下方 |
 | `home/trajectory.png` | `mock=long-session&trajectoryFixture=complete`，点「查看执行轨迹」，940×760、DPR3、侧栏收起；`docs/trajectory-inspector.png` 是同一张 |
 | `home/approval.png` | `mock=approval-prefix`，760×470、DPR3（该宽度下侧栏自动隐藏），用 pointer 事件打开「会话权限模式」菜单。2026-11-10 在 Linux 上用 puppeteer-core 重拍：审批卡底栏的「真实环境」文字已改成执行环境图标，权限菜单多了「替我审批」；Linux 上要先用 fontconfig 把 `PingFang SC` → `Noto Sans CJK SC`、`-apple-system` → `Inter` 别名，否则字体和其他几张 macOS 截图对不上 |
 | `home/context-panel.png` | `mock=long-session`，localStorage `actspace.workbench.layout.v1` 设 `rightWidth: 440`，1440×1400 视口（矮了统计格会挤），折叠工具与会话内容分组，只裁右侧面板列；`docs/context-panel.png` 是它切成左右两栏 |
 | `home/space.png` | 点侧栏「支付链路提速」，1060×800、DPR3、侧栏收起 |
 | `docs/workspace-overview.png` | `mock=turn-deliverables`，1440×900、DPR2，侧栏展开 |
+
+`home/turn-deliverables.png`（改动与交付块）在 2026-12-19 首页改版时随那一块一起删了，图在 git 历史里。要重拍：`mock=turn-deliverables`，820×2000 CSS、DPR3、侧栏收起，从第二轮用户消息裁到第三轮用量胶囊下方。
 
 浏览器 mock 里发送消息不经过消息队列，排队与「插入」画面拍不出来，所以首页没有消息队列块。
 

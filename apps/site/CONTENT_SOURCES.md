@@ -13,7 +13,6 @@
 | 页面 | 内容来源与职责 |
 | --- | --- |
 | `/` | 产品介绍、真实截图、快速开始与最近更新入口 |
-| `/preview/` | 首页候选与对比页，开发预览用，`noindex`、不进站点地图；选定后删除 |
 | `/docs` | `src/content/docs/`；维护面向使用者的说明，通过下文来源映射对应当前源码和仓库文档 |
 | `/blog` | `src/content/blog/`；保留作者原文与来源，不因网站排版改写文章观点 |
 | `/updates` | 构建时读取仓库 `docs/releases/feature-release-notes.md`，不维护第二份手写日志 |
