@@ -125,9 +125,9 @@ export interface AgentSettings {
   temperature: number | null;
   /** 主 Agent 最大输出 token；null = 用默认。 */
   maxTokens: number | null;
-  /** 被禁用的工具名列表（由工具开关派生），写入 ACTSPACE_DISABLED_TOOLS。 */
+  /** 被禁用的工具名列表（由工具开关派生）。 */
   disabledTools: string[];
-  /** 「自动审查」开关 → ACTSPACE_BASH_ALWAYS_ASK：每条 bash 命令执行前都要确认。 */
+  /** 「自动审查」开关：每条 bash 命令执行前都要确认。 */
   bashAlwaysAsk: boolean;
 }
 
