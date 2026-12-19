@@ -4,6 +4,7 @@
 
 | 任务 | 入口 |
 |---|---|
+| 安装、从源码运行、打包 | [安装与本地开发](GETTING_STARTED.md) |
 | 仓库协作与维护 | [协作约定](REPO_COLLAB_GUIDE.md)（含编码行为纪律）、[编码规范](coding-standards/README.md)、[执行计划约定](PLANS_GUIDE.md)、[编排执行模式](ORCHESTRATION_GUIDE.md)、[history 约定](HISTORY_GUIDE.md) |
 | 性能与内存 | [性能与内存约定](coding-standards/perf-memory-conventions.md)、[性能待办](exec-plans/perf-backlog.md)、[内存采样工具](tools/heap-monitor/README.md) |
 | 理解当前架构 | [架构总览](ARCHITECTURE.md)、[v2 总体架构](design-docs/agent-plugin-runtime/agent-target-overall-architecture.md)、[packages 地图](../packages/README.md) |

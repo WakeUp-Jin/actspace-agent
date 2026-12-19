@@ -57,52 +57,7 @@ pnpm install
 pnpm dev:log
 ```
 
-<details>
-<summary>Windows 便携版：解压、更新和备份</summary>
-
-核对 SHA-256 后，把 ZIP 完整解压到可写的新目录，运行 `ActSpace.exe`。更新前退出应用并备份主目录和桌面配置，默认分别为 `%USERPROFILE%\.actspace` 和 `%APPDATA%\ActSpace`，项目文件需要另行备份。新版本也解压到新目录，确认会话和设置正常后再处理旧目录。普通对话无需安装 Node.js 或 Git，工作树与提交等功能需要本机 Git。自进化插件试合需要 Git for Windows 2.38 或更高版本。
-
-如果看到「数据目录正在使用中」，请等原来的 ActSpace 完全退出后点「重试」。点「退出」只会关掉这次启动的窗口。
-
-</details>
-
-<details>
-<summary>源码开发：停止、凭据和自进化评估</summary>
-
-Windows 下的仓库检查与打包脚本使用 Git for Windows 提供的 Bash，本页的命令可直接在 PowerShell 中执行。打包准备工作见[构建与发布](docs/CICD.md)。
-
-开发版要在「设置 → 自进化」里安装 Harbor，先跑一次 `pnpm evaluation:fetch-uv`，把钉版本的 uv 放到 `dist/evaluation/uv/`；发布包自带 uv，不用这一步。
-
-结束开发时可直接关闭开发窗口，或在启动终端按 Ctrl+C。Windows 上还可以在同一份源码目录的另一个终端执行 `pnpm dev:stop`，通知运行中的 `pnpm dev` 和 `pnpm dev:log` 退出。请等原终端返回后再启动。已独立运行的便携版和其他项目不受影响。
-
-Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，保存在主目录的 `secrets.json`，请勿分享。主目录默认是 `~/.actspace/`，可用 `ACTSPACE_HOME` 修改；`pnpm dev` 默认用单独的 `~/.actspace-dev/`，第一次从正式主目录复制设置和密钥。Desktop 不读取仓库 `.env` 中的 provider key。目录规则见[目录布局设计](docs/design-docs/core-directory-layout.md)。
-
-</details>
-
-<details>
-<summary>命令行、检查与打包</summary>
-
-CLI 通过当前 shell 的显式环境变量读取 provider 配置。先在本机安全地设置 `DEEPSEEK_API_KEY`，再运行：
-
-```sh
-pnpm --filter @actspace/agent-cli... build
-env LLM_PROVIDER=deepseek node apps/cli/dist/cli.js run --input "hello"
-```
-
-无真实 provider 时可使用 CLI `--mock` 验证 Runtime、Session 和输出契约。完整参数以 `node apps/cli/dist/cli.js --help` 为准。
-
-常用验证，以及打包当前平台的桌面应用：
-
-```sh
-pnpm check:docs
-pnpm check:repo
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm package:desktop
-```
-
-</details>
+Windows 便携版的更新与备份、开发时的主目录和凭据、命令行、检查与打包，见[安装与本地开发](docs/GETTING_STARTED.md)。
 
 ## 截图
 
