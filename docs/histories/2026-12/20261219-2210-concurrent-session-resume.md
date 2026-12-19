@@ -18,7 +18,7 @@
 
 - **`RuntimeSessionController.resume`**：一条没打开的会话正在打开时，后来的 `resume` 等它打开完，拿同一个句柄；前一次失败了，后来的自己再开。正在打开的记在 `#opening` 里，写法和已有的 `#closing`（重新打开等释放完成）一样。打开本身挪到 `#openCold`，内容没有变。
 - **两条新用例**（都在旧代码上失败，报 `Session writer is locked.`）：同时来的两次 `resume` 拿到同一个句柄、两边的 `beforeRecovery` 都跑、`onCreated` 只通知一次；前一次打开失败时，等着的那一次自己打开成功。
-- **设计文档**补一句这个行为。
+- **设计文档**补一句这个行为；**更新日志** 12-19 的「问题修复」加一条。
 
 ### 🧠 Design Intent (Why)
 
@@ -49,7 +49,7 @@
   - 改之后连跑 3 次全部通过，两条会话都恢复。
   - 这一行和临时日志都没有进仓库。
 - `packages/core/runtime` 全部测试：65 个文件、355 条用例全过。
-- `pnpm lint`、`pnpm --filter @actspace/runtime typecheck`、`pnpm check:docs`、改过的设计文档的 markdownlint：通过。
+- `pnpm lint`、`pnpm --filter @actspace/runtime typecheck`、`pnpm check:docs`、改过的两份文档的 markdownlint、站点的更新日志解析测试（`apps/site/src/lib/releases`，14 条）：通过。
 - 没有跑的：其他包的测试、桌面端测试。它们用的是各包构建出来的 `dist`，交给 CI。
 
 ### Unverified & Leftovers（未验证与遗留）
@@ -64,4 +64,5 @@
 - `packages/core/runtime/src/session/session-controller.ts`
 - `packages/core/runtime/src/session/session-release.test.ts`
 - `docs/design-docs/agent-runtime/agent-progressive-session-loading.md`
+- `docs/releases/feature-release-notes.md`
 - `docs/histories/2026-12/20261219-2210-concurrent-session-resume.md`
