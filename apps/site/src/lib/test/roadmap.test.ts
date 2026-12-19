@@ -6,7 +6,7 @@ const source = "docs/roadmap.md";
 describe("parseRoadmap", () => {
   it("loads the repository roadmap source", async () => {
     const result = await loadRoadmap();
-    expect(result.some((item) => item.title === "Actor 与 Space：多 Actor 协作运行时")).toBe(true);
+    expect(result).toContainEqual({ title: "Agent 与 Space：多 Agent 协作运行时", status: "completed", completedAt: "2026-12-04" });
   });
 
   it("parses open and completed tasks in source order", () => {

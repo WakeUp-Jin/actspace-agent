@@ -6,18 +6,19 @@ import FeatureShot from "../components/home/FeatureShot.astro";
 import DirectionStrip from "../components/home/DirectionStrip.astro";
 import HarnessBlock from "../components/home/HarnessBlock.astro";
 import ClosingSection from "../components/home/ClosingSection.astro";
-import { approvalPoints, contextPoints, deliverablePoints, spacePoints, trajectoryPoints } from "../lib/home-features";
+import { approvalPoints, contextPoints, deliverablePoints, trajectoryPoints } from "../lib/home-features";
+import { spaceTeamPoints } from "../lib/home-v7";
 import { sitePath } from "../lib/site-path";
 import deliverablesShot from "../assets/screenshots/home/turn-deliverables.png";
 import trajectoryShot from "../assets/screenshots/home/trajectory.png";
 import approvalShot from "../assets/screenshots/home/approval.png";
 import contextShot from "../assets/screenshots/home/context-panel.png";
-import spaceShot from "../assets/screenshots/home/space.png";
+import spaceShot from "../assets/screenshots/home/space-team.png";
 import "../styles/home.css";
 // 截图都来自桌面端的浏览器演示模式（示例数据），重拍方法见 apps/site/SCREENSHOTS.md。
 const productNote = "产品界面 · 示例数据";
 ---
-<BaseLayout title="ActSpace — 会自我进化的 Agent 运行空间" description="唯变所适。先把本地 Coding Agent 做扎实，接下来会在不同场景里长成各自专业的 Actor。">
+<BaseLayout title="ActSpace — 会自我进化的 Agent 运行空间" description="唯变所适。先把本地 Coding Agent 做扎实，用久了，它会在不同场景里长成各有专长的 Agent。">
   <main id="main-content" class="home">
     <Hero/>
     <TodaySection/>
@@ -56,12 +57,12 @@ const productNote = "产品界面 · 示例数据";
     />
     <HarnessBlock/>
     <FeatureShot
-      id="space" status="wip" tag="Actor 与 Space" stage="slate"
-      title="几位 Actor，一起解决问题"
-      description="Agent 在场景里用久了，会长成有能力、有记忆的 Actor。遇到大问题，Space 把它们聚到一起，你只和协调 Agent 说。"
-      points={spacePoints} image={spaceShot} windowTitle="ActSpace · Space 支付链路提速" note="开发中演示 · 示例数据"
-      alt="ActSpace 开发中演示（示例数据）：Space「支付链路提速」里，协调 Agent 把任务分给性能分析、后端、前端等 Actor，右侧按等你决定、工作中、有结果、空闲分组"
-      link={{ href: sitePath("/docs/what-is-actspace/#产品理念"), label: "阅读产品理念" }}
+      id="space" status="live" tag="Agent 与 Space" stage="slate" natural
+      title="几个 Agent，一起解决问题"
+      description="事情一个 Agent 做不完时，建一个 Space，你只和协调 Agent 说。"
+      points={spaceTeamPoints} image={spaceShot} windowTitle="ActSpace · Space 结算页改版" note={productNote}
+      alt="ActSpace 界面（示例数据）：Space「结算页改版」里，协调 Agent 把任务分给几个 Agent，右栏按状态列出成员，输入框上方是等你批准的操作"
+      link={{ href: sitePath("/docs/space/"), label: "了解 Space" }}
     />
     <ClosingSection/>
   </main>
