@@ -18,7 +18,8 @@ test("Windows ripgrep extracts the pinned ZIP layout, executable and licenses un
     const files = ["rg.exe", "COPYING", "LICENSE-MIT", "UNLICENSE"];
     for (const file of files) await writeFile(join(root, folder, file), file);
     const archive = join(root, asset.file);
-    execFileSync(join(process.env.SystemRoot, "System32/tar.exe"), ["-a", "-cf", archive, "-C", root, folder]);
+    // Names relative to the working directory: tar.exe can't open an absolute path with characters outside the system code page.
+    execFileSync(join(process.env.SystemRoot, "System32/tar.exe"), ["-a", "-cf", asset.file, folder], { cwd: root });
     const out = join(root, "service/bin/rg.exe");
     const config = { assets: { "win32-x64": {
       file: asset.file, sha256: createHash("sha256").update(await readFile(archive)).digest("hex"),
