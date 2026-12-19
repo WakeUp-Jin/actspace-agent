@@ -197,7 +197,7 @@ request/context         每次写
 | Harness 统计：分类、逐项、估算误差、技能目录、工具曝光 | 同一个折叠在每次请求时的结果；技能目录从 `request/system-prompt` 的模型事实读 |
 | 自动压缩触发、容量检查 | 引擎实时内容 + 统一算法（§6.1） |
 
-主进程 SQLite 历史（`context-history-projection.ts`）和 Harness 统计（`harness-stats-projection.ts`）调用和投影**同一个折叠函数**，不再读日志里的估算数。两处 SQLite 的 projector 版本号都要更新，让已有索引重建。
+服务里统计插件的 SQLite 上下文历史（`packages/stats/stats-read-model/src/context-history-projection.ts`）和 Harness 统计（同目录 `harness-stats-projection.ts`）调用和投影**同一个折叠函数**，不再读日志里的估算数。两处 SQLite 的 projector 版本号都要更新，让已有索引重建。
 
 ## 7. 其他读取方
 

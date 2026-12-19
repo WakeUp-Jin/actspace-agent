@@ -100,7 +100,7 @@
 
 ## 实施位置
 
-`apps/desktop/src/renderer/` 下：面板外壳、正文区、目录树在 `components/right-panel/docs/`（`DocsPanel.tsx`、`DocsReader.tsx`、`DocsTree.tsx`、`DocsOutline.tsx`、`DocsLeaveDialog.tsx`）；树模型 `docs-tree-model.ts`；清单与草稿 / 保存 / 新鲜度 `use-docs-listing.ts`、`use-docs-draft.ts`；选中、草稿、展开、筛选、清单状态在 `components/right-panel/RightPanelContext.tsx`；编辑器在 `components/markdown-editor/`；展开盖住聊天区在 `components/SplitView.tsx`、`WorkbenchLayout.tsx`、`WindowChromeBar.tsx`；主进程 IPC `workspaces.listMarkdownFiles` / `workspaces.writeMarkdownFile`（`main/workspace-fs-service.ts`，契约在 `packages/util/shared/src/desktop-bridge/`）；浏览器 mock 数据 `mock/docs-fixture.ts`。
+`apps/desktop/src/renderer/` 下：面板外壳、正文区、目录树在 `components/right-panel/docs/`（`DocsPanel.tsx`、`DocsReader.tsx`、`DocsTree.tsx`、`DocsOutline.tsx`、`DocsLeaveDialog.tsx`）；树模型 `docs-tree-model.ts`；清单与草稿 / 保存 / 新鲜度 `use-docs-listing.ts`、`use-docs-draft.ts`；选中、草稿、展开、筛选、清单状态在 `components/right-panel/RightPanelContext.tsx`；编辑器在 `components/markdown-editor/`；展开盖住聊天区在 `components/SplitView.tsx`、`WorkbenchLayout.tsx`、`WindowChromeBar.tsx`；桌面桥 `workspaces.listMarkdownFiles` / `workspaces.writeMarkdownFile`（实现在服务里的 workspace 插件 `packages/workspace/workspace/src/workspace-fs-service.ts`，主进程只转发，写入拆成分块的协议方法；契约在 `packages/util/shared/src/desktop-bridge/`）；浏览器 mock 数据 `mock/docs-fixture.ts`。
 
 ## 不做
 

@@ -1,10 +1,10 @@
 # 种子 Agent 与「手」
 
-> 本文保留 2026-12-02 的初版方案。当前连接和配对凭据由独立服务管理，见[服务边界 V2](../架构优化/服务边界-V2-02-连接和凭证.md)。逐工具注册代理的方案已由固定工具 `remote_hand` 取代，执行判断和审批见[服务边界 V3](../架构优化/服务边界-V3-01-手.md)。
+> 本文保留 2026-12-02 的初版方案。当前连接和配对凭据由独立服务管理，见[服务边界 V2](../架构优化/服务边界-V2-02-连接和凭证.md)。逐工具注册代理的方案已由固定工具 `remote_hand` 取代，执行判断和审批见[服务边界 V3](../架构优化/服务边界-V3-01-手.md)。服务器上的模型和密钥不再用 `host.setModel` 和 `~/.actspace/env`，见[部署后直接可连](agent-seed-deploy-and-remote-model.md)第 5 节。协议号现在是 `actspace-host/2`，见 [Host 指南](agent-host-guide.md)。
 
 把后端做成一个能装到 Linux 服务器上的小 Agent（种子），并规定它不配模型时怎样把自己的工具交给桌面端的 Agent 使用。
 
-> 状态：**V1 已实现**（2026-12-02，Docker arm64 容器验收通过；真实服务器、x64、npm 发布未验，遗留见技术债「种子 Agent 与「手」遗留」）。定稿于 2026-12-01。概念、界面方向和第 15 节的决定都已和用户确认，第 14 节的事实已核实并写进正文。执行计划见 [种子 Agent 与「手」（V1）](../../exec-plans/active/20261201-core-agent-seed-and-hand/README.md)。[连接与交互 demo](../frontend/core-agent-connect-demo.html) 只留选中的方向，实现验收后删除。
+> 状态：**V1 已实现**（2026-12-02，Docker arm64 容器和 x64 云服务器验收通过，公网直连 2026-12-07 走通；npm 发布未做，遗留见技术债「种子 Agent 与「手」遗留」）。定稿于 2026-12-01。概念、界面方向和第 15 节的决定都已和用户确认，第 14 节的事实已核实并写进正文。连接与交互的设计稿已删除，选定的方向写在第 12 节；添加服务器那一部分已由[设置页规范 §9](../frontend/front-设置页规范.md#9-agent-服务器)重新设计。
 
 ## 1. 目标
 
@@ -141,7 +141,7 @@
 | `web-tools` | `web`、`web_search`、`web_fetch` |
 | `background-tasks` | `task_list`、`task_output`、`task_stop` |
 
-- `web_search` 要有搜索服务的 key 才能用（`ZHIPU_API_KEY`、`TAVILY_API_KEY`、`TINYFISH_API_KEY`、`EXA_API_KEY` 任一个）。现在没 key 也会注册，调用时才报 `WEB_SEARCH_NOT_CONFIGURED`。改成：网页插件的 Host 端口加 `available()`，没有 key 就不注册 `web_search`，手的清单里也就没有它。`web_fetch` 不要 key。
+- `web_search` 要有搜索服务可用才注册（设置里配了智谱、Tavily、TinyFish、Exa 任一个的 Key，或打开了 DeepSeek 搜索）。网页插件的 Host 端口用 `available()` 回答，没有可用的搜索服务就不注册 `web_search`，手的清单里也就没有它。`web_fetch` 不要 key。
 - `web` 这个工具只在聊天模式可用，`web_search`、`web_fetch` 只在计划和 Agent 模式可用。按「模式原样照搬」，Agent 模式下桌面端看到的是后两个。
 
 后台任务的三个工具必须在里面：`bash` 跑超过 30 秒会转成后台任务，只回一个输出文件路径，Agent 要靠 `task_output` 去看结果。
@@ -175,7 +175,7 @@
 
 谁能看到代理工具：
 
-- 设置里这台手的「给本机会话使用」开着，所有本机会话的主 Agent 都能看到。会话级的单独开关看 demo 三的选择。
+- 设置里这台手的「给本机会话使用」开着，所有本机会话的主 Agent 都能看到。没有会话级的单独开关（新建会话不提示手，见第 12 节）。
 - 现在主 Agent 只能看到两类工具：Agent 形态成员插件在清单里静态声明的工具，以及 `custom.` 开头的自写插件的工具。代理工具是运行时才知道的，所以要加第三条：**成员插件在清单里声明「工具在运行时登记」（`contributions.dynamicTools`），它登记的工具都放行**。负责代理工具的插件 `tool-remote-hand` 是主 Agent 形态的成员。
 - 子 Agent 也能用（第 15 节第 8 条）。`general` 预设和 fork 出来的子 Agent 继承主 Agent 当前允许的工具，主 Agent 能看到代理工具，它们就自动能用，`subagent` 包不用改。`explore` 预设是固定的四个本机只读工具（`preset.ts`），要在它后面加上「父允许集里只读的运行时工具」，探索子 Agent 才能读远端。
 - 子 Agent 没有审批能力，只能复用父会话已有的授权。所以远端调用在子 Agent 里要问时会直接失败，和本机工具在子 Agent 里的行为一样。
@@ -275,7 +275,7 @@
 | `hand.cancel` | 按 `callId` 取消 |
 | `hand.result` | 按 `callId` 取已经记下来的结果，或者接上还在执行的那一次 |
 | 事件 `hand-tools-changed` | 走已有的 `host.observe` 通道 |
-| `host.setModel` | 已配对设备给服务器配置、更换或移除唯一的模型，空闲时才接受，写入后正常停机由 systemd 拉起，见[设计 5.1](agent-seed-deploy-and-remote-model.md#51-协议) |
+| `host.setModel` | 已删除（2026-12-13）。现在由 `modelConnections.applyRemote` 写模型连接，立刻生效、不重启，见[设计 5.1](agent-seed-deploy-and-remote-model.md#51-协议) |
 | `host.describe` 新增字段 | `role: "hand" \| "agent"`、`hostName`、`platform: { os, arch }`、`capabilities.hand`、`capabilities.setModel` |
 
 兼容规则（现在代码里是协议号全等，没有成文规则，这里定下来）：**加方法、加字段不升协议号，客户端按 `host.describe` 的 `capabilities` 判断对面会不会。** 旧桌面端连新服务器：看不到手，其余照常。新桌面端连旧服务器：`capabilities.hand` 不存在，不当它是手。
@@ -326,16 +326,16 @@ curl -fsSL <安装脚本地址> | sh
 | 位置 | 程序和数据都在 `~/.actspace/` 下，命令 `actspace-agent` 链接到 `~/.local/bin/` |
 | 默认配置 | 不配模型（手），工作区 `~/workspace`（安装时创建），监听 `0.0.0.0:4317` |
 | 开机自启 | 写 systemd 服务并启动。普通用户用用户级服务；linger 没开时先自动开，开不了就打印那一条命令后退出，不半途写服务；root 用系统级服务 |
-| 装完打印 | 版本、模式、工作区、连接码（demo 一的终端输出） |
+| 装完打印 | 版本、模式、工作区、连接码 |
 | 之后的命令 | `actspace-agent pair`（可加 `--address`、`--ssh-alias`）、`model add`（Anthropic 可加 `--auth-scheme`）、`status`、`devices`、`revoke`、`upgrade`、`uninstall` |
-| 搜索 key 等密钥 | 只能走环境变量，配置文件里没有字段。安装脚本建 `~/.actspace/env`，systemd 服务用 `EnvironmentFile` 读它；`model add` 写的模型 key 也放这里 |
+| 搜索 key 等密钥 | 都在服务的 `secrets.json` 里，服务不从环境变量读（见 [SECURITY](../../SECURITY.md)「密钥与环境变量管理」）。模型 key 由 `model add` 或桌面下发写入。安装脚本不建 `~/.actspace/env`，systemd 服务也不用 `EnvironmentFile` |
 | 换下载源 | 环境变量 `ACTSPACE_REGISTRY`，默认 npmmirror，海外服务器可以改成 npm 官方 |
 
 现在 `pnpm package:agent-cli` 已经能打出纯 JS 的包（约 18 MB），这一版在它的基础上加发布配置、平台子包和安装脚本。
 
 ## 12. 桌面端界面
 
-界面保持轻。方向已选（2026-12-01），样子见 [demo](../frontend/core-agent-connect-demo.html)：
+界面保持轻。方向已选（2026-12-01），已实现的界面用 `?mock=hands` 打开：
 
 | 地方 | 定下来的样子 |
 |---|---|
@@ -391,7 +391,7 @@ curl -fsSL <安装脚本地址> | sh
 
 | # | 问题 | 决定 |
 |---|---|---|
-| 1–4 | demo 四个部分各选哪个方向 | A 一行连接码；甲 一个列表，工具清单可收起；甲 新建会话不提示手；甲 服务器名只在执行中和等审批时显示，完成后淡出，失败行保留 |
+| 1–4 | 设计稿四个部分各选哪个方向 | A 一行连接码；甲 一个列表，工具清单可收起；甲 新建会话不提示手；甲 服务器名只在执行中和等审批时显示，完成后淡出，失败行保留 |
 | 5 | 代理工具名 | `<前缀>__<原工具名>`，例如 `ubuntu-dev__bash` |
 | 6 | 自己长出来的工具算不算手的工具 | 算，规则只有一条 |
 | 7 | 服务器权限上限的默认值 | 「默认」：桌面开了完全访问，远端命令仍然进沙箱，出沙箱仍然要问。Linux 的沙箱做法见第 13 条 |

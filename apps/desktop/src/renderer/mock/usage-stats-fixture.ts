@@ -8,8 +8,7 @@ import type {
 } from "@actspace/shared";
 
 /**
- * 浏览器 mock 下「使用统计」页的数据，取自已确认的 demo v4
- * （docs/design-docs/frontend/stats-redesign-demo.html，30 天口径）。
+ * 浏览器 mock 下「使用统计」页的数据（30 天口径）。
  * 时间范围按比例缩放；模型 / 提供商筛选只留对应模型；工作区筛选按 0.6 缩放。
  * `?mock=usage-stats` 直接打开到这个页面（见 components/harness-stats/dev-start.ts）。
  */

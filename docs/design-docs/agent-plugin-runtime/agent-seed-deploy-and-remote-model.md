@@ -88,54 +88,38 @@ Then run again:     pnpm deploy:dev:agent EV2 --skip-build
 - 直连码也能走 SSH：`addByCode` 加可选参数 `sshAlias`。带了它就生成 `{ kind: "ssh", alias: sshAlias, port: 码里的端口 }` 端点，配对码用码里的，名称取别名，`address` 不看。SSH 码带了 `sshAlias` 时用它代替码里的别名。别名规则和 SSH 码一样，不合规就按连接码无效拒绝。
 - 新 IPC `hosts.sshHosts()`，返回 `{ alias, hostName }[]`：读 `~/.ssh/config`（含它 `Include` 的文件，相对路径按 `~/.ssh/` 算，支持通配），取每个 `Host` 行里不带 `*`、`?`、`!` 且符合别名规则的名字，`hostName` 是这一段里的 `HostName`，没写就是 `null`；同名只留第一个；文件不存在或读不了返回空列表。只读文件，不执行 `ssh`，不把别的配置项交给 renderer。
 - 直连停在「连上服务器」这一步失败时，界面自动把连接方式切到「走 SSH」，用同一个连接码重试：没连上的配对码没有被用掉。
-- 桌面端不再提供手填地址和手填 SSH 隧道的表单，IPC `hosts.add` 去掉；`wss://` 域名的服务器暂时没有添加入口，等有人要用再加回连接码形式。主进程里按端点配对的内部入口保留。
+- 桌面端不再提供手填地址和手填 SSH 隧道的表单，IPC `hosts.add` 去掉；`wss://` 域名的服务器暂时没有添加入口，等有人要用再加回连接码形式。
 
 ## 5. 服务器的模型
 
+2026-12-07 上线时的做法是 `host.setModel`：把模型写进服务器的 `host.json` 和 `~/.actspace/env`，然后重启服务。这一套已经随服务边界（2026-12-13，#153）删除，下面写的是现在的做法。改动的来由见[服务边界 V1-05 实例模型](../架构优化/服务边界-V1-05-实例模型.md)第 4.3 节，命令行写法见 [Host 指南](agent-host-guide.md)。
+
 ### 5.1 协议
 
-协议号不变，按 [种子 Agent §8](agent-core-seed-and-hand.md#8-协议新增) 的兼容规则加方法、加字段。
-
-| 新增 | 内容 |
-|---|---|
-| `host.setModel` | 参数 `{ model: null \| { providerId, type, baseUrl, authScheme?, model, key } }`。`null` 是移除。返回 `{ restart: "scheduled" \| "manual" }` |
-| `host.describe` 新增字段 | `capabilities.setModel: true`。没有这个字段的旧服务器，桌面端不显示「配置模型」 |
-
-读当前模型不加方法：`host.describe` 已经返回 `models`、`defaultModel`、`role`，桌面端重连后本来就会重读（`hand-directory.ts`）。
-
-`host.setModel` 的规则：
-
-1. **只在空闲时接受。** 服务器上有任何进行中的 run、子 Agent、后台命令或手的工具调用，就返回可重试的 `CONFLICT` 错误，什么都不改。个数写在消息里：`HOST_BUSY: runs=N subagents=N background=N tools=N`（`HostError` 没有放附加数据的地方，协议号不变），两端都用 `parseHostBusyMessage` 读。另一次改模型还没完成时也返回可重试的 `CONFLICT`。
-2. **先整体校验再写。** 用和启动时同一个 `readHostConfig` 校验新配置，不过就返回 `-32602`，消息 `Invalid model configuration: <原因>`，什么都不改。所以写进去的配置启动时不会因为格式出错。
-3. **替换，不合并。** 写入后 `providers` 只剩这一个，`defaultModel` 指向它。旧 provider 的 key 从 `~/.actspace/env` 里删掉；移除时 `providers` 清空，服务器回到「手」。key 的变量名由服务器从 `providerId` 生成（`<ID 大写>_API_KEY`），客户端不能指定。命令行 `model add` 仍是合并语义，和这里共用校验与写入。
-4. **key 只进 env 文件**（0600），不进 `host.json`、不进日志、不进 journal、不回给任何调用方。这个方法的参数不写进 RPC 日志。
-5. **重启。** 回复发出 200 ms 后正常停机（和 `host stop` 共用一个停机入口），由 systemd 的 `Restart=always` 拉起来。服务器靠 `INVOCATION_ID` 环境变量判断自己是不是在 systemd 下：不是（开发时前台跑 `host serve`）就只写配置、不停机，返回 `restart: "manual"`。
-6. **任何已配对的设备都能调用**，不加权限分级（配对码要登录服务器才拿得到）。这是第一个能经网络改服务器配置的方法，`admin.ts` 里「管理操作不走网络」的注释改成写明这个例外。
-
-写配置的代码从 `actspace-agent model add`（`apps/cli/src/runtime-v2/seed-command.ts`）里抽出来，命令行和这个方法共用一份。Host 核心拿不到配置文件路径，所以由 `host-command.ts` 在启动时把这份写配置的实现交给 `bootstrapHost`。
+- 服务器上的模型和桌面一样是模型连接：配置在服务的设置里，key 在服务的 `secrets.json` 里。新装服务器的 `host.json` 里 `providers` 是空数组，也不再有 `~/.actspace/env`。
+- 桌面桥 `hosts.setModel({ hostId, requestId, source })` 由主进程转给本机服务的 `modelConnections.applyRemote`（`packages/connections/connections/src/model-sources.ts`）。本机服务把 `source` 换成要下发的连接，再向目标服务调同名方法。
+- 只有本机桌面能向已配对的目标提交，请求带目标服务的配置版本。目标配置已经变了时报「目标配置已更新，请刷新后重试。」，不自动重发。
+- 写入后立刻生效，服务器不重启。进度只有 `write` 一步。
+- 「配置模型」按钮出现的条件是目标服务支持 `modelConnections.create`（`canSetModel`，`packages/connections/connections/src/hand-directory.ts`），不再看 `capabilities.setModel`。
+- 命令行 `actspace-agent model add` 写的是同一份模型连接和密钥文件，结果和桌面下发一样。
 
 ### 5.2 Anthropic 的认证方式
 
-`host.json` 的 provider 加可选字段 `authScheme: "bearer" | "x-api-key"`，只对 `anthropic-messages` 有效；有它就用它，没有就沿用现在的全局环境变量 `LLM_AUTH_SCHEME`，再没有就是 `x-api-key`。`actspace-agent model add` 加同名参数 `--auth-scheme`。
+`actspace-agent model add` 有 `--auth-scheme`，只用于 `anthropic-messages`，可选 `x-api-key` 或 `bearer`。桌面下发本机连接时把认证方式带过去：本机连接设的是自动识别时带识别出的结果，没有时用 `x-api-key`。手动填时由用户选。
 
 ### 5.3 桌面端
 
-- 新 IPC `hosts.setModel({ hostId, source })`，`source` 是三种之一：
-  - `{ kind: "local", providerId, connectionId, model }`：主进程用 `getConnectionRuntimeConfig` 取协议、地址、key、认证方式，renderer 碰不到 key；
-  - `{ kind: "manual", type, baseUrl, authScheme?, model, key }`：key 从 renderer 进主进程，和设置页填 key 一样；
-  - `null`：移除。
-- `host.setModel` 加进 `MAIN_ONLY_HOST_METHODS`，不能经 `hosts.call` 透传。
-- `providerId`：本机复制时用本机连接的服务商 id；手动填时从 Base URL 的主机名生成（如 `api.deepseek.com` → `deepseek`）。
+`hosts.setModel` 的 `source` 是三种之一：
 
-### 5.4 缺 key 时当「手」起来
+- `{ kind: "local", providerId, connectionId, model }`：本机服务从自己的设置和 `secrets.json` 里取协议、地址、key 和认证方式。renderer 和 Electron 主进程都拿不到 key。
+- `{ kind: "manual", type, baseUrl, authScheme?, model, key }`：key 从 renderer 经主进程转给本机服务，和设置页填 key 一样。
+- `null`：移除。
 
-`host.json` 里配了 provider，但它的 key 在环境变量和 `~/.actspace/env` 里都没有（例如旧的 `host.json` 留在服务器上、`env` 被清空）：
+下发的连接在服务器上叫什么、重复下发会不会留下重复连接，现在还有问题，登记在[技术债](../../exec-plans/tech-debt-tracker.md#服务边界-v1v3-遗留)的「模型连接」一行。
 
-- `host serve` 启动时跳过这个 provider，往 stderr 写一行 `Warning: provider <id> skipped: <KEY_ENV> is not set; add it with "actspace-agent model add" or from the desktop.`，不退出。
-- 默认模型所在的 provider 被跳过、还剩别的 provider 时，默认模型换成剩下第一个 provider 的第一个模型；一个都不剩就是「手」。
-- 桌面端照常看到「手」和「配置模型」，配上就好。`host.setModel` 是替换语义，旧 provider 随之去掉。
-- `host check`、`model add`、`host.setModel` 的校验仍按缺 key 报错，不跳过。
-- `install.sh` 打印的 `Mode:` 按同样的规则算：provider 的 key 都不在就写 `hand`。
+### 5.4 没配模型时当「手」
+
+服务器没有任何模型连接时照常启动，只能当「手」。桌面端照常看到「手」和「配置模型」，配上就好。
 
 ### 5.5 本机哪些连接能复制
 
@@ -150,7 +134,9 @@ Then run again:     pnpm deploy:dev:agent EV2 --skip-build
 
 ## 6. 界面
 
-设置页「Agent 服务器」的服务器行。只在已连接、且服务器有 `capabilities.setModel` 时出现按钮。
+设置页「Agent 服务器」的服务器行。只在已连接、且服务器支持配置模型（5.1）时出现按钮。
+
+下面「进行中」的三步和失败表是按重启流程设计的界面，代码还在（`HostModelSteps.tsx`）。现在协议只有「写入配置」一步，写入成功三步一起显示完成；「重启服务」「重新连接」两步、「重启中」状态，以及失败表里「服务器上有任务在运行」「60 秒内没重新连上」「服务器不在 systemd 下」三行对应的情况，服务已经不会再报。这部分界面还没清理，登记在技术债。
 
 | 地方 | 样子 |
 |---|---|
@@ -178,9 +164,11 @@ Then run again:     pnpm deploy:dev:agent EV2 --skip-build
 ## 7. 安全
 
 - 直连是明文 `ws://`，复制过去的 key 会明文经过网络。配对码和设备凭据本来也明文经过，截获的人本来就能操作这台服务器，所以没有让情况更糟；服务器在公网时，用安全组只放行自己的 IP 或者走 SSH 隧道码。加密见 V4。
-- key 在服务器上只在 `~/.actspace/env`（0600）；桌面端本机复制时 key 只在主进程里。
+- key 在服务器上只在服务的 `secrets.json`（`0600`）里；桌面端本机复制时 key 由本机服务读出后直接发给目标服务，不经过 renderer 和 Electron 主进程。
 
 ## 8. 要改的地方
+
+这张表是 2026-12-07 实现时的清单。服务边界之后，连接管理和配对从 `apps/desktop` 主进程搬到了服务里的连接插件（`packages/connections/`），表里的 `host.setModel`、`capabilities.setModel` 已删除（见第 5 节）。
 
 | 地方 | 改什么 |
 |---|---|

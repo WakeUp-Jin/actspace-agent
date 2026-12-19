@@ -7,7 +7,7 @@ import { restartConfirmText } from "./plugin-bundles-model";
 
 /**
  * 「立即重启」：没有运行中的会话就直接重启；有的话先确认，说清会停止几个。
- * 重启由主进程正常退出再启动（会话落盘、运行时关闭），所以点击后不会有返回。
+ * 重启的是本机服务（`host.restart`），窗口不关；主进程等服务重新起来后自动重连。
  */
 export function RestartAppButton({ size = "xs" }: { size?: "xs" | "sm" }) {
   const running = useBusySessionCount();

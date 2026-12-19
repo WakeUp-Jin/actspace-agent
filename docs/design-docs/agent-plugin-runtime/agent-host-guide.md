@@ -43,7 +43,7 @@ node apps/cli/dist/cli.js host serve --config /absolute/path/host.json
 | `<dataRoot>/secrets.json` | 设置插件维护的第 2 版密钥，按模型连接、订阅、语音、图像、搜索、远端连接和管理用途分开。Unix 要求属于运行用户的普通文件、单一硬链接、权限 0600，检查失败拒绝启动 |
 | `<dataRoot>/host-auth/devices.json` | 配对设备和令牌哈希。桌面本机启动令牌只留内存 |
 
-安装脚本和 CLI 都通过设置插件写入模型密钥。服务和一次性命令不从 `env`、`.env` 或环境变量取模型密钥，systemd 单元不加载 `EnvironmentFile`。无模型可作为「手」启动。`host check` 会逐一检查已配置连接的凭证，缺失时报告连接编号。
+安装脚本和 CLI 都通过设置插件写入模型密钥。服务不从 `env`、`.env` 或环境变量取模型密钥，systemd 单元不加载 `EnvironmentFile`。一次性的 `run --model` 只在指定模型没有配置时，才用 `LLM_PROVIDER` 这组变量建一个只在本次运行里生效的临时连接，给评估容器用（见 `apps/cli/README.md`）。无模型可作为「手」启动。`host check` 会逐一检查已配置连接的凭证，缺失时报告连接编号。
 
 默认 `ws://IP:4317/rpc` 是明文。服务器请限制允许来源和网络访问范围，配置 TLS 或使用 SSH 隧道。`pair` 检测到公网地址会提示。设置 `customPluginsDisabled: true` 后重启只加载内置插件，改回 `false` 再重启可恢复已批准的自写插件。
 

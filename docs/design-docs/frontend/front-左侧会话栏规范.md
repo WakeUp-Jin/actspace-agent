@@ -135,9 +135,9 @@
 
 ## 后端契约
 
-- `SessionMeta` 可选字段：`workspaceRoot`（创建会话时由主进程注入）、`pinned`（IPC `session:pin`）、`archived`（IPC `session:archive`）；`SessionListItem` 同步透出。`WorkspaceEntry` 有可选 `hidden`，持久化在 `workspaces.json`，不因 session 反向合并而清除。
+- `SessionMeta` 可选字段：`workspaceRoot`（创建会话时由服务写入）、`pinned`（`sessions.pin`）、`archived`（`sessions.archive`）；置顶和归档在主进程里都转成协议方法 `sessions.update`；`SessionListItem` 同步透出。`WorkspaceEntry` 有可选 `hidden`，持久化在 `workspaces.json`，不因 session 反向合并而清除。
 - pin / 重命名 / 归档分别走 `pinSession`、`renameSession`、`archiveSession`，由 AgentApplication 追加 `session/pinned-set`、`session/title-set`、`session/archived-set` Journal 事件并刷新投影；`listSessions()` 默认只返回未归档，设置页用 `listSessions({ archived: true })`。
-- 分叉走 typed Runtime IPC，主进程拒绝 active turn。复制会话记录：当前会话复用 renderer 消息，其他会话按需读完整 `SessionRecord` 再由 shared formatter 过滤。
+- 分叉走 `sessions.fork`，由服务检查和执行。复制会话记录：当前会话复用 renderer 消息，其他会话按需读完整 `SessionRecord` 再由 shared formatter 过滤。
 - 归档全部：renderer 先冻结快照并处理 active session 落点，再走 main-owned 批量归档，返回至少含 `archivedSessionIds` 与 `failedSessionIds`。在 IDE 中打开与从侧栏移除各走 main-owned Workspace IPC，输入只含 `workspaceId`。
 - Workspace registry 的读取、reconciliation 和 visibility 更新是同一读改写事务，按 `dataRoot` 串行并用唯一临时文件原子替换。
 

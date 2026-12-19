@@ -42,7 +42,7 @@ const STEP_LABEL_CLASS = "mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center ju
 const LABEL_CLASS = "block space-y-1.5 text-act-sm text-text-main";
 const ROUTE_LABEL_CLASS = "block text-act-sm font-medium text-text-main";
 
-/** 添加服务器：①在本机仓库目录运行部署命令，②粘贴连接码。设计见 front-设置页规范 §9、agent-server-page-demo.html。 */
+/** 添加服务器：①在本机仓库目录运行部署命令，②粘贴连接码。设计见 front-设置页规范 §9。 */
 export function AddServerPanel({
   onAdded, viewOf, listError,
   sshHosts = [], busy: listBusy = false,

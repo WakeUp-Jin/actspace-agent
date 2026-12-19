@@ -3,13 +3,13 @@ title: "让 Agent 新增工具"
 description: "Harness 自进化：在会话里让 Agent 新增、修改或删除插件，你批准一次，多数改动在当前这一轮就生效。"
 group: "extensions"
 order: 3
-updatedAt: 2026-11-29
+updatedAt: 2026-12-19
 draft: false
 ---
 
 ActSpace 的工具、上下文和行为方式都是插件。你可以在会话里让 Agent 自己写插件：新增一个工具，改它之前写的工具，也可以复制一个内置插件改成自己想要的样子。你批准一次，改动就会生效，多数改动在当前这一轮对话里就能用。
 
-这是[产品理念](../what-is-actspace/#产品理念)里「Harness 自进化」方向的基础。遇到失败自动派生新版本、在沙箱里评估后由你决定，属于下一步，见[开发计划](../../roadmap/)。
+这是[产品理念](../what-is-actspace/#产品理念)里「Harness 自进化」方向的基础。Harness 也会自己读历史会话发现问题、提出修改，评估通过后在左侧「Harness 自进化」页等你批准。各方向的进展见[开发计划](../../roadmap/)。
 
 ## 怎么用
 

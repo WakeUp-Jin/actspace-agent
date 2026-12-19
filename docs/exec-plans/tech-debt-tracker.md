@@ -8,7 +8,7 @@
 
 ## Windows 桌面体验
 
-- 2026-12-17　[多轮实机验收](../exec-runs/20261214-windows-v020/execution-summary.md)已覆盖日常会话、文档、Space、设置、后台活动、拒绝审批和退出恢复。单次允许仍由测试客户端操作，桌面「允许」按钮、真实外部引擎账号、Chrome 扩展授权、休眠恢复和多屏待验。无 Git 本地会话与两种 Linux 评测 CLI 已验证，普通用户不能创建文件符号链接，有该能力的 Windows 环境还需运行工作区的 4 项文件链接用例。Windows 当前可使用默认应用和资源管理器，尚无 macOS 的关联应用列表。便携 ZIP 未签名，使用手动更新，远端三端 CI 尚未执行。空配置首窗和 Host 就绪是不同指标，后续在并行构建等高负载下分别记录。
+- 2026-12-17　多轮实机验收（`docs/histories/2026-12/20261214-2208-windows-compatibility.md`）已覆盖日常会话、文档、Space、设置、后台活动、拒绝审批和退出恢复。单次允许仍由测试客户端操作，桌面「允许」按钮、真实外部引擎账号、Chrome 扩展授权、休眠恢复和多屏待验。无 Git 本地会话与两种 Linux 评测 CLI 已验证，普通用户不能创建文件符号链接，有该能力的 Windows 环境还需运行工作区的 4 项文件链接用例。Windows 当前可使用默认应用和资源管理器，尚无 macOS 的关联应用列表。便携 ZIP 未签名，使用手动更新，远端三端 CI 尚未执行。空配置首窗和 Host 就绪是不同指标，后续在并行构建等高负载下分别记录。
 
 ## Agent 存储遗留
 
@@ -23,7 +23,7 @@
 | 2026-09-26 | renderer 间距 | 组件中仍有 `p-[7px]`、`gap-[9px]`、`py-[5px]` 等间距写死值。2026-11-10 统计：desktop 45 文件 99 处、web 6 文件 8 处，共 107；值集中在 `7px`（32）、`3px`（18）、`5px`（10）、`18px`（10），工具类集中在 `gap`（24）、`py`（20）、`pl`（15）。已按文件计数写入 `scripts/spacing-literal-baseline.json`，`check:frontend-tokens` 守住只减不增；`w-[…]` / `h-[…]` / `max-w-[…]` 等尺寸任意值（约 230 处）不在此列。 | 不做一次性全量替换（会改 50 个文件的视觉，无法逐个复看）。改到哪个文件就把它的任意值收到相邻刻度并收紧基线，规则见 token 规范 §6；存量集中的 `right-panel/`（24）、`space/`（18）、`messages/`（17）可以各开一个小任务整批收。 |
 | 2026-09-26 | 内容边界 CSS | `styles/markdown.css`、`diff.css`、`tool-result.css`、`web-tool.css` 内部仍用 px 字号。 | 这些文件服务模型输出和第三方 DOM，改为 `var(--text-act-*)` 前需逐个对照渲染结果。 |
 | 2026-11-09 | 图标尺寸 | `front-视觉token规范.md` §12 定了图标尺寸档位（12 / 14 / 16 / 18 / 20 / 22），但 renderer 与 web 里仍有约 190 处 `size={11 / 13 / 15 / 17 / 19 / 21}` 等非档位值（15 约 100 处、13 约 85 处），没有纳入 `check:frontend-tokens`。 | 按区域在 Electron 里对照收敛到相邻档位（13→14、15→16），改完再给脚本加 `size` 档位规则；期间不新增非档位值。 |
-| 2026-09-26 | 未迁移的按钮形态 | 菜单项（Composer 命令菜单、模型列表）、下拉触发器（Composer 模式 / 模型选择器）、分段控件（预览 / 源码切换）仍是各自的样式常量；Composer 附件删除按钮、Sidebar 会话行置顶 / 归档等内联按钮未改为 `IconButton`。2026-10-06：消息操作菜单和 `SettingsSelect` 已由 Desktop 前端重构 16 改用 `ui/Menu`、`ui/Select`；原生按钮数由 `check:frontend-tokens` 的基线守住，不再增加。 | Composer 的随 09 迁移；分段控件随 `active/20260926-frontend-ui-components-foundation.md` 的 `Tabs`。 |
+| 2026-09-26 | 未迁移的按钮形态 | 菜单项（Composer 命令菜单、模型列表）、下拉触发器（Composer 模式 / 模型选择器）、分段控件（预览 / 源码切换）仍是各自的样式常量；Composer 附件删除按钮、Sidebar 会话行置顶 / 归档等内联按钮未改为 `IconButton`。2026-10-06：消息操作菜单和 `SettingsSelect` 已由 Desktop 前端重构 16 改用 `ui/Menu`、`ui/Select`；原生按钮数由 `check:frontend-tokens` 的基线守住，不再增加。 | Composer 的随 09 迁移；分段控件见下面「基础组件」一行。 |
 
 ## Desktop 前端组件遗留
 
@@ -31,13 +31,17 @@
 
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
-| 2026-10-06 | renderer / 文件行数 | `settings/SettingsPrimitives.tsx` 856 行、`workspace/WorkspaceChromeControls.tsx` 663 行，超过 500 行（RightPanel 已拆到 `right-panel/`，不再超标）。SettingsPrimitives 剩下的组件都被两个以上设置文件使用，再降要拆成多个文件。 | SettingsPrimitives 按行 / 表单控件 / 菜单拆成 `settings/primitives/`；WorkspaceChromeControls 按控件拆。 |
-| 2026-11-10 | renderer / 文件行数 | 2026-11-10 复查 `main`，超过 500 行且未登记的还有 5 个：`App.tsx` 1670（11 `useState`、18 `useEffect`、65 `useCallback`、12 `useRef`，会话列表、工作区、队列、发送、evict、侧边对话全在一个函数里）、`trajectory/builder.ts` 791、`stats/stats-ui.tsx` 617、`harness-stats/HarnessStatsCards.tsx` 523、`components/Composer.tsx` 507。 | `App.tsx` 走 [App 装配层拆分计划](active/20261110-app-assembly-split.md)；`builder.ts` 按事件种类拆成 `trajectory/builders/`（纯函数，带单测）；`stats-ui.tsx` 把 `DataTable`、环形图、`StatsCard` 各自成文件；`HarnessStatsCards.tsx` 按卡片拆；`Composer.tsx` 刚过线，随 09 的 Composer 收尾一起看。 |
+| 2026-10-06 | renderer / 文件行数 | `settings/SettingsPrimitives.tsx` 868 行、`workspace/WorkspaceChromeControls.tsx` 683 行（2026-12-19 复查），超过 500 行（RightPanel 已拆到 `right-panel/`，不再超标）。SettingsPrimitives 剩下的组件都被两个以上设置文件使用，再降要拆成多个文件。 | SettingsPrimitives 按行 / 表单控件 / 菜单拆成 `settings/primitives/`；WorkspaceChromeControls 按控件拆。 |
+| 2026-11-10 | renderer / 文件行数 | 2026-11-10 复查 `main`，超过 500 行且未登记的还有 5 个：`App.tsx` 1703（2026-12-19 复查；11 `useState`、17 `useEffect`、66 `useCallback`、11 `useRef`，会话列表、工作区、队列、发送、evict、侧边对话全在一个函数里）、`trajectory/builder.ts` 791、`stats/stats-ui.tsx` 617、`harness-stats/HarnessStatsCards.tsx` 523、`components/Composer.tsx` 523。 | `App.tsx` 见下面「`App.tsx` 装配层」一行；`builder.ts` 按事件种类拆成 `trajectory/builders/`（纯函数，带单测）；`stats-ui.tsx` 把 `DataTable`、环形图、`StatsCard` 各自成文件；`HarnessStatsCards.tsx` 按卡片拆；`Composer.tsx` 刚过线，随 09 的 Composer 收尾一起看。 |
 | 2026-10-06 | renderer / 手写弹层 | `right-panel/RightPanelTabStrip.tsx` 的标签溢出菜单（菜单项里嵌「关闭标签」按钮）没有迁到 `components/ui/`，仍自己监听 Escape 和外部点击（`ModelMultiSelector` 已随模型页重做删除）。 | 先改交互（关闭按钮挪出菜单项或改子菜单）再换 `ui/Menu`。 |
 | 2026-10-06 | renderer / 死入口 | `ProviderKeyModal` 打不开：`SettingsPage` 传下去的 `onConnectProvider` 在 `settings/sections/` 里没有调用方（16 之前的 `ProvidersSection` 也只解构不调用）。 | 确认 Provider Key 是否已全部改由模型连接向导录入；是就删掉 `ProviderKeyModal` 和这条 prop，否则补上入口。 |
 | 2026-10-06 | renderer / 窄窗 | 窗口最小宽度 480 时打开侧栏覆盖层，会话右键菜单的「复制」子菜单（208px）左右都放不下，翻到左侧后左边约 52px 出界。Radix 只翻转，不在水平方向挪。 | 子菜单加 `max-w-[calc(100vw-16px)]` 并允许文字截断，或窄窗下把两个复制项平铺到主菜单。 |
 | 2026-10-06 | renderer / Composer 跨会话状态 | Composer 不按会话重挂（16 之前两个有消息的会话之间也不重挂）：远端会话 A 发送中切到 B，B 的发送按钮也被 `sending` 禁用，直到 A 的请求结束；A 里选的模型运行时选项会带到 B。A 发送中切走、随后失败时，附件只靠 App 的恢复草稿（不带预览）找回，原来的预览 URL 不释放。 | `sending` 按 `draftKey` 记；运行时选项按会话存；失败时把附件写回 A 的附件草稿，和 `draftRestore` 的顺序一起定。09（2026-10-07）只把这部分搬进 `composer/use-composer-send.ts`、`use-composer-model.ts`，行为未改，建议单独做一个「Composer 草稿按会话隔离」小计划。 |
 | 2026-11-10 | renderer / 无障碍 | Biome a11y 组已按 `recommended` 打开（零命中的进 error、8 条共 22 处为 warn），但存量几十处、修法等于重做交互语义的 6 条仍关着：`useSemanticElements` 44、`useAriaPropsSupportedByRole` 39、`noStaticElementInteractions` 30、`noNoninteractiveElementInteractions` 30、`noNoninteractiveTabindex` 11、`useFocusableInteractive` 11，主要是 `div` / `tr` 上的 `onClick` 和手写 `role`。分层与各条原因见 `docs/coding-standards/lint-conventions.md`。 | 先清 22 处 warn 并升 error（`useKeyWithClickEvents` 的 6 处多数可以直接换 `PlainButton`）；6 条 off 的规则等桌面端 a11y 专题，按 `right-panel/`、`trajectory/`、`settings/` 分批打开。 |
+| 2026-12-19 | renderer / `App.tsx` 装配层 | `App.tsx` 1703 行，会话列表、当前会话读取、工作区与模型、任务队列与审批、发送与中止、evict、会话动作、侧边对话八件事写在一个函数体里。2026-11-10 立过拆分计划（每件事拆成一个 `use-*` hook，App 只留装配，目标 300 行以内；Context 字段和 `WorkbenchLayout` 的 prop 不变，现有 `test/app-*.test.tsx` 一行不改地通过），一直没开始，2026-12-19 降级到这里。 | 要做时重新立项。原计划带每件事的行数、目标文件和里程碑顺序：`git show d7be2aaf:docs/exec-plans/active/20261110-app-assembly-split.md`。 |
+| 2026-12-19 | renderer / 基础组件 | `components/ui/` 还没有 `Switch` 和 `Textarea`：开关写在 `settings/SettingsPrimitives.tsx`，输入框是 Composer 自己的。标签条已有 `UnderlineTabs`，分段控件（预览 / 源码切换）还是各自的样式常量。2026-09-26 的前端基础组件计划只剩这几件，2026-12-19 降级到这里。 | 先盘点设置页开关、各处输入框的真实复用点，再各做一个切片；规范写进 `docs/design-docs/frontend/front-组件与交互模式规范.md`。 |
+| 2026-12-19 | renderer / Composer `@` 文件引用 | 编辑器内的 `@` 文件引用没有实现：Composer 正文还是原生 `textarea`，仓库里只有 ProseMirror 依赖和 `test/editor-poc.test.tsx` 的可行性验证。内容块契约和回复批注已经交付。2026-09-28 的计划只剩这一段，2026-12-19 降级到这里。 | 目标设计在 `docs/design-docs/frontend/front-composer-file-mentions-and-response-annotations.md` 第 4 节。要做时重新立项，原子计划和验收清单：`git show d7be2aaf:docs/exec-plans/active/20260928-composer-mentions-annotations/pb-editor-file-mentions.md`。 |
+| 2026-12-19 | renderer / 回复批注的实机边界 | 回复批注交互重做（2026-10-01）在真实 Electron 里主要流程通过，四条边界没有签收：中文候选态 Enter 只确认候选、鼠标按住时隐藏、视口底部翻转；定位失败的几种降级（未加载、不匹配、唯一回退、歧义）；提交前失败时正文、评论、引用原样恢复且不串会话；评论框滚出再回屏、跟随系统主题翻转。 | 改到回复批注时补验；逐项记录在 `git show d7be2aaf:docs/exec-runs/20260928-composer-mentions-annotations/pa2-computer-use/acceptance.md`。 |
 
 ## Desktop 安全遗留
 
@@ -46,19 +50,8 @@
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
 | 2026-11-09 | renderer / CSP `style-src` | `style-src` 仍含 `'unsafe-inline'`。headless Chrome 实测：`style-src 'self'` 下 innerHTML 的 `<style>` 和 `style` 属性都被拦，DOMParser + `importNode` 的 `style` 属性能活、`<style>` 不行，`adoptedStyleSheets` / `el.style.cssText` 可用；但 CodeMirror 的 style-mod 用 `<style>` 标签注入、Vite dev 也注入 `<style>`，要去掉 `'unsafe-inline'` 需三处同时改。 | mermaid 改 DOM 挂载 + `<style>` 转 `adoptedStyleSheets`；CodeMirror 传 `EditorView.cspNonce`，nonce 由 main 每次启动生成并随 CSP 头与 preload 下发；Vite dev 配 `html.cspNonce`。做完后 `style-src 'self' 'nonce-…'`。 |
-| 2026-11-09 | main / 偏好 env | `settings/env.ts` 仍把 `IMAGE_GENERATION_BASE_URL` / `IMAGE_GENERATION_MODEL` / `ACTSPACE_DISABLED_TOOLS` / `ACTSPACE_BASH_ALWAYS_ASK` / `LLM_TEMPERATURE` / `LLM_MAX_TOKENS` 写进 main 自己的 `process.env`（不含凭据）。 | 找出 Desktop 内还在读这些 env 的路径，改走 settings 读模型后删掉 `applyToEnv` 与 `reloadEnv`。 |
 | 2026-11-09 | main / git、ssh 子进程环境 | `hostChildEnv` 是白名单（基础变量加 `LC_` / `XDG_` 前缀），不传 `GIT_*`、`GIT_SSH_COMMAND` 这类自定义 git 变量；依赖它们的用户，Desktop 自己发起的 git / ssh 会和终端里的行为不一样。 | 有反馈再在 `HOST_ENV_PREFIXES` 加 `GIT_`，加之前评估 `GIT_CONFIG_*` 的注入面。 |
-| 2026-11-09 | 实机验证 | 这一轮的五项只有自动化覆盖，没有实机结果：打包版与 dev 下打开 DevTools 看 CSP 有没有违规（mermaid、代码高亮、KaTeX、图片附件预览、文档面板编辑、统计页、mermaid 下载 PNG）；Browser Bridge「选择源码扩展」的目录对话框和校验；Agent bash 里 `env` 看不到搜索 Key；远程主机凭据重启后还在；v1 `secrets.json` 迁移。 | 升级 Electron 46 时把 CSP 走查并进去一起做。 |
-
-## Desktop settings 遗留
-
-2026-10-07 Desktop 前端重构 17（settings-service 拆分）的特征测试（T1，以及 T6 / T7 变异检查后补的用例）记下的现有行为。17 是纯搬迁，不改；测试按现状断言（`apps/desktop/src/main/test/settings-characterization.test.ts`）。三行已立项：[Desktop settings 写入一致性修复](active/20261007-desktop-settings-write-consistency.md)。
-
-| 日期 | 区域 | 债务描述 | 后续动作 |
-|---|---|---|---|
-| 2026-10-07 | main / settings 旧写入口 | 旧接口 `update` / `updateV2` 改 agent 字段时只改内存里的 v3 结构；写 v4 文件时，`toSettingsV4` 只在 v4 对应字段为空时才用它（`taskDefaults.temperature` / `maxOutputTokens` 为 null、`tools.disabledTools` 为空、`tools.bash.alwaysAsk` 为 false）。所以 v4 里已有值时，改动只留在内存和 env，重启或下一次 `updateNamespaceV4` 后回到文件里的旧值；`bashAlwaysAsk` 只能打开、关不掉。renderer 只在 v4 快照不可写时走这条回退（`useToolToggle.ts`、`ToolsSection.tsx`）。 | 旧入口同时写 v4 对应字段，或者删掉 renderer 的旧接口回退。 |
-| 2026-10-07 | main / settings 回滚 | `restoreFilesBestEffort` 先恢复 settings.json、再恢复 secrets.json，放在同一个 try 里：恢复 settings 失败时 secrets 不再恢复，磁盘上留着新 key，内存里是旧 key。另外（读代码所得，未写用例）：`writeSecretsFile` 在字节已经落盘后才失败（例如 rename 之后的 chmod）时，`secretsWritten` 还是 false，不会回滚，磁盘和内存同样不一致。 | 两个文件各自恢复；`writeSecretsFile` 一旦开始写就当作「可能已落盘」处理。 |
-| 2026-10-07 | main / settings v4 namespace 写入 | `updateNamespaceV4` 以及经它落盘的 custom connection 增改删、连接检测结果：写 settings.json 失败时只把内存恢复成写入前，不恢复文件。字节已经落盘后才报错时，磁盘上是新内容，内存是旧内容，直到下一次写入或重启（17 T7 补的特征测试 `v4 namespace updates` 照录）。 | 失败时也按内存重写一次 settings.json，或者和其他路径一样走 `restoreFilesBestEffort`。 |
+| 2026-11-09 | 实机验证 | 这一轮的五项只有自动化覆盖，没有实机结果：打包版与 dev 下打开 DevTools 看 CSP 有没有违规（mermaid、代码高亮、KaTeX、图片附件预览、文档面板编辑、统计页、mermaid 下载 PNG）；Browser Bridge「选择源码扩展」的目录对话框和校验；Agent bash 里 `env` 看不到搜索 Key；远程主机凭据重启后还在。 | 升级 Electron 46 时把 CSP 走查并进去一起做。 |
 
 ## v1 历史债务记录
 
@@ -92,7 +85,7 @@
 
 ## 代码库审查修复遗留
 
-2026-11-10 代码库审查修复（`active/20261110-codebase-review-fixes.md`）里看到、但没有在那一批处理的事项：
+2026-11-10 代码库审查修复（PR #83、#84、#85、#94、#95、#100、#101，history 见 `docs/histories/2026-11/20261110-1950-review-fixes-session-host-web-shell.md`）里看到、但没有在那一批处理的事项，以及计划里没做的两个 PR：
 
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
@@ -100,7 +93,9 @@
 | 2026-11-10 | `web_fetch` / 环境代理 | 设置了 `NODE_USE_ENV_PROXY=1` 时 `web_fetch` 仍然走 `fetch`：连的是代理，目标域名由代理解析，固定不了地址，检查的地址和代理实际连的地址可以不同。 | 需要时改成自己向代理发 `CONNECT` 到检查过的地址；先确认有没有用户在这种配置下使用。 |
 | 2026-11-10 | Agent Host / 上传清理 | 上传的定时清理每 60 秒把所有上传的 `state.json` 读一遍。被任务引用的上传跟着会话一直留着，所以这一遍随附件总数增长。它是后台任务，不在请求路径上。 | 上传数量大到这一遍明显占用磁盘读取时，改成只扫还没被引用的上传（内存里已经有这份集合）。 |
 | 2026-11-10 | Agent Host / 产物错误 | `NodeArtifactStore` 在产物不存在、产物不属于这个会话时抛普通 `Error`，设备收到的是 -32603 `Host operation failed`，看不出是哪种情况（Host 日志里有）。 | 这两种情况改抛 `HostError`（`NOT_FOUND`、`FORBIDDEN`）。 |
-| 2026-11-10 | 子进程输出解码 | `apps/desktop/src/main/browser-bridge-service.ts` 收集编译日志、`packages/subagent/subagent/src/external-cli.ts` 的 `OutputTail` 都按块 `toString`，一个多字节字符落在两块之间时显示成乱码。两处都只在失败时给出诊断信息。 | 换成 `setEncoding("utf8")` 或 `StringDecoder`，和 `tool-fs-search` 读 ripgrep 输出的写法一致。 |
+| 2026-11-14 | 构建配置 / `baseUrl` | `tsconfig.base.json` 的 `"baseUrl": "."` 让声明文件里出现 `import("packages/…/dist/x.js")` 这种以仓库根目录为起点的路径（2026-11-14 时 634 个声明文件里 4 处）。apps 解析不到，那个类型悄悄变成 `any`，`skipLibCheck` 下不报错。审查修复计划里的 PR 9，没有做。 | 去掉 `baseUrl`，重新构建后在 `dist/**/*.d.ts` 里搜 `import("packages/` 确认为 0。 |
+| 2026-11-10 | 格式化 | 审查修复计划里的 PR 8（全量格式化、CI 加格式检查、`.git-blame-ignore-revs`）没有做。现行约定是格式化不强制、不进 CI，见 `docs/coding-standards/lint-conventions.md`。 | 要强制时挑没有大 PR 并行的时候做：全量格式化单独一个提交并登记到 `.git-blame-ignore-revs`。 |
+| 2026-11-09 | `@actspace/shared` / 入口与拆包 | 契约分层只做了第一步（按领域拆文件、加边界规则，#75）。没评估的两项：`apps/desktop` 要不要改成从 `@actspace/shared/ipc` 这类子入口引用；被后端包引用的部分（模型目录、上下文估算、Harness 统计）和只被客户端引用的部分（IPC、会话投影、设置快照）要不要拆成两个包。 | 子入口只影响可读性，没人提就不做。拆包要改 45 个左右的 `package.json`，挑没有大 PR 并行的时候单独立项。 |
 | 2026-11-13 | LLM 重试 / `LlmRetryScope` | `agent-llm-core-pi.md` §13 设计的 `LlmRetryScope`（一个 lease 覆盖一个逻辑请求的全部尝试和退避等待）没有实现。现在每次尝试的 lease 在它的流结束时归还，重试时重新取一次；退避期间 registration 被完整注销的话，重试报 `LLM registration … is disposed.`，这一步失败。生产里走不到：路由随 Harness generation 一起注册和注销，进行中的 Run 持有那个 generation 的 lease。直接使用 `LlmService` 并自己注销路由的调用方没有这层保护。§13 末尾的「实现现状」写了差异。 | 出现不经 Harness 就使用带重试的 LLM 调用的地方，或者 Run 持有 generation lease 的做法要改时，在 `llm-service` 里实现 `LlmRetryScope`，并补 §13 关键回归序列里缺的那一段测试（退避期间旧 registration 被注销）。 |
 | 2026-11-13 | Agent Loop / `llm/stream` 钩子 | `llm/stream` 钩子在派发之后抛错时，那条已经派发的流没有人读，也没有人中止：路由的 lease 会归还，但这次请求要等回合被中止或 Provider 那边结束才停。适配器拿到的是整个回合共用的 signal，没有只属于这一次请求的中止手段；生产适配器也都没有实现 `cancel`。目前没有生产插件注册 `llm/stream` 钩子。 | 有插件要注册 `llm/stream` 钩子之前，给每次请求派生自己的 `AbortSignal`（回合的 signal 触发时跟着触发），钩子在派发后抛错时中止这一次请求。 |
 | 2026-11-14 | Agent Loop / `agent/pre-step`、`agent/turn-stopping` | 事件规范原来写 `agent/pre-step` 可以「接受、改写或跳过候选 step」，`agent/turn-stopping`「返回第一个继续/停止决策」。Loop 没有实现过这两种能力：`agent/pre-step` 的返回值只写进 `step/start` 的 `metadata`，`agent/turn-stopping` 的返回值没有人读。2026-11-14 给干预点加类型契约时，规范和契约都按代码写了。目前没有生产插件注册这两个干预点。 | 需要让插件跳过一步，或者在一轮结束前让它继续时，先在 `packages/core/agent-loop/src/hooks.ts` 的契约里定下返回值的形状，再让 Loop 读它，规范的表跟着改。 |
@@ -118,9 +113,8 @@
 | 2026-10-17 | 前端 token | `apps/web/src/styles/tokens.css` 是 desktop `tokens.css` 的拷贝，两边靠人工同步。 | 出现第三个消费者（如官网要复用）时，抽成共享包，两端都从包里引入。 |
 | 2026-10-17 | web 包体 | 业务代码一个块 325 kB（gzip 64 kB），React / Markdown / 其他依赖已分块；没有按页面懒加载。 | 手机首屏变慢时，再把会话详情（Markdown、diff）按路由懒加载。 |
 | 2026-10-17 | web 运行计时 | 状态行「运行中 · Ns」从页面第一次看到这个 Run 开始计时，打开页面时已在跑的 Run 会少算。 | Host 的 tasks 快照带上 Run 开始时间后改用它。 |
-| 2026-10-18 | web 时间线规则 | 按轮拆分、Worked for 时长、本轮用量行顺序是桌面端 `turns.ts` / `turnUsageModel` 的重写（`apps/web/src/sessions/turn-model.ts`、`usage-format.ts`），两边靠测试和人工对齐。 | 把这几段纯函数抽到 `@actspace/client`，desktop 和 web 共用。 |
+| 2026-10-18 | web 时间线规则 | 按轮拆分、Worked for 时长、本轮用量行顺序是桌面端 `turns.ts` / `turnUsageModel` 的重写（`apps/web/src/sessions/turn-model.ts`），两边靠测试和人工对齐。 | 把这几段纯函数抽到 `@actspace/client`，desktop 和 web 共用。 |
 | 2026-10-17 | Host 列表通知 | Host 每次 projection 更新都发 `sessions-changed`，流式输出时每个片段一次；web 端已改成 300ms 窗口内只刷新一次，但事件本身仍很密。 | Host 侧合并：只在会话元数据（标题、updatedAt 分钟级、归档等）变化时发。 |
-| 2026-11-05 | web Bash 输出 | `apps/web/src/pages/session/blocks/BashRow.tsx` 展开时调 `sessions.output` 取内容，那个接口返回的是模型还没定稿的回复正文，不是 bash 的输出。 | 改成读工具结果里的输出；远端没有工具输出接口时先只显示内联结果。 |
 | 2026-11-05 | 远程底稿回放测试 | 桌面远程适配器（`remote-hosts/desktop-adapter.ts`）的底稿回放、web 的 `session-observer.ts` 没有自动化测试。 | 给两处各补一条「运行中切走再切回，未定稿文字补回、不重复」的测试。 |
 | 2026-12-12 | Web / PWA 多连接 | `apps/web` 会同时连上保存的每个服务，把各处的审批合在一起。服务边界这一轮保留这个行为。 | 按[服务边界决定 28、46](../design-docs/架构优化/03-服务与客户端边界设计.md)改成只连选中的一个服务。经它看其他服务，核对审批的来源和去重。 |
 
@@ -139,7 +133,7 @@
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
 | 2026-11-03 | 通知文案 | 应用退出导致中断（`lost`）的通知行，展开后显示的是给模型看的英文摘要（`Subagent … was interrupted because the app exited…`）。 | 展开内容给 `lost` 单独写一句中文说明，模型看到的原文不变。 |
-| 2026-11-03 | 外部子智能体 / 记录路径 | 按 2026-11-03 的核对，Claude Code 对很长的工作区路径会截断并加哈希；`encodeClaudeProjectPath` 只做字符替换，极长路径的工作区里算出来的记录文件路径可能对不上。 | 照 Claude Code 的规则补截断与哈希，用一个超长路径对照。 |
+| 2026-11-03 | 外部子智能体 / 记录路径 | 按 2026-11-03 的核对，Claude Code 对很长的工作区路径会截断并加哈希；`claudeRecordPath`（`packages/external-engine/engine-driver/src/claude.ts`）只做字符替换，极长路径的工作区里算出来的记录文件路径可能对不上。 | 照 Claude Code 的规则补截断与哈希，用一个超长路径对照。 |
 | 2026-11-03 | 外部子智能体 / 进程残留 | Host 被强杀时 Codex / Claude Code 子进程可能留下；下次启动只把那次运行补记成 `lost`，不清理进程。 | 启动外部 CLI 时记 pid，启动时清理上次留下的进程。 |
 | 2026-11-12 | 同步子智能体 / 停止 | 同步运行的子智能体不进后台任务登记表，模型不能用 `task_stop` 停它（父会话本来就在等它），只有用户能在界面上停。 | 暂不处理；出现「模型需要中途放弃同步子智能体」的场景再议。 |
 | 2026-11-12 | 同步转后台 / 登记失败 | 同步子智能体等满 30 分钟转后台时如果登记失败，它会被直接停掉、不发通知，界面上没有单独提示；转后台这条路径只有单测。 | 登记失败时给父会话一条说明；实机上把等待时间调短验一次转后台。 |
@@ -150,11 +144,11 @@
 
 ## 上下文引擎遗留
 
-2026-11-14 把上下文规范对着代码合并时发现的。生产里建 Loop 时总是带 Context 来源（`packages/core/runtime/src/harness/agent-factory-plugin.ts` 两处 `new AgentLoop` 都传 `contextSources`），下面几样是来源接入之前的做法留下的：
+2026-11-14 把上下文规范对着代码合并时发现的。生产里建 Loop 时总是带 Context 来源（`packages/core/runtime/src/harness/agent-factory-plugin.ts` 两处 `new AgentLoop` 都传 `contextSources`），下面几样是来源接入之前的做法留下的（2026-12-19 复查，都还在）：
 
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
-| 2026-11-14 | Loop / 旧请求路径 | `packages/core/agent-loop/src/loop.ts` 里 `!this.options.contextSources` 的分支（`appendRuntimeContext`、把预算提示拼成 user 消息、`assembler.assembleCandidate`、`contextFromCandidate`）生产不会走，只有 `packages/core/agent-loop/src/testing.ts` 的测试帮助函数不传来源时走，所以这些测试覆盖的不是生产那条路径。连带留着只有这条路径和测试在用的：`packages/context/prompt/src/` 的 `assembler.ts`（`RequestAssembler`）、`registry.ts`（`ContributorRegistry`）、`context-bridge.ts`（`contextFromCandidate`）、`request-snapshot.ts` 里的 `LogicalRequestSnapshot`，以及 `agent-factory-plugin.ts` 的 `createModeContributorActivation`。 | Loop 里的分支和 `testing.ts` 默认带来源，[#94](https://github.com/WakeUp-Jin/actspace-agent/pull/94) 已经做了（未合并）；它合入后把这一行缩成剩下的部分。剩下的：`packages/english-learning/english-learning/src/test/lifecycle.test.ts` 改用来源，然后删 `prompt` 包里的这几样、`createModeContributorActivation` 和 `ContributorKind` 的 `request-fact`。`request-snapshot.ts` 里的 `LogicalRequestCandidate`、`PreparedRequestMetadata` Loop 还在用，留下。 |
+| 2026-11-14 | `prompt` / 旧请求组装 | Loop 里不带 Context 来源的分支已随 [#94](https://github.com/WakeUp-Jin/actspace-agent/pull/94) 删除，`testing.ts` 默认带来源。留下的是只有测试还在用的旧组装件：`packages/context/prompt/src/` 的 `assembler.ts`（`RequestAssembler`）、`registry.ts`（`ContributorRegistry`）、`context-bridge.ts`（`contextFromCandidate`），`agent-factory-plugin.ts` 的 `createModeContributorActivation`，`ContributorKind` 的 `request-fact`；`packages/english-learning/english-learning/src/test/lifecycle.test.ts` 还在用 `RequestAssembler` 和 `contextFromCandidate`。 | `lifecycle.test.ts` 改用来源，然后删上面这几样和对应测试。`request-snapshot.ts` 里的 `LogicalRequestCandidate`、`PreparedRequestMetadata` Loop 还在用，留下。 |
 | 2026-11-14 | `context-engine` / 旧组装器 | `packages/context/context-engine/src/assembly.ts` 的 `ContextAssembler`、`ContextAssemblerService` 只有 `src/test/assembly.test.ts` 在用，却从包入口导出，还用着服务名 `context.assembly`（生产里这个服务由 `@actspace/context-assembly` 提供）。 | 删文件、测试和导出。 |
 | 2026-11-14 | `context-engine` / reducer | `ContextReducerRegistry`（`packages/context/context-engine/src/reducers.ts`）接在 `context.engine` 上，`reconcile` 对每条新事件都调用它，但没有任何插件注册 reducer，只有测试注册，等于空转。 | 披露和压缩确认不用之后，删注册表和 `reconcile` 里的调用；要用就先写进[上下文引擎规范](../design-docs/上下文管理引擎设计/agent-context-engine.md)。 |
 | 2026-11-14 | `context-engine` / 包清单 | `packages/context/context-engine/src/modules.ts` 的 `CONTEXT_PLUGIN_PACKAGES`、`contextPluginPackage` 只有 `src/test/modules.test.ts` 在用；包表已经由 `packages/context/README.md` 和 `pnpm check:docs` 管。 | 删文件和测试。 |
@@ -170,7 +164,7 @@
 | 2026-11-29 | 工具权限 | tool-runtime 的登记表对没写权限的工具默认放行；只有经 `@actspace/plugin-sdk` 登记的工具会补一个每次询问的 `ask`。不经 SDK 直接登记、又没写权限的自写工具仍默认放行。 | 决定登记表对自写插件（`custom.` 前缀）的工具是否改成默认询问。 |
 | 2026-11-29 | 插件页 / 回退提示 | 插件页按插件 id 把回退记录对应到失败的修改，因为 `harness_inspect` 的 edits 里没有"这次尝试的提交"。同一个插件有两个失败修改时，可能对应错。 | 在 `InspectEdit` 加 `attemptedCommit`，插件页改成按提交对应。 |
 | 2026-11-29 | 命令行 Host | 命令行远程 Host（`apps/cli/src/runtime-v2/host.ts`）的启动回退没有进程级测试，只靠运行时 `launch.test.ts` 和桌面端测试覆盖回退循环。 | 加一条 `host serve` 的回退进程测试。 |
-| 2026-12-01 | 插件页 / 状态刷新 | 设置页的插件修改状态只在进入页面和窗口回到前台时重新读；用户一直停在设置页时，「等待空闲」变成「已生效」或失败不会自己刷新。生效路径合一的验收首轮观察到一次，复验没专门验。 | 让主进程在修改状态、`runtime.pending` 变化时推送，设置页订阅后刷新。 |
+| 2026-12-01 | 插件页 / 状态刷新 | 设置页的插件修改状态只在进入页面和窗口回到前台时重新读；用户一直停在设置页时，「等待空闲」变成「已生效」或失败不会自己刷新。生效路径合一的验收首轮观察到一次，复验没专门验。 | 让服务在修改状态、`runtime.pending` 变化时发事件，经主进程转给设置页，设置页订阅后刷新。 |
 
 ## 目录布局遗留
 
@@ -187,7 +181,7 @@
 
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
-| 2026-12-02 | 真实环境 | Docker arm64 容器和一台真实 x64 云服务器（Ubuntu 24.04，普通用户安装）都验过；没验的是公网 IP 直连（那台服务器安全组没放行 4317，走的 SSH 转发）、root 在真实服务器上安装、arm64 真机、npm 真正发布。 | 放行端口后用 `pair --address <公网IP>` 的连接码直连一次；发布时用户给组织名并 `npm login`。 |
+| 2026-12-02 | 真实环境 | Docker arm64 容器和一台真实 x64 云服务器（Ubuntu 24.04，普通用户安装）都验过，公网 IP 直连 2026-12-07 在测试服务器 EV2 上走通；没验的是 root 在真实服务器上安装、arm64 真机、npm 真正发布。 | 发布时用户给组织名并 `npm login`，步骤见 `docs/todo.md`「种子 Agent 与「手」」。 |
 | 2026-12-02 | 桌面端 / 撤销后的表单 | 设备被撤销后，服务器条目显示红点「设备授权已撤销」，但「添加服务器」表单里还留着上一次成功连接的绿色「已连接」横幅。 | 条目状态变化时清掉表单的上次结果。 |
 | 2026-12-02 | 桌面端 / 移除服务器 | 设置里「移除」没有确认框，也不会在服务器上撤销这台设备，服务器侧 token 仍有效。 | 移除时先调用撤销本设备（在线时），再删本地记录；加确认框。 |
 | 2026-12-02 | 桌面端 / 完全权限文案 | 「完全权限」确认框说 Bash 命令不在沙箱中运行，但远端调用的权限会被压到「默认」，仍进沙箱、仍要审批。 | 有远端服务器连接时，在确认框里补一句远端仍按默认处理。 |
@@ -260,7 +254,8 @@
 | 2026-11-12 | 子智能体简化 | 同步子智能体、后台子智能体与通知、面板停止与 `task_stop`、结束后 `send_message`、改动前的老会话。Codex 子智能体的成功链路从 2026-11-03 起就没验过（当时本机 Codex CLI 不能用）。 |
 | 2026-11-29 | 自写插件底座 | Electron 验收 E1–E12 已在开发版上用 CDP 跑过，全部通过（三处失败修好后复验）。还没覆盖的：原生窗口和菜单层面；真实模型下 Agent 照 `actspace-docs` 写插件的成功率；`构建并更新` 后打包版的启动器、重建、回退，以及"立即重启"能不能自己重开窗口（开发模式下不会）。 |
 | 2026-12-02 | Harness 自进化 | P7 的 Electron 1–10 项在开发版上用 CDP 跑过并通过，验收后的修复（HV2-01 失败原因显示、HV2-02 候选评估启动、HV2-04/05/06 页面细节）只过了单测和浏览器截图，没有在 Electron 里复验。Daytona 云端评估、带 Linux 命令行包的正式安装包、真实 Bearer 服务凭据都没有实跑。 |
-| 2026-12-03 | 手机端 V2 | 只在 Chromium 移动模拟（Playwright，390×844 触屏）里验过。iPhone Safari 的配对、流式回复、两种审批、添加到主屏幕后重开、横竖屏和软键盘都没验，步骤见 PR 描述。 |
+| 2026-12-03 | 手机端 V2 | 只在 Chromium 移动模拟（Playwright，390×844 触屏）里验过。iPhone Safari 的配对、流式回复、两种审批、添加到主屏幕后重开、横竖屏和软键盘都没验，步骤见 `docs/todo.md`「手机端 V2 的真机验收」。 |
+| 2026-12-13 | 服务边界 V1–V3 | 真实验收只用了 DeepSeek 和 ad-hoc 签名的包。没验：`actspace space present`（只有外部引擎成员有命令交付入口）；Developer ID 签名和公证；审批预览的截断（真实运行没触发）；加密直连（公网直连用的是明文 `ws`）；网页端「结果未知」的真实样本；出借端独立策略直接拒绝；多设备同时答复；真实断电；跨机时钟偏差和 6 小时保留期。 |
 
 ## 外部引擎 Agent 遗留
 
@@ -268,3 +263,27 @@
 |---|---|---|---|
 | 2026-12-07 | engine-runner / 免审批读 | 允许读引擎记录文件的精确路径登记在内存里，应用重启后清空；旧会话要再跑一轮才重新登记，在那之前读这些路径会弹审批。 | 有用户反馈再改成从会话日志 `request/header` 的 `engine.recordPath` 启动时重建。 |
 | 2026-12-12 | 服务 / 对外连接 | 服务器上的服务默认监听所有网卡，不加密也能连，配对令牌明文传输。服务与客户端边界设计的决定 22 定了这一轮不改。 | 做对外加密时一起改：默认只听本机，对外要 `wss://` 或走 SSH。 |
+
+## 服务边界 V1–V3 遗留
+
+2026-12-13 服务边界（#153）真实验收时记下的非必改问题。之后没有逐条复查，改到对应区域时先确认还在不在。各包复验时的未验范围在 `docs/histories/2026-12/` 的 `20261212-1750-service-boundary-v1.md`、`20261212-2333-service-boundary-v2.md`、`20261213-0026-service-boundary-v3.md`。
+
+| 日期 | 区域 | 债务描述 | 后续动作 |
+|---|---|---|---|
+| 2026-12-13 | 服务器 / 入口 | 远程服务器没有新建实例的界面或命令行入口；服务器 CLI 不能列出实例和会话，也没有删除模型连接的命令；本机 `apps/cli` 不能连接远程服务；手机网页端没有实例名册。 | 按使用反馈排。 |
+| 2026-12-13 | 模型连接 | 「更换模型」或移除后再添加会留下重复连接；桌面下发的连接把 `providerId` 写成 `openrouter`，实际地址是 DeepSeek；没有模型的实例只显示「默认模型」。 | 改服务器模型配置时一起修。 |
+| 2026-12-13 | 审批与权限的文案 | 离线改权限时报英文 `Peer disconnected`；展开拒绝结果后仍显示 `Denied`；「替我审批」受权限上限约束变成「自动」时没有提示；两台设备给出相反答复时，没生效的一方没有提示；托盘不显示请求在沙箱外执行的理由；借手 `glob`、`grep` 的审批卡不显示匹配模式。 | 改审批卡或托盘时一起修。 |
+| 2026-12-13 | 会话显示 | 中断后续跑达到上限时只显示 `Worked for 34s`；设备被撤销后会话页停在「已断开 / 加载中」；命令运行中切走再回来，工具行丢失命令预览；同名默认成员在托盘和库里难以区分；成员改名或移出后，库里的来源名称不自动刷新。 | 有用户反馈再排。 |
+| 2026-12-13 | 手机网页端显示 | 第一条命令待批时，把排队的第二条标成「执行了 1 个命令」；约 25 秒的一轮显示成「工作了 1 秒」；已中止的读取、搜索块仍写「读取了 / 搜索了」。 | 改 `apps/web` 时间线时一起修。 |
+| 2026-12-13 | 状态和记录 | 刷新后有时打开另一条普通会话；快照到达前快速发送，可能把默认值写进会话；Agent 查询失败的结果会被缓存，窗口内不重试；旧审批清理可能中止完全同号的新执行；断线时没送达的取消会占用待提交判断的名额。 | 有复现再修。 |
+| 2026-12-13 | 交付文件 | 最终文件落地和交付收据之间没有跨文件的原子事务：整份意图或收据被手工删掉可能重复放置，中止可能留下空暂存文件或临时记录。只在本机 APFS 上用 SIGKILL 验过，没验跨文件系统和断电。 | 有重复交付的反馈再做。 |
+| 2026-12-13 | 测试 | 全量测试在负载下偶发超时，涉及 `packages/external-engine/engine-driver/src/test/driver.test.ts`、`packages/harness-evolution/harness-repo/src/test/evolution-history.test.ts`、`packages/harness-evolution/plugin-manager/src/test/refresh.test.ts`，单个 worker 复跑都通过，没查到具体原因；Space 包的 `server-member.test.ts` 等 20 毫秒就检查改名结果，负载高时可能读到旧名。 | 再次偶发时查原因。 |
+| 2026-12-19 | 服务器设置 / 界面残留 | 配对凭据现在写在本机服务的 `secrets.json` 里，不再用系统钥匙串，但配对进度的第三步还叫「保存到本机钥匙串」，等待和超时提示还在说钥匙串和密钥环（`apps/desktop/src/renderer/components/settings/hosts/HostPairingProgress.tsx`、同目录 `host-copy.ts`、`packages/connections/connections/src/pairing.ts`）。服务器换模型不再重启，`modelConnections.applyRemote` 只有 `write` 一步、只会报 `rejected` 和 `error`，但界面还留着「重启服务」「重新连接」两步和「重启中」状态（同目录 `HostModelSteps.tsx`、`use-host-model-change.ts`，类型 `HostModelStage`）。2026-12-19 核对文档时发现，没有改代码。 | 文案改成「保存本机凭据」一类的说法；换模型的进度收成一步，删掉用不到的阶段和失败码；[设置页规范](../design-docs/frontend/front-设置页规范.md) §9 和[部署后直接可连](../design-docs/agent-plugin-runtime/agent-seed-deploy-and-remote-model.md)第 6 节跟着改。 |
+| 2026-12-19 | 诊断工具 | 内存采样工具（`scripts/diagnostics/heap-monitor/`）只连 Electron 主进程和界面进程。Agent 循环、模型流式解析和会话读写搬到本机服务进程之后，分配采样和 `samples.jsonl` 里都没有服务进程。[性能待办](perf-backlog.md)里 P10、P5、P6、P9 和「实机待重跑」的几项现在都量不到。 | 给服务进程开 inspector（`apps/desktop/src/main/service.ts` 起子进程时传参数），`monitor.mjs` 多连一个端口，并把服务进程的 RSS 和 CPU 记进 `samples.jsonl`。做完再重跑性能待办里的对比。 |
+
+## 文档遗留
+
+| 日期 | 区域 | 债务描述 | 后续动作 |
+|---|---|---|---|
+| 2026-12-19 | 设计文档 / 进程归属 | 2026-12-19 按 `主进程`、`main 进程`、`Electron main`、`main-only`、`Desktop main` 这几个词把现行文档的命中逐条对过代码（对照 `packages/util/shared/src/desktop-bridge/routes.ts`），搬到服务里的都改了。没有覆盖的：不带这几个词、但讲的是已经搬走的实现的段落（例如只写文件名的实现清单）；`docs/design-docs/架构优化/` 只确认了是「改前 / 改后」的写法，没有逐句核对；[服务边界 V1-04](../design-docs/架构优化/服务边界-V1-04-重启.md) 里「应用退出和重启仍在联验」这句没有查现在的状态。 | 改到对应区域时，先看那份文档点名的文件还在不在。 |
+| 2026-12-19 | 官网 / Space 的截图和用词 | 首页 Space 块的截图 `home/space.png` 还是 2026-10 的前端演示界面，角标写「早期界面 · 示例数据」。官网把成员叫「Actor」，产品里名册和 Space 用的是「Agent」「协调 Agent」「Worker Agent」。官网没有 Space、Harness 自进化页、手机端的使用文档。 | 重拍见 `apps/site/SCREENSHOTS.md`；用词要用户定；使用文档按需要补。 |

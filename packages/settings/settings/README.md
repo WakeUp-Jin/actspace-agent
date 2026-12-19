@@ -12,4 +12,4 @@
 
 删除 Space 时，渠道路由、订阅和引用在一次提交中删除或更新。来源运行游标保存在订阅插件目录，不改变设置版本。系统提示词读写也进入设置队列，正文替换成功后才发布新版本。若设置文件替换失败，恢复原正文。
 
-密钥文件使用第 2 版格式，只接受 connection、subscription、remote、management、speech、image 和 search 前缀。Unix 上文件须由本人所有且权限为 0600。服务不自动修改权限，不导入环境变量或旧凭证。
+密钥文件使用第 2 版格式，只接受 connection、subscription、remote、management、speech、image、search 和 evaluation 前缀。Unix 上文件须由本人所有且权限为 0600。服务不自动修改权限，不导入环境变量或旧凭证。

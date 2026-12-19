@@ -411,7 +411,7 @@ Full content 使用独立请求和缓存，不再通过 `git diff --unified=1000
 - untracked 读取并发不超过 8，并保持 realpath、symlink、binary 和 size guard。
 - repository root、HEAD、upstream、merge-base 和 divergence 在 snapshot prepare 阶段计算一次。
 - 完整 tracked blob 通过经过验证的 object ID 和 `git cat-file --batch` 成批读取；working-tree/untracked 一侧通过受保护的文件读取。
-- Git 命令执行、patch 拆分和大文本组装放在 Review worker/data-plane 边界，不阻塞 Electron main 的 UI 事件处理。
+- Git 命令执行、patch 拆分和大文本组装放在 Review worker（`packages/workspace/workspace/src/review-git-worker.ts`，跑在独立服务进程里），不阻塞服务主线程；Electron main 只转发 `review.*` 请求。
 
 #### Renderer
 
@@ -450,7 +450,7 @@ idle -> loading -> ready
 
 ### 数据路径的实现约束
 
-- Electron main 对 data-directory 初始化使用 single-flight，Review IPC 不再重复执行目录创建与启动日志。
+- 数据目录在启动时初始化一次，Review 请求不重复执行目录创建与启动日志。
 - Coordinator 按 workspace generation 持有 AbortController；invalidation/dispose 会取消 Git child、清空 pending cache，并通知 engine 释放 prepared snapshot。
 - tracked patch 按 context 参数分组，路径参数超过 96 KiB 时拆批；50 文件 fixture 验证同参数短路径只产生一次 patch Git 命令。
 - Git child、patch 拆分与 hunk/word-diff 解析运行在 `review-git-worker`；worker crash 最多重建一次。

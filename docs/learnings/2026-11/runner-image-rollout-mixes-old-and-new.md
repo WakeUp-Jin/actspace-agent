@@ -2,7 +2,7 @@
 
 CI 提速第二轮的八次推送里，`包测试` 有三次红在同一条用例上：`packages/shell/tool-shell/src/test/node-ports.test.ts` 里一条 400 ms 时限的用例。先怀疑这一轮自己改的分片和排法，再怀疑同期合入的另一个 PR，都不对。把手头的日志按 runner 镜像版本分组后，旧镜像上 15 次全过，新镜像上 10 次失败 6 次。结论：`ubuntu-latest` 不是一个固定的环境，镜像换版的几天里新旧版本同时在发，连同一次运行的几个 job 都会分到不同版本；这几天里做的「改动前后」对比混着「镜像前后」，要先按镜像版本分组，再谈是谁的改动。
 
-关联：`docs/histories/2026-11/20261114-0215-ci-speedup-round2.md`、`docs/exec-runs/20261113-ci-speedup-round2/execution-process.md`（步骤 7、16）。
+关联：`docs/histories/2026-11/20261114-0215-ci-speedup-round2.md`。
 
 ## 为什么会这样
 

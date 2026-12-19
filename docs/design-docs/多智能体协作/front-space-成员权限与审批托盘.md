@@ -1,6 +1,6 @@
 # Space 成员权限与审批托盘
 
-> 状态：已实现（2026-12-05，PR #140）。托盘视觉以 [space-approval-tray-demo.html](space-approval-tray-demo.html) 的「甲」为准（乙是没选的对照），demo 下方虚线框里的设置行只是示意，以本文为准。2026-12-13 按已确认的 demo 更新[输入区](front-space-V1-界面规范.md#9-输入区)的权限菜单，保留 Space 设置入口。
+> 状态：已实现（2026-12-05，PR #140）。托盘视觉以已实现的界面为准（`apps/desktop/src/renderer/components/space/dock/ApprovalTray.tsx`，`?mock=space`）；设计稿里选的是「甲」，已删除。2026-12-13 按用户确认的方向更新[输入区](front-space-V1-界面规范.md#9-输入区)的权限菜单，保留 Space 设置入口。
 
 ## 1. 为什么改
 

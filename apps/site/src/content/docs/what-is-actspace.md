@@ -3,7 +3,7 @@ title: "ActSpace 是什么"
 description: "ActSpace 今天能做什么、想成为什么，以及从哪里开始读文档。"
 group: "getting-started"
 order: 1
-updatedAt: 2026-10-17
+updatedAt: 2026-12-19
 draft: false
 ---
 
@@ -55,8 +55,8 @@ ActSpace 的一切都是插件。模型之外的部分，包括工具、上下�
 | 方向 | 状态 | 说明 |
 | --- | --- | --- |
 | 上下文管理引擎 | 已上线 | 长任务的结构化压缩、渐进披露和可检查的上下文，见[上下文与压缩](../context/)。 |
-| Harness 自进化 | 进行中 | V1 已经可以在会话里让 Agent 新增或修改工具，见[让 Agent 新增工具](../harness-tools/)；失败触发派生、沙箱评估后由你决定接受还是撤销，是下一步。 |
-| Actor 与 Space | 进行中 | Actor 名册与多 Actor 协作的 Space，目前是桌面应用里的前端演示，数据是模拟的。 |
+| Harness 自进化 | 已上线 | 你可以在会话里让 Agent 新增或修改工具，见[让 Agent 新增工具](../harness-tools/)；Harness 也会自己读历史会话发现问题、提出修改，评估通过后等你批准。 |
+| Actor 与 Space | 已上线 | 名册里的 Actor 可以拉进同一个 Space：协调 Agent 派活，成员之间互发消息、共用一块看板。本机的 Claude Code、Codex 和服务器上的 Agent 也能当成员。 |
 
 每个方向的进展见[开发计划](../../roadmap/)。
 
