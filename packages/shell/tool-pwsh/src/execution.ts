@@ -1,6 +1,6 @@
-import { mkdir, realpath, rm } from "node:fs/promises";
-import { delimiter, join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { delimiter } from "node:path";
+import { canonicalScratchRoot, sessionScriptDirectory } from "@actspace/sandbox/node-ports";
 import type { BackgroundTaskHost } from "@actspace/background-tasks";
 import { createNodeSandboxHostPort, createSandboxService, type SandboxExecution, type SandboxService } from "@actspace/sandbox";
 import { toolChildEnv } from "@actspace/shared";
@@ -21,7 +21,7 @@ type Options = {
 };
 
 function environment(scratch: string, python: ProcessHostGrant["python"]) {
-  const env: NodeJS.ProcessEnv = { ...toolChildEnv(process.env), ACTSPACE_SCRATCH: scratch };
+  const env: NodeJS.ProcessEnv = { ...toolChildEnv(process.env), TEMP: scratch, TMP: scratch, TMPDIR: scratch, ACTSPACE_SCRATCH: scratch };
   if (python) {
     const key = Object.keys(env).find(k => k.toUpperCase() === "PATH") ?? "PATH";
     env[key] = [python.shimDirectory, env[key]].filter(Boolean).join(delimiter);
@@ -38,7 +38,6 @@ export function createPowerShellExecutor(options: Options) {
   const runner = sandbox ?? createSandboxService({ host: createNodeSandboxHostPort({ dataRoot }) });
   const owned = new Map<string, SandboxExecution>();
   const pending = new Set<Promise<unknown>>();
-  const fallbackRoot = join(grant.tmpRoot, "pwsh", randomUUID());
   let closed = false;
 
   async function execute(args: Args, context: ToolExecutionContext): Promise<ToolBodyResult> {
@@ -56,12 +55,7 @@ export function createPowerShellExecutor(options: Options) {
     }
     const session = context.sessionId;
     const log = logPath(dataRoot, session);
-    const directory = grant.scratch?.directory(session) ?? join(fallbackRoot, "scripts", session);
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    const scratchDir = await realpath(grant.scratch?.root ?? fallbackRoot);
-    // Grant the session directory only. The system temp root can also contain other
-    // sessions or a portable Host's private data directory.
-    const sessionScratch = await realpath(directory);
+    const sessionScratch = grant.scratch?.directory(session) ?? sessionScriptDirectory(canonicalScratchRoot(grant.tmpRoot), session);
     const readWrite = approved.noSandbox ? undefined : [approved.workspaceRoot!, sessionScratch];
     const output = await openOutput(log);
     let keep = false;
@@ -83,9 +77,8 @@ export function createPowerShellExecutor(options: Options) {
       if (subscription && background && !foregroundOnly) watcher = monitor(subscription, log.taskId, background);
       run = runner.run({
         purpose: "tool", tool: "pwsh", isolation: approved.noSandbox ? "none" : "sandboxed",
-        cwd: current.cwd, argv: argv(shell, String(args.command)), scratchDir,
-        env: { ...environment(sessionScratch, grant.python),
-          ...readWrite && { TEMP: sessionScratch, TMP: sessionScratch, TMPDIR: sessionScratch } },
+        cwd: current.cwd, argv: argv(shell, String(args.command)), scratchDir: sessionScratch,
+        env: environment(sessionScratch, grant.python),
         ...(readWrite && { filesystem: { readWrite } }),
         timeoutMs: foregroundOnly ? options.subagentTimeoutMs ?? 600_000 : 1_800_000,
         beforeStart: background?.trackProcess ? pid => background.trackProcess!(session, log.taskId, pid) : undefined,
@@ -155,7 +148,6 @@ export function createPowerShellExecutor(options: Options) {
       closed = true;
       for (const run of owned.values()) run.terminate();
       await Promise.allSettled([...pending]);
-      if (!grant.scratch) await rm(fallbackRoot, { recursive: true, force: true });
     },
   } satisfies ToolExecutor & { forceTerminate(): void; dispose(): Promise<void> };
 }

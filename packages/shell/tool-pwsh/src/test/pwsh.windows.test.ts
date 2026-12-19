@@ -19,6 +19,7 @@ async function fixture(shell: PowerShell, subagentTimeoutMs?: number) {
   const workspaceRoot = join(root, "工作 目录");
   await mkdir(workspaceRoot);
   const scratch = join(root, "临时 脚本");
+  await mkdir(join(scratch, "parent"), { recursive: true });
   let source: BackgroundTaskSource | undefined;
   const background = {
     trackProcess: vi.fn(async () => async () => {}),
@@ -95,7 +96,7 @@ describe.runIf(process.platform === "win32").each(["7", "5.1"])("PowerShell %s",
   it("passes Chinese, quotes and line breaks through the Host gate and uses the shared scratch", async ({ skip }) => {
     if (!shell) return skip();
     const { run, background } = await fixture(shell);
-    const result = await run("Write-Output '引号 \"中文\"'\nWrite-Output \"第二行 $(Get-Location)\"\n$env:ACTSPACE_SCRATCH\n$env:ACTSPACE_PYTHON");
+    const result = await run("Write-Output '引号 \"中文\"'\nWrite-Output \"第二行 $(Get-Location)\"\nif ($env:TEMP -ne $env:ACTSPACE_SCRATCH -or $env:TMP -ne $env:TEMP -or $env:TMPDIR -ne $env:TEMP) { exit 42 }\n$env:ACTSPACE_SCRATCH\n$env:ACTSPACE_PYTHON");
     expect(result.status, JSON.stringify(result)).toBe("completed");
     const text = result.modelOutput[0];
     if (text.type !== "text") throw new Error("missing text");

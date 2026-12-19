@@ -200,16 +200,15 @@
 
 ### 6.2 Space 的上下文怎么给
 
-服务器上的循环看不到电脑上组装的上下文，要随每一轮带过去。内容和本机 Worker 拿到的一样，取自同一处（`tool-space` 的提示段和 `texts.ts`）。
+服务器按正在执行的任务取 `spaceContext`，由 `space-remote` 上下文源组装。排队任务不能覆盖当前任务的内容。
 
-| 内容 | 怎么给 |
+| 内容 | 放在哪里 |
 | --- | --- |
-| 它在 Space 里的角色、该怎么做事 | `tasks.submit` 新参数 `spaceContext.system`，服务器的上下文源把它接在系统提示后面（和本机 Space 提示段同一种挂法） |
-| Space 的名字、说明、成员名单、它自己是谁 | 同上 |
-| 一句固定的话：它在服务器上，看不到电脑上的文件，要给电脑文件用 `send_file` | 同上 |
-| 看板上当前有效的通知 | `spaceContext.notices`，内容变了才给，和本机一样放在这一轮输入的前面 |
+| Worker 角色、行为规则和服务器文件传输约定 | 系统提示词里的固定段 |
+| Space 名字、说明、成员名单和自己的成员信息 | `renderSpaceContext` 渲染成消息尾部的 supplement |
+| 当前有效的看板通知 | 沿用 `space-board` 补充 |
 
-每一轮都带系统提示这一段，所以成员名单和说明每一轮都是新的。服务器只把它用在这一轮，不写进会话的配置。
+补充内容变化时才在尾部追加新版本，不重写系统提示词或旧消息。
 
 `spaceContext` 跟着任务走，不放进任务的原始内容：`tasks.submit` 按原始内容判断重复提交，每轮不同的上下文放进去会被当成冲突。插入进来的任务也带 `spaceContext`，取到时一并更新。
 
@@ -310,7 +309,7 @@
 谁能用：
 
 - 服务器 Agent（开着）有 `send_file`，只能发到电脑。
-- 协调 Agent 有 `send_file`，`to` 只能填这个 Space 里开着的服务器成员。Space 里没有这样的成员时，协调 Agent 看不到这个工具。
+- 协调 Agent 始终有 `send_file`。执行时 `to` 必须是这个 Space 里开启的服务器成员。归档时返回 `spaceArchived`，未归档但没有开启的服务器成员时返回 `sendFileNoServer`。
 - 本机 Worker 没有。
 - 手的状态下不能取文件（R18）。
 
@@ -410,7 +409,7 @@ demo：[server-agent-space-demo.html](server-agent-space-demo.html)。2026-12-10
 | --- | --- |
 | `request/header` 加 `remote` | 能。校验器只看编号字段，在共享类型里声明可选字段即可，读回照引擎的做法 |
 | 运行中插入 | 能，用现有的 `tasks.submit` 加 `designate`，不加新参数 |
-| 一轮里临时接系统提示 | 能，用上下文源，和本机 Space 提示段一样；`spaceContext` 不能放进任务的原始内容 |
+| 每轮的 Space 信息 | 由 `space-remote` 追加到消息尾部，`spaceContext` 不放进任务的原始内容 |
 | 远程事件原样抄进本机 | 不能，改成按本机格式重写（第 6.3 节） |
 | 服务器上的工具自己把文件做成快照 | 能，复用 `HostArtifacts` 的检查，要把它的创建提前到 Harness 启动前，作为 Host 端口给插件 |
 | 托盘读远程审批 | 状态靠本机记录里的「等审批」；列出和决定要把本机成员会话映射到远程会话，走现有的远程审批路径 |

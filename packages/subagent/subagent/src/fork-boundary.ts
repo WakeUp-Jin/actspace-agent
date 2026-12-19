@@ -1,4 +1,5 @@
 import { validateSessionEvents, type EventCodecRegistry, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
+import { CONTEXT_SUPPLEMENT_EVENT, isSelectedSkillSupplement } from "@actspace/shared";
 import type { RuntimeAgentMode } from "@actspace/shared/runtime-v2";
 
 export type ForkBoundary = {
@@ -8,6 +9,8 @@ export type ForkBoundary = {
   readonly turnId: string;
   /** The Agent mode of that Turn: the fork runs in it so it sees the same tools and prompt. */
   readonly mode: RuntimeAgentMode;
+  /** Already resolved by the parent, but written after the copied user message's boundary. */
+  readonly attachments?: readonly SessionEventEnvelopeV1[];
 };
 
 export class ForkBoundaryError extends Error {
@@ -36,8 +39,16 @@ export function resolveForkBoundary(events: readonly SessionEventEnvelopeV1[], r
   if (!isBalancedPrefix(events.slice(0, boundary.seq + 1), registry)) {
     throw new ForkBoundaryError("FORK_BOUNDARY_UNBALANCED", "The conversation before this step has an unfinished tool call or request.");
   }
+  // The first step resolves Skills after step/start. Copy only bodies for messages in the
+  // balanced prefix, never a later steer or the request/tool events of the calling step.
+  const attachments = events.slice(boundary.seq + 1, call).filter(event => {
+    if (event.type !== CONTEXT_SUPPLEMENT_EVENT) return false;
+    const data = event.data as { op: string; owner: string; id: string; afterEventSeq: number };
+    return data.op === "add" && isSelectedSkillSupplement(data) && data.afterEventSeq <= boundary.seq
+      && events[data.afterEventSeq]?.type === "user/message";
+  });
   const mode = field(turnStartEvent, "mode");
-  return Object.freeze({ boundarySeq: boundary.seq, turnId: field(turnStartEvent, "turnId")!, mode: mode === "plan" || mode === "chat" ? mode : "agent" });
+  return Object.freeze({ boundarySeq: boundary.seq, ...(attachments.length ? { attachments } : {}), turnId: field(turnStartEvent, "turnId")!, mode: mode === "plan" || mode === "chat" ? mode : "agent" });
 }
 
 /** `isQuietPrefix` of side chats without "the Turn has ended" and "no queued inbox message": the fork closes the Turn and drops the parent's queued notices. */

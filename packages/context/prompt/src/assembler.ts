@@ -46,7 +46,8 @@ export class RequestAssembler {
       sessionId: input.sessionId,
       turnId: input.turnId,
       stepId: input.stepId,
-      messages: input.surface,
+      messages: [...input.surface, ...outputs.flatMap(({ contributor, output }) =>
+        contributor.kind === "user-message" && output != null ? [{ role: "user", content: JSON.stringify(output) }] : [])],
       systemSections,
       facts,
       modelFacts,

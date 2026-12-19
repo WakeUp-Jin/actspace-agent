@@ -34,22 +34,52 @@ Context 不是新的存储格式：对话直接用 Session 的 Surface 视图，
 
 状态不会自动进模型。要让模型看到，必须由某个来源把它写成内容，例如披露把活跃路径写成一条补充。
 
+## 什么能进系统提示词和工具清单
+
+供应商依次匹配工具清单、系统提示词、消息。系统提示词按段排序，末尾是 `<runtime_facts>` JSON。第一个不同的字节会让后续内容失去缓存命中。
+
+**同一会话只有以下六种变化允许改写系统提示词或工具清单。** 其余请求的内容和顺序必须逐字节一致，包括工具说明、参数结构和模型事实。
+
+1. `AGENTS.md` 或 `CLAUDE.md` 规则文件变化。
+2. Skill 目录或正文文件变化。仅改变本轮选择不算。
+3. 切换模式。
+4. 安装、启停插件或修改插件设置。插件变更生效后（含自写插件和原地启用工具），下一步就使用更新后的工具清单。`disabledTools`、搜索来源和[深度搜索与文档解析](../tool-system/agent-deep-search-and-document-parsing.md#5-对模型可见的机制)开关也在同一 Turn 的下一步生效。英语学习目标从下一个 Turn 生效。`web_search`、`generate_image`、`deep_search` 和 `read_document` 按开关、模式和作用域列出，调用时才检查当前凭据。
+5. 激活上下文文件。
+6. [普通会话长成 Agent](../多智能体协作/agent-space-V1-02-Agent与名册.md)。当前 Turn 保持原系统提示词和工具清单，从下一个 Turn 开始使用新配置。
+
+Host 用 `PromptExtensionRegistry.registerMainSession` 按会话注册的扩展没有 `cacheKey`，每次请求都会执行，同样必须遵守这六条。会变的信息只追加到消息尾部，运行状态用 supplement，本轮输入跟随用户消息。只用于诊断的字段留在请求记录里。
+
+| 来源 | 放在哪里 |
+|---|---|
+| Skill | `core/skills-catalog` 留在系统提示词。按用户消息序号追加一次选中的 `core/selected-skills` 正文。同批插入的消息各自保留选择，重试、重放和 fork 沿用已记录的正文。轮中压缩若覆盖了输入，本轮剩余请求在尾部重挂原输入和正文。没选时不输出任何内容，包括空数组 `[]` |
+| Host | 删除 `host/capabilities` 和 `host/workspace-facts`。去掉 `workspaceRef`、`hostKind`，将 `workspaceRoot` 和 `dataExtension.installed` 放入 `runtime-state` 补充，与模式、日期、时区一起更新 |
+| 脚本 | `host/scripting-facts` 只保留跨重启不变的[会话目录](../tool-system/agent-script-execution.md)、随包 Python 版本和核心包。Windows 的 `pwsh` 工具和脚本提示不随解释器探测结果改变，缺失时在调用阶段说明。模型事实逐字段检查，不能凭类型认定稳定 |
+| 历史与 Space | 名册 Agent 只收到固定的 `session_history` 用法说明。Space 工具按角色固定，执行时检查可用性。名册和服务器端的动态 Space 信息走补充。服务器成员省略调用上下文时仍保留 worker 和 server-member 规则 |
+
+Agent Loop 每步按当前注册、开关和作用域生成工具清单。同一步重试沿用这份清单，最后一步也保留工具定义。收尾时通过 `tool_choice` 禁止调用，并在消息中要求直接总结。模型仍返回的工具调用只记录拒绝结果，不执行。
+
+Agent Loop 将 `cacheRetention` 传到实际 provider 请求，Chat 用 `long`，其他模式用 `short`，连接显式关闭缓存时以关闭为准。这项设置不写入前缀。
+
+**判据。** `request/system-prompt` 和 `request/tools` 分别只在自身 digest 改变时写入。没有上述触发时，同一 Turn 内每种记录最多一条，沿用上轮内容时可以是零条。CI 用真实插件集合跑同一会话的同 Turn 多步和跨 Turn 请求，逐次比较出站前缀与两份生效的 digest。发生允许的变化时，只在变化生效的那一步更新对应记录，后续请求以此为基准。
+
+`pnpm test:scripts` 自动运行[前缀进程测试](../../../scripts/test/host-prompt-cache-prefix-process.test.mjs)。它用桌面 Host 的默认插件集，分别跟踪普通会话、名册 Agent 和 Space 协调 Agent，重启后继续使用同一会话的基准。每次主请求都比较出站系统消息和有序工具定义，并按 `request/context` 的序号分别还原两份记录，与请求快照核对。
+
 ## 来源
 
 内容由来源（`ContextSource`）贡献。每个 Agent scope 一张来源表，由 `context.assembly` 按 Agent 角色（`main` / `subagent` / `fork`）搭好。
 
 | 种类 | 包 | 顺序 | 贡献 | 什么时候重算 |
 |---|---|---|---|---|
-| `system` | `context-system` | 0 | 基本系统提示段；Host 可按模型换成整份提示词 | 见表下 |
-| `runtime` | `context-runtime` | 10 | 模型事实；一条运行状态补充（模式、日期、时区） | 见表下 |
+| `system` | `context-system` | 0 | 基本系统提示段 | 见表下 |
+| `runtime` | `context-runtime` | 10 | 模型事实与 `runtime-state` 尾部补充 | 见表下 |
 | `background-tasks` | `context-background-tasks` | 15 | 一条后台任务清单补充；只给主 Agent | 每个 Turn 一次 |
 | `rules` | `context-rules` | 20 | 用户规则、工作区规则 | 见表下 |
-| `skills` | `context-skills` | 30 | Skill 目录、选中的 Skill 正文 | 见表下 |
+| `skills` | `context-skills` | 30 | 系统提示词里的目录、随用户消息追加的已选正文 | 见表下 |
 | `conversation` | `context-conversation` | 40 | 对话 | 对话版本号变化 |
 | `tools` | `context-tools` | 50 | 工具清单 | 工具定义变化 |
 | `disclosure` | `context-disclosure` | 60 | 一条路径导航补充 | 周期、路径表或睡眠索引变化 |
 
-`system`、`runtime`、`rules`、`skills` 四个来源在这些东西变化时重算：Turn、路由、模型、模式、选中的 Skill、Host 事实。Step 和请求 id 不在其中，所以一个 Turn 里的后续 Step 直接复用。
+`system`、`runtime`、`rules`、`skills` 的复用键包含 Turn、路由、模型、模式、选中的 Skill 和 Host 事实，不含 Step 和请求 id。来源重算时仍须遵守前缀规则。
 
 规则：
 
@@ -102,7 +132,7 @@ Context 不是新的存储格式：对话直接用 Session 的 Surface 视图，
 3. 没有条目 id 的段，例如自写插件自己写的段，原样放过。
 4. 每个启用的包如果有自己的 `context/system.md`，作为独立的一段加在系统提示词最后，段 id 是 `system/bundle/<包名>`，owner 记 `actspace.context-system`，多个包按 `harness.yml` 的顺序排。
 5. 每个工具：说明换成 `tool/<名>/description` 的最终文本，`inputSchema` 里每个带 `description` 的属性（嵌套的用点连接，数组元素沿用父路径）换成对应的 `params/…` 最终文本。工具的名字、参数结构和类型不动。登记表里没有这个工具的条目时（例如这一步已经冻结的定义对应的插件已经卸载），保留冻结时的原文。
-6. 来源记录，Context 面板靠它标出是哪个包改的：工具的说明和参数说明被改过时，工具定义上多一项 `provenance.contextTexts`（同一个包同一种改法只记一次），`toLlmInput` 发给模型前去掉，请求记录里的工具清单保留；Skill 目录和 Skill 调用段被改过时，在段或目录来源上记 `contextTexts`（合计）和 `contextTextsBySkill[Skill id]`（每个 Skill 各自的），只认来源是 `package:<包名>` 的 Skill，Skill 正文不动。
+6. Context 面板用来源记录标明修改来自哪个包。工具的说明和参数说明被改过时，工具定义上多一项 `provenance.contextTexts`（同一个包同一种改法只记一次），`toLlmInput` 发给模型前去掉，请求记录里的工具清单保留。Skill 目录被改过时，在目录来源上记 `contextTexts`（合计）和 `contextTextsBySkill[Skill id]`（每个 Skill 各自的），只认来源是 `package:<包名>` 的 Skill，随用户消息追加的 Skill 正文不动。
 
 **不变的部分。**
 
@@ -110,7 +140,7 @@ Context 不是新的存储格式：对话直接用 Session 的 Surface 视图，
 - 登记表里没有的条目，`get` 报错而不是悄悄用默认值：生产环境里每段发给模型的文本都要登记，漏登记会在测试里抓出来。库函数没传登记表时（单元测试、离线工具）用自己的默认文本。引擎没有拿到登记表时，这一步整个跳过，请求逐字节不变。
 - 没有上下文文件时，应用步骤得到的就是默认文本，发出的请求和没有这一步时逐字节相同。
 - 请求记录里保存的是应用之后最终发出的文本，每个请求实际用了什么都查得到。
-- 每个 Step 都重新组装，登记表的内容变了下一个 Step 就用上，不需要手动失效。登记表在内存里算好最终文本，`get` 是同步查表，工作量只和这一个条目的长度有关，和会话长度无关。上下文文件只在修改生效时才变，所以模型那边的提示缓存只在生效时失效一次。
+- 每个 Step 都重新组装。登记表在内存里算好最终文本，`get` 是同步查表，工作量只和这一个条目的长度有关。一个 Turn 内使用同一份已激活的前缀，避免中途换版。
 - 应用在全局生效：主会话、子智能体、侧边对话、Chat 模式和 Harness 工程师自己的会话用同一份登记表。
 
 ## 从 Context 到 LlmInput

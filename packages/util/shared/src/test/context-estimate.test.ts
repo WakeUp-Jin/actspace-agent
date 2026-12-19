@@ -95,11 +95,11 @@ describe("contextEstimate fold", () => {
     expect(applyContextEstimate(state, at("step/end", { turnId: "t", stepId: "s" }))).toBe(state);
   });
 
-  it("keeps the state size independent of the message count", () => {
+  it.each([{}, { selectedSkillIds: [] }])("keeps the state size independent of the message count with %j", (selection) => {
     seq = 0;
     const size = (messages: number): number => {
       let state: ContextEstimateState = fold([prompt("p"), tools(["read"])]);
-      for (let index = 0; index < messages; index++) state = applyContextEstimate(state, user(`u${index}`, `message ${index}`));
+      for (let index = 0; index < messages; index++) state = applyContextEstimate(state, at("user/message", { messageId: `u${index}`, content: `message ${index}`, ...selection }, { kind: "append" }));
       return JSON.stringify(state).length;
     };
     const small = size(10);
@@ -112,4 +112,37 @@ describe("contextEstimate fold", () => {
     const state = fold([supplement({ op: "add", owner: "p", id: "x", text: "t", lifetime: "persistent", afterEventSeq: -1 })]);
     expect(state.supplements[0].entry.key).toBe(contextEntryKey("supplement", "p", "x"));
   });
+});
+
+it("counts each compacted user and Skill once until the open Turn ends, including a fork handoff", () => {
+  seq = 0;
+  let state = fold([at("turn/start", { turnId: "t" })]);
+  const sources: number[] = [];
+  const ids = ["a", "steered question"];
+  for (const id of ids) {
+    const input = at("user/message", { messageId: id, content: id, selectedSkillIds: [id] }, { kind: "append" });
+    sources.push(input.seq);
+    state = applyContextEstimate(state, input);
+  }
+  for (const [index, id] of ids.entries()) {
+    const afterEventSeq = sources[index]!;
+    state = applyContextEstimate(state, supplement({ op: "add", owner: "actspace.context-skills", id: "core/selected-skills:" + afterEventSeq, text: id, lifetime: "persistent", turnId: "t", afterEventSeq }));
+  }
+  const before = viewContextEstimate(state);
+  const replace = (id: string) => at("surface/replaced", {
+    compactionId: id, node: { kind: "user", messageId: id, content: "summary" },
+    replacedTokens: { conversation: state.conversation, summarizedConversation: state.summarizedConversation },
+  }, { kind: "replace", sourceEventSeqs: [...sources] });
+  for (const id of ["first", "second"]) {
+    const event = replace(id);
+    state = applyContextEstimate(state, event);
+    sources.push(event.seq);
+    expect(viewContextEstimate(state).entries).toEqual(before.entries);
+    expect(viewContextEstimate(state).buckets.conversation).toEqual(before.buckets.conversation);
+  }
+  state = foldContextEstimate([at("turn/end", { turnId: "t", reason: "forked" }), at("turn/start", { turnId: "child" })], state);
+  expect(viewContextEstimate(state).entries).toEqual(before.entries);
+  state = applyContextEstimate(state, at("turn/end", { turnId: "child", reason: "completed" }));
+  expect(viewContextEstimate(state).entries).toEqual([]);
+  expect(viewContextEstimate(state).buckets.conversation).toBe(0);
 });

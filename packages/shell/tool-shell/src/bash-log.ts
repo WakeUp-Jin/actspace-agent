@@ -72,20 +72,3 @@ export class SessionBashLogs {
     }
   }
 }
-
-/** Process scratch directories under `<tmpRoot>/bash/` left by a crash: older than `maxAgeMs` and not `keep`. */
-export async function sweepStaleScratchDirectories(bashRoot: string, keep: string, options: { readonly now?: number; readonly maxAgeMs?: number } = {}): Promise<readonly string[]> {
-  const now = options.now ?? Date.now();
-  const maxAgeMs = options.maxAgeMs ?? 24 * 60 * 60 * 1000;
-  const removed: string[] = [];
-  for (const entry of await readdir(bashRoot, { withFileTypes: true }).catch(() => [])) {
-    if (!entry.isDirectory()) continue;
-    const path = join(bashRoot, entry.name);
-    if (path === keep) continue;
-    const info = await stat(path).catch(() => undefined);
-    if (info === undefined || now - info.mtimeMs <= maxAgeMs) continue;
-    await rm(path, { recursive: true, force: true });
-    removed.push(path);
-  }
-  return removed;
-}

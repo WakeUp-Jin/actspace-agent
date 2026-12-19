@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  AGENT_ID, EDIT_TOOLS, TEMPLATE, agentProfile, applicationOf, approvedState, call, cleanTemps, commitOf, createSession, effectiveOf, exec, makeAgent, makeFixture, readJson, resultsOf, runTurn, say, startApprover, startHost, startProvider, userTextOf, worktreeOf,
+  gitAt, start, commitAndSubmit, AGENT_ID, EDIT_TOOLS, TEMPLATE, agentProfile, applicationOf, approvedState, call, cleanTemps, commitOf, createSession, effectiveOf, makeAgent, makeFixture, readJson, resultsOf, runTurn, say, startApprover, startHost, startProvider, userTextOf, worktreeOf,
 } from './fixtures/plugin-edit-host.mjs';
 
 test.after(cleanTemps);
@@ -54,7 +54,6 @@ async function withFixture(name, body) {
   } finally { await fixture.close(); }
 }
 
-const gitAt = (cwd, ...args) => exec('git', ['-C', cwd, ...args]).then(result => result.stdout);
 const git = (fixture, ...args) => gitAt(join(fixture.dataRoot, 'harness', 'repo'), ...args);
 
 /** Steps that write `files` (`[relative path, content]`) into the worktree `plugin_edit_start`'s result (step `at`) names, with `write_file`. */
@@ -67,24 +66,7 @@ async function templateFiles(bundle, edit = text => text) {
   files.push([agentProfile(AGENT_ID), `bundles:\n  - ${bundle}\noverrides: []\n`]);
   return files;
 }
-// Git runs in the scripted Agent, outside the Host's edit tools.
-const start = (name, purpose) => ({
-  ...call('plugin_edit_start', { name, purpose }),
-  async after(text) {
-    assert.ok(text.includes(`修改 ${name} 登记成功。`), text);
-    const repo = /^插件仓库：(.+)$/m.exec(text)?.[1];
-    const branch = /^分支：(edit\/.+)$/m.exec(text)?.[1];
-    assert.ok(repo && branch && worktreeOf(text), text);
-    await gitAt(repo, 'worktree', 'add', '-b', branch, worktreeOf(text), 'main');
-  },
-});
 const copy = (name, plugin, bundle = name) => call('plugin_edit_copy', { name, copy: [plugin], bundle });
-const commitAndSubmit = (at, name, summary) => async ({ results }) => {
-  const worktree = worktreeOf(results[at]);
-  await gitAt(worktree, 'add', '-A');
-  await gitAt(worktree, 'commit', '-m', summary);
-  return call('plugin_edit_submit', { name, summary });
-};
 const inspectJson = text => JSON.parse(text);
 
 // ── Cases ──

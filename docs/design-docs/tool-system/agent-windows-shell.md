@@ -8,21 +8,21 @@
 
 | 执行端 | 默认工具 | 解释器选择 |
 | --- | --- | --- |
-| Windows | `pwsh` | 优先运行时完整的 PowerShell 7，未安装或只有不完整的 shim 时使用 Windows PowerShell 5.1，并在工具说明里标明实际版本 |
+| Windows | `pwsh` | 优先运行时完整的 PowerShell 7，未安装或只有不完整的 shim 时使用 Windows PowerShell 5.1。实际版本显示在审批预览里 |
 | macOS | `bash` | 保留现有 `/bin/zsh -lc` |
 | Linux | `bash` | 保留现有 `/bin/bash -lc` |
 
-Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不探测 Git Bash 或注册 `bash`。命令插件保留空的 `tools.shell-tools` 服务供现有调用方读取。两个 PowerShell 版本都不可用时隐藏 `pwsh`，报告缺失和安装建议，其他工具仍然可用。若旧会话或远程调用引用了缺失的工具，返回能力不可用。解释器选择在审批前完成。PowerShell 7 版本通过后还会核验同目录的 `pwsh.dll`、`pwsh.runtimeconfig.json`、`pwsh.deps.json` 和 `System.Management.Automation.dll`。跳过不完整安装后，选中结果的 `fallbackReason` 会记录原因。选定的解释器启动失败、命令报错或执行超时，都不能换解释器重试。
+Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不探测 Git Bash 或注册 `bash`。命令插件保留空的 `tools.shell-tools` 服务供现有调用方读取。具有进程权限的 Windows Host 按插件开关、工具设置和模式列出 `pwsh`。解释器升级、回退或缺失都不改变工具定义和脚本提示。两个版本都不可用时，调用返回 `CAPABILITY_UNAVAILABLE` 和安装建议。解释器选择在审批前完成。PowerShell 7 版本通过后还会核验同目录的 `pwsh.dll`、`pwsh.runtimeconfig.json`、`pwsh.deps.json` 和 `System.Management.Automation.dll`。跳过不完整安装后，选中结果的 `fallbackReason` 会记录原因。选定的解释器启动失败、命令报错或执行超时，都不能换解释器重试。
 
 ## 插件与进程边界
 
 `packages/shell/tool-pwsh` 提供独立会话插件 `@actspace/tool-pwsh`，在 Runtime 的插件清单中登记，工具名为 `pwsh`。和 `bash` 一样只在 Agent 模式可见，Chat 和 Plan 都不能启动命令。插件负责 PowerShell 的参数、语法、审批和结果解释，依赖通用进程端口与 `sandbox` 服务。Windows 隔离由 `@actspace/sandbox-windows` 和 `@actspace/sandbox-appcontainer` 两个独立插件提供。两个 Shell 都不直接依赖具体后端。
 
-`pwsh` 接收 `command`、`intent`、可选的 `cwd`、`blockMs` 和输出订阅。工作目录按执行端的工作区解析。审批前确定解释器绝对路径与版本，执行时复核。工具名固定为 `pwsh`，实际使用 5.1 时由工具描述和审批预览说明。两个插件不能互相导入，也不共享命令解析器或前缀授权。代码依赖检查和单独挂载测试都要覆盖这一点。
+`pwsh` 接收 `command`、`intent`、可选的 `cwd`、`blockMs` 和输出订阅。工作目录按执行端的工作区解析。审批前确定解释器绝对路径与版本，执行时复核。工具名固定为 `pwsh`，实际版本只在审批预览等运行信息里说明。两个插件不能互相导入，也不共享命令解析器或前缀授权。代码依赖检查和单独挂载测试都要覆盖这一点。
 
 每次 PowerShell 调用运行新的非交互进程，不加载用户配置。命令作为单独参数交给已选解释器，保留引号、换行和中文。标准输出和错误输出按 UTF-8 处理，分别记录启动失败、执行错误、退出码、超时和取消。输出沿用[现有上限与附件回读规则](agent-tool-output-references.md)。
 
-`tools.shell-tools` 继续由 Bash 插件独占。将两个插件都需要的临时目录、子会话共享、进程生命周期和随包 Python 信息放在通用 `ProcessHostGrant` 的共享资源中，由 Host 在各自生命周期内管理。`agent-factory-plugin` 从这个公共入口读取脚本提示所需的事实。`pwsh` 不注入 `tools.shell-tools`，也不依赖它的注册顺序。单独启用 `pwsh` 时，工具侧会提供 `$env:ACTSPACE_SCRATCH`，有随包 Python 时还会提供 `$env:ACTSPACE_PYTHON`。实际子进程能得到的变量受隔离后端限制。卸载任一插件只释放自己的任务，最后一个使用者退出后清理公共资源。
+`tools.shell-tools` 继续由 Bash 插件独占。将两个插件都需要的临时目录、子会话共享、进程生命周期和随包 Python 信息放在通用 `ProcessHostGrant` 的共享资源中，由 Host 在各自生命周期内管理。`agent-factory-plugin` 从这个公共入口读取脚本提示所需的事实。`pwsh` 不注入 `tools.shell-tools`，也不依赖它的注册顺序。单独启用 `pwsh` 时，工具侧将 `TEMP`、`TMP`、`TMPDIR` 和 `ACTSPACE_SCRATCH` 都指向[会话脚本目录](agent-script-execution.md)，有随包 Python 时还会提供 `$env:ACTSPACE_PYTHON`。实际子进程能得到的变量受隔离后端限制。卸载任一插件只释放自己的任务，最后一个使用者退出后释放公共资源，保留会话脚本目录供定期清理。
 
 ## 本地与远程审批
 

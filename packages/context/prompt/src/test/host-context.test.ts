@@ -32,7 +32,7 @@ describe("runtime Prompt sources", () => {
     }
   });
 
-  it("assembles identity, Host facts, workspace instructions and a selected Skill into one auditable prompt", async () => {
+  it("keeps the catalog in the prefix and appends the selected Skill only to user input", async () => {
     const root = await mkdtemp(join(tmpdir(), "actspace-prompt-source-")); roots.push(root);
     const dataRoot = join(root, "data"); const workspaceRoot = join(root, "workspace"); const homeDir = join(root, "home");
     await mkdir(join(workspaceRoot, ".actspace/skills/review"), { recursive: true });
@@ -48,9 +48,13 @@ describe("runtime Prompt sources", () => {
     expect(snapshot.renderedSystemPrompt).toContain("You are ActSpace");
     expect(snapshot.renderedSystemPrompt).toContain("USER_RULE");
     expect(snapshot.renderedSystemPrompt).toContain("WORKSPACE_RULE");
-    expect(snapshot.renderedSystemPrompt).toContain("SELECTED_SKILL_BODY");
-    expect(snapshot.facts).toContainEqual(expect.objectContaining({ capabilities: ["approval", "filesystem.read"] }));
-    expect(snapshot.modelFacts).toContainEqual(expect.objectContaining({ capabilities: ["approval", "filesystem.read"] }));
+    expect(snapshot.renderedSystemPrompt).not.toContain("SELECTED_SKILL_BODY");
+    expect(snapshot.renderedSystemPrompt).toContain(source.skills.get("review")!.contentDigest);
+    expect(snapshot.renderedSystemPrompt).not.toMatch(/"capabilities"|workspaceRef|hostKind|runtimeContract|workspaceRoot/);
+    expect(snapshot.messages).toEqual([{ role: "user", content: "hello" }, { role: "user", content: expect.stringContaining("SELECTED_SKILL_BODY") }]);
+    const cleared = await assembler.assembleCandidate({ sessionId: "session", turnId: "next", stepId: "step", scope, surface: [{ role: "user", content: "again" }], hostFacts: {}, selectedSkillIds: [] }, [], {});
+    expect(cleared.renderedSystemPrompt).toBe(snapshot.renderedSystemPrompt);
+    expect(cleared.messages).toEqual([{ role: "user", content: "again" }]);
     expect(JSON.stringify(snapshot.facts)).toContain("SKILL.md");
     expect(JSON.stringify(snapshot.modelFacts)).not.toContain('"selected"');
     expect(JSON.stringify(snapshot.contributorProvenance)).toContain("contentDigest");

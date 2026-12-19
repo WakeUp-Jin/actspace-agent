@@ -52,9 +52,15 @@ type Source =
 
 class Failure extends Error { constructor(readonly failure: DocumentFailure) { super(failure.message); } }
 
+function documentConnection(options: NodeDocumentPortsOptions) {
+  if (!options.available()) return documentFailure("DOCUMENT_UNAVAILABLE", "Document parsing is turned off.");
+  return options.apiKey()?.trim() || documentFailure("DOCUMENT_UNAVAILABLE", "DeepSeek is not connected.");
+}
+
 async function readDocument(options: NodeDocumentPortsOptions, cache: DocumentCache, args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext): Promise<ToolBodyResult> {
   const unsupported = resolveText("message/tool-result/document-unsupported", {}, options.getText);
-  if (!options.available() || !options.apiKey()?.trim()) return failedResult(documentFailure("DOCUMENT_UNAVAILABLE", "Document parsing is turned off or DeepSeek is not connected. Read the file locally with a script instead."));
+  const connection = documentConnection(options);
+  if (typeof connection !== "string") return failedResult(connection);
   const pages = parsePagesArg(args.pages);
   if (pages === "invalid") return failedResult(documentFailure("INVALID_ARGUMENTS", 'pages must be one page like "7" or a range like "31-45", with the start not after the end.'));
   const workspaceRoot = resolve(context.workspaceRoot || options.workspaceRoot);
@@ -136,8 +142,8 @@ async function load(options: NodeDocumentPortsOptions, workspaceRoot: string, co
   const type = sniffDocument(bytes);
   if (type === "encrypted") return { ok: false, failure: documentFailure("DOCUMENT_PASSWORD_PROTECTED", PASSWORD) };
   if (type === undefined) return { ok: false, failure: documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", unsupported) };
-  const apiKey = options.apiKey()?.trim();
-  if (!options.available() || !apiKey) return { ok: false, failure: documentFailure("DOCUMENT_UNAVAILABLE", "Document parsing is turned off or DeepSeek is not connected. Read the file locally with a script instead.") };
+  const apiKey = documentConnection(options);
+  if (typeof apiKey !== "string") return { ok: false, failure: apiKey };
   return upload(options, bytes, type, fileName, apiKey, control);
 }
 

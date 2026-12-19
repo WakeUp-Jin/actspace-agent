@@ -1,9 +1,4 @@
-import { join } from "node:path";
-
-/** Where a Session's temporary scripts go; exported to Bash as `ACTSPACE_SCRATCH` and told to the model by the prompt. */
-export function sessionScratchDirectory(scratchRoot: string, sessionId: string): string {
-  return join(scratchRoot, "scripts", sessionId);
-}
+export { sessionScriptDirectory as sessionScratchDirectory } from "@actspace/sandbox/node-ports";
 
 /**
  * Which Session's scratch directory a Session works in: its own, unless it shares another's. A forked subagent shares

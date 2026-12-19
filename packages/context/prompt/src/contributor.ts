@@ -2,7 +2,7 @@ import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { AgentScope } from "@actspace/scope";
 
 export type ContributorLayer = "core" | "profile" | "host" | "agent" | "plugin";
-export type ContributorKind = "prompt-section" | "model-fact" | "request-fact";
+export type ContributorKind = "prompt-section" | "model-fact" | "request-fact" | "user-message";
 export type ContributorCriticality = "required" | "optional";
 
 export type AssemblyInput = {

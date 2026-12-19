@@ -270,13 +270,13 @@ describe("session_history follows ownership, not the Space", () => {
     await f.dispose();
   });
 
-  it("a Worker session that belongs to an Agent has its Space tools plus the history tool; an archived Space keeps only the history tool", async () => {
+  it("a Worker session that belongs to an Agent has its Space tools plus the history tool; archiving keeps both", async () => {
     const f = setup(headers, { owners: { member: "agt_worker", lead: "agt_lead" }, withTranscript: true });
     expect(names(await f.render("member"))).toEqual(
       ["board_read", "board_update", "message_agents", HISTORY_TOOL_NAME].sort(),
     );
     f.infos.member = { ...f.infos.member!, archived: true };
-    expect(names(await f.render("member"))).toEqual([HISTORY_TOOL_NAME]);
+    expect(names(await f.render("member"))).toEqual(["board_read", "board_update", "message_agents", HISTORY_TOOL_NAME].sort());
     await f.dispose();
   });
 

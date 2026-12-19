@@ -1,8 +1,6 @@
 import { resolveText } from "./texts.js";
-import { randomUUID } from "node:crypto";
-import { createWriteStream, mkdirSync, realpathSync } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { mkdir, open, readFile, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { shellPath } from "./shell-path.js";
 import { sessionScratchDirectory } from "./scratch.js";
 export { sessionScratchDirectory } from "./scratch.js";
@@ -11,13 +9,13 @@ import { delimiter, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import { homePath, isLexicallyInside, toolChildEnv } from "@actspace/shared";
 import { CONTEXT_TRACE_DETAIL_LABEL, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
-import { spawnHostProcess } from "@actspace/sandbox/node-ports";
+import { canonicalScratchRoot, spawnHostProcess } from "@actspace/sandbox/node-ports";
 import type { HostProcessSpec, SandboxExecution, SandboxRequest, SandboxResult, SandboxService } from "@actspace/sandbox/types";
 import type { BackgroundTaskHost, BackgroundTaskTerminal } from "@actspace/background-tasks";
 import type { HostWritableRoots, ToolBodyResult, ToolExecutionContext } from "@actspace/tool-runtime";
 import { redactToolText } from "@actspace/tool-runtime";
 import type { BashPythonRuntime, ToolPorts } from "./plugin.js";
-import { SessionBashLogs, sweepStaleScratchDirectories } from "./bash-log.js";
+import { SessionBashLogs } from "./bash-log.js";
 
 const INLINE_OUTPUT_CHARS = 8_000;
 const OUTPUT_DISK_CAP_CHARS = 5 * 1024 * 1024;
@@ -45,8 +43,9 @@ const SANDBOX_DENIAL_HINT = "The sandbox may have blocked this command: it ran i
 
 export type NodeBashToolPorts = Pick<ToolPorts, "bash" | "python" | "available"> & {
   readonly hasRunningBackgroundTask: (sessionId: string) => boolean;
-  /** Canonical `bash/<process>/`: the sandbox `TMPDIR`, and the root of every Session's `scripts/<sessionId>/`. */
+  /** Canonical temp root. Only the session directory is writable. */
   readonly scratchRoot: string;
+  readonly scratchDirectory: (sessionId: string) => string;
   readonly dispose: () => Promise<void>;
   readonly forceTerminate: () => void;
 };
@@ -56,7 +55,7 @@ type BashOptions = {
   readonly scratch?: import("@actspace/tool-runtime").ProcessHostGrant["scratch"];
   readonly lifetime?: import("@actspace/tool-runtime").HostResourceOwner;
   readonly workspaceRoot: string;
-  /** Holds `bash/<process>/`, the sandbox `TMPDIR`; removed when the Harness unloads. */
+  /** Host temp root. */
   readonly tmpRoot: string;
   /** Holds `sessions/<sessionId>/bash-log/`, the command logs. */
   readonly dataRoot: string;
@@ -78,24 +77,22 @@ type BashOptions = {
 /**
  * `background` is the Host task registry; it owns notifications, `task_*` queries and persisted status.
  * `sandbox` is the Harness sandbox service. Without it only commands admitted with `noSandbox` run.
- * Creating the ports also sweeps scratch directories a crashed process left behind.
  */
 export function createNodeBashToolPorts(options: BashOptions): NodeBashToolPorts {
   const create = () => {
-    const bashRoot = join(options.tmpRoot, "bash");
-    const ownScratch = options.scratch?.root ?? join(bashRoot, randomUUID());
-    const scratchRoot = canonicalScratchRoot(ownScratch);
-    const registry = new BashTaskRegistry(scratchRoot, new SessionBashLogs(options.dataRoot, options.sessionLogCapBytes), options.background, !options.scratch);
-    void sweepStaleScratchDirectories(bashRoot, ownScratch).catch((error: unknown) => console.warn("[shell-tools] scratch sweep failed", error));
+    const scratchRoot = options.scratch?.root ?? canonicalScratchRoot(options.tmpRoot);
+    const registry = new BashTaskRegistry(new SessionBashLogs(options.dataRoot, options.sessionLogCapBytes), options.background);
     return { value: { scratchRoot, registry }, dispose: () => registry.dispose() };
   };
   const shell = shellPath(process.platform, process.env);
   const { scratchRoot, registry } = options.lifetime?.use(Symbol.for("actspace.shell-tools.processes"), create) ?? create().value;
+  const scratchDirectory = (sessionId: string) => options.scratch?.directory(sessionId) ?? sessionScratchDirectory(scratchRoot, options.scratchOwner?.(sessionId) ?? sessionId);
   return Object.freeze({
     available: !!shell,
-    bash: (args, context) => executeBash(args, context, options, registry, shell),
+    bash: (args, context) => executeBash(args, context, options, registry, shell, scratchDirectory),
     hasRunningBackgroundTask: (sessionId) => registry.running(sessionId) > 0,
     scratchRoot,
+    scratchDirectory,
     ...(options.python === undefined ? {} : { python: options.python }),
     dispose: () => options.lifetime ? Promise.resolve() : registry.dispose(),
     forceTerminate: () => registry.forceTerminate(),
@@ -108,6 +105,7 @@ async function executeBash(
   options: BashOptions,
   registry: BashTaskRegistry,
   shell: string | undefined,
+  scratchDirectory: (sessionId: string) => string,
 ): Promise<ToolBodyResult> {
   const command = stringArg(args, "command");
   if (!command) return failed("INVALID_ARGUMENTS", "command is required", false);
@@ -138,9 +136,7 @@ async function executeBash(
   if (!noSandbox && !options.sandbox) return failed("SANDBOX_PREPARE_FAILED", "Bash needs the sandbox, but the sandbox plugin is not loaded. The command did not run; retry with sandbox_permissions: require_escalated and a justification to run it outside the sandbox after approval.", false);
 
   // The scratch directory is recreated per command: another process's sweep may have taken an idle one.
-  const scratchRoot = registry.scratchRoot;
-  const sessionScratch = options.scratch?.directory(context.sessionId) ?? sessionScratchDirectory(scratchRoot, options.scratchOwner?.(context.sessionId) ?? context.sessionId);
-  await mkdir(sessionScratch, { recursive: true, mode: 0o700 });
+  const sessionScratch = scratchDirectory(context.sessionId);
   const env = commandEnvironment(sessionScratch, options.python);
   const log = await registry.logs.create(context.sessionId);
   // A log that never becomes a background task goes once the result exists; the artifact keeps long output.
@@ -152,8 +148,8 @@ async function executeBash(
     const beforeStart = options.background?.trackProcess
       ? (pid: number) => options.background!.trackProcess!(context.sessionId, log.id, pid) : undefined;
     const request = noSandbox
-      ? { purpose: "tool" as const, isolation: "none" as const, argv, cwd: realCwd, env, scratchDir: scratchRoot }
-      : await sandboxedRequest(argv, realCwd, workspace, scratchRoot, env, harness, edits);
+      ? { purpose: "tool" as const, isolation: "none" as const, argv, cwd: realCwd, env, scratchDir: sessionScratch }
+      : await sandboxedRequest(argv, realCwd, workspace, sessionScratch, env, edits);
     if (edits.some(edit => edit.revoked.aborted)) return failed("WORKSPACE_BOUNDARY_DENIED", "Plugin edit closed.", false);
     // Resolving the sandbox roots can outlive the turn that requested the command.
     if (context.signal.aborted) return failed("TOOL_ABORTED", "Bash was cancelled before process creation.", true);
@@ -306,13 +302,9 @@ function directRun(spec: HostProcessSpec): BashRun {
 }
 
 /** Canonical paths, so the policy and TMPDIR name the same directory. The log is written by this process, not the command. The tool template adds the .git denies. */
-async function sandboxedRequest(argv: readonly string[], cwd: string, workspace: string, scratchRoot: string, env: NodeJS.ProcessEnv,
-  harness: string | undefined, edits: ReturnType<HostWritableRoots["pluginEdits"]>): Promise<SandboxRequest> {
-  const scratch = await realpath(scratchRoot);
-  const temp = await realpath(tmpdir());
-  // A temporary data root must not implicitly open main or every other Session's worktree.
+async function sandboxedRequest(argv: readonly string[], cwd: string, workspace: string, scratch: string, env: NodeJS.ProcessEnv,
+  edits: ReturnType<HostWritableRoots["pluginEdits"]>): Promise<SandboxRequest> {
   const readWrite = [workspace, scratch];
-  if (!harness || !within(temp, harness)) readWrite.push(temp);
   // nono requires grant directories to exist. Git accepts an empty directory for worktree add.
   for (const { worktree } of edits) {
     await mkdir(worktree, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
@@ -320,7 +312,7 @@ async function sandboxedRequest(argv: readonly string[], cwd: string, workspace:
     });
   }
   const pluginEdits = edits.map(({ repo, worktree }) => ({ repo, worktree }));
-  return { purpose: "tool", isolation: "sandboxed", argv, cwd, env: { ...env, TMPDIR: scratch }, scratchDir: scratch, filesystem: { readWrite }, pluginEdits };
+  return { purpose: "tool", isolation: "sandboxed", argv, cwd, env, scratchDir: scratch, filesystem: { readWrite }, pluginEdits };
 }
 
 /**
@@ -328,7 +320,7 @@ async function sandboxedRequest(argv: readonly string[], cwd: string, workspace:
  * bundled Python when the app ships one.
  */
 export function commandEnvironment(sessionScratch: string, python: BashPythonRuntime | undefined, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...toolChildEnv(base), ACTSPACE_SCRATCH: sessionScratch };
+  const env: NodeJS.ProcessEnv = { ...toolChildEnv(base), TMPDIR: sessionScratch, ACTSPACE_SCRATCH: sessionScratch };
   if (python === undefined) return env;
   // Windows spells the variable `Path`; keep whichever key the parent has so the shell sees one PATH.
   const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
@@ -338,12 +330,6 @@ export function commandEnvironment(sessionScratch: string, python: BashPythonRun
   const extension = python.extensionSitePackages?.();
   if (extension !== undefined) env.ACTSPACE_PYTHON_EXT = extension;
   return env;
-}
-
-/** The scratch directory exists from the start so its canonical path can be registered as Host-writable. */
-function canonicalScratchRoot(path: string): string {
-  // Match fs.promises.realpath in the sandbox, including Windows 8.3 aliases.
-  try { mkdirSync(path, { recursive: true, mode: 0o700 }); return realpathSync.native(path); } catch { return path; }
 }
 
 /** The admitted process resource is what the user approved; direct callers without one only get an explicit request. */
@@ -380,7 +366,7 @@ type BashTask = {
 class BashTaskRegistry {
   readonly #tasks = new Map<string, BashTask>();
   readonly #processes = new Set<ProcessHandle>();
-  constructor(readonly scratchRoot: string, readonly logs: SessionBashLogs, private readonly background?: BackgroundTaskHost, private readonly ownsScratch = true) {}
+  constructor(readonly logs: SessionBashLogs, private readonly background?: BackgroundTaskHost) {}
 
   /** Runs after a log is created (`keep` is that log) and after a background task ends; never fails the command. */
   async pruneLogs(sessionId: string, keep?: string): Promise<void> {
@@ -446,8 +432,6 @@ class BashTaskRegistry {
     await Promise.allSettled([...this.#tasks.values()].map((task) => task.completion));
     await Promise.all(owned.map((process) => process.wait));
     for (const task of this.#tasks.values()) { clearTimeout(task.timer); task.monitor.dispose(); }
-    // Logs stay with their Sessions; only the sandbox scratch directory goes.
-    if (this.ownsScratch) await rm(this.scratchRoot, { force: true, recursive: true });
     this.#tasks.clear();
   }
 

@@ -15,7 +15,11 @@ export type ContextRequest = {
 };
 export type SystemSection = { readonly id: string; readonly owner: string; readonly order: number; readonly content: RuntimeJsonValue; readonly provenance?: RuntimeJsonValue; readonly entry?: { readonly id: string; readonly variables?: import("@actspace/shared").ContextTextVariables } };
 export type SystemContext = { readonly sections: readonly SystemSection[]; readonly modelFacts: readonly RuntimeJsonValue[]; readonly modelFactSources?: readonly { readonly id: string; readonly owner: string; readonly provenance?: RuntimeJsonValue }[] };
-export type ContextSupplement = { readonly id: string; readonly owner: string; readonly sourceEventSeq: number; readonly afterEventSeq: number; readonly text: string };
+export type ContextSupplement = {
+  readonly id: string; readonly owner: string; readonly sourceEventSeq: number; readonly afterEventSeq: number; readonly text: string;
+  /** Original input restored alongside its Skill after an in-Turn compaction. Never persisted twice. */
+  readonly replayUser?: Extract<import("@actspace/session-journal").SessionSurfaceNodeV1, { kind: "user" }>;
+};
 export type ContextPathState = {
   readonly id: string;
   readonly path: string;

@@ -60,7 +60,20 @@ describe("Interpreter selection on the executing Host", () => {
     expect(await discoverPowerShell("win32", env, async () => shim)).toBeUndefined();
   });
 
-  it("mounts without Bash and hides unavailable PowerShell while preserving old calls", async () => {
+  it("keeps the Windows tool definition across upgrades and missing interpreters", async () => {
+    const definitions = (interpreter?: PowerShell) => {
+      const runtime = new ToolRuntime();
+      registerTools(runtime, interpreter ? { execute: vi.fn() } : undefined, interpreter);
+      return runtime.registry.listDefinitions();
+    };
+    const baseline = definitions(shell);
+    expect(baseline).toHaveLength(1);
+    expect(baseline[0]!.description).not.toContain(shell.version);
+    expect(definitions({ ...shell, version: "7.6.0" })).toEqual(baseline);
+    expect(definitions()).toEqual(baseline);
+  });
+
+  it("hides PowerShell without the Host process grant while preserving old calls", async () => {
     const ctx = new CordisContextClass();
     const runtime = new ToolRuntime();
     ctx.provide("tools.runtime", runtime);
@@ -91,12 +104,12 @@ function context(workspaceRoot: string, mode: "full-access" | "default" = "defau
 const available = { status: async () => ({ available: true, isolation: "sandboxed", reasons: [] }) } as SandboxService;
 
 describe("PowerShell admission", () => {
-  it("exposes agent mode and actual version, denies unapproved execution without dispatch", async () => {
+  it("exposes agent mode without a probed version, denies unapproved execution without dispatch", async () => {
     const runtime = new ToolRuntime();
     const execute = vi.fn(async () => { throw new Error("should not run"); });
     const [registration] = registerTools(runtime, { execute }, shell);
     try {
-      expect(runtime.registry.listDefinitions()).toMatchObject([{ name: "pwsh", modes: ["agent"], description: expect.stringContaining(shell.version) }]);
+      expect(runtime.registry.listDefinitions()).toMatchObject([{ name: "pwsh", modes: ["agent"], description: expect.not.stringContaining(shell.version) }]);
       expect(runtime.registry.listDefinitions()[0].description).toMatch(/AppContainer.*exit 0.*deletions and renames/i);
       const run = async (argv: Args) => runtime.executeBatch([{
         name: "pwsh", callId: "call", arguments: argv, sessionId: "s", agentRunId: "r", turnId: "t", stepId: "step",
@@ -164,7 +177,7 @@ describe("PowerShell admission", () => {
   });
 });
 
-async function setup(result?: SandboxResult) {
+async function setup(result?: SandboxResult, mode: "default" | "full-access" = "default") {
   const root = await temporary();
   // Ordinary synthetic file stands in for the selected executable. No OS command is launched.
   const path = join(root, "pwsh.exe");
@@ -178,7 +191,7 @@ async function setup(result?: SandboxResult) {
   const sandbox = { ...available, run };
   const background = { runningCount: vi.fn(() => 0) } as unknown as BackgroundTaskHost;
   const executor = createPowerShellExecutor({ shell: selected, dataRoot: root, grant: { workspaceRoot: root, tmpRoot: root }, sandbox, background });
-  const admittedResources = await permissionContract(selected, sandbox).extractResources(args, context(root));
+  const admittedResources = await permissionContract(selected, sandbox).extractResources(args, context(root, mode));
   const control = new AbortController();
   const invoke = (input: Args = args) => executor.execute(input, {
     sessionId: "s", callId: "c", workspaceRoot: root, signal: control.signal, admittedResources,
@@ -226,10 +239,22 @@ it("does not fall back when the sandbox rejects preparation", async () => {
     const request = run.mock.calls[0][0];
     expect(request).toMatchObject({ tool: "pwsh", isolation: "sandboxed" });
     const session = request.env.ACTSPACE_SCRATCH;
-    expect(session).toBeTruthy();
+    expect(session).toBe(join(request.cwd, "scripts", "s"));
+    expect(request.scratchDir).toBe(session);
     expect(request.env).toMatchObject({ TEMP: session, TMP: session, TMPDIR: session });
     expect(request.filesystem?.readWrite).toEqual([request.cwd, session]);
   } finally { await executor.dispose(); }
+});
+
+it("uses the same persistent session directory outside the sandbox", async () => {
+  const { invoke, run, executor } = await setup(undefined, "full-access");
+  try { await invoke(); } finally { await executor.dispose(); }
+  const request = run.mock.calls[0][0];
+  const session = join(request.cwd, "scripts", "s");
+  expect(request).toMatchObject({ isolation: "none", scratchDir: session,
+    env: { TEMP: session, TMP: session, TMPDIR: session, ACTSPACE_SCRATCH: session } });
+  expect(request.filesystem).toBeUndefined();
+  expect((await stat(session)).isDirectory()).toBe(true);
 });
 
 it("never starts a changed, replaced or cancelled command", async () => {

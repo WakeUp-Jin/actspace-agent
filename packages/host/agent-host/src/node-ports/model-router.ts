@@ -22,7 +22,7 @@ function prepareTable(input: Parameters<typeof connectionTable>, options: Option
     }
     adapters.set(entry, adapter);
   }
-  return { table, adapters, catalog: input[2] };
+  return { table, adapters, catalog: input[2], connections: input[0].models.connections };
 }
 
 /** All three routes switch in one synchronous commit. Prepared attempts retain their original binding. */
@@ -39,12 +39,19 @@ export class HostModelRouter implements LlmAdapter {
     });
   }
   prepare(input: LlmAdapterPrepareInput): LlmPreparedAdapterCall {
-    const { table, adapters, catalog } = this.#active;
+    const { table, adapters, catalog, connections } = this.#active;
     const entry = table.resolve(input.request.model, input.request.routeId);
     if (!entry) throw new Error(table.main ? "Model is not published by this Host" : "This Host has no model configured; add one with actspace-agent model add.");
     const { pricing, modelFacts } = table.factsOf(entry)!;
     const modelIdentity = Object.freeze({ providerId: pricing.providerId, connectionId: entry.provider, modelKey: pricing.modelKey });
-    const prepared = adapters.get(entry)!.prepare({ ...input, request: { ...input.request, model: entry.model, contextWindow: modelFacts.contextWindow } }, modelFacts, pricing, catalog);
+    // One lookup per prepared call. The pooled adapter stays independent of settings and retries keep these options.
+    let options = input.request.options;
+    if (entry.api === "anthropic-messages") {
+      const mode = connections[entry.provider]?.promptCacheMode;
+      const cacheRetention = mode === "off" ? "none" : mode ?? options.cacheRetention ?? "short";
+      options = Object.freeze({ ...options, cacheRetention });
+    }
+    const prepared = adapters.get(entry)!.prepare({ ...input, request: { ...input.request, options, model: entry.model, contextWindow: modelFacts.contextWindow } }, modelFacts, pricing, catalog);
     const bind = (call: LlmPreparedAdapterCall): LlmPreparedAdapterCall => ({
       request: Object.freeze({ ...call.request, modelIdentity }),
       dispatch: dispatch => call.dispatch({ ...dispatch, credential: { apiKey: entry.apiKey, baseUrl: entry.baseUrl } }),

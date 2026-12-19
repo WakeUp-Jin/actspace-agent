@@ -35,6 +35,7 @@ it("lists pending requests by the Agent that owns the session; a base session's 
   expect(broker.list().map(item => item.requestId).sort()).toEqual(["base", "worker"]);
   expect(broker.list(undefined, "agt_worker").map(item => item.requestId)).toEqual(["worker"]);
   expect(broker.list("s-base", "agt_worker")).toEqual([]);
+  expect(broker.list(undefined, "agt_main")).toEqual([base]);
   expect(base).not.toHaveProperty("ownerAgentId");
   controller.abort(); await Promise.all(pending);
 });

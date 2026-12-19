@@ -285,6 +285,7 @@ export function renderRosterSummary(
   const candidates = agents.filter((agent) => agent.scope === "global" && !members.has(agent.id));
   if (candidates.length === 0) return resolveText("rosterEmpty", {}, getText);
   const lines = candidates
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     .slice(0, ROSTER_SUMMARY_LIMIT)
     .map(
       (agent) =>

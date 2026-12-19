@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionQuerySource } from "@actspace/session-storage";
-import { describeSupplementEntry } from "@actspace/shared";
+import { describeSupplementEntry, estimateConversationNode } from "@actspace/shared";
 import { createReadModelSchema } from "../usage-read-model-schema.js";
 import { commitContextBatch } from "../context-history-projection.js";
 import { queryContextHistory } from "../context-history-query.js";
@@ -85,6 +85,31 @@ async function indexed(batch = Infinity) {
 }
 
 describe("context events projection", () => {
+  it("stores the post-compaction user and Skill estimates across SQLite batches", async () => {
+    const db = new DatabaseSync(":memory:");
+    createReadModelSchema(db);
+    const events = journal().slice(0, 3);
+    const owner = "actspace.context-skills", id = "core/selected-skills:1", text = "selected body";
+    const input = estimateConversationNode({ kind: "user", messageId: "u1", content: "a".repeat(4000) });
+    const summary = { kind: "user", messageId: "summary", content: "short" };
+    const add = (type: string, data: object, surface: object | null = null) =>
+      events.push({ ...events[0], type, seq: events.length, data, surface } as SessionEventEnvelopeV1);
+    add("plugin/actspace.context/supplement", { op: "add", owner, id, text, lifetime: "persistent", turnId: "t1", afterEventSeq: 1 });
+    add("step/end", { turnId: "t1", stepId: "s1" });
+    add("surface/replaced", { compactionId: "k", replacedTokens: { conversation: input, summarizedConversation: 0 }, node: summary },
+      { kind: "replace", start: 0, end: 1, sourceEventSeqs: [1] });
+    add("request/context", { requestId: "r", turnId: "t1", snapshot: {} });
+    const source = { header: { sessionId: SESSION, createdAt: events[0].time }, throughSeq: events.length - 1, stamp: "stamp", codecSetDigest: "codec" } as unknown as SessionQuerySource;
+    try {
+      await commitContextBatch(db, source, events.slice(0, 5), "a", true, false, true, async () => undefined);
+      await commitContextBatch(db, source, events.slice(5), "b", false, true, false, async () => undefined);
+      const previous = queryContextHistory(db, SESSION)!.previous!;
+      expect(previous.buckets.conversation).toBe(input);
+      expect(previous.entries).toMatchObject([{ estimatedTokens: tokens(owner, id, text) }]);
+      expect(previous.totalEstimatedTokens).toBe(input + tokens(owner, id, text) + estimateConversationNode(summary, "k"));
+    } finally { db.close(); }
+  });
+
   it("gives each event a title, detail, position and token delta, merging same-turn runs", async () => {
     const events = await indexed();
     const nav = (...paths: string[]) => tokens(DISCLOSURE, "navigation", files(...paths));

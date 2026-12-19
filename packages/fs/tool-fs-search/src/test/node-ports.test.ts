@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -44,6 +44,18 @@ describe("filesystem-search ports", () => {
     const glob = await invoke(ports.glob, { pattern: "*.md" });
     expect(JSON.stringify(glob)).toContain("文 档/路径.md");
     expect(JSON.stringify(glob)).not.toContain(JSON.stringify(root).slice(1, -1));
+  });
+  it("keeps grep and glob relative when the workspace root is a directory alias", async () => {
+    const parent = await workspace();
+    const root = join(parent, "real"), alias = join(parent, "alias");
+    await mkdir(root);
+    await symlink(root, alias, "junction");
+    await writeFile(join(root, "note.md"), "needle\n");
+    const ports = createNodeToolPorts({ workspaceRoot: alias });
+    const grep = await invoke(ports.grep, { pattern: "needle", path: join(alias, "note.md") });
+    expect(grep.modelOutput).toEqual([{ type: "text", text: "Found 1 match:\n\nnote.md:1:needle" }]);
+    const glob = await invoke(ports.glob, { pattern: "*.md" });
+    expect(glob.modelOutput).toEqual([{ type: "text", text: expect.stringContaining("\n\nnote.md | size:") }]);
   });
   it("reports a ripgrep error even with empty stdout", async () => {
     const root = await workspace();

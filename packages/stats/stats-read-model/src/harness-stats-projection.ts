@@ -124,6 +124,7 @@ class HarnessReplay {
       case "step/start": return this.step();
       case "request/header": return this.requestHeader(event, data);
       case "request/system-prompt": return this.systemPrompt(data);
+      case "plugin/actspace.context/supplement": return this.selectedSkills(event, data);
       case "request/tools": { this.s.toolNames = list(data.tools).flatMap(tool => { const name = text(record(tool).name); return name ? [name] : []; }); return; }
       case "request/context": return this.requestContext(event, data);
       case "assistant/message": return this.assistant(data);
@@ -231,6 +232,19 @@ class HarnessReplay {
       }
     }
   }
+  /** Each message attachment represents one read. Replaying requests only reuses its body. */
+  private selectedSkills(event: SessionEventEnvelopeV1, data: Json): void {
+    if (data.op !== "add" || data.owner !== "actspace.context-skills" || !text(data.id)?.startsWith("core/selected-skills:") || typeof data.text !== "string") return;
+    let skills: unknown;
+    try { skills = JSON.parse(data.text); } catch { return; }
+    const dims = this.dims(event);
+    for (const skill of list(skills).map(record)) {
+      const id = text(skill.id);
+      if (!id || typeof skill.content !== "string") continue;
+      this.add("skill", dims, { skill_id: id }, { skill_reads: 1, last_read_at: event.time, source: text(skill.source) ?? null });
+      this.add("skillFile", dims, { skill_id: id, file: "SKILL.md" }, { reads: 1, last_read_at: event.time });
+    }
+  }
   /** 每次请求按当时的折叠状态记分类、总数、逐项与工具曝光；估算不再从 `request/context` 读。 */
   private requestContext(event: SessionEventEnvelopeV1, data: Json): void {
     const requestId = text(data.requestId); if (!requestId) return;
@@ -239,23 +253,29 @@ class HarnessReplay {
     const comparable = view.entries.length > 0;
     const buckets = view.buckets;
     const window = num(record(record(data.snapshot).contextModel).contextWindow) ?? view.contextWindow ?? undefined;
-    const estimated = view.totalEstimatedTokens;
-    // 缓存被打断：Harness 自己的条目（不含对话）新增、消失或 token 数变化，与同一会话上一次请求比。
-    const harnessParts = view.entries.filter(entry => !CONVERSATION_KINDS.has(entryKind(entry.key))).map(entry => `${entry.key}:${entry.estimatedTokens}`).sort();
+    // The shared estimator prices supplements as system text. Selected bodies travel with user input.
+    const selectedTokens = this.s.estimate.supplements.reduce((sum, item) => item.owner === "actspace.context-skills" ? sum + item.entry.estimatedTokens : sum, 0);
+    const visibleTokens = dims.mode === "chat" ? 0 : selectedTokens;
+    const estimated = view.totalEstimatedTokens - selectedTokens + visibleTokens;
+    // Only the prefix participates in cache invalidation. Supplements are user messages.
+    const harnessParts = view.entries.filter(entry => {
+      const kind = entryKind(entry.key);
+      return kind !== "supplement" && !CONVERSATION_KINDS.has(kind);
+    }).map(entry => `${entry.key}:${entry.estimatedTokens}`).sort();
     const digest = comparable ? createHash("sha1").update(harnessParts.join("\n")).digest("base64").slice(0, 16) : undefined;
     const changed = digest === undefined || this.s.harnessDigest === undefined ? null : digest === this.s.harnessDigest ? 0 : 1;
     if (digest !== undefined) this.s.harnessDigest = digest;
     this.add("request", dims, { request_id: requestId }, {
       estimated, has_manifest: comparable ? 1 : 0, ...(window ? { context_window: window } : {}), harness_changed: changed,
-      b_system: buckets.systemPrompt, b_tools: buckets.tools, b_rules: buckets.rules, b_skills: buckets.skills,
-      b_summarized: buckets.summarizedConversation, b_conversation: buckets.conversation,
+      b_system: buckets.systemPrompt - selectedTokens, b_tools: buckets.tools, b_rules: buckets.rules, b_skills: buckets.skills,
+      b_summarized: buckets.summarizedConversation, b_conversation: buckets.conversation + visibleTokens,
     });
     if (estimated && window) this.s.compaction.windowRatio = estimated / window;
     const schemaTokens = new Map<string, number>();
     for (const entry of view.entries) {
       let key: unknown[]; try { key = JSON.parse(entry.key) as unknown[]; } catch { continue; }
       const kind = String(key[0] ?? "");
-      if (CONVERSATION_KINDS.has(kind)) continue;
+      if (CONVERSATION_KINDS.has(kind) || (kind === "supplement" && key[1] === "actspace.context-skills")) continue;
       const tokens = entry.estimatedTokens;
       const previous = this.s.entries[entry.key];
       const id = kind === "tool" ? String(key[2] ?? "") : kind === "skill" ? String(key[3] ?? key[2] ?? "") : String(key[2] ?? key[1] ?? kind);
@@ -265,7 +285,7 @@ class HarnessReplay {
       });
       this.s.entries[entry.key] = tokens;
       if (kind === "tool") schemaTokens.set(id, tokens);
-      if (kind === "skill") this.add("skill", dims, { skill_id: id }, { listed: 1, source: this.s.skills[id]?.source ?? null });
+      if (kind === "skill" && key[2] === "core/skills-catalog") this.add("skill", dims, { skill_id: id }, { listed: 1, source: this.s.skills[id]?.source ?? null });
     }
     trim(this.s.entries, 1_000);
     for (const name of this.s.toolNames) {

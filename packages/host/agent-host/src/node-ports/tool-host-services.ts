@@ -67,10 +67,11 @@ export function createNodeToolHostServices(options: { readonly settings?: Pick<i
   };
   const imageKey = () => options.settings?.read("image", "generation");
   // Chat searches through the combined web tool, so hiding web_search alone is insufficient.
+  const searchEnabled = (id: SearchProviderId) => tools()?.searchProviders[id]?.enabled ?? (id !== "deepseek");
   const searchKey = (id: SearchProviderId) => {
     if (isDisabled("web_search")) return;
     // DeepSeek shares a model credential and requires an explicit search opt-in.
-    if (!(tools()?.searchProviders[id]?.enabled ?? (id !== "deepseek"))) return;
+    if (!searchEnabled(id)) return;
     return id === "deepseek" ? deepseek() : read(id);
   };
   const credentials = (): WebSearchCredentials => {
@@ -81,25 +82,26 @@ export function createNodeToolHostServices(options: { readonly settings?: Pick<i
     }
     return keys;
   };
-  const deepSearchKey = () => !isDisabled("web_search") && tools()?.deepseekDeepSearchEnabled ? deepseek() : undefined;
-  const documentKey = () => tools()?.deepseekDocumentEnabled ? deepseek() : undefined;
+  // Listing only reads switches. Execution resolves the current credentials.
+  const deepSearchEnabled = () => tools()?.deepseekDeepSearchEnabled === true;
+  const documentEnabled = () => tools()?.deepseekDocumentEnabled === true;
   return Object.freeze({
     ...createNodeSandboxHostServices(options),
     [TOOL_POLICY_HOST_PORT_ID]: Object.freeze({ isDisabled } satisfies ToolPolicyHostPort),
     [FILESYSTEM_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, ripgrepPath: resolveNodeHostRipgrepPath(), resolveArtifact: options.resolveArtifact } satisfies FilesystemHostGrant),
     [PROCESS_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, tmpRoot: options.tmpRoot, onProcesses: options.onShellProcesses, python: options.python } satisfies ProcessHostGrant),
     [WEB_TOOLS_HOST_PORT_ID]: {
-      available: (tool: string) => tool !== "web_search" || SEARCH_PROVIDER_IDS.some(searchKey),
+      available: (tool: string) => tool !== "web_search" || SEARCH_PROVIDER_IDS.some(searchEnabled),
       createPorts: () => createWebtools({
         get credentials() { return credentials(); },
         get deepseekFetchApiKey() { return tools()?.deepseekFetchEnabled ? deepseek() : undefined; },
       }),
     } satisfies import("@actspace/tool-web").HostPort,
-    [DEEP_SEARCH_HOST_PORT_ID]: { available: () => deepSearchKey() !== undefined, createPorts: (getText) => createNodeDeepSearchPorts({ getText, available: () => deepSearchKey() !== undefined, apiKey: deepSearchKey }) } satisfies import("@actspace/tool-deep-search").HostPort,
+    [DEEP_SEARCH_HOST_PORT_ID]: { available: deepSearchEnabled, createPorts: (getText) => createNodeDeepSearchPorts({ getText, available: () => deepSearchEnabled() && !isDisabled("web_search"), apiKey: deepseek }) } satisfies import("@actspace/tool-deep-search").HostPort,
     // Attachments here carry no file name, so an artifact_id read is named `attachment`.
-    [DOCUMENT_HOST_PORT_ID]: { available: () => documentKey() !== undefined, createPorts: (getText) => createNodeDocumentPorts({ getText, available: () => documentKey() !== undefined, apiKey: documentKey, workspaceRoot: options.workspaceRoot, readArtifact: options.readArtifact }) } satisfies import("@actspace/tool-document").HostPort,
+    [DOCUMENT_HOST_PORT_ID]: { available: documentEnabled, createPorts: (getText) => createNodeDocumentPorts({ getText, available: documentEnabled, apiKey: deepseek, workspaceRoot: options.workspaceRoot, readArtifact: options.readArtifact }) } satisfies import("@actspace/tool-document").HostPort,
     [IMAGE_GENERATION_HOST_PORT_ID]: {
-      available: () => !!imageKey(),
+      available: () => true,
       createPorts: () => createImagegeneration({
         // generateImage reads this once per call, keeping the key and endpoint from the same revision.
         get generation() {

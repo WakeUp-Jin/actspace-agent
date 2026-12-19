@@ -53,7 +53,7 @@ export type ChildRunLease = {
 };
 
 export type SubagentModelConfiguration = { readonly model?: string; readonly thinkingEnabled?: boolean; readonly reasoningEffort?: string };
-/** The main agent's current settings; a fork's first Turn also takes its selected skills, which are part of the system prompt. */
+/** A fork inherits Skill bodies from the parent Journal, never from current settings. */
 export type ParentConfiguration = SubagentModelConfiguration & { readonly selectedSkillIds?: readonly string[] };
 
 export type SubagentManagerOptions = {
@@ -111,8 +111,6 @@ type Activation = {
   transcriptPath: string;
   readonly toolNames: readonly string[];
   readonly model: SubagentModelConfiguration;
-  /** A fork's first Turn runs with the parent's selected skills. */
-  readonly selectedSkillIds?: readonly string[];
   readonly controller: AbortController;
   delivery: Delivery;
   /** Pending while the registry records the task; `registered` once it has. */
@@ -213,12 +211,14 @@ export class SubagentManager implements SubagentHostPort {
     const agentId = randomUUID();
     const transcriptPath = this.options.transcriptPath(agentId);
     const toolNames = Object.freeze([...new Set(input.parentToolNames)].sort());
-    const { selectedSkillIds } = this.options.parentConfiguration(caller.rootId);
-    const activation = this.#reserve({ messages, rootId: caller.rootId, agentId, description: input.description, kind: "fork", transcriptPath, toolNames, model: model.config, ...(selectedSkillIds?.length ? { selectedSkillIds: [...selectedSkillIds] } : {}), callId: input.callId });
+    const activation = this.#reserve({ messages, rootId: caller.rootId, agentId, description: input.description, kind: "fork", transcriptPath, toolNames, model: model.config, callId: input.callId });
     try {
       const createdWith = { ...root.header.createdWith, presetId: FORKED_SUBAGENT_PRESET_ID, manifestDigest: this.options.manifestDigest, plugins: this.options.plugins, codecSetDigest: this.options.store.options.registry.digest };
       const child = await this.options.store.fork({ parentSessionId: caller.rootId, boundarySeq: boundary.boundarySeq, newSessionId: agentId, createdAt: this.#now(), createdWith, origin: "delegation", parentCallId: input.callId }, { onEvent: event => this.#observe(activation, event) });
       activation.child = child;
+      for (const { type, eventVersion, source, data } of boundary.attachments ?? []) {
+        await child.append({ type, eventVersion, source, data, surface: null });
+      }
       // The copied Turn belongs to the parent: close it, and drop the parent's queued notices so the fork never claims them.
       await child.append(coreEvent("turn/end", { turnId: boundary.turnId, reason: "forked" }));
       const inbox = new MainAgentInbox(child);
@@ -396,7 +396,7 @@ export class SubagentManager implements SubagentHostPort {
 
   // ---- activation lifecycle ----
 
-  #reserve(input: Pick<Activation, "messages" | "rootId" | "agentId" | "callId" | "description" | "kind" | "preset" | "transcriptPath" | "toolNames" | "model" | "selectedSkillIds">): Activation {
+  #reserve(input: Pick<Activation, "messages" | "rootId" | "agentId" | "callId" | "description" | "kind" | "preset" | "transcriptPath" | "toolNames" | "model">): Activation {
     const activation: Activation = { ...input, activationId: randomUUID(), controller: new AbortController(), delivery: "caller", registered: false, settling: false, settled: false, admitted: false, startSeq: -1, ready: deferred(), terminal: deferred(), result: deferred() };
     this.#active.set(input.agentId, activation);
     return activation;
@@ -473,7 +473,7 @@ export class SubagentManager implements SubagentHostPort {
       // A fork stays in the Agent mode of the Turn it was cut from: the copied `turn/start` is its latest until it runs its own.
       const mode = activation.kind === "fork" ? latestTurnMode(child) : undefined;
       const configuration = { agentRunId: activation.activationId, ...modelInput(activation.model), ...(mode ? { mode } : {}) };
-      let turn = await loop.runTurn({ ...configuration, ...(activation.selectedSkillIds ? { selectedSkillIds: activation.selectedSkillIds } : {}), content: task, messageId: accepted.messageId });
+      let turn = await loop.runTurn({ ...configuration, content: task, messageId: accepted.messageId });
       finalText = turn.finalText;
       for (;;) {
         // Deciding and settling happen in one lock section: a message that arrives after the last step

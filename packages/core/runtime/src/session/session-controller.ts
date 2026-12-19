@@ -421,6 +421,8 @@ export class RuntimeSessionController {
     // 子 Agent 会话结束后，它在内存里的读模型一起释放，之后再读走冷缓存。
     return () => { if (this.#external.get(id) !== session) return; this.#external.delete(id); if (!this.#open.has(id)) { this.#models.delete(id); this.#changes.delete(id); } };
   }
+  /** Maintenance must not refresh the idle timer through getOpen(). */
+  isSessionActive(sessionId: string): boolean { return !!this.liveSession(sessionId) || this.#closing.has(sessionId) || this.hasWork?.(sessionId) === true; }
   isEphemeral(sessionId: string): boolean { return this.#ephemeral.has(sessionId); }
   getOpen(sessionId: string): SessionHandle | undefined { const open = this.#open.get(sessionId); if (open !== undefined) { this.touch(sessionId); return open; } return this.#external.get(sessionId); }
   /** Mark a Session as recently used, so the idle limit evicts others first. */

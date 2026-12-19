@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_ID } from "@actspace/shared";
+import { sessionAgentOwner } from "@actspace/shared";
 import { join } from "node:path";
 import { harnessPaths } from "@actspace/harness-repo";
 import { serviceKey } from "@actspace/cordis-adapter";
@@ -60,9 +60,9 @@ const ENGINE_AGENT_IDS: ReadonlySet<string> = new Set(Object.values(BUILTIN_ENGI
 export const isEngineAgentId = (agentId: string): boolean => ENGINE_AGENT_IDS.has(agentId);
 
 export function sessionsOfTarget(sessions: readonly RuntimeSessionListItem[], agentId: string | undefined): readonly RuntimeSessionListItem[] {
-  if (agentId === DEFAULT_AGENT_ID) agentId = undefined;
+  agentId = sessionAgentOwner(agentId);
   if (agentId !== undefined && isEngineAgentId(agentId)) return [];
-  return sessions.filter(session => !session.harnessEngineer && (agentId === undefined ? (session.ownerAgentId === undefined || session.ownerAgentId === DEFAULT_AGENT_ID) && session.space?.role !== "coordinator" : session.ownerAgentId === agentId));
+  return sessions.filter(session => !session.harnessEngineer && (agentId === undefined ? !sessionAgentOwner(session.ownerAgentId) && session.space?.role !== "coordinator" : session.ownerAgentId === agentId));
 }
 
 export type TranscriptsPort = {

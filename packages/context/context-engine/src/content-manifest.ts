@@ -10,6 +10,7 @@ export function describeContextContent(context: Context): { manifest: ContextCon
   const items: DescribedContextEntry[] = [
     ...describeStaticContextEntries({ ...context.content.system, tools: context.content.tools, supplements: context.content.supplements }),
     ...describeConversationEntries(context.content.conversation.entries.map(entry => entry.node), contextSummaryKeys(context.status.plugins["actspace.context.compaction"])),
+    ...describeConversationEntries(context.content.supplements.flatMap(value => value.replayUser ? [value.replayUser] : []), new Map()),
   ];
   const texts = new Map<string, string>();
   const entries = items.map(({ entry, text }) => {

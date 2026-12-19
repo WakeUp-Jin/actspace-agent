@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_ID, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { sessionAgentOwner, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { getService, provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { publish } from "@actspace/context-assembly";
@@ -47,8 +47,8 @@ export function apply(ctx: CordisContext): void {
     planFor: (sessionId: string) => {
       const header = sessions.getOpen(sessionId)?.header;
       if (!header) return NO_SPACE_TOOLS;
-      const owner = roster.ownerOf(sessionId);
-      const owned = owner !== undefined && owner !== DEFAULT_AGENT_ID;
+      const turnOwner = getService(ctx, TOOL_SPACE_TRANSCRIPT_VIEW)?.turnOwner(sessionId);
+      const owned = sessionAgentOwner(roster.ownerOf(sessionId), turnOwner) !== undefined;
       const local = spaces.sessionContext(sessionId);
       if (local) {
         if (local.spaceId !== header.space?.spaceId || local.role !== header.space.role) return NO_SPACE_TOOLS;

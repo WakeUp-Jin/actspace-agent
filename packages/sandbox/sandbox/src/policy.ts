@@ -80,6 +80,12 @@ export async function resolvePolicy(request: SandboxRequest, template: SandboxTe
   if (reasons.length) return { ok: false, reasons };
 
   const ordinary = await canonicalAll(fs.readWrite ?? []);
+  // A shell supplies the canonical session directory. If it was redirected since
+  // preparation, never substitute the link target as a writable sandbox root.
+  if (request.env.ACTSPACE_SCRATCH === request.scratchDir && fs.readWrite?.includes(request.scratchDir)
+      && !ordinary.includes(request.scratchDir)) {
+    return { ok: false, reasons: ["Redirected session scratch directory."] };
+  }
   const pluginWrites: string[] = [];
   const protectedGit: string[] = [];
   for (const { repo, worktree } of request.pluginEdits ?? []) {

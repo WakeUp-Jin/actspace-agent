@@ -41,13 +41,17 @@ export function projectTasks(sessionId: string, events: readonly SessionEventEnv
         queue.unshift(data.taskId);
         break;
       }
-      case "accept":
+      case "accept": {
         if (tasks.has(data.taskId) || submissions.has(data.submissionId)) invalid();
         submissions.add(data.submissionId);
         if (data.continuationOf !== null && !["failed", "interrupted", "cancelled"].includes(tasks.get(data.continuationOf)?.state ?? "")) invalid();
-        tasks.set(data.taskId, { taskId: data.taskId, submissionId: data.submissionId, content: data.content, continuationOf: data.continuationOf, acceptedSeq: event.seq, state: "pending", runId: null, targetRunId: null });
+        const selected = (data.configuration as { selectedSkillIds?: unknown } | undefined)?.selectedSkillIds;
+        const selectedSkillIds = Array.isArray(selected) ? selected.filter((id): id is string => typeof id === "string") : [];
+        tasks.set(data.taskId, { taskId: data.taskId, submissionId: data.submissionId, content: data.content,
+          ...(data.configuration ? { selectedSkillIds } : {}), continuationOf: data.continuationOf, acceptedSeq: event.seq, state: "pending", runId: null, targetRunId: null });
         queue.push(data.taskId);
         break;
+      }
       case "designate": {
         const task = pending(data.taskId);
         if (data.runId !== null) active(data.runId);

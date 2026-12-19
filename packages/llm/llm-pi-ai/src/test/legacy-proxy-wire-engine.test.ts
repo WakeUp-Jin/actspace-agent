@@ -8,6 +8,17 @@ import type { PiAiWireRoute } from "../pi-ai-stream.js";
 const routes: readonly PiAiWireRoute[] = ["openai-completions", "openai-responses", "anthropic-messages"];
 
 describe("LegacyProxyWireEngine", () => {
+  it.each(routes)("disables calls without dropping tools on %s", async route => {
+    const observed: { params?: unknown } = {};
+    const pool = proxyPool();
+    try {
+      const engine = new LegacyProxyWireEngine({ route, providerId: "custom", baseUrl: "https://relay.example", proxies: pool, loadSdk: loaderFor(route, observed) });
+      const original = input(route);
+      for await (const _event of await engine.stream({ ...original, request: { ...original.request, options: { toolChoice: "none" } } })) { /* drain */ }
+      expect(observed.params).toMatchObject({ tools: [expect.anything()], tool_choice: route === "anthropic-messages" ? { type: "none" } : "none" });
+    } finally { await pool.dispose(); }
+  });
+
   it.each(["json", "object", "malformed"])("preserves safe OpenRouter provider details through the SDK (%s)", async (format) => {
     const providerMessage = "tools.1.custom.input_schema: unsupported allOf; sk-fixture12345678 http://user:password@proxy.invalid";
     const detail = { error: { type: "invalid_request_error", message: providerMessage }, request_id: "private-request-id", headers: { authorization: "private-header" } };
@@ -36,8 +47,8 @@ describe("LegacyProxyWireEngine", () => {
   it.each(["short", "long", "none"] as const)("applies Anthropic cache markers through the proxy (%s)", async (cacheRetention) => {
     const observed: { params?: unknown; options?: unknown } = {};
     const pool = proxyPool();
-    const engine = new LegacyProxyWireEngine({ route: "anthropic-messages", providerId: "custom", baseUrl: "https://relay.example", proxies: pool, cacheRetention, loadSdk: loaderFor("anthropic-messages", observed) });
-    for await (const _event of await engine.stream(input("anthropic-messages"))) { /* drain */ }
+    const engine = new LegacyProxyWireEngine({ route: "anthropic-messages", providerId: "custom", baseUrl: "https://relay.example", proxies: pool, loadSdk: loaderFor("anthropic-messages", observed) });
+    for await (const _event of await engine.stream(input("anthropic-messages", cacheRetention))) { /* drain */ }
     const serialized = JSON.stringify(observed.params);
     if (cacheRetention !== "none") {
       expect((serialized.match(/cache_control/g) ?? [])).toHaveLength(3);
@@ -68,8 +79,8 @@ describe("LegacyProxyWireEngine", () => {
         const observed: { params?: unknown } = {};
         const pool = proxyPool();
         try {
-          const engine = new LegacyProxyWireEngine({ route: "openai-completions", providerId: "openrouter", modelId, baseUrl: "https://openrouter.ai/api/v1", proxies: pool, cacheRetention, loadSdk: loaderFor("openai-completions", observed) });
-          const original = input("openai-completions");
+          const engine = new LegacyProxyWireEngine({ route: "openai-completions", providerId: "openrouter", modelId, baseUrl: "https://openrouter.ai/api/v1", proxies: pool, loadSdk: loaderFor("openai-completions", observed) });
+          const original = input("openai-completions", cacheRetention);
           for await (const _event of await engine.stream({ ...original, credential: proxy ? original.credential : { apiKey: "fixture" } })) { /* drain */ }
           expect(observed.params).toMatchObject({ model: modelId, stream: true });
           if (modelId.startsWith("anthropic/") && cacheRetention !== "none") {
@@ -250,7 +261,7 @@ function proxyPool(): ProviderProxyPool {
   }));
 }
 
-function input(route: PiAiWireRoute): LlmAdapterDispatchInput {
+function input(route: PiAiWireRoute, cacheRetention?: "short" | "long" | "none"): LlmAdapterDispatchInput {
   return {
     request: {
       requestId: `request-${route}`,
@@ -264,7 +275,7 @@ function input(route: PiAiWireRoute): LlmAdapterDispatchInput {
         { role: "tool", callId: "call-1", content: "result" },
       ],
       tools: [{ name: "read_file", definitionVersion: 1, definitionDigest: "digest", description: "Read", inputSchema: { type: "object" } }],
-      options: { maxTokens: 128 },
+      options: { maxTokens: 128, cacheRetention },
       credentialRef: "credential",
     },
     credential: { apiKey: "secret", proxyUrl: "http://proxy.example:8080" },

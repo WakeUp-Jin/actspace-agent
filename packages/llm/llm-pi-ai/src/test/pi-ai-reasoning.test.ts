@@ -22,15 +22,20 @@ it.each([true, false])("carries thinking and effort through direct transport (en
   else expect(streamOptions.reasoning).toBeUndefined();
 });
 
-it.each(["short", "long", "none"] as const)("passes Anthropic cache retention and session identity to pi-ai (%s)", async (cacheRetention) => {
+it.each([undefined, "short", "long", "none"] as const)("isolates cache retention across requests with connection setting %s", async (cacheRetention) => {
   let streamOptions: Record<string, unknown> = {};
   const engine = new PiAiAdapter({ wire: { route: "anthropic-messages", providerId: "custom", baseUrl: "https://relay.example", cacheRetention, load: async () => ({
     core: { createProvider: () => ({ id: "custom" }), createModels: () => ({ setProvider: () => {}, getModel: () => ({ id: "claude", provider: "custom" }), streamSimple: (_model, _context, options) => { streamOptions = options as Record<string, unknown>; return (async function* () { yield { type: "done", message: { content: [], stopReason: "stop" } }; })(); } }) },
     api: { stream: () => {}, streamSimple: () => {} },
   }) } });
-  const input = { request: { requestId: "cache", sessionId: "session-cache", model: "claude", messages: [], tools: [], options: {} }, credential: { apiKey: "fixture" }, signal: new AbortController().signal } as unknown as LlmAdapterDispatchInput;
-  for await (const _event of await engine.dispatch(input)) { /* drain */ }
-  expect(streamOptions).toMatchObject({ sessionId: "session-cache", cacheRetention });
+  for (const requested of ["long", "short", "none", undefined, "long"] as const) {
+    const input: LlmAdapterDispatchInput = {
+      request: { requestId: "cache", sessionId: "session-cache", routeId: "custom", credentialRef: "fixture", model: "claude", messages: [], tools: [], options: { cacheRetention: requested } },
+      credential: { apiKey: "fixture" }, signal: new AbortController().signal,
+    };
+    for await (const _event of await engine.dispatch(input)) { /* drain */ }
+    expect(streamOptions).toMatchObject({ sessionId: "session-cache", cacheRetention: cacheRetention ?? requested ?? "short" });
+  }
 });
 
 it.each([[300, 300], [0, undefined], [900, 500]] as const)("maps pi-ai cacheWrite1h %s into the 1-hour write share", async (cacheWrite1h, expected) => {

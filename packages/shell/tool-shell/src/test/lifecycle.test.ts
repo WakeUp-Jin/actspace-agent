@@ -1,5 +1,5 @@
 import { ContextTextRegistry } from "@actspace/context-texts";
-import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CordisContextClass } from "@actspace/cordis-adapter";
@@ -128,6 +128,25 @@ describe("shell-tools lifecycle", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+  it("limits script prefix grants to the session or its fork", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "bash-owner-")));
+    try {
+      const workspaceRoot = join(dir, "workspace");
+      const script = join(dir, "scripts", "parent", "run.py");
+      const scratchDirectory = (id: string) => join(dir, "scripts", id === "fork" ? "parent" : id);
+      await mkdir(workspaceRoot);
+      await mkdir(scratchDirectory("parent"), { recursive: true });
+      await writeFile(script, "print(1)");
+      const runtime = new ToolRuntime();
+      registerTools(runtime, { scratchRoot: dir, scratchDirectory }, sandboxWithStatus(true));
+      const policy = runtime.registry.capture("bash").permission;
+      for (const sessionId of ["parent", "fork", "other"]) {
+        const context = { sessionId, workspaceRoot, mode: "default" as const, canonicalizeFile: async () => { throw new Error("unused"); } };
+        const [resource] = await policy.extractResources({ command: 'python3 "' + script.replaceAll("\\", "/") + '"' }, context);
+        expect(resource.kind === "process" && !!resource.grantPrefix).toBe(sessionId !== "other");
+      }
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
   it("attaches script metadata to the process resource for inline bodies and script files", async () => {
     const dir = await mkdtemp(join(tmpdir(), "bash-script-"));

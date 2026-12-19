@@ -31,6 +31,7 @@ export type LlmToolDefinition = {
 };
 
 export type LlmRequestOptions = {
+  readonly toolChoice?: "none";
   /** Requested prompt-cache lifetime; adapters apply provider support and connection opt-out. */
   readonly cacheRetention?: "none" | "short" | "long";
   readonly temperature?: number;

@@ -78,13 +78,15 @@ describe("createNodeDeepSearchPorts", () => {
     expect(fetchImpl.mock.calls.map(([, init]) => new Headers(init!.headers).get("authorization"))).toEqual(["Bearer fixture-ds-first", "Bearer fixture-ds-second"]);
     key = "  ";
     const result = await port({ question: "q" }, context().context);
-    expect(result).toMatchObject({ status: "failed", failure: { code: "DEEP_SEARCH_UNAVAILABLE", retryable: false } });
+    expect(result).toMatchObject({ status: "failed", failure: { code: "DEEP_SEARCH_UNAVAILABLE", message: expect.stringContaining("DeepSeek is not connected"), retryable: false } });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it("does not request when the switch is off", async () => {
     const fetchImpl = vi.fn<typeof fetch>();
-    const result = await ports(fetchImpl, { available: () => false })({ question: "q" }, context().context);
+    const apiKey = vi.fn(() => KEY);
+    const result = await ports(fetchImpl, { available: () => false, apiKey })({ question: "q" }, context().context);
+    expect(apiKey).not.toHaveBeenCalled();
     expect(result).toMatchObject({ status: "failed", failure: { code: "DEEP_SEARCH_UNAVAILABLE" } });
     expect(fetchImpl).not.toHaveBeenCalled();
   });

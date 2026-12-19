@@ -1,4 +1,4 @@
-import { BUILTIN_ENGINE_AGENT_IDS, DEFAULT_AGENT_ID } from "@actspace/shared";
+import { BUILTIN_ENGINE_AGENT_IDS, DEFAULT_AGENT_ID, sessionAgentOwner } from "@actspace/shared";
 import { fromAgent, recorded, selection, stricter, type ModelPolicy } from "./model-selection.js";
 import { coreEvent, isBackgroundWake, type TaskConfiguration, type TaskRecord, taskOperation } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
@@ -14,7 +14,7 @@ import { memberCallsOf } from "../session/member-call.js";
 
 /** The base Harness: used by Sessions with no owner Agent. */
 const BASE_HARNESS_ID = "main";
-function harnessOf(owner?: string) { return !owner || owner === DEFAULT_AGENT_ID ? BASE_HARNESS_ID : owner; }
+function harnessOf(owner?: string) { return sessionAgentOwner(owner) ?? BASE_HARNESS_ID; }
 
 /** Binds Host configuration and Harness capabilities to the shared task scheduler. */
 export class ManagedRuns {
@@ -59,7 +59,8 @@ export class ManagedRuns {
       // The Session's owner Agent decides the Harness (an Agent's harness id is its agentId); no owner means the base. A Harness that cannot load fails the Run with an error naming that Harness.
       harnessId: session => this.#harnessIdOf(session), acquire: (id, signal) => harnesses.acquire(id, signal),
       captureConfiguration: session => this.#resolve(session),
-      readConfiguration: (session, task) => this.#resolve(session, task),
+      // A supplement is consumed by the current Run. A queued submission may belong to the next owner.
+      readConfiguration: (session, task) => this.#resolve(session, task, task ? undefined : this.#activeRun(session.header.sessionId)?.harness.harnessId),
       onSnapshot: (id, snapshot) => {
         this.#states.set(id, snapshot);
         // A requested id lives until its task leaves the queue: started (consumed above) or cancelled.
@@ -68,18 +69,24 @@ export class ManagedRuns {
       },
     });
   }
+  // Runs are serialized per Session. Only the last Run can still hold a lease.
+  #activeRun(sessionId: string) {
+    const latest = this.#states.get(sessionId)?.runs.at(-1);
+    return latest?.state === "running" ? latest : undefined;
+  }
+
   /** 在一个 Harness 租约内读一个服务；传服务定义，回调拿到的类型取自定义。 */
   async inspectCapability<T, R>(key: ServiceKey<T>, inspect: (service: T | undefined, harness: { readonly harnessId: string; readonly generationId: string }) => R, sessionId?: string, options: { readonly requireSession?: boolean } = {}): Promise<R> {
     // Text work must not impersonate a missing Session with base policy; ordinary capability reads keep their fallback.
     const requiredHarnessId = options.requireSession && sessionId !== undefined ? await this.#harnessIdOfSession(sessionId, true) : undefined;
-    const active = sessionId ? this.#states.get(sessionId)?.runs.find(run => run.state === "running") : undefined;
-    // No Run to follow: the Harness of the Session's owner (an open Session is read from memory; a closed one from its projection).
-    const selected = async () => this.harnesses.acquire(requiredHarnessId ?? (sessionId ? await this.#harnessIdOfSession(sessionId) : BASE_HARNESS_ID));
+    const active = sessionId ? this.#activeRun(sessionId) : undefined;
+    // Even a Host without versioned leases must follow the running Harness until the next Turn.
+    const selected = async (harnessId?: string) => this.harnesses.acquire(harnessId ?? requiredHarnessId ?? (sessionId ? await this.#harnessIdOfSession(sessionId) : BASE_HARNESS_ID));
     const lease = await (active && this.harnesses.acquireVersion ? this.harnesses.acquireVersion(active.harness.harnessId, active.harness.generationId).catch(error => {
       // A Run may settle while this read waits behind the Control gate.
-      if (this.#states.get(sessionId!)?.runs.some(run => run.runId === active.runId && run.state === "running")) throw error;
+      if (this.#activeRun(sessionId!)?.runId === active.runId) throw error;
       return selected();
-    }) : selected());
+    }) : selected(active?.harness.harnessId));
     try { return inspect(getLeasedService(lease, key), lease); } finally { await lease.release(); }
   }
 
@@ -91,11 +98,11 @@ export class ManagedRuns {
     try { return harnessOf((await this.sessions.inspect(sessionId)).ownerAgentId); } catch (error) { if (requireSession) throw error; return BASE_HARNESS_ID; }
   }
 
-  async #resolve(session: SessionHandle, task?: TaskRecord): Promise<ExecutionConfiguration> {
+  async #resolve(session: SessionHandle, task?: TaskRecord, activeHarnessId?: string): Promise<ExecutionConfiguration> {
     const snapshot = this.sessions.snapshot(session);
-    const owner = snapshot.ownerAgentId ?? DEFAULT_AGENT_ID;
+    const owner = activeHarnessId === BASE_HARNESS_ID ? DEFAULT_AGENT_ID : activeHarnessId ?? snapshot.ownerAgentId ?? DEFAULT_AGENT_ID;
     const agent = await this.policy?.owner(owner);
-    if (owner !== DEFAULT_AGENT_ID && agent === null) throw new Error("会话所属的 Agent 已删除。");
+    if (sessionAgentOwner(owner) && agent === null) throw new Error("会话所属的 Agent 已删除。");
     let current = this.policy?.limit?.(snapshot.permissionMode) ?? snapshot.permissionMode;
     const binding = session.header.space?.binding;
     if (binding) {

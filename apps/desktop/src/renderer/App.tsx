@@ -36,7 +36,7 @@ import type { MessageQueueControls } from "./components/composer/MessageQueueTra
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_QUICK_OPEN_ACCELERATOR,
-  DEFAULT_AGENT_ID,
+  sessionAgentOwner,
   DEFAULT_MODEL_ID,
   createMessageBlocks,
   formatSessionTranscript,
@@ -1621,7 +1621,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   });
   const drafts = useSessionDrafts(localStore, activeSessionId);
   const ownerAgentId = activeSessionId ? sessionStore.peek(activeSessionId)?.snapshot?.ownerAgentId : draftAgentId;
-  const ordinaryChat = isLocalTarget && (!ownerAgentId || ownerAgentId === DEFAULT_AGENT_ID);
+  const ordinaryChat = isLocalTarget && !sessionAgentOwner(ownerAgentId);
   const activeComposerNotice = composerNotice && composerNotice.sessionId === activeSessionId ? composerNotice.text : null;
   const composer = useShallowStable<ComposerContextValue>({
     ...drafts, messageQueue: messageQueueControls, composerNotice: activeComposerNotice, defaultModelId,

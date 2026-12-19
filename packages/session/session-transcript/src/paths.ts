@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { homePath } from "@actspace/shared";
+import { homePath, sessionAgentOwner } from "@actspace/shared";
 
 export const TRANSCRIPT_FILE_NAME = "transcript.md";
 
@@ -33,7 +33,7 @@ export function isSessionTranscriptReadPath(dataRoot: string, canonicalPath: str
   const sessionDir = dirname(candidate);
   if (dirname(sessionDir) !== root || !SESSION_ID.test(basename(sessionDir))) return false;
   // O(1) owner lookups per read; the current owner is resolved afresh so adoption/reassignment takes effect.
-  const owner = access?.owners.ownerOf(access.sessionId);
+  const owner = sessionAgentOwner(access?.owners.ownerOf(access.sessionId));
   return owner === undefined || access?.owners.ownerOf(basename(sessionDir)) === owner;
 }
 

@@ -21,7 +21,7 @@ const KEYS = ["ZHIPU_API_KEY", "TAVILY_API_KEY", "TINYFISH_API_KEY", "EXA_API_KE
 const localCommand = process.platform === "win32"
   ? { toolName: "pwsh", command: "Start-Sleep -Seconds 30" }
   : { toolName: "bash", command: "sleep 30" };
-const HAND_TOOLS_WITHOUT_SEARCH = [localCommand.toolName, "delete_file", "edit_file", "glob", "grep", "list_directory", "read_file", "task_list", "task_output", "task_stop", "web", "web_fetch", "write_file"].sort();
+const HAND_TOOLS = [localCommand.toolName, "delete_file", "edit_file", "glob", "grep", "list_directory", "read_file", "task_list", "task_output", "task_stop", "web", "web_fetch", "web_search", "write_file"].sort();
 
 let cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -71,10 +71,10 @@ async function call(service: HandService, overrides: Partial<HandCallParams>): P
 }
 
 describe("seed server without a model", () => {
-  it("hands out 13 tools without a search key, none of them subagent, plugin-manager or present", async () => {
+  it("hands out 14 tools including web_search without a search key, none of them subagent, plugin-manager or present", async () => {
     const { service, workspace } = await bootSeed();
     const list = await service.tools();
-    expect(list.tools.map(tool => tool.name).sort()).toEqual(HAND_TOOLS_WITHOUT_SEARCH);
+    expect(list.tools.map(tool => tool.name).sort()).toEqual(HAND_TOOLS);
     expect(list.workspaceRoot).toBe(workspace);
     for (const hidden of ["remote_hand", "present", "agent", "agent_fork", "send_message", "list_subagent_models", "harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"]) {
       expect(list.tools.map(tool => tool.name)).not.toContain(hidden);
@@ -85,7 +85,7 @@ describe("seed server without a model", () => {
   it("hands out 14 tools with a search key", async () => {
     const { service } = await bootSeed({ searchKey: true });
     const names = (await service.tools()).tools.map(tool => tool.name).sort();
-    expect(names).toEqual([...HAND_TOOLS_WITHOUT_SEARCH, "web_search"].sort());
+    expect(names).toEqual(HAND_TOOLS);
     expect(names).toHaveLength(14);
   }, 30_000);
 

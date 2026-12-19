@@ -40,6 +40,29 @@ it("switches all three routes atomically while a prepared attempt keeps its orig
   } finally { prepare.mockRestore(); await router.dispose(); }
 });
 
+it("pins the Anthropic connection setting per request, including retries after a settings change", async () => {
+  const store = await fixture({ id: "relay", type: "anthropic-messages", baseUrl: "https://relay.example", key: "k", models: ["claude"] });
+  const router = new HostModelRouter(store, { readArtifact: vi.fn() });
+  onTestFinished(() => router.dispose());
+  const prepare = (cacheRetention?: "short" | "long") => router.prepare({
+    request: { routeId: "default", requestId: "first", model: "default", credentialRef: "fixture", messages: [], tools: [], options: { cacheRetention } },
+    signal: new AbortController().signal,
+  });
+  const set = (mode: "off" | "short" | "long") => store.commit(store.revision, ["models"], ({ settings }) => {
+    settings.models.connections.relay!.promptCacheMode = mode;
+  });
+  expect(prepare("long").request.options.cacheRetention).toBe("long");
+  expect(prepare().request.options.cacheRetention).toBe("short");
+  await set("off");
+  const original = prepare("long");
+  expect(original.request.options.cacheRetention).toBe("none");
+  await set("long");
+  expect(prepare("short").request.options.cacheRetention).toBe("long");
+  expect(original.forAttempt!({ ...original.request, requestId: "retry" }).request.options.cacheRetention).toBe("none");
+  await set("short");
+  expect(prepare("long").request.options.cacheRetention).toBe("short");
+});
+
 it("refreshes public model availability when a credential disappears", async () => {
   const store = await fixture({ id: "one", type: "openai-completions", baseUrl: "https://fixture.invalid", key: "fixture-key", models: ["a"] });
   const port = createHostModelsPort(store);

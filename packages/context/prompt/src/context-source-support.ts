@@ -17,13 +17,20 @@ export function runtimeInfo(context: Context): { mode: RuntimeAgentMode; selecte
   const value = context.status.plugins["actspace.loop"] as { mode?: RuntimeAgentMode; selectedSkillIds?: string[]; hostFacts?: RuntimeJsonValue } | undefined;
   return { mode: value?.mode ?? "agent", selectedSkillIds: value?.selectedSkillIds ?? [], hostFacts: value?.hostFacts ?? {} };
 }
-export async function contribute(options: SourceOptions, context: Context, owner: string, filter: (value: PromptContributor) => boolean, write: Parameters<ContextSource["get"]>[1]): Promise<void> {
+export async function contribute(options: SourceOptions, context: Context, owner: string, filter: (value: PromptContributor) => boolean, write: Parameters<ContextSource["get"]>[1], selections?: readonly { seq: number; ids: readonly string[] }[]): Promise<void> {
   const info = runtimeInfo(context);
   const source = owner.endsWith("rules") || owner.endsWith("skills") ? await options.prompt.resolveForTurn(options.workspaceRoot, context.request.turnId ?? context.request.requestId, info.mode === "chat", context.request.sessionId) : emptyRuntimePromptSource();
   const contributors = options.prompt.createCoreContributors({ ...options, instructions: source.instructions, skills: source.skills, profile: info.mode === "chat" ? "chat" : "agent", deliverables: info.mode === "agent" }).filter(filter);
   const input: AssemblyInput = { sessionId: context.request.sessionId, turnId: context.request.turnId ?? "", stepId: context.request.stepId ?? "", scope: options.scope, surface: [], hostFacts: info.hostFacts, selectedSkillIds: info.selectedSkillIds };
   const sections = []; const modelFacts: RuntimeJsonValue[] = []; const modelFactSources: { id: string; owner: string }[] = [];
   for (const item of contributors) {
+    if (item.kind === "user-message") {
+      for (const { seq, ids } of selections ?? []) {
+        const result = await item.resolve({ ...input, selectedSkillIds: ids });
+        if (result.value !== null) write({ supplements: [{ id: `${item.id}:${seq}`, owner, text: JSON.stringify(result.value), sourceEventSeq: -1, afterEventSeq: seq }] });
+      }
+      continue;
+    }
     const result = await item.resolve(input);
     if (item.kind === "prompt-section") sections.push({ id: item.id, owner, order: ["core", "profile", "host", "agent", "plugin"].indexOf(item.layer) * 1000 + item.order, content: result.value, ...(result.entry ? { entry: result.entry } : {}), ...(result.provenance ? { provenance: result.provenance } : {}) });
     if (item.kind === "model-fact") { modelFacts.push(result.value); modelFactSources.push({ id: item.id, owner }); }

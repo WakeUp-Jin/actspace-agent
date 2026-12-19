@@ -168,13 +168,14 @@ export function setup(
   headers: Record<string, Header> = {},
   options: {
     readonly owners?: Record<string, string>;
+    readonly turnOwner?: (sessionId: string) => string | undefined;
     readonly withSubscription?: boolean;
     readonly withTranscript?: boolean;
     readonly members?: SpaceSessionContext["members"];
     readonly roster?: AgentRecord[];
     /** 提供「外部引擎能不能用」这项可选能力；不给就和没有这项能力的 Host 一样。 */
     readonly engineAvailability?: (engine: string) => { available: boolean; reason?: string };
-    /** Space 里开着的服务器成员；不给就是没有（协调 Agent 看不到 send_file）。 */
+    /** Space 里开着的服务器成员；不给就是没有。 */
     readonly serverMembers?: Array<{ agentId: string; name: string }>;
     /** 服务器的 Host：给了 `tool-space-remote` 的端口，本机成员仍走本机。 */
     readonly serverHost?: boolean;
@@ -222,7 +223,7 @@ export function setup(
       source: input.source,
     })),
   };
-  const transcript = { queryOwnSessions: vi.fn(async () => ({ items: [] })) };
+  const transcript = { turnOwner: options.turnOwner ?? (() => undefined), queryOwnSessions: vi.fn(async () => ({ items: [] })) };
   const owners = options.owners ?? {};
   const roster = fakeRoster(options.roster);
   const services: Record<string, unknown> = {
@@ -292,7 +293,7 @@ export function setup(
       await source.get(
         {
           request: { sessionId: id },
-          content: { tools: tools.registry.listDefinitions().map((d) => ({ name: d.name })) },
+          content: { tools: tools.registry.listDefinitions() },
         } as never,
         (content) => writes.push(content),
       );

@@ -130,7 +130,7 @@ it("marks parameter-only changes and deduplicates a bundle's contribution across
   expect(describeContextContent(context).manifest.entries.find(entry => entry.bucket === "tools")?.modifiedBy).toEqual([{ bundle: "params", mode: "append" }]);
 });
 
-it("marks added and replaced Skills in catalog and invocation entries without changing request bytes or marking project Skills", async () => {
+it("marks catalog provenance, preserves message bodies and still reads legacy selected Skill sections", async () => {
   const texts = setup();
   const original = "Original Skill";
   texts.register({ id: "skills/replaced", text: original, variables: [], resident: true, owner: { kind: "builtin", pluginId: "skills" } });
@@ -142,6 +142,14 @@ it("marks added and replaced Skills in catalog and invocation entries without ch
   const skills = [{ id: "added", source: "package:skills", content: "New Skill" }, { id: "replaced", source: "package:skills", content: "Replacement" }, { id: "project", source: "project", content: "Project wins" }];
   const raw = fixture();
   const input: Context = { ...raw, content: { ...raw.content, system: { sections: [{ id: "core/selected-skills", owner: "actspace.context-skills", order: 0, content: skills }], modelFacts: [skills], modelFactSources: [{ id: "core/skills-catalog", owner: "actspace.context-skills" }] } } };
+  const body = { id: "core/selected-skills:1", owner: "actspace.context-skills", text: JSON.stringify(skills), afterEventSeq: 1, sourceEventSeq: 2 };
+  const current = applyContextTexts({ ...input, content: { ...input.content, system: { ...input.content.system, sections: [] }, supplements: [body] } }, texts);
+  expect(current.content.supplements).toEqual([body]);
+  expect(current.content.system.sections).toEqual([]);
+  expect(describeContextContent(current).manifest.entries.filter(entry => entry.bucket === "skills")).toHaveLength(3);
+  expect(current.content.system.modelFactSources?.[0].provenance).toMatchObject({ contextTextsBySkill: {
+    added: [{ bundle: "skills", mode: "skill-add" }], replaced: [{ bundle: "skills", mode: "skill-replace" }],
+  } });
   const applied = applyContextTexts(input, texts);
   const entries = describeContextContent(applied).manifest.entries.filter(entry => entry.bucket === "skills");
   expect(entries).toHaveLength(6);

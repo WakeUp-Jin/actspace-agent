@@ -86,7 +86,7 @@ async function* completionsStream(client: SdkClient, input: LlmAdapterDispatchIn
     } : readArtifact;
     const model = options.modelId ?? input.request.model;
     const cacheControl = catalogProviderForEndpoint(input.credential.baseUrl ?? options.baseUrl ?? "") === "openrouter" && model.startsWith("anthropic/")
-      ? anthropicCacheControl(options.cacheRetention) : undefined;
+      ? anthropicCacheControl(options.cacheRetention ?? input.request.options.cacheRetention) : undefined;
     const body = {
       model,
       ...(cacheControl ? { cache_control: cacheControl } : {}),
@@ -96,7 +96,7 @@ async function* completionsStream(client: SdkClient, input: LlmAdapterDispatchIn
       stream_options: { include_usage: true },
       ...(input.request.options.temperature === undefined ? {} : { temperature: input.request.options.temperature }),
       ...(input.request.options.maxTokens === undefined ? {} : { max_tokens: input.request.options.maxTokens }),
-      ...(input.request.tools.length === 0 ? {} : { tools: toOpenAiTools(input.request.tools) }),
+      ...(input.request.tools.length === 0 ? {} : { tools: toOpenAiTools(input.request.tools), ...(input.request.options.toolChoice === "none" ? { tool_choice: "none" } : {}) }),
     };
     if (deepseek) validateDeepSeekPayload(body);
     const stream = await chat.completions.create(body, { signal: input.signal });
@@ -141,7 +141,7 @@ async function* responsesStream(client: SdkClient, input: LlmAdapterDispatchInpu
       ...(converted.instructions ? { instructions: converted.instructions } : {}),
       ...(input.request.options.temperature === undefined ? {} : { temperature: input.request.options.temperature }),
       ...(input.request.options.maxTokens === undefined ? {} : { max_output_tokens: input.request.options.maxTokens }),
-      ...(input.request.tools.length === 0 ? {} : { tools: toResponsesTools(input.request.tools) }),
+      ...(input.request.tools.length === 0 ? {} : { tools: toResponsesTools(input.request.tools), ...(input.request.options.toolChoice === "none" ? { tool_choice: "none" } : {}) }),
     }, { signal: input.signal });
     for await (const raw of stream) {
       const event = raw as Record<string, unknown>; const type = String(event.type ?? "");
@@ -173,8 +173,8 @@ async function* anthropicStream(client: SdkClient, input: LlmAdapterDispatchInpu
       ...(converted.system ? { system: converted.system } : {}),
       ...(input.request.options.temperature === undefined ? {} : { temperature: input.request.options.temperature }),
       ...(options.providerId === "custom" ? reasoningPayload(options.route, options.providerId, input.request.options) : input.request.options.reasoning ? { thinking: { type: "enabled", budget_tokens: Math.min(16_384, Math.max(1_024, (input.request.options.maxTokens ?? 32_768) - 1_024)) } } : {}),
-      ...(input.request.tools.length === 0 ? {} : { tools: toAnthropicTools(input.request.tools) }),
-    }, options.cacheRetention);
+      ...(input.request.tools.length === 0 ? {} : { tools: toAnthropicTools(input.request.tools), ...(input.request.options.toolChoice === "none" ? { tool_choice: { type: "none" } } : {}) }),
+    }, options.cacheRetention ?? input.request.options.cacheRetention);
     const stream = messagesApi.stream(params, { signal: input.signal });
     for await (const raw of stream) {
       const event = raw as Record<string, unknown>; const type = String(event.type ?? "");

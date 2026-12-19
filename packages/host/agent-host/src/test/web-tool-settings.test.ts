@@ -38,7 +38,7 @@ it("picks up the first search source, rotation and removal without remounting", 
   const web = await setup();
   await web.start();
   await web.key("deepseek", "fixture-first");
-  expect(web.names()).not.toContain("web_search");
+  expect(web.names()).toContain("web_search");
   await web.update({ searchProviders: { deepseek: { enabled: true } } });
   expect(web.names()).toContain("web_search");
   expect(await web.invoke("web_search", { query: "test" })).toMatchObject({ status: "completed" });
@@ -47,7 +47,8 @@ it("picks up the first search source, rotation and removal without remounting", 
   expect(web.request.mock.calls.map(([, init]) => new Headers(init.headers).get("authorization")))
     .toEqual(["Bearer fixture-first", "Bearer fixture-second"]);
   await web.key("deepseek");
-  expect(web.names()).not.toContain("web_search");
+  expect(await web.invoke("web_search", { query: "test" })).toMatchObject({ status: "failed", failure: { code: "WEB_SEARCH_NOT_CONFIGURED" } });
+  expect(web.names()).toContain("web_search");
   expect(await web.invoke("web", { action: "search", query: "test" })).toMatchObject({ status: "failed" });
   expect(web.request).toHaveBeenCalledTimes(2);
 });
@@ -60,7 +61,11 @@ it("turning off search stops Chat and deep search, but keeps separately enabled 
   await web.update({ disabledTools: ["web_search"] });
   expect(web.names()).not.toContain("web_search");
   expect(await web.invoke("web", { action: "search", query: "test" })).toMatchObject({ status: "failed" });
-  expect(web.deep.available()).toBe(false);
+  // The independent deep search switch still lists the tool. Network policy blocks its execution.
+  expect(web.deep.available()).toBe(true);
+  const deep = await web.deep.createPorts(() => "");
+  expect(await deep.deep_search!({ question: "test" }, { signal: new AbortController().signal } as never))
+    .toMatchObject({ status: "failed", failure: { code: "DEEP_SEARCH_UNAVAILABLE" } });
   expect(web.request).not.toHaveBeenCalled();
   expect(await web.invoke("web", { action: "open", url: "https://93.184.216.34/test" })).toMatchObject({ status: "completed" });
   expect(web.request.mock.calls.map(([url]) => url)).toEqual(["https://api.deepseek.com/v1/tools/fetch"]);
@@ -72,7 +77,7 @@ it("turning off search stops Chat and deep search, but keeps separately enabled 
 it.each(["deepseek", "zhipu", "tavily", "tinyfish", "exa"])("honors the %s search switch independently", async provider => {
   const web = await setup();
   await web.key(provider, "fixture");
-  if (provider === "deepseek") await web.update({ searchProviders: { deepseek: { enabled: true } } });
+  await web.update({ searchProviders: Object.fromEntries(["deepseek", "zhipu", "tavily", "tinyfish", "exa"].map(id => [id, { enabled: id === provider }])) });
   await web.start();
   expect(web.names()).toContain("web_search");
   await web.update({ searchProviders: { [provider]: { enabled: false } } });

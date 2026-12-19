@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { Archive, ArchiveArrowUp, GitFork, Ellipsis, Pin, PinOff } from "lucide-react";
-import { DEFAULT_AGENT_ID, serverAgentAddress, type SessionListItem } from "@actspace/shared";
+import { sessionAgentOwner, serverAgentAddress, type SessionListItem } from "@actspace/shared";
 import { Tooltip, TooltipTrigger } from "../ui/Tooltip";
 import { RowTooltipContent } from "./RowTooltipContent";
 import { IconButton } from "../ui/IconButton";
@@ -152,7 +152,7 @@ export function SessionRow({
   const displayTitle = formatSessionTitle(session.title);
   // 远端编号包含主机信息。只在判断是否为默认 Agent 时解包，查名册仍用完整编号。
   const { ownerAgentId } = session;
-  const showAgent = ownerAgentId && ownerAgentId !== DEFAULT_AGENT_ID && serverAgentAddress(ownerAgentId)?.agentId !== DEFAULT_AGENT_ID;
+  const showAgent = ownerAgentId && sessionAgentOwner(serverAgentAddress(ownerAgentId)?.agentId ?? ownerAgentId);
   const statusMeta = SESSION_STATUS_META[status];
   const archiveDisabled = isActive || !onArchive;
   const archiveLabel = isActive ? "当前会话无法归档" : "归档会话";

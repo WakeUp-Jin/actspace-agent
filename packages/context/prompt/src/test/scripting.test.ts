@@ -5,7 +5,7 @@ import { createCoreContributors, type ScriptingFacts } from "../core-contributor
 
 const base = { scopeId: "scope", agent: MAIN_AGENT_DESCRIPTOR, host: { hostKind: "desktop" as const, capabilityCeiling: [], runtimeContract: "actspace.runtime.v2", invocationId: "test" }, workspaceRoot: "/workspace", instructions: [], skills: new SkillCatalog() };
 type Options = Parameters<typeof createCoreContributors>[0];
-const scratchDirectory = (sessionId: string) => `/tmp/bash-v2/p1/scripts/${sessionId}`;
+const scratchDirectory = (sessionId: string) => `/data/tmp/scripts/${sessionId}`;
 const resolveById = async (options: Partial<Options>, id: string) => {
   const item = createCoreContributors({ ...base, ...options } as Options).find((entry) => entry.id === id);
   return item === undefined ? undefined : (await item.resolve({ sessionId: "s1" } as never)).value;
@@ -49,13 +49,11 @@ describe("scripting guidance", () => {
     // Conditional on the tool list, so turning document parsing on or off never changes the system prompt.
     expect(section).toContain("when read_document is in your tool list, use it to read text from PDF, Word and PowerPoint files");
 
-    const facts = (await resolveById({ scripting }, "host/scripting-facts")) as { scratchDirectory: string; python: { command: string; corePackages: string[]; dataExtension: { installed: boolean } } };
-    expect(facts.scratchDirectory).toBe("/tmp/bash-v2/p1/scripts/s1");
-    expect(facts.python.command).toBe("actspace-python");
-    expect(facts.python.corePackages).toEqual(["openpyxl", "pypdf"]);
-    expect(facts.python.dataExtension.installed).toBe(false);
+    const facts = await resolveById({ scripting }, "host/scripting-facts");
+    expect(facts).toEqual({ scratchDirectory: "/data/tmp/scripts/s1", python: { version: "3.12.16", corePackages: ["openpyxl", "pypdf"] } });
     installed = true;
-    expect(((await resolveById({ scripting }, "host/scripting-facts")) as typeof facts).python.dataExtension.installed).toBe(true);
+    expect(await resolveById({ scripting, workspaceRoot: "/other" }, "host/scripting-facts")).toEqual(facts);
+    expect(createCoreContributors({ ...base, scripting }).map(item => item.id).filter(id => id.startsWith("host/"))).toEqual(["host/scripting-facts"]);
   });
 
   it("falls back to the system python3 when the build ships no runtime", async () => {

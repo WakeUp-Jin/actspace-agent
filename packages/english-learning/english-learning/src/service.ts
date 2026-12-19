@@ -70,10 +70,10 @@ export class EnglishLearningService {
     const remove = extensions.registerMainSession(session.header.sessionId, {
       id: PROMPT_ID, owner: PLUGIN_ID, order: 100, criticality: "optional", fields: ["system"],
       get: (context, write) => {
-        if (this.binding !== binding) return;
+        // A running Turn holds this source until it ends. Only the active target can queue speech.
         write({ system: { sections: [{ id: PROMPT_ID, owner: PLUGIN_ID, order: 5000, content: ENGLISH_LEARNING_SECTION, entry: { id: `system/${PROMPT_ID}` } }], modelFacts: [] } });
         const { turnId, stepId } = context.request;
-        if (!turnId || !stepId) return;
+        if (this.binding !== binding || !turnId || !stepId) return;
         let steps = binding.injected.get(turnId);
         if (!steps) { steps = new Set(); binding.injected.set(turnId, steps); }
         steps.add(stepId);

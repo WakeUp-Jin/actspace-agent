@@ -56,17 +56,6 @@ export function createCoreContributors(options: CoreContributorOptions): readonl
       resolve: (input) => ({ value: scriptingFacts(scripting, input.sessionId), provenance: { contributorId: "host/scripting-facts", ownerPluginId: "@actspace/core", layer: "host", order: 15 } }),
     } satisfies PromptContributor));
   }
-  if (!chat) contributors.push(
-    contributor(options.scopeId, "host/workspace-facts", "host", 0, "model-fact", {
-      workspaceRoot: options.workspaceRoot,
-      workspaceRef: options.host.workspaceRef ?? null,
-      hostKind: options.host.hostKind,
-    }),
-    contributor(options.scopeId, "host/capabilities", "host", 10, "model-fact", {
-      capabilities: [...options.host.capabilityCeiling].sort(),
-      runtimeContract: options.host.runtimeContract,
-    }),
-  );
   const instructions = chat ? options.instructions.filter((instruction) => isGlobalInstructionId(instruction.id)) : options.instructions;
   for (const [index, instruction] of instructions.entries()) {
     contributors.push(Object.freeze({
@@ -167,10 +156,8 @@ function scriptingFacts(scripting: ScriptingFacts, sessionId: string): RuntimeJs
   return {
     scratchDirectory: scripting.scratchDirectory(sessionId),
     python: python === undefined ? null : {
-      command: "actspace-python",
       version: python.version,
       corePackages: [...python.corePackages],
-      dataExtension: { packages: [...python.extensionPackages], installed: python.extensionInstalled() },
     },
   };
 }

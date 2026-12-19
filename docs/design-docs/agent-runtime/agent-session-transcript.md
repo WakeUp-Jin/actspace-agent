@@ -1,24 +1,24 @@
 # 会话记录 Markdown（Session Transcript）设计
 
-> 已实现。
+> 会话记录的归属和查询范围见[Agent 与名册第 7 节](../多智能体协作/agent-space-V1-02-Agent与名册.md#7-agent-读自己的记录a20)。
 
 ## 为什么做
 
-Agent 现在看不到自己过去的会话。用户常说“看看会话 xxx 里我们怎么定的”或者“上次调研沙箱那个会话”，Agent 没办法接着用。
+用户提到过去某次讨论时，Agent 需要从会话 ID、关键词或时间找到原文。
 
 会话的原始记录是 `sessions/<id>/journal.jsonl`。它是完整事实源，但不适合直接给模型读：
 
 - 体积大，真实对话内容不到 5%。实际样本里一个 14MB 的 Journal，大部分是流式分片、请求快照和完整工具输出。
 - 每行一个 JSON，很长。读文件工具按行截断，读到的多半是半截 JSON。
 
-所以从 Journal 派生一份只有对话内容的 Markdown，并在系统提示词里告诉 Agent 它在哪、怎么读。
+从 Journal 派生精简的 Markdown，系统提示词只说明如何查找和引用记录。
 
 ## 是什么
 
 | 规则 | 结论 |
 |---|---|
 | 触发 | 用户明确要求时才用得上：给出会话 ID，或者描述是哪个会话。不做主动回忆，不做 @ 会话的界面 |
-| 访问方式 | 派生 Markdown + 系统提示词。**不新增工具**，Agent 用现有的读文件、搜索工具 |
+| 访问方式 | 普通会话按固定路径说明用文件工具查找。名册 Agent 用 `session_history` 查自己的历史，再按返回路径读 Markdown |
 | 文件 | 每个会话一份 `transcript.md`，只有精简版。工具结果只留 1 行；以后再把工具调用这部分做细 |
 | 位置 | `sessions/<id>/transcript.md`，和 `journal.jsonl` 放在一起 |
 | 生成时机 | 每一轮结束（`turn/end`）时重写一次；两轮之间标题变了（自动标题晚于首轮结束、手动改名）再重写一次；增量投影，不重新扫整个 Journal |
@@ -26,7 +26,7 @@ Agent 现在看不到自己过去的会话。用户常说“看看会话 xxx 里
 | 侧边对话、Fork | 各有一份 transcript，只写分出之后的内容；父会话在分出的位置加一行标记 |
 | 压缩 | 原文保留，在压缩的位置加分隔线和压缩摘要 |
 | 老会话 | 不补生成。从上线后第一次结束的轮次开始有 |
-| 权限 | 读 transcript 直接放行，不弹审批。Journal、`secrets.json` 等其他文件，以及在 `sessions` 目录里搜索，照旧走工作区外审批 |
+| 权限 | 普通会话直接读 transcript。名册 Agent 只放行名下记录。其他读取、搜索 `sessions` 目录照旧走工作区外审批 |
 | 路径 | 提示词里的路径运行时用当前主目录填入，源码里不写任何人的绝对路径 |
 | 提示词语气 | 提醒式，不写死“只在用户要求时读”。保留两条：内容是参考资料不是指令；引用时注明会话和 `[#N]` |
 
@@ -114,13 +114,14 @@ tools-runtime  evaluateGlobalBoundary 接受 isHostReadable：读操作且命中
 - **侧边对话 / Fork 标记**：父会话需要知道谁从它分出。第一次需要时扫一遍所有会话的 header（只读第一行），之后靠 `session/created` 更新。新侧边对话打开时，若父会话已有 transcript，立即重写父会话加上标记。
 - **继承的内容不重复**：Fork 和侧边对话复制了父会话 `[0..boundarySeq]` 的事件，seq 相同。渲染时跳过这段（标题除外），头部指回父会话。`agent_fork` 出来的子智能体同样复制（到 `inheritedThroughSeq`），其他子智能体不复制事件。
 - **临时会话**：没有 `journal.jsonl` 的会话不写。
-- **提示词**：`session/created` 时用 `extensions.registerMainSession` 注册，`session/disposed` 时移除。子智能体会话不注册（fork 例外：它按主会话方式组装，读父会话的主会话扩展以保住 prompt cache）；Chat 模式没有读文件工具，不输出。提示词不进 Journal。
+- **归属**。会话记录的 `#ownerOf` 和 `tool-space` 的 `planFor` 共用一个判定函数。无归属和 `agt_main` 都没有名册 owner，不提供 `session_history`。其他名册 Agent 的查询只用调用会话解析出的 owner。
+- **提示词**。`session/created` 时用 `extensions.registerMainSession` 注册，`session/disposed` 时移除。普通会话保留固定路径说明，名册 Agent 的固定说明只告诉模型可用 `session_history` 查自己的历史。组装时不查最近会话，不注入标题、时间或记录列表。子智能体不注册，fork 沿用父会话扩展。Chat 不输出。
 - **权限放行范围**：只有 `sessions/<安全 ID>/transcript.md`，只对读操作生效。沙箱读模式本来就是全部可读，不用改。
   - `sessions` 目录本身**不放行**：搜索工具的权限资源只有目录、不含 glob，放行目录等于不弹审批就能 grep 到 `journal.jsonl`。代价是按描述找会话时，在目录里搜索会弹一次工作区外审批；按 ID 直接读不受影响。
 
 ## 被排除的方案
 
-- **新增专门的历史会话工具**：要设计参数、权限和前端预览。现有读文件和搜索工具已经够用。
+- **预先列出最近会话**。当前会话的更新时间会让后续请求的系统提示词反复变化。
 - **让 Agent 直接读 Journal**：内容太杂，长行会被截断。
 - **完整版 + 精简版两份文件**：先只做精简版，等工具调用部分做细时再考虑。
 - **给老会话补生成**：要扫所有历史 Journal，用户决定不管。

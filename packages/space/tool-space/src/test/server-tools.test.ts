@@ -7,6 +7,7 @@ import {
   SEND_FILE_TO_SERVER_DEFINITION,
   SERVER_WORKER_TOOL_DEFINITIONS,
 } from "../definitions.js";
+import { DRAFTS } from "../texts.js";
 import { globalAgent, headers, output, setup } from "./helpers.js";
 
 const members = [
@@ -35,12 +36,16 @@ describe("tool definitions shared with the server plugin", () => {
 });
 
 describe("server members in the coordinator's tools", () => {
-  it("shows send_file only when the Space has an open server member, and never to a Worker", async () => {
-    const without = setup(headers, { members });
-    expect(await toolNames(without, "lead")).not.toContain("send_file");
-    await without.dispose();
-    const withServer = setup(headers, { members, serverMembers: [{ agentId: "agt_srv_h1", name: "测试服" }] });
-    expect(await toolNames(withServer, "lead")).toContain("send_file");
+  it("keeps send_file for the coordinator as servers join and leave, never for local Workers", async () => {
+    const serverMembers: Array<{ agentId: string; name: string }> = [];
+    const withServer = setup(headers, { members, serverMembers });
+    const initial = (await withServer.render("lead"))[0]!.tools;
+    expect(initial?.map(tool => tool.name)).toContain("send_file");
+    serverMembers.push({ agentId: "agt_srv_h1", name: "测试服" });
+    expect((await withServer.render("lead"))[0]!.tools).toEqual(initial);
+    serverMembers.pop();
+    expect((await withServer.render("lead"))[0]!.tools).toEqual(initial);
+    expect(withServer.spaces.openServerMembers).not.toHaveBeenCalled();
     expect(await toolNames(withServer, "member")).not.toContain("send_file");
     expect((await withServer.render("lead"))[0]?.tools?.find(t => t.name === "send_file"))
       .toHaveProperty("inputSchema", SEND_FILE_TO_SERVER_DEFINITION.inputSchema);
@@ -63,7 +68,10 @@ describe("server members in the coordinator's tools", () => {
   it("send_file without an open server member fails before the Space service is called", async () => {
     const f = setup(headers, { members });
     const result = await f.call("send_file", { path: "a.md", to: "测试服" }, "lead");
-    expect(result.status).toBe("failed");
+    expect(result.failure).toMatchObject({ code: "NOT_FOUND", message: DRAFTS.sendFileNoServer });
+    f.infos.lead = { ...f.infos.lead!, archived: true };
+    const archived = await f.call("send_file", { path: "a.md", to: "测试服" }, "lead");
+    expect(archived.failure).toMatchObject({ code: "ARCHIVED", message: DRAFTS.spaceArchived });
     expect(f.spaces.sendFileToServer).not.toHaveBeenCalled();
     await f.dispose();
   });
@@ -103,6 +111,23 @@ describe("on a server Host (the Host gives tool-space-remote its port)", () => {
     await f.dispose();
   });
 
+  it("keeps session_history out of the adopting Turn, including retries and captured calls", async () => {
+    let owner = "agt_main";
+    const f = setup(headers, { withTranscript: true, turnOwner: id => id === "plain" ? owner : undefined });
+    expect(await toolNames(f, "plain")).toEqual([]);
+    f.owners.plain = "agt_main";
+    expect(await toolNames(f, "plain")).toEqual([]);
+    f.owners.plain = "agt_chat";
+    expect(await toolNames(f, "plain")).toEqual([]);
+    expect(await toolNames(f, "plain")).toEqual([]);
+    expect((await f.call("session_history", {}, "plain")).status).toBe("failed");
+    expect(f.transcript.queryOwnSessions).not.toHaveBeenCalled();
+    owner = "agt_chat";
+    expect(await toolNames(f, "plain")).toEqual(["session_history"]);
+    expect((await f.call("session_history", {}, "plain")).status).toBe("completed");
+    await f.dispose();
+  });
+
   it("keeps session_history for sessions that belong to an Agent, space header or not, and hides it from the rest", async () => {
     const f = setup(headers, { serverHost: true, owners: { lead: "agt_lead", plain: "agt_chat" }, withTranscript: true });
     expect(f.service.planFor("plain").tools).toEqual(["session_history"]);
@@ -121,7 +146,7 @@ describe("on a server Host (the Host gives tool-space-remote its port)", () => {
     const tools = ["message_agents", "board_read", "board_update", "send_file", "session_history", "bash"].map((name) => ({ name }));
     await f.source.get({ request: { sessionId: "lead" }, content: { tools } } as never, (content) => writes.push(content as never));
     expect(writes.length).toBeGreaterThan(1);
-    expect(writes[0]!.tools!.map((t) => t.name)).toEqual(tools.map((t) => t.name).filter(name => name !== "send_file"));
+    expect(writes[0]!.tools!.map((t) => t.name)).toEqual(tools.map((t) => t.name));
     expect(writes.some(write => write.system)).toBe(true);
     expect((await f.call("board_read", {}, "member")).status).toBe("completed");
     await f.dispose();
