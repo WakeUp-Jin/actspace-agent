@@ -424,7 +424,11 @@ describe("shell-tools ports", () => {
       const result = await invoke(ports.bash, { command: "printf '%s|%s' \"$ACTSPACE_SCRATCH\" \"$TMPDIR\"", intent: "scratch env", blockMs: 5_000 }, "session-a");
       const expected = join(ports.scratchRoot, "scripts", "session-a");
       expect(result.status).toBe("completed");
-      expect(modelText(result)).toContain(expected + "|" + expected);
+      // Git Bash on Windows rewrites TMPDIR to its POSIX form (/c/Users/...); ACTSPACE_SCRATCH stays native.
+      const tmpdir = process.platform === "win32"
+        ? expected.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replaceAll("\\", "/")
+        : expected;
+      expect(modelText(result)).toContain(expected + "|" + tmpdir);
       expect(existsSync(expected)).toBe(true);
     } finally { await ports.dispose(); }
     expect(existsSync(join(ports.scratchRoot, "scripts", "session-a"))).toBe(true);
