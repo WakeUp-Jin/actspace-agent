@@ -55,12 +55,23 @@ export function staticImports(code) {
   return urls;
 }
 
+/** 读一个文件的字节；文件不存在时返回 undefined，别的错误照常抛。直接读，不先查有没有：查完到读之间文件可能变。 */
+function readIfExists(filePath) {
+  try {
+    return fs.readFileSync(filePath);
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 /** 量一份构建产物 → { bytes, files: [{ file, bytes }] }，file 相对 index.html 所在目录。量不了就抛错。 */
 export function measure(root, html) {
   const htmlPath = path.join(root, html);
-  if (!fs.existsSync(htmlPath)) throw new Error(`找不到 ${html}，先运行 pnpm build`);
+  const page = readIfExists(htmlPath);
+  if (!page) throw new Error(`找不到 ${html}，先运行 pnpm build`);
   const directory = path.dirname(htmlPath);
-  const urls = firstLoadScripts(fs.readFileSync(htmlPath, "utf8"));
+  const urls = firstLoadScripts(page.toString("utf8"));
   if (urls.length === 0) throw new Error(`${html} 里没有找到入口脚本`);
   const names = urls.map((url) => {
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) throw new Error(`${html} 引用了不在构建产物里的脚本 ${url}`);
@@ -70,10 +81,10 @@ export function measure(root, html) {
   const files = [];
   // names 边走边长：每个文件静态引用的分块接在后面，直到没有新的。
   for (const file of names) {
-    const filePath = path.join(directory, file);
-    if (!fs.existsSync(filePath)) throw new Error(`${html} 引用的 ${file} 不存在，重新运行 pnpm build`);
-    files.push({ file, bytes: fs.statSync(filePath).size });
-    for (const url of staticImports(fs.readFileSync(filePath, "utf8"))) {
+    const content = readIfExists(path.join(directory, file));
+    if (!content) throw new Error(`${html} 引用的 ${file} 不存在，重新运行 pnpm build`);
+    files.push({ file, bytes: content.length });
+    for (const url of staticImports(content.toString("utf8"))) {
       if (!url.startsWith(".")) continue;
       const imported = path.posix.join(path.posix.dirname(file), url);
       if (!names.includes(imported)) names.push(imported);
@@ -140,7 +151,7 @@ export function run({ root = repoRoot, update = false, targets = TARGETS } = {})
     return { ok: true, lines: [...targets.flatMap((target) => describe(target, measured[target.id], next[target.id])), `已写入上限 ${BUDGET_FILE}`] };
   }
 
-  const budget = fs.existsSync(budgetPath) ? JSON.parse(fs.readFileSync(budgetPath, "utf8")) : {};
+  const budget = JSON.parse(readIfExists(budgetPath)?.toString("utf8") ?? "{}");
   const { problems, notices } = compareWithBudget(measured, budget, targets);
   const lines = [
     ...targets.flatMap((target) => describe(target, measured[target.id], budget[target.id])),
