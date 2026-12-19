@@ -1,56 +1,54 @@
 <p align="center">
-  <img src="docs/assets/readme/actspace-agent-wordmark.png" alt="Actspace" width="640">
+  <img src="docs/assets/readme/actspace-agent-wordmark.png" alt="ActSpace" width="640">
 </p>
 
 <p align="center">
-  模型的运行空间——从 Coding Agent 开始
+  <b>会自我进化的 Agent 运行空间</b><br>
+  唯变所适。每一个问题，都有它的空间。
 </p>
 
 <p align="center">
+  <a href="https://www.actspace.top/">官网</a> ·
   <a href="#开始使用">开始使用</a> ·
-  <a href="#当前架构">当前架构</a> ·
+  <a href="#变化会很快">变化会很快</a> ·
+  <a href="#还没有答案的问题">还没有答案的问题</a> ·
   <a href="docs/design-docs/index.md">设计文档</a> ·
   <a href="#许可证">Apache-2.0</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/readme/home.png" alt="Actspace 主界面" width="920">
+  <img src="docs/assets/readme/home.png" alt="ActSpace 主界面" width="920">
 </p>
 
-## 什么是 Actspace
+## 什么是 ActSpace
 
-**Act + Space = 运行空间。**
+**Act + Space = 运行空间**，也就是开发者说的 Harness：模型之外、承载模型运行的那一层。
 
-Actspace 是一个本地优先的 Agent 桌面应用，也是一套可观察、可扩展的 Agent Harness。当前 v2 从 Coding Agent 场景出发，通过 Session Journal、Prompt / Context assembly、Tool Runtime、LLM adapter 和 Agent Loop 让模型在明确的 Host 能力边界内执行任务。
+ActSpace 是一个本地优先的 Agent 工作台，从 Coding Agent 做起。工具、上下文和行为方式都是插件，每一部分都可以换，所以同一个 Agent 用在不同的问题上，可以长成不同的样子。
 
-## 当前设计原则
+现在在做三件事：
 
-- **简约干净**：优先采用小而明确的抽象，不建立第二套 Agent engine。
-- **上下文可观察**：每次真实模型请求的 request snapshot、usage、工具调用和 Agent Run 层级都由 Session Journal 派生。
-- **成本可控**：统一记录输入、输出、缓存和费用数据，并支持 DeepSeek、Kimi、OpenRouter 等模型来源。
-- **本地优先**：全部产品数据在主目录 `~/.actspace/`（`ACTSPACE_HOME` 可改），持久会话写入 `sessions/<sessionId>/journal.jsonl`；桌面端目录只放桌面外壳自己的状态。新布局不读旧位置、没有迁移代码，规则见 [目录布局设计](docs/design-docs/core-directory-layout.md)。
-- **真实插件包**：Session、LLM、Prompt、Context、Tools 和 Agent Loop 是独立 workspace package，并由 Cordis 管理插件生命周期。
+| 方向 | 做什么 | 状态 |
+|---|---|---|
+| 上下文管理引擎 | 每次发给模型的内容由插件组装，随对话渐进披露和压缩。上下文面板、执行轨迹、用量和费用都能直接看。 | 已上线 |
+| Harness 自进化 | Agent 在插件仓库里开分支，增删改自己的工具和提示词。修改先检查和评估，你批准后才上线，改坏了会回退。 | 进行中 |
+| Actor 与 Space | Agent 在场景里长成专门的 Actor。遇到大问题，Space 把它们聚到一起，你只和协调 Agent 说。成员可以在本机、在服务器上，也可以是 Claude Code 和 Codex。 | 进行中 |
 
-## 当前能力
+桌面端（macOS、Windows、Linux）和浏览器 / PWA 客户端连的是同一套独立服务，这个服务也能装到 Linux 服务器上；另有一次性运行的命令行。数据留在本机的 `~/.actspace/`，模型请求发往你自己配置的服务商。具体功能见[官网文档](https://www.actspace.top/docs/)、[更新日志](docs/releases/feature-release-notes.md)和[开发计划](docs/roadmap.md)。
 
-- Desktop 与 CLI 分别使用 `desktop` / `headless` Profile Bundle，共享任务服务与可替换 Harness；本机 Desktop 内嵌运行，远端由独立 Agent Host 持有任务生命周期。
-- Desktop 通过 WSS 或 SSH 隧道连接自管 Host，统一展示本地/远端会话，支持远端审批、取消、附件上传与结果访问。
-- 持久 Session Journal、恢复、Fork、Compaction、Inbox、Todo 与一次性 Agent / Explore Subagent。
-- DeepSeek、Kimi、OpenRouter 模型配置，以及 provider 级代理和 usage 统计。
-- 文件读写、Grep / Glob、命令执行（Windows 使用 PowerShell，macOS 和 Linux 使用 Bash）、Web、图片分析和图片生成等工具能力。
-- 工具参数校验、策略、审批、执行、结果与 Session-owned artifact。
-- 固定 Desktop renderer，通过 Runtime Projection 展示消息、工具、Context、Usage、Trajectory 和诊断数据。
-- Browser Bridge 保留为顶层 Host capability；真实 Chrome 链路仍属于独立发布验收门禁。操控浏览器与英语学习默认不加载，在 扩展 › 插件 中开启后重启生效。
+## 变化会很快
 
-Team、Room、Kairos、Lab 和 fs-watch 不属于当前 v2 已交付能力。未来能力以 [`docs/roadmap.md`](docs/roadmap.md) 和对应 execution plan 为准。
+ActSpace 目前是我一个人在开发，也一直在探索中：我想摸索出能代表未来的 Harness 形态。所以它迭代很快，可能出现破坏性的变化。
+
+读 Codex 诞生的那篇文章时，我记住了一件事：一种做法即使已经成了大家公认的样子，只要它不是未来 Harness 最好的形态，就值得打碎重来。ActSpace 也会这样做。
+
+为了不影响正在用的人，每次大变化之前，我会先在变化前的提交上打好 [tag](https://github.com/WakeUp-Jin/actspace-agent/tags)。如果你不喜欢新的形态，可以从那个 tag fork 出去，按自己的想法接着迭代，亲手打造属于你的 Harness 核心。
 
 ## 开始使用
 
-拿到 Windows x64 便携 ZIP 后，先核对分发者提供的 SHA-256。完整解压到可写的新目录，运行 `ActSpace.exe`，在「设置」的「模型」中添加连接。更新前退出应用并备份主目录和桌面配置，默认分别为 `%USERPROFILE%\.actspace` 和 `%APPDATA%\ActSpace`，项目文件需要另行备份。新版本也解压到新目录，确认会话和设置正常后再处理旧目录。普通对话无需安装 Node.js 或 Git，工作树与提交等功能需要本机 Git。自进化插件试合需要 Git for Windows 2.38 或更高版本。
+**下载。** 在 [Releases](https://github.com/WakeUp-Jin/actspace-agent/releases) 选对应系统的包：Windows x64 便携 ZIP、macOS DMG（Apple 芯片和 Intel）、Linux x64 tar.gz。Windows 包未签名，macOS 包是临时签名、未公证，首次打开时系统可能提示；下载后用 `SHA256SUMS` 核对。各系统的启动方法写在每个 Release 的说明里。打开后在「设置 › 模型」添加一个连接，就可以开始对话。
 
-如果看到「数据目录正在使用中」，请等原来的 ActSpace 完全退出后点「重试」。点「退出」只会关掉这次启动的窗口。
-
-从源码开发时请使用 Node.js 22 和仓库锁定的 pnpm。Windows 下的仓库检查与打包脚本使用 Git for Windows 提供的 Bash，可直接在 PowerShell 中执行以下命令。打包准备工作见[构建与发布](docs/CICD.md)。
+**从源码运行。** 需要 Node.js 22 和仓库锁定的 pnpm：
 
 ```sh
 git clone https://github.com/WakeUp-Jin/actspace-agent.git
@@ -59,21 +57,41 @@ pnpm install
 pnpm dev:log
 ```
 
+<details>
+<summary>Windows 便携版：解压、更新和备份</summary>
+
+核对 SHA-256 后，把 ZIP 完整解压到可写的新目录，运行 `ActSpace.exe`。更新前退出应用并备份主目录和桌面配置，默认分别为 `%USERPROFILE%\.actspace` 和 `%APPDATA%\ActSpace`，项目文件需要另行备份。新版本也解压到新目录，确认会话和设置正常后再处理旧目录。普通对话无需安装 Node.js 或 Git，工作树与提交等功能需要本机 Git。自进化插件试合需要 Git for Windows 2.38 或更高版本。
+
+如果看到「数据目录正在使用中」，请等原来的 ActSpace 完全退出后点「重试」。点「退出」只会关掉这次启动的窗口。
+
+</details>
+
+<details>
+<summary>源码开发：停止、凭据和自进化评估</summary>
+
+Windows 下的仓库检查与打包脚本使用 Git for Windows 提供的 Bash，本页的命令可直接在 PowerShell 中执行。打包准备工作见[构建与发布](docs/CICD.md)。
+
 开发版要在「设置 → 自进化」里安装 Harbor，先跑一次 `pnpm evaluation:fetch-uv`，把钉版本的 uv 放到 `dist/evaluation/uv/`；发布包自带 uv，不用这一步。
 
 结束开发时可直接关闭开发窗口，或在启动终端按 Ctrl+C。Windows 上还可以在同一份源码目录的另一个终端执行 `pnpm dev:stop`，通知运行中的 `pnpm dev` 和 `pnpm dev:log` 退出。请等原终端返回后再启动。已独立运行的便携版和其他项目不受影响。
 
-Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，保存在主目录的 `secrets.json`，请勿分享。`pnpm dev` 默认用单独的 `~/.actspace-dev/`，第一次从正式主目录复制设置和密钥。Desktop 不读取仓库 `.env` 中的 provider key。
+Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，保存在主目录的 `secrets.json`，请勿分享。主目录默认是 `~/.actspace/`，可用 `ACTSPACE_HOME` 修改；`pnpm dev` 默认用单独的 `~/.actspace-dev/`，第一次从正式主目录复制设置和密钥。Desktop 不读取仓库 `.env` 中的 provider key。目录规则见[目录布局设计](docs/design-docs/core-directory-layout.md)。
+
+</details>
+
+<details>
+<summary>命令行、检查与打包</summary>
 
 CLI 通过当前 shell 的显式环境变量读取 provider 配置。先在本机安全地设置 `DEEPSEEK_API_KEY`，再运行：
 
 ```sh
+pnpm --filter @actspace/agent-cli... build
 env LLM_PROVIDER=deepseek node apps/cli/dist/cli.js run --input "hello"
 ```
 
-运行 CLI 前先执行 `pnpm --filter @actspace/agent-cli... build`。无真实 provider 时可使用 CLI `--mock` 验证 Runtime、Session 和输出契约。完整参数以 `node apps/cli/dist/cli.js --help` 为准。
+无真实 provider 时可使用 CLI `--mock` 验证 Runtime、Session 和输出契约。完整参数以 `node apps/cli/dist/cli.js --help` 为准。
 
-常用验证：
+常用验证，以及打包当前平台的桌面应用：
 
 ```sh
 pnpm check:docs
@@ -81,13 +99,10 @@ pnpm check:repo
 pnpm typecheck
 pnpm test
 pnpm build
-```
-
-打包当前平台的桌面应用：
-
-```sh
 pnpm package:desktop
 ```
+
+</details>
 
 ## 截图
 
@@ -102,48 +117,47 @@ pnpm package:desktop
   </tr>
 </table>
 
-## 当前架构
+## 还没有答案的问题
+
+ActSpace 有一部分是我对 Agent 应用的一份调查实践报告：遇到了什么问题，我怎么想，怎么解决的，还剩下什么解决不了。已经想清楚的部分写在 [`docs/learnings/`](docs/learnings/README.md)（两百多篇）和[博客](https://www.actspace.top/blog/)里。下面是做到现在仍然没有好答案的问题，留给同样在做大模型应用的人当作研究方向。
+
+- **怎么证明一次修改让 Harness 变好了。** 现在用 Harbor 在容器里跑题，对比新旧两个版本。难在题从哪来：怎样为每个 Agent 建一套能代表它场景的题，还没有答案。而且贵，实测一次带公开题的评估跑了 26 个试次，约 8800 万 token。（[评估框架](docs/design-docs/自进化的方案设计/评估-V2-框架.md)）
+- **怎么从真实使用里发现问题。** Harness 工程师定时读一个 Agent 的历史会话、指标和改进历史，自己判断什么算问题。机制都在，但还没有一次改进是从真实会话一路走到上线的。（[发现问题](docs/design-docs/自进化的方案设计/V4-03-自我改进-发现问题.md)）
+- **自我改进怎样变成递归。** 最终目标是递归自我改进，但「递归」具体指什么、靠什么形成，我现在说不清。目前唯一的想法是给工程师一个经验库：以前改过什么，为什么改，改完有没有用。（[自我改进总纲](docs/design-docs/自进化的方案设计/V4-01-自我改进-总纲.md)）
+- **内核可以小到什么程度。** 装到服务器上的是一份很小的默认插件组合（种子），之后靠自进化自己长。哪些该预先给好，哪些该留给模型自己长出来，没有定论。[FreeHand](https://github.com/microsoft/FreeHand) 给了一个极端的答案：一个 `bash` 工具，加大约 200 词的运行说明。（[种子 Agent 与「手」](docs/design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md)）
+- **多个 Agent 一起干活时，靠什么约束协调。** 协调 Agent「多派活、少自己干」只写在提示词里，模型经常自己动手；两个 Agent 可能互相发消息停不下来；看板上的状态靠 Agent 自己改，会和实际不一致。（[后续需要留意的事情](docs/design-docs/多智能体协作/agent-space-后续需要留意的事情.md) L7、L12、L24）
+- **长时间工作的 Agent 怎么记住事情。** 工作记录太长就压缩，压缩会丢细节。Space 和协调 Agent 没有记忆，只有一条会被压缩的工作记录；记忆模块还在计划里。（[后续需要留意的事情](docs/design-docs/多智能体协作/agent-space-后续需要留意的事情.md) L19、L20，[上下文压缩](docs/design-docs/上下文管理引擎设计/agent-context-compaction.md)）
+- **外部内容里藏着指令怎么办。** 飞书、邮件、GitHub 来的消息会进入 Agent 的上下文。现在有三道防线：过滤、标明来自外部、审批不放松。这是防线，不是保证。（[后续需要留意的事情](docs/design-docs/多智能体协作/agent-space-后续需要留意的事情.md) L13，[订阅](docs/design-docs/多智能体协作/agent-space-V1-06-订阅.md)）
+
+如果你也在研究其中某个问题，欢迎到 [Issues](https://github.com/WakeUp-Jin/actspace-agent/issues) 或 [Discussions](https://github.com/WakeUp-Jin/actspace-agent/discussions) 交流。
+
+## 架构
 
 ```text
-Desktop 本机 / CLI -> App Service -> Agent Service -> Run（固定 Harness）
-Desktop 远端 -> Client -> WSS / SSH -> Agent Host -> App Service
-Agent Service -> Session -> Storage port -> JSONL
-Host capability -> browser-bridge
+desktop / web -> Host protocol -> agent-host -> agent-service
+CLI run -> headless -> agent-service
+agent-service -> domain packages -> shared
+runtime --(Host capability)--> browser-bridge
 ```
 
-仓库采用 `pnpm workspace` 多包结构：
-
-- `apps/desktop`：Electron main、preload 和固定 renderer。
-- `apps/cli`：managed ESM CLI Host。
-- `apps/site`：Astro 官网和公开内容。
-- `packages/core/runtime`：唯一 `bootProfileRuntime` 装配、Projection 与有序 shutdown；领域行为留在各自插件。
-- `packages/host/agent-host` / `client` / `agent-service`：进程与认证接入、客户端连接、内容队列与统一任务调度。
-- `packages/harness-evolution/harness-control`：组合准备、授权、启用与恢复；Run 固定当前组合，后续 Run 可采用新组合。
-- `packages/session/session-storage` / `session-persistence-jsonl` / `session-persistence`：存储中性契约、文件实现与 Session 业务语义，保留未来数据库接入边界。
-- `packages/<能力>/<包>`（`core`、`session`、`llm`、`context`、`fs`、`shell`、`web`、`image`、`todo`、`background-tasks`、`subagent`、`sandbox`、`approval`、`skill` 等能力目录，目录名即包名去掉 `@actspace/`）：领域 package 与真实 Plugin Entry；`packages/context/context-engine` 是上下文管理引擎，其余 `context-*` 是按类型拆分的 Context 插件包。完整的能力目录、包表和依赖方向见 [packages/README.md](packages/README.md)。
-- `packages/util/shared`：跨进程和 Host-facing 公共契约。
-- `browser-bridge`：独立 Go / Chrome Extension Host capability，不属于 pnpm workspace plugin 目录。
-
-当前事实入口：
+仓库是 `pnpm workspace` 单仓：`apps/` 放桌面端、命令行、Web / PWA 和官网，`packages/<能力>/<包>` 是由 Cordis 管理生命周期的插件包，`browser-bridge/` 是独立的 Go 与 Chrome 扩展。
 
 - [架构总览](docs/ARCHITECTURE.md)
+- [packages 地图](packages/README.md)
+- [设计文档索引](docs/design-docs/index.md)
 - [Agent Host 配置与连接](docs/design-docs/agent-plugin-runtime/agent-host-guide.md)
-- [Agent v2 设计入口](docs/design-docs/agent-plugin-runtime/README.md)
-- [包结构与真实插件包规范](docs/design-docs/agent-plugin-runtime/agent-spec-package-layout-and-plugin-packaging.md)
-- [Session 格式](docs/design-docs/agent-plugin-runtime/agent-spec-session-format-v1.md)
-- [Tool Runtime ABI](docs/design-docs/agent-plugin-runtime/agent-spec-tool-runtime-abi.md)
-- [存储与可观测性边界](docs/design-docs/core-storage-and-observability.md)
 - [文档导航](docs/README.md)
+- [贡献指南](CONTRIBUTING.md)
 
 ## 一些闲谈
 
 <p align="center">
-  <img src="docs/assets/readme/space-people.png" alt="Actspace" width="100%">
+  <img src="docs/assets/readme/space-people.png" alt="ActSpace" width="100%">
 </p>
 
 我很喜欢市面上的很多 Agent 产品，也希望拥有一个能按自己的想法持续构建的运行空间：让模型获得清晰的上下文、可靠的工具和可验证的执行边界。
 
-无论应用如何变化，Actspace 都会尽量保持**简约干净、上下文可控、成本可控**。
+无论应用如何变化，ActSpace 都会尽量保持**简约干净、上下文可控、成本可控**。
 
 <hr/>
 
@@ -158,4 +172,4 @@ Host capability -> browser-bridge
 
 ## 许可证
 
-Actspace 采用 [Apache License 2.0](LICENSE) 授权。允许商用、修改和分发，但分发时需要保留许可证、版权声明和 [NOTICE](NOTICE) 中的归属声明。
+ActSpace 采用 [Apache License 2.0](LICENSE) 授权。允许商用、修改和分发，但分发时需要保留许可证、版权声明和 [NOTICE](NOTICE) 中的归属声明。
