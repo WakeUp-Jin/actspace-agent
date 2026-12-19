@@ -35,7 +35,7 @@
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/subscription": "workspace:*",
-    "croner": "^11.0.1"
+    "croner": "^11.1.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
