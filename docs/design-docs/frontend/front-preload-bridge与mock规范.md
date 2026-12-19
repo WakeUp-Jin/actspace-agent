@@ -118,6 +118,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 ## 8. 测试约定
 
 - `test/setup.ts` 在每个 renderer 用例前装一个默认 mock bridge，用例后 `resetBridge()`。
+- 每个测试文件跑完时，`test/setup.ts` 取消经 `setTimeout` 排下、还没触发的计时器（`test/helpers/pending-timeouts.ts`）。jsdom 环境拆掉之后才触发的计时器会抛 `window is not defined`，别的文件还在跑的话整次运行算失败。用例不用为了等组件漏清的计时器而多等；`setInterval` 和动画帧不在这里管，组件卸载时自己取消。
 - 用例里用 `setupBridge(overrides, scenario?)` 替换 bridge：
   - `overrides` 的键是契约路径，如 `{ "sessions.list": async () => [...], "events.hostsChanged": () => () => {} }`；
   - 参数类型按契约推断；

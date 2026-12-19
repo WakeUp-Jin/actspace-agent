@@ -4,6 +4,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { resetBridge, setupBridge } from "./helpers/bridge";
 import { resetDocumentParsingAvailableForTests } from "../components/composer/attachment-entry";
+import { cancelPendingTimeoutsWhenDone } from "./helpers/pending-timeouts";
 
 vi.mock("@testing-library/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@testing-library/react")>();
@@ -74,3 +75,6 @@ const proto = window.HTMLElement.prototype;
 if (!proto.hasPointerCapture) proto.hasPointerCapture = () => false;
 if (!proto.setPointerCapture) proto.setPointerCapture = () => {};
 if (!proto.releasePointerCapture) proto.releasePointerCapture = () => {};
+
+// 测试文件跑完时取消还没触发的计时器，原因见 helpers/pending-timeouts.ts。
+cancelPendingTimeoutsWhenDone();
