@@ -38,7 +38,7 @@ pnpm --filter @actspace/promo-video test                            # 两部片�
 
 | 段落 | 时间 | 内容 |
 | --- | --- | --- |
-| 是什么 | 0:00 – 0:28 | 不存在一个能解决所有问题的 Agent → 每个问题都有它的空间 → ActSpace 是什么 → 说出任务，看它做完 → 看得见，管得住（上下文、审批、用量） |
+| 是什么 | 0:00 – 0:28 | 不存在一个能解决所有问题的 Agent → 每个问题都有它的空间 → ActSpace，会改进自己的本地 Agent 工作台 → 说出任务，看它做完 → 看得见，管得住（上下文、审批、用量） |
 | 自进化 | 0:28 – 0:51 | 缺什么，它自己写：会话里缺一个工具，Agent 写成插件，你批准一次，下一步就用上 → 你休息时，它在复盘：Harness 工程师每天读历史会话，提出修改，评估通过后交给你审核 |
 | Space | 0:51 – 1:04 | 你只说目标，协调 Agent 拆任务、派成员；成员各自的状态；飞书等外面来的消息；要紧的操作等你决定 |
 | 常驻服务器 | 1:04 – 1:15 | 一条命令部署到 Linux 服务器，粘贴连接码连上；合上电脑，任务照常跑完，手机上收到结果 |
@@ -130,6 +130,7 @@ pnpm --filter @actspace/promo-video render --music ~/Downloads/another.mp3 --mus
 
 - `assets/` 里的品牌标志是从官网（`apps/site/src/assets/`）复制来的，`assets/avatars/` 里的 Space 和 Agent 头像是从桌面端（`apps/desktop/src/renderer/assets/` 下的 `space/`、`subagents/`）复制来的。那边换图后这里不会自动跟着变，要用新图就再复制一次。颜色、字体和色块舞台照着 `apps/site/DESIGN.md` 写。
 - 宣传片里重画的界面是示意，里面的任务、数字和人名都是演示数据，不随产品自动更新。产品改了对应的文案或流程，要手动对一遍 `src/scenes/` 里相应的文件。
+- 品牌亮相和收尾卡上的一句话「会改进自己的本地 Agent 工作台」和官网首页是同一句（2026-12-19 定的）。官网换了，`src/scenes/intro.js` 和 `src/scenes/outro.js` 要跟着换。
 - 有两处写的是当前阶段的事实，变了要跟着改：`src/scenes/howto.js` 里的版本号（0.2.0 RC）和三个系统的安装包格式，以 GitHub Releases 为准；`src/scenes/server.js` 里的部署命令 `pnpm deploy:dev:agent`，是发布到 npm 之前从源码部署的办法，一行安装命令上线后要换掉。
 - 《诞生记》里的数字截到某一次提交为止，不会自己更新；要更新到新的日期，按 ORIGIN_STORY.md 最后一节做。
 
