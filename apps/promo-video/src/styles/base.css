@@ -141,11 +141,6 @@ i, em { font-style: normal; }
 .chrome-chapter { display: flex; align-items: center; gap: 14px; font: 500 19px/1 var(--mono); letter-spacing: 0.14em; color: var(--muted); }
 .chrome-chapter b { font-weight: 600; color: var(--accent); letter-spacing: 0.06em; }
 
-/* 截图镜头：一张大图放进固定取景框，位置和缩放由 camera.js 按时刻算。 */
-.cam { position: absolute; overflow: hidden; border-radius: 18px; background: #fff; box-shadow: 0 34px 70px -28px rgba(29, 28, 26, 0.42), 0 0 0 1px rgba(29, 28, 26, 0.08); }
-.cam-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.cam-layer img { width: 100%; height: 100%; }
-
 /* 状态标签 */
 .status { font: 500 16px/1 var(--mono); padding: 7px 12px; border-radius: 999px; white-space: nowrap; }
 .status-live { background: var(--live-soft); color: var(--live); }
