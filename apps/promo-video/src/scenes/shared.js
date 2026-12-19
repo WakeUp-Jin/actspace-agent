@@ -27,11 +27,19 @@ export function chrome(number, chapter) {
     </header>`;
 }
 
+/** 短版里「几个功能中的第几个」：带序号的实心胶囊。开场卡、每一镜标题上面、收尾卡上是同一个。 */
+export const topicPill = ({ number, name }, style) => `<span class="topic pop" style="${style}"><b>${number}</b>${name}</span>`;
+
+const twoDigits = (number) => String(number).padStart(2, "0");
+
 /**
  * 左文右图的版式：左边一个标题、一句话和几条要点，右边是色块舞台里按视频尺寸重画的界面。
  * 右边每发生一件事，左边对应的那条要点亮起（on 是它亮起的时刻）——字和画面说的是同一件事，不用观众自己去找。
+ *
+ * 短版（src/short/）一镜只有 8 秒，传的是 topic（{ number, total, name }，几个功能中的第几个），不传 chapter、eyebrow 和 lead：
+ * 标题上面是功能名的胶囊，右上角写「第几个 / 共几个」，不放那句引言。
  */
-export function feature({ id, duration, enter = 0.6, chapter, eyebrow, title, lead, points = [], tone, visual }) {
+export function feature({ id, duration, enter = 0.6, chapter, eyebrow, title, lead, points = [], tone, visual, topic }) {
   const end = duration + 0.6;
   const rows = points
     .map(({ text, on }, index) => {
@@ -39,17 +47,19 @@ export function feature({ id, duration, enter = 0.6, chapter, eyebrow, title, le
       return `<li class="point rise" style="${at(0.7 + index * 0.1)}${span(on, off)}"><b>${text}</b></li>`;
     })
     .join("");
+  const corner = topic ? [twoDigits(topic.number), `/ ${twoDigits(topic.total)}`] : chapter;
+  const label = topic ? `<p class="feature-topic">${topicPill(topic, at(0.15))}</p>` : `<p class="eyebrow rise" style="${at(0.15)}"><i></i>${eyebrow}</p>`;
   return {
     id,
     duration,
     enter,
     html: `
       <div class="grain"></div>
-      ${chrome(...chapter)}
-      <div class="feature-copy">
-        <p class="eyebrow rise" style="${at(0.15)}"><i></i>${eyebrow}</p>
+      ${chrome(...corner)}
+      <div class="feature-copy${topic ? " is-short" : ""}">
+        ${label}
         <h2 class="display-m">${lines(title, 0.25)}</h2>
-        <p class="lead rise" style="${at(0.55)}">${lead}</p>
+        ${lead ? `<p class="lead rise" style="${at(0.55)}">${lead}</p>` : ""}
         ${rows ? `<ol class="points">${rows}</ol>` : ""}
       </div>
       <div class="stage stage-${tone} feature-stage"><div class="stage-body">${visual}</div></div>`,

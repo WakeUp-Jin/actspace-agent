@@ -1,4 +1,5 @@
 import { cue } from "../cues.js";
+import { beats } from "../soundtrack.js";
 import { at, feature, icons, pointer } from "./shared.js";
 
 // 「自进化」分两镜讲：
@@ -13,73 +14,86 @@ const KIT = [
   { name: "行为", note: "它怎么做事", plugs: ["审批策略", "压缩", "子 Agent"] },
 ];
 const REQUEST = "给我一个算日期差的工具。";
-const REQUEST_AT = 3.4;
-const TYPE_AT = REQUEST_AT + 0.3;
-const TYPE_SPEED = 17;
-const SEND = TYPE_AT + REQUEST.length / TYPE_SPEED + 0.25;
-const WRITE = SEND + 0.4;
-const SUBMIT = 6.6;
-const APPROVE = SUBMIT + 1.6;
-const GROWN = APPROVE + 1;
-const USED = GROWN + 0.7;
 
-const kitRows = KIT.map(({ name, note, plugs }, row) => {
-  const start = 0.9 + row * 0.3;
-  const slots = plugs.map((plug, index) => `<span class="plug pop" style="${at(start + 0.25 + index * 0.1)}"><i></i>${plug}</span>`).join("");
-  const grown = row === 0 ? `<span class="plug plug-new pop" style="${at(GROWN)}"><i></i>date_diff</span>` : "";
-  return `
-    <div class="kit-row rise" style="${at(start)}">
-      <p class="kit-name"><b>${name}</b><span>${note}</span></p>
-      <p class="kit-plugs">${slots}${grown}</p>
-    </div>`;
-}).join("");
+/**
+ * 这一镜里每件事发生的时刻（秒，以本镜开始为零点）：
+ *   kit 插件卡出现，stagger 卡里各行各格错开得多快（1 是正片的节奏）；request 输入框出现，typeSpeed 每秒打几个字；
+ *   submit 审批卡出现，approve 点下批准，grown 新工具长出来，used 调用新工具。
+ * 正片这一镜 12 秒：先留两秒多看清「工具、提示词、规则都是插件」，再提要求。
+ * 短版只有 8 秒：一上来就提要求，后面四件事各落在配乐的一拍上。
+ */
+const FULL = { kit: 0.45, stagger: 1, request: 3.4, typeSpeed: 17, submit: 6.6, approve: 8.2, grown: 9.2, used: 9.9 };
+const SHORT = { kit: 0.3, stagger: 0.5, request: 0.9, typeSpeed: 24, submit: beats(5), approve: beats(7), grown: beats(8), used: beats(9) };
 
-export const evolve = feature({
-  id: "evolve",
-  duration: cue("evolve").duration,
-  enter: 0.7,
-  chapter: ["02", "自进化"],
-  eyebrow: "在会话里",
-  title: ["缺什么，", "它自己写"],
-  lead: "这就是自进化：Agent 给自己<br>新增、修改插件，越用越合手。",
-  points: [
-    { text: "工具、提示词、规则，都是插件", on: 0.8 },
-    { text: "缺的能力，它自己写成插件", on: REQUEST_AT },
-    { text: "写完交给你，批准一次", on: SUBMIT },
-    { text: "下一步就能用，失败自动回退", on: GROWN },
-  ],
-  tone: "lemon",
-  visual: `
-    <div class="kit card pop" style="${at(0.45)}">${kitRows}</div>
-    <div class="composer composer-s card pop" style="${at(REQUEST_AT)}">
-      <i class="composer-plus">${icons.plus}</i>
-      <span class="composer-text" data-type="${REQUEST}" data-at="${TYPE_AT}" data-cps="${TYPE_SPEED}"></span>
-      <i class="composer-send press" style="${at(SEND)}">${icons.arrowUp}</i>
-    </div>
-    <p class="step rise" style="${at(WRITE)}">
-      <i class="step-icon">${icons.pencil}</i><b>写插件</b>
-      <span class="step-target mono">date-diff/index.ts</span>
-      <span class="diff mono"><em class="plus">+17</em><em class="minus">−0</em></span>
-      <i class="step-check pop" style="${at(WRITE + 0.5)}">${icons.check}</i>
-    </p>
-    <div class="ask card pop" style="${at(SUBMIT)}">
-      <i class="ask-icon is-accent">${icons.plug}</i>
-      <p class="ask-text"><b>修改插件 date-diff</b><span>新增工具 <em class="mono">date_diff</em></span></p>
-      <div class="swap swap-end">
-        <span class="ask-actions flip" style="${at(0, APPROVE + 0.12)}">
-          <span class="btn">拒绝</span>
-          <span class="aim"><span class="btn btn-solid press" style="${at(APPROVE)}">批准</span>${pointer({ from: [150, 170], to: [22, 20], start: SUBMIT + 0.5, click: APPROVE })}</span>
-        </span>
-        <span class="badge badge-live flip" style="${at(APPROVE + 0.3)}">${icons.check}已批准 · 下一步生效</span>
+/** topic 只有短版传（三个功能中的第几个，见 shared.js 的 feature()）；传了就按短版的节奏演，左边不讲「都是插件」那一条。 */
+export function evolveScene({ duration, topic }) {
+  const t = topic ? SHORT : FULL;
+  const type = t.request + 0.3;
+  const send = type + REQUEST.length / t.typeSpeed + 0.25;
+  const write = send + 0.4;
+
+  const kitRows = KIT.map(({ name, note, plugs }, row) => {
+    const start = t.kit + (0.45 + row * 0.3) * t.stagger;
+    const slots = plugs
+      .map((plug, index) => `<span class="plug pop" style="${at(start + (0.25 + index * 0.1) * t.stagger)}"><i></i>${plug}</span>`)
+      .join("");
+    const grown = row === 0 ? `<span class="plug plug-new pop" style="${at(t.grown)}"><i></i>date_diff</span>` : "";
+    return `
+      <div class="kit-row rise" style="${at(start)}">
+        <p class="kit-name"><b>${name}</b><span>${note}</span></p>
+        <p class="kit-plugs">${slots}${grown}</p>
+      </div>`;
+  }).join("");
+
+  return feature({
+    id: "evolve",
+    duration,
+    enter: 0.7,
+    ...(topic
+      ? { topic }
+      : { chapter: ["02", "自进化"], eyebrow: "在会话里", lead: "这就是自进化：Agent 给自己<br>新增、修改插件，越用越合手。" }),
+    title: ["缺什么，", "它自己写"],
+    points: [
+      ...(topic ? [] : [{ text: "工具、提示词、规则，都是插件", on: 0.8 }]),
+      { text: "缺的能力，它自己写成插件", on: t.request },
+      { text: "写完交给你，批准一次", on: t.submit },
+      { text: "下一步就能用，失败自动回退", on: t.grown },
+    ],
+    tone: "lemon",
+    visual: `
+      <div class="kit card pop" style="${at(t.kit)}">${kitRows}</div>
+      <div class="composer composer-s card pop" style="${at(t.request)}">
+        <i class="composer-plus">${icons.plus}</i>
+        <span class="composer-text" data-type="${REQUEST}" data-at="${type}" data-cps="${t.typeSpeed}"></span>
+        <i class="composer-send press" style="${at(send)}">${icons.arrowUp}</i>
       </div>
-    </div>
-    <p class="step rise" style="${at(USED)}">
-      <i class="step-icon">${icons.spark}</i><b>调用新工具</b>
-      <span class="step-target mono">date_diff</span>
-      <span class="step-result">相差 13 天</span>
-      <i class="step-check pop" style="${at(USED + 0.45)}">${icons.check}</i>
-    </p>`,
-});
+      <p class="step rise" style="${at(write)}">
+        <i class="step-icon">${icons.pencil}</i><b>写插件</b>
+        <span class="step-target mono">date-diff/index.ts</span>
+        <span class="diff mono"><em class="plus">+17</em><em class="minus">−0</em></span>
+        <i class="step-check pop" style="${at(write + 0.5)}">${icons.check}</i>
+      </p>
+      <div class="ask card pop" style="${at(t.submit)}">
+        <i class="ask-icon is-accent">${icons.plug}</i>
+        <p class="ask-text"><b>修改插件 date-diff</b><span>新增工具 <em class="mono">date_diff</em></span></p>
+        <div class="swap swap-end">
+          <span class="ask-actions flip" style="${at(0, t.approve + 0.12)}">
+            <span class="btn">拒绝</span>
+            <span class="aim"><span class="btn btn-solid press" style="${at(t.approve)}">批准</span>${pointer({ from: [150, 170], to: [22, 20], start: t.submit + 0.5, click: t.approve })}</span>
+          </span>
+          <span class="badge badge-live flip" style="${at(t.approve + 0.3)}">${icons.check}已批准 · 下一步生效</span>
+        </div>
+      </div>
+      <p class="step rise" style="${at(t.used)}">
+        <i class="step-icon">${icons.spark}</i><b>调用新工具</b>
+        <span class="step-target mono">date_diff</span>
+        <span class="step-result">相差 13 天</span>
+        <i class="step-check pop" style="${at(t.used + 0.45)}">${icons.check}</i>
+      </p>`,
+  });
+}
+
+export const evolve = evolveScene({ duration: cue("evolve").duration });
 
 // ── 2. 你休息时，它在复盘 ───────────────────────────────
 const EVIDENCE = 1.2;
