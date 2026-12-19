@@ -35,6 +35,18 @@
 - **可以试的方向：** 按状态对象缓存已经校验过的视图，状态没变时重复读直接返回；`assertJson` 跳过已经校验并冻结的子树；工具状态按顺序追加时不重新排序；surface 和工具状态换成追加时不复制整个数组的结构（要动投影状态的版本和检查点）。
 - **还没有规模测试的整份读：** `SessionController` 的 `inspectEvents`、冷会话的读模型、`export`、打开中的会话第一次建读模型。这几处没有登记到 `scripts/scale-test-coverage.json`，各自的触发频率还没有逐个确认。
 
+### 启动（2026-12-19）
+
+加启动预算（[性能与内存约定](../coding-standards/perf-memory-conventions.md)第 10 条）时量的。Host 用全新的数据目录、假模型启动一次，到报告就绪为止加载 1,323 个模块文件：自己的代码 6.6 MB，第三方代码 18.6 MB（79 个包）。4 核的云端 Linux 机器上约 3.0～3.5 秒，就绪时常驻内存约 280～320 MB。第三方代码的 97% 在 S1～S3 三项的依赖里（79 个包里的 70 个；其中 `ws` 132 KB Host 自己的服务端也用）。下表的耗时和内存是在一个空的 Node 进程里单独 `import` 这个包量的，只看量级。预算把现在的数锁住了，下面几项做完后要跑 `--tighten` 收紧。
+
+| # | 进程 | 启动时加载了什么 | 量到的数 | 状态 | 方案 / 下一步 |
+|---|---|---|---|---|---|
+| S1 | Host | **TypeScript 编译器。** `packages/composition/cordis-adapter/src/plugin-artifact.ts` 校验插件制品时用它解析每个模块、核对 import，Host 每次启动都要校验内置插件的制品（68 个模块，约 2 MB） | 一个文件 8.7 MB，占第三方代码的 47%；约 330 毫秒，常驻内存约 +70 MB。解析制品的耗时没有单独量 | 待拍板 | 两个方向：制品目录按内容哈希命名，校验过的哈希记下来，没变就不再解析，编译器改成用到时再加载；或者换一个只做词法分析的小解析器。这段校验是安全边界，换解析器要用户定 |
+| S2 | Host | **飞书 SDK**（`@larksuiteoapi/node-sdk`，连带 `axios`、`protobufjs`、`lodash.*`、`qs`、`form-data` 等）。`packages/im/im-feishu/src/service.ts` 在文件顶部 import，没有配置飞书也会加载 | SDK 一个文件 6.0 MB，连同依赖 7.0 MB（48 个包）；约 220 毫秒，常驻内存约 +60 MB | 待拍板 | 改成第一次建立飞书连接时再 `await import()`。它同时登记在共享模块表（`shared-modules.generated.ts`）里，要确认自写插件那边的用法 |
+| S3 | Host | **邮件收发**（`imapflow`、`nodemailer`，以及 `imapflow` 带进来的 `libmime`、`iconv-lite`、`encoding-japanese`、`socks`、`pino` 等）。`packages/im/im-email/src/service.ts` 在文件顶部 import，没有配置邮箱也会加载 | 2.4 MB（21 个包）；约 115 毫秒，常驻内存约 +40 MB | 待拍板 | 同 S2：第一次连接邮箱时再加载 |
+| S4 | 渲染端 | **首屏入口 chunk。** 设置、扩展、Space、轨迹、Markdown 编辑器、数学公式、Mermaid 已经按需加载，剩下的都在入口里 | 入口 JS 2,035 KB（gzip 后约 603 KB），CSS 252 KB | 待查 | 加 `--sourcemap` 构建一次，看入口里各个依赖占多少，再决定拆什么 |
+| S5 | Host | **启动时的工作量和数据量的关系没有测过。** 预算量的是全新的数据目录，会话多、会话长的时候启动要读多少文件没有规模测试 | 未量 | 待查 | 合成 100 个和 1,000 个会话的数据目录各启动一次，数启动期间读的文件数和字节数，写成规模测试 |
+
 ## 已完成
 
 | 轮次 | 内容 | 效果（实测） | 提交 |

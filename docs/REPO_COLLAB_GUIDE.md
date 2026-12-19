@@ -43,6 +43,9 @@
 - Windows 开发环境使用完整的 Git for Windows 2.38 或更高版本，确保终端能找到 `git`。自进化插件试合依赖 `git merge-tree --write-tree`。文档检查和 Linux 安装脚本测试通过 `git --exec-path` 定位 Bash 和配套工具，不需要修改系统 PATH 或配置 `.sh` 文件关联。Windows 上的安装测试使用隔离副本模拟链接，真实符号链接和 Unix 权限位由 POSIX 环境验证。
 - 文件搜索的源码测试需要 `rg`。Windows x64 开发机缺少它时，在仓库根目录执行 `node scripts/agent-cli/fetch-ripgrep.mjs .cache/agent-cli/bin/rg.exe`，再在当前 PowerShell 窗口执行 `$env:Path = "$PWD\.cache\agent-cli\bin;$env:Path"`。脚本校验下载文件，Windows 便携包自带该组件。
 - 每次有实质性代码变更，都应该让验证能力比改之前更强一点。
+- 修 bug 先写一个在旧代码上会失败的测试，再修。说「测过了」之前，确认这个测试真的被入口收集并且跑了，没有被跳过。
+- 按范围跑测试：写代码时 `pnpm test <测试文件或包名>`，一段改动做完 `pnpm test:changed`，提 PR 前再跑全量 `pnpm test`。输出默认只有汇总和失败摘录，完整日志在 `logs/test/last/`。见[测试策略](design-docs/agent-plugin-runtime/agent-testing.md)的「默认验证顺序」。
+- 不靠削弱检查让测试通过：不删、不跳过失败的用例，不放宽断言、检查基线、性能守卫和启动预算。确实要放宽，先问用户，并在 PR 说明里写明放宽了什么、为什么。规则见测试策略的「测试要真的在跑」和[性能与内存约定](coding-standards/perf-memory-conventions.md)第 9、10 条。
 - 优先沉淀成仓库里可直接运行的命令和脚本。
 - 如果项目包含 UI，要保证本地能独立启动、验证。
 - 修改前端代码时，应在计划和收尾中写明前端验收方式；桌面端 UI 按 `docs/FRONTEND_VERIFICATION.md` 分层验证。
