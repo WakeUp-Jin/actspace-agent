@@ -13,6 +13,7 @@
 | 页面 | 内容来源与职责 |
 | --- | --- |
 | `/` | 产品介绍、真实截图、快速开始与最近更新入口 |
+| `/preview/` | 首页候选与对比页，开发预览用，`noindex`、不进站点地图；选定后删除 |
 | `/docs` | `src/content/docs/`；维护面向使用者的说明，通过下文来源映射对应当前源码和仓库文档 |
 | `/blog` | `src/content/blog/`；保留作者原文与来源，不因网站排版改写文章观点 |
 | `/updates` | 构建时读取仓库 `docs/releases/feature-release-notes.md`，不维护第二份手写日志 |
@@ -53,6 +54,10 @@
 | [Skills](src/content/docs/skills.md) | `docs/design-docs/tool-system/agent-skill-loading.md`、`docs/design-docs/core-directory-layout.md` |
 | [子 Agent 与 Explore](src/content/docs/subagents.md) | `packages/subagent/subagent/src/preset.ts`、`docs/design-docs/collaboration/agent-subagent-runtime.md` |
 | [英语辅助学习](src/content/docs/english-learning.md) | `docs/design-docs/agent-plugin-runtime/agent-english-learning.md` |
+| [Agent 名册](src/content/docs/agent-roster.md) | `docs/design-docs/多智能体协作/agent-space-V1-02-Agent与名册.md`、`docs/design-docs/多智能体协作/agent-space-外部引擎Agent.md`、`docs/releases/feature-release-notes.md`（2026-12-04、12-12、12-13） |
+| [Space](src/content/docs/space.md) | `docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md`、`docs/design-docs/多智能体协作/agent-space-V1-06-订阅.md`、`docs/design-docs/多智能体协作/agent-space-V1-07-渠道.md`、`docs/releases/feature-release-notes.md`（2026-12-04、12-05、12-12、12-13） |
+| [Harness 自进化](src/content/docs/harness-evolution.md) | `docs/design-docs/自进化的方案设计/`、`docs/releases/feature-release-notes.md`（2026-12-02、12-04、12-16、12-17） |
+| [服务器上的 Agent 与「手」](src/content/docs/servers-and-hands.md) | `docs/design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md`、`docs/design-docs/多智能体协作/agent-space-服务器Agent.md`、`docs/releases/feature-release-notes.md`（2026-12-02、12-03、12-05、12-12） |
 | [设置与本地数据](src/content/docs/settings-and-data.md) | `apps/desktop/src/renderer/components/settings/SettingsNav.tsx`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx`、`README.md`、`docs/design-docs/core-directory-layout.md` |
 | [常见问题](src/content/docs/troubleshooting.md) | `README.md`、`docs/design-docs/frontend/front-聊天输入框规范.md`、`docs/design-docs/frontend/front-workspace-git-worktree-context.md`、`docs/design-docs/model-context/agent-context-model-facts-and-composer.md` |
 | [命令行使用](src/content/docs/cli.md) | `README.md`、`apps/cli/src/args.ts`、`apps/cli/package.json`、`docs/design-docs/core-directory-layout.md` |
