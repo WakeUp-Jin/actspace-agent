@@ -230,7 +230,11 @@ jobs:
       # desktop 单包 300 多个测试文件、CPU 时间 6 min 以上，单台 4 vCPU runner 要 2 min 多；按文件数切到三台。
       # 片数只由上面的 matrix 决定，这里和 job 名都取 strategy.job-total。
       # 加片数前先核算所有工作流共享的并发额度（见 docs/CICD.md）。
+      # ACTSPACE_TEST_SSH 打开 remote-host-ssh.test.ts：起一个隔离的真实 sshd 测 SSH 隧道。
+      # sshd 是 runner 镜像预装的（toolset 里的 ssh 包），分到这个文件的那一片会真的跑它。
       - name: Test
+        env:
+          ACTSPACE_TEST_SSH: '1'
         run: pnpm --filter @actspace/desktop exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   build:
@@ -310,7 +314,7 @@ jobs:
 
       - name: Windows command previews and approval recovery
         if: runner.os == 'Windows'
-        run: pnpm --filter @actspace/desktop test hand-presentation remote-host-approval --maxWorkers 2 --testTimeout 25000
+        run: pnpm --filter @actspace/desktop test hand-presentation remote-host-approval run-git --maxWorkers 2 --testTimeout 25000
 
       - name: Windows Browser Bridge Go tests
         if: runner.os == 'Windows'
@@ -331,6 +335,18 @@ jobs:
           pnpm --workspace-concurrency=2 --filter @actspace/agent-host --filter @actspace/space \
             --filter @actspace/background-tasks test --testTimeout 25000 --maxWorkers 2
 
+      # 这几个包里有只在 Windows 上跑的用例：超过 MAX_PATH 的路径、Path 和 PathExt、换行符、文件被占用时的保存。
+      # 文件搜索的测试调真实的 rg，windows-latest 不预装：fetch-ripgrep 下载固定版本并校验 sha256。
+      - name: Windows paths, Git and file search
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          node scripts/agent-cli/fetch-ripgrep.mjs .cache/agent-cli/bin/rg.exe
+          export PATH="$PWD/.cache/agent-cli/bin:$PATH"
+          pnpm --workspace-concurrency=2 --filter @actspace/engine-driver --filter @actspace/tool-fs-search \
+            --filter @actspace/harness-repo --filter @actspace/skill --filter @actspace/workspace \
+            test --testTimeout 25000 --maxWorkers 2
+
       - name: Native Unix sandbox
         if: runner.os != 'Windows'
         shell: bash
@@ -350,6 +366,16 @@ jobs:
           else
             node --test scripts/test/platform.test.mjs
           fi
+
+      # 这两个文件里有只在 Windows 上跑的用例：dev:stop 停掉自己的命令树，ripgrep 的 ZIP 解包。
+      - name: Windows script tests
+        if: runner.os == 'Windows'
+        run: node --test scripts/test/dev-process-runner.test.mjs scripts/test/fetch-ripgrep.test.mjs
+
+      # Electron 运行时完整性检查的用例只在 macOS 上跑。
+      - name: macOS script tests
+        if: runner.os == 'macOS'
+        run: node --test scripts/test/electron-runtime-integrity.test.mjs
 
       - id: verified
         shell: bash
