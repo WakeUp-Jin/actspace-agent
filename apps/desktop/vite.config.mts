@@ -9,6 +9,9 @@ export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   resolve: {
+    // rehype-highlight 经 lowlight 依赖 highlight.js ~11.11，比我们自己的版本范围窄，装出来是两个版本；
+    // 不去重的话入口包里会有两份 core 和两套语法。
+    dedupe: ["highlight.js"],
     alias: {
       "@actspace/shared/desktop-bridge": resolve(__dirname, "../../packages/util/shared/src/desktop-bridge/index.ts"),
       "@actspace/shared/host-protocol": resolve(__dirname, "../../packages/util/shared/src/host-protocol/index.ts"),
