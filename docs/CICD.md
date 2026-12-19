@@ -22,7 +22,7 @@
 | `codeql.yml` | `push: main`、`pull_request`（均忽略纯文档路径和 issue 模板）、每周一定时、手动 | CodeQL `javascript-typescript` 与 `actions` 两种语言，`security-and-quality` 查询集；忽略测试、fixture、dist、生成文件和 `scripts/acceptance/**`（`.github/codeql/codeql-config.yml`）。不要在仓库设置里同时开启 CodeQL default setup。本地复现：用 [CodeQL CLI](https://github.com/github/codeql-action/releases) `database create --language=javascript-typescript --codescanning-config=.github/codeql/codeql-config.yml` 建库后 `database analyze --format=sarif-latest`，结果与 GitHub 一致。 |
 | `release.yml` | 本仓库 main push CI 成功、推送 `v*` 标签、手动、改动打包相关文件的 PR | 合并后自动发布未打标签的桌面版本。四档验收通过后直接公开，带后缀的版本标为 Pre-release。PR 和空标签手动运行仅演练。 |
 | `site-pages.yml` | 手动 | GitHub Pages 备用部署，不随 `main` 自动发布。 |
-| `coverage.yml` | 每周一定时、手动、`pull_request` 改到这个文件或 `scripts/test-coverage.mjs` 时 | 各包的测试带着覆盖率跑一遍（`pnpm test:coverage`），合计和各包的表写进运行的摘要页，每个文件的数字作为附件留 30 天。只出报告，不设门槛，不是必需检查；有用例没过只提醒，报告出不来才失败。 |
+| `coverage.yml` | 每周一定时、手动、`pull_request` 改到这个文件或 `scripts/test-coverage.mjs` 时 | 各包的测试带着覆盖率跑一遍（`pnpm test:coverage`），合计和各包的表写进运行的摘要页，每个文件的数字作为附件留 30 天。只出报告，不设门槛，不是必需检查；有用例没过只提醒，报告出不来才失败。跑一次约 36 分钟，占一个 runner。 |
 
 `netlify.toml` 是官网默认部署配置；在 Netlify 连接 GitHub 后由 Netlify 构建并发布 `apps/site`，不走 Actions。
 

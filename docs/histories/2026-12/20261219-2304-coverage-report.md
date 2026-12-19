@@ -42,11 +42,11 @@
 - 这一次全量里有 1 条用例没过：`@actspace/runtime` 的 `context-bundle.test.ts` 撞了自己设的 60 秒时限。这个文件单独跑，不带覆盖率 20 秒通过，带着 59 秒通过。
 - `pnpm test:coverage @actspace/shared`、`pnpm test:coverage --html @actspace/shared`：出了包内文件的表和网页报告。
 - `node --test scripts/test/test-coverage.test.mjs scripts/test/run-tests.test.mjs`：16 条通过。新加的用例覆盖参数、读数字、合计、两种报告的行数上限、点名点到非 Vitest 单元报错、有单元没过时照样出数字并提醒、一个数字都没拿到算失败。
+- `coverage.yml` 在 GitHub 上的第一次运行（这个 PR 上，2026-12-19）：成功，整个任务 36 分钟，其中测试 35 分 11 秒。语句 81.1%（79,854 / 98,491），分支 73.7%，函数 80.6%，和本地一样。摘要页有报告，附件 105 个文件。4 条用例带着覆盖率超时：`@actspace/runtime` 的 `in-place-tools`、`inspect-context`、`context-bundle` 各一条（时限 30～60 秒），`@actspace/plugin-manager` 的 `refresh.test.ts` 一条（默认的 5 秒）。运行是绿的，带一条提醒，和设计的一样。
 - `pnpm lint`、`pnpm check:docs`、`pnpm check:test-suite`、`pnpm check:packages`、`bash scripts/check-action-pinning.sh`、`pnpm install --frozen-lockfile`、改过的文档的 markdownlint：通过。
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- `coverage.yml` 在 GitHub 上还没跑过，第一次运行在这个 PR 上。
 - 只在 Linux 上跑过。命令里带引号的通配符参数在 Windows 的 shell 里没有试。
 - 带着覆盖率为什么慢这么多没有查。
 - 87 个源文件（2,197 条语句）是 0%。进程入口是进程级测试在启动，只是没算进来；worker 线程文件没有核对是没测还是没算。已写进技术债。
