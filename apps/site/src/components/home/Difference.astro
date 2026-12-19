@@ -1,0 +1,22 @@
+---
+// 「和现在的 Agent 有什么不同」：逐项对照。左列是多数 Agent 产品的常见做法，不点名具体产品。
+import { differences } from '../../lib/home-features';
+---
+<section class="wrap difference" id="difference" aria-labelledby="difference-title">
+  <div class="section-head">
+    <h2 id="difference-title">和现在的 Agent 有什么不同</h2>
+    <p>多数 Agent 是做好的成品，所有人用同一个。ActSpace 里，模型之外的每一部分都可以换，而且 Agent 自己会换。</p>
+  </div>
+  <table class="diff-table">
+    <thead>
+      <tr><th scope="col"><span class="sr-only">对照项</span></th><th scope="col">多数 Agent 产品</th><th scope="col" class="ours">ActSpace</th></tr>
+    </thead>
+    <tbody>
+      {differences.map((row) => <tr>
+        <th scope="row">{row.topic}</th>
+        <td data-label="多数 Agent 产品">{row.common}</td>
+        <td class="ours" data-label="ActSpace">{row.ours}</td>
+      </tr>)}
+    </tbody>
+  </table>
+</section>

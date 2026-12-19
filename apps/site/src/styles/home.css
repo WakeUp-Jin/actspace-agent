@@ -551,32 +551,6 @@
 .today-card:hover h3 span { color: var(--site-accent); transform: translateX(3px); }
 .today-card p { margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--body); text-wrap: pretty; }
 
-/* ---------- 方向 ---------- */
-.directions { padding-top: 136px; }
-.direction-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.direction-strip li + li { border-left: 1px solid var(--line); }
-.direction-strip a {
-  display: grid;
-  grid-template-columns: auto auto 1fr auto;
-  grid-template-areas: "idx pill . arrow" "icon icon icon icon" "name name name name" "sum sum sum sum";
-  align-items: center;
-  gap: 10px 12px;
-  height: 100%;
-  padding: 22px 24px 24px;
-  transition: background 0.2s;
-}
-.direction-strip li:first-child a { padding-left: 0; }
-.direction-strip a:hover { background: color-mix(in srgb, var(--site-paper) 60%, transparent); }
-.direction-index { grid-area: idx; font: 12px var(--mono); color: var(--muted); }
-.direction-strip .pill { grid-area: pill; }
-.direction-strip strong { grid-area: name; font-family: var(--site-font-display); font-size: 20px; font-weight: 500; }
-.direction-summary { grid-area: sum; font-size: 14px; line-height: 1.7; color: var(--body); }
-.direction-strip .arrow { grid-area: arrow; color: var(--muted); }
-.direction-icon { grid-area: icon; display: grid; place-items: center; width: 38px; height: 38px; margin-top: 4px; border-radius: 11px; background: var(--site-paper); box-shadow: inset 0 0 0 1px var(--line); color: var(--body); transition: background 0.2s, color 0.2s; }
-.direction-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.direction-strip a:hover .direction-icon { background: var(--site-accent-soft); color: var(--site-accent); }
-.direction-strip a:hover .arrow { color: var(--site-accent); transform: translateX(3px); }
-
 /* ---------- 功能块：左文右舞台，交替 ---------- */
 .feature {
   display: grid;
@@ -694,58 +668,6 @@
 .focus-points button:focus-visible { outline: 2px solid var(--site-accent); outline-offset: 2px; border-radius: 4px; }
 @keyframes home-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
-/* 分步出现：示意舞台里的元素在到达对应步骤前保持隐藏 */
-.reveal, .evo .ver.next, .evo .evo-result {
-  transition: opacity 0.5s, transform 0.5s;
-}
-
-/* Harness 自进化示意 */
-.evo { width: min(560px, 94%); }
-.evo-body { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; }
-.evo-ask { display: flex; gap: 10px; margin: 0; padding: 9px 12px; border-radius: 10px; background: var(--site-canvas); font-size: 13px; }
-.evo-ask span { flex: none; font: 12px/21px var(--mono); color: var(--muted); }
-.evo-versions { display: grid; grid-template-columns: minmax(0, 0.8fr) auto minmax(0, 1.2fr); align-items: stretch; gap: 10px; }
-.ver { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--site-surface); box-shadow: 0 0 0 1px var(--line); transition: opacity 0.5s, box-shadow 0.5s; }
-.ver b { display: flex; align-items: center; gap: 6px; font: 500 12.5px var(--sans); }
-.ver b .vi { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
-.ver.next b .vi { color: var(--site-accent); }
-.ver b span { font: 11.5px var(--mono); color: var(--muted); }
-.ver small { font-size: 11.5px; color: var(--muted); }
-.ver code { font: 11.5px/1.6 var(--mono); color: var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ver code.del { color: #9a4630; background: #f9e7e2; border-radius: 4px; padding: 0 4px; }
-.ver code.add { color: #25603f; background: #e6f3ea; border-radius: 4px; padding: 0 4px; }
-.ver.next { background: var(--site-accent-soft); box-shadow: 0 0 0 1px var(--site-accent); opacity: 0; transform: translateX(-8px); }
-.ver.next small { display: none; color: var(--site-accent); }
-.evo-arrow { align-self: center; color: var(--muted); font-family: var(--mono); }
-.evo-eval { padding: 10px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
-.evo-eval p { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
-.evo-eval ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font: 12px var(--mono); }
-.evo-eval li { display: flex; justify-content: space-between; color: var(--body); }
-.evo-eval .pass { display: none; color: var(--site-live); }
-.evo-eval .wait { color: var(--muted); }
-.evo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 30px; font-size: 12.5px; }
-.evo-accept, .evo-revert { padding: 4px 12px; border-radius: 999px; box-shadow: 0 0 0 1px var(--line); background: var(--site-surface); white-space: nowrap; transition: background 0.3s, color 0.3s, box-shadow 0.3s, opacity 0.3s; }
-.evo-result { margin-left: auto; color: var(--site-live); opacity: 0; }
-.evo:not([data-p="0"]) .ver.next { opacity: 1; transform: none; }
-.evo[data-p="1"] .s-derive,
-.evo[data-p="2"] .s-eval,
-.evo[data-p="3"] .s-eval,
-.evo[data-p="4"] .s-eval,
-.evo[data-p="5"] .s-ok { display: block; }
-.evo[data-p="3"] .evo-eval li:nth-child(-n+2) .pass,
-.evo[data-p="4"] .evo-eval .pass,
-.evo[data-p="5"] .evo-eval .pass { display: inline; }
-.evo[data-p="3"] .evo-eval li:nth-child(-n+2) .wait,
-.evo[data-p="4"] .evo-eval .wait,
-.evo[data-p="5"] .evo-eval .wait { display: none; }
-.evo[data-p="2"] .evo-eval li:first-child .wait { color: var(--site-accent); animation: home-pulse 1s infinite; }
-.evo[data-p="3"] .evo-eval li:nth-child(3) .wait { color: var(--site-accent); animation: home-pulse 1s infinite; }
-.evo[data-p="4"] .evo-accept { background: var(--ink); color: var(--site-on-action); box-shadow: none; }
-.evo[data-p="5"] .evo-accept { background: var(--site-live-soft); color: var(--site-live); box-shadow: none; }
-.evo[data-p="5"] .evo-revert { opacity: 0.4; }
-.evo[data-p="5"] .evo-result { opacity: 1; }
-.evo[data-p="5"] .ver:first-child { opacity: 0.55; }
-
 /* ---------- 更新与结尾 ---------- */
 .closing { padding: 120px 0 112px; }
 .closing .latest { margin-bottom: 20px; }
@@ -758,7 +680,7 @@
   padding: clamp(36px, 5vw, 64px);
 }
 .closing-stage h2 { font-size: 40px; line-height: 1.3; }
-.closing-stage .hero-actions { margin: 0; }
+.closing-stage .hero-actions { margin: 0; gap: 22px 26px; }
 
 /* ---------- 响应式 ---------- */
 /* 1400px 以下收起窗口侧栏，红绿灯移到标题栏。 */
@@ -785,10 +707,6 @@
   .hero h1 { font-size: 34px; }
   .home h2, .closing-stage h2 { font-size: 30px; }
   .today { padding-top: 72px; }
-  .directions { padding-top: 88px; }
-  .direction-strip { grid-template-columns: 1fr; }
-  .direction-strip li + li { border-left: 0; border-top: 1px solid var(--line); }
-  .direction-strip a { padding-inline: 0; }
   .feature, .feature.reverse { grid-template-columns: 1fr; gap: 28px; padding-top: 72px; }
   .feature.reverse .feature-copy { order: 0; }
   .feature-stage { height: auto; min-height: 0; padding: 56px 14px 24px; border-radius: 22px; }
@@ -803,6 +721,128 @@
 }
 @media (max-width: 600px) {
   .today-grid { grid-template-columns: 1fr; }
-  .evo-versions { grid-template-columns: 1fr; }
-  .evo-arrow { display: none; }
+}
+
+/* ---------- 定位、对照、自进化四步、想法、平台 ---------- */
+/* 这些区块的响应式规则跟在本节末尾，不并进上面的「响应式」一节。 */
+.kicker { font: 12px var(--mono); letter-spacing: 0.08em; color: var(--site-accent); }
+
+/* 分组标记：一道墨线、一个衬线小标签、一句引子。 */
+.mark {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 32px;
+  align-items: baseline;
+  margin-top: 128px;
+  padding-top: 22px;
+  border-top: 1px solid var(--ink);
+  scroll-margin-top: calc(var(--site-header-height) + 16px);
+}
+.mark-label { font-family: var(--site-font-display); font-size: 21px; font-weight: 500; line-height: 1.4; }
+.mark p { max-width: 660px; margin: 0; font-size: 16px; line-height: 1.8; color: var(--body); text-wrap: pretty; }
+.mark + .feature { padding-top: 56px; }
+.mark + .evolve-loop { margin-top: 44px; }
+
+/* ---------- 三句话 ---------- */
+.essentials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: 80px; }
+.essential { padding: 2px 36px 0; border-left: 1px solid var(--line); }
+.essential:first-child { padding-left: 0; border-left: 0; }
+.essential:last-child { padding-right: 0; }
+.home .essential h2 { margin: 12px 0 10px; font-size: 25px; line-height: 1.4; }
+.essential p { margin: 0; font-size: 14.5px; line-height: 1.85; color: var(--body); text-wrap: pretty; }
+
+/* ---------- 逐项对照 ---------- */
+.difference { padding-top: 128px; scroll-margin-top: var(--site-header-height); }
+.diff-table {
+  width: 100%;
+  overflow: hidden;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 18px;
+  background: var(--site-paper);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 15px;
+  line-height: 1.75;
+}
+.diff-table th,
+.diff-table td { padding: 19px 26px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; text-wrap: pretty; }
+.diff-table thead th { padding-block: 13px; border-top: 0; font: 500 12.5px var(--mono); letter-spacing: 0.04em; color: var(--muted); }
+.diff-table thead th.ours { color: var(--site-accent); }
+.diff-table tbody th { width: 19%; font-family: var(--site-font-display); font-size: 18px; font-weight: 500; line-height: 1.55; }
+.diff-table td { width: 35%; color: var(--muted); }
+.diff-table .ours { width: 46%; background: var(--site-surface); box-shadow: inset 1px 0 0 var(--line); }
+.diff-table td.ours { color: var(--ink); }
+
+/* ---------- 自进化四步 ---------- */
+.evolve-loop { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; list-style: none; }
+.evolve-loop li { position: relative; padding: 22px 28px 0 0; border-top: 1px solid var(--site-line-strong); }
+.evolve-loop li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--site-canvas);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.evolve-loop li.last::before { background: var(--site-accent); box-shadow: none; }
+.evolve-index { font: 12px var(--mono); color: var(--muted); }
+.evolve-loop h3 { margin: 6px 0 8px; font-family: var(--site-font-display); font-size: 23px; font-weight: 500; line-height: 1.4; }
+.evolve-loop p { margin: 0; font-size: 14px; line-height: 1.8; color: var(--body); text-wrap: pretty; }
+
+/* ---------- 我们的想法 ---------- */
+.beliefs { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 72px; align-items: start; padding-top: 144px; scroll-margin-top: var(--site-header-height); }
+.beliefs-head { position: sticky; top: calc(var(--site-header-height) + 36px); }
+.home .beliefs-head h2 { margin: 14px 0 20px; font-size: 42px; line-height: 1.32; }
+.beliefs-head p { margin: 0 0 22px; font-size: 15px; line-height: 1.9; color: var(--body); text-wrap: pretty; }
+.belief-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.belief-list li { display: grid; grid-template-columns: 48px minmax(0, 1fr); padding: 24px 0 26px; border-bottom: 1px solid var(--line); }
+.belief-list li > span { padding-top: 10px; font: 12px var(--mono); color: var(--muted); }
+.belief-list h3 { margin: 0 0 8px; font-family: var(--site-font-display); font-size: 26px; font-weight: 500; line-height: 1.4; text-wrap: balance; }
+.belief-list p { margin: 0; font-size: 15px; line-height: 1.85; color: var(--body); text-wrap: pretty; }
+
+/* ---------- 在哪用 ---------- */
+.everywhere { padding-top: 128px; scroll-margin-top: var(--site-header-height); }
+.platform-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.platform-grid li { padding: 20px 22px 22px; border-radius: 16px; background: var(--site-paper); box-shadow: 0 0 0 1px var(--line); }
+.platform-grid h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; line-height: 1.5; }
+.platform-grid p { margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--body); text-wrap: pretty; }
+.channel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 22px 0 0; font-size: 14.5px; line-height: 1.8; color: var(--body); }
+.channel-row b { padding: 1px 11px; border-radius: 999px; background: var(--site-canvas-soft); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; font-weight: 500; color: var(--ink); white-space: nowrap; }
+.channel-row .text-link { margin-left: auto; }
+
+@media (max-width: 1180px) {
+  .platform-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .mark { grid-template-columns: 1fr; gap: 8px; margin-top: 88px; }
+  .mark + .feature { padding-top: 40px; }
+  .essentials { grid-template-columns: 1fr; padding-top: 56px; }
+  .essential { padding: 22px 0; border-left: 0; border-top: 1px solid var(--line); }
+  .essential:first-child { padding-top: 0; border-top: 0; }
+  .difference, .everywhere { padding-top: 88px; }
+  .evolve-loop { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 0; }
+  .beliefs { grid-template-columns: 1fr; gap: 32px; padding-top: 96px; }
+  .beliefs-head { position: static; }
+  .home .beliefs-head h2 { font-size: 30px; }
+  .belief-list h3 { font-size: 22px; }
+}
+/* 窄屏：对照表改成一项一块，每格前面标出是谁的做法。 */
+@media (max-width: 760px) {
+  .diff-table, .diff-table tbody, .diff-table tr, .diff-table th, .diff-table td { display: block; width: auto; }
+  .diff-table thead { display: none; }
+  .diff-table tr { padding: 18px 20px 20px; border-top: 1px solid var(--line); }
+  .diff-table tr:first-child { border-top: 0; }
+  .diff-table tbody th, .diff-table td { width: auto; padding: 0; border: 0; }
+  .diff-table tbody th { margin-bottom: 10px; }
+  .diff-table td::before { content: attr(data-label); display: block; font: 11.5px var(--mono); color: var(--muted); }
+  .diff-table td.ours { width: auto; margin-top: 10px; padding: 12px 14px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+  .diff-table td.ours::before { color: var(--site-accent); }
+  .channel-row .text-link { margin-left: 0; }
+}
+@media (max-width: 600px) {
+  .evolve-loop { grid-template-columns: 1fr; gap: 28px; }
+  .platform-grid { grid-template-columns: 1fr; }
 }

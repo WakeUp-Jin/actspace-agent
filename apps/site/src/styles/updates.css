@@ -16,7 +16,8 @@
 /* 节奏线：每天一根，柱高 = 当天条数；没有更新的日子是一道底线 */
 .update-rhythm { margin-bottom: 24px; }
 .update-rhythm-bars { display: flex; align-items: flex-end; gap: 1px; height: 30px; }
-.update-rhythm-day { flex: 1; min-width: 1px; height: 100%; display: flex; align-items: flex-end; }
+/* min-width 必须是 0：每天一根，天数只增不减，留 1px 下限的话窄屏上总宽会超出页面 */
+.update-rhythm-day { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
 .update-rhythm-day i { display: block; width: 100%; height: var(--h-all); border-radius: 1px; background: var(--site-accent); opacity: .75; transition: opacity 120ms; }
 .update-rhythm-day.is-empty i { height: 2px; background: var(--site-line); opacity: 1; }
 a.update-rhythm-day:hover i, a.update-rhythm-day:focus-visible i { opacity: 1; background: var(--site-ink); }
@@ -91,6 +92,7 @@ a.update-rhythm-day:focus-visible { outline: 2px solid var(--site-focus); outlin
 @media (max-width: 700px) {
   .updates-page { padding-top: 36px; }
   .updates-head h1 { font-size: 32px; }
+  .update-rhythm-bars { gap: 0; }
   .update-release { grid-template-columns: 1fr; }
   .update-date { position: static; padding-top: 20px; font-size: 13px; color: var(--site-muted); }
   .update-body { padding-top: 4px; }

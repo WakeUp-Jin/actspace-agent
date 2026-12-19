@@ -19,7 +19,7 @@ const completedCount = roadmap.length - openCount;
         <div class="roadmap-intro">
           <p class="eyebrow">公开开发进度</p>
           <h1>开发计划</h1>
-          <p>ActSpace 沿着三个方向迭代：先让长任务不失忆，再让 Harness 按问题进化，最后让 Actor 在 Space 里协作。下面是每个方向走到了哪里，以及完整的功能清单。</p>
+          <p>ActSpace 沿着三个方向迭代：先让长任务不失忆，再让 Harness 按问题进化，最后让 Agent 在 Space 里协作。下面是每个方向走到了哪里，以及完整的功能清单。</p>
         </div>
 
         <div class="status-summary" aria-label="开发计划状态统计">
@@ -47,7 +47,7 @@ const completedCount = roadmap.length - openCount;
               <strong>{item.name}</strong>
               <span class="direction-summary">{item.summary}</span>
               <span class="direction-row"><b>已完成</b>{item.done}</span>
-              <span class="direction-row"><b>下一步</b>{item.next}</span>
+              {item.next && <span class="direction-row"><b>下一步</b>{item.next}</span>}
             </a>
           </li>
         ))}
@@ -230,7 +230,7 @@ const completedCount = roadmap.length - openCount;
   }
 
   .direction-summary + .direction-row {
-    margin-top: auto;
+    margin-top: 6px;
   }
 
   .direction-row b {

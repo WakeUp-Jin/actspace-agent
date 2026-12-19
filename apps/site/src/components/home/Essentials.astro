@@ -1,0 +1,11 @@
+---
+// 三句话：它是什么、做什么、不同在哪。紧跟首屏，让人不用往下翻也知道这是什么产品。
+import { essentials } from '../../lib/home-features';
+---
+<section class="wrap essentials" aria-label="ActSpace 是什么">
+  {essentials.map((item) => <div class="essential">
+    <span class="kicker">{item.label}</span>
+    <h2>{item.title}</h2>
+    <p>{item.body}</p>
+  </div>)}
+</section>

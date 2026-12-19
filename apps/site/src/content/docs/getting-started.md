@@ -1,15 +1,30 @@
 ---
 title: "快速开始"
-description: "从源码启动桌面应用，连接模型并打开第一个工作区。"
+description: "下载桌面应用或从源码启动，连接模型并打开第一个工作区。"
 group: "getting-started"
 order: 2
-updatedAt: 2026-10-17
+updatedAt: 2026-12-19
 draft: false
 ---
 
-准备 Git、Node.js 22.12 或更高版本，以及仓库声明的 pnpm 10.33.0。以下命令都在仓库根目录执行。
+有两种方式开始：下载打包好的桌面应用，或者从源码启动。
 
-## 获取并启动
+## 下载桌面应用
+
+在 [GitHub Releases](https://github.com/WakeUp-Jin/actspace-agent/releases) 下载对应平台的文件。当前是 0.2.0 候选版（Pre-release）。
+
+| 平台 | 文件 | 说明 |
+| --- | --- | --- |
+| macOS（Apple 芯片） | `actspace-desktop-darwin-arm64.dmg` | 打开后拖进「应用程序」。 |
+| macOS（Intel） | `actspace-desktop-darwin-x64.dmg` | 同上。 |
+| Windows x64 | `actspace-desktop-windows-x64.zip` | 便携版。完整解压后运行 `ActSpace.exe`，不需要安装器；命令工具使用 PowerShell。 |
+| Linux x64 | `actspace-desktop-linux-x64.tar.gz` | 解压后运行。 |
+
+装好后直接跳到[连接一个模型](#连接一个模型)。
+
+## 从源码启动
+
+准备 Git、Node.js 22.12 或更高版本，以及仓库声明的 pnpm 10.33.0。以下命令都在仓库根目录执行。
 
 ```sh
 git clone https://github.com/WakeUp-Jin/actspace-agent.git
