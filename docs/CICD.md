@@ -48,7 +48,7 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 
 仓库根的 `CODEOWNERS` 把所有文件的所有者写成仓库维护者 `@WakeUp-Jin`。它现在只起一个作用：别的账号（包括 Dependabot）提的 PR，GitHub 会自动请维护者评审。
 
-`main` 的 ruleset 要求至少一个批准，没有打开 **Require review from Code Owners**。打开它也约束不到 Agent 提的 PR：这些 PR 用的是维护者自己的账号，GitHub 不允许批准自己提的 PR，它们都是维护者绕过评审规则合并的。所以「放宽守卫数据要维护者同意」不能靠代码所有者评审来强制，见 `docs/exec-plans/tech-debt-tracker.md` 的「守卫 / 放宽要同意」。
+`main` 的 ruleset 要求至少一个批准，没有打开 **Require review from Code Owners**。打开它也约束不到 Agent 提的 PR：这些 PR 用的是维护者自己的账号，GitHub 不允许批准自己提的 PR，它们都是维护者绕过评审规则合并的。绕过时必需检查也不拦，红着的 PR 合得进去，见 `docs/exec-plans/tech-debt-tracker.md` 的「CI / 合并闸门」。所以「放宽守卫数据要维护者同意」不能靠代码所有者评审来强制，见 `docs/exec-plans/tech-debt-tracker.md` 的「守卫 / 放宽要同意」。
 
 ### 路径过滤
 
