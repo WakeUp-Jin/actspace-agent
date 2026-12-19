@@ -71,6 +71,7 @@ describe("editing a prompt in the message flow", () => {
 
   it("does not enter editing while text is selected", async () => {
     renderConversation({ messages: turns(2), onResendTurn: vi.fn() });
+    await act(async () => {});
     const selection = vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "第 1" } as Selection);
     fireEvent.click(screen.getByText("第 1 轮提问"));
     expect(screen.queryByRole("textbox", { name: "编辑提问内容" })).toBeNull();
@@ -156,6 +157,7 @@ describe("editing a prompt in the message flow", () => {
 
     const optimistic: MessageBlock = { kind: "user", id: "turn:run-x:user:0", runId: "run-x", content: "还在发送", createdAt: at };
     renderConversation({ messages: [...turns(1), optimistic], onResendTurn: vi.fn() });
+    await act(async () => {});
     expect(card("还在发送")).not.toHaveAttribute("data-editable");
     expect(card("第 1 轮提问")).toHaveAttribute("data-editable", "true");
   });

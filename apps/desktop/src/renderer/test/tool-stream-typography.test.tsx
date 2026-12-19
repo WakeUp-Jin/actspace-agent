@@ -66,8 +66,9 @@ describe("tool stream presentation preserves behavior", () => {
     expect(submitApproval).toHaveBeenCalledWith({ requestId: "approval-read-1", decision: "session", suggestionId: "exact-read" });
   });
 
-  it("shows a pending grep as pattern and scope on one approval row", () => {
+  it("shows a pending grep as pattern and scope on one approval row", async () => {
     render(<ToolLogLine message={{ ...base, kind: "grep", status: "pending", pattern: "TODO|FIXME", scope: "/tmp/other-repo/src", displayText: "Grep", approvalRequestId: "approval-grep-1" }} />);
+    await act(async () => {});
     expect(screen.getByText("搜索")).toBeInTheDocument();
     expect(screen.getByText("TODO|FIXME")).toBeInTheDocument();
     expect(screen.getByText("于")).toBeInTheDocument();

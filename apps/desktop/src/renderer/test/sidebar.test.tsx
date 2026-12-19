@@ -140,9 +140,10 @@ describe("Sidebar (cursor-aligned layout)", () => {
     ["Win32", "Ctrl+N"],
     ["Linux x86_64", "Ctrl+N"],
     ["MacIntel", "⌘N"],
-  ])("renders primary actions with the local new-session shortcut on %s", (platform, keys) => {
+  ])("renders primary actions with the local new-session shortcut on %s", async (platform, keys) => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
     renderSidebar();
+    await act(async () => {});
 
     expect(screen.getByText("新建会话")).toBeInTheDocument();
     expect(screen.queryByText("Lab")).not.toBeInTheDocument();
@@ -150,28 +151,31 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(screen.getByText(keys)).toBeInTheDocument();
   });
 
-  it("keeps side chats out of the list and counts them on their main session", () => {
+  it("keeps side chats out of the list and counts them on their main session", async () => {
     renderSidebar({
       sessions: [
         makeSession({ id: "s-main", title: "主会话", workspaceRoot: "/Users/me/projects/actspace-agent", sideChatCount: 2 }),
         makeSession({ id: "s-side", title: "侧边问题", workspaceRoot: "/Users/me/projects/actspace-agent", sideChatParentId: "s-main", isChildSession: true }),
       ],
     });
+    await act(async () => {});
 
     expect(screen.getByText("主会话")).toBeInTheDocument();
     expect(screen.queryByText("侧边问题")).not.toBeInTheDocument();
     expect(screen.getByLabelText("2 个侧边对话")).toHaveTextContent("2");
   });
 
-  it("does not render the unavailable Scheduled section", () => {
+  it("does not render the unavailable Scheduled section", async () => {
     renderSidebar();
+    await act(async () => {});
 
     expect(screen.queryByText("Scheduled")).not.toBeInTheDocument();
     expect(screen.queryByText("No scheduled tasks")).not.toBeInTheDocument();
   });
 
-  it("renders a Workspaces parent section above the workspace folders", () => {
+  it("renders a Workspaces parent section above the workspace folders", async () => {
     renderSidebar();
+    await act(async () => {});
 
     expect(screen.getByRole("button", { name: /^工作区$/ })).toBeInTheDocument();
     // Workspace folders 在 Workspaces 父级下方仍可见
@@ -242,8 +246,9 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(screen.getByRole("menuitem", { name: "从侧栏移除" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
-  it("keeps the session list on vertical scrolling only", () => {
+  it("keeps the session list on vertical scrolling only", async () => {
     const { container } = renderSidebar();
+    await act(async () => {});
 
     expect(screen.getByRole("navigation", { name: "会话" })).toHaveClass(
       "sidebar-scrollbar",
@@ -262,8 +267,9 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(screen.queryByText("agent-harness-dev")).not.toBeInTheDocument();
   });
 
-  it("shows a Pinned section when any session is pinned", () => {
+  it("shows a Pinned section when any session is pinned", async () => {
     renderSidebar();
+    await act(async () => {});
     expect(screen.getByText("已置顶")).toBeInTheDocument();
     expect(screen.getByText("Bash 工具开发与权限调度")).toBeInTheDocument();
   });
@@ -308,7 +314,7 @@ describe("Sidebar (cursor-aligned layout)", () => {
     const user = userEvent.setup();
     const { onRename } = renderSidebar();
     const title = screen.getByRole("button", { name: /^工具定义格式和命名规范/ });
-    title.focus();
+    act(() => title.focus());
     expect(await screen.findByRole("tooltip")).toBeInTheDocument();
 
     await user.keyboard("{Shift>}{F10}{/Shift}");
@@ -336,7 +342,7 @@ describe("Sidebar (cursor-aligned layout)", () => {
     const user = userEvent.setup();
     const { onRename } = renderSidebar();
     const startRename = async () => {
-      screen.getByRole("button", { name: /^工具定义格式和命名规范/ }).focus();
+      act(() => screen.getByRole("button", { name: /^工具定义格式和命名规范/ }).focus());
       await user.keyboard("{Shift>}{F10}{/Shift}{ArrowDown}{Enter}");
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       return screen.getByRole("textbox", { name: "重命名会话 工具定义格式和命名规范" });
@@ -366,7 +372,7 @@ describe("Sidebar (cursor-aligned layout)", () => {
     const row = screen.getByText("工具定义格式和命名规范").closest(".session-row") as HTMLElement;
     // 行内操作按钮在改名后仍然在，菜单关闭时不能把焦点还给它（否则输入框失焦，改名直接提交）。
     const action = row.querySelector<HTMLButtonElement>(".session-row-actions button")!;
-    action.focus();
+    act(() => action.focus());
     await user.keyboard("{Shift>}{F10}{/Shift}");
     await user.keyboard("{ArrowDown}{Enter}");
     const input = screen.getByRole("textbox", { name: "重命名会话 工具定义格式和命名规范" });
@@ -449,8 +455,9 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(await screen.findByRole("tooltip", {}, { timeout: 1000 })).toBeInTheDocument();
   });
 
-  it("labels the pin item by the session's current pinned state", () => {
+  it("labels the pin item by the session's current pinned state", async () => {
     renderSidebar();
+    await act(async () => {});
     const pinnedRow = screen.getAllByText("Bash 工具开发与权限调度")[0].closest(".session-row");
     fireEvent.contextMenu(pinnedRow as HTMLElement, { clientX: 120, clientY: 80 });
     expect(screen.getByRole("menuitem", { name: "取消置顶" })).toBeInTheDocument();
@@ -509,11 +516,12 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(screen.queryByText("Plan item 5")).not.toBeInTheDocument();
   });
 
-  it("renders a status dot for the active session and a busy dot for busy sessions", () => {
+  it("renders a status dot for the active session and a busy dot for busy sessions", async () => {
     const { container } = renderSidebar({
       activeSessionId: "s-actspace-1",
       busySessionIds: new Set(["s-actspace-2"]),
     });
+    await act(async () => {});
 
     const activeRow = container.querySelector('[data-group-key="actspace-agent"]') ?? container;
     expect(within(activeRow as HTMLElement).getByText("工具定义格式和命名规范").closest(".session-row")).toHaveClass(
@@ -524,11 +532,12 @@ describe("Sidebar (cursor-aligned layout)", () => {
     );
   });
 
-  it("falls back to idle when a session status is unknown at runtime", () => {
+  it("falls back to idle when a session status is unknown at runtime", async () => {
     renderSidebar({
       sessions: [SESSIONS[1]],
       sessionStatuses: { "s-actspace-1": "paused_by_old_hmr" },
     });
+    await act(async () => {});
 
     expect(screen.getByText("工具定义格式和命名规范")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "会话状态： 空闲" })).toBeInTheDocument();
@@ -590,7 +599,7 @@ describe("Sidebar (cursor-aligned layout)", () => {
     const title = screen.getByRole("button", { name: /^工具定义格式和命名规范/ });
 
     // 键盘打开右键菜单（没有 pointerdown 替我们关提示），再点别处关掉菜单。
-    title.focus();
+    act(() => title.focus());
     expect(await screen.findByRole("tooltip")).toBeInTheDocument();
     await user.keyboard("{Shift>}{F10}{/Shift}");
     expect(screen.getByRole("menu")).toBeInTheDocument();
@@ -602,7 +611,7 @@ describe("Sidebar (cursor-aligned layout)", () => {
     // 悬停出提示后用键盘打开状态说明，说明开着时指针离开这一行，再点别处关掉说明。
     await user.hover(row);
     expect(await screen.findByRole("tooltip", {}, { timeout: 1000 })).toBeInTheDocument();
-    within(row).getByRole("button", { name: "会话状态： 空闲" }).focus();
+    act(() => within(row).getByRole("button", { name: "会话状态： 空闲" }).focus());
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("dialog", { name: "会话状态：空闲" })).toBeInTheDocument();
     await user.unhover(row);
@@ -613,9 +622,9 @@ describe("Sidebar (cursor-aligned layout)", () => {
 
     // 键盘打开状态说明，同样点别处关掉。
     const statusButton = within(row).getByRole("button", { name: "会话状态： 空闲" });
-    title.focus();
+    act(() => title.focus());
     expect(await screen.findByRole("tooltip")).toBeInTheDocument();
-    statusButton.focus();
+    act(() => statusButton.focus());
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("dialog", { name: "会话状态：空闲" })).toBeInTheDocument();
     await user.click(document.body);
@@ -632,8 +641,9 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(screen.queryByText("Bash 工具开发与权限调度")).not.toBeInTheDocument();
   });
 
-  it("keeps one status dot on the left and places pin actions on the right", () => {
+  it("keeps one status dot on the left and places pin actions on the right", async () => {
     const { container } = renderSidebar();
+    await act(async () => {});
 
     const sessionRows = container.querySelectorAll(".session-row:not(.is-muted)");
     expect(sessionRows.length).toBeGreaterThan(0);
@@ -644,8 +654,9 @@ describe("Sidebar (cursor-aligned layout)", () => {
     });
   });
 
-  it("shares the trailing slot: time shows at rest, hover-only actions replace it", () => {
+  it("shares the trailing slot: time shows at rest, hover-only actions replace it", async () => {
     renderSidebar({ activeSessionId: "s-pinned-1" });
+    await act(async () => {});
     const row = screen.getByText("Bash 工具开发与权限调度").closest(".session-row");
     expect(row).not.toBeNull();
 
@@ -694,7 +705,7 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
-  it("disables Archive all while any session of the workspace is busy, pinned ones included", () => {
+  it("disables Archive all while any session of the workspace is busy, pinned ones included", async () => {
     const archiveAll = (workspace: string) => {
       fireEvent.contextMenu(screen.getByRole("button", { name: workspace }), { clientX: 24, clientY: 60 });
       const item = screen.getByRole("menuitem", { name: "归档全部" });
@@ -704,6 +715,7 @@ describe("Sidebar (cursor-aligned layout)", () => {
     };
 
     const { rerender } = renderSidebar({ busySessionIds: new Set(["s-pinned-1"]) });
+    await act(async () => {});
     expect(archiveAll("actspace-agent")).toBe(true);
     expect(archiveAll("agent-harness-dev")).toBe(false);
     expect(archiveAll("Default workspace")).toBe(true);
@@ -729,8 +741,9 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(await screen.findByRole("button", { name: "新名 · app" })).toBeInTheDocument();
   });
 
-  it("renders nothing when mode is hidden", () => {
+  it("renders nothing when mode is hidden", async () => {
     const { container } = renderSidebar({ mode: "hidden" });
+    await act(async () => {});
 
     expect(container.querySelector(".sidebar")).toBeNull();
   });

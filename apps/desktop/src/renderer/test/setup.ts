@@ -3,6 +3,7 @@ import * as React from "react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { resetBridge, setupBridge } from "./helpers/bridge";
+import { createConsoleErrorGuard } from "./helpers/console-error-guard";
 import { resetDocumentParsingAvailableForTests } from "../components/composer/attachment-entry";
 
 vi.mock("@testing-library/react", async (importOriginal) => {
@@ -29,6 +30,12 @@ vi.mock("@testing-library/react", async (importOriginal) => {
     },
   };
 });
+
+// 没预期到的 console.error 算用例失败。要最先注册：afterEach 按注册的倒序执行，
+// 这样检查排在 RTL 的卸载和下面的清理之后，卸载时打的报错也算进来。
+const consoleErrorGuard = createConsoleErrorGuard();
+beforeEach(() => { consoleErrorGuard.start(); });
+afterEach(() => { consoleErrorGuard.finish(); });
 
 // 每个 renderer 用例默认装一个完整的 mock bridge，用例里用 `setupBridge(overrides)` 替换。
 beforeEach(() => { setupBridge(); });

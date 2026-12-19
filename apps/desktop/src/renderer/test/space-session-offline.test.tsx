@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { COORD_TAB } from "../components/space/model/space-selectors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDetail, SpaceMemberView } from "@actspace/shared";
@@ -90,6 +90,7 @@ describe("SpaceSessionBody：取回待答审批", () => {
     view.unmount();
     const offline = await setup("offline");
     render(<SpaceSessionView spaceId={MOCK_SPACE_IDS.remote} tabKey={offline.agentId} />);
+    await act(async () => {});
     expect(h.restore).toHaveBeenCalledTimes(2);
   });
 });

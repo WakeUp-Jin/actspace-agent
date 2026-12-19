@@ -79,6 +79,7 @@
 | 规则 | 详见 | 检查 |
 | --- | --- | --- |
 | 用例里用 `setupBridge` / `overrideBridge` 换 bridge，不给 `window.actspace` 赋值 | [Preload bridge 与 Mock 规范](front-preload-bridge与mock规范.md) §8 | 评审 |
+| 用例里没预期到的 `console.error`（包括 React 的「not wrapped in act」）会让用例失败：预期内的报错接住并断言，act 警告按对照表改用例 | 同上 §8 | `pnpm --filter @actspace/desktop test` |
 | 新增 IPC 时在 `R/mock/handlers.ts` 补默认实现，或明确不补；新增 mock 场景要同步更新验证文档的场景表 | 同上 §4、§7 | 评审 |
 | 拆出的纯函数和 `use-*` hook 要有单测 | 本页第 4 节 | 评审 |
 | `apps/web` 同样受 `check:frontend-tokens` 和 `check:frontend-theme` 约束，原生 `<button>`、`createPortal`、`role="dialog"` 只允许写在 `apps/web/src/ui/` | [Web / PWA 客户端规范](front-web-pwa客户端规范.md) | `pnpm check:frontend-tokens` |

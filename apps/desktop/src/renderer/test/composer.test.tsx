@@ -971,7 +971,7 @@ describe("Composer follow-up bar", () => {
 
     const exitChat = screen.getByRole("button", { name: "退出 Chat 模式" });
     expect(exitChat.closest(".mode-chip")).toHaveClass("bg-operational-soft", "text-operational");
-    exitChat.focus();
+    act(() => exitChat.focus());
     await user.keyboard("{Backspace}");
     expect(onModeChange).toHaveBeenCalledWith("agent");
   });
@@ -1030,6 +1030,8 @@ describe("Composer follow-up bar", () => {
       </TooltipProvider>,
     );
     expect(screen.getByLabelText("已选择的 Skill frontend-design")).toBeInTheDocument();
+    // 这次渲染没传工作区，面板还开着，会再拉一次 Skills。
+    await act(async () => {});
   });
 
   it("shows a tooltip for the add menu button", async () => {
