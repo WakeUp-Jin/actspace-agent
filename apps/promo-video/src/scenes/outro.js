@@ -2,7 +2,7 @@ import { cue } from "../cues.js";
 import { at, lines, markUrl } from "./shared.js";
 
 // 收尾卡：一句话、全片讲过的三件事、去哪里找它。鼓在这一拍停下，后面只剩和声。
-const RECAP = ["会自我进化", "多 Agent 协作", "常驻服务器"];
+const RECAP = ["会改进自己", "多 Agent 协作", "常驻服务器"];
 
 const recap = RECAP.map((item, index) => `<span class="pop" style="${at(2.5 + index * 0.16)}">${item}</span>`).join("");
 
@@ -21,6 +21,6 @@ export const closing = {
         <p class="rise" style="${at(3.5)}"><span>开源</span><b>github.com/WakeUp-Jin/actspace-agent</b></p>
         <p class="rise" style="${at(3.75)}"><span>官网</span><b>actspace.top</b></p>
       </div>
-      <p class="closing-foot fade" style="${at(4.4)}">ActSpace<i></i>本地优先的 Agent 运行空间<i></i>Apache-2.0</p>
+      <p class="closing-foot fade" style="${at(4.4)}">ActSpace<i></i>会改进自己的本地 Agent 工作台<i></i>Apache-2.0</p>
     </div>`,
 };
