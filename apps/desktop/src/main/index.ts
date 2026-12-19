@@ -19,6 +19,7 @@ import { QuickOpenShortcutController } from "./quick-open-shortcut-controller";
 import { registerFixedRendererIpc, type FixedRendererIpcRegistration } from "./remote-hosts/desktop-adapter";
 import { LocalUpdateService } from "./local-update-service";
 import { attachWindowLifecycle, claimDesktopInstance, createStderrWriter, installProcessErrorLogging, quitDesktop } from "./main-lifecycle";
+import { RendererErrorLog } from "./renderer-error-log";
 import { attachNavigationGuards, blockWebviewAttachment, buildContentSecurityPolicy, createAppUrlMatcher, createMainWindowOptions, installContentSecurityPolicy } from "./window-security";
 import { followThemeBackground, StartupTheme, windowBackground } from "./startup-theme";
 
@@ -45,6 +46,8 @@ installProcessErrorLogging((message, details) => {
   if (startupLogPath) void logMain(message, details);
   else writeStderr(formatLogLine(message, details));
 });
+// 条数上限是按应用这次运行算的：macOS 上关掉主窗口再打开，用的还是这一份。
+const rendererErrorLog = new RendererErrorLog((message, details) => void logMain(message, details));
 
 function pathPlatform(): ActSpaceDataRootPlatform {
   return process.platform === "darwin" || process.platform === "linux" || process.platform === "win32" ? process.platform : "other";
@@ -156,6 +159,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   win.webContents.on("did-start-loading", resetSpaceWatches);
   win.webContents.on("render-process-gone", resetSpaceWatches);
   win.on("closed", resetSpaceWatches);
+  rendererErrorLog.attach(win.webContents);
   if (DEV_SERVER_URL) await win.loadURL(DEV_SERVER_URL);
   else await win.loadFile(indexHtmlPath);
   return win;
@@ -250,7 +254,7 @@ app.whenReady().then(async () => {
   if (shuttingDown) return;
   if (process.env.ACTSPACE_VERIFY_DESKTOP === "1" && process.send && process.env.ACTSPACE_HOME && process.env.ACTSPACE_DESKTOP_DATA_DIR) {
     const { verifyDesktop } = await import("./verify-desktop");
-    await verifyDesktop(window, service);
+    await verifyDesktop(window, service, startupLogPath!);
     app.quit();
     return;
   }
