@@ -42,3 +42,13 @@ test("片头落在鼓点上：画面比声音早一帧，淡入比这一帧还�
   // 淡入只为去掉从曲子中间切入的爆音，要在第一下鼓响之前走完。
   assert.ok(soundtrack.fadeIn > 0 && soundtrack.fadeIn < PICTURE_LEAD);
 });
+
+test("竖屏是同一份分镜、同一段配乐，只把画幅换成 9:16，成片和静帧另存", () => {
+  const { short, "short-vertical": vertical } = films;
+  assert.equal(vertical.scenes, short.scenes);
+  assert.equal(vertical.soundtrack, short.soundtrack);
+  assert.deepEqual([short.width, short.height], [1920, 1080]);
+  assert.deepEqual([vertical.width, vertical.height], [1080, 1920]);
+  assert.notEqual(vertical.output, short.output);
+  assert.notEqual(vertical.stills, short.stills);
+});

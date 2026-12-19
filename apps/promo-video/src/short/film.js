@@ -5,6 +5,7 @@
  */
 import "../styles/scenes.css";
 import "../styles/cards.css";
+import "./vertical.css";
 import { evolveScene } from "../scenes/evolve.js";
 import { opener } from "../scenes/intro.js";
 import { closingScene } from "../scenes/outro.js";

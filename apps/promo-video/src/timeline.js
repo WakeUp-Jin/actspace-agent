@@ -30,7 +30,7 @@ function countDriver(element) {
 }
 
 /**
- * @param {HTMLElement} film 1920×1080 的画布容器
+ * @param {HTMLElement} film 画布容器，尺寸由片子的画幅定
  * @param {Array<{ id: string, duration: number, enter?: number, transition?: string, html: string }>} scenes
  *   duration：从本分镜开始到下一个分镜开始的秒数，所以各分镜的开始时刻就是前面 duration 的累加。
  *   enter：本分镜入场转场的秒数。转场期间上一个分镜还留在下面，不会露出空画布。

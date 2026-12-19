@@ -54,7 +54,7 @@ function brandCard({ id, duration, enter, transition, mark, word, tagline, chips
       <div class="brand">
         <img class="brand-mark pop" style="${at(mark)}" src="${markUrl}" alt="">
         <div class="brand-word">${lines(["ActSpace"], word)}</div>
-        <p class="brand-tagline">${lines(["<em>会改进自己</em>的本地 Agent 工作台"], tagline)}</p>
+        <p class="brand-tagline">${lines(['<em>会改进自己</em>的<span class="keep">本地 Agent 工作台</span>'], tagline)}</p>
         <p class="brand-chips">${chips.join("")}</p>
       </div>`,
   };
