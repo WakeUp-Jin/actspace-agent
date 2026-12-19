@@ -1,5 +1,24 @@
 # 官网与文档截图清单
 
+## 2026-12-19 首页 V7 候选与新文档
+
+新功能的截图同样来自桌面端渲染进程的浏览器 mock（示例数据），在 Linux 上用 puppeteer-core 拍，字体别名同下文 `home/approval.png` 一行。每张都是 DPR3，拍之前用「收起会话侧栏」按钮收起侧栏（`workspace.png` 除外），并移除页面底部的提示条（`[role=status].fixed`，mock 里固定有一条插件加载失败的提示）。
+
+| 文件 | 场景与参数 | 用在哪 |
+| --- | --- | --- |
+| `home/workspace.png` | `mock=turn-deliverables`，1180×740，侧栏展开，对话滚到底 | 候选 B 图 1、候选 C 首屏「今天」 |
+| `home/evolution-list.png` | `mock=harness-evolution`，1180×800 视口，裁 `[150, 44, 880, 740]` | 候选 C 首屏、文档 Harness 自进化 |
+| `home/evolution-detail.png` | 同上，点开「bash 输出太长时，只留开头和结尾」，裁 `[150, 44, 880, 650]` | 候选 A、B、C，文档 Harness 自进化 |
+| `home/agent-roster.png` | `mock=space`，点侧栏「Agent 名册」，1180×800 视口，裁 `[40, 44, 1100, 640]` | 候选 A、B、C，文档 Agent 名册 |
+| `home/space-team.png` | `mock=space`，点侧栏「结算页改版」，1180×800 视口，裁 `[0, 0, 1180, 700]` | 候选 A、B、C，文档 Space |
+| `home/agent-servers.png` | `mock=hands&view=settings`，1180×800 视口，裁 `[346, 14, 704, 390]` | 文档 服务器上的 Agent 与「手」 |
+
+裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。聚焦区域 `rect` 在 `src/lib/home-v7.ts`，量法是取对应元素的外框再除以裁切框；换图后必须重新量，`src/lib/test/home-v7.test.ts` 只保证不出界。
+
+`home/space.png`（「支付链路提速」，画面里还是 Actor）只有现行首页在用，选定候选后随现行首页一起删除。
+
+手机网页端没有拍：它需要连接真实的 Host，用模拟模型时回复是一句占位英文，放到官网上不合适。要补图，需要接一个真实模型跑一段会话再拍。
+
 ## 2026-10-17 官网 V4
 
 首页功能块的截图在 `src/assets/screenshots/home/`，全部来自桌面端渲染进程的浏览器 mock（示例数据，没有本机路径和私人会话名）。重拍方法：
