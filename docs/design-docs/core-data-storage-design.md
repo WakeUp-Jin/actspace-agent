@@ -425,7 +425,7 @@ WAL、单 Worker 写连接、独立 SQLite owner lease、application id、schema
 
 ```mermaid
 flowchart TD
-    U[Usage 页面请求筛选/排序/分页] --> M[主进程转发给查询 Worker]
+    U[Usage 页面请求筛选/排序/分页] --> M[服务里的 stats-read-model 插件转给查询 Worker]
     M --> C{比较 Session revision 与 indexedRevision}
     C -->|相同| Q[SQLite 结构化查询 + rollup]
     C -->|落后| D[读取落后 Session 的增量]
@@ -528,7 +528,7 @@ Activity支持精确`model`/`providerId`与range/status/kind/FTS组合；旧stat
 
 ### 结论
 
-索引同步和重查询放进一个长期存活的查询 Worker。Worker 不是等数据达到某个神奇数量才启用的开关，而是查询服务的执行边界：主进程负责 IPC、生命周期和权限；Worker 独占 SQLite 连接，读取 Session、做增量同步、执行 FTS5/聚合查询并返回有界结果。
+索引同步和重查询放进一个长期存活的查询 Worker。Worker 不是等数据达到某个神奇数量才启用的开关，而是查询服务的执行边界：`stats-read-model` 插件（`packages/stats/stats-read-model/`，跑在独立服务进程里）负责协议方法、生命周期和权限；Worker 独占 SQLite 连接，读取 Session、做增量同步、执行 FTS5/聚合查询并返回有界结果。
 
 这样做的理由是 SQLite 本身可以很快，但同步的 Journal 解析、FTS5 批量导入、重建和聚合会占用 CPU；同步的 SQLite 查询 API（例如 `DatabaseSync`）还可能直接阻塞 JavaScript 线程。若等到百万行再补 Worker，通常会把 UI 卡顿、取消、重启和打包路径问题一起推迟到风险最高的时候。
 
@@ -536,7 +536,7 @@ Activity支持精确`model`/`providerId`与range/status/kind/FTS组合；旧stat
 
 ```mermaid
 flowchart LR
-    UI[Usage/历史页面] --> IPC[Desktop 主进程 IPC]
+    UI[Usage/历史页面] --> IPC[桌面主进程转发<br/>服务里的 stats-read-model 插件]
     IPC --> W[Query Worker]
     W --> DB[(usage-read-model.sqlite)]
     M[Runtime Session reader]
@@ -547,7 +547,7 @@ flowchart LR
     DB -.派生、可删除、可重建.-> J
 ```
 
-主进程不在每个分页请求中自己执行 SQL 聚合；它仍通过 Runtime Session reader 获取可验证的 Journal-derived activity 投影，再把落后 Session 的变更批次发送给 Worker。这样不会让 Worker 绕过 Provider/Session 边界。Agent Loop 也不经过 Worker 读取上下文。Worker 只服务前端查询和后台索引维护。
+桌面主进程只转发请求。插件不在每个分页请求中自己执行 SQL 聚合；它仍通过 Runtime Session reader 获取可验证的 Journal-derived activity 投影，再把落后 Session 的变更批次发送给 Worker。这样不会让 Worker 绕过 Provider/Session 边界。Agent Loop 也不经过 Worker 读取上下文。Worker 只服务前端查询和后台索引维护。
 
 Worker 任务包括：
 
@@ -565,7 +565,7 @@ Worker 不负责：
 
 ### 什么时候必须使用 Worker
 
-实现上统一使用 Worker；下面的数值是容量和路由的经验阈值，用于压测、限流和是否允许主进程内联小查询，不是 SQLite 的硬上限：
+实现上统一使用 Worker；下面的数值是容量和路由的经验阈值，用于压测、限流和是否允许服务主线程内联小查询，不是 SQLite 的硬上限：
 
 | 信号 | 建议处理 |
 | --- | --- |
@@ -588,14 +588,14 @@ Worker 有独立 V8 isolate 和 SQLite 连接，会增加固定进程开销。�
 - 同一时刻只允许一个 rebuild；普通查询可以排队但不能无限堆积。
 - 提供取消信号；页面关闭时取消未开始的查询，重建则在安全批次边界停止。
 
-因此，Worker 的内存成本是一个可预测的固定成本；不用 Worker 的代价则是把不确定的扫描和解析成本放在主进程，直接影响 UI 和 IPC。最终发布前必须记录 macOS/Windows 目标构建下的 Worker 常驻 RSS、重建峰值 RSS、CPU 时间和查询 p95。
+因此，Worker 的内存成本是一个可预测的固定成本；不用 Worker 的代价则是把不确定的扫描和解析成本放在服务主线程，直接拖慢 Agent 循环和所有客户端的请求。最终发布前必须记录 macOS/Windows 目标构建下的 Worker 常驻 RSS、重建峰值 RSS、CPU 时间和查询 p95。
 
 ### 兼容性与打包约束
 
 `worker_threads` 是 Node/Electron 内置能力，不需要部署外部服务，也不改变 Session 文件格式。主要兼容性风险在工程集成：
 
 1. Worker 脚本必须有稳定的构建产物路径，开发环境和打包后的 `asar`/resources 路径都要能定位。
-2. Worker 与主进程之间只传可结构化克隆的数据，不传数据库连接、文件句柄或巨型对象。
+2. Worker 与服务主线程之间只传可结构化克隆的数据，不传数据库连接、文件句柄或巨型对象。
 3. SQLite 文件只能由一个 Worker 拥有写连接；其他查询通过消息进入同一 Worker，避免多连接同时迁移 schema。
 4. 数据库使用 WAL 和明确的 schema/application id；版本不匹配时关闭旧连接并重建，不在未知 schema 上继续写。
 5. 应用退出时先拒绝新任务，再等待安全批次完成并关闭 SQLite；不能强杀后假设 revision 已推进。

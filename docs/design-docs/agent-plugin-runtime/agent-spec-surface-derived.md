@@ -98,7 +98,7 @@ type SessionSurfaceOperationV1 =
 - **Agent：** `agent-loop/src/loop.ts:154/244/354/586`，`agent-service`：`session-commands.ts`、`task-ledger.ts`、`task-events.ts`、`application.ts`。
 - **其他包：** `session-transcript/src/render.ts`（56、92、100、244）、`approval/auto-review/src/context.ts`、`subagent/src/manager.ts`、`background-tasks/src/registry.ts`、`todo/tool-todo/src/todo.ts`、`host/desktop-app/src/session-title.ts`、`session-persistence/src/recovery.ts`。
 - **client：** `sessions/session.ts:174`、`sessions/chat.ts`（270–282、729）、`sessions/trajectory.ts`。
-- **桌面主进程：** `runtime-registry.ts:699`（按 artifact 找引用）、`context-panel-service.ts:101`、`usage-catalog-projection.ts:16`、`usage-journal-projection.ts`、`usage-session-fallback.ts`。
+- **桌面主进程（实现时的位置）：** `runtime-registry.ts:699`（按 artifact 找引用）、`context-panel-service.ts:101`、`usage-catalog-projection.ts:16`、`usage-journal-projection.ts`、`usage-session-fallback.ts`。服务独立之后 `runtime-registry.ts` 已删除，`context-panel-service.ts` 在 `packages/host/agent-host/src/plugins/`，三个 `usage-*` 文件在 `packages/stats/stats-read-model/src/`。
 - **桌面渲染进程：** `trajectory/builder.ts:494`；`Composer.tsx`、`ComposerInput.tsx`、`SlashMenu.tsx`、`mermaid-renderer.ts` 里的 `surface` 是同名的其他东西，执行时核对确认。
 - **工具与文档：** `docs/tools/session-viewer/`（查看器显示 surface 节点）。
 

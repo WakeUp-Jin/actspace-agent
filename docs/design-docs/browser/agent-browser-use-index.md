@@ -47,7 +47,7 @@ Agent → packages/browser/tool-browser → Unix socket
 ```
 
 - Browser Tools 负责工具定义、权限、结果转换和 Turn transport；Runtime Core 不承载 CDP 逻辑。
-- Desktop main 负责组件准备、安装注册、实例发现、只读 probe、目标绑定与状态展示。
+- 本机服务里的 browser 插件（`packages/browser/`）负责组件准备、安装注册、实例发现、只读 probe、目标绑定与状态。Desktop main 只做需要 Electron 的三件事：选扩展源码目录、打开浏览器的扩展页、在文件管理器里显示扩展目录。
 - Go 单二进制同时提供 CLI、Native Messaging Host 和 command engine，管理 registry、Session ownership、等待、事件和批处理。
 - Chrome Extension 负责真实浏览器宿主权限、Tabs/History/TabGroups/Downloads 和 `chrome.debugger` 原语。
 - Locator Runtime 负责页面内 DOM 语义，由 Go 构建嵌入并注入，不依赖用户机器上的 Node 或 Playwright。

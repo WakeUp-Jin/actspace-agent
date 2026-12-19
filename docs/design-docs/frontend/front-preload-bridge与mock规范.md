@@ -4,15 +4,19 @@
 
 renderer 与 Electron main 之间只有一条通道：`window.actspace`。它的全部成员由一份契约生成，preload、main、mock 和测试都以这份契约为准。
 
+main 自己只处理要用 Electron 的成员（窗口、对话框、系统打开、资源监控、本地更新、快捷唤起、朗读播放）。其余成员按路由表转给本机服务的 Host 协议方法，业务逻辑在服务里。
+
 ## 1. 结构
 
 | 位置 | 作用 |
 | --- | --- |
 | `packages/util/shared/src/desktop-bridge/contract.ts` | **契约**：`desktopBridgeContract`，按业务域分组，每个成员一条 spec。唯一事实来源 |
 | `packages/util/shared/src/desktop-bridge/types.ts` | spec 构造函数（`invoke` / `invokeWithDefault` / `event` / `send` / `local`）与类型推导（`BridgeOf`、`SpecInput`、`SpecOutput`、`SpecPayload`） |
+| `packages/util/shared/src/desktop-bridge/routes.ts` | **路由表**：`desktopBridgeRoutes`，每个成员归谁处理。`electron` 只在主进程；`host` 转给同名协议方法；`adapter` 由主进程翻译成已有的协议方法；`split` 是主进程先做一个 Electron 动作、再调服务；`hostEvent` / `sessionEvent` 是服务事件转给界面；`preload` 是 `local` 成员。类型要求契约里每个成员都登记 |
 | `packages/util/shared/src/desktop-bridge/build-bridge.ts` | `buildBridge(contract, transport, locals)`：按契约生成冻结的 bridge 对象。preload 和 mock 共用 |
 | `apps/desktop/src/preload/index.ts` | 用 `ipcRenderer` 作为 transport 调 `buildBridge`，`exposeInMainWorld("actspace", bridge)`。不写任何业务逻辑 |
 | `apps/desktop/src/main/ipc/registry.ts` | `createIpcRegistrar`：`ipc.handle(contract.域.成员, handler)` / `ipc.on(...)`，统一做 sender 校验、guard、middleware、错误包装 |
+| `apps/desktop/src/main/ipc/direct.ts`、`apps/desktop/src/main/remote-hosts/` | 按路由表转发：`registerDirect` 是一对一转发的成员，`remote-hosts/desktop-adapter.ts` 及同目录文件是要翻译、要订阅或要拆两半的成员 |
 | `apps/desktop/src/main/ipc/guards.ts` | `IPC_INPUT_GUARDS`：channel → 入参 guard，覆盖契约里的每个 invoke；注册器按 channel 自动套用，查不到就拒绝注册 |
 | `apps/desktop/src/renderer/api/bridge.ts` | renderer 访问 bridge 的唯一入口：`getBridge()`、`hasPreloadBridge()`、`installBridge()`、`domainApi()` |
 | `apps/desktop/src/renderer/api/<域>.ts` | 每个域一个转发对象，如 `sessionsApi`、`hostsApi`、`eventsApi`（文件名用短横线：`quick-open.ts`、`english-learning.ts`、`browser-bridge.ts`） |
@@ -48,7 +52,7 @@ renderer 与 Electron main 之间只有一条通道：`window.actspace`。它的
 
 1. **channel 常量**：在对应常量表里加 key 和 channel 字符串。
 2. **契约成员**：在 `desktopBridgeContract` 的合适域里加一行，例如 `archive: invoke<S.SessionArchiveInput, S.SessionArchiveResult>(CH.archiveSession)`。新域需要同时新增 `renderer/api/<域>.ts`（`export const <域>Api = domainApi("<域>")`）。
-3. **main 注册**：
+3. **路由和实现**：在 `desktopBridgeRoutes` 里登记这个成员归谁。业务逻辑写成服务里的协议方法（在 `packages/util/shared/src/host-protocol/` 加方法，由对应的插件注册），main 只转发；只有要用 Electron 能力时才在 main 里写处理。然后在 main 注册：
    - invoke 成员：`ipc.handle(contract.域.成员, (input, event) => …)`，入参和出参类型由契约推导；
    - send 成员：`ipc.on(contract.域.成员, (input, event) => …)`，`input` 是 `unknown`，listener 自己校验；
    - event 成员：main 用常量 `webContents.send(CONST.key, payload)` 发送。

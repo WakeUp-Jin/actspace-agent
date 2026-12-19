@@ -15,6 +15,8 @@
 
 数字来自 run8（2026-11-07，约 800 秒，4 个会话，约 242 次请求，约 340 次自动审查），是采样期间这一项累计分配了多少 MB。run8 的工作量和之前几轮不同，只按单个函数对比。
 
+**进程一列写的是录制时的进程。** run1–run8 都录在 2026-12-13 之前，当时 Agent 循环、模型流式解析和会话读写都在 Electron 主进程里。服务边界（#153）之后这些代码跑在主进程拉起的本机服务进程里，下表写「主进程」的 P10、P5、P6、P9 现在都在服务进程。采样工具现在录不到服务进程，见[内存采样工具](../tools/heap-monitor/README.md)的「录不到的部分」；重跑对比之前要先补上这一块。
+
 | # | 进程 | 热点 | run8 分配 | 状态 | 方案 / 下一步 |
 |---|---|---|---|---|---|
 | P10 | 主进程 | **工具参数流式片段整段重解析**：pi-ai 每收到一个工具参数片段，就对已收到的全部参数做一次 `parseStreamingJson`（含 `repairJson`），参数越长越慢，是 O(n²)（`openai-completions.js`；`anthropic-messages.js`、`openai-responses-shared.js` 同样如此）。我们的适配层（`packages/llm/llm-pi-ai/src/pi-ai-stream.ts`）只用 `delta`，不用这份中间结果 | 约 1.9 GB（2026-11-07 用 `analyze.mjs` 复查 run8 时发现） | 待拍板 | 建议在现有 `patches/@earendil-works__pi-ai@1.5.0.patch` 里去掉片段时的解析，只在工具调用结束时解析一次；要先确认 pi-ai 自己的 `partial` 消息有没有别的读者 |
@@ -22,7 +24,7 @@
 | P6 | 主进程 | `sharedView` / `assertJson` | 约 295 MB | 待查 | 同上 |
 | P7 | 渲染进程 | 每个实时事件都重算整份聊天投影：`selectChatSession` / `projectChatWindow` / `applyLiveEvent` | 约 175 MB | 待查 | 查是否能只更新受影响的消息 |
 | P8 | 渲染进程 | `toolPreview` | 约 91 MB | 待查 | 查是否每帧重算 |
-| P9 | 主进程 | `usage-source-cache.ts` 对每个会话调 `inspectSessionEvents` 后再过滤 | 未单独测 | 待查 | 低频（统计页），先确认触发频率 |
+| P9 | 主进程 | 统计页的回退读取对每个会话调 `inspectSessionEvents` 后再过滤。录制时的 `usage-source-cache.ts` 已随统计页重做删除，现在的入口是 `packages/stats/stats-read-model/src/plugin.ts` 里的 `inspectSessionEvents` | 未单独测 | 待查 | 低频（统计页），先确认现在还有哪些调用、触发频率多少 |
 
 ### P5、P6 的线索（2026-11-10）
 

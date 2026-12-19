@@ -264,7 +264,7 @@ Kimi thinking 等供应商差异由当前 pi-ai adapter / 私有 wire 实现处�
 - 不设置全局 `HTTP_PROXY` / `HTTPS_PROXY`，不修改 Electron session 全局代理。
 - 首版仅接受 `http://` / `https://` 代理地址，典型值为 `http://127.0.0.1:7890`。
 - 首版拒绝 URL 中出现 username/password；未来支持代理认证时，凭据必须进入加密 secrets 存储。
-- 代理地址校验在 main 进程完成，renderer 只提交结构化设置。
+- 代理地址校验在服务里完成，renderer 只提交结构化设置。
 - 编辑已启用代理的服务商时，renderer 不回显脱敏地址；更新契约使用三态语义：省略 `proxy` 保持原值，传入新 URL 表示替换，`{ enabled: false, url: null }` 表示清除。
 
 OpenAI Node SDK 可通过 `fetchOptions.dispatcher` 接受 `undici.ProxyAgent`。实现时 `undici` 必须作为直接依赖，不依赖 lockfile 中的传递依赖。
@@ -402,12 +402,12 @@ OpenRouter 连接成功后自动安装少量精选模型，覆盖：
 
 “添加模型”弹窗从 OpenRouter 当前模型目录搜索并添加模型。目录加载：
 
-- 仅在 main 进程发起。
+- 仅在服务进程发起，renderer 和 Electron main 不直接请求。
 - 使用 OpenRouter 自己的 API Key、Base URL 和代理。
 - 成功结果归一化后缓存到 主目录的 `cache/` 下（可重建的数据放 `cache/`，见[目录布局设计](../core-directory-layout.md)）。
 - 缓存记录 `fetchedAt` 和来源 URL；默认 24 小时后视为 stale，但仍可离线浏览。
 - 用户可显式“重新加载”；失败时保留旧缓存并显示错误与重试入口。
-- 重新加载成功后，main 进程同步重建所有已安装 `provider-catalog` 模型的能力快照，确保 reasoning、effort、价格和上下文等易变元数据不要求用户删除再添加。
+- 重新加载成功后，服务同步重建所有已安装 `provider-catalog` 模型的能力快照，确保 reasoning、effort、价格和上下文等易变元数据不要求用户删除再添加。
 - 添加模型或目录能力刷新完成后，Settings 必须通知 App 根层重新计算 usable models，使 Composer 和任务模型候选立即更新，不依赖重启或切换其他设置。
 
 目录项至少展示：
@@ -614,7 +614,7 @@ renderer 只调用结构化 IPC：
 
 ## 安全约束
 
-- API Key 使用 main-only `secrets.json` v2 明文存储，文件权限固定为 `0600`；renderer 永不获得明文。该权限只隔离同机其他用户，不等同于静态加密。
+- API Key 使用只有服务读写的 `secrets.json` v2 明文存储，文件权限固定为 `0600`；renderer 和 Electron main 永不获得已存的明文。该权限只隔离同机其他用户，不等同于静态加密。
 - OpenRouter 模型调用 Key 与 Management Key 分字段存储：前者用于模型、目录和连接测试，后者只用于需要 Management Key 的 `/credits` 账户余额请求。
 - `secrets.json` 读取、格式校验、权限收紧或旧版迁移失败时，所有凭据写操作必须停止，原文件保持不变，renderer 只显示脱敏存储错误。
 - Base URL 和代理 URL 只允许 `http:` / `https:`；连接测试前解析并规范化。
@@ -658,7 +658,7 @@ renderer 只调用结构化 IPC：
 - utility 模型可用、不可用、主模型 fallback、确定性 fallback。
 - 动态模型 toolUse unknown 不进入 chat / explore。
 
-### Desktop main
+### 服务（设置与模型连接）
 
 - Key 明文文件权限、旧密文迁移、连接、移除与 renderer 脱敏视图。
 - 连接测试与 catalog reload 使用同一代理配置。

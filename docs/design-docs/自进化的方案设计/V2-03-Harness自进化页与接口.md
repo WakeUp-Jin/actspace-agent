@@ -286,16 +286,16 @@ Daytona 的话同理，名字换掉。
 
 ### 4.1 桌面端接线
 
-照 `plugins.getBundles` 现在的走法，不经过 RPC：
+2026-12-13 服务独立之后，这一组接口都是 Host 协议的同名方法：
 
 ```
-页面 → window.actspace.harnessEvolution.*（desktop-bridge 契约里新增一组）
-     → preload 转发 → 主进程 IPC 处理和入参校验
-     → runtimeRegistry 取到 harness.evolution 服务 → 调方法
+页面 → window.actspace.harnessEvolution.*（desktop-bridge 契约里的一组）
+     → preload 转发 → 主进程做入参校验后转给本机服务
+     → 服务里的协议方法 harnessEvolution.* → harness.evolution 服务
 ```
 
 - Host 没有启动时，页面显示"Harness 还没有启动"，不提供离线读取。
-- 推送：主进程订阅 `subscribe`，用新的事件通道 `harnessEvolutionChanged` 发给渲染层（和 `reviewChanged` 同一种做法）。页面和左侧入口的数量收到通知后重新拉 `overview()` 和 `listEdits()`。
+- 推送：服务发 `harnessEvolutionChanged` 事件，主进程转给渲染层（和 `reviewChanged` 同一种做法）。页面和左侧入口的数量收到通知后重新拉 `overview()` 和 `listEdits()`。
 - 远程 Host 这一版不接。
 
 ### 4.2 打开轨迹

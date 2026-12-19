@@ -10,7 +10,7 @@
 
 V0 需要满足：
 
-- 用户可以在设置页配置图片生成 API Key、Base URL 与模型名称；Key 明文只存在于 Electron main Host / v2 Runtime 运行时，Base URL 和模型名称作为非敏感配置保存。
+- 用户可以在设置页配置图片生成 API Key、Base URL 与模型名称；Key 明文只存在于服务进程（设置插件和 v2 Runtime 运行时），Base URL 和模型名称作为非敏感配置保存。
 - 插件贡献 `generate_image`，Agent / Chat 模式允许该工具；缺 Key 时执行返回 `IMAGE_GENERATION_NOT_CONFIGURED`，不通过 Key 动态删减 schema。
 - 模型可以选择生成数量 `n`，范围为 1 到 10，未传时默认 1。
 - 一次工具调用对应一次图片生成请求，返回的每张有效图片都保存为独立会话产物。
@@ -84,7 +84,7 @@ Search providers    → Zhipu / Tavily / TinyFish / Exa
 Image generation    → one user-configured OpenAI-compatible endpoint
 ```
 
-三类服务可以复用同一套 main-only 凭据文件、连接/断开 IPC 和密钥表单交互，但共享基础设施不代表共享业务类型。V0 使用单例 `imageGeneration` 设置，不虚构 `ImageGenerationProviderId`，也不把它加入 `ProviderId` 或 `SearchProviderId`。
+三类服务可以复用同一套只有服务读写的凭据文件、连接/断开接口和密钥表单交互，但共享基础设施不代表共享业务类型。V0 使用单例 `imageGeneration` 设置，不虚构 `ImageGenerationProviderId`，也不把它加入 `ProviderId` 或 `SearchProviderId`。
 
 ## 5. 工具参数契约
 
@@ -275,7 +275,7 @@ interface ImageGenerationSettingsView {
 - 用户可以只修改 Base URL 或模型名称而不重新输入已保存的 Key；保存后下一轮 Runtime 使用新配置。
 - 状态使用「已配置」而不是「已连接」：V0 保存时不发起连接探针，不能把本地存在 Key 误表述为上游鉴权已经验证。
 - UI 只读取 `hasApiKey`，不读取旧 Key 明文，也不把 Key 写进 renderer store。
-- Key 以明文写入 main-only `secrets.json` v2，文件权限固定为 `0600`；renderer 不读取文件或明文。
+- Key 以明文写入只有服务读写的 `secrets.json` v2，文件权限固定为 `0600`；renderer 不读取文件或明文。
 - Base URL 和模型名称规范化后写入 `settings.json`，不进入 `secrets.json`。
 - 服务在每次调用时从设置插件读取图片服务的 Key（`image` 前缀）和 `media.imageGeneration` 里的服务地址、模型，向 executor 注入显式 apiKey/baseUrl/model（`packages/host/agent-host/src/node-ports/tool-host-services.ts`）；executor 不直接读取 `process.env`。
 - 插件注册不依赖 Key。每一步按模式、Scope 和工具开关决定可见性。每次调用读取最新的 Base URL、模型和 Key，执行时缺配置仍返回不可重试的 `IMAGE_GENERATION_NOT_CONFIGURED`。
@@ -400,7 +400,7 @@ run log 可以记录：
 
 ### Shared / Desktop
 
-- settings：图片生成 Key 只返回 `hasApiKey`，Base URL 与模型名称可读写，main-only `0600` 凭据存储与清除路径正确。
+- settings：图片生成 Key 只返回 `hasApiKey`，Base URL 与模型名称可读写，只有服务读写的 `0600` 凭据存储与清除路径正确。
 - session selectors：running / completed / partial / failed preview 都能恢复。
 - renderer：图片工具单行状态、长 prompt 截断、本轮产物栏、点击加载与右侧 Image Tab。
 - session artifact：合法图片读取、越界路径、逃逸 symlink、伪造扩展名和大小上限。

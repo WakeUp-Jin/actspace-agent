@@ -136,5 +136,5 @@ iPhone Safari 打开 `http://43.142.183.224:4318/`：
 - [ ] **添加到主屏幕。** 从主屏幕打开，仍记得服务器、自动连上并显示列表（http 下没有 Service Worker，离线打不开是预期内的）。
 - [ ] **横竖屏和键盘。** 横竖屏各看一眼，没有横向滚动；键盘弹出时输入框不被遮挡。
 - [ ] **深色模式**（可选）。设置 → 外观 → 深色，走一遍列表、会话、审批面板。
-- [ ] **用完停服务。** `ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'`，并删掉 `~/.actspace/env` 里的 key 行：这是公网明文 ws。
+- [ ] **用完停服务。** `ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'`，并在桌面端「Agent 服务器」里移除这台服务器上的模型（key 存在服务器的 `~/.actspace/secrets.json` 里）：这是公网明文 ws。
 - [ ] **验收后的收尾。** [Web / PWA 规范](design-docs/frontend/front-web-pwa客户端规范.md)的状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。

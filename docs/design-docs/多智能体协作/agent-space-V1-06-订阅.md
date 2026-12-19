@@ -213,8 +213,8 @@ interface SourceEvent {
 
 来源账号的密钥（飞书的 App Secret、GitHub 令牌、邮箱授权码）和 webhook 订阅的密钥，按现有的规矩放：
 
-- 存在 `secrets.json`，新增一类键。不进 `settings.json`、会话日志、界面层、日志。
-- 只有 Electron 主进程读写，再通过一个 Host 端口交给订阅模块。来源插件的配置里不出现密钥。
+- 存在 `secrets.json`，新增一类键。不进 `service-settings.json`（那里只有密钥引用）、会话日志、界面层、日志。
+- 只有服务里的设置插件读写（`subscription` 前缀，`packages/settings/settings/src/secrets.ts`），订阅模块经设置插件的 `subscription` 端口拿。Electron 主进程不读。来源插件的配置里不出现密钥。
 - 订阅和来源账号的记录里只存「用哪个密钥」，不存密钥本身。
 
 ## 11. 要改的地方
@@ -247,7 +247,7 @@ interface SourceEvent {
 | --- | --- |
 | 仓库里没有任何聊天软件、webhook、定时表达式的代码；Host 的 HTTP 只提供静态文件，不能挂别的路径；桌面端本机没有对外提供服务的端口（只有 SSH 转发时临时占用的本机端口） | `packages/host/agent-host/src/server.ts`，`apps/desktop/src/main` |
 | 定时「存下一次时间、每 30 秒看一次、错过了补一次」已有范例 | `packages/harness-evolution/harness-engineer/src/service.ts`、`state.ts` |
-| `secrets.json` 是严格的白名单，出现不认识的键会整体判为无效，所以加新密钥要改解析 | `apps/desktop/src/main/settings/secrets-file.ts` |
+| `secrets.json` 是严格的白名单，出现不认识的键会整体判为无效，所以加新密钥要改解析 | `packages/settings/settings/src/secrets.ts`（写这份设计时在桌面主进程的 `settings/secrets-file.ts`） |
 | 飞书长连接：只支持企业自建应用；3 秒内要确认；重发 4 次（15 秒、5 分钟、1 小时、6 小时）；同一应用多个连接时只有一个收到；去重用消息 id | 飞书开放平台文档 |
 | GitHub：认证后每小时 5000 次；内容没变的请求不计入；轮询要遵守返回的间隔 | GitHub 文档 |
 | 「先存后确认」「来源只认一个窄入口」「外部内容统一标成不可信」 | DeepSeek Harness 的 `experimental/im`、`webhook`，见概念决策第 4.8 节 |

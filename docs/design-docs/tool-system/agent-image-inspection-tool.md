@@ -53,7 +53,7 @@ inspect_image({
 - 用量只采用该次视觉响应归一化的字段。失败、取消保留已报告的部分用量；缺失和崩溃后未终结保持未知，显式零保留为零。没有启动事实的历史工具调用不能补算请求或 Token。
 - 两类事实均为 required codec、`surface: null`，不生成助手消息，不把视觉用量混进主 `step/end`，也不改变模型历史或 Context。Journal 保存可追踪身份、时间、状态和用量，不保存像素、Base64、凭据或视觉请求正文。
 - Usage 每个尝试计一次真实请求，重试按同一逻辑请求归组；轨迹显示独立视觉请求、实际模型及用量，并可跳回父工具。历史分页的请求偏移包含辅助启动事实；大父工具结果的延迟加载不能裁掉辅助事实。
-- 投影语义变化同时失效派生行和游标：Desktop SQLite schema 13、JSON UsageSourceCache v3 从既有 Journal 重建；不重写原 Journal。重开、增量跨批、重试、取消和未知用量必须与完整重放一致。
+- 投影语义变化同时失效派生行和游标：统计的 SQLite 派生库随 schema 版本升级从既有 Journal 重建；不重写原 Journal。重开、增量跨批、重试、取消和未知用量必须与完整重放一致。
 
 事件不变量见[事件模型](../agent-plugin-runtime/agent-spec-dsh-event-model.md)，未知字段和费用规则见[用量与费用](../model-context/agent-model-catalog-and-usage-cost.md)。
 

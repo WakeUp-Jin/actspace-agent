@@ -103,8 +103,8 @@
 
 ### 7.2 Harness 指标
 
-- 现状：原始数据由后端记录（会话日志、`<dataRoot>/harness/stats/`）；汇总和查询在桌面应用的主进程里（`apps/desktop/src/main/runtime-v2/`，约 3,300 行），只有统计页能调用。Agent 调不到，装在服务器上的 Host 完全没有。
-- 改成：汇总和查询搬到后端，做成插件，提供一个服务。统计页改为向它要数据，页面不变。Harness 工程师通过一个查询工具拿到同一份数字。这也补上了 [11](11-Harness统计设计.md) 里留给第二期的"Agent 查询工具"。
+- 设计时的现状：原始数据由后端记录（会话日志、`<dataRoot>/harness/stats/`）；汇总和查询在桌面应用的主进程里，只有统计页能调用。Agent 调不到，装在服务器上的 Host 完全没有。
+- 改成（已实现，`packages/stats/stats-read-model/`）：汇总和查询搬到后端，做成插件，提供一个服务。统计页改为向它要数据，页面不变。Harness 工程师通过一个查询工具拿到同一份数字。这也补上了 [11](11-Harness统计设计.md) 里留给第二期的"Agent 查询工具"。
 - **用量统计一起搬。** 用量统计、Harness 统计，以及同一个 Worker 里的上下文历史和 Bash 程序统计，共用一个 Worker 和一个缓存库（`<dataRoot>/cache/usage-read-model.sqlite`），整个一起搬，不拆。这些代码不依赖 Electron，阻碍只有两处：读会话日志要抽成接口，Worker 文件的路径要按打包方式解析。
 - 人和 Agent 看同一份事实（11 的 D1）。
 

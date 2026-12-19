@@ -1,6 +1,6 @@
 # 种子 Agent 与「手」
 
-> 本文保留 2026-12-02 的初版方案。当前连接和配对凭据由独立服务管理，见[服务边界 V2](../架构优化/服务边界-V2-02-连接和凭证.md)。逐工具注册代理的方案已由固定工具 `remote_hand` 取代，执行判断和审批见[服务边界 V3](../架构优化/服务边界-V3-01-手.md)。
+> 本文保留 2026-12-02 的初版方案。当前连接和配对凭据由独立服务管理，见[服务边界 V2](../架构优化/服务边界-V2-02-连接和凭证.md)。逐工具注册代理的方案已由固定工具 `remote_hand` 取代，执行判断和审批见[服务边界 V3](../架构优化/服务边界-V3-01-手.md)。服务器上的模型和密钥不再用 `host.setModel` 和 `~/.actspace/env`，见[部署后直接可连](agent-seed-deploy-and-remote-model.md)第 5 节。协议号现在是 `actspace-host/2`，见 [Host 指南](agent-host-guide.md)。
 
 把后端做成一个能装到 Linux 服务器上的小 Agent（种子），并规定它不配模型时怎样把自己的工具交给桌面端的 Agent 使用。
 
@@ -275,7 +275,7 @@
 | `hand.cancel` | 按 `callId` 取消 |
 | `hand.result` | 按 `callId` 取已经记下来的结果，或者接上还在执行的那一次 |
 | 事件 `hand-tools-changed` | 走已有的 `host.observe` 通道 |
-| `host.setModel` | 已配对设备给服务器配置、更换或移除唯一的模型，空闲时才接受，写入后正常停机由 systemd 拉起，见[设计 5.1](agent-seed-deploy-and-remote-model.md#51-协议) |
+| `host.setModel` | 已删除（2026-12-13）。现在由 `modelConnections.applyRemote` 写模型连接，立刻生效、不重启，见[设计 5.1](agent-seed-deploy-and-remote-model.md#51-协议) |
 | `host.describe` 新增字段 | `role: "hand" \| "agent"`、`hostName`、`platform: { os, arch }`、`capabilities.hand`、`capabilities.setModel` |
 
 兼容规则（现在代码里是协议号全等，没有成文规则，这里定下来）：**加方法、加字段不升协议号，客户端按 `host.describe` 的 `capabilities` 判断对面会不会。** 旧桌面端连新服务器：看不到手，其余照常。新桌面端连旧服务器：`capabilities.hand` 不存在，不当它是手。
@@ -328,7 +328,7 @@ curl -fsSL <安装脚本地址> | sh
 | 开机自启 | 写 systemd 服务并启动。普通用户用用户级服务；linger 没开时先自动开，开不了就打印那一条命令后退出，不半途写服务；root 用系统级服务 |
 | 装完打印 | 版本、模式、工作区、连接码 |
 | 之后的命令 | `actspace-agent pair`（可加 `--address`、`--ssh-alias`）、`model add`（Anthropic 可加 `--auth-scheme`）、`status`、`devices`、`revoke`、`upgrade`、`uninstall` |
-| 搜索 key 等密钥 | 只能走环境变量，配置文件里没有字段。安装脚本建 `~/.actspace/env`，systemd 服务用 `EnvironmentFile` 读它；`model add` 写的模型 key 也放这里 |
+| 搜索 key 等密钥 | 都在服务的 `secrets.json` 里，服务不从环境变量读（见 [SECURITY](../../SECURITY.md)「密钥与环境变量管理」）。模型 key 由 `model add` 或桌面下发写入。安装脚本不建 `~/.actspace/env`，systemd 服务也不用 `EnvironmentFile` |
 | 换下载源 | 环境变量 `ACTSPACE_REGISTRY`，默认 npmmirror，海外服务器可以改成 npm 官方 |
 
 现在 `pnpm package:agent-cli` 已经能打出纯 JS 的包（约 18 MB），这一版在它的基础上加发布配置、平台子包和安装脚本。
