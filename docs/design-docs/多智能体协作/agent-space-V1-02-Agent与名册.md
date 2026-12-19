@@ -236,7 +236,7 @@ Agent 按需查自己的历史，不新增记忆。每轮结束时，会话生�
 | 新包 `packages/util/append-store` | 通用追加存储 `AppendOnlyJsonl`（顺序号、校验、串行写、截掉写了一半的尾行）；`harness-control` 的 `SelectionStore` 改成用它，行格式不变 |
 | `packages/core/agent-service` 的 `service.ts`、`run-manager.ts` | 冷会话叫醒 `wakeSession(id, { resumePaused, prepare })`、启动扫描 `wakePendingSessions(ids)`；连续两次没跑完才挡住来信（用户停止、关机不计数） |
 | `packages/core/runtime` 的 `session/session-controller.ts`、`packages/host/agent-host/src/rpc.ts` | `createMainSession` 第六个可选参数 `ownership: { agentId?, space? }`；Host RPC `sessions.create` 加可选 `agentId`，只接受名册里的全局 Agent，局部 Agent 和不存在的 Agent 被拒并写明原因 |
-| `packages/stats/stats-read-model`、`apps/desktop/src/main/runtime-v2/fixed-renderer-ipc.ts` | 统计库 `session_catalog` 补 `owner_agent_id`、`space_id` 两列（不升库版本）；普通列表在分页和分组前排除 Space 会话 |
+| `packages/stats/stats-read-model`、会话列表接口（实现时在桌面主进程的 `fixed-renderer-ipc.ts`，该文件已删除，列表现在由服务的协议方法给出） | 统计库 `session_catalog` 补 `owner_agent_id`、`space_id` 两列（不升库版本）；普通列表在分页和分组前排除 Space 会话 |
 | `packages/util/shared/src/home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `agents/` |
 | 服务启动 | 第 8.1 节的根配置保留在原处 |
 
@@ -273,7 +273,7 @@ Agent 按需查自己的历史，不新增记忆。每轮结束时，会话生�
 
 **Host 一侧的条目被改时（待用户定）。** 引擎类 10 项、资源类 15 项、外壳 3 项（清单见执行计划决策记录），现在被 Agent 的修改碰到一律 `check-failed`，写明「整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness」。这和 8.2「所有插件都能改」有出入：引擎类按设计「只对这个 Agent 生效」做不到。用户要定三件事：引擎类和外壳是否永远不让 Agent 改；两边都装的 `llm-service`、`context-texts` 的 Host 那份要不要能替换；资源类里哪些先搬进 harness。设置里开关插件包（Host 自己发起的修改）仍走底座路径，可以重启生效。
 
-**新建会话带 Agent（RPC）。** Host RPC `sessions.create` 有可选 `agentId`，只接受名册里的全局 Agent；局部 Agent 和不存在的 Agent 被拒，错误写明原因；`agentId` 写成会话的第一条 `session/agent-set`。桌面主进程不经 `HostRpc`，新建会话时直接传 `agentId`（`fixed-renderer-ipc.ts`），由 registry 按名册检查。
+**新建会话带 Agent（RPC）。** Host RPC `sessions.create` 有可选 `agentId`，只接受名册里的全局 Agent；局部 Agent 和不存在的 Agent 被拒，错误写明原因；`agentId` 写成会话的第一条 `session/agent-set`。桌面主进程把界面的 `sessions.create` 转成同名协议方法，带上 `agentId`（`apps/desktop/src/main/remote-hosts/sessions.ts`），由服务按名册检查。
 
 
 ## 10. 核实结果

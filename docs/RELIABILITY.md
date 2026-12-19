@@ -35,13 +35,13 @@ Windows 启动时先显示加载窗口。本机服务首次就绪前失败，主
 - 一个 Host 进程只允许存在一个 ready Profile root。
 - Desktop 与 CLI 共享 `bootProfileRuntime()`、Profile / Bundle / Patch、领域插件和 shutdown 语义，不实现第二套 Agent engine。
 - Cordis 管理插件 Service / Effect 生命周期；Host 管理 credentials、filesystem、shell、browser 和 UI ports。
-- 配置或插件集合变化采用 restart-only。运行中的实例不热替换 Plugin Entry；diagnostics 必须能报告 `restartRequired`。
+- 插件的替换时机分三种：工具类改动在当前这一轮的下一步生效，其它 Harness 插件在没有对话运行时生效，Host 插件重启后生效；改坏了自动回退（见[修改流程与生效](design-docs/自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)）。持久化的 Harness 选择和当前 Host 契约对不上时不加载这个选择，诊断里报 `RESTART_REQUIRED`。
 - 沙箱继承模式只能由 Host 的显式启动参数打开（CLI `--sandbox-inherited` 写进 Host 沙箱端口），不读环境变量，也不来自插件配置。CLI `--harness` 按指定选择启动，要求 `--data-dir` 下没有选择历史，挂载失败以 `HARNESS_SELECTION_INVALID`（退出码 3）结束，不回退到默认 Harness。
 - Boot 中途失败时必须按逆序释放已经激活的资源。`dispose()` 应可重复等待同一个关闭结果，不能重复执行 finalizer。
 
 ## Provider 与工具
 
-- Desktop 真实会话使用设置页保存的 provider credential；CLI 使用显式进程环境变量。mock 只允许测试、fixture 或用户显式传入 `--mock`，不得静默代替真实请求。
+- 真实会话使用服务里保存的 provider credential（桌面端在设置页录入，命令行用 `actspace-agent model add`）；环境变量只用于一次性 `run --model` 的临时连接（见 [SECURITY](SECURITY.md)）。mock 只允许测试、fixture 或用户显式传入 `--mock`，不得静默代替真实请求。
 - LLM request、retry、usage 与错误必须落到稳定 Journal event；原始 Authorization、Cookie、provider header 和未经脱敏的错误正文不得进入 Journal、Projection 或日志。
 - 工具执行必须经过 definition validation、policy、approval、prepared execution、checkpoint 和 ordered commit。副作用是否发生不确定时，必须返回 outcome-unknown，而不是猜测成功或自动重试。
 - 工具大输出和二进制内容进入 Session-owned artifact；Journal 和 renderer 只持久化结构化摘要与 artifact reference。

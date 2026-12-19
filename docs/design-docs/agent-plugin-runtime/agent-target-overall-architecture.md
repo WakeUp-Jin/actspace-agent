@@ -30,7 +30,7 @@ flowchart TD
 | --- | --- | --- |
 | CLI 适配器 | 参数、输出/退出、managed Runtime 加载与 Host ports | `apps/cli/src/runtime-v2/{host,host-adapter,host-command}.ts` |
 | 独立 Host | 认证、网关、文件、订阅、维护；drain/强停/诊断 | `packages/host/agent-host/src/{bootstrap,lifecycle}.ts` |
-| Desktop Host | Electron、Main-only 凭据、IPC、本机能力与远端连接 | `apps/desktop/src/main/runtime-v2/` |
+| 桌面客户端 | Electron 窗口、IPC 和要用 Electron 的本机能力。凭据、会话和远端连接都在服务里，主进程不装配 Runtime | `apps/desktop/src/main/`（`ipc/`、`remote-hosts/`） |
 | Runtime / Boot | Profile composition、可信 codec 发现、Cordis 装配和 shutdown | `packages/core/runtime/`、`packages/composition/boot/` |
 | Harness 控制 | 固定产物、候选验证、授权启用、恢复与选择 | `packages/harness-evolution/harness-control/` |
 | 应用和调度 | AgentApplication 应用操作、AgentService 任务调度、ManagedRuns 持有运行实例 | `packages/core/agent-service/`、`packages/core/runtime/src/harness/managed-runs.ts` |

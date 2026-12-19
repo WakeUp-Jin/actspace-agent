@@ -434,7 +434,7 @@ Tool renderer hint 永远是 optional enhancement，不能声明 required。一�
 
 ### 9.1 Desktop
 
-- Electron main 持有 BootedRuntimeProfile、Desktop App Service 和 projection subscription；
+- 本机独立服务持有 BootedRuntimeProfile 和投影。Electron main 不装配 Runtime，只经 Host 协议订阅（`sessions.observe`）再转给 renderer；
 - preload 暴露 typed、窄化、可取消的 snapshot / stream IPC；
 - renderer 不接触 Cordis Context、Session 文件、artifact 路径或 executor；
 - renderer reload 执行 snapshot + cursor 握手，不依赖旧 React state 恢复；
@@ -843,7 +843,7 @@ Runtime 的 SessionReadModel 组合 Surface、tool lifecycle、workspaceRoot、u
 
 `RuntimeSessionController.readProjection` 返回全会话水位、snapshot/values、window、activeMessageIds 和 deferredToolCalls。用户 Task 消息可以位于 turn/start 前；历史页尾不能覆盖最新 facts。大工具传输裁剪不修改 Journal 原文；完整导出不得只复制已加载页。
 
-ClientSessionStore 按 sessionId 管理 facts/window/live overlay，请求 generation 防旧响应覆盖新状态；equal-seq same-value 幂等，equal-seq conflict 触发 resync。Desktop main 负责权限、传输和 live adapter，renderer 共用一个 Session store。Chat、Trajectory、Tool Card 各自展示，不创建独立历史文件。
+ClientSessionStore 按 sessionId 管理 facts/window/live overlay，请求 generation 防旧响应覆盖新状态；equal-seq same-value 幂等，equal-seq conflict 触发 resync。Desktop main 负责传输和 live adapter（权限在服务里判断），renderer 共用一个 Session store。Chat、Trajectory、Tool Card 各自展示，不创建独立历史文件。
 
 
 ### 轨迹的上下文来源与子会话工具（2026-10-18）

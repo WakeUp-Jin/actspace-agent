@@ -139,7 +139,7 @@ Agent Loop 在每轮开始时固定扩展列表。切换或关闭目标后，已
 
 同一次保存里修改语音参数并填入新 Key 时，先按打开设置时的版本提交语音参数。版本冲突时保留输入，不写入新 Key。参数提交成功后再独立保存 Key，更新或断开成功都要刷新设置版本，避免接下来的编辑沿用旧版本。如果第二次写入失败，已保存的语音参数仍然生效。
 
-MiniMax Key 单独存于现有 main-only secret store，凭据 ID 为 `speech-minimax`，不混用文本模型连接 Key。Renderer 仅在用户输入保存时传入新 Key，保存后清空输入；读取只返回存在性。Host 每次合成解析当前配置和凭据，不将 Key 放入插件 manifest/config、Session、日志或错误 DTO。
+MiniMax Key 单独存于服务的 `secrets.json`（`speech` 前缀），凭据 ID 为 `speech-minimax`，不混用文本模型连接 Key。Renderer 仅在用户输入保存时传入新 Key，保存后清空输入；读取只返回存在性。Host 每次合成解析当前配置和凭据，不将 Key 放入插件 manifest/config、Session、日志或错误 DTO。
 
 首版使用中国站 `https://api.minimaxi.com/v1/t2a_v2`，Bearer 认证、非流式响应、hex 音频、MP3；国际站账户与中国站凭据不默认为兼容，不自动跨区域切换。设置页说明使用 MiniMax 中国站 Key、英文文本会发送至 MiniMax。
 

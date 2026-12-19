@@ -2,7 +2,7 @@
 
 本文写左侧菜单「Harness 自进化」页的样子和交互，以及它背后的几样东西：Host 提供的服务、被动修改多出来的数据、设置存在哪、目录怎么放。
 
-**状态：设计已确认，未实现。**
+**状态：已实现（2026-12-02）。**
 - 流程和状态见 [V2-01](V2-01-Harness工程师-被动自进化.md)，评估见 [V2-02](V2-02-评估-用Harbor对比两个版本.md)。
 - 视觉沿用 [front-视觉token规范](../frontend/front-视觉token规范.md)。
 - 待审核列表和修改详情页（3.3）是「列表只留标题，点标题整页换成详情」（2026-12-16 确认），版式和交互以 3.3 和 3.8 为准。
@@ -286,16 +286,16 @@ Daytona 的话同理，名字换掉。
 
 ### 4.1 桌面端接线
 
-照 `plugins.getBundles` 现在的走法，不经过 RPC：
+2026-12-13 服务独立之后，这一组接口都是 Host 协议的同名方法：
 
 ```
-页面 → window.actspace.harnessEvolution.*（desktop-bridge 契约里新增一组）
-     → preload 转发 → 主进程 IPC 处理和入参校验
-     → runtimeRegistry 取到 harness.evolution 服务 → 调方法
+页面 → window.actspace.harnessEvolution.*（desktop-bridge 契约里的一组）
+     → preload 转发 → 主进程做入参校验后转给本机服务
+     → 服务里的协议方法 harnessEvolution.* → harness.evolution 服务
 ```
 
 - Host 没有启动时，页面显示"Harness 还没有启动"，不提供离线读取。
-- 推送：主进程订阅 `subscribe`，用新的事件通道 `harnessEvolutionChanged` 发给渲染层（和 `reviewChanged` 同一种做法）。页面和左侧入口的数量收到通知后重新拉 `overview()` 和 `listEdits()`。
+- 推送：服务发 `harnessEvolutionChanged` 事件，主进程转给渲染层（和 `reviewChanged` 同一种做法）。页面和左侧入口的数量收到通知后重新拉 `overview()` 和 `listEdits()`。
 - 远程 Host 这一版不接。
 
 ### 4.2 打开轨迹

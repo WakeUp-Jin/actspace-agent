@@ -65,7 +65,7 @@ type FileScope = "workspace" | "all";
 | `packages/session/session-journal` | 权限事件 strict codec |
 | `packages/session/session-projection` | 当前 mode 与有效 Session Grant 投影 |
 | `packages/core/runtime` | Session、Agent、Projection 与 Tool Environment 组装 |
-| Desktop main | 审批、模式变更和撤销 IPC |
+| Host 协议与 Desktop main | 审批请求、决定、模式变更和撤销都是协议方法和事件，由服务处理；Desktop main 只把它们转成界面 IPC |
 | Renderer | 请求展示与受限用户 decision |
 | CLI | `default/full-access` 与 `once/deny`；首版不启用 Session Grant |
 
@@ -77,7 +77,7 @@ Tool Runtime PermissionEngine <--- Session Permission Projection
             |
       ApprovalBroker
        /          \
-Desktop main     CLI adapter
+协议客户端       CLI adapter
             |
      Session Journal
 ```

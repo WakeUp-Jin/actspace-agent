@@ -2,7 +2,7 @@
 
 规定飞书、邮件、GitHub 这类有账号的来源怎么从 Space 里挪到全局设置，成为「渠道」：接入一次，再选消息送到哪个 Space。
 
-> 状态：**设计已确认，已实现**（2026-12-05 写，实现记录见 [history](../../histories/2026-12/20261205-1508-channels-settings.md)）。起因是手动验收时添加飞书要起两次名字（订阅一个、账号一个），表单也太长。讨论结论和细节都已由用户确认，视觉以 [channels-settings-demo.html](channels-settings-demo.html) 为准。本文改写了 [V1-06 订阅](agent-space-V1-06-订阅.md) 第 4、9 节的部分做法，以及 [界面规范](front-space-V1-界面规范.md) 第 11、11.1、16 节。实现后这三处要同步改。
+> 状态：**设计已确认，已实现**（2026-12-05 写，实现记录见 [history](../../histories/2026-12/20261205-1508-channels-settings.md)）。起因是手动验收时添加飞书要起两次名字（订阅一个、账号一个），表单也太长。讨论结论和细节都已由用户确认，视觉以已实现的 设置 › 渠道 为准（`apps/desktop/src/renderer/components/settings/channels/`），设计稿已删除。本文改写了 [V1-06 订阅](agent-space-V1-06-订阅.md) 第 4、9 节的部分做法，以及 [界面规范](front-space-V1-界面规范.md) 第 11、11.1、16 节。实现后这三处要同步改。
 
 ## 1. 目标
 

@@ -24,12 +24,12 @@
 
 ## 2. 两条路径
 
-| | 持久事实（Journal） | 实时片段（进程内） |
+| | 持久事实（Journal） | 实时片段（不落盘） |
 |---|---|---|
 | 内容 | 每次模型调用一条 `assistant/message`（成功、失败、中断都有） | 正文 / 思考 / 工具参数的增量 |
-| 生命周期 | 永久，冷读、重放、统计、模型历史都以它为准 | 只在当前进程、当前调用期间存在 |
-| 去向 | 校验 → 投影 → 持久化 → `journal-update` | `emitLive` → `FixedRendererStreamAdapter` → `agentStream` IPC；`llm/chunk` hook 不变 |
-| 断线后 | 按 seq 重读 | 主进程的实时底稿（§5）补回当前调用 |
+| 生命周期 | 永久，冷读、重放、统计、模型历史都以它为准 | 只在服务进程的内存里、当前调用期间存在 |
+| 去向 | 校验 → 投影 → 持久化 → `journal-update` | `emitLive` → 服务的会话事件 → 桌面主进程的 `FixedRendererStreamAdapter` → `agentStream` IPC；`llm/chunk` hook 不变 |
+| 断线后 | 按 seq 重读 | 服务的实时底稿（§5）补回当前调用 |
 
 规则：
 
@@ -53,24 +53,24 @@
 
 ## 5. 实时底稿
 
-主进程为每个会话保存「当前运行里还没定稿的输出」，供界面重新接上时补回。
+服务为每个会话保存「当前运行里还没定稿的输出」，供客户端重新接上时补回。下面几条写的数据和清理规则没变；2026-12-13 服务独立（#153）之后，底稿从桌面主进程搬到了服务里，主进程改成经协议读。
 
 - 内容：按 `messageId` 分组的正文与思考文本（`kind` + 累积文本），外加当前 `runId` 和单调递增的 `revision`（每接受一个片段加一）。
 - 清理：某个 `messageId` 的 `assistant/message`（任何 `finishReason`）写入日志后删掉这一组；运行结束时整份删除。底稿只覆盖未定稿的输出，已定稿的内容一律从日志读。
 - 发给界面的实时片段帧带上它包含的最后一个 `revision`。
-- 取底稿时主进程先冲刷实时通道，再读底稿；因为两步在主线程上连续执行，之前发出的帧都不超过底稿的 `revision`，之后的帧都更大。
+- 取底稿：桌面主进程订阅会话（`sessions.observe`）时拿到快照里的 `output.revision`，再按页读 `sessions.output`，读到这个 revision 为止（`apps/desktop/src/main/remote-hosts/observations.ts` 的 `readBaseline`）。订阅完成之前到达的事件先缓存，底稿发给界面之后再放出，重复的帧由界面按 `revision` 丢掉。
 - 界面侧的「恢复运行」（渲染进程重载、窗口重开、远程会话重新观察）：
   - 先缓存这个运行的实时片段；
   - 拿到底稿后把它作为起点；
   - 丢掉 `revision` 不大于底稿的帧，之后的帧照常追加。
 
   恢复运行不再忽略实时片段，也不再从日志 chunk 拼进行中文本（删除 `chat.ts` 的 `includePendingChunks` / `projectPendingChunks`）。
-- 远程 Host 的 `HostLiveOutput` 使用同一语义：定稿清组，带 `revision`。远程适配器回放底稿页后接实时片段，界面侧逻辑与本地相同。
+- 本机服务和远程服务是同一份代码（`HostLiveOutput`）：定稿清组，带 `revision`。主进程对两者走同一条读取路径，界面侧逻辑相同。
 - 内存上界：只有未定稿的文本，定稿即释放。
 
 实现约定：
 
-- 底稿类是 `LiveOutputBuffer`（`packages/util/shared/src/runtime-v2/live-output.ts`），桌面主进程（`runtime-registry.ts`）和远程 Host（`HostLiveOutput` 包一层）共用。
+- 底稿类是 `LiveOutputBuffer`（`packages/util/shared/src/runtime-v2/live-output.ts`），服务里由 `HostLiveOutput`（`packages/host/agent-host/src/live-output.ts`）包一层使用。
   - `revision` 全局单调，跨会话、跨运行不归零，所以运行切换后旧帧也能按它截断。
   - 每段带产生它的请求 `requestId`（旧版远程 Host 不带），轨迹按它把文字放进占位行（§6）。
   - 过长的单个增量按 8192 字拆成多片，每片一个 revision。

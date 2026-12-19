@@ -4,7 +4,7 @@
 
 ## 所有权
 
-DesktopAppService / 远端 AgentApplication、HeadlessRunner → Runtime 的 ManagedRuns 适配 → AgentService → SessionRunManager → 租约中的 RunFactory。
+Host 服务里的 AgentApplication（桌面和其他客户端经协议调用，`DesktopAppService` 已退役）、HeadlessRunner → Runtime 的 ManagedRuns 适配 → AgentService → SessionRunManager → 租约中的 RunFactory。
 
 AgentService 管理每会话唯一调度器；TaskLedger 拥有持久任务状态；默认 AgentLoop 仅执行一次 Run。ManagedRuns 将既有桌面/CLI 请求转换成共同操作，不缓存 Loop assembly。旧 RunController 和 AgentLoopService 已移除，Inbox 只供默认 Loop 的后台通知使用，不拥有生产排队任务。
 

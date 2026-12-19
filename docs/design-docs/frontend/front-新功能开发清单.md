@@ -71,7 +71,7 @@
 | renderer 传来的工作区路径一律经 `M/workspace-access.ts` 解析，不直接 `resolve` | [SECURITY](../../SECURITY.md)「工作区访问入口」 | 评审 |
 | 打开外部链接一律经 `M/platform-actions.ts` 的 `openExternalSafely`（只放行 `https:`、`http:`、`mailto:`）；不新开窗口，不让主窗口导航到外部页面 | [SECURITY](../../SECURITY.md)「外部打开白名单」「导航防护」 | 评审 |
 | 新注册的 IPC 走 `createIpcRegistrar`，自动做 sender 校验 | [SECURITY](../../SECURITY.md)「IPC sender 校验 fail-closed」 | `pnpm check:ipc-channels` |
-| 明文 Key 不进 renderer：renderer 只拿 `hasApiKey`、连接状态和脱敏错误 | [SECURITY](../../SECURITY.md)「主进程边界」 | 评审 |
+| 明文 Key 不进 renderer：renderer 只拿 `hasApiKey`、连接状态和脱敏错误 | [SECURITY](../../SECURITY.md)「密钥与环境变量管理」 | 评审 |
 
 ## 8. 测试与 mock
 
