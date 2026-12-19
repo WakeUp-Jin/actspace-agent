@@ -11,6 +11,7 @@ export const currentTruthFiles = [
   "docs/design-docs/frontend/front-中间消息区规范.md",
   "docs/design-docs/tool-system/agent-tool-preview-design-guidelines.md",
   "README.md",
+  "README.en.md",
   "docs/README.md",
   "docs/ARCHITECTURE.md",
   "docs/SECURITY.md",

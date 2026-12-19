@@ -7,6 +7,8 @@
   唯变所适。每一个问题，都有它的空间。
 </p>
 
+<p align="center"><b>简体中文</b> · <a href="README.en.md">English</a></p>
+
 <p align="center">
   <a href="https://www.actspace.top/">官网</a> ·
   <a href="#开始使用">开始使用</a> ·
