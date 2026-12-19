@@ -62,6 +62,7 @@
 ## 3. 主题机制与硬约束
 
 - 三态：`light` / `dark` / `system`，由 `<html data-theme>` 控制；`system` 靠 `prefers-color-scheme`，组件不监听系统主题。Electron 的 `nativeTheme.themeSource` 同步交通灯、滚动条和系统菜单。
+- 启动第一帧：页面脚本跑起来之前没有人写 `data-theme`，所以 `index.html` 自带 `data-theme="system"`，第一帧跟 `prefers-color-scheme` 走。主进程在桌面端目录留一份主题副本（`startup-theme.json`），建窗口前恢复 `nativeTheme.themeSource`，并把窗口底色设成 `--act-color-bg` 的同色值，第一帧就是用户选的主题。副本只给启动用，偏好仍以渲染端 `localStorage` 为准。
 - CSS 变量 `--act-color-*` 是颜色的唯一来源，`tailwind.css` 的 `@theme inline` 只做映射。新增语义 token 必须同时在 `:root`、`:root[data-theme="dark"]`、`system` 的 dark 媒体块里定义。
 - 原生控件（复选框、数字框的步进钮、滚动条拐角）不读 `--act-color-*`，按 `color-scheme` 绘制。`base.css` 在上面三个分支各声明一次 `color-scheme`，漏掉的分支里这些控件会保持浅色。
 - 组件里禁止 `text-black`、`bg-white`、`bg-black`、`#hex`、`rgba()`、Tailwind 调色板色（`text-red-500` 之类）；用 `text-text-main`、`bg-surface`、`border-line`、`text-danger` 等语义类。缺颜色时先加浅深两套 token，再写组件。

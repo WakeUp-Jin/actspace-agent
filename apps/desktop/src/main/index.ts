@@ -3,13 +3,13 @@ import { ClientSettings } from "./client-settings";
 import { ResourceMonitorController } from "./resource-monitor/monitor-controller";
 import { DesktopSpeechPlayback } from "./speech-playback";
 import { resolveDesktopPythonRuntime } from "./python-runtime/python-runtime-service";
-import { app, BrowserWindow, dialog, globalShortcut, screen, session } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, nativeTheme, screen, session } from "electron";
 import { presentQuickOpenWindow } from "./quick-open-window";
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { AppDataRoots } from "./app-paths";
 import { homedir } from "node:os";
-import { ActSpaceLegacyPathEnvError, homePath, resolveActSpaceDesktopDataRoot, resolveActSpaceHome, type ActSpaceDataRootPlatform } from "@actspace/shared";
+import { ActSpaceLegacyPathEnvError, desktopPath, homePath, resolveActSpaceDesktopDataRoot, resolveActSpaceHome, type ActSpaceDataRootPlatform } from "@actspace/shared";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { desktopFallbackWorkspace, resolveAppDataRoots } from "./app-paths";
 import { rotateLogIfOversized } from "./log-rotation";
@@ -20,6 +20,7 @@ import { registerFixedRendererIpc, type FixedRendererIpcRegistration } from "./r
 import { LocalUpdateService } from "./local-update-service";
 import { attachWindowLifecycle, claimDesktopInstance, createStderrWriter, installProcessErrorLogging, quitDesktop } from "./main-lifecycle";
 import { attachNavigationGuards, blockWebviewAttachment, buildContentSecurityPolicy, createAppUrlMatcher, createMainWindowOptions, installContentSecurityPolicy } from "./window-security";
+import { followThemeBackground, StartupTheme, windowBackground } from "./startup-theme";
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
 const APP_ID = process.env.ACTSPACE_DEV_APP_ID?.trim() || "com.actspace.desktop";
@@ -138,9 +139,11 @@ async function createMainWindow(): Promise<BrowserWindow> {
   const win = new BrowserWindow(createMainWindowOptions({
     preload: join(__dirname, "..", "preload", "index.bundle.js"),
     title: APP_DISPLAY_NAME,
+    backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
     workArea: screen.getPrimaryDisplay().workAreaSize,
   }));
   mainWindow = win;
+  followThemeBackground(win, nativeTheme);
   attachNavigationGuards(win, createAppUrlMatcher({ devServerUrl: DEV_SERVER_URL, indexHtmlPath }));
   attachWindowLifecycle(win, {
     onClosed: () => {
@@ -158,7 +161,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   return win;
 }
 
-async function bootRuntime(roots: AppDataRoots) {
+async function bootRuntime(roots: AppDataRoots, theme: StartupTheme) {
   const packaged = app.isPackaged && !process.env.ACTSPACE_DEV_APP_ID;
   const resources = { packaged, resourcesPath: process.resourcesPath, repoRoot: join(__dirname, "../../../.."), env: process.env };
   service = new DesktopService({
@@ -218,6 +221,7 @@ async function bootRuntime(roots: AppDataRoots) {
     rpc, roots, settings: settingsService, speech: speechPlayback, hello: () => service?.hello,
     quickOpen: quickOpenShortcutController,
     localUpdate: localUpdateService,
+    theme,
     getMainWindow,
     log: (message, details) => void logMain(message, details),
   });
@@ -235,7 +239,10 @@ app.whenReady().then(async () => {
   app.setAppUserModelId(APP_ID);
   installContentSecurityPolicy(session.defaultSession, buildContentSecurityPolicy({ devServerUrl: DEV_SERVER_URL }));
   const roots = await ensureDataDirectories();
-  const { startup } = await bootRuntime(roots);
+  // 建窗口之前恢复：窗口底色和页面第一帧都取决于 nativeTheme。
+  const theme = new StartupTheme(desktopPath(roots.desktopRoot, "startupTheme"), nativeTheme, (message, details) => void logMain(message, details));
+  await theme.restore();
+  const { startup } = await bootRuntime(roots, theme);
   if (process.platform !== "win32") await startup;
   if (shuttingDown) return;
   const window = await createMainWindow();
