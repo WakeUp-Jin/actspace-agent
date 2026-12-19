@@ -12,7 +12,7 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 
 ## 2. 区块与顺序
 
-自上而下七块，宽度跟随右侧面板，360px 时仍可读。区块不画卡片边框：面板本身已有左边线，区块之间只用一条横线分隔（`ContextPanelParts` 的 `CARD_CLASS` = `border-t border-line`，第一块不画），区块内容左右留 12px。区块内部不再套带边框的格子（统计格、命令统计三格都不画格线）。Context 卡片里没有 ⓘ / `?` 口径提示，口径只写在本文。视觉参考 [context-panel-polish-demo.html](context-panel-polish-demo.html)（B 栏）。
+自上而下七块，宽度跟随右侧面板，360px 时仍可读。区块不画卡片边框：面板本身已有左边线，区块之间只用一条横线分隔（`ContextPanelParts` 的 `CARD_CLASS` = `border-t border-line`，第一块不画），区块内容左右留 12px。区块内部不再套带边框的格子（统计格、命令统计三格都不画格线）。Context 卡片里没有 ⓘ / `?` 口径提示，口径只写在本文。
 
 1. **当前上下文**（`ContextOverview`）
    - 标题行右侧是模型名；主数字「≈ 已用 / 上限 tokens」加已用百分比。
@@ -216,4 +216,4 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 - 浏览器 mock：`?mock=long-session` 展示完整区块（含路径 87 活跃 / 342 睡眠和 Bash 12 个程序，以及系统提示词、`read_file` / `grep`、规则、`/ui` 上的「包名 · 追加/覆盖」标记）；`?mock=context-pagination` 覆盖历史失败 / 重试、670 条清单与原文分段、路径活跃满 100、睡眠 1284 条多页、每页 400ms 延迟、首次读睡眠失败一次。
 - mock 成功不证明真实 IPC / Loop；真实模型切换、压缩、历史重建与大规模交互只能在 Electron 下验收。
 - 浅色、深色、360px 宽、键盘焦点和滚动都要验；路径验收点：数量 / 周期 / 上限与后端一致，长路径与缺失字段可读，Step 完成或压缩后随新版本更新且不重置未变化的分页，快速切会话与翻页期间的乱序响应不混入旧页，仅查看 / 复制不触发文件读取。
-- 视觉参考 [context-panel-polish-demo.html](context-panel-polish-demo.html)（边框 B、路径、Bash、事件，待 Electron 复验后删除）。
+- 视觉以已实现的面板为准，浏览器里用 `?mock=long-session`、`?mock=context-pagination` 打开右侧 Context 面板；边框、路径、Bash、事件这几块改版后还没有在 Electron 里复验。

@@ -2,7 +2,7 @@
 
 多智能体协作（Space）第一版的设计规范入口：做什么、不做什么、整体怎么搭、先后依赖、要用户确认的事。
 
-> 状态：**后端和界面已实现**（2026-12-03 写，12-04 用户确认了 Q1–Q10；后端见[后端 history](../../histories/2026-12/20261205-0600-space-v1-backend.md)，界面和界面接口见[前端 history](../../histories/2026-12/20261204-2000-space-v1-frontend.md)，Electron 实机验收见 history）。概念全部来自 [概念决策](agent-space-概念决策.md)，那里定过的这里不重复讨论。界面的视觉和交互不在这一组文档里，由 demo 定；demo 选定后再写执行计划。
+> 状态：**后端和界面已实现**（2026-12-03 写，12-04 用户确认了 Q1–Q10；后端见[后端 history](../../histories/2026-12/20261205-0600-space-v1-backend.md)，界面和界面接口见[前端 history](../../histories/2026-12/20261204-2000-space-v1-frontend.md)，Electron 实机验收见 history）。概念全部来自 [概念决策](agent-space-概念决策.md)，那里定过的这里不重复讨论。界面的视觉和交互不在这一组文档里，见 [Space V1 界面规范](front-space-V1-界面规范.md)。
 
 ## 1. 目标
 
@@ -193,5 +193,5 @@
 5. [V1-04 消息](agent-space-V1-04-消息.md)。
 6. [V1-05 共享看板](agent-space-V1-05-共享看板.md)。
 7. [V1-06 订阅](agent-space-V1-06-订阅.md)。
-8. [接口与界面清单](front-space-V1-接口与界面清单.md)：做 demo 前先看它的第 5、8 节。
+8. [接口与界面清单](front-space-V1-接口与界面清单.md)：界面有哪些、各自显示什么。
 9. [后续需要留意的事情](agent-space-后续需要留意的事情.md)：第一版接受的后果。

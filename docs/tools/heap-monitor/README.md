@@ -12,6 +12,15 @@
 
 要做的优化和每轮的结果记在 [性能待办](../../exec-plans/perf-backlog.md)。
 
+## 录不到的部分
+
+这个工具只连 Electron 主进程和界面进程。2026-12-13（#153）之后，Agent 循环、模型流式解析、会话读写和工具调用都在主进程拉起的本机服务进程里（`apps/desktop/src/main/service.ts` 用 `child_process.spawn` 起的 Node 进程）：
+
+- `ACTSPACE_INSPECT_MAIN` 只给 Electron 主进程加 `--inspect`，服务进程没有 inspector，分配采样里没有它；
+- `samples.jsonl` 的进程列表来自 `app.getAppMetrics()`，只有 Electron 自己管理的进程，服务进程的内存和 CPU 也不在里面。
+
+所以现在录到的「主进程」只有窗口、桥和请求转发。下面「常见热点的样子」里的 `readEvents`、`parseStreamingJson` 这几类热点发生在服务进程，用现在的脚本看不到。怎么给服务进程开 inspector 还没做也没试过，登记在 [技术债](../../exec-plans/tech-debt-tracker.md)。服务进程的内存和 CPU 可以先用应用里的资源监控看（归在「Agent 子进程」，Windows 上不统计）。
+
 脚本在 `scripts/diagnostics/heap-monitor/`：
 - `monitor.mjs`：录制；
 - `analyze.mjs`：分析。
@@ -80,7 +89,7 @@ node $A compare tmp/heap/run8 tmp/heap/run9 main --top=30
 
 | 现象 | 通常的原因 |
 |---|---|
-| `readEvents event-history.js`、`snapshotSessionJson` 很大 | 有代码在高频路径上整份读日志，内存窗口外的事件逐行从文件解析。用 `callers` 查是谁 |
-| `parseStreamingJson`、`repairJson` 很大 | 模型流式返回工具参数时，每个片段都把已收到的全部参数重新解析一遍 |
+| （服务进程，现在录不到）`readEvents event-history.js`、`snapshotSessionJson` 很大 | 有代码在高频路径上整份读日志，内存窗口外的事件逐行从文件解析。用 `callers` 查是谁 |
+| （服务进程，现在录不到）`parseStreamingJson`、`repairJson` 很大 | 模型流式返回工具参数时，每个片段都把已收到的全部参数重新解析一遍 |
 | 界面进程 `renderRootSync`、`beginWork` 很大 | React 重新渲染太多，用 `--filter=` 限定到组件目录再看 |
 | `summary` 里堆呈锯齿状大幅波动 | 短时间内大量分配又回收，按上面的方法找分配源 |

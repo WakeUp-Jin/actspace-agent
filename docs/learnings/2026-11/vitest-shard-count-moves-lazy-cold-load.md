@@ -2,7 +2,7 @@
 
 桌面端测试从两片加到三片后，`host-feedback.test.tsx` 里一条从没失败过的用例在 CI 上超时：点「连接远端机器…」之后用 `findByRole` 等设置页的标题，1 秒内没等到。本地把三片各跑几遍全是绿的。结论：一次 vitest 运行里，每个 `React.lazy` 页面的整棵模块树只冷转译一次，这笔时间落在这次运行里第一个打开它的用例的那一次 `findBy*` 等待里；谁是第一个由分片决定，片数一改就换人。本地复现不了，是因为 vitest 记着上一次的结果，文件顺序和 CI 不一样。
 
-关联：`docs/histories/2026-11/20261114-0215-ci-speedup-round2.md`、`docs/exec-runs/20261113-ci-speedup-round2/execution-summary.md`。
+关联：`docs/histories/2026-11/20261114-0215-ci-speedup-round2.md`。
 
 ## 为什么会这样
 

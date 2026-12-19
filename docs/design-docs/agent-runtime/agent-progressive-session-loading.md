@@ -19,7 +19,7 @@ Runtime 的 projection-cache 先问 storage `refresh(id, base)`，按后端 iden
 
 缓存最多保留最近使用的 3 个会话，并以 96MB Journal 字节为上限淘汰较旧的；最新的一个即使超限也保留。已经交出去的读取结果不会被后续追加改变。存储后端已验证过当前 codec 集的快照，`SessionStore.inspect` 不再重复整份校验。Turn/Request/call 索引在内存中派生，不读取磁盘 checkpoint。
 
-主进程的 `RuntimeSessionController` 只常驻最近使用的 3 个空闲会话，其余关闭句柄（释放 writer lease）并在下次使用时 `resume`。以下会话不算空闲、不会被关闭：正在运行或排队的、有运行中子 Agent 或后台任务的、渲染进程正在显示或订阅的（经 `sessions.setObserved` 上报）、内存会话、打开着的侧边对话的父会话、英语学习的目标会话。释放与重新打开互斥，重新打开会等待正在进行的释放完成。
+服务里的 `RuntimeSessionController`（`packages/core/runtime/src/session/session-controller.ts`）只常驻最近使用的 3 个空闲会话，其余关闭句柄（释放 writer lease）并在下次使用时 `resume`。以下会话不算空闲、不会被关闭：正在运行或排队的、有运行中子 Agent 或后台任务的、客户端正在订阅的（`sessions.observe`；桌面界面经 `sessions.setObserved` 告诉主进程，主进程转成订阅）、内存会话、打开着的侧边对话的父会话、英语学习的目标会话。释放与重新打开互斥，重新打开会等待正在进行的释放完成。
 
 Journal 仍是恢复、模型上下文和完整导出的唯一事实源。浏览页不能用于 Agent resume。完整复制对话走 getSession，不使用当前加载的消息窗口。批量归档工作区先读取完整摘要集，不只归档已显示的 10 条。
 

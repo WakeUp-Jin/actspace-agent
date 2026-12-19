@@ -1,6 +1,6 @@
 # Space 工作台设计（多智能体协作 · 前端）
 
-> **状态：已按 Space V1 实现（接真实数据，没有开发版开关和演示提示）。每个界面的规则以 [Space V1 界面规范](front-space-V1-界面规范.md) 为准，视觉以 [终版 demo](space-v1-demo-final.html) 为准；本文保留术语、早期决策（D1–D31）的去留和仍然成立的布局骨架。**
+> **状态：已按 Space V1 实现（接真实数据，没有开发版开关和演示提示）。每个界面的规则以 [Space V1 界面规范](front-space-V1-界面规范.md) 为准，视觉以已实现的界面为准（`?mock=space`）；本文保留术语、早期决策（D1–D31）的去留和仍然成立的布局骨架。**
 > 代码在 `apps/desktop/src/renderer/components/space/`，浏览器走查见 [FRONTEND_VERIFICATION](../../FRONTEND_VERIFICATION.md) 的 `?mock=space` 场景。哪些决策还成立、哪些作废，见 [接口与界面清单](front-space-V1-接口与界面清单.md) 第 6 节，下面第 2 节逐条标了。
 > 本文按 [ActSpace 产品概念](../ActSpace产品概念思路初稿.md) 书写；原来的 Actor 在 V1 里统一叫 **Agent**（界面上不出现「Worker」「Actor」）。更早的「主会话 + 线程」「协调 Agent + 工作 Agent」两版取舍见 `docs/histories/2026-10/`。
 
