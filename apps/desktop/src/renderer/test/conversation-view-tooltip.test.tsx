@@ -415,6 +415,7 @@ describe("ConversationView tooltips", () => {
     viewport.scrollTop = 500;
     fireEvent.scroll(viewport);
 
+    expect(viewport.style.overflowAnchor).toBe("auto");
     const scrollButton = screen.getByRole("button", { name: "滚动到底部" });
     const user = userEvent.setup();
     await user.hover(scrollButton);
@@ -422,6 +423,7 @@ describe("ConversationView tooltips", () => {
 
     await user.click(scrollButton);
     expect(viewport.scrollTop).toBe(1800);
+    expect(viewport.style.overflowAnchor).toBe("none");
     expect(screen.queryByRole("button", { name: "滚动到底部" })).not.toBeInTheDocument();
 
     viewport.scrollTop = 300;

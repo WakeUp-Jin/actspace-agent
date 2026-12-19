@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
+import { useTurnElements } from "../components/conversation/use-turn-elements";
 import { PinnedTurnPrompt } from "../components/conversation/PinnedTurnPrompt";
 import type { ConversationTurn } from "../components/conversation/turns";
 
@@ -46,17 +47,18 @@ beforeEach(() => {
 afterEach(() => rectSpy.mockRestore());
 
 function Harness({ onJump, turns = TURNS }: { onJump?: (turnId: string) => void; turns?: ConversationTurn[] }) {
+  const { getTurnElement, setTurnElement } = useTurnElements();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   return (
     <div>
       <div ref={scrollRef} data-testid="scroller" data-top="0" data-bottom="600">
         {turns.map((turn) => (
-          <section key={turn.id} data-conversation-turn-id={turn.id} data-testid={`turn-${turn.id}`}>
+          <section ref={(element) => setTurnElement(turn.id, element)} key={turn.id} data-conversation-turn-id={turn.id} data-testid={`turn-${turn.id}`}>
             <div className="turn-prompt-card" data-testid={`card-${turn.id}`} />
           </section>
         ))}
       </div>
-      <PinnedTurnPrompt scrollRef={scrollRef} turns={turns} className="w-full" onJump={onJump} />
+      <PinnedTurnPrompt getTurnElement={getTurnElement} scrollRef={scrollRef} turns={turns} className="w-full" onJump={onJump} />
     </div>
   );
 }

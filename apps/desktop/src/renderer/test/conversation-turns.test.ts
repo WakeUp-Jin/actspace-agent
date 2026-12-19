@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createActiveTurn } from "../components/conversation/active-turn";
 import type { MessageBlock } from "@actspace/shared";
 import {
   createTurnNavigationItems,
@@ -221,6 +222,21 @@ describe("pickActiveTurnId", () => {
     expect(pickActiveTurnId(items, (id) => tops[id], -500)).toBe("a");
   });
 
+  it.each([1_000, 10_000])("bounds layout reads around the previous turn for %i turns", (count) => {
+    const turns = Array.from({ length: count }, (_, i) => ({ id: String(i) }));
+    let reads = 0;
+    const top = (id: string) => { reads++; return Number(id) * 100; };
+    const cursor = { current: count - 1 };
+    for (const index of [count - 2, count - 3, count - 3, count - 2]) {
+      reads = 0;
+      expect(pickActiveTurnId(turns, top, index * 100 + 30, cursor)).toBe(String(index));
+      expect(reads).toBeLessThanOrEqual(4);
+    }
+    reads = 0;
+    expect(pickActiveTurnId(turns, top, 340, cursor)).toBe("3");
+    expect(reads).toBeLessThanOrEqual(18);
+  });
+
   it("skips turns that are not mounted and handles an empty list", () => {
     const tops: Record<string, number | undefined> = { a: undefined, b: undefined, c: 10, d: 900 };
     expect(pickActiveTurnId(items, (id) => tops[id], 100)).toBe("c");
@@ -233,5 +249,23 @@ describe("isSafeWorkspaceRelativePath", () => {
     const { isSafeWorkspaceRelativePath } = await import("../components/conversation/use-workspace-file-links");
     expect(["src/a.ts", "a.ts", "dir\\file.ts", "..hidden/x"].map(isSafeWorkspaceRelativePath)).toEqual([true, true, true, true]);
     expect(["", ".", "/etc/passwd", "C:\\x", "c:/x", "../x", "a/../../x", "a\\..\\x"].map(isSafeWorkspaceRelativePath)).toEqual(Array(8).fill(false));
+  });
+});
+
+describe("turn rail selection", () => {
+  it.each([1_000, 10_000])("only notifies the previous and next markers among %i turns", (count) => {
+    const active = createActiveTurn();
+    const notified: number[] = [];
+    const unsubscribe = Array.from({ length: count }, (_, index) =>
+      active.subscribe(String(index), () => notified.push(index)));
+    active.select("0");
+    active.select(String(count - 1));
+    active.select(String(count - 1));
+    expect(notified).toEqual([0, 0, count - 1]);
+    expect(active.isActive("0")).toBe(false);
+    expect(active.isActive(String(count - 1))).toBe(true);
+    unsubscribe[count - 1]();
+    active.select(null);
+    expect(notified).toHaveLength(3);
   });
 });

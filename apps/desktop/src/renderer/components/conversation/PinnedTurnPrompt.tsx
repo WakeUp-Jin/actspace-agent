@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useState, useRef, type RefObject } from "react";
 import { cx } from "../ui/Button";
-import { getLatestTodoMessage, userMessageSummary, type ConversationTurn } from "./turns";
+import { getLatestTodoMessage, pickActiveTurnId, userMessageSummary, type ConversationTurn } from "./turns";
 
 // 提问卡片跟着内容滚走；滚出视野后在消息区顶部叠一条一行高的同款卡片（参考 Cursor）。
 // 叠加层不占布局，出现、消失都不会推动下面的消息。点它滚回这一轮（可编辑时直接进入编辑）。
@@ -18,30 +18,6 @@ const PINNED_PROGRESS_CLASS =
 const PINNED_REVEAL_OFFSET_PX = 8;
 const PINNED_TURN_TAIL_PX = 72;
 
-/** 滚动容器里当前被提问卡片滚出视野的那一轮；按 DOM 顺序二分，长会话也只读几次位置。 */
-function findPinnedTurnId(scroller: HTMLElement): string | null {
-  const top = scroller.getBoundingClientRect().top;
-  const turns = scroller.querySelectorAll<HTMLElement>("[data-conversation-turn-id]");
-  let low = 0;
-  let high = turns.length - 1;
-  let found = -1;
-  while (low <= high) {
-    const middle = (low + high) >> 1;
-    if (turns[middle].getBoundingClientRect().top <= top + 1) {
-      found = middle;
-      low = middle + 1;
-    } else {
-      high = middle - 1;
-    }
-  }
-  if (found < 0) return null;
-  const turn = turns[found];
-  const card = turn.querySelector(".turn-prompt-card");
-  if (!card || card.getBoundingClientRect().bottom > top + PINNED_REVEAL_OFFSET_PX) return null;
-  if (turn.getBoundingClientRect().bottom < top + PINNED_TURN_TAIL_PX) return null;
-  return turn.dataset.conversationTurnId ?? null;
-}
-
 function oneLine(text: string): string {
   return text.replace(/\s*\n+\s*/g, " ").trim();
 }
@@ -52,22 +28,34 @@ function oneLine(text: string): string {
  */
 export function PinnedTurnPrompt({
   scrollRef,
+  getTurnElement,
   turns,
   className,
   onJump,
 }: {
+  getTurnElement: (id: string) => HTMLElement | undefined;
   scrollRef: RefObject<HTMLElement | null>;
   turns: readonly ConversationTurn[];
   className: string;
   /** 回到这条提问（会话页同时进入编辑）；不给时直接滚到这一轮顶部。 */
   onJump?: (turnId: string) => void;
 }) {
-  const [pinnedTurnId, setPinnedTurnId] = useState<string | null>(null);
+  const cursor = useRef(0);
+  const [pinned, setPinned] = useState<{ id: string; index: number } | null>(null);
 
   const update = useCallback(() => {
     const scroller = scrollRef.current;
-    setPinnedTurnId(scroller ? findPinnedTurnId(scroller) : null);
-  }, [scrollRef]);
+    if (!scroller) return;
+    const top = scroller.getBoundingClientRect().top;
+    const id = pickActiveTurnId(turns, (key) => getTurnElement(key)?.getBoundingClientRect().top, top + 1, cursor);
+    const turn = id ? getTurnElement(id) : undefined;
+    const card = turn?.querySelector(".turn-prompt-card");
+    const visible = turn && card && card.getBoundingClientRect().bottom <= top + PINNED_REVEAL_OFFSET_PX
+      && turn.getBoundingClientRect().bottom >= top + PINNED_TURN_TAIL_PX;
+    const index = cursor.current;
+    if (!visible || !id) setPinned(null);
+    else setPinned((prev) => prev?.id === id && prev.index === index ? prev : { id, index });
+  }, [scrollRef, turns, getTurnElement]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -86,9 +74,10 @@ export function PinnedTurnPrompt({
       scroller.removeEventListener("scroll", schedule);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [scrollRef, update, turns]);
+  }, [scrollRef, update]);
 
-  const turn = pinnedTurnId ? turns.find((item) => item.id === pinnedTurnId) : undefined;
+  // 前插历史后旧下标可能已指向另一轮，重新测量前不能显示或跳转到错误的提问。
+  const turn = pinned && turns[pinned.index]?.id === pinned.id ? turns[pinned.index] : undefined;
   const user = turn?.user;
   if (!turn || !user) return null;
 
@@ -96,12 +85,12 @@ export function PinnedTurnPrompt({
   const todo = getLatestTodoMessage(turn.messages);
   const showTodo = Boolean(todo && (todo.totalCount > 0 || todo.status === "failed"));
   const jump = () => {
-    setPinnedTurnId(null);
+    setPinned(null);
     if (onJump) {
       onJump(turn.id);
       return;
     }
-    scrollRef.current?.querySelector(`[data-conversation-turn-id="${CSS.escape(turn.id)}"]`)?.scrollIntoView({ block: "start" });
+    getTurnElement(turn.id)?.scrollIntoView({ block: "start" });
   };
 
   return (

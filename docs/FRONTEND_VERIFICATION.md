@@ -89,6 +89,7 @@ pnpm build
 
 - 组件预览页在 `apps/desktop/src/renderer/test/fixtures/*-preview.html`（开发服务器直接打开，`?theme=dark` 切深色），只调用组件，不走 IPC；它们是代表场景，不能签收产品入口。
 - 真实 Chromium 布局回归（需本地 Playwright，`ACTSPACE_PLAYWRIGHT_MODULE=/绝对路径/playwright/index.mjs`）：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
+- 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`，需要本机 Chrome 和上面的 Playwright 环境变量。脚本在 `?mock=long-session` 中上下各滚 48 次，核对屏外消息首次排版时的每步位移、往返误差和回底按钮。
 
 ### 3. Electron 真实验证
 
