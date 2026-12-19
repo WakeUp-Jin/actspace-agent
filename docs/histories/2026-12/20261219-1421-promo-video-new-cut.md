@@ -59,3 +59,65 @@
 - `apps/promo-video/assets/avatars/`（新增），删除 `assets/space.png`
 - `apps/promo-video/README.md`
 - `docs/ARCHITECTURE.md`、`docs/exec-plans/tech-debt-tracker.md`
+
+---
+
+## [2026-12-19 15:31] | Task: 加一个 32 秒的短版，只讲三个新功能
+
+### 🤖 Execution Context
+
+- **Agent ID**: `cursor-cloud-agent`
+- **Base Model**: `Claude Fable 5.2`
+- **Runtime**: `Cursor Cloud Agent`
+
+### 📥 User Query
+
+> （新版宣传片交付后，在列出的后续事项里选了这一项）再剪一个 30 秒左右的短版，只讲三个新功能，方便发社交平台。
+
+### 🛠 Changes Overview
+
+**Scope:** `apps/promo-video`（新增短版；产品宣传片的画面不变；混音的取段方式几部片子共用）；`apps/README.md`、`docs/ARCHITECTURE.md`、`docs/exec-plans/tech-debt-tracker.md`
+
+**Key Actions:**
+
+- **短版成片**：32 秒（48 拍），1920×1080、30 帧，5 个分镜：开场卡一小节，自进化、Space、常驻服务器各三小节（8 秒），收尾卡两小节。渲染用 `render --film short`，预览页是 `?film=short`。
+- **画面和正片共用**：`evolve.js`、`space.js`、`server.js`、`outro.js` 里原来写死的分镜改成函数（`evolveScene`、`spaceScene`、`serverScene`、`closingScene`），各带 `FULL`、`SHORT` 两组时刻；正片导出的名字不变。品牌卡抽成 `brandCard()`，短版的开场卡 `opener()` 也用它。改完后正片 42 个时刻的静帧和改之前逐张比对，文件完全一致。
+- **短版的版式**：`feature()` 多一个 `topic` 参数。传了它，标题上面是带序号的功能名胶囊（`.topic`），右上角写「01 / 03」，不放引言，要点只留三条。同一个胶囊也出现在开场卡（一拍亮一个）和收尾卡上。
+- **分镜表**：`src/cues.js` 把排表的逻辑抽成 `cueSheet()`，短版的 `src/short/cues.js` 用它排；`src/short/film.js` 定顺序；`src/films.js` 登记 `short`。
+- **配乐取段**：同一首曲子的第 23–34 小节。成片第 0 秒比第 23 小节的第一拍早一帧，淡入只有 0.02 秒。
+- **混音修正**：`scripts/lib/soundtrack.mjs` 取段时改成从早半秒的地方开始解码，再用滤镜裁掉多出来的部分。原来是直接跳到起点，而 MP3 解码器跳转后的头一帧是静音：短版第一次渲染出来，片头前 30 毫秒没有声音，第一下鼓的起音被削掉了。
+- **测试**：新增 `scripts/test/short.test.mjs` 三条（总长和每一镜落在小节线上、取的那一段曲子和鼓停的位置、片头的一帧提前量和淡入）；`soundtrack.test.mjs` 跟着取段方式改，补一条「起点离曲子开头不到半秒」的情况。
+- **文档**：宣传片 README 加「短版」一节和命令；`apps/README.md`、`docs/ARCHITECTURE.md` 各改一句；技术债里部署命令那一条注明短版也要重新渲染。
+
+### 🧠 Design Intent (Why)
+
+短版不另画一套画面。三个功能在正片里各有一个从头演到尾的例子，短版要的就是这三个例子演得快一些。如果复制一份来改，以后每改一次文案或界面都要改两处，迟早对不上；所以同一段画面代码带两组时刻，短版只写自己的节奏。
+
+每个功能 8 秒，只够演一件事，取舍是：引言不放（8 秒里读不完，还会和右边抢注意力）；自进化只演会话里「缺一个工具，它自己写」这一镜，Harness 工程师不进短版；Space 不演外面来的消息，留下派成员、看状态、等你决定三步。要点从四条减到三条，每条都对着右边的一个动作。
+
+开场卡从第 0 帧起就有名字和一句话。社交平台常拿第一帧当封面，信息流里又多是静音自动播放，一个从空白淡入的开头等于什么都没说。下面的三个胶囊一拍亮一个，先告诉观众接下来半分钟看什么；之后每一镜标题上面是同一个胶囊，右上角写第几个，收尾卡上再出现一次，观众随时知道看到哪了。
+
+配乐取第 23–34 小节，是因为短版不能像正片那样先放几小节没有鼓的前奏：这一段第一拍就有鼓，带鼓的十小节之后正好是全曲最后一次鼓停，落在收尾卡上，和正片的收尾是曲子的同一拍。画面比声音早一帧有两个原因：第 23 小节那一下鼓的起音比拍子的网格早十几毫秒，声音从网格上切入会把它削掉；换镜头略早于起音看着是齐的，晚了就像慢半拍（《诞生记》也是这么做的）。
+
+画幅保持 16:9。短版和正片共用画面的前提是同一块画布；竖版要把「左文右图」改成上下排，是另一套版式，这次没有做。
+
+### Unverified & Leftovers（未验证与遗留）
+
+- **未验证**：
+  - 成片只做了数值和画面检查——时长、分辨率、音视频流、响度（-16.1 LUFS）、黑帧、每拍抽一帧看版式和节奏、片头 150 毫秒的波形、鼓停下来的位置（26.7 秒，收尾卡那一拍）。配乐和画面的配合没有经过人耳试听，成片没有给目标观众看过。
+  - 没有上传到任何社交平台，各平台怎么裁切、转码、取封面没有验证。
+  - 混音的取段方式改了，正片和《诞生记》下次渲染时音轨会有极小的变化。这次只对两部片子各算了一遍新旧两种取法的音轨做比对，没有重新渲染成片：正片只有前 45 毫秒不同（原来是静音，现在是 -27 dB 以下、压在 0.3 秒淡入里的声音），《诞生记》只有第一下扫弦之前的 33 毫秒不同（-47 dB 以下的底噪），其余逐个采样一致。
+- **遗留**：
+  - 只有横版。在竖屏信息流里，16:9 的画面只占屏幕高度的三分之一左右，重画的界面上的小字会偏小；竖版（9:16）需要另排版式，没有做。
+  - 上一节的遗留对短版同样成立：部署命令是发布到 npm 之前的办法，换掉后正片和短版都要重新渲染（技术债已更新）；画面里的任务、数字、人名是演示数据。
+
+### 📁 Files Modified
+
+- `apps/promo-video/src/short/{cues,film}.js`（新增）
+- `apps/promo-video/src/{cues,films}.js`
+- `apps/promo-video/src/scenes/{shared,intro,evolve,space,server,outro}.js`
+- `apps/promo-video/src/styles/scenes.css`
+- `apps/promo-video/scripts/lib/soundtrack.mjs`
+- `apps/promo-video/scripts/test/short.test.mjs`（新增）、`scripts/test/soundtrack.test.mjs`
+- `apps/promo-video/README.md`
+- `apps/README.md`、`docs/ARCHITECTURE.md`、`docs/exec-plans/tech-debt-tracker.md`
