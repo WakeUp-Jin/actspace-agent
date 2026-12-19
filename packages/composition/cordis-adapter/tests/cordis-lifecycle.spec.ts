@@ -89,7 +89,7 @@ describe("Cordis package boundary", () => {
 
 });
 
-describe.skipIf(process.env.ACTSPACE_REAL_CORDIS !== "1")("real Cordis Loader family", () => {
+describe("real Cordis Loader family", () => {
   it("boots Loader/Include/Group/Timer and drains an Entry", async () => { const root = await createCordisRoot(); try { await root.mount("real-entry", () => () => undefined, { services: { "test.service": { ready: true } } }); expect(await root.awaitSettlement()).toMatchObject({ settled: true }); expect(root.facts()[0]).toMatchObject({ state: "ACTIVE", providedServices: ["test.service"] }); } finally { expect(await root.dispose()).toMatchObject({ disposed: true }); } });
 });
 
