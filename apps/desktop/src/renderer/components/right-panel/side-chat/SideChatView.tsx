@@ -8,6 +8,7 @@ import { loadEarlier } from "../../../session/session-pages";
 import { Composer, type ComposerSendOptions } from "../../Composer";
 import { useSessionDrafts } from "../../composer/composer-context";
 import { TurnView } from "../../conversation/TurnView";
+import { useTurnElements } from "../../conversation/use-turn-elements";
 import { PinnedTurnPrompt } from "../../conversation/PinnedTurnPrompt";
 import { groupMessagesIntoTurns, userInputHistory } from "../../conversation/turns";
 import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
@@ -36,7 +37,6 @@ const selectDraft = (state: SessionLocalState) => state.draft ?? null;
 const selectModel = (state: SessionLocalState) => state.selectedModelId;
 const selectSkills = (state: SessionLocalState) => state.composer?.selectedSkills;
 const NO_SKILLS: string[] = [];
-const noop = () => {};
 
 /** 右栏的一个侧边对话：分隔线 → 分叉之后的消息 → 输入框。 */
 export function SideChatView({ tab }: { tab: SideChatTab }) {
@@ -66,6 +66,7 @@ function SideChatBody({ tab, runtime }: { tab: SideChatTab; runtime: SideChatRun
   const mode: ComposerMode = snapshot?.agentMode ?? sessionRecord?.meta.agentMode ?? "plan";
   const { replaceTab } = useRightPanel();
   const stick = useStickToBottom(messages);
+  const { getTurnElement, setTurnElement } = useTurnElements();
   const [earlierLoading, setEarlierLoading] = useState(false);
 
   useEffect(() => retain(sessionId), [retain, sessionId]);
@@ -164,13 +165,13 @@ function SideChatBody({ tab, runtime }: { tab: SideChatTab; runtime: SideChatRun
                 isLatest={index === turns.length - 1}
                 sessionId={sessionId}
                 workspaceRoot={workspaceRoot}
-                setTurnElement={noop}
+                setTurnElement={setTurnElement}
                 onOpenAttachmentPreview={openAttachmentPreview}
               />
             ))}
           </div>
         </div>
-        <PinnedTurnPrompt scrollRef={stick.scrollRef} turns={turns} className={SIDE_CHAT_COLUMN_CLASS} />
+        <PinnedTurnPrompt getTurnElement={getTurnElement} scrollRef={stick.scrollRef} turns={turns} className={SIDE_CHAT_COLUMN_CLASS} />
         {stick.awayFromBottom ? <ScrollToBottomButton onClick={stick.scrollToBottom} /> : null}
       </div>
       <div className="shrink-0 pb-3 pt-1">

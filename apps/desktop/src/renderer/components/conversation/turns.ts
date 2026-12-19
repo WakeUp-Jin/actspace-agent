@@ -232,24 +232,36 @@ export function userInputHistory(messages: MessageBlock[]): string[] {
 }
 
 /**
- * 滚动时高亮哪一轮：取顶部已越过阅读线的最后一轮；都没越过时取第一轮。
- * `topOf` 拿不到位置（还没挂载）的轮次跳过。
+ * 取顶部已越过阅读线的最后一轮。上次位置只作提示，补页后也重新核对边界。
+ * 连续滚动只测当前轮和邻居，远跳才二分。尚未挂载的位置不读布局。
  */
 export function pickActiveTurnId(
-  items: readonly ConversationTurnNavigationItem[],
+  items: readonly { id: string }[],
   topOf: (turnId: string) => number | undefined,
   readingLine: number,
+  cursor = { current: 0 },
 ): string | null {
   if (items.length === 0) return null;
-  let nextActiveTurnId = items[0].id;
-  for (const item of items) {
-    const top = topOf(item.id);
-    if (top === undefined) continue;
-    if (top <= readingLine) {
-      nextActiveTurnId = item.id;
-      continue;
+  let low = 0;
+  let high = items.length - 1;
+  let found = 0;
+  let probe = Math.min(cursor.current, high);
+  let localSteps = 3;
+  while (low <= high) {
+    // ref 在挂载和卸载之间可能有空缺。只在本次探测的右半段找第一个有效位置。
+    let index = probe;
+    let top = topOf(items[index].id);
+    while (top === undefined && index < high) top = topOf(items[++index].id);
+    if (top === undefined || top > readingLine) {
+      high = probe - 1;
+      probe = high;
+    } else {
+      found = index;
+      low = index + 1;
+      probe = low;
     }
-    break;
+    if (--localSteps <= 0) probe = (low + high) >>> 1;
   }
-  return nextActiveTurnId;
+  cursor.current = found;
+  return items[found].id;
 }
