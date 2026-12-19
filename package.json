@@ -126,6 +126,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.6",
+    "@vitest/coverage-v8": "catalog:",
     "esbuild": "0.28.2"
   }
 }
