@@ -1,54 +1,57 @@
+import { cue } from "../cues.js";
 import { beats } from "../soundtrack.js";
-import { at, chrome, icons, lines } from "./shared.js";
+import { at, feature, icons } from "./shared.js";
 
-// 命令和步骤都来自仓库 README 的「快速开始」，不写仓库里没有的安装方式。
-const COMMANDS = [
-  { text: "git clone https://github.com/WakeUp-Jin/actspace-agent.git", at: 0.9, cps: 70 },
-  { text: "cd actspace-agent && pnpm install", at: 2.05, cps: 60 },
-  { text: "pnpm dev:log", at: 2.9, cps: 40 },
+// 「怎么用」：下载桌面端，三步开始；想看代码的，一行命令从源码跑起来。
+// 版本号和安装包格式以 GitHub Releases 为准（见 README「和其他目录的关系」）。
+const PLATFORMS = [
+  ["macOS", ".dmg"],
+  ["Windows", ".zip"],
+  ["Linux", ".tar.gz"],
 ];
-
-// 配乐的鼓在本分镜第 6 拍回来：桌面端在那一拍启动，三步跟着亮出来。
-const STARTED_AT = beats(6);
-
 const STEPS = [
-  { icon: icons.terminal, title: "拉下来，跑起来", note: "三条命令，启动桌面端" },
-  { icon: icons.key, title: "连上你的模型", note: "设置里填自己的 API Key" },
+  { icon: icons.download, title: "下载，打开", note: "三个系统都能用" },
+  { icon: icons.key, title: "连上你的模型", note: "填你自己的 API Key" },
   { icon: icons.folder, title: "选文件夹，说任务", note: "它干活，你审批和检查" },
 ];
+// 三步一拍一个，从第 4 拍起。
+const FIRST_STEP = beats(3);
+const SOURCE = FIRST_STEP + beats(STEPS.length) + beats(1);
 
-export const howto = {
+const platforms = PLATFORMS.map(
+  ([name, file], index) => `<p class="platform pop" style="${at(0.9 + index * 0.15)}"><b>${name}</b><span class="mono">${file}</span></p>`,
+).join("");
+
+const steps = STEPS.map(
+  ({ icon, title, note }, index) => `
+    <li class="start-step rise" style="${at(FIRST_STEP + beats(index))}">
+      <span class="start-step-no mono">0${index + 1}</span>
+      <i class="start-step-icon">${icon}</i>
+      <b>${title}</b>
+      <span class="start-step-note">${note}</span>
+    </li>`,
+).join("");
+
+export const howto = feature({
   id: "howto",
-  duration: beats(12),
+  duration: cue("howto").duration,
   enter: 0.7,
-  html: `
-    <div class="grain"></div>
-    ${chrome("03", "怎么用")}
-    <div class="feature-copy">
-      <p class="eyebrow rise" style="${at(0.15)}"><i></i>三步开始</p>
-      <h2 class="display-m">${lines(["从零到", "第一个任务"], 0.25)}</h2>
-      <p class="lead rise" style="${at(0.55)}">目前从源码运行，<br>模型用你自己的连接和 Key。</p>
-    </div>
-    <div class="stage stage-slate feature-stage">
-      <div class="stage-body">
-        <div class="term pop" style="${at(0.45)}">
-          <div class="term-bar"><i></i><i></i><i></i><span>终端</span></div>
-          <div class="term-body">
-            ${COMMANDS.map((command) => `<p class="term-line fade" style="${at(command.at - 0.1)}"><i>$</i><span data-type="${command.text}" data-at="${command.at}" data-cps="${command.cps}"></span></p>`).join("")}
-            <p class="term-out fade" style="${at(STARTED_AT)}">ActSpace 桌面端已启动</p>
-          </div>
-        </div>
-        <ol class="start-steps">
-          ${STEPS.map(
-            ({ icon, title, note }, index) => `
-            <li class="start-step rise" style="${at(STARTED_AT + 0.35 + index * 0.25)}">
-              <span class="start-step-no mono">0${index + 1}</span>
-              <i class="start-step-icon">${icon}</i>
-              <b>${title}</b>
-              <span class="start-step-note">${note}</span>
-            </li>`,
-          ).join("")}
-        </ol>
+  chapter: ["05", "怎么用"],
+  eyebrow: "三步开始",
+  title: ["从零到", "第一个任务"],
+  lead: "下载桌面端，或者从源码运行；<br>模型用你自己的连接和 Key。",
+  tone: "lemon",
+  visual: `
+    <div class="release card pop" style="${at(0.45)}">
+      <div class="release-head">
+        <i class="release-icon">${icons.download}</i>
+        <p class="release-name">
+          <b>ActSpace 桌面端<span class="badge badge-wip">0.2.0 RC</span></b>
+          <span class="mono">github.com/WakeUp-Jin/actspace-agent/releases</span>
+        </p>
       </div>
-    </div>`,
-};
+      <div class="platforms">${platforms}</div>
+    </div>
+    <ol class="start-steps">${steps}</ol>
+    <p class="source rise" style="${at(SOURCE)}">也可以从源码运行<code><i>$</i>pnpm install && pnpm dev:log</code></p>`,
+});

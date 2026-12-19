@@ -124,6 +124,14 @@ i, em { font-style: normal; }
     radial-gradient(40% 50% at 100% 96%, var(--peach-soft) 0, transparent 70%),
     #ece6c6;
 }
+.stage-night::before {
+  background:
+    radial-gradient(55% 70% at 90% 4%, #4b4188 0, transparent 64%),
+    radial-gradient(50% 70% at 4% 26%, #263a5e 0, transparent 66%),
+    radial-gradient(45% 60% at 34% 108%, #3b3070 0, transparent 70%),
+    #1a1d31;
+}
+.stage-night::after { opacity: 0.34; mix-blend-mode: soft-light; }
 .grain { position: absolute; inset: 0; background: var(--grain); opacity: 0.1; mix-blend-mode: multiply; pointer-events: none; }
 
 /* 分镜角标 */
@@ -132,11 +140,6 @@ i, em { font-style: normal; }
 .chrome-brand img { height: 30px; width: auto; }
 .chrome-chapter { display: flex; align-items: center; gap: 14px; font: 500 19px/1 var(--mono); letter-spacing: 0.14em; color: var(--muted); }
 .chrome-chapter b { font-weight: 600; color: var(--accent); letter-spacing: 0.06em; }
-
-/* 截图镜头：一张大图放进固定取景框，位置和缩放由 camera.js 按时刻算。 */
-.cam { position: absolute; overflow: hidden; border-radius: 18px; background: #fff; box-shadow: 0 34px 70px -28px rgba(29, 28, 26, 0.42), 0 0 0 1px rgba(29, 28, 26, 0.08); }
-.cam-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.cam-layer img { width: 100%; height: 100%; }
 
 /* 状态标签 */
 .status { font: 500 16px/1 var(--mono); padding: 7px 12px; border-radius: 999px; white-space: nowrap; }

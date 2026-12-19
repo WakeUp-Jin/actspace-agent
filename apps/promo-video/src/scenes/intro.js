@@ -1,3 +1,4 @@
+import { cue } from "../cues.js";
 import { beats } from "../soundtrack.js";
 import { at, lines, markUrl } from "./shared.js";
 
@@ -17,7 +18,7 @@ const TURN = beats(6);
 const problemField = problems
   .map(
     ({ shape, x, y, tile, w, h, r }, index) => `
-      <div class="problem" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;">
+      <div class="problem" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;--drift:${(TURN + 1 + index * 0.22).toFixed(2)}s;">
         <i class="problem-space tile-${tile}" style="border-radius:${r}px;${at(TURN + 0.05 + index * 0.11)}"></i>
         <i class="problem-glyph glyph-${shape}" style="${at(0.9 + index * 0.09)}"></i>
       </div>`,
@@ -26,7 +27,7 @@ const problemField = problems
 
 export const hook = {
   id: "hook",
-  duration: beats(12),
+  duration: cue("hook").duration,
   html: `
     <div class="grain"></div>
     <div class="hook-copy">
@@ -40,9 +41,13 @@ export const hook = {
     </div>`,
 };
 
+// 品牌亮相：名字、一句话、三个事实。一句话和官网首页是同一句，那边换了这里跟着换（收尾卡最下面一行也是它）。
+const FACTS = ["开源", "模型自己接", "数据在本机"];
+const facts = FACTS.map((fact, index) => `<span class="fact pop" style="${at(beats(3 + index / 2))}">${fact}</span>`).join("");
+
 export const brand = {
   id: "brand",
-  duration: beats(8),
+  duration: cue("brand").duration,
   enter: 0.9,
   transition: "iris",
   html: `
@@ -50,14 +55,7 @@ export const brand = {
     <div class="brand">
       <img class="brand-mark pop" style="${at(0.35)}" src="${markUrl}" alt="">
       <div class="brand-word">${lines(["ActSpace"], 0.55)}</div>
-      <div class="brand-formula">
-        <span class="token rise" style="${at(1.3)}">Act</span>
-        <span class="op rise" style="${at(1.45)}">+</span>
-        <span class="token rise" style="${at(1.6)}">Space</span>
-        <span class="op rise" style="${at(1.8)}">=</span>
-        <span class="token token-accent rise" style="${at(1.95)}">运行空间</span>
-      </div>
-      <p class="brand-tagline">${lines(["会自我进化的 Agent 运行空间"], 2.5)}</p>
-      <p class="brand-sub rise" style="${at(3)}">本地优先的 Agent 桌面应用<i></i>从 Coding Agent 开始</p>
+      <p class="brand-tagline">${lines(["<em>会改进自己</em>的本地 Agent 工作台"], beats(2))}</p>
+      <p class="brand-facts">${facts}</p>
     </div>`,
 };
