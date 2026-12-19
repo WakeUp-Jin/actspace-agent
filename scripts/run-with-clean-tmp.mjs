@@ -12,14 +12,22 @@ import { fileURLToPath } from "node:url";
 /** 最多列出这么多种前缀，再多的只报总数。 */
 const LISTED = 20;
 
+/** Node 的编译缓存目录。pnpm 和 vite 的命令行入口会打开编译缓存，Node 默认把它建在临时目录下。 */
+const TOOL_ENTRIES = new Set(["node-compile-cache"]);
+
+/** 工具自己放在临时目录里的东西，和测试写得对不对无关：上面点名的，和以点开头的（比如 git 给提交签名时写的密钥文件）。 */
+function ownedByTool(name) {
+  return name.startsWith(".") || TOOL_ENTRIES.has(name);
+}
+
 /**
  * 目录里剩下的条目，按前缀分组、多的在前。`mkdtemp` 在名字末尾加 6 个随机字符，去掉它再分组：
- * `doc-ws-a1B2c3` 和 `doc-ws-x9Y8z7` 算同一种。以点开头的不算：那是工具自己的文件，比如 git 给提交签名时写的密钥文件。
+ * `doc-ws-a1B2c3` 和 `doc-ws-x9Y8z7` 算同一种。工具自己放的不算。
  */
 export function leftovers(dir) {
   const groups = new Map();
   for (const name of readdirSync(dir)) {
-    if (name.startsWith(".")) continue;
+    if (ownedByTool(name)) continue;
     const prefix = name.replace(/[A-Za-z0-9]{6}$/, "*");
     groups.set(prefix, (groups.get(prefix) ?? 0) + 1);
   }

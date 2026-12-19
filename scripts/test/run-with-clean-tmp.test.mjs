@@ -42,8 +42,13 @@ test("命令成功但留下了临时目录：失败，按前缀列出数量，�
   assert.equal(existsSync(result.stdout.trim()), false);
 });
 
-test("只留下以点开头的文件不算", () => {
-  const result = run(`require("node:fs").writeFileSync(require("node:path").join(process.env.TMPDIR, ".tool-cache"), "")`);
+test("工具自己放的不算：以点开头的文件、Node 的编译缓存目录", () => {
+  const result = run(`
+    const { mkdirSync, writeFileSync } = require("node:fs");
+    const { join } = require("node:path");
+    writeFileSync(join(process.env.TMPDIR, ".tool-cache"), "");
+    mkdirSync(join(process.env.TMPDIR, "node-compile-cache"));
+  `);
   assert.equal(result.status, 0, result.stderr);
 });
 
