@@ -6,7 +6,8 @@
 
 - `components/ui/` 只放通用控件，不接收 `modelId`、`sessionId`、`toolName` 这类业务字段；业务组件消费它，不重写按钮、菜单、浮层的样式。
 - 复杂交互（浮层定位、焦点、Esc、键盘导航）基于 Radix 封装；简单控件（`Button`、`IconButton`）用原生 HTML。需要新外观先在基础组件加 variant，不在业务组件新建 `*_BUTTON_CLASS` 常量。
-- 现有原语：`Button` `IconButton` `PlainButton` `Tooltip` `HoverCard` `Menu` `ContextMenu` `Select` `Popover` `Dialog` `ConfirmDialog` `UnderlineTabs` `JsonTree`。`Switch`、`Textarea` 仍是业务组件自写（设置页 `Toggle`、Composer 输入框），登记在 `docs/exec-plans/tech-debt-tracker.md`「Desktop 前端组件遗留」。
+- 现有原语：`Button` `IconButton` `PlainButton` `Tooltip` `HoverCard` `Menu` `ContextMenu` `Select` `Popover` `Dialog` `ConfirmDialog` `UnderlineTabs` `JsonTree` `ErrorBoundary`。`Switch`、`Textarea` 仍是业务组件自写（设置页 `Toggle`、Composer 输入框），登记在 `docs/exec-plans/tech-debt-tracker.md`「Desktop 前端组件遗留」。
+- 渲染时抛错由 `ErrorBoundary` 接住，只换掉出错的那一块，外面照常可用。现在包了四处：整窗（`main.tsx`，显示「界面出错了」和「重新加载」）、右侧面板的标签内容、设置页的内容区、聊天区单条回复的 Markdown（退回原文）。局部的占位用同文件的 `RenderFailure`（中文主提示、「重试」、收起的「详情」）；`resetKey` 传「内容已经换掉」的依据（标签 id、页 id、正文），它变了就自动重新渲染。新增一块能独立坏掉的界面（面板、整页、单条内容）时照此包一层。事件回调和异步代码里的错误不经过它。
 - 不进基础层：`SplitView`（工作台布局底座）、消息块（`BashRunBlock` 等）、只在一处用的列表项。
 - 区域组件放 `components/<区域>/`，不新建 `features/`；拆分与文件行数规则见 [新功能开发清单](front-新功能开发清单.md)。
 
