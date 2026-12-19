@@ -2,9 +2,9 @@
 
 合并自三篇：让只在开发时用的代码真正离开生产包、常量守卫之外顶层调用也会把模块留在包里、库的入口选择决定 bundle 体积 tree-shaking 救不了你。
 
-来源：[Desktop 前端重构 10 冗余清理 T11](../../histories/2026-10/20261006-0005-desktop-fe-10-redundancy-cleanup.md)、[多智能体协作前端演示 T11](../../histories/2026-10/20261007-1423-multi-agent-collab-frontend-demo.md)、`docs/histories/2026-07/20260730-1200-right-panel-file-view-optimization.md`
+来源：[Desktop 前端重构 10 冗余清理 T11](../../histories/2026-10/20261006-0005-desktop-fe-10-redundancy-cleanup.md)、[多智能体协作前端演示 T11](../../histories/2026-10/20261007-1423-multi-agent-collab-frontend-demo.md)、`docs/histories/2026-07/20260730-1200-right-panel-file-view-optimization.md`、[前端审计后先修六项](../../histories/2026-12/20261219-1805-frontend-first-batch-fixes.md)（第 4、5 节）
 
-打包器先按 `import` 建模块图，再做死代码删除。一个模块要离开生产包，需同时满足：**没人引用它的导出，且它的顶层代码没有（被认为有）副作用**。下面三层分别对应三种“删不掉”的原因。
+打包器先按 `import` 建模块图，再做死代码删除。一个模块要离开生产包，需同时满足：**没人引用它的导出，且它的顶层代码没有（被认为有）副作用**。前三节分别对应三种“删不掉”的原因；第 4 节是同样的原因出现在包和包之间，第 5 节是另一种多出来的体积：同一个库进了两份。
 
 ## 1. 静态 import 一定在图里，守卫只决定运行不运行
 
@@ -40,8 +40,24 @@ hljs.registerLanguage("typescript", typescript);
 - **换入口不等于依赖不再被打进来**：给 `rehype-highlight` 传同一份语言表，体积没变——它内部无条件静态 import 了 `lowlight/common`，传的 `languages` 只是替换注册进实例的那份，产物里仍能搜到 `objectivec`/`vbnet`。配置项影响运行时行为不影响打包图，想减体积只能改 import；“传了就完全接管默认值”（`plugins`/`transformers`/`presets`）文档不明说时读实现。
 - 想取“自己那份 + common”并集需直接 `import { common } from "lowlight"`，而它只是 `rehype-highlight` 的传递依赖，没写进 `package.json` 就用是 phantom dependency，上游换实现构建会无预兆断掉，得不偿失。
 
+## 4. 包的根入口也算：一条 `export *` 把生成的数据带进两个应用
+
+`@actspace/shared` 的根入口原来有一行 `export * from "./custom-model-reasoning"`。那个模块 import 了生成的模型目录（源文件约 239 kB），并在顶层用它算 `REASONING_REFERENCE_MODELS`，就是第 2 节说的顶层调用。它的四个运行时导出在仓库里已经没有调用方，但桌面渲染端和 Web 都从根入口 import 别的名字，整份目录就进了两边的首屏包，各约 208 kB。第 1 节说的「经 `index.ts` 的 `export *` 间接引入」在包和包之间同样成立：消费方只要 import 根入口里的任何一个名字，根入口再导出的每个模块都进模块图，有顶层调用的就留在包里。
+
+- 修法：根入口改成 `export type { … }`，类型导出编译后不留 import。目录本来就有独立入口 `@actspace/shared/model-catalog-data`，只给 Host 和费用计算用。
+- 前三节的验证都是「构建后在产物里搜」，靠人记得去搜。这一类可以不构建就拦住：`packages/util/shared/src/test/model-catalog-entry-boundary.test.ts` 把生成的目录换成替身，逐个加载 `package.json` 里的公开入口，除 `./model-catalog-data` 外谁把目录带进模块图就失败。大块数据有独立入口时都可以照这个写。
+
+## 5. 同一个库装了两个版本：两份都进包
+
+`rehype-highlight` 经 `lowlight` 依赖 `highlight.js ~11.11`，应用自己依赖的是 11.12.0，两个范围不重叠，pnpm 装出两个版本，打包器把它们当成两个库：入口里有两份 core 和两套语法（82 个模块，去重后 49 个，少约 153 kB）。第 3 节换 core 入口时查的是「用不到的语法还在不在」，查不出这个。
+
+- 查法：按「包名@版本」数打进产物的模块，模块路径里带 `node_modules/.pnpm/<包名>@<版本>/`，同一个包名出现两个版本就是重复；`pnpm why <包名>` 能看到是谁带进来的。
+- 修法：上游的版本范围改不了时，在 `apps/desktop/vite.config.mts` 的 `resolve.dedupe` 里写上包名，打包时统一解析到应用自己依赖的那一份。前提是使用方在两个版本下行为一样：这里用 41 种语言的 54 段样例比过 lowlight 在两份 core 下的输出，完全一致。
+
 ## 自检
 
 1. 守卫写在被调用函数内部、import 写在文件顶部，模块会进生产包吗（会）？守卫换成运行时变量会怎样？
 2. `export const store = createStore();` 没人用，为什么它依赖的 fixtures 还会进包？组件里 `if (!DEV) return null;` 之后再调 hook 有什么问题？
 3. 给 `rehype-highlight` 传 `languages` 后，产物里为什么还能搜到 objectivec？只看总 kB 会漏判哪种情况？
+4. 根入口 `export *` 了一个没人用的模块，它 import 的大块数据为什么还在两个应用的包里？哪种测试不用构建就能发现？
+5. 产物里同一个库有没有两个版本，怎么查？写进 `resolve.dedupe` 之前要确认什么？

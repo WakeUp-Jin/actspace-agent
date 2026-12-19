@@ -42,6 +42,9 @@
 | 2026-12-19 | renderer / 基础组件 | `components/ui/` 还没有 `Switch` 和 `Textarea`：开关写在 `settings/SettingsPrimitives.tsx`，输入框是 Composer 自己的。标签条已有 `UnderlineTabs`，分段控件（预览 / 源码切换）还是各自的样式常量。2026-09-26 的前端基础组件计划只剩这几件，2026-12-19 降级到这里。 | 先盘点设置页开关、各处输入框的真实复用点，再各做一个切片；规范写进 `docs/design-docs/frontend/front-组件与交互模式规范.md`。 |
 | 2026-12-19 | renderer / Composer `@` 文件引用 | 编辑器内的 `@` 文件引用没有实现：Composer 正文还是原生 `textarea`，仓库里只有 ProseMirror 依赖和 `test/editor-poc.test.tsx` 的可行性验证。内容块契约和回复批注已经交付。2026-09-28 的计划只剩这一段，2026-12-19 降级到这里。 | 目标设计在 `docs/design-docs/frontend/front-composer-file-mentions-and-response-annotations.md` 第 4 节。要做时重新立项，原子计划和验收清单：`git show d7be2aaf:docs/exec-plans/active/20260928-composer-mentions-annotations/pb-editor-file-mentions.md`。 |
 | 2026-12-19 | renderer / 回复批注的实机边界 | 回复批注交互重做（2026-10-01）在真实 Electron 里主要流程通过，四条边界没有签收：中文候选态 Enter 只确认候选、鼠标按住时隐藏、视口底部翻转；定位失败的几种降级（未加载、不匹配、唯一回退、歧义）；提交前失败时正文、评论、引用原样恢复且不串会话；评论框滚出再回屏、跟随系统主题翻转。 | 改到回复批注时补验；逐项记录在 `git show d7be2aaf:docs/exec-runs/20260928-composer-mentions-annotations/pa2-computer-use/acceptance.md`。 |
+| 2026-12-19 | renderer / 错误边界覆盖 | 渲染抛错的兜底（`components/ui/ErrorBoundary.tsx`）只包了四处：整窗、右侧面板的标签内容、设置页的内容区、聊天里单条回复的 Markdown。主对话区的其他部分、侧栏、Space 右栏里抛错，会落到整窗那一层：整个界面换成「界面出错了」，只能重新加载。`apps/web` 没有错误边界，抛错仍是空白页。懒加载的分块加载失败时，局部的「重试」没有用（`React.lazy` 会记住失败的结果），要靠整窗的「重新加载」。 | 按出错的代价排：先主对话区的时间线和侧栏（出错时输入框还能用），`apps/web` 至少包根部。新包的位置写进[组件规范](../design-docs/frontend/front-组件与交互模式规范.md) §1，并在 `test/error-boundary.test.tsx` 里各补一条。 |
+| 2026-12-19 | renderer / 错误日志 | 错误边界接住的错误只用 `console.error` 打在渲染进程的控制台里，重新加载后就没了；安装版的用户不开开发者工具看不到，反馈问题时拿不出来。事件回调和异步代码里的错误不经过错误边界，渲染端也没有 `window` 的 `error`、`unhandledrejection` 处理；主进程不监听渲染进程的 `console-message`。 | 主进程把渲染进程 error 级的控制台输出写进桌面端目录的 `logs/`（`apps/desktop/src/main/app-paths.ts` 的 `logRoot`），脱敏按 `docs/SECURITY.md`。 |
+| 2026-12-19 | shared / 自定义模型推理配置的残留 | `packages/util/shared/src/custom-model-reasoning.ts` 的四个运行时导出（`REASONING_REFERENCE_MODELS`、`validateCustomModelReasoning`、`resolveCustomModelReasoning`、`applyCustomModelReasoning`）只有它自己的单测在用；`ModelDefinition.reasoningConfig` 除了类型定义没有读写方。设置页现在用的是 `thinking.levels` / `thinking.default`。2026-12-19 只把根入口改成不再导出这四个（它们把生成的模型目录带进了前端包），模块和字段没有动。[多服务商 LLM](../design-docs/model-context/agent-multi-provider-llm.md)「自定义模型推理能力（2026-09-12）」一节还按它们在用来写；官网 `apps/site/src/content/docs/model-selection.md`「自定义模型的推理配置」一节还写着「参考已知模型的能力」，设置页里已经没有这个选项，配图没有核对。 | 确认这套配置确实被 `thinking` 取代后，删掉模块、字段和单测，设计文档那一节和官网那一节跟着改。 |
 
 ## Desktop 安全遗留
 
@@ -82,6 +85,8 @@
 | 2026-11-01 | 文档检查 | `check:package-readmes` 的类别核对要读 `packages/core/runtime/dist/plugin-catalog.js`，没构建时整项跳过，只打印一行提示；`base-checks.yml` 不构建，所以必需检查里这一项不生效。能力目录 README 里「包之间怎么连」靠人工同步，脚本不核对依赖方向。 | 让脚本直接读源码里的 catalog，或把这一项挪到构建之后的 job。 |
 | 2026-11-09 | 测试环境 / 增量刷新 | `session-persistence-jsonl` 的 `refresh` 在文件大小不变时只比 `dev:ino:birthtimeMs:size:mtimeMs:ctimeMs`，同一个时间戳粒度内的等长改写会被当成没变。`refresh.test.ts > same-size rewrite falls back to a full read` 因此在部分机器上失败（`expected 'unchanged' to be 'replaced'`，2026-11-14 在云端 Linux VM 上复现），GitHub runner 上通过。 | 先让用例不依赖时间戳粒度；日志正常只追加，等长改写只会来自外部改文件，要不要给这种情况加内容校验另行决定。 |
 | 2026-11-14 | CI / 包测试 | `main` 上 `CI` 的「包测试」连续两次失败，失败的用例不同，都是 2026-11-12 子智能体简化带进来的、和等待时间有关的用例：`bf566305` 那次是 `packages/subagent/subagent` 的 `external.test.ts > runs a Codex task in the background, records it like any subagent and notifies the parent`（`expected [] to deeply equal ['root']`）；`d0ca51c7` 那次是 `packages/shell/tool-shell` 的 `node-ports.test.ts > runs subagent commands in the foreground and kills them at the time limit`（`expected 'failed' to be 'completed'`）。 | 两条用例各自在 runner 上反复跑，分清是测试里的等待太紧还是产品逻辑有竞态，再修。 |
+| 2026-12-19 | 构建 / 前端包体积 | 没有对前端包体积的自动检查。2026-12-19 从桌面入口 chunk 里拿掉了两样不该在里面的东西：被 `@actspace/shared` 根入口带进来的模型目录、第二份 highlight.js，入口从 2084 kB 降到 1723 kB（gzip 618 → 557，Vite 构建输出的口径）。前一条有 `packages/util/shared/src/test/model-catalog-entry-boundary.test.ts` 守着；后一条只靠 `apps/desktop/vite.config.mts` 的 `resolve.dedupe`，那一行被删掉、或者别的依赖被打进两份时，没有检查会报。入口整体变大也没有东西拦。 | 构建后统计桌面入口 chunk 和 Web 主包的大小，和登记的基线比，只减不增（做法同 `scripts/spacing-literal-baseline.json`）；放进已经有构建产物的 `build` job。 |
+| 2026-12-19 | renderer 测试 / 报错守卫 | `apps/desktop/src/renderer/test/setup.ts` 接的报错守卫只管 `console.error`，不管 `console.warn`；renderer 全套件现在有 4 条 warn，都是「Approval decision was not accepted」。另有一批用例结束时还有更新在路上，现在不报是因为卸载先发生。把卸载推后一个宏任务跑了两遍全量（另加一个 setup 文件：先 `import "@testing-library/react"`，再注册一个等 `setTimeout(0)` 的 `afterEach`），两遍都报 act 警告的有 19 个用例：18 个是 Radix 弹层打开后的更新，主要是 `@floating-ui` 异步算出的位置（`composer.test.tsx` 2 个、`context-popup.test.tsx` 4 个、`conversation-view-navigation.test.tsx` 1 个、`right-panel-review.test.tsx` 3 个、`session-ime.test.tsx` 6 个、`sidebar.test.tsx` 2 个），1 个是 `conversation-view-tooltip.test.tsx` 里流式文字的逐帧更新。还有 7 个只在其中一遍报，看计时器、`requestAnimationFrame`、懒加载赶不赶得上那一拍（`composer-ime`、`composer`、`model-settings`、`right-panel-side-chat`、`settings-archive-open`）。 | 升级 React、Radix、Vitest 或 Testing Library 后这些用例报 act 警告时，按 [bridge 与 mock 规范](../design-docs/frontend/front-preload-bridge与mock规范.md) §8 的对照表，在用例末尾等更新落地。改到这些文件时可以先改掉，再用上面的做法复查。warn 里出现过真问题时，再把 `console.warn` 也纳入守卫。 |
 
 ## 代码库审查修复遗留
 
@@ -111,7 +116,7 @@
 |---|---|---|---|
 | 2026-10-17 | 发布 / Host | web 构建产物没有打进 agent-cli 包，`webRoot` 要手动指向 `apps/web/dist`，服务器部署得先在仓库里构建。 | 发布流程把 `dist` 带进 agent-cli 包，`webRoot` 缺省时默认托管内置页面；配置里显式写 `webRoot` 时仍以配置为准。 |
 | 2026-10-17 | 前端 token | `apps/web/src/styles/tokens.css` 是 desktop `tokens.css` 的拷贝，两边靠人工同步。 | 出现第三个消费者（如官网要复用）时，抽成共享包，两端都从包里引入。 |
-| 2026-10-17 | web 包体 | 业务代码一个块 325 kB（gzip 64 kB），React / Markdown / 其他依赖已分块；没有按页面懒加载。 | 手机首屏变慢时，再把会话详情（Markdown、diff）按路由懒加载。 |
+| 2026-10-17 | web 包体 | 业务代码一个块 325 kB（gzip 64 kB），React / Markdown / 其他依赖已分块；没有按页面懒加载。2026-12-19 复查：模型目录移出后，这个块是 233 kB（gzip 73 kB）。 | 手机首屏变慢时，再把会话详情（Markdown、diff）按路由懒加载。 |
 | 2026-10-17 | web 运行计时 | 状态行「运行中 · Ns」从页面第一次看到这个 Run 开始计时，打开页面时已在跑的 Run 会少算。 | Host 的 tasks 快照带上 Run 开始时间后改用它。 |
 | 2026-10-18 | web 时间线规则 | 按轮拆分、Worked for 时长、本轮用量行顺序是桌面端 `turns.ts` / `turnUsageModel` 的重写（`apps/web/src/sessions/turn-model.ts`），两边靠测试和人工对齐。 | 把这几段纯函数抽到 `@actspace/client`，desktop 和 web 共用。 |
 | 2026-10-17 | Host 列表通知 | Host 每次 projection 更新都发 `sessions-changed`，流式输出时每个片段一次；web 端已改成 300ms 窗口内只刷新一次，但事件本身仍很密。 | Host 侧合并：只在会话元数据（标题、updatedAt 分钟级、归档等）变化时发。 |
@@ -256,6 +261,7 @@
 | 2026-12-02 | Harness 自进化 | P7 的 Electron 1–10 项在开发版上用 CDP 跑过并通过，验收后的修复（HV2-01 失败原因显示、HV2-02 候选评估启动、HV2-04/05/06 页面细节）只过了单测和浏览器截图，没有在 Electron 里复验。Daytona 云端评估、带 Linux 命令行包的正式安装包、真实 Bearer 服务凭据都没有实跑。 |
 | 2026-12-03 | 手机端 V2 | 只在 Chromium 移动模拟（Playwright，390×844 触屏）里验过。iPhone Safari 的配对、流式回复、两种审批、添加到主屏幕后重开、横竖屏和软键盘都没验，步骤见 `docs/todo.md`「手机端 V2 的真机验收」。 |
 | 2026-12-13 | 服务边界 V1–V3 | 真实验收只用了 DeepSeek 和 ad-hoc 签名的包。没验：`actspace space present`（只有外部引擎成员有命令交付入口）；Developer ID 签名和公证；审批预览的截断（真实运行没触发）；加密直连（公网直连用的是明文 `ws`）；网页端「结果未知」的真实样本；出借端独立策略直接拒绝；多设备同时答复；真实断电；跨机时钟偏差和 6 小时保留期。 |
+| 2026-12-19 | 深色主题启动不闪、原生控件跟随深色、渲染出错的兜底 | 只在 Linux 的 Xvfb 下用 Electron 验过，系统深色是用 `--force-dark-mode` 模拟的。没验：macOS、Windows 上深色主题的启动（窗口刚出现时的底色；升级后第二次启动起不再闪）；系统真的切成深色、应用选「跟随系统」时的启动；macOS 上「界面出错了」那一页顶部能不能拖动窗口。已知：Linux 下窗口刚出现时还有 2–4 帧纯色浅灰，不是页面画的，等页面画好再显示窗口（`show: false` 加 `ready-to-show`）试了三次，分别剩 3、1、0 帧，没有采用。 |
 
 ## 外部引擎 Agent 遗留
 
