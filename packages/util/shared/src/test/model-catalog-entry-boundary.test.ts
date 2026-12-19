@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 
 /**
- * 生成的模型目录压缩前约 255 kB，只给 Host 和费用计算用，走独立入口 `./model-catalog-data`。
+ * 生成的模型目录打进包里有两百多 kB，只给 Host 和费用计算用，走独立入口 `./model-catalog-data`。
  * 桌面渲染端和 Web 打包时直接读 src：别的公开入口只要把它带进模块图，首屏包就跟着变大，
  * 而且 tree-shaking 去不掉（引用它的模块有顶层计算）。
  */
