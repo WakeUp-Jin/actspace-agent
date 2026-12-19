@@ -255,6 +255,8 @@ describe("ConversationView tooltips", () => {
       for (let step = 1; step <= 3; step += 1) {
         rerender(view([messages[0], { ...messages[1], content: `${messages[1].kind === "assistant" ? messages[1].content : ""}${"。更多".repeat(step)}` } as MessageBlock]));
       }
+      // 新到的文字按帧放出，每一帧都会重渲染这条回复；等放完再看观察器。
+      await screen.findByText(/。更多。更多。更多$/);
       expect(Observer).toHaveBeenCalledTimes(observersAfterMount);
       // The message viewport is observed once and never re-observed on later updates.
       expect(observe.mock.calls.filter(([target]) => target === viewport)).toHaveLength(1);

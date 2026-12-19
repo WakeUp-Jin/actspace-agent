@@ -243,6 +243,8 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(screen.queryByRole("menu", { name: "工作区操作： actspace-agent" })).not.toBeInTheDocument();
 
     fireEvent.contextMenu(screen.getByRole("button", { name: "Default workspace" }), { clientX: 24, clientY: 60 });
+    // 右键菜单打开后，位置是异步算出的，等它落地。
+    await act(async () => {});
     expect(screen.getByRole("menuitem", { name: "从侧栏移除" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
@@ -460,6 +462,7 @@ describe("Sidebar (cursor-aligned layout)", () => {
     await act(async () => {});
     const pinnedRow = screen.getAllByText("Bash 工具开发与权限调度")[0].closest(".session-row");
     fireEvent.contextMenu(pinnedRow as HTMLElement, { clientX: 120, clientY: 80 });
+    await act(async () => {});
     expect(screen.getByRole("menuitem", { name: "取消置顶" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "置顶" })).not.toBeInTheDocument();
   });
