@@ -40,7 +40,7 @@ ActSpace 是一个本地优先的 Agent 工作台，从 Coding Agent 做起。�
 
 ActSpace 目前是我一个人在开发，也一直在探索中：我想摸索出能代表未来的 Harness 形态。所以它迭代很快，可能出现破坏性的变化。
 
-读 Codex 诞生的那篇文章时，我记住了一件事：一种做法即使已经成了大家公认的样子，只要它不是未来 Harness 最好的形态，就值得打碎重来。ActSpace 也会这样做。
+读 Codex 诞生的那篇文章时，我记住了一件事：一种做法即使已经成了大家公认的样子，Codex 也没有守着它，而是去做自己认为正确的事。今天的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 在我看来就有点这个味道：它是大家认可的形态，ActSpace 也从它那里学了很多。但只要它不是未来 Harness 最好的形态，我也会打碎重构。
 
 为了不影响正在用的人，每次大变化之前，我会先在变化前的提交上打好 [tag](https://github.com/WakeUp-Jin/actspace-agent/tags)。如果你不喜欢新的形态，可以从那个 tag fork 出去，按自己的想法接着迭代，亲手打造属于你的 Harness 核心。
 
