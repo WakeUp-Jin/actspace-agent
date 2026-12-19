@@ -134,13 +134,14 @@ describe("ErrorBoundary", () => {
     expect(screen.getByRole("button", { name: "failed: kaput" })).toBeInTheDocument();
     expect(screen.getByText("outside")).toBeInTheDocument();
     expect(screen.queryByText("outer failed")).toBeNull();
-    // 只有边界自己的一条：哪一块、错误本身、出错的组件。
-    expect(errors.mock.calls).toEqual([["[probe] render failed", error, expect.stringContaining("Content")]]);
+    // 只有边界自己的一条：哪一块、错误的堆栈、出错的组件。堆栈是文本，主进程记日志时才留得下来。
+    expect(errors.mock.calls).toEqual([["[probe] render failed", error.stack, expect.stringMatching(/^\nComponent stack:[\s\S]*Content/)]]);
   });
 
   it("turns a thrown non-error into an error the fallback can show", () => {
     render(probe(<Content fail="just a string" />));
     expect(screen.getByRole("button", { name: "failed: just a string" })).toBeInTheDocument();
+    expect(errors.mock.calls).toContainEqual(["[probe] render failed", "just a string", expect.stringContaining("Content")]);
   });
 
   it("renders the content again on retry, and keeps the fallback while it still fails", async () => {

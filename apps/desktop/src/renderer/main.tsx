@@ -11,7 +11,10 @@ import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { remoteSessionPrefs } from "./target/remote-session-prefs";
 import { migrateLegacyRemoteModels, newSessionModels } from "./target/use-model-catalog";
+import { reportUncaughtErrors } from "./uncaught-errors";
 import "./styles/index.css";
+
+reportUncaughtErrors();
 
 if (hasPreloadBridge()) {
   document.documentElement.classList.add("is-electron");

@@ -32,7 +32,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: unknown, info: ErrorInfo): void {
     // 生产构建里 React 只打印错误本身，这里补上是哪一块、哪个组件。
-    console.error(`[${this.props.area}] render failed`, error, info.componentStack);
+    // 打的是堆栈文本：主进程把控制台输出记进日志时，错误对象只剩一行消息。
+    console.error(`[${this.props.area}] render failed`, errorText(error), `\nComponent stack:${info.componentStack ?? ""}`);
   }
 
   componentDidUpdate(previousProps: ErrorBoundaryProps, previousState: ErrorBoundaryState): void {
@@ -46,6 +47,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     const { error } = this.state;
     return error ? this.props.fallback({ error, retry: this.retry }) : this.props.children;
   }
+}
+
+/** 有堆栈的错误返回堆栈全文（第一行就是错误消息），其余原样返回。 */
+function errorText(error: unknown): unknown {
+  return error instanceof Error && error.stack ? error.stack : error;
 }
 
 /** 错误的技术详情，默认收起（front-文案与状态表达规范.md §5「失败」）。`centered` 用在整页居中的版式里。 */
