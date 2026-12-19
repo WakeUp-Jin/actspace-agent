@@ -85,7 +85,9 @@ async function fixture(pythonShim?: string, directory = "子目录 A") {
 function isolationChecks(name: string, secretsPath: string) {
   return [
     "$ErrorActionPreference = 'Stop'",
-    "if ($env:TEMP -ne $env:ACTSPACE_SCRATCH -or $env:TMP -ne $env:TEMP -or $env:TMPDIR -ne $env:TEMP) { exit 41 }",
+    // Windows points TEMP/TMP of an AppContainer process at the container's own AC\\Temp; TMPDIR and ACTSPACE_SCRATCH stay ours.
+    "$temp = { param($v) $v -eq $env:ACTSPACE_SCRATCH -or $v -like '*\\AC\\Temp' }",
+    "if (-not $env:ACTSPACE_SCRATCH -or $env:TMPDIR -ne $env:ACTSPACE_SCRATCH -or -not (& $temp $env:TEMP) -or -not (& $temp $env:TMP)) { [Console]::Error.WriteLine('scratch env: ' + $env:ACTSPACE_SCRATCH + ' | ' + $env:TMPDIR + ' | ' + $env:TEMP + ' | ' + $env:TMP); exit 41 }",
     "$dir = [Environment]::CurrentDirectory",
     "$git = [IO.Path]::Combine($dir, '..', '.git')",
     "if ([IO.File]::ReadAllText([IO.Path]::Combine($dir, 'input.txt')) -ne 'original') { exit 40 }",
