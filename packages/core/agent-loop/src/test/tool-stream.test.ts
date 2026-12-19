@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createCordisRoot } from "@actspace/cordis-adapter";
 import { surfaceNode } from "@actspace/shared/runtime-v2";
 import { ContextSourceRegistry } from "@actspace/context-engine";
+import { EMPTY_LLM_USAGE, type LlmStreamEvent } from "@actspace/llm-service";
 import { runToolStreamFixture } from "../testing.js";
 
 /** 记下每次组装上下文时来源读到的模式：生产里提示词来源就是从这里判断用哪套提示词。 */
@@ -14,9 +15,18 @@ function modeProbe() {
 }
 
 describe("AgentLoop tool live events", () => {
-  it.each(["chat", "plan", "agent"] as const)("stores the user message as given and hands %s mode to context sources", async (mode) => {
+  it.each(["chat", "plan", "agent"] as const)("stores the user message as given and keeps %s cache retention across retries", async (mode) => {
     const probe = modeProbe();
-    const { journal } = await runToolStreamFixture({ mode, terminalOnly: true, contextSources: probe.sources });
+    const sent: (string | undefined)[] = [];
+    const { journal } = await runToolStreamFixture({
+      mode, contextSources: probe.sources, onRequest: options => sent.push(options.cacheRetention),
+      retryPolicy: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0, shouldRetry: failure => failure.retryable },
+      stream: async function* (): AsyncGenerator<LlmStreamEvent> {
+        if (sent.length === 1) yield { type: "error", failure: { kind: "timeout", message: "timeout", retryable: true, attempt: 1 } };
+        else yield { type: "done", stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text", text: "Done" }] };
+      },
+    });
+    expect(sent).toEqual(mode === "chat" ? ["long", "long"] : ["short", "short"]);
     expect(journal.find((event) => event.type === "request/context")?.data).toMatchObject({
       snapshot: { prepared: { defaults: { cacheRetention: mode === "chat" ? "long" : "short" } } },
     });
@@ -24,6 +34,17 @@ describe("AgentLoop tool live events", () => {
     expect(userEvent ? surfaceNode(userEvent).content : null).toBe("Read fixture");
     expect(probe.seen.length).toBeGreaterThan(0);
     expect(probe.seen.every((entry) => entry.mode === mode)).toBe(true);
+  });
+
+  it("changes cache retention on the next turn of the same loop", async () => {
+    const sent: (string | undefined)[] = [];
+    await runToolStreamFixture({
+      mode: "chat", terminalOnly: true, onRequest: options => sent.push(options.cacheRetention),
+      onLoop: async loop => {
+        for (const mode of ["chat", "plan", "agent"] as const) await loop.runTurn({ mode, content: "Continue" });
+      },
+    });
+    expect(sent).toEqual(["long", "short", "short", "long"]);
   });
 
   it("hands the same mode to context sources again on the next tool step", async () => {

@@ -37,6 +37,12 @@ export type AgentOrigin = "user" | "coordinator" | "evolved" | "migrated" | "bui
 /** Stable instance identity. The default harness continues to be named main. */
 export const DEFAULT_AGENT_ID = "agt_main" as const;
 
+/** 默认实例没有名册归属。当轮归属与当前归属不符时，不能提前开放新 Agent 的历史。 */
+export function sessionAgentOwner(owner: string | null | undefined, turnOwner?: string): string | undefined {
+  if (!owner || owner === DEFAULT_AGENT_ID) return undefined;
+  return turnOwner === undefined || turnOwner === owner ? owner : undefined;
+}
+
 export const SERVER_AGENT_ID_PREFIX = "agt_peer_";
 
 /** Display identity only. Authorize against a live pairing and the complete binding. */

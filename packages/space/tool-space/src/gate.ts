@@ -23,7 +23,7 @@ export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = 
     "assign_task",
     "reply_external",
     "propose_subscription",
-    // 只在 Space 里有开着的服务器成员时才给（context.ts 按请求筛）。
+    // 协调 Agent 常备，执行时才检查归档和开启的服务器成员。
     "send_file",
   ]),
   worker: Object.freeze(["message_agents", "board_read", "board_update"]),

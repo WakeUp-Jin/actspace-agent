@@ -39,9 +39,12 @@ async function recordingHost(policy?: import("./model-selection.js").ModelPolicy
   const storage = dataRoot ? new JsonlSessionStorage({ dataRoot, registry, runtimeId: "test" }) : new MemorySessionStorage(registry);
   const sessions = new RuntimeSessionController({ dataRoot: "/unused", runtimeId: "test", registry, profileId: "test", manifestDigest: "test", plugins: [] }, new SessionStore({ registry }, storage));
   const acquired: string[] = [];
+  type DuringRun = (run: Parameters<RunFactory["create"]>[0]) => Promise<void>;
+  let duringRun: DuringRun | undefined;
   const parentConfigs: ReturnType<ManagedRuns["configuration"]>[] = [];
   const factory: RunFactory = { create: async input => ({ execute: async () => {
     parentConfigs.push(runs.configuration(input.session.header.sessionId));
+    await duringRun?.(input);
     await new MainAgentInbox(input.session).claim({opensTurn:true});
     return { outcome:"completed" as const, value: null };
   }, dispose: async () => undefined }) };
@@ -50,7 +53,7 @@ async function recordingHost(policy?: import("./model-selection.js").ModelPolicy
   const runs = new ManagedRuns(sessions, harnesses, undefined, undefined, admission, policy);
   const own = async (sessionId: string, ownerAgentId: string | null) => { const session = sessions.getOpen(sessionId)!; await session.append(coreEvent("session/agent-set", { ownerAgentId })); };
   const close = async () => { await runs.dispose(); await sessions.closeAll(); await storage.close(); };
-  return { sessions, runs, acquired, parentConfigs, own, close };
+  return { sessions, runs, acquired, parentConfigs, own, close, onRun: (callback: DuringRun) => { duringRun = callback; } };
 }
 
 it("only recovers a visitor whose binding is active on this executor", async () => {
@@ -249,6 +252,29 @@ it("runs a Session without an owner Agent on the base Harness, as before", async
     const session = await host.sessions.createEphemeral("plain");
     await host.runs.run(session.header.sessionId, { content: "hello" });
     expect(host.acquired).toEqual(["main"]);
+  } finally { await host.close(); }
+});
+
+it("keeps capability reads on the original Harness through adoption and retries, switching on the next Turn", async () => {
+  const owners: string[] = [];
+  const host = await recordingHost({ models: () => undefined, owner: async id => { owners.push(id); return undefined; } });
+  const id = "adopt";
+  const seen: string[] = [];
+  const read = () => host.runs.inspectCapability(CONTEXT_ENGINE_SERVICE, (_, lease) => lease.harnessId, id, { requireSession: true });
+  try {
+    await host.sessions.createEphemeral(id);
+    await host.own(id, "agt_main");
+    host.onRun(async run => {
+      seen.push(await read());
+      if (seen.length === 1) await host.own(id, "agt_new");
+      await run.claimSupplements();
+      seen.push(await read(), await read());
+    });
+    for (const content of ["adopt", "next"]) expect((await host.runs.run(id, { content })).outcome).toBe("completed");
+    expect(owners.slice(0, 4)).toEqual(Array(4).fill("agt_main"));
+    expect(owners.slice(4)).toEqual(Array(4).fill("agt_new"));
+    expect(seen).toEqual(["main", "main", "main", "agt_new", "agt_new", "agt_new"]);
+    expect(host.acquired).toEqual([...Array(4).fill("main"), ...Array(4).fill("agt_new")]);
   } finally { await host.close(); }
 });
 

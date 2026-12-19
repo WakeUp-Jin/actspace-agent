@@ -84,12 +84,12 @@ Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: a
 
 | 会话 | `ownerAgentId` | 用哪套 harness |
 | --- | --- | --- |
-| 普通会话 | 没有 | `main`（底座） |
+| 普通会话 | 未设置或 `agt_main`，都不算名册 owner | `main`（底座） |
 | 在名册里某个 Worker Agent 下新建的（A18） | 这个 Agent | 它自己的 |
 | Space 里 Worker Agent 的工作记录 | 这个 Agent | 它自己的 |
 | Space 里协调 Agent 的工作记录 | 没有 | `main`。协调 Agent 用官方配置（B2），它的派活能力来自一个内置插件，见 [V1-03](agent-space-V1-03-Space与协调Agent.md) 第 4 节 |
 
-远程 Host 的入口：RPC `sessions.create` 多一个可选入参 `agentId`，新建会话时写第一条 `session/agent-set`（即 `createMainSession` 的 ownership 参数），这条会话从第一轮起就是这个 Agent 的。`agentId` 不在名册里直接报 `NOT_FOUND`，不悄悄建成底座会话；Host 没有名册服务时一律拒绝 `agentId`。不带 `agentId` 就是底座会话。协议说明见 `packages/host/agent-host/README.md`。
+远程 Host 的入口：RPC `sessions.create` 多一个可选入参 `agentId`，新建会话时写第一条 `session/agent-set`（即 `createMainSession` 的 ownership 参数），这条会话从第一轮起就是这个 Agent 的。`agentId` 不在名册里直接报 `NOT_FOUND`，不悄悄建成底座会话；Host 没有名册服务时一律拒绝 `agentId`。不带 `agentId` 或显式指定默认 `agt_main` 都按底座会话判断历史权限。协议说明见 `packages/host/agent-host/README.md`。
 
 ## 5. 自进化只改自己
 
@@ -162,23 +162,18 @@ Host 替某条会话做事时有会话归属：标题提示词、子 Agent 的�
 
 1. 普通会话里调用 `plugin_edit_start`。系统先预留一个 Agent id，修改从一份空配置开始。
 2. 用户批准后，先完成合并并保存该 Agent 已批准的配置，再创建这个局部 Worker Agent、发布名册新增事件，最后把这条会话的归属写成它。合并失败时不创建 Agent、不发布长成事件、不改变会话归属，沿用自进化失败的展示；拒绝或放弃也什么都不创建。
-3. 从下一轮开始，这条会话用它自己的 harness。之后在这条会话里再进化，改的就是它（A27）。
+3. 当前 Turn 的后续 Step 和重试继续使用原 Harness、历史说明和工具清单。从下一个 Turn 起，切换到新 Agent 的 Harness，同时启用名册 Agent 的固定历史说明和 `session_history`。之后在这条会话里再进化，改的就是它（A27）。
 4. 用户觉得不错，点「留下」，它进名册。
 
-第 3 步和现在有一点不同：现在有些改动能在下一步就生效；第一次进化要换一套 harness，所以最早是下一轮生效。
+普通会话长成 Agent 是[允许修改前缀的第六类触发](../上下文管理引擎设计/agent-context-engine.md#什么能进系统提示词和工具清单)。即使 `session/agent-set` 已经写入，也不能提前改变当前 Turn 的前缀。
 
 ## 7. Agent 读自己的记录（A20）
 
-A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史，不新增记忆。**
+Agent 按需查自己的历史，不新增记忆。每轮结束时，会话生成一份 [`transcript.md`](../agent-runtime/agent-session-transcript.md)。
 
-现在已有的做法：每条会话在每轮结束时写一份 `transcript.md`，系统提示里告诉模型可以用普通的读文件、搜索去读，读权限只放开这些文件。
-
-改成按 Agent 限定范围：
-
-- 系统提示里不再给整个会话目录，改成给「属于你的记录」清单：每条写标题、在哪（单独聊，还是哪个 Space）、最近活动时间、文件路径。清单只列最近 20 条。
-- 读权限放开它名下的全部记录，不只是清单里的 20 条（A20：属于它的都能读到）。更早的记录，它可以用一个查询工具按关键词或时间找到路径，再去读。
-- 名册服务在内存里维护「会话属于哪个 Agent」的对照表，供读权限的判断使用。这个判断每次读文件都会经过，不能去读会话日志。
-- 普通会话（底座）保持现在的做法。
+- `session-transcript` 的 `#ownerOf` 和 `tool-space` 的 `planFor` 共用一个归属判定函数。没有 owner 或 owner 为 `DEFAULT_AGENT_ID`（`agt_main`）都按普通会话处理。桌面端显式传了默认 id 也一样。
+- 普通会话沿用固定的记录路径说明和文件工具，不给 `session_history`。名册 Agent（包括单独聊）收到固定说明，可用 `session_history` 查询自己的记录。系统提示词不列会话、标题、路径清单或更新时间。
+- 查询范围取自调用会话，模型不能指定其他 Agent。按关键词或时间查到路径后，用文件工具读原文。名册服务用内存里的归属表判断，放行它名下全部记录的读取，不在读文件时扫描会话日志。
 
 这是路径级的放行，不是强隔离：别的 Agent 的记录路径仍然可能被猜到，那时走正常的审批。
 
@@ -231,7 +226,7 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 | `packages/harness-evolution/harness-repo` | 认识 `agents/<agentId>/` 这层目录；包的用途说明；「改共用的包要先复制」的检查 |
 | `packages/harness-evolution/plugin-manager` | `plugin_edit_*` 按会话归属决定目标；普通会话长成 Agent 的流程 |
 | `packages/harness-evolution/harness-engineer` | 读历史、统计、运行的会话都按 Agent；提议合并 |
-| `packages/session/session-transcript` | 「属于你的记录」清单、查更早记录的工具、按 Agent 的读权限 |
+| `packages/session/session-transcript` | 固定的历史查询说明、`session_history` 查询服务、按 Agent 的读权限 |
 | `packages/context/context-texts`（批 2） | 一个表中心，每套 harness 一张表；默认文本全局登记一次；Host 代码读 `main` 的 |
 | `packages/core/runtime` 的 `default-harness.ts`、`plugin-catalog.ts`、`manifests.ts`、`startup/boot.ts`、`profiles/composition.ts`（批 2） | 五个行为类行搬进 harness；共享服务列表加 `actspace.host.context-texts`；目录加「每套一份 / 全局一份」字段；`hostPatch` 碰搬走的行报错 |
 | `packages/core/runtime` 的 `harness/agent-factory-plugin.ts`、`packages/core/agent`（批 2） | `agent.registry` 记登记的 harness；主 Agent 形态按每套 harness 已装的工具收窄；审批请求带 `ownerAgentId` |

@@ -32,15 +32,13 @@ call 9 | hit=4608 miss= 127
 
 时间精度也降到分钟（`YYYY-MM-DD HH:mm`）：秒级对决策无价值，纯属缓存毒药。历史也是前缀的一部分：落盘事件重放出的消息必须与现场发送逐字节一致（见 [事件回放保真块顺序](event-replay-must-preserve-block-order.md)），否则历史中段照样断。
 
-## 3. 三层事实模型（ActSpace v2 实现）
+## 3. 模型事实也要逐字段检查
 
-随机 run ID 写进 system prompt 就足以让缓存从变化字节处失效。把输入分三层：
+`model-fact` 只是结构化数据，最终会序列化进系统提示词。脚本目录带进程 UUID，重启就变。把历史列表里的当前会话 `updatedAt` 写进提示段，甚至每次请求都会变。两者都会截断后面的缓存。
 
-1. `prompt-section`：稳定身份、安全规则、显式选择的完整指令正文；
-2. `model-fact`：模型需要看见的稳定结构化事实（descriptor、capability 摘要）；
-3. `request-fact`：只用于审计/诊断的动态事实（run、request、Host invocation identity）。
-
-system prompt 只渲染 `modelFacts`，审计用的 id 记在请求事件上、不进提示词——不为缓存牺牲可审计性。一个事实若只用于 Trajectory 调试，不该进 `modelFacts`。
+- 系统提示词保留固定指令、Skill 目录和跨重启不变的会话脚本路径。允许变化的条件见[什么能进系统提示词和工具清单](../../design-docs/上下文管理引擎设计/agent-context-engine.md#什么能进系统提示词和工具清单)。
+- 工作区路径和数据扩展安装状态走尾部补充，选中的 Skill 正文跟随当轮用户消息。
+- 仅供审计的运行、请求和调用标识留在请求记录里。
 
 （历史：最初 snapshot 同时保存 `facts` 与 `modelFacts`。现在提示段和模型事实写在 `request/system-prompt`，requestId、turnId、stepId 写在 `request/header` 和 `request/context`；`request-fact` 这个种类只剩旧的 `RequestAssembler` 还认。）
 
@@ -69,6 +67,7 @@ UI、标题、自然语言摘要可以隐藏内部块，但 token 估算仍要�
 ## 自检
 
 - system prompt 里有没有时间戳、计数器、随机 id 这类每次必变的东西？必须注入实时信息时，它能不能成为“最后一条消息”？
+- 同一 Turn 里 `request/system-prompt` 或 `request/tools` 是否各自写了多次？跨 Turn 比较每个请求实际沿用的 digest，先定位变化的段或工具。
 - 用量日志里 cacheHit 是否呈现固定值反复出现？该值 ÷ 64 就是断裂前的块数。
 - 为什么逐轮 mode 不能只在 LLM adapter 内临时追加？附件正文、原始 Artifact、UI attachment chip 各承担什么职责？
 

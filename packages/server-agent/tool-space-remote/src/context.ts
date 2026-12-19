@@ -48,12 +48,14 @@ export function createSpaceRemoteSource(
       }
       const data = sessions.activeMemberCall(sessionId)?.context;
       if (!promptData(data, ref.spaceId)) return;
-      const system = [role("system/space/worker"), role("system/space/server-member"),
-        renderSpaceContext(data.space, getText)].join("\n\n");
+      const system = [role("system/space/worker"), role("system/space/server-member")].join("\n\n");
       const notices = renderBoardNotices(data.board, data.space, getText);
+      const supplement = (id: string, text: string) => ({ id, owner: TOOL_SPACE_REMOTE_PLUGIN_ID, text, sourceEventSeq: -1, afterEventSeq: -1 });
+      const supplements = [supplement("space-info", renderSpaceContext(data.space, getText))];
+      if (notices !== undefined) supplements.push(supplement("space-board", notices));
       write({
         system: { sections: [{ id: "space-remote", owner: TOOL_SPACE_REMOTE_PLUGIN_ID, order: 4900, content: system }], modelFacts: [] },
-        ...(notices === undefined ? {} : { supplements: [{ id: "space-board", owner: TOOL_SPACE_REMOTE_PLUGIN_ID, text: notices, sourceEventSeq: -1, afterEventSeq: -1 }] }),
+        supplements,
       });
     },
   };

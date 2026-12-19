@@ -219,7 +219,9 @@ async function projectContextEvents(db: ProjectionDatabase, source: SessionQuery
       const key = JSON.stringify([data.owner, data.id]);
       const memory = fold.supplements ??= {};
       const described = describeSupplementEvent(data.owner, data.id, data.text, memory[key]);
-      memory[key] = described.memory;
+      // Message-bound Skill ids are unique. Do not retain an empty record per input.
+      if (Object.keys(described.memory).length) memory[key] = described.memory;
+      else delete memory[key];
       const tokenDelta = supplementTokens(fold.estimate, data.owner, data.id) - supplementTokens(before, data.owner, data.id);
       addEvent(event, { id: `${event.seq}:inject`, kind: described.kind, label: described.label, detail: described.detail, source: data.owner.slice(0, 80), tokenDelta }, described.tail);
     }

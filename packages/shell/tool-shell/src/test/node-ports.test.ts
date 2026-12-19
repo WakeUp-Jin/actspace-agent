@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -162,9 +162,9 @@ describe("shell-tools ports", () => {
         expect(recording.policies).toHaveLength(mode.noSandbox ? 0 : 4);
         for (const policy of recording.policies) {
           const outputRoot = policy.scratchDir;
-          expect(outputRoot.startsWith(await realpath(tmpRoot))).toBe(true);
-          expect(policy).toMatchObject({ purpose: "tool", isolation: "sandboxed", network: { mode: "unrestricted" }, cwd: await realpath(root), env: { TMPDIR: outputRoot } });
-          expect(policy.filesystem.readWrite).toEqual(expect.arrayContaining([await realpath(root), outputRoot, await realpath(tmpdir())]));
+          expect(outputRoot).toBe(join(await realpath(tmpRoot), "scripts", "session"));
+          expect(policy).toMatchObject({ purpose: "tool", isolation: "sandboxed", network: { mode: "unrestricted" }, cwd: await realpath(root), env: { TMPDIR: outputRoot, ACTSPACE_SCRATCH: outputRoot } });
+          expect(policy.filesystem.readWrite).toEqual([await realpath(root), outputRoot].sort());
           const gitPaths = [join(await realpath(root), ".git", "hooks"), join(await realpath(root), ".git", "config")];
           if (process.platform === "linux") {
             expect(policy.filesystem.guardedWithinWritable).toEqual(expect.arrayContaining([".git/hooks", ".git/config"]));
@@ -420,14 +420,14 @@ describe("shell-tools ports", () => {
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });
     try {
       expect(ports.scratchRoot).toBe(await realpath(ports.scratchRoot));
-      expect(ports.scratchRoot.startsWith(join(await realpath(tmpRoot), "bash"))).toBe(true);
-      const result = await invoke(ports.bash, { command: "printf '%s' \"$ACTSPACE_SCRATCH\"", intent: "scratch env", blockMs: 5_000 }, "session-a");
+      expect(ports.scratchRoot).toBe(await realpath(tmpRoot));
+      const result = await invoke(ports.bash, { command: "printf '%s|%s' \"$ACTSPACE_SCRATCH\" \"$TMPDIR\"", intent: "scratch env", blockMs: 5_000 }, "session-a");
       const expected = join(ports.scratchRoot, "scripts", "session-a");
       expect(result.status).toBe("completed");
-      expect(modelText(result)).toContain(expected);
+      expect(modelText(result)).toContain(expected + "|" + expected);
       expect(existsSync(expected)).toBe(true);
     } finally { await ports.dispose(); }
-    expect(existsSync(ports.scratchRoot)).toBe(false);
+    expect(existsSync(join(ports.scratchRoot, "scripts", "session-a"))).toBe(true);
   });
 
   it("runs a Session that shares another's scratch directory with the owner's ACTSPACE_SCRATCH", async () => {
@@ -461,7 +461,7 @@ describe("shell-tools ports", () => {
     } finally { await ports.dispose(); }
   }, commandTestTimeout);
 
-  it("writes a background log into the Session directory, keeps it after dispose and removes only the scratch directory", async () => {
+  it("retains the Session background log and script directory after dispose", async () => {
     const root = await workspace(); const tmpRoot = await workspace(); const dataRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, dataRoot });
     const background = await invoke(ports.bash, { command: "printf ready; sleep 30", intent: "keep log", blockMs: 0 }, "child-session");
@@ -471,10 +471,9 @@ describe("shell-tools ports", () => {
     expect(background.detail).toContainEqual({ label: "actspace.context.trace", value: { kind: "trace", path: logPath, description: "Background Bash log: keep log" } });
     expect(lastHost.sources.get(taskId)!.bash).toMatchObject({ outputPath: logPath });
     await vi.waitFor(async () => expect(await readFile(logPath, "utf8")).toBe("ready"), { timeout: launchBudget });
-    const [scratch] = await readdir(join(tmpRoot, "bash"));
     await ports.dispose();
     expect(await readFile(logPath, "utf8")).toBe("ready");
-    expect(existsSync(join(tmpRoot, "bash", scratch))).toBe(false);
+    expect(existsSync(join(tmpRoot, "scripts", "child-session"))).toBe(true);
   }, commandTestTimeout);
 
   it("allows five running background tasks per Session", async () => {
@@ -552,15 +551,15 @@ describe("shell-tools ports", () => {
     } finally { await strict.dispose(); }
   });
 
-  it("sweeps scratch directories older than a day that belong to no live process", async () => {
+  it("refuses redirected session directories before sandbox launch", async () => {
     const root = await workspace(); const tmpRoot = await workspace();
-    const stale = join(tmpRoot, "bash", "stale"); const fresh = join(tmpRoot, "bash", "fresh");
-    await mkdir(stale, { recursive: true }); await mkdir(fresh, { recursive: true });
-    const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000); await utimes(stale, old, old);
-    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });
+    const { sandbox, policies } = recordingSandbox();
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox });
     try {
-      await vi.waitFor(() => expect(existsSync(stale)).toBe(false));
-      expect(existsSync(fresh)).toBe(true);
+      await mkdir(join(tmpRoot, "scripts"));
+      await symlink(root, join(tmpRoot, "scripts", "session"), process.platform === "win32" ? "junction" : "dir");
+      await expect(invoke(ports.bash, { command: "pwd" }, "session", undefined, "", false)).rejects.toThrow(/scratch/);
+      expect(policies).toEqual([]);
     } finally { await ports.dispose(); }
   });
 
@@ -595,7 +594,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 1_000): Promise<voi
 }
 
 
-it("keeps background processes and scratch across port replacement until the Host closes", async () => {
+it("stops background processes on Host close and retains session scratch", async () => {
   const root = await workspace();
   let resource: { value: unknown; dispose?: () => Promise<void> } | undefined;
   const lifetime: import("@actspace/tool-runtime").HostResourceOwner = {
@@ -608,17 +607,17 @@ it("keeps background processes and scratch across port replacement until the Hos
   const options = { workspaceRoot: root, tmpRoot: root, dataRoot: root, background: background.host, lifetime };
   const old = createNodeBashToolPorts(options);
   try {
-    await writeFile(join(old.scratchRoot, "keep.txt"), "keep");
+    await writeFile(join(old.scratchDirectory("session"), "keep.txt"), "keep");
     await invoke(old.bash, { command: "sleep 30", intent: "survive reload", blockMs: 0 });
     await old.dispose();
     const replacement = createNodeBashToolPorts(options);
     expect(replacement.scratchRoot).toBe(old.scratchRoot);
-    expect(await readFile(join(replacement.scratchRoot, "keep.txt"), "utf8")).toBe("keep");
+    expect(await readFile(join(replacement.scratchDirectory("session"), "keep.txt"), "utf8")).toBe("keep");
     expect(replacement.hasRunningBackgroundTask("session")).toBe(true);
     await replacement.dispose();
     expect(replacement.hasRunningBackgroundTask("session")).toBe(true);
   } finally { await resource?.dispose?.(); }
-  expect(existsSync(old.scratchRoot)).toBe(false);
+  expect(existsSync(join(old.scratchRoot, "scripts", "session", "keep.txt"))).toBe(true);
   expect(old.hasRunningBackgroundTask("session")).toBe(false);
 }, commandTestTimeout);
 

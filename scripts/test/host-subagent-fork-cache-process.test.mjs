@@ -3,7 +3,7 @@ import { waitForHostStart } from './fixtures/host-start.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
@@ -23,6 +23,8 @@ async function connect(port, code) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await once(socket, 'open');
   const client = new HostClient(socket); await client.authenticate({ code, name: 'fork cache fixture' }); return client;
 }
+const DELEGATE_PROMPT = 'Check the independent script directory.';
+const isDelegate = body => body.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes(DELEGATE_PROMPT));
 const FORK_PROMPT = 'Try the other approach.';
 // The fork's task is a user message; the parent only carries the prompt inside its agent_fork call.
 const isFork = body => body.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes(FORK_PROMPT));
@@ -36,6 +38,7 @@ test('a forked subagent sends its first request with the parent\'s prompt, permi
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   await writeFile(join(workspace, 'a.txt'), 'alpha'); await writeFile(join(workspace, 'b.txt'), 'beta');
   const bodies = [];
+  let parentScratch;
   const provider = createServer(async (request, response) => {
     const chunks = []; for await (const chunk of request) chunks.push(chunk);
     const text = Buffer.concat(chunks).toString('utf8');
@@ -43,10 +46,14 @@ test('a forked subagent sends its first request with the parent\'s prompt, permi
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     const tools = toolMessages(body);
     // The fork first tries a tool a subagent may not run (it sees it, for the cache), then answers.
-    const delta = isFork(body) ? (tools === 2 ? call('fork-task', 'task_list', {}) : { role: 'assistant', content: 'Plan B works.' })
+    const delta = isDelegate(body) ? { role: 'assistant', content: 'Independent check complete.' }
+      : isFork(body) ? (tools === 2 ? call('fork-task', 'task_list', {})
+        : tools === 3 ? call('fork-read', 'read_file', { path: join(parentScratch, 'shared.txt') })
+        : { role: 'assistant', content: 'Plan B works.' })
       : tools === 0 ? call('read-a', 'read_file', { path: 'a.txt' })
       : tools === 1 ? call('read-b', 'read_file', { path: 'b.txt' })
       : tools === 2 ? call('fork-b', 'agent_fork', { description: 'Try plan B', prompt: FORK_PROMPT, background: false })
+      : tools === 3 ? call('delegate', 'agent', { description: 'Independent check', prompt: DELEGATE_PROMPT, background: false })
       : { role: 'assistant', content: 'Parent done.' };
     const finish = delta.tool_calls ? 'tool_calls' : 'stop';
     for (const chunk of [{ choices: [{ index: 0, delta, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }]) response.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture', ...chunk })}\n\n`);
@@ -64,10 +71,13 @@ test('a forked subagent sends its first request with the parent\'s prompt, permi
     const stderr = await waitForHostStart(host);
     const client = await connect(port, (await management('pair')).code); clients.push(client);
     const sessionId = (await client.call('sessions.create', { workspaceId: 'main' })).sessionId;
+    parentScratch = join(realpathSync(root), 'data', 'tmp', 'scripts', sessionId);
+    await mkdir(parentScratch, { recursive: true });
+    await writeFile(join(parentScratch, 'shared.txt'), 'shared fork marker');
     await client.call('tasks.submit', { sessionId, submissionId: 'parent', content: 'Read both files, then fork.' });
-    await until(async () => bodies.some(body => !isFork(body) && toolMessages(body) >= 3), Boolean, 'parent consumed the fork result').catch(async error => {
+    await until(async () => bodies.some(body => !isFork(body) && toolMessages(body) >= 4), Boolean, 'parent consumed both results').catch(async error => {
       const summary = bodies.map(body => ({ fork: isFork(body), tools: toolMessages(body), last: JSON.stringify(body.messages.at(-1)).slice(0, 400) }));
-      const { readdir, readFile } = await import('node:fs/promises');
+      const { readFile } = await import('node:fs/promises');
       const journals = [];
       for (const id of await readdir(join(root, 'data/sessions')).catch(() => [])) journals.push((await readFile(join(root, 'data/sessions', id, 'journal.jsonl'), 'utf8').catch(() => '')).split('\n').map(line => line.slice(0, 300)).slice(-15).join('\n'));
       throw new Error(`${error.message}\n${JSON.stringify(summary, null, 1)}\n${stderr()}\n${journals.join('\n----\n')}`);
@@ -86,6 +96,8 @@ test('a forked subagent sends its first request with the parent\'s prompt, permi
     for (const key of Object.keys(parent).filter(key => key !== 'messages' && key !== 'tools')) assert.deepEqual(fork[key], parent[key], `request field ${key}`);
     assert.ok(['system', 'developer'].includes(parent.messages[0].role), 'the request opens with the system prompt');
     assert.deepEqual(fork.messages[0], parent.messages[0]);
+    const mentionsDirectory = (body, directory) => body.messages[0].content.includes(JSON.stringify(directory));
+    assert.ok(mentionsDirectory(parent, parentScratch), 'the shared prompt names the stable parent directory');
     // Every message up to the step-2 tool result is identical; the fork then adds its own task.
     const lastTool = parent.messages.findLastIndex(message => message.role === 'tool');
     assert.deepEqual(fork.messages.slice(0, lastTool + 1), parent.messages.slice(0, lastTool + 1));
@@ -96,6 +108,17 @@ test('a forked subagent sends its first request with the parent\'s prompt, permi
     // The blocked tool fails when called, with the spec's text, and the fork carries on.
     const blocked = bodies.find(body => isFork(body) && toolMessages(body) === 3)?.messages.find(message => message.role === 'tool' && message.tool_call_id === 'fork-task');
     assert.match(JSON.stringify(blocked?.content), /Subagents cannot use task_list\./);
+
+    const shared = bodies.find(body => isFork(body) && toolMessages(body) === 4)?.messages.find(message => message.tool_call_id === 'fork-read');
+    assert.match(JSON.stringify(shared?.content), /shared fork marker/);
+
+    const delegate = bodies.find(isDelegate);
+    const result = bodies.find(body => !isFork(body) && toolMessages(body) === 4).messages.find(message => message.tool_call_id === 'delegate');
+    assert.match(JSON.stringify(result.content), /Independent check complete/);
+    const childId = (await readdir(join(root, 'data', 'sessions'))).find(id => id !== sessionId && JSON.stringify(result.content).includes(id));
+    assert.ok(delegate && childId, 'the ordinary delegation returned its own Session id');
+    assert.ok(mentionsDirectory(delegate, join(realpathSync(root), 'data', 'tmp', 'scripts', childId)), 'ordinary delegation names its own directory');
+    assert.ok(!mentionsDirectory(delegate, parentScratch));
 
     // The parent received the fork's answer in its synchronous result.
     const consumed = bodies.find(body => !isFork(body) && toolMessages(body) === 3);

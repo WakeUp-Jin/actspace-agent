@@ -15,7 +15,7 @@ import { BACKGROUND_TASK_HOST_PORT, type BackgroundTaskHost } from "@actspace/ba
 import { SANDBOX_SERVICE, type SandboxService, type SandboxStatus } from "@actspace/sandbox/types";
 import { SHELL_TOOLS_PLUGIN_ID, type SHELL_TOOLS_TOOLS } from "./manifest.js";
 import { createNodeBashToolPorts, within } from "./node-ports.js";
-import { ScratchOwners, sessionScratchDirectory } from "./scratch.js";
+import { ScratchOwners } from "./scratch.js";
 
 function createGrantedPorts(grant: ProcessHostGrant, writableRoots: HostWritableRoots | undefined, background: BackgroundTaskHost | undefined, sandbox: SandboxService | undefined, dataRoot: string, scratchOwner: (sessionId: string) => string, getText?: import("@actspace/shared").ContextTextGetter): ToolPorts {
   const ports = createNodeBashToolPorts({ writableRoots, getText, scratch: grant.scratch, lifetime: grant.lifetime, workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
@@ -28,8 +28,9 @@ export type ToolHandler = (args: Readonly<Record<string, RuntimeJsonValue>>, con
 export type ToolPorts = Partial<Readonly<Record<ToolName, ToolHandler>>> & {
   readonly available?: boolean;
   readonly hasRunningBackgroundTask?: (sessionId: string) => boolean;
-  /** Canonical Host-owned scratch directory; registered as Host-writable and accepted as a script location. */
+  /** Host temp root, never itself a permission grant. */
   readonly scratchRoot?: string;
+  readonly scratchDirectory?: (sessionId: string) => string;
   /** The Python the app ships (from the process grant); absent when it does not. */
   readonly python?: BashPythonRuntime;
   readonly dispose?: () => Promise<void>;
@@ -84,19 +85,16 @@ export async function apply(ctx: CordisContext): Promise<void> {
   let registrations: readonly ToolRegistration[];
   try { registrations = registerTools(runtime, ports, sandbox, writableRoots, definitions); }
   catch (error) { await ports.dispose?.(); throw error; }
-  // write_file / read_file inside the scratch directory need no workspace-scope approval; the Host cleans it up.
   const scratchRoot = ports.scratchRoot;
-  const release = scratchRoot === undefined ? undefined : writableRoots?.acquire(scratchRoot);
   const service: ShellToolsService = Object.freeze({
     registrations, definitions: ports.available === false ? [] : definitions, hasRunningBackgroundTask: ports.hasRunningBackgroundTask ?? (() => false), scratchRoot, python: ports.python,
     ...(scratchRoot === undefined ? {} : {
-      scratchDirectory: (sessionId: string) => grant?.scratch?.directory(sessionId) ?? sessionScratchDirectory(scratchRoot, scratchOwners.ownerOf(sessionId)),
+      scratchDirectory: ports.scratchDirectory,
       shareScratchDirectory: (sessionId: string, ownerSessionId: string) => grant?.scratch?.share(sessionId, ownerSessionId) ?? scratchOwners.share(sessionId, ownerSessionId),
     }),
   });
   provideService(ctx, SHELL_TOOLS_SERVICE, service);
   ctx.effect?.(() => async () => {
-    release?.();
     const results = await Promise.allSettled([...registrations].reverse().map((item) => item.handle.dispose()));
     if (ports.dispose) results.push(...await Promise.allSettled([ports.dispose()]));
     const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
@@ -108,7 +106,7 @@ export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, sa
   try {
     for (const item of definitions) {
       const handler = ports[item.localName] ?? (async () => ({ status: "failed" as const, modelOutput: [{ type: "text" as const, text: `${item.localName} Host capability is unavailable.` }], summary: `${item.localName} unavailable`, failure: { code: "CAPABILITY_UNAVAILABLE", message: `${item.localName} Host capability is unavailable.`, retryable: false } }));
-      registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, ...(ports.available === false ? { visible: () => false } : {}), executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract(item.localName, sandbox, ports.scratchRoot, writableRoots) }) }));
+      registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, ...(ports.available === false ? { visible: () => false } : {}), executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract(item.localName, sandbox, ports.scratchDirectory, writableRoots) }) }));
     }
     return Object.freeze(registrations);
   } catch (error) {
@@ -121,9 +119,8 @@ export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, sa
  * `noSandbox` on the process resource is what the user approves: `full-access`, an escalation request, or a sandbox that
  * is missing or cannot serve the tool template. Execution follows the admitted value, never a later mode or status.
  */
-function permissionContract(name: ToolName, sandbox: SandboxService | undefined, scratchRoot?: string, writableRoots?: HostWritableRoots): ToolPermissionContract {
+function permissionContract(name: ToolName, sandbox: SandboxService | undefined, scratchDirectory?: (sessionId: string) => string, writableRoots?: HostWritableRoots): ToolPermissionContract {
   if (name !== "bash") return { extractResources: () => [], evaluate: () => ({ kind: "allow" as const }) };
-  const scriptRoots = scratchRoot === undefined ? [] : [scratchRoot];
   const contract: ToolPermissionContract = {
     grantAudience: { pluginId: SHELL_TOOLS_PLUGIN_ID, permissionDomain: "bash", policyVersion: 1 },
     extractResources: async (args, context) => {
@@ -135,6 +132,7 @@ function permissionContract(name: ToolName, sandbox: SandboxService | undefined,
         .find(root => within(root, cwd)) ?? workspace;
       const noSandbox = context.mode === "full-access" || escalation(args) === "requested" || !(await sandbox?.status("tool", "bash"))?.available;
       let analysis = !noSandbox && isPathWithin(workspaceRoot, cwd) ? analyzeCommandPrefixGrant(command) : undefined;
+      const scriptRoots = analysis && context.sessionId && scratchDirectory ? [scratchDirectory(context.sessionId)] : [];
       if (analysis && !await queryPathsWithinWorkspace(analysis, cwd, workspaceRoot, scriptRoots)) analysis = undefined;
       const script = detectScriptCommand(command);
       return [{ kind: "process" as const, access: "execute" as const, commandDigest: createHash("sha256").update(command).digest("hex"), cwd, workspaceRoot, noSandbox, dynamic: false, ...(analysis ? { argv: analysis.argv, grantPrefix: analysis.prefix } : {}), ...(script ? { script } : {}) }];

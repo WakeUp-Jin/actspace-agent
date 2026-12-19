@@ -27,7 +27,7 @@ export const TOOL_SPACE_SPACE_VIEW =
     Pick<SpaceService, "sessionContext" | "deliver" | "addMember" | "suggestKeep"> & {
       /** 成员是手时抛 `SERVER_IS_HAND`（派活前检查）。 */
       assertCanReceive(spaceId: string, agentId: string): void;
-      /** 这个 Space 里开着的服务器成员（读内存）；协调 Agent 的 `send_file` 只在有时可见。 */
+      /** 这个 Space 里开着的服务器成员（读内存）；执行 `send_file` 时检查。 */
       openServerMembers(spaceId: string): ReadonlyArray<{ readonly agentId: string; readonly name: string }>;
       /** 协调 Agent 把电脑上的文件发给服务器成员，返回服务器上的路径。 */
       sendFileToServer(input: {
@@ -56,8 +56,9 @@ export const TOOL_SPACE_ROSTER_VIEW =
 /** 订阅模块是 Host 的可选能力：调用时 `getService`，没有就给写明原因的错误，不加进 `injects`。 */
 export const TOOL_SPACE_SUBSCRIPTION_VIEW =
   serviceView<Pick<SubscriptionService, "replyExternal" | "propose">>(SUBSCRIPTION_SERVICE_ID);
-/** 会话记录服务同样可选；只用 `queryOwnSessions`（按会话归属查，模型指定不了别的 Agent）。 */
+/** 会话记录服务同样可选，提供本轮归属和只限调用会话所属 Agent 的历史查询。 */
 export const TOOL_SPACE_TRANSCRIPT_VIEW = serviceView<{
+  turnOwner(sessionId: string): string | undefined;
   queryOwnSessions(sessionId: string, query?: AgentHistoryQuery): Promise<AgentHistoryPage>;
 }>("session.transcript");
 

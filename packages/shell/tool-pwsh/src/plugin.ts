@@ -1,7 +1,7 @@
 import { BACKGROUND_TASK_HOST_PORT } from "@actspace/background-tasks";
 import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, getService, provideService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { SANDBOX_SERVICE, type SandboxService } from "@actspace/sandbox/types";
-import { HOST_WRITABLE_ROOTS_SERVICE, PROCESS_HOST_PORT, TOOL_RUNTIME_SERVICE, type ToolDefinition, type ToolExecutor, type ToolRuntimeContract } from "@actspace/tool-runtime";
+import { PROCESS_HOST_PORT, TOOL_RUNTIME_SERVICE, type ToolDefinition, type ToolExecutor, type ToolRuntimeContract } from "@actspace/tool-runtime";
 import { createPowerShellExecutor } from "./execution.js";
 import { discoverPowerShell, type PowerShell } from "./interpreter.js";
 import { PWSH_TOOLS_PLUGIN_ID } from "./manifest.js";
@@ -83,14 +83,13 @@ export async function apply(ctx: CordisContext): Promise<void> {
   }) : undefined;
   const registrations = registerTools(runtime, executor, shell, sandbox);
   if (executor) grant?.onProcesses?.(executor);
-  const release = executor && grant?.scratch ? getService(ctx, HOST_WRITABLE_ROOTS_SERVICE)?.acquire(grant.scratch.root) : undefined;
   provideService(ctx, PWSH_TOOLS_SERVICE, Object.freeze({
     registrations, definitions: shell ? [{ localName: "pwsh" as const, definition: definition(shell) }] : [],
     ...(shell ? { interpreter: shell } : { unavailableReason: unavailable }),
   }));
   ctx.effect(() => async () => {
     for (const item of registrations) item.handle.beginDrain();
-    try { await executor?.dispose(); } finally { release?.(); }
+    await executor?.dispose();
     for (const item of registrations) await item.handle.dispose();
   }, "pwsh-tools");
 }

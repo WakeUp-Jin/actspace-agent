@@ -47,11 +47,11 @@ description: Use when building or reviewing frontend interfaces.
 
 Host 在每轮开始时读取 `settings.skills.disabled`，按有效条目的 ID 或历史显示名匹配。先合并项目、上下文文件包、主目录、用户和官方来源，再过滤给模型的目录。同 ID 被禁用时，优先级较低的副本也不会补位。设置页仍可管理被禁用的条目。切换开关从下一轮起生效，当前轮的多次模型请求沿用同一份选择。
 
-`core/skills-catalog` 提供 `id/name/description/location/source` 与内容摘要，不包含正文。Chat 模式不注入工作区 Skill 目录。
+系统提示词中的 `core/skills-catalog` 提供 `id/name/description/location/source` 与内容摘要，不包含正文。目录或正文文件发生变化时允许更新系统提示词，改变本轮选择不触发更新。Chat 模式不注入工作区 Skill 目录。
 
 模型可用通用 `read_file` 按 catalog 的绝对 `location` 读取正文，再相对 `SKILL.md` 所在目录探索资源。没有 `load_skill` 专用工具。
 
-显式选择时，`core/selected-skills` 按 ID 读取正文，每份最多注入 65,536 个字符。已选条目被禁用、移除或不可读时，本轮在请求模型前失败。会话中指出失效的 Skill 标识，并提示移除后再发。错误里不展示文件路径或底层异常。
+显式选择时，`core/selected-skills` 按 ID 读取正文，每份最多注入 65,536 个字符。正文只随本轮用户消息追加到尾部，不进系统提示词。未选时不生成空段或 `[]`。已选条目被禁用、移除或不可读时，本轮在请求模型前失败。会话中指出失效的 Skill 标识，并提示移除后再发。错误里不展示文件路径或底层异常。
 
 当前没有独立 Skill 正文持久库或不可压缩标记。已读内容遵循 Session Surface 与通用压缩规则，需要时重新读取。`allowed-tools` 等附加 frontmatter 不授予权限。
 

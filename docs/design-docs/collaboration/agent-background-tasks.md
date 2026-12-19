@@ -38,7 +38,7 @@ Harness 侧                                   Host 侧
 | 转后台 | 日志保留，跟会话走，应用退出也不删；退出时进程被杀，重开后任务 `lost`，日志仍可读 |
 | 单会话上限 | `bash-log/` 合计超过 50MB 时，从最早**已结束**的后台日志开始删，运行中的不删；每次新建日志和后台任务结束时检查。写 `background/task` `prune`（`taskId`、`prunedAt`、`reason: "session-cap"`），`task_output` 与 transcript 标注 `log pruned` |
 
-沙箱里命令的 `TMPDIR` 在 Runtime 的临时根（`<dataRoot>/tmp/`）下的 `bash/<进程随机目录>/`。Harness 卸载只删这个目录；崩溃残留的、不属于当前进程且超过 1 天的目录在下次启动时清掉。
+沙箱里命令的 `TMPDIR` 指向 `<主目录>/tmp/scripts/<sessionId>/`，fork 与父会话共用。Harness 卸载保留目录，7 天未动或对应会话已删除时定期清理。详见[脚本执行](../tool-system/agent-script-execution.md)。
 
 转后台的 `bash` 结果带 `actspace.context.trace`（描述 `Background Bash log: <intent 或命令的前 80 个字符>`），日志因此进入上下文的活跃路径（与子智能体 transcript 同一机制）；前台命令的日志会被删，不登记。每个会话同时运行的后台 Bash 最多 5 个，超出返回 `BASH_TASK_LIMIT`。子会话里的 Bash 不转后台。
 

@@ -4,16 +4,16 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 - 协调 Agent：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
 - Worker：`message_agents`、`board_read`、`board_update`。
-- `session_history`：只给有非默认所属 Agent 的会话（Space 的 Worker、非 Space 的 Agent 直聊），基础会话没有；是否在 Space 内不影响。
+- `session_history`：只给有非默认所属 Agent 的会话（Space 的 Worker、非 Space 的 Agent 直聊），缺省和 `agt_main` 都没有。普通会话长成 Agent 时，从下一轮开始提供。
 
-- 协调 Agent 另有 `send_file`（电脑 → 服务器成员），只在 Space 里有开着的服务器成员时对它可见（`context.source.space` 按请求筛，执行时也再查一次）；本机 Worker 没有。
+- 协调 Agent 常备 `send_file`（电脑 → 服务器成员），本机 Worker 没有。服务器成员增减、开关和 Space 归档、恢复都不改变工具定义。执行时先检查归档，再检查是否有开启的服务器成员。
 - `message_agents`、`board_read`、`board_update` 和 `send_file` 的名字、说明、参数 schema 抽在 `@actspace/tool-space/definitions`（不依赖任何服务），服务器上的 `tool-space-remote` 取同一份，只有执行不同。`texts.ts` 里这几条说明的默认值就是那里的常量。
 
 每套组合只由本插件登记工具名。列出工具和执行时均先查本机 Space 的成员关系，再核对文件头。来访 Worker 须有当前任务的回程，且 Space 编号相同，才会用 `tool-space-remote` 提供的四个执行器。普通会话没有成员工具。默认实例沿用底座组合，不开放 `session_history`。
 
 来访工具按执行任务附带的绑定请求对端服务。对端用 `createSpaceOperations` 复用本机的收信人检查、看板权限和归档限制。离线时只允许发信排队。协调 Agent 发送文件时用会话、运行和工具调用编号生成交付编号。
 
-工具调用同时检查会话文件头和 Space 当前成员关系，不信任模型传来的身份；Worker 直接调用协调工具（捕获的执行器也一样）会收到 `BOARD_PERMISSION_DENIED`。已归档的 Space 拒绝所有写入类工具。
+工具调用同时检查会话文件头和 Space 当前成员关系，不信任模型传来的身份；Worker 直接调用协调工具（捕获的执行器也一样）会收到 `BOARD_PERMISSION_DENIED`。已归档的 Space 拒绝 Space 工具调用，历史查询仍按会话归属开放。
 
 名册摘要里服务器 Agent 带标记：配了模型的是「 · 在服务器上，看不到本机文件」，没配模型的是「 · 在服务器上，没配模型，只能当手」。`assign_task` 派给手时在建任务前就拒绝（`SERVER_IS_HAND`），看板上不留任务。
 
@@ -31,7 +31,7 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 看板通知作为补充（id `space-board`）经同一个来源送进对话：同一 Space 在每个来源实例里只读一次看板文件，之后只比内存里的通知版本号。通知集合没变，文字完全相同，引擎不重复写；变了才追加新版本；压缩后引擎重挂最新一版。对话只带最新 20 条未撤回的通知，更早的用 `board_read` 查。通知全部撤回时输出一句「没有有效的通知」，而不是什么都不留。任务变化不改变通知版本号。
 
-协调 Agent 另有一份名册摘要补充（id `space-roster`，Worker 没有）：全局 Agent 每个一行（id、名字、擅长什么），已是本 Space 成员的略去、局部 Agent 不出现，最多 50 个，超出写一句「还有 N 个」。来源用名册的 `observe` 维护内存版本号，名册或成员列表没变就复用上次的文字，不重新 `list`；变了才追加新版本。
+协调 Agent 另有一份名册摘要补充（id `space-roster`，Worker 没有）：全局 Agent 每个一行（id、名字、擅长什么），已是本 Space 成员的略去、局部 Agent 不出现，按 Agent id 升序取前 50 个，超出写一句「还有 N 个」。来源用名册的 `observe` 维护内存版本号，名册或成员列表没变就复用上次的文字，不重新 `list`；变了才追加新版本。
 
 协调 Agent 的名册摘要里，引擎 Agent 末尾带「 · 外部引擎：{engine}」。`add_member` 拉引擎 Agent 前读服务 `external-engine.availability`（由 `agent-factory` 提供，不存在视为可用），本机没装对应命令时返回清楚的错误，不换别的 Agent。
 

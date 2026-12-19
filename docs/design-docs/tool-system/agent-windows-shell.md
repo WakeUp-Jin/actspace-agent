@@ -22,7 +22,7 @@ Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不�
 
 每次 PowerShell 调用运行新的非交互进程，不加载用户配置。命令作为单独参数交给已选解释器，保留引号、换行和中文。标准输出和错误输出按 UTF-8 处理，分别记录启动失败、执行错误、退出码、超时和取消。输出沿用[现有上限与附件回读规则](agent-tool-output-references.md)。
 
-`tools.shell-tools` 继续由 Bash 插件独占。将两个插件都需要的临时目录、子会话共享、进程生命周期和随包 Python 信息放在通用 `ProcessHostGrant` 的共享资源中，由 Host 在各自生命周期内管理。`agent-factory-plugin` 从这个公共入口读取脚本提示所需的事实。`pwsh` 不注入 `tools.shell-tools`，也不依赖它的注册顺序。单独启用 `pwsh` 时，工具侧会提供 `$env:ACTSPACE_SCRATCH`，有随包 Python 时还会提供 `$env:ACTSPACE_PYTHON`。实际子进程能得到的变量受隔离后端限制。卸载任一插件只释放自己的任务，最后一个使用者退出后清理公共资源。
+`tools.shell-tools` 继续由 Bash 插件独占。将两个插件都需要的临时目录、子会话共享、进程生命周期和随包 Python 信息放在通用 `ProcessHostGrant` 的共享资源中，由 Host 在各自生命周期内管理。`agent-factory-plugin` 从这个公共入口读取脚本提示所需的事实。`pwsh` 不注入 `tools.shell-tools`，也不依赖它的注册顺序。单独启用 `pwsh` 时，工具侧将 `TEMP`、`TMP`、`TMPDIR` 和 `ACTSPACE_SCRATCH` 都指向[会话脚本目录](agent-script-execution.md)，有随包 Python 时还会提供 `$env:ACTSPACE_PYTHON`。实际子进程能得到的变量受隔离后端限制。卸载任一插件只释放自己的任务，最后一个使用者退出后释放公共资源，保留会话脚本目录供定期清理。
 
 ## 本地与远程审批
 

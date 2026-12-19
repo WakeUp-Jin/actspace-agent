@@ -67,13 +67,13 @@ space: { spaceId, role: "coordinator" | "worker" }
 
 协调 Agent = 官方底座 + 一个内置的「Space 插件」。不单独做一套配置。
 
-「Space 插件」是会话侧的内置插件，所有 harness 里都有（Worker Agent 的也有），但只在会话文件头带 `space` 字段时才起作用：
+「Space 插件」是各套 Harness 共用的会话插件。它按会话文件头的 `space` 字段提供 Space 能力，另按会话归属提供历史查询。
 
 | 角色 | 这个插件做什么 |
 | --- | --- |
 | 协调 Agent（`role: coordinator`） | 加一段系统提示（见下）；提供全部 Space 工具 |
 | Worker Agent（`role: worker`） | 加一小段系统提示（你在一个 Space 里、怎么发消息、怎么更新自己的任务）；只提供成员该有的工具 |
-| 不在 Space 里的会话 | 什么都不做，一个工具都不注册 |
+| 不在 Space 里的会话 | 不提供 Space 工具。`session_history` 单独按[会话归属](agent-space-V1-02-Agent与名册.md)提供 |
 
 这样每个 Space 的协调 Agent 自然是同一个样子（B2），Worker Agent 进 Space 也不用改自己的配置。
 
@@ -86,7 +86,9 @@ space: { spaceId, role: "coordinator" | "worker" }
 
 它不限制工具。A14 已经定了：协调 Agent 什么工具都有，偏向派活只靠这段提示。模型不一定照做（留意事项 L24）。
 
-**Space 工具一览**（名字是建议名，实现时可以调整）：
+**工具清单按角色固定。** 协调 Agent 始终有 `send_file`。服务器成员的增减、开关和 Space 归档或恢复都不改变工具清单。执行时先检查归档状态，已归档的 Space 操作返回 `spaceArchived`。未归档但没有开启的服务器成员时，协调 Agent 调用 `send_file` 返回 `sendFileNoServer`。错误沿用 `tool-space` 的 `texts.ts`。
+
+**Space 工具一览**
 
 | 工具 | 谁能用 | 做什么 | 详见 |
 | --- | --- | --- | --- |
@@ -97,6 +99,7 @@ space: { spaceId, role: "coordinator" | "worker" }
 | `add_member` | 协调 Agent | 从名册拉一个 Worker Agent，或者新建一个局部的 | 第 5 节 |
 | `suggest_keep` | 协调 Agent | 向用户提议留下某个局部 Worker Agent | 第 6 节 |
 | `reply_external`、`propose_subscription` | 协调 Agent | 回复外部来的事件、提议加一条订阅。也由这个插件注册 | V1-06 |
+| `send_file` | 协调 Agent、服务器 Worker | 协调 Agent 发给开启的服务器成员，服务器 Worker 发回电脑。本机 Worker 不提供 | [服务器 Agent 第 9 节](agent-space-服务器Agent.md) |
 
 名字要避开现有的 `send_message`：那是给子智能体用的，只能在父子之间发。Space 里的 Agent 仍然可以开子智能体，两个工具会同时存在。
 
@@ -106,7 +109,7 @@ space: { spaceId, role: "coordinator" | "worker" }
 - 成员名单：每个成员的名字、擅长什么、是不是局部的。
 - 自己在这里的角色。
 - 看板上的通知（V1-05）。
-- 只给协调 Agent：名册里的全局 Agent 摘要（id、名字、擅长什么；已是成员的略去，最多 50 个），它找成员时先看这份，再决定 `add_member` 用哪个 agentId 还是新建。
+- 只给协调 Agent 的 `space-roster` 补充列出全局 Agent 的 id、名字和专长。先排除已有成员，再按 Agent id 升序排列，取前 50 个。
 
 说明、名单或名册变了，才会追加一份新的；没变就不重复放。这是现有的「补充上下文」做法，不破坏提示缓存。
 
@@ -190,7 +193,7 @@ space: { spaceId, role: "coordinator" | "worker" }
 
 **删除 Space。** 删 Space 目录和记录、删局部 Agent；协调、局部、全局成员的会话都归档并停住，会话文件保留，在任何列表里都看不到。真正删除会话文件，等通用的「删除会话」功能一起做。
 
-**Space 补充上下文。** 角色提示和 Space 信息用同一个按 scope 的上下文来源，经 `context.assembly` 输出；Space 工具登记在 harness 注册表，每次请求按 Space 和角色过滤，普通会话看不到。协调 Agent 另带一份全局名册摘要（id、名字、一句说明，每个一行，最多 50 个），名册变了才更新。`AgentModelRef.connectionId` 第一版不接，`ModelKey` 已能定位模型。
+**Space 补充上下文。** 角色提示和 Space 信息用同一个按 scope 的上下文来源，经 `context.assembly` 输出。工具按角色固定。协调 Agent 的 `space-roster` 按 Agent id 升序排列，内容变化时才追加。`AgentModelRef.connectionId` 第一版不接，`ModelKey` 已能定位模型。
 
 ## 11. 核实结果
 

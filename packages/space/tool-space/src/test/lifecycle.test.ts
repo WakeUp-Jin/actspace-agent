@@ -27,22 +27,24 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(spaceToolPlan(undefined)).toBe(NO_SPACE_TOOLS);
     await f.dispose();
   });
-  it("filters by role, refreshes the supplement on version changes, and hides archived tools", async () => {
+  it("keeps role definitions and prompts stable across archive and restore", async () => {
     const f = setup(headers),
       worker = await f.render("member"),
       lead = await f.render("lead");
     expect(worker[0].tools?.map((t) => t.name).sort()).toEqual(["board_read", "board_update", "message_agents"]);
-    // send_file 只在有开着的服务器成员时可见：这里没有，所以其余都在。
-    expect(lead[0].tools?.map((t) => t.name).sort()).toEqual(
-      SPACE_TOOL_NAMES.coordinator.filter((name) => name !== "send_file").sort(),
-    );
+    expect(lead[0].tools?.map(t => t.name).sort()).toEqual([...SPACE_TOOL_NAMES.coordinator].sort());
     expect(JSON.stringify(worker[1].system)).toContain("你是这个 Space 的一名成员");
     expect(worker[1].supplements?.[0].text).toContain("Be careful");
     // Nobody has posted a notice yet: no board supplement at all.
     expect(worker[1].supplements).toHaveLength(1);
     f.infos.lead = { ...f.infos.lead, version: 2, instructions: "Changed", archived: true };
     const changed = await f.render("lead");
-    expect(changed[0].tools).toEqual([]);
+    expect(changed[0].tools).toEqual(lead[0].tools);
+    expect(changed[1].system).toEqual(lead[1].system);
+    f.infos.lead = { ...f.infos.lead, version: 3, archived: false };
+    const restored = await f.render("lead");
+    expect(restored[0].tools).toEqual(lead[0].tools);
+    expect(restored[1].system).toEqual(lead[1].system);
     expect(changed[1].supplements?.[0].text).toContain("Changed");
     await f.dispose();
   });

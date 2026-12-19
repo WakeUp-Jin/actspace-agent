@@ -53,7 +53,7 @@
 | 模式、模型 | `request/header.agentMode`、`request/header.model`（每一步） |
 | 上下文 6 类、来源、条目 | 每个 `request/context` 时 `applyContextEstimate` 折叠状态的分类与非对话明细（2026-11-06 起日志里不再存估算明细） |
 | 窗口占用、估算准确度、缓存命中 | `request/header.contextWindow`、折叠状态的 `totalEstimatedTokens`、`assistant/message.usage`（`inputTokens, cacheReadTokens, cacheWriteTokens`） |
-| Skills | 列表：`request/system-prompt.modelFacts` 里 `core/skills-catalog` 的 `{id, location, source}`；选中：明细 key 的 section 为 `core/selected-skills`；读取：`read_file` 结果 `detail[label="actspace.context.file"].value.path` 等于某个 skill 的 `location`，或位于其目录下（附属文件） |
+| Skills | 列表：`request/system-prompt.modelFacts` 里 `core/skills-catalog` 的 `{id, location, source}`；选中：按本轮用户消息随附的 Skill id 统计，重试和后续 Step 不重复计入，旧记录仍识别 `core/selected-skills` 系统段；读取：`read_file` 结果 `detail[label="actspace.context.file"].value.path` 等于某个 skill 的 `location`，或位于其目录下（附属文件） |
 | 活跃 / 睡眠路径 | `plugin/actspace.context/state`（`fact / candidate / applied / index / fork`）。按 `applyStateEvent` 重放，读取发生时路径是活跃还是睡眠由重放状态判断（按 `fact.sourceSeq` 排序） |
 | 压缩 | `compaction/start / summary / end`（`trigger, durationMs, beforeTokens, afterTokens`）；失败 = `llm/auxiliary-end` 中 `purpose="compaction"` 且 `status` 为 `failed / aborted` |
 | 压缩拿掉的工具输出 | 同一压缩事务里的 `surface/replaced.data.sourceEventSeqs` 列出被摘要替换的原始事件编号；其中是 `tool/result` 的，按工具名累计条数和输出 token |

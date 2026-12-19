@@ -6,7 +6,7 @@
 
 用户上传一份 PDF、一张 Excel、一份 Word，或者要做一次数据清洗，模型今天在 ActSpace 里没有办法处理：`read_file` 只读 UTF-8 文本，没有 PDF / Office 解析工具，而 `bash` 工具的硬拒绝规则把 `python3 -c '...'`、heredoc、`node -e` 全部拦下（括号、`<`、`$` 都在 `UNSUPPORTED_SHELL_SYNTAX_RE` 里），模型唯一能走的路是 `write_file` 写脚本再 `bash python3 x.py`，而系统提示词从未告诉它这条路。
 
-现在另有一个可选的 `read_document`（设置里「文档解析」打开、已连接 DeepSeek 时才出现）：PDF、Word、PPT 交给 DeepSeek 识别，扫描件也能读，见 [agent-deep-search-and-document-parsing.md](agent-deep-search-and-document-parsing.md)。它不在时仍走本节的脚本路线；表格和数据分析始终走脚本。
+现在另有一个可选的 `read_document`（在 Plan、Agent 模式开启「文档解析」即可见，调用时检查 DeepSeek 连接）：PDF、Word、PPT 交给 DeepSeek 识别，扫描件也能读，见 [agent-deep-search-and-document-parsing.md](agent-deep-search-and-document-parsing.md)。工具未开启或调用时未连接 DeepSeek 时仍走本节的脚本路线；表格和数据分析始终走脚本。
 
 目标状态：**模型一旦能写 Python，就能解析和处理所有文件格式**，不需要为每种格式造一个工具。做法是让两种主流脚本执行方式都可用，并给它们一个确定的解释器和确定的存放位置：
 
@@ -81,28 +81,25 @@
 **暴露方式——不新增工具。** DSH 用 `load_workspace_dependencies` 工具返回路径；ActSpace 用两个更轻的手段：
 
 - `bash` 子进程环境：`ACTSPACE_PYTHON=<绝对路径>`，PATH 前置一个 shim 目录，里面只有 `actspace-python`（Windows 的包里另有 `actspace-python.cmd`，`ACTSPACE_PYTHON` 指向它）。不叫 `python3`，所以不遮蔽用户自己的解释器和 venv——这正是 DSH"不改 PATH"要守住的东西。
-- 系统提示词 model-fact（`host/scripting-facts`）：`actspace-python` 版本与核心包、数据扩展是否已装、`ACTSPACE_SCRATCH` 路径；没有随包运行时时退化为"写脚本文件后用系统 python3 执行"。
+- 系统提示词的 `host/scripting-facts` 只保留会话脚本目录 `scratchDirectory`、随包 Python 版本和 `corePackages`。没有随包运行时时沿用系统解释器。`dataExtension.installed` 随 `runtime-state` 补充追加到消息尾部，安装或移除扩展不改系统提示词。
 
 Codex 没有打包 Python，靠系统 `python3` + 沙箱放行；DSH 打包但不带 PDF 库。ActSpace 两者都要：放行是前提，打包是保证。
 
 ### 2.4 临时脚本放哪：会话临时目录为主，工作区只放交付物
 
-`bash` 子进程的 `TMPDIR` 已经是 Host 自建的 `tmp/bash/<process>/`（主目录下），沙箱可写，Harness 卸载时整目录删除，崩溃残留 24 小时后扫掉。临时脚本就放这里，**模型不需要学会清理**。
+Host 为每个会话提供 `<主目录>/tmp/scripts/<sessionId>/`。同一主目录下路径只取决于会话 id，不含进程 UUID。重启后仍用这个绝对路径，目录被清理后按原路径重建。临时脚本和中间产物放这里，交付物写在工作区正式位置。
 
-| 位置 | 放什么 | 清理 |
-|---|---|---|
-| `$TMPDIR/scripts/<sessionId>/` | 一切临时脚本与中间产物 | 自动（Harness 卸载 / 24h 扫描） |
-| 工作区正式位置 | 只放交付物：用户以后还会跑的脚本、任务产出 | 不清理，和代码文件一样进 review |
+| 使用方 | 指向同一会话目录的字段 |
+|---|---|
+| 系统提示词 | `host/scripting-facts.scratchDirectory` |
+| Bash | `TMPDIR`、`ACTSPACE_SCRATCH` |
+| PowerShell | `TEMP`、`TMP`、`TMPDIR`、`ACTSPACE_SCRATCH` |
 
-不允许"临时脚本放工作区再删"：`delete_file` 是 high risk、不可复用授权，`bash rm` 不在可复用前缀里，每删一个文件弹一次审批，模型很快就会"忘记"清理。把临时文件从一开始放在会自动消失的地方，比教模型善后可靠。
+**共享。** 普通委派的子智能体用自己的目录。fork 创建时由 Agent 工厂通过 `ProcessHostGrant.scratch.share` 绑定父会话目录，释放 scope 时撤销绑定。fork 的模型事实、环境变量、沙箱和文件工具都使用父会话目录。`scripts/test/host-subagent-fork-cache-process.test.mjs` 验证父子请求前缀一致。
 
-按 session 分子目录是因为 scratch 是每个 Harness 进程一个，不是每个会话一个；两个会话的 `convert.py` 不能互相覆盖。
+**权限。** `agent-factory-plugin.ts` 的 `isHostWritablePath` 按当前会话解析实际目录。脚本目录的授权只覆盖这个目录及其内部的真实路径。不得授权整个 `tmp/`、`tmp/scripts/`、其他会话目录或经链接越界的目标。读、写、编辑免工作区范围审批，删除仍询问。沙箱的临时可写范围与此一致。插件编辑目录沿用独立授权。
 
-**`write_file` 需要免审批写这个目录。** 今天任何工作区外路径都触发 `WORKSPACE_SCOPE_APPROVAL_REQUIRED`（`packages/core/tool-runtime/src/permission/engine.ts`）。Tool Runtime 已有 `isHostReadablePath`（Host 自有的工作区外只读路径，如 Session 转录），加对称的 `isHostWritablePath`，仅覆盖本进程 scratch 目录：`write_file` / `edit_file` / `read_file` 免审批，`delete_file` 维持 ask。这是 Host 自己创建、自己清理的目录，纳入 Host 自有边界，不等于放开"工作区外可写"。
-
-模型通过两个渠道知道路径：`bash` 子进程环境 `ACTSPACE_SCRATCH=<scratch>/scripts/<sessionId>`；系统提示词 model-fact 给出绝对路径，并说明"临时脚本放这里，会话结束自动清理"。
-
-**fork 子智能体用父会话的目录。** fork 保留父会话的系统提示词和消息前缀（这样首个请求能命中父会话的提示词缓存），而 model-fact 里的绝对路径带 sessionId；如果 fork 用自己的目录，系统提示词就和父会话不一致。`tools.shell-tools` 的 `shareScratchDirectory(forkSessionId, parentSessionId)` 让 fork 的 model-fact 和 `ACTSPACE_SCRATCH` 都指向父会话的 `scripts/<parentSessionId>/`，Agent 工厂在创建 fork 的 loop 时登记、scope 释放时撤销。普通（delegation）子智能体有自己的系统提示词，仍用自己的目录。`scripts/test/host-subagent-fork-cache-process.test.mjs` 守这条不变量。
+**清理。** Harness 卸载、会话关闭和 Host 退出都不删除目录。Host 定期清理 `tmp/scripts/` 下连续 7 天未动或对应会话已删除的目录。会话未加载不等于已删除。清理不跟随链接，不影响工作区和会话日志。
 
 ### 2.5 指导层：提示词小节与官方 Skill
 

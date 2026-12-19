@@ -20,8 +20,8 @@ async function grepTool(args: Readonly<Record<string, RuntimeJsonValue>>, contex
   if (!pattern) return failure("INVALID_ARGUMENTS", "pattern is required");
   const pathArg = stringArg(args, "path") || ".";
   try {
-    const searchPath = await resolveReadablePath(pathArg, workspaceRoot, context.sessionId, resolveArtifact, context);
-    const rgArgs = ["--with-filename", "--null", "--line-number", "--no-heading", "--color", "never", "--max-count", String(MAX_GREP_RESULTS), ...(isWithin(workspaceRoot, searchPath) ? ["--max-filesize", "1M"] : [])];
+    const { path: searchPath, realRoot } = await resolveReadablePath(pathArg, workspaceRoot, context.sessionId, resolveArtifact, context);
+    const rgArgs = ["--with-filename", "--null", "--line-number", "--no-heading", "--color", "never", "--max-count", String(MAX_GREP_RESULTS), ...(isWithin(realRoot, searchPath) ? ["--max-filesize", "1M"] : [])];
     const glob = stringArg(args, "glob");
     if (glob) rgArgs.push("--glob", glob);
     rgArgs.push("--", pattern, searchPath);
@@ -31,7 +31,7 @@ async function grepTool(args: Readonly<Record<string, RuntimeJsonValue>>, contex
     if (result.exitCode === 1 || (result.exitCode === 0 && !result.stdout.trim())) return completed(`No matches found for pattern "${pattern}"`);
     if (result.exitCode !== 0) return failure("SEARCH_FAILED", result.error || `ripgrep exited with code ${result.exitCode}`);
     const lines = result.stdout.split(/\r?\n/).filter(Boolean);
-    const normalized = lines.map((line) => normalizeSearchLine(line, workspaceRoot)).join("\n");
+    const normalized = lines.map((line) => normalizeSearchLine(line, realRoot)).join("\n");
     const suffix = result.truncated ? TRUNCATED_NOTE : "";
     return completed(`Found ${lines.length} match${lines.length === 1 ? "" : "es"}:\n\n${normalized}${suffix}`, `Found ${lines.length} matches`);
   } catch (error) {
@@ -44,7 +44,7 @@ async function globTool(args: Readonly<Record<string, RuntimeJsonValue>>, contex
   if (!pattern) return failure("INVALID_ARGUMENTS", "pattern is required");
   const pathArg = stringArg(args, "path") || ".";
   try {
-    const searchRoot = await resolveExistingPath(pathArg, workspaceRoot, context, "read");
+    const { path: searchRoot, realRoot } = await resolveExistingPath(pathArg, workspaceRoot, context, "read");
     const globPattern = pattern.startsWith("**/") || pattern.includes("/") || pattern.startsWith("!") ? pattern : `**/${pattern}`;
     const result = await runRipgrep(ripgrepPath, ["--files", "--null", "--glob", globPattern, "--color", "never", searchRoot], workspaceRoot, context.signal);
     // exitCode 为 null 表示 rg 没跑起来（找不到、超时、被中止），不能当成「没有匹配」吞掉。
@@ -57,9 +57,9 @@ async function globTool(args: Readonly<Record<string, RuntimeJsonValue>>, contex
       const absolute = isAbsolute(item) ? item : resolve(searchRoot, item);
       try {
         const fileStat = await stat(absolute);
-        return { path: displayPath(absolute, workspaceRoot), size: fileStat.size, mtimeMs: fileStat.mtimeMs };
+        return { path: displayPath(absolute, realRoot), size: fileStat.size, mtimeMs: fileStat.mtimeMs };
       } catch {
-        return { path: displayPath(absolute, workspaceRoot), size: -1, mtimeMs: 0 };
+        return { path: displayPath(absolute, realRoot), size: -1, mtimeMs: 0 };
       }
     }));
     entries.sort((left, right) => right.mtimeMs - left.mtimeMs || left.path.localeCompare(right.path));
@@ -72,23 +72,30 @@ async function globTool(args: Readonly<Record<string, RuntimeJsonValue>>, contex
   }
 }
 
-async function resolveReadablePath(input: string, workspaceRoot: string, sessionId: string, resolveArtifact?: SessionArtifactResolver, context?: ToolExecutionContext): Promise<string> {
+// ripgrep receives a canonical target. Use the corresponding real root for limits and display,
+// retaining the original workspace path for lexical checks and permission revalidation.
+type SearchTarget = { path: string; realRoot: string };
+
+async function resolveReadablePath(input: string, workspaceRoot: string, sessionId: string, resolveArtifact?: SessionArtifactResolver, context?: ToolExecutionContext): Promise<SearchTarget> {
   const candidate = isAbsolute(input) ? resolve(input) : resolve(workspaceRoot, input);
   if (context?.admittedResources?.length) return resolveExistingPath(input, workspaceRoot, context, "read");
   if (isWithin(workspaceRoot, candidate)) return resolveExistingPath(input, workspaceRoot);
   if (resolveArtifact && isAbsolute(input) && /^[0-9a-f-]{36}$/i.test(basename(candidate))) {
     const artifact = await resolveArtifact(sessionId, basename(candidate));
-    if (await realpath(candidate) === artifact.path) return artifact.path;
+    if (await realpath(candidate) === artifact.path) return { path: artifact.path, realRoot: await realpath(workspaceRoot) };
   }
   throw new Error(`Path escapes workspace boundary: ${input}`);
 }
 
-async function resolveExistingPath(input: string, workspaceRoot: string, context?: ToolExecutionContext, access: "read" | "delete" = "read"): Promise<string> {
-  if (context?.admittedResources?.length) return recheckAdmittedFile(input, access, workspaceRoot, context);
+async function resolveExistingPath(input: string, workspaceRoot: string, context?: ToolExecutionContext, access: "read" | "delete" = "read"): Promise<SearchTarget> {
+  if (context?.admittedResources?.length) {
+    const [realRoot, path] = await Promise.all([realpath(workspaceRoot), recheckAdmittedFile(input, access, workspaceRoot, context)]);
+    return { path, realRoot };
+  }
   const candidate = resolveWorkspacePath(input, workspaceRoot);
   const [realRoot, realCandidate] = await Promise.all([realpath(workspaceRoot), realpath(candidate)]);
   if (!isWithin(realRoot, realCandidate)) throw new Error(`Path escapes workspace boundary: ${input}`);
-  return realCandidate;
+  return { path: realCandidate, realRoot };
 }
 
 async function recheckAdmittedFile(input: string, access: "read" | "write" | "delete", workspaceRoot: string, context: ToolExecutionContext): Promise<string> {

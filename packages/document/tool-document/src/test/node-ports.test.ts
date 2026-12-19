@@ -83,8 +83,10 @@ describe("read_document request", () => {
     await call({ path: "other.pdf" });
     expect(new Headers(fetchImpl.mock.calls[1]![1]!.headers).get("authorization")).toBe("Bearer fixture-ds-key-2");
     setKey(undefined);
-    const unavailable = await call({ path: "missing.pdf" });
-    expect(unavailable.failure?.code).toBe("DOCUMENT_UNAVAILABLE");
+    // Disconnection also prevents reuse of previously parsed pages.
+    for (const path of ["missing.pdf", "other.pdf"]) {
+      expect((await call({ path })).failure).toMatchObject({ code: "DOCUMENT_UNAVAILABLE", message: expect.stringContaining("DeepSeek is not connected") });
+    }
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 

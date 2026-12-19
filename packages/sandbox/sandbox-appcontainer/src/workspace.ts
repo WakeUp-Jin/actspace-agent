@@ -33,7 +33,7 @@ function chooseRoots(policy: SandboxPolicy, temp: string) {
   ).sort((a, b) => b.length - a.length)[0];
   if (!workspace || (scratchBase !== temp && inside(scratchBase, workspace))) throw new Error("No independent workspace root for AppContainer.");
   const session = policy.env.ACTSPACE_SCRATCH;
-  const scratch = session && inside(scratchBase, session, false) && fs.readWrite.some(root => inside(root, session))
+  const scratch = session && inside(scratchBase, session) && !inside(session, temp) && fs.readWrite.some(root => inside(root, session))
     ? localPath(session) : undefined;
   if (scratch && (inside(scratch, temp) || inside(scratch, workspace))) throw new Error("AppContainer scratch overlaps an unsafe root.");
   const excluded = [...fs.denyRead, ...fs.denyWrite];

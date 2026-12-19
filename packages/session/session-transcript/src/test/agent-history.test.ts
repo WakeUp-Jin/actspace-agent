@@ -91,14 +91,14 @@ describe("Agent history query", () => {
   });
 });
 
-it("Worker prompts list only 20 owned records, change when adopted, and base prompts stay compatible", async () => {
+it("keeps history prompts stable across activity, switching only with the next Harness", async () => {
   const dataRoot = await mkdtemp(join(tmpdir(), "own-history-")); roots.push(dataRoot);
   const root = await createCordisRoot();
   const extensions = new PromptExtensionRegistry();
   const records = Array.from({ length: 30 }, (_, index) => item(`own-${index}`, "agt_one", "spc_work"));
   const sessions = pages(records);
-  const sessionsOf = vi.fn(async (_agent: string, options: { limit: number }) => records.slice(0, options.limit).map(record => ({ sessionId: record.sessionId, title: record.metadata.title, updatedAt: record.updatedAt, spaceId: record.space?.spaceId })));
-  let owner: string | null = "agt_one";
+  const sessionsOf = vi.fn(async () => records);
+  let owner: string | undefined;
   root.context.provide?.("context.texts", new ContextTextRegistry());
   root.context.provide?.("actspace.host.session", { dataRoot });
   root.context.provide?.("actspace.host.prompt", { extensions });
@@ -111,21 +111,42 @@ it("Worker prompts list only 20 owned records, change when adopted, and base pro
     emitNotification(root.context, "session/created", { sessionId: "worker" });
     const source = extensions.list("worker", "main:worker", "main")[0];
     const context = { request: { sessionId: "worker" }, status: { plugins: { "actspace.loop": { mode: "agent" } } } };
-    const writes: unknown[] = [];
-    await source.get(context as never, ((value: unknown) => writes.push(value)) as never);
-    expect(sessionsOf).toHaveBeenCalledWith("agt_one", { limit: 20 });
-    const prompt = JSON.stringify(writes);
-    expect(prompt).toContain(OWN_HISTORY_PROMPT_ID);
-    expect(prompt).toContain("own-19");
-    expect(prompt).not.toContain("own-20");
-    expect(prompt).not.toContain("<session-id>");
-    expect((await service.queryOwnSessions("worker", { after: "own-19" })).items).toHaveLength(10);
-    expect(sessions.listByAgent).toHaveBeenCalledWith("agt_one", expect.anything());
-    owner = null;
-    writes.length = 0;
-    await source.get(context as never, ((value: unknown) => writes.push(value)) as never);
-    expect(JSON.stringify(writes)).toContain(`system/${PROMPT_ID}`);
+    const prompt = async () => {
+      const writes: unknown[] = [];
+      await source.get(context as never, ((value: unknown) => writes.push(value)) as never);
+      return JSON.stringify(writes);
+    };
+    const base = await prompt();
+    expect(base).toContain(`system/${PROMPT_ID}`);
+    expect(base).toContain("<session-id>");
     await expect(service.queryOwnSessions("worker")).rejects.toMatchObject({ code: "NOT_GLOBAL" });
+    owner = "agt_main";
+    expect(await prompt()).toBe(base);
+    await expect(service.queryOwnSessions("worker")).rejects.toMatchObject({ code: "NOT_GLOBAL" });
+
+    const turn = (type: "turn/start" | "turn/end") => emitNotification(root.context, "session/event", { type }, { sessionId: "worker" });
+    turn("turn/start");
+    expect(service.turnOwner("worker")).toBe("agt_main");
+    owner = "agt_one";
+    expect(await prompt()).toBe(base);
+    await expect(service.queryOwnSessions("worker")).rejects.toMatchObject({ code: "NOT_GLOBAL" });
+    turn("turn/end");
+    expect(service.turnOwner("worker")).toBeUndefined();
+    turn("turn/start");
+    expect(service.turnOwner("worker")).toBe(owner);
+    const owned = await prompt();
+    expect(owned).toContain(OWN_HISTORY_PROMPT_ID);
+    expect(owned).toContain("session_history");
+    expect(owned).not.toMatch(/own-0|Title|2026-12-04|transcript\.md|<session-id>|variables/);
+    records[0] = { ...records[0]!, updatedAt: "2026-12-19T01:00:00Z" };
+    records.push(item("foreign", "agt_two"));
+    expect(await prompt()).toBe(owned);
+    expect(sessionsOf).not.toHaveBeenCalled();
+    expect(sessions.listByAgent).not.toHaveBeenCalled();
+    const page = await service.queryOwnSessions("worker", { after: "own-19" });
+    expect(page.items).toHaveLength(10);
+    expect(page.items.every(record => record.ownerAgentId === "agt_one")).toBe(true);
+    expect(sessions.listByAgent).toHaveBeenCalledWith("agt_one", expect.anything());
   } finally { await root.dispose(); }
 });
 

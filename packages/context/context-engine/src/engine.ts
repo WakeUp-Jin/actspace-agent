@@ -2,7 +2,7 @@ import { applyContextTexts } from "./apply-texts.js";
 import { contextEvents } from "./supplements.js";
 import { renderContextSupplement, sortSystemSections } from "@actspace/shared";
 import type { CompactionSession, ContextHydrator } from "./compaction.js";
-import { ContextSupplements, type ContextSession } from "./supplements.js";
+import { ContextSupplements, isSelectedSkills, type ContextSession } from "./supplements.js";
 import type { ContextSourceRegistry, ContextSource } from "./registry.js";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { Context, ContextRequest, LlmInput, ArtifactResolver, ContextInstanceSnapshot } from "./types.js";
@@ -64,16 +64,31 @@ export class ContextEngine {
 
   async #assemble(request: ContextRequest): Promise<Context> {
     let base = await this.options.resolve(request);
-    if (this.options.sources) base = { ...base, status: { ...base.status, plugins: { ...base.status.plugins, "actspace.context.owners": [...this.options.sources.owners(), ...(this.options.extensions?.() ?? []).map(source => source.owner)] } } };
+    const supplements = this.options.session && this.options.sources ? new ContextSupplements(this.options.session) : undefined;
+    const extensions = this.options.sources ? this.options.extensions?.() : undefined;
+    const owners = new Set([...(this.options.sources?.owners() ?? []), ...(extensions ?? []).map(source => source.owner)]);
+    const loop = base.status.plugins["actspace.loop"] as { mode?: string; selectedSkillIds?: string[] } | undefined;
+    if (this.options.sources) base = { ...base, status: { ...base.status, plugins: {
+      ...base.status.plugins, "actspace.context.owners": [...owners],
+      ...(supplements && loop?.selectedSkillIds?.length ? { "actspace.context.userMessageSeq": supplements.pendingUserMessage(request.turnId) } : {}),
+    } } };
     if (this.options.disclosure && this.options.session) base = await this.options.disclosure.hydrate(base, this.options.session as CompactionSession);
-    let context = this.options.sources ? await this.options.sources.apply(base, this.options.extensions?.()) : base;
+    let context = this.options.sources ? await this.options.sources.apply(base, extensions) : base;
     if (context.request.sessionId !== request.sessionId || context.request.requestId !== request.requestId) throw new Error("Context identity does not match the request.");
-    if (this.options.session && this.options.sources) {
-      const supplements = new ContextSupplements(this.options.session);
-      const owners = new Set([...this.options.sources.owners(), ...(this.options.extensions?.() ?? []).map(source => source.owner)]);
-      for (const value of context.content.supplements) if (!value.text) await supplements.remove(value.owner, value.id); else await supplements.put({ op: "add", id: value.id, owner: value.owner, text: value.text, lifetime: "persistent", afterEventSeq: supplements.tailAnchor() });
+    if (this.options.session && supplements) {
+      for (const value of context.content.supplements) {
+        if (!value.text) await supplements.remove(value.owner, value.id);
+        else await supplements.put({ op: "add", id: value.id, owner: value.owner, text: value.text, lifetime: "persistent",
+          ...(isSelectedSkills(value) ? { afterEventSeq: value.afterEventSeq, turnId: request.turnId } : { afterEventSeq: supplements.tailAnchor() }) });
+      }
       await supplements.refresh(owners);
-      context = { ...context, content: { ...context.content, supplements: supplements.get(request, owners) }, status: { ...context.status, throughJournalSeq: this.options.session.lastSeq } };
+      let visible = supplements.get(request, owners);
+      if (loop?.mode === "chat") {
+        // A previous Agent turn may have exposed workspace facts in its runtime state.
+        const runtime = visible.filter(value => value.owner === "actspace.context-runtime" && value.id === "runtime-state").at(-1);
+        visible = visible.filter(value => !isSelectedSkills(value) && (value.owner !== "actspace.context-runtime" || value === runtime));
+      }
+      context = { ...context, content: { ...context.content, supplements: visible }, status: { ...context.status, throughJournalSeq: this.options.session.lastSeq } };
     }
     return freezeContextView(applyContextTexts(context, this.options.texts));
   }
@@ -124,7 +139,13 @@ export class ContextEngine {
     const system = renderSystemPrompt(sortSystemSections(context.content.system.sections).map(section => section.content), context.content.system.modelFacts);
     const entries = context.content.conversation.entries;
     const insertions = new Map<number, typeof context.content.supplements[number][]>();
+    // Index message attachments once and consume them in the existing conversion pass.
+    const attachments = new Map<number, string>();
     for (const supplement of context.content.supplements) {
+      if (isSelectedSkills(supplement) && !supplement.replayUser && supplement.afterEventSeq >= 0) {
+        attachments.set(supplement.afterEventSeq, renderContextSupplement(supplement));
+        continue;
+      }
       let index = supplement.afterEventSeq === -1 ? -1 : entries.findIndex(entry => entry.sourceEventSeqs.includes(supplement.afterEventSeq));
       if (index < 0 && supplement.afterEventSeq !== -1) throw new Error(`Unknown supplement anchor ${supplement.afterEventSeq}.`);
       while (entries[index + 1]?.node.kind === "tool-result") index++;
@@ -132,10 +153,18 @@ export class ContextEngine {
     }
     const values: RuntimeJsonValue[] = [];
     const appendSupplements = (index: number) => {
-      for (const supplement of (insertions.get(index) ?? []).sort((a, b) => a.sourceEventSeq - b.sourceEventSeq || a.id.localeCompare(b.id))) values.push({ role: "user", content: renderContextSupplement(supplement) });
+      for (const supplement of (insertions.get(index) ?? []).sort((a, b) => a.sourceEventSeq - b.sourceEventSeq || a.id.localeCompare(b.id))) {
+        if (supplement.replayUser) values.push(surfaceMessage(supplement.replayUser));
+        values.push({ role: "user", content: renderContextSupplement(supplement) });
+      }
     };
     appendSupplements(-1);
-    entries.forEach((entry, index) => { values.push(surfaceMessage(entry.node)); appendSupplements(index); });
+    entries.forEach((entry, index) => {
+      values.push(surfaceMessage(entry.node));
+      const body = entry.node.kind === "user" && attachments.size ? attachments.get(entry.sourceEventSeqs.at(-1)!) : undefined;
+      if (body) values.push({ role: "user", content: body });
+      appendSupplements(index);
+    });
     const converted = await convertMessages(values, context.request.sessionId, this.options.resolveArtifact, this.options.texts);
     const messages = [...(system ? [{ role: "system", content: system } as LlmMessage] : []), ...converted];
     // 不再整份序列化复制（agent-context-engine.md「已信任的对话视图」）：消息由引擎新建，字段引用的是已检查、已冻结的

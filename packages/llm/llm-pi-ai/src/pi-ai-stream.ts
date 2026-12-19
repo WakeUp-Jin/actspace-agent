@@ -101,7 +101,7 @@ export async function streamPiAi(options: PiAiConnectionOptions, input: LlmAdapt
         if (deepseek) validateDeepSeekPayload(body);
         return body;
       };
-      const events = models.streamSimple(resolved, context, { apiKey: input.credential.apiKey, signal: input.signal, maxRetries: 0, maxRetryDelayMs: 0, temperature: requestOptions.temperature, maxTokens: requestOptions.maxTokens ?? Math.min(32_768, options.modelFacts?.maxTokens ?? 32_768), reasoning, sessionId: input.request.sessionId, cacheRetention: options.cacheRetention, onPayload, headers: input.credential.headers, ...(fetch === undefined ? {} : { fetch }) } as never);
+      const events = models.streamSimple(resolved, context, { apiKey: input.credential.apiKey, signal: input.signal, maxRetries: 0, maxRetryDelayMs: 0, temperature: requestOptions.temperature, maxTokens: requestOptions.maxTokens ?? Math.min(32_768, options.modelFacts?.maxTokens ?? 32_768), reasoning, sessionId: input.request.sessionId, ...(wireApi === "anthropic-messages" ? { cacheRetention: options.cacheRetention ?? requestOptions.cacheRetention ?? "short" } : {}), onPayload, headers: input.credential.headers, ...(fetch === undefined ? {} : { fetch }) } as never);
       return fromPiAiEvents(events, input.request.requestId, options.pricing ?? null, { providerId: options.providerId, protocol: wireApi, modelId, endpoint: baseUrl }, proxyState);
     } catch (error) {
       if (isLlmRuntimeError(error)) throw error;

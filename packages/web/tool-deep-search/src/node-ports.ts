@@ -33,8 +33,9 @@ type StopReason = "idle" | "total";
 class Stop extends Error { constructor(readonly reason: StopReason) { super(reason); } }
 
 async function deepSearch(options: NodeDeepSearchPortsOptions, args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext): Promise<ToolBodyResult> {
+  if (!options.available()) return failedResult({ code: "DEEP_SEARCH_UNAVAILABLE", message: "Deep search is turned off.", retryable: false });
   const apiKey = options.apiKey()?.trim();
-  if (!options.available() || !apiKey) return failedResult({ code: "DEEP_SEARCH_UNAVAILABLE", message: "Deep search is turned off or DeepSeek is not connected.", retryable: false });
+  if (!apiKey) return failedResult({ code: "DEEP_SEARCH_UNAVAILABLE", message: "DeepSeek is not connected.", retryable: false });
   const question = typeof args.question === "string" ? args.question.trim() : "";
   if (!question || question.length > MAX_QUESTION_CHARS) return failedResult({ code: "INVALID_ARGUMENTS", message: `question must be 1-${MAX_QUESTION_CHARS} characters after trimming.`, retryable: false });
   if (context.signal.aborted) return aborted();

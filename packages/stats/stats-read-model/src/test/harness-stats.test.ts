@@ -74,6 +74,37 @@ function journal(): SessionEventEnvelopeV1[] {
 }
 
 describe("Harness 统计投影", () => {
+  it("counts selected Skill reads once per attachment, independently of catalog exposure, retries and replay", () => {
+    const db = database();
+    const base = journal();
+    const selection = (seq: number) => ({ type: "plugin/actspace.context/supplement", data: {
+      op: "add", owner: "actspace.context-skills", id: `core/selected-skills:${seq}`, lifetime: "persistent", afterEventSeq: seq,
+      text: JSON.stringify([{ id: "writer", source: "user", content: "PRIVATE_BODY", digest: "v1" }]),
+    } });
+    const request = (requestId: string, turnId: string) => [
+      { type: "request/header", data: { requestId, turnId, model: "m1" } },
+      { type: "request/context", data: { requestId } },
+    ];
+    const events = [
+      ...base.slice(0, 3), selection(1), ...base.slice(3, 7),
+      ...request("retry", "t1"), ...request("step2", "t1"),
+      { type: "turn/start", data: { turnId: "t2" } }, selection(12), ...request("q2", "t2"),
+      { type: "turn/start", data: { turnId: "t3" } }, ...request("cleared", "t3"),
+    ].map((item, seq) => ({ ...base[0]!, ...item, seq })) as SessionEventEnvelopeV1[];
+    projectHarnessJournalBatch(db, "s", events.slice(0, 8));
+    projectHarnessJournalBatch(db, "s", events);
+    projectHarnessJournalBatch(db, "s", events);
+    expect(query(db, "usage-vs").skills).toMatchObject([{ id: "writer", source: "user", listed: 5, skillReads: 2, assetReads: 0 }]);
+    expect(db.prepare("SELECT file,reads FROM harness_skill_file").all()).toEqual([{ file: "SKILL.md", reads: 2 }]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM harness_request WHERE harness_changed=1").get()).toEqual({ n: 0 });
+    const rows = db.prepare("SELECT b_system,b_conversation FROM harness_request ORDER BY rowid").all();
+    expect(new Set(rows.map(row => row.b_system)).size).toBe(1);
+    expect(rows[0]!.b_conversation).toBeGreaterThan(0);
+    expect(rows.map(row => row.b_conversation)).toEqual([1, 1, 1, 2, 2].map(n => n * Number(rows[0]!.b_conversation)));
+    expect(JSON.stringify(db.prepare("SELECT state_json FROM harness_session_state").all())).not.toContain("PRIVATE_BODY");
+    db.close();
+  });
+
   it("excludes an undispatched call across batches and counts an unknown outcome once", () => {
     const db = database();
     const facts = [

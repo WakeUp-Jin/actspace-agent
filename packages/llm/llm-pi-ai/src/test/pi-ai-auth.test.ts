@@ -33,8 +33,9 @@ it.each(["short", "long", "none"] as const)("serializes direct Anthropic cache r
     bodies.push(JSON.parse(String(init?.body)));
     return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "fixture" } }), { status: 400, headers: { "content-type": "application/json" } });
   }));
-  const adapter = new PiAiAdapter({ wire: { providerId: "custom", route: "anthropic-messages", baseUrl: "https://relay.example", cacheRetention } });
-  for await (const _event of await adapter.dispatch(request({ apiKey: "fixture" }))) { /* drain */ }
+  const adapter = new PiAiAdapter({ wire: { providerId: "custom", route: "anthropic-messages", baseUrl: "https://relay.example" } });
+  const input = request({ apiKey: "fixture" });
+  for await (const _event of await adapter.dispatch({ ...input, request: { ...input.request, options: { ...input.request.options, cacheRetention } } })) { /* drain */ }
   expect(bodies).toHaveLength(1);
   const block = (bodies[0].messages as Array<{ content: Array<{ cache_control?: { type: string; ttl?: string } }> }>)[0].content[0];
   if (cacheRetention === "none") expect(block).not.toHaveProperty("cache_control");

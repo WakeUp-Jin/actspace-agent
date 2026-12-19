@@ -22,7 +22,6 @@ internal static partial class Runner {
     }
 
     static int PowerShell(string exe, string home, string cwd, string scratch, string script, IntPtr sid, string python = null) {
-        var temp = Directory.CreateDirectory(Path.Combine(home, "Temp")).FullName;
         var win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         string path = Environment.SystemDirectory + ";" + Path.GetDirectoryName(exe);
         string env = "";
@@ -38,7 +37,7 @@ internal static partial class Runner {
             "LOCALAPPDATA=" + home, "PATH=" + path,
             "PATHEXT=.COM;.EXE;.BAT;.CMD", "POWERSHELL_TELEMETRY_OPTOUT=1",
             "PSModulePath=" + Path.Combine(Path.GetDirectoryName(exe), "Modules"),
-            "SystemRoot=" + win, "TEMP=" + temp, "TMP=" + temp, "USERPROFILE=" + home, "WINDIR=" + win
+            "SystemRoot=" + win, "TEMP=" + scratch, "TMP=" + scratch, "TMPDIR=" + scratch, "USERPROFILE=" + home, "WINDIR=" + win
         }) + "\0\0";
         var line = new StringBuilder(Quote(exe) + " -NoLogo -NoProfile -NonInteractive -Command " + Quote(script));
         return Execute(exe, line, env, cwd, sid);

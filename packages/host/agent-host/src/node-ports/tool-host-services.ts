@@ -81,8 +81,9 @@ export function createNodeToolHostServices(options: { readonly settings?: Pick<i
     }
     return keys;
   };
-  const deepSearchKey = () => !isDisabled("web_search") && tools()?.deepseekDeepSearchEnabled ? deepseek() : undefined;
-  const documentKey = () => tools()?.deepseekDocumentEnabled ? deepseek() : undefined;
+  // Listing only reads in-memory settings. Execution rechecks the switches before resolving credentials.
+  const deepSearchEnabled = () => tools()?.deepseekDeepSearchEnabled === true;
+  const documentEnabled = () => tools()?.deepseekDocumentEnabled === true;
   return Object.freeze({
     ...createNodeSandboxHostServices(options),
     [TOOL_POLICY_HOST_PORT_ID]: Object.freeze({ isDisabled } satisfies ToolPolicyHostPort),
@@ -95,9 +96,9 @@ export function createNodeToolHostServices(options: { readonly settings?: Pick<i
         get deepseekFetchApiKey() { return tools()?.deepseekFetchEnabled ? deepseek() : undefined; },
       }),
     } satisfies import("@actspace/tool-web").HostPort,
-    [DEEP_SEARCH_HOST_PORT_ID]: { available: () => deepSearchKey() !== undefined, createPorts: (getText) => createNodeDeepSearchPorts({ getText, available: () => deepSearchKey() !== undefined, apiKey: deepSearchKey }) } satisfies import("@actspace/tool-deep-search").HostPort,
+    [DEEP_SEARCH_HOST_PORT_ID]: { available: deepSearchEnabled, createPorts: (getText) => createNodeDeepSearchPorts({ getText, available: () => deepSearchEnabled() && !isDisabled("web_search"), apiKey: deepseek }) } satisfies import("@actspace/tool-deep-search").HostPort,
     // Attachments here carry no file name, so an artifact_id read is named `attachment`.
-    [DOCUMENT_HOST_PORT_ID]: { available: () => documentKey() !== undefined, createPorts: (getText) => createNodeDocumentPorts({ getText, available: () => documentKey() !== undefined, apiKey: documentKey, workspaceRoot: options.workspaceRoot, readArtifact: options.readArtifact }) } satisfies import("@actspace/tool-document").HostPort,
+    [DOCUMENT_HOST_PORT_ID]: { available: documentEnabled, createPorts: (getText) => createNodeDocumentPorts({ getText, available: documentEnabled, apiKey: deepseek, workspaceRoot: options.workspaceRoot, readArtifact: options.readArtifact }) } satisfies import("@actspace/tool-document").HostPort,
     [IMAGE_GENERATION_HOST_PORT_ID]: {
       available: () => !!imageKey(),
       createPorts: () => createImagegeneration({

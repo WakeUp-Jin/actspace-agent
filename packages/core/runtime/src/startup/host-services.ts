@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { homePath } from "@actspace/shared";
 import { createShellScratch } from "./shell-scratch.js";
 import type { RuntimeHostDescriptor } from "@actspace/shared/runtime-v2";
 import { FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID, type HostResourceOwner, type ToolCapabilitySet, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
@@ -52,7 +54,9 @@ export function createRuntimeHostServices(input: RuntimeHostServicesInput): Runt
     const grant = services[id];
     if (!grant || typeof grant !== "object") continue;
     if (id === PROCESS_HOST_PORT_ID && "tmpRoot" in grant && typeof grant.tmpRoot === "string" && !("scratch" in grant)) {
-      const scratch = createShellScratch(grant.tmpRoot);
+      // Never sweep a caller-supplied shared temp root outside this Host's home.
+      const sessions = resolve(grant.tmpRoot) === resolve(homePath(input.dataRoot, "tmp")) ? homePath(input.dataRoot, "sessions") : undefined;
+      const scratch = createShellScratch(grant.tmpRoot, sessions);
       finalizers.push(scratch.dispose);
       services[id] = Object.freeze({ ...grant, lifetime, scratch: scratch.value });
     } else services[id] = Object.freeze({ ...grant, lifetime });

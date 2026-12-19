@@ -31,7 +31,7 @@ describe("coordinator roster summary", () => {
     });
     const [lead] = await rosterOf(f, "lead");
     expect(lead!.text).toContain("- agt_codex: Codex · 写代码 · 外部引擎：codex");
-    expect(lead!.text).toContain("- agt_writer: 写手 · 写文档\n");
+    expect(lead!.text).toContain("- agt_writer: 写手 · 写文档");
     await f.dispose();
   });
 
@@ -70,11 +70,15 @@ describe("coordinator roster summary", () => {
     await f.dispose();
   });
 
-  it("caps a long roster and says how many were left out", async () => {
-    const f = setup(headers, {
-      roster: Array.from({ length: ROSTER_SUMMARY_LIMIT + 7 }, (_, i) => globalAgent(`agt_${i}`, `A${i}`, "d")),
-    });
+  it("sorts by id before truncation regardless of input order and reports the omitted count", async () => {
+    const roster = Array.from({ length: ROSTER_SUMMARY_LIMIT + 7 }, (_, i) => globalAgent(`agt_${i}`, `A${i}`, "d"));
+    const f = setup(headers, { roster });
+    const reversed = setup(headers, { roster: [...roster].reverse() });
     const [lead] = await rosterOf(f, "lead");
+    expect(await rosterOf(reversed, "lead")).toEqual([lead]);
+    expect(lead!.text.split("\n").filter(line => line.startsWith("- ")).map(line => line.slice(2).split(":")[0]))
+      .toEqual(roster.map(agent => agent.id).sort().slice(0, ROSTER_SUMMARY_LIMIT));
+    await reversed.dispose();
     expect(lead!.text.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(ROSTER_SUMMARY_LIMIT);
     expect(lead!.text).toContain("还有 7 个");
     await f.dispose();

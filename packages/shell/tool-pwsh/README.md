@@ -6,7 +6,7 @@
 
 Windows Host 挂载插件时，先检查 PowerShell 7 的安装目录和 PATH 中的绝对路径，再检查系统自带的 Windows PowerShell 5.1。版本探测通过后还要核对 PowerShell 7 同目录的运行时文件，跳过不完整的 shim。若因此改选其他解释器，探测结果的 `fallbackReason` 记录原因。工具描述和审批信息包含实际版本。若没有进程权限、没有可用解释器，或执行端为 macOS / Linux，工具列表会隐藏 `pwsh`。旧调用返回 `CAPABILITY_UNAVAILABLE`。
 
-调用需传入 `command` 和 `intent`，可指定工作区内的目录 `cwd`。每次执行启动一个无配置、非交互的 PowerShell 进程。多行命令以单个参数传入，按 UTF-8 处理输出。Host 通过 `ProcessHostGrant` 提供临时目录 `$env:ACTSPACE_SCRATCH`，有随包 Python 时还提供 `$env:ACTSPACE_PYTHON`。
+调用需传入 `command` 和 `intent`，可指定工作区内的目录 `cwd`。每次执行启动一个无配置、非交互的 PowerShell 进程。多行命令以单个参数传入，按 UTF-8 处理输出。Host 通过 `ProcessHostGrant` 提供会话脚本目录 `<主目录>/tmp/scripts/<sessionId>/`，`TEMP`、`TMP`、`TMPDIR` 和 `ACTSPACE_SCRATCH` 都指向该目录（AppContainer 内指向其隔离副本），有随包 Python 时还提供 `$env:ACTSPACE_PYTHON`。
 
 ## 审批和隔离
 
@@ -20,7 +20,7 @@ CLI 用 `--sandbox-inherited` 标明运行环境已隔离时，前台命令摘�
 
 `blockMs` 默认 30 秒，设为 0 可立即转后台。两种 Shell 共用每个会话最多 5 个运行中的后台命令这一限制。子智能体仅前台执行，最长 10 分钟。后台任务使用 Host 的 `task_output` 和 `task_stop`，`notifyOnOutput` 在工作线程中匹配输出行。
 
-前台长输出通过附件提供。后台日志存放在会话的 `pwsh-log` 目录，按字节偏移续读。单条输出超过 5 × 1024² 个字符会终止命令，后台命令结束时按 50 MiB 总容量清理旧日志。卸载插件会停止该插件启动的进程并释放临时目录访问权。
+前台长输出通过附件提供。后台日志存放在会话的 `pwsh-log` 目录，按字节偏移续读。单条输出超过 5 × 1024² 个字符会终止命令，后台命令结束时按 50 MiB 总容量清理旧日志。卸载插件会停止该插件启动的进程，会话脚本目录由 Host 保留和定期清理。
 
 ## 验证
 

@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { homedir, release } from "node:os";
 import { basename, dirname, isAbsolute, join, toNamespacedPath } from "node:path";
@@ -8,6 +8,25 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
+
+export function canonicalScratchRoot(tmpRoot: string): string {
+  mkdirSync(tmpRoot, { recursive: true, mode: 0o700 });
+  return realpathSync.native(tmpRoot);
+}
+
+/** Only two path components per lookup, independent of transcript size. Never follow a
+ * redirected scripts root or session directory when preparing a writable mount. */
+export function sessionScriptDirectory(tmpRoot: string, sessionId: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(sessionId)) throw new Error("Invalid scratch Session id");
+  let path = tmpRoot;
+  for (const part of ["scripts", sessionId]) {
+    path = join(path, part);
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (!info) mkdirSync(path, { recursive: true, mode: 0o700 });
+    if (!(info ?? lstatSync(path)).isDirectory() || realpathSync.native(path) !== path) throw new Error("Invalid scratch directory");
+  }
+  return path;
+}
 
 /** Activation and staging must agree about the files next to a PowerShell 7 executable. */
 export async function pwshRuntimeIssue(exe: string): Promise<string | undefined> {

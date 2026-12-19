@@ -4,6 +4,7 @@
 // The scripted model drives one turn at a time. A turn is a list of steps; step N runs when N tool results of this turn
 // are already in the request, and returns the next tool call (or text). Steps get what the earlier tool calls returned,
 // so a step can read the worktree path out of `plugin_edit_start`'s result, like the real Agent does.
+import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
@@ -81,6 +82,7 @@ export async function startProvider(fixture) {
     const text = Buffer.concat(chunks).toString('utf8');
     const body = JSON.parse(text);
     const action = await decide(body).catch(error => { provider.errors.push(error instanceof Error ? error.stack : String(error)); return say('script error'); });
+    if (action.disconnect) { response.destroy(); return; }
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     const delta = action.call
       ? { role: 'assistant', tool_calls: [{ index: 0, id: action.call.id, type: 'function', function: { name: action.call.name, arguments: JSON.stringify(action.call.args) } }] }
@@ -231,3 +233,22 @@ export const approvedState = async (fixture, agentId) => {
   return readJson(path).catch(error => { if (error.code === 'ENOENT') return { fallbacks: [] }; throw error; });
 };
 export { exec, cli };
+
+export const gitAt = (cwd, ...args) => exec('git', ['-C', cwd, ...args]).then(result => result.stdout);
+// Git runs in the scripted Agent, outside the Host's edit tools.
+export const start = (name, purpose) => ({
+  ...call('plugin_edit_start', { name, purpose }),
+  async after(text) {
+    assert.ok(text.includes(`修改 ${name} 登记成功。`), text);
+    const repo = /^插件仓库：(.+)$/m.exec(text)?.[1];
+    const branch = /^分支：(edit\/.+)$/m.exec(text)?.[1];
+    assert.ok(repo && branch && worktreeOf(text), text);
+    await gitAt(repo, 'worktree', 'add', '-b', branch, worktreeOf(text), 'main');
+  },
+});
+export const commitAndSubmit = (at, name, summary) => async ({ results }) => {
+  const worktree = worktreeOf(results[at]);
+  await gitAt(worktree, 'add', '-A');
+  await gitAt(worktree, 'commit', '-m', summary);
+  return call('plugin_edit_submit', { name, summary });
+};

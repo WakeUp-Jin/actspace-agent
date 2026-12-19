@@ -41,6 +41,17 @@ describe("sandbox policy", () => {
     }
   });
 
+  it("rejects a redirected session scratch mount at policy resolution", async ({ onTestFinished }) => {
+    const base = await canonicalPath(await mkdtemp(join(tmpdir(), "session-scripts-")));
+    onTestFinished(() => rm(base, { recursive: true, force: true }));
+    const scratchDir = join(base, "session");
+    const sibling = join(base, "other");
+    await mkdir(sibling);
+    await symlink(sibling, scratchDir, process.platform === "win32" ? "junction" : "dir");
+    const run = request({ scratchDir, env: { ACTSPACE_SCRATCH: scratchDir }, filesystem: { readWrite: [work, scratchDir] } });
+    expect(await resolvePolicy(run, template)).toMatchObject({ ok: false, reasons: [expect.stringContaining("scratch")] });
+  });
+
   it("rejects a registered worktree redirected to another directory", async ({ onTestFinished }) => {
     const base = await canonicalPath(await mkdtemp(join(tmpdir(), "plugin-edits-")));
     onTestFinished(() => rm(base, { recursive: true, force: true }));

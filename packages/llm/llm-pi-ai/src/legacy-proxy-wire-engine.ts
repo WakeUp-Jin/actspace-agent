@@ -86,7 +86,7 @@ async function* completionsStream(client: SdkClient, input: LlmAdapterDispatchIn
     } : readArtifact;
     const model = options.modelId ?? input.request.model;
     const cacheControl = catalogProviderForEndpoint(input.credential.baseUrl ?? options.baseUrl ?? "") === "openrouter" && model.startsWith("anthropic/")
-      ? anthropicCacheControl(options.cacheRetention) : undefined;
+      ? anthropicCacheControl(options.cacheRetention ?? input.request.options.cacheRetention) : undefined;
     const body = {
       model,
       ...(cacheControl ? { cache_control: cacheControl } : {}),
@@ -174,7 +174,7 @@ async function* anthropicStream(client: SdkClient, input: LlmAdapterDispatchInpu
       ...(input.request.options.temperature === undefined ? {} : { temperature: input.request.options.temperature }),
       ...(options.providerId === "custom" ? reasoningPayload(options.route, options.providerId, input.request.options) : input.request.options.reasoning ? { thinking: { type: "enabled", budget_tokens: Math.min(16_384, Math.max(1_024, (input.request.options.maxTokens ?? 32_768) - 1_024)) } } : {}),
       ...(input.request.tools.length === 0 ? {} : { tools: toAnthropicTools(input.request.tools) }),
-    }, options.cacheRetention);
+    }, options.cacheRetention ?? input.request.options.cacheRetention);
     const stream = messagesApi.stream(params, { signal: input.signal });
     for await (const raw of stream) {
       const event = raw as Record<string, unknown>; const type = String(event.type ?? "");

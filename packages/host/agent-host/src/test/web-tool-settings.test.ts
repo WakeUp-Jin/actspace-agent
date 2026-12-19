@@ -60,7 +60,11 @@ it("turning off search stops Chat and deep search, but keeps separately enabled 
   await web.update({ disabledTools: ["web_search"] });
   expect(web.names()).not.toContain("web_search");
   expect(await web.invoke("web", { action: "search", query: "test" })).toMatchObject({ status: "failed" });
-  expect(web.deep.available()).toBe(false);
+  // The independent deep search switch still lists the tool. Network policy blocks its execution.
+  expect(web.deep.available()).toBe(true);
+  const deep = await web.deep.createPorts(() => "");
+  expect(await deep.deep_search!({ question: "test" }, { signal: new AbortController().signal } as never))
+    .toMatchObject({ status: "failed", failure: { code: "DEEP_SEARCH_UNAVAILABLE" } });
   expect(web.request).not.toHaveBeenCalled();
   expect(await web.invoke("web", { action: "open", url: "https://93.184.216.34/test" })).toMatchObject({ status: "completed" });
   expect(web.request.mock.calls.map(([url]) => url)).toEqual(["https://api.deepseek.com/v1/tools/fetch"]);

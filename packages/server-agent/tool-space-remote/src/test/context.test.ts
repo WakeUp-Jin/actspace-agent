@@ -18,11 +18,11 @@ function invocation(spaceName: string, text?: string) {
   };
 }
 
-function fixture() {
+function fixture(active?: () => ReturnType<typeof invocation>) {
   let current: ReturnType<typeof invocation> | undefined;
   const source = createSpaceRemoteSource({
     getOpen: id => ({ header: { space: id === "visitor" ? visitor : undefined } }),
-    activeMemberCall: () => current ? { context: current } : undefined,
+    activeMemberCall: () => active ? { context: active() } : current ? { context: current } : undefined,
   }, id => id === "local");
   return async (sessionId: string, context?: ReturnType<typeof invocation>) => {
     current = context;
@@ -39,17 +39,35 @@ it("leaves local tool selection alone and hides visitor tools from an ordinary s
   expect(await request("plain", invocation("甲"))).toEqual([{ tools: [{ name: "bash" }] }]);
 });
 
-it("renders the worker role, roster, file rules and notices from the active call only", async () => {
-  const request = fixture();
-  const [first] = await request("visitor", invocation("甲组", "新通知"));
+it("keeps worker and transfer rules fixed while active members and notices change independently of queued calls", async () => {
+  const queue = [invocation("甲组", "新通知")];
+  const request = fixture(() => queue[0]!);
+  const [first] = await request("visitor");
   expect(first).not.toHaveProperty("tools");
-  for (const text of ["甲组", "设计", "按任务编号工作", "send_file", "board_update"])
+  for (const text of ["send_file", "board_update"])
     expect(first).toMatchObject({ system: { sections: [{ content: expect.stringContaining(text) }] } });
-  expect(first).toMatchObject({ supplements: [{ id: "space-board", text: expect.stringContaining("乙 · today：新通知") }] });
-  const [next] = await request("visitor", invocation("乙组"));
-  expect(next).toMatchObject({ system: { sections: [{ content: expect.stringContaining("乙组") }] } });
-  expect(next).not.toHaveProperty("supplements");
-  expect(await request("visitor")).toEqual([]);
+  const system = (first as { system: unknown }).system;
+  expect(JSON.stringify(system)).not.toMatch(/甲组|设计|按任务编号工作|新通知|乙/);
+  expect(first).toMatchObject({ supplements: [
+    { id: "space-info", text: expect.stringContaining("甲组") },
+    { id: "space-board", text: expect.stringContaining("乙 · today：新通知") },
+  ] });
+  const queued = invocation("乙组");
+  queued.space.instructions = "按优先级";
+  queued.space.self.name = "小王";
+  queued.space.members[0]!.name = "小王";
+  queued.space.members[0]!.description = "测试";
+  queue.push(queued);
+  expect(await request("visitor")).toEqual([first]);
+  queue.shift();
+  const [next] = await request("visitor");
+  expect(next).toEqual({ system, supplements: [expect.objectContaining({ id: "space-info",
+    text: expect.stringMatching(/乙组[\s\S]*按优先级[\s\S]*小王[\s\S]*测试/) })] });
+  queued.board.version++;
+  expect(await request("visitor")).toMatchObject([{ system, supplements: [
+    { id: "space-info" }, { id: "space-board", text: expect.stringContaining("没有有效") },
+  ] }]);
+  expect(await fixture()("visitor")).toEqual([]);
 });
 
 it("does not inject another Space's prompt or upgrade the visiting worker to coordinator", async () => {

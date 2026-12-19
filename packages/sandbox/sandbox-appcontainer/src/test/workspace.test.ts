@@ -76,6 +76,16 @@ it("discards cancelled commands, including scratch changes, and cleans up idempo
   expect(existsSync(view.root)).toBe(false);
 });
 
+it("maps a session-sized scratchDir without staging siblings", async () => {
+  const { session, scratchDir, source, policy, prepare } = await fixture();
+  await writeFile(join(scratchDir, "private"), "other-session");
+  const view = await prepare({ scratchDir: session, filesystem: { ...policy.filesystem, readWrite: [source, session] } });
+  expect(await readdir(view.scratch)).toEqual([".git", "script.ps1"]);
+  await writeFile(join(view.scratch, "result"), "saved");
+  await view.commit();
+  expect(await readFile(join(session, "result"), "utf8")).toBe("saved");
+});
+
 it("never snapshots TEMP or a root denied by the read policy", async () => {
   const { temp, policy, scratchDir, prepare } = await fixture();
   await expect(prepare({ filesystem: { ...policy.filesystem, readWrite: [temp, scratchDir] } })).rejects.toThrow(/workspace root/);

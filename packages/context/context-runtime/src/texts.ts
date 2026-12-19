@@ -2,7 +2,7 @@ import type { ContextTextGetter, ContextTextRegistration, ContextTextVariables }
 
 
 export const TEXTS = [
-  { id: "message/supplement/runtime-state", text: "Current runtime state: mode={{mode}}; date={{date}}; timezone={{timezone}}. A later runtime state supersedes this state.", variables: ["mode", "date", "timezone"], resident: false, owner: { kind: "builtin", pluginId: "actspace.context-runtime" } },
+  { id: "message/supplement/runtime-state", text: "Current runtime state: mode={{mode}}; date={{date}}; timezone={{timezone}}{{host}}. A later runtime state supersedes this state.", variables: ["mode", "date", "timezone", "host"], resident: false, owner: { kind: "builtin", pluginId: "actspace.context-runtime" } },
 ] as const satisfies readonly ContextTextRegistration[];
 
 /** Production uses the synchronous registry; defaults are only for standalone library callers. */

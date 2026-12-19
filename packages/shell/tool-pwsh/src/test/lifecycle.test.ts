@@ -164,7 +164,7 @@ describe("PowerShell admission", () => {
   });
 });
 
-async function setup(result?: SandboxResult) {
+async function setup(result?: SandboxResult, mode: "default" | "full-access" = "default") {
   const root = await temporary();
   // Ordinary synthetic file stands in for the selected executable. No OS command is launched.
   const path = join(root, "pwsh.exe");
@@ -178,7 +178,7 @@ async function setup(result?: SandboxResult) {
   const sandbox = { ...available, run };
   const background = { runningCount: vi.fn(() => 0) } as unknown as BackgroundTaskHost;
   const executor = createPowerShellExecutor({ shell: selected, dataRoot: root, grant: { workspaceRoot: root, tmpRoot: root }, sandbox, background });
-  const admittedResources = await permissionContract(selected, sandbox).extractResources(args, context(root));
+  const admittedResources = await permissionContract(selected, sandbox).extractResources(args, context(root, mode));
   const control = new AbortController();
   const invoke = (input: Args = args) => executor.execute(input, {
     sessionId: "s", callId: "c", workspaceRoot: root, signal: control.signal, admittedResources,
@@ -226,10 +226,22 @@ it("does not fall back when the sandbox rejects preparation", async () => {
     const request = run.mock.calls[0][0];
     expect(request).toMatchObject({ tool: "pwsh", isolation: "sandboxed" });
     const session = request.env.ACTSPACE_SCRATCH;
-    expect(session).toBeTruthy();
+    expect(session).toBe(join(request.cwd, "scripts", "s"));
+    expect(request.scratchDir).toBe(session);
     expect(request.env).toMatchObject({ TEMP: session, TMP: session, TMPDIR: session });
     expect(request.filesystem?.readWrite).toEqual([request.cwd, session]);
   } finally { await executor.dispose(); }
+});
+
+it("uses the same persistent session directory outside the sandbox", async () => {
+  const { invoke, run, executor } = await setup(undefined, "full-access");
+  try { await invoke(); } finally { await executor.dispose(); }
+  const request = run.mock.calls[0][0];
+  const session = join(request.cwd, "scripts", "s");
+  expect(request).toMatchObject({ isolation: "none", scratchDir: session,
+    env: { TEMP: session, TMP: session, TMPDIR: session, ACTSPACE_SCRATCH: session } });
+  expect(request.filesystem).toBeUndefined();
+  expect((await stat(session)).isDirectory()).toBe(true);
 });
 
 it("never starts a changed, replaced or cancelled command", async () => {

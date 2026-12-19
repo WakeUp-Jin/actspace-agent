@@ -43,8 +43,9 @@ async function startDefaultLoop() {
     observeChild: undefined as (() => Promise<void>) | undefined,
     holdRequest: false,
     // The first Run must activate even when these optional tools are hidden.
-    deepSearchAvailable: false,
-    documentAvailable: false,
+    deepSearchEnabled: false,
+    documentEnabled: false,
+    deepSeekConnected: false,
   };
   let requestEntered!: () => void;
   const entered = new Promise<void>(resolve => { requestEntered = resolve; });
@@ -63,12 +64,12 @@ async function startDefaultLoop() {
     "space.roster": { get: async () => null, ownerOf: () => undefined, list: async () => [], observe: () => () => {} }, "space.service": { sessionContext: () => undefined }, "space.board": {},
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
     "actspace.host.tools.deep-search": {
-      available: () => controls.deepSearchAvailable,
-      createPorts: () => createNodeDeepSearchPorts({ available: () => controls.deepSearchAvailable, apiKey: () => "fixture-ds", fetchImpl: deepSearchFetch }),
+      available: () => controls.deepSearchEnabled,
+      createPorts: () => createNodeDeepSearchPorts({ available: () => controls.deepSearchEnabled, apiKey: () => controls.deepSeekConnected ? "fixture-ds" : undefined, fetchImpl: deepSearchFetch }),
     },
     "actspace.host.tools.document": {
-      available: () => controls.documentAvailable,
-      createPorts: () => createNodeDocumentPorts({ available: () => controls.documentAvailable, apiKey: () => "fixture-ds", workspaceRoot: directory, fetchImpl: documentFetch }),
+      available: () => controls.documentEnabled,
+      createPorts: () => createNodeDocumentPorts({ available: () => controls.documentEnabled, apiKey: () => controls.deepSeekConnected ? "fixture-ds" : undefined, workspaceRoot: directory, fetchImpl: documentFetch }),
     },
     "session.runtime": sessions,
     "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions),
@@ -137,7 +138,8 @@ describe("default Harness", () => {
     // Keep a parent generation pinned while its child inherits the same generation.
     const parentLease = await harnesses.acquire("main");
     // Mode policy is assembled from the tool definitions the Harness registered (agent-forms-and-modes.md §5).
-    const definitions = parentLease.getService<import("@actspace/tool-runtime").ToolRuntime>("tools.runtime")!.registry.listDefinitions();
+    const registry = parentLease.getService<import("@actspace/tool-runtime").ToolRuntime>("tools.runtime")!.registry;
+    const definitions = registry.listDefinitions();
     const visible = (mode: import("@actspace/shared/runtime-v2").RuntimeAgentMode) => [...allowedAgentModeTools(mode, definitions)].sort();
     expect(visible("chat")).toEqual(["generate_image", "web"]);
     // The Space tools are registered with the base Harness; each model request drops them for a Session that is not in a Space (tool-space lifecycle test).
@@ -147,30 +149,42 @@ describe("default Harness", () => {
     expect(visible("agent")).toEqual(expect.arrayContaining(["edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"]));
     expect(visible("agent")).not.toContain("web");
     expect(visible("chat")).not.toContain("deep_search");
-    controls.deepSearchAvailable = true;
-    const withDeepSearch = (mode: import("@actspace/shared/runtime-v2").RuntimeAgentMode) => allowedAgentModeTools(mode, parentLease.getService<import("@actspace/tool-runtime").ToolRuntime>("tools.runtime")!.registry.listDefinitions());
-    expect(withDeepSearch("plan").has("deep_search")).toBe(true);
-    expect(withDeepSearch("agent").has("deep_search")).toBe(true);
-    expect([...withDeepSearch("chat")].sort()).toEqual(["deep_search", "generate_image", "web"]);
-    // The Host port's real implementation is what the Harness registered.
-    const deepSearchTool = parentLease.getService<import("@actspace/tool-runtime").ToolRuntime>("tools.runtime")!.registry.capture("deep_search");
-    const deepSearchResult = await deepSearchTool.executor.execute({ question: "fixture" }, { signal: new AbortController().signal, reportProgress: () => {} } as never);
-    expect(deepSearchResult).toMatchObject({ status: "completed", summary: "0 searches · 0 sources" });
-    expect(deepSearchFetch).toHaveBeenCalledTimes(1);
-    controls.deepSearchAvailable = false;
-    for (const mode of ["chat", "plan", "agent"] as const) expect(withDeepSearch(mode).has("deep_search")).toBe(false);
-    // read_document: hidden while unavailable (the first Run above started with it hidden), Plan and Agent only.
-    for (const mode of ["chat", "plan", "agent"] as const) expect(withDeepSearch(mode).has("read_document")).toBe(false);
-    controls.documentAvailable = true;
-    expect(withDeepSearch("plan").has("read_document")).toBe(true);
-    expect(withDeepSearch("agent").has("read_document")).toBe(true);
-    expect(withDeepSearch("chat").has("read_document")).toBe(false);
+    const toolsFor = (mode: import("@actspace/shared/runtime-v2").RuntimeAgentMode) => allowedAgentModeTools(mode, registry.listDefinitions());
+    controls.deepSearchEnabled = true;
+    expect([...toolsFor("chat")].sort()).toEqual(["deep_search", "generate_image", "web"]);
+    for (const mode of ["chat", "plan", "agent"] as const) {
+      expect(toolsFor(mode).has("deep_search")).toBe(true);
+      expect(toolsFor(mode).has("read_document")).toBe(false);
+    }
+    controls.documentEnabled = true;
+    for (const mode of ["chat", "plan", "agent"] as const) expect(toolsFor(mode).has("read_document")).toBe(mode !== "chat");
+    const enabledDefinitions = registry.listDefinitions();
     await writeFile(join(directory, "fixture.pdf"), "%PDF-1.7\nplaceholder\n");
-    const documentTool = parentLease.getService<import("@actspace/tool-runtime").ToolRuntime>("tools.runtime")!.registry.capture("read_document");
-    const documentResult = await documentTool.executor.execute({ path: "fixture.pdf" }, { sessionId: "conversation", workspaceRoot: directory, signal: new AbortController().signal, reportProgress: () => {} } as never);
-    expect(documentResult).toMatchObject({ status: "completed", summary: "fixture.pdf · 1 page" });
-    expect(documentFetch).toHaveBeenCalledTimes(1);
-    controls.documentAvailable = false;
+    const context = { sessionId: "conversation", workspaceRoot: directory, signal: new AbortController().signal, reportProgress: () => {} } as never;
+    const search = () => registry.capture("deep_search").executor.execute({ question: "fixture" }, context);
+    const document = () => registry.capture("read_document").executor.execute({ path: "fixture.pdf" }, context);
+    for (const connected of [true, false, true]) {
+      controls.deepSeekConnected = connected;
+      expect(registry.listDefinitions()).toEqual(enabledDefinitions);
+      if (connected) {
+        expect(await search()).toMatchObject({ status: "completed", summary: "0 searches · 0 sources" });
+        expect(await document()).toMatchObject({ status: "completed", summary: "fixture.pdf · 1 page" });
+      } else {
+        expect(await search()).toMatchObject({ failure: { code: "DEEP_SEARCH_UNAVAILABLE" } });
+        expect(await document()).toMatchObject({ failure: { code: "DOCUMENT_UNAVAILABLE" } });
+        expect(deepSearchFetch).toHaveBeenCalledTimes(1);
+        expect(documentFetch).toHaveBeenCalledTimes(1);
+      }
+    }
+    expect(deepSearchFetch).toHaveBeenCalledTimes(2);
+    expect(documentFetch).toHaveBeenCalledTimes(1); // Reconnected and served from the document cache.
+    controls.deepSearchEnabled = false;
+    for (const mode of ["chat", "plan", "agent"] as const) {
+      expect(toolsFor(mode).has("deep_search")).toBe(false);
+      expect(toolsFor(mode).has("read_document")).toBe(mode !== "chat");
+    }
+    controls.documentEnabled = false;
+    expect(registry.listDefinitions()).toEqual(definitions);
     const reviewer = parentLease.getService<import("@actspace/auto-review").AutoReviewer>("approval.auto-review");
     expect(reviewer).toBeDefined();
     const reviewRoute = parentLease.getService<import("@actspace/llm-service").LlmService>("llm.service")!.routes.register({ routeId: "auto-review", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async input => {

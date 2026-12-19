@@ -46,9 +46,7 @@ export function watchRoster(roster: Pick<RosterService, "list" | "observe">): Ro
  */
 export function createSpaceSource(
   service: ToolSpaceService,
-  spaces: Pick<SpaceService, "sessionContext"> & {
-    openServerMembers?(spaceId: string): ReadonlyArray<unknown>;
-  },
+  spaces: Pick<SpaceService, "sessionContext">,
   board: Pick<SpaceBoardService, "read" | "noticeDigest">,
   roster: Pick<RosterWatch, "version" | "agents">,
   getText?: ContextTextGetter,
@@ -69,10 +67,7 @@ export function createSpaceSource(
     get: async (context, write) => {
       const plan = service.planFor(context.request.sessionId),
         info = spaces.sessionContext(context.request.sessionId);
-      const spaceActive = info !== undefined && !info.archived;
-      const allowed = new Set(plan.tools.filter((name) => name === HISTORY_TOOL_NAME || spaceActive || plan.visitor));
-      // send_file 只给有开着的服务器成员的 Space 的协调 Agent。
-      if (info !== undefined && !spaces.openServerMembers?.(info.spaceId)?.length) allowed.delete("send_file");
+      const allowed = new Set(plan.tools);
       // Tool registry belongs to a Harness; filter per request so ordinary sessions receive zero Space tools.
       write({
         tools: context.content.tools

@@ -1,6 +1,7 @@
+import * as nodePath from "node:path";
 import { stricter } from "./model-selection.js";
 import { serviceKey } from "@actspace/cordis-adapter";
-import { BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { isLexicallyInside, BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { AUTO_REVIEW_SERVICE } from "@actspace/auto-review";
 import { reviewSessionAction } from "./review-session-action.js";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -163,12 +164,13 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   const isHostReadablePath = composeHostReadablePath(sessionDataRoot, hostReadableFiles);
   // The roster is a Host service every Harness shares; read it per check, after it started (it cannot inject `agent.runtime`, so it is not read at construction).
   const readableFor = composeSessionReadablePath(isHostReadablePath, id => sessions.getOpen(id), undefined, () => getService(ctx, FACTORY_ROSTER_SERVICE));
-  // Resolved per call: shell-tools registers its scratch directory after this plugin is applied, and the
-  // plugin manager registers an edit worktree for the Session that started the edit (its subagents included).
-  const writableFor = (session: import("@actspace/session-persistence").SessionHandle) => {
-    const lineage = session.header.lineage;
-    const owner = lineage?.origin === "delegation" ? lineage.parentSessionId : session.header.sessionId;
-    return (canonicalPath: string, access: "read" | "write" | "delete") => getService(ctx, HOST_WRITABLE_ROOTS_SERVICE)?.has(canonicalPath, access, owner) === true;
+  // Plugin edits keep their original delegation owner. Only forks share script directories.
+  const writableFor = (session: SessionHandle) => {
+    const { sessionId, lineage } = session.header;
+    const owner = lineage?.origin === "delegation" ? lineage.parentSessionId : sessionId;
+    return (canonicalPath: string, access: "read" | "write" | "delete") =>
+      getService(ctx, HOST_WRITABLE_ROOTS_SERVICE)?.has(canonicalPath, access, owner) === true ||
+      isSessionScriptPath(getService(ctx, PROCESS_HOST_PORT)?.scratch, sessionId, canonicalPath, access);
   };
   const limits = new WeakMap<SessionHandle, import("@actspace/shared/runtime-v2").PermissionMode>();
   const toolEnvironmentFor = (session: import("@actspace/session-persistence").SessionHandle) => {
@@ -510,6 +512,14 @@ function taskContent(content: import("@actspace/shared/runtime-v2").RuntimeJsonV
 const SESSION_GRANTS = Symbol.for("actspace.session-grants");
 function activeGrants(session: import("@actspace/session-persistence").SessionHandle) {
   return session.journal.project(SESSION_GRANTS, () => [], applySessionGrantEvent).flatMap(item => item.grant && item.revokedAt === null ? [item.grant] : []);
+}
+
+/** The file permission engine has already resolved the target or its nearest existing ancestor. */
+export function isSessionScriptPath(scratch: ProcessHostGrant["scratch"], sessionId: string, canonicalPath: string, access: "read" | "write" | "delete"): boolean {
+  if (!scratch || access === "delete" || !isLexicallyInside(nodePath, scratch.root, canonicalPath, { includeRoot: false })) return false;
+  try {
+    return isLexicallyInside(nodePath, scratch.directory(sessionId), canonicalPath, { includeRoot: true });
+  } catch { return false; }
 }
 
 /** Both command tools share the Host scratch directory and Python installation. */

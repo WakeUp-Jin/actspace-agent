@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | 1 | 深度搜索怎么接入 | 包装成独立工具 `deep_search`，工具内部单独向 DeepSeek 发一次请求 |
 | 2 | 文档解析怎么接入 | 独立工具 `read_document`，走 DeepSeek OCR 接口，不并进 `read_file` |
-| 3 | 开关关闭或没有 Key 时 | 工具不提供给模型；模型按官方 Skill 用本机 Python 提取。工具内部不做本机回退 |
+| 3 | 工具何时可见 | 由设置开关和模式决定。未连接 DeepSeek 时保留已开启的工具，调用返回错误，不在工具内部做本机回退 |
 | 4 | 运行时的工具行 | demo 方案 B：一行，行尾是当前动作 |
 | 5 | 完成后展开看到什么 | demo 方案 b：搜索词和引用来源 |
 | 6 | 回复里的出处 | 行内链接 |
@@ -98,44 +98,27 @@ OCR：
 
 ## 4. 两个工具与可用条件
 
-| 工具 | 出现的模式 | 可用条件 | 不可用时 |
+| 工具 | 允许的模式 | 对应设置（默认关闭） | 未连接时的调用错误 |
 | --- | --- | --- | --- |
-| `deep_search` | Chat、Plan、Agent | 「允许联网搜索」开 + 「使用 DeepSeek 深度搜索」开 + 有 DeepSeek Key | 不提供给模型；模型用 `web_search`、`web_fetch`（Chat 里是 `web`） |
-| `read_document` | Plan、Agent | 「文档解析」开 + 有 DeepSeek Key | 不提供给模型；模型按官方 Skill 用本机 Python 提取 |
-
-两个开关默认都是关。
-
-「有 DeepSeek Key」和现有的「使用 DeepSeek 抓取网页」是同一个判断：DeepSeek 默认连接和 DeepSeek 搜索通道共用的那一个 Key 存在。自定义连接里填的 DeepSeek Key 不算。
-
-两个工具互不依赖，可以单独实现、单独打开。
+| `deep_search` | Chat、Plan、Agent | 使用 DeepSeek 深度搜索 | `DEEP_SEARCH_UNAVAILABLE` |
+| `read_document` | Plan、Agent | 文档解析 | `DOCUMENT_UNAVAILABLE` |
 
 ## 5. 对模型可见的机制
 
-现有工具的约定是「始终注册，缺配置时调用返回明确错误」。这两个工具不这样做，理由：
+**工具清单只看对应设置开关和模式。** 两个开关独立，均属于[前缀规则](../上下文管理引擎设计/agent-context-engine.md#什么能进系统提示词和工具清单)中的「插件开关」。已注册的工具通过 `ToolExecutorRegistration.visible` 读取内存中的开关，模式由 `ToolDefinition.modes` 限定。列清单时不取 Key，不探测连接。
 
-- 模型看到工具就会去调。默认关闭的付费工具摆在列表里，每次调用都白白失败一轮。
-- `read_document` 只有从列表里消失，模型才会按提示词和 Skill 走本机 Python 那条路。
+| 变化 | 工具清单 | 调用 |
+| --- | --- | --- |
+| 开关打开且模式允许 | 列出对应工具 | 执行时检查连接 |
+| 未连接、断开或更换 Key | 名称、顺序、说明和参数结构保持不变 | 未连接时返回上表中的错误，说明「DeepSeek 未连接」，不发出请求 |
+| 重新连接 | 清单不变 | 下次调用使用当前连接 |
+| 关闭开关 | 新配置生效时移除对应工具 | 尚未执行的调用立即拒绝，不联网。已经执行的调用不打断 |
 
-做法（已实现）：工具始终注册，但登记时带一个同步的可见性判断（`packages/core/tool-runtime/src/registry.ts` 的 `ToolExecutorRegistration.visible`）。`ToolRegistry.listDefinitions()` 跳过判断为「不可见」的工具；判断本身抛错时按不可见处理。按名字取工具执行的路径（`capture()`）不受影响。
-
-主形态按已注册工具绑定 Scope，可见性在每次请求时重新判断。必需成员的工具暂时隐藏不影响注册完整性。用户另外通过 `tools.disabledTools` 禁用工具时，`capture()` 也会拒绝调用。
-
-由此得到的时序：
-
-| 情况 | 结果 |
-| --- | --- |
-| Run 开始时不可用 | 已注册的工具在打开开关或填好 Key 后从下一次模型请求起可见，不用重启 |
-| Run 开始时可用，中途关掉 | 下一次模型请求起，工具从列表里消失 |
-| 模型已经发出调用，执行前被关掉 | 不联网，返回「已关闭」的失败；模型可以改用别的工具 |
-| 调用已经在执行 | 不打断，跑完为止 |
-
-可见性判断在每次模型请求、每次工具调用的路径上都会执行，所以必须是 O(1)：只读内存里的开关值和 Key 是否存在，不做设置快照、哈希或 JSON 拷贝。
-
-开关切换会改变发给模型的工具列表，下一次请求的提示词缓存会失效一次。
+执行时仍须检查既有的联网权限和工具禁用策略。连接状态只影响调用结果，不能触发工具的注册、注销或前缀更新。
 
 ## 6. 插件、Host 端口与 Key
 
-两个工具各自是一个可选的 Harness 插件，照网页和图片工具的方式：工具定义、参数校验和注册在插件里，联网实现由 Host 端口构造（Key 在 Host）。插件包、清单登记和可选端口已实现（`packages/web/tool-deep-search/`、`packages/document/tool-document/`；登记在 `packages/core/runtime/src/plugin-catalog.ts`，可选端口在 `packages/core/runtime/src/harness/default-harness.ts` 的 `OPTIONAL_HOST_SHARED_SERVICES`）；Host 端口的实现还没有，所以现在三种 Host 都不提供端口，两个工具都不注册。
+两个工具分别由 `packages/web/tool-deep-search/` 和 `packages/document/tool-document/` 注册。Host 在 `packages/host/agent-host/src/node-ports/tool-host-services.ts` 提供设置和执行端口。
 
 | | 深度搜索 | 文档解析 |
 | --- | --- | --- |
@@ -148,10 +131,8 @@ OCR：
 | 需要的 Host 能力 | `network` | `network`、`filesystem.read` |
 
 - 两个插件都是「可选」的：Host 没有对应能力时跳过，不算启动失败。Host 没给端口时不注册工具，但仍然提供自己的服务并标明不可用，因为清单里声明的服务必须提供。
-- 插件会出现在「扩展 › 插件」的内置插件列表里，不能关闭。是否给模型用，由上面两个设置开关决定，不由插件开关决定。
-- Host 端口有两个成员：`createPorts()` 构造工具实现，每个 Harness 一次；`available()` 就是第 5 节的可见性判断。
-- **Key 每次调用时读取**，不在构造时固定。换 Key 或删 Key 不用重启；调用时读不到 Key，返回「不可用」的失败。Key 只在主进程里流动，不进入 Journal、工具结果和 renderer。
-- 桌面端从设置读开关和 Key：设置字段 `tools.deepseekDeepSearchEnabled`、`tools.deepseekDocumentEnabled`（默认 `false`）；`ModelRuntimeService.isDeepseekDeepSearchAvailable()`、`isDeepseekDocumentAvailable()` 只读 `SettingsStore` 内存里的开关、停用列表和 Key，不取设置快照（`apps/desktop/src/main/settings/store.ts`），`getDeepseekApiKey()` 每次调用时取 Key。CLI 和远程 Host 用环境变量：`ACTSPACE_DEEPSEEK_DEEP_SEARCH=1`、`ACTSPACE_DEEPSEEK_DOCUMENT=1`，各自和 `DEEPSEEK_API_KEY` 一起才生效，和现有的 `ACTSPACE_DEEPSEEK_SEARCH`、`ACTSPACE_DEEPSEEK_FETCH` 同一写法。CLI 的 mock 模式不提供这两个端口。
+- Host 端口的 `available()` 只反映 `tools.deepseekDeepSearchEnabled` 或 `tools.deepseekDocumentEnabled`。第 5 节的「插件开关」指前缀变化的分类，用户仍在各自的设置项控制工具。
+- `createPorts()` 每个 Harness 构造一次执行器。Host 每次调用才读取 DeepSeek 默认连接与搜索通道共用的 Key，自定义连接的 Key 不参与。Key 不进入 Journal、工具结果或 renderer。
 - Harness 在多个会话之间共享，所以端口里的状态（文档缓存）是跨会话的，见第 8.5 节。
 
 子智能体：`general` 预设按现有规则继承这两个工具，`explore` 预设没有。
@@ -255,11 +236,11 @@ Pages that could not be opened:
 
 用户中止时状态是 `aborted`，没有明细。超时和中止都不返回已经收到的部分结果。工具自己不重试。
 
-主 Agent 里，调用发出后工具被隐藏（第 5 节表格第三行），运行时在执行前就拒绝，失败码是 `TOOL_SCOPE_DENIED`，不是 `DEEP_SEARCH_UNAVAILABLE`。界面把这两个码显示成同一句话。`read_document` 同理。
+主 Agent 发出调用后若设置开关关闭，运行时在执行前拒绝并返回 `TOOL_SCOPE_DENIED`。单独断开连接不会隐藏工具，执行器按第 5 节返回 `DEEP_SEARCH_UNAVAILABLE` 或 `DOCUMENT_UNAVAILABLE`。
 
 ### 7.7 Chat 模式
 
-`deep_search` 的定义声明 Chat、Plan、Agent 三个模式，Chat 里和 `web`、`generate_image` 并列出现。不可用时不出现，Chat 仍然是原来两个工具。
+`deep_search` 的定义声明 Chat、Plan、Agent 三个模式，Chat 里和 `web`、`generate_image` 并列出现。关闭深度搜索时只保留原来的两个工具。断开连接不影响清单。
 
 最初确认的是「做成现有 `web` 工具的第三种动作，Chat 仍然恰好两个工具」；2026-11-15 审核改为独立工具。用户看到的效果相同（Chat 里能用深度搜索），差别在形式。理由：
 
@@ -429,7 +410,7 @@ Long pages were split; page numbers here are positions in this output, not the d
 
 ### 9.3 设置
 
-深度搜索的开关在 `apps/desktop/src/renderer/components/settings/SearchSettings.tsx`，字段 `tools.deepseekDeepSearchEnabled`，可用性由 `ModelRuntimeService.isDeepseekDeepSearchAvailable()` 读取。文档解析的开关在 `components/settings/sections/ToolsSection.tsx`，字段 `tools.deepseekDocumentEnabled`，可用性由 `isDeepseekDocumentAvailable()` 读取；两处判断「已连接 DeepSeek」共用 `components/settings/deepseek-key.ts` 的 `hasDeepseekKey`。
+深度搜索和文档解析分别使用 `tools.deepseekDeepSearchEnabled`、`tools.deepseekDocumentEnabled`。设置页显示的连接状态不参与模型工具清单的过滤。
 
 - 「搜索与网页读取」页，第一组，「允许联网搜索」下面一行是「使用 DeepSeek 深度搜索」。说明：有 Key 时「问题将发送至 DeepSeek · 搜索 ¥0.005 / 次，另计模型用量」，没有 Key 时「请先连接 DeepSeek」。没有 Key 或「允许联网搜索」关闭时置灰。
 - 「工具」页「多媒体」组的最后一行是「文档解析」。说明：有 Key 时「文档将发送至 DeepSeek · ¥0.0015 / 页」；没有 Key 时用警示写法「尚未连接 DeepSeek，文档由本机 Python 提取。」，开关不置灰。
@@ -476,7 +457,7 @@ Long pages were split; page numbers here are positions in this output, not the d
 | 把联网搜索声明进主模型的请求 | 实测和函数工具放在一起时模型不搜索；而且只有 DeepSeek 模型能用 |
 | `deep_search` 做成 `web` 的第三种动作 | 见第 7.7 节 |
 | 第一版不进 Chat | 和已确认的决策冲突 |
-| 工具始终出现在列表里，不可用时报错 | 见第 5 节 |
+| 关闭开关后仍列出工具 | 未启用的工具不应占用前缀。开关已打开但未连接时按第 5 节处理 |
 | 开关变化时动态注册、注销工具 | 模型已经发出调用后工具被注销，运行时会因找不到工具而让整个 Run 失败 |
 | 用「扩展 › 插件」的开关控制 | 要重启才生效，而且 Key 是否存在不能是插件开关 |
 | 用现有的「停用工具」列表控制 | 那个列表今天只影响搜索凭据，没有通用的按名隐藏 |
@@ -502,7 +483,7 @@ Long pages were split; page numbers here are positions in this output, not the d
 - 文档解析不可用时，拖进本机 Agent / Plan 的 PDF 模型读不到。这是现有行为。
 - 中止调用不会取消 DeepSeek 那边的识别，费用照常产生。
 - 新增两个 Host 端口会改变 Host 契约摘要：已保存的 Harness 选择需要重启一次，未改动过的内置组合自动升级。
-- 开关切换后，下一次请求的提示词缓存失效一次。
+- 开关变化允许更新前缀。单独断开或恢复 DeepSeek 连接时，工具清单的 digest 必须不变。
 
 ## 14. 现有代码落点
 
