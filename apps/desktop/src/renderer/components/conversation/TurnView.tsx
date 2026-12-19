@@ -220,7 +220,7 @@ export const TurnView = memo(function TurnView({
   return (
     <section
       className={MESSAGE_TURN_CLASS}
-      ref={turn.user ? (element) => setTurnElement(turn.id, element) : undefined}
+      ref={(element) => setTurnElement(turn.id, element)}
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
       data-conversation-turn-id={turn.user ? turn.id : undefined}
     >
