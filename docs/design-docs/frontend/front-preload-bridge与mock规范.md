@@ -132,11 +132,13 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 
 - **测的就是这条报错**：用 `vi.spyOn(console, "error").mockImplementation(() => {})` 接住，再用 `toHaveBeenCalledExactlyOnceWith(...)` 断言内容和次数，这样别的报错不会被一起吞掉。渲染时会抛错的用例另加 `window.addEventListener("error", (event) => event.preventDefault())`，用完移除；不加的话 jsdom 会把它当未捕获异常再打一遍。
 - **「not wrapped in act」**：有状态更新落在了 act 之外。mock bridge 的调用是异步的，挂载时读数据的组件要等 `render()` 返回之后才收到结果。按下表改用例，不要关掉 act 检查。
+- **用例结束时还在路上的更新也算**：用例跑完、界面卸载之前，`test/setup.ts` 先让出一千次微任务。由 Promise 串起来的更新（bridge 读取的结果、Radix 弹层算出的位置）这时落在还挂着的界面上，按「not wrapped in act」报出来。不先等的话，它们落在卸载之后，什么也不报；卸载的时机一变（升级 React、Radix、Vitest），这些用例就会成片翻红。只让出微任务，所以计时器、`requestAnimationFrame`、懒加载组件的结果不在这项检查里：等它们要等真实时间，等得到等不到随机器快慢变。
 
 | 情况 | 写法 |
 | --- | --- |
 | 渲染后直接断言的同步用例 | 用例改成 `async`，渲染后加 `await act(async () => {});`，等挂载时发出的读取回来 |
 | 用例结束时还有读取没回来 | 在末尾等它：`await act(async () => {});`，或用 `findBy*` 等到界面上的结果 |
+| 打开 Radix 弹层（浮层、菜单、右键菜单、提示）后直接断言或结束 | 打开后加 `await act(async () => {});`。弹层的位置是打开之后异步算出来的。聚焦一个带提示的按钮也会打开提示：`fireEvent.focus(…)` 之后同样加这一句，`act(() => element.focus())` 写成 `await act(async () => element.focus())` |
 | 直接调 `element.focus()` / `blur()`，或直接调会更新界面的函数、模块级 store | 包进 `act(() => …)`；函数是异步的写 `await act(() => …)` |
 | `act(() => …)` 里触发了一串异步更新，后面用 `vi.waitFor` 等 | 改成 `await act(async () => …)` 再直接断言。`vi.waitFor` 等待期间的更新照样报；RTL 的 `waitFor`、`findBy*` 和 user-event 等待期间不报 |
 | 测试 helper 里派发原生事件 | 用 `fireEvent(target, event)`，不用 `target.dispatchEvent(event)` |
