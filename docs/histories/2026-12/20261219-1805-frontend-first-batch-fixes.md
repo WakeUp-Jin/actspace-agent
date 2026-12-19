@@ -14,7 +14,7 @@
 
 ### 🛠 Changes Overview
 
-**Scope:** `apps/desktop`（渲染端、主进程、renderer 测试）、`packages/util/shared`、`scripts/check-frontend-theme-colors.mjs`、前端规范。六项各一个提交。
+**Scope:** `apps/desktop`（渲染端、主进程、renderer 测试）、`packages/util/shared`、`scripts/check-frontend-theme-colors.mjs`、前端规范。六项各一个提交；另有一个提交改了 `packages/core/runtime` 的一条测试用例，原因见「Design Intent」末尾。
 
 **Key Actions:**
 
@@ -44,6 +44,13 @@
 
 修 act 警告时顺带发现四处测试自己的问题，一并修了：`code-render-view` 的 `scrollTo` 桩在 React 提交阶段再进一层 act，把外层的队列清掉；`remote-session-prefs` 清理时，记录被还挂着的 hook 写了回去；`space-entry` 在 `afterEach` 里复位时，外壳发现「没有在看的 Space」又进了一次并重读；`space-engine-agent` 清空 store 时选择器还挂着。
 
+**CI 上 `@actspace/runtime` 的一条用例在这个分支每次都失败，改了用例**（2026-12-19 补）。`packages/core/runtime/src/test/shell-scratch.test.ts` 的「sweeps again while the Host is alive and stops on disposal」在这个分支的 CI 上跑了 4 次（本 PR 3 次，叠在上面的 PR 1 次），4 次都失败。
+
+- 用例本身有竞态：`createShellScratch` 启动时的那次清扫做真实读盘，用例随后删掉会话目录、把假计时器推进一小时。启动那次清扫如果还没结束，整点那次就被跳过；而启动那次看到的会话目录还在，于是脚本目录留了下来。
+- 同一天其他没有改这条用例的分支（含 main）在 CI 上跑了 14 次，这条失败 1 次。这一片测试（`packages/core/**`、`packages/context/**`、`apps/cli`、`apps/web`）里，本分支和 main 不同的输入只有构建出来的 `@actspace/shared`：根入口不再加载模型目录。所以是这次改动让它在 CI 上从偶尔失败变成每次失败。
+- 为什么会这样没有查清。本机单独跑这个文件、机器同时有别的负载时，两种根入口下它都会偶尔失败（各 20 次：现在的根入口失败 5 次，换回 main 的根入口失败 2 次），差别不足以说明原因。
+- 改法和 [#172](https://github.com/WakeUp-Jin/actspace-agent/pull/172) 里对同一处的修改逐字相同：反复推进一小时，直到一次在删除之后开始的清扫跑完。两个 PR 谁先合并都不冲突。
+
 ### 验证
 
 - **体积**：改前、这两步之后、全部做完之后各跑一次 `pnpm build`，数字见上表。入口里的 highlight.js 模块从 82 个降到 49 个，只剩 11.12.0。用 41 种语言的 54 段样例比过 lowlight 在两份 core 下的输出，完全一致。
@@ -52,6 +59,7 @@
 - **错误边界**：`error-boundary.test.tsx` 11 条。四个变异各自被用例抓住：去掉「出错的那一次更新不算」的判断、不响应 `resetKey`、流式期间也按正文重试、Markdown 不包边界。另做了一份只用于验证的构建，在四处各加一个按开关抛错的钩子（不改仓库文件）：Chrome 里四处兜底 × 浅 / 深 × 1440 / 480 宽共 16 组截图；Electron 里整窗兜底出现，点「重新加载」后恢复，右侧面板的一个标签抛错时输入框照常可用。
 - **守卫**：守卫自己 9 条用例；去掉 setup 里的接线、让卸载排到检查之后、不清上一个用例的记录、不换掉遗留的 spy、不再打印，五个变异各自被抓住。带守卫的全量 renderer 测试跑了 5 轮，常规 2 轮、两轮并发 2 轮、`--maxWorkers=2` 1 轮，都是全部通过、日志里没有 act 警告。
 - **工程检查**：`pnpm lint`、`pnpm typecheck`、`pnpm build`、`npm run ci`、`pnpm test:scripts`，desktop、shared、web 三个包的测试，以及 `check:frontend-tokens`、`check:frontend-theme`、`check:desktop-build-graph`、`check:docs` 通过。官网的测试和构建也跑过，新的发布记录出现在构建出的更新页里。
+- **`shell-scratch` 用例**：本机同时开 6 个空转进程抢 CPU、单独跑这个文件，改前 16 次失败 6 次，改后 36 次全部通过。再按 CI「包测试 (1/2)」的命令、每轮先清掉 Vitest 的结果缓存跑整片：改前有效的两轮一轮失败在这一条、一轮通过，改后两轮都通过（`@actspace/runtime` 65 个文件、353 条）。
 
 ### Unverified & Leftovers（未验证与遗留）
 
@@ -59,7 +67,8 @@
   - macOS、Windows 上的启动和原生控件；系统真的切成深色时的启动。只在 Linux 的 Xvfb 下验过。
   - macOS 上「界面出错了」那一页顶部的窗口拖动区。
   - Web / PWA 只跑了构建和单测，没有在浏览器里点过。
-  - 其余各包的测试没有在本机跑，交给 CI。
+  - 「包测试」第 2 片（`packages/` 下除 core、context 以外的包）没有在本机跑，交给 CI。
+  - `shell-scratch` 那条用例在这个分支的 CI 上为什么每次都失败，没有查清，见上。改后的用例在 CI 上的结果要看这次推送之后的运行。
 - **遗留**（都登记在 `docs/exec-plans/tech-debt-tracker.md`）：
   - 升级后第一次启动，应用主题和系统不一样时还会闪一次；Linux 下窗口刚出现时的 2–4 帧浅灰。
   - 错误边界只包了四处，主对话区的其他部分、侧栏、Space 右栏、`apps/web` 没有；懒加载分块加载失败时局部「重试」没有用。
@@ -82,5 +91,6 @@
 - `apps/desktop/src/renderer/components/ui/ErrorBoundary.tsx`、`AppCrashScreen.tsx`、`main.tsx`、`RightPanel.tsx`、`settings/SettingsPage.tsx`、`messages/MarkdownProse.tsx`
 - `apps/desktop/src/renderer/test/setup.ts`、`helpers/console-error-guard.ts`、`console-error-guard.test.tsx`、`error-boundary.test.tsx`，以及 44 个改了写法的测试文件和 fixture
 - `scripts/check-frontend-theme-colors.mjs`、`scripts/test/frontend-design-tokens.test.mjs`
+- `packages/core/runtime/src/test/shell-scratch.test.ts`
 - `docs/design-docs/frontend/` 下的 token、组件、右侧面板、设置页、Markdown、bridge 与 mock 规范和新功能清单；`docs/design-docs/core-directory-layout.md`；`docs/design-docs/model-context/agent-model-catalog-and-usage-cost.md`
 - `docs/releases/feature-release-notes.md`、`docs/exec-plans/tech-debt-tracker.md`
