@@ -56,6 +56,16 @@ describe("AgentLoop tool live events", () => {
     expect(probe.seen.every((entry) => entry.mode === "agent")).toBe(true);
   });
 
+  it("never dispatches a tool returned despite the final step restriction", async () => {
+    const choices: unknown[] = [];
+    const { result, events, journal } = await runToolStreamFixture({ maxSteps: 1, onRequest: options => choices.push(options.toolChoice) });
+    expect(result.reason).toBe("step-limit");
+    expect(events.some(event => event.kind === "tool-started")).toBe(false);
+    expect(journal.some(event => event.type === "tool-workflow/run-start")).toBe(false);
+    expect(journal.filter(event => event.type === "tool/result").map(event => event.data)).toMatchObject([{ callId: "read-1", status: "denied" }]);
+    expect(choices).toEqual(["none"]);
+  });
+
   it("reserves the last subagent step for a tool-free summary and preserves lineage", async () => {
     const tools: string[][] = [];
     const messages: string[] = [];
@@ -63,7 +73,8 @@ describe("AgentLoop tool live events", () => {
       onTools: (definitions) => tools.push(definitions.map((tool) => tool.name)),
       onMessages: (values) => messages.push(JSON.stringify(values)),
     });
-    expect(tools).toEqual([["read_file"], []]);
+    expect(tools).toEqual([["read_file"], ["read_file"]]);
+    expect(journal.filter(event => event.type === "request/tools")).toHaveLength(1);
     expect(messages.at(-1)).toContain("Execution budget reached");
     expect(result).toMatchObject({ reason: "step-limit", steps: 2, finalText: expect.stringContaining("Done.") });
     expect(events.every((event) => event.parentSessionId === "parent" && event.parentCallId === "delegate")).toBe(true);
@@ -76,7 +87,8 @@ describe("AgentLoop tool live events", () => {
       onTools: (definitions) => tools.push(definitions.map((tool) => tool.name)),
       onMessages: (values) => messages.push(JSON.stringify(values)),
     });
-    expect(tools).toEqual([["read_file"], []]);
+    expect(tools).toEqual([["read_file"], ["read_file"]]);
+    expect(journal.filter(event => event.type === "request/tools")).toHaveLength(1);
     expect(messages.at(-1)).toContain("for the user now");
     expect(messages.at(-1)).not.toContain("for the parent");
     expect(result).toMatchObject({ reason: "step-limit", steps: 2, finalText: expect.stringContaining("Done.") });

@@ -4,7 +4,7 @@ import { profileService } from "./profile-service";
 import type { HostConfig } from "@actspace/agent-host";
 import { CLI_VERSION } from "../version";
 import { recoveryCatalog } from "./recovery-catalog";
-import { DEFAULT_SPEECH_SETTINGS, DEFAULT_AGENT_ID, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID, EVALUATION_CREDENTIALS_HOST_PORT_ID } from "@actspace/shared";
+import { DEFAULT_SPEECH_SETTINGS, sessionAgentOwner, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID, EVALUATION_CREDENTIALS_HOST_PORT_ID } from "@actspace/shared";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 
 export async function startRemoteHost(config: HostConfig, options: import("@actspace/agent-host").LaunchOptions & { mock?: boolean } = {}) {
@@ -148,7 +148,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
                 if (error?.code === "ENOENT") throw new hostModule.HostError("NOT_FOUND", "Session not found");
                 throw error;
               })).ownerAgentId;
-              return agentRuntime.harnesses.acquire(!owner || owner === DEFAULT_AGENT_ID ? "main" : owner);
+              return agentRuntime.harnesses.acquire(sessionAgentOwner(owner) ?? "main");
             },
           },
           ...(hand ? { hand } : {}),

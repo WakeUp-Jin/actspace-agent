@@ -316,8 +316,10 @@ describe("Tool Runtime execution contract", () => {
     };
     await ask(() => "agt_worker");
     await ask(() => undefined);
+    await ask(() => "agt_main");
+    await ask(() => "");
     await ask();
-    expect(asked).toHaveLength(3);
+    expect(asked).toHaveLength(5);
     expect(asked[0]).toMatchObject({ ownerAgentId: "agt_worker" });
     for (const request of asked.slice(1)) expect(request).not.toHaveProperty("ownerAgentId");
   });

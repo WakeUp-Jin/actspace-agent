@@ -6,7 +6,7 @@ import { CONTEXT_TEXTS_HOST_PORT } from "@actspace/context-texts";
 import { clearRestartNotices, finishPendingEdit, refreshSelection, registerPluginEditNoticeTexts, restartNoticeText, type PluginEditsAgents } from "@actspace/plugin-manager";
 import { listAgentStateIds, markSucceeded, markTrying, prepareLaunch, readApprovedState, recordFallback, type LaunchChoice, type RestartNotice } from "@actspace/boot";
 import { coreEvent } from "@actspace/shared/runtime-v2";
-import { DEFAULT_AGENT_ID, parseEngineerRunId, ROSTER_SERVICE_ID, type RosterService } from "@actspace/shared";
+import { sessionAgentOwner, parseEngineerRunId, ROSTER_SERVICE_ID, type RosterService } from "@actspace/shared";
 import { lowerChoice } from "./launch-choice.js";
 import { actspaceDocsRoot } from "@actspace/official-skills";
 import { EvolutionApproval } from "./evolution-approval.js";
@@ -307,7 +307,7 @@ export class AgentRuntimeService {
             continue;
           }
           const owner = target.sessions.snapshot(session).ownerAgentId;
-          const harnessId = !owner || owner === DEFAULT_AGENT_ID ? "main" : owner;
+          const harnessId = sessionAgentOwner(owner) ?? "main";
           // Applying an edit delivers notices inside the Control idle gate. Snapshot the loaded recipient
           // synchronously: acquiring another lease here would wait for the gate that is waiting for us.
           const view = this.harnesses.running(harnessId) === undefined ? undefined : this.#contextTextsView(harnessId);
@@ -469,7 +469,8 @@ export function agentsPort(ctx: CordisContext, sessions: import("../session/sess
     targetOf: async sessionId => {
       const snapshot = sessions.snapshot(await open(sessionId));
       if (snapshot.space?.role === "coordinator") return { kind: "coordinator" };
-      return snapshot.ownerAgentId && snapshot.ownerAgentId !== DEFAULT_AGENT_ID ? { kind: "agent", agentId: snapshot.ownerAgentId } : { kind: "base" };
+      const agentId = sessionAgentOwner(snapshot.ownerAgentId);
+      return agentId ? { kind: "agent", agentId } : { kind: "base" };
     },
     exists: async agentId => { const service = roster(); return service !== undefined && (await service.get(agentId)) !== null; },
     nameOf: async agentId => (await roster()?.get(agentId))?.name,

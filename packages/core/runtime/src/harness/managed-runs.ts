@@ -102,7 +102,7 @@ export class ManagedRuns {
     const snapshot = this.sessions.snapshot(session);
     const owner = activeHarnessId === BASE_HARNESS_ID ? DEFAULT_AGENT_ID : activeHarnessId ?? snapshot.ownerAgentId ?? DEFAULT_AGENT_ID;
     const agent = await this.policy?.owner(owner);
-    if (owner !== DEFAULT_AGENT_ID && agent === null) throw new Error("会话所属的 Agent 已删除。");
+    if (sessionAgentOwner(owner) && agent === null) throw new Error("会话所属的 Agent 已删除。");
     let current = this.policy?.limit?.(snapshot.permissionMode) ?? snapshot.permissionMode;
     const binding = session.header.space?.binding;
     if (binding) {

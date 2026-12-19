@@ -125,9 +125,9 @@ describe("English learning lifecycle and scoped prompt", () => {
     const a = new AgentScope("main:a"); const b = new AgentScope("main:b"); const child = a.child("child");
     const handle = (scope: AgentScope, id: string) => ({ agentId: scope.agentId, descriptor: MAIN_AGENT_DESCRIPTOR, scope, session: { header: { sessionId: id, lineage: null }, journal: { lastSeq: -1, events: [] } }, dispose: () => scope.dispose() }) as unknown as AgentHandle;
     const assembler = new RequestAssembler({ prepare: () => { throw new Error("not used"); } });
-    const assemble = async (scope: AgentScope, id: string) => {
+    const assemble = async (scope: AgentScope, id: string, sources = extensions.list(id, scope.identity.scopeId, "main")) => {
       const candidate = await assembler.assembleCandidate({ scope, sessionId: id, turnId: "turn", stepId: "step", surface: [], hostFacts: {}, selectedSkillIds: [] }, [], {});
-      const engine = new ContextEngine({ resolve: request => contextFromCandidate(request, candidate, { entries: [], replaceGeneration: 0 }, -1), sources: new ContextSourceRegistry(), extensions: () => extensions.list(id, scope.identity.scopeId, "main") });
+      const engine = new ContextEngine({ resolve: request => contextFromCandidate(request, candidate, { entries: [], replaceGeneration: 0 }, -1), sources: new ContextSourceRegistry(), extensions: () => sources });
       const context = await engine.getContext({ sessionId: id, turnId: "turn", stepId: "step", requestId: "r", routeId: "r", model: "m", options: {} });
       const input = await engine.toLlmInput(context);
       return { renderedSystemPrompt: input.messages.filter(value => value.role === "system").map(value => value.content).join(""), contributorProvenance: context.status.plugins["actspace.context.sources"], systemSections: context.content.system.sections };
@@ -140,7 +140,11 @@ describe("English learning lifecycle and scoped prompt", () => {
       expect(first.systemSections.filter(section => section.id === PROMPT_ID)).toHaveLength(1);
       expect((await assemble(b, "b")).renderedSystemPrompt).not.toContain(PROMPT_ID);
       expect((await assemble(child, "child-session")).renderedSystemPrompt).not.toContain(PROMPT_ID);
+      const currentA = extensions.list("a", a.identity.scopeId, "main");
+      const currentB = extensions.list("b", b.identity.scopeId, "main");
       await service.enable(handle(b, "b"));
+      expect((await assemble(a, "a", currentA)).renderedSystemPrompt).toContain(PROMPT_ID);
+      expect((await assemble(b, "b", currentB)).renderedSystemPrompt).not.toContain(PROMPT_ID);
       expect((await assemble(a, "a")).renderedSystemPrompt).not.toContain(PROMPT_ID);
       expect((await assemble(b, "b")).renderedSystemPrompt).toContain(PROMPT_ID);
       await service.stop();

@@ -38,7 +38,7 @@ it("picks up the first search source, rotation and removal without remounting", 
   const web = await setup();
   await web.start();
   await web.key("deepseek", "fixture-first");
-  expect(web.names()).not.toContain("web_search");
+  expect(web.names()).toContain("web_search");
   await web.update({ searchProviders: { deepseek: { enabled: true } } });
   expect(web.names()).toContain("web_search");
   expect(await web.invoke("web_search", { query: "test" })).toMatchObject({ status: "completed" });
@@ -47,7 +47,8 @@ it("picks up the first search source, rotation and removal without remounting", 
   expect(web.request.mock.calls.map(([, init]) => new Headers(init.headers).get("authorization")))
     .toEqual(["Bearer fixture-first", "Bearer fixture-second"]);
   await web.key("deepseek");
-  expect(web.names()).not.toContain("web_search");
+  expect(await web.invoke("web_search", { query: "test" })).toMatchObject({ status: "failed", failure: { code: "WEB_SEARCH_NOT_CONFIGURED" } });
+  expect(web.names()).toContain("web_search");
   expect(await web.invoke("web", { action: "search", query: "test" })).toMatchObject({ status: "failed" });
   expect(web.request).toHaveBeenCalledTimes(2);
 });
@@ -76,7 +77,7 @@ it("turning off search stops Chat and deep search, but keeps separately enabled 
 it.each(["deepseek", "zhipu", "tavily", "tinyfish", "exa"])("honors the %s search switch independently", async provider => {
   const web = await setup();
   await web.key(provider, "fixture");
-  if (provider === "deepseek") await web.update({ searchProviders: { deepseek: { enabled: true } } });
+  await web.update({ searchProviders: Object.fromEntries(["deepseek", "zhipu", "tavily", "tinyfish", "exa"].map(id => [id, { enabled: id === provider }])) });
   await web.start();
   expect(web.names()).toContain("web_search");
   await web.update({ searchProviders: { [provider]: { enabled: false } } });

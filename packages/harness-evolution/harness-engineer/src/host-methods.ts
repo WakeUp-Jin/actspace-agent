@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_ID, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem } from "@actspace/shared";
+import { sessionAgentOwner, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem } from "@actspace/shared";
 import { choice, install, type Registry } from "@actspace/host-methods";
 import type { HarnessEvolution } from "./service.js";
 import { HostError, HostRequestError } from "@actspace/shared/host-protocol";
@@ -8,10 +8,10 @@ export function registerEvolutionMethods(registry: Registry, service: HarnessEvo
   const filter = { "agentId?": "s" } as const;
   const remove = install(registry, (on) => {
     on("harnessEvolution.overview", filter, (p) =>
-      service.overview(p.agentId && p.agentId !== DEFAULT_AGENT_ID ? p : undefined),
+      service.overview(sessionAgentOwner(p.agentId) ? p : undefined),
     );
     on("harnessEvolution.listEdits", filter, async (p) => [
-      ...(await service.listEdits(p.agentId && p.agentId !== DEFAULT_AGENT_ID ? p : undefined)),
+      ...(await service.listEdits(sessionAgentOwner(p.agentId) ? p : undefined)),
     ]);
     on("harnessEvolution.getEdit", { editId: "s" }, async (p) => (await service.getEdit(p.editId)) ?? null);
     on(
@@ -21,7 +21,7 @@ export function registerEvolutionMethods(registry: Registry, service: HarnessEvo
     );
     on("harnessEvolution.retry", { editId: "s" }, (p) => service.retry(p.editId));
     on("harnessEvolution.history", filter, async (p) => [
-      ...(await service.history(p.agentId && p.agentId !== DEFAULT_AGENT_ID ? p : undefined)),
+      ...(await service.history(sessionAgentOwner(p.agentId) ? p : undefined)),
     ]);
     on("harnessEvolution.runNow", {}, () => service.runNow());
     on("harnessEvolution.stop", {}, async () => {

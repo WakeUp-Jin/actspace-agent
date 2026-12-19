@@ -68,9 +68,13 @@ export class ContextEngine {
     const extensions = this.options.sources ? this.options.extensions?.() : undefined;
     const owners = new Set([...(this.options.sources?.owners() ?? []), ...(extensions ?? []).map(source => source.owner)]);
     const loop = base.status.plugins["actspace.loop"] as { mode?: string; selectedSkillIds?: string[] } | undefined;
+    const selections = loop && loop.mode !== "chat" ? supplements?.pendingUserMessages().flatMap(input => {
+      const ids = input.selectedSkillIds ?? loop.selectedSkillIds;
+      return ids?.length ? [{ seq: input.seq, ids }] : [];
+    }) : undefined;
     if (this.options.sources) base = { ...base, status: { ...base.status, plugins: {
       ...base.status.plugins, "actspace.context.owners": [...owners],
-      ...(supplements && loop?.selectedSkillIds?.length ? { "actspace.context.userMessageSeq": supplements.pendingUserMessage(request.turnId) } : {}),
+      ...(selections ? { "actspace.context.userMessageSeq": selections.at(-1)?.seq ?? null, "actspace.context.skillSelections": selections } : {}),
     } } };
     if (this.options.disclosure && this.options.session) base = await this.options.disclosure.hydrate(base, this.options.session as CompactionSession);
     let context = this.options.sources ? await this.options.sources.apply(base, extensions) : base;

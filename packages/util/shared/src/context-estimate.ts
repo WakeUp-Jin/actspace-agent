@@ -17,6 +17,10 @@ import { surfaceNode, type SurfaceNodeSource } from "./runtime-v2/session-events
 
 export const CONTEXT_SUPPLEMENT_EVENT = "plugin/actspace.context/supplement";
 
+export function isSelectedSkillSupplement(value: { owner: string; id: string }): boolean {
+  return value.owner === "actspace.context-skills" && value.id.startsWith("core/selected-skills:");
+}
+
 /** 折叠需要的事件字段（日志信封的子集）。 */
 export type ContextEstimateEvent = {
   readonly seq: number;
@@ -34,6 +38,8 @@ export type ContextEstimateSupplement = {
   readonly afterEventSeq: number;
   /** 只有 request 生命周期、已绑定到某个 step 时才有。 */
   readonly stepId?: string;
+  /** Only held while the attaching Turn is open. A turn-lifetime attachment replays this input. */
+  readonly userTokens?: number;
   readonly entry: ContextPanelEntry;
 };
 
@@ -49,6 +55,8 @@ export type ContextEstimateState = {
   readonly tools: readonly ContextPanelEntry[];
   readonly supplements: readonly ContextEstimateSupplement[];
   readonly summaries: readonly ContextEstimateSummary[];
+  /** Token counts only, for the current batch awaiting Skill resolution. */
+  readonly pendingInputs?: readonly { readonly seq: number; readonly tokens: number }[];
   readonly conversation: number;
   readonly summarizedConversation: number;
   readonly contextWindow: number | null;
@@ -154,8 +162,16 @@ export function applyContextEstimate(state: ContextEstimateState, event: Context
       return supplements.length === state.supplements.length ? state : changed({ supplements });
     }
     case "turn/end": {
-      const supplements = state.supplements.filter(value => value.lifetime === "persistent");
-      return supplements.length === state.supplements.length ? state : changed({ supplements });
+      // The synthetic fork closure hands compacted pairs to the child's first Turn.
+      let updated = false;
+      const supplements = state.supplements.flatMap(value => {
+        if (value.lifetime === "persistent" && value.userTokens === undefined) return [value];
+        if (value.userTokens !== undefined && value.lifetime === "turn" && data.reason === "forked") return [value];
+        updated = true;
+        const { userTokens: _tokens, ...rest } = value;
+        return value.lifetime === "persistent" ? [rest] : [];
+      });
+      return !updated && !state.pendingInputs?.length ? state : changed({ supplements, pendingInputs: [] });
     }
   }
   const surface = surfaceOf(event);
@@ -163,7 +179,15 @@ export function applyContextEstimate(state: ContextEstimateState, event: Context
   if (surface.kind === "append") {
     // 锚在空对话（-1）上的补充，一旦有了消息就不再可见（supplements.ts `retained`）。
     const supplements = state.supplements.some(value => value.afterEventSeq === -1) ? state.supplements.filter(value => value.afterEventSeq !== -1) : state.supplements;
-    return changed({ conversation: state.conversation + estimateConversationNode(surface.node), supplements });
+    const tokens = estimateConversationNode(surface.node);
+    // A claim batch can be followed by inbox notifications before the first request.
+    // Keep only the batch's token counts. Legacy single inputs replace the previous candidate.
+    let pendingInputs = state.pendingInputs ?? [];
+    if (event.type === "user/message") {
+      if (!Array.isArray(data.selectedSkillIds)) pendingInputs = [{ seq: event.seq, tokens }];
+      else if (data.selectedSkillIds.length) pendingInputs = [...pendingInputs, { seq: event.seq, tokens }];
+    } else if (event.type !== "agent/inbox/spliced") pendingInputs = [];
+    return changed({ conversation: state.conversation + tokens, supplements, pendingInputs });
   }
   // 压缩替换：减去事件里记的被替换估算（§6.3.1），加上摘要节点。旧事件没有这两个数时按 0。
   const replaced = record(data.replacedTokens);
@@ -173,7 +197,12 @@ export function applyContextEstimate(state: ContextEstimateState, event: Context
     conversation: Math.max(0, state.conversation - count(replaced.conversation)),
     summarizedConversation: Math.max(0, state.summarizedConversation - count(replaced.summarizedConversation)) + estimateConversationNode(surface.node, compactionId),
     summaries: [...state.summaries.filter(summary => !shadowed.has(summary.seq)), { seq: event.seq, messageId: surface.node.messageId, compactionId }],
-    supplements: state.supplements.filter(value => !shadowed.has(value.afterEventSeq)),
+    pendingInputs: [],
+    supplements: state.supplements.flatMap(value => {
+      if (!shadowed.has(value.afterEventSeq)) return [value];
+      if (value.userTokens === undefined) return [];
+      return [{ ...value, lifetime: "turn" as const, afterEventSeq: event.seq }];
+    }),
   });
 }
 
@@ -192,7 +221,8 @@ function applySupplement(state: ContextEstimateState, data: Record<string, unkno
   const described = describeSupplementEntry({ owner, id, text: data.text });
   if (!described) return others.length === state.supplements.length ? state : changed({ supplements: others });
   const afterEventSeq = typeof data.afterEventSeq === "number" ? data.afterEventSeq : -1;
-  return changed({ supplements: [...others, { owner, id, lifetime, afterEventSeq, entry: entryOf(described.entry) }] });
+  const userTokens = isSelectedSkillSupplement({ owner, id }) ? state.pendingInputs?.find(input => input.seq === afterEventSeq)?.tokens : undefined;
+  return changed({ supplements: [...others, { owner, id, lifetime, afterEventSeq, ...(userTokens === undefined ? {} : { userTokens }), entry: entryOf(described.entry) }] });
 }
 
 /** 依次折叠一段事件。 */
@@ -210,6 +240,7 @@ export function contextEstimateBuckets(state: ContextEstimateState): ContextEsti
   const buckets = Object.fromEntries(CONTEXT_BUCKET_REGISTRY.map(bucket => [bucket.key, 0])) as Record<ContextPanelBucketKey, number>;
   for (const entry of contextEstimateEntries(state)) buckets[entry.bucket] += entry.estimatedTokens;
   buckets.conversation += state.conversation;
+  for (const value of state.supplements) if (value.lifetime === "turn") buckets.conversation += value.userTokens ?? 0;
   buckets.summarizedConversation += state.summarizedConversation;
   return buckets;
 }

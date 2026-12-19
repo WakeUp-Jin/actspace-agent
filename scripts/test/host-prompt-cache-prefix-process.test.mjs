@@ -30,9 +30,10 @@ function compare(actual, expected, changed, label) {
 
 // Each Session keeps its own baseline across Host restarts. The first context of a new Turn
 // can inherit either record from any previous Turn, independently of the other record.
-function track(fixture, provider, sessionId, role) {
-  let index = 0, through = -1, previous;
-  return async (host, client, label, changes = [], steps = [probe(), probe()]) => {
+function track(fixture, provider, sessionId, role, inherited = {}) {
+  let index = inherited.runs ?? 0, through = inherited.through ?? -1, previous;
+  const firstIndex = index;
+  return async (host, client, label, changes = [], steps = [probe(), probe()], changeAt = 0) => {
     const id = provider.turn(steps);
     const run = await runTurn(client, sessionId, index++, label, host);
     assert.deepEqual(provider.errors, []);
@@ -67,7 +68,7 @@ function track(fixture, provider, sessionId, role) {
         assert.ok(current[digest], where);
         assert.equal(current[digest], data.snapshot[key === 'system' ? 'systemPromptDigest' : digest], where);
         if (previous) {
-          const changed = i === 0 && changes.includes(key);
+          const changed = i === changeAt && changes.includes(key);
           compare(current[key], previous[key], changed, where + ' ' + key);
           compare(current[digest], previous[digest], changed, where + ' ' + digest);
         }
@@ -76,8 +77,10 @@ function track(fixture, provider, sessionId, role) {
     }
     for (const [key, type] of [['system', 'request/system-prompt'], ['tools', 'request/tools']]) {
       const writes = fresh.filter(e => e.type === type);
-      assert.equal(writes.length, index === 1 || changes.includes(key) ? 1 : 0, tag + ' ' + type);
-      if (writes.length) assert.equal(writes[0].data.requestId, contexts[0].data.requestId, tag);
+      const expected = new Set();
+      if (index === firstIndex + 1) expected.add(contexts[0].data.requestId);
+      if (changes.includes(key)) expected.add(contexts[changeAt].data.requestId);
+      assert.deepEqual(writes.map(e => e.data.requestId), [...expected], tag + ' ' + type);
     }
     return { requests, results: resultsOf(provider, id), events: fresh, harnessId: run.harness.harnessId };
   };
@@ -281,6 +284,7 @@ test('Host freezes ordinary ownership through Agent growth and retry, then switc
     },
   ]);
   await approver.stop();
+  assert.ok(!Object.hasOwn(approver.seen[0], 'ownerAgentId'), 'base approval omits ownerAgentId');
   const agent = approver.seen[0].review.agent;
   assert.equal(agent.isNew, true);
   assert.equal(growth.harnessId, 'main');
@@ -295,5 +299,122 @@ test('Host freezes ordinary ownership through Agent growth and retry, then switc
   assert.ok(next.requests[0].tools.includes('session_history'));
   assert.match(next.requests[0].system, /session_history/);
   await turn(host, client, 'still grown');
+  await host.stop();
+});
+
+test('An ordinary side chat keeps its boundary prompt across Host restart', { timeout: 120_000 }, async t => {
+  const { fixture, provider } = await prepare(t);
+  let [host, client] = await connect(fixture, provider);
+  const parentSessionId = await createSession(client, 'agent', 'agt_main');
+  await track(fixture, provider, parentSessionId, 'parent')(host, client, 'COLD_TRANSCRIPT_PROBE', [], []);
+  const { session } = await client.call('sessions.openSideChat', { parentSessionId });
+  const { sessionId, throughJournalSeq } = session.snapshot;
+  const { snapshot } = await client.call('tasks.command', { sessionId, op: 'snapshot' });
+  const turn = track(fixture, provider, sessionId, 'ordinary side chat', { runs: snapshot.runs.length, through: throughJournalSeq });
+  const { requests: [first] } = await turn(host, client, 'opened', [], []);
+  assert.match(first.system, /This conversation is a side chat/);
+  await host.stop();
+  [host, client] = await connect(fixture, provider);
+  const approver = startApprover(fixture, client, sessionId, () => 'deny');
+  const path = join(fixture.dataRoot, 'sessions', parentSessionId, 'transcript.md');
+  const { results } = await turn(host, client, 'reopened', [], [call('read_file', { path })]);
+  await approver.stop();
+  assert.deepEqual(approver.seen, []);
+  assert.match(results[0], /COLD_TRANSCRIPT_PROBE/);
+  await host.stop();
+});
+
+test('Host applies tool switches on the next step and reads search and image credentials only at execution', { timeout: 120_000 }, async t => {
+  const { fixture, provider } = await prepare(t);
+  const [host, client] = await connect(fixture, provider);
+  const sessionId = await createSession(client, 'agent', 'agt_main');
+  const turn = track(fixture, provider, sessionId, 'ordinary');
+  const baseline = await turn(host, client, 'without keys');
+  for (const name of ['web_search', 'generate_image']) assert.ok(baseline.requests[0].tools.includes(name), name);
+  for (const provider of ['image-generation', 'tavily']) await settings(client, 'providers.setKey', { provider, apiKey: 'fixture-only' });
+  await turn(host, client, 'with keys');
+  for (const provider of ['image-generation', 'tavily']) await settings(client, 'providers.clearKey', { provider });
+  for (const disabled of [true, false]) {
+    const changed = await turn(host, client, disabled ? 'disable while running' : 'enable while running', ['tools'], [async () => {
+      await settings(client, 'settings.updateV4', { namespace: 'tools', patch: { disabledTools: disabled ? ['list_directory'] : [] } });
+      return call('read_file', { path: 'probe.txt', force: true });
+    }], 1);
+    assert.match(changed.results[0], /prefix probe result/);
+    assert.equal(changed.requests[0].tools.includes('list_directory'), disabled);
+    assert.equal(changed.requests[1].tools.includes('list_directory'), !disabled);
+  }
+  await turn(host, client, 'still enabled', [], []);
+  await host.stop();
+});
+
+for (const first of [true, false]) test('Host fork inherits exactly the parent Skill body on ' + (first ? 'first' : 'later') + ' step', { timeout: 120_000 }, async t => {
+  const { fixture, provider, writeSkill } = await prepare(t);
+  const [host, client] = await connect(fixture, provider);
+  const sessionId = await createSession(client, 'agent', 'agt_main');
+  await client.call('tasks.command', { sessionId, op: 'configure', configuration: { selectedSkillIds: [skill] } });
+  const children = [];
+  provider.sub = body => {
+    if (!body.tools?.length || !userTextOf(body).includes('FORK_CHILD_TASK')) return;
+    children.push(userTextOf(body));
+    return { text: 'child done' };
+  };
+  const spawn = async () => {
+    await writeSkill('CHANGED_AFTER_PARENT_REQUEST');
+    return call('agent_fork', { description: 'Skill inheritance', prompt: 'FORK_CHILD_TASK', background: false });
+  };
+  const result = await track(fixture, provider, sessionId, 'ordinary')(host, client, 'fork with skill', [], first ? [spawn] : [probe(), spawn]);
+  assert.equal(children.length, 1, result.results.at(-1));
+  assert.equal(children[0].split('PREFIX_SKILL_BODY').length - 1, 1);
+  assert.doesNotMatch(children[0], /CHANGED_AFTER_PARENT_REQUEST/);
+  await host.stop();
+});
+
+test('Host appends the newly selected Skill to a steered message once', { timeout: 120_000 }, async t => {
+  const { fixture, provider } = await prepare(t);
+  const directory = join(fixture.workspace, '.agents', 'skills', 'steered');
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'SKILL.md'), '---\nname: steered\ndescription: Steer probe\n---\nSTEER_SKILL_BODY');
+  const [host, client] = await connect(fixture, provider);
+  const sessionId = await createSession(client, 'agent', 'agt_main');
+  const select = id => client.call('tasks.command', { sessionId, op: 'configure', configuration: { selectedSkillIds: [id] } });
+  await select(skill);
+  const { requests } = await track(fixture, provider, sessionId, 'ordinary')(host, client, 'initial question', [], [async () => {
+    for (const [submissionId, selection] of [['steered', ['steered']], ['cleared', []]]) {
+      await client.call('tasks.command', { sessionId, op: 'configure', configuration: { selectedSkillIds: selection } });
+      await client.call('tasks.submit', { sessionId, submissionId, content: submissionId + ' question' });
+      const { snapshot } = await client.call('tasks.command', { sessionId, op: 'snapshot' });
+      await client.call('tasks.command', { sessionId, op: 'designate', runId: snapshot.runs[0].runId,
+        taskId: snapshot.tasks.find(task => task.submissionId === submissionId).taskId, revision: snapshot.revision });
+    }
+    return probe();
+  }, probe()]);
+  for (const { body } of requests.slice(1)) {
+    const text = userTextOf(body);
+    assert.match(text, /initial question.*PREFIX_SKILL_BODY.*steered question.*STEER_SKILL_BODY.*cleared question/s);
+    for (const marker of ['PREFIX_SKILL_BODY', 'STEER_SKILL_BODY']) assert.equal(text.split(marker).length, 2);
+  }
+  await host.stop();
+});
+
+test('Host changes the English learning target only on the next Turn', { timeout: 120_000 }, async t => {
+  const { fixture, provider } = await prepare(t);
+  let [host, client] = await connect(fixture, provider);
+  await settings(client, 'settings.updateV4', { namespace: 'tools', patch: { plugins: { 'english-learning': true } } });
+  await host.stop();
+  [host, client] = await connect(fixture, provider);
+  const a = await createSession(client, 'agent', 'agt_main');
+  const b = await createSession(client, 'agent', 'agt_main');
+  const target = sessionId => client.call('englishLearning.setTarget', { enabled: true, sessionId });
+  const turnA = track(fixture, provider, a, 'English A');
+  const turnB = track(fixture, provider, b, 'English B');
+  await target(a);
+  const before = await turnA(host, client, 'switch away', [], [async () => { await target(b); return probe(); }]);
+  assert.match(before.requests[0].system, /english-learning\/v1/);
+  await turnA(host, client, 'after switch', ['system']);
+  await target(a);
+  const inactive = await turnB(host, client, 'switch to this session', [], [async () => { await target(b); return probe(); }]);
+  assert.doesNotMatch(inactive.requests[0].system, /english-learning\/v1/);
+  const active = await turnB(host, client, 'now active', ['system']);
+  assert.match(active.requests[0].system, /english-learning\/v1/);
   await host.stop();
 });

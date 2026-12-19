@@ -9,6 +9,8 @@ export type TaskRecord = {
   /** Durable result of a scheduling operation; ordinary Run results live on RunRecord. */
   readonly result?: RuntimeJsonValue;
   readonly acceptedSeq: number;
+  /** Selection at submission, so one claim can carry several different steered inputs. */
+  readonly selectedSkillIds?: readonly string[];
   readonly state: TaskState;
   readonly targetRunId: string | null;
   readonly runId: string | null;

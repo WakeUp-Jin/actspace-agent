@@ -1,5 +1,5 @@
 import { requireService, serviceKey } from "@actspace/cordis-adapter";
-import type { ContextTextsService } from "@actspace/shared";
+import { sessionAgentOwner, type ContextTextsService } from "@actspace/shared";
 import { SIDE_CHAT_PROMPT } from "./prompt.js";
 import { ACTSPACE_SERVICE_IDS, containNotification, getService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { PROMPT_HOST_PORT } from "@actspace/prompt";
@@ -39,7 +39,7 @@ export class SideChatService {
     const session = runtime?.getOpen(sessionId);
     if (session?.header.lineage?.origin !== "side-chat") return;
     // Every Harness copy hears every session; only the one that runs this session's Agent gives it the prompt.
-    if (this.config.harnessId !== undefined && (runtime!.snapshot(session).ownerAgentId ?? BASE_HARNESS_ID) !== this.config.harnessId) return;
+    if (this.config.harnessId !== undefined && (sessionAgentOwner(runtime!.snapshot(session).ownerAgentId) ?? BASE_HARNESS_ID) !== this.config.harnessId) return;
     const extensions = getService(this.ctx, PROMPT_HOST_PORT)?.extensions;
     if (!extensions) throw new Error("Side chat prompt requires actspace.host.prompt extensions.");
     this.registrations.set(sessionId, extensions.registerMainSession(sessionId, {

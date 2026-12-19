@@ -5,6 +5,7 @@
  * 5：上下文事件带标题、说明、轮 / 步位置和 token 增减，补充按来源分类，同轮同来源连续更新合成一行（front-Context面板规范.md §2 第 6 块）。
  * 6：Bash 调用总数包括借用，命令明细仅从本机未脱敏的命令解析。
  * 7：命令调用总数包括 PowerShell，本机 pwsh 只按一次程序调用计数，不解析脚本。
+ * 8：轮内压缩保留随请求重放的用户输入与 Skill 估算。
  * 单独成文件，主进程只引这个常量，不加载投影代码。
  */
-export const CONTEXT_PROJECTOR_VERSION = 7;
+export const CONTEXT_PROJECTOR_VERSION = 8;

@@ -1,7 +1,7 @@
 import * as nodePath from "node:path";
 import { stricter } from "./model-selection.js";
 import { serviceKey } from "@actspace/cordis-adapter";
-import { isLexicallyInside, BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { sessionAgentOwner, isLexicallyInside, BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { AUTO_REVIEW_SERVICE } from "@actspace/auto-review";
 import { reviewSessionAction } from "./review-session-action.js";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -190,7 +190,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       },
       contextGeneration: session.journal.surface.replaceGeneration,
       // Read when an approval request is built: the Agent that owns this Session (none for a base session).
-      ownerAgentId: () => { try { return sessions.snapshot(session).ownerAgentId; } catch { return undefined; } },
+      ownerAgentId: () => sessionAgentOwner(ownerOfSession(session)),
       workspaceRoot: resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot),
       permissionMode: () => {
         const mode = stricter(limits.get(session) ?? "full-access", host.toolEnvironment.permissionModeExplicit

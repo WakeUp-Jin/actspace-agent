@@ -1,4 +1,5 @@
 import type { SessionEventCandidateV1, SessionEventEnvelopeV1, SessionSurfaceView } from "@actspace/session-journal";
+import { isSelectedSkillSupplement as isSelectedSkills } from "@actspace/shared";
 import { surfaceNode, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { ContextRequest, ContextSupplement } from "./types.js";
 import { CONTEXT_OWNER, SUPPLEMENT_EVENT, type SupplementOperation } from "./codec.js";
@@ -28,49 +29,56 @@ export function latestContextEvent(session: ContextSession, type: string, before
   if (session.journal.latestEvent) return session.journal.latestEvent(type, before);
   return session.journal.events.slice(0, before + 1).reverse().find(event => event.type === type);
 }
-export function isSelectedSkills(value: { owner: string; id: string }): boolean {
-  return value.owner === "actspace.context-skills" && value.id.startsWith("core/selected-skills:");
-}
+export { isSelectedSkills };
 type Projection = {
   seq: number; values: Stored[]; tailSeq: number; turnRun?: string;
-  user?: SessionEventEnvelopeV1; selectedTurn?: string; selectedUser?: ContextSupplement["replayUser"];
+  pending: Map<number, SessionEventEnvelopeV1>;
+  selected: Map<number, NonNullable<ContextSupplement["replayUser"]>>;
 };
 const projections = new WeakMap<ContextSession, Projection>();
 function project(session: ContextSession): Stored[] {
   const prior = projections.get(session);
   if (prior?.seq === session.lastSeq) return prior.values;
   // Track the input incrementally. Task claims can precede turn/start, direct inputs follow it.
-  let { user, selectedTurn, selectedUser, turnRun, tailSeq } = prior ?? { tailSeq: -1 };
+  let { turnRun, tailSeq } = prior ?? { tailSeq: -1 };
+  const pending = prior?.pending ?? new Map<number, SessionEventEnvelopeV1>();
+  const selected = prior?.selected ?? new Map<number, NonNullable<ContextSupplement["replayUser"]>>();
   let values = prior?.values ?? [];
   for (const event of contextEvents(session, (prior?.seq ?? -1) + 1)) {
     if (event.surface?.kind === "append") tailSeq = event.seq;
-    if (event.type === "user/message") user = event;
-    if (event.type === "turn/start") turnRun = (event.data as { agentRunId?: string }).agentRunId;
+    if (event.type === "user/message") pending.set(event.seq, event);
+    if (event.type === "step/end") pending.clear();
+    if (event.type === "turn/start") {
+      const data = event.data as { agentRunId?: string; turnId: string };
+      turnRun = data.agentRunId;
+      // Only a synthetic fork closure can leave replay pairs across a Turn boundary.
+      values = values.map(value => value.replayUser ? { ...value, turnId: data.turnId } : value);
+    }
     if (event.type === "turn/end") {
-      if (selectedUser) values = values.filter(value => !value.replayUser);
-      selectedUser = undefined;
-      user = undefined;
+      if ((event.data as { reason?: string }).reason !== "forked") values = values.filter(value => !value.replayUser);
+      selected.clear();
+      pending.clear();
       turnRun = undefined;
     }
     if (event.surface?.kind === "replace") {
       const removed = new Set(event.surface.sourceEventSeqs);
       if (removed.has(tailSeq)) tailSeq = event.seq;
-      if (user && removed.has(user.seq)) user = undefined;
-      // Keep only the open Turn's pair at the new tail. Replay derives the same anchor
-      // from the replacement, without a second read, journal write or Skill usage count.
+      for (const seq of pending.keys()) if (removed.has(seq)) pending.delete(seq);
+      // Re-anchor each compacted input with its own original body, without another usage event.
       values = values.flatMap(value => {
         if (!isSelectedSkills(value) || !removed.has(value.afterEventSeq)) return [value];
-        if (!selectedUser || value.turnId !== selectedTurn) return [];
-        return [{ ...value, afterEventSeq: tailSeq, replayUser: selectedUser, lifetime: "turn" as const }];
+        const replayUser = value.replayUser ?? selected.get(value.afterEventSeq);
+        return replayUser ? [{ ...value, afterEventSeq: tailSeq, replayUser, lifetime: "turn" as const }] : [];
       });
     }
     if (event.type !== SUPPLEMENT_EVENT) continue;
     const data = event.data as unknown as SupplementOperation;
     if (data.op === "add") {
       if (isSelectedSkills(data)) {
-        selectedTurn = data.turnId;
-        const node = user && user.seq === data.afterEventSeq ? surfaceNode(user) : null;
-        selectedUser = node?.kind === "user" ? node : undefined;
+        const user = pending.get(data.afterEventSeq);
+        const node = user && surfaceNode(user);
+        if (node?.kind === "user") selected.set(data.afterEventSeq, node);
+        pending.delete(data.afterEventSeq);
       }
       values.push({ ...data, sourceEventSeq: event.seq });
     }
@@ -81,7 +89,7 @@ function project(session: ContextSession): Stored[] {
   const persistent = new Map<string, Stored>();
   for (const value of values) if (value.lifetime === "persistent") persistent.set(`${value.owner}\0${value.id}`, value);
   values = values.filter(value => retained(value, session) || persistent.get(`${value.owner}\0${value.id}`) === value);
-  projections.set(session, { seq: session.lastSeq, values, user, selectedTurn, selectedUser, turnRun, tailSeq });
+  projections.set(session, { seq: session.lastSeq, values, pending, selected, turnRun, tailSeq });
   return values;
 }
 function retained(value: Stored, session: ContextSession): boolean {
@@ -101,12 +109,18 @@ function available(value: Stored, request: ContextRequest): boolean {
 export class ContextSupplements {
   constructor(private readonly session: ContextSession) {}
 
-  pendingUserMessage(turnId?: string): number | null {
+  pendingUserMessages() {
     project(this.session);
-    const { user, selectedTurn, turnRun } = projections.get(this.session)!;
-    const userRun = (user?.data as { agentRunId?: string } | undefined)?.agentRunId;
-    if ((turnId && selectedTurn === turnId) || (turnRun && userRun !== turnRun)) return null;
-    return user?.seq ?? null;
+    const { pending, turnRun } = projections.get(this.session)!;
+    return [...pending.values()].flatMap(event => {
+      const { agentRunId, selectedSkillIds } = event.data as { agentRunId?: string; selectedSkillIds?: string[] };
+      if (turnRun && agentRunId !== turnRun) return [];
+      return [{ seq: event.seq, ...(Array.isArray(selectedSkillIds) ? { selectedSkillIds } : {}) }];
+    });
+  }
+
+  pendingUserMessage(_turnId?: string): number | null {
+    return this.pendingUserMessages().at(-1)?.seq ?? null;
   }
 
   async put(input: Extract<SupplementOperation, { op: "add" }>): Promise<void> {

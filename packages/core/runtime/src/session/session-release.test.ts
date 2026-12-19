@@ -29,6 +29,22 @@ async function setup(options: { maxIdleSessions?: number } = {}) {
 }
 
 describe("idle Session release", () => {
+  it("protects live, external and scheduled sessions from maintenance without opening cold ones", async () => {
+    const { controller, store, storage, seed } = await setup();
+    try {
+      await controller.createEphemeral("cli");
+      await seed("external");
+      const external = await store.open("external");
+      const detach = controller.registerExternal(external);
+      controller.hasWork = id => id === "queued";
+      try {
+        for (const id of ["cli", "external", "queued"]) expect(controller.isSessionActive(id)).toBe(true);
+        expect(controller.isSessionActive("cold")).toBe(false);
+      } finally { detach(); await external.close(); }
+      expect(controller.isSessionActive("external")).toBe(false);
+    } finally { await controller.closeAll(); await storage.close(); }
+  });
+
   it("keeps six first submissions through an idle sweep and starts the next task without reopening", async () => {
     const { controller, storage, seed, disposed } = await setup();
     const ids = Array.from({ length: 6 }, (_, i) => `member-${i}`);

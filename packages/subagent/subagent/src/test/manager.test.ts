@@ -440,7 +440,8 @@ describe("SubagentManager forks", () => {
     // Same tools as the parent, same model (the default subagent setting is ignored), the Turn's mode and the selected skills.
     expect(f.loops[0]).toMatchObject({ agentId, role: "fork", allowedToolNames: [...TOOLS].sort() });
     expect(f.loops[0]).not.toHaveProperty("preset");
-    expect(f.turns[0]).toEqual(expect.objectContaining({ content: `Try the other approach.\n\n${taskGuidance(transcriptPath, "fork")}`, model: "conn/fast", thinkingEnabled: false, mode: "plan", selectedSkillIds: ["skill-a"] }));
+    expect(f.turns[0]).toEqual(expect.objectContaining({ content: `Try the other approach.\n\n${taskGuidance(transcriptPath, "fork")}`, model: "conn/fast", thinkingEnabled: false, mode: "plan" }));
+    expect(f.turns[0].selectedSkillIds).toBeUndefined();
     expect(f.backgroundTasks.get("root", agentId)).toMatchObject({ kind: "agent", agent: { transcriptPath, label: "fork" } });
     const view = await f.settled(agentId);
     expect(view).toMatchObject({ kind: "fork", inheritedThroughSeq: boundary, toolNames: [...TOOLS].sort(), status: "closed", activations: [{ trigger: "spawn", model: "conn/fast", settle: { status: "completed", delivery: "notified" } }] });

@@ -57,10 +57,10 @@ it("drops a completed Turn's Skill attachment when its user message is compacted
   expect(store.pendingUserMessage("turn")).toBe(input.seq);
   await store.put({ ...attachment, text: "first" });
   await store.put({ ...attachment, text: "file changed" });
-  await user(session, "steer");
+  const steer = await user(session, "steer");
   const recovered = fixture(session.journal.events);
   const restored = new ContextSupplements(recovered);
-  expect(restored.pendingUserMessage("turn")).toBeNull();
+  expect(restored.pendingUserMessage("turn")).toBe(steer.seq);
   expect(restored.get(request, owners).map(value => value.text)).toEqual(["first"]);
   await recovered.append({ type: "turn/end", eventVersion: 1, source, data: { turnId: "turn", reason: "completed" }, surface: null });
   (recovered.journal as SessionJournal).appendMany(createCompactionTransaction({
@@ -132,4 +132,28 @@ it("isolates Chat from earlier workspace facts and ignores previous user input o
   const chat = await engine.getContext({ ...request, turnId: "wake" });
   expect(chat.content.supplements.map(item => item.text)).toEqual(["mode=chat"]);
   expect(JSON.stringify(await engine.toLlmInput(chat))).not.toContain("/work");
+});
+
+it("keeps distinct steered Skill pairs through compaction and the first fork Turn only", async () => {
+  const session = fixture();
+  const source = { ownerPluginId: "@actspace/core" };
+  const owner = "actspace.context-skills";
+  const store = new ContextSupplements(session);
+  await session.append({ type: "turn/start", eventVersion: 1, source, data: { turnId: "turn" }, surface: null });
+  for (const id of ["A", "B"]) {
+    const input = await user(session, id);
+    await store.put({ op: "add", owner, id: "core/selected-skills:" + input.seq, text: "skill-" + id,
+      lifetime: "persistent", turnId: "turn", afterEventSeq: input.seq });
+    expect(store.pendingUserMessage("turn")).toBeNull();
+  }
+  (session.journal as SessionJournal).appendMany(createCompactionTransaction({
+    surface: session.journal.surface, start: 0, end: 2, summary: { kind: "user", messageId: "summary", content: "summary" },
+    compactionId: "c", contributorIds: [], summaryDigest: "digest", replacedTokens: { conversation: 0, summarizedConversation: 0 }, estimatorVersion: "test",
+  }));
+  await session.append({ type: "turn/end", eventVersion: 1, source, data: { turnId: "turn", reason: "forked" }, surface: null });
+  await session.append({ type: "turn/start", eventVersion: 1, source, data: { turnId: "fork" }, surface: null });
+  const pairs = new ContextSupplements(fixture(session.journal.events)).get({ ...request, turnId: "fork" }, new Set([owner]));
+  expect(pairs.map(pair => [pair.replayUser?.messageId, pair.text])).toEqual([["A", "skill-A"], ["B", "skill-B"]]);
+  await session.append({ type: "turn/end", eventVersion: 1, source, data: { turnId: "fork", reason: "completed" }, surface: null });
+  expect(store.get(request, new Set([owner]))).toEqual([]);
 });

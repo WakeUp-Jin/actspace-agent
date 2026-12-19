@@ -56,6 +56,23 @@ async function terminal(route: PiAiWireRoute, body: string | ReadableStream<Uint
 }
 
 describe.each(routes)("real pi-ai %s wire usage", (route) => {
+  it("keeps tools and disables calling them on the final step", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (url: RequestInfo, init?: RequestInit) => {
+      bodies.push(await new Request(url, init).json() as Record<string, unknown>);
+      return new Response(wire(route), { headers: { "content-type": "text/event-stream" } });
+    });
+    const adapter = new PiAiAdapter({ wire: { providerId: "custom", route, baseUrl: "https://fixture.example" } });
+    const original = request();
+    const tools = [{ name: "read", definitionDigest: "digest", definitionVersion: 1, description: "Read", inputSchema: { type: "object" } }];
+    for (const options of [{}, { toolChoice: "none" as const }]) {
+      for await (const _event of await adapter.dispatch({ ...original, request: { ...original.request, tools, options } })) { /* drain */ }
+    }
+    expect(bodies[0].tools).toHaveLength(1);
+    expect(bodies[1].tools).toEqual(bodies[0].tools);
+    expect(bodies[1].tool_choice).toEqual(route === "anthropic-messages" ? { type: "none" } : "none");
+  });
+
   it.each([undefined, {}])("keeps missing usage or fields unknown (%j)", async (usage) => {
     const last = await terminal(route, wire(route, usage));
     expect(last.type).toBe("done");

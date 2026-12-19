@@ -64,6 +64,7 @@ type StepRequestInput = {
   readonly configuration: LoopExecutionConfiguration;
   readonly tools: readonly LlmToolDefinition[];
   readonly budgetSummary: boolean;
+  readonly extensions: readonly ContextSource[];
   readonly compaction: ContextCompactor | undefined;
   readonly signal: AbortSignal;
 };
@@ -145,6 +146,8 @@ export class AgentLoop {
       const messageId = input.messageId ?? randomUUID();
       const mode = input.mode ?? "agent";
       let configuration: LoopExecutionConfiguration = input;
+      // Keep context extensions for this Turn. Sources still contribute live supplements per request.
+      const extensions = this.options.contextExtensions?.() ?? [];
       const modeRevision = currentAgentModeRevision(this.options.session.journal.latestEvents(["agent/mode-set"]));
       const modeRuntime = await this.options.modeRuntime?.(mode);
       const compaction = modeRuntime?.compaction ?? this.options.compaction;
@@ -172,9 +175,9 @@ export class AgentLoop {
         this.emitLive({ kind: "run-state", agentRunId, turnId, stepId, message: "step-started" });
         // 监听器的返回值只确认是对象，里面的值没有逐个检查。
         await this.options.session.append(coreEvent("step/start", { turnId, stepId, agentRunId, stepIndex: stepCount, ...(isRecord(preStep) ? { metadata: preStep as RuntimeJsonValue } : {}) }));
-        // 最后一步（main 与 subagent 一样）不给工具，留给总结，避免步数打满后没有任何回复。
+        // 每步读取生效的工具，重试沿用本步清单。收尾只禁止调用，仍发送定义。
         const budgetSummary = stepCount === this.options.descriptor.maxSteps;
-        const step: StepRequestInput = { agentRunId, turnId, stepId, mode, modeRevision, configuration, tools: budgetSummary ? [] : this.toolDefinitions(mode), budgetSummary, compaction, signal: controller.signal };
+        const step: StepRequestInput = { agentRunId, turnId, stepId, mode, modeRevision, configuration, tools: this.toolDefinitions(mode), extensions, budgetSummary, compaction, signal: controller.signal };
         let request = await this.openRequest(step, 1);
         const retryPolicy = request.origin.registration.retryPolicy ?? DEFAULT_LLM_RETRY_POLICY;
         let output: Awaited<ReturnType<typeof collectStream>> | undefined;
@@ -226,7 +229,12 @@ export class AgentLoop {
         // Empty content still settles the request before its Step can end.
         finalText = output.text || output.content.filter((block) => block.type === "text").map((block) => block.text).join("");
         await this.options.session.append(coreEvent("assistant/message", { messageId: output.messageId, requestId, turnId, stepId, content: output.content, finishReason: output.stopReason ?? (output.aborted ? "aborted" : "completed"), usage: output.usage, ...firstToken(output) }, { surface: { kind: "append" } }));
-        if (output.toolCalls.length > 0) await this.runTools(output.toolCalls, { agentRunId, turnId, stepId, requestId }, controller.signal, request.visibleToolNames, request.model, this.toolBatchOutputChars(prepared.request, request.estimate, output));
+        if (output.toolCalls.length > 0) {
+          const ids = { agentRunId, turnId, stepId, requestId };
+          // Even a provider ignoring tool_choice must leave a balanced transcript and never dispatch.
+          if (budgetSummary) await this.settleUnexecuted(output.toolCalls, budgetSummaryNotice(this.options.descriptor.kind, this.options.getText), ids, true);
+          else await this.runTools(output.toolCalls, ids, controller.signal, request.visibleToolNames, request.model, this.toolBatchOutputChars(prepared.request, request.estimate, output));
+        }
         await this.options.session.append(coreEvent("step/end", { turnId, stepId, reason: output.toolCalls.length > 0 ? "tool-use" : "completed", usage: output.usage }));
         await this.checkpoint("before-next-step");
         const updated = await this.publishContext(converted.engine, converted.context.request, { agentRunId, turnId, stepId });
@@ -311,7 +319,7 @@ export class AgentLoop {
       selectedSkillIds: Object.freeze(mode === "chat" ? [] : [...(configuration.selectedSkillIds ?? [])]),
     }, step.tools as unknown as RuntimeJsonValue[], target);
     const requestId = randomUUID();
-    let converted = await this.contextInput(candidate, requestId, { cacheRetention: mode === "chat" ? "long" : "short", ...(configuration.thinkingEnabled === undefined ? {} : { reasoning: configuration.thinkingEnabled }), ...(configuration.reasoningEffort === undefined ? {} : { reasoningEffort: configuration.reasoningEffort }) }, runtime);
+    let converted = await this.contextInput(candidate, requestId, { ...(budgetSummary ? { toolChoice: "none" as const } : {}), cacheRetention: mode === "chat" ? "long" : "short", ...(configuration.thinkingEnabled === undefined ? {} : { reasoning: configuration.thinkingEnabled }), ...(configuration.reasoningEffort === undefined ? {} : { reasoningEffort: configuration.reasoningEffort }) }, runtime, step.extensions);
     let llmInput = converted.input;
     const visibleToolNames = new Set(llmInput.tools.map((tool) => tool.name));
     // 重试和首次请求一样经过 agent/request，attempt 让钩子分得清是第几次。消息和工具每次都按钩子的返回值来，路由和模型只有首次请求采纳。
@@ -322,11 +330,11 @@ export class AgentLoop {
     let messages = plan.messages ?? llmInput.messages;
     if (routeId !== llmInput.routeId || model !== llmInput.model) {
       candidate = { ...candidate, requestOptions: { routeId, model } };
-      converted = await this.contextInput(candidate, requestId, llmInput.options, runtime);
+      converted = await this.contextInput(candidate, requestId, llmInput.options, runtime, step.extensions);
       llmInput = converted.input;
       messages = [...llmInput.messages.filter(message => message.role === "system"), ...messages.filter(message => message.role !== "system")];
     }
-    const tools = budgetSummary ? [] : plan.tools ?? llmInput.tools;
+    const tools = plan.tools ?? llmInput.tools;
     // 重试从首次请求的 registration 和适配器调用派生，不重新取路由：同名路由中途换成新的，这一步也不会换到新连接上。
     const prepared = previous === undefined
       ? await this.options.llm.prepareAsync({ requestId, sessionId, routeId, model, messages, tools, options: llmInput.options, signal: step.signal })
@@ -362,7 +370,7 @@ export class AgentLoop {
       systemSections: [], modelFacts: [], facts: [{ host: input.hostFacts }], renderedSystemPrompt: "", contributorProvenance: [] };
   }
 
-  private async contextInput(candidate: import("@actspace/prompt").LogicalRequestCandidate, requestId: string, options: import("@actspace/llm-service").LlmRequestOptions, runtime: { mode: RuntimeAgentMode; selectedSkillIds: readonly string[]; budgetSummary: boolean }) {
+  private async contextInput(candidate: import("@actspace/prompt").LogicalRequestCandidate, requestId: string, options: import("@actspace/llm-service").LlmRequestOptions, runtime: { mode: RuntimeAgentMode; selectedSkillIds: readonly string[]; budgetSummary: boolean }, extensions: readonly ContextSource[]) {
     const model = isRecord(candidate.requestOptions) && typeof candidate.requestOptions.model === "string" ? candidate.requestOptions.model : this.options.descriptor.model;
     const request = { sessionId: candidate.sessionId, logicalAgentScopeId: this.options.agentSubject?.agentId ?? this.options.scope.agentId, turnId: candidate.turnId, stepId: candidate.stepId, requestId,
       routeId: isRecord(candidate.requestOptions) && typeof candidate.requestOptions.routeId === "string" ? candidate.requestOptions.routeId : this.options.descriptor.routeId, model, options };
@@ -374,7 +382,7 @@ export class AgentLoop {
       }),
       session: this.options.session,
       sources: this.options.contextSources,
-      extensions: this.options.contextExtensions,
+      extensions: () => extensions,
       resolveArtifact: this.options.toolEnvironment(this.options.session).resolveArtifact,
     };
     const engine = this.options.createContextEngine?.(configuration) ?? new ContextEngine(configuration);

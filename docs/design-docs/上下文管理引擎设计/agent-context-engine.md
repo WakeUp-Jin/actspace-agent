@@ -43,7 +43,7 @@ Context 不是新的存储格式：对话直接用 Session 的 Surface 视图，
 1. `AGENTS.md` 或 `CLAUDE.md` 规则文件变化。
 2. Skill 目录或正文文件变化。仅改变本轮选择不算。
 3. 切换模式。
-4. 开关插件。设置里的[深度搜索和文档解析](../tool-system/agent-deep-search-and-document-parsing.md#5-对模型可见的机制)开关也归入这一类。`deep_search` 和 `read_document` 只按开关与模式列出，调用时才检查 DeepSeek 连接。
+4. 安装、启停插件或修改插件设置。插件变更生效后（含自写插件和原地启用工具），下一步就使用更新后的工具清单。`disabledTools`、搜索来源和[深度搜索与文档解析](../tool-system/agent-deep-search-and-document-parsing.md#5-对模型可见的机制)开关也在同一 Turn 的下一步生效。英语学习目标从下一个 Turn 生效。`web_search`、`generate_image`、`deep_search` 和 `read_document` 按开关、模式和作用域列出，调用时才检查当前凭据。
 5. 激活上下文文件。
 6. [普通会话长成 Agent](../多智能体协作/agent-space-V1-02-Agent与名册.md)。当前 Turn 保持原系统提示词和工具清单，从下一个 Turn 开始使用新配置。
 
@@ -51,14 +51,16 @@ Host 用 `PromptExtensionRegistry.registerMainSession` 按会话注册的扩展�
 
 | 来源 | 放在哪里 |
 |---|---|
-| Skill | `core/skills-catalog` 留在系统提示词。选中的 `core/selected-skills` 正文随本轮用户消息追加一次，重试和重放沿用该次内容。没选时不输出任何内容，包括空数组 `[]` |
+| Skill | `core/skills-catalog` 留在系统提示词。按用户消息序号追加一次选中的 `core/selected-skills` 正文。同批插入的消息各自保留选择，重试、重放和 fork 沿用已记录的正文。轮中压缩若覆盖了输入，本轮剩余请求在尾部重挂原输入和正文。没选时不输出任何内容，包括空数组 `[]` |
 | Host | 删除 `host/capabilities` 和 `host/workspace-facts`。去掉 `workspaceRef`、`hostKind`，将 `workspaceRoot` 和 `dataExtension.installed` 放入 `runtime-state` 补充，与模式、日期、时区一起更新 |
-| 脚本 | `host/scripting-facts` 只保留跨重启不变的[会话目录](../tool-system/agent-script-execution.md)、随包 Python 版本和核心包。模型事实逐字段检查，不能凭类型认定稳定 |
-| 历史与 Space | 名册 Agent 只收到固定的 `session_history` 用法说明。Space 工具按角色固定，执行时检查可用性。名册和服务器端的动态 Space 信息走补充 |
+| 脚本 | `host/scripting-facts` 只保留跨重启不变的[会话目录](../tool-system/agent-script-execution.md)、随包 Python 版本和核心包。Windows 的 `pwsh` 工具和脚本提示不随解释器探测结果改变，缺失时在调用阶段说明。模型事实逐字段检查，不能凭类型认定稳定 |
+| 历史与 Space | 名册 Agent 只收到固定的 `session_history` 用法说明。Space 工具按角色固定，执行时检查可用性。名册和服务器端的动态 Space 信息走补充。服务器成员省略调用上下文时仍保留 worker 和 server-member 规则 |
+
+Agent Loop 每步按当前注册、开关和作用域生成工具清单。同一步重试沿用这份清单，最后一步也保留工具定义。收尾时通过 `tool_choice` 禁止调用，并在消息中要求直接总结。模型仍返回的工具调用只记录拒绝结果，不执行。
 
 Agent Loop 将 `cacheRetention` 传到实际 provider 请求，Chat 用 `long`，其他模式用 `short`，连接显式关闭缓存时以关闭为准。这项设置不写入前缀。
 
-**判据。** `request/system-prompt` 和 `request/tools` 分别只在自身 digest 改变时写入。同一 Turn 内任一种记录多于一条就是缺陷。沿用上轮内容时可以是零条。CI 用真实插件集合跑同一会话的同 Turn 多步和跨 Turn 请求，按请求还原两份生效的 digest，分别断言不变。六种触发单独测试，在新 Turn 生效后重新建立基准。
+**判据。** `request/system-prompt` 和 `request/tools` 分别只在自身 digest 改变时写入。没有上述触发时，同一 Turn 内每种记录最多一条，沿用上轮内容时可以是零条。CI 用真实插件集合跑同一会话的同 Turn 多步和跨 Turn 请求，逐次比较出站前缀与两份生效的 digest。发生允许的变化时，只在变化生效的那一步更新对应记录，后续请求以此为基准。
 
 `pnpm test:scripts` 自动运行[前缀进程测试](../../../scripts/test/host-prompt-cache-prefix-process.test.mjs)。它用桌面 Host 的默认插件集，分别跟踪普通会话、名册 Agent 和 Space 协调 Agent，重启后继续使用同一会话的基准。每次主请求都比较出站系统消息和有序工具定义，并按 `request/context` 的序号分别还原两份记录，与请求快照核对。
 

@@ -158,7 +158,7 @@ request/context         每次写
 | `request/tools` | 工具各项整体换成新的 |
 | 追加对话节点（user / assistant / tool 结果等 surface `append`） | 这个节点的估算加进 `conversation` |
 | 补充上下文增删 | 增加或删除对应项 |
-| 压缩替换（`surface/replaced`，`kind: "replace"`） | 按事件里的被替换估算（§6.3.1）从两个对话合计里减掉，再把摘要节点的估算加进 `summarizedConversation` |
+| 压缩替换（`surface/replaced`，`kind: "replace"`） | 按事件里的被替换估算（§6.3.1）从两个对话合计里减掉，再把摘要节点的估算加进 `summarizedConversation`。本轮被压缩后又重挂的输入按消息序号计回对话，配对的 Skill 正文保留一次。重复压缩不叠加，轮尾移除临时重挂部分。fork 的合成轮尾将它们交给子会话首轮 |
 | 其他 | 返回原状态 |
 
 对外提供：当前总数、六个分类合计、上下文窗口、非对话项的明细。每个事件只做一次增量计算，不再重算整段对话。

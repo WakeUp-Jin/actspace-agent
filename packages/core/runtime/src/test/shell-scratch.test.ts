@@ -85,6 +85,11 @@ it("cleans at seven days or after deletion, preserving unloaded sessions, nested
   const old = directory("old"), unloaded = directory("unloaded"), updated = directory("updated"), deleted = directory("deleted");
   await writeFile(join(updated, "script"), "recent");
   await writeFile(join(sessions, "old", "journal.jsonl"), "keep");
+  await utimes(join(sessions, "old", "journal.jsonl"), new Date(cutoff), new Date(cutoff));
+  await mkdir(join(sessions, "deleted"));
+  await writeFile(join(sessions, "deleted", "journal.jsonl"), "persisted");
+  await sweepShellScratch(tmp, sessions, now);
+  await rm(join(sessions, "deleted"), { recursive: true });
   await symlink(sessions, join(deleted, "external"), linkType);
   await symlink(sessions, join(tmp, "scripts", "linked"), linkType);
   for (const [path, time] of [[old, cutoff], [updated, cutoff - 1000], [unloaded, cutoff + 1000]] as const) {
@@ -112,6 +117,7 @@ it("sweeps again while the Host is alive and stops on disposal", async () => {
   await scratch.dispose();
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   await mkdir(join(sessions, "s"), { recursive: true });
+  await writeFile(join(sessions, "s", "journal.jsonl"), "persisted");
   scratch = createShellScratch(tmp, sessions);
   const path = scratch.value.directory("s");
   await rm(join(sessions, "s"), { recursive: true });
@@ -119,4 +125,59 @@ it("sweeps again while the Host is alive and stops on disposal", async () => {
   await scratch.dispose();
   expect(vi.getTimerCount()).toBe(0);
   expect(existsSync(path)).toBe(false);
+});
+
+it("uses journal activity and retains temporary CLI scripts until they expire", async () => {
+  await mkdir(join(sessions, "recent"), { recursive: true });
+  await writeFile(join(sessions, "recent", "journal.jsonl"), "recent activity");
+  const recent = scratch.value.directory("recent");
+  const cli = scratch.value.directory("ephemeral");
+  await writeFile(join(cli, "script"), "fresh");
+  await utimes(recent, new Date(0), new Date(0));
+  await sweepShellScratch(tmp, sessions);
+  expect.soft(existsSync(recent)).toBe(true);
+  expect.soft(existsSync(join(cli, "script"))).toBe(true);
+  await sweepShellScratch(tmp, sessions, Date.now() + 8 * 86400_000);
+  expect(existsSync(recent)).toBe(false);
+  expect(existsSync(cli)).toBe(false);
+});
+
+it("protects open Sessions and the original owner until the last nested fork leaves", async () => {
+  await scratch.dispose();
+  await mkdir(sessions);
+  let running = true;
+  scratch = createShellScratch(tmp, sessions, id => running && id === "open");
+  const open = scratch.value.directory("open");
+  const parent = scratch.value.directory("parent");
+  const expired = scratch.value.directory("expired");
+  for (const path of [open, parent, expired]) await utimes(path, new Date(0), new Date(0));
+  const release = scratch.value.share("fork", "parent");
+  const last = scratch.value.share("nested", "fork");
+  release();
+  await sweepShellScratch(tmp, sessions);
+  expect(existsSync(open)).toBe(true);
+  expect(existsSync(parent)).toBe(true);
+  expect(existsSync(expired)).toBe(false);
+  last();
+  running = false;
+  await sweepShellScratch(tmp, sessions);
+  expect(existsSync(open)).toBe(false);
+  expect(existsSync(parent)).toBe(false);
+});
+
+it("distinguishes a deleted persisted session from a CLI log directory after restart", async () => {
+  await scratch.dispose();
+  for (const id of ["logged", "durable"]) await mkdir(join(sessions, id), { recursive: true });
+  await writeFile(join(sessions, "durable", "journal.jsonl"), "persisted");
+  scratch = createShellScratch(tmp, sessions);
+  const logged = scratch.value.directory("logged");
+  const durable = scratch.value.directory("durable");
+  await scratch.dispose();
+  for (const id of ["logged", "durable"]) await rm(join(sessions, id), { recursive: true });
+  scratch = createShellScratch(tmp, sessions, id => id === "durable");
+  await scratch.dispose();
+  expect(existsSync(durable)).toBe(true);
+  await sweepShellScratch(tmp, sessions);
+  expect(existsSync(logged)).toBe(true);
+  expect(existsSync(durable)).toBe(false);
 });

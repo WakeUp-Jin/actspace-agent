@@ -38,6 +38,8 @@ describe("Agent transcript scope", () => {
     expect(isSessionTranscriptReadPath("/data", "/data/sessions", access)).toBe(false);
     owners.set("s-39", "agt_two");
     expect(isSessionTranscriptReadPath("/data", "/data/sessions/s-39/transcript.md", access)).toBe(false);
+    owners.set("s-0", "agt_main");
+    expect(isSessionTranscriptReadPath("/data", "/data/sessions/unopened/transcript.md", access)).toBe(true);
     owners.delete("s-0"); // Base sessions preserve their existing read policy.
     expect(isSessionTranscriptReadPath("/data", "/data/sessions/s-55/transcript.md", access)).toBe(true);
   });

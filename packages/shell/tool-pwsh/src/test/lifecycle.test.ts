@@ -60,7 +60,20 @@ describe("Interpreter selection on the executing Host", () => {
     expect(await discoverPowerShell("win32", env, async () => shim)).toBeUndefined();
   });
 
-  it("mounts without Bash and hides unavailable PowerShell while preserving old calls", async () => {
+  it("keeps the Windows tool definition across upgrades and missing interpreters", async () => {
+    const definitions = (interpreter?: PowerShell) => {
+      const runtime = new ToolRuntime();
+      registerTools(runtime, interpreter ? { execute: vi.fn() } : undefined, interpreter);
+      return runtime.registry.listDefinitions();
+    };
+    const baseline = definitions(shell);
+    expect(baseline).toHaveLength(1);
+    expect(baseline[0]!.description).not.toContain(shell.version);
+    expect(definitions({ ...shell, version: "7.6.0" })).toEqual(baseline);
+    expect(definitions()).toEqual(baseline);
+  });
+
+  it("hides PowerShell without the Host process grant while preserving old calls", async () => {
     const ctx = new CordisContextClass();
     const runtime = new ToolRuntime();
     ctx.provide("tools.runtime", runtime);
@@ -91,12 +104,12 @@ function context(workspaceRoot: string, mode: "full-access" | "default" = "defau
 const available = { status: async () => ({ available: true, isolation: "sandboxed", reasons: [] }) } as SandboxService;
 
 describe("PowerShell admission", () => {
-  it("exposes agent mode and actual version, denies unapproved execution without dispatch", async () => {
+  it("exposes agent mode without a probed version, denies unapproved execution without dispatch", async () => {
     const runtime = new ToolRuntime();
     const execute = vi.fn(async () => { throw new Error("should not run"); });
     const [registration] = registerTools(runtime, { execute }, shell);
     try {
-      expect(runtime.registry.listDefinitions()).toMatchObject([{ name: "pwsh", modes: ["agent"], description: expect.stringContaining(shell.version) }]);
+      expect(runtime.registry.listDefinitions()).toMatchObject([{ name: "pwsh", modes: ["agent"], description: expect.not.stringContaining(shell.version) }]);
       expect(runtime.registry.listDefinitions()[0].description).toMatch(/AppContainer.*exit 0.*deletions and renames/i);
       const run = async (argv: Args) => runtime.executeBatch([{
         name: "pwsh", callId: "call", arguments: argv, sessionId: "s", agentRunId: "r", turnId: "t", stepId: "step",

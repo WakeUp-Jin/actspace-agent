@@ -21,7 +21,7 @@ it("applies settings updates to existing tool and image ports without reopening 
   const host = ports[IMAGE_GENERATION_HOST_PORT_ID];
   await applyImages({ get: id => id === "tools.runtime" ? runtime : id === IMAGE_GENERATION_HOST_PORT_ID ? host : undefined });
   const names = () => registry.listDefinitions().map(item => item.name);
-  expect(names()).toEqual([]);
+  expect(names()).toEqual(["generate_image"]);
   const request = vi.fn(async (_url: URL, _init: RequestInit) => new Response(null, { status: 400 }));
   vi.stubGlobal("fetch", request);
   for (const id of ["first", "second"]) {
@@ -41,5 +41,8 @@ it("applies settings updates to existing tool and image ports without reopening 
   expect(names()).toEqual(["generate_image"]);
   expect(policy.isDisabled("edit_file")).toBe(false);
   await update("providers.clearKey", { provider: "image-generation" });
-  expect(names()).toEqual([]);
+  expect(names()).toEqual(["generate_image"]);
+  expect(await registry.capture("generate_image").executor.execute({ prompt: "test" }, { signal: new AbortController().signal } as never))
+    .toMatchObject({ status: "failed", failure: { code: "IMAGE_GENERATION_NOT_CONFIGURED" } });
+  expect(request).toHaveBeenCalledTimes(2);
 });

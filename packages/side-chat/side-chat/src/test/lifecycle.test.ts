@@ -37,7 +37,7 @@ describe("side chat prompt lifecycle", () => {
   it("two Harness copies do not interfere: each side chat gets the prompt from the Harness that runs its Agent (V1-02 §5)", async () => {
     const extensions = new PromptExtensionRegistry();
     const lineage = { parentSessionId: "main", parentBoundarySeq: 3, origin: "side-chat", delegationDepth: 0 };
-    const owners = new Map<string, string | undefined>([["base-side", undefined], ["a-side", "agt_a"], ["b-side", "agt_b"]]);
+    const owners = new Map<string, string | undefined>([["base-side", undefined], ["inherited-side", "agt_main"], ["a-side", "agt_a"], ["b-side", "agt_b"]]);
     const runtime = {
       getOpen: (id: string) => owners.has(id) ? { header: { sessionId: id, lineage } } : undefined,
       snapshot: (session: { header: { sessionId: string } }) => ({ ownerAgentId: owners.get(session.header.sessionId) }),
@@ -55,6 +55,7 @@ describe("side chat prompt lifecycle", () => {
       // Every copy hears every session; only the owner's copy registers it.
       for (const copy of [base, a, b]) for (const sessionId of owners.keys()) emitNotification(copy.root.context, "session/created", { sessionId });
       expect([base.service.isAttached("base-side"), a.service.isAttached("base-side"), b.service.isAttached("base-side")]).toEqual([true, false, false]);
+      expect([base.service.isAttached("inherited-side"), a.service.isAttached("inherited-side"), b.service.isAttached("inherited-side")]).toEqual([true, false, false]);
       expect([base.service.isAttached("a-side"), a.service.isAttached("a-side"), b.service.isAttached("a-side")]).toEqual([false, true, false]);
       expect([base.service.isAttached("b-side"), a.service.isAttached("b-side"), b.service.isAttached("b-side")]).toEqual([false, false, true]);
       for (const sessionId of owners.keys()) expect(extensions.list(sessionId, `main:${sessionId}`, "main").map(source => source.id)).toEqual([PROMPT_ID]);

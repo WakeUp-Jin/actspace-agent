@@ -22,7 +22,7 @@ export type CoreEventDataMap = {
   "step/start": { readonly turnId: string; readonly stepId: string; readonly agentRunId: string; readonly stepIndex: number; readonly metadata?: RuntimeJsonValue };
   "step/end": { readonly turnId: string; readonly stepId: string; readonly reason: "completed" | "tool-use" | "aborted" | "failed" | "interrupted"; readonly usage?: RuntimeJsonValue; readonly repairId?: string };
   /** 任务队列领取任务时写的那一条不带 `turnId`：它写在回合开始之前。 */
-  "user/message": { readonly messageId: string; readonly agentRunId: string; readonly turnId?: string; readonly content: RuntimeJsonValue };
+  "user/message": { readonly selectedSkillIds?: readonly string[]; readonly messageId: string; readonly agentRunId: string; readonly turnId?: string; readonly content: RuntimeJsonValue };
   "assistant/message":
     | (CoreRequestIds & { readonly messageId: string; readonly content: RuntimeJsonValue; readonly finishReason: string; readonly usage: RuntimeJsonValue; readonly firstTokenAt?: string })
     /** 恢复时给没有结果的请求补的结束。 */

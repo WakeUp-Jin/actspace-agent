@@ -131,7 +131,9 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   const composition = options.composition;
   if (composition === undefined) throw new Error("Runtime boot requires an explicit Profile composition.");
   // A caller can reuse its capability descriptor for a restart; the resource owner belongs to this boot only.
+  let runtimeContext: CordisContext | undefined;
   const hostServices = createRuntimeHostServices({
+    isSessionActive: id => getService(runtimeContext, SESSION_RUNTIME_SERVICE)?.isSessionActive(id) ?? false,
     descriptor: options.hostServices?.descriptor ?? options.host,
     dataRoot: options.hostServices?.dataRoot ?? options.dataRoot,
     workspaceRoot: options.hostServices?.workspaceRoot ?? options.toolEnvironment.workspaceRoot,
@@ -177,7 +179,6 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     resolveSource: async (workspaceRoot: string) => typeof options.promptSource === "function" ? options.promptSource(workspaceRoot) : options.promptSource ?? emptyRuntimePromptSource(),
   });
   const promptPort = Object.freeze({ ...(originalPromptPort as import("@actspace/prompt").PromptHostPort), extensions: (originalPromptPort as import("@actspace/prompt").PromptHostPort).extensions ?? new PromptExtensionRegistry() });
-  let runtimeContext: CordisContext | undefined;
   // Host-owned recorder: it outlives every Harness mount, so switching versions keeps its counts. ACTSPACE_HARNESS_STATS=0 creates nothing.
   const harnessStats = options.harnessStats !== false && harnessStatsEnabled() ? new HarnessStats({ dataRoot: options.dataRoot }) : undefined;
   // Directories the plugin edit flow opens to the Agent; each Harness generation copies them into its file access checks.

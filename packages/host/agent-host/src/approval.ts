@@ -1,3 +1,4 @@
+import { sessionAgentOwner } from "@actspace/shared";
 import type { ApprovalDecision, ApprovalRequest, SessionGrant, PermissionMode } from "@actspace/shared/runtime-v2";
 import { HostError, HostRequestError, type HostParams, type ApprovalReceipt, type MemberBinding } from "@actspace/shared/host-protocol";
 type Settled = { request: ApprovalRequest; decision: ApprovalDecision };
@@ -18,8 +19,9 @@ export class HostApprovalBroker {
   subscribe(listener: (sessionId: string, settled?: Settled) => void): () => void { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; }
   /** Pending requests, optionally of one session and/or of the sessions one Agent owns (the request carries `ownerAgentId`). */
   list(sessionId?: string, ownerAgentId?: string): readonly ApprovalRequest[] {
+    const owner = sessionAgentOwner(ownerAgentId);
     return [...this.#pending.values()].map(value => value.request).filter(request => (sessionId === undefined || request.sessionId === sessionId)
-      && (ownerAgentId === undefined || request.ownerAgentId === ownerAgentId));
+      && (ownerAgentId === undefined || sessionAgentOwner(request.ownerAgentId) === owner));
   }
   #emit(sessionId: string, settled?: Settled) { for (const listener of this.#listeners) { try { listener(sessionId, settled); } catch { /* observational */ } } }
   requestApproval(request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalDecision> {

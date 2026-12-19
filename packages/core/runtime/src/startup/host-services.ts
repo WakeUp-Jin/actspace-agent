@@ -21,6 +21,8 @@ export type RuntimeHostServices = {
 };
 
 export type RuntimeHostServicesInput = {
+  /** Only a booted Runtime owns a sweep timer. Launchers may reuse the capability descriptor. */
+  readonly isSessionActive?: (sessionId: string) => boolean;
   readonly descriptor: RuntimeHostDescriptor;
   readonly dataRoot: string;
   readonly workspaceRoot: string;
@@ -53,10 +55,10 @@ export function createRuntimeHostServices(input: RuntimeHostServicesInput): Runt
   for (const id of [FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID]) {
     const grant = services[id];
     if (!grant || typeof grant !== "object") continue;
-    if (id === PROCESS_HOST_PORT_ID && "tmpRoot" in grant && typeof grant.tmpRoot === "string" && !("scratch" in grant)) {
+    if (id === PROCESS_HOST_PORT_ID && input.isSessionActive && "tmpRoot" in grant && typeof grant.tmpRoot === "string" && !("scratch" in grant)) {
       // Never sweep a caller-supplied shared temp root outside this Host's home.
       const sessions = resolve(grant.tmpRoot) === resolve(homePath(input.dataRoot, "tmp")) ? homePath(input.dataRoot, "sessions") : undefined;
-      const scratch = createShellScratch(grant.tmpRoot, sessions);
+      const scratch = createShellScratch(grant.tmpRoot, sessions, input.isSessionActive);
       finalizers.push(scratch.dispose);
       services[id] = Object.freeze({ ...grant, lifetime, scratch: scratch.value });
     } else services[id] = Object.freeze({ ...grant, lifetime });

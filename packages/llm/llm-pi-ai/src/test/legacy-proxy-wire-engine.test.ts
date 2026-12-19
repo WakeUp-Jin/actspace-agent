@@ -8,6 +8,17 @@ import type { PiAiWireRoute } from "../pi-ai-stream.js";
 const routes: readonly PiAiWireRoute[] = ["openai-completions", "openai-responses", "anthropic-messages"];
 
 describe("LegacyProxyWireEngine", () => {
+  it.each(routes)("disables calls without dropping tools on %s", async route => {
+    const observed: { params?: unknown } = {};
+    const pool = proxyPool();
+    try {
+      const engine = new LegacyProxyWireEngine({ route, providerId: "custom", baseUrl: "https://relay.example", proxies: pool, loadSdk: loaderFor(route, observed) });
+      const original = input(route);
+      for await (const _event of await engine.stream({ ...original, request: { ...original.request, options: { toolChoice: "none" } } })) { /* drain */ }
+      expect(observed.params).toMatchObject({ tools: [expect.anything()], tool_choice: route === "anthropic-messages" ? { type: "none" } : "none" });
+    } finally { await pool.dispose(); }
+  });
+
   it.each(["json", "object", "malformed"])("preserves safe OpenRouter provider details through the SDK (%s)", async (format) => {
     const providerMessage = "tools.1.custom.input_schema: unsupported allOf; sk-fixture12345678 http://user:password@proxy.invalid";
     const detail = { error: { type: "invalid_request_error", message: providerMessage }, request_id: "private-request-id", headers: { authorization: "private-header" } };

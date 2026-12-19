@@ -46,3 +46,29 @@
 - `packages/fs/tool-fs-search/src/node-ports.ts`、`packages/fs/tool-fs-search/src/test/node-ports.test.ts`
 - `scripts/test/host-prompt-cache-prefix-process.test.mjs`、`scripts/test/fixtures/plugin-edit-host.mjs`、`scripts/test/plugin-edit-process.test.mjs`、`scripts/test/host-subagent-fork-cache-process.test.mjs`
 - `docs/design-docs/上下文管理引擎设计/agent-context-engine.md` 及相关设计规范与包说明
+
+### 复审修复（第 4、5、9–12 项）
+
+- 服务器成员的固定规则取自会话绑定。调用未带上下文或上下文不匹配时，保留角色规则，跳过动态补充。
+- Windows 解释器探测属于环境变化。升级、回退或缺失都保留同一份工具定义和脚本提示，审批预览说明实际版本，缺失时调用返回安装建议。
+- 只有启动后的 Runtime 定期清理脚本。打开、排队、执行和关闭中的会话及 fork 共享目录受保护。结合会话日志和脚本活动时间判断七天闲置，只有见过持久日志并确认会话目录已删除才提前清理。
+- 历史读取、侧聊、审批和其他底座归属判断复用 `sessionAgentOwner`。名册记录、会话快照和远程地址继续保留实例 ID。
+- 关键文件包括 `tool-space-remote/src/context.ts`、`tool-pwsh/src/plugin.ts`、Runtime 的 `startup/shell-scratch.ts`、`session/session-controller.ts` 和 `harness/`、`session-transcript/src/paths.ts`、`side-chat/src/plugin.ts`、`tool-runtime/src/prepared-execution.ts`、`agent-host/src/approval.ts`、Harness 工程师及 CLI 和桌面端的会话归属判断。
+- 六项回归均在修复前复现。真实 Host 配合模拟模型的前缀测试 10 项通过，覆盖底座审批不带归属、侧聊重启后的边界提示与免审批读取未打开的父会话历史。未在 Windows 实机或 Electron 界面验收。
+- 复跑 Runtime 后，构建期间的 7 项失败定向重试通过。另有 3 项涉及工具可见性，处理见下方第 2 项复核。
+
+### 复审修复（第 1、2、3、6、7、8 项）
+
+- 未触发允许的变更时，工具声明和英语学习提示保持稳定。最后一步保留工具并要求直接总结，三个协议的直连和兼容适配器都传递禁用调用选项。模型仍要求调用时，Loop 写入拒绝结果并按步数上限结束。
+- 工具开关变更后下一步更新清单，英语学习目标从下一轮生效。搜索和图片生成在执行时读取最新凭据，缺配置返回各自的明确错误。切换英语学习目标时仍立即停止旧目标朗读。
+- 用户要求 fork 沿用父请求中的 Skill 正文，插入的消息各自携带所选 Skill。按用户消息序号记录选择和正文，首步 fork 从父 Journal 补齐复制边界之后才写入的正文，后续步骤沿用已有记录。
+- 轮中压缩后保留重挂的输入和正文直至轮尾，fork 的合成轮尾交接给子会话首轮。历史投影和当前估算共用同一次折叠，投影版本升到 8 以重建旧索引。
+- 关键文件包括 agent-loop 的 `loop.ts`、llm-pi-ai 的两个协议适配器、agent-host 的 `tool-host-services.ts`、english-learning 的 `service.ts`、agent-service 的任务投影与领取逻辑、context-engine 的 `engine.ts` 与 `supplements.ts`、context-skills 与 prompt 的来源、subagent 的 `fork-boundary.ts` 与 `manager.ts`、shared 的 `context-estimate.ts` 和 stats-read-model 的 `context-history-version.ts`。同步对应设计规范和包说明。
+- 六项均先复现失败。验证覆盖协议请求体、同轮开关与学习目标变更、首步与后续 fork、同批插入和清空选择、重复压缩及 SQLite 分批投影。真实 Host 进程使用本地模拟模型，未验证外部服务的缓存命中和计费。
+
+### 第 2 项复核（同轮工具变更）
+
+- 取消 Host 和 ToolRegistry 的整轮开关快照。Agent Loop 每步读取当前工具注册和开关，同一步重试复用清单。自写插件生效和原地启用工具均可在下一步使用。
+- 修复前，`evolution.test.ts` 的 `word_count` 调用被拒，`in-place-tools.test.ts` 的下一步缺少 `read_file`。保留这两份测试。修正 `hand-seed.test.ts` 的旧预期，有无密钥都列出 `web_search`。
+- `host-prompt-cache-prefix-process.test.mjs` 在模型请求期间禁用、再在另一轮启用 `list_directory`，核对下一步出站清单、digest 和记录写入时机。修复前第二次请求仍带禁用工具，修复后通过。同步上下文引擎、工具与设置规范和包说明。
+- 复核后，Runtime 整包 353 项、Agent Loop 106 项、Tool Runtime 117 项、Agent Host 245 项和 Host 前缀进程测试 10 项通过。Agent Host 仅限 Windows 的 1 项跳过。lint、文档、高频读写、规模覆盖与差异空白检查通过。

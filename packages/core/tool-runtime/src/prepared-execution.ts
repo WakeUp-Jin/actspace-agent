@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { sessionAgentOwner } from "@actspace/shared";
 import type { ApprovalReason, ApprovalResourceSummary, CoreEventDataMap, GrantAudience, GrantSuggestion, PermissionMode, RuntimeJsonValue, SessionGrant } from "@actspace/shared/runtime-v2";
 import type { ToolActivationLease } from "./activation-lease.js";
 import { materializeToolArguments } from "./argument-validator.js";
@@ -470,7 +471,7 @@ export class PreparedToolExecution {
     const expiresAt = new Date(requestedAt.getTime() + (this.environment.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS));
     const normalizedArgsDigest = createHash("sha256").update(canonicalJson(hand?.evaluation.arguments ?? this.#args)).digest("hex");
     const grantSuggestions = suggestions ?? await this.#grantSuggestions(reasons);
-    const ownerAgentId = this.environment.ownerAgentId?.();
+    const ownerAgentId = sessionAgentOwner(this.environment.ownerAgentId?.());
     const request: ApprovalRequest = {
       schemaVersion: 1,
       requestId: randomUUID(),

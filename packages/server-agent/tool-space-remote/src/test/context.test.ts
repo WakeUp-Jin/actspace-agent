@@ -22,7 +22,7 @@ function fixture(active?: () => ReturnType<typeof invocation>) {
   let current: ReturnType<typeof invocation> | undefined;
   const source = createSpaceRemoteSource({
     getOpen: id => ({ header: { space: id === "visitor" ? visitor : undefined } }),
-    activeMemberCall: () => active ? { context: active() } : current ? { context: current } : undefined,
+    activeMemberCall: () => active ? { context: active() } : current ? { context: current } : {},
   }, id => id === "local");
   return async (sessionId: string, context?: ReturnType<typeof invocation>) => {
     current = context;
@@ -67,15 +67,19 @@ it("keeps worker and transfer rules fixed while active members and notices chang
   expect(await request("visitor")).toMatchObject([{ system, supplements: [
     { id: "space-info" }, { id: "space-board", text: expect.stringContaining("没有有效") },
   ] }]);
-  expect(await fixture()("visitor")).toEqual([]);
+  const optional = fixture();
+  await optional("visitor", invocation("甲组"));
+  expect(await optional("visitor")).toEqual([{ system, supplements: [] }]);
 });
 
 it("does not inject another Space's prompt or upgrade the visiting worker to coordinator", async () => {
   const request = fixture();
   const input = invocation("甲组");
   input.space.spaceId = "other";
-  expect(await request("visitor", input)).toEqual([]);
+  const fixed = await request("visitor");
+  expect(fixed).toMatchObject([{ system: { sections: [{ id: "space-remote" }] }, supplements: [] }]);
+  expect(await request("visitor", input)).toEqual(fixed);
   input.space.spaceId = "sp";
   input.space.role = "coordinator";
-  expect(await request("visitor", input)).toEqual([]);
+  expect(await request("visitor", input)).toEqual(fixed);
 });

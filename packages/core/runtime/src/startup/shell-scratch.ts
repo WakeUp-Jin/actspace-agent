@@ -1,10 +1,28 @@
-import { lstatSync } from "node:fs";
-import { lstat, opendir, realpath, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, renameSync, rmdirSync } from "node:fs";
+import { lstat, mkdir, opendir, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { canonicalScratchRoot, sessionScriptDirectory } from "@actspace/sandbox/node-ports";
 import type { ProcessHostGrant } from "@actspace/tool-runtime";
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
+
+// Multiple runtimes in one process can share a home. Each guard lives only for its Host lifetime.
+const guards = new Map<string, Set<(id: string) => boolean>>();
+const inUse = (root: string, id: string) => {
+  for (const active of guards.get(root) ?? []) if (active(id)) return true;
+  return false;
+};
+
+// Outside the writable scripts tree. A CLI session can have a log directory without a journal.
+const marker = (root: string, id: string) => join(root, ".script-persisted-" + id);
+
+async function statIfPresent(path: string) {
+  return lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+}
 
 // A write to an existing file does not change its parent's mtime. Descend only into old
 // directories, on the maintenance timer, never on the request path.
@@ -22,18 +40,39 @@ export async function sweepShellScratch(root: string, sessions: string, now = Da
   const scripts = join(root, "scripts");
   const info = await lstat(scripts).catch(() => undefined);
   if (!info?.isDirectory() || await realpath(scripts) !== scripts) return;
-  // Only a missing entry in the persisted catalog indicates deletion. An unavailable
-  // catalog or a Session absent from the live Harness says nothing about its lifetime.
-  const catalog = await lstat(sessions).catch(() => undefined);
+  const catalog = await statIfPresent(sessions);
+  if (catalog && !catalog.isDirectory()) return;
   for await (const entry of await opendir(scripts)) {
     if (!entry.isDirectory() || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(entry.name)) continue;
-    const path = join(scripts, entry.name);
+    const id = entry.name;
+    const path = join(scripts, id);
+    const persisted = marker(root, id);
     try {
-      const deleted = catalog?.isDirectory() && await lstat(join(sessions, entry.name))
-        .then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT");
+      if (inUse(root, id)) continue;
+      let deleted = false;
+      if (catalog) {
+        const session = join(sessions, id);
+        const directory = await statIfPresent(session);
+        if (!directory) deleted = !!(await statIfPresent(persisted))?.isDirectory();
+        else if (directory.isDirectory()) {
+          const journal = await statIfPresent(join(session, "journal.jsonl"));
+          if (journal?.isFile()) {
+            if (!await statIfPresent(persisted)) await mkdir(persisted, { mode: 0o700 });
+            if (journal.mtimeMs > now - WEEK) continue;
+          }
+        }
+      }
       if (!deleted && !await idle(path, now - WEEK)) continue;
       if (await realpath(path) !== path || !(await lstat(path)).isDirectory()) continue;
-      await rm(path, { recursive: true, force: true });
+      // Recheck after async traversal and detach synchronously so a reopen cannot race recursive rm.
+      const detached = join(root, ".script-trash-" + randomUUID());
+      if (inUse(root, id)) continue;
+      renameSync(path, detached);
+      try {
+        if (lstatSync(persisted, { throwIfNoEntry: false })?.isDirectory()) rmdirSync(persisted);
+      } finally {
+        await rm(detached, { recursive: true, force: true });
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("[shell] scratch cleanup failed", error);
     }
@@ -41,15 +80,34 @@ export async function sweepShellScratch(root: string, sessions: string, now = Da
 }
 
 /** Forks inherit the path already present in the parent prompt. Only the binding is process-local. */
-export function createShellScratch(tmpRoot: string, sessions?: string) {
+export function createShellScratch(tmpRoot: string, sessions?: string, isActive?: (id: string) => boolean) {
   const root = canonicalScratchRoot(tmpRoot);
   // Only the private home tmp is swept. A caller-owned temp base can be an OS alias (macOS /tmp).
   if (sessions && !lstatSync(tmpRoot).isDirectory()) throw new Error("Invalid scratch root");
   const owners = new Map<string, string>();
   const owner = (id: string) => owners.get(id) ?? id;
+  const active = (id: string) => {
+    if (isActive?.(id)) return true;
+    for (const parent of owners.values()) if (parent === id) return true;
+    return false;
+  };
+  const group = guards.get(root) ?? new Set<(id: string) => boolean>();
+  group.add(active);
+  guards.set(root, group);
   const value: NonNullable<ProcessHostGrant["scratch"]> = {
     root,
-    directory: sessionId => sessionScriptDirectory(root, owner(sessionId)),
+    directory(sessionId) {
+      const id = owner(sessionId);
+      const path = sessionScriptDirectory(root, id);
+      // Constant work on first use, even if deletion precedes the first hourly sweep.
+      if (sessions && !lstatSync(marker(root, id), { throwIfNoEntry: false })
+        && lstatSync(sessions, { throwIfNoEntry: false })?.isDirectory()
+        && lstatSync(join(sessions, id), { throwIfNoEntry: false })?.isDirectory()
+        && lstatSync(join(sessions, id, "journal.jsonl"), { throwIfNoEntry: false })?.isFile()) {
+        mkdirSync(marker(root, id), { recursive: true, mode: 0o700 });
+      }
+      return path;
+    },
     share(sessionId, ownerSessionId) {
       owners.set(sessionId, owner(ownerSessionId));
       return () => { owners.delete(sessionId); };
@@ -65,7 +123,9 @@ export function createShellScratch(tmpRoot: string, sessions?: string) {
   const timer = sessions ? setInterval(sweep, 60 * 60 * 1000).unref() : undefined;
   return { value: Object.freeze(value), dispose: async () => {
     clearInterval(timer);
-    owners.clear();
     await pending;
+    group.delete(active);
+    if (!group.size) guards.delete(root);
+    owners.clear();
   } };
 }
