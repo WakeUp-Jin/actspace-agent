@@ -31,6 +31,7 @@
 
 - **未验证**：没有重新打包桌面端，也没有在安装态里启动。依据是按运行时的规则（先 runtime、再 `from`）把 142 项各解析一遍，重新生成前后解析到的文件和内容哈希完全相同；读这份清单的测试（runtime 的 `plugin-paths`、`default-harness`，`official-skills` 的模板测试，`plugin-manager` 全部 159 例，脚本测试 `plugin-sources`）都通过。
 - **遗留**：`check:packages` 不在 CI 里，也不在 `pnpm run ci` 里，只靠本地手跑，所以这份清单过期了也能合进 `main`（这次是随 #158 合入的）。这次按要求只重新生成，没有改 CI，登记在技术债「CI 与工程化遗留」。顺带看到 [V1-02](../../design-docs/自进化的方案设计/V1-02-自写插件底座-仓库与插件包.md) 里写的「现在 81 个说明符」已经不对（现在 142 个），没有动，记在同一行。
+- **CI**：PR 的 CI 连着两次红在和这次改动无关的用例上：第一次是 runtime 的 `session-storage-boot.test.ts` 超时（5010 毫秒，上限 5000），第二次是脚本测试 `desktop-forwarding.test.mjs` 里一条用例报 `SESSION_WRITER_LOCKED`。两条在别的分支上都出现过，证据和后续动作记在技术债「CI 与工程化遗留」；两条用例都没有改。
 
 ### 📁 Files Modified
 
