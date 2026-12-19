@@ -157,8 +157,10 @@ jobs:
       - name: Test release CI gate
         run: ruby scripts/test/desktop-release-ci.test.rb
 
+      # run-with-clean-tmp 给测试一个空的临时目录，跑完后里面不该剩东西：测试要删掉自己建的临时目录。
+      # 包测试和桌面端测试的 Test 步骤也经过它。
       - name: Test
-        run: pnpm test:scripts
+        run: node scripts/run-with-clean-tmp.mjs pnpm test:scripts
 
   test-packages:
     name: 包测试 (${{ matrix.shard }}/2)
@@ -203,7 +205,7 @@ jobs:
             args+=(--workspace-concurrency=2)
             test_args+=(--maxWorkers 2)
           fi
-          pnpm -r --no-sort --if-present "${args[@]}" --filter '!@actspace/desktop' --filter '!actspace' test "${test_args[@]}"
+          node scripts/run-with-clean-tmp.mjs pnpm -r --no-sort --if-present "${args[@]}" --filter '!@actspace/desktop' --filter '!actspace' test "${test_args[@]}"
 
   test-desktop:
     name: 桌面端测试 (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -231,7 +233,7 @@ jobs:
       # 片数只由上面的 matrix 决定，这里和 job 名都取 strategy.job-total。
       # 加片数前先核算所有工作流共享的并发额度（见 docs/CICD.md）。
       - name: Test
-        run: pnpm --filter @actspace/desktop exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node scripts/run-with-clean-tmp.mjs pnpm --filter @actspace/desktop exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   build:
     name: 构建与原生验证 (${{ matrix.os }})
