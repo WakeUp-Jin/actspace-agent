@@ -125,12 +125,12 @@ export function compareHost(measured, budget) {
  */
 export function measureRenderer(html, files) {
   const initial = { js: [], css: [] };
-  for (const tag of html.match(/<(?:script|link)\b[^>]*>/g) ?? []) {
-    const target = /\b(?:src|href)="([^"]+)"/.exec(tag)?.[1];
+  for (const tag of html.match(/<(?:script|link)\b[^>]*>/gi) ?? []) {
+    const target = /\b(?:src|href)="([^"]+)"/i.exec(tag)?.[1];
     if (!target || /^[a-z]+:/i.test(target)) continue;
     const file = target.replace(/^\.?\//, "");
-    if (tag.startsWith("<script") || /\brel="modulepreload"/.test(tag)) initial.js.push(file);
-    else if (/\brel="stylesheet"/.test(tag)) initial.css.push(file);
+    if (/^<script\b/i.test(tag) || /\brel="modulepreload"/i.test(tag)) initial.js.push(file);
+    else if (/\brel="stylesheet"/i.test(tag)) initial.css.push(file);
   }
   if (initial.js.length === 0) throw new Error("index.html 里没有入口脚本，构建产物不对");
   const bytes = (names) => names.reduce((sum, name) => {

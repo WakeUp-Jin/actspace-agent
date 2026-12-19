@@ -52,7 +52,7 @@ function resolved(expression, source, depth = 3) {
   if (depth === 0) return expression;
   // 只看当作变量用的名字：字符串里的词、`a.b` 的 b、`{ key: … }` 的 key 都不是。
   const names = new Set(expression.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "").match(/(?<![.\w$])[A-Za-z_$][\w$]*(?![\w$]|\s*:)/g) ?? []);
-  const definitions = Array.from(names, (name) => new RegExp(`^\\s*(?:export\\s+)?const\\s+${name.replace(/\$/g, "\\$")}\\s*=\\s*(.+)$`, "m").exec(source)?.[1]).filter(Boolean);
+  const definitions = Array.from(names, (name) => new RegExp(`^\\s*(?:export\\s+)?const\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=\\s*(.+)$`, "m").exec(source)?.[1]).filter(Boolean);
   return definitions.length === 0 ? expression : `${expression} ${definitions.map((definition) => resolved(definition, source, depth - 1)).join(" ")}`;
 }
 

@@ -60,6 +60,9 @@ test("渲染端：首屏是入口脚本加 modulepreload 和样式表；懒加�
   const files = new Map([["index.html", 600], ["assets/index-AbCd1234.js", 1000], ["assets/vendor-Zz_9-xY0.js", 500], ["assets/index-Qq11Ww22.css", 200], ["assets/SettingsPage-Kk33Ll44.js", 300], ["assets/logo-Mm55Nn66.svg", 50]]);
   const measured = measureRenderer(html, files);
   assert.deepEqual(measured, { initialJs: ["assets/index-AbCd1234.js", "assets/vendor-Zz_9-xY0.js"], initialJsBytes: 1500, initialCssBytes: 200, chunks: ["assets/index-AbCd1234.js", "assets/vendor-Zz_9-xY0.js", "assets/SettingsPage-Kk33Ll44.js"] });
+  // HTML 的标签名和属性名不分大小写，文件名分。
+  const upperCase = '<SCRIPT TYPE="module" SRC="./assets/index-AbCd1234.js"></SCRIPT><LINK REL="modulepreload" HREF="./assets/vendor-Zz_9-xY0.js"><LINK REL="stylesheet" HREF="./assets/index-Qq11Ww22.css">';
+  assert.deepEqual(measureRenderer(upperCase, files), measured);
   assert.throws(() => measureRenderer("<html></html>", files), /没有入口脚本/);
   assert.throws(() => measureRenderer(html, new Map()), /assets\/index-AbCd1234\.js 不在构建产物里/);
 

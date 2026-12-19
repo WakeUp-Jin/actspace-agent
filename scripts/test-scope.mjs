@@ -10,8 +10,9 @@ const EVERYTHING = /^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.npmrc
 /** 包目录之外、却由某个包的测试入口收集的测试文件（apps/desktop/vitest.config.ts 的 main project）。 */
 export const EXTERNAL_TEST_ROOTS = [{ prefix: "scripts/test/desktop-service/", package: "@actspace/desktop" }];
 const TEST_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const TEST_DIR = /(^|\/)(test|tests|__tests__)\//;
 /** 算作「测试代码」的文件：测试文件本身，以及测试目录里的辅助文件。 */
-const TEST_FILE = /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
+const isTestCode = (file) => TEST_NAME.test(file) || TEST_DIR.test(file);
 /** 各项检查的存量基线和清单（含性能守卫清单、启动预算）。它们只该收紧。 */
 const GUARD_DATA = /^scripts\/([\w-]+-(baseline|manifest|coverage|budget)|perf-guards)\.json$/;
 /** 用例的标题：`it("…")`、`test.skip("…")`、`it.each(表)("…")` 里的字符串。`t.test(…)` 这类成员调用不算。 */
@@ -163,7 +164,7 @@ export function changedPlan({ workspace, testScripts, files, scriptTests, guardT
   const related = relatedScriptTests(files, scriptTests, workspace);
   const untested = [...changed].filter((pkg) => {
     const own = files.filter((file) => packageOf(file, workspace) === pkg);
-    return own.some((file) => /\.[cm]?[jt]sx?$/.test(file) && !TEST_FILE.test(file)) && !own.some((file) => TEST_FILE.test(file));
+    return own.some((file) => /\.[cm]?[jt]sx?$/.test(file) && !isTestCode(file)) && !own.some(isTestCode);
   }).map((pkg) => pkg.name).sort();
 
   const skippedPackages = workspace.filter((pkg) => pkg.test).length - selected.length;
@@ -190,7 +191,7 @@ function newestMtime(path) {
  */
 export function staleBuilds(repoRoot, workspace, packages, files) {
   return packages.filter((pkg) => workspace.some((other) => other.dependencies.includes(pkg.name))).filter((pkg) => {
-    const sources = files.filter((file) => file.startsWith(`${pkg.dir}/src/`) && !TEST_FILE.test(file));
+    const sources = files.filter((file) => file.startsWith(`${pkg.dir}/src/`) && !isTestCode(file));
     const newestSource = Math.max(0, ...sources.map((file) => { try { return statSync(join(repoRoot, file)).mtimeMs; } catch { return 0; } }));
     if (newestSource === 0) return false;
     try { return newestMtime(join(repoRoot, pkg.dir, "dist")) < newestSource; } catch { return true; }
