@@ -19,7 +19,7 @@ export const blogPresentation: Record<
 /** 每张角色插画自带的底色（取自 PNG 角落像素）、压在上面的文字色；浅色底需要描边。 */
 export const coverColors = {
   "01": { bg: "#fddfcf", ink: "#3a2a22", light: false },
-  "02": { bg: "#6d91cd", ink: "#fbfaf7", light: false },
+  "02": { bg: "#6d91cd", ink: "#101a36", light: false },
   "03": { bg: "#4a775d", ink: "#f6f2e6", light: false },
   "04": { bg: "#516889", ink: "#f2f5f0", light: false },
   "05": { bg: "#fdf5b7", ink: "#1f2a6b", light: false },
