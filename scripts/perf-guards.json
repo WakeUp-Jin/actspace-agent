@@ -95,7 +95,16 @@
       "what": "用户消息挂载时不读布局，要不要折叠由共用的 ResizeObserver 在排版后量，切换会话不再每轮强制排版一遍（2dc85d60）",
       "tests": [
         { "file": "apps/desktop/src/renderer/test/user-message.test.tsx", "name": "reads no layout while mounting and measures only the messages the browser has laid out" },
-        { "file": "apps/desktop/src/renderer/test/user-message.test.tsx", "name": "shares one observer across messages and releases it with the last one" }
+        { "file": "apps/desktop/src/renderer/test/user-message.test.tsx", "name": "shares one observer across messages and releases it with the last one" },
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "mounting a finished turn reads no layout" }
+      ]
+    },
+    {
+      "id": "entry-animation-settled-per-frame",
+      "what": "入场动画只在刚挂载时播：同一帧里挂载的轮共用一个监听和一次计时，不随轮数增长；没被渲染过的历史轮不留动画对象（12f0e200）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "turns mounted in the same frame share one listener and one timer, released when the window ends" },
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "rows that have not started their entry animation by the end of the entry window never play it" }
       ]
     },
     {
