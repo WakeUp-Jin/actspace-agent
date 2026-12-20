@@ -20,7 +20,7 @@ ActSpace 是一个本地优先的 Agent 工作台：桌面端（Electron）、We
 
 ## 写高频路径前要读
 
-- `docs/coding-standards/perf-memory-conventions.md`：每次请求、流式片段、每帧渲染、IPC 轮询、审批、工具调用会经过的代码，工作量不能随会话长度增长；提交前跑 `pnpm check:hot-path-reads` 和 `pnpm check:scale-tests`。性能任务总表见 `docs/exec-plans/perf-backlog.md`。
+- `docs/coding-standards/perf-memory-conventions.md`：每次请求、流式片段、每帧渲染、IPC 轮询、审批、工具调用会经过的代码，工作量不能随会话长度增长；提交前跑 `pnpm check:hot-path-reads` 和 `pnpm check:scale-tests`。做完的优化要登记守卫测试（`scripts/perf-guards.json`），启动时加载的代码有预算（`scripts/startup-budget.json`），两样都只能收紧。性能任务总表见 `docs/exec-plans/perf-backlog.md`。
 
 ## 代码改完前要读
 
@@ -32,7 +32,7 @@ ActSpace 是一个本地优先的 Agent 工作台：桌面端（Electron）、We
 - `docs/ORCHESTRATION_GUIDE.md`：编排执行模式——主会话派子智能体实现、按难度选模型、并行时的文件归属、由浅入深的检查。
 - `docs/exec-runs/README.md`：夜间模式执行计划时的过程记录和验收文档怎么写；交互模式不写。
 - `docs/design-docs/index.md`：设计文档唯一索引；后端、Runtime、工具、安全等设计从这里进入。
-- `docs/design-docs/agent-plugin-runtime/agent-testing.md`：v2 后端 Agent 测试策略、package lifecycle、Runtime 与 Host 覆盖边界。
+- `docs/design-docs/agent-plugin-runtime/agent-testing.md`：v2 后端 Agent 测试策略、package lifecycle、Runtime 与 Host 覆盖边界；怎么按范围跑测试、怎么保证写了的测试真的在跑。
 - `docs/RELIABILITY.md`：运行稳定性、观测性和上线前的基本要求。
 - `docs/SECURITY.md`：认证、数据处理、外部集成等安全默认约束。
 - `docs/CICD.md`：CI/CD 与供应链安全。
@@ -57,4 +57,5 @@ ActSpace 是一个本地优先的 Agent 工作台：桌面端（Electron）、We
 - prompt、规则、架构约束尽量都版本化落在仓库里。
 - 复杂任务不要只靠聊天上下文，应该落 execution plan。
 - 本地开发启动建议使用 `pnpm dev:log`，终端输出会同步写入根目录 `logs/`；排障时优先查看 `logs/latest-dev.log` 或最近 2 天的 `logs/dev-*.log`。
+- 跑测试按范围来：写代码时 `pnpm test <测试文件或包名>`，一段改动做完 `pnpm test:changed`，提 PR 前才跑全量 `pnpm test`。输出只有汇总和失败摘录，完整日志在 `logs/test/last/`。不靠删用例、跳过用例、放宽基线让测试通过。
 - 完成的代码变更要记到 `docs/histories/`。
