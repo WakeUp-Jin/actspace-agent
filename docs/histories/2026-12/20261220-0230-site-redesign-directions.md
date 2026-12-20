@@ -1,4 +1,4 @@
-## [2026-12-20 02:30] | Task: 官网改版 V8：第一轮三个方向被否，第二轮照参照做整页候选，按用户意见改过一版
+## [2026-12-20 02:30] | Task: 官网改版 V8：第一轮三个方向被否，第二轮照参照做整页候选，改了四版后铺到全站
 
 ### 🤖 Execution Context
 
@@ -19,6 +19,8 @@
 > 看过改过的候选 D 后的答复：描述可以精简一点，标题旁边的一大段话不行；逛这种网页，能用图的就不要用文字，能用文字的就要多精简。新增的「写代码」部分也可以像「全程看得见」那样做成 tab 栏，更直观。「我们的想法」写成一篇博客。
 >
 > 看过第三版后的答复：「全程看得见」和「写代码要用的」展现形式、交互形式都一样，放两行有点多余，是不是可以合并成一个，或者有没有更好的交互方式。博客草稿先留着。
+>
+> 看过第四版后的答复：我觉得可以，那么其他的是不是也可以考虑调整修改一下？PR 就开一个，在这个分支上不断提交就好，我只要审核一次。
 
 ### 🛠 Changes Overview
 
@@ -51,6 +53,17 @@
 - 「全程看得见，管得住」和「写代码要用的，都有」合成一节「全程看得见，要用的都有」：九个页签放在一条栏里，过程三个、功能六个，中间一道分隔线；920px 以下排成三列。页面从八屏变成七屏。
 - 标题字体子集按新标题重新生成。
 
+用户认可第四版之后，铺到全站（下面几条里说的「现在仓库里的」候选页、候选字体和计划文件，这一步之后都不在了）：
+
+- 首页：候选 D 搬到 `pages/index.astro`，拆成 `components/home/` 下的 `Hero`、`Platforms`、`EvolveLoop`、`EvolveDecision`、`Difference`、`Team`、`Features`、`Closing`；文案和示例数据并进 `lib/home-features.ts`，测试跟着重写。页签的键盘操作抽成 `scripts/home-tabs.ts`。旧首页的 `Essentials`、`Mark`、`FeatureShot`、`TodaySection`、`Everywhere`、`Beliefs`、`ClosingSection`、`scripts/home-focus.ts` 和候选页、`preview-warm.css` 都删了。
+- 全站共用：`styles/tokens.css` 换成暖白这一套颜色；`styles/global.css` 重写（页头 68px、深色页脚、8px 圆角按钮、下划线链接、手机上的菜单）；`SiteHeader.astro`、`SiteFooter.astro` 重写；仓库和下载地址挪到 `lib/site-links.ts`。
+- 标题字体改成两层：`scripts/heading-font.mjs` 从构建产物里找标题用字，生成 `src/assets/fonts/` 下两个子集和 `styles/fonts.css`；完整字体的 101 个分片放在 `public/fonts/heading/`，由页面底部的样式表按需加载。`package.json` 加 `fonts`、`fonts:check` 两个命令。
+- 其余页面：文档（标题区去掉底板、h1 和 h2 用衬线、链接和行内代码改中性色）、博客列表、博客文章、更新日志、开发计划、404 都按新样子改。
+- 分享卡片 `public/brand/og-default.png` 按新样子重画，源稿是新增的 `pages/preview/og.astro`。
+- `assets/screenshots/docs/subagent-running.png` 用桌面端示例数据重拍（旧图露出本机路径）。
+- 检查程序报出来顺手修的：博客正文引用块去掉左边条；代码注释和行号的灰色加深到 4.5:1；蓝色博客封面（02）上的字从米白换成深蓝。
+- 文档：`apps/site/DESIGN.md` 整份重写；`PRODUCT.md`、`SCREENSHOTS.md`、`docs/design-docs/site-v8/README.md`、`site-v7/README.md`、`docs/design-docs/index.md` 跟着改；执行计划完成，删除；遗留登记到 `docs/exec-plans/tech-debt-tracker.md`。
+
 两轮都保留的：
 
 - `apps/site/PRODUCT.md`：只记产品事实，给设计当依据。
@@ -79,24 +92,51 @@
 
 博客那篇只写成草稿：博客栏目保留的是作者自己的文章，这篇是按首页五条主张扩写的，发不发、怎么改由作者定。
 
+铺到全站时的几个取舍：
+
+标题字体为什么做两层。候选阶段的子集只含首页的字，铺到文档和博客就不够了：文档 47 页、博客十几篇，以后还会加，每加一篇都要记得重新生成子集，忘了的话新标题里的字会退回系统宋体，一行标题里两种字体。反过来只用完整字体的分片，首页的标题要下载十几个分片（每个 30KB 上下），比一个 57KB 的子集慢。所以子集负责现在已有的标题，分片负责以后新写的字；两层用不同的字体名，分片的样式表放在页面底部加载，不挡首屏。实测首页只下载一个子集，文档和博客文章下载两个，都不碰分片。
+
+衬线用在哪。各页 h1、首页的标题、文档和博客正文的 h2 用衬线；更新日志里每次发布的标题没有换，那一页有上百条，全换成衬线整页太重。h1 以外用衬线的元素要加 `data-serif`，生成脚本靠它找字。
+
+紫色收窄。原来链接、行内代码、博客引用的左边条都是紫色，和候选 D「紫色只给正在起作用的东西」冲突。这些都换成墨色加细下划线或浅底。
+
+只开一个 PR 是用户的要求。候选页原来单独开分支，是为了让首页 V7 先合；现在 V7 的视觉整个被换掉，分开合没有意义，所以把 main 合进来，后面的提交都在同一个分支上。
+
+子 Agent 那张截图：`SCREENSHOTS.md` 早就标了它露出本机路径、建议重拍，只在文档页里时没有处理。放到首页的页签里就显眼了，所以用桌面端的 `subagent-trajectory` 示例场景重拍。
+
 ### Unverified & Leftovers（未验证与遗留）
 
-- **未验证**：只用 Linux 上的 Chrome 看过构建产物（1920、1440、1280、1181、1180、1100、900、640、390、360 十个宽度）；用户机器上正文用的是系统字体（macOS 是 PingFang SC），和截图里的 Noto Sans CJK 粗细略有不同。没在 Safari 和真实手机上看过。
-- **遗留**：
-  - 候选 D 还是一个单页文件，没有拆成组件，也没有替换正式首页；文档页、博客、更新日志、开发计划和 `apps/site/DESIGN.md` 都没有动。
-  - 标题字体只含首页用到的字。铺到其他页面之前要换成完整字体的分片，否则没收进子集的字会退回系统衬线。结尾那条「最新更新」的标题每次发版都变，也受这一条影响。
+- **未验证**：
+  - 只用 Linux 上的 Chrome 看过构建产物（首页、文档、博客列表、博客文章、更新日志、开发计划、404 等十个页面，各十个宽度：1920、1440、1280、1181、1180、1100、900、640、390、360）。用户机器上正文用的是系统字体（macOS 是 PingFang SC），和截图里的 Noto Sans CJK 粗细略有不同。没在 Safari 和真实手机上看过。
+  - 字体分片兜底只验证过一次：在构建后的更新日志页里往 h1 临时写三个子集里没有的字，浏览器去取了三个分片。现有页面没有一个标题用得到分片。
+  - 重新生成子集要访问 fonts.googleapis.com，CI 里不跑，只在本机跑过。
+- **遗留**（需要后续处理的已登记到 `docs/exec-plans/tech-debt-tracker.md`）：
+  - 首页「要用的都有」里读写文件、Review、Skills、模型、用量五张截图是文档页现成的，不是示例数据拍的，界面比其他截图旧。
+  - 1180px 以下舞台是纵向的，插件排在窗口下面，首屏里看不到插件。
+  - 博客草稿 `why-a-self-improving-harness.md` 没有发布，等作者读过；封面暂时借用了 `agent-skill-system.svg`。
   - 各节文字没有逐句用 `humanizer-zh` 过一遍。
-  - 博客草稿没有发布，等作者读过；封面暂时借用了 `agent-skill-system.svg`。`home-features.ts` 里的 `beliefs` 现行首页还在用。
-  - 候选页的短文案（逐项对照、页签）写在 `warm.astro` 里，定稿时并进 `home-features.ts`。
-  - 基础功能的六张截图是文档页现成的，不是用示例数据新拍的，风格比首页其他截图旧一些。
-  - 1180px 以下舞台是纵向的，插件排在窗口下面，首屏里看不到插件；现行首页也是这样。
-  - 抽舞台之后现行首页只对比了首屏（1440、1280、1000、390 四个宽度逐像素一致），首屏以下没有动，也没有对比。
-  - 现行首页的评审是单会话做的，没有按 `impeccable critique` 跑双评审。
-  - `impeccable context` 提示 `apps/site/DESIGN.md` 里有一个指向已不存在路径的引用，没有查；`DESIGN.md` 重写时一起处理。
+  - 结尾那条「最新更新」的标题每次发版都变，长短不定。
+  - 首屏舞台里的窗口照着桌面端界面的颜色画，最浅的一档灰字（`#a3a19b`）对比度 2.6:1，和真实产品一致，没有改。
+  - `public/brand/og-default.svg` 是很早的旧稿，页面不引用，没有删。
+  - 改版前首页的评审是单会话做的，没有按 `impeccable critique` 跑双评审。
   - 截图时发现：Puppeteer 带 `clip` 或 `fullPage` 截图会让页面上的 CSS 动画重新开始，拍到的是动画第一帧。拍带入场动画的页面要加 `captureBeyondViewport: false`，或者先开「减少动态效果」。
-  - 核对字体子集有没有缺字，不能用 `document.fonts.check`：字体没写 unicode-range 时它总是返回 true。要用 fontTools 读子集的 cmap。
+  - 核对字体子集有没有缺字，不能用 `document.fonts.check`：字体没写 unicode-range 时它总是返回 true。要读子集的 cmap（`pnpm --filter @actspace/site fonts:check` 做的就是这件事的简化版：拿页面用字和生成时的清单比）。
 
 ### 📁 Files Modified
+
+铺到全站之后：
+
+- `apps/site/src/pages/index.astro`、`apps/site/src/components/home/`、`apps/site/src/lib/home-features.ts`、`apps/site/src/lib/test/home-features.test.ts`、`apps/site/src/scripts/home-tabs.ts`
+- `apps/site/src/styles/`（`tokens.css`、`global.css`、`fonts.css`、`home.css`、`docs.css`、`blog.css`、`blog-article.css`、`updates.css`）
+- `apps/site/src/components/SiteHeader.astro`、`SiteFooter.astro`、`apps/site/src/layouts/BaseLayout.astro`、`apps/site/src/lib/site-links.ts`
+- `apps/site/scripts/heading-font.mjs`、`apps/site/src/assets/fonts/`、`apps/site/public/fonts/heading/`、`apps/site/package.json`
+- `apps/site/src/pages/roadmap.astro`、`404.astro`、`preview/og.astro`；`apps/site/public/brand/og-default.png`
+- `apps/site/src/lib/markdown/shiki-theme.mjs`、`apps/site/src/lib/blog-presentation.ts`、`apps/site/src/assets/screenshots/docs/subagent-running.png`
+- `apps/site/DESIGN.md`、`PRODUCT.md`、`SCREENSHOTS.md`
+- `docs/design-docs/site-v8/README.md`、`site-v7/README.md`、`docs/design-docs/index.md`、`docs/exec-plans/README.md`、`docs/exec-plans/tech-debt-tracker.md`
+- 删除：候选页 `apps/site/src/pages/preview/{index,warm}.astro`、`components/preview/PreviewHead.astro`、`styles/preview-warm.css`、`public/fonts/preview/`、旧首页组件、`scripts/home-focus.ts`、`scripts/site-header.ts`、执行计划 `docs/exec-plans/active/20261220-site-redesign-v8.md`
+
+候选阶段（其中候选页和候选字体后来已删）：
 
 - `apps/site/PRODUCT.md`
 - `apps/site/src/pages/preview/`（`index.astro`、`warm.astro`）、`apps/site/src/components/preview/PreviewHead.astro`
