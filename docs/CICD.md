@@ -40,7 +40,7 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 
 - `仓库基础检查`（`base-checks.yml` 的 `repository-checks`）：已经是必需检查。
 - `CI 汇总`（`ci.yml` 的 `ci-gate`）汇集全部工程 job。失败或取消会阻止通过。代码改动还要求三端都返回成功回执。普通文档 PR 可按 `changes` 跳过工程 job。先让检查在 PR 上出现，再由获授权的维护者在 **Settings › Rules › Rulesets › main › Require status checks to pass** 中同时要求上述两项。用临时 PR 验证单端断言失败时无法合并，修复后转绿。仅改工作流无法修改远端规则。
-- `守卫数据检查`（`guard-data.yml` 的 `guard-data`）：十几秒跑完。设为必需之前，它失败只是 PR 上的一个红叉，不挡合并。
+- `守卫数据检查`（`guard-data.yml` 的 `guard-data`）：几秒跑完（不装依赖）。设为必需之前，它失败只是 PR 上的一个红叉，不挡合并。
 
 `lint-typecheck`、`test-*`、`build`、`site`、`browser-bridge` 这些 job 自己不要设为必需：纯文档 PR 会跳过它们。分片 job 的 check 名还带片号（`包测试 (1/2)`、`桌面端测试 (2/3)`），改片数就改了名字，也不适合登记成必需检查。GitHub 把 job 级 `if` 跳过的必需 check 当作通过，但把「工作流因为 `paths` / `paths-ignore` 根本没触发」的必需 check 一直显示为 Expected 并卡住合并，所以 CodeQL、`agent-cli-binaries.yml`、`supply-chain-security.yml` 这类仍带工作流级路径过滤的 job 也不能设为必需。
 

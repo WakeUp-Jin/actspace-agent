@@ -278,7 +278,8 @@ test("workflow 的那一步：用目标分支上的脚本判断，PR 改了脚�
   const shell = block[2].replace(new RegExp(`^${block[1]}  `, "gm"), "");
   const runner = mkdtempSync(join(tmpdir(), "actspace-guard-data-runner-"));
   t.after(() => rmSync(runner, { recursive: true, force: true }));
-  const step = ({ root, env }, approved) => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", shell], { cwd: root, encoding: "utf8", env: { ...env, RUNNER_TEMP: runner, APPROVED: String(approved) } });
+  // 没写 shell 的 run 步骤，GitHub 在 Linux 上用 `bash -e` 跑。
+  const step = ({ root, env }, approved) => spawnSync("bash", ["-e", "-c", shell], { cwd: root, encoding: "utf8", env: { ...env, RUNNER_TEMP: runner, APPROVED: String(approved) } });
   /** GitHub 给 PR 准备的 merge commit：第一父提交是目标分支。 */
   const mergePullRequest = ({ git }) => { git("checkout", "--quiet", "main"); git("merge", "--quiet", "--no-ff", "-m", "merge", "pr"); };
 

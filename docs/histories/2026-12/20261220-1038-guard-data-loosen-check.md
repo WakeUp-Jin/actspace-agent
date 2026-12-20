@@ -39,7 +39,8 @@
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- **未验证**：「加标签后通过」这一段在真实的 GitHub 上没有跑过：Agent 不加标签，要等维护者第一次用。本地把工作流里那一步的 shell 原样取出来，在临时仓库里造出 PR 的 merge commit 跑过（`scripts/test/guard-data-check.test.mjs` 的最后一条），`APPROVED=true` 时通过、`false` 时失败；表达式和触发类型用 actionlint 检查过。
+- **在真实的 GitHub 上跑过的**：只有「没有放宽、通过」这一种。引入它的这个 PR 上，job 用了 6 秒，输出 `守卫数据没有放宽（和 HEAD^1 070cea69 比）`。
+- **未验证**：「放宽了、失败」和「加标签后通过」在真实的 GitHub 上没有跑过：这个 PR 自己没有放宽，Agent 也不加标签，要等第一次真的用到。本地把工作流里那一步的 shell 原样取出来，在临时仓库里造出 PR 的 merge commit 跑过（`scripts/test/guard-data-check.test.mjs` 的最后一条），`APPROVED=true` 时通过、`false` 时失败；也在本仓库的浅克隆（`--depth 2`，和 Actions 检出的一样）里跑过。表达式和触发类型用 actionlint 检查过。
 - **要维护者动手的**：在仓库里建 `允许放宽守卫` 标签；要让这个检查挡住合并，在 `main` 的 ruleset 里把「守卫数据检查」加为必需检查。
 - **留意**：Agent 的 PR 用的是维护者的账号，GitHub 上分不出标签是谁加的。「Agent 不自己加这个标签」写进了协作约定，靠约定。
 
