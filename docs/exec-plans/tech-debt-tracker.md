@@ -9,6 +9,7 @@
 ## Windows 桌面体验
 
 - 2026-12-17　多轮实机验收（`docs/histories/2026-12/20261214-2208-windows-compatibility.md`）已覆盖日常会话、文档、Space、设置、后台活动、拒绝审批和退出恢复。单次允许仍由测试客户端操作，桌面「允许」按钮、真实外部引擎账号、Chrome 扩展授权、休眠恢复和多屏待验。无 Git 本地会话与两种 Linux 评测 CLI 已验证，普通用户不能创建文件符号链接，有该能力的 Windows 环境还需运行工作区的 4 项文件链接用例。Windows 当前可使用默认应用和资源管理器，尚无 macOS 的关联应用列表。便携 ZIP 未签名，使用手动更新，远端三端 CI 尚未执行。空配置首窗和 Host 就绪是不同指标，后续在并行构建等高负载下分别记录。
+- 2026-12-20　`pwsh` 插件挂载时要把 PowerShell 启动一次读版本，主 Agent 的挂载做完 Host 才报就绪。装了 PowerShell 7 时这一步不到 3 秒；只有 Windows PowerShell 5.1 的机器上，开机后第一次启动在 4 核 runner 上实测 1.6～10.2 秒（磁盘忙时最慢），全算在 Host 启动里。解释器卡死时每个候选最多等 20 秒。探测失败后这次挂载一直没有 `pwsh`，到下次挂载才重新探测（`docs/histories/2026-12/20261220-1130-pwsh-probe-timeout.md`）。可以改成挂载时只登记工具、探测放到后台或第一次调用前，失败后像沙箱后端那样隔一段时间重试。没有在只有 5.1 的真机上量过。
 
 ## Agent 存储遗留
 
@@ -225,7 +226,6 @@
 | 2026-12-02 | 评估 / 旧结果 | 修复 HV2-03 之前产生的「未评估」记录，`report.json` 里的原因仍是原始 JSON。 | 在页面上重新评估即可；不做迁移。 |
 | 2026-12-02 | Harness 工程师 / 提示词 | 第一条任务文案、会话标题格式，以及「连续两次安静才算结束」的判断是实现时自己定的。 | 真实用几轮后按工程师会话的轨迹再调。 |
 | 2026-12-16 | 评估 / 页面 | 评估运行中，自进化页的「处理中」和后台任务里都没有取消入口（`EvolutionProcessing.tsx` 评估中没有按钮）。验收时只能中断对应的 Harbor 进程来停。 | 给评估中的修改加取消入口，取消时停掉对应的 Harbor 进程和容器。 |
-| 2026-12-16 | space / 测试 | `packages/space/space` 的 `server-member.test.ts` 等改名传播的用例只 sleep 20ms，全仓并行跑测试时偶发失败；单独跑 10/10 通过。第四版第六次全仓验证里挂过一条，和那次改动无关。 | 改成等事件或轮询到条件满足，不靠固定 sleep。 |
 
 ## 手机端 V2 遗留
 
@@ -301,7 +301,7 @@
 | 2026-12-13 | 手机网页端显示 | 第一条命令待批时，把排队的第二条标成「执行了 1 个命令」；约 25 秒的一轮显示成「工作了 1 秒」；已中止的读取、搜索块仍写「读取了 / 搜索了」。 | 改 `apps/web` 时间线时一起修。 |
 | 2026-12-13 | 状态和记录 | 刷新后有时打开另一条普通会话；快照到达前快速发送，可能把默认值写进会话；Agent 查询失败的结果会被缓存，窗口内不重试；旧审批清理可能中止完全同号的新执行；断线时没送达的取消会占用待提交判断的名额。 | 有复现再修。 |
 | 2026-12-13 | 交付文件 | 最终文件落地和交付收据之间没有跨文件的原子事务：整份意图或收据被手工删掉可能重复放置，中止可能留下空暂存文件或临时记录。只在本机 APFS 上用 SIGKILL 验过，没验跨文件系统和断电。 | 有重复交付的反馈再做。 |
-| 2026-12-13 | 测试 | 全量测试在负载下偶发超时，涉及 `packages/external-engine/engine-driver/src/test/driver.test.ts`、`packages/harness-evolution/harness-repo/src/test/evolution-history.test.ts`、`packages/harness-evolution/plugin-manager/src/test/refresh.test.ts`，单个 worker 复跑都通过，没查到具体原因；Space 包的 `server-member.test.ts` 等 20 毫秒就检查改名结果，负载高时可能读到旧名。 | 再次偶发时查原因。 |
+| 2026-12-13 | 测试 | 全量测试在负载下偶发超时，涉及 `packages/external-engine/engine-driver/src/test/driver.test.ts`、`packages/harness-evolution/harness-repo/src/test/evolution-history.test.ts`、`packages/harness-evolution/plugin-manager/src/test/refresh.test.ts`，单个 worker 复跑都通过，没查到具体原因。 | 再次偶发时查原因。 |
 | 2026-12-19 | 服务器设置 / 界面残留 | 配对凭据现在写在本机服务的 `secrets.json` 里，不再用系统钥匙串，但配对进度的第三步还叫「保存到本机钥匙串」，等待和超时提示还在说钥匙串和密钥环（`apps/desktop/src/renderer/components/settings/hosts/HostPairingProgress.tsx`、同目录 `host-copy.ts`、`packages/connections/connections/src/pairing.ts`）。服务器换模型不再重启，`modelConnections.applyRemote` 只有 `write` 一步、只会报 `rejected` 和 `error`，但界面还留着「重启服务」「重新连接」两步和「重启中」状态（同目录 `HostModelSteps.tsx`、`use-host-model-change.ts`，类型 `HostModelStage`）。2026-12-19 核对文档时发现，没有改代码。 | 文案改成「保存本机凭据」一类的说法；换模型的进度收成一步，删掉用不到的阶段和失败码；[设置页规范](../design-docs/frontend/front-设置页规范.md) §9 和[部署后直接可连](../design-docs/agent-plugin-runtime/agent-seed-deploy-and-remote-model.md)第 6 节跟着改。 |
 | 2026-12-19 | 诊断工具 | 内存采样工具（`scripts/diagnostics/heap-monitor/`）只连 Electron 主进程和界面进程。Agent 循环、模型流式解析和会话读写搬到本机服务进程之后，分配采样和 `samples.jsonl` 里都没有服务进程。[性能待办](perf-backlog.md)里 P10、P5、P6、P9 和「实机待重跑」的几项现在都量不到。 | 给服务进程开 inspector（`apps/desktop/src/main/service.ts` 起子进程时传参数），`monitor.mjs` 多连一个端口，并把服务进程的 RSS 和 CPU 记进 `samples.jsonl`。做完再重跑性能待办里的对比。 |
 

@@ -204,6 +204,34 @@ describe("idle Session release", () => {
     } finally { await controller.closeAll(); await storage.close(); }
   });
 
+  it("two resumes that race on a cold Session share one open instead of failing on the writer lease", async () => {
+    const { controller, storage, seed, created } = await setup({ maxIdleSessions: 100 });
+    try {
+      await seed("a");
+      const order: string[] = [];
+      const [first, second] = await Promise.all([
+        controller.resume("a", async () => { order.push("first"); }),
+        controller.resume("a", async () => { order.push("second"); }),
+      ]);
+      expect(second).toBe(first);
+      expect(controller.getOpen("a")).toBe(first);
+      expect(order).toEqual(["first", "second"]);
+      expect(created).toEqual(["a"]);
+    } finally { await controller.closeAll(); await storage.close(); }
+  });
+
+  it("a resume that waited on an open that failed makes its own attempt", async () => {
+    const { controller, storage, seed } = await setup({ maxIdleSessions: 100 });
+    try {
+      await seed("a");
+      const failing = controller.resume("a", async () => { throw new Error("first caller failed"); });
+      const waiting = controller.resume("a");
+      await expect(failing).rejects.toThrow("first caller failed");
+      expect((await waiting).header.sessionId).toBe("a");
+      expect(controller.getOpen("a")).toBeDefined();
+    } finally { await controller.closeAll(); await storage.close(); }
+  });
+
   it("release drops read-model state, pin hooks and listeners it owns", async () => {
     const { controller, storage, seed } = await setup({ maxIdleSessions: 100 });
     try {

@@ -106,6 +106,7 @@ Desktop 和 CLI 分别验证：
 - golden fixture 固定协议事实，不依赖随机时间或真实 provider；
 - 临时 Session 和 artifact 使用测试临时目录，不写真实的主目录和桌面端目录（测试显式传 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR` 或 `--data-dir`）；用完在 `afterEach`、`onTestFinished` 或 `finally` 里删掉。CI 的测试步骤经 `scripts/run-with-clean-tmp.mjs` 跑：它给测试一个空的临时目录，测试通过后里面还剩东西就失败，并按前缀列出剩了什么；
 - 启动真实 Runtime 或 Host 的用例写明时限（同包现有的写法是 `}, 60_000);`）：一次启动在空闲的 4 核机器上要 2～4 秒，Vitest 默认的 5 秒在 CI 上会超时，报出和改动无关的失败；
+- 启动真实 Host 进程的用例，配置里 `listen.port` 写 0，让 Host 自己挑端口，实际端口从 `scripts/test/fixtures/host-start.mjs` 的 `waitForHostStart` 返回值里读。不要先绑一个随机端口、放掉、再把端口号写进配置：Host 几秒后才监听，这中间端口可能被别的进程占走，启动时报 `listen EADDRINUSE`；
 - secret canary 必须覆盖 Session、日志、diagnostics、stdout、error 和 Projection；
 - Browser、network、filesystem 和 shell 使用明确 fake port，测试名称要说明不是实机；
 - 负向 fixture 与正向 package 同等重要，用于证明 verifier 能真正拒绝错误结构。

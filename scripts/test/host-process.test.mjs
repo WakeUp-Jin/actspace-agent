@@ -36,14 +36,13 @@ test('independent Host completes after disconnect and preserves rewritten histor
   const root = await mkdtemp(join(tmpdir(), 'actspace-host-process-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const config = join(root, 'host.json'); const env = { ...process.env };
-  // Ephemeral listener selected by the test parent; production config requires a fixed port.
-  const net = await import('node:net'); const reservation = net.createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening'); const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
+  // The Host picks its port at each start. A production config names a fixed one.
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port: 0 }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
   await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", 'http://127.0.0.1:1', "--model", "test", "--key", "fixture-only"]);
-  let host, diagnostics;
+  let host, port, diagnostics;
   async function start() {
     host = spawn(process.execPath, [cli, 'host', 'serve', '--config', config, '--mock'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    diagnostics = await waitForHostStart(host);
+    ({ port, stderr: diagnostics } = await waitForHostStart(host));
   }
   try {
     await start();

@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CordisContextClass } from "@actspace/cordis-adapter";
-import type { SandboxRequest, SandboxResult, SandboxService } from "@actspace/sandbox/types";
+import type { SandboxHostPort, SandboxRequest, SandboxResult, SandboxService } from "@actspace/sandbox/types";
 import type { BackgroundTaskHost } from "@actspace/background-tasks";
 import { grantCoversProcess, ToolRuntime, type ToolExecutionContext, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
-import { discoverPowerShell, type PowerShell } from "../interpreter.js";
+import { discoverPowerShell, PowerShellProbeError, probeVersion, type PowerShell } from "../interpreter.js";
 import { permissionContract, type Args } from "../permission.js";
 import { apply, registerTools, type PwshToolsService } from "../plugin.js";
 import { createPowerShellExecutor } from "../execution.js";
@@ -58,6 +58,47 @@ describe("Interpreter selection on the executing Host", () => {
     await mkdir(join(root, "pwsh.dll"));
     expect(await discoverPowerShell("win32", env, probe)).toMatchObject({ version: "5.1.123" });
     expect(await discoverPowerShell("win32", env, async () => shim)).toBeUndefined();
+  });
+
+  it("tells an installed interpreter that failed its probe from a missing one", async () => {
+    const env = { Path: "D:\\Apps\\PowerShell\\7", SystemRoot: "C:\\Windows" };
+    const inbox = { path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", version: "5.1.19041.1", identity: "legacy" };
+    const slow = (path: string) => `${path} could not be checked: timed out after 20000ms.`;
+    const failing = async (path: string): Promise<PowerShell | undefined> => { throw new PowerShellProbeError(slow(path)); };
+    // A slow 7 still leaves 5.1 usable, and the result says why 7 was passed over.
+    expect(await discoverPowerShell("win32", env, path => path === inbox.path ? Promise.resolve(inbox) : failing(path)))
+      .toEqual({ ...inbox, fallbackReason: slow(shell.path) });
+    // With nothing selected, every installed interpreter that failed is named.
+    const none = discoverPowerShell("win32", env, failing);
+    await expect(none).rejects.toBeInstanceOf(PowerShellProbeError);
+    await expect(none).rejects.toThrow(`${slow(shell.path)} ${slow(inbox.path)}`);
+    // Anything else a probe throws is a bug, and is not reported as an interpreter that failed.
+    const bug = new Error("probe bug");
+    await expect(discoverPowerShell("win32", env, async () => { throw bug; })).rejects.toBe(bug);
+  });
+
+  it("reports a candidate that could not start or did not answer as a probe failure, not as missing", async () => {
+    const path = join(await temporary(), "pwsh.exe");
+    await writeFile(path, "");
+    const probe = (result: { exitCode?: number | null; stdout?: string; error?: string }) =>
+      probeVersion(path, 1_000, async () => ({ exitCode: 0, stdout: "", stderr: "", ...result }));
+    expect(await probe({ stdout: "7.5.1\r\n" })).toMatchObject({ path, version: "7.5.1" });
+    // Something is installed there, and it is not a PowerShell that can be used.
+    expect(await probe({ stdout: "hello" })).toBeUndefined();
+    expect(await probe({ exitCode: 1, stdout: "7.5.1" })).toBeUndefined();
+    for (const error of ["timed out after 1000ms", `spawn ${path} EPERM`]) {
+      const failed = probe({ exitCode: null, error });
+      await expect(failed).rejects.toBeInstanceOf(PowerShellProbeError);
+      await expect(failed).rejects.toThrow(`${path} could not be checked: ${error}.`);
+    }
+    const run = vi.fn<SandboxHostPort["run"]>(async () => ({ exitCode: 0, stdout: "5.1.19041.1", stderr: "" }));
+    expect(await probeVersion(join(await temporary(), "pwsh.exe"), 1_000, run)).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+    await probeVersion(path, 1_000, run);
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ command: path, timeoutMs: 1_000 }));
+    // The first Windows PowerShell 5.1 start after boot took up to 10.2 s on CI runners, so the default stays at 20 s or more.
+    await probeVersion(path, undefined, run);
+    expect(run.mock.lastCall?.[0].timeoutMs).toBeGreaterThanOrEqual(20_000);
   });
 
   it("keeps the Windows tool definition across upgrades and missing interpreters", async () => {

@@ -362,7 +362,10 @@ test("a stalled child and shell have one quit origin and independent 15 and 35 s
   const startup = service.start().then(() => "ready", error => error.message);
   try {
     let owner;
-    for (let attempt = 0; attempt < 200 && !owner; attempt++) { await sleep(50); owner = await readHostOwner(home); }
+    // The child takes the lock in two steps: the directory, then owner.json. A poll that lands
+    // between them gets a conflict, which here only means the owner is not readable yet.
+    const notYet = error => { if (error.code !== "SESSION_WRITER_LOCKED") throw error; };
+    for (let attempt = 0; attempt < 200 && !owner; attempt++) { await sleep(50); owner = await readHostOwner(home).catch(notYet); }
     assert.equal(owner?.launch, "desktop");
     const start = performance.now();
     let stopped;
