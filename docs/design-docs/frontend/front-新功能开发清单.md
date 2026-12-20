@@ -44,7 +44,7 @@
 | 按区域放在 `R/components/<区域>/` 下（`settings/sections/`、`sidebar/`、`conversation/`、`workbench/`、`composer/` 等），不新建 `features/` | 本页 | 评审 |
 | 区域入口文件只做布局和装配，目标 400 行以内；**任何单个文件超过 500 行就要拆**，纯函数拆成 `.ts` 并写单测，有状态的逻辑拆成 `use-*.ts`。超标文件见[技术债](../../exec-plans/tech-debt-tracker.md) | 本页 | 评审（不做自动检查） |
 | 拆出的模块不反向 import 区域入口；区域内共用的样式常量放该区域的 `styles.ts` | 本页 | 评审 |
-| 首屏只带首屏用得到的代码：只在个别界面用的大依赖（编辑器、图表、公式）经 `React.lazy` 或动态 `import()` 加载；加依赖前看它有没有被装成两个版本 | [什么会让代码留在生产包](../../learnings/2026-10/20261006-dev-only-code-out-of-bundle.md) | `pnpm check:bundle-size`（构建之后跑；desktop 和 web 的首屏 JS 超过登记的上限就失败） |
+| 首屏只带首屏用得到的代码：只在个别界面用的大依赖（编辑器、图表、公式）经 `React.lazy` 或动态 `import()` 加载；加依赖前看它有没有被装成两个版本 | [什么会让代码留在生产包](../../learnings/2026-10/20261006-dev-only-code-out-of-bundle.md) | `pnpm check:startup-budget`（随 `pnpm test` 跑；desktop 和 web 的首屏 JS、CSS 超过登记的上限，该懒加载的页面进了首屏，或登记过的库被打进两份，就失败） |
 
 ## 5. 状态放在哪
 
@@ -105,7 +105,7 @@ pnpm check:frontend-theme
 pnpm check:renderer-bridge
 pnpm check:ipc-channels   # 改了 IPC、契约或 preload 时
 pnpm check:current-docs   # 改了 docs/ 时
-pnpm build && pnpm check:bundle-size   # 加了依赖、动了懒加载边界或包的根入口时
+pnpm build:deps && pnpm check:startup-budget --renderer --web   # 加了依赖、动了懒加载边界或包的根入口时
 ```
 
-`pnpm test` 已包含 `check:renderer-bridge`、`check:ipc-channels` 和几个检查脚本自己的测试；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查运行；`check:bundle-size` 由 CI 在构建之后运行。
+`pnpm test` 已包含 `check:renderer-bridge`、`check:ipc-channels`、启动预算（`scripts/test/startup-budget.test.mjs`）和几个检查脚本自己的测试；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查运行。
