@@ -1,2 +1,4 @@
 User-agent: *
-Disallow: /
+Allow: /
+
+Sitemap: https://actspace-site-preview.apps.grok.bot/sitemap-index.xml
