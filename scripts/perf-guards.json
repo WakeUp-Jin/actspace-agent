@@ -137,6 +137,17 @@
       ]
     },
     {
+      "id": "stream-turn-chrome-bounded",
+      "what": "流式时每来一批文字，轮次导航只重渲染正在输出的那一个刻度，吸顶提问条不重挂监听、不读布局，都不随轮次数增长（090ebae6、c2b5fb92、2fad49cd）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/conversation-turns.test.ts", "name": "hands back the same item for every unchanged turn when the last of" },
+        { "file": "apps/desktop/src/renderer/test/conversation-turns.test.ts", "name": "keeps the streaming turn's item once its reply has outgrown the preview" },
+        { "file": "apps/desktop/src/renderer/test/turn-rail-render.test.tsx", "name": "re-renders one marker per batch of text however many turns there are" },
+        { "file": "apps/desktop/src/renderer/test/turn-rail-render.test.tsx", "name": "stops rendering once the reply has outgrown the preview" },
+        { "file": "apps/desktop/src/renderer/test/pinned-turn-prompt.test.tsx", "name": "流式时只有最后一轮的内容在变：不重挂滚动监听，也不读布局" }
+      ]
+    },
+    {
       "id": "review-reads-incremental",
       "what": "自动审查按会话增量折叠审查上下文，不整份读日志（第三轮 P1，12810fea）",
       "tests": [{ "file": "packages/core/runtime/src/harness/review-session-action.scale.test.ts" }]
