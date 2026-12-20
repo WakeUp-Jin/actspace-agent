@@ -176,8 +176,10 @@ it.each(["existing", "new"] as const)("checks %s destination conflicts before an
 it("reports skipped deletions while writing independent additions and edits", async () => {
   const { cwd, session, prepare } = await fixture();
   const view = await prepare();
-  await rm(join(view.cwd, "notes"));
+  // Create before deleting. On Linux a file created right after a deletion can take over the
+  // deleted file's inode and creation time, which is the identity a rename is matched by.
   await writeFile(join(view.cwd, "added"), "baseline");
+  await rm(join(view.cwd, "notes"));
   await writeFile(join(view.scratch, "script.ps1"), "changed");
   expect(await view.commit()).toEqual([{ path: join("workspace", "项目", "notes") }]);
   expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");

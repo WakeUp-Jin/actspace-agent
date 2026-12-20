@@ -1,0 +1,207 @@
+{
+  "guards": [
+    {
+      "id": "stream-deltas-off-journal",
+      "what": "流式增量不写日志，只走实时通道（第一轮，c6538dd7）",
+      "tests": [
+        { "file": "packages/core/agent-loop/src/test/partial-output.test.ts", "name": "records firstTokenAt on completed messages and omits it when nothing streamed" },
+        { "file": "apps/cli/src/test/runtime-v2.test.ts", "name": "keeps default run ephemeral and persists only when requested" }
+      ]
+    },
+    {
+      "id": "context-estimate-shared",
+      "what": "投影不再每个流式片段深拷贝请求上下文，估算值只在变化时推送、共享同一个冻结对象（第一轮，c6538dd7）",
+      "tests": [
+        { "file": "packages/core/runtime/src/projection/durable-session.test.ts", "name": "pushes contextEstimate only when the estimate changes, frozen and shared instead of copied" }
+      ]
+    },
+    {
+      "id": "request-records-only-changes",
+      "what": "请求记录只在提示词或工具清单变化时写完整内容（第一轮，c6538dd7）",
+      "tests": [
+        { "file": "packages/core/agent-loop/src/test/request-records.test.ts", "name": "writes the prompt and tools on the first request and skips them while unchanged" },
+        { "file": "packages/core/agent-loop/src/test/request-records.test.ts", "name": "does not rewrite the prompt or tools for a retry" },
+        { "file": "packages/core/agent-loop/src/test/request-records.test.ts", "name": "compares with the journal, so a resumed session does not rewrite unchanged records" }
+      ]
+    },
+    {
+      "id": "live-child-reads",
+      "what": "子 Agent 运行时从内存读它的会话，不整份重读日志（第一轮，0e0070a3）",
+      "tests": [
+        { "file": "packages/core/runtime/src/session/live-child-reads.test.ts", "name": "reads live child sessions from memory instead of re-reading their journals" }
+      ]
+    },
+    {
+      "id": "shared-highlighter",
+      "what": "回复渲染共用一个代码高亮实例（第一轮，0e0070a3）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-highlight-reuse.test.tsx", "name": "多条回复、流式多帧都共用同一个高亮实例，不随渲染重建" }
+      ]
+    },
+    {
+      "id": "quiet-panel-polling",
+      "what": "面板轮询拿到没变化的结果时不换引用、不重渲染（2d007c7b、0e0070a3）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/panel-polling-quiet.test.tsx", "name": "keeps the list and unchanged agents by reference when a poll carries no change" },
+        { "file": "apps/desktop/src/renderer/test/panel-polling-quiet.test.tsx", "name": "does not re-render the Context panel hook for a notModified poll, and shows loading only for the first load" },
+        { "file": "apps/desktop/src/renderer/test/panel-polling-quiet.test.tsx", "name": "keeps rendered transcript rows when a running agent's poll returns the same content" }
+      ]
+    },
+    {
+      "id": "context-engine-journal-view",
+      "what": "上下文引擎直接引用日志交出的对话视图，不再每次请求复制（第二轮，015b273f）",
+      "tests": [
+        { "file": "packages/context/context-engine/src/test/trusted-surface.test.ts", "name": "references the Journal's nodes through getContext, reconcile, toLlmInput and projection" },
+        { "file": "packages/session/session-journal/src/test/surface-trust.test.ts", "name": "returns the same frozen view object while the Surface is unchanged" }
+      ]
+    },
+    {
+      "id": "markdown-stream-throttle",
+      "what": "流式 Markdown 解析降频，处理器常驻，已经定下来的块不重渲染（第二轮，297e170c）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-throttle.test.tsx", "name": "块的解析渲染次数不超过每帧解析的 1/4" },
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-throttle.test.tsx", "name": "处理器常驻：同一种管线连续渲染 100 次只建一次处理器" },
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-render-count.test.tsx", "name": "流式追加时，已经冻结的前面的块不重新渲染" },
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-render-count.test.tsx", "name": "历史回复：父组件重渲染、props 没变时，整条回复不重渲染" }
+      ]
+    },
+    {
+      "id": "markdown-lazy-chunks",
+      "what": "数学公式和原始 HTML 的渲染代码按需加载，用不到就不进首屏",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-lazy.test.tsx", "name": "回复里没有 $ 也没有 HTML 标签：两个 chunk 都不加载" }
+      ]
+    },
+    {
+      "id": "render-isolation",
+      "what": "流式每一帧只重渲染正在写的那条消息，侧栏、输入框、右侧面板的外壳不动（2d007c7b）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/render-isolation.test.tsx", "name": "keeps the sidebar and composer shells out of the per-frame render path" },
+        { "file": "apps/desktop/src/renderer/test/render-isolation.test.tsx", "name": "keeps the right panel shell out of the per-frame render path" },
+        { "file": "apps/desktop/src/renderer/test/render-isolation.test.tsx", "name": "does not re-render any shell for events on a background session" }
+      ]
+    },
+    {
+      "id": "render-caches-bounded",
+      "what": "渲染进程的缓存有上限：图片按字节、文件按条数淘汰（2d007c7b）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/render-caches-bounded.test.tsx", "name": "LruCache evicts the least recently used entries by cost and skips oversize entries" },
+        { "file": "apps/desktop/src/renderer/test/render-caches-bounded.test.tsx", "name": "keeps markdown images by bytes: hits for a stable loader, evicts the oldest past the budget" },
+        { "file": "apps/desktop/src/renderer/test/render-caches-bounded.test.tsx", "name": "bounds the file application cache by entry count and keeps recent entries" }
+      ]
+    },
+    {
+      "id": "session-cells-lru",
+      "what": "界面只留最近看过的几个会话的数据，运行中的会话不淘汰（2d007c7b）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/session-store-lru.test.tsx", "name": "evicts the oldest inactive cell once a 6th inactive session has been viewed" },
+        { "file": "apps/desktop/src/renderer/test/session-store-lru.test.tsx", "name": "re-runs the selector only when the cell reference changes, so derived objects stay stable" }
+      ]
+    },
+    {
+      "id": "idle-session-release",
+      "what": "空闲会话从内存里释放，只留最新的几个（2d007c7b）",
+      "tests": [
+        { "file": "packages/core/runtime/src/session/session-release.test.ts", "name": "keeps the newest three idle Sessions and releases the oldest first" },
+        { "file": "packages/core/runtime/src/session/session-release.test.ts", "name": "release drops read-model state, pin hooks and listeners it owns" }
+      ]
+    },
+    {
+      "id": "stream-delta-coalescing",
+      "what": "同一条消息的连续流式增量在一个时间窗里合成一个事件（2d007c7b）",
+      "tests": [
+        { "file": "packages/client/client/src/test/stream-adapter-coalesce.test.ts", "name": "merges consecutive deltas of one message into one event per window, text intact and in order" }
+      ]
+    },
+    {
+      "id": "client-store-append",
+      "what": "客户端会话存储追加一个日志事件时不重扫窗口里已有的事件（2d007c7b）",
+      "tests": [
+        { "file": "packages/client/client/src/test/session-store-append-perf.test.ts", "name": "events already in the window when appending" }
+      ]
+    },
+    {
+      "id": "trajectory-streaming-frame",
+      "what": "轨迹视图流式时每帧只更新正在写的那一行，不重建已经定稿的那一层",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/trajectory-streaming.test.tsx", "name": "grows the streaming assistant row in place without rebuilding the settled layer" },
+        { "file": "apps/desktop/src/renderer/test/trajectory-streaming.test.tsx", "name": "commits projection updates at most once per animation frame" }
+      ]
+    },
+    {
+      "id": "conversation-scroll-bounded",
+      "what": "会话区滚动时只读相邻轮次的位置、只通知新旧两个刻度，不随轮次数增长（2026-12-19 滚动修复）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/conversation-turns.test.ts", "name": "bounds layout reads around the previous turn for" },
+        { "file": "apps/desktop/src/renderer/test/conversation-turns.test.ts", "name": "only notifies the previous and next markers among" }
+      ]
+    },
+    {
+      "id": "review-reads-incremental",
+      "what": "自动审查按会话增量折叠审查上下文，不整份读日志（第三轮 P1，12810fea）",
+      "tests": [{ "file": "packages/core/runtime/src/harness/review-session-action.scale.test.ts" }]
+    },
+    {
+      "id": "request-compaction-lookup",
+      "what": "每次请求查压缩摘要直接从 surface 取，不整份读日志（第三轮 P2，1a300840）",
+      "tests": [{ "file": "packages/core/agent-loop/src/test/context-input.scale.test.ts" }]
+    },
+    {
+      "id": "subagent-panel-incremental",
+      "what": "子 Agent 面板只折叠新增事件，连续轮询不再读归档（第三轮 P3，8f1e6d4b）",
+      "tests": [
+        { "file": "packages/core/runtime/src/session/subagents.scale.test.ts" },
+        { "file": "apps/desktop/src/main/test/subagent-list-ipc.scale.test.ts" }
+      ]
+    },
+    {
+      "id": "archived-events-no-copy",
+      "what": "读旧事件只校验和冻结，不深拷贝（第三轮 P4，45b675b1）",
+      "tests": [{ "file": "packages/session/session-persistence-jsonl/src/test/event-history.scale.test.ts", "name": "reads archived events without copying them and still hands out frozen, equal events" }]
+    },
+    {
+      "id": "open-session-windowed-reads",
+      "what": "打开中的会话读一屏、翻页、展开工具详情只读窗口内的事件（审查修复，2026-11-10）",
+      "tests": [{ "file": "packages/core/runtime/src/session/session-read-projection.scale.test.ts" }]
+    },
+    {
+      "id": "prompt-sources-released",
+      "what": "一轮结束就释放这一轮的提示词来源，主进程内存不随轮数涨（78b8b86f）",
+      "tests": [
+        { "file": "packages/context/prompt/src/test/turn-cache.test.ts", "name": "without accumulating rounds" },
+        { "file": "packages/context/prompt/src/test/turn-cache.test.ts", "name": "retains the 256-entry fallback when terminal notifications never arrive" }
+      ]
+    },
+    {
+      "id": "prompt-cache-prefix",
+      "what": "系统提示词和工具清单不随轮次内的活动变化，模型端的提示词缓存前缀能一直命中（#165，8f5576e8、a2898751）",
+      "tests": [
+        { "file": "scripts/test/host-prompt-cache-prefix-process.test.mjs", "name": "Host prefix stays stable across steps, Turns, DeepSeek disconnect/reconnect and restart for all three roles" },
+        { "file": "scripts/test/host-prompt-cache-prefix-process.test.mjs", "name": "Host applies tool switches on the next step and reads search and image credentials only at execution" },
+        { "file": "packages/context/prompt/src/test/host-context.test.ts", "name": "keeps the catalog in the prefix and appends the selected Skill only to user input" },
+        { "file": "packages/context/context-runtime/src/test/context-texts.test.ts", "name": "changes only the runtime supplement on installation or workspace switch and isolates Chat" },
+        { "file": "packages/llm/llm-pi-ai/src/test/pi-ai-wire-usage.test.ts", "name": "keeps tools and disables calling them on the final step" },
+        { "file": "packages/llm/llm-pi-ai/src/test/legacy-proxy-wire-engine.test.ts", "name": "disables calls without dropping tools on" },
+        { "file": "packages/session/session-transcript/src/test/agent-history.test.ts", "name": "keeps history prompts stable across activity, switching only with the next Harness" },
+        { "file": "packages/space/tool-space/src/test/lifecycle.test.ts", "name": "keeps role definitions and prompts stable across archive and restore" },
+        { "file": "packages/server-agent/tool-space-remote/src/test/context.test.ts", "name": "keeps worker and transfer rules fixed while active members and notices change independently of queued calls" },
+        { "file": "packages/shell/tool-pwsh/src/test/lifecycle.test.ts", "name": "keeps the Windows tool definition across upgrades and missing interpreters" }
+      ]
+    },
+    {
+      "id": "upload-quota-in-memory",
+      "what": "新建上传时的暂存配额从内存里算，不把所有上传的状态文件读一遍（d6f78261）",
+      "tests": [
+        { "file": "packages/host/agent-host/src/test/uploads.test.ts", "name": "counts only a device's unpinned uploads against its staging quota across pin, abort, restart, reconcile and cleanup" }
+      ]
+    },
+    {
+      "id": "startup-budget",
+      "what": "启动时加载的代码不悄悄变多：Host 就绪前加载的模块和第三方包、渲染端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）",
+      "tests": [
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" }
+      ]
+    }
+  ]
+}
