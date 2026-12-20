@@ -36,9 +36,9 @@ Node 能执行、TypeScript 却读不了的写法也按语法错误拒绝。已�
 - **同一个进程里，同样的字节只解析一次。** 解析过的模块按文件的 SHA-256 记住导入表，被拒绝的模块也记着。最多记 1024 份，超出时丢掉最久没用到的那份，对应的模块下次准入时重新解析。
 - **改写后的文本不再解析。** 发布和重新定位改写共享模块的引用时，只是把一个字符串字面量换成另一个。通过核对的模块没有语法错误，表又是一遍读完得到的，所以新文本的导入表从旧表推出来并记住，紧接着的准入不用解析刚写出的文件。
 - **构建时生成的导入表。** `scanModuleImports(text)` 解析一个模块并返回它的导入表。构建脚本可以提前调用它，把结果按文件的 SHA-256 交给 `publishPluginArtifact` 的 `moduleImports`；发布时哈希对得上的模块直接用表，对不上的照旧解析。Default Harness 的表由 `@actspace/runtime` 的构建写进 `files.json`。表决定了哪些导入会被核对，本包不核对表和代码是否一致：只接受和代码同一个来源的表（同一次构建的产物），不要接受制品自带的或别的 Host 传来的。
-- **TypeScript 到第一次要解析时才加载**（8.7 MB，约 0.3 秒）。内置插件都带表，Host 启动时不解析也不加载它；自己写的插件没有表，准入时解析。
+- **TypeScript 到第一次要解析时才加载**（8.7 MB，约 0.3 秒）。内置插件都带表，Host 启动时不解析也不加载它；自己写的插件没有表，准入时解析：批准在某个 Agent 名下的，那个 Agent 的会话第一次运行时才准入，Host 启动和建会话时不碰它；批准在底座上的（只有 Agent 名册出现之前留下的数据才有），Host 启动时就准入。实测见[性能待办](../../../docs/exec-plans/perf-backlog.md)的 S6。
 
-守卫：`tests/plugin-artifact-import-tables.spec.ts` 数解析次数和编译器的加载次数；`@actspace/runtime` 的 `default-harness-import-tables.test.ts` 核对构建出的每份表和重新解析的结果一致、发布 Default Harness 不解析；启动预算（`scripts/startup-budget.json`）的第三方包名单里没有 `typescript`。
+守卫：`tests/plugin-artifact-import-tables.spec.ts` 数解析次数和编译器的加载次数；`@actspace/runtime` 的 `default-harness-import-tables.test.ts` 核对构建出的每份表和重新解析的结果一致、发布 Default Harness 不解析；启动预算（`scripts/startup-budget.json`）的第三方包名单里没有 `typescript`；`scripts/test/plugin-edit-process.test.mjs` 的第 16 条核对某个 Agent 名下有自写插件时，Host 启动、建会话都不加载 TypeScript。
 
 文件清单无法证明任意 JS 的隐藏依赖完整，也不限制任意 `fs` 调用。产物存储由调用方保护为不可变；这是受约束、可信插件的加载协议，不是恶意代码沙箱。相同模块 URL 会共享 ESM 缓存，模块全局可变变量不能承载组合实例状态。释放实例不卸载 ESM 缓存，也不自动删除磁盘产物。
 

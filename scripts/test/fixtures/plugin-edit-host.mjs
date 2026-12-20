@@ -119,7 +119,8 @@ export async function startProvider(fixture) {
 
 /**
  * Starts `actspace host serve` on the fixture (a fresh process every call, same data root) against the
- * provider. `options.customPluginsDisabled` sets the Host's master switch. Returns what a test needs to drive it.
+ * provider. `options.customPluginsDisabled` sets the Host's master switch; `options.nodeArgs` and `options.env` are
+ * Node arguments and environment variables for the Host process only. Returns what a test needs to drive it.
  */
 export async function startHost(fixture, provider, options = {}) {
   const config = join(fixture.root, 'host.json');
@@ -129,7 +130,7 @@ export async function startHost(fixture, provider, options = {}) {
     ...(options.customPluginsDisabled !== undefined ? { customPluginsDisabled: options.customPluginsDisabled } : {}),
   }));
   await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", `http://127.0.0.1:${provider.port}/v1`, "--model", "fixture", "--key", "fixture-only"]);
-  const child = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [...(options.nodeArgs ?? []), cli, 'host', 'serve', '--config', config], { env: { ...env, ...options.env }, stdio: ['ignore', 'pipe', 'pipe'] });
   const host = { child, config, stderrText: '', clients: [], stopped: false };
   child.stderr.on('data', bytes => { host.stderrText += bytes; });
   const { port } = await waitForHostStart(child, { timeoutMs: 90_000 });
