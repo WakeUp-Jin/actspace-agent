@@ -1,0 +1,26 @@
+---
+// 结尾：深色，和页脚连在一起。左边一句话和下载，右边是最近一次更新。
+import { loadReleaseNotes } from '../../lib/releases/parse-release-notes';
+import { RELEASES_URL, REPO_URL } from '../../lib/site-links';
+import { sitePath } from '../../lib/site-path';
+
+const latest = (await loadReleaseNotes())[0];
+---
+<section class="night" aria-labelledby="closing-title">
+  <div class="wrap closing">
+    <div>
+      <h2 id="closing-title">让 Agent 来适应你的项目</h2>
+      <p class="closing-sub">开源，Apache-2.0。会话和设置留在本机。</p>
+      <div class="closing-actions">
+        <a class="btn btn-paper" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载 ActSpace</a>
+        <a class="btn btn-night" href={sitePath('/docs/getting-started/')}>快速开始</a>
+        <a class="btn btn-night" href={REPO_URL} target="_blank" rel="noreferrer noopener">在 GitHub 查看</a>
+      </div>
+    </div>
+    {latest && <a class="latest" href={sitePath(`/updates/#${latest.anchor}`)}>
+      <time datetime={latest.date}>{latest.date.replaceAll('-', '.')} 更新</time>
+      <strong data-serif>{latest.title}</strong>
+      <span>看这次更新了什么</span>
+    </a>}
+  </div>
+</section>

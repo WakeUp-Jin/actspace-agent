@@ -16,7 +16,7 @@ export default defineConfig({
   base,
   output: "static",
   trailingSlash: "always",
-  // /preview/ 下是改版候选页，不进站点地图
+  // /preview/ 下是开发时看效果用的页面，不进站点地图
   integrations: [sitemap({ filter: (page) => !page.includes('/preview/') })],
   markdown: {
     processor: satteri({

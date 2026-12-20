@@ -1,0 +1,27 @@
+---
+// 「几个 Agent 一起做」：三张截图各配一句话。截图重拍方法见 apps/site/SCREENSHOTS.md。
+import { Image } from 'astro:assets';
+import rosterShot from '../../assets/screenshots/home/agent-roster.png';
+import spaceShot from '../../assets/screenshots/home/space-team.png';
+import serversShot from '../../assets/screenshots/home/agent-servers.png';
+import { teamCards } from '../../lib/home-features';
+import { sitePath } from '../../lib/site-path';
+
+const shots = { roster: rosterShot, space: spaceShot, servers: serversShot };
+---
+<section class="band band-white" id="team" aria-labelledby="team-title">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="team-title">事情大了，几个 Agent 一起做</h2>
+      <p>有名字的 Agent 留在名册里，需要时拉进同一个 Space。</p>
+    </div>
+    <ul class="trio">
+      {teamCards.map((item) => <li>
+        <div class="trio-stage"><div class="window"><Image src={shots[item.id]} alt={item.alt} format="webp" quality={86} widths={[900, 1400]} sizes="(max-width: 820px) 170vw, 760px" /></div></div>
+        <h3>{item.title}</h3>
+        <p>{item.body}</p>
+        <a class="link" href={sitePath(item.href)}>{item.link}</a>
+      </li>)}
+    </ul>
+  </div>
+</section>
