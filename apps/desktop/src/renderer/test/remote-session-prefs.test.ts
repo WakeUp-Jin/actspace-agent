@@ -1,6 +1,6 @@
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createRemoteSessionPrefsStore, remoteSessionPrefs, REMOTE_SESSION_PREFS_KEY, resolveRemoteWorkspaceId } from "../target/remote-session-prefs";
 import { useRunTarget } from "../target/use-run-target";
 import { setupBridge } from "./helpers/bridge";
@@ -54,7 +54,8 @@ describe("remote session prefs store", () => {
 
 describe("useRunTarget workspace write-back", () => {
   const key = encodeSessionLocator({ hostId: "server", sessionId: "s1" });
-  afterEach(() => { remoteSessionPrefs.remove(key); });
+  // 先卸载再删记录：hook 还挂着的话，会把刚删掉的工作区按路径又写回去。
+  afterEach(() => { cleanup(); remoteSessionPrefs.remove(key); });
 
   it("looks an old session's workspace up by path once and records it", async () => {
     const call = vi.fn(async () => description);
@@ -77,6 +78,7 @@ describe("useRunTarget workspace write-back", () => {
   it("keeps the same value while nothing changes", async () => {
     const local = { workspaceRoot: "/repo", branch: "main" };
     const { result, rerender } = renderHook(() => useRunTarget({ sessionId: null, locked: false, local }));
+    await act(async () => {});
     const first = result.current;
     rerender();
     expect(result.current).toBe(first);

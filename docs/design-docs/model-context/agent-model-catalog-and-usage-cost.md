@@ -56,7 +56,7 @@ models.dev / OpenRouter public API
 
 ## 目录契约
 
-新增 `packages/util/shared/src/model-catalog.ts` 定义契约，生成数据放在 `packages/util/shared/src/generated/model-catalog.generated.ts`，通过独立的 `@actspace/shared/model-catalog-data` 公开入口消费，避免 renderer 因导入 shared 根入口而打包整份目录。生成脚本为 `scripts/generate-model-catalog.mjs`，不引入新运行时或第三方服务。
+新增 `packages/util/shared/src/model-catalog.ts` 定义契约，生成数据放在 `packages/util/shared/src/generated/model-catalog.generated.ts`，通过独立的 `@actspace/shared/model-catalog-data` 公开入口消费，避免 renderer 因导入 shared 根入口而打包整份目录。`packages/util/shared/src/test/model-catalog-entry-boundary.test.ts` 核对这一条：除 `./model-catalog-data` 外，`package.json` 里每个公开入口都不能加载生成的目录。生成脚本为 `scripts/generate-model-catalog.mjs`，不引入新运行时或第三方服务。
 
 | 字段 | 约束 |
 | --- | --- |

@@ -58,6 +58,17 @@ Windows 启动时先显示加载窗口。本机服务首次就绪前失败，主
 
 - `pnpm dev:log` 启动 Desktop，把监督器、构建、Electron main 和 renderer 日志写入 `logs/dev-*.log`，同时更新 `logs/latest-dev.log`。只清理超过 48 小时的 `dev-YYYYMMDD-HHMMSS.log`。正常关闭窗口后监听进程随之退出，监督器返回 0。初始构建或桌面启动失败仍返回非零。
 - 安装态主进程日志：桌面端目录的 `logs/desktop-v2.log`（超过 5 MB 滚动成 `.log.1`）。
+- 界面出错：主窗口页面的报错也在 `desktop-v2.log` 里，一行一条 JSON，按 `message` 找。
+  - `renderer console error`：页面里 error 级的控制台输出。`details.text` 是正文，`details.source`、`details.line` 是打出它的脚本和行号。
+    - 渲染出错：`[哪一块] render failed`，后面是错误的堆栈和 `Component stack:`（出错的组件一路到根）。紧挨着还有 React 自己打的一条，只有错误消息。
+    - 没接住的异常和 Promise 拒绝：`[uncaught]`、`[unhandled rejection]` 开头的一条带堆栈，浏览器自己报的 `Uncaught …` 一条只有消息。
+    - 其他 `console.error`：错误对象在日志里只剩一行消息，普通对象是 `[object Object]`。
+    - 开发态 React 的警告也是 error 级，会一起记。
+  - `renderer process gone`：渲染进程退出或崩溃，`details.reason` 是原因。
+  - 限量：同一分钟里相同的正文只写一次，不同的最多 20 条，超出时留一条 `renderer console errors over limit`。下一分钟第一条输出到来时，补一条 `renderer console errors skipped`，写上一分钟有多少条因为重复（`repeated`）或超出（`dropped`）没写。应用这次运行写满 500 条后不再记，最后一条是 `renderer console errors stopped`，重启后恢复。单条正文最多 8000 个字符。
+  - 正文里 `sk-` / `key-` / `token-` 开头的密钥、Bearer 令牌、网址里的用户名和密码会去掉，其余照原样。里面可能有出错内容的片段和本机路径，发给别人之前先看一遍。
+  - 安装版的脚本是压缩过的：堆栈里的函数名是短名，位置是打包后文件的 `行:列`。
+  - 资源监控悬浮窗的页面、手机网页端的报错不在这份日志里。
 - 本地更新 helper：桌面端目录的 `tmp/local-update/status.json` 与 `update.log`。
 - `pnpm check:packages`：校验 workspace package、manifest、behavior、codec 和 lifecycle 边界。
 - `pnpm check:v2-legacy-removal -- --strict`：确认当前生产入口没有回连 v1 engine、旧 Session 或已退役能力。

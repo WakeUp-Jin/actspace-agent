@@ -146,6 +146,7 @@ Desktop fork 会将该前缀实际引用的附件与工具制品复制为子会�
 
 - `pnpm dev:log` 写 `logs/dev-YYYYMMDD-HHMMSS.log` 并更新 `logs/latest-dev.log`。只清理同名格式且超过 48 小时的开发日志，保留桌面主进程及其他日志。
 - 安装态 main 日志写桌面端目录的 `logs/desktop-v2.log`，启动时超过 5 MB 就滚动成 `.log.1`，最多占两份；
+- 主窗口页面的报错由主进程写进同一份 `desktop-v2.log`：error 级的控制台输出（渲染出错、没接住的异常和 Promise 拒绝都在这一级）和渲染进程退出。写之前脱敏、截断并限量，条目和限额见 [稳定性与可运维性](../RELIABILITY.md)「本地排障入口」；
 - 每个会话的命令日志跟着会话走，在 `sessions/<id>/bash-log/`；
 - 本地更新 helper 写桌面端目录的 `tmp/local-update/status.json` 与 `update.log`；
 - 日志、Session、Projection 和诊断都不得包含 provider key、Authorization、Cookie、长 Base64 或未经脱敏的外部错误正文。

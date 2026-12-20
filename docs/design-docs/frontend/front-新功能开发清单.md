@@ -35,6 +35,7 @@
 | 看起来是按钮的，用 `R/components/ui/Button` / `IconButton`；保留原生 `<button>` 的要写 `type="button"` 并有可见 focus | [组件规范](front-组件与交互模式规范.md) §2 | `pnpm check:frontend-tokens`（原生按钮数只许减） |
 | 对话框、确认框、菜单、右键菜单、下拉、浮层、悬停卡片只用 `R/components/ui/` 的原语；业务组件不写 `createPortal`、`role="dialog"`，也不为关弹层自己监听 Escape 或 document 点击 | [组件规范](front-组件与交互模式规范.md) §4 | `pnpm check:frontend-tokens` |
 | 只有图标的按钮必须有可读名称和 Tooltip | [组件规范](front-组件与交互模式规范.md) §3 | 评审 |
+| 新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时，外面包 `R/components/ui/ErrorBoundary`，渲染抛错只换掉这一块 | [组件规范](front-组件与交互模式规范.md) §1 | 评审；现有各处（组件规范 §1 的表）由 `R/test/error-boundary.test.tsx` 覆盖 |
 
 ## 4. 文件放在哪、什么时候拆
 
@@ -43,6 +44,7 @@
 | 按区域放在 `R/components/<区域>/` 下（`settings/sections/`、`sidebar/`、`conversation/`、`workbench/`、`composer/` 等），不新建 `features/` | 本页 | 评审 |
 | 区域入口文件只做布局和装配，目标 400 行以内；**任何单个文件超过 500 行就要拆**，纯函数拆成 `.ts` 并写单测，有状态的逻辑拆成 `use-*.ts`。超标文件见[技术债](../../exec-plans/tech-debt-tracker.md) | 本页 | 评审（不做自动检查） |
 | 拆出的模块不反向 import 区域入口；区域内共用的样式常量放该区域的 `styles.ts` | 本页 | 评审 |
+| 首屏只带首屏用得到的代码：只在个别界面用的大依赖（编辑器、图表、公式）经 `React.lazy` 或动态 `import()` 加载；加依赖前看它有没有被装成两个版本 | [什么会让代码留在生产包](../../learnings/2026-10/20261006-dev-only-code-out-of-bundle.md) | `pnpm check:bundle-size`（构建之后跑；desktop 和 web 的首屏 JS 超过登记的上限就失败） |
 
 ## 5. 状态放在哪
 
@@ -72,12 +74,14 @@
 | 打开外部链接一律经 `M/platform-actions.ts` 的 `openExternalSafely`（只放行 `https:`、`http:`、`mailto:`）；不新开窗口，不让主窗口导航到外部页面 | [SECURITY](../../SECURITY.md)「外部打开白名单」「导航防护」 | 评审 |
 | 新注册的 IPC 走 `createIpcRegistrar`，自动做 sender 校验 | [SECURITY](../../SECURITY.md)「IPC sender 校验 fail-closed」 | `pnpm check:ipc-channels` |
 | 明文 Key 不进 renderer：renderer 只拿 `hasApiKey`、连接状态和脱敏错误 | [SECURITY](../../SECURITY.md)「密钥与环境变量管理」 | 评审 |
+| `console.error` 的内容会写进 `desktop-v2.log`：不把密钥、令牌、整段用户内容打进去。要留堆栈就打 `error.stack`，错误对象在日志里只剩一行消息 | [SECURITY](../../SECURITY.md)「页面报错进日志」 | 评审 |
 
 ## 8. 测试与 mock
 
 | 规则 | 详见 | 检查 |
 | --- | --- | --- |
 | 用例里用 `setupBridge` / `overrideBridge` 换 bridge，不给 `window.actspace` 赋值 | [Preload bridge 与 Mock 规范](front-preload-bridge与mock规范.md) §8 | 评审 |
+| 用例里没预期到的 `console.error`（包括 React 的「not wrapped in act」）会让用例失败：预期内的报错接住并断言，act 警告按对照表改用例 | 同上 §8 | `pnpm --filter @actspace/desktop test` |
 | 新增 IPC 时在 `R/mock/handlers.ts` 补默认实现，或明确不补；新增 mock 场景要同步更新验证文档的场景表 | 同上 §4、§7 | 评审 |
 | 拆出的纯函数和 `use-*` hook 要有单测 | 本页第 4 节 | 评审 |
 | `apps/web` 同样受 `check:frontend-tokens` 和 `check:frontend-theme` 约束，原生 `<button>`、`createPortal`、`role="dialog"` 只允许写在 `apps/web/src/ui/` | [Web / PWA 客户端规范](front-web-pwa客户端规范.md) | `pnpm check:frontend-tokens` |
@@ -101,6 +105,7 @@ pnpm check:frontend-theme
 pnpm check:renderer-bridge
 pnpm check:ipc-channels   # 改了 IPC、契约或 preload 时
 pnpm check:current-docs   # 改了 docs/ 时
+pnpm build && pnpm check:bundle-size   # 加了依赖、动了懒加载边界或包的根入口时
 ```
 
-`pnpm test` 已包含 `check:renderer-bridge`、`check:ipc-channels` 和几个检查脚本自己的测试；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查运行。
+`pnpm test` 已包含 `check:renderer-bridge`、`check:ipc-channels` 和几个检查脚本自己的测试；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查运行；`check:bundle-size` 由 CI 在构建之后运行。

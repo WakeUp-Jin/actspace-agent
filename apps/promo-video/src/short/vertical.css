@@ -1,0 +1,84 @@
+/*
+ * 短版的竖屏版式（1080×1920）。分镜和横屏是同一份（film.js），这里只改摆法；
+ * 规则全部挂在 #film.is-portrait 下面，横屏的画面一个像素都不变。
+ *
+ * 竖屏平台会在视频上面盖自己的界面，画面要让开三块地方：
+ *   顶部 10%（192px）      系统状态栏，和「关注 / 推荐」那一排
+ *   底部 24%（460px）      作者名、文案、音乐、进度条
+ *   右侧 18%（194px）      头像、点赞、评论、收藏、转发那一列，从画面一半的高度（960px）往下
+ * 这是抖音、快手、视频号、小红书四家里各取最保守的一个。不是官方数字，也没有在真机上量过，
+ * 出处见 README「短版的竖屏画幅」；右侧那一列的起点资料里写的是 52%–55%，这里按 50% 算。
+ *
+ * 所以这样摆：重画的界面放在上半，全宽都能用，卡片和横屏一样大；标题和要点放在下半，右边让出那一列；底部留空。
+ * 要点不再三条都列着，只显示正在讲的那一条，像字幕一样原地换。
+ * `render --film short-vertical --stills 9.5 --guides` 会把这三块地方涂出来，调版式时对着看；
+ * `scripts/safe-zone.mjs` 逐帧查有没有东西落进去，读的就是下面这四个变量。
+ */
+#film.is-portrait {
+  --safe-top: 192px;
+  --safe-bottom: 460px;
+  --rail: 194px;
+  --rail-top: 960px;
+  /* 下半那块字：左边距；顶边，舞台的卡片到右侧那一列为止，字从它下面 46px 开始；最上面一行（品牌名、功能名）的高度。 */
+  --edge: 72px;
+  --copy-top: calc(var(--rail-top) + 46px);
+  --label: 58px;
+}
+
+#film.is-portrait.show-guides::after {
+  --zone: rgba(194, 55, 44, 0.3);
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--zone), var(--zone)) top / 100% var(--safe-top) no-repeat,
+    linear-gradient(var(--zone), var(--zone)) bottom / 100% var(--safe-bottom) no-repeat,
+    linear-gradient(var(--zone), var(--zone)) right 0 top var(--rail-top) / var(--rail) calc(100% - var(--rail-top) - var(--safe-bottom)) no-repeat;
+}
+
+/* ── 三个功能：色块舞台铺满整个画面，卡片在上半居中，字在下半 ── */
+#film.is-portrait .feature-stage { inset: 0; border-radius: 0; }
+/* 最高的一摞是「自进化」那五张。卡片之间收紧到 16px，它才能整个落在右侧那一列的上面。
+   卡片是从下面升上来入场的，离那一列只有 8px，升起的距离也就只给 8px（横屏是 34px）。 */
+#film.is-portrait .stage-body { --rise: 8px; inset: var(--safe-top) 0 auto; height: calc(var(--rail-top) - 8px - var(--safe-top)); gap: 16px; padding: 0 63px; }
+
+/* 舞台在后面才画，铺满之后会盖住字，所以字要提到它上面。 */
+#film.is-portrait .feature-copy { z-index: 1; left: var(--edge); top: var(--copy-top); width: calc(100% - var(--edge) - var(--rail)); }
+#film.is-portrait .feature-copy .display-m { margin-top: 20px; font-size: 100px; line-height: 1.15; }
+
+/* 顶部是平台的频道栏，品牌名挪下来，和功能名排成一行：品牌名在前（宽 218px），功能名的胶囊跟在后面。
+   「第几个 / 共几个」不再写，胶囊上已经有序号。 */
+#film.is-portrait .chrome { z-index: 1; top: var(--copy-top); left: var(--edge); right: auto; height: var(--label); }
+#film.is-portrait .chrome-brand { gap: 14px; font-size: 32px; }
+#film.is-portrait .chrome-brand img { height: 36px; }
+#film.is-portrait .chrome-chapter { display: none; }
+#film.is-portrait .feature-topic { align-items: center; height: var(--label); padding-left: 242px; }
+#film.is-portrait .feature-topic .topic { --size: 30px; }
+
+/* 要点叠在同一行：轮到谁谁出来（--on 到 --off），上一条先让开。 */
+#film.is-portrait .points { position: relative; height: 64px; margin-top: 24px; border-top: 0; }
+#film.is-portrait .point { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 0 0 28px; border-bottom: 0; animation: flip-in 0.4s var(--ease-out) var(--on) both, flip-out 0.22s ease calc(var(--off) - 0.2s) forwards; }
+#film.is-portrait .point::before { top: 6px; bottom: 6px; width: 6px; border-radius: 3px; animation: none; }
+#film.is-portrait .point b { font-size: 46px; line-height: 1.3; white-space: nowrap; animation: none; }
+
+/* ── 开场卡和收尾卡：内容在顶部和底部之间居中。落到右侧那一列高度上的几行，宽度不超过 692px，两边才都让得开 ── */
+#film.is-portrait .brand,
+#film.is-portrait .closing { padding: var(--safe-top) 0 var(--safe-bottom); }
+
+#film.is-portrait .brand-mark { height: 150px; margin-bottom: 22px; }
+#film.is-portrait .brand-word { font-size: 196px; }
+#film.is-portrait .brand-tagline { margin-top: 44px; font-size: 76px; text-align: center; }
+/* 一句话横屏是一行，竖屏放不下，从「本地」前面断开。 */
+#film.is-portrait .brand-tagline .keep { display: block; }
+#film.is-portrait .brand-chips { gap: 14px; margin-top: 60px; }
+#film.is-portrait .brand-chips .topic { --size: 32px; }
+
+#film.is-portrait .closing-mark { height: 120px; }
+#film.is-portrait .closing-line { font-size: 124px; }
+#film.is-portrait .closing-recap { margin-top: 48px; }
+#film.is-portrait .closing-recap .topic { --size: 32px; }
+#film.is-portrait .closing-links { flex-direction: column; align-items: center; gap: 18px; margin-top: 52px; }
+#film.is-portrait .closing-links b { font-size: 26px; }
+#film.is-portrait .closing-foot { position: static; margin-top: 44px; font-size: 24px; }

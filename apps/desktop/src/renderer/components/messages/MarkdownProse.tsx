@@ -1,4 +1,5 @@
 import { memo, useContext, useId, useMemo, useRef } from "react";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { ReplyStreamingContext } from "./reply-streaming-context";
 import { splitMarkdownBlocks, type MarkdownBlock, type MarkdownBlockSplit } from "./markdown-blocks";
 import { FootnoteNumbersContext, IdPrefixContext, ProseStreamingContext } from "./markdown/contexts";
@@ -59,6 +60,11 @@ function shouldAdvance(parsed: ParseState, visible: string, now: number, caughtU
   return now - parsed.at >= PARSE_INTERVAL_MS;
 }
 
+type MarkdownProseProps = { content: string; writing?: boolean; onOpenWorkspaceFile?: (path: string, line?: number) => void };
+
+/** 所在轮还在流式时，出错的回复不随正文变化重试：每来一段字就把整条回复从头解析一遍，开销跟着回复长度涨。 */
+const STREAMING = Symbol("streaming");
+
 /**
  * 聊天回复的 Markdown 渲染（规范：front-聊天区Markdown渲染规范.md）。
  * 平滑输出 → 降频解析（已解析部分 + 原样尾巴）→ 顶层分块（冻结块复用）→ 合并跨块的 `<details>` → 收集全局定义 →
@@ -66,8 +72,27 @@ function shouldAdvance(parsed: ParseState, visible: string, now: number, caughtU
  * 流式时尾部最多每 100ms 解析一次（front-流式Markdown解析降频规范.md），两次之间只有尾巴组件逐帧更新。
  * 宿主能力走 `MarkdownHostContext`；`onOpenWorkspaceFile` 提供 `openPath`，没有就不可点。
  * `writing`：这条回复是否正在写（平滑输出、末尾渐显、光标）；不传时跟随所在轮是否在流式。
+ * 渲染抛错时这条回复退回原文（规范 §3.7），其余消息不受影响；正文变了或这一轮写完时再渲染一次。
  */
-export const MarkdownProse = memo(function MarkdownProse({ content, writing, onOpenWorkspaceFile }: { content: string; writing?: boolean; onOpenWorkspaceFile?: (path: string, line?: number) => void }) {
+export const MarkdownProse = memo(function MarkdownProse(props: MarkdownProseProps) {
+  const turnStreaming = useContext(ReplyStreamingContext);
+  return (
+    <ErrorBoundary area="markdown" resetKey={turnStreaming ? STREAMING : props.content} fallback={() => <MarkdownSource content={props.content} />}>
+      <RenderedMarkdown {...props} />
+    </ErrorBoundary>
+  );
+});
+
+function MarkdownSource({ content }: { content: string }) {
+  return (
+    <div className="grid gap-2">
+      <p role="alert" className="m-0 text-act-xs text-text-muted">无法渲染这条回复，已显示原文。</p>
+      <div className="markdown-prose whitespace-pre-wrap">{content}</div>
+    </div>
+  );
+}
+
+function RenderedMarkdown({ content, writing, onOpenWorkspaceFile }: MarkdownProseProps) {
   const id = useId();
   const prefix = useMemo(() => `user-content-${id.replace(/:/g, "")}-`, [id]);
   const pipelines = useMemo(() => createPipelineCache(prefix), [prefix]);
@@ -141,4 +166,4 @@ export const MarkdownProse = memo(function MarkdownProse({ content, writing, onO
       </MarkdownHostContext.Provider>
     </div>
   );
-});
+}

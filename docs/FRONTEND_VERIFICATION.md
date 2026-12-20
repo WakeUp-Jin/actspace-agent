@@ -29,8 +29,9 @@ pnpm build
 | `pnpm check:ipc-channels` | IPC channel 以契约为准 |
 | `pnpm check:renderer-bridge` | renderer 只经 `api/<域>` 访问 bridge |
 | `pnpm check:frontend-tokens`、`pnpm check:frontend-theme` | 设计 token 与主题色约束 |
+| `pnpm check:bundle-size` | 桌面渲染端和 Web 的首屏 JS 不超过登记的上限；读构建产物，要先 `pnpm build` |
 
-`check:renderer-bridge`、`check:ipc-channels` 及这些脚本自己的测试已包含在 `pnpm test`；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查（`scripts/check-repo-hygiene.sh`）运行。
+`check:renderer-bridge`、`check:ipc-channels` 及这些脚本自己的测试已包含在 `pnpm test`；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查（`scripts/check-repo-hygiene.sh`）运行；`check:bundle-size` 由 CI 的 `build` job 在 Linux 构建之后运行。
 
 ### 2. 浏览器 Renderer 验证
 
