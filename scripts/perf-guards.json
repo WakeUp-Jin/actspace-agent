@@ -250,11 +250,12 @@
     },
     {
       "id": "startup-budget",
-      "what": "启动时加载的代码不悄悄变多：Host 就绪前加载的模块和第三方包、渲染端和 Web 端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）",
+      "what": "启动时加载的代码不悄悄变多：Host 就绪前、桌面主进程到输入框能用之前加载的模块和第三方包，渲染端和 Web 端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）。桌面主进程那一条要启动真实的 Electron，设了 ACTSPACE_TEST_DESKTOP=1 才跑：CI 的「构建与原生验证」在 Linux 上每个 PR 都跑，发布流程对解开的 Linux 安装包再跑一次",
       "tests": [
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" },
         { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" },
-        { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" }
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" },
+        { "file": "scripts/test/platform.test.mjs", "name": "native: the desktop main process loads no more code before the composer is usable than the startup budget allows" }
       ]
     },
     {
