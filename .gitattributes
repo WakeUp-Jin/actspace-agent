@@ -6,3 +6,6 @@
 *.gif binary
 *.webp binary
 *.pdf binary
+
+# 第三方 skill 里的 Windows 启动器，保持上游的 CRLF，内容要和 skills-lock.json 里的哈希一致
+.agents/skills/impeccable/scripts/impeccable.cmd -text
