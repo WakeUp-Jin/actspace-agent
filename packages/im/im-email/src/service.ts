@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { TextDecoder } from "node:util";
-import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from "imapflow";
-import nodemailer from "nodemailer";
+import type { FetchMessageObject, ImapFlow, MessageStructureObject } from "imapflow";
+import type nodemailer from "nodemailer";
 import type { OutboundReply, SourceAbortSignal, SourceAccount, SourceAccountPreset, SourceConfigSchema, SourceHost, SourcePlugin, SourceReceiveResult, SourceRuntimeAccount, SourceTestInput, SourceTestResult } from "@actspace/shared";
 import { runAccounts, waitForAbort } from "./accounts.js";
 import { SOURCE_TEXTS } from "./texts.js";
@@ -60,7 +60,8 @@ function smtpOptions(account: SourceRuntimeAccount) {
   const c = settings(account);
   return { host: c.smtpHost, port: c.smtpPort, secure: c.smtpSecure, requireTLS: !c.smtpSecure, auth: { user: c.email, pass: c.password }, logger: false as const, debug: false as const, connectionTimeout: 20_000, socketTimeout: 60_000 };
 }
-export type EmailDependencies = { imap: (account: SourceRuntimeAccount) => ImapFlow; smtp: (account: SourceRuntimeAccount) => ReturnType<typeof nodemailer.createTransport>; now: () => number };
+type SmtpTransport = ReturnType<typeof nodemailer.createTransport>;
+export type EmailDependencies = { imap: (account: SourceRuntimeAccount) => ImapFlow | Promise<ImapFlow>; smtp: (account: SourceRuntimeAccount) => SmtpTransport | Promise<SmtpTransport>; now: () => number };
 
 function textPart(node?: MessageStructureObject, kind = "text/plain"): MessageStructureObject | undefined {
   if (!node || node.disposition?.toLowerCase() === "attachment") return;
@@ -84,7 +85,12 @@ export class EmailSource implements SourcePlugin {
   private replies = new Map<string, Promise<"sent" | "gone">>();
   private readonly deps: EmailDependencies;
   constructor(deps: Partial<EmailDependencies> = {}) {
-    this.deps = { imap: a => new ImapFlow(imapOptions(a)), smtp: a => nodemailer.createTransport(smtpOptions(a)), now: () => Date.now(), ...deps };
+    this.deps = {
+      // imapflow, nodemailer and what they pull in are about 2.4 MB of code. They load when a mailbox is first connected, so a Host with no email channel never loads them.
+      imap: async a => { const options = imapOptions(a); return new (await import("imapflow")).ImapFlow(options); },
+      smtp: async a => { const options = smtpOptions(a); return (await import("nodemailer")).default.createTransport(options); },
+      now: () => Date.now(), ...deps,
+    };
   }
 
   async receive(host: SourceHost, account: SourceRuntimeAccount, validity: string, mail: FetchMessageObject, text: () => Promise<string>): Promise<SourceReceiveResult> {
@@ -106,7 +112,9 @@ export class EmailSource implements SourcePlugin {
   }
 
   private async connect(host: SourceHost, account: SourceRuntimeAccount, stop: AbortSignal): Promise<void> {
-    const client = this.deps.imap(account);
+    const client = await this.deps.imap(account);
+    // Nothing is connected yet, and an abort during the load has no listener to close it later.
+    if (stop.aborted) return;
     const close = () => client.close();
     stop.addEventListener("abort", close, { once: true });
     // 消费 error，防 EventEmitter 将断线变成未捕获异常；close 会唤醒重连循环。
@@ -170,8 +178,8 @@ export class EmailSource implements SourcePlugin {
     if (!validWhitelist(input.filter)) return { ok: false, message: whitelistMessage };
     if (!input.account) return { ok: false, message: "请选择邮箱账号。第一版仅支持密码或授权码，不支持 OAuth。" };
     try { settings(input.account); } catch (error) { return { ok: false, message: (error as Error).message }; }
-    const client = this.deps.imap(input.account);
-    const smtp = this.deps.smtp(input.account);
+    const client = await this.deps.imap(input.account);
+    const smtp = await this.deps.smtp(input.account);
     client.on("error", () => {});
     try { await client.connect(); await client.mailboxOpen("INBOX", { readOnly: true }); await smtp.verify(); return { ok: true, message: "IMAP 收信和 SMTP 发信连接正常。" }; }
     catch { return { ok: false, message: "邮箱验证失败。请开启 IMAP/SMTP，核对服务器、端口和授权码；163/126 需支持 IMAP ID。仅支持密码或授权码，不支持 OAuth。" }; }
@@ -193,7 +201,7 @@ export class EmailSource implements SourcePlugin {
     if (!host) throw new Error("邮件来源尚未启动，请稍后重试。");
     const key = `reply:${reply.account.id}:${reply.replyId}`;
     if (await host.state.get(key) === "sent") return "sent";
-    const smtp = this.deps.smtp(reply.account);
+    const smtp = await this.deps.smtp(reply.account);
     const messageId = `<actspace.${createHash("sha256").update(`${reply.account.id}:${reply.replyId}`).digest("hex")}@${settings(reply.account).email.split("@")[1]}>`;
     try {
       const result = await smtp.sendMail({ from: settings(reply.account).email, to: address.to, subject: `Re: ${String(address.subject ?? "").replace(/^Re:\s*/i, "")}`, text: reply.text, messageId, ...(typeof address.messageId === "string" && address.messageId ? { inReplyTo: address.messageId } : {}), references: [...(Array.isArray(address.references) ? address.references.filter((v): v is string => typeof v === "string") : []), ...(typeof address.messageId === "string" && address.messageId ? [address.messageId] : [])], headers: { "Auto-Submitted": "auto-replied" } });

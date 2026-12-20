@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Client, EventDispatcher, LoggerLevel, WSClient } from "@larksuiteoapi/node-sdk";
+import type { WSClient } from "@larksuiteoapi/node-sdk";
 import type { ExternalEvent, OutboundReply, RouteTarget, SourceAbortSignal, SourceConfigSchema, SourceHost, SourcePlugin, SourceReceiveResult, SourceRuntimeAccount, SourceTestInput, SourceTestResult } from "@actspace/shared";
 import { runAccounts, waitForAbort } from "./accounts.js";
 import { SOURCE_TEXTS } from "./texts.js";
@@ -31,14 +31,25 @@ export interface FeishuConnection {
 }
 export type FeishuConnectionFactory = (account: SourceRuntimeAccount) => FeishuConnection;
 
+// The SDK and what it pulls in are about 7 MB of code. It loads on the first call that talks to Feishu, so a Host with no Feishu channel never loads it.
+let sdk: Promise<typeof import("@larksuiteoapi/node-sdk")> | undefined;
+const loadSdk = () => sdk ??= import("@larksuiteoapi/node-sdk");
+
 function sdkConnection(account: SourceRuntimeAccount): FeishuConnection {
   const appId = account.config.appId;
-  if (typeof appId !== "string" || !appId || !account.secret) throw new Error("请填写飞书 App ID 和 App Secret。");
-  const options = { appId, appSecret: account.secret, loggerLevel: LoggerLevel.fatal };
-  const client = new Client(options);
+  const appSecret = account.secret;
+  if (typeof appId !== "string" || !appId || !appSecret) throw new Error("请填写飞书 App ID 和 App Secret。");
+  const create = async () => {
+    const lark = await loadSdk();
+    const options = { appId, appSecret, loggerLevel: lark.LoggerLevel.fatal };
+    return { lark, options, client: new lark.Client(options) };
+  };
+  let created: ReturnType<typeof create> | undefined;
+  const open = () => created ??= create();
   let ws: WSClient | undefined;
+  let closed = false;
   let info: Promise<{ code: number; bot?: { open_id?: string; app_name?: string } }> | undefined;
-  const botInfo = () => info ??= client.request<{ code: number; bot?: { open_id?: string; app_name?: string } }>({ method: "GET", url: "/open-apis/bot/v3/info" });
+  const botInfo = () => info ??= open().then(({ client }) => client.request<{ code: number; bot?: { open_id?: string; app_name?: string } }>({ method: "GET", url: "/open-apis/bot/v3/info" }));
   return {
     async botId() {
       const response = await botInfo();
@@ -50,6 +61,7 @@ function sdkConnection(account: SourceRuntimeAccount): FeishuConnection {
       return typeof name === "string" && name ? name : undefined;
     },
     async chats() {
+      const { client } = await open();
       const targets: RouteTarget[] = [];
       let pageToken: string | undefined;
       for (let page = 0; page < CHAT_PAGES; page++) {
@@ -70,12 +82,15 @@ function sdkConnection(account: SourceRuntimeAccount): FeishuConnection {
       return targets;
     },
     async start(handler, report) {
-      ws = new WSClient({ ...options, onReady: () => report(true), onReconnected: () => report(true), onReconnecting: () => report(false), onError: () => report(false) });
-      await ws.start({ eventDispatcher: new EventDispatcher({}).register({ "im.message.receive_v1": handler }) });
+      const { lark, options } = await open();
+      // close() may have run while the SDK was loading; a socket opened after it would never be closed.
+      if (closed) return;
+      ws = new lark.WSClient({ ...options, onReady: () => report(true), onReconnected: () => report(true), onReconnecting: () => report(false), onError: () => report(false) });
+      await ws.start({ eventDispatcher: new lark.EventDispatcher({}).register({ "im.message.receive_v1": handler }) });
     },
-    close() { ws?.close({ force: true }); },
+    close() { closed = true; ws?.close({ force: true }); },
     async reply(messageId, text, uuid) {
-      const result = await client.im.message.reply({ path: { message_id: messageId }, data: { msg_type: "text", content: JSON.stringify({ text }), uuid } });
+      const result = await (await open()).client.im.message.reply({ path: { message_id: messageId }, data: { msg_type: "text", content: JSON.stringify({ text }), uuid } });
       if (result.code === 230011 || result.code === 230001) return "gone";
       if (result.code !== 0) throw new Error("飞书回复失败，请检查发送消息权限和网络后重试。");
       return "sent";
