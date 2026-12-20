@@ -4,11 +4,13 @@
 //   - every capability directory has a README whose package table lists exactly its packages;
 //   - when the built runtime is available: each package's 类别 / 默认 cell agrees with PLUGIN_CATALOG and
 //     PLUGIN_PACKAGES_OUTSIDE_DEFAULT, and the map's 类别 cell agrees with the capability's packages.
-// The catalog comes from the built runtime (`pnpm --filter @actspace/runtime build`); CI's docs step runs
-// without a build, so the category checks are skipped (with a notice) when it is missing.
+// The catalog comes from the built runtime (`pnpm build:deps`); CI's docs step runs without a build, so the
+// category checks are skipped (with a notice) when it is missing. A build older than the source makes them
+// fail on READMEs that are correct, so a failure from these checks also says to rebuild first.
 import { access, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { rebuildHint } from "./rebuild-hint.mjs";
 
 const LIBRARY = "库";
 const OUTSIDE = "不在默认组合";
@@ -144,7 +146,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const failures = await checkPackageReadmes({ repoRoot, catalog: loaded.catalog, outsideDefault: loaded.outsideDefault });
   if (loaded.skipped) process.stdout.write(`package README category checks skipped: ${loaded.skipped}\n`);
   if (failures.length > 0) {
-    process.stderr.write(`package README check failed (${failures.length}):\n${failures.join("\n")}\n`);
+    // Only the category checks read the build, and they are skipped without a catalog: whatever this run
+    // reports beyond a run without one comes from them.
+    const fromBuild = loaded.catalog !== undefined && failures.length > (await checkPackageReadmes({ repoRoot })).length;
+    process.stderr.write(`package README check failed (${failures.length}):\n${failures.join("\n")}\n${fromBuild ? `${rebuildHint("类别、默认这两列的核对")}\n` : ""}`);
     process.exitCode = 1;
   } else {
     process.stdout.write("package README check passed\n");
