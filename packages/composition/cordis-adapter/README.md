@@ -6,11 +6,22 @@
 
 ## 固定插件产物
 
-`publishPluginArtifact({ sourceRoot, artifactRoot, plugin, files, sharedModules? })` 接受已构建 ESM 和显式文件闭包。每个文件读一次，AST 检查导入，复制到 staging，再按内容身份发布；已有身份先核验再复用。`verifyPluginArtifact` 在准入时重新校验磁盘字节，`importArtifactModule` 只加载已核验产物中列出的模块。发布失败只清理本次 staging，不删除其他产物。
+`publishPluginArtifact({ sourceRoot, artifactRoot, plugin, files, sharedModules?, moduleImports? })` 接受已构建 ESM 和显式文件闭包。每个文件读一次，逐条核对模块的导入，复制到 staging，再按内容身份发布；已有身份先核验再复用。`verifyPluginArtifact` 在准入时重新校验磁盘字节，`importArtifactModule` 只加载已核验产物中列出的模块。发布失败只清理本次 staging，不删除其他产物。
 
 支持 `.mjs` / ESM `.js`、相对静态导入、字面量动态导入及枚举的资源文件；Node builtin 保留。显式共享 Host 模块提供 specifier、文件 URL 和入口 SHA-256，导入改写到该 URL，准入时再次校验；其传递依赖由 Host 负责固定。不要把 Cordis 复制成第二个框架单例。共享 URL 是 Host 环境身份的一部分，不承诺跨机器搬迁后摘要相同；可编辑源目录位置不进入内容身份。
 
 拒绝路径越界、symlink、缺失依赖、未批准的外部导入、非字面量动态导入、直接 require/eval 和原生 `.node` 文件。TypeScript 是现有版本的运行依赖，仅作 AST 解析，不在此编译或打包。调用方必须提供已经构建完成的目录；并发写源目录不具有事务快照保证。
+
+一个模块导入了什么只由它的字节决定，所以解析的结果（导入表：每条导入的名字和它在文本里的位置）可以重复使用，每次准入照旧核对每个文件的 SHA-256、照旧逐条核对导入是否放行。实现在 `src/module-imports.ts` 和 `src/plugin-artifact.ts`：
+
+- **同一个进程里，同样的字节只解析一次。** 解析过的模块按文件的 SHA-256 记住导入表。最多记 1024 份，超出时丢掉最久没用到的那份，对应的模块下次准入时重新解析。
+- **改写后的文本，能推出导入表的不再解析。** 发布和重新定位改写共享模块的引用时，只是把一个字符串字面量换成另一个。模块没有语法错误、TypeScript 也只从头到尾解析了一遍时（导入表的 `wellFormed`），新文本的导入表从旧表推出来并记住，紧接着的准入不用解析刚写出的文件。其余的模块，新文本在准入时照旧解析，因为换掉一个字面量可能改变解析器对别处的理解：
+  - 有语法错误时，解析器靠猜来跳过出错的地方，猜的结果会跟着后面的文本变。`x = /a] ; import h from "host"` 里正则没有结束，解析器让它停在 `]`，后面是一条导入；引用换成文件 URL 之后，URL 的第一个 `/` 成了正则的结尾，后面的内容变成注释，下一行原本在模板字符串里的文字就可能成了一条导入。
+  - 顶层的 `await` 后面同一行不是名字、关键字、数字或字符串时，TypeScript 先把它当名字解析，再从这条语句起当运算符重新解析一遍，两遍的语句拼在一起。两遍对同一段文本的理解可以不同，后面的语句还可能出现两次。
+- **构建时生成的导入表。** `scanModuleImports(text)` 解析一个模块并返回它的导入表。构建脚本可以提前调用它，把结果按文件的 SHA-256 交给 `publishPluginArtifact` 的 `moduleImports`；发布时哈希对得上的模块直接用表，对不上的照旧解析。Default Harness 的表由 `@actspace/runtime` 的构建写进 `files.json`。表决定了哪些导入会被核对，本包不核对表和代码是否一致：只接受和代码同一个来源的表（同一次构建的产物），不要接受制品自带的或别的 Host 传来的。
+- **TypeScript 到第一次要解析时才加载**（8.7 MB，约 0.3 秒）。内置插件都带表，Host 启动时不解析也不加载它；自己写的插件没有表，准入时解析。
+
+守卫：`tests/plugin-artifact-import-tables.spec.ts` 数解析次数和编译器的加载次数；`@actspace/runtime` 的 `default-harness-import-tables.test.ts` 核对构建出的每份表和重新解析的结果一致、发布 Default Harness 不解析；启动预算（`scripts/startup-budget.json`）的第三方包名单里没有 `typescript`。
 
 文件清单无法证明任意 JS 的隐藏依赖完整，也不限制任意 `fs` 调用。产物存储由调用方保护为不可变；这是受约束、可信插件的加载协议，不是恶意代码沙箱。相同模块 URL 会共享 ESM 缓存，模块全局可变变量不能承载组合实例状态。释放实例不卸载 ESM 缓存，也不自动删除磁盘产物。
 

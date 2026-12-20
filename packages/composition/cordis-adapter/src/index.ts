@@ -16,6 +16,7 @@ export * from "./source-loader.js";
 export * from "./service-contract.js";
 export * from "./service-access.js";
 
+export * from "./module-imports.js";
 export * from "./plugin-artifact.js";
 export * from "./cordis-tree.js";
 export * from "./harness-observer.js";
