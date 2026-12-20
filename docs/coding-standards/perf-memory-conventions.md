@@ -74,6 +74,8 @@
 | 静态检查 | 每次提交。扫描整份读日志和深拷贝的写法；超出基线的文件报错，不在高频路径上的要写注释说明 | `pnpm check:hot-path-reads` |
 | 规模测试 | 改了第 1 条里的任何路径。合成 1k 条和 10k 条事件的会话，断言读日志的条数、解析行数、拷贝次数不随规模增长。只计数，不计时 | 随 `pnpm test` 运行；写法见 [测试约定](#规模测试的写法) |
 | 覆盖检查 | 每次提交。核对 `scripts/scale-test-coverage.json`：高频入口都登记了对应的 `*.scale.test.ts`，每个规模测试都比较 1k 与 10k、用读取计数、不计时；静态检查基线里仍整份读日志的文件要么有规模测试，要么列在 `pending` 并写明原因 | `pnpm check:scale-tests` |
+| 守卫清单 | 每次提交。核对 `scripts/perf-guards.json`：每项做完的优化登记的守卫测试都还在、没有被跳过（第 9 条） | `pnpm check:perf-guards` |
+| 启动预算 | 每次提交。真的启动一次 Host、构建一次渲染端，启动时加载的代码不超过 `scripts/startup-budget.json`（第 10 条） | 随 `pnpm test` 运行；单独看用 `pnpm check:startup-budget` |
 | 实机采样 | 大改动之后，或者用户反馈卡顿、内存高的时候。按函数统计分配了多少 MB，和上一轮对比 | [内存采样工具](../tools/heap-monitor/README.md) |
 
 ### 规模测试的写法
@@ -83,10 +85,43 @@
 - 修 bug 时先写规模测试，确认它在旧代码上失败，再修。
 - 文件名以 `.scale.test.ts` 结尾，并登记到 `scripts/scale-test-coverage.json` 的 `entries`（入口文件 → 测试）。`pnpm check:scale-tests` 会核对登记、写法，以及静态检查基线里仍整份读日志的文件是否都有规模测试或 `pending` 理由；`pending` 只能变短。
 
+## 9. 做完的优化要有守卫
+
+一项优化最常见的丢法，不是有人故意删掉它，而是后来加功能时顺手改回了慢的写法，而测试照样全部通过。所以每项优化做完，要留下一个**优化被改没了就会失败**的测试，并登记到 `scripts/perf-guards.json`：
+
+```json
+{
+  "id": "client-store-append",
+  "what": "客户端会话仓库追加事件时不回头扫描窗口里已有的事件",
+  "tests": [{ "file": "packages/client/client/src/test/session-store-append-perf.test.ts", "name": "events already in the window when appending" }]
+}
+```
+
+- `what` 用一句话写这项优化做了什么，带上提交号。`name` 是用例标题里的一段文字；整个文件都是守卫（比如规模测试）就不写 `name`。
+- 守卫用例数的是次数：读了多少行、渲染了几次、调用了几次，不量毫秒，理由和规模测试一样。只有计时基准的优化，补一个计数的用例再登记。
+- 写完守卫后把优化临时改回去，确认守卫会失败，再改回来。不会失败的守卫等于没有。
+- `pnpm check:perf-guards` 核对登记的文件和用例都还在，并且没有 `skip`、`todo`、`skipIf`、`runIf`、`only`。守卫测试被删、改名、跳过都会报错。
+- **守卫只能新增或加强。** 新功能和某条守卫冲突时，先想办法两样都保住。确实要放宽或删掉一条守卫，先问用户，并在 PR 说明里写明放弃了哪项优化、换来了什么。`pnpm test:changed` 发现改动碰到了守卫测试、基线或清单时会提醒这一条。
+
+## 10. 启动时加载的代码有预算
+
+启动变慢通常不是某一次改动造成的，而是一个个 `import` 加进启动路径累积出来的。`scripts/startup-budget.json` 记着两份上限，`scripts/test/startup-budget.test.mjs` 每次都真的量一遍：
+
+| 量什么 | 怎么量 | 预算里的字段 |
+|---|---|---|
+| Host 启动 | 用全新的数据目录把 Host 启动一次，记下它报告就绪之前加载的每个模块文件 | `host.modules`（模块数）、`host.ownBytes`（自己代码的字节数）、`host.externalBytes`（第三方代码的字节数）、`host.externalPackages`（第三方包名单） |
+| 渲染端首屏 | 把渲染端构建到临时目录，读 `index.html` 里的入口脚本、预加载的 chunk 和样式表 | `renderer.initialJsBytes`、`renderer.initialCssBytes`、`renderer.lazyChunks`（必须留在首屏之外的 chunk） |
+
+- 量的是个数和字节数，和机器无关。耗时和内存只打印出来参考，不比对。
+- 启动路径上多了第三方包、任何一个数超过上限，测试失败。先把启动时用不到的代码改成用到时再 `await import()`，渲染端的整页组件放进 `lazy-pages.tsx`。确实必须在启动时加载的，手改预算，并在 PR 说明里写明多出来的是什么。放宽预算和放宽守卫一样，要用户同意。
+- 上限比写入时的数多留 5%。做完优化后跑 `node scripts/check-startup-budget.mjs --tighten`，把上限收紧到当前的数。`--list` 按包列出各占多少，用来找是谁变大了。
+- 预算只在 Linux 上比对（CI 跑的平台）；别的平台上换行符不同，字节数不一样。
+
 ## 自检
 
-提交前对自己改过的高频路径问三个问题：
+提交前对自己改过的高频路径问四个问题：
 
 1. 会话长 10 倍时，这段代码的工作量会变成 10 倍吗？
 2. 这段代码有没有复制一份已经冻结或者刚解析出来的数据？
 3. 一个流式片段、一次 IPC 轮询，会不会触发整份重算？
+4. 有没有往启动路径或首屏上加新的 `import`？
