@@ -45,7 +45,7 @@ function PluginRow({ item, mark, pending, onToggle, onConfigureSpeech }: {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-act-sm font-medium text-text-main">
             <span>{item.title}</span>
-            <span className="rounded-full bg-surface-subtle px-2 py-px font-mono text-act-xxs font-normal text-text-subtle">{item.directory}/</span>
+            <span className="rounded-full bg-surface-subtle px-2 py-px font-mono text-act-xxs font-normal text-text-muted">{item.directory}/</span>
           </div>
           <p className="mt-px text-act-xs text-text-faint">{item.description}</p>
           {item.unavailableReason ? <p className="mt-px text-act-xs text-on-warning">不可用：{item.unavailableReason}</p> : null}

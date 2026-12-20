@@ -129,10 +129,10 @@ function MacLocalUpdateSection() {
               <span className="flex max-w-[430px] flex-col gap-1">
                 <span className="break-all font-mono text-act-xs text-text-faint">{appTargetText}</span>
                 {state?.appExecutablePath ? (
-                  <span className="break-all text-text-subtle">当前进程：{state.appExecutablePath}</span>
+                  <span className="break-all text-text-faint">当前进程：{state.appExecutablePath}</span>
                 ) : null}
                 {typeof state?.appIsPackaged === "boolean" ? (
-                  <span className="text-text-subtle">Electron packaged：{state.appIsPackaged ? "是" : "否"}</span>
+                  <span className="text-text-faint">Electron packaged：{state.appIsPackaged ? "是" : "否"}</span>
                 ) : null}
               </span>
             }
@@ -143,7 +143,7 @@ function MacLocalUpdateSection() {
             description={
               <span className="flex max-w-[430px] flex-col gap-1">
                 <span>构建完成后将退出并重启。</span>
-                {state?.logPath ? <span className="break-all text-text-subtle">日志：{state.logPath}</span> : null}
+                {state?.logPath ? <span className="break-all text-text-faint">日志：{state.logPath}</span> : null}
                 {reason ? <span className="text-on-danger">{reason}</span> : null}
                 {status ? <span className={status.includes("失败") ? "text-on-danger" : "text-text-muted"}>{status}</span> : null}
               </span>

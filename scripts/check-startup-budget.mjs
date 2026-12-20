@@ -4,22 +4,25 @@
 //   host      像桌面端那样把 Host 真的启动一次（apps/cli/dist/cli.js host serve --desktop，全新的数据目录，假模型），
 //             记下它报告就绪之前加载的每个模块文件：模块个数、自己代码的字节数、第三方代码的字节数、第三方包的名单。
 //   renderer  把渲染端构建到临时目录，读 index.html：首屏要加载的 JS、CSS 字节数（入口脚本和它静态依赖的 chunk），
-//             以及应该按需加载的页面是不是还在首屏之外。
-// 预算记在 scripts/startup-budget.json，上限比写入时的数多留 5%。超出就失败，修法按顺序：
-//   1. 启动时用不到的代码改成用到时再 `await import()`（渲染端的整页组件放进 lazy-pages.tsx）；
-//   2. 确实必须在启动时加载，手改预算文件（加包名、调上限），并在 PR 说明里写明多出来的是什么。放宽预算要用户同意。
+//             应该按需加载的页面是不是还在首屏之外，只该有一份的库是不是被打进了两份。
+//   web       同样的办法量 Web / PWA（apps/web）的首屏 JS、CSS。
+// 预算记在 scripts/startup-budget.json，上限比写入时的数多留 5%（两个前端的首屏 JS 只留了 3%）。超出就失败，修法按顺序：
+//   1. 先查是什么变大了。前端常见的三种：同一个库装了两个版本、两份都进了包；只该懒加载的代码被首屏静态 import；
+//      包的根入口把生成的数据带了进来。查法见 docs/learnings/2026-10/20261006-dev-only-code-out-of-bundle.md 第 4、5 节；
+//   2. 启动时用不到的代码改成用到时再 `await import()`（渲染端的整页组件放进 lazy-pages.tsx）；
+//   3. 确实必须在启动时加载，手改预算文件（加包名、调上限），并在 PR 说明里写明多出来的是什么。放宽预算要用户同意。
 // 用法：
-//   node scripts/check-startup-budget.mjs [--host] [--renderer]   不写就两部分都查
-//   加 --list     按包列出模块数和字节数，找是谁变大了
-//   加 --tighten  把预算收紧到当前的数（只会变小；做完优化之后用）
-// Host 部分要先 pnpm build:deps。预算只在 Linux 上比对（CI 跑的平台）：别的平台上换行符不同，字节数不一样。
+//   node scripts/check-startup-budget.mjs [--host] [--renderer] [--web]   不写就三部分都查
+//   加 --list     Host 按包列出模块数和字节数，前端列出首屏的每个文件，找是谁变大了
+//   加 --tighten  把预算收紧到当前的数加 5%（只会变小，已经更紧的不动；做完优化之后用）
+// 三部分都要先 pnpm build:deps。预算只在 Linux 上比对（CI 跑的平台）：别的平台上换行符不同，字节数不一样。
 // 同一份检查也在 scripts/test/startup-budget.test.mjs 里，随 pnpm test:scripts 跑。
 import { exec, fork } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { packageOf, readWorkspace } from "./test-scope.mjs";
@@ -119,36 +122,89 @@ export function compareHost(measured, budget) {
   return { problems, notices };
 }
 
-/**
- * 从构建好的渲染端算首屏要加载的文件：index.html 里的入口脚本、Vite 给入口静态依赖的 chunk 写的 modulepreload、样式表。
- * `files` 是构建产物里的全部文件（相对产物目录的 POSIX 路径）到字节数的表。
- */
-export function measureRenderer(html, files) {
-  const initial = { js: [], css: [] };
-  for (const tag of html.match(/<(?:script|link)\b[^>]*>/gi) ?? []) {
-    const target = /\b(?:src|href)="([^"]+)"/i.exec(tag)?.[1];
-    if (!target || /^[a-z]+:/i.test(target)) continue;
-    const file = target.replace(/^\.?\//, "");
-    if (/^<script\b/i.test(tag) || /\brel="modulepreload"/i.test(tag)) initial.js.push(file);
-    else if (/\brel="stylesheet"/i.test(tag)) initial.css.push(file);
-  }
-  if (initial.js.length === 0) throw new Error("index.html 里没有入口脚本，构建产物不对");
-  const bytes = (names) => names.reduce((sum, name) => {
-    if (!files.has(name)) throw new Error(`index.html 引用的 ${name} 不在构建产物里`);
-    return sum + files.get(name);
-  }, 0);
-  return { initialJs: initial.js, initialJsBytes: bytes(initial.js), initialCssBytes: bytes(initial.css), chunks: [...files.keys()].filter((name) => name.endsWith(".js")) };
+/** 两个前端：在哪个目录构建、提示里怎么称呼、首屏超了之后怎么修。 */
+export const FRONTENDS = {
+  renderer: { app: "apps/desktop", label: "渲染端", fix: "首屏用不到的页面和大依赖放到 lazy-pages.tsx 或用到时再 import" },
+  web: { app: "apps/web", label: "Web 端", fix: "首屏用不到的页面和大依赖改成用到时再 import" },
+};
+
+/** 标签里一个属性的值，单引号双引号都认；`data-href` 这样带前缀的不算 `href`。 */
+function attribute(tag, name) {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag);
+  return match ? (match[1] ?? match[2]) : undefined;
 }
 
-/** 把渲染端构建到临时目录再量，不依赖 apps/desktop/dist 是不是最新的。 */
-export async function measureRendererBuild({ root = repoRoot } = {}) {
+/**
+ * 一个 chunk 开头的静态 import 引用的地址。只读开头：Rollup 把静态 import 排在 chunk 最前面，Vite 至多在它们前面加一行
+ * `__vite__mapDeps`；往后找会把代码里长得像 import 的字符串也算进来。
+ */
+export function staticImports(code) {
+  const statement = /import\s*(?:[^"'();]*?\bfrom\s*)?["']([^"']+)["'];?\s*/y;
+  statement.lastIndex = /^const __vite__mapDeps=[^\n]*\n/.exec(code)?.[0].length ?? 0;
+  const targets = [];
+  for (let match = statement.exec(code); match; match = statement.exec(code)) targets.push(match[1]);
+  return targets;
+}
+
+/**
+ * 从构建好的前端算首屏要加载的文件：index.html 里的入口脚本和样式表，加上入口静态依赖的 chunk。
+ * 静态依赖的 chunk 从两处认：Vite 写进 index.html 的 modulepreload，和每个文件开头的 import 语句。
+ * 两处平时是同一批文件；关掉 Vite 的 `build.modulePreload` 之后只剩后一处，所以两处都看。动态 `import()` 的不算。
+ * `files` 是构建产物里的全部文件（相对产物目录的 POSIX 路径）到字节数的表，`read(name)` 返回一个文件的内容。
+ */
+export function measureRenderer(html, files, read = () => "") {
+  const initial = { js: [], css: [] };
+  const add = (list, file) => { if (!list.includes(file)) list.push(file); };
+  for (const tag of html.match(/<(?:script|link)\b[^>]*>/gi) ?? []) {
+    const script = /^<script\b/i.test(tag);
+    const rel = script ? null : attribute(tag, "rel")?.toLowerCase();
+    const target = attribute(tag, script ? "src" : "href");
+    if (!target || (!script && rel !== "modulepreload" && rel !== "stylesheet")) continue;
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) {
+      if (rel === "stylesheet") continue;
+      throw new Error(`index.html 引用了不在构建产物里的脚本 ${target}，首屏的 JS 量不全`);
+    }
+    // Vite 的地址有两种：桌面端相对 index.html（./assets/…），Web 从站点根算起（/assets/…），站点根就是 index.html 所在目录。
+    add(rel === "stylesheet" ? initial.css : initial.js, target.replace(/^\.?\//, ""));
+  }
+  if (initial.js.length === 0) throw new Error("index.html 里没有入口脚本，构建产物不对");
+  const sizeOf = (name) => {
+    if (!files.has(name)) throw new Error(`首屏要加载的 ${name} 不在构建产物里`);
+    return files.get(name);
+  };
+  let initialJsBytes = 0;
+  // initial.js 边走边长：每个文件静态 import 的 chunk 接在后面，直到没有新的。
+  for (const file of initial.js) {
+    initialJsBytes += sizeOf(file);
+    for (const target of staticImports(read(file))) {
+      if (target.startsWith(".")) add(initial.js, posix.join(posix.dirname(file), target));
+    }
+  }
+  return { initialJs: initial.js, initialJsBytes, initialCssBytes: initial.css.reduce((sum, name) => sum + sizeOf(name), 0), chunks: [...files.keys()].filter((name) => name.endsWith(".js")) };
+}
+
+/**
+ * 把一个前端构建到临时目录再量，不依赖它的 dist 是不是最新的。
+ * `singleCopy` 是「库名 → 这个库自己的一段文字」：在全部 JS 里数这段文字出现几次，结果放在 `copies` 里。
+ * 返回的 `files` 是产物里每个文件的字节数。
+ */
+export async function measureRendererBuild({ root = repoRoot, app = FRONTENDS.renderer.app, singleCopy = {} } = {}) {
   const out = await mkdtemp(join(tmpdir(), "actspace-renderer-budget-"));
   try {
-    await promisify(exec)(`pnpm exec vite build --outDir "${out}" --emptyOutDir --logLevel error`, { cwd: join(root, "apps", "desktop"), maxBuffer: 16 * 1024 * 1024 })
-      .catch((error) => { throw new Error(`渲染端构建失败：\n${error.stdout ?? ""}${error.stderr ?? error.message}`); });
+    await promisify(exec)(`pnpm exec vite build --outDir "${out}" --emptyOutDir --logLevel error`, { cwd: join(root, app), maxBuffer: 16 * 1024 * 1024 })
+      .catch((error) => { throw new Error(`${app} 构建失败：\n${error.stdout ?? ""}${error.stderr ?? error.message}`); });
     const files = new Map(readdirSync(out, { withFileTypes: true, recursive: true }).filter((entry) => entry.isFile())
       .map((entry) => [relative(out, join(entry.parentPath, entry.name)).replaceAll("\\", "/"), statSync(join(entry.parentPath, entry.name)).size]));
-    return measureRenderer(readFileSync(join(out, "index.html"), "utf8"), files);
+    const read = (name) => readFileSync(join(out, name), "utf8");
+    const measured = measureRenderer(read("index.html"), files, read);
+    const copies = Object.fromEntries(Object.keys(singleCopy).map((name) => [name, 0]));
+    if (Object.keys(singleCopy).length > 0) {
+      for (const chunk of measured.chunks) {
+        const code = read(chunk);
+        for (const [name, marker] of Object.entries(singleCopy)) copies[name] += code.split(marker).length - 1;
+      }
+    }
+    return { ...measured, copies, files };
   } finally {
     await rm(out, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   }
@@ -159,18 +215,27 @@ function chunkName(file) {
   return /^assets\/(.+)-[\w-]{8}\.js$/.exec(file)?.[1] ?? null;
 }
 
-export function compareRenderer(measured, budget) {
+/** `frontend` 是 FRONTENDS 里的一项；`budget` 是预算文件里它的那一节，没有这一节算失败。 */
+export function compareRenderer(measured, budget, frontend = FRONTENDS.renderer) {
+  const { label, fix } = frontend;
+  if (!budget) return { problems: [`${label}没有登记预算：在 scripts/startup-budget.json 里补上它的一节`], notices: [] };
   const problems = [];
   const notices = [];
-  for (const [key, label] of [["initialJsBytes", "首屏 JS"], ["initialCssBytes", "首屏 CSS"]]) {
-    if (measured[key] > budget[key]) problems.push(`渲染端${label} 是 ${size(measured[key])}，比预算 ${size(budget[key])} 多了 ${size(measured[key] - budget[key])}。首屏用不到的页面和大依赖放到 lazy-pages.tsx 或用到时再 import`);
-    else if (withHeadroom(measured[key]) < budget[key]) notices.push(`渲染端${label} 降到了 ${size(measured[key])}（预算 ${size(budget[key])}）`);
+  for (const [key, what] of [["initialJsBytes", "首屏 JS"], ["initialCssBytes", "首屏 CSS"]]) {
+    if (!Number.isFinite(budget[key])) problems.push(`${label}${what} 是 ${size(measured[key])}，预算里没有登记 ${key}`);
+    else if (measured[key] > budget[key]) problems.push(`${label}${what} 是 ${size(measured[key])}，比预算 ${size(budget[key])} 多了 ${size(measured[key] - budget[key])}。${fix}`);
+    else if (withHeadroom(measured[key]) < budget[key]) notices.push(`${label}${what} 降到了 ${size(measured[key])}（预算 ${size(budget[key])}）`);
   }
   const initial = new Set(measured.initialJs.map(chunkName));
   const built = new Set(measured.chunks.map(chunkName));
-  for (const name of budget.lazyChunks) {
-    if (initial.has(name)) problems.push(`渲染端 ${name} 应该按需加载，现在进了首屏`);
-    else if (!built.has(name)) problems.push(`渲染端 ${name} 不再是独立的 chunk：它被静态 import 并进了别的 chunk（多半是首屏）。恢复成只动态加载；确实不该再懒加载，从预算的 renderer.lazyChunks 里去掉`);
+  for (const name of budget.lazyChunks ?? []) {
+    if (initial.has(name)) problems.push(`${label} ${name} 应该按需加载，现在进了首屏`);
+    else if (!built.has(name)) problems.push(`${label} ${name} 不再是独立的 chunk：它被静态 import 并进了别的 chunk（多半是首屏）。恢复成只动态加载；确实不该再懒加载，从预算的 lazyChunks 里去掉`);
+  }
+  for (const [name, marker] of Object.entries(budget.singleCopy ?? {})) {
+    const copies = measured.copies?.[name] ?? 0;
+    if (copies > 1) problems.push(`${label}的构建产物里 ${name} 有 ${copies} 份（数的是它自己的文字「${marker}」）。多半是装了两个版本、两份都进了包：用 pnpm why ${name} 看是谁带进来的，在 ${frontend.app}/vite.config.mts 的 resolve.dedupe 里写上它`);
+    else if (copies === 0) problems.push(`${label}的构建产物里找不到 ${name} 的文字「${marker}」，没法确认它只有一份。库升级后文字变了，就在预算的 singleCopy 里换一段它现在有的；它确实不再打进产物，就把这一项去掉`);
   }
   return { problems, notices };
 }
@@ -181,14 +246,14 @@ function tightened(measured, budget, keys) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const flags = new Set(process.argv.slice(2));
-  const both = !flags.has("--host") && !flags.has("--renderer");
+  const all = !flags.has("--host") && !flags.has("--renderer") && !flags.has("--web");
   const budget = JSON.parse(readFileSync(BUDGET_PATH, "utf8"));
   const compared = process.platform === "linux";
   const problems = [];
   const notices = [];
   const collect = (result) => { problems.push(...result.problems); notices.push(...result.notices); };
   try {
-    if (both || flags.has("--host")) {
+    if (all || flags.has("--host")) {
       const measured = await measureHost();
       console.log(`Host 启动：${measured.modules} 个模块，自己的代码 ${size(measured.ownBytes)}，第三方 ${size(measured.externalBytes)}（${measured.externalPackages.length} 个包）。这台机器上用了 ${measured.milliseconds} ms，常驻内存 ${Math.round(measured.rss / 1024 / 1024)} MB，这两个数只供参考`);
       if (flags.has("--list")) for (const entry of measured.packages) console.log(`  ${String(entry.modules).padStart(5)} 个模块 ${size(entry.bytes).padStart(9)}  ${entry.name}${entry.external ? "" : "（自己的代码）"}`);
@@ -197,12 +262,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         budget.host = { ...tightened(measured, budget.host, ["modules", "ownBytes", "externalBytes"]), externalPackages: budget.host.externalPackages.filter((name) => measured.externalPackages.includes(name)) };
       }
     }
-    if (both || flags.has("--renderer")) {
-      const measured = await measureRendererBuild();
-      console.log(`渲染端首屏：JS ${size(measured.initialJsBytes)}（${measured.initialJs.length} 个文件），CSS ${size(measured.initialCssBytes)}`);
+    for (const [key, frontend] of Object.entries(FRONTENDS)) {
+      if (!all && !flags.has(`--${key}`)) continue;
+      const measured = await measureRendererBuild({ app: frontend.app, singleCopy: budget[key]?.singleCopy });
+      console.log(`${frontend.label}首屏：JS ${size(measured.initialJsBytes)}（${measured.initialJs.length} 个文件），CSS ${size(measured.initialCssBytes)}`);
+      if (flags.has("--list")) for (const file of measured.initialJs) console.log(`  ${size(measured.files.get(file)).padStart(9)}  ${file}`);
       if (compared) {
-        collect(compareRenderer(measured, budget.renderer));
-        budget.renderer = { ...tightened(measured, budget.renderer, ["initialJsBytes", "initialCssBytes"]), lazyChunks: budget.renderer.lazyChunks };
+        const result = compareRenderer(measured, budget[key], frontend);
+        collect(result);
+        // 有问题时下面就退出了，不会写回；没问题说明这一节在，而且两个上限都登记了。
+        if (result.problems.length === 0) budget[key] = { ...budget[key], ...tightened(measured, budget[key], ["initialJsBytes", "initialCssBytes"]) };
       }
     }
   } catch (error) {
