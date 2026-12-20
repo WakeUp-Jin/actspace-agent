@@ -22,6 +22,7 @@
 | `codeql.yml` | `push: main`、`pull_request`（均忽略纯文档路径和 issue 模板）、每周一定时、手动 | CodeQL `javascript-typescript` 与 `actions` 两种语言，`security-and-quality` 查询集；忽略测试、fixture、dist、生成文件和 `scripts/acceptance/**`（`.github/codeql/codeql-config.yml`）。不要在仓库设置里同时开启 CodeQL default setup。本地复现：用 [CodeQL CLI](https://github.com/github/codeql-action/releases) `database create --language=javascript-typescript --codescanning-config=.github/codeql/codeql-config.yml` 建库后 `database analyze --format=sarif-latest`，结果与 GitHub 一致。 |
 | `release.yml` | 本仓库 main push CI 成功、推送 `v*` 标签、手动、改动打包相关文件的 PR | 合并后自动发布未打标签的桌面版本。四档验收通过后直接公开，带后缀的版本标为 Pre-release。PR 和空标签手动运行仅演练。 |
 | `site-pages.yml` | 手动 | GitHub Pages 备用部署，不随 `main` 自动发布。 |
+| `coverage.yml` | 每周一定时、手动、`pull_request` 改到这个文件或 `scripts/test-coverage.mjs` 时 | 各包的测试带着覆盖率跑一遍（`pnpm test:coverage`），合计和各包的表写进运行的摘要页，每个文件的数字作为附件留 30 天。只出报告，不设门槛，不是必需检查；有用例没过只提醒，报告出不来才失败。跑一次约 36 分钟，占一个 runner。 |
 
 `netlify.toml` 是官网默认部署配置；在 Netlify 连接 GitHub 后由 Netlify 构建并发布 `apps/site`，不走 Actions。
 
@@ -90,6 +91,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 - `pnpm test` 由 `scripts/run-tests.mjs` 跑三样：`test:scripts` 里的各条 `check:*`、`scripts/test/` 下的测试、每个包的 `test`。先跑完前两样再跑各包，进程级测试不和包测试抢 CPU。任一单元失败仍继续其余测试，最后汇总失败并以 1 退出。
   - 默认精简输出：每个单元的完整输出写进 `logs/test/last/<单元>.log`，各单元的耗时写进同目录的 `timings.txt`，终端只留失败单元的摘录、重跑命令和一行汇总。`--verbose` 原样输出，跑的内容相同。
   - `pnpm test:changed` 只跑改动影响到的范围，`pnpm test <包名|包目录|测试文件>` 只跑点名的，`--list` 只列出会跑什么。什么时候用哪个见[测试策略](design-docs/agent-plugin-runtime/agent-testing.md)的「默认验证顺序」。
+  - `pnpm test:coverage [包名]` 带着覆盖率跑 Vitest 包的测试，只出报告，写在 `logs/coverage/`。数字怎么读见[测试策略](design-docs/agent-plugin-runtime/agent-testing.md)的「覆盖率」。
   - Windows 默认按文件串行跑进程测试，`ACTSPACE_SCRIPT_TEST_CONCURRENCY` 正整数可覆盖。包和 Vitest 文件也按顺序执行，真实 Host、Git 和 PowerShell 夹具的默认用例和钩子时限分别为 90 秒和 120 秒，保留用例自定义时限。`promo-video` 的 Node 测试不带这些 Vitest 参数。需要 Git for Windows 提供的 Bash 与 OpenSSL。
   - Windows 的 Host 与 CLI 进程测试为冷启动额外留出 20 秒。Node 在 Windows 上调用 `child.kill("SIGINT")` 会强制结束进程。CLI 中断测试用仅测试加载的 IPC 夹具递交 SIGINT，检查正常收尾和二次中断。控制台实际按下 Ctrl+C 的行为单独实测。
   - 其他平台同时跑的包数乘以每个包的 Vitest worker 数不超过 CPU 数：4 核是 2 个包、各 2 个 worker，8 核以上是 4 个包；只跑一个包时它用全部的核。超过了，`@actspace/runtime` 里启动 Host 的用例会因为抢不到 CPU 撞时限，报出和改动无关的失败。CI 不走这个入口，各个 job 自己分片（见下文），所以 `test:scripts` 和各包的 `test` 脚本要保持能单独运行。

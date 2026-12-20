@@ -6,12 +6,16 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { excerpt, main, parallelism, parseArgs, unitCommand } from "../run-tests.mjs";
 
-test("参数：--changed、--base、--list、点名；互斥的组合和不认识的参数报错", () => {
-  assert.deepEqual(parseArgs([]), { changed: false, list: false, verbose: false, base: null, selectors: [] });
-  assert.deepEqual(parseArgs(["--changed", "--base", "HEAD~2", "--list"]), { changed: true, list: true, verbose: false, base: "HEAD~2", selectors: [] });
+test("参数：--changed、--base、--list、--coverage、点名；互斥的组合和不认识的参数报错", () => {
+  assert.deepEqual(parseArgs([]), { changed: false, list: false, verbose: false, coverage: false, html: false, base: null, selectors: [] });
+  assert.deepEqual(parseArgs(["--changed", "--base", "HEAD~2", "--list"]), { changed: true, list: true, verbose: false, coverage: false, html: false, base: "HEAD~2", selectors: [] });
   assert.deepEqual(parseArgs(["@actspace/shared", "scripts/test/a.test.mjs"]).selectors, ["@actspace/shared", "scripts/test/a.test.mjs"]);
+  assert.deepEqual(parseArgs(["--coverage", "--html", "@actspace/shared"]), { changed: false, list: false, verbose: false, coverage: true, html: true, base: null, selectors: ["@actspace/shared"] });
   assert.throws(() => parseArgs(["--changed", "@actspace/shared"]), /只能用一种/);
   assert.throws(() => parseArgs(["--verbose", "--changed"]), /只用于全量/);
+  assert.throws(() => parseArgs(["--coverage", "--changed"]), /--coverage 不能和/);
+  assert.throws(() => parseArgs(["--coverage", "--verbose"]), /--coverage 不能和/);
+  assert.throws(() => parseArgs(["--html"]), /--html 只用于 --coverage/);
   assert.throws(() => parseArgs(["--base"]), /--base 后面/);
   assert.throws(() => parseArgs(["--watch"]), /不认识的参数 --watch/);
 });
@@ -94,6 +98,70 @@ test("点名只跑点到的单元，全过时只有一行；--list 不执行", a
     assert.equal(await main(["--list"], { root, log: (line) => listed.push(line) }), 0);
     assert.deepEqual(listed, ["node ok.mjs：node ok.mjs", "node bad.mjs：node bad.mjs", "@fake/one：pnpm run test（packages/g/one）", "@fake/two：pnpm run test（packages/g/two）"]);
     assert.equal(existsSync(join(root, "logs")), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("--coverage 只留 Vitest 包并给它加上覆盖率参数；点名点到别的报错", async () => {
+  const root = fakeRepo();
+  try {
+    mkdirSync(join(root, "packages/g/three"), { recursive: true });
+    writeFileSync(join(root, "packages/g/three/package.json"), JSON.stringify({ name: "@fake/three", scripts: { test: "vitest run --globals" } }));
+    const listed = [];
+    assert.equal(await main(["--coverage", "--list"], { root, cpus: 4, log: (line) => listed.push(line) }), 0);
+    assert.equal(listed.length, 1);
+    const reports = join(root, "logs", "coverage", "fake-three");
+    assert.equal(listed[0], `@fake/three：pnpm run test --coverage.enabled --coverage.provider=v8 --coverage.reporter=json-summary --coverage.reportsDirectory="${reports}" --coverage.reportOnFailure --coverage.include="src/**/*.{ts,tsx,mjs}" --coverage.exclude="**/test/**" --coverage.exclude="**/*.test.{ts,tsx}" --coverage.exclude="**/*.d.ts" --reporter=agent --maxWorkers=4（packages/g/three）`);
+    assert.equal(existsSync(join(root, "logs")), false);
+    await assert.rejects(main(["--coverage", "@fake/one"], { root, log() {} }), /覆盖率只支持用 Vitest 的包，这些不是：@fake\/one/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("--coverage 有单元没过时照样读数字，并提醒用例过没过以 pnpm test 为准", async () => {
+  const root = fakeRepo();
+  try {
+    // 名字叫 vitest 的假命令：写出 Vitest 会写的那份数字，然后以 3 退出。
+    const pkg = join(root, "packages/g/three");
+    mkdirSync(pkg, { recursive: true });
+    const cell = (covered, total) => ({ total, covered, skipped: 0, pct: 0 });
+    const entry = { lines: cell(1, 2), statements: cell(3, 4), branches: cell(1, 2), functions: cell(1, 1) };
+    writeFileSync(join(pkg, "fake-vitest.mjs"), [
+      'import { mkdirSync, writeFileSync } from "node:fs";',
+      'import { join } from "node:path";',
+      'const dir = process.argv.find((arg) => arg.startsWith("--coverage.reportsDirectory=")).split("=")[1];',
+      "mkdirSync(dir, { recursive: true });",
+      `writeFileSync(join(dir, "coverage-summary.json"), JSON.stringify({ total: ${JSON.stringify(entry)}, [join(process.cwd(), "src/a.ts")]: ${JSON.stringify(entry)} }));`,
+      "process.exit(3);",
+    ].join("\n"));
+    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@fake/three", scripts: { test: "node fake-vitest.mjs vitest run" } }));
+    const lines = [];
+    assert.equal(await main(["--coverage", "@fake/three"], { root, log: (line) => lines.push(line) }), 1);
+    const output = lines.join("\n");
+    assert.match(output, /测试失败：1 个单元没过/);
+    assert.match(output, /用例过没过以 pnpm test 为准/);
+    assert.match(output, /覆盖率：1 个包，语句 75\.0%（3 \/ 4），分支 50\.0%，函数 100\.0%。/);
+    assert.match(output, / 1 {2}src\/a\.ts$/m);
+    assert.match(readFileSync(join(root, "logs/coverage/summary.txt"), "utf8"), /^覆盖率：1 个包，语句 75\.0%/);
+    assert.deepEqual(JSON.parse(readFileSync(join(root, "logs/coverage/summary.json"), "utf8")).packages, [{ name: "@fake/three", statements: { covered: 3, total: 4 }, branches: { covered: 1, total: 2 }, functions: { covered: 1, total: 1 } }]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("--coverage 跑完一个数字都没拿到算失败，即使测试命令本身退出 0", async () => {
+  const root = fakeRepo();
+  try {
+    // 名字叫 vitest 的假命令：退出 0，但不写 coverage-summary.json。
+    mkdirSync(join(root, "packages/g/three"), { recursive: true });
+    writeFileSync(join(root, "packages/g/three/package.json"), JSON.stringify({ name: "@fake/three", scripts: { test: "node ../../../ok.mjs vitest run" } }));
+    const lines = [];
+    assert.equal(await main(["--coverage", "@fake/three"], { root, log: (line) => lines.push(line) }), 1);
+    assert.match(lines[0], /^测试通过：1 个单元/);
+    assert.deepEqual(lines.slice(1), ["没有拿到任何覆盖率数字。Vitest 的输出在 logs/test/last/。"]);
+    assert.equal(existsSync(join(root, "logs/coverage/summary.txt")), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
