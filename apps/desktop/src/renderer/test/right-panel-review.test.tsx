@@ -123,7 +123,8 @@ describe("Review workbench", () => {
     vi.spyOn(scroll, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 50, width, 44));
     vi.spyOn(last, "getBoundingClientRect").mockReturnValue(new DOMRect(100 + right - 116, 56, 116, 32));
 
-    act(() => last.focus());
+    // 聚焦会弹出这个按钮的提示，连它的定位一起等完。
+    await act(async () => last.focus());
     expect(last).toHaveFocus();
     expect(scroll.scrollLeft).toBe(expected);
     expect(document.documentElement.scrollLeft).toBe(0);

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { MessageBlock, ResponseAnnotationReference } from "@actspace/shared";
@@ -53,8 +53,9 @@ describe("ConversationView turn navigation", () => {
     );
   }
 
-  it("does not call the first loaded marker turn one until history is complete", () => {
+  it("does not call the first loaded marker turn one until history is complete", async () => {
     const view = render(partialConversation(true));
+    await act(async () => {});
     scrollViewport(900);
     const buttons = () => within(screen.getByRole("navigation", { name: "会话轮次导航" })).getAllByRole("button");
     expect(buttons()[0]).toHaveAccessibleName("跳到对话：第 2 轮提问");
@@ -62,19 +63,22 @@ describe("ConversationView turn navigation", () => {
     expect(buttons()[1]).toHaveAccessibleName("跳到第 2 轮对话：第 2 轮提问");
   });
 
-  it("keeps the keyboard focus marker on the same turn after prepending messages", () => {
+  it("keeps the keyboard focus marker on the same turn after prepending messages", async () => {
     const view = render(partialConversation(true));
+    await act(async () => {});
     scrollViewport(900);
     const rail = screen.getByRole("navigation", { name: "会话轮次导航" });
     const button = within(rail).getAllByRole("button")[0]!;
     fireEvent.focus(button);
+    // 聚焦会弹出这一轮的提示，等它定位完。
+    await act(async () => {});
     expect(button.firstElementChild).toHaveClass("w-6");
     view.rerender(partialConversation(false));
     expect(within(rail).getAllByRole("button")[1]).toBe(button);
     expect(button.firstElementChild).toHaveClass("w-6");
   });
 
-  it("shows the turn rail only with at least three turns and a wide enough viewport", () => {
+  it("shows the turn rail only with at least three turns and a wide enough viewport", async () => {
     const twoTurns = renderConversation({ messages: turnMessages(2) });
     scrollViewport(900);
     expect(screen.queryByRole("navigation", { name: "会话轮次导航" })).toBeNull();
@@ -86,6 +90,7 @@ describe("ConversationView turn navigation", () => {
     narrow.unmount();
 
     renderConversation({ messages: turnMessages(3) });
+    await act(async () => {});
     scrollViewport(640);
     const rail = screen.getByRole("navigation", { name: "会话轮次导航" });
     expect(within(rail).getAllByRole("button")).toHaveLength(3);
@@ -111,12 +116,13 @@ describe("ConversationView composer slots", () => {
     expect(onOpenReview).toHaveBeenCalledOnce();
   });
 
-  it("passes the permission control to the followup composer's status row", () => {
+  it("passes the permission control to the followup composer's status row", async () => {
     renderConversation({ messages: turnMessages(1), permissionControl: <button type="button">权限模式</button> });
+    await act(async () => {});
     expect(screen.getByRole("button", { name: "权限模式" })).toBeInTheDocument();
   });
 
-  it("shows the session's draft annotations in the composer", () => {
+  it("shows the session's draft annotations in the composer", async () => {
     const annotation: ResponseAnnotationReference = {
       annotationId: "annotation-1",
       assistantMessageId: "assistant-1",
@@ -128,6 +134,7 @@ describe("ConversationView composer slots", () => {
       comment: "展开说说",
     };
     renderConversation({ messages: turnMessages(1), draftKey: "session-1", readAnnotationDraft: () => [annotation] });
+    await act(async () => {});
     expect(screen.getByRole("button", { name: "1 条批注" })).toBeInTheDocument();
   });
 });

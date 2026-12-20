@@ -58,9 +58,13 @@ function installQuickOpenBridge() {
 describe("workbench contexts", () => {
   it("requires each provider instead of silently rendering without one", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // 开发构建的 React 会把渲染错误再抛一次，jsdom 当成未捕获异常打到 stderr；这里的错误是预期内的，标成已处理。
+    const markHandled = (event: ErrorEvent) => event.preventDefault();
+    window.addEventListener("error", markHandled);
     expect(() => renderHook(useActiveSession)).toThrow(/ActiveSessionContext/);
     expect(() => renderHook(useComposerContext)).toThrow(/ComposerContext/);
     expect(() => renderHook(useSessionActions)).toThrow(/SessionActionsContext/);
+    window.removeEventListener("error", markHandled);
     error.mockRestore();
   });
 

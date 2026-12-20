@@ -36,8 +36,8 @@ describe("侧栏「Harness 自进化」入口", () => {
     renderSidebar();
     expect(await screen.findByLabelText("4 个待审核")).toHaveTextContent("4");
     pending = 0;
-    act(() => handle.emit("harnessEvolutionChanged", { kind: "edit" }));
-    await vi.waitFor(() => expect(screen.queryByLabelText(/个待审核/)).toBeNull());
+    await act(async () => handle.emit("harnessEvolutionChanged", { kind: "edit" }));
+    expect(screen.queryByLabelText(/个待审核/)).toBeNull();
   });
 
   it("Host 没起来时入口还在，只是没有数字", async () => {

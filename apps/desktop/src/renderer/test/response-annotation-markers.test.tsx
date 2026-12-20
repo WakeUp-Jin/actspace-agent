@@ -129,8 +129,9 @@ describe("comment popover", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("does not submit while an IME composition is active", () => {
+  it("does not submit while an IME composition is active", async () => {
     render(<Harness initial={{ drafts: [makeAnnotation({ annotationId: "a" })], editingAnnotationId: "a" }} />);
+    await act(async () => {});
     const input = screen.getByRole("textbox", { name: "第 1 条批注的评论" });
     fireEvent.change(input, { target: { value: "拼音" } });
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });

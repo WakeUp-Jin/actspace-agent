@@ -1,0 +1,10 @@
+{
+  "desktop": {
+    "measuredBytes": 1725918,
+    "maxBytes": 1780000
+  },
+  "web": {
+    "measuredBytes": 591538,
+    "maxBytes": 610000
+  }
+}

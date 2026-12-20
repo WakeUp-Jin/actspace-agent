@@ -24,7 +24,7 @@ function navigate(win: ReturnType<typeof fakeWindow>, url: string) {
 }
 
 describe("main window options", () => {
-  const input = { preload: "/app/preload.js", title: "ActSpace" };
+  const input = { preload: "/app/preload.js", title: "ActSpace", backgroundColor: "#181916" };
 
   it.each(["win32", "linux"] as const)("keeps native caption buttons on %s", (platform) => {
     const options = createMainWindowOptions({ ...input, platform });
@@ -44,8 +44,13 @@ describe("main window options", () => {
       .toMatchObject({ width: 1093, height: 580, minWidth: 480, minHeight: 580 });
   });
 
+  it("paints the window in the given colour before the page draws", () => {
+    expect(createMainWindowOptions(input).backgroundColor).toBe("#181916");
+    expect(createMainWindowOptions({ ...input, backgroundColor: "#f7f7f5" }).backgroundColor).toBe("#f7f7f5");
+  });
+
   it("keeps the renderer sandboxed and isolated", () => {
-    const options = createMainWindowOptions({ preload: "/app/preload.js", title: "ActSpace" });
+    const options = createMainWindowOptions(input);
     expect(options.webPreferences).toMatchObject({
       preload: "/app/preload.js",
       sandbox: true,

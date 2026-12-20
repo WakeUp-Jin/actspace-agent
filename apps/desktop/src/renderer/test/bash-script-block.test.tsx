@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@actspace/shared";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { BashRunBlock } from "../components/messages/BashRunBlock";
@@ -97,7 +97,7 @@ describe("BashRunBlock script rendering", () => {
     expect(screen.getByTitle("$ACTSPACE_SCRATCH/fill.py")).toHaveTextContent("fill.py");
   });
 
-  it("writes the script summary into the approval card head and shows the body as code", () => {
+  it("writes the script summary into the approval card head and shows the body as code", async () => {
     renderBash(
       base({
         status: "pending",
@@ -107,6 +107,7 @@ describe("BashRunBlock script rendering", () => {
         approvalRequestId: "approval-script-1",
       }),
     );
+    await act(async () => {});
 
     const card = screen.getByRole("article");
     expect(card.querySelector(".approval-card-head")).toHaveTextContent("生成报表运行 Python 脚本（21 行）");
@@ -115,7 +116,7 @@ describe("BashRunBlock script rendering", () => {
     expect(card).toHaveTextContent("import openpyxl");
   });
 
-  it("names the script file in the approval head", () => {
+  it("names the script file in the approval head", async () => {
     renderBash(
       base({
         status: "pending",
@@ -124,6 +125,7 @@ describe("BashRunBlock script rendering", () => {
         approvalRequestId: "approval-script-2",
       }),
     );
+    await act(async () => {});
     const card = screen.getByRole("article");
     expect(card.querySelector(".approval-card-head")).toHaveTextContent("运行 JavaScript 脚本 pack.mjs");
     expect(card.querySelector(".bash-approval-command")).toHaveTextContent("$ node build/pack.mjs --release");
