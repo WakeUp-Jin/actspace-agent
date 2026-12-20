@@ -104,7 +104,7 @@ Desktop 和 CLI 分别验证：
 ## Fixture 规则
 
 - golden fixture 固定协议事实，不依赖随机时间或真实 provider；
-- 临时 Session 和 artifact 使用测试临时目录，不写真实的主目录和桌面端目录（测试显式传 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR` 或 `--data-dir`）；用完在 `afterEach` 或 `finally` 里删掉；
+- 临时 Session 和 artifact 使用测试临时目录，不写真实的主目录和桌面端目录（测试显式传 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR` 或 `--data-dir`）；用完在 `afterEach`、`onTestFinished` 或 `finally` 里删掉。CI 的测试步骤经 `scripts/run-with-clean-tmp.mjs` 跑：它给测试一个空的临时目录，测试通过后里面还剩东西就失败，并按前缀列出剩了什么；
 - 启动真实 Runtime 或 Host 的用例写明时限（同包现有的写法是 `}, 60_000);`）：一次启动在空闲的 4 核机器上要 2～4 秒，Vitest 默认的 5 秒在 CI 上会超时，报出和改动无关的失败；
 - 启动真实 Host 进程的用例，配置里 `listen.port` 写 0，让 Host 自己挑端口，实际端口从 `scripts/test/fixtures/host-start.mjs` 的 `waitForHostStart` 返回值里读。不要先绑一个随机端口、放掉、再把端口号写进配置：Host 几秒后才监听，这中间端口可能被别的进程占走，启动时报 `listen EADDRINUSE`；
 - secret canary 必须覆盖 Session、日志、diagnostics、stdout、error 和 Projection；
@@ -127,7 +127,7 @@ src/test/golden/
 
 ## 测试要真的在跑
 
-测试文件在仓库里，不等于它在跑。`pnpm check:test-suite`（接在 `pnpm test:scripts` 里，CI 每次都跑）拦下面六种「写了但没跑」，例外登记在 `scripts/test-suite-manifest.json`，每条写明原因：
+测试文件在仓库里，不等于它在跑。`pnpm check:test-suite`（接在 `pnpm test:scripts` 里，CI 每次都跑）拦下面六种「写了但没跑」和一种「跑了两遍」，例外登记在 `scripts/test-suite-manifest.json`，每条写明原因：
 
 | 规则 | 没过时怎么办 |
 |---|---|
@@ -137,10 +137,11 @@ src/test/golden/
 | 由环境变量决定跑不跑的用例要登记（`envGates`）：CI 里设了这个变量的写 `enabledIn`，只能手动跑的写 `manual`（完整命令） | 能进 CI 就在 workflow 里设上；不能就登记手动命令 |
 | 只在 Windows 或 macOS 上跑的用例，CI 要有一步在那个平台上跑它；没有的登记（`platformUncovered`） | 把包加进 `ci.yml` 里 `build` 任务对应平台的测试步骤 |
 | 有 `test` 脚本却没有测试文件的包要登记（`noTests`） | 补测试；确实没有可测的逻辑就登记 |
+| 测试文件不导入别的测试文件：入口会单独跑被导入的那个，导入后它的用例每次都跑两遍 | 删掉这个 `import`；要共用的代码放进不叫 `*.test.*` 的文件 |
 
-清单只该变短。往里加一条之前先想能不能让它真的跑起来；加了就在 PR 说明里写明。登记在案但还没解决的缺口同时记在[技术债](../../exec-plans/tech-debt-tracker.md)的「测试套件遗留」。
+清单只该变短。往里加一条之前先想能不能让它真的跑起来；加了就在 PR 说明里写明。加一条、把跳过的个数改大、把开关从 `enabledIn` 改成 `manual`，都会让 PR 上的「守卫数据检查」失败，要用户加标签放行（[CI/CD 说明](../../CICD.md#守卫数据检查)）。登记在案但还没解决的缺口同时记在[技术债](../../exec-plans/tech-debt-tracker.md)的「测试套件遗留」。
 
-性能优化另有一份清单 `scripts/perf-guards.json`，登记每项做完的优化由哪些测试守着；启动时加载的代码量有预算 `scripts/startup-budget.json`。两样都只能收紧，见[性能与内存约定](../../coding-standards/perf-memory-conventions.md)第 9、10 条。
+性能优化另有一份清单 `scripts/perf-guards.json`，登记每项做完的优化由哪些测试守着；启动时加载的代码量有预算 `scripts/startup-budget.json`。两样都只能收紧，放宽同样由「守卫数据检查」拦住，见[性能与内存约定](../../coding-standards/perf-memory-conventions.md)第 9、10 条。
 
 ## 默认验证顺序
 
@@ -162,7 +163,7 @@ pnpm build
 | 什么时候 | 跑什么 |
 |---|---|
 | 写代码、修一个失败 | `pnpm test <测试文件>`（只跑这一个文件）或 `pnpm test <包名>` |
-| 一段改动做完 | `pnpm test:changed`：改动的包、直接依赖它们的包、提到改动文件的脚本测试、全部静态检查。它会提示哪些包改了源码没改测试、哪些包的 `dist` 比源码旧、有没有删掉测试文件或用例、有没有动到守卫的基线 |
+| 一段改动做完 | `pnpm test:changed`：改动的包、直接依赖它们的包、提到改动文件的脚本测试、全部静态检查（其中 `check:packages` 要读 `@actspace/runtime` 的构建产物，没构建过先跑 `pnpm build:deps`）。它会提示哪些包改了源码没改测试、哪些包的 `dist` 比源码旧、有没有删掉测试文件或用例、有没有动到守卫的基线 |
 | 提 PR 前 | `pnpm test` 全量一次；或者推上去交给 CI |
 
 `pnpm test <包名>` 和 `pnpm --filter <包名> test` 跑的内容一样，前者输出精简，并且不读开发机的用户级 git 配置：有的测试会真的跑 `git commit`，提交签名、fsmonitor 这类配置能让它慢到超时。加 `--list` 只列出会跑什么。
@@ -175,6 +176,16 @@ pnpm test:agent-cli:package
 pnpm package:desktop
 pnpm check:browser
 ```
+
+## 覆盖率
+
+`pnpm test:coverage` 带着覆盖率把各包的测试跑一遍，只出报告，不设门槛。`pnpm test:coverage <包名>` 只跑一个包，并列出这个包里没测到的语句最多的文件。终端上只有合计和最多 15 行的表，完整的数字在 `logs/coverage/`；加 `--html` 再出一份能逐行看的网页报告。CI 每周一跑一次全量（`coverage.yml`），结果在那次运行的摘要页。
+
+读数字前先知道它算的是什么：
+
+- 每个包只算自己的 Vitest 测试跑到的自己 `src` 下的源码。包之间引用的是 `dist`，别的包的测试跑到的不算；`scripts/test` 下的进程级测试跑到的也不算。所以数字是下限：进程入口、worker 文件、主要靠启动整个 Host 来测的插件，在这里会偏低甚至是 0。给一个文件补测试之前，先看别处是不是已经测到了。
+- 看语句、分支、函数，不看行。这个仓库常把几条语句写在一行，一行里有一条跑到，这一行就算测到了，按行算会偏高。2026-12-19 量到的是行 86.3%、语句 81.1%。
+- 带着覆盖率跑会慢，启动 Host 的用例最明显，个别会撞时限：`@actspace/runtime` 的 `context-bundle.test.ts` 单独跑，不带覆盖率 20 秒，带着 59 秒，全量里撞过它自己设的 60 秒时限。有用例没过也照样出数字，这些包的数字会偏低一点；用例过没过以 `pnpm test` 为准。2026-12-19 在 4 核机器上全量跑了 23 分钟；同一天 GitHub 上第一次运行是 36 分钟，数字和本地一样，有 4 条用例超时（`@actspace/runtime` 3 条、`@actspace/plugin-manager` 1 条），运行是绿的，带一条提醒。
 
 ## 完成判定
 

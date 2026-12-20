@@ -1,10 +1,15 @@
-import { mkdtemp, readFile, writeFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { SettingsV4Tools } from "@actspace/shared";
 import { ServiceSettings, addModels, modelConfig, apply, SETTINGS_HOST, SETTINGS_SERVICE } from "../index.js";
-const home = () => mkdtemp(join(tmpdir(), "service-settings-"));
+/** A settings directory for the running test, removed when the test finishes. */
+const home = async () => {
+  const root = await mkdtemp(join(tmpdir(), "service-settings-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  return root;
+};
 const owned = async () => {};
 const model = { id: "fixture", type: "openai-completions", models: ["m"], baseUrl: "http://127.0.0.1" } as const;
 it("only exposes the public facade and refuses operations after disposal", async () => {

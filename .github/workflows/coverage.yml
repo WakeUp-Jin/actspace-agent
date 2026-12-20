@@ -1,0 +1,66 @@
+name: 覆盖率报告
+
+# 只出报告，不设门槛，也不是必需检查：每周把各包的测试带着覆盖率跑一遍，
+# 合计和各包的表写进这次运行的摘要页，每个文件的数字作为附件留 30 天。
+# PR 只在改到这个文件或覆盖率脚本时跑，用来确认报告还出得来。
+# 数字怎么算、有哪些不算在内，见 scripts/test-coverage.mjs 开头。
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/coverage.yml'
+      - 'scripts/test-coverage.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    name: 覆盖率报告
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+
+      # tool-fs-search 的 grep / glob 直接调 rg，它的测试需要真实二进制；ubuntu-latest 不预装。
+      - uses: ./.github/actions/install-ripgrep
+
+      - name: Build workspace dependencies
+        run: pnpm build:deps
+
+      # 用例过没过由 CI 管。带着覆盖率跑会拖慢启动 Host 的用例，个别可能撞时限；
+      # 那样数字会偏低一点，这里只提醒。报告出不来才算失败。
+      - name: 带着覆盖率跑各包的测试
+        run: |
+          node scripts/run-tests.mjs --coverage || echo "::warning::有用例带着覆盖率跑时没过，这些包的数字可能偏低，见这一步的输出"
+          test -s logs/coverage/summary.txt
+
+      - name: 写进摘要页
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -s logs/coverage/summary.txt ]; then
+            { echo '```text'; cat logs/coverage/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '没有拿到覆盖率数字，见上一步的输出。' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage
+          path: |
+            logs/coverage/summary.txt
+            logs/coverage/summary.json
+            logs/coverage/*/coverage-summary.json
+          retention-days: 30
+          if-no-files-found: ignore

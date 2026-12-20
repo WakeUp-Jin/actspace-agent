@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { ServiceSettings } from "../index.js";
 
 it.skipIf(process.platform === "win32")("keeps both key generations if syncing the published settings directory fails", async () => {
@@ -34,6 +34,7 @@ it.skipIf(process.platform === "win32")("keeps both key generations if syncing t
 
 it.each(["subscription", "remote"] as const)("publishes %s configuration and credential references once, even through interrupted writes", async purpose => {
   const root = await mkdtemp(join(tmpdir(), "settings-domain-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
   const read = async () => {
     const reader = await ServiceSettings.readOnly(root);
     const port = reader.port(purpose);
@@ -109,6 +110,7 @@ it.each(["subscription", "remote"] as const)("publishes %s configuration and cre
 
 it("holds the common writer queue during domain validation and hides drafts from concurrent reads", async () => {
   const root = await mkdtemp(join(tmpdir(), "settings-concurrent-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
   const store = await ServiceSettings.open(root, async () => {});
   const port = store.port("remote");
   let resume!: () => void, ready!: () => void;
@@ -143,6 +145,7 @@ it("holds the common writer queue during domain validation and hides drafts from
 
 it("isolates plugin and bundle baselines from repeated recovery writes before and after reopening", async () => {
   const root = await mkdtemp(join(tmpdir(), "settings-history-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
   let store = await ServiceSettings.open(root, async () => {});
   await store.commit("0", ["tools"], draft => { draft.settings.tools.plugins = { optional: true }; });
   await store.markGood();

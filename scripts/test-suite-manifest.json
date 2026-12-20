@@ -44,8 +44,8 @@
     },
     {
       "name": "ACTSPACE_TEST_SSH",
-      "manual": "ACTSPACE_TEST_SSH=1 pnpm --filter @actspace/desktop exec vitest run ../../scripts/test/desktop-service/remote-host-ssh.test.ts",
-      "why": "要本机装了 sshd，用例会起一个隔离的真实 sshd。根脚本 test:agent-host:protocol 会带上它，但没有 workflow 调这个脚本。"
+      "enabledIn": ".github/workflows/ci.yml",
+      "why": "设为 1 时起一个隔离的真实 sshd 测 SSH 隧道，要本机有 /usr/sbin/sshd。CI 的 test-desktop 任务设了它，runner 镜像预装 sshd。"
     },
     {
       "name": "ACTSPACE_UPLOAD_FAULT_DIR",
@@ -69,19 +69,7 @@
     }
   ],
   "platformUncovered": [
-    { "platform": "win32", "file": "apps/desktop/src/main/test/speech-playback.test.ts", "why": "还要真实音频设备（见 ACTSPACE_TEST_WINDOWS_SPEECH），CI 跑不了。" },
-    { "platform": "win32", "file": "packages/external-engine/engine-driver/src/test/host-capabilities.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "packages/fs/tool-fs-search/src/test/node-ports.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "packages/harness-evolution/harness-repo/src/test/git.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "packages/harness-evolution/harness-repo/src/test/repo.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "packages/skill/skill/src/test/fixed-renderer-skills.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "packages/workspace/workspace/src/test/review-git-engine.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "packages/workspace/workspace/src/test/workspace-fs-service.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "packages/workspace/workspace/src/test/workspace-git-context-service.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "scripts/test/desktop-service/run-git.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤只跑桌面端的 hand-presentation 和 remote-host-approval。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "scripts/test/dev-process-runner.test.mjs", "why": "存量缺口：ci.yml 在 Windows 上只直接跑 platform.test.mjs。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "win32", "file": "scripts/test/fetch-ripgrep.test.mjs", "why": "存量缺口：ci.yml 在 Windows 上只直接跑 platform.test.mjs。见 tech-debt-tracker「测试套件遗留」。" },
-    { "platform": "darwin", "file": "scripts/test/electron-runtime-integrity.test.mjs", "why": "存量缺口：ci.yml 在 macOS 上只直接跑 platform.test.mjs。见 tech-debt-tracker「测试套件遗留」。" }
+    { "platform": "win32", "file": "apps/desktop/src/main/test/speech-playback.test.ts", "why": "还要真实音频设备（见 ACTSPACE_TEST_WINDOWS_SPEECH），CI 跑不了。" }
   ],
   "noTests": [
     { "package": "@actspace/bundle", "why": "只有类型声明，没有可执行的逻辑。" }
