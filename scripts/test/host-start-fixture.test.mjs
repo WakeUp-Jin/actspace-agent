@@ -12,10 +12,10 @@ test("returns the port from the ready line, also when the line arrives in pieces
   const host = child();
   let ready;
   const started = waitForHostStart(host).then(value => { ready = value; });
-  host.stdout.write('a log line that mentions "hostId" and is not the ready line\n{"hostId":"h1","address":"127.0.0.1","po');
+  host.stdout.write('a log line that mentions "hostId"\n{"hostId":"h1","state":"starting"}\n{"hostId":"h1","address":"127.0.0.1","po');
   host.stderr.write("first warning\n");
   await tick();
-  assert.equal(ready, undefined, "half a line is not a start");
+  assert.equal(ready, undefined, "a line without a port, or half of the ready line, is not a start");
   host.stdout.write('rt":43463,"state":"ready"}\n');
   await started;
   const { stderr, ...line } = ready;

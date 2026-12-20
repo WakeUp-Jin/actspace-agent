@@ -4,10 +4,12 @@ const startupTimeout = process.platform === "win32" ? 30_000 : 10_000;
 
 /** The line `actspace host serve` prints once it is listening: `hostId`, `address`, `port` and `state`. */
 function readyLine(output) {
-  // Complete lines only: a chunk can end in the middle of one.
-  for (const line of output.split("\n").slice(0, -1)) {
+  for (const line of output.split("\n")) {
     if (!line.includes('"hostId"')) continue;
-    try { return JSON.parse(line); } catch { /* Some other line that mentions it. */ }
+    try {
+      const ready = JSON.parse(line);
+      if (Number.isInteger(ready?.port)) return ready;
+    } catch { /* Some other line that mentions it, or only the first part of the ready line has arrived. */ }
   }
 }
 
