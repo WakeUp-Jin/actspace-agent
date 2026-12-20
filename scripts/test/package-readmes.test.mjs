@@ -10,6 +10,8 @@ import { checkPackageReadmes, parseTable } from "../check-package-readmes.mjs";
 const row = (id, loaders, defaultEnabled = true) => ({ id, manifest: { display: { defaultEnabled } }, module: `@actspace/${id}/plugin`, loaders });
 const mapTable = rows => ["| 目录 | 职责 | 包数 | 类别 |", "| --- | --- | --- | --- |", ...rows].join("\n");
 const pkgTable = rows => ["| 包 | 角色 | 类别 | 默认 | 职责 |", "| --- | --- | --- | --- | --- |", ...rows].join("\n");
+// 能力目录的 README：开头的 frontmatter，后面是包表。
+const readme = (rows, frontmatter = ['description: "示例能力。"', 'kind: "package-group"']) => ["---", ...frontmatter, "---", "", pkgTable(rows)].join("\n");
 
 async function repo({ map, readmes, packages }) {
   const root = await mkdtemp(join(tmpdir(), "actspace-package-readmes-"));
@@ -25,7 +27,8 @@ async function repo({ map, readmes, packages }) {
 }
 
 const goodMap = mapTable(["| [`alpha/`](alpha/README.md) | 示例 | 2 | 会话、库 |"]);
-const goodReadme = pkgTable(["| `tool-a` | 工具 | 会话 | 开 | 示例 |", "| `lib-b` | 库 | 库 | — | 示例 |"]);
+const goodRows = ["| `tool-a` | 工具 | 会话 | 开 | 示例 |", "| `lib-b` | 库 | 库 | — | 示例 |"];
+const goodReadme = readme(goodRows);
 const catalog = [row("tool-a", ["harness"])];
 const base = { packages: { alpha: ["tool-a", "lib-b"] } };
 
@@ -44,7 +47,7 @@ test("READMEs that match the repository pass", async () => {
 });
 
 test("a package missing from its capability table fails", async () => {
-  const failures = await run({ readmes: { alpha: pkgTable(["| `tool-a` | 工具 | 会话 | 开 | 示例 |"]) } });
+  const failures = await run({ readmes: { alpha: readme(["| `tool-a` | 工具 | 会话 | 开 | 示例 |"]) } });
   assert.deepEqual(failures, ['packages/alpha/README.md: package "lib-b" is not in the table']);
 });
 
@@ -54,7 +57,7 @@ test("a table row for a package that does not exist fails", async () => {
 });
 
 test("a wrong category or default fails against the catalog", async () => {
-  const failures = await run({ readmes: { alpha: pkgTable(["| `tool-a` | 工具 | 全局 | 关 | 示例 |", "| `lib-b` | 库 | 库 | — | 示例 |"]) } });
+  const failures = await run({ readmes: { alpha: readme(["| `tool-a` | 工具 | 全局 | 关 | 示例 |", "| `lib-b` | 库 | 库 | — | 示例 |"]) } });
   assert.equal(failures.length, 2);
   assert.match(failures[0], /"tool-a" 类别 is "全局" but the catalog implies "会话"/);
   assert.match(failures[1], /"tool-a" 默认 is "关" but the manifest implies "开"/);
@@ -76,8 +79,26 @@ test("a missing capability README fails", async () => {
   assert.deepEqual(failures, ["packages/alpha/README.md: missing"]);
 });
 
+test("a capability README without a leading frontmatter block fails", async () => {
+  const expected = ["packages/alpha/README.md: no frontmatter (a leading --- block with description and kind)"];
+  assert.deepEqual(await run({ readmes: { alpha: pkgTable(goodRows) } }), expected);
+  // 不在文件开头的、没有收尾那一行 --- 的，都不算。
+  assert.deepEqual(await run({ readmes: { alpha: `# alpha\n\n${goodReadme}` } }), expected);
+  assert.deepEqual(await run({ readmes: { alpha: `---\ndescription: "示例能力。"\nkind: "package-group"\n\n${pkgTable(goodRows)}` } }), expected);
+});
+
+test("frontmatter without a description or a kind fails", async () => {
+  assert.deepEqual(await run({ readmes: { alpha: readme(goodRows, ['kind: "package-group"']) } }), ["packages/alpha/README.md: frontmatter has no description"]);
+  assert.deepEqual(await run({ readmes: { alpha: readme(goodRows, ['description: "示例能力。"']) } }), ["packages/alpha/README.md: frontmatter has no kind"]);
+  // 写了键、没写值，等于没有。
+  assert.deepEqual(await run({ readmes: { alpha: readme(goodRows, ['description: ""', "kind:"]) } }), [
+    "packages/alpha/README.md: frontmatter has no description",
+    "packages/alpha/README.md: frontmatter has no kind"
+  ]);
+});
+
 test("without a catalog only the structure is checked", async () => {
-  const root = await repo({ ...base, map: goodMap, readmes: { alpha: pkgTable(["| `tool-a` | 工具 | 全局 | 关 | 示例 |", "| `lib-b` | 库 | 库 | — | 示例 |"]) } });
+  const root = await repo({ ...base, map: goodMap, readmes: { alpha: readme(["| `tool-a` | 工具 | 全局 | 关 | 示例 |", "| `lib-b` | 库 | 库 | — | 示例 |"]) } });
   try { assert.deepEqual(await checkPackageReadmes({ repoRoot: root }), []); } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -100,10 +121,20 @@ async function cli(overrides, fn) {
 }
 
 test("without a build the category checks are skipped with a notice", async () => {
-  await cli({ readmes: { alpha: pkgTable(["| `tool-a` | 工具 | 全局 | 关 | 示例 |", "| `lib-b` | 库 | 库 | — | 示例 |"]) } }, async ({ check }) => {
+  await cli({ readmes: { alpha: readme(["| `tool-a` | 工具 | 全局 | 关 | 示例 |", "| `lib-b` | 库 | 库 | — | 示例 |"]) } }, async ({ check }) => {
     const result = check();
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /category checks skipped: .*runtime not built/);
+  });
+});
+
+// 必需的「仓库基础检查」不构建，走的就是这条路：不读构建的检查在这里也要生效。
+test("without a build the frontmatter is still checked", async () => {
+  await cli({ readmes: { alpha: pkgTable(goodRows) } }, async ({ check }) => {
+    const result = check();
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /category checks skipped: .*runtime not built/);
+    assert.match(result.stderr, /packages\/alpha\/README\.md: no frontmatter/);
   });
 });
 
@@ -124,7 +155,7 @@ test("with a build older than the source the category mismatches come with the r
 });
 
 test("a failure that does not read the build comes without the rebuild hint", async () => {
-  await cli({ readmes: { alpha: pkgTable(["| `tool-a` | 工具 | 会话 | 开 | 示例 |"]) } }, async ({ build, check }) => {
+  await cli({ readmes: { alpha: readme(["| `tool-a` | 工具 | 会话 | 开 | 示例 |"]) } }, async ({ build, check }) => {
     await build(catalog);
     const structural = check();
     assert.equal(structural.status, 1, structural.stdout + structural.stderr);
