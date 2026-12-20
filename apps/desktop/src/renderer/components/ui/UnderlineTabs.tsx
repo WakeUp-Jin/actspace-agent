@@ -54,7 +54,7 @@ export function UnderlineTabs<T extends string>({
             )}
           >
             {tab.label}
-            {tab.count != null ? <span className="ml-1 text-act-xs font-normal tabular-nums text-text-subtle">{tab.count}</span> : null}
+            {tab.count != null ? <span className="ml-1 text-act-xs font-normal tabular-nums text-text-faint">{tab.count}</span> : null}
           </button>
         );
       })}
