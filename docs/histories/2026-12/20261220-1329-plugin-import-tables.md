@@ -8,7 +8,9 @@
 
 ### 📥 User Query
 
-> 性能清单「启动」S1 的三个方案里选了 A + B：同一个进程里同样的模块只解析一次，加上内置插件的导入表在构建时生成。单独一个 PR，叠在写方案的那个 PR 上。
+> 性能清单「启动」S1 的三个方案里选了 A + B：同一个进程里同样的模块只解析一次，加上内置插件的导入表在构建时生成。单独一个 PR。
+>
+> 做到一半先去合并手上的其他 PR，合并之后接着做完。
 
 ### 🛠 Changes Overview
 
@@ -21,7 +23,7 @@
 - **[改写后的文本不再解析]**: 发布和重新定位要把共享模块的引用改写成 URL 或者改回名字。`wellFormed` 的模块一遍拼出新文本，同时得到新文本的导入表并记住，紧接着的准入不用再解析刚写出的文件。其余的模块照以前的办法改写，新文本在准入时解析。
 - **[构建时生成]**: `runtime/scripts/build-default-harness.mjs` 把内置插件 72 个模块的导入表写进 `files.json` 的 `moduleImports`，`default-harness.ts` 读出来核对形状，交给 `publishPluginArtifact`。
 - **[plugin-manager]**: `build.ts` 顶部的 `import ts` 改成只导入类型，第一次检查或构建自写插件时才加载。
-- **[守卫]**: `cordis-adapter` 加 9 条用例，`runtime` 加 2 条，登记进 `scripts/perf-guards.json`。启动预算收紧：第三方代码的上限 10,038 KB → 694 KB，名单里去掉 `typescript`。
+- **[守卫]**: `cordis-adapter` 加 9 条用例，`runtime` 加 2 条，登记进 `scripts/perf-guards.json`。启动预算用 `--tighten` 收紧：第三方代码的上限 10,038 KB → 694 KB，名单里去掉 `typescript`。并入 `main` 之后再跑一次，模块数的上限 1,079 → 1,078，自己的代码 7,111 KB → 6,846 KB（`main` 上别的改动已经让启动时加载的自己的代码少了约 250 KB，预算当时没有跟着收）。
 - **[服务包检查]**: `scripts/verify-service-package.mjs` 多核对一处，从 `cordis-adapter` 找得到 `typescript`。
 - **[文档]**: `cordis-adapter` 的 README、`packages/core/README.md`、插件装配的设计文档、性能清单（S1 移到「已完成」，加 S6）、技术债（两项原本就有的问题）、发布记录、一篇学习文档扩写。
 
@@ -46,21 +48,26 @@
 
 ### 验证
 
-- 受影响的五个包 `pnpm test @actspace/cordis-adapter @actspace/boot @actspace/plugin-manager @actspace/harness-control @actspace/runtime`：86、47、159、51、355 条通过。
-- 变异检查：`cordis-adapter` 的实现上 18 处，17 处各有用例失败；剩下一处是等价的（调用方给的表带着「不许出现的写法」时不拒绝：发布最后会核验自己写出的制品，结果一样）。`runtime` 上 2 处（内核、工具插件发布时不带表）和构建产物上 4 处（表少一条导入、少一份表、多一份表、表不是 `wellFormed`）都有用例失败。
+- 并入 `main`（到 #203）之后全量 `node scripts/run-with-clean-tmp.mjs pnpm test`：119 个单元通过，临时目录里没有剩东西。受影响的五个包 `@actspace/cordis-adapter`、`@actspace/boot`、`@actspace/plugin-manager`、`@actspace/harness-control`、`@actspace/runtime` 分别是 86、47、159、51、357 条。
+- 全量测试用时 13 分 56 秒，这台机器上此前几次都在 22 到 23 分钟（不是同一个提交，只看量级）。变快的是反复发布、准入内置插件的测试：「脚本与进程级测试」约 650 秒 → 326 秒，`@actspace/runtime` 约 425 秒 → 166 秒。
+- 变异检查：`cordis-adapter` 的实现上 18 处，每处都有用例失败（并入 `main` 之后重跑过）。其中「调用方给的表带着不许出现的写法时不拒绝」一处，起初没有用例失败，当时判断它是等价的，理由是发布最后会核验自己写出的制品。这个判断是错的：模块里有共享模块的引用时，改写会推出一张新表，新表不带这个标记，核验用的是新表，制品就发布出去了。补了一条用例（事先做好的表那一条里，带 `require` 又导入 Host 模块的模块），它在这处变异上失败。`runtime` 上 2 处（内核、工具插件发布时不带表）和构建产物上 4 处（表少一条导入、少一份表、多一份表、表不是 `wellFormed`）都有用例失败。
 - 真实的内置插件：22 个制品、72 个模块，新旧实现在同一个进程里各发布、准入、重新定位、再定位回来，制品身份、清单和每个文件的字节都相同。带表时新实现解析 0 次。
 - 随机对照：新旧实现在同一个进程里处理 200 万个随机拼出的模块（8 个种子各 25 万），0 处不一致。通过核对的 92 万个里 53 万个被改写，37 万个有语法错误或者被解析了两遍，23 万个带顶层 `await` 的各种写法。对 `wellFormed` 的模块另外做了 53 万次「把引用换成刁钻的字符串」（`/`、`//`、`/*`、反引号、`${`、引号、行分隔符等），推出来的表都和重新解析的一致。把两处修复分别去掉，对照各报出不一致（3,000 个里 796 处、5,000 个里 39 处）。
-- Host 启动，新旧交替各 7 次取中位数：
+- Host 启动，并入 `main` 之后量的：`main`（`f7bc1a97`）和这条分支各在自己的工作区里构建，交替各启动 7 次取中位数：
 
-  | | 旧 | 新 |
+  | | `main` | 这条分支 |
   |---|---|---|
   | 启动时解析模块 | 213 次 | 0 次 |
+  | 加载的模块文件 | 1,026 个 | 1,026 个 |
+  | 自己的代码 | 6,512 KB | 6,520 KB |
   | 第三方代码 | 9,560 KB（11 个包） | 661 KB（10 个包） |
-  | 启动到就绪 | 2.54 秒 | 0.98 秒 |
-  | 就绪时常驻内存 | 270 MB | 163 MB |
+  | 启动到就绪 | 2.58 秒 | 0.98 秒 |
+  | 就绪时常驻内存 | 295 MB | 163 MB |
+
+  并入之前在同一个工作区里只换三个包的构建产物量过一次：2.54 秒 → 0.98 秒，270 MB → 163 MB。`main` 的常驻内存比并入前的基点高约 25 MB，把基点重新构建再量还是 270 MB 上下；这条分支并入前后都是 163 MB。差别只出现在加载 TypeScript、解析模块的旧路径上，没有查是 `main` 上哪个改动引起的。
 
 - `runtime` 的 `plugin-roundtrip.test.ts`（同一个 Host 上连续替换 49 个条目）单独跑，只把 `cordis-adapter` 换回旧的构建产物对比：235 秒 → 92 秒。
-- `node scripts/check-startup-budget.mjs --host`、`pnpm check:perf-guards`、`pnpm check:packages`、`pnpm check:docs`、`pnpm lint`、三个包的 `tsc --noEmit` 通过。
+- 并入之后 `pnpm run ci`、`pnpm lint`、`apps/*` 的类型检查、`pnpm check:packages`、`check:perf-guards`、`check:test-suite`、`check:hot-path-reads`、`check:scale-tests`、`check:docs`、`node scripts/check-startup-budget.mjs --host` 通过；`node scripts/check-guard-data.mjs --base origin/main` 报告守卫数据没有放宽。发布记录改完后，官网的解析测试和构建通过。
 
 ### Unverified & Leftovers（未验证与遗留）
 
