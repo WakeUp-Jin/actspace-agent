@@ -41,7 +41,7 @@
     "@actspace/client": "workspace:*",
     "@actspace/tool-remote-hand": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
-    "ws": "8.23.0",
+    "ws": "8.23.3",
     "@actspace/host-methods": "workspace:*"
   },
   "devDependencies": {
