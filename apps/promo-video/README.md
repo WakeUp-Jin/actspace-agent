@@ -4,7 +4,7 @@
 
 | 片子 | 时长 | 讲什么 | 渲染 |
 | --- | --- | --- | --- |
-| 产品宣传片（默认） | 71 秒 | 它是什么、核心特点、怎么用、接下来 | `render` |
+| 产品宣传片（默认） | 1 分 33 秒 | 它是什么、自进化、Space、常驻服务器、怎么用 | `render` |
 | 《ActSpace 诞生记》 | 2 分 32 秒 | 头 176 天是怎么做出来的：第一夜、后端重写、做减法、较真 | `render --film origin` |
 
 片子清单在 `src/films.js`。成片和配乐都不入库（`out/`、`.cache/`），需要时在本机重新生成。
@@ -15,7 +15,7 @@
 
 ```bash
 pnpm install
-pnpm --filter @actspace/promo-video render                  # 产品宣传片，约 6 分钟，输出 apps/promo-video/out/actspace-promo.mp4
+pnpm --filter @actspace/promo-video render                  # 产品宣传片，约 10 分钟，输出 apps/promo-video/out/actspace-promo.mp4
 pnpm --filter @actspace/promo-video render --film origin    # 《诞生记》，约 8 分钟，输出 apps/promo-video/out/actspace-origin.mp4
 ```
 
@@ -27,39 +27,48 @@ pnpm --filter @actspace/promo-video dev                             # http://127
 pnpm --filter @actspace/promo-video render --stills 8.2,23          # 导出这两个时刻的 PNG 到 out/stills/
 pnpm --filter @actspace/promo-video render --from 20 --to 27        # 只渲染一段
 pnpm --filter @actspace/promo-video render --no-audio               # 不要配乐
-pnpm --filter @actspace/promo-video test                            # 镜头、数字滚动、混音参数和《诞生记》分镜表的单测
+pnpm --filter @actspace/promo-video test                            # 两部片子的分镜表、数字滚动和混音参数的单测
 ```
 
 找不到 Chrome 时用 `CHROME_PATH` 指定可执行文件；在容器里以 root 运行要加 `CHROME_NO_SANDBOX=1`。
 
 ## 产品宣传片
 
+看完要能回答三件事：ActSpace 是什么，怎么用，为什么值得试。前 28 秒交代它是什么，中间 47 秒讲三件别处不常见的事（自进化、Space、常驻服务器），最后 19 秒是怎么开始和去哪里找它。
+
 | 段落 | 时间 | 内容 |
 | --- | --- | --- |
-| 是什么 | 0:00 – 0:20 | 不存在一个能解决所有问题的 Agent → 每个问题都有它的空间 → ActSpace 是什么 → 说出任务，看它做完 |
-| 核心特点 | 0:20 – 0:47 | 上下文看得见、执行有边界、过程有据可查（各 6.7 秒）→ 一切皆插件 |
-| 怎么用 | 0:47 – 0:55 | 三条命令从源码运行，连上模型，选文件夹说任务 |
-| 接下来 | 0:55 – 1:11 | 从一个 Agent 到一群 Actor（如实标出哪些已上线、哪些进行中）→ 收尾与链接 |
+| 是什么 | 0:00 – 0:28 | 不存在一个能解决所有问题的 Agent → 每个问题都有它的空间 → ActSpace，会改进自己的本地 Agent 工作台 → 说出任务，看它做完 → 看得见，管得住（上下文、审批、用量） |
+| 自进化 | 0:28 – 0:51 | 缺什么，它自己写：会话里缺一个工具，Agent 写成插件，你批准一次，下一步就用上 → 你休息时，它在复盘：Harness 工程师每天读历史会话，提出修改，评估通过后交给你审核 |
+| Space | 0:51 – 1:04 | 你只说目标，协调 Agent 拆任务、派成员；成员各自的状态；飞书等外面来的消息；要紧的操作等你决定 |
+| 常驻服务器 | 1:04 – 1:15 | 一条命令部署到 Linux 服务器，粘贴连接码连上；合上电脑，任务照常跑完，手机上收到结果 |
+| 怎么用 | 1:15 – 1:23 | 下载桌面端，三步开始；也可以从源码运行 |
+| 收尾 | 1:23 – 1:33 | 一句话、三个关键词、仓库和官网地址 |
 
 ### 分镜
 
-分镜顺序在 `src/film.js`。每个分镜是一个对象（`duration`、入场转场、HTML、镜头），文件在 `src/scenes/`：
+每个分镜多长、先后顺序，都在分镜表 `src/cues.js` 里；`src/film.js` 按这张表把画面排好。每个分镜是一个对象（`duration`、入场转场、HTML），文件在 `src/scenes/`：
 
 | 文件 | 分镜 |
 | --- | --- |
 | `intro.js` | 开场问题、品牌亮相 |
 | `work.js` | 说出任务，看它做完 |
-| `features.js` | 三个核心特点，共用「左边标题和要点，右边重画的界面」这一套版式 |
-| `plugins.js` | 一切皆插件 |
+| `control.js` | 看得见，管得住 |
+| `evolve.js` | 自进化的两镜：缺什么，它自己写；你休息时，它在复盘 |
+| `space.js` | 一队 Agent，一起把事做完 |
+| `server.js` | 合上电脑，它还在干活 |
 | `howto.js` | 三步开始 |
-| `outro.js` | 接下来、收尾 |
+| `outro.js` | 收尾 |
 
-改文案或时长只动对应的分镜文件，后面分镜的开始时间会自动顺延。分镜时长写成配乐的拍数（`beats(10)`），切换才落在拍子上。
+除了开场、品牌和收尾，每一镜都是「左边标题和要点，右边重画的界面」这一套版式，写在 `src/scenes/shared.js` 的 `feature()` 里。
 
-做画面时守的两条，都是从前几版的反馈里来的：
+改文案只动对应的分镜文件。改时长动 `src/cues.js`，后面分镜的开始时间会自动顺延；时长一律写成配乐的拍数，换章节要落在曲子换段落的地方（见下面「配乐」），这一条由 `scripts/test/promo.test.mjs` 守着。
 
-- **界面按视频尺寸重画，不放录屏和整幅截图。** 产品截图缩进 1080p 的画面后字只有十几像素，看不清；所以「一次任务」和三个特点里的界面都是照着产品重画的卡片，字号不小于 22px。唯一用到截图的是「接下来」里的 Space，镜头只取其中两块，不整幅放。
+做画面时守的三条，都是从前几版的反馈里来的：
+
+- **界面按视频尺寸重画，不放录屏和截图。** 产品截图缩进 1080p 的画面后字只有十几像素，看不清；所以右边的界面都是照着产品重画的卡片，字号不小于 22px。全片用到的图片只有品牌标志和几张 Agent 头像。
 - **字和画面说同一件事。** 右边每发生一件事，左边对应的要点亮起；要点只写一行，不带解释。
+- **一镜只演一个例子。** 每个功能挑一个看得懂的例子从头演到尾（缺一个工具 → 它写 → 你批准 → 用上），不罗列功能清单。
 
 ### 配乐
 
@@ -67,7 +76,16 @@ pnpm --filter @actspace/promo-video test                            # 镜头、�
 
 曲目信息、下载地址和从第几秒开始用，都写在 `src/soundtrack.js`。渲染时 `scripts/lib/soundtrack.mjs` 取出成片长度的一段，量出响度后加一个固定增益调到 -16 LUFS，后面接一个限幅器，只压加了增益会过载的峰值（不做别的动态压缩），头尾淡入淡出。
 
-曲子是 90 拍/分，成片从它的第 2 小节开始用，几个落点是对着曲子的结构排的：鼓进来的那一拍是品牌亮相；只剩和声的间奏落在「一切皆插件」；鼓回来时「怎么用」里的桌面端刚好启动。
+曲子是 90 拍/分，十六小节一个来回：四小节不带鼓，接十二小节带鼓。成片从它的第 2 小节用到第 37 小节之前，换章节对着曲子换段落的地方：
+
+| 曲子 | 成片 | 画面 |
+| --- | --- | --- |
+| 第 5 小节，鼓进来 | 0:08 | 品牌亮相 |
+| 第 17–20 小节，只剩和声，全曲最轻 | 0:40 – 0:51 | 你休息时，它在复盘 |
+| 第 21 小节，鼓回来 | 0:51 | 一队 Agent 开工 |
+| 第 33 小节，鼓停 | 1:23 | 收尾卡 |
+
+这几个段落是按小节量各频段的能量得出来的（高频里有没有镲和军鼓），不是靠耳朵听的；写在 `src/soundtrack.js` 的 `sections` 里。
 
 换曲子：
 
@@ -76,7 +94,7 @@ pnpm --filter @actspace/promo-video test                            # 镜头、�
 pnpm --filter @actspace/promo-video render --music ~/Downloads/another.mp3 --music-start 12
 ```
 
-定下来后改 `src/soundtrack.js` 里的地址、`bpm` 和 `start`，再对一遍上面几个落点。只用授权清楚、允许商用的曲子，并把来源和授权写在这一节。
+定下来后改 `src/soundtrack.js` 里的地址、`bpm`、`start` 和 `sections`，再对一遍上面几个落点。只用授权清楚、允许商用的曲子，并把来源和授权写在这一节。
 
 ## 《ActSpace 诞生记》
 
@@ -102,17 +120,18 @@ pnpm --filter @actspace/promo-video render --music ~/Downloads/another.mp3 --mus
 
 ## 它是怎么做出来的
 
-- **按时刻定位，而不是录屏。** 所有动效都是普通的 CSS 动画，用 `animation-delay` 排先后。`src/timeline.js` 把它们全部暂停，再把每个动画的 `currentTime` 设成「当前时刻减去所在分镜的开始时间」。预览和渲染走同一个 `seek(t)`，所以渲染再慢也不会掉帧，同一时刻永远是同一幅画面。打字、数字滚动和镜头不是 CSS 动画，由同一个文件里的几个小驱动按时刻直接算。
+- **按时刻定位，而不是录屏。** 所有动效都是普通的 CSS 动画，用 `animation-delay` 排先后。`src/timeline.js` 把它们全部暂停，再把每个动画的 `currentTime` 设成「当前时刻减去所在分镜的开始时间」。预览和渲染走同一个 `seek(t)`，所以渲染再慢也不会掉帧，同一时刻永远是同一幅画面。打字和数字滚动不是 CSS 动画，由同一个文件里的两个小驱动按时刻直接算。
 - **渲染。** `scripts/render.mjs` 用无头 Chrome 打开合成页（`?render=1`），每帧先 `seek` 再截图，PNG 顺序喂给 ffmpeg 编成 H.264 + AAC。Chrome 通过 `scripts/lib/chrome.mjs` 里的一个最小 DevTools 协议客户端驱动，没有引入浏览器自动化依赖。
-- **镜头。** `src/camera.js` 把一张大图放进固定取景框，按时间在几个区域之间推拉平移；区域用相对整张图的 `[左, 上, 宽, 高]` 表示。
 - **字体。** 思源宋体、思源黑体和 JetBrains Mono 随 `@fontsource-variable/*` 打包，不依赖本机字体，换机器渲染字形不变。
 
 ## 和其他目录的关系
 
 这个目录自成一体：代码、素材、说明都在这里，合成和渲染不读取仓库里其他目录的文件，整个目录删掉或搬走都不影响别处。唯一会往外看的是 `scripts/origin-stats.mjs`，它在更新《诞生记》的数字时读 git 历史和 `docs/histories/`。目录之外只有几处登记：`pnpm-lock.yaml` 里的字体依赖、`scripts/check-package-boundaries.mjs` 的应用名单、`apps/README.md` 和 `docs/ARCHITECTURE.md` 里各一段说明，以及 `docs/histories/` 里的任务记录。
 
-- `assets/` 里的品牌标志和 Space 截图是从官网（`apps/site/src/assets/`）复制来的，官网换图后这里不会自动跟着变；要用新图就再复制一次，并核对 `src/scenes/outro.js` 里镜头取的两块区域。颜色、字体和色块舞台照着 `apps/site/DESIGN.md` 写。
-- 宣传片里重画的界面（任务步骤、上下文用量、审批卡片、轨迹与改动清单）是示意，数字是一条演示任务的数据，不随产品自动更新；产品改了对应的文案或数字，要手动对一遍 `src/scenes/work.js` 和 `src/scenes/features.js`。
+- `assets/` 里的品牌标志是从官网（`apps/site/src/assets/`）复制来的，`assets/avatars/` 里的 Space 和 Agent 头像是从桌面端（`apps/desktop/src/renderer/assets/` 下的 `space/`、`subagents/`）复制来的。那边换图后这里不会自动跟着变，要用新图就再复制一次。颜色、字体和色块舞台照着 `apps/site/DESIGN.md` 写。
+- 宣传片里重画的界面是示意，里面的任务、数字和人名都是演示数据，不随产品自动更新。产品改了对应的文案或流程，要手动对一遍 `src/scenes/` 里相应的文件。
+- 品牌亮相和收尾卡上的一句话「会改进自己的本地 Agent 工作台」和官网首页是同一句（2026-12-19 定的）。官网换了，`src/scenes/intro.js` 和 `src/scenes/outro.js` 要跟着换。
+- 有两处写的是当前阶段的事实，变了要跟着改：`src/scenes/howto.js` 里的版本号（0.2.0 RC）和三个系统的安装包格式，以 GitHub Releases 为准；`src/scenes/server.js` 里的部署命令 `pnpm deploy:dev:agent`，是发布到 npm 之前从源码部署的办法，一行安装命令上线后要换掉。
 - 《诞生记》里的数字截到某一次提交为止，不会自己更新；要更新到新的日期，按 ORIGIN_STORY.md 最后一节做。
 
-画面里的说法以仓库 README 和官网首页为准：只有上下文管理引擎标「已上线」，Harness 自进化、Actor 与 Space 标「进行中」；宣传片的「怎么用」只写从源码运行。
+画面里的说法以更新日志（`docs/releases/feature-release-notes.md`）和 GitHub Releases 为准：只演已经写进更新日志的功能，界面上的字尽量用产品里的原话（「已批准 · 下一步生效」「评估通过，多做对 2 次」「等你决定」）。还没发布的东西不演，比如一行命令安装服务器 Agent。
