@@ -1,0 +1,89 @@
+{
+  "skipped": [
+    {
+      "file": "apps/desktop/src/renderer/test/editor-poc.test.tsx",
+      "count": 1,
+      "why": "jsdom 里 compositionend 之后的 Enter 不触发 keymap，原因没查清。文件里写明正式编辑器的测试接手后删掉整个文件。"
+    }
+  ],
+  "envGates": [
+    {
+      "name": "ACTSPACE_TEST_APPCONTAINER",
+      "enabledIn": ".github/workflows/ci.yml",
+      "why": "设为 1 时缺 AppContainer 组件算失败而不是跳过。Windows CI 设了它，原生隔离必须真的启动。"
+    },
+    {
+      "name": "ACTSPACE_NONO_PATH",
+      "enabledIn": ".github/workflows/ci.yml",
+      "why": "nono 可执行文件的路径，没有就跳过真实沙箱用例。CI 在 Linux 和 macOS 上下载 nono 后设上。"
+    },
+    {
+      "name": "ACTSPACE_TEST_DESKTOP",
+      "enabledIn": ".github/workflows/ci.yml",
+      "why": "设为 1 时启动真实的 Electron：主窗口挂载、预加载桥和 Host 就绪、正常退出。CI 的 build 任务在三个平台上都设了它。"
+    },
+    {
+      "name": "ACTSPACE_TEST_APP",
+      "enabledIn": "scripts/desktop-release.mjs",
+      "why": "指向解压好的安装包，打开针对打包成品的用例。发布流程校验成品时由 desktop-release.mjs verify 设上。"
+    },
+    {
+      "name": "ACTSPACE_TEST_BUNDLED_PYTHON",
+      "manual": "$env:ACTSPACE_TEST_BUNDLED_PYTHON='<解压包>\\resources\\app\\runtime\\python'; pnpm --filter @actspace/sandbox-appcontainer test",
+      "why": "要一份解压好的 Windows 安装包里的 Python 运行时，CI 的测试步骤里没有这份产物。"
+    },
+    {
+      "name": "ACTSPACE_TEST_WINDOWS_SANDBOX",
+      "manual": "$env:ACTSPACE_TEST_WINDOWS_SANDBOX='1'; pnpm --filter @actspace/sandbox-windows test",
+      "why": "要支持 PSEC 的 Windows 设备，GitHub 托管的 runner 不支持（docs/CICD.md）。"
+    },
+    {
+      "name": "ACTSPACE_TEST_WINDOWS_SPEECH",
+      "manual": "$env:ACTSPACE_TEST_WINDOWS_SPEECH='1'; pnpm --filter @actspace/desktop test speech-playback",
+      "why": "要 Windows 上的真实音频设备，CI 的 runner 没有。"
+    },
+    {
+      "name": "ACTSPACE_TEST_SSH",
+      "manual": "ACTSPACE_TEST_SSH=1 pnpm --filter @actspace/desktop exec vitest run ../../scripts/test/desktop-service/remote-host-ssh.test.ts",
+      "why": "要本机装了 sshd，用例会起一个隔离的真实 sshd。根脚本 test:agent-host:protocol 会带上它，但没有 workflow 调这个脚本。"
+    },
+    {
+      "name": "ACTSPACE_UPLOAD_FAULT_DIR",
+      "manual": "ACTSPACE_UPLOAD_FAULT_DIR=<16 MiB 的 tmpfs> ACTSPACE_HOST_TEST_PACKAGE=<@actspace/agent-host 的测试安装> node --test scripts/test/host-upload-disk-full.test.mjs",
+      "why": "用例会把磁盘写满，只能在一块隔离的小 tmpfs 上跑，不能碰开发机和 runner 的正常文件系统。"
+    },
+    {
+      "name": "ACTSPACE_ENGINE_LIVE",
+      "manual": "ACTSPACE_ENGINE_LIVE=1 pnpm --filter @actspace/engine-driver test live",
+      "why": "会真的调用本机登录好的 Claude Code 和 Codex，要账号，也要花钱。"
+    },
+    {
+      "name": "ACTSPACE_PERF_BENCH",
+      "manual": "ACTSPACE_PERF_BENCH=1 pnpm --filter @actspace/client test session-store-append-perf",
+      "why": "计时型基准，结果跟机器有关，只用来量数字。同一项优化的常跑守卫是同文件里的计数用例，登记在 scripts/perf-guards.json。"
+    },
+    {
+      "name": "TRAJECTORY_PERF",
+      "manual": "TRAJECTORY_PERF=1 pnpm --filter @actspace/desktop exec vitest run src/renderer/test/trajectory-streaming-perf.test.ts",
+      "why": "计时型基准，结果跟机器有关，只用来量数字。常跑守卫是 trajectory-streaming.test.tsx，登记在 scripts/perf-guards.json。"
+    }
+  ],
+  "platformUncovered": [
+    { "platform": "win32", "file": "apps/desktop/src/main/test/speech-playback.test.ts", "why": "还要真实音频设备（见 ACTSPACE_TEST_WINDOWS_SPEECH），CI 跑不了。" },
+    { "platform": "win32", "file": "packages/external-engine/engine-driver/src/test/host-capabilities.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "packages/fs/tool-fs-search/src/test/node-ports.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "packages/harness-evolution/harness-repo/src/test/git.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "packages/harness-evolution/harness-repo/src/test/repo.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "packages/skill/skill/src/test/fixed-renderer-skills.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "packages/workspace/workspace/src/test/review-git-engine.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "packages/workspace/workspace/src/test/workspace-fs-service.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "packages/workspace/workspace/src/test/workspace-git-context-service.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤没有列这个包。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "scripts/test/desktop-service/run-git.test.ts", "why": "存量缺口：ci.yml 的 Windows 步骤只跑桌面端的 hand-presentation 和 remote-host-approval。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "scripts/test/dev-process-runner.test.mjs", "why": "存量缺口：ci.yml 在 Windows 上只直接跑 platform.test.mjs。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "win32", "file": "scripts/test/fetch-ripgrep.test.mjs", "why": "存量缺口：ci.yml 在 Windows 上只直接跑 platform.test.mjs。见 tech-debt-tracker「测试套件遗留」。" },
+    { "platform": "darwin", "file": "scripts/test/electron-runtime-integrity.test.mjs", "why": "存量缺口：ci.yml 在 macOS 上只直接跑 platform.test.mjs。见 tech-debt-tracker「测试套件遗留」。" }
+  ],
+  "noTests": [
+    { "package": "@actspace/bundle", "why": "只有类型声明，没有可执行的逻辑。" }
+  ]
+}

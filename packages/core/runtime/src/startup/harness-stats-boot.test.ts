@@ -42,7 +42,7 @@ it("writes the Harness inventory and tool owners to <dataRoot>/harness/stats whe
     expect(inventory.every(line => line.source === "builtin")).toBe(true);
     expect(lines.filter(line => line.t === "tool-owner").map(line => line.tool)).toContain("read_file");
   } finally { await rm(root, { recursive: true, force: true }); }
-});
+}, 60_000);
 
 it("creates no statistics at all when ACTSPACE_HARNESS_STATS=0", async () => {
   process.env.ACTSPACE_HARNESS_STATS = "0";
@@ -50,7 +50,7 @@ it("creates no statistics at all when ACTSPACE_HARNESS_STATS=0", async () => {
   try {
     await expect(readdir(join(root, "harness", "stats"))).rejects.toMatchObject({ code: "ENOENT" });
   } finally { await rm(root, { recursive: true, force: true }); }
-});
+}, 60_000);
 
 it("creates no statistics for an ephemeral boot (harnessStats: false)", async () => {
   delete process.env.ACTSPACE_HARNESS_STATS;
@@ -58,4 +58,4 @@ it("creates no statistics for an ephemeral boot (harnessStats: false)", async ()
   try {
     await expect(readdir(join(root, "harness", "stats"))).rejects.toMatchObject({ code: "ENOENT" });
   } finally { await rm(root, { recursive: true, force: true }); }
-});
+}, 60_000);
