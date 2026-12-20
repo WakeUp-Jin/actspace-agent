@@ -219,6 +219,15 @@
         { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" },
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" }
       ]
+    },
+    {
+      "id": "im-libraries-on-demand",
+      "what": "飞书 SDK 和邮件收发库第一次用到时才加载，没有配置飞书、邮箱的 Host 启动时不加载它们（性能清单「启动」S2、S3）",
+      "tests": [
+        { "file": "packages/im/im-feishu/src/test/lazy-sdk.test.ts", "name": "loads the Feishu SDK on the first call that talks to Feishu, not when the plugin module loads" },
+        { "file": "packages/im/im-email/src/test/lazy-libraries.test.ts", "name": "loads imapflow and nodemailer when a mailbox is first connected, not when the plugin module loads" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" }
+      ]
     }
   ]
 }
