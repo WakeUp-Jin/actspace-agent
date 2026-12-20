@@ -1,6 +1,7 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+import { LruCache } from "../../lru-cache";
 
 /**
  * 流式回复的 Markdown 分块（参考 DSH 的 IncrementalMarkdownParser）：
@@ -68,6 +69,28 @@ export function splitMarkdownBlocks(content: string, previous?: MarkdownBlockSpl
     ...tail.map((block, index) => reuse(previous, { ...block, frozen: index < freezeBefore })),
   ];
   return { content, blocks };
+}
+
+/**
+ * 写完的回复从头分块的结果，按内容缓存：切回打开过的会话时，每条回复不用为了切块再整条解析一遍。
+ * 键是内容本身：从头分块的结果只由内容决定，内容相同的回复共用同一份；流式中接着上一次结果算出来的不放进来。
+ * 上限按缓存内容的总字符数算（文本最多约 4 MB，另加每块一个小对象），超出时先丢最久没用到的，单条超过上限的不缓存。
+ */
+export const SETTLED_SPLIT_CACHE_MAX_CHARS = 2_000_000;
+const settledSplits = new LruCache<MarkdownBlockSplit>(SETTLED_SPLIT_CACHE_MAX_CHARS);
+
+export function splitSettledMarkdown(content: string): MarkdownBlockSplit {
+  let split = settledSplits.get(content);
+  if (!split) {
+    split = splitMarkdownBlocks(content);
+    settledSplits.set(content, split, content.length);
+  }
+  return split;
+}
+
+/** 测试用：清掉分块缓存。 */
+export function clearSettledSplitCache(): void {
+  settledSplits.clear();
 }
 
 function frozenPrefix(blocks: readonly MarkdownBlock[]): readonly MarkdownBlock[] {

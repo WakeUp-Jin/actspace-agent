@@ -1,7 +1,7 @@
 import { memo, useContext, useId, useMemo, useRef } from "react";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { ReplyStreamingContext } from "./reply-streaming-context";
-import { splitMarkdownBlocks, type MarkdownBlock, type MarkdownBlockSplit } from "./markdown-blocks";
+import { splitMarkdownBlocks, splitSettledMarkdown, type MarkdownBlock, type MarkdownBlockSplit } from "./markdown-blocks";
 import { FootnoteNumbersContext, IdPrefixContext, ProseStreamingContext } from "./markdown/contexts";
 import { collectDefinitions } from "./markdown/definitions";
 import { MarkdownHostContext, type MarkdownHost } from "./markdown/host";
@@ -119,7 +119,8 @@ function RenderedMarkdown({ content, writing, onOpenWorkspaceFile }: MarkdownPro
     parsed.current = { text: visible, at: now };
   }
   const parsedText = parsed.current.text;
-  split.current = splitMarkdownBlocks(parsedText, split.current);
+  // 挂载时已经写完的回复：分块结果走按内容的缓存，切回这个会话时不再为了切块把整条回复解析一遍。
+  split.current = split.current === undefined && !tail ? splitSettledMarkdown(parsedText) : splitMarkdownBlocks(parsedText, split.current);
   merged.current = mergeHtmlBlocks(split.current.blocks, merged.current);
   const blocks = merged.current;
   const definitions = collectDefinitions(blocks);

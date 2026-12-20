@@ -95,6 +95,21 @@ describe("ConversationView turn navigation", () => {
     const rail = screen.getByRole("navigation", { name: "会话轮次导航" });
     expect(within(rail).getAllByRole("button")).toHaveLength(3);
   });
+
+  it("shows the rail when the third turn arrives, without waiting for a scroll", async () => {
+    const view = renderConversation({ messages: turnMessages(2) });
+    await act(async () => {});
+    scrollViewport(900);
+    expect(screen.queryByRole("navigation", { name: "会话轮次导航" })).toBeNull();
+    view.rerender(
+      <TooltipProvider delayDuration={0}>
+        <RightPanelProvider>
+          <TestConversationView contextSnapshot={null} sessionId="session-1" messages={turnMessages(3)} />
+        </RightPanelProvider>
+      </TooltipProvider>,
+    );
+    expect(within(screen.getByRole("navigation", { name: "会话轮次导航" })).getAllByRole("button")).toHaveLength(3);
+  });
 });
 
 describe("ConversationView composer slots", () => {
