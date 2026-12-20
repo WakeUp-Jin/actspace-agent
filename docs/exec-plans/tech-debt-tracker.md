@@ -88,6 +88,8 @@
 | 2026-11-14 | CI / 包测试 | `main` 上 `CI` 的「包测试」连续两次失败，失败的用例不同，都是 2026-11-12 子智能体简化带进来的、和等待时间有关的用例：`bf566305` 那次是 `packages/subagent/subagent` 的 `external.test.ts > runs a Codex task in the background, records it like any subagent and notifies the parent`（`expected [] to deeply equal ['root']`）；`d0ca51c7` 那次是 `packages/shell/tool-shell` 的 `node-ports.test.ts > runs subagent commands in the foreground and kills them at the time limit`（`expected 'failed' to be 'completed'`）。 | 两条用例各自在 runner 上反复跑，分清是测试里的等待太紧还是产品逻辑有竞态，再修。 |
 | 2026-12-19 | 构建 / 前端包体积 | `pnpm check:bundle-size` 只查首屏 JS（桌面渲染端的入口、Web 的入口加预加载分块），超过 `scripts/frontend-bundle-budget.json` 的上限才失败。三样东西不在检查里：懒加载的分块（某个库在 Mermaid、编辑器这类分块里被打进两份时不会报）、CSS、以及上限以内的慢慢变大（上限比登记时多 3%，桌面端约 54 kB）。 | 懒加载分块里查出重复依赖、或者 CSS 明显变大时，再给分块总量或样式表加上限。每次调高上限时在 PR 里写明多出来的是什么。 |
 | 2026-12-19 | renderer 测试 / 报错守卫 | `apps/desktop/src/renderer/test/setup.ts` 接的报错守卫只管 `console.error`，不管 `console.warn`；renderer 全套件现在有 4 条 warn，都是「Approval decision was not accepted」。用例结束时还在路上的更新，守卫只查由 Promise 串起来的那一类（界面卸载前先让出微任务），计时器、`requestAnimationFrame`、懒加载组件的结果不查。把那次等待临时改成等 50 毫秒的计时器跑全量，有 29 个用例因为后一类报 act 警告，每次报出来的不完全一样：进入动画的那一帧、流式文字的逐帧输出、按帧合并的会话事件、子智能体面板的定时刷新、`React.lazy` 的分块，分布在 `app-new-session-agent`、`app-workbench-context`、`app-worktree-create`、`composer`、`composer-ime`、`composer-slash-menu`、`model-settings`、`render-isolation`、`right-panel-object-menu`、`right-panel-remote`、`right-panel-side-chat`、`session-ime`、`settings-archive-open`、`space-entry`、`user-message` 这些测试文件里。平时不报，是因为界面先卸载：组件卸载时取消了自己的计时器和动画帧，按帧合并的事件和懒加载的结果到的时候界面已经不在了。 | 升级 React、Radix、Vitest 或 Testing Library 后这些用例报 act 警告时，按 [bridge 与 mock 规范](../design-docs/frontend/front-preload-bridge与mock规范.md) §8，用 `findBy*` / `waitFor` 等界面上的结果。warn 里出现过真问题时，再把 `console.warn` 也纳入守卫。 |
+| 2026-12-19 | CI / 生成文件 | `pnpm check:packages` 不在 `ci.yml`、`base-checks.yml` 里，也不在 `pnpm run ci` 里，只靠本地手跑。#158（2026-12-18 合入）新增一处值导入后没有重新生成 `shared-modules.generated.ts`，没有检查拦住；之后这条命令在 `main` 上一直停在第四步，排在后面的 `generate-actspace-docs.mjs --check` 跑不到。[V1-02](../design-docs/自进化的方案设计/V1-02-自写插件底座-仓库与插件包.md) 里「现在 81 个说明符」也没跟上，现在是 142 个。 | 把 `check:packages` 接进 CI。五步里有三步读 runtime 的构建结果，要放在 `pnpm build:deps` 之后的 job，不能放进不构建的 `base-checks.yml`。文档里的条数改成不写死数字。 |
+| 2026-12-19 | CI / 偶发失败 | #176 的 CI 连着两次红在和改动无关的用例上，两条都不是第一次出现。① `packages/core/runtime/src/startup/session-storage-boot.test.ts` 做一次完整启动，用的是默认的 5 秒超时，耗时跟着 runner 的快慢走：12-18、12-19 翻到的十一次运行里，八次是 2.7–4.96 秒，三次超时（#176、#167 的分支、一个 dependabot 分支）。② `scripts/test/desktop-forwarding.test.mjs` 的 `a stalled child and shell have one quit origin and independent 15 and 35 second deadlines`，读 Host 归属时报 `SESSION_WRITER_LOCKED`；同一条用例、同一个错误，12-14、12-18、12-19 在另外三个不相干的分支上各出现过一次。 | ① #172 已经把超时改成 60 秒，等它合入。② 没有查原因；再出现时从这条用例读 Host 归属的时机查起。 |
 
 ## 测试套件遗留
 
@@ -309,3 +311,14 @@
 |---|---|---|---|
 | 2026-12-19 | 设计文档 / 进程归属 | 2026-12-19 按 `主进程`、`main 进程`、`Electron main`、`main-only`、`Desktop main` 这几个词把现行文档的命中逐条对过代码（对照 `packages/util/shared/src/desktop-bridge/routes.ts`），搬到服务里的都改了。没有覆盖的：不带这几个词、但讲的是已经搬走的实现的段落（例如只写文件名的实现清单）；`docs/design-docs/架构优化/` 只确认了是「改前 / 改后」的写法，没有逐句核对；[服务边界 V1-04](../design-docs/架构优化/服务边界-V1-04-重启.md) 里「应用退出和重启仍在联验」这句没有查现在的状态。 | 改到对应区域时，先看那份文档点名的文件还在不在。 |
 | 2026-12-19 | 官网 / Space 的截图和用词 | 首页 Space 块的截图 `home/space.png` 还是 2026-10 的前端演示界面，角标写「早期界面 · 示例数据」。官网把成员叫「Actor」，产品里名册和 Space 用的是「Agent」「协调 Agent」「Worker Agent」。官网没有 Space、Harness 自进化页、手机端的使用文档。 | 重拍见 `apps/site/SCREENSHOTS.md`；用词要用户定；使用文档按需要补。 |
+
+## 产品宣传片遗留
+
+2026-12-19 重剪产品宣传片（`apps/promo-video`）后留下的项：
+
+| 日期 | 区域 | 债务描述 | 后续动作 |
+|---|---|---|---|
+| 2026-12-19 | 宣传片 / 常驻服务器 | `src/scenes/server.js` 演的部署命令是开发阶段的 `pnpm deploy:dev:agent <别名>`；正片和 32 秒短版（横屏、竖屏两个画幅）都用这一镜。 | 安装包发布到 npm 后换成一行安装命令，正片和短版的两个画幅都重新渲染，和「桌面端 / 添加服务器」步骤 ① 那一条一起改。 |
+| 2026-12-19 | 宣传片 / 怎么用 | `src/scenes/howto.js` 写的是预发布版本「0.2.0 RC」。 | 正式版发布后改掉版本标注并重新渲染。 |
+| 2026-12-19 | 宣传片 / 竖屏画幅 | 短版的竖屏画幅给平台界面让开的三块地方（顶部 10%、底部 24%、右侧 18% 从画面一半往下），数字出自一篇第三方的整理，它自己注明要以实测为准。没有在真机上量过，也没有发到抖音、视频号、小红书上看过实际盖住多少。 | 第一次发布后在手机上各看一遍；有东西被挡住，或者留得太多，改 `apps/promo-video/src/short/vertical.css` 开头的四个变量，跑 `scripts/safe-zone.mjs` 再重新渲染。 |
+| 2026-12-19 | 宣传片 / 渲染 | 短版的竖屏画幅渲染两遍，视频流不一定逐字节相同（音轨相同）。Space 那一镜里成员「工作中」的呼吸圆点，边缘的几个像素偶尔在个别帧里差几个灰度级：把同一段帧抓两遍逐帧比，第 380–600 帧比了两回，分别有 3 帧和 2 帧不同，最多差 7 级；整片 960 帧比了一回，全部相同。两次整片渲染出来的成片有 230 帧不同，逐帧比 PSNR 最低 51.3 dB，画面上看不出来。横屏短版没有见到：同一段比了两回、整片比了一回，全部相同。按代码，两遍里动画停在同一个时刻，原因没有查清。试过给 Chrome 加 `--run-all-compositor-stages-before-draw`，不同的帧更多（两回分别 14 帧、9 帧），没有采用。 | 拿静帧或成片逐字节比对来确认「画面没变」时，竖屏的 Space 那一镜（10.7–18.7 秒）对不上先重抓一遍再下结论。要解决，从呼吸圆点的 `pulse` 动画（`apps/promo-video/src/styles/cards.css`）和 `apps/promo-video/scripts/lib/chrome.mjs` 的启动参数查起。 |

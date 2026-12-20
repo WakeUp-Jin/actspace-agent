@@ -1,5 +1,5 @@
-import { beats } from "../soundtrack.js";
-import { at, chrome, icons, lines } from "./shared.js";
+import { cue } from "../cues.js";
+import { at, feature, icons } from "./shared.js";
 
 // 「是什么」：一句话交代任务，右边按视频尺寸重画的界面把它做完。
 // 不放录屏和整幅截图——缩进视频里字太小，看不清它在做什么。
@@ -30,30 +30,24 @@ const stepRows = STEPS.map(({ icon, name, target, diff }, index) => {
     </li>`;
 }).join("");
 
-export const work = {
+export const work = feature({
   id: "work",
-  duration: beats(10),
+  duration: cue("work").duration,
   enter: 0.8,
-  html: `
-    <div class="grain"></div>
-    ${chrome("01", "是什么")}
-    <div class="feature-copy">
-      <p class="eyebrow rise" style="${at(0.15)}"><i></i>一次任务</p>
-      <h2 class="display-m">${lines(["说出任务，", "看它做完"], 0.25)}</h2>
-      <p class="lead rise" style="${at(0.55)}">在你的本地项目里读代码、调工具，<br>交付可以审阅的改动。</p>
+  chapter: ["01", "是什么"],
+  eyebrow: "一次任务",
+  title: ["说出任务，", "看它做完"],
+  lead: "在你的本地项目里读代码、调工具，<br>交付可以审阅的改动。",
+  tone: "peach",
+  visual: `
+    <div class="composer card pop" style="${at(0.45)}">
+      <i class="composer-plus">${icons.plus}</i>
+      <span class="composer-text" data-type="${TASK}" data-at="${TYPE_AT}" data-cps="${TYPE_SPEED}"></span>
+      <i class="composer-send press" style="${at(SEND_AT)}">${icons.arrowUp}</i>
     </div>
-    <div class="stage stage-peach feature-stage">
-      <div class="stage-body">
-        <div class="composer card pop" style="${at(0.45)}">
-          <i class="composer-plus">${icons.plus}</i>
-          <span class="composer-text" data-type="${TASK}" data-at="${TYPE_AT}" data-cps="${TYPE_SPEED}"></span>
-          <i class="composer-send press" style="${at(SEND_AT)}">${icons.arrowUp}</i>
-        </div>
-        <ol class="steps">${stepRows}</ol>
-        <p class="done card pop" style="${at(DONE_AT)}">
-          <i>${icons.check}</i><b>18 个测试全部通过</b><span>已编辑 3 个文件</span>
-          <span class="diff mono"><em class="plus">+23</em><em class="minus">−1</em></span>
-        </p>
-      </div>
-    </div>`,
-};
+    <ol class="steps">${stepRows}</ol>
+    <p class="done card pop" style="${at(DONE_AT)}">
+      <i>${icons.check}</i><b>18 个测试全部通过</b><span>已编辑 3 个文件</span>
+      <span class="diff mono"><em class="plus">+23</em><em class="minus">−1</em></span>
+    </p>`,
+});
