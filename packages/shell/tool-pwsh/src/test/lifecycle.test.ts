@@ -8,7 +8,7 @@ import type { BackgroundTaskHost } from "@actspace/background-tasks";
 import { grantCoversProcess, ToolRuntime, type ToolExecutionContext, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { discoverPowerShell, PowerShellProbeError, probeVersion, type PowerShell } from "../interpreter.js";
 import { permissionContract, type Args } from "../permission.js";
-import { apply, registerTools, type PwshToolsService } from "../plugin.js";
+import { apply, interpreterProbe, registerTools } from "../plugin.js";
 import { createPowerShellExecutor } from "../execution.js";
 import { readLog } from "../output.js";
 
@@ -104,7 +104,7 @@ describe("Interpreter selection on the executing Host", () => {
   it("keeps the Windows tool definition across upgrades and missing interpreters", async () => {
     const definitions = (interpreter?: PowerShell) => {
       const runtime = new ToolRuntime();
-      registerTools(runtime, interpreter ? { execute: vi.fn() } : undefined, interpreter);
+      registerTools(runtime, interpreterProbe(async () => interpreter ? { shell: interpreter, executor: { execute: vi.fn() } } : { unavailable: "missing" }));
       return runtime.registry.listDefinitions();
     };
     const baseline = definitions(shell);
@@ -121,9 +121,10 @@ describe("Interpreter selection on the executing Host", () => {
     ctx.provide("actspace.host.session", { dataRoot: await temporary() });
     await ctx.plugin({ apply: inner => apply(inner as never) });
     expect(runtime.registry.listDefinitions()).toEqual([]);
-    expect((ctx.get("tools.pwsh-tools") as PwshToolsService).unavailableReason).toContain("PowerShell 7");
     const registration = runtime.registry.capture("pwsh");
-    expect(await registration.permission.evaluate(args, [], {} as never)).toMatchObject({ kind: "deny", code: "CAPABILITY_UNAVAILABLE" });
+    expect(await registration.permission.evaluate(args, [], {} as never)).toMatchObject({
+      kind: "deny", code: "CAPABILITY_UNAVAILABLE", reason: expect.stringContaining("PowerShell 7"),
+    });
     await ctx.fiber.dispose();
     expect(() => runtime.registry.capture("pwsh")).toThrow();
   });
@@ -148,7 +149,7 @@ describe("PowerShell admission", () => {
   it("exposes agent mode without a probed version, denies unapproved execution without dispatch", async () => {
     const runtime = new ToolRuntime();
     const execute = vi.fn(async () => { throw new Error("should not run"); });
-    const [registration] = registerTools(runtime, { execute }, shell);
+    const [registration] = registerTools(runtime, interpreterProbe(async () => ({ shell, executor: { execute } })));
     try {
       expect(runtime.registry.listDefinitions()).toMatchObject([{ name: "pwsh", modes: ["agent"], description: expect.not.stringContaining(shell.version) }]);
       expect(runtime.registry.listDefinitions()[0].description).toMatch(/AppContainer.*exit 0.*deletions and renames/i);

@@ -49,7 +49,7 @@ export async function unchanged(shell: PowerShell): Promise<boolean> {
 }
 
 /**
- * Version and runtime probe at plugin activation. Once selected, execution never retries a different binary.
+ * Version and runtime probe. Once selected, execution never retries a different binary.
  * Returns undefined when no PowerShell is installed. Rejects with `PowerShellProbeError` when none was selected
  * and an installed one failed its probe: the caller must not answer that with an install hint.
  */
