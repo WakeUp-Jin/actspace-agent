@@ -1,23 +1,31 @@
 ---
-import {sitePath} from "../lib/site-path";
 import { Image } from 'astro:assets';
 import logo from '../assets/brand/actspace-mark.png';
+import { RELEASES_URL, REPO_URL } from '../lib/site-links';
+import { sitePath } from '../lib/site-path';
+
+const groups = [
+  { title: '产品', items: [['下载', RELEASES_URL], ['更新日志', '/updates/'], ['开发计划', '/roadmap/']] },
+  { title: '文档', items: [['快速开始', '/docs/getting-started/'], ['Harness 自进化', '/docs/harness-evolution/'], ['Agent 名册', '/docs/agent-roster/'], ['Space', '/docs/space/']] },
+  { title: '其他', items: [['博客', '/blog/'], ['GitHub', REPO_URL]] },
+];
+const external = { target: '_blank', rel: 'noreferrer noopener' };
 ---
 <footer class="site-footer">
-<div class="wrap">
-<div class="footer-inner">
-<a class="brand" href={sitePath('/')}>
-<Image class="brand-logo" src={logo} alt="" width={150} format="webp" quality={85} widths={[50, 100, 150]} sizes="50px" loading="lazy"/>
-<span>ActSpace</span>
-</a>
-<nav aria-label="页脚导航">
-<a href={sitePath('/docs/')}>文档</a>
-<a href={sitePath('/blog/')}>博客</a>
-<a href={sitePath('/updates/')}>更新日志</a>
-<a href={sitePath('/roadmap/')}>开发计划</a>
-<a href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener">GitHub ↗</a>
-</nav>
-</div>
-<small class="footer-note">© {new Date().getFullYear()} ActSpace · 唯变所适 · 自我改进的 Harness</small>
-</div>
+  <div class="wrap footer-inner">
+    <div>
+      <a class="brand" href={sitePath('/')}>
+        <Image class="brand-logo" src={logo} alt="" width={68} format="webp" quality={88} loading="lazy" />
+        <span>ActSpace</span>
+      </a>
+      <p class="footer-motto">唯变所适。自我改进的 Harness。</p>
+    </div>
+    {groups.map((group) => <nav aria-label={group.title}>
+      <h2>{group.title}</h2>
+      <ul>{group.items.map(([label, href]) => <li>{href.startsWith('http')
+        ? <a href={href} {...external}>{label}</a>
+        : <a href={sitePath(href)}>{label}</a>}</li>)}</ul>
+    </nav>)}
+  </div>
+  <small class="wrap footer-note">© {new Date().getFullYear()} ActSpace</small>
 </footer>
