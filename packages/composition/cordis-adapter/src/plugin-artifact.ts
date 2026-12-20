@@ -138,21 +138,12 @@ async function checkModule(path: string, bytes: Buffer, integrity: string, files
 
 /**
  * Rewrite only approved Host module references: to the module's URL when publishing, back to its specifier when
- * relocating. In a well-formed module a string literal replaced by a string literal changes nothing else, so the
- * table of the new text follows from the old one and is kept: admitting the new text does not parse it. The new
- * text of any other module is parsed when it is admitted (`ModuleImports.wellFormed` says why).
+ * relocating. A module that passed the check has no syntax error and was parsed start to end once, so a string
+ * literal replaced by a string literal changes nothing else: the table of the new text follows from the old one
+ * and is kept, and admitting the new text does not parse it.
  */
 function retarget({ source, table, host }: CheckedModule, reference: (module: SharedArtifactModule) => string): string {
   if (host.size === 0) return source;
-  if (!table.wellFormed) {
-    // The table can list an import twice, or two that overlap. Each is replaced in the text as it then stands, the last first.
-    let text = source;
-    for (const index of [...host.keys()].sort((a, b) => table.imports[b]![1] - table.imports[a]![1])) {
-      const [, start, end] = table.imports[index]!;
-      text = text.slice(0, start) + JSON.stringify(reference(host.get(index)!)) + text.slice(end);
-    }
-    return text;
-  }
   // Text and table are built together, so each place in the table is where the text has the literal.
   const imports = new Array<ModuleImport>(table.imports.length);
   let text = "";
@@ -168,7 +159,7 @@ function retarget({ source, table, host }: CheckedModule, reference: (module: Sh
     imports[index] = [name, text.length - literal.length, text.length];
   }
   text += source.slice(copied);
-  rememberTable(artifactHash(text), { imports, wellFormed: true });
+  rememberTable(artifactHash(text), { imports });
   return text;
 }
 

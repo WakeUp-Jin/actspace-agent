@@ -16,9 +16,8 @@ vi.mock("typescript", async importOriginal => {
 beforeEach(() => { compiler.parses = 0; });
 
 it("publishes and admits the default Harness without parsing a module", async () => {
-  // The Host does this on every start. The build lists each module's imports in `files.json`. A module is parsed on
-  // every start if it is published without its table, or if it imports a Host module and its table is not
-  // `wellFormed`. The first parse loads TypeScript (8.7 MB, about 0.3 s).
+  // The Host does this on every start. The build lists each module's imports in `files.json`. A module published
+  // without its table is parsed on every start. The first parse loads TypeScript (8.7 MB, about 0.3 s).
   const artifactRoot = await mkdtemp(join(tmpdir(), "actspace-import-tables-"));
   try {
     const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"] });

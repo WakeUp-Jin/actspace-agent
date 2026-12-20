@@ -30,7 +30,7 @@ type DefaultHarnessInventory = { readonly kernel: readonly string[]; readonly pl
 
 function parseInventory(value: unknown): DefaultHarnessInventory {
   const jsFiles = (files: unknown): files is readonly string[] => Array.isArray(files) && files.every(file => typeof file === "string" && file.endsWith(".js"));
-  const importTable = (table: Partial<ModuleImports> | null): boolean => table !== null && typeof table === "object" && (table.rejected === undefined || typeof table.rejected === "string") && (table.wellFormed === undefined || table.wellFormed === true)
+  const importTable = (table: Partial<ModuleImports> | null): boolean => table !== null && typeof table === "object" && (table.rejected === undefined || typeof table.rejected === "string")
     && Array.isArray(table.imports) && table.imports.every(row => Array.isArray(row) && row.length === 3 && typeof row[0] === "string" && Number.isInteger(row[1]) && Number.isInteger(row[2]));
   const inventory = value as Partial<DefaultHarnessInventory> | null;
   if (inventory === null || typeof inventory !== "object" || !jsFiles(inventory.kernel) || inventory.plugins === null || typeof inventory.plugins !== "object" || !Object.values(inventory.plugins).every(jsFiles)
