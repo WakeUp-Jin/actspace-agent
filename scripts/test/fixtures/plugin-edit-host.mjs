@@ -7,7 +7,6 @@
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { createServer as createNetServer } from 'node:net';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,6 +14,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
+import { waitForHostStart } from './host-start.mjs';
 
 const require = createRequire(realpathSync(resolve('packages/host/agent-host/package.json')));
 const { WebSocket } = require('ws');
@@ -117,32 +117,22 @@ export async function startProvider(fixture) {
 
 // ── Host process ──
 
-async function freePort() {
-  const reservation = createNetServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening');
-  const { port } = reservation.address(); await new Promise(done => reservation.close(done)); return port;
-}
-
 /**
  * Starts `actspace host serve` on the fixture (a fresh process every call, same data root) against the
  * provider. `options.customPluginsDisabled` sets the Host's master switch. Returns what a test needs to drive it.
  */
 export async function startHost(fixture, provider, options = {}) {
-  const config = join(fixture.root, 'host.json'), port = await freePort();
+  const config = join(fixture.root, 'host.json');
   const env = { ...process.env };
   await writeFile(config, JSON.stringify({
-    schemaVersion: 1, dataRoot: fixture.dataRoot, listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: fixture.workspace }],
+    schemaVersion: 1, dataRoot: fixture.dataRoot, listen: { address: '127.0.0.1', port: 0 }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: fixture.workspace }],
     ...(options.customPluginsDisabled !== undefined ? { customPluginsDisabled: options.customPluginsDisabled } : {}),
   }));
   await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", `http://127.0.0.1:${provider.port}/v1`, "--model", "fixture", "--key", "fixture-only"]);
   const child = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const host = { child, config, stderrText: '', clients: [], stopped: false };
   child.stderr.on('data', bytes => { host.stderrText += bytes; });
-  let output = '';
-  await new Promise((done, fail) => {
-    const timer = setTimeout(() => fail(new Error(`Host start timed out ${host.stderrText}`)), 90_000);
-    child.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); done(); } });
-    child.once('exit', code => { clearTimeout(timer); fail(new Error(`Host exited ${code}: ${host.stderrText}`)); });
-  });
+  const { port } = await waitForHostStart(child, { timeoutMs: 90_000 });
   host.management = async command => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config], { env })).stdout);
   host.connect = async () => {
     const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await once(socket, 'open');

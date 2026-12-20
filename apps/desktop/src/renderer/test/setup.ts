@@ -5,6 +5,7 @@ import { TooltipProvider } from "../components/ui/Tooltip";
 import { resetBridge, setupBridge } from "./helpers/bridge";
 import { createConsoleErrorGuard } from "./helpers/console-error-guard";
 import { resetDocumentParsingAvailableForTests } from "../components/composer/attachment-entry";
+import { cancelPendingTimeoutsWhenDone } from "./helpers/pending-timeouts";
 
 // 只让出微任务，不让出宏任务：由 Promise 串起来的更新（mock bridge 的读取、Radix 弹层异步算出的位置）会落地，
 // 计时器和 requestAnimationFrame 不会到期，所以结果不随机器快慢变化。
@@ -93,3 +94,6 @@ const proto = window.HTMLElement.prototype;
 if (!proto.hasPointerCapture) proto.hasPointerCapture = () => false;
 if (!proto.setPointerCapture) proto.setPointerCapture = () => {};
 if (!proto.releasePointerCapture) proto.releasePointerCapture = () => {};
+
+// 测试文件跑完时取消还没触发的计时器，原因见 helpers/pending-timeouts.ts。
+cancelPendingTimeoutsWhenDone();
