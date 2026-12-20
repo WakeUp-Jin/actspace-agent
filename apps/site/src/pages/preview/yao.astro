@@ -1,0 +1,185 @@
+---
+// 改版候选 A「六根横条」：首屏是六根横条，每根一句话；第四根里有一段是 Agent 改的，第五根留了口等你批准。
+// 候选页，定稿后删除；取舍见 docs/design-docs/site-v8/README.md。
+import { Image } from 'astro:assets';
+import PreviewHead from '../../components/preview/PreviewHead.astro';
+import logo from '../../assets/brand/actspace-mark.png';
+import detail from '../../assets/screenshots/home/evolution-detail.png';
+import { RELEASES_URL, REPO_URL } from '../../lib/home-features';
+import { sitePath } from '../../lib/site-path';
+
+const font = `${import.meta.env.BASE_URL.replace(/\/?$/, '/')}fonts/preview/noto-sans-sc-900-headline.woff2`;
+const links = [['/', '产品'], ['/docs/', '文档'], ['/blog/', '博客'], ['/updates/', '更新日志']];
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <PreviewHead title="ActSpace — 自我改进的 Harness（候选 A）" />
+  <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />
+  <style set:html={`@font-face{font-family:"Yao Display";src:url(${font}) format("woff2");font-weight:900;font-display:block}`}></style>
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href={sitePath('/')}>
+      <Image src={logo} alt="" width={72} format="webp" quality={88} loading="eager" />
+      <span>ActSpace</span>
+    </a>
+    <nav aria-label="主要导航">
+      {links.map(([path, label]) => <a href={sitePath(path)}>{label}</a>)}
+      <a href={REPO_URL} target="_blank" rel="noreferrer noopener">GitHub</a>
+    </nav>
+    <a class="seg seg-solid nav-cta" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载</a>
+  </header>
+
+  <main>
+    <h1><span>自我改进的</span> <span>Harness</span></h1>
+
+    <ol class="lines" aria-label="ActSpace 是什么">
+      <li class="line"><p>在你的电脑上读代码、跑命令、改文件。</p></li>
+      <li class="line"><p>工具、提示词和上下文规则，全部是插件。</p></li>
+      <li class="line"><p>Harness 工程师每天凌晨三点读一遍历史会话，找反复出问题的地方。</p></li>
+      <li class="line line-changed">
+        <p>它改这些插件，改完和原来的版本做同一组题。</p>
+        <div class="patch" aria-label="示例：一次修改的评估结果">
+          <span class="patch-name">bash 输出太长时，只留开头和结尾</span>
+          <span class="patch-score"><span>现在 <b>12</b>/20</span><span>改了以后 <b>14</b>/20</span></span>
+        </div>
+      </li>
+      <li class="line line-open" data-approval>
+        <p>做得更差，退回重改；做得更好，等你批准。</p>
+        <button class="gap" type="button" data-approve aria-live="polite">
+          <span data-label>批准</span>
+        </button>
+        <span class="tail" aria-hidden="true"></span>
+      </li>
+      <li class="line line-action">
+        <p>开源，模型自己接。</p>
+        <a class="seg seg-open" href={sitePath('/docs/getting-started/')}>快速开始</a>
+        <a class="seg seg-cta" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">
+          下载 ActSpace
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg>
+        </a>
+      </li>
+    </ol>
+    <p class="sample">第四、五根横条里是示例数据。</p>
+
+    <section class="next" aria-labelledby="next-title">
+      <div class="next-copy">
+        <h2 id="next-title">每一次修改，<br />都摆在一页里</h2>
+        <p>为什么改、依据是哪几次会话、改前改后各做对几道题、每个文件的 diff。批准后合进主线，5 秒内可以撤销；插件加载失败，自动回到上一个版本。</p>
+      </div>
+      <figure>
+        <Image src={detail} alt="修改详情页：原因、依据、评估和改动" format="webp" quality={88} widths={[800, 1200, 1600]} sizes="(max-width: 900px) 100vw, 860px" loading="lazy" />
+        <figcaption>产品界面，示例数据</figcaption>
+      </figure>
+    </section>
+  </main>
+
+  <script is:inline>
+    (() => {
+      const row = document.querySelector('[data-approval]');
+      const button = row?.querySelector('[data-approve]');
+      const label = row?.querySelector('[data-label]');
+      if (!row || !button || !label) return;
+      let timer = 0;
+      button.addEventListener('click', () => {
+        window.clearTimeout(timer);
+        if (row.classList.toggle('is-approved')) {
+          label.textContent = '已批准，合进主线。再点一次撤销';
+          timer = window.setTimeout(() => { if (row.classList.contains('is-approved')) label.textContent = '已批准，合进主线'; }, 5000);
+        } else {
+          label.textContent = '批准';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
+
+<style is:global>
+  :root {
+    --ink: #0d0d0d;
+    --paper: #ffffff;
+    --zhu: #cf2a1b;
+    --zhu-deep: #a81f12;
+    --soft: #5b5b5b;
+    --edge: 48px;
+    --bar: 84px;
+    --slit: 18px;
+    --ease: cubic-bezier(.16, 1, .3, 1);
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  body { margin: 0; font: 400 17px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  ::selection { background: var(--zhu); color: #fff; }
+  a { color: inherit; text-decoration: none; }
+  :focus-visible { outline: 3px solid var(--zhu); outline-offset: 3px; }
+
+  .nav { display: flex; align-items: center; gap: 40px; height: 72px; padding: 0 var(--edge); }
+  .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
+  .brand img { width: 36px; height: auto; }
+  .nav nav { display: flex; gap: 28px; margin-right: auto; font-size: 15px; font-weight: 500; }
+  .nav nav a { padding: 6px 0; border-bottom: 2px solid transparent; }
+  .nav nav a:hover { border-bottom-color: var(--ink); }
+
+  .seg { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 0 28px; font-weight: 700; white-space: nowrap; transition: background-color .18s var(--ease), color .18s var(--ease); }
+  .seg svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: square; }
+  .seg-solid { background: var(--ink); color: var(--paper); }
+  .seg-solid:hover { background: var(--zhu); }
+  .nav-cta { height: 40px; padding: 0 22px; font-size: 15px; }
+
+  h1 { margin: 20px var(--edge) 34px; font-family: "Yao Display", "Noto Sans CJK SC", "PingFang SC", sans-serif; font-weight: 900; font-size: clamp(44px, 9.45vw, 136px); line-height: 1; letter-spacing: -0.03em; white-space: nowrap; }
+  h1 span { display: inline-block; }
+
+  .lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--slit); }
+  .line { display: flex; align-items: stretch; min-height: var(--bar); gap: var(--slit); }
+  .line p { flex: 1 1 auto; margin: 0; display: flex; align-items: center; padding: 14px 32px 14px var(--edge); background: var(--ink); color: var(--paper); font-size: clamp(19px, 2.05vw, 29px); font-weight: 700; line-height: 1.35; letter-spacing: 0.01em; text-wrap: balance; }
+
+  .line-changed { gap: 0; }
+  .patch { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 10px var(--edge) 10px 28px; background: linear-gradient(var(--zhu), var(--zhu)) right / 100% 100% no-repeat; color: #fff; font-size: 15px; line-height: 1.45; animation: patch-in .9s var(--ease) .35s backwards; }
+  .patch-name { font-weight: 700; font-size: 17px; }
+  .patch-score { display: flex; gap: 22px; font-variant-numeric: tabular-nums; }
+  .patch-score b { font-size: 20px; font-weight: 800; }
+  @keyframes patch-in { from { background-size: 0% 100%; color: transparent; } }
+
+  .gap { flex: 0 0 auto; min-width: 196px; padding: 0 30px; border: 3px solid var(--zhu); background: var(--paper); color: var(--zhu-deep); font: inherit; font-size: 22px; font-weight: 800; cursor: pointer; transition: background-color .25s var(--ease), color .25s var(--ease), min-width .45s var(--ease); }
+  .gap:hover { background: var(--zhu); color: #fff; }
+  .tail { flex: 0 0 96px; background: var(--ink); }
+  .is-approved { gap: 0; }
+  .is-approved .gap { min-width: 440px; background: var(--zhu); color: #fff; font-size: 20px; font-weight: 700; }
+
+  .line-action .seg { height: auto; font-size: 20px; }
+  .seg-open { border: 3px solid var(--ink); }
+  .seg-open:hover { background: var(--ink); color: var(--paper); }
+  .seg-cta { margin-right: 0; padding: 0 var(--edge) 0 36px; background: var(--zhu); color: #fff; font-size: 22px; }
+  .seg-cta:hover { background: var(--zhu-deep); }
+
+  .sample { margin: 12px var(--edge) 0; font-size: 13px; color: var(--soft); text-align: right; }
+
+  .next { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 72px; align-items: start; padding: 120px var(--edge) 96px; }
+  .next h2 { margin: 0 0 24px; font-weight: 800; font-size: clamp(32px, 4vw, 56px); line-height: 1.12; letter-spacing: -0.02em; }
+  .next p { margin: 0; max-width: 30em; font-size: 18px; color: #2b2b2b; }
+  .next figure { margin: 0; border: 3px solid var(--ink); }
+  .next figure img { display: block; width: 100%; height: auto; }
+  .next figcaption { padding: 8px 14px; border-top: 3px solid var(--ink); font-size: 13px; color: var(--soft); }
+
+  @media (max-width: 900px) {
+    :root { --edge: 20px; --bar: 64px; --slit: 10px; }
+    .nav { gap: 16px; height: 60px; }
+    .nav nav { display: none; }
+    .nav-cta { margin-left: auto; }
+    h1 { margin: 12px var(--edge) 22px; font-size: 17.6vw; line-height: 1.04; white-space: normal; }
+    .line { flex-wrap: wrap; gap: 0; }
+    .line p { flex-basis: 100%; padding-right: var(--edge); }
+    .patch { flex: 1 1 100%; padding-left: var(--edge); animation: none; }
+    .gap { flex: 1 1 auto; min-height: 56px; min-width: 0; }
+    .tail { display: none; }
+    .is-approved .gap { min-width: 0; font-size: 16px; }
+    .line-action .seg { flex: 1 1 50%; min-height: 56px; padding: 0 12px; font-size: 17px; }
+    .next { grid-template-columns: 1fr; gap: 32px; padding: 72px var(--edge); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .patch { animation: none; }
+    .seg, .gap { transition: none; }
+  }
+</style>

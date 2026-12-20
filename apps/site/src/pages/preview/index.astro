@@ -1,0 +1,37 @@
+---
+// 改版候选的入口页。候选定稿后，整个 /preview/ 目录删除。
+import PreviewHead from '../../components/preview/PreviewHead.astro';
+import { sitePath } from '../../lib/site-path';
+
+const candidates = [
+  { href: '/preview/yao/', name: 'A　六根横条', note: '白底、黑色横条、一处朱红。每根横条一句话，第五根等你批准。' },
+  { href: '/preview/review/', name: 'B　一张 diff', note: '减号行是多数 Agent 的做法，加号行是 ActSpace。' },
+  { href: '/preview/usual/', name: 'C　常见样子', note: '深色底、一句话、产品界面大图，和 Linear、Cursor 一个路子。' },
+];
+---
+<!doctype html>
+<html lang="zh-CN">
+<head><PreviewHead title="ActSpace 官网改版候选" /></head>
+<body>
+  <main>
+    <h1>官网改版候选</h1>
+    <p>三个方向各做了首屏和下面一节的开头，只看长相和路子，文字和细节选定后再改。</p>
+    <ul>
+      {candidates.map((item) => <li><a href={sitePath(item.href)}>{item.name}</a><span>{item.note}</span></li>)}
+    </ul>
+    <p><a href={sitePath('/')}>现在的首页</a></p>
+  </main>
+</body>
+</html>
+
+<style is:global>
+  body { margin: 0; background: #fff; color: #111; font: 400 17px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 72px 24px; }
+  h1 { margin: 0 0 12px; font-size: 32px; line-height: 1.2; }
+  ul { list-style: none; margin: 32px 0; padding: 0; border-top: 1px solid #ddd; }
+  li { display: grid; gap: 2px; padding: 18px 0; border-bottom: 1px solid #ddd; }
+  li a { font-size: 21px; font-weight: 700; }
+  li span { color: #555; }
+  a { color: inherit; text-underline-offset: 4px; }
+  :focus-visible { outline: 3px solid #111; outline-offset: 3px; }
+</style>

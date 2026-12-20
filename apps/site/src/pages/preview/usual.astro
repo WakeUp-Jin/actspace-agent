@@ -1,0 +1,114 @@
+---
+// 改版候选 C「常见样子」：和 Linear、Cursor 这类开发者工具官网一个路子，深色底、一句话、按钮、产品界面大图。
+// 候选页，定稿后删除；取舍见 docs/design-docs/site-v8/README.md。
+import { Image } from 'astro:assets';
+import PreviewHead from '../../components/preview/PreviewHead.astro';
+import logo from '../../assets/brand/actspace-mark.png';
+import detail from '../../assets/screenshots/home/evolution-detail.png';
+import { RELEASES_URL, REPO_URL } from '../../lib/home-features';
+import { sitePath } from '../../lib/site-path';
+
+const fonts = `${import.meta.env.BASE_URL.replace(/\/?$/, '/')}fonts/preview/`;
+const links = [['/', '产品'], ['/docs/', '文档'], ['/blog/', '博客'], ['/updates/', '更新日志']];
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <PreviewHead title="ActSpace — 自我改进的 Harness（候选 C）" />
+  <style set:html={`
+    @font-face{font-family:"Usual Sans";src:url(${fonts}geist-500.woff2) format("woff2");font-weight:500;font-display:swap}
+    @font-face{font-family:"Usual Sans";src:url(${fonts}geist-600.woff2) format("woff2");font-weight:600;font-display:swap}
+  `}></style>
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href={sitePath('/')}>
+      <Image src={logo} alt="" width={72} format="webp" quality={88} loading="eager" />
+      <span>ActSpace</span>
+    </a>
+    <nav aria-label="主要导航">
+      {links.map(([path, label]) => <a href={sitePath(path)}>{label}</a>)}
+    </nav>
+    <a class="nav-link" href={REPO_URL} target="_blank" rel="noreferrer noopener">GitHub</a>
+    <a class="button button-light" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载</a>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title"><span>自我改进的</span> <span>Harness</span></h1>
+      <p class="lede">每天凌晨三点，它读一遍历史会话，改自己的工具和提示词。改完和原来的版本做同一组题，做得更好，才来找你批准。</p>
+      <div class="actions">
+        <a class="button button-light button-large" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载 ActSpace</a>
+        <a class="button button-dark button-large" href={sitePath('/docs/getting-started/')}>快速开始</a>
+      </div>
+      <p class="meta">macOS、Windows、Linux。开源，模型自己接。</p>
+    </section>
+
+    <figure class="shot">
+      <div class="window">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <Image src={detail} alt="修改详情页：原因、依据、评估和改动，右上角是拒绝和批准" format="webp" quality={90} widths={[900, 1400, 2048]} sizes="(max-width: 900px) 100vw, 1120px" loading="eager" />
+      </div>
+      <figcaption>产品界面，示例数据</figcaption>
+    </figure>
+  </main>
+</body>
+</html>
+
+<style is:global>
+  :root {
+    --ground: #08090a;
+    --raised: #121316;
+    --line: #26282d;
+    --text: #f4f5f6;
+    --muted: #a2a5ab;
+    --glow: #6d4fc2;
+    --ease: cubic-bezier(.16, 1, .3, 1);
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--ground); color: var(--text); color-scheme: dark; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  body { margin: 0; font: 400 16px/1.7 "Usual Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; overflow-x: hidden; }
+  ::selection { background: var(--glow); color: #fff; }
+  a { color: inherit; text-decoration: none; }
+  p, h1 { margin: 0; }
+  :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+  .nav { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 20px; height: 64px; max-width: 1200px; margin: 0 auto; padding: 0 32px; background: color-mix(in srgb, var(--ground) 86%, transparent); backdrop-filter: blur(12px); }
+  .brand { display: inline-flex; align-items: center; gap: 10px; margin-right: 20px; font-weight: 600; font-size: 17px; }
+  .brand img { width: 32px; height: auto; }
+  .nav nav { display: flex; gap: 26px; margin-right: auto; font-size: 14px; color: var(--muted); }
+  .nav nav a:hover, .nav-link:hover { color: var(--text); }
+  .nav-link { font-size: 14px; color: var(--muted); }
+
+  .button { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 500; white-space: nowrap; transition: background-color .16s var(--ease), border-color .16s var(--ease); }
+  .button-light { background: var(--text); color: #0b0c0e; }
+  .button-light:hover { background: #fff; }
+  .button-dark { border: 1px solid var(--line); background: var(--raised); color: var(--text); }
+  .button-dark:hover { border-color: #41444b; }
+  .button-large { height: 46px; padding: 0 24px; font-size: 16px; }
+
+  .hero { max-width: 880px; margin: 0 auto; padding: 88px 32px 0; text-align: center; }
+  h1 { font-weight: 600; font-size: clamp(40px, 5.6vw, 76px); line-height: 1.08; letter-spacing: -0.03em; }
+  h1 span { display: inline-block; }
+  .lede { max-width: 31em; margin: 24px auto 0; font-size: clamp(16px, 1.3vw, 19px); color: var(--muted); text-wrap: balance; }
+  .actions { display: flex; justify-content: center; gap: 12px; margin-top: 34px; }
+  .meta { margin-top: 18px; font-size: 13px; color: #7d8087; }
+
+  .shot { position: relative; max-width: 1120px; margin: 64px auto 0; padding: 0 32px 96px; }
+  .shot::before { content: ""; position: absolute; inset: -80px 10% auto; height: 420px; background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 55%, transparent), transparent); filter: blur(40px); opacity: .8; pointer-events: none; }
+  .window { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #f8f8f6; box-shadow: 0 40px 120px -20px rgba(0, 0, 0, .8); }
+  .bar { display: flex; gap: 7px; align-items: center; height: 38px; padding: 0 14px; border-bottom: 1px solid #e4e3df; background: #efeeea; }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: #d3d1cb; }
+  .window img { display: block; width: 100%; height: auto; }
+  .shot figcaption { margin-top: 14px; font-size: 13px; color: #7d8087; text-align: center; }
+
+  @media (max-width: 900px) {
+    .nav { padding: 0 18px; }
+    .nav nav, .nav-link { display: none; }
+    .nav .button { margin-left: auto; }
+    .hero { padding: 56px 20px 0; }
+    .actions { flex-wrap: wrap; }
+    .shot { margin-top: 44px; padding: 0 14px 64px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .button { transition: none; } }
+</style>
