@@ -27,6 +27,10 @@ file(join(dirname(stats), "usage-read-model-worker.js"));
 file(join(dirname(runtimeEntry), "default-harness", "files.json"));
 const pluginManager = createRequire(file(runtime.resolve("@actspace/plugin-manager")));
 file(pluginManager.resolve("typescript"));
+// The adapter loads TypeScript only to parse a module that came without an import table, such as one the user wrote,
+// so a service that starts does not show that it is there.
+const adapter = createRequire(file(runtime.resolve("@actspace/cordis-adapter")));
+file(adapter.resolve("typescript"));
 if (process.platform === "win32") {
   const binary = file(join(root, "bin/rg.exe"));
   if (await sha256(binary) !== ripgrepVersion.assets["win32-x64"].binarySha256) throw new Error("Invalid bundled ripgrep executable");
