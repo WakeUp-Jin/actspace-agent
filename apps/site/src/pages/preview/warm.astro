@@ -12,7 +12,13 @@ import serversShot from '../../assets/screenshots/home/agent-servers.png';
 import contextShot from '../../assets/screenshots/home/context-panel.png';
 import trajectoryShot from '../../assets/screenshots/home/trajectory.png';
 import approvalShot from '../../assets/screenshots/home/approval.png';
-import { differences, platforms, RELEASES_URL, REPO_URL, todayCapabilities } from '../../lib/home-features';
+import toolsShot from '../../assets/screenshots/docs/tool-execution.png';
+import reviewShot from '../../assets/screenshots/docs/review-diff.png';
+import skillsShot from '../../assets/screenshots/docs/skills-library.png';
+import subagentShot from '../../assets/screenshots/docs/subagent-running.png';
+import modelShot from '../../assets/screenshots/docs/model-connection.png';
+import usageShot from '../../assets/screenshots/docs/usage.png';
+import { platforms, RELEASES_URL, REPO_URL } from '../../lib/home-features';
 import { loadReleaseNotes } from '../../lib/releases/parse-release-notes';
 import { sitePath } from '../../lib/site-path';
 import '../../styles/preview-warm.css';
@@ -24,10 +30,10 @@ const latest = (await loadReleaseNotes())[0];
 // 「它怎么改自己」：四步各配一块界面示意，跟着同一条示例修改（bash 输出太长）走完。
 // 数据和桌面端的示例数据一致：apps/desktop/src/renderer/mock/harness-evolution-fixture.ts。
 const steps = [
-  { id: 'find', title: '发现', body: '读历史会话和 Harness 指标，找反复出问题的地方。你也可以在会话里直接让 Agent 改。' },
-  { id: 'edit', title: '修改', body: '在插件仓库里开分支，写代码或者改提示词，跑完检查再申请上线。' },
-  { id: 'eval', title: '评估', body: '现在的版本和改后的版本做同一组题。变差的退回去重改，不会来找你。' },
-  { id: 'decide', title: '你决定', body: '原因、依据、评估结果和 diff 摆在一页里。你批准了才合进主线。' },
+  { id: 'find', title: '发现', body: '读历史会话，找反复出问题的地方。' },
+  { id: 'edit', title: '修改', body: '开分支改插件，跑完检查再申请上线。' },
+  { id: 'eval', title: '评估', body: '改前改后做同一组题，变差的退回重改。' },
+  { id: 'decide', title: '你决定', body: '看完原因、评估和 diff，你批准才生效。' },
 ];
 
 const findings = [
@@ -56,32 +62,46 @@ const evalTasks: [string, number, number][] = [
 const evalTotal = evalTasks.reduce((sum, [, before, after]) => [sum[0] + before, sum[1] + after], [0, 0]);
 
 const facts = [
-  { title: '能改什么', body: '工具插件、辅助插件，还有上下文：系统提示词、工具说明、规则和 Skill。底座和名册里的每个 Agent 各改各的。' },
-  { title: '谁提出来', body: 'Harness 工程师默认每天 03:00 运行，错过了下次空闲时补跑。你也可以在会话里直接说「帮我新增一个工具」。' },
-  { title: '改坏了怎么办', body: '评估变差的退回去重改。新代码加载失败，自动回到上一个批准过的版本。批准后 5 秒内可以撤销。' },
-  { title: '改多了会怎样', body: '一组修改足够专门时，可以「批准并起名」，它就成了名册里一个新的 Agent。' },
+  { title: '能改什么', body: '工具、提示词、规则和 Skill。每个 Agent 各改各的。' },
+  { title: '谁提出来', body: 'Harness 工程师每天 03:00 运行。你也可以在会话里直接说。' },
+  { title: '改坏了怎么办', body: '加载失败自动回到上一个版本。批准后 5 秒内可以撤销。' },
+  { title: '改多了会怎样', body: '可以「批准并起名」，变成名册里一个新的 Agent。' },
+];
+
+// 逐项对照：首页上只留一句话一格，完整的说法在 lib/home-features.ts 的 differences 里。
+const differences = [
+  { topic: '工具和提示词', common: '厂商定好，所有人同一套', ours: '全是插件，Agent 按你的项目改' },
+  { topic: '同样的错犯第二次', common: '你换个说法再试', ours: '它每天复盘，提出修改等你批' },
+  { topic: '攒下来的经验', common: '散在聊天记录里', ours: '归到有名字的 Agent，留在名册里' },
+  { topic: '事情变大', common: '一个会话里临时开子智能体', ours: '几个 Agent 进同一个 Space，有人协调' },
+  { topic: '过程', common: '只看得到回复和工具调用', ours: '还看得到上下文，整段可以回放' },
+  { topic: '模型和数据', common: '绑定一家模型、一个账号', ours: '模型自己接，数据在本机，代码开源' },
 ];
 
 const team = [
-  { title: 'Agent 名册', body: '每个 Agent 有自己的名字、模型和配置，自进化只改它自己。本机装了的 Claude Code 和 Codex 也在名册里。', href: '/docs/agent-roster/', link: '了解 Agent 名册', image: rosterShot, alt: 'Agent 名册界面（示例数据）：我的 Agent、Claude Code、Codex，以及前端、测试、后端等 Agent' },
-  { title: 'Space', body: '你只和协调 Agent 说要什么。它拆任务，派给合适的成员，盯到做完。', href: '/docs/space/', link: '了解 Space', image: spaceShot, alt: 'Space 界面（示例数据）：协调 Agent 把页面拆分、补测试、接口分给三个成员' },
-  { title: '服务器上的 Agent', body: '连上的 Linux 服务器也进名册。配了模型的是 Agent；没配的只借工具，叫「手」。', href: '/docs/servers-and-hands/', link: '了解服务器与手', image: serversShot, alt: '名册里服务器那一行（示例数据）：两台服务器上的 Agent 和一只只借工具的手' },
+  { title: 'Agent 名册', body: '每个 Agent 有自己的名字、模型和配置。本机的 Claude Code、Codex 也在里面。', href: '/docs/agent-roster/', link: '了解 Agent 名册', image: rosterShot, alt: 'Agent 名册界面（示例数据）：我的 Agent、Claude Code、Codex，以及前端、测试、后端等 Agent' },
+  { title: 'Space', body: '你只说要什么。协调 Agent 拆任务、派活、盯到做完。', href: '/docs/space/', link: '了解 Space', image: spaceShot, alt: 'Space 界面（示例数据）：协调 Agent 把页面拆分、补测试、接口分给三个成员' },
+  { title: '服务器上的 Agent', body: '连上的 Linux 服务器也进名册。配了模型是 Agent，没配的只借工具。', href: '/docs/servers-and-hands/', link: '了解服务器与手', image: serversShot, alt: '名册里服务器那一行（示例数据）：两台服务器上的 Agent 和一只只借工具的手' },
 ];
 
-const views = [
-  { id: 'context', tab: '上下文', title: '每次请求带了什么，摆出来', body: '按系统提示词、工具、规则、Skills 和会话拆开，各占多少一眼看清。快到上限时，旧历史收成结构化摘要，目标和没做完的事都留着。', href: '/docs/context/', link: '了解上下文管理', image: contextShot, narrow: true, tint: 'sage', alt: '上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细和上下文事件' },
-  { id: 'trajectory', tab: '执行轨迹', title: '每一步都能回放', body: '读了什么、跑了什么、哪里失败，按时间排好。想知道慢在哪一步，不用翻聊天记录。', href: '/docs/agent-turn/#记录与观察', link: '了解一次 Agent 执行', image: trajectoryShot, narrow: false, tint: 'lilac', alt: '执行轨迹界面（示例数据）：按轮次排开的时间线，下面逐行列出用户、助手和工具调用' },
-  { id: 'approval', tab: '审批', title: '动手前先问你', body: '会改变环境的操作先停下来等你确认，命令原样列出。同类命令可以在本会话放行，放行到什么程度由你定。', href: '/docs/tools-and-approvals/', link: '了解工具与审批', image: approvalShot, narrow: false, tint: 'peach', alt: '审批界面（示例数据）：Agent 请求运行 pnpm test，右侧是拒绝、本会话允许和运行三个按钮' },
+// 两组页签（「全程看得见」和「写代码要用的」）用同一套结构：一张大图配一句话。size 是窗口在舞台里的宽度。
+type View = { id: string; tab: string; title: string; body: string; href: string; link: string; image: ImageMetadata; size?: 'narrow' | 'mid'; tint: 'sage' | 'lilac' | 'peach'; alt: string };
+const views: View[] = [
+  { id: 'context', tab: '上下文', title: '每次请求带了什么', body: '系统提示词、工具、规则、Skills 和会话，各占多少一眼看清。', href: '/docs/context/', link: '了解上下文管理', image: contextShot, size: 'narrow', tint: 'sage', alt: '上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细和上下文事件' },
+  { id: 'trajectory', tab: '执行轨迹', title: '每一步都能回放', body: '读了什么、跑了什么、哪里失败，按时间排好。', href: '/docs/agent-turn/#记录与观察', link: '了解一次 Agent 执行', image: trajectoryShot, tint: 'lilac', alt: '执行轨迹界面（示例数据）：按轮次排开的时间线，下面逐行列出用户、助手和工具调用' },
+  { id: 'approval', tab: '审批', title: '动手前先问你', body: '会改变环境的操作先停下来，命令原样列出。', href: '/docs/tools-and-approvals/', link: '了解工具与审批', image: approvalShot, tint: 'peach', alt: '审批界面（示例数据）：Agent 请求运行 pnpm test，右侧是拒绝、本会话允许和运行三个按钮' },
 ];
-
-// 首页基础功能在 todayCapabilities 的 8 项之外再补 4 项；定稿后并进 lib/home-features.ts。
-const basics = [
-  ...todayCapabilities,
-  { title: '工作区与 Worktree', description: '选好 Agent 在哪个目录干活。Git 项目可以另开 Worktree，和手上的改动分开。', slug: 'workspaces' },
-  { title: '会话与分支', description: '会话按工作区整理。想换条路试试，从已有对话分出一条新会话。', slug: 'sessions' },
-  { title: '联网搜索', description: '先搜索找到页面，再读原文当依据，附上来源链接。', slug: 'web-tools' },
-  { title: '用量与费用', description: '请求、Token、缓存和费用按时间统计，能查到具体某一次请求。', slug: 'usage' },
+const basics: View[] = [
+  { id: 'tools', tab: '读写文件', title: '读、搜、改，每一步都列出来', body: '按需读文件、搜代码，改动直接写进文件。', href: '/docs/files-and-search/', link: '了解读取与检索', image: toolsShot, size: 'mid', tint: 'peach', alt: '对话里的工具调用：Read、Write、Edit 一条条列出，其中一次写入被拒绝' },
+  { id: 'review', tab: 'Review', title: '改动逐个过目', body: '每个文件改了什么，看完再决定保留。', href: '/docs/review/', link: '了解 Review', image: reviewShot, tint: 'sage', alt: 'Review 面板：改动的文件列表，每个文件的增删行数和差异' },
+  { id: 'skills', tab: 'Skills', title: '常用的做法装成 Skill', body: '装一次，带进下一项任务。', href: '/docs/skills/', link: '了解 Skills', image: skillsShot, tint: 'lilac', alt: 'Skills 列表：已安装的 Skill，每个带一个开关' },
+  { id: 'subagents', tab: '子 Agent', title: '检索拆给子 Agent', body: '独立的检索分出去做，主会话保留全貌。', href: '/docs/subagents/', link: '了解子 Agent', image: subagentShot, tint: 'peach', alt: '子 Agent 运行中：左边是主会话，右边是三个子 Agent 的进度' },
+  { id: 'models', tab: '模型', title: '模型自己接', body: '连接自己的服务商，按任务选模型和思考强度。', href: '/docs/model-selection/', link: '了解模型选择', image: modelShot, tint: 'sage', alt: '模型设置：已连接的服务商列表' },
+  { id: 'usage', tab: '用量', title: '花了多少，查得到', body: '请求、Token、缓存和费用，按时间统计。', href: '/docs/usage/', link: '了解用量统计', image: usageShot, tint: 'lilac', alt: '使用统计：请求数、Token、费用和缓存命中率，下面是请求日志' },
 ];
+// 没有配图的基础功能只列名字，每项链到文档。
+const moreBasics = [['Bash', 'bash'], ['审批策略', 'tools-and-approvals'], ['Browser Use', 'browser'], ['联网搜索', 'web-tools'], ['工作区与 Worktree', 'workspaces'], ['会话与分支', 'sessions'], ['文件预览', 'file-preview'], ['命令行', 'cli']];
+const tabGroups = { views, basics };
 
 const footer = [
   { title: '产品', items: [['下载', RELEASES_URL], ['更新日志', '/updates/'], ['开发计划', '/roadmap/']] },
@@ -119,10 +139,10 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
       <div class="hero-top">
         <div>
           <h1 id="hero-title">自我改进的 Harness</h1>
-          <p class="meta">开源 · macOS、Windows、Linux · 模型自己接</p>
+          <p class="meta">macOS、Windows、Linux · 模型自己接</p>
         </div>
         <div>
-          <p class="lede">ActSpace 是开源的桌面 Agent，在你的电脑上读代码、跑命令、改文件。用久了，它会按你的项目改自己的工具和提示词，改之前先评估，由你批准。</p>
+          <p class="lede">开源的桌面 Agent，帮你读代码、跑命令、改文件。<br />用久了，它按你的项目改自己。你批准才生效。</p>
           <div class="hero-actions">
             <a class="btn btn-ink" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
@@ -133,7 +153,7 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
         </div>
       </div>
       <PluginStage class="plug-stage" />
-      <p class="hero-note">工具、行为、上下文都是插件，可以开，可以关。Agent 改自己，改的就是这些。</p>
+      <p class="hero-note">工具、行为、上下文都是插件。Agent 改自己，改的就是这些。</p>
     </section>
 
     <section class="wrap where" aria-label="在哪用">
@@ -147,7 +167,7 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
       <div class="wrap">
         <div class="head">
           <h2 id="loop-title">它怎么改自己</h2>
-          <p>每一条修改都走同样的四步，最后一步是你。点开每一步，跟着一条示例修改走一遍。</p>
+          <p>每条修改都走四步，最后一步是你。</p>
         </div>
         <div class="loop">
           <div class="loop-side">
@@ -167,7 +187,7 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
                 <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
                 <div class="pane">
                   <p class="pane-title">Harness 工程师</p>
-                  <p class="pane-sub">12 月 2 日 03:00 运行过，提了 6 条修改。下面是其中 4 条的原因。</p>
+                  <p class="pane-sub">12 月 2 日 03:00 运行，提了 6 条修改</p>
                   <ul class="finds">
                     {findings.map((item) => <li class:list={{ 'is-follow': item.follow }}>
                       <p>{item.why}</p>
@@ -273,13 +293,13 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
               <p class="sr-only" role="status" aria-live="polite" data-demo-status></p>
             </div>
             </div>
-            <p class="note">按产品界面画的示意，数据是示例。第四步的「批准」可以点。</p>
+            <p class="note">界面示意，数据是示例</p>
           </div>
         </div>
         <ul class="facts">
           {facts.map((item) => <li><h3>{item.title}</h3><p>{item.body}</p></li>)}
         </ul>
-        <p class="facts-note">批准后的插件代码在应用进程里运行，不是隔离沙箱。批准之前，请看一下改了什么。</p>
+        <p class="facts-note">批准后的代码在应用进程里运行，不是沙箱。批准前请看一下 diff。</p>
       </div>
     </section>
 
@@ -301,7 +321,7 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
       <div class="wrap">
         <div class="head">
           <h2 id="team-title">事情大了，几个 Agent 一起做</h2>
-          <p>改出来的经验归到有名字的 Agent，留在名册里。需要的时候，把它们拉进同一个 Space。</p>
+          <p>有名字的 Agent 留在名册里，需要时拉进同一个 Space。</p>
         </div>
         <ul class="trio">
           {team.map((item) => <li>
@@ -318,13 +338,13 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
       <div class="wrap">
         <div class="head">
           <h2 id="visible-title">全程看得见，管得住</h2>
-          <p>模型这次看到了什么、做了哪几步、哪一步问过你，都查得到。</p>
+          <p>模型看到了什么、做了哪几步、哪一步问过你，都查得到。</p>
         </div>
         <div class="tabs" role="tablist" aria-label="看得见的三件事">
-          {views.map((view, index) => <button type="button" role="tab" id={`tab-${view.id}`} aria-controls={`panel-${view.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{view.tab}</button>)}
+          {tabGroups.views.map((view, index) => <button type="button" role="tab" id={`tab-${view.id}`} aria-controls={`panel-${view.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{view.tab}</button>)}
         </div>
-        {views.map((view, index) => <div class="tab-panel" role="tabpanel" id={`panel-${view.id}`} aria-labelledby={`tab-${view.id}`} hidden={index !== 0}>
-          <div class:list={['tab-stage', `tint-${view.tint}`, { 'is-narrow': view.narrow }]}>
+        {tabGroups.views.map((view, index) => <div class="tab-panel" role="tabpanel" id={`panel-${view.id}`} aria-labelledby={`tab-${view.id}`} hidden={index !== 0}>
+          <div class:list={['tab-stage', `tint-${view.tint}`, view.size && `is-${view.size}`]}>
             <div class="window"><Image src={view.image} alt={view.alt} format="webp" quality={88} widths={[720, 1200, 1800]} sizes="(max-width: 1080px) 88vw, 840px" /></div>
           </div>
           <div class="tab-text">
@@ -340,11 +360,24 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
       <div class="wrap">
         <div class="head">
           <h2 id="basics-title">写代码要用的，都有</h2>
-          <p>读代码、改文件、跑命令、联网查资料，每一项都有文档。</p>
         </div>
-        <ul class="basics">
-          {basics.map((item) => <li><a href={sitePath(`/docs/${item.slug}/`)}><h3>{item.title}</h3><p>{item.description}</p></a></li>)}
-        </ul>
+        <div class="tabs" role="tablist" aria-label="基础功能">
+          {tabGroups.basics.map((view, index) => <button type="button" role="tab" id={`tab-${view.id}`} aria-controls={`panel-${view.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{view.tab}</button>)}
+        </div>
+        {tabGroups.basics.map((view, index) => <div class="tab-panel" role="tabpanel" id={`panel-${view.id}`} aria-labelledby={`tab-${view.id}`} hidden={index !== 0}>
+          <div class:list={['tab-stage', `tint-${view.tint}`, view.size && `is-${view.size}`]}>
+            <div class="window"><Image src={view.image} alt={view.alt} format="webp" quality={88} widths={[720, 1200, 1800]} sizes="(max-width: 1080px) 88vw, 840px" /></div>
+          </div>
+          <div class="tab-text">
+            <h3>{view.title}</h3>
+            <p>{view.body}</p>
+            <a class="link" href={sitePath(view.href)}>{view.link}</a>
+          </div>
+        </div>)}
+        <p class="more-basics">
+          <span>还有</span>
+          {moreBasics.map(([name, slug]) => <a href={sitePath(`/docs/${slug}/`)}>{name}</a>)}
+        </p>
       </div>
     </section>
   </main>

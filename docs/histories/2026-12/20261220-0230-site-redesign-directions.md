@@ -15,6 +15,8 @@
 > 看过三个方向和六个参照网站后的答复：方向「都丑的要死，太难看」；参照网站选 Claude Code。
 >
 > 看过候选 D 后的答复：方向是对的，还行。首屏旁边的窗口，还是现在首页那块更好，能突出插件化的理念，新的没有突出出来。首页里「我们的想法」有点多余。「它怎么改自己」可以再丰富一些。下面「该有的都有」那一块可以再多几个点。
+>
+> 看过改过的候选 D 后的答复：描述可以精简一点，标题旁边的一大段话不行；逛这种网页，能用图的就不要用文字，能用文字的就要多精简。新增的「写代码」部分也可以像「全程看得见」那样做成 tab 栏，更直观。「我们的想法」写成一篇博客。
 
 ### 🛠 Changes Overview
 
@@ -25,7 +27,7 @@
 第二轮（现在仓库里的）：
 
 - 新增候选 D「暖白」：`apps/site/src/pages/preview/warm.astro` 和 `apps/site/src/styles/preview-warm.css`，首页整页。首屏和「它怎么改自己」里的界面是按真实界面用 HTML 画的（示例数据），其余各屏用真实截图。
-- 新增 `apps/site/public/fonts/preview/noto-serif-sc-600-warm.woff2`：Noto Serif SC SemiBold 的子集，只含首页标题用到的字（32 KB，OFL 许可）。
+- 新增 `apps/site/public/fonts/preview/noto-serif-sc-600-warm.woff2`：Noto Serif SC SemiBold 的子集，只含首页标题用到的字（约 30 KB，OFL 许可）。
 - 删除 `yao.astro`、`review.astro`、`usual.astro` 和它们的 5 个字体文件；`preview/index.astro` 只列候选 D。
 
 用户看过候选 D 之后改的：
@@ -35,6 +37,12 @@
 - 「它怎么改自己」：四步做成可以点的步骤，每步一块界面（发现的问题、diff、逐题评估、修改详情），下面加四条补充和一句安全边界。
 - 基础功能从 8 项加到 12 项。
 - 舞台里的分组名和窗口小标题从 `h6`、`h5` 改成 `div`；窗口底部状态栏不再竖着折行。这两处现行首页也跟着变，样子不变。
+
+用户看过第二版之后改的：
+
+- 全页文字压短：首屏说明改成两句，四步、四条补充、逐项对照、各屏说明都各压成一句或一个短语。
+- 「写代码要用的，都有」从 12 格文字改成 6 个带截图的页签，另外 8 项只列名字。
+- 新增博客草稿 `apps/site/src/content/blog/why-a-self-improving-harness.md`（`draft: true`，不发布）。
 
 两轮都保留的：
 
@@ -58,6 +66,10 @@
 
 「它怎么改自己」原来是一张待审列表加四段文字，读完还是不知道一条修改长什么样。改成跟着同一条示例修改（bash 输出太长）走四步，每一步看到的都是那一步的东西。数据用桌面端现成的示例数据，没有另编。
 
+第二版为了把「它怎么改自己」讲清楚加了不少字，用户的反应是字太多。官网首页上读者是扫的，不是读的：一块界面示意比三句话管用，说不完的交给文档链接。所以第三版只删不加，基础功能也从十二段文字换成六张图。逐项对照的长句没有改 `home-features.ts`，因为现行首页还在用，候选页自己带一份短的，定稿时再合。
+
+博客那篇只写成草稿：博客栏目保留的是作者自己的文章，这篇是按首页五条主张扩写的，发不发、怎么改由作者定。
+
 ### Unverified & Leftovers（未验证与遗留）
 
 - **未验证**：只用 Linux 上的 Chrome 看过构建产物（1920、1440、1280、1181、1180、1100、900、640、390、360 十个宽度）；用户机器上正文用的是系统字体（macOS 是 PingFang SC），和截图里的 Noto Sans CJK 粗细略有不同。没在 Safari 和真实手机上看过。
@@ -65,8 +77,9 @@
   - 候选 D 还是一个单页文件，没有拆成组件，也没有替换正式首页；文档页、博客、更新日志、开发计划和 `apps/site/DESIGN.md` 都没有动。
   - 标题字体只含首页用到的字。铺到其他页面之前要换成完整字体的分片，否则没收进子集的字会退回系统衬线。结尾那条「最新更新」的标题每次发版都变，也受这一条影响。
   - 各节文字没有逐句用 `humanizer-zh` 过一遍。
-  - 「我们的想法」五条主张从候选页拿掉了，去处没定（博客或「ActSpace 是什么」文档）；`home-features.ts` 里的 `beliefs` 现行首页还在用。
-  - 候选页多出来的四项基础功能写在 `warm.astro` 里，定稿时并进 `home-features.ts`。
+  - 博客草稿没有发布，等作者读过；封面暂时借用了 `agent-skill-system.svg`。`home-features.ts` 里的 `beliefs` 现行首页还在用。
+  - 候选页的短文案（逐项对照、页签）写在 `warm.astro` 里，定稿时并进 `home-features.ts`。
+  - 基础功能的六张截图是文档页现成的，不是用示例数据新拍的，风格比首页其他截图旧一些。
   - 1180px 以下舞台是纵向的，插件排在窗口下面，首屏里看不到插件；现行首页也是这样。
   - 抽舞台之后现行首页只对比了首屏（1440、1280、1000、390 四个宽度逐像素一致），首屏以下没有动，也没有对比。
   - 现行首页的评审是单会话做的，没有按 `impeccable critique` 跑双评审。
@@ -81,6 +94,7 @@
 - `apps/site/src/styles/preview-warm.css`
 - `apps/site/src/components/home/PluginStage.astro`（新增）、`apps/site/src/components/home/Hero.astro`、`apps/site/src/styles/plugin-stage.css`（新增）、`apps/site/src/styles/home.css`
 - `apps/site/DESIGN.md`（只改了首屏那一条里的文件路径）
+- `apps/site/src/content/blog/why-a-self-improving-harness.md`（新增，草稿）
 - `apps/site/public/fonts/preview/noto-serif-sc-600-warm.woff2`
 - `apps/site/astro.config.mjs`
 - `docs/design-docs/site-v8/README.md`、`docs/design-docs/index.md`
