@@ -1,66 +1,126 @@
-// 首页 V4 文案数据。首屏插件与任务演示在 components/home/Hero.astro 里，这里只放可复用的列表。
-// icon 是 24 viewBox 的线性图标 path，首页基础功能卡片用。
-export interface Capability { title: string; description: string; slug: string; icon: string; }
-export interface Direction { id: string; status: 'live' | 'wip'; name: string; summary: string; done: string; next: string; icon: string; }
+// 首页的文案和示例数据。组件在 components/home/，截图在各组件里按 id 对上。
+// 事实依据是 docs/releases/feature-release-notes.md；术语按 docs/design-docs/多智能体协作/agent-space-概念决策.md
+// （不用 Actor，用 Agent、Agent 名册、协调 Agent、Space）。
+export interface Direction { id: string; status: 'live' | 'wip'; name: string; summary: string; done: string; next?: string; icon: string; }
 
 export const statusLabel = { live: '已上线', wip: '进行中' } as const;
 
-// 「现状」：今天就能用的 Coding Agent 能力，每项链到对应文档。
-export const todayCapabilities: Capability[] = [
-  { title: '读取与检索', description: '按需读取文件、搜索代码，先弄清项目再动手。', slug: 'files-and-search', icon: 'M14 3v5h5M6 3h8l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM9 13h6M9 17h6' },
-  { title: '编辑与 Review', description: '改动直接写进文件，逐个检查差异再决定保留。', slug: 'review', icon: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z' },
-  { title: 'Bash', description: '让 Agent 在当前项目里运行命令、构建与测试，输出回到对话。', slug: 'bash', icon: 'M4 17l6-5-6-5M12 19h8' },
-  { title: '审批策略', description: '决定哪些操作直接执行，哪些先问你。', slug: 'tools-and-approvals', icon: 'M12 3l8 3v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6zM9 12l2 2 4-4' },
-  { title: 'Skills', description: '把常用的工作方法装进 Skill，带进下一项任务。', slug: 'skills', icon: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM5 18l.7 1.8L7.5 20.5l-1.8.7L5 23l-.7-1.8-1.8-.7 1.8-.7z' },
-  { title: '子 Agent', description: '把独立的检索拆给子 Agent，主会话保留全貌。', slug: 'subagents', icon: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9' },
-  { title: '模型与推理', description: '连接自己的服务商，按任务选模型与思考强度。', slug: 'model-selection', icon: 'M12 2a4 4 0 0 1 4 4v1a4 4 0 0 1 3 7 4 4 0 0 1-3 7h-8a4 4 0 0 1-3-7 4 4 0 0 1 3-7V6a4 4 0 0 1 4-4zM9 12h6M12 9v6' },
-  { title: 'Browser Use', description: '需要浏览器的任务，打开网页、点击与截图。', slug: 'browser', icon: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20' },
+/** 页面描述（搜索结果和分享卡片里的那段话）。 */
+export const definition =
+  'ActSpace 是一个开源的桌面 Agent 应用。Agent 在你的电脑上读代码、跑命令、改文件，交付可以审阅的结果；用久了，它会按你的项目改进自己的工具和提示词，改之前先评估，由你批准。';
+
+/** 在哪用。icon 是 24 viewBox 的线性图标 path。 */
+export const platforms = [
+  { name: 'macOS', icon: 'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 20h20M9 17v3M15 17v3' },
+  { name: 'Windows', icon: 'M3 5.5 11 4v7.5H3zM13 3.7 21 2.5v9H13zM3 13h8v7.5L3 19zM13 13h8v8.5l-8-1.2z' },
+  { name: 'Linux 服务器', icon: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01' },
+  { name: '手机网页', icon: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2' },
+] as const;
+
+// 「它怎么改自己」：四步各配一块界面示意，跟着同一条示例修改（bash 输出太长）走完。
+// 数据和桌面端的示例数据一致：apps/desktop/src/renderer/mock/harness-evolution-fixture.ts。
+export const evolveSteps = [
+  { id: 'find', title: '发现', body: '读历史会话，找反复出问题的地方。' },
+  { id: 'edit', title: '修改', body: '开分支改插件，跑完检查再申请上线。' },
+  { id: 'eval', title: '评估', body: '改前改后做同一组题，变差的退回重改。' },
+  { id: 'decide', title: '你决定', body: '看完原因、评估和 diff，你批准才生效。' },
+] as const;
+
+/** 四步跟着走的那条修改。 */
+export const evolveExample = {
+  title: 'bash 输出太长时，只留开头和结尾',
+  why: 'bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。',
+  kind: '工具插件',
+  change: '替换内置插件 core.shell',
+  evidence: [
+    '近 7 天，bash 输出占上下文的 34%，是所有工具里最多的。',
+    '9 个会话因为工具输出太长触发了压缩。',
+    '「修复登录回调」：一次 pnpm test 输出 2,140 行，下一步就压缩了。',
+  ],
+} as const;
+
+/** 第一步：Harness 工程师这次运行找到的问题。第一条就是 evolveExample。 */
+export const evolveFindings = [
+  { why: evolveExample.why, fix: evolveExample.title, kind: evolveExample.kind, follow: true },
+  { why: '近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。', fix: '读大文件时先用 offset / limit 分段读', kind: '上下文', follow: false },
+  { why: '近 7 天有 14 次在会话里手算日期差，算错了 3 次。', fix: '新写 date_diff 工具，并给它补一句使用说明', kind: '工具插件、上下文', follow: false },
+  { why: '系统提示里关于会话记录的一句，模型从来用不上，每个请求白占 103 字符。', fix: '精简系统提示里的身份说明', kind: '上下文', follow: false },
+] as const;
+
+/** 第二步：这条修改的 diff。lines 每行是 [符号, 内容]。 */
+export const evolveDiffs: { path: string; add: number; del: number; hunk: string; lines: [string, string][] }[] = [
+  { path: 'bundles/quiet-bash/plugins/shell/output.ts', add: 3, del: 1, hunk: '@@ -22,6 +22,10 @@', lines: [
+    ['-', '  return out;'],
+    ['+', '  const lines = out.split("\\n");'],
+    ['+', '  if (lines.length <= 200) return out;'],
+    ['+', '  return [...lines.slice(0, 50), `… 省略 ${lines.length - 100} 行 …`, ...lines.slice(-50)].join("\\n");'],
+  ] },
+  { path: 'harness.yml', add: 1, del: 0, hunk: '@@ -14,6 +14,7 @@', lines: [[' ', '  - notes'], ['+', '  - quiet-bash']] },
+];
+export const evolveShipping = ['开分支', '提交', '运行检查', '申请上线'] as const;
+
+/** 第三步：评估用的题。每道题做 EVAL_RUNS 次，后两个数字是改前、改后做对的次数。 */
+export const EVAL_RUNS = 2;
+export const evolveEvalTasks: [name: string, before: number, after: number][] = [
+  ['fix-git', 2, 2], ['regex-log', 1, 2], ['sqlite-with-gcov', 0, 1], ['configure-git-webserver', 2, 2], ['nginx-request-logging', 2, 2],
+  ['openssl-selfsigned-cert', 2, 2], ['password-recovery', 0, 0], ['chess-best-move', 1, 1], ['polyglot-c-py', 0, 0], ['build-linux-kernel-qemu', 2, 2],
 ];
 
-// 「方向」：三段路线图，状态以产品概念文档和用户确认为准。首页方向条和开发计划页共用；
-// done / next 只在开发计划页展示，须与 docs/roadmap.md 的条目对得上。
+export const evolveFacts = [
+  { title: '能改什么', body: '工具、提示词、规则和 Skill。每个 Agent 各改各的。' },
+  { title: '谁提出来', body: 'Harness 工程师每天 03:00 运行。你也可以在会话里直接说。' },
+  { title: '改坏了怎么办', body: '加载失败自动回到上一个版本。批准后 5 秒内可以撤销。' },
+  { title: '改多了会怎样', body: '可以「批准并起名」，变成名册里一个新的 Agent。' },
+] as const;
+
+/** 「和别的 Agent 有什么不同」：左边是多数 Agent 产品的常见做法，右边是 ActSpace。一格一句话。 */
+export const differences = [
+  { topic: '工具和提示词', common: '厂商定好，所有人同一套', ours: '全是插件，Agent 按你的项目改' },
+  { topic: '同样的错犯第二次', common: '你换个说法再试', ours: '它每天复盘，提出修改等你批' },
+  { topic: '攒下来的经验', common: '散在聊天记录里', ours: '归到有名字的 Agent，留在名册里' },
+  { topic: '事情变大', common: '一个会话里临时开子智能体', ours: '几个 Agent 进同一个 Space，有人协调' },
+  { topic: '过程', common: '只看得到回复和工具调用', ours: '还看得到上下文，整段可以回放' },
+  { topic: '模型和数据', common: '绑定一家模型、一个账号', ours: '模型自己接，数据在本机，代码开源' },
+] as const;
+
+/** 「几个 Agent 一起做」的三张图。id 对应 components/home/Team.astro 里的截图。 */
+export const teamCards = [
+  { id: 'roster', title: 'Agent 名册', body: '每个 Agent 有自己的名字、模型和配置。本机的 Claude Code、Codex 也在里面。', href: '/docs/agent-roster/', link: '了解 Agent 名册', alt: 'Agent 名册界面（示例数据）：我的 Agent、Claude Code、Codex，以及前端、测试、后端等 Agent' },
+  { id: 'space', title: 'Space', body: '你只说要什么。协调 Agent 拆任务、派活、盯到做完。', href: '/docs/space/', link: '了解 Space', alt: 'Space 界面（示例数据）：协调 Agent 把页面拆分、补测试、接口分给三个成员' },
+  { id: 'servers', title: '服务器上的 Agent', body: '连上的 Linux 服务器也进名册。配了模型是 Agent，没配的只借工具。', href: '/docs/servers-and-hands/', link: '了解服务器与手', alt: '名册里服务器那一行（示例数据）：两台服务器上的 Agent 和一只只借工具的手' },
+] as const;
+
+/** 「全程看得见，要用的都有」的页签：一张大图配一句话。id 对应 components/home/Features.astro 里的截图。
+    size 是窗口在底板里的宽度，tint 是底板颜色。 */
+export interface FeatureView { id: string; tab: string; title: string; body: string; href: string; link: string; size?: 'narrow' | 'mid'; tint: 'sage' | 'lilac' | 'peach'; alt: string; }
+
+/** 前三个讲过程看得见。 */
+export const processViews: FeatureView[] = [
+  { id: 'context', tab: '上下文', title: '每次请求带了什么', body: '系统提示词、工具、规则、Skills 和会话，各占多少一眼看清。', href: '/docs/context/', link: '了解上下文管理', size: 'narrow', tint: 'sage', alt: '上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细和上下文事件' },
+  { id: 'trajectory', tab: '执行轨迹', title: '每一步都能回放', body: '读了什么、跑了什么、哪里失败，按时间排好。', href: '/docs/agent-turn/#记录与观察', link: '了解一次 Agent 执行', tint: 'lilac', alt: '执行轨迹界面（示例数据）：按轮次排开的时间线，下面逐行列出用户、助手和工具调用' },
+  { id: 'approval', tab: '审批', title: '动手前先问你', body: '会改变环境的操作先停下来，命令原样列出。', href: '/docs/tools-and-approvals/', link: '了解工具与审批', tint: 'peach', alt: '审批界面（示例数据）：Agent 请求运行 pnpm test，右侧是拒绝、本会话允许和运行三个按钮' },
+];
+
+/** 后六个是写代码要用的功能。页签栏里和前三个之间有一道分隔线。 */
+export const basicViews: FeatureView[] = [
+  { id: 'tools', tab: '读写文件', title: '读、搜、改，每一步都列出来', body: '按需读文件、搜代码，改动直接写进文件。', href: '/docs/files-and-search/', link: '了解读取与检索', size: 'mid', tint: 'peach', alt: '对话里的工具调用：Read、Write、Edit 一条条列出，其中一次写入被拒绝' },
+  { id: 'review', tab: 'Review', title: '改动逐个过目', body: '每个文件改了什么，看完再决定保留。', href: '/docs/review/', link: '了解 Review', tint: 'sage', alt: 'Review 面板：改动的文件列表，每个文件的增删行数和差异' },
+  { id: 'skills', tab: 'Skills', title: '常用的做法装成 Skill', body: '装一次，带进下一项任务。', href: '/docs/skills/', link: '了解 Skills', tint: 'lilac', alt: 'Skills 列表：已安装的 Skill，每个带一个开关' },
+  { id: 'subagents', tab: '子 Agent', title: '检索拆给子 Agent', body: '独立的检索分出去做，主会话保留全貌。', href: '/docs/subagents/', link: '了解子 Agent', tint: 'peach', alt: '子 Agent：左边是主会话，右边列出运行中和已结束的子 Agent' },
+  { id: 'models', tab: '模型', title: '模型自己接', body: '连接自己的服务商，按任务选模型和思考强度。', href: '/docs/model-selection/', link: '了解模型选择', tint: 'sage', alt: '模型设置：已连接的服务商列表' },
+  { id: 'usage', tab: '用量', title: '花了多少，查得到', body: '请求、Token、缓存和费用，按时间统计。', href: '/docs/usage/', link: '了解用量统计', tint: 'lilac', alt: '使用统计：请求数、Token、费用和缓存命中率，下面是请求日志' },
+];
+
+/** 没有配图的基础功能只列名字：[名字, 文档 slug]。 */
+export const moreBasics: [name: string, slug: string][] = [
+  ['Bash', 'bash'], ['审批策略', 'tools-and-approvals'], ['Browser Use', 'browser'], ['联网搜索', 'web-tools'],
+  ['工作区与 Worktree', 'workspaces'], ['会话与分支', 'sessions'], ['文件预览', 'file-preview'], ['命令行', 'cli'],
+];
+
+// 「方向」：开发计划页顶部的三张方向卡，状态以用户确认为准。id 是首页上对应区块的锚点；
+// done / next 须与 docs/roadmap.md 的条目对得上，next 没有对应的未完成条目时不写。
 export const directions: Direction[] = [
-  { id: 'context', status: 'live', name: '上下文管理引擎', summary: '长任务压缩与可检查的上下文。', done: '插件化上下文、结构化压缩、渐进披露与上下文面板', next: 'Agent 记忆模块', icon: 'M12 3 3 8l9 5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5' },
-  { id: 'harness', status: 'live', name: 'Harness 自进化', summary: '工具、上下文与行为都是插件，可以按问题派生新版本。', done: 'V1–V4：会话里新增或修改工具；Harness 自己发现问题、提出修改，评估后由你批准', next: 'Agent 评估模块', icon: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 12a6 6 0 0 1-6 6H9M18 3v.5' },
-  { id: 'space', status: 'live', name: 'Actor 与 Space', summary: '在场景里长成的 Actor，在 Space 里一起解决专业问题。', done: '多 Actor 协作运行时：名册、协调 Agent、消息与共享看板；Claude Code、Codex 和服务器上的 Agent 都能当成员', next: 'Agent 记忆模块', icon: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9' },
-];
-
-// 真实界面功能块（components/home/FeatureShot.astro）：左边说明，右边截图。
-// 每个要点对应截图里的一块区域，rect 是相对整张图的 [左, 上, 宽, 高]（0–1）。
-export interface FocusPoint { title: string; detail: string; rect: [number, number, number, number]; }
-
-export const deliverablePoints: FocusPoint[] = [
-  { title: '本轮改动', detail: '改了哪些文件、各加减几行，点开看差异。', rect: [0.065, 0.18, 0.87, 0.285] },
-  { title: '交付文件', detail: '报告、表格、幻灯片单独列出，可预览或用本机应用打开。', rect: [0.065, 0.462, 0.87, 0.135] },
-  { title: '本轮用量', detail: '每轮花了多少 token、多少钱。', rect: [0.065, 0.95, 0.34, 0.042] },
-];
-
-export const trajectoryPoints: FocusPoint[] = [
-  { title: '时间线', detail: '输入、模型、工具按轮次排开，慢在哪一步一眼看出。', rect: [0, 0.05, 0.55, 0.115] },
-  { title: '调用与结果', detail: '参数和返回并排列出，不用逐个展开。', rect: [0, 0.2, 0.72, 0.4] },
-  { title: '失败与停止', detail: '报错、重试、停止和压缩，都按发生顺序记着。', rect: [0, 0.595, 0.62, 0.36] },
-];
-
-export const approvalPoints: FocusPoint[] = [
-  { title: '确认后才执行', detail: '命令原样列出，标明在沙盒还是真实环境里跑。', rect: [0.05, 0.255, 0.89, 0.26] },
-  { title: '按命令放行', detail: '同类命令可在本会话放行，换个会话重新问。', rect: [0.645, 0.425, 0.29, 0.08] },
-  { title: '权限模式', detail: '「替我审批」让模型先把关，「完全权限」不再逐条确认，硬性安全检查照旧生效。', rect: [0.125, 0.655, 0.185, 0.245] },
-];
-
-export const contextPoints: FocusPoint[] = [
-  { title: '每次请求带了什么', detail: '按系统提示词、工具、规则、Skills 和会话拆开。', rect: [0.02, 0.325, 0.96, 0.27] },
-  { title: '结构化压缩', detail: '快到上限时，旧历史收成摘要，目标和没做完的事都留下。', rect: [0.02, 0.6, 0.96, 0.165] },
-  { title: '渐进披露', detail: 'Skill、规则和文件用到时才放进来。', rect: [0.02, 0.77, 0.96, 0.19] },
-];
-
-export const spacePoints: FocusPoint[] = [
-  { title: 'Actor 名册', detail: '谁在工作、谁等你拍板、谁交了结果。', rect: [0.7, 0.055, 0.3, 0.48] },
-  { title: '协调 Agent 分派', detail: '你说要什么，它交给合适的 Actor，没有就新起一位。', rect: [0.022, 0.15, 0.655, 0.355] },
-  { title: '留下有用的', detail: '临时 Actor 做完问你要不要留下，约定记进记忆。', rect: [0.022, 0.52, 0.655, 0.16] },
-];
-
-export const harnessPoints = [
-  '工具、上下文与行为都是插件',
-  '你提出：在会话里让 Agent 新增或修改工具，批准后生效',
-  '它自己提出：读历史会话发现问题，改完评估，通过后等你批准',
+  { id: 'features', status: 'live', name: '上下文管理引擎', summary: '长任务压缩与可检查的上下文。', done: '插件化上下文、结构化压缩、渐进披露与上下文面板', next: 'Agent 记忆模块', icon: 'M12 3 3 8l9 5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5' },
+  { id: 'harness', status: 'live', name: 'Harness 自进化', summary: '工具、上下文与行为都是插件，Agent 按你的项目改进它们。', done: 'V1–V4：会话里新增或修改工具；Harness 自己发现问题、提出修改，评估后由你批准', next: 'Agent 评估模块', icon: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 12a6 6 0 0 1-6 6H9M18 3v.5' },
+  { id: 'team', status: 'live', name: 'Agent 与 Space', summary: '各有专长的 Agent，在 Space 里一起解决一件事。', done: '多 Agent 协作运行时：名册、协调 Agent、消息与共享看板；Claude Code、Codex 和服务器上的 Agent 都能当成员', next: 'Agent 记忆模块', icon: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9' },
 ];

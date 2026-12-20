@@ -1,0 +1,9 @@
+---
+import { platforms } from '../../lib/home-features';
+---
+<section class="wrap where" aria-label="在哪用">
+  <p>电脑、服务器、手机上都能用</p>
+  <ul>
+    {platforms.map((item) => <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d={item.icon}/></svg>{item.name}</li>)}
+  </ul>
+</section>
