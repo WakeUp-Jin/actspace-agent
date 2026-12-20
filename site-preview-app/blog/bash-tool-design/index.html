@@ -1,0 +1,973 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><meta name="generator" content="Astro v7.4.7"><meta name="color-scheme" content="light"><link rel="icon" type="image/x-icon" href="/brand/favicon-logo.ico"><link rel="icon" type="image/png" sizes="512x512" href="/brand/favicon-logo.png"><link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png"><meta name="description" content="从 Bash 工具定义到沙盒执行与权限检查，记录实现细节。"><link rel="canonical" href="https://wakeup-jin.github.io/blog/bash-tool-design/"><meta property="og:locale" content="zh_CN"><meta property="og:type" content="article"><meta property="og:site_name" content="ActSpace"><meta property="og:title" content="Bash工具实现和安全权限设计细节 — ActSpace 博客"><meta property="og:description" content="从 Bash 工具定义到沙盒执行与权限检查，记录实现细节。"><meta property="og:url" content="https://wakeup-jin.github.io/blog/bash-tool-design/"><meta property="og:image" content="https://wakeup-jin.github.io/images/blog/agent-skill-system.svg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Bash工具实现和安全权限设计细节 — ActSpace 博客"><meta name="twitter:description" content="从 Bash 工具定义到沙盒执行与权限检查，记录实现细节。"><meta name="twitter:image" content="https://wakeup-jin.github.io/images/blog/agent-skill-system.svg"><title>Bash工具实现和安全权限设计细节 — ActSpace 博客</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"Bash工具实现和安全权限设计细节","description":"从 Bash 工具定义到沙盒执行与权限检查，记录实现细节。","datePublished":"2026-04-17T00:00:00.000Z","dateModified":"2026-04-17T00:00:00.000Z","author":[{"@type":"Person","name":"WakeUp-Jin"}],"image":"https://wakeup-jin.github.io/images/blog/agent-skill-system.svg","mainEntityOfPage":"https://wakeup-jin.github.io/blog/bash-tool-design/"}</script><link rel="stylesheet" href="/_astro/BaseLayout.BkL3Yx5e.css"><link rel="stylesheet" href="/_astro/_..pSaHHDgD.css"></head><body><a class="skip-link" href="#main-content">跳到主要内容</a><header class="site-header"><div class="wrap header-inner"><a class="brand" href="/" aria-label="ActSpace 首页"><img src="/_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp" srcset="/_astro/actspace-mark.Clwi9joI_1GvAM1.webp 50w, /_astro/actspace-mark.Clwi9joI_Z2x5P8E.webp 100w, /_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp 150w" alt sizes="50px" loading="eager" decoding="async" width="150" height="93" class="brand-logo"><span>ActSpace</span></a><nav class="nav" aria-label="主要导航"><a href="/">产品</a><a href="/docs/">文档</a><a href="/blog/" aria-current="page">博客</a><a href="/updates/">更新日志</a></nav><div class="header-tools"><a class="github-link" href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener" aria-label="在 GitHub 查看 ActSpace" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.28-.01-1.04-.02-2.04-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1.01-.32 3.3 1.23.96-.27 1.98-.4 3-.41 1.02.01 2.04.14 3 .41 2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.21.69.83.57A12 12 0 0 0 24 12c0-6.63-5.37-12-12-12Z"></path></svg></a><span class="header-separator" aria-hidden="true"></span><a class="button primary" href="/docs/getting-started/">快速开始</a><button class="menu-button" aria-expanded="false" aria-controls="mobile-menu">菜单</button></div></div><nav id="mobile-menu" class="mobile-menu" hidden aria-label="移动导航"><a href="/">产品</a><a href="/docs/">文档</a><a href="/blog/">博客</a><a href="/updates/">更新日志</a><a class="mobile-menu-external" href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener">GitHub ↗</a></nav></header><script type="module">var e=document.querySelector(`.menu-button`),t=document.querySelector(`#mobile-menu`);e?.addEventListener(`click`,()=>{t&&(t.hidden=!t.hidden,e.setAttribute(`aria-expanded`,String(!t.hidden)))}),document.addEventListener(`keydown`,n=>{n.key===`Escape`&&t&&e&&!t.hidden&&(t.hidden=!0,e.setAttribute(`aria-expanded`,`false`),e.focus())});</script><main id="main-content"><header class="post-hero is-light" style="--cv-bg:#fbfaf7;--cv-ink:#3d2a1e"><div class="post-hero-in"><div class="post-hero-text"><nav class="post-crumb" aria-label="面包屑"><a href="/blog/">博客</a><span aria-hidden="true">/</span><a href="/blog/?category=%E5%B7%A5%E5%85%B7%E4%B8%8E%E6%89%A9%E5%B1%95">工具与扩展</a></nav><h1>Bash 工具实现和安全权限设计细节</h1><p class="post-desc">从 Bash 工具定义到沙盒执行与权限检查，记录实现细节。</p><p class="post-meta"><time datetime="2026-04-17">2026-04-17</time><span>WakeUp-Jin</span><span>约 25 分钟</span></p></div><img src="/_astro/character-06.BcoKC1EQ_Zh5emt.webp" srcset="/_astro/character-06.BcoKC1EQ_1pWfjr.webp 480w, /_astro/character-06.BcoKC1EQ_2iLcTz.webp 840w" alt sizes="(max-width: 900px) 240px, 420px" loading="eager" decoding="async" width="1254" height="1254" class="post-hero-character"></div></header><article class="post-body"><div class="prose md-m2"><h2 id="一bash-工具的实现"><span class="hn hn-cjk">一<span class="hn-sep">、</span></span><span class="ht">Bash 工具的实现</span></h2>
+<p>Bash 工具是 Agent 很关键的基础工具，skill 规范中的脚本执行会需要它，随着应用逐渐 cli 化，未来的 Agent 调用外部应用也需要它，到时候只需要执行 cli 命令就可以。</p>
+<p>同时有 bash 工具之后，很多操作都可以实现，一定程度上可以简化 Agent 工具列表，<strong>但是还是建议保持工具最小权利原则</strong></p>
+<blockquote>
+<p>任务优先使用专用工具完成，例如：读取就使用 Read 工具、编辑就使用 Edit 工具等</p>
+</blockquote>
+<h3 id="11bash-工具的定义"><span class="hn">1.1<span class="hn-sep">、</span></span><span class="ht">Bash 工具的定义</span></h3>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">17 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#7C4DCC">export</span><span style="color:#7C4DCC"> const</span><span style="color:#2F2D29"> BashTool = </span><span style="color:#2856B8">buildTool</span><span style="color:#2F2D29">({</span></span>
+<span class="line"><span style="color:#8A5A12">  name</span><span style="color:#2F2D29">: BASH_TOOL_NAME,</span></span>
+<span class="line"><span style="color:#8A5A12">  searchHint</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'execute shell commands'</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#8A5A12">  description</span><span style="color:#2F2D29">: </span><span style="color:#2856B8">getSimplePrompt</span><span style="color:#2F2D29">(),</span></span>
+<span class="line"><span style="color:#8A5A12">  inputSchema</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">strictObject</span><span style="color:#2F2D29">({</span></span>
+<span class="line"><span style="color:#8A5A12">    command</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">string</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">describe</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'要执行的命令'</span><span style="color:#2F2D29">),</span></span>
+<span class="line"><span style="color:#8A5A12">    timeout</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">number</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">optional</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">describe</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'可选的超时时间，单位为毫秒'</span><span style="color:#2F2D29">),</span></span>
+<span class="line"><span style="color:#8A5A12">    description</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">string</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">optional</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">describe</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'用主动语态简明扼要地描述该命令的作用'</span><span style="color:#2F2D29">),</span></span>
+<span class="line"><span style="color:#A39F96">    //全局禁用后台任务时隐藏</span></span>
+<span class="line"><span style="color:#8A5A12">    run_in_background</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">boolean</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">optional</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">describe</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'设置为 true 可在后台运行此命令'</span><span style="color:#2F2D29">), </span></span>
+<span class="line"><span style="color:#A39F96">    // 危险操作</span></span>
+<span class="line"><span style="color:#8A5A12">    dangerouslyDisableSandbox</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">boolean</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">optional</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">describe</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'设置为 true 将强制跳过沙箱模式执行命令'</span><span style="color:#2F2D29">), </span></span>
+<span class="line"><span style="color:#A39F96">    // 始终对模型隐藏</span></span>
+<span class="line"><span style="color:#8A5A12">    _simulatedSedEdit</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">object</span><span style="color:#2F2D29">({ </span><span style="color:#8A5A12">filePath</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">string</span><span style="color:#2F2D29">(), </span><span style="color:#8A5A12">newContent</span><span style="color:#2F2D29">: z.</span><span style="color:#2856B8">string</span><span style="color:#2F2D29">() }).</span><span style="color:#2856B8">optional</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">describe</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'内部字段：预览阶段预计算的 sed 编辑结果'</span><span style="color:#2F2D29">), </span></span>
+<span class="line"><span style="color:#2F2D29">  }),</span></span>
+<span class="line"><span style="color:#A39F96">  // ... 其他方法如 call、checkPermissions 等</span></span>
+<span class="line"><span style="color:#2F2D29">})</span></span></code></pre></div></div>
+<p>工具的参数：</p>
+<ul>
+<li>command：要执行的 bash 命令字符串</li>
+<li>timeout：命令执行的超时时间，防止 Agent 运行被卡死</li>
+<li>description：对命令的简短描述，UI 渲染给用户看的</li>
+<li>run_in_background：有一些命令运行需要很久，例如：构建和启动命令，所以将命令执行放入到后台，定时查询任务结果就可以</li>
+<li>dangerouslyDisableSandbox：一种安全防护的策略</li>
+<li>_simulatedSedEdit：预览阶段先计算好 sed 结果，用户批准之后直接向文件写入该结果，而不是再执行 sed 命令，将操作从“正则替换”变为“完整内容覆盖”，保证用户所见即所得</li>
+</ul>
+<p>工具的描述：</p>
+<div class="code" data-lang="markdown"><div class="code-bar"><span class="code-lang">Markdown</span><span class="code-lines">20 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20</div><pre class="astro-code actspace-paper" tabindex="0" data-language="markdown"><code><span class="line"><span style="color:#2F2D29;font-weight:bold">**</span><span style="color:#1D1C1A;font-weight:bold">执行给定的 bash 命令并返回其输出</span><span style="color:#2F2D29;font-weight:bold">**</span></span>
+<span class="line"><span style="color:#2F2D29">工作目录在命令之间是持久化的，但 shell 状态不持久化。shell 环境从用户的 profile（bash 或 zsh）初始化。</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#2F2D29">重要：避免使用此工具运行 find、grep、cat、head、tail、sed、awk 或 echo命令，除非明确指示或已验证专用工具无法完成任务。相反，应使用适当的专用工具，因为这将为用户提供更好的体验。</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#2F2D29;font-weight:bold">#</span><span style="color:#1D1C1A;font-weight:bold"> Instructions</span></span>
+<span class="line"><span style="color:#2F2D29">- 如果命令将创建新目录或文件，首先使用此工具运行 ls 以验证父目录存在且位置正确。</span></span>
+<span class="line"><span style="color:#2F2D29">- 始终对包含空格的文件路径使用双引号引用。</span></span>
+<span class="line"><span style="color:#2F2D29">- 尽量通过使用绝对路径来保持当前工作目录不变，避免使用 cd。但如果用户明确要求，可以使用 cd。</span></span>
+<span class="line"><span style="color:#2F2D29">- 可指定可选超时（毫秒，最多 10 分钟）。默认 2 分钟后超时。</span></span>
+<span class="line"><span style="color:#2F2D29">- 可以设置 run_in_background 在后台运行命令。</span></span>
+<span class="line"><span style="color:#2F2D29">- 执行多个命令时：</span></span>
+<span class="line"><span style="color:#2F2D29">   - 如果命令独立且可并行，在单条消息中发起多个 Bash 调用。</span></span>
+<span class="line"><span style="color:#2F2D29">   - 如果命令相互依赖必须顺序执行，用单个 Bash 调用配合 &amp;&amp; 链式执行。</span></span>
+<span class="line"><span style="color:#2F2D29">   - 仅在需要顺序执行但不在乎前面命令是否失败时使用 ;。</span></span>
+<span class="line"><span style="color:#2F2D29">   - 不要用换行符分隔命令（换行在引号字符串内是可以的）。</span></span>
+<span class="line"><span style="color:#2F2D29">- git 命令：优先创建新提交而非修改现有提交；破坏性操作前先考虑更安全的替代方案；不要跳过 hook。</span></span>
+<span class="line"><span style="color:#2F2D29">- 避免不必要的 sleep：能立即执行的命令不要 sleep；长时间运行的命令用 run_in_background；不要用 sleep循环重试失败的命令；等待后台任务时无需轮询。</span></span>
+<span class="line"><span style="color:#2F2D29">- 沙箱说明（如果启用了沙箱）：默认在沙箱中运行，限制可访问的目录和网络；临时文件要用 $TMPDIR 而非 /tmp。</span></span>
+<span class="line"><span style="color:#2F2D29">- git 提交与 PR 的详细操作指南（很长的一段，包含具体的 git status / git diff / git log / gh pr create 等步骤和最佳实践）。</span></span></code></pre></div></div>
+<h3 id="12工具的执行函数"><span class="hn">1.2<span class="hn-sep">、</span></span><span class="ht">工具的执行函数</span></h3>
+<p>在实现 Bash 工具的执行函数的时候，主要就是下面的三点核心思路：</p>
+<ol>
+<li>采用 Generator 函数来实现，可以实时输出命令执行情况</li>
+<li>生产级别的命令执行函数 exec 要封装好</li>
+<li>Bash 工具返回结果时，需要进行内容字符长度的判断，如果超出自定义的字符最大限制，就将完整内容写入文件，最终返回<strong>部分结果与文件路径</strong></li>
+</ol>
+<p>在 Bash 工具实现中，Generator 模式比 Promise 模式更优秀，Geneator 模式可以实时返回命令执行过程的中间态，但 Promise 模式在执行命令的时候需要持续等待，中间可能会有一大段空白的等待时间，这个过程没有任何输出。</p>
+<p>下面这个代码是对于 Bash 工具的核心实现逻辑（简化版本），同时对比了 Generator 模式和 Promise 模式的实现区别</p>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">86 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80
+81
+82
+83
+84
+85
+86</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#7C4DCC">import</span><span style="color:#2F2D29"> { spawn } </span><span style="color:#7C4DCC">from</span><span style="color:#2F7D5B"> 'child_process'</span><span style="color:#2F2D29">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">//使用Promise模式</span></span>
+<span class="line"><span style="color:#7C4DCC">function</span><span style="color:#2856B8"> runWithPromise</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">command</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">args</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">[]): </span><span style="color:#8A5A12">Promise</span><span style="color:#2F2D29">&lt;{ stdout: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29"> code: </span><span style="color:#8A5A12">number</span><span style="color:#2F2D29"> }&gt; {</span></span>
+<span class="line"><span style="color:#7C4DCC">  return</span><span style="color:#7C4DCC"> new</span><span style="color:#8A5A12"> Promise</span><span style="color:#2F2D29">((</span><span style="color:#8A5A12">resolve</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> proc = </span><span style="color:#2856B8">spawn</span><span style="color:#2F2D29">(command, args);</span></span>
+<span class="line"><span style="color:#7C4DCC">    let</span><span style="color:#2F2D29"> stdout = </span><span style="color:#2F7D5B">''</span><span style="color:#2F2D29">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 只要子进程有输出，就拼接到 stdout 字符串里</span></span>
+<span class="line"><span style="color:#2F2D29">    proc.stdout.</span><span style="color:#2856B8">on</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'data'</span><span style="color:#2F2D29">, (</span><span style="color:#8A5A12">chunk</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">      stdout += chunk.</span><span style="color:#2856B8">toString</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2F2D29">    });</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 等子进程完全结束后，一次性 resolve</span></span>
+<span class="line"><span style="color:#2F2D29">    proc.</span><span style="color:#2856B8">on</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'close'</span><span style="color:#2F2D29">, (</span><span style="color:#8A5A12">code</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2856B8">      resolve</span><span style="color:#2F2D29">({ stdout, </span><span style="color:#8A5A12">code</span><span style="color:#2F2D29">: code ?? </span><span style="color:#B5651D">0</span><span style="color:#2F2D29"> });</span></span>
+<span class="line"><span style="color:#2F2D29">    });</span></span>
+<span class="line"><span style="color:#2F2D29">  });</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span>
+<span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> result = </span><span style="color:#7C4DCC">await</span><span style="color:#2856B8"> runWithPromise</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'ping'</span><span style="color:#2F2D29">, [</span><span style="color:#2F7D5B">'-c'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'5'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'google.com'</span><span style="color:#2F2D29">]);</span></span>
+<span class="line"><span style="color:#2F2D29">console.</span><span style="color:#2856B8">log</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">"==Promise=="</span><span style="color:#2F2D29">)</span></span>
+<span class="line"><span style="color:#2F2D29">console.</span><span style="color:#2856B8">log</span><span style="color:#2F2D29">(result.</span><span style="color:#8A5A12">stdout</span><span style="color:#2F2D29">); </span><span style="color:#A39F96">// 用户等了 5 秒，然后突然全部刷出来</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">//使用Generator模式</span></span>
+<span class="line"><span style="color:#7C4DCC">async</span><span style="color:#7C4DCC"> function*</span><span style="color:#2856B8"> runWithGenerator</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">command</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">args</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">[]) {</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> proc = </span><span style="color:#2856B8">spawn</span><span style="color:#2F2D29">(command, args);</span></span>
+<span class="line"><span style="color:#7C4DCC">  let</span><span style="color:#2F2D29"> fullOutput = </span><span style="color:#2F7D5B">''</span><span style="color:#2F2D29">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 把"下一行输出"包装成一个 Promise</span></span>
+<span class="line"><span style="color:#7C4DCC">  let</span><span style="color:#2F2D29"> resolveNextLine: ((</span><span style="color:#8A5A12">value</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#8A5A12"> void</span><span style="color:#2F2D29">) | </span><span style="color:#8A5A12">null</span><span style="color:#2F2D29"> = </span><span style="color:#B5651D">null</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">  proc.stdout.</span><span style="color:#2856B8">on</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'data'</span><span style="color:#2F2D29">, (</span><span style="color:#8A5A12">chunk</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> text = chunk.</span><span style="color:#2856B8">toString</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2F2D29">    fullOutput += text;</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (resolveNextLine) {</span></span>
+<span class="line"><span style="color:#2856B8">      resolveNextLine</span><span style="color:#2F2D29">(text);   </span><span style="color:#A39F96">// 唤醒 generator</span></span>
+<span class="line"><span style="color:#2F2D29">      resolveNextLine = </span><span style="color:#B5651D">null</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"><span style="color:#2F2D29">  });</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 把"进程结束"包装成一个 Promise</span></span>
+<span class="line"><span style="color:#7C4DCC">  let</span><span style="color:#2F2D29"> resolveExit: ((</span><span style="color:#8A5A12">code</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">number</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#8A5A12"> void</span><span style="color:#2F2D29">) | </span><span style="color:#8A5A12">null</span><span style="color:#2F2D29"> = </span><span style="color:#B5651D">null</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">  proc.</span><span style="color:#2856B8">on</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'close'</span><span style="color:#2F2D29">, (</span><span style="color:#8A5A12">code</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (resolveExit) </span><span style="color:#2856B8">resolveExit</span><span style="color:#2F2D29">(code ?? </span><span style="color:#B5651D">0</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">  });</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> exitPromise = </span><span style="color:#7C4DCC">new</span><span style="color:#8A5A12"> Promise</span><span style="color:#2F2D29">&lt;</span><span style="color:#8A5A12">number</span><span style="color:#2F2D29">&gt;((</span><span style="color:#8A5A12">resolve</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">    resolveExit = resolve;</span></span>
+<span class="line"><span style="color:#2F2D29">  });</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 核心循环：race 等待"新输出"或"进程结束"</span></span>
+<span class="line"><span style="color:#7C4DCC">  while</span><span style="color:#2F2D29"> (</span><span style="color:#B5651D">true</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> nextLinePromise = </span><span style="color:#7C4DCC">new</span><span style="color:#8A5A12"> Promise</span><span style="color:#2F2D29">&lt;</span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">&gt;((</span><span style="color:#8A5A12">resolve</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">      resolveNextLine = resolve;</span></span>
+<span class="line"><span style="color:#2F2D29">    });</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 关键：同时监听两个事件，哪个先到就处理哪个</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> winner = </span><span style="color:#7C4DCC">await</span><span style="color:#8A5A12"> Promise</span><span style="color:#2F2D29">.</span><span style="color:#2856B8">race</span><span style="color:#2F2D29">([</span></span>
+<span class="line"><span style="color:#2F2D29">      nextLinePromise.</span><span style="color:#2856B8">then</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">text</span><span style="color:#7C4DCC"> =&gt;</span><span style="color:#2F2D29"> ({ </span><span style="color:#8A5A12">type</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'output'</span><span style="color:#7C4DCC"> as</span><span style="color:#7C4DCC"> const</span><span style="color:#2F2D29">, text })),</span></span>
+<span class="line"><span style="color:#2F2D29">      exitPromise.</span><span style="color:#2856B8">then</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">code</span><span style="color:#7C4DCC"> =&gt;</span><span style="color:#2F2D29"> ({ </span><span style="color:#8A5A12">type</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'exit'</span><span style="color:#7C4DCC"> as</span><span style="color:#7C4DCC"> const</span><span style="color:#2F2D29">, code })),</span></span>
+<span class="line"><span style="color:#2F2D29">    ]);</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (winner.</span><span style="color:#8A5A12">type</span><span style="color:#2F2D29"> === </span><span style="color:#2F7D5B">'exit'</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#A39F96">      // 进程结束了，return 最终值</span></span>
+<span class="line"><span style="color:#7C4DCC">      return</span><span style="color:#2F2D29"> { </span><span style="color:#8A5A12">stdout</span><span style="color:#2F2D29">: fullOutput, </span><span style="color:#8A5A12">code</span><span style="color:#2F2D29">: winner.</span><span style="color:#8A5A12">code</span><span style="color:#2F2D29"> };</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 进程还在跑，有新输出，yield 进度</span></span>
+<span class="line"><span style="color:#7C4DCC">    yield</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#8A5A12">      output</span><span style="color:#2F2D29">: winner.</span><span style="color:#8A5A12">text</span><span style="color:#2F2D29">,      </span><span style="color:#A39F96">// 这次新增的内容</span></span>
+<span class="line"><span style="color:#2F2D29">      fullOutput,                </span><span style="color:#A39F96">// 截至目前全部内容</span></span>
+<span class="line"><span style="color:#2F2D29">    };</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span>
+<span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> gen = </span><span style="color:#2856B8">runWithGenerator</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'ping'</span><span style="color:#2F2D29">, [</span><span style="color:#2F7D5B">'-c'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'5'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'google.com'</span><span style="color:#2F2D29">]);</span></span>
+<span class="line"><span style="color:#7C4DCC">while</span><span style="color:#2F2D29"> (</span><span style="color:#B5651D">true</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> step = </span><span style="color:#7C4DCC">await</span><span style="color:#2F2D29"> gen.</span><span style="color:#2856B8">next</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2F2D29">  </span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (step.</span><span style="color:#8A5A12">done</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#2F2D29">      console.</span><span style="color:#2856B8">log</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'Exit code:'</span><span style="color:#2F2D29">, step.value.</span><span style="color:#8A5A12">code</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#7C4DCC">      break</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"><span style="color:#2F2D29">    console.</span><span style="color:#2856B8">log</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">"==Generator=="</span><span style="color:#2F2D29">)</span></span>
+<span class="line"><span style="color:#2F2D29">    console.</span><span style="color:#2856B8">log</span><span style="color:#2F2D29">(step.value.</span><span style="color:#8A5A12">output</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">  </span></span>
+<span class="line"><span style="color:#2F2D29">    process.stdout.</span><span style="color:#2856B8">write</span><span style="color:#2F2D29">(step.value.</span><span style="color:#8A5A12">output</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span></code></pre></div></div>
+<p>在查看 ClaudeCode 的设计思路中，<strong>如果这个 bash 工具的实现要更完善一些</strong>，可以将执行命令的 exec 方法封装</p>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">14 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#A39F96">// 调用底层 exec（file mode：stdout 直接写文件，不经过 JS data 事件）</span></span>
+<span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> shellCommand = </span><span style="color:#7C4DCC">await</span><span style="color:#2856B8"> exec</span><span style="color:#2F2D29">(command, abortController.</span><span style="color:#8A5A12">signal</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'bash'</span><span style="color:#2F2D29">, {</span></span>
+<span class="line"><span style="color:#8A5A12">    timeout</span><span style="color:#2F2D29">: timeoutMs,</span></span>
+<span class="line"><span style="color:#2856B8">    onProgress</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">lastLines</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">allLines</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">totalLines</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">totalBytes</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">isIncomplete</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#2F2D29">        lastProgressOutput = lastLines;</span></span>
+<span class="line"><span style="color:#2F2D29">        lastTotalLines = totalLines;</span></span>
+<span class="line"><span style="color:#2F2D29">        lastTotalBytes = isIncomplete ? totalBytes : </span><span style="color:#B5651D">0</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#A39F96">        // 唤醒 race</span></span>
+<span class="line"><span style="color:#7C4DCC">        if</span><span style="color:#2F2D29"> (resolveProgress) {</span></span>
+<span class="line"><span style="color:#2856B8">        resolveProgress</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2F2D29">        resolveProgress = </span><span style="color:#B5651D">null</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">        }</span></span>
+<span class="line"><span style="color:#2F2D29">    },</span></span>
+<span class="line"><span style="color:#2F2D29">});</span></span></code></pre></div></div>
+<p>exec 的主要封装的功能如下：</p>
+<ol>
+<li><strong>输出写入磁盘文件</strong>：程序运行内存中只有 4KB 左右的预览</li>
+<li><strong>主动中断</strong>：用户能够主动触发中断执行，使用 abortSignal 实现</li>
+<li><strong>超时处理</strong>：当运行超过 120 秒时，主动停止运行</li>
+<li><strong>stdout 和 stderr 合并写入同一个文件</strong>：让 UI 层的显示和输出时序一致</li>
+<li><strong>CWD 自动恢复</strong>：当前命令执行的目录不小心被删除啦，会自动回退到原始目录继续执行</li>
+</ol>
+<p>Bash 工具的执行函数中，会对于执行命令的结果返回做了一层截断处理</p>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">20 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> MAX_INLINE_SIZE = </span><span style="color:#B5651D">128</span><span style="color:#2F2D29"> * </span><span style="color:#B5651D">1024</span><span style="color:#2F2D29">;      </span><span style="color:#A39F96">// 128KB：直接返回内容</span></span>
+<span class="line"><span style="color:#7C4DCC">async</span><span style="color:#7C4DCC"> function</span><span style="color:#2856B8"> resolveOutput</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">outputFilePath</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">taskId</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> stat = </span><span style="color:#7C4DCC">await</span><span style="color:#2856B8"> fsStat</span><span style="color:#2F2D29">(outputFilePath);</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> totalBytes = stat.</span><span style="color:#8A5A12">size</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">  </span></span>
+<span class="line"><span style="color:#A39F96">    // 1. 小文件：直接返回</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (totalBytes &lt;= MAX_INLINE_SIZE) {</span></span>
+<span class="line"><span style="color:#7C4DCC">      const</span><span style="color:#2F2D29"> content = </span><span style="color:#7C4DCC">await</span><span style="color:#2856B8"> readFile</span><span style="color:#2F2D29">(outputFilePath, </span><span style="color:#2F7D5B">'utf-8'</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#7C4DCC">      return</span><span style="color:#2F2D29"> {content,</span><span style="color:#8A5A12">persistedPath</span><span style="color:#2F2D29">: </span><span style="color:#B5651D">undefined</span><span style="color:#2F2D29">};</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"><span style="color:#2F2D29">  </span></span>
+<span class="line"><span style="color:#A39F96">    // 2. 大文件：读取截断内容，复制文件，最终返回截断内容+完整文件路径</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> preview = </span><span style="color:#7C4DCC">await</span><span style="color:#2856B8"> readFileRange</span><span style="color:#2F2D29">(outputFilePath, </span><span style="color:#B5651D">0</span><span style="color:#2F2D29">, MAX_INLINE_SIZE);</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> dest = </span><span style="color:#2856B8">getToolResultPath</span><span style="color:#2F2D29">(taskId, </span><span style="color:#B5651D">false</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#7C4DCC">    await</span><span style="color:#2856B8"> copyFile</span><span style="color:#2F2D29">(outputFilePath, dest);</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#8A5A12">      content</span><span style="color:#2F2D29">:</span><span style="color:#2F7D5B">`[Large output (</span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">totalBytes</span><span style="color:#2F2D29">}</span><span style="color:#2F7D5B"> bytes). `</span><span style="color:#2F2D29"> +</span><span style="color:#2F7D5B">`Showing first </span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">MAX_INLINE_SIZE</span><span style="color:#2F2D29">}</span><span style="color:#2F7D5B"> bytes. `</span><span style="color:#2F2D29"> +</span><span style="color:#2F7D5B">`Use FileRead for full content.]</span><span style="color:#B5651D">\n</span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">preview</span><span style="color:#2F2D29">}</span><span style="color:#2F7D5B">`</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#8A5A12">      persistedPath</span><span style="color:#2F2D29">: dest,</span></span>
+<span class="line"><span style="color:#2F2D29">    };</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span></code></pre></div></div>
+<h3 id="13工具的返回值"><span class="hn">1.3<span class="hn-sep">、</span></span><span class="ht">工具的返回值</span></h3>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">11 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> data = {</span></span>
+<span class="line"><span style="color:#8A5A12">    stdout</span><span style="color:#2F2D29">: compressedStdout,                    </span><span style="color:#A39F96">// 核心输出（可能含 stderr混合内容）</span></span>
+<span class="line"><span style="color:#8A5A12">    stderr</span><span style="color:#2F2D29">: stderrForShellReset,                 </span><span style="color:#A39F96">// 仅用于 cwd 重置提示</span></span>
+<span class="line"><span style="color:#8A5A12">    interrupted</span><span style="color:#2F2D29">: wasInterrupted,                 </span><span style="color:#A39F96">// 是否被中断</span></span>
+<span class="line"><span style="color:#2F2D29">    isImage,                                      </span><span style="color:#A39F96">// 是否是图片输出</span></span>
+<span class="line"><span style="color:#8A5A12">    returnCodeInterpretation</span><span style="color:#2F2D29">: interpretationResult?.</span><span style="color:#8A5A12">message</span><span style="color:#2F2D29">,  </span><span style="color:#A39F96">// 退出码语义解释</span></span>
+<span class="line"><span style="color:#8A5A12">    noOutputExpected</span><span style="color:#2F2D29">: </span><span style="color:#2856B8">isSilentBashCommand</span><span style="color:#2F2D29">(input.</span><span style="color:#8A5A12">command</span><span style="color:#2F2D29">),     </span><span style="color:#A39F96">// 成功时是否应无输出</span></span>
+<span class="line"><span style="color:#8A5A12">    dangerouslyDisableSandbox</span><span style="color:#2F2D29">: input.</span><span style="color:#8A5A12">dangerouslyDisableSandbox</span><span style="color:#2F2D29">,  </span><span style="color:#A39F96">// 是否绕过沙箱</span></span>
+<span class="line"><span style="color:#2F2D29">    persistedOutputPath,                          </span><span style="color:#A39F96">// 大输出持久化路径</span></span>
+<span class="line"><span style="color:#2F2D29">    persistedOutputSize                           </span><span style="color:#A39F96">// 大输出字节数</span></span>
+<span class="line"><span style="color:#2F2D29">};</span></span></code></pre></div></div>
+<p>有几个核心的字段要留意：</p>
+<ul>
+<li>returnCodeInterpretation：对非零退出码的语义化的解释，可以让模型根据输出结果更好的推断如何进行下一步</li>
+<li>perisstedOutputPath：大输出的文件路径，这个很重要，返回给模型之后，模型可以根据上下文的情况来判断是否有必要读取完整的输出，而不是一股脑的把一堆输出放入到上下文中，这样做会导致上下文使用效率非常低</li>
+<li>stdout：这个就是 bash 工具执行的核心输出</li>
+</ul>
+<h3 id="14工具权限验证流程"><span class="hn">1.4<span class="hn-sep">、</span></span><span class="ht"><strong>工具权限验证流程</strong></span></h3>
+<p>Bash 工具的执行范围非常大，所以它的危险性也是最高的，对于 Agent 和宿主机来说，权限验证是最复杂的</p>
+<ol>
+<li>命令解析</li>
+<li>静态规则检查</li>
+<li>权限验证</li>
+<li>模型验证</li>
+<li>容器验证</li>
+</ol>
+<p>其中关于<strong>静态规则检查和权限验证</strong>两点是最核心的，静态规则检查一共有 24 条规则检查，权限验证有三层结果，其中大部分无法确定的情况，都会在权限验证中输出 ask 模式，交给用户确认</p>
+<blockquote>
+<p>静态规则实在是太多了，我就重点梳理了其中的 8 条我觉得比较核心的，静态规则部分的具体实现，可以借助 Agent CLI 工具，将 24 条规则作为上下文输入，由模型生产对应的验证代码
+权限验证是非常有必要实现的，但是这么严格的静态规则检查是否有必要，开发者可以根据场景具体判断吧</p>
+</blockquote>
+<div class="callout"><span class="ico" aria-hidden="true">🌴</span><div>多说一点，静态规则的检查开发者可以根据场景自己判断，参考目前的一些优秀项目的做法是：</div></div>
+<ul>
+<li>ClaudeCode 的 Bash 工具实现中，静态规则检查时非常严格的</li>
+<li>OpenCode 的实现并没有这么严格的静态规则检查，只有权限验证</li>
+<li>Gemini-cli 的实现了部分静态规则检查，解析分段检查、危险命令验证、wrapper 去壳，同时也实现了权限验证</li>
+</ul>
+<h2 id="一执行命令解析"><span class="hn hn-cjk">一<span class="hn-sep">、</span></span><span class="ht">执行命令解析</span></h2>
+<p>要解析 bash 工具传入的 command 命令，可以直接使用 <strong>tree-sitter 库</strong>，其会将 Bash 脚本解析成为结构化的 AST</p>
+<blockquote>
+<p>可以考虑使用 web-tree-sitter 库，这个是 WASM 版本的，不依赖平台预编译包，跨平台一致性，
+比原生的 tree-sitter 要好用一些，原生的是 C++扩展的</p>
+</blockquote>
+<p>解析例子：</p>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">36 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#A39F96">// web-tree-sitter (WASM) 版本</span></span>
+<span class="line"><span style="color:#7C4DCC">import</span><span style="color:#2F2D29"> { Language, Parser } </span><span style="color:#7C4DCC">from</span><span style="color:#2F7D5B"> 'web-tree-sitter'</span><span style="color:#2F2D29">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">async</span><span style="color:#7C4DCC"> function</span><span style="color:#2856B8"> main</span><span style="color:#2F2D29">() {</span></span>
+<span class="line"><span style="color:#7C4DCC">  await</span><span style="color:#2F2D29"> Parser.</span><span style="color:#2856B8">init</span><span style="color:#2F2D29">();</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> lang = </span><span style="color:#7C4DCC">await</span><span style="color:#2F2D29"> Language.</span><span style="color:#2856B8">load</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'./tree-sitter-bash.wasm'</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> parser = </span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> Parser</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2F2D29">  parser.</span><span style="color:#2856B8">setLanguage</span><span style="color:#2F2D29">(lang);</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> command = </span><span style="color:#2F7D5B">'grep -r "foo" . &amp;&amp; cat file.txt | wc -l'</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> tree = parser.</span><span style="color:#2856B8">parse</span><span style="color:#2F2D29">(command);</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 收集所有 command 节点</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> commands: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">[] = [];</span></span>
+<span class="line"><span style="color:#7C4DCC">  function</span><span style="color:#2856B8"> walk</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">node</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">any</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (node.</span><span style="color:#8A5A12">type</span><span style="color:#2F2D29"> === </span><span style="color:#2F7D5B">'command'</span><span style="color:#2F2D29">) commands.</span><span style="color:#2856B8">push</span><span style="color:#2F2D29">(node);</span></span>
+<span class="line"><span style="color:#7C4DCC">    for</span><span style="color:#2F2D29"> (</span><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> child </span><span style="color:#7C4DCC">of</span><span style="color:#2F2D29"> node.</span><span style="color:#8A5A12">children</span><span style="color:#2F2D29">) </span><span style="color:#2856B8">walk</span><span style="color:#2F2D29">(child);</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span>
+<span class="line"><span style="color:#2856B8">  walk</span><span style="color:#2F2D29">(tree?.</span><span style="color:#8A5A12">rootNode</span><span style="color:#2F2D29">);</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 提取 argv</span></span>
+<span class="line"><span style="color:#7C4DCC">  function</span><span style="color:#2856B8"> argv</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">node</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">any</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> node.</span><span style="color:#8A5A12">children</span></span>
+<span class="line"><span style="color:#2F2D29">      .</span><span style="color:#2856B8">filter</span><span style="color:#2F2D29">((</span><span style="color:#8A5A12">c</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">any</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> [</span><span style="color:#2F7D5B">'word'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'string'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'raw_string'</span><span style="color:#2F2D29">].</span><span style="color:#2856B8">includes</span><span style="color:#2F2D29">(c?.</span><span style="color:#8A5A12">type</span><span style="color:#2F2D29">))</span></span>
+<span class="line"><span style="color:#2F2D29">      .</span><span style="color:#2856B8">map</span><span style="color:#2F2D29">((</span><span style="color:#8A5A12">c</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">any</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> c.</span><span style="color:#8A5A12">text</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#2F2D29">  console.</span><span style="color:#2856B8">log</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">`Found </span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">commands</span><span style="color:#2F2D29">.</span><span style="color:#8A5A12">length</span><span style="color:#2F2D29">}</span><span style="color:#2F7D5B"> command(s):</span><span style="color:#B5651D">\n</span><span style="color:#2F7D5B">`</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">  commands.</span><span style="color:#2856B8">forEach</span><span style="color:#2F2D29">((</span><span style="color:#8A5A12">cmd</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">any</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">i</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">number</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">    console.</span><span style="color:#2856B8">log</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">`[</span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">i </span><span style="color:#2F2D29">+</span><span style="color:#B5651D"> 1</span><span style="color:#2F2D29">}</span><span style="color:#2F7D5B">] </span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">cmd</span><span style="color:#2F2D29">.</span><span style="color:#2F7D5B">text</span><span style="color:#2F2D29">.</span><span style="color:#2856B8">trim</span><span style="color:#2F7D5B">()</span><span style="color:#2F2D29">}</span><span style="color:#2F7D5B">`</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">    console.</span><span style="color:#2856B8">log</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">`    argv: </span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">JSON</span><span style="color:#2F2D29">.</span><span style="color:#2856B8">stringify</span><span style="color:#2F7D5B">(</span><span style="color:#2856B8">argv</span><span style="color:#2F7D5B">(cmd))</span><span style="color:#2F2D29">}</span><span style="color:#B5651D">\n</span><span style="color:#2F7D5B">`</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">  });</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#2856B8">main</span><span style="color:#2F2D29">();</span></span></code></pre></div></div>
+<p>运行输出结果：</p>
+<div class="code" data-lang="text"><div class="code-bar"><span class="code-lang">Text</span><span class="code-lines">10 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10</div><pre class="astro-code actspace-paper" tabindex="0" data-language="text"><code><span class="line"><span>Found 3 command(s):</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>[1] grep -r "foo" .</span></span>
+<span class="line"><span>    argv: ["-r","\"foo\"","."]</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>[2] cat file.txt</span></span>
+<span class="line"><span>    argv: ["file.txt"]</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>[3] wc -l</span></span>
+<span class="line"><span>    argv: ["-l"]</span></span></code></pre></div></div>
+<p>解析拿到最终 command 命令和 argv 参数，就可以进行下一步的静态检查啦</p>
+<h2 id="二核心-8-条静态检查"><span class="hn hn-cjk">二<span class="hn-sep">、</span></span><span class="ht">核心 8 条静态检查</span></h2>
+<h3 id="21控制字符与-unicode-空白拒绝"><span class="hn">2.1<span class="hn-sep">、</span></span><span class="ht">控制字符与 Unicode 空白拒绝</span></h3>
+<p>这个可以放在解析之前执行，因为是为了清理执行命令，防止有人注入“恶意的字符”，所以先使用正则表达式进行匹配清理：</p>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">8 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#A39F96">// 匹配控制字符</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> CONTROL_CHAR_RE =</span><span style="color:#2F7D5B"> /</span><span style="color:#2F2D29">[</span><span style="color:#B5651D">\x00-\x08\x0B-\x1F\x7F</span><span style="color:#2F2D29">]</span><span style="color:#2F7D5B">/</span></span>
+<span class="line"><span style="color:#2F2D29">  </span></span>
+<span class="line"><span style="color:#A39F96">  //匹配Unicode空白</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> UNICODE_WHITESPACE_RE =</span><span style="color:#2F7D5B">/</span><span style="color:#2F2D29">[</span><span style="color:#B5651D">\u00A0\u1680\u2000-\u200B\u2028\u2029\u202F\u205F\u3000\uFEFF</span><span style="color:#2F2D29">]</span><span style="color:#2F7D5B">/</span></span>
+<span class="line"><span style="color:#2F2D29">  </span></span>
+<span class="line"><span style="color:#A39F96">  //匹配反斜杠转义空白</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> BACKSLASH_WHITESPACE_RE =</span><span style="color:#2F7D5B"> /</span><span style="color:#B5651D">\\</span><span style="color:#2F2D29">[</span><span style="color:#B5651D"> \t</span><span style="color:#2F2D29">]|[^</span><span style="color:#B5651D"> \t\n\\</span><span style="color:#2F2D29">]</span><span style="color:#B5651D">\\\n</span><span style="color:#2F7D5B">/</span></span></code></pre></div></div>
+<p>具体的关于这三个规则详细解析，可以问问模型，向模型提问的模版可以这样，模型的回复会更详细</p>
+<div class="code" data-lang="text"><div class="code-bar"><span class="code-lang">Text</span><span class="code-lines">4 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4</div><pre class="astro-code actspace-paper" tabindex="0" data-language="text"><code><span class="line"><span>const CONTROL_CHAR_RE = /[\x00-\x08\x0B-\x1F\x7F]/</span></span>
+<span class="line"><span>const UNICODE_WHITESPACE_RE =/[\u00A0\u1680\u2000-\u200B\u2028\u2029\u202F\u205F\u3000\uFEFF]/</span></span>
+<span class="line"><span>const BACKSLASH_WHITESPACE_RE = /\\[ \t]|[^\t\n\\]\\\n/，</span></span>
+<span class="line"><span>这三条正则分别拦截了 tree-sitter 和 bash的哪几种分词分歧？为什么放在 AST 遍历之前而不是之后？并且举一个实际例子</span></span></code></pre></div></div>
+<div class="callout"><span class="ico" aria-hidden="true">🌴</span><div>我这里简单的总结一下：上面三条规则，每一条都对应一个已验证的 tree-sitter-bash 分歧</div></div>
+<figure><img alt="Bash 工具的接口定义" loading="lazy" decoding="async" width="820" height="303" src="/_astro/01.Bmpuq40D_2cJzxS.webp"><figcaption>Bash 工具的接口定义</figcaption></figure>
+<div class="callout"><span class="ico" aria-hidden="true">🎃</span><div>一个完整的例子：</div></div>
+<p>假设有人诱导模型构建这样的命令：<code>rm\u00A0-rf /</code></p>
+<blockquote>
+<p>其中 <code>\u00A0</code> 是一个看起来像空格但实际上不是 ASCII 空格的字符</p>
+</blockquote>
+<ul>
+<li>tree-sitter 的视角：<code>\u00A0 </code> 不是普通空格，所以 <code>rm\u00A0-rf</code> 可能被解析成一个完整的命令名或参数，后续路径 <code>/ </code> 只是单独的一个参数。从 AST 上看，这甚至不像是 <code>rm</code> 命令</li>
+<li>bash 的视角：<code>\u00A0</code> 属于空白字符，会被当作参数分隔符。于是实际执行的是：<code>rm -rf /</code></li>
+</ul>
+<p>结果：我们的静态规则（比如“检查 rm 命令的目标路径是否危险”）可能因为 AST 上根本看不出这是 rm 命令而漏检，但 bash 却实实在在地执行了危险删除</p>
+<h3 id="22危险结构类型触发-ask-模式"><span class="hn">2.2<span class="hn-sep">、</span></span><span class="ht">危险结构类型触发 ask 模式</span></h3>
+<p>AST 解析执行命令的时候，返回的结果中会有一个字段表示命令的节点类型，那么我们可以使用这个<strong>节点类型</strong>来判断命令是否是危险的</p>
+<p>核心的节点类型验证规则如下：</p>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">20 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> DANGEROUS_TYPES = </span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> Set</span><span style="color:#2F2D29">([</span></span>
+<span class="line"><span style="color:#2F7D5B">    'command_substitution'</span><span style="color:#2F2D29">,   </span><span style="color:#A39F96">// $(cmd) 或 `cmd`</span></span>
+<span class="line"><span style="color:#2F7D5B">    'process_substitution'</span><span style="color:#2F2D29">,   </span><span style="color:#A39F96">// &lt;(cmd) 或 &gt;(cmd)</span></span>
+<span class="line"><span style="color:#2F7D5B">    'expansion'</span><span style="color:#2F2D29">,              </span><span style="color:#A39F96">// ${VAR}</span></span>
+<span class="line"><span style="color:#2F7D5B">    'simple_expansion'</span><span style="color:#2F2D29">,       </span><span style="color:#A39F96">// $VAR</span></span>
+<span class="line"><span style="color:#2F7D5B">    'brace_expression'</span><span style="color:#2F2D29">,       </span><span style="color:#A39F96">// {a,b,c}</span></span>
+<span class="line"><span style="color:#2F7D5B">    'subshell'</span><span style="color:#2F2D29">,               </span><span style="color:#A39F96">// (cmd)</span></span>
+<span class="line"><span style="color:#2F7D5B">    'compound_statement'</span><span style="color:#2F2D29">,     </span><span style="color:#A39F96">// { cmd; cmd; }</span></span>
+<span class="line"><span style="color:#2F7D5B">    'for_statement'</span><span style="color:#2F2D29">,          </span><span style="color:#A39F96">// for i in ...; do ...; done</span></span>
+<span class="line"><span style="color:#2F7D5B">    'while_statement'</span><span style="color:#2F2D29">,        </span><span style="color:#A39F96">// while ...; do ...; done</span></span>
+<span class="line"><span style="color:#2F7D5B">    'until_statement'</span><span style="color:#2F2D29">,        </span><span style="color:#A39F96">// until ...; do ...; done</span></span>
+<span class="line"><span style="color:#2F7D5B">    'if_statement'</span><span style="color:#2F2D29">,           </span><span style="color:#A39F96">// if ...; then ...; fi</span></span>
+<span class="line"><span style="color:#2F7D5B">    'case_statement'</span><span style="color:#2F2D29">,         </span><span style="color:#A39F96">// case ... in ... esac</span></span>
+<span class="line"><span style="color:#2F7D5B">    'function_definition'</span><span style="color:#2F2D29">,    </span><span style="color:#A39F96">// foo() { ... }</span></span>
+<span class="line"><span style="color:#2F7D5B">    'test_command'</span><span style="color:#2F2D29">,           </span><span style="color:#A39F96">// [[ ... ]]</span></span>
+<span class="line"><span style="color:#2F7D5B">    'ansi_c_string'</span><span style="color:#2F2D29">,          </span><span style="color:#A39F96">// $'...'</span></span>
+<span class="line"><span style="color:#2F7D5B">    'translated_string'</span><span style="color:#2F2D29">,      </span><span style="color:#A39F96">// $"..."</span></span>
+<span class="line"><span style="color:#2F7D5B">    'herestring_redirect'</span><span style="color:#2F2D29">,    </span><span style="color:#A39F96">// &lt;&lt;&lt; ...</span></span>
+<span class="line"><span style="color:#2F7D5B">    'heredoc_redirect'</span><span style="color:#2F2D29">,       </span><span style="color:#A39F96">// &lt;&lt; ...</span></span>
+<span class="line"><span style="color:#2F2D29">  ])</span></span></code></pre></div></div>
+<p><strong>判断之后的结果，有两种情况</strong></p>
+<ul>
+<li>如果命中啦，表示当前命令有点危险，不能直接执行，那么走 ask 模式询问用户，或者也可以直接拒绝（具体拒绝那些命令，这个是由用户自己配置的）</li>
+<li>如果没有命中，表示当前阶段是安全的，那么进入到下一个解析阶段</li>
+</ul>
+<p>核心的判断代码如下：</p>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">15 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#7C4DCC">export</span><span style="color:#7C4DCC"> function</span><span style="color:#2856B8"> parseForSecurityFromAst</span><span style="color:#2F2D29">(</span></span>
+<span class="line"><span style="color:#8A5A12">    cmd</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#8A5A12">    root</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">Node</span><span style="color:#2F2D29"> | </span><span style="color:#7C4DCC">typeof</span><span style="color:#2F2D29"> PARSE_ABORTED,</span></span>
+<span class="line"><span style="color:#2F2D29">  ): </span><span style="color:#8A5A12">ParseForSecurityResult</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#A39F96">    // ── AST 遍历：核心安全检查 ──</span></span>
+<span class="line"><span style="color:#A39F96">    // 直接 too-complex，不再进入后续的精细分析。</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (root.</span><span style="color:#8A5A12">type</span><span style="color:#2F2D29"> === </span><span style="color:#2F7D5B">'ERROR'</span><span style="color:#2F2D29"> || DANGEROUS_TYPES.</span><span style="color:#2856B8">has</span><span style="color:#2F2D29">(root.</span><span style="color:#8A5A12">type</span><span style="color:#2F2D29">)) {</span></span>
+<span class="line"><span style="color:#7C4DCC">      return</span><span style="color:#2856B8"> tooComplex</span><span style="color:#2F2D29">(root)</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#A39F96">    //.....</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#A39F96">    // ── 没有命中：结构化提取成功 ──</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> { </span><span style="color:#8A5A12">kind</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'simple'</span><span style="color:#2F2D29">, commands }</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span></code></pre></div></div>
+<h3 id="23wrapper-去壳后一致性检查"><span class="hn">2.3<span class="hn-sep">、</span></span><span class="ht">wrapper 去壳后一致性检查</span></h3>
+<p>原始命令：<code>timeout 5 eval "rm -rf /"</code></p>
+<p>解析结果：</p>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">6 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#2F2D29">{</span></span>
+<span class="line"><span style="color:#2F2D29">    argv: [</span><span style="color:#2F7D5B">'timeout'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'5'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'eval'</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'rm -rf /'</span><span style="color:#2F2D29">],</span></span>
+<span class="line"><span style="color:#2F2D29">    envVars: [],</span></span>
+<span class="line"><span style="color:#2F2D29">    redirects: [],</span></span>
+<span class="line"><span style="color:#2F2D29">    text: </span><span style="color:#2F7D5B">'timeout 5 eval "rm -rf /"'</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span></code></pre></div></div>
+<p><strong>这个阶段是去除 argv 中多余无关的参数值，将真正的执行命令暴露出来给下一个节点验证</strong></p>
+<p>如果没有这个阶段的话，我们可能会对无关的参数值进行验证，随意就通过啦</p>
+<p>例如：timeout 这个命令本身就不是危险操作，只是一种简单的时间限制，如果我们只检查 argv[0]===’timeout’就觉得安全了，那么后面的危险操作就会逃过下面静态规则的判断</p>
+<blockquote>
+<p>攻击者完全可以把任意的危险命令“藏”在 timeout 后面，这样就会被执行，导致无法挽回的结果</p>
+</blockquote>
+<p>所以 wrapper 就是去壳操作，暴露出真正的命令，去掉的外壳命令有下面几种：</p>
+<p><strong>time、nohup、timeout、nice、env、stdbuf</strong></p>
+<p>timeout 和 stdbuf 可能有点特殊要多留意一下，主要是以下几种：-、–、.5</p>
+<ol>
+<li><code>timeout -k 5 10 eval ...</code>：旧代码只处理 –long flag，没处理 -k，导致 eval 没被识别到</li>
+<li><code>timeout .5 eval "id"</code>：.5 不匹配旧的 duration 正则，导致 eval 被漏掉</li>
+<li><code>stdbuf --output 0 eval</code>：旧代码只剥了一层，结果把 0 当成命令名，eval 被隐藏</li>
+</ol>
+<div class="callout"><span class="ico" aria-hidden="true">🌴</span><div>对于命令执行这个危险操作，要记住一个设计原则：<strong>未知的情况就直接拒绝</strong></div></div>
+<p>该静态节点完整的核心代码如下：</p>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">26 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#7C4DCC">let</span><span style="color:#2F2D29"> a = cmd.</span><span style="color:#8A5A12">argv</span></span>
+<span class="line"><span style="color:#7C4DCC">  for</span><span style="color:#2F2D29"> (;;) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (a[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">] === </span><span style="color:#2F7D5B">'time'</span><span style="color:#2F2D29"> || a[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">] === </span><span style="color:#2F7D5B">'nohup'</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#2F2D29">      a = a.</span><span style="color:#2856B8">slice</span><span style="color:#2F2D29">(</span><span style="color:#B5651D">1</span><span style="color:#2F2D29">)</span></span>
+<span class="line"><span style="color:#2F2D29">    } </span><span style="color:#7C4DCC">else</span><span style="color:#7C4DCC"> if</span><span style="color:#2F2D29"> (a[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">] === </span><span style="color:#2F7D5B">'timeout'</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#A39F96">      // 遍历 GNU timeout 的 flag（--foreground, -k, -s...）</span></span>
+<span class="line"><span style="color:#A39F96">      // 跳过 duration（5, 10s, 0.5...）</span></span>
+<span class="line"><span style="color:#A39F96">      // 未知 flag 或无法识别的 duration → 直接拒绝</span></span>
+<span class="line"><span style="color:#2F2D29">      a = a.</span><span style="color:#2856B8">slice</span><span style="color:#2F2D29">(i + </span><span style="color:#B5651D">1</span><span style="color:#2F2D29">)  </span><span style="color:#A39F96">// 从 duration 之后开始</span></span>
+<span class="line"><span style="color:#2F2D29">    } </span><span style="color:#7C4DCC">else</span><span style="color:#7C4DCC"> if</span><span style="color:#2F2D29"> (a[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">] === </span><span style="color:#2F7D5B">'nice'</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#A39F96">      // 跳过 -n N 或 -N，然后 slice</span></span>
+<span class="line"><span style="color:#A39F96">      // 如果参数包含 $((...)) 等 expansion → 直接拒绝</span></span>
+<span class="line"><span style="color:#2F2D29">      a = a.</span><span style="color:#2856B8">slice</span><span style="color:#2F2D29">(...)</span></span>
+<span class="line"><span style="color:#2F2D29">    } </span><span style="color:#7C4DCC">else</span><span style="color:#7C4DCC"> if</span><span style="color:#2F2D29"> (a[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">] === </span><span style="color:#2F7D5B">'env'</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#A39F96">      // 跳过 VAR=val 赋值和已知 flag（-i, -0, -v, -u NAME）</span></span>
+<span class="line"><span style="color:#A39F96">      // 遇到 -S / -C / -P 或任何未知 flag → 直接拒绝</span></span>
+<span class="line"><span style="color:#2F2D29">      a = a.</span><span style="color:#2856B8">slice</span><span style="color:#2F2D29">(i)</span></span>
+<span class="line"><span style="color:#2F2D29">    } </span><span style="color:#7C4DCC">else</span><span style="color:#7C4DCC"> if</span><span style="color:#2F2D29"> (a[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">] === </span><span style="color:#2F7D5B">'stdbuf'</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#A39F96">      // 跳过 -o MODE / --output=MODE 等已知形式</span></span>
+<span class="line"><span style="color:#A39F96">      // 未知 flag → 直接拒绝</span></span>
+<span class="line"><span style="color:#2F2D29">      a = a.</span><span style="color:#2856B8">slice</span><span style="color:#2F2D29">(i)</span></span>
+<span class="line"><span style="color:#2F2D29">    } </span><span style="color:#7C4DCC">else</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#7C4DCC">      break</span><span style="color:#A39F96">  // 不是 wrapper 了，停止剥壳</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> name = a[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">]  </span><span style="color:#A39F96">// 这才是真正要执行的命令名</span></span></code></pre></div></div>
+<div class="callout"><span class="ico" aria-hidden="true">🎃</span><div>一个简单的 wrapper 的案例如下，原始命令：<code>timeout 10 eval "rm -rf /"</code></div></div>
+<p>如果不执行 wrapper，后面节点得到的就是：argv[0] = ‘timeout’，timeout 是安全的，放行</p>
+<p>但是 Bash 实际执行的是：<code>eval "rm -rf /"</code> 这种高危操作</p>
+<h3 id="24命令名健壮性检查"><span class="hn">2.4<span class="hn-sep">、</span></span><span class="ht">命令名健壮性检查</span></h3>
+<p>在 wrapper 去壳之后，name 就被确定下来了，那么要对于这个 name 进行基础的准确性检查</p>
+<ol>
+<li>name 是否为空</li>
+<li>name 是否是一个占位符</li>
+<li>name 是否是一个完整的命令</li>
+</ol>
+<p>核心的判断代码如下：</p>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">18 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> name = a[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">]</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 1. 空命令名</span></span>
+<span class="line"><span style="color:#7C4DCC">  if</span><span style="color:#2F2D29"> (name === </span><span style="color:#2F7D5B">''</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> { </span><span style="color:#8A5A12">ok</span><span style="color:#2F2D29">: </span><span style="color:#B5651D">false</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">reason</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'Empty command name — argv[0] may not reflect what</span></span>
+<span class="line"><span style="color:#2F2D29">  bash runs</span><span style="color:#2F7D5B">' }</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 2. 占位符命令名</span></span>
+<span class="line"><span style="color:#7C4DCC">  if</span><span style="color:#2F2D29"> (name.</span><span style="color:#2856B8">includes</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">"__CMDSUB_OUTPUT__"</span><span style="color:#2F2D29">) || name.</span><span style="color:#2856B8">includes</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">"__TRACKED_VAR__"</span><span style="color:#2F2D29">)) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> { </span><span style="color:#8A5A12">ok</span><span style="color:#2F2D29">: </span><span style="color:#B5651D">false</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">reason</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'Command name is runtime-determined (placeholder</span></span>
+<span class="line"><span style="color:#2F2D29">  argv[</span><span style="color:#B5651D">0</span><span style="color:#2F2D29">])</span><span style="color:#2F7D5B">' }</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 3. 片段化命令（以操作符开头）</span></span>
+<span class="line"><span style="color:#7C4DCC">  if</span><span style="color:#2F2D29"> (name.</span><span style="color:#2856B8">startsWith</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'-'</span><span style="color:#2F2D29">) || name.</span><span style="color:#2856B8">startsWith</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'|'</span><span style="color:#2F2D29">) || name.</span><span style="color:#2856B8">startsWith</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'&amp;'</span><span style="color:#2F2D29">)) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> { </span><span style="color:#8A5A12">ok</span><span style="color:#2F2D29">: </span><span style="color:#B5651D">false</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">reason</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'Command appears to be an incomplete fragment'</span><span style="color:#2F2D29"> }</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span></code></pre></div></div>
+<p>在前面解析步骤中，我们主动将两种动态命令替换为字符常量：</p>
+<ol>
+<li>$(…)：替换成为“<strong>CMDSUB</strong>“</li>
+<li>$VAR：替换成为“<strong>VAR</strong>“</li>
+</ol>
+<p>所以在这一步判断的时候，我们只需要检查 name 是否包含这些占位符，如果包含的话就说明 name 是运行时动态决定的</p>
+<h3 id="25eval-like-builtin-拦截"><span class="hn">2.5<span class="hn-sep">、</span></span><span class="ht">eval-like builtin 拦截</span></h3>
+<blockquote>
+<p>eval-like builtin 指的是一类 shell 内建命令：它们会把参数当“代码”再执行，或绕过普通 argv 安全假设</p>
+</blockquote>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">32 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> EVAL_LIKE_BUILTINS = </span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> Set</span><span style="color:#2F2D29">([</span></span>
+<span class="line"><span style="color:#2F7D5B">    'eval'</span><span style="color:#2F2D29">,       </span><span style="color:#A39F96">// 直接求值字符串</span></span>
+<span class="line"><span style="color:#2F7D5B">    'source'</span><span style="color:#2F2D29">,     </span><span style="color:#A39F96">// 执行脚本文件</span></span>
+<span class="line"><span style="color:#2F7D5B">    '.'</span><span style="color:#2F2D29">,          </span><span style="color:#A39F96">// source 的别名</span></span>
+<span class="line"><span style="color:#2F7D5B">    'exec'</span><span style="color:#2F2D29">,       </span><span style="color:#A39F96">// 替换当前进程执行新程序</span></span>
+<span class="line"><span style="color:#2F7D5B">    'command'</span><span style="color:#2F2D29">,    </span><span style="color:#A39F96">// 绕过 alias/function 查找</span></span>
+<span class="line"><span style="color:#2F7D5B">    'builtin'</span><span style="color:#2F2D29">,    </span><span style="color:#A39F96">// 强制调用 builtin</span></span>
+<span class="line"><span style="color:#2F7D5B">    'fc'</span><span style="color:#2F2D29">,         </span><span style="color:#A39F96">// 编辑/重新执行历史命令</span></span>
+<span class="line"><span style="color:#2F7D5B">    'coproc'</span><span style="color:#2F2D29">,     </span><span style="color:#A39F96">// 协进程</span></span>
+<span class="line"><span style="color:#2F7D5B">    'noglob'</span><span style="color:#2F2D29">,     </span><span style="color:#A39F96">// zsh 前缀修饰符</span></span>
+<span class="line"><span style="color:#2F7D5B">    'nocorrect'</span><span style="color:#2F2D29">,  </span><span style="color:#A39F96">// zsh 前缀修饰符</span></span>
+<span class="line"><span style="color:#2F7D5B">    'trap'</span><span style="color:#2F2D29">,       </span><span style="color:#A39F96">// 设置信号处理程序</span></span>
+<span class="line"><span style="color:#2F7D5B">    'enable'</span><span style="color:#2F2D29">,     </span><span style="color:#A39F96">// 加载 .so 作为 builtin</span></span>
+<span class="line"><span style="color:#2F7D5B">    'mapfile'</span><span style="color:#2F2D29">,    </span><span style="color:#A39F96">// 带回调的数组读取</span></span>
+<span class="line"><span style="color:#2F7D5B">    'readarray'</span><span style="color:#2F2D29">,  </span><span style="color:#A39F96">// mapfile 的别名</span></span>
+<span class="line"><span style="color:#2F7D5B">    'hash'</span><span style="color:#2F2D29">,       </span><span style="color:#A39F96">// 污染命令查找缓存</span></span>
+<span class="line"><span style="color:#2F7D5B">    'bind'</span><span style="color:#2F2D29">,       </span><span style="color:#A39F96">// 绑定键盘回调</span></span>
+<span class="line"><span style="color:#2F7D5B">    'complete'</span><span style="color:#2F2D29">,   </span><span style="color:#A39F96">// 补全回调</span></span>
+<span class="line"><span style="color:#2F7D5B">    'compgen'</span><span style="color:#2F2D29">,    </span><span style="color:#A39F96">// 补全生成（可执行 -C 参数）</span></span>
+<span class="line"><span style="color:#2F7D5B">    'alias'</span><span style="color:#2F2D29">,      </span><span style="color:#A39F96">// 定义别名</span></span>
+<span class="line"><span style="color:#2F7D5B">    'let'</span><span style="color:#2F2D29">,        </span><span style="color:#A39F96">// 算术求值</span></span>
+<span class="line"><span style="color:#2F2D29">  ])</span></span>
+<span class="line"><span style="color:#2F2D29">  </span></span>
+<span class="line"><span style="color:#A39F96">  //拦截逻辑：</span></span>
+<span class="line"><span style="color:#7C4DCC">  if</span><span style="color:#2F2D29"> (EVAL_LIKE_BUILTINS.</span><span style="color:#2856B8">has</span><span style="color:#2F2D29">(name)) {</span></span>
+<span class="line"><span style="color:#A39F96">    // 几个特例放行：</span></span>
+<span class="line"><span style="color:#A39F96">    // - command -v / command -V：只打印路径，不执行</span></span>
+<span class="line"><span style="color:#A39F96">    // - fc -l / fc -ln：列出历史，安全</span></span>
+<span class="line"><span style="color:#A39F96">    // - compgen -c/-f/-v：只列出补全，安全</span></span>
+<span class="line"><span style="color:#A39F96">    // 其余全部拒绝</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> { </span><span style="color:#8A5A12">ok</span><span style="color:#2F2D29">: </span><span style="color:#B5651D">false</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">reason</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">`'</span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">name</span><span style="color:#2F2D29">}</span><span style="color:#2F7D5B">' evaluates arguments as shell code`</span><span style="color:#2F2D29"> }</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span></code></pre></div></div>
+<p>验证这类 shell 内建命令，可以防止攻击者将危险命令藏在一个正常的字符串参数里面，利用运行时解析把它变成实际执行的命令</p>
+<div class="callout"><span class="ico" aria-hidden="true">🎃</span><div>例如：<code>eval "rm -rf /"</code></div></div>
+<p>AST 解析之后的 argv 参数是 <code>[ 'eval' , 'rm -rf / ' ]</code>，如果没有这一次拦截，那么 eval 就会被放行</p>
+<p>那么 bash 执行的就是 <code>"rm -rf /"</code>，也就是说 eval 会把后面的指令重新解析然后被执行</p>
+<h3 id="26管道分段递归"><span class="hn">2.6<span class="hn-sep">、</span></span><span class="ht">管道分段递归</span></h3>
+<p>如果检测到命令中包含管道符 | ，会分段处理，每一段都执行完整的权限验证</p>
+<blockquote>
+<p>管道｜ 会将多个命令串在一起，如果静态检查只检查一次验证，那么可能就只会验证第一段命令，如果第一段命令符合就通过执行啦，后面的危险命令就可能会被漏掉被执行啦</p>
+</blockquote>
+<p>所以要分段递归验证，只有所有的分段检查都是通过的，整体命令才会通过，否则只要有一段有问题就拒绝执行或者询问用户</p>
+<div class="callout"><span class="ico" aria-hidden="true">🎃</span><div>例子：</div></div>
+<p>原始命令：<code>echo hello | rm -rf /</code></p>
+<p>不分段验证：只看到了 echo 命令，就验证通过啦，bash 就会执行后面一段命令 <code>rm -rf /</code></p>
+<p>分段验证：</p>
+<ul>
+<li><code>echo hello</code>：这段命令是没有问题的，通过</li>
+<li><code>rm -rf /</code>：这一段是危险的删除命令，拒绝执行或者询问用户</li>
+</ul>
+<p>那么最后整段命令被拒绝执行，因为其中的第二段命令没有通过</p>
+<h3 id="27cd--git-组合的危险判断"><span class="hn">2.7<span class="hn-sep">、</span></span><span class="ht">cd + git 组合的危险判断</span></h3>
+<p>git 不是一个纯“只读”命令——它会读取当前目录下的 .git/config 并执行 hooks。<strong>如果 cd 把当前目录切换到了一个不可信的目录，那么任何 git 命令都可能成为代码执行的入口。</strong></p>
+<p>所以我们需要组合判断 cd+git 的情况</p>
+<div class="code" data-lang="javascript"><div class="code-bar"><span class="code-lang">JavaScript</span><span class="code-lines">4 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4</div><pre class="astro-code actspace-paper" tabindex="0" data-language="javascript"><code><span class="line"><span style="color:#A39F96">//核心代码</span></span>
+<span class="line"><span style="color:#7C4DCC">  if</span><span style="color:#2F2D29"> (hasCd &amp;&amp; hasGit) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> { </span><span style="color:#8A5A12">behavior</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'ask'</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">reason</span><span style="color:#2F2D29">: </span><span style="color:#2F7D5B">'...bare repository attacks'</span><span style="color:#2F2D29"> }</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span></code></pre></div></div>
+<h3 id="28危险删除路径拦截"><span class="hn">2.8<span class="hn-sep">、</span></span><span class="ht">危险删除路径拦截</span></h3>
+<p>对于 rm 和 rmdir 命令，要谨慎对待，这是删除命令，是有可能出现删除系统核心文件的</p>
+<p>核心防护思路：<strong>对于 rm 和 rmdir 命令执行之前，先提取目标路径出来，然后进行匹配，如果匹配到系统核心文件，命令就直接拒绝执行</strong></p>
+<p>系统核心文件列表：</p>
+<ul>
+<li><strong>通配符删除</strong>：如 <code>*</code>、<code>/*</code>、<code>/tmp/*</code>，通配符范围不可控，存在批量误删风险</li>
+<li><strong>根目录</strong>：如 <code>/</code>，禁止对系统根目录执行删除操作</li>
+<li><strong>Windows 驱动器根目录</strong>：如 <code>C:\</code>、<code>D:\</code>，禁止对磁盘根目录执行删除操作</li>
+<li><strong>用户主目录</strong>：如 <code>~</code>、<code>/home/user</code>，禁止删除用户主目录，避免丢失全部个人数据</li>
+<li><strong>根目录的直接子目录</strong>：如 <code>/usr</code>、<code>/etc</code>、<code>/tmp</code>，均为系统关键目录，删除将导致系统崩溃</li>
+<li><strong>Windows 驱动器的直接子目录</strong>：如 <code>C:\Windows</code>、<code>C:\Program Files</code>，均为系统核心目录，删除将导致系统不可用</li>
+</ul>
+<p>判断的核心代码：</p>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">29 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#7C4DCC">export</span><span style="color:#7C4DCC"> function</span><span style="color:#2856B8"> isDangerousRemovalPath</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">resolvedPath</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">): </span><span style="color:#8A5A12">boolean</span></span>
+<span class="line"><span style="color:#2F2D29">   {</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> forwardSlashed = resolvedPath.</span><span style="color:#2856B8">replace</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">/</span><span style="color:#2F2D29">[</span><span style="color:#B5651D">\\/</span><span style="color:#2F2D29">]+</span><span style="color:#2F7D5B">/</span><span style="color:#7C4DCC">g</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'/'</span><span style="color:#2F2D29">)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 1. 通配符删除当前目录全部内容</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (forwardSlashed === </span><span style="color:#2F7D5B">'*'</span><span style="color:#2F2D29"> || forwardSlashed.</span><span style="color:#2856B8">endsWith</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'/*'</span><span style="color:#2F2D29">)) </span><span style="color:#7C4DCC">return</span></span>
+<span class="line"><span style="color:#B5651D">   true</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> normalizedPath =forwardSlashed === </span><span style="color:#2F7D5B">'/'</span><span style="color:#2F2D29"> ? forwardSlashed :forwardSlashed.</span><span style="color:#2856B8">replace</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">/</span><span style="color:#B5651D">\/</span><span style="color:#7C4DCC">$</span><span style="color:#2F7D5B">/</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">''</span><span style="color:#2F2D29">)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 2. 根目录</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (normalizedPath === </span><span style="color:#2F7D5B">'/'</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">return</span><span style="color:#B5651D"> true</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 3. Windows 驱动器根目录</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (WINDOWS_DRIVE_ROOT_REGEX.</span><span style="color:#2856B8">test</span><span style="color:#2F2D29">(normalizedPath)) </span><span style="color:#7C4DCC">return</span><span style="color:#B5651D"> true</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 4. 用户主目录</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> normalizedHome = </span><span style="color:#2856B8">homedir</span><span style="color:#2F2D29">().</span><span style="color:#2856B8">replace</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">/</span><span style="color:#2F2D29">[</span><span style="color:#B5651D">\\/</span><span style="color:#2F2D29">]+</span><span style="color:#2F7D5B">/</span><span style="color:#7C4DCC">g</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">'/'</span><span style="color:#2F2D29">)</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (normalizedPath === normalizedHome) </span><span style="color:#7C4DCC">return</span><span style="color:#B5651D"> true</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 5. 根目录的直接子目录（如 /usr, /tmp, /etc）</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> parentDir = </span><span style="color:#2856B8">dirname</span><span style="color:#2F2D29">(normalizedPath)</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (parentDir === </span><span style="color:#2F7D5B">'/'</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">return</span><span style="color:#B5651D"> true</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 6. Windows 驱动器的直接子目录（如 C:\Windows）</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (WINDOWS_DRIVE_CHILD_REGEX.</span><span style="color:#2856B8">test</span><span style="color:#2F2D29">(normalizedPath)) </span><span style="color:#7C4DCC">return</span><span style="color:#B5651D"> true</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#B5651D"> false</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span></code></pre></div></div>
+<h2 id="三完整的-24-条静态验证规则"><span class="hn hn-cjk">三<span class="hn-sep">、</span></span><span class="ht">完整的 24 条静态验证规则</span></h2>
+<table>
+  <colgroup>
+    <col width="75" />
+    <col width="280" />
+    <col width="429" />
+    <col width="84" />
+  </colgroup>
+  <tbody>
+    <tr><td><p>序号</p></td><td><p>规则名称</p></td><td><p>核心作用</p></td><td><p>重点</p></td></tr>
+    <tr><td><p>1</p></td><td><p>控制字符与 Unicode 空白拒绝</p></td><td><p>原始字符串含控制字符或 Unicode 空白时，解析器与 bash 分词不一致，直接标记 <code>too-complex</code></p></td><td><p>⭐</p></td></tr>
+    <tr><td><p>2</p></td><td><p>危险结构类型（DANGEROUS_TYPES）触发 too-complex</p></td><td><p>AST 中出现 process substitution、subshell、控制流等无法静态证明安全的结构，直接拒绝</p></td><td><p>⭐</p></td></tr>
+    <tr><td><p>3</p></td><td><p>wrapper 去壳后一致性检查</p></td><td><p><code>timeout</code>、<code>nice</code>、<code>env</code>、<code>stdbuf</code>、<code>nohup</code>、<code>time</code> 等 wrapper 会被层层剥掉，确保安全检查针对真正被执行的内层命令</p></td><td><p>⭐</p></td></tr>
+    <tr><td><p>4</p></td><td><p>命令名健壮性检查</p></td><td><p>拦截空命令名、占位符命令名（<code>__CMDSUB__</code> / <code>__VAR__</code>）、以 <code>-</code> / <code>|</code> / <code>&amp;</code> 开头的片段化命令名</p></td><td><p>⭐</p></td></tr>
+    <tr><td><p>5</p></td><td><p>eval-like builtin 拦截</p></td><td><p><code>eval</code>、<code>source</code>、<code>exec</code>、<code>command</code>、<code>trap</code>、<code>alias</code>、<code>let</code> 等会二次解释参数为代码的 builtin 被统一拦截</p></td><td><p>⭐</p></td></tr>
+    <tr><td><p>6</p></td><td><p>zsh 危险 builtin 拦截</p></td><td><p><code>zmodload</code>、<code>zpty</code>、<code>ztcp</code> 等可扩展 zsh 能力的 builtin 被拦截，防止 shell 能力绕过</p></td><td></td></tr>
+    <tr><td><p>7</p></td><td><p>数组下标执行面（flag 触发）</p></td><td><p>某些 builtin（如 <code>printf -v</code>）在 NAME 位置会算术求值数组下标，可能触发 <code>$(...)</code> 执行</p></td><td></td></tr>
+    <tr><td><p>8</p></td><td><p>read/unset 裸位置 NAME 下标执行面</p></td><td><p><code>read</code>、<code>unset</code> 等命令的裸 NAME 参数即使无危险 flag，也会把下标当作可执行表达式解析</p></td><td></td></tr>
+    <tr><td><p>9</p></td><td><p><code>[[ ... ]]</code> 算术比较两侧操作数检查</p></td><td><p><code>-eq</code>、<code>-gt</code> 等算术比较操作符会对两侧操作数做算术求值，属于隐式执行入口</p></td><td></td></tr>
+    <tr><td><p>10</p></td><td><p>Shell 关键字误解析防御</p></td><td><p><code>if</code>、<code>while</code>、<code>for</code> 等关键字出现在 <code>argv[0]</code> 时，代表 AST 可能误解析，必须 fail-closed</p></td><td></td></tr>
+    <tr><td><p>11</p></td><td><p>newline + <code>#</code> 注释错位防御</p></td><td><p>参数中若出现换行后紧跟 <code>#</code>，下游按行分词时会把 <code>#</code> 后内容当注释丢弃，造成参数隐藏</p></td><td></td></tr>
+    <tr><td><p>12</p></td><td><p><code>jq system()</code> 与危险 flag 拦截</p></td><td><p><code>jq</code> 的 <code>system()</code> 函数及 <code>--run-tests</code> 等 flag 可成为代码执行与文件读取的桥接点</p></td><td></td></tr>
+    <tr><td><p>13</p></td><td><p><code>/proc/*/environ</code> 敏感访问拦截</p></td><td><p>访问 <code>/proc/self/environ</code> 等路径可能泄露进程环境变量中的密钥与凭据</p></td><td></td></tr>
+    <tr><td><p>14</p></td><td><p>复杂结构操作符检查（subshell/command group）</p></td><td><p><code>(cmd)</code>、<code>{ cmd; }</code> 等组合结构可隐藏执行边界，必须先拦</p></td><td></td></tr>
+    <tr><td><p>15</p></td><td><p>管道分段递归检查与跨段 cd+git 防护</p></td><td><p>管道 <code>|</code> 将命令分段后每段独立过权限检查，同时扫描所有段防止 cd+git 组合风险被拆开遗漏</p></td><td><p>⭐</p></td></tr>
+    <tr><td><p>16</p></td><td><p>process substitution 路径层拦截（Legacy 路径）</p></td><td><p>在 AST 不可用的 Legacy 路径下，对 <code>&lt;(cmd)</code> / <code>&gt;(cmd)</code> 做兜底拦截</p></td><td></td></tr>
+    <tr><td><p>17</p></td><td><p>重定向目标安全检查（含危险 expansion）</p></td><td><p>重定向目标若含变量展开或命令替换，可能写入任意文件</p></td><td></td></tr>
+    <tr><td><p>18</p></td><td><p>危险删除路径拦截（rm/rmdir）</p></td><td><p><code>rm -rf /</code>、<code>rm -rf ~</code>、<code>rm -rf /*</code> 等针对关键系统目录的删除强制人工确认</p></td><td><p>⭐</p></td></tr>
+    <tr><td><p>19</p></td><td><p><code>cd + write</code> 组合路径不确定性拦截</p></td><td><p>复合命令中 cwd 变化后，后续写操作的路径解析不确定，自动判定不可靠</p></td><td></td></tr>
+    <tr><td><p>20</p></td><td><p><code>--</code> 终止符与 flag 解析健壮性</p></td><td><p>正确处理 <code>--</code> 后的参数，防止把 <code>--</code> 后的路径误当 flag 丢弃导致漏检</p></td><td></td></tr>
+    <tr><td><p>21</p></td><td><p>路径命令 wrapper 去壳后再校验</p></td><td><p>路径校验层对 <code>timeout</code>/<code>env</code>/<code>nice</code> 等再次去壳，防止外层绕过路径检查</p></td><td></td></tr>
+    <tr><td><p>22</p></td><td><p>Legacy 注入安全网（仅 AST 不可用）</p></td><td><p>AST 不可用时，用正则兜底已知注入/误解析模式</p></td><td></td></tr>
+    <tr><td><p>23</p></td><td><p>安全 heredoc 例外重检</p></td><td><p>对无引号但内容纯字面量的 heredoc 做例外处理，减少误报同时不放松对注入的拦截</p></td><td></td></tr>
+    <tr><td><p>24</p></td><td><p>子命令 fanout 上限防护</p></td><td><p>限制 <code>$()</code> 拆分或 heredoc 分段的数量上限，防止超大拆分触发 CPU 饥饿/DoS</p></td><td></td></tr>
+  </tbody>
+</table>
+<h3 id=""></h3>
+<h2 id="四权限验证"><span class="hn hn-cjk">四<span class="hn-sep">、</span></span><span class="ht">权限验证</span></h2>
+<p>权限策略状态一共有三种：allow（允许执行）、deny（拒绝执行）、ask（询问用户）</p>
+<p>那么匹配这个权限策略状态的规则主要是这几种：</p>
+<ol>
+<li>配置文件规则命中将执行相应的权限策略状态</li>
+<li>静态规则检查命中的大部分结果都会是 ask 状态</li>
+<li>一般只读命令是直接 allow 状态</li>
+</ol>
+<figure><img alt="Bash 工具的运行效果" loading="lazy" decoding="async" width="887" height="469" src="/_astro/02.CmmtTBno_Z2cfjYn.webp"><figcaption>Bash 工具的运行效果</figcaption></figure>
+<p>配置文件的定义格式一般如下：</p>
+<div class="code" data-lang="json"><div class="code-bar"><span class="code-lang">JSON</span><span class="code-lines">7 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7</div><pre class="astro-code actspace-paper" tabindex="0" data-language="json"><code><span class="line"><span style="color:#2F2D29">{</span></span>
+<span class="line"><span style="color:#2F2D29">    "</span><span style="color:#8A5A12">permissions</span><span style="color:#2F2D29">"</span><span style="color:#2F2D29">: {</span></span>
+<span class="line"><span style="color:#2F2D29">      "</span><span style="color:#8A5A12">allow</span><span style="color:#2F2D29">"</span><span style="color:#2F2D29">: [</span><span style="color:#2F7D5B">"Bash(git status:*)"</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">"Bash(npm install:*)"</span><span style="color:#2F2D29">],</span></span>
+<span class="line"><span style="color:#2F2D29">      "</span><span style="color:#8A5A12">deny</span><span style="color:#2F2D29">"</span><span style="color:#2F2D29">: [</span><span style="color:#2F7D5B">"Bash(rm:*)"</span><span style="color:#2F2D29">, </span><span style="color:#2F7D5B">"Bash(rm -rf:*)"</span><span style="color:#2F2D29">],</span></span>
+<span class="line"><span style="color:#2F2D29">      "</span><span style="color:#8A5A12">ask</span><span style="color:#2F2D29">"</span><span style="color:#2F2D29">: [</span><span style="color:#2F7D5B">"Bash(docker:*)"</span><span style="color:#2F2D29">]</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span></code></pre></div></div>
+<p>只读指令的判断标准一般如下：</p>
+<ol>
+<li>命令是 <code>ls、cat、head、tail、wc、find、grep、git status、git diff、git log</code> 等纯读取命令</li>
+<li>不包含 cd</li>
+<li>不包含输出重定向和管道中的写入操作符</li>
+</ol>
+</div><nav class="post-next" aria-label="上一篇与下一篇"><a class="post-next-card" href="/blog/agent-skill-system/"><span class="post-next-cover is-light" style="background:#fefaf0"><img src="/_astro/character-08.PCzz9Rj-_niOl.webp" alt loading="lazy" decoding="async" width="112" height="112"></span><span><small>上一篇</small><b>为你的 Agent 集成 Skill 系统</b></span></a><a class="post-next-card" href="/blog/grep-and-glob/"><span class="post-next-cover" style="background:#516889"><img src="/_astro/character-04.Ca5KyRQ-_J4FpX.webp" alt loading="lazy" decoding="async" width="112" height="112"></span><span><small>下一篇</small><b>Agent 文件系统检索核心：Grep 和 Glob 工具</b></span></a></nav></article></main><dialog class="media-dialog" aria-label="图片预览"><button type="button" class="media-close" data-close-image aria-label="关闭图片预览" title="关闭（Esc）"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button><img alt=""></dialog><script type="module">function e(e){let t=e.closest(`[data-image-frame]`);if(t)return t;if(!e.closest(`.prose`))return null;let n=document.createElement(`span`);return n.className=`image-loading-frame prose-image-frame`,n.dataset.imageFrame=``,e.replaceWith(n),n.append(e),n}function t(e){if(e.dataset.imageState=`error`,e.querySelector(`.image-load-error`))return;let t=document.createElement(`span`);t.className=`image-load-error`,t.setAttribute(`role`,`status`),t.textContent=`图片加载失败`,e.append(t)}function n(e){if(e.querySelector(`.image-loading-status`))return;let t=document.createElement(`span`);t.className=`image-loading-status`,t.setAttribute(`aria-hidden`,`true`);let n=document.createElement(`span`);n.className=`image-loading-spinner`;let r=document.createElement(`span`);r.textContent=`图片加载中`,t.append(n,r),e.append(t)}function r(r=document){r.querySelectorAll(`[data-image-loading], .prose img`).forEach(r=>{let i=e(r);if(!i)return;let a=Number(r.getAttribute(`width`)),o=Number(r.getAttribute(`height`));a>0&&o>0&&!i.classList.contains(`blog-cover`)&&(i.style.aspectRatio=`${a} / ${o}`,i.classList.contains(`prose-image-frame`)&&(i.style.maxWidth=`${a}px`));let s=()=>{i.dataset.imageState=`loaded`,i.querySelector(`.image-load-error`)?.remove()},c=()=>t(i);r.addEventListener(`load`,s),r.addEventListener(`error`,c),n(i),i.dataset.imageState=`loading`,r.complete&&(r.naturalWidth>0?s():c()),i.dataset.imageEnhanced=``})}var i=document.querySelector(`.media-dialog`),a=i.querySelector(`img`),o=null;document.querySelectorAll(`.prose img`).forEach(e=>{if(e.closest(`a`))return;let t=document.createElement(`a`);t.href=e.currentSrc||e.src,t.className=`screenshot-link`,t.setAttribute(`aria-label`,`放大：${e.alt||`内容图片`}`),e.replaceWith(t),t.append(e)}),document.querySelectorAll(`.screenshot-link`).forEach(e=>{e.addEventListener(`click`,t=>{if(t.metaKey||t.ctrlKey||t.shiftKey||t.altKey)return;let n=e.querySelector(`img`)?.alt??e.dataset.alt;n!==void 0&&(t.preventDefault(),o=e,a.src=e.href,a.alt=n,i.showModal(),document.documentElement.classList.add(`media-open`))})}),i.querySelector(`[data-close-image]`)?.addEventListener(`click`,()=>i.close()),i.addEventListener(`click`,e=>{e.target===i&&i.close()}),i.addEventListener(`close`,()=>{document.documentElement.classList.remove(`media-open`),o?.focus({preventScroll:!0})}),r();</script><footer class="site-footer"><div class="wrap"><div class="footer-inner"><a class="brand" href="/"><img src="/_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp" srcset="/_astro/actspace-mark.Clwi9joI_1GvAM1.webp 50w, /_astro/actspace-mark.Clwi9joI_Z2x5P8E.webp 100w, /_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp 150w" alt sizes="50px" loading="lazy" decoding="async" width="150" height="93" class="brand-logo"><span>ActSpace</span></a><nav aria-label="页脚导航"><a href="/docs/">文档</a><a href="/blog/">博客</a><a href="/updates/">更新日志</a><a href="/roadmap/">开发计划</a><a href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener">GitHub ↗</a></nav></div><small class="footer-note">© 2026 ActSpace · 唯变所适 · 自我改进的 Harness</small></div></footer></body></html><script type="module" src="/_astro/_...slug_.astro_astro_type_script_index_0_lang.--DKbkNt.js"></script>

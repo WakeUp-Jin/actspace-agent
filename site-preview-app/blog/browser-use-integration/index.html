@@ -1,0 +1,130 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><meta name="generator" content="Astro v7.4.7"><meta name="color-scheme" content="light"><link rel="icon" type="image/x-icon" href="/brand/favicon-logo.ico"><link rel="icon" type="image/png" sizes="512x512" href="/brand/favicon-logo.png"><link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png"><meta name="description" content="让Agent控制浏览器，其实有很多的实现方式，你可以在应用中内嵌一个浏览器，像cursor、codex那样，在应用中就可以打开网页，内部就可以使用tool工具定义实现，然后进行控制读取，但是这种方式是无法继承用户完整的浏览器权限的，无法完整模拟用户去操作浏览器"><link rel="canonical" href="https://wakeup-jin.github.io/blog/browser-use-integration/"><meta property="og:locale" content="zh_CN"><meta property="og:type" content="article"><meta property="og:site_name" content="ActSpace"><meta property="og:title" content="给Agent接入Browser use的设计思路 — ActSpace 博客"><meta property="og:description" content="让Agent控制浏览器，其实有很多的实现方式，你可以在应用中内嵌一个浏览器，像cursor、codex那样，在应用中就可以打开网页，内部就可以使用tool工具定义实现，然后进行控制读取，但是这种方式是无法继承用户完整的浏览器权限的，无法完整模拟用户去操作浏览器"><meta property="og:url" content="https://wakeup-jin.github.io/blog/browser-use-integration/"><meta property="og:image" content="https://wakeup-jin.github.io/images/blog/browser-use-architecture.svg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="给Agent接入Browser use的设计思路 — ActSpace 博客"><meta name="twitter:description" content="让Agent控制浏览器，其实有很多的实现方式，你可以在应用中内嵌一个浏览器，像cursor、codex那样，在应用中就可以打开网页，内部就可以使用tool工具定义实现，然后进行控制读取，但是这种方式是无法继承用户完整的浏览器权限的，无法完整模拟用户去操作浏览器"><meta name="twitter:image" content="https://wakeup-jin.github.io/images/blog/browser-use-architecture.svg"><title>给Agent接入Browser use的设计思路 — ActSpace 博客</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"给Agent接入Browser use的设计思路","description":"让Agent控制浏览器，其实有很多的实现方式，你可以在应用中内嵌一个浏览器，像cursor、codex那样，在应用中就可以打开网页，内部就可以使用tool工具定义实现，然后进行控制读取，但是这种方式是无法继承用户完整的浏览器权限的，无法完整模拟用户去操作浏览器","datePublished":"2026-07-11T00:00:00.000Z","dateModified":"2026-07-11T00:00:00.000Z","author":[{"@type":"Person","name":"WakeUp-Jin"}],"image":"https://wakeup-jin.github.io/images/blog/browser-use-architecture.svg","mainEntityOfPage":"https://wakeup-jin.github.io/blog/browser-use-integration/"}</script><link rel="stylesheet" href="/_astro/BaseLayout.BkL3Yx5e.css"><link rel="stylesheet" href="/_astro/_..pSaHHDgD.css"></head><body><a class="skip-link" href="#main-content">跳到主要内容</a><header class="site-header"><div class="wrap header-inner"><a class="brand" href="/" aria-label="ActSpace 首页"><img src="/_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp" srcset="/_astro/actspace-mark.Clwi9joI_1GvAM1.webp 50w, /_astro/actspace-mark.Clwi9joI_Z2x5P8E.webp 100w, /_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp 150w" alt sizes="50px" loading="eager" decoding="async" width="150" height="93" class="brand-logo"><span>ActSpace</span></a><nav class="nav" aria-label="主要导航"><a href="/">产品</a><a href="/docs/">文档</a><a href="/blog/" aria-current="page">博客</a><a href="/updates/">更新日志</a></nav><div class="header-tools"><a class="github-link" href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener" aria-label="在 GitHub 查看 ActSpace" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.28-.01-1.04-.02-2.04-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1.01-.32 3.3 1.23.96-.27 1.98-.4 3-.41 1.02.01 2.04.14 3 .41 2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.21.69.83.57A12 12 0 0 0 24 12c0-6.63-5.37-12-12-12Z"></path></svg></a><span class="header-separator" aria-hidden="true"></span><a class="button primary" href="/docs/getting-started/">快速开始</a><button class="menu-button" aria-expanded="false" aria-controls="mobile-menu">菜单</button></div></div><nav id="mobile-menu" class="mobile-menu" hidden aria-label="移动导航"><a href="/">产品</a><a href="/docs/">文档</a><a href="/blog/">博客</a><a href="/updates/">更新日志</a><a class="mobile-menu-external" href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener">GitHub ↗</a></nav></header><script type="module">var e=document.querySelector(`.menu-button`),t=document.querySelector(`#mobile-menu`);e?.addEventListener(`click`,()=>{t&&(t.hidden=!t.hidden,e.setAttribute(`aria-expanded`,String(!t.hidden)))}),document.addEventListener(`keydown`,n=>{n.key===`Escape`&&t&&e&&!t.hidden&&(t.hidden=!0,e.setAttribute(`aria-expanded`,`false`),e.focus())});</script><main id="main-content"><header class="post-hero" style="--cv-bg:#516889;--cv-ink:#f2f5f0"><div class="post-hero-in"><div class="post-hero-text"><nav class="post-crumb" aria-label="面包屑"><a href="/blog/">博客</a><span aria-hidden="true">/</span><a href="/blog/?category=%E5%B7%A5%E5%85%B7%E4%B8%8E%E6%89%A9%E5%B1%95">工具与扩展</a></nav><h1>给 Agent 接入 Browser use 的设计思路</h1><p class="post-meta"><time datetime="2026-07-11">2026-07-11</time><span>WakeUp-Jin</span><span>约 7 分钟</span></p></div><img src="/_astro/character-04.Ca5KyRQ-_ZLjij0.webp" srcset="/_astro/character-04.Ca5KyRQ-_Z1n7Szn.webp 480w, /_astro/character-04.Ca5KyRQ-_ZuiUYf.webp 840w" alt sizes="(max-width: 900px) 240px, 420px" loading="eager" decoding="async" width="1254" height="1254" class="post-hero-character"></div></header><article class="post-body"><div class="prose md-m2"><p>让 Agent 控制浏览器，其实有很多的实现方式，你可以在应用中内嵌一个浏览器，像 cursor、codex 那样，在应用中就可以打开网页，内部就可以使用 tool 工具定义实现，然后进行控制读取，但是这种方式是无法继承用户完整的浏览器权限的，无法完整模拟用户去操作浏览器</p>
+<p>所以我更偏向使用浏览器插件作为中转，来控制用户的原本的浏览器，插件可以实现原始的 Chroma API 接口读取和操作 Tab 页面等方式，可以使用 CDP 提供的 API 来模拟人类使用浏览器，点击，下载，查看，输入等方式</p>
+<p>Agent 操作浏览器是一个很复杂的事情，有很多细节是值得慢慢学习的，我这次梳理只是让自己对于实现 Agent 控制浏览器有一个整体大概的理解，但是对于 CDP、CUA、还有 Playwright 的具体使用和细节，我需要更多的时间在实践中慢慢理解，所以本篇文章就作为一个“引子”吧，让大家可以更好的去探索学习 Agent 操作浏览器这件事</p>
+<p>调研资料：</p>
+<ul>
+<li>
+<p>《open-browser-use 项目》：<a href="https://github.com/iFurySt/open-browser-use">https://github.com/iFurySt/open-browser-use</a></p>
+</li>
+<li>
+<p>《Actspace 的项目》：<a href="https://github.com/WakeUp-Jin/actspace-agent">https://github.com/WakeUp-Jin/actspace-agent</a></p>
+</li>
+<li>
+<p>《Notch Agent》：<a href="https://github.com/Puggo1145/Notch-Agent">https://github.com/Puggo1145/Notch-Agent</a></p>
+</li>
+<li>
+<p>《ExcaliDraw 图片的文件》：<a href="https://my.feishu.cn/file/FdJXbWkWDoebP7xkpnWcPCthn0e">https://my.feishu.cn/file/FdJXbWkWDoebP7xkpnWcPCthn0e</a></p>
+</li>
+</ul>
+<h2 id="一browser-use-核心实现思路"><span class="hn hn-cjk">一<span class="hn-sep">、</span></span><span class="ht">Browser use 核心实现思路</span></h2>
+<p>我们想要实现让 Agent 可以操作浏览器功能之前，首先要了解模拟人类使用浏览器的一些原语。</p>
+<blockquote>
+<p>原语：观看确认位置、鼠标点击、鼠标双击、鼠标移动、键盘输入，键盘按键，下载，拖拽、网页滚动</p>
+</blockquote>
+<p>借助这些原语，Chrome DeveTools Protocal 提供相应原语操作浏览器的 API，只有理解这第一层，那么 Agent 操作浏览器的功能实现起来就不再没有方向啦。</p>
+<blockquote>
+<p>对于 CDP 提供的具体、完整的 API 的朋友，可以自行搜索或者让 AI 给你解释，我们这里主要专注整体的设计思路</p>
+</blockquote>
+<figure><img alt="Image" loading="lazy" decoding="async" width="1280" height="775" src="/_astro/browser-1.BRUn318B_ZvqxyM.webp"><figcaption>Image</figcaption></figure>
+<p>采用 CUA 的方式来实现让 Agent 操作浏览器，操作方式我们可以借助 CDP 提供的 API 来封装自己的函数。</p>
+<p>例如：我需要点击网页的按钮，那么就可以封装一个点击函数，里面执行 CDP 中相应的 API 就可以</p>
+<p>但是这里最关键的是一切操作的源头“看”，Agent 怎么知道点击什么按钮？，这个按钮的位置在哪里？</p>
+<p><strong>所以 CUA 中最核心的是：截图来确定坐标，通过确定下来的坐标就可以执行相应的操作事件，所以对于这一步，我们需要模型有多模态的能力，拥有识图的能力</strong></p>
+<p>那么如果模型没有识图能力的话，或者说识图能力比较弱，那么我们可以使用 DOM CUA 的方式来实现让 Agent 操作浏览器，DOM CUA 的方式和 CUA 不同的是，<strong>DOM CUA 不借助截图分析来确定起始操作的位置，而是通过 DOM 来确定操作的位置，并且通过 node_id 执行相应的操作</strong></p>
+<p>DOM CUA 中关键的方法是：get_visible_dom 方法，这个会获取网页上一切可见的 DOM 元素，并且以 JSON 的格式将结果返回给 Agent，这样 Agent 就可以获取到元素的 node_id 用来执行相应的操作啦</p>
+<p><strong>🎃一个小提示：DOM CUA 获取全部 DOM 元素的方法，内部调用的是 CDP 的原生的 API，而其他的操作内部调用的是已经封装好的 CUA 的函数</strong></p>
+<p>除了 DOM CUA 的方式，我们还可以使用成熟的浏览器操作框架 Playwright，它里面有很多封装好的完整安全的执行流程，同时它也可以获取到 CSS 元素来作为操作条件，会比 DOM CUA 细很多</p>
+<p>例如：它可以实现等待的操作、也可以使用元素过滤查询，可控性很强</p>
+<div class="code" data-lang="plaintext"><div class="code-bar"><span class="code-lang">Text</span><span class="code-lines">27 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27</div><pre class="astro-code actspace-paper" tabindex="0" data-language="plaintext"><code><span class="line"><span>-----执行等待操作-------</span></span>
+<span class="line"><span>CDP（你自己来）：</span></span>
+<span class="line"><span>  发 Runtime.evaluate("document.querySelector('.result')")</span></span>
+<span class="line"><span>  → 如果元素还没加载出来 → 返回 null → 失败</span></span>
+<span class="line"><span>  → 你得自己写 while 循环 + sleep + 重试 + 超时处理</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>Playwright（自动帮你等）：</span></span>
+<span class="line"><span>  wait_for(selector=".result", state="visible")</span></span>
+<span class="line"><span>  → 内部自动轮询、检查状态、处理超时</span></span>
+<span class="line"><span>  → 只在元素真正可见后才返回</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>-----查询元素状态｜过滤查询------</span></span>
+<span class="line"><span>*// CDP 方式（每次手写 JS）：*</span></span>
+<span class="line"><span>Runtime.evaluate({</span></span>
+<span class="line"><span>  expression: `</span></span>
+<span class="line"><span>    const el = document.querySelector('.submit-btn');</span></span>
+<span class="line"><span>    const style = getComputedStyle(el);</span></span>
+<span class="line"><span>    const rect = el.getBoundingClientRect();</span></span>
+<span class="line"><span>    return style.display !== 'none' &amp;&amp; style.visibility !== 'hidden'</span></span>
+<span class="line"><span>      &amp;&amp; style.opacity !== '0' &amp;&amp; rect.width &gt; 0 &amp;&amp; rect.height &gt; 0</span></span>
+<span class="line"><span>      &amp;&amp; !el.disabled &amp;&amp; el.getAttribute('aria-disabled') !== 'true';</span></span>
+<span class="line"><span>  `</span></span>
+<span class="line"><span>})</span></span>
+<span class="line"><span>*// Playwright 方式：*</span></span>
+<span class="line"><span>is_visible(selector=".submit-btn")  *// → true/false*</span></span>
+<span class="line"><span>is_enabled(selector=".submit-btn")  *// → true/false*</span></span></code></pre></div></div>
+<h2 id="二如何将核心接入-agent"><span class="hn hn-cjk">二<span class="hn-sep">、</span></span><span class="ht">如何将核心接入 Agent</span></h2>
+<figure><img alt="Image" loading="lazy" decoding="async" width="1134" height="683" src="/_astro/browser-2.BImbOYXA_Z1cMS6Y.webp"><figcaption>Image</figcaption></figure>
+<p>目前可以考虑三种比较不错的方式：</p>
+<ol>
+<li>
+<p>内嵌 Tool 工具：将这些函数以工具列表的方式提供给 Agent 调用</p>
+</li>
+<li>
+<p>MCP 服务器：以 MCP 的方式提供给 Agent，设计好暴露出去的资源函数</p>
+</li>
+<li>
+<p>Skill+Cli 方式：将这些函数封装称为一个 cli 工具，借助 skill 作为工具“使用指南”提供给 Agent 调用</p>
+</li>
+</ol>
+<h2 id="三browser-use-完整架构"><span class="hn hn-cjk">三<span class="hn-sep">、</span></span><span class="ht">Browser use 完整架构</span></h2>
+<p>我们一共分析三种应用的架构设计，每一种的侧重点都不同，应用场景也是不同的，值得多思考</p>
+<ol>
+<li>
+<p>Codex 的 Browser use</p>
+</li>
+<li>
+<p>Open Browser use</p>
+</li>
+<li>
+<p>ActSpace 的 Browser use</p>
+</li>
+</ol>
+<p><strong>1、首先我们梳理的是 Codex 的实现设计</strong> Codex 的实现会将大部分的逻辑实现在 Browser-client.js 中，该文件近 2700 行代码，非常的复杂，而使用 rust 实现的 extension-host 只是简单的做消息的转发的中继器的角色，下图就是数据链路的传递。</p>
+<figure><img alt="Image" loading="lazy" decoding="async" width="1094" height="990" src="/_astro/browser-3.CHHlqYO8_FqYYs.webp"><figcaption>Image</figcaption></figure>
+<p>Codex 的实现中，有一些交互上面的小细节非常值得参考借鉴，第一个是：鼠标的移动是有起始位置的，会丝滑的过渡点击，第二个是：Agent 创建的 Tab 页面和用户创建的页面是分开的，有清晰的样式可以区分</p>
+<p><strong>2、其次是 Open-Browser-Use 的架构分析实现</strong>该插件的实现，重点在“open”上面，所以对于调用方会做的非常全面，可以 skill 的 cli 方式调用，也可以 MCP 直接连接，甚至你开发的 Agent 的话也可以直接 SDK 接入，open-browser-use 的实现大部分业务逻辑是放在 go 实现的客户端上，里面同时存在和浏览器插件通信的文件进程</p>
+<blockquote>
+<p>对于这个项目的分析，我是从大角度去梳理的，可能在细节上不一定完全对得齐，如果有感谢兴趣的朋友可以去仓库看源码</p>
+</blockquote>
+<figure><img alt="Image" loading="lazy" decoding="async" width="1201" height="1182" src="/_astro/browser-4.Bhvoi5tU_vyG5g.webp"><figcaption>Image</figcaption></figure>
+<p><strong>3、对于 ActSpace 的架构设计分析</strong>我借鉴了上面两个优秀的设计思路，为了更好的和 actspace 项目内部的逻辑结合在一起，使用文件的方式直接嵌入到项目源码中去，由这个 browser-tool 文件来定义提供什么浏览器操作给 Agent，由它来做第一道安全的把关，整体的文件没有 codex 那么重，很轻量，文件只是简单的将消息转发和工具提供的职责，没有大量的业务。</p>
+<p>为了保证提供 Skill+Cli 的插件访问形式，我将大量的业务放在 Go 实现的 cli 上面啦，里面是核心的浏览器操作实现指令，同时连接插件的进程也是在 cli 中实现的。</p>
+<figure><img alt="Image" loading="lazy" decoding="async" width="1146" height="1155" src="/_astro/browser-5.NyzZEy9Y_ZrsEpG.webp"><figcaption>Image</figcaption></figure>
+<p>ActSpace 的实现中，有一个小细节，因为担心 tool 工具定义的实现，将浏览器操作的工具提供给 Agent，我担心参数太复杂，工具描述不能清晰完整的介绍，导致 Agent 调用的时候出现大量的错误，所以我提供啦一个 browser_help 的命令，执行这个命令之后会返回完整的指令介绍还有参数描述，极大的提高 Agent 调用浏览器控制的正确性</p>
+</div><nav class="post-next" aria-label="上一篇与下一篇"><a class="post-next-card" href="/blog/bash-background-and-sandbox/"><span class="post-next-cover" style="background:#fdf5b7"><img src="/_astro/character-05.CJpmTekm_lm0kE.webp" alt loading="lazy" decoding="async" width="112" height="112"></span><span><small>上一篇</small><b>Agent Bash 工具工程化：后台运行与沙盒权限设计</b></span></a><a class="post-next-card" href="/blog/agent-team-and-agent-room/"><span class="post-next-cover is-light" style="background:#faf8f2"><img src="/_astro/character-07.BDMMvH-x_Z1Gn8Ns.webp" alt loading="lazy" decoding="async" width="112" height="112"></span><span><small>下一篇</small><b>多智能体的协作方式-Agent Team 和 Agent Room</b></span></a></nav></article></main><dialog class="media-dialog" aria-label="图片预览"><button type="button" class="media-close" data-close-image aria-label="关闭图片预览" title="关闭（Esc）"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button><img alt=""></dialog><script type="module">function e(e){let t=e.closest(`[data-image-frame]`);if(t)return t;if(!e.closest(`.prose`))return null;let n=document.createElement(`span`);return n.className=`image-loading-frame prose-image-frame`,n.dataset.imageFrame=``,e.replaceWith(n),n.append(e),n}function t(e){if(e.dataset.imageState=`error`,e.querySelector(`.image-load-error`))return;let t=document.createElement(`span`);t.className=`image-load-error`,t.setAttribute(`role`,`status`),t.textContent=`图片加载失败`,e.append(t)}function n(e){if(e.querySelector(`.image-loading-status`))return;let t=document.createElement(`span`);t.className=`image-loading-status`,t.setAttribute(`aria-hidden`,`true`);let n=document.createElement(`span`);n.className=`image-loading-spinner`;let r=document.createElement(`span`);r.textContent=`图片加载中`,t.append(n,r),e.append(t)}function r(r=document){r.querySelectorAll(`[data-image-loading], .prose img`).forEach(r=>{let i=e(r);if(!i)return;let a=Number(r.getAttribute(`width`)),o=Number(r.getAttribute(`height`));a>0&&o>0&&!i.classList.contains(`blog-cover`)&&(i.style.aspectRatio=`${a} / ${o}`,i.classList.contains(`prose-image-frame`)&&(i.style.maxWidth=`${a}px`));let s=()=>{i.dataset.imageState=`loaded`,i.querySelector(`.image-load-error`)?.remove()},c=()=>t(i);r.addEventListener(`load`,s),r.addEventListener(`error`,c),n(i),i.dataset.imageState=`loading`,r.complete&&(r.naturalWidth>0?s():c()),i.dataset.imageEnhanced=``})}var i=document.querySelector(`.media-dialog`),a=i.querySelector(`img`),o=null;document.querySelectorAll(`.prose img`).forEach(e=>{if(e.closest(`a`))return;let t=document.createElement(`a`);t.href=e.currentSrc||e.src,t.className=`screenshot-link`,t.setAttribute(`aria-label`,`放大：${e.alt||`内容图片`}`),e.replaceWith(t),t.append(e)}),document.querySelectorAll(`.screenshot-link`).forEach(e=>{e.addEventListener(`click`,t=>{if(t.metaKey||t.ctrlKey||t.shiftKey||t.altKey)return;let n=e.querySelector(`img`)?.alt??e.dataset.alt;n!==void 0&&(t.preventDefault(),o=e,a.src=e.href,a.alt=n,i.showModal(),document.documentElement.classList.add(`media-open`))})}),i.querySelector(`[data-close-image]`)?.addEventListener(`click`,()=>i.close()),i.addEventListener(`click`,e=>{e.target===i&&i.close()}),i.addEventListener(`close`,()=>{document.documentElement.classList.remove(`media-open`),o?.focus({preventScroll:!0})}),r();</script><footer class="site-footer"><div class="wrap"><div class="footer-inner"><a class="brand" href="/"><img src="/_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp" srcset="/_astro/actspace-mark.Clwi9joI_1GvAM1.webp 50w, /_astro/actspace-mark.Clwi9joI_Z2x5P8E.webp 100w, /_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp 150w" alt sizes="50px" loading="lazy" decoding="async" width="150" height="93" class="brand-logo"><span>ActSpace</span></a><nav aria-label="页脚导航"><a href="/docs/">文档</a><a href="/blog/">博客</a><a href="/updates/">更新日志</a><a href="/roadmap/">开发计划</a><a href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener">GitHub ↗</a></nav></div><small class="footer-note">© 2026 ActSpace · 唯变所适 · 自我改进的 Harness</small></div></footer></body></html><script type="module" src="/_astro/_...slug_.astro_astro_type_script_index_0_lang.--DKbkNt.js"></script>

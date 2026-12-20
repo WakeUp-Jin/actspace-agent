@@ -1,0 +1,410 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><meta name="generator" content="Astro v7.4.7"><meta name="color-scheme" content="light"><link rel="icon" type="image/x-icon" href="/brand/favicon-logo.ico"><link rel="icon" type="image/png" sizes="512x512" href="/brand/favicon-logo.png"><link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png"><meta name="description" content="Glob、Grep 与 ripgrep 的实现取舍、降级策略和检索流程。"><link rel="canonical" href="https://wakeup-jin.github.io/blog/grep-and-glob/"><meta property="og:locale" content="zh_CN"><meta property="og:type" content="article"><meta property="og:site_name" content="ActSpace"><meta property="og:title" content="Agent文件系统检索核心：Grep和Glob工具 — ActSpace 博客"><meta property="og:description" content="Glob、Grep 与 ripgrep 的实现取舍、降级策略和检索流程。"><meta property="og:url" content="https://wakeup-jin.github.io/blog/grep-and-glob/"><meta property="og:image" content="https://wakeup-jin.github.io/images/blog/agent-skill-system.svg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Agent文件系统检索核心：Grep和Glob工具 — ActSpace 博客"><meta name="twitter:description" content="Glob、Grep 与 ripgrep 的实现取舍、降级策略和检索流程。"><meta name="twitter:image" content="https://wakeup-jin.github.io/images/blog/agent-skill-system.svg"><title>Agent文件系统检索核心：Grep和Glob工具 — ActSpace 博客</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"Agent文件系统检索核心：Grep和Glob工具","description":"Glob、Grep 与 ripgrep 的实现取舍、降级策略和检索流程。","datePublished":"2026-04-19T00:00:00.000Z","dateModified":"2026-04-19T00:00:00.000Z","author":[{"@type":"Person","name":"WakeUp-Jin"}],"image":"https://wakeup-jin.github.io/images/blog/agent-skill-system.svg","mainEntityOfPage":"https://wakeup-jin.github.io/blog/grep-and-glob/"}</script><link rel="stylesheet" href="/_astro/BaseLayout.BkL3Yx5e.css"><link rel="stylesheet" href="/_astro/_..pSaHHDgD.css"></head><body><a class="skip-link" href="#main-content">跳到主要内容</a><header class="site-header"><div class="wrap header-inner"><a class="brand" href="/" aria-label="ActSpace 首页"><img src="/_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp" srcset="/_astro/actspace-mark.Clwi9joI_1GvAM1.webp 50w, /_astro/actspace-mark.Clwi9joI_Z2x5P8E.webp 100w, /_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp 150w" alt sizes="50px" loading="eager" decoding="async" width="150" height="93" class="brand-logo"><span>ActSpace</span></a><nav class="nav" aria-label="主要导航"><a href="/">产品</a><a href="/docs/">文档</a><a href="/blog/" aria-current="page">博客</a><a href="/updates/">更新日志</a></nav><div class="header-tools"><a class="github-link" href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener" aria-label="在 GitHub 查看 ActSpace" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.28-.01-1.04-.02-2.04-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1.01-.32 3.3 1.23.96-.27 1.98-.4 3-.41 1.02.01 2.04.14 3 .41 2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.21.69.83.57A12 12 0 0 0 24 12c0-6.63-5.37-12-12-12Z"></path></svg></a><span class="header-separator" aria-hidden="true"></span><a class="button primary" href="/docs/getting-started/">快速开始</a><button class="menu-button" aria-expanded="false" aria-controls="mobile-menu">菜单</button></div></div><nav id="mobile-menu" class="mobile-menu" hidden aria-label="移动导航"><a href="/">产品</a><a href="/docs/">文档</a><a href="/blog/">博客</a><a href="/updates/">更新日志</a><a class="mobile-menu-external" href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener">GitHub ↗</a></nav></header><script type="module">var e=document.querySelector(`.menu-button`),t=document.querySelector(`#mobile-menu`);e?.addEventListener(`click`,()=>{t&&(t.hidden=!t.hidden,e.setAttribute(`aria-expanded`,String(!t.hidden)))}),document.addEventListener(`keydown`,n=>{n.key===`Escape`&&t&&e&&!t.hidden&&(t.hidden=!0,e.setAttribute(`aria-expanded`,`false`),e.focus())});</script><main id="main-content"><header class="post-hero" style="--cv-bg:#516889;--cv-ink:#f2f5f0"><div class="post-hero-in"><div class="post-hero-text"><nav class="post-crumb" aria-label="面包屑"><a href="/blog/">博客</a><span aria-hidden="true">/</span><a href="/blog/?category=%E5%B7%A5%E5%85%B7%E4%B8%8E%E6%89%A9%E5%B1%95">工具与扩展</a></nav><h1>Agent 文件系统检索核心：Grep 和 Glob 工具</h1><p class="post-desc">Glob、Grep 与 ripgrep 的实现取舍、降级策略和检索流程。</p><p class="post-meta"><time datetime="2026-04-19">2026-04-19</time><span>WakeUp-Jin</span><span>约 6 分钟</span></p></div><img src="/_astro/character-04.Ca5KyRQ-_ZLjij0.webp" srcset="/_astro/character-04.Ca5KyRQ-_Z1n7Szn.webp 480w, /_astro/character-04.Ca5KyRQ-_ZuiUYf.webp 840w" alt sizes="(max-width: 900px) 240px, 420px" loading="eager" decoding="async" width="1254" height="1254" class="post-hero-character"></div></header><article class="post-body"><div class="prose md-m2"><h2 id="一glob-工具实现"><span class="hn hn-cjk">一<span class="hn-sep">、</span></span><span class="ht">Glob 工具实现</span></h2>
+<p>glob 工具是存在降级策略的，为了提高执行效率和降低运行占用量</p>
+<p>Excalidraw 文件链接：<a href="https://my.feishu.cn/file/Wkhfbmlhqor0aHxivtfc52IunNh">https://my.feishu.cn/file/Wkhfbmlhqor0aHxivtfc52IunNh</a></p>
+<figure><img alt="Glob 工具实现" loading="lazy" decoding="async" width="2644" height="1289" src="/_astro/01.DYm0hDcY_Z2rcAMy.webp"><figcaption>Glob 工具实现</figcaption></figure>
+<p>实现 glob 工具有两种方式，这两种方式“各有各的”好处</p>
+<ul>
+<li><strong>glob 依赖包</strong>：返回的是完整的文件的信息(存在文件元信息等，例如文件大小，文件修改时间)，所以不需要额外的操作，并且 glob 依赖包是天然的 Node 环境的包</li>
+<li><strong>ripgrep 命令</strong>：返回的是文件路径，没有任何文件元信息，所以需要在操作读取文件信息的操作，<code>stat</code> 方法，但是 ripgrep 检索的速度是比 glob 快的，但是 ripgrep 是 Rust 实现的，所以运行时需要加载一个二进制文件</li>
+</ul>
+<p>关于 glob 工具执行的总时间，这里有一个形象的公式：</p>
+<p><strong>总时间=检索时间+ N*单文件的处理时间</strong></p>
+<ol>
+<li>glob 依赖包的实现方式，后面的那个单文件处理时间完全可以忽略不计，所以其检索时间就约等于总时间</li>
+<li>ripgrep 命令的实现方式，检索时间是比 glob 依赖包的方式更快的，但是其需要单文件的处理时间，也就是 stat 方法的调用时间</li>
+</ol>
+<p>我的建议和总结是：</p>
+<ul>
+<li>🚀<strong>如果是追求开发方便</strong>，那么我是建议直接使用 glob 实现，会快很多，并且不需要考虑外部文件的执行</li>
+<li>🪐<strong>如果是追求可操作的检索效率</strong>，那么是可以考虑使用 ripgrep 来实现，检索工具不可能只实现 glob，也会考虑使用 grep 的，要实现 grep，ripgrep 这个命令是优先考虑的，这么一看也不算是另外单独引入一个外部依赖</li>
+<li>🌴<strong>如果是追求稳定</strong>，那么可以考虑降级策略，先使用 ripgrep，如果 ripgrep 这个环境不存在或者下载失败，那么就可以降级为 glob，保证了程序或者项目可以运行</li>
+</ul>
+<h2 id="二grep-工具的实现"><span class="hn hn-cjk">二<span class="hn-sep">、</span></span><span class="ht">Grep 工具的实现</span></h2>
+<p>Excalidraw 文件链接：<a href="https://my.feishu.cn/file/IMGxbbcAXonPLDxsbcdcjQuZnfb">https://my.feishu.cn/file/IMGxbbcAXonPLDxsbcdcjQuZnfb</a></p>
+<figure><img alt="Grep 工具实现" loading="lazy" decoding="async" width="2836" height="960" src="/_astro/02.Dsmg1oIX_Z2eOmOE.webp"><figcaption>Grep 工具实现</figcaption></figure>
+<p>目前 grep 有四种的方式实现，按照优先级排序，保证系统的稳定的可用性，使用降级策略保证 grep 工具执行成功，我们会先验证这些策略的可用性，再考虑优先级高的先使用</p>
+<ol>
+<li>ripgrep：是使用 Rust 编写的二进制文件，检索速度非常非常快</li>
+<li>git grep 命令：这个是直接读取.git/index 中已缓存的文件列表，跳过耗时的目录遍历操作</li>
+<li>系统的 grep 命令：大部分是传统的 C 实现的，单线程递归搜索，速度还可以，大部分 Unix 系统都有，不过 windows 系统是没有的</li>
+<li>js 实现的 grep 命令：是纯 JS 实现的，是一个保底方案，用 glob 获取文件列表，逐个读取文件内容，逐行正则匹配，速度最慢</li>
+</ol>
+<h2 id="三ripgrep-自动下载机制"><span class="hn hn-cjk">三<span class="hn-sep">、</span></span><span class="ht">Ripgrep 自动下载机制</span></h2>
+<p>Excalidraw 文件链接：<a href="https://my.feishu.cn/file/ZAqfbP8MHo6pP9xMUDicMwNwnyD">https://my.feishu.cn/file/ZAqfbP8MHo6pP9xMUDicMwNwnyD</a></p>
+<figure><img alt="Ripgrep 自动下载机制" loading="lazy" decoding="async" width="2210" height="1497" src="/_astro/03.Djl5JaAj_Cq2QC.webp"><figcaption>Ripgrep 自动下载机制</figcaption></figure>
+<p>ripgrep 命令的执行需要完整的路径，在 Node 子进程中使用 spawn 的时候，需要完整的路径才可以成功执行命令</p>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">12 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#7C4DCC">async</span><span style="color:#7C4DCC"> function</span><span style="color:#2856B8"> grepWithRipgrep</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">pattern</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">cwd</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">options</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#A39F96">  // 获取 ripgrep 路径</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> rgPath = </span><span style="color:#7C4DCC">await</span><span style="color:#2F2D29"> Ripgrep.</span><span style="color:#2856B8">filepath</span><span style="color:#2F2D29">(options.</span><span style="color:#8A5A12">binDir</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#A39F96">  // 返回：/usr/bin/rg 或 ~/.reason/bin/rg</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 使用路径执行命令</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> proc = </span><span style="color:#2856B8">spawn</span><span style="color:#2F2D29">(rgPath, [</span></span>
+<span class="line"><span style="color:#2F7D5B">    '--line-number'</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#2F7D5B">    '--no-heading'</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#2F2D29">    pattern,</span></span>
+<span class="line"><span style="color:#2F2D29">  ], { cwd });</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span></code></pre></div></div>
+<p>所以目前的判断获取的策略是这样的：</p>
+<ol>
+<li>先看看内存缓存中是否存在，如果没有就进入下一级，有就返回</li>
+<li>再看看系统是否有安装 ripgrep，如果有就返回并且赋值给缓存，下一次就可以直接缓存取啦，如果没有就下一级</li>
+<li>然后在看看本地路径是否安装了 ripgrep 的二进制文件，要是有安装的话，和上面同理，如果没有就开始进行下载文件到相应的目录中</li>
+</ol>
+<h2 id="四超时控制"><span class="hn hn-cjk">四<span class="hn-sep">、</span></span><span class="ht">超时控制</span></h2>
+<p>实现这个需求，在 Node 中会使用到中止控制器 <code>AbortController/AbortSignal</code>，这里有一个简单的例子：</p>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">41 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#7C4DCC">const</span><span style="color:#2F2D29"> controller = </span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> AbortController</span><span style="color:#2F2D29">();</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">function</span><span style="color:#2856B8"> customTask</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">signal</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">AbortSignal</span><span style="color:#2F2D29">): </span><span style="color:#8A5A12">Promise</span><span style="color:#2F2D29">&lt;</span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">&gt; {</span></span>
+<span class="line"><span style="color:#7C4DCC">  return</span><span style="color:#7C4DCC"> new</span><span style="color:#8A5A12"> Promise</span><span style="color:#2F2D29">((</span><span style="color:#8A5A12">resolve</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">reject</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#A39F96">    //初始状态的检查</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (signal.</span><span style="color:#8A5A12">aborted</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#2856B8">      reject</span><span style="color:#2F2D29">(</span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> Error</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'Task aborted'</span><span style="color:#2F2D29">));</span></span>
+<span class="line"><span style="color:#7C4DCC">      return</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> timer = </span><span style="color:#2856B8">setTimeout</span><span style="color:#2F2D29">(() </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2856B8"> resolve</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'done'</span><span style="color:#2F2D29">), </span><span style="color:#B5651D">5000</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#A39F96">    // 使用 { once: true } 自动清理监听器</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2856B8"> abortHandler</span><span style="color:#2F2D29"> = () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2856B8">      clearTimeout</span><span style="color:#2F2D29">(timer);</span></span>
+<span class="line"><span style="color:#2856B8">      reject</span><span style="color:#2F2D29">(</span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> Error</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'Task aborted'</span><span style="color:#2F2D29">));</span></span>
+<span class="line"><span style="color:#2F2D29">    };</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#2F2D29">    signal.</span><span style="color:#2856B8">addEventListener</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'abort'</span><span style="color:#2F2D29">, abortHandler, { </span><span style="color:#8A5A12">once</span><span style="color:#2F2D29">: </span><span style="color:#B5651D">true</span><span style="color:#2F2D29"> });</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#A39F96">    // 或者手动清理（如果需要在 resolve 时也清理）</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2856B8"> cleanup</span><span style="color:#2F2D29"> = () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">      signal.</span><span style="color:#2856B8">removeEventListener</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'abort'</span><span style="color:#2F2D29">, abortHandler);</span></span>
+<span class="line"><span style="color:#2F2D29">    };</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#A39F96">    // 修改 timer 回调</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2856B8"> timerCallback</span><span style="color:#2F2D29"> = () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2856B8">      cleanup</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2856B8">      resolve</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'done'</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">    };</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#2856B8">    setTimeout</span><span style="color:#2F2D29">(timerCallback, </span><span style="color:#B5651D">5000</span><span style="color:#2F2D29">);</span></span>
+<span class="line"><span style="color:#2F2D29">  });</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#2856B8">customTask</span><span style="color:#2F2D29">(controller.</span><span style="color:#8A5A12">signal</span><span style="color:#2F2D29">);</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">// 3秒后取消</span></span>
+<span class="line"><span style="color:#2856B8">setTimeout</span><span style="color:#2F2D29">(() </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">  controller.</span><span style="color:#2856B8">abort</span><span style="color:#2F2D29">();  </span></span>
+<span class="line"><span style="color:#2F2D29">}, </span><span style="color:#B5651D">3000</span><span style="color:#2F2D29">);</span></span></code></pre></div></div>
+<ul>
+<li><code>AbortController</code>：这个是控制器，用来发送“取消”信号</li>
+<li><code>AbortSignal</code>：这个是信号，传递给异步操作，让它们可以被取消</li>
+</ul>
+<p>关于 AbortSignal 这个对象，有一些属性是值得理解一下的，会让你在异步操作使用更加熟练</p>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">21 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#7C4DCC">interface</span><span style="color:#8A5A12"> AbortSignal</span><span style="color:#2F2D29">{</span></span>
+<span class="line"><span style="color:#7C4DCC">  readonly</span><span style="color:#2F2D29"> aborted:</span><span style="color:#8A5A12">boolean</span><span style="color:#A39F96"> //是否已经被取消</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">  readonly</span><span style="color:#2F2D29"> reason:</span><span style="color:#8A5A12">any</span><span style="color:#A39F96"> //取消的原因</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  //监听取消事件</span></span>
+<span class="line"><span style="color:#2856B8">  addEventListener</span><span style="color:#2F2D29">(</span></span>
+<span class="line"><span style="color:#8A5A12">    type</span><span style="color:#2F2D29">:</span><span style="color:#2F7D5B">'abort'</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#2856B8">    listener</span><span style="color:#2F2D29">:(</span><span style="color:#8A5A12">event</span><span style="color:#2F2D29">:</span><span style="color:#8A5A12">Event</span><span style="color:#2F2D29">)</span><span style="color:#7C4DCC">=&gt;</span><span style="color:#8A5A12">void</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#8A5A12">    options</span><span style="color:#2F2D29">?:{once?:</span><span style="color:#8A5A12">boolean</span><span style="color:#2F2D29">}</span></span>
+<span class="line"><span style="color:#2F2D29">  ):</span><span style="color:#8A5A12">void</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  //移除取消事件监听器</span></span>
+<span class="line"><span style="color:#2856B8">  removeEventListener</span><span style="color:#2F2D29">(</span></span>
+<span class="line"><span style="color:#8A5A12">    type</span><span style="color:#2F2D29">:</span><span style="color:#2F7D5B">'abort'</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#2856B8">    listener</span><span style="color:#2F2D29">:(</span><span style="color:#8A5A12">event</span><span style="color:#2F2D29">:</span><span style="color:#8A5A12">Event</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#8A5A12"> void</span></span>
+<span class="line"><span style="color:#2F2D29">  ):</span><span style="color:#8A5A12">void</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  //用于检查信息是否已取消</span></span>
+<span class="line"><span style="color:#2856B8">  throwIfAborted</span><span style="color:#2F2D29">():</span><span style="color:#8A5A12">void</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span></code></pre></div></div>
+<p>那我们开始整理超时控制的函数式如何写的，主要就是三步：</p>
+<ul>
+<li>封装取消函数，这个函数返回信号对象</li>
+<li>创建一个包装器，传入要取消的函数操作，用于包装任何的异步操作</li>
+<li>传入参数给异步操作</li>
+</ul>
+<details>
+<summary>点击展开完整代码</summary>
+<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span><span class="code-lines">104 行</span><button type="button" class="code-copy" aria-label="复制代码" hidden>复制</button></div><div class="code-body"><div class="code-gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80
+81
+82
+83
+84
+85
+86
+87
+88
+89
+90
+91
+92
+93
+94
+95
+96
+97
+98
+99
+100
+101
+102
+103
+104</div><pre class="astro-code actspace-paper" tabindex="0" data-language="typescript"><code><span class="line"><span style="color:#A39F96">//完整的核心代码如下</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">//1、创建取消函数，返回信号对象</span></span>
+<span class="line"><span style="color:#7C4DCC">export</span><span style="color:#7C4DCC"> function</span><span style="color:#2856B8"> createTimeoutSignal</span><span style="color:#2F2D29">(</span></span>
+<span class="line"><span style="color:#8A5A12">  timeoutMs</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">number</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#8A5A12">  externalSignal</span><span style="color:#2F2D29">?: </span><span style="color:#8A5A12">AbortSignal</span></span>
+<span class="line"><span style="color:#2F2D29">): {</span></span>
+<span class="line"><span style="color:#2F2D29">  signal: </span><span style="color:#8A5A12">AbortSignal</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2856B8">  cleanup</span><span style="color:#2F2D29">: () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#8A5A12"> void</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2856B8">  isTimeout</span><span style="color:#2F2D29">: () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#8A5A12"> boolean</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">} {</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> controller = </span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> AbortController</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#7C4DCC">  let</span><span style="color:#2F2D29"> timedOut = </span><span style="color:#B5651D">false</span><span style="color:#2F2D29">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 超时定时器</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> timeoutId = </span><span style="color:#2856B8">setTimeout</span><span style="color:#2F2D29">(() </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">    timedOut = </span><span style="color:#B5651D">true</span><span style="color:#2F2D29">;</span></span>
+<span class="line"><span style="color:#2F2D29">    controller.</span><span style="color:#2856B8">abort</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2F2D29">  }, timeoutMs);</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 监听外部中止信号</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2856B8"> abortHandler</span><span style="color:#2F2D29"> = () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2856B8">    clearTimeout</span><span style="color:#2F2D29">(timeoutId);</span></span>
+<span class="line"><span style="color:#2F2D29">    controller.</span><span style="color:#2856B8">abort</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2F2D29">  };</span></span>
+<span class="line"><span style="color:#2F2D29">  externalSignal?.</span><span style="color:#2856B8">addEventListener</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'abort'</span><span style="color:#2F2D29">, abortHandler, { </span><span style="color:#8A5A12">once</span><span style="color:#2F2D29">: </span><span style="color:#B5651D">true</span><span style="color:#2F2D29"> });</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 清理函数</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2856B8"> cleanup</span><span style="color:#2F2D29"> = () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2856B8">    clearTimeout</span><span style="color:#2F2D29">(timeoutId);</span></span>
+<span class="line"><span style="color:#2F2D29">    externalSignal?.</span><span style="color:#2856B8">removeEventListener</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'abort'</span><span style="color:#2F2D29">, abortHandler);</span></span>
+<span class="line"><span style="color:#2F2D29">  };</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">  return</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#8A5A12">    signal</span><span style="color:#2F2D29">: controller.</span><span style="color:#8A5A12">signal</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#2F2D29">    cleanup,</span></span>
+<span class="line"><span style="color:#2856B8">    isTimeout</span><span style="color:#2F2D29">: () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> timedOut,</span></span>
+<span class="line"><span style="color:#2F2D29">  };</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span>
+<span class="line"></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">//2、创建异步操作包装器</span></span>
+<span class="line"><span style="color:#7C4DCC">export</span><span style="color:#7C4DCC"> async</span><span style="color:#7C4DCC"> function</span><span style="color:#2856B8"> withTimeout</span><span style="color:#2F2D29">&lt;</span><span style="color:#8A5A12">T</span><span style="color:#2F2D29">&gt;(</span></span>
+<span class="line"><span style="color:#2856B8">  promiseFactory</span><span style="color:#2F2D29">: (</span><span style="color:#8A5A12">signal</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">AbortSignal</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#8A5A12"> Promise</span><span style="color:#2F2D29">&lt;</span><span style="color:#8A5A12">T</span><span style="color:#2F2D29">&gt;,</span></span>
+<span class="line"><span style="color:#8A5A12">  timeoutMs</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">number</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#8A5A12">  operation</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#8A5A12">  externalSignal</span><span style="color:#2F2D29">?: </span><span style="color:#8A5A12">AbortSignal</span></span>
+<span class="line"><span style="color:#2F2D29">): </span><span style="color:#8A5A12">Promise</span><span style="color:#2F2D29">&lt;</span><span style="color:#8A5A12">T</span><span style="color:#2F2D29">&gt; {</span></span>
+<span class="line"><span style="color:#A39F96">  // 1. 提前检查</span></span>
+<span class="line"><span style="color:#7C4DCC">  if</span><span style="color:#2F2D29"> (externalSignal?.</span><span style="color:#8A5A12">aborted</span><span style="color:#2F2D29">) {</span></span>
+<span class="line"><span style="color:#7C4DCC">    throw</span><span style="color:#2856B8"> createAbortError</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">  // 2. 创建超时信号</span></span>
+<span class="line"><span style="color:#7C4DCC">  const</span><span style="color:#2F2D29"> { signal, cleanup, isTimeout } = </span><span style="color:#2856B8">createTimeoutSignal</span><span style="color:#2F2D29">(timeoutMs, externalSignal);</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">  try</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#A39F96">    // 3. 执行操作，传入信号</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> result = </span><span style="color:#7C4DCC">await</span><span style="color:#2856B8"> promiseFactory</span><span style="color:#2F2D29">(signal);</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#A39F96">    // 4. 成功完成，清理资源</span></span>
+<span class="line"><span style="color:#2856B8">    cleanup</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#7C4DCC">    return</span><span style="color:#2F2D29"> result;</span></span>
+<span class="line"><span style="color:#2F2D29">  } </span><span style="color:#7C4DCC">catch</span><span style="color:#2F2D29"> (error) {</span></span>
+<span class="line"><span style="color:#A39F96">    // 5. 失败，清理资源</span></span>
+<span class="line"><span style="color:#2856B8">    cleanup</span><span style="color:#2F2D29">();</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 6. 如果是超时导致的中止，抛出 TimeoutError</span></span>
+<span class="line"><span style="color:#7C4DCC">    if</span><span style="color:#2F2D29"> (</span><span style="color:#2856B8">isTimeout</span><span style="color:#2F2D29">() &amp;&amp; </span><span style="color:#2856B8">isAbortError</span><span style="color:#2F2D29">(error)) {</span></span>
+<span class="line"><span style="color:#7C4DCC">      throw</span><span style="color:#2856B8"> createTimeoutError</span><span style="color:#2F2D29">(operation, timeoutMs);</span></span>
+<span class="line"><span style="color:#2F2D29">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">    // 7. 其他情况原样抛出</span></span>
+<span class="line"><span style="color:#7C4DCC">    throw</span><span style="color:#2F2D29"> error;</span></span>
+<span class="line"><span style="color:#2F2D29">  }</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span>
+<span class="line"></span>
+<span class="line"></span>
+<span class="line"><span style="color:#A39F96">//3、传递取消信号为进程执行的异步函数 - 简化版</span></span>
+<span class="line"><span style="color:#7C4DCC">function</span><span style="color:#2856B8"> spawnAsync</span><span style="color:#2F2D29">(</span><span style="color:#8A5A12">command</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">args</span><span style="color:#2F2D29">: </span><span style="color:#8A5A12">string</span><span style="color:#2F2D29">[], </span><span style="color:#8A5A12">signal</span><span style="color:#2F2D29">?: </span><span style="color:#8A5A12">AbortSignal</span><span style="color:#2F2D29">): </span><span style="color:#8A5A12">Promise</span><span style="color:#2F2D29">&lt;</span><span style="color:#8A5A12">void</span><span style="color:#2F2D29">&gt; {</span></span>
+<span class="line"><span style="color:#7C4DCC">  return</span><span style="color:#7C4DCC"> new</span><span style="color:#8A5A12"> Promise</span><span style="color:#2F2D29">((</span><span style="color:#8A5A12">resolve</span><span style="color:#2F2D29">, </span><span style="color:#8A5A12">reject</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#7C4DCC">    const</span><span style="color:#2F2D29"> proc = child_process.</span><span style="color:#2856B8">spawn</span><span style="color:#2F2D29">(command, args);</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#A39F96">    // 监听取消信号</span></span>
+<span class="line"><span style="color:#2F2D29">    signal?.</span><span style="color:#2856B8">addEventListener</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'abort'</span><span style="color:#2F2D29">, () </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">      proc.</span><span style="color:#2856B8">kill</span><span style="color:#2F2D29">();</span></span>
+<span class="line"><span style="color:#2856B8">      reject</span><span style="color:#2F2D29">(</span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> Error</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'Aborted'</span><span style="color:#2F2D29">));</span></span>
+<span class="line"><span style="color:#2F2D29">    }, { </span><span style="color:#8A5A12">once</span><span style="color:#2F2D29">: </span><span style="color:#B5651D">true</span><span style="color:#2F2D29"> });</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#2F2D29">    proc.</span><span style="color:#2856B8">on</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'close'</span><span style="color:#2F2D29">, (</span><span style="color:#8A5A12">code</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2F2D29"> {</span></span>
+<span class="line"><span style="color:#2F2D29">      code === </span><span style="color:#B5651D">0</span><span style="color:#2F2D29"> ? </span><span style="color:#2856B8">resolve</span><span style="color:#2F2D29">() : </span><span style="color:#2856B8">reject</span><span style="color:#2F2D29">(</span><span style="color:#7C4DCC">new</span><span style="color:#2856B8"> Error</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">`Exit code </span><span style="color:#2F2D29">${</span><span style="color:#2F7D5B">code</span><span style="color:#2F2D29">}</span><span style="color:#2F7D5B">`</span><span style="color:#2F2D29">));</span></span>
+<span class="line"><span style="color:#2F2D29">    });</span></span>
+<span class="line"><span style="color:#2F2D29">    </span></span>
+<span class="line"><span style="color:#2F2D29">    proc.</span><span style="color:#2856B8">on</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'error'</span><span style="color:#2F2D29">, reject);</span></span>
+<span class="line"><span style="color:#2F2D29">  });</span></span>
+<span class="line"><span style="color:#2F2D29">}</span></span>
+<span class="line"></span>
+<span class="line"></span>
+<span class="line"><span style="color:#7C4DCC">await</span><span style="color:#2856B8"> withTimeout</span><span style="color:#2F2D29">(</span></span>
+<span class="line"><span style="color:#2F2D29">  (</span><span style="color:#8A5A12">signal</span><span style="color:#2F2D29">) </span><span style="color:#7C4DCC">=&gt;</span><span style="color:#2856B8"> spawnAsync</span><span style="color:#2F2D29">(</span><span style="color:#2F7D5B">'long-command'</span><span style="color:#2F2D29">, [], { signal }),</span></span>
+<span class="line"><span style="color:#B5651D">  5000</span><span style="color:#2F2D29">,  </span><span style="color:#A39F96">// 5秒超时</span></span>
+<span class="line"><span style="color:#2F7D5B">  'command execution'</span><span style="color:#2F2D29">,</span></span>
+<span class="line"><span style="color:#2F2D29">  userCancelSignal  </span><span style="color:#A39F96">// 用户可手动取消</span></span>
+<span class="line"><span style="color:#2F2D29">);</span></span></code></pre></div></div>
+</details>
+</div><nav class="post-next" aria-label="上一篇与下一篇"><a class="post-next-card" href="/blog/bash-tool-design/"><span class="post-next-cover is-light" style="background:#fbfaf7"><img src="/_astro/character-06.BcoKC1EQ_Z1x2ju9.webp" alt loading="lazy" decoding="async" width="112" height="112"></span><span><small>上一篇</small><b>Bash 工具实现和安全权限设计细节</b></span></a><a class="post-next-card" href="/blog/pi-llm-runtime-design/"><span class="post-next-cover" style="background:#4a775d"><img src="/_astro/character-03.Bi4O7dy8_Z5Dmjz.webp" alt loading="lazy" decoding="async" width="112" height="112"></span><span><small>下一篇</small><b>学习和整理 Pi 的 LLM 模块设计</b></span></a></nav></article></main><dialog class="media-dialog" aria-label="图片预览"><button type="button" class="media-close" data-close-image aria-label="关闭图片预览" title="关闭（Esc）"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button><img alt=""></dialog><script type="module">function e(e){let t=e.closest(`[data-image-frame]`);if(t)return t;if(!e.closest(`.prose`))return null;let n=document.createElement(`span`);return n.className=`image-loading-frame prose-image-frame`,n.dataset.imageFrame=``,e.replaceWith(n),n.append(e),n}function t(e){if(e.dataset.imageState=`error`,e.querySelector(`.image-load-error`))return;let t=document.createElement(`span`);t.className=`image-load-error`,t.setAttribute(`role`,`status`),t.textContent=`图片加载失败`,e.append(t)}function n(e){if(e.querySelector(`.image-loading-status`))return;let t=document.createElement(`span`);t.className=`image-loading-status`,t.setAttribute(`aria-hidden`,`true`);let n=document.createElement(`span`);n.className=`image-loading-spinner`;let r=document.createElement(`span`);r.textContent=`图片加载中`,t.append(n,r),e.append(t)}function r(r=document){r.querySelectorAll(`[data-image-loading], .prose img`).forEach(r=>{let i=e(r);if(!i)return;let a=Number(r.getAttribute(`width`)),o=Number(r.getAttribute(`height`));a>0&&o>0&&!i.classList.contains(`blog-cover`)&&(i.style.aspectRatio=`${a} / ${o}`,i.classList.contains(`prose-image-frame`)&&(i.style.maxWidth=`${a}px`));let s=()=>{i.dataset.imageState=`loaded`,i.querySelector(`.image-load-error`)?.remove()},c=()=>t(i);r.addEventListener(`load`,s),r.addEventListener(`error`,c),n(i),i.dataset.imageState=`loading`,r.complete&&(r.naturalWidth>0?s():c()),i.dataset.imageEnhanced=``})}var i=document.querySelector(`.media-dialog`),a=i.querySelector(`img`),o=null;document.querySelectorAll(`.prose img`).forEach(e=>{if(e.closest(`a`))return;let t=document.createElement(`a`);t.href=e.currentSrc||e.src,t.className=`screenshot-link`,t.setAttribute(`aria-label`,`放大：${e.alt||`内容图片`}`),e.replaceWith(t),t.append(e)}),document.querySelectorAll(`.screenshot-link`).forEach(e=>{e.addEventListener(`click`,t=>{if(t.metaKey||t.ctrlKey||t.shiftKey||t.altKey)return;let n=e.querySelector(`img`)?.alt??e.dataset.alt;n!==void 0&&(t.preventDefault(),o=e,a.src=e.href,a.alt=n,i.showModal(),document.documentElement.classList.add(`media-open`))})}),i.querySelector(`[data-close-image]`)?.addEventListener(`click`,()=>i.close()),i.addEventListener(`click`,e=>{e.target===i&&i.close()}),i.addEventListener(`close`,()=>{document.documentElement.classList.remove(`media-open`),o?.focus({preventScroll:!0})}),r();</script><footer class="site-footer"><div class="wrap"><div class="footer-inner"><a class="brand" href="/"><img src="/_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp" srcset="/_astro/actspace-mark.Clwi9joI_1GvAM1.webp 50w, /_astro/actspace-mark.Clwi9joI_Z2x5P8E.webp 100w, /_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp 150w" alt sizes="50px" loading="lazy" decoding="async" width="150" height="93" class="brand-logo"><span>ActSpace</span></a><nav aria-label="页脚导航"><a href="/docs/">文档</a><a href="/blog/">博客</a><a href="/updates/">更新日志</a><a href="/roadmap/">开发计划</a><a href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener">GitHub ↗</a></nav></div><small class="footer-note">© 2026 ActSpace · 唯变所适 · 自我改进的 Harness</small></div></footer></body></html><script type="module" src="/_astro/_...slug_.astro_astro_type_script_index_0_lang.--DKbkNt.js"></script>

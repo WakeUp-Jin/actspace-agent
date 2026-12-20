@@ -1,0 +1,75 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><meta name="generator" content="Astro v7.4.7"><meta name="color-scheme" content="light"><link rel="icon" type="image/x-icon" href="/brand/favicon-logo.ico"><link rel="icon" type="image/png" sizes="512x512" href="/brand/favicon-logo.png"><link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png"><meta name="description" content="找到常用配置，理解会话、凭据和工作区文件各自保存什么。"><link rel="canonical" href="https://wakeup-jin.github.io/docs/settings-and-data/"><meta property="og:locale" content="zh_CN"><meta property="og:type" content="website"><meta property="og:site_name" content="ActSpace"><meta property="og:title" content="设置与本地数据 — ActSpace"><meta property="og:description" content="找到常用配置，理解会话、凭据和工作区文件各自保存什么。"><meta property="og:url" content="https://wakeup-jin.github.io/docs/settings-and-data/"><meta property="og:image" content="https://wakeup-jin.github.io/brand/og-default.png"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="设置与本地数据 — ActSpace"><meta name="twitter:description" content="找到常用配置，理解会话、凭据和工作区文件各自保存什么。"><meta name="twitter:image" content="https://wakeup-jin.github.io/brand/og-default.png"><title>设置与本地数据 — ActSpace</title><link rel="stylesheet" href="/_astro/BaseLayout.BkL3Yx5e.css"><link rel="stylesheet" href="/_astro/DocsLayout.ChXoZVfi.css"></head><body><a class="skip-link" href="#main-content">跳到主要内容</a><header class="site-header"><div class="wrap header-inner"><a class="brand" href="/" aria-label="ActSpace 首页"><img src="/_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp" srcset="/_astro/actspace-mark.Clwi9joI_1GvAM1.webp 50w, /_astro/actspace-mark.Clwi9joI_Z2x5P8E.webp 100w, /_astro/actspace-mark.Clwi9joI_Z2sY1kT.webp 150w" alt sizes="50px" loading="eager" decoding="async" width="150" height="93" class="brand-logo"><span>ActSpace</span></a><nav class="nav" aria-label="主要导航"><a href="/">产品</a><a href="/docs/" aria-current="page">文档</a><a href="/blog/">博客</a><a href="/updates/">更新日志</a></nav><div class="header-tools"><a class="github-link" href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener" aria-label="在 GitHub 查看 ActSpace" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.28-.01-1.04-.02-2.04-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1.01-.32 3.3 1.23.96-.27 1.98-.4 3-.41 1.02.01 2.04.14 3 .41 2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.21.69.83.57A12 12 0 0 0 24 12c0-6.63-5.37-12-12-12Z"></path></svg></a><span class="header-separator" aria-hidden="true"></span><a class="button primary" href="/docs/getting-started/">快速开始</a><button class="menu-button" aria-expanded="false" aria-controls="mobile-menu">菜单</button></div></div><nav id="mobile-menu" class="mobile-menu" hidden aria-label="移动导航"><a href="/">产品</a><a href="/docs/">文档</a><a href="/blog/">博客</a><a href="/updates/">更新日志</a><a class="mobile-menu-external" href="https://github.com/WakeUp-Jin/actspace-agent" target="_blank" rel="noreferrer noopener">GitHub ↗</a></nav></header><script type="module">var e=document.querySelector(`.menu-button`),t=document.querySelector(`#mobile-menu`);e?.addEventListener(`click`,()=>{t&&(t.hidden=!t.hidden,e.setAttribute(`aria-expanded`,String(!t.hidden)))}),document.addEventListener(`keydown`,n=>{n.key===`Escape`&&t&&e&&!t.hidden&&(t.hidden=!0,e.setAttribute(`aria-expanded`,`false`),e.focus())});</script><main id="main-content" class="docs-layout"><aside class="docs-sidebar"><details open><summary>文档目录<span aria-hidden="true" class="directory-chevron"></span></summary><nav aria-label="文档目录"><div class="docs-group"><p>开始使用</p><a href="/docs/what-is-actspace/">ActSpace 是什么</a><a href="/docs/getting-started/">快速开始</a><a href="/docs/first-task/">完成第一个任务</a></div><div class="docs-group"><p>工作区与会话</p><a href="/docs/workspaces/">工作区与 Git Worktree</a><a href="/docs/sessions/">会话管理与分支</a><a href="/docs/modes-and-input/">模式与输入</a></div><div class="docs-group"><p>模型与上下文</p><a href="/docs/configure-a-model/">配置模型</a><a href="/docs/model-selection/">模型选择与思考设置</a><a href="/docs/context/">上下文与压缩</a><a href="/docs/usage/">Token、缓存与费用</a></div><div class="docs-group"><p>工具与执行</p><a href="/docs/files-and-search/">文件读写与检索</a><a href="/docs/bash/">Bash 与后台任务</a><a href="/docs/tools-and-approvals/">权限与审批</a><a href="/docs/web-tools/">联网搜索与网页读取</a><a href="/docs/browser/">Browser Use</a><a href="/docs/images/">图片理解与生成</a></div><div class="docs-group"><p>工作台</p><a href="/docs/file-preview/">文件预览</a><a href="/docs/review/">查看改动</a></div><div class="docs-group"><p>Agent 与协作</p><a href="/docs/agent-roster/">Agent 名册</a><a href="/docs/space/">Space：几个 Agent 一起做一件事</a><a href="/docs/harness-evolution/">Harness 自进化</a><a href="/docs/servers-and-hands/">服务器上的 Agent 与「手」</a></div><div class="docs-group"><p>扩展</p><a href="/docs/skills/">Skills</a><a href="/docs/subagents/">子智能体</a><a href="/docs/harness-tools/">让 Agent 新增工具</a><a href="/docs/english-learning/">英语辅助学习</a></div><div class="docs-group"><p>设置与开发</p><a href="/docs/settings-and-data/" aria-current="page">设置与本地数据</a><a href="/docs/troubleshooting/">常见问题</a><a href="/docs/cli/">命令行使用</a><a href="/docs/agent-turn/">一次 Agent 执行</a><a href="/docs/contributing/">开发与贡献</a></div></nav></details></aside><article class="docs-article"><header class="docs-head"><p class="docs-crumb"><span>文档</span><span>/</span><span>设置与开发</span></p><h1>设置与本地数据</h1><p class="docs-lead">找到常用配置，理解会话、凭据和工作区文件各自保存什么。</p><div class="docs-meta"><span>更新于 <time datetime="2026-12-13">2026-12-13</time></span><span>约 4 分钟</span><button class="page-copy-button" type="button" data-copy-page aria-live="polite">复制页面</button></div></header><div class="prose docs-prose"><p>从左下角打开设置。设置按偏好、能力、活动和系统分组，修改前先确认它影响当前会话还是全局默认值。</p>
+<h2 id="设置入口">设置入口</h2>
+<table>
+<thead>
+<tr>
+<th>页面</th>
+<th>主要内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>通用</td>
+<td>新会话权限、对话显示、个人偏好、Agent 指令和快捷键</td>
+</tr>
+<tr>
+<td>外观</td>
+<td>桌面应用主题、字体和字号</td>
+</tr>
+<tr>
+<td>模型</td>
+<td>服务商连接和各用途的模型选择，包括会话默认、子智能体和看图</td>
+</tr>
+<tr>
+<td>工具</td>
+<td>图片生成、图片分析、语音播放、文档解析，以及代码库、终端和浏览器等工具开关</td>
+</tr>
+<tr>
+<td>搜索与网页读取</td>
+<td>搜索通道、联网搜索和网页读取</td>
+</tr>
+<tr>
+<td>Agent 服务器</td>
+<td>添加服务器、管理连接和模型</td>
+</tr>
+<tr>
+<td>渠道</td>
+<td>为 Space 接入飞书、GitHub、邮箱等消息来源</td>
+</tr>
+<tr>
+<td>使用统计</td>
+<td>请求、Token、费用和工具活动</td>
+</tr>
+<tr>
+<td>Harness 统计</td>
+<td>查看 Harness 运行情况</td>
+</tr>
+<tr>
+<td>归档</td>
+<td>查找并恢复归档会话和 Space</td>
+</tr>
+<tr>
+<td>资源占用</td>
+<td>查看进程占用，开关悬浮窗</td>
+</tr>
+<tr>
+<td>更新</td>
+<td>检查版本和本机源码更新相关操作</td>
+</tr>
+</tbody>
+</table>
+<p>工具开关从下一次模型请求开始生效。浏览器和英语学习等可选插件需要先到“扩展 → 插件”里启用并重启，加载后才会显示相应设置。</p>
+<figure><img alt="设置导航与通用设置" loading="lazy" decoding="async" width="2419" height="1428" src="/_astro/settings-navigation.BlJYv4iq_pYvyG.webp"><figcaption>设置导航与通用设置</figcaption></figure>
+<p><em>设置导航与通用设置。</em></p>
+<h2 id="三类本地数据">三类本地数据</h2>
+<p>工作区文件在你选择的目录里，Agent 对它们的修改会直接影响该目录。会话日志、设置和会话附件位于 ActSpace 的主目录 <code>~/.actspace/</code> 中；后台进程和播放队列属于运行时资源，不随会话日志永久保存。</p>
+<p>主目录里你会直接打开的文件有：<code>AGENTS.md</code>（给所有项目用的全局规则）、<code>skills/</code>（你自己放的和在设置里安装的 Skill）、<code>host.json</code>（服务启动配置）、<code>service-settings.json</code>（服务设置）、<code>secrets.json</code>（密钥）。会话在 <code>sessions/</code>，附件在 <code>artifacts/</code>，Agent 写的插件在 <code>harness/</code>，可以整个删掉、会自动重建的数据在 <code>cache/</code>。命令行和桌面端共用这个目录。要换位置，启动前设置环境变量 <code>ACTSPACE_HOME</code>。桌面端另有一个只属于这台电脑上桌面应用的目录（macOS 是 <code>~/Library/Application Support/ActSpace/</code>），保存窗口位置、客户端偏好和本地更新配置。</p>
+<p>凭据由本机 Agent 服务保存到主目录的 <code>secrets.json</code>，是权限受限的本机明文文件。备份项目目录不会自动备份应用会话。分享诊断信息时不要附带完整凭据文件。旧版桌面端保存的服务器配对凭据不能直接沿用，需要重新配对。</p>
+<h2 id="规则文件">规则文件</h2>
+<p>Agent 每轮会读两组规则文件，全局的在前、项目的在后。全局规则是 <code>~/.actspace/AGENTS.md</code> 和 <code>~/.agents/AGENTS.md</code>；项目规则从工作区所在 Git 仓库的根目录读到工作区目录，每一层依次读 <code>AGENTS.md</code>、<code>CLAUDE.md</code>、<code>AGENTS.local.md</code>、<code>CLAUDE.local.md</code>。内容完全相同的文件只保留一份，每组合计最多读 64 KB，超出的文件会被跳过，目前界面上不会提示。不会读 <code>~/.claude/CLAUDE.md</code>。上下文面板里每个规则文件单独一项，能看到它的路径。</p>
+<h2 id="从源码运行时的数据目录">从源码运行时的数据目录</h2>
+<p>用 <code>pnpm dev</code> 启动的开发版默认不碰真实数据：它用 <code>~/.actspace-dev/</code> 和 <code>…/ActSpace Dev/</code>，初始化时只尝试从 <code>~/.actspace/</code> 复制 <code>settings.json</code> 和 <code>workspaces.json</code>，不会复制服务配置或密钥。桌面端首次创建的默认工作目录是 <code>~/.actspace-dev-workspace/</code>，正式版是 <code>~/.actspace-workspace/</code>。启动时终端会打印这两个目录。想让开发版读写真实数据，启动前自己设置 <code>ACTSPACE_HOME=$HOME/.actspace</code>。旧的环境变量 <code>ACTSPACE_DATA_DIR</code>、<code>ACTSPACE_HARNESS_HOME</code> 不再支持，设置了会直接报错，改用 <code>ACTSPACE_HOME</code>。</p>
+<h2 id="整理与排障">整理与排障</h2>
+<p>减少侧栏任务可以使用<a href="/docs/sessions/">归档</a>，不会删除项目文件。更换服务商时可以保留历史会话和统计记录，只需重新建立可用连接。</p>
+<p>遇到数据或启动问题，先记录复现步骤和错误，再按<a href="/docs/troubleshooting/">常见问题</a>排查。不要把清空应用数据作为默认修复方式。</p>
+</div><nav class="docs-pager" aria-label="上一篇与下一篇"><a href="/docs/english-learning/"><small>← 上一篇</small><b>英语辅助学习</b></a><a class="is-next" href="/docs/troubleshooting/"><small>下一篇 →</small><b>常见问题</b></a></nav><p class="docs-foot"><a href="https://github.com/WakeUp-Jin/actspace-agent/edit/main/apps/site/src/content/docs/settings-and-data.md" target="_blank" rel="noreferrer noopener">在 GitHub 上编辑 ↗</a></p></article><aside class="docs-toc"><p>本页内容</p><nav aria-label="本页目录"><a href="#设置入口" data-toc-link>设置入口</a><a href="#三类本地数据" data-toc-link>三类本地数据</a><a href="#规则文件" data-toc-link>规则文件</a><a href="#从源码运行时的数据目录" data-toc-link>从源码运行时的数据目录</a><a href="#整理与排障" data-toc-link>整理与排障</a></nav></aside></main><dialog class="media-dialog" aria-label="图片预览"><button type="button" class="media-close" data-close-image aria-label="关闭图片预览" title="关闭（Esc）"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button><img alt=""></dialog><script type="module">function e(e){let t=e.closest(`[data-image-frame]`);if(t)return t;if(!e.closest(`.prose`))return null;let n=document.createElement(`span`);return n.className=`image-loading-frame prose-image-frame`,n.dataset.imageFrame=``,e.replaceWith(n),n.append(e),n}function t(e){if(e.dataset.imageState=`error`,e.querySelector(`.image-load-error`))return;let t=document.createElement(`span`);t.className=`image-load-error`,t.setAttribute(`role`,`status`),t.textContent=`图片加载失败`,e.append(t)}function n(e){if(e.querySelector(`.image-loading-status`))return;let t=document.createElement(`span`);t.className=`image-loading-status`,t.setAttribute(`aria-hidden`,`true`);let n=document.createElement(`span`);n.className=`image-loading-spinner`;let r=document.createElement(`span`);r.textContent=`图片加载中`,t.append(n,r),e.append(t)}function r(r=document){r.querySelectorAll(`[data-image-loading], .prose img`).forEach(r=>{let i=e(r);if(!i)return;let a=Number(r.getAttribute(`width`)),o=Number(r.getAttribute(`height`));a>0&&o>0&&!i.classList.contains(`blog-cover`)&&(i.style.aspectRatio=`${a} / ${o}`,i.classList.contains(`prose-image-frame`)&&(i.style.maxWidth=`${a}px`));let s=()=>{i.dataset.imageState=`loaded`,i.querySelector(`.image-load-error`)?.remove()},c=()=>t(i);r.addEventListener(`load`,s),r.addEventListener(`error`,c),n(i),i.dataset.imageState=`loading`,r.complete&&(r.naturalWidth>0?s():c()),i.dataset.imageEnhanced=``})}var i=document.querySelector(`.media-dialog`),a=i.querySelector(`img`),o=null;document.querySelectorAll(`.prose img`).forEach(e=>{if(e.closest(`a`))return;let t=document.createElement(`a`);t.href=e.currentSrc||e.src,t.className=`screenshot-link`,t.setAttribute(`aria-label`,`放大：${e.alt||`内容图片`}`),e.replaceWith(t),t.append(e)}),document.querySelectorAll(`.screenshot-link`).forEach(e=>{e.addEventListener(`click`,t=>{if(t.metaKey||t.ctrlKey||t.shiftKey||t.altKey)return;let n=e.querySelector(`img`)?.alt??e.dataset.alt;n!==void 0&&(t.preventDefault(),o=e,a.src=e.href,a.alt=n,i.showModal(),document.documentElement.classList.add(`media-open`))})}),i.querySelector(`[data-close-image]`)?.addEventListener(`click`,()=>i.close()),i.addEventListener(`click`,e=>{e.target===i&&i.close()}),i.addEventListener(`close`,()=>{document.documentElement.classList.remove(`media-open`),o?.focus({preventScroll:!0})}),r();</script></body></html><script type="module" src="/_astro/DocsLayout.astro_astro_type_script_index_0_lang.ByIZkMJl.js"></script>
