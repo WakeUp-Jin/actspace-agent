@@ -121,10 +121,14 @@ it("sweeps again while the Host is alive and stops on disposal", async () => {
   scratch = createShellScratch(tmp, sessions);
   const path = scratch.value.directory("s");
   await rm(join(sessions, "s"), { recursive: true });
-  await vi.advanceTimersByTimeAsync(3600_000);
+  // The startup sweep does real I/O and may still be running when the hour passes; that tick is
+  // then skipped. Keep advancing until a sweep that started after the deletion has finished.
+  await vi.waitFor(async () => {
+    await vi.advanceTimersByTimeAsync(3600_000);
+    expect(existsSync(path)).toBe(false);
+  }, { timeout: 4_000 });
   await scratch.dispose();
   expect(vi.getTimerCount()).toBe(0);
-  expect(existsSync(path)).toBe(false);
 });
 
 it("uses journal activity and retains temporary CLI scripts until they expire", async () => {

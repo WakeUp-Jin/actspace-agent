@@ -14,10 +14,10 @@ function event(seq: number, type = "assistant/chunk") {
 }
 
 /** A Session whose window already holds `size` journal events (no compaction/recovery boundary among them, the worst case for a reverse scan). */
-function seeded(size: number): { store: ClientSessionStore; next: () => RuntimeSessionUpdate; seq: () => number } {
+function seeded(size: number, seed: (seq: number) => ReturnType<typeof event> = event): { store: ClientSessionStore; next: () => RuntimeSessionUpdate; seq: () => number } {
   const store = new ClientSessionStore();
   const through = size - 1;
-  const events = Array.from({ length: size }, (_, index) => event(index));
+  const events = Array.from({ length: size }, (_, index) => seed(index));
   store.applyEnvelope({ kind: "session-projection", schemaVersion: 1, sessionId: "s", throughJournalSeq: through, snapshot: snapshot("s", through), values: {}, activeMessageIds: [], deferredToolCalls: [], window: { events, fromSeq: 0, throughJournalSeq: through, beforeSeq: null, turnOffset: 0, requestOffset: 0 } } as never);
   let seq = size;
   return { store, seq: () => seq, next: () => ({ sessionId: "s", throughJournalSeq: seq, values: {}, event: event(seq++) }) as RuntimeSessionUpdate };
@@ -57,6 +57,22 @@ describe("ClientSessionStore journal append cost", () => {
     const large = perEventMicros(20_000);
     console.info(`[perf] applyJournalUpdate per event: 5k=${small.toFixed(1)}us 20k=${large.toFixed(1)}us ratio=${(large / small).toFixed(2)}`);
     expect(large).toBeLessThan(70);
+  });
+
+  // The always-on twin of the benchmark above: count how often the events already in the window are looked at.
+  // A window that came from a snapshot is scanned once for its transaction state. After that, appending must not
+  // touch held events at all, whatever the window size; a per-event reverse scan shows up as `size` reads each.
+  it.each([1_000, 10_000])("does not look at the %i events already in the window when appending", (size) => {
+    let reads = 0;
+    const counted = (seq: number) => Object.defineProperty(event(seq), "type", { enumerable: true, get: () => { reads += 1; return "assistant/chunk"; } });
+    const { store, next } = seeded(size, counted);
+    reads = 0;
+    expect(store.applyJournalUpdate(next())).toBe(true);
+    expect(reads).toBeLessThanOrEqual(size);
+    reads = 0;
+    for (let index = 0; index < 200; index++) expect(store.applyJournalUpdate(next())).toBe(true);
+    expect(reads).toBe(0);
+    expect(store.get("s").window!.events).toHaveLength(size + 201);
   });
 
   it("never mutates a previously published window or snapshot arrays", () => {

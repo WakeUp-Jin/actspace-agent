@@ -1,24 +1,20 @@
-/** 产品宣传片的分镜顺序。每个分镜自带时长（按配乐的拍数写），开始时间由时间线按顺序排出来。 */
+/** 产品宣传片的分镜。顺序和每个分镜的长度在分镜表（cues.js）里，这里只把画面按那个顺序排好。 */
 import "./styles/scenes.css";
 import "./styles/cards.css";
-import { featureScenes } from "./scenes/features.js";
+import { cues } from "./cues.js";
+import { control } from "./scenes/control.js";
+import { engineer, evolve } from "./scenes/evolve.js";
 import { howto } from "./scenes/howto.js";
 import { brand, hook } from "./scenes/intro.js";
-import { closing, next } from "./scenes/outro.js";
-import { plugins } from "./scenes/plugins.js";
+import { closing } from "./scenes/outro.js";
+import { server } from "./scenes/server.js";
+import { space } from "./scenes/space.js";
 import { work } from "./scenes/work.js";
 
-export const scenes = [
-  // 是什么
-  hook,
-  brand,
-  work,
-  // 核心特点
-  ...featureScenes,
-  plugins,
-  // 怎么用
-  howto,
-  // 接下来与收尾
-  next,
-  closing,
-];
+const drawn = [hook, brand, work, control, evolve, engineer, space, server, howto, closing];
+
+export const scenes = cues.map(({ id }) => {
+  const scene = drawn.find((item) => item.id === id);
+  if (!scene) throw new Error(`分镜表里的「${id}」没有对应的画面`);
+  return scene;
+});
