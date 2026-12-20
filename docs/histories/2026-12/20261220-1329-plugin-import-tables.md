@@ -68,10 +68,11 @@
 
 - `runtime` 的 `plugin-roundtrip.test.ts`（同一个 Host 上连续替换 49 个条目）单独跑，只把 `cordis-adapter` 换回旧的构建产物对比：235 秒 → 92 秒。
 - 并入之后 `pnpm run ci`、`pnpm lint`、`apps/*` 的类型检查、`pnpm check:packages`、`check:perf-guards`、`check:test-suite`、`check:hot-path-reads`、`check:scale-tests`、`check:docs`、`node scripts/check-startup-budget.mjs --host` 通过；`node scripts/check-guard-data.mjs --base origin/main` 报告守卫数据没有放宽。发布记录改完后，官网的解析测试和构建通过。
+- 打包后的成品：这个 PR 改了 `scripts/verify-service-package.mjs`，「发布」workflow 在 PR 上按四个平台（Linux x64、Windows x64、macOS arm64、macOS x64）各打包一次，再解压成品跑原生验证，都通过。打包这一步里跑了 `verify-service-package.mjs` 新加的检查；原生验证里有「渲染端加载、Host 就绪后干净退出」和「桌面端的 Host 在全新安装上列出插件」。
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- **未验证**：打包后的桌面端和 Agent 服务没有实际启动。`verify-service-package.mjs` 新加的检查只在发布流程里跑。
+- **未验证**：打包后的成品只在 CI 里启动过，没有量它的启动用时和内存。
 - **未验证**：只在这台 Linux 机器上量过，macOS、Windows 没有量。
 - **未验证**：装了自己写的插件的 Host 启动要多用多少没有量（性能清单 S6）。
 - **未验证**：「`wellFormed` 的模块换掉一个字面量不影响别处的解析」靠上面的随机对照支持，没有证明。
