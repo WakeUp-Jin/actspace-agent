@@ -1,0 +1,85 @@
+---
+// 分享卡片（public/brand/og-default.png）的源稿：1200×630。
+// 改了一句话或配色后，打开 /preview/og/，把视口设成 1200×630 截图，覆盖 public/brand/og-default.png。
+import { Image } from 'astro:assets';
+import logo from '../../assets/brand/actspace-mark.png';
+import '../../styles/global.css';
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1200" />
+    <meta name="robots" content="noindex" />
+    <title>分享卡片源稿 — ActSpace</title>
+  </head>
+  <body>
+    <main class="og">
+      <div class="og-text">
+        <h1>自我改进的<br />Harness</h1>
+        <p>开源的桌面 Agent。<br />用久了，它按你的项目改自己。</p>
+        <div class="og-brand">
+          <Image src={logo} alt="" width={120} format="png" loading="eager" />
+          <span data-serif>ActSpace</span>
+        </div>
+      </div>
+      <div class="og-panel">
+        <Image src={logo} alt="" width={640} format="png" loading="eager" />
+      </div>
+    </main>
+  </body>
+</html>
+
+<style>
+  .og {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 440px;
+    gap: 64px;
+    width: 1200px;
+    height: 630px;
+    padding: 64px 72px;
+    background: var(--site-canvas);
+  }
+
+  .og-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  h1 {
+    margin: 12px 0 0;
+    font: 600 84px/1.16 var(--site-font-display);
+    letter-spacing: -0.01em;
+  }
+
+  p {
+    margin: 28px 0 0;
+    color: var(--site-muted);
+    font-size: 27px;
+    line-height: 1.6;
+  }
+
+  .og-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: auto;
+    font: 600 34px/1 var(--site-font-display);
+  }
+
+  .og-brand img {
+    width: 56px;
+  }
+
+  .og-panel {
+    display: grid;
+    place-items: center;
+    border-radius: 32px;
+    background: var(--site-tint-peach);
+  }
+
+  .og-panel img {
+    width: 300px;
+  }
+</style>
