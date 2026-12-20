@@ -133,7 +133,7 @@ export function LocalUpdateProgressDialog({
 
         <div className="mt-4 flex flex-col gap-1 rounded-act-md border border-line bg-surface-subtle px-3 py-2">
           {updatedAt ? <span className="text-act-xs text-text-faint">更新时间：{updatedAt}</span> : null}
-          <span className="break-all text-act-xs text-text-subtle">日志：{state.logPath}</span>
+          <span className="break-all text-act-xs text-text-faint">日志：{state.logPath}</span>
         </div>
 
         {!isActive ? (

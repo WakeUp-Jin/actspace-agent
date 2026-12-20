@@ -114,6 +114,7 @@
 - 界面和聊天正文都用 `--act-font-ui`（系统 UI 字体 + 苹方 / 雅黑）；代码、diff、Bash、行内 code 用 `--act-font-mono`。
 - 不用衬线字体，不设单独的「阅读字体」。原因：macOS 和 Windows 都没有适合屏幕正文的中文衬线，西文衬线 + 中文黑体会让「2026 年 11 月」这样的一行里数字和汉字是两种字体。
 - 一行文字里只能有 UI 字体和等宽字体两种；等宽只用于代码、路径、命令、快捷键和 token 数这类需要逐字符辨认的内容。
+- 等宽字体不打包，用户机器上有就用。所以 `--act-font-mono` 的默认值和外观设置里每个代码字体预设（`appearance/fonts.ts`），在通用的 `monospace` 之前都要写上系统自带的等宽字体：`ui-monospace`、`Menlo`（macOS）、`Consolas`（Windows）。Electron 里通用的 `monospace` 是 Courier New，点名的字体一个都没装时不能直接落到它。`appearance.test.ts` 和 web 的 `code-font-stack.test.ts` 守着这一条。
 
 ### 5.3 字号档位
 

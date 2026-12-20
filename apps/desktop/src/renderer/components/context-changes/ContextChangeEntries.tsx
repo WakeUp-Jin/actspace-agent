@@ -25,7 +25,7 @@ export function ContextChangeEntries({ changes, keyPrefix }: { changes: readonly
           <div key={change.entryId}>
             <DisclosureButton variant="file" expanded={expanded} onClick={() => toggle(change.entryId)}>
               <span className="min-w-0 flex-1 truncate text-left" title={change.entryId}>{change.entryId}</span>
-              <span className={cn("shrink-0 rounded-full px-2 py-px font-sans text-act-xxs", change.mode === "replace" || change.mode === "skill-replace" ? "bg-info-soft text-on-info" : "bg-surface-subtle text-text-subtle")}>{CONTEXT_MODE_CHIP[change.mode]}</span>
+              <span className={cn("shrink-0 rounded-full px-2 py-px font-sans text-act-xxs", change.mode === "replace" || change.mode === "skill-replace" ? "bg-info-soft text-on-info" : "bg-surface-subtle text-text-muted")}>{CONTEXT_MODE_CHIP[change.mode]}</span>
               <span className="w-[76px] shrink-0 text-right font-sans tabular-nums text-text-muted" title="常驻长度变化（字符）">{signedChars(change.residentDelta)}<span className="ml-0.5 text-act-xxs text-text-faint">字符</span></span>
             </DisclosureButton>
             {expanded ? (
