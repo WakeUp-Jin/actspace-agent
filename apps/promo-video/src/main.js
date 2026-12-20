@@ -1,7 +1,7 @@
 import "./styles/fonts.css";
 import "./styles/base.css";
 import "./styles/player.css";
-import { DEFAULT_FILM, filmById, FPS, HEIGHT, WIDTH } from "./films.js";
+import { DEFAULT_FILM, filmById, FPS } from "./films.js";
 import { createTimeline } from "./timeline.js";
 
 const params = new URLSearchParams(location.search);
@@ -22,7 +22,7 @@ async function decodeImages() {
   await Promise.all(images.map((image) => image.decode().catch(() => {})));
 }
 
-function startPreview(timeline, soundtrack) {
+function startPreview(timeline, soundtrack, { width, height }) {
   const viewport = document.querySelector("#viewport");
   const player = document.querySelector("#player");
   const play = document.querySelector("#play");
@@ -38,7 +38,7 @@ function startPreview(timeline, soundtrack) {
   scrub.max = String(timeline.duration);
 
   const fit = () => {
-    const scale = Math.min(viewport.clientWidth / WIDTH, viewport.clientHeight / HEIGHT) * 0.96;
+    const scale = Math.min(viewport.clientWidth / width, viewport.clientHeight / height) * 0.96;
     film.style.setProperty("--fit", scale.toFixed(4));
   };
   new ResizeObserver(fit).observe(viewport);
@@ -95,13 +95,18 @@ function startPreview(timeline, soundtrack) {
 }
 
 const ready = (async () => {
-  const { title, scenes, soundtrack } = filmById(filmId);
+  const { title, scenes, soundtrack, width, height } = filmById(filmId);
   document.title = title;
+  // 画幅跟着片子走。竖屏的版式都挂在 is-portrait 下面；?guides=1 再画出竖屏平台的界面会盖住的地方。
+  film.style.width = `${width}px`;
+  film.style.height = `${height}px`;
+  film.classList.toggle("is-portrait", height > width);
+  film.classList.toggle("show-guides", params.has("guides"));
   const [list] = await Promise.all([scenes(), loadFonts()]);
   const timeline = createTimeline(film, list);
   await decodeImages();
   if (rendering) timeline.seek(0);
-  else startPreview(timeline, soundtrack);
+  else startPreview(timeline, soundtrack, { width, height });
   return timeline;
 })();
 
@@ -112,8 +117,6 @@ ready.catch((error) => {
 // 渲染脚本的入口：等 ready，再按帧调用 seek。
 window.__promo = {
   fps: FPS,
-  width: WIDTH,
-  height: HEIGHT,
   ready: ready.then((timeline) => ({ duration: timeline.duration, scenes: timeline.scenes })),
   seek: async (time) => (await ready).seek(time),
 };

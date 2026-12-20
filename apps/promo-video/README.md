@@ -1,11 +1,12 @@
 # ActSpace 视频
 
-这个目录里有两部片子，其中产品宣传片另有一个短版。它们共用一套合成与渲染管线（1920×1080，30 帧，字都在画面里，没有旁白）。画面全部由这个目录里的网页合成，逐帧渲染成 MP4；配乐用授权清楚的现成曲子。
+这个目录里有两部片子，其中产品宣传片另有一个短版，短版有横屏和竖屏两个画幅。它们共用一套合成与渲染管线（横屏 1920×1080，竖屏 1080×1920，30 帧，字都在画面里，没有旁白）。画面全部由这个目录里的网页合成，逐帧渲染成 MP4；配乐用授权清楚的现成曲子。
 
 | 片子 | 时长 | 讲什么 | 渲染 |
 | --- | --- | --- | --- |
 | 产品宣传片（默认） | 1 分 33 秒 | 它是什么、自进化、Space、常驻服务器、怎么用 | `render` |
 | 产品宣传片的短版 | 32 秒 | 只讲三个新功能：自进化、Space、常驻服务器；发社交平台用 | `render --film short` |
+| 短版的竖屏画幅 | 32 秒 | 和短版是同一份分镜，画幅换成 9:16；发抖音、视频号、小红书这类竖屏平台用 | `render --film short-vertical` |
 | 《ActSpace 诞生记》 | 2 分 32 秒 | 头 176 天是怎么做出来的：第一夜、后端重写、做减法、较真 | `render --film origin` |
 
 片子清单在 `src/films.js`。成片和配乐都不入库（`out/`、`.cache/`），需要时在本机重新生成。
@@ -18,10 +19,11 @@
 pnpm install
 pnpm --filter @actspace/promo-video render                  # 产品宣传片，约 10 分钟，输出 apps/promo-video/out/actspace-promo.mp4
 pnpm --filter @actspace/promo-video render --film short     # 它的短版，约 3 分半钟，输出 apps/promo-video/out/actspace-short.mp4
+pnpm --filter @actspace/promo-video render --film short-vertical   # 短版的竖屏画幅，约 4 分半钟，输出 apps/promo-video/out/actspace-short-vertical.mp4
 pnpm --filter @actspace/promo-video render --film origin    # 《诞生记》，约 8 分钟，输出 apps/promo-video/out/actspace-origin.mp4
 ```
 
-第一次渲染会把配乐下载到 `.cache/music/`（每首约 6 MB）。调画面时不用每次都整片渲染。下面的命令默认对产品宣传片；加 `--film short` 或 `--film origin` 就换成另一部，预览页相应是 `?film=short`、`?film=origin`，单帧导出到 `out/stills-short/`、`out/stills-origin/`：
+第一次渲染会把配乐下载到 `.cache/music/`（每首约 6 MB）。调画面时不用每次都整片渲染。下面的命令默认对产品宣传片；加 `--film short`、`--film short-vertical` 或 `--film origin` 就换成另一部，预览页相应是 `?film=short`、`?film=short-vertical`、`?film=origin`，单帧导出到 `out/stills-short/`、`out/stills-short-vertical/`、`out/stills-origin/`：
 
 ```bash
 pnpm --filter @actspace/promo-video music                           # 只下载配乐，预览页要用
@@ -116,6 +118,38 @@ pnpm --filter @actspace/promo-video render --music ~/Downloads/another.mp3 --mus
 - **节奏是另一组数。** `src/scenes/` 里的 `evolve.js`、`space.js`、`server.js`、`outro.js` 各有 `FULL` 和 `SHORT` 两组时刻，短版用 `SHORT`。`src/short/cues.js` 定每一镜占几拍，`src/short/film.js` 定顺序。调短版的节奏只动 `SHORT`，正片不受影响。
 - **配乐取同一首曲子的第 23–34 小节。** 第一拍就有鼓；每一镜从小节线开始，镜头里的点击和弹出落在拍子上；第 33 小节鼓停，正好换到收尾卡（正片的收尾卡也落在这一拍）。片头就落在鼓点上，所以不像正片那样淡入 0.3 秒，只留 0.02 秒去掉切口的爆音；画面比声音早一帧，第一下鼓完整地留在片头。这几条由 `scripts/test/short.test.mjs` 守着。
 
+### 短版的竖屏画幅
+
+1080×1920（9:16），发抖音、视频号、小红书这类竖屏平台用。它和横屏的短版是同一份分镜、同一段配乐、同一组时刻，只有摆法不同：片子清单里多一条 `short-vertical`，画幅写在它的 `width`、`height` 上；版式全在 `src/short/vertical.css`，规则都挂在 `#film.is-portrait` 下面，横屏的画面一个像素都不变。所以短版改了文案、界面或节奏，竖屏跟着变，重新渲染一遍就行。
+
+竖屏平台会在视频上面盖自己的界面，画面要让开三块地方：
+
+| 让开的地方 | 大小 | 平台放在那里的东西 |
+| --- | --- | --- |
+| 顶部 | 10%，192px | 系统状态栏，和「关注 / 推荐」那一排 |
+| 底部 | 24%，460px | 作者名、文案、音乐、进度条 |
+| 右侧 | 18%，194px，从画面一半的高度（960px）往下 | 头像、点赞、评论、收藏、转发那一列 |
+
+这三个数是抖音、快手、视频号、小红书四家里各取最保守的一个。这几家官方的数字没有找到，出处是[一篇第三方的整理](https://www.databrush.com/article/571.html)，它自己注明是整合出来的数据、要以实测为准；右侧那一列的起点它写的是 52%–55%，这里按 50% 算。**没有在真机上量过。** 平台改了界面，或者在手机上看到有东西被挡住，改 `vertical.css` 开头的四个变量：参考线和检查跟着变，三个功能那几镜的舞台高度、字的位置和宽度也跟着变；开场卡和收尾卡是按字号把每一行凑进去的，要对着检查再调。
+
+所以竖屏这样摆，和横屏「左边字、右边界面」不一样：
+
+- **界面在上半，字在下半。** 右侧那一列从画面一半往下才有，上半全宽都能用，重画的界面放在那里，卡片和横屏一样大（954px 宽）；标题和要点放在下半，右边让出那一列。在手机上竖着看，一屏的宽度就是画面的 1080px，卡片上 22px 的字有横屏片子竖着看时的 1.8 倍大。
+- **要点一次只显示一条。** 横屏是三条都列着，讲到哪条哪条亮；竖屏放不下三行，只显示正在讲的那一条，像字幕一样原地换。
+- **品牌名和功能名排在标题上面同一行**，不放在画面顶部；「第几个 / 共几个」不写，功能名的胶囊上已经有序号。
+- **底部四分之一是空的。** 那里会被平台的文案和进度条盖住，脱离平台单独看会觉得下面空。
+
+调竖屏的版式时，用下面两样对着看。改了横屏的文案、加了卡片之后，也要跑一遍检查：
+
+```bash
+pnpm --filter @actspace/promo-video render --film short-vertical --stills 9.5,18,26 --guides   # 导出的静帧上把这三块地方涂红；预览页是 ?film=short-vertical&guides=1
+pnpm --filter @actspace/promo-video exec node scripts/safe-zone.mjs                            # 逐帧查有没有字、图片、卡片落进这三块地方或超出画面，有就列出来
+```
+
+检查脚本从页面里读那四个变量，不另抄一份数字。它不算铺满画面的底色、卡片的投影和去点按钮时路过的指针。舞台里最高的一摞是「自进化」那五张卡片，已经把上半撑满（卡片之间从 22px 收到 16px，入场时升起的距离从 34px 收到 8px）；再往舞台里加东西，要先在别处省出高度。
+
+竖屏渲染两遍，成片不一定逐字节相同：Space 那一镜里成员「工作中」的呼吸圆点，边缘的几个像素偶尔在个别帧里差几个灰度级。画面上看不出来，横屏没有见到。拿静帧逐张比对来确认「画面没变」时，这一镜对不上先重抓一遍再下结论；原因还没查清，记在 `docs/exec-plans/tech-debt-tracker.md`「产品宣传片遗留」。
+
 ## 《ActSpace 诞生记》
 
 内容上的事都在 [ORIGIN_STORY.md](./ORIGIN_STORY.md)：故事线、从 `docs/histories/` 梳理出的关键节点、分镜表、风格、配乐怎么选的、每个数字的口径和出处。这里只说代码怎么放。
@@ -151,7 +185,7 @@ pnpm --filter @actspace/promo-video render --music ~/Downloads/another.mp3 --mus
 - `assets/` 里的品牌标志是从官网（`apps/site/src/assets/`）复制来的，`assets/avatars/` 里的 Space 和 Agent 头像是从桌面端（`apps/desktop/src/renderer/assets/` 下的 `space/`、`subagents/`）复制来的。那边换图后这里不会自动跟着变，要用新图就再复制一次。颜色、字体和色块舞台照着 `apps/site/DESIGN.md` 写。
 - 宣传片里重画的界面是示意，里面的任务、数字和人名都是演示数据，不随产品自动更新。产品改了对应的文案或流程，要手动对一遍 `src/scenes/` 里相应的文件。
 - 品牌亮相和收尾卡上的一句话「会改进自己的本地 Agent 工作台」和官网首页是同一句（2026-12-19 定的）。官网换了，`src/scenes/intro.js` 和 `src/scenes/outro.js` 要跟着换。
-- 有两处写的是当前阶段的事实，变了要跟着改：`src/scenes/howto.js` 里的版本号（0.2.0 RC）和三个系统的安装包格式，以 GitHub Releases 为准；`src/scenes/server.js` 里的部署命令 `pnpm deploy:dev:agent`，是发布到 npm 之前从源码部署的办法，一行安装命令上线后要换掉（短版也演了这一条，正片和短版都要重新渲染）。
+- 有两处写的是当前阶段的事实，变了要跟着改：`src/scenes/howto.js` 里的版本号（0.2.0 RC）和三个系统的安装包格式，以 GitHub Releases 为准；`src/scenes/server.js` 里的部署命令 `pnpm deploy:dev:agent`，是发布到 npm 之前从源码部署的办法，一行安装命令上线后要换掉（短版也演了这一条，正片和短版的两个画幅都要重新渲染）。
 - 《诞生记》里的数字截到某一次提交为止，不会自己更新；要更新到新的日期，按 ORIGIN_STORY.md 最后一节做。
 
 画面里的说法以更新日志（`docs/releases/feature-release-notes.md`）和 GitHub Releases 为准：只演已经写进更新日志的功能，界面上的字尽量用产品里的原话（「已批准 · 下一步生效」「评估通过，多做对 2 次」「等你决定」）。还没发布的东西不演，比如一行命令安装服务器 Agent。
