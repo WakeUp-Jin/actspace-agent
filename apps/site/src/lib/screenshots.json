@@ -37,7 +37,7 @@
   },
   "subagent-running.png": {
     "number": 6,
-    "instruction": "主会话子任务卡片与右侧运行列表",
+    "instruction": "主会话子任务卡片与右侧运行列表（mock=subagent-trajectory，侧栏收起，右侧打开「子 Agent」）",
     "usage": "子 Agent 展示；子 Agent 与 Explore",
     "status": "ready"
   },

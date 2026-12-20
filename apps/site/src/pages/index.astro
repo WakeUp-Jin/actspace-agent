@@ -1,93 +1,29 @@
 ---
-// 首页：一句定义 + 插件舞台，接着三句话、逐项对照，再按「改自己 → 有名字 → 一起做 → 看得见」展开。
-// 规范见 apps/site/DESIGN.md「首页」。截图都来自桌面端的浏览器演示模式（示例数据），重拍方法见 apps/site/SCREENSHOTS.md。
-import BaseLayout from "../layouts/BaseLayout.astro";
-import Hero from "../components/home/Hero.astro";
-import Essentials from "../components/home/Essentials.astro";
-import Difference from "../components/home/Difference.astro";
-import Mark from "../components/home/Mark.astro";
-import EvolveLoop from "../components/home/EvolveLoop.astro";
-import FeatureShot from "../components/home/FeatureShot.astro";
-import TodaySection from "../components/home/TodaySection.astro";
-import Everywhere from "../components/home/Everywhere.astro";
-import Beliefs from "../components/home/Beliefs.astro";
-import ClosingSection from "../components/home/ClosingSection.astro";
-import { approvalPoints, contextPoints, definition, evolutionDetailPoints, productNote, rosterPoints, spaceTeamPoints, trajectoryPoints } from "../lib/home-features";
-import { sitePath } from "../lib/site-path";
-import evolutionShot from "../assets/screenshots/home/evolution-detail.png";
-import rosterShot from "../assets/screenshots/home/agent-roster.png";
-import spaceShot from "../assets/screenshots/home/space-team.png";
-import contextShot from "../assets/screenshots/home/context-panel.png";
-import trajectoryShot from "../assets/screenshots/home/trajectory.png";
-import approvalShot from "../assets/screenshots/home/approval.png";
-import "../styles/home.css";
+// 首页：首屏一句话和插件舞台，往下每屏只放一件事：怎么改自己 → 和别的有什么不同 → 几个 Agent 一起做 → 看得见、要用的都有。
+// 规范见 apps/site/DESIGN.md「首页」。截图来自桌面端的浏览器演示模式（示例数据），重拍方法见 apps/site/SCREENSHOTS.md。
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Hero from '../components/home/Hero.astro';
+import Platforms from '../components/home/Platforms.astro';
+import EvolveLoop from '../components/home/EvolveLoop.astro';
+import Difference from '../components/home/Difference.astro';
+import Team from '../components/home/Team.astro';
+import Features from '../components/home/Features.astro';
+import Closing from '../components/home/Closing.astro';
+import { definition } from '../lib/home-features';
+import '../styles/home.css';
 ---
 <BaseLayout title="ActSpace — 自我改进的 Harness" description={definition}>
   <main id="main-content" class="home">
-    <Hero/>
-    <Essentials/>
-    <Difference/>
-
-    <Mark label="它怎么改自己" note="不是让模型随便改代码。每一次修改都走同样的四步，最后一步永远是你。" id="harness"/>
-    <EvolveLoop/>
-    <FeatureShot
-      id="evolution" status="live" tag="Harness 自进化" stage="mint"
-      title="每一次修改，都讲得清原因"
-      description="一条修改点开就是一页：为什么改、有没有用、改了什么，看完再决定。"
-      points={evolutionDetailPoints} image={evolutionShot} windowTitle="ActSpace · Harness 自进化" note={productNote}
-      alt="ActSpace 界面（示例数据）：一条自进化修改的详情页，标题是 bash 输出太长时只留开头和结尾，依次列出原因、依据、评估通过（现在 12/20、改了以后 14/20）和改了什么，右上角是拒绝和批准按钮"
-      link={{ href: sitePath("/docs/harness-evolution/"), label: "了解 Harness 自进化" }}
-    />
-    <FeatureShot
-      id="roster" status="live" tag="Agent 名册" stage="slate" reverse natural
-      title="改出来的东西，都有名字"
-      description="自进化只改它自己，不动底座。想用哪一个，就在它下面开会话。"
-      points={rosterPoints} image={rosterShot} windowTitle="ActSpace · Agent 名册" note={productNote}
-      alt="ActSpace 界面（示例数据）：Agent 名册里有 12 个 Agent，第一行是我的 Agent、Claude Code、Codex，中间是前端、测试、后端、审查、数据库、界面还原，最后一行是服务器上的 EV2、巡检 Agent 和只借工具的 EV"
-      link={{ href: sitePath("/docs/agent-roster/"), label: "了解 Agent 名册" }}
-    />
-    <FeatureShot
-      id="space" status="live" tag="Space" stage="peach" natural
-      title="事情大了，几个 Agent 一起做"
-      description="你只和协调 Agent 说要什么，它拆任务、派给合适的成员、盯到做完。"
-      points={spaceTeamPoints} image={spaceShot} windowTitle="ActSpace · Space 结算页改版" note={productNote}
-      alt="ActSpace 界面（示例数据）：Space「结算页改版」里，协调 Agent 把页面拆分、补测试、接口分给前端、测试、后端 Agent，并新建了文档整理；下方是写入文件和新增订阅两条等你决定的事，右栏按状态列出成员"
-      link={{ href: sitePath("/docs/space/"), label: "了解 Space" }}
-    />
-
-    <Mark label="全程看得见，管得住" note="模型这次看到了什么、做了哪几步、哪一步问过你，都查得到。" id="visible"/>
-    <FeatureShot
-      id="context" status="live" tag="上下文管理引擎" stage="mint" portrait
-      title="每次请求带了什么，摆出来"
-      description="旧历史压成结构化摘要，用到的内容才放进来，各占多少一眼看清。"
-      points={contextPoints} image={contextShot} windowTitle="上下文面板" note={productNote}
-      alt="ActSpace 上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细，带一次自动压缩的趋势图，以及 Skill 注入、压缩等上下文事件"
-      link={{ href: sitePath("/docs/context/"), label: "了解上下文管理" }}
-    />
-    <FeatureShot
-      id="trajectory" status="live" tag="执行轨迹" stage="slate" reverse
-      title="每一步都能回放"
-      description="读了什么、跑了什么、哪里失败，都按时间排好，不用翻聊天记录。"
-      points={trajectoryPoints} image={trajectoryShot} windowTitle="ActSpace · 执行轨迹" note={productNote}
-      alt="ActSpace 界面（示例数据）：执行轨迹顶部是按轮次排开的输入、模型、工具时间线，下面逐行列出用户、助手和工具调用，其中一条检查命令失败、一条被用户停止"
-      link={{ href: sitePath("/docs/agent-turn/#记录与观察"), label: "了解一次 Agent 执行" }}
-    />
-    <FeatureShot
-      id="approvals" status="live" tag="审批策略" stage="peach" natural
-      title="动手前先问你"
-      description="会改变环境的操作先停下来等你确认，放行到什么程度由你定。"
-      points={approvalPoints} image={approvalShot} windowTitle="ActSpace · 清理构建产物" note={productNote}
-      alt="ActSpace 界面（示例数据）：Agent 请求运行 pnpm test，审批卡标着真实环境，右侧是拒绝、本会话允许 pnpm 和运行三个按钮；下方打开的权限模式菜单里有自动和完全权限两项"
-      link={{ href: sitePath("/docs/tools-and-approvals/"), label: "了解工具与审批" }}
-    />
-
-    <TodaySection/>
-    <Everywhere/>
-    <Beliefs/>
-    <ClosingSection/>
+    <Hero />
+    <Platforms />
+    <EvolveLoop />
+    <Difference />
+    <Team />
+    <Features />
+    <Closing />
   </main>
 </BaseLayout>
 <script>
-import { initializeFocusStages } from "../scripts/home-focus";
-initializeFocusStages();
+  import { initializeTabs } from '../scripts/home-tabs';
+  initializeTabs();
 </script>

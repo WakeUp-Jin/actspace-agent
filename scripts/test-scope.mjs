@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
+import { GUARD_DATA } from "./check-guard-data.mjs";
 
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 /** 这些文件一变，没法判断影响到谁，直接跑全量。 */
@@ -13,8 +14,6 @@ const TEST_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const TEST_DIR = /(^|\/)(test|tests|__tests__)\//;
 /** 算作「测试代码」的文件：测试文件本身，以及测试目录里的辅助文件。 */
 const isTestCode = (file) => TEST_NAME.test(file) || TEST_DIR.test(file);
-/** 各项检查的存量基线和清单（含性能守卫清单、启动预算）。它们只该收紧。 */
-const GUARD_DATA = /^scripts\/([\w-]+-(baseline|manifest|coverage|budget)|perf-guards)\.json$/;
 /** 用例的标题：`it("…")`、`test.skip("…")`、`it.each(表)("…")` 里的字符串。`t.test(…)` 这类成员调用不算。 */
 const CASE_TITLE = /(?<![.\w$])(?:it|test)(?:\.\w+)*(?:\([^()]*\))?\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/g;
 
@@ -153,7 +152,7 @@ export function changedPlan({ workspace, testScripts, files, scriptTests, guardT
   const gone = removed.map(({ file, cases }) => cases === null ? `${file}（整个文件）` : `${file}（${cases.length} 条：${cases.slice(0, 3).map((title) => `「${title}」`).join("、")}${cases.length > 3 ? " 等" : ""}）`);
   const guardNotes = [
     ...(gone.length === 0 ? [] : [`留意：这次删了测试，它们原来守着的行为要有别的测试接手；确实不再需要的，在 PR 说明里写明原因：${gone.join("；")}`]),
-    ...(guards.length === 0 ? [] : [`留意：这次改了守卫的基线、清单或性能守卫测试，它们只能收紧；要放宽或删掉，先得到用户同意并在 PR 说明里写明原因：${guards.join("、")}`]),
+    ...(guards.length === 0 ? [] : [`留意：这次改了守卫的基线、清单或性能守卫测试，它们只能收紧；要放宽或删掉，先得到用户同意并在 PR 说明里写明原因（基线和清单放宽了哪些，pnpm check:guard-data 会列出来，CI 的「守卫数据检查」会拦住）：${guards.join("、")}`]),
   ];
   const everything = files.find((file) => EVERYTHING.test(file));
   if (everything) return { ...fullPlan({ workspace, testScripts }), notes: [`改了 ${everything}，影响范围无法缩小，跑全量`, ...guardNotes] };

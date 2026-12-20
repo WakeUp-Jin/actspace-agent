@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
 import { homePath } from "@actspace/shared";
 import { paginateSessionSummaries } from "@actspace/shared/session-list-page";
 import { setRuntimeLoaderForTest } from "../runtime-v2/loader";
@@ -11,7 +11,12 @@ import { profileService } from "../runtime-v2/profile-service";
 beforeEach(() => { setRuntimeLoaderForTest(() => import("@actspace/runtime")); });
 afterEach(() => { setRuntimeLoaderForTest(); });
 
-const temp = (prefix: string) => mkdtemp(join(tmpdir(), `actspace-cli-${prefix}-`));
+/** 给当前用例用的临时目录，用例结束时删掉。 */
+const temp = async (prefix: string) => {
+  const dir = await mkdtemp(join(tmpdir(), `actspace-cli-${prefix}-`));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+};
 
 // 一次完整的 Harness 工程师运行（--mock 模型）：会话带标记、运行目录有三份概览、会话列表看不到它、state.json 记录结束。
 it("runs the Harness engineer once with the mock model", async () => {

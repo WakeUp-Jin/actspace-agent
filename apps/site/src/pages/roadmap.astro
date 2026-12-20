@@ -17,7 +17,6 @@ const completedCount = roadmap.length - openCount;
     <section class="roadmap-hero">
       <div class="site-page roadmap-heading">
         <div class="roadmap-intro">
-          <p class="eyebrow">公开开发进度</p>
           <h1>开发计划</h1>
           <p>ActSpace 沿着三个方向迭代：先让长任务不失忆，再让 Harness 按问题进化，最后让 Agent 在 Space 里协作。下面是每个方向走到了哪里，以及完整的功能清单。</p>
         </div>
@@ -44,7 +43,7 @@ const completedCount = roadmap.length - openCount;
                 <span class="direction-index">0{index + 1}</span>
                 <span class:list={["direction-pill", item.status]}>{statusLabel[item.status]}</span>
               </span>
-              <strong>{item.name}</strong>
+              <strong data-serif>{item.name}</strong>
               <span class="direction-summary">{item.summary}</span>
               <span class="direction-row"><b>已完成</b>{item.done}</span>
               {item.next && <span class="direction-row"><b>下一步</b>{item.next}</span>}
@@ -127,28 +126,12 @@ const completedCount = roadmap.length - openCount;
   }
 
   .roadmap-intro h1 {
-    margin: 14px 0 0;
-    font-family: var(--site-font-display);
-    font-size: clamp(40px, 5vw, 56px);
-    font-weight: 500;
-    letter-spacing: -0.01em;
-    line-height: 1.1;
-  }
-
-  .eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 10px;
     margin: 0;
-    color: var(--site-muted);
-    font-size: 13px;
-  }
-
-  .eyebrow::before {
-    width: 22px;
-    height: 1px;
-    background: currentColor;
-    content: "";
+    font-family: var(--site-font-display);
+    font-size: clamp(40px, 4.4vw, 56px);
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    line-height: 1.15;
   }
 
   .roadmap-directions {
@@ -171,16 +154,15 @@ const completedCount = roadmap.length - openCount;
     gap: 10px;
     padding: 24px 24px 22px;
     border: 1px solid var(--site-line);
-    border-radius: 18px;
+    border-radius: 16px;
     color: inherit;
     background: var(--site-paper);
     text-decoration: none;
-    transition: border-color 160ms ease, transform 160ms ease;
+    transition: border-color 160ms ease;
   }
 
   .roadmap-directions a:hover {
     border-color: var(--site-line-strong);
-    transform: translateY(-2px);
   }
 
   .direction-head {
@@ -191,8 +173,8 @@ const completedCount = roadmap.length - openCount;
 
   .direction-index {
     color: var(--site-muted);
-    font-family: var(--site-font-mono);
-    font-size: 12px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
   }
 
   .direction-pill {
@@ -209,23 +191,24 @@ const completedCount = roadmap.length - openCount;
     margin-top: 6px;
     font-family: var(--site-font-display);
     font-size: 24px;
-    font-weight: 500;
+    font-weight: 600;
+    line-height: 1.4;
   }
 
   .direction-summary {
-    color: var(--site-body);
-    font-size: 14px;
+    color: var(--site-muted);
+    font-size: 15px;
     line-height: 1.7;
   }
 
   .direction-row {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-columns: 56px minmax(0, 1fr);
     gap: 8px;
     padding-top: 10px;
     border-top: 1px solid var(--site-line);
     color: var(--site-ink);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.6;
   }
 
@@ -240,10 +223,11 @@ const completedCount = roadmap.length - openCount;
 
   .roadmap-intro p {
     max-width: 720px;
-    margin: 24px 0 0;
-    color: var(--site-body);
-    font-size: 16px;
+    margin: 20px 0 0;
+    color: var(--site-muted);
+    font-size: 17px;
     line-height: 1.8;
+    text-wrap: pretty;
   }
 
   .status-summary {
@@ -303,15 +287,17 @@ const completedCount = roadmap.length - openCount;
   .status-stat strong {
     display: block;
     font-family: var(--site-font-display);
-    font-size: 26px;
-    font-weight: 500;
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
   }
 
   .status-stat div span {
     display: block;
     margin-top: 3px;
     color: var(--site-muted);
-    font-size: 11px;
+    font-size: 13px;
   }
 
   .roadmap-checklist {
@@ -331,8 +317,8 @@ const completedCount = roadmap.length - openCount;
     color: var(--site-muted);
     background: transparent;
     cursor: pointer;
-    font-size: 13px;
-    font-weight: 640;
+    font-size: 15px;
+    font-weight: 500;
   }
 
   .roadmap-tab:hover,
@@ -389,8 +375,7 @@ const completedCount = roadmap.length - openCount;
 
   .item-title {
     font-size: 16px;
-    font-weight: 640;
-    letter-spacing: -0.018em;
+    font-weight: 500;
     line-height: 1.45;
   }
 
@@ -403,10 +388,8 @@ const completedCount = roadmap.length - openCount;
 
   .completed-at {
     color: var(--site-muted);
-    font-family: var(--site-font-mono);
-    font-size: 11px;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.01em;
     white-space: nowrap;
   }
 
@@ -418,21 +401,20 @@ const completedCount = roadmap.length - openCount;
 
   .load-more {
     min-width: 184px;
-    padding: 11px 18px;
-    border: 1px solid var(--site-line);
-    border-radius: 999px;
+    min-height: 40px;
+    padding: 0 18px;
+    border: 1px solid var(--site-quiet-line);
+    border-radius: 8px;
     color: var(--site-body);
-    background: var(--site-paper);
+    background: var(--site-quiet);
     cursor: pointer;
-    font-size: 12px;
-    font-weight: 640;
-    transition: border-color 160ms ease, color 160ms ease, transform 160ms ease;
+    font-size: 15px;
+    font-weight: 500;
+    transition: background-color 160ms ease;
   }
 
   .load-more:hover {
-    border-color: var(--site-line-strong);
-    color: var(--site-ink);
-    transform: translateY(-1px);
+    background: var(--site-quiet-hover);
   }
 
   @media (max-width: 760px) {

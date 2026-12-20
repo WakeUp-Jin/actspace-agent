@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import type { MessageBlock } from "@actspace/shared";
@@ -187,8 +187,9 @@ describe("ToolActivityGroup in ConversationView", () => {
     expect(screen.getByText("grep detail")).toBeVisible();
   });
 
-  it("renders the process flat (no toggle, no scroll viewport) while streaming", () => {
+  it("renders the process flat (no toggle, no scroll viewport) while streaming", async () => {
     renderConversation(toolTurn, true);
+    await act(async () => {});
 
     // 执行中不折叠、不出滚动视口：过程行和最终回复都直接可见。
     expect(screen.queryByRole("button", { name: /Worked for/ })).not.toBeInTheDocument();
@@ -199,19 +200,22 @@ describe("ToolActivityGroup in ConversationView", () => {
     expect(screen.getByText(replyText("项目是 monorepo 结构，这是最终结论。"))).toBeInTheDocument();
   });
 
-  it("shows a run failure as an error line outside the collapsed process", () => {
+  it("shows a run failure as an error line outside the collapsed process", async () => {
     const failure: MessageBlock = { kind: "error", id: "failure-1", title: "LLM_ERROR", content: "Request snapshot contains a non-JSON value.", createdAt: "2026-06-02T00:00:09.000Z", recoverable: false };
     renderConversation([...toolTurn.slice(0, 5), failure]);
+    await act(async () => {});
     expect(screen.getByRole("button", { name: /Worked for/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Grep ToolActivityGroup")).not.toBeInTheDocument();
     expect(screen.getByText("Request snapshot contains a non-JSON value.")).toHaveClass("turn-status-line", "is-error");
     // A failure before any request leaves only the user message and the error.
     renderConversation([{ ...plainTurn[0], id: "user-failed" }, { ...failure, id: "failure-2" }]);
+    await act(async () => {});
     expect(screen.getAllByText("Request snapshot contains a non-JSON value.")).toHaveLength(2);
   });
 
-  it("does not render a Worked for group for a plain Q&A turn", () => {
+  it("does not render a Worked for group for a plain Q&A turn", async () => {
     renderConversation(plainTurn);
+    await act(async () => {});
 
     expect(screen.queryByRole("button", { name: /Worked for/ })).not.toBeInTheDocument();
     expect(screen.getByText("你好，我是 actspace。")).toBeInTheDocument();

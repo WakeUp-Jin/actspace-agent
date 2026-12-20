@@ -1,11 +1,101 @@
 ---
-// 自进化的四步：发现 → 修改 → 评估 → 你决定。纯文字，不画示意窗口；界面见紧跟着的真实截图块。
-import { evolveSteps } from '../../lib/home-features';
+// 「它怎么改自己」：左边四步可以点，右边换成这一步的界面示意，跟着同一条示例修改走完。
+// 界面是按桌面端真实界面画的，不是截图；数据在 lib/home-features.ts。切换在 scripts/home-tabs.ts。
+import EvolveDecision from './EvolveDecision.astro';
+import { EVAL_RUNS, evolveDiffs, evolveEvalTasks, evolveExample, evolveFacts, evolveFindings, evolveShipping, evolveSteps } from '../../lib/home-features';
+import { sitePath } from '../../lib/site-path';
+
+const [find, edit, evaluate, decide] = evolveSteps;
+const full = evolveEvalTasks.length * EVAL_RUNS;
+const before = evolveEvalTasks.reduce((sum, [, score]) => sum + score, 0);
+const after = evolveEvalTasks.reduce((sum, [, , score]) => sum + score, 0);
+const runs = Array.from({ length: EVAL_RUNS }, (_, index) => index);
 ---
-<ol class="wrap evolve-loop" aria-label="自进化的四步">
-  {evolveSteps.map((step, index) => <li class:list={{ last: index === evolveSteps.length - 1 }}>
-    <span class="evolve-index">0{index + 1}</span>
-    <h3>{step.title}</h3>
-    <p>{step.body}</p>
-  </li>)}
-</ol>
+<section class="band band-white" id="harness" aria-labelledby="loop-title">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="loop-title">它怎么改自己</h2>
+      <p>每条修改都走四步，最后一步是你。</p>
+    </div>
+    <div class="loop">
+      <div class="loop-side">
+        <div class="steps" role="tablist" aria-label="一条修改的四步" aria-orientation="vertical">
+          {evolveSteps.map((step, index) => <button type="button" role="tab" id={`step-${step.id}`} aria-controls={`step-panel-${step.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>
+            <i aria-hidden="true">{index + 1}</i>
+            <span><strong data-serif>{step.title}</strong><span>{step.body}</span></span>
+          </button>)}
+        </div>
+        <p class="loop-more"><a class="link" href={sitePath('/docs/harness-evolution/')}>了解 Harness 自进化</a></p>
+      </div>
+      <div class="loop-stage">
+        <div class="step-panels">
+          <div class="step-panel" role="tabpanel" id={`step-panel-${find.id}`} aria-labelledby={`step-${find.id}`}>
+            <p class="step-say">{find.body}</p>
+            <div class="window">
+              <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+              <div class="pane">
+                <p class="pane-title">Harness 工程师</p>
+                <p class="pane-sub">12 月 2 日 03:00 运行，提了 6 条修改</p>
+                <ul class="finds">
+                  {evolveFindings.map((item) => <li class:list={{ 'is-follow': item.follow }}>
+                    <p>{item.why}</p>
+                    <p class="find-fix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg><span><b>{item.fix}</b><small>{item.kind}</small></span></p>
+                  </li>)}
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="step-panel" role="tabpanel" id={`step-panel-${edit.id}`} aria-labelledby={`step-${edit.id}`} hidden>
+            <p class="step-say">{edit.body}</p>
+            <div class="window">
+              <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+              <div class="pane">
+                <p class="pane-title">{evolveExample.title}</p>
+                <p class="pane-sub">{evolveExample.change} · 没有对话运行时生效</p>
+                {evolveDiffs.map((file) => <div class="diff">
+                  <p class="diff-file"><span>{file.path}</span><span><b class="plus">+{file.add}</b> −{file.del}</span></p>
+                  <pre><code><span class="hunk">{file.hunk}</span>{file.lines.map(([sign, text]) => <span class:list={{ add: sign === '+', del: sign === '-' }}>{sign}{text}</span>)}</code></pre>
+                </div>)}
+                <ol class="shipping">
+                  {evolveShipping.map((item) => <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>{item}</li>)}
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="step-panel" role="tabpanel" id={`step-panel-${evaluate.id}`} aria-labelledby={`step-${evaluate.id}`} hidden>
+            <p class="step-say">{evaluate.body}</p>
+            <div class="window">
+              <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+              <div class="pane">
+                <p class="pane-title">同一组题，两个版本各做一遍</p>
+                <p class="pane-sub">terminal-bench-sample@2.0 · {evolveEvalTasks.length} 道题各做 {EVAL_RUNS} 次</p>
+                <table class="evals">
+                  <thead><tr><th scope="col">题目</th><th scope="col">现在</th><th scope="col">改了以后</th></tr></thead>
+                  <tbody>
+                    {evolveEvalTasks.map(([name, was, now]) => <tr class:list={{ 'is-better': now > was }}>
+                      <th scope="row">{name}</th>
+                      {[was, now].map((score) => <td><span class="dots" aria-hidden="true">{runs.map((run) => <i class:list={{ on: score > run }}></i>)}</span>{score} / {EVAL_RUNS}</td>)}
+                    </tr>)}
+                  </tbody>
+                  <tfoot><tr><th scope="row">合计</th><td>{before} / {full}</td><td><b>{after} / {full}</b><small>多做对 {after - before} 次</small></td></tr></tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="step-panel" role="tabpanel" id={`step-panel-${decide.id}`} aria-labelledby={`step-${decide.id}`} hidden>
+            <p class="step-say">{decide.body}</p>
+            <EvolveDecision {before} {after} {full} />
+          </div>
+        </div>
+        <p class="note">界面示意，数据是示例</p>
+      </div>
+    </div>
+    <ul class="facts">
+      {evolveFacts.map((item) => <li><h3>{item.title}</h3><p>{item.body}</p></li>)}
+    </ul>
+    <p class="facts-note">批准后的代码在应用进程里运行，不是沙箱。批准前请看一下 diff。</p>
+  </div>
+</section>

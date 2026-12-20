@@ -38,22 +38,22 @@ export const CODE_FONT_PRESETS: FontPreset<CodeFontId>[] = [
   {
     id: "system-mono",
     label: "系统等宽",
-    stack: '"SFMono-Regular", "SF Mono", "Cascadia Code", Consolas, "Liberation Mono", monospace',
+    stack: '"SFMono-Regular", "SF Mono", "Cascadia Code", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace',
   },
   {
     id: "jetbrains",
     label: "JetBrains Mono",
-    stack: '"JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace',
+    stack: '"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace',
   },
   {
     id: "fira",
     label: "Fira Code",
-    stack: '"Fira Code", ui-monospace, "SFMono-Regular", Consolas, monospace',
+    stack: '"Fira Code", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace',
   },
   {
     id: "source",
     label: "Source Code Pro",
-    stack: '"Source Code Pro", ui-monospace, "SFMono-Regular", Consolas, monospace',
+    stack: '"Source Code Pro", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace',
   },
 ];
 

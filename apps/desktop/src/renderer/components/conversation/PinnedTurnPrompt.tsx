@@ -34,6 +34,7 @@ export function PinnedTurnPrompt({
   onJump,
 }: {
   getTurnElement: (id: string) => HTMLElement | undefined;
+  /** 滚动容器。要和本组件一起挂载、卸载：滚动监听只在挂载和轮次列表的首尾、条数变化时挂。 */
   scrollRef: RefObject<HTMLElement | null>;
   turns: readonly ConversationTurn[];
   className: string;
@@ -42,10 +43,14 @@ export function PinnedTurnPrompt({
 }) {
   const cursor = useRef(0);
   const [pinned, setPinned] = useState<{ id: string; index: number } | null>(null);
+  // `update` 经 ref 读最新的轮次：流式时每来一批文字 `turns` 都是新数组，滚动监听不跟着重挂。
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
 
   const update = useCallback(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
+    const turns = turnsRef.current;
     const top = scroller.getBoundingClientRect().top;
     const id = pickActiveTurnId(turns, (key) => getTurnElement(key)?.getBoundingClientRect().top, top + 1, cursor);
     const turn = id ? getTurnElement(id) : undefined;
@@ -55,8 +60,13 @@ export function PinnedTurnPrompt({
     const index = cursor.current;
     if (!visible || !id) setPinned(null);
     else setPinned((prev) => prev?.id === id && prev.index === index ? prev : { id, index });
-  }, [scrollRef, turns, getTurnElement]);
+  }, [scrollRef, getTurnElement]);
 
+  // 轮次列表的首尾或条数变了（换会话、前插历史、新的一轮）才重新挂监听、重新量一次。
+  // 只有最后一轮的内容在变时，位置由滚动事件带动，不用每批文字都量。
+  const firstTurnId = turns[0]?.id;
+  const lastTurnId = turns[turns.length - 1]?.id;
+  const turnCount = turns.length;
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
@@ -74,7 +84,7 @@ export function PinnedTurnPrompt({
       scroller.removeEventListener("scroll", schedule);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [scrollRef, update]);
+  }, [scrollRef, update, firstTurnId, lastTurnId, turnCount]);
 
   // 前插历史后旧下标可能已指向另一轮，重新测量前不能显示或跳转到错误的提问。
   const turn = pinned && turns[pinned.index]?.id === pinned.id ? turns[pinned.index] : undefined;

@@ -10,6 +10,7 @@ import { ResponseAnnotationCommentPopover } from "./messages/ResponseAnnotationC
 import { ResponseAnnotationHighlights } from "./messages/ResponseAnnotationHighlights";
 import { useResponseAnnotationState } from "./messages/useResponseAnnotationState";
 import type { ComposerReviewSummary } from "./Composer";
+import type { ConversationTurnNavigationItem } from "./ConversationTurnRail";
 import { ScrollToBottomButton } from "./ScrollToBottomButton";
 import { useRightPanel } from "./right-panel/RightPanelContext";
 import { BackgroundTaskLinkContext } from "./messages/BashRunBlock";
@@ -171,10 +172,15 @@ export function ConversationView({
     sessionId: sessionId ?? null, turns, lineage, onResendTurn: isEngineSession || readOnlyReason ? undefined : onResendTurn, readTaskSnapshot,
     busy: isStreaming || Boolean(messageQueue && (!isQueueEmpty(messageQueue.queue) || messageQueue.queue.paused)),
   });
-  const turnNavigationItems = useMemo(
-    () => createTurnNavigationItems(turns, isStreaming),
-    [isStreaming, turns],
-  );
+  // 轮次导航项：每一项都没变时沿用同一个数组，流式时导航条不跟着每批文字重渲染。
+  const turnNavigationItemsRef = useRef<ConversationTurnNavigationItem[]>([]);
+  const turnNavigationItems = useMemo(() => {
+    const next = createTurnNavigationItems(turns, isStreaming);
+    const previous = turnNavigationItemsRef.current;
+    if (next.length === previous.length && next.every((item, index) => item === previous[index])) return previous;
+    turnNavigationItemsRef.current = next;
+    return next;
+  }, [isStreaming, turns]);
   const durableMessageCount = durableSurfaceMessageCount ?? (projectedSurfaceMessageCount > 0 ? projectedSurfaceMessageCount : messages.length);
   const hasConversationContent = durableMessageCount > 0 || messages.length > 0;
   const requestedComposerPhase = composerPhase ?? projectedComposerPhase;

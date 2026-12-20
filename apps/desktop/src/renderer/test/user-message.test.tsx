@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { Profiler } from "react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessageBlock, ResponseAnnotationReference } from "@actspace/shared";
 import { UserMessage } from "../components/messages/UserMessage";
 import { ResponseAnnotationContext } from "../components/messages/response-annotation-context";
@@ -19,15 +19,47 @@ function makeUserBlock(content: string): Extract<MessageBlock, { kind: "user" }>
 
 const LONG_CONTENT = Array.from({ length: 200 }, (_, i) => `第 ${i} 行超长输入`).join("\n");
 
-// jsdom 不做真实布局，scrollHeight 恒为 0；用原型 getter 模拟内容完整高度。
+// jsdom 不做真实布局，scrollHeight 恒为 0；用原型 getter 模拟内容完整高度，顺便数它被读了几次。
+let scrollHeightReads = 0;
 function mockScrollHeight(value: number) {
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
     configurable: true,
-    get: () => value,
+    get: () => { scrollHeightReads += 1; return value; },
   });
 }
 
+// 用户消息等浏览器排完版、由 ResizeObserver 通知后才量高度。jsdom 里观察器不会自己通知，这个替身照浏览器的规则来：
+// 刚开始观察的元素欠一次通知，排完版时发出去；所在的轮被跳过渲染（content-visibility: auto）的，等它被渲染出来才发。
+class FakeResizeObserver {
+  static instances: FakeResizeObserver[] = [];
+  readonly owed = new Set<Element>();
+  disconnected = false;
+  constructor(private readonly callback: ResizeObserverCallback) { FakeResizeObserver.instances.push(this); }
+  observe(target: Element) { this.owed.add(target); }
+  unobserve(target: Element) { this.owed.delete(target); }
+  disconnect() { this.owed.clear(); this.disconnected = true; }
+  deliver(rendered?: readonly Element[]) {
+    const targets = [...this.owed].filter((target) => !rendered || rendered.includes(target));
+    for (const target of targets) this.owed.delete(target);
+    if (targets.length > 0) this.callback(targets.map((target) => ({ target }) as ResizeObserverEntry), this as unknown as ResizeObserver);
+  }
+}
+
+/** 浏览器排完一次版。rendered：只有这几条消息被渲染出来了；不传就是全部。 */
+function layOut(rendered?: readonly Element[]) {
+  act(() => {
+    for (const observer of FakeResizeObserver.instances) observer.deliver(rendered);
+  });
+}
+
+beforeEach(() => {
+  scrollHeightReads = 0;
+  FakeResizeObserver.instances = [];
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
 });
 
@@ -60,6 +92,7 @@ describe("UserMessage", () => {
   it("renders short content without collapse interaction", () => {
     mockScrollHeight(40);
     render(<UserMessage message={makeUserBlock("短消息")} />);
+    layOut();
 
     const content = screen.getByText("短消息");
     expect(content.className).toContain("overflow-y-auto");
@@ -71,6 +104,7 @@ describe("UserMessage", () => {
   it("collapses long content by default with a fade and no scrollbar", () => {
     mockScrollHeight(600);
     render(<UserMessage message={makeUserBlock(LONG_CONTENT)} />);
+    layOut();
 
     const content = screen.getByText(/第 0 行超长输入/);
     expect(content.className).toContain("overflow-hidden");
@@ -83,6 +117,7 @@ describe("UserMessage", () => {
     const user = userEvent.setup();
     mockScrollHeight(600);
     render(<UserMessage message={makeUserBlock(LONG_CONTENT)} />);
+    layOut();
 
     const content = screen.getByText(/第 0 行超长输入/);
     await user.click(content);
@@ -107,6 +142,7 @@ describe("UserMessage", () => {
         <button type="button">elsewhere</button>
       </div>,
     );
+    layOut();
 
     const content = screen.getByText(/第 0 行超长输入/);
     await user.click(content);
@@ -115,6 +151,70 @@ describe("UserMessage", () => {
     await user.click(screen.getByRole("button", { name: "elsewhere" }));
     expect(content).toHaveAttribute("aria-expanded", "false");
     expect(content.className).toContain("overflow-hidden");
+  });
+
+  it("reads no layout while mounting and measures only the messages the browser has laid out", () => {
+    mockScrollHeight(600);
+    const total = 60;
+    render(
+      <>
+        {Array.from({ length: total }, (_, index) => (
+          <UserMessage key={index} message={{ ...makeUserBlock(`${LONG_CONTENT}\n第 ${index} 条`), id: `user-${index}` }} />
+        ))}
+      </>,
+    );
+    const contents = screen.getAllByText(/第 0 行超长输入/);
+    expect(contents).toHaveLength(total);
+    // 挂载时读一次 scrollHeight，就要把所在的轮强制排版一遍：会话有多少轮就付多少次。
+    expect(scrollHeightReads).toBe(0);
+    // 还没量过：按折叠高度排版，没有渐隐，也不能点开。
+    for (const content of contents) {
+      expect(content.className).toContain("overflow-hidden");
+      expect(content.className).not.toContain("cursor-pointer");
+      expect(content).not.toHaveAttribute("aria-expanded");
+    }
+    expect(document.querySelector(".user-content-fade")).toBeNull();
+
+    // 只有视口附近的 3 条被渲染出来：只量这 3 条。
+    layOut(contents.slice(-3));
+    expect(scrollHeightReads).toBe(3);
+    expect(document.querySelectorAll(".user-content-fade")).toHaveLength(3);
+    expect(contents[total - 1]).toHaveAttribute("aria-expanded", "false");
+    expect(contents[0]).not.toHaveAttribute("aria-expanded");
+
+    // 往上滚，其余的被渲染出来时才量。
+    layOut();
+    expect(scrollHeightReads).toBe(total);
+    expect(document.querySelectorAll(".user-content-fade")).toHaveLength(total);
+  });
+
+  it("shares one observer across messages and releases it with the last one", () => {
+    const messages = (ids: readonly string[]) => <>{ids.map((id) => <UserMessage key={id} message={{ ...makeUserBlock(`消息 ${id}`), id }} />)}</>;
+    const view = render(messages(["user-1", "user-2"]));
+    expect(FakeResizeObserver.instances).toHaveLength(1);
+    const [observer] = FakeResizeObserver.instances;
+    expect(observer.owed.size).toBe(2);
+    view.rerender(messages(["user-1"]));
+    expect(observer.owed.size).toBe(1);
+    expect(observer.disconnected).toBe(false);
+    view.unmount();
+    expect(observer.disconnected).toBe(true);
+    expect(FakeResizeObserver.instances).toHaveLength(1);
+  });
+
+  it("measures again when the content changes", () => {
+    mockScrollHeight(40);
+    const view = render(<UserMessage message={makeUserBlock("短消息")} />);
+    layOut();
+    expect(screen.getByText("短消息")).not.toHaveAttribute("aria-expanded");
+
+    mockScrollHeight(600);
+    view.rerender(<UserMessage message={makeUserBlock(LONG_CONTENT)} />);
+    layOut();
+    const content = screen.getByText(/第 0 行超长输入/);
+    expect(content).toHaveAttribute("aria-expanded", "false");
+    expect(content.className).toContain("overflow-hidden");
+    expect(document.querySelector(".user-content-fade")).not.toBeNull();
   });
 
   it("opens a sent image attachment through the provided preview action", async () => {

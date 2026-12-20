@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RuntimeJsonValue, SessionGrant } from "@actspace/shared/runtime-v2";
 import { ToolRuntime, type ApprovalBroker, type ApprovalRequest, type ToolCapabilitySet, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
@@ -17,7 +17,7 @@ beforeAll(async () => {
   await writeFile(join(outsideDir, "a.pdf"), "%PDF-1.7\n");
   await writeFile(join(outsideDir, "b.pdf"), "%PDF-1.7\n");
 });
-afterAll(async () => { await rm(workspaceRoot, { recursive: true, force: true }); });
+afterAll(async () => { for (const dir of [workspaceRoot, dirname(outsideDir)]) await rm(dir, { recursive: true, force: true }); });
 
 const capabilitySet: ToolCapabilitySet = { ids: ["filesystem.read", "network"], has: () => true, get: <T>() => ({}) as T };
 function environment(options: { broker?: ApprovalBroker; grants: SessionGrant[]; trusted?: ReadonlySet<string> }): ToolPreparedEnvironment {

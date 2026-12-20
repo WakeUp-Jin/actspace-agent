@@ -12,7 +12,7 @@ import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { once } from "node:events";
-import { createServer } from "node:net";
+import { waitForHostStart } from "./fixtures/host-start.mjs";
 
 const require = createRequire(realpathSync(resolve("packages/host/agent-host/package.json")));
 const { WebSocket } = require("ws");
@@ -51,15 +51,6 @@ function client(port) {
   };
 }
 
-async function freePort() {
-  const reservation = createServer();
-  reservation.listen(0, "127.0.0.1");
-  await once(reservation, "listening");
-  const { port } = reservation.address();
-  await new Promise((resolve) => reservation.close(resolve));
-  return port;
-}
-
 test("item 19: Host RPC sessions.create with a global Agent id creates a session it owns; a local or missing Agent is refused with the reason", {
   timeout: 180_000,
 }, async () => {
@@ -84,14 +75,13 @@ test("item 19: Host RPC sessions.create with a global Agent id creates a session
   await writeFile(localFile, JSON.stringify({ ...local, scope: { space: "spc_elsewhere" } }, null, 2));
 
   const config = join(dataRoot, "host.json");
-  const port = await freePort();
   const env = { ...process.env };
   await writeFile(
     config,
     JSON.stringify({
       schemaVersion: 1,
       dataRoot,
-      listen: { address: "127.0.0.1", port },
+      listen: { address: "127.0.0.1", port: 0 },
       allowedOrigins: [],
       workspaces: [{ id: "main", name: "Fixture", path: workspace }],
     }),
@@ -101,26 +91,12 @@ test("item 19: Host RPC sessions.create with a global Agent id creates a session
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  let output = "",
-    error = "";
+  let error = "";
   host.stderr.on("data", (bytes) => {
     error += bytes;
   });
   try {
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`Host start timed out ${error}`)), 60_000);
-      host.stdout.on("data", (bytes) => {
-        output += bytes;
-        if (output.includes("hostId")) {
-          clearTimeout(timer);
-          resolve();
-        }
-      });
-      host.once("exit", (code) => {
-        clearTimeout(timer);
-        reject(new Error(`Host exited ${code}: ${error}`));
-      });
-    });
+    const { port } = await waitForHostStart(host, { timeoutMs: 60_000 });
     const management = async (command) =>
       JSON.parse((await exec(process.execPath, [cli, "host", command, "--config", config], { env })).stdout);
     const rpc = client(port);

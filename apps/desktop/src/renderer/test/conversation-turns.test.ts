@@ -177,6 +177,68 @@ describe("createTurnNavigationItems", () => {
     ]);
     expect(createTurnNavigationItems(turns, false).map((item) => item.input)).toEqual(["2 条批注", "1 个附件"]);
   });
+
+  it("previews only the start of a long reply, across blocks, without splitting a surrogate pair", () => {
+    const preview = (...contents: string[]) => createTurnNavigationItems(
+      groupMessagesIntoTurns([msg("user", "u"), ...contents.map((content, index) => msg("assistant", `a${index}`, { content }))]),
+      false,
+    )[0].reply;
+    expect(preview("字".repeat(5_000))).toBe("字".repeat(2_000));
+    // 两块之间的空行算 2 个字符：第二块只剩 2000 - 1500 - 2 = 498 个。
+    expect(preview("x".repeat(1_500), "y".repeat(1_500), "z")).toBe(`${"x".repeat(1_500)} ${"y".repeat(498)}`);
+    expect(preview(`${"a".repeat(1_999)}😀tail`)).toBe("a".repeat(1_999));
+  });
+
+  // 流式时来了一批文字：消息数组是新的，只有最后一块换成了新对象。
+  it.each([1_000, 10_000])("hands back the same item for every unchanged turn when the last of %i turns grows", (count) => {
+    const messages = Array.from({ length: count }, (_, index) => [msg("user", `u${index}`), msg("assistant", `a${index}`, { content: `reply ${index}` })]).flat();
+    const before = createTurnNavigationItems(groupMessagesIntoTurns(messages), true);
+    const frame = [...messages.slice(0, -1), msg("assistant", `a${count - 1}`, { content: `reply ${count - 1} and more` })];
+    const after = createTurnNavigationItems(groupMessagesIntoTurns(frame), true);
+    expect(after.filter((item, index) => item !== before[index])).toEqual([
+      { id: `u${count - 1}`, input: `u${count - 1}`, reply: `reply ${count - 1} and more`, pending: true },
+    ]);
+  });
+
+  it("keeps the streaming turn's item once its reply has outgrown the preview", () => {
+    const user = msg("user", "u");
+    const items = (reply: string) => createTurnNavigationItems(groupMessagesIntoTurns([user, msg("assistant", "a", { content: reply })]), true);
+    const long = "字".repeat(3_000);
+    const first = items(long)[0];
+    expect(items(`${long}又来了一段`)[0]).toBe(first);
+    // 还在预览范围里的回复每批文字都变，给新对象。
+    expect(items("短")[0]).not.toBe(first);
+  });
+
+  it("takes the same final reply as splitTurnMessages, whatever sits at the end of the turn", () => {
+    const reply = (...messages: MessageBlock[]) => createTurnNavigationItems(groupMessagesIntoTurns([msg("user", "u"), ...messages]), false)[0].reply;
+    const a = msg("assistant", "a", { content: "甲" });
+    const b = msg("assistant", "b", { content: "乙" });
+    const pluginEdit = msg("background_notice", "n", { taskKind: "plugin-edit", opensTurn: false });
+    const sequences: MessageBlock[][] = [
+      [], [a], [a, b], [msg("tool", "t"), a, b], [a, msg("tool", "t"), b], [a, msg("error", "e"), b], [msg("tool", "t"), a, pluginEdit, b, msg("error", "e")],
+      [a, msg("tool", "t")], [msg("error", "e")], [msg("assistant", "empty", { content: "" })],
+    ];
+    for (const messages of sequences) {
+      const joined = splitTurnMessages(messages).finalReply.map((message) => (message as { content: string }).content).join("\n\n");
+      expect(reply(...messages)).toBe(joined ? joined.replace(/\s+/g, " ").trim() : null);
+    }
+  });
+
+  it("gives a new item when the final reply, or whether the turn is pending, changes", () => {
+    const user = msg("user", "u");
+    const reply = msg("assistant", "a", { content: "reply" });
+    const item = (messages: MessageBlock[], streaming = false) => createTurnNavigationItems(groupMessagesIntoTurns(messages), streaming)[0];
+    const first = item([user, reply]);
+    expect(item([user, reply])).toBe(first);
+    // 运行失败的错误排在轮次末尾，不算最终回复。
+    expect(item([user, reply, msg("error", "failed")])).toBe(first);
+    expect(item([user, reply], true)).toEqual({ ...first, pending: true });
+    expect(item([user, msg("assistant", "a", { content: "edited" })]).reply).toBe("edited");
+    // 回复后面又来了工具调用：前面那段成了过程里的旁白。
+    expect(item([user, reply, msg("tool", "t")]).reply).toBeNull();
+    expect(item([user, reply])).toEqual(first);
+  });
 });
 
 describe("workDurationMs", () => {

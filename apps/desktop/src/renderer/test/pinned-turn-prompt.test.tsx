@@ -114,6 +114,42 @@ describe("PinnedTurnPrompt", () => {
     expect(screen.queryByLabelText(/^任务/)).not.toBeInTheDocument();
   });
 
+  it("流式时只有最后一轮的内容在变：不重挂滚动监听，也不读布局", async () => {
+    const view = render(<Harness />);
+    scrollTo(400);
+    await screen.findByRole("button", { name: /^回到提问/ });
+    const listen = vi.spyOn(screen.getByTestId("scroller"), "addEventListener");
+    rectSpy.mockClear();
+    // 每来一批文字 turns 都是新数组、最后一轮是新对象；首尾的 id 和条数不变。
+    for (let batch = 0; batch < 100; batch++) {
+      view.rerender(<Harness turns={[TURNS[0], { ...TURNS[1], messages: [{ kind: "assistant", id: "a2", content: `第 ${batch} 批`, createdAt: "2026-10-31T00:00:00.000Z" } as MessageBlock] }]} />);
+    }
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(listen).not.toHaveBeenCalled();
+    expect(rectSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^回到提问：macOS/ })).toBeInTheDocument();
+  });
+
+  it("轮次列表变了（新的一轮、前插历史）不等滚动就重新量一次", async () => {
+    const view = render(<Harness />);
+    scrollTo(2200);
+    await screen.findByRole("button", { name: "回到提问：那 Linux 上对应的机制是什么？" });
+
+    // 末尾多了一轮，排在视口顶部之上 100px 处。没有滚动事件。
+    const appended = [...TURNS, { id: "t3", user: user("u3", "第三个问题"), messages: [] }];
+    view.rerender(<Harness turns={appended} />);
+    place("turn-t2", -1100, -100);
+    place("turn-t3", -100, 900);
+    place("card-t3", -84, -30);
+    expect(await screen.findByRole("button", { name: "回到提问：第三个问题" })).toBeInTheDocument();
+
+    // 前面插进一轮：原来的下标指到了别的轮，重新量之后还是第三轮。
+    view.rerender(<Harness turns={[{ id: "t0", user: user("u0", "更早的提问"), messages: [] }, ...appended]} />);
+    expect(screen.queryByTestId("pinned-turn-prompt")).not.toBeInTheDocument();
+    place("turn-t0", -4000, -2200);
+    expect(await screen.findByRole("button", { name: "回到提问：第三个问题" })).toBeInTheDocument();
+  });
+
   it("只发批注的一轮写「N 条批注」，不是空行", async () => {
     const annotationOnly = { ...user("u1", ""), responseAnnotations: [{ annotationId: "a" }, { annotationId: "b" }] } as unknown as UserBlock;
     render(<Harness turns={[{ id: "t1", user: annotationOnly, messages: [] }, TURNS[1]]} />);

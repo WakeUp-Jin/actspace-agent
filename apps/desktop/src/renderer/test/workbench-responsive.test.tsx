@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { useState } from "react";
@@ -228,14 +228,14 @@ describe("WorkbenchLayout narrow window behavior", () => {
 
     // 焦点不在浮层里（例如选区菜单）时，Esc 由 Radix 在 document 上处理，窗口上的 Esc 处理要跳过它。
     await user.click(usage);
-    (document.activeElement as HTMLElement).blur();
+    act(() => (document.activeElement as HTMLElement).blur());
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "上下文用量" })).not.toBeInTheDocument();
     expect(screen.getByTestId("compact-right-panel-overlay")).toBeInTheDocument();
 
     // 圆环的 Tooltip 也是 Radix 浮层，会先吃掉一次 Esc；失焦并移开指针后，Esc 才轮到右侧面板。
     await user.unhover(usage);
-    usage.blur();
+    act(() => usage.blur());
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("compact-right-panel-overlay")).not.toBeInTheDocument();
   });

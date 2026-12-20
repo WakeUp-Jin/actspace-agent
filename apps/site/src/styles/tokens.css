@@ -1,60 +1,61 @@
 :root {
   color-scheme: light;
-  /* 引用块：暖纸底 + 暖灰竖线，不再用冷紫。 */
-  --site-quote-surface: #ebe9e3;
-  --site-quote-border: #b9b5ab;
-  --site-quote-ink: #3f3c36;
-  /* V4 纸本：暖纸画布、纸面窗口、墨色正文。 */
-  --site-canvas: #f2f1ed;
-  --site-canvas-soft: #ebe9e3;
-  --site-paper: #fbfaf7;
+  /* V8「暖白」：暖白底、白色面板、近黑正文。取舍见 apps/site/DESIGN.md。 */
+  --site-canvas: #faf9f5;
+  --site-canvas-soft: #f0eee6;
+  /* 浅色按钮：底、描边、悬停 */
+  --site-quiet: #e8e6dc;
+  --site-quiet-line: #d9d6ca;
+  --site-quiet-hover: #dedbcf;
+  --site-paper: #ffffff;
   --site-surface: #ffffff;
-  --site-ink: #1d1c1a;
-  --site-body: #5d5a53;
-  --site-muted: #8a8780;
-  --site-line: #dcd9d1;
-  --site-line-strong: #b9b5ab;
-  --site-action: #1d1c1a;
-  --site-on-action: #ffffff;
-  /* 品牌紫取自 Logo，是全站唯一强调色；每屏大面积使用不超过两处。 */
+  --site-ink: #141413;
+  --site-body: #3d3d3a;
+  --site-muted: #5e5d59;
+  --site-line: #e6e4db;
+  --site-line-strong: #cfcdc3;
+  --site-action: #141413;
+  --site-action-hover: #30302e;
+  --site-on-action: #faf9f5;
+  --site-quote-surface: #f0eee6;
+  --site-quote-border: #cfcdc3;
+  --site-quote-ink: #3d3d3a;
+  /* 品牌紫取自 Logo，只用在「正在起作用」的东西上：点亮的插件、当前所在的位置、批准后的状态。 */
   --site-accent: #6d4fc2;
   --site-accent-soft: #f2eefb;
-  --site-accent-line: #cdbdf0;
+  --site-good: #2c6a4b;
   /* 与博客角色插画背景同色，插画放在上面不会出现色差。 */
   --site-peach: #fde0cf;
-  /* 路线图状态：已上线 / 进行中。 */
-  --site-live: #2f6b4d;
+  /* 放截图和界面示意的底板：平铺，不加渐变和噪点。 */
+  --site-tint-peach: #f0d8c8;
+  --site-tint-lilac: #dad4ec;
+  --site-tint-sage: #cddfd3;
+  /* 深色区块：首页结尾和页脚。 */
+  --site-night: #141413;
+  --site-night-panel: #1f1e1d;
+  --site-night-line: #3a3937;
+  --site-night-ink: #faf9f5;
+  --site-night-muted: #b5b3aa;
+  /* 开发计划状态：已上线 / 进行中。 */
+  --site-live: #2c6a4b;
   --site-live-soft: #dcebe0;
   --site-wip: #8a6420;
   --site-wip-soft: #efe5cf;
-  --site-operational: #2b9a68;
-  --site-operational-soft: #dceee4;
-  --site-warning: #a87218;
-  --site-danger: #c74747;
   --site-focus: var(--site-accent);
-  --site-shadow: rgba(29, 28, 26, 0.12);
+  --site-shadow: rgba(20, 20, 19, 0.12);
   --site-overlay: rgba(14, 13, 11, 0.6);
-  /* 舞台色场：桃 + 灰蓝、薄荷 + 柠檬。只用于舞台底板。 */
-  --stage-peach: #efc3a6;
-  --stage-peach-soft: #f4d9c6;
-  --stage-peach-base: #e6cdbb;
-  --stage-slate: #8fa3b8;
-  --stage-slate-soft: #b7c5d3;
-  --stage-mint: #b9d9c7;
-  --stage-mint-deep: #9cc5ae;
-  --stage-mint-base: #cfe3d2;
-  --stage-lemon: #efe3a0;
-  --stage-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .2  0 0 0 0 .18  0 0 0 0 .15  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  --site-page: min(1360px, calc(100% - 2 * clamp(16px, 4.8vw, 40px)));
-  --site-reading: min(680px, calc(100vw - 40px));
+  /* 博客封面上的噪点：盖住角色插画 PNG 的暗角接缝，只给博客封面用。 */
+  --site-cover-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .2  0 0 0 0 .18  0 0 0 0 .15  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --site-page: min(1312px, 100% - 2 * clamp(20px, 4.5vw, 64px));
+  --site-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --site-font-sans:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  /* 标题衬线：系统字体，不加载 Web 字体（国内加载不稳）。 */
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  /* 标题衬线：自托管的 Noto Serif SC SemiBold，只有 600 一个字重，用的地方都写 font-weight: 600。
+     前两个是自托管的两层（styles/fonts.css），后面是字体没到之前的系统衬线。 */
   --site-font-display:
-    Charter, "Songti SC", "Noto Serif SC", "Noto Serif CJK SC",
-    "Source Han Serif SC", Georgia, serif;
-  --site-font-serif: var(--site-font-display);
+    "ActSpace Serif", "ActSpace Serif Rest", "Songti SC", "Noto Serif CJK SC",
+    "Source Han Serif SC", SimSun, Georgia, serif;
   --site-font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", "JetBrains Mono", Menlo, monospace;
 

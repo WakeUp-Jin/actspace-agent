@@ -1,12 +1,18 @@
 import { readFile, mkdtemp, mkdir, writeFile, rm, copyFile } from "node:fs/promises";
-import { isBuiltin } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, isAbsolute, join, posix, relative, sep } from "node:path";
-import ts from "typescript";
+import type ts from "typescript";
 import { isLexicallyInside, relativePathInside } from "@actspace/shared";
 import { artifactHash, publishPluginArtifact, type PluginArtifact, type PluginManifest, type SharedArtifactModule } from "@actspace/cordis-adapter";
 import { bundleManifest, readBundleFolder, walk, type EditFailure } from "@actspace/harness-repo";
 
 const NODE_PATH = { relative, isAbsolute, sep };
+/**
+ * TypeScript is 8.7 MB and takes about 0.3 s to load. Checking or building a bundle needs it and starting the Host
+ * does not, so the first check or build loads it. `require` keeps `checkImports` synchronous.
+ */
+let loadedCompiler: typeof ts | undefined;
+const compiler = (): typeof ts => loadedCompiler ??= createRequire(import.meta.url)("typescript") as typeof ts;
 /** `./x` or `../x`: resolved inside the bundle. */
 const RELATIVE_SPECIFIER = /^\.\.?\//;
 
@@ -31,6 +37,7 @@ export async function readBundleSources(bundleRoot: string, prefix = ""): Promis
 
 /** `import type …`, `import { type A, type B } …`, `export type … from`: erased by the build, so only the type check needs them. */
 function isTypeOnlyDeclaration(node: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  const ts = compiler();
   if (ts.isExportDeclaration(node)) return node.isTypeOnly || (node.exportClause !== undefined && ts.isNamedExports(node.exportClause) && node.exportClause.elements.length > 0 && node.exportClause.elements.every((element) => element.isTypeOnly));
   const clause = node.importClause;
   if (clause === undefined) return false;
@@ -46,6 +53,7 @@ function isTypeOnlyDeclaration(node: ts.ImportDeclaration | ts.ExportDeclaration
  * one that the published plugin types do not have.
  */
 export function checkImports(files: readonly SourceFile[], allowed: readonly string[], root = ""): EditFailure[] {
+  const ts = compiler();
   const allowedSet = new Set(allowed);
   const failures: EditFailure[] = [];
   for (const file of files) {
@@ -102,6 +110,7 @@ export function checkImports(files: readonly SourceFile[], allowed: readonly str
 export async function checkTypes(bundleRoot: string, typesRoot: string, prefix = ""): Promise<EditFailure[]> {
   const rootNames = (await walk(bundleRoot, bundleRoot)).filter((file) => !file.startsWith("context/") && TS_FILE.test(file)).map((file) => join(bundleRoot, ...file.split("/")));
   if (rootNames.length === 0) return [];
+  const ts = compiler();
   const config = ts.readConfigFile(join(typesRoot, "tsconfig.json"), ts.sys.readFile);
   if (config.error) throw new Error(`类型声明目录 ${typesRoot} 不可用：${ts.flattenDiagnosticMessageText(config.error.messageText, "\n")}`);
   const parsed = ts.parseJsonConfigFileContent({ compilerOptions: config.config.compilerOptions, files: [] }, ts.sys, typesRoot);
@@ -146,6 +155,7 @@ export async function buildBundle(input: BuildBundleInput): Promise<BuildResult>
   const read = await readBundleFolder(input.bundleRoot);
   if (!read.ok) return { ok: false, failures: read.failures.map((failure) => ({ ...failure, stage: "build" })) };
   const bundle = read.value;
+  const ts = compiler();
   const failures: EditFailure[] = [];
   const outputs = new Map<string, Buffer>();
   for (const file of bundle.files) {
@@ -236,6 +246,7 @@ export async function rebuildFromSource(input: RebuildInput): Promise<BuildResul
 }
 
 function diagnosticFailure(diagnostic: ts.Diagnostic, bundleRoot: string, prefix: string, stage: "check" | "build", fallbackFile?: string): EditFailure {
+  const ts = compiler();
   const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
   const fileName = diagnostic.file?.fileName;
   const inside = fileName ? relativePathInside(NODE_PATH, bundleRoot, fileName) : null;
@@ -252,6 +263,7 @@ function diagnosticFailure(diagnostic: ts.Diagnostic, bundleRoot: string, prefix
 
 /** Bare specifiers (not relative, not `node:`) imported by an emitted module. */
 function bareImports(path: string, text: string): string[] {
+  const ts = compiler();
   const ast = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
   const out: string[] = [];
   const add = (literal: ts.Expression | undefined) => {

@@ -1,9 +1,0 @@
----
-// 段落之间的一道标记：一条细线、一个小标签和一句引子。用来给几个功能块分组，不抢功能块标题。
-interface Props { label: string; note?: string; id?: string; }
-const { label, note, id } = Astro.props;
----
-<div class="wrap mark" id={id}>
-  <span class="mark-label">{label}</span>
-  {note && <p>{note}</p>}
-</div>

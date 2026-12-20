@@ -73,6 +73,22 @@
       ]
     },
     {
+      "id": "model-catalog-out-of-frontend",
+      "what": "生成的模型目录不进桌面渲染端和 Web 的首屏：@actspace/shared 除 ./model-catalog-data 之外的入口都不加载它（143edf7b）",
+      "tests": [
+        { "file": "packages/util/shared/src/test/model-catalog-entry-boundary.test.ts", "name": "不加载生成的模型目录" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" }
+      ]
+    },
+    {
+      "id": "highlight-single-copy",
+      "what": "渲染端的构建产物里只有一份 highlight.js（c9f97746）",
+      "tests": [
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" }
+      ]
+    },
+    {
       "id": "render-isolation",
       "what": "流式每一帧只重渲染正在写的那条消息，侧栏、输入框、右侧面板的外壳不动（2d007c7b）",
       "tests": [
@@ -88,6 +104,32 @@
         { "file": "apps/desktop/src/renderer/test/render-caches-bounded.test.tsx", "name": "LruCache evicts the least recently used entries by cost and skips oversize entries" },
         { "file": "apps/desktop/src/renderer/test/render-caches-bounded.test.tsx", "name": "keeps markdown images by bytes: hits for a stable loader, evicts the oldest past the budget" },
         { "file": "apps/desktop/src/renderer/test/render-caches-bounded.test.tsx", "name": "bounds the file application cache by entry count and keeps recent entries" }
+      ]
+    },
+    {
+      "id": "user-message-no-mount-layout",
+      "what": "用户消息挂载时不读布局，要不要折叠由共用的 ResizeObserver 在排版后量，切换会话不再每轮强制排版一遍（2dc85d60）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/user-message.test.tsx", "name": "reads no layout while mounting and measures only the messages the browser has laid out" },
+        { "file": "apps/desktop/src/renderer/test/user-message.test.tsx", "name": "shares one observer across messages and releases it with the last one" },
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "mounting a finished turn reads no layout" }
+      ]
+    },
+    {
+      "id": "entry-animation-settled-per-frame",
+      "what": "入场动画只在刚挂载时播：同一帧里挂载的轮共用一个监听和一次计时，不随轮数增长；没被渲染过的历史轮不留动画对象（12f0e200）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "turns mounted in the same frame share one listener and one timer, released when the window ends" },
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "rows that have not started their entry animation by the end of the entry window never play it" }
+      ]
+    },
+    {
+      "id": "settled-markdown-split-cache",
+      "what": "写完的回复的分块结果按内容缓存、按字符数淘汰，切回打开过的会话时不再为了切块整条解析一遍（34b78a8c）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-split-cache.test.tsx", "name": "切回打开过的会话时，每条回复不再为了切块整条解析一遍" },
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-split-cache.test.tsx", "name": "正在写的回复每次解析的半截内容不进缓存" },
+        { "file": "apps/desktop/src/renderer/test/render-caches-bounded.test.tsx", "name": "keeps settled markdown splits by characters: hits for the same content, evicts the oldest past the budget" }
       ]
     },
     {
@@ -134,6 +176,17 @@
       "tests": [
         { "file": "apps/desktop/src/renderer/test/conversation-turns.test.ts", "name": "bounds layout reads around the previous turn for" },
         { "file": "apps/desktop/src/renderer/test/conversation-turns.test.ts", "name": "only notifies the previous and next markers among" }
+      ]
+    },
+    {
+      "id": "stream-turn-chrome-bounded",
+      "what": "流式时每来一批文字，轮次导航只重渲染正在输出的那一个刻度，吸顶提问条不重挂监听、不读布局，都不随轮次数增长（090ebae6、c2b5fb92、2fad49cd）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/conversation-turns.test.ts", "name": "hands back the same item for every unchanged turn when the last of" },
+        { "file": "apps/desktop/src/renderer/test/conversation-turns.test.ts", "name": "keeps the streaming turn's item once its reply has outgrown the preview" },
+        { "file": "apps/desktop/src/renderer/test/turn-rail-render.test.tsx", "name": "re-renders one marker per batch of text however many turns there are" },
+        { "file": "apps/desktop/src/renderer/test/turn-rail-render.test.tsx", "name": "stops rendering once the reply has outgrown the preview" },
+        { "file": "apps/desktop/src/renderer/test/pinned-turn-prompt.test.tsx", "name": "流式时只有最后一轮的内容在变：不重挂滚动监听，也不读布局" }
       ]
     },
     {
@@ -197,10 +250,33 @@
     },
     {
       "id": "startup-budget",
-      "what": "启动时加载的代码不悄悄变多：Host 就绪前加载的模块和第三方包、渲染端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）",
+      "what": "启动时加载的代码不悄悄变多：Host 就绪前加载的模块和第三方包、渲染端和 Web 端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）",
       "tests": [
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" },
-        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" }
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" }
+      ]
+    },
+    {
+      "id": "im-libraries-on-demand",
+      "what": "飞书 SDK 和邮件收发库第一次用到时才加载，没有配置飞书、邮箱的 Host 启动时不加载它们（性能清单「启动」S2、S3）",
+      "tests": [
+        { "file": "packages/im/im-feishu/src/test/lazy-sdk.test.ts", "name": "loads the Feishu SDK on the first call that talks to Feishu, not when the plugin module loads" },
+        { "file": "packages/im/im-email/src/test/lazy-libraries.test.ts", "name": "loads imapflow and nodemailer when a mailbox is first connected, not when the plugin module loads" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" }
+      ]
+    },
+    {
+      "id": "plugin-import-tables",
+      "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript（性能清单「启动」S1）",
+      "tests": [
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "parses a module once, however often its bytes are admitted" },
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "admits the text it wrote without parsing it, and relocates it exactly as a process that parses it" },
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "uses a table made ahead of time instead of parsing, only for the bytes it was made from" },
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "does not load TypeScript until a module has to be parsed" },
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "keeps at most 1024 tables and drops the one used longest ago" },
+        { "file": "packages/core/runtime/src/harness/default-harness-import-tables.test.ts", "name": "publishes and admits the default Harness without parsing a module" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" }
       ]
     }
   ]

@@ -7,13 +7,15 @@ import { evolutionStateFile, nextOccurrence, normalizeEvolutionState, readEvolut
 describe("evolution state", () => {
   it("round-trips through state.json and treats a broken file as empty", async () => {
     const root = await mkdtemp(join(tmpdir(), "p5-state-"));
-    expect(await readEvolutionState(root)).toEqual({ schemaVersion: 1 });
-    const state = { schemaVersion: 1 as const, nextRunAt: "2026-12-03T03:00:00.000Z", missedSchedule: true, lastRun: { runId: "r1", trigger: "manual" as const, startedAt: "2026-12-02T00:00:00.000Z", outcome: "failed" as const, endedAt: "2026-12-02T00:01:00.000Z", error: "x" } };
-    await writeEvolutionState(root, state);
-    expect(JSON.parse(await readFile(evolutionStateFile(root), "utf8"))).toEqual(state);
-    expect(await readEvolutionState(root)).toEqual(state);
-    await writeFile(evolutionStateFile(root), "{ not json");
-    expect(await readEvolutionState(root)).toEqual({ schemaVersion: 1 });
+    try {
+      expect(await readEvolutionState(root)).toEqual({ schemaVersion: 1 });
+      const state = { schemaVersion: 1 as const, nextRunAt: "2026-12-03T03:00:00.000Z", missedSchedule: true, lastRun: { runId: "r1", trigger: "manual" as const, startedAt: "2026-12-02T00:00:00.000Z", outcome: "failed" as const, endedAt: "2026-12-02T00:01:00.000Z", error: "x" } };
+      await writeEvolutionState(root, state);
+      expect(JSON.parse(await readFile(evolutionStateFile(root), "utf8"))).toEqual(state);
+      expect(await readEvolutionState(root)).toEqual(state);
+      await writeFile(evolutionStateFile(root), "{ not json");
+      expect(await readEvolutionState(root)).toEqual({ schemaVersion: 1 });
+    } finally { await rm(root, { recursive: true, force: true }); }
   });
 
   it("serves complete snapshots during frequent reads and replacements", async () => {

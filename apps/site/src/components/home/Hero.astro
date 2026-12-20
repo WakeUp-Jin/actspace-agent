@@ -1,23 +1,26 @@
 ---
+// 首屏：上面一句话和下载，下面是插件舞台（四周的插件可以开关）。
 import PluginStage from './PluginStage.astro';
-import { RELEASES_URL } from '../../lib/home-features';
+import { RELEASES_URL } from '../../lib/site-links';
 import { sitePath } from '../../lib/site-path';
 ---
-<section class="hero" aria-labelledby="hero-title">
-  <div class="wrap hero-inner">
-    <div class="hero-top">
-      <div>
-        <h1 id="hero-title" tabindex="-1"><span>自我改进的 Harness</span></h1>
-      </div>
-      <div>
-        <p class="lede"><b>Agent 在你的电脑上读代码、跑命令、改文件。</b>用久了，它会按你的项目改进自己的 Harness（工具、提示词和上下文规则），改之前先评估，由你批准。开源，模型自己接。</p>
-        <div class="hero-actions">
-          <a class="button primary" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载 ActSpace <span aria-hidden="true">↗</span></a>
-          <a class="text-link" href={sitePath('/docs/getting-started/')}>快速开始 <span class="arrow" aria-hidden="true">→</span></a>
-        </div>
+<section class="wrap hero" aria-labelledby="hero-title">
+  <div class="hero-top">
+    <div>
+      <h1 id="hero-title">自我改进的 Harness</h1>
+      <p class="meta">macOS、Windows、Linux · 模型自己接</p>
+    </div>
+    <div>
+      <p class="lede">开源的桌面 Agent，帮你读代码、跑命令、改文件。<br />用久了，它按你的项目改自己。你批准才生效。</p>
+      <div class="hero-actions">
+        <a class="btn btn-ink" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+          下载 ActSpace
+        </a>
+        <a class="btn btn-quiet" href={sitePath('/docs/getting-started/')}>快速开始</a>
       </div>
     </div>
-
-    <PluginStage class="stage stage-peach hero-stage" />
   </div>
+  <PluginStage class="plug-stage" />
+  <p class="hero-note">工具、行为、上下文都是插件。Agent 改自己，改的就是这些。</p>
 </section>

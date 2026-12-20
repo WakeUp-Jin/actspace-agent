@@ -8,7 +8,7 @@ export const actspacePaperTheme = {
   },
   tokenColors: [
     { settings: { foreground: "#2f2d29" } },
-    { scope: ["comment", "punctuation.definition.comment"], settings: { foreground: "#a39f96" } },
+    { scope: ["comment", "punctuation.definition.comment"], settings: { foreground: "#767369" } },
     {
       scope: ["keyword", "storage", "storage.type", "storage.modifier", "keyword.control", "keyword.operator.new", "keyword.operator.expression", "keyword.operator.logical.python"],
       settings: { foreground: "#7c4dcc" },

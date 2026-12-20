@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir } from "node:fs/promises";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { after } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { HostAuth } from "../../../packages/host/agent-host/dist/auth.js";
 import { HostGateway } from "../../../packages/host/agent-host/dist/server.js";
@@ -72,8 +73,14 @@ export async function endpoint(base, roster, options = {}, listenPort = 0) {
   };
 }
 
+// The data of every loop made in this test file, removed after the file's last test. `close` can't remove it: a test
+// may close a loop and restart its endpoints on the same data.
+const bases = [];
+after(() => Promise.all(bases.map(base => rm(base, { recursive: true, force: true, maxRetries: 3 }))));
+
 export async function loop({ rosterA, rosterB, optionsA, optionsB } = {}) {
   const base = await mkdtemp(join(process.env.ACTSPACE_HOME || tmpdir(), "peer-loop-"));
+  bases.push(base);
   const a = await endpoint(join(base, "a"), rosterA, optionsA);
   let b;
   const close = async () => {

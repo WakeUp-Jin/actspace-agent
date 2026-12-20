@@ -4,10 +4,11 @@ import { IMAGE_CACHE_MAX_BYTES, clearMarkdownImageCache, loadCached } from "../c
 import { FILE_APPLICATIONS_CACHE_MAX_ENTRIES, clearFileApplicationsCache, useFileApplications } from "../components/turn-tail/useFileApplications";
 import { observeOverflow, observedOverflowCount } from "../components/messages/overflow-observer";
 import { ToolLogLine } from "../components/messages/ToolLogLine";
+import { SETTLED_SPLIT_CACHE_MAX_CHARS, clearSettledSplitCache, splitSettledMarkdown } from "../components/messages/markdown-blocks";
 import { LruCache } from "../lru-cache";
 import { setupBridge } from "./helpers/bridge";
 
-beforeEach(() => { clearMarkdownImageCache(); clearFileApplicationsCache(); });
+beforeEach(() => { clearMarkdownImageCache(); clearFileApplicationsCache(); clearSettledSplitCache(); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 it("LruCache evicts the least recently used entries by cost and skips oversize entries", () => {
@@ -48,6 +49,22 @@ it("keeps markdown images by bytes: hits for a stable loader, evicts the oldest 
   const other = vi.fn(async () => "data:image/png;base64,Z");
   await loadCached(other, "a");
   expect(other).toHaveBeenCalledTimes(1);
+});
+
+it("keeps settled markdown splits by characters: hits for the same content, evicts the oldest past the budget", () => {
+  const size = Math.floor(SETTLED_SPLIT_CACHE_MAX_CHARS / 3) - 1_000; // three fit, a fourth does not
+  // built fresh on every call: hits go by content, not by string identity
+  const reply = (tag: string) => `${tag}\n\n\`\`\`\n${"x".repeat(size)}\n\`\`\``;
+  const a = splitSettledMarkdown(reply("a"));
+  const b = splitSettledMarkdown(reply("b"));
+  const c = splitSettledMarkdown(reply("c"));
+  expect(splitSettledMarkdown(reply("a"))).toBe(a); // hit, also marks a as recent
+  splitSettledMarkdown(reply("d")); // evicts b (least recently used)
+  expect(splitSettledMarkdown(reply("a"))).toBe(a);
+  expect(splitSettledMarkdown(reply("c"))).toBe(c);
+  const again = splitSettledMarkdown(reply("b")); // was evicted -> split again
+  expect(again).not.toBe(b);
+  expect(again).toEqual(b);
 });
 
 it("bounds the file application cache by entry count and keeps recent entries", async () => {

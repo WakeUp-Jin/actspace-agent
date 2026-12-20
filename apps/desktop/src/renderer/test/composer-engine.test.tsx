@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockContextSnapshot } from "./fixtures/workbenchFixture";
 import { Composer } from "../components/Composer";
@@ -80,7 +80,7 @@ describe("外部引擎成员的右栏「+」菜单", () => {
     render(<SpaceObjectMenu spaceId="spc_x" />);
     await user.click(screen.getByRole("button", { name: "新建右侧面板对象" }));
     expect(await screen.findByRole("menuitem", { name: "上下文" })).toBeInTheDocument();
-    viewActions.forgetSpace("spc_x");
+    act(() => viewActions.forgetSpace("spc_x"));
   });
 });
 

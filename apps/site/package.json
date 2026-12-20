@@ -9,7 +9,9 @@
     "preview": "node ./run-astro.mjs preview --host 127.0.0.1 --port 8765",
     "check": "node ./run-astro.mjs check",
     "typecheck": "node ./run-astro.mjs check",
-    "test": "vitest run"
+    "test": "vitest run",
+    "fonts": "node ./scripts/heading-font.mjs",
+    "fonts:check": "node ./scripts/heading-font.mjs --check"
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "0.3.4",

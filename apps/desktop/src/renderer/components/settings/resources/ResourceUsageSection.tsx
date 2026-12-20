@@ -121,7 +121,7 @@ function Tile({ label, value, tone, axisLeft, axisRight, children }: {
       <div className="truncate text-act-xs text-text-faint">{label}</div>
       <div className={cn("mt-0.5 text-act-xl font-semibold leading-tight tracking-tight tabular-nums text-text-main", toneClass(tone))}>{value}</div>
       {children}
-      <div className="flex justify-between text-act-xxs text-text-subtle"><span>{axisLeft}</span><span>{axisRight}</span></div>
+      <div className="flex justify-between text-act-xxs text-text-faint"><span>{axisLeft}</span><span>{axisRight}</span></div>
     </div>
   );
 }

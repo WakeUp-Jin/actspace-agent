@@ -1,5 +1,18 @@
 # 官网与文档截图清单
 
+## 首页现在用哪几张（2026-12-20 V8）
+
+首页只用下面这些真实界面截图，都不再标注聚焦区域（以前的 `rect` 已随旧首页删掉，换图后不用再量）：
+
+| 区块 | 文件 |
+| --- | --- |
+| 几个 Agent 一起做 | `home/agent-roster.png`、`home/space-team.png`、`home/agent-servers.png` |
+| 全程看得见，要用的都有 | `home/context-panel.png`、`home/trajectory.png`、`home/approval.png`，以及文档的 `docs/tool-execution.png`、`docs/review-diff.png`、`docs/skills-library.png`、`docs/subagent-running.png`、`docs/model-connection.png`、`docs/usage.png` |
+
+`docs/subagent-running.png` 在 2026-12-20 重拍（旧图露出本机路径，放到首页不合适）：`mock=subagent-trajectory`，1180×632 视口、DPR2，收起会话侧栏，点「打开面板」再点「子 Agent」，移除底部提示条，不裁切。
+
+首屏的插件舞台和「它怎么改自己」的四块界面是按真实界面画的 HTML，不是截图。`home/evolution-list.png`、`home/evolution-detail.png` 现在只有文档在用。各张的拍法见下面两节。
+
 ## 2026-12-19 首页 V7 与新文档
 
 新功能的截图同样来自桌面端渲染进程的浏览器 mock（示例数据），在 Linux 上用 puppeteer-core 拍，字体别名同下文 `home/approval.png` 一行。每张都是 DPR3，拍之前用「收起会话侧栏」按钮收起侧栏，并移除页面底部的提示条（`[role=status].fixed`，mock 里固定有一条插件加载失败的提示）。
@@ -7,12 +20,12 @@
 | 文件 | 场景与参数 | 用在哪 |
 | --- | --- | --- |
 | `home/evolution-list.png` | `mock=harness-evolution`，1180×800 视口，裁 `[150, 44, 880, 740]` | 文档 Harness 自进化 |
-| `home/evolution-detail.png` | 同上，点开「bash 输出太长时，只留开头和结尾」，裁 `[150, 44, 880, 650]` | 首页「Harness 自进化」块、文档 Harness 自进化 |
-| `home/agent-roster.png` | `mock=space`，点侧栏「Agent 名册」，1180×800 视口，裁 `[40, 44, 1100, 640]` | 首页「Agent 名册」块、文档 Agent 名册 |
-| `home/space-team.png` | `mock=space`，点侧栏「结算页改版」，1180×800 视口，裁 `[0, 0, 1180, 700]` | 首页「Space」块、文档 Space |
-| `home/agent-servers.png` | `mock=hands&view=settings`，1180×800 视口，裁 `[346, 14, 704, 390]` | 文档 服务器上的 Agent 与「手」 |
+| `home/evolution-detail.png` | 同上，点开「bash 输出太长时，只留开头和结尾」，裁 `[150, 44, 880, 650]` | 文档 Harness 自进化 |
+| `home/agent-roster.png` | `mock=space`，点侧栏「Agent 名册」，1180×800 视口，裁 `[40, 44, 1100, 640]` | 首页「几个 Agent 一起做」、文档 Agent 名册 |
+| `home/space-team.png` | `mock=space`，点侧栏「结算页改版」，1180×800 视口，裁 `[0, 0, 1180, 700]` | 首页「几个 Agent 一起做」、文档 Space |
+| `home/agent-servers.png` | `mock=hands&view=settings`，1180×800 视口，裁 `[346, 14, 704, 390]` | 首页「几个 Agent 一起做」、文档 服务器上的 Agent 与「手」 |
 
-裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。聚焦区域 `rect` 在 `src/lib/home-features.ts`，量法是取对应元素的外框再除以裁切框；换图后必须重新量，`src/lib/test/home-features.test.ts` 只保证不出界。
+裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。
 
 `home/space.png`（2026-10 的前端演示界面「支付链路提速」，画面里还是 Actor）已删除：首页的 Space 块用的是按 Space V1 重拍的 `home/space-team.png`，引用旧图的 site-v6 原型也删了。旧图在 git 历史里。
 
@@ -24,7 +37,6 @@
 
 1. `pnpm --filter @actspace/desktop dev:renderer`，打开 `http://127.0.0.1:5173/?mock=<场景>`。
 2. 用 Chrome DevTools 协议设视口与 DPR，截图后用 sharp 裁切。侧栏用「收起会话侧栏」按钮收起；窄视口下侧栏会自动隐藏，要先点一次「会话侧栏」按钮。
-3. 换图后重新量 `src/lib/home-features.ts` 里每个要点的 `rect`。
 
 | 文件 | 场景与参数 |
 | --- | --- |
@@ -43,7 +55,7 @@
 | --- | --- |
 | `context-detail.png` / `docs/context-detail.png` | 格式测试会话；文档已改用 `docs/context-panel.png`，这张不再被引用 |
 | `review-workspace.png` | 侧栏仍是旧版（New Agent / Lab / Kairos）；首页已不用 |
-| `context-and-approval.png`、`docs/subagent-running.png` | 画面里露出本机路径或私人会话名 |
+| `context-and-approval.png` | 画面里露出本机路径或私人会话名 |
 
 ## 当前进度（2026-09-19）
 

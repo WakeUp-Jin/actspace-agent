@@ -1,4 +1,4 @@
-/* 更新日志 E2（DESIGN.md「更新日志」）：标题下一条每日节奏线；只展开最近一个月，更早的月份折成一行。 */
+/* 更新日志（DESIGN.md「更新日志」）：标题下一条每日节奏线；只展开最近一个月，更早的月份折成一行。 */
 .updates-page {
   --t-feature: #2f7d5b; --t-feature-soft: #e1efe6;
   --t-improvement: #6d4fc2; --t-improvement-soft: #f0ebfb;
@@ -10,8 +10,8 @@
 .updates-page .t-fix { --t: var(--t-fix); }
 
 .updates-head { margin-bottom: 28px; }
-.updates-head h1 { font: 650 40px/1.1 var(--sans); color: var(--site-ink); margin: 0; }
-.updates-head p { font-size: 14px; color: var(--site-muted); margin: 10px 0 0; }
+.updates-head h1 { font: 600 44px/1.15 var(--site-font-display); color: var(--site-ink); margin: 0; }
+.updates-head p { font-size: 16px; color: var(--site-muted); margin: 12px 0 0; }
 
 /* 节奏线：每天一根，柱高 = 当天条数；没有更新的日子是一道底线 */
 .update-rhythm { margin-bottom: 24px; }
@@ -25,19 +25,19 @@ a.update-rhythm-day:focus-visible { outline: 2px solid var(--site-focus); outlin
 .updates-page[data-filter="feature"] .update-rhythm-day:not(.is-empty) i { height: var(--h-feature); }
 .updates-page[data-filter="improvement"] .update-rhythm-day:not(.is-empty) i { height: var(--h-improvement); }
 .updates-page[data-filter="fix"] .update-rhythm-day:not(.is-empty) i { height: var(--h-fix); }
-.update-rhythm-ends { display: flex; justify-content: space-between; margin-top: 5px; font: 11px var(--mono); color: var(--site-muted); }
+.update-rhythm-ends { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--site-muted); font-variant-numeric: tabular-nums; }
 .update-tip { position: fixed; z-index: 60; pointer-events: none; max-width: 260px; padding: 8px 11px; border-radius: 9px; background: var(--site-ink); color: var(--site-on-action); font-size: 12.5px; line-height: 1.5; box-shadow: 0 8px 24px var(--site-shadow); }
 .update-tip b { display: block; font-weight: 600; }
 .update-tip[hidden] { display: none; }
 
 /* 筛选（纯文字）+ 一句统计 */
 .updates-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px 24px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--site-line); margin-bottom: 8px; }
-.updates-filters { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13.5px; color: var(--site-muted); }
+.updates-filters { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 14px; color: var(--site-muted); }
 .updates-filters button { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; transition: color 120ms; }
 .updates-filters button:hover { color: var(--site-ink); }
 .updates-filters button[aria-pressed="true"] { color: var(--site-ink); font-weight: 500; }
 .updates-filters i, .update-type i { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t); }
-.updates-summary { margin: 0; font-size: 12.5px; color: var(--site-muted); font-variant-numeric: tabular-nums; }
+.updates-summary { margin: 0; font-size: 13px; color: var(--site-muted); font-variant-numeric: tabular-nums; }
 .updates-summary b { color: var(--site-ink); font-weight: 600; }
 
 /* 月份：展开时是「2026 年 11 月 ——」分隔行，收起时是一整行「月份 · N 次更新 · M 条 · 展开」 */
@@ -65,17 +65,17 @@ a.update-rhythm-day:focus-visible { outline: 2px solid var(--site-focus); outlin
 .update-release { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 0 28px; scroll-margin-top: calc(var(--site-header-height) + 20px); }
 .update-date { position: sticky; top: calc(var(--site-header-height) + 28px); align-self: start; padding-top: 26px; font: 600 14px var(--sans); color: var(--site-ink); }
 .update-body { padding: 22px 0 28px; max-width: 700px; border-bottom: 1px solid color-mix(in srgb, var(--site-line) 60%, transparent); }
-.update-body h2 { font: 650 20px/1.45 var(--sans); letter-spacing: -.01em; color: var(--site-ink); margin: 0 0 12px; }
+.update-body h2 { font: 600 20px/1.45 var(--sans); color: var(--site-ink); margin: 0 0 12px; }
 .update-latest { display: inline-flex; vertical-align: 2px; margin-left: 8px; height: 20px; padding: 0 8px; align-items: center; border-radius: 999px; background: var(--site-accent-soft); color: var(--site-accent); font: 600 11px var(--sans); letter-spacing: 0; }
 .update-group + .update-group { margin-top: 10px; }
 .update-type { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 2px; font: 600 12px var(--sans); color: var(--t); }
-.update-group ul { list-style: none; margin: 0; padding: 0; font: 14.5px/1.75 var(--sans); color: #45423c; }
+.update-group ul { list-style: none; margin: 0; padding: 0; font: 15px/1.75 var(--sans); color: var(--site-body); }
 .update-group li { position: relative; padding-left: 1.2em; margin: .25em 0; overflow-wrap: anywhere; }
 .update-group li::before { content: ""; position: absolute; left: .15em; top: .7em; width: 5px; height: 5px; border-radius: 2px; background: var(--site-line-strong); }
-.update-group code { font: .86em var(--mono); background: var(--site-accent-soft); color: #5a3fae; border-radius: 5px; padding: .12em .38em; }
+.update-group code { font: .86em var(--mono); background: var(--site-canvas-soft); color: var(--site-ink); border-radius: 5px; padding: .12em .38em; }
 .update-group strong { color: var(--site-ink); font-weight: 600; }
-.update-group a { color: var(--site-ink); text-decoration: underline; text-decoration-color: var(--site-accent-line); text-underline-offset: 4px; }
-.update-group a:hover { text-decoration-color: var(--site-accent); }
+.update-group a { color: var(--site-ink); text-decoration: underline; text-decoration-color: var(--site-line-strong); text-underline-offset: 4px; }
+.update-group a:hover { text-decoration-color: var(--site-ink); }
 
 /* 筛选：只留对应分组 */
 .updates-page[data-filter="feature"] .update-group:not([data-type="feature"]),
@@ -91,7 +91,7 @@ a.update-rhythm-day:focus-visible { outline: 2px solid var(--site-focus); outlin
 
 @media (max-width: 700px) {
   .updates-page { padding-top: 36px; }
-  .updates-head h1 { font-size: 32px; }
+  .updates-head h1 { font-size: 34px; }
   .update-rhythm-bars { gap: 0; }
   .update-release { grid-template-columns: 1fr; }
   .update-date { position: static; padding-top: 20px; font-size: 13px; color: var(--site-muted); }

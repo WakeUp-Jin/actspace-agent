@@ -158,7 +158,7 @@ export function SkillsSection({
                     {item.description || "（无描述）"}
                   </p>
                   {item.warning ? <p className="mt-1 text-act-xs text-on-danger">{item.warning}</p> : null}
-                  <details className="mt-1 text-act-xxs text-text-subtle"><summary className="w-fit cursor-pointer hover:text-text-main">来源路径</summary><p className="mt-1 break-all">{item.directory}</p></details>
+                  <details className="mt-1 text-act-xxs text-text-faint"><summary className="w-fit cursor-pointer hover:text-text-main">来源路径</summary><p className="mt-1 break-all">{item.directory}</p></details>
                 </div>
                 {item.removable ? (
                   <button
