@@ -35,7 +35,7 @@
 - [存储与可观测性边界](core-storage-and-observability.md)：Session、artifact、缓存在主目录里的物理布局（sessions/、artifacts/、cache/）、设置与凭据、Journal 与 Projection 边界、Fork 与恢复、日志和可观测性边界；目录位置规则见上一条。
 - [数据存储结构与职责](core-data-storage-design.md)：Session 数据包为唯一事实源；接纳与落盘写入、按用途读取、Q1–Q14 决策记录、运行态实现落点、SQLite 查询读模型与查询 Worker。
 - [Review 设计规范](core-review-change-sources.md)：Git-first 只读 Review，覆盖五种 scope、结构化 diff、Review Options、刷新时机、Standard / capped 大 Diff 加载与虚拟渲染。
-- 官网：内容归属与静态部署边界见 [apps/site/CONTENT_SOURCES.md](../../apps/site/CONTENT_SOURCES.md)，视觉规范见 [apps/site/DESIGN.md](../../apps/site/DESIGN.md)。2026-11-10 评审过六个候选视觉方向（V4 精修、星图、博物志、控制台、栖息地、留白），全部没有采纳，结论是不换方向、把现有 V4 首页做得更真实，见 `docs/histories/2026-11/20261110-0055-site-home-polish.md`；原型已删除，要看用 `git show d7be2aaf:docs/design-docs/site-v6/README.md`。
+- 官网：内容归属与静态部署边界见 [apps/site/CONTENT_SOURCES.md](../../apps/site/CONTENT_SOURCES.md)，视觉规范见 [apps/site/DESIGN.md](../../apps/site/DESIGN.md)。2026-11-10 评审过六个候选视觉方向（V4 精修、星图、博物志、控制台、栖息地、留白），全部没有采纳，结论是不换方向、把现有 V4 首页做得更真实，见 `docs/histories/2026-11/20261110-0055-site-home-polish.md`；原型已删除，要看用 `git show d7be2aaf:docs/design-docs/site-v6/README.md`。 2026-12 首页 V7 的三个候选和评审结论（一句话和叙事顺序沿用至今，视觉已被 V8 取代）见 [site-v7/README.md](site-v7/README.md)，不是规范。 2026-12-20 的改版 V8「暖白」（换视觉方向；第一轮三个方向被否，第二轮的候选 D 采纳并铺到全站）的过程和决定见 [site-v8/README.md](site-v8/README.md)，不是规范。
 
 ## v2 插件化 Runtime（agent-plugin-runtime）
 

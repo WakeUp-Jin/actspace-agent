@@ -4,10 +4,53 @@ import { sitePath } from "../lib/site-path";
 ---
 
 <BaseLayout title="页面不存在 — ActSpace" description="没有找到你访问的 ActSpace 页面。">
-  <main id="main-content" class="site-reading">
-    <p>404</p>
-    <h1 style="font-family:var(--site-font-display);font-weight:500">这里没有可执行的任务</h1>
-    <p>这个页面不存在，或者它已经移动到了新的位置。</p>
-    <a href={sitePath("/")}>返回 ActSpace 首页</a>
+  <main id="main-content" class="wrap not-found">
+    <p class="not-found-code">404</p>
+    <h1>这里没有可执行的任务</h1>
+    <p>这个页面不存在，或者已经搬到别的地方。</p>
+    <div class="not-found-actions">
+      <a class="btn btn-ink" href={sitePath("/")}>回到首页</a>
+      <a class="btn btn-quiet" href={sitePath("/docs/")}>看文档</a>
+    </div>
   </main>
 </BaseLayout>
+
+<style>
+  .not-found {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    min-height: calc(100vh - var(--site-header-height) - 320px);
+    padding-block: clamp(72px, 10vw, 136px);
+    text-align: center;
+  }
+
+  .not-found-code {
+    margin: 0 0 12px;
+    color: var(--site-muted);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1 {
+    margin: 0;
+    font: 600 clamp(32px, 3.65vw, 52px) / 1.22 var(--site-font-display);
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+
+  h1 + p {
+    margin: 20px 0 0;
+    color: var(--site-muted);
+    font-size: 18px;
+    line-height: 1.7;
+  }
+
+  .not-found-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 32px;
+  }
+</style>
