@@ -1,0 +1,46 @@
+name: 守卫数据检查
+
+# 守卫数据（各项检查的基线、测试清单、性能守卫清单、启动预算、前端首屏体积预算）只能收紧。这里把 PR 合并后的结果和目标分支比，
+# 有放宽就失败并列出放宽了什么（scripts/check-guard-data.mjs）。维护者确认后给 PR 加上「允许放宽守卫」标签，
+# 由加标签触发的这一次运行通过。放行只对加标签时的那个提交有效：之后再推提交、动别的标签都会重新判断，
+# 还要放行就把标签去掉再加一次。
+#
+# 每个 PR 都触发，不带路径过滤，所以可以设为 main ruleset 的 required status check。
+# 单独一个工作流：加、去标签也要触发它，放进 ci.yml 或 base-checks.yml 的话整套检查会跟着重跑。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-data-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard-data:
+    name: 守卫数据检查
+    runs-on: ubuntu-latest
+    steps:
+      # 检出的是 merge commit：第一父提交是目标分支，和它比就是「合并之后会改掉什么」。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # 脚本只用 Node 自带的模块，runner 镜像里预装的 Node 就够，不装依赖。
+      - name: 比对守卫数据
+        env:
+          # 只有「刚加上这个标签」触发的这一次运行算放行。
+          APPROVED: ${{ github.event.action == 'labeled' && github.event.label.name == '允许放宽守卫' }}
+        run: |
+          # 用目标分支上的脚本判断，PR 改了脚本也不能给自己放行。目标分支上还没有这个脚本时（引入它的那个 PR）才用 PR 里的。
+          script="$RUNNER_TEMP/check-guard-data.mjs"
+          git show HEAD^1:scripts/check-guard-data.mjs > "$script" 2>/dev/null || cp scripts/check-guard-data.mjs "$script"
+          test -s "$script"
+          if [ "$APPROVED" = "true" ]; then
+            node "$script" --base HEAD^1 --approved
+          else
+            node "$script" --base HEAD^1
+          fi

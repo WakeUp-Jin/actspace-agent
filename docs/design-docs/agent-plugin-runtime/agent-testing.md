@@ -138,9 +138,9 @@ src/test/golden/
 | 有 `test` 脚本却没有测试文件的包要登记（`noTests`） | 补测试；确实没有可测的逻辑就登记 |
 | 测试文件不导入别的测试文件：入口会单独跑被导入的那个，导入后它的用例每次都跑两遍 | 删掉这个 `import`；要共用的代码放进不叫 `*.test.*` 的文件 |
 
-清单只该变短。往里加一条之前先想能不能让它真的跑起来；加了就在 PR 说明里写明。登记在案但还没解决的缺口同时记在[技术债](../../exec-plans/tech-debt-tracker.md)的「测试套件遗留」。
+清单只该变短。往里加一条之前先想能不能让它真的跑起来；加了就在 PR 说明里写明。加一条、把跳过的个数改大、把开关从 `enabledIn` 改成 `manual`，都会让 PR 上的「守卫数据检查」失败，要用户加标签放行（[CI/CD 说明](../../CICD.md#守卫数据检查)）。登记在案但还没解决的缺口同时记在[技术债](../../exec-plans/tech-debt-tracker.md)的「测试套件遗留」。
 
-性能优化另有一份清单 `scripts/perf-guards.json`，登记每项做完的优化由哪些测试守着；启动时加载的代码量有预算 `scripts/startup-budget.json`。两样都只能收紧，见[性能与内存约定](../../coding-standards/perf-memory-conventions.md)第 9、10 条。
+性能优化另有一份清单 `scripts/perf-guards.json`，登记每项做完的优化由哪些测试守着；启动时加载的代码量有预算 `scripts/startup-budget.json`。两样都只能收紧，放宽同样由「守卫数据检查」拦住，见[性能与内存约定](../../coding-standards/perf-memory-conventions.md)第 9、10 条。
 
 ## 默认验证顺序
 

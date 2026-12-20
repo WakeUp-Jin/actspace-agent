@@ -16,6 +16,7 @@
 | 工作流 | 触发 | 内容 |
 |---|---|---|
 | `base-checks.yml` | `pull_request`（**不带路径过滤**）、`push: main`、手动 | `repository-checks`（`scripts/ci.sh` + markdownlint）。每个 PR 都会产生这个 check，是 `main` ruleset 的 required status check。 |
+| `guard-data.yml` | 每个 PR（**不带路径过滤**），加、去标签时也触发 | `guard-data`（「守卫数据检查」）：把 PR 合并后的守卫数据和目标分支比，有放宽就失败并列出放宽了什么；维护者加上 `允许放宽守卫` 标签后通过。见[守卫数据检查](#守卫数据检查)。 |
 | `ci.yml` | 每个 PR、涉及工程输入的 main push、手动 | `changes` 判断改动，PR 改桌面版本时预检双语说明。Linux 保留 lint、类型、脚本、包、桌面、官网与 Browser Bridge 全量检查。`build` 由三端并行构建并运行原生回归，`ci-gate` 汇总。 |
 | `agent-cli-binaries.yml` | `pull_request` 改到 CLI / packages / 打包脚本或它跑的测试时、手动 | 在 CLI 支持的最低 Node 大版本上跑两个并行 job：`managed-esm`（构建并校验 managed package，artifact 保留 3 天）、`process-tests`（CLI 进程级测试，跑的是 workspace 里的 `apps/cli/dist/cli.js`，不读打出来的包）。 |
 | `supply-chain-security.yml` | `pull_request` 改到依赖清单 / lockfile / patches 时（`docs/**` 下的原型 `package.json` 不算）、每周一定时、手动 | 依赖变更审查（仅 PR）、OSV 扫描。 |
@@ -36,10 +37,11 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 
 ### 哪些 check 可以设为必需
 
-`main` 的 ruleset 里能设为 required status check 的只有两个，它们所在的工作流都不带路径过滤，每个 PR 都会报告：
+`main` 的 ruleset 里能设为 required status check 的只有三个，它们所在的工作流都不带路径过滤，每个 PR 都会报告：
 
 - `仓库基础检查`（`base-checks.yml` 的 `repository-checks`）：已经是必需检查。
 - `CI 汇总`（`ci.yml` 的 `ci-gate`）汇集全部工程 job。失败或取消会阻止通过。代码改动还要求三端都返回成功回执。普通文档 PR 可按 `changes` 跳过工程 job。先让检查在 PR 上出现，再由获授权的维护者在 **Settings › Rules › Rulesets › main › Require status checks to pass** 中同时要求上述两项。用临时 PR 验证单端断言失败时无法合并，修复后转绿。仅改工作流无法修改远端规则。
+- `守卫数据检查`（`guard-data.yml` 的 `guard-data`）：几秒跑完（不装依赖）。设为必需之前，它失败只是 PR 上的一个红叉，不挡合并。
 
 `lint-typecheck`、`test-*`、`build`、`site`、`browser-bridge` 这些 job 自己不要设为必需：纯文档 PR 会跳过它们。分片 job 的 check 名还带片号（`包测试 (1/2)`、`桌面端测试 (2/3)`），改片数就改了名字，也不适合登记成必需检查。GitHub 把 job 级 `if` 跳过的必需 check 当作通过，但把「工作流因为 `paths` / `paths-ignore` 根本没触发」的必需 check 一直显示为 Expected 并卡住合并，所以 CodeQL、`agent-cli-binaries.yml`、`supply-chain-security.yml` 这类仍带工作流级路径过滤的 job 也不能设为必需。
 
@@ -71,6 +73,34 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 - GitHub 的 `paths` 只取 diff 的前 300 个文件做匹配。一次 push 到 `main` 超过 300 个文件、排在前面的 300 个又全是被排除的文档时，工作流不会触发，要到 Actions 页手动运行 `CI`。手动运行可验证工程，但不能代替发布所需的 main push CI。PR 和发布回退用本地 `git diff`，没有这个上限。
 
 PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送：PR 里只要有一个提交改了代码，之后每次推送都会跑工程 job，哪怕那次只改文档。
+
+### 守卫数据检查
+
+`scripts/` 下各项检查的存量基线、测试清单、规模测试清单、性能守卫清单、启动预算和前端首屏体积预算统称守卫数据：文件名是 `*-baseline.json`、`*-manifest.json`、`*-coverage.json`、`*-budget.json` 的，以及 `perf-guards.json`。它们记的是现在允许的例外和上限，只能收紧：往松的方向改一处，对应的检查就少管一处，而那项检查自己照样通过。所以 `guard-data.yml` 在每个 PR 上另外比一次（`scripts/check-guard-data.mjs`）：拿合并后的结果和目标分支比，有放宽就失败，日志里列出每一处，同样的内容也作为批注挂在这次运行上。
+
+| 数据 | 算放宽的改动 |
+|---|---|
+| 计数基线（`hot-path-reads-baseline.json`、`native-button-baseline.json`、`spacing-literal-baseline.json`） | 某个文件的数变大，或多出一个文件 |
+| 例外名单（`plugin-identity-baseline.json`） | 多了一条 |
+| 测试清单（`test-suite-manifest.json`） | `skipped`、`platformUncovered`、`noTests` 多了一条，跳过的个数变多，`envGates` 多了只能手动打开的开关，或开关从 `enabledIn` 改成了 `manual` |
+| 规模测试清单（`scale-test-coverage.json`） | `entries` 少了一个入口或它的规模测试，`pending` 多了一条 |
+| 性能守卫清单（`perf-guards.json`） | 少了一条守卫，或守卫下少了一个登记的用例。换标题也算，新旧标题一起列出 |
+| 启动预算（`startup-budget.json`） | 上限变大，`externalPackages` 变多，`lazyChunks` 变少 |
+| 前端首屏体积预算（`frontend-bundle-budget.json`） | `maxBytes` 变大，或某个构建产物的那一段没了。`measuredBytes` 只作说明，怎么变都不算 |
+| 其他 | 整份数据被删；`scripts/check-guard-data.mjs` 被改；规则不认识的字段被改 |
+
+条目跟着文件改名挪位置不算放宽（按 git 认出的改名对应），收紧和新增一份守卫数据也不算。新增一份时在脚本的 `RULES` 里登记它怎么算放宽，`scripts/test/guard-data-check.test.mjs` 会检查有没有登记。
+
+放行：维护者看过清单、同意放宽后，给 PR 加上 `允许放宽守卫` 标签。加标签会让这个工作流再跑一次，这一次照样列出清单，但通过。
+
+- 放行只对加标签时的那个提交有效。之后再推提交、加减别的标签，都会重新判断，放宽还在就又失败；还要放行，把标签去掉再加一次。这样放行之后又多放宽的东西不会跟着混过去。
+- 标签由维护者本人加。Agent 不自己加这个标签：Agent 的 PR 用的是维护者的账号，GitHub 上分不出是谁加的，这一条靠约定。
+- CI 用目标分支上的那份脚本判断（从 `HEAD^1` 取出来，放到仓库外运行），PR 改脚本不能给自己放行。改脚本本身也要放行，合并后才对之后的 PR 生效。工作流文件用的是 PR 自己的那份，改它拦不住，靠评审。
+- 标签要先在仓库里建好：**Issues › Labels › New label**，名字一字不差。
+
+本地用 `pnpm check:guard-data` 先看一遍：和 `origin/main` 的分叉点比，没提交的改动也算；`--base <提交>` 换比较对象。它不接在 `pnpm test` 里：本地没有放行这回事，接进去的话，得到同意的放宽会在本地一直失败。
+
+它看不出来的放宽仍靠评审：守卫测试里的断言被改松（标题没变）、检查脚本里写死的例外名单、产品代码里的 `perf-allow` 注释、从 `test:scripts` 或 `scripts/ci.sh` 里拿掉一项检查。
 
 ### Dependabot
 
