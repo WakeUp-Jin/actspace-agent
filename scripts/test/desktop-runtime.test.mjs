@@ -49,6 +49,30 @@ test("types, tests, local paths, Node and Electron need no production entry", t 
   assert.throws(() => checkDesktopRuntime(root), /@app\/runtime\/feature .*devDependencies only/);
 });
 
+test("a production entry that neither entry area loads is rejected", t => {
+  const { root, write } = fixture(t);
+  const declare = dependencies => write("package.json", JSON.stringify({ dependencies, devDependencies: { "@app/runtime": "1" } }));
+  declare({ "@app/client": "1", "ui-kit": "1", "@ui/icons": "1", "types-only": "1" });
+  write("src/renderer/App.tsx", 'import { Button } from "ui-kit"; import "@ui/icons/close";');
+  write("src/main/test/fixture.ts", 'import "ui-kit";');
+  write("src/main/types.ts", 'import type { T } from "types-only";');
+  assert.throws(() => checkDesktopRuntime(root), error => {
+    for (const name of ["ui-kit", "@ui/icons", "types-only"]) {
+      assert.ok(error.message.includes(`package.json: ${name} (dependencies entry that main and preload never load`), error.message);
+    }
+    assert.ok(!error.message.includes("@app/client"), error.message);
+    return true;
+  });
+  write("src/preload/icons.ts", 'import "@ui/icons/close";');
+  write("src/main/cjs.ts", 'import kit = require("ui-kit"); const types = require("types-only/runtime");');
+  checkDesktopRuntime(root);
+  // The packaged tree is checked one way only: its preload bundle no longer names what it inlined.
+  write("out/dist-electron/main/index.js", 'require("@app/client/start");');
+  write("out/dist-electron/preload/index.bundle.js", 'require("electron");');
+  write("out/node_modules/@app/client/start.js", "");
+  checkDesktopRuntime(root, join(root, "out"));
+});
+
 test("pruned package must resolve from its own tree, including subpaths and preload bundle", t => {
   const { root, write } = fixture(t);
   function tree(dir) {
