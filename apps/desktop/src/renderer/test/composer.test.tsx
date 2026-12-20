@@ -607,6 +607,16 @@ describe("Composer follow-up bar", () => {
     expect(body.dataset.layout).toBe("stacked");
   });
 
+  // 提示词里多是路径、命令、标识符和中英混排，拼写检查只会给它们画红线。
+  it("turns spell checking off in the input on both surfaces", () => {
+    const followup = renderComposer();
+    expect(screen.getByLabelText("消息输入框")).toHaveAttribute("spellcheck", "false");
+    followup.unmount();
+
+    renderComposer({ surface: "initial" });
+    expect(screen.getByLabelText("消息输入框")).toHaveAttribute("spellcheck", "false");
+  });
+
   it("renders the send button as an accent round arrow button", () => {
     renderComposer();
 

@@ -72,7 +72,7 @@ function FileRow({ file, id, prefix }: { file: PluginEditReviewFile; id: string;
           {dir ? <span className="min-w-0 truncate text-text-faint">{dir}</span> : null}
           <span className="max-w-full shrink-0 truncate text-text-main">{base}</span>
         </span>
-        {file.baseline === "builtin" ? <span className={`${CHIP} flex-none bg-surface-subtle text-text-subtle`}>和内置的比较</span> : null}
+        {file.baseline === "builtin" ? <span className={`${CHIP} flex-none bg-surface-subtle text-text-muted`}>和内置的比较</span> : null}
         {file.truncated ? <span className={`${CHIP} flex-none bg-warning-soft text-on-warning`}>内容过长，已截断</span> : null}
         <span className="flex-none font-mono text-act-xs"><span className="diff-additions">+{count.added}</span><span className="diff-deletions">-{count.removed}</span></span>
       </PlainButton>

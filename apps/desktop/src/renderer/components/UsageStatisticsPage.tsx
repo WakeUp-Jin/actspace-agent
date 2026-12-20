@@ -344,7 +344,7 @@ function commandRank(command: UsageCommandRow): RankRow {
 // ---------------------------------------------------------------- 明细表列
 
 const mono = "font-mono";
-const faint = (text: string) => <span className="text-text-subtle">{text}</span>;
+const faint = (text: string) => <span className="text-text-faint">{text}</span>;
 
 const REQUEST_COLUMNS: TableColumn<UsageActivityRow>[] = [
   { key: "time", label: "时间", render: (row) => <span className="tabular-nums text-text-muted">{fmtDateTime(row.startedAt)}</span> },
@@ -368,7 +368,7 @@ const REQUEST_COLUMNS: TableColumn<UsageActivityRow>[] = [
     const detail = costDetail(row);
     if (detail) return <HoverValue label="费用明细" detail={detail}>{fmtUsd(row.costAmount, true)}</HoverValue>;
     return row.costProvenance?.reason === "model-price-unavailable" && row.tokens.totalTokens != null
-      ? <span className="text-text-subtle" title="该模型未配置价格">未知</span>
+      ? <span className="text-text-faint" title="该模型未配置价格">未知</span>
       : faint("未知");
   } },
   { key: "status", label: "状态", render: (row) => <Pill tone={STATUS_PILL[row.status].tone}>{STATUS_PILL[row.status].label}</Pill> },

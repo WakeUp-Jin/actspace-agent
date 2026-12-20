@@ -89,7 +89,7 @@ export function FlagsBlock({ flags, onOpen }: { flags: readonly HarnessFlag[]; o
             <span className="block text-act-sm font-medium text-text-main">{flag.title}</span>
             <span className="mt-px block text-act-xs text-text-faint">{flag.detail}</span>
           </span>
-          <span className="mt-0.5 flex items-center gap-0.5 whitespace-nowrap text-act-xxs text-text-subtle">{flag.category}<ChevronRight size={13} aria-hidden="true" /></span>
+          <span className="mt-0.5 flex items-center gap-0.5 whitespace-nowrap text-act-xxs text-text-faint">{flag.category}<ChevronRight size={13} aria-hidden="true" /></span>
         </PlainButton>
       ))}
     </section>
@@ -233,7 +233,7 @@ export function UsageVsCard({ error, onRetry, data, range, tab, onTabChange, ope
                 <PlainButton aria-expanded={expanded} onClick={() => onToggle(row.key)}
                   className={cn("grid w-full grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-act-sm border-b border-line px-1.5 py-2 transition-colors duration-(--motion-fast) hover:bg-hover-overlay",
                     expanded && "bg-hover-overlay")}>
-                  <span className="text-right text-act-xs tabular-nums text-text-subtle">{index + 1}</span>
+                  <span className="text-right text-act-xs tabular-nums text-text-faint">{index + 1}</span>
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="min-w-0 truncate font-mono text-act-sm font-medium text-text-main" title={row.name}>{row.name}</span>
                     <Pill>{row.tag}</Pill>

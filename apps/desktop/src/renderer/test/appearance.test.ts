@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applyAppearance } from "../appearance/apply";
+import { CODE_FONT_PRESETS } from "../appearance/fonts";
 import { loadAppearance, saveAppearance } from "../appearance/storage";
 import { DEFAULT_APPEARANCE, type AppearancePrefs } from "../appearance/types";
 import { setupBridge } from "./helpers/bridge";
@@ -131,6 +132,21 @@ describe("applyAppearance", () => {
     expect(root.getAttribute("data-theme")).toBe("system");
     expect(root.getAttribute("data-accent")).toBe("default");
     expect(root.style.getPropertyValue("--act-font-mono-size")).toBe("13px");
+  });
+});
+
+// Electron 里通用的 monospace 是 Courier New（webPreferences.defaultFontFamily 的默认值）。
+// 栈里点名的字体一个都没装时，要先落到系统自带的等宽字体上：macOS 的 Menlo、Windows 的 Consolas。
+describe("code font stacks", () => {
+  const tokenDefault = /--act-font-mono:\s*([^;]+);/.exec(readFileSync(join(__dirname, "..", "styles", "tokens.css"), "utf8"))?.[1] ?? "";
+
+  it.each([
+    ...CODE_FONT_PRESETS.map((preset) => [`preset ${preset.id}`, preset.stack]),
+    ["tokens.css default", tokenDefault],
+  ])("%s names a built-in macOS and Windows font before generic monospace", (_name, stack) => {
+    const families = stack.split(",").map((family) => family.trim().replace(/^"(.*)"$/, "$1"));
+    expect(families.at(-1)).toBe("monospace");
+    expect(families).toEqual(expect.arrayContaining(["ui-monospace", "Menlo", "Consolas"]));
   });
 });
 

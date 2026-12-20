@@ -76,7 +76,7 @@ export function UnitBox({ unit, side = "right", className, children }: { unit: s
   return (
     <span className={cx("relative min-w-0 flex-1", className)}>
       {children}
-      <span aria-hidden="true" className={cx("pointer-events-none absolute inset-y-0 flex items-center text-act-xxs text-text-subtle", side === "left" ? "left-2.5" : "right-2.5")}>{unit}</span>
+      <span aria-hidden="true" className={cx("pointer-events-none absolute inset-y-0 flex items-center text-act-xxs text-text-faint", side === "left" ? "left-2.5" : "right-2.5")}>{unit}</span>
     </span>
   );
 }
@@ -205,7 +205,7 @@ function Field({ label, extra, wide = false, onRestore, children }: { label: str
     <div className={cx("flex min-w-0 flex-col gap-1.5", wide && "col-span-full")}>
       <div className="flex min-h-4 items-center gap-1.5 text-act-xs text-text-faint">
         <span>{label}</span>
-        {extra ? <span className="text-text-subtle">{extra}</span> : null}
+        {extra ? <span>{extra}</span> : null}
         {onRestore ? (
           <>
             <span className="text-act-xxs text-info">已修改</span>
