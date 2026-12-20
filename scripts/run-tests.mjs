@@ -3,6 +3,7 @@
 //   pnpm test:changed [--base 提交]   只跑改动影响到的范围（默认和 origin/main 的合并基点比）
 //   pnpm test <包名|包目录|测试文件>…   只跑点名的：整个包、包里的一个测试文件、scripts/test 下的一个文件
 //   加 --list 只列出会跑什么；加 --verbose 原样输出（只用于全量）
+//   pnpm test:coverage [包名|包目录|测试文件]…   带着覆盖率跑 Vitest 包的测试，只出报告（logs/coverage/）；加 --html 再出逐行的网页报告
 // 默认精简输出：每个单元的完整输出和各单元的耗时（timings.txt）写进 logs/test/last/，终端只留失败的摘录和汇总。
 // 一个单元失败不拦别的单元，最后一起报，有失败就以 1 退出。
 import { spawn } from "node:child_process";
@@ -14,6 +15,7 @@ import { guardFiles } from "./check-perf-guards.mjs";
 import { exitCodeForSignal, signalProcessTree } from "./dev-process-runner.mjs";
 import { scriptTestFiles } from "./run-script-tests.mjs";
 import { runSteps } from "./run-steps.mjs";
+import { coverageArgs, coverageReport, coverageTable, readCoverage, sumCoverage } from "./test-coverage.mjs";
 import { changedFiles, changedPlan, defaultBase, fullPlan, readWorkspace, removedTests, selectedPlan, staleBuilds } from "./test-scope.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,18 +39,22 @@ export function testSteps(platform) {
 }
 
 export function parseArgs(argv) {
-  const options = { changed: false, list: false, verbose: false, base: null, selectors: [] };
+  const options = { changed: false, list: false, verbose: false, coverage: false, html: false, base: null, selectors: [] };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     if (arg === "--changed") options.changed = true;
     else if (arg === "--list") options.list = true;
     else if (arg === "--verbose") options.verbose = true;
+    else if (arg === "--coverage") options.coverage = true;
+    else if (arg === "--html") options.html = true;
     else if (arg === "--base") { options.base = argv[++index]; if (!options.base) throw new Error("--base 后面要写提交或分支"); }
     else if (arg.startsWith("--")) throw new Error(`不认识的参数 ${arg}`);
     else options.selectors.push(arg);
   }
   if (options.changed && options.selectors.length > 0) throw new Error("--changed 和点名只能用一种");
   if (options.verbose && (options.changed || options.selectors.length > 0 || options.list)) throw new Error("--verbose 只用于全量");
+  if (options.coverage && (options.changed || options.verbose)) throw new Error("--coverage 不能和 --changed、--verbose 一起用");
+  if (options.html && !options.coverage) throw new Error("--html 只用于 --coverage");
   return options;
 }
 
@@ -86,6 +92,11 @@ export function excerpt(log, limit = EXCERPT_LINES) {
   return [...lines.slice(0, head), `…（省略 ${lines.length - limit} 行）`, ...lines.slice(lines.length - (limit - head))];
 }
 
+/** 单元的名字里有 `@`、`/`、空格，换成能当文件名的写法。 */
+function fileName(id) {
+  return id.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "");
+}
+
 function duration(seconds) {
   return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
 }
@@ -118,7 +129,7 @@ async function runUnits(units, { root, logDir, cpus, platform, log }) {
   // 这个入口自己也会被 node:test 的用例启动；不去掉这个变量，单元里的 `node --test` 会把自己当成子测试进程。
   const { NODE_TEST_CONTEXT: _nested, ...inherited } = process.env;
   const runOne = (unit, workers) => new Promise((done) => {
-    const logFile = join(logDir, `${unit.id.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "")}.log`);
+    const logFile = join(logDir, `${fileName(unit.id)}.log`);
     const output = openSync(logFile, "w");
     const unitStarted = Date.now();
     const child = spawn(unitCommand(unit, platform, workers), {
@@ -172,6 +183,30 @@ function report({ results, seconds }, { root, logDir, log }) {
   return 1;
 }
 
+/** 覆盖率只有 Vitest 包能出：全量时去掉静态检查、脚本测试和不用 Vitest 的包，点名点到这些就报错。 */
+function coverageUnits(units, { coverageDir, html, named }) {
+  const others = units.filter((unit) => !unit.vitest);
+  if (named && others.length > 0) throw new Error(`覆盖率只支持用 Vitest 的包，这些不是：${others.map((unit) => unit.label).join("、")}`);
+  return units.filter((unit) => unit.vitest).map((unit) => {
+    const reportDir = join(coverageDir, fileName(unit.id));
+    return { ...unit, reportDir, command: `${unit.command} ${coverageArgs(reportDir, html).join(" ")}` };
+  });
+}
+
+/** 读各包写出的数字，全部包的表和合计写进 logs/coverage/，终端上只留几行。一个包的数字都没拿到返回 false。 */
+function reportCoverage(units, { root, coverageDir, detailed, html, log }) {
+  const read = units.map((unit) => ({ name: unit.id, coverage: readCoverage(unit.reportDir, join(root, unit.cwd)) }));
+  const packages = read.filter((entry) => entry.coverage).map(({ name, coverage }) => ({ name, ...coverage }));
+  if (packages.length > 0) {
+    writeFileSync(join(coverageDir, "summary.json"), `${JSON.stringify({ total: sumCoverage(packages), packages: packages.map(({ files: _files, ...pkg }) => pkg) }, null, 2)}\n`);
+    writeFileSync(join(coverageDir, "summary.txt"), `${coverageTable(packages).join("\n")}\n`);
+  }
+  const logs = relative(root, coverageDir).replaceAll("\\", "/");
+  for (const line of coverageReport({ packages, missing: read.filter((entry) => !entry.coverage).map((entry) => entry.name), detailed, logs })) log(line);
+  if (html && packages.length > 0) log(`逐行的网页报告：${logs}/<包>/index.html`);
+  return packages.length > 0;
+}
+
 function perfGuardTests(root) {
   const registry = join(root, "scripts", "perf-guards.json");
   return existsSync(registry) ? guardFiles(JSON.parse(readFileSync(registry, "utf8"))) : [];
@@ -198,6 +233,9 @@ export async function main(argv, { log = console.log, platform = process.platfor
       : fullPlan({ workspace, testScripts });
   }
 
+  const coverageDir = join(root, "logs", "coverage");
+  if (options.coverage) plan.units = coverageUnits(plan.units, { coverageDir, html: options.html, named: options.selectors.length > 0 });
+
   for (const note of plan.notes) log(note);
   if (options.list) {
     for (const { queue, workers } of phasesOf(plan.units, cpus, platform)) {
@@ -210,7 +248,15 @@ export async function main(argv, { log = console.log, platform = process.platfor
   const logDir = join(root, "logs", "test", "last");
   rmSync(logDir, { recursive: true, force: true });
   mkdirSync(logDir, { recursive: true });
-  return report(await runUnits(plan.units, { root, logDir, cpus, platform, log }), { root, logDir, log });
+  if (options.coverage) {
+    rmSync(coverageDir, { recursive: true, force: true });
+    mkdirSync(coverageDir, { recursive: true });
+  }
+  const status = report(await runUnits(plan.units, { root, logDir, cpus, platform, log }), { root, logDir, log });
+  if (!options.coverage) return status;
+  // 有用例没过照样出报告，退出码还是按测试的结果；报告出不来也算失败。
+  if (status !== 0) log("带着覆盖率跑会慢，启动 Host 的用例可能撞时限。用例过没过以 pnpm test 为准；没过的包数字会偏低一点。\n");
+  return reportCoverage(plan.units, { root, coverageDir, detailed: options.selectors.length > 0, html: options.html, log }) ? status : 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

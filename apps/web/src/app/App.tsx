@@ -8,7 +8,9 @@ import { SessionListPane } from "../pages/sessions/SessionListPane";
 import { ServerPage } from "../pages/settings/ServerPage";
 import { SettingsPage } from "../pages/settings/SettingsPage";
 import { UpdateToast } from "../pwa/UpdateToast";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { ToastProvider } from "../ui/Toast";
+import { AppCrashScreen } from "./AppCrashScreen";
 import { EmptyDetail, Layout } from "./Layout";
 import { navigate, useRoute } from "./router";
 import { applyTheme, readTheme } from "./theme";
@@ -48,15 +50,27 @@ function Shell() {
   );
 }
 
+function renderCrash(error: Error) {
+  return (
+    <AppCrashScreen
+      error={error}
+      onReload={() => window.location.reload()}
+      onHome={window.location.pathname === "/" ? undefined : () => window.location.assign("/")}
+    />
+  );
+}
+
 /** store 由入口创建并活过整个页面：StrictMode 开发期会卸载再挂载一次，不能在卸载时 dispose。 */
 export function App({ store }: { readonly store: HostsStore }) {
   useEffect(() => { applyTheme(readTheme()); }, []);
   return (
-    <HostsContext.Provider value={store}>
-      <ToastProvider>
-        <Shell />
-        <UpdateToast />
-      </ToastProvider>
-    </HostsContext.Provider>
+    <ErrorBoundary fallback={renderCrash}>
+      <HostsContext.Provider value={store}>
+        <ToastProvider>
+          <Shell />
+          <UpdateToast />
+        </ToastProvider>
+      </HostsContext.Provider>
+    </ErrorBoundary>
   );
 }

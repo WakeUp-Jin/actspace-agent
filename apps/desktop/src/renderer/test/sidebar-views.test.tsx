@@ -111,6 +111,7 @@ describe("Sidebar views", () => {
 
   it("dragging a session switches to manual order and keeps the new order", async () => {
     const { container } = renderSidebar();
+    await act(async () => {});
     const group = () => container.querySelector('[data-group-key="ws-a"]') as HTMLElement;
     const row = (id: string) => group().querySelector(`.session-row[data-session-id="${id}"]`) as HTMLElement;
     const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
@@ -125,8 +126,9 @@ describe("Sidebar views", () => {
     expect(screen.getByRole("button", { name: "视图选项（已改动）" })).toBeInTheDocument();
   });
 
-  it("does not drop a session into another workspace", () => {
+  it("does not drop a session into another workspace", async () => {
     const { container } = renderSidebar();
+    await act(async () => {});
     const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
     const a1 = container.querySelector('.session-row[data-session-id="a1"]') as HTMLElement;
     const b1 = container.querySelector('.session-row[data-session-id="b1"]') as HTMLElement;
@@ -201,6 +203,7 @@ describe("Sidebar views", () => {
     first.unmount();
 
     renderSidebar();
+    await act(async () => {});
     expect(screen.getByRole("button", { name: "alpha" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Alpha one")).not.toBeInTheDocument();
   });

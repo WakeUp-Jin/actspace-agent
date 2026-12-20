@@ -1,6 +1,7 @@
-import { memo, type MouseEvent, type ReactNode } from "react";
+import { memo, useRef, type MouseEvent, type ReactNode } from "react";
 import type { ComposerAttachment, MessageBlock } from "@actspace/shared";
 import { ResponseAnnotationPill } from "../composer/ResponseAnnotationPill";
+import { ErrorBoundary, RenderFailure } from "../ui/ErrorBoundary";
 import { BackgroundNoticeRow } from "../messages/BackgroundNoticeRow";
 import { SubagentMessageCard } from "../messages/SubagentMessageCard";
 import { TodoListBlock } from "../messages/TodoListBlock";
@@ -33,6 +34,8 @@ const TURN_LEAVING_CLASS = "pointer-events-none opacity-0";
 export type TurnDim = "body" | "all";
 const TURN_BODY_CLASS = "turn-body message-flow flex min-w-0 flex-col";
 const ASSISTANT_TURN_GROUP_CLASS = "group/assistant-turn min-w-0";
+// 出错占位和提问、回复的文字共用同一条左边缘。
+const TURN_FAILURE_CLASS = "px-[var(--conversation-text-inset)]";
 
 function renderProcessContent(
   processItems: MessageBlock[],
@@ -197,7 +200,53 @@ type TurnViewProps = {
   leaving?: boolean;
 };
 
-/** 一轮对话：用户输入、过程和最终回复、轮尾（改动卡、交付卡、图片）、回复操作。 */
+/** 提问以下的部分：过程和最终回复、轮尾（改动卡、交付卡、图片）、回复操作。单独成组件，渲染时抛的错才落在 TurnView 里包它的那一层。 */
+function TurnReply({
+  turn,
+  isActive,
+  isLatest,
+  sessionId,
+  workspaceRoot,
+  turnNumber,
+  onOpenSubagent,
+  onOpenReadFile,
+  onOpenWorkspaceFile,
+  allowFork,
+}: Pick<TurnViewProps, "turn" | "isActive" | "sessionId" | "workspaceRoot" | "turnNumber" | "onOpenSubagent" | "onOpenReadFile" | "onOpenWorkspaceFile"> & { isLatest: boolean; allowFork: boolean }) {
+  return (
+    <>
+      <ReplyStreamingContext.Provider value={isActive}>
+        <WritingReplyContext.Provider value={writingReplyId(turn, isActive)}>
+          <div className={TURN_BODY_CLASS}>
+            {renderTurnBody(turn, isActive, onOpenSubagent, onOpenReadFile, onOpenWorkspaceFile)}
+          </div>
+        </WritingReplyContext.Provider>
+      </ReplyStreamingContext.Provider>
+      {splitTurnMessages(turn.messages).finalReply.length > 0 && !isActive ? (
+        <TurnTail
+          turnId={turn.id}
+          turnNumber={turnNumber}
+          messages={turn.messages}
+          sessionId={sessionId}
+          workspaceRoot={workspaceRoot}
+        />
+      ) : null}
+      <TurnActions
+        allowFork={allowFork}
+        completeTurn={Boolean(turn.user)}
+        revealAlways={isLatest && !isActive}
+        turnActive={isActive}
+        sessionId={sessionId}
+        assistantMessages={finalAssistantMessages(turn)}
+      />
+    </>
+  );
+}
+
+// 还在流式输出的一轮出错后不逐帧重试：每来一段都要把整轮的过程和回复重新渲染一遍。结束时 resetKey 换成内容，重试一次。
+const STREAMING = Symbol("streaming");
+
+/** 一轮对话：用户输入，和它下面的回复部分。两部分各包一层错误边界，一部分渲染抛错时另一部分、其他轮次和输入框照常。 */
 export const TurnView = memo(function TurnView({
   turn,
   isActive,
@@ -215,8 +264,11 @@ export const TurnView = memo(function TurnView({
   dim,
   leaving = false,
 }: TurnViewProps) {
-  const assistantMessages = finalAssistantMessages(turn);
   const promptDim = dim === "all" ? dimClass(dim, leaving) : "";
+  // turn 每次投影都是新对象。内容没变就沿用上一个，出错的部分不会因为别的属性变了（会话转空闲、编辑时变淡）再渲染一遍。
+  const content = useRef(turn);
+  if (!isActive && !sameTurnContent(content.current, turn)) content.current = turn;
+  const contentKey = isActive ? STREAMING : content.current;
   return (
     <section
       className={MESSAGE_TURN_CLASS}
@@ -225,37 +277,46 @@ export const TurnView = memo(function TurnView({
       data-conversation-turn-id={turn.user ? turn.id : undefined}
     >
       <div className={promptDim || undefined}>
-        <TurnPrompt turn={turn} editable={editable} onOpenAttachmentPreview={onOpenAttachmentPreview} sessionId={sessionId} onOpenSubagent={onOpenSubagent} />
+        <ErrorBoundary
+          area="turn-prompt"
+          resetKey={contentKey}
+          fallback={({ error, retry }) => <RenderFailure className={`${TURN_FAILURE_CLASS} py-4`} message="这条消息显示出错了" error={error} onRetry={retry} />}
+        >
+          <TurnPrompt turn={turn} editable={editable} onOpenAttachmentPreview={onOpenAttachmentPreview} sessionId={sessionId} onOpenSubagent={onOpenSubagent} />
+        </ErrorBoundary>
       </div>
       <div className={dim ? `${ASSISTANT_TURN_GROUP_CLASS} ${dimClass(dim, leaving)}` : ASSISTANT_TURN_GROUP_CLASS}>
-        <ReplyStreamingContext.Provider value={isActive}>
-          <WritingReplyContext.Provider value={writingReplyId(turn, isActive)}>
-            <div className={TURN_BODY_CLASS}>
-              {renderTurnBody(turn, isActive, onOpenSubagent, onOpenReadFile, onOpenWorkspaceFile)}
-            </div>
-          </WritingReplyContext.Provider>
-        </ReplyStreamingContext.Provider>
-        {splitTurnMessages(turn.messages).finalReply.length > 0 && !isActive ? (
-          <TurnTail
-            turnId={turn.id}
-            turnNumber={turnNumber}
-            messages={turn.messages}
+        <ErrorBoundary
+          area="turn-reply"
+          resetKey={contentKey}
+          fallback={({ error, retry }) => <RenderFailure className={`${TURN_FAILURE_CLASS} py-2`} message="这一轮的回复显示出错了" error={error} onRetry={retry} />}
+        >
+          <TurnReply
+            turn={turn}
+            isActive={isActive}
+            isLatest={isLatest}
             sessionId={sessionId}
             workspaceRoot={workspaceRoot}
+            turnNumber={turnNumber}
+            onOpenSubagent={onOpenSubagent}
+            onOpenReadFile={onOpenReadFile}
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
+            allowFork={allowFork}
           />
-        ) : null}
-        <TurnActions
-          allowFork={allowFork}
-          completeTurn={Boolean(turn.user)}
-          revealAlways={isLatest && !isActive}
-          turnActive={isActive}
-          sessionId={sessionId}
-          assistantMessages={assistantMessages}
-        />
+        </ErrorBoundary>
       </div>
     </section>
   );
 }, sameTurnViewProps);
+
+/** 两个 turn 对象装的是不是同一批内容：消息块逐个比引用。 */
+function sameTurnContent(before: ConversationTurn, after: ConversationTurn): boolean {
+  if (before === after) return true;
+  return before.id === after.id
+    && before.user === after.user
+    && before.messages.length === after.messages.length
+    && before.messages.every((message, index) => message === after.messages[index]);
+}
 
 /**
  * 每次投影都会重新分组出新的 turn 对象，但历史轮次里的消息块引用不变：
@@ -266,11 +327,5 @@ function sameTurnViewProps(previous: TurnViewProps, next: TurnViewProps): boolea
     if (key !== "turn" && !Object.is(previous[key], next[key])) return false;
   }
   if (Object.keys(previous).length !== Object.keys(next).length) return false;
-  const before = previous.turn;
-  const after = next.turn;
-  if (before === after) return true;
-  return before.id === after.id
-    && before.user === after.user
-    && before.messages.length === after.messages.length
-    && before.messages.every((message, index) => message === after.messages[index]);
+  return sameTurnContent(previous.turn, next.turn);
 }

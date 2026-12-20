@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, appendFileSync, utimesSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, appendFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,10 @@ beforeEach(() => {
   outside = realpathSync(mkdtempSync(join(tmpdir(), "doc-out-")));
   writeFileSync(join(root, "report.pdf"), PDF);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  for (const dir of [root, outside]) rmSync(dir, { recursive: true, force: true });
+});
 
 function context(overrides: Partial<ToolExecutionContext> = {}) {
   const progress: string[] = [];

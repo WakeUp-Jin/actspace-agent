@@ -36,6 +36,8 @@ export class RuntimeSessionController {
   readonly #gates = new Set<SessionReleaseGate>();
   /** Sessions leaving `#open`: a reopen must wait for the old handle to release its writer lease. */
   readonly #closing = new Map<string, Promise<void>>();
+  /** Cold Sessions being opened: a second resume waits for this open instead of contending for the writer lease. */
+  readonly #opening = new Map<string, Promise<void>>();
   #observed: ReadonlySet<string> = new Set();
   #sweeping: Promise<void> | undefined;
   #sweepAgain = false;
@@ -412,7 +414,15 @@ export class RuntimeSessionController {
   }
 
   async createEphemeral(sessionId: string = randomUUID(), cwd?: string, agentForm: MainAgentForm = "agent"): Promise<SessionHandle> { const header = createSessionHeader({ sessionId, createdAt: new Date().toISOString(), ...(cwd === undefined ? {} : { cwd }), lineage: null, createdWith: this.creationProvenance(agentForm) }); const session = RuntimeSessionHandle.createEphemeral({ header, registry: this.options.registry, onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); this.#ephemeral.add(sessionId); await this.options.onCreated?.(sessionId); return session; }
-  async resume(sessionId: string, beforeRecovery?: (session: SessionHandle) => Promise<void>): Promise<SessionHandle> { const existing = this.#open.get(sessionId); if (existing !== undefined) { this.touch(sessionId); if (beforeRecovery) await beforeRecovery(existing); return existing; } const closing = this.#closing.get(sessionId); if (closing !== undefined) { await closing; return this.resume(sessionId, beforeRecovery); } const session = await this.store.open(sessionId, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); try { await this.resolveParent(this.liveModel(session).snapshot(session.journal.validation.accessState)); await this.options.beforeRecovery?.(session, this.store); if (beforeRecovery) await beforeRecovery(session); await applySessionRecovery(session); if (this.#open.has(sessionId)) { await session.close().catch(() => undefined); return this.#open.get(sessionId)!; } this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); await this.options.onCreated?.(sessionId); this.requestSweep(); return session; } catch (error) { await session.close().catch(() => undefined); throw error; } }
+  async resume(sessionId: string, beforeRecovery?: (session: SessionHandle) => Promise<void>): Promise<SessionHandle> { const existing = this.#open.get(sessionId); if (existing !== undefined) { this.touch(sessionId); if (beforeRecovery) await beforeRecovery(existing); return existing; } const closing = this.#closing.get(sessionId); if (closing !== undefined) { await closing; return this.resume(sessionId, beforeRecovery); }
+    const opening = this.#opening.get(sessionId);
+    if (opening !== undefined) { await opening; return this.resume(sessionId, beforeRecovery); }
+    const opened = this.#openCold(sessionId, beforeRecovery);
+    const tracked = opened.then(() => undefined, () => undefined).finally(() => { if (this.#opening.get(sessionId) === tracked) this.#opening.delete(sessionId); });
+    this.#opening.set(sessionId, tracked);
+    return opened;
+  }
+  async #openCold(sessionId: string, beforeRecovery?: (session: SessionHandle) => Promise<void>): Promise<SessionHandle> { const session = await this.store.open(sessionId, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); try { await this.resolveParent(this.liveModel(session).snapshot(session.journal.validation.accessState)); await this.options.beforeRecovery?.(session, this.store); if (beforeRecovery) await beforeRecovery(session); await applySessionRecovery(session); if (this.#open.has(sessionId)) { await session.close().catch(() => undefined); return this.#open.get(sessionId)!; } this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); await this.options.onCreated?.(sessionId); this.requestSweep(); return session; } catch (error) { await session.close().catch(() => undefined); throw error; } }
   /** Provider-owned sessions participate in checkpoints without transferring close ownership. */
   registerExternal(session: SessionHandle): () => void {
     const id = session.header.sessionId;

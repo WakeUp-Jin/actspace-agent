@@ -17,7 +17,7 @@
     ]
   },
   "renderer": {
-    "initialJsBytes": 2188535,
+    "initialJsBytes": 1780000,
     "initialCssBytes": 271166,
     "lazyChunks": [
       "SettingsPage",
@@ -34,6 +34,13 @@
       "html-chunk",
       "katex",
       "mermaid.core"
-    ]
+    ],
+    "singleCopy": {
+      "highlight.js": "Could not find the language '{}'"
+    }
+  },
+  "web": {
+    "initialJsBytes": 610000,
+    "initialCssBytes": 61097
   }
 }

@@ -104,7 +104,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-18 [多个搜索引擎的分数为什么不能直接排序](2026-10/20261018-reciprocal-rank-fusion.md)
 - 2026-10-24 [当前上下文不能决定历史附件的可访问性](2026-10/20261024-context-compaction-and-artifact-authority.md)
 
-## 工具、权限、沙箱与进程（27）
+## 工具、权限、沙箱与进程（28）
 
 工具契约与输出预算、权限分级与授权、沙箱、后台进程、浏览器桥接。
 
@@ -135,6 +135,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-09 [工具展示契约：previewKind、UI 事实分层、完成态与可操作目标](2026-09/typed-tool-provenance-and-targets.md)
 - 2026-10 [工具 Schema 合法，不代表供应商会接受](2026-10/provider-tool-schema-validation.md)
 - 2026-10-25 [沙箱后端：Seatbelt 接入、只能授权的模型与默认值悄悄放宽边界](2026-10/20261025-sandbox-defaults-widen-silently.md)
+- 2026-12 [给「启动一个程序」定时限，要用它在这台机器上第一次启动的耗时](2026-12/startup-limits-need-first-launch-numbers.md)
 
 ## 模型、供应商、凭据与提示词缓存（30）
 

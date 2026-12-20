@@ -73,6 +73,22 @@
       ]
     },
     {
+      "id": "model-catalog-out-of-frontend",
+      "what": "生成的模型目录不进桌面渲染端和 Web 的首屏：@actspace/shared 除 ./model-catalog-data 之外的入口都不加载它（143edf7b）",
+      "tests": [
+        { "file": "packages/util/shared/src/test/model-catalog-entry-boundary.test.ts", "name": "不加载生成的模型目录" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" }
+      ]
+    },
+    {
+      "id": "highlight-single-copy",
+      "what": "渲染端的构建产物里只有一份 highlight.js（c9f97746）",
+      "tests": [
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" }
+      ]
+    },
+    {
       "id": "render-isolation",
       "what": "流式每一帧只重渲染正在写的那条消息，侧栏、输入框、右侧面板的外壳不动（2d007c7b）",
       "tests": [
@@ -197,10 +213,11 @@
     },
     {
       "id": "startup-budget",
-      "what": "启动时加载的代码不悄悄变多：Host 就绪前加载的模块和第三方包、渲染端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）",
+      "what": "启动时加载的代码不悄悄变多：Host 就绪前加载的模块和第三方包、渲染端和 Web 端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）",
       "tests": [
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" },
-        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" }
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" }
       ]
     },
     {

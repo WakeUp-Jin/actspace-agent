@@ -1,11 +1,13 @@
+import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { app, type BrowserWindow } from "electron";
 import { readHostOwner } from "@actspace/agent-host/admin";
 import type { DesktopService } from "./service";
 
 // Only the explicitly requested, isolated CI launch uses this one-way report.
-// Require an actual round-trip, a live preload bridge and a rendered control.
-export async function verifyDesktop(window: BrowserWindow, service: DesktopService | undefined): Promise<void> {
+// Require an actual round-trip, a live preload bridge, a rendered control and
+// a renderer error that reaches the desktop log.
+export async function verifyDesktop(window: BrowserWindow, service: DesktopService | undefined, logPath: string): Promise<void> {
   if ((process.platform === "win32" || process.platform === "linux") && !app.hasSingleInstanceLock()) {
     throw new Error("Desktop does not own the desktop profile lock");
   }
@@ -28,6 +30,7 @@ export async function verifyDesktop(window: BrowserWindow, service: DesktopServi
           throw new Error("Desktop session list is unavailable");
         }
         const owner = await readHostOwner(process.env.ACTSPACE_HOME!);
+        await verifyRendererErrorLog(window, logPath);
         process.send?.({ kind: "desktop-ready", arch: process.arch, renderer: window.webContents.getOSProcessId(), host: owner?.pid });
         return;
       }
@@ -35,4 +38,15 @@ export async function verifyDesktop(window: BrowserWindow, service: DesktopServi
     await delay(200);
   }
   throw new Error("Desktop controls did not render");
+}
+
+// The line only appears when both ends are wired: the page prints the stack of
+// an uncaught error, and the main process writes the page's console errors.
+async function verifyRendererErrorLog(window: BrowserWindow, logPath: string): Promise<void> {
+  await window.webContents.executeJavaScript(`window.dispatchEvent(new ErrorEvent("error", { error: new Error("desktop verify probe") }))`);
+  for (let i = 0; i < 50; i++) {
+    if ((await readFile(logPath, "utf8").catch(() => "")).includes("[uncaught] Error: desktop verify probe")) return;
+    await delay(100);
+  }
+  throw new Error("Renderer error did not reach the desktop log");
 }

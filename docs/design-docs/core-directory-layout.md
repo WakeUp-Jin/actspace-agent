@@ -74,6 +74,7 @@
 ~/Library/Application Support/ActSpace/
 ├── Cache、Cookies、Local Storage 等   Electron 自带
 ├── resource-monitor-window.json      资源监控浮窗的位置
+├── startup-theme.json                上次选的主题；建窗口前用它定窗口底色和第一帧配色，丢了只回到跟随系统
 ├── local-update.json                 本地构建更新的配置
 ├── client-settings.json              快捷键、资源悬浮窗等客户端偏好
 ├── logs/desktop-v2.log               桌面端主进程日志

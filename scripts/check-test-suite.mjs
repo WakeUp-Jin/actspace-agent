@@ -5,7 +5,8 @@
 //   3. 无条件跳过的用例（`.skip`、`.todo`）要登记原因；
 //   4. 靠环境变量开关的用例，要登记是哪个 workflow 打开它，或者为什么只能手动跑；
 //   5. 只在 Windows 或 macOS 上跑的用例，CI 要有那个平台上的步骤跑到它，否则登记；
-//   6. 有 `test` 脚本却一个测试文件都没有的包要登记。
+//   6. 有 `test` 脚本却一个测试文件都没有的包要登记；
+//   7. 测试文件不导入别的测试文件。
 // 登记写在 scripts/test-suite-manifest.json。清单只描述现状：该登记没登记、登记了却已经不成立，都算失败。
 // 规则的来由见 docs/design-docs/agent-plugin-runtime/agent-testing.md「测试要真的在跑」。
 import { execFileSync } from "node:child_process";
@@ -54,6 +55,12 @@ function resolved(expression, source, depth = 3) {
   const names = new Set(expression.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "").match(/(?<![.\w$])[A-Za-z_$][\w$]*(?![\w$]|\s*:)/g) ?? []);
   const definitions = Array.from(names, (name) => new RegExp(`^\\s*(?:export\\s+)?const\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=\\s*(.+)$`, "m").exec(source)?.[1]).filter(Boolean);
   return definitions.length === 0 ? expression : `${expression} ${definitions.map((definition) => resolved(definition, source, depth - 1)).join(" ")}`;
+}
+
+/** 测试文件里用相对路径导入的别的测试文件。入口会单独跑被导入的那个，所以导入后它的用例每次都跑两遍。 */
+export function importedTestFiles(file, source) {
+  return Array.from(source.matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)["'](\.{1,2}\/[^"']+)["']/g), (match) => posix.normalize(posix.join(posix.dirname(file), match[1])))
+    .filter((target) => TEST_FILE.test(target));
 }
 
 /** 定义用例或用例组的调用。`t.test(…)`、`regex.test(…)` 这类成员调用不算。 */
@@ -186,7 +193,9 @@ export function checkTestSuite({ files, read, workspace, manifest, rootScripts }
     if (by === null) problems.push(`${file}：没有任何测试入口会跑到它。放进所在包的测试目录（看包里的 vitest 配置），或者把它接到入口上`);
     else if (collected.has(by)) collected.set(by, collected.get(by) + 1);
 
-    const gates = testGates(SAMPLE_SOURCES.has(file) ? "" : read(file) ?? "");
+    const source = SAMPLE_SOURCES.has(file) ? "" : read(file) ?? "";
+    for (const target of importedTestFiles(file, source)) problems.push(`${file}：导入了测试文件 ${target}。入口会单独跑 ${target}，导入后它的用例每次都跑两遍；删掉这个 import`);
+    const gates = testGates(source);
     if (gates.only > 0) problems.push(`${file}：有 ${gates.only} 处 .only，提交前去掉，否则同文件的其他用例都不跑`);
     if (gates.skipped > 0) skipped.set(file, gates.skipped);
     for (const name of gates.env) env.set(name, [...(env.get(name) ?? []), file]);

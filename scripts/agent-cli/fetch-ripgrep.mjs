@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { chmod, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { sha256 } from "../sandbox/fetch-nono.mjs";
 import pinned from "./ripgrep-version.json" with { type: "json" };
@@ -23,13 +22,16 @@ export async function fetchRipgrep({ target, out, config = pinned, cacheDir = re
     }
     await rename(partial, archive);
   }
-  const work = await mkdtemp(join(tmpdir(), "actspace-rg-"));
+  // Windows' own tar.exe reads its arguments in the system code page, so it can't open a path with characters outside
+  // it, such as a Chinese directory on an English system. tar therefore gets no absolute path: it extracts into its
+  // working directory, which Node sets in full Unicode, and the archive is named relative to that directory.
+  const work = await mkdtemp(join(cacheDir, "extract-"));
   const windows = target === "win32-x64";
   const folder = asset.file.replace(/(?:\.tar\.gz|\.zip)$/, "");
   const binary = windows ? "rg.exe" : "rg";
   const tar = process.platform === "win32" ? join(process.env.SystemRoot, "System32/tar.exe") : "tar";
   try {
-    execFileSync(tar, [windows ? "-xf" : "-xzf", archive, "-C", work, `${folder}/${binary}`, `${folder}/COPYING`, `${folder}/LICENSE-MIT`, `${folder}/UNLICENSE`], { windowsHide: true });
+    execFileSync(tar, [windows ? "-xf" : "-xzf", `../${asset.file}`, `${folder}/${binary}`, `${folder}/COPYING`, `${folder}/LICENSE-MIT`, `${folder}/UNLICENSE`], { cwd: work, windowsHide: true });
     const source = join(work, folder, binary);
     if (windows && await sha256(source) !== asset.binarySha256) throw new Error("Windows ripgrep executable hash mismatch");
     await mkdir(dirname(out), { recursive: true });

@@ -62,7 +62,9 @@
 ## 3. 主题机制与硬约束
 
 - 三态：`light` / `dark` / `system`，由 `<html data-theme>` 控制；`system` 靠 `prefers-color-scheme`，组件不监听系统主题。Electron 的 `nativeTheme.themeSource` 同步交通灯、滚动条和系统菜单。
+- 启动第一帧：页面脚本跑起来之前没有人写 `data-theme`，所以 `index.html` 自带 `data-theme="system"`，第一帧跟 `prefers-color-scheme` 走。主进程在桌面端目录留一份主题副本（`startup-theme.json`），建窗口前恢复 `nativeTheme.themeSource`，并把窗口底色设成 `--act-color-bg` 的同色值，第一帧就是用户选的主题。副本只给启动用，偏好仍以渲染端 `localStorage` 为准。
 - CSS 变量 `--act-color-*` 是颜色的唯一来源，`tailwind.css` 的 `@theme inline` 只做映射。新增语义 token 必须同时在 `:root`、`:root[data-theme="dark"]`、`system` 的 dark 媒体块里定义。
+- 原生控件（复选框、数字框的步进钮、滚动条拐角）不读 `--act-color-*`，按 `color-scheme` 绘制。`base.css` 在上面三个分支各声明一次 `color-scheme`，漏掉的分支里这些控件会保持浅色。
 - 组件里禁止 `text-black`、`bg-white`、`bg-black`、`#hex`、`rgba()`、Tailwind 调色板色（`text-red-500` 之类）；用 `text-text-main`、`bg-surface`、`border-line`、`text-danger` 等语义类。缺颜色时先加浅深两套 token，再写组件。
 - 例外只有：恒定反色的 tooltip 或遮罩、Toggle 白色滑块、低 alpha 装饰叠层、第三方品牌 logo 色、媒体内容本身、外观页主题缩略图（`--act-preview-*`，固定色）、文件类型图标（`--act-file-type-*`）、聊天 Mermaid 画布（`MERMAID_THEMES` 固定预设，有意不随主题翻转；画在画布上的文字只能取预设里的颜色）。
 - 任何带颜色的改动，浅色、深色都要看一遍。
@@ -112,6 +114,7 @@
 - 界面和聊天正文都用 `--act-font-ui`（系统 UI 字体 + 苹方 / 雅黑）；代码、diff、Bash、行内 code 用 `--act-font-mono`。
 - 不用衬线字体，不设单独的「阅读字体」。原因：macOS 和 Windows 都没有适合屏幕正文的中文衬线，西文衬线 + 中文黑体会让「2026 年 11 月」这样的一行里数字和汉字是两种字体。
 - 一行文字里只能有 UI 字体和等宽字体两种；等宽只用于代码、路径、命令、快捷键和 token 数这类需要逐字符辨认的内容。
+- 等宽字体不打包，用户机器上有就用。所以 `--act-font-mono` 的默认值和外观设置里每个代码字体预设（`appearance/fonts.ts`），在通用的 `monospace` 之前都要写上系统自带的等宽字体：`ui-monospace`、`Menlo`（macOS）、`Consolas`（Windows）。Electron 里通用的 `monospace` 是 Courier New，点名的字体一个都没装时不能直接落到它。`appearance.test.ts` 和 web 的 `code-font-stack.test.ts` 守着这一条。
 
 ### 5.3 字号档位
 
@@ -286,5 +289,5 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 ## 13. 检查命令
 
 - `pnpm check:frontend-tokens`：禁止 `text-[Npx]`、Tailwind 默认字号、`leading-[…]`、`font-bold`、样式文件里的字号字面量（§5.3，轨迹页样式除外）、`rounded-[…]`、`z-[N≥3]`、`duration-[…]` / `duration-N`、Tailwind 调色板色名、彩色焦点环、旧冷色阴影、JSX 里的 `strokeWidth=`、§12 表格左列的 lucide 导入名；确认引用的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*` 都有定义；原生 `<button>` 数量不得超过基线；间距任意值（§6）数量不得超过 `scripts/spacing-literal-baseline.json`；`createPortal`、`role="dialog"` 只能在 `components/ui/`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
-- `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整，强调色调色板与 CSS 块一一对应并满足对比度，组件无黑白与任意值颜色字面量。
+- `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整，`base.css` 在这三个分支都声明了 `color-scheme`，强调色调色板与 CSS 块一一对应并满足对比度，组件无黑白与任意值颜色字面量。
 - 两个命令都同时扫描 `apps/web/src`，web 没有字面量例外。

@@ -61,6 +61,8 @@ export const HOME_LAYOUT = Object.freeze({
 /** 桌面端目录里 ActSpace 自己写的每一项。 */
 export const DESKTOP_LAYOUT = Object.freeze({
   resourceMonitorWindow: "resource-monitor-window.json",
+  /** 上次选的主题。渲染端的偏好要等页面脚本跑起来才读得到，主进程建窗口之前先看这份副本。 */
+  startupTheme: "startup-theme.json",
   localUpdateConfig: "local-update.json",
   remoteHosts: "remote-hosts.json",
   remoteHostCredentials: "remote-host-credentials.json",

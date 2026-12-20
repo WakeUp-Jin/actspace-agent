@@ -152,7 +152,8 @@ describe("加成员弹窗", () => {
 });
 
 describe("新建会话页的 Agent 选择器", () => {
-  afterEach(() => draftAgentStore.set(null));
+  // 这个钩子比文件顶上的 cleanup 先跑：先卸载，选择器才不会在 act 之外收到这次清空。
+  afterEach(() => { cleanup(); draftAgentStore.set(null); });
 
   it("引擎 Agent 带「临时」；没装 claude 时标「不可用」，不能选，悬停写原因", async () => {
     window.history.replaceState({}, "", "/?claude=missing");

@@ -105,6 +105,15 @@ function findBlock(source, marker, fromIndex = 0) {
   return null;
 }
 
+function allBlocks(source, marker) {
+  const blocks = [];
+  for (let start = source.indexOf(marker); start >= 0; start = source.indexOf(marker, start + marker.length)) {
+    const block = findBlock(source, marker, start);
+    if (block !== null) blocks.push(block);
+  }
+  return blocks;
+}
+
 function collectFiles(directory) {
   const files = [];
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -149,6 +158,22 @@ for (const target of TARGETS) {
       if (!new RegExp(`${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:`).test(block)) {
         fail(`${label} is missing ${token}`);
       }
+    }
+  }
+
+  // 原生控件（复选框、数字框步进钮、滚动条拐角）按 color-scheme 绘制，不跟 --act-color-*（front-视觉token规范.md §3）：
+  // base.css 要和 token 一样，每个主题分支各声明一次。分支的认定与上面的 blocksToCheck 相同。
+  const basePath = path.join(rendererRoot, "styles/base.css");
+  const baseSource = fs.existsSync(basePath) ? stripComments(read(basePath)) : "";
+  const baseDarkBlocks = allBlocks(baseSource, ':root[data-theme="dark"]');
+  const baseMediaBlocks = allBlocks(baseSource, "@media (prefers-color-scheme: dark)");
+  const baseSystemBlocks = baseMediaBlocks.flatMap((media) => allBlocks(media, ':root[data-theme="system"]'));
+  const schemesToCheck = target.accents
+    ? [["light", "light", [baseSource]], ["dark", "dark", baseDarkBlocks], ["system-dark", "dark", baseSystemBlocks]]
+    : [["light", "light", [baseSource]], ["dark", "dark", [...baseDarkBlocks, ...baseMediaBlocks]]];
+  for (const [label, scheme, blocks] of schemesToCheck) {
+    if (!blocks.some((block) => new RegExp(`color-scheme:\\s*${scheme}\\s*;`).test(block))) {
+      fail(`styles/base.css does not declare color-scheme: ${scheme} for the ${label} theme`);
     }
   }
 

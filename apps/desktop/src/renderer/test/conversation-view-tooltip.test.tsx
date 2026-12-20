@@ -145,7 +145,7 @@ describe("ConversationView tooltips", () => {
     renderConversation();
     const user = userEvent.setup();
     const trigger = screen.getByRole("button", { name: "更多消息操作" });
-    trigger.focus();
+    act(() => trigger.focus());
     await user.keyboard("{Enter}");
 
     const menu = await screen.findByRole("menu");
@@ -165,7 +165,7 @@ describe("ConversationView tooltips", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it("keeps Thinking open until the final reply finishes, then collapses Work and Thinking", () => {
+  it("keeps Thinking open until the final reply finishes, then collapses Work and Thinking", async () => {
     const thinking: MessageBlock = {
       kind: "thinking", id: "thinking-1", title: "Thinking...", content: "Long reasoning content",
       createdAt: messages[0].createdAt, collapsedByDefault: false, status: "running",
@@ -176,6 +176,7 @@ describe("ConversationView tooltips", () => {
       </RightPanelProvider></TooltipProvider>
     );
     const { rerender } = render(view(true, [messages[0], thinking]));
+    await act(async () => {});
     expect(screen.getByText("Long reasoning content")).toBeVisible();
     const replying: MessageBlock[] = [messages[0], { ...thinking, status: "completed" }, messages[1]];
     rerender(view(true, replying));
@@ -190,7 +191,7 @@ describe("ConversationView tooltips", () => {
     expect(screen.getByText("Long reasoning content", { selector: "pre" })).toBeVisible();
   });
 
-  it("keeps the message viewport pinned when streaming content resizes at the bottom", () => {
+  it("keeps the message viewport pinned when streaming content resizes at the bottom", async () => {
     let resizeCallback: ResizeObserverCallback | null = null;
     const observe = vi.fn();
     const disconnect = vi.fn();
@@ -217,6 +218,7 @@ describe("ConversationView tooltips", () => {
           createdAt: "2026-06-02T00:00:02.000Z",
         },
       ]);
+      await act(async () => {});
 
       const viewport = screen.getByLabelText("会话消息");
       Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1200 });
@@ -234,7 +236,7 @@ describe("ConversationView tooltips", () => {
     }
   });
 
-  it("does not rebuild the ResizeObserver when messages keep updating while streaming", () => {
+  it("does not rebuild the ResizeObserver when messages keep updating while streaming", async () => {
     const observe = vi.fn();
     const disconnect = vi.fn();
     const OriginalResizeObserver = globalThis.ResizeObserver;
@@ -247,11 +249,14 @@ describe("ConversationView tooltips", () => {
         </RightPanelProvider></TooltipProvider>
       );
       const { rerender } = render(view(messages));
+      await act(async () => {});
       const viewport = screen.getByLabelText("会话消息");
       const observersAfterMount = Observer.mock.calls.length;
       for (let step = 1; step <= 3; step += 1) {
         rerender(view([messages[0], { ...messages[1], content: `${messages[1].kind === "assistant" ? messages[1].content : ""}${"。更多".repeat(step)}` } as MessageBlock]));
       }
+      // 新到的文字按帧放出，每一帧都会重渲染这条回复；等放完再看观察器。
+      await screen.findByText(/。更多。更多。更多$/);
       expect(Observer).toHaveBeenCalledTimes(observersAfterMount);
       // The message viewport is observed once and never re-observed on later updates.
       expect(observe.mock.calls.filter(([target]) => target === viewport)).toHaveLength(1);
@@ -261,7 +266,7 @@ describe("ConversationView tooltips", () => {
     }
   });
 
-  it("keeps following the bottom when content grows past the threshold before the scroll event arrives", () => {
+  it("keeps following the bottom when content grows past the threshold before the scroll event arrives", async () => {
     let resizeCallback: ResizeObserverCallback | null = null;
     const OriginalResizeObserver = globalThis.ResizeObserver;
     globalThis.ResizeObserver = vi.fn(function (callback: ResizeObserverCallback) {
@@ -270,6 +275,7 @@ describe("ConversationView tooltips", () => {
     }) as unknown as typeof ResizeObserver;
     try {
       renderConversation();
+      await act(async () => {});
       const viewport = screen.getByLabelText("会话消息");
       let scrollHeight = 1200;
       let scrollTop = 500;
@@ -338,8 +344,9 @@ describe("ConversationView tooltips", () => {
     ]);
   });
 
-  it("keeps the latest turn's actions visible and reveals earlier turns on hover", () => {
+  it("keeps the latest turn's actions visible and reveals earlier turns on hover", async () => {
     const { container } = renderConversation(earlierTurnMessages);
+    await act(async () => {});
 
     const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-turn-actions-reveal]"));
     expect(rows.map((row) => row.dataset.turnActionsReveal)).toEqual(["hover", "always"]);
@@ -347,8 +354,9 @@ describe("ConversationView tooltips", () => {
     expect(rows[1]).not.toHaveClass("opacity-0");
   });
 
-  it("keeps assistant turn actions above a following compaction divider", () => {
+  it("keeps assistant turn actions above a following compaction divider", async () => {
     renderConversation(messagesWithCompaction);
+    await act(async () => {});
 
     const actionsButton = screen.getByRole("button", { name: "更多消息操作" });
     const divider = screen.getByRole("separator", { name: "以上 8 条消息已压缩" });
@@ -468,7 +476,7 @@ it("shows and resumes accepted tasks even before the first conversation turn exi
   expect(resume).toHaveBeenCalledOnce();
 });
 
-it("does not present a fragment's usage as a complete turn total", () => {
+it("does not present a fragment's usage as a complete turn total", async () => {
   const thinking: MessageBlock = { kind: "thinking", id: "partial-work", title: "Thinking...", content: "Visible fragment", createdAt: messages[0].createdAt, collapsedByDefault: true, status: "completed" };
   const view = renderConversation([thinking, messages[1]]);
   expect(screen.getByRole("button", { name: "Worked" })).toBeVisible();
@@ -477,6 +485,7 @@ it("does not present a fragment's usage as a complete turn total", () => {
   expect(screen.getByText(messages[1].kind === "assistant" ? messages[1].content : "")).toBeVisible();
   view.unmount();
   renderConversation([messages[0], thinking, messages[1]]);
+  await act(async () => {});
   expect(screen.getByRole("button", { name: /Worked for 1s/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /用量 33.4K tok/ })).toBeVisible();
 });

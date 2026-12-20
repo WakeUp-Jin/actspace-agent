@@ -964,9 +964,3 @@ test("idle schedule polls and cursor changes leave the settings revision usable"
   assert.equal((await save()).ok, true);
   assert.equal((await save()).code, "revision_conflict");
 });
-
-import "./peer-transport.test.mjs";
-import "./peer-calls.test.mjs";
-import "./v2-call-execution.test.mjs";
-import "./v2-member-tools.test.mjs";
-import "./v2-member-approval.test.mjs";

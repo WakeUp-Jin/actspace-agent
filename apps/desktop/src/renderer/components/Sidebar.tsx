@@ -4,6 +4,7 @@ import { formatAccelerator } from "../shortcuts";
 import { Blocks, Grid2x2Plus, Settings, Sparkles, SquarePen } from "lucide-react";
 import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
 import { useSessionActions, type NewSessionInput } from "../session/session-actions-context";
+import { ErrorBoundary, RenderFailure } from "./ui/ErrorBoundary";
 import { PlainButton } from "./ui/PlainButton";
 import { SidebarSessions } from "./sidebar/SidebarSessions";
 import { RosterEntry } from "./sidebar/RosterEntry";
@@ -131,16 +132,21 @@ export const Sidebar = memo(function Sidebar({
       <nav className={SESSION_NAV_CLASS} aria-label="会话">
         {browse?.listLoading && <p role="status" className="px-2 text-act-xs leading-4 text-text-muted">正在加载会话…</p>}
         {browse?.listError && <p role="alert" className="px-2 text-act-xs leading-4 text-text-muted">{browse.listError} <button type="button" onClick={browse.retryList}>重试</button></p>}
-        <SpaceSidebarSection activeSpaceId={view === "space" ? activeSpaceId : null} onEnterSpace={(spaceId) => onEnterSpace?.(spaceId)} onNewSpace={() => onNewSpace?.()} />
-        <SidebarSessions
-          sessions={sessions}
-          workspaces={workspaces}
-          activeSessionId={highlightedSessionId}
-          busySessionIds={busySessionIds}
-          sessionStatuses={sessionStatuses}
-          onSelectSession={handleSelectChatSession}
-          onNewSession={handleNewAgent}
-        />
+        {/* 两个列表各包一层：一个渲染抛错时另一个、上面的入口和「设置」照常可用。 */}
+        <ErrorBoundary area="sidebar-spaces" fallback={({ error, retry }) => <RenderFailure className="px-2" message="Space 列表出错了" error={error} onRetry={retry} />}>
+          <SpaceSidebarSection activeSpaceId={view === "space" ? activeSpaceId : null} onEnterSpace={(spaceId) => onEnterSpace?.(spaceId)} onNewSpace={() => onNewSpace?.()} />
+        </ErrorBoundary>
+        <ErrorBoundary area="sidebar-sessions" resetKey={sessions} fallback={({ error, retry }) => <RenderFailure className="px-2" message="会话列表出错了" error={error} onRetry={retry} />}>
+          <SidebarSessions
+            sessions={sessions}
+            workspaces={workspaces}
+            activeSessionId={highlightedSessionId}
+            busySessionIds={busySessionIds}
+            sessionStatuses={sessionStatuses}
+            onSelectSession={handleSelectChatSession}
+            onNewSession={handleNewAgent}
+          />
+        </ErrorBoundary>
       </nav>
 
       <button
