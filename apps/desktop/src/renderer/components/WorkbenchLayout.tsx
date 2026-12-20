@@ -38,6 +38,7 @@ import { TrajectoryNavigationProvider } from "./trajectory/TrajectoryNavigation"
 import { devStartSettingsSection, devStartView } from "./harness-stats/dev-start";
 import { OpenFileFallbackProvider } from "./files/open-file-fallback-context";
 import { ChatMarkdownHostProvider } from "./conversation/ChatMarkdownHostProvider";
+import { MainBoundary } from "./workbench/MainBoundary";
 
 /** 「MD 文档」标签的右栏默认宽度；窗口放不下时由 rightMaxWidth 截断。 */
 const DOCS_RIGHT_DEFAULT_WIDTH = 720;
@@ -326,6 +327,9 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     );
   }
 
+  // 换了页、换了会话或 Space、在会话和轨迹之间切换，都算主栏的内容已经换掉。
+  const mainContentKey = `${view}:${activeSessionId ?? ""}:${space.spaceId ?? ""}:${sessionMainView}`;
+
   const chromeTitle = view === "extensions" ? "扩展" : view === "evolution" ? "Harness 自进化" : space.chromeTitle ?? title;
   const currentSession = view === "chat"
     ? sessions.find((session) => session.id === activeSessionId) ?? null
@@ -478,7 +482,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         leftHidden={isCompactLayout || isSidebarHidden}
         leftBounds={{ minWidth: LEFT_MIN_WIDTH, maxWidth: LEFT_MAX_WIDTH }}
         leftSeparatorLabel="调整会话侧栏宽度"
-        main={mainContent}
+        main={<MainBoundary contentKey={mainContentKey}>{mainContent}</MainBoundary>}
         minMainWidth={MAIN_MIN_WIDTH}
         onContainerWidthChange={handleContainerWidthChange}
         onLeftKeyResize={keyResizeLeftPanel}

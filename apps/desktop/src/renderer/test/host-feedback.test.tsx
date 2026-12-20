@@ -16,13 +16,18 @@ import { setupBridge } from "./helpers/bridge";
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  vi.restoreAllMocks();
 });
+
+// `hosts.list` 失败时 host-directory 打一条错误日志。下面三个用例测的就是这种失败：接住这条日志，核对只有它。
+const LIST_FAILURE_LOG = ["Failed to list Host connections", expect.any(Error)] as const;
 
 it.each([
   "System credential encryption is unavailable",
   "Error invoking remote method 'host:add': Error: Error while encrypting the text provided to safeStorage.encryptString. Encryption is not available.",
   "Error while decrypting the ciphertext provided to safeStorage.decryptString.",
 ])("explains local credential storage failure instead of blaming the server: %s", async message => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   setupBridge({
     "hosts.list": async () => { throw new Error(message); }, "events.hostsChanged": () => () => {},
   });
@@ -31,10 +36,12 @@ it.each([
   expect(alert).toHaveTextContent("本机凭据存储不可用");
   expect(alert).toHaveTextContent("钥匙串");
   expect(alert).not.toHaveTextContent("服务器地址、网络");
+  expect(logged).toHaveBeenCalledExactlyOnceWith(...LIST_FAILURE_LOG);
 });
 
 it("Windows 本机凭据存储错误不会引导用户查找钥匙串或密钥环", async () => {
   const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     setupBridge({
       "hosts.list": async () => { throw new Error("System credential encryption is unavailable"); }, "events.hostsChanged": () => () => {},
@@ -43,15 +50,18 @@ it("Windows 本机凭据存储错误不会引导用户查找钥匙串或密钥�
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("本机凭据存储不可用");
     expect(alert).not.toHaveTextContent(/钥匙串|密钥环|macOS/);
+    expect(logged).toHaveBeenCalledExactlyOnceWith(...LIST_FAILURE_LOG);
   } finally { platform.mockRestore(); }
 });
 
 it("keeps revoked device authorization distinct from a local keyring failure", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   setupBridge({
     "hosts.list": async () => { throw new Error("Device credential unavailable; pair again"); }, "events.hostsChanged": () => () => {},
   });
   render(<HostConnectionsSettings />);
   expect(await screen.findByRole("alert")).toHaveTextContent("设备授权已失效");
+  expect(logged).toHaveBeenCalledExactlyOnceWith(...LIST_FAILURE_LOG);
 });
 
 it("switches the connection method to SSH and pairs with the selected alias", async () => {
@@ -207,6 +217,8 @@ it("creates the first remote Session on the selected Host and records its worksp
   await waitFor(() => expect(remoteSessionPrefs.get(id)?.workspaceId).toBe("w2"));
   // 15 T8：新建页选的模型也记到会话上。
   expect(remoteSessionPrefs.get(id)?.modelId).toBe("m");
+  // 先卸载再删记录：界面还挂着时删，订阅这份记录的组件会在 act 之外更新。
+  cleanup();
   remoteSessionPrefs.remove(id);
 });
 
@@ -221,6 +233,7 @@ it("reports a recorded workspace that no longer exists on the Host", async () =>
   });
   const { result } = renderHook(() => useRunTarget({ sessionId: id, locked: true, local: {} }));
   await waitFor(() => expect(result.current.readiness).toEqual({ state: "workspace-missing", workspaceId: "deleted" }));
+  cleanup();
   remoteSessionPrefs.remove(id);
 });
 

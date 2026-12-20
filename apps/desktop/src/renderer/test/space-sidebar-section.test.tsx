@@ -78,7 +78,7 @@ describe("SpaceSidebarSection 徽标", () => {
     ready([space("a")]);
     const user = userEvent.setup();
     const { onEnterSpace } = renderSection();
-    screen.getByRole("button", { name: /名字-a/ }).focus();
+    act(() => screen.getByRole("button", { name: /名字-a/ }).focus());
     await user.keyboard("{Enter}");
     expect(onEnterSpace).toHaveBeenCalledWith("a");
   });

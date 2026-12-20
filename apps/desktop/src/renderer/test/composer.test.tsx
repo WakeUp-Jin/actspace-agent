@@ -275,6 +275,8 @@ describe("Composer follow-up bar", () => {
     expect(screen.getByRole("dialog", { name: "上下文用量" })).toBeInTheDocument();
     rerender(view("session-a"));
     expect(screen.queryByRole("dialog", { name: "上下文用量" })).not.toBeInTheDocument();
+    // 浮层关掉后，焦点在下一个 0 毫秒计时器里回到「上下文用量」按钮，按钮的提示跟着弹出；等它定位完。
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   });
 
   it("allows removing a rejected attachment and retrying the retained text", async () => {
@@ -971,7 +973,7 @@ describe("Composer follow-up bar", () => {
 
     const exitChat = screen.getByRole("button", { name: "退出 Chat 模式" });
     expect(exitChat.closest(".mode-chip")).toHaveClass("bg-operational-soft", "text-operational");
-    exitChat.focus();
+    act(() => exitChat.focus());
     await user.keyboard("{Backspace}");
     expect(onModeChange).toHaveBeenCalledWith("agent");
   });
@@ -1030,6 +1032,8 @@ describe("Composer follow-up bar", () => {
       </TooltipProvider>,
     );
     expect(screen.getByLabelText("已选择的 Skill frontend-design")).toBeInTheDocument();
+    // 这次渲染没传工作区，面板还开着，会再拉一次 Skills。
+    await act(async () => {});
   });
 
   it("shows a tooltip for the add menu button", async () => {
@@ -1956,7 +1960,7 @@ describe("Composer on a remote run target", () => {
   });
 
   // 09 T13：远端模型也走 ModelPicker；Host 没连上时按钮禁用，描述没回来时显示「等待 Host 模型」。
-  it("shows the Host model button instead of a select, disabled until the Host is connected", () => {
+  it("shows the Host model button instead of a select, disabled until the Host is connected", async () => {
     const { unmount } = renderRemote();
     expect(screen.queryByLabelText("远端模型")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "等待 Host 模型" })).toBeDisabled();
@@ -1971,6 +1975,8 @@ describe("Composer on a remote run target", () => {
     const button = screen.getByRole("button", { name: "等待 Host 模型" });
     expect(button).toBeEnabled();
     fireEvent.click(button);
+    // 模型菜单打开后，位置是异步算出的，等它落地。
+    await act(async () => {});
     expect(within(screen.getByRole("menu", { name: "模型" })).getByText("等待 Host 模型")).toBeInTheDocument();
   });
 

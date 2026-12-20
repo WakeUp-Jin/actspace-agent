@@ -187,6 +187,7 @@ it("opens a focused agent on its trajectory and toggles between trajectory and c
   // 回到列表再点进来，默认看对话。
   fireEvent.click(screen.getByRole("button", { name: "返回子 Agent 列表" }));
   fireEvent.click(row("first"));
+  await act(async () => {});
   expect(screen.getByRole("button", { name: "查看执行轨迹" })).toBeInTheDocument();
   expect(screen.queryByTestId("child-trajectory")).toBeNull();
 });

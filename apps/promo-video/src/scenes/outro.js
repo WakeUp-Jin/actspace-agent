@@ -1,72 +1,41 @@
-import spaceUrl from "../../assets/space.png";
-import { beats } from "../soundtrack.js";
-import { at, chrome, lines, markUrl } from "./shared.js";
+import { cue } from "../cues.js";
+import { at, lines, markUrl, topicPill } from "./shared.js";
 
-// 状态与官网首页「方向」一致：只有上下文管理引擎标「已上线」，其余如实标「进行中」。
-const directions = [
-  { status: "live", label: "已上线", name: "上下文管理引擎", note: "结构化压缩、渐进披露、上下文面板" },
-  { status: "wip", label: "进行中", name: "Harness 自进化", note: "现在：在会话里让 Agent 新增或修改工具" },
-  { status: "wip", label: "进行中", name: "Actor 与 Space", note: "现在：前端演示，数据为模拟" },
-];
+// 收尾卡：一句话、全片讲过的三件事、去哪里找它。鼓在这一拍停下，后面只剩和声。
+const RECAP = ["会改进自己", "多 Agent 协作", "常驻服务器"];
 
-const directionList = directions
-  .map(
-    ({ status, label, name, note }, index) => `
-      <li class="direction rise" style="${at(1.3 + index * 0.3)}">
-        <em class="status status-${status}">${label}</em>
-        <b>${name}</b>
-        <span>${note}</span>
-      </li>`,
-  )
-  .join("");
+/**
+ * 卡上每一样出现的时刻（秒，以本镜开始为零点）：enter 是入场转场的时长，lineStep、recapStep 是两行字、三个胶囊各自错开多少。
+ * 正片的收尾卡有 10 秒多，一样一样慢慢出。短版只有 5 秒多：前两秒多出齐，剩下的时间留给观众记地址。
+ */
+const FULL = { enter: 0.9, mark: 0.7, line: 1.1, lineStep: 0.2, recap: 2.5, recapStep: 0.16, links: 3.5, foot: 4.4 };
+const SHORT = { enter: 0.7, mark: 0.4, line: 0.55, lineStep: 0.14, recap: 1.2, recapStep: 0.1, links: 1.7, foot: 2.2 };
 
-export const next = {
-  id: "next",
-  duration: beats(10),
-  enter: 0.7,
-  shots: {
-    space: {
-      size: [3180, 2400],
-      keys: [
-        // 先看对话里任务怎么分给几个 Actor，再移到右边的 Actor 名册。整幅截图缩进来字太小，所以只取这两块。
-        { at: 0, rect: [0, 0.1, 0.7, 0.42], pad: 0 },
-        { at: 3, move: 1.3, rect: [0.56, 0, 0.44, 0.5], pad: 0 },
-      ],
-    },
-  },
-  html: `
-    <div class="grain"></div>
-    ${chrome("04", "接下来")}
-    <div class="next">
-      <div class="next-copy">
-        <p class="eyebrow rise" style="${at(0.2)}"><i></i>它还在长</p>
-        <h2 class="display-s">${lines(["从一个 Agent，", "到一群 Actor"], 0.3)}</h2>
-        <p class="lead rise" style="${at(0.7)}">在不同场景里长成专业的 Actor，在 Space 里一起解决问题。</p>
-        <ol class="directions">${directionList}</ol>
-      </div>
-      <div class="stage stage-slate next-stage rise" style="${at(0.5)}">
-        <span class="demo-note fade" style="${at(1.2)}">Space 开发中演示 · 数据为模拟</span>
-        <div class="cam" data-cam="space">
-          <div class="cam-layer"><img src="${spaceUrl}" alt=""></div>
+/** topics 只有短版传：中间那一排换成开场卡上的几个功能，节奏也按短版的来。 */
+export function closingScene({ duration, topics }) {
+  const t = topics ? SHORT : FULL;
+  const recap = topics
+    ? topics.map((name, index) => topicPill({ number: index + 1, name }, at(t.recap + index * t.recapStep)))
+    : RECAP.map((item, index) => `<span class="recap pop" style="${at(t.recap + index * t.recapStep)}">${item}</span>`);
+
+  return {
+    id: "closing",
+    duration,
+    enter: t.enter,
+    transition: "lift",
+    html: `
+      <div class="stage stage-peach stage-full"></div>
+      <div class="closing">
+        <img class="closing-mark pop" style="${at(t.mark)}" src="${markUrl}" alt="">
+        <h1 class="display closing-line">${lines(["给下一个问题，", "一个<em>空间</em>。"], t.line, { step: t.lineStep })}</h1>
+        <p class="closing-recap">${recap.join("")}</p>
+        <div class="closing-links">
+          <p class="rise" style="${at(t.links)}"><span>开源</span><b>github.com/WakeUp-Jin/actspace-agent</b></p>
+          <p class="rise" style="${at(t.links + 0.25)}"><span>官网</span><b>actspace.top</b></p>
         </div>
-      </div>
-    </div>`,
-};
+        <p class="closing-foot fade" style="${at(t.foot)}">ActSpace<i></i>会改进自己的本地 Agent 工作台<i></i>Apache-2.0</p>
+      </div>`,
+  };
+}
 
-export const closing = {
-  id: "closing",
-  duration: beats(14),
-  enter: 0.9,
-  transition: "lift",
-  html: `
-    <div class="stage stage-peach stage-full"></div>
-    <div class="closing">
-      <img class="closing-mark pop" style="${at(0.7)}" src="${markUrl}" alt="">
-      <h1 class="display closing-line">${lines(["给下一个问题，", "一个<em>空间</em>。"], 1.1, { step: 0.2 })}</h1>
-      <div class="closing-links">
-        <p class="rise" style="${at(2.6)}"><span>开源</span><b>github.com/WakeUp-Jin/actspace-agent</b></p>
-        <p class="rise" style="${at(2.85)}"><span>官网</span><b>actspace.top</b></p>
-      </div>
-      <p class="closing-foot fade" style="${at(3.5)}">ActSpace<i></i>本地优先的 Agent 运行空间<i></i>Apache-2.0</p>
-    </div>`,
-};
+export const closing = closingScene({ duration: cue("closing").duration });

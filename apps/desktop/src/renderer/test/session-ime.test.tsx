@@ -14,7 +14,7 @@ describe.each([
   ["isComposing", { isComposing: true }],
   ["keyCode 229", { keyCode: 229 }],
 ] as const)("session keyboard events during IME composition (%s)", (_flag, composing) => {
-  it.each(["Enter", "Escape"])("keeps the session title editable on %s until composition ends", (key) => {
+  it.each(["Enter", "Escape"])("keeps the session title editable on %s until composition ends", async (key) => {
     const onRename = vi.fn();
     const session = { id: "sample", title: "旧标题", updatedAt: "2026-12-15T00:00:00Z", agentRunCount: 0 };
     render(
@@ -38,6 +38,8 @@ describe.each([
       expect(onRename).toHaveBeenCalledWith("新标题");
     } else expect(onRename).not.toHaveBeenCalled();
     expect(title()).toHaveFocus();
+    // 焦点回到标题时这一行的提示会弹出来，等它定位完。
+    await act(async () => {});
   });
 
   it("leaves the session search open when dismissing IME candidates", () => {
@@ -71,7 +73,7 @@ describe.each([
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
-  it("does not discard a reply comment when closing IME candidates", () => {
+  it("does not discard a reply comment when closing IME candidates", async () => {
     const draft = makeAnnotation({ comment: "原评论" });
     const value = createAnnotationContextValue({ drafts: [draft], editingAnnotationId: draft.annotationId });
     render(
@@ -81,6 +83,8 @@ describe.each([
         </ResponseAnnotationContext.Provider>
       </TooltipProvider>,
     );
+    // 评论框一挂载就是打开的，等它定位完。
+    await act(async () => {});
     const input = screen.getByPlaceholderText("添加评论（可选）…");
     fireEvent.change(input, { target: { value: "编辑中" } });
     fireEvent.keyDown(input, { key: "Escape", ...composing });
