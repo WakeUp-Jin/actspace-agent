@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
@@ -247,7 +247,7 @@ describe("BashRunBlock tooltips", () => {
     expect(screen.queryByRole("img", { name: "真实环境" })).not.toBeInTheDocument();
   });
 
-  it("shows the planned environment in a Bash approval card", () => {
+  it("shows the planned environment in a Bash approval card", async () => {
     renderBash({
       id: "bash-approval-env-1",
       kind: "bash",
@@ -258,6 +258,7 @@ describe("BashRunBlock tooltips", () => {
       approvalRequestId: "approval-env-1",
       sandboxed: true,
     });
+    await act(async () => {});
 
     expect(screen.getByRole("img", { name: "沙盒" })).toBeInTheDocument();
   });
@@ -286,7 +287,7 @@ describe("BashRunBlock tooltips", () => {
     });
   });
 
-  it("shows intent, command and cwd in the approval card with actions in the footer", () => {
+  it("shows intent, command and cwd in the approval card with actions in the footer", async () => {
     renderBash({
       id: "bash-approval-1",
       kind: "bash",
@@ -300,6 +301,7 @@ describe("BashRunBlock tooltips", () => {
       policyLabel: "Allowlist",
       approvalRequestId: "approval-1",
     });
+    await act(async () => {});
 
     const card = screen.getByRole("article");
     expect(card).toHaveClass("approval");
@@ -347,7 +349,7 @@ describe("BashRunBlock tooltips", () => {
     }
   });
 
-  it("hides the generic confirmation sentence in the justification, keeps a concrete purpose", () => {
+  it("hides the generic confirmation sentence in the justification, keeps a concrete purpose", async () => {
     const pending = {
       id: "bash-approval-generic",
       kind: "bash" as const,
@@ -364,6 +366,7 @@ describe("BashRunBlock tooltips", () => {
     expect(screen.queryByText(/Allow Bash to run/)).toBeNull();
     unmount();
     renderBash({ ...pending, justification: "Allow Bash to run this command once?\nPushing over HTTPS needs the keychain." });
+    await act(async () => {});
     expect(document.querySelector(".bash-approval-justification")).toHaveTextContent("Pushing over HTTPS needs the keychain.");
     expect(screen.queryByText(/Allow Bash to run/)).toBeNull();
   });

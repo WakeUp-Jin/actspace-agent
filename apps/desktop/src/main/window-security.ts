@@ -20,6 +20,8 @@ type WebviewSource = {
 export function createMainWindowOptions(input: {
   preload: string;
   title: string;
+  /** 页面画出第一帧之前窗口里显示的颜色；不给的话 Electron 用白色，深色主题启动时会闪一下。 */
+  backgroundColor: string;
   platform?: NodeJS.Platform;
   workArea?: { width: number; height: number };
 }): BrowserWindowConstructorOptions {
@@ -32,6 +34,7 @@ export function createMainWindowOptions(input: {
     minWidth: Math.min(480, width),
     minHeight: Math.min(760, height),
     title: input.title,
+    backgroundColor: input.backgroundColor,
     // 只有 macOS 隐藏标题栏后仍保留系统窗口按钮。
     ...(mac
       ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 16, y: 16 } }

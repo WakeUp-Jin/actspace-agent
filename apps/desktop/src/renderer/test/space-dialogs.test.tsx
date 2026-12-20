@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AgentRecord, SpaceDetail, SpaceMemberView } from "@actspace/shared";
 import { NewSpaceDialog, nextSpaceAvatar } from "../components/space/dialogs/NewSpaceDialog";
@@ -255,10 +255,10 @@ describe("restoreSpaceWithToast", () => {
   it("成功 toast「已取回」，失败 toast 后端原因", async () => {
     setupBridge({ "spaces.restore": () => ok({}) });
     render(<SpaceToastHost />);
-    await restoreSpaceWithToast("spc_1", "官网改版");
+    await act(() => restoreSpaceWithToast("spc_1", "官网改版"));
     await waitFor(() => expect(toastBox()).toHaveTextContent("已取回「官网改版」"));
     setupBridge({ "spaces.restore": () => fail("NOT_FOUND", "没有这个 Space。") });
-    await restoreSpaceWithToast("spc_1", "官网改版");
+    await act(() => restoreSpaceWithToast("spc_1", "官网改版"));
     await waitFor(() => expect(toastBox()).toHaveTextContent("没有这个 Space。"));
   });
 });

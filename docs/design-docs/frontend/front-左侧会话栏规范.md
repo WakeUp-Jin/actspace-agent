@@ -11,6 +11,7 @@
 3. 分区列表：`Space` 区（Space 的行由 Space 区自己管，见多智能体协作界面规范）→ `已置顶` → `工作区`（按工作区分组）或 `会话`（单列表 / 按时间）。带 `space` 字段的会话（Space 里的成员会话）不进这些列表，只在 Space 里看。
 4. 底部 `Settings`：页面级入口，点击后侧栏被设置导航替换；不显示账号卡片。
 
+- 分区列表里，`Space` 区和它下面的会话列表各包一层 `ErrorBoundary`（[组件规范](front-组件与交互模式规范.md) §1）：其中一个渲染时抛错，原位显示「Space 列表出错了」或「会话列表出错了」、「重试」和收起的「详情」，另一个列表、顶部主入口和底部 `Settings` 照常可用。会话列表的数据变了会自动重新渲染。
 - 折叠按钮在 expanded / hidden 间切换，hidden 时 aria-label 为 `Expand session sidebar`。
 - 搜索框提示「搜索会话标题或片段」。每条用户和助手消息索引前 512 字符，支持中文词首和双引号精确词组，见[本地数据存储](../core-data-storage-design.md)。
 - Back / Forward 只遍历本次 Workbench 已访问的会话，不改 Session Journal；无历史时禁用；切到新会话后截断前进历史。

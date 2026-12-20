@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
@@ -278,8 +278,9 @@ describe("FileDiffBlock approval state", () => {
     expect(screen.getByRole("button", { name: "收起改动" })).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("labels a pending write with the write verb", () => {
+  it("labels a pending write with the write verb", async () => {
     render(<FileDiffBlock message={makeWriteBlock({ status: "pending", filePath: "notes/new.md", additions: 3, deletions: 0, diff: "+a\n+b\n+c", approvalRequestId: "approval-write-1" })} />);
+    await act(async () => {});
 
     expect(screen.getByRole("button", { name: "写入" })).toBeInTheDocument();
     expect(screen.getByText("+3")).toBeInTheDocument();

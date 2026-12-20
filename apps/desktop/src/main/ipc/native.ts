@@ -1,7 +1,7 @@
 import { attachmentDialogFilters } from "../runtime-v2/attachment-dialog-filters";
 import { randomUUID } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
-import { dialog, nativeImage, nativeTheme, shell, type BrowserWindow, type OpenDialogOptions, type OpenDialogReturnValue } from "electron";
+import { dialog, nativeImage, shell, type BrowserWindow, type OpenDialogOptions, type OpenDialogReturnValue } from "electron";
 import { spawn } from "node:child_process";
 import type { AppDataRoots } from "../app-paths";
 import { type IpcRegistrar } from "../ipc/registry";
@@ -17,12 +17,13 @@ import { sessionRef } from "../remote-hosts/session-router";
 import type { RemoteArtifacts } from "../remote-hosts/artifacts";
 import type { DesktopRpc } from "../service";
 import type { ClientSettings } from "../client-settings";
+import type { StartupTheme } from "../startup-theme";
 import { saveMarkdown } from "../transfers";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 
 export type NativeOptions = {
   rpc: DesktopRpc; settings: ClientSettings; roots: AppDataRoots; quickOpen: QuickOpenShortcutController;
-  localUpdate: LocalUpdateService; getMainWindow(): BrowserWindow | undefined;
+  localUpdate: LocalUpdateService; theme: Pick<StartupTheme, "set">; getMainWindow(): BrowserWindow | undefined;
 };
 export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files: RemoteArtifacts) {
   const { rpc, settings, getMainWindow } = options;
@@ -41,7 +42,7 @@ export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files:
   });
 
   ipc.on(contract.appearance.setNativeTheme, (mode) => {
-    if (mode === "light" || mode === "dark" || mode === "system") nativeTheme.themeSource = mode;
+    if (mode === "light" || mode === "dark" || mode === "system") options.theme.set(mode);
   });
 
   ipc.handle(contract.browserBridge.selectSourceExtension, async () => {

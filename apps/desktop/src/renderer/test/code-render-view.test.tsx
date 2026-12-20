@@ -25,9 +25,11 @@ describe("CodeRenderView", () => {
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
       return Number(this.querySelector<HTMLElement>("[data-code-total-lines]")?.dataset.codeTotalLines ?? 30) * 20;
     });
-    Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: function (options: ScrollToOptions) {
+    // 直接派发事件，不用 fireEvent：virtualizer 在 React 提交阶段就会调 scrollTo，
+    // 那时再进一层 act，退出时会把外层 act 的队列清掉，同一次提交里后面的更新就落在 act 之外。
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: function (this: HTMLElement, options: ScrollToOptions) {
       this.scrollTop = options.top ?? this.scrollTop;
-      fireEvent.scroll(this);
+      this.dispatchEvent(new Event("scroll"));
     } });
   });
   afterEach(() => {
