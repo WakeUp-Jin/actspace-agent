@@ -67,7 +67,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 
 ### Dependabot
 
-`.github/dependabot.yml` 每周一开一批更新 PR：npm 按「开发依赖的 minor/patch」「运行时依赖的 minor/patch」各合成一个 PR，运行时依赖的 major 单独开 PR 逐个评估，上限 5 个；GitHub Actions 与 Go module 各合成一个 PR。Dependabot 对 SHA pin 的 action 会同时更新 SHA 和版本注释，不会破坏 `check-action-pinning.sh`。三类依赖被排除在自动更新之外：由 `pnpm.overrides` 钉死的 `@deepseek-ai/cordis*` 和 `katex`（`rehype-katex` / `mermaid` 各自声明的范围由 overrides 统一到一个版本），以及带 `patches/` 补丁的 `@earendil-works/pi-ai`——它们的升级必须连 overrides 或补丁一起手动改。`typescript`、`vitest`、`vite`、`@types/node`、`@vitejs/plugin-react` 的版本只在 `pnpm-workspace.yaml` 的 `catalog:` 里，各包写 `catalog:`；升级这五个只改那一处再 `pnpm install`，`scripts/check-package-boundaries.mjs` 会拒绝在包里直接写版本号。
+`.github/dependabot.yml` 每周一开一批更新 PR：npm 按「开发依赖的 minor/patch」「运行时依赖的 minor/patch」各合成一个 PR，运行时依赖的 major 单独开 PR 逐个评估，上限 5 个；GitHub Actions 与 Go module 各合成一个 PR。「开发依赖」指整个工作区里只写在 `devDependencies` 的包：除了工具链，还有桌面端渲染端的库（Markdown 渲染、代码编辑器、图表等）。它们的代码由 Vite 打进页面、随应用发布，只是不装进安装包的 `node_modules`，所以这一组的 PR 里也有随应用发布的更新。Dependabot 对 SHA pin 的 action 会同时更新 SHA 和版本注释，不会破坏 `check-action-pinning.sh`。三类依赖被排除在自动更新之外：由 `pnpm.overrides` 钉死的 `@deepseek-ai/cordis*` 和 `katex`（`rehype-katex` / `mermaid` 各自声明的范围由 overrides 统一到一个版本），以及带 `patches/` 补丁的 `@earendil-works/pi-ai`——它们的升级必须连 overrides 或补丁一起手动改。`typescript`、`vitest`、`vite`、`@types/node`、`@vitejs/plugin-react` 的版本只在 `pnpm-workspace.yaml` 的 `catalog:` 里，各包写 `catalog:`；升级这五个只改那一处再 `pnpm install`，`scripts/check-package-boundaries.mjs` 会拒绝在包里直接写版本号。
 
 ### 在 GitHub 上重新启用
 
@@ -112,7 +112,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
   - docs 骨架、active 计划登记（完成的计划要删除，不留 `completed/` 归档）与 current truth zone 校验；current truth zone 会拒绝已删除 v1 路径、已丢弃 active 入口和相对 Markdown 断链
   - repo hygiene
   - GitHub Actions pinning
-  - 桌面主进程和 preload 的运行时引用检查。除 Node 内置模块和 Electron 外，裸模块必须在桌面的生产依赖中声明。打包裁剪后还会从编译文件逐个解析引用，拒绝缺失入口和指向包外的路径。
+  - 桌面主进程和 preload 的运行时引用检查。除 Node 内置模块和 Electron 外，裸模块必须在桌面的生产依赖中声明。反过来，桌面的生产依赖里的每个包也必须被主进程或 preload 引用：`pnpm deploy --prod` 会把生产依赖整包装进安装包，而渲染端的库已经由 Vite 打进 `dist`，所以只有渲染端用的包写在 `devDependencies`。打包裁剪后还会从编译文件逐个解析引用，拒绝缺失入口和指向包外的路径。
   - shell 脚本语法检查
 - `.github/workflows/base-checks.yml` 的 `repository-checks` 用 Node 22（至少 22.13，内置 TypeScript 转换）和 ripgrep 跑 `scripts/ci.sh` 与 markdownlint，无需安装工作区依赖。
 - 需要 `rg` 的 job（`repository-checks`、`test-process`、`test-packages`、`test-desktop`）统一用仓库内 composite action `.github/actions/install-ripgrep`：从 ripgrep GitHub Release 下载固定版本的 Linux musl 静态包、校验 sha256 后装到 `/usr/local/bin`。不走 apt，因为 runner 上 `archive.ubuntu.com` 会偶发 DNS 解析失败；升级版本时同时改 action 里的 `RG_VERSION` 与 `RG_SHA256`。
@@ -129,7 +129,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 - workspace 依赖当前允许 `electron` 和 `esbuild` 执行构建脚本。Electron 42 起 npm 包不再在 postinstall 下载二进制，而是第一次 `require("electron")` / 跑 `electron` bin 时按需拉取（`pnpm --filter @actspace/desktop exec install-electron` 可手动触发）；开发启动脚本和 `release-package.sh` 都会自动走这条路，`pnpm install` 后看不到 `node_modules/electron/dist` 是正常的。
 - 当前桌面端优先跟随较新的稳定 Electron 版本（现在是 45，Node 24 / Chromium 156），以降低 macOS 26 这类新系统上的启动兼容风险。Electron 44 起不再支持 macOS 12 和 Windows 32 位。
 - `apps/desktop` 的开发启动依赖 `packages/util/shared`、领域 packages 和 `packages/core/runtime` 的可消费构建产物；如果包边界被改回源码直引，Electron 启动链会再次失稳。
-- `scripts/release-package.sh` 会先构建 desktop workspace，分别部署桌面端和独立 Host 的生产依赖。两者都优先离线部署，失败时只清理各自的目标目录并联网重试一次。随后用当前平台的 Electron runtime 组装 portable desktop archive；默认不需要付费证书，也不会强制签名。
+- `scripts/release-package.sh` 会先构建 desktop workspace，分别部署桌面端和独立 Host 的生产依赖。桌面端的生产依赖只有主进程和 preload 用到的包及其依赖；渲染端是 `dist` 里打好的静态文件，不从 `node_modules` 读。两者都优先离线部署，失败时只清理各自的目标目录并联网重试一次。随后用当前平台的 Electron runtime 组装 portable desktop archive；默认不需要付费证书，也不会强制签名。
 
 默认 CI 守住真实 TypeScript workspace 的基础健康；release 产出真实桌面应用 archive。macOS release 会额外产出本地安装用 `.dmg`，但当前 release 不强依赖 Developer ID 证书，仍不包含正式 notarization 或自动更新。
 
