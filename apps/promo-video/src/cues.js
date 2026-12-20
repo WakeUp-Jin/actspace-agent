@@ -6,9 +6,43 @@
  */
 import { beats } from "./soundtrack.js";
 
+/**
+ * 把「分镜名、占几拍」的列表排成首尾相接的分镜表。短版（short/cues.js）配的是同一首曲子，也用它排。
+ * @param {Array<[string, number]>} sheet
+ */
+export function cueSheet(sheet) {
+  let next = 0;
+
+  /** @type {Array<{ id: string, beat: number, length: number, duration: number }>} */
+  const cues = sheet.map(([id, length]) => {
+    const beat = next;
+    next += length;
+    return {
+      id,
+      /** 这个分镜从成片的第几拍开始。 */
+      beat,
+      /** 占几拍。 */
+      length,
+      /** 时长（秒）。 */
+      duration: beats(length),
+    };
+  });
+
+  return {
+    cues,
+    /** 全片一共几拍。 */
+    totalBeats: next,
+    cue(id) {
+      const entry = cues.find((item) => item.id === id);
+      if (!entry) throw new Error(`分镜表里没有「${id}」`);
+      return entry;
+    },
+  };
+}
+
 // 鼓在第 12 拍进来（品牌亮相），第 60–76 拍是全曲最轻的间奏（Harness 工程师），
 // 第 76 拍鼓回来（Space），第 124 拍鼓停（收尾），第 140 拍鼓再进来之前结束。
-const sheet = [
+export const { cues, totalBeats, cue } = cueSheet([
   ["hook", 12],
   ["brand", 8],
   ["work", 10],
@@ -19,30 +53,4 @@ const sheet = [
   ["server", 16],
   ["howto", 12],
   ["closing", 16],
-];
-
-let next = 0;
-
-/** @type {Array<{ id: string, beat: number, length: number, duration: number }>} */
-export const cues = sheet.map(([id, length]) => {
-  const beat = next;
-  next += length;
-  return {
-    id,
-    /** 这个分镜从成片的第几拍开始。 */
-    beat,
-    /** 占几拍。 */
-    length,
-    /** 时长（秒）。 */
-    duration: beats(length),
-  };
-});
-
-/** 全片一共几拍。 */
-export const totalBeats = next;
-
-export function cue(id) {
-  const entry = cues.find((item) => item.id === id);
-  if (!entry) throw new Error(`分镜表里没有「${id}」`);
-  return entry;
-}
+]);

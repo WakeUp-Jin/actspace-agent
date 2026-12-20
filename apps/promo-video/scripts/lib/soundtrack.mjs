@@ -13,6 +13,11 @@ const cacheRoot = fileURLToPath(new URL("../../.cache/", import.meta.url));
 const TARGET_LUFS = -16;
 const FADE_IN = 0.3;
 const FADE_OUT = 3;
+/**
+ * MP3 解码器跳到曲子中间后，头一帧（二十几毫秒）解不出来，出来的是静音。
+ * 所以从早半秒的地方开始解码，再用滤镜把多出来的这半秒裁掉；片头就落在鼓点上的片子（短版）才不会丢掉第一下。
+ */
+const PREROLL = 0.5;
 
 /**
  * 曲子在本机的路径；还没有就下载一次。
@@ -60,13 +65,16 @@ export async function measureLoudness(file, { offset, seconds }) {
 
 /**
  * 混音参数：从曲子的 offset 秒取 seconds 秒，调到目标响度，头尾淡入淡出。
- * fadeIn：从曲子中段切入的片子要淡入得长一点，默认 0.3 秒；从曲子第一个音用起的片子给 0，不淡入。
+ * fadeIn：从曲子中段切入的片子要淡入得长一点，默认 0.3 秒；从曲子第一个音用起的片子给 0，不淡入；
+ * 片头就落在鼓点上的片子给百分之几秒，只为去掉切口的爆音。
  * @returns {{ input: string[], output: string[] }} 分别接在 ffmpeg 的输入段和输出段
  */
 export function audioArgs({ file, offset, seconds, loudness, fadeIn = FADE_IN }) {
   const gain = TARGET_LUFS - loudness;
   const fadeOut = Math.min(FADE_OUT, seconds / 2);
+  const preroll = Math.min(PREROLL, offset);
   const filters = [
+    ...(preroll > 0 ? [`atrim=start=${preroll.toFixed(3)}`, "asetpts=PTS-STARTPTS"] : []),
     `volume=${gain.toFixed(2)}dB`,
     // 限幅器只压加了增益会过载的峰值，其余时候不动声音。起伏大的曲子（比如吉他扫弦）扫得最重的几下会碰到它。
     "alimiter=limit=0.84:level=false",
@@ -75,7 +83,7 @@ export function audioArgs({ file, offset, seconds, loudness, fadeIn = FADE_IN })
     `afade=t=out:st=${(seconds - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`,
   ];
   return {
-    input: ["-ss", offset.toFixed(3), "-t", seconds.toFixed(3), "-i", file],
+    input: ["-ss", (offset - preroll).toFixed(3), "-t", (seconds + preroll).toFixed(3), "-i", file],
     output: ["-af", filters.join(","), "-ar", "48000", "-c:a", "aac", "-b:a", "192k"],
   };
 }
