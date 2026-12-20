@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { evaluationEnvironment } from "../environment.js";
-import { ensureCloudArchive } from "../resources.js";
+import { ensureCloudArchive, evaluationArchives } from "../resources.js";
 
 it("Harbor 使用 HTTP 代理，模型连接只进入环境，容器回环地址重新定位", () => {
   const model = { model: "m", provider: "custom", api: "anthropic-messages" as const, baseUrl: "https://example.invalid", apiKey: "secret", authScheme: "bearer" as const, proxyUrl: "http://127.0.0.1:7897" };
@@ -53,6 +53,37 @@ it("用现有打包参数补齐 x64 包，失败时清理临时文件，有包�
     expect(await readFile(join(archiveRoot, "linux-x64/actspace-agent.tar.gz"), "utf8")).toBe("portable");
     await rm(packageScript);
     expect(await ensureCloudArchive(resources, {})).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("开发版按架构分目录找命令行包；发布版只有一份，两种架构都用它，旧版本留下的分目录包不算", async () => {
+  const root = await mkdtemp(join(tmpdir(), "evaluation-archives-"));
+  try {
+    const packageScript = join(root, "package.mjs");
+    await writeFile(packageScript, "process.exit(1)");
+    const resources = { archiveRoot: join(root, "archives"), adapter: join(root, "adapter.py"), packageScript };
+    const shared = join(resources.archiveRoot, "actspace-agent.tar.gz");
+    const own = (arch: string) => join(resources.archiveRoot, `linux-${arch}`, "actspace-agent.tar.gz");
+    expect(await evaluationArchives(resources)).toEqual({});
+    await mkdir(join(resources.archiveRoot, "linux-arm64"), { recursive: true });
+    await writeFile(own("arm64"), "arm64");
+    expect(await evaluationArchives(resources)).toEqual({ arm64: own("arm64") });
+    expect(await ensureCloudArchive(resources, {})).toBe(false);
+    await mkdir(join(resources.archiveRoot, "linux-x64"));
+    await writeFile(own("x64"), "x64");
+    expect(await evaluationArchives(resources)).toEqual({ arm64: own("arm64"), x64: own("x64") });
+    await writeFile(shared, "");
+    expect(await evaluationArchives(resources)).toEqual({ arm64: own("arm64"), x64: own("x64") });
+    await writeFile(shared, "portable");
+    expect(await evaluationArchives(resources)).toEqual({ arm64: shared, x64: shared });
+    await rm(join(resources.archiveRoot, "linux-arm64"), { recursive: true });
+    await rm(join(resources.archiveRoot, "linux-x64"), { recursive: true });
+    expect(await evaluationArchives(resources)).toEqual({ arm64: shared, x64: shared });
+    // 已经有 x64 能用的包，不调用打包脚本（这里的脚本一跑就失败）。
+    expect(await ensureCloudArchive(resources, {})).toBe(true);
+    expect(await readdir(resources.archiveRoot)).toEqual(["actspace-agent.tar.gz"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

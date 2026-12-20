@@ -427,6 +427,7 @@ describe("Harbor 评估", () => {
     expect(result).toMatchObject({ status: "passed", replay: { status: "skipped" } });
     const calls = await f.calls();
     expect(calls).toMatchObject([{ environment: { type: "modal" } }]);
+    for (const agent of calls[0].agents) expect(agent.kwargs.archives).toEqual({ x64: join(f.root, "linux-x64", "actspace-agent.tar.gz") });
     expect(calls[0].verifier.env).toEqual({});
     const log = await readFile(join(calls[0].jobs_dir, "harbor.log"), "utf8");
     expect(log.trim()).toBe("[已隐藏] [已隐藏]");
@@ -446,6 +447,18 @@ describe("Harbor 评估", () => {
     const envs = (await readFile(`${join(f.root, "calls.jsonl")}.env`, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     expect(envs).toEqual([{ daytona: "dtn_fake_000000000" }]);
     expect(JSON.stringify(result)).not.toContain("dtn_fake_");
+  });
+  it("发布版只有一份命令行包时云端照常评估，任务配置里两种架构都指向这一份", async () => {
+    const f = await fixture();
+    if (python.status === 0) checkAdapter(f.env);
+    await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "modal", trialsPerTask: 1 } });
+    const shared = join(f.root, "actspace-agent.tar.gz");
+    await writeFile(shared, "fixture");
+    f.store.value = { modal: { tokenId: "fake-modal-id", tokenSecret: "fake-modal-secret" } };
+    expect(await f.service.evaluate(request)).toMatchObject({ status: "passed" });
+    const calls = await f.calls();
+    expect(calls).toMatchObject([{ environment: { type: "modal" } }]);
+    for (const agent of calls[0].agents) expect(agent.kwargs.archives).toEqual({ arm64: shared, x64: shared });
   });
   it("Harbor 正在安装时不评估", async () => {
     const f = await fixture("no-harbor");
@@ -532,10 +545,12 @@ async function replayFixture(mode = "passed") {
 }
 it("评估之后每个会话独立运行两版，回退模型、无分数结果写进报告", async () => {
   const f = await replayFixture();
+  const archive = join(f.root, "linux-arm64", "actspace-agent.tar.gz");
+  await mkdir(dirname(archive)); await writeFile(archive, "fixture");
   const outcome = await f.service.evaluate({ ...request, replay: ["s1", "s2"], reason: "problem" });
   expect(outcome).toMatchObject({ status: "passed", replay: { status: "ran", sessions: [{ sessionId: "s1", status: "ran", originalModel: "original", model: "fixture", modelFallback: true, verdict: "unknown" }, { sessionId: "s2", status: "ran" }] } });
   const calls = await f.calls(); expect(calls).toHaveLength(3);
-  for (const call of calls.slice(1)) expect(call).toMatchObject({ n_attempts: 1, verifier: { disable: true }, agents: [{ kwargs: { variant: "current" } }, { kwargs: { variant: "candidate" } }] });
+  for (const call of calls.slice(1)) expect(call).toMatchObject({ n_attempts: 1, verifier: { disable: true }, agents: [{ kwargs: { variant: "current", archives: { arm64: archive } } }, { kwargs: { variant: "candidate", archives: { arm64: archive } } }] });
   expect(calls[1].jobs_dir).not.toBe(calls[2].jobs_dir);
   expect(f.lookup).toHaveBeenCalledWith("original");
   const report = JSON.parse(await readFile(join(dirname(calls[1].jobs_dir), "report.json"), "utf8"));
