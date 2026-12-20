@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { memo, useCallback, useRef, useState } from "react";
 import { ConversationTurnRail, type ConversationTurnNavigationItem } from "../ConversationTurnRail";
 import { createActiveTurn, type ActiveTurn } from "./active-turn";
 import { useTurnElements } from "./use-turn-elements";
@@ -16,8 +16,13 @@ export function useTurnNavigator(items: readonly ConversationTurnNavigationItem[
   const cursor = useRef(0);
   const [railVisible, setRailVisible] = useState(false);
   const [activeTurn] = useState(createActiveTurn);
+  // `sync` 经 ref 读最新的列表，自己不跟着换：流式时每来一批文字列表都可能是新的，
+  // 依赖它的滚动回调和导航刻度的 `onNavigate` 才能保持不变。
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   const sync = useCallback((viewport: HTMLElement, scrollable: boolean, atBottom: boolean) => {
+    const items = itemsRef.current;
     const visible = scrollable && items.length >= TURN_RAIL_MIN_TURNS && viewport.clientWidth >= TURN_RAIL_MIN_VIEWPORT_WIDTH_PX;
     setRailVisible(visible);
     if (!visible) return;
@@ -31,7 +36,7 @@ export function useTurnNavigator(items: readonly ConversationTurnNavigationItem[
     const viewportRect = viewport.getBoundingClientRect();
     const readingLine = viewportRect.top + Math.min(viewport.clientHeight * 0.32, 180);
     activeTurn.select(pickActiveTurnId(items, (turnId) => getTurnElement(turnId)?.getBoundingClientRect().top, readingLine, cursor));
-  }, [items, getTurnElement, activeTurn]);
+  }, [getTurnElement, activeTurn]);
 
   /** 滚到某一轮的顶部。这一轮还没挂载时什么也不做，返回 false；`beforeScroll` 在滚动前调用。 */
   const scrollToTurn = useCallback((turnId: string, beforeScroll: () => void) => {
@@ -46,7 +51,8 @@ export function useTurnNavigator(items: readonly ConversationTurnNavigationItem[
   return { railVisible, activeTurn, sync, setTurnElement, getTurnElement, scrollToTurn };
 }
 
-export function TurnNavigator({
+// memo：流式时 ConversationView 每来一批文字都重渲染，导航项和回调没变就不进这里。
+export const TurnNavigator = memo(function TurnNavigator({
   items,
   numbered,
   visible,
@@ -61,4 +67,4 @@ export function TurnNavigator({
 }) {
   if (!visible) return null;
   return <ConversationTurnRail items={items} numbered={numbered} activeTurn={activeTurn} onNavigate={onNavigate} />;
-}
+});
