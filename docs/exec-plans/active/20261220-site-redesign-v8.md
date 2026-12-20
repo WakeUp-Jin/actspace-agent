@@ -17,15 +17,15 @@
 
 ## 风险
 
-- 风险：用户三个都不选。缓解方式：按 impeccable 的重掷流程再出一手，黑白桌面系统那个方向已经在候选里；连续两次都不选就先问缺的是什么。
+- 风险：用户还是不喜欢（第一轮三个方向都被否了）。缓解方式：第二轮只照用户选的参照做一个；再不行，先问具体哪里不对，不再出新方向。
 - 风险：首屏的做法延续不到长页面。缓解方式：选定后先做首页整页和一篇文档页，给用户看过再铺开。
 
 ## 工作包
 
 | 包 | 做什么 | 能改的目录 | 依赖 | 写法 | 执行者 | 验证命令 |
 |---|---|---|---|---|---|---|
-| A | 三个方向的首屏候选，给用户选 | `apps/site/src/pages/preview/`、`apps/site/public/fonts/preview/` | 无 | 分工 | 主会话 | `pnpm --filter @actspace/site check && pnpm --filter @actspace/site build` |
-| B | 选定方向的首页整页 | `apps/site/src/` | A 选定 | 分工 | 主会话 | 同上，加 `pnpm --filter @actspace/site test` |
+| A | 候选页，给用户看：第一轮三个方向的首屏（已否），第二轮照参照做的整页候选 D | `apps/site/src/pages/preview/`、`apps/site/src/styles/preview-warm.css`、`apps/site/public/fonts/preview/` | 无 | 分工 | 主会话 | `pnpm --filter @actspace/site check && pnpm --filter @actspace/site build` |
+| B | 把认可的候选搬到正式首页，拆成组件 | `apps/site/src/` | A 认可 | 分工 | 主会话 | 同上，加 `pnpm --filter @actspace/site test` |
 | C | 其余页面跟着换，重写 `DESIGN.md`，删候选页 | `apps/site/` | B 验收 | 分工 | 主会话 | 同上，加 `pnpm lint`、`pnpm check:docs` |
 
 ## 验证方式
@@ -37,7 +37,9 @@
 ## 进度记录
 
 - [x] 2026-12-20：装设计类 skill；写 `PRODUCT.md`；现行首页的问题清单；三个候选的首屏（包 A）。
-- [ ] 用户选方向（同时选参照网站）。
+- [x] 2026-12-20：用户看过，三个方向都不要；参照网站选了 Claude Code。三个候选页已删。
+- [x] 2026-12-20：照参照做了整页候选 D「暖白」（`/preview/warm/`）。
+- [ ] 用户看候选 D。
 - [ ] 包 B。
 - [ ] 包 C。
 
@@ -45,6 +47,7 @@
 
 - 2026-12-20：用户同意换风格，先出 2–3 个方向的首屏。方向按 impeccable 的流程掷出来，不由 Agent 挑自己排第一的；原因是 2026-11-10 那次六个方向都是 Agent 凭口味出的，全被否了。
 - 2026-12-20：候选页另开分支和 PR，不放进首页 V7 的 PR，V7 可以先合。
+- 2026-12-20：第一轮被否后不再按 impeccable 掷方向。用户选了参照网站，就照参照的路子做一个，并且直接做整页：用户两次都说要看实际的东西，只看首屏判断不了整页的节奏。
 
 ## 执行模式
 
