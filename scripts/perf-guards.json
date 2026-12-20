@@ -107,6 +107,32 @@
       ]
     },
     {
+      "id": "user-message-no-mount-layout",
+      "what": "用户消息挂载时不读布局，要不要折叠由共用的 ResizeObserver 在排版后量，切换会话不再每轮强制排版一遍（2dc85d60）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/user-message.test.tsx", "name": "reads no layout while mounting and measures only the messages the browser has laid out" },
+        { "file": "apps/desktop/src/renderer/test/user-message.test.tsx", "name": "shares one observer across messages and releases it with the last one" },
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "mounting a finished turn reads no layout" }
+      ]
+    },
+    {
+      "id": "entry-animation-settled-per-frame",
+      "what": "入场动画只在刚挂载时播：同一帧里挂载的轮共用一个监听和一次计时，不随轮数增长；没被渲染过的历史轮不留动画对象（12f0e200）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "turns mounted in the same frame share one listener and one timer, released when the window ends" },
+        { "file": "apps/desktop/src/renderer/test/turn-entry-animation.test.tsx", "name": "rows that have not started their entry animation by the end of the entry window never play it" }
+      ]
+    },
+    {
+      "id": "settled-markdown-split-cache",
+      "what": "写完的回复的分块结果按内容缓存、按字符数淘汰，切回打开过的会话时不再为了切块整条解析一遍（34b78a8c）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-split-cache.test.tsx", "name": "切回打开过的会话时，每条回复不再为了切块整条解析一遍" },
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-split-cache.test.tsx", "name": "正在写的回复每次解析的半截内容不进缓存" },
+        { "file": "apps/desktop/src/renderer/test/render-caches-bounded.test.tsx", "name": "keeps settled markdown splits by characters: hits for the same content, evicts the oldest past the budget" }
+      ]
+    },
+    {
       "id": "session-cells-lru",
       "what": "界面只留最近看过的几个会话的数据，运行中的会话不淘汰（2d007c7b）",
       "tests": [

@@ -56,6 +56,7 @@
 | 本机 / 远端的差异只通过 `RunTarget` 和 `capabilitiesOf` 的能力表判断，组件不判断 `hostId` 或 `host:` 前缀 | [工作区、Git 与运行目标](front-workspace-git-worktree-context.md)「运行目标（本机与远端）」 | 评审 |
 | 读写失败要让用户看到；确实只需打控制台的，在代码注释里写明理由 | [会话状态与数据流规范](front-会话状态与数据流规范.md) §11 | 评审 |
 | 流式、每帧、每个实时事件经过的代码，工作量和已输出的长度、会话长度无关：已定稿的块 memo 住，渲染函数里不建解析器等重对象，实时事件只更新受影响的部分；IPC 轮询不低于 1 秒、没变化不重算 | [性能与内存约定](../../coding-standards/perf-memory-conventions.md) §6、§7 | 评审；渲染次数用计数测试锁住（参考 `chat-markdown-render-count.test.tsx`） |
+| 会话区里的消息组件挂载时不读布局（`scrollHeight`、`getBoundingClientRect()` 等）：每一轮是 `content-visibility: auto`，读一次就把那一轮整个排一遍。要尺寸用 `ResizeObserver`。消息行根元素上的 `animation` 只用来做入场 | 同上 §7；[中间消息区规范](front-中间消息区规范.md)「入场动画」 | 评审；`turn-entry-animation.test.tsx` 的 `mounting a finished turn reads no layout` 数一轮（提问加回复）挂载时的读取次数，新的消息类型要加进这条用例才管得到 |
 
 ## 6. 怎么调用 main
 

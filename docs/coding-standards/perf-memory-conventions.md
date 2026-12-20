@@ -63,6 +63,7 @@
 ## 7. 渲染进程
 
 - 流式路径上，每帧的工作量和已经输出的长度无关：已经定稿的块 memo 住；只有最后一块重新解析，而且降频（参考 [流式 Markdown 解析降频](../design-docs/frontend/front-流式Markdown解析降频规范.md)）。
+- 会话区的每一轮是 `content-visibility: auto`，视口外的轮不算样式、不排版。消息组件挂载时不读布局（`scrollHeight`、`offsetHeight`、`getBoundingClientRect()`、`getComputedStyle()` 等）：读一次，浏览器就把所在的那一轮整个排一遍，切换会话的耗时跟着轮数涨。要知道尺寸用 `ResizeObserver`，它等这一轮被渲染出来才通知；原因和验证方法见 [挂载时读布局](../learnings/2026-12/layout-reads-at-mount-defeat-content-visibility.md)。
 - 渲染函数里不新建解析器、处理器、高亮器等重对象，统一做成模块级常驻。
 - 实时事件到达时只更新受影响的那部分，不重算整份会话投影。
 - 流式时消息列表每更新一次，消息数组和轮次数组都是新的。消息列表之外、按轮次画东西的组件（轮次导航、吸顶提问条）不能跟着整份重算：内容没变的项交回上一次的同一个对象，列表项的 memo 才成立；回调要读最新的列表时经 ref 读，不把列表放进依赖；effect 不因为列表换了引用就重挂监听、重读布局。
