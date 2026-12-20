@@ -29,7 +29,7 @@ const MODEL_MENU_SCROLL_CLASS ="max-h-[290px] overflow-y-auto rounded-act-lg p-1
 const MODEL_SEARCH_WRAP_CLASS =
   "sticky top-0 z-10 flex h-9 items-center gap-2 rounded-act-md bg-surface-raised px-2 text-text-faint";
 const MODEL_SEARCH_INPUT_CLASS =
-  "min-w-0 flex-1 border-0 bg-transparent p-0 text-act-sm leading-5 text-text-main outline-none placeholder:text-text-subtle";
+  "min-w-0 flex-1 border-0 bg-transparent p-0 text-act-sm leading-5 text-text-main outline-none placeholder:text-text-faint";
 const MODEL_SEARCH_EMPTY_CLASS = "px-2.5 py-6 text-center text-act-sm text-text-faint";
 const MODEL_PROVIDER_GROUP_CLASS = "model-provider-group";
 const MODEL_PROVIDER_LABEL_CLASS =

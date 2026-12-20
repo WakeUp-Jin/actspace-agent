@@ -556,7 +556,7 @@ export const SettingsInput = forwardRef<
       aria-invalid={invalid || undefined}
       spellCheck={false}
       className={cx(
-        "h-[30px] min-w-0 rounded-act-sm border bg-surface px-2.5 text-act-sm text-text-main outline-none transition-colors placeholder:text-text-subtle",
+        "h-[30px] min-w-0 rounded-act-sm border bg-surface px-2.5 text-act-sm text-text-main outline-none transition-colors placeholder:text-text-faint",
         "hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15",
         "disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-line max-[600px]:w-full",
         invalid ? "border-danger aria-invalid:focus-visible:border-danger aria-invalid:focus-visible:ring-danger/15" : "border-line",

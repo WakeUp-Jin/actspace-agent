@@ -24,4 +24,4 @@ export type SectionProps = {
 };
 
 export const SETTINGS_TEXTAREA_CLASS =
-  "min-h-[76px] w-full resize-y rounded-act-sm border border-line bg-surface px-2.5 py-2 text-act-sm leading-relaxed text-text-main outline-none transition-colors placeholder:text-text-subtle hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15 disabled:cursor-not-allowed disabled:opacity-55";
+  "min-h-[76px] w-full resize-y rounded-act-sm border border-line bg-surface px-2.5 py-2 text-act-sm leading-relaxed text-text-main outline-none transition-colors placeholder:text-text-faint hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15 disabled:cursor-not-allowed disabled:opacity-55";

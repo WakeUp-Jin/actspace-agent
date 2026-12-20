@@ -42,7 +42,7 @@ const ROW_CLASS =
 const MENU_ITEM_CLASS =
   "flex min-h-9 w-full items-center gap-2.5 rounded-act-md border-0 bg-transparent px-2.5 text-left text-act-sm text-text-main transition-colors hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-default disabled:text-text-faint disabled:hover:bg-transparent";
 const INPUT_CLASS =
-  "h-10 w-full rounded-act-md border border-line bg-surface-subtle px-3 text-act-sm text-text-main outline-none placeholder:text-text-subtle focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20";
+  "h-10 w-full rounded-act-md border border-line bg-surface-subtle px-3 text-act-sm text-text-main outline-none placeholder:text-text-faint focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20";
 
 type GitDialogState =
   | { kind: "branch" }
