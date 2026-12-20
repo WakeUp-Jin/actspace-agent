@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { SessionListItem } from "@actspace/shared";
 import { TestSidebar } from "./helpers/workbench";
@@ -47,15 +47,17 @@ function row(container: HTMLElement, sessionId: string): HTMLElement {
 }
 
 describe("Sidebar semantics", () => {
-  it("marks only the selected session as the current page", () => {
+  it("marks only the selected session as the current page", async () => {
     const { container } = renderSidebar();
+    await act(async () => {});
 
     expect(row(container, "s-running").querySelector('[aria-current="page"]')).toHaveTextContent("s-running");
     expect(container.querySelectorAll('[data-session-id] [aria-current="page"]')).toHaveLength(1);
   });
 
-  it("exposes the resolved session status on the status dot", () => {
+  it("exposes the resolved session status on the status dot", async () => {
     const { container } = renderSidebar();
+    await act(async () => {});
     const dotState = (sessionId: string) => row(container, sessionId).querySelector(".session-status-button [data-state]")?.getAttribute("data-state");
 
     expect(dotState("s-idle")).toBe("idle");

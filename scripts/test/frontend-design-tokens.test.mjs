@@ -318,6 +318,7 @@ function makeWebRepo(files) {
     path.join(src, "styles/tokens.css"),
     `:root { ${lightTokens} --web-glass: rgba(255,255,255,.72); }\n@media (prefers-color-scheme: dark) { :root { ${lightTokens} --web-glass: rgba(36,37,34,.72); } }\n`,
   );
+  fs.writeFileSync(path.join(src, "styles/base.css"), "html { color-scheme: light; }\n@media (prefers-color-scheme: dark) { :root { color-scheme: dark; } }\n");
   for (const [relative, source] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(src, relative)), { recursive: true });
     fs.writeFileSync(path.join(src, relative), source);
@@ -391,20 +392,39 @@ test("web root is skipped when apps/web/src does not exist", () => {
   }
 });
 
-test("theme check script scans apps/web/src and flags raw color utilities", () => {
+function runThemeCheck(files) {
   const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "../check-frontend-theme-colors.mjs");
-  const run = (files) => {
-    const repo = makeWebRepo(files);
-    try {
-      return spawnSync(process.execPath, [script], { env: { ...process.env, FRONTEND_CHECK_REPO_ROOT: repo }, encoding: "utf8" });
-    } finally {
-      fs.rmSync(repo, { recursive: true, force: true });
-    }
-  };
-  const ok = run({ "pages/A.tsx": 'x = "bg-surface text-text-main";' });
+  const repo = makeWebRepo(files);
+  try {
+    return spawnSync(process.execPath, [script], { env: { ...process.env, FRONTEND_CHECK_REPO_ROOT: repo }, encoding: "utf8" });
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+test("theme check script scans apps/web/src and flags raw color utilities", () => {
+  const ok = runThemeCheck({ "pages/A.tsx": 'x = "bg-surface text-text-main";' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /web/);
-  const bad = run({ "pages/A.tsx": 'x = "bg-white text-[#fff]";' });
+  const bad = runThemeCheck({ "pages/A.tsx": 'x = "bg-white text-[#fff]";' });
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /\[web\] pages\/A\.tsx contains non-theme-aware color utility bg-white/);
+});
+
+test("theme check script requires base.css to declare color-scheme for every theme branch", () => {
+  const light = "html { color-scheme: light; }\n";
+  const byAttribute = runThemeCheck({ "styles/base.css": `${light}:root[data-theme="dark"] { color-scheme: dark; }\n` });
+  assert.equal(byAttribute.status, 0, byAttribute.stderr);
+
+  const noDark = runThemeCheck({ "styles/base.css": light });
+  assert.notEqual(noDark.status, 0);
+  assert.match(noDark.stderr, /\[web\] styles\/base\.css does not declare color-scheme: dark for the dark theme/);
+  assert.doesNotMatch(noDark.stderr, /for the light theme/);
+
+  // 注释掉的声明、写在别的选择器里的 dark 都不算。
+  const commented = runThemeCheck({ "styles/base.css": `${light}/* @media (prefers-color-scheme: dark) { :root { color-scheme: dark; } } */\n.panel { color-scheme: dark; }\n` });
+  assert.match(commented.stderr, /does not declare color-scheme: dark for the dark theme/);
+
+  const noLight = runThemeCheck({ "styles/base.css": "@media (prefers-color-scheme: dark) { :root { color-scheme: dark; } }\n" });
+  assert.match(noLight.stderr, /\[web\] styles\/base\.css does not declare color-scheme: light for the light theme/);
 });

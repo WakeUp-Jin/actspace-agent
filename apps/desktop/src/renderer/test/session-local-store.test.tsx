@@ -99,7 +99,11 @@ describe("SessionLocalStore", () => {
   it("requires a provider", () => {
     function Bare() { useSessionLocal("s-1", (state) => state.failed); return null; }
     vi.spyOn(console, "error").mockImplementation(() => {});
+    // 开发构建的 React 会把渲染错误再抛一次，jsdom 当成未捕获异常打到 stderr；这里的错误是预期内的，标成已处理。
+    const markHandled = (event: ErrorEvent) => event.preventDefault();
+    window.addEventListener("error", markHandled);
     expect(() => render(<Bare />)).toThrow(/SessionLocalStoreContext/);
+    window.removeEventListener("error", markHandled);
     vi.mocked(console.error).mockRestore();
   });
 });

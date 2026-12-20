@@ -48,6 +48,7 @@
 - 顶部左侧是会话标题；标题前一个 icon-only 按钮在 Chat 与 Trajectory 主视图间切换（只切换当前会话中心内容，不持久化 tab；动态 tooltip / aria label）。右侧是编辑器选择和 Environment（规则见 [front-environment-and-git-actions.md](front-environment-and-git-actions.md)）；对象菜单与右栏开关只属于右栏。左列承载 Sidebar 折叠与会话历史 Back / Forward，顶部不重复渲染 Search。
 - Trajectory 是只读派生视图，不是右侧对象 Tab，不出现在 Sidebar 或右侧启动页。切换时保持 `ConversationView` 外壳挂载，Composer、草稿和右栏面板不重置。规则见 [front-轨迹视图规范.md](front-轨迹视图规范.md)。
 - 消息流滚动容器占满主区 viewport，滚动条贴主区右边界；阅读宽度由内层容器限制并居中。不要用父级 padding + 负 margin 对冲来摆滚动条。
+- 主区当前的页（会话、Space、名册、扩展、Harness 自进化）渲染时抛错，主区显示「这一页出错了」、「重试」和收起的「详情」，Sidebar、顶部栏和右栏照常可用；换页、换会话或 Space、在 Chat 与 Trajectory 之间切换就重新渲染（`workbench/MainBoundary.tsx`，[组件规范](front-组件与交互模式规范.md) §1 的 `ErrorBoundary`）。会话里某一轮出错由消息区自己的那一层接住，到不了这里，见 [front-中间消息区规范.md](front-中间消息区规范.md)「渲染出错」。
 
 ### 顶部 chrome bar 让位（强约束）
 

@@ -39,7 +39,7 @@ describe("App session copy and fork actions", () => {
 
     fireEvent.contextMenu(sourceRow as HTMLElement, { clientX: 120, clientY: 80 });
     // jsdom 里元素没有尺寸，指针移向子菜单会被当成离开；用键盘打开子菜单，再直接点子菜单项。
-    screen.getByRole("menuitem", { name: "复制" }).focus();
+    act(() => screen.getByRole("menuitem", { name: "复制" }).focus());
     await user.keyboard("{ArrowRight}");
     fireEvent.click(await screen.findByRole("menuitem", { name: "复制 ID" }));
     expect(writeText).toHaveBeenLastCalledWith(sourceSessionId);
@@ -47,7 +47,7 @@ describe("App session copy and fork actions", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
     fireEvent.contextMenu(sourceRow as HTMLElement, { clientX: 120, clientY: 80 });
-    screen.getByRole("menuitem", { name: "复制" }).focus();
+    act(() => screen.getByRole("menuitem", { name: "复制" }).focus());
     await user.keyboard("{ArrowRight}");
     fireEvent.click(await screen.findByRole("menuitem", { name: "复制会话记录" }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("# 新会话\n"));

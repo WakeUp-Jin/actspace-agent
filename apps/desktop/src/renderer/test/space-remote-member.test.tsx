@@ -97,6 +97,7 @@ describe("2. 第一次调用之前的空面板", () => {
       library: { status: "ready", value: [{ path: "/work/a.md", name: "a.md", deliveredAt: new Date().toISOString(), deliveredBy: { role: "member", agentId: review.agentId, name: review.name, removed: false }, sessionId: "", exists: true }] } as unknown as SpaceModel["library"],
     });
     const { container } = render(<SpaceSessionView spaceId={REMOTE} tabKey={review.agentId} />);
+    await act(async () => {});
     expect(container.querySelector("[data-member-empty]")).not.toBeNull();
     expect(h.scopes).toEqual([]);
   });

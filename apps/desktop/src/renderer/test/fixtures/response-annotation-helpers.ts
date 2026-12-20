@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { vi } from "vitest";
 import type { ResponseAnnotationReference } from "@actspace/shared";
 import type { ResponseAnnotationContextValue } from "../../components/messages/response-annotation-context";
@@ -20,13 +21,13 @@ export function selectText(root: Node, from: string, to: string = from, toRoot: 
   const selection = document.getSelection()!;
   selection.removeAllRanges();
   selection.addRange(range);
-  document.dispatchEvent(new Event("selectionchange"));
+  fireEvent(document, new Event("selectionchange"));
   return range;
 }
 
 export function clearSelection() {
   document.getSelection()?.removeAllRanges();
-  document.dispatchEvent(new Event("selectionchange"));
+  fireEvent(document, new Event("selectionchange"));
 }
 
 /** jsdom 不做布局，Range 没有矩形。给所有 Range 一个固定矩形，返回还原函数。 */

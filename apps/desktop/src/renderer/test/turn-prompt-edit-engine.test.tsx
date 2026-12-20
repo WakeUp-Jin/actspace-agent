@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
 import { TestConversationView } from "./helpers/workbench";
@@ -33,15 +33,17 @@ function renderConversation() {
 const card = () => screen.getByText("第 1 轮提问").closest(".turn-prompt-card") as HTMLElement;
 
 describe("引擎会话的提问卡", () => {
-  it("普通 Agent 的会话可以编辑", () => {
+  it("普通 Agent 的会话可以编辑", async () => {
     owner.id = null;
     renderConversation();
+    await act(async () => {});
     expect(card()).toHaveAttribute("data-editable", "true");
   });
 
-  it.each(["agt_claude-code", "agt_codex"])("%s 的会话没有编辑入口", (id) => {
+  it.each(["agt_claude-code", "agt_codex"])("%s 的会话没有编辑入口", async (id) => {
     owner.id = id;
     renderConversation();
+    await act(async () => {});
     expect(card()).not.toHaveAttribute("data-editable", "true");
   });
 });

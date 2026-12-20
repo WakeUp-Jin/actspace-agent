@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applyAppearance } from "../appearance/apply";
 import { loadAppearance, saveAppearance } from "../appearance/storage";
@@ -129,5 +131,14 @@ describe("applyAppearance", () => {
     expect(root.getAttribute("data-theme")).toBe("system");
     expect(root.getAttribute("data-accent")).toBe("default");
     expect(root.style.getPropertyValue("--act-font-mono-size")).toBe("13px");
+  });
+});
+
+describe("startup screen", () => {
+  // applyAppearance 要等脚本加载完才执行。在那之前页面按 index.html 里的 data-theme 画：
+  // 没有这个属性时只有浅色 token 生效，深色用户每次启动都会先看到一屏浅色。
+  it("is painted with the system theme until the saved preferences are replayed", () => {
+    const html = readFileSync(join(__dirname, "..", "..", "..", "index.html"), "utf8");
+    expect(/<html[^>]*\sdata-theme="([^"]*)"/.exec(html)?.[1]).toBe("system");
   });
 });
