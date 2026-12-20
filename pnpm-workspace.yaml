@@ -8,6 +8,8 @@ allowBuilds:
 catalog:
   "@types/node": ^24.0.3
   "@vitejs/plugin-react": ^4.5.2
+  # 要和 vitest 写同一个版本：它对 vitest 的 peer 依赖是写死的版本号。
+  "@vitest/coverage-v8": ^4.1.12
   typescript: ^5.8.3
   vite: ^7.3.7
   vitest: ^4.1.12

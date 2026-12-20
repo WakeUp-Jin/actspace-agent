@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_AGENT_ID, type SessionListItem, type WorkspaceEntry } from "@actspace/shared";
@@ -31,8 +31,9 @@ describe("左栏入口", () => {
     expect(onSelectView).toHaveBeenCalledWith("roster");
   });
 
-  it("在名册里时，名册入口高亮，普通会话不显示选中态", () => {
+  it("在名册里时，名册入口高亮，普通会话不显示选中态", async () => {
     renderSidebar([item("s1", "Alpha one")], { view: "roster", activeSessionId: "s1" });
+    await act(async () => {});
     expect(screen.getByRole("button", { name: /Agent 名册/ })).toHaveAttribute("aria-current", "page");
     expect(document.querySelector('.session-row[data-session-id="s1"]')?.className ?? "").not.toMatch(/selected|active/);
   });
@@ -84,11 +85,12 @@ describe("会话行的 Agent", () => {
     expect(row3.querySelector("[data-agent-avatar]")).toBeNull();
   });
 
-  it("带 space 字段的会话（Space 里的成员会话）不进会话列表", () => {
+  it("带 space 字段的会话（Space 里的成员会话）不进会话列表", async () => {
     const { container } = renderSidebar([
       item("s1", "普通会话"),
       item("sp1", "Space 里的工作记录", { space: { spaceId: "spc_checkout", role: "worker" } }),
     ]);
+    await act(async () => {});
     expect(container.querySelector('.session-row[data-session-id="s1"]')).not.toBeNull();
     expect(container.querySelector('.session-row[data-session-id="sp1"]')).toBeNull();
   });

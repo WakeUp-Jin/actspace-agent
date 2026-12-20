@@ -162,6 +162,7 @@ export function ComposerInput({ inputRef, surface, placeholder, value, disabled,
       aria-haspopup="listbox"
       placeholder={placeholder}
       rows={1}
+      spellCheck={false}
       ref={inputRef}
       value={value}
       disabled={disabled}

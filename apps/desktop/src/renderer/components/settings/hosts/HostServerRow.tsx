@@ -53,8 +53,8 @@ export function ToolList({ view, className }: { view: RemoteHandView; className?
         const marker = tool.status === "ok" ? null : TOOL_STATUS_MARKER[tool.status];
         return (
           <li key={tool.name} className="flex min-w-0 items-baseline gap-2 text-act-xs">
-            <code className={cn("min-w-0 truncate font-mono", marker ? "text-text-subtle" : "text-text-muted")} title={tool.name}>{tool.name}</code>
-            {marker ? <span className="ml-auto shrink-0 whitespace-nowrap text-text-subtle" title={marker.title}>{marker.label}</span> : null}
+            <code className={cn("min-w-0 truncate font-mono", marker ? "text-text-faint" : "text-text-muted")} title={tool.name}>{tool.name}</code>
+            {marker ? <span className="ml-auto shrink-0 whitespace-nowrap text-text-muted" title={marker.title}>{marker.label}</span> : null}
           </li>
         );
       })}

@@ -1,7 +1,8 @@
 import { PLUGIN_CATALOG, isHarnessToolPlugin } from "../dist/plugin-catalog.js";
+import { artifactHash, scanModuleImports } from "@actspace/cordis-adapter";
 import { build } from "esbuild";
 import { DEFAULT_HARNESS_HOST_MODULES } from "../dist/harness/default-harness.js";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
@@ -53,13 +54,23 @@ const entryPoints = (entry, out) => {
 
 await rm(outdir, { recursive: true, force: true });
 const kernelBuild = await build({ ...common, entryPoints: kernel.flatMap(entry => entryPoints(entry, entry.id)), outdir, splitting: true });
-const inventory = { kernel: relativeOutputs(kernelBuild, "dist/default-harness/"), plugins: {} };
+const inventory = { kernel: relativeOutputs(kernelBuild, "dist/default-harness/"), plugins: {}, moduleImports: {} };
+// Publishing an artifact checks every import of every module. The Host does that on each start, so the imports are
+// listed here once, by the file's hash, and a start neither parses these modules nor loads TypeScript.
+const scanImports = async (directory, files) => {
+  for (const file of files) {
+    const bytes = await readFile(join(directory, file));
+    inventory.moduleImports[artifactHash(bytes)] = await scanModuleImports(bytes.toString("utf8"));
+  }
+};
+await scanImports(outdir, inventory.kernel);
 // Same segment join as `publishPluginArtifact`'s sourceRoot in default-harness.ts; this is the
 // artifact layout under dist, not the retired workspace plugins directory the cutover check hunts.
 for (const entry of plugins) {
   const pluginDir = join("dist/default-harness", "plugins", entry.id);
   const result = await build({ ...common, entryPoints: entryPoints(entry, "plugin"), outdir: join(root, pluginDir), splitting: false });
   inventory.plugins[entry.id] = relativeOutputs(result, `${pluginDir}/`);
+  await scanImports(join(root, pluginDir), inventory.plugins[entry.id]);
 }
 await mkdir(outdir, { recursive: true });
 await writeFile(join(outdir, "files.json"), JSON.stringify(inventory, null, 2) + "\n");

@@ -3,12 +3,12 @@ import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, ge
 import { SANDBOX_SERVICE, type SandboxService } from "@actspace/sandbox/types";
 import { PROCESS_HOST_PORT, TOOL_RUNTIME_SERVICE, type ToolDefinition, type ToolExecutor, type ToolRuntimeContract } from "@actspace/tool-runtime";
 import { createPowerShellExecutor } from "./execution.js";
-import { discoverPowerShell, type PowerShell } from "./interpreter.js";
+import { discoverPowerShell, PowerShellProbeError, type PowerShell } from "./interpreter.js";
 import { PWSH_TOOLS_PLUGIN_ID } from "./manifest.js";
 import { failed } from "./output.js";
 import { permissionContract } from "./permission.js";
 
-const unavailable = "PowerShell is unavailable. On Windows, install PowerShell 7 or enable Windows PowerShell 5.1.";
+const notInstalled = "PowerShell is unavailable. On Windows, install PowerShell 7 or enable Windows PowerShell 5.1.";
 export const PWSH_SESSION_HOST_VIEW = serviceView<{ readonly dataRoot?: string }>(ACTSPACE_SERVICE_IDS.hostSession);
 
 function definition(): ToolDefinition {
@@ -56,7 +56,7 @@ export type PwshToolsService = {
 
 export const PWSH_TOOLS_SERVICE = bindServiceType<PwshToolsService>(ACTSPACE_SERVICE_DEFINITIONS.pwshTools);
 
-export function registerTools(runtime: ToolRuntimeContract, executor?: ToolExecutor, shell?: PowerShell, sandbox?: SandboxService, visible = true): readonly Registration[] {
+export function registerTools(runtime: ToolRuntimeContract, executor?: ToolExecutor, shell?: PowerShell, sandbox?: SandboxService, visible = true, unavailable = notInstalled): readonly Registration[] {
   const enabled = !!shell && !!executor;
   const handle = runtime.register({
     definition: TOOL_DEFINITIONS[0].definition,
@@ -75,13 +75,20 @@ export async function apply(ctx: CordisContext): Promise<void> {
   if (!runtime || !dataRoot || !ctx.effect) throw new Error("pwsh-tools requires tools.runtime, actspace.host.session and lifecycle effects.");
   const grant = getService(ctx, PROCESS_HOST_PORT);
   const sandbox = getService(ctx, SANDBOX_SERVICE);
-  const shell = grant ? await discoverPowerShell() : undefined;
+  let shell: PowerShell | undefined;
+  let unavailable = notInstalled;
+  try { if (grant) shell = await discoverPowerShell(); }
+  catch (error) {
+    if (!(error instanceof PowerShellProbeError)) throw error;
+    // A PowerShell is installed and failed its check, so the install hint would mislead.
+    unavailable = `PowerShell is unavailable: ${error.message} ActSpace checks again the next time it starts.`;
+  }
   const executor = shell && grant ? createPowerShellExecutor({
     grant, dataRoot, shell, sandbox, background: getService(ctx, BACKGROUND_TASK_HOST_PORT),
   }) : undefined;
   // The Windows tool surface depends on the Host grant, not on this boot's interpreter probe.
   const visible = process.platform === "win32" && !!grant;
-  const registrations = registerTools(runtime, executor, shell, sandbox, visible);
+  const registrations = registerTools(runtime, executor, shell, sandbox, visible, unavailable);
   if (executor) grant?.onProcesses?.(executor);
   provideService(ctx, PWSH_TOOLS_SERVICE, Object.freeze({
     registrations, definitions: visible ? TOOL_DEFINITIONS : [],

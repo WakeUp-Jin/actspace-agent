@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MessageQueueTray, type MessageQueueControls } from "../components/composer/MessageQueueTray";
 import { TooltipProvider } from "../components/ui/Tooltip";
@@ -123,7 +123,7 @@ describe("MessageQueueTray", () => {
     expect(screen.queryByRole("menu")).toBeNull();
 
     // 键盘打开时焦点落在第一项上，Enter 执行。
-    screen.getByRole("button", { name: "更多操作：排队消息 1" }).focus();
+    act(() => screen.getByRole("button", { name: "更多操作：排队消息 1" }).focus());
     await user.keyboard("{Enter}");
     expect(screen.getByRole("menuitem", { name: "编辑" })).toHaveFocus();
     await user.keyboard("{Enter}");

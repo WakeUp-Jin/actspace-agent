@@ -300,7 +300,7 @@ describe("5 秒撤销", () => {
     const u = user();
     await renderPage();
     await u.click(screen.getByRole("button", { name: `批准 ${QUIET}` }));
-    act(() => { window.dispatchEvent(new Event("beforeunload")); });
+    await act(async () => { window.dispatchEvent(new Event("beforeunload")); });
     expect(decide).toHaveBeenCalledTimes(1);
   });
 

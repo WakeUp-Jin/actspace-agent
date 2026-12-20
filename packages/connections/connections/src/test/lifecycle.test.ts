@@ -571,11 +571,12 @@ it("waits for the actual profile before rebuilding hand membership and watching 
     observeAll: (listener:typeof listChange) => { listChange = listener; return unwatch; },
     observe: (_id:string,listener:typeof change) => { change = listener; return unwatch; },
   };
+  const root = await mkdtemp(join(tmpdir(),"peer-"));
   const service = createConnections({
     add: () => () => {}, publish(){},
     onProfileReady: fn => { ready = () => fn([]); return () => {}; },
   },{
-    root:await mkdtemp(join(tmpdir(),"peer-")),epoch:"e",appVersion:"2.7",
+    root,epoch:"e",appVersion:"2.7",
     services: () => active ? {space,roster:{syncServerAgents,observe:vi.fn(()=>()=>{})}} : {},
     settings:{port:()=>({readConfig: vi.fn(),writeConfig: vi.fn(),afterCommit: vi.fn(),get:vi.fn(),set:vi.fn(),delete:vi.fn()})},
   } as unknown as import("../plugin.js").ConnectionOptions);
@@ -597,7 +598,7 @@ it("waits for the actual profile before rebuilding hand membership and watching 
     listChange({type:"removed",id:"sp"});
     expect(service.handSpaces.handSpacesOf("p")).toEqual([]);
     expect(space.list).toHaveBeenCalledOnce();
-  } finally { await service.dispose(); }
+  } finally { await service.dispose(); await rm(root,{recursive:true,force:true}); }
   expect(unwatch).toHaveBeenCalledTimes(2);
 });
 

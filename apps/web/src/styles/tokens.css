@@ -17,7 +17,7 @@
     Arial,
     sans-serif;
   --act-font-display: var(--act-font-ui);
-  --act-font-mono: "SFMono-Regular", "Cascadia Code", "JetBrains Mono", monospace;
+  --act-font-mono: "SFMono-Regular", "Cascadia Code", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   /* 代码/等宽字号，由外观设置驱动（代码块 / diff / bash 输出消费）。 */
   --act-font-mono-size: 13px;
 

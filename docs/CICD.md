@@ -16,12 +16,14 @@
 | 工作流 | 触发 | 内容 |
 |---|---|---|
 | `base-checks.yml` | `pull_request`（**不带路径过滤**）、`push: main`、手动 | `repository-checks`（`scripts/ci.sh` + markdownlint）。每个 PR 都会产生这个 check，是 `main` ruleset 的 required status check。 |
+| `guard-data.yml` | 每个 PR（**不带路径过滤**），加、去标签时也触发 | `guard-data`（「守卫数据检查」）：把 PR 合并后的守卫数据和目标分支比，有放宽就失败并列出放宽了什么；维护者加上 `允许放宽守卫` 标签后通过。见[守卫数据检查](#守卫数据检查)。 |
 | `ci.yml` | 每个 PR、涉及工程输入的 main push、手动 | `changes` 判断改动，PR 改桌面版本时预检双语说明。Linux 保留 lint、类型、脚本、包、桌面、官网与 Browser Bridge 全量检查。`build` 由三端并行构建并运行原生回归，`ci-gate` 汇总。 |
 | `agent-cli-binaries.yml` | `pull_request` 改到 CLI / packages / 打包脚本或它跑的测试时、手动 | 在 CLI 支持的最低 Node 大版本上跑两个并行 job：`managed-esm`（构建并校验 managed package，artifact 保留 3 天）、`process-tests`（CLI 进程级测试，跑的是 workspace 里的 `apps/cli/dist/cli.js`，不读打出来的包）。 |
 | `supply-chain-security.yml` | `pull_request` 改到依赖清单 / lockfile / patches 时（`docs/**` 下的原型 `package.json` 不算）、每周一定时、手动 | 依赖变更审查（仅 PR）、OSV 扫描。 |
 | `codeql.yml` | `push: main`、`pull_request`（均忽略纯文档路径和 issue 模板）、每周一定时、手动 | CodeQL `javascript-typescript` 与 `actions` 两种语言，`security-and-quality` 查询集；忽略测试、fixture、dist、生成文件和 `scripts/acceptance/**`（`.github/codeql/codeql-config.yml`）。不要在仓库设置里同时开启 CodeQL default setup。本地复现：用 [CodeQL CLI](https://github.com/github/codeql-action/releases) `database create --language=javascript-typescript --codescanning-config=.github/codeql/codeql-config.yml` 建库后 `database analyze --format=sarif-latest`，结果与 GitHub 一致。 |
 | `release.yml` | 本仓库 main push CI 成功、推送 `v*` 标签、手动、改动打包相关文件的 PR | 合并后自动发布未打标签的桌面版本。四档验收通过后直接公开，带后缀的版本标为 Pre-release。PR 和空标签手动运行仅演练。 |
 | `site-pages.yml` | 手动 | GitHub Pages 备用部署，不随 `main` 自动发布。 |
+| `coverage.yml` | 每周一定时、手动、`pull_request` 改到这个文件或 `scripts/test-coverage.mjs` 时 | 各包的测试带着覆盖率跑一遍（`pnpm test:coverage`），合计和各包的表写进运行的摘要页，每个文件的数字作为附件留 30 天。只出报告，不设门槛，不是必需检查；有用例没过只提醒，报告出不来才失败。跑一次约 36 分钟，占一个 runner。 |
 
 `netlify.toml` 是官网默认部署配置；在 Netlify 连接 GitHub 后由 Netlify 构建并发布 `apps/site`，不走 Actions。
 
@@ -35,14 +37,21 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 
 ### 哪些 check 可以设为必需
 
-`main` 的 ruleset 里能设为 required status check 的只有两个，它们所在的工作流都不带路径过滤，每个 PR 都会报告：
+`main` 的 ruleset 里能设为 required status check 的只有三个，它们所在的工作流都不带路径过滤，每个 PR 都会报告：
 
 - `仓库基础检查`（`base-checks.yml` 的 `repository-checks`）：已经是必需检查。
 - `CI 汇总`（`ci.yml` 的 `ci-gate`）汇集全部工程 job。失败或取消会阻止通过。代码改动还要求三端都返回成功回执。普通文档 PR 可按 `changes` 跳过工程 job。先让检查在 PR 上出现，再由获授权的维护者在 **Settings › Rules › Rulesets › main › Require status checks to pass** 中同时要求上述两项。用临时 PR 验证单端断言失败时无法合并，修复后转绿。仅改工作流无法修改远端规则。
+- `守卫数据检查`（`guard-data.yml` 的 `guard-data`）：几秒跑完（不装依赖）。设为必需之前，它失败只是 PR 上的一个红叉，不挡合并。
 
 `lint-typecheck`、`test-*`、`build`、`site`、`browser-bridge` 这些 job 自己不要设为必需：纯文档 PR 会跳过它们。分片 job 的 check 名还带片号（`包测试 (1/2)`、`桌面端测试 (2/3)`），改片数就改了名字，也不适合登记成必需检查。GitHub 把 job 级 `if` 跳过的必需 check 当作通过，但把「工作流因为 `paths` / `paths-ignore` 根本没触发」的必需 check 一直显示为 Expected 并卡住合并，所以 CodeQL、`agent-cli-binaries.yml`、`supply-chain-security.yml` 这类仍带工作流级路径过滤的 job 也不能设为必需。
 
 历史上 `repository-checks` 曾放在 `ci.yml`、并有一份路径互补的 `docs.yml`，两者都带工作流级路径过滤、任一设为必需都会卡死另一类 PR，所以拆成了独立的 `base-checks.yml`；`ci.yml` 当时保留 `paths-ignore`，工程 job 因此一直不是必需检查，2026-11-10 把 PR 上的过滤改成了 `changes` job 里的判断。
+
+### 代码所有者
+
+仓库根的 `CODEOWNERS` 把所有文件的所有者写成仓库维护者 `@WakeUp-Jin`。它现在只起一个作用：别的账号（包括 Dependabot）提的 PR，GitHub 会自动请维护者评审。
+
+`main` 的 ruleset 要求至少一个批准，没有打开 **Require review from Code Owners**。打开它也约束不到 Agent 提的 PR：这些 PR 用的是维护者自己的账号，GitHub 不允许批准自己提的 PR，它们都是维护者绕过评审规则合并的。绕过时必需检查也不拦，红着的 PR 合得进去，见 `docs/exec-plans/tech-debt-tracker.md` 的「CI / 合并闸门」。所以「放宽守卫数据要维护者同意」不能靠代码所有者评审来强制，见 `docs/exec-plans/tech-debt-tracker.md` 的「守卫 / 放宽要同意」。
 
 ### 路径过滤
 
@@ -65,6 +74,33 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 
 PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送：PR 里只要有一个提交改了代码，之后每次推送都会跑工程 job，哪怕那次只改文档。
 
+### 守卫数据检查
+
+`scripts/` 下各项检查的存量基线、测试清单、规模测试清单、性能守卫清单和启动预算统称守卫数据：文件名是 `*-baseline.json`、`*-manifest.json`、`*-coverage.json`、`*-budget.json` 的，以及 `perf-guards.json`。它们记的是现在允许的例外和上限，只能收紧：往松的方向改一处，对应的检查就少管一处，而那项检查自己照样通过。所以 `guard-data.yml` 在每个 PR 上另外比一次（`scripts/check-guard-data.mjs`）：拿合并后的结果和目标分支比，有放宽就失败，日志里列出每一处，同样的内容也作为批注挂在这次运行上。
+
+| 数据 | 算放宽的改动 |
+|---|---|
+| 计数基线（`hot-path-reads-baseline.json`、`native-button-baseline.json`、`spacing-literal-baseline.json`） | 某个文件的数变大，或多出一个文件 |
+| 例外名单（`plugin-identity-baseline.json`） | 多了一条 |
+| 测试清单（`test-suite-manifest.json`） | `skipped`、`platformUncovered`、`noTests` 多了一条，跳过的个数变多，`envGates` 多了只能手动打开的开关，或开关从 `enabledIn` 改成了 `manual` |
+| 规模测试清单（`scale-test-coverage.json`） | `entries` 少了一个入口或它的规模测试，`pending` 多了一条 |
+| 性能守卫清单（`perf-guards.json`） | 少了一条守卫，或守卫下少了一个登记的用例。换标题也算，新旧标题一起列出 |
+| 启动预算（`startup-budget.json`） | Host、渲染端首屏、Web 端首屏任何一个上限变大，`externalPackages` 变多，`lazyChunks` 变少，`singleCopy` 少了一个库或换了用来数它的那段文字（换的那段是不是只有这个库里有，脚本判断不了） |
+| 其他 | 整份数据被删；`scripts/check-guard-data.mjs` 被改；规则不认识的字段被改 |
+
+条目跟着文件改名挪位置不算放宽（按 git 认出的改名对应），收紧和新增一份守卫数据也不算。新增一份时在脚本的 `RULES` 里登记它怎么算放宽，`scripts/test/guard-data-check.test.mjs` 会检查有没有登记。
+
+放行：维护者看过清单、同意放宽后，给 PR 加上 `允许放宽守卫` 标签。加标签会让这个工作流再跑一次，这一次照样列出清单，但通过。
+
+- 放行只对加标签时的那个提交有效。之后再推提交、加减别的标签，都会重新判断，放宽还在就又失败；还要放行，把标签去掉再加一次。这样放行之后又多放宽的东西不会跟着混过去。
+- 标签由维护者本人加。Agent 不自己加这个标签：Agent 的 PR 用的是维护者的账号，GitHub 上分不出是谁加的，这一条靠约定。
+- CI 用目标分支上的那份脚本判断（从 `HEAD^1` 取出来，放到仓库外运行），PR 改脚本不能给自己放行。改脚本本身也要放行，合并后才对之后的 PR 生效。工作流文件用的是 PR 自己的那份，改它拦不住，靠评审。
+- 标签要先在仓库里建好：**Issues › Labels › New label**，名字一字不差。
+
+本地用 `pnpm check:guard-data` 先看一遍：和 `origin/main` 的分叉点比，没提交的改动也算；`--base <提交>` 换比较对象。它不接在 `pnpm test` 里：本地没有放行这回事，接进去的话，得到同意的放宽会在本地一直失败。
+
+它看不出来的放宽仍靠评审：守卫测试里的断言被改松（标题没变）、检查脚本里写死的例外名单、产品代码里的 `perf-allow` 注释、从 `test:scripts` 或 `scripts/ci.sh` 里拿掉一项检查。
+
 ### Dependabot
 
 `.github/dependabot.yml` 每周一开一批更新 PR：npm 按「开发依赖的 minor/patch」「运行时依赖的 minor/patch」各合成一个 PR，运行时依赖的 major 单独开 PR 逐个评估，上限 5 个；GitHub Actions 与 Go module 各合成一个 PR。Dependabot 对 SHA pin 的 action 会同时更新 SHA 和版本注释，不会破坏 `check-action-pinning.sh`。三类依赖被排除在自动更新之外：由 `pnpm.overrides` 钉死的 `@deepseek-ai/cordis*` 和 `katex`（`rehype-katex` / `mermaid` 各自声明的范围由 overrides 统一到一个版本），以及带 `patches/` 补丁的 `@earendil-works/pi-ai`——它们的升级必须连 overrides 或补丁一起手动改。`typescript`、`vitest`、`vite`、`@types/node`、`@vitejs/plugin-react` 的版本只在 `pnpm-workspace.yaml` 的 `catalog:` 里，各包写 `catalog:`；升级这五个只改那一处再 `pnpm install`，`scripts/check-package-boundaries.mjs` 会拒绝在包里直接写版本号。
@@ -84,6 +120,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 - `pnpm test` 由 `scripts/run-tests.mjs` 跑三样：`test:scripts` 里的各条 `check:*`、`scripts/test/` 下的测试、每个包的 `test`。先跑完前两样再跑各包，进程级测试不和包测试抢 CPU。任一单元失败仍继续其余测试，最后汇总失败并以 1 退出。
   - 默认精简输出：每个单元的完整输出写进 `logs/test/last/<单元>.log`，各单元的耗时写进同目录的 `timings.txt`，终端只留失败单元的摘录、重跑命令和一行汇总。`--verbose` 原样输出，跑的内容相同。
   - `pnpm test:changed` 只跑改动影响到的范围，`pnpm test <包名|包目录|测试文件>` 只跑点名的，`--list` 只列出会跑什么。什么时候用哪个见[测试策略](design-docs/agent-plugin-runtime/agent-testing.md)的「默认验证顺序」。
+  - `pnpm test:coverage [包名]` 带着覆盖率跑 Vitest 包的测试，只出报告，写在 `logs/coverage/`。数字怎么读见[测试策略](design-docs/agent-plugin-runtime/agent-testing.md)的「覆盖率」。
   - Windows 默认按文件串行跑进程测试，`ACTSPACE_SCRIPT_TEST_CONCURRENCY` 正整数可覆盖。包和 Vitest 文件也按顺序执行，真实 Host、Git 和 PowerShell 夹具的默认用例和钩子时限分别为 90 秒和 120 秒，保留用例自定义时限。`promo-video` 的 Node 测试不带这些 Vitest 参数。需要 Git for Windows 提供的 Bash 与 OpenSSL。
   - Windows 的 Host 与 CLI 进程测试为冷启动额外留出 20 秒。Node 在 Windows 上调用 `child.kill("SIGINT")` 会强制结束进程。CLI 中断测试用仅测试加载的 IPC 夹具递交 SIGINT，检查正常收尾和二次中断。控制台实际按下 Ctrl+C 的行为单独实测。
   - 其他平台同时跑的包数乘以每个包的 Vitest worker 数不超过 CPU 数：4 核是 2 个包、各 2 个 worker，8 核以上是 4 个包；只跑一个包时它用全部的核。超过了，`@actspace/runtime` 里启动 Host 的用例会因为抢不到 CPU 撞时限，报出和改动无关的失败。CI 不走这个入口，各个 job 自己分片（见下文），所以 `test:scripts` 和各包的 `test` 脚本要保持能单独运行。
@@ -118,10 +155,11 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 - 需要 `rg` 的 job（`repository-checks`、`test-process`、`test-packages`、`test-desktop`）统一用仓库内 composite action `.github/actions/install-ripgrep`：从 ripgrep GitHub Release 下载固定版本的 Linux musl 静态包、校验 sha256 后装到 `/usr/local/bin`。不走 apt，因为 runner 上 `archive.ubuntu.com` 会偶发 DNS 解析失败；升级版本时同时改 action 里的 `RG_VERSION` 与 `RG_SHA256`。
 - `.github/workflows/ci.yml` 中的工程 job 都从 `pnpm install --frozen-lockfile` 开始，然后各自执行：
   - `lint-typecheck`：`pnpm check:desktop-build-graph`（必须排在 `build:deps` 之前，因为后者会重新生成 `tsconfig.build.json`）、`pnpm run gen:contract-matrix --check`、`pnpm lint`、`pnpm typecheck`。改到契约矩阵读取的声明（Runtime 事件、服务、plugin manifest、composition、`package.json` 的 exports 与依赖）时要先跑 `pnpm run gen:contract-matrix` 并提交结果，否则这一步会报 stale；只改注释或声明以外的代码不用重新生成。`pnpm typecheck` = `build:deps`（`tsc -b` 本身就是对全部 packages 的类型检查）+ 只对 apps 跑 `tsc --noEmit`（`packages/` 下每个包都在 `tsconfig.desktop-deps.json` 的引用图里；新增图外的包时要把它加进这条 filter）。`pnpm lint` 只在 error 级诊断上失败，规则与分层见 `docs/coding-standards/lint-conventions.md`。
-  - `test-process`：装 ripgrep、`pnpm build:deps`（含 CLI）、`pnpm --filter @actspace/desktop build:electron`、`ruby scripts/test/desktop-release-ci.test.rb`、`pnpm test:scripts`。桌面转发和 Space 重启测试要导入 `apps/desktop/dist-electron/main` 下的模块。`test:scripts` 先跑一串 `check:*`（列在根 `package.json` 的 `test:scripts` 里，其中 `check:test-suite` 拦「写了但没跑」的测试，`check:perf-guards` 拦被删掉或跳过的性能守卫测试），再由 `scripts/run-script-tests.mjs` 用一次 `node --test` 并行跑 `scripts/test/*.test.mjs`（含直接 spawn `apps/cli/dist/cli.js` 的进程级测试，以及会把 Host 启动一次、把渲染端构建一次的启动预算测试）；新增的测试文件自动包含在内，不用登记到 `package.json`。`agent-cli-process` 和 `agent-cli-safety` 两个文件不在这里跑，由 `agent-cli-binaries.yml` 负责。各个 `test:*` 脚本仍可单独运行。
+  - `test-process`：装 ripgrep、`pnpm build:deps`（含 CLI）、`pnpm --filter @actspace/desktop build:electron`、`ruby scripts/test/desktop-release-ci.test.rb`、`pnpm test:scripts`。桌面转发和 Space 重启测试要导入 `apps/desktop/dist-electron/main` 下的模块。`test:scripts` 先跑一串 `check:*`（列在根 `package.json` 的 `test:scripts` 里，其中 `check:test-suite` 拦「写了但没跑」的测试，`check:perf-guards` 拦被删掉或跳过的性能守卫测试，`check:packages` 拦包边界、插件清单和过期的生成文件：`cordis.yml`、CLI 的恢复清单、共享模块名单、actspace-docs 的生成页），再由 `scripts/run-script-tests.mjs` 用一次 `node --test` 并行跑 `scripts/test/*.test.mjs`（含直接 spawn `apps/cli/dist/cli.js` 的进程级测试，以及会把 Host 启动一次、把渲染端和 Web 各构建一次的启动预算测试：Host 启动时加载的代码、两个前端的首屏 JS 和 CSS 超过 `scripts/startup-budget.json` 的上限就失败，规则见[性能与内存约定](coding-standards/perf-memory-conventions.md)第 10 条）；新增的测试文件自动包含在内，不用登记到 `package.json`。`agent-cli-process` 和 `agent-cli-safety` 两个文件不在这里跑，由 `agent-cli-binaries.yml` 负责。各个 `test:*` 脚本仍可单独运行。
   - `test-packages`：两个分片，各自装 ripgrep（`tool-fs-search` 的测试调真实 `rg`）、`pnpm build:deps`，再跑 `pnpm -r --no-sort --if-present <filters> test`。第 1 片是 `packages/core/**`、`packages/context/**` 和 `apps/*`（不含 desktop），第 2 片是其余全部；两片的 `--filter` 由 `ci.yml` 里同一份目录清单生成，一正一反，所以新增的包目录不用登记，自动落在第 2 片。测试只读 `build:deps` 的产物，包之间没有先后依赖，`--no-sort` 让 pnpm 不必按依赖拓扑一批一批地等。第 2 片用 `--workspace-concurrency=2` 同时跑两个包，每个包再用 `--maxWorkers 2` 限制 Vitest 并发。这样在 4 核 runner 上最多有 4 个测试 worker 同时工作，减少进程启动与临时文件读写争用。第 1 片沿用默认并发。2026-11-13 定下这一点时，它的时间集中在 `apps/cli`、`apps/web`、`packages/core/runtime` 三个各要 20 s 上下的包上，只开 2 个时它们排成两条队，测试步骤从 50 s 涨到 74 s。这个差别在本地 4 核机器上测不出来（33 s 对 35 s），调并发要看 CI 上的步骤时间。到 2026-12-19，`runtime` 的测试已经要 360 s、`apps/cli` 要 181 s，这一片整个 job 约 8 分钟，原因和后续动作见[技术债](exec-plans/tech-debt-tracker.md)的「测试套件遗留」。只带排除式 `--filter` 时 pnpm 会把 workspace 根也选进来，根的 `test` 会递归回 `pnpm -r test`，所以要一并排除。
-  - `test-desktop`：三个分片，`pnpm build:deps` 后 `vitest run --shard=N/3`，片数只由 `ci.yml` 的 matrix 决定。desktop 的 vitest 配置分成 `main`（node 环境）和 `renderer`（jsdom）两个 project，`vitest run src/main` 这类路径过滤照常可用。两个 project 各用各的 setup 文件：`src/main/test/setup.ts` 只隔离 git 配置，`src/renderer/test/setup.ts` 加载 jest-dom、React 和 mock bridge；`setupFiles` 不要提回配置的根上，否则 main 的 90 多个测试文件每个都会加载一遍 renderer 的 setup，比跑用例本身还慢。vitest 按文件路径的哈希分片，不看耗时，各片文件数相同但时长不等。改片数会换掉每一片里第一个打开设置页、轨迹视图这类 `React.lazy` 页面的用例：整棵懒加载树的冷转译只由这一片里第一个加载它的用例承担，而且落在它那一次 `findBy*` 等待里，默认的 1 s 在慢 runner 上不够。从两片加到三片时有三条用例因此变成「第一个」，它们的等待已放宽到 10 s（`workbench-responsive`、`host-feedback`、`conversation-view-tooltip` 三个测试文件）；再改片数前先按 `docs/learnings/2026-11/vitest-shard-count-moves-lazy-cold-load.md` 的办法找出新的「第一个」。
-  - `build` 在 Linux、macOS、Windows 并行构建 desktop、CLI 与 Web。仅 Linux 在 main 和手动运行时通过 `./scripts/release-package.sh` 配合 `pnpm build:cli-web` 覆盖同样内容。三端随后均运行 Shell、沙箱和原生回归。Windows 还用 `actions/setup-go` 安装 CLI 模块要求的 Go 版本，在 `browser-bridge/` 下执行 `go test ./apps/cli/...`。通过后才能写入 Windows 成功回执。
+  - `test-desktop`：三个分片，`pnpm build:deps` 后 `vitest run --shard=N/3`，片数只由 `ci.yml` 的 matrix 决定。desktop 的 vitest 配置分成 `main`（node 环境）和 `renderer`（jsdom）两个 project，`vitest run src/main` 这类路径过滤照常可用。两个 project 各用各的 setup 文件：`src/main/test/setup.ts` 只隔离 git 配置，`src/renderer/test/setup.ts` 加载 jest-dom、React 和 mock bridge；`setupFiles` 不要提回配置的根上，否则 main 的 90 多个测试文件每个都会加载一遍 renderer 的 setup，比跑用例本身还慢。vitest 按文件路径的哈希分片，不看耗时，各片文件数相同但时长不等。改片数会换掉每一片里第一个打开设置页、轨迹视图这类 `React.lazy` 页面的用例：整棵懒加载树的冷转译只由这一片里第一个加载它的用例承担，而且落在它那一次 `findBy*` 等待里，默认的 1 s 在慢 runner 上不够。从两片加到三片时有三条用例因此变成「第一个」，它们的等待已放宽到 10 s（`workbench-responsive`、`host-feedback`、`conversation-view-tooltip` 三个测试文件）；再改片数前先按 `docs/learnings/2026-11/vitest-shard-count-moves-lazy-cold-load.md` 的办法找出新的「第一个」。`Test` 步骤设了 `ACTSPACE_TEST_SSH=1`：分到 `scripts/test/desktop-service/remote-host-ssh.test.ts` 的那一片会起一个隔离的真实 sshd 测 SSH 隧道，sshd 是 runner 镜像预装的。
+  - `test-process`、`test-packages`、`test-desktop` 的 Test 步骤都经 `node scripts/run-with-clean-tmp.mjs <命令>` 跑：它建一个空目录设成 `TMPDIR`，命令成功后这个目录里还剩东西就让步骤失败，并按前缀列出剩了什么。测试建的临时目录要自己删，规则见[测试策略](design-docs/agent-plugin-runtime/agent-testing.md)的「Fixture 规则」。工具自己放的不算：以点开头的文件，和 Node 的编译缓存目录 `node-compile-cache`；命令本身失败时不检查。`build` 在三个系统上跑的那些测试没有经过它，本地的 `pnpm test` 也没有，要在本地查就把命令同样包一层。
+  - `build` 在 Linux、macOS、Windows 并行构建 desktop、CLI 与 Web。仅 Linux 在 main 和手动运行时通过 `./scripts/release-package.sh` 配合 `pnpm build:cli-web` 覆盖同样内容。三端随后均运行 Shell、沙箱和原生回归。Windows 还用 `actions/setup-go` 安装 CLI 模块要求的 Go 版本，在 `browser-bridge/` 下执行 `go test ./apps/cli/...`。通过后才能写入 Windows 成功回执。只在一个平台上跑的用例也在这个任务里跑：Windows 多一步跑 `engine-driver`、`tool-fs-search`、`harness-repo`、`skill`、`workspace` 五个包（文件搜索的测试要真实的 `rg`，用 `scripts/agent-cli/fetch-ripgrep.mjs` 下载固定版本并校验），再直接跑 `dev-process-runner`、`fetch-ripgrep` 两个脚本测试；macOS 多一步跑 `electron-runtime-integrity`。新写了只在某个平台上跑的用例，要把它所在的包或文件加进这个平台的步骤，否则 `pnpm check:test-suite` 会报它在 CI 里没有跑到。
   - `site`：只跑 `build:site`，并使用 Netlify 的 `/` base path 验证生产构建；CI 中的 `https://example.com` 仅用于构建检查，不是官网地址。官网的 `astro check` 在 `lint-typecheck` 的 `pnpm typecheck` 里（`apps/site` 的 `typecheck` 和 `check` 是同一条命令），单元测试在 `test-packages` 第 1 片里，这里不重复。
   - `browser-bridge`：`pnpm check:browser`、`go test` 和 Windows / macOS 交叉编译。`setup-go` 的缓存 key 比 `build` 和 `release.yml` 多算一个 `browser-bridge/go.work`，让这个 job 有自己的 key：缓存只在第一次没命中时保存一次，共用 key 时谁先存谁占住。平时是这个 job 先存（它一分钟跑完，存下的是全的）；但换 key 之后第一次 `main` 运行里它要是失败了——失败的 job 不保存缓存——几分钟后跑完的 `build` 就把只有本机产物的那份存上去，之后这里的 `go test` 和交叉编译每次从头编，直到下次换 key，2026-11-08 到 11-13 就是这样。key 里还带 Go 的补丁版本：`go.mod` 只写到 `1.26`，`setup-go` 直接用 runner 镜像预装的那一版，镜像滚动更新的几天里新旧两版 runner 并存，两个 key 各要冷跑一次。`setup-go` 之后有一步把 `go env GOCACHE` 的结果写进 `GITHUB_ENV`，不要删：这个 job 里有两处自己起 `go` 的地方——`check-browser-command-registry.mjs` 的 `go run`，和 `apps/cli` 测试里 `ensureDevHostWrapper` 的 `go build`——环境里没有 `GOCACHE` 时它们都把编译产物放进同一个临时目录，绕开恢复的缓存把 CLI 从头再编一遍。只把其中一处指回缓存，从零编译会原样挪到另一处：缓存命中了，`apps/cli` 的测试却从 1 s 变成 7–12 s。再往后一步把缓存目录里所有条目的修改时间刷新成现在，也不要删：恢复出来的文件带着保存那天的修改时间，而 go 每次构建结束时会删掉 5 天没用过的缓存条目。缓存存下 5 天之后，job 里第一条 go 命令（registry 检查的 `go run`）一跑完，`go test` 和交叉编译要用的条目就被删掉，这两步又从头编（对照实验里多 13 s）。Linux 的 `build` 打包步骤和 `release.yml` 各平台打包步骤只跑一条 `go build`，命中发生在清理之前，不需要这一步。缓存命中时和 Go 有关的三步合计几秒到二十来秒：`go test` 和交叉编译各 1–5 s，其余是 registry 检查的 `go run`——job 里第一条 go 命令要付从磁盘读 Go 工具链的时间，快的 runner 上不到 1 s，慢的十来秒，缓存省不掉。没命中时本机和两个交叉编译目标各从头编一遍，多 20–35 s。
 - `scripts/check-package-cutover.mjs --strict` 会忽略相对导入里的 `plugins/` 片段（如 desktop main 的 `../plugins/plugin-switches`），也不把测试文件里的退役名当作运行时可达边；它要抓的是对退役 workspace `plugins/` 目录和旧包名的真实引用。
@@ -245,7 +283,7 @@ SITE_URL=https://wakeup-jin.github.io SITE_BASE=/actspace-agent pnpm build:site
 - 原生集成使用 `node --test scripts/test/platform.test.mjs`。以中文及空格路径测试两次真实进程间的模拟会话恢复、Host 启停、命令取消和资源释放。Windows CI 需要 PowerShell 7 与 Windows PowerShell 5.1。默认会话只注册 `pwsh`，无论是否安装 Git Bash。解压包还要在自带 Electron 中检查本机入口 CLI 能否输出版本。本地仅有 5.1 时验证 Host 回退、输出与取消，明确跳过未安装的 7。已检测到 7 的程序文件但无法选用时仍报错。原生测试同时验证默认审批与当前沙箱能力一致。
 - Windows CI 设 `ACTSPACE_TEST_APPCONTAINER=1`，包测试和原生回归都必须成功启动 AppContainer。Windows ZIP 无条件要求通过相同的原生验收。测试用 Windows PowerShell 5.1 写入临时工作区，确认工作区外的文件和 `.git/config` 无法被改写，并检查执行后端和清理结果。两种后端都满足所需能力时优先选 MXC，随后另测 AppContainer。两者都不可用时验证沙箱外审批。
 - 在支持 PSEC 的设备上另设 `ACTSPACE_TEST_WINDOWS_SANDBOX=1`，强制要求 MXC 可用且实际执行。即使 AppContainer 成功也无法替代这项检查。两项要求可以一起开启。在 Windows 10 x64 设备上执行上述准备命令后，用 `$env:ACTSPACE_TEST_APPCONTAINER='1'` 和 `node --test scripts/test/platform.test.mjs` 验证实际回退。Windows 托管 runner 的结果不代表 Windows 10 实机结果。
-- 三端构建任务均设置 `ACTSPACE_TEST_DESKTOP=1`，通过同一套用例启动真实 Electron，要求主窗口出现可输入的消息框、预加载桥就绪、会话查询成功、退出后无 Host 和渲染进程残留。Linux 的 `scripts/ci-linux-desktop.sh` 使用 `xvfb-run -a` 提供显示环境。在限制非特权用户命名空间的 Ubuntu runner 上，脚本为本次测试的 Electron 或临时解压目录内的 ActSpace 加载 AppArmor 规则，允许 Chromium 创建沙箱，退出时卸载规则。日志只保留测试名、失败环节、平台和复现命令，不上传测试数据目录。运行失败时先按对应平台命令复现。
+- 三端构建任务均设置 `ACTSPACE_TEST_DESKTOP=1`，通过同一套用例启动真实 Electron，要求主窗口出现可输入的消息框、预加载桥就绪、会话查询成功、页面里没接住的异常带着堆栈写进了 `desktop-v2.log`、退出后无 Host 和渲染进程残留。Linux 的 `scripts/ci-linux-desktop.sh` 使用 `xvfb-run -a` 提供显示环境。在限制非特权用户命名空间的 Ubuntu runner 上，脚本为本次测试的 Electron 或临时解压目录内的 ActSpace 加载 AppArmor 规则，允许 Chromium 创建沙箱，退出时卸载规则。日志只保留测试名、失败环节、平台和复现命令，不上传测试数据目录。运行失败时先按对应平台命令复现。
 
 ### Browser Bridge 实例回归
 

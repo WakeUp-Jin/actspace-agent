@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@actspace/shared";
+import { sliceWholeChars } from "@actspace/shared/runtime-v2";
 import type { ConversationTurnNavigationItem } from "../ConversationTurnRail";
 
 // 会话消息按轮次分组、拆分过程和最终回复等纯函数，ConversationView 和 TurnView 共用。
@@ -120,6 +121,11 @@ export function hasToolLikeItem(messages: MessageBlock[]): boolean {
   return messages.some((message) => WORK_TOOL_LIKE_KINDS.has(message.kind));
 }
 
+/** 放在轮次末尾的消息：运行失败的错误、插件修改的结果行。 */
+function isTurnTail(message: MessageBlock): boolean {
+  return message.kind === "error" || (message.kind === "background_notice" && message.taskKind === "plugin-edit");
+}
+
 /**
  * 把一个 turn 的消息拆成「过程」「最终回复」「失败」三段。
  *
@@ -133,9 +139,8 @@ export function splitTurnMessages(messages: MessageBlock[]): {
   finalReply: MessageBlock[];
   failures: MessageBlock[];
 } {
-  const isTail = (message: MessageBlock) => message.kind === "error" || (message.kind === "background_notice" && message.taskKind === "plugin-edit");
-  const failures = messages.filter(isTail);
-  const rest = failures.length === 0 ? messages : messages.filter((message) => !isTail(message));
+  const failures = messages.filter(isTurnTail);
+  const rest = failures.length === 0 ? messages : messages.filter((message) => !isTurnTail(message));
   let splitIndex = rest.length;
   while (splitIndex > 0 && rest[splitIndex - 1].kind === "assistant") {
     splitIndex -= 1;
@@ -179,25 +184,59 @@ function normalizeTurnPreviewText(content: string): string {
   return content.replace(/\s+/g, " ").trim();
 }
 
+// 导航预览最多显示三行，回复只取开头这么多字符。整段拼接、归一的话，流式时每批文字的工作量跟着回复变长。
+const TURN_PREVIEW_SOURCE_CHARS = 2_000;
+
+/** 一轮的最终回复（和 `splitTurnMessages` 的 `finalReply` 相同）。从末尾往前走，不扫整轮。 */
+function finalReplyBlocks(messages: readonly MessageBlock[]): AssistantMessageBlock[] {
+  const blocks: AssistantMessageBlock[] = [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (isTurnTail(message)) continue;
+    if (message.kind !== "assistant") break;
+    blocks.push(message);
+  }
+  return blocks.reverse();
+}
+
+function replyPreview(reply: readonly AssistantMessageBlock[]): string | null {
+  const parts: string[] = [];
+  let budget = TURN_PREVIEW_SOURCE_CHARS;
+  for (const block of reply) {
+    parts.push(sliceWholeChars(block.content, budget));
+    budget -= block.content.length + 2;
+    if (budget <= 0) break;
+  }
+  const source = parts.join("\n\n");
+  return source ? normalizeTurnPreviewText(source) : null;
+}
+
+type TurnNavigationEntry = { item: ConversationTurnNavigationItem; reply: readonly AssistantMessageBlock[] };
+// 每一轮的导航项按它的用户消息对象记着：最终回复没变就交回同一个对象，导航刻度的 memo 才成立。
+// 消息对象被回收时条目跟着释放，不用另设上限。
+const turnNavigationEntries = new WeakMap<UserMessageBlock, TurnNavigationEntry>();
+
+function turnNavigationItem(turn: ConversationTurn & { user: UserMessageBlock }, pending: boolean): ConversationTurnNavigationItem {
+  const cached = turnNavigationEntries.get(turn.user);
+  const reply = finalReplyBlocks(turn.messages);
+  const samePending = cached?.item.pending === pending;
+  if (cached && samePending && reply.length === cached.reply.length && reply.every((block, index) => block === cached.reply[index])) return cached.item;
+  const preview = replyPreview(reply);
+  // 流式时最后一块每批文字都是新对象，但预览只取开头一段：文字和状态没变就沿用原来的对象。
+  const item = cached && samePending && cached.item.reply === preview
+    ? cached.item
+    : { id: turn.id, input: cached?.item.input ?? normalizeTurnPreviewText(userMessageSummary(turn.user)), reply: preview, pending };
+  turnNavigationEntries.set(turn.user, { item, reply });
+  return item;
+}
+
+/** 每个用户轮一项。内容没变的轮交回上一次的同一个对象（见 `turnNavigationEntries`）。 */
 export function createTurnNavigationItems(
   turns: ConversationTurn[],
   isStreaming: boolean,
 ): ConversationTurnNavigationItem[] {
   const userTurns = turns.filter((turn): turn is ConversationTurn & { user: UserMessageBlock } => Boolean(turn.user));
-
-  return userTurns.map((turn, index) => {
-    const finalReply = splitTurnMessages(turn.messages).finalReply
-      .filter((message): message is AssistantMessageBlock => message.kind === "assistant")
-      .map((message) => message.content)
-      .join("\n\n");
-
-    return {
-      id: turn.id,
-      input: normalizeTurnPreviewText(userMessageSummary(turn.user)),
-      reply: finalReply ? normalizeTurnPreviewText(finalReply) : null,
-      pending: isStreaming && index === userTurns.length - 1,
-    };
-  });
+  return userTurns.map((turn, index) => turnNavigationItem(turn, isStreaming && index === userTurns.length - 1));
 }
 
 export function workDurationMs(workItems: MessageBlock[], finalReply: MessageBlock[]): number | undefined {

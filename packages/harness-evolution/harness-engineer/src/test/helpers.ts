@@ -1,11 +1,17 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { onTestFinished } from "vitest";
 import type { EvolutionEditDetail, EvolutionHistoryEntry } from "@actspace/shared";
 import type { EngineerApplication, EvolutionEdits } from "../service.js";
 import type { InputSource } from "../sources.js";
 
-export const tempRoot = () => mkdtemp(join(tmpdir(), "p5-engineer-"));
+/** 给一条用例用的临时目录，用例结束时删掉。只能在用例里调用。 */
+export async function tempRoot(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "p5-engineer-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
 
 /** 等到条件成立；条件是异步后台工作的结果。 */
 export async function until(check: () => boolean | Promise<boolean>, what = "condition"): Promise<void> {

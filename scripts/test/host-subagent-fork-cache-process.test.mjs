@@ -60,15 +60,14 @@ test('a forked subagent sends its first request with the parent\'s prompt, permi
     response.end('data: [DONE]\n\n');
   });
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
-  const net = await import('node:net'), reservation = net.createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening'); const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
   const config = join(root, 'host.json'), env = { ...process.env };
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port: 0 }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
   await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", `http://127.0.0.1:${provider.address().port}/v1`, "--model", "fixture", "--key", "fixture-only"]);
   const children = [], clients = [];
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   try {
     const host = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] }); children.push(host);
-    const stderr = await waitForHostStart(host);
+    const { port, stderr } = await waitForHostStart(host);
     const client = await connect(port, (await management('pair')).code); clients.push(client);
     const sessionId = (await client.call('sessions.create', { workspaceId: 'main' })).sessionId;
     parentScratch = join(realpathSync(root), 'data', 'tmp', 'scripts', sessionId);

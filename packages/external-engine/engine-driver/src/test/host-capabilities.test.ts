@@ -1,5 +1,5 @@
 import { it, expect, vi } from "vitest";
-import { copyFile, mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, realpath, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createEngineDetector, detectEngine, detectEngineCapabilities } from "../index.js";
@@ -45,8 +45,9 @@ it.each(["claude-code", "codex"] as const)(
   },
 );
 
+// The detector reports the real path. Where the temp directory is given in 8.3 short form (GitHub's Windows runners), only the real path matches.
 it.runIf(process.platform === "win32")("uses Windows Path and PathExt consistently in lookups and cache keys", async () => {
-  const root = await mkdtemp(join(tmpdir(), "engine-path-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "engine-path-")));
   try {
     const command = await installFakeEngine(root, "claude");
     const detector = createEngineDetector();
@@ -60,7 +61,7 @@ it.runIf(process.platform === "win32")("uses Windows Path and PathExt consistent
 });
 
 it.runIf(process.platform === "win32")("skips an unusable Windows command shim and checks later native binaries", async () => {
-  const root = await mkdtemp(join(tmpdir(), "engine-shim-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "engine-shim-")));
   try {
     await writeFile(join(root, "codex.cmd"), "@echo off\r\necho shim\r\n");
     const detect = (PATH: string) => detectEngine("codex", { env: { PATH, PATHEXT: ".CMD;.EXE" } });

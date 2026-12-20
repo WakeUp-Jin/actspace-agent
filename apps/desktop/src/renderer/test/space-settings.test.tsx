@@ -215,8 +215,9 @@ describe("基本：失焦自动保存", () => {
     await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { workDir: "/Users/mock/code/site" }));
   });
 
-  it("成员权限：缺字段按「替我审批」显示，选项顺序是替我审批、完全权限、自动，没有确认框", () => {
+  it("成员权限：缺字段按「替我审批」显示，选项顺序是替我审批、完全权限、自动，没有确认框", async () => {
     render(<BasicSection detail={detail} />);
+    await act(async () => {});
     const group = screen.getByRole("radiogroup", { name: "成员权限" });
     expect(within(group).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["替我审批", "完全权限", "自动"]);
     expect(within(group).getByRole("radio", { name: "替我审批" })).toHaveAttribute("aria-checked", "true");

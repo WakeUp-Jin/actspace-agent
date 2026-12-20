@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
@@ -9,8 +9,9 @@ const base = { id: "doc", createdAt: "now", kind: "read" as const, filePath: "do
 const row = (overrides: Partial<ReadBlock>): ReadBlock => ({ ...base, displayText: "季度报告.pdf · 2 pages", document: { name: "季度报告.pdf", stats: "2 pages" }, status: "completed", ...overrides });
 
 describe("read_document row", () => {
-  it("keeps the file read approval card with the full path while pending", () => {
+  it("keeps the file read approval card with the full path while pending", async () => {
     render(<ToolLogLine message={row({ status: "pending", filePath: "/Users/me/Documents/reports/季度报告.pdf", approvalRequestId: "approval-doc", displayText: "Read 季度报告.pdf" })} />);
+    await act(async () => {});
     expect(screen.getByText("读取")).toBeInTheDocument();
     expect(screen.getByTitle("/Users/me/Documents/reports/季度报告.pdf")).toBeInTheDocument();
   });

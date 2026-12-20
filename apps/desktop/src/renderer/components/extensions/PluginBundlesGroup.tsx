@@ -137,13 +137,13 @@ function BundleRow({ bundle, state, outcome, pending, titleOf, replaces, onToggl
           <div className="text-act-sm font-medium text-text-main">{bundle.name}</div>
           <div className="mt-px flex flex-wrap items-center gap-x-2 gap-y-1 text-act-xs text-text-faint">
             {bundle.plugins.map((plugin) => <span key={`${plugin.side}/${plugin.folder}`} className="font-mono">{plugin.folder}</span>)}
-            {tools.map((tool) => <span key={tool} className={`${CHIP} bg-surface-subtle font-mono text-text-subtle`}>{tool}</span>)}
+            {tools.map((tool) => <span key={tool} className={`${CHIP} bg-surface-subtle font-mono text-text-muted`}>{tool}</span>)}
             {replaces.map((id) => <span key={id}>替换内置 {titleOf(id)}</span>)}
             {bundleContextNotes(bundle).map((note) => <span key={note}>{note}</span>)}
           </div>
           {bundle.status === "failed" && bundle.failure ? <p className="mt-px text-act-xs text-on-danger">{firstLine(bundle.failure.message)}</p> : null}
         </div>
-        {outcome?.kind === "effective" ? <span className={`${CHIP} ${outcome.timing === "restart" || (outcome.timing === "idle" && !outcome.done) ? "bg-warning-soft text-on-warning" : "bg-surface-subtle text-text-subtle"}`}>{outcomeText(outcome)}</span> : null}
+        {outcome?.kind === "effective" ? <span className={`${CHIP} ${outcome.timing === "restart" || (outcome.timing === "idle" && !outcome.done) ? "bg-warning-soft text-on-warning" : "bg-surface-subtle text-text-muted"}`}>{outcomeText(outcome)}</span> : null}
         <span className={`whitespace-nowrap text-act-xxs ${STATUS_CLASS[bundle.status]}`}>{statusText}</span>
         <Toggle checked={bundle.enabled} disabled={pending || allOff} onChange={(next) => onToggle(bundle, next)} ariaLabel={bundle.name} />
       </div>
