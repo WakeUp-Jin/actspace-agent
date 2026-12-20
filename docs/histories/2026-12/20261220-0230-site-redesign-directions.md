@@ -1,4 +1,4 @@
-## [2026-12-20 02:30] | Task: 官网改版 V8：第一轮三个方向被否，第二轮照参照做整页候选
+## [2026-12-20 02:30] | Task: 官网改版 V8：第一轮三个方向被否，第二轮照参照做整页候选，按用户意见改过一版
 
 ### 🤖 Execution Context
 
@@ -13,6 +13,8 @@
 > 看过调研后的答复：文字、排版、视觉风格都不满意，也说不清，先要一份逐屏评审；这次可以换风格，先出 2–3 个新方向的首屏来挑；没有参照网站，找几个同类产品的官网给我挑。
 >
 > 看过三个方向和六个参照网站后的答复：方向「都丑的要死，太难看」；参照网站选 Claude Code。
+>
+> 看过候选 D 后的答复：方向是对的，还行。首屏旁边的窗口，还是现在首页那块更好，能突出插件化的理念，新的没有突出出来。首页里「我们的想法」有点多余。「它怎么改自己」可以再丰富一些。下面「该有的都有」那一块可以再多几个点。
 
 ### 🛠 Changes Overview
 
@@ -22,9 +24,17 @@
 
 第二轮（现在仓库里的）：
 
-- 新增候选 D「暖白」：`apps/site/src/pages/preview/warm.astro` 和 `apps/site/src/styles/preview-warm.css`，首页整页。首屏右边和第二屏左边的产品窗口是按真实界面用 HTML 画的（示例数据），其余各屏用真实截图。
-- 新增 `apps/site/public/fonts/preview/noto-serif-sc-600-warm.woff2`：Noto Serif SC SemiBold 的子集，只含首页标题用到的字（37 KB，OFL 许可）。
+- 新增候选 D「暖白」：`apps/site/src/pages/preview/warm.astro` 和 `apps/site/src/styles/preview-warm.css`，首页整页。首屏和「它怎么改自己」里的界面是按真实界面用 HTML 画的（示例数据），其余各屏用真实截图。
+- 新增 `apps/site/public/fonts/preview/noto-serif-sc-600-warm.woff2`：Noto Serif SC SemiBold 的子集，只含首页标题用到的字（32 KB，OFL 许可）。
 - 删除 `yao.astro`、`review.astro`、`usual.astro` 和它们的 5 个字体文件；`preview/index.astro` 只列候选 D。
+
+用户看过候选 D 之后改的：
+
+- 首屏换回现行首页的插件舞台。舞台从 `Hero.astro` 抽成 `components/home/PluginStage.astro`，样式从 `home.css` 抽到 `styles/plugin-stage.css`，现行首页和候选页共用。候选页的标题和说明挪到舞台上面。
+- 删掉「我们的想法」。
+- 「它怎么改自己」：四步做成可以点的步骤，每步一块界面（发现的问题、diff、逐题评估、修改详情），下面加四条补充和一句安全边界。
+- 基础功能从 8 项加到 12 项。
+- 舞台里的分组名和窗口小标题从 `h6`、`h5` 改成 `div`；窗口底部状态栏不再竖着折行。这两处现行首页也跟着变，样子不变。
 
 两轮都保留的：
 
@@ -44,22 +54,33 @@
 
 首屏的产品窗口用 HTML 画，不用截图：截图缩到首屏那么大，字小到看不清，参照网站自己也是画的。数据和真实截图里的示例一致，图下面写明是示意。
 
+候选 D 第一版的首屏画的是一条等批准的修改，想法是一眼看到「自我改进」。用户更想要现行首页的插件舞台：自我改进改的就是插件，先让人看到「工具、行为、上下文都是可以开关的插件」，后面讲改自己才有落脚的地方。舞台要 1100px 以上才摆得开，放不进右半边，所以标题和说明挪到上面，舞台通栏；原来那块修改详情挪到「它怎么改自己」的第四步。舞台抽成组件共用而不是复制一份，是因为定稿后两边本来就要合成一处。
+
+「它怎么改自己」原来是一张待审列表加四段文字，读完还是不知道一条修改长什么样。改成跟着同一条示例修改（bash 输出太长）走四步，每一步看到的都是那一步的东西。数据用桌面端现成的示例数据，没有另编。
+
 ### Unverified & Leftovers（未验证与遗留）
 
-- **未验证**：只用 Linux 上的 Chrome 看过构建产物（1920、1440、1280、1100、900、390 六个宽度）；用户机器上正文用的是系统字体（macOS 是 PingFang SC），和截图里的 Noto Sans CJK 粗细略有不同。没在 Safari 和真实手机上看过。
+- **未验证**：只用 Linux 上的 Chrome 看过构建产物（1920、1440、1280、1181、1180、1100、900、640、390、360 十个宽度）；用户机器上正文用的是系统字体（macOS 是 PingFang SC），和截图里的 Noto Sans CJK 粗细略有不同。没在 Safari 和真实手机上看过。
 - **遗留**：
   - 候选 D 还是一个单页文件，没有拆成组件，也没有替换正式首页；文档页、博客、更新日志、开发计划和 `apps/site/DESIGN.md` 都没有动。
   - 标题字体只含首页用到的字。铺到其他页面之前要换成完整字体的分片，否则没收进子集的字会退回系统衬线。结尾那条「最新更新」的标题每次发版都变，也受这一条影响。
   - 各节文字没有逐句用 `humanizer-zh` 过一遍。
+  - 「我们的想法」五条主张从候选页拿掉了，去处没定（博客或「ActSpace 是什么」文档）；`home-features.ts` 里的 `beliefs` 现行首页还在用。
+  - 候选页多出来的四项基础功能写在 `warm.astro` 里，定稿时并进 `home-features.ts`。
+  - 1180px 以下舞台是纵向的，插件排在窗口下面，首屏里看不到插件；现行首页也是这样。
+  - 抽舞台之后现行首页只对比了首屏（1440、1280、1000、390 四个宽度逐像素一致），首屏以下没有动，也没有对比。
   - 现行首页的评审是单会话做的，没有按 `impeccable critique` 跑双评审。
   - `impeccable context` 提示 `apps/site/DESIGN.md` 里有一个指向已不存在路径的引用，没有查；`DESIGN.md` 重写时一起处理。
   - 截图时发现：Puppeteer 带 `clip` 或 `fullPage` 截图会让页面上的 CSS 动画重新开始，拍到的是动画第一帧。拍带入场动画的页面要加 `captureBeyondViewport: false`，或者先开「减少动态效果」。
+  - 核对字体子集有没有缺字，不能用 `document.fonts.check`：字体没写 unicode-range 时它总是返回 true。要用 fontTools 读子集的 cmap。
 
 ### 📁 Files Modified
 
 - `apps/site/PRODUCT.md`
 - `apps/site/src/pages/preview/`（`index.astro`、`warm.astro`）、`apps/site/src/components/preview/PreviewHead.astro`
 - `apps/site/src/styles/preview-warm.css`
+- `apps/site/src/components/home/PluginStage.astro`（新增）、`apps/site/src/components/home/Hero.astro`、`apps/site/src/styles/plugin-stage.css`（新增）、`apps/site/src/styles/home.css`
+- `apps/site/DESIGN.md`（只改了首屏那一条里的文件路径）
 - `apps/site/public/fonts/preview/noto-serif-sc-600-warm.woff2`
 - `apps/site/astro.config.mjs`
 - `docs/design-docs/site-v8/README.md`、`docs/design-docs/index.md`

@@ -1,8 +1,9 @@
 ---
 // 改版候选 D「暖白」：照用户选的参照（Claude Code 官网）做的首页整页。
-// 左边一句话和下载，右边是按真实界面画的修改详情页（示例数据，「批准」可以点）；往下每屏只放一件事。
+// 首屏上面一句话和下载，下面是现行首页的插件舞台（四周的插件可以开关）；往下每屏只放一件事。
 // 候选页，定稿后搬到 pages/index.astro；取舍见 docs/design-docs/site-v8/README.md。
 import { Image } from 'astro:assets';
+import PluginStage from '../../components/home/PluginStage.astro';
 import PreviewHead from '../../components/preview/PreviewHead.astro';
 import logo from '../../assets/brand/actspace-mark.png';
 import rosterShot from '../../assets/screenshots/home/agent-roster.png';
@@ -11,7 +12,7 @@ import serversShot from '../../assets/screenshots/home/agent-servers.png';
 import contextShot from '../../assets/screenshots/home/context-panel.png';
 import trajectoryShot from '../../assets/screenshots/home/trajectory.png';
 import approvalShot from '../../assets/screenshots/home/approval.png';
-import { beliefs, differences, platforms, RELEASES_URL, REPO_URL, todayCapabilities } from '../../lib/home-features';
+import { differences, platforms, RELEASES_URL, REPO_URL, todayCapabilities } from '../../lib/home-features';
 import { loadReleaseNotes } from '../../lib/releases/parse-release-notes';
 import { sitePath } from '../../lib/site-path';
 import '../../styles/preview-warm.css';
@@ -20,20 +21,45 @@ const fonts = `${import.meta.env.BASE_URL.replace(/\/?$/, '/')}fonts/preview/`;
 const links = [['/', '产品'], ['/docs/', '文档'], ['/blog/', '博客'], ['/updates/', '更新日志']];
 const latest = (await loadReleaseNotes())[0];
 
+// 「它怎么改自己」：四步各配一块界面示意，跟着同一条示例修改（bash 输出太长）走完。
+// 数据和桌面端的示例数据一致：apps/desktop/src/renderer/mock/harness-evolution-fixture.ts。
 const steps = [
-  { title: '发现', body: '读历史会话和 Harness 指标，找反复出问题的地方。你也可以在会话里直接让 Agent 改。' },
-  { title: '修改', body: '在插件仓库里开分支，写代码或者改提示词，跑完检查再申请上线。' },
-  { title: '评估', body: '现在的版本和改后的版本做同一组题。变差的退回去重改，不会来找你。' },
-  { title: '你决定', body: '原因、依据、评估结果和 diff 摆在一页里。你批准了才合进主线；加载失败，自动回到上一个版本。' },
+  { id: 'find', title: '发现', body: '读历史会话和 Harness 指标，找反复出问题的地方。你也可以在会话里直接让 Agent 改。' },
+  { id: 'edit', title: '修改', body: '在插件仓库里开分支，写代码或者改提示词，跑完检查再申请上线。' },
+  { id: 'eval', title: '评估', body: '现在的版本和改后的版本做同一组题。变差的退回去重改，不会来找你。' },
+  { id: 'decide', title: '你决定', body: '原因、依据、评估结果和 diff 摆在一页里。你批准了才合进主线。' },
 ];
 
-// 第二屏左边的待审列表，内容和真实界面的示例数据一致（见 assets/screenshots/home/evolution-list.png）。
-const pending: { title: string; target: string; kind: string; action?: string }[] = [
-  { title: '读大文件时先用 offset / limit 分段读', target: '底座', kind: '上下文' },
-  { title: '精简系统提示里的身份说明', target: '底座', kind: '上下文' },
-  { title: 'bash 输出太长时，只留开头和结尾', target: '底座', kind: '工具插件' },
-  { title: '新写 date_diff 工具，并给它补一句使用说明', target: '底座', kind: '工具插件、上下文' },
-  { title: '把日期、时区和工作日的计算整理成一个新 Agent', target: '新的 Agent', kind: '工具插件、上下文', action: '批准并起名' },
+const findings = [
+  { why: 'bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。', fix: 'bash 输出太长时，只留开头和结尾', kind: '工具插件', follow: true },
+  { why: '近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。', fix: '读大文件时先用 offset / limit 分段读', kind: '上下文' },
+  { why: '近 7 天有 14 次在会话里手算日期差，算错了 3 次。', fix: '新写 date_diff 工具，并给它补一句使用说明', kind: '工具插件、上下文' },
+  { why: '系统提示里关于会话记录的一句，模型从来用不上，每个请求白占 103 字符。', fix: '精简系统提示里的身份说明', kind: '上下文' },
+];
+
+const diffs = [
+  { path: 'bundles/quiet-bash/plugins/shell/output.ts', add: 3, del: 1, hunk: '@@ -22,6 +22,10 @@', lines: [
+    ['-', '  return out;'],
+    ['+', '  const lines = out.split("\\n");'],
+    ['+', '  if (lines.length <= 200) return out;'],
+    ['+', '  return [...lines.slice(0, 50), `… 省略 ${lines.length - 100} 行 …`, ...lines.slice(-50)].join("\\n");'],
+  ] },
+  { path: 'harness.yml', add: 1, del: 0, hunk: '@@ -14,6 +14,7 @@', lines: [[' ', '  - notes'], ['+', '  - quiet-bash']] },
+];
+const shipping = ['开分支', '提交', '运行检查', '申请上线'];
+
+// 每道题做 2 次，数字是做对的次数。
+const evalTasks: [string, number, number][] = [
+  ['fix-git', 2, 2], ['regex-log', 1, 2], ['sqlite-with-gcov', 0, 1], ['configure-git-webserver', 2, 2], ['nginx-request-logging', 2, 2],
+  ['openssl-selfsigned-cert', 2, 2], ['password-recovery', 0, 0], ['chess-best-move', 1, 1], ['polyglot-c-py', 0, 0], ['build-linux-kernel-qemu', 2, 2],
+];
+const evalTotal = evalTasks.reduce((sum, [, before, after]) => [sum[0] + before, sum[1] + after], [0, 0]);
+
+const facts = [
+  { title: '能改什么', body: '工具插件、辅助插件，还有上下文：系统提示词、工具说明、规则和 Skill。底座和名册里的每个 Agent 各改各的。' },
+  { title: '谁提出来', body: 'Harness 工程师默认每天 03:00 运行，错过了下次空闲时补跑。你也可以在会话里直接说「帮我新增一个工具」。' },
+  { title: '改坏了怎么办', body: '评估变差的退回去重改。新代码加载失败，自动回到上一个批准过的版本。批准后 5 秒内可以撤销。' },
+  { title: '改多了会怎样', body: '一组修改足够专门时，可以「批准并起名」，它就成了名册里一个新的 Agent。' },
 ];
 
 const team = [
@@ -48,20 +74,21 @@ const views = [
   { id: 'approval', tab: '审批', title: '动手前先问你', body: '会改变环境的操作先停下来等你确认，命令原样列出。同类命令可以在本会话放行，放行到什么程度由你定。', href: '/docs/tools-and-approvals/', link: '了解工具与审批', image: approvalShot, narrow: false, tint: 'peach', alt: '审批界面（示例数据）：Agent 请求运行 pnpm test，右侧是拒绝、本会话允许和运行三个按钮' },
 ];
 
+// 首页基础功能在 todayCapabilities 的 8 项之外再补 4 项；定稿后并进 lib/home-features.ts。
+const basics = [
+  ...todayCapabilities,
+  { title: '工作区与 Worktree', description: '选好 Agent 在哪个目录干活。Git 项目可以另开 Worktree，和手上的改动分开。', slug: 'workspaces' },
+  { title: '会话与分支', description: '会话按工作区整理。想换条路试试，从已有对话分出一条新会话。', slug: 'sessions' },
+  { title: '联网搜索', description: '先搜索找到页面，再读原文当依据，附上来源链接。', slug: 'web-tools' },
+  { title: '用量与费用', description: '请求、Token、缓存和费用按时间统计，能查到具体某一次请求。', slug: 'usage' },
+];
+
 const footer = [
   { title: '产品', items: [['下载', RELEASES_URL], ['更新日志', '/updates/'], ['开发计划', '/roadmap/']] },
   { title: '文档', items: [['快速开始', '/docs/getting-started/'], ['Harness 自进化', '/docs/harness-evolution/'], ['Agent 名册', '/docs/agent-roster/'], ['Space', '/docs/space/']] },
   { title: '其他', items: [['博客', '/blog/'], ['GitHub', REPO_URL]] },
 ];
-const icon = {
-  pen: 'M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M17.6 3.6a2 2 0 0 1 2.8 2.8L12 15l-3.6.8L9.2 12z',
-  grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6',
-  people: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9',
-  blocks: 'M4 10h6v10H5a1 1 0 0 1-1-1zM10 10h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9zM14 4h6v6h-6z',
-  spark: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM5 17l.6 1.6 1.6.6-1.6.6L5 21.4l-.6-1.6-1.6-.6 1.6-.6z',
-  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8',
-  box: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
-};
+const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5';
 ---
 <!doctype html>
 <html lang="zh-CN">
@@ -71,8 +98,8 @@ const icon = {
   <style set:html={`@font-face{font-family:"Warm Serif";src:url(${fonts}noto-serif-sc-600-warm.woff2) format("woff2");font-weight:600;font-display:swap}`}></style>
 </head>
 <body>
-  <header class="top">
-    <div class="wrap top-inner">
+  <header class="site-top">
+    <div class="wrap site-top-inner">
       <a class="brand" href={sitePath('/')}>
         <Image src={logo} alt="" width={68} format="webp" quality={88} loading="eager" />
         <span>ActSpace</span>
@@ -80,7 +107,7 @@ const icon = {
       <nav aria-label="主要导航">
         {links.map(([path, label]) => <a href={sitePath(path)} aria-current={path === '/' ? 'page' : undefined}>{label}</a>)}
       </nav>
-      <div class="top-tools">
+      <div class="site-top-tools">
         <a class="btn btn-quiet btn-small" href={REPO_URL} target="_blank" rel="noreferrer noopener">GitHub</a>
         <a class="btn btn-ink btn-small" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载</a>
       </div>
@@ -89,88 +116,24 @@ const icon = {
 
   <main>
     <section class="wrap hero" aria-labelledby="hero-title">
-      <div class="hero-text">
-        <h1 id="hero-title"><span>自我改进的</span><span>Harness</span></h1>
-        <p class="lede">ActSpace 是开源的桌面 Agent，在你的电脑上读代码、跑命令、改文件。用久了，它会按你的项目改自己的工具和提示词，改之前先评估，由你批准。</p>
-        <div class="hero-actions">
-          <a class="btn btn-ink" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
-            下载 ActSpace
-          </a>
-          <a class="btn btn-quiet" href={sitePath('/docs/getting-started/')}>快速开始</a>
+      <div class="hero-top">
+        <div>
+          <h1 id="hero-title">自我改进的 Harness</h1>
+          <p class="meta">开源 · macOS、Windows、Linux · 模型自己接</p>
         </div>
-        <p class="meta">macOS、Windows、Linux 都能用，模型自己接。</p>
+        <div>
+          <p class="lede">ActSpace 是开源的桌面 Agent，在你的电脑上读代码、跑命令、改文件。用久了，它会按你的项目改自己的工具和提示词，改之前先评估，由你批准。</p>
+          <div class="hero-actions">
+            <a class="btn btn-ink" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+              下载 ActSpace
+            </a>
+            <a class="btn btn-quiet" href={sitePath('/docs/getting-started/')}>快速开始</a>
+          </div>
+        </div>
       </div>
-
-      <figure class="demo" data-demo data-state="pending">
-        <div class="win">
-          <div class="win-side" aria-hidden="true">
-            <div class="win-dots"><i></i><i></i><i></i></div>
-            <div class="side-item"><svg viewBox="0 0 24 24"><path d={icon.pen}/></svg>新建会话</div>
-            <div class="side-item"><svg viewBox="0 0 24 24"><path d={icon.grid}/></svg>新建 Space</div>
-            <div class="side-item"><svg viewBox="0 0 24 24"><path d={icon.people}/></svg>Agent 名册<b>8</b></div>
-            <div class="side-item"><svg viewBox="0 0 24 24"><path d={icon.blocks}/></svg>扩展</div>
-            <div class="side-item is-active"><svg viewBox="0 0 24 24"><path d={icon.spark}/></svg>Harness 自进化<b>6</b></div>
-            <p class="side-label">Space</p>
-            <div class="side-item is-plain"><i class="side-dot" style="background:#2f2e2b"></i><span>支付链路提速</span></div>
-            <div class="side-item is-plain"><i class="side-dot" style="background:#e9a15b"></i><span>结算页重构</span></div>
-            <p class="side-label">工作区</p>
-            <div class="side-item is-plain"><span>修复登录回调</span></div>
-            <div class="side-item is-plain"><span>把登录页的表单校验补完</span></div>
-            <div class="side-item is-plain"><span>整理 API 类型</span></div>
-            <div class="side-item side-foot"><svg viewBox="0 0 24 24"><path d={icon.gear}/></svg>设置</div>
-          </div>
-          <div class="win-main">
-            <div class="detail-top">
-              <span class="detail-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Harness 自进化</span>
-              <div class="decide">
-                <button class="reject" type="button" tabindex="-1" aria-hidden="true">拒绝</button>
-                <button class="approve" type="button" data-approve>批准</button>
-              </div>
-              <div class="decided">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-                <span>已批准，空闲后生效</span>
-                <button type="button" data-undo>撤销</button>
-              </div>
-            </div>
-            <p class="detail-title">bash 输出太长时，只留开头和结尾</p>
-            <p class="detail-meta">改的是 <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon.box}/></svg>底座 · 工具插件 · Harness 工程师提出</p>
-            <div class="detail-row">
-              <span>原因</span>
-              <p>bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。</p>
-            </div>
-            <div class="detail-row">
-              <span>依据</span>
-              <ul class="evidence">
-                <li>近 7 天，bash 输出占上下文的 34%，是所有工具里最多的。</li>
-                <li>「修复登录回调」：一次 pnpm test 输出 2,140 行，下一步就压缩了。</li>
-              </ul>
-            </div>
-            <div class="detail-row">
-              <span>评估</span>
-              <div>
-                <p class="eval-head">评估通过，多做对 2 次 <small>· 10 道题各做 2 次</small></p>
-                <div class="bars">
-                  <span>现在</span><i style="--w:60%"></i><em>12 / 20</em>
-                  <span>改了以后</span><i class="is-after" style="--w:70%"></i><em>14 / 20</em>
-                </div>
-              </div>
-            </div>
-            <div class="detail-row">
-              <span>改了什么</span>
-              <div>
-                <p>替换内置插件 core.shell</p>
-                <ul class="files">
-                  <li><span>bundles/quiet-bash/plugins/shell/output.ts</span><span><b class="plus">+3</b> −1</span></li>
-                  <li><span>harness.yml</span><span><b class="plus">+1</b> −0</span></li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-        <figcaption>按产品界面画的示意，数据是示例。「批准」可以点。</figcaption>
-        <p class="sr-only" role="status" aria-live="polite" data-demo-status></p>
-      </figure>
+      <PluginStage class="plug-stage" />
+      <p class="hero-note">工具、行为、上下文都是插件，可以开，可以关。Agent 改自己，改的就是这些。</p>
     </section>
 
     <section class="wrap where" aria-label="在哪用">
@@ -184,33 +147,139 @@ const icon = {
       <div class="wrap">
         <div class="head">
           <h2 id="loop-title">它怎么改自己</h2>
-          <p>Harness 工程师是一个常驻的 Agent，默认每天凌晨三点运行。每一次修改都走同样的四步，最后一步是你。</p>
+          <p>每一条修改都走同样的四步，最后一步是你。点开每一步，跟着一条示例修改走一遍。</p>
         </div>
         <div class="loop">
-          <figure class="loop-stage">
-            <div class="window queue">
-              <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-              <div class="queue-body">
-                <p class="queue-title">Harness 自进化</p>
-                <p class="queue-sub">6 条等你决定</p>
-                <p class="queue-run"><b>Harness 工程师</b>12 月 2 日 03:00 运行过</p>
-                <ul>
-                  {pending.map((item) => <li>
-                    <div><p>{item.title}</p><small>改的是 {item.target} · {item.kind}</small></div>
-                    <span>拒绝</span><em>{item.action ?? '批准'}</em>
-                  </li>)}
-                </ul>
-              </div>
+          <div class="loop-side">
+            <div class="steps" role="tablist" aria-label="一条修改的四步" aria-orientation="vertical">
+              {steps.map((step, index) => <button type="button" role="tab" id={`step-${step.id}`} aria-controls={`step-panel-${step.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>
+                <i aria-hidden="true">{index + 1}</i>
+                <span><strong>{step.title}</strong><span>{step.body}</span></span>
+              </button>)}
             </div>
-            <figcaption class="sr-only">按产品界面画的示意，数据是示例</figcaption>
-          </figure>
-          <div>
-            <ol class="steps">
-              {steps.map((step) => <li><h3>{step.title}</h3><p>{step.body}</p></li>)}
-            </ol>
             <p class="loop-more"><a class="link" href={sitePath('/docs/harness-evolution/')}>了解 Harness 自进化</a></p>
           </div>
+          <div class="loop-stage">
+            <div class="step-panels">
+            <div class="step-panel" role="tabpanel" id="step-panel-find" aria-labelledby="step-find">
+              <p class="step-say">{steps[0].body}</p>
+              <div class="window">
+                <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+                <div class="pane">
+                  <p class="pane-title">Harness 工程师</p>
+                  <p class="pane-sub">12 月 2 日 03:00 运行过，提了 6 条修改。下面是其中 4 条的原因。</p>
+                  <ul class="finds">
+                    {findings.map((item) => <li class:list={{ 'is-follow': item.follow }}>
+                      <p>{item.why}</p>
+                      <p class="find-fix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg><span><b>{item.fix}</b><small>{item.kind}</small></span></p>
+                    </li>)}
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="step-panel" role="tabpanel" id="step-panel-edit" aria-labelledby="step-edit" hidden>
+              <p class="step-say">{steps[1].body}</p>
+              <div class="window">
+                <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+                <div class="pane">
+                  <p class="pane-title">bash 输出太长时，只留开头和结尾</p>
+                  <p class="pane-sub">替换内置插件 core.shell · 没有对话运行时生效</p>
+                  {diffs.map((file) => <div class="diff">
+                    <p class="diff-file"><span>{file.path}</span><span><b class="plus">+{file.add}</b> −{file.del}</span></p>
+                    <pre><code><span class="hunk">{file.hunk}</span>{file.lines.map(([sign, text]) => <span class:list={{ add: sign === '+', del: sign === '-' }}>{sign}{text}</span>)}</code></pre>
+                  </div>)}
+                  <ol class="shipping">
+                    {shipping.map((item) => <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>{item}</li>)}
+                  </ol>
+                </div>
+              </div>
+            </div>
+
+            <div class="step-panel" role="tabpanel" id="step-panel-eval" aria-labelledby="step-eval" hidden>
+              <p class="step-say">{steps[2].body}</p>
+              <div class="window">
+                <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+                <div class="pane">
+                  <p class="pane-title">同一组题，两个版本各做一遍</p>
+                  <p class="pane-sub">terminal-bench-sample@2.0 · 10 道题各做 2 次</p>
+                  <table class="evals">
+                    <thead><tr><th scope="col">题目</th><th scope="col">现在</th><th scope="col">改了以后</th></tr></thead>
+                    <tbody>
+                      {evalTasks.map(([name, before, after]) => <tr class:list={{ 'is-better': after > before }}>
+                        <th scope="row">{name}</th>
+                        {[before, after].map((score) => <td><span class="dots" aria-hidden="true"><i class:list={{ on: score > 0 }}></i><i class:list={{ on: score > 1 }}></i></span>{score} / 2</td>)}
+                      </tr>)}
+                    </tbody>
+                    <tfoot><tr><th scope="row">合计</th><td>{evalTotal[0]} / 20</td><td><b>{evalTotal[1]} / 20</b><small>多做对 {evalTotal[1] - evalTotal[0]} 次</small></td></tr></tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="step-panel" role="tabpanel" id="step-panel-decide" aria-labelledby="step-decide" hidden>
+              <p class="step-say">{steps[3].body}</p>
+              <div class="window demo" data-demo data-state="pending">
+                <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+                <div class="pane">
+                  <div class="detail-top">
+                    <span class="detail-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Harness 自进化</span>
+                    <div class="decide">
+                      <button class="reject" type="button" tabindex="-1" aria-hidden="true">拒绝</button>
+                      <button class="approve" type="button" data-approve>批准</button>
+                    </div>
+                    <div class="decided">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                      <span>已批准，空闲后生效</span>
+                      <button type="button" data-undo>撤销</button>
+                    </div>
+                  </div>
+                  <p class="detail-title">bash 输出太长时，只留开头和结尾</p>
+                  <p class="detail-meta">改的是 <svg viewBox="0 0 24 24" aria-hidden="true"><path d={boxIcon}/></svg>底座 · 工具插件 · Harness 工程师提出</p>
+                  <div class="detail-row">
+                    <span>原因</span>
+                    <p>bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。</p>
+                  </div>
+                  <div class="detail-row">
+                    <span>依据</span>
+                    <ul class="evidence">
+                      <li>近 7 天，bash 输出占上下文的 34%，是所有工具里最多的。</li>
+                      <li>9 个会话因为工具输出太长触发了压缩。</li>
+                      <li>「修复登录回调」：一次 pnpm test 输出 2,140 行，下一步就压缩了。</li>
+                    </ul>
+                  </div>
+                  <div class="detail-row">
+                    <span>评估</span>
+                    <div>
+                      <p class="eval-head">评估通过，多做对 2 次 <small>· 10 道题各做 2 次</small></p>
+                      <div class="bars">
+                        <span>现在</span><i style="--w:60%"></i><em>12 / 20</em>
+                        <span>改了以后</span><i class="is-after" style="--w:70%"></i><em>14 / 20</em>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="detail-row">
+                    <span>改了什么</span>
+                    <div>
+                      <p>替换内置插件 core.shell</p>
+                      <ul class="files">
+                        <li><span>bundles/quiet-bash/plugins/shell/output.ts</span><span><b class="plus">+3</b> −1</span></li>
+                        <li><span>harness.yml</span><span><b class="plus">+1</b> −0</span></li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p class="sr-only" role="status" aria-live="polite" data-demo-status></p>
+            </div>
+            </div>
+            <p class="note">按产品界面画的示意，数据是示例。第四步的「批准」可以点。</p>
+          </div>
         </div>
+        <ul class="facts">
+          {facts.map((item) => <li><h3>{item.title}</h3><p>{item.body}</p></li>)}
+        </ul>
+        <p class="facts-note">批准后的插件代码在应用进程里运行，不是隔离沙箱。批准之前，请看一下改了什么。</p>
       </div>
     </section>
 
@@ -271,19 +340,10 @@ const icon = {
       <div class="wrap">
         <div class="head">
           <h2 id="basics-title">写代码要用的，都有</h2>
-          <p>读代码、改文件、跑命令，每一项都有文档。</p>
+          <p>读代码、改文件、跑命令、联网查资料，每一项都有文档。</p>
         </div>
         <ul class="basics">
-          {todayCapabilities.map((item) => <li><a href={sitePath(`/docs/${item.slug}/`)}><h3>{item.title}</h3><p>{item.description}</p></a></li>)}
-        </ul>
-      </div>
-    </section>
-
-    <section class="band" id="beliefs" aria-labelledby="beliefs-title">
-      <div class="wrap beliefs">
-        <h2 id="beliefs-title">我们的想法</h2>
-        <ul>
-          {beliefs.map((item) => <li><h3>{item.claim}</h3><p>{item.body}</p></li>)}
+          {basics.map((item) => <li><a href={sitePath(`/docs/${item.slug}/`)}><h3>{item.title}</h3><p>{item.description}</p></a></li>)}
         </ul>
       </div>
     </section>
@@ -306,7 +366,7 @@ const icon = {
         <span>看这次更新了什么</span>
       </a>}
     </div>
-    <div class="wrap foot">
+    <div class="wrap site-foot">
       <div>
         <a class="brand" href={sitePath('/')}>
           <Image src={logo} alt="" width={68} format="webp" quality={88} loading="lazy" />
@@ -334,24 +394,30 @@ const icon = {
     demo?.querySelector('[data-approve]')?.addEventListener('click', () => decide('approved', '已批准，空闲后生效', '[data-undo]'));
     demo?.querySelector('[data-undo]')?.addEventListener('click', () => decide('pending', '已撤销', '[data-approve]'));
 
-    const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    const select = (tab: HTMLButtonElement, focus = false) => {
-      for (const item of tabs) {
-        const on = item === tab;
-        item.setAttribute('aria-selected', String(on));
-        item.tabIndex = on ? 0 : -1;
-        const panel = document.getElementById(item.getAttribute('aria-controls') ?? '');
-        if (panel) panel.hidden = !on;
-      }
-      if (focus) tab.focus();
-    };
-    tabs.forEach((tab, index) => {
-      tab.addEventListener('click', () => select(tab));
-      tab.addEventListener('keydown', (event) => {
-        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-        if (step) select(tabs[(index + step + tabs.length) % tabs.length], true);
+    // 页面上有两组标签：「它怎么改自己」的四步（竖排）和「全程看得见」的三件事（横排）。
+    for (const list of document.querySelectorAll<HTMLElement>('[role="tablist"]')) {
+      const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+      const [next, prev] = list.getAttribute('aria-orientation') === 'vertical' ? ['ArrowDown', 'ArrowUp'] : ['ArrowRight', 'ArrowLeft'];
+      const select = (tab: HTMLButtonElement, focus = false) => {
+        for (const item of tabs) {
+          const on = item === tab;
+          item.setAttribute('aria-selected', String(on));
+          item.tabIndex = on ? 0 : -1;
+          const panel = document.getElementById(item.getAttribute('aria-controls') ?? '');
+          if (panel) panel.hidden = !on;
+        }
+        if (focus) tab.focus();
+      };
+      tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => select(tab));
+        tab.addEventListener('keydown', (event) => {
+          const step = event.key === next ? 1 : event.key === prev ? -1 : 0;
+          if (!step) return;
+          event.preventDefault();
+          select(tabs[(index + step + tabs.length) % tabs.length], true);
+        });
       });
-    });
+    }
   </script>
 </body>
 </html>

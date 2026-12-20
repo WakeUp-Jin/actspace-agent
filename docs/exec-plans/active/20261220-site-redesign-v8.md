@@ -24,14 +24,14 @@
 
 | 包 | 做什么 | 能改的目录 | 依赖 | 写法 | 执行者 | 验证命令 |
 |---|---|---|---|---|---|---|
-| A | 候选页，给用户看：第一轮三个方向的首屏（已否），第二轮照参照做的整页候选 D | `apps/site/src/pages/preview/`、`apps/site/src/styles/preview-warm.css`、`apps/site/public/fonts/preview/` | 无 | 分工 | 主会话 | `pnpm --filter @actspace/site check && pnpm --filter @actspace/site build` |
+| A | 候选页，给用户看：第一轮三个方向的首屏（已否），第二轮照参照做的整页候选 D | `apps/site/src/pages/preview/`、`apps/site/src/styles/preview-warm.css`、`apps/site/public/fonts/preview/`；首屏舞台抽出来共用时动了 `components/home/PluginStage.astro`、`Hero.astro`、`styles/plugin-stage.css`、`styles/home.css` | 无 | 分工 | 主会话 | `pnpm --filter @actspace/site check && pnpm --filter @actspace/site build` |
 | B | 把认可的候选搬到正式首页，拆成组件 | `apps/site/src/` | A 认可 | 分工 | 主会话 | 同上，加 `pnpm --filter @actspace/site test` |
 | C | 其余页面跟着换，重写 `DESIGN.md`，删候选页 | `apps/site/` | B 验收 | 分工 | 主会话 | 同上，加 `pnpm lint`、`pnpm check:docs` |
 
 ## 验证方式
 
 - 命令：见上表。
-- 手工检查：1440×900、1100×800、390×844 三个宽度下无横向溢出、无控制台报错；`impeccable detect` 对改过的页面跑一遍，结果人工筛。
+- 手工检查：1440×900、1100×800、390×844 三个宽度下无横向溢出、无控制台报错；`impeccable detect` 对改过的页面跑一遍，结果人工筛。动了现行首页用到的组件或样式时，现行首页的首屏改前改后截图逐像素对比。
 - 观测检查：无。
 
 ## 进度记录
@@ -39,7 +39,8 @@
 - [x] 2026-12-20：装设计类 skill；写 `PRODUCT.md`；现行首页的问题清单；三个候选的首屏（包 A）。
 - [x] 2026-12-20：用户看过，三个方向都不要；参照网站选了 Claude Code。三个候选页已删。
 - [x] 2026-12-20：照参照做了整页候选 D「暖白」（`/preview/warm/`）。
-- [ ] 用户看候选 D。
+- [x] 2026-12-20：用户看过候选 D，方向对，提了四处修改：首屏换回现行首页的插件舞台、删「我们的想法」、「它怎么改自己」做丰富、基础功能多几项。四处都改了。
+- [ ] 用户看改过的候选 D，决定要不要搬到正式首页。
 - [ ] 包 B。
 - [ ] 包 C。
 
@@ -48,6 +49,9 @@
 - 2026-12-20：用户同意换风格，先出 2–3 个方向的首屏。方向按 impeccable 的流程掷出来，不由 Agent 挑自己排第一的；原因是 2026-11-10 那次六个方向都是 Agent 凭口味出的，全被否了。
 - 2026-12-20：候选页另开分支和 PR，不放进首页 V7 的 PR，V7 可以先合。
 - 2026-12-20：第一轮被否后不再按 impeccable 掷方向。用户选了参照网站，就照参照的路子做一个，并且直接做整页：用户两次都说要看实际的东西，只看首屏判断不了整页的节奏。
+
+- 2026-12-20：首屏用现行首页的插件舞台（用户要求，它能说明插件化）。舞台要 1100px 以上才摆得开，放不进右半边，所以标题和说明挪到舞台上面。舞台抽成组件，现行首页和候选页共用一份，不复制。
+- 2026-12-20：「我们的想法」从首页拿掉（用户觉得多余）。五条主张的去处在包 B 定。
 
 ## 执行模式
 
