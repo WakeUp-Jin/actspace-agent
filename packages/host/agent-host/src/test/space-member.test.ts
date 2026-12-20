@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import * as storage from "../storage.js";
 import { MemberFiles } from "../member-tools.js";
 import type { HostArtifacts } from "../artifacts.js";
@@ -16,8 +16,14 @@ import { HostUploads } from "../uploads.js";
 const context: HostRequestContext = { deviceId: "d", connectionId: "c", notify() {}, onClose() {}, afterReply() {} };
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const binding = {pairingId:"pair",ownerHostId:"a",hostId:"b",spaceId:"sp",memberId:"m",agentId:"agt_main"};
+/** A directory for the running test, removed when the test finishes. */
+async function temp(prefix: string) {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "place-"));
+  const root = await temp("place-");
   const workspace = join(root, "ws"); await mkdir(workspace);
   const uploads = new HostUploads(join(root, "uploads"));
   const files = () => new MemberFiles(root, uploads, {} as HostArtifacts);
@@ -137,7 +143,7 @@ it("rejects invalid names, half uploads, foreign receipts and reads outside an o
   await expect(call("d",{offset:0,length:1},"file.read")).rejects.toMatchObject({kind:"FORBIDDEN"});
 });
 it("placeReceivedFile will not follow a symlinked actspace-received or Space directory out of the workspace", async () => {
-  const root = await mkdtemp(join(tmpdir(), "place-link-")), outside = join(root, "outside"), workspace = join(root, "ws");
+  const root = await temp("place-link-"), outside = join(root, "outside"), workspace = join(root, "ws");
   await mkdir(outside); await mkdir(workspace);
   const source = join(root, "src"); await writeFile(source, "x");
   const input = { workspaceRoot: workspace, spaceName: "S", name: "a.txt", source: { path: source, size: 1, sha256: sha("x") } };
@@ -150,7 +156,7 @@ it("placeReceivedFile will not follow a symlinked actspace-received or Space dir
   expect(await readdir(outside)).toEqual([]);
 });
 it("placeReceivedFile will not write through a symlink already sitting at the target name", async () => {
-  const root = await mkdtemp(join(tmpdir(), "place-file-")), workspace = join(root, "ws"), target = join(workspace, "actspace-received", "S");
+  const root = await temp("place-file-"), workspace = join(root, "ws"), target = join(workspace, "actspace-received", "S");
   await mkdir(target, { recursive: true });
   const victim = join(root, "victim"); await writeFile(victim, "keep");
   if (process.platform === "win32") await symlink(root, join(target, "a.txt"), "junction");

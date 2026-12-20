@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { ToolRuntime, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { registerTools as registerWriteTools } from "@actspace/tool-fs-write";
 import { registerTools as registerShellTools } from "@actspace/tool-shell";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -10,6 +10,7 @@ describe("default tool approvals", () => {
   it("only asks for Bash while preserving path and argument guards", async () => {
     const tools = new ToolRuntime();
     const workspaceRoot = await mkdtemp(join(tmpdir(), "actspace-permission-"));
+    onTestFinished(() => rm(workspaceRoot, { recursive: true, force: true }));
     await writeFile(join(workspaceRoot, "a"), "a");
     const called: string[] = [];
     const approvals: string[] = [];

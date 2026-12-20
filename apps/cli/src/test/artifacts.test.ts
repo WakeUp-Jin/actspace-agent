@@ -1,12 +1,13 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { writeArtifacts } from "../artifacts";
 
 describe("writeArtifacts", () => {
   it("writes result, trace, and final response", async () => {
     const outDir = await mkdtemp(join(tmpdir(), "actspace-agent-cli-artifacts-"));
+    onTestFinished(() => rm(outDir, { recursive: true, force: true }));
     await writeArtifacts({
       outDir,
       result: {
