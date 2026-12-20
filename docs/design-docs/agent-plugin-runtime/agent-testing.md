@@ -104,7 +104,8 @@ Desktop 和 CLI 分别验证：
 ## Fixture 规则
 
 - golden fixture 固定协议事实，不依赖随机时间或真实 provider；
-- 临时 Session 和 artifact 使用测试临时目录，不写真实的主目录和桌面端目录（测试显式传 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR` 或 `--data-dir`）；
+- 临时 Session 和 artifact 使用测试临时目录，不写真实的主目录和桌面端目录（测试显式传 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR` 或 `--data-dir`）；用完在 `afterEach` 或 `finally` 里删掉；
+- 启动真实 Runtime 或 Host 的用例写明时限（同包现有的写法是 `}, 60_000);`）：一次启动在空闲的 4 核机器上要 2～4 秒，Vitest 默认的 5 秒在 CI 上会超时，报出和改动无关的失败；
 - secret canary 必须覆盖 Session、日志、diagnostics、stdout、error 和 Projection；
 - Browser、network、filesystem 和 shell 使用明确 fake port，测试名称要说明不是实机；
 - 负向 fixture 与正向 package 同等重要，用于证明 verifier 能真正拒绝错误结构。
@@ -121,10 +122,24 @@ src/test/golden/
 
 跨 Host 的 process smoke 放在 `scripts/test/` 或对应 app 的 `src/test/`。不要建立一个能直接访问所有 package 私有实现的中央测试大包。
 
-`scripts/test/` 里的每个文件都必须挂在 `package.json` 的某个 `test:*` 脚本上，并由 `pnpm test` 或某个 workflow 跑到；没有入口的测试等于没有测试。需要特殊环境的用例用 `skip` 自守，而不是从入口里摘掉：
+`scripts/test/*.test.mjs` 由 `pnpm test:scripts` 自动收集，新增的文件不用登记。需要特殊环境的用例用 `skip` 自守，而不是从入口里摘掉；自守的条件要按下一节登记。
 
-- `host-upload-disk-full.test.mjs`：只在设置了 `ACTSPACE_UPLOAD_FAULT_DIR`（一块隔离的小 tmpfs）和 `ACTSPACE_HOST_TEST_PACKAGE`（指向 `@actspace/agent-host` 的测试安装）时运行，验证上传在磁盘写满后能保住已确认的 offset 并恢复。
-- `electron-runtime-integrity.test.mjs`：只在 macOS 上运行，其它平台整体 skip。
+## 测试要真的在跑
+
+测试文件在仓库里，不等于它在跑。`pnpm check:test-suite`（接在 `pnpm test:scripts` 里，CI 每次都跑）拦下面六种「写了但没跑」，例外登记在 `scripts/test-suite-manifest.json`，每条写明原因：
+
+| 规则 | 没过时怎么办 |
+|---|---|
+| 每个测试文件都被某个入口收集（包的 `test` 脚本、Vitest 配置的 `include`、`scripts/test/`） | 把文件放到入口收集得到的位置，或者改入口 |
+| 不提交 `.only` | 删掉 |
+| 无条件的 `.skip` / `.todo` 要登记（`skipped`：文件、个数、原因） | 修好用例；修不了就登记，写明什么时候能去掉 |
+| 由环境变量决定跑不跑的用例要登记（`envGates`）：CI 里设了这个变量的写 `enabledIn`，只能手动跑的写 `manual`（完整命令） | 能进 CI 就在 workflow 里设上；不能就登记手动命令 |
+| 只在 Windows 或 macOS 上跑的用例，CI 要有一步在那个平台上跑它；没有的登记（`platformUncovered`） | 把包加进 `ci.yml` 里 `build` 任务对应平台的测试步骤 |
+| 有 `test` 脚本却没有测试文件的包要登记（`noTests`） | 补测试；确实没有可测的逻辑就登记 |
+
+清单只该变短。往里加一条之前先想能不能让它真的跑起来；加了就在 PR 说明里写明。登记在案但还没解决的缺口同时记在[技术债](../../exec-plans/tech-debt-tracker.md)的「测试套件遗留」。
+
+性能优化另有一份清单 `scripts/perf-guards.json`，登记每项做完的优化由哪些测试守着；启动时加载的代码量有预算 `scripts/startup-budget.json`。两样都只能收紧，见[性能与内存约定](../../coding-standards/perf-memory-conventions.md)第 9、10 条。
 
 ## 默认验证顺序
 
@@ -139,7 +154,17 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` 一轮跑完脚本测试和所有包，结尾列出全部失败的段和包。修的时候只重跑失败的包（`pnpm --filter <包名> test`）或脚本测试文件（`node --test scripts/test/<文件>`），都修完再整套跑一次确认。
+`pnpm test` 一轮跑完静态检查、脚本测试和所有包。它默认只打印汇总：通过时一行；失败时每个没过的单元给出失败摘录、重跑命令和完整日志的位置（`logs/test/last/<单元>.log`）。要看原样输出加 `--verbose`。
+
+整套测试在 4 核机器上要二十多分钟，开发中不要每改一点就跑全量：
+
+| 什么时候 | 跑什么 |
+|---|---|
+| 写代码、修一个失败 | `pnpm test <测试文件>`（只跑这一个文件）或 `pnpm test <包名>` |
+| 一段改动做完 | `pnpm test:changed`：改动的包、直接依赖它们的包、提到改动文件的脚本测试、全部静态检查。它会提示哪些包改了源码没改测试、哪些包的 `dist` 比源码旧、有没有删掉测试文件或用例、有没有动到守卫的基线 |
+| 提 PR 前 | `pnpm test` 全量一次；或者推上去交给 CI |
+
+`pnpm test <包名>` 和 `pnpm --filter <包名> test` 跑的内容一样，前者输出精简，并且不读开发机的用户级 git 配置：有的测试会真的跑 `git commit`，提交签名、fsmonitor 这类配置能让它慢到超时。加 `--list` 只列出会跑什么。
 
 涉及发布时再追加：
 

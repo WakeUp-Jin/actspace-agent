@@ -47,4 +47,4 @@ it("the storage the booted Session runtime receives can rewind a Session and ref
     expect(sessions.getOpen("rewound")).toBe(result.session);
     expect(await readFile(join(storage.journalPath!("rewound"), "..", result.archive), "utf8")).toBe(before);
   } finally { await profile.shutdown(); await rm(root, { recursive: true, force: true }); }
-});
+}, 60_000);

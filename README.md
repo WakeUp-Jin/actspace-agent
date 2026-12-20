@@ -83,6 +83,8 @@ pnpm test
 pnpm build
 ```
 
+`pnpm test` 跑全量，只打印汇总和失败摘录。开发中用 `pnpm test:changed` 只跑改动影响到的范围，或 `pnpm test <包名|测试文件>` 只跑点名的。
+
 打包当前平台的桌面应用：
 
 ```sh
