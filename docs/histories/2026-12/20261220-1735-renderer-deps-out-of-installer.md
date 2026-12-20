@@ -55,7 +55,7 @@
   - 少掉的 12,961 个文件全部在 `resources/app/node_modules/` 下面。最大的几个：`mermaid` 25.3 MB、`cytoscape-fcose` 8.7 MB、`highlight.js` 两个版本 5.5 + 5.4 MB、`cytoscape` 5.4 MB、`react-dom` 4.5 MB、`katex` 4.0 MB、`lucide-react` 3.5 MB。
   - 两份里都有的文件，内容不同的只有 5 个：`package.json`，以及桌面端和本机服务各自的 `node_modules/.modules.yaml`、`.pnpm/lock.yaml`（pnpm 自己的记录）。渲染端的 `dist`（304 个文件）、主进程和 preload 的 `dist-electron`（51 个文件）、本机服务、Python 运行时、Electron 本身都逐字节相同。
   - 文件大小的 MB 都是 1,000,000 字节。审计写的「约 89 MB」是按 1,048,576 字节算的，按那个算法实测是 89.6 MB，和估算对得上；下载包是压缩过的，少 28 MB。
-  - 第二次打包之后 main 又合进 #207，它只改检查脚本、`packages/README.md` 和文档，都不进安装包，没有再打。
+  - 第二次打包之后 main 又合进 #207、#208，它们只改包 README 的检查脚本和测试、`packages/README.md` 和文档，都不进安装包，没有再打。
 - **仓库自己的成品验证**（`scripts/desktop-release.mjs verify`，就是发布流程里「解压成品并运行原生验证」那一步）对这个分支两次打出来的下载包各跑了一遍：都是 6 条全过，包括「窗口挂载、预加载桥和本机服务就绪、正常退出」。
 - **在打出来的应用里看界面**（Xvfb，解开下载包，全新的数据目录）：用包里的命令行以假模型落一个会话，把回复换成带表格、代码块、行内和块级公式、Mermaid 图、任务列表的 Markdown，再启动桌面端打开它，然后打开设置页。两次打出来的包各走了一遍，结果相同。
   - 代码高亮、公式（3 个 KaTeX 字体加载成功）、Mermaid 图（3 个节点）、表格、任务列表都渲染出来了，设置页正常。
@@ -68,7 +68,7 @@
   - 两份轮流各启动 7 次桌面端，到输入框可用时看主进程：模块缓存里原来有 `typescript`，现在没有；常驻内存 207 MB → 174 MB。
 - **守卫**：`node --test scripts/test/desktop-runtime.test.mjs` 4 条通过。变异（都已还原）：把 `package.json` 换回 main 的版本，检查失败并列出 48 个包；打包模式下也做反向检查、只有类型的 import 也算引用、去掉反向检查，三次都是新加的那条用例失败。
 - **依赖改动牵连的检查**：`node scripts/contract-matrix/generate.mjs --check`、`node scripts/check-package-boundaries.mjs`、`node scripts/generate-desktop-build-graph.mjs --check` 通过；`pnpm install --frozen-lockfile` 通过。
-- **全量**：`pnpm test` 119 个单元通过，跑了两次：第一次合并 main 之后（`1dcb75df`），并入 #204、#205、#207 之后又跑了一次（`4f8330dd`）。两次之后都只改了文档。`npm run ci`、`pnpm lint`、桌面端 `typecheck`、`pnpm check:docs` 在最终的提交上通过。
+- **全量**：`pnpm test` 119 个单元通过，跑了两次：第一次合并 main 之后（`1dcb75df`），并入 #204、#205、#207 之后又跑了一次（`4f8330dd`）。第二次之后这个分支自己只改了文档，另外并入了 #208，它改的检查脚本的 15 条测试在并入之后通过。`npm run ci`、`pnpm lint`、桌面端 `typecheck`、`pnpm check:docs` 在最终的提交上通过。
 
 ### Unverified & Leftovers（未验证与遗留）
 
