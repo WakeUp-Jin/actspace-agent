@@ -53,7 +53,7 @@ hljs.registerLanguage("typescript", typescript);
 
 - 查法：按「包名@版本」数打进产物的模块，模块路径里带 `node_modules/.pnpm/<包名>@<版本>/`，同一个包名出现两个版本就是重复；`pnpm why <包名>` 能看到是谁带进来的。
 - 修法：上游的版本范围改不了时，在 `apps/desktop/vite.config.mts` 的 `resolve.dedupe` 里写上包名，打包时统一解析到应用自己依赖的那一份。前提是使用方在两个版本下行为一样：这里用 41 种语言的 54 段样例比过 lowlight 在两份 core 下的输出，完全一致。
-- 兜底：`pnpm check:bundle-size`（`scripts/check-frontend-bundle-size.mjs`）在 CI 构建之后给首屏 JS 设了上限，第 4 节和这一节这种量级的多出来（约 208 kB、153 kB）会撞上。它只说「变大了」，不说是谁；上限以内的增长、只进懒加载分块的重复，它也查不出，仍要用上面的查法。
+- 兜底：启动预算（`pnpm check:startup-budget`，随 `pnpm test` 跑）给桌面渲染端和 Web 的首屏 JS 设了上限，第 4 节和这一节这种量级的多出来（约 208 kB、153 kB）会撞上。超上限时它只说「变大了」，不说是谁；上限以内的增长它查不出，仍要用上面的查法。重复的库它只认预算里 `renderer.singleCopy` 登记的那几个（现在只有 highlight.js）：在全部 JS 里数这个库自己的一段文字，出现两次就失败，懒加载分块里的重复也算。新去重的库要在那里加一项。
 
 ## 自检
 
