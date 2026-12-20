@@ -268,7 +268,7 @@
     },
     {
       "id": "plugin-import-tables",
-      "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript（性能清单「启动」S1）",
+      "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript，某个 Agent 名下有自己写的插件时也一样（性能清单「启动」S1、S6）",
       "tests": [
         { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "parses a module once, however often its bytes are admitted" },
         { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "admits the text it wrote without parsing it, and relocates it exactly as a process that parses it" },
@@ -276,6 +276,7 @@
         { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "does not load TypeScript until a module has to be parsed" },
         { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "keeps at most 1024 tables and drops the one used longest ago" },
         { "file": "packages/core/runtime/src/harness/default-harness-import-tables.test.ts", "name": "publishes and admits the default Harness without parsing a module" },
+        { "file": "scripts/test/plugin-edit-process.test.mjs", "name": "16. a Host that starts with a self-written plugin installed under an Agent does not load TypeScript before a session of that Agent runs" },
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" }
       ]
     }
