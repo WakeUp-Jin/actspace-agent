@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 守住「守卫数据只能收紧」（`pnpm check:guard-data`；CI 里是 guard-data.yml 的「守卫数据检查」）。
-// 守卫数据是各项检查的存量基线、测试清单、规模测试清单、性能守卫清单、启动预算和前端首屏体积预算（GUARD_DATA）。
+// 守卫数据是各项检查的存量基线、测试清单、规模测试清单、性能守卫清单和启动预算（GUARD_DATA）。
 // 它们记的是现在允许的例外和上限：往松的方向改一处，对应的检查就少管一处，而那项检查自己照样通过，
 // 所以要另外比一次。这里把目标分支上的每份数据和当前的比，列出变松的地方：
 //   计数基线      某个文件的数变大，或多出一个文件
@@ -8,8 +8,7 @@
 //   测试清单      多了一条跳过、只能手动打开的开关、平台没覆盖或没有测试的登记
 //   规模测试清单  少了一个入口或它的规模测试，多了一条「还没有规模测试」
 //   性能守卫清单  少了一条守卫，或守卫下少了一个登记的用例
-//   启动预算      上限变大，允许的第三方包变多，必须懒加载的 chunk 变少
-//   首屏体积预算  上限变大
+//   启动预算      上限变大，允许的第三方包变多，必须懒加载的 chunk 变少，只该有一份的库少了一个或换了用来数它的文字
 //   另外          整份数据被删，本脚本被改
 // 跟着文件改名挪了位置的条目不算放宽，新增一份守卫数据也不算。规则看不懂的改动按放宽报。
 // 有放宽就以 1 退出。确实要放宽：先得到用户同意，在 PR 说明里写明，再由维护者给 PR 加上 APPROVAL_LABEL 标签；
@@ -39,7 +38,6 @@ export const RULES = {
   "scripts/scale-test-coverage.json": scaleCoverage,
   "scripts/perf-guards.json": perfGuards,
   "scripts/startup-budget.json": budget((section) => (Object.hasOwn(STARTUP_BUDGET, section) ? STARTUP_BUDGET[section] : undefined)),
-  "scripts/frontend-bundle-budget.json": budget(() => BUNDLE_BUDGET),
 };
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -166,12 +164,19 @@ function perfGuards(base, head, moved) {
   return items;
 }
 
-/** 预算的一个字段往哪边算放宽：max 是上限，allow 是允许出现的名单，keep 是必须留着的名单，note 是只作说明的数，变大、变小、删掉都不算。 */
+/**
+ * 预算的一个字段往哪边算放宽：max 是上限，allow 是允许出现的名单，keep 是必须留着的名单，
+ * markers 是「名字 → 用来认它的一段文字」，名字必须留着；文字换了说不清方向，按放宽报。
+ */
 function budgetField(kind, was, now, where) {
-  if (kind === "note") return now === undefined || typeof now === "number" ? [] : [`${where}：${JSON.stringify(now)} 不是数`];
   if (now === undefined) return [`${where} 没了`];
   if (kind === "max") return typeof now === "number" && now <= was ? [] : [`${where}：上限 ${was} → ${now}`];
   if (kind === "allow") return list(now, where).filter((name) => !list(was, where).includes(name)).map((name) => `${where} 多了 ${name}`);
+  if (kind === "markers") {
+    const [before, after] = [record(was, where), record(now, where)];
+    return Object.keys(before).filter((name) => after[name] !== before[name])
+      .map((name) => after[name] === undefined ? `${where} 少了 ${name}` : `${where} 的 ${name}：用来数它的文字换了，要确认新的这段只有这个库里有`);
+  }
   return list(was, where).filter((name) => !list(now, where).includes(name)).map((name) => `${where} 少了 ${name}`);
 }
 
@@ -191,14 +196,15 @@ function budget(fieldsOf) {
   };
 }
 
-/** 启动预算（check-startup-budget.mjs）：Host 就绪前加载的代码，渲染端首屏的 JS 和 CSS。 */
+/** 渲染端和 Web 端的首屏各一段，字段相同：JS 和 CSS 的上限，必须懒加载的 chunk，只该有一份的库。 */
+const FRONTEND_BUDGET = { initialJsBytes: "max", initialCssBytes: "max", lazyChunks: "keep", singleCopy: "markers" };
+
+/** 启动预算（check-startup-budget.mjs）：Host 就绪前加载的代码，两个前端的首屏。 */
 const STARTUP_BUDGET = {
   host: { modules: "max", ownBytes: "max", externalBytes: "max", externalPackages: "allow" },
-  renderer: { initialJsBytes: "max", initialCssBytes: "max", lazyChunks: "keep" },
+  renderer: FRONTEND_BUDGET,
+  web: FRONTEND_BUDGET,
 };
-
-/** 前端首屏 JS 体积预算（check-frontend-bundle-size.mjs）：每个构建产物一段。measuredBytes 是登记上限时量到的大小，超出时用来说明多了多少。 */
-const BUNDLE_BUDGET = { measuredBytes: "note", maxBytes: "max" };
 
 /**
  * 逐份比对，返回放宽了的地方：`[{ file, items, note? }]`。

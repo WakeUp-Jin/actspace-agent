@@ -42,6 +42,7 @@
 - **在真实的 GitHub 上跑过的**：只有「没有放宽、通过」这一种。引入它的这个 PR 上，job 用了 6 秒，输出 `守卫数据没有放宽（和 HEAD^1 070cea69 比）`。
 - **未验证**：「放宽了、失败」和「加标签后通过」在真实的 GitHub 上没有跑过：这个 PR 自己没有放宽，Agent 也不加标签，要等第一次真的用到。本地把工作流里那一步的 shell 原样取出来，在临时仓库里造出 PR 的 merge commit 跑过（`scripts/test/guard-data-check.test.mjs` 的最后一条），`APPROVED=true` 时通过、`false` 时失败；也在本仓库的浅克隆（`--depth 2`，和 Actions 检出的一样）里跑过。表达式和触发类型用 actionlint 检查过。
 - **开 PR 之后 main 上多了一份守卫数据**：`scripts/frontend-bundle-budget.json`（前端首屏 JS 体积上限，[#181](https://github.com/WakeUp-Jin/actspace-agent/pull/181)）。文件名符合 `*-budget.json`，自动算守卫数据；没有登记规则时，`guard-data-check.test.mjs` 的「每份守卫数据都登记了规则」一条会失败，这份数据的任何改动（包括收紧）也都会被报出来。合并 main 后补了规则：`maxBytes` 变大、某个构建产物的那一段没了算放宽，`measuredBytes` 只作说明不算。两份预算的规则现在共用一个写法。所以调高首屏体积上限（`--update-budget`）也要维护者加标签放行。
+- **之后 main 又把这份数据并进了启动预算**（[#195](https://github.com/WakeUp-Jin/actspace-agent/pull/195)）：`scripts/frontend-bundle-budget.json` 和它的检查脚本删掉了，`scripts/startup-budget.json` 多了 `web` 一节（Web 端首屏 JS、CSS 的上限）和 `renderer.singleCopy`（只该有一份的库，和用来数它的一段文字）。守卫数据现在是八份。和 main 合并后这条任务的规则没跟上：为已经不存在的文件登记着规则，「每份守卫数据都登记了规则」一条失败；规则不认识 `web` 和 `singleCopy`，收紧 Web 端的上限也会被报成放宽。跟着改了规则：去掉首屏体积预算那一条和只有它在用的「只作说明的数」这一种字段；渲染端和 Web 端两节用同一套字段；`singleCopy` 少了一个库算放宽，换了用来数它的文字也报出来，因为换上的那段是不是只有这个库里有，脚本判断不了，换成一段哪里都只出现一次的文字，库打进两份就数不出来了。文档里「前端首屏体积上限」的提法一并去掉。测试先改：新用例在旧规则上失败 2 条，改完 15 条都通过；在合并后的分支上和 main 比，没有放宽。
 - **要维护者动手的**：在仓库里建 `允许放宽守卫` 标签；要让这个检查挡住合并，在 `main` 的 ruleset 里把「守卫数据检查」加为必需检查。
 - **留意**：Agent 的 PR 用的是维护者的账号，GitHub 上分不出标签是谁加的。「Agent 不自己加这个标签」写进了协作约定，靠约定。
 

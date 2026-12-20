@@ -125,34 +125,26 @@ test("性能守卫清单：少一条守卫、守卫下少一个登记的用例�
   assert.deepEqual(edit((head) => { head.guards[0].tests[0].file = "packages/a/src/test/stream.test.ts"; }, { "packages/a/src/stream.test.ts": "packages/a/src/test/stream.test.ts" }), []);
 });
 
-test("启动预算：上限变大、允许的第三方包变多、必须懒加载的 chunk 变少算放宽", () => {
+test("启动预算：上限变大、允许的第三方包变多、必须懒加载的 chunk 变少、只该有一份的库少了或换了文字算放宽", () => {
   const file = "scripts/startup-budget.json";
   const base = {
     host: { modules: 100, ownBytes: 2000, externalBytes: 3000, externalPackages: ["ws", "yaml"] },
-    renderer: { initialJsBytes: 4000, initialCssBytes: 500, lazyChunks: ["SettingsPage", "katex"] },
+    renderer: { initialJsBytes: 4000, initialCssBytes: 500, lazyChunks: ["SettingsPage", "katex"], singleCopy: { "highlight.js": "Could not find the language" } },
+    web: { initialJsBytes: 900, initialCssBytes: 80 },
   };
   const edit = (change) => { const head = structuredClone(base); change(head); return items(file, base, head); };
 
-  assert.deepEqual(edit((head) => { head.host.modules = 101; head.renderer.initialCssBytes = 501; }), ["host.modules：上限 100 → 101", "renderer.initialCssBytes：上限 500 → 501"]);
+  assert.deepEqual(edit((head) => { head.host.modules = 101; head.renderer.initialCssBytes = 501; head.web.initialJsBytes = 901; }), ["host.modules：上限 100 → 101", "renderer.initialCssBytes：上限 500 → 501", "web.initialJsBytes：上限 900 → 901"]);
   assert.deepEqual(edit((head) => { head.host.externalPackages.push("zod"); }), ["host.externalPackages 多了 zod"]);
   assert.deepEqual(edit((head) => { head.renderer.lazyChunks.shift(); }), ["renderer.lazyChunks 少了 SettingsPage"]);
-  assert.deepEqual(edit((head) => { delete head.host.ownBytes; delete head.renderer; }), ["host.ownBytes 没了", "renderer.initialJsBytes 没了", "renderer.initialCssBytes 没了", "renderer.lazyChunks 没了"]);
+  assert.deepEqual(edit((head) => { head.renderer.singleCopy = {}; }), ["renderer.singleCopy 少了 highlight.js"]);
+  // 换成一段别处也有、或者哪里都只出现一次的文字，两份就数不出来了。脚本分不清，交给人看。
+  assert.deepEqual(edit((head) => { head.renderer.singleCopy["highlight.js"] = "registerLanguage"; }), ["renderer.singleCopy 的 highlight.js：用来数它的文字换了，要确认新的这段只有这个库里有"]);
+  assert.deepEqual(edit((head) => { delete head.host.ownBytes; delete head.renderer; delete head.web; }), ["host.ownBytes 没了", "renderer.initialJsBytes 没了", "renderer.initialCssBytes 没了", "renderer.lazyChunks 没了", "renderer.singleCopy 没了", "web.initialJsBytes 没了", "web.initialCssBytes 没了"]);
 
-  assert.deepEqual(edit((head) => { head.host.modules = 90; head.host.externalPackages.pop(); head.renderer.lazyChunks.push("mermaid.core"); }), []);
-});
-
-test("前端首屏体积预算：上限变大、一段没了上限算放宽；量到的大小怎么变都不算", () => {
-  const file = "scripts/frontend-bundle-budget.json";
-  const base = { desktop: { measuredBytes: 1725918, maxBytes: 1780000 }, web: { measuredBytes: 591538, maxBytes: 610000 } };
-  const edit = (change) => { const head = structuredClone(base); change(head); return items(file, base, head); };
-
-  assert.deepEqual(edit((head) => { head.desktop = { measuredBytes: 1790000, maxBytes: 1850000 }; }), ["desktop.maxBytes：上限 1780000 → 1850000"]);
-  assert.deepEqual(edit((head) => { delete head.web; }), ["web.maxBytes 没了"]);
-  assert.deepEqual(edit((head) => { head.web.gzipBytes = 200000; }), ["web.gzipBytes：脚本不认识这个字段，说不清是不是放宽"]);
-  assert.deepEqual(edit((head) => { head.web.measuredBytes = "591 kB"; }), ['web.measuredBytes："591 kB" 不是数']);
-
-  assert.deepEqual(edit((head) => { head.desktop = { measuredBytes: 1700000, maxBytes: 1760000 }; head.web.measuredBytes = 600000; head.site = { measuredBytes: 90000, maxBytes: 100000 }; }), []);
-  assert.deepEqual(edit((head) => { delete head.desktop.measuredBytes; }), []);
+  // 收紧的方向：上限变小、允许的包变少、多管一个 chunk 或一个库、给 Web 端也登记这两样。
+  assert.deepEqual(edit((head) => { head.host.modules = 90; head.host.externalPackages.pop(); head.renderer.lazyChunks.push("mermaid.core"); head.renderer.singleCopy.katex = "KaTeX parse error"; }), []);
+  assert.deepEqual(edit((head) => { head.web = { initialJsBytes: 800, initialCssBytes: 80, lazyChunks: ["SettingsPage"], singleCopy: { "highlight.js": "Could not find the language" } }; }), []);
 });
 
 test("看不懂的改动按放宽报：不认识的字段动了、结构不对、JSON 坏了", () => {
@@ -192,7 +184,7 @@ test("仓库里的每份守卫数据都登记了规则，规则看得到每个�
     const data = JSON.parse(readFileSync(join(repoRoot, file), "utf8"));
     // 同一份数据换个排版：规则要能读完整份而不报任何东西。
     assert.deepEqual(result(file, JSON.stringify(data), JSON.stringify(data, null, 4)), [], file);
-    // 把一个字段换成规则没见过的值：不能当作没看见。两份预算的字段在第二层。
+    // 把一个字段换成规则没见过的值：不能当作没看见。预算的字段在第二层。
     const holders = file.endsWith("-budget.json") ? Object.keys(data).map((section) => [section]) : [[]];
     for (const path of holders) {
       const holder = path.reduce((value, key) => value[key], data);

@@ -76,7 +76,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 
 ### 守卫数据检查
 
-`scripts/` 下各项检查的存量基线、测试清单、规模测试清单、性能守卫清单、启动预算和前端首屏体积预算统称守卫数据：文件名是 `*-baseline.json`、`*-manifest.json`、`*-coverage.json`、`*-budget.json` 的，以及 `perf-guards.json`。它们记的是现在允许的例外和上限，只能收紧：往松的方向改一处，对应的检查就少管一处，而那项检查自己照样通过。所以 `guard-data.yml` 在每个 PR 上另外比一次（`scripts/check-guard-data.mjs`）：拿合并后的结果和目标分支比，有放宽就失败，日志里列出每一处，同样的内容也作为批注挂在这次运行上。
+`scripts/` 下各项检查的存量基线、测试清单、规模测试清单、性能守卫清单和启动预算统称守卫数据：文件名是 `*-baseline.json`、`*-manifest.json`、`*-coverage.json`、`*-budget.json` 的，以及 `perf-guards.json`。它们记的是现在允许的例外和上限，只能收紧：往松的方向改一处，对应的检查就少管一处，而那项检查自己照样通过。所以 `guard-data.yml` 在每个 PR 上另外比一次（`scripts/check-guard-data.mjs`）：拿合并后的结果和目标分支比，有放宽就失败，日志里列出每一处，同样的内容也作为批注挂在这次运行上。
 
 | 数据 | 算放宽的改动 |
 |---|---|
@@ -85,8 +85,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 | 测试清单（`test-suite-manifest.json`） | `skipped`、`platformUncovered`、`noTests` 多了一条，跳过的个数变多，`envGates` 多了只能手动打开的开关，或开关从 `enabledIn` 改成了 `manual` |
 | 规模测试清单（`scale-test-coverage.json`） | `entries` 少了一个入口或它的规模测试，`pending` 多了一条 |
 | 性能守卫清单（`perf-guards.json`） | 少了一条守卫，或守卫下少了一个登记的用例。换标题也算，新旧标题一起列出 |
-| 启动预算（`startup-budget.json`） | 上限变大，`externalPackages` 变多，`lazyChunks` 变少 |
-| 前端首屏体积预算（`frontend-bundle-budget.json`） | `maxBytes` 变大，或某个构建产物的那一段没了。`measuredBytes` 只作说明，怎么变都不算 |
+| 启动预算（`startup-budget.json`） | Host、渲染端首屏、Web 端首屏任何一个上限变大，`externalPackages` 变多，`lazyChunks` 变少，`singleCopy` 少了一个库或换了用来数它的那段文字（换的那段是不是只有这个库里有，脚本判断不了） |
 | 其他 | 整份数据被删；`scripts/check-guard-data.mjs` 被改；规则不认识的字段被改 |
 
 条目跟着文件改名挪位置不算放宽（按 git 认出的改名对应），收紧和新增一份守卫数据也不算。新增一份时在脚本的 `RULES` 里登记它怎么算放宽，`scripts/test/guard-data-check.test.mjs` 会检查有没有登记。
