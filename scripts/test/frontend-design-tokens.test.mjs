@@ -305,8 +305,10 @@ test("the current renderer passes the check and matches the native button baseli
 
 // ---- apps/web 扫描根 ----
 
+const TEXT_BACKDROPS = new Set(["bg", "surface", "surface-subtle", "surface-raised", "sidebar", "selected", "sidebar-selected", "hover-overlay"]);
 const lightTokens = ["bg", "surface", "surface-subtle", "surface-raised", "sidebar", "selected", "sidebar-selected", "hover-overlay", "border", "border-strong", "meter-track", "toggle-off", "text", "text-muted", "text-faint", "text-subtle", "action", "action-hover", "on-action", "operational", "operational-hover", "operational-soft", "on-operational", "info", "info-hover", "info-soft", "on-info", "warning", "warning-soft", "on-warning", "danger", "danger-hover", "danger-soft", "on-danger", "on-danger-solid", "success", "success-soft", "on-success", "accent", "accent-hover", "on-accent", "toggle-on", "link", "focus-ring", "operational-focus-ring", "selection"]
-  .map((name) => `--act-color-${name}: #112233;`)
+  // 文字垫在上面的底色给白色，其余给深色：check:frontend-theme 要查文字层级在这些底色上的对比度。
+  .map((name) => `--act-color-${name}: ${TEXT_BACKDROPS.has(name) ? "#ffffff" : "#112233"};`)
   .join(" ");
 
 function makeWebRepo(files) {
@@ -427,4 +429,73 @@ test("theme check script requires base.css to declare color-scheme for every the
 
   const noLight = runThemeCheck({ "styles/base.css": "@media (prefers-color-scheme: dark) { :root { color-scheme: dark; } }\n" });
   assert.match(noLight.stderr, /\[web\] styles\/base\.css does not declare color-scheme: light for the light theme/);
+});
+
+/** 三个主题分支都有的 tokens.css；每个分支可以单独换掉几个 token 的值。 */
+function themedTokens({ light = {}, dark = {}, system = {} } = {}) {
+  const block = (overrides) => lightTokens.replace(/--act-color-([a-z-]+): [^;]+;/g, (declaration, name) => (name in overrides ? `--act-color-${name}: ${overrides[name]};` : declaration));
+  return `:root { ${block(light)} }\n:root[data-theme="dark"] { ${block(dark)} }\n@media (prefers-color-scheme: dark) { :root[data-theme="system"] { ${block(system)} } }\n`;
+}
+const themeProblems = (branches) => runThemeCheck({ "styles/tokens.css": themedTokens(branches) }).stderr.split("\n").filter(Boolean).map((line) => line.replace("frontend theme check failed: [web] ", ""));
+
+test("theme check script holds each text tier to its contrast floor on every backdrop", () => {
+  // 白底上：#767676 是 4.54，#777777 是 4.47；#949494 是 3.03，#959595 是 2.99。
+  assert.deepEqual(themeProblems({ light: { "text-muted": "#767676", "text-faint": "#767676", "text-subtle": "#949494" } }), []);
+
+  const faint = themeProblems({ light: { "text-faint": "#777777" } });
+  assert.equal(faint.length, TEXT_BACKDROPS.size);
+  assert.ok(faint.includes("light --act-color-text-faint #777777 on --act-color-surface #ffffff is 4.47:1 (< 4.5)"), faint.join("\n"));
+  assert.deepEqual(themeProblems({ light: { "text-muted": "#777777" } }).length, TEXT_BACKDROPS.size);
+  assert.deepEqual(themeProblems({ light: { text: "#777777" } }).length, TEXT_BACKDROPS.size);
+
+  // subtle 只做装饰，门槛是 3：4.47 过得了，2.99 过不了。
+  assert.deepEqual(themeProblems({ light: { "text-subtle": "#777777" } }), []);
+  assert.ok(themeProblems({ light: { "text-subtle": "#959595" } }).includes("light --act-color-text-subtle #959595 on --act-color-bg #ffffff is 2.99:1 (< 3)"));
+
+  // 只有一种底色变深时，只报这一格。
+  assert.deepEqual(themeProblems({ light: { "text-faint": "#767676", "hover-overlay": "#eeeeee" } }), [
+    "light --act-color-text-faint #767676 on --act-color-hover-overlay #eeeeee is 3.91:1 (< 4.5)",
+  ]);
+});
+
+test("theme check script checks text contrast in the dark and the follow-system branches too", () => {
+  assert.deepEqual(themeProblems({ dark: { "text-faint": "#767676", selected: "#eeeeee" } }), [
+    "dark --act-color-text-faint #767676 on --act-color-selected #eeeeee is 3.91:1 (< 4.5)",
+  ]);
+  assert.deepEqual(themeProblems({ system: { "text-faint": "#767676", "surface-raised": "#eeeeee" } }), [
+    "system-dark --act-color-text-faint #767676 on --act-color-surface-raised #eeeeee is 3.91:1 (< 4.5)",
+  ]);
+
+  // 暗色只写在媒体查询里的写法（没有 data-theme 分支）也查。
+  const mediaOnly = `:root { ${lightTokens} }\n@media (prefers-color-scheme: dark) { :root { ${lightTokens.replace("--act-color-text-faint: #112233;", "--act-color-text-faint: #777777;")} } }\n`;
+  const problems = runThemeCheck({ "styles/tokens.css": mediaOnly }).stderr;
+  assert.match(problems, /\[web\] system-dark --act-color-text-faint #777777 on --act-color-bg #ffffff is 4\.47:1/);
+  assert.doesNotMatch(problems, /\[web\] light /);
+});
+
+test("theme check script follows var() between tokens and refuses a color it cannot compare", () => {
+  assert.deepEqual(themeProblems({ light: { "text-faint": "#767676", selected: "#eeeeee", "sidebar-selected": "var(--act-color-selected)" } }), [
+    "light --act-color-text-faint #767676 on --act-color-selected #eeeeee is 3.91:1 (< 4.5)",
+    "light --act-color-text-faint #767676 on --act-color-sidebar-selected #eeeeee is 3.91:1 (< 4.5)",
+  ]);
+  assert.deepEqual(themeProblems({ light: { "text-faint": "rgb(119 119 119)", "hover-overlay": "rgb(0 0 0 / 0.05)" } }), [
+    "text contrast check cannot resolve light --act-color-hover-overlay to a hex color",
+    "text contrast check cannot resolve light --act-color-text-faint to a hex color",
+  ]);
+});
+
+test("theme check script rejects placeholders colored with text-subtle", () => {
+  const ok = runThemeCheck({
+    "pages/A.tsx": 'x = "text-text-subtle placeholder:text-text-faint";',
+    "styles/a.css": ".a::placeholder { color: var(--act-color-text-faint); }\n.b { color: var(--act-color-text-subtle); }\n",
+  });
+  assert.equal(ok.status, 0, ok.stderr);
+
+  const bad = runThemeCheck({
+    "pages/A.tsx": 'x = "placeholder:text-text-subtle";',
+    "styles/a.css": ".a::placeholder { color: var(--act-color-text-subtle); }\n",
+  });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /\[web\] pages\/A\.tsx colors a placeholder with text-subtle; placeholders use text-faint/);
+  assert.match(bad.stderr, /\[web\] styles\/a\.css colors a placeholder with text-subtle; placeholders use text-faint/);
 });

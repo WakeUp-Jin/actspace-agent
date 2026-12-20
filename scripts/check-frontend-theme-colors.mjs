@@ -81,6 +81,27 @@ const LITERAL_ALLOWLIST = new Map([
 // HtmlRenderView 随功能减法 P3 删除后，不再有必须保留的字面量例外。
 const REQUIRED_LITERAL_EXCEPTIONS = new Map([]);
 
+// 文字层级在每种会垫在它下面的底色上的对比度门槛（front-视觉token规范.md §2）：
+// text / muted / faint 是要读的字，按 WCAG 正文 4.5；subtle 只做装饰，按图形 3。
+const TEXT_TIER_MIN_CONTRAST = [
+  ["--act-color-text", 4.5],
+  ["--act-color-text-muted", 4.5],
+  ["--act-color-text-faint", 4.5],
+  ["--act-color-text-subtle", 3],
+];
+const TEXT_BACKDROP_TOKENS = [
+  "--act-color-bg",
+  "--act-color-sidebar",
+  "--act-color-surface",
+  "--act-color-surface-subtle",
+  "--act-color-surface-raised",
+  "--act-color-hover-overlay",
+  "--act-color-selected",
+  "--act-color-sidebar-selected",
+];
+// 占位符是要读的字，归 faint（同上 §1 第 5 条）；subtle 过不了正文的门槛。
+const SUBTLE_PLACEHOLDER_PATTERN = /placeholder:text-text-subtle(?![\w-])|::placeholder\s*\{[^}]*--act-color-text-subtle/;
+
 let currentTarget = "desktop";
 function fail(message) {
   console.error(`frontend theme check failed: [${currentTarget}] ${message}`);
@@ -126,6 +147,25 @@ function collectFiles(directory) {
 
 function stripComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
+function contrast(a, b) {
+  const luminance = (hex) =>
+    [1, 3, 5]
+      .map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+      .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+/** 块里某个 token 的六位 hex；值是 var(--另一个 token) 时在同一个块里接着找。 */
+function resolveHex(block, token, hops = 0) {
+  const value = block.match(new RegExp(`(?<![\\w-])${token}\\s*:\\s*([^;]+);`))?.[1].trim();
+  if (!value) return null;
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+  const alias = value.match(/^var\((--[a-z0-9-]+)\)$/)?.[1];
+  return alias && hops < 4 ? resolveHex(block, alias, hops + 1) : null;
 }
 
 for (const target of TARGETS) {
@@ -177,6 +217,26 @@ for (const target of TARGETS) {
     }
   }
 
+  // 文字层级 × 底色：每个主题分支各查一遍，web 与 desktop 一样。分支缺失已在上面报过，这里跳过。
+  for (const [label, block] of [["light", lightBlock], ["dark", darkBlock], ["system-dark", systemDarkBlock ?? mediaDarkBlock]]) {
+    if (!block) continue;
+    const resolve = (token) => {
+      const hex = resolveHex(block, token);
+      if (!hex) fail(`text contrast check cannot resolve ${label} ${token} to a hex color`);
+      return hex;
+    };
+    const backdrops = TEXT_BACKDROP_TOKENS.map((token) => [token, resolve(token)]).filter(([, hex]) => hex);
+    for (const [tier, minimum] of TEXT_TIER_MIN_CONTRAST) {
+      const text = resolve(tier);
+      if (!text) continue;
+      for (const [backdropToken, backdrop] of backdrops) {
+        const ratio = contrast(text, backdrop);
+        // 向下取两位，免得 4.499 印成 4.50。
+        if (ratio < minimum) fail(`${label} ${tier} ${text} on ${backdropToken} ${backdrop} is ${(Math.floor(ratio * 100) / 100).toFixed(2)}:1 (< ${minimum})`);
+      }
+    }
+  }
+
   if (target.accents) {
     // 强调色调色板（front-视觉token规范.md §4）：accents.ts 每个 ID 都要有色样 token；
     // 非默认 ID 要有带浅深源值的 data-accent 块，且源值满足对比度门槛；默认 ID 不得定义源值。
@@ -187,16 +247,6 @@ for (const target of TARGETS) {
 
     function hexToken(block, token) {
       return block?.match(new RegExp(`${token}:\\s*(#[0-9a-f]{6})\\s*;`, "i"))?.[1] ?? null;
-    }
-
-    function contrast(a, b) {
-      const luminance = (hex) =>
-        [1, 3, 5]
-          .map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
-          .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
-          .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
-      const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-      return (high + 0.05) / (low + 0.05);
     }
 
     const sharedAccentBlock = findBlock(tokensSource, ':root[data-accent]:not([data-accent="default"])');
@@ -275,6 +325,7 @@ for (const target of TARGETS) {
         fail(`${relative} contains non-theme-aware color utility ${match[0]}`);
       }
     }
+    if (SUBTLE_PLACEHOLDER_PATTERN.test(uncommented)) fail(`${relative} colors a placeholder with text-subtle; placeholders use text-faint`);
   }
 
   for (const [relative, patterns] of target.accents ? REQUIRED_LITERAL_EXCEPTIONS : []) {
