@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenInAppMenu } from "../components/right-panel/OpenInAppMenu";
@@ -68,7 +68,7 @@ describe("OpenInAppMenu", () => {
 
   it("opens from the keyboard, closes on Escape and returns focus to the trigger", async () => {
     const { trigger, user } = setup();
-    trigger.focus();
+    act(() => trigger.focus());
     await user.keyboard("{Enter}");
     expect(screen.getByRole("menu", { name: "在外部应用中打开" })).toBeInTheDocument();
     await screen.findByRole("menuitem", { name: "VS Code" });

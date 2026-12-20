@@ -353,7 +353,7 @@ const members = {
   appearance: {
     /** 整窗缩放：preload 直接调 webFrame，无需 IPC 往返。 */
     setUiZoom: local<(factor: number) => void>(),
-    /** 主题三态同步原生 chrome（main 设 nativeTheme.themeSource）。 */
+    /** 主题三态同步原生 chrome（main 设 nativeTheme.themeSource，并记下来给下次启动的第一帧用）。 */
     setNativeTheme: send<"light" | "dark" | "system">(CH.setNativeTheme),
   },
   hosts: {

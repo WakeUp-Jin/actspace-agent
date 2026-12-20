@@ -227,6 +227,14 @@
 - running 的圆点 / 细环可用少量 operational；approval 用 warning，failed / error 用 danger；`+N` / `-N` 与 diff 行用低饱和 addition / removal token，不复用 Toggle 或危险按钮底色。
 - 工具流以文本流为主，不引入彩色 timeline pill 或卡片墙。
 
+## 渲染出错
+
+- 每一轮的提问和回复各包一层 `ErrorBoundary`（[组件规范](front-组件与交互模式规范.md) §1）。提问渲染时抛错，原位显示「这条消息显示出错了」、「重试」和收起的「详情」；回复部分（过程、最终回复、轮尾、回复操作）抛错，显示「这一轮的回复显示出错了」。另一部分、其他轮次、轮次导航和输入框照常可用。
+- 这一轮的消息变了就重新渲染。还在流式输出的一轮不逐帧重试（每来一段都要把整轮重新渲染一遍），结束时重试一次。
+- 单条回复的 Markdown 在里面还有一层，出错时退回原文，见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)。
+- Space 标签、侧边对话、子 Agent 面板里的对话用的是同一个 `TurnView`，同样生效。
+- 轮次以外的部分（分轮、横幅、轮次导航、吸顶提问、轨迹视图）抛错，由主栏那一层接住，整个主栏换成「这一页出错了」，输入框也不在了；见 [front-工作台布局与面板交互规范.md](front-工作台布局与面板交互规范.md)「中间主工作区」。
+
 ## 会话浏览加载
 
 列表和长会话的按需读取、分页、加载 / 重试状态见 [agent-progressive-session-loading.md](../agent-runtime/agent-progressive-session-loading.md)。

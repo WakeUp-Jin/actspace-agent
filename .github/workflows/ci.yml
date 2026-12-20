@@ -290,6 +290,12 @@ jobs:
         if: runner.os == 'Linux' && github.event_name != 'pull_request'
         run: pnpm build:cli-web
 
+      # 放在两条构建路径之后：到这里 apps/desktop/dist 和 apps/web/dist 都已经有了。
+      # 三端打出来的首屏文件相同（文件名里的内容哈希一致），查一端就够。
+      - name: Check frontend bundle size
+        if: runner.os == 'Linux'
+        run: pnpm check:bundle-size
+
       - name: Prepare Windows sandbox
         if: runner.os == 'Windows'
         shell: bash

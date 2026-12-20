@@ -152,9 +152,10 @@ describe("StatsPanel", () => {
     expect(screen.queryByText("没读到统计")).toBeNull();
   });
 
-  it("Space 自己没读到时走面板的统一说明", () => {
+  it("Space 自己没读到时走面板的统一说明", async () => {
     h.model = makeModel({ phase: "loading", detail: null });
     renderPanel();
+    await act(async () => {});
     expect(screen.getByText("加载中…")).toBeInTheDocument();
   });
 

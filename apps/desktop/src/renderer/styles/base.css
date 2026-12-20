@@ -54,6 +54,24 @@
   scrollbar-color: var(--act-scrollbar-thumb-near) transparent;
 }
 
+/*
+ * 原生控件（复选框、数字框的步进钮、滚动条拐角等）按 color-scheme 绘制，不跟 --act-color-*。
+ * 三个分支和 tokens.css 的主题块一一对应，由 pnpm check:frontend-theme 核对。
+ */
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+  }
+}
+
 html,
 body,
 #root {

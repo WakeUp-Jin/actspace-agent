@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
@@ -182,7 +182,7 @@ describe("image generation presentation", () => {
     });
   });
 
-  it("places the artifact shelf after the final assistant reply", () => {
+  it("places the artifact shelf after the final assistant reply", async () => {
     const messages: MessageBlock[] = [
       { kind: "user", id: "user-1", content: "Generate it", createdAt: "2026-07-28T00:00:00.000Z" },
       imageMessage,
@@ -194,13 +194,14 @@ describe("image generation presentation", () => {
         <TestConversationView messages={messages} contextSnapshot={null} sessionId="session-1" isSessionReady={false} />
       </RightPanelProvider>,
     );
+    await act(async () => {});
 
     const reply = screen.getByText("图片已经生成。");
     const shelf = screen.getByRole("region", { name: "本轮图片" });
     expect(reply.compareDocumentPosition(shelf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("keeps the completed conversation and follow-up composer visible when projection phase lags", () => {
+  it("keeps the completed conversation and follow-up composer visible when projection phase lags", async () => {
     const messages: MessageBlock[] = [
       { kind: "user", id: "user-1", content: "Hello", createdAt: "2026-07-28T00:00:00.000Z" },
       { kind: "assistant", id: "assistant-1", content: "你好，我已经完成回复。", createdAt: "2026-07-28T00:00:03.000Z" },
@@ -217,12 +218,13 @@ describe("image generation presentation", () => {
         />
       </RightPanelProvider>,
     );
+    await act(async () => {});
 
     expect(screen.getByText("你好，我已经完成回复。")).toBeInTheDocument();
     expect(screen.getByLabelText("消息输入框")).toBeInTheDocument();
   });
 
-  it("does not publish the artifact shelf before the final reply exists", () => {
+  it("does not publish the artifact shelf before the final reply exists", async () => {
     const messages: MessageBlock[] = [
       { kind: "user", id: "user-1", content: "Generate it", createdAt: "2026-07-28T00:00:00.000Z" },
       imageMessage,
@@ -233,11 +235,12 @@ describe("image generation presentation", () => {
         <TestConversationView messages={messages} contextSnapshot={null} sessionId="session-1" isSessionReady={false} />
       </RightPanelProvider>,
     );
+    await act(async () => {});
 
     expect(screen.queryByRole("region", { name: "本轮图片" })).not.toBeInTheDocument();
   });
 
-  it("keeps the artifact shelf hidden while the final reply is still streaming", () => {
+  it("keeps the artifact shelf hidden while the final reply is still streaming", async () => {
     const messages: MessageBlock[] = [
       { kind: "user", id: "user-1", content: "Generate it", createdAt: "2026-07-28T00:00:00.000Z" },
       imageMessage,
@@ -255,6 +258,7 @@ describe("image generation presentation", () => {
         />
       </RightPanelProvider>,
     );
+    await act(async () => {});
 
     expect(screen.getByText("正在整理结果。")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "本轮图片" })).not.toBeInTheDocument();

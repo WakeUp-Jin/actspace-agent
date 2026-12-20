@@ -139,6 +139,7 @@ describe("layout tables", () => {
   it("pins every desktop layout entry", () => {
     expect({ ...DESKTOP_LAYOUT }).toEqual({
       resourceMonitorWindow: "resource-monitor-window.json",
+      startupTheme: "startup-theme.json",
       localUpdateConfig: "local-update.json",
       remoteHosts: "remote-hosts.json",
       remoteHostCredentials: "remote-host-credentials.json",

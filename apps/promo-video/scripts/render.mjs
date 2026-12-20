@@ -7,9 +7,10 @@
  *   node scripts/render.mjs --music a.mp3 --music-start 12   换一首曲子试听：从它的第 12 秒开始用
  *   node scripts/render.mjs --from 20 --to 30  只渲染一段，调某个分镜时用
  *   node scripts/render.mjs --stills 3,12.5    只导出这些时刻的 PNG 到 out/stills/（《诞生记》是 out/stills-origin/）
+ *   node scripts/render.mjs --film short-vertical --stills 9.5 --guides   竖屏画幅：把平台界面会盖住的地方涂出来，调版式时对着看
  *
  * 做法：无头 Chrome 打开合成页，每一帧先 seek 到对应时刻再截图，图片顺序喂给 ffmpeg。
- * 画面完全由时刻决定，所以渲染多慢都不会掉帧。
+ * 画面完全由时刻决定，所以渲染多慢都不会掉帧。画幅跟着片子走（src/films.js 里每部片子的 width、height）。
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -31,21 +32,24 @@ const { values: options } = parseArgs({
     to: { type: "string" },
     stills: { type: "string" },
     "no-audio": { type: "boolean", default: false },
+    guides: { type: "boolean", default: false },
   },
 });
 const { soundtrack, ...selected } = filmById(options.film);
 
 const composition = await startComposition();
-const chrome = await launchChrome({ width: 1920, height: 1080 });
+const chrome = await launchChrome({ width: selected.width, height: selected.height });
 
 try {
   const page = await chrome.newPage({ deviceScaleFactor: 1 });
   page.onConsole((type, text) => {
     if (type === "error" || type === "warning") console.warn(`[页面 ${type}] ${text}`);
   });
-  await page.goto(`${composition.url}?render=1&film=${options.film}`);
+  await page.goto(`${composition.url}?render=1&film=${options.film}${options.guides ? "&guides=1" : ""}`);
   const film = await page.evaluate("window.__promo.ready.then((info) => ({ ...info, fps: window.__promo.fps }))");
-  console.log(`《${selected.title}》${film.duration.toFixed(2)} 秒，${film.fps} 帧/秒，${film.scenes.length} 个分镜`);
+  console.log(
+    `《${selected.title}》${film.duration.toFixed(2)} 秒，${film.fps} 帧/秒，${selected.width}×${selected.height}，${film.scenes.length} 个分镜`,
+  );
   for (const scene of film.scenes) console.log(`  ${scene.start.toFixed(2).padStart(6)} 秒  ${scene.id}`);
 
   const frameAt = async (time) => {

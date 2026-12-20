@@ -44,7 +44,7 @@ ol, ul { list-style: none; }
 img, svg { display: block; }
 i, em { font-style: normal; }
 
-/* 画布固定 1920×1080；预览时整体缩放，渲染时原尺寸截图。 */
+/* 画布默认 1920×1080，竖屏的片子由 main.js 按片子清单改成 1080×1920；预览时整体缩放，渲染时原尺寸截图。 */
 #film { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--canvas); }
 
 /* 分镜与转场：新分镜盖在旧分镜上面入场，--enter 是转场时长。 */
@@ -64,7 +64,7 @@ i, em { font-style: normal; }
 .mask { display: block; overflow: hidden; padding: 0.1em 0 0.16em; margin: -0.1em 0 -0.16em; }
 .up { display: block; animation: up 1s var(--ease-out) var(--at, 0s) both, up-out 0.6s var(--ease-in) var(--out, 9999s) forwards; }
 .press { animation: press 0.34s ease var(--at, 0s) both; }
-@keyframes rise { from { opacity: 0; transform: translateY(34px); } to { opacity: 1; transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(var(--rise, 34px)); } to { opacity: 1; transform: none; } }
 @keyframes leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-26px); } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
@@ -124,6 +124,14 @@ i, em { font-style: normal; }
     radial-gradient(40% 50% at 100% 96%, var(--peach-soft) 0, transparent 70%),
     #ece6c6;
 }
+.stage-night::before {
+  background:
+    radial-gradient(55% 70% at 90% 4%, #4b4188 0, transparent 64%),
+    radial-gradient(50% 70% at 4% 26%, #263a5e 0, transparent 66%),
+    radial-gradient(45% 60% at 34% 108%, #3b3070 0, transparent 70%),
+    #1a1d31;
+}
+.stage-night::after { opacity: 0.34; mix-blend-mode: soft-light; }
 .grain { position: absolute; inset: 0; background: var(--grain); opacity: 0.1; mix-blend-mode: multiply; pointer-events: none; }
 
 /* 分镜角标 */
@@ -132,11 +140,6 @@ i, em { font-style: normal; }
 .chrome-brand img { height: 30px; width: auto; }
 .chrome-chapter { display: flex; align-items: center; gap: 14px; font: 500 19px/1 var(--mono); letter-spacing: 0.14em; color: var(--muted); }
 .chrome-chapter b { font-weight: 600; color: var(--accent); letter-spacing: 0.06em; }
-
-/* 截图镜头：一张大图放进固定取景框，位置和缩放由 camera.js 按时刻算。 */
-.cam { position: absolute; overflow: hidden; border-radius: 18px; background: #fff; box-shadow: 0 34px 70px -28px rgba(29, 28, 26, 0.42), 0 0 0 1px rgba(29, 28, 26, 0.08); }
-.cam-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.cam-layer img { width: 100%; height: 100%; }
 
 /* 状态标签 */
 .status { font: 500 16px/1 var(--mono); padding: 7px 12px; border-radius: 999px; white-space: nowrap; }

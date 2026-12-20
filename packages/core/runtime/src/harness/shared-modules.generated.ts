@@ -74,7 +74,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/sandbox-seatbelt/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/sandbox-windows/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/sandbox/manifest", from: "@actspace/runtime" },
-  { specifier: "@actspace/sandbox/node-ports", from: "@actspace/tool-pwsh" },
+  { specifier: "@actspace/sandbox/node-ports", from: "@actspace/sandbox-appcontainer" },
   { specifier: "@actspace/sandbox/types", from: "@actspace/hand-service" },
   { specifier: "@actspace/scope", from: "@actspace/runtime" },
   { specifier: "@actspace/session-checkpoint-policy/manifest", from: "@actspace/runtime" },
