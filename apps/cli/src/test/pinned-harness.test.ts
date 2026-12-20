@@ -1,7 +1,7 @@
-import { cp, mkdtemp, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { setRuntimeLoaderForTest } from "../runtime-v2/loader";
 import { bootCli } from "../runtime-v2/host-adapter";
 import { runCommand } from "../runtime-v2/run";
@@ -9,7 +9,14 @@ import { runCommand } from "../runtime-v2/run";
 beforeEach(() => { setRuntimeLoaderForTest(() => import("@actspace/runtime")); });
 afterEach(() => { setRuntimeLoaderForTest(); });
 
-const temp = (prefix: string) => mkdtemp(join(tmpdir(), `actspace-cli-pinned-${prefix}-`));
+// Removed after the last test: `source` is made in `beforeAll` and read by every test.
+const temps: string[] = [];
+const temp = async (prefix: string) => {
+  const dir = await mkdtemp(join(tmpdir(), `actspace-cli-pinned-${prefix}-`));
+  temps.push(dir);
+  return dir;
+};
+afterAll(async () => { await Promise.all(temps.map(dir => rm(dir, { recursive: true, force: true }))); });
 let source: string;
 let selection: Record<string, unknown> & { executionDigest: string; sharedServices: string[] };
 

@@ -104,7 +104,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-18 [多个搜索引擎的分数为什么不能直接排序](2026-10/20261018-reciprocal-rank-fusion.md)
 - 2026-10-24 [当前上下文不能决定历史附件的可访问性](2026-10/20261024-context-compaction-and-artifact-authority.md)
 
-## 工具、权限、沙箱与进程（27）
+## 工具、权限、沙箱与进程（28）
 
 工具契约与输出预算、权限分级与授权、沙箱、后台进程、浏览器桥接。
 
@@ -135,6 +135,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-09 [工具展示契约：previewKind、UI 事实分层、完成态与可操作目标](2026-09/typed-tool-provenance-and-targets.md)
 - 2026-10 [工具 Schema 合法，不代表供应商会接受](2026-10/provider-tool-schema-validation.md)
 - 2026-10-25 [沙箱后端：Seatbelt 接入、只能授权的模型与默认值悄悄放宽边界](2026-10/20261025-sandbox-defaults-widen-silently.md)
+- 2026-12 [给「启动一个程序」定时限，要用它在这台机器上第一次启动的耗时](2026-12/startup-limits-need-first-launch-numbers.md)
 
 ## 模型、供应商、凭据与提示词缓存（30）
 
@@ -233,7 +234,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-23 [类型收窄不会删除运行时字段](2026-10/20261023-structural-types-and-object-spread.md)
 - 2026-11 [改 vitest 的分片数，会换掉每一片里替懒加载页面付冷转译的那条用例](2026-11/vitest-shard-count-moves-lazy-cold-load.md)
 
-## 布局、滚动、浮层与样式（34）
+## 布局、滚动、浮层与样式（35）
 
 CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜色与设计 token。
 
@@ -271,6 +272,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-10-23 [iframe坐标是布局在某一时刻的快照](2026-10/20261023-frame-coordinate-measurement.md)
 - 2026-10-23 [虚拟滚动画布：内容宽度与可视宽度要分开](2026-10/20261023-virtual-canvas-viewport-width.md)
 - 2026-10-24 [浮层自动翻转为什么仍会越出屏幕](2026-10/20261024-popover-available-height.md)
+- 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
 
 ## Electron 打包、发布与工程（7）
 

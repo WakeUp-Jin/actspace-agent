@@ -12,7 +12,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
-import { createServer } from 'node:net';
+import { waitForHostStart } from './fixtures/host-start.mjs';
 
 const require = createRequire(realpathSync(resolve('packages/host/agent-host/package.json')));
 const { WebSocket } = require('ws');
@@ -70,21 +70,16 @@ function client(port) {
   return { ws, async call(method, params = {}) { if (ws.readyState === 0) await once(ws, 'open'); const id = next++; return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params })); }); } };
 }
 
-async function freePort() {
-  const reservation = createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening');
-  const { port } = reservation.address(); await new Promise(resolve => reservation.close(resolve)); return port;
-}
-
 /** Starts `actspace host serve --mock` on `dataRoot`, runs one turn in a new Session (of the Agent `agentId`, which has to be in the roster; else a base Session), stops it (which closes the Session). Returns its stderr. */
 async function hostTurn({ dataRoot, workspace, agentId }) {
-  const config = join(dataRoot, 'host.json'); const port = await freePort();
+  const config = join(dataRoot, 'host.json');
   const env = { ...process.env };
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot, listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot, listen: { address: '127.0.0.1', port: 0 }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
   await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", 'http://127.0.0.1:1', "--model", "test", "--key", "fixture-only"]);
   const host = spawn(process.execPath, [cli, 'host', 'serve', '--config', config, '--mock'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '', error = ''; host.stderr.on('data', bytes => { error += bytes; });
+  let error = ''; host.stderr.on('data', bytes => { error += bytes; });
   try {
-    await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Host start timed out ${error}`)), 60_000); host.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } }); host.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${error}`)); }); });
+    const { port } = await waitForHostStart(host, { timeoutMs: 60_000 });
     const management = async command => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config], { env })).stdout);
     const rpc = client(port); const code = await management('pair'); await rpc.call('host.hello', { protocol: "actspace-host/2", programVersion: "test", capabilities: {} }); await rpc.call('auth.pair', { code: code.code, name: 'Roundtrip' });
     const status = await rpc.call('recovery.status');

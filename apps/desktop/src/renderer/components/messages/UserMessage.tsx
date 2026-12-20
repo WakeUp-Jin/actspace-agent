@@ -39,17 +39,38 @@ function getAttachmentPreviewStyle(attachment: ComposerAttachment): CSSPropertie
     : undefined;
 }
 
+// 内容有没有超过折叠高度，交给所有用户消息共用的一个 ResizeObserver 去量，挂载时不直接读 scrollHeight：
+// 每一轮都是 content-visibility: auto，挂载时读布局会把所在的轮强制排版一遍，会话有多少轮就付多少次。
+// 观察器在浏览器排完版之后才通知，被跳过渲染的轮不通知，滚到附近才量。
+const overflowListeners = new Map<Element, (overflows: boolean) => void>();
+let overflowObserver: ResizeObserver | null = null;
+
+function observeContentOverflow(element: Element, onMeasure: (overflows: boolean) => void): () => void {
+  overflowObserver ??= new ResizeObserver((entries) => {
+    // scrollHeight 是内容完整高度，不受 max-height 钳制影响。
+    for (const { target } of entries) overflowListeners.get(target)?.(target.scrollHeight > USER_CONTENT_COLLAPSED_MAX_PX + 2);
+  });
+  overflowListeners.set(element, onMeasure);
+  overflowObserver.observe(element);
+  return () => {
+    overflowListeners.delete(element);
+    overflowObserver?.unobserve(element);
+    if (overflowListeners.size > 0) return;
+    overflowObserver?.disconnect();
+    overflowObserver = null;
+  };
+}
+
 function UserMessageContent({ content }: { content: string }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
+  // 超过折叠高度才启用点击展开交互和渐隐遮罩。null：还没量过。
+  const [overflows, setOverflows] = useState<boolean | null>(null);
 
-  // scrollHeight 是内容完整高度，不受 max-height 钳制影响；
-  // 超过折叠高度才启用点击展开交互和渐隐遮罩。
+  // 内容变了重新观察：刚开始观察的元素会收到一次通知，折叠着、高度没变也能重新量。
   useLayoutEffect(() => {
     const element = contentRef.current;
-    if (!element) return;
-    setOverflows(element.scrollHeight > USER_CONTENT_COLLAPSED_MAX_PX + 2);
+    return element ? observeContentOverflow(element, setOverflows) : undefined;
   }, [content]);
 
   // 展开后点击卡片以外的任意位置收起（参考 Cursor），不用非得再点一次卡片。
@@ -66,7 +87,9 @@ function UserMessageContent({ content }: { content: string }) {
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [expanded]);
 
-  const collapsed = overflows && !expanded;
+  const collapsed = overflows === true && !expanded;
+  // 还没量过时先按折叠高度排版：长消息量完只多出渐隐和点击，高度不变；短消息两种高度下看起来一样。
+  const clamped = collapsed || overflows === null;
 
   // 点击卡片只负责展开；收起只通过点击卡片外部触发（见上方 pointerdown 监听），
   // 避免用户在展开内容里点击/选择时卡片意外合上。
@@ -81,7 +104,7 @@ function UserMessageContent({ content }: { content: string }) {
     <div className="relative">
       <div
         ref={contentRef}
-        className={`${collapsed ? USER_CONTENT_COLLAPSED_CLASS : USER_CONTENT_EXPANDED_CLASS}${
+        className={`${clamped ? USER_CONTENT_COLLAPSED_CLASS : USER_CONTENT_EXPANDED_CLASS}${
           collapsed ? " cursor-pointer" : ""
         }`}
         aria-expanded={overflows ? expanded : undefined}

@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 // Load the real Host and Runtime once during collection, outside the first test's timeout.
 import { HostAdmin } from "@actspace/agent-host";
 import * as runtime from "@actspace/runtime";
@@ -11,9 +11,16 @@ import { runCommand } from "../runtime-v2/run";
 beforeEach(() => { setRuntimeLoaderForTest(async () => runtime); });
 afterEach(() => { setRuntimeLoaderForTest(); });
 
+/** A directory for the running test, removed when the test finishes. */
+async function temp(prefix: string) {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
 describe("Runtime v2 CLI candidate", () => {
   it("reports a skipped bundle without logging the plugin exception or multiline names", async () => {
-    const root = await mkdtemp(join(tmpdir(), "actspace-cli-skip-"));
+    const root = await temp("actspace-cli-skip-");
     setRuntimeLoaderForTest(async () => ({
       ...runtime,
       async launchApprovedReadOnly({ onSkip }) {
@@ -57,7 +64,7 @@ describe("Runtime v2 CLI candidate", () => {
   }, 60_000);
 
   it("keeps default run ephemeral and persists only when requested", async () => {
-    const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-")); const dataDir = await mkdtemp(join(tmpdir(), "actspace-v2-cli-data-"));
+    const workspace = await temp("actspace-v2-cli-work-"); const dataDir = await temp("actspace-v2-cli-data-");
     const ephemeral = await runCommand({ input: "hello", workspace, dataDir, permissionMode: "default", outputFormat: "json", mock: true });
     expect(ephemeral).toMatchObject({ ok: true, persistent: false, finalText: "Mock ActSpace Agent response." });
     expect(ephemeral).toMatchObject({
@@ -102,7 +109,7 @@ describe("Runtime v2 CLI candidate", () => {
   }, 60_000);
 
   it("refuses the retired path variables and points at ACTSPACE_HOME", async () => {
-    const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-"));
+    const workspace = await temp("actspace-v2-cli-work-");
     for (const name of [["ACTSPACE", "DATA", "DIR"].join("_"), ["ACTSPACE", "HARNESS", "HOME"].join("_")]) {
       await expect(runCommand({ input: "hello", workspace, permissionMode: "default", outputFormat: "json", mock: true }, { env: { [name]: "/tmp/old" } }))
         .rejects.toThrow(new RegExp(`${name}.*ACTSPACE_HOME`));
@@ -110,8 +117,8 @@ describe("Runtime v2 CLI candidate", () => {
   });
 
   it("uses ACTSPACE_HOME as the home directory and --data-dir over it", async () => {
-    const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-"));
-    const fromEnv = await mkdtemp(join(tmpdir(), "actspace-v2-cli-home-")); const explicit = await mkdtemp(join(tmpdir(), "actspace-v2-cli-data-"));
+    const workspace = await temp("actspace-v2-cli-work-");
+    const fromEnv = await temp("actspace-v2-cli-home-"); const explicit = await temp("actspace-v2-cli-data-");
     await runCommand({ input: "hello", workspace, permissionMode: "default", outputFormat: "json", mock: true, persist: true }, { env: { ACTSPACE_HOME: fromEnv } });
     expect(await readdir(join(fromEnv, "sessions"))).toHaveLength(1);
     await runCommand({ input: "hello", workspace, dataDir: explicit, permissionMode: "default", outputFormat: "json", mock: true, persist: true }, { env: { ACTSPACE_HOME: fromEnv } });
@@ -121,7 +128,7 @@ describe("Runtime v2 CLI candidate", () => {
 });
 
 it.each([{ persist: true }, { resume: "existing" }])("refuses %j before touching a session in a running Host directory", async mode => {
-  const dataDir = await mkdtemp(join(tmpdir(), "actspace-owned-"));
+  const dataDir = await temp("actspace-owned-");
   const admin = new HostAdmin(dataDir, async () => null);
   await admin.open();
   try {

@@ -1,6 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { dirname, win32 } from "node:path";
 import { createNodeSandboxHostPort, pwshRuntimeIssue } from "@actspace/sandbox/node-ports";
+import type { SandboxHostPort } from "@actspace/sandbox/types";
 import { toolChildEnv } from "@actspace/shared";
 
 export type PowerShell = {
@@ -11,6 +12,18 @@ export type PowerShell = {
 };
 
 const flags = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"] as const;
+
+/**
+ * How long one interpreter may take to report its version. The first Windows PowerShell 5.1 start after boot
+ * is the slow one: about 2 s on an idle machine and up to 10 s while the disk is busy, measured on 4-core
+ * machines. Later starts take under 1 s.
+ */
+const PROBE_TIMEOUT_MS = 20_000;
+
+/** An installed interpreter did not start or did not answer in time. Not the same as none being installed. */
+export class PowerShellProbeError extends Error {
+  override readonly name = "PowerShellProbeError";
+}
 
 /** Check only absolute Host installation locations. Never consult a Session's cwd. */
 export function candidates(env: NodeJS.ProcessEnv): string[] {
@@ -35,16 +48,28 @@ export async function unchanged(shell: PowerShell): Promise<boolean> {
   catch { return false; }
 }
 
-/** Version and runtime probe at plugin activation. Once selected, execution never retries a different binary. */
+/**
+ * Version and runtime probe at plugin activation. Once selected, execution never retries a different binary.
+ * Returns undefined when no PowerShell is installed. Rejects with `PowerShellProbeError` when none was selected
+ * and an installed one failed its probe: the caller must not answer that with an install hint.
+ */
 export async function discoverPowerShell(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
-  probe = probeVersion,
+  probe: (candidate: string) => Promise<PowerShell | undefined> = probeVersion,
 ): Promise<PowerShell | undefined> {
   if (platform !== "win32") return;
   let fallbackReason: string | undefined;
+  const failures: string[] = [];
   for (const path of candidates(env)) {
-    const shell = await probe(path);
+    let shell: PowerShell | undefined;
+    try { shell = await probe(path); }
+    catch (error) {
+      if (!(error instanceof PowerShellProbeError)) throw error;
+      failures.push(error.message);
+      fallbackReason ??= error.message;
+      continue;
+    }
     if (!shell) continue;
     if (/^7\./.test(shell.version)) {
       const issue = await pwshRuntimeIssue(shell.path);
@@ -52,21 +77,29 @@ export async function discoverPowerShell(
     } else if (!/^5\.1\./.test(shell.version) || win32.basename(path).toLowerCase() !== "powershell.exe") continue;
     return Object.freeze(fallbackReason ? { ...shell, fallbackReason } : shell);
   }
+  if (failures.length > 0) throw new PowerShellProbeError(failures.join(" "));
   return undefined;
 }
 
-async function probeVersion(candidate: string): Promise<PowerShell | undefined> {
+/** Starts the candidate once. Undefined when it is not installed there or is not a PowerShell. */
+export async function probeVersion(
+  candidate: string, timeoutMs = PROBE_TIMEOUT_MS, run: SandboxHostPort["run"] = createNodeSandboxHostPort().run,
+): Promise<PowerShell | undefined> {
   try {
     const path = await realpath(candidate);
     const stamp = await identity(path);
     if (!stamp) return;
-    const result = await createNodeSandboxHostPort().run({
-      command: path, cwd: dirname(path), env: toolChildEnv(process.env), timeoutMs: 5_000,
+    const result = await run({
+      command: path, cwd: dirname(path), env: toolChildEnv(process.env), timeoutMs,
       args: [...flags, "$PSVersionTable.PSVersion.ToString()"],
     });
+    if (result.error) throw new PowerShellProbeError(`${path} could not be checked: ${result.error}.`);
     const version = result.stdout.trim();
-    if (result.exitCode === 0 && !result.error && /^\d+(\.\d+){2,3}$/.test(version)) return { path, version, identity: stamp };
-  } catch { /* Unavailable or incomplete installation. Try the next candidate before admission. */ }
+    if (result.exitCode === 0 && /^\d+(\.\d+){2,3}$/.test(version)) return { path, version, identity: stamp };
+  } catch (error) {
+    if (error instanceof PowerShellProbeError) throw error;
+    // Unavailable or incomplete installation. Try the next candidate before admission.
+  }
 }
 
 /** Pass the entire script as one argument, without cmd.exe or temporary script files.

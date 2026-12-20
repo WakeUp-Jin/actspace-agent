@@ -452,17 +452,21 @@ test("versioned local approval sync and reverse permission writes share a serial
 
 test("published roster changes are scoped, preflight checks real capabilities, revocation preserves the display", async t => {
   const { AgentRoster, peerAgentId } = await import("../../packages/space/roster/dist/index.js");
-  const { mkdtemp } = await import("node:fs/promises");
+  const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const make = async () => new AgentRoster({
-    dataRoot: await mkdtemp(join(process.env.ACTSPACE_HOME || tmpdir(),"roster-")),
-    models: { default: () => ({model:"mock:demo",thinking:null}), available: () => true },
-  });
+  const roots = [];
+  const make = async () => {
+    const dataRoot = await mkdtemp(join(process.env.ACTSPACE_HOME || tmpdir(),"roster-"));
+    roots.push(dataRoot);
+    return new AgentRoster({ dataRoot, models: { default: () => ({model:"mock:demo",thinking:null}), available: () => true } });
+  };
   const rosterA = await make(), rosterB = await make();
   const editor = await rosterB.create({name:"Editor",description:"online text"});
   const { a,b,pairingId,close } = await loop({ rosterA,rosterB });
   t.after(close);
+  // Hooks run in the order they are registered: the rosters' data goes after the loop that writes to it has closed.
+  t.after(() => Promise.all(roots.map(root => rm(root,{recursive:true,force:true}))));
   const imported = roster => roster.list({scope:"imported"});
   const id = peerAgentId(b.hostId,editor.id);
   await waitForPeer(async () => (await rosterA.get(id))?.server.online,"published roster");

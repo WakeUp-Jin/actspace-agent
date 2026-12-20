@@ -1,3 +1,4 @@
-# 基于这个模板创建新项目后，请替换成真实的代码所有者。
+# 代码所有者。别的账号提的 PR，GitHub 会自动请所有者评审。
+# 它在这个仓库里能约束什么、不能约束什么，见 docs/CICD.md 的「代码所有者」。
 
-* @example-org/example-team
+* @WakeUp-Jin

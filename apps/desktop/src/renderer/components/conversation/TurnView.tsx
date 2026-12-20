@@ -1,4 +1,4 @@
-import { memo, useRef, type MouseEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import type { ComposerAttachment, MessageBlock } from "@actspace/shared";
 import { ResponseAnnotationPill } from "../composer/ResponseAnnotationPill";
 import { ErrorBoundary, RenderFailure } from "../ui/ErrorBoundary";
@@ -10,6 +10,7 @@ import { ToolActivityGroup } from "../messages/ToolActivityGroup";
 import { USER_ANNOTATIONS_ONLY_ROW_CLASS, USER_ANNOTATIONS_ROW_CLASS, UserMessage } from "../messages/UserMessage";
 import { renderMessageList, type SubagentOpenHandler, type ReadMessageBlock } from "./render-message";
 import { TurnTail } from "../turn-tail/TurnTail";
+import { settleEntryAnimations } from "./entry-animation";
 import { TurnActions } from "./TurnActions";
 import { finalAssistantMessages, getLatestTodoMessage, hasToolLikeItem, liftSubagentMessages, splitTurnMessages, userMessageHasBody, workDurationMs, type ConversationTurn } from "./turns";
 import { TurnPromptEditor } from "./TurnPromptEditor";
@@ -269,10 +270,18 @@ export const TurnView = memo(function TurnView({
   const content = useRef(turn);
   if (!isActive && !sameTurnContent(content.current, turn)) content.current = turn;
   const contentKey = isActive ? STREAMING : content.current;
+  // 入场动画只在刚挂载时播：这一轮以后才被渲染出来（往上翻、跳过去）时，里面的消息不再淡入一遍。
+  const section = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (section.current) settleEntryAnimations(section.current);
+  }, []);
   return (
     <section
       className={MESSAGE_TURN_CLASS}
-      ref={(element) => setTurnElement(turn.id, element)}
+      ref={(element) => {
+        section.current = element;
+        setTurnElement(turn.id, element);
+      }}
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
       data-conversation-turn-id={turn.user ? turn.id : undefined}
     >

@@ -174,6 +174,16 @@ test("没有入口会跑到的测试文件报出来", () => {
   assert.match(check({ ".github/workflows/cli.yml": "jobs: {}\n" })[0], /^scripts\/test\/agent-cli-process\.test\.mjs：没有任何测试入口/);
 });
 
+test("测试文件导入别的测试文件会报：被导入的用例会跑两遍", () => {
+  const importing = (line) => ({ "scripts/test/b.test.mjs": `import test from "node:test";\n${line}\ntest("b", () => {});` });
+  assert.match(check(importing('import "./a.test.mjs";'))[0], /^scripts\/test\/b\.test\.mjs：导入了测试文件 scripts\/test\/a\.test\.mjs/);
+  assert.equal(check(importing('import {\n  helper,\n} from "./a.test.mjs";')).length, 1);
+  assert.equal(check(importing('await import("./a.test.mjs");')).length, 1);
+  assert.match(check({ "packages/a/everywhere/src/test/b.test.ts": 'import "../test/a.test.js";\nit("b", () => {});' })[0], /导入了测试文件 packages\/a\/everywhere\/src\/test\/a\.test\.js/);
+  // 夹具、辅助模块和包名不算。
+  assert.deepEqual(check(importing('import { loop } from "./fixtures/peer-loop.mjs";\nimport assert from "node:assert/strict";')), []);
+});
+
 test(".only 直接报；无条件跳过要登记，个数对不上、登记已经不成立都报", () => {
   assert.match(check({ "packages/a/plain/tests/a.spec.ts": 'it.only("a", () => {});' })[0], /a\.spec\.ts：有 1 处 \.only/);
   const skipping = { "packages/a/plain/tests/a.spec.ts": 'it("a", () => {}); it.skip("b", () => {});' };

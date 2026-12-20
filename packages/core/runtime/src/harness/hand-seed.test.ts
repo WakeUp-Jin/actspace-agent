@@ -33,6 +33,8 @@ afterEach(async () => {
 async function bootSeed(options: { searchKey?: boolean; graceMs?: number; hostEntries?: readonly string[] } = {}) {
   for (const key of KEYS) delete process.env[key];
   const root = await mkdtemp(join(tmpdir(), "hand-seed-"));
+  // Registered first, so it runs last, and also when the boot below fails.
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
   const settings = await ServiceSettings.open(root, async () => {});
   cleanup.push(() => settings.dispose());
   if (options.searchKey) await settings.port("search").set("tavily", "test-key");
@@ -53,7 +55,7 @@ async function bootSeed(options: { searchKey?: boolean; graceMs?: number; hostEn
     hand: { permissionCeiling: "default", disconnectGraceMs: options.graceMs ?? 30_000 },
     gracefulShutdownMs: 10_000, finalShutdownMs: 4_000,
   });
-  cleanup.push(async () => { await profile.shutdown(); await rm(root, { recursive: true, force: true }); });
+  cleanup.push(() => profile.shutdown());
   const service = profile.context.get!("hand.service") as HandService | undefined;
   if (service === undefined) throw new Error("hand.service was not published");
   return { profile, service, workspace, root };

@@ -20,7 +20,7 @@
     }
   },
   "scripts": {
-    "test:agent-host:process": "node --test --test-concurrency=2 scripts/test/service-domains.test.mjs scripts/test/desktop-service.test.mjs scripts/test/host-process.test.mjs scripts/test/host-lifecycle-process.test.mjs scripts/test/host-tools-process.test.mjs scripts/test/host-receipt-process.test.mjs scripts/test/host-blocked-process.test.mjs scripts/test/host-subagent-drain-process.test.mjs scripts/test/host-subagent-fork-cache-process.test.mjs scripts/test/host-upload-disk-full.test.mjs scripts/test/agent-provider-compaction.test.mjs",
+    "test:agent-host:process": "node --test --test-concurrency=2 scripts/test/service-domains.test.mjs scripts/test/peer-transport.test.mjs scripts/test/peer-calls.test.mjs scripts/test/v2-call-execution.test.mjs scripts/test/v2-member-tools.test.mjs scripts/test/v2-member-approval.test.mjs scripts/test/desktop-service.test.mjs scripts/test/host-process.test.mjs scripts/test/host-lifecycle-process.test.mjs scripts/test/host-tools-process.test.mjs scripts/test/host-receipt-process.test.mjs scripts/test/host-blocked-process.test.mjs scripts/test/host-subagent-drain-process.test.mjs scripts/test/host-subagent-fork-cache-process.test.mjs scripts/test/host-upload-disk-full.test.mjs scripts/test/agent-provider-compaction.test.mjs",
     "models:generate": "node scripts/generate-model-catalog.mjs",
     "clean": "pnpm --filter @actspace/shared clean && pnpm --filter @actspace/runtime clean && pnpm --filter @actspace/agent-cli clean && pnpm --filter @actspace/desktop clean",
     "dev": "node scripts/desktop-dev.mjs",
@@ -34,7 +34,8 @@
     "build:site": "pnpm --filter @actspace/site build",
     "test": "node scripts/run-tests.mjs",
     "test:changed": "node scripts/run-tests.mjs --changed",
-    "test:scripts": "pnpm check:home-layout && pnpm check:renderer-bridge && pnpm check:harness-events && pnpm check:ipc-channels && pnpm check:hot-path-reads && pnpm check:scale-tests && pnpm check:path-containment && pnpm check:service-access && pnpm check:plugin-identity && pnpm check:core-events && pnpm check:transitional-names && pnpm check:test-suite && pnpm check:perf-guards && node scripts/run-script-tests.mjs",
+    "test:coverage": "node scripts/run-tests.mjs --coverage",
+    "test:scripts": "pnpm check:home-layout && pnpm check:renderer-bridge && pnpm check:harness-events && pnpm check:ipc-channels && pnpm check:hot-path-reads && pnpm check:scale-tests && pnpm check:path-containment && pnpm check:service-access && pnpm check:plugin-identity && pnpm check:core-events && pnpm check:transitional-names && pnpm check:test-suite && pnpm check:perf-guards && pnpm check:packages && node scripts/run-script-tests.mjs",
     "test:dev-runner": "node --test scripts/test/dev-process-runner.test.mjs",
     "test:fetch-nono": "node --test scripts/test/fetch-nono.test.mjs",
     "test:fetch-uv": "node --test scripts/test/fetch-uv.test.mjs",
@@ -97,6 +98,7 @@
     "check:test-suite": "node scripts/check-test-suite.mjs",
     "check:perf-guards": "node scripts/check-perf-guards.mjs",
     "check:startup-budget": "node scripts/check-startup-budget.mjs",
+    "check:guard-data": "node scripts/check-guard-data.mjs",
     "check:actions": "node scripts/run-bash.mjs ./scripts/check-action-pinning.sh",
     "repo:stats": "node scripts/repo-stats.mjs",
     "refactor:stats": "node scripts/refactor-stats.mjs",
@@ -126,6 +128,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.6",
+    "@vitest/coverage-v8": "catalog:",
     "esbuild": "0.28.2"
   }
 }
