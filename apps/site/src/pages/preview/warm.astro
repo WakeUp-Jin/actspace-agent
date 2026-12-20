@@ -84,7 +84,8 @@ const team = [
   { title: '服务器上的 Agent', body: '连上的 Linux 服务器也进名册。配了模型是 Agent，没配的只借工具。', href: '/docs/servers-and-hands/', link: '了解服务器与手', image: serversShot, alt: '名册里服务器那一行（示例数据）：两台服务器上的 Agent 和一只只借工具的手' },
 ];
 
-// 两组页签（「全程看得见」和「写代码要用的」）用同一套结构：一张大图配一句话。size 是窗口在舞台里的宽度。
+// 「全程看得见，要用的都有」一节的页签：一张大图配一句话。前三个讲过程看得见，后六个是写代码要用的功能，
+// 在同一条页签栏里用一道分隔线隔开。size 是窗口在舞台里的宽度。
 type View = { id: string; tab: string; title: string; body: string; href: string; link: string; image: ImageMetadata; size?: 'narrow' | 'mid'; tint: 'sage' | 'lilac' | 'peach'; alt: string };
 const views: View[] = [
   { id: 'context', tab: '上下文', title: '每次请求带了什么', body: '系统提示词、工具、规则、Skills 和会话，各占多少一眼看清。', href: '/docs/context/', link: '了解上下文管理', image: contextShot, size: 'narrow', tint: 'sage', alt: '上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细和上下文事件' },
@@ -101,7 +102,7 @@ const basics: View[] = [
 ];
 // 没有配图的基础功能只列名字，每项链到文档。
 const moreBasics = [['Bash', 'bash'], ['审批策略', 'tools-and-approvals'], ['Browser Use', 'browser'], ['联网搜索', 'web-tools'], ['工作区与 Worktree', 'workspaces'], ['会话与分支', 'sessions'], ['文件预览', 'file-preview'], ['命令行', 'cli']];
-const tabGroups = { views, basics };
+const features = [...views, ...basics];
 
 const footer = [
   { title: '产品', items: [['下载', RELEASES_URL], ['更新日志', '/updates/'], ['开发计划', '/roadmap/']] },
@@ -334,37 +335,15 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
       </div>
     </section>
 
-    <section class="band" id="visible" aria-labelledby="visible-title">
+    <section class="band" id="features" aria-labelledby="features-title">
       <div class="wrap">
         <div class="head">
-          <h2 id="visible-title">全程看得见，管得住</h2>
-          <p>模型看到了什么、做了哪几步、哪一步问过你，都查得到。</p>
+          <h2 id="features-title">全程看得见，要用的都有</h2>
         </div>
-        <div class="tabs" role="tablist" aria-label="看得见的三件事">
-          {tabGroups.views.map((view, index) => <button type="button" role="tab" id={`tab-${view.id}`} aria-controls={`panel-${view.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{view.tab}</button>)}
+        <div class="tabs" role="tablist" aria-label="过程和功能">
+          {features.map((view, index) => <button type="button" role="tab" class:list={[index === views.length && 'tabs-split']} id={`tab-${view.id}`} aria-controls={`panel-${view.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{view.tab}</button>)}
         </div>
-        {tabGroups.views.map((view, index) => <div class="tab-panel" role="tabpanel" id={`panel-${view.id}`} aria-labelledby={`tab-${view.id}`} hidden={index !== 0}>
-          <div class:list={['tab-stage', `tint-${view.tint}`, view.size && `is-${view.size}`]}>
-            <div class="window"><Image src={view.image} alt={view.alt} format="webp" quality={88} widths={[720, 1200, 1800]} sizes="(max-width: 1080px) 88vw, 840px" /></div>
-          </div>
-          <div class="tab-text">
-            <h3>{view.title}</h3>
-            <p>{view.body}</p>
-            <a class="link" href={sitePath(view.href)}>{view.link}</a>
-          </div>
-        </div>)}
-      </div>
-    </section>
-
-    <section class="band band-white" id="basics" aria-labelledby="basics-title">
-      <div class="wrap">
-        <div class="head">
-          <h2 id="basics-title">写代码要用的，都有</h2>
-        </div>
-        <div class="tabs" role="tablist" aria-label="基础功能">
-          {tabGroups.basics.map((view, index) => <button type="button" role="tab" id={`tab-${view.id}`} aria-controls={`panel-${view.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{view.tab}</button>)}
-        </div>
-        {tabGroups.basics.map((view, index) => <div class="tab-panel" role="tabpanel" id={`panel-${view.id}`} aria-labelledby={`tab-${view.id}`} hidden={index !== 0}>
+        {features.map((view, index) => <div class="tab-panel" role="tabpanel" id={`panel-${view.id}`} aria-labelledby={`tab-${view.id}`} hidden={index !== 0}>
           <div class:list={['tab-stage', `tint-${view.tint}`, view.size && `is-${view.size}`]}>
             <div class="window"><Image src={view.image} alt={view.alt} format="webp" quality={88} widths={[720, 1200, 1800]} sizes="(max-width: 1080px) 88vw, 840px" /></div>
           </div>
@@ -427,7 +406,7 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
     demo?.querySelector('[data-approve]')?.addEventListener('click', () => decide('approved', '已批准，空闲后生效', '[data-undo]'));
     demo?.querySelector('[data-undo]')?.addEventListener('click', () => decide('pending', '已撤销', '[data-approve]'));
 
-    // 页面上有两组标签：「它怎么改自己」的四步（竖排）和「全程看得见」的三件事（横排）。
+    // 页面上有两组标签：「它怎么改自己」的四步（竖排）和「全程看得见，要用的都有」的九个页签（横排）。
     for (const list of document.querySelectorAll<HTMLElement>('[role="tablist"]')) {
       const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
       const [next, prev] = list.getAttribute('aria-orientation') === 'vertical' ? ['ArrowDown', 'ArrowUp'] : ['ArrowRight', 'ArrowLeft'];
