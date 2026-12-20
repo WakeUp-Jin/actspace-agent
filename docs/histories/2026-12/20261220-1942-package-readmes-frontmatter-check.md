@@ -19,7 +19,7 @@
 - **补上这一项**：每个能力目录的 README（`packages/<能力>/README.md`）要以 `---` 包起来的 frontmatter 开头，里面 `description` 和 `kind` 都有值。没有这一块、这一块不在文件开头、没有收尾的 `---`，报 `no frontmatter`；缺哪个键，或者键后面没写值，报 `frontmatter has no description` / `frontmatter has no kind`。
 - **没构建时也查**：这一项只读 README，不读构建出来的插件清单。必需的「仓库基础检查」不安装、不构建，也会拦。失败时不带「先重新构建」的提示。
 - **测试**：`scripts/test/package-readmes.test.mjs` 加 3 例：README 不以 frontmatter 开头；缺 `description` 或 `kind`，或者只有键没有值；按命令行跑、没有构建产物时照样报错。原有用例里写对了的 README 夹具补上 frontmatter。
-- **文档**：`packages/README.md`「检查」一节和插件结构设计 §8.3 把「`packages/` 下没有第一级包」也列在这个脚本名下，实际是 `check:packages` 里的 `check-package-boundaries.mjs` 查的，两处改成指向它。技术债「文档检查」一条去掉已经解决的 frontmatter 部分。
+- **文档**：`packages/README.md`「检查」一节和插件结构设计 §8.3 把「`packages/` 下没有第一级包」也列在这个脚本名下，实际是 `check:packages` 里的 `check-package-boundaries.mjs` 查的，两处改成指向它。`packages/README.md` 里「没有构建产物时只检查结构」改成「跳过这两列，其余照常检查」，免得让人以为 frontmatter 这一项没构建时不查。技术债「文档检查」一条去掉已经解决的 frontmatter 部分。
 
 ### 🧠 Design Intent (Why)
 

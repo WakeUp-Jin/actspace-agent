@@ -121,7 +121,7 @@ pnpm test:package-readmes # README 检查脚本自己的测试
 
 重新构建之后还报生成文件过期，再重新生成并提交：`pnpm generate:plugin-loader`（`packages/core/runtime/cordis.yml` 和 CLI 的恢复清单）、`pnpm generate:actspace-docs`（actspace-docs 的生成页）、`node scripts/generate-shared-modules.mjs`（共享模块名单）。前两条是从构建产物生成的，顺序不能反：拿旧的构建产物重新生成，写进去的是旧内容。
 
-`check-package-readmes` 检查：每个能力目录有 README 且 frontmatter 有 `description` 和 `kind`；每个包都在所在目录 README 的包表里，包表里没有不存在的包；每个目录都在上面的能力目录表里、包数一致；包表的类别和默认开关与插件清单一致。包是不是都放在 `packages/<能力>/<包>` 这一层，由 `check:packages` 检查，不在这里。类别和默认的核对读 `@actspace/runtime` 的构建产物，所以先 `pnpm build:deps`；没有构建产物时只检查结构。构建比源码旧时，写对了的 README 也会在这两列上报对不上，这种失败的输出末尾会提示先重新构建。
+`check-package-readmes` 检查：每个能力目录有 README 且 frontmatter 有 `description` 和 `kind`；每个包都在所在目录 README 的包表里，包表里没有不存在的包；每个目录都在上面的能力目录表里、包数一致；包表的类别和默认开关与插件清单一致。包是不是都放在 `packages/<能力>/<包>` 这一层，由 `check:packages` 检查，不在这里。类别和默认的核对读 `@actspace/runtime` 的构建产物，所以先 `pnpm build:deps`；没有构建产物时跳过这两列，其余照常检查。构建比源码旧时，写对了的 README 也会在这两列上报对不上，这种失败的输出末尾会提示先重新构建。
 
 ## 6. 其他
 
