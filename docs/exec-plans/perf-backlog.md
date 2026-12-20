@@ -75,6 +75,7 @@
 | S1 | Host | **TypeScript 编译器。** `packages/composition/cordis-adapter/src/plugin-artifact.ts` 校验插件制品时用它解析每个模块、核对 import。Host 每次启动，内置插件的 72 个模块一共被解析 213 次（发布时 72 次，之后每次准入再解析，共 141 次），9.4 MB | 编译器一个文件 8.7 MB；加载约 0.3 秒，解析和核对约 1.3 秒，合起来约 1.6 秒，是同一轮量到的启动到就绪（2.68 秒）的六成。不加载它、不解析时常驻内存少约 105 MB | 进行中 | 2026-12-20 定了 A + B，实现另开 PR，没有另开执行计划。三个方案和实测见下面「S1 的方案」 |
 | S4 | 渲染端 | **首屏入口 chunk。** 设置、扩展、Space、轨迹、Markdown 编辑器、数学公式、Mermaid 已经按需加载，剩下的都在入口里 | 入口 JS 2,035 KB（gzip 后约 603 KB），CSS 252 KB | 待查 | 加 `--sourcemap` 构建一次，看入口里各个依赖占多少，再决定拆什么 |
 | S5 | Host | **启动时的工作量和数据量的关系没有测过。** 预算量的是全新的数据目录，会话多、会话长的时候启动要读多少文件没有规模测试 | 未量 | 待查 | 合成 100 个和 1,000 个会话的数据目录各启动一次，数启动期间读的文件数和字节数，写成规模测试 |
+| S6 | 桌面主进程 | **TypeScript 编译器，主进程自己用不到。** 主进程入口 `src/main/index.ts` 的第一行 import 是 `./service`，它从 `@actspace/agent-host/admin` 取三个函数（`acquireDesktopLauncher`、`readHostOwner`、`verifyHostOwner`）。这个入口的依赖链经过 `@actspace/cordis-adapter` 的 `index.js`，于是 `plugin-artifact.ts` 顶部的 `import ts`（S1）也被执行。整个加载在 `app.whenReady` 之前同步完成 | 在 Linux 安装包里用自带的 Electron 以 Node 模式单独加载这个入口，和「把 `typescript` 换成空模块」轮流各跑 15 次取中位数：241 毫秒对 54 毫秒，多出的 187 毫秒是读入、解析、执行编译器；常驻内存 142 MB 对 108 MB，强制回收之后 135 MB 对 109 MB。对窗口出现时间的影响没有单独量 | 待做（跟着 S1） | S1 的 A + B 做完后，只要 `plugin-artifact.ts` 顶部的 `import ts` 也改成用到时再加载，这里不用另外改。做完在安装包里核对一次：主进程的模块缓存里没有 `typescript`。桌面主进程现在不在启动预算里，到时候值得加一条 |
 
 #### S1 的方案（2026-12-19 提出，2026-12-20 定了 A + B）
 
