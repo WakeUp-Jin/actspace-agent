@@ -44,6 +44,7 @@
 ## 用户消息
 
 - 用户消息用卡片显示；超长内容两态折叠：默认只露约 88px（`overflow-hidden`、无滚动条，底部随主题翻转的渐隐遮罩暗示还有内容）；点击展开到 `min(240px, 32vh)` 并内部滚动；**收起只通过点击卡片以外的任意位置**，再点卡片不收起；存在文本选区（拖选复制）时不触发展开。未超过折叠高度的短消息无手型光标、无遮罩、无点击交互。
+- 是否超过折叠高度，由所有用户消息共用的一个 `ResizeObserver` 在浏览器排完版之后量（`UserMessage.tsx` 的 `observeContentOverflow`），挂载时不读布局，原因见 [性能约定](../../coding-standards/perf-memory-conventions.md) 第 7 条。量到之前按折叠高度排版、无遮罩、不可点，所以遮罩和手型光标比首帧晚一帧出现；视口外的轮等滚到附近才量；内容或卡片宽度变化后重新量。
 - 提问卡片不吸顶，跟着内容滚走；滚出视野后的一行提问条见轮次导航规范。
 
 ## 编辑提问重发
@@ -226,6 +227,12 @@
 - 普通回复、Thinking、工具行、completed 工具默认黑灰文本，完成后回到 muted，不逐条变绿。
 - running 的圆点 / 细环可用少量 operational；approval 用 warning，failed / error 用 danger；`+N` / `-N` 与 diff 行用低饱和 addition / removal token，不复用 Toggle 或危险按钮底色。
 - 工具流以文本流为主，不引入彩色 timeline pill 或卡片墙。
+
+## 入场动画
+
+- 消息行（`.message-row`）的根元素带入场动画（`rise-in` 或 `fade-in`，220–260ms），只在这一行刚挂载时播：打开会话时看得见的那几轮、新发的消息、新来的回复、展开的过程。
+- 每一轮是 `content-visibility: auto`，视口外的轮被跳过渲染，里面各行的动画要等这一轮第一次被渲染出来才会开始。所以一轮挂载约 300ms 后，当时已有、还没开始播的行会被关掉 `animation`（`conversation/entry-animation.ts`）：往上翻历史、点轮次导航跳过去时，旧消息直接显示，不再淡入一遍。
+- `.message-row` 根元素上的 `animation` 只用来做入场。别的动画（转圈、扫光）放在里面的元素上，否则也会被关掉。
 
 ## 渲染出错
 
