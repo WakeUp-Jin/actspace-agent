@@ -117,7 +117,9 @@ pnpm check:docs           # 包含 check-package-readmes：README 与目录、�
 pnpm test:package-readmes # README 检查脚本自己的测试
 ```
 
-`check:packages` 接在 `pnpm test:scripts` 里，`pnpm test`、`pnpm test:changed` 和 CI 都会跑它。它要读 `@actspace/runtime` 的构建产物，没构建过先跑 `pnpm build:deps`。报生成文件过期时，按提示重新生成并提交：`pnpm generate:plugin-loader`（`packages/core/runtime/cordis.yml` 和 CLI 的恢复清单）、`node scripts/generate-shared-modules.mjs`（共享模块名单）、`pnpm generate:actspace-docs`（actspace-docs 的生成页）。
+`check:packages` 接在 `pnpm test:scripts` 里，`pnpm test`、`pnpm test:changed` 和 CI 都会跑它。其中三步读的是 `@actspace/runtime` 的构建产物，不是源码：插件清单、`cordis.yml` 和恢复清单、actspace-docs 的生成页。没构建过时它们只提示先构建。改过源码、切过分支或拉过新提交之后还没重新构建时，它们拿旧产物和新源码比，会报出清单对不上或生成文件过期；这时先跑 `pnpm build:deps` 再重跑检查，失败的输出里也有这句提示。
+
+重新构建之后还报生成文件过期，再重新生成并提交：`pnpm generate:plugin-loader`（`packages/core/runtime/cordis.yml` 和 CLI 的恢复清单）、`pnpm generate:actspace-docs`（actspace-docs 的生成页）、`node scripts/generate-shared-modules.mjs`（共享模块名单）。前两条是从构建产物生成的，顺序不能反：拿旧的构建产物重新生成，写进去的是旧内容。
 
 `check-package-readmes` 检查：每个能力目录有 README 且 frontmatter 有 `description` 和 `kind`；每个包都在所在目录 README 的包表里，包表里没有不存在的包；每个目录都在上面的能力目录表里、包数一致；包表的类别和默认开关与插件清单一致；`packages/` 下没有第一级包。类别核对读 `@actspace/runtime` 的构建产物，所以先 `pnpm --filter @actspace/runtime build`；没有构建产物时只检查结构。
 

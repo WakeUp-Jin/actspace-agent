@@ -163,7 +163,7 @@ pnpm build
 | 什么时候 | 跑什么 |
 |---|---|
 | 写代码、修一个失败 | `pnpm test <测试文件>`（只跑这一个文件）或 `pnpm test <包名>` |
-| 一段改动做完 | `pnpm test:changed`：改动的包、直接依赖它们的包、提到改动文件的脚本测试、全部静态检查（其中 `check:packages` 要读 `@actspace/runtime` 的构建产物，没构建过先跑 `pnpm build:deps`）。它会提示哪些包改了源码没改测试、哪些包的 `dist` 比源码旧、有没有删掉测试文件或用例、有没有动到守卫的基线 |
+| 一段改动做完 | `pnpm test:changed`：改动的包、直接依赖它们的包、提到改动文件的脚本测试、全部静态检查（其中 `check:packages` 要读 `@actspace/runtime` 的构建产物：没构建过，或者构建之后切过分支、拉过新提交，先跑 `pnpm build:deps`，它失败时也会这样提示）。它会提示哪些包改了源码没改测试、改动的包里哪些 `dist` 比源码旧、有没有删掉测试文件或用例、有没有动到守卫的基线 |
 | 提 PR 前 | `pnpm test` 全量一次；或者推上去交给 CI |
 
 `pnpm test <包名>` 和 `pnpm --filter <包名> test` 跑的内容一样，前者输出精简，并且不读开发机的用户级 git 配置：有的测试会真的跑 `git commit`，提交签名、fsmonitor 这类配置能让它慢到超时。加 `--list` 只列出会跑什么。
