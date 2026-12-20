@@ -97,6 +97,7 @@
     "check:test-suite": "node scripts/check-test-suite.mjs",
     "check:perf-guards": "node scripts/check-perf-guards.mjs",
     "check:startup-budget": "node scripts/check-startup-budget.mjs",
+    "check:guard-data": "node scripts/check-guard-data.mjs",
     "check:actions": "node scripts/run-bash.mjs ./scripts/check-action-pinning.sh",
     "repo:stats": "node scripts/repo-stats.mjs",
     "refactor:stats": "node scripts/refactor-stats.mjs",
