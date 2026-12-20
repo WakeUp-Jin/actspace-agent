@@ -4,9 +4,7 @@ import PreviewHead from '../../components/preview/PreviewHead.astro';
 import { sitePath } from '../../lib/site-path';
 
 const candidates = [
-  { href: '/preview/yao/', name: 'A　六根横条', note: '白底、黑色横条、一处朱红。每根横条一句话，第五根等你批准。' },
-  { href: '/preview/review/', name: 'B　一张 diff', note: '减号行是多数 Agent 的做法，加号行是 ActSpace。' },
-  { href: '/preview/usual/', name: 'C　常见样子', note: '深色底、一句话、产品界面大图，和 Linear、Cursor 一个路子。' },
+  { href: '/preview/warm/', name: 'D　暖白', note: '照 Claude Code 官网的路子：暖白底、衬线大标题，左边一句话，右边是可以点「批准」的演示。整页都做了。' },
 ];
 ---
 <!doctype html>
@@ -15,7 +13,7 @@ const candidates = [
 <body>
   <main>
     <h1>官网改版候选</h1>
-    <p>三个方向各做了首屏和下面一节的开头，只看长相和路子，文字和细节选定后再改。</p>
+    <p>第一轮的 A、B、C 三个方向用户都不要，已经删掉。现在只有按用户选的参照做的这一个。</p>
     <ul>
       {candidates.map((item) => <li><a href={sitePath(item.href)}>{item.name}</a><span>{item.note}</span></li>)}
     </ul>
