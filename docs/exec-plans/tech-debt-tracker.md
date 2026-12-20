@@ -24,6 +24,7 @@
 | 2026-09-26 | 内容边界 CSS | `styles/markdown.css`、`diff.css`、`tool-result.css`、`web-tool.css` 内部仍用 px 字号。 | 这些文件服务模型输出和第三方 DOM，改为 `var(--text-act-*)` 前需逐个对照渲染结果。 |
 | 2026-11-09 | 图标尺寸 | `front-视觉token规范.md` §12 定了图标尺寸档位（12 / 14 / 16 / 18 / 20 / 22），但 renderer 与 web 里仍有约 190 处 `size={11 / 13 / 15 / 17 / 19 / 21}` 等非档位值（15 约 100 处、13 约 85 处），没有纳入 `check:frontend-tokens`。 | 按区域在 Electron 里对照收敛到相邻档位（13→14、15→16），改完再给脚本加 `size` 档位规则；期间不新增非档位值。 |
 | 2026-09-26 | 未迁移的按钮形态 | 菜单项（Composer 命令菜单、模型列表）、下拉触发器（Composer 模式 / 模型选择器）、分段控件（预览 / 源码切换）仍是各自的样式常量；Composer 附件删除按钮、Sidebar 会话行置顶 / 归档等内联按钮未改为 `IconButton`。2026-10-06：消息操作菜单和 `SettingsSelect` 已由 Desktop 前端重构 16 改用 `ui/Menu`、`ui/Select`；原生按钮数由 `check:frontend-tokens` 的基线守住，不再增加。 | Composer 的随 09 迁移；分段控件见下面「基础组件」一行。 |
+| 2026-12-20 | 弱化文字的对比度 | `text-faint`（时间戳、元信息、说明小字）在浅色主题的四种底色上对比度不到 4.5：`sidebar` 4.21、`surface-subtle` 4.28、悬停 4.02、选中 3.80；深色主题在浮层和选中底色上是 4.40。`text-muted` 在浅色的选中底色上是 4.46。`check:frontend-theme` 的对比度门槛只查强调色调色板，不查文字层级和背景层级的组合。2026-12-20 把 20 处用错 `text-subtle` 的文字换成了 `faint` 或 `muted`，其中不可用工具的名字、本地更新进度对话框里的日志路径落在 `surface-subtle` 上，仍是 4.28。 | 调整 `faint`（必要时连同 `muted`）的色值，让它在各种底色上都到 4.5，再给 `check:frontend-theme` 加「文字层级 × 背景层级」的门槛。几档文字色怎么分是设计取舍，方案定了再改。 |
 
 ## Desktop 前端组件遗留
 
