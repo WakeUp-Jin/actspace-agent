@@ -60,3 +60,56 @@
 - `packages/README.md`
 - `docs/design-docs/agent-plugin-runtime/agent-testing.md`
 - `docs/exec-plans/tech-debt-tracker.md`
+
+---
+
+## [2026-12-20 19:30] | Task: 包 README 检查的类别、默认对不上时也提示先重新构建
+
+### 🤖 Execution Context
+
+- **Agent ID**: `Cursor Cloud Agent`
+- **Base Model**: `Claude Fable 5.2`
+- **Runtime**: `Cursor 云端 Linux 虚拟机，Node.js 22 和 pnpm`
+
+### 📥 User Query
+
+> （上一轮合入后，在列出的后续事项里选了这一项）给 `pnpm check:docs` 里的包 README 检查也加上提示，只在类别、默认对不上时打印。
+
+### 🛠 Changes Overview
+
+**Scope:** `scripts/check-package-readmes.mjs`、`scripts/rebuild-hint.mjs`、脚本测试、文档。
+
+**Key Actions:**
+
+- **类别、默认对不上时多一句提示**：`check-package-readmes.mjs` 报出这两列对不上时，输出末尾说明这两列的核对读的是构建产物，先跑 `pnpm build:deps` 再重跑。
+- **别的失败不带**：包不在表里、包数不对、缺 README 这些和构建无关，输出和原来一样。两种失败同时出现时提示照样打印，句子里写明它针对的是这两列。
+- **共用的句子能写明范围**：`scripts/rebuild-hint.mjs` 的那句话改成可以填读构建产物的是哪一部分。`check:packages` 里三步的输出一字不变。
+- **测试**：`scripts/test/package-readmes.test.mjs` 加 3 例，把脚本拷进临时仓库按命令行跑：没构建过（跳过并说明）；构建比源码旧（对不上并带提示，换成新的构建后通过）；和构建无关的失败（不带提示，再配上旧构建则两种一起报）。
+- **文档**：`packages/README.md`「检查」一节写上构建比源码旧时的表现，构建命令改成 `pnpm build:deps`；技术债「文档检查」一条更新。
+
+### 🧠 Design Intent (Why)
+
+上一轮重放时发现这项检查有同样的问题：12 月 17 日的构建配 `main` 的源码，`pnpm check:docs` 和 `pnpm run ci` 报 7 处类别、默认对不上，涉及的 README 都是对的，重新构建后通过。这两条命令是提交前要跑的，失败的输出里看不出原因在构建。
+
+和 `check:packages` 那三步不同，这个脚本大部分检查项只读 README 和目录，和构建无关。所以提示只在这两列对不上时打印。
+
+怎么知道一次失败里有没有这两列的：脚本本来就支持不带清单运行（没构建过时只查结构），失败时不带清单再查一遍，多出来的失败就是这两列的。这样不用改检查函数的返回值，也不用靠报错文字去认；以后往「有清单才查」的部分加新的检查项，也自动算在内。第二遍只在失败时跑，读的是同一批 README。
+
+技术债里这一条的后续动作是让脚本直接读源码里的清单。改成那样之后误报就没有了，这句提示连同第二遍检查可以一起删掉，所以这次对脚本的改动都放在命令行入口那几行里。
+
+构建命令从 `pnpm --filter @actspace/runtime build` 改成 `pnpm build:deps`：清单要导入七十多个插件包构建出来的 manifest，「默认」一列就是从那里来的，只构建运行时包不会更新它们。
+
+### Unverified & Leftovers（未验证与遗留）
+
+- **已验证**：新加的 3 例里，后两例在改动前的脚本上失败；改动后这份测试 12 例全部通过。重放旧构建：`node scripts/check-package-readmes.mjs`、`pnpm check:docs`、`pnpm run ci` 的输出末尾都有提示；再删掉包表里的一行制造一条和构建无关的失败，8 条一起报、提示还在；`pnpm build:deps` 之后检查通过，那条和构建无关的失败单独出现时不带提示。
+- **未验证**：新测试只在 Linux 上跑过。
+- **遗留**：误报本身还在，要等脚本改成读源码里的清单（技术债「文档检查」一条）。
+- **发现但没处理**：`packages/README.md` 和插件结构设计 §8.3 写这个脚本还检查能力目录 README 的 frontmatter 有 `description` 和 `kind`，脚本里没有这一项。删掉一个目录 README 的这两行，`pnpm check:docs` 照样通过。已补进技术债同一条。
+
+### 📁 Files Modified
+
+- `scripts/check-package-readmes.mjs`
+- `scripts/rebuild-hint.mjs`
+- `scripts/test/package-readmes.test.mjs`
+- `packages/README.md`
+- `docs/exec-plans/tech-debt-tracker.md`
