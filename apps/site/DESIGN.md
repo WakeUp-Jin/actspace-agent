@@ -37,10 +37,10 @@
 ```bash
 pnpm --filter @actspace/site build
 pnpm --filter @actspace/site fonts:check   # 只看缺哪些字，不联网
-pnpm --filter @actspace/site fonts         # 重新生成两个子集和 fonts.css，要能访问 fonts.googleapis.com
+pnpm --filter @actspace/site fonts         # 重新生成两个子集和 fonts.css，要有 curl、能访问 fonts.googleapis.com
 ```
 
-脚本是 `scripts/heading-font.mjs`，从 `dist/` 里找字：所有页面的 h1、首页的 h2 / h3、带 `data-serif` 属性的元素进 `core`；文档和博客正文的 h2 进 `sections`。**给 h1 以外的元素用衬线时，在标签上加 `data-serif`**，脚本才找得到。`fonts.css` 和 `heading-chars.json` 是脚本生成的，不要手改。
+脚本是 `scripts/heading-font.mjs`。它用 curl 下载（只走 https，字体地址必须在 fonts.gstatic.com 上），先下到临时目录，确认是 woff2 而且不超过 1MB 才换掉仓库里的文件。它从 `dist/` 里找字：所有页面的 h1、首页的 h2 / h3、带 `data-serif` 属性的元素进 `core`；文档和博客正文的 h2 进 `sections`。**给 h1 以外的元素用衬线时，在标签上加 `data-serif`**，脚本才找得到。`fonts.css` 和 `heading-chars.json` 是脚本生成的，不要手改。
 
 ## 全站骨架
 

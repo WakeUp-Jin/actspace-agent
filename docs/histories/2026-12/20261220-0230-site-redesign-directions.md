@@ -59,6 +59,7 @@
 - 全站共用：`styles/tokens.css` 换成暖白这一套颜色；`styles/global.css` 重写（页头 68px、深色页脚、8px 圆角按钮、下划线链接、手机上的菜单）；`SiteHeader.astro`、`SiteFooter.astro` 重写；仓库和下载地址挪到 `lib/site-links.ts`。
 - 标题字体改成两层：`scripts/heading-font.mjs` 从构建产物里找标题用字，生成 `src/assets/fonts/` 下两个子集和 `styles/fonts.css`；完整字体的 101 个分片放在 `public/fonts/heading/`，由页面底部的样式表按需加载。`package.json` 加 `fonts`、`fonts:check` 两个命令。
 - 其余页面：文档（标题区去掉底板、h1 和 h2 用衬线、链接和行内代码改中性色）、博客列表、博客文章、更新日志、开发计划、404 都按新样子改。
+- 推上去以后 CodeQL 对 `heading-font.mjs` 报了三条：用正则替换去标签（不完整的清理）、把网络上拿到的数据直接写进文件（两处）。去标签改成逐字扫；下载改成和仓库里其他下载脚本一样用 curl，只走 https、字体地址限定在 fonts.gstatic.com，先下到临时目录，确认是 woff2 且不超过 1MB 才换掉仓库里的文件。重新生成的两个子集和原来逐字节一致。
 - 分享卡片 `public/brand/og-default.png` 按新样子重画，源稿是新增的 `pages/preview/og.astro`。
 - `assets/screenshots/docs/subagent-running.png` 用桌面端示例数据重拍（旧图露出本机路径）。
 - 检查程序报出来顺手修的：博客正文引用块去掉左边条；代码注释和行号的灰色加深到 4.5:1；蓝色博客封面（02）上的字从米白换成深蓝。
