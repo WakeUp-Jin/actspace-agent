@@ -4,6 +4,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
+import { exitIfBuildMissing, regenerateHint } from "./rebuild-hint.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const runtimeDir = join(root, "packages/core/runtime");
@@ -24,6 +25,7 @@ async function loadCatalog() {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  exitIfBuildMissing(root, ["packages/core/runtime/dist/plugin-catalog.js"]);
   const { PLUGIN_CATALOG: catalog, seedDisabledPlugins, SEED_DISABLED_HOST_ENTRIES } = await loadCatalog();
   const disabled = new Set(seedDisabledPlugins());
   const expected = renderPluginLoader(catalog);
@@ -42,7 +44,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (await readFile(target, "utf8").catch(() => "") !== expected) stale.push("packages/core/runtime/cordis.yml");
     if (await readFile(fallback, "utf8").catch(() => "") !== source) stale.push("apps/cli/src/runtime-v2/recovery-catalog.ts");
     if (stale.length > 0) {
-      console.error(`${stale.join(" and ")} ${stale.length > 1 ? "are" : "is"} out of date. Run \`pnpm generate:plugin-loader\`.`);
+      console.error(`${stale.join(" and ")} ${stale.length > 1 ? "are" : "is"} out of date.\n${regenerateHint("pnpm generate:plugin-loader")}`);
       process.exit(1);
     }
     console.log("plugin loader (cordis.yml) and recovery catalog are up to date");
