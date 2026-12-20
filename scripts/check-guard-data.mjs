@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 守住「守卫数据只能收紧」（`pnpm check:guard-data`；CI 里是 guard-data.yml 的「守卫数据检查」）。
-// 守卫数据是各项检查的存量基线、测试清单、规模测试清单、性能守卫清单和启动预算（GUARD_DATA）。
+// 守卫数据是各项检查的存量基线、测试清单、规模测试清单、性能守卫清单、启动预算和前端首屏体积预算（GUARD_DATA）。
 // 它们记的是现在允许的例外和上限：往松的方向改一处，对应的检查就少管一处，而那项检查自己照样通过，
 // 所以要另外比一次。这里把目标分支上的每份数据和当前的比，列出变松的地方：
 //   计数基线      某个文件的数变大，或多出一个文件
@@ -9,6 +9,7 @@
 //   规模测试清单  少了一个入口或它的规模测试，多了一条「还没有规模测试」
 //   性能守卫清单  少了一条守卫，或守卫下少了一个登记的用例
 //   启动预算      上限变大，允许的第三方包变多，必须懒加载的 chunk 变少
+//   首屏体积预算  上限变大
 //   另外          整份数据被删，本脚本被改
 // 跟着文件改名挪了位置的条目不算放宽，新增一份守卫数据也不算。规则看不懂的改动按放宽报。
 // 有放宽就以 1 退出。确实要放宽：先得到用户同意，在 PR 说明里写明，再由维护者给 PR 加上 APPROVAL_LABEL 标签；
@@ -19,7 +20,7 @@ import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** 各项检查的存量基线和清单（含性能守卫清单、启动预算）。 */
+/** 各项检查的存量基线、清单和预算。 */
 export const GUARD_DATA = /^scripts\/([\w-]+-(baseline|manifest|coverage|budget)|perf-guards)\.json$/;
 /** 维护者用来放行的 PR 标签。.github/workflows/guard-data.yml 里写的是同一个名字。 */
 export const APPROVAL_LABEL = "允许放宽守卫";
@@ -37,7 +38,8 @@ export const RULES = {
   "scripts/test-suite-manifest.json": testSuiteManifest,
   "scripts/scale-test-coverage.json": scaleCoverage,
   "scripts/perf-guards.json": perfGuards,
-  "scripts/startup-budget.json": startupBudget,
+  "scripts/startup-budget.json": budget((section) => (Object.hasOwn(STARTUP_BUDGET, section) ? STARTUP_BUDGET[section] : undefined)),
+  "scripts/frontend-bundle-budget.json": budget(() => BUNDLE_BUDGET),
 };
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -164,29 +166,39 @@ function perfGuards(base, head, moved) {
   return items;
 }
 
-/** 启动预算的每个字段往哪边算放宽：max 是上限，allow 是允许出现的名单，keep 是必须留着的名单。 */
-const BUDGET_FIELDS = {
+/** 预算的一个字段往哪边算放宽：max 是上限，allow 是允许出现的名单，keep 是必须留着的名单，note 是只作说明的数，变大、变小、删掉都不算。 */
+function budgetField(kind, was, now, where) {
+  if (kind === "note") return now === undefined || typeof now === "number" ? [] : [`${where}：${JSON.stringify(now)} 不是数`];
+  if (now === undefined) return [`${where} 没了`];
+  if (kind === "max") return typeof now === "number" && now <= was ? [] : [`${where}：上限 ${was} → ${now}`];
+  if (kind === "allow") return list(now, where).filter((name) => !list(was, where).includes(name)).map((name) => `${where} 多了 ${name}`);
+  return list(was, where).filter((name) => !list(now, where).includes(name)).map((name) => `${where} 少了 ${name}`);
+}
+
+/** 预算：`{ 段: { 字段: 值 } }`。fieldsOf 给出一段里每个字段是哪一种，不认识的段返回 undefined。 */
+function budget(fieldsOf) {
+  return (base, head) => {
+    const sections = [...new Set([...Object.keys(record(base, "顶层")), ...Object.keys(record(head, "顶层"))])].filter((section) => fieldsOf(section));
+    const items = unknownFields(base, head, sections);
+    for (const section of sections) {
+      // 目标分支上没有的是新加的一段，多管了一处。
+      if (base[section] === undefined) continue;
+      const [fields, before, after] = [fieldsOf(section), record(base[section], section), record(head[section], section)];
+      items.push(...unknownFields(before, after, Object.keys(fields), `${section}.`));
+      for (const [field, kind] of Object.entries(fields)) if (before[field] !== undefined) items.push(...budgetField(kind, before[field], after[field], `${section}.${field}`));
+    }
+    return items;
+  };
+}
+
+/** 启动预算（check-startup-budget.mjs）：Host 就绪前加载的代码，渲染端首屏的 JS 和 CSS。 */
+const STARTUP_BUDGET = {
   host: { modules: "max", ownBytes: "max", externalBytes: "max", externalPackages: "allow" },
   renderer: { initialJsBytes: "max", initialCssBytes: "max", lazyChunks: "keep" },
 };
 
-function startupBudget(base, head) {
-  const items = unknownFields(base, head, Object.keys(BUDGET_FIELDS));
-  for (const [section, fields] of Object.entries(BUDGET_FIELDS)) {
-    if (base[section] === undefined) continue;
-    const [before, after] = [record(base[section], section), record(head[section], section)];
-    items.push(...unknownFields(before, after, Object.keys(fields), `${section}.`));
-    for (const [field, kind] of Object.entries(fields)) {
-      const [was, now, where] = [before[field], after[field], `${section}.${field}`];
-      if (was === undefined) continue;
-      if (now === undefined) items.push(`${where} 没了`);
-      else if (kind === "max") { if (!(typeof now === "number" && now <= was)) items.push(`${where}：上限 ${was} → ${now}`); }
-      else if (kind === "allow") items.push(...list(now, where).filter((name) => !list(was, where).includes(name)).map((name) => `${where} 多了 ${name}`));
-      else items.push(...list(was, where).filter((name) => !list(now, where).includes(name)).map((name) => `${where} 少了 ${name}`));
-    }
-  }
-  return items;
-}
+/** 前端首屏 JS 体积预算（check-frontend-bundle-size.mjs）：每个构建产物一段。measuredBytes 是登记上限时量到的大小，超出时用来说明多了多少。 */
+const BUNDLE_BUDGET = { measuredBytes: "note", maxBytes: "max" };
 
 /**
  * 逐份比对，返回放宽了的地方：`[{ file, items, note? }]`。

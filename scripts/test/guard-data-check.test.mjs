@@ -141,6 +141,20 @@ test("启动预算：上限变大、允许的第三方包变多、必须懒加�
   assert.deepEqual(edit((head) => { head.host.modules = 90; head.host.externalPackages.pop(); head.renderer.lazyChunks.push("mermaid.core"); }), []);
 });
 
+test("前端首屏体积预算：上限变大、一段没了上限算放宽；量到的大小怎么变都不算", () => {
+  const file = "scripts/frontend-bundle-budget.json";
+  const base = { desktop: { measuredBytes: 1725918, maxBytes: 1780000 }, web: { measuredBytes: 591538, maxBytes: 610000 } };
+  const edit = (change) => { const head = structuredClone(base); change(head); return items(file, base, head); };
+
+  assert.deepEqual(edit((head) => { head.desktop = { measuredBytes: 1790000, maxBytes: 1850000 }; }), ["desktop.maxBytes：上限 1780000 → 1850000"]);
+  assert.deepEqual(edit((head) => { delete head.web; }), ["web.maxBytes 没了"]);
+  assert.deepEqual(edit((head) => { head.web.gzipBytes = 200000; }), ["web.gzipBytes：脚本不认识这个字段，说不清是不是放宽"]);
+  assert.deepEqual(edit((head) => { head.web.measuredBytes = "591 kB"; }), ['web.measuredBytes："591 kB" 不是数']);
+
+  assert.deepEqual(edit((head) => { head.desktop = { measuredBytes: 1700000, maxBytes: 1760000 }; head.web.measuredBytes = 600000; head.site = { measuredBytes: 90000, maxBytes: 100000 }; }), []);
+  assert.deepEqual(edit((head) => { delete head.desktop.measuredBytes; }), []);
+});
+
 test("看不懂的改动按放宽报：不认识的字段动了、结构不对、JSON 坏了", () => {
   const budget = { host: { modules: 100, graceMs: 50 }, renderer: {}, cli: { modules: 10 } };
   assert.deepEqual(items("scripts/startup-budget.json", budget, { ...budget, host: { modules: 100, graceMs: 80 } }), ["host.graceMs：脚本不认识这个字段，说不清是不是放宽"]);
@@ -157,9 +171,9 @@ test("看不懂的改动按放宽报：不认识的字段动了、结构不对�
 test("整份删掉算放宽；新增一份不算；没登记规则的数据改了要先登记", () => {
   assert.deepEqual(items("scripts/perf-guards.json", { guards: [] }, null), ["整份删掉了"]);
   assert.deepEqual(items("scripts/perf-guards.json", null, { guards: [] }), []);
-  assert.deepEqual(items("scripts/bundle-size-budget.json", null, { max: 1 }), []);
-  assert.deepEqual(items("scripts/bundle-size-budget.json", { max: 1 }, { max: 2 }), ["scripts/check-guard-data.mjs 的 RULES 里没有登记这份数据怎么算放宽，先补上"]);
-  assert.deepEqual(items("scripts/bundle-size-budget.json", { max: 1 }, { max: 1 }), []);
+  assert.deepEqual(items("scripts/made-up-budget.json", null, { max: 1 }), []);
+  assert.deepEqual(items("scripts/made-up-budget.json", { max: 1 }, { max: 2 }), ["scripts/check-guard-data.mjs 的 RULES 里没有登记这份数据怎么算放宽，先补上"]);
+  assert.deepEqual(items("scripts/made-up-budget.json", { max: 1 }, { max: 1 }), []);
 });
 
 test("改了判断放宽的脚本自己也要放行；第一次加进来不用", () => {
@@ -178,8 +192,8 @@ test("仓库里的每份守卫数据都登记了规则，规则看得到每个�
     const data = JSON.parse(readFileSync(join(repoRoot, file), "utf8"));
     // 同一份数据换个排版：规则要能读完整份而不报任何东西。
     assert.deepEqual(result(file, JSON.stringify(data), JSON.stringify(data, null, 4)), [], file);
-    // 把一个字段换成规则没见过的值：不能当作没看见。启动预算的字段在第二层。
-    const holders = file === "scripts/startup-budget.json" ? Object.keys(data).map((section) => [section]) : [[]];
+    // 把一个字段换成规则没见过的值：不能当作没看见。两份预算的字段在第二层。
+    const holders = file.endsWith("-budget.json") ? Object.keys(data).map((section) => [section]) : [[]];
     for (const path of holders) {
       const holder = path.reduce((value, key) => value[key], data);
       for (const key of Array.isArray(holder) ? [0] : Object.keys(holder)) {
