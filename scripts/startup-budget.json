@@ -1,7 +1,7 @@
 {
   "host": {
-    "modules": 1079,
-    "ownBytes": 7281595,
+    "modules": 1078,
+    "ownBytes": 7010716,
     "externalBytes": 710225,
     "externalPackages": [
       "@deepseek-ai/cordis",
