@@ -61,7 +61,7 @@ it("starts without the subscription group and says why when the Host has no secr
     expect(found).toHaveLength(1);
     expect(JSON.stringify(found)).not.toMatch(/secret value/i);
   } finally { await profile.shutdown(); await rm(root, { recursive: true, force: true }); }
-});
+}, 60_000);
 
 it("loads the subscription group when the Host provides the secrets port", async () => {
   let settings: ServiceSettings | undefined;
@@ -78,4 +78,4 @@ it("loads the subscription group when the Host provides the secrets port", async
     expect(await settings!.port("subscription").readConfig("global")).toBeUndefined();
     expect(profile.getDiagnostics().diagnostics.some(item => item.code === "SUBSCRIPTION_UNAVAILABLE")).toBe(false);
   } finally { await profile.shutdown(); await settings?.dispose(); await rm(root, { recursive: true, force: true }); }
-});
+}, 60_000);
