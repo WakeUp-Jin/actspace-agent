@@ -21,7 +21,7 @@
 - **不可用时的提示跟着分开**：`plugin.ts` 挂载时接住 `PowerShellProbeError`，工具照常登记，调用返回 `CAPABILITY_UNAVAILABLE`，提示是「PowerShell is unavailable: <哪个解释器、为什么> ActSpace checks again the next time it starts.」，不再建议安装。没安装时的提示不变。其他异常照旧抛出，不会被当成探测失败。
 - **Windows 用例的时限**：`pwsh.windows.test.ts` 里每条用例和 `beforeAll` 的时限统一成 60 秒（原来 12～20 秒），两处等输出的 `vi.waitFor` 从 8 秒改成 30 秒。两组用例在 `beforeAll` 里找解释器时，探测时限用 45 秒，不跟产品的 20 秒。
 - **新用例**：`lifecycle.test.ts` 加两条。一条测 `discoverPowerShell` 在探测失败时改选、全部失败、非探测异常三种情况。另一条测 `probeVersion` 怎么把启动结果分成可用、不是 PowerShell、探测失败三类：`probeVersion` 多了一个可以换掉「启动进程」那一步的参数，用例传假的启动结果进去，不真的起进程，三个系统上都跑；它还断言默认时限不低于 20 秒。新增 `probe-failure.test.ts`，把 `discoverPowerShell` 换成假的，测插件挂载后三处（服务的 `unavailableReason`、权限拒绝、执行失败）给出的提示。`pwsh.windows.test.ts` 末尾加一条只在 Windows 上跑的，用 1 毫秒时限探测系统自带的 PowerShell，断言报的是探测超时。
-- **文档**：`packages/shell/tool-pwsh/README.md` 和 `agent-windows-shell.md` 写明时限、冷启动的数、探测失败和没安装的区别；技术债表「Windows 桌面体验」加一条遗留；新增一篇学习文档。
+- **文档**：`packages/shell/tool-pwsh/README.md` 和 `agent-windows-shell.md` 写明时限、冷启动的数、探测失败和没安装的区别；技术债表「Windows 桌面体验」加一条遗留；新增一篇学习文档；发布记录加 2026-12-20 的一条问题修复。
 
 ### 🧠 Design Intent (Why)
 
@@ -74,3 +74,4 @@
 - `docs/exec-plans/tech-debt-tracker.md`
 - `docs/learnings/2026-12/startup-limits-need-first-launch-numbers.md`（新增）
 - `docs/learnings/README.md`
+- `docs/releases/feature-release-notes.md`
