@@ -1,4 +1,5 @@
 // 首屏插件舞台：任务推进时点亮用到的插件，插件可悬停查看说明、点击开关。
+// 任务做完后长出一个虚线框的新插件（Agent 提出、等你批准的修改），下一遍开始前收回去。
 // 只在舞台进入视口时播放；离开视口或切到后台就停表，回来从头播。
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const NARROW = '(max-width: 1180px)';
@@ -12,6 +13,8 @@ export interface PluginStage {
   settle(): void;
   all(names: string[]): void;
   clear(): void;
+  /** 显示或收回 Agent 提出的那个新插件。 */
+  propose(show: boolean): void;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -47,12 +50,13 @@ export function createPluginStage(
   const svg = root.querySelector<SVGSVGElement>('svg.stage-lines')!;
   const tip = root.querySelector<HTMLElement>('.tip')!;
   const mods = [...root.querySelectorAll<HTMLButtonElement>('.m')];
+  const fresh = root.querySelector<HTMLElement>('[data-new]');
   const disabled = new Set<string>();
   const used = new Set<string>();
   const mod = (name: string) => mods.find((m) => m.dataset.m === name)!;
 
   const sync = () => {
-    svg.querySelectorAll<SVGGElement>('g').forEach((g) => {
+    svg.querySelectorAll<SVGGElement>('g[data-m]').forEach((g) => {
       const m = mod(g.dataset.m!);
       if (m.dataset.st) g.dataset.st = m.dataset.st; else delete g.dataset.st;
       if (disabled.has(g.dataset.m!)) g.dataset.off = ''; else delete g.dataset.off;
@@ -68,7 +72,7 @@ export function createPluginStage(
     const b = target.getBoundingClientRect();
     const x = (v: number) => v - sr.left;
     const y = (v: number) => v - sr.top;
-    for (const m of mods) {
+    for (const m of fresh && !fresh.hidden ? [...mods, fresh] : mods) {
       const a = m.getBoundingClientRect();
       const side = m.dataset.side as Side;
       let d: string; let ex: number; let ey: number;
@@ -88,7 +92,7 @@ export function createPluginStage(
         d = Math.abs(sx - ex) < 1 ? `M${sx} ${sy}V${ey}` : roundedPath([[sx, sy], [sx, my], [ex, my], [ex, ey]]);
       }
       const g = document.createElementNS(SVG_NS, 'g');
-      g.dataset.m = m.dataset.m;
+      if (m === fresh) g.dataset.new = ''; else g.dataset.m = m.dataset.m;
       for (const cls of ['base', 'flow']) {
         const path = document.createElementNS(SVG_NS, 'path');
         path.setAttribute('class', cls);
@@ -126,9 +130,14 @@ export function createPluginStage(
       used.clear();
       sync();
     },
+    propose(show) {
+      if (!fresh || fresh.hidden === !show) return;
+      fresh.hidden = !show;
+      draw();
+    },
   };
 
-  const showTip = (m: HTMLButtonElement) => {
+  const showTip = (m: HTMLElement) => {
     const [name, text] = (m.dataset.tip ?? '').split('|');
     const sr = root.getBoundingClientRect();
     const a = m.getBoundingClientRect();
@@ -165,6 +174,12 @@ export function createPluginStage(
     m.addEventListener('focus', () => { if (m.matches(':focus-visible')) showTip(m); });
     m.addEventListener('blur', hideTip);
   }
+  if (fresh) {
+    fresh.addEventListener('mouseenter', () => showTip(fresh));
+    fresh.addEventListener('mouseleave', hideTip);
+    fresh.addEventListener('focus', () => { if (fresh.matches(':focus-visible')) showTip(fresh); });
+    fresh.addEventListener('blur', hideTip);
+  }
   return api;
 }
 
@@ -190,7 +205,9 @@ export function playWhenVisible(root: HTMLElement, start: () => void, stop: () =
 }
 
 // 首屏任务：窗口按桌面端真实界面重画，用到的插件各自对应窗口里一处看得见的变化。
-// 关掉插件会按新配置重跑（Browser Use 这个任务用不到，开关不重跑）。
+// 关掉插件会按新配置重跑；这个任务用不到的几个（IDLE）开关不重跑。
+const IDLE = new Set(['web', 'browser', 'image', 'bg']);
+const TODOS = ['找可复用的校验函数', '补邮箱和密码校验', '跑测试'];
 type Category = 'sys' | 'tools' | 'rules' | 'skills' | 'sum' | 'conv';
 const CATEGORIES: Category[] = ['sys', 'tools', 'rules', 'skills', 'sum', 'conv'];
 const LIMIT = 200;
@@ -228,7 +245,7 @@ export function initializeHeroStage() {
   let playing = false;
   let rerun = 0;
   const stage = createPluginStage(root, app, root.querySelector('[data-hero-count]'), (name) => {
-    if (name === 'browser') return;
+    if (IDLE.has(name)) return;
     clock.stop();
     clearTimeout(rerun);
     if (playing || reduced) rerun = window.setTimeout(run, 450);
@@ -282,6 +299,17 @@ export function initializeHeroStage() {
     put(`<div class="row"><span class="v">${verb}</span><span class="p">${path}</span>${extra}${CHEV}</div>`, cls);
   const done = (el?: HTMLElement) => el?.classList.remove('run');
 
+  // 待办：一张卡，做完一步勾一步（0 没开始，1 进行中，2 做完）。全做完后收成一行。
+  let todoCard: HTMLElement | null = null;
+  let todoState: number[] = [];
+  const todo = (index: number, state: number) => {
+    if (!todoCard) return;
+    todoState[index] = state;
+    const finished = todoState.filter((item) => item === 2).length;
+    const list = finished === TODOS.length ? '' : `<ol>${TODOS.map((text, i) => `<li data-s="${todoState[i]}"><i></i>${text}</li>`).join('')}</ol>`;
+    todoCard.innerHTML = `<div class="th">${icon(list ? 'm6 9 6 6 6-6' : 'm9 18 6-6-6-6', 13)}${finished} of ${TODOS.length} To-dos Completed</div>${list}`;
+  };
+
   // 压缩开着：越过阈值立刻压；关着：最多涨到 97%，不会超出上限。
   const compress = () => {
     compressed = true;
@@ -303,7 +331,10 @@ export function initializeHeroStage() {
   const reset = () => {
     clock.stop();
     stage.clear();
-    ctx = { sys: 4.2, tools: 12.8, rules: 3.1, skills: 0, sum: 5.4, conv: 118 };
+    stage.propose(false);
+    todoCard = null;
+    todoState = TODOS.map(() => 0);
+    ctx = { sys: 4.2, tools: 12.8, rules: on('rules') ? 3.1 : 0, skills: 0, sum: 5.4, conv: 118 };
     compressed = false;
     renderContext();
     events = 0;
@@ -350,12 +381,21 @@ export function initializeHeroStage() {
       send.classList.add('stop');
       ph.textContent = '继续追问，运行中发送会进入队列…';
       if (on('panel')) { panel.classList.add('open'); panelBtn.classList.add('on'); stage.light(['panel']); }
+      if (on('rules')) { stage.light(on('panel') ? ['panel', 'rules'] : ['rules']); event('规则', '3.1K', 'AGENTS.md，每次请求都带上', 'rules'); }
     });
+    if (on('todo')) {
+      step(900, () => { todoCard = put('<div class="card todo"></div>'); stage.light(['todo']); todo(0, 1); });
+    }
     step(700, () => {
       flow = put('<div class="collapse"><div class="feed flow"></div></div>').firstElementChild as HTMLElement;
       started = performance.now();
     });
 
+    // 搜索
+    if (on('search')) {
+      step(900, () => { r = row('Searched files', '"validate" · 6 个结果'); stage.light(['search']); add('conv', 0.6); });
+      step(0, () => done(r));
+    }
     // 读取 + 渐进披露
     if (on('read')) {
       if (on('prog')) {
@@ -388,11 +428,12 @@ export function initializeHeroStage() {
       step(800, () => { done(r); r = row('Read', 'src/lib/rules.ts'); add('conv', 8.1); event('检索结果', '+23.7K', '子 Agent 已关闭，检索内容都留在主会话', 'warn', true); });
       step(0, () => done(r));
     }
+    step(0, () => { todo(0, 2); todo(1, 1); });
     // 编辑
     if (on('edit')) {
       step(1000, () => { r = row('Edit', 'src/lib/validate.ts', ' <u>+24</u> <s>-3</s>'); stage.light(['edit']); add('conv', 3.6); });
       step(900, () => { done(r); r = row('Edit', 'src/pages/Login.tsx', ' <u>+7</u>'); add('conv', 1.8); });
-      step(0, () => done(r));
+      step(0, () => { done(r); todo(1, 2); });
     }
     // 终端 + 审批：没改文件时测试照旧失败
     const testOk = on('edit');
@@ -403,11 +444,13 @@ export function initializeHeroStage() {
       const out = put(`<div><div class="row run"><span class="v">Ran</span><span class="p">pnpm test</span>${CHEV}</div>
         <div class="out">${lines.map((line) => `<div>${line}</div>`).join('')}</div></div>`);
       stage.light(['term']);
+      todo(2, 1);
       out.querySelectorAll('.out div').forEach((line, i) => { clock.at(reduced ? 0 : 250 + i * 320, () => { line.classList.add('on'); follow(); }); });
       clock.at(reduced ? 0 : 1700, () => {
         out.querySelector('.row')!.classList.remove('run');
         add('conv', 2.3);
-        event('命令输出', '+2.3K', 'pnpm test · 只留摘要行', 'conv');
+        event('命令输出', '+2.3K', 'pnpm test', 'conv');
+        if (testOk) todo(2, 2);
       });
     };
     if (on('term')) {
@@ -473,8 +516,10 @@ export function initializeHeroStage() {
       h('sum-tok').textContent = on('sub') ? '28.2K' : '51.0K';
       h('sum').hidden = false;
     });
-    step(2400, () => stage.settle());
-    if (!reduced) clock.at(t + 4200, run);
+    // 做完以后，Agent 提出一条对自己的修改：工具那一列末尾多出一个等你批准的新插件。
+    step(1500, () => stage.settle());
+    step(2400, () => stage.propose(true));
+    if (!reduced) clock.at(t + 5600, run);
   }
 
   const redraw = () => stage.draw();

@@ -1,5 +1,5 @@
 /* 首屏插件舞台（components/home/PluginStage.astro）：中间是按桌面端真实界面重画的窗口（侧栏、对话、输入框、上下文面板），
-   四周是可以开关的插件，连线和时间线在 scripts/home-stage.ts。舞台本身的底色、圆角和高度由用它的页面定。
+   四周是可以开关的插件，任务做完后「工具」一列末尾长出一个虚线框的新插件。连线和时间线在 scripts/home-stage.ts。舞台本身的底色、圆角和高度由用它的页面定。
    窗口里的颜色取自桌面端界面，只在窗口内使用。 */
 @keyframes home-pulse { 50% { opacity: 0.3; } }
 @keyframes home-flow { to { stroke-dashoffset: -20; } }
@@ -132,6 +132,16 @@
 .app .agent .st i { font-style: normal; color: var(--app-faint); }
 .app .agent .st .chev { color: var(--app-add); }
 .app .agent .st .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--app-muted); animation: home-pulse 1s infinite; }
+
+/* 待办卡：和桌面端一样，一行「n of m To-dos Completed」，下面每项一个圆圈，进行中转圈，做完划掉。 */
+.app .todo { padding: 6px 11px 7px; background: #fff; }
+.app .todo .th { display: flex; align-items: center; gap: 5px; color: var(--app-muted); }
+.app .todo ol { display: grid; gap: 3px; margin: 5px 0 1px; padding: 0; list-style: none; }
+.app .todo li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.app .todo li i { flex: none; width: 11px; height: 11px; border: 1.4px solid var(--app-faint); border-radius: 50%; }
+.app .todo li[data-s="1"] i { border-color: var(--app-line-strong); border-top-color: var(--app-muted); animation: hero-spin 1s linear infinite; }
+.app .todo li[data-s="2"] { color: var(--app-faint); text-decoration: line-through; }
+.app .todo li[data-s="2"] i { border-color: var(--app-faint); background: var(--app-faint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center / 8px no-repeat; }
 
 .app .appr { background: #fff; }
 .app .appr .hd { display: flex; align-items: center; gap: 7px; padding: 7px 12px; border-bottom: 1px solid var(--app-line); color: var(--app-muted); }
@@ -290,14 +300,41 @@
 .m.off .sw { background: #e4e1d8; }
 .m.off .sw::after { left: 2px; }
 .m.off .t { text-decoration: line-through; text-decoration-color: rgba(29, 28, 26, 0.3); }
+/* Agent 提出、还没批准的新插件：虚线框，右边不是开关而是「待批准」，点它跳到「它怎么改自己」。 */
+.m-new {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px 0 11px;
+  border: 1.5px dashed var(--site-accent, #6d4fc2);
+  border-radius: 10px;
+  background: rgba(251, 250, 247, 0.72);
+  font: 500 12.5px/1 var(--sans);
+  color: var(--site-accent, #6d4fc2);
+  text-decoration: none;
+  white-space: nowrap;
+  animation: hero-rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  transition: background 0.2s;
+}
+.m-new .mi { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.m-new small { margin-left: auto; font-size: 11px; font-weight: 400; }
+.m-new:hover { background: var(--site-accent-soft, #f2eefb); }
+.m-new:focus-visible { outline: 2px solid var(--site-accent, #6d4fc2); outline-offset: 2px; }
+.stage-lines g[data-new] .base { stroke: var(--site-accent, #6d4fc2); stroke-dasharray: 2 5; animation: hero-fade 0.6s 0.2s both; }
+.stage-lines g[data-new] .flow { display: none; }
+.stage-lines g[data-new] circle { fill: none; stroke: var(--site-accent, #6d4fc2); stroke-width: 1.2; animation: hero-fade 0.6s 0.2s both; }
+@keyframes hero-fade { from { opacity: 0; } }
 .g-tools { left: 36px; top: 36px; width: 180px; }
 .g-beh { right: 36px; top: 36px; width: 180px; }
 .g-ctx { left: 50%; bottom: 20px; transform: translateX(-50%); }
 .g-ctx .ms { flex-direction: row; gap: 12px; }
-.g-ctx .m { width: 164px; }
+.g-ctx .m { width: 150px; }
 .count { position: absolute; left: 36px; bottom: 24px; z-index: 2; margin: 0; font: 12px/1.7 var(--mono); color: #5d5a53; }
 .count b { color: var(--ink); font-weight: 500; }
-.count small { display: block; font-size: 11.5px; color: #7b786f; }
+.count small, .more small { display: block; font-size: 11.5px; color: #7b786f; }
+.more { position: absolute; right: 36px; bottom: 24px; z-index: 2; margin: 0; font: 12px/1.7 var(--mono); color: #5d5a53; text-align: right; }
 .tip {
   position: absolute;
   z-index: 6;
@@ -350,8 +387,9 @@
   .app { position: relative; left: auto; top: auto; bottom: auto; width: 100%; height: 470px; transform: none; }
   .grp { position: static; width: auto; transform: none; }
   .grp .ms, .g-ctx .ms { flex-direction: row; flex-wrap: wrap; gap: 8px; }
-  .grp .m, .g-ctx .m { width: auto; height: 34px; }
-  .count { position: static; }
+  .grp .m, .g-ctx .m, .m-new { width: auto; height: 34px; }
+  .count, .more { position: static; text-align: left; }
+  .more small { display: inline; margin-left: 8px; }
 }
 @media (max-width: 640px) {
   .app .panel.open { width: 0; border-left-color: transparent; }
