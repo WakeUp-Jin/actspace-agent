@@ -16,7 +16,7 @@
 
 **Key Actions:**
 
-- **文档搜索**：构建时把每篇文档按小节拆成纯文本索引（`/docs/search-index.json`，31 篇、约 87KB、gzip 32KB），第一次打开搜索框才下载。目录顶上的「搜索文档」入口，或按 `/`、Ctrl/⌘K 打开；多个词都要出现，标题命中排前，结果直达小节锚点；上下键、Enter、Esc。没有新增依赖。
+- **文档搜索**：构建时把每篇文档按小节拆成纯文本索引（`/docs/search-index.json`，31 篇、约 87KB、gzip 32KB），第一次打开搜索框才下载。目录顶上的「搜索文档」入口，或按 `/`、Ctrl/⌘K 打开；多个词都要出现，标题命中排前，结果直达小节锚点，文档本身已经命中时不再为它没有标题的开头段多出一条；上下键、Enter、Esc。没有新增依赖。
 - **文档图注**：图后面紧跟的整段斜体是手写图注，构建时收进 `figcaption`。之前 alt 生成一条图注、下面又一段斜体，每张截图两条说明。
 - **文档占位**：`bash-complete.png` 用渲染进程演示数据（`background-tasks`）补上；Browser Use 那张没有对应场景，正文去掉「待补实拍 · 30」占位框，只留文字，缺图继续记在 `SCREENSHOTS.md`。
 - **表格**：外包一层 `.table-wrap`，表格撑满正文宽度，放不下时外层滚动。原文里手写的 HTML 表格没有外层，CSS 退回「表格自己滚动」。
@@ -40,7 +40,7 @@
 - **遗留**（已登记到 tech-debt-tracker）：
   - Browser Use 文档缺一张网页任务的截图，要接真实的 Chrome 扩展才能拍。
   - 博客里超过 80 行的代码块（最长 104 行）没有折叠，列表封面里的示意图缩小后看不清字——这两件是取舍，没有擅自改。
-  - 首页更新条的最新标题里有 3 个字不在标题字体子集里（走分片，显示正常）；发布记录每次更新都可能出现，跑一次 `pnpm build && pnpm fonts` 可以收进去。
+  - 这一轮新加的发布标题里有 3 个字不在标题字体子集里，已经重新生成子集收进去；以后发布记录每次更新都可能再出现（缺的字走分片，显示正常），跑一次 `pnpm build && pnpm fonts` 即可。
 
 ### 📁 Files Modified
 
@@ -51,4 +51,5 @@
 - `apps/site/src/styles/docs.css`、`apps/site/src/styles/blog-article.css`、`apps/site/src/styles/updates.css`
 - `apps/site/src/content/docs/bash.md`、`apps/site/src/content/docs/browser.md`、`apps/site/src/assets/screenshots/docs/bash-complete.png`、`apps/site/src/lib/screenshots.json`
 - `apps/site/src/lib/test/docs-search.test.ts`、`apps/site/src/lib/test/markdown-plugins.test.ts`
-- `apps/site/DESIGN.md`、`apps/site/SCREENSHOTS.md`、`docs/exec-plans/tech-debt-tracker.md`
+- `apps/site/DESIGN.md`、`apps/site/SCREENSHOTS.md`、`docs/exec-plans/tech-debt-tracker.md`、`docs/releases/feature-release-notes.md`
+- `apps/site/src/assets/fonts/`（标题字体子集重新生成）、`apps/site/src/styles/fonts.css`
