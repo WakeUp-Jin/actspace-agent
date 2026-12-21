@@ -1,11 +1,12 @@
 // Host 启动的规模测试：数据目录里的会话变多、变长，Host 启动到报告就绪为止读的文件数和字节数不能跟着涨。
 // 真的把 Host 启动起来量（先 pnpm build:deps），只数读了哪些文件、多少字节，不量毫秒。
 // 前两条核对计数本身靠得住，后面才是规模对比。带附件的会话单独两条：提交确认过的附件启动时不读；没有待核对名单的旧数据只在头一次启动核对一遍。
+// 最后一条不比规模，守一处固定的开销：发布过的插件制品启动时不重写一遍。
 // 改到这些目录时 pnpm test:changed 会带上这个文件：apps/cli/、packages/host/agent-host/、packages/core/runtime/、packages/core/agent-service/、
-// packages/session/session-persistence-jsonl/、packages/stats/stats-read-model/。别的包的改动由全量测试和 CI 量。
+// packages/session/session-persistence-jsonl/、packages/stats/stats-read-model/、packages/composition/cordis-adapter/。别的包的改动由全量测试和 CI 量。
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -122,4 +123,13 @@ test("带附件的会话从 100 个加到 1,000 个，Host 启动到就绪不打
   assert.deepEqual(sessionReads(small), [], "附件的提交早就确认了，Host 启动时还是去读了附件的状态文件或者它所在会话的日志");
   writeSessions(fixture, withAttachment, { count: 900 });
   assertSameReads(small, await readsUntilReady(), "带附件的会话从 100 个加到 1,000 个");
+});
+
+test("内置插件的制品已经发布过：Host 再启动只核对它们，不在制品目录里建东西", async () => {
+  const artifacts = join(fixture.dataRoot, "harness", "artifacts");
+  // 在目录里建、删一个条目，目录的修改时间就变成当时。先拨到过去，启动之后还在过去，才是什么都没建。
+  const past = new Date("2001-01-01T00:00:00Z");
+  utimesSync(artifacts, past, past);
+  await (await startHost(fixture)).stop();
+  assert.deepEqual(statSync(artifacts).mtime, past, "制品都发布过了，Host 启动时还是在 harness/artifacts/ 下面建了或者删了东西：publishPluginArtifact 对已有的制品只该核对，不该先写一份暂存副本再删掉");
 });
