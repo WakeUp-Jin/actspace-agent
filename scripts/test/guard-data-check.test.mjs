@@ -129,6 +129,7 @@ test("启动预算：上限变大、允许的第三方包变多、必须懒加�
   const file = "scripts/startup-budget.json";
   const base = {
     host: { modules: 100, ownBytes: 2000, externalBytes: 3000, externalPackages: ["ws", "yaml"] },
+    desktopMain: { modules: 30, ownBytes: 700, externalBytes: 200, externalPackages: ["ws"] },
     renderer: { initialJsBytes: 4000, initialCssBytes: 500, lazyChunks: ["SettingsPage", "katex"], singleCopy: { "highlight.js": "Could not find the language" } },
     web: { initialJsBytes: 900, initialCssBytes: 80 },
   };
@@ -136,6 +137,7 @@ test("启动预算：上限变大、允许的第三方包变多、必须懒加�
 
   assert.deepEqual(edit((head) => { head.host.modules = 101; head.renderer.initialCssBytes = 501; head.web.initialJsBytes = 901; }), ["host.modules：上限 100 → 101", "renderer.initialCssBytes：上限 500 → 501", "web.initialJsBytes：上限 900 → 901"]);
   assert.deepEqual(edit((head) => { head.host.externalPackages.push("zod"); }), ["host.externalPackages 多了 zod"]);
+  assert.deepEqual(edit((head) => { head.desktopMain.ownBytes = 701; head.desktopMain.externalPackages.push("typescript"); }), ["desktopMain.ownBytes：上限 700 → 701", "desktopMain.externalPackages 多了 typescript"]);
   assert.deepEqual(edit((head) => { head.renderer.lazyChunks.shift(); }), ["renderer.lazyChunks 少了 SettingsPage"]);
   assert.deepEqual(edit((head) => { head.renderer.singleCopy = {}; }), ["renderer.singleCopy 少了 highlight.js"]);
   // 换成一段别处也有、或者哪里都只出现一次的文字，两份就数不出来了。脚本分不清，交给人看。
@@ -144,6 +146,7 @@ test("启动预算：上限变大、允许的第三方包变多、必须懒加�
 
   // 收紧的方向：上限变小、允许的包变少、多管一个 chunk 或一个库、给 Web 端也登记这两样。
   assert.deepEqual(edit((head) => { head.host.modules = 90; head.host.externalPackages.pop(); head.renderer.lazyChunks.push("mermaid.core"); head.renderer.singleCopy.katex = "KaTeX parse error"; }), []);
+  assert.deepEqual(edit((head) => { head.desktopMain = { modules: 29, ownBytes: 700, externalBytes: 200, externalPackages: [] }; }), []);
   assert.deepEqual(edit((head) => { head.web = { initialJsBytes: 800, initialCssBytes: 80, lazyChunks: ["SettingsPage"], singleCopy: { "highlight.js": "Could not find the language" } }; }), []);
 });
 

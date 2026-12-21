@@ -4,11 +4,12 @@
 //   - `module` and `codec` resolve;
 //   - every package with `src/plugin.ts` is in the catalog or in PLUGIN_PACKAGES_OUTSIDE_DEFAULT;
 //   - the desktop app bundle's manifests and apps/cli/cordis.yml only mention catalogued plugins.
-// Reads the built runtime (`pnpm --filter @actspace/runtime build` first).
+// Reads the built runtime, not the source: run `pnpm build:deps` first, and again after the source changes.
 import { access, readFile, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { REBUILD_HINT, exitIfBuildMissing } from "./rebuild-hint.mjs";
 
 const packageOf = specifier => specifier.split("/").slice(0, 2).join("/");
 
@@ -88,6 +89,7 @@ export function parseLoaderEntries(yaml) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
   const runtimeDir = join(repoRoot, "packages/core/runtime");
+  exitIfBuildMissing(repoRoot, ["packages/core/runtime/dist/plugin-catalog.js"]);
   const require = createRequire(join(runtimeDir, "package.json"));
   const catalogModule = await import(pathToFileURL(join(runtimeDir, "dist/plugin-catalog.js")).href);
   const cliEntries = parseLoaderEntries(await readFile(join(repoRoot, "apps/cli/cordis.yml"), "utf8"));
@@ -100,7 +102,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     cliEntries,
   });
   if (failures.length > 0) {
-    process.stderr.write(`plugin catalog check failed (${failures.length}):\n${failures.join("\n")}\n`);
+    process.stderr.write(`plugin catalog check failed (${failures.length}):\n${failures.join("\n")}\n${REBUILD_HINT}\n`);
     process.exitCode = 1;
   } else {
     process.stdout.write(`plugin catalog check passed (${catalogModule.PLUGIN_CATALOG.length} catalog rows)\n`);

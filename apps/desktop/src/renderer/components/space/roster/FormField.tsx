@@ -22,7 +22,7 @@ export function FormField({ label, required = false, hint, htmlFor, children }: 
 }
 
 const TEXT_INPUT_CLASS =
-  "w-full min-w-0 rounded-act-sm border border-line bg-surface px-2.5 text-act-sm text-text-main outline-none transition-colors placeholder:text-text-subtle hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15 disabled:cursor-not-allowed disabled:opacity-55";
+  "w-full min-w-0 rounded-act-sm border border-line bg-surface px-2.5 text-act-sm text-text-main outline-none transition-colors placeholder:text-text-faint hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15 disabled:cursor-not-allowed disabled:opacity-55";
 
 export const FieldInput = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function FieldInput({ className, ...rest }, ref) {
   return <input ref={ref} spellCheck={false} className={cn(TEXT_INPUT_CLASS, "h-8", className)} {...rest} />;

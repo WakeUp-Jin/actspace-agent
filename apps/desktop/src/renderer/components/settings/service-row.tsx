@@ -130,7 +130,7 @@ export function ServiceDialog({
 }
 
 export const SERVICE_INPUT_CLASS =
-  "h-10 w-full rounded-act-md border border-line bg-surface-subtle px-3 text-act-sm text-text-main outline-none placeholder:text-text-subtle focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 disabled:opacity-55";
+  "h-10 w-full rounded-act-md border border-line bg-surface-subtle px-3 text-act-sm text-text-main outline-none placeholder:text-text-faint focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 disabled:opacity-55";
 
 /**
  * 弹窗里的一个字段：小标题 + 控件，可带一行附注（如数据会发给谁）。

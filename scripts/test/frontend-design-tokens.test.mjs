@@ -305,8 +305,10 @@ test("the current renderer passes the check and matches the native button baseli
 
 // ---- apps/web 扫描根 ----
 
+const TEXT_BACKDROPS = new Set(["bg", "surface", "surface-subtle", "surface-raised", "sidebar", "selected", "sidebar-selected", "hover-overlay"]);
 const lightTokens = ["bg", "surface", "surface-subtle", "surface-raised", "sidebar", "selected", "sidebar-selected", "hover-overlay", "border", "border-strong", "meter-track", "toggle-off", "text", "text-muted", "text-faint", "text-subtle", "action", "action-hover", "on-action", "operational", "operational-hover", "operational-soft", "on-operational", "info", "info-hover", "info-soft", "on-info", "warning", "warning-soft", "on-warning", "danger", "danger-hover", "danger-soft", "on-danger", "on-danger-solid", "success", "success-soft", "on-success", "accent", "accent-hover", "on-accent", "toggle-on", "link", "focus-ring", "operational-focus-ring", "selection"]
-  .map((name) => `--act-color-${name}: #112233;`)
+  // 文字垫在上面的底色给白色，其余给深色：check:frontend-theme 要查文字层级在这些底色上的对比度。
+  .map((name) => `--act-color-${name}: ${TEXT_BACKDROPS.has(name) ? "#ffffff" : "#112233"};`)
   .join(" ");
 
 function makeWebRepo(files) {
@@ -427,4 +429,147 @@ test("theme check script requires base.css to declare color-scheme for every the
 
   const noLight = runThemeCheck({ "styles/base.css": "@media (prefers-color-scheme: dark) { :root { color-scheme: dark; } }\n" });
   assert.match(noLight.stderr, /\[web\] styles\/base\.css does not declare color-scheme: light for the light theme/);
+});
+
+/** 三个主题分支都有的 tokens.css；每个分支可以单独换掉几个 token 的值，`extra` 是追加到各分支末尾的声明。 */
+function themedTokens({ light = {}, dark = {}, system = {} } = {}, extra = {}) {
+  const block = (overrides, more = "") => `${lightTokens.replace(/--act-color-([a-z-]+): [^;]+;/g, (declaration, name) => (name in overrides ? `--act-color-${name}: ${overrides[name]};` : declaration))} ${more}`;
+  return `:root { ${block(light, extra.light)} }\n:root[data-theme="dark"] { ${block(dark, extra.dark)} }\n@media (prefers-color-scheme: dark) { :root[data-theme="system"] { ${block(system, extra.system)} } }\n`;
+}
+const themeProblems = (branches, extra) => runThemeCheck({ "styles/tokens.css": themedTokens(branches, extra) }).stderr.split("\n").filter(Boolean).map((line) => line.replace("frontend theme check failed: [web] ", ""));
+
+test("theme check script holds each text tier to its contrast floor on every backdrop", () => {
+  // 白底上：#767676 是 4.54，#777777 是 4.47；#949494 是 3.03，#959595 是 2.99。
+  assert.deepEqual(themeProblems({ light: { "text-muted": "#767676", "text-faint": "#767676", "text-subtle": "#949494" } }), []);
+
+  const faint = themeProblems({ light: { "text-faint": "#777777" } });
+  assert.equal(faint.length, TEXT_BACKDROPS.size);
+  assert.ok(faint.includes("light --act-color-text-faint #777777 on --act-color-surface #ffffff is 4.47:1 (< 4.5)"), faint.join("\n"));
+  assert.deepEqual(themeProblems({ light: { "text-muted": "#777777" } }).length, TEXT_BACKDROPS.size);
+  assert.deepEqual(themeProblems({ light: { text: "#777777" } }).length, TEXT_BACKDROPS.size);
+
+  // subtle 只做装饰，门槛是 3：4.47 过得了，2.99 过不了。
+  assert.deepEqual(themeProblems({ light: { "text-subtle": "#777777" } }), []);
+  assert.ok(themeProblems({ light: { "text-subtle": "#959595" } }).includes("light --act-color-text-subtle #959595 on --act-color-bg #ffffff is 2.99:1 (< 3)"));
+
+  // 只有一种底色变深时，只报这一格。
+  assert.deepEqual(themeProblems({ light: { "text-faint": "#767676", "hover-overlay": "#eeeeee" } }), [
+    "light --act-color-text-faint #767676 on --act-color-hover-overlay #eeeeee is 3.91:1 (< 4.5)",
+  ]);
+});
+
+test("theme check script checks text contrast in the dark and the follow-system branches too", () => {
+  assert.deepEqual(themeProblems({ dark: { "text-faint": "#767676", selected: "#eeeeee" } }), [
+    "dark --act-color-text-faint #767676 on --act-color-selected #eeeeee is 3.91:1 (< 4.5)",
+  ]);
+  assert.deepEqual(themeProblems({ system: { "text-faint": "#767676", "surface-raised": "#eeeeee" } }), [
+    "system-dark --act-color-text-faint #767676 on --act-color-surface-raised #eeeeee is 3.91:1 (< 4.5)",
+  ]);
+
+  // 暗色只写在媒体查询里的写法（没有 data-theme 分支）也查。
+  const mediaOnly = `:root { ${lightTokens} }\n@media (prefers-color-scheme: dark) { :root { ${lightTokens.replace("--act-color-text-faint: #112233;", "--act-color-text-faint: #777777;")} } }\n`;
+  const problems = runThemeCheck({ "styles/tokens.css": mediaOnly }).stderr;
+  assert.match(problems, /\[web\] system-dark --act-color-text-faint #777777 on --act-color-bg #ffffff is 4\.47:1/);
+  assert.doesNotMatch(problems, /\[web\] light /);
+});
+
+test("theme check script follows var() between tokens and refuses a color it cannot compare", () => {
+  assert.deepEqual(themeProblems({ light: { "text-faint": "#767676", selected: "#eeeeee", "sidebar-selected": "var(--act-color-selected)" } }), [
+    "light --act-color-text-faint #767676 on --act-color-selected #eeeeee is 3.91:1 (< 4.5)",
+    "light --act-color-text-faint #767676 on --act-color-sidebar-selected #eeeeee is 3.91:1 (< 4.5)",
+  ]);
+  assert.deepEqual(themeProblems({ light: { "text-faint": "rgb(119 119 119)", "hover-overlay": "rgb(0 0 0 / 0.05)" } }), [
+    "text contrast check cannot resolve light --act-color-hover-overlay to a hex color",
+    "text contrast check cannot resolve light --act-color-text-faint to a hex color",
+  ]);
+});
+
+// 一个类别的三个 token 加时间轴的两种底，写法同桌面 tokens.css：只写在浅色分支，靠 color-mix 从图表色和系统色派生。
+const categoryTokens = ({ text = 64, selection = 6 } = {}) =>
+  [
+    "--act-trajectory-user: var(--act-chart-series-1);",
+    "--act-trajectory-user-soft: color-mix(in srgb, var(--act-trajectory-user) 14%, var(--act-color-surface));",
+    `--act-trajectory-on-user: color-mix(in srgb, var(--act-trajectory-user) ${text}%, var(--act-color-text));`,
+    "--act-trajectory-timeline: var(--act-color-surface-raised);",
+    `--act-trajectory-timeline-selection: color-mix(in srgb, var(--act-color-text) ${selection}%, var(--act-trajectory-timeline));`,
+  ].join(" ");
+const series = (hex) => `--act-chart-series-1: ${hex};`;
+
+test("theme check script recomputes category colors in every theme branch from the one light definition", () => {
+  const blue = series("#3978b8");
+  assert.deepEqual(themeProblems({}, { light: `${blue} ${categoryTokens()}`, dark: blue, system: blue }), []);
+
+  // 深色分支只换了图表色：类别色的写法还是浅色块那一份，按深色的取值重算后，字和色块都不够。
+  assert.deepEqual(themeProblems({}, { light: `${blue} ${categoryTokens()}`, dark: series("#8fb4d8"), system: blue }), [
+    "dark --act-trajectory-on-user #627f9d on --act-trajectory-user-soft #eff5fa is 3.79:1 (< 4.5)",
+    "dark --act-trajectory-on-user #627f9d on --act-color-surface #ffffff is 4.16:1 (< 4.5)",
+    "dark --act-trajectory-user #8fb4d8 on --act-trajectory-timeline #ffffff is 2.16:1 (< 3)",
+    "dark --act-trajectory-user #8fb4d8 on --act-trajectory-timeline-selection #f1f2f3 is 1.93:1 (< 3)",
+  ]);
+
+  // 分支里换了系统色也一样：跟随系统的分支把文字色调浅，on- 跟着变浅。
+  assert.deepEqual(themeProblems({ system: { text: "#8a8a8a" } }, { light: `${blue} ${categoryTokens()}`, dark: blue, system: blue }).filter((line) => line.includes("trajectory")), [
+    "system-dark --act-trajectory-on-user #567ea7 on --act-trajectory-user-soft #e3ecf5 is 3.56:1 (< 4.5)",
+    "system-dark --act-trajectory-on-user #567ea7 on --act-color-surface #ffffff is 4.25:1 (< 4.5)",
+  ]);
+});
+
+test("theme check script holds category fills and the danger fill to 3:1 on every timeline backdrop", () => {
+  const blue = series("#3978b8");
+  // 选区的底调深到 30%：蓝色色块在它上面只剩 2.43；出错的色块（danger）也垫在这些底上。
+  assert.deepEqual(themeProblems({}, { light: `${blue} ${categoryTokens({ selection: 30 })}`, dark: blue, system: blue }), [
+    "light --act-trajectory-user #3978b8 on --act-trajectory-timeline-selection #b8bdc2 is 2.43:1 (< 3)",
+    "dark --act-trajectory-user #3978b8 on --act-trajectory-timeline-selection #b8bdc2 is 2.43:1 (< 3)",
+    "system-dark --act-trajectory-user #3978b8 on --act-trajectory-timeline-selection #b8bdc2 is 2.43:1 (< 3)",
+  ]);
+  assert.deepEqual(themeProblems({ dark: { danger: "#b0b0b0" } }, { light: `${blue} ${categoryTokens()}`, dark: blue, system: blue }), [
+    "dark --act-color-danger #b0b0b0 on --act-trajectory-timeline #ffffff is 2.16:1 (< 3)",
+    "dark --act-color-danger #b0b0b0 on --act-trajectory-timeline-selection #f1f2f3 is 1.93:1 (< 3)",
+  ]);
+
+  // 算不出来的写法、没有时间轴底色可比：都报，不当作通过。
+  assert.deepEqual(themeProblems({}, { light: `${blue} ${categoryTokens().replace("14%, var(--act-color-surface)", "14%, transparent")}` }).slice(0, 1), [
+    "category color check cannot resolve light --act-trajectory-user-soft to a hex color",
+  ]);
+  assert.deepEqual(themeProblems({}, { light: `${blue} ${categoryTokens().replace(/--act-trajectory-timeline[^;]*;/g, "")}`, dark: blue, system: blue }), [
+    "--act-trajectory-timeline is not defined; category fills have no backdrop to be checked against",
+    "--act-trajectory-timeline is not defined; category fills have no backdrop to be checked against",
+    "--act-trajectory-timeline is not defined; category fills have no backdrop to be checked against",
+  ]);
+});
+
+test("theme check script flags var(--act-*) references that nothing defines", () => {
+  const problems = (files) => runThemeCheck(files).stderr.split("\n").filter(Boolean).map((line) => line.replace("frontend theme check failed: [web] ", ""));
+  assert.deepEqual(
+    problems({
+      "styles/a.css": ".a { color: var(--act-color-gone); border-color: var( --act-color-gone ); background: var(--act-color-gone, #fff); }\n/* var(--act-color-commented) */\n",
+      "pages/A.tsx": 'x = "bg-[var(--act-color-renamed)] text-[var(--act-color-text)]";',
+    }),
+    ["pages/A.tsx references undefined --act-color-renamed", "styles/a.css references undefined --act-color-gone"],
+  );
+
+  // 定义不必在 tokens.css：别的样式表里的声明、组件按名字写进行内样式的都算。
+  assert.deepEqual(
+    problems({
+      "styles/a.css": ".a { --act-local-gap: 4px; width: var(--act-row-progress); gap: var(--act-local-gap); }\n",
+      "pages/A.tsx": 'export const A = () => <i style={{ "--act-row-progress": "40%" }} />;',
+    }),
+    [],
+  );
+});
+
+test("theme check script rejects placeholders colored with text-subtle", () => {
+  const ok = runThemeCheck({
+    "pages/A.tsx": 'x = "text-text-subtle placeholder:text-text-faint";',
+    "styles/a.css": ".a::placeholder { color: var(--act-color-text-faint); }\n.b { color: var(--act-color-text-subtle); }\n",
+  });
+  assert.equal(ok.status, 0, ok.stderr);
+
+  const bad = runThemeCheck({
+    "pages/A.tsx": 'x = "placeholder:text-text-subtle";',
+    "styles/a.css": ".a::placeholder { color: var(--act-color-text-subtle); }\n",
+  });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /\[web\] pages\/A\.tsx colors a placeholder with text-subtle; placeholders use text-faint/);
+  assert.match(bad.stderr, /\[web\] styles\/a\.css colors a placeholder with text-subtle; placeholders use text-faint/);
 });

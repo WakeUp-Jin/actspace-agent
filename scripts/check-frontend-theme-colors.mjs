@@ -81,6 +81,33 @@ const LITERAL_ALLOWLIST = new Map([
 // HtmlRenderView 随功能减法 P3 删除后，不再有必须保留的字面量例外。
 const REQUIRED_LITERAL_EXCEPTIONS = new Map([]);
 
+// 文字层级在每种会垫在它下面的底色上的对比度门槛（front-视觉token规范.md §2）：
+// text / muted / faint 是要读的字，按 WCAG 正文 4.5；subtle 只做装饰，按图形 3。
+const TEXT_TIER_MIN_CONTRAST = [
+  ["--act-color-text", 4.5],
+  ["--act-color-text-muted", 4.5],
+  ["--act-color-text-faint", 4.5],
+  ["--act-color-text-subtle", 3],
+];
+const TEXT_BACKDROP_TOKENS = [
+  "--act-color-bg",
+  "--act-color-sidebar",
+  "--act-color-surface",
+  "--act-color-surface-subtle",
+  "--act-color-surface-raised",
+  "--act-color-hover-overlay",
+  "--act-color-selected",
+  "--act-color-sidebar-selected",
+];
+// 类别色（轨迹页用，front-视觉token规范.md §2）：--act-trajectory-on-<类别> 是类别标签上的字，垫在 --act-trajectory-<类别>-soft 上，
+// 子工具的标签底介于 -soft 和 surface 之间，所以 surface 也查；按正文 4.5。
+// --act-trajectory-<类别> 和 danger 画时间轴的色块，垫在每个 --act-trajectory-timeline* 上；按图形 3。
+const CATEGORY_TOKEN_PREFIX = "--act-trajectory-";
+const CATEGORY_TEXT_MIN_CONTRAST = 4.5;
+const CATEGORY_FILL_MIN_CONTRAST = 3;
+// 占位符是要读的字，归 faint（同上 §1 第 5 条）；subtle 过不了正文的门槛。
+const SUBTLE_PLACEHOLDER_PATTERN = /placeholder:text-text-subtle(?![\w-])|::placeholder\s*\{[^}]*--act-color-text-subtle/;
+
 let currentTarget = "desktop";
 function fail(message) {
   console.error(`frontend theme check failed: [${currentTarget}] ${message}`);
@@ -127,6 +154,46 @@ function collectFiles(directory) {
 function stripComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 }
+
+function contrast(a, b) {
+  const luminance = (hex) =>
+    [1, 3, 5]
+      .map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+      .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+/**
+ * token 的六位 hex。按 blocks 的先后找它的声明：主题块在前，后面可以垫浅色块——主题块没重写的 token 沿用浅色块的写法，
+ * 写法里引用的 token 仍然先按主题块取值（三个块在浏览器里都落在 :root 上，结果相同）。
+ * 值可以是 hex、var(--另一个 token)、color-mix(in srgb, A p%, B)。
+ */
+function resolveHex(blocks, token, hops = 0) {
+  if (hops > 6) return null;
+  for (const block of blocks) {
+    const value = block.match(new RegExp(`(?<![\\w-])${token}\\s*:\\s*([^;]+);`))?.[1].trim();
+    if (value) return colorToHex(blocks, value, hops);
+  }
+  return null;
+}
+
+function colorToHex(blocks, value, hops) {
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+  const alias = value.match(/^var\((--[a-z0-9-]+)\)$/)?.[1];
+  if (alias) return resolveHex(blocks, alias, hops + 1);
+  const mix = value.match(/^color-mix\(\s*in srgb,\s*(\S+)\s+(\d+(?:\.\d+)?)%\s*,\s*(\S+)\s*\)$/);
+  if (!mix) return null;
+  const [first, second] = [mix[1], mix[3]].map((part) => colorToHex(blocks, part, hops + 1));
+  if (!first || !second) return null;
+  const share = Number(mix[2]) / 100;
+  const channel = (offset) => Math.round(parseInt(first.slice(offset, offset + 2), 16) * share + parseInt(second.slice(offset, offset + 2), 16) * (1 - share));
+  return `#${[1, 3, 5].map((offset) => channel(offset).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** 向下取两位，免得 4.499 印成 4.50。 */
+const formatRatio = (ratio) => (Math.floor(ratio * 100) / 100).toFixed(2);
 
 for (const target of TARGETS) {
   currentTarget = target.name;
@@ -177,6 +244,46 @@ for (const target of TARGETS) {
     }
   }
 
+  // 文字层级 × 底色：每个主题分支各查一遍，web 与 desktop 一样。分支缺失已在上面报过，这里跳过。
+  for (const [label, block] of [["light", lightBlock], ["dark", darkBlock], ["system-dark", systemDarkBlock ?? mediaDarkBlock]]) {
+    if (!block) continue;
+    const resolve = (token) => {
+      const hex = resolveHex([block], token);
+      if (!hex) fail(`text contrast check cannot resolve ${label} ${token} to a hex color`);
+      return hex;
+    };
+    const backdrops = TEXT_BACKDROP_TOKENS.map((token) => [token, resolve(token)]).filter(([, hex]) => hex);
+    for (const [tier, minimum] of TEXT_TIER_MIN_CONTRAST) {
+      const text = resolve(tier);
+      if (!text) continue;
+      for (const [backdropToken, backdrop] of backdrops) {
+        const ratio = contrast(text, backdrop);
+        if (ratio < minimum) fail(`${label} ${tier} ${text} on ${backdropToken} ${backdrop} is ${formatRatio(ratio)}:1 (< ${minimum})`);
+      }
+    }
+
+    // 类别色只在浅色块写一遍，这里按当前分支的取值重算。
+    const themed = block === lightBlock || !lightBlock ? [block] : [block, lightBlock];
+    const categoryTokens = [...(lightBlock ?? "").matchAll(new RegExp(`(?<![\\w-])${CATEGORY_TOKEN_PREFIX}([a-z-]+)\\s*:`, "g"))].map((match) => match[1]);
+    const categories = categoryTokens.filter((name) => name.startsWith("on-")).map((name) => name.slice(3));
+    const timelines = categoryTokens.filter((name) => name.startsWith("timeline")).map((name) => `${CATEGORY_TOKEN_PREFIX}${name}`);
+    const fills = categories.length ? [...categories.map((name) => `${CATEGORY_TOKEN_PREFIX}${name}`), "--act-color-danger"] : [];
+    const pairs = [
+      ...categories.flatMap((name) => [`${CATEGORY_TOKEN_PREFIX}${name}-soft`, "--act-color-surface"].map((backdrop) => [`${CATEGORY_TOKEN_PREFIX}on-${name}`, backdrop, CATEGORY_TEXT_MIN_CONTRAST])),
+      ...fills.flatMap((fill) => timelines.map((backdrop) => [fill, backdrop, CATEGORY_FILL_MIN_CONTRAST])),
+    ];
+    if (fills.length && !timelines.length) fail(`${CATEGORY_TOKEN_PREFIX}timeline is not defined; category fills have no backdrop to be checked against`);
+    for (const [foregroundToken, backdropToken, minimum] of pairs) {
+      const [foreground, backdrop] = [foregroundToken, backdropToken].map((token) => resolveHex(themed, token));
+      if (!foreground || !backdrop) {
+        fail(`category color check cannot resolve ${label} ${foreground ? backdropToken : foregroundToken} to a hex color`);
+        continue;
+      }
+      const ratio = contrast(foreground, backdrop);
+      if (ratio < minimum) fail(`${label} ${foregroundToken} ${foreground} on ${backdropToken} ${backdrop} is ${formatRatio(ratio)}:1 (< ${minimum})`);
+    }
+  }
+
   if (target.accents) {
     // 强调色调色板（front-视觉token规范.md §4）：accents.ts 每个 ID 都要有色样 token；
     // 非默认 ID 要有带浅深源值的 data-accent 块，且源值满足对比度门槛；默认 ID 不得定义源值。
@@ -187,16 +294,6 @@ for (const target of TARGETS) {
 
     function hexToken(block, token) {
       return block?.match(new RegExp(`${token}:\\s*(#[0-9a-f]{6})\\s*;`, "i"))?.[1] ?? null;
-    }
-
-    function contrast(a, b) {
-      const luminance = (hex) =>
-        [1, 3, 5]
-          .map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
-          .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
-          .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
-      const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-      return (high + 0.05) / (low + 0.05);
     }
 
     const sharedAccentBlock = findBlock(tokensSource, ':root[data-accent]:not([data-accent="default"])');
@@ -256,6 +353,18 @@ for (const target of TARGETS) {
     if (!definedRootTokens.has(match[1])) fail(`tailwind.css references undefined ${match[1]}`);
   }
 
+  // 其余文件：var(--act-x) 没给回退值时，--act-x 要有定义——样式表里的声明，或者组件按名字写进行内样式、setProperty 的。
+  // 删掉或改名一个 token 后漏改的引用不会报错，那条声明只是悄悄失效。
+  const sources = collectFiles(rendererRoot).map((filePath) => [path.relative(rendererRoot, filePath).split(path.sep).join("/"), stripComments(read(filePath))]);
+  const definedTokens = new Set(
+    sources.flatMap(([relative, source]) => [...source.matchAll(relative.endsWith(".css") ? /(--act-[a-z0-9-]+)\s*:/g : /["'`](--act-[a-z0-9-]+)["'`]/g)].map((match) => match[1])),
+  );
+  for (const [relative, source] of sources) {
+    if (relative === "styles/tailwind.css") continue;
+    const missing = new Set([...source.matchAll(/var\(\s*(--act-[a-z0-9-]+)\s*\)/g)].map((match) => match[1]).filter((token) => !definedTokens.has(token)));
+    for (const token of missing) fail(`${relative} references undefined ${token}`);
+  }
+
   const forbiddenLiteralPattern =
     /(?:text|bg|border|ring|outline|fill|stroke|from|via|to)-(?:black|white)(?:\/\d+)?|(?:text|bg|border|ring|outline|fill|stroke|from|via|to)-\[[^\]]*(?:#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\()[^\]]*\]|\[background:(?:linear|radial|conic)-gradient\([^\]]+\]/gi;
 
@@ -275,6 +384,7 @@ for (const target of TARGETS) {
         fail(`${relative} contains non-theme-aware color utility ${match[0]}`);
       }
     }
+    if (SUBTLE_PLACEHOLDER_PATTERN.test(uncommented)) fail(`${relative} colors a placeholder with text-subtle; placeholders use text-faint`);
   }
 
   for (const [relative, patterns] of target.accents ? REQUIRED_LITERAL_EXCEPTIONS : []) {

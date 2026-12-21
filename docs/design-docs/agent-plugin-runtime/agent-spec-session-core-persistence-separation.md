@@ -30,6 +30,8 @@ Host Cordis 树装配：`session.journal` → `session.storage` → `session.sto
 - 快照：`revision`、`header`、`events`、`integrity`、可选 `problem`。
 - 可选轻量描述：`querySource` / `querySources` 返回必要 Header 字段、完整前缀 seq 与 Provider 不透明 stamp；Runtime 对打开的 Session 额外以 durableSeq 限定。此能力不返回完整语义 snapshot。Runtime 对调用者返回 `{ sources, failedSessionIds }`，逐会话隔离不可读描述符，并附加独立 codecSetDigest；Provider 未实现查询加速时返回 null，由目录调用者走原 Session 路径。
 - 可选查询加速：`readEventBatch(sessionId, { cursor?, throughSeq })`，返回有界 `events`、不透明 `cursor` 与 `done`；不参与恢复、写入或 flush，cursor 只能由同一 Provider/Session 解释。
+- 可选版本指纹：`fingerprint(sessionId)` 返回 Journal 当前物理版本的不透明名字，完整快照可带同名的 `fingerprint`。两者相等，当且仅当对该快照 `refresh` 会报告 `unchanged`。判定只读取不随 Journal 增长的有界内容（JSONL 是一次 stat 加末尾 4 KiB）。Journal 不存在、为空、尾行不完整，或本 Provider 的 writer 打开期间文件被别人改过时返回 null。指纹只能在同一 Provider、同一 Session 下比较。
+- 可选派生数据存放：`readDerived(name)` / `writeDerived(name, content)` 按名字存取调用者从 Journal 推导出来、可以重新推导的文本。读不到就是 null，Provider 可以随时丢弃。JSONL 放在 `cache/<name>.json`，不 fsync。
 
 `inspect` 一次返回快照和 revision，不另造一次 stat 后再 read 的公共时序。revision 是不透明值，只能在同一 Provider identity、同一 Session 下比较；调用者不得解释为文件偏移或数据库版本号。
 
@@ -71,7 +73,14 @@ SessionStore 读取父快照，计算合法 fork 种子，预留子会话的 wri
 
 打开会话的聊天窗口按 Journal 范围读取。Session 详情冷读仍读取完整一致快照后截取窗口；即使语义缓存命中，也仍先 inspect 来源快照。revision 未变时复用语义投影。Usage 派生索引使用新增的有界 `readEventBatch`，JSONL Provider 负责在独立 Worker 中解析并校验连续前缀；Main 与通用 Runtime 不解释物理 cursor。旧磁盘 checkpoint 和全局列表缓存不再作为当前真源，全局列表从当前 Provider 重建。此实现简化了后端边界，但不承诺大历史冷读性能与旧文件索引相同；后续优化应在该契约内测量，不能让通用层重新绕过 Provider 读文件。
 
-`flush` 不再读取冷缓存；已有 live/global 摘要按当前模型更新。Agent 冷打开与显式导出仍可全量加载，本轮没有新增 JSON 文件检查点。
+全局列表的摘要跨运行保留（`session-projection-cache` 的 `SessionSummaryStore`），全部经 Provider 完成：摘要用 `writeDerived` 存放（JSONL 是 `cache/session-summaries.json`），每条摘要和折叠它的那个 Journal 版本的指纹配对。重建列表时先向 Provider 取每个 Session 当前的指纹，和存下的相等就直接用摘要，不相等才整份读取；没有单独的失效逻辑。规则有四条：
+
+- 只在摘要确实是从指纹所指的那些字节折叠出来时才配对。冷读时用快照自带的指纹；Session 释放或 Host 正常退出时，在最后一次 flush 之后、close 之前，只有 durable 水位等于最后一条事件、写入没有被阻断，才把内存里的摘要配上 writer 留下的版本。
+- 存的是归属解析之前的摘要，即 Session 自己记的所有者。挂在父 Session 下的子 Session 显示父 Session 的所有者，父 Session 变了而子 Session 的 Journal 不变，所以在重建列表时按当时的父 Session 解析，不进摘要。
+- 摘要按「摘要版本、Codec 集合摘要、核心投影的 stateVersion」归档，任何一项变了，存下的摘要整份作废。Harness 贡献的投影不参与，它们不影响摘要。改了某个核心投影怎么折叠而没有加它的 stateVersion，升级后的用户会一直看到旧摘要；`packages/core/runtime/src/session/session-summaries.test.ts` 用一份固定的 Journal 钉住折叠结果和这些版本号。
+- 摘要不是真源。文件不存在、读不出来、归档键不同，或者 Provider 没有这两项能力（内存实现），都照旧整份读取；这时第一次重建的用时和原来一样。
+
+`flush` 不再读取冷缓存；已有 live/global 摘要按当前模型更新。Agent 冷打开与显式导出仍可全量加载；除上面的列表摘要外，没有新增 JSON 文件检查点。
 
 ## 6. 替换与验证边界
 

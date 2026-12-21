@@ -75,7 +75,17 @@ Chat 模式下，`tasks.submit` 先校验上传归属与摘要，再由 `chat-at
 `artifacts.read` reads only the requested range. The whole-file digest check is
 remembered per file version (`verified-content.ts`), so a chunked download hashes
 the file once instead of once per chunk. `uploads.begin` counts a device's staged
-bytes from memory; only startup and the periodic cleanup read every upload's state.
+bytes from memory.
+
+Startup and the periodic cleanup read only the uploads that still need a look: the
+staged ones, and the ones pinned for a submission whose task is not known to be in
+the ledger. `host-uploads/unsettled.json` lists them. `tasks.submit` takes a task's
+uploads off the list once the task is accepted, so a Host start opens the Session of
+an attachment only when its submission did not finish. An edit that removes Turns
+puts the uploads of the removed tasks back on the list first, and the next start
+drops the pins those tasks held. The list may name an upload that is settled or
+gone, never the other way round. Data written before the list existed has no file:
+the first start checks every upload once and writes it.
 
 A Host with no model configured (`providers: []`) is a hand: `host.describe` reports `role: "hand"`,
 `sessions.create` and `tasks.submit` answer `NO_MODEL_CONFIGURED`, and the `hand.*` methods

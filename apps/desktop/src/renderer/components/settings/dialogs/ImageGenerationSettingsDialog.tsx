@@ -125,7 +125,7 @@ export function ImageGenerationSettingsDialog({
                   placeholder={current.hasApiKey ? "输入新 Key；留空保持现有 Key" : "sk-..."}
                   aria-label="图片生成服务 API Key"
                   onChange={(event) => setApiKey(event.target.value)}
-                  className="h-10 w-full rounded-act-md border border-line bg-surface-subtle pl-9 pr-3 text-act-sm text-text-main outline-none placeholder:text-text-subtle focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20"
+                  className="h-10 w-full rounded-act-md border border-line bg-surface-subtle pl-9 pr-3 text-act-sm text-text-main outline-none placeholder:text-text-faint focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20"
                 />
               </div>
             </label>

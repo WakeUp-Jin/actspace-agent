@@ -3,7 +3,7 @@ import { fileReferenceBlocks, responseExcerptBlocks } from "@actspace/shared";
 import { validateRunReferences } from "@actspace/shared/composer-reference-validation";
 import { resolveWorkspaceFileReference } from "../node-ports/workspace-file-reference.js";
 import { isDeepStrictEqual } from "node:util";
-import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskConfiguration, type TaskRewind } from "@actspace/shared/runtime-v2";
+import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskConfiguration, type TaskRewind, type TaskSnapshot } from "@actspace/shared/runtime-v2";
 import { HostError, HostRequestError, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
 import type { HostConfig } from "../config.js";
 
@@ -22,6 +22,19 @@ function rewindHostError(error: unknown): HostError | undefined {
   if (code === "REWIND_CONFLICT") return new HostError("CONFLICT", "REWIND_CONFLICT");
   if (code === "REWIND_TURN_NOT_FOUND" || code === "REWIND_INHERITED" || code === "REWIND_UNAVAILABLE") return new HostError("FORBIDDEN", code);
   return undefined;
+}
+
+/** Uploads of the tasks a rewind of this Run can take out of the ledger: the edited Turn's task and every task accepted after it. */
+function rewoundUploadIds(snapshot: TaskSnapshot, runId: string): string[] {
+  const edited = snapshot.runs.find(run => run.runId === runId)?.taskId;
+  const from = snapshot.tasks.find(task => task.taskId === edited)?.acceptedSeq ?? 0;
+  const ids = new Set<string>();
+  for (const task of snapshot.tasks) {
+    if (task.acceptedSeq < from) continue;
+    const original = isRecord(task.content) && task.content.kind === "composer-task" ? task.content.original : undefined;
+    if (isRecord(original) && Array.isArray(original.uploadIds)) for (const id of original.uploadIds) if (typeof id === "string") ids.add(id);
+  }
+  return [...ids];
 }
 
 function revision(input: Params) { return integerParam(input, "revision", Number.MAX_SAFE_INTEGER); }
@@ -72,19 +85,23 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
         }),
       };
     }
+    const ids = params.uploadIds ?? [];
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string")) throw new HostRequestError("Invalid attachment list");
+    const original = { userInput: params.content, uploadIds: ids as string[], fileReferences: params.fileReferences ?? [], responseAnnotations: params.responseAnnotations ?? [] };
+    if (!isRuntimeJsonValue(original)) throw new HostRequestError("Invalid composer value");
+    const snapshot = await app.taskCommand({ sessionId, op: "snapshot" }).then(r => r.snapshot);
     // A rewind replaces the edited Turn; any other submission queues behind the Session's work.
     const admit = async (content: RuntimeJsonValue) => {
       const onAccepted = isHandSession(options, sessionId) ? undefined : options.computerUse?.admit(context, sessionId);
       const authority = onAccepted ? [onAccepted] as const : [] as const;
       if (!rewind) return app.submitTask(sessionId, submissionId, content, agentRunId, ...authority);
+      // The Turns a rewind removes take their tasks out of the ledger, and the next start drops those tasks' pins.
+      const rewound = rewoundUploadIds(snapshot, rewind.runId);
+      if (rewound.length) await uploads.unsettle(rewound);
       try { return await app.rewindAndSubmit(sessionId, rewind, submissionId, content, agentRunId, ...authority); }
       catch (error) { throw rewindHostError(error) ?? error; }
     };
-    const ids = params.uploadIds ?? [];
-    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string")) throw new HostRequestError("Invalid attachment list");
-    const original = { userInput: params.content, uploadIds: ids as string[], fileReferences: params.fileReferences ?? [], responseAnnotations: params.responseAnnotations ?? [] };
-    if (!isRuntimeJsonValue(original)) throw new HostRequestError("Invalid composer value");
-    const previous = positions.bySubmission(await app.taskCommand({ sessionId, op: "snapshot" }).then(r => r.snapshot), submissionId);
+    const previous = positions.bySubmission(snapshot, submissionId);
     if (previous) {
       const stored = previous.content;
       const matches = typeof stored === "string"
@@ -132,7 +149,11 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     };
     progress("submitting");
     try {
-      return await admit(task);
+      const accepted = await admit(task);
+      // The task is in the ledger, so the next start has nothing to check for its uploads. The submission stands
+      // either way: a failure here costs that check, and a failed write is reported by the upload maintenance.
+      if (ids.length) await uploads.confirm(ids as string[]).catch(() => {});
+      return accepted;
     } finally { progress("finished"); }
   });
   add("tasks.lookup", async (params) => {

@@ -4,8 +4,8 @@ import { lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, writeFile }
 import { isBuiltin } from "node:module";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import ts from "typescript";
 import { validatePluginManifest, type PluginManifest } from "./manifest.js";
+import { scanModuleImports, type ModuleImport, type ModuleImports } from "./module-imports.js";
 
 export interface SharedArtifactModule {
   readonly specifier: string;
@@ -30,6 +30,12 @@ export interface PublishPluginArtifact {
   readonly plugin: PluginManifest;
   readonly files: readonly string[];
   readonly sharedModules?: readonly SharedArtifactModule[];
+  /**
+   * Import tables made ahead of time by `scanModuleImports`, by the module file's `artifactHash`. A table is used
+   * only for a file whose bytes have that hash; every other module is parsed. A table decides which imports the
+   * rules check and nothing compares it with the text, so pass only tables made by the build that made the files.
+   */
+  readonly moduleImports?: Readonly<Record<string, ModuleImports>>;
 }
 const manifestFile = "artifact.json";
 /** Bundle context and its preserved source are data, including executable Skill assets. */
@@ -88,12 +94,34 @@ async function verifyShared(modules: readonly SharedArtifactModule[], contents =
   }
 }
 
-/** Validate enumerated ESM imports and rewrite only approved Host module references. */
-function fixedModule(path: string, source: string, files: ReadonlySet<string>, shared: readonly SharedArtifactModule[], restore = false): string {
-  const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const edits: { start: number; end: number; value: string }[] = [];
-  const resolve = (literal: ts.StringLiteralLike) => {
-    const name = literal.text;
+/**
+ * Import tables of the modules this process has parsed or written, by the file's `artifactHash`. Admission still
+ * hashes every file and checks every import against the rules; a table only saves parsing bytes that were parsed
+ * before. Past the limit the table used longest ago is dropped, and that module is parsed again when next admitted.
+ */
+const IMPORT_TABLES_LIMIT = 1024;
+const importTables = new Map<string, ModuleImports>();
+function rememberTable(integrity: string, table: ModuleImports): void {
+  importTables.delete(integrity);
+  importTables.set(integrity, table);
+  if (importTables.size > IMPORT_TABLES_LIMIT) importTables.delete(importTables.keys().next().value!);
+}
+
+/** A module's text, its import table, and the approved Host module behind each import that names one. */
+interface CheckedModule {
+  readonly source: string;
+  readonly table: ModuleImports;
+  /** By position in `table.imports`. */
+  readonly host: ReadonlyMap<number, SharedArtifactModule>;
+}
+
+/** Validate enumerated ESM imports. `integrity` is the `artifactHash` of `bytes`; `scanned` holds tables made ahead of time. */
+async function checkModule(path: string, bytes: Buffer, integrity: string, files: ReadonlySet<string>, shared: readonly SharedArtifactModule[], scanned?: Readonly<Record<string, ModuleImports>>): Promise<CheckedModule> {
+  const source = bytes.toString("utf8");
+  const table = importTables.get(integrity) ?? scanned?.[integrity] ?? await scanModuleImports(source);
+  rememberTable(integrity, table);
+  const host = new Map<number, SharedArtifactModule>();
+  table.imports.forEach(([name], index) => {
     if (name.startsWith("node:") && isBuiltin(name)) return;
     if (name.startsWith("./") || name.startsWith("../")) {
       const target = posix.normalize(posix.join(posix.dirname(path), name));
@@ -102,26 +130,37 @@ function fixedModule(path: string, source: string, files: ReadonlySet<string>, s
     }
     const approved = shared.find(item => item.specifier === name || item.url === name);
     if (!approved) throw new Error(`Unapproved external import ${name} in ${path}`);
-    edits.push({ start: literal.getStart(ast), end: literal.end, value: JSON.stringify(restore ? approved.specifier : approved.url) });
-  };
-  const visit = (node: ts.Node): void => {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
-      if (!ts.isStringLiteral(node.moduleSpecifier)) throw new Error(`Unsupported module specifier in ${path}`);
-      resolve(node.moduleSpecifier);
-    }
-    if (ts.isCallExpression(node)) {
-      if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-        const arg = node.arguments[0];
-        if (node.arguments.length !== 1 || !arg || !ts.isStringLiteralLike(arg)) throw new Error(`Non-literal dynamic import in ${path}`);
-        resolve(arg);
-      }
-      if (ts.isIdentifier(node.expression) && ["require", "eval"].includes(node.expression.text)) throw new Error(`Unsupported dynamic code in ${path}`);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(ast);
-  for (const edit of edits.sort((a, b) => b.start - a.start)) source = source.slice(0, edit.start) + edit.value + source.slice(edit.end);
-  return source;
+    host.set(index, approved);
+  });
+  if (table.rejected) throw new Error(`${table.rejected} in ${path}`);
+  return { source, table, host };
+}
+
+/**
+ * Rewrite only approved Host module references: to the module's URL when publishing, back to its specifier when
+ * relocating. A module that passed the check has no syntax error and was parsed start to end once, so a string
+ * literal replaced by a string literal changes nothing else: the table of the new text follows from the old one
+ * and is kept, and admitting the new text does not parse it.
+ */
+function retarget({ source, table, host }: CheckedModule, reference: (module: SharedArtifactModule) => string): string {
+  if (host.size === 0) return source;
+  // Text and table are built together, so each place in the table is where the text has the literal.
+  const imports = new Array<ModuleImport>(table.imports.length);
+  let text = "";
+  let copied = 0;
+  // A table follows the order the rules check imports, not the text: a decorator's import comes after the import it decorates.
+  for (const index of [...imports.keys()].sort((a, b) => table.imports[a]![1] - table.imports[b]![1])) {
+    const [unchanged, start, end] = table.imports[index]!;
+    const approved = host.get(index);
+    const name = approved ? reference(approved) : unchanged;
+    const literal = approved ? JSON.stringify(name) : source.slice(start, end);
+    text += source.slice(copied, start) + literal;
+    copied = end;
+    imports[index] = [name, text.length - literal.length, text.length];
+  }
+  text += source.slice(copied);
+  rememberTable(artifactHash(text), { imports });
+  return text;
 }
 
 /** Publish enumerated, already-built files. Source files are never imported or overwritten. */
@@ -138,7 +177,7 @@ export async function publishPluginArtifact(input: PublishPluginArtifact): Promi
     if (!entry.module.startsWith("./") || !/\.(mjs|js)$/.test(entry.module) || !files.has(entry.module.slice(2))) throw new Error(`Missing or unsupported ESM artifact entry: ${entry.module}`);
   }
   for (const [path, bytes] of files) {
-    if (isModule(path)) files.set(path, Buffer.from(fixedModule(path, bytes.toString("utf8"), new Set(paths), sharedModules)));
+    if (isModule(path)) files.set(path, Buffer.from(retarget(await checkModule(path, bytes, artifactHash(bytes), new Set(paths), sharedModules, input.moduleImports), module => module.url)));
     else if (!path.startsWith("context/") && !path.startsWith("source/context/") && path.endsWith(".node")) throw new Error(`Native artifact dependency unsupported: ${path}`);
   }
   // Explicit module type prevents a relocated .js file from inheriting ambient package semantics.
@@ -195,7 +234,7 @@ async function verifyArtifact(reference: PluginArtifact, sharedContents: boolean
   for (const file of disk.files) {
     const bytes = await regularFile(reference.root, file.path);
     if (artifactHash(bytes) !== file.integrity) throw new Error(`Artifact integrity mismatch: ${file.path}`);
-    if (isModule(file.path)) fixedModule(file.path, bytes.toString("utf8"), expected, disk.sharedModules);
+    if (isModule(file.path)) await checkModule(file.path, bytes, file.integrity, expected, disk.sharedModules);
   }
   return Object.freeze({ artifactId: reference.artifactId, root: reference.root, manifest: disk });
 }
@@ -222,7 +261,7 @@ export async function relocatePluginArtifact(source: PluginArtifact, target: { r
     for (const file of verified.manifest.files) {
       const bytes = await regularFile(verified.root, file.path);
       if (artifactHash(bytes) !== file.integrity) throw new Error(`Artifact integrity mismatch: ${file.path}`);
-      const content = isModule(file.path) ? fixedModule(file.path, bytes.toString("utf8"), paths, verified.manifest.sharedModules, true) : bytes;
+      const content = isModule(file.path) ? retarget(await checkModule(file.path, bytes, file.integrity, paths, verified.manifest.sharedModules), module => module.specifier) : bytes;
       await mkdir(dirname(join(staging, file.path)), { recursive: true });
       await writeFile(join(staging, file.path), content);
     }

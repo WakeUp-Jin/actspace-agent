@@ -257,11 +257,12 @@
     },
     {
       "id": "startup-budget",
-      "what": "启动时加载的代码不悄悄变多：Host 就绪前加载的模块和第三方包、渲染端和 Web 端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）",
+      "what": "启动时加载的代码不悄悄变多：Host 就绪前、桌面主进程到输入框能用之前加载的模块和第三方包，渲染端和 Web 端首屏的 JS 和 CSS 有上限，整页组件和大依赖按需加载（上限在 scripts/startup-budget.json）。桌面主进程那一条要启动真实的 Electron，设了 ACTSPACE_TEST_DESKTOP=1 才跑：CI 的「构建与原生验证」在 Linux 上每个 PR 都跑，发布流程对解开的 Linux 安装包再跑一次",
       "tests": [
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" },
         { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" },
-        { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" }
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" },
+        { "file": "scripts/test/platform.test.mjs", "name": "native: the desktop main process loads no more code before the composer is usable than the startup budget allows" }
       ]
     },
     {
@@ -271,6 +272,70 @@
         { "file": "packages/im/im-feishu/src/test/lazy-sdk.test.ts", "name": "loads the Feishu SDK on the first call that talks to Feishu, not when the plugin module loads" },
         { "file": "packages/im/im-email/src/test/lazy-libraries.test.ts", "name": "loads imapflow and nodemailer when a mailbox is first connected, not when the plugin module loads" },
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" }
+      ]
+    },
+    {
+      "id": "pwsh-probe-off-mount",
+      "what": "pwsh 插件挂载不等 PowerShell 的版本探测，Host 就绪不用等 PowerShell 启动：探测在后台开始，调用在审批前等它，同时到的调用共用一次；选中的解释器不再探测，没选上时 1 分钟内不重复探测（c0f3664a）",
+      "tests": [
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "mounts without waiting for the probe, and every call waits for the one probe that is running" },
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "checks again a minute after a probe that selected nothing, and keeps the interpreter it then finds" }
+      ]
+    },
+    {
+      "id": "plugin-import-tables",
+      "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript，某个 Agent 名下有自己写的插件时也一样（性能清单「启动」S1、S6）",
+      "tests": [
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "parses a module once, however often its bytes are admitted" },
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "admits the text it wrote without parsing it, and relocates it exactly as a process that parses it" },
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "uses a table made ahead of time instead of parsing, only for the bytes it was made from" },
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "does not load TypeScript until a module has to be parsed" },
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "keeps at most 1024 tables and drops the one used longest ago" },
+        { "file": "packages/core/runtime/src/harness/default-harness-import-tables.test.ts", "name": "publishes and admits the default Harness without parsing a module" },
+        { "file": "scripts/test/plugin-edit-process.test.mjs", "name": "16. a Host that starts with a self-written plugin installed under an Agent does not load TypeScript before a session of that Agent runs" },
+        { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" }
+      ]
+    },
+    {
+      "id": "session-list-restart-reads-flat",
+      "what": "Host 重启后第一次列会话，日志没变的会话不重读、不重折叠：会话摘要连同它对应的日志版本存在 cache/session-summaries.json，每个会话只读日志末尾 4 KiB 核对（38460ed0）；sessions.browse 给每个会话算来源描述时只读日志的头尾（a16d63ff）。性能清单「启动」S8",
+      "tests": [
+        { "file": "scripts/test/session-list-scale.test.mjs", "name": "Host 自己写过、正常关掉的会话，重启后第一次 sessions.list 不重读它的日志，列出来的和整份读出来的一样" },
+        { "file": "scripts/test/session-list-scale.test.mjs", "name": "会话从 1,000 条事件加到 10,000 条，重启后第一次 sessions.list 读的日志不变" },
+        { "file": "scripts/test/session-list-scale.test.mjs", "name": "会话从 1,000 条事件加到 10,000 条，重启后第一次 sessions.browse 读的日志不变" },
+        { "file": "packages/core/runtime/src/session/session-summaries.test.ts", "name": "a restart lists Sessions from the summaries earlier runs kept: no Journal is read, and the list is the one a cold run gives" },
+        { "file": "packages/core/runtime/src/session/session-summaries.test.ts", "name": "a Session this run wrote and closed, at shutdown or when it went idle, is listed by the next run without its Journal being read" },
+        { "file": "packages/core/runtime/src/session/session-summaries.test.ts", "name": "attached children show their parent's owner as it is now, reading only the Journal that changed" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/fingerprint.test.ts", "name": "costs one read of the last 4 KiB however large the Journal is, and names the version a full read saw" }
+      ]
+    },
+    {
+      "id": "host-startup-reads-flat",
+      "what": "Host 启动到就绪读的文件数和字节数不随数据目录里会话的个数和长度增长：启动时不逐个打开会话、不读会话日志（性能清单「启动」S5；带附件的会话见下一条）",
+      "tests": [
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "读取计数：每种读法都数到，而且只数一次" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "读取计数：Host 打开一个会话，读它的日志被数到了" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "会话从 100 个加到 1,000 个，Host 启动到就绪读的文件和字节不变" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "会话从 1,000 条事件加到 10,000 条，Host 启动到就绪读的文件和字节不变" }
+      ]
+    },
+    {
+      "id": "host-startup-skips-settled-attachments",
+      "what": "Host 启动时只核对待核对名单（host-uploads/unsettled.json）上的附件：提交被接纳后附件从名单里拿掉，带附件的会话不在就绪之前被打开；没有名单的旧数据只在头一次启动核对一遍（性能清单「启动」S7，a28474c7）",
+      "tests": [
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "旧数据没有待核对名单：头一次启动把带附件的会话核对一遍、附件都留着，再启动就不读它们了" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "带附件的会话从 100 个加到 1,000 个，Host 启动到就绪不打开它们，读的文件和字节不变" },
+        { "file": "packages/host/agent-host/src/test/uploads.test.ts", "name": "looks up a pin at the next start only while its submission is unconfirmed, and never opens a confirmed upload again" },
+        { "file": "packages/host/agent-host/src/test/upload-settlement.test.ts", "name": "settles a task's attachments once the task is accepted, and leaves a refused submission's to the next start" }
+      ]
+    },
+    {
+      "id": "session-open-reads-once",
+      "what": "打开一个会话，JSONL 存储只把日志整份读一遍：拿写锁之前只看文件的最后一个字节，事件历史的字节索引和可写句柄的第一次 read() 都用拿到写锁之后的那一遍（4ac36e5e）。Host 打开一个会话读日志的遍数也钉住：整份两遍，事件超过 512 条时更早的那一段另外六遍（性能清单「启动」S11）",
+      "tests": [
+        { "file": "packages/session/session-persistence-jsonl/src/test/open-reads.test.ts", "name": "opening a writer reads the Journal once: its first read() and the history index need no further read" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/open-reads.test.ts", "name": "a read-only handle reads the Journal once to open, and again on every read()" },
+        { "file": "scripts/test/session-open-scale.test.mjs", "name": "打开一个还没打开的会话：整份日志读两遍，留在内存里放不下的那部分另外再读六遍，不随日志变长多出一遍" }
       ]
     }
   ]

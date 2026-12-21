@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Verifies the package READMEs against the repository:
 //   - packages/README.md lists every capability directory under packages/ (and the package count);
-//   - every capability directory has a README whose package table lists exactly its packages;
+//   - every capability directory has a README that opens with frontmatter giving `description` and `kind`,
+//     and whose package table lists exactly its packages;
 //   - when the built runtime is available: each package's 类别 / 默认 cell agrees with PLUGIN_CATALOG and
 //     PLUGIN_PACKAGES_OUTSIDE_DEFAULT, and the map's 类别 cell agrees with the capability's packages.
-// The catalog comes from the built runtime (`pnpm --filter @actspace/runtime build`); CI's docs step runs
-// without a build, so the category checks are skipped (with a notice) when it is missing.
+// The catalog comes from the built runtime (`pnpm build:deps`); CI's docs step runs without a build, so the
+// category checks are skipped (with a notice) when it is missing. A build older than the source makes them
+// fail on READMEs that are correct, so a failure from these checks also says to rebuild first.
 import { access, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { rebuildHint } from "./rebuild-hint.mjs";
 
 const LIBRARY = "库";
 const OUTSIDE = "不在默认组合";
@@ -58,6 +61,16 @@ export function parseTable(markdown, firstHeader) {
 
 const stripTicks = cell => cell.replace(/^\[?`([^`]+)`.*$/s, "$1").replace(/\/$/, "");
 
+/** What a capability README's frontmatter lacks: a `---` block at the very top that gives `description` and `kind` a value. */
+function frontmatterProblems(markdown) {
+  const lines = markdown.split("\n");
+  const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+  if (end === -1) return ["no frontmatter (a leading --- block with description and kind)"];
+  const block = lines.slice(1, end);
+  const hasValue = key => block.some(line => line.startsWith(`${key}:`) && /[^\s"']/.test(line.slice(key.length + 1)));
+  return ["description", "kind"].filter(key => !hasValue(key)).map(key => `frontmatter has no ${key}`);
+}
+
 /** Category and default cells a package's README row must show. */
 function expectedCells(packageName, catalog, outsideDefault) {
   const rows = catalog.filter(entry => entry.module.split("/").slice(0, 2).join("/") === packageName);
@@ -103,7 +116,9 @@ export async function checkPackageReadmes({ repoRoot, catalog, outsideDefault })
 
     const readmePath = join(repoRoot, "packages", capability, "README.md");
     if (!(await exists(readmePath))) { failures.push(`packages/${capability}/README.md: missing`); continue; }
-    const rows = parseTable(await readFile(readmePath, "utf8"), "包");
+    const readme = await readFile(readmePath, "utf8");
+    for (const problem of frontmatterProblems(readme)) failures.push(`packages/${capability}/README.md: ${problem}`);
+    const rows = parseTable(readme, "包");
     if (rows === undefined) { failures.push(`packages/${capability}/README.md: no package table (header starting with 包)`); continue; }
 
     const listed = new Map(rows.map(row => [stripTicks(row["包"]), row]));
@@ -144,7 +159,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const failures = await checkPackageReadmes({ repoRoot, catalog: loaded.catalog, outsideDefault: loaded.outsideDefault });
   if (loaded.skipped) process.stdout.write(`package README category checks skipped: ${loaded.skipped}\n`);
   if (failures.length > 0) {
-    process.stderr.write(`package README check failed (${failures.length}):\n${failures.join("\n")}\n`);
+    // Only the category checks read the build, and they are skipped without a catalog: whatever this run
+    // reports beyond a run without one comes from them.
+    const fromBuild = loaded.catalog !== undefined && failures.length > (await checkPackageReadmes({ repoRoot })).length;
+    process.stderr.write(`package README check failed (${failures.length}):\n${failures.join("\n")}\n${fromBuild ? `${rebuildHint("类别、默认这两列的核对")}\n` : ""}`);
     process.exitCode = 1;
   } else {
     process.stdout.write("package README check passed\n");

@@ -38,13 +38,13 @@ const KEY_STEP = 16;
 const TABLE_RESERVE = 280;
 
 const KIND_CLASS: Record<TrajectoryCellKind, string> = {
-  system: 'tj-systemNeutral',
-  user: 'tj-user',
-  context: 'tj-contextGreen',
-  compacted: 'tj-compacted',
-  message: 'tj-assistantVioletBright',
-  tool: 'tj-toolAmber',
-  subtool: 'tj-subtoolAmber',
+  system: 'tj-kindSystem',
+  user: 'tj-kindUser',
+  context: 'tj-kindContext',
+  compacted: 'tj-kindCompacted',
+  message: 'tj-kindAssistant',
+  tool: 'tj-kindTool',
+  subtool: 'tj-kindSubtool',
 };
 
 const sectionLabel = (turn: number | null) => turn === null ? T.betweenTurns : turnLabel(turn);

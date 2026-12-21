@@ -24,6 +24,7 @@
 | --- | --- | --- |
 | 字号、圆角、阴影、层级、动效时长只用 token（`text-act-*`、`rounded-act-*`、`shadow-act-*`、`z-(--act-z-*)`、`duration-(--motion-*)`），不写死数值 | [视觉 token](front-视觉token规范.md) §5、§7–§10 | `pnpm check:frontend-tokens` |
 | 颜色只用随主题翻转的语义类或变量，不写 `text-black`、`bg-white`、`#hex`、`rgba()`、Tailwind 调色板色 | [视觉 token](front-视觉token规范.md) §3 | `pnpm check:frontend-theme` |
+| 要读的字用 `text-main` / `text-muted` / `text-faint`，输入框占位符用 `text-faint`；`text-subtle` 只给箭头、分隔点这类装饰。改文字色或底色的色值后，四档文字色在八种底色上仍要过对比度门槛 | [视觉 token](front-视觉token规范.md) §1 第 5 条、§2 | `pnpm check:frontend-theme`（对比度门槛、占位符）；一处文字算不算装饰靠评审 |
 | 间距走 4px 网格的 Tailwind 刻度，不写 `p-[7px]`、`gap-[3px]` 这类任意值；改到有存量的文件顺手收到相邻刻度 | [视觉 token](front-视觉token规范.md) §6 | `pnpm check:frontend-tokens`（间距任意值数只许减） |
 | 图标只用 lucide 规范名（不用 `Loader2`、`Trash2`、`AlertTriangle` 这类别名），同一含义只用一个图标，`size` 用档位，业务组件不传 `strokeWidth` | [视觉 token](front-视觉token规范.md) §12 | `pnpm check:frontend-tokens`（命名与线宽）；尺寸靠评审 |
 | 普通 UI 样式写在组件的 Tailwind utility 里，不往全局 CSS 加；新增全局样式先确认归属和 cascade layer | [视觉 token](front-视觉token规范.md) §11 | 评审 |
@@ -45,6 +46,7 @@
 | 区域入口文件只做布局和装配，目标 400 行以内；**任何单个文件超过 500 行就要拆**，纯函数拆成 `.ts` 并写单测，有状态的逻辑拆成 `use-*.ts`。超标文件见[技术债](../../exec-plans/tech-debt-tracker.md) | 本页 | 评审（不做自动检查） |
 | 拆出的模块不反向 import 区域入口；区域内共用的样式常量放该区域的 `styles.ts` | 本页 | 评审 |
 | 首屏只带首屏用得到的代码：只在个别界面用的大依赖（编辑器、图表、公式）经 `React.lazy` 或动态 `import()` 加载；加依赖前看它有没有被装成两个版本 | [什么会让代码留在生产包](../../learnings/2026-10/20261006-dev-only-code-out-of-bundle.md) | `pnpm check:startup-budget`（随 `pnpm test` 跑；desktop 和 web 的首屏 JS、CSS 超过登记的上限，该懒加载的页面进了首屏，或登记过的库被打进两份，就失败） |
+| 渲染端用的第三方包加在 `apps/desktop` 的 `devDependencies`（`pnpm --filter @actspace/desktop add -D <包>`）：它们由 Vite 打进 `dist`，写进 `dependencies` 会被整包装进安装包。主进程或 preload 要引用的包才写 `dependencies` | [CI/CD](../../CICD.md)「当前现状说明」 | `npm run ci`（`scripts/check-desktop-runtime.mjs`，两个方向都查） |
 
 ## 5. 状态放在哪
 

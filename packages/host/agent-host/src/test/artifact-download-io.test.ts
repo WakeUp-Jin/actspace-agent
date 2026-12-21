@@ -103,9 +103,10 @@ it("lists the upload directory once, not on every new upload", async () => {
   io.listings = 0; io.bytes = 0;
   for (let index = 0; index < 20; index++) await begin();
   expect(io).toEqual({ listings: 0, bytes: 0 });
-  // The periodic cleanup re-reads everything, and the uploads after it still count from memory.
+  // The periodic cleanup reads the state of the uploads no task has confirmed, and knows which those are
+  // without listing the directory. The uploads after it still count from memory.
   await f.uploads.cleanup();
-  expect(io.listings).toBe(1);
+  expect(io.listings).toBe(0);
   await begin();
-  expect(io.listings).toBe(1);
+  expect(io.listings).toBe(0);
 });

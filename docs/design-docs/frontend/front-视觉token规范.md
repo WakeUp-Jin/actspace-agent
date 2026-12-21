@@ -13,7 +13,7 @@
 | Operational | Agent 运行中、已连接、健康、成功 | `operational` `operational-soft` |
 | Accent | 用户选的强调色，只驱动第 4 节列出的几处 | `accent` `toggle-on` `link` `focus-ring` |
 | Semantic | `info` 信息；`warning` 风险、等待审批、阈值；`danger` 错误、删除、失败、diff 删除 | 各自带 `-soft`、`on-*` |
-| Data | 图表、Context bucket、diff 增删、热力图，只编码数据 | `chart-series-*` `--act-context-*` `diff-*` |
+| Data | 图表、Context bucket、diff 增删、热力图、轨迹页的记录类别，只编码数据 | `chart-series-*` `--act-context-*` `diff-*` `--act-trajectory-*` |
 | Sprite | 品牌精灵的像素形象，只做装饰，不表达状态、不跟强调色；目前只在上下文压缩分隔线的精灵模式（设置 › 外观，默认关）里出现 | `sprite` `sprite-eye` |
 
 判断规则：
@@ -22,7 +22,7 @@
 2. 绿色约占界面 2%–5%。绿色出现在选中导航、普通按钮、链接、大面积背景、每条已完成的工具日志上，都是错的。
 3. 已完成回到中性（`text-muted`），不逐条染绿；运行中工具日志用中性墨色扫光，不用绿色（`check:frontend-tokens` 守）。
 4. 数据色不接管 CTA、选中和导航；蓝色只留给 info 和数据，不回流成按钮或焦点。
-5. 文字层级：`text-main` 标题与正文；`text-muted` 说明和次要正文；`text-faint` 时间戳、元信息、默认图标；`text-subtle` 箭头、占位符等装饰，对比度低，不承载必须读到的信息。
+5. 文字层级：`text-main` 标题与正文；`text-muted` 说明和次要正文；`text-faint` 时间戳、元信息、默认图标、输入框占位符；`text-subtle` 箭头、分隔点等装饰，对比度低，不承载必须读到的信息。占位符是要读的字，不用 `text-subtle`。各档的对比度门槛见 §2。
 6. focus、selected、running 是三个状态，不共用同一个彩色 token。
 7. 图标用线性图标（lucide），默认 `currentColor`；普通功能图标保持中性，不按功能类型染色，只有真实状态（运行、warning、danger）才用语义色；装饰图标加 `aria-hidden`。尺寸、线宽和命名见 §12。
 
@@ -44,9 +44,9 @@
 | `border`（`line`） | `#deded9` | `#353630` |
 | `border-strong`（`line-strong`） | `#8c8c85` | `#787870` |
 | `text` | `#20201e` | `#f1f1ed` |
-| `text-muted` | `#676762` | `#b5b5ae` |
-| `text-faint` | `#72726b` | `#96968f` |
-| `text-subtle` | `#85857e` | `#787870` |
+| `text-muted` | `#4f4f4a` | `#b5b5ae` |
+| `text-faint` | `#666660` | `#989891` |
+| `text-subtle` | `#82827b` | `#7a7a72` |
 | `action` | `#20201e` | `#f1f1ed` |
 | `operational` | `#087a4b` | `#36c783` |
 | `info` | `#3978b8` | `#6ca6da` |
@@ -59,11 +59,17 @@
 
 深色用暖黑灰，不用纯黑。`line-strong` 比 `line` 重很多，不拿它当容量条空轨道（会像已使用），空轨道用 `meter-track`。
 
+文字色的对比度门槛（`check:frontend-theme` 校验，浅色、深色、跟随系统三个分支都查）：`text`、`text-muted`、`text-faint` 在 `bg`、`sidebar`、`surface`、`surface-subtle`、`surface-raised`、`hover-overlay`、`selected`、`sidebar-selected` 八种底色上都 ≥ 4.5:1；`text-subtle` 只做装饰，≥ 3:1。现在的 `text-faint` 和 `text-subtle` 是刚过门槛的值：`text-faint` 在 `selected` 上浅色 4.53、深色 4.51，`text-subtle` 是 3.03 和 3.02。这两档和底色之间没有余量，文字色和底色谁往对方那边靠一点都会掉到门槛下面，改之前先跑检查。`text-muted` 和 `text-faint` 靠明暗差区分，两档之间的对比度浅色 1.42、深色 1.40，调其中一档时另一档一起看。
+
+资源监控悬浮窗不加载主应用的样式，`apps/desktop/public/monitor/monitor.css` 里抄了一份文字色；改这三档时那里一起改，检查脚本不看那个文件。
+
+轨迹页的类别色（`--act-trajectory-*`，用法见 [轨迹视图规范](front-轨迹视图规范.md) §3）不在上表里另起色值：本色取 `chart-series-*`，标签的底是本色 14% 加 `surface`，标签上的字是本色 64% 加 `text`，时间轴选区的底是 `text` 6%（正在拖时 8%）加 `surface-raised`。`check:frontend-theme` 在三个分支里按那个分支的取值重算：标签上的字在标签底和 `surface` 上 ≥ 4.5:1；类别色块和出错的色块（`danger`）在时间轴的三种底上 ≥ 3:1。现在最紧的是时间轴色块：浅色的工具色块在拖动选区的底上 3.07，深色的出错色块在同一种底上 3.22；把选区调深、或者动图表色之前先跑检查。
+
 ## 3. 主题机制与硬约束
 
 - 三态：`light` / `dark` / `system`，由 `<html data-theme>` 控制；`system` 靠 `prefers-color-scheme`，组件不监听系统主题。Electron 的 `nativeTheme.themeSource` 同步交通灯、滚动条和系统菜单。
 - 启动第一帧：页面脚本跑起来之前没有人写 `data-theme`，所以 `index.html` 自带 `data-theme="system"`，第一帧跟 `prefers-color-scheme` 走。主进程在桌面端目录留一份主题副本（`startup-theme.json`），建窗口前恢复 `nativeTheme.themeSource`，并把窗口底色设成 `--act-color-bg` 的同色值，第一帧就是用户选的主题。副本只给启动用，偏好仍以渲染端 `localStorage` 为准。
-- CSS 变量 `--act-color-*` 是颜色的唯一来源，`tailwind.css` 的 `@theme inline` 只做映射。新增语义 token 必须同时在 `:root`、`:root[data-theme="dark"]`、`system` 的 dark 媒体块里定义。
+- CSS 变量 `--act-color-*` 是颜色的唯一来源，`tailwind.css` 的 `@theme inline` 只做映射。新增语义 token 必须同时在 `:root`、`:root[data-theme="dark"]`、`system` 的 dark 媒体块里定义。例外是只用 `var()`、`color-mix()` 从别的 token 派生出来的（别名、轨迹页的类别色）：只在 `:root` 写一遍，它引用的 token 在各分支有自己的值，派生值跟着变；在深色块里再抄一遍只会多出一份要同步的写法。
 - 原生控件（复选框、数字框的步进钮、滚动条拐角）不读 `--act-color-*`，按 `color-scheme` 绘制。`base.css` 在上面三个分支各声明一次 `color-scheme`，漏掉的分支里这些控件会保持浅色。
 - 组件里禁止 `text-black`、`bg-white`、`bg-black`、`#hex`、`rgba()`、Tailwind 调色板色（`text-red-500` 之类）；用 `text-text-main`、`bg-surface`、`border-line`、`text-danger` 等语义类。缺颜色时先加浅深两套 token，再写组件。
 - 例外只有：恒定反色的 tooltip 或遮罩、Toggle 白色滑块、低 alpha 装饰叠层、第三方品牌 logo 色、媒体内容本身、外观页主题缩略图（`--act-preview-*`，固定色）、文件类型图标（`--act-file-type-*`）、聊天 Mermaid 画布（`MERMAID_THEMES` 固定预设，有意不随主题翻转；画在画布上的文字只能取预设里的颜色）。
@@ -172,7 +178,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 | 聊天 H1 / H2 / H3 / H4 | 20 / 18 / 16 / 15px，行高 1.35 | 600 |
 | 正文表格 | 14px / 1.6；表头 12px | 表头 500 `text-faint` |
 | 用户消息 | 15px / 1.625 | 400，`text-main` |
-| Composer 输入 | 15px / 22px | 占位符 `text-subtle` |
+| Composer 输入 | 15px / 22px | 占位符 `text-faint` |
 | 工具行、Thinking 标题、`Worked for` | 13px / 20px | 400，`muted` / `faint` |
 | 展开的思考内容 | 13px / 1.625 | `text-muted` |
 | 模型名、Composer 里的菜单 | 13px | 500 |
@@ -289,5 +295,5 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 ## 13. 检查命令
 
 - `pnpm check:frontend-tokens`：禁止 `text-[Npx]`、Tailwind 默认字号、`leading-[…]`、`font-bold`、样式文件里的字号字面量（§5.3，轨迹页样式除外）、`rounded-[…]`、`z-[N≥3]`、`duration-[…]` / `duration-N`、Tailwind 调色板色名、彩色焦点环、旧冷色阴影、JSX 里的 `strokeWidth=`、§12 表格左列的 lucide 导入名；确认引用的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*` 都有定义；原生 `<button>` 数量不得超过基线；间距任意值（§6）数量不得超过 `scripts/spacing-literal-baseline.json`；`createPortal`、`role="dialog"` 只能在 `components/ui/`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
-- `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整，`base.css` 在这三个分支都声明了 `color-scheme`，强调色调色板与 CSS 块一一对应并满足对比度，组件无黑白与任意值颜色字面量。
+- `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整，`base.css` 在这三个分支都声明了 `color-scheme`，四档文字色在八种底色上满足对比度门槛（§2），轨迹页的类别色按三个分支重算后满足门槛（§2），强调色调色板与 CSS 块一一对应并满足对比度，组件无黑白与任意值颜色字面量，占位符不用 `text-subtle`，`var(--act-*)` 没给回退值时引用的变量必须有定义（删掉或改名 token 后漏改的引用不会报错，只会让那条声明失效）。
 - 两个命令都同时扫描 `apps/web/src`，web 没有字面量例外。

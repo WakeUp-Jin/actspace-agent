@@ -1,6 +1,6 @@
 import { COMPUTER_USE_RENDERER_ID, isComputerUseToolPreview, DEFAULT_AGENT_ID } from "@actspace/shared";
 import { memberCallsOf } from "./member-call.js";
-import { GlobalSessionIndex, SessionProjectionCache, createHistoryIndex, indexHistoryEvent, indexHistoryEvents, type HistoryIndex, type ProjectionCacheRead } from "@actspace/session-projection-cache";
+import { GlobalSessionIndex, SessionProjectionCache, SessionSummaryStore, createHistoryIndex, indexHistoryEvent, indexHistoryEvents, type HistoryIndex, type ProjectionCacheRead } from "@actspace/session-projection-cache";
 import type { RuntimeDesktopSessionProjection, RuntimeSessionProjectionInput, RuntimeSessionUpdate, RuntimeProjectionValues, RuntimeJsonValue, RuntimeSessionObservation, RuntimeReadModelWatermarks, RuntimeWindowSupportFact } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
 import { agentFormComposition } from "@actspace/agent";
@@ -50,6 +50,8 @@ export class RuntimeSessionController {
   readonly #globalIndex: GlobalSessionIndex;
   #globalIndexBuild: Promise<void> | undefined;
   #globalIndexReady = false;
+  /** Summaries kept across runs; absent when the storage cannot name Journal versions (then every start folds every Journal). */
+  readonly #summaries: SessionSummaryStore | undefined;
 
   subscribeProjection(listener: (update: RuntimeSessionUpdate) => void): () => void { this.#projectionListeners.add(listener); return () => { this.#projectionListeners.delete(listener); }; }
 
@@ -112,7 +114,7 @@ export class RuntimeSessionController {
     ceiling(binding: import("@actspace/shared/host-protocol").MemberBinding): import("@actspace/shared/runtime-v2").PermissionMode;
   } | undefined;
   readonly #parentOwners = new Map<string, string>();
-  private owned(snapshot: RuntimeSessionSnapshot): RuntimeSessionSnapshot {
+  private owned<T extends { readonly lineage: unknown; readonly ownerAgentId?: string }>(snapshot: T): T {
     const parent = attachedParent(snapshot);
     const live = parent && this.liveSession(parent);
     const owner = live ? this.liveModel(live).snapshot(live.journal.validation.accessState).ownerAgentId
@@ -124,6 +126,9 @@ export class RuntimeSessionController {
     if (!parent || parent === snapshot.sessionId) return;
     const live = this.liveSession(parent);
     if (live) return;
+    // A kept summary carries the parent's own owner; reading the whole parent Journal for one field is the fallback.
+    const kept = await this.#summaries?.current(parent);
+    if (kept !== undefined) { this.#parentOwners.set(parent, kept.ownerAgentId ?? DEFAULT_AGENT_ID); return; }
     const read = await this.#cache.read(parent).catch(() => undefined);
     if (!read) return;
     const model = new SessionReadModel(read.header, this.options.registry, this.options.rendererAllowlist, this.#readOnlyProjection);
@@ -143,6 +148,8 @@ export class RuntimeSessionController {
     const model = new SessionReadModel(read.header, this.options.registry, this.options.rendererAllowlist, this.#readOnlyProjection);
     model.projections.restore(sessionId, read.checkpoint);
     const raw = model.snapshot(read.accessState);
+    // Kept with the Session's own owner: a child's shown owner is its parent's and can change without this Journal changing.
+    if (read.fingerprint !== undefined) this.#summaries?.record(read.fingerprint, this.summary(raw, model.header.createdWith.profileId));
     await this.resolveParent(raw);
     const snapshot = this.owned(raw);
     await this.repairGlobalIndex(snapshot, model.header.createdWith.profileId);
@@ -159,22 +166,66 @@ export class RuntimeSessionController {
   }
 
   private summary(snapshot: RuntimeSessionSnapshot, profileId: string): import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary {
-    return { sessionId: snapshot.sessionId, throughJournalSeq: snapshot.throughJournalSeq, summaryVersion: 2, createdAt: snapshot.createdAt, updatedAt: snapshot.updatedAt, workspaceRoot: snapshot.workspaceRoot, ...(snapshot.worktree ? { worktree: snapshot.worktree } : {}), profileId, agentForm: snapshot.agentForm, agentFormId: snapshot.agentFormId, agentMode: snapshot.agentMode, agentModeRevision: snapshot.agentModeRevision, title: snapshot.metadata.title, pinned: snapshot.metadata.pinned, archived: snapshot.metadata.archived, completedTurnCount: snapshot.activity.completedTurnCount, usage: snapshot.usage, accessState: snapshot.accessState, lineage: snapshot.lineage, ...(snapshot.harnessEngineer ? { harnessEngineer: snapshot.harnessEngineer } : {}), ...(snapshot.ownerAgentId ? { ownerAgentId: snapshot.ownerAgentId } : {}), ...(snapshot.space ? { space: snapshot.space } : {}) };
+    return { sessionId: snapshot.sessionId, throughJournalSeq: snapshot.throughJournalSeq, summaryVersion: SUMMARY_VERSION, createdAt: snapshot.createdAt, updatedAt: snapshot.updatedAt, workspaceRoot: snapshot.workspaceRoot, ...(snapshot.worktree ? { worktree: snapshot.worktree } : {}), profileId, agentForm: snapshot.agentForm, agentFormId: snapshot.agentFormId, agentMode: snapshot.agentMode, agentModeRevision: snapshot.agentModeRevision, title: snapshot.metadata.title, pinned: snapshot.metadata.pinned, archived: snapshot.metadata.archived, completedTurnCount: snapshot.activity.completedTurnCount, usage: snapshot.usage, accessState: snapshot.accessState, lineage: snapshot.lineage, ...(snapshot.harnessEngineer ? { harnessEngineer: snapshot.harnessEngineer } : {}), ...(snapshot.ownerAgentId ? { ownerAgentId: snapshot.ownerAgentId } : {}), ...(snapshot.space ? { space: snapshot.space } : {}) };
   }
 
   private async ensureGlobalIndex(): Promise<void> {
     if (this.#globalIndexReady) return;
     if (this.#globalIndexBuild) return this.#globalIndexBuild;
     this.#globalIndexBuild = (async () => {
+      const ids = await this.store.listSessionIds();
       const summaries = [] as import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary[];
-        for (const sessionId of await this.store.listSessionIds()) {
-          try { const { snapshot, model } = await this.readModel(sessionId); summaries.push(this.summary(snapshot, model.header.createdWith.profileId)); }
-          catch { /* corrupt sessions remain visible through the failed count */ }
+      // Each Session's own owner, and where the kept summaries sit: a child shows its parent's owner, known once every Session is in.
+      const owners = new Map<string, string | undefined>();
+      const kept: number[] = [];
+      for (const sessionId of ids) {
+        // A Journal that did not change since its summary was kept is not read again.
+        const summary = this.liveSession(sessionId) ? undefined : await this.#summaries?.current(sessionId);
+        if (summary !== undefined) { owners.set(sessionId, summary.ownerAgentId); kept.push(summaries.push(summary) - 1); continue; }
+        try {
+          const { snapshot, model } = await this.readModel(sessionId);
+          const owner = model.projections.value(sessionId, "ownerAgentId");
+          owners.set(sessionId, typeof owner === "string" ? owner : undefined);
+          summaries.push(this.summary(snapshot, model.header.createdWith.profileId));
         }
+        catch { /* corrupt sessions remain visible through the failed count */ }
+      }
+      for (const at of kept) {
+        const parent = attachedParent(summaries[at]);
+        // What resolveParent learns from the parent's Journal, taken from the parent's summary in this build.
+        if (parent && parent !== summaries[at].sessionId && !this.liveSession(parent) && owners.has(parent)) this.#parentOwners.set(parent, owners.get(parent) ?? DEFAULT_AGENT_ID);
+        summaries[at] = this.owned(summaries[at]);
+      }
       this.#globalIndex.replaceAll(summaries);
       this.#globalIndexReady = true;
+      this.#summaries?.retain(ids);
+      await this.#summaries?.save();
     })().finally(() => { this.#globalIndexBuild = undefined; });
     return this.#globalIndexBuild;
+  }
+
+  /** Everything besides a Journal that decides its summary: the summary's shape, which events are understood, how they are folded. */
+  private summaryKey(): string {
+    // Built without the projection service: only the core projections feed a summary, and the set a Harness contributes changes between runs.
+    const probe = new SessionReadModel(createSessionHeader({ sessionId: randomUUID(), createdAt: new Date(0).toISOString(), lineage: null, createdWith: this.creationProvenance() }), this.options.registry);
+    return JSON.stringify([SUMMARY_VERSION, this.options.registry.digest, Object.entries(probe.projections.stateVersions).sort(([left], [right]) => left < right ? -1 : 1)]);
+  }
+
+  /**
+   * A Session this process is about to close has its summary in memory. Keep it under the Journal version the writer
+   * leaves, and the next start lists the Session without reading its Journal. Call after the last flush, before close.
+   */
+  private async keepSummary(session: SessionHandle): Promise<void> {
+    const seq = session.lastSeq;
+    // Only when the file holds exactly what the model folded: everything written, nothing appended since.
+    const written = () => session.durabilityState === "healthy" && session.durableSeq === seq && session.lastSeq === seq;
+    if (this.#summaries === undefined || !written()) return;
+    try {
+      await this.#summaries.recordWritten(session.header.sessionId, () => {
+        const raw = this.liveModel(session).snapshot(session.journal.validation.accessState);
+        return written() && raw.throughJournalSeq === seq ? this.summary(raw, session.header.createdWith.profileId) : undefined;
+      });
+    } catch { /* summaries are a rebuildable cache */ }
   }
 
   async readProjection(input: RuntimeSessionProjectionInput): Promise<RuntimeDesktopSessionProjection> {
@@ -351,7 +402,7 @@ export class RuntimeSessionController {
     return { ...source, throughSeq, codecSetDigest: digest, stamp: `${physical}:${throughSeq}:${digest}` };
   }
   async globalSessionSummaries(): Promise<readonly import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary[]> { await this.ensureGlobalIndex(); return resolvedSummaries(this.#globalIndex.values()); }
-  constructor(readonly options: { dataRoot: string; runtimeId: string; registry: EventCodecRegistry; profileId: string; manifestDigest: string; plugins: readonly { id: string; version: string }[]; agentForm?: import("@actspace/agent").AgentForm; rendererAllowlist?: RendererAllowlist; projectionService?: SessionProjectionService; beforeRecovery?: (session: SessionHandle, store: SessionStore) => Promise<void>; onEvent?: (sessionId: string, event: SessionEventEnvelopeV1) => void | Promise<void>; onFlush?: (sessionId: string, throughSeq: number) => void | Promise<void>; onCreated?: (sessionId: string) => void | Promise<void>; onDisposed?: (sessionId: string, outcome: { readonly ok: boolean; readonly error?: unknown }) => void | Promise<void>; maxIdleSessions?: number }, store: SessionStore) { this.store = store; const projection = options.projectionService; this.#readOnlyProjection = projection === undefined ? undefined : Object.freeze({ ...projection, applyContributors: (registry, redact) => projection.applyContributors(registry, redact, { seal: false }) }); this.#cache = new SessionProjectionCache({ storage: store.storage, codecs: options.registry, createRegistry: header => new SessionReadModel(header, options.registry, options.rendererAllowlist, this.#readOnlyProjection).projections }); this.#globalIndex = new GlobalSessionIndex(); }
+  constructor(readonly options: { dataRoot: string; runtimeId: string; registry: EventCodecRegistry; profileId: string; manifestDigest: string; plugins: readonly { id: string; version: string }[]; agentForm?: import("@actspace/agent").AgentForm; rendererAllowlist?: RendererAllowlist; projectionService?: SessionProjectionService; beforeRecovery?: (session: SessionHandle, store: SessionStore) => Promise<void>; onEvent?: (sessionId: string, event: SessionEventEnvelopeV1) => void | Promise<void>; onFlush?: (sessionId: string, throughSeq: number) => void | Promise<void>; onCreated?: (sessionId: string) => void | Promise<void>; onDisposed?: (sessionId: string, outcome: { readonly ok: boolean; readonly error?: unknown }) => void | Promise<void>; maxIdleSessions?: number }, store: SessionStore) { this.store = store; const projection = options.projectionService; this.#readOnlyProjection = projection === undefined ? undefined : Object.freeze({ ...projection, applyContributors: (registry, redact) => projection.applyContributors(registry, redact, { seal: false }) }); this.#cache = new SessionProjectionCache({ storage: store.storage, codecs: options.registry, createRegistry: header => new SessionReadModel(header, options.registry, options.rendererAllowlist, this.#readOnlyProjection).projections }); this.#globalIndex = new GlobalSessionIndex(); this.#summaries = SessionSummaryStore.for(store.storage, () => this.summaryKey()); }
   private onEvent(sessionId: string): (event: SessionEventEnvelopeV1) => void | Promise<void> {
     return event => {
       const model = this.#models.get(sessionId);
@@ -475,6 +526,7 @@ export class RuntimeSessionController {
       const note = (caught: unknown) => { error = error === undefined ? caught : new AggregateError([error, caught], "Session release failed."); };
       for (const result of await Promise.allSettled(holders)) if (result.status === "rejected") note(result.reason);
       try { await session.flush(); } catch (caught) { note(caught); }
+      await this.keepSummary(session);
       try { await session.close(); } catch (caught) { note(caught); }
       try { if (this.#globalIndexReady) this.#globalIndex.replace(this.summary(this.snapshot(session), this.options.profileId)); } catch { /* summaries are a rebuildable cache */ }
       this.#models.delete(sessionId);
@@ -634,6 +686,7 @@ export class RuntimeSessionController {
         // The Session already left #open, so onFlush cannot see the end-seed; record it here.
         if (!this.#ephemeral.has(sessionId) && this.#globalIndexReady) this.#globalIndex.replace(this.summary(this.snapshot(session), this.options.profileId));
       } catch (caught) { error = caught; }
+      await this.keepSummary(session);
       try { await session.close(); } catch (caught) { error = error === undefined ? caught : new AggregateError([error, caught], "Session flush and close failed."); }
       this.#models.delete(session.header.sessionId);
       this.#changes.delete(session.header.sessionId);
@@ -642,6 +695,7 @@ export class RuntimeSessionController {
       catch (caught) { error = error === undefined ? caught : new AggregateError([error, caught], "Session disposal notification failed."); }
       if (error !== undefined) throw error;
     }));
+    await this.#summaries?.save();
     this.#ephemeral.clear();
     const failed = closed.filter((result): result is PromiseRejectedResult => result.status === "rejected");
     if (failed.length) throw new AggregateError(failed.map(result => result.reason), "Session shutdown failed.");
@@ -649,6 +703,8 @@ export class RuntimeSessionController {
 }
 
 const DEFAULT_MAX_IDLE_SESSIONS = 3;
+/** Bump when `summary()` derives a different summary from the same snapshot: summaries kept by earlier versions are then folded again. */
+const SUMMARY_VERSION = 2;
 
 export class SessionRewriteError extends Error {
   constructor(readonly code: "SESSION_BUSY" | "REWIND_UNAVAILABLE", message: string) { super(message); this.name = "SessionRewriteError"; }

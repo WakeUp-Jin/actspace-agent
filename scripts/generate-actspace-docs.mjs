@@ -4,13 +4,14 @@
 //                        从 SDK 的源码用 TypeScript 编译器读出来，不需要先构建。
 //   references/plugins/  每个内置插件一页（<插件 id>.md）加 index.md：做什么、提供和依赖哪些服务、注册哪些工具、
 //                        谁依赖它、改它何时生效。从构建好的 Host（packages/core/runtime/dist）的插件目录读，
-//                        和 scripts/generate-plugin-loader.mjs 一样要先 `pnpm --filter @actspace/runtime build`。
+//                        和 scripts/generate-plugin-loader.mjs 一样要先 `pnpm build:deps`，源码变了之后要重新构建。
 // 生成物里没有时间戳，同样的输入得到同样的输出。`--check` 只比较，生成物过期（含多出来的旧文件）就失败。
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { packageTable, resolvePackageSource } from "./check-plugin-identity.mjs";
+import { exitIfBuildMissing, missingBuildOutput, regenerateHint } from "./rebuild-hint.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ts = createRequire(new URL("../packages/util/shared/package.json", import.meta.url))("typescript");
@@ -176,14 +177,13 @@ function renderApiIndex(pages) {
 // ---------------------------------------------------------------------------------------------------------------
 // 插件页：从 Host 构建里的插件目录读
 
+/** 插件页要读的构建产物：插件目录，和编辑流程判定「改动何时生效」的两个函数。 */
+const HOST_BUILD_OUTPUT = [`${RUNTIME_DIST}/plugin-catalog.js`, `${RUNTIME_DIST}/harness/plugin-edits-host.js`, "packages/harness-evolution/harness-repo/dist/index.js"];
+
 async function loadHostModules(root) {
-  const dist = path.join(root, RUNTIME_DIST);
-  const catalogFile = path.join(dist, "plugin-catalog.js");
-  const timingFile = path.join(dist, "harness/plugin-edits-host.js");
-  const repoFile = path.join(root, "packages/harness-evolution/harness-repo/dist/index.js");
-  for (const file of [catalogFile, timingFile, repoFile]) {
-    if (!fs.existsSync(file)) throw new Error(`${posix(path.relative(root, file))} 不存在：先运行 pnpm --filter "@actspace/runtime..." build。`);
-  }
+  const missing = missingBuildOutput(root, HOST_BUILD_OUTPUT);
+  if (missing) throw new Error(missing);
+  const [catalogFile, timingFile, repoFile] = HOST_BUILD_OUTPUT.map((file) => path.join(root, file));
   const catalog = (await import(pathToFileURL(catalogFile).href)).PLUGIN_CATALOG;
   const { effectiveTimingOf } = await import(pathToFileURL(timingFile).href);
   const { classifyEffective } = await import(pathToFileURL(repoFile).href);
@@ -350,11 +350,12 @@ export function checkActspaceDocs(files, outRoot) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const outRoot = path.join(repoRoot, DOCS_ROOT);
+  exitIfBuildMissing(repoRoot, HOST_BUILD_OUTPUT);
   const files = await renderActspaceDocs();
   if (process.argv.includes("--check")) {
     const problems = checkActspaceDocs(files, outRoot);
     if (problems.length > 0) {
-      console.error(`${DOCS_ROOT} 的生成文档不是最新：\n${problems.map((item) => `  - ${item}`).join("\n")}\n运行 \`pnpm generate:actspace-docs\`。`);
+      console.error(`${DOCS_ROOT} 的生成文档不是最新：\n${problems.map((item) => `  - ${item}`).join("\n")}\n${regenerateHint("pnpm generate:actspace-docs")}`);
       process.exit(1);
     }
     console.log(`actspace-docs 生成文档是最新的（${files.size} 页）`);

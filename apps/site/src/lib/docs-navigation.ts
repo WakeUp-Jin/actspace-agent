@@ -6,6 +6,7 @@ export const docsGroups = [
   { id: "models-context", label: "模型与上下文" },
   { id: "tools-execution", label: "工具与执行" },
   { id: "workbench", label: "工作台" },
+  { id: "agents-space", label: "Agent 与协作" },
   { id: "extensions", label: "扩展" },
   { id: "settings-development", label: "设置与开发" },
 ] as const;

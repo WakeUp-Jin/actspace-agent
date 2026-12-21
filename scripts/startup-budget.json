@@ -1,8 +1,8 @@
 {
   "host": {
-    "modules": 1079,
-    "ownBytes": 7281595,
-    "externalBytes": 10278425,
+    "modules": 1078,
+    "ownBytes": 7010716,
+    "externalBytes": 710225,
     "externalPackages": [
       "@deepseek-ai/cordis",
       "@deepseek-ai/cordis-plugin-group",
@@ -12,9 +12,19 @@
       "@deepseek-ai/cosmokit",
       "croner",
       "js-yaml",
-      "typescript",
       "ws",
       "yaml"
+    ]
+  },
+  "desktopMain": {
+    "modules": 281,
+    "ownBytes": 1403611,
+    "externalBytes": 249403,
+    "externalPackages": [
+      "@deepseek-ai/cordis",
+      "@deepseek-ai/cordis-plugin-loader",
+      "@deepseek-ai/cosmokit",
+      "ws"
     ]
   },
   "renderer": {

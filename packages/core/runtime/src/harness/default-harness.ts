@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { artifactHash, publishPluginArtifact, entryId, pluginId, serviceId, type PluginBehaviorDescriptor, type PluginManifest, type SharedArtifactModule, type HarnessContract } from "@actspace/cordis-adapter";
+import { artifactHash, publishPluginArtifact, entryId, pluginId, serviceId, type ModuleImports, type PluginBehaviorDescriptor, type PluginManifest, type SharedArtifactModule, type HarnessContract } from "@actspace/cordis-adapter";
 import type { HarnessMountRequest } from "@actspace/boot";
 import type { ResolvedComposition } from "@actspace/composition";
 import { BASE_HARNESS_ID } from "@actspace/context-texts";
@@ -22,13 +22,19 @@ import { SHARED_MODULES } from "./shared-modules.generated.js";
 
 const rows: readonly DefaultHarnessEntry[] = DEFAULT_HARNESS_ENTRIES;
 
-/** `files.json` written by `scripts/build-default-harness.mjs`: the kernel closure plus one directory per tool plugin. */
-type DefaultHarnessInventory = { readonly kernel: readonly string[]; readonly plugins: Readonly<Record<string, readonly string[]>> };
+/**
+ * `files.json` written by `scripts/build-default-harness.mjs`: the kernel closure plus one directory per tool plugin,
+ * and the import table of every module in them by the file's hash, so publishing them parses nothing.
+ */
+type DefaultHarnessInventory = { readonly kernel: readonly string[]; readonly plugins: Readonly<Record<string, readonly string[]>>; readonly moduleImports: Readonly<Record<string, ModuleImports>> };
 
 function parseInventory(value: unknown): DefaultHarnessInventory {
   const jsFiles = (files: unknown): files is readonly string[] => Array.isArray(files) && files.every(file => typeof file === "string" && file.endsWith(".js"));
+  const importTable = (table: Partial<ModuleImports> | null): boolean => table !== null && typeof table === "object" && (table.rejected === undefined || typeof table.rejected === "string")
+    && Array.isArray(table.imports) && table.imports.every(row => Array.isArray(row) && row.length === 3 && typeof row[0] === "string" && Number.isInteger(row[1]) && Number.isInteger(row[2]));
   const inventory = value as Partial<DefaultHarnessInventory> | null;
-  if (inventory === null || typeof inventory !== "object" || !jsFiles(inventory.kernel) || inventory.plugins === null || typeof inventory.plugins !== "object" || !Object.values(inventory.plugins).every(jsFiles)) {
+  if (inventory === null || typeof inventory !== "object" || !jsFiles(inventory.kernel) || inventory.plugins === null || typeof inventory.plugins !== "object" || !Object.values(inventory.plugins).every(jsFiles)
+    || inventory.moduleImports === null || typeof inventory.moduleImports !== "object" || !Object.values(inventory.moduleImports).every(importTable)) {
     throw new Error("Invalid default Harness build inventory");
   }
   return inventory as DefaultHarnessInventory;
@@ -150,12 +156,12 @@ export async function prepareDefaultHarnessArtifact(options: PrepareDefaultHarne
     behaviors: kernelRows.map(row => behaviorFor(row, `./${row[0]}.js`, options)),
     contributions: { services: kernelRows.flatMap(([, provides]) => [...provides]), events: [], contributions: [] },
   };
-  const published = [{ manifest: kernel, artifact: await publishPluginArtifact({ sourceRoot, artifactRoot: options.artifactRoot, plugin: kernel, files: inventory.kernel, sharedModules }) }];
+  const published = [{ manifest: kernel, artifact: await publishPluginArtifact({ sourceRoot, artifactRoot: options.artifactRoot, plugin: kernel, files: inventory.kernel, sharedModules, moduleImports: inventory.moduleImports }) }];
   for (const row of toolRows) {
     const files = inventory.plugins[row[0]];
     if (files === undefined) throw new Error(`Default Harness build inventory has no artifact for tool plugin ${row[0]}; rebuild @actspace/runtime.`);
     const manifest = toolPluginManifest(pluginCatalogEntry(row[0])!, behaviorFor(row, "./plugin.js", options));
-    published.push({ manifest, artifact: await publishPluginArtifact({ sourceRoot: join(sourceRoot, "plugins", row[0]), artifactRoot: options.artifactRoot, plugin: manifest, files, sharedModules }) });
+    published.push({ manifest, artifact: await publishPluginArtifact({ sourceRoot: join(sourceRoot, "plugins", row[0]), artifactRoot: options.artifactRoot, plugin: manifest, files, sharedModules, moduleImports: inventory.moduleImports }) });
   }
   const owner = new Map(published.flatMap(item => item.manifest.behaviors.map(behavior => [behavior.entryId as string, item] as const)));
   const composition: ResolvedComposition = {

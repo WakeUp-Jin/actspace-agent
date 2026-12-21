@@ -1,0 +1,70 @@
+---
+// 第四步「你决定」：一条修改的详情，批准和撤销可以点。按桌面端的修改详情页画，数据是示例。
+import { EVAL_RUNS, evolveDiffs, evolveEvalTasks, evolveExample } from '../../lib/home-features';
+
+interface Props { before: number; after: number; full: number; }
+const { before, after, full } = Astro.props;
+const percent = (score: number) => `${Math.round((score / full) * 100)}%`;
+const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5';
+---
+<div class="window demo" data-demo data-state="pending">
+  <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="pane">
+    <div class="detail-top">
+      <span class="detail-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Harness 自进化</span>
+      <div class="decide">
+        <button class="reject" type="button" tabindex="-1" aria-hidden="true">拒绝</button>
+        <button class="approve" type="button" data-approve>批准</button>
+      </div>
+      <div class="decided">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        <span>已批准，空闲后生效</span>
+        <button type="button" data-undo>撤销</button>
+      </div>
+    </div>
+    <p class="detail-title">{evolveExample.title}</p>
+    <p class="detail-meta">改的是 <svg viewBox="0 0 24 24" aria-hidden="true"><path d={boxIcon}/></svg>底座 · {evolveExample.kind} · Harness 工程师提出</p>
+    <div class="detail-row">
+      <span>原因</span>
+      <p>{evolveExample.why}</p>
+    </div>
+    <div class="detail-row">
+      <span>依据</span>
+      <ul class="evidence">
+        {evolveExample.evidence.map((item) => <li>{item}</li>)}
+      </ul>
+    </div>
+    <div class="detail-row">
+      <span>评估</span>
+      <div>
+        <p class="eval-head">评估通过，多做对 {after - before} 次 <small>· {evolveEvalTasks.length} 道题各做 {EVAL_RUNS} 次</small></p>
+        <div class="bars">
+          <span>现在</span><i style={`--w:${percent(before)}`}></i><em>{before} / {full}</em>
+          <span>改了以后</span><i class="is-after" style={`--w:${percent(after)}`}></i><em>{after} / {full}</em>
+        </div>
+      </div>
+    </div>
+    <div class="detail-row">
+      <span>改了什么</span>
+      <div>
+        <p>{evolveExample.change}</p>
+        <ul class="files">
+          {evolveDiffs.map((file) => <li><span>{file.path}</span><span><b class="plus">+{file.add}</b> −{file.del}</span></li>)}
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="sr-only" role="status" aria-live="polite" data-demo-status></p>
+<script>
+  const demo = document.querySelector<HTMLElement>('[data-demo]');
+  const status = document.querySelector<HTMLElement>('[data-demo-status]');
+  const decide = (state: 'pending' | 'approved', message: string, focus: string) => {
+    if (!demo) return;
+    demo.dataset.state = state;
+    if (status) status.textContent = message;
+    demo.querySelector<HTMLElement>(focus)?.focus();
+  };
+  demo?.querySelector('[data-approve]')?.addEventListener('click', () => decide('approved', '已批准，空闲后生效', '[data-undo]'));
+  demo?.querySelector('[data-undo]')?.addEventListener('click', () => decide('pending', '已撤销', '[data-approve]'));
+</script>

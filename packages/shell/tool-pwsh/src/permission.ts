@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import * as path from "node:path";
 import { isLexicallyInside } from "@actspace/shared";
-import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import type { GrantAudience, RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { SandboxService } from "@actspace/sandbox/types";
 import type { ToolPermissionContract } from "@actspace/tool-runtime";
 import { PWSH_TOOLS_PLUGIN_ID } from "./manifest.js";
@@ -36,9 +36,12 @@ export function rejectCommand(command: string): string | undefined {
   if (/>(?!&[1-6]\b|\s*\$null\b)/i.test(syntax)) return "Use the file tools for output redirection.";
 }
 
+/** The same for every `pwsh` decision, whichever interpreter is selected and when none is. */
+export const PWSH_AUDIENCE: GrantAudience = Object.freeze({ pluginId: PWSH_TOOLS_PLUGIN_ID, permissionDomain: "pwsh", policyVersion: 1 });
+
 export function permissionContract(shell: PowerShell, sandbox?: SandboxService): ToolPermissionContract {
   return {
-    grantAudience: { pluginId: PWSH_TOOLS_PLUGIN_ID, permissionDomain: "pwsh", policyVersion: 1 },
+    grantAudience: PWSH_AUDIENCE,
     async extractResources(args, context) {
       const directory = await workingDirectory(context.workspaceRoot, args);
       if (!directory) return [];

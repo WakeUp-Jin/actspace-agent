@@ -5,6 +5,7 @@ import type { EventCodecRegistry } from "@actspace/session-journal";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import { validateSessionHeader, type SessionHeaderV1 } from "@actspace/session-journal";
 import { SessionEventValidator, type SessionAccessState, type SessionValidationDiagnostic, type SessionValidationResult } from "@actspace/session-journal";
+import { collectRecordEnds } from "./event-history.js";
 import { queryStamp } from "./query-stamp.js";
 
 export type SessionInspection = {
@@ -52,12 +53,26 @@ export async function inspectJsonlSession(
   return (await readJsonlSession(journalPath, registry, expectedSessionId)).inspection;
 }
 
-/** Full read. Same result as `inspectJsonlSession`, plus the state needed to extend it later when it is safely extensible. */
+/** Whether the file ends in a line feed. A full read can only report a torn tail when it does not. */
+export async function endsWithLineFeed(journalPath: string): Promise<boolean> {
+  const handle = await open(journalPath, "r");
+  try {
+    const { size } = await handle.stat();
+    const last = size > 0 ? await readRange(handle, size - 1, 1) : null;
+    return last?.[0] === 0x0a;
+  } finally { await handle.close(); }
+}
+
+/**
+ * Full read. Same result as `inspectJsonlSession`, plus the state needed to extend it later when it is safely extensible.
+ * With `recordEnds`, a clean read also returns the byte index `JsonlEventHistory` would otherwise scan the file for.
+ */
 export async function readJsonlSession(
   journalPath: string,
   registry: EventCodecRegistry,
   expectedSessionId?: string,
-): Promise<{ readonly inspection: SessionInspection; readonly resume: JournalResume | null }> {
+  options: { readonly recordEnds?: boolean } = {},
+): Promise<{ readonly inspection: SessionInspection; readonly resume: JournalResume | null; readonly recordEnds?: number[] }> {
   const handle = await open(journalPath, "r");
   let bytes: Buffer;
   let stat: Stats;
@@ -104,8 +119,10 @@ export async function readJsonlSession(
     } : null;
     const contentDigest = hash.copy().digest("hex");
     const inspection = freezeInspection({ journalPath, header, events, accessState: validation.accessState, diagnostics: validation.diagnostics, validation, tornTail: null, contentDigest, bytes: bytes.length });
+    const recordEnds: number[] | undefined = options.recordEnds ? [] : undefined;
+    if (recordEnds) collectRecordEnds(recordEnds, bytes, 0, 0);
     // The state refers to the frozen array, not the builder array.
-    return { inspection, resume: resume ? { ...resume, events: inspection.events } : null };
+    return { inspection, resume: resume ? { ...resume, events: inspection.events } : null, ...(recordEnds ? { recordEnds } : {}) };
   } catch (error) {
     diagnostics.push({ code: "INVALID_EVENT", seq: events.length, type: "physical/invalid", message: error instanceof Error ? error.message : String(error) });
     return { inspection: freezeInspection({ journalPath, header, events, accessState: "corrupt", diagnostics, validation: null, tornTail, contentDigest: hash.copy().digest("hex"), bytes: bytes.length }), resume: null };
@@ -144,6 +161,38 @@ export async function refreshJsonlSession(journalPath: string, resume: JournalRe
       return tail?.equals(resume.tail) ? { kind: "unchanged" } : { kind: "full" };
     } catch { return { kind: "full" }; }
   } finally { await handle.close(); }
+}
+
+/**
+ * Names one physical version of a Journal: the stamp plus a digest of its last bytes (up to `TAIL_BYTES`).
+ * Two versions with the same fingerprint pass the check `refreshJsonlSession` makes before it reports `unchanged`.
+ */
+export function journalFingerprint(stamp: string, tail: Buffer): string {
+  return `${stamp}:${createHash("sha256").update(tail).digest("base64url")}`;
+}
+
+/** The fingerprint of the version a clean read consumed. */
+export function resumeFingerprint(resume: JournalResume): string {
+  return journalFingerprint(resume.stamp, resume.tail);
+}
+
+/**
+ * The fingerprint of the Journal as it is now, from one stat and one read of its last bytes, whatever its size.
+ * Null when the file is missing, empty or ends in a torn line: a clean read never hands out a fingerprint for those.
+ */
+export async function fingerprintJsonlSession(journalPath: string): Promise<{ readonly stamp: string; readonly fingerprint: string } | null> {
+  let handle: FileHandle;
+  try { handle = await open(journalPath, "r"); } catch { return null; }
+  try {
+    const stat = await handle.stat();
+    const length = Math.min(stat.size, TAIL_BYTES);
+    if (length === 0) return null;
+    const tail = await readRange(handle, stat.size - length, length);
+    if (tail === null || tail[length - 1] !== 0x0a) return null;
+    const stamp = queryStamp(stat);
+    return { stamp, fingerprint: journalFingerprint(stamp, tail) };
+  } catch { return null; }
+  finally { await handle.close(); }
 }
 
 /** Exactly the bytes [from, from + length), or null when the file ends before that (it shrank after the stat). */

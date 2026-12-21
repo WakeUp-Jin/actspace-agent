@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  gitAt, start, commitAndSubmit, AGENT_ID, EDIT_TOOLS, TEMPLATE, agentProfile, applicationOf, approvedState, call, cleanTemps, commitOf, createSession, effectiveOf, makeAgent, makeFixture, readJson, resultsOf, runTurn, say, startApprover, startHost, startProvider, userTextOf, worktreeOf,
+  gitAt, start, commitAndSubmit, AGENT_ID, EDIT_TOOLS, TEMPLATE, agentProfile, applicationOf, approvedState, call, cleanTemps, commitOf, createSession, effectiveOf, makeAgent, makeFixture, pause, readJson, resultsOf, runTurn, say, startApprover, startHost, startProvider, userTextOf, worktreeOf,
 } from './fixtures/plugin-edit-host.mjs';
 
 test.after(cleanTemps);
@@ -556,5 +556,29 @@ test('15. an edit in a base session grows a new Agent: the session is handed to 
     const fresh = await session('agent', undefined, null);
     const official = await fresh.turn([() => call('read_file', { path: 'note.txt' })]);
     assert.ok(!official.results[0].includes(MARK), 'the base is still official');
+  });
+});
+
+// Built-in plugins come with their import tables; a plugin an Agent wrote has none, and checking its imports parses
+// its modules with TypeScript (8.7 MB, about 0.3 s to load, about 50 MB resident). That belongs to the first run of a
+// session of the Agent that has the plugin, not to starting the Host.
+test('16. a Host that starts with a self-written plugin installed under an Agent does not load TypeScript before a session of that Agent runs', { timeout: 300_000 }, async () => {
+  await withFixture('typescript-load', async ({ fixture, open }) => {
+    const probe = new URL('./fixtures/typescript-load-probe.mjs', import.meta.url).href;
+    const recording = file => ({ nodeArgs: ['--import', probe], env: { ACTSPACE_TEST_TYPESCRIPT_LOADS: file } });
+
+    const building = join(fixture.root, 'typescript-loads-building.txt');
+    const first = await open(recording(building));
+    await first.turn([...(await addWordTool()), () => call('word_count', { text: 'x' })]);
+    assert.equal(existsSync(building), true, 'the probe sees TypeScript being loaded: building the bundle needs it');
+    await first.host.stop();
+
+    const starting = join(fixture.root, 'typescript-loads-starting.txt');
+    const next = await open(recording(starting));
+    // Work that the start or the new session left running in the background has time to show up.
+    await pause(500);
+    assert.equal(existsSync(starting), false, 'the Host started and made the session without loading TypeScript');
+    const ran = await next.turn([() => call('word_count', { text: 'x y' })]);
+    assert.match(ran.results[0], /字符数 3，词数 2/, 'the bundle is installed in this Host');
   });
 });

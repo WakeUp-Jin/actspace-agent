@@ -81,7 +81,7 @@ Harbor ──② 通过适配器把我们的命令行装进容器并启动──
 
 一个 Python 文件，继承 Harbor 的 `BaseInstalledAgent`，大约一百行，只做三件事：
 
-1. 安装：把命令行包、候选的产物目录、选择文件传进容器；保证容器里有 Node 和 `rg`。
+1. 安装：把命令行包、候选的产物目录、选择文件传进容器；保证容器里有 Node 和 `rg`。每种容器架构用哪个命令行包由评估插件找好、写在任务配置里，适配器只按容器的架构取。
 2. 运行：执行一条命令，`actspace-agent run --data-dir … --workspace … --harness <选择文件> --sandbox-inherited --permission-mode full-access --input-file <指令> --out /logs/agent --json`。
 3. 报告：从 `result.json` 读 token 用量，填给 Harbor。
 
@@ -182,7 +182,7 @@ Harbor 升到 0.28 放到评估 V3：要打开本机 Docker 的目录实时挂�
 |---|---|---|
 | 评估插件 | `harness-evaluation` 提供 `harness.evaluation` 服务，用 nono 沙箱跑一次候选；没有任何代码调用 | 改成第 2 节的评估插件：准备、启动 Harbor、读结果、对比、判定 |
 | nono 评估路径 | 沙箱有 `evaluation` 这种用途（[沙箱设计](../execution-safety/agent-沙箱设计.md) 第 6 节） | 删掉。评估只走 Harbor。`--sandbox-inherited` 保留，容器里要用 |
-| 命令行包 | `pnpm package:agent-cli` 能打出 tar.gz，CI 在 Ubuntu 上做冒烟测试；打包版桌面端不带 | 随应用发布，评估时传进容器。容器是 Linux，所以带的是 Linux 版的包 |
+| 命令行包 | `pnpm package:agent-cli` 能打出 tar.gz，CI 在 Ubuntu 上做冒烟测试；打包版桌面端不带 | 随应用发布，评估时传进容器。容器是 Linux，所以带的是 Linux 版的包；包里没有本机二进制，只带一份，arm64 和 x64 的容器共用 |
 | 模型连接 | 评估入口只读进程环境变量 | 从应用配置的模型连接里取 |
 | 构建的位置 | 批准之后 | 被动修改挪到评估之前 |
 | 申请上线的返回 | 等到流程结束 | 被动修改返回「评估中」，结果用后台任务通知 |

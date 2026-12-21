@@ -55,7 +55,7 @@ export function ContextEntryList({ category, grandTotal }: { category: ContextCa
           <label className="flex h-[30px] min-w-[120px] flex-1 items-center gap-1.5 rounded-act-sm border border-line bg-surface px-2 text-text-faint focus-within:border-focus-ring">
             <Search size={12} aria-hidden="true" />
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`筛选${label}`} aria-label={`筛选${label}`}
-              className="min-w-0 flex-1 border-0 bg-transparent text-act-xs text-text-main outline-none placeholder:text-text-subtle" />
+              className="min-w-0 flex-1 border-0 bg-transparent text-act-xs text-text-main outline-none placeholder:text-text-faint" />
           </label>
           <Select value={sort} onValueChange={(value) => setSort(value as SortKey)} options={SORT_OPTIONS} ariaLabel={`${label}排序`} className="w-[92px]" />
           {sources.length > 1 ? (

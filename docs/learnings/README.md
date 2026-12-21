@@ -218,7 +218,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-06 [用 request id guard 防止旧请求覆盖新 UI 状态](2026-06/request-id-guard-for-ui-refresh.md)
 - 2026-07 [断言类名不等于断言行为：单测全绿也能全坏](2026-07/green-unit-tests-do-not-prove-rendered-behavior.md)
 - 2026-07 [可恢复隐藏必须是持久状态，而不是列表过滤](2026-07/recoverable-visibility-needs-persistent-state.md)
-- 2026-07 [让验证能失败：回显假阳性、故障注入未生效、搬家式重构的变异检查](2026-07/testing-assertion-poisoned-by-command-echo.md)
+- 2026-07 [让验证能失败：回显假阳性、故障注入未生效、搬家式重构的变异检查、随机对照的生成器和基准](2026-07/testing-assertion-poisoned-by-command-echo.md)
 - 2026-07 [UI 展开状态不是后台请求计划](2026-07/ui-state-is-not-a-data-request-plan.md)
 - 2026-07 [可视反馈必须与真实输入共享顺序契约](2026-07/visual-feedback-must-share-the-input-ordering-contract.md)
 - 2026-07-05 [用 grid-template-areas 切换布局，避免 React remount 丢焦点](2026-07/20260705-grid-areas-layout-switch-no-remount.md)
@@ -275,7 +275,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-10-24 [浮层自动翻转为什么仍会越出屏幕](2026-10/20261024-popover-available-height.md)
 - 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
 
-## Electron 打包、发布与工程（7）
+## Electron 打包、发布与工程（8）
 
 打包、签名、更新、单实例与脚本。
 
@@ -286,3 +286,4 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-07 [单实例锁 vs 遗言心跳：一个文件同时承载两种语义时的自锁陷阱](2026-07/single-instance-lock-vs-farewell-heartbeat.md)
 - 2026-11 [Actions 缓存开着不等于用上了：先核对谁存、谁读、存了什么、省不省时间、放久了还在不在](2026-11/actions-cache-who-saves-who-reads.md)
 - 2026-11 [runner 镜像换版的几天里新旧并存：CI 的红绿或耗时变了，先按镜像版本分组再归因](2026-11/runner-image-rollout-mixes-old-and-new.md)
+- 2026-12 [问一个进程加载过哪些模块：`require.cache` 只有 CommonJS，要全就让进程打开调试器自己报](2026-12/loaded-modules-debugger-not-require-cache.md)
