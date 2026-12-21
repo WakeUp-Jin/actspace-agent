@@ -312,6 +312,21 @@ describe("Sidebar (cursor-aligned layout)", () => {
     expect(onRename).toHaveBeenCalledWith("s-actspace-1", "重命名后的会话");
   });
 
+  // 行高 30px，标题按钮只有一行字高：伪元素把按钮的可点区域撑满行高。重命名时同一格里换成输入框，
+  // 伪元素要是还在就会盖住输入框。实际的可点范围由 `pnpm --filter @actspace/desktop test:control-bounds` 在真实浏览器里量。
+  it("stretches the title button's hit area over the row height, but not over the rename input", async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    const hitAreaClasses = ["relative", "before:absolute", "before:inset-x-0", "before:-inset-y-1.5"];
+
+    const title = screen.getByText("工具定义格式和命名规范").closest("button");
+    expect(title).toHaveClass(...hitAreaClasses);
+
+    await user.dblClick(title as HTMLElement);
+    const input = screen.getByRole("textbox", { name: "重命名会话 工具定义格式和命名规范" });
+    for (const name of hitAreaClasses.slice(1)) expect(input.parentElement).not.toHaveClass(name);
+  });
+
   it("opens the session menu with Shift+F10 and keeps focus in the rename input", async () => {
     const user = userEvent.setup();
     const { onRename } = renderSidebar();
