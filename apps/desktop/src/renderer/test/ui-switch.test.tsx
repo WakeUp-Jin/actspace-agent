@@ -56,6 +56,18 @@ describe("Switch", () => {
     expect(control.firstElementChild).toHaveClass("translate-x-0.5");
   });
 
+  // 关闭态的轨道色很浅（对白底 1.5:1），只靠底色看不出这里有个开关：轨道外沿加一圈 text-subtle 的描边。
+  // text-subtle 在八种底色上 ≥ 3:1 由 check:frontend-theme 校验；真实浏览器里描边对底色的对比度由 test:control-bounds 量。
+  it("outlines the track while off, and drops the outline while on", () => {
+    const { rerender } = render(<Switch checked={false} ariaLabel="执行前确认" onChange={() => {}} />);
+    const control = screen.getByRole("switch", { name: "执行前确认" });
+    expect(control).toHaveClass("ring-1", "ring-inset", "ring-text-subtle");
+
+    rerender(<Switch checked ariaLabel="执行前确认" onChange={() => {}} />);
+    expect(control).toHaveClass("ring-1", "ring-inset", "ring-transparent");
+    expect(control).not.toHaveClass("ring-text-subtle");
+  });
+
   it("ignores the mouse and the keyboard while disabled", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
