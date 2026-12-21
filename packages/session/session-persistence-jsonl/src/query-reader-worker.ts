@@ -8,6 +8,7 @@ import type { SessionQuerySource, SessionEventBatch, SessionEventBatchInput } fr
 type Cursor = { version: 1; sessionId: string; identity: string; offset: number; seq: number; boundary: string };
 const MAX_LINE = 1024 * 1024;
 const MAX_BATCH = 256 * 1024;
+const TAIL_STEP = 4096;
 parentPort?.on("message", (message: { id: number; path: string; sessionId: string; input?: SessionEventBatchInput; sources?: readonly { path: string; sessionId: string }[] }) => {
   try { parentPort?.postMessage({ id: message.id, result: message.sources ? readSources(message.sources) : message.input ? readBatch(message.path, message.sessionId, message.input) : readSource(message.path, message.sessionId) }); }
   catch (error) { parentPort?.postMessage({ id: message.id, error: error instanceof Error ? error.message : String(error) }); }
@@ -109,10 +110,17 @@ function readSource(path: string, sessionId: string): SessionQuerySource {
     if (newline < 0) throw new Error("Invalid or oversized Journal header.");
     const header: unknown = JSON.parse(head.subarray(0, newline).toString("utf8"));
     validateSessionHeader(header, sessionId);
-    const offset = Math.max(newline + 1, stat.size - MAX_LINE * 2 - 2);
-    const tail = Buffer.alloc(stat.size - offset);
-    readSync(fd, tail, 0, tail.length, offset);
-    const end = tail.lastIndexOf(10);
+    // The last complete line usually ends within the last few KiB. Read backwards in growing steps and stop once
+    // both of its ends are in; only a longer line, or none, takes the read down to the old lower bound.
+    const floor = Math.max(newline + 1, stat.size - MAX_LINE * 2 - 2);
+    let offset = stat.size, tail = Buffer.alloc(0), end = -1;
+    for (let step = TAIL_STEP; offset > floor && (end <= 0 || tail.lastIndexOf(10, end - 1) < 0); step *= 4) {
+      const from = Math.max(floor, offset - step);
+      const block = Buffer.alloc(offset - from);
+      readSync(fd, block, 0, block.length, from);
+      tail = Buffer.concat([block, tail]); offset = from;
+      end = tail.lastIndexOf(10);
+    }
     let throughSeq = -1;
     if (end >= 0) {
       const start = tail.lastIndexOf(10, end - 1) + 1;

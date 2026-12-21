@@ -1,13 +1,13 @@
 import { JsonlEventHistory } from "./event-history.js";
 import { randomUUID } from "node:crypto";
-import { readdir, rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { SessionError, SessionEventValidator, codecReadsHistory, validateSessionHeader, type EventCodecRegistry, type SessionHeaderV1 } from "@actspace/session-journal";
 import type { SessionStorage, SessionStorageHandle, SessionStorageRefresh, SessionStorageSnapshot } from "@actspace/session-storage";
-import { readJsonlSession, refreshJsonlSession, type JournalResume, type SessionInspection } from "./jsonl-reader.js";
+import { fingerprintJsonlSession, readJsonlSession, refreshJsonlSession, resumeFingerprint, type JournalResume, type SessionInspection } from "./jsonl-reader.js";
 import { JsonlSessionWriter, type JsonlWriterHooks } from "./jsonl-writer.js";
-import { sessionFileLayout } from "./layout.js";
+import { derivedPath, sessionFileLayout } from "./layout.js";
 import { retireJsonlSession, rewriteJsonlPrefix } from "./rewind.js";
 import { JsonlQueryReader } from "./query-reader.js";
 import { queryStamp } from "./query-stamp.js";
@@ -89,9 +89,38 @@ export class JsonlSessionStorage implements SessionStorage {
       ...(!complete ? { problem: inspection.diagnostics.map(item => item.message).join("; ") } : {}),
       ...(inspection.bytes !== undefined ? { bytes: inspection.bytes } : {}),
       ...(complete ? { validated: Object.freeze({ codecDigest: this.options.registry.digest, accessState: inspection.accessState, result: inspection.validation }) } : {}),
+      ...(resume !== null && complete ? { fingerprint: resumeFingerprint(resume) } : {}),
     });
     if (resume !== null && complete) this.#resumes.set(snapshot, resume);
     return snapshot;
+  }
+
+  /** One stat and one read of the last bytes, whatever the Journal's size. */
+  async fingerprint(sessionId: string): Promise<string | null> {
+    this.#assertOpen();
+    const proof = this.#queryProofs.get(sessionId);
+    await proof?.idle();
+    const found = await fingerprintJsonlSession(this.journalPath(sessionId));
+    // With a writer open here, only the version that writer left counts; anything else was changed behind it.
+    if (found === null || (proof !== undefined && proof.stamp !== found.stamp)) return null;
+    return found.fingerprint;
+  }
+
+  /** Derived data lives under `cache/`: deleting that directory loses nothing a Journal cannot give back. */
+  async readDerived(name: string): Promise<string | null> {
+    this.#assertOpen();
+    return readFile(derivedPath(this.options.dataRoot, name), "utf8").catch(() => null);
+  }
+  async writeDerived(name: string, content: string): Promise<void> {
+    this.#assertOpen();
+    const path = derivedPath(this.options.dataRoot, name);
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    await mkdir(dirname(path), { recursive: true });
+    try {
+      await writeFile(temporary, content, { mode: 0o600 });
+      // No fsync: after a crash a damaged file reads as absent and the consumer derives it again.
+      await rename(temporary, path);
+    } finally { await rm(temporary, { force: true }).catch(() => undefined); }
   }
 
   async listSessionIds(): Promise<readonly string[]> {
@@ -213,7 +242,11 @@ export class JsonlSessionStorage implements SessionStorage {
         await mutation; assertOpen();
         const read = await this.inspect(header.sessionId);
         if (read.integrity !== "complete") throw new SessionError("SESSION_CORRUPT", read.problem ?? "Session requires repair.");
-        if (access === "read") return { ...read, events: read.events.slice(0, lastSeq + 1), revision: snapshot.revision };
+        if (access === "read") {
+          // The reader's view is a prefix; the fingerprint names the whole file.
+          const { fingerprint: _whole, ...prefix } = read;
+          return { ...prefix, events: read.events.slice(0, lastSeq + 1), revision: snapshot.revision };
+        }
         return read;
       },
       assertOwned,

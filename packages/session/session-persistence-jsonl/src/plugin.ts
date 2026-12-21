@@ -30,6 +30,9 @@ export class JsonlSessionStorageService extends Service implements ForwardedStor
   journalPath(sessionId: string) { return this.storage.journalPath(sessionId); }
   inspect(...args: Parameters<JsonlSessionStorage["inspect"]>) { return this.storage.inspect(...args); }
   refresh(...args: Parameters<JsonlSessionStorage["refresh"]>) { return this.storage.refresh(...args); }
+  fingerprint(sessionId: string) { return this.storage.fingerprint(sessionId); }
+  readDerived(name: string) { return this.storage.readDerived(name); }
+  writeDerived(name: string, content: string) { return this.storage.writeDerived(name, content); }
   querySource(...args: Parameters<JsonlSessionStorage["querySource"]>) { return this.storage.querySource(...args); }
   querySources(...args: Parameters<JsonlSessionStorage["querySources"]>) { return this.storage.querySources(...args); }
   readEventBatch(...args: Parameters<JsonlSessionStorage["readEventBatch"]>) { return this.storage.readEventBatch(...args); }
