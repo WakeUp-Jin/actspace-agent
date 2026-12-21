@@ -9,7 +9,7 @@
  *
  * axe 看的是这一刻的 DOM 和样式。焦点顺序、键盘能不能走通、读屏实际读出什么，它查不到，见 docs/FRONTEND_VERIFICATION.md。
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +22,7 @@ const baselinePath = join(repoRoot, "scripts", "a11y-baseline.json");
 const baselineName = relative(repoRoot, baselinePath);
 const axeSource = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const axeLocale = JSON.parse(readFileSync(require.resolve("axe-core/locales/zh_CN.json"), "utf8"));
+const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
 const IMPACT = { minor: "轻微", moderate: "中等", serious: "严重", critical: "致命" };
 
 const args = process.argv.slice(2);
@@ -85,7 +86,6 @@ try {
 }
 
 const known = new Set(SCENES.flatMap((scene) => THEMES.map((theme) => `${scene.name}-${theme}`)));
-const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, "utf8")) : {};
 const { errors, notices } = compareWithBaseline(counts, baseline, ran, known);
 
 if (update) {

@@ -69,6 +69,16 @@ function accept(from) {
   process.exit(0);
 }
 
+/** 文件内容；没有这个文件返回 null。直接读、读不到再说：先问有没有再读，两步之间文件可能变了。 */
+function readIfExists(path) {
+  try {
+    return readFileSync(path);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 let scenes;
 try {
   scenes = pickScenes(names);
@@ -105,7 +115,8 @@ try {
         console.log(`FAIL ${name}：有文字用的是这台机器的系统字体，换一台机器画出来不一样：${systemFonts.join("；")}`);
         continue;
       }
-      const problem = existsSync(baseline) ? compareImages(readFileSync(baseline), actual) : { reason: "还没有基线" };
+      const expected = readIfExists(baseline);
+      const problem = expected ? compareImages(expected, actual) : { reason: "还没有基线" };
       if (problem === null) {
         console.log(`PASS ${name}`);
       } else if (update) {
@@ -117,7 +128,7 @@ try {
         differing.push(name);
         mkdirSync(outputDir, { recursive: true });
         writeFileSync(join(outputDir, `${name}.actual.png`), actual);
-        if (existsSync(baseline)) writeFileSync(join(outputDir, `${name}.expected.png`), readFileSync(baseline));
+        if (expected) writeFileSync(join(outputDir, `${name}.expected.png`), expected);
         if (problem.diff) writeFileSync(join(outputDir, `${name}.diff.png`), problem.diff);
         console.log(`FAIL ${name}：${problem.reason}`);
       }
