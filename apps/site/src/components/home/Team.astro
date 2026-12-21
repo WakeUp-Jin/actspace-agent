@@ -1,5 +1,5 @@
 ---
-// 「几个 Agent 一起做」：五个大图页签。截图重拍方法见 apps/site/SCREENSHOTS.md。
+// 「用 Space 协调多个 Agent」：五个大图页签。截图重拍方法见 apps/site/SCREENSHOTS.md。
 import TabShowcase from './TabShowcase.astro';
 import rosterShot from '../../assets/screenshots/home/agent-roster.png';
 import spaceShot from '../../assets/screenshots/home/space-team.png';
@@ -14,9 +14,9 @@ const shots = { roster: rosterShot, space: spaceShot, board: boardShot, inbound:
 <section class="band band-white" id="team" aria-labelledby="team-title">
   <div class="wrap">
     <div class="head" data-reveal>
-      <h2 id="team-title">事情大了，几个 Agent 一起做</h2>
-      <p>有名字的 Agent 留在名册里，需要时拉进同一个 Space。</p>
+      <h2 id="team-title">用 Space 协调多个 Agent</h2>
+      <p>Agent 长期留在名册里，需要时加入同一个 Space 协作。</p>
     </div>
-    <TabShowcase label="几个 Agent 一起做" views={teamViews} shots={shots} phones={{ servers: phoneShot }} />
+    <TabShowcase label="多 Agent 协作" views={teamViews} shots={shots} phones={{ servers: phoneShot }} />
   </div>
 </section>

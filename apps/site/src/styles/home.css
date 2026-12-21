@@ -93,7 +93,7 @@
 .window-bar i { width: 9px; height: 9px; border-radius: 50%; background: #d4d2c8; }
 .note { margin-top: 12px; color: var(--site-muted); font-size: 13px; }
 
-/* 它怎么改自己：左边四步可以点，右边换成这一步的界面 */
+/* Harness 自进化的流程：左边四步可以点，右边换成这一步的界面 */
 .loop { display: grid; grid-template-columns: minmax(300px, 0.72fr) minmax(0, 1.28fr); gap: clamp(28px, 4vw, 72px); align-items: start; }
 .steps { display: grid; gap: 4px; }
 .steps button { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 16px; width: 100%; padding: 18px 20px; border: 0; border-radius: 16px; background: none; text-align: left; cursor: pointer; transition: background-color 0.15s; }
@@ -172,7 +172,7 @@
 .compare td:last-child { padding-right: 0; color: var(--site-ink); font-size: 17px; }
 .compare tbody tr:last-child > * { border-bottom: 1px solid var(--site-line); }
 
-/* 大图页签（components/home/TabShowcase.astro）：「几个 Agent 一起做」五个，「全程看得见，要用的都有」七个 */
+/* 大图页签（components/home/TabShowcase.astro）：「用 Space 协调多个 Agent」五个，「每一步都可观测」八个 */
 .tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: fit-content; max-width: 100%; margin: 0 auto 28px; padding: 4px; border-radius: 12px; background: var(--site-quiet); }
 .band-white .tabs { background: var(--site-canvas-soft); }
 .tabs button { min-height: 40px; padding: 0 20px; border: 0; border-radius: 9px; background: none; color: var(--site-muted); font-size: 15px; cursor: pointer; transition: background-color 0.15s, color 0.15s; }
@@ -280,14 +280,21 @@
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px clamp(20px, 2.6vw, 40px); }
   .tab-text { order: -1; }
 }
-/* 页签一行摆不下时先收窄左右留白；再窄就排成两行，七个是 4 + 3，五个是 3 + 2，不留落单的 */
+/* 页签一行摆不下时先收窄左右留白；再窄就排成两行，八个是 4 + 4，五个是 3 + 2，不留落单的 */
+@media (max-width: 900px) {
+  .tabs[data-count="8"] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(560px, 100%); }
+  .tabs[data-count="8"] button { padding: 0 4px; }
+}
 @media (max-width: 760px) {
   .tabs button { padding: 0 12px; }
 }
-@media (max-width: 600px) {
-  .tabs[data-count="7"] { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); width: 100%; }
-  .tabs[data-count="7"] button { grid-column: span 3; padding: 0 4px; }
-  .tabs[data-count="7"] button:nth-child(n+5) { grid-column: span 4; }
+@media (max-width: 480px) {
+  /* 手机上四列不等宽：「Harness 统计」比别的长，等宽会折成两行 */
+  .tabs[data-count="8"] { grid-template-columns: repeat(4, auto); width: 100%; }
+  .tabs[data-count="8"] button { font-size: 14px; white-space: nowrap; }
+}
+@media (max-width: 360px) {
+  .tabs[data-count="8"] button { padding: 0 2px; font-size: 13px; }
 }
 @media (max-width: 480px) {
   .tabs[data-count="5"] { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }

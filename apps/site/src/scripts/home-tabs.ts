@@ -1,4 +1,4 @@
-// 首页上的三组标签：「它怎么改自己」的四步（竖排，上下键），以及「几个 Agent 一起做」和「全程看得见，要用的都有」
+// 首页上的三组标签：「Harness 自进化的流程」的四步（竖排，上下键），以及「用 Space 协调多个 Agent」和「每一步都可观测」
 // 两组大图页签（横排，左右键）。点击或方向键切换，到头了绕回另一头，Home / End 到第一个和最后一个；面板用 hidden 切换。
 // 换过去的那块面板带上 data-enter，样式据此播一次进场（图淡入上移）；页面刚打开时不播。
 export function initializeTabs(root: ParentNode = document): void {

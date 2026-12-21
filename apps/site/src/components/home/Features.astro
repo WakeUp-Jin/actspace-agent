@@ -1,22 +1,24 @@
 ---
-// 「全程看得见，要用的都有」：七个大图页签，下面一行只列名字的基础功能。
+// 「每一步都可观测」：八个大图页签，下面一行只列名字的基础功能。
 import TabShowcase from './TabShowcase.astro';
 import contextShot from '../../assets/screenshots/home/context-panel.png';
 import trajectoryShot from '../../assets/screenshots/home/trajectory.png';
 import compactionShot from '../../assets/screenshots/home/compaction.png';
 import subagentShot from '../../assets/screenshots/docs/subagent-running.png';
+import backgroundShot from '../../assets/screenshots/home/background-tasks.png';
 import selftoolShot from '../../assets/screenshots/home/plugin-edit.png';
 import statsShot from '../../assets/screenshots/home/harness-stats.png';
 import usageShot from '../../assets/screenshots/docs/usage.png';
 import { featureViews, moreBasics } from '../../lib/home-features';
 import { sitePath } from '../../lib/site-path';
 
-const shots = { context: contextShot, trajectory: trajectoryShot, compaction: compactionShot, subagents: subagentShot, selftool: selftoolShot, stats: statsShot, usage: usageShot };
+const shots = { context: contextShot, trajectory: trajectoryShot, compaction: compactionShot, subagents: subagentShot, background: backgroundShot, selftool: selftoolShot, stats: statsShot, usage: usageShot };
 ---
 <section class="band" id="features" aria-labelledby="features-title">
   <div class="wrap">
     <div class="head" data-reveal>
-      <h2 id="features-title">全程看得见，要用的都有</h2>
+      <h2 id="features-title">每一步都可观测</h2>
+      <p>上下文、执行过程、后台任务和用量，都有对应的界面。</p>
     </div>
     <TabShowcase label="过程和功能" views={featureViews} shots={shots} />
     <p class="more-basics" data-reveal>

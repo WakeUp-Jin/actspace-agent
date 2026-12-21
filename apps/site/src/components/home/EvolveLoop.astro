@@ -1,5 +1,5 @@
 ---
-// 「它怎么改自己」：左边四步可以点，右边换成这一步的界面示意，跟着同一条示例修改走完。
+// 「Harness 自进化的流程」：左边四步可以点，右边换成这一步的界面示意，跟着同一条示例修改走完。
 // 界面是按桌面端真实界面画的，不是截图；数据在 lib/home-features.ts。切换在 scripts/home-tabs.ts，
 // 滚到这一屏时自己走一遍在 scripts/home-loop.ts（--i、--l 是每一项出场的先后）。
 import EvolveDecision from './EvolveDecision.astro';
@@ -15,8 +15,8 @@ const runs = Array.from({ length: EVAL_RUNS }, (_, index) => index);
 <section class="band band-white" id="harness" aria-labelledby="loop-title">
   <div class="wrap">
     <div class="head" data-reveal>
-      <h2 id="loop-title">它怎么改自己</h2>
-      <p>每条修改都走四步，最后一步是你。</p>
+      <h2 id="loop-title">Harness 自进化的流程</h2>
+      <p>每条修改经过发现、修改、评估，由你批准后生效。</p>
     </div>
     <div class="loop" data-loop data-reveal>
       <div class="loop-side">

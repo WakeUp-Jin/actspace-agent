@@ -17,7 +17,7 @@ export const platforms = [
   { name: '手机网页', icon: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2' },
 ] as const;
 
-// 「它怎么改自己」：四步各配一块界面示意，跟着同一条示例修改（bash 输出太长）走完。
+// 「Harness 自进化的流程」：四步各配一块界面示意，跟着同一条示例修改（bash 输出太长）走完。
 // 数据和桌面端的示例数据一致：apps/desktop/src/renderer/mock/harness-evolution-fixture.ts。
 export const evolveSteps = [
   { id: 'find', title: '发现', body: '读历史会话，找反复出问题的地方。' },
@@ -67,13 +67,13 @@ export const evolveEvalTasks: [name: string, before: number, after: number][] = 
 ];
 
 export const evolveFacts = [
-  { title: '能改什么', body: '工具、提示词、规则和 Skill。每个 Agent 各改各的。' },
-  { title: '谁提出来', body: 'Harness 工程师每天 03:00 运行。你也可以在会话里直接说。' },
-  { title: '改坏了怎么办', body: '加载失败自动回到上一个版本。批准后 5 秒内可以撤销。' },
-  { title: '改多了会怎样', body: '可以「批准并起名」，变成名册里一个新的 Agent。' },
+  { title: '可修改范围', body: '工具、提示词、规则和 Skill。每个 Agent 各改各的。' },
+  { title: '触发方式', body: 'Harness 工程师每天 03:00 运行。你也可以在会话里直接说。' },
+  { title: '失败回滚', body: '加载失败自动回到上一个版本。批准后 5 秒内可以撤销。' },
+  { title: '派生新 Agent', body: '可以「批准并起名」，变成名册里一个新的 Agent。' },
 ] as const;
 
-/** 「和别的 Agent 有什么不同」：左边是多数 Agent 产品的常见做法，右边是 ActSpace。一格一句话。 */
+/** 「ActSpace 有何不同」：左边是多数 Agent 产品的常见做法，右边是 ActSpace。一格一句话。 */
 export const differences = [
   { topic: '工具和提示词', common: '厂商定好，所有人同一套', ours: '全是插件，Agent 按你的项目改' },
   { topic: '同样的错犯第二次', common: '你换个说法再试', ours: '它每天复盘，提出修改等你批' },
@@ -87,24 +87,25 @@ export const differences = [
     size 是窗口在底板里的宽度，tint 是底板颜色；phoneAlt 有值时，底板右边再叠一张手机截图。 */
 export interface FeatureView { id: string; tab: string; title: string; body: string; href: string; link: string; size?: 'narrow' | 'mid'; tint: 'sage' | 'lilac' | 'peach'; alt: string; phoneAlt?: string; }
 
-/** 「几个 Agent 一起做」的五个页签。 */
+/** 「用 Space 协调多个 Agent」的五个页签。 */
 export const teamViews: FeatureView[] = [
-  { id: 'roster', tab: 'Agent 名册', title: '有名字的 Agent，留在名册里', body: '每个 Agent 有自己的模型和配置。本机的 Claude Code、Codex 也在里面。', href: '/docs/agent-roster/', link: '了解 Agent 名册', tint: 'peach', alt: 'Agent 名册界面（示例数据）：我的 Agent、Claude Code、Codex，以及前端、测试、后端等 Agent' },
-  { id: 'space', tab: 'Space', title: '你只说要什么', body: '协调 Agent 拆任务、派活、盯到做完。', href: '/docs/space/', link: '了解 Space', tint: 'lilac', alt: 'Space 界面（示例数据）：协调 Agent 把页面拆分、补测试、接口分给三个成员' },
-  { id: 'board', tab: '看板', title: '谁在做哪件，一眼看到', body: '协调 Agent 派活时自动记一条。卡住的、做完的都在上面。', href: '/docs/space/#右栏的面板', link: '了解 Space 的面板', tint: 'sage', alt: 'Space 的看板（示例数据）：五项任务各有负责的成员和状态，其中一件卡住，下面是成员发的通知' },
-  { id: 'inbound', tab: '外面的消息', title: '外面的消息直接进来', body: '飞书、GitHub、邮件、定时和 Webhook 来的事件，变成发给协调 Agent 的消息，不用你转述。', href: '/docs/space/#订阅与渠道', link: '了解订阅与渠道', tint: 'peach', alt: '协调 Agent 的对话（示例数据）：飞书、GitHub、邮件和 Webhook 来的消息排在时间线里，其中两条已经回复' },
-  { id: 'servers', tab: '服务器', title: '放到服务器上，一直在跑', body: '人不在电脑前，手机上看进展、点批准。', href: '/docs/servers-and-hands/', link: '了解服务器上的 Agent', tint: 'lilac', alt: '设置里的 Agent 服务器（示例数据）：一台只借工具的手，两台服务器上的 Agent', phoneAlt: '手机网页端：服务器「开发机 devbox」上的会话列表，底部弹出一条等你审批的命令，可以拒绝或允许一次' },
+  { id: 'roster', tab: 'Agent 名册', title: '按角色配置专属 Agent', body: '每个 Agent 有自己的模型和配置。本机的 Claude Code、Codex 也在里面。', href: '/docs/agent-roster/', link: '了解 Agent 名册', tint: 'peach', alt: 'Agent 名册界面（示例数据）：我的 Agent、Claude Code、Codex，以及前端、测试、后端等 Agent' },
+  { id: 'space', tab: 'Space', title: '任务拆解与派发', body: '你给出目标，协调 Agent 拆任务、派给成员、跟到完成。', href: '/docs/space/', link: '了解 Space', tint: 'lilac', alt: 'Space 界面（示例数据）：协调 Agent 把页面拆分、补测试、接口分给三个成员' },
+  { id: 'board', tab: '看板', title: '实时任务看板', body: '协调 Agent 派活时自动记一条。卡住的、做完的都在上面。', href: '/docs/space/#右栏的面板', link: '了解 Space 的面板', tint: 'sage', alt: 'Space 的看板（示例数据）：五项任务各有负责的成员和状态，其中一件卡住，下面是成员发的通知' },
+  { id: 'inbound', tab: '外部消息', title: '外部消息接入', body: '飞书、GitHub、邮件、定时和 Webhook 来的事件，变成发给协调 Agent 的消息，不用你转述。', href: '/docs/space/#订阅与渠道', link: '了解订阅与渠道', tint: 'peach', alt: '协调 Agent 的对话（示例数据）：飞书、GitHub、邮件和 Webhook 来的消息排在时间线里，其中两条已经回复' },
+  { id: 'servers', tab: '服务器', title: '在服务器上持续运行', body: '离开电脑后，在手机上查看进展、处理审批。', href: '/docs/servers-and-hands/', link: '了解服务器上的 Agent', tint: 'lilac', alt: '设置里的 Agent 服务器（示例数据）：一台只借工具的手，两台服务器上的 Agent', phoneAlt: '手机网页端：服务器「开发机 devbox」上的会话列表，底部弹出一条等你审批的命令，可以拒绝或允许一次' },
 ];
 
-/** 「全程看得见，要用的都有」的七个页签。 */
+/** 「每一步都可观测」的八个页签。 */
 export const featureViews: FeatureView[] = [
-  { id: 'context', tab: '上下文', title: '每次请求带了什么', body: '系统提示词、工具、规则、Skills 和会话，各占多少一眼看清。', href: '/docs/context/', link: '了解上下文管理', size: 'narrow', tint: 'sage', alt: '上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细和上下文事件' },
-  { id: 'trajectory', tab: '执行轨迹', title: '每一步都能回放', body: '读了什么、跑了什么、哪里失败，按时间排好。', href: '/docs/agent-turn/#记录与观察', link: '了解一次 Agent 执行', tint: 'lilac', alt: '执行轨迹界面（示例数据）：按轮次排开的时间线，下面逐行列出用户、助手和工具调用' },
-  { id: 'compaction', tab: '压缩', title: '聊久了，旧历史压成摘要', body: '目标、做完的、没做完的分节写清。原始记录不删。', href: '/docs/context/#何时压缩', link: '了解压缩', tint: 'peach', alt: '执行轨迹里的一条压缩记录（示例数据）：48 条消息从约 182400 tok 压到约 9100 tok，摘要分成目标、已完成、待办' },
-  { id: 'subagents', tab: '子 Agent', title: '检索拆给子 Agent', body: '独立的检索分出去做，主会话保留全貌。', href: '/docs/subagents/', link: '了解子 Agent', tint: 'sage', alt: '子 Agent：左边是主会话，右边列出运行中和已结束的子 Agent' },
-  { id: 'selftool', tab: '加工具', title: '缺工具，让它自己写', body: '在会话里说一句，Agent 写成插件。你批准，这一轮就能用。', href: '/docs/harness-tools/', link: '了解让 Agent 新增工具', tint: 'lilac', alt: '会话里的一张修改插件卡片（示例数据）：Agent 新写了 date_diff 工具，列出 5 个文件的改动，等你拒绝或批准' },
-  { id: 'stats', tab: 'Harness 统计', title: 'Harness 自己好不好用', body: '每次请求的固定开销、白占上下文的工具、失败率，都有数字。', href: '/docs/harness-evolution/', link: '了解 Harness 自进化', tint: 'peach', alt: 'Harness 统计页（示例数据）：三条值得关注，五张指标卡，下面按工具列出占用和使用次数' },
-  { id: 'usage', tab: '用量', title: '花了多少，查得到', body: '请求、Token、缓存和费用，按时间统计。', href: '/docs/usage/', link: '了解用量统计', tint: 'sage', alt: '使用统计：请求数、Token、费用和缓存命中率，下面是请求日志' },
+  { id: 'context', tab: '上下文', title: '上下文构成', body: '系统提示词、工具、规则、Skills 和会话，各占多少一眼看清。', href: '/docs/context/', link: '了解上下文管理', size: 'narrow', tint: 'sage', alt: '上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细和上下文事件' },
+  { id: 'trajectory', tab: '执行轨迹', title: '执行轨迹回放', body: '读了什么、跑了什么、哪里失败，按时间排好。', href: '/docs/agent-turn/#记录与观察', link: '了解一次 Agent 执行', tint: 'lilac', alt: '执行轨迹界面（示例数据）：按轮次排开的时间线，下面逐行列出用户、助手和工具调用' },
+  { id: 'compaction', tab: '压缩', title: '上下文自动压缩', body: '上下文快满时，较早的历史压成分节的摘要；原始记录保留。', href: '/docs/context/#何时压缩', link: '了解压缩', tint: 'peach', alt: '对话里正在压缩上下文（示例数据，开了精灵模式）：一个小精灵把较早的消息一块块推成一条，旁边写着「正在压缩上下文」' },
+  { id: 'subagents', tab: '子 Agent', title: '用子 Agent 分担检索', body: '独立的检索分出去做，主会话保留全貌。', href: '/docs/subagents/', link: '了解子 Agent', tint: 'sage', alt: '子 Agent：左边是主会话，右边列出运行中和已结束的子 Agent' },
+  { id: 'background', tab: '后台任务', title: '长命令放到后台运行', body: '测试、开发服务器在后台跑，结束后自动通知 Agent，输出随时能看。', href: '/docs/bash/#长任务在后台运行', link: '了解后台任务', tint: 'lilac', alt: '后台任务（示例数据）：对话里是「运行全量测试」完成的通知，右栏是这条任务的命令、运行时长和输出' },
+  { id: 'selftool', tab: '加工具', title: '让 Agent 新增工具', body: '在会话里提出需求，Agent 写成插件；你批准后当轮可用。', href: '/docs/harness-tools/', link: '了解让 Agent 新增工具', tint: 'peach', alt: '会话里的一张修改插件卡片（示例数据）：Agent 新写了 date_diff 工具，列出 5 个文件的改动，等你拒绝或批准' },
+  { id: 'stats', tab: 'Harness 统计', title: 'Harness 运行统计', body: '每次请求的固定开销、白占上下文的工具、失败率，都有数字。', href: '/docs/harness-evolution/', link: '了解 Harness 自进化', tint: 'sage', alt: 'Harness 统计页（示例数据）：三条值得关注，五张指标卡，下面按工具列出占用和使用次数' },
+  { id: 'usage', tab: '用量', title: '用量与费用统计', body: '请求、Token、缓存和费用，按时间统计。', href: '/docs/usage/', link: '了解用量统计', tint: 'lilac', alt: '使用统计：请求数、Token、费用和缓存命中率，下面是请求日志' },
 ];
 
 /** 没有配图的基础功能只列名字：[名字, 文档 slug]。 */

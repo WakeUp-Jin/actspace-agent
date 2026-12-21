@@ -300,7 +300,7 @@
 .m.off .sw { background: #e4e1d8; }
 .m.off .sw::after { left: 2px; }
 .m.off .t { text-decoration: line-through; text-decoration-color: rgba(29, 28, 26, 0.3); }
-/* Agent 提出、还没批准的新插件：虚线框，右边不是开关而是「待批准」，点它跳到「它怎么改自己」。 */
+/* Agent 提出、还没批准的新插件：虚线框，右边不是开关而是「待批准」，点它跳到「Harness 自进化的流程」。 */
 .m-new {
   display: flex;
   align-items: center;

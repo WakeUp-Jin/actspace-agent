@@ -206,7 +206,7 @@ export function playWhenVisible(root: HTMLElement, start: () => void, stop: () =
 
 // 首屏任务：窗口按桌面端真实界面重画，用到的插件各自对应窗口里一处看得见的变化。
 // 关掉插件会按新配置重跑；这个任务用不到的几个（IDLE）开关不重跑。
-const IDLE = new Set(['web', 'browser', 'image', 'bg']);
+const IDLE = new Set(['web', 'bg']);
 const TODOS = ['找可复用的校验函数', '补邮箱和密码校验', '跑测试'];
 type Category = 'sys' | 'tools' | 'rules' | 'skills' | 'sum' | 'conv';
 const CATEGORIES: Category[] = ['sys', 'tools', 'rules', 'skills', 'sum', 'conv'];
