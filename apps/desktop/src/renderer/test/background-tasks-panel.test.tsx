@@ -82,6 +82,35 @@ it("opens a command's live output and stops it for the user", async () => {
   expect(screen.queryByRole("button", { name: "停止" })).not.toBeInTheDocument();
 });
 
+it("keeps the output at its newest line while 跟随最新 is checked, and leaves it alone once unchecked", async () => {
+  overrideBridge({ "tasks.listBackground": vi.fn().mockResolvedValue([test]), "tasks.readBackgroundOutput": vi.fn().mockResolvedValue({ task: test, text: "line 1\nline 2" }) });
+  // jsdom 不做真实布局，scrollHeight 恒为 0；用 getter 模拟输出比卡片高。
+  const scrollHeight = vi.spyOn(HTMLPreElement.prototype, "scrollHeight", "get").mockReturnValue(480);
+  try {
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /跑全量测试/ }));
+    const output = await screen.findByLabelText("后台命令输出");
+    await waitFor(() => expect(output).toHaveTextContent("line 2"));
+    const follow = screen.getByRole("checkbox", { name: "跟随最新" });
+    expect(follow).toBeChecked();
+    expect(output.scrollTop).toBe(480);
+
+    // 取消勾选：往上翻之后不再被拉回底部。
+    fireEvent.click(follow);
+    expect(follow).not.toBeChecked();
+    output.scrollTop = 20;
+    scrollHeight.mockReturnValue(640);
+    expect(output.scrollTop).toBe(20);
+
+    // 点这一行的文字重新勾上，马上回到最新一行。
+    fireEvent.click(screen.getByText("跟随最新"));
+    expect(follow).toBeChecked();
+    expect(output.scrollTop).toBe(640);
+  } finally {
+    scrollHeight.mockRestore();
+  }
+});
+
 it("selects the task the chat's 后台 tag points at, or says it is gone", async () => {
   overrideBridge({ "tasks.listBackground": vi.fn().mockResolvedValue([dev]), "tasks.readBackgroundOutput": vi.fn().mockResolvedValue({ task: dev, text: "" }) });
   const { rerender } = renderPanel({ taskId: "bash_dev", revision: 1 });

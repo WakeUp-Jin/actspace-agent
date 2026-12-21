@@ -30,6 +30,7 @@ import { formatAccelerator } from "../../shortcuts";
 import { workspaceLabelFromRoot } from "../../workspace-label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 import { Button } from "../ui/Button";
+import { Checkbox } from "../ui/Checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/Dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/Popover";
 import { workspacesApi } from "../../api/workspaces";
@@ -631,12 +632,7 @@ function GitActionDialog({
                 onChange={(event) => setMessage(event.target.value)}
               />
               <label className="flex min-h-9 cursor-pointer items-center gap-2 text-act-sm text-text-main">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-line accent-action"
-                  checked={includeUnstagedChanges}
-                  onChange={(event) => setIncludeUnstagedChanges(event.target.checked)}
-                />
+                <Checkbox checked={includeUnstagedChanges} onChange={setIncludeUnstagedChanges} />
                 包含未暂存的变更
               </label>
             </div>

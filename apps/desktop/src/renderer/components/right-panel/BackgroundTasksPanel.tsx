@@ -5,6 +5,7 @@ import { tasksApi } from "../../api/tasks";
 import { useRunTargetContext } from "../../target/run-target-context";
 import { EnvironmentIcon } from "../messages/BashRunBlock";
 import { TaskStopFooter } from "./TaskStopFooter";
+import { Checkbox } from "../ui/Checkbox";
 import { IconButton } from "../ui/IconButton";
 import type { BackgroundTaskFocus } from "./RightPanelContext";
 
@@ -175,7 +176,7 @@ function BackgroundTaskDetail({ sessionId, task, controls, onBack, onTask }: {
       <div className="flex shrink-0 items-center gap-2 border-b border-line py-1 pr-1 pl-3 text-act-xs text-text-faint">
         <span className="flex-1">输出{text === undefined || outputError ? "" : ` · ${lineCount} 行`}</span>
         <label className="flex cursor-pointer items-center gap-1.5 text-text-muted">
-          <input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />
+          <Checkbox checked={follow} onChange={setFollow} />
           跟随最新
         </label>
         <IconButton label={copied ? "已复制" : "复制输出"} size="sm" disabled={!text || !!outputError} onClick={() => void copy()}>
