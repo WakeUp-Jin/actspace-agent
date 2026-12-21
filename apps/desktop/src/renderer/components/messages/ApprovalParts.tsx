@@ -5,6 +5,7 @@ import { Info } from "lucide-react";
 import type { HandOrigin } from "@actspace/shared/host-protocol";
 import type { GrantSuggestion, RuntimeApprovalDecisionInput } from "@actspace/shared/runtime-v2";
 import { Button } from "../ui/Button";
+import { useAnnounce } from "../ui/LiveAnnouncer";
 import { approvalsApi } from "../../api/approvals";
 import { resolveServerName, useHandViews } from "../../target/hand-directory";
 import { useHostDirectory } from "../../target/host-directory";
@@ -320,14 +321,23 @@ export function ApprovalCard({
   className?: string;
   children?: ReactNode;
 }) {
+  // 卡片出现时给读屏软件念一句「等待确认：动作 目标」：Agent 停在这里等答复，不看屏幕的人不知道。
+  // 念的是标题行上显示的文字（并排的几段之间加空格），脱敏、截短都和看到的一致；之后标题行再变（审阅内容读到了）不重复念。
+  const announce = useAnnounce();
+  const targetRef = useRef<HTMLSpanElement | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在卡片出现时念一次
+  useEffect(() => {
+    const parts = Array.from(targetRef.current?.childNodes ?? [], (node) => node.textContent?.trim() ?? "");
+    announce(`等待确认：${[verb, ...parts].filter(Boolean).join(" ")}`);
+  }, []);
   const card = (
     <div className={APPROVAL_CARD_CLASS}>
       <header className={inline ? APPROVAL_CARD_INLINE_HEAD_CLASS : `${APPROVAL_CARD_HEAD_CLASS}${divided ? ` ${APPROVAL_CARD_HEAD_DIVIDED_CLASS}` : ""}`}>
         {icon ? <span className={APPROVAL_ICON_CLASS} aria-hidden="true">{icon}</span> : null}
         {verb ? <span className={APPROVAL_VERB_CLASS}>{verb}</span> : null}
         {inline
-          ? <><span className={APPROVAL_INLINE_TARGET_CLASS}>{target}</span>{meta ? <span className={APPROVAL_INLINE_META_CLASS}>{meta}</span> : null}<span className={APPROVAL_ACTIONS_CLASS}>{actions}</span></>
-          : <><span className={APPROVAL_TARGET_CLASS}>{target}{meta}</span>{serverName ? <span className="ml-auto flex-none"><ServerTagPill name={serverName} tool={serverTool || undefined} /></span> : null}</>}
+          ? <><span ref={targetRef} className={APPROVAL_INLINE_TARGET_CLASS}>{target}</span>{meta ? <span className={APPROVAL_INLINE_META_CLASS}>{meta}</span> : null}<span className={APPROVAL_ACTIONS_CLASS}>{actions}</span></>
+          : <><span ref={targetRef} className={APPROVAL_TARGET_CLASS}>{target}{meta}</span>{serverName ? <span className="ml-auto flex-none"><ServerTagPill name={serverName} tool={serverTool || undefined} /></span> : null}</>}
       </header>
       {children}
       {inline ? null : (
