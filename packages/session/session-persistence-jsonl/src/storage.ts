@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { SessionError, SessionEventValidator, codecReadsHistory, validateSessionHeader, type EventCodecRegistry, type SessionHeaderV1 } from "@actspace/session-journal";
 import type { SessionStorage, SessionStorageHandle, SessionStorageRefresh, SessionStorageSnapshot } from "@actspace/session-storage";
-import { readJsonlSession, refreshJsonlSession, type JournalResume, type SessionInspection } from "./jsonl-reader.js";
+import { endsWithLineFeed, readJsonlSession, refreshJsonlSession, type JournalResume, type SessionInspection } from "./jsonl-reader.js";
 import { JsonlSessionWriter, type JsonlWriterHooks } from "./jsonl-writer.js";
 import { sessionFileLayout } from "./layout.js";
 import { retireJsonlSession, rewriteJsonlPrefix } from "./rewind.js";
@@ -126,8 +126,9 @@ export class JsonlSessionStorage implements SessionStorage {
     this.#assertOpen();
     // Acquire before inspection so a previous writer cannot append between replay and open.
     const layout = sessionFileLayout(this.options.dataRoot, sessionId);
-    // Repair takes its own lease and verifies the digest. Re-inspect under our lease afterwards.
-    if (access === "write") {
+    // Repair takes its own lease and verifies the digest. Inspect under our lease afterwards.
+    // A Journal that ends in a complete line has no torn tail to repair, so it is not read here at all.
+    if (access === "write" && !await endsWithLineFeed(layout.journalPath)) {
       const { inspection } = await readJsonlSession(layout.journalPath, this.options.registry, sessionId);
       if (inspection.tornTail && inspection.validation && inspection.header) {
         await repairTornJsonlSession({ inspection, registry: this.options.registry, runtimeId: this.options.runtimeId });
@@ -136,10 +137,13 @@ export class JsonlSessionStorage implements SessionStorage {
     const lease = access === "write" ? await SessionWriterLease.acquire({ sessionDir: layout.sessionDir, sessionId, runtimeId: this.options.runtimeId, ...this.options.lease }) : undefined;
     let writer: JsonlSessionWriter | undefined;
     try {
-      const snapshot = await this.inspect(sessionId);
+      this.#assertOpen();
+      // The one read of the Journal: it also yields the history's byte index and serves the handle's first `read()`.
+      const { inspection, resume, recordEnds } = await readJsonlSession(layout.journalPath, this.options.registry, sessionId, { recordEnds: true });
+      const snapshot = this.#snapshot(inspection, resume);
       if (snapshot.header === null || snapshot.integrity !== "complete") throw new SessionError("SESSION_CORRUPT", snapshot.problem ?? "Session requires repair.");
       if (access === "write") writer = await JsonlSessionWriter.open(layout.journalPath, this.options.writerHooks);
-      return this.#handle(snapshot, access, writer, lease, writer ? queryStamp(await stat(layout.journalPath)) : undefined);
+      return this.#handle(snapshot, access, writer, lease, writer ? queryStamp(await stat(layout.journalPath)) : undefined, recordEnds);
     } catch (error) { throwWithCleanup(error, await Promise.allSettled([writer?.close(), lease?.dispose()])); }
   }
 
@@ -190,14 +194,16 @@ export class JsonlSessionStorage implements SessionStorage {
 
   #assertOpen(): void { if (this.#closed) throw new SessionError("SESSION_CLOSED", "Storage is closed."); }
 
-  #handle(snapshot: SessionStorageSnapshot, access: "read" | "write", writer?: JsonlSessionWriter, lease?: SessionWriterLease, initialStamp?: string): SessionStorageHandle {
+  #handle(snapshot: SessionStorageSnapshot, access: "read" | "write", writer?: JsonlSessionWriter, lease?: SessionWriterLease, initialStamp?: string, recordEnds?: number[]): SessionStorageHandle {
     this.#assertOpen();
     if (!snapshot.header) throw new SessionError("SESSION_CORRUPT", "Missing session header.");
     const header = snapshot.header;
     const validator = new SessionEventValidator(this.options.registry);
     validator.append(snapshot.events);
-    const history = new JsonlEventHistory(this.journalPath(header.sessionId), snapshot.events.length);
+    const history = new JsonlEventHistory(this.journalPath(header.sessionId), snapshot.events.length, recordEnds);
     let lastSeq = snapshot.events.at(-1)?.seq ?? -1;
+    // A writer was just read under its own lease, so its first `read()` gets that snapshot instead of reading the file again.
+    let opened = access === "write" ? snapshot : undefined;
     // Release event bodies after validation. Explicit reads reload the authoritative file.
     snapshot = { ...snapshot, events: [] };
     let closed = false; let blocked = false;
@@ -211,6 +217,7 @@ export class JsonlSessionStorage implements SessionStorage {
       header, access, history,
       read: async () => {
         await mutation; assertOpen();
+        if (opened) { const first = opened; opened = undefined; return first; }
         const read = await this.inspect(header.sessionId);
         if (read.integrity !== "complete") throw new SessionError("SESSION_CORRUPT", read.problem ?? "Session requires repair.");
         if (access === "read") return { ...read, events: read.events.slice(0, lastSeq + 1), revision: snapshot.revision };
@@ -218,6 +225,7 @@ export class JsonlSessionStorage implements SessionStorage {
       },
       assertOwned,
       append: events => {
+        opened = undefined;
         const copied = structuredClone(events);
         return serialize(async () => {
           await assertOwned(); if (blocked) throw new SessionError("SESSION_DURABILITY_FAILED", "Storage writer is blocked.");
@@ -237,7 +245,7 @@ export class JsonlSessionStorage implements SessionStorage {
       },
       flush: () => serialize(async () => { await assertOwned(); if (blocked) throw new SessionError("SESSION_DURABILITY_FAILED", "Storage writer is blocked."); }),
       close: () => closing ??= serialize(async () => {
-        closed = true;
+        closed = true; opened = undefined;
         const results = await Promise.allSettled([Promise.resolve().then(() => history.close()), writer?.close(), lease?.dispose()]);
         this.#handles.delete(handle);
         if (this.#queryProofs.get(handle.header.sessionId) === proof) this.#queryProofs.delete(handle.header.sessionId);

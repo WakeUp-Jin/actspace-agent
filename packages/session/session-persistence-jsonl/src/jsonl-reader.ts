@@ -5,6 +5,7 @@ import type { EventCodecRegistry } from "@actspace/session-journal";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import { validateSessionHeader, type SessionHeaderV1 } from "@actspace/session-journal";
 import { SessionEventValidator, type SessionAccessState, type SessionValidationDiagnostic, type SessionValidationResult } from "@actspace/session-journal";
+import { collectRecordEnds } from "./event-history.js";
 import { queryStamp } from "./query-stamp.js";
 
 export type SessionInspection = {
@@ -52,12 +53,26 @@ export async function inspectJsonlSession(
   return (await readJsonlSession(journalPath, registry, expectedSessionId)).inspection;
 }
 
-/** Full read. Same result as `inspectJsonlSession`, plus the state needed to extend it later when it is safely extensible. */
+/** Whether the file ends in a line feed. A full read can only report a torn tail when it does not. */
+export async function endsWithLineFeed(journalPath: string): Promise<boolean> {
+  const handle = await open(journalPath, "r");
+  try {
+    const { size } = await handle.stat();
+    const last = size > 0 ? await readRange(handle, size - 1, 1) : null;
+    return last?.[0] === 0x0a;
+  } finally { await handle.close(); }
+}
+
+/**
+ * Full read. Same result as `inspectJsonlSession`, plus the state needed to extend it later when it is safely extensible.
+ * With `recordEnds`, a clean read also returns the byte index `JsonlEventHistory` would otherwise scan the file for.
+ */
 export async function readJsonlSession(
   journalPath: string,
   registry: EventCodecRegistry,
   expectedSessionId?: string,
-): Promise<{ readonly inspection: SessionInspection; readonly resume: JournalResume | null }> {
+  options: { readonly recordEnds?: boolean } = {},
+): Promise<{ readonly inspection: SessionInspection; readonly resume: JournalResume | null; readonly recordEnds?: number[] }> {
   const handle = await open(journalPath, "r");
   let bytes: Buffer;
   let stat: Stats;
@@ -104,8 +119,10 @@ export async function readJsonlSession(
     } : null;
     const contentDigest = hash.copy().digest("hex");
     const inspection = freezeInspection({ journalPath, header, events, accessState: validation.accessState, diagnostics: validation.diagnostics, validation, tornTail: null, contentDigest, bytes: bytes.length });
+    const recordEnds: number[] | undefined = options.recordEnds ? [] : undefined;
+    if (recordEnds) collectRecordEnds(recordEnds, bytes, 0, 0);
     // The state refers to the frozen array, not the builder array.
-    return { inspection, resume: resume ? { ...resume, events: inspection.events } : null };
+    return { inspection, resume: resume ? { ...resume, events: inspection.events } : null, ...(recordEnds ? { recordEnds } : {}) };
   } catch (error) {
     diagnostics.push({ code: "INVALID_EVENT", seq: events.length, type: "physical/invalid", message: error instanceof Error ? error.message : String(error) });
     return { inspection: freezeInspection({ journalPath, header, events, accessState: "corrupt", diagnostics, validation: null, tornTail, contentDigest: hash.copy().digest("hex"), bytes: bytes.length }), resume: null };
