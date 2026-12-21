@@ -16,7 +16,7 @@
   transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
 }
 
-.connect-field::placeholder { color: var(--act-color-text-subtle); }
+.connect-field::placeholder { color: var(--act-color-text-faint); }
 
 .connect-field:focus {
   border-color: var(--act-color-border-strong);

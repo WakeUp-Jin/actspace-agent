@@ -6,9 +6,12 @@ import { createPowerShellExecutor } from "./execution.js";
 import { discoverPowerShell, PowerShellProbeError, type PowerShell } from "./interpreter.js";
 import { PWSH_TOOLS_PLUGIN_ID } from "./manifest.js";
 import { failed } from "./output.js";
-import { permissionContract } from "./permission.js";
+import { permissionContract, PWSH_AUDIENCE } from "./permission.js";
 
 const notInstalled = "PowerShell is unavailable. On Windows, install PowerShell 7 or enable Windows PowerShell 5.1.";
+const unloaded = "PowerShell is unavailable: the pwsh tool was unloaded while PowerShell was starting.";
+/** How long an answer that selected no interpreter stands before a call starts another probe. */
+const PROBE_COOLDOWN_MS = 60_000;
 export const PWSH_SESSION_HOST_VIEW = serviceView<{ readonly dataRoot?: string }>(ACTSPACE_SERVICE_IDS.hostSession);
 
 function definition(): ToolDefinition {
@@ -50,21 +53,69 @@ type Registration = {
 export type PwshToolsService = {
   readonly registrations: readonly Registration[];
   readonly definitions: readonly { readonly localName: "pwsh"; readonly definition: ToolDefinition }[];
-  readonly interpreter?: PowerShell;
-  readonly unavailableReason?: string;
 };
 
 export const PWSH_TOOLS_SERVICE = bindServiceType<PwshToolsService>(ACTSPACE_SERVICE_DEFINITIONS.pwshTools);
 
-export function registerTools(runtime: ToolRuntimeContract, executor?: ToolExecutor, shell?: PowerShell, sandbox?: SandboxService, visible = true, unavailable = notInstalled): readonly Registration[] {
-  const enabled = !!shell && !!executor;
+/** What a probe found: the interpreter every later call runs with, or why there is none. */
+export type Interpreter =
+  | { readonly shell: PowerShell; readonly executor: ToolExecutor }
+  | { readonly unavailable: string };
+
+export type InterpreterProbe = {
+  /** Waits for the probe. Starts one when none has run, or when the last one selected nothing a minute ago. */
+  check(): Promise<Interpreter>;
+  /**
+   * What the latest finished probe found, or the first one once it finishes. Never starts a later probe, so
+   * the resources of a call and the decision about them come from the same answer.
+   */
+  known(): Promise<Interpreter>;
+};
+
+/**
+ * Shares one probe between the calls that wait for it. A selected interpreter is kept for as long as the plugin
+ * is mounted, because approvals are bound to it. Any other answer stands for a minute after its probe ended.
+ */
+export function interpreterProbe(discover: () => Promise<Interpreter>): InterpreterProbe {
+  let latest: { readonly result: Promise<Interpreter>; retryAt: number } | undefined;
+  let finished: Promise<Interpreter> | undefined;
+  const check = () => {
+    if (latest && Date.now() < latest.retryAt) return latest.result;
+    const probe = { result: Promise.resolve().then(discover), retryAt: Infinity };
+    latest = probe;
+    // The minute starts when the probe ends, never while it runs.
+    const end = (selected: boolean) => {
+      finished = probe.result;
+      if (!selected) probe.retryAt = Date.now() + PROBE_COOLDOWN_MS;
+    };
+    probe.result.then(found => end("shell" in found), () => end(false));
+    return probe.result;
+  };
+  return { check, known: () => finished ?? check() };
+}
+
+export function registerTools(runtime: ToolRuntimeContract, interpreter: InterpreterProbe, sandbox?: SandboxService, visible = true): readonly Registration[] {
   const handle = runtime.register({
     definition: TOOL_DEFINITIONS[0].definition,
     visible: () => visible,
-    permission: enabled ? permissionContract(shell, sandbox) : {
-      extractResources: () => [], evaluate: () => ({ kind: "deny", code: "CAPABILITY_UNAVAILABLE", reason: unavailable }),
+    permission: {
+      grantAudience: PWSH_AUDIENCE,
+      async extractResources(args, context) {
+        const found = await interpreter.check();
+        return "shell" in found ? permissionContract(found.shell, sandbox).extractResources(args, context) : [];
+      },
+      async evaluate(args, resources, context) {
+        const found = await interpreter.known();
+        return "shell" in found ? permissionContract(found.shell, sandbox).evaluate(args, resources, context)
+          : { kind: "deny", code: "CAPABILITY_UNAVAILABLE", reason: found.unavailable };
+      },
     },
-    executor: executor ?? { execute: async () => failed("CAPABILITY_UNAVAILABLE", unavailable) },
+    executor: {
+      async execute(args, context) {
+        const found = await interpreter.known();
+        return "shell" in found ? found.executor.execute(args, context) : failed("CAPABILITY_UNAVAILABLE", found.unavailable);
+      },
+    },
   });
   return [{ name: "pwsh", localName: "pwsh", handle }];
 }
@@ -75,26 +126,36 @@ export async function apply(ctx: CordisContext): Promise<void> {
   if (!runtime || !dataRoot || !ctx.effect) throw new Error("pwsh-tools requires tools.runtime, actspace.host.session and lifecycle effects.");
   const grant = getService(ctx, PROCESS_HOST_PORT);
   const sandbox = getService(ctx, SANDBOX_SERVICE);
-  let shell: PowerShell | undefined;
-  let unavailable = notInstalled;
-  try { if (grant) shell = await discoverPowerShell(); }
-  catch (error) {
-    if (!(error instanceof PowerShellProbeError)) throw error;
-    // A PowerShell is installed and failed its check, so the install hint would mislead.
-    unavailable = `PowerShell is unavailable: ${error.message} ActSpace checks again the next time it starts.`;
-  }
-  const executor = shell && grant ? createPowerShellExecutor({
-    grant, dataRoot, shell, sandbox, background: getService(ctx, BACKGROUND_TASK_HOST_PORT),
-  }) : undefined;
-  // The Windows tool surface depends on the Host grant, not on this boot's interpreter probe.
+  const background = getService(ctx, BACKGROUND_TASK_HOST_PORT);
+  let executor: ReturnType<typeof createPowerShellExecutor> | undefined;
+  let unmounted = false;
+  const interpreter = interpreterProbe(async () => {
+    if (!grant) return { unavailable: notInstalled };
+    let shell: PowerShell | undefined;
+    try { shell = await discoverPowerShell(); }
+    catch (error) {
+      if (!(error instanceof PowerShellProbeError)) throw error;
+      // A PowerShell is installed and failed its check, so the install hint would mislead.
+      return { unavailable: `PowerShell is unavailable: ${error.message} Try again in a minute.` };
+    }
+    if (!shell) return { unavailable: notInstalled };
+    // Unmounted while PowerShell was starting. An executor made now would never be disposed, and the call that
+    // waited would ask for approval of a command that cannot run.
+    if (unmounted) return { unavailable: unloaded };
+    executor = createPowerShellExecutor({ grant, dataRoot, shell, sandbox, background });
+    return { shell, executor };
+  });
+  // Reading the version starts PowerShell, which takes seconds on a cold machine. The mount does not wait for
+  // it, and starts it now so that the first command rarely has to.
+  void interpreter.check();
+  // The Windows tool surface depends on the Host grant, not on what the probe finds.
   const visible = process.platform === "win32" && !!grant;
-  const registrations = registerTools(runtime, executor, shell, sandbox, visible, unavailable);
-  if (executor) grant?.onProcesses?.(executor);
-  provideService(ctx, PWSH_TOOLS_SERVICE, Object.freeze({
-    registrations, definitions: visible ? TOOL_DEFINITIONS : [],
-    ...(shell ? { interpreter: shell } : { unavailableReason: unavailable }),
-  }));
+  const registrations = registerTools(runtime, interpreter, sandbox, visible);
+  // There is no executor until the probe answers, so the Host gets a control that looks it up when used.
+  if (visible) grant?.onProcesses?.({ forceTerminate: () => executor?.forceTerminate() });
+  provideService(ctx, PWSH_TOOLS_SERVICE, Object.freeze({ registrations, definitions: visible ? TOOL_DEFINITIONS : [] }));
   ctx.effect(() => async () => {
+    unmounted = true;
     for (const item of registrations) item.handle.beginDrain();
     await executor?.dispose();
     for (const item of registrations) await item.handle.dispose();

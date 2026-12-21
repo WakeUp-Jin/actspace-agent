@@ -48,7 +48,7 @@ export function TemplateCatalogPage() {
           onChange={(event) => setQuery(event.target.value)}
           placeholder="搜索服务商"
           aria-label="搜索服务商"
-          className="min-w-0 flex-1 bg-transparent text-act-sm text-text-main outline-none placeholder:text-text-subtle"
+          className="min-w-0 flex-1 bg-transparent text-act-sm text-text-main outline-none placeholder:text-text-faint"
         />
       </label>
       {GROUPS.map((group) => {

@@ -62,6 +62,24 @@ describe("Desktop Session event transport", () => {
     const loading = pending.open("s"); pending.dispose(); resolve(projectionFixture("s")); await loading;
     expect(pending.store.get("s").snapshot).toBeNull();
   });
+
+  it("ignores live events that name no Session", async () => {
+    // 主进程在会话列表变了、服务重连时发的 live 事件不带会话 id（main/remote-hosts 里的 observations.changed("")）。
+    let emit!: (event: RuntimeLiveEvent) => void; let reads = 0;
+    const bridge = createDesktopSessionBridge({
+      getSessionProjectionSnapshot: async () => { reads++; return projectionFixture("s", 0, [event(0)]); },
+      onSessionLiveEvent: listener => { emit = event => listener({ event }); return () => {}; },
+    });
+    bridge.start(); await bridge.open("s");
+    const cell = bridge.store.get("s");
+    const listChanged: RuntimeLiveEvent = { kind: "runtime-live", schemaVersion: 1, runtimeInstanceId: "r1", liveSeq: 1, sessionId: "", throughJournalSeq: -1, message: "session-title-updated" };
+    emit(listChanged);
+    emit({ ...listChanged, liveSeq: 2, kind: "resync-required", reason: "runtime-changed" });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(reads).toBe(1);
+    expect(bridge.store.get("s")).toBe(cell);
+    bridge.dispose();
+  });
 });
 
 // 14 T19：live 事件触发的 refresh 失败后按 1s、2s、4s 退避重试，错误经 cell 的 status/error 暴露。

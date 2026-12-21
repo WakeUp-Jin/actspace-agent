@@ -4,7 +4,14 @@
 
 ## 可用性和执行
 
-Windows Host 挂载插件时，先检查 PowerShell 7 的安装目录和 PATH 中的绝对路径，再检查系统自带的 Windows PowerShell 5.1。版本探测是把解释器真的启动一次，每个最多等 20 秒：Windows PowerShell 5.1 开机后第一次启动最慢，空闲的机器上约 2 秒，磁盘忙时实测到 10 秒，之后每次不到 1 秒。版本探测通过后还要核对 PowerShell 7 同目录的运行时文件，跳过不完整的 shim。已安装的解释器启动不了或超时，算探测失败，接着看下一个。若因此改选其他解释器，探测结果的 `fallbackReason` 记录原因。审批信息包含实际版本，工具描述保持固定。没有进程权限或执行端为 macOS / Linux 时隐藏 `pwsh`。Windows 有进程权限时，即使缺少解释器也保持工具清单和脚本提示稳定，调用返回 `CAPABILITY_UNAVAILABLE`：一个都没安装时给安装建议；有已安装的解释器探测失败、最后一个都没选上时，写明是哪个解释器、失败原因是什么，并说明下次启动会重新检查，不给安装建议。
+插件挂载时只登记工具，同时在后台开始找解释器，不等结果，所以 Host 就绪不用等 PowerShell 启动。每次调用在审批前等探测结束：通常这时早就探测完了，开机后立刻调用才要等。同时到的调用共用一次探测。探测结束之后分四种情况：
+
+- **选中了解释器**：用到插件卸载为止，不再探测，因为审批绑定了它。
+- **没选上**（一个都没安装，或已安装的都探测失败）：这个结果保留 1 分钟，之后的下一次调用重新探测，并等它结束。
+- **探测自己出了意料之外的错误**（不是解释器启动不了或超时）：挂载照常完成，调用以这个错误失败，不报成 PowerShell 不可用。1 分钟后的下一次调用同样重新探测。
+- **探测结束前插件已经卸载**：卸载不等探测。探测结束后不创建执行器，在等它的调用以 `CAPABILITY_UNAVAILABLE` 被拒绝，不去请求审批。卸载时已经有调用在等探测的，卸载和等其他进行中的调用一样等它返回，也就是等到探测结束，最多 30 秒。
+
+探测先检查 PowerShell 7 的安装目录和 PATH 中的绝对路径，再检查系统自带的 Windows PowerShell 5.1。版本探测是把解释器真的启动一次，每个最多等 20 秒：Windows PowerShell 5.1 开机后第一次启动最慢，空闲的机器上约 2 秒，磁盘忙时实测到 10 秒，之后每次不到 1 秒。版本探测通过后还要核对 PowerShell 7 同目录的运行时文件，跳过不完整的 shim。已安装的解释器启动不了或超时，算探测失败，接着看下一个。若因此改选其他解释器，探测结果的 `fallbackReason` 记录原因。审批信息包含实际版本，工具描述保持固定。没有进程权限或执行端为 macOS / Linux 时隐藏 `pwsh`。Windows 有进程权限时，即使缺少解释器也保持工具清单和脚本提示稳定，调用返回 `CAPABILITY_UNAVAILABLE`：一个都没安装时给安装建议；有已安装的解释器探测失败、最后一个都没选上时，写明是哪个解释器、失败原因是什么，并提示一分钟后再试，不给安装建议。
 
 调用需传入 `command` 和 `intent`，可指定工作区内的目录 `cwd`。每次执行启动一个无配置、非交互的 PowerShell 进程。多行命令以单个参数传入，按 UTF-8 处理输出。Host 通过 `ProcessHostGrant` 提供会话脚本目录 `<主目录>/tmp/scripts/<sessionId>/`，`TEMP`、`TMP`、`TMPDIR` 和 `ACTSPACE_SCRATCH` 都指向该目录（AppContainer 内指向其隔离副本），有随包 Python 时还提供 `$env:ACTSPACE_PYTHON`。
 
@@ -24,6 +31,6 @@ CLI 用 `--sandbox-inherited` 标明运行环境已隔离时，前台命令摘�
 
 ## 验证
 
-在仓库根目录执行 `pnpm --filter @actspace/tool-pwsh test`。所有平台运行契约测试。Windows 额外覆盖原生 PowerShell 的中文、引号、退出码、后台输出、取消和进程清理。本地未安装 PowerShell 7 时跳过其原生用例，Windows CI 要求 7 和 5.1 均可用。
+在仓库根目录执行 `pnpm --filter @actspace/tool-pwsh test`。所有平台运行契约测试；探测的时机、重试和卸载用替换掉的探测结果测（`src/test/probe.test.ts`），不启动 PowerShell。Windows 额外覆盖原生 PowerShell 的中文、引号、退出码、后台输出、取消和进程清理。本地未安装 PowerShell 7 时跳过其原生用例，Windows CI 要求 7 和 5.1 均可用。
 
 参见[Windows 命令执行与 PowerShell 插件](../../../docs/design-docs/tool-system/agent-windows-shell.md)和[后台任务](../../../docs/design-docs/collaboration/agent-background-tasks.md)。

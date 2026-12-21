@@ -52,9 +52,9 @@
   --act-preview-accent-orange: #ee7c37;
 
   --act-color-text: #20201e;
-  --act-color-text-muted: #676762;
-  --act-color-text-faint: #72726b;
-  --act-color-text-subtle: #85857e;
+  --act-color-text-muted: #4f4f4a;
+  --act-color-text-faint: #666660;
+  --act-color-text-subtle: #82827b;
 
   --act-color-action: #20201e;
   --act-color-action-hover: #343430;
@@ -405,8 +405,8 @@
 
   --act-color-text: #f1f1ed;
   --act-color-text-muted: #b5b5ae;
-  --act-color-text-faint: #96968f;
-  --act-color-text-subtle: #787870;
+  --act-color-text-faint: #989891;
+  --act-color-text-subtle: #7a7a72;
 
   --act-color-action: #f1f1ed;
   --act-color-action-hover: #dbdbd5;
@@ -599,8 +599,8 @@
 
     --act-color-text: #f1f1ed;
     --act-color-text-muted: #b5b5ae;
-    --act-color-text-faint: #96968f;
-    --act-color-text-subtle: #787870;
+    --act-color-text-faint: #989891;
+    --act-color-text-subtle: #7a7a72;
 
     --act-color-action: #f1f1ed;
     --act-color-action-hover: #dbdbd5;

@@ -7,13 +7,13 @@ import { IncompatibleHarnessError, runHarbor } from "./harbor.js";
 import { abortable } from "./process.js";
 import { compressReplayTrace, judgeReplay, type ReplaySide, type ReplayJudgeOrder } from "./replay-judge.js";
 import { copyReplayWorkspace, object, readReplaySession, ReplaySkipped, snapshotReplayUserContext, type ReplaySession, type ReplayStorage } from "./replay-session.js";
-import type { EvaluationResources } from "./resources.js";
+import type { EvaluationArchives, EvaluationResources } from "./resources.js";
 import { writeJson } from "./storage.js";
 
 export const REPLAY_BASE_IMAGE = "ubuntu:24.04";
 export type ReplayRuntime = {
   /** 应用自己装的 Harbor 的可执行文件。 */
-  harbor: string; env: NodeJS.ProcessEnv; environment: { type: string }; resources: EvaluationResources;
+  harbor: string; env: NodeJS.ProcessEnv; environment: { type: string }; resources: EvaluationResources; archives: EvaluationArchives;
   defaultModel: ResolvedModelConnection; addSecrets(secrets: readonly string[]): void;
 };
 export type ReplayOptions = { dataRoot: string; storage?: ReplayStorage; modelConnection?: ModelConnectionPort; llm?: LlmServiceContract; getText?: ContextTextGetter; userHome?: string };
@@ -87,7 +87,7 @@ export async function runReplay(input: {
         job_name: "run", jobs_dir: directory, n_attempts: 1, n_concurrent_trials: 1,
         retry: { max_retries: 0 }, environment: runtime.environment, verifier: { disable: true },
         agents: (["current", "candidate"] as const).map(variant => ({ import_path: "actspace_agent:ActSpaceAgent", model_name: model.model, kwargs: {
-          variant, archive_root: runtime.resources.archiveRoot, artifact_root: resolve(request[variant].artifactRoot), selection_file: resolve(request[variant].selectionFile), user_context_root: context,
+          variant, archives: runtime.archives, artifact_root: resolve(request[variant].artifactRoot), selection_file: resolve(request[variant].selectionFile), user_context_root: context,
         } })), datasets: [{ path: join(directory, "tasks") }],
       };
       const configPath = join(directory, "job.json");

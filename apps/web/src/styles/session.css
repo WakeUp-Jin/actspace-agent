@@ -104,7 +104,7 @@
 
 .composer:focus-within, .composer[data-attention] { border-color: var(--act-color-border-strong); box-shadow: var(--act-shadow-composer-focus); }
 .composer-text { display: block; width: 100%; min-height: 52px; max-height: 158px; resize: none; overflow-y: auto; border: 0; outline: 0; background: transparent; color: var(--act-color-text); font: inherit; font-size: 16px; line-height: 24px; padding: 12px 14px 2px; }
-.composer-text::placeholder { color: var(--act-color-text-subtle); }
+.composer-text::placeholder { color: var(--act-color-text-faint); }
 .composer-text:disabled { opacity: 0.6; }
 .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 8px 8px 10px; }
 .composer-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 60%; height: 30px; padding: 0 10px; border: 1px solid var(--act-color-border); border-radius: var(--act-radius-pill); font-size: 13px; color: var(--act-color-text-muted); }

@@ -171,7 +171,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 
 默认 CI 守住真实 TypeScript workspace 的基础健康；release 产出真实桌面应用 archive。macOS release 会额外产出本地安装用 `.dmg`，但当前 release 不强依赖 Developer ID 证书，仍不包含正式 notarization 或自动更新。
 
-本地打包需要 Linux x64、arm64 两份评估 CLI。Windows 和 macOS 先在 Linux 上运行 `pnpm package:agent-cli --linux-portable`，将产物目录放到 `artifacts/agent-cli-managed` 或用 `ACTSPACE_EVALUATION_CLI_ROOT` 指向该目录。Windows 下在 Git Bash 运行打包脚本。
+本地打包需要 Linux x64、arm64 两份评估 CLI。Windows 和 macOS 先在 Linux 上运行 `pnpm package:agent-cli --linux-portable`，将产物目录放到 `artifacts/agent-cli-managed` 或用 `ACTSPACE_EVALUATION_CLI_ROOT` 指向该目录。这条命令给两种架构写的是同一个文件，打包时核对两份内容相同（不同就报错），安装包里只放一份（`evaluation/agent-cli-managed/actspace-agent.tar.gz`），两种架构共用。Windows 下在 Git Bash 运行打包脚本。
 
 Windows ZIP 在独立服务的 `bin` 下携带 `rg.exe` 和上游许可证。打包按 [ripgrep 清单](../scripts/agent-cli/ripgrep-version.json) 校验 MSVC x64 压缩包与可执行文件，缓存目录为 `.cache/agent-cli/ripgrep`。原生测试在仅有 System32 的 PATH 下用随包 Host 定位搜索程序并检索中文文件。用户无需另外安装 ripgrep。
 
