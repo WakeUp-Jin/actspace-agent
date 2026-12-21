@@ -87,7 +87,7 @@ git_sha="${RELEASE_SHA:-${GITHUB_SHA:-$(git -C "${repo_root}" rev-parse HEAD 2>/
 rm -rf "${dist_dir}"
 mkdir -p "${artifact_root}"
 
-# Linux 命令行与桌面平台无关：在 Linux 预先打好，两个架构都随应用发布。
+# Linux 命令行与桌面平台无关：在 Linux 预先打好。两个架构的包内容相同，随应用发布其中一份。
 evaluation_cli_root="${ACTSPACE_EVALUATION_CLI_ROOT:-${repo_root}/artifacts/agent-cli-managed}"
 if [[ "${platform}" == "linux" && ( ! -f "${evaluation_cli_root}/linux-arm64/actspace-agent.tar.gz" || ! -f "${evaluation_cli_root}/linux-x64/actspace-agent.tar.gz" ) ]]; then
   pnpm package:agent-cli --out-dir "${evaluation_cli_root}/linux-${artifact_arch}" --linux-portable

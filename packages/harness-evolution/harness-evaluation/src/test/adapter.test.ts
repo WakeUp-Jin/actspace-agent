@@ -13,8 +13,8 @@ import os, runpy, sys
 from unittest.mock import Mock
 for name in ("harbor.agents.installed.base", "harbor.environments.base", "harbor.models.agent.context"):
     sys.modules[name] = Mock(BaseInstalledAgent=object)
-def agent(variant):
-    return runpy.run_path(sys.argv[1])["ActSpaceAgent"](archive_root=".", artifact_root=".", selection_file="test", variant=variant)
+def agent(variant, archives={}):
+    return runpy.run_path(sys.argv[1])["ActSpaceAgent"](archives=archives, artifact_root=".", selection_file="test", variant=variant)
 ${check}
 `, adapter], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
   expect(result.status, result.stderr).toBe(0);
@@ -29,6 +29,35 @@ os.environ.update(dict.fromkeys(names, "http://127.0.0.1:7897"))
 assert not set(names).intersection(current._environment())
 os.environ["ACTSPACE_CONTAINER_PROXY_URL"] = "http://proxy.example:7897"
 assert all(current._environment()[name] == "http://proxy.example:7897" for name in names)
+`);
+});
+
+it.skipIf(python.status !== 0)("按容器架构上传评估插件给的命令行包，没有这个架构的包时先报错、不装依赖", () => {
+  runAdapter(`
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+def install(machine, archives):
+    current, uploads, installs = agent("current", archives), [], []
+    async def run(command): return SimpleNamespace(stdout=machine + "\\n")
+    async def upload_file(source, target): uploads.append((str(source), target))
+    async def upload_dir(source, target): pass
+    async def exec_as_root(environment, command, env=None): installs.append(command)
+    current.exec_as_root = exec_as_root
+    try:
+        asyncio.run(current.install(SimpleNamespace(exec=run, upload_file=upload_file, upload_dir=upload_dir)))
+    except RuntimeError as error:
+        return str(error), installs
+    return [source for source, target in uploads if target == "/installed-agent/agent.tar.gz"]
+own = {"arm64": "/packages/linux-arm64/actspace-agent.tar.gz", "x64": "/packages/linux-x64/actspace-agent.tar.gz"}
+assert install("aarch64", own) == [str(Path(own["arm64"]))]
+assert install("x86_64", own) == [str(Path(own["x64"]))]
+shared = dict.fromkeys(own, "/app/evaluation/agent-cli-managed/actspace-agent.tar.gz")
+assert install("aarch64", shared) == install("x86_64", shared) == [str(Path(shared["x64"]))]
+error, installs = install("x86_64", {"arm64": own["arm64"]})
+assert "Linux x64" in error and installs == []
+error, installs = install("riscv64", own)
+assert "arm64 / x64" in error and installs == []
 `);
 });
 
