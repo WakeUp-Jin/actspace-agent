@@ -36,6 +36,8 @@
 
 只在低频路径上（打开会话、导出、恢复、用户点击一次的操作）允许整份读。写的时候在调用处注释说明为什么允许，静态检查（第 8 条）会要求这条注释。
 
+允许整份读，不是允许读很多遍。同一次操作里有几处都要整份日志，就共用一次读出来的结果。打开一个会话读几遍由 `scripts/test/session-open-scale.test.mjs` 数着（先 `pnpm build:deps`，随 `pnpm test` 运行）：整份两遍，事件超过 512 条时更早的那一段另外六遍，再多出一遍就失败。这八遍各是谁读的、为什么还没合并，见[性能待办](../exec-plans/perf-backlog.md)的 S11；往打开会话的路径上加一处要全部事件的代码之前先看那一条。
+
 ## 3. 只读数据不复制
 
 - 已冻结的对象，或者刚 `JSON.parse` 出来、还没有别人引用的对象，不要再做 `snapshotSessionJson`、`structuredClone` 或 `JSON.parse(JSON.stringify(x))`。需要防改的，`Object.freeze` 就够了。
