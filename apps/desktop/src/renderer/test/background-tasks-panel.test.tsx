@@ -95,12 +95,12 @@ it("keeps the output at its newest line while 跟随最新 is checked, and leave
     expect(follow).toBeChecked();
     expect(output.scrollTop).toBe(480);
 
-    // 取消勾选：往上翻之后不再被拉回底部。
+    // 往上翻了再取消勾选：停在原地，不被拉回底部。
+    output.scrollTop = 20;
     fireEvent.click(follow);
     expect(follow).not.toBeChecked();
-    output.scrollTop = 20;
-    scrollHeight.mockReturnValue(640);
     expect(output.scrollTop).toBe(20);
+    scrollHeight.mockReturnValue(640);
 
     // 点这一行的文字重新勾上，马上回到最新一行。
     fireEvent.click(screen.getByText("跟随最新"));

@@ -44,6 +44,7 @@
 - 改前、改后各拍 72 张截图（浅色、深色 1440×900，480×800 窄窗；2 倍像素比），逐像素比对：设置页四页、扩展页、Agent 服务器页共 18 张一字不差，说明 `Toggle` 换成 `Switch` 除了焦点没有别的变化；不同的 54 张都在预期之内（三处新外观、四处焦点、模型页两处的勾）。改前连拍两遍，除一张里随时间变的 mock 输出外完全一致。
 - 键盘（三种视图一致）：四个控件都能用 Tab 到达并有看得见的焦点；两个开关空格和回车都切换；两个复选框空格切换、回车不切换；点那一行的文字都能切换；Thinking 切换后菜单不关。
 - 另用 1 倍像素比拍了两处复选框、勾选 chip、拉取对话框，比较 10px 和 12px 的勾。
+- 变异检查：把实现改坏 27 处（开关 9 处、复选框 10 处、Thinking 行 3 处、两处复选框的用法 5 处），每一处都有用例失败。第一遍「不跟随时也滚到底」没有用例失败，把那条用例改成先往上翻再取消勾选；提交弹层原来没有取消勾选的用例，补了一条。
 
 ### Unverified & Leftovers（未验证与遗留）
 
@@ -69,8 +70,8 @@
 - `apps/desktop/src/renderer/components/settings/`、`extensions/`、`space/settings/` 下 19 个用开关的文件（只改导入和标签名）
 - `apps/desktop/src/renderer/styles/tokens.css`（注释）
 - `apps/desktop/src/renderer/test/ui-switch.test.tsx`、`ui-checkbox.test.tsx`（新增）
-- `apps/desktop/src/renderer/test/composer.test.tsx`、`background-tasks-panel.test.tsx`、`settings-primitives.test.tsx`、`settings-semantics.test.tsx`、`fixtures/accent-palette-preview.tsx`
-- `scripts/check-frontend-design-tokens.mjs`、`scripts/test/frontend-design-tokens.test.mjs`
+- `apps/desktop/src/renderer/test/composer.test.tsx`、`background-tasks-panel.test.tsx`、`workspace-chrome-controls.test.tsx`、`settings-primitives.test.tsx`、`settings-semantics.test.tsx`、`fixtures/accent-palette-preview.tsx`
+- `scripts/check-frontend-design-tokens.mjs`、`scripts/check-frontend-theme-colors.mjs`、`scripts/test/frontend-design-tokens.test.mjs`
 - `scripts/native-button-baseline.json`、`scripts/spacing-literal-baseline.json`
 - `docs/design-docs/frontend/front-组件与交互模式规范.md`、`front-新功能开发清单.md`、`front-视觉token规范.md`、`front-设置页规范.md`、`front-聊天输入框规范.md`、`front-资源监控规范.md`、`front-工作台布局与面板交互规范.md`、`front-中间消息区规范.md`
 - `docs/learnings/2026-09/settings-page-open-groups-and-semantic-color.md`
