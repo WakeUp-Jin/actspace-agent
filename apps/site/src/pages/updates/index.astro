@@ -33,11 +33,14 @@ const filters = [
           </button>
         ))}
       </div>
-      {activity && (
-        <p class="updates-summary">
-          最近一次 <b>{dayLabel(activity.latestDate)}</b> · 近 30 天有 <b>{activity.activeDaysLast30}</b> 天在更新
-        </p>
-      )}
+      <div class="updates-side">
+        {activity && (
+          <p class="updates-summary">
+            最近一次 <b>{dayLabel(activity.latestDate)}</b> · 近 30 天有 <b>{activity.activeDaysLast30}</b> 天在更新
+          </p>
+        )}
+        <button type="button" class="updates-expand" data-expand-all aria-expanded="false" hidden>展开明细</button>
+      </div>
     </div>
     <UpdateTimeline {months} />
     <div class="update-tip" role="tooltip" hidden></div>
@@ -46,11 +49,38 @@ const filters = [
 <script>
 const page = document.querySelector<HTMLElement>(".updates-page")!;
 
+// 每次发布默认只露标题和条数（最新一次展开）。「展开明细 / 收起明细」管所有发布，不动月份的折叠。
+const details = [...document.querySelectorAll<HTMLDetailsElement>("[data-release] > details")];
+const expandAll = document.querySelector<HTMLButtonElement>("[data-expand-all]")!;
+const shown = () => details.filter((item) => !item.closest<HTMLElement>("[data-release]")!.hidden);
+const syncExpandAll = () => {
+  const allOpen = shown().every((item) => item.open);
+  expandAll.textContent = allOpen ? "收起明细" : "展开明细";
+  expandAll.setAttribute("aria-expanded", String(allOpen));
+};
+// 选了分类时条目已经少了很多，直接全部展开；回到「全部」恢复选分类之前的样子。
+let beforeFilter: boolean[] | undefined;
+expandAll.hidden = false;
+expandAll.addEventListener("click", () => {
+  const open = !shown().every((item) => item.open);
+  details.forEach((item) => { item.open = open; });
+  beforeFilter = undefined;
+  syncExpandAll();
+});
+page.addEventListener("toggle", syncExpandAll, true);
+
 // 分类筛选：只留对应分组；没有该分类的发布和整月一起隐藏，节奏线换成这一类的柱高。
 const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-filter-type]")];
 buttons.forEach((button) => button.addEventListener("click", () => {
   const type = button.dataset.filterType ?? "all";
   page.dataset.filter = type;
+  if (type !== "all") {
+    beforeFilter ??= details.map((item) => item.open);
+    details.forEach((item) => { item.open = true; });
+  } else if (beforeFilter) {
+    details.forEach((item, index) => { item.open = beforeFilter![index]!; });
+    beforeFilter = undefined;
+  }
   buttons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
   document.querySelectorAll<HTMLElement>("[data-release]").forEach((release) => {
     release.hidden = type !== "all" && !release.querySelector(`[data-type="${type}"]`);
@@ -58,14 +88,17 @@ buttons.forEach((button) => button.addEventListener("click", () => {
   document.querySelectorAll<HTMLElement>("[data-month]").forEach((month) => {
     month.hidden = !month.querySelector("[data-release]:not([hidden])");
   });
+  syncExpandAll();
 }));
 
-// 跳到某次发布（节奏线、首页更新条、带锚点的链接）时，先展开它所在的月份，再滚过去并短暂标亮。
+// 跳到某次发布（节奏线、首页更新条、带锚点的链接）时，先展开它所在的月份和它自己，再滚过去并短暂标亮。
 function reveal(hash: string, smooth: boolean) {
   const target = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
   if (!target?.matches("[data-release]")) return false;
   const month = target.closest<HTMLDetailsElement>("details");
   if (month) month.open = true;
+  const own = target.querySelector<HTMLDetailsElement>(":scope > details");
+  if (own) own.open = true;
   if (target.hidden) buttons.find((button) => button.dataset.filterType === "all")?.click();
   target.scrollIntoView({ behavior: smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto", block: "start" });
   target.classList.remove("is-flash");
