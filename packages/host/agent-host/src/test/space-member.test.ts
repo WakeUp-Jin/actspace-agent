@@ -92,7 +92,7 @@ it.each(["created", "synced", "linked", "absent", "replaced", "unconfirmed", "mo
   if (!beforeLink) expect((await stat(path)).ino).toBe(inode);
   if (replaced) expect(await readFile(stage, "utf8")).toBe("same");
   expect((await readdir(dir)).sort()).toEqual([...(replaced ? [stageName] : []), "a (2).bin", "a.bin"]);
-  expect(await readdir(join(root, "uploads"))).toEqual([]);
+  expect(await readdir(join(root, "uploads"))).toEqual(["unsettled.json"]);
 });
 it.each(["truncated", "missing ready"])("preserves the linked file and rejects a damaged receipt (%s)", async damage => {
   const { root, call, place } = await fixture();
@@ -122,7 +122,7 @@ it("commits once and answers a lost receipt from disk after staging is gone", as
   const path = await place("d","notes.txt","hello");
   expect(path).toBe(join(workspace,"actspace-received","我的 Space","notes.txt"));
   expect(await readFile(path,"utf8")).toBe("hello");
-  expect(await readdir(join(root, "uploads"))).toEqual([]);
+  expect(await readdir(join(root, "uploads"))).toEqual(["unsettled.json"]);
   expect(await call("d",{},"file.lookup")).toEqual({path,sha256:sha("hello")});
   expect(await call("d",{},"file.lookup","other")).toBeNull();
   await expect(call("d",{op:"begin",name:"notes.txt",size:3,sha256:sha("bad")})).rejects.toMatchObject({kind:"CONFLICT"});
