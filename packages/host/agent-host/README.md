@@ -6,7 +6,7 @@ Windows x64 便携包的文件搜索使用 `resources/app/service/bin/rg.exe`。
 
 Windows x64 的桌面服务优先使用启动器指定的沙箱路径。直接运行解压包 `resources/app/service` 中的 Host 或 CLI 时，从同一包的 `resources/app/sandbox-components` 定位原生组件。源码开发沿用仓库的 `dist/sandbox-components`，不从工作目录或 PATH 寻找沙箱。Host 用已定位的随包 Python 填充沙箱端口的 `resources.pythonShim`。AppContainer 只从这个入口准备临时副本，命令传入的环境变量不能指定复制源。
 
-桌面父进程从 `@actspace/agent-host/admin` 导入 `acquireDesktopLauncher`、`readHostOwner` 和 `verifyHostOwner`，核对目录和进程时无需加载业务服务。
+桌面父进程核对目录和进程用的 `acquireDesktopLauncher`、`readHostOwner` 和 `verifyHostOwner` 在 [`@actspace/host-lock`](../host-lock/README.md) 里，`HostAdmin` 也从那里取。桌面主进程不加载本包。
 
 会话插件和侧聊插件在返回会话快照前校验 `historyGeneration`。分页和初次观察使用同一个投影来源，翻到重写位置之前也能读到当前历史代次。字段位置见 [共享契约](../../util/shared/README.md#会话历史代次)。
 

@@ -149,6 +149,7 @@ export const PACKAGE_PATHS = Object.freeze([
   "packages/core/agent-service/package.json",
   "packages/background-tasks/background-tasks/package.json",
   "packages/host/agent-host/package.json",
+  "packages/host/host-lock/package.json",
   "packages/settings/settings/package.json",
   "packages/connections/connections/package.json",
   "packages/connections/host-methods/package.json",
