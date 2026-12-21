@@ -287,6 +287,16 @@
         { "file": "scripts/test/plugin-edit-process.test.mjs", "name": "16. a Host that starts with a self-written plugin installed under an Agent does not load TypeScript before a session of that Agent runs" },
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" }
       ]
+    },
+    {
+      "id": "host-startup-reads-flat",
+      "what": "Host 启动到就绪读的文件数和字节数不随数据目录里会话的个数和长度增长：启动时不逐个打开会话、不读会话日志（性能清单「启动」S5；带附件的会话还没做到，见 S7）",
+      "tests": [
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "读取计数：每种读法都数到，而且只数一次" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "读取计数：Host 打开一个会话，读它的日志被数到了" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "会话从 100 个加到 1,000 个，Host 启动到就绪读的文件和字节不变" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "会话从 1,000 条事件加到 10,000 条，Host 启动到就绪读的文件和字节不变" }
+      ]
     }
   ]
 }
