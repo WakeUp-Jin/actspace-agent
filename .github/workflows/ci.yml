@@ -421,6 +421,49 @@ jobs:
         shell: bash
         run: echo "$RUNNER_OS=passed" >> "$GITHUB_OUTPUT"
 
+  # 截图比对查「看起来变没变」，axe 查能自动判断的可访问性问题，两个脚本开的是同一批 mock 场景。
+  # 和「桌面端浏览器回归」分开：那边用镜像预装的 Chrome，这里要逐像素比，用 playwright-core 配套的那个版本的 Chromium
+  # （压缩包约 140 MB，每次运行下载一次），字体也是随依赖带的，不跟着镜像变。
+  visual-a11y:
+    name: 桌面端截图比对与可访问性
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Build workspace dependencies
+        run: pnpm build:deps
+
+      - name: Install pinned Chromium
+        id: browser
+        run: pnpm --filter @actspace/desktop exec playwright-core install chromium-headless-shell
+
+      - name: Visual regression
+        id: visual
+        run: pnpm --filter @actspace/desktop test:visual
+
+      # 不一样的图：*.actual.png 是这次画的，*.expected.png 是基线，*.diff.png 标出变了的像素。
+      # 是想要的变化时从这里收基线，见 docs/FRONTEND_VERIFICATION.md。
+      - name: Upload screenshots that differ
+        if: ${{ failure() && steps.visual.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-diff
+          path: apps/desktop/tmp/visual
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # 不等截图比对通过：两个脚本查的是不同的东西，一次运行要看到全部失败。
+      - name: Accessibility (axe)
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: pnpm --filter @actspace/desktop test:a11y
+
   site:
     name: 官网
     needs: changes
@@ -521,6 +564,7 @@ jobs:
       - test-packages
       - test-desktop
       - browser-regression
+      - visual-a11y
       - build
       - site
       - browser-bridge
