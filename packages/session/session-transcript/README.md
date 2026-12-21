@@ -2,6 +2,8 @@
 
 `session.transcript` 在轮次结束、标题变化和回退时维护 `<dataRoot>/sessions/<id>/transcript.md`。
 
+每次重写都是原子写入：先写同目录的临时文件，再改名盖掉 `transcript.md`，读的一方看不到写了一半的内容。Windows 上目标文件正被别的句柄开着时（Agent 的读文件工具、杀毒软件），改名会被拒绝，这一步用 `@actspace/shared` 的 `replaceFileWithRetry` 短暂重试；最终没写成时删掉临时文件再报错。清单（`writeInventory`）走同一条写入通路。
+
 纯渲染与事件折叠实现位于 `@actspace/session-journal`（`foldTranscript`、`renderTranscript` 等）。本包保留原同名导出；离线评估等不需要提示词装配的消费者直接依赖 `session-journal`。
 
 ## 历史输入材料

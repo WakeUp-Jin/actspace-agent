@@ -1,8 +1,8 @@
 import { ContextTextRegistry } from "../../../../context/context-texts/src/registry.js";
-import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCordisRoot, emitNotification } from "@actspace/cordis-adapter";
 import { PromptExtensionRegistry } from "@actspace/prompt";
@@ -12,6 +12,20 @@ import { manifest } from "../manifest.js";
 import { PROMPT_ID } from "../prompt.js";
 import { isBashLogReadPath, isSessionTranscriptReadPath, transcriptPath } from "../paths.js";
 
+/** The next `remaining` renames fail the way Windows fails them while another handle has the destination open. */
+const renameDenials = vi.hoisted(() => ({ remaining: 0 }));
+vi.mock("node:fs/promises", async importOriginal => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const rename: typeof actual.rename = async (from, to) => {
+    if (renameDenials.remaining > 0) {
+      renameDenials.remaining--;
+      throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+    }
+    return actual.rename(from, to);
+  };
+  return { ...actual, rename };
+});
+
 const at = "2026-10-28T13:58:00.000Z";
 function event(seq: number, type: string, data: Record<string, unknown>, surface: unknown = null): SessionEventEnvelopeV1 {
   return { recordKind: "event", seq, type, eventVersion: 1, criticality: "required", time: at, source: { ownerPluginId: "@actspace/core" }, data, surface, provenance: { sourceEventSeqs: [], contributorIds: [], runtimeSelectionSeq: null } } as unknown as SessionEventEnvelopeV1;
@@ -19,6 +33,13 @@ function event(seq: number, type: string, data: Record<string, unknown>, surface
 const userMessage = (seq: number, text: string) => event(seq, "user/message", { messageId: `m${seq}`, content: text }, { kind: "append" });
 function header(sessionId: string, lineage: SessionHeaderV1["lineage"] = null): SessionHeaderV1 {
   return { recordKind: "header", format: "actspace-session", formatVersion: 1, backend: "raw-jsonl", backendSchemaVersion: 1, historyGeneration: 0, sessionId, createdAt: at, lineage, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "d", plugins: [], codecSetDigest: "c" } };
+}
+
+/** Runs `run` with `process.platform` reporting `value`: only Windows retries a denied rename. */
+async function onPlatform<T>(value: NodeJS.Platform, run: () => Promise<T>): Promise<T> {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...platform, value });
+  try { return await run(); } finally { Object.defineProperty(process, "platform", platform); }
 }
 
 type Fixture = { header: SessionHeaderV1; events: SessionEventEnvelopeV1[]; open: boolean };
@@ -178,6 +199,34 @@ describe("session transcript plugin", () => {
       await vi.waitFor(async () => expect((await transcript()).split("\n")[0]).toBe("# Untitled session"));
       expect((await transcript()).match(/你好/g)).toHaveLength(1);
     } finally { await root.dispose(); }
+  });
+
+  it("retries the final rename while Windows has the transcript open elsewhere", async () => {
+    const fixture: Fixture = { header: header("s-busy"), open: true, events: [userMessage(0, "你好"), event(1, "turn/end", { reason: "completed" })] };
+    const { dataRoot, root, service } = await setup({ "s-busy": fixture });
+    try {
+      // A reader (the agent's read tool, a virus scanner) holds transcript.md for a moment: twice in a row here.
+      renameDenials.remaining = 2;
+      await onPlatform("win32", () => service.render("s-busy"));
+      expect(renameDenials.remaining).toBe(0);
+      expect(await readFile(transcriptPath(dataRoot, "s-busy"), "utf8")).toContain("你好");
+    } finally { renameDenials.remaining = 0; await root.dispose(); }
+  });
+
+  it("removes the temporary file when the rename fails for good", async () => {
+    const fixture: Fixture = { header: header("s-denied"), open: true, events: [userMessage(0, "你好"), event(1, "turn/end", { reason: "completed" })] };
+    const { dataRoot, root, service } = await setup({ "s-denied": fixture });
+    const target = transcriptPath(dataRoot, "s-denied");
+    try {
+      await service.render("s-denied");
+      fixture.events.push(userMessage(2, "第二个问题"));
+      // Only Windows retries, so anywhere else one denial is final.
+      renameDenials.remaining = 1;
+      await expect(onPlatform("linux", () => service.render("s-denied"))).rejects.toMatchObject({ code: "EPERM" });
+      // The temporary file is a full copy of the conversation; a failed write must not leave one behind each time.
+      expect((await readdir(dirname(target))).sort()).toEqual(["journal.jsonl", "transcript.md"]);
+      expect(await readFile(target, "utf8")).not.toContain("第二个问题");
+    } finally { renameDenials.remaining = 0; await root.dispose(); }
   });
 
   it("refreshes a subagent transcript mid-Turn with its parent's facts, coalescing overlapping calls", async () => {
