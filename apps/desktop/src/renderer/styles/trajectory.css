@@ -1,7 +1,8 @@
 /*
  * 轨迹页样式：移植自 DeepSeek Harness 轨迹页（TrajectoryView / Toolbar / Timeline / Table 的 CSS module），
- * 尺寸、间距、过渡与 DSH 一致。颜色全部走 tokens.css 的 --act-trajectory-*（浅色 / 深色 / 跟随系统三处），
- * 不跟随强调色。由 index.css 以 layer(components) 引入。
+ * 尺寸、间距、过渡与 DSH 一致。颜色不照搬 DSH：文字、底色、边框、选中、焦点、错误都用系统 token（--act-color-*），
+ * 只有记录的类别（用户、上下文、助手、工具、系统）有自己的颜色，定义在 tokens.css 的 --act-trajectory-*。
+ * 由 index.css 以 layer(components) 引入。
  *
  * 前缀：tjv- 视图外壳；tjb- 工具栏；tjl- 时间轴；tj- 表格与详情面板。
  * 组件运行时写入的变量：--trajectory-span-left/width/lane、--trajectory-assistant-ttft、
@@ -19,8 +20,8 @@
   min-height: 0;
   width: 100%;
   box-sizing: border-box;
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-bg-layer-1);
+  color: var(--act-color-text);
+  background: var(--act-color-surface);
 }
 .tjv-ledger {
   position: relative;
@@ -41,9 +42,9 @@
   min-height: 28px;
   margin: 0;
   padding: 4px 12px;
-  border-bottom: 0.5px solid var(--act-trajectory-border-l2);
-  color: var(--act-trajectory-label-secondary);
-  background: var(--act-trajectory-bg-layer-1);
+  border-bottom: 0.5px solid var(--act-color-border);
+  color: var(--act-color-text-muted);
+  background: var(--act-color-surface);
   font: 12px/18px var(--act-font-ui);
 }
 .tjv-noticeText {
@@ -53,7 +54,7 @@
 .tjv-empty {
   margin: 0;
   padding: 16px;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font: 12px/18px var(--act-font-ui);
 }
 
@@ -65,8 +66,8 @@
   box-sizing: border-box;
   width: 100%;
   height: var(--trajectory-toolbar-height);
-  border-bottom: 0.5px solid var(--act-trajectory-border-l2);
-  background: var(--act-trajectory-bg-layer-1);
+  border-bottom: 0.5px solid var(--act-color-border);
+  background: var(--act-color-surface);
 }
 .tjb-inner {
   display: flex;
@@ -92,21 +93,21 @@
   gap: 4px;
   border: 0;
   border-radius: var(--act-radius-md);
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   background: transparent;
   cursor: pointer;
   font: 12px/18px var(--act-font-ui);
 }
 .tjb-toggle:hover {
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-hover);
+  color: var(--act-color-text);
+  background: var(--act-color-hover-overlay);
 }
 .tjb-toggle[aria-pressed='true'] {
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-hover);
+  color: var(--act-color-text);
+  background: var(--act-color-selected);
 }
 .tjb-toggle:focus-visible {
-  outline: 1px solid var(--act-trajectory-primary);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: 1px;
 }
 .tjb-toggleIcon {
@@ -130,7 +131,7 @@
   gap: 4px;
   border: 0;
   border-radius: 0;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   background: transparent;
   cursor: pointer;
   font: 12px/18px var(--act-font-ui);
@@ -141,14 +142,14 @@
 .tjb-control:hover:not(:disabled),
 .tjb-control[aria-checked='true'],
 .tjb-control[aria-pressed='true'] {
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
 }
 .tjb-control:focus-visible {
-  outline: 1px solid var(--act-trajectory-primary);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: 1px;
 }
 .tjb-control:disabled {
-  color: var(--act-trajectory-label-dimmed);
+  color: var(--act-color-text-subtle);
   cursor: not-allowed;
 }
 .tjb-controlTrack {
@@ -158,7 +159,7 @@
   width: 20px;
   height: 10px;
   border-radius: 5px;
-  background: var(--act-trajectory-border-l2);
+  background: var(--act-color-toggle-off);
   transition: background-color 120ms var(--act-trajectory-ease);
 }
 .tjb-controlThumb {
@@ -169,11 +170,11 @@
   height: 6px;
   border-radius: 50%;
   corner-shape: round;
-  background: var(--act-trajectory-bg-layer-1);
+  background: var(--act-color-surface);
   transition: transform 120ms var(--act-trajectory-ease);
 }
 .tjb-controlTrack[data-on='true'] {
-  background: var(--act-trajectory-primary);
+  background: var(--act-color-toggle-on);
 }
 .tjb-controlTrack[data-on='true'] .tjb-controlThumb {
   transform: translateX(10px);
@@ -187,28 +188,28 @@
   gap: 4px;
   border: 0;
   border-radius: var(--act-radius-md);
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   background: transparent;
   cursor: pointer;
   font: 12px/18px var(--act-font-ui);
 }
 .tjb-action:hover {
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-hover);
+  color: var(--act-color-text);
+  background: var(--act-color-hover-overlay);
 }
 .tjb-action:focus-visible {
-  outline: 1px solid var(--act-trajectory-primary);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: 1px;
 }
 .tjb-actionIcon {
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   font: 14px/14px var(--act-font-mono);
 }
 .tjb-stop {
-  border: 1px solid var(--act-trajectory-border-l4);
+  border: 1px solid var(--act-color-border);
 }
 .tjb-stop:hover {
-  border-color: var(--act-trajectory-label-tertiary);
+  border-color: var(--act-color-border-strong);
 }
 .tjb-stop:disabled {
   cursor: wait;
@@ -223,17 +224,17 @@
   margin-left: auto;
   padding: 0 6px;
   gap: 4px;
-  border: 0.5px solid var(--act-trajectory-border-l4);
+  border: 0.5px solid var(--act-color-border);
   border-radius: var(--act-radius-md);
-  color: var(--act-trajectory-label-caption);
-  background: var(--act-trajectory-bg-layer-2);
+  color: var(--act-color-text-faint);
+  background: var(--act-color-surface-subtle);
 }
 .tjb-search:hover {
-  border-color: var(--act-trajectory-label-caption);
+  border-color: var(--act-color-border-strong);
 }
 .tjb-search:focus-within {
-  border-color: var(--act-trajectory-primary);
-  background: var(--act-trajectory-bg-layer-1);
+  border-color: var(--act-color-focus-ring);
+  background: var(--act-color-surface);
 }
 .tjb-searchIcon {
   flex: none;
@@ -244,12 +245,12 @@
   padding: 0;
   border: 0;
   outline: 0;
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
   background: transparent;
   font: 12px/18px var(--act-font-ui);
 }
 .tjb-searchInput::placeholder {
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-faint);
 }
 .tjb-searchInput::-webkit-search-cancel-button {
   width: 12px;
@@ -263,7 +264,7 @@
   z-index: 1;
   isolation: isolate;
   flex: none;
-  border-bottom: 0.5px solid var(--act-trajectory-border-l2);
+  border-bottom: 0.5px solid var(--act-color-border);
   user-select: none;
 }
 .tjl-root [role='tooltip'] {
@@ -274,12 +275,12 @@
   grid-template-columns: 44px minmax(0, 1fr);
   height: 50px;
   overflow: hidden;
-  background: var(--act-trajectory-bg-layer-2);
+  background: var(--act-trajectory-timeline);
 }
 .tjl-labels {
   position: relative;
-  border-right: 0.5px solid var(--act-trajectory-border-l1);
-  color: var(--act-trajectory-label-caption);
+  border-right: 0.5px solid color-mix(in srgb, var(--act-color-border) 60%, transparent);
+  color: var(--act-color-text-faint);
   font: 13px/20px var(--act-font-ui);
   font-size: 10px;
   line-height: 1;
@@ -326,8 +327,8 @@
   padding-left: 3px;
   border: 0;
   outline: none;
-  background: linear-gradient( to right, var(--act-trajectory-bg-layer-2) 0, var(--act-trajectory-bg-layer-2) 38%, transparent 100% );
-  color: var(--act-trajectory-label-secondary);
+  background: linear-gradient( to right, var(--act-trajectory-timeline) 0, var(--act-trajectory-timeline) 38%, transparent 100% );
+  color: var(--act-color-text-muted);
   font: 13px/20px var(--act-font-ui);
   line-height: 1;
   opacity: 0.72;
@@ -340,18 +341,18 @@
   cursor: default;
 }
 .tjl-earlierHistory:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--act-trajectory-primary);
+  box-shadow: inset 0 0 0 1px var(--act-color-focus-ring);
 }
 .tjl-empty {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-faint);
   font: 13px/20px var(--act-font-ui);
 }
 .tjl-track:focus-visible {
-  outline: 1px solid var(--act-trajectory-primary);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: -1px;
 }
 .tjl-lanes {
@@ -383,7 +384,7 @@
   bottom: 0;
   left: var(--trajectory-turn-left);
   width: 0.5px;
-  background: var(--act-trajectory-border-l2);
+  background: var(--act-color-border);
 }
 .tjl-span {
   position: absolute;
@@ -393,31 +394,28 @@
   height: 8px;
   min-width: 2px;
   border-radius: 1px;
-  background: var(--act-trajectory-label-secondary);
-  opacity: 0.78;
+  background: var(--act-trajectory-system);
 }
 .tjl-span[data-timeline-span='user'] {
-  background: var(--act-trajectory-primary);
+  background: var(--act-trajectory-user);
 }
 .tjl-span[data-timeline-span='context'] {
-  background: color-mix( in srgb, var(--act-trajectory-success) 68%, var(--act-trajectory-label-secondary) );
+  background: var(--act-trajectory-context);
 }
 .tjl-span[data-timeline-span='message'] {
-  --trajectory-assistant-decoding-color: color-mix( in srgb, var(--act-trajectory-primary-new) 60%, var(--act-trajectory-error-secondary) );
-  --trajectory-assistant-ttft-color: color-mix( in srgb, var(--trajectory-assistant-decoding-color) 54%, var(--act-trajectory-bg-layer-2) );
+  --trajectory-assistant-decoding-color: var(--act-trajectory-assistant);
+  --trajectory-assistant-ttft-color: color-mix( in srgb, var(--trajectory-assistant-decoding-color) 54%, var(--act-trajectory-timeline) );
   background: var(--trajectory-assistant-decoding-color);
-  opacity: 1;
 }
 .tjl-span[data-timeline-span='message'][data-assistant-timing='true'] {
   background: linear-gradient( to right, var(--trajectory-assistant-ttft-color) 0, var(--trajectory-assistant-ttft-color) var(--trajectory-assistant-ttft), var(--trajectory-assistant-decoding-color) var(--trajectory-assistant-ttft), var(--trajectory-assistant-decoding-color) 100% );
 }
 .tjl-span[data-timeline-span='tool'],
 .tjl-span[data-timeline-span='subtool'] {
-  background: var(--act-trajectory-warn);
-  opacity: 1;
+  background: var(--act-trajectory-tool);
 }
 .tjl-span[data-error='true'] {
-  background: var(--act-trajectory-error);
+  background: var(--act-color-danger);
 }
 .tjl-span[data-equal-duration='true'] {
   width: 8px;
@@ -429,12 +427,12 @@
 .tjl-span[data-hovered='true']:not([data-current='true']) {
   z-index: 1;
   opacity: 1;
-  box-shadow: 0 0 0 1px var(--act-trajectory-bg-layer-2), 0 0 0 2px color-mix( in srgb, var(--act-trajectory-primary) 80%, transparent );
+  box-shadow: 0 0 0 1px var(--act-trajectory-timeline), 0 0 0 2px color-mix( in srgb, var(--act-color-text) 60%, transparent );
 }
 .tjl-span[data-current='true'] {
   z-index: 1;
   opacity: 1;
-  box-shadow: 0 0 0 1px var(--act-trajectory-bg-layer-2), 0 0 0 2px var(--act-trajectory-primary);
+  box-shadow: 0 0 0 1px var(--act-trajectory-timeline), 0 0 0 2px var(--act-color-text);
 }
 .tjl-span[data-search-match='false'] {
   opacity: 0.14;
@@ -447,8 +445,8 @@
   left: var(--trajectory-selection-left);
   width: var(--trajectory-selection-width);
   min-width: 1px;
-  background: color-mix( in srgb, var(--act-trajectory-primary) 12%, transparent );
-  box-shadow: -100vw 0 0 100vw color-mix(in srgb, var(--act-trajectory-bg-layer-1) 58%, transparent), 100vw 0 0 100vw color-mix(in srgb, var(--act-trajectory-bg-layer-1) 58%, transparent);
+  background: var(--act-trajectory-timeline-selection);
+  box-shadow: -100vw 0 0 100vw color-mix(in srgb, var(--act-color-surface) 58%, transparent), 100vw 0 0 100vw color-mix(in srgb, var(--act-color-surface) 58%, transparent);
   pointer-events: none;
 }
 .tjl-selectionEdges {
@@ -468,7 +466,7 @@
   bottom: 0;
   left: clamp( 0px, calc(var(--trajectory-hover-left) - 1px), calc(100% - 2px) );
   width: 2px;
-  background: var(--act-trajectory-primary);
+  background: var(--act-color-text-muted);
   pointer-events: none;
 }
 .tjl-selectionEdges::before,
@@ -477,7 +475,7 @@
   top: 0;
   bottom: 0;
   width: 3px;
-  background: var(--act-trajectory-primary);
+  background: var(--act-color-text-faint);
   content: '';
 }
 .tjl-selectionEdges::before {
@@ -491,20 +489,18 @@
   width: 2px;
 }
 .tjl-selection[data-dragging='true'] {
-  background: color-mix( in srgb, var(--act-trajectory-primary) 18%, transparent );
+  background: var(--act-trajectory-timeline-selection-active);
 }
 
 /* ---- 表格与详情面板 ---- */
 .tj-split {
-  --act-scrollbar-thumb: var(--act-trajectory-scrollbar);
-  --act-scrollbar-thumb-hover: var(--act-trajectory-scrollbar-hover);
   position: relative;
   display: flex;
   flex: 1;
   width: 100%;
   min-height: 0;
   overflow: hidden;
-  background: var(--act-trajectory-bg-layer-1);
+  background: var(--act-color-surface);
   container-type: inline-size;
 }
 .tj-tablePane {
@@ -532,9 +528,9 @@
   justify-content: center;
   gap: 6px;
   box-sizing: border-box;
-  border-bottom: 0.5px solid var(--act-trajectory-border-l2);
-  background: var(--act-trajectory-bg-layer-1);
-  color: var(--act-trajectory-label-secondary);
+  border-bottom: 0.5px solid var(--act-color-border);
+  background: var(--act-color-surface);
+  color: var(--act-color-text-muted);
   font: 12px/18px var(--act-font-ui);
 }
 .tj-table tbody .tj-historyLoadRow td {
@@ -552,17 +548,17 @@
   justify-content: center;
   gap: 6px;
   border: 0;
-  background: var(--act-trajectory-bg-layer-1);
-  color: var(--act-trajectory-label-secondary);
+  background: var(--act-color-surface);
+  color: var(--act-color-text-muted);
   cursor: pointer;
   font: 12px/18px var(--act-font-ui);
 }
 .tj-historyLoadButton:hover:not(:disabled) {
-  background: var(--act-trajectory-hover);
-  color: var(--act-trajectory-label-primary);
+  background: var(--act-color-hover-overlay);
+  color: var(--act-color-text);
 }
 .tj-historyLoadButton:focus-visible {
-  outline: 2px solid var(--act-trajectory-primary);
+  outline: 2px solid var(--act-color-focus-ring);
   outline-offset: -2px;
 }
 .tj-historyLoadButton:disabled {
@@ -580,13 +576,13 @@
   visibility: hidden;
 }
 .tj-table {
-  --trajectory-turn-accent: color-mix( in srgb, var(--act-trajectory-blue) 22%, var(--act-trajectory-bg-layer-1) );
+  --trajectory-turn-accent: color-mix( in srgb, var(--act-color-text) 22%, var(--act-color-surface) );
   width: 100%;
   min-width: 0;
   border-spacing: 0;
   table-layout: fixed;
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-bg-layer-1);
+  color: var(--act-color-text);
+  background: var(--act-color-surface);
   font: 12px/18px var(--act-font-ui);
 }
 .tj-eventColumn {
@@ -606,9 +602,9 @@
   height: 30px;
   padding: 0 8px;
   overflow: hidden;
-  border-bottom: 0.5px solid var(--act-trajectory-border-l2);
-  color: var(--act-trajectory-label-tertiary);
-  background: var(--act-trajectory-bg-sidebar);
+  border-bottom: 0.5px solid var(--act-color-border);
+  color: var(--act-color-text-faint);
+  background: var(--act-color-surface-subtle);
   font: 12px/18px var(--act-font-ui);
   font-weight: 500;
   text-align: left;
@@ -625,7 +621,7 @@
   height: 30px;
   padding: 0 8px;
   overflow: hidden;
-  border-bottom: 0.5px solid var(--act-trajectory-border-l1);
+  border-bottom: 0.5px solid color-mix(in srgb, var(--act-color-border) 60%, transparent);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -646,7 +642,7 @@
   opacity: 0.24;
 }
 .tj-table tbody tr:not([data-collapsed-summary]):not([data-virtual-spacer]):not([data-history-load]):not([data-selected='true']):hover {
-  background: var(--act-trajectory-hover);
+  background: var(--act-color-hover-overlay);
 }
 .tj-table tbody tr[data-request-only='true']:hover {
   background: transparent;
@@ -665,10 +661,10 @@
   bottom: 0;
 }
 .tj-table tbody tr:not([data-collapsed-summary]):focus-visible {
-  box-shadow: inset 0 0 0 1px var(--act-trajectory-primary);
+  box-shadow: inset 0 0 0 1px var(--act-color-focus-ring);
 }
 .tj-table tbody tr[data-selected='true'] {
-  background: var(--act-trajectory-active);
+  background: var(--act-color-selected);
 }
 .tj-requestBoundaryControl {
   --request-boundary-base-left: 12px;
@@ -691,8 +687,8 @@
   height: 5px;
   border-radius: 50%;
   corner-shape: round;
-  background: var(--act-trajectory-label-caption);
-  box-shadow: 0 0 0 2px var(--act-trajectory-bg-layer-1), 0 0 0 3px transparent;
+  background: var(--act-color-text-subtle);
+  box-shadow: 0 0 0 2px var(--act-color-surface), 0 0 0 3px transparent;
   content: '';
   transition: background 120ms var(--act-trajectory-ease), box-shadow 120ms var(--act-trajectory-ease);
 }
@@ -702,11 +698,11 @@
   left: 17px;
   width: max-content;
   padding: 0 4px;
-  border: 0.5px solid var(--act-trajectory-border-l1);
+  border: 0.5px solid var(--act-color-border);
   border-radius: 2px;
-  color: var(--act-trajectory-label-secondary);
-  background: var(--act-trajectory-bg-layer-1);
-  box-shadow: var(--act-trajectory-shadow-chip);
+  color: var(--act-color-text-muted);
+  background: var(--act-color-surface-raised);
+  box-shadow: var(--act-shadow-xs);
   content: attr(data-label);
   font: 9px/12px var(--act-font-mono);
   opacity: 0;
@@ -718,18 +714,18 @@
 }
 .tj-requestBoundaryControl:hover::before,
 .tj-requestBoundaryControl:focus-visible::before {
-  background: var(--act-trajectory-primary-new);
+  background: var(--act-color-text);
 }
 .tj-requestBoundaryControlActive::before,
 .tj-requestBoundaryControlActive:hover::before,
 .tj-requestBoundaryControlActive:focus-visible::before {
-  background: color-mix( in srgb, var(--act-trajectory-primary-new) 18%, var(--act-trajectory-bg-layer-1) );
-  box-shadow: 0 0 0 1.5px var(--act-trajectory-primary);
+  background: color-mix( in srgb, var(--act-color-text) 18%, var(--act-color-surface) );
+  box-shadow: 0 0 0 1.5px var(--act-color-text);
 }
 .tj-requestBoundaryControl[data-request-status='error']::before,
 .tj-requestBoundaryControl[data-request-status='error']:hover::before,
 .tj-requestBoundaryControl[data-request-status='error']:focus-visible::before {
-  background: var(--act-trajectory-error);
+  background: var(--act-color-danger);
 }
 .tj-requestBoundaryControl:hover::after,
 .tj-requestBoundaryControl:focus-visible::after {
@@ -749,7 +745,7 @@
 .tj-selectionRail {
   position: absolute;
   left: 0;
-  background: var(--act-trajectory-primary-new);
+  background: var(--act-color-text);
   pointer-events: none;
 }
 .tj-turnRail {
@@ -769,10 +765,10 @@
   width: 3px;
 }
 .tj-table tbody tr[data-error='true'] .tj-turnRail {
-  background: color-mix( in srgb, var(--act-trajectory-error) 22%, var(--act-trajectory-bg-layer-1) );
+  background: color-mix( in srgb, var(--act-color-danger) 22%, var(--act-color-surface) );
 }
 .tj-table tbody tr[data-error='true'] .tj-selectionRail {
-  background: var(--act-trajectory-error);
+  background: var(--act-color-danger);
 }
 .tj-table tbody tr[data-turn-start='true'] td {
   position: relative;
@@ -785,7 +781,7 @@
   right: 0;
   left: 0;
   height: 2px;
-  background: var(--act-trajectory-border-l1);
+  background: color-mix(in srgb, var(--act-color-border) 60%, transparent);
   content: '';
   pointer-events: none;
   transform: translateY(-50%);
@@ -807,8 +803,8 @@
   width: max-content;
   padding: 1px 5px;
   border-radius: 0 0 2px;
-  color: var(--act-trajectory-label-tertiary);
-  background: var(--act-trajectory-bg-module);
+  color: var(--act-color-text-faint);
+  background: var(--act-color-surface-subtle);
   font: 8px/10px var(--act-font-mono);
   font-variant-numeric: tabular-nums;
   user-select: none;
@@ -827,7 +823,7 @@
   opacity: 0;
 }
 .tj-turnLabelActive {
-  color: color-mix( in srgb, var(--act-trajectory-blue) 55%, var(--act-trajectory-label-tertiary) );
+  color: var(--act-color-text);
   background: var(--trajectory-turn-accent);
 }
 .tj-eventInner {
@@ -849,13 +845,13 @@
 }
 .tj-kindSlot [role='tooltip'] {
   border: 0;
-  background: var(--act-trajectory-bg-layer-2);
-  box-shadow: var(--act-trajectory-shadow-panel);
-  color: var(--act-trajectory-label-primary);
+  background: var(--act-color-surface-raised);
+  box-shadow: var(--act-shadow-popover);
+  color: var(--act-color-text);
 }
 .tj-content {
   padding-left: 4px !important;
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
 }
 .tj-kindTag {
   display: inline-flex;
@@ -968,21 +964,18 @@
     transition-property: max-width, opacity;
   }
 }
-.tj-user {
-  color: var(--act-trajectory-primary);
-  background: var(--act-trajectory-primary-soft);
+.tj-kindUser {
+  color: var(--act-trajectory-on-user);
+  background: var(--act-trajectory-user-soft);
 }
-.tj-systemNeutral {
-  color: var(--act-trajectory-label-secondary);
-  background: var(--act-trajectory-bg-module);
+.tj-kindSystem,
+.tj-kindCompacted {
+  color: var(--act-trajectory-on-system);
+  background: var(--act-trajectory-system-soft);
 }
-.tj-contextGreen {
-  color: color-mix( in srgb, var(--act-trajectory-success) 68%, var(--act-trajectory-label-secondary) );
-  background: var(--act-trajectory-success-soft);
-}
-.tj-compacted {
-  color: var(--act-trajectory-label-secondary);
-  background: var(--act-trajectory-bg-module);
+.tj-kindContext {
+  color: var(--act-trajectory-on-context);
+  background: var(--act-trajectory-context-soft);
 }
 .tj-compactedSummary {
   margin-top: 12px;
@@ -1002,15 +995,15 @@
 }
 .tj-promptDiffTitle {
   margin: 0 0 6px;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font: 500 13px/20px var(--act-font-ui);
   user-select: none;
 }
 .tj-promptDiff {
   margin: 0;
   overflow: auto;
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-bg-layer-1);
+  color: var(--act-color-text);
+  background: var(--act-color-surface);
   font: 11px/17px var(--act-font-mono);
   white-space: pre;
 }
@@ -1020,32 +1013,33 @@
   padding: 0 6px;
 }
 .tj-promptDiffLinemeta {
-  color: var(--act-trajectory-label-caption);
-  background: var(--act-trajectory-bg-module);
+  color: var(--act-color-text-faint);
+  background: var(--act-color-surface-subtle);
   user-select: none;
 }
 .tj-promptDiffLinecontext {
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
 }
 .tj-promptDiffLineadded {
-  color: color-mix( in srgb, var(--act-trajectory-success) 72%, var(--act-trajectory-label-primary) );
-  background: var(--act-trajectory-success-soft);
+  color: var(--act-color-diff-add-text);
+  background: var(--act-color-diff-add-bg);
 }
 .tj-promptDiffLineremoved {
-  color: var(--act-trajectory-error);
-  background: color-mix( in srgb, var(--act-trajectory-error) 12%, var(--act-trajectory-bg-layer-1) );
+  color: var(--act-color-diff-remove-text);
+  background: var(--act-color-diff-remove-bg);
 }
-.tj-assistantVioletBright {
-  color: color-mix( in srgb, var(--act-trajectory-primary-new) 60%, var(--act-trajectory-error-secondary) );
-  background: color-mix( in srgb, color-mix( in srgb, var(--act-trajectory-primary-new) 55%, var(--act-trajectory-error-secondary) ) 15%, var(--act-trajectory-bg-layer-1) );
+.tj-kindAssistant {
+  color: var(--act-trajectory-on-assistant);
+  background: var(--act-trajectory-assistant-soft);
 }
-.tj-toolAmber {
-  color: var(--act-trajectory-warn);
-  background: var(--act-trajectory-warn-soft);
+.tj-kindTool {
+  color: var(--act-trajectory-on-tool);
+  background: var(--act-trajectory-tool-soft);
 }
-.tj-subtoolAmber {
-  color: color-mix( in srgb, var(--act-trajectory-warn) 62%, var(--act-trajectory-label-tertiary) );
-  background: color-mix( in srgb, var(--act-trajectory-warn-soft) 58%, var(--act-trajectory-bg-layer-1) );
+/* 子工具比工具淡一档：字不变，底更靠近页面底色，对比度只会比工具标签高。 */
+.tj-kindSubtool {
+  color: var(--act-trajectory-on-tool);
+  background: color-mix( in srgb, var(--act-trajectory-tool-soft) 58%, var(--act-color-surface) );
 }
 .tj-contentText {
   display: block;
@@ -1055,7 +1049,7 @@
   white-space: nowrap;
 }
 .tj-toolCallOnly {
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
 }
 .tj-table tbody tr[data-collapsed-summary='turn'] td,
 .tj-table tbody tr[data-collapsed-summary='assistant'] td {
@@ -1067,23 +1061,23 @@
   transition: background-color 120ms var(--act-trajectory-ease);
 }
 .tj-table tbody tr[data-collapsed-summary]:hover {
-  background: var(--act-trajectory-hover);
+  background: var(--act-color-hover-overlay);
 }
 .tj-table tbody tr[data-collapsed-summary]:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--act-trajectory-primary);
+  box-shadow: inset 0 0 0 1px var(--act-color-focus-ring);
 }
 .tj-collapsedTurnContent {
   display: flex;
   align-items: center;
   min-width: 0;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font-size: 12px;
   line-height: 16px;
 }
 .tj-collapsedTurnEllipsis {
   flex: none;
   margin-right: 6px;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   font-weight: 600;
   user-select: none;
 }
@@ -1108,12 +1102,12 @@
   white-space: nowrap;
 }
 .tj-toolCallNameTypeface {
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
   font: 400 12px/18px Menlo, Consolas, 'Liberation Mono', 'PingFang SC', 'Microsoft YaHei';
 }
 .tj-toolCallPayload {
   margin-left: 7px;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font: 400 12px/18px var(--act-font-mono);
 }
 .tj-table tbody tr[data-kind='tool'] .tj-contentText,
@@ -1130,36 +1124,36 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
 }
 .tj-noOutputText {
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-faint);
 }
 .tj-arrow {
   flex: none;
   margin-right: 8px;
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-subtle);
 }
 .tj-error {
-  color: var(--act-trajectory-error);
+  color: var(--act-color-on-danger);
 }
 .tj-overview dd.error {
-  color: var(--act-trajectory-error);
+  color: var(--act-color-on-danger);
 }
 .tj-details .tj-errorPayload {
-  color: var(--act-trajectory-error);
+  color: var(--act-color-on-danger);
 }
 .tj-details .tj-errorPayload .tj-resultBlockText {
   color: inherit;
 }
 .tj-details .tj-jsonPayload.errorPayload,
 .tj-details .tj-jsonPreview.errorPayload {
-  --act-json-property: var(--act-trajectory-error);
-  --act-json-string: var(--act-trajectory-error);
-  --act-json-number: var(--act-trajectory-error);
-  --act-json-keyword: var(--act-trajectory-error);
-  --act-json-punctuation: var(--act-trajectory-error);
-  --act-json-icon: var(--act-trajectory-error);
+  --act-json-property: var(--act-color-on-danger);
+  --act-json-string: var(--act-color-on-danger);
+  --act-json-number: var(--act-color-on-danger);
+  --act-json-keyword: var(--act-color-on-danger);
+  --act-json-punctuation: var(--act-color-on-danger);
+  --act-json-icon: var(--act-color-on-danger);
 }
 .tj-details {
   position: relative;
@@ -1170,8 +1164,8 @@
   max-width: calc(100% - 280px);
   min-width: 0;
   min-height: 0;
-  border-left: 0.5px solid var(--act-trajectory-border-l2);
-  background: var(--act-trajectory-bg-layer-1);
+  border-left: 0.5px solid var(--act-color-border);
+  background: var(--act-color-surface);
 }
 /* 右侧子 Agent 面板里的轨迹：太窄放不下左右分栏，详情从下半部分弹出，不能拖宽。 */
 .tjv-root[data-variant='panel'] .tj-split {
@@ -1188,9 +1182,9 @@
   width: auto;
   max-width: none;
   height: 56%;
-  border-top: 0.5px solid var(--act-trajectory-border-l2);
+  border-top: 0.5px solid var(--act-color-border);
   border-left: 0;
-  box-shadow: var(--act-trajectory-shadow-panel);
+  box-shadow: none;
 }
 .tjv-root[data-variant='panel'] .tj-detailsResizeHandle {
   display: none;
@@ -1220,14 +1214,14 @@
   box-sizing: border-box;
   height: 42px;
   padding: 0 8px 0 12px;
-  border-bottom: 0.5px solid var(--act-trajectory-border-l2);
+  border-bottom: 0.5px solid var(--act-color-border);
 }
 .tj-detailsTitle {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: 8px;
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
 }
 .tj-requestDetailsDot {
   flex: none;
@@ -1235,7 +1229,7 @@
   height: 5px;
   border-radius: 50%;
   corner-shape: round;
-  background: var(--act-trajectory-label-secondary);
+  background: var(--act-color-text-muted);
 }
 .tj-requestDetailsName {
   flex: none;
@@ -1244,7 +1238,7 @@
 .tj-detailsLocation {
   min-width: 0;
   overflow: hidden;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   font: 11px/16px var(--act-font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1259,15 +1253,15 @@
   padding: 0;
   border: 0;
   border-radius: var(--act-radius-md);
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   background: transparent;
   cursor: pointer;
   font-size: 18px;
   line-height: 18px;
 }
 .tj-close:hover {
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-hover);
+  color: var(--act-color-text);
+  background: var(--act-color-hover-overlay);
 }
 .tj-detailTabs {
   display: flex;
@@ -1281,7 +1275,7 @@
   overflow-x: auto;
   overflow-y: hidden;
   gap: 1px;
-  border-bottom: 0.5px solid var(--act-trajectory-border-l2);
+  border-bottom: 0.5px solid var(--act-color-border);
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   white-space: nowrap;
@@ -1294,17 +1288,17 @@
   flex: none;
   padding: 0 9px;
   border: 0;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   background: transparent;
   cursor: pointer;
   font: 13px/20px var(--act-font-ui);
 }
 .tj-detailTab:hover {
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-hover);
+  color: var(--act-color-text);
+  background: var(--act-color-hover-overlay);
 }
 .tj-detailTabActive {
-  color: var(--act-trajectory-primary);
+  color: var(--act-color-text);
 }
 .tj-detailTabActive::after {
   position: absolute;
@@ -1313,12 +1307,12 @@
   left: 9px;
   height: 2px;
   border-radius: 1px 1px 0 0;
-  background: var(--act-trajectory-primary);
+  background: var(--act-color-text);
   content: '';
 }
 .tj-close:focus-visible,
 .tj-detailTab:focus-visible {
-  outline: 1px solid var(--act-trajectory-primary);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: -1px;
 }
 .tj-detailBody {
@@ -1348,14 +1342,9 @@
   min-height: 0;
   overflow: auto;
 }
-.tj-summaryScrollRegion {
+.tj-summaryScrollRegion:not(:hover):not(:focus-within) {
   --act-scrollbar-thumb: transparent;
   --act-scrollbar-thumb-hover: transparent;
-}
-.tj-summaryScrollRegion:hover,
-.tj-summaryScrollRegion:focus-within {
-  --act-scrollbar-thumb: var(--act-trajectory-scrollbar);
-  --act-scrollbar-thumb-hover: var(--act-trajectory-scrollbar-hover);
 }
 .tj-compactedSummary .tj-markdownPayload {
   padding-right: 18px;
@@ -1373,26 +1362,26 @@
   all: unset;
   display: inline-flex;
   align-items: center;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   cursor: pointer;
   font: inherit;
   gap: 1px;
   opacity: 1;
 }
 .tj-overviewHierarchyNavLink:hover {
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
 }
 .tj-overviewHierarchyJumpIconTight {
   flex: none;
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-subtle);
 }
 .tj-overviewHierarchyNavLink:hover .tj-overviewHierarchyJumpIconTight,
 .tj-overviewHierarchyNavLink:focus-visible .tj-overviewHierarchyJumpIconTight {
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
 }
 .tj-overviewHierarchyNavLink:focus-visible {
-  color: var(--act-trajectory-label-primary);
-  outline: 1px solid var(--act-trajectory-primary);
+  color: var(--act-color-text);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: 2px;
 }
 .tj-overview > div {
@@ -1429,7 +1418,7 @@
 .tj-usageHeading {
   margin: 0;
   padding: 4px 14px 1px;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font: 500 13px/20px var(--act-font-ui);
   user-select: none;
 }
@@ -1437,13 +1426,13 @@
   padding: 0;
 }
 .tj-overview dt {
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
 }
 .tj-overview dd {
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1455,7 +1444,7 @@
   user-select: text;
 }
 .tj-timestampToggle:focus-visible {
-  outline: 1px solid var(--act-trajectory-primary);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: 2px;
 }
 .tj-overviewSections {
@@ -1486,8 +1475,8 @@
   height: 24px;
   margin: 0;
   padding: 0 0 3px 14px;
-  color: var(--act-trajectory-label-secondary);
-  background: var(--act-trajectory-bg-layer-1);
+  color: var(--act-color-text-muted);
+  background: var(--act-color-surface);
   font: 500 13px/20px var(--act-font-ui);
   user-select: none;
 }
@@ -1509,24 +1498,24 @@
 }
 .tj-overviewTitleIcon {
   flex: none;
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-subtle);
 }
 .tj-overviewTitle:hover .tj-overviewTitleIcon {
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
 }
 .tj-overviewTitle:focus-visible {
-  outline: 1px solid var(--act-trajectory-primary);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: 2px;
 }
 .tj-overviewTitle:focus-visible .tj-overviewTitleIcon {
-  color: var(--act-trajectory-primary);
+  color: var(--act-color-text);
 }
 .tj-overviewPreview {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--act-trajectory-bg-layer-1);
+  background: var(--act-color-surface);
 }
 .tj-overviewPreview[data-scroll-more] {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
@@ -1551,7 +1540,7 @@
 }
 .tj-markdownPreview,
 .tj-markdownPayload {
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
 }
 .tj-markdownPreview > div:not([data-markdown-variant='compact']),
 .tj-markdownPayload > div:not([data-markdown-variant='compact']) {
@@ -1562,7 +1551,7 @@
 .tj-markdownPayload > div[data-markdown-variant='compact'] {
   max-width: 100%;
   font: 13px/20px var(--act-font-ui);
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
 }
 .tj-markdownPreview > div:not([data-markdown-variant='compact']) h1,
 .tj-markdownPayload > div:not([data-markdown-variant='compact']) h1 {
@@ -1644,7 +1633,7 @@ ol) {
 }
 .tj-markdownPreview > div li::marker,
 .tj-markdownPayload > div li::marker {
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
 }
 .tj-markdownPreview > div[data-markdown-variant='compact'] :where(ul, ol),
 .tj-markdownPayload > div[data-markdown-variant='compact'] :where(ul, ol) {
@@ -1657,8 +1646,8 @@ ol) {
 .tj-thinkingQuote {
   margin: 6px 14px 0 12px;
   padding-left: 6px;
-  border-left: 2px solid var(--act-trajectory-citation);
-  color: var(--act-trajectory-label-secondary);
+  border-left: 2px solid var(--act-color-border);
+  color: var(--act-color-text-muted);
   background: transparent;
 }
 .tj-thinkingQuoteOnlyPreview {
@@ -1674,7 +1663,7 @@ ol) {
   height: 18px;
   padding: 0;
   border: 0;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   background: transparent;
   cursor: pointer;
   font: 600 12px/18px var(--act-font-ui);
@@ -1689,10 +1678,10 @@ ol) {
   transform: rotate(90deg);
 }
 .tj-thinkingToggle:hover {
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
 }
 .tj-thinkingToggle:focus-visible {
-  outline: 1px solid var(--act-trajectory-primary);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: 2px;
 }
 .tj-thinkingQuote .tj-markdownPreview,
@@ -1700,11 +1689,11 @@ ol) {
 .tj-thinkingQuote .tj-payload {
   min-height: 0;
   padding: 2px 0;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   background: transparent;
 }
 .tj-assistantOutput {
-  background: var(--act-trajectory-bg-layer-1);
+  background: var(--act-color-surface);
 }
 .tj-markdownPreview {
   padding: 2px 14px 8px;
@@ -1721,7 +1710,7 @@ ol) {
 }
 .tj-schema {
   min-height: 100%;
-  background: var(--act-trajectory-bg-layer-1);
+  background: var(--act-color-surface);
 }
 .tj-schemaPreview {
   min-height: 0;
@@ -1734,12 +1723,12 @@ ol) {
 }
 .tj-schemaName {
   margin: 0;
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
   font: 600 12px/18px var(--act-font-mono);
 }
 .tj-schemaDescription {
   margin: 2px 0 0;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font: 13px/20px var(--act-font-ui);
   white-space: pre-wrap;
 }
@@ -1749,7 +1738,7 @@ ol) {
 .tj-schemaParametersTitle {
   margin: 0;
   padding: 4px 14px 2px;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   font: 600 11px/16px var(--act-font-ui);
   user-select: none;
 }
@@ -1762,8 +1751,8 @@ ol) {
   margin: 0;
   padding: 14px;
   overflow-wrap: anywhere;
-  color: var(--act-trajectory-label-primary);
-  background: var(--act-trajectory-code-block);
+  color: var(--act-color-text);
+  background: var(--act-color-surface-subtle);
   font: 12px/19px var(--act-font-mono);
   tab-size: 2;
   white-space: pre-wrap;
@@ -1800,26 +1789,26 @@ ol) {
   user-select: none;
 }
 .tj-sourceBlockLabel {
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   font: 11px/16px var(--act-font-mono);
 }
 .tj-sourceBlockJumpIcon {
   flex: none;
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-subtle);
 }
 .tj-sourceBlockJumpTarget:hover .tj-sourceBlockJumpIcon {
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
 }
 .tj-sourceBlockJumpTarget:focus-visible {
   outline: none;
 }
 .tj-sourceBlockJumpTarget:focus-visible .tj-sourceBlockJumpIcon {
-  color: var(--act-trajectory-primary);
+  color: var(--act-color-text);
 }
 .tj-sourceBlockContent {
   margin: 0;
   overflow-wrap: anywhere;
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
   background: transparent;
   font: 12px/19px var(--act-font-mono);
   tab-size: 2;
@@ -1849,7 +1838,7 @@ ol) {
   min-width: 0;
   padding: 8px;
   gap: 10px;
-  border: 0.5px solid var(--act-trajectory-border-l2-thin);
+  border: 0.5px solid var(--act-color-border);
   border-radius: 16px;
 }
 .tj-attachmentIcon {
@@ -1868,7 +1857,7 @@ ol) {
 }
 .tj-attachmentName {
   overflow: hidden;
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
   font-size: 12px;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -1876,7 +1865,7 @@ ol) {
 }
 .tj-attachmentMetadata {
   overflow: hidden;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   font-size: 11px;
   line-height: 16px;
   text-overflow: ellipsis;
@@ -1884,7 +1873,7 @@ ol) {
 }
 .tj-attachmentDisclosure {
   margin-block: 8px;
-  border: 0.5px solid var(--act-trajectory-border-l2-thin);
+  border: 0.5px solid var(--act-color-border);
   border-radius: var(--act-radius-lg);
 }
 .tj-attachmentDisclosure > summary {
@@ -1895,7 +1884,7 @@ ol) {
   display: block;
 }
 .tj-attachmentDisclosure > summary:focus-visible {
-  outline: 2px solid var(--act-trajectory-primary);
+  outline: 2px solid var(--act-color-focus-ring);
   outline-offset: 2px;
 }
 .tj-attachmentDisclosure > pre {
@@ -1906,7 +1895,7 @@ ol) {
   max-width: 100%;
   margin: 2px 14px 12px;
   padding: 0;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font: 11px/17px var(--act-font-mono);
   list-style: none;
 }
@@ -1931,21 +1920,21 @@ ol) {
   cursor: pointer;
 }
 .tj-assistantToolCallButton:hover {
-  background: var(--act-trajectory-hover);
+  background: var(--act-color-hover-overlay);
 }
 .tj-assistantToolCallButton:focus-visible {
-  background: var(--act-trajectory-hover);
-  outline: 1px solid var(--act-trajectory-primary);
+  background: var(--act-color-hover-overlay);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: -1px;
 }
 .tj-assistantToolCallIcon {
   flex: none;
   margin-right: 5px;
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-faint);
 }
 .tj-assistantToolCallButton:hover .tj-assistantToolCallIcon,
 .tj-assistantToolCallButton:focus-visible .tj-assistantToolCallIcon {
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
 }
 .tj-assistantToolCallText {
   display: flex;
@@ -1957,13 +1946,13 @@ ol) {
 .tj-assistantToolCallName {
   flex: none;
   margin-right: 5px;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font-weight: 500;
 }
 .tj-assistantToolCallArgs {
   min-width: 0;
   overflow: hidden;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1975,7 +1964,7 @@ ol) {
   padding: 8px 0 16px;
 }
 .tj-toolCatalogItem {
-  border-bottom: 0.5px solid var(--act-trajectory-border-l1);
+  border-bottom: 0.5px solid color-mix(in srgb, var(--act-color-border) 60%, transparent);
 }
 .tj-toolCatalogSummary {
   display: grid;
@@ -1993,43 +1982,43 @@ ol) {
   display: none;
 }
 .tj-toolCatalogSummary:hover {
-  background: var(--act-trajectory-hover);
+  background: var(--act-color-hover-overlay);
 }
 .tj-toolCatalogSummary:focus-visible {
-  background: var(--act-trajectory-hover);
-  outline: 1px solid var(--act-trajectory-primary);
+  background: var(--act-color-hover-overlay);
+  outline: 1px solid var(--act-color-focus-ring);
   outline-offset: -1px;
 }
-.tj-toolCatalogChevron,
 .tj-toolCatalogIcon {
-  color: var(--act-trajectory-label-caption);
+  color: var(--act-color-text-faint);
 }
 .tj-toolCatalogChevron {
+  color: var(--act-color-text-subtle);
   transition: transform 100ms var(--act-trajectory-ease);
 }
 .tj-toolCatalogItem[open] .tj-toolCatalogChevron {
   transform: rotate(90deg);
 }
 .tj-toolCatalogName {
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
   font: 500 12px/18px var(--act-font-mono);
 }
 .tj-toolCatalogDescription {
   min-width: 0;
   overflow: hidden;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   font: 13px/20px var(--act-font-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tj-toolCatalogDefinition {
   padding: 0 0 8px 29px;
-  background: var(--act-trajectory-bg-base);
+  background: var(--act-color-surface-subtle);
 }
 .tj-toolCatalogFullDescription {
   margin: 0;
   padding: 7px 14px 4px 0;
-  color: var(--act-trajectory-label-secondary);
+  color: var(--act-color-text-muted);
   font: 13px/20px var(--act-font-ui);
   white-space: pre-wrap;
 }
@@ -2053,7 +2042,7 @@ ol) {
 .tj-resultBlockText {
   margin: 0;
   overflow-wrap: anywhere;
-  color: var(--act-trajectory-label-primary);
+  color: var(--act-color-text);
   background: transparent;
   font: 12px/19px var(--act-font-mono);
   tab-size: 2;
@@ -2065,7 +2054,7 @@ ol) {
 .tj-noPayload {
   margin: 0;
   padding: 18px 14px;
-  color: var(--act-trajectory-label-tertiary);
+  color: var(--act-color-text-faint);
   font: 13px/20px var(--act-font-ui);
 }
 @media (max-width: 760px) {
@@ -2077,8 +2066,8 @@ ol) {
     bottom: 0;
     width: min(92%, 420px);
     max-width: 92%;
-    border-left-color: var(--act-trajectory-border-l3);
-    box-shadow: var(--act-trajectory-shadow-drawer);
+    border-left-color: var(--act-color-border);
+    box-shadow: var(--act-shadow-popover);
   }
 }
 .tj-toolUpdatePayload {
