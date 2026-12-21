@@ -6,16 +6,17 @@
 
 | 区块 | 页签 → 文件 |
 | --- | --- |
-| 几个 Agent 一起做 | Agent 名册 `home/agent-roster.png`、Space `home/space-team.png`、看板 `home/space-board.png`、外面的消息 `home/space-inbound.png`、服务器 `home/agent-servers.png` 叠 `home/phone-approval.png` |
-| 全程看得见，要用的都有 | 上下文 `home/context-panel.png`、执行轨迹 `home/trajectory.png`、压缩 `home/compaction.png`、子 Agent `docs/subagent-running.png`、加工具 `home/plugin-edit.png`、Harness 统计 `home/harness-stats.png`、用量 `docs/usage.png` |
+| 用 Space 协调多个 Agent | Agent 名册 `home/agent-roster.png`、Space `home/space-team.png`、看板 `home/space-board.png`、外部消息 `home/space-inbound.png`、服务器 `home/agent-servers.png` 叠 `home/phone-approval.png` |
+| 每一步都可观测 | 上下文 `home/context-panel.png`、执行轨迹 `home/trajectory.png`、压缩 `home/compaction.png`、子 Agent `docs/subagent-running.png`、后台任务 `home/background-tasks.png`、加工具 `home/plugin-edit.png`、Harness 统计 `home/harness-stats.png`、用量 `docs/usage.png` |
 
-2026-12-21 新拍的六张。前五张来自桌面端渲染进程的浏览器 mock（示例数据），Linux 上用 puppeteer-core 拍，DPR3，先点「收起会话侧栏」，移除底部提示条（`[role=status].fixed`）；裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。侧栏收起的状态存在 localStorage 里，同一个浏览器连着拍几张时每张用新的 browser context，不然后面几张找不到要点的会话；窄视口下侧栏自动隐藏，所以先在 1180 宽选好会话，再把视口改窄。
+2026-12-21 新拍的七张。前六张来自桌面端渲染进程的浏览器 mock（示例数据），Linux 上用 puppeteer-core 拍，DPR3，先点「收起会话侧栏」，移除底部提示条（`[role=status].fixed`）；裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。侧栏收起的状态存在 localStorage 里，同一个浏览器连着拍几张时每张用新的 browser context，不然后面几张找不到要点的会话；窄视口下侧栏自动隐藏，所以先在 1180 宽选好会话，再把视口改窄。
 
 | 文件 | 场景与参数 |
 | --- | --- |
 | `home/space-board.png` | `mock=space`，localStorage `actspace.workbench.layout.v1` 设 `rightWidth: 460`；1180×800 下点「结算页改版」、收起侧栏、点右栏「看板」，再把视口改成 980×800，裁 `[0, 0, 980, 640]` |
 | `home/space-inbound.png` | `mock=space`，1180×800 下点「结算页改版」、收起侧栏、点「关闭面板」收起右栏，视口改成 900×800，把「支付方式模块里的 hook 命名」那一条滚到中间，裁 `[0, 0, 900, 610]`。带着右栏拍时对话里的来信只占半张图，缩到首页上看不清 |
-| `home/compaction.png` | `mock=compaction`，1180×800 下收起侧栏、点「在轨迹中查看」，视口改成 1000×800，裁 `[0, 0, 1000, 700]`。对话里的压缩分隔线和上下文气泡都太素，选了执行轨迹里的压缩记录 |
+| `home/compaction.png` | `mock=compaction`，拍之前在 localStorage 写 `actspace.appearance.v1` = `{"spriteMode":true}`（设置 › 外观 › 精灵模式，默认关），并且不要开「减少动态效果」；1180×800 下点会话「压缩进行中」、收起侧栏，视口改成 860×600，等 6 秒让精灵把旧消息推成一条，裁 `[0, 56, 860, 500]`（顶栏不要，示例会话的名字就叫「压缩进行中」）。第一版拍的是执行轨迹里的压缩记录，放在「执行轨迹」页签旁边看起来是同一张图，当天换成了消息流里的画面 |
+| `home/background-tasks.png` | `mock=background-tasks`，localStorage `actspace.workbench.layout.v1` 设 `rightWidth: 360`；1180×800 下收起侧栏、点「打开面板」、点右栏的「后台任务」，视口改成 980×820，点任务「运行全量测试」看详情；拍之前把页面上所有滚动容器的 `scrollTop` 归零（对话会自动滚到底，顶上吸附的提问会盖住内容），裁 `[0, 0, 980, 640]` |
 | `home/plugin-edit.png` | `mock=plugin-edit`，1180×960 下点「日期相差天数工具」、收起侧栏，视口改成 900×960，点「查看改动」、展开 `plugin.ts`，裁 `[0, 0, 900, 740]`。视口矮了页面会滚，吸附的提问会盖住卡片标题 |
 | `home/harness-stats.png` | `mock=harness-stats`，1180×800，不收侧栏，裁 `[226, 0, 954, 700]`（只要右边内容区） |
 
@@ -33,7 +34,7 @@
 
 `docs/bash-complete.png`（原编号 19）在 2026-12-20 补上：`mock=background-tasks`，1180×800 视口、DPR2，收起会话侧栏，点开分隔线上的「后台任务 · Bash: 运行全量测试 · 已完成」，把「测试和调研都放到后台了」那一段滚到视口中间（顶上吸附的提问就不会压到画面），移除底部提示条，只裁从分隔线到「全量测试通过」这一段（消息栏左右各留 28px）。
 
-首屏的插件舞台和「它怎么改自己」的四块界面是按真实界面画的 HTML，不是截图。`home/evolution-list.png`、`home/evolution-detail.png` 现在只有文档在用。各张的拍法见下面两节。
+首屏的插件舞台和「Harness 自进化的流程」的四块界面是按真实界面画的 HTML，不是截图。`home/evolution-list.png`、`home/evolution-detail.png` 现在只有文档在用。各张的拍法见下面两节。
 
 ## 2026-12-19 首页 V7 与新文档
 
@@ -43,9 +44,9 @@
 | --- | --- | --- |
 | `home/evolution-list.png` | `mock=harness-evolution`，1180×800 视口，裁 `[150, 44, 880, 740]` | 文档 Harness 自进化 |
 | `home/evolution-detail.png` | 同上，点开「bash 输出太长时，只留开头和结尾」，裁 `[150, 44, 880, 650]` | 文档 Harness 自进化 |
-| `home/agent-roster.png` | `mock=space`，点侧栏「Agent 名册」，1180×800 视口，裁 `[40, 44, 1100, 640]` | 首页「几个 Agent 一起做」、文档 Agent 名册 |
-| `home/space-team.png` | `mock=space`，点侧栏「结算页改版」，1180×800 视口，裁 `[0, 0, 1180, 700]` | 首页「几个 Agent 一起做」、文档 Space |
-| `home/agent-servers.png` | `mock=hands&view=settings`，1180×800 视口，裁 `[346, 14, 704, 390]` | 首页「几个 Agent 一起做」（宽高比写在 `home.css` 的 `.tab-stage.has-phone` 里，重拍换了比例要改）、文档 服务器上的 Agent 与「手」 |
+| `home/agent-roster.png` | `mock=space`，点侧栏「Agent 名册」，1180×800 视口，裁 `[40, 44, 1100, 640]` | 首页「用 Space 协调多个 Agent」、文档 Agent 名册 |
+| `home/space-team.png` | `mock=space`，点侧栏「结算页改版」，1180×800 视口，裁 `[0, 0, 1180, 700]` | 首页「用 Space 协调多个 Agent」、文档 Space |
+| `home/agent-servers.png` | `mock=hands&view=settings`，1180×800 视口，裁 `[346, 14, 704, 390]` | 首页「用 Space 协调多个 Agent」（宽高比写在 `home.css` 的 `.tab-stage.has-phone` 里，重拍换了比例要改）、文档 服务器上的 Agent 与「手」 |
 
 裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。
 
