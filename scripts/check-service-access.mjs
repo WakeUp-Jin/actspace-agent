@@ -313,6 +313,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const error of errors) console.error(`  - ${error}`);
     console.error("取用和注册服务的写法见 packages/composition/cordis-adapter/src/service-access.ts：按定义取（getService / requireService / getLeasedService），按定义注册（provideService）。");
     console.error("确实要保留的，把文件记进 scripts/check-service-access.mjs 的 ALLOWED，写明理由。");
+    console.error("往 ALLOWED 里加一条算放宽，先得到用户同意：PR 上的守卫数据检查会报出来，要用户加标签才通过（docs/CICD.md）。");
     process.exit(1);
   }
   console.log(`服务取用检查通过：检查了 ${files} 个文件。`);
