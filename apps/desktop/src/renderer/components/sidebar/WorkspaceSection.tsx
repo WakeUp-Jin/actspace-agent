@@ -18,8 +18,9 @@ const WORKSPACE_SECTION_CLASS = `${NAV_SECTION_CLASS} gap-px`;
 const WORKSPACE_TITLE_ROW_CLASS =
   "workspace-folder-row group/workspace-row relative grid min-h-[30px] grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-1.5 rounded-act-md px-2 transition-[background,opacity] duration-(--motion-fast) ease-in-out hover:bg-[var(--act-color-hover-overlay)]";
 // 文件夹和箭头叠在同一格里（Cursor）：悬停时文件夹淡出、箭头淡入；收起时箭头转到朝右。
+// 图标画 16×16，伪元素把可点区域向四周各扩 4px 到 24×24：行高和图标位置不变，也碰不到右边的名称按钮（隔 6px）。
 const WORKSPACE_ICON_SLOT_CLASS =
-  `${SIDEBAR_BUTTON_RESET_CLASS} workspace-icon-slot relative grid h-4 w-4 flex-none place-items-center rounded-act-sm p-0 text-text-faint`;
+  `${SIDEBAR_BUTTON_RESET_CLASS} workspace-icon-slot relative grid h-4 w-4 flex-none place-items-center rounded-act-sm p-0 text-text-faint before:absolute before:-inset-1`;
 const WORKSPACE_FOLDER_GLYPH_CLASS =
   "workspace-folder-glyph col-start-1 row-start-1 opacity-100 transition-opacity duration-(--motion-base) ease-in-out group-hover/workspace-row:opacity-0";
 const WORKSPACE_FOLDER_ACTIVE_CLASS = "text-accent";
