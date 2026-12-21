@@ -831,7 +831,7 @@ type SessionObservation = {
 
 Projection 和 window 必须来自同一读取切面。并发 append 时整体重试或明确进入下一次 observation。
 
-Session Projection Cache 保存 reducer state、stateVersion、checkpoint seq、pending transaction 和逻辑事件索引；Global Session Index 是从所选 Provider 重建的内存摘要；Usage 保持自己的派生缓存。当前冷读与缓存预算见[存储规范](agent-spec-session-core-persistence-separation.md#5-冷读与缓存)，不再读取旧磁盘 checkpoint。
+Session Projection Cache 保存 reducer state、stateVersion、checkpoint seq、pending transaction 和逻辑事件索引；Global Session Index 是从所选 Provider 重建的内存摘要，Journal 没变的 Session 重建时直接用跨运行保留的摘要；Usage 保持自己的派生缓存。当前冷读与缓存预算见[存储规范](agent-spec-session-core-persistence-separation.md#5-冷读与缓存)，不再读取旧磁盘 checkpoint。
 
 ### Registry 原子提交与恢复
 
