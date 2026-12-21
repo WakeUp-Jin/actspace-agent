@@ -6,23 +6,29 @@
 //   renderer  把渲染端构建到临时目录，读 index.html：首屏要加载的 JS、CSS 字节数（入口脚本和它静态依赖的 chunk），
 //             应该按需加载的页面是不是还在首屏之外，只该有一份的库是不是被打进了两份。
 //   web       同样的办法量 Web / PWA（apps/web）的首屏 JS、CSS。
+//   desktop-main  把桌面端真的启动一次（Electron 从 apps/desktop 启动，全新的数据目录），主进程报告「输入框能用了」时
+//             带上它加载过的每个脚本文件，汇总的方式和 host 一样。
 // 预算记在 scripts/startup-budget.json，上限比写入时的数多留 5%（两个前端的首屏 JS 只留了 3%）。超出就失败，修法按顺序：
 //   1. 先查是什么变大了。前端常见的三种：同一个库装了两个版本、两份都进了包；只该懒加载的代码被首屏静态 import；
 //      包的根入口把生成的数据带了进来。查法见 docs/learnings/2026-10/20261006-dev-only-code-out-of-bundle.md 第 4、5 节；
 //   2. 启动时用不到的代码改成用到时再 `await import()`（渲染端的整页组件放进 lazy-pages.tsx）；
 //   3. 确实必须在启动时加载，手改预算文件（加包名、调上限），并在 PR 说明里写明多出来的是什么。放宽预算要用户同意。
 // 用法：
-//   node scripts/check-startup-budget.mjs [--host] [--renderer] [--web]   不写就三部分都查
-//   加 --list     Host 按包列出模块数和字节数，前端列出首屏的每个文件，找是谁变大了
+//   node scripts/check-startup-budget.mjs [--host] [--renderer] [--web]   不写就这三部分都查
+//   node scripts/check-startup-budget.mjs --desktop-main   要先 pnpm --filter @actspace/desktop build，还要能打开窗口：
+//                 Linux 上没有显示环境时前面加 xvfb-run -a。不写参数时不查这一部分
+//   加 --list     Host 和桌面主进程按包列出模块数和字节数，前端列出首屏的每个文件，找是谁变大了
 //   加 --tighten  把预算收紧到当前的数加 5%（只会变小，已经更紧的不动；做完优化之后用）
-// 三部分都要先 pnpm build:deps。预算只在 Linux 上比对（CI 跑的平台）：别的平台上换行符不同，字节数不一样。
-// 同一份检查也在 scripts/test/startup-budget.test.mjs 里，随 pnpm test:scripts 跑。
-import { exec, fork } from "node:child_process";
+// 每一部分都要先 pnpm build:deps。预算只在 Linux 上比对（CI 跑的平台）：别的平台上换行符不同，字节数不一样。
+// 同一份检查也在测试里：前三部分在 scripts/test/startup-budget.test.mjs，随 pnpm test:scripts 跑；
+// desktop-main 在 scripts/test/platform.test.mjs，设了 ACTSPACE_TEST_DESKTOP=1 才跑，CI 的「构建与原生验证」每个 PR 都跑。
+import { exec, fork, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join, posix, relative, resolve } from "node:path";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { packageOf, readWorkspace } from "./test-scope.mjs";
@@ -37,20 +43,22 @@ const withHeadroom = (value) => Math.ceil(value * HEADROOM);
 
 /**
  * 模块文件属于谁：node_modules 里的算第三方包，其余算自己的代码。
+ * 安装包里工作区的包也放在 node_modules 下面，按包名认，仍算自己的代码。
  * 自己的代码里，不在工作区任何一个包里的，是 Host 启动时在数据目录里生成的 Harness 制品。
  */
 export function moduleOwner(path, { root = repoRoot, workspace }) {
   const normalized = path.replaceAll("\\", "/");
   const at = normalized.lastIndexOf("/node_modules/");
   if (at !== -1) {
-    const [scope, name] = normalized.slice(at + "/node_modules/".length).split("/");
-    return { external: true, name: scope.startsWith("@") ? `${scope}/${name}` : scope };
+    const [scope, rest] = normalized.slice(at + "/node_modules/".length).split("/");
+    const name = scope.startsWith("@") ? `${scope}/${rest}` : scope;
+    return { external: !workspace.some((pkg) => pkg.name === name), name };
   }
   return { external: false, name: packageOf(relative(root, path).replaceAll("\\", "/"), workspace)?.name ?? "数据目录里的 Harness 制品" };
 }
 
 /** 把每个模块的字节数和归属汇总成要和预算比的数。 */
-export function summarizeHost(modules) {
+export function summarizeModules(modules) {
   const packages = new Map();
   const summary = { modules: modules.length, ownBytes: 0, externalBytes: 0 };
   for (const { owner, bytes } of modules) {
@@ -93,7 +101,7 @@ export async function measureHost({ root = repoRoot, cli = join(root, "apps", "c
       const path = fileURLToPath(url);
       return { bytes: statSync(path).size, owner: moduleOwner(path, { root, workspace }) };
     });
-    return { ...summarizeHost(modules), milliseconds, rss: traced.rss };
+    return { ...summarizeModules(modules), milliseconds, rss: traced.rss };
   } finally {
     if (child.exitCode === null && !child.signalCode) child.kill();
     await exited;
@@ -101,23 +109,81 @@ export async function measureHost({ root = repoRoot, cli = join(root, "apps", "c
   }
 }
 
-/** 和预算比较 → { problems: 超出预算（失败）, notices: 明显低于预算（可以收紧） }。 */
-export function compareHost(measured, budget) {
+/** 量启动时加载了哪些模块的两个进程：提示里怎么称呼（英文名后面带一个空格，和中文隔开），预算文件里是哪一节。 */
+export const PROCESSES = {
+  host: { label: "Host ", section: "host" },
+  desktopMain: { label: "桌面主进程", section: "desktopMain" },
+};
+
+/**
+ * 真的启动一次桌面端，返回主进程报告「输入框能用了」之前加载的脚本文件的汇总，外加这台机器上的耗时。
+ * `ACTSPACE_VERIFY_DESKTOP=1` 让主进程报告这一次之后自己退出，报告里带着它加载过的脚本文件（apps/desktop/src/main/verify-desktop.ts）。
+ * 不给参数就从源码启动，用一个临时的数据目录。量安装包时给 `app`（安装包里的 resources/app）和 `command`（安装包的可执行文件）。
+ * `env` 是启动它用的环境变量，要带 HOME、ACTSPACE_HOME（已经建好的目录）和 ACTSPACE_DESKTOP_DATA_DIR，`cwd` 是它的工作目录。
+ */
+export async function measureDesktopMain({ root = repoRoot, app = join(root, "apps", "desktop"), command, env, cwd } = {}) {
+  for (const built of ["dist-electron/main/index.js", "dist/index.html"]) {
+    if (!existsSync(join(app, built))) throw new Error(`找不到 ${join(app, built)}，先跑 pnpm --filter @actspace/desktop build`);
+  }
+  const workspace = readWorkspace(root);
+  const temp = env ? undefined : await realpath(await mkdtemp(join(tmpdir(), "actspace-startup-budget-")));
+  if (temp) {
+    // 换了 HOME 之后 X 找不到原来的授权文件，先把它的位置记下来。
+    env = { XAUTHORITY: join(homedir(), ".Xauthority"), ...process.env, HOME: temp, USERPROFILE: temp, ACTSPACE_HOME: join(temp, "data"), ACTSPACE_DESKTOP_DATA_DIR: join(temp, "app") };
+    // 这几个变量会让 Electron 换一种方式启动，或者去加载开发服务器上的页面。
+    for (const name of ["NODE_OPTIONS", "NODE_PATH", "ELECTRON_RUN_AS_NODE", "VITE_DEV_SERVER_URL", "ACTSPACE_DEV_APP_ID"]) delete env[name];
+    await mkdir(env.ACTSPACE_HOME);
+  }
+  // electron 这个包导出的是可执行文件的路径。从源码启动时把应用目录传给它，安装包的可执行文件自己知道应用在哪。
+  const [executable, args] = command ? [command, []] : [createRequire(join(app, "package.json"))("electron"), [app]];
+  const started = performance.now();
+  const child = spawn(executable, args, { cwd: cwd ?? temp, env: { ...env, ACTSPACE_VERIFY_DESKTOP: "1" }, stdio: ["ignore", "ignore", "pipe", "ipc"], timeout: 120_000 });
+  let logs = "";
+  child.stderr.setEncoding("utf8").on("data", (text) => { logs += text; });
+  const exited = once(child, "close");
+  try {
+    const [ready] = await Promise.race([once(child, "message"), exited.then(([code, signal]) => {
+      throw new Error(`桌面端没有报告就绪就退出了（${signal ?? `退出码 ${code}`}）。Linux 上没有显示环境时，命令前面加 xvfb-run -a。它的输出：\n${logs.slice(-4000)}`);
+    })]);
+    if (ready?.kind !== "desktop-ready" || !Array.isArray(ready.modules)) throw new Error(`桌面端的就绪报告里没有加载过的脚本文件：${JSON.stringify(ready).slice(0, 400)}`);
+    const milliseconds = Math.round(performance.now() - started);
+    const own = { external: false, name: JSON.parse(readFileSync(join(app, "package.json"), "utf8")).name };
+    const inApp = `${await realpath(app)}${sep}`;
+    // 从源码启动时，列表里多一个 Electron 自带的启动器（default_app.asar 里的 main.js），它不是产品的代码。
+    const modules = [...new Set(ready.modules)].filter((url) => !url.includes(".asar/")).map((url) => {
+      const path = fileURLToPath(url);
+      // 安装包里主进程自己的代码不在工作区的目录里，按应用目录认。
+      const owner = path.startsWith(inApp) && !path.includes(`${sep}node_modules${sep}`) ? own : moduleOwner(path, { root, workspace });
+      return { bytes: statSync(path).size, owner };
+    });
+    // 报告之后它自己退出，连同它启动的 Host。等它退完再删数据目录。
+    await exited;
+    return { ...summarizeModules(modules), milliseconds };
+  } finally {
+    if (child.exitCode === null && !child.signalCode) child.kill();
+    await exited;
+    if (temp) await rm(temp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  }
+}
+
+/** 一个进程和预算比较 → { problems: 超出预算（失败）, notices: 明显低于预算（可以收紧） }。`budget` 是预算文件里这个进程的那一节，没有这一节算失败。 */
+export function compareProcess(measured, budget, { label, section }) {
+  if (!budget) return { problems: [`${label}没有登记预算：在 scripts/startup-budget.json 里补上 ${section} 一节`], notices: [] };
   const problems = [];
   const notices = [];
   const external = new Map(measured.packages.filter((entry) => entry.external).map((entry) => [entry.name, entry]));
   for (const name of measured.externalPackages) {
     if (budget.externalPackages.includes(name)) continue;
     const { modules, bytes } = external.get(name);
-    problems.push(`Host 启动时多加载了第三方包 ${name}（${modules} 个模块，${size(bytes)}）。启动时用不到就改成用到时再 import；确实要在启动时加载，把它加进预算的 host.externalPackages`);
+    problems.push(`${label}启动时多加载了第三方包 ${name}（${modules} 个模块，${size(bytes)}）。启动时用不到就改成用到时再 import；确实要在启动时加载，把它加进预算的 ${section}.externalPackages`);
   }
   for (const name of budget.externalPackages) {
-    if (!measured.externalPackages.includes(name)) notices.push(`第三方包 ${name} 已经不在 Host 的启动路径上`);
+    if (!measured.externalPackages.includes(name)) notices.push(`${label}的启动路径上已经没有第三方包 ${name}`);
   }
   const limits = [["modules", "启动时加载的模块数", String], ["ownBytes", "启动时加载的自己的代码", size], ["externalBytes", "启动时加载的第三方代码", size]];
-  for (const [key, label, format] of limits) {
-    if (measured[key] > budget[key]) problems.push(`Host ${label}是 ${format(measured[key])}，比预算 ${format(budget[key])} 多了 ${format(measured[key] - budget[key])}。用 --list 看各个包占了多少`);
-    else if (withHeadroom(measured[key]) < budget[key]) notices.push(`Host ${label}降到了 ${format(measured[key])}（预算 ${format(budget[key])}）`);
+  for (const [key, what, format] of limits) {
+    if (measured[key] > budget[key]) problems.push(`${label}${what}是 ${format(measured[key])}，比预算 ${format(budget[key])} 多了 ${format(measured[key] - budget[key])}。用 --list 看各个包占了多少`);
+    else if (withHeadroom(measured[key]) < budget[key]) notices.push(`${label}${what}降到了 ${format(measured[key])}（预算 ${format(budget[key])}）`);
   }
   return { problems, notices };
 }
@@ -246,20 +312,28 @@ function tightened(measured, budget, keys) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const flags = new Set(process.argv.slice(2));
-  const all = !flags.has("--host") && !flags.has("--renderer") && !flags.has("--web");
+  const all = !["--host", "--renderer", "--web", "--desktop-main"].some((flag) => flags.has(flag));
   const budget = JSON.parse(readFileSync(BUDGET_PATH, "utf8"));
   const compared = process.platform === "linux";
   const problems = [];
   const notices = [];
   const collect = (result) => { problems.push(...result.problems); notices.push(...result.notices); };
+  const processes = [
+    { ...PROCESSES.host, wanted: all || flags.has("--host"), measure: measureHost },
+    { ...PROCESSES.desktopMain, wanted: flags.has("--desktop-main"), measure: measureDesktopMain },
+  ];
   try {
-    if (all || flags.has("--host")) {
-      const measured = await measureHost();
-      console.log(`Host 启动：${measured.modules} 个模块，自己的代码 ${size(measured.ownBytes)}，第三方 ${size(measured.externalBytes)}（${measured.externalPackages.length} 个包）。这台机器上用了 ${measured.milliseconds} ms，常驻内存 ${Math.round(measured.rss / 1024 / 1024)} MB，这两个数只供参考`);
+    for (const { wanted, measure, ...target } of processes) {
+      if (!wanted) continue;
+      const measured = await measure();
+      const reference = measured.rss ? `这台机器上用了 ${measured.milliseconds} ms，常驻内存 ${Math.round(measured.rss / 1024 / 1024)} MB，这两个数只供参考` : `这台机器上用了 ${measured.milliseconds} ms，只供参考`;
+      console.log(`${target.label}启动：${measured.modules} 个模块，自己的代码 ${size(measured.ownBytes)}，第三方 ${size(measured.externalBytes)}（${measured.externalPackages.length} 个包）。${reference}`);
       if (flags.has("--list")) for (const entry of measured.packages) console.log(`  ${String(entry.modules).padStart(5)} 个模块 ${size(entry.bytes).padStart(9)}  ${entry.name}${entry.external ? "" : "（自己的代码）"}`);
       if (compared) {
-        collect(compareHost(measured, budget.host));
-        budget.host = { ...tightened(measured, budget.host, ["modules", "ownBytes", "externalBytes"]), externalPackages: budget.host.externalPackages.filter((name) => measured.externalPackages.includes(name)) };
+        const section = budget[target.section];
+        collect(compareProcess(measured, section, target));
+        // 没有这一节时上面已经记了一个问题，下面就退出了，不会写回。
+        if (section) budget[target.section] = { ...tightened(measured, section, ["modules", "ownBytes", "externalBytes"]), externalPackages: section.externalPackages.filter((name) => measured.externalPackages.includes(name)) };
       }
     }
     for (const [key, frontend] of Object.entries(FRONTENDS)) {

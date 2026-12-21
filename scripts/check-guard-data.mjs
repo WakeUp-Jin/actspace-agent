@@ -199,9 +199,13 @@ function budget(fieldsOf) {
 /** 渲染端和 Web 端的首屏各一段，字段相同：JS 和 CSS 的上限，必须懒加载的 chunk，只该有一份的库。 */
 const FRONTEND_BUDGET = { initialJsBytes: "max", initialCssBytes: "max", lazyChunks: "keep", singleCopy: "markers" };
 
-/** 启动预算（check-startup-budget.mjs）：Host 就绪前加载的代码，两个前端的首屏。 */
+/** Host 和桌面主进程各一段，字段相同：启动时加载的模块数、自己的代码和第三方代码的上限，允许加载的第三方包。 */
+const PROCESS_BUDGET = { modules: "max", ownBytes: "max", externalBytes: "max", externalPackages: "allow" };
+
+/** 启动预算（check-startup-budget.mjs）：Host 就绪前、桌面主进程到输入框能用之前加载的代码，两个前端的首屏。 */
 const STARTUP_BUDGET = {
-  host: { modules: "max", ownBytes: "max", externalBytes: "max", externalPackages: "allow" },
+  host: PROCESS_BUDGET,
+  desktopMain: PROCESS_BUDGET,
   renderer: FRONTEND_BUDGET,
   web: FRONTEND_BUDGET,
 };
