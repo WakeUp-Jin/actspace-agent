@@ -4,7 +4,8 @@ import type { RemoteHandView } from "@actspace/shared";
 import { Button } from "../../ui/Button";
 import { PlainButton } from "../../ui/PlainButton";
 import { cn } from "../../ui/cn";
-import { SettingTag, Toggle } from "../SettingsPrimitives";
+import { Switch } from "../../ui/Switch";
+import { SettingTag } from "../SettingsPrimitives";
 import { RoleTag, ToolList } from "./HostServerRow";
 import { modelSummary, toolCountLabel, type ConnectRoute } from "./host-copy";
 
@@ -38,7 +39,7 @@ export function ConnectedResult({ name, route, view, busy, onToggleEnabled, onCo
         <div className="divide-y divide-line/60 overflow-hidden rounded-act-md border border-line bg-surface">
           <div className="flex min-h-11 items-center gap-2 px-3 py-2">
             <span className="flex-1 text-act-sm text-text-muted">给本机会话使用</span>
-            <Toggle checked={view.enabled} disabled={busy} ariaLabel="给本机会话使用" onChange={(next) => onToggleEnabled(view.connectionId, next)} />
+            <Switch checked={view.enabled} disabled={busy} ariaLabel="给本机会话使用" onChange={(next) => onToggleEnabled(view.connectionId, next)} />
           </div>
           <div className="flex min-h-11 items-center gap-2 px-3 py-2">
             {view.toolsState === "ready" && view.tools.length > 0 ? (

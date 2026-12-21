@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from "react";
-import { SectionShell, SettingGroup, SettingRow, SettingsSelect, Stepper, Toggle, type SelectOption } from "../SettingsPrimitives";
+import { Switch } from "../../ui/Switch";
+import { SectionShell, SettingGroup, SettingRow, SettingsSelect, Stepper, type SelectOption } from "../SettingsPrimitives";
 import { ACCENT_PALETTES } from "../../../appearance/accents";
 import { CODE_FONT_PRESETS, UI_FONT_PRESETS } from "../../../appearance/fonts";
 import { applyAppearance } from "../../../appearance/apply";
@@ -247,7 +248,7 @@ export function AppearanceSection() {
         <SettingRow
           title="精灵模式"
           description="压缩上下文时，一只像素小精灵把旧消息推进墙角。关闭时是简洁的分隔线。"
-          control={<Toggle checked={prefs.spriteMode} onChange={(enabled) => update({ spriteMode: enabled })} ariaLabel="精灵模式" />}
+          control={<Switch checked={prefs.spriteMode} onChange={(enabled) => update({ spriteMode: enabled })} ariaLabel="精灵模式" />}
         />
       </SettingGroup>
     </>

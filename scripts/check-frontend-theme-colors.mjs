@@ -75,7 +75,8 @@ const REQUIRED_THEME_TOKENS = [
 const LITERAL_ALLOWLIST = new Map([
   // 模型选项里 Thinking 开关的圆点（09 T12 从 Composer 搬来），与设置页开关一致。
   ["components/composer/ModelPicker.tsx", [/bg-white/]],
-  ["components/settings/SettingsPrimitives.tsx", [/bg-white/]],
+  // 开关的白色滑块：浅色、深色下都是白的。
+  ["components/ui/Switch.tsx", [/bg-white/]],
 ]);
 
 // HtmlRenderView 随功能减法 P3 删除后，不再有必须保留的字面量例外。

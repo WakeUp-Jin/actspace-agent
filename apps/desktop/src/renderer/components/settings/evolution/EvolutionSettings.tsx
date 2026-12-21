@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import type { EvaluationCloudProvider } from "@actspace/shared";
 import { Button } from "../../ui/Button";
-import { SettingGroup, SettingRow, SettingsInput, Toggle } from "../SettingsPrimitives";
+import { Switch } from "../../ui/Switch";
+import { SettingGroup, SettingRow, SettingsInput } from "../SettingsPrimitives";
 import { DatasetGroup } from "./DatasetGroup";
 import { EnvironmentCards } from "./EnvironmentCards";
 import { EnvironmentKeyDialog } from "./EnvironmentKeyDialog";
@@ -33,7 +34,7 @@ export function EvolutionSettings() {
       <SettingGroup title="定时运行" headingLevel={3}>
         <SettingRow
           title="每天自动运行"
-          control={<Toggle ariaLabel="每天自动运行" checked={settings.schedule.enabled} onChange={(enabled) => void state.update({ schedule: { enabled } })} />}
+          control={<Switch ariaLabel="每天自动运行" checked={settings.schedule.enabled} onChange={(enabled) => void state.update({ schedule: { enabled } })} />}
         />
         <SettingRow
           title="运行时间"

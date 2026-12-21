@@ -13,8 +13,9 @@ import { BrowserConnectPanel } from "./BrowserConnectPanel";
 import { EnglishLearningCapability } from "./EnglishLearningCapability";
 import { PythonRuntimePanel } from "./PythonRuntimePanel";
 import { useBrowserBridgeStatus } from "../settings/browser-bridge-settings-shared";
-import { SectionShell, Toggle } from "../settings/SettingsPrimitives";
+import { SectionShell } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
+import { Switch } from "../ui/Switch";
 import { pluginsApi } from "../../api/plugins";
 import { settingsApi } from "../../api/settings";
 import { PluginBundlesGroup, usePluginBundles } from "./PluginBundlesGroup";
@@ -55,7 +56,7 @@ function PluginRow({ item, mark, pending, onToggle, onConfigureSpeech }: {
         {item.canDisable ? (
           <>
             {restartHint ? <span className="whitespace-nowrap rounded-full bg-warning-soft px-2 py-px text-act-xxs text-on-warning">{restartHint}</span> : null}
-            <Toggle checked={item.enabled} disabled={pending} onChange={(next) => onToggle(item, next)} ariaLabel={item.title} />
+            <Switch checked={item.enabled} disabled={pending} onChange={(next) => onToggle(item, next)} ariaLabel={item.title} />
           </>
         ) : <span className="whitespace-nowrap text-act-xxs text-text-faint">内置</span>}
       </div>

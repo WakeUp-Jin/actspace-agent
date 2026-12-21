@@ -3,7 +3,7 @@ import { Ellipsis } from "lucide-react";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Dialog, DialogContent, DialogTitle } from "../ui/Dialog";
-import { Toggle } from "./SettingsPrimitives";
+import { Switch } from "../ui/Switch";
 
 /**
  * 服务行右侧控件（设置页规范第 8 节）：未配置只有「配置 / 连接」，不放开关；
@@ -37,7 +37,7 @@ export function ServiceRowControl({
         <Ellipsis size={15} aria-hidden="true" />
       </IconButton>
       {toggle ? (
-        <Toggle ariaLabel={toggle.ariaLabel ?? label} checked={toggle.checked} disabled={toggle.disabled} onChange={toggle.onChange} />
+        <Switch ariaLabel={toggle.ariaLabel ?? label} checked={toggle.checked} disabled={toggle.disabled} onChange={toggle.onChange} />
       ) : null}
     </>
   );

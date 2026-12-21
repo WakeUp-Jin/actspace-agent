@@ -4,7 +4,6 @@ import type { SourceDefinition, SpaceJsonValue, SubscriptionProposal, Subscripti
 import { createSubscription, decideSubscriptionProposal, testSubscriptionSource, updateSubscription } from "../../../api/subscriptions";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
-import { Toggle } from "../../settings/SettingsPrimitives";
 import { FieldInput, FormError, FormField } from "../roster/FormField";
 import { FilterFields } from "./FilterFields";
 import { TestResultLine, type TestResult } from "./form-parts";
@@ -14,6 +13,7 @@ import {
 } from "./subscription-form-model";
 import { WebhookSecret } from "./WebhookSecret";
 import { PlainButton } from "../../ui/PlainButton";
+import { Switch } from "../../ui/Switch";
 
 export type SubscriptionFormProps = {
   readonly spaceId: string;
@@ -98,7 +98,7 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
 
       {source.supportsReply ? (
         <FormField label="允许回复">
-          <div><Toggle checked={state.replyAllowed} onChange={(replyAllowed) => patch({ replyAllowed })} ariaLabel="允许回复" /></div>
+          <div><Switch checked={state.replyAllowed} onChange={(replyAllowed) => patch({ replyAllowed })} ariaLabel="允许回复" /></div>
         </FormField>
       ) : null}
 
