@@ -117,7 +117,7 @@ chrome bar 既是视觉遮罩也是点击劫持源，所以所有作为 `SplitVi
 
 **扩展 › Skills 列表的来源标签**（`SkillsSection`）：每个 Skill 名后面的小胶囊写「范围 · 来源」。上下文文件包带来的 Skill，来源是 `package:<包名>`，写成「插件包 <包名>」，范围按「用户」算；这类 Skill 的文件在包目录里，不在用户目录，所以不能在这里卸载。
 
-颜色、字号、开关、按钮都用 token 和 `Toggle`、`Button`，不写死颜色。
+颜色、字号、开关、按钮都用 token 和 `Switch`、`Button`，不写死颜色。
 
 ## 不做
 

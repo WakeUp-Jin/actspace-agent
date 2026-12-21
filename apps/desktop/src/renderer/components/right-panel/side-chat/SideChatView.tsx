@@ -12,6 +12,7 @@ import { useTurnElements } from "../../conversation/use-turn-elements";
 import { PinnedTurnPrompt } from "../../conversation/PinnedTurnPrompt";
 import { groupMessagesIntoTurns, userInputHistory } from "../../conversation/turns";
 import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
+import { useTurnEndAnnouncement } from "../../conversation/use-turn-announcement";
 import { ScrollToBottomButton } from "../../ScrollToBottomButton";
 import { Button } from "../../ui/Button";
 import { PermissionModeControl } from "../../workbench/PermissionModeControl";
@@ -60,6 +61,7 @@ function SideChatBody({ tab, runtime }: { tab: SideChatTab; runtime: SideChatRun
   const boundarySeq = sideChatBoundarySeq(snapshot?.lineage);
   const messages = useMemo(() => hideInheritedMessages(transcript.messages, boundarySeq), [transcript.messages, boundarySeq]);
   const turns = useMemo(() => groupMessagesIntoTurns(messages), [messages]);
+  useTurnEndAnnouncement(sessionId, live.isStreaming, turns);
   const inputHistory = useMemo(() => userInputHistory(messages), [messages]);
   const inheritedTurnCount = tab.inheritedTurnCount ?? countInheritedTurns(cell?.window, boundarySeq);
   const workspaceRoot = sessionRecord?.meta.workspaceRoot;

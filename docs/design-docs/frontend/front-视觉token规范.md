@@ -70,11 +70,11 @@
 - 三态：`light` / `dark` / `system`，由 `<html data-theme>` 控制；`system` 靠 `prefers-color-scheme`，组件不监听系统主题。Electron 的 `nativeTheme.themeSource` 同步交通灯、滚动条和系统菜单。
 - 启动第一帧：页面脚本跑起来之前没有人写 `data-theme`，所以 `index.html` 自带 `data-theme="system"`，第一帧跟 `prefers-color-scheme` 走。主进程在桌面端目录留一份主题副本（`startup-theme.json`），建窗口前恢复 `nativeTheme.themeSource`，并把窗口底色设成 `--act-color-bg` 的同色值，第一帧就是用户选的主题。副本只给启动用，偏好仍以渲染端 `localStorage` 为准。
 - CSS 变量 `--act-color-*` 是颜色的唯一来源，`tailwind.css` 的 `@theme inline` 只做映射。新增语义 token 必须同时在 `:root`、`:root[data-theme="dark"]`、`system` 的 dark 媒体块里定义。例外是只用 `var()`、`color-mix()` 从别的 token 派生出来的（别名、轨迹页的类别色）：只在 `:root` 写一遍，它引用的 token 在各分支有自己的值，派生值跟着变；在深色块里再抄一遍只会多出一份要同步的写法。
-- 原生控件（复选框、数字框的步进钮、滚动条拐角）不读 `--act-color-*`，按 `color-scheme` 绘制。`base.css` 在上面三个分支各声明一次 `color-scheme`，漏掉的分支里这些控件会保持浅色。
+- 原生控件（数字框的步进钮、滚动条拐角、没有自己画外观的复选框）不读 `--act-color-*`，按 `color-scheme` 绘制。`base.css` 在上面三个分支各声明一次 `color-scheme`，漏掉的分支里这些控件会保持浅色。应用里的复选框用 `ui/Checkbox`，方块是自己画的，跟着 token 走。
 - 组件里禁止 `text-black`、`bg-white`、`bg-black`、`#hex`、`rgba()`、Tailwind 调色板色（`text-red-500` 之类）；用 `text-text-main`、`bg-surface`、`border-line`、`text-danger` 等语义类。缺颜色时先加浅深两套 token，再写组件。
-- 例外只有：恒定反色的 tooltip 或遮罩、Toggle 白色滑块、低 alpha 装饰叠层、第三方品牌 logo 色、媒体内容本身、外观页主题缩略图（`--act-preview-*`，固定色）、文件类型图标（`--act-file-type-*`）、聊天 Mermaid 画布（`MERMAID_THEMES` 固定预设，有意不随主题翻转；画在画布上的文字只能取预设里的颜色）。
+- 例外只有：恒定反色的 tooltip 或遮罩、`Switch` 白色滑块、低 alpha 装饰叠层、第三方品牌 logo 色、媒体内容本身、外观页主题缩略图（`--act-preview-*`，固定色）、文件类型图标（`--act-file-type-*`）、聊天 Mermaid 画布（`MERMAID_THEMES` 固定预设，有意不随主题翻转；画在画布上的文字只能取预设里的颜色）。
 - 任何带颜色的改动，浅色、深色都要看一遍。
-- 键盘焦点必须清晰：全局 `:focus-visible` 为 3px `focus-ring` 轮廓；`Button` / `IconButton` 自带 2px 轮廓。写 `focus-visible:outline-none` 就要给替代样式。
+- 键盘焦点必须清晰：全局 `:focus-visible` 为 3px `focus-ring` 轮廓；`Button` / `IconButton` / `Switch` / `Checkbox` 自带 2px 轮廓。写 `focus-visible:outline-none` 就要给替代样式。
 
 ## 4. 强调色
 
@@ -216,7 +216,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 | 类 | 用途 |
 |---|---|
 | `shadow-act-xs` | 小按钮描边感 |
-| `shadow-act-knob` | Toggle 滑块 |
+| `shadow-act-knob` | `Switch` 滑块 |
 | `shadow-act-thumb` | 附件、图片缩略图 |
 | `shadow-act-soft` | 大面积浮起：关机遮罩、Sheet |
 | `shadow-act-popover` | 菜单、tooltip、hover card |

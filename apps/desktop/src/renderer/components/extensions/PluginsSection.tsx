@@ -13,8 +13,9 @@ import { BrowserConnectPanel } from "./BrowserConnectPanel";
 import { EnglishLearningCapability } from "./EnglishLearningCapability";
 import { PythonRuntimePanel } from "./PythonRuntimePanel";
 import { useBrowserBridgeStatus } from "../settings/browser-bridge-settings-shared";
-import { SectionShell, Toggle } from "../settings/SettingsPrimitives";
+import { SectionShell } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
+import { Switch } from "../ui/Switch";
 import { pluginsApi } from "../../api/plugins";
 import { eventsApi } from "../../api/events";
 import { settingsApi } from "../../api/settings";
@@ -51,7 +52,7 @@ function CursorSetting({ checked, pending, saveFailed, onChange, retry }: {
         <span className="rounded-act-pill bg-surface-subtle px-2 py-0.5 text-act-xxs text-text-muted">下次选窗生效</span>
         {saveFailed ? <span role="alert" className="text-act-xs text-on-danger">保存失败，请重试。</span> : null}
       </div>
-      <Toggle checked={checked} disabled={pending} onChange={onChange} ariaLabel={CURSOR_LABEL} />
+      <Switch checked={checked} disabled={pending} onChange={onChange} ariaLabel={CURSOR_LABEL} />
     </div>
   );
 }
@@ -95,7 +96,7 @@ function PluginRow({ item, mark, pending, onToggle, onConfigureSpeech, children 
         {item.canDisable ? (
           <>
             {restartHint && !computerUse ? <span className="whitespace-nowrap rounded-full bg-warning-soft px-2 py-px text-act-xxs text-on-warning">{restartHint}</span> : null}
-            <Toggle checked={item.enabled} disabled={pending} onChange={(next) => onToggle(item, next)} ariaLabel={item.title} />
+            <Switch checked={item.enabled} disabled={pending} onChange={(next) => onToggle(item, next)} ariaLabel={item.title} />
           </>
         ) : <span className="whitespace-nowrap text-act-xxs text-text-faint">内置</span>}
       </div>

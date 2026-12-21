@@ -1,7 +1,8 @@
 import { memo } from "react";
 import type { SubscriptionView } from "@actspace/shared";
 import { Button } from "../../ui/Button";
-import { SettingRow, Toggle } from "../../settings/SettingsPrimitives";
+import { Switch } from "../../ui/Switch";
+import { SettingRow } from "../../settings/SettingsPrimitives";
 import { SpaceTime } from "../SpaceTime";
 import { SourceIconTile } from "./SourcePicker";
 import { HEALTH_LABEL, HEALTH_TEXT_CLASS } from "./source-meta";
@@ -34,7 +35,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({ view, sourceName,
       control={(
         <>
           <Button variant="secondary" size="sm" aria-label={`编辑「${view.name}」`} onClick={() => onEdit(view.id)}>编辑</Button>
-          <Toggle checked={enabled} onChange={(next) => onToggle(view.id, next)} ariaLabel={`${view.name} 开关`} />
+          <Switch checked={enabled} onChange={(next) => onToggle(view.id, next)} ariaLabel={`${view.name} 开关`} />
         </>
       )}
     />

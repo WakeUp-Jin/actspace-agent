@@ -7,8 +7,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { CircleExclamationPoint, FolderDown, Trash } from "lucide-react";
 import type { AppSettings, SettingsUpdateInput, SkillCatalogItem } from "@actspace/shared";
-import { SectionShell, SettingGroup, Toggle } from "../settings/SettingsPrimitives";
+import { SectionShell, SettingGroup } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
+import { Switch } from "../ui/Switch";
 import { skillsApi } from "../../api/skills";
 
 
@@ -173,7 +174,7 @@ export function SkillsSection({
               </div>
               <div className="flex items-center gap-6">
                 <label className="flex items-center gap-2 text-act-xs text-text-muted">
-                  <Toggle
+                  <Switch
                     checked={!settings.skills.disabled.includes(item.id ?? item.name) && !settings.skills.disabled.includes(item.name)}
                     disabled={saving}
                     onChange={(next) => void toggleAgent(item.id ?? item.name, next, item.name)}

@@ -1,7 +1,7 @@
 {
   "desktop": {
     "components/composer/ComposerAttachments.tsx": 2,
-    "components/composer/ModelPicker.tsx": 7,
+    "components/composer/ModelPicker.tsx": 5,
     "components/ContextPopup.tsx": 1,
     "components/extensions/PluginsSection.tsx": 3,
     "components/messages/AgentRunBlock.tsx": 1,

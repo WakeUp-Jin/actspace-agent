@@ -207,7 +207,7 @@
 
   /*
    * 阴影：暖色基底 rgba(20, 21, 18)，与 Ink & Emerald 灰阶同源。
-   * xs = 小按钮描边感；knob = Toggle 白色滑块；thumb = 附件缩略图；
+   * xs = 小按钮描边感；knob = 开关（Switch）的白色滑块；thumb = 附件缩略图；
    * soft = 大面积浮起（占位页、关机遮罩、Sheet）；popover = 菜单 / tooltip；float = dialog / 抽屉。
    * 工作台常驻卡片（用户消息卡）不使用阴影，只靠 surface + hairline；Composer 例外，
    * 用 composer / composer-focus 两档柔和阴影托起（09，06 §5.1、§9 #7）。

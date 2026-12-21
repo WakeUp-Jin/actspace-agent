@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { useConversationScroll } from "../components/conversation/use-conversation-scroll";

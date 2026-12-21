@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { SettingsNav } from "../components/settings/SettingsNav";
-import { StatusDot, Toggle, type StatusTone } from "../components/settings/SettingsPrimitives";
+import { Switch } from "../components/ui/Switch";
+import { StatusDot, type StatusTone } from "../components/settings/SettingsPrimitives";
 
 describe("Settings semantics", () => {
   it("marks only the active section in the settings navigation", () => {
@@ -22,7 +23,7 @@ describe("Settings semantics", () => {
   it("exposes the toggle as a switch whose checked state follows clicks", () => {
     function ControlledToggle() {
       const [checked, setChecked] = useState(false);
-      return <Toggle checked={checked} onChange={setChecked} ariaLabel="执行前确认" />;
+      return <Switch checked={checked} onChange={setChecked} ariaLabel="执行前确认" />;
     }
     render(<ControlledToggle />);
     const toggle = screen.getByRole("switch", { name: "执行前确认" });

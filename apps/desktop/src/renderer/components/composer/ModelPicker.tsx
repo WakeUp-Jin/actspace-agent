@@ -4,6 +4,7 @@ import type { ModelSelectionId } from "@actspace/shared";
 import type { CatalogModel, ModelCatalog, ModelCatalogGroup } from "../../target/use-model-catalog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/Popover";
 import { Button } from "../ui/Button";
+import { Switch } from "../ui/Switch";
 import {
   currentModelRuntimeOptions,
   isModelEditable,
@@ -56,15 +57,6 @@ const OPTION_SEPARATOR_CLASS = "mx-1 my-1 h-px bg-line";
 const OPTION_TOGGLE_ROW_CLASS =
   "option-toggle-row flex min-h-[34px] cursor-pointer items-center gap-2 rounded-act-md px-2 py-1.5 text-act-sm text-text-main hover:bg-hover-overlay";
 const OPTION_TOGGLE_LABEL_CLASS = "flex-1";
-const OPTION_TOGGLE_INPUT_CLASS = "absolute opacity-0 pointer-events-none";
-// 注意：track 的底色不写进基类，由 on/off 分支二选一给出，避免同属性 utility 互相覆盖。
-const TOGGLE_TRACK_CLASS =
-  "toggle-track relative inline-flex h-5 w-8 rounded-full transition-colors duration-(--motion-fast) ease-in-out";
-const TOGGLE_TRACK_ON_CLASS = "bg-toggle-on";
-const TOGGLE_TRACK_OFF_CLASS = "bg-line";
-const TOGGLE_THUMB_CLASS =
-  "toggle-thumb absolute left-[3px] top-[3px] h-3.5 w-3.5 rounded-full bg-white shadow-act-knob transition-transform duration-(--motion-fast) ease-in-out";
-const TOGGLE_THUMB_ON_CLASS = "translate-x-3";
 const OPTION_EMPTY_CLASS = "px-2.5 py-2 text-act-sm leading-5 text-text-faint";
 export const OPTION_CHOICE_CLASS =
   "flex min-h-[32px] w-full items-center rounded-act-md border-0 bg-transparent px-2 text-left text-act-sm text-text-main transition-colors duration-(--motion-fast) ease-in-out hover:bg-hover-overlay focus-visible:bg-selected focus-visible:outline-none disabled:cursor-default disabled:text-text-faint disabled:hover:bg-transparent";
@@ -373,24 +365,14 @@ function ModelOptionsBody({ spec, options }: { spec: ComposerModelOption; option
     <>
       <div className={DROPDOWN_LABEL_CLASS}>选项</div>
       {spec.supportsThinkingToggle ? (
+        // 整行是 label：点「Thinking」几个字和点开关是一回事。
         <label className={OPTION_TOGGLE_ROW_CLASS}>
           <span className={OPTION_TOGGLE_LABEL_CLASS}>Thinking</span>
-          <input
-            className={OPTION_TOGGLE_INPUT_CLASS}
-            type="checkbox"
+          <Switch
             checked={current.thinkingEnabled}
-            onChange={(event) => {
-              const checked = event.target.checked;
-              options.onChange(spec.id, (previous) => ({ ...previous, thinkingEnabled: checked }));
-            }}
-            aria-label={`${spec.id} Thinking`}
+            onChange={(checked) => options.onChange(spec.id, (previous) => ({ ...previous, thinkingEnabled: checked }))}
+            ariaLabel={`${spec.id} Thinking`}
           />
-          <span
-            className={`${TOGGLE_TRACK_CLASS} ${current.thinkingEnabled ? TOGGLE_TRACK_ON_CLASS : TOGGLE_TRACK_OFF_CLASS}`}
-            aria-hidden="true"
-          >
-            <span className={`${TOGGLE_THUMB_CLASS}${current.thinkingEnabled ? ` ${TOGGLE_THUMB_ON_CLASS}` : ""}`} />
-          </span>
         </label>
       ) : spec.reasoningMandatory ? (
         <div className="px-2 py-1.5 text-act-sm text-text-muted">此模型始终启用 Thinking。</div>
