@@ -1,0 +1,1 @@
+import{n as e,t}from"./toc-spy.BxOhYWwV.js";e(),t();var n=document.querySelector(`.post-toc`);if(n){let e=matchMedia(`(min-width: 1280px)`),t=()=>{n.open=e.matches};t(),e.addEventListener(`change`,t),n.addEventListener(`toggle`,()=>{e.matches&&!n.open&&(n.open=!0)})}
