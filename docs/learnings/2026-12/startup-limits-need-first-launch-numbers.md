@@ -26,7 +26,7 @@ Windows 上 `pwsh` 工具挂载时要把 PowerShell 启动一次、读出版本�
 1. **时限按第一次启动里量到的最坏情况定，再留倍数。** 这里最坏是 10.2 秒，时限定成 20 秒（`packages/shell/tool-pwsh/src/interpreter.ts` 的 `PROBE_TIMEOUT_MS`）。时限旁边写上量到的数和量的条件。
 2. **超时要报成超时。** 时限定得再宽也可能被超过，到那时要能从报错里直接看出是哪个程序、等了多久。`discoverPowerShell` 现在对「没装」返回空，对「装了但启动不了或超时」抛 `PowerShellProbeError`；调用方不再对后一种给安装建议。
 3. **等这个程序的用例，时限一起按第一次来定。** 探测之后跑的第一段脚本也慢（磁盘忙时 2.6～6.0 秒），同一个文件里 8 秒的等待和 15 秒的用例时限都在这个范围边上，其中一次失败就是用例撞了 15 秒。
-4. **只做一次的探测，留的余量要更大。** 沙箱后端探测失败后 60 秒可以再试（`packages/sandbox/sandbox/src/select.ts`）；`pwsh` 的探测在挂载时做一次，失败了要等下次挂载。
+4. **只做一次的探测，留的余量要更大。** 沙箱后端探测失败后 60 秒可以再试（`packages/sandbox/sandbox/src/select.ts`）。`pwsh` 的探测原来在挂载时只做一次，失败了要等下次挂载；后来也改成没选上解释器时 60 秒后再试（`packages/shell/tool-pwsh/src/plugin.ts`）。
 
 ## 怎么验证
 

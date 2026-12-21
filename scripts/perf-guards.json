@@ -267,6 +267,14 @@
       ]
     },
     {
+      "id": "pwsh-probe-off-mount",
+      "what": "pwsh 插件挂载不等 PowerShell 的版本探测，Host 就绪不用等 PowerShell 启动：探测在后台开始，调用在审批前等它，同时到的调用共用一次；选中的解释器不再探测，没选上时 1 分钟内不重复探测（c0f3664a）",
+      "tests": [
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "mounts without waiting for the probe, and every call waits for the one probe that is running" },
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "checks again a minute after a probe that selected nothing, and keeps the interpreter it then finds" }
+      ]
+    },
+    {
       "id": "plugin-import-tables",
       "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript，某个 Agent 名下有自己写的插件时也一样（性能清单「启动」S1、S6）",
       "tests": [

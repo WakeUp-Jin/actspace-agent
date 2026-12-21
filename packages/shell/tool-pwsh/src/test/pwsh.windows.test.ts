@@ -75,6 +75,12 @@ it.runIf(process.platform === "win32")("mounts independently of Bash and retains
     await ctx.plugin({ apply: inner => apply(inner as never) });
     expect(tools.registry.listDefinitions().map(item => item.name)).toEqual(["pwsh"]);
     expect(onProcesses).toHaveBeenCalledTimes(1);
+    // The mount left the probe running. The first call waits for it and is approved with what it found.
+    const args = { command: "Get-Location", intent: "shell test" };
+    const { permission } = tools.registry.capture("pwsh");
+    const resources = await permission.extractResources(args, { mode: "default", workspaceRoot: root, canonicalizeFile: async () => { throw new Error("unused"); } });
+    expect(await permission.evaluate(args, resources, { workspaceRoot: root, mode: "default", hostCapabilities: ["process"] }))
+      .toMatchObject({ kind: "ask", reason: expect.stringMatching(/^Run once using PowerShell (7|5\.1)\.\d/) });
   } finally {
     await ctx.fiber.dispose();
   }
