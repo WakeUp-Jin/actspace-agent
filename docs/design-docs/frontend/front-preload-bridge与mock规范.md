@@ -117,7 +117,14 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 
 ## 8. 测试约定
 
-- `test/setup.ts` 在每个 renderer 用例前装一个默认 mock bridge，用例后 `resetBridge()`。
+- 环境按文件扩展名分（`apps/desktop/vitest.config.ts`）：
+  - `.test.tsx` 跑在 jsdom 里。
+  - `.test.ts` 默认跑在 node 里：不起 jsdom，没有 `document`、`window`、`localStorage`，也没有 mock bridge。
+  - `.test.ts` 要用 DOM（`renderHook`、`document`、`localStorage`）或 mock bridge 时，在文件第一行写 `// @vitest-environment jsdom`，这个文件就和 `.test.tsx` 一样。新写的 `.test.ts` 报 `document is not defined`、`window is not defined`、`overrideBridge() called before setupBridge()` 时加这一行。
+  - 在 node 里能通过、但被测代码按 `typeof window` 分了支的，也加这一行，让它走浏览器里走的那一支（`test/mock-bridge.test.ts` 就是这样）。
+  - 配置按这行注释把这些 `.test.ts` 和 `.test.tsx` 放进同一个 project（`renderer`），其余的 `.test.ts` 在 `renderer-logic`。Vitest 和配置都是在整个文件里找 `@vitest-environment <环境>` 这串字，不只看第一行：跑在 node 里的 `.test.ts`，用例名和普通注释里都不要写出这串字。
+- setup 分两个文件。`test/setup.ts` 两种环境都加载，只接报错守卫和计时器清理；有 DOM 时它再加载 `test/setup-dom.ts`：jest-dom 的断言、给 `render` 包的 `TooltipProvider`、默认 mock bridge、jsdom 缺的几个接口。和 DOM 有关的准备都写进 `setup-dom.ts`，不要写回 `setup.ts`：纯逻辑的测试文件不该为它们花时间。
+- `test/setup-dom.ts` 在每个用例前装一个默认 mock bridge，用例后 `resetBridge()`。
 - 每个测试文件跑完时，`test/setup.ts` 取消经 `setTimeout` 排下、还没触发的计时器（`test/helpers/pending-timeouts.ts`）。jsdom 环境拆掉之后才触发的计时器会抛 `window is not defined`，别的文件还在跑的话整次运行算失败。用例不用为了等组件漏清的计时器而多等；`setInterval` 和动画帧不在这里管，组件卸载时自己取消。
 - 用例里用 `setupBridge(overrides, scenario?)` 替换 bridge：
   - `overrides` 的键是契约路径，如 `{ "sessions.list": async () => [...], "events.hostsChanged": () => () => {} }`；
@@ -129,11 +136,11 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 
 ### 没预期到的 `console.error` 算失败
 
-`test/setup.ts` 接了 `test/helpers/console-error-guard.ts`：用例里没被接住的 `console.error` 会让这个用例失败，失败信息列出每种报错的第一行和次数。React 的警告、渲染时抛出的错误、产品代码打的错误日志都算；`console.warn` 不管。
+`test/setup.ts` 接了 `test/helpers/console-error-guard.ts`（node 和 jsdom 里都接）：用例里没被接住的 `console.error` 会让这个用例失败，失败信息列出每种报错的第一行和次数。React 的警告、渲染时抛出的错误、产品代码打的错误日志都算；`console.warn` 不管。
 
 - **测的就是这条报错**：用 `vi.spyOn(console, "error").mockImplementation(() => {})` 接住，再用 `toHaveBeenCalledExactlyOnceWith(...)` 断言内容和次数，这样别的报错不会被一起吞掉。渲染时会抛错的用例另加 `window.addEventListener("error", (event) => event.preventDefault())`，用完移除；不加的话 jsdom 会把它当未捕获异常再打一遍。
 - **「not wrapped in act」**：有状态更新落在了 act 之外。mock bridge 的调用是异步的，挂载时读数据的组件要等 `render()` 返回之后才收到结果。按下表改用例，不要关掉 act 检查。
-- **用例结束时还在路上的更新也算**：用例跑完、界面卸载之前，`test/setup.ts` 先让出一千次微任务。由 Promise 串起来的更新（bridge 读取的结果、Radix 弹层算出的位置）这时落在还挂着的界面上，按「not wrapped in act」报出来。不先等的话，它们落在卸载之后，什么也不报；卸载的时机一变（升级 React、Radix、Vitest），这些用例就会成片翻红。只让出微任务，所以计时器、`requestAnimationFrame`、懒加载组件的结果不在这项检查里：等它们要等真实时间，等得到等不到随机器快慢变。
+- **用例结束时还在路上的更新也算**：用例跑完、界面卸载之前，`test/setup-dom.ts` 先让出一千次微任务。由 Promise 串起来的更新（bridge 读取的结果、Radix 弹层算出的位置）这时落在还挂着的界面上，按「not wrapped in act」报出来。不先等的话，它们落在卸载之后，什么也不报；卸载的时机一变（升级 React、Radix、Vitest），这些用例就会成片翻红。只让出微任务，所以计时器、`requestAnimationFrame`、懒加载组件的结果不在这项检查里：等它们要等真实时间，等得到等不到随机器快慢变。
 
 | 情况 | 写法 |
 | --- | --- |

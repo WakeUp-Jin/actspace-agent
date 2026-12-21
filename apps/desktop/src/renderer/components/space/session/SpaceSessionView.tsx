@@ -7,6 +7,7 @@ import { useSideChatRuntime, type SideChatRuntimeValue } from "../../right-panel
 import { TurnView } from "../../conversation/TurnView";
 import { groupMessagesIntoTurns } from "../../conversation/turns";
 import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
+import { useTurnEndAnnouncement } from "../../conversation/use-turn-announcement";
 import { ScrollToBottomButton } from "../../ScrollToBottomButton";
 import { Button } from "../../ui/Button";
 import { SpaceEventBlock } from "../blocks/SpaceEventBlock";
@@ -54,6 +55,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const { sessionRecord, live } = transcript;
   // Space 里读到的信、结果通知、外部消息（`taskKind: "space"` 通知）由输入行和「任务」卡代替，不在这里再画一遍。
   const turns = useMemo(() => groupMessagesIntoTurns(transcript.messages, { hideSpaceNotices: true }), [transcript.messages]);
+  useTurnEndAnnouncement(sessionId, live.isStreaming, turns);
   // 「信的原文」索引：每次流式片段都换 messages，但只需要扫新增的那几条。
   const noticeIndexRef = useRef(EMPTY_NOTICE_INDEX);
   const noticeIndex = useMemo(() => {

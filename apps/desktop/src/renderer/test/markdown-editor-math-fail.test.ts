@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /** KaTeX 载入失败时，公式 widget 显示源码并标成错误（规范 §5：出错时显示原文）。 */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanupViews, focusView, mountEditor } from "./markdown-editor-helpers";

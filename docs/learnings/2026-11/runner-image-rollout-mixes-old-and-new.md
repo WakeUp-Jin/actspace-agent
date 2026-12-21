@@ -2,7 +2,7 @@
 
 CI 提速第二轮的八次推送里，`包测试` 有三次红在同一条用例上：`packages/shell/tool-shell/src/test/node-ports.test.ts` 里一条 400 ms 时限的用例。先怀疑这一轮自己改的分片和排法，再怀疑同期合入的另一个 PR，都不对。把手头的日志按 runner 镜像版本分组后，旧镜像上 15 次全过，新镜像上 10 次失败 6 次。结论：`ubuntu-latest` 不是一个固定的环境，镜像换版的几天里新旧版本同时在发，连同一次运行的几个 job 都会分到不同版本；这几天里做的「改动前后」对比混着「镜像前后」，要先按镜像版本分组，再谈是谁的改动。
 
-关联：`docs/histories/2026-11/20261114-0215-ci-speedup-round2.md`；镜像版本相同、机器之间仍然差一截的那一节来自 `docs/histories/2026-12/20261219-1530-test-suite-guards.md`。
+关联：`docs/histories/2026-11/20261114-0215-ci-speedup-round2.md`；镜像版本相同、机器之间仍然差一截的那一节来自 `docs/histories/2026-12/20261219-1530-test-suite-guards.md`，其中用 Vitest 的 `tests` 当读数的一条来自 `docs/histories/2026-12/20261221-2045-renderer-test-speed.md`。
 
 ## 为什么会这样
 
@@ -101,6 +101,7 @@ GitHub 托管 runner 的标签指向的是一个镜像系列。镜像定期出�
 
 - 同一个 job 里和改动无关的步骤的耗时，比如 `Build workspace dependencies`。只在同一类运行之间比：`main` 上 push 触发的运行这一步要 27～43 s，PR 上是 13～22 s。
 - 没有改动的包或用例自己的耗时。它们和改过的部分慢了差不多的倍数，变的就是机器。
+- 桌面端测试的分片有一个现成的读数：Vitest 汇总行 `Duration 84.22s (transform …, setup …, import …, tests …, environment …)` 里的 `tests`，是各 worker 里用例本身的累计时间。改动不碰用例本身时（先在本机确认它改前改后没变），拿 Duration 除以它再比。2026-12-21 的 PR #231 让不渲染组件的测试不再起 jsdom，本机交替跑是快 6%。当天没带这项改动的 19 次运行，三片合计的 Duration 是 244～328 s；#231 那次是 297 s，落在中间，看不出变化。除以 `tests` 之后，19 次是 0.812～0.856，#231 是 0.787，比每一次都低，比均值低 5.7%。运行还没结束时 `gh run view --log` 取不到日志，「怎么验证」里那条按 job 拉日志的命令可以。
 
 性能守卫和启动预算只数操作次数、模块数和字节数，不比毫秒，也是因为这个（`docs/coding-standards/perf-memory-conventions.md`）。
 

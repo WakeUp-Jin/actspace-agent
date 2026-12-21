@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clickTargetAt, DRAG_THRESHOLD, openClickTarget } from "../components/markdown-editor/core/links";
 import { setMode } from "../components/markdown-editor/core";

@@ -8,6 +8,12 @@ import { createContext } from "react";
 /** 每条回复稳定的 id 前缀（脚注、原始 HTML 的 id / name 都挂在它下面），不同回复之间互不串跳。 */
 export const IdPrefixContext = createContext("user-content-");
 
+/**
+ * 正文里的标题，读屏软件拿到的级别往下排几级（标签和样式不变）。
+ * 会话里每轮的提问是二级、回复是三级，回复正文里的标题排在它们下面，由 `TurnView` 设成 3；不在轮次里的 Markdown 是 0，级别照原样。
+ */
+export const HeadingOffsetContext = createContext(0);
+
 /** 有效的流式状态：所在轮仍在输出，或平滑输出还有积压没放完。Mermaid 围栏、表格列宽据此判断。 */
 export const ProseStreamingContext = createContext(false);
 
