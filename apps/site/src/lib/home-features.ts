@@ -83,38 +83,34 @@ export const differences = [
   { topic: '模型和数据', common: '绑定一家模型、一个账号', ours: '模型自己接，数据在本机，代码开源' },
 ] as const;
 
-/** 「几个 Agent 一起做」的三张图。id 对应 components/home/Team.astro 里的截图。 */
-export const teamCards = [
-  { id: 'roster', title: 'Agent 名册', body: '每个 Agent 有自己的名字、模型和配置。本机的 Claude Code、Codex 也在里面。', href: '/docs/agent-roster/', link: '了解 Agent 名册', alt: 'Agent 名册界面（示例数据）：我的 Agent、Claude Code、Codex，以及前端、测试、后端等 Agent' },
-  { id: 'space', title: 'Space', body: '你只说要什么。协调 Agent 拆任务、派活、盯到做完。', href: '/docs/space/', link: '了解 Space', alt: 'Space 界面（示例数据）：协调 Agent 把页面拆分、补测试、接口分给三个成员' },
-  { id: 'servers', title: '服务器上的 Agent', body: '连上的 Linux 服务器也进名册。配了模型是 Agent，没配的只借工具。', href: '/docs/servers-and-hands/', link: '了解服务器与手', alt: '名册里服务器那一行（示例数据）：两台服务器上的 Agent 和一只只借工具的手' },
-] as const;
+/** 大图页签：一张大图配一句话。id 对应组件里的截图（components/home/Team.astro、Features.astro）。
+    size 是窗口在底板里的宽度，tint 是底板颜色；phoneAlt 有值时，底板右边再叠一张手机截图。 */
+export interface FeatureView { id: string; tab: string; title: string; body: string; href: string; link: string; size?: 'narrow' | 'mid'; tint: 'sage' | 'lilac' | 'peach'; alt: string; phoneAlt?: string; }
 
-/** 「全程看得见，要用的都有」的页签：一张大图配一句话。id 对应 components/home/Features.astro 里的截图。
-    size 是窗口在底板里的宽度，tint 是底板颜色。 */
-export interface FeatureView { id: string; tab: string; title: string; body: string; href: string; link: string; size?: 'narrow' | 'mid'; tint: 'sage' | 'lilac' | 'peach'; alt: string; }
-
-/** 前三个讲过程看得见。 */
-export const processViews: FeatureView[] = [
-  { id: 'context', tab: '上下文', title: '每次请求带了什么', body: '系统提示词、工具、规则、Skills 和会话，各占多少一眼看清。', href: '/docs/context/', link: '了解上下文管理', size: 'narrow', tint: 'sage', alt: '上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细和上下文事件' },
-  { id: 'trajectory', tab: '执行轨迹', title: '每一步都能回放', body: '读了什么、跑了什么、哪里失败，按时间排好。', href: '/docs/agent-turn/#记录与观察', link: '了解一次 Agent 执行', tint: 'lilac', alt: '执行轨迹界面（示例数据）：按轮次排开的时间线，下面逐行列出用户、助手和工具调用' },
-  { id: 'approval', tab: '审批', title: '动手前先问你', body: '会改变环境的操作先停下来，命令原样列出。', href: '/docs/tools-and-approvals/', link: '了解工具与审批', tint: 'peach', alt: '审批界面（示例数据）：Agent 请求运行 pnpm test，右侧是拒绝、本会话允许和运行三个按钮' },
+/** 「几个 Agent 一起做」的五个页签。 */
+export const teamViews: FeatureView[] = [
+  { id: 'roster', tab: 'Agent 名册', title: '有名字的 Agent，留在名册里', body: '每个 Agent 有自己的模型和配置。本机的 Claude Code、Codex 也在里面。', href: '/docs/agent-roster/', link: '了解 Agent 名册', tint: 'peach', alt: 'Agent 名册界面（示例数据）：我的 Agent、Claude Code、Codex，以及前端、测试、后端等 Agent' },
+  { id: 'space', tab: 'Space', title: '你只说要什么', body: '协调 Agent 拆任务、派活、盯到做完。', href: '/docs/space/', link: '了解 Space', tint: 'lilac', alt: 'Space 界面（示例数据）：协调 Agent 把页面拆分、补测试、接口分给三个成员' },
+  { id: 'board', tab: '看板', title: '谁在做哪件，一眼看到', body: '协调 Agent 派活时自动记一条。卡住的、做完的都在上面。', href: '/docs/space/#右栏的面板', link: '了解 Space 的面板', tint: 'sage', alt: 'Space 的看板（示例数据）：五项任务各有负责的成员和状态，其中一件卡住，下面是成员发的通知' },
+  { id: 'inbound', tab: '外面的消息', title: '外面的消息直接进来', body: '飞书、GitHub、邮件、定时和 Webhook 来的事件，变成发给协调 Agent 的消息，不用你转述。', href: '/docs/space/#订阅与渠道', link: '了解订阅与渠道', tint: 'peach', alt: '协调 Agent 的对话（示例数据）：飞书、GitHub、邮件和 Webhook 来的消息排在时间线里，其中两条已经回复' },
+  { id: 'servers', tab: '服务器', title: '放到服务器上，一直在跑', body: '人不在电脑前，手机上看进展、点批准。', href: '/docs/servers-and-hands/', link: '了解服务器上的 Agent', tint: 'lilac', alt: '设置里的 Agent 服务器（示例数据）：一台只借工具的手，两台服务器上的 Agent', phoneAlt: '手机网页端：服务器「开发机 devbox」上的会话列表，底部弹出一条等你审批的命令，可以拒绝或允许一次' },
 ];
 
-/** 后六个是写代码要用的功能。页签栏里和前三个之间有一道分隔线。 */
-export const basicViews: FeatureView[] = [
-  { id: 'tools', tab: '读写文件', title: '读、搜、改，每一步都列出来', body: '按需读文件、搜代码，改动直接写进文件。', href: '/docs/files-and-search/', link: '了解读取与检索', size: 'mid', tint: 'peach', alt: '对话里的工具调用：Read、Write、Edit 一条条列出，其中一次写入被拒绝' },
-  { id: 'review', tab: 'Review', title: '改动逐个过目', body: '每个文件改了什么，看完再决定保留。', href: '/docs/review/', link: '了解 Review', tint: 'sage', alt: 'Review 面板：改动的文件列表，每个文件的增删行数和差异' },
-  { id: 'skills', tab: 'Skills', title: '常用的做法装成 Skill', body: '装一次，带进下一项任务。', href: '/docs/skills/', link: '了解 Skills', tint: 'lilac', alt: 'Skills 列表：已安装的 Skill，每个带一个开关' },
-  { id: 'subagents', tab: '子 Agent', title: '检索拆给子 Agent', body: '独立的检索分出去做，主会话保留全貌。', href: '/docs/subagents/', link: '了解子 Agent', tint: 'peach', alt: '子 Agent：左边是主会话，右边列出运行中和已结束的子 Agent' },
-  { id: 'models', tab: '模型', title: '模型自己接', body: '连接自己的服务商，按任务选模型和思考强度。', href: '/docs/model-selection/', link: '了解模型选择', tint: 'sage', alt: '模型设置：已连接的服务商列表' },
-  { id: 'usage', tab: '用量', title: '花了多少，查得到', body: '请求、Token、缓存和费用，按时间统计。', href: '/docs/usage/', link: '了解用量统计', tint: 'lilac', alt: '使用统计：请求数、Token、费用和缓存命中率，下面是请求日志' },
+/** 「全程看得见，要用的都有」的七个页签。 */
+export const featureViews: FeatureView[] = [
+  { id: 'context', tab: '上下文', title: '每次请求带了什么', body: '系统提示词、工具、规则、Skills 和会话，各占多少一眼看清。', href: '/docs/context/', link: '了解上下文管理', size: 'narrow', tint: 'sage', alt: '上下文面板（示例数据）：当前约 72.2K / 200K tokens，按类别拆分的明细和上下文事件' },
+  { id: 'trajectory', tab: '执行轨迹', title: '每一步都能回放', body: '读了什么、跑了什么、哪里失败，按时间排好。', href: '/docs/agent-turn/#记录与观察', link: '了解一次 Agent 执行', tint: 'lilac', alt: '执行轨迹界面（示例数据）：按轮次排开的时间线，下面逐行列出用户、助手和工具调用' },
+  { id: 'compaction', tab: '压缩', title: '聊久了，旧历史压成摘要', body: '目标、做完的、没做完的分节写清。原始记录不删。', href: '/docs/context/#何时压缩', link: '了解压缩', tint: 'peach', alt: '执行轨迹里的一条压缩记录（示例数据）：48 条消息从约 182400 tok 压到约 9100 tok，摘要分成目标、已完成、待办' },
+  { id: 'subagents', tab: '子 Agent', title: '检索拆给子 Agent', body: '独立的检索分出去做，主会话保留全貌。', href: '/docs/subagents/', link: '了解子 Agent', tint: 'sage', alt: '子 Agent：左边是主会话，右边列出运行中和已结束的子 Agent' },
+  { id: 'selftool', tab: '加工具', title: '缺工具，让它自己写', body: '在会话里说一句，Agent 写成插件。你批准，这一轮就能用。', href: '/docs/harness-tools/', link: '了解让 Agent 新增工具', tint: 'lilac', alt: '会话里的一张修改插件卡片（示例数据）：Agent 新写了 date_diff 工具，列出 5 个文件的改动，等你拒绝或批准' },
+  { id: 'stats', tab: 'Harness 统计', title: 'Harness 自己好不好用', body: '每次请求的固定开销、白占上下文的工具、失败率，都有数字。', href: '/docs/harness-evolution/', link: '了解 Harness 自进化', tint: 'peach', alt: 'Harness 统计页（示例数据）：三条值得关注，五张指标卡，下面按工具列出占用和使用次数' },
+  { id: 'usage', tab: '用量', title: '花了多少，查得到', body: '请求、Token、缓存和费用，按时间统计。', href: '/docs/usage/', link: '了解用量统计', tint: 'sage', alt: '使用统计：请求数、Token、费用和缓存命中率，下面是请求日志' },
 ];
 
 /** 没有配图的基础功能只列名字：[名字, 文档 slug]。 */
 export const moreBasics: [name: string, slug: string][] = [
-  ['Bash', 'bash'], ['审批策略', 'tools-and-approvals'], ['Browser Use', 'browser'], ['联网搜索', 'web-tools'],
-  ['工作区与 Worktree', 'workspaces'], ['会话与分支', 'sessions'], ['文件预览', 'file-preview'], ['命令行', 'cli'],
+  ['审批', 'tools-and-approvals'], ['读写文件', 'files-and-search'], ['Bash', 'bash'], ['Review', 'review'], ['Skills', 'skills'], ['模型', 'model-selection'],
+  ['Browser Use', 'browser'], ['联网搜索', 'web-tools'], ['工作区与 Worktree', 'workspaces'], ['会话与分支', 'sessions'], ['文件预览', 'file-preview'], ['命令行', 'cli'],
 ];
 
 // 「方向」：开发计划页顶部的三张方向卡，状态以用户确认为准。id 是首页上对应区块的锚点；
