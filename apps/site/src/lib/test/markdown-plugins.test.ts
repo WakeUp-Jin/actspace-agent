@@ -42,6 +42,14 @@ describe("prose structure plugins", () => {
     expect(code).toContain("<li>💡 列表里不转</li>");
   });
 
+  it("uses an italic paragraph right after an image as its caption instead of repeating the alt", async () => {
+    const { code } = await render("![面板](https://example.com/a.png)\n\n*面板。左栏是**统计**。*\n\n*单独一段斜体不动*\n\n正文\n\n*正文后面的斜体也不动*\n");
+    expect(code).toContain('<figure><img src="https://example.com/a.png" alt="面板"><figcaption>面板。左栏是<strong>统计</strong>。</figcaption></figure>');
+    expect(code).not.toContain("<p><em>面板");
+    expect(code).toContain("<p><em>单独一段斜体不动</em></p>");
+    expect(code).toContain("<p><em>正文后面的斜体也不动</em></p>");
+  });
+
   it("spaces blog headings but leaves docs headings (and their anchor slugs) untouched", async () => {
     const blog = await render("## Agent设计\n", pathToFileURL("src/content/blog/a.md"));
     expect(blog.code).toContain(">Agent 设计</h2>");
@@ -71,6 +79,13 @@ describe("prose structure plugins", () => {
     expect(code).toContain("<li>要<strong>查找子目录，</strong>这个才有效</li>");
     expect(code).toContain("算式 2 ** 3 ** 4 不动");
     expect(code).toContain("<code>a**b**c</code>");
+  });
+
+  it("wraps tables so the table can span the column while the wrapper scrolls", async () => {
+    const { code } = await render("| 名称 | 说明 |\n| --- | --- |\n| a | **b** |\n");
+    expect(code).toContain('<div class="table-wrap"><table>');
+    expect(code.match(/<table/g)).toHaveLength(1);
+    expect(code).toContain("<td><strong>b</strong></td>");
   });
 
   it("drops empty paragraphs inside blockquotes", async () => {

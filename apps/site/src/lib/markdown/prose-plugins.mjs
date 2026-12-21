@@ -32,13 +32,33 @@ function plainText(node) {
   return Array.isArray(node.children) ? node.children.map(plainText).join("") : "";
 }
 
-/** 单图段落 → figure，alt 作图注；复用原 img 节点，保留 Astro 的图片优化。 */
-function toFigure(node) {
+/** @param {any} node 只有一张图的段落里的那个 img。 */
+function soleImage(node) {
+  if (node?.type !== "element" || node.tagName !== "p") return undefined;
   const content = node.children.filter((child) => !isBlankText(child));
-  if (content.length !== 1 || content[0].type !== "element" || content[0].tagName !== "img") return undefined;
-  const img = content[0];
+  return content.length === 1 && content[0].type === "element" && content[0].tagName === "img" ? content[0] : undefined;
+}
+
+/** @param {any} node 整段只有一对 *斜体* 的段落：紧跟在图后面时，它是手写的图注。 */
+function captionContent(node) {
+  if (node?.type !== "element" || node.tagName !== "p") return undefined;
+  const content = node.children.filter((child) => !isBlankText(child));
+  return content.length === 1 && content[0].type === "element" && content[0].tagName === "em" ? content[0].children : undefined;
+}
+
+/** @param {any[]} siblings @param {number} from @param {1 | -1} step 跳过空白文本，取相邻的兄弟节点。 */
+function neighbour(siblings, from, step) {
+  for (let i = from + step; i >= 0 && i < siblings.length; i += step) if (!isBlankText(siblings[i])) return siblings[i];
+  return undefined;
+}
+
+/** 单图段落 → figure；图注优先用紧跟其后的手写图注，没有再用 alt。复用原 img 节点，保留 Astro 的图片优化。 */
+function toFigure(node, next) {
+  const img = soleImage(node);
+  if (!img) return undefined;
   const alt = typeof img.properties?.alt === "string" ? img.properties.alt.trim() : "";
-  return h("figure", {}, alt ? [img, h("figcaption", {}, [text(alt)])] : [img]);
+  const caption = captionContent(next) ?? (alt ? [text(alt)] : undefined);
+  return h("figure", {}, caption ? [img, h("figcaption", {}, caption)] : [img]);
 }
 
 /** emoji 开头的顶层段落 → 提示块，emoji 进左侧槽位。 */
@@ -110,14 +130,20 @@ function toCodeCard(node) {
   ]);
 }
 
+/** 表格外包一层：表格本身撑满正文宽度，放不下时由外层横向滚动。 */
+function toTableWrap(node) {
+  return h("div", { className: ["table-wrap"] }, [h("table", node.properties ?? {}, node.children)]);
+}
+
 /** @returns {HastPlugin} */
 export function proseStructure() {
   return {
     name: "site-prose-structure",
     element: {
-      filter: ["p", "li", "h2", "h3", "pre"],
+      filter: ["p", "li", "h2", "h3", "pre", "table"],
       visit(node, ctx) {
         if (node.tagName === "pre") return toCodeCard(node);
+        if (node.tagName === "table") return toTableWrap(node);
         if (node.tagName === "li") return strandedStrong(node);
         if (node.tagName !== "p") return splitHeadingNumber(node);
         const parent = ctx.parent(node);
@@ -125,8 +151,15 @@ export function proseStructure() {
           ctx.removeNode(node);
           return undefined;
         }
-        const figure = toFigure(node);
+        // 插件看到的兄弟节点都是改动前的树：图这一段把后面的手写图注收进 figcaption，图注那一段自己删掉。
+        const index = ctx.indexOf(node);
+        const siblings = parent?.children ?? [];
+        const figure = toFigure(node, index === undefined ? undefined : neighbour(siblings, index, 1));
         if (figure) return figure;
+        if (index !== undefined && captionContent(node) && soleImage(neighbour(siblings, index, -1))) {
+          ctx.removeNode(node);
+          return undefined;
+        }
         const fixed = strandedStrong(node);
         return (parent?.type === "root" ? toCallout(fixed ?? node) : undefined) ?? fixed;
       },

@@ -49,7 +49,8 @@
 .md-m2 blockquote p + p { margin-top: .8em; }
 .md-m2 hr { border: 0; border-top: 1px solid var(--site-line); margin: 2.4em 0; }
 /* 表格内不用 anywhere：它会把列的最小宽度压到一个字符，窄屏下行内代码被拦腰折断；放不下时表格自身横向滚动 */
-.md-m2 table { display: block; overflow: auto; width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.65; overflow-wrap: break-word; margin: 1.6em 0; }
+.md-m2 .table-wrap { overflow: auto; margin: 1.6em 0; }
+.md-m2 table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.65; overflow-wrap: break-word; }
 .md-m2 th { text-align: left; font: 600 13px var(--sans); color: var(--site-ink); padding: 0 14px 10px 0; border-bottom: 1px solid var(--site-line-strong); white-space: nowrap; }
 .md-m2 td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--site-line); vertical-align: top; }
 .md-m2 figure { margin: 2em 0; }
