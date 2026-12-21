@@ -291,12 +291,22 @@
     },
     {
       "id": "host-startup-reads-flat",
-      "what": "Host 启动到就绪读的文件数和字节数不随数据目录里会话的个数和长度增长：启动时不逐个打开会话、不读会话日志（性能清单「启动」S5；带附件的会话还没做到，见 S7）",
+      "what": "Host 启动到就绪读的文件数和字节数不随数据目录里会话的个数和长度增长：启动时不逐个打开会话、不读会话日志（性能清单「启动」S5；带附件的会话见下一条）",
       "tests": [
         { "file": "scripts/test/host-startup-scale.test.mjs", "name": "读取计数：每种读法都数到，而且只数一次" },
         { "file": "scripts/test/host-startup-scale.test.mjs", "name": "读取计数：Host 打开一个会话，读它的日志被数到了" },
         { "file": "scripts/test/host-startup-scale.test.mjs", "name": "会话从 100 个加到 1,000 个，Host 启动到就绪读的文件和字节不变" },
         { "file": "scripts/test/host-startup-scale.test.mjs", "name": "会话从 1,000 条事件加到 10,000 条，Host 启动到就绪读的文件和字节不变" }
+      ]
+    },
+    {
+      "id": "host-startup-skips-settled-attachments",
+      "what": "Host 启动时只核对待核对名单（host-uploads/unsettled.json）上的附件：提交被接纳后附件从名单里拿掉，带附件的会话不在就绪之前被打开；没有名单的旧数据只在头一次启动核对一遍（性能清单「启动」S7，a28474c7）",
+      "tests": [
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "旧数据没有待核对名单：头一次启动把带附件的会话核对一遍、附件都留着，再启动就不读它们了" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "带附件的会话从 100 个加到 1,000 个，Host 启动到就绪不打开它们，读的文件和字节不变" },
+        { "file": "packages/host/agent-host/src/test/uploads.test.ts", "name": "looks up a pin at the next start only while its submission is unconfirmed, and never opens a confirmed upload again" },
+        { "file": "packages/host/agent-host/src/test/upload-settlement.test.ts", "name": "settles a task's attachments once the task is accepted, and leaves a refused submission's to the next start" }
       ]
     }
   ]
