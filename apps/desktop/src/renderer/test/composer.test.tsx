@@ -1574,18 +1574,29 @@ describe("Composer follow-up bar", () => {
     await user.hover(screen.getAllByText("deepseek-flash").at(-1)!);
     await user.click(screen.getByRole("button", { name: "编辑 deepseek-v4-flash 选项" }));
 
-    const toggle = screen.getByLabelText("deepseek-v4-flash Thinking") as HTMLInputElement;
-    const track = toggle.parentElement?.querySelector(".toggle-track");
-    expect(toggle.checked).toBe(true);
-    expect(track).toHaveClass("bg-toggle-on");
+    const toggle = screen.getByRole("switch", { name: "deepseek-v4-flash Thinking" });
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveClass("bg-toggle-on");
 
     await user.click(toggle);
-    expect(toggle.checked).toBe(false);
-    expect(track).not.toHaveClass("bg-toggle-on");
+    expect(toggle).not.toBeChecked();
+    expect(toggle).not.toHaveClass("bg-toggle-on");
 
     await user.click(toggle);
-    expect(toggle.checked).toBe(true);
-    expect(track).toHaveClass("bg-toggle-on");
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveClass("bg-toggle-on");
+
+    // 焦点在开关上时，空格和回车都切换，菜单不关。
+    expect(toggle).toHaveFocus();
+    await user.keyboard(" ");
+    expect(toggle).not.toBeChecked();
+    await user.keyboard("{Enter}");
+    expect(toggle).toBeChecked();
+
+    // 整行是 label：点「Thinking」几个字和点开关一样，只切换一次。
+    await user.click(screen.getByText("Thinking"));
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByRole("menu", { name: "模型" })).toBeInTheDocument();
   });
 
   it("sends follow-up text with the selected model", async () => {

@@ -225,7 +225,7 @@
 ## 颜色职责
 
 - 普通回复、Thinking、工具行、completed 工具默认黑灰文本，完成后回到 muted，不逐条变绿。
-- running 的圆点 / 细环可用少量 operational；approval 用 warning，failed / error 用 danger；`+N` / `-N` 与 diff 行用低饱和 addition / removal token，不复用 Toggle 或危险按钮底色。
+- running 的圆点 / 细环可用少量 operational；approval 用 warning，failed / error 用 danger；`+N` / `-N` 与 diff 行用低饱和 addition / removal token，不复用开关或危险按钮底色。
 - 工具流以文本流为主，不引入彩色 timeline pill 或卡片墙。
 
 ## 入场动画

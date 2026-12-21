@@ -10,7 +10,8 @@ import type {
   SettingsV4NamespacePatch,
   SettingsV4Snapshot,
 } from "@actspace/shared";
-import { SettingGroup, SettingRow, SettingTag, Toggle, useSettingsSaveNotice } from "./SettingsPrimitives";
+import { Switch } from "../ui/Switch";
+import { SettingGroup, SettingRow, SettingTag, useSettingsSaveNotice } from "./SettingsPrimitives";
 import { ServiceDialog, ServiceKeyField, ServiceRowControl, type ServiceDialogBusy } from "./service-row";
 import { useToolToggle } from "./useToolToggle";
 import { settingsApi } from "../../api/settings";
@@ -70,7 +71,7 @@ export function SearchSettings({
         <SettingRow
           title="允许联网搜索"
           control={
-            <Toggle
+            <Switch
               checked={tools.isEnabled(WEB_SEARCH_TOOL)}
               onChange={(next) => tools.setToolEnabled(WEB_SEARCH_TOOL, next)}
               ariaLabel="允许联网搜索"
@@ -80,7 +81,7 @@ export function SearchSettings({
         <SettingRow
           title="使用 DeepSeek 深度搜索"
           description={deepseekConnected ? "问题将发送至 DeepSeek · 搜索 ¥0.005 / 次，另计模型用量" : "请先连接 DeepSeek"}
-          control={<Toggle
+          control={<Switch
             ariaLabel="使用 DeepSeek 深度搜索"
             checked={deepseekConnected && settingsV4?.settings.tools.deepseekDeepSearchEnabled === true}
             // With web search off the stored choice is kept, only greyed out; turning web search back on restores it.
@@ -112,7 +113,7 @@ export function SearchSettings({
         <SettingRow
           title="使用 DeepSeek 抓取网页"
           description={deepseekConnected ? "网址将发送至 DeepSeek · ¥0.005 / 次" : "请先连接 DeepSeek"}
-          control={<Toggle
+          control={<Switch
             ariaLabel="使用 DeepSeek 抓取网页"
             checked={deepseekConnected && settingsV4?.settings.tools.deepseekFetchEnabled === true}
             disabled={!settingsV4 || writing || !deepseekConnected}

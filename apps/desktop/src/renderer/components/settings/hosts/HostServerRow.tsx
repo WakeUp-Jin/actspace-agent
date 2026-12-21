@@ -5,8 +5,9 @@ import type { RemoteHandView } from "@actspace/shared";
 import { Button } from "../../ui/Button";
 import { PlainButton } from "../../ui/PlainButton";
 import { cn } from "../../ui/cn";
+import { Switch } from "../../ui/Switch";
 import { RunTargetDot, hostStateTone } from "../../composer/RunLocationMenu";
-import { SettingTag, Toggle } from "../SettingsPrimitives";
+import { SettingTag } from "../SettingsPrimitives";
 import { HostModelEditor } from "./HostModelEditor";
 import { useHostModelChange } from "./use-host-model-change";
 import { HOST_STATE_NAMES, TOOL_STATUS_MARKER, connectionError, connectionMethodLabel, hostAddress, modelSummary, roleLabel, toolCountLabel } from "./host-copy";
@@ -120,7 +121,7 @@ export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, 
         {connected && view && switchLabel ? (
           <div className="flex shrink-0 items-center gap-2 text-act-sm text-text-muted">
             <span aria-hidden="true" className="whitespace-nowrap">{switchLabel}</span>
-            <Toggle checked={view.enabled} disabled={busy} ariaLabel={switchLabel} onChange={(next) => onToggleEnabled(view.connectionId, next)} />
+            <Switch checked={view.enabled} disabled={busy} ariaLabel={switchLabel} onChange={(next) => onToggleEnabled(view.connectionId, next)} />
           </div>
         ) : null}
         <div className="flex shrink-0 items-center gap-1.5">

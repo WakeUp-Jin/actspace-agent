@@ -1,6 +1,7 @@
 import type { SourceField, SpaceJsonValue } from "@actspace/shared";
 import { FieldInput, FieldTextarea, FormField } from "../../space/roster/FormField";
-import { SettingsSelect, Toggle } from "../SettingsPrimitives";
+import { Switch } from "../../ui/Switch";
+import { SettingsSelect } from "../SettingsPrimitives";
 
 /** 把「每行一个」的文字拆成列表；空行丢掉。 */
 export function parseListText(text: string): string[] {
@@ -59,7 +60,7 @@ export function SourceFieldInput({ field, value, onChange, onBlur, secretSet = f
   if (field.type === "boolean") {
     return (
       <FormField label={field.label} hint={field.description}>
-        <div><Toggle checked={value === true} onChange={onChange} ariaLabel={field.label} /></div>
+        <div><Switch checked={value === true} onChange={onChange} ariaLabel={field.label} /></div>
       </FormField>
     );
   }

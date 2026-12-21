@@ -15,8 +15,8 @@
 ```tsx
 <PageShell title="工具" description="管理 Agent 可用工具和联网能力。">
   <SettingGroup title="代码库" headingLevel={3} description="读取、搜索和修改当前工作区中的文件。">
-    <SettingRow title="读取文件" description="读取工作区中的文件内容。" control={<Toggle ... />} />
-    <SettingRow title="Grep 搜索" description="按正则匹配文件内容。" control={<Toggle ... />} />
+    <SettingRow title="读取文件" description="读取工作区中的文件内容。" control={<Switch ... />} />
+    <SettingRow title="Grep 搜索" description="按正则匹配文件内容。" control={<Switch ... />} />
   </SettingGroup>
 </PageShell>
 ```

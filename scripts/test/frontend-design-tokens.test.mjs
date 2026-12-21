@@ -216,6 +216,23 @@ test('role="dialog" is only allowed in components/ui/, with exact file exception
   assert.deepEqual(uiOnly("components/composer/ResponseAnnotationPill.tsx", "createPortal(x, y)"), ["create-portal-outside-ui:createPortal"]);
 });
 
+test("native checkboxes and role=\"switch\" are only allowed in components/ui/", () => {
+  assert.deepEqual(uiOnly("components/right-panel/A.tsx", '<input type="checkbox" checked={on} />'), ['native-checkbox-outside-ui:type="checkbox"']);
+  assert.deepEqual(uiOnly("components/A.tsx", "<input type={'checkbox'} />"), ["native-checkbox-outside-ui:type={'checkbox'"]);
+  assert.deepEqual(uiOnly("components/A.ts", 'const input = document.createElement("input");\ninput.type = "checkbox";'), ['native-checkbox-outside-ui:type = "checkbox"']);
+  assert.deepEqual(uiOnly("components/A.tsx", '<button role="switch" aria-checked={on} />'), ['role-switch-outside-ui:role="switch"']);
+  assert.deepEqual(uiOnly("components/A.tsx", 'const props = { role: "switch" };'), ['role-switch-outside-ui:role: "switch"']);
+  // 整块可点的勾选行、菜单里的勾选项、数据里的字段类型和比较，都不是这两条要拦的。
+  assert.deepEqual(uiOnly("components/A.tsx", '<button role="checkbox" aria-checked={on} /><div role="menuitemcheckbox" /><div role="switcher" />'), []);
+  assert.deepEqual(uiOnly("components/A.tsx", 'const field = { type: "checkbox" };\nif (field.type === "checkbox") run();\n<Field inputType="checkbox" data-type="checkbox" />'), []);
+  assert.deepEqual(uiOnly("components/A.tsx", '// 以前这里是 <input type="checkbox">\nconst a = 1;'), []);
+  assert.deepEqual(uiOnly("components/ui/Checkbox.tsx", '<input type="checkbox" />'), []);
+  assert.deepEqual(uiOnly("components/ui/Switch.tsx", '<button role="switch" />'), []);
+  // web 端的基础组件目录是 ui/，提示里的路径跟着换。
+  assert.deepEqual(checkUiOnly("ui/Checkbox.tsx", '<input type="checkbox" />', WEB_PROFILE), []);
+  assert.match(checkUiOnly("pages/A.tsx", '<input type="checkbox" />', WEB_PROFILE)[0].hint, /^复选框用 ui\/Checkbox/);
+});
+
 test("native buttons are counted per .tsx file outside components/ui/", () => {
   assert.equal(countNativeButtons("components/A.tsx", '<button type="button" />\n<button\n  type="submit"\n/>\n<buttons /><button-group />'), 2);
   assert.equal(countNativeButtons("components/A.tsx", "// <button> 以前在这里\n/* <button> */\nconst a = 1;"), 0);
