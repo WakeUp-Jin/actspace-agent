@@ -5,8 +5,8 @@
 ## 1. 基础组件层
 
 - `components/ui/` 只放通用控件，不接收 `modelId`、`sessionId`、`toolName` 这类业务字段；业务组件消费它，不重写按钮、菜单、浮层的样式。
-- 复杂交互（浮层定位、焦点、Esc、键盘导航）基于 Radix 封装；简单控件（`Button`、`IconButton`）用原生 HTML。需要新外观先在基础组件加 variant，不在业务组件新建 `*_BUTTON_CLASS` 常量。
-- 现有原语：`Button` `IconButton` `PlainButton` `Tooltip` `HoverCard` `Menu` `ContextMenu` `Select` `Popover` `Dialog` `ConfirmDialog` `UnderlineTabs` `JsonTree` `ErrorBoundary`。`Switch`、`Textarea` 仍是业务组件自写（设置页 `Toggle`、Composer 输入框），登记在 `docs/exec-plans/tech-debt-tracker.md`「Desktop 前端组件遗留」。
+- 复杂交互（浮层定位、焦点、Esc、键盘导航）基于 Radix 封装；简单控件（`Button`、`IconButton`、`Checkbox`、`Switch`）用原生 HTML。需要新外观先在基础组件加 variant，不在业务组件新建 `*_BUTTON_CLASS` 常量。
+- 现有原语：`Button` `IconButton` `PlainButton` `Tooltip` `HoverCard` `Menu` `ContextMenu` `Select` `Popover` `Dialog` `ConfirmDialog` `UnderlineTabs` `Checkbox` `Switch` `JsonTree` `ErrorBoundary`。`Textarea` 仍是业务组件自写（Composer 输入框），登记在 `docs/exec-plans/tech-debt-tracker.md`「Desktop 前端组件遗留」。
 - 渲染时抛错由 `ErrorBoundary` 接住，只换掉出错的那一块，外面照常可用。局部的占位用同文件的 `RenderFailure`（中文主提示、「重试」、收起的「详情」）；`resetKey` 传「内容已经换掉」的依据，它变了就自动重新渲染。新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时照此包一层。事件回调和异步代码里的错误不经过它。现在包的位置，从外到里：
 
   | 位置 | 出错时显示 | `resetKey`：什么变了算内容已经换掉 |
@@ -107,7 +107,7 @@
 3. 从属设置（父开关控制的行）与同组其他行左对齐，不缩进；父开关关闭时整行变灰、控件禁用。反例：设置子行向右缩进一级。
 4. 页面只有一个 `h2`；分组标题 `h3`，分组内小节 `h4`；Dialog 的标题可以是 `h2`，但不能成为页面第二个大标题。
 5. 路径、ID、Endpoint 等机器值整行等宽，并提供复制或展开；行内保留的数据或警示文字完整显示、允许换行，不默认单行省略。
-6. 设置内容区的二级分类用 `UnderlineTabs`；互斥 2–4 项用 `SegmentedControl`（卡片内展开的 2–4 个标签页用它的 `semantics="tabs"`，灰底胶囊，不用下划线）；开关用 `Toggle`，开启靠滑块位置与 `aria-checked` 表达，颜色是 `toggle-on`。
+6. 设置内容区的二级分类用 `UnderlineTabs`；互斥 2–4 项用 `SegmentedControl`（卡片内展开的 2–4 个标签页用它的 `semantics="tabs"`，灰底胶囊，不用下划线）；开关用 `Switch`，开启靠滑块位置与 `aria-checked` 表达，颜色是 `toggle-on`（见第 11 节）。
 7. 设置页根容器处理没被消费的 Esc，按现有返回动作退出；挂载时不夺取模态层的焦点。
 
 ## 7. 表格、列表行与长值
@@ -137,3 +137,20 @@
 ## 10. 验证
 
 改基础组件或交互模式后至少验证：类型检查和相关 renderer 测试通过；键盘能触达并操作；icon-only 按钮有可读名称；菜单、popover、Tooltip 的打开、关闭、Esc、点外面符合预期；浅色、深色、480px 窄窗都看过。按 [前端验证约定](../../FRONTEND_VERIFICATION.md) 选择浏览器 mock 或 Electron 路径。
+
+## 11. Checkbox 与 Switch
+
+两个都在 `components/ui/`。业务组件不写 `<input type="checkbox">` 和 `role="switch"`，`pnpm check:frontend-tokens` 会拦。
+
+1. **选哪个**：一拨就生效的设置用 `Switch`（设置页各行、扩展的启停、模型选项里的 Thinking）。要点「提交」「保存」才生效的选项，或者只影响当前这块界面的勾选，用 `Checkbox`（提交弹层的「包含未暂存的变更」、后台任务输出卡的「跟随最新」）。
+2. **名称**：`Switch` 自己没有文字，`ariaLabel` 必填，写它控制的那件事，和那一行的标题一致，不写「开关」「启用」。`Checkbox` 放进 `<label>`，名称就是那一行的文字；没有可见文字时传 `ariaLabel`。两个都可以放进 `<label>`，点那一行的文字和点控件是一回事。
+3. **键盘**：都能用 Tab 到达。`Switch` 空格和回车都切换；`Checkbox` 只有空格切换，这是原生复选框的行为，回车留给表单提交。
+4. **外观**：`Switch` 是 18×32 的轨道，开启 `toggle-on`、关闭 `toggle-off`，14px 白色滑块；开启靠滑块位置和 `aria-checked` 表达，不只靠颜色。`Checkbox` 是 14px 的方块，选中是 `action` 底加 `on-action` 的勾，未选是 `surface` 底加 `line-strong` 边。键盘焦点都是 2px `focus-ring` 实线轮廓，离控件 2px；禁用时半透明。
+5. **整块可点的勾选行**（模型能力的勾选 chip、「获取可用模型」对话框里的模型行）本身是 `role="checkbox"` 的按钮，里面的方块用 `Checkbox.tsx` 导出的 `CheckMark`：它只管画，不带交互；`muted` 是「已经选过、不能再改」的灰色样子。
+6. **没有的**：`Checkbox` 只支持受控用法，没有半选状态，现在没有用得到的地方。Markdown 任务列表里的复选框是内容不是控件，样式见 [聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md)。工具栏里「按下去保持选中」的按钮（轨迹页的「时长」）是 `aria-pressed` 的按钮，不是开关。
+
+对标（2026-12-21）：shadcn/ui 的 Switch 是 `role="switch"` 的按钮，约 18×32，开启用主色；Checkbox 是 16px 方块，选中是主色底加反色的勾，勾占方块的八成多。WAI-ARIA APG 的 switch 模式要求 `role="switch"` 加 `aria-checked`，空格切换，回车可选。我们取的：
+
+- 开关沿用设置页原有的尺寸和 `toggle-on` 颜色，做成按钮而不是藏起来的复选框，读屏软件读出来的是「开关」，回车也能切换。
+- 复选框保留原生 `<input>`：表单、`<label>` 关联、空格切换都是浏览器自带的，只把看得见的方块换成跟主题走的。勾用 12px，在 1 倍屏上线宽正好 1px，不发虚。
+- 两个都不引入 Radix：没有浮层和焦点管理要处理，原生元素够用。
