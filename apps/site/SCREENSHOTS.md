@@ -1,13 +1,33 @@
 # 官网与文档截图清单
 
-## 首页现在用哪几张（2026-12-20 V8）
+## 首页现在用哪几张（2026-12-21）
 
 首页只用下面这些真实界面截图，都不再标注聚焦区域（以前的 `rect` 已随旧首页删掉，换图后不用再量）：
 
-| 区块 | 文件 |
+| 区块 | 页签 → 文件 |
 | --- | --- |
-| 几个 Agent 一起做 | `home/agent-roster.png`、`home/space-team.png`、`home/agent-servers.png` |
-| 全程看得见，要用的都有 | `home/context-panel.png`、`home/trajectory.png`、`home/approval.png`，以及文档的 `docs/tool-execution.png`、`docs/review-diff.png`、`docs/skills-library.png`、`docs/subagent-running.png`、`docs/model-connection.png`、`docs/usage.png` |
+| 几个 Agent 一起做 | Agent 名册 `home/agent-roster.png`、Space `home/space-team.png`、看板 `home/space-board.png`、外面的消息 `home/space-inbound.png`、服务器 `home/agent-servers.png` 叠 `home/phone-approval.png` |
+| 全程看得见，要用的都有 | 上下文 `home/context-panel.png`、执行轨迹 `home/trajectory.png`、压缩 `home/compaction.png`、子 Agent `docs/subagent-running.png`、加工具 `home/plugin-edit.png`、Harness 统计 `home/harness-stats.png`、用量 `docs/usage.png` |
+
+2026-12-21 新拍的六张。前五张来自桌面端渲染进程的浏览器 mock（示例数据），Linux 上用 puppeteer-core 拍，DPR3，先点「收起会话侧栏」，移除底部提示条（`[role=status].fixed`）；裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。侧栏收起的状态存在 localStorage 里，同一个浏览器连着拍几张时每张用新的 browser context，不然后面几张找不到要点的会话；窄视口下侧栏自动隐藏，所以先在 1180 宽选好会话，再把视口改窄。
+
+| 文件 | 场景与参数 |
+| --- | --- |
+| `home/space-board.png` | `mock=space`，localStorage `actspace.workbench.layout.v1` 设 `rightWidth: 460`；1180×800 下点「结算页改版」、收起侧栏、点右栏「看板」，再把视口改成 980×800，裁 `[0, 0, 980, 640]` |
+| `home/space-inbound.png` | `mock=space`，1180×800 下点「结算页改版」、收起侧栏、点「关闭面板」收起右栏，视口改成 900×800，把「支付方式模块里的 hook 命名」那一条滚到中间，裁 `[0, 0, 900, 610]`。带着右栏拍时对话里的来信只占半张图，缩到首页上看不清 |
+| `home/compaction.png` | `mock=compaction`，1180×800 下收起侧栏、点「在轨迹中查看」，视口改成 1000×800，裁 `[0, 0, 1000, 700]`。对话里的压缩分隔线和上下文气泡都太素，选了执行轨迹里的压缩记录 |
+| `home/plugin-edit.png` | `mock=plugin-edit`，1180×960 下点「日期相差天数工具」、收起侧栏，视口改成 900×960，点「查看改动」、展开 `plugin.ts`，裁 `[0, 0, 900, 740]`。视口矮了页面会滚，吸附的提问会盖住卡片标题 |
+| `home/harness-stats.png` | `mock=harness-stats`，1180×800，不收侧栏，裁 `[226, 0, 954, 700]`（只要右边内容区） |
+
+`home/phone-approval.png` 是手机网页端的真实画面，不是 mock：390×844、DPR3，会话列表上弹出「另一个会话在等你审批」。网页端要连真实的 Host，模拟模型的回复是一句占位英文，所以这张是这样拍的：
+
+1. 本机起一个 Host（`actspace host serve --config <配置文件>`，不带 `--mock`；单独的数据目录和端口，`hostName` 写「开发机 devbox」，工作区是一个只有几个迁移文件的示例目录 `acme-web`），模型连接指到本机的一个假模型服务。
+2. 假模型服务是个几十行的 Node 脚本，实现 OpenAI chat-completions 的流式接口，按用户消息里的关键词回固定的内容：两个会话直接回一段中文，第三个会话回一次 `bash` 工具调用（`pnpm db:migrate --env staging`）。取用户消息时要跳过以 `<runtime_context` 开头的那些；起标题的请求不带工具，回一句标题。
+3. 起网页端（`pnpm --filter @actspace/web dev`），手机视口下填 Host 地址和配对码连上，依次发三条消息建出三个会话，第三个停在等审批；回到会话列表就是这张图。
+
+画面里「Bash 没有可用的隔离环境」那一行是拍图的机器上没有沙箱时的真实提示。脚本没有进仓库，要重拍按上面三步重写。
+
+`home/approval.png`（审批卡和权限菜单）在 2026-12-21 随「审批」页签一起删了，图在 git 历史里；`docs/tool-approval.png` 是以前从它裁出的审批卡，要重拍先按下文 2026-10-17 一节的参数拍出原图再裁。
 
 `docs/subagent-running.png` 在 2026-12-20 重拍（旧图露出本机路径，放到首页不合适）：`mock=subagent-trajectory`，1180×632 视口、DPR2，收起会话侧栏，点「打开面板」再点「子 Agent」，移除底部提示条，不裁切。
 
@@ -17,7 +37,7 @@
 
 ## 2026-12-19 首页 V7 与新文档
 
-新功能的截图同样来自桌面端渲染进程的浏览器 mock（示例数据），在 Linux 上用 puppeteer-core 拍，字体别名同下文 `home/approval.png` 一行。每张都是 DPR3，拍之前用「收起会话侧栏」按钮收起侧栏，并移除页面底部的提示条（`[role=status].fixed`，mock 里固定有一条插件加载失败的提示）。
+新功能的截图同样来自桌面端渲染进程的浏览器 mock（示例数据），在 Linux 上用 puppeteer-core 拍，字体别名同下文 `home/approval.png` 一行（`PingFang SC` → `Noto Sans CJK SC`、`-apple-system` → `Inter`）。每张都是 DPR3，拍之前用「收起会话侧栏」按钮收起侧栏，并移除页面底部的提示条（`[role=status].fixed`，mock 里固定有一条插件加载失败的提示）。
 
 | 文件 | 场景与参数 | 用在哪 |
 | --- | --- | --- |
@@ -25,13 +45,11 @@
 | `home/evolution-detail.png` | 同上，点开「bash 输出太长时，只留开头和结尾」，裁 `[150, 44, 880, 650]` | 文档 Harness 自进化 |
 | `home/agent-roster.png` | `mock=space`，点侧栏「Agent 名册」，1180×800 视口，裁 `[40, 44, 1100, 640]` | 首页「几个 Agent 一起做」、文档 Agent 名册 |
 | `home/space-team.png` | `mock=space`，点侧栏「结算页改版」，1180×800 视口，裁 `[0, 0, 1180, 700]` | 首页「几个 Agent 一起做」、文档 Space |
-| `home/agent-servers.png` | `mock=hands&view=settings`，1180×800 视口，裁 `[346, 14, 704, 390]` | 首页「几个 Agent 一起做」、文档 服务器上的 Agent 与「手」 |
+| `home/agent-servers.png` | `mock=hands&view=settings`，1180×800 视口，裁 `[346, 14, 704, 390]` | 首页「几个 Agent 一起做」（宽高比写在 `home.css` 的 `.tab-stage.has-phone` 里，重拍换了比例要改）、文档 服务器上的 Agent 与「手」 |
 
 裁切框是 CSS 像素的 `[左, 上, 宽, 高]`。
 
 `home/space.png`（2026-10 的前端演示界面「支付链路提速」，画面里还是 Actor）已删除：首页的 Space 块用的是按 Space V1 重拍的 `home/space-team.png`，引用旧图的 site-v6 原型也删了。旧图在 git 历史里。
-
-手机网页端没有拍：它需要连接真实的 Host，用模拟模型时回复是一句占位英文，放到官网上不合适。要补图，需要接一个真实模型跑一段会话再拍。
 
 ## 2026-10-17 官网 V4
 
@@ -43,7 +61,7 @@
 | 文件 | 场景与参数 |
 | --- | --- |
 | `home/trajectory.png` | `mock=long-session&trajectoryFixture=complete`，点「查看执行轨迹」，940×760、DPR3、侧栏收起；`docs/trajectory-inspector.png` 是同一张 |
-| `home/approval.png` | `mock=approval-prefix`，760×470、DPR3（该宽度下侧栏自动隐藏），用 pointer 事件打开「会话权限模式」菜单。2026-11-10 在 Linux 上用 puppeteer-core 重拍：审批卡底栏的「真实环境」文字已改成执行环境图标，权限菜单多了「替我审批」；Linux 上要先用 fontconfig 把 `PingFang SC` → `Noto Sans CJK SC`、`-apple-system` → `Inter` 别名，否则字体和其他几张 macOS 截图对不上 |
+| `home/approval.png`（已删，`docs/tool-approval.png` 的原图） | `mock=approval-prefix`，760×470、DPR3（该宽度下侧栏自动隐藏），用 pointer 事件打开「会话权限模式」菜单。2026-11-10 在 Linux 上用 puppeteer-core 重拍：审批卡底栏的「真实环境」文字已改成执行环境图标，权限菜单多了「替我审批」；Linux 上要先用 fontconfig 把 `PingFang SC` → `Noto Sans CJK SC`、`-apple-system` → `Inter` 别名，否则字体和其他几张 macOS 截图对不上 |
 | `home/context-panel.png` | `mock=long-session`，localStorage `actspace.workbench.layout.v1` 设 `rightWidth: 440`，1440×1400 视口（矮了统计格会挤），折叠工具与会话内容分组，只裁右侧面板列；`docs/context-panel.png` 是它切成左右两栏 |
 | `docs/workspace-overview.png` | `mock=turn-deliverables`，1440×900、DPR2，侧栏展开 |
 
