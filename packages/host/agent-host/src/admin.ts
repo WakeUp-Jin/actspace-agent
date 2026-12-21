@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants, type Stats } from "node:fs";
+import { constants, watch, type FSWatcher, type Stats } from "node:fs";
 import { mkdir, open, readdir, rm, lstat, realpath, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { processStartedAt, SessionWriterLease } from "@actspace/session-persistence-jsonl";
@@ -88,7 +88,9 @@ function privateEntry(info: Stats): boolean {
 export class HostAdmin {
   #lease: SessionWriterLease | undefined;
   #timer: ReturnType<typeof setInterval> | undefined;
+  #watcher: FSWatcher | undefined;
   #pending?: Promise<void>;
+  #again = false;
   readonly root: string;
   constructor(dataRoot: string, private readonly dispatch: (request: AdminRequest) => Promise<unknown>, private readonly options: LaunchOptions = {}) { this.root = join(dataRoot, "host-admin"); }
   async open(): Promise<void> {
@@ -115,15 +117,30 @@ export class HostAdmin {
   }
   start(): void {
     if (!this.#lease) throw new Error("Acquire Host lease before starting admin queue");
-    this.#timer = setInterval(() => { this.#pending ??= this.#poll().catch(() => {}).finally(() => { this.#pending = undefined; }); }, 100);
+    // A request that arrives during a look is found by one more look right after it.
+    const look = () => {
+      this.#again = true;
+      this.#pending ??= (async () => { while (this.#again) { this.#again = false; await this.#poll().catch(() => {}); } })().finally(() => { this.#pending = undefined; });
+    };
+    // A request is seen when its file appears; the timer is for file systems that report no changes.
+    // Only request files wake the queue: its answers change the directory too, and a look for each
+    // would repeat without pause while an answer cannot be written.
+    try {
+      this.#watcher = watch(this.root, { persistent: false }, (_, name) => { if (name?.endsWith(".request.json")) look(); }).on("error", () => {});
+    } catch { /* The timer alone. */ }
+    this.#timer = setInterval(look, 1_000);
     this.#timer.unref();
+    // For a request written before the queue started.
+    look();
   }
   async assertOwned(): Promise<void> { if (!this.#lease) throw new Error("Host lease unavailable"); await this.#lease.assertOwned(); }
   async #poll(): Promise<void> {
 
+      const names = (await readdir(this.root)).slice(0, 256).filter(name => /^[0-9a-f-]{36}\.(request|response)\.json$/.test(name));
+      // An empty queue costs one listing: the lock is re-read before something is handled, not to learn there is nothing.
+      if (names.length === 0) return;
       await this.assertOwned();
-      for (const name of (await readdir(this.root)).slice(0, 256)) {
-        if (!/^[0-9a-f-]{36}\.(request|response)\.json$/.test(name)) continue;
+      for (const name of names) {
         const path = join(this.root, name);
         const entry = process.platform === "win32" ? await lstat(path) : undefined;
         if (entry && !entry.isFile()) continue;
@@ -155,7 +172,7 @@ export class HostAdmin {
       }
 
   }
-  async stopPolling(): Promise<void> { clearInterval(this.#timer); await this.#pending; }
+  async stopPolling(): Promise<void> { clearInterval(this.#timer); this.#watcher?.close(); await this.#pending; }
   async close(): Promise<void> { await this.stopPolling(); await this.#lease?.dispose(); this.#lease = undefined; }
 }
 function isAdminRequest(request: Record<string, unknown>): request is AdminRequest & Record<string, unknown> {

@@ -1,7 +1,7 @@
 // Host 启动的规模测试：数据目录里的会话变多、变长，Host 启动到报告就绪为止读的文件数和字节数不能跟着涨。
 // 真的把 Host 启动起来量（先 pnpm build:deps），只数读了哪些文件、多少字节，不量毫秒。
 // 前两条核对计数本身靠得住，后面才是规模对比。带附件的会话单独两条：提交确认过的附件启动时不读；没有待核对名单的旧数据只在头一次启动核对一遍。
-// 最后一条不比规模，守一处固定的开销：发布过的插件制品启动时不重写一遍。
+// 最后两条不比规模，守两处固定的开销：发布过的插件制品启动时不重写一遍；Host 空着的时候不反复重读自己的写锁。
 // 改到这些目录时 pnpm test:changed 会带上这个文件：apps/cli/、packages/host/agent-host/、packages/core/runtime/、packages/core/agent-service/、
 // packages/session/session-persistence-jsonl/、packages/stats/stats-read-model/、packages/composition/cordis-adapter/。别的包的改动由全量测试和 CI 量。
 import assert from "node:assert/strict";
@@ -132,4 +132,16 @@ test("内置插件的制品已经发布过：Host 再启动只核对它们，不
   utimesSync(artifacts, past, past);
   await (await startHost(fixture)).stop();
   assert.deepEqual(statSync(artifacts).mtime, past, "制品都发布过了，Host 启动时还是在 harness/artifacts/ 下面建了或者删了东西：publishPluginArtifact 对已有的制品只该核对，不该先写一份暂存副本再删掉");
+});
+
+test("Host 就绪后没有管理命令：不反复重读自己的写锁", async () => {
+  const host = await startHost(fixture);
+  try {
+    await new Promise((resolveWait) => setTimeout(resolveWait, 2_000));
+    const reads = host.reads().after.get(join(fixture.dataRoot, "host-admin", ".writer-lock", "owner.json"))?.reads ?? 0;
+    // 写锁自己的心跳每 5 秒读一次，两秒里最多碰上一次。
+    assert.ok(reads <= 2, `Host 空着的两秒里把 host-admin/.writer-lock/owner.json 读了 ${reads} 次：管理队列里没有命令时只该列一次目录，写锁等到要处理命令时再核对（约定第 6 条：轮询间隔不低于 1 秒）`);
+  } finally {
+    await host.stop();
+  }
 });

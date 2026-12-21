@@ -192,8 +192,8 @@ export function summarize(fixture, reads) {
     const kind = inside.replaceAll(sep, "/").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<id>");
     const total = kinds.get(kind) ?? { files: 0, bytes: 0 };
     total.files += 1;
-    // 写锁的 owner.json 是这次启动自己写的，里面有进程号，长度会差一两个字节；Host 的管理队列每 100 毫秒轮询一次，
-    // 每次都重读自己的那一份，读了几遍只看启动花了多久。所以只数文件，不数字节。
+    // 写锁的 owner.json 是这次启动自己写的，里面有进程号，长度会差一两个字节；写锁的心跳每 5 秒重读一次自己的那一份，
+    // 读了几遍只看启动花了多久。所以只数文件，不数字节。
     if (!kind.endsWith("/.writer-lock/owner.json")) total.bytes += bytes;
     kinds.set(kind, total);
   }
