@@ -77,7 +77,7 @@
 |---|---|---|
 | 静态检查 | 每次提交。扫描整份读日志和深拷贝的写法；超出基线的文件报错，不在高频路径上的要写注释说明 | `pnpm check:hot-path-reads` |
 | 规模测试 | 改了第 1 条里的任何路径。合成 1k 条和 10k 条事件的会话，断言读日志的条数、解析行数、拷贝次数不随规模增长。只计数，不计时 | 随 `pnpm test` 运行；写法见 [测试约定](#规模测试的写法) |
-| 启动读取 | 每次提交。合成会话多、会话长的数据目录，各把 Host 真的启动一次，它到报告就绪为止读的文件数和字节数不随会话的个数和长度变（第 11 条） | 随 `pnpm test` 运行；单独看用 `node --test scripts/test/host-startup-scale.test.mjs`（先 `pnpm build:deps`） |
+| 启动读取 | 每次提交。合成会话多、会话长的数据目录，各把 Host 真的启动一次，它到报告就绪为止读的文件数和字节数不随会话的个数和长度变；重启后第一次列会话，每个会话读的日志不随会话变长（第 11 条） | 随 `pnpm test` 运行；单独看用 `node --test scripts/test/host-startup-scale.test.mjs`、`node --test scripts/test/session-list-scale.test.mjs`（先 `pnpm build:deps`） |
 | 覆盖检查 | 每次提交。核对 `scripts/scale-test-coverage.json`：高频入口都登记了对应的 `*.scale.test.ts`，每个规模测试都比较 1k 与 10k、用读取计数、不计时；静态检查基线里仍整份读日志的文件要么有规模测试，要么列在 `pending` 并写明原因 | `pnpm check:scale-tests` |
 | 守卫清单 | 每次提交。核对 `scripts/perf-guards.json`：每项做完的优化登记的守卫测试都还在、没有被跳过（第 9 条） | `pnpm check:perf-guards` |
 | 启动预算 | 每次提交。真的启动一次 Host，把渲染端和 Web 各构建一次，启动时加载的代码不超过 `scripts/startup-budget.json`（第 10 条）。桌面主进程要启动真实的 Electron，在 CI 里量 | 随 `pnpm test` 运行；单独看用 `pnpm check:startup-budget`。桌面主进程：CI 的「构建与原生验证」，本地用 `node scripts/check-startup-budget.mjs --desktop-main` |
@@ -133,6 +133,7 @@
 - 就绪之前不逐个打开会话，不读会话日志。启动时要核对每个会话的某件事，就挪到就绪之后在后台做；或者把要核对的东西另记成一个小文件，启动时只读它。
 - `scripts/test/host-startup-scale.test.mjs` 每次都真的量：会话从 100 个加到 1,000 个，把 3 个会话各从 1,000 条事件加到 10,000 条，带附件的会话也从 100 个加到 1,000 个，前后各把 Host 启动一次，两次读的文件数和字节数要一模一样。不一样就失败，并按文件种类列出多读了什么。
 - 数的是 Host 进程（连同它的工作线程和 fork 出来的 Node 子进程）经 `node:fs` 读了哪些文件、各多少字节，不量毫秒。数不到的有三样：原生代码自己读的文件（SQLite）、列目录、`stat`。往启动路径上加这三样里会跟着数据量涨的工作，测试发现不了，在 PR 说明里写清楚它和什么成正比。
+- 就绪之后第一次列会话也一样，不能把每个会话的日志再整份读一遍。每次启动都要用、又只能从整份日志算出来的东西（会话列表的摘要），连同它是从日志的哪个版本算的一起存进 `cache/`；下次启动先问存储日志现在是哪个版本（`SessionStorage.fingerprint`，JSONL 读末尾 4 KiB），一样就直接用，不一样才重读。存的时候守两条：只在结果确实是从那个版本算出来时才配对；结果里不放依赖别的会话的字段（子会话显示的所有者来自父会话，用的时候再解析）。`scripts/test/session-list-scale.test.mjs` 每次都真的量：3 个会话各从 1,000 条事件加到 10,000 条，重启后第一次 `sessions.list` 每个会话只读日志末尾一块，第一次 `sessions.browse` 只读日志的头尾，前后读的字节一模一样。它管的是重启之后；没有存过摘要的第一次（新装、删了 `cache/`、升级后投影版本变了）仍然整份读，见[性能待办](../exec-plans/perf-backlog.md)「启动」S8。
 - 计数本身有两条用例核对：每种读法都数到、而且只数一次；Host 打开一个会话时，读它的日志被数到了。这两条失败，先查 `scripts/test/fixtures/read-trace-hook.mjs` 是不是漏数或者数重了（Node 换了 `fs` 的内部实现就会这样），不是产品变慢了。
 - 附件是「另记成一个小文件」的例子（[性能待办](../exec-plans/perf-backlog.md)已完成的「启动 S7」）。启动时要核对每个附件绑定的那次提交还在不在任务账本里，原来是把每个附件的会话都打开一遍。现在哪些附件还要核对记在 `host-uploads/unsettled.json`，提交被接纳后就从里面拿掉，启动时只读名单上的。这种名单只许多记、不许漏记：先把附件写进名单，再写让它变得需要核对的状态。升级前的数据没有名单，头一次启动全部核对一遍再写出名单，测试里另有一条守着「核对过一遍之后不再读」。
 

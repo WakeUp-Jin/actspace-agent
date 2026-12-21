@@ -12,6 +12,8 @@ export interface SessionStorageSnapshot {
   readonly bytes?: number;
   /** Validation the provider already ran over exactly `events`. Valid only for the codec set whose digest matches; otherwise re-validate. */
   readonly validated?: { readonly codecDigest: string; readonly accessState: SessionAccessState; readonly result: SessionValidationResult };
+  /** The physical version `events` were read from, as `SessionStorage.fingerprint` names it. Absent when the provider cannot vouch for one. */
+  readonly fingerprint?: string;
 }
 
 /** Result of `SessionStorage.refresh`: how the physical Journal relates to the base snapshot. */
@@ -95,6 +97,20 @@ export interface SessionStorage {
    * re-reading unchanged content. Must be observably equivalent to a fresh `inspect` (same events, integrity and problem).
    * Providers without cheap change detection omit it and callers fall back to `inspect`. */
   refresh?(sessionId: string, base: SessionStorageSnapshot): Promise<SessionStorageRefresh>;
+  /**
+   * Optional acceleration for data derived from whole Journals and kept across runs (the Session list summaries).
+   * Names the physical version of the Journal as it is now. Deciding it reads a bounded amount of content that does not
+   * grow with the Journal. It equals a snapshot's `fingerprint` exactly when `refresh` of that snapshot would report `unchanged`.
+   * Null when there is no version to vouch for: the Journal is missing, empty or torn, or this provider's own writer
+   * has it open and something else changed it. Opaque: compare only within one provider and Session.
+   */
+  fingerprint?(sessionId: string): Promise<string | null>;
+  /**
+   * Optional store for what a consumer derived from Journals and can derive again. `name` is a short lowercase id.
+   * A value that is missing or cannot be read is null; a provider may drop values at any time.
+   */
+  readDerived?(name: string): Promise<string | null>;
+  writeDerived?(name: string, content: string): Promise<void>;
   listSessionIds(): Promise<readonly string[]>;
   create(header: SessionHeaderV1): Promise<SessionStorageHandle>;
   open(sessionId: string, access: "read" | "write"): Promise<SessionStorageHandle>;

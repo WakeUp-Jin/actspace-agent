@@ -17,3 +17,9 @@ export function sessionFileLayout(dataRoot: string, sessionId: string): SessionF
   const sessionDir = join(root, sessionId);
   return Object.freeze({ root, sessionDir, journalPath: join(sessionDir, "journal.jsonl"), artifactsDir: join(sessionDir, "artifacts"), recoveryDir: join(sessionDir, "recovery") });
 }
+
+/** Where a named piece of derived data is kept: `cache/<name>.json`. */
+export function derivedPath(dataRoot: string, name: string): string {
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new TypeError("Derived data name must be a short lowercase id.");
+  return homePath(dataRoot, "cache", `${name}.json`);
+}

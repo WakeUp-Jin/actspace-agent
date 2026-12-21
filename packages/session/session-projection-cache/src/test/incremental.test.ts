@@ -14,11 +14,13 @@ class FakeStorage implements SessionStorage {
   readonly identity = Symbol("fake");
   readonly sessions = new Map<string, { events: SessionEventEnvelopeV1[]; revision: number; bytes: number; integrity: "complete" | "repair-required"; validatedDigest: string | undefined }>();
   inspects = 0; refreshes = 0; failRefresh = false;
+  /** Whether snapshots name the version they were read from. */
+  fingerprints = false;
   put(id: string, events: SessionEventEnvelopeV1[], bytes = 100) { this.sessions.set(id, { events, revision: (this.sessions.get(id)?.revision ?? -1) + 1, bytes, integrity: "complete", validatedDigest: codecs.digest }); }
   append(id: string, ...events: SessionEventEnvelopeV1[]) { const s = this.sessions.get(id)!; s.events = [...s.events, ...events]; s.revision++; s.bytes += 100 * events.length; }
   #snapshot(id: string): SessionStorageSnapshot {
     const s = this.sessions.get(id)!;
-    return Object.freeze({ header: header(id), events: Object.freeze([...s.events]), revision: String(s.revision), integrity: s.integrity, ...(s.integrity === "complete" ? {} : { problem: "torn" }), bytes: s.bytes, ...(s.validatedDigest ? { validated: { codecDigest: s.validatedDigest, accessState: "read-write" as const, result: { accessState: "read-write" as const, diagnostics: [], relations: { openTurnId: null, openStepId: null, openRequestIds: [], openToolCallIds: [], pendingInboxMessageIds: [], committedRepairIds: [] } } } } : {}) });
+    return Object.freeze({ header: header(id), events: Object.freeze([...s.events]), revision: String(s.revision), integrity: s.integrity, ...(s.integrity === "complete" ? {} : { problem: "torn" }), bytes: s.bytes, ...(s.validatedDigest ? { validated: { codecDigest: s.validatedDigest, accessState: "read-write" as const, result: { accessState: "read-write" as const, diagnostics: [], relations: { openTurnId: null, openStepId: null, openRequestIds: [], openToolCallIds: [], pendingInboxMessageIds: [], committedRepairIds: [] } } } } : {}), ...(this.fingerprints ? { fingerprint: `version-${s.revision}` } : {}) });
   }
   async inspect(id: string) { this.inspects++; return this.#snapshot(id); }
   async refresh(id: string, base: SessionStorageSnapshot): Promise<SessionStorageRefresh> {
@@ -202,6 +204,22 @@ it("evicts older Sessions when the byte guard is exceeded but always keeps the n
   expect(await cache.read("b")).toBe(b);
   expect(await cache.read("a")).not.toBe(a);
   expect(await cache.read("a")).toBeDefined();
+});
+
+it("a read names the Journal version it was folded from, through a hit, an append and a replacement", async () => {
+  const { storage, cache } = setup();
+  storage.put("s", turn(0));
+  expect(await cache.read("s")).not.toHaveProperty("fingerprint");
+  storage.fingerprints = true;
+  storage.put("s", turn(0));
+  expect((await cache.read("s")).fingerprint).toBe("version-1");
+  expect((await cache.read("s")).fingerprint).toBe("version-1");
+  storage.append("s", event(5, "x/y"));
+  const appended = await cache.read("s");
+  expect([appended.events.length, appended.fingerprint]).toEqual([6, "version-2"]);
+  storage.put("s", turn(0).slice(0, 3));
+  const replaced = await cache.read("s");
+  expect([replaced.events.length, replaced.fingerprint]).toEqual([3, "version-3"]);
 });
 
 it("concurrent reads of one Session share a single backend request", async () => {

@@ -13,6 +13,8 @@ export type ProjectionCacheRead = {
   readonly calls: Readonly<Record<string, number[]>>;
   readonly checkpoint: ProjectionCheckpoint;
   readonly accessState: "read-write" | "degraded" | "browse-only" | "corrupt";
+  /** The physical version this read was folded from (`SessionStorage.fingerprint`), when the backend vouches for one. */
+  readonly fingerprint?: string;
 };
 
 /** Retention is bounded by Session count, not by serialized size, so large Journals stay cacheable. */
@@ -125,7 +127,7 @@ export class SessionProjectionCache {
 
   #entry(sessionId: string, snapshot: SessionStorageSnapshot, registry: SessionProjectionRegistry, index: HistoryIndex, accessState: ProjectionCacheRead["accessState"]): CacheEntry {
     const identity = this.options.storage.identity, codecDigest = this.options.codecs.digest;
-    const read: ProjectionCacheRead = { identity, revision: snapshot.revision, header: snapshot.header!, events: snapshot.events, starts: index.starts, requests: index.requests, lastHeader: index.lastHeader, subagents: index.subagents, prompts: index.prompts, toolSets: index.toolSets, calls: index.calls, checkpoint: registry.checkpoint(sessionId), accessState };
+    const read: ProjectionCacheRead = { identity, revision: snapshot.revision, header: snapshot.header!, events: snapshot.events, starts: index.starts, requests: index.requests, lastHeader: index.lastHeader, subagents: index.subagents, prompts: index.prompts, toolSets: index.toolSets, calls: index.calls, checkpoint: registry.checkpoint(sessionId), accessState, ...(snapshot.fingerprint === undefined ? {} : { fingerprint: snapshot.fingerprint }) };
     const stateVersions = JSON.stringify(registry.stateVersions);
     return { snapshot, key: JSON.stringify([snapshot.revision, codecDigest, registry.stateVersions]), codecDigest, stateVersions, read, registry, floor: index.floor, bytes: snapshot.bytes ?? 0 };
   }

@@ -290,6 +290,19 @@
       ]
     },
     {
+      "id": "session-list-restart-reads-flat",
+      "what": "Host 重启后第一次列会话，日志没变的会话不重读、不重折叠：会话摘要连同它对应的日志版本存在 cache/session-summaries.json，每个会话只读日志末尾 4 KiB 核对（38460ed0）；sessions.browse 给每个会话算来源描述时只读日志的头尾（a16d63ff）。性能清单「启动」S8",
+      "tests": [
+        { "file": "scripts/test/session-list-scale.test.mjs", "name": "Host 自己写过、正常关掉的会话，重启后第一次 sessions.list 不重读它的日志，列出来的和整份读出来的一样" },
+        { "file": "scripts/test/session-list-scale.test.mjs", "name": "会话从 1,000 条事件加到 10,000 条，重启后第一次 sessions.list 读的日志不变" },
+        { "file": "scripts/test/session-list-scale.test.mjs", "name": "会话从 1,000 条事件加到 10,000 条，重启后第一次 sessions.browse 读的日志不变" },
+        { "file": "packages/core/runtime/src/session/session-summaries.test.ts", "name": "a restart lists Sessions from the summaries earlier runs kept: no Journal is read, and the list is the one a cold run gives" },
+        { "file": "packages/core/runtime/src/session/session-summaries.test.ts", "name": "a Session this run wrote and closed, at shutdown or when it went idle, is listed by the next run without its Journal being read" },
+        { "file": "packages/core/runtime/src/session/session-summaries.test.ts", "name": "attached children show their parent's owner as it is now, reading only the Journal that changed" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/fingerprint.test.ts", "name": "costs one read of the last 4 KiB however large the Journal is, and names the version a full read saw" }
+      ]
+    },
+    {
       "id": "host-startup-reads-flat",
       "what": "Host 启动到就绪读的文件数和字节数不随数据目录里会话的个数和长度增长：启动时不逐个打开会话、不读会话日志（性能清单「启动」S5；带附件的会话见下一条）",
       "tests": [

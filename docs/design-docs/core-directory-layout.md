@@ -51,7 +51,7 @@
 ├── plugins/               插件自带的程序（浏览器桥）
 ├── runtime/python-ext/    Python 扩展层
 ├── runtime/harbor/        评估用的 Harbor：按依赖清单摘要分目录的 Python 环境，加 uv 下载的 Python（python/）；设置「自进化」里点「安装」才有
-├── cache/                 可以整个删掉、会自动重建的数据（用量数据库、模型目录增量 model-catalog.json）
+├── cache/                 可以整个删掉、会自动重建的数据（用量数据库、模型目录增量 model-catalog.json、会话列表摘要 session-summaries.json）
 ├── run/                   运行中的应用才有的文件：本机入口的套接字 entrance.sock（外部引擎 Agent），退出时删掉
 └── tmp/                   临时文件
 ```
