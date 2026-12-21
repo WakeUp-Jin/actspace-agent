@@ -64,7 +64,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-06 [Slash command 作为系统事件，而不是用户消息](2026-06/slash-command-as-system-event.md)
 - 2026-06 [系统事件不要混进普通消息 turn](2026-06/system-events-outside-message-turns.md)
 - 2026-06-02 [Agent inbox：把跨 Agent 通信建模成观察信号](2026-06/20260602-agent-inbox-observation-signal.md)
-- 2026-07 [原子 rename 不等于并发安全：唯一 tmp 名 + read-modify-write 串行化](2026-07/atomic-json-registry-write-transactions.md)
+- 2026-07 [原子 rename 不等于并发安全：唯一 tmp 名 + read-modify-write 串行化（含 Windows 上 rename 被读的一方拒绝）](2026-07/atomic-json-registry-write-transactions.md)
 - 2026-07 [观测 ID 必须跟随真实生命周期](2026-07/observability-identities-must-follow-lifecycles.md)
 - 2026-07 [计量按最细粒度的模型调用记录：不按渲染消息，也不依赖业务解析成功](2026-07/rendered-message-is-not-a-billing-boundary.md)
 - 2026-07 [会话 Fork 是结构化快照：复制事实、重建身份、同步资源所有权](2026-07/session-fork-is-a-structured-snapshot.md)
