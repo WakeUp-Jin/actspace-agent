@@ -252,6 +252,12 @@ test("检查脚本里的例外名单：正则、Map、函数里的常量和 shel
   assert.deepEqual(follow(tokens([rows[0].replace("components/A.tsx", "components/trajectory/A.tsx"), rows[1]])), []);
   assert.deepEqual(follow(tokens([rows[0].replace("components/A.tsx", "components/Other.tsx"), rows[1]])).flatMap((entry) => entry.items), ['例外名单 LITERAL_ALLOWLIST 多了："components/Other.tsx"']);
 
+  // 脚本测试的排除名单只写文件名。
+  const excluded = (name) => `export const EXCLUDED = new Set(["${name}"]);\n`;
+  const runner = "scripts/run-script-tests.mjs";
+  assert.deepEqual(changes({ [runner]: excluded("cli-process.test.mjs") }, { [runner]: excluded("cli-spawn.test.mjs") }, { renames: { "scripts/test/cli-process.test.mjs": "scripts/test/cli-spawn.test.mjs" } }), []);
+  assert.deepEqual(edit(runner, excluded("cli-process.test.mjs"), excluded("cli-spawn.test.mjs")), ['例外名单 EXCLUDED 多了："cli-spawn.test.mjs"']);
+
   const boundaries = (names) => `function assertExports(name, manifest) {\n  const exempt = new Set([${names}]);\n  if (exempt.has(name)) return;\n}\n`;
   assert.deepEqual(edit("scripts/check-package-boundaries.mjs", boundaries('"@actspace/desktop"'), boundaries('"@actspace/desktop", "@actspace/new"')), ['例外名单 exempt 多了："@actspace/new"']);
 
