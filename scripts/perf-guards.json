@@ -276,6 +276,18 @@
       ]
     },
     {
+      "id": "pwsh-probe-cancel",
+      "what": "PowerShell 的版本探测可以取消：卸载 pwsh 插件、退出 Host 会结束正在启动的那个 PowerShell，不等它启动完或超时，剩下的候选不再试；调用在等探测时被取消，马上返回（c5c2406b、596d4396、bc1d0989）",
+      "tests": [
+        { "file": "packages/sandbox/sandbox/src/test/node-ports.test.ts", "name": "stops a probe run when its signal aborts, long before its time limit" },
+        { "file": "packages/shell/tool-pwsh/src/test/lifecycle.test.ts", "name": "tries no other candidate once its signal aborts, and hands the signal to each probe" },
+        { "file": "packages/shell/tool-pwsh/src/test/lifecycle.test.ts", "name": "hands its signal to the run that starts the candidate, and reports a stopped candidate as a probe failure" },
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "stops the probe when the plugin unmounts, and refuses the call that waited for it" },
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "returns a cancelled call without waiting for the probe, and leaves the probe running for the calls that follow" },
+        { "file": "packages/core/tool-runtime/src/test/runtime.test.ts", "name": "hands every resource extraction a signal that fires when the call is cancelled, so a contract that waits can stop" }
+      ]
+    },
+    {
       "id": "plugin-import-tables",
       "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript，某个 Agent 名下有自己写的插件时也一样（性能清单「启动」S1、S6）",
       "tests": [
