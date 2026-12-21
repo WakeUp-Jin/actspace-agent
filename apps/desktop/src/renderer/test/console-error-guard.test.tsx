@@ -111,7 +111,7 @@ describe("setup.ts 接上的守卫", () => {
     function LateUpdateOnPurpose() {
       const [label, setLabel] = useState("loading");
       useEffect(() => {
-        // 链要够长：短的在 Vitest 自己从用例走到 afterEach 的那几次让出里就落地了，测不出 setup.ts 有没有等。
+        // 链要够长：短的在 Vitest 自己从用例走到 afterEach 的那几次让出里就落地了，测不出 setup-dom.ts 有没有等。
         let chain = Promise.resolve();
         for (let link = 0; link < 200; link += 1) chain = chain.then(() => {});
         void chain.then(() => setLabel("loaded"));

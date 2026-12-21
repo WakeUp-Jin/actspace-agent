@@ -1,6 +1,17 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+
+// renderer 里要 DOM 的 `.test.ts`：文件里写了 `// @vitest-environment jsdom` 的那些（和 Vitest 自己认这行注释用的是同一个正则）。
+// 下面把它们和 `.test.tsx` 放进同一个 project。每个 project 有自己的转译缓存，留在 renderer-logic 里的话，
+// mock bridge 和它们引到的界面模块要再转译一遍，而且落在用例自己的时间里。
+const ENVIRONMENT_COMMENT = /@(?:vitest|jest)-environment\s+([\w-]+)\b/;
+const domLogicTests = readdirSync(resolve(__dirname, "src/renderer"), { recursive: true, encoding: "utf8" })
+  .map((file) => `src/renderer/${file.replaceAll("\\", "/")}`)
+  .filter((file) => /\/test\/.*\.test\.ts$/.test(file))
+  .filter((file) => ENVIRONMENT_COMMENT.exec(readFileSync(resolve(__dirname, file), "utf8"))?.[1] === "jsdom")
+  .sort();
 
 export default defineConfig({
   plugins: [react()],
@@ -20,9 +31,14 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    // main 进程测试不需要 DOM；按目录分成两个 project，省掉 90 多个 jsdom 实例的启动开销。
-    // setup 文件也各用各的：renderer 那份要加载 jest-dom、React 和 Radix，main 的 90 多个测试文件用不到，
-    // 每个文件都加载一遍比跑用例本身还慢。
+    // 按「要不要 DOM」分成三个 project，不要 DOM 的不起 jsdom：
+    // - main：主进程测试，node。
+    // - renderer：要 DOM 的，jsdom。`.test.tsx`，加上第一行写了 `// @vitest-environment jsdom` 的 `.test.ts`。
+    // - renderer-logic：其余的 `.test.ts`，当纯逻辑跑在 node 里。
+    //   新写的 `.test.ts` 用到 DOM（renderHook、document、localStorage、mock bridge）会报 `document is not defined`、
+    //   `window is not defined` 这一类错，在文件第一行加 `// @vitest-environment jsdom`。
+    // setup 文件 main 用自己的；renderer 的两个 project 共用一份，它只在有 DOM 时加载 jest-dom、React、Radix 和 mock bridge。
+    // setupFiles 不要提回配置的根上：main 的测试文件每个都加载一遍 renderer 的 setup，比跑用例本身还慢。
     projects: [
       {
         extends: true,
@@ -38,7 +54,17 @@ export default defineConfig({
         test: {
           name: "renderer",
           environment: "jsdom",
-          include: ["src/renderer/**/test/**/*.test.{ts,tsx}"],
+          include: ["src/renderer/**/test/**/*.test.tsx", ...domLogicTests],
+          setupFiles: ["./src/renderer/test/setup.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "renderer-logic",
+          environment: "node",
+          include: ["src/renderer/**/test/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, ...domLogicTests],
           setupFiles: ["./src/renderer/test/setup.ts"],
         },
       },

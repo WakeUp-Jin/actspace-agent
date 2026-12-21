@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { projectChatEvents, projectChatWindow } from "@actspace/client/sessions";
 import { createMessageBlocks, type SessionRecord } from "@actspace/shared";

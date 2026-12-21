@@ -34,6 +34,7 @@ import { PinnedTurnPrompt } from "./conversation/PinnedTurnPrompt";
 import { createTurnNavigationItems, groupMessagesIntoTurns, userInputHistory } from "./conversation/turns";
 import { TurnEditContext } from "./conversation/turn-edit-context";
 import { useTurnEditing } from "./conversation/use-turn-editing";
+import { useTurnEndAnnouncement } from "./conversation/use-turn-announcement";
 import { isQueueEmpty } from "../session/message-queue";
 import { useWorkspaceFileLinks } from "./conversation/use-workspace-file-links";
 import { useDraftAgentId } from "../session/draft-agent-store";
@@ -132,6 +133,7 @@ export function ConversationView({
   const projectedComposerPhase = projectionView?.composerPhase;
   const effectiveContextSnapshot = contextSnapshot ?? projectionView?.contextSnapshot ?? null;
   const turns = useMemo(() => groupMessagesIntoTurns(messages), [messages]);
+  useTurnEndAnnouncement(sessionId, isStreaming, turns);
   // 来信卡片取发送方状态：内容没变时沿用同一个 Map，流式时不让每张来信卡片重渲染。
   const subagentStatusesRef = useRef<ReadonlyMap<string, SubagentCardStatus>>(new Map());
   const subagentStatuses = useMemo(() => {

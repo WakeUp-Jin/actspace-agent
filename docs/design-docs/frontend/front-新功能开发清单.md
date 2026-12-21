@@ -38,6 +38,7 @@
 | 只有图标的按钮必须有可读名称和 Tooltip | [组件规范](front-组件与交互模式规范.md) §3 | 评审 |
 | 开关用 `R/components/ui/Switch`，复选框用 `R/components/ui/Checkbox`：一拨就生效的设置用开关，要点「提交」「保存」才生效的选项用复选框；业务组件不写 `<input type="checkbox">` 和 `role="switch"` | [组件规范](front-组件与交互模式规范.md) §11 | `pnpm check:frontend-tokens` |
 | 新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时，外面包 `R/components/ui/ErrorBoundary`，渲染抛错只换掉这一块 | [组件规范](front-组件与交互模式规范.md) §1 | 评审；现有各处（组件规范 §1 的表）由 `R/test/error-boundary.test.tsx` 覆盖 |
+| 一件事做完了、有东西在等用户答复，要让读屏软件知道时，调 `R/components/ui/LiveAnnouncer` 的 `useAnnounce()` 念一句；会一直变的容器（流式内容、列表、计时）不加 `aria-live` | [组件规范](front-组件与交互模式规范.md) §1 | 评审 |
 
 ## 4. 文件放在哪、什么时候拆
 
@@ -88,6 +89,7 @@
 | 用例里没预期到的 `console.error`（包括 React 的「not wrapped in act」）会让用例失败：预期内的报错接住并断言，act 警告按对照表改用例 | 同上 §8 | `pnpm --filter @actspace/desktop test` |
 | 新增 IPC 时在 `R/mock/handlers.ts` 补默认实现，或明确不补；新增 mock 场景要同步更新验证文档的场景表 | 同上 §4、§7 | 评审 |
 | 拆出的纯函数和 `use-*` hook 要有单测 | 本页第 4 节 | 评审 |
+| 不渲染组件的用例写在 `.test.ts` 里：它默认跑在 node 里，不起 jsdom。要用 DOM（`renderHook`、`document`、`localStorage`）或 mock bridge 的 `.test.ts`，在文件第一行写 `// @vitest-environment jsdom` | [Preload bridge 与 Mock 规范](front-preload-bridge与mock规范.md) §8 | `pnpm --filter @actspace/desktop test`（缺这一行时报 `document is not defined`、`window is not defined` 这一类错） |
 | `apps/web` 同样受 `check:frontend-tokens` 和 `check:frontend-theme` 约束，原生 `<button>`、`createPortal`、`role="dialog"` 只允许写在 `apps/web/src/ui/` | [Web / PWA 客户端规范](front-web-pwa客户端规范.md) | `pnpm check:frontend-tokens` |
 
 ## 9. 验收

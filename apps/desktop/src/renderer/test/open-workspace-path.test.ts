@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { WorkspaceOpenFileResult, WorkspaceReadFileResult, WorkspaceStatFileResult } from "@actspace/shared";
 import { classifyWorkspaceFile, openWorkspacePath } from "../components/files/open-workspace-path";

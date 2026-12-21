@@ -6,7 +6,7 @@
 
 - `components/ui/` 只放通用控件，不接收 `modelId`、`sessionId`、`toolName` 这类业务字段；业务组件消费它，不重写按钮、菜单、浮层的样式。
 - 复杂交互（浮层定位、焦点、Esc、键盘导航）基于 Radix 封装；简单控件（`Button`、`IconButton`、`Checkbox`、`Switch`）用原生 HTML。需要新外观先在基础组件加 variant，不在业务组件新建 `*_BUTTON_CLASS` 常量。
-- 现有原语：`Button` `IconButton` `PlainButton` `Tooltip` `HoverCard` `Menu` `ContextMenu` `Select` `Popover` `Dialog` `ConfirmDialog` `UnderlineTabs` `Checkbox` `Switch` `JsonTree` `ErrorBoundary`。`Textarea` 仍是业务组件自写（Composer 输入框），登记在 `docs/exec-plans/tech-debt-tracker.md`「Desktop 前端组件遗留」。
+- 现有原语：`Button` `IconButton` `PlainButton` `Tooltip` `HoverCard` `Menu` `ContextMenu` `Select` `Popover` `Dialog` `ConfirmDialog` `UnderlineTabs` `Checkbox` `Switch` `JsonTree` `ErrorBoundary` `LiveAnnouncer`。`Textarea` 仍是业务组件自写（Composer 输入框），登记在 `docs/exec-plans/tech-debt-tracker.md`「Desktop 前端组件遗留」。
 - 渲染时抛错由 `ErrorBoundary` 接住，只换掉出错的那一块，外面照常可用。局部的占位用同文件的 `RenderFailure`（中文主提示、「重试」、收起的「详情」）；`resetKey` 传「内容已经换掉」的依据，它变了就自动重新渲染。新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时照此包一层。事件回调和异步代码里的错误不经过它。现在包的位置，从外到里：
 
   | 位置 | 出错时显示 | `resetKey`：什么变了算内容已经换掉 |
@@ -22,6 +22,7 @@
   Web 端（`apps/web`）不引用桌面端的组件，有自己的一份，只包根部，见 [Web / PWA 客户端规范](front-web-pwa客户端规范.md) §6.6。
 
   边界接住的错误打在控制台：`[哪一块] render failed`、错误的堆栈、`Component stack:`。主进程把页面 error 级的控制台输出写进 `desktop-v2.log`（条目见 [稳定性与可运维性](../../RELIABILITY.md)「本地排障入口」），所以这些在重新加载之后还查得到。主进程只拿得到文本，错误对象在日志里只剩一行消息：要留堆栈就打 `error.stack`。事件回调和异步代码里没接住的错误由 `uncaught-errors.ts` 补打一条带堆栈的。
+- 要让读屏软件念一句话（一件事做完了、有东西在等用户答复）时调 `useAnnounce()`（`LiveAnnouncer.tsx`）：全应用共用一块看不见的播报区，只留最新的一句，7 秒后清掉。会一直变的容器（流式回复、消息列表、计时）不要自己加 `aria-live`，每次变化都会被念出来；就地出现的错误提示照旧用 `role="alert"`，加载占位照旧用 `role="status"`。聊天页念什么、什么时候念，见 [中间消息区规范](front-中间消息区规范.md)「读屏结构」。
 - 不进基础层：`SplitView`（工作台布局底座）、消息块（`BashRunBlock` 等）、只在一处用的列表项。
 - 区域组件放 `components/<区域>/`，不新建 `features/`；拆分与文件行数规则见 [新功能开发清单](front-新功能开发清单.md)。
 

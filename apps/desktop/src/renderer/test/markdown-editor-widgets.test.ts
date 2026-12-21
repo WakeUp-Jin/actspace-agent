@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /** widget：真实 DOM 行为（复选框、复制、公式、图片、Mermaid、属性卡）和 eq / 原子范围。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKatex } from "../components/markdown-common/katex";

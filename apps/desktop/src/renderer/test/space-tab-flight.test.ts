@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceMessageIndexEntry } from "@actspace/shared";
 import { COORD_TAB } from "../components/space/model/space-selectors";
