@@ -12,7 +12,7 @@
 | macOS | `bash` | 保留现有 `/bin/zsh -lc` |
 | Linux | `bash` | 保留现有 `/bin/bash -lc` |
 
-Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不探测 Git Bash 或注册 `bash`。命令插件保留空的 `tools.shell-tools` 服务供现有调用方读取。具有进程权限的 Windows Host 按插件开关、工具设置和模式列出 `pwsh`。解释器升级、回退或缺失都不改变工具定义和脚本提示。两个版本都不可用时，调用返回 `CAPABILITY_UNAVAILABLE`：都没安装时给安装建议；已安装但探测失败（启动不了，或 20 秒内没有报出版本）时，写明是哪个解释器和失败原因，不给安装建议。插件挂载时在后台开始探测，不等结果，Host 就绪不等它；调用在审批前等探测结束，所以解释器选择仍在审批前完成。选中的解释器用到插件卸载，没选上的结果保留 1 分钟，之后的下一次调用重新探测。PowerShell 7 版本通过后还会核验同目录的 `pwsh.dll`、`pwsh.runtimeconfig.json`、`pwsh.deps.json` 和 `System.Management.Automation.dll`。跳过不完整安装或探测失败的解释器后，选中结果的 `fallbackReason` 会记录原因。选定的解释器启动失败、命令报错或执行超时，都不能换解释器重试。
+Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不探测 Git Bash 或注册 `bash`。命令插件保留空的 `tools.shell-tools` 服务供现有调用方读取。具有进程权限的 Windows Host 按插件开关、工具设置和模式列出 `pwsh`。解释器升级、回退或缺失都不改变工具定义和脚本提示。两个版本都不可用时，调用返回 `CAPABILITY_UNAVAILABLE`：都没安装时给安装建议；已安装但探测失败（启动不了，或 20 秒内没有报出版本）时，写明是哪个解释器和失败原因，不给安装建议。插件挂载时在后台开始探测，不等结果，Host 就绪不等它；调用在审批前等探测结束，所以解释器选择仍在审批前完成。选中的解释器用到插件卸载，没选上的结果保留 1 分钟，之后的下一次调用重新探测。探测可以取消：卸载插件（Host 退出时也会卸载）会结束正在启动的那个 PowerShell，剩下的候选不再试；调用在等探测时被取消，马上返回，探测继续。PowerShell 7 版本通过后还会核验同目录的 `pwsh.dll`、`pwsh.runtimeconfig.json`、`pwsh.deps.json` 和 `System.Management.Automation.dll`。跳过不完整安装或探测失败的解释器后，选中结果的 `fallbackReason` 会记录原因。选定的解释器启动失败、命令报错或执行超时，都不能换解释器重试。
 
 ## 插件与进程边界
 
