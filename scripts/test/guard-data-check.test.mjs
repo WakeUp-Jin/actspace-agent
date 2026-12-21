@@ -204,8 +204,8 @@ test("检查脚本里的例外名单：多一项、次数变大算放宽；少�
   assert.deepEqual(edit(script([...entries, '  { file: "packages/b/src/new.ts", count: 1, reason: "…" },'])), ['例外名单 ALLOWED 多了：file: "packages/b/src/new.ts"、count: 1']);
   assert.deepEqual(edit(script(entries.map((line) => line.replace("count: 2", "count: 3")))), ['例外名单 ALLOWED 的 file: "packages/a/src/loader.ts"：count 2 → 3']);
   assert.deepEqual(edit(script(entries, '"node_modules", "dist", "mock"')), ['例外名单 SKIP_DIRS 多了："mock"']);
-  // 换成另一个文件：旧的那条不在了，新的这条照样算多出来的。
-  assert.deepEqual(edit(script(entries.map((line) => line.replace("src/loader.ts", "src/other.ts")))), ['例外名单 ALLOWED 多了：file: "packages/a/src/other.ts"、count: 2']);
+  // 换成另一个文件：旧的那条不在了，新的这条照样算多出来的，少了的一并列出来。
+  assert.deepEqual(edit(script(entries.map((line) => line.replace("src/loader.ts", "src/other.ts")))), ['例外名单 ALLOWED 多了：file: "packages/a/src/other.ts"、count: 2（同时少了：file: "packages/a/src/loader.ts"）']);
   // 两条的次数对调：合计没变，但 inside.ts 多了一处。
   assert.deepEqual(edit(script(entries.map((line) => line.replace("count: 2", "count: 9").replace("count: 1", "count: 2").replace("count: 9", "count: 1")))), ['例外名单 ALLOWED 的 file: "packages/a/src/inside.ts"：count 1 → 2']);
 
@@ -250,13 +250,13 @@ test("检查脚本里的例外名单：正则、Map、函数里的常量和 shel
   const moved = { "apps/desktop/src/renderer/components/A.tsx": "apps/desktop/src/renderer/components/trajectory/A.tsx" };
   const follow = (head) => changes({ "scripts/check-frontend-design-tokens.mjs": tokens(rows) }, { "scripts/check-frontend-design-tokens.mjs": head }, { renames: moved });
   assert.deepEqual(follow(tokens([rows[0].replace("components/A.tsx", "components/trajectory/A.tsx"), rows[1]])), []);
-  assert.deepEqual(follow(tokens([rows[0].replace("components/A.tsx", "components/Other.tsx"), rows[1]])).flatMap((entry) => entry.items), ['例外名单 LITERAL_ALLOWLIST 多了："components/Other.tsx"']);
+  assert.deepEqual(follow(tokens([rows[0].replace("components/A.tsx", "components/Other.tsx"), rows[1]])).flatMap((entry) => entry.items), ['例外名单 LITERAL_ALLOWLIST 多了："components/Other.tsx"（同时少了："components/trajectory/A.tsx"）']);
 
   // 脚本测试的排除名单只写文件名。
   const excluded = (name) => `export const EXCLUDED = new Set(["${name}"]);\n`;
   const runner = "scripts/run-script-tests.mjs";
   assert.deepEqual(changes({ [runner]: excluded("cli-process.test.mjs") }, { [runner]: excluded("cli-spawn.test.mjs") }, { renames: { "scripts/test/cli-process.test.mjs": "scripts/test/cli-spawn.test.mjs" } }), []);
-  assert.deepEqual(edit(runner, excluded("cli-process.test.mjs"), excluded("cli-spawn.test.mjs")), ['例外名单 EXCLUDED 多了："cli-spawn.test.mjs"']);
+  assert.deepEqual(edit(runner, excluded("cli-process.test.mjs"), excluded("cli-spawn.test.mjs")), ['例外名单 EXCLUDED 多了："cli-spawn.test.mjs"（同时少了："cli-process.test.mjs"）']);
 
   const boundaries = (names) => `function assertExports(name, manifest) {\n  const exempt = new Set([${names}]);\n  if (exempt.has(name)) return;\n}\n`;
   assert.deepEqual(edit("scripts/check-package-boundaries.mjs", boundaries('"@actspace/desktop"'), boundaries('"@actspace/desktop", "@actspace/new"')), ['例外名单 exempt 多了："@actspace/new"']);

@@ -327,7 +327,7 @@ function listValues(source, name, rename = (file) => file) {
   return values.map(({ key, fields, ...value }) => fields ? { ...value, of: `${fields.join("，")}：${key}` } : value);
 }
 
-/** 检查脚本里登记的例外名单：每份名单多出来的值和变大的数字。 */
+/** 检查脚本里登记的例外名单：每份名单多出来的值和变大的数字。换了一条的说不清方向，把少了的一并写出来。 */
 function exceptionLists(names, base, head, moved) {
   const items = [];
   const totals = (values) => {
@@ -354,7 +354,7 @@ function exceptionLists(names, base, head, moved) {
       if (at === -1) added.push(value.text);
       else rest.splice(at, 1);
     }
-    if (added.length > 0) items.push(`例外名单 ${name} 多了：${added.join("、")}`);
+    if (added.length > 0) items.push(`例外名单 ${name} 多了：${added.join("、")}${rest.length > 0 ? `（同时少了：${rest.join("、")}）` : ""}`);
     for (const [of, total] of after) if (total > (before.get(of) ?? total)) items.push(`例外名单 ${name} 的 ${of} ${before.get(of)} → ${total}`);
   }
   return items;

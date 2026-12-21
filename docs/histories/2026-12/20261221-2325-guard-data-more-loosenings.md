@@ -16,7 +16,7 @@
 
 **Key Actions:**
 
-- **检查脚本里的例外名单**：`scripts/check-guard-data.mjs` 新增 `EXCEPTION_LISTS`，登记了 20 个脚本里的 38 份名单（各项检查的 `ALLOWED`、不扫描的目录、整份不查的文件、密钥扫描的放行写法和排除路径、脚本测试的排除名单等）。名单里多一个值、条目里的数字（`count`）变大算放宽；名单找不到了、整个脚本被删也报。少一项、改 `reason`、改注释和排版、换引号、条目跟着文件改名不算。
+- **检查脚本里的例外名单**：`scripts/check-guard-data.mjs` 新增 `EXCEPTION_LISTS`，登记了 20 个脚本里的 38 份名单（各项检查的 `ALLOWED`、不扫描的目录、整份不查的文件、密钥扫描的放行写法和排除路径、脚本测试的排除名单等）。名单里多一个值、条目里的数字（`count`）变大算放宽；名单找不到了、整个脚本被删也报。一条换成另一条也算多了一个值，少了的一并列出。少一项、改 `reason`、改注释和排版、换引号、条目跟着文件改名不算。
 - **检查入口**：根 `package.json` 的 `test:scripts` 少跑一条命令算放宽。`pnpm x` 按 x 那条脚本的内容展开到底，所以 `check:packages` 里少一条也算；去掉 `--check`、`--strict` 这类参数算换了一条，新旧一起列出。`scripts/ci.sh` 和它调用的 shell 脚本里，少了一行对 `scripts/` 下脚本的调用也算，报在原来写着这一行的文件上。
 - **`perf-allow` 注释**：`packages/`、`apps/` 下的 TypeScript 源码，一个文件里 `perf-allow: 理由` 注释变多算放宽。文件改名跟着认，还没加进 git 的新文件也算。
 - **失败提示**：路径包含、核心事件写入、服务取用、过渡期命名四项检查提示「记进 `ALLOWED`」的地方，高频路径读写检查提示写 `perf-allow` 的地方，各加一行：这样改算放宽，先得到用户同意，PR 上的守卫数据检查会报出来。
@@ -41,6 +41,7 @@
 - **这个 PR 自己的守卫数据检查是红的**：它改了 `scripts/check-guard-data.mjs`，CI 用目标分支上的那份判断，报「判断放宽的脚本改了」这一处。本地用同样的办法比过，只有这一处。要用户看过后加 `允许放宽守卫` 标签才通过；Agent 不加。
 - **合并后才生效**：新规则对之后的 PR 起作用。已经开着的 PR 里如果加了例外或 `perf-allow`，要等它们合并 `main` 之后的那次运行才会被报出来。
 - **在真实的 GitHub 上没有跑过新规则**：CI 用的是目标分支上的旧脚本。本地把工作流里那一步的 shell 原样取出来，在临时仓库里造出 PR 的 merge commit 跑过（`scripts/test/guard-data-check.test.mjs` 的最后一条，加了例外名单和 `perf-allow` 两种）；在本仓库里临时加了五处放宽（`ALLOWED` 多一条、一条的 `count` 加一、`test:scripts` 少一步、`ci.sh` 去掉 `--strict`、一个源码文件多一处 `perf-allow`），真的跑 `pnpm check:guard-data`，五处都列出来了，用时 0.2 秒，然后撤掉。
+- **在开着的 PR 上试跑了新规则**（2026-12-21，各自和它与 `main` 的分叉点比）：#220、#229、#230、#232、#233 没有报。[#227](https://github.com/WakeUp-Jin/actspace-agent/pull/227) 报一处：`scripts/check-frontend-theme-colors.mjs` 的 `LITERAL_ALLOWLIST` 多了 `components/ui/Switch.tsx`，同时少了 `components/composer/ModelPicker.tsx` 和 `components/settings/SettingsPrimitives.tsx`。那个 PR 把开关抽成了一个基础组件，白色滑块的例外跟着从两处并成一处；现有的检查看不到这一处。第一版只报「多了」，看不出是换了一条，试跑之后加上了「同时少了」。这个 PR 不是这条任务的，没有动它。
 - **反向检查**：把新代码逐处改坏，共 15 处，每一处都有用例失败：数字变大不报、数字不按条目比、不忽略 `reason`、名单里的路径不认改名、不认渲染端和脚本测试的相对路径、检查脚本自己改名后读不到、名单找不到不报、不认 shell 的 `#` 注释、不认正则、不展开 `pnpm x`、不跟进被调用的 shell 脚本、把注释掉的行当成还在跑、改名的源码不和旧路径比、不看没加进 git 的文件、目标分支的文件只列到 `scripts/` 一层。
 - **仍然看不出来的**（完整列表在 `docs/CICD.md`「守卫数据检查」末尾）：
   - 检查脚本里名单之外的改动：规则本身、扫描范围、写在判断里的豁免，名单声明之后再往里加（`ALLOWED.push(…)`），名字不像例外名单又没登记的新名单。
@@ -48,7 +49,7 @@
   - 已经带 `perf-allow` 的那两行上再多写一处整份读；同一个文件里去掉一处注释、又在别处加一处。
   - 工作流文件里拿掉一步，`typecheck`、`lint`、`test` 这几条脚本被改。
   - 守卫测试里的断言被改松。
-- **会多报的**：被豁免的代码连同 `perf-allow` 注释从一个文件搬到另一个文件（不是整个文件改名），新文件会报「新增」；名单的写法从数组改成 `new Set([…])` 会报多了 `new`、`Set`。都要放行一次。
+- **会多报的**：被豁免的代码从一个文件搬到另一个文件（不是整个文件改名），名单里跟着换的那一条、跟着搬的 `perf-allow` 注释都会报成新增；名单的写法从数组改成 `new Set([…])` 会报多了 `new`、`Set`。都要放行一次。
 - **留意**：`packages/`、`apps/` 的 TypeScript 里另有 18 处 `biome-ignore`、86 处 `@ts-expect-error`、3 处 `eslint-disable`，是给 lint 和类型检查开的例外。这次没有管，也没有逐处看过它们是不是该留。
 
 ### 📁 Files Modified
