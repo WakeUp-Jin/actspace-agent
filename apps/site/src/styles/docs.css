@@ -53,6 +53,7 @@
 .docs-prose img, .docs-prose video { max-width: 100%; height: auto; border-radius: 12px; background: var(--site-surface); box-shadow: 0 0 0 1px var(--site-line), 0 18px 36px -28px rgba(20, 20, 19, .4); }
 .docs-prose .table-wrap { overflow: auto; margin: 24px 0; }
 .docs-prose table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.docs-prose table:not(.table-wrap > table) { display: block; overflow: auto; margin: 24px 0; }
 .docs-prose th { text-align: left; font: 500 13px var(--sans); color: var(--site-muted); padding: 0 12px 10px 0; border-bottom: 1px solid var(--site-line-strong); }
 .docs-prose td { padding: 12px 12px 12px 0; border-bottom: 1px solid var(--site-line); }
 .docs-prose td:first-child { color: var(--site-ink); font-weight: 500; }
@@ -67,6 +68,7 @@
 .docs-prose .code-copy:hover { background: var(--site-canvas-soft); color: var(--site-ink); }
 .docs-prose pre { margin: 0; padding: 16px 18px; overflow: auto; font: 13.5px/1.75 var(--mono); color: var(--site-ink); background: transparent; }
 .docs-prose pre code { font: inherit; }
+.docs-prose .code-wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* 上一篇 / 下一篇与页脚 */
 .docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 72px; }

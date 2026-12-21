@@ -2,11 +2,12 @@ import { pathToFileURL } from "node:url";
 import { satteri } from "@astrojs/markdown-satteri";
 import { describe, expect, it } from "vitest";
 import { spaceCjk, spaceHastTree } from "../markdown/cjk-spacing.mjs";
+import { codeLanguage } from "../markdown/code-language.mjs";
 import { proseCjkSpacing, proseStructure } from "../markdown/prose-plugins.mjs";
 import { actspacePaperTheme } from "../markdown/shiki-theme.mjs";
 
 async function render(markdown: string, fileURL?: URL) {
-  const renderer = await satteri({ hastPlugins: [proseStructure(), proseCjkSpacing()] }).createRenderer({
+  const renderer = await satteri({ mdastPlugins: [codeLanguage()], hastPlugins: [proseStructure(), proseCjkSpacing()] }).createRenderer({
     syntaxHighlight: "shiki",
     shikiConfig: { theme: actspacePaperTheme },
   });
@@ -101,5 +102,25 @@ describe("prose structure plugins", () => {
     expect(code).not.toMatch(/<pre[^>]*style=/);
     expect(code).toContain("const</span>");
     expect(code).toContain("文字 <code>code</code> 文字");
+  });
+
+  it("highlights fences whose language name is capitalised", async () => {
+    const { code } = await render("```TypeScript\nconst a = 1;\n```\n\n```Plain\nmy-project/\n```\n");
+    expect(code).toContain('<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span>');
+    expect(code).toContain("const</span>");
+    expect(code).toContain('data-lang="text"><div class="code-bar"><span class="code-lang">Text</span>');
+  });
+
+  it("soft-wraps code blocks that hold prose and drops their line numbers", async () => {
+    const sentence = "重要：避免使用此工具运行查找、搜索、读取、编辑这些命令，除非得到明确指示，或者已经确认专用工具无法完成你的任务，请优先使用对应的专用工具。";
+    const { code } = await render(`\`\`\`markdown\n**短句**\n\`\`\`\n\n\`\`\`js\nconst prompt = "${sentence}";\n\`\`\`\n\n\`\`\`js\nconst url = "${"a".repeat(140)}";\n\`\`\`\n`);
+    const cards = code.split(/(?=<div class="code(?: code-wrap)?" data-lang)/).filter((part) => part.startsWith("<div class=\"code"));
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).toContain('<div class="code code-wrap" data-lang="markdown">');
+    expect(cards[1]).toContain('<div class="code code-wrap" data-lang="js">');
+    expect(cards[0]).not.toContain("code-gutter");
+    expect(cards[1]).not.toContain("code-gutter");
+    expect(cards[2]).toContain('<div class="code" data-lang="js">');
+    expect(cards[2]).toContain("code-gutter");
   });
 });

@@ -63,6 +63,7 @@ const editUrl=`https://github.com/WakeUp-Jin/actspace-agent/edit/main/apps/site/
 </BaseLayout>
 <script>
 import {initializeCodeCopy} from '../scripts/code-copy';
+import {initializeTocSpy} from '../scripts/toc-spy';
 initializeCodeCopy();
 const directory=document.querySelector<HTMLDetailsElement>('.docs-sidebar details');
 const narrowDirectory=matchMedia('(max-width:760px)');
@@ -70,10 +71,5 @@ const syncDirectory=()=>{if(directory)directory.open=!narrowDirectory.matches;};
 syncDirectory();
 narrowDirectory.addEventListener('change',syncDirectory);
 document.querySelector<HTMLButtonElement>('[data-copy-page]')?.addEventListener('click',async event=>{const button=event.currentTarget as HTMLButtonElement;try{await navigator.clipboard.writeText(document.querySelector<HTMLElement>('.docs-article')?.innerText??'');button.textContent='已复制'}catch{button.textContent='复制失败，请手动复制'}setTimeout(()=>button.textContent='复制页面',2200)});
-// 页内目录：当前所在小节加深并显示紫色左线。
-const links=[...document.querySelectorAll<HTMLAnchorElement>('[data-toc-link]')];
-const targets=links.map(link=>document.getElementById(decodeURIComponent(link.hash.slice(1)))).filter((el):el is HTMLElement=>el!==null);
-let frame=0;
-const spy=()=>{frame=0;let current=targets[0];for(const target of targets){if(target.getBoundingClientRect().top<140)current=target;}links.forEach(link=>link.classList.toggle('is-active',decodeURIComponent(link.hash.slice(1))===current?.id));};
-if(targets.length){addEventListener('scroll',()=>{frame||=requestAnimationFrame(spy)},{passive:true});spy();}
+initializeTocSpy();
 </script>
