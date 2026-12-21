@@ -168,7 +168,10 @@ function initializePipeline(root: HTMLElement): void {
     // 每一站的后 18% 是停顿：内容走完以后留一小段滚动量再换下一站。
     const scaled = Math.min(progress * scenes.length, scenes.length - 0.0001);
     const index = Math.floor(scaled);
-    const local = Math.min(1, (scaled - index) / 0.82);
+    // 第一站的前一半在这一屏滚进视口的路上就走完，钉住的时候窗口里已经有内容，不是空的。
+    const entering = Math.min(1, Math.max(0, (innerHeight - rect.top) / (innerHeight - top)));
+    const within = Math.min(1, (scaled - index) / 0.82);
+    const local = index === 0 ? entering * 0.5 + within * 0.5 : within;
     root.style.setProperty('--p', String(progress));
     root.dataset.scene = String(index);
     scenes.forEach((scene, i) => {
