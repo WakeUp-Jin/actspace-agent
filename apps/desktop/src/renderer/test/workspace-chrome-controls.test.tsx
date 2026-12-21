@@ -360,6 +360,34 @@ describe("WorkspaceChromeControls", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "提交或推送" })).not.toBeInTheDocument());
   });
 
+  it("commits only what is staged once 包含未暂存的变更 is unchecked", async () => {
+    const bridge = installBridge();
+    const user = userEvent.setup();
+    renderControls();
+
+    await user.click(screen.getByRole("button", { name: "查看工作区环境" }));
+    await user.click(await screen.findByRole("button", { name: "提交或推送" }));
+    const dialog = await screen.findByRole("dialog", { name: "提交或推送" });
+    const includeUnstaged = within(dialog).getByRole("checkbox", { name: "包含未暂存的变更" });
+
+    // 点这一行的文字、点方块、按空格，各切换一次。
+    await user.click(within(dialog).getByText("包含未暂存的变更"));
+    expect(includeUnstaged).not.toBeChecked();
+    await user.click(includeUnstaged);
+    expect(includeUnstaged).toBeChecked();
+    expect(includeUnstaged).toHaveFocus();
+    await user.keyboard(" ");
+    expect(includeUnstaged).not.toBeChecked();
+
+    await user.click(within(dialog).getByRole("button", { name: "提交" }));
+    expect(bridge["workspaces.commit"]).toHaveBeenCalledWith({
+      workspaceRoot: "/tmp/workspace",
+      message: undefined,
+      includeUnstagedChanges: false,
+      branchName: undefined,
+    });
+  });
+
   it.each([
     ["Win32", "Ctrl+Enter", "{Control>}{Enter}{/Control}"],
     ["MacIntel", "⌘↵", "{Meta>}{Enter}{/Meta}"],

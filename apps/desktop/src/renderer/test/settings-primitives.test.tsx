@@ -10,10 +10,10 @@ import {
   SettingsMenuButton,
   SettingsSaveNoticeProvider,
   SettingsSelect,
-  Toggle,
   useSettingsSaveNotice,
   useSingleEditor,
 } from "../components/settings/SettingsPrimitives";
+import { Switch } from "../components/ui/Switch";
 
 describe("SettingsPrimitives", () => {
   it.each(["Escape", "取消", "保存"])("returns inline editor focus after %s, including StrictMode", async (action) => {
@@ -162,7 +162,7 @@ describe("SettingsPrimitives", () => {
 
   it("SettingRow marks disabled rows and leaves control disabling to callers", async () => {
     const onChange = vi.fn();
-    render(<SettingRow title="执行前确认" disabled control={<Toggle checked={false} disabled onChange={onChange} ariaLabel="执行前确认" />} />);
+    render(<SettingRow title="执行前确认" disabled control={<Switch checked={false} disabled onChange={onChange} ariaLabel="执行前确认" />} />);
     const toggle = screen.getByRole("switch", { name: "执行前确认" });
     expect(toggle).toBeDisabled();
     expect(toggle.closest("[aria-disabled='true']")).not.toBeNull();

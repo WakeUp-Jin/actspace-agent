@@ -2,11 +2,11 @@
 // 且组件引用的 text-act-* / rounded-act-* / shadow-act-* / z-(--act-z-*) 必须在样式层有定义。
 // 另有少量 CSS 块规则（CSS_BLOCK_RULES），守住个别选择器里的禁用值和必要行为。
 // 颜色契约（tokens、强调色、黑白与任意值颜色）由 check-frontend-theme-colors.mjs 负责；这里只拦 Tailwind 调色板色名和旧的彩色焦点环。
-// 基础组件约束（16 S8）：原生 <button> 按文件不超过基线；createPortal 和 role="dialog" 只能写在 components/ui/。
+// 基础组件约束（16 S8）：原生 <button> 按文件不超过基线；createPortal、role="dialog"、原生复选框（type="checkbox"）和 role="switch" 只能写在 components/ui/。
 // 间距任意值（p-[7px] / gap-[3px] 等）按文件不超过 scripts/spacing-literal-baseline.json 的基线，desktop 与 web 各一组。
 // 图标约束（token 规范 §12）：JSX 里不写 strokeWidth（lucide 统一默认线宽，手绘 SVG 按文件登记）；lucide 导入不用别名和同义图标（LUCIDE_ICON_RENAMES）。
 // 扫描根是一个列表（SCAN_PROFILES）：desktop = apps/desktop/src/renderer，web = apps/web/src（目录不存在时静默跳过）。
-// 每个根读自己的 token 定义；web 的原生 <button>、createPortal、role="dialog" 只允许在 apps/web/src/ui/，其余基线为 0，没有字面量例外。
+// 每个根读自己的 token 定义；web 的原生 <button> 和上面几种只能写在基础组件里的写法只允许在 apps/web/src/ui/，其余基线为 0，没有字面量例外。
 // 规范见 docs/design-docs/frontend/front-视觉token规范.md 和 front-web-pwa客户端规范.md §1。
 import fs from "node:fs";
 import path from "node:path";
@@ -148,10 +148,13 @@ export function checkCssFontSizes(relative, source, exempt = CSS_FONT_SIZE_EXEMP
   return violations;
 }
 
-// 只允许写在 components/ui/ 里的写法：业务组件用 ui/Dialog、ui/Popover 等原语，不自己 portal、不自己声明对话框。
+// 只允许写在 components/ui/ 里的写法：业务组件用 ui/Dialog、ui/Popover 等原语，不自己 portal、不自己声明对话框；
+// 复选框和开关也一样，业务组件不自己画（整块可点的勾选行、勾选 chip 是 role="checkbox" 的按钮，不在这两条里）。
 export const UI_ONLY_RULES = [
   { id: "create-portal-outside-ui", pattern: /(?<![\w$])createPortal(?![\w$])/g, hint: "弹层用 components/ui/ 的原语（Dialog / Popover / Menu），不在业务组件里 createPortal" },
   { id: "role-dialog-outside-ui", pattern: /role\s*[=:]\s*\{?\s*["'`]dialog["'`]/g, hint: "对话框用 components/ui/Dialog，浮层用 ui/Popover；不在业务组件里写 role=\"dialog\"" },
+  { id: "native-checkbox-outside-ui", pattern: /(?<![\w$-])type\s*=\s*\{?\s*["'`]checkbox["'`]/g, hint: "复选框用 components/ui/Checkbox，不在业务组件里写 <input type=\"checkbox\">" },
+  { id: "role-switch-outside-ui", pattern: /role\s*[=:]\s*\{?\s*["'`]switch["'`]/g, hint: "开关用 components/ui/Switch，不在业务组件里写 role=\"switch\"" },
 ];
 
 // UI_ONLY_RULES 的例外，精确到「文件 + 规则」；每条都要能说清原因。
@@ -217,7 +220,7 @@ export function checkSource(relative, source, profile = DESKTOP_PROFILE) {
   return violations;
 }
 
-/** createPortal / role="dialog" 是否写在了 components/ui/ 之外；返回 { rule, match, line, hint }[]。 */
+/** UI_ONLY_RULES 里的写法（createPortal、role="dialog"、原生复选框、role="switch"）是否写在了 components/ui/ 之外；返回 { rule, match, line, hint }[]。 */
 export function checkUiOnly(relative, source, profile = DESKTOP_PROFILE) {
   if (relative.startsWith(profile.primitivesDir)) return [];
   const allowed = profile.uiOnlyAllowlist.get(relative) ?? [];

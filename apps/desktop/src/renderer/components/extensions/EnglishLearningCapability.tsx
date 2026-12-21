@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Square } from "lucide-react";
 import type { EnglishLearningState, SessionListItem } from "@actspace/shared";
-import { Toggle } from "../settings/SettingsPrimitives";
 import { Select } from "../ui/Select";
+import { Switch } from "../ui/Switch";
 import { englishLearningApi } from "../../api/english-learning";
 import { eventsApi } from "../../api/events";
 import { sessionsApi } from "../../api/sessions";
@@ -87,7 +87,7 @@ export function EnglishLearningCapability({ onConfigure }: { onConfigure?: () =>
           <span className="min-w-0 flex-1"><span className="block text-act-sm font-medium text-text-main">英语辅助学习</span><span className="mt-0.5 block text-act-xs text-text-faint">让选定会话按英文、中文对照回答，并朗读英文。</span></span>
           <ChevronDown size={15} className={`shrink-0 text-text-faint ${expanded ? "" : "-rotate-90"}`} />
         </button>
-        <Toggle ariaLabel="开启英语辅助学习" checked={state?.enabled ?? false} disabled={!state || !selected || busy} onChange={(enabled) => { setExpanded(true); void change(enabled); }} />
+        <Switch ariaLabel="开启英语辅助学习" checked={state?.enabled ?? false} disabled={!state || !selected || busy} onChange={(enabled) => { setExpanded(true); void change(enabled); }} />
       </div>
       {(expanded || error) && <div id="english-learning-details" className="flex flex-col gap-4 border-t border-line px-4 py-4">
         <div className="flex flex-col gap-2 text-act-xs text-text-muted"><span>目标会话</span>

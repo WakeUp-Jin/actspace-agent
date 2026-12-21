@@ -92,7 +92,7 @@ Composer 是整页的操作中心，一套可复用的输入系统，有两种 s
 - 模型按钮打开 `ui/Popover`（上方、左对齐、间距 8px），宽约 244px，行高约 34px；选中项只用轻量中性底色 + 勾选。本机和远端是同一个菜单：本机没有可用模型时引导去「设置 › 模型」添加连接，有模型但搜索未命中才提示没有匹配。远端只列 Host 回报的模型、没有 Options，未回报时写「等待 Host 模型」。
 - 顶部固定搜索框，打开即聚焦，只在可用模型中按名称、供应商、API model ID、内部 ID 本地过滤；结果按供应商分组（用户可读名称），无匹配的分组不显示。
 - 折叠态通常只显示模型名。同名时追加菜单里的连接名，同一连接内仍重名再追加 API model ID。无连接名的旧模型使用供应商名。连接名也相同时按连接编号排序加序号，保留独立分组。悬停提示显示同一个连接名和模型信息。
-- `编辑` 只在行 hover / 键盘聚焦或 Options 已打开时出现；Options 约 210px，贴在菜单左侧或右侧。Options 由模型能力驱动：支持开关时显示 Thinking；推理强度只列该模型真实支持的 `Auto / Minimal / Low / Medium / High / Extra High / Max`（`Auto` 不覆盖供应商默认）；强制推理模型不能被关闭。
+- `编辑` 只在行 hover / 键盘聚焦或 Options 已打开时出现；Options 约 210px，贴在菜单左侧或右侧。Options 由模型能力驱动：支持开关时显示 Thinking（`Switch`，点这一行的文字也切换）；推理强度只列该模型真实支持的 `Auto / Minimal / Low / Medium / High / Extra High / Max`（`Auto` 不覆盖供应商默认）；强制推理模型不能被关闭。
 - 不提供上下文长度选择器，模型用注册表声明的最大上下文。约 140ms opacity + transform 过渡，reduced motion 取消；Esc 关闭后焦点回模型按钮。
 
 ## `/` Slash 菜单
