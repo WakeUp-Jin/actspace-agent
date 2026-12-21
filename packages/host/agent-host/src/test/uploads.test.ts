@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { mkdir, mkdtemp, readdir, rm, appendFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, appendFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -113,7 +113,111 @@ it("leaves entries it did not create in the uploads directory alone, however old
   now = Date.now() + 90_000_000;
   await uploads.cleanup();
   await uploads.reconcilePins(async () => true);
-  expect((await readdir(root)).sort()).toEqual([".DS_Store", "notes"]);
+  expect((await readdir(root)).sort()).toEqual([".DS_Store", "notes", "unsettled.json"]);
   await expect(uploads.status("d", "s", stale.id)).rejects.toThrow("not found");
   expect((await uploads.begin({ deviceId: "d", sessionId: "s", name: "file", size: 1, sha256: hash("a") })).offset).toBe(0);
+});
+
+/** The uploads the store still has to look at: staged ones, and pinned ones whose task is not known to be in the ledger. */
+const listed = async (root: string) => (JSON.parse(await readFile(join(root, "unsettled.json"), "utf8")) as { ids: string[] }).ids.sort();
+async function pinned(store: HostUploads, submission: string) {
+  const upload = await store.begin({ deviceId: "d", sessionId: "s", name: "file", size: 0, sha256: hash("") });
+  await store.finish("d", "s", upload.id); await store.pin("d", "s", [upload.id], submission);
+  return upload.id;
+}
+/** What the Host does with the uploads before it serves. `asked` is the submissions it looked up in the ledger, each of which opens a Session. */
+async function restart(root: string, inLedger: (submission: string) => boolean = () => true, now = Date.now) {
+  const store = new HostUploads(root, now), asked: string[] = [];
+  await store.cleanup();
+  await store.reconcilePins(async (_session, submission) => { asked.push(submission); return inLedger(submission); });
+  return { store, asked: asked.sort() };
+}
+it("looks up a pin at the next start only while its submission is unconfirmed, and never opens a confirmed upload again", async () => {
+  const { root, store } = await fixture();
+  const confirmed = await pinned(store, "confirmed"), accepted = await pinned(store, "accepted"), lost = await pinned(store, "lost");
+  const staged = await store.begin({ deviceId: "d", sessionId: "s", name: "file", size: 0, sha256: hash("") });
+  // Nothing pins the staged upload, so it stays listed: cleanup still has to find it.
+  await store.confirm([confirmed, staged.id]);
+  expect(await listed(root)).toEqual([accepted, lost, staged.id].sort());
+  // A confirmed upload is not read again, so a state file nothing can parse goes unnoticed.
+  await writeFile(join(root, confirmed, "state.json"), "{");
+
+  const first = await restart(root, submission => submission === "accepted");
+  expect(first.asked).toEqual(["accepted", "lost"]);
+  expect((await first.store.describe("s", accepted)).complete).toBe(true);
+  await expect(first.store.describe("s", lost)).rejects.toThrow("not found");
+  // The task behind `lost` never reached the ledger: the upload is staged again, and still listed.
+  expect(await listed(root)).toEqual([lost, staged.id].sort());
+  expect((await restart(root)).asked).toEqual([]);
+});
+it.each([
+  ["is missing", (path: string) => rm(path)],
+  ["cannot be parsed", (path: string) => writeFile(path, "{")],
+  ["has a version this one does not know", (path: string) => writeFile(path, JSON.stringify({ version: 2, ids: [] }))],
+])("looks up every pin once when the list of unsettled uploads %s", async (_case, damage) => {
+  const { root, store } = await fixture();
+  const kept = await pinned(store, "kept"), gone = await pinned(store, "gone");
+  await store.confirm([kept, gone]);
+  await writeFile(join(root, ".DS_Store"), "x");
+  await damage(join(root, "unsettled.json"));
+
+  const first = await restart(root, submission => submission === "kept");
+  expect(first.asked).toEqual(["gone", "kept"]);
+  expect((await first.store.describe("s", kept)).complete).toBe(true);
+  expect(await listed(root)).toEqual([gone]);
+  expect((await restart(root)).asked).toEqual([]);
+});
+it("lists a confirmed upload again when another submission pins it or its task may leave the ledger", async () => {
+  const { root } = await fixture(); let now = 0;
+  const store = new HostUploads(root, () => now);
+  const shared = await pinned(store, "first"), rewound = await pinned(store, "rewound"), untouched = await pinned(store, "untouched");
+  await store.confirm([shared, rewound, untouched]);
+  expect(await listed(root)).toEqual([]);
+  await store.pin("d", "s", [shared], "second");
+  // Names that are not uploads come from task content and are ignored.
+  await store.unsettle([rewound, "not-an-upload"]);
+  expect(await listed(root)).toEqual([shared, rewound].sort());
+
+  const first = await restart(root, submission => submission === "first", () => now);
+  expect(first.asked).toEqual(["first", "rewound", "second"]);
+  // `shared` keeps the pin of the task that is in the ledger. `rewound` has none left and goes once it is a day old.
+  expect(await listed(root)).toEqual([rewound]);
+  now = 90_000_000; await first.store.cleanup();
+  expect((await readdir(root)).sort()).toEqual([shared, untouched, "unsettled.json"].sort());
+  expect(await listed(root)).toEqual([]);
+});
+it("drops a listed upload that is gone, and removes one without a state file once it is a day old", async () => {
+  const { root } = await fixture(); let now = Date.now();
+  const store = new HostUploads(root, () => now);
+  const begin = () => store.begin({ deviceId: "d", sessionId: "s", name: "file", size: 1, sha256: hash("a") });
+  const gone = await begin(), bare = await begin(), aborted = await begin();
+  // A begin that stopped after listing the upload, and one that stopped before writing its state.
+  await rm(join(root, gone.id), { recursive: true });
+  await rm(join(root, bare.id, "state.json"));
+  // Removing an upload leaves its name on the list until the list is next written.
+  await store.abort("d", "s", aborted.id);
+  expect(await listed(root)).toEqual([gone.id, bare.id, aborted.id].sort());
+
+  const reopened = new HostUploads(root, () => now);
+  await reopened.cleanup();
+  expect(await listed(root)).toEqual([bare.id]);
+  now += 90_000_000; await reopened.cleanup();
+  expect(await readdir(root)).toEqual(["unsettled.json"]);
+  expect(await listed(root)).toEqual([]);
+});
+it("keeps what a start that was cut short had already looked up", async () => {
+  const { root, store } = await fixture();
+  const submissions = ["a", "b", "c", "d", "e"];
+  for (const submission of submissions) await pinned(store, submission);
+  let now = 0;
+  const asked: string[] = [];
+  // Each lookup opens a Session, which can take seconds. The list is written as the check goes, about once a second.
+  await expect(new HostUploads(root, () => now).reconcilePins(async (_session, submission) => {
+    if (asked.length === 3) throw new Error("cut short");
+    asked.push(submission); now += 1_000;
+    return true;
+  })).rejects.toThrow("cut short");
+  const next = await restart(root);
+  expect(next.asked).toHaveLength(2);
+  expect([...asked, ...next.asked].sort()).toEqual(submissions);
 });

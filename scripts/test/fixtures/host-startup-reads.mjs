@@ -1,9 +1,9 @@
 // 给 host-startup-scale.test.mjs 用：在临时目录里准备一份数据目录，往里写任意多个、任意长的会话，
 // 再像桌面端那样把 Host 启动起来，数它到报告就绪为止通过 node:fs 读了哪些文件、各多少字节（read-trace-hook.mjs）。
 import { execFile, fork } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -104,13 +104,25 @@ export async function startHost(fixture) {
   }
 }
 
-/** 让 Host 自己建一个会话、跑完一轮（假模型的回复），返回它的 id。别的会话都照它的日志克隆，文件头是 Host 写的真文件头。 */
-export async function createSession(fixture) {
+/**
+ * 让 Host 自己建一个会话、跑完一轮（假模型的回复），返回它的 id。别的会话都照它的日志克隆，文件头是 Host 写的真文件头。
+ * `attachment` 为真时这一轮带一个附件，走客户端上传附件的那几个方法：附件的状态文件也是 Host 自己写的。
+ */
+export async function createSession(fixture, { attachment = false } = {}) {
   const host = await startHost(fixture);
   try {
     const client = await host.connect();
     const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
-    await client.call("tasks.submit", { sessionId, submissionId: "one", content: "hello" });
+    const uploadIds = [];
+    if (attachment) {
+      const bytes = Buffer.from("附件里的一行字\n".repeat(12));
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const upload = await client.call("uploads.begin", { sessionId, name: "note.txt", size: bytes.length, sha256 });
+      await client.call("uploads.write", { sessionId, uploadId: upload.id, offset: 0, data: bytes.toString("base64"), sha256 });
+      await client.call("uploads.finish", { sessionId, uploadId: upload.id });
+      uploadIds.push(upload.id);
+    }
+    await client.call("tasks.submit", { sessionId, submissionId: "one", content: "hello", ...(attachment ? { uploadIds } : {}) });
     for (let attempt = 0; attempt < 400; attempt++) {
       const { snapshot } = await client.call("tasks.command", { sessionId, op: "snapshot" });
       if (snapshot.runs[0]?.state === "completed") return sessionId;
@@ -123,20 +135,45 @@ export async function createSession(fixture) {
 }
 
 export const journalPath = (fixture, sessionId) => join(fixture.dataRoot, "sessions", sessionId, "journal.jsonl");
+export const uploadsRoot = (fixture) => join(fixture.dataRoot, "host-uploads");
+
+/** 这个会话提交过的附件：`host-uploads/<上传 id>/` 下 Host 写的状态文件和内容。 */
+export function attachmentsOf(fixture, sessionId) {
+  const root = uploadsRoot(fixture);
+  if (!existsSync(root)) return [];
+  return readdirSync(root).flatMap((id) => {
+    const path = join(root, id, "state.json");
+    if (!existsSync(path)) return [];
+    const state = JSON.parse(readFileSync(path, "utf8"));
+    return state.sessionId === sessionId ? [{ id, state, content: readFileSync(join(root, id, "content")) }] : [];
+  });
+}
 
 /**
  * 照 `templateId` 的日志写 `count` 个新会话，每个在后面接上 `events` 条合成事件（序号接着原来的往下排）。返回新会话的 id。
- * 传 `sessionIds` 就改写这些已有的会话，用来把同一批会话加长。
+ * 模板会话带附件的话，每个新会话得到自己的一份附件：内容一样，状态文件里的上传 id 和会话 id 换成新的，日志里引用的也跟着换。
+ * 传 `sessionIds` 就改写这些已有的会话，用来把同一批会话加长（带附件的模板不支持）。
  */
 export function writeSessions(fixture, templateId, { count, events = 0, sessionIds }) {
   const template = readFileSync(journalPath(fixture, templateId), "utf8");
   const last = JSON.parse(template.trimEnd().split("\n").at(-1)).seq;
   // 不要合成的压缩事件：它们里面记着别的事件的序号和位置，接在真实事件后面重排之后对不上。
   const extra = events === 0 ? "" : `${syntheticSessionEvents(events, { compactEvery: 0 }).map((event) => JSON.stringify({ ...event, seq: last + 1 + event.seq })).join("\n")}\n`;
+  const attachments = attachmentsOf(fixture, templateId);
+  if (sessionIds && attachments.length > 0) throw new Error("带附件的会话不能用 sessionIds 改写：日志里的上传 id 会对不上");
   const ids = sessionIds ?? Array.from({ length: count }, () => randomUUID());
   for (const id of ids) {
+    let journal = template.replaceAll(templateId, id);
+    for (const attachment of attachments) {
+      const uploadId = randomUUID();
+      const directory = join(uploadsRoot(fixture), uploadId);
+      mkdirSync(directory);
+      writeFileSync(join(directory, "content"), attachment.content);
+      writeFileSync(join(directory, "state.json"), JSON.stringify({ ...attachment.state, id: uploadId, sessionId: id }));
+      journal = journal.replaceAll(attachment.id, uploadId);
+    }
     mkdirSync(join(fixture.dataRoot, "sessions", id), { recursive: true });
-    writeFileSync(journalPath(fixture, id), template.replaceAll(templateId, id) + extra);
+    writeFileSync(journalPath(fixture, id), journal + extra);
   }
   return ids;
 }
