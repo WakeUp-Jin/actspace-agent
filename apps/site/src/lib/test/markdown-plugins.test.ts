@@ -123,4 +123,16 @@ describe("prose structure plugins", () => {
     expect(cards[2]).toContain('<div class="code" data-lang="js">');
     expect(cards[2]).toContain("code-gutter");
   });
+
+  it("gives code blocks over 80 lines a hidden expand button and leaves the code whole", async () => {
+    const block = (count: number) => `\`\`\`ts\n${Array.from({ length: count }, (_, i) => `const line${i + 1} = ${i + 1};`).join("\n")}\n\`\`\`\n`;
+    const { code } = await render(`${block(80)}\n${block(81)}`);
+    const cards = code.split(/(?=<div class="code[^"]*" data-lang)/).filter((part) => part.startsWith("<div class=\"code"));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toContain('<div class="code" data-lang="ts">');
+    expect(cards[0]).not.toContain("code-fold");
+    expect(cards[1]).toContain('<div class="code code-long" data-lang="ts">');
+    expect(cards[1]).toContain('<button type="button" class="code-fold" aria-expanded="true" hidden>展开全部 81 行</button>');
+    expect(cards[1]).toContain("line81");
+  });
 });

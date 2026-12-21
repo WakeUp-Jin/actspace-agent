@@ -88,6 +88,17 @@
 .md-m2 pre code { font: inherit; }
 /* 放的是一段话的代码块（prose-plugins 的 isProseCode）：自动换行，没有行号 */
 .md-m2 .code-wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 18px; }
+/* 超过 80 行的代码块（prose-plugins 的 FOLD_OVER）：有脚本时先露 30 行，底下一条按钮展开 / 收起 */
+.md-m2 .code-long { --code-fold-lines: 30; scroll-margin-top: calc(var(--site-header-height) + 20px); }
+.md-m2 .code.is-folded .code-body { position: relative; max-height: calc(16px + var(--code-fold-lines) * 23.5px); overflow: hidden; }
+.md-m2 .code.is-folded .code-body::after { content: ""; position: absolute; inset: auto 0 0; height: 84px; background: linear-gradient(rgba(255, 255, 255, 0), #fff); pointer-events: none; }
+.md-m2 .code-fold { display: block; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--site-line); background: var(--site-paper); font: 500 12.5px var(--sans); color: var(--site-body); cursor: pointer; transition: color 120ms, background-color 120ms; }
+.md-m2 .code-fold:hover { color: var(--site-ink); background: var(--site-canvas-soft); }
+.md-m2 .code-fold:focus-visible { outline-offset: -3px; }
+@media print {
+  .md-m2 .code.is-folded .code-body { max-height: none; }
+  .md-m2 .code.is-folded .code-body::after, .md-m2 .code-fold { display: none; }
+}
 
 /* 上一篇 / 下一篇 */
 .post-next { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 72px; padding-top: 32px; border-top: 1px solid var(--site-line); }

@@ -69,6 +69,17 @@
 .docs-prose pre { margin: 0; padding: 16px 18px; overflow: auto; font: 13.5px/1.75 var(--mono); color: var(--site-ink); background: transparent; }
 .docs-prose pre code { font: inherit; }
 .docs-prose .code-wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 超过 80 行的代码块：有脚本时先露 30 行，底下一条按钮展开 / 收起（和博客同一套，见 scripts/code-fold.ts） */
+.docs-prose .code-long { --code-fold-lines: 30; scroll-margin-top: calc(var(--site-header-height) + 20px); }
+.docs-prose .code.is-folded .code-body { position: relative; max-height: calc(16px + var(--code-fold-lines) * 13.5px * 1.75); overflow: hidden; }
+.docs-prose .code.is-folded .code-body::after { content: ""; position: absolute; inset: auto 0 0; height: 84px; background: linear-gradient(transparent, var(--site-paper)); pointer-events: none; }
+.docs-prose .code-fold { display: block; width: 100%; padding: 10px 16px; border: 0; border-top: 1px solid var(--site-line); background: none; font: 500 12.5px var(--sans); color: var(--site-body); cursor: pointer; }
+.docs-prose .code-fold:hover { color: var(--site-ink); background: var(--site-canvas-soft); }
+.docs-prose .code-fold:focus-visible { outline-offset: -3px; }
+@media print {
+  .docs-prose .code.is-folded .code-body { max-height: none; }
+  .docs-prose .code.is-folded .code-body::after, .docs-prose .code-fold { display: none; }
+}
 
 /* 上一篇 / 下一篇与页脚 */
 .docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 72px; }

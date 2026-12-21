@@ -110,8 +110,10 @@ const neighbours = [
 </BaseLayout>
 <script>
 import { initializeCodeCopy } from "../../scripts/code-copy";
+import { initializeCodeFold } from "../../scripts/code-fold";
 import { initializeTocSpy } from "../../scripts/toc-spy";
 initializeCodeCopy();
+initializeCodeFold();
 initializeTocSpy();
 // 目录：宽屏挂在正文右侧、一直展开；放不下时是正文上方的一行，默认收起。
 const toc = document.querySelector<HTMLDetailsElement>(".post-toc");
