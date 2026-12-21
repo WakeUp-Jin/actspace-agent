@@ -1,0 +1,65 @@
+---
+// 原型 C「改前改后」：同一个任务做两遍。左边是改之前：一次 pnpm test 的输出把上下文冲满，被迫压缩；
+// 中间是这条修改走过的四步；右边是改之后：输出只留开头和结尾，上下文还有余量。
+// 阶段（data-phase）：1 左边跑命令 · 2 左边被迫压缩 · 3–6 中间四步 · 7 右边跑命令 · 8 右边做完。脚本在 scripts/evolve-lab.ts。
+import { evalAfter, evalBefore, evalFull, labRun, labSteps, versionFrom, versionTo } from '../../../lib/evolve-lab';
+import { sitePath } from '../../../lib/site-path';
+
+// 改之前那一屏滚过去的输出：样子照 vitest 的逐文件报告，内容是编的。
+const suites = ['auth/session', 'auth/callback', 'auth/token', 'api/users', 'api/orders', 'lib/validate', 'lib/format', 'pages/login', 'pages/signup', 'store/cart', 'store/profile', 'utils/date', 'utils/retry'];
+const flood = Array.from({ length: 30 }, (_, index) => {
+  const failed = index === 1;
+  return { failed, text: `${failed ? '✗' : '✓'} ${suites[index % suites.length]}${index >= suites.length ? `.${Math.floor(index / suites.length) + 1}` : ''}.test.ts (${6 + ((index * 5) % 17)} tests) ${18 + ((index * 37) % 240)}ms` };
+});
+const head = ['$ pnpm test', 'RUN  v3.2.4 /Users/mock/acme-web', flood[0].text];
+const tail = ['✗ auth/callback.test.ts > refreshes token before redirect', 'Test Files  1 failed | 85 passed (86)', 'Tests  2 failed | 410 passed (412)'];
+const facts = ['bash 输出占 34% 的上下文', '2 个文件，+4 −1', `${evalBefore} → ${evalAfter} / ${evalFull}`, '你批准，空闲后生效'];
+const omitted = (labRun.lines - labRun.kept).toLocaleString('en-US');
+const total = labRun.lines.toLocaleString('en-US');
+---
+<div class="ev-c" data-ev="c" data-phase="0">
+  <div class="ev-c-col is-before">
+    <p class="ev-c-label"><b>改之前</b>Harness {versionFrom}</p>
+    <div class="window">
+      <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>{labRun.session}</span></div>
+      <div class="ev-chat">
+        <p class="ev-user" data-at="1">登录回调偶尔失败，修一下，跑一遍测试。</p>
+        <div class="ev-tool" data-at="1">
+          <p class="ev-tool-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12 17h7"/></svg>Bash · {labRun.command}<small>{total} 行</small></p>
+          <div class="ev-out is-flood" aria-hidden="true"><div>{flood.map((line) => <span class:list={{ 'is-bad': line.failed }}>{line.text}</span>)}</div></div>
+          <p class="sr-only">{total} 行输出全部进了上下文。</p>
+        </div>
+        <p class="ev-divider" data-at="2"><span>上下文已压缩 · 193K → 66K</span></p>
+        <p class="ev-agent" data-at="2">前面读过的文件被压成了摘要。我重新读一遍 callback.ts 再继续。</p>
+      </div>
+      <div class="ev-meter" data-at="1" style="--from:41%;--to:97%"><span>上下文峰值</span><i></i><em><b data-meter="41,97">97</b>%</em></div>
+    </div>
+    <p class="ev-c-result" data-at="2"><b>压缩 1 次</b>，重读 3 个文件</p>
+  </div>
+
+  <div class="ev-c-mid">
+    <p>中间是这条修改</p>
+    <ol aria-label="这条修改的四步">
+    {labSteps.map((step, index) => <li data-at={index + 3}><i aria-hidden="true">{index + 1}</i><span><strong data-serif>{step.title}</strong><small>{facts[index]}</small></span></li>)}
+    </ol>
+  </div>
+
+  <div class="ev-c-col is-after">
+    <p class="ev-c-label"><b>改之后</b>Harness {versionTo}</p>
+    <div class="window">
+      <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>{labRun.session}</span></div>
+      <div class="ev-chat">
+        <p class="ev-user" data-at="7">登录回调偶尔失败，修一下，跑一遍测试。</p>
+        <div class="ev-tool" data-at="7">
+          <p class="ev-tool-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12 17h7"/></svg>Bash · {labRun.command}<small>留 {labRun.kept} 行</small></p>
+          <div class="ev-out" aria-hidden="true"><div>{head.map((line) => <span>{line}</span>)}<b>… 省略 {omitted} 行 …</b>{tail.map((line, index) => <span class:list={{ 'is-bad': index === 0 }}>{line}</span>)}</div></div>
+          <p class="sr-only">只留开头 50 行和结尾 50 行，中间省略 {omitted} 行。</p>
+        </div>
+        <p class="ev-agent" data-at="8">2 个用例失败，都在 auth/callback.test.ts。回调里少等了一次 token 刷新，已经补上，测试全部通过。</p>
+      </div>
+      <div class="ev-meter" data-at="7" style="--from:41%;--to:44%"><span>上下文峰值</span><i></i><em><b data-meter="41,44">44</b>%</em></div>
+    </div>
+    <p class="ev-c-result" data-at="8"><b>没有压缩</b>，一次做完</p>
+  </div>
+</div>
+<p class="loop-more ev-c-more"><a class="link" href={sitePath('/docs/harness-evolution/')}>了解 Harness 自进化</a></p>

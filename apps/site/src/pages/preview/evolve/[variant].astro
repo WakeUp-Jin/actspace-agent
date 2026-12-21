@@ -1,0 +1,43 @@
+---
+// 「Harness 自进化的流程」的四版原型，给人挑的：/preview/evolve/a/ … /d/。
+// 选定一版之后搬进首页的 components/home/EvolveLoop.astro，其余连同这一页一起删。/preview/ 下的页面不进站点地图。
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import Switcher from '../../../components/preview/evolve/Switcher.astro';
+import VariantLoop from '../../../components/preview/evolve/VariantLoop.astro';
+import VariantPipeline from '../../../components/preview/evolve/VariantPipeline.astro';
+import VariantBeforeAfter from '../../../components/preview/evolve/VariantBeforeAfter.astro';
+import VariantOvernight from '../../../components/preview/evolve/VariantOvernight.astro';
+import { variants, type VariantId } from '../../../lib/evolve-lab';
+import '../../../styles/home.css';
+import '../../../styles/evolve-lab.css';
+
+export function getStaticPaths() {
+  return variants.map((item) => ({ params: { variant: item.id } }));
+}
+const id = Astro.params.variant as VariantId;
+const current = variants.find((item) => item.id === id) ?? variants[0];
+---
+<BaseLayout title={`原型 ${current.id.toUpperCase()} · ${current.name} | ActSpace`} description="「Harness 自进化的流程」这一屏的原型，开发时对比用。">
+  <meta name="robots" content="noindex" slot="head" />
+  <main id="main-content" class="home ev-page">
+    <Switcher current={current.id} />
+    <section class="band band-white ev-band" aria-labelledby="loop-title">
+      <div class="wrap">
+        <div class="head">
+          <h2 id="loop-title">Harness 自进化的流程</h2>
+          <p>每条修改经过发现、修改、评估，由你批准后生效。</p>
+        </div>
+        {current.id === 'a' && <VariantLoop />}
+        {current.id === 'b' && <VariantPipeline />}
+        {current.id === 'c' && <VariantBeforeAfter />}
+        {current.id === 'd' && <VariantOvernight />}
+        <p class="ev-foot"><span>界面示意，数据是示例</span><button type="button" data-ev-replay>重播</button></p>
+      </div>
+    </section>
+    <section class="band ev-after" aria-hidden="true"><div class="wrap"><p>（首页上这一屏下面接「ActSpace 有何不同」，这里留一段空白，方便看滚出去的样子。）</p></div></section>
+  </main>
+</BaseLayout>
+<script>
+  import { initializeEvolveLab } from '../../../scripts/evolve-lab';
+  initializeEvolveLab();
+</script>

@@ -1,0 +1,74 @@
+---
+// 原型 A「闭环」：四步围成一圈，中间是 Agent 和它的 Harness 版本。一条修改顺时针走完一圈，
+// 批准后从「审批」流进中间，版本从 v12 跳到 v13，然后回到「发现」开始下一圈。右边是当前这一步的界面。
+// 阶段（data-phase）：1 发现 · 2 修改 · 3 评估 · 4 审批 · 5 生效 · 6 下一轮。脚本在 scripts/evolve-lab.ts。
+import { Image } from 'astro:assets';
+import mark from '../../../assets/brand/actspace-mark.png';
+import EvolveDecision from '../../home/EvolveDecision.astro';
+import PanelEdit from './PanelEdit.astro';
+import PanelEval from './PanelEval.astro';
+import PanelFind from './PanelFind.astro';
+import { evolveExample, evolveFindings } from '../../../lib/home-features';
+import { evalAfter, evalBefore, evalFull, labSteps, versionFrom, versionTo } from '../../../lib/evolve-lab';
+import { sitePath } from '../../../lib/site-path';
+
+const waiting = evolveFindings.filter((item) => !item.follow);
+const plugs = Array.from({ length: 14 }, (_, index) => index);
+---
+<div class="ev-a" data-ev="a" data-phase="0" style="--pos:0">
+  <div class="ev-a-side">
+    <div class="ev-ring">
+      <svg viewBox="0 0 520 520" aria-hidden="true">
+        <circle class="ring-base" cx="260" cy="260" r="200"/>
+        <circle class="ring-run" cx="260" cy="260" r="200" pathLength="4" transform="rotate(-90 260 260)"/>
+        <path class="ring-feed" d="M112 260H152" pathLength="1"/>
+      </svg>
+      <div class="ring-comet" aria-hidden="true"><i></i></div>
+      <div class="ring-nodes" role="tablist" aria-label="一条修改的四步">
+        {labSteps.map((step, index) => <button type="button" role="tab" class="ring-node" data-pos={index} data-go={index + 1} id={`ring-${step.id}`} aria-controls={`ring-panel-${step.id}`} aria-selected="false" tabindex={index === 0 ? 0 : -1}>
+          <i aria-hidden="true">{index + 1}</i><span data-serif>{step.title}</span>
+        </button>)}
+      </div>
+      <div class="ring-core">
+        <Image src={mark} alt="" width={96} format="webp" quality={88} />
+        <p class="core-name">你的 Agent</p>
+        <p class="core-ver">Harness <span class="flip" aria-hidden="true"><b>{versionFrom}</b><b>{versionTo}</b></span><span class="sr-only">{versionFrom}，批准后 {versionTo}</span></p>
+        <div class="core-plugs" aria-hidden="true">{plugs.map(() => <i></i>)}<i class="is-new"></i></div>
+        <p class="core-round">第 <span class="flip" aria-hidden="true"><b>1</b><b>2</b></span> 轮</p>
+      </div>
+    </div>
+    <p class="ev-a-say ev-swap" aria-live="polite">
+      {labSteps.map((step, index) => <span data-at={index + 1} data-until={index + 2}>{step.body}</span>)}
+      <span data-at="5" data-until="6">批准后，空闲时生效。Harness 升到 {versionTo}。</span>
+      <span data-at="6">下一轮，它用 {versionTo} 再跑一遍。</span>
+    </p>
+  </div>
+
+  <div class="ev-a-stage">
+    <div class="ev-panels">
+      <div class="ev-panel" role="tabpanel" id="ring-panel-find" aria-labelledby="ring-find" data-at="1" data-until="2"><div class="window"><div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div><PanelFind /></div></div>
+      <div class="ev-panel" role="tabpanel" id="ring-panel-edit" aria-labelledby="ring-edit" data-at="2" data-until="3"><div class="window"><div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div><PanelEdit /></div></div>
+      <div class="ev-panel" role="tabpanel" id="ring-panel-eval" aria-labelledby="ring-eval" data-at="3" data-until="4"><div class="window"><div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div><PanelEval /></div></div>
+      <div class="ev-panel" role="tabpanel" id="ring-panel-decide" aria-labelledby="ring-decide" data-at="4" data-until="5"><EvolveDecision before={evalBefore} after={evalAfter} full={evalFull} /></div>
+      <div class="ev-panel" data-at="5">
+        <div class="window">
+          <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="pane">
+            <p class="pane-title">已生效的修改</p>
+            <p class="pane-sub">加载失败自动回到上一个版本</p>
+            <ol class="ev-log">
+              <li class="is-new" style="--i:0"><b>{versionTo}</b><span><strong>{evolveExample.title}</strong><small>{evolveExample.kind} · 今天 09:12 批准 · 评估 {evalBefore} → {evalAfter} / {evalFull}</small></span></li>
+              <li style="--i:1"><b>{versionFrom}</b><span><strong>上一个版本</strong><small>留着，随时可以回滚</small></span></li>
+            </ol>
+            <p class="ev-log-head" style="--i:2">还有 {waiting.length} 条等你批准</p>
+            <ul class="ev-queue">
+              {waiting.map((item, index) => <li style={`--i:${index + 3}`}><span>{item.fix}</span><small>{item.kind}</small></li>)}
+            </ul>
+            <p class="ev-next" style={`--i:${waiting.length + 3}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4h-4"/></svg>明天 03:00，Harness 工程师用 {versionTo} 再跑一遍</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="loop-more"><a class="link" href={sitePath('/docs/harness-evolution/')}>了解 Harness 自进化</a></p>
+  </div>
+</div>
