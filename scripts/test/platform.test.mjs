@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
+import { PROCESSES, compareProcess, measureDesktopMain } from "../check-startup-budget.mjs";
 
 const win = process.platform === "win32";
 const mac = process.platform === "darwin";
@@ -604,4 +605,16 @@ if (archive || process.env.ACTSPACE_TEST_DESKTOP === "1") {
     assert.equal(existsSync(join(home, "host-launcher/.writer-lock")), false);
     await Promise.all([assertExited(message.renderer), assertExited(message.host)]);
   });
+
+  // The budget counts bytes, which differ with line endings, so it is compared on Linux only
+  // (scripts/check-startup-budget.mjs). Other platforms do not pay for this second launch.
+  if (process.platform === "linux") {
+    test("native: the desktop main process loads no more code before the composer is usable than the startup budget allows", async t => {
+      const { cwd, env } = await fixture(t);
+      const budget = JSON.parse(await readFile(resolve("scripts/startup-budget.json"), "utf8"));
+      const measured = await measureDesktopMain({ app: desktop, command: archive ? executable : undefined, env, cwd });
+      const { problems } = compareProcess(measured, budget.desktopMain, PROCESSES.desktopMain);
+      assert.deepEqual(problems, [], "启动预算超了（修法见 scripts/check-startup-budget.mjs 开头）：\n" + problems.join("\n"));
+    });
+  }
 }

@@ -1,12 +1,10 @@
 /** Real Chromium layout regression; no IPC, application data, or Provider. */
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 import { createServer } from "vite";
 
-const playwrightPath = process.env.ACTSPACE_PLAYWRIGHT_MODULE;
-if (!playwrightPath) throw new Error("Set ACTSPACE_PLAYWRIGHT_MODULE to an installed playwright module.");
-const { chromium } = await import(pathToFileURL(playwrightPath));
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const entry = "/__composer-palette-layout.js";
 const source = `
@@ -77,7 +75,7 @@ async function geometry(page) {
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ channel: "chrome" });
   for (const scenario of cases) for (const width of [480, 1440]) for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: { width, height: scenario.height } });
     const params = new URLSearchParams({ theme, geometry: JSON.stringify({ top: scenario.top, height: scenario.anchorHeight }) });

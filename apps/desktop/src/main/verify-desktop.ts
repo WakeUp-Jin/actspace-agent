@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { Session } from "node:inspector";
 import { setTimeout as delay } from "node:timers/promises";
 import { app, type BrowserWindow } from "electron";
 import { readHostOwner } from "@actspace/agent-host/admin";
@@ -6,7 +7,9 @@ import type { DesktopService } from "./service";
 
 // Only the explicitly requested, isolated CI launch uses this one-way report.
 // Require an actual round-trip, a live preload bridge, a rendered control and
-// a renderer error that reaches the desktop log.
+// a renderer error that reaches the desktop log. The report lists the script
+// files the main process has loaded by then, for the startup budget
+// (scripts/check-startup-budget.mjs).
 export async function verifyDesktop(window: BrowserWindow, service: DesktopService | undefined, logPath: string): Promise<void> {
   if ((process.platform === "win32" || process.platform === "linux") && !app.hasSingleInstanceLock()) {
     throw new Error("Desktop does not own the desktop profile lock");
@@ -31,7 +34,9 @@ export async function verifyDesktop(window: BrowserWindow, service: DesktopServi
         }
         const owner = await readHostOwner(process.env.ACTSPACE_HOME!);
         await verifyRendererErrorLog(window, logPath);
-        process.send?.({ kind: "desktop-ready", arch: process.arch, renderer: window.webContents.getOSProcessId(), host: owner?.pid });
+        const report = { kind: "desktop-ready", arch: process.arch, renderer: window.webContents.getOSProcessId(), host: owner?.pid, modules: loadedScripts() };
+        // The caller quits next. Wait until the report, tens of kilobytes with the list, is written to the pipe.
+        await new Promise<void>(resolve => { if (!process.send) resolve(); else process.send(report, () => resolve()); });
         return;
       }
     } else stable = 0;
@@ -49,4 +54,17 @@ async function verifyRendererErrorLog(window: BrowserWindow, logPath: string): P
     await delay(100);
   }
   throw new Error("Renderer error did not reach the desktop log");
+}
+
+// A debugger that is switched on reports every script the process already
+// holds before `post` returns. CommonJS and ES modules are both scripts.
+function loadedScripts(): string[] {
+  const urls: string[] = [];
+  const session = new Session();
+  session.connect();
+  session.on("Debugger.scriptParsed", ({ params }) => { if (params.url.startsWith("file:")) urls.push(params.url); });
+  session.post("Debugger.enable");
+  session.post("Debugger.disable");
+  session.disconnect();
+  return urls;
 }

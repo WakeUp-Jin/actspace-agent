@@ -16,6 +16,17 @@
       "yaml"
     ]
   },
+  "desktopMain": {
+    "modules": 281,
+    "ownBytes": 1403611,
+    "externalBytes": 249403,
+    "externalPackages": [
+      "@deepseek-ai/cordis",
+      "@deepseek-ai/cordis-plugin-loader",
+      "@deepseek-ai/cosmokit",
+      "ws"
+    ]
+  },
   "renderer": {
     "initialJsBytes": 1780000,
     "initialCssBytes": 271166,
