@@ -21,7 +21,7 @@ ActSpace 的数据分在两个目录：**主目录**（默认 `~/.actspace/`，�
 
 ## 存储接口与当前 JSONL 实现
 
-Session 业务依赖 `@actspace/session-storage` 的 provider/handle 契约；创建、读写、列表、恢复、fork 和投影缓存经同一后端。JSONL 的目录、writer lease、fsync 和物理修复归 `@actspace/session-persistence-jsonl`。独立内存实现验证契约可替换；SQLite/MySQL 作为 Session 事实存储后端尚未实现。当前 `<dataRoot>/cache/usage-read-model.sqlite` 仅为 Usage/历史查询派生索引，通过 Provider 的有界事件读取同步，不能据此推导为已支持 SQLite Session 后端；详见[数据存储结构与职责](core-data-storage-design.md)第 15 节。详见[存储规范](agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)。
+Session 业务依赖 `@actspace/session-storage` 的 provider/handle 契约；创建、读写、列表、恢复、fork 和投影缓存经同一后端。JSONL 的目录、writer lease、fsync 和物理修复归 `@actspace/session-persistence-jsonl`。独立内存实现验证契约可替换；SQLite/MySQL 作为 Session 事实存储后端尚未实现。当前 `<dataRoot>/cache/usage-read-model.sqlite` 仅为 Usage/历史查询派生索引，通过 Provider 的有界事件读取同步，不能据此推导为已支持 SQLite Session 后端；详见[数据存储结构与职责](core-data-storage-design.md)第 15 节。`<dataRoot>/cache/session-summaries.json` 是全局会话列表的摘要，同样是派生数据：重启后 Journal 没变的 Session 不用整份重读。详见[存储规范](agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)。
 
 下列是默认 JSONL 后端的物理布局，不是所有后端必须使用的公共格式：
 

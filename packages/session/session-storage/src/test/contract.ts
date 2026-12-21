@@ -92,5 +92,49 @@ export function storageContract(name: string, fixture: () => Promise<{ storage: 
         const recreated = await f.storage.create(childHeader()); await recreated.close();
       } finally { await f.storage.close(); await f.cleanup(); }
     });
+    it("names each Journal version with a fingerprint that a snapshot of that version carries", async () => {
+      const f = await fixture();
+      try {
+        if (!f.storage.fingerprint) return;
+        expect(await f.storage.fingerprint("contract")).toBeNull();
+        const journal = new SessionJournal({ registry });
+        const message = (id: string) => journal.append({ type: "user/message", eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data: { messageId: id, content: id }, surface: { kind: "append" } });
+        const writer = await f.storage.create(header());
+        await writer.append([message("one")]); await writer.flush();
+        // What the open writer left is a version, and closing the writer does not make another one.
+        const written = await f.storage.fingerprint("contract");
+        expect(written).toEqual(expect.any(String));
+        await writer.close();
+        expect(await f.storage.fingerprint("contract")).toBe(written);
+        expect((await f.storage.inspect("contract")).fingerprint).toBe(written);
+
+        const next = await f.storage.open("contract", "write");
+        await next.append([message("two")]); await next.flush(); await next.close();
+        const grown = await f.storage.fingerprint("contract");
+        expect(grown).toEqual(expect.any(String));
+        expect(grown).not.toBe(written);
+        expect((await f.storage.inspect("contract")).fingerprint).toBe(grown);
+
+        if (!f.storage.rewritePrefix) return;
+        await f.storage.rewritePrefix("contract", { expectedLastSeq: 1, cutSeq: 1, closing: [], label: "rewind-a" });
+        const rewound = await f.storage.fingerprint("contract");
+        expect(rewound).toEqual(expect.any(String));
+        expect([written, grown]).not.toContain(rewound);
+        expect((await f.storage.inspect("contract")).fingerprint).toBe(rewound);
+      } finally { await f.storage.close(); await f.cleanup(); }
+    });
+    it("keeps derived data by name, apart from the Sessions", async () => {
+      const f = await fixture();
+      try {
+        if (!f.storage.readDerived || !f.storage.writeDerived) return;
+        expect(await f.storage.readDerived("summaries")).toBeNull();
+        await f.storage.writeDerived("summaries", "one");
+        await f.storage.writeDerived("other", "else");
+        await f.storage.writeDerived("summaries", "two");
+        expect(await f.storage.readDerived("summaries")).toBe("two");
+        expect(await f.storage.readDerived("other")).toBe("else");
+        expect(await f.storage.listSessionIds()).toEqual([]);
+      } finally { await f.storage.close(); await f.cleanup(); }
+    });
   });
 }
