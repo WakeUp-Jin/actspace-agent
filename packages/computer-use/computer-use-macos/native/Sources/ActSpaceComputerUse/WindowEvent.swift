@@ -6,8 +6,10 @@ import Carbon.HIToolbox
 struct WindowEvent: Equatable, Codable {
     let id: CGWindowID
     let geometry: Geometry
+    var generation: ProcessGeneration?
 
     func isOwned(by pid: pid_t) -> Bool {
+        if let generation, (try? ProcessGeneration.current(pid)) != generation { return false }
         guard pid > 0, id != 0,
               let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
               let row = rows.first, row[kCGWindowNumber as String] as? CGWindowID == id else { return false }

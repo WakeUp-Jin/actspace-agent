@@ -1,6 +1,6 @@
 import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComputerUseSelectInput, ComputerUseState, SessionCreateInput } from "@actspace/shared";
 import { App } from "../App";
 import { Composer, type ComposerProps } from "../components/Composer";
@@ -31,7 +31,12 @@ async function confirm(user: ReturnType<typeof userEvent.setup>) {
 }
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-describe("操控电脑 · 本机主会话", () => {
+describe("操控电脑 · 本机插件", () => {
+  beforeEach(() => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    return () => platform.mockRestore();
+  });
+
   it("saves cursor feedback for the next selection and keeps the current grant and plugin state", async () => {
     const user = userEvent.setup();
     const { db, bridge } = setupBridge({}, "computer-use");
@@ -111,7 +116,9 @@ describe("操控电脑 · 本机主会话", () => {
     expect(await bridge.computerUse.getState(input)).toEqual({ status: "idle" });
     expect(await screen.findByRole("switch", { name: "显示操作光标" })).toBeChecked();
   });
+});
 
+describe("操控电脑 · 本机主会话", () => {
   it("uses at most one poll per second, keeps identical snapshots stable and stops after emergency revocation", async () => {
     vi.useFakeTimers();
     try {

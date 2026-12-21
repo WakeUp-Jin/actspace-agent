@@ -413,6 +413,10 @@ for (const enabled of [false, true]) test(`computer-use desktop admission (enabl
   assert.equal(registration.loaded, expected);
   const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
   assert.equal(client.supports("computerUse.getState"), expected);
+  for (const name of ["computerUse.permissions", "computerUse.resetApplications"])
+    assert.equal(client.supports(name), process.platform === "darwin");
+  for (const name of ["computerUse.applicationRequest", "computerUse.decideApplication"])
+    assert.equal(client.supports(name), expected);
   if (expected) assert.equal((await client.call("computerUse.getState", { sessionId })).status, "idle");
   else await assert.rejects(client.call("computerUse.getState", { sessionId }));
   await assert.rejects(client.call("computerUse.resume", { sessionId, forged: true }));

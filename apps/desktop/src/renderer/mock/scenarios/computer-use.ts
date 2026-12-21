@@ -1,8 +1,11 @@
-/** 选窗、拒权、后台暂停、前台交接和截图回看。只用内存与示意图，绝不读桌面或投递输入。 */
-import { COMPUTER_USE_RENDERER_ID, type ComputerUseState, type ComputerUseToolPreview } from "@actspace/shared";
+/** 系统权限、应用审批、手动选窗、后台暂停、前台交接和截图回看。只用内存与示意图，绝不读桌面或投递输入。 */
+import { COMPUTER_USE_RENDERER_ID, type ComputerUseApplicationRequest, type ComputerUseState, type ComputerUseToolPreview } from "@actspace/shared";
+import type { TaskRecord } from "@actspace/shared/runtime-v2";
 import type { MockClock } from "../clock";
+import { createComputerUsePermissions } from "../computer-use-permissions";
 import { mockUsableModels } from "../fixtures";
 import type { MockHandlers } from "../handlers";
+import { appendMockMessage, emptyTaskSnapshot, requireSession } from "../mock-db";
 import { mockPluginList } from "../plugins-fixture";
 import { lastRunId, seedSession } from "./seed";
 
@@ -29,6 +32,8 @@ function sampleImage() {
 export function computerUseScenario(clock: MockClock): MockHandlers {
   const { db } = clock;
   const params = new URLSearchParams(window.location.search);
+  const permissions = createComputerUsePermissions(params);
+  const approval = params.get("approval");
   let loaded = params.get("plugin") !== "off";
   const picker = params.get("picker");
   db.settingsV4.settings.tools.plugins = { ...db.settingsV4.settings.tools.plugins, "computer-use": loaded };
@@ -67,10 +72,92 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
     state = { status: "idle" };
     return state;
   };
+
+  // Only the approval fixtures replace the mock reply. The default scene still exercises the manual picker.
+  const granted = new Set<string>();
+  const ready = () => loaded && db.settingsV4.settings.tools.plugins?.["computer-use"] === true;
+  type Call = { sessionId: string; agentRunId: string; toolCallId: string; requestId: string; details: ComputerUseApplicationRequest };
+  let call: Call | undefined;
+  function bind({ sessionId, details }: Call) {
+    owner = sessionId;
+    state = { status: "active", mode: "background", title: details.name };
+  }
+  function finish(reason: "deny" | "stop" | "abort") {
+    clear();
+    if (!call) return;
+    const { sessionId, agentRunId } = call;
+    call = undefined;
+    db.pendingApprovals.delete(sessionId);
+    db.tasks.set(sessionId, { ...emptyTaskSnapshot(sessionId), revision: (db.tasks.get(sessionId)?.revision ?? 0) + 1 });
+    if (reason === "abort") {
+      clock.emit("agentStream", { type: "agent_run_aborted", sessionId, agentRunId });
+    } else {
+      const text = reason === "deny" ? "已拒绝操控请求。" : "已停止操控。";
+      const message = appendMockMessage(db, requireSession(db, sessionId), "assistant", text, agentRunId);
+      clock.emit("agentStream", { type: "agent_run_finished", sessionId, agentRunId, resultEventIds: [message.id] });
+    }
+  }
+  function begin(sessionId: string, agentRunId: string, submissionId: string, userInput: string) {
+    const calendar = userInput.includes("日历");
+    const name = calendar ? "日历" : "备忘录";
+    const purpose = calendar ? "查看周三的设计走查安排。" : "在项目周报里添加「已核对」标记。";
+    const windows = !calendar && (approval === "multi" || approval === "allowed") ? ["项目周报 · 设计组", "项目周报 · 开发组"] : [];
+    const alreadyAllowed = granted.has(name) || requireSession(db, sessionId).permissionMode === "full-access";
+    const requestId = db.nextId("approval");
+    const toolCallId = db.nextId("call");
+    call = { sessionId, agentRunId, toolCallId, requestId, details: { name, purpose, windows, alreadyAllowed } };
+    const revision = (db.tasks.get(sessionId)?.revision ?? 0) + 1;
+    const task: TaskRecord = {
+      taskId: submissionId, submissionId, content: userInput, acceptedSeq: revision,
+      state: "claimed", targetRunId: null, runId: agentRunId, continuationOf: null,
+    };
+    db.tasks.set(sessionId, {
+      ...emptyTaskSnapshot(sessionId), revision, tasks: [task],
+      runs: [{ runId: agentRunId, taskId: submissionId, state: "running", configuration: {}, result: null,
+        harness: { harnessId: "mock", generationId: "mock", revision: 1 } }],
+    });
+    clock.emit("agentStream", { type: "agent_run_started", sessionId, agentRunId });
+    if (alreadyAllowed && !windows.length) {
+      bind(call);
+    } else {
+      const pending = { requestId, toolName: "computer_use", summary: "操控电脑", reason: purpose };
+      const preview = { kind: "generic", title: "操控电脑", content: "" } as const;
+      db.pendingApprovals.set(sessionId, [{
+        ...pending, createdAt: Date.now(), expiresAt: Date.now() + 3_600_000, recovery: { agentRunId, toolCallId, preview },
+      }]);
+      clock.emit("agentStream", { type: "tool_approval_required", sessionId, agentRunId, toolCallId, preview, ...pending });
+    }
+    return { task, revision, durableSeq: null };
+  }
+  if (approval && ready() && !params.has("permissions")) {
+    if (approval === "allowed" || approval === "auto") granted.add("备忘录");
+    const question = "请在备忘录的项目周报里加上「已核对」。";
+    const seeded = seedSession(db, { title: "核对项目周报", minutesAgo: 0, turns: [[question, null]] });
+    begin(seeded.id, lastRunId(seeded), db.nextId("submission"), question);
+  }
   return {
+    ...(approval ? {
+      tasks: {
+        submit: async ({ sessionId, userInput, submissionId, agentRunId }) => {
+          const access = await permissions({});
+          if (!ready() || !access.screenRecording || !access.accessibility || call || owner) {
+            return { status: "submission-failed", acknowledgement: "rejected", message: "请先停止现有操控，或检查插件与系统权限。" };
+          }
+          const id = agentRunId ?? db.nextId("run");
+          appendMockMessage(db, requireSession(db, sessionId), "user", userInput, id);
+          return begin(sessionId, id, submissionId, userInput);
+        },
+        abort: async ({ sessionId, agentRunId }) => {
+          if (call?.sessionId !== sessionId || call.agentRunId !== agentRunId) return false;
+          finish("abort");
+          return true;
+        },
+      },
+      approvals: { submit: async () => ({ ok: false, reason: "请在本机会话中处理操控请求。" }) },
+    } : {}),
     app: {
       relaunch: async () => {
-        clear();
+        finish("abort");
         loaded = db.settingsV4.settings.tools.plugins?.["computer-use"] === true;
         clock.emit("settingsChanged", { revision: db.settingsV4.revision, changedNamespaces: ["tools"] });
       },
@@ -88,9 +175,37 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
       }) }),
     },
     computerUse: {
+      permissions,
+      resetApplications: async () => {
+        granted.clear();
+        finish("abort");
+        return { ok: true };
+      },
+      applicationRequest: async ({ sessionId, requestId }) => {
+        if (!ready() || approval === "missing" || owner || call?.sessionId !== sessionId || call.requestId !== requestId) return null;
+        return call.details;
+      },
+      decideApplication: async ({ sessionId, requestId, decision, windowIndex }) => {
+        const details = await clock.bridge.computerUse.applicationRequest({ sessionId, requestId });
+        if (!details || !call || call.requestId !== requestId || owner) throw new Error("Request expired");
+        const needsWindow = decision !== "deny" && details.windows.length > 0;
+        if ((decision !== "deny" && decision !== (details.alreadyAllowed ? "choose" : "always")) ||
+          (needsWindow ? windowIndex === undefined || !Number.isInteger(windowIndex) || !details.windows[windowIndex] : windowIndex !== undefined)) {
+          throw new Error("Invalid choice");
+        }
+        db.pendingApprovals.delete(sessionId);
+        const { toolCallId, agentRunId } = call;
+        clock.emit("agentStream", { type: "tool_approval_resolved", sessionId, agentRunId, toolCallId, requestId, decision: decision === "deny" ? "deny" : "once" });
+        if (decision === "deny") finish("deny");
+        else {
+          if (decision === "always") granted.add(details.name);
+          bind(call);
+        }
+        return { ok: true };
+      },
       getState: async ({ sessionId }) => {
-        if (sessionId === owner && state.status === "waiting" && (db.tasks.get(sessionId)?.revision ?? 0) > selectedAtRevision) {
-          const { mode } = state;
+        if (sessionId === owner && state.status === "waiting" && (call || (db.tasks.get(sessionId)?.revision ?? 0) > selectedAtRevision)) {
+          const { mode, title } = state;
           state = pauseOnObservation
             ? { status: "paused", reason: pauseOnObservation, mode, title }
             : { status: "active", mode, title };
@@ -99,7 +214,9 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
         return current(sessionId);
       },
       select: async ({ sessionId, mode = "background" }) => {
-        if (!loaded || owner) return current(sessionId);
+        if (!ready() || owner || call) return current(sessionId);
+        const access = await permissions({});
+        if (!access.screenRecording || !access.accessibility) return { status: "idle", reason: !access.screenRecording ? "screen_denied" : "input_denied" };
         if (picker === "cancel") return { status: "idle", reason: "cancelled" };
         if (picker === "screen" || picker === "input") return { status: "idle", reason: picker === "screen" ? "screen_denied" : "input_denied" };
         if (picker === "busy") return { status: "busy", reason: "busy" };
@@ -113,17 +230,20 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
       },
       pause: async ({ sessionId }) => {
         if (sessionId === owner && (state.status === "active" || state.status === "waiting")) {
-          state = { status: "paused", reason: "paused", mode: state.mode, title };
+          state = { status: "paused", reason: "paused", mode: state.mode, title: state.title };
         }
         return current(sessionId);
       },
       resume: async ({ sessionId }) => {
         if (sessionId === owner && state.status === "paused") {
-          state = { status: "waiting", mode: state.mode, title };
+          state = { status: "waiting", mode: state.mode, title: state.title };
         }
         return current(sessionId);
       },
-      stop: async ({ sessionId }) => sessionId === owner ? clear() : current(sessionId),
+      stop: async ({ sessionId }) => {
+        if (sessionId === owner || sessionId === call?.sessionId) finish("stop");
+        return current(sessionId);
+      },
     },
     sessions: {
       readArtifact: async ({ sessionId, artifactPath }) => {

@@ -64,7 +64,8 @@ final class Events {
         pid = window.identity.pid
         switch window.mode {
         case .foreground: route = .foreground
-        case .background: route = .background(WindowEvent(id: window.identity.id, geometry: geometry))
+        case .background:
+            route = .background(WindowEvent(id: window.identity.id, geometry: geometry, generation: window.generation))
         }
         self.monitor = monitor
     }

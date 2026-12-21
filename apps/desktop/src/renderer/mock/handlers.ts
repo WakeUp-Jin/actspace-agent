@@ -29,6 +29,7 @@ import { createHostModelMock } from "./host-model-mock";
 import { createModelConnectionsMock } from "./model-connections-fixture";
 import { MOCK_HARNESS_STATS_SYNC, mockHarnessStats } from "./harness-stats-fixture";
 import { createMockBundles, mockPluginList, mockPythonRuntimeStatus } from "./plugins-fixture";
+import { createComputerUsePermissions } from "./computer-use-permissions";
 import { mockUsageActivity } from "./usage-stats-fixture";
 import { createSpaceMock } from "./space-handlers";
 import { mockSpaceStoreOf } from "./space-store";
@@ -71,7 +72,13 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
 
   return {
     ...createSpaceMock(clock),
-    computerUse: { getState: disabled, select: disabled, pause: disabled, resume: disabled, stop: disabled },
+    computerUse: {
+      permissions: createComputerUsePermissions(new URLSearchParams("permissions=none")),
+      resetApplications: async () => ({ ok: true }),
+      applicationRequest: async () => null,
+      decideApplication: async () => { throw new Error("No pending computer use request"); },
+      getState: disabled, select: disabled, pause: disabled, resume: disabled, stop: disabled,
+    },
     app: {
       getBootstrapState: async () => db.bootstrap, relaunch: async () => undefined,
       getLocalServiceNotice: async () => null, retryLocalService: async () => undefined,

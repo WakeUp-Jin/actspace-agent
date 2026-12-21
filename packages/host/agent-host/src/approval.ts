@@ -44,8 +44,17 @@ export class HostApprovalBroker {
       this.#emit(request.sessionId);
     });
   }
+  /** Application requests require an extra local check and a Host-owned window selection. */
+  decideApplication(sessionId: string, requestId: string, kind: "once" | "deny") {
+    const { decision, request } = this.#prepare(sessionId, requestId, kind);
+    if (request.pluginId !== "actspace.computer-use" || request.toolName !== "computer_use")
+      throw new HostRequestError("Invalid application request");
+    this.#pending.get(requestId)!.settle(decision);
+  }
   decide(sessionId: string, requestId: string, kind: "once" | "session" | "deny", suggestionId?: string, reason?: string): void {
-    const { decision } = this.#prepare(sessionId, requestId, kind, suggestionId, reason);
+    const { decision, request } = this.#prepare(sessionId, requestId, kind, suggestionId, reason);
+    if (request.pluginId === "actspace.computer-use" && request.toolName === "computer_use")
+      throw new HostError("FORBIDDEN", "This request must be answered from the initiating desktop");
     this.#pending.get(requestId)!.settle(decision);
   }
   prepareMember(answer: Answer, afterSeq: number) {

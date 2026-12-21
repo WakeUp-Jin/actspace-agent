@@ -34,6 +34,7 @@
 ├── prompts/main-agent.md  设置页「主 Agent 系统提示词」编辑的文件
 ├── host.json              启动配置和工作区等服务参数
 ├── service-settings.json  服务设置、模型配置和密钥引用
+├── computer-use-applications.json  本机操控电脑的应用身份摘要，首次记住或重置时写入
 ├── secrets.json           模型和工具的密钥，明文，权限 0600
 ├── workspaces.json        工作区列表
 ├── sessions/<会话 id>/    会话日志、命令日志、transcript.md

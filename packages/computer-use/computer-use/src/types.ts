@@ -3,6 +3,7 @@ import { isComputerUseErrorCode, type ComputerUseActionName, type ComputerUseDel
 export { isComputerUseMode, isComputerUsePauseReason } from "@actspace/shared";
 export type {
   ComputerUseActionName, ComputerUseDelivery, ComputerUseErrorCode, ComputerUseMode, ComputerUseState, ComputerUseToolPreview,
+  ComputerUseSystemPermission, ComputerUseSystemPermissions,
 } from "@actspace/shared";
 
 export const COMPUTER_USE_PLUGIN_ID = "actspace.computer-use";
@@ -32,7 +33,7 @@ export type ComputerUseInput =
   | { readonly action: "key"; readonly key: ComputerUseKey };
 
 export type ComputerUseLiveAction =
-  | { readonly action: "screenshot" }
+  | { readonly action: "screenshot"; readonly application?: string; readonly purpose?: string }
   | { readonly action: "wait"; readonly ms: number }
   | (ComputerUseInput & { readonly frameId: string });
 
@@ -97,9 +98,20 @@ export interface ComputerUseTarget {
   close(): Promise<void>;
 }
 
+/** The Host keeps native identities private. A new request must resolve live windows again. */
+export type ComputerUseApplication = {
+  readonly id: string;
+  readonly name: string;
+  readonly windows: readonly { readonly id: string; readonly title: string }[];
+};
+export type ComputerUseBinding = { readonly applicationId: string; readonly windowId: string };
+
 export interface ComputerUseProvider {
+  permissions?(request?: import("@actspace/shared").ComputerUseSystemPermission): Promise<import("@actspace/shared").ComputerUseSystemPermissions>;
+  resolveApplication?(application: string, signal: AbortSignal): Promise<ComputerUseApplication>;
   /** Acquire the same exclusive desktop lock across Host installations before opening the system picker. */
   select(input: {
+    readonly target?: ComputerUseBinding;
     readonly mode: ComputerUseMode;
     readonly signal: AbortSignal;
     readonly onEvent: (event: ComputerUseProviderEvent) => void;

@@ -12,7 +12,10 @@ export function permissionModeLabel(mode: PermissionMode): string {
 }
 
 /** 切到「完全权限」前的确认文案；设置页的「新会话默认权限」共用。 */
-export const FULL_ACCESS_CONFIRM = { title: "开启完全权限？", description: "命令将不在沙箱中运行，可直接修改本机文件。" } as const;
+export const FULL_ACCESS_CONFIRM = {
+  title: "开启完全权限？",
+  description: "命令将不在沙箱中运行，可直接修改本机文件。启用「操控电脑」后，Agent 可跳过应用审批，截图并操作本机应用。",
+} as const;
 
 // 每种模式一个图标，触发按钮跟着当前模式换，菜单里也能一眼区分。
 const PERMISSION_MODE_META: Record<(typeof PERMISSION_MODES)[number], { icon: LucideIcon }> = {

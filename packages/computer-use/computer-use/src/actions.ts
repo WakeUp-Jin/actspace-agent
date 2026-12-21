@@ -23,7 +23,12 @@ export function isComputerUseAction(value: unknown): value is ComputerUseAction 
   if (!object(value)) return false;
   const { action, frameId } = value;
   const only = (...keys: string[]) => Object.keys(value).every(key => key === "action" || keys.includes(key));
-  if (action === "screenshot") return only();
+  if (action === "screenshot") {
+    if (only()) return true;
+    const plain = (text: unknown, length: number) => typeof text === "string" && text.length <= length &&
+      text.trim().length > 0 && text.trim() === text && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text);
+    return only("application", "purpose") && plain(value.application, 128) && plain(value.purpose, 256);
+  }
   if (action === "wait") return only("ms") && typeof value.ms === "number" && Number.isSafeInteger(value.ms)
     && value.ms > 0 && value.ms <= limits.waitMs;
   if (action === "list_frames") return only("cursor", "limit")

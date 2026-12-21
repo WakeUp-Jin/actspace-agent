@@ -8,7 +8,7 @@ import {
 } from "@actspace/computer-use";
 
 export type Reply = Record<string, unknown>;
-type Operation = "select" | "capture" | "send";
+type Operation = "permissions" | "resolve" | "bind" | "select" | "capture" | "send";
 
 const events: readonly ComputerUseProviderEvent[] = [
   "target_lost",
@@ -26,6 +26,7 @@ const events: readonly ComputerUseProviderEvent[] = [
 const failures: readonly ComputerUseErrorCode[] = [
   ...events,
   "cancelled",
+  "unsupported",
   "busy",
   "paused",
   "invalid_geometry",
@@ -84,7 +85,7 @@ export class Connection {
       let timer = setTimeout(() => this.#fail("timeout"), timeout);
       const cancel = () => {
         if (this.#closing) return;
-        if (op === "select" || !isComputerUsePauseReason(signal.reason)) {
+        if ((op !== "capture" && op !== "send") || !isComputerUsePauseReason(signal.reason)) {
           void this.close();
           return;
         }

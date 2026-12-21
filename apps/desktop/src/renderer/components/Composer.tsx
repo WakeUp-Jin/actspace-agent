@@ -91,7 +91,7 @@ export const Composer = memo(function Composer({
   const overlays = useComposerOverlay();
   // 有队列时运行中也能输入；没有队列的调用方保持运行中锁定输入框。
   const readOnly = readOnlyReason !== undefined;
-  const computer = useComputerUse(Boolean(prepareComputerUse) && target.kind === "local" && !engine && !readOnly, sessionId);
+  const computer = useComputerUse(Boolean(prepareComputerUse) && target.kind === "local" && !engine && !readOnly, sessionId, isStreaming && mode === "agent");
   const inputLocked = (isStreaming && !messageQueue) || readOnly;
   const attachmentState = useComposerAttachments({
     draftKey,

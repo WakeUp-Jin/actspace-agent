@@ -153,6 +153,26 @@ it.each(["getState", "select", "pause", "resume", "stop"] as const)("routes comp
   } finally { ipc.dispose(); }
 });
 
+it.each([
+  ["permissions", {}, { accessibility: true, screenRecording: false }],
+  ["permissions", { request: "screenRecording" }, { accessibility: true, screenRecording: true }],
+  ["resetApplications", {}, { ok: true }],
+  ["applicationRequest", { sessionId: "local", requestId: "r" }, { name: "Notes", purpose: "read", windows: ["A"], alreadyAllowed: false }],
+  ["decideApplication", { sessionId: "local", requestId: "r", decision: "always", windowIndex: 0 }, { ok: true }],
+] as const)("routes computerUse.%s without a forwarding target", async (name, input, output) => {
+  const { ipc, invoke, call } = setup();
+  try {
+    const spec = contract.computerUse[name];
+    call.mockClear().mockResolvedValueOnce(output);
+    await expect(invoke(spec, input)).resolves.toEqual(output);
+    expect(call.mock.calls[0].slice(0, 2)).toEqual([`computerUse.${name}`, input]);
+    expect(call.mock.calls[0][2]).toBeUndefined();
+    await expect(invoke(spec, { ...input, hostId: "peer" })).rejects.toThrow("Invalid local computer use");
+    await expect(invoke(spec, { ...input, sessionId: "host:malformed" })).rejects.toThrow("Invalid local computer use");
+    expect(call).toHaveBeenCalledOnce();
+  } finally { ipc.dispose(); }
+});
+
 it.each(["background", "foreground"])("forwards %s only on computerUse.select", async mode => {
   const { ipc, invoke, call } = setup();
   const input = { sessionId: "local", mode };

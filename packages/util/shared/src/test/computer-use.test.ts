@@ -1,14 +1,17 @@
 import { expect, it } from "vitest";
 import { desktopBridgeRoutes } from "../desktop-bridge";
 import { HOST_METHOD_SPECS, isHostForwardMethod, parseHostRequest } from "../host-protocol";
-import { isComputerUseSelectInput, isComputerUseSessionInput } from "../ipc/computer-use";
+import {
+  isComputerUseApplicationRequestInput, isComputerUseDecideApplicationInput, isComputerUsePermissionsInput,
+  isComputerUseResetApplicationsInput, isComputerUseSelectInput, isComputerUseSessionInput,
+} from "../ipc/computer-use";
 import { isComputerUsePauseReason, isComputerUseToolPreview } from "../computer-use";
 import { coreEvent } from "../runtime-v2";
 
-it("exposes only local, session-scoped user controls without any target or authorization parameters", () => {
+it("exposes only local, session-scoped picker controls without any target or authorization parameters", () => {
   expect(isComputerUseSessionInput({ sessionId: "session" })).toBe(true);
   for (const input of [null, [], {}, { sessionId: " " }, { sessionId: "s\0" }, { sessionId: "x".repeat(129) },
-    { sessionId: "s", windowId: "fake" }, { sessionId: "s", authorized: true }, { sessionId: "s", hostId: "other" }]) {
+    { sessionId: "host:malformed" }, { sessionId: "s", windowId: "fake" }, { sessionId: "s", authorized: true }, { sessionId: "s", hostId: "other" }]) {
     expect(isComputerUseSessionInput(input)).toBe(false);
     expect(isComputerUseSelectInput(input)).toBe(false);
   }
@@ -19,6 +22,53 @@ it("exposes only local, session-scoped user controls without any target or autho
     const request = { jsonrpc: "2.0", id: 1, method, params: { sessionId: "s" } };
     expect(() => parseHostRequest({ ...request, targetHostId: "remote" })).toThrow("Invalid forwarding target");
     expect(() => parseHostRequest({ ...request, forwarded: true })).toThrow("Invalid forwarding target");
+  }
+});
+
+it.each([
+  ["computerUse.permissions", "service", "write", { request: "accessibility" }],
+  ["computerUse.resetApplications", "service", "write", {}],
+  ["computerUse.applicationRequest", "session", "read", { sessionId: "s", requestId: "r" }],
+  ["computerUse.decideApplication", "session", "write", { sessionId: "s", requestId: "r", decision: "always" }],
+] as const)("keeps %s on the local Desktop route", (method, scope, access, params) => {
+  expect(desktopBridgeRoutes[method]).toEqual({ kind: "host", method });
+  expect(HOST_METHOD_SPECS[method]).toMatchObject({ scope, access });
+  expect(isHostForwardMethod(method)).toBe(false);
+  const request = { jsonrpc: "2.0", id: 1, method, params };
+  expect(() => parseHostRequest({ ...request, targetHostId: "remote" })).toThrow("Invalid forwarding target");
+  expect(() => parseHostRequest({ ...request, forwarded: true })).toThrow("Invalid forwarding target");
+});
+
+it("keeps permission reads passive and accepts only the two explicit request names", () => {
+  expect(isComputerUsePermissionsInput({})).toBe(true);
+  expect(isComputerUseResetApplicationsInput({})).toBe(true);
+  for (const request of ["accessibility", "screenRecording"]) {
+    expect(isComputerUsePermissionsInput({ request })).toBe(true);
+    expect(isComputerUseResetApplicationsInput({ request })).toBe(false);
+  }
+  for (const input of [null, [], new Date(), { request: null }, { request: undefined }, { request: "other" },
+    Object.create({ request: "accessibility" }), { sessionId: "s" }, { hostId: "h" }, { request: "accessibility", grant: true }]) {
+    expect(isComputerUsePermissionsInput(input)).toBe(false);
+    expect(isComputerUseResetApplicationsInput(input)).toBe(false);
+  }
+});
+
+it("accepts only pending request references and bounded row choices, never native identifiers", () => {
+  const request = { sessionId: "s", requestId: "r" };
+  expect(isComputerUseApplicationRequestInput(request)).toBe(true);
+  for (const decision of ["always", "deny", "choose"]) {
+    expect(isComputerUseDecideApplicationInput({ ...request, decision })).toBe(true);
+    expect(isComputerUseApplicationRequestInput({ ...request, decision })).toBe(false);
+  }
+  const choice = { ...request, decision: "choose" };
+  for (const windowIndex of [0, 31]) expect(isComputerUseDecideApplicationInput({ ...choice, windowIndex })).toBe(true);
+  for (const windowIndex of [null, undefined, -1, 32, 0.5, "0", Infinity, NaN]) {
+    expect(isComputerUseDecideApplicationInput({ ...choice, windowIndex })).toBe(false);
+  }
+  for (const patch of [{ requestId: " " }, { requestId: "x".repeat(129) }, { requestId: "\0" }, { sessionId: null },
+    { sessionId: "host:WyJoIiwicyJd" }, { windowId: 3 }, { hostId: "peer" }, { name: "Notes" }, { alreadyAllowed: true }, { decision: "allow" }]) {
+    expect(isComputerUseApplicationRequestInput({ ...request, ...patch })).toBe(false);
+    expect(isComputerUseDecideApplicationInput({ ...choice, ...patch })).toBe(false);
   }
 });
 

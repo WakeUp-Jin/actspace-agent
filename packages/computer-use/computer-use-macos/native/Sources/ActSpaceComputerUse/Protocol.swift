@@ -6,7 +6,7 @@ enum ControlMode: String, Codable {
 }
 
 enum Failure: String, Error, Codable {
-    case cancelled, busy, disconnected, timeout, paused, occluded
+    case cancelled, busy, disconnected, timeout, paused, occluded, unsupported
     case focus = "focus_lost"
     case unavailable = "background_unavailable"
     case inUse = "target_in_use"
@@ -56,6 +56,17 @@ struct Request: Decodable {
     let waitForForegroundMs: Int?
     let action: Input?
     let visualCursor: Bool?
+    let request: Permission?
+    let application: String?
+    let target: ApplicationTarget?
+
+    func selectionMode() throws -> ControlMode {
+        guard let mode, request == nil, application == nil,
+              (op == "select" && target == nil) ||
+              (op == "bind" && target != nil && mode == .background)
+        else { throw Failure.invalid }
+        return mode
+    }
 }
 
 struct Response: Encodable {
@@ -71,6 +82,10 @@ struct Response: Encodable {
     var width: Int?
     var height: Int?
     var png: String?
+    var accessibility: Bool?
+    var screenRecording: Bool?
+    var application: ApplicationChoice?
+    var target: ApplicationTarget?
 }
 
 // Both the controller and its release monitor consume small, newline-delimited records.

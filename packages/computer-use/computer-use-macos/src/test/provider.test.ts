@@ -443,3 +443,109 @@ it("maps pixels only once, consumes frames and distinguishes sent then failed ob
   expect(helper.requests.filter((r) => r.op === "send")).toHaveLength(1);
   await controller.dispose();
 });
+
+const applicationId = "a".repeat(64);
+const windowId = "b".repeat(128);
+const bound = { applicationId, windowId };
+const bindOptions = { signal, mode: "background" as const, onEvent: vi.fn(), target: bound };
+
+it("checks and explicitly requests just one permission on separate short-lived connections", async () => {
+  const owner = new Helper();
+  const { target } = await owner.select();
+  for (const request of [undefined, "screenRecording", "accessibility"] as const) {
+    const helper = new Helper();
+    const reading = provider.permissions!(request);
+    expect(helper.requests).toEqual([{ id: 1, op: "permissions", ...(request ? { request } : {}) }]);
+    helper.reply({ id: 1, accessibility: true, screenRecording: false, private: "ignored" });
+    await expect(reading).resolves.toEqual({ accessibility: true, screenRecording: false });
+    expect(helper.stdin.writableEnded).toBe(true);
+  }
+  expect(owner.stdin.writableEnded).toBe(false);
+  await target.close();
+});
+
+it("fails closed on invalid permission input or a partial preflight reply", async () => {
+  await expect(provider.permissions!("all" as never)).rejects.toMatchObject({ code: "invalid_action" });
+  expect(runtime.spawn).not.toHaveBeenCalled();
+  const helper = new Helper();
+  const reading = provider.permissions!();
+  helper.reply({ id: 1, accessibility: true, screenRecording: "false" });
+  await expect(reading).rejects.toMatchObject({ code: "disconnected" });
+  expect(helper.stdin.writableEnded).toBe(true);
+});
+
+it("resolves one app with bounded local labels, stripping unrelated private fields", async () => {
+  const helper = new Helper();
+  const read = provider.resolveApplication!("夹具", signal);
+  expect(helper.requests).toEqual([{ id: 1, op: "resolve", application: "夹具" }]);
+  helper.reply({ id: 1, application: {
+    id: applicationId, name: "夹具", pid: 22,
+    windows: [{ id: windowId, title: "A", private: "ignored" }, { id: "c".repeat(128), title: "" }],
+  } });
+  await expect(read).resolves.toEqual({
+    id: applicationId, name: "夹具", windows: [{ id: windowId, title: "A" }, { id: "c".repeat(128), title: "" }],
+  });
+  expect(helper.stdin.writableEnded).toBe(true);
+});
+
+it("cancels resolution and never starts a picker on failed or unsupported resolution", async () => {
+  const cancel = new AbortController();
+  const first = new Helper();
+  const read = provider.resolveApplication!("org.example.App", cancel.signal);
+  cancel.abort();
+  await expect(read).rejects.toMatchObject({ code: "cancelled" });
+  await expect(provider.resolveApplication!("A", cancel.signal)).rejects.toMatchObject({ code: "cancelled" });
+  for (const name of ["", "   ", "one\ntwo", "a".repeat(129)]) {
+    await expect(provider.resolveApplication!(name, signal)).rejects.toMatchObject({ code: "invalid_action" });
+  }
+  expect(runtime.spawn).toHaveBeenCalledTimes(1);
+  expect(first.stdin.writableEnded).toBe(true);
+  for (const code of ["unsupported", "target_lost", "screen_denied", "input_denied"]) {
+    const helper = new Helper();
+    const resolve = provider.resolveApplication!("App", signal);
+    helper.reply({ id: 1, code, delivery: "not_sent" });
+    await expect(resolve).rejects.toMatchObject({ code });
+    expect(helper.stdin.writableEnded).toBe(true);
+    expect(helper.requests.map(r => r.op)).toEqual(["resolve"]);
+  }
+});
+
+it("rejects unbounded, duplicate, malformed or unsafe application and window identities", async () => {
+  const window = { id: windowId, title: "A" };
+  for (const invalid of [
+    { id: "../other" }, { name: "one\u202etwo" }, { name: "A".repeat(129) }, { windows: [] }, { windows: [window, window] },
+    { windows: [{ id: windowId, title: "A".repeat(257) }] }, { windows: [{ id: "?", title: "A" }] },
+    { windows: Array.from({ length: 33 }, (_, n) => ({ id: n.toString(16).padStart(128, "0"), title: "" })) },
+  ]) {
+    const helper = new Helper();
+    const resolve = provider.resolveApplication!("App", signal);
+    helper.reply({ id: 1, application: { id: applicationId, name: "App", windows: [window], ...invalid } });
+    await expect(resolve).rejects.toMatchObject({ code: "disconnected" });
+    expect(helper.stdin.writableEnded).toBe(true);
+  }
+});
+
+it("directly binds only the exact acknowledged window in background mode", async () => {
+  const helper = new Helper();
+  const read = provider.select(bindOptions);
+  expect(helper.requests).toEqual([{ op: "bind", id: 1, mode: "background", visualCursor: true, target: bound }]);
+  helper.reply({ id: 1, title: "App", mode: "background", identity: frame.identity, target: bound });
+  const target = await read;
+  expect(target.mode).toBe("background");
+  await target.close();
+  expect(helper.stdin.writableEnded).toBe(true);
+});
+
+it("never opens a picker or uses foreground when a direct bind fails", async () => {
+  await expect(provider.select({ ...bindOptions, mode: "foreground" })).rejects.toMatchObject({ code: "invalid_action" });
+  await expect(provider.select({ ...bindOptions, target: { applicationId, windowId: "" } })).rejects.toMatchObject({ code: "invalid_action" });
+  expect(runtime.spawn).not.toHaveBeenCalled();
+  for (const target of [undefined, { applicationId, windowId: "c".repeat(128) }, { applicationId: "c".repeat(64), windowId }]) {
+    const helper = new Helper();
+    const read = provider.select(bindOptions);
+    helper.reply({ id: 1, title: "App", mode: "background", identity: frame.identity, target });
+    await expect(read).rejects.toMatchObject({ code: "target_lost" });
+    expect(helper.stdin.writableEnded).toBe(true);
+    expect(helper.requests.map(request => request.op)).toEqual(["bind"]);
+  }
+});

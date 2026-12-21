@@ -6,6 +6,7 @@ import { computerUseReasons } from "../computer-use-reasons";
 import { Button } from "../ui/Button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../ui/Dialog";
 import { PlainButton } from "../ui/PlainButton";
+import { ComputerUseApproval } from "./ComputerUseApproval";
 import { getToolLogLineClass, getToolLogLineTextProps } from "./ToolLogLine";
 import { ToolLogShimmer } from "./ToolLogShimmer";
 
@@ -75,6 +76,7 @@ export default function ComputerUseLine({ message, className }: { message: Compu
   const preview = message.computerUse;
   const action = preview ? ACTIONS[preview.action] : "操控电脑";
   const { status } = message;
+  if (status === "pending") return <ComputerUseApproval requestId={message.approvalRequestId} className={className} />;
   if (status === "running") return (
     <div className={getToolLogLineClass(status, className)}>
       <span {...getToolLogLineTextProps(status, action)}>{action}<ToolLogShimmer text={action} /></span>

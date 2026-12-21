@@ -3,6 +3,8 @@ import { DEFAULT_IMAGE_GENERATION_BASE_URL, DEFAULT_IMAGE_GENERATION_MODEL, type
 import { BROWSER_TOOL_GROUP, BROWSER_TOOL_ITEMS, PRIMARY_TOOL_ITEMS } from "../tool-catalog";
 import { useToolToggle } from "../useToolToggle";
 import { Switch } from "../../ui/Switch";
+import { Button } from "../../ui/Button";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { SettingGroup, SettingLinkRow, SettingSubhead, InlineWarning, useSettingsSaveNotice, SettingRow } from "../SettingsPrimitives";
 import type { SectionProps } from "./shared";
 import { usePluginLoaded } from "../../../hooks/usePluginLoaded";
@@ -12,6 +14,39 @@ import { ImageGenerationSettingsDialog, formatImageGenerationEndpoint } from "..
 import { SpeechServiceRow } from "../SpeechService";
 import { PURPOSES, purposeSummary } from "../models/model-view";
 import { modelConnectionsApi } from "../../../api/model-connections";
+import { computerUseApi } from "../../../api/computer-use";
+
+function ComputerUseGrants() {
+  const [confirming, setConfirming] = useState(false);
+  const notifySaved = useSettingsSaveNotice();
+  const reset = async () => {
+    try {
+      const result = await computerUseApi.resetApplications({});
+      if (result.ok !== true) return "重置应用授权失败，请重试。";
+      setConfirming(false);
+      notifySaved("应用授权已重置");
+    } catch {
+      return "重置应用授权失败，请重试。";
+    }
+  };
+  return (
+    <SettingGroup title="操控电脑" headingLevel={3}>
+      <SettingRow title="所有工作区的应用授权" control={
+        <Button variant="danger" onClick={() => setConfirming(true)}>重置应用授权</Button>
+      } />
+      {confirming ? (
+        <ConfirmDialog
+          title="重置应用授权？"
+          description="将停止当前操控，取消待处理的申请，并清除本机所有工作区已保存的应用授权。macOS 系统权限不变。"
+          confirmLabel="重置"
+          pendingLabel="正在重置…"
+          onCancel={() => setConfirming(false)}
+          onConfirm={reset}
+        />
+      ) : null}
+    </SettingGroup>
+  );
+}
 
 /** 图片分析行的说明：「模型 › 用途 › 看图」当前的模型；没单独选时是跟随会话默认。 */
 function useVisionModelLabel(): string | null {
@@ -204,6 +239,8 @@ export function ToolsSection({
           </div>
         ) : null}
       </SettingGroup> : null}
+
+      {navigator.platform.startsWith("Mac") ? <ComputerUseGrants /> : null}
 
       <SettingGroup title="显示" headingLevel={3}>
         <SettingRow

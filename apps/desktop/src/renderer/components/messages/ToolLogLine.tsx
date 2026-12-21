@@ -307,15 +307,15 @@ function DocumentReadLine({ message, document, className, onExpand }: { message:
 }
 
 export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSubagent }: { onExpand?: () => void; message: ToolLogMessage; className?: string; onOpenFile?: (message: Extract<MessageBlock, { kind: "read" }>) => void; onOpenSubagent?: (agentId: string) => void }) {
+  if (message.kind === "tool" && (message.toolName === "computer_use" || (message.status !== "pending" && message.computerUse))) {
+    return <Suspense fallback={<div className={getToolLogLineClass(undefined, className)}>操控电脑</div>}>
+      <ComputerUseLine message={message} className={className} />
+    </Suspense>;
+  }
   if (message.kind === "tool" && message.status === "pending" && message.approvalRequestId) {
     return message.toolName === "plugin_edit_submit"
       ? <PluginEditApprovalCard message={message} className={className} />
       : <GenericToolApprovalLine message={message} className={className} />;
-  }
-  if (message.kind === "tool" && (message.computerUse || message.toolName === "computer_use")) {
-    return <Suspense fallback={<div className={getToolLogLineClass(undefined, className)}>操控电脑</div>}>
-      <ComputerUseLine message={message} className={className} />
-    </Suspense>;
   }
   if (message.kind === "tool" && !message.isError && isPluginEditResult(message)) return <PluginEditResultLine message={message} className={className} />;
   if (message.kind === "tool" && message.subagentLink) return <SubagentToolLine message={message} className={className} onOpenSubagent={onOpenSubagent} />;

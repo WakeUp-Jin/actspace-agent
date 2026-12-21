@@ -69,7 +69,7 @@ export const recoveryCatalog = [
   {"id":"document","directory":"document","title":"读文档","description":"读取 PDF、Word 和 PPT 里的文字","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":false},
   {"id":"todo-tools","directory":"todo","title":"待办","description":"拆分任务并跟踪进度","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":false},
   {"id":"browser-tools","directory":"browser","title":"操控浏览器","description":"通过 Chrome 扩展操作网页","scope":"session","canDisable":true,"defaultEnabled":false,"loaders":["harness"],"seedEnabled":false},
-  {"id":"computer-use","directory":"computer-use","title":"操控电脑","description":"让视觉模型观察并操控你选定的 Mac 窗口，默认在后台操作","scope":"session","canDisable":true,"defaultEnabled":false,"loaders":["harness"],"seedEnabled":false},
+  {"id":"computer-use","directory":"computer-use","title":"操控电脑","description":"让 Agent 在后台截图和操控获准的 Mac 应用窗口","scope":"session","canDisable":true,"defaultEnabled":false,"loaders":["harness"],"seedEnabled":false},
   {"id":"background-tasks","directory":"background-tasks","title":"后台任务","description":"查看和停止后台运行的命令与子智能体","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":true},
   {"id":"subagent-tools","directory":"subagent","title":"子智能体","description":"把任务交给子智能体，用一个临时的上下文窗口完成","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":true},
   {"id":"subagent-codex","directory":"subagent","title":"Codex 子智能体","description":"用本机 Codex 跑子任务，权限和审批跟随当前会话","scope":"session","canDisable":true,"defaultEnabled":false,"loaders":["harness"],"seedEnabled":false},

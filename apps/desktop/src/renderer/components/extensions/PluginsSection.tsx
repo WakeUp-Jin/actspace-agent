@@ -3,18 +3,20 @@
  *
  * 每组里能关的插件放在最上面（开关），其余收进「内置插件 N 个，不能关闭」折叠行；有搜索词时自动展开。
  * 开关写 `tools.plugins[id]`，重启后生效：`enabled`（设置值）与 `loaded`（本次启动已加载）不同时显示提示。
- * 操控电脑、操控浏览器、英语学习开启并已加载时，行下展开光标、连接和学习设置；否则这些细节都不挂载，
+ * 操控电脑开关打开即可检查系统权限。操控电脑、操控浏览器、英语学习开启并已加载时，行下展开光标、连接和学习设置；否则这些细节都不挂载，
  * 也就不会请求浏览器状态和英语学习状态。内置的命令行插件行下挂「脚本运行时」面板（随包 Python 与数据扩展下载）。
  */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { PluginBuiltinMark, PluginListItem, SettingsV4Tools } from "@actspace/shared";
 import { BrowserConnectPanel } from "./BrowserConnectPanel";
+import { ComputerUsePermissions } from "./ComputerUsePermissions";
 import { EnglishLearningCapability } from "./EnglishLearningCapability";
 import { PythonRuntimePanel } from "./PythonRuntimePanel";
 import { useBrowserBridgeStatus } from "../settings/browser-bridge-settings-shared";
 import { SectionShell } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
+import { ErrorBoundary, RenderFailure } from "../ui/ErrorBoundary";
 import { Switch } from "../ui/Switch";
 import { pluginsApi } from "../../api/plugins";
 import { eventsApi } from "../../api/events";
@@ -29,7 +31,7 @@ const GROUPS = [
 
 const CURSOR_LABEL = "显示操作光标";
 function hasCursorSetting(item: PluginListItem) {
-  return item.id === "computer-use" && item.enabled && item.loaded;
+  return item.id === "computer-use" && item.enabled && item.loaded && navigator.platform.startsWith("Mac");
 }
 
 function CursorSetting({ checked, pending, saveFailed, onChange, retry }: {
@@ -71,8 +73,9 @@ function PluginRow({ item, mark, pending, onToggle, onConfigureSpeech, children 
   onConfigureSpeech?: () => void;
   children?: ReactNode;
 }) {
-  const restartHint = item.canDisable && item.enabled !== item.loaded ? (item.enabled ? "重启后开启" : "重启后关闭") : null;
   const computerUse = item.id === "computer-use";
+  const unsupported = computerUse && !navigator.platform.startsWith("Mac");
+  const restartHint = !unsupported && item.canDisable && item.enabled !== item.loaded ? (item.enabled ? "重启后开启" : "重启后关闭") : null;
   const showDetail = (item.canDisable && item.loaded && item.enabled && (item.id === "browser-tools" || item.id === "english-learning")) || item.id === "shell-tools";
   return (
     <div>
@@ -83,7 +86,8 @@ function PluginRow({ item, mark, pending, onToggle, onConfigureSpeech, children 
             <span className="rounded-full bg-surface-subtle px-2 py-px font-mono text-act-xxs font-normal text-text-muted">{item.directory}/</span>
           </div>
           <p className="mt-px text-act-xs text-text-faint">{item.description}</p>
-          {item.unavailableReason ? <p className="mt-px text-act-xs text-on-warning">不可用：{item.unavailableReason}</p> : null}
+          {unsupported ? <p className="mt-px text-act-xs text-on-warning">仅支持 macOS 15.2 及以上版本。</p>
+            : item.unavailableReason ? <p className="mt-px text-act-xs text-on-warning">不可用：{item.unavailableReason}</p> : null}
           {mark?.replacedBy ? <p className="mt-px text-act-xs text-text-faint">已被 {mark.replacedBy} 替换</p> : null}
           {mark?.disabledBy ? <p className="mt-px text-act-xs text-text-faint">已被 {mark.disabledBy} 停用</p> : null}
           {computerUse && restartHint ? (
@@ -96,11 +100,17 @@ function PluginRow({ item, mark, pending, onToggle, onConfigureSpeech, children 
         {item.canDisable ? (
           <>
             {restartHint && !computerUse ? <span className="whitespace-nowrap rounded-full bg-warning-soft px-2 py-px text-act-xxs text-on-warning">{restartHint}</span> : null}
-            <Switch checked={item.enabled} disabled={pending} onChange={(next) => onToggle(item, next)} ariaLabel={item.title} />
+            <Switch checked={item.enabled} disabled={pending || (unsupported && !item.enabled)} onChange={(next) => onToggle(item, next)} ariaLabel={item.title} />
           </>
         ) : <span className="whitespace-nowrap text-act-xxs text-text-faint">内置</span>}
       </div>
       {children}
+      {computerUse && !unsupported && item.enabled ? (
+        <ErrorBoundary area="computer-use-permissions"
+          fallback={({ error, retry }) => <RenderFailure error={error} message="系统权限显示出错了" className="mx-3.5 mb-3" onRetry={retry} />}>
+          <ComputerUsePermissions />
+        </ErrorBoundary>
+      ) : null}
       {showDetail ? (
         <div className="mx-3.5 mb-3">
           {item.id === "browser-tools" ? <BrowserPluginDetail />
@@ -174,7 +184,8 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
   const visible = (items ?? []).map(item => windows && item.id === "shell-tools"
     ? { ...item, description: "管理内置 Python 运行时和数据扩展。Windows 命令由 PowerShell 执行。" }
     : item).filter((item) => !needle || `${item.title} ${item.description} ${item.directory} ${item.id}`.toLowerCase().includes(needle)
-      || (hasCursorSetting(item) && CURSOR_LABEL.includes(needle)));
+      || (hasCursorSetting(item) && CURSOR_LABEL.includes(needle))
+      || (item.id === "computer-use" && "macos 系统权限 辅助功能 屏幕录制 授权".includes(needle)));
 
   return (
     <SectionShell>

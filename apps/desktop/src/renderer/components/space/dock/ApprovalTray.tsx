@@ -99,15 +99,19 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
           </>
         ) : null}
         <Button variant="ghost" size="xs" onClick={() => onView(item)}>查看</Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="danger" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-full-access")}>完全权限</Button>
-          </TooltipTrigger>
-          <TooltipContent side="top" align="end">允许这一次，并把 {item.agentName} 切换为完全权限，它以后不再问。只改 {item.agentName}。</TooltipContent>
-        </Tooltip>
-        <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "reject")}>拒绝</Button>
-        {canSession ? <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-session")}>本会话都允许</Button> : null}
-        <Button variant="primary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve")}>允许</Button>
+        {item.approval.toolName === "computer_use" ? (
+          <span className="text-act-xs text-text-muted">请在本机会话中处理操控请求。</span>
+        ) : <>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="danger" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-full-access")}>完全权限</Button>
+            </TooltipTrigger>
+            <TooltipContent side="top" align="end">允许这一次，并把 {item.agentName} 切换为完全权限，它以后不再问。只改 {item.agentName}。</TooltipContent>
+          </Tooltip>
+          <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "reject")}>拒绝</Button>
+          {canSession ? <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-session")}>本会话都允许</Button> : null}
+          <Button variant="primary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve")}>允许</Button>
+        </>}
       </div>
     </div>
   );

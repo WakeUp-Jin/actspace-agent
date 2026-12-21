@@ -87,7 +87,8 @@ struct WindowEventTests {
     }
 
     @Test func crashRecoveryPreservesOneRouteAndDrainsOnlyPendingEvents() throws {
-        let window = try destination
+        var window = try destination
+        window.generation = ProcessGeneration(pid: 42, seconds: 123, microseconds: 999)
         let route = EventRoute.background(window)
         let release = Release.mouse(point, false, 1)
         let packet = try JSONEncoder().encode(UpEvent(pid: 42, release: release, route: route))

@@ -16,8 +16,29 @@ const computerUseSelect = {
   ],
 };
 const computerUse = { ...computerUseSelect, invalid: [...computerUseSelect.invalid, ...computerUseModes] };
+const applicationRequest = { sessionId: "s", requestId: "r" };
+const invalidRequests = [
+  { sessionId: "s" }, { ...applicationRequest, sessionId: "host:WyJoIiwicyJd" },
+  { ...applicationRequest, requestId: "" }, { ...applicationRequest, windowId: 42 }, { ...applicationRequest, hostId: "h" },
+];
 
 const CASES: Record<string, Case> = {
+  "computerUse.permissions": {
+    spec: contract.computerUse.permissions,
+    valid: [{}, { request: "accessibility" }, { request: "screenRecording" }],
+    invalid: [null, [], { request: null }, { request: "all" }, { hostId: "h" }, { request: "screenRecording", sessionId: "s" }],
+  },
+  "computerUse.resetApplications": {
+    spec: contract.computerUse.resetApplications, valid: [{}],
+    invalid: [null, undefined, [], { sessionId: "s" }, { hostId: "h" }, { application: "Notes" }],
+  },
+  "computerUse.applicationRequest": { spec: contract.computerUse.applicationRequest, valid: [applicationRequest], invalid: invalidRequests },
+  "computerUse.decideApplication": {
+    spec: contract.computerUse.decideApplication,
+    valid: [{ ...applicationRequest, decision: "always" }, { ...applicationRequest, decision: "deny" }, { ...applicationRequest, decision: "choose", windowIndex: 0 }],
+    invalid: [...invalidRequests.map(request => ({ ...request, decision: "always" })), applicationRequest,
+      { ...applicationRequest, decision: "approve" }, { ...applicationRequest, decision: "choose", windowIndex: 32 }],
+  },
   "computerUse.getState": { spec: contract.computerUse.getState, ...computerUse },
   "computerUse.select": { spec: contract.computerUse.select, ...computerUseSelect, valid: [...computerUseSelect.valid, ...computerUseModes] },
   "computerUse.pause": { spec: contract.computerUse.pause, ...computerUse },

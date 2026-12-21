@@ -45,19 +45,8 @@ final class Session {
         guard request == nil, message.id > lastID else { shutdown(.disconnected); return }
         lastID = message.id
         request = message.id
-        if message.op == "select", picker == nil {
-            do {
-                guard let mode = message.mode else { throw Failure.invalid }
-                self.mode = mode
-                visualCursor = message.visualCursor
-                monitor = try ReleaseMonitor { [weak self] in self?.shutdown(.disconnected) }
-                hotKey = try EmergencyStop { [weak self] in self?.shutdown(.stop) }
-                picker = Picker { [weak self] result in self?.selected(result) }
-                focus.beginSelection()
-                picker?.start()
-            } catch {
-                failSelection(error as? Failure ?? .disconnected)
-            }
+        if mode == nil {
+            start(message)
             return
         }
         guard let window, let filter, let monitor, message.mode == nil else { shutdown(.disconnected); return }
@@ -120,26 +109,82 @@ final class Session {
         }
     }
 
-    private func selected(_ result: Result<SCContentFilter, Failure>) {
+    private func start(_ message: Request) {
+        // Probes are single-use and independent of the hot key, release monitor and lease.
+        if message.op == "permissions" {
+            let state = SystemPermissions(request: message.request)
+            finish(Response(id: message.id, accessibility: state.accessibility, screenRecording: state.screenRecording))
+            shutdown()
+            return
+        }
+        if message.op == "resolve", let application = message.application {
+            operation = Task {
+                do {
+                    let choice = try await ApplicationResolver.resolve(application)
+                    finish(Response(id: message.id, application: choice))
+                    shutdown()
+                } catch {
+                    failSelection(error as? Failure ?? .disconnected)
+                }
+            }
+            return
+        }
+        do {
+            let mode = try message.selectionMode()
+            try SystemPermissions().requireBoth()
+            self.mode = mode
+            visualCursor = message.visualCursor
+            monitor = try ReleaseMonitor { [weak self] in self?.shutdown(.disconnected) }
+            hotKey = try EmergencyStop { [weak self] in self?.shutdown(.stop) }
+            if let target = message.target {
+                operation = Task {
+                    do {
+                        let (filter, instance) = try await ApplicationResolver.bind(target)
+                        try Task.checkCancellation()
+                        selected(.success(filter), binding: target, instance: instance)
+                    } catch {
+                        failSelection(error as? Failure ?? .disconnected)
+                    }
+                }
+            } else {
+                picker = Picker { [weak self] result in self?.selected(result) }
+                focus.beginSelection()
+                picker?.start()
+            }
+        } catch {
+            failSelection(error as? Failure ?? .disconnected)
+        }
+    }
+
+    private func selected(_ result: Result<SCContentFilter, Failure>, binding: ApplicationTarget? = nil,
+                          instance: ApplicationInstance? = nil) {
         guard !stopped else { return }
         guard filter == nil, let request, let mode else { shutdown(.lost); return }
         do {
             let selection = try result.get()
+            try SystemPermissions().requireBoth()
             guard selection.style == .window, selection.includedWindows.count == 1,
                   let item = selection.includedWindows.first, item.windowLayer == 0, item.windowID != 0,
                   let owner = item.owningApplication, owner.processID > 0,
+                  ApplicationCandidate.isExternal(owner.bundleIdentifier),
                   let app = NSRunningApplication(processIdentifier: owner.processID)
             else { throw Failure.lost }
+            let title: String
+            if let binding {
+                guard let instance else { throw Failure.lost }
+                try instance.verify(binding, pid: owner.processID, window: item.windowID, bundle: owner.bundleIdentifier)
+                title = try instance.app.displayName()
+            } else {
+                title = Self.title(application: owner.applicationName, window: item.title)
+            }
             let target = LiveWindow(identity: WindowIdentity(id: item.windowID, pid: owner.processID),
                                     application: app, mode: mode, cursor: { [weak self] in self?.cursor },
-                                    focus: focus)
+                                    focus: focus, generation: instance?.generation)
             guard target.exists() else { throw Failure.lost }
-            focus.selected(target.identity)
-            guard CGPreflightPostEventAccess() || CGRequestPostEventAccess() else { throw Failure.input }
+            if picker != nil { focus.selected(target.identity) }
             window = target
             filter = selection
-            let title = Self.title(application: owner.applicationName, window: item.title)
-            finish(Response(id: request, identity: identity, title: title, mode: mode))
+            finish(Response(id: request, identity: identity, title: title, mode: mode, target: binding))
             observe()
         } catch {
             failSelection(error as? Failure ?? .disconnected)
@@ -147,10 +192,10 @@ final class Session {
     }
 
     static func title(application: String, window: String?) -> String {
-        let app = String(application.trimmingCharacters(in: .whitespacesAndNewlines).prefix(96))
-        let name = (window ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let app = localLabel(application, limit: 96)
+        let name = localLabel(window ?? "", limit: 256)
         if name.isEmpty { return app }
-        return String((app.isEmpty || name.hasPrefix(app) ? name : app + " · " + name).prefix(256))
+        return localLabel(app.isEmpty || name.hasPrefix(app) ? name : app + " · " + name, limit: 256)
     }
 
     private func observationGeometry(_ window: LiveWindow, _ message: Request) async throws -> Geometry {
@@ -207,10 +252,14 @@ final class Session {
 
     private func checkWindow() {
         guard let window else { return }
+        do { try SystemPermissions().requireBoth() }
+        catch { shutdown(error as? Failure ?? .disconnected); return }
         if !window.exists() { shutdown(.lost); return }
         guard let observed else { return }
         do { _ = try window.check(observed) }
         catch Failure.lost { shutdown(.lost) }
+        catch Failure.screen { shutdown(.screen) }
+        catch Failure.input { shutdown(.input) }
         catch Failure.moved { pause(.moved) }
         catch Failure.occluded { pause(.occluded) }
         catch Failure.inUse { pause(.inUse) }

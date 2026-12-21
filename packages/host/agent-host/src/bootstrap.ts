@@ -18,9 +18,10 @@ import { HostLifecycle, startUploadMaintenance, type HostRuntime } from "./lifec
 import { HostLiveOutput, createToolProgressReporter } from "./live-output.js";
 import { NodeArtifactStore } from "./node-ports/artifact-store.js";
 import { HostObservations } from "./observation.js";
-import { createHostRpc, type HostRpc, HostMethodRegistry } from "./rpc.js";
+import { createHostRpc, type HostRpcOptions, type HostRpc, HostMethodRegistry } from "./rpc.js";
 import { HostGateway, type HostGatewayOptions } from "./server.js";
 import { HostUploads } from "./uploads.js";
+import { eligibleComputerUseSession } from "./plugins/computer-use.js";
 import { SerialGate } from "./storage.js";
 
 export interface HostRuntimeInput {
@@ -163,16 +164,40 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       const uploads = new HostUploads(join(config.dataRoot, "host-uploads"));
       await uploads.cleanup();
       let computerUse: HostRuntimeInput["computerUse"];
-      if (desktop && options.createComputerUseProvider && settings.current.tools.plugins?.["computer-use"] === true) {
-        const { createHostComputerUse } = await import("./computer-use.js");
-        const provider = await options.createComputerUseProvider(() => settings.current.tools.computerUseVisualCursor ?? true);
-        const controller = createHostComputerUse(provider, settings, artifacts);
-        computerUse = controller;
-        own(() => controller.dispose());
-        own(settings.subscribe(() => {
-          if (settings.current.tools.plugins?.["computer-use"] !== true || settings.current.tools.disabledTools?.includes("computer_use"))
-            void controller.release();
-        }));
+      let computerUseSetup: HostRpcOptions["computerUseSetup"];
+      if (desktop && options.createComputerUseProvider) {
+        const create = options.createComputerUseProvider;
+        let native: ReturnType<typeof create> | undefined;
+        const provider = () => native ??= create(() => settings.current.tools.computerUseVisualCursor ?? true);
+        const enabled = () => settings.current.tools.plugins?.["computer-use"] === true;
+        // Enabling the plugin exposes setup before restart, never the execution port.
+        let stored: Promise<import("./computer-use-applications.js").ApplicationGrants> | undefined;
+        const grants = () => stored ??= import("./computer-use-applications.js").then(({ ApplicationGrants }) =>
+          new ApplicationGrants(config.dataRoot));
+        computerUseSetup = {
+          async permissions(request) {
+            if (!enabled()) throw new HostError("FORBIDDEN", "Computer Use disabled");
+            const current = await provider();
+            if (!current.permissions || !enabled()) throw new HostError("MISSING_CAPABILITY", "Permissions unavailable");
+            return current.permissions(request);
+          },
+          async reset() {
+            const stop = computerUse?.release();
+            await Promise.all([stop, grants().then(store => store.reset())]);
+          },
+        };
+        if (enabled()) {
+          const { createHostComputerUse } = await import("./computer-use.js");
+          const controller = createHostComputerUse(await provider(), settings, artifacts, await grants(), async id => {
+            if (runtime.hand?.isHandSession(id)) return false;
+            return eligibleComputerUseSession(await runtime.application.inspectSession(id), id, config.dataRoot);
+          });
+          computerUse = controller;
+          own(() => controller.dispose());
+          own(settings.subscribe(() => {
+            if (!enabled() || settings.current.tools.disabledTools?.includes("computer_use")) void controller.release();
+          }));
+        }
       }
       const reader = (model: boolean): HostRuntimeInput["readArtifact"] => async (sessionId, artifactId) => {
         try { return await uploads.readForSession(sessionId, artifactId); }
@@ -223,7 +248,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       const { application } = runtime;
       hand = runtime.hand;
       const running = new Set<string>();
-      const instance = createHostRpc({ application, config, computerUse, approvals, observations, uploads, output, registry,
+      const instance = createHostRpc({ application, config, computerUse, computerUseSetup, approvals, observations, uploads, output, registry,
         artifacts: hostArtifacts, readHandOutput: artifacts.readRangeForSession.bind(artifacts), resolveArtifact, state, runningSessions: () => [...running],
         hand, agents: runtime.agents, ...runtime.methods,
         defaultPermissionMode: () => settings.current.general.defaultPermissionMode ?? "default" });

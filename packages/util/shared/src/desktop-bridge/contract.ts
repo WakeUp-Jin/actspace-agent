@@ -329,6 +329,10 @@ const members = {
     installNativeHost: invoke<void, S.BrowserBridgeActionResult>(CH.installBrowserBridgeNativeHost),
   },
   computerUse: {
+    permissions: invoke<S.ComputerUsePermissionsInput, S.ComputerUseSystemPermissions>(CH.computerUsePermissions),
+    resetApplications: invoke<S.ComputerUseResetApplicationsInput, { ok: true }>(CH.computerUseResetApplications),
+    applicationRequest: invoke<S.ComputerUseApplicationRequestInput, S.ComputerUseApplicationRequest | null>(CH.computerUseApplicationRequest),
+    decideApplication: invoke<S.ComputerUseDecideApplicationInput, { ok: true }>(CH.computerUseDecideApplication),
     getState: invoke<S.ComputerUseSessionInput, S.ComputerUseState>(CH.computerUseGetState),
     select: invoke<S.ComputerUseSelectInput, S.ComputerUseState>(CH.computerUseSelect),
     pause: invoke<S.ComputerUseSessionInput, S.ComputerUseState>(CH.computerUsePause),

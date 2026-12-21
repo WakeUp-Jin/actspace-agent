@@ -4,7 +4,7 @@
 
 <!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
 
-让视觉模型观察并操控你选定的 Mac 窗口，默认在后台操作
+让 Agent 在后台截图和操控获准的 Mac 应用窗口
 
 | 项 | 值 |
 | --- | --- |

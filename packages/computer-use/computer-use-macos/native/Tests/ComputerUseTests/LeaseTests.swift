@@ -45,6 +45,7 @@ struct LeaseTests {
         defer { try? pipe.fileHandleForWriting.close() }
         let (second, _) = try launch(home: "/tmp/isolated-b", expecting: 2)
         second.waitUntilExit()
+        try verifyPassiveProbe(whileLockedAt: binary)
         #expect(first.isRunning)
         #expect(kill(first.processIdentifier, SIGKILL) == 0)
         first.waitUntilExit()
@@ -56,6 +57,25 @@ struct LeaseTests {
         try production.notify(UpEvent(pid: getpid(), release: nil, route: .foreground))
         production.close()
         _ = try DesktopLease(path: DesktopLease.path())
+    }
+
+    // Run the same bundled program with only a passive request. Do not assume either TCC setting.
+    private func verifyPassiveProbe(whileLockedAt binary: URL) throws {
+        let probe = Process()
+        let input = Pipe()
+        let output = Pipe()
+        probe.executableURL = binary
+        probe.environment = [:]
+        probe.standardInput = input
+        probe.standardOutput = output
+        try probe.run()
+        try input.fileHandleForWriting.write(contentsOf: Data("{\"id\":1,\"op\":\"permissions\"}\n".utf8))
+        try input.fileHandleForWriting.close()
+        probe.waitUntilExit()
+        let data = try #require(try output.fileHandleForReading.readToEnd())
+        let reply = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(reply.keys) == ["id", "accessibility", "screenRecording"])
+        #expect(reply["accessibility"] is Bool && reply["screenRecording"] is Bool)
     }
 
     @Test func abruptEOFRecoversOnlyTheLastArmedRelease() throws {

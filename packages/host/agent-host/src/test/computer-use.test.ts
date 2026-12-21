@@ -45,9 +45,9 @@ it("rejects untrusted, borrowed, forwarded and peer claims even with the desktop
   });
 });
 
-it("gives the runtime only its four run callbacks, without the authority to mint task claims or control windows", () => {
+it("gives the runtime only its run and invocation callbacks, without the authority to mint task claims or control windows", () => {
   const { host } = setup();
-  expect(Object.keys(host.scope).sort()).toEqual(["request", "run", "supplement", "visible"]);
+  expect(Object.keys(host.scope).sort()).toEqual(["invoke", "request", "run", "supplement", "visible"]);
   expect(Object.isFrozen(host.scope)).toBe(true);
 });
 
@@ -140,7 +140,7 @@ it("authorizes the current effective model only on explicit image input and rech
   await host.dispose();
 });
 
-it("omits all five control methods from an unconfigured or unsupported Host", () => {
+it("omits all setup and control methods from an unconfigured or unsupported Host", () => {
   const rpc = fixtureRpc({ state: () => "ready", application: {} } as unknown as HostRpcOptions);
   expect(Object.keys(rpc.capabilities()).filter(key => key.startsWith("computerUse."))).toEqual([]);
 });

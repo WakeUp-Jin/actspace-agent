@@ -5,6 +5,17 @@ const actions = [
 ] as const;
 export type ComputerUseActionName = typeof actions[number];
 
+export type ComputerUseSystemPermission = "accessibility" | "screenRecording";
+export type ComputerUseSystemPermissions = Readonly<Record<ComputerUseSystemPermission, boolean>>;
+
+/** Returned only to the desktop that initiated this run. No target identifiers on the wire. */
+export type ComputerUseApplicationRequest = {
+  readonly name: string;
+  readonly purpose: string;
+  readonly windows: readonly string[];
+  readonly alreadyAllowed: boolean;
+};
+
 export type ComputerUseMode = "background" | "foreground";
 
 export function isComputerUseMode(value: unknown): value is ComputerUseMode {

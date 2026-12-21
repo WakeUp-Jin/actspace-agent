@@ -46,7 +46,7 @@ function sameState(a: ComputerUseState | undefined, b: ComputerUseState) {
 }
 
 /** The host owns the grant. Only the main Composer receives a launcher. */
-export function useComputerUse(eligible: boolean, sessionId?: string | null) {
+export function useComputerUse(eligible: boolean, sessionId?: string | null, agentRunning = false) {
   const [plugin, setPlugin] = useState<"off" | "loaded" | "stopping" | "error">("off");
   const [current, setCurrent] = useState<View>();
   const revision = useRef(0);
@@ -88,6 +88,8 @@ export function useComputerUse(eligible: boolean, sessionId?: string | null) {
   const monitoring = controls(view?.state) || !!view?.uncertain;
   const pending = view?.pending;
   const read = eligible && sessionId && (plugin === "loaded" || plugin === "stopping" || monitoring);
+  // A running Agent can bind a target without ever opening the picker. While idle, take only the initial snapshot.
+  const discover = agentRunning && plugin === "loaded";
   useEffect(() => {
     if (!read || !sessionId || pending) return;
     // Stop supersedes an outstanding read, pause, resume or macOS picker. Never apply a late reply.
@@ -101,6 +103,7 @@ export function useComputerUse(eligible: boolean, sessionId?: string | null) {
         checkTarget(modes.current, id, state);
         setCurrent(previous => {
           const old = previous?.sessionId === id ? previous : undefined;
+          if (old && !old.uncertain && !controls(old.state) && !controls(state)) return previous;
           if (old && !old.uncertain && sameState(old.state, state)) return previous;
           if (old?.uncertain && old.state?.status === "selecting" && state.status === "idle" && !state.reason) {
             return { sessionId: id, state: { status: "idle", reason: "disconnected" } };
@@ -108,7 +111,7 @@ export function useComputerUse(eligible: boolean, sessionId?: string | null) {
           // A busy grant in another session is only surfaced when this user asks to select.
           return { sessionId: id, state: !old && !controls(state) ? { status: "idle" } : state };
         });
-        if (!controls(state)) return;
+        if (!controls(state) && !discover) return;
       } catch {
         if (cancelled || request !== revision.current) return;
         setCurrent(previous => previous?.sessionId === id && previous.uncertain ? previous
@@ -117,9 +120,9 @@ export function useComputerUse(eligible: boolean, sessionId?: string | null) {
       timer = window.setTimeout(() => void refresh(id), 1000);
     }
     if (!hasSnapshot) void refresh(sessionId);
-    else if (monitoring) timer = window.setTimeout(() => void refresh(sessionId), 1000);
+    else if (monitoring || discover) timer = window.setTimeout(() => void refresh(sessionId), 1000);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [read, sessionId, pending, monitoring, hasSnapshot]);
+  }, [read, sessionId, pending, monitoring, hasSnapshot, discover]);
 
   async function command(...[action, target, mode]: ["select", string, ComputerUseMode] | [Exclude<Action, "select">]) {
     const id = target ?? sessionId;

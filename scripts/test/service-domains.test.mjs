@@ -396,7 +396,7 @@ test("local CLI profile publishes the full business method set with English lear
   try {
     await client.authenticate({localToken:token});
     const names=HOST_METHODS.filter(name=>name!=="auth.pair" && name!=="auth.resume");
-    assertCapabilitiesWithoutComputerUse(client.hello.capabilities,names);
+    assertCapabilitiesWithoutComputerUse(client.hello.capabilities, names, { desktop: true });
     const {revision}=await client.call("recovery.status",{});
     await client.call("harnessEvolution.setSettings",{expectedRevision:revision,schedule:{enabled:false,time:"03:21"}});
     assert.equal((await client.call("harnessEvolution.getSettings",{})).schedule.time,"03:21");

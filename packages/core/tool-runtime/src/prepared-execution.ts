@@ -61,9 +61,27 @@ export type ToolAdmission = {
   readonly byGrant: boolean;
   readonly decision: "ask" | "allow";
 };
+/** Live, trusted policy for a Host resource resolved only at invocation time.
+ * A manual answer authorizes this call only. Reusable privileges belong to the Host. */
+export type HostInvocation = Pick<ToolCallInput, "sessionId" | "agentRunId" | "callId" | "name"> & {
+  readonly pluginId: string;
+  readonly args: Readonly<Record<string, RuntimeJsonValue>>;
+  readonly signal: AbortSignal;
+  mode(): PermissionMode;
+  review(input: HostResourceReview): Promise<"manual" | "auto" | "deny" | "mode-changed">;
+};
+export type HostResourceReview = {
+  readonly mode: PermissionMode;
+  readonly reason: string;
+  readonly manualOnly: boolean;
+  readonly signal: AbortSignal;
+  onRequest(id: string): void;
+};
+
 /** Ephemeral Host policy. No claim or connection identity enters a Session or model request. */
 export interface HostToolRunScope {
   run<T>(input: { sessionId: string; taskId: string; agentRunId: string; main: boolean; signal: AbortSignal }, execute: () => Promise<T>): Promise<T>;
+  invoke?<T>(call: HostInvocation, execute: () => Promise<T>): Promise<T>;
   supplement(taskIds: readonly string[]): void;
   request(input: { sessionId: string; agentRunId: string; model: string; mode: string; routeId: string }): void;
   visible(sessionId: string, name: string): boolean;
@@ -357,7 +375,14 @@ export class PreparedToolExecution {
         this.#checkToolScope();
         this.#checkAdmittedMode();
         try { this.environment.onExecutionStarted?.({ callId: this.callId, name: this.name }); } catch { /* Observers cannot affect tool execution. */ }
-        return this.registration.executor.execute(this.#args ?? {}, context);
+        const scope = this.environment.runScope;
+        const execute = () => this.registration.executor.execute(this.#args ?? {}, context);
+        if (!scope?.invoke) return execute();
+        return scope.invoke({
+          pluginId: this.pluginId, name: this.name, callId: this.callId, args: this.#args ?? {},
+          sessionId: this.input.sessionId, agentRunId: this.input.agentRunId, signal: this.#controller.signal,
+          mode: () => this.#permissionMode(), review: input => this.#reviewResource(input),
+        }, execute);
       };
       if (this.environment.context === undefined) this.#body = await invoke();
       else {
@@ -447,6 +472,24 @@ export class PreparedToolExecution {
     await this.#releaseAfterUse();
   }
 
+  async #reviewResource(input: HostResourceReview) {
+    this.#checkToolScope();
+    if (this.#permissionMode() !== input.mode) return "mode-changed" as const;
+    if (input.signal.aborted || this.#controller.signal.aborted) return "deny" as const;
+    const abort = () => this.#controller.abort("host-resource-released");
+    input.signal.addEventListener("abort", abort, { once: true });
+    try {
+      const decision = await this.#requestApproval(input.mode,
+        [{ code: "host-resource", message: input.reason, risk: "high", reusable: false }], [], undefined, input);
+      if (decision === "mode-changed") return decision;
+      if ("code" in decision || input.signal.aborted || this.#controller.signal.aborted) return "deny" as const;
+      this.#checkToolScope();
+      return this.#approvalMode === "auto" ? "auto" as const : "manual" as const;
+    } finally {
+      input.signal.removeEventListener("abort", abort);
+    }
+  }
+
   /** Costs one review of the current remote action. Never apply a lender's grant to this Session. */
   async #reviewHand(review: HandReview): Promise<HandApproval> {
     const { evaluation, mode, origin } = review;
@@ -471,8 +514,8 @@ export class PreparedToolExecution {
     };
   }
 
-  async #requestApproval(mode: PermissionMode, reasons: readonly RuntimeApprovalReason[], suggestions?: readonly GrantSuggestion[], hand?: HandReview): Promise<(OnceApproval & { askedAt?: number; suggestionId?: string }) | ToolFailure | "mode-changed"> {
-    if (mode === "auto-review") {
+  async #requestApproval(mode: PermissionMode, reasons: readonly RuntimeApprovalReason[], suggestions?: readonly GrantSuggestion[], hand?: HandReview, resource?: HostResourceReview): Promise<(OnceApproval & { askedAt?: number; suggestionId?: string }) | ToolFailure | "mode-changed"> {
+    if (mode === "auto-review" && !resource?.manualOnly) {
       const result = await this.#reviewAutomatically(mode, reasons, hand);
       if (result === "mode-changed") return result;
       if (result) return result;
@@ -530,6 +573,7 @@ export class PreparedToolExecution {
         ...(typeof bash.command === "string" ? { handCommand: bash.command } : {}),
         ...(typeof bash.intent === "string" ? { handIntent: bash.intent } : {}),
       } : request;
+      resource?.onRequest(request.requestId);
       const response = this.environment.approvalBroker.requestApproval(pending, requestController.signal).then(decision => { settled = true; return decision; });
       changed(); // Covers changes while recording the request or registering the listener.
       // The executor checks expiry at commit. A second timer could otherwise record

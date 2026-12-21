@@ -48,3 +48,14 @@ it("accepts only one bounded action, with frame identity on every input includin
   expect(isComputerUseAction({ action: "list_frames", limit: 50, cursor: "page" })).toBe(true);
   expect(isComputerUseAction({ action: "recall_frame", frameId })).toBe(true);
 });
+
+it("only allows a bounded app proposal and purpose together on screenshot", () => {
+  const proposal = { action: "screenshot", application: "备忘录", purpose: "整理待办" };
+  expect(isComputerUseAction(proposal)).toBe(true);
+  expect(isComputerUseAction({ ...proposal, application: "com.apple.Notes" })).toBe(true);
+  for (const patch of [
+    { application: undefined }, { purpose: undefined }, { application: " " }, { purpose: "a\nb" },
+    { application: "x".repeat(129) }, { purpose: "x".repeat(257) }, { application: "a\u202eb" },
+    { mode: "foreground" }, { windowId: 1 }, { approved: true }, { action: "click", x: 1, y: 1, frameId: "f" },
+  ]) expect(isComputerUseAction({ ...proposal, ...patch })).toBe(false);
+});

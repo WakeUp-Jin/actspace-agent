@@ -112,18 +112,26 @@ struct LiveWindow {
     let backgroundFocus = BackgroundFocus()
     var cursor: () -> CursorOverlay? = { nil }
     var focus: WindowFocus? = nil
+    var generation: ProcessGeneration?
 
     private func owner(_ id: CGWindowID) -> pid_t? {
         let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
         return rows?.first?[kCGWindowOwnerPID as String] as? pid_t
     }
 
+    private var sameProcess: Bool {
+        guard !application.isTerminated, application.processIdentifier == identity.pid else { return false }
+        guard let generation else { return true }
+        return (try? ProcessGeneration.current(identity.pid)) == generation
+    }
+
     func exists() -> Bool {
-        !application.isTerminated && owner(identity.id) == identity.pid
+        sameProcess && owner(identity.id) == identity.pid
     }
 
     func check(_ expected: Geometry?, keyboard: Bool = false) throws -> Geometry {
-        guard !application.isTerminated else { throw Failure.lost }
+        try SystemPermissions().requireBoth()
+        guard sameProcess else { throw Failure.lost }
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
               session["CGSSessionScreenIsLocked"] as? Bool != true,
               session[kCGSessionOnConsoleKey as String] as? Bool == true else { throw Failure.disconnected }
@@ -170,7 +178,6 @@ struct LiveWindow {
     }
 
     func verifyForInput(_ geometry: Geometry, keyboard: Bool, held: Bool) throws {
-        guard CGPreflightPostEventAccess() else { throw Failure.input }
         if mode == .foreground {
             let keys: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn]
             guard CGEventSource.flagsState(.hidSystemState).intersection(keys).isEmpty else { throw Failure.focus }

@@ -106,6 +106,10 @@ type WorkspacePort = {
   registered(root: string): Promise<boolean>;
 };
 export interface HostRpcOptions {
+  computerUseSetup?: {
+    permissions(request?: import("@actspace/shared").ComputerUseSystemPermission): Promise<import("@actspace/shared").ComputerUseSystemPermissions>;
+    reset(): Promise<void>;
+  };
   computerUse?: import("./computer-use.js").HostComputerUse;
   application: AgentApplicationContract;
   config: HostConfig;

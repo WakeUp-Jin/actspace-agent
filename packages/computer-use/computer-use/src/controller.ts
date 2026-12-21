@@ -5,7 +5,7 @@ import {
 } from "./actions.js";
 import {
   COMPUTER_USE_LIMITS, ComputerUseProviderError, isComputerUseMode, isComputerUsePauseReason,
-  type ComputerUseCaller, type ComputerUseDelivery, type ComputerUseMode,
+  type ComputerUseBinding, type ComputerUseCaller, type ComputerUseDelivery, type ComputerUseMode,
   type ComputerUseErrorCode, type ComputerUseGeometry, type ComputerUseHostPort, type ComputerUseLiveAction,
   type ComputerUseProvider, type ComputerUseProviderEvent, type ComputerUseResult, type ComputerUseState,
   type ComputerUseTarget,
@@ -25,6 +25,7 @@ type Grant = {
 
 export type ComputerUseControllerOptions = {
   readonly provider: ComputerUseProvider;
+  readonly onEmergencyStop?: (sessionId: string) => void;
   /** Resolve the Host-owned Run and current eligibility. Never trust caller-supplied flags. */
   readonly authorize: ComputerUseHostPort["check"];
   readonly verifyArtifact: ComputerUseHostPort["verifyArtifact"];
@@ -79,10 +80,10 @@ export class ComputerUseController {
     return this.#last?.sessionId === sessionId ? { ...this.#last.state } : { status: "idle" };
   }
 
-  async select(sessionId: string, mode: ComputerUseMode = "background"): Promise<ComputerUseState> {
+  async select(sessionId: string, mode: ComputerUseMode = "background", binding?: ComputerUseBinding): Promise<ComputerUseState> {
     if (this.#disposed) return { status: "unavailable", reason: "disabled" };
     if (!sessionId.trim()) return { status: "unavailable", reason: "forbidden" };
-    if (!isComputerUseMode(mode)) return { status: "unavailable", reason: "invalid_action" };
+    if (!isComputerUseMode(mode) || (binding && mode !== "background")) return { status: "unavailable", reason: "invalid_action" };
     if (this.#current) return this.getState(sessionId);
     const grant: Grant = { sessionId, mode, lifetime: new AbortController(), state: { status: "selecting" } };
     this.#current = grant;
@@ -91,7 +92,7 @@ export class ComputerUseController {
       // A pause may be on the same pipe read as the successful picker reply.
       let earlyPause: ComputerUseProviderEvent | undefined;
       const target = await this.options.provider.select({
-        signal, mode, onEvent: event => {
+        signal, mode, ...(binding ? { target: binding } : {}), onEvent: event => {
           if (!grant.target && isComputerUsePauseReason(event)) earlyPause = event;
           else this.#event(grant, event);
         },
@@ -165,6 +166,7 @@ export class ComputerUseController {
     this.#last = { sessionId: grant.sessionId, state: grant.state };
     grant.frame = undefined;
     grant.lifetime.abort(reason);
+    if (reason === "emergency_stop") this.options.onEmergencyStop?.(grant.sessionId);
     grant.operation?.abort(reason);
     // A pending picker must also close a target that arrives after cancellation (see select()).
     if (!grant.target) return;
@@ -184,7 +186,7 @@ export class ComputerUseController {
   }
 
   async #execute(caller: ComputerUseCaller, action: ComputerUseLiveAction): Promise<ComputerUseResult> {
-    if (!isLiveAction(action)) return failure("invalid_action");
+    if (!isLiveAction(action) || (action.action === "screenshot" && action.application !== undefined)) return failure("invalid_action");
     const denied = this.port.check(caller, action.action);
     if (denied) return failure(denied);
     const grant = this.#current;

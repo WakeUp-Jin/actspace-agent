@@ -170,7 +170,7 @@
 
 共享部件在 `components/messages/ApprovalParts.tsx` 的 `ApprovalCard` / `ApprovalActions`。
 
-- 所有审批（read、grep、glob、edit_diff、write_diff、delete、bash、browser、通用工具）用同一张卡：一个框（`bg-surface` + `border-line` + `shadow-act-xs` 圆角），卡片上下不加文字行，「等待确认」只写在容器 `aria-label`，卡片出现时给读屏软件念一句（见「读屏结构」）。头行「可选图标 · 动词（muted）· 目标（faint）」，按钮在行尾；Bash 例外，按钮在命令下方底栏。不用彩色边框、彩色托盘或 `Reason:` 行，危险程度只由主按钮颜色表达；需要补充说明时才在卡外垫 `bg-surface-subtle` 托盘（目前只有浏览器操作）。
+- 所有审批共用一张卡片（`bg-surface` + `border-line` + `shadow-act-xs` 圆角）。卡片上下不加文字行，「等待确认」只写在容器 `aria-label`，卡片出现时给读屏软件念一句（见「读屏结构」）。头行「可选图标 · 动词（muted）· 目标（faint）」，按钮在行尾。Bash、操控电脑的按钮放在内容下方底栏。不用彩色边框、彩色托盘或 `Reason:` 行，危险程度只由主按钮颜色表达。需要补充说明时才在卡外垫 `bg-surface-subtle` 托盘（目前只有浏览器操作）。
 
 | 工具 | 动词 | 目标 | 主按钮 |
 | --- | --- | --- | --- |
@@ -180,10 +180,13 @@
 | write_diff | 写入 | 路径 + `+N` | 写入 |
 | delete | 删除 | 路径 | 删除（danger-solid） |
 | bash | intent（缺省「Bash 命令」） | 命令名摘要（如 `git, tail`） | 运行 |
+| computer_use | 操控电脑 | 后台操控 | 始终允许 / 继续 |
 | browser | 确认浏览器操作 | 本次工具标题 | 允许这次 |
 
 - 路径：目录淡色、过长时中段折叠为 `…`，文件名优先保留，`title` 为完整路径。编辑 / 写入默认不展示 diff；`+N -M` 后跟淡色箭头，整组是一个按钮，点开在卡内展开 diff（`aria-expanded`）。
 - Bash 审批：头行终端图标 + intent + 命令名摘要，下一条分割线；主体是带简单着色的 `$ command`（`shell-highlight.ts`，取 `.act-code-hl` 主题变量），过长在卡内滚动；脚本命令的摘要改写为「运行 Python 脚本（N 行）」/「运行 JavaScript 脚本 pack.mjs」，内联正文在 `$` 行下方用 `ScriptSourceBlock` 代码块展示（折叠规则同执行详情），脚本文件形式多一行 `# script: 文件名`；底部左侧显示执行环境（沙盒 / 真实环境），cwd 只在不是工作区根目录时跟在后面，右侧「拒绝」「运行」。
+- 操控电脑审批沿用 Bash 卡片，显示应用名、目的和截图去向。「始终允许」须说明授权可跨本机会话和工作区复用。多个候选窗口时「目标窗口」默认空，用户选好后才能提交，始终可拒绝。已有权限时只问选哪个窗口，主按钮为「继续」。不展示会话授权。
+- 仅在发起请求的本机桌面按会话与请求编号读取详情并提交决定。候选标题只在当前选择器里展示，提交时只带下标。切换请求时清除旧选择，读取或提交失败后重试先重新读取，失效请求、远端和成员托盘均不提供通用审批按钮。
 - 按钮全是 xs 胶囊，固定三层：拒绝（ghost）→ 本会话允许（tonal，仅在有授权建议时出现，`title` 为建议说明）→ 主按钮（`accent` 跟随强调色，删除用 `danger-solid`）。提交中被点按钮前出现旋转图标、所有按钮禁用，Bridge 返回 `ok: false` 时恢复。
 - Bash 的「本会话允许 pnpm」只在后端返回正式 `process.execute` / `command_prefix` 建议时显示，前端不得从命令文本推导授权；建议与 requestId 绑定，切换审批或读取失败时不沿用旧建议；授权包含项目脚本、执行环境沿用现有设置，复杂语法与显式 no_sandbox 仍走单次审批。后端规则见 `packages/shell/tool-shell/README.md`「Bash 会话前缀授权」。
 - 「工作区外」「敏感文件」和通用审批提示不展示；过滤统一复用 `getApprovalReasonNotes`（`@actspace/shared`，`ApprovalParts` 转出），Bash 审批卡命令下方的说明（`justification`，借手的 Bash 来自服务端给的原因）、成员审批托盘、Bash 结果展开区和插件审批缺少 review 时的目的回退都应用该规则（有具体目的时只显示目的）；未知原因保留（审批卡收进 Info 图标 tooltip），不丢信息。不做键盘快捷键（Enter 与 Composer 发送冲突）；授权后工具行不再追加「本会话已授权」。

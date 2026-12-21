@@ -55,7 +55,7 @@ kind: "package-map"
 | [`side-chat/`](side-chat/README.md) | 侧边对话 | 1 | 会话 |
 | [`hand/`](hand/README.md) | 手：两个服务通过同一条连接借用工具，出借端直接执行；借用方只有一个固定的 `remote_hand` 工具 | 2 | 全局、会话 |
 | [`stats/`](stats/README.md) | 统计读取：用量、Harness 统计和上下文历史的读取模型，以及 Agent 查询工具 | 1 | 全局、会话 |
-| [`computer-use/`](computer-use/README.md) | 操控电脑，限用户选定的单个 Mac 窗口，授权时默认后台操作（插件默认关） | 3 | 会话、库 |
+| [`computer-use/`](computer-use/README.md) | 操控电脑，按 Mac 应用审批，每次只操控一个窗口，默认后台操作（插件默认关） | 3 | 会话、库 |
 | [`browser/`](browser/README.md) | 操控浏览器的工具（默认关） | 1 | 会话 |
 | [`english-learning/`](english-learning/README.md) | 英语学习（默认关） | 1 | 全局 |
 | [`skill/`](skill/README.md) | Skill 的发现、注册和官方 Skill | 2 | 库 |

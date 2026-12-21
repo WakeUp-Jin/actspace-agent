@@ -214,7 +214,7 @@ function ComposerPaletteContent({
       ...(onComputerUse ? [{
         key: "entry:computer-use",
         label: "操控电脑",
-        description: "选择窗口",
+        description: "手动选择窗口",
         keywords: "computer use computer-use computer_use background foreground 后台 前台",
         icon: <Monitor className="shrink-0 text-text-faint" size={14} aria-hidden="true" />,
         activate: () => { close(); onComputerUse(); },

@@ -1,7 +1,9 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
 import { isHostForwardMethod, isRecord, isSpacePanelInput, type SpacePanelMethod } from "@actspace/shared/host-protocol";
-import { isComputerUseSelectInput, isComputerUseSessionInput, SERVER_AGENT_ID_PREFIX, serverAgentAddress } from "@actspace/shared";
-import { hasSessionLocatorPrefix } from "@actspace/shared/session-locator";
+import {
+  isComputerUseApplicationRequestInput, isComputerUseDecideApplicationInput, isComputerUsePermissionsInput,
+  isComputerUseResetApplicationsInput, isComputerUseSelectInput, isComputerUseSessionInput, SERVER_AGENT_ID_PREFIX, serverAgentAddress,
+} from "@actspace/shared";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
 /**
@@ -73,9 +75,13 @@ const connectionId: IpcGuard = (input) => typeof input === "string" ? null : "In
 const artifactRef = shape({ hostId: "string", sessionId: "string", artifactId: "string" }, "Invalid artifact reference");
 const sessionRef = shape({ sessionId: "string" }, "Invalid session reference");
 const computerUseSession: IpcGuard = input =>
-  isComputerUseSessionInput(input) && !hasSessionLocatorPrefix(input.sessionId) ? null : "Invalid local computer use session";
+  isComputerUseSessionInput(input) ? null : "Invalid local computer use session";
 const computerUseSelect: IpcGuard = input =>
-  isComputerUseSelectInput(input) && !hasSessionLocatorPrefix(input.sessionId) ? null : "Invalid local computer use session";
+  isComputerUseSelectInput(input) ? null : "Invalid local computer use session";
+const computerUseApplicationRequest: IpcGuard = input =>
+  isComputerUseApplicationRequestInput(input) ? null : "Invalid local computer use request";
+const computerUseDecideApplication: IpcGuard = input =>
+  isComputerUseDecideApplicationInput(input) ? null : "Invalid local computer use decision";
 const projectionInput = shape({ sessionId: "string", beforeSeq: optional(integer(0)), afterSeq: optional(integer(0)), includeToolDetails: "boolean?", maxWindowEvents: optional(integer(1)), maxWindowBytes: optional(integer(1)) }, "Invalid session projection query");
 const backgroundTask = shape({ sessionId: "string", taskId: "string" }, "Invalid background task");
 const subagentRef = shape({ sessionId: "string", agentId: "string" }, "Invalid subagent reference");
@@ -167,6 +173,10 @@ const sourceRuntimeAccount = nested({ id: "string", name: "string", config: "rec
 const routesRecord = (value: unknown): boolean => isRecord(value) && Object.values(value).every(spaceId => typeof spaceId === "string");
 
 const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> = [
+  [contract.computerUse.permissions, input => isComputerUsePermissionsInput(input) ? null : "Invalid local computer use permissions"],
+  [contract.computerUse.resetApplications, input => isComputerUseResetApplicationsInput(input) ? null : "Invalid local computer use reset"],
+  [contract.computerUse.applicationRequest, computerUseApplicationRequest],
+  [contract.computerUse.decideApplication, computerUseDecideApplication],
   [contract.computerUse.getState, computerUseSession],
   [contract.computerUse.select, computerUseSelect],
   [contract.computerUse.pause, computerUseSession],
