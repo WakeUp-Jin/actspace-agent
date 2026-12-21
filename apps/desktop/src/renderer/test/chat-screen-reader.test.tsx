@@ -5,6 +5,8 @@ import type { MessageBlock, SessionListItem } from "@actspace/shared";
 import { TestConversationView } from "./helpers/workbench";
 import { TurnView } from "../components/conversation/TurnView";
 import type { ConversationTurn } from "../components/conversation/turns";
+import { ApprovalCard, ApprovalPath } from "../components/messages/ApprovalParts";
+import { DeleteFileBlock } from "../components/messages/DeleteFileBlock";
 import { MarkdownProse } from "../components/messages/MarkdownProse";
 import { RightPanelProvider } from "../components/right-panel/RightPanelContext";
 import { LiveAnnouncerProvider } from "../components/ui/LiveAnnouncer";
@@ -13,7 +15,7 @@ import { WindowChromeBar } from "../components/WindowChromeBar";
 
 /**
  * 聊天页的读屏结构（front-中间消息区规范「读屏结构」）：
- * 每轮的提问和回复各有一个看不见的标题，按标题键能在轮次之间跳；一轮结束时念一句。
+ * 每轮的提问和回复各有一个看不见的标题，按标题键能在轮次之间跳；一轮结束、审批卡出现时各念一句。
  */
 
 const AT = "2026-12-21T00:00:00.000Z";
@@ -197,6 +199,44 @@ describe("announcement when a turn ends", () => {
       { isStreaming: false, messages: [ask, reply("因为"), { kind: "error", id: "e1", title: "rate_limited", content: "模型返回 429，请稍后再试", createdAt: AT, recoverable: true }] },
     );
     expect(announcer().textContent).toBe("运行失败：模型返回 429，请稍后再试");
+  });
+});
+
+describe("announcement when an approval card appears", () => {
+  it("says what is waiting for the user, without the button labels", () => {
+    render(
+      <LiveAnnouncerProvider>
+        <ApprovalCard verb="删除" target={<ApprovalPath path="src/components/a.ts" />} actions={<button type="button">允许</button>} />
+      </LiveAnnouncerProvider>,
+    );
+    expect(announcer().textContent).toBe("等待确认：删除 src/components/a.ts");
+    // 卡片的名字和播报用同一个说法。
+    expect(screen.getByRole("article", { name: "等待确认" })).toBeInTheDocument();
+  });
+
+  it("separates the parts of a title that are laid out side by side", () => {
+    render(
+      <LiveAnnouncerProvider>
+        <ApprovalCard target={<><span>安装依赖</span><span>pnpm, node</span></>} actions={<button type="button">运行</button>} />
+      </LiveAnnouncerProvider>,
+    );
+    expect(announcer().textContent).toBe("等待确认：安装依赖 pnpm, node");
+  });
+
+  it("reads the one-line card by its title, leaving the buttons in the same row out", () => {
+    render(
+      <LiveAnnouncerProvider>
+        <ApprovalCard inline verb="修改插件" target={<span>超过 200 行的输出只留首尾</span>} actions={<button type="button">批准</button>} />
+      </LiveAnnouncerProvider>,
+    );
+    expect(announcer().textContent).toBe("等待确认：修改插件 超过 200 行的输出只留首尾");
+  });
+
+  it("is wired through the approval blocks of the conversation", async () => {
+    const message: Extract<MessageBlock, { kind: "delete" }> = { kind: "delete", id: "d1", createdAt: AT, filePath: "/repo/src/old.ts", status: "pending", approvalRequestId: "req-1" } as Extract<MessageBlock, { kind: "delete" }>;
+    render(<LiveAnnouncerProvider><DeleteFileBlock message={message} /></LiveAnnouncerProvider>);
+    await act(async () => {});
+    expect(announcer().textContent).toBe("等待确认：删除 /repo/src/old.ts");
   });
 });
 
