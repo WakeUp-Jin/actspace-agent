@@ -239,8 +239,8 @@ jobs:
           ACTSPACE_TEST_SSH: '1'
         run: node scripts/run-with-clean-tmp.mjs pnpm --filter @actspace/desktop exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # jsdom 不做布局，滚动位移、弹层是否出界、文字是否被裁只有真实浏览器能量出来。
-  # 三个脚本各自起一个 Vite 开发服务器，用 playwright-core 驱动 runner 镜像预装的 Chrome（channel: chrome），
+  # jsdom 不做布局也不算颜色，滚动位移、弹层是否出界、文字是否被裁、可点区域多大、描边看不看得清只有真实浏览器能量出来。
+  # 四个脚本各自起一个 Vite 开发服务器，用 playwright-core 驱动 runner 镜像预装的 Chrome（channel: chrome），
   # 不下载 Playwright 自带的浏览器。Chrome 跟着镜像更新，和 Electron 内置的 Chromium 不是同一个版本。
   browser-regression:
     name: 桌面端浏览器回归
@@ -267,7 +267,7 @@ jobs:
       - name: Conversation scroll
         run: pnpm --filter @actspace/desktop test:conversation-scroll
 
-      # 后两步不等前一步通过：三个脚本查的是不同的界面，一次运行要看到全部失败。
+      # 后三步不等前一步通过：四个脚本查的是不同的界面，一次运行要看到全部失败。
       - name: Composer palette layout
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: pnpm --filter @actspace/desktop test:composer-palette-layout
@@ -275,6 +275,10 @@ jobs:
       - name: File grant scope layout
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: pnpm --filter @actspace/desktop test:file-grant-scope-layout
+
+      - name: Control bounds
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm --filter @actspace/desktop test:control-bounds
 
   build:
     name: 构建与原生验证 (${{ matrix.os }})

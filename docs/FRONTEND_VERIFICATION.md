@@ -91,7 +91,9 @@ pnpm build
 - 组件预览页在 `apps/desktop/src/renderer/test/fixtures/*-preview.html`（开发服务器直接打开，`?theme=dark` 切深色），只调用组件，不走 IPC；它们是代表场景，不能签收产品入口。
 - 真实 Chromium 布局回归：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
 - 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`。脚本在 `?mock=long-session` 中上下各滚 48 次，核对屏外消息首次排版时的每步位移、往返误差和回底按钮。
-- 上面三个脚本每个代码 PR 都在 CI 的「桌面端浏览器回归」里跑（见 [CI/CD](CICD.md)）。本地跑只要求本机装有 Chrome：`playwright-core` 是 desktop 的开发依赖，脚本用它打开系统的 Chrome（`channel: "chrome"`），不下载 Playwright 自带的浏览器。改到会话滚动、Composer `+` 面板或文件授权范围弹层时，可以先在本地跑对应的那一个，不用等 CI。
+- 小控件的边界回归用 `pnpm --filter @actspace/desktop test:control-bounds`，查四件事。一、模型菜单的 Options 面板四边都在窗口里：`?mock=long-session` 和 `?mock=empty` 各在 480、560、900px 宽下打开，再加一个独立页面，里面是只有一个模型、所有推理档位都能选的菜单（菜单最矮、面板最高）。二、侧栏工作区行的折叠按钮：图标外 3px 还点得到、5px 点不到，点图标旁边能折叠。三、侧栏会话行：30px 行高里每一行像素都点得到标题按钮，又不伸进上下相邻的行；点第一行像素和最后一行像素都能选中会话；重命名的输入框没有被盖住。四、关闭的 `Switch` 的描边在八种底色上对比度 ≥ 3:1，浅色、深色各量一遍。
+- 给 `?mock=` 场景写这类脚本时注意两点。浏览器 mock 每开一个新的浏览器上下文都会弹出插件提示（约 12 秒后自己消失），它压在输入框工具行上面，要点输入框附近的控件就先把它关掉（「关闭插件提示」按钮）。`elementFromPoint(x, y)` 在 Chrome 里判断的是左上角在 (x, y) 的那 1×1 像素有没有碰到元素，带小数的坐标会把元素上边、左边外侧不到 1px 的地方也算成点中，Playwright 用小数坐标点击时也一样：探测边缘的断言要留出 1px 的余量。
+- 上面四个脚本每个代码 PR 都在 CI 的「桌面端浏览器回归」里跑（见 [CI/CD](CICD.md)）。本地跑只要求本机装有 Chrome：`playwright-core` 是 desktop 的开发依赖，脚本用它打开系统的 Chrome（`channel: "chrome"`），不下载 Playwright 自带的浏览器。改到会话滚动、Composer `+` 面板、文件授权范围弹层、模型菜单、侧栏工作区行、侧栏会话行或 `Switch` 时，可以先在本地跑对应的那一个，不用等 CI。
 
 ### 3. Electron 真实验证
 
