@@ -34,7 +34,7 @@ export type MarkdownBlockSplit = {
 };
 
 /** gfm 扩展只建一次：每次调用 gfm() / gfmFromMarkdown() 都会重新合并一整套语法扩展（规范 front-流式Markdown解析降频规范.md §3.3）。 */
-const PARSE_OPTIONS = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
+export const PARSE_OPTIONS = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
 
 /** 保留的未冻结块数：最后一块可能还在写，倒数第二块可能被后续内容改写（如 setext 标题、列表续行）。 */
 const LIVE_BLOCK_COUNT = 2;

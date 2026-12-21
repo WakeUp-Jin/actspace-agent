@@ -5,6 +5,7 @@ import { ErrorBoundary, RenderFailure } from "../ui/ErrorBoundary";
 import { BackgroundNoticeRow } from "../messages/BackgroundNoticeRow";
 import { SubagentMessageCard } from "../messages/SubagentMessageCard";
 import { TodoListBlock } from "../messages/TodoListBlock";
+import { HeadingOffsetContext } from "../messages/markdown/contexts";
 import { ReplyStreamingContext, WritingReplyContext } from "../messages/reply-streaming-context";
 import { ToolActivityGroup } from "../messages/ToolActivityGroup";
 import { USER_ANNOTATIONS_ONLY_ROW_CLASS, USER_ANNOTATIONS_ROW_CLASS, UserMessage } from "../messages/UserMessage";
@@ -37,6 +38,27 @@ const TURN_BODY_CLASS = "turn-body message-flow flex min-w-0 flex-col";
 const ASSISTANT_TURN_GROUP_CLASS = "group/assistant-turn min-w-0";
 // 出错占位和提问、回复的文字共用同一条左边缘。
 const TURN_FAILURE_CLASS = "px-[var(--conversation-text-inset)]";
+// 读屏用的标题：看不见，拖选复制时也不带进剪贴板。
+const TURN_HEADING_CLASS = "sr-only select-none";
+// 提问是二级标题、回复是三级，回复正文里的标题（Markdown 的 `#`、`##`…）接着往下排，从四级起。
+const TURN_CONTENT_HEADING_OFFSET = 3;
+
+/**
+ * 每轮给读屏软件两个标题：提问（h2）和它下面的回复（h3），按标题键就能在轮次之间跳。
+ * 编号可靠时带上「第 N 轮」，和轮次导航的叫法一致；后台通知、来信唤醒的一轮没有提问，用开头那一行的叫法。
+ */
+function promptHeading(turn: ConversationTurn, turnNumber: number | undefined): string | null {
+  if (turn.user) return turnNumber ? `第 ${turnNumber} 轮的提问` : "提问";
+  if (!turn.notice) return null;
+  return turn.notice.taskKind === "agent_message" ? "来信" : "通知";
+}
+
+/** 压缩、工作树准备各自成一轮，只有一条分隔行，不是回复。 */
+function replyHeading(turn: ConversationTurn, turnNumber: number | undefined): string | null {
+  if (turn.messages.length === 0) return null;
+  if (turn.messages.every((message) => message.kind === "context_compaction" || message.kind === "workspace_preparation")) return null;
+  return turnNumber ? `第 ${turnNumber} 轮的回复` : "回复";
+}
 
 function renderProcessContent(
   processItems: MessageBlock[],
@@ -275,46 +297,53 @@ export const TurnView = memo(function TurnView({
   useLayoutEffect(() => {
     if (section.current) settleEntryAnimations(section.current);
   }, []);
+  const promptTitle = promptHeading(turn, turnNumber);
+  const replyTitle = replyHeading(turn, turnNumber);
   return (
-    <section
-      className={MESSAGE_TURN_CLASS}
-      ref={(element) => {
-        section.current = element;
-        setTurnElement(turn.id, element);
-      }}
-      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
-      data-conversation-turn-id={turn.user ? turn.id : undefined}
-    >
-      <div className={promptDim || undefined}>
-        <ErrorBoundary
-          area="turn-prompt"
-          resetKey={contentKey}
-          fallback={({ error, retry }) => <RenderFailure className={`${TURN_FAILURE_CLASS} py-4`} message="这条消息显示出错了" error={error} onRetry={retry} />}
-        >
-          <TurnPrompt turn={turn} editable={editable} onOpenAttachmentPreview={onOpenAttachmentPreview} sessionId={sessionId} onOpenSubagent={onOpenSubagent} />
-        </ErrorBoundary>
-      </div>
-      <div className={dim ? `${ASSISTANT_TURN_GROUP_CLASS} ${dimClass(dim, leaving)}` : ASSISTANT_TURN_GROUP_CLASS}>
-        <ErrorBoundary
-          area="turn-reply"
-          resetKey={contentKey}
-          fallback={({ error, retry }) => <RenderFailure className={`${TURN_FAILURE_CLASS} py-2`} message="这一轮的回复显示出错了" error={error} onRetry={retry} />}
-        >
-          <TurnReply
-            turn={turn}
-            isActive={isActive}
-            isLatest={isLatest}
-            sessionId={sessionId}
-            workspaceRoot={workspaceRoot}
-            turnNumber={turnNumber}
-            onOpenSubagent={onOpenSubagent}
-            onOpenReadFile={onOpenReadFile}
-            onOpenWorkspaceFile={onOpenWorkspaceFile}
-            allowFork={allowFork}
-          />
-        </ErrorBoundary>
-      </div>
-    </section>
+    <HeadingOffsetContext.Provider value={TURN_CONTENT_HEADING_OFFSET}>
+      <section
+        className={MESSAGE_TURN_CLASS}
+        ref={(element) => {
+          section.current = element;
+          setTurnElement(turn.id, element);
+        }}
+        style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
+        data-conversation-turn-id={turn.user ? turn.id : undefined}
+      >
+        <div className={promptDim || undefined}>
+          {/* 标题放在提问卡片和 `.message-flow` 外面：那里按相邻关系加间距，批注按回复里的文字算偏移。 */}
+          {promptTitle ? <h2 className={TURN_HEADING_CLASS}>{promptTitle}</h2> : null}
+          <ErrorBoundary
+            area="turn-prompt"
+            resetKey={contentKey}
+            fallback={({ error, retry }) => <RenderFailure className={`${TURN_FAILURE_CLASS} py-4`} message="这条消息显示出错了" error={error} onRetry={retry} />}
+          >
+            <TurnPrompt turn={turn} editable={editable} onOpenAttachmentPreview={onOpenAttachmentPreview} sessionId={sessionId} onOpenSubagent={onOpenSubagent} />
+          </ErrorBoundary>
+        </div>
+        <div className={dim ? `${ASSISTANT_TURN_GROUP_CLASS} ${dimClass(dim, leaving)}` : ASSISTANT_TURN_GROUP_CLASS}>
+          {replyTitle ? <h3 className={TURN_HEADING_CLASS}>{replyTitle}</h3> : null}
+          <ErrorBoundary
+            area="turn-reply"
+            resetKey={contentKey}
+            fallback={({ error, retry }) => <RenderFailure className={`${TURN_FAILURE_CLASS} py-2`} message="这一轮的回复显示出错了" error={error} onRetry={retry} />}
+          >
+            <TurnReply
+              turn={turn}
+              isActive={isActive}
+              isLatest={isLatest}
+              sessionId={sessionId}
+              workspaceRoot={workspaceRoot}
+              turnNumber={turnNumber}
+              onOpenSubagent={onOpenSubagent}
+              onOpenReadFile={onOpenReadFile}
+              onOpenWorkspaceFile={onOpenWorkspaceFile}
+              allowFork={allowFork}
+            />
+          </ErrorBoundary>
+        </div>
+      </section>
+    </HeadingOffsetContext.Provider>
   );
 }, sameTurnViewProps);
 

@@ -39,7 +39,7 @@ function toHandlers(overrides: BridgeOverrides): MockHandlers {
 
 /**
  * 安装一个以 mock bridge 为底、按 `overrides` 覆盖的 `window.actspace`，返回句柄（`emit` 推事件、`db` 读写内存表）。
- * `setup.ts` 在每个用例前装一个默认实例、用例后清理；用例里再调用会替换掉它。
+ * `setup-dom.ts` 在每个用例前装一个默认实例、用例后清理；用例里再调用会替换掉它。
  */
 export function setupBridge(overrides: BridgeOverrides = {}, scenario?: MockScenario): MockBridgeHandle {
   resetBridge();

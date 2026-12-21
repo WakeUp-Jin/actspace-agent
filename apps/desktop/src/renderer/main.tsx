@@ -8,6 +8,7 @@ import { hasPreloadBridge } from "./api/bridge";
 import { ensureBridge, renderBridgeMissing } from "./bridge-bootstrap";
 import { AppCrashScreen } from "./components/AppCrashScreen";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { LiveAnnouncerProvider } from "./components/ui/LiveAnnouncer";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { remoteSessionPrefs } from "./target/remote-session-prefs";
 import { migrateLegacyRemoteModels, newSessionModels } from "./target/use-model-catalog";
@@ -45,7 +46,9 @@ void ensureBridge().then(async (source) => {
     <React.StrictMode>
       <ErrorBoundary area="app" fallback={({ error }) => <AppCrashScreen error={error} onReload={() => window.location.reload()} />}>
         <TooltipProvider delayDuration={350} skipDelayDuration={120}>
-          <App bootstrapState={bootstrapState} />
+          <LiveAnnouncerProvider>
+            <App bootstrapState={bootstrapState} />
+          </LiveAnnouncerProvider>
         </TooltipProvider>
       </ErrorBoundary>
     </React.StrictMode>

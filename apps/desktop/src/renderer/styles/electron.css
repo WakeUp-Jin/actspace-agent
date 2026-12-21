@@ -191,6 +191,14 @@
   outline-offset: 2px;
 }
 
+/* 标题按钮外面的一级标题：不带自己的字号和间距，宽度跟着里面的按钮走，截断仍由按钮负责。 */
+.chrome-title-heading {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+
 @media (max-width: 600px) {
   .chrome-title {
     display: none;

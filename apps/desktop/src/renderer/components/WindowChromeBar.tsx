@@ -225,26 +225,29 @@ function ChromeTitle({
   }
 
   return (
-    <Tooltip delayDuration={250} open={open} onOpenChange={handleOpenChange}>
-      <TooltipTrigger asChild>
-        <button className="chrome-title chrome-title-trigger" type="button" aria-label={`查看会话详情： ${title}`}>
-          {title}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent
-        side="bottom"
-        align="start"
-        sideOffset={10}
-        className={CHROME_TITLE_HOVER_CONTENT_CLASS}
-        onPointerDown={(event) => event.preventDefault()}
-      >
-        <SessionHoverPreviewCard
-          session={currentSession}
-          title={title}
-          preview={preview}
-          loading={loading}
-        />
-      </TooltipContent>
-    </Tooltip>
+    // 会话标题是这一页的一级标题（下面每轮的提问、回复是二级、三级）；名字只念标题，不带按钮的「查看会话详情」。
+    <h1 className="chrome-title-heading" aria-label={title}>
+      <Tooltip delayDuration={250} open={open} onOpenChange={handleOpenChange}>
+        <TooltipTrigger asChild>
+          <button className="chrome-title chrome-title-trigger" type="button" aria-label={`查看会话详情： ${title}`}>
+            {title}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent
+          side="bottom"
+          align="start"
+          sideOffset={10}
+          className={CHROME_TITLE_HOVER_CONTENT_CLASS}
+          onPointerDown={(event) => event.preventDefault()}
+        >
+          <SessionHoverPreviewCard
+            session={currentSession}
+            title={title}
+            preview={preview}
+            loading={loading}
+          />
+        </TooltipContent>
+      </Tooltip>
+    </h1>
   );
 }
