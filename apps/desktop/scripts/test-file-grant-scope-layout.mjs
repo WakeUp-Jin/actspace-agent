@@ -1,15 +1,13 @@
 /** Real layout regression for permission scopes; uses no application data or Provider. */
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 import { createServer } from "vite";
 
-const playwrightPath = process.env.ACTSPACE_PLAYWRIGHT_MODULE;
-if (!playwrightPath) throw new Error("Set ACTSPACE_PLAYWRIGHT_MODULE to an installed playwright module.");
-const { chromium } = await import(pathToFileURL(playwrightPath));
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const entry = "/__grant-scope-layout.js";
-const path = `/outside/${"long-unbroken-directory-name".repeat(8)}/read-tree/probe.txt`;
+const path = `/outside/${"long_unbroken_directory_name".repeat(8)}/read-tree/probe.txt`;
 const exact = { suggestionId: "exact", access: "read", selector: { kind: "exact", canonicalPath: path } };
 const subtree = { suggestionId: "subtree", access: "read", selector: { kind: "subtree", canonicalRoot: path.slice(0, path.lastIndexOf("/")) } };
 const source = `
@@ -45,7 +43,7 @@ const server = await createServer({
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ channel: "chrome" });
   for (const width of [480, 1280]) for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__grant-scope-layout`);

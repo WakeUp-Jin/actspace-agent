@@ -41,7 +41,10 @@ Session Journal
 - 工具栏（`TrajectoryToolbar`，文案在 `strings.ts`）：时长（`sequence` 与移除 idle gap 的 `duration` 间切换）、轮次、调用（展开 / 收起全部）、搜索；运行中在搜索框右侧多一个「停止」（调用原有 abort，切换视图不影响运行）。DSH 隐藏的「实际时间」开关不渲染，`time` / `actual` 模式只留在纯函数里。
 - 轨迹视图隐藏整个底部输入区（Review、输入框、模型选择、底部状态），用隐藏布局而非卸载 Composer，切回会话保留草稿、附件和模型；DSH 为浮动输入框预留的底部空白不搬。Composer 继续由 Conversation Shell 持有，Trajectory 只是中心 viewport 内容。
 - 表格虚拟化：基于 row height、overscan、history sentinel 的 ledger。搜索基于 stable record id 的增量索引，只搜文字，首次立即建立、之后最多每 3 秒更新（新流式出的文字最多晚 3 秒能搜到，DSH 同样）。关联跳转（工具 ↔ 所属 Assistant、Tool Hierarchy 返回父工具）会恢复目标所在 Turn、工具组与父工具的折叠并扩展本地历史窗口，只有搜索或时间范围排除目标时才解除对应条件，时间轴随选中记录定位。
-- 颜色取 DSH 的浅色、深色值，写成 `tokens.css` 的 `--act-trajectory-*` 变量，组件和 `styles/trajectory.css` 只引用变量；轨迹页不跟随强调色。样式是移植的全局 CSS（前缀 `tjv-`、`tjb-`、`tjl-`、`tj-`）和 `styles/json-tree.css`，因为 DSH 依赖伪元素、容器查询和属性选择器，Tailwind 类无法一比一还原。
+- 样式是移植的全局 CSS（前缀 `tjv-`、`tjb-`、`tjl-`、`tj-`）和 `styles/json-tree.css`，因为 DSH 依赖伪元素、容器查询和属性选择器，Tailwind 类无法一比一还原。尺寸、间距、过渡与 DSH 一致，颜色不照搬 DSH，规则如下。
+- 颜色和其它页面是同一个色板（[视觉 token 规范](front-视觉token规范.md) §1、§2）：文字、底色、边框、悬停、选中、错误都直接用 `--act-color-*`。选中的行、选中的页签、当前轮次用中性墨色，键盘焦点用 `focus-ring`，都不用蓝色。出错的文字用 `on-danger`，出错的色块、圆点、导轨用 `danger`；提示词差异用 `diff-*`。
+- 只有记录的类别有自己的颜色，取图表色板，不另起色值：用户 1 号蓝、工具和子工具 2 号青、助手 3 号紫、上下文 4 号陶土、系统和已压缩 6 号灰。5 号是绿色，留给运行状态；工具不用 4 号，是因为出错的红色色块和它排在同一条泳道上，陶土色和红色太近。每个类别三个 token：`--act-trajectory-<类别>` 画时间轴的色块，`-soft` 是类别标签的底，`on-` 是标签上的字；时间轴的三种底（没有选区、有选区、正在拖）是 `--act-trajectory-timeline*`。它们在 `tokens.css` 里只写一遍，用 `color-mix` 从图表色和系统色派生，`check:frontend-theme` 按浅色、深色、跟随系统三个分支重算对比度（门槛见视觉 token 规范 §2）。
+- JsonTree 的四个语法色（`--act-json-*`）浅深各一组，和聊天区代码高亮的 `--md-hl-*` 是两套。助手色块里「等首个 token」的那一段是助手色的 54%，只用来和「输出中」的那一段区分，对比度不到 3:1。
 
 ## 4. 详情页签
 

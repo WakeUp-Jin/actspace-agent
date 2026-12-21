@@ -15,13 +15,13 @@ import {
 import { KIND_ICON } from './kind-icons';
 
 const KIND_CLASS: Record<TrajectoryCellKind, string> = {
-  system: 'tj-systemNeutral',
-  user: 'tj-user',
-  context: 'tj-contextGreen',
-  compacted: 'tj-compacted',
-  message: 'tj-assistantVioletBright',
-  tool: 'tj-toolAmber',
-  subtool: 'tj-subtoolAmber',
+  system: 'tj-kindSystem',
+  user: 'tj-kindUser',
+  context: 'tj-kindContext',
+  compacted: 'tj-kindCompacted',
+  message: 'tj-kindAssistant',
+  tool: 'tj-kindTool',
+  subtool: 'tj-kindSubtool',
 };
 
 const REQUEST_STATUS = { completed: undefined, running: 'running', failed: 'error' } as const;
