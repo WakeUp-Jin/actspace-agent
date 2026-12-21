@@ -104,7 +104,7 @@ jobs:
           done < <(git diff --name-only --no-renames -z HEAD^1 HEAD)
           echo "code=${code}" >> "${GITHUB_OUTPUT}"
 
-  # 下面四个 job 互不依赖，各自 install → 恢复 tsc 缓存 → pnpm build:deps，总时长取最长的那个。
+  # 下面五个 job 互不依赖，各自 install → 恢复 tsc 缓存 → pnpm build:deps，总时长取最长的那个。
   # 共用步骤在 .github/actions/setup-workspace；build:deps 走 tsc -b 项目引用图，缓存命中时只重编改动过的包。
   lint-typecheck:
     name: Lint 与类型检查
@@ -238,6 +238,43 @@ jobs:
         env:
           ACTSPACE_TEST_SSH: '1'
         run: node scripts/run-with-clean-tmp.mjs pnpm --filter @actspace/desktop exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # jsdom 不做布局，滚动位移、弹层是否出界、文字是否被裁只有真实浏览器能量出来。
+  # 三个脚本各自起一个 Vite 开发服务器，用 playwright-core 驱动 runner 镜像预装的 Chrome（channel: chrome），
+  # 不下载 Playwright 自带的浏览器。Chrome 跟着镜像更新，和 Electron 内置的 Chromium 不是同一个版本。
+  browser-regression:
+    name: 桌面端浏览器回归
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+
+      # 渲染端经 package.json 的 exports 读 @actspace/client 等包的 dist，开发服务器要先有这些产物。
+      - name: Build workspace dependencies
+        id: deps
+        run: pnpm build:deps
+
+      # 失败时先看这一行：脚本没改而结果变了，多半是镜像换了 Chrome。
+      - name: Report Chrome version
+        run: google-chrome --version
+
+      - name: Conversation scroll
+        run: pnpm --filter @actspace/desktop test:conversation-scroll
+
+      # 后两步不等前一步通过：三个脚本查的是不同的界面，一次运行要看到全部失败。
+      - name: Composer palette layout
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm --filter @actspace/desktop test:composer-palette-layout
+
+      - name: File grant scope layout
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm --filter @actspace/desktop test:file-grant-scope-layout
 
   build:
     name: 构建与原生验证 (${{ matrix.os }})
@@ -483,6 +520,7 @@ jobs:
       - test-process
       - test-packages
       - test-desktop
+      - browser-regression
       - build
       - site
       - browser-bridge
