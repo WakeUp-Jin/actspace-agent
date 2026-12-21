@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, link, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -226,6 +226,21 @@ it.each(["target_lost", "ineligible"] as const)("never persists an answer when a
     expect(f.provider.captures).toHaveLength(0);
     expect(await f.grants.has(notes)).toBe(false);
   });
+});
+
+it("rejects shared grant files on reopen, including files with another hard link", async () => {
+  const { root, grants } = await setup();
+  const file = homePath(root, "computerUseApplications");
+  await grants.remember(notes);
+  expect(await new ApplicationGrants(root).has(notes)).toBe(true);
+  if (process.platform !== "win32") {
+    await chmod(file, 0o644);
+    expect(await new ApplicationGrants(root).has(notes)).toBe(false);
+    await chmod(file, 0o600);
+    expect(await new ApplicationGrants(root).has(notes)).toBe(true);
+  }
+  await link(file, join(root, "second-link.json"));
+  expect(await new ApplicationGrants(root).has(notes)).toBe(false);
 });
 
 it("does not honor an invalid or partially corrupt local allowlist", async () => {

@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { lstat, open } from "node:fs/promises";
 import { homePath, type ComputerUseApplicationRequest, type ComputerUseDecideApplicationInput } from "@actspace/shared";
 import { HostError, HostRequestError } from "@actspace/shared/host-protocol";
 import { ComputerUseProviderError, type ComputerUseApplication, type ComputerUseBinding } from "@actspace/computer-use";
@@ -20,11 +20,17 @@ export class ApplicationGrants {
     if (this.#cache) return this.#cache;
     const ids = new Set<string>();
     try {
-      const file = await open(this.#path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      // Windows has no POSIX owner bits or O_NOFOLLOW. Check the directory entry
+      // against the open handle when the portable Host runs with a test provider.
+      const entry = process.platform === "win32" ? await lstat(this.#path) : undefined;
+      if (entry && !entry.isFile()) return ids;
+      const file = await open(this.#path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
       try {
         const stat = await file.stat();
-        if (!stat.isFile() || stat.size > 80 * 1024 || (stat.mode & 0o077) !== 0 ||
-            (process.getuid && stat.uid !== process.getuid())) return ids;
+        if (!stat.isFile() || stat.nlink !== 1 || stat.size > 80 * 1024) return ids;
+        if (entry) {
+          if (stat.dev !== entry.dev || stat.ino !== entry.ino) return ids;
+        } else if ((stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid())) return ids;
         const record = JSON.parse(await file.readFile("utf8"));
         if (record?.version === 1 && Array.isArray(record.applications) &&
             record.applications.length <= maxApps && record.applications.every(validId)) {
