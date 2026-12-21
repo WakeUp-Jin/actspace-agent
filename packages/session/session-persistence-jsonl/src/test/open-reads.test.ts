@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createCoreCodecRegistry, createSessionHeader, SessionJournal, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
+import { collectRecordEnds, JsonlEventHistory } from "../event-history.js";
 import { JsonlSessionStorage } from "../storage.js";
 
 // 打开一个会话来写，存储层从日志文件里读了多少字节（perf-backlog S11）。异步的整份读、按位置读，和事件历史用的同步读都数。
@@ -65,6 +66,18 @@ it("opening a writer reads the Journal once: its first read() and the history in
   expect(handle.history!.readEvents(0, 400)).toEqual(snapshot.events);
 });
 
+it("a read-only handle reads the Journal once to open, and again on every read()", async () => {
+  const path = await createSession("read-only", 400);
+  const size = (await stat(path)).size;
+  reads.bytes = 0;
+  const handle = await storage.open("read-only", "read");
+  expect(reads.bytes).toBe(size);
+  expect((await handle.read()).events).toHaveLength(400);
+  expect(reads.bytes).toBe(2 * size);
+  expect((await handle.read()).events).toHaveLength(400);
+  expect(reads.bytes).toBe(3 * size);
+});
+
 it("a writer's first read() equals a fresh inspect; later reads reload the file", async () => {
   const path = await createSession("reload", 3);
   const handle = await storage.open("reload", "write");
@@ -104,6 +117,17 @@ it("blank lines before, between and after records: the history index from the op
   await handle.append([next]);
   expect(handle.history!.readEvents(5, 6)).toEqual([next]);
   expect((await handle.read()).events).toEqual([...expected, next]);
+});
+
+it("a byte index that does not match the file or the expected event count is refused", async () => {
+  const path = await createSession("index", 3);
+  const ends: number[] = [];
+  collectRecordEnds(ends, await readFile(path), 0, 0);
+  expect(ends).toHaveLength(4);
+  new JsonlEventHistory(path, 3, [...ends]).close();
+  expect(() => new JsonlEventHistory(path, 2, [...ends])).toThrow(/byte index/);
+  await appendFile(path, `${JSON.stringify(titleEvent("later"))}\n`);
+  expect(() => new JsonlEventHistory(path, 3, [...ends])).toThrow(/byte index/);
 });
 
 it("a torn final line is still found and repaired before the writer opens", async () => {
