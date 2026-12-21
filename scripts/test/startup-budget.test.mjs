@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { FRONTENDS, compareHost, compareRenderer, measureHost, measureRenderer, measureRendererBuild, moduleOwner, staticImports, summarizeHost } from "../check-startup-budget.mjs";
+import { FRONTENDS, PROCESSES, compareProcess, compareRenderer, measureHost, measureRenderer, measureRendererBuild, moduleOwner, staticImports, summarizeModules } from "../check-startup-budget.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 const budget = JSON.parse(readFileSync(join(repoRoot, "scripts", "startup-budget.json"), "utf8"));
@@ -20,8 +20,10 @@ test("模块按路径归到第三方包、工作区的包或数据目录", () =>
   assert.deepEqual(owner("/repo/packages/core/runtime/dist/index.js"), { external: false, name: "@x/runtime" });
   assert.deepEqual(owner("/repo/apps/cli/dist/cli.js"), { external: false, name: "@x/cli" });
   assert.deepEqual(owner("/tmp/home/data/harness/artifacts/sha256-1/a.js"), { external: false, name: "数据目录里的 Harness 制品" });
+  // 安装包里工作区的包装在 node_modules 下面，还是自己的代码。
+  assert.deepEqual(owner("/opt/app/resources/app/node_modules/.pnpm/@x+runtime@file+packages+core+runtime/node_modules/@x/runtime/dist/index.js"), { external: false, name: "@x/runtime" });
 
-  const summary = summarizeHost([
+  const summary = summarizeModules([
     { bytes: 100, owner: { external: true, name: "zod" } },
     { bytes: 50, owner: { external: true, name: "zod" } },
     { bytes: 30, owner: { external: true, name: "@scope/pkg" } },
@@ -31,22 +33,27 @@ test("模块按路径归到第三方包、工作区的包或数据目录", () =>
   assert.deepEqual(summary.packages[0], { name: "zod", external: true, modules: 2, bytes: 150 });
 });
 
-test("Host：多了第三方包、超过上限算失败；少了、明显变小只提示可以收紧", () => {
+test("Host 和桌面主进程：多了第三方包、超过上限算失败；少了、明显变小只提示可以收紧", () => {
   const budget = { modules: 100, ownBytes: 1_000_000, externalBytes: 2_000_000, externalPackages: ["gone", "zod"] };
   const measured = (overrides) => ({ modules: 99, ownBytes: 990_000, externalBytes: 1_990_000, externalPackages: ["gone", "zod"], packages: [{ name: "zod", external: true, modules: 3, bytes: 4096 }, { name: "typescript", external: true, modules: 1, bytes: 9_000_000 }], ...overrides });
 
-  assert.deepEqual(compareHost(measured({}), budget), { problems: [], notices: [] });
+  assert.deepEqual(compareProcess(measured({}), budget, PROCESSES.host), { problems: [], notices: [] });
 
-  const worse = compareHost(measured({ modules: 101, ownBytes: 1_000_001, externalBytes: 11_000_000, externalPackages: ["gone", "typescript", "zod"] }), budget);
+  const worse = compareProcess(measured({ modules: 101, ownBytes: 1_000_001, externalBytes: 11_000_000, externalPackages: ["gone", "typescript", "zod"] }), budget, PROCESSES.host);
   assert.equal(worse.problems.length, 4, worse.problems.join("\n"));
   assert.match(worse.problems[0], /^Host 启动时多加载了第三方包 typescript（1 个模块，8789 KB）/);
   assert.match(worse.problems[1], /^Host 启动时加载的模块数是 101，比预算 100 多了 1。/);
   assert.match(worse.problems[2], /^Host 启动时加载的自己的代码是 977 KB，比预算 977 KB 多了 1 字节。/);
   assert.match(worse.problems[3], /^Host 启动时加载的第三方代码是 10742 KB，比预算 1953 KB 多了 8789 KB。/);
 
-  const better = compareHost(measured({ modules: 90, ownBytes: 500_000, externalPackages: ["zod"] }), budget);
+  const better = compareProcess(measured({ modules: 90, ownBytes: 500_000, externalPackages: ["zod"] }), budget, PROCESSES.host);
   assert.deepEqual(better.problems, []);
-  assert.deepEqual(better.notices, ["第三方包 gone 已经不在 Host 的启动路径上", "Host 启动时加载的模块数降到了 90（预算 100）", "Host 启动时加载的自己的代码降到了 488 KB（预算 977 KB）"]);
+  assert.deepEqual(better.notices, ["Host 的启动路径上已经没有第三方包 gone", "Host 启动时加载的模块数降到了 90（预算 100）", "Host 启动时加载的自己的代码降到了 488 KB（预算 977 KB）"]);
+
+  // 桌面主进程用同一套比法，提示里换成它的名字和它在预算文件里的那一节。
+  const desktop = compareProcess(measured({ externalPackages: ["gone", "typescript", "zod"] }), budget, PROCESSES.desktopMain);
+  assert.deepEqual(desktop.problems, ["桌面主进程启动时多加载了第三方包 typescript（1 个模块，8789 KB）。启动时用不到就改成用到时再 import；确实要在启动时加载，把它加进预算的 desktopMain.externalPackages"]);
+  assert.deepEqual(compareProcess(measured({}), undefined, PROCESSES.desktopMain), { problems: ["桌面主进程没有登记预算：在 scripts/startup-budget.json 里补上 desktopMain 一节"], notices: [] });
 });
 
 test("渲染端：首屏是入口脚本加 modulepreload 和样式表；懒加载的页面要留在首屏之外", () => {
@@ -144,7 +151,7 @@ test("Host 启动加载的代码没有超过预算", { timeout: 180_000 }, async
   const measured = await measureHost();
   assert.ok(measured.modules > 100 && measured.ownBytes > 0 && measured.externalBytes > 0, "没量到模块，追踪钩子没有生效");
   if (!compared) return;
-  const { problems } = compareHost(measured, budget.host);
+  const { problems } = compareProcess(measured, budget.host, PROCESSES.host);
   assert.deepEqual(problems, [], `启动预算超了（修法见 scripts/check-startup-budget.mjs 开头）：\n${problems.join("\n")}`);
 });
 
