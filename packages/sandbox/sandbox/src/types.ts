@@ -30,8 +30,8 @@ export interface SandboxHostPort {
   /** Set only by an explicit Host launch flag: this process already runs inside an outer sandbox. */
   readonly inherited?: true;
   spawn(spec: HostProcessSpec): HostProcess;
-  /** Bounded helper for backend probes. */
-  run(spec: HostProcessSpec & { readonly timeoutMs: number }): Promise<{ readonly exitCode: number | null; readonly stdout: string; readonly stderr: string; readonly error?: string }>;
+  /** Bounded helper for backend probes. Aborting `signal` stops the process, and the result then carries `error: "cancelled"`. */
+  run(spec: HostProcessSpec & { readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<{ readonly exitCode: number | null; readonly stdout: string; readonly stderr: string; readonly error?: string }>;
 }
 
 export type SandboxPurpose = "tool";
