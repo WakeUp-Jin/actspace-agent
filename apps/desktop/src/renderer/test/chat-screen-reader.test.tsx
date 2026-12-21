@@ -1,17 +1,19 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { MessageBlock, SessionListItem } from "@actspace/shared";
+import { TestConversationView } from "./helpers/workbench";
 import { TurnView } from "../components/conversation/TurnView";
 import type { ConversationTurn } from "../components/conversation/turns";
 import { MarkdownProse } from "../components/messages/MarkdownProse";
 import { RightPanelProvider } from "../components/right-panel/RightPanelContext";
+import { LiveAnnouncerProvider } from "../components/ui/LiveAnnouncer";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { WindowChromeBar } from "../components/WindowChromeBar";
 
 /**
  * 聊天页的读屏结构（front-中间消息区规范「读屏结构」）：
- * 每轮的提问和回复各有一个看不见的标题，按标题键能在轮次之间跳。
+ * 每轮的提问和回复各有一个看不见的标题，按标题键能在轮次之间跳；一轮结束时念一句。
  */
 
 const AT = "2026-12-21T00:00:00.000Z";
@@ -20,6 +22,13 @@ type Notice = Extract<MessageBlock, { kind: "background_notice" }>;
 const user = (content: string, id = "u1"): UserBlock => ({ kind: "user", id, content, createdAt: AT });
 const reply = (content: string, id = "a1"): MessageBlock => ({ kind: "assistant", id, content, createdAt: AT });
 const notice = (partial: Partial<Notice>): Notice => ({ kind: "background_notice", id: "n1", createdAt: AT, content: "", taskId: "task-1", taskKind: "bash", title: "pnpm test", status: "completed", ...partial });
+
+/** 页面上唯一的那块播报区（会话里别的 `role="status"` 是各自的加载提示）。 */
+function announcer(): HTMLElement {
+  const regions = screen.getAllByRole("status").filter((node) => node.classList.contains("sr-only"));
+  expect(regions).toHaveLength(1);
+  return regions[0]!;
+}
 
 describe("turn headings", () => {
   function turnView(turn: ConversationTurn, props: Partial<ComponentProps<typeof TurnView>> = {}) {
@@ -107,6 +116,87 @@ describe("turn headings", () => {
     expect(headings(1)).toEqual(["总览"]);
     expect(headings(2)).toEqual(["改了什么", "脚注"]);
     for (const heading of screen.getAllByRole("heading")) expect(heading).not.toHaveAttribute("aria-level");
+  });
+});
+
+describe("announcement when a turn ends", () => {
+  type Frame = { sessionId?: string; isStreaming: boolean; messages: MessageBlock[] };
+  const conversation = ({ sessionId = "session-1", isStreaming, messages }: Frame) => (
+    <LiveAnnouncerProvider>
+      <RightPanelProvider>
+        <TestConversationView contextSnapshot={null} sessionId={sessionId} isStreaming={isStreaming} messages={messages} />
+      </RightPanelProvider>
+    </LiveAnnouncerProvider>
+  );
+  async function play(first: Frame, ...rest: Frame[]) {
+    const view = render(conversation(first));
+    await act(async () => {});
+    for (const frame of rest) {
+      view.rerender(conversation(frame));
+      await act(async () => {});
+    }
+    return view;
+  }
+  const ask = user("缓存为什么没清？");
+
+  it("stays silent while the reply streams and reads it once when the run ends", async () => {
+    const view = await play(
+      { isStreaming: true, messages: [ask] },
+      { isStreaming: true, messages: [ask, reply("因为")] },
+      { isStreaming: true, messages: [ask, reply("因为键写")] },
+    );
+    expect(announcer()).toBeEmptyDOMElement();
+
+    const done = { isStreaming: false, messages: [ask, reply("因为键写错了，**两处**都要改。")] };
+    view.rerender(conversation(done));
+    await act(async () => {});
+    expect(announcer().textContent).toBe("回复完成：因为键写错了，两处都要改。");
+
+    // 之后的重渲染（消息对象换新、内容不变）不再念一遍。
+    const said = announcer().firstElementChild;
+    view.rerender(conversation({ ...done, messages: [...done.messages] }));
+    await act(async () => {});
+    expect(announcer().firstElementChild).toBe(said);
+  });
+
+  it("says nothing when a finished session is opened or another session is switched to", async () => {
+    const finished = [ask, reply("因为键写错了。")];
+    await play(
+      { isStreaming: false, messages: finished },
+      { sessionId: "session-2", isStreaming: false, messages: [user("另一个会话", "u9"), reply("另一个回复", "a9")] },
+    );
+    expect(announcer()).toBeEmptyDOMElement();
+  });
+
+  it("says nothing when the user leaves a running session for an idle one", async () => {
+    await play(
+      { isStreaming: true, messages: [ask, reply("因为")] },
+      { sessionId: "session-2", isStreaming: false, messages: [user("另一个会话", "u9"), reply("另一个回复", "a9")] },
+    );
+    expect(announcer()).toBeEmptyDOMElement();
+  });
+
+  it("reads the turn that was running when the next queued prompt is already in the list", async () => {
+    await play(
+      { isStreaming: true, messages: [ask, reply("因为")] },
+      { isStreaming: false, messages: [ask, reply("因为键写错了。"), user("那顺手改掉", "u2")] },
+    );
+    expect(announcer().textContent).toBe("回复完成：因为键写错了。");
+  });
+
+  it("reports a stopped run and a failed run instead of reading the partial reply", async () => {
+    const stopped = await play(
+      { isStreaming: true, messages: [ask, reply("因为")] },
+      { isStreaming: false, messages: [ask, reply("因为"), { kind: "status", id: "s1", content: "Stopped", createdAt: AT, tone: "muted" }] },
+    );
+    expect(announcer().textContent).toBe("已停止");
+    stopped.unmount();
+
+    await play(
+      { isStreaming: true, messages: [ask, reply("因为")] },
+      { isStreaming: false, messages: [ask, reply("因为"), { kind: "error", id: "e1", title: "rate_limited", content: "模型返回 429，请稍后再试", createdAt: AT, recoverable: true }] },
+    );
+    expect(announcer().textContent).toBe("运行失败：模型返回 429，请稍后再试");
   });
 });
 
