@@ -1,0 +1,59 @@
+{
+  "aria-allowed-attr": {
+    "approval-pending-dark": 1,
+    "approval-pending-light": 1,
+    "empty-dark": 1,
+    "empty-light": 1,
+    "long-session-480-dark": 1,
+    "long-session-480-light": 1,
+    "long-session-dark": 1,
+    "long-session-light": 1,
+    "sidebar-dark": 1,
+    "sidebar-light": 1,
+    "turn-deliverables-dark": 1,
+    "turn-deliverables-light": 1
+  },
+  "color-contrast": {
+    "approval-pending-light": 2,
+    "long-session-480-dark": 2,
+    "long-session-480-light": 4,
+    "long-session-dark": 2,
+    "long-session-light": 4,
+    "turn-deliverables-dark": 1,
+    "turn-deliverables-light": 1
+  },
+  "label-content-name-mismatch": {
+    "approval-pending-dark": 1,
+    "approval-pending-light": 1,
+    "empty-dark": 3,
+    "empty-light": 3,
+    "long-session-480-dark": 1,
+    "long-session-480-light": 1,
+    "long-session-dark": 1,
+    "long-session-light": 1,
+    "settings-dark": 3,
+    "settings-light": 3,
+    "sidebar-dark": 1,
+    "sidebar-light": 1,
+    "turn-deliverables-dark": 3,
+    "turn-deliverables-light": 3
+  },
+  "page-has-heading-one": {
+    "settings-dark": 1,
+    "settings-light": 1
+  },
+  "region": {
+    "approval-pending-dark": 3,
+    "approval-pending-light": 3,
+    "empty-dark": 3,
+    "empty-light": 3,
+    "long-session-480-dark": 2,
+    "long-session-480-light": 2,
+    "long-session-dark": 3,
+    "long-session-light": 3,
+    "sidebar-dark": 3,
+    "sidebar-light": 3,
+    "turn-deliverables-dark": 3,
+    "turn-deliverables-light": 3
+  }
+}

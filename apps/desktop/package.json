@@ -27,6 +27,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "test": "vitest run",
     "test:visual": "node scripts/test-visual.mjs",
+    "test:a11y": "node scripts/test-a11y.mjs",
     "test:file-grant-scope-layout": "node scripts/test-file-grant-scope-layout.mjs",
     "test:composer-palette-layout": "node scripts/test-composer-palette-layout.mjs",
     "test:conversation-scroll": "node scripts/test-conversation-scroll.mjs",
