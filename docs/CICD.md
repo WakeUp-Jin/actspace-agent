@@ -16,7 +16,7 @@
 | 工作流 | 触发 | 内容 |
 |---|---|---|
 | `base-checks.yml` | `pull_request`（**不带路径过滤**）、`push: main`、手动 | `repository-checks`（`scripts/ci.sh` + markdownlint）。每个 PR 都会产生这个 check，是 `main` ruleset 的 required status check。 |
-| `guard-data.yml` | 每个 PR（**不带路径过滤**），加、去标签时也触发 | `guard-data`（「守卫数据检查」）：把 PR 合并后的守卫数据和目标分支比，有放宽就失败并列出放宽了什么；维护者加上 `允许放宽守卫` 标签后通过。见[守卫数据检查](#守卫数据检查)。 |
+| `guard-data.yml` | 每个 PR（**不带路径过滤**），加、去标签时也触发 | `guard-data`（「守卫数据检查」）：把 PR 合并后的守卫数据、检查脚本里的例外名单、检查入口和 `perf-allow` 注释和目标分支比，有放宽就失败并列出放宽了什么；维护者加上 `允许放宽守卫` 标签后通过。见[守卫数据检查](#守卫数据检查)。 |
 | `ci.yml` | 每个 PR、涉及工程输入的 main push、手动 | `changes` 判断改动，PR 改桌面版本时预检双语说明。Linux 保留 lint、类型、脚本、包、桌面、桌面端浏览器回归、官网与 Browser Bridge 全量检查。`build` 由三端并行构建并运行原生回归，`ci-gate` 汇总。 |
 | `agent-cli-binaries.yml` | `pull_request` 改到 CLI / packages / 打包脚本或它跑的测试时、手动 | 在 CLI 支持的最低 Node 大版本上跑两个并行 job：`managed-esm`（构建并校验 managed package，artifact 保留 3 天）、`process-tests`（CLI 进程级测试，跑的是 workspace 里的 `apps/cli/dist/cli.js`，不读打出来的包）。 |
 | `supply-chain-security.yml` | `pull_request` 改到依赖清单 / lockfile / patches 时（`docs/**` 下的原型 `package.json` 不算）、每周一定时、手动 | 依赖变更审查（仅 PR）、OSV 扫描。 |
@@ -88,7 +88,17 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 | 启动预算（`startup-budget.json`） | Host、桌面主进程、渲染端首屏、Web 端首屏任何一个上限变大，`externalPackages` 变多，`lazyChunks` 变少，`singleCopy` 少了一个库或换了用来数它的那段文字（换的那段是不是只有这个库里有，脚本判断不了） |
 | 其他 | 整份数据被删；`scripts/check-guard-data.mjs` 被改；规则不认识的字段被改 |
 
-条目跟着文件改名挪位置不算放宽（按 git 认出的改名对应），收紧和新增一份守卫数据也不算。新增一份时在脚本的 `RULES` 里登记它怎么算放宽，`scripts/test/guard-data-check.test.mjs` 会检查有没有登记。
+不在数据文件里、效果一样的三种改动也在这里比：
+
+| 改的地方 | 算放宽的改动 |
+|---|---|
+| 检查脚本里写死的例外名单：各项检查的 `ALLOWED`、不扫描的目录、整份不查的文件等，登记在脚本的 `EXCEPTION_LISTS` 里 | 名单里多了一个值，条目里的数字（`count`）变大；名单找不到了（删了、改了名或换了写法）；整个脚本被删 |
+| 检查入口：根 `package.json` 的 `test:scripts`，`scripts/ci.sh` 和它调用的 shell 脚本 | `test:scripts` 少跑一条命令。`pnpm x` 按 x 那条脚本的内容展开，所以 `check:packages` 里少一条也算；去掉 `--check`、`--strict` 这类参数算换了一条，新旧一起列出。shell 脚本里少了一行对 `scripts/` 下脚本的调用 |
+| `perf-allow` 注释：`packages/`、`apps/` 下的 TypeScript 源码 | 一个文件里 `perf-allow: 理由` 注释变多。带这个注释的行和它的下一行，高频路径读写检查不计数，规模测试检查不当作计时 |
+
+名单只拆词、不执行：CI 里这段源码是 PR 给的，执行它就能替自己放行。注释、排版、引号写法和 `reason` 字段的改动不算。
+
+条目跟着文件改名挪位置不算放宽（按 git 认出的改名对应），收紧和新增一份守卫数据也不算。新增一份时在脚本的 `RULES` 里登记它怎么算放宽，`scripts/test/guard-data-check.test.mjs` 会检查有没有登记。检查脚本里新增一份例外名单时登记进 `EXCEPTION_LISTS`：名字里带 allow、exempt、exception、exclude、skip、ignore 却没登记的名单，同一个测试会报；名字不带这些字样的靠自觉登记。
 
 放行：维护者看过清单、同意放宽后，给 PR 加上 `允许放宽守卫` 标签。加标签会让这个工作流再跑一次，这一次照样列出清单，但通过。
 
@@ -99,7 +109,13 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 
 本地用 `pnpm check:guard-data` 先看一遍：和 `origin/main` 的分叉点比，没提交的改动也算；`--base <提交>` 换比较对象。它不接在 `pnpm test` 里：本地没有放行这回事，接进去的话，得到同意的放宽会在本地一直失败。
 
-它看不出来的放宽仍靠评审：守卫测试里的断言被改松（标题没变）、检查脚本里写死的例外名单、产品代码里的 `perf-allow` 注释、从 `test:scripts` 或 `scripts/ci.sh` 里拿掉一项检查。
+它看不出来的放宽仍靠评审：
+
+- 守卫测试里的断言被改松（标题没变）。
+- 检查脚本里名单之外的改动：规则本身、扫描范围、写在判断里的豁免（`if (文件 === …) continue` 这一类），名单声明之后再往里加（`ALLOWED.push(…)`），以及名字不像例外名单又没登记的新名单。
+- 例外名单里同一个值从一条挪到另一条（一减一加，合起来没有多出值）。带 `count` 的名单不受影响：数字按条目比。
+- 已经带 `perf-allow` 的那两行上再多写一处整份读或深拷贝；同一个文件里去掉一处注释、又在别处加一处。
+- 工作流文件里拿掉一步，`test:scripts` 以外的入口脚本被改（`typecheck`、`lint`、`test`），`scripts/ci.sh` 里不是调用脚本的那几行（给每个 shell 脚本跑 `bash -n` 的循环）。
 
 ### Dependabot
 
