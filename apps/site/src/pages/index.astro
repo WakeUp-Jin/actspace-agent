@@ -13,6 +13,8 @@ import { definition } from '../lib/home-features';
 import '../styles/home.css';
 ---
 <BaseLayout title="ActSpace — 自我改进的 Harness" description={definition}>
+  <!-- 没有脚本时页签切不了：把两组大图页签的面板全部摊开，页签栏收起。四步那一屏的面板叠在同一格，摊不开，仍只显示第一步。 -->
+  <noscript slot="head"><style is:inline>.showcase .tabs{display:none}.showcase .tab-panel[hidden]{display:grid !important;margin-top:clamp(32px,5vw,64px)}</style></noscript>
   <main id="main-content" class="home">
     <Hero />
     <Platforms />
@@ -24,6 +26,10 @@ import '../styles/home.css';
   </main>
 </BaseLayout>
 <script>
+  import { initializeEvolveLoop } from '../scripts/home-loop';
+  import { initializeReveal } from '../scripts/home-reveal';
   import { initializeTabs } from '../scripts/home-tabs';
   initializeTabs();
+  initializeEvolveLoop();
+  initializeReveal();
 </script>

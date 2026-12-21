@@ -24,17 +24,17 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
     </div>
     <p class="detail-title">{evolveExample.title}</p>
     <p class="detail-meta">改的是 <svg viewBox="0 0 24 24" aria-hidden="true"><path d={boxIcon}/></svg>底座 · {evolveExample.kind} · Harness 工程师提出</p>
-    <div class="detail-row">
+    <div class="detail-row" style="--i:0">
       <span>原因</span>
       <p>{evolveExample.why}</p>
     </div>
-    <div class="detail-row">
+    <div class="detail-row" style="--i:1">
       <span>依据</span>
       <ul class="evidence">
         {evolveExample.evidence.map((item) => <li>{item}</li>)}
       </ul>
     </div>
-    <div class="detail-row">
+    <div class="detail-row" style="--i:2">
       <span>评估</span>
       <div>
         <p class="eval-head">评估通过，多做对 {after - before} 次 <small>· {evolveEvalTasks.length} 道题各做 {EVAL_RUNS} 次</small></p>
@@ -44,7 +44,7 @@ const boxIcon = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'
         </div>
       </div>
     </div>
-    <div class="detail-row">
+    <div class="detail-row" style="--i:3">
       <span>改了什么</span>
       <div>
         <p>{evolveExample.change}</p>

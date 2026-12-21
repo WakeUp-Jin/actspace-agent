@@ -8,7 +8,7 @@ const latest = (await loadReleaseNotes())[0];
 ---
 <section class="night" aria-labelledby="closing-title">
   <div class="wrap closing">
-    <div>
+    <div data-reveal>
       <h2 id="closing-title">让 Agent 来适应你的项目</h2>
       <p class="closing-sub">开源，Apache-2.0。会话和设置留在本机。</p>
       <div class="closing-actions">
@@ -17,7 +17,7 @@ const latest = (await loadReleaseNotes())[0];
         <a class="btn btn-night" href={REPO_URL} target="_blank" rel="noreferrer noopener">在 GitHub 查看</a>
       </div>
     </div>
-    {latest && <a class="latest" href={sitePath(`/updates/#${latest.anchor}`)}>
+    {latest && <a class="latest" data-reveal style="--d:120ms" href={sitePath(`/updates/#${latest.anchor}`)}>
       <time datetime={latest.date}>{latest.date.replaceAll('-', '.')} 更新</time>
       <strong data-serif>{latest.title}</strong>
       <span>看这次更新了什么</span>
