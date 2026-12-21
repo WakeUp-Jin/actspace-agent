@@ -85,7 +85,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 | 测试清单（`test-suite-manifest.json`） | `skipped`、`platformUncovered`、`noTests` 多了一条，跳过的个数变多，`envGates` 多了只能手动打开的开关，或开关从 `enabledIn` 改成了 `manual` |
 | 规模测试清单（`scale-test-coverage.json`） | `entries` 少了一个入口或它的规模测试，`pending` 多了一条 |
 | 性能守卫清单（`perf-guards.json`） | 少了一条守卫，或守卫下少了一个登记的用例。换标题也算，新旧标题一起列出 |
-| 启动预算（`startup-budget.json`） | Host、渲染端首屏、Web 端首屏任何一个上限变大，`externalPackages` 变多，`lazyChunks` 变少，`singleCopy` 少了一个库或换了用来数它的那段文字（换的那段是不是只有这个库里有，脚本判断不了） |
+| 启动预算（`startup-budget.json`） | Host、桌面主进程、渲染端首屏、Web 端首屏任何一个上限变大，`externalPackages` 变多，`lazyChunks` 变少，`singleCopy` 少了一个库或换了用来数它的那段文字（换的那段是不是只有这个库里有，脚本判断不了） |
 | 其他 | 整份数据被删；`scripts/check-guard-data.mjs` 被改；规则不认识的字段被改 |
 
 条目跟着文件改名挪位置不算放宽（按 git 认出的改名对应），收紧和新增一份守卫数据也不算。新增一份时在脚本的 `RULES` 里登记它怎么算放宽，`scripts/test/guard-data-check.test.mjs` 会检查有没有登记。
@@ -284,7 +284,7 @@ SITE_URL=https://wakeup-jin.github.io SITE_BASE=/actspace-agent pnpm build:site
 - 原生集成使用 `node --test scripts/test/platform.test.mjs`。以中文及空格路径测试两次真实进程间的模拟会话恢复、Host 启停、命令取消和资源释放。Windows CI 需要 PowerShell 7 与 Windows PowerShell 5.1。默认会话只注册 `pwsh`，无论是否安装 Git Bash。解压包还要在自带 Electron 中检查本机入口 CLI 能否输出版本。本地仅有 5.1 时验证 Host 回退、输出与取消，明确跳过未安装的 7。已检测到 7 的程序文件但无法选用时仍报错。原生测试同时验证默认审批与当前沙箱能力一致。
 - Windows CI 设 `ACTSPACE_TEST_APPCONTAINER=1`，包测试和原生回归都必须成功启动 AppContainer。Windows ZIP 无条件要求通过相同的原生验收。测试用 Windows PowerShell 5.1 写入临时工作区，确认工作区外的文件和 `.git/config` 无法被改写，并检查执行后端和清理结果。两种后端都满足所需能力时优先选 MXC，随后另测 AppContainer。两者都不可用时验证沙箱外审批。
 - 在支持 PSEC 的设备上另设 `ACTSPACE_TEST_WINDOWS_SANDBOX=1`，强制要求 MXC 可用且实际执行。即使 AppContainer 成功也无法替代这项检查。两项要求可以一起开启。在 Windows 10 x64 设备上执行上述准备命令后，用 `$env:ACTSPACE_TEST_APPCONTAINER='1'` 和 `node --test scripts/test/platform.test.mjs` 验证实际回退。Windows 托管 runner 的结果不代表 Windows 10 实机结果。
-- 三端构建任务均设置 `ACTSPACE_TEST_DESKTOP=1`，通过同一套用例启动真实 Electron，要求主窗口出现可输入的消息框、预加载桥就绪、会话查询成功、页面里没接住的异常带着堆栈写进了 `desktop-v2.log`、退出后无 Host 和渲染进程残留。Linux 的 `scripts/ci-linux-desktop.sh` 使用 `xvfb-run -a` 提供显示环境。在限制非特权用户命名空间的 Ubuntu runner 上，脚本为本次测试的 Electron 或临时解压目录内的 ActSpace 加载 AppArmor 规则，允许 Chromium 创建沙箱，退出时卸载规则。日志只保留测试名、失败环节、平台和复现命令，不上传测试数据目录。运行失败时先按对应平台命令复现。
+- 三端构建任务均设置 `ACTSPACE_TEST_DESKTOP=1`，通过同一套用例启动真实 Electron，要求主窗口出现可输入的消息框、预加载桥就绪、会话查询成功、页面里没接住的异常带着堆栈写进了 `desktop-v2.log`、退出后无 Host 和渲染进程残留。Linux 上再启动一次，核对主进程到输入框可用时加载的代码没有超过 `scripts/startup-budget.json` 的 `desktopMain`（规则见[性能与内存约定](coding-standards/perf-memory-conventions.md)第 10 条）；发布流程校验 Linux 安装包时跑的是同一套用例，所以安装包里的主进程也按同一份上限核对。Linux 的 `scripts/ci-linux-desktop.sh` 使用 `xvfb-run -a` 提供显示环境。在限制非特权用户命名空间的 Ubuntu runner 上，脚本为本次测试的 Electron 或临时解压目录内的 ActSpace 加载 AppArmor 规则，允许 Chromium 创建沙箱，退出时卸载规则。日志只保留测试名、失败环节、平台和复现命令，不上传测试数据目录。运行失败时先按对应平台命令复现。
 
 ### Browser Bridge 实例回归
 

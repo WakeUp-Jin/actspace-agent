@@ -78,7 +78,7 @@
 | 启动读取 | 每次提交。合成会话多、会话长的数据目录，各把 Host 真的启动一次，它到报告就绪为止读的文件数和字节数不随会话的个数和长度变（第 11 条） | 随 `pnpm test` 运行；单独看用 `node --test scripts/test/host-startup-scale.test.mjs`（先 `pnpm build:deps`） |
 | 覆盖检查 | 每次提交。核对 `scripts/scale-test-coverage.json`：高频入口都登记了对应的 `*.scale.test.ts`，每个规模测试都比较 1k 与 10k、用读取计数、不计时；静态检查基线里仍整份读日志的文件要么有规模测试，要么列在 `pending` 并写明原因 | `pnpm check:scale-tests` |
 | 守卫清单 | 每次提交。核对 `scripts/perf-guards.json`：每项做完的优化登记的守卫测试都还在、没有被跳过（第 9 条） | `pnpm check:perf-guards` |
-| 启动预算 | 每次提交。真的启动一次 Host，把渲染端和 Web 各构建一次，启动时加载的代码不超过 `scripts/startup-budget.json`（第 10 条） | 随 `pnpm test` 运行；单独看用 `pnpm check:startup-budget` |
+| 启动预算 | 每次提交。真的启动一次 Host，把渲染端和 Web 各构建一次，启动时加载的代码不超过 `scripts/startup-budget.json`（第 10 条）。桌面主进程要启动真实的 Electron，在 CI 里量 | 随 `pnpm test` 运行；单独看用 `pnpm check:startup-budget`。桌面主进程：CI 的「构建与原生验证」，本地用 `node scripts/check-startup-budget.mjs --desktop-main` |
 | 守卫数据 | 每个 PR。上面几项的基线、清单和预算只能收紧：和目标分支比，被放宽就失败并列出放宽了什么，用户加标签后放行（[CI/CD 说明](../CICD.md#守卫数据检查)） | PR 上的「守卫数据检查」；本地先看用 `pnpm check:guard-data` |
 | 实机采样 | 大改动之后，或者用户反馈卡顿、内存高的时候。按函数统计分配了多少 MB，和上一轮对比 | [内存采样工具](../tools/heap-monitor/README.md) |
 
@@ -109,11 +109,12 @@
 
 ## 10. 启动时加载的代码有预算
 
-启动变慢通常不是某一次改动造成的，而是一个个 `import` 加进启动路径累积出来的。`scripts/startup-budget.json` 记着三份上限，`scripts/test/startup-budget.test.mjs` 每次都真的量一遍：
+启动变慢通常不是某一次改动造成的，而是一个个 `import` 加进启动路径累积出来的。`scripts/startup-budget.json` 记着四份上限。Host 和两个前端由 `scripts/test/startup-budget.test.mjs` 每次都真的量一遍；桌面主进程要启动真实的 Electron，由 `scripts/test/platform.test.mjs` 量，设了 `ACTSPACE_TEST_DESKTOP=1` 才跑：
 
 | 量什么 | 怎么量 | 预算里的字段 |
 |---|---|---|
 | Host 启动 | 用全新的数据目录把 Host 启动一次，记下它报告就绪之前加载的每个模块文件 | `host.modules`（模块数）、`host.ownBytes`（自己代码的字节数）、`host.externalBytes`（第三方代码的字节数）、`host.externalPackages`（第三方包名单） |
+| 桌面主进程启动 | 用全新的数据目录把桌面端启动一次。主进程报告输入框能用了的时候，带上它加载过的每个脚本文件（`apps/desktop/src/main/verify-desktop.ts`） | `desktopMain` 下同样的四个字段 |
 | 渲染端首屏 | 把渲染端构建到临时目录，读 `index.html` 里的入口脚本和样式表，加上入口静态 import 的 chunk；再在全部 JS 里数只该有一份的库 | `renderer.initialJsBytes`、`renderer.initialCssBytes`、`renderer.lazyChunks`（必须留在首屏之外的 chunk）、`renderer.singleCopy`（只该有一份的库，和用来数它的一段文字） |
 | Web 端首屏 | 同样的办法量 `apps/web` | `web.initialJsBytes`、`web.initialCssBytes` |
 
@@ -121,6 +122,7 @@
 - 启动路径上多了第三方包、任何一个数超过上限、只该有一份的库出现了两份，测试失败。前端的首屏变大，先查是什么变大了，常见的三种是同一个库装了两个版本、只该懒加载的代码被首屏静态 import、包的根入口把生成的数据带了进来，查法见[什么会让代码留在生产包](../learnings/2026-10/20261006-dev-only-code-out-of-bundle.md)第 4、5 节。然后把启动时用不到的代码改成用到时再 `await import()`，渲染端的整页组件放进 `lazy-pages.tsx`。确实必须在启动时加载的，手改预算，并在 PR 说明里写明多出来的是什么。放宽预算和放宽守卫一样，要用户同意：上限变大、`externalPackages` 变多、`lazyChunks` 变少、`singleCopy` 少了一个库或换了文字，同样由「守卫数据检查」拦住。
 - 上限比写入时的数多留 5%；两个前端的首屏 JS 只留了 3%（渲染端 1,780,000 字节，Web 610,000 字节）。做完优化后跑 `node scripts/check-startup-budget.mjs --tighten`，把上限收紧到当前的数加 5%，已经比这更紧的不动。`--list` 列出 Host 各个包、前端首屏各个文件占多少，用来找是谁变大了。
 - 预算只在 Linux 上比对（CI 跑的平台）；别的平台上换行符不同，字节数不一样。
+- 桌面主进程那一份在两个地方量，用的是同一条用例、同一份上限：CI 的「构建与原生验证」每个 PR 从源码启动一次；发布流程校验 Linux 安装包时，用解开的安装包再启动一次（`scripts/desktop-release.mjs verify`）。本地的 `pnpm test` 不量它。要在本地看，先 `pnpm --filter @actspace/desktop build`，再跑 `node scripts/check-startup-budget.mjs --desktop-main`（可以加 `--list`、`--tighten`）；Linux 上没有显示环境时前面加 `xvfb-run -a`。
 
 ## 11. 启动到就绪读的数据不随数据量增长
 
