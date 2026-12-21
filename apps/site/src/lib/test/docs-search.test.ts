@@ -56,6 +56,11 @@ describe("docs search", () => {
     ]);
   });
 
+  it("does not repeat a document for its untitled opening section", () => {
+    expect(search("上下文").filter((hit) => hit.title === "上下文与压缩").map((hit) => hit.heading)).toEqual([""]);
+    expect(search("每次请求").map((hit) => [hit.title, hit.heading, hit.url])).toEqual([["上下文与压缩", "", "/docs/context/"]]);
+  });
+
   it("requires every term, ignores case, and returns nothing for blank queries", () => {
     expect(search("BASH 命令").map((hit) => hit.url)).toEqual(["/docs/bash/"]);
     expect(search("compact 摘要")[0]?.heading).toBe("何时压缩");

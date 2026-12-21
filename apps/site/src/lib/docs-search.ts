@@ -133,6 +133,8 @@ export function createDocsSearch(docs: SearchDoc[]): (query: string, limit?: num
         found.push({ ...base, url: doc.url, heading: "", snippet: doc.description, score: inTitle ? 100 : 60 });
       }
       for (const { section, heading, text } of sections) {
+        // 开头那段没有标题，结果会显示成文档标题；文档本身已经命中时不再重复出一条。
+        if (!section.heading && found.length) continue;
         if (!terms.every((term) => heading.includes(term) || text.includes(term))) continue;
         const inHeading = terms.every((term) => heading.includes(term));
         found.push({
