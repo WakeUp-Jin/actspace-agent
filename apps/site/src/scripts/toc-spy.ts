@@ -5,15 +5,19 @@ export function initializeTocSpy(): void {
     .map((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))))
     .filter((element): element is HTMLElement => element !== null);
   if (!targets.length) return;
-  let frame = 0;
+  let scheduled = false;
   const spy = () => {
-    frame = 0;
+    scheduled = false;
     let current = targets[0];
     for (const target of targets) {
       if (target.getBoundingClientRect().top < 140) current = target;
     }
-    links.forEach((link) => link.classList.toggle("is-active", decodeURIComponent(link.hash.slice(1)) === current?.id));
+    for (const link of links) link.classList.toggle("is-active", decodeURIComponent(link.hash.slice(1)) === current?.id);
   };
-  addEventListener("scroll", () => { frame ||= requestAnimationFrame(spy); }, { passive: true });
+  addEventListener("scroll", () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(spy);
+  }, { passive: true });
   spy();
 }

@@ -21,7 +21,7 @@ export function initializeDocsSearch(): void {
   const setActive = (index: number, scroll = true) => {
     const items = options();
     active = items.length ? (index + items.length) % items.length : -1;
-    items.forEach((item, position) => item.setAttribute("aria-selected", String(position === active)));
+    for (const [position, item] of items.entries()) item.setAttribute("aria-selected", String(position === active));
     const current = items[active];
     if (current) input.setAttribute("aria-activedescendant", current.id);
     else input.removeAttribute("aria-activedescendant");
