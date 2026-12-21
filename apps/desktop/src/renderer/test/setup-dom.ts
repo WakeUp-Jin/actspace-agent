@@ -6,6 +6,7 @@ import { resetBridge, setupBridge } from "./helpers/bridge";
 import { resetDocumentParsingAvailableForTests } from "../components/composer/attachment-entry";
 
 // 只给有 DOM 的测试文件用，由 setup.ts 按环境加载。
+// 加载这里的几个模块要 0.3 秒，所以纯逻辑的测试文件不加载。
 
 // 只让出微任务，不让出宏任务：由 Promise 串起来的更新（mock bridge 的读取、Radix 弹层异步算出的位置）会落地，
 // 计时器和 requestAnimationFrame 不会到期，所以结果不随机器快慢变化。
