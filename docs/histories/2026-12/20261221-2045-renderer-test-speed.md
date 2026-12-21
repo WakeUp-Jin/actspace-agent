@@ -32,7 +32,7 @@
   - `setup-dom-environment.test.ts`：写了注释的 `.test.ts` 里有 DOM、jest-dom 和默认 mock bridge；它和 `.test.tsx` 在同一个 project 里。
 - **文档**：`docs/CICD.md`（`test-desktop` 一段）、`docs/design-docs/frontend/front-preload-bridge与mock规范.md` §8、`front-新功能开发清单.md` §8、`front-会话状态与数据流规范.md`（一处文件名）、`docs/exec-plans/tech-debt-tracker.md`。
 
-现在一共 359 个测试文件：`main` 57、`renderer` 237（210 个 `.test.tsx`、27 个 `.test.ts`）、`renderer-logic` 65。没有删用例、没有跳过、没有改断言；改前的 4034 条用例都还在，名字和结果逐条一样，多了 4 条新的。
+现在一共 359 个测试文件：`main` 57、`renderer` 237（210 个 `.test.tsx`、27 个 `.test.ts`）、`renderer-logic` 65。没有删用例、没有跳过、没有改断言；改前的 4037 条用例都还在，名字和结果逐条一样，多了 4 条新的。
 
 ### 量到的数
 
@@ -72,7 +72,7 @@
 
 ### 验证
 
-- **改前改后逐条一样**：三个分片的 json 报告，改前 4034 条、改后 4038 条，共有的 4034 条名字和结果完全一样（4027 通过、7 跳过），两轮之间也没有不一致。
+- **改前改后逐条一样**：三个分片的 json 报告，改前 4037 条、改后 4041 条，共有的 4037 条名字和结果完全一样（4027 条通过，3 条是守卫自己的 `it.fails`，7 条跳过），两轮之间也没有不一致。按「文件 + 用例名」比的；有 4 条用例同名（`runtime-v2-subagent-activity.test.ts` 里一个 `it.each` 的四组数据），它们按一条比。
 - **去 node 的文件测到的东西没有变少**：65 个候选文件改前改后各带覆盖率跑一遍，130 次都通过。30 个文件覆盖到的语句和分支完全一样；35 个有差别，差的都是旧 setup 每个用例建默认 mock bridge 时带到的几处（`packages/util/shared/src/context-panel.ts`、`space/agent.ts`、`desktop-bridge/build-bridge.ts`、`api/bridge.ts`），不是用例自己走到的。唯一实质的差别就是上面说的 `mock-bridge.test.ts`。
 - **守卫还在**（各改一处再跑，跑完还原）：
   - `renderer-logic` 的环境改回 jsdom → `setup-node-environment` 的「跑在 node 里，没有 DOM」失败。
@@ -81,9 +81,10 @@
   - 配置里要 DOM 的 `.test.ts` 名单改成空 → `setup-dom-environment` 的「和 .test.tsx 在同一个 project 里」失败，另一条照样通过。
 - **分片**（按 learning 文档的办法，删结果缓存、新旧各两轮、逐条比耗时）：
   - 换片的只有 `src/main/test/remote-host-approval.test.ts`（2 → 1，13 条用例共 0.12 秒）；两个新文件都在第 2 片。要 DOM 的文件在各片里的先后不变。
-  - 4027 条共有用例里，变慢 150 毫秒以上的两条，没有变快 150 毫秒以上的。一条是 `conversation-turns.test.ts` 里在用例内 `import()` 一个 hook 模块的那条：106 → 379 毫秒，那个模块的依赖在 `renderer-logic` 里要重新转译；它等的是 `import()` 本身，上限是用例的 5 秒。另一条是 `session-ipc-budget.test.tsx` 打开 2000 条事件的会话：4.31 → 4.48 秒，上限 30 秒；它自己两轮之间就差 0.6 秒，估计是同时在跑的文件变了。
+  - 共有的、跑了的 4030 条用例里，变慢 150 毫秒以上的两条，没有变快 150 毫秒以上的。一条是 `conversation-turns.test.ts` 里在用例内 `import()` 一个 hook 模块的那条：106 → 379 毫秒，那个模块的依赖在 `renderer-logic` 里要重新转译；它等的是 `import()` 本身，上限是用例的 5 秒。另一条是 `session-ipc-budget.test.tsx` 打开 2000 条事件的会话：4.31 → 4.48 秒，上限 30 秒；它自己两轮之间就差 0.6 秒，估计是同时在跑的文件变了。
   - 模拟慢 runner（`taskset -c 0,1`、`--maxWorkers=3`）把改后的三片各跑一遍：全部通过（107.9、123.9、96.0 秒），上面那条 `import()` 的用例是 604 毫秒。
-- `pnpm --filter @actspace/desktop typecheck`、`pnpm lint`、`pnpm check:test-suite`、`pnpm check:guard-data`、`pnpm check:docs`、`pnpm check:current-docs`、`npm run ci` 和全量 `pnpm test` 通过。`vitest.config.ts` 不在任何 tsconfig 里，另外单独用 `tsc --noEmit` 查过。
+- `pnpm --filter @actspace/desktop typecheck`、`pnpm lint`、`pnpm check:test-suite`、`pnpm check:guard-data`、`pnpm check:docs`、`pnpm check:current-docs`、`npm run ci` 通过。`vitest.config.ts` 不在任何 tsconfig 里，另外单独用 `tsc --noEmit` 查过。
+- 全量测试：先 `pnpm build:deps`，再 `pnpm test`，119 个单元全部通过，用时 14 分 27 秒。其中桌面端 359 个文件（357 个通过，2 个整个文件跳过）、4041 条用例：4030 条通过，4 条是守卫自己的 `it.fails`，7 条跳过。跳过的都是 main 上原有的。
 
 ### Unverified & Leftovers（未验证与遗留）
 
