@@ -37,6 +37,7 @@
 | 对话框、确认框、菜单、右键菜单、下拉、浮层、悬停卡片只用 `R/components/ui/` 的原语；业务组件不写 `createPortal`、`role="dialog"`，也不为关弹层自己监听 Escape 或 document 点击 | [组件规范](front-组件与交互模式规范.md) §4 | `pnpm check:frontend-tokens` |
 | 只有图标的按钮必须有可读名称和 Tooltip | [组件规范](front-组件与交互模式规范.md) §3 | 评审 |
 | 新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时，外面包 `R/components/ui/ErrorBoundary`，渲染抛错只换掉这一块 | [组件规范](front-组件与交互模式规范.md) §1 | 评审；现有各处（组件规范 §1 的表）由 `R/test/error-boundary.test.tsx` 覆盖 |
+| 一件事做完了、有东西在等用户答复，要让读屏软件知道时，调 `R/components/ui/LiveAnnouncer` 的 `useAnnounce()` 念一句；会一直变的容器（流式内容、列表、计时）不加 `aria-live` | [组件规范](front-组件与交互模式规范.md) §1 | 评审 |
 
 ## 4. 文件放在哪、什么时候拆
 
