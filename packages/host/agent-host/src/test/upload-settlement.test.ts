@@ -14,7 +14,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 type Task = { taskId: string; submissionId: string; content: unknown; acceptedSeq: number };
 
-async function fixture() {
+async function fixture(admit?: () => (taskId: string) => void) {
   const root = await mkdtemp(join(tmpdir(), "upload-settlement-")); roots.push(root);
   const uploads = new HostUploads(root);
   // A ledger that accepts tasks in order, one Run each. An edit removes the edited Run's task and every later one.
@@ -40,10 +40,11 @@ async function fixture() {
   };
   const rpc = fixtureRpc({
     application, uploads, state: () => "ready",
+    computerUse: admit && { admit },
     config: { workspaces: [], providers: [], defaultModel: "local/model" },
   } as unknown as HostRpcOptions);
   return {
-    uploads,
+    uploads, application,
     refuse(error: Error) { refusal = error; },
     async upload(text: string) {
       const bytes = Buffer.from(text);
@@ -66,6 +67,23 @@ async function fixture() {
     },
   };
 }
+
+it("keeps the new task's window grant and reconciles only the replaced upload after an edit", async () => {
+  const original = vi.fn(), edited = vi.fn();
+  const f = await fixture(vi.fn().mockReturnValueOnce(original).mockReturnValueOnce(edited));
+  const previous = await f.upload("previous");
+  await f.submit("one", [previous]);
+  expect(f.application.submitTask).toHaveBeenCalledWith("s", "one", expect.anything(), undefined, original);
+
+  const replacement = await f.upload("replacement");
+  await f.submit("two", [replacement], "run-1");
+  expect(f.application.rewindAndSubmit).toHaveBeenCalledWith("s", expect.objectContaining({ runId: "run-1" }), "two", expect.anything(), undefined, edited);
+  expect(await f.listed()).toEqual([previous]);
+  const { store, asked } = await f.restart();
+  expect(asked).toEqual(["one"]);
+  expect((await store.describe("s", replacement)).complete).toBe(true);
+  await expect(store.describe("s", previous)).rejects.toThrow("not found");
+});
 
 it("settles a task's attachments once the task is accepted, and leaves a refused submission's to the next start", async () => {
   const f = await fixture();
