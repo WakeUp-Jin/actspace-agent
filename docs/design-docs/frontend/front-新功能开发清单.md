@@ -98,6 +98,8 @@
 | --- | --- |
 | 按改动选验收路径：工程验证 → 浏览器 mock（`?mock=<场景>`）→ Electron；最终说明里写清实际跑过哪些 | [前端验证约定](../../FRONTEND_VERIFICATION.md) |
 | 有界面变化的，看浅色、深色和 480px 窄窗；键盘走一遍：弹层的 Esc 只关最上层，关闭后焦点回到触发器 | [组件规范](front-组件与交互模式规范.md) §4、§8 |
+| 改了界面的样子，截图比对会失败：看过差异图、确认每一处变化都是想要的，再 `test:visual --update` 换基线，和代码一起提交。本机不是 Linux x64 时由 CI 比，基线从 CI 的 artifact 收 | [前端验证约定](../../FRONTEND_VERIFICATION.md)「截图比对与可访问性检查」 |
+| 新界面、新控件要过 axe：报出来的修掉，不往 `scripts/a11y-baseline.json` 里加数（那是存量，只许减） | 同上 |
 
 ## 10. 提交前要跑的命令
 
@@ -112,6 +114,8 @@ pnpm check:renderer-bridge
 pnpm check:ipc-channels   # 改了 IPC、契约或 preload 时
 pnpm check:current-docs   # 改了 docs/ 时
 pnpm build:deps && pnpm check:startup-budget --renderer --web   # 加了依赖、动了懒加载边界或包的根入口时
+pnpm --filter @actspace/desktop test:visual   # 改了界面的样子时；只认 Linux x64，别的平台看 CI
+pnpm --filter @actspace/desktop test:a11y     # 加了界面或控件时
 ```
 
-`pnpm test` 已包含 `check:renderer-bridge`、`check:ipc-channels`、启动预算（`scripts/test/startup-budget.test.mjs`）和几个检查脚本自己的测试；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查运行。
+`pnpm test` 已包含 `check:renderer-bridge`、`check:ipc-channels`、启动预算（`scripts/test/startup-budget.test.mjs`）和几个检查脚本自己的测试；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查运行。`test:visual`、`test:a11y` 不在 `pnpm test` 里，由 CI 的「桌面端截图比对与可访问性」运行；本地第一次跑之前要 `pnpm build:deps`，并装固定版本的 Chromium（命令见[前端验证约定](../../FRONTEND_VERIFICATION.md)）。

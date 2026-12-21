@@ -93,6 +93,29 @@ pnpm build
 - 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`。脚本在 `?mock=long-session` 中上下各滚 48 次，核对屏外消息首次排版时的每步位移、往返误差和回底按钮。
 - 上面三个脚本每个代码 PR 都在 CI 的「桌面端浏览器回归」里跑（见 [CI/CD](CICD.md)）。本地跑只要求本机装有 Chrome：`playwright-core` 是 desktop 的开发依赖，脚本用它打开系统的 Chrome（`channel: "chrome"`），不下载 Playwright 自带的浏览器。改到会话滚动、Composer `+` 面板或文件授权范围弹层时，可以先在本地跑对应的那一个，不用等 CI。
 
+#### 截图比对与可访问性检查
+
+两个脚本开同一批 mock 场景（`apps/desktop/scripts/browser-scenes.mjs` 的 `SCENES`），浅色、深色各一遍，每个代码 PR 都在 CI 的「桌面端截图比对与可访问性」里跑（见 [CI/CD](CICD.md)）。
+
+| 场景 | 打开的是 | 窗口 |
+| --- | --- | --- |
+| `empty` | `?mock=empty`：空态、Composer、侧栏 | 1280×800 |
+| `long-session` | `?mock=long-session`：长会话的底部，含代码块 | 1280×800 |
+| `long-session-480` | 同上，窄窗 | 480×800 |
+| `approval-pending` | `?mock=approval-pending`：高风险命令的审批卡 | 1280×800 |
+| `turn-deliverables` | `?mock=turn-deliverables`：轮尾改动卡、交付卡、用量 | 1280×800 |
+| `sidebar` | `?mock=sidebar`：三个工作区、置顶、「展开其余」 | 1280×800 |
+| `settings` | `?mock=empty` 里点「设置」：设置 › 通用 | 1280×800 |
+
+- **截图比对**：`pnpm --filter @actspace/desktop test:visual` 把每个场景截一张图，和 `apps/desktop/scripts/visual-baseline/<场景>-<主题>.png` 逐像素比，差一个像素就失败。布局回归查的是量得出来的数，这里查的是「看起来变没变」：颜色、间距、字重、图标。每条 `FAIL` 写着有多少个像素不一样、颜色最多差几级；不一样的图写到 `apps/desktop/tmp/visual/`：`*.actual.png` 是现在的样子，`*.expected.png` 是基线，`*.diff.png` 用红色标出变了的像素。
+- 能逐像素比，是因为三样东西定死了。浏览器是 `playwright-core` 这个版本配套的 Chromium，不是系统的 Chrome；第一次跑之前先装：`pnpm --filter @actspace/desktop exec playwright-core install chromium-headless-shell`（下载约 140 MB，装在用户目录的缓存里）。字体是随开发依赖带的思源黑体和 JetBrains Mono：应用不打包字体，平时用系统字体，所以图里的字形和用户看到的不是同一套，比的是它变没变。时间固定在 2026-12-01 10:00（UTC+8），「3 小时前」这类文字不随运行的时刻变。
+- 改了界面、图不一样是预期的：先看 `tmp/visual/` 里的图，确认每一处变化都是想要的，再跑 `test:visual --update` 换掉基线，和代码改动一起提交。PR 的 Files changed 里能并排看到换掉的每一张图。
+- 基线只认 Linux x64。macOS 和 Windows 上同一个浏览器画字的方式不同，脚本会直接退出并给出做法：推到 PR 上让 CI 比，不一样时 CI 把它画的图放进 artifact `visual-diff`（留 14 天），下载后用 `test:visual --accept <目录>` 收成基线。
+- **可访问性**：`pnpm --filter @actspace/desktop test:a11y` 在每个场景上跑 axe-core（默认规则集：WCAG A / AA 加最佳实践），查文字对比度、角色和 ARIA 属性配不配、可访问名称、地标和标题结构。存量问题按「规则 › 场景-主题 › 元素数」记在仓库根的 `scripts/a11y-baseline.json`，数只许减：多出一处就失败并列出这条规则在这个场景里的全部元素，少了提示收紧（`test:a11y --update`）。它是守卫数据，调大会被 `pnpm check:guard-data` 拦下。
+- 两个脚本后面都可以跟场景名，只跑这几个：`test:visual settings sidebar`。
+- 场景只收静止的界面。有流式回放（`streaming`、`thinking`、`side-chat`，以及 `markdown` 默认打开的那一条）或定时推送（`space`）的场景不收：脚本靠「隔 150ms 连着两张截图一样」判断画面停下来了，流式输出中途停顿一下就会被当成停了，截到哪一帧不一定。新加场景：在 `SCENES` 里写清等到哪块内容出现，跑两个脚本的 `--update`，并更新上表。每张基线 40–110 KB；改到侧栏、标题栏、输入框这类每个场景都有的部分时 14 张会一起换，所以一个场景要能守住别的场景守不住的界面才加。
+- 它们证明不了的：截图只有这几个静止的状态，悬停、按下、弹层打开、动画中途都不在里面；字体不是用户机器上的那一套，中英文混排的实际观感要在 Electron 里看。axe 只看那一刻的 DOM 和样式，焦点顺序、键盘能不能走通、读屏实际读出什么查不到，这几项仍按「默认验收矩阵」手动走查。
+
 ### 3. Electron 真实验证
 
 适用：一轮前端改动完成后的最终桌面验收；窗口行为、preload 注入、IPC、本地持久化、session 恢复、文件系统能力，以及任何涉及 `window.actspace` 的真实能力。
@@ -113,7 +136,7 @@ pnpm dev
 
 | 改动类型 | 必须验证 | 推荐补充 |
 | --- | --- | --- |
-| 样式、布局、组件展示 | `pnpm typecheck`、浏览器 renderer 截图 | 完成阶段再看 Electron 窗口 |
+| 样式、布局、组件展示 | `pnpm typecheck`、浏览器 renderer 截图、截图比对（基线变了要一起提交）与 `test:a11y` | 完成阶段再看 Electron 窗口 |
 | Composer、弹窗、菜单等交互 | `pnpm typecheck`、浏览器 renderer 交互 | Electron 窗口交互 |
 | IPC、preload、session、本地文件 | `pnpm typecheck`、`pnpm build`、Electron 真实验证 | Computer Use 操作或用户截图 |
 | 构建脚本、workspace、Electron 配置 | `pnpm typecheck`、`pnpm build`、`pnpm dev` | 检查 `dist-electron/main/index.js` 是否生成 |
