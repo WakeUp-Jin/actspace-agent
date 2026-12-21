@@ -35,6 +35,7 @@ type ConversationComposerSlotProps = Pick<
 export const ConversationComposerSlot = memo(function ConversationComposerSlot(props: ConversationComposerSlotProps) {
   const { sessionId, isStreaming, isAborting, isCompacting, onSend, onAbort } = useActiveSession();
   const {
+    prepareComputerUse,
     messageQueue, composerNotice, defaultModelId, modelPicks, setModelPicks, selectedModelId, onSelectedModelChange, composerMode, onComposerModeChange,
     selectedSkills, onSelectedSkillsChange, models, draftRestore, draftKey, readDraft, writeDraft, readAttachmentDraft, writeAttachmentDraft,
   } = useComposerContext();
@@ -43,6 +44,7 @@ export const ConversationComposerSlot = memo(function ConversationComposerSlot(p
   return (
     <Composer
       {...props}
+      prepareComputerUse={prepareComputerUse}
       isStreaming={isStreaming}
       isAborting={isAborting}
       isCompacting={isCompacting}

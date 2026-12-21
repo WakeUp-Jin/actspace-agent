@@ -56,6 +56,7 @@
 
 ## 模型、上下文与工具
 
+- [操控电脑与操作光标](tool-system/agent-computer-use.md)定义 macOS 单窗口后台与前台操作、输入授权、光标反馈、截图预算与历史回看。
 - [多供应商与 Host prepare](model-context/agent-multi-provider-llm.md)、[模型目录与使用费用](model-context/agent-model-catalog-and-usage-cost.md)、[token usage 与 Context 状态](model-context/agent-token-usage-and-context-state.md)。
 - [渐进式会话加载](agent-runtime/agent-progressive-session-loading.md)：会话浏览按需加载。
 - [会话记录 Markdown](agent-runtime/agent-session-transcript.md)：每个会话派生一份精简 `transcript.md`，Agent 据此读取历史会话，读取不弹审批。

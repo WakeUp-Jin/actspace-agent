@@ -8,6 +8,13 @@ import type { RemoteSessionCache } from "../remote-hosts/session-cache";
 export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: RemoteSessionCache) {
   const revision = async () => (await rpc.request("settings.getV4", {})).revision;
 
+  // Never resolve a host from a window selection. The guard accepts only local session keys.
+  ipc.handle(contract.computerUse.getState, input => rpc.request(routes["computerUse.getState"].method, input));
+  ipc.handle(contract.computerUse.select, input => rpc.request(routes["computerUse.select"].method, input));
+  ipc.handle(contract.computerUse.pause, input => rpc.request(routes["computerUse.pause"].method, input));
+  ipc.handle(contract.computerUse.resume, input => rpc.request(routes["computerUse.resume"].method, input));
+  ipc.handle(contract.computerUse.stop, input => rpc.request(routes["computerUse.stop"].method, input));
+
   ipc.handle(contract.tasks.readBackgroundOutput, input => {
     const { hostId, sessionId } = sessionRef(input.sessionId);
     return rpc.request(routes["tasks.readBackgroundOutput"].method, { ...input, sessionId }, hostId);

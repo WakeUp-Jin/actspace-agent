@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_ID } from "@actspace/shared";
+import { COMPUTER_USE_RENDERER_ID, isComputerUseToolPreview, DEFAULT_AGENT_ID } from "@actspace/shared";
 import { memberCallsOf } from "./member-call.js";
 import { GlobalSessionIndex, SessionProjectionCache, createHistoryIndex, indexHistoryEvent, indexHistoryEvents, type HistoryIndex, type ProjectionCacheRead } from "@actspace/session-projection-cache";
 import type { RuntimeDesktopSessionProjection, RuntimeSessionProjectionInput, RuntimeSessionUpdate, RuntimeProjectionValues, RuntimeJsonValue, RuntimeSessionObservation, RuntimeReadModelWatermarks, RuntimeWindowSupportFact } from "@actspace/shared/runtime-v2";
@@ -714,6 +714,9 @@ function boundToolEvent(event: SessionEventEnvelopeV1): SessionEventEnvelopeV1 {
     const value = data[key];
     if (value !== undefined) bounded[key] = value;
   }
+  const renderer = jsonRecord(data.renderer);
+  if (data.name === "computer_use" && renderer?.id === COMPUTER_USE_RENDERER_ID &&
+      renderer.schemaVersion === 1 && isComputerUseToolPreview(renderer.props)) bounded.renderer = renderer;
   if (typeof data.summary === "string") bounded.summary = data.summary.slice(0, 1_000);
   if (data.failure !== undefined) bounded.failure = data.failure;
   // surface 只是标记，节点内容来自 data；裁掉 data 后窗口里这条事件推不出节点。client 的对话消息只来自 snapshot.messages

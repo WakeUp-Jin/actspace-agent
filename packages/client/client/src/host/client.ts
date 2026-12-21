@@ -86,6 +86,12 @@ export class HostClient {
     if (this.#closed || this.socket.readyState !== 1) return Promise.reject(new HostDisconnectedError());
     if (this.#hello && !route?.targetHostId && !this.supports(method)) return Promise.reject(new HostError("MISSING_CAPABILITY", "没有这个能力"));
     if (this.#pending.size >= 32) return Promise.reject(new HostError("LIMIT_EXCEEDED", "Too many pending requests", true));
+    let timeoutMs = this.timeoutMs;
+    if (!route && (method === "computerUse.select" || method === "computerUse.resume")) {
+      // Both await up to 30 s of Host checks. Reserve 15 s for admission, IPC and cleanup.
+      const pickerMs = method === "computerUse.select" ? 120_000 : 0;
+      timeoutMs = Math.max(timeoutMs, 30_000 + pickerMs + 15_000);
+    } else if (method === "peer.request" && isPeerRequest(params)) timeoutMs = peerRequestTimeout(params);
     const id = this.#nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -93,7 +99,7 @@ export class HostClient {
         reject(method === "peer.request"
           ? new HostError("MAINTENANCE", "Peer acknowledgement unknown", true)
           : new Error("Host request timed out; mutation acknowledgement may be unknown"));
-      }, method === "peer.request" && isPeerRequest(params) ? peerRequestTimeout(params) : this.timeoutMs);
+      }, timeoutMs);
       this.#pending.set(id, { method, params, scope, targetHostId: route?.targetHostId, resolve, reject, timer });
       try { this.socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params, targetHostId: route?.targetHostId, forwarded: route?.forwarded })); }
       catch (error) { this.#pending.delete(id); clearTimeout(timer); reject(error); }

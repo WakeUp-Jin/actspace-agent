@@ -58,6 +58,7 @@
 | [`document`](document.md) | 读文档 | 读取 PDF、Word 和 PPT 里的文字；工具：`read_document` | `tools.document` | 下一步生效 |
 | [`todo-tools`](todo-tools.md) | 待办 | 拆分任务并跟踪进度；工具：`todo_read`、`todo_write` | `tools.todo` | 下一步生效 |
 | [`browser-tools`](browser-tools.md) | 操控浏览器 | 通过 Chrome 扩展操作网页；工具：`browser_cua`、`browser_dom`、`browser_locator`、`browser_navigation`、`browser_tabs`、`browser_user`、`browser_wait`、`browser_io`、`browser_debug`、`browser_help`、`browser_run` | `tools.browser` | 下一步生效 |
+| [`computer-use`](computer-use.md) | 操控电脑 | 让视觉模型观察并操控你选定的 Mac 窗口，默认在后台操作；工具：`computer_use` | `tools.computer-use` | 下一步生效 |
 | [`background-tasks`](background-tasks.md) | 后台任务 | 查看和停止后台运行的命令与子智能体；工具：`task_list`、`task_output`、`task_stop` | `tools.background-tasks` | 下一步生效 |
 | [`subagent-tools`](subagent-tools.md) | 子智能体 | 把任务交给子智能体，用一个临时的上下文窗口完成；工具：`agent`、`agent_fork`、`send_message`、`list_subagent_models` | `tools.subagents` | 下一步生效 |
 | [`subagent-codex`](subagent-codex.md) | Codex 子智能体 | 用本机 Codex 跑子任务，权限和审批跟随当前会话；工具：`agent_codex` | `tools.subagent-codex` | 下一步生效 |

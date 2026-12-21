@@ -1,6 +1,7 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
 import { isHostForwardMethod, isRecord, isSpacePanelInput, type SpacePanelMethod } from "@actspace/shared/host-protocol";
-import { SERVER_AGENT_ID_PREFIX, serverAgentAddress } from "@actspace/shared";
+import { isComputerUseSelectInput, isComputerUseSessionInput, SERVER_AGENT_ID_PREFIX, serverAgentAddress } from "@actspace/shared";
+import { hasSessionLocatorPrefix } from "@actspace/shared/session-locator";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
 /**
@@ -71,6 +72,10 @@ export const NO_INPUT: IpcGuard = input => input === undefined ? null : "Unexpec
 const connectionId: IpcGuard = (input) => typeof input === "string" ? null : "Invalid connection id";
 const artifactRef = shape({ hostId: "string", sessionId: "string", artifactId: "string" }, "Invalid artifact reference");
 const sessionRef = shape({ sessionId: "string" }, "Invalid session reference");
+const computerUseSession: IpcGuard = input =>
+  isComputerUseSessionInput(input) && !hasSessionLocatorPrefix(input.sessionId) ? null : "Invalid local computer use session";
+const computerUseSelect: IpcGuard = input =>
+  isComputerUseSelectInput(input) && !hasSessionLocatorPrefix(input.sessionId) ? null : "Invalid local computer use session";
 const projectionInput = shape({ sessionId: "string", beforeSeq: optional(integer(0)), afterSeq: optional(integer(0)), includeToolDetails: "boolean?", maxWindowEvents: optional(integer(1)), maxWindowBytes: optional(integer(1)) }, "Invalid session projection query");
 const backgroundTask = shape({ sessionId: "string", taskId: "string" }, "Invalid background task");
 const subagentRef = shape({ sessionId: "string", agentId: "string" }, "Invalid subagent reference");
@@ -162,6 +167,11 @@ const sourceRuntimeAccount = nested({ id: "string", name: "string", config: "rec
 const routesRecord = (value: unknown): boolean => isRecord(value) && Object.values(value).every(spaceId => typeof spaceId === "string");
 
 const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> = [
+  [contract.computerUse.getState, computerUseSession],
+  [contract.computerUse.select, computerUseSelect],
+  [contract.computerUse.pause, computerUseSession],
+  [contract.computerUse.resume, computerUseSession],
+  [contract.computerUse.stop, computerUseSession],
   // 无入参
   [contract.app.getBootstrapState, NO_INPUT],
   [contract.app.relaunch, NO_INPUT],
@@ -333,7 +343,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.review.listCommits, shape(reviewWorkspace, "Invalid review workspace")],
   // 设置写入
   [contract.settings.update, shape({}, "Invalid settings update")],
-  [contract.settings.updateV4, shape({ expectedRevision: "string", namespace: "string", patch: "record" }, "Invalid settings update")],
+  [contract.settings.updateV4, shape({
+    expectedRevision: "string", namespace: "string", patch: nested({ computerUseVisualCursor: "boolean?" }),
+  }, "Invalid settings update")],
   [contract.settings.writeSystemPrompt, shape({ content: "string" }, "Invalid system prompt")],
   [contract.settings.updateImageGeneration, shape({ apiKey: "string?", baseUrl: "string", model: "string" }, "Invalid image generation settings")],
   [contract.quickOpen.updateShortcut, input => {

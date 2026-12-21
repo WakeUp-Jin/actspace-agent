@@ -46,6 +46,24 @@ function agentToolResultEvent(uiPreview: AgentToolPreview): SessionEvent<ToolExe
 }
 
 describe("session selectors", () => {
+  it("uses only validated computer-use fields on restored tool results, including failures", () => {
+    const computerUse = { action: "type", delivery: "sent", code: "capture_failed" } as const;
+    const result = toolResultEvent({
+      toolCallId: "call", toolName: "computer_use", ok: false, summary: "private", modelOutput: "private",
+      uiPreview: { kind: "generic", title: "private", content: "private", computerUse, artifacts: [{ type: "image", name: "private" }] },
+    });
+    const [row] = createMessageBlocks([result]);
+    expect(row).toMatchObject({ kind: "tool", toolName: "computer_use", status: "failed", title: "操控电脑", content: "", computerUse });
+    expect(row).not.toHaveProperty("artifacts");
+    expect(JSON.stringify(row)).not.toContain("private");
+    for (const uiPreview of [undefined, { kind: "generic", title: "private", content: "private", computerUse: { ...computerUse, text: "private" } }]) {
+      const [block] = createMessageBlocks([{ ...result, payload: { ...result.payload, uiPreview, rawOutput: "private" } }]);
+      expect(block).toMatchObject({ title: "操控电脑", status: "failed", content: "" });
+      expect(block).not.toHaveProperty("computerUse");
+      expect(JSON.stringify(block)).not.toContain("private");
+    }
+  });
+
   it("restores only the latest Todo snapshot for an AgentRun", () => {
     const base = {
       sessionId: "session-todo",

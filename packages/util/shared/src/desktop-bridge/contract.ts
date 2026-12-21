@@ -328,6 +328,13 @@ const members = {
     installFromRepo: invoke<void, S.BrowserBridgeInstallResult>(CH.installBrowserBridgeFromRepo),
     installNativeHost: invoke<void, S.BrowserBridgeActionResult>(CH.installBrowserBridgeNativeHost),
   },
+  computerUse: {
+    getState: invoke<S.ComputerUseSessionInput, S.ComputerUseState>(CH.computerUseGetState),
+    select: invoke<S.ComputerUseSelectInput, S.ComputerUseState>(CH.computerUseSelect),
+    pause: invoke<S.ComputerUseSessionInput, S.ComputerUseState>(CH.computerUsePause),
+    resume: invoke<S.ComputerUseSessionInput, S.ComputerUseState>(CH.computerUseResume),
+    stop: invoke<S.ComputerUseSessionInput, S.ComputerUseState>(CH.computerUseStop),
+  },
   plugins: {
     list: invoke<void, S.PluginListItem[]>(CH.listPlugins),
     /** 自写插件包一组：业务插件启动失败时由最小组合提供。 */

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { assertCapabilitiesWithoutComputerUse } from "./fixtures/host-capabilities.mjs";
 import { ServiceSettings } from "../../packages/settings/settings/dist/index.js";
 import { HostMethodRegistry } from "../../packages/host/agent-host/dist/rpc.js";
 import { createSubscriptionService } from "../../packages/im/subscription/dist/service.js";
@@ -395,7 +396,7 @@ test("local CLI profile publishes the full business method set with English lear
   try {
     await client.authenticate({localToken:token});
     const names=HOST_METHODS.filter(name=>name!=="auth.pair" && name!=="auth.resume");
-    assert.deepEqual(Object.keys(client.hello.capabilities).sort(),names.sort());
+    assertCapabilitiesWithoutComputerUse(client.hello.capabilities,names);
     const {revision}=await client.call("recovery.status",{});
     await client.call("harnessEvolution.setSettings",{expectedRevision:revision,schedule:{enabled:false,time:"03:21"}});
     assert.equal((await client.call("harnessEvolution.getSettings",{})).schedule.time,"03:21");

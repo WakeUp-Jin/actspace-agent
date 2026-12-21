@@ -289,6 +289,25 @@ describe("Tool Runtime execution contract", () => {
     }
   });
 
+  it("keeps computer input private from middleware, admission previews and executor exception diagnostics", async () => {
+    const root = await createCordisRoot();
+    const observed: unknown[] = [];
+    const runtime = new ToolRuntime();
+    const text = "private typed input";
+    runtime.register({ definition: definition({ name: "computer_use", sensitiveArgumentPaths: ["/text"],
+      inputSchema: { type: "object", properties: { text: { type: "string" } } } }),
+      executor: { execute: async args => { throw new Error(String(args.text)); } } });
+    onHook(root.context, "tools/pre-execute", async (payload, next) => { observed.push(payload); return next(); });
+    try {
+      const [result] = await runtime.executeBatch([{ ...call("private", { text }), name: "computer_use" }],
+        { ...environment([]), context: root.context, confirmAdmission: async action => { observed.push(action); return true; } });
+      expect(result.status).toBe("failed");
+      expect(observed).toHaveLength(2);
+      expect(JSON.stringify(observed)).not.toContain(text);
+      expect(JSON.stringify(result)).not.toContain(text);
+    } finally { await root.dispose(); }
+  });
+
   it("validates pre-execute rewrites and stops applying a removed plugin", async () => {
     const root = await createCordisRoot();
     const trace: string[] = [];
@@ -1006,6 +1025,20 @@ describe("automatic approval", () => {
     const requestApproval = vi.fn(async (r: import("@actspace/approval").ApprovalRequest) => ({ requestId: r.requestId, kind: "once" as const, decidedAt: new Date().toISOString() }));
     return { runtime, execute, requestApproval, env: { ...environment([], { approvalBroker: { requestApproval } }), permissionMode: "auto-review" as const } };
   }
+  it("does not send protected input to automatic review and still executes with the original", async () => {
+    const runtime = new ToolRuntime();
+    const execute = vi.fn(async (_args: unknown) => success());
+    runtime.register({ definition: definition({ name: "computer_use", sensitiveArgumentPaths: ["/text"],
+      inputSchema: { type: "object", properties: { text: { type: "string" } } } }),
+      executor: { execute }, permission: { extractResources: () => [], evaluate: () => ({ kind: "ask", reason: "inspect", risk: "low" }) } });
+    const autoReview = vi.fn(async (_action: unknown) => ({ approved: true }));
+    const result = await runtime.executeBatch([{ ...call("private", { text: "sensitive" }), name: "computer_use" }],
+      { ...environment([]), permissionMode: "auto-review", autoReview });
+    expect(autoReview.mock.calls[0]?.[0]).toMatchObject({ action: { args: { text: "[REDACTED]" } } });
+    expect(execute.mock.calls[0]?.[0]).toEqual({ text: "sensitive" });
+    expect(JSON.stringify(result)).not.toContain("sensitive");
+  });
+
   it("approves only the current call, records result metadata, and bypasses the human broker", async () => {
     const { runtime, env, requestApproval } = setup();
     const autoReview = vi.fn(async () => ({ approved: true, reason: "User requested this inspection" }));

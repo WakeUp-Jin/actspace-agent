@@ -1,6 +1,16 @@
 {
   "entries": [
     {
+      "path": "工具截图索引随事件增量更新",
+      "source": "packages/session/session-journal/src/tool-images.ts",
+      "tests": ["packages/context/context-engine/src/test/tool-images.scale.test.ts"]
+    },
+    {
+      "path": "工具截图模型请求选择",
+      "source": "packages/context/context-engine/src/tool-images.ts",
+      "tests": ["packages/context/context-engine/src/test/tool-images.scale.test.ts"]
+    },
+    {
       "path": "借用 Bash 的资源提取与实时卡片脚本识别",
       "source": "packages/util/shared/src/runtime-v2/script-command.ts",
       "tests": ["packages/core/runtime/src/test/hand-bash.scale.test.ts", "apps/desktop/src/main/test/hand-bash.scale.test.ts"]

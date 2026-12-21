@@ -1,3 +1,4 @@
+export * from "./computer-use";
 export * from "./ipc";
 export * from "./session-list";
 export * from "./usage-statistics";

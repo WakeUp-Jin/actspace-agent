@@ -55,6 +55,7 @@ async function listPage(clock: MockClock, input: SessionListPageInput): Promise<
 }
 
 export function defaultHandlers(clock: MockClock): MockHandlers {
+  const disabled = async () => ({ status: "unavailable", reason: "disabled" } as const);
   const { db } = clock;
   const playbacks = new Map<string, ReplyPlayback>();
   const bundles = createMockBundles();
@@ -70,6 +71,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
 
   return {
     ...createSpaceMock(clock),
+    computerUse: { getState: disabled, select: disabled, pause: disabled, resume: disabled, stop: disabled },
     app: {
       getBootstrapState: async () => db.bootstrap, relaunch: async () => undefined,
       getLocalServiceNotice: async () => null, retryLocalService: async () => undefined,

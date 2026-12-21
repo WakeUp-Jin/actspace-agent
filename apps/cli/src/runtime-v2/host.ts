@@ -1,16 +1,26 @@
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { loadRuntimeModule, loadRecoveryModule } from "./loader";
 import { profileService } from "./profile-service";
 import type { HostConfig } from "@actspace/agent-host";
 import { CLI_VERSION } from "../version";
 import { recoveryCatalog } from "./recovery-catalog";
-import { DEFAULT_SPEECH_SETTINGS, sessionAgentOwner, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID, EVALUATION_CREDENTIALS_HOST_PORT_ID } from "@actspace/shared";
+import { COMPUTER_USE_RENDERER_ID, isComputerUseToolPreview, DEFAULT_SPEECH_SETTINGS, sessionAgentOwner, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID, EVALUATION_CREDENTIALS_HOST_PORT_ID } from "@actspace/shared";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
+
+/** Bundled service and development CLI share a fixed resource under their respective roots. */
+export function computerUseHelperPath(cliDirectory: string, platform = process.platform) {
+  if (platform !== "darwin") return undefined;
+  const root = join(cliDirectory, "../../../..");
+  const deployed = cliDirectory === join(root, "app", "service", "dist", "runtime-v2");
+  return join(root, deployed ? "app" : "dist", "computer-use", "ActSpaceComputerUse");
+}
 
 export async function startRemoteHost(config: HostConfig, options: import("@actspace/agent-host").LaunchOptions & { mock?: boolean } = {}) {
   const hostModule = await dynamicImport("@actspace/agent-host");
   const loaded = new Set<string>();
   const desktop = options.launch === "desktop";
+  const helperPath = desktop ? computerUseHelperPath(__dirname) : undefined;
   const enabled = (row: typeof recoveryCatalog[number], store: import("@actspace/agent-host").ServiceSettings) => {
     const configured = row.canDisable ? store.current.tools.plugins?.[row.id] : undefined;
     if (configured !== undefined) return configured;
@@ -21,6 +31,12 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
   };
   return hostModule.bootstrapHost(config, {
     ...options,
+    // The native provider is a launch-time dependency. Host plugin copies must never
+    // acquire it through the Harness shared-module registry.
+    createComputerUseProvider: helperPath ? async visualCursor => {
+      const native = await import("@actspace/computer-use-macos");
+      return native.createMacOSComputerUseProvider({ helperPath, visualCursor });
+    } : undefined,
     programVersion: CLI_VERSION,
     registerRecovery: async (registry, settings) => {
       const recovery = await loadRecoveryModule();
@@ -35,7 +51,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
       canDisable: row.canDisable, enabled: enabled(row, settings), loaded: loaded.has(row.id),
     })),
     log: message => { process.stderr.write(`${message}\n`); },
-    bootRuntime: async ({ settings, ownRuntime, registry, observations, signal, reportProgress, artifacts, approvals, readArtifact, resolveArtifact, onLiveEvent, memberFiles, hostArtifacts }) => {
+    bootRuntime: async ({ settings, computerUse, ownRuntime, registry, observations, signal, reportProgress, artifacts, approvals, readArtifact, readModelArtifact, resolveArtifact, onLiveEvent, memberFiles, hostArtifacts }) => {
       const runtime = await loadRuntimeModule();
       signal?.throwIfAborted();
       const { SPACE_REMOTE_HOST_PORT_ID } = await import("@actspace/tool-space-remote");
@@ -52,11 +68,12 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           if (enabled(row, settings)) off.delete(row.id); else off.add(row.id);
         }
       }
+      if (!computerUse) disabled.add("computer-use");
       let active: import("@actspace/runtime").BootedRuntimeProfile | undefined;
       // The desktop workspace provides the local browser port. The separate plugin
       // switch still defaults to off and a standalone server gets no browser grant.
       const baseCapabilities = ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const;
-      const capabilities = desktop ? [...baseCapabilities, "browser"] as const : baseCapabilities;
+      const capabilities = computerUse ? [...baseCapabilities, "browser", "computer-use"] as const : desktop ? [...baseCapabilities, "browser"] as const : baseCapabilities;
       const workspaceRoot = config.workspaces[0].path;
       const host = { hostKind: "host" as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: randomUUID(), workspaceRef: workspaceRoot, capabilityCeiling: capabilities };
       const capabilitySet = { ids: capabilities, has: (id: string) => (capabilities as readonly string[]).includes(id), get: <T>(id: string): T => { throw new Error(`Unavailable capability ${id}`); } };
@@ -64,8 +81,9 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
       // One start per launcher level (design V1-03 §4): each attempt gets its own Host services, like a fresh process.
       const bootLevel = async (attempt: import("@actspace/runtime").LaunchAttempt) => {
         signal?.throwIfAborted();
-        const routes = createHostModelRoutes(settings, { mock: options.mock, readArtifact });
+        const routes = createHostModelRoutes(settings, { mock: options.mock, readArtifact: readModelArtifact });
         const hostServices = runtime.createRuntimeHostServices({ descriptor: host, dataRoot: config.dataRoot, workspaceRoot, toolEnvironment: { hostCapabilities: new Set(capabilities), capabilitySet }, services: {
+          ...(computerUse ? { "actspace.host.tools.computer-use": computerUse.port } : {}),
           "actspace.host.settings": {
             disabledBundles: () => settings.disabledBundles, setBundleDisabled: settings.setBundleDisabled.bind(settings),
             snapshot: () => settings.snapshot(), update: settings.update.bind(settings), subscribe: settings.subscribe.bind(settings) },
@@ -105,7 +123,8 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           disabledPlugins: [...disabled], disabledHostEntries: [...disabledHost],
           hand: { permissionCeiling: config.hand?.permissionCeiling ?? "default" },
           composition: runtime.createProfileComposition(runtime.RUNTIME_PROFILE_IDS.host, host),
-          toolEnvironment: { workspaceRoot, reportProgress, permissionMode: settings.current.general.defaultPermissionMode ?? "default", hostCapabilities: new Set(capabilities), capabilitySet, approvalBroker: approvals, createArtifact: input => artifacts.create(input), resolveArtifact },
+          rendererAllowlist: new Map([[COMPUTER_USE_RENDERER_ID, { id: COMPUTER_USE_RENDERER_ID, schemaVersion: 1, validate: isComputerUseToolPreview }]]),
+          toolEnvironment: { workspaceRoot, reportProgress, runScope: computerUse?.scope, permissionMode: settings.current.general.defaultPermissionMode ?? "default", hostCapabilities: new Set(capabilities), capabilitySet, approvalBroker: approvals, createArtifact: input => artifacts.create(input), resolveArtifact },
           cordis: { configPath: runtime.runtimeCordisConfigPath(), admission: await runtime.inspectCordisAdmission() },
           onLiveEvent,
           launch: attempt.launch, ...(attempt.hostSelection ? { hostSelection: attempt.hostSelection } : {}),

@@ -395,3 +395,39 @@ test("service distribution runs the SQLite statistics worker and the plugin Type
   const result = ts.transpileModule("const x: number = 2", { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
   assert.match(result.outputText, /const x = 2/);
 });
+
+for (const enabled of [false, true]) test(`computer-use desktop admission (enabled=${enabled})`, { timeout: 45000 }, async t => {
+  const service = await start(t, { prepare: async (home, env) => {
+    await configureDesktopModel(home, env, "http://127.0.0.1:1");
+    const settings = await ServiceSettings.open(home, async () => {});
+    await settings.commit(settings.revision, ["tools", "models"], ({ settings: { tools, models } }) => {
+      if (enabled) tools.plugins = { "computer-use": true };
+      models.overrides = { [models.taskBindings.defaultChat]: { input: ["text", "image"] } };
+    });
+    await settings.dispose();
+  } });
+  const client = await authenticated(t, service, "ready");
+  const expected = process.platform === "darwin" && enabled;
+  const registration = (await client.call("recovery.status")).plugins.find(plugin => plugin.id === "computer-use");
+  assert.equal(registration.enabled, enabled);
+  assert.equal(registration.loaded, expected);
+  const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
+  assert.equal(client.supports("computerUse.getState"), expected);
+  if (expected) assert.equal((await client.call("computerUse.getState", { sessionId })).status, "idle");
+  else await assert.rejects(client.call("computerUse.getState", { sessionId }));
+  await assert.rejects(client.call("computerUse.resume", { sessionId, forged: true }));
+  await client.call("tasks.submit", { sessionId, submissionId: "test", content: "hello" });
+  let result;
+  for (let i = 0; i < 120; i++) {
+    result = (await client.call("tasks.command", { sessionId, op: "snapshot" })).snapshot.runs[0]?.state;
+    if (["completed", "failed"].includes(result)) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(result, "completed", service.logs());
+  const events = (await client.call("sessions.page", { sessionId })).window.events;
+  const toolNames = events.find(event => event.type === "request/tools")?.data.tools.map(tool => tool.name);
+  assert.ok(toolNames?.length);
+  assert.equal(toolNames.includes("computer_use"), expected, JSON.stringify(toolNames) + service.logs());
+  service.child.disconnect();
+  assert.equal((await service.exited)[0], 0, service.logs());
+});

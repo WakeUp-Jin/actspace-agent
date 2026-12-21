@@ -46,19 +46,19 @@ export class HostArtifacts {
   deleteForSession(sessionId: string, id: string) {
     return this.store.deleteForSession(sessionId, id);
   }
-  async describe(sessionId: string, id: string) {
+  async describe(sessionId: string, id: string, localPreview = false) {
     try {
       const upload = await this.uploads.describe(sessionId, id), value = await this.uploads.resolve(sessionId, id);
       return { ...upload, mediaType: value.mediaType };
     } catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; }
-    return this.store.describeForSession(sessionId, id);
+    return this.store.describeForSession(sessionId, id, localPreview);
   }
   /** One chunk of a download. Reads only the requested range: a 20 MiB file is 80 of these calls. */
-  async read(sessionId: string, id: string, offset: number, length: number) {
+  async read(sessionId: string, id: string, offset: number, length: number, localPreview = false) {
     try { return await this.uploads.read(sessionId, id, offset, length); }
     catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; }
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 1 || length > HOST_LIMITS.chunkBytes) throw new HostRequestError("Invalid artifact range");
-    const { bytes, size } = await this.store.readRangeForSession(sessionId, id, offset, length);
+    const { bytes, size } = await this.store.readRangeForSession(sessionId, id, offset, length, localPreview);
     if (offset > size) throw new HostRequestError("Invalid artifact range");
     return { data: bytes.toString("base64"), sha256: hash(bytes), size };
   }

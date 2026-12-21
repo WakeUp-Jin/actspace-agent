@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
@@ -178,6 +178,46 @@ async function connect(port: number) {
   return { call, hello, ws };
 }
 const localToken = "a".repeat(48);
+it("lets only the local desktop change cursor feedback, without restarting the provider or changing plugin activation", async () => {
+  const cfg = await config(), { r } = runtime();
+  const { ServiceSettings } = await import("@actspace/settings");
+  const seed = await ServiceSettings.open(await realpath(cfg.dataRoot), async () => {});
+  try {
+    await seed.update({ namespace: "tools", patch: { plugins: { "computer-use": true } }, expectedRevision: seed.revision });
+  } finally { await seed.dispose(); }
+  const createProvider = vi.fn(async (_visualCursor: () => boolean) => ({ select: vi.fn() }));
+  const host = await bootstrapHost(cfg, { launch: "desktop", localToken, mock: true, log() {},
+    createComputerUseProvider: createProvider, bootRuntime: async () => r });
+  const desktop = await connect(host.port);
+  try {
+    await desktop.call("auth.local", { token: localToken });
+    const [visible] = createProvider.mock.calls[0]!;
+    expect(visible()).toBe(true);
+    expect(await desktop.call("settings.updateV4", {
+      namespace: "tools", expectedRevision: (await desktop.call("settings.getV4")).revision, patch: { computerUseVisualCursor: false },
+    })).toMatchObject({ ok: true });
+    expect(visible()).toBe(false);
+    expect((await desktop.call("settings.getV4")).settings.tools.plugins).toEqual({ "computer-use": true });
+    expect(createProvider).toHaveBeenCalledOnce();
+    expect(r.shutdown).not.toHaveBeenCalled();
+  } finally { desktop.ws.close(); await host.stop(); }
+});
+
+it("allows paired clients to echo cursor feedback in tools snapshots but never change it", async () => {
+  const cfg = await config(), { r } = runtime();
+  const host = await bootstrapHost(cfg, { log() {}, bootRuntime: async () => r });
+  const { call, ws } = await connect(host.port);
+  try {
+    await call("auth.pair", { code: (await host.auth.createPairCode()).code, name: "web" });
+    const change = async (patch: object) => call("settings.updateV4", {
+      namespace: "tools", expectedRevision: (await call("settings.getV4")).revision, patch,
+    });
+    await expect(change({ computerUseVisualCursor: false })).rejects.toThrow("Invalid settings change");
+    expect(await change({ computerUseVisualCursor: true, bash: { alwaysAsk: true } })).toMatchObject({ ok: true });
+    expect((await call("settings.getV4")).settings.tools).toMatchObject({ computerUseVisualCursor: true, bash: { alwaysAsk: true } });
+  } finally { ws.close(); await host.stop(); }
+});
+
 it("starts catalog sync on desktop and releases outstanding downloads on stop", async () => {
   const cfg = await config(), { r } = runtime();
   const signals: AbortSignal[] = [];

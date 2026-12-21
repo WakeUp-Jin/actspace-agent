@@ -2,6 +2,11 @@
 
 这里记录那些暂时不阻塞当前任务、但已经值得留档的技术债。
 
+## macOS 单窗口操控
+
+- 2026-12-21　[单窗口操控与操作光标](../design-docs/tool-system/agent-computer-use.md) 默认后台。[一次选窗路线](../../scripts/acceptance/computer-use/README.md#一次选窗的日常复核)已实测系统选窗、真实模型完成任务、真人在另一应用并发编辑、进入目标时暂停、恢复和等待中急停。再次授权后确认可见轨迹和连续单窗图隔离。发布前按[验收清单](../../scripts/acceptance/computer-use/verification.md)补测系统取消、拒权与撤权、拖动中急停、动态遮挡下的点击穿透、可见光标与模型收图同轮对照、独立计算器及前台交接。连续采样有间隙，不能据此承诺所有应用全程无干扰。
+- 2026-12-21　兼容性仍有缺口。后台自绘区域可能忽略单击，部分原生应用的全选、撤销和重做无效。测试中的 WKWebView 和 Electron 对相同页面的响应不同，详见[已测范围](../../packages/computer-use/computer-use-macos/README.md#后台)。窗口元数据不能确认另一应用内部的编辑焦点，应用也可能自己置前或改变层级。后续需在支持的系统版本和常用应用逐一复验。继续保留不自动重复输入、不激活应用、不改用全局投递的约束。
+
 ## Windows 原生隔离
 
 - 2026-12-14　[Windows 命令执行](../design-docs/tool-system/agent-windows-shell.md) 在当前 Windows 10 机器已实测 AppContainer 离线隔离，MXC 只实测了不可用分支。AppContainer 跳过依赖树与源硬链接，只回写新增和修改，不支持同步删除与重命名。需在支持 ProcessContainer 和拒绝路径规则的 Windows 上，以 `ACTSPACE_TEST_WINDOWS_SANDBOX=1` 运行后端测试，验证受限父子进程并复测读取 Git 配置的兼容性。确认原生隔离前，发布说明保留能力限制。

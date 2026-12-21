@@ -44,6 +44,7 @@ ActSpace 是一个本地优先的 Agent 工作台：桌面端（Electron）、We
 
 ## 外部能力代码
 
+- [操控电脑](packages/computer-use/README.md)（`computer-use`）默认关闭，在「扩展 › 插件」开启并重启后供本机 Desktop 主 Agent 使用。macOS 系统选择器授权共享单个窗口，输入另需「辅助功能」权限。截图留存与模型发送范围见[安全约束](docs/SECURITY.md#本机桌面操控)。
 - `browser-bridge/`：Browser Use / Browser Bridge 代码（Go CLI + Chrome Extension + 协议层），是顶层 Host capability，不属于通用 workspace `plugins/` 目录。操控浏览器（`browser-tools`）和英语学习（`english-learning`）默认不加载，用户在 扩展 › 插件 中开启后重启生效；开关存在 `settings.tools.plugins`，可关闭与否、默认值来自 `PLUGIN_CATALOG` 的 `display`。
 - 旧 `plugins/fs-watch/`：已退役的历史路径；v2 不再加载或启动它。
 

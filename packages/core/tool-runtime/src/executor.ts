@@ -13,7 +13,7 @@ export type ToolArtifactRef = {
   readonly sha256: string;
 };
 
-export type SessionArtifactResolver = (sessionId: string, artifactId: string) => Promise<{ readonly path: string; readonly mediaType: string }>;
+export type SessionArtifactResolver = (sessionId: string, artifactId: string, expectedImage?: import("@actspace/session-journal").ToolImageRecord) => Promise<{ readonly path: string; readonly mediaType: string }>;
 
 export type ToolArtifactOwner = {
   readonly purpose?: "full-output";

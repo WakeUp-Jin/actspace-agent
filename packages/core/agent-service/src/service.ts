@@ -74,11 +74,11 @@ export class AgentService {
       else this.#scheduling.delete(sessionId);
     }
   }
-  submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null): Promise<TaskReceipt> {
+  submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, onAccepted?: (taskId: string) => void): Promise<TaskReceipt> {
     return this.#withScheduler(sessionId, async manager => {
       await this.#admit(manager);
       if (this.#draining) throw new Error("HOST_DRAINING");
-      return manager.submit(submissionId, content, continuationOf);
+      return manager.submit(submissionId, content, continuationOf, onAccepted);
     });
   }
   /** Observe a provider-owned Run without taking recovery or scheduling ownership. */

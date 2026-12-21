@@ -1,0 +1,36 @@
+# @actspace/tool-computer-use
+
+默认关闭的会话插件。启用后在具备 `computer-use` 能力和 `actspace.host.tools.computer-use` 端口的 Harness 注册一个独占工具 `computer_use`，只用于 Agent 模式。插件不启动原生进程。选窗、撤销、系统权限和投递条件由本机 Host 与原生 Provider 校验。
+
+## 工具权限和投递
+
+- 选窗时用户授权当前会话操作一个窗口，默认后台，可明确选择前台。工具参数不接受窗口标识或 `mode`，无法改选、激活应用或切换投递方式。Tool Runtime 校验参数、能力、开关、作用域与准入。默认、自动审批和完全访问模式都调用 Host 的 `check`，输入还要通过 `execute` 的实时检查。
+- 用 `screenshot` 或 `wait` 观察。每次输入携带最后一张实时截图的 `frameId`，当前 Journal 需有对应原始记录，Host 再校验目标和帧。后台收到 `target_in_use` 或 `background_unavailable` 时，等待用户恢复并重新观察，禁止自动改用前台。输入文字或按键前，先左键单击目标输入框并检查新截图。暂停、停止或回退移除原始记录后，旧帧不能继续输入。卸载时取消正在执行的操作并移除注册。Host 负责在停用或退出时撤销空闲授权。
+- `delivery` 区分 `not_sent`、`sent`、`unknown`。后两种即使抓图或写入 Artifact 失败也禁止重放。应用可能忽略已投递的事件，必须看新截图确认结果。输入文字按敏感参数 `/text` 声明。工具结果只含动作事实和引用，预览采用 `actspace.computer-use/frame` v1。
+- 工具描述和参数文本随 Tool Runtime 登记，工具返回文本随插件登记在 `message/computer-use/`。工具记录、预览元数据和模型动作摘要不带窗口标题、输入原文或本机文件路径。桌面授权状态单独显示目标标题，截图本身可能含有窗口里的文字。
+
+## 截图与历史
+
+`createArtifact` 由 Runtime 绑定原始调用归属。成功的 `tool/result` 在图片引用上带通用 `imageHistory` 元数据。Session Journal 按追加和冷启动重放维护索引，每张原图保留一条小记录。压缩仅替换对话，回退后随新 Journal 重建索引。分支、侧聊及委派子会话继承动作文字，截图、预览和重复引用的同一文件留在原会话。
+
+| 操作 | 行为 |
+| --- | --- |
+| `list_frames` | 按新到旧返回帧号、时间、动作与投递结果，不读取像素。默认 20 条，允许指定 1–50 条，受最小工具输出预算限制可能提前分页。下一页传回 `nextCursor`，末页为 `null` |
+| `recall_frame` | 只按当前会话索引查原始帧，再由 Host 核验原始调用、归属及完整性。复用同一图片，不新增帧，不更新实时目标。无效游标或坏图返回 `frame_unavailable` |
+| 模型请求 | Context 在仍可见的结果中选最近 3 张。回看后的一个 Step 按最近 2 张加指定帧去重，传输重试沿用，同一批多次回看取最后成功的一次。回看过期后恢复普通预算 |
+
+普通附件、Browser Use 等工具图片独立处理。每次请求按索引取最近 12 个候选及至多 1 个回看，按需调用 `resolveArtifact(sessionId, artifactId, expectedImage)` 校验，读到足够的可用图片即停止。坏图不占名额，连续缺图耗尽候选时会少发图片。较老的已压缩截图仍可显式回看。
+
+## 定向验证
+
+在仓库根目录运行以下命令。先准备工作区依赖的编译产物。
+
+```sh
+pnpm --filter @actspace/tool-computer-use test
+pnpm --filter @actspace/session-journal test
+pnpm --filter @actspace/session-persistence test
+pnpm --filter @actspace/context-engine test
+pnpm --filter @actspace/context-compaction test
+```
+
+测试使用真实 Tool Runtime、Session Journal、Context 以及假 Provider。Host 原生投递、模型协议序列化和桌面预览由集成验收单独覆盖。

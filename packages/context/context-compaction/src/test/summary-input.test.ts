@@ -1,9 +1,23 @@
 import { EMPTY_LLM_USAGE } from "@actspace/llm-service";
 import { expect, it, vi } from "vitest";
 import type { LlmService } from "@actspace/llm-service";
-import { LlmCompactionSummarizer } from "../summarizer.js";
+import { DeterministicCompactionSummarizer, LlmCompactionSummarizer } from "../summarizer.js";
 import { chooseCompactionRegion } from "../region.js";
 import { DEFAULT_COMPACTION_POLICY } from "../policy.js";
+
+it("summarizes opt-in image results by their bounded tool text alone and leaves ordinary attachments intact", async () => {
+  const summary = await new DeterministicCompactionSummarizer().summarize([{
+    node: { kind: "tool-result", messageId: "message", callId: "call", isError: false, content: [
+      { type: "text", text: "click sent F1. Use list_frames and recall_frame" },
+      { type: "artifact", artifact: { artifactId: "private-image", mediaType: "image/png" }, imageHistory: { sessionId: "owner" } },
+      { type: "artifact", artifact: { artifactId: "ordinary", mediaType: "image/png" } },
+    ] },
+    sourceEventSeqs: [1],
+  }]);
+  expect(summary.content).toContain("click sent F1. Use list_frames and recall_frame");
+  expect(summary.content).toContain("ordinary");
+  expect(summary.content).not.toMatch(/private-image|imageHistory|owner/);
+});
 
 it("passes the full Relevant Files instruction, prior summary once, no tools, and cancellation", async () => {
   const release = vi.fn(); const signal = new AbortController().signal;
