@@ -71,13 +71,14 @@
 - **耗时**（4 核）：`test:visual` 33–34 秒，`test:a11y` 约 33 秒；Vite 缓存冷的时候 34 秒、36 秒；单核 59 秒、63 秒。
 - **全量测试**：先 `pnpm build:deps`，再 `pnpm test:changed`（改了锁文件，范围是全量）：119 个单元通过，用时 13 分 17 秒。桌面端 364 个文件、4097 个用例：4086 个通过，4 个是守卫自己的 `it.fails`，7 个跳过。脚本与进程级测试 557 个用例：550 个通过，7 个跳过。跳过的都是 main 上原有的。三个浏览器回归脚本和 `pnpm check:startup-budget --renderer --web` 通过。
 - `pnpm lint`、`pnpm --filter @actspace/desktop typecheck`、`npm run ci`、`check:frontend-tokens`、`check:frontend-theme`、`check:renderer-bridge`、`check:hot-path-reads`、`check:scale-tests`、`check:test-suite`、`check:docs`、`check:current-docs`、`test:frontend-tokens` 通过。`pnpm check:guard-data` 报一处：判断放宽的脚本改了（见下）。
-- **CI 第一次运行**（PR #238）：runner 是 `ubuntu-26.04` 镜像（20261214.36.1）、Xeon Platinum 8573C；基线是在 Ubuntu 24.04 上出的。Chromium 3 秒下载完，直接能启动；14 张和基线逐像素相同，`test:a11y` 的数和基线一致。这说明换系统镜像的大版本不影响；两台机器的 CPU 是同一代 Xeon（出基线的机器 `/proc/cpuinfo` 里是 family 6、model 207，和 8573C 一样是 Emerald Rapids），所以没有说明换 CPU 不影响。整个 job 2 分 33 秒：装依赖 14 秒，`pnpm build:deps` 43 秒，装 Chromium 4 秒，截图比对 42 秒，axe 41 秒。「守卫数据检查」只报了预期的那一处。
+- **CI 第一次运行**（PR #238）：runner 是 `ubuntu-26.04` 镜像（20261214.36.1）、Xeon Platinum 8573C；基线是在 Ubuntu 24.04 上出的。Chromium 3 秒下载完，直接能启动；14 张和基线逐像素相同，`test:a11y` 的数和基线一致。这说明换系统镜像的大版本不影响；两台机器的 CPU 是同一代 Xeon（出基线的机器 `/proc/cpuinfo` 里是 family 6、model 207，和 8573C 一样是 Emerald Rapids），所以这一次没有说明换 CPU 不影响。整个 job 2 分 33 秒：装依赖 14 秒，`pnpm build:deps` 43 秒，装 Chromium 4 秒，截图比对 42 秒，axe 41 秒。「守卫数据检查」只报了预期的那一处。
+- **CI 第二次运行**落在 AMD EPYC 9V45 上（同一个镜像）：14 张仍然逐像素相同，`test:a11y` 的数一致。job 1 分 41 秒，`pnpm build:deps` 有缓存时 14 秒，截图比对 33 秒，axe 31 秒。到这里 Intel 和 AMD 各有一次数据。
 - **CodeQL 在第一次运行里报了两处「文件系统竞态」**（`js/file-system-race`，高）：两个脚本都是先 `existsSync` 再读、后面又写同一个文件。改成直接读：`test-visual.mjs` 读不到（`ENOENT`）当作还没有基线，读到的内容留着写 `*.expected.png`，不读第二遍；`test-a11y.mjs` 的基线是仓库里的文件，开头就读，没有就直接报错，不等浏览器跑完。本机装 CodeQL 2.27.7、用仓库的配置复查：改之前报的是同样两处（`test-a11y.mjs:93`、`test-visual.mjs:113`），改之后 201 条规则 0 处。改完重跑：两个脚本各 14 个 PASS；拿走一张基线，报「还没有基线」；基线换成另一张图，`*.expected.png` 和当时的基线逐字节相同；拿走 `scripts/a11y-baseline.json`，0.9 秒内以 `ENOENT` 退出。
 
 ### Unverified & Leftovers（未验证与遗留）
 
 - **未验证**：
-  - CI 上只跑到过和出基线的机器同一代的 Xeon。runner 的 CPU 型号不由仓库定，落到别的型号上（尤其是 AMD）画出来还是不是逐像素相同，要碰到才知道；本机只模拟过隐藏指令集，模拟不了两家个别指令结果不同。不相同时的做法是从 artifact `visual-diff` 用 `--accept` 收基线，并查清差在哪。
+  - CI 上跑到过两种 CPU（Xeon Platinum 8573C、AMD EPYC 9V45），各一次。runner 的 CPU 型号不由仓库定，别的型号没有跑到过。哪天不相同了，做法是从 artifact `visual-diff` 用 `--accept` 收基线，并查清差在哪。
   - 有显卡的机器上 `--disable-gpu` 起不起作用。
   - macOS、Windows 上只验证了脚本会退出并给出做法；`--accept` 是在 Linux 上走通的。
   - 截图里的字体不是用户机器上的那一套，中英文混排的实际观感仍要在 Electron 里看。
