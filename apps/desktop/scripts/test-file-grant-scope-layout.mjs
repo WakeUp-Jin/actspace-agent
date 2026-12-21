@@ -7,7 +7,7 @@ import { createServer } from "vite";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const entry = "/__grant-scope-layout.js";
-const path = `/outside/${"long-unbroken-directory-name".repeat(8)}/read-tree/probe.txt`;
+const path = `/outside/${"long_unbroken_directory_name".repeat(8)}/read-tree/probe.txt`;
 const exact = { suggestionId: "exact", access: "read", selector: { kind: "exact", canonicalPath: path } };
 const subtree = { suggestionId: "subtree", access: "read", selector: { kind: "subtree", canonicalRoot: path.slice(0, path.lastIndexOf("/")) } };
 const source = `
