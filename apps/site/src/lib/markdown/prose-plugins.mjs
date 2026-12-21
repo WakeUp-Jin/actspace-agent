@@ -122,7 +122,13 @@ function isProseCode(lang, lines) {
   return PROSE_LANGUAGES.has(lang) || lines.some((line) => columns(line) > 100 && (line.match(CJK)?.length ?? 0) >= 20);
 }
 
-/** Shiki 的 pre → 代码卡：顶栏（语言 / 行数 / 复制）+ 行号槽 + pre。换行的块不给行号（折行后对不上）。 */
+/** 超过这么多行的代码块带一个「展开」按钮；先露多少行由样式里的 --code-fold-lines 决定。 */
+const FOLD_OVER = 80;
+
+/**
+ * Shiki 的 pre → 代码卡：顶栏（语言 / 行数 / 复制）+ 行号槽 + pre。换行的块不给行号（折行后对不上）。
+ * 长代码块整块输出，只多一个隐藏的按钮：折起来是脚本的事，没有脚本时照样读得全。
+ */
 function toCodeCard(node) {
   const code = node.children.find((child) => child.type === "element" && child.tagName === "code");
   if (!code) return undefined;
@@ -132,8 +138,9 @@ function toCodeCard(node) {
   const sourceLines = plainText(code).replace(/\n$/, "").split("\n");
   const lines = sourceLines.length;
   const wrap = isProseCode(lang, sourceLines);
+  const long = lines > FOLD_OVER;
   const { style: _style, ...preProps } = props;
-  return h("div", { className: wrap ? ["code", "code-wrap"] : ["code"], dataLang: lang }, [
+  return h("div", { className: ["code", ...(wrap ? ["code-wrap"] : []), ...(long ? ["code-long"] : [])], dataLang: lang }, [
     h("div", { className: ["code-bar"] }, [
       h("span", { className: ["code-lang"] }, [text(LANGUAGE_LABELS[lang] ?? lang)]),
       h("span", { className: ["code-lines"] }, [text(`${lines} 行`)]),
@@ -143,6 +150,7 @@ function toCodeCard(node) {
       ...(wrap ? [] : [h("div", { className: ["code-gutter"], ariaHidden: "true" }, [text(Array.from({ length: lines }, (_, i) => i + 1).join("\n"))])]),
       h("pre", preProps, node.children),
     ]),
+    ...(long ? [h("button", { type: "button", className: ["code-fold"], ariaExpanded: "true", hidden: true }, [text(`展开全部 ${lines} 行`)])] : []),
   ]);
 }
 

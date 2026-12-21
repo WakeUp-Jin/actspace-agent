@@ -63,8 +63,10 @@ const editUrl=`https://github.com/WakeUp-Jin/actspace-agent/edit/main/apps/site/
 </BaseLayout>
 <script>
 import {initializeCodeCopy} from '../scripts/code-copy';
+import {initializeCodeFold} from '../scripts/code-fold';
 import {initializeTocSpy} from '../scripts/toc-spy';
 initializeCodeCopy();
+initializeCodeFold();
 const directory=document.querySelector<HTMLDetailsElement>('.docs-sidebar details');
 const narrowDirectory=matchMedia('(max-width:760px)');
 const syncDirectory=()=>{if(directory)directory.open=!narrowDirectory.matches;};
