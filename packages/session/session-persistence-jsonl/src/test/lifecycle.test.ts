@@ -34,7 +34,7 @@ describe("JSONL storage plugin", () => {
     const { storage, cleanup } = await published();
     try {
       const methods = Object.getOwnPropertyNames(JsonlSessionStorage.prototype).filter(name => name !== "constructor");
-      expect(methods).toEqual(expect.arrayContaining(["refresh", "rewritePrefix", "retireInto", "querySource", "readEventBatch"]));
+      expect(methods).toEqual(expect.arrayContaining(["refresh", "rewritePrefix", "retireInto", "querySource", "readEventBatch", "fingerprint", "readDerived", "writeDerived"]));
       expect(methods.filter(name => typeof (storage as unknown as Record<string, unknown>)[name] !== "function")).toEqual([]);
       expect(typeof storage.identity).toBe("symbol");
     } finally { await cleanup(); }

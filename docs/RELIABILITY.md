@@ -8,7 +8,7 @@ Desktop 启动必须初始化：
 
 - 主目录 `<dataRoot>`（默认 `~/.actspace/`；`ACTSPACE_HOME` 可显式覆盖，命令行另有 `--data-dir`，优先级更高）：Desktop 与 CLI 共用；旧变量 `ACTSPACE_DATA_DIR`、`ACTSPACE_HARNESS_HOME` 设置了会报错，不会悄悄换位置；
 - `<dataRoot>/sessions/`：持久 Session 目录；
-- `<dataRoot>/cache/`：可整个删掉、会自动重建的数据（用量数据库）；
+- `<dataRoot>/cache/`：可整个删掉、会自动重建的数据（用量数据库、会话列表摘要）；删掉之后第一次列会话要把每个会话的日志重读一遍；
 - `<dataRoot>/tmp/`：可再生的临时文件与工具输出；
 - 桌面端目录（Electron `userData`，默认 `~/Library/Application Support/ActSpace/`，`ACTSPACE_DESKTOP_DATA_DIR` 覆盖）：只放窗口位置、本地更新、远程 Host 这类桌面外壳自己的状态；
 - 开发态仓库 `logs/` 或安装态桌面端目录的 `logs/`：本地排障日志。`desktop-v2.log` 启动时超过 5 MB 就滚动成 `.log.1`。

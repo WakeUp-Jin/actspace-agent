@@ -146,6 +146,38 @@ export async function refreshJsonlSession(journalPath: string, resume: JournalRe
   } finally { await handle.close(); }
 }
 
+/**
+ * Names one physical version of a Journal: the stamp plus a digest of its last bytes (up to `TAIL_BYTES`).
+ * Two versions with the same fingerprint pass the check `refreshJsonlSession` makes before it reports `unchanged`.
+ */
+export function journalFingerprint(stamp: string, tail: Buffer): string {
+  return `${stamp}:${createHash("sha256").update(tail).digest("base64url")}`;
+}
+
+/** The fingerprint of the version a clean read consumed. */
+export function resumeFingerprint(resume: JournalResume): string {
+  return journalFingerprint(resume.stamp, resume.tail);
+}
+
+/**
+ * The fingerprint of the Journal as it is now, from one stat and one read of its last bytes, whatever its size.
+ * Null when the file is missing, empty or ends in a torn line: a clean read never hands out a fingerprint for those.
+ */
+export async function fingerprintJsonlSession(journalPath: string): Promise<{ readonly stamp: string; readonly fingerprint: string } | null> {
+  let handle: FileHandle;
+  try { handle = await open(journalPath, "r"); } catch { return null; }
+  try {
+    const stat = await handle.stat();
+    const length = Math.min(stat.size, TAIL_BYTES);
+    if (length === 0) return null;
+    const tail = await readRange(handle, stat.size - length, length);
+    if (tail === null || tail[length - 1] !== 0x0a) return null;
+    const stamp = queryStamp(stat);
+    return { stamp, fingerprint: journalFingerprint(stamp, tail) };
+  } catch { return null; }
+  finally { await handle.close(); }
+}
+
 /** Exactly the bytes [from, from + length), or null when the file ends before that (it shrank after the stat). */
 async function readRange(handle: FileHandle, from: number, length: number): Promise<Buffer | null> {
   const buffer = Buffer.allocUnsafe(length);
