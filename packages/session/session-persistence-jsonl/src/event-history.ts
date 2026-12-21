@@ -1,26 +1,42 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { SessionError, freezeSessionJson, type SessionEventEnvelopeV1, type SessionEventHistory } from "@actspace/session-journal";
 
+/**
+ * Append to `ends` the file offset just past each record that ends in `chunk`. `base` is the file offset of
+ * `chunk`, `lineStart` the offset where the current line began; returns where the next line begins.
+ * A blank line belongs to the record before it, and to none when it comes first.
+ */
+export function collectRecordEnds(ends: number[], chunk: Buffer, base: number, lineStart: number): number {
+  for (let lf = chunk.indexOf(10); lf !== -1; lf = chunk.indexOf(10, lf + 1)) {
+    const end = base + lf + 1;
+    if (end - lineStart > 1) ends.push(end);
+    else if (ends.length) ends[ends.length - 1] = end;
+    lineStart = end;
+  }
+  return lineStart;
+}
+
 /** Byte locators retain no event bodies. The fd pins this writer's file identity. */
 export class JsonlEventHistory implements SessionEventHistory {
   private readonly fd: number;
-  private readonly ends: number[] = [];
+  private readonly ends: number[];
   private closed = false;
-  constructor(path: string, expectedEvents: number) {
+  /** `ends` comes from a read that already went through the whole file, and is kept; without it the file is scanned here. */
+  constructor(path: string, expectedEvents: number, ends?: number[]) {
+    this.ends = ends ?? [];
     this.fd = openSync(path, "r");
     try {
-      const buffer = Buffer.allocUnsafe(64 * 1024);
-      let offset = 0, lineStart = 0;
-      for (;;) {
-        const length = readSync(this.fd, buffer, 0, buffer.length, offset);
-        if (!length) break;
-        for (let index = 0; index < length; index++) if (buffer[index] === 10) {
-          const end = offset + index + 1;
-          if (end - lineStart > 1) this.ends.push(end);
-          else if (this.ends.length) this.ends[this.ends.length - 1] = end;
-          lineStart = end;
+      let offset = 0;
+      if (ends) offset = fstatSync(this.fd).size;
+      else {
+        const buffer = Buffer.allocUnsafe(64 * 1024);
+        let lineStart = 0;
+        for (;;) {
+          const length = readSync(this.fd, buffer, 0, buffer.length, offset);
+          if (!length) break;
+          lineStart = collectRecordEnds(this.ends, buffer.subarray(0, length), offset, lineStart);
+          offset += length;
         }
-        offset += length;
       }
       if (this.ends.length !== expectedEvents + 1 || this.ends.at(-1) !== offset) throw new SessionError("SESSION_CORRUPT", "Journal byte index does not match the validated prefix.");
     } catch (error) { closeSync(this.fd); throw error; }

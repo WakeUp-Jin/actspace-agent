@@ -321,6 +321,15 @@
         { "file": "packages/host/agent-host/src/test/uploads.test.ts", "name": "looks up a pin at the next start only while its submission is unconfirmed, and never opens a confirmed upload again" },
         { "file": "packages/host/agent-host/src/test/upload-settlement.test.ts", "name": "settles a task's attachments once the task is accepted, and leaves a refused submission's to the next start" }
       ]
+    },
+    {
+      "id": "session-open-reads-once",
+      "what": "打开一个会话，JSONL 存储只把日志整份读一遍：拿写锁之前只看文件的最后一个字节，事件历史的字节索引和可写句柄的第一次 read() 都用拿到写锁之后的那一遍（4ac36e5e）。Host 打开一个会话读日志的遍数也钉住：整份两遍，事件超过 512 条时更早的那一段另外六遍（性能清单「启动」S11）",
+      "tests": [
+        { "file": "packages/session/session-persistence-jsonl/src/test/open-reads.test.ts", "name": "opening a writer reads the Journal once: its first read() and the history index need no further read" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/open-reads.test.ts", "name": "a read-only handle reads the Journal once to open, and again on every read()" },
+        { "file": "scripts/test/session-open-scale.test.mjs", "name": "打开一个还没打开的会话：整份日志读两遍，留在内存里放不下的那部分另外再读六遍，不随日志变长多出一遍" }
+      ]
     }
   ]
 }
