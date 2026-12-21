@@ -101,6 +101,8 @@ pnpm --filter @actspace/site fonts         # 重新生成两个子集和 fonts.c
 
 文档和博客正文都来自 content collections 的 Markdown。下面这些结构变换在构建时由 Sätteri hast 插件完成（`src/lib/markdown/`，在 `astro.config.mjs` 注册），**不改写原文**。
 
+`pnpm build` 带 `--force`，每次都重新渲染全部 Markdown（多 1 秒左右）。Astro 把渲染好的 HTML 缓存在 `node_modules/.astro/`，只在原文、`astro.config.mjs` 或 Astro 版本变了才重算，单改插件文件不算；Netlify 会在两次构建之间留着 `node_modules`，不带 `--force` 时改了插件的那次部署会发出旧的 HTML。
+
 - **单图段落 → `figure`**：如果一个段落里只有一张图，就转成 `figure > img + figcaption`。
   - 图后面紧跟的一段如果整段是 `*斜体*`，它就是手写的图注：内容收进 `figcaption`，那一段不再单独显示。文档的截图都这样写，alt 留给读屏。
   - 没有手写图注时图注取 alt；alt 也为空就不加图注。

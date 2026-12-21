@@ -25,6 +25,7 @@
 - **博客文章目录**：h2 加 h3 不少于 3 个的文章带目录（11 篇里 9 篇）。1280px 以上挂在正文右侧吸顶并跟随滚动，放不下时是正文上方可展开的一行。滚动高亮抽成 `scripts/toc-spy.ts`，文档和博客共用。
 - **博客代码块**：围栏语言名统一成小写，`Plain` 当作 `text`。之前 `TypeScript`、`JavaScript`、`JSON`、`Go` 这 13 块因为大小写不对，整块没有语法高亮。Markdown 代码块和带整句中文长行的代码块自动换行、不显示行号（全站 5 块）。
 - **长代码块折叠**（作者选了做）：超过 80 行的代码块先露 30 行，卡片底部一条按钮「展开全部 N 行」/「收起」。构建时整块输出、按钮隐藏，脚本加载后才折起来；已经在 `<details>` 里的不再折一层。现在全站命中 2 块，其中一块（104 行）本来就在作者写的 `<details>` 里，实际折起来的是 1 块（86 行）。
+- **构建带 `--force`**：长代码块折叠推上去后，PR 的 Netlify 预览里脚本和样式是新的，正文 HTML 还是旧的（没有 `code-long`）。原因是 Astro 缓存渲染好的 Markdown，只改插件文件不会让缓存失效，而 Netlify 留着上一次构建的 `node_modules/.astro/`。本地复现后把 `apps/site` 的 `build` 改成 `astro build --force`。
 - **博客其他**：手机上文章头部的角色从 240px 缩到 132px、贴右下角；列表封面上的日期带上年份。
 - **更新日志**：每次发布是一个 `details`，收起时是标题加各类条数，最新一次默认展开。「展开明细 / 收起明细」一次管所有发布；选了分类时全部展开，回到「全部」恢复原样；从节奏线、首页或锚点跳过来时连同那次发布一起展开。默认页面高度从约 12900px 降到约 3200px。
 
@@ -49,7 +50,7 @@
 ### 📁 Files Modified
 
 - `apps/site/src/lib/docs-search.ts`、`apps/site/src/pages/docs/search-index.json.ts`、`apps/site/src/scripts/docs-search.ts`、`apps/site/src/components/DocsSearch.astro`
-- `apps/site/src/lib/markdown/prose-plugins.mjs`、`apps/site/src/lib/markdown/code-language.mjs`、`apps/site/astro.config.mjs`
+- `apps/site/src/lib/markdown/prose-plugins.mjs`、`apps/site/src/lib/markdown/code-language.mjs`、`apps/site/astro.config.mjs`、`apps/site/package.json`
 - `apps/site/src/layouts/DocsLayout.astro`、`apps/site/src/pages/blog/[...slug].astro`、`apps/site/src/pages/blog/index.astro`、`apps/site/src/scripts/toc-spy.ts`、`apps/site/src/scripts/code-fold.ts`
 - `apps/site/src/pages/updates/index.astro`、`apps/site/src/components/updates/UpdateTimeline.astro`
 - `apps/site/src/styles/docs.css`、`apps/site/src/styles/blog-article.css`、`apps/site/src/styles/updates.css`
