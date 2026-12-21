@@ -41,6 +41,11 @@ function fixture(initial = false, background = false) {
     hosts = [{ hostId: "server", name: "Cloud", state: "connected" }];
     if (!targeted) { for (const listener of hostListeners) listener(hosts); return; }
     for (const listener of listeners) listener({ event: { sessionId: targeted ? id : "", message: "session-title-updated" } });
+  }), listChanged: () => act(() => {
+    // 主进程在会话列表变了时发的事件不带会话 id（main/remote-hosts 里的 observations.changed("")）。
+    rows = rowsFor("connected");
+    hosts = [{ hostId: "server", name: "Cloud", state: "connected" }];
+    for (const listener of listeners) listener({ emittedAt: "2026-12-20T00:00:00.000Z", event: { schemaVersion: 1, runtimeInstanceId: "runtime", liveSeq: 1, throughJournalSeq: -1, sessionId: "", kind: "runtime-live", message: "session-title-updated" } });
   }) };
 }
 it("loads the paged remote group when pairing publishes its connection change", async () => {
@@ -56,6 +61,15 @@ it("refreshes connection metadata as well as the title on a targeted session upd
   f.connect(true);
   await waitFor(() => expect(document.querySelector('.session-row [title="connected"]')).not.toBeNull());
   expect(document.querySelector('.session-row [title="revoked"]')).toBeNull();
+});
+it("refreshes the sidebar on a list change that names no Session, without a console error", async () => {
+  const f = fixture(true);
+  await waitFor(() => expect(document.querySelector('.session-row [title="revoked"]')).not.toBeNull());
+  const error = vi.spyOn(console, "error");
+  f.listChanged();
+  await waitFor(() => expect(document.querySelector('.session-row [title="connected"]')).not.toBeNull());
+  expect(error).not.toHaveBeenCalled();
+  error.mockRestore();
 });
 
 it("keeps removed Host history remote and offline when refreshing the sidebar", async () => {
