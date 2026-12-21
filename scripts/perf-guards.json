@@ -259,6 +259,24 @@
       ]
     },
     {
+      "id": "published-artifact-no-staging",
+      "what": "插件制品已经发布过时，再发布只核对磁盘上那一份，不先写一份暂存副本再删掉：Host 每次启动把内置插件发布一遍，制品目录下什么都不建（性能清单「启动」S9，a43ecf88）",
+      "tests": [
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact.spec.ts", "name": "only verifies an artifact that is already published, creating nothing under the artifact root" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "内置插件的制品已经发布过：Host 再启动只核对它们，不在制品目录里建东西" }
+      ]
+    },
+    {
+      "id": "admin-queue-wakes-on-request",
+      "what": "Host 的管理队列不每 100 毫秒轮询：请求文件出现时才看队列，另有每秒一次的定时检查兜底；队列空着时一次检查只列一次目录，不重读写锁（性能清单「启动」S10，478c7709）",
+      "tests": [
+        { "file": "packages/host/agent-host/src/test/admin-queue.test.ts", "name": "looks at an idle queue when it starts and then once a second, and only lists the directory" },
+        { "file": "packages/host/agent-host/src/test/admin-queue.test.ts", "name": "answers a request when its file appears, without waiting for the timer" },
+        { "file": "packages/host/agent-host/src/test/admin-queue.test.ts", "name": "is woken by request files only, and by nothing once it is stopped" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "Host 就绪后没有管理命令：不反复重读自己的写锁" }
+      ]
+    },
+    {
       "id": "im-libraries-on-demand",
       "what": "飞书 SDK 和邮件收发库第一次用到时才加载，没有配置飞书、邮箱的 Host 启动时不加载它们（性能清单「启动」S2、S3）",
       "tests": [
