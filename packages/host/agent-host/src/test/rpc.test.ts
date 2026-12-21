@@ -51,7 +51,7 @@ it("also prevents task submission from a legacy fork in the Host's Harness run d
 });
 it("keeps ordinary attachments as artifact references instead of exposing Host paths in user text", async () => {
   const submitTask = vi.fn();
-  const rpc = fixtureRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) }, uploads: { pin: async () => [{ id: "file", name: "notes.txt", size: 15 }], resolve: async () => ({ mediaType: "text/plain", path: "/private/host/uploads/file" }) } } as unknown as HostRpcOptions);
+  const rpc = fixtureRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) }, uploads: { pin: async () => [{ id: "file", name: "notes.txt", size: 15 }], resolve: async () => ({ mediaType: "text/plain", path: "/private/host/uploads/file" }), confirm: async () => {} } } as unknown as HostRpcOptions);
   const progress = vi.spyOn(rpc.registry,"publish");
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "id", content: "read it", uploadIds: ["file"] }, context);
   expect(progress.mock.calls).toEqual(["submitting","finished"].map(state=>[{kind:"hostUploadProgress",payload:{sessionId:"s",submissionId:"id",bytes:15,total:15,state}},"c"]));
@@ -120,7 +120,7 @@ it("passes a rewind and the client's Run id to the application and maps rewind r
   const submitTask = vi.fn(async () => ({ task: { taskId: "plain" } }));
   let refusal: string | undefined;
   const rewindAndSubmit = vi.fn(async () => { if (refusal) throw Object.assign(new Error(refusal), { code: refusal }); return { task: { taskId: "edited" } }; });
-  const rpc = fixtureRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, rewindAndSubmit, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) } } as unknown as HostRpcOptions);
+  const rpc = fixtureRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, rewindAndSubmit, taskCommand: async () => ({ snapshot: { tasks: [], runs: [] } }), inspectSession: async () => ({}) } } as unknown as HostRpcOptions);
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "a", content: "hi", agentRunId: "run-new" }, context);
   expect(submitTask).toHaveBeenCalledWith("s", "a", "hi", "run-new");
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "b", content: "edited", rewind: { runId: "run-2", expectedThroughSeq: 40 }, agentRunId: "run-new" }, context);
