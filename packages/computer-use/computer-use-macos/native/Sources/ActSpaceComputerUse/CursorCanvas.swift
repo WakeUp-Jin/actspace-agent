@@ -100,11 +100,13 @@ final class CursorCanvas {
         case .drag(false) where !motion.reduced && age < 0.12:
             scale = 0.84 + 0.16 * age / 0.12
         case .scroll(let delta) where age >= 0 && age < 0.38:
-            let angle = atan2(delta.dy, delta.dx)
-            let distance = motion.reduced ? 20 : 11 + 18 * age / 0.38
-            let inset = point.x > root.bounds.width - 24 ? 10.0 : -10.0
-            wheel.position = CGPoint(x: point.x + distance * cos(angle) + (abs(delta.dy) > abs(delta.dx) ? inset : 0),
-                                     y: point.y + distance * sin(angle))
+            let angle: CGFloat = atan2(delta.dy, delta.dx)
+            let distance = motion.reduced ? 20 : CGFloat(11 + 18 * age / 0.38)
+            let inset: CGFloat = point.x > root.bounds.width - 24 ? 10 : -10
+            let offset: CGFloat = abs(delta.dy) > abs(delta.dx) ? inset : 0
+            let dx: CGFloat = distance * cos(angle)
+            let dy: CGFloat = distance * sin(angle)
+            wheel.position = CGPoint(x: point.x + dx + offset, y: point.y + dy)
             wheel.setAffineTransform(CGAffineTransform(rotationAngle: angle))
             wheel.opacity = Float(min(1, (0.38 - age) / 0.14))
             wheel.isHidden = false

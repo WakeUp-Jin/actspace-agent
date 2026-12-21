@@ -57,6 +57,8 @@ pnpm --filter @actspace/computer-use-macos typecheck
 pnpm --filter @actspace/computer-use-macos test
 ```
 
+改动光标绘制后，还可运行 `swift build --package-path "$native" -c release --arch x86_64` 验证 Intel 目标。屏幕坐标使用 `CGFloat`，从时间算出的比例在参与坐标运算前转换，避免不同工具链选择不同的数学函数重载。
+
 安装完整 Xcode 时运行 `swift test --package-path "$native"`。仅安装 Command Line Tools 且 SwiftPM 找不到 Testing 时，显式传入框架和运行库目录。
 
 ```sh

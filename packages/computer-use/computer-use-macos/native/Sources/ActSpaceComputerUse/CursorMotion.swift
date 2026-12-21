@@ -60,10 +60,13 @@ struct CursorMotion {
 
     func position(at time: TimeInterval) -> CGPoint {
         guard duration > 0, time < start + duration else { return target }
-        let t = max(0, (time - start) / duration)
+        let t = CGFloat(max(0, (time - start) / duration))
         let v = t * t * (3 - 2 * t), u = 1 - v
-        return CGPoint(x: origin.x * u * u + 2 * control.x * u * v + target.x * v * v,
-                       y: origin.y * u * u + 2 * control.y * u * v + target.y * v * v)
+        func interpolate(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat) -> CGFloat {
+            a * u * u + 2 * b * u * v + c * v * v
+        }
+        return CGPoint(x: interpolate(origin.x, control.x, target.x),
+                       y: interpolate(origin.y, control.y, target.y))
     }
 
     func opacity(at time: TimeInterval) -> Float {
