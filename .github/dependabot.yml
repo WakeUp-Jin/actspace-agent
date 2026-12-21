@@ -11,7 +11,9 @@ updates:
       timezone: Asia/Shanghai
     open-pull-requests-limit: 5
     groups:
-      # 构建、测试、lint 工具链：不进安装包，合成一个 PR。
+      # 只写在 devDependencies 里的包，合成一个 PR。一类是构建、测试、lint 工具链，不随应用发布；
+      # 另一类是桌面端渲染端的库（Markdown 渲染、代码编辑器、图表等）：代码由 Vite 打进页面、随应用发布，
+      # 只是不装进安装包的 node_modules，所以也写在 devDependencies（见 docs/CICD.md 的运行时引用检查）。
       dev-dependencies:
         dependency-type: development
         update-types:

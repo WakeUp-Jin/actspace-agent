@@ -21,9 +21,9 @@ Bash 用于在工作区执行测试、构建和命令行工具。让 Agent 运�
 
 看到“后台运行中”时，任务尚未完成。可以要求 Agent 继续读取输出，直到得到退出状态或明确的失败原因。后台命令属于当前应用进程的运行资源，应用退出时会被终止，不保证继续执行；但它的输出日志保存在会话里，重新打开会话后仍可以读到它跑到哪一步。命令结束时会自动通知 Agent。
 
-<figure class="product-shot screenshot-placeholder" data-screenshot="bash-complete.png">
-<figcaption><span class="screenshot-label">待补实拍 · 19</span><strong>后台命令执行结果</strong><code>bash-complete.png</code><p>截取一次后台命令完成后的记录，保留命令、任务标识、输出和退出状态；不必另拍运行中画面。</p></figcaption>
-</figure>
+![后台命令完成后的通知：任务标识、状态、命令与退出码、输出末尾](../../assets/screenshots/docs/bash-complete.png)
+
+*后台命令结束后，会话里多一条通知：任务标识、状态、命令与退出码，以及输出的末尾几行。（示例数据）*
 
 ## 失败、停止与权限
 

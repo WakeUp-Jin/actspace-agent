@@ -185,6 +185,7 @@ Host 回退后会重用日志序号和任务修订号，同一序号也可能对
   - `liveEvents.onMessage(message, listener)`：只收 `runtime-live` 中指定 `message` 的事件。
 - 按引用计数：第一个消费者订阅底层源，最后一个退订时释放，之后再订阅会重新连上。同一个函数订阅两次算两个消费者；重复退订无效。
 - 一个消费者抛错只打控制台，不影响其他消费者。
+- 有的事件不带会话 id：会话列表变了、本机服务或 Host 的订阅重连时，主进程发的事件 `sessionId` 是空串，`message` 是 `session-title-updated`，只用来让侧栏刷新列表。按会话处理事件的消费者要先看 `sessionId`；`DesktopSessionBridge` 跳过这类事件，不交给 `ClientSessionStore`（空 id 会抛错）。每个被观察的会话在自己的订阅重连后另有一条带 id 的 `resync-required`。
 - 新增 live 事件消费者用 `liveEvents`，不要直接调 `eventsApi.sessionLive`。
 
 ## 8. Context

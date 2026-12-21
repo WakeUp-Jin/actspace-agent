@@ -19,7 +19,7 @@ import { checkEnvironment, evaluationEnvironment } from "./environment.js";
 import { IncompatibleHarnessError, runHarbor } from "./harbor.js";
 import { abortable, abortError } from "./process.js";
 import { redactEvaluationArtifacts } from "./redact.js";
-import { type EvaluationResources, evaluationResources } from "./resources.js";
+import { type EvaluationResources, evaluationArchives, evaluationResources } from "./resources.js";
 import {
   BaselineMismatchError,
   ComparisonUnavailableError,
@@ -202,8 +202,9 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         cleanupDocker = docker.cleanup;
         const resources = options.resources ?? (await evaluationResources());
         await access(resources.adapter);
+        const archives = await evaluationArchives(resources);
         if (settings.place === "local") replayRuntime = {
-          harbor, env: docker.env, environment: docker.environment, resources, defaultModel: model,
+          harbor, env: docker.env, environment: docker.environment, resources, archives, defaultModel: model,
           addSecrets: values => { secrets = [...new Set([...secrets, ...values])]; },
         };
         const sources = await evaluationSources(options.dataRoot, settings.datasets, request.agentId);
@@ -244,7 +245,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
               model_name: model.model,
               kwargs: {
                 variant,
-                archive_root: resources.archiveRoot,
+                archives,
                 artifact_root: resolve(request[variant].artifactRoot),
                 selection_file: resolve(request[variant].selectionFile),
               },

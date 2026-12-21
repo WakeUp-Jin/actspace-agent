@@ -11,10 +11,11 @@ from harbor.models.agent.context import AgentContext
 
 
 class ActSpaceAgent(BaseInstalledAgent):
-    def __init__(self, *args, archive_root, artifact_root, selection_file, variant, user_context_root=None, **kwargs):
+    def __init__(self, *args, archives, artifact_root, selection_file, variant, user_context_root=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.env_prefix = {"current": "ACTSPACE_EVAL_CURRENT_", "candidate": "ACTSPACE_EVAL_CANDIDATE_"}[variant]
-        self.archive_root = Path(archive_root)
+        # 容器架构（arm64 / x64）到命令行包路径，由评估插件找好。
+        self.archives = {arch: Path(path) for arch, path in archives.items()}
         self.artifact_root = Path(artifact_root)
         self.selection_file = Path(selection_file)
         self.user_context_root = Path(user_context_root) if user_context_root else None
@@ -48,6 +49,9 @@ class ActSpaceAgent(BaseInstalledAgent):
         arch = {"aarch64": "arm64", "x86_64": "x64"}.get(architecture.stdout.strip())
         if not arch:
             raise RuntimeError("命令行评估只支持 Linux arm64 / x64")
+        archive = self.archives.get(arch)
+        if not archive:
+            raise RuntimeError(f"缺少 Linux {arch} 的命令行包")
         await self.exec_as_root(
             environment,
             command="apt-get update && apt-get install -y curl ca-certificates xz-utils ripgrep",
@@ -67,7 +71,7 @@ class ActSpaceAgent(BaseInstalledAgent):
                      "mkdir -p /installed-agent/data/harness/artifacts"),
             env=env,
         )
-        await environment.upload_file(self.archive_root / f"linux-{arch}" / "actspace-agent.tar.gz", "/installed-agent/agent.tar.gz")
+        await environment.upload_file(archive, "/installed-agent/agent.tar.gz")
         await environment.upload_dir(self.artifact_root, "/installed-agent/data/harness/artifacts")
         await environment.upload_file(self.selection_file, "/installed-agent/selection.json")
         if self.user_context_root:

@@ -78,6 +78,8 @@ export class DesktopSessionBridge {
     this.#unsubscribeLive ??= this.transport.subscribeLive(event => this.#applyLive(event));
   }
   #applyLive(event: RuntimeLiveEvent): void {
+    // List changes and service reconnects carry no Session id and are the sidebar's to handle; each observed Session gets its own resync-required.
+    if (!event.sessionId) return;
     const type = event.update?.event.type;
     // A rewound Journal restarts its seqs below the cell's; nothing merges until a full reload replaces it.
     // Retained cells of Sessions nobody watches reset too, so reopening one replaces it instead of merging.

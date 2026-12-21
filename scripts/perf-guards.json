@@ -267,8 +267,16 @@
       ]
     },
     {
+      "id": "pwsh-probe-off-mount",
+      "what": "pwsh 插件挂载不等 PowerShell 的版本探测，Host 就绪不用等 PowerShell 启动：探测在后台开始，调用在审批前等它，同时到的调用共用一次；选中的解释器不再探测，没选上时 1 分钟内不重复探测（c0f3664a）",
+      "tests": [
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "mounts without waiting for the probe, and every call waits for the one probe that is running" },
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "checks again a minute after a probe that selected nothing, and keeps the interpreter it then finds" }
+      ]
+    },
+    {
       "id": "plugin-import-tables",
-      "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript（性能清单「启动」S1）",
+      "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript，某个 Agent 名下有自己写的插件时也一样（性能清单「启动」S1、S6）",
       "tests": [
         { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "parses a module once, however often its bytes are admitted" },
         { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "admits the text it wrote without parsing it, and relocates it exactly as a process that parses it" },
@@ -276,7 +284,18 @@
         { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "does not load TypeScript until a module has to be parsed" },
         { "file": "packages/composition/cordis-adapter/tests/plugin-artifact-import-tables.spec.ts", "name": "keeps at most 1024 tables and drops the one used longest ago" },
         { "file": "packages/core/runtime/src/harness/default-harness-import-tables.test.ts", "name": "publishes and admits the default Harness without parsing a module" },
+        { "file": "scripts/test/plugin-edit-process.test.mjs", "name": "16. a Host that starts with a self-written plugin installed under an Agent does not load TypeScript before a session of that Agent runs" },
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Host 启动加载的代码没有超过预算" }
+      ]
+    },
+    {
+      "id": "host-startup-reads-flat",
+      "what": "Host 启动到就绪读的文件数和字节数不随数据目录里会话的个数和长度增长：启动时不逐个打开会话、不读会话日志（性能清单「启动」S5；带附件的会话还没做到，见 S7）",
+      "tests": [
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "读取计数：每种读法都数到，而且只数一次" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "读取计数：Host 打开一个会话，读它的日志被数到了" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "会话从 100 个加到 1,000 个，Host 启动到就绪读的文件和字节不变" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "会话从 1,000 条事件加到 10,000 条，Host 启动到就绪读的文件和字节不变" }
       ]
     }
   ]

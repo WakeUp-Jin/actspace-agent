@@ -1,5 +1,8 @@
 // Base CI runs without pnpm install. Check ownership in source, then resolve the
 // actual emitted requests inside the pruned production tree during packaging.
+// The source check works both ways. `pnpm deploy --prod` copies every entry of
+// `dependencies` into the package, and Vite already bundles the renderer's
+// libraries into dist, so an entry main and preload never load is dead weight.
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { createRequire, isBuiltin, stripTypeScriptTypes } from "node:module";
 import { join, relative, sep } from "node:path";
@@ -25,6 +28,7 @@ export function checkDesktopRuntime(desktop, deployment) {
   const manifest = JSON.parse(readFileSync(join(desktop, "package.json"), "utf8"));
   const root = realpathSync(deployment ?? desktop);
   const failures = [];
+  const loaded = new Set();
   for (const area of ["main", "preload"]) {
     const dir = join(root, deployment ? "dist-electron" : "src", area);
     const files = readdirSync(dir, { recursive: true, withFileTypes: true });
@@ -37,6 +41,7 @@ export function checkDesktopRuntime(desktop, deployment) {
       for (const id of requests(deployment ? text : sourceJS(text))) {
         if (isBuiltin(id) || id === "electron") continue;
         const name = id.split("/").slice(0, id.startsWith("@") ? 2 : 1).join("/");
+        loaded.add(name);
         if (!id.startsWith(".") && !Object.hasOwn(manifest.dependencies ?? {}, name)) {
           const reason = Object.hasOwn(manifest.devDependencies ?? {}, name) ? "devDependencies only" : "undeclared";
           failures.push(`${label}: ${id} (${reason} in desktop package.json)`);
@@ -49,6 +54,12 @@ export function checkDesktopRuntime(desktop, deployment) {
           }
         }
       }
+    }
+  }
+  // Source only: the preload bundle inlines what it loads, so emitted files cannot tell.
+  if (!deployment) {
+    for (const name of Object.keys(manifest.dependencies ?? {})) {
+      if (!loaded.has(name)) failures.push(`package.json: ${name} (dependencies entry that main and preload never load; move it to devDependencies)`);
     }
   }
   if (failures.length) throw new Error(failures.join("\n"));

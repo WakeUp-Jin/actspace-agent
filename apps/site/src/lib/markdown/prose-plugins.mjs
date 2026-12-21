@@ -32,13 +32,33 @@ function plainText(node) {
   return Array.isArray(node.children) ? node.children.map(plainText).join("") : "";
 }
 
-/** 单图段落 → figure，alt 作图注；复用原 img 节点，保留 Astro 的图片优化。 */
-function toFigure(node) {
+/** @param {any} node 只有一张图的段落里的那个 img。 */
+function soleImage(node) {
+  if (node?.type !== "element" || node.tagName !== "p") return undefined;
   const content = node.children.filter((child) => !isBlankText(child));
-  if (content.length !== 1 || content[0].type !== "element" || content[0].tagName !== "img") return undefined;
-  const img = content[0];
+  return content.length === 1 && content[0].type === "element" && content[0].tagName === "img" ? content[0] : undefined;
+}
+
+/** @param {any} node 整段只有一对 *斜体* 的段落：紧跟在图后面时，它是手写的图注。 */
+function captionContent(node) {
+  if (node?.type !== "element" || node.tagName !== "p") return undefined;
+  const content = node.children.filter((child) => !isBlankText(child));
+  return content.length === 1 && content[0].type === "element" && content[0].tagName === "em" ? content[0].children : undefined;
+}
+
+/** @param {any[]} siblings @param {number} from @param {1 | -1} step 跳过空白文本，取相邻的兄弟节点。 */
+function neighbour(siblings, from, step) {
+  for (let i = from + step; i >= 0 && i < siblings.length; i += step) if (!isBlankText(siblings[i])) return siblings[i];
+  return undefined;
+}
+
+/** 单图段落 → figure；图注优先用紧跟其后的手写图注，没有再用 alt。复用原 img 节点，保留 Astro 的图片优化。 */
+function toFigure(node, next) {
+  const img = soleImage(node);
+  if (!img) return undefined;
   const alt = typeof img.properties?.alt === "string" ? img.properties.alt.trim() : "";
-  return h("figure", {}, alt ? [img, h("figcaption", {}, [text(alt)])] : [img]);
+  const caption = captionContent(next) ?? (alt ? [text(alt)] : undefined);
+  return h("figure", {}, caption ? [img, h("figcaption", {}, caption)] : [img]);
 }
 
 /** emoji 开头的顶层段落 → 提示块，emoji 进左侧槽位。 */
@@ -88,26 +108,47 @@ function splitHeadingNumber(node) {
   ]);
 }
 
-/** Shiki 的 pre → 代码卡：顶栏（语言 / 行数 / 复制）+ 行号槽 + pre。 */
+const PROSE_LANGUAGES = new Set(["md", "markdown"]);
+const CJK = /[\u3400-\u9fff]/g;
+/** @param {string} line 显示宽度：中文、全角字符算两列。 */
+const columns = (line) => [...line].reduce((sum, char) => sum + (/[\u2e80-\u9fff\uff00-\uffef]/.test(char) ? 2 : 1), 0);
+
+/**
+ * 代码块里放的其实是一段话（Markdown，或者某一行是超过 100 列、至少 20 个汉字的长句，比如整段提示词）：
+ * 这种块自动换行，否则后半句要横向滚动才读得到。
+ * @param {string} lang @param {string[]} lines
+ */
+function isProseCode(lang, lines) {
+  return PROSE_LANGUAGES.has(lang) || lines.some((line) => columns(line) > 100 && (line.match(CJK)?.length ?? 0) >= 20);
+}
+
+/** Shiki 的 pre → 代码卡：顶栏（语言 / 行数 / 复制）+ 行号槽 + pre。换行的块不给行号（折行后对不上）。 */
 function toCodeCard(node) {
   const code = node.children.find((child) => child.type === "element" && child.tagName === "code");
   if (!code) return undefined;
   const props = node.properties ?? {};
   const className = [props.className, code.properties?.className].flat().filter(Boolean).join(" ");
   const lang = String(props.dataLanguage ?? /language-([\w-]+)/.exec(className)?.[1] ?? "plaintext").toLowerCase();
-  const lines = plainText(code).replace(/\n$/, "").split("\n").length;
+  const sourceLines = plainText(code).replace(/\n$/, "").split("\n");
+  const lines = sourceLines.length;
+  const wrap = isProseCode(lang, sourceLines);
   const { style: _style, ...preProps } = props;
-  return h("div", { className: ["code"], dataLang: lang }, [
+  return h("div", { className: wrap ? ["code", "code-wrap"] : ["code"], dataLang: lang }, [
     h("div", { className: ["code-bar"] }, [
       h("span", { className: ["code-lang"] }, [text(LANGUAGE_LABELS[lang] ?? lang)]),
       h("span", { className: ["code-lines"] }, [text(`${lines} 行`)]),
       h("button", { type: "button", className: ["code-copy"], ariaLabel: "复制代码", hidden: true }, [text("复制")]),
     ]),
     h("div", { className: ["code-body"] }, [
-      h("div", { className: ["code-gutter"], ariaHidden: "true" }, [text(Array.from({ length: lines }, (_, i) => i + 1).join("\n"))]),
+      ...(wrap ? [] : [h("div", { className: ["code-gutter"], ariaHidden: "true" }, [text(Array.from({ length: lines }, (_, i) => i + 1).join("\n"))])]),
       h("pre", preProps, node.children),
     ]),
   ]);
+}
+
+/** 表格外包一层：表格本身撑满正文宽度，放不下时由外层横向滚动。 */
+function toTableWrap(node) {
+  return h("div", { className: ["table-wrap"] }, [h("table", node.properties ?? {}, node.children)]);
 }
 
 /** @returns {HastPlugin} */
@@ -115,9 +156,10 @@ export function proseStructure() {
   return {
     name: "site-prose-structure",
     element: {
-      filter: ["p", "li", "h2", "h3", "pre"],
+      filter: ["p", "li", "h2", "h3", "pre", "table"],
       visit(node, ctx) {
         if (node.tagName === "pre") return toCodeCard(node);
+        if (node.tagName === "table") return toTableWrap(node);
         if (node.tagName === "li") return strandedStrong(node);
         if (node.tagName !== "p") return splitHeadingNumber(node);
         const parent = ctx.parent(node);
@@ -125,8 +167,15 @@ export function proseStructure() {
           ctx.removeNode(node);
           return undefined;
         }
-        const figure = toFigure(node);
+        // 插件看到的兄弟节点都是改动前的树：图这一段把后面的手写图注收进 figcaption，图注那一段自己删掉。
+        const index = ctx.indexOf(node);
+        const siblings = parent?.children ?? [];
+        const figure = toFigure(node, index === undefined ? undefined : neighbour(siblings, index, 1));
         if (figure) return figure;
+        if (index !== undefined && captionContent(node) && soleImage(neighbour(siblings, index, -1))) {
+          ctx.removeNode(node);
+          return undefined;
+        }
         const fixed = strandedStrong(node);
         return (parent?.type === "root" ? toCallout(fixed ?? node) : undefined) ?? fixed;
       },

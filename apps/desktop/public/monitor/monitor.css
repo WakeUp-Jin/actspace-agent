@@ -6,9 +6,9 @@
   color-scheme: light dark;
   --bg: #ffffff;
   --text: #20201e;
-  --muted: #676762;
-  --faint: #72726b;
-  --subtle: #85857e;
+  --muted: #4f4f4a;
+  --faint: #666660;
+  --subtle: #82827b;
   --line: #deded9;
   --line-soft: #ebebe7;
   --hover: #eaeae7;
@@ -24,8 +24,8 @@
     --bg: #30312d;
     --text: #f1f1ed;
     --muted: #b5b5ae;
-    --faint: #96968f;
-    --subtle: #787870;
+    --faint: #989891;
+    --subtle: #7a7a72;
     --line: #42433d;
     --line-soft: #3a3b35;
     --hover: #3a3b35;

@@ -10,7 +10,7 @@
 // 子集向 Google Fonts 的 text= 接口要，所以生成时要能访问 fonts.googleapis.com，机器上要有 curl。
 // 不重新生成也不会出错：子集里没有的字，浏览器会去 public/fonts/heading/slices/ 里按分片取，只是多下载一些。
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -97,32 +97,22 @@ function unicodeRange(chars) {
   return ranges.map(([from, to]) => (from === to ? `U+${hex(from)}` : `U+${hex(from)}-${hex(to)}`)).join(', ');
 }
 
-/** 和仓库里其他下载脚本一样用 curl：它认 https_proxy，Node 的 fetch 不认。只允许 https。 */
-function curl(url, file, extra = []) {
-  execFileSync('curl', ['-fsSL', '--retry', '3', '--proto', '=https', ...extra, '-o', file, url], { stdio: ['ignore', 'inherit', 'inherit'] });
-}
-
 const MAX_SUBSET_BYTES = 1024 * 1024;
 
-/** 向 Google Fonts 要只含这些字的 woff2，核对过再放到 target。返回字节数。 */
-async function downloadSubset(chars, target, workDir) {
-  const name = path.basename(target, '.woff2');
-  const cssFile = path.join(workDir, `${name}.css`);
-  const partial = path.join(workDir, `${name}.woff2`);
-  curl(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(FAMILY)}:wght@${WEIGHT}&text=${encodeURIComponent(chars.join(''))}`, cssFile, ['-A', USER_AGENT]);
-  const source = /src:\s*url\(([^)]+)\)\s*format\(['"]woff2['"]\)/.exec(await readFile(cssFile, 'utf8'))?.[1];
+/** 和仓库里其他下载脚本一样用 curl：它认 https_proxy，Node 的 fetch 不认。只允许 https；内容留在内存里，超过 1MB 就报错。 */
+function curl(url, extra = []) {
+  return execFileSync('curl', ['-fsSL', '--retry', '3', '--proto', '=https', ...extra, url], { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: MAX_SUBSET_BYTES });
+}
+
+/** 向 Google Fonts 要只含这些字的 woff2。核对过地址和文件头才返回，由调用方写进仓库。 */
+function downloadSubset(chars, name) {
+  const css = curl(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(FAMILY)}:wght@${WEIGHT}&text=${encodeURIComponent(chars.join(''))}`, ['-A', USER_AGENT]).toString('utf8');
+  const source = /src:\s*url\(([^)]+)\)\s*format\(['"]woff2['"]\)/.exec(css)?.[1];
   if (!source) throw new Error('Google Fonts 的返回里没有 woff2 地址');
   if (!source.startsWith('https://fonts.gstatic.com/')) throw new Error(`字体地址不在 fonts.gstatic.com 上：${source}`);
-  curl(source, partial);
-  const { size } = await stat(partial);
-  const handle = await open(partial);
-  const magic = Buffer.alloc(4);
-  await handle.read(magic, 0, 4, 0);
-  await handle.close();
-  if (magic.toString('latin1') !== 'wOF2') throw new Error(`${name} 下载到的不是 woff2 文件`);
-  if (size > MAX_SUBSET_BYTES) throw new Error(`${name} 有 ${size} 字节，子集不该这么大`);
-  await rename(partial, target);
-  return size;
+  const font = curl(source);
+  if (font.subarray(0, 4).toString('latin1') !== 'wOF2') throw new Error(`${name} 下载到的不是 woff2 文件`);
+  return font;
 }
 
 const fontsCss = (sectionsRange) => `/* 这个文件由 scripts/heading-font.mjs 生成，不要手改。说明见 apps/site/DESIGN.md「标题字体」。
@@ -167,17 +157,12 @@ if (process.argv.includes('--check')) {
     console.log('现在的子集够用。');
   }
 } else {
-  // 先下到临时目录，两个都核对过再换掉仓库里的文件。临时目录建在字体目录旁边，rename 不跨盘。
-  const workDir = await mkdtemp(path.join(fontsDir, '.download-'));
-  try {
-    const core = await downloadSubset(wanted.core, path.join(workDir, 'core.ok.woff2'), workDir);
-    const sections = await downloadSubset(wanted.sections, path.join(workDir, 'sections.ok.woff2'), workDir);
-    await rename(path.join(workDir, 'core.ok.woff2'), path.join(fontsDir, 'noto-serif-sc-600-core.woff2'));
-    await rename(path.join(workDir, 'sections.ok.woff2'), path.join(fontsDir, 'noto-serif-sc-600-sections.woff2'));
-    await writeFile(cssPath, fontsCss(unicodeRange(wanted.sections)));
-    await writeFile(manifestPath, `${JSON.stringify({ core: wanted.core.join(''), sections: wanted.sections.join('') }, null, 2)}\n`);
-    console.log(`已写入：core ${core} 字节，sections ${sections} 字节`);
-  } finally {
-    await rm(workDir, { recursive: true, force: true });
-  }
+  // 两个都下载、核对过，再动仓库里的文件。
+  const core = downloadSubset(wanted.core, 'core');
+  const sections = downloadSubset(wanted.sections, 'sections');
+  await writeFile(path.join(fontsDir, 'noto-serif-sc-600-core.woff2'), core);
+  await writeFile(path.join(fontsDir, 'noto-serif-sc-600-sections.woff2'), sections);
+  await writeFile(cssPath, fontsCss(unicodeRange(wanted.sections)));
+  await writeFile(manifestPath, `${JSON.stringify({ core: wanted.core.join(''), sections: wanted.sections.join('') }, null, 2)}\n`);
+  console.log(`已写入：core ${core.length} 字节，sections ${sections.length} 字节`);
 }

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -38,6 +39,68 @@ it("rejects incomplete imports, unapproved externals and nonliteral dynamic impo
     await writeFile(join(input.sourceRoot, "main.mjs"), source);
     await expect(publishPluginArtifact(input)).rejects.toThrow();
   }
+});
+it("reads a top-level await as the operator wherever it stands, as Node does", async () => {
+  const input = await fixture();
+  // With `await` taken for a name, the line after `{}` is a regular expression. Node divides by an import.
+  for (const source of ['await\n{}\n/ import("not-approved") / + 1', 'global\n{\n  await\n  {}\n  / import("not-approved") / + 1\n}']) {
+    await writeFile(join(input.sourceRoot, "main.mjs"), source);
+    await expect(publishPluginArtifact(input)).rejects.toThrow("Unapproved external import not-approved in main.mjs");
+  }
+  await writeFile(join(input.sourceRoot, "dep.mjs"), 'console.log("dep ran");');
+  await writeFile(join(input.sourceRoot, "main.mjs"), 'await\n{}\n/ import("./dep.mjs") / + 1');
+  const artifact = await verifyPluginArtifact(await publishPluginArtifact(input));
+  // Vitest transforms what a test imports and cannot parse this file. Node can.
+  expect(execFileSync(process.execPath, [join(artifact.root, "main.mjs")], { encoding: "utf8" })).toBe("dep ran\n");
+});
+it("reads a slash after the name `of` and after a class as a division, as Node does", async () => {
+  const input = await fixture();
+  // A parser that decides from the token before the slash takes each for a regular expression: acorn 8.19 does.
+  for (const source of ['var of = 1, x;\nx\nof\n/ import("not-approved") /\n{}', 'await class {}\n/ import("not-approved") /\n{}']) {
+    await writeFile(join(input.sourceRoot, "main.mjs"), source);
+    await expect(publishPluginArtifact(input)).rejects.toThrow("Unapproved external import not-approved in main.mjs");
+  }
+});
+it("rejects a module with a syntax error, whose imports the parser would have to guess", async () => {
+  const input = await fixture();
+  // The last two close the function the module is parsed in and open one of their own.
+  for (const source of ['const broken = ; import "./dep.mjs";', '}\nimport("./dep.mjs");\n{', '} , async () => { import("./dep.mjs");']) {
+    await writeFile(join(input.sourceRoot, "main.mjs"), source);
+    await expect(publishPluginArtifact(input)).rejects.toThrow("Syntax error in main.mjs");
+  }
+  // Node knows newer letters than the parser does. To Node this divides by an import; the parser stops at the
+  // letter and takes what follows for a regular expression. A parser that knows the letter finds the import.
+  await writeFile(join(input.sourceRoot, "main.mjs"), 'var a\u1c89 = 6, x = a\u1c89 / import("not-approved") / 1');
+  await expect(publishPluginArtifact(input)).rejects.toThrow(/^(Syntax error|Unapproved external import not-approved) in main\.mjs$/);
+});
+it("checks import.defer() and import.source() like import()", async () => {
+  const input = await fixture();
+  for (const [source, message] of [
+    ['import.defer("not-approved");', "Unapproved external import not-approved in main.mjs"],
+    ['import.source("not-approved");', "Unapproved external import not-approved in main.mjs"],
+    ['import.defer("./missing.mjs");', "Unfixed import ./missing.mjs in main.mjs"],
+    ['const name = "./dep.mjs"; import.source(name);', "Non-literal dynamic import in main.mjs"],
+  ] as const) {
+    await writeFile(join(input.sourceRoot, "main.mjs"), source);
+    await expect(publishPluginArtifact(input)).rejects.toThrow(message);
+  }
+  // `import.meta` is an object: neither calling it nor calling its methods loads a module.
+  await writeFile(join(input.sourceRoot, "main.mjs"), 'export const there = import.meta.resolve("not-approved"); export const never = () => import.meta("not-approved"); export const lazy = () => import.defer("./dep.mjs");');
+  await verifyPluginArtifact(await publishPluginArtifact(input));
+});
+it("publishes a module that awaits an object literal at the top level, rewriting each Host reference once", async () => {
+  const { artifactHash } = await import("../src/index.js");
+  const { pathToFileURL } = await import("node:url");
+  const input = await fixture();
+  const sharedPath = join(input.sourceRoot, "host.mjs");
+  const host = 'export const host = "fixed-host";'; await writeFile(sharedPath, host);
+  const shared = { specifier: "host-contract", url: pathToFileURL(sharedPath).href, integrity: artifactHash(host) };
+  const main = 'import { host } from "host-contract";\nconst settled = await { then(resolve) { resolve(host); } };\nexport { settled };\nexport * from "host-contract";';
+  await writeFile(join(input.sourceRoot, "main.mjs"), main);
+  const artifact = await publishPluginArtifact({ ...input, sharedModules: [shared] });
+  expect(await readFile(join(artifact.root, "main.mjs"), "utf8")).toBe(main.replaceAll('"host-contract"', JSON.stringify(shared.url)));
+  await verifyPluginArtifact(artifact);
+  expect(await importArtifactModule(artifact, "./main.mjs")).toMatchObject({ settled: "fixed-host", host: "fixed-host" });
 });
 it("rejects traversal, symlinks, missing files and unexpected published files", async () => {
   const input = await fixture();
