@@ -1,16 +1,16 @@
 // Host 启动的规模测试：数据目录里的会话变多、变长，Host 启动到报告就绪为止读的文件数和字节数不能跟着涨。
 // 真的把 Host 启动起来量（先 pnpm build:deps），只数读了哪些文件、多少字节，不量毫秒。
-// 前两条核对计数本身靠得住，后两条才是规模对比。带附件的会话现在还不满足这一条，没有放进来，见 docs/exec-plans/perf-backlog.md 的 S7。
+// 前两条核对计数本身靠得住，后面才是规模对比。带附件的会话单独两条：提交确认过的附件启动时不读；没有待核对名单的旧数据只在头一次启动核对一遍。
 // 改到这些目录时 pnpm test:changed 会带上这个文件：apps/cli/、packages/host/agent-host/、packages/core/runtime/、packages/core/agent-service/、
 // packages/session/session-persistence-jsonl/、packages/stats/stats-read-model/。别的包的改动由全量测试和 CI 量。
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { createSession, journalPath, makeFixture, startHost, summarize, writeSessions } from "./fixtures/host-startup-reads.mjs";
+import { attachmentsOf, createSession, journalPath, makeFixture, startHost, summarize, uploadsRoot, writeSessions } from "./fixtures/host-startup-reads.mjs";
 
 const exec = promisify(execFile);
 let fixture, templateId;
@@ -91,4 +91,35 @@ test("会话从 1,000 条事件加到 10,000 条，Host 启动到就绪读的文
   const small = await readsUntilReady();
   writeSessions(fixture, templateId, { sessionIds, events: 10_000 });
   assertSameReads(small, await readsUntilReady(), "3 个会话各从 1,000 条事件加到 10,000 条");
+});
+
+/** 启动到就绪这一段读过的会话日志和附件状态文件。提交已经确认的附件，启动时不用再看它和它的会话。 */
+function sessionReads(summary) {
+  return [...summary.kinds].filter(([kind]) => kind.startsWith("data/sessions/") || kind.startsWith("data/host-uploads/<id>/"))
+    .map(([kind, total]) => `  ${kind}：${total.files} 个文件、${total.bytes} 字节`);
+}
+const unsettledPath = () => join(uploadsRoot(fixture), "unsettled.json");
+
+// 这一条要排在下一条前面：它把名单删掉，Host 会把当时所有带附件的会话都打开一遍，附件多了就慢。
+test("旧数据没有待核对名单：头一次启动把带附件的会话核对一遍、附件都留着，再启动就不读它们了", async () => {
+  const withAttachment = await createSession(fixture, { attachment: true });
+  const sessionIds = [withAttachment, ...writeSessions(fixture, withAttachment, { count: 20 })];
+  rmSync(unsettledPath());
+
+  const first = await readsUntilReady();
+  assert.equal(first.kinds.get("data/sessions/<id>/journal.jsonl")?.files, sessionIds.length, "没有名单时，每个带附件的会话都要对着任务账本核对一遍");
+  assert.deepEqual(JSON.parse(readFileSync(unsettledPath(), "utf8")), { version: 1, ids: [] }, "核对过、任务还在账本里的附件，不该留在待核对名单里");
+  for (const sessionId of sessionIds) {
+    assert.deepEqual(attachmentsOf(fixture, sessionId).map(({ state }) => state.pins), [["one"]], "任务还在账本里，核对不该动附件的绑定");
+  }
+  assert.deepEqual(sessionReads(await readsUntilReady()), [], "核对过一遍之后，Host 启动时还是去读了附件的状态文件或者它所在会话的日志");
+});
+
+test("带附件的会话从 100 个加到 1,000 个，Host 启动到就绪不打开它们，读的文件和字节不变", async () => {
+  const withAttachment = await createSession(fixture, { attachment: true });
+  writeSessions(fixture, withAttachment, { count: 100 });
+  const small = await readsUntilReady();
+  assert.deepEqual(sessionReads(small), [], "附件的提交早就确认了，Host 启动时还是去读了附件的状态文件或者它所在会话的日志");
+  writeSessions(fixture, withAttachment, { count: 900 });
+  assertSameReads(small, await readsUntilReady(), "带附件的会话从 100 个加到 1,000 个");
 });
