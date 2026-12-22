@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+// 在 node 里也全过，但 mock 场景读地址栏参数的地方会走「没有 window」的那一支，浏览器里走的那一支就没人测了。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeStreamEvent } from "@actspace/shared";
 import { projectChatWindow } from "@actspace/client/sessions";

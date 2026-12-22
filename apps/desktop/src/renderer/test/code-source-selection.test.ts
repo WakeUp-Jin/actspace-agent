@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { caretInCode, createCodeSource, moveCodeCaret, selectedCode, sourceOffsetAt } from "../components/right-panel/code-source-selection";
 

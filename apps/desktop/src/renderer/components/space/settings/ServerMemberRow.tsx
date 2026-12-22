@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { setSpaceServerMode } from "../../../api/spaces";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
-import { Toggle } from "../../settings/SettingsPrimitives";
+import { Switch } from "../../ui/Switch";
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { isDefaultServerMember } from "../model/remote-member";
 import { ServerTag } from "../roster/ServerTag";
@@ -47,7 +47,7 @@ export function ServerMemberRow({ member, spaceId, onRemove }: MemberRowProps) {
         {isDefaultServerMember(member) ? (
           <span className="flex items-center gap-2 text-act-sm text-text-muted">
             <span aria-hidden="true" className="whitespace-nowrap">当 Agent</span>
-            <Toggle checked={mode === "agent"} disabled={locked} ariaLabel={`${member.name} 当 Agent`} onChange={change} />
+            <Switch checked={mode === "agent"} disabled={locked} ariaLabel={`${member.name} 当 Agent`} onChange={change} />
           </span>
         ) : null}
         <Button variant="secondary" size="sm" aria-label={`移出「${member.name}」`} onClick={() => onRemove(member)}>移出</Button>

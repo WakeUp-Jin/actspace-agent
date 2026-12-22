@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";

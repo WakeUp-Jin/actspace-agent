@@ -61,7 +61,7 @@
   "components/settings/models/PurposePicker.tsx": 2,
   "components/settings/sections/AppearanceSection.tsx": 2,
   "components/settings/SettingsNav.tsx": 2,
-  "components/settings/SettingsPrimitives.tsx": 7,
+  "components/settings/SettingsPrimitives.tsx": 6,
   "components/settings/ShortcutSettings.tsx": 1,
   "components/Sidebar.tsx": 4,
   "components/sidebar/SessionList.tsx": 2,

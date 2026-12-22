@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_IMAGE_GENERATION_BASE_URL, DEFAULT_IMAGE_GENERATION_MODEL, type ModelConnectionsView, type SettingsV4NamespacePatch } from "@actspace/shared";
 import { BROWSER_TOOL_GROUP, BROWSER_TOOL_ITEMS, PRIMARY_TOOL_ITEMS } from "../tool-catalog";
 import { useToolToggle } from "../useToolToggle";
-import { SettingGroup, SettingLinkRow, SettingSubhead, InlineWarning, useSettingsSaveNotice, SettingRow, Toggle } from "../SettingsPrimitives";
+import { Switch } from "../../ui/Switch";
+import { SettingGroup, SettingLinkRow, SettingSubhead, InlineWarning, useSettingsSaveNotice, SettingRow } from "../SettingsPrimitives";
 import type { SectionProps } from "./shared";
 import { usePluginLoaded } from "../../../hooks/usePluginLoaded";
 import { hasDeepseekKey } from "../deepseek-key";
@@ -83,7 +84,7 @@ export function ToolsSection({
       disabled={options.disabled}
       title={tool.label}
       description={options.description ?? tool.description}
-      control={<Toggle checked={tools.isEnabled(tool.name)} disabled={options.disabled} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
+      control={<Switch checked={tools.isEnabled(tool.name)} disabled={options.disabled} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
     />
   );
 
@@ -135,7 +136,7 @@ export function ToolsSection({
           title="文档解析"
           description={hasDeepseekKey(settings) ? "文档将发送至 DeepSeek · ¥0.0015 / 页" : <InlineWarning>尚未连接 DeepSeek，文档由本机 Python 提取。</InlineWarning>}
           control={
-            <Toggle
+            <Switch
               checked={documentEnabled}
               disabled={!tools.v4Writable}
               onChange={(next) => writeToolsPatch({ deepseekDocumentEnabled: next }, () => undefined, "document parsing settings")}
@@ -164,14 +165,14 @@ export function ToolsSection({
           <SettingRow
             key={tool.name}
             title={tool.label}
-            control={<Toggle checked={tools.isEnabled(tool.name)} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
+            control={<Switch checked={tools.isEnabled(tool.name)} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
           />
         ))}
         {!windows && <SettingRow
           disabled={!bashEnabled}
           title={bashApprovalLabel}
           control={
-            <Toggle
+            <Switch
               checked={bashAlwaysAsk}
               disabled={!bashEnabled}
               onChange={(next) => writeToolsPatch({ bash: { alwaysAsk: next } }, () => onUpdate({ agent: { bashAlwaysAsk: next } }), "Bash review settings")}
@@ -184,7 +185,7 @@ export function ToolsSection({
       {browserPluginLoaded ? <SettingGroup title="浏览器" headingLevel={3}>
         <SettingRow
           title="浏览器工具"
-          control={<Toggle checked={browserEnabled} onChange={toggleBrowserGroup} ariaLabel="浏览器" />}
+          control={<Switch checked={browserEnabled} onChange={toggleBrowserGroup} ariaLabel="浏览器" />}
         />
         <SettingLinkRow
           disabled={!browserEnabled}
@@ -208,7 +209,7 @@ export function ToolsSection({
         <SettingRow
           title="显示写入变动"
           control={
-            <Toggle
+            <Switch
               checked={showFileChangeStats}
               disabled={!tools.v4Writable}
               onChange={(next) => writeToolsPatch({ showFileChangeStats: next }, () => undefined, "file change display settings")}

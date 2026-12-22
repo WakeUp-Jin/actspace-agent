@@ -220,7 +220,7 @@ Host 回退后会重用日志序号和任务修订号，同一序号也可能对
   - 恢复为草稿，附提示「上次提交尚未确认，再次发送将核对同一次提交。」。等待快照期间切走了会话、出现了草稿、用户在输入框里打了字、开始了一次发送，或记录 id 变了，就不覆盖。
   - **永不自动重发**。用户原样再次发送时复用同一 submissionId。
 - 清理：启动时 `sweepExpiredPendingSubmissions()` 删除无法解析的记录和超过 7 天（`PENDING_SUBMISSION_TTL_MS`）的记录；没有 `createdAt` 的旧格式记录补上当前时间，从现在起算。
-- 测试：`R/test/setup.ts` 的 afterEach 清掉所有 `actspace:pending-submission:*` 键。
+- 测试：`R/test/setup-dom.ts` 的 afterEach 清掉所有 `actspace:pending-submission:*` 键。
 
 ## 10. evict 时机
 

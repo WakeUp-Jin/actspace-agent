@@ -9,8 +9,9 @@ import {
   type QuickOpenShortcutUpdateInput,
   type WorkspaceEntry,
 } from "@actspace/shared";
-import { SettingGroup, SettingRow, SettingsSelect, Toggle } from "./SettingsPrimitives";
+import { SettingGroup, SettingRow, SettingsSelect } from "./SettingsPrimitives";
 import { IconButton } from "../ui/IconButton";
+import { Switch } from "../ui/Switch";
 import { quickOpenApi } from "../../api/quick-open";
 import { sessionsApi } from "../../api/sessions";
 import { formatAccelerator, usesWindowsKey } from "../../shortcuts";
@@ -138,7 +139,7 @@ export function ShortcutSettings({
       <SettingGroup title="快捷键" headingLevel={3}>
         <SettingRow
           title="快速唤起"
-          control={<Toggle checked={quickOpen.enabled} disabled={saving} ariaLabel="启用快速唤起" onChange={(enabled) => void update({ enabled })} />}
+          control={<Switch checked={quickOpen.enabled} disabled={saving} ariaLabel="启用快速唤起" onChange={(enabled) => void update({ enabled })} />}
         />
         <SettingRow
           disabled={dependentDisabled}

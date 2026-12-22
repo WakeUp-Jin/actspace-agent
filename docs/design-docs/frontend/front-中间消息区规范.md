@@ -1,6 +1,6 @@
 # 中间消息区规范
 
-只管消息流与工具流：消息语法、排版与间距、各类消息块、运行中态、工具审批和插件修改审批卡。轮尾（操作、用量、改动卡、交付卡）、轮次导航、压缩分隔线、步数上限见 [front-轮尾与导航规范.md](front-轮尾与导航规范.md)；输入区与消息队列见 [front-聊天输入框规范.md](front-聊天输入框规范.md)；Space 里每个 Agent 的对话也用这里的消息组件（`TurnView`），Space 自己的块（信、结果通知、外部事件、留下卡等）和成员头部见[多智能体协作界面规范第 7、8 节](../多智能体协作/front-space-V1-界面规范.md#7-协调-agent-的对话)；Markdown 正文见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)；子 Agent 卡与右侧面板见 [front-子Agent与后台任务规范.md](front-子Agent与后台任务规范.md)。
+只管消息流与工具流：消息语法、排版与间距、各类消息块、运行中态、工具审批和插件修改审批卡、读屏结构。轮尾（操作、用量、改动卡、交付卡）、轮次导航、压缩分隔线、步数上限见 [front-轮尾与导航规范.md](front-轮尾与导航规范.md)；输入区与消息队列见 [front-聊天输入框规范.md](front-聊天输入框规范.md)；Space 里每个 Agent 的对话也用这里的消息组件（`TurnView`），Space 自己的块（信、结果通知、外部事件、留下卡等）和成员头部见[多智能体协作界面规范第 7、8 节](../多智能体协作/front-space-V1-界面规范.md#7-协调-agent-的对话)；Markdown 正文见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)；子 Agent 卡与右侧面板见 [front-子Agent与后台任务规范.md](front-子Agent与后台任务规范.md)。
 
 工具流的数据契约遵循 [工具预览设计规范](../tool-system/agent-tool-preview-design-guidelines.md)：组件消费 `ToolUiPreview` 派生出的 `MessageBlock` 字段，不直接展示工具原始参数。颜色、字号阶梯等全局规则见 [front-视觉token规范.md](front-视觉token规范.md)，文案与状态表达见 [front-文案与状态表达规范.md](front-文案与状态表达规范.md)。
 
@@ -163,7 +163,7 @@
 
 共享部件在 `components/messages/ApprovalParts.tsx` 的 `ApprovalCard` / `ApprovalActions`。
 
-- 所有审批（read、grep、glob、edit_diff、write_diff、delete、bash、browser、通用工具）用同一张卡：一个框（`bg-surface` + `border-line` + `shadow-act-xs` 圆角），卡片上下不加文字行，「等待确认」只写在容器 `aria-label`。头行「可选图标 · 动词（muted）· 目标（faint）」，按钮在行尾；Bash 例外，按钮在命令下方底栏。不用彩色边框、彩色托盘或 `Reason:` 行，危险程度只由主按钮颜色表达；需要补充说明时才在卡外垫 `bg-surface-subtle` 托盘（目前只有浏览器操作）。
+- 所有审批（read、grep、glob、edit_diff、write_diff、delete、bash、browser、通用工具）用同一张卡：一个框（`bg-surface` + `border-line` + `shadow-act-xs` 圆角），卡片上下不加文字行，「等待确认」只写在容器 `aria-label`，卡片出现时给读屏软件念一句（见「读屏结构」）。头行「可选图标 · 动词（muted）· 目标（faint）」，按钮在行尾；Bash 例外，按钮在命令下方底栏。不用彩色边框、彩色托盘或 `Reason:` 行，危险程度只由主按钮颜色表达；需要补充说明时才在卡外垫 `bg-surface-subtle` 托盘（目前只有浏览器操作）。
 
 | 工具 | 动词 | 目标 | 主按钮 |
 | --- | --- | --- | --- |
@@ -225,7 +225,7 @@
 ## 颜色职责
 
 - 普通回复、Thinking、工具行、completed 工具默认黑灰文本，完成后回到 muted，不逐条变绿。
-- running 的圆点 / 细环可用少量 operational；approval 用 warning，failed / error 用 danger；`+N` / `-N` 与 diff 行用低饱和 addition / removal token，不复用 Toggle 或危险按钮底色。
+- running 的圆点 / 细环可用少量 operational；approval 用 warning，failed / error 用 danger；`+N` / `-N` 与 diff 行用低饱和 addition / removal token，不复用开关或危险按钮底色。
 - 工具流以文本流为主，不引入彩色 timeline pill 或卡片墙。
 
 ## 入场动画
@@ -241,6 +241,31 @@
 - 单条回复的 Markdown 在里面还有一层，出错时退回原文，见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)。
 - Space 标签、侧边对话、子 Agent 面板里的对话用的是同一个 `TurnView`，同样生效。
 - 轮次以外的部分（分轮、横幅、轮次导航、吸顶提问、轨迹视图）抛错，由主栏那一层接住，整个主栏换成「这一页出错了」，输入框也不在了；见 [front-工作台布局与面板交互规范.md](front-工作台布局与面板交互规范.md)「中间主工作区」。
+
+## 读屏结构
+
+给用读屏软件的人两样东西：按标题键能在轮次之间跳；一轮跑完、Agent 停下来等答复时能听到一句。画面上没有变化。
+
+- **标题层级**：会话标题是一级标题（`WindowChromeBar` 里包着标题按钮的 `h1`，名字只有标题本身）；每轮的提问是二级，回复是三级（`TurnView` 里 `sr-only` 的 `h2` / `h3`）。
+- **标题文字**：历史从头加载全了，写「第 N 轮的提问」「第 N 轮的回复」，编号和轮次导航一致；更早的历史还没加载、侧边对话、Space 里的对话没有可靠编号，写「提问」「回复」。后台任务通知唤醒的一轮写「通知」，子智能体来信唤醒的写「来信」。还没有回复内容时没有回复标题；压缩分隔线、工作树准备没有标题。
+- **标题的位置**：放在提问卡片和 `.message-flow` 外面。`.message-flow` 按相邻关系加间距，多一个子元素就多一段间距；回复批注按回复根元素里的文字算偏移，标题进去了偏移就错。标题带 `select-none`，跨轮拖选复制时不进剪贴板。
+- **正文里的标题往下排**：回复里 Markdown 的 `#`、`##`、`###` 报给读屏软件的级别是四、五、六级，再深的并到六级（`aria-level`，`messages/markdown/components-map.tsx`；往下排几级由 `TurnView` 通过 `HeadingOffsetContext` 给）。这样按二级标题跳只停在各轮的提问上，按三级只停在回复上。标签不变，`markdown.css` 按标签给的样式不受影响；不在轮次里的 Markdown（子 Agent 面板的结论）级别照原样。
+- **视口外的轮**：每一轮是 `content-visibility: auto`，还没渲染过的轮，Chrome 不把里面的东西放进可访问性树，标题和正文都一样。在 Chrome 157 里量的：40 轮的会话打开时，树里只有最后 6 轮；把最靠上的标题滚进视口，前面再多出 5 轮左右；渲染过的轮之后一直在树里。要直接去更早的某一轮，用轮次导航的按钮（每轮一个，名字带提问的开头，见 [front-轮尾与导航规范.md](front-轮尾与导航规范.md)），点了之后那一轮附近的标题就有了。轮次导航在消息区窄于 640px、不到 3 轮时不显示。
+- **播报区**：全应用共用一块（`components/ui/LiveAnnouncer.tsx`，`role="status"`、`aria-live="polite"`，挂在 `main.tsx`），要念一句时调 `useAnnounce()`。只留最新的一句，7 秒后清掉：它排在页面最后，留着的话读屏软件读到页面末尾会把上一句再念一遍。模态弹层打开时别的内容会被设成 `aria-hidden`，播报区不在其中，照常能念。消息列表和流式中的回复自己不加 `role="log"`、`aria-live`：加了之后流式时每一批文字、每一条工具行都会被排队念出来。
+- **一轮结束时念一句**（`conversation/use-turn-announcement.ts`、`turn-announcement.ts`）：同一个会话从运行转到空闲的那一刻念一次；刚打开页面、切换会话、打开已经结束的会话不念。念什么看这一轮最后是什么：
+
+  | 这一轮最后是 | 念 |
+  | --- | --- |
+  | 最终回复 | 「回复完成：」加回复的文字 |
+  | 运行失败的错误行 | 「运行失败：」加错误行上的文字 |
+  | 「已停止」 | 「已停止」 |
+  | 其他收尾的提示行（如达到步数上限） | 提示行原文 |
+  | 压缩完成 | 「上下文已压缩」。压缩失败由压缩那一行自己的 `role="alert"` 念，这里不重复 |
+  | 工具行等，没有最终回复 | 「运行结束」 |
+
+- **回复的文字**：去掉 Markdown 标记；链接念文字不念地址，图片念说明（没有说明念「图片」），代码块只念「代码块」，表格一行一句，原始 HTML 和脚注不念；每一块末尾没有标点时补一个句号，读屏软件在块之间才停顿。最多取回复源码的前 2000 个字符，超出时开头改成「回复完成，内容较长，只念开头：」，其余按标题跳到回复里读。
+- **审批卡出现时念一句**（`ApprovalCard`）：「等待确认：」加标题行上的动词和目标，如「等待确认：删除 src/old.ts」。念的是标题行上显示的文字，不另外拼一份，脱敏和截短都和看到的一致。所有审批卡（含插件修改审批卡）都经这里。切回一个有待审批的会话时卡片重新出现，会再念一次。
+- **范围**：右侧面板的侧边对话、Space 里每个 Agent 的对话同样有标题和结束播报；子 Agent 面板是只读镜像，只有标题。`apps/web` 是另一套组件，没有这些，登记在 `docs/exec-plans/tech-debt-tracker.md`。
 
 ## 会话浏览加载
 

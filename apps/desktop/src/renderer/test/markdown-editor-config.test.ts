@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /** 配置与公开 API：模式切换、只读、外部替换、变化回调、键位、输入法、查找。 */
 import { openSearchPanel } from "@codemirror/search";
 import { isolateHistory, redo, undo, undoDepth } from "@codemirror/commands";

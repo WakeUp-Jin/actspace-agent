@@ -7,7 +7,7 @@ import { ArrowUp } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { ACCENT_PALETTES } from "../../appearance/accents";
 import { IconButton } from "../../components/ui/IconButton";
-import { Toggle } from "../../components/settings/SettingsPrimitives";
+import { Switch } from "../../components/ui/Switch";
 import "../../styles/index.css";
 
 const query = new URLSearchParams(location.search);
@@ -30,8 +30,8 @@ function Sample() {
         <IconButton label="发送" tooltip={false} variant="accent" size="md" shape="round">
           <ArrowUp size={16} aria-hidden="true" />
         </IconButton>
-        <Toggle checked onChange={() => {}} ariaLabel="开启" />
-        <Toggle checked={false} onChange={() => {}} ariaLabel="关闭" />
+        <Switch checked onChange={() => {}} ariaLabel="开启" />
+        <Switch checked={false} onChange={() => {}} ariaLabel="关闭" />
         <span className="inline-flex items-center gap-1.5 text-act-xs text-text-muted">
           <span className="size-2 rounded-full bg-operational" aria-hidden="true" />运行中
         </span>

@@ -5,7 +5,8 @@ import { resourceMonitorApi } from "../../../api/resource-monitor";
 import { Button } from "../../ui/Button";
 import { PlainButton } from "../../ui/PlainButton";
 import { cn } from "../../ui/cn";
-import { SettingGroup, SettingRow, Toggle, useSettingsSaveNotice } from "../SettingsPrimitives";
+import { Switch } from "../../ui/Switch";
+import { SettingGroup, SettingRow, useSettingsSaveNotice } from "../SettingsPrimitives";
 import type { SectionProps } from "../sections/shared";
 import {
   cpuChartMax,
@@ -59,7 +60,7 @@ function FloatToggle({ enabled, disabled, onUpdateNamespace }: { enabled: boolea
     <SettingGroup>
       <SettingRow
         title="显示悬浮窗"
-        control={<Toggle checked={enabled} disabled={disabled || saving} onChange={next => void change(next)} ariaLabel="显示悬浮窗" />}
+        control={<Switch checked={enabled} disabled={disabled || saving} onChange={next => void change(next)} ariaLabel="显示悬浮窗" />}
       />
       {error ? <p role="alert" className="px-4 py-3 text-act-xs text-on-danger">{error}</p> : null}
     </SettingGroup>

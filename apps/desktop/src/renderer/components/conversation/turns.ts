@@ -188,7 +188,7 @@ function normalizeTurnPreviewText(content: string): string {
 const TURN_PREVIEW_SOURCE_CHARS = 2_000;
 
 /** 一轮的最终回复（和 `splitTurnMessages` 的 `finalReply` 相同）。从末尾往前走，不扫整轮。 */
-function finalReplyBlocks(messages: readonly MessageBlock[]): AssistantMessageBlock[] {
+export function finalReplyBlocks(messages: readonly MessageBlock[]): AssistantMessageBlock[] {
   const blocks: AssistantMessageBlock[] = [];
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];

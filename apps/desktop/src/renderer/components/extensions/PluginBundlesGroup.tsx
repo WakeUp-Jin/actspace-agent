@@ -11,9 +11,9 @@ import { ChevronRight } from "lucide-react";
 import type { PluginBundleItem, PluginBundlesState } from "@actspace/shared";
 import { pluginsApi } from "../../api/plugins";
 import { settingsApi } from "../../api/settings";
-import { Toggle } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
+import { Switch } from "../ui/Switch";
 import { RestartAppButton } from "./RestartAppButton";
 import { BUNDLE_STATUS_TEXT, TIMING_TEXT, bundleContextNotes, fallbackBanner, firstLine, idleWaitText, outcomeOf, outcomeText, shouldShowFallback, type BundleSwitchOutcome } from "./plugin-bundles-model";
 
@@ -145,7 +145,7 @@ function BundleRow({ bundle, state, outcome, pending, titleOf, replaces, onToggl
         </div>
         {outcome?.kind === "effective" ? <span className={`${CHIP} ${outcome.timing === "restart" || (outcome.timing === "idle" && !outcome.done) ? "bg-warning-soft text-on-warning" : "bg-surface-subtle text-text-muted"}`}>{outcomeText(outcome)}</span> : null}
         <span className={`whitespace-nowrap text-act-xxs ${STATUS_CLASS[bundle.status]}`}>{statusText}</span>
-        <Toggle checked={bundle.enabled} disabled={pending || allOff} onChange={(next) => onToggle(bundle, next)} ariaLabel={bundle.name} />
+        <Switch checked={bundle.enabled} disabled={pending || allOff} onChange={(next) => onToggle(bundle, next)} ariaLabel={bundle.name} />
       </div>
       {outcome?.kind === "failed" ? (
         <div role="alert" className="mx-3.5 mb-3 flex flex-col gap-1 text-act-xs text-on-danger">
@@ -236,7 +236,7 @@ export function PluginBundlesGroup({ resource, query = "", titleOf }: { resource
             </div>
             {state.customDisabled !== state.customDisabledAtStart ? <span className={`${CHIP} bg-warning-soft text-on-warning`}>{TIMING_TEXT.restart}</span> : null}
             {state.customDisabled !== state.customDisabledAtStart ? <RestartAppButton /> : null}
-            <Toggle checked={state.customDisabled} disabled={masterPending} onChange={(next) => void toggleMaster(next)} ariaLabel="停用全部自写插件" />
+            <Switch checked={state.customDisabled} disabled={masterPending} onChange={(next) => void toggleMaster(next)} ariaLabel="停用全部自写插件" />
           </div>
           {masterError ? <p role="alert" className="mt-1 text-act-xs text-on-danger">{masterError}</p> : null}
         </div>
