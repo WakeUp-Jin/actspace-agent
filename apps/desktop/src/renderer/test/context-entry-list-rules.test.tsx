@@ -19,7 +19,8 @@ describe("rules in the context panel", () => {
     render(<TooltipProvider><ContextEntryList category={category} grandTotal={200} /></TooltipProvider>);
     expect(screen.getByText("AGENTS.md")).toBeInTheDocument();
     expect(document.querySelector('[title="/repo/CLAUDE.md"]')).not.toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /\/repo\/ CLAUDE\.md/ }));
+    // 名字由相邻元素拼成，中间有没有空格由布局决定，jsdom 里查不了，写 \s*。
+    await userEvent.click(screen.getByRole("button", { name: /\/repo\/\s*CLAUDE\.md/ }));
     expect(screen.getByText("Run the tests.")).toBeInTheDocument();
     expect(screen.queryByText(/"content"/)).toBeNull();
   });

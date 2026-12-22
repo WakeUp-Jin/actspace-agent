@@ -78,7 +78,8 @@ describe("tool stream presentation preserves behavior", () => {
 
   it("shows compact Bash commands while retaining old diagnostic titles and output", async () => {
     render(<TooltipProvider><BashRunBlock message={{ ...base, kind: "bash", status: "success", title: "Bash completed in 85ms (exit 0, sandboxed=true).", command: "pwd", stdout: "/work", sandboxed: true, durationMs: 85, exitCode: 0 }} /></TooltipProvider>);
-    const toggle = screen.getByRole("button", { name: "Ran pwd" });
+    // 名字由相邻元素拼成，中间有没有空格由布局决定，jsdom 里查不了，写 \s*。
+    const toggle = screen.getByRole("button", { name: /^Ran\s*pwd$/ });
     expect(within(toggle).queryByRole("img", { name: "沙盒" })).not.toBeInTheDocument();
     expect(within(toggle).queryByText(/85ms/)).not.toBeInTheDocument();
     await userEvent.click(toggle);
@@ -88,7 +89,7 @@ describe("tool stream presentation preserves behavior", () => {
 
   it("preserves denial details and never invents successful output for unexecuted commands", async () => {
     render(<TooltipProvider><BashRunBlock message={{ ...base, kind: "bash", status: "denied", title: "Bash command", command: "wc -l file", notExecuted: true, reason: "Approval timed out.", stdout: "stale output", exitCode: 0 }} /></TooltipProvider>);
-    await userEvent.click(screen.getByRole("button", { name: /Denied wc -l file/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Denied\s*wc -l file/ }));
     expect(screen.getByText(/Approval timed out/)).toBeInTheDocument();
     expect(screen.queryByText(/# exit: 0/)).not.toBeInTheDocument();
     expect(screen.queryByText(/stale output/)).not.toBeInTheDocument();
