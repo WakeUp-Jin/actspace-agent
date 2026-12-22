@@ -38,6 +38,8 @@ dist/
 /artifacts/
 build/
 coverage/
+# Vitest 5 把 json / junit / html 报告和附件写到各包自己的 .vitest/ 下（不给输出文件时也写）。
+.vitest/
 target/
 # Desktop renderer 的运行目标模块（15）不是构建产物。
 !apps/desktop/src/renderer/target/
