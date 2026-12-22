@@ -109,6 +109,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const error of errors) console.error(`  - ${error}`);
     console.error("归 core 所有的事件用 coreEvent(type, data) 写，新事件或新字段先加进 CoreEventDataMap；两者都在 packages/util/shared/src/runtime-v2/core-events.ts。");
     console.error("写的不是待写入的事件的，把文件记进 scripts/check-core-event-writes.mjs 的 ALLOWED，写明理由。");
+    console.error("往 ALLOWED 里加一条算放宽，先得到用户同意：PR 上的守卫数据检查会报出来，要用户加标签才通过（docs/CICD.md）。");
     process.exit(1);
   }
   console.log(`核心事件写入检查通过：检查了 ${files} 个文件。`);

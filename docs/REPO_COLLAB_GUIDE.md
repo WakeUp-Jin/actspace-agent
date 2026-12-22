@@ -46,7 +46,7 @@
 - 修 bug 先写一个在旧代码上会失败的测试，再修。说「测过了」之前，确认这个测试真的被入口收集并且跑了，没有被跳过。
 - 按范围跑测试：写代码时 `pnpm test <测试文件或包名>`，一段改动做完 `pnpm test:changed`，提 PR 前再跑全量 `pnpm test`。输出默认只有汇总和失败摘录，完整日志在 `logs/test/last/`。见[测试策略](design-docs/agent-plugin-runtime/agent-testing.md)的「默认验证顺序」。
 - 不靠削弱检查让测试通过：不删、不跳过失败的用例，不放宽断言、检查基线、性能守卫和启动预算。确实要放宽，先问用户，并在 PR 说明里写明放宽了什么、为什么。规则见测试策略的「测试要真的在跑」和[性能与内存约定](coding-standards/perf-memory-conventions.md)第 9、10 条。
-- `scripts/` 下的基线、清单和预算被放宽时，PR 上的「守卫数据检查」会失败并列出放宽了什么（本地用 `pnpm check:guard-data` 先看），要等用户本人给 PR 加上 `允许放宽守卫` 标签才通过。Agent 不自己加这个标签，也不靠改判断脚本或工作流绕过去。见 [CI/CD 说明](CICD.md#守卫数据检查)。
+- `scripts/` 下的基线、清单和预算被放宽时，PR 上的「守卫数据检查」会失败并列出放宽了什么（本地用 `pnpm check:guard-data` 先看），要等用户本人给 PR 加上 `允许放宽守卫` 标签才通过。给检查加例外也一样：检查脚本里的例外名单多一项（`ALLOWED`、不扫描的目录等），代码里多写一处 `perf-allow`，`test:scripts` 或 `scripts/ci.sh` 少跑一项检查。Agent 不自己加这个标签，也不靠改判断脚本或工作流绕过去。见 [CI/CD 说明](CICD.md#守卫数据检查)。
 - 优先沉淀成仓库里可直接运行的命令和脚本。
 - 如果项目包含 UI，要保证本地能独立启动、验证。
 - 修改前端代码时，应在计划和收尾中写明前端验收方式；桌面端 UI 按 `docs/FRONTEND_VERIFICATION.md` 分层验证。
