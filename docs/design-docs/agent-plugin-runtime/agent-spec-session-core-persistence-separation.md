@@ -80,6 +80,8 @@ SessionStore 读取父快照，计算合法 fork 种子，预留子会话的 wri
 - 摘要按「摘要版本、Codec 集合摘要、核心投影的 stateVersion」归档，任何一项变了，存下的摘要整份作废。Harness 贡献的投影不参与，它们不影响摘要。改了某个核心投影怎么折叠而没有加它的 stateVersion，升级后的用户会一直看到旧摘要；`packages/core/runtime/src/session/session-summaries.test.ts` 用一份固定的 Journal 钉住折叠结果和这些版本号。
 - 摘要不是真源。文件不存在、读不出来、归档键不同，或者 Provider 没有这两项能力（内存实现），都照旧整份读取；这时第一次重建的用时和原来一样。
 
+存下的摘要还有第二个用处：打开一个 Session 之前问它的几件事。Host 每个带 Session 的请求都要先知道它归哪个 Agent（选 Harness），写请求要先知道它归不归 Space、是不是工程师的 Session、工作目录在哪；这些摘要里都有，打开 Session 随后会把 Journal 整份读一遍，不该为它们先读一遍。`RuntimeSessionController.summaryOf`（应用层是 `sessionSummary`）向 Provider 取这个 Session 当前的指纹，和存下的相等就用摘要回答，所有者同样按当时的父 Session 解析；不相等、没有存下的摘要、或者这个 Session 在本进程里开着（内存里的比存下的新），就和 `inspect` 一样读。它回答的每个字段都和 `inspect` 的一致，`packages/core/runtime/src/session/session-summaries.test.ts` 逐项对照。要内容、模型选择这类摘要里没有的东西，仍然用 `inspect`。
+
 `flush` 不再读取冷缓存；已有 live/global 摘要按当前模型更新。Agent 冷打开与显式导出仍可全量加载；除上面的列表摘要外，没有新增 JSON 文件检查点。
 
 ## 6. 替换与验证边界

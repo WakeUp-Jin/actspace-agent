@@ -271,6 +271,7 @@
 | 2026-12-05 | Host 一侧条目的自进化 | Agent 的修改碰到 Host 一侧条目（引擎类 10 项、资源类 15 项、外壳 3 项）时一律 `check-failed`，写明「整个应用只有一份」。和「所有插件都能改」冲突。 | 等用户定：引擎类和外壳是否永远不让 Agent 改；资源类哪些先搬进 harness；定了再改 `plugin-manager/src/edits.ts` 和进程级用例。 |
 | 2026-12-05 | 两边都装的插件 | `llm-service`、`context-texts` 的 bundle 补丁只改 harness 那份，Host 自己那份没有替换路径。 | 加「显式指定 Host 一侧、重启生效」的补丁。 |
 | 2026-12-05 | 会话投影 | 投影封存后能追加新 id；但一个 Agent 改已有投影的逻辑（形状不变）时沿用先装上的实现，修改不生效。 | 投影注册表按 harness 分，读模型按会话归属取。 |
+| 2026-12-22 | 会话归属 / 子会话的子会话 | 挂在别的会话下面的会话（侧聊、子 Agent）归属跟父会话走，两处往上看的层数不一样。会话列表（`globalSessionSummaries`）用的是父会话解析之后的归属；按单个会话查（`inspect`、`summaryOf`，`acquireSession` 用它选 Harness）只看直接父会话自己记的归属，父会话自己没记就算底座 Agent。所以归某个 Agent 的会话，它的侧聊里派出去的子 Agent 在列表里归这个 Agent，单查时归底座 Agent。`packages/core/runtime/src/session/session-summaries.test.ts` 里 `nested` 那一项钉的是单查的现状。 | 先确认这种会话有没有因此用错 Harness；再定一条规则（一直往上找到记了归属的那一级，还是只看一级），两处用同一个实现。 |
 | 2026-12-05 | 订阅 | 2026-12-12 独立 Host 已接设置插件的订阅密钥端口和订阅方法。 | 一次性 CLI、无头运行的订阅能力另行核对。 |
 | 2026-12-05 | 删除 Space | 删除时会话只归档并停住，会话文件保留。 | 和通用的「删除会话」功能一起做。 |
 | 2026-12-05 | 模型连接 | `AgentModelRef.connectionId` 没接进 `TaskConfiguration`，现在靠 ModelKey 定位。 | 同一 provider 有多个连接时再接。 |
