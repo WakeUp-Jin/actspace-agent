@@ -14,6 +14,7 @@ import { ImageGenerationSettingsDialog, formatImageGenerationEndpoint } from "..
 import { SpeechServiceRow } from "../SpeechService";
 import { PURPOSES, purposeSummary } from "../models/model-view";
 import { modelConnectionsApi } from "../../../api/model-connections";
+import { EnginePathSettings } from "../EnginePathSettings";
 import { computerUseApi } from "../../../api/computer-use";
 
 function ComputerUseGrants() {
@@ -190,6 +191,8 @@ export function ToolsSection({
           onSaved={(firstTime) => { if (firstTime) tools.setToolEnabled("generate_image", true); }}
         />
       ) : null}
+
+      <EnginePathSettings />
 
       <SettingGroup title="代码库" headingLevel={3} meta={`${enabledCodeTools} / ${codeTools.length} 已启用`}>
         {codeTools.map((tool) => renderToolRow(tool))}

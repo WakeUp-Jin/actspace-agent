@@ -65,6 +65,7 @@ export const DESKTOP_LAYOUT = Object.freeze({
   /** 上次选的主题。渲染端的偏好要等页面脚本跑起来才读得到，主进程建窗口之前先看这份副本。 */
   startupTheme: "startup-theme.json",
   localUpdateConfig: "local-update.json",
+  enginePaths: "engine-paths",
   remoteHosts: "remote-hosts.json",
   remoteHostCredentials: "remote-host-credentials.json",
   remoteSessionCache: "remote-session-cache",
