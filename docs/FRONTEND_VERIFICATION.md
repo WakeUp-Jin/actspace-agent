@@ -50,7 +50,7 @@ pnpm build
 | `empty`（默认） | 无会话，一个「默认工作区」 | 首次启动空态、新建会话、Composer 各形态、设置页、浅深主题、窄窗。不覆盖有历史的状态与首次启动建目录（main 单测覆盖） |
 | `no-workspace` | 无会话，唯一工作区已从侧栏移除 | 发送按钮禁用并提示「请先选择工作区」。mock 的目录选择器总是取消，选择文件夹后的恢复由 Electron 验 |
 | `streaming` | 两个会话；打开「检查 bridge 调用方」约 300ms 后开始流式并停在运行态 | 「生成中」界面、流式中切会话再切回、运行中发送进入队列 / 引导 / 撤回。不覆盖回复完成后的工具细节 |
-| `long-session` | 40 轮长会话（含代码块）+ 一个短会话 | 长列表滚动、分组、早期历史加载；右侧 Context 面板（有会话的场景都返回完整 mock 数据，`mock/context-panel-fixture.ts`）、会话行跳轨迹。不覆盖真实分页边界 |
+| `long-session` | 40 轮长会话（含代码块）+ 一个短会话 | 长列表滚动、分组、早期历史加载；会话区只挂载末尾一段（打开时 20 轮，往上翻分批挂回，点回到底部按钮后收回）；右侧 Context 面板（有会话的场景都返回完整 mock 数据，`mock/context-panel-fixture.ts`）、会话行跳轨迹。不覆盖真实分页边界 |
 | `context-pagination` | 长会话 + 620 个额外工具条目，初始历史失败、重试后同步；路径活跃满 100、睡眠 1284 条多页，每页 400ms 延迟，首次读睡眠失败一次 | Context 错误 / 重试、条件刷新、加载更多、全文分段、路径满额提示与分页重试。不证明真实 SQLite、Loop 或披露引擎 |
 | `approval-pending` | 会话停在高风险 `bash`（`rm -rf …`）审批 | 审批卡片、允许 / 拒绝、刷新后经 `approvals.listPending` 恢复。不覆盖真实工具执行 |
 | `approval-prefix` | `pnpm test` 待审批，含 command_prefix 建议 | 三按钮、会话授权文案、主题布局。不覆盖授权复用与持久化 |
@@ -90,8 +90,37 @@ pnpm build
 
 - 组件预览页在 `apps/desktop/src/renderer/test/fixtures/*-preview.html`（开发服务器直接打开，`?theme=dark` 切深色），只调用组件，不走 IPC；它们是代表场景，不能签收产品入口。
 - 真实 Chromium 布局回归：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
-- 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`。脚本在 `?mock=long-session` 中上下各滚 48 次，核对屏外消息首次排版时的每步位移、往返误差和回底按钮。
-- 上面三个脚本每个代码 PR 都在 CI 的「桌面端浏览器回归」里跑（见 [CI/CD](CICD.md)）。本地跑只要求本机装有 Chrome：`playwright-core` 是 desktop 的开发依赖，脚本用它打开系统的 Chrome（`channel: "chrome"`），不下载 Playwright 自带的浏览器。改到会话滚动、Composer `+` 面板或文件授权范围弹层时，可以先在本地跑对应的那一个，不用等 CI。
+- 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`。脚本在 `?mock=long-session`（40 轮，打开时只挂载末尾 20 轮）里查三件事：
+  - 上下各滚 48 次，核对屏外消息首次排版时的每步位移、往返误差和回底按钮。
+  - 把视口上沿对到一张提问卡片中间，让上面的一轮变高再变回去，核对卡片不动（提问卡片留着入场动画的 `transform`，要靠 `[overflow-anchor:none]` 让出锚点）。
+  - 一格一格翻到顶，核对前面的轮分批挂回、每一格内容的位移都等于滚轮的距离；再点回到底部，核对收回到末尾 20 轮。
+- 小控件的边界回归用 `pnpm --filter @actspace/desktop test:control-bounds`，查四件事。一、模型菜单的 Options 面板四边都在窗口里：`?mock=long-session` 和 `?mock=empty` 各在 480、560、900px 宽下打开，再加一个独立页面，里面是只有一个模型、所有推理档位都能选的菜单（菜单最矮、面板最高）。二、侧栏工作区行的折叠按钮：图标外 3px 还点得到、5px 点不到，点图标旁边能折叠。三、侧栏会话行：30px 行高里每一行像素都点得到标题按钮，又不伸进上下相邻的行；点第一行像素和最后一行像素都能选中会话；重命名的输入框没有被盖住。四、关闭的 `Switch` 的描边在八种底色上对比度 ≥ 3:1，浅色、深色各量一遍。
+- 给 `?mock=` 场景写这类脚本时注意两点。浏览器 mock 每开一个新的浏览器上下文都会弹出插件提示（约 12 秒后自己消失），它压在输入框工具行上面，要点输入框附近的控件就先把它关掉（「关闭插件提示」按钮）。`elementFromPoint(x, y)` 在 Chrome 里判断的是左上角在 (x, y) 的那 1×1 像素有没有碰到元素，带小数的坐标会把元素上边、左边外侧不到 1px 的地方也算成点中，Playwright 用小数坐标点击时也一样：探测边缘的断言要留出 1px 的余量。
+- 上面四个脚本每个代码 PR 都在 CI 的「桌面端浏览器回归」里跑（见 [CI/CD](CICD.md)）。本地跑只要求本机装有 Chrome：`playwright-core` 是 desktop 的开发依赖，脚本用它打开系统的 Chrome（`channel: "chrome"`），不下载 Playwright 自带的浏览器。改到会话滚动、Composer `+` 面板、文件授权范围弹层、模型菜单、侧栏工作区行、侧栏会话行或 `Switch` 时，可以先在本地跑对应的那一个，不用等 CI。
+
+#### 截图比对与可访问性检查
+
+两个脚本开同一批 mock 场景（`apps/desktop/scripts/browser-scenes.mjs` 的 `SCENES`），浅色、深色各一遍，每个代码 PR 都在 CI 的「桌面端截图比对与可访问性」里跑（见 [CI/CD](CICD.md)）。
+
+| 场景 | 打开的是 | 窗口 |
+| --- | --- | --- |
+| `empty` | `?mock=empty`：空态、Composer、侧栏 | 1280×800 |
+| `long-session` | `?mock=long-session`：长会话的底部，含代码块 | 1280×800 |
+| `long-session-480` | 同上，窄窗 | 480×800 |
+| `approval-pending` | `?mock=approval-pending`：高风险命令的审批卡 | 1280×800 |
+| `turn-deliverables` | `?mock=turn-deliverables`：轮尾改动卡、交付卡、用量 | 1280×800 |
+| `sidebar` | `?mock=sidebar`：三个工作区、置顶、「展开其余」 | 1280×800 |
+| `settings` | `?mock=empty` 里点「设置」：设置 › 通用 | 1280×800 |
+
+- **截图比对**：`pnpm --filter @actspace/desktop test:visual` 把每个场景截一张图，和 `apps/desktop/scripts/visual-baseline/<场景>-<主题>.png` 逐像素比，差一个像素就失败。布局回归查的是量得出来的数，这里查的是「看起来变没变」：颜色、间距、字重、图标。每条 `FAIL` 写着有多少个像素不一样、颜色最多差几级；不一样的图写到 `apps/desktop/tmp/visual/`：`*.actual.png` 是现在的样子，`*.expected.png` 是基线，`*.diff.png` 用红色标出变了的像素。
+- 能逐像素比，是因为三样东西定死了。浏览器是 `playwright-core` 这个版本配套的 Chromium，不是系统的 Chrome；第一次跑之前先装：`pnpm --filter @actspace/desktop exec playwright-core install chromium-headless-shell`（下载约 140 MB，装在用户目录的缓存里）。字体是随开发依赖带的思源黑体和 JetBrains Mono：应用不打包字体，平时用系统字体，所以图里的字形和用户看到的不是同一套，比的是它变没变。时间固定在 2026-12-01 10:00（UTC+8），「3 小时前」这类文字不随运行的时刻变。
+- 改了界面、图不一样是预期的：先看 `tmp/visual/` 里的图，确认每一处变化都是想要的，再跑 `test:visual --update` 换掉基线，和代码改动一起提交。PR 的 Files changed 里能并排看到换掉的每一张图。
+- `long-session` 的两张图对视口上方的内容也敏感。截的是长会话的底部，最后一轮提问卡片下面两个圆角的边框抗锯齿和卡片在滚动层里的纵坐标有关：上方挂载的轮数或高度变了，即使视口里的画面、布局坐标都没变，这两张也会差十几个像素，颜色差 1–2 级，肉眼看不出。2026-12-22 会话区改成只挂载末尾 20 轮时换过一次（浅色 11 个像素、深色 20 个；把挂载的轮数临时改成 29、30、40 都和原来逐像素一致，20、31 不一致，具体原因没有查到底）。同一份代码每次画的都一样，不会时过时不过。遇到只有这两张不一样、差异图里只有这两个圆角时，就是这种情况，换基线即可。
+- 基线只认 Linux x64。macOS 和 Windows 上同一个浏览器画字的方式不同，脚本会直接退出并给出做法：推到 PR 上让 CI 比，不一样时 CI 把它画的图放进 artifact `visual-diff`（留 14 天），下载后用 `test:visual --accept <目录>` 收成基线。
+- **可访问性**：`pnpm --filter @actspace/desktop test:a11y` 在每个场景上跑 axe-core（默认规则集：WCAG A / AA 加最佳实践），查文字对比度、角色和 ARIA 属性配不配、可访问名称、地标和标题结构。存量问题按「规则 › 场景-主题 › 元素数」记在仓库根的 `scripts/a11y-baseline.json`，数只许减：多出一处就失败并列出这条规则在这个场景里的全部元素，少了提示收紧（`test:a11y --update`）。它是守卫数据，调大会被 `pnpm check:guard-data` 拦下。
+- 两个脚本后面都可以跟场景名，只跑这几个：`test:visual settings sidebar`。
+- 场景只收静止的界面。有流式回放（`streaming`、`thinking`、`side-chat`，以及 `markdown` 默认打开的那一条）或定时推送（`space`）的场景不收：脚本靠「隔 150ms 连着两张截图一样」判断画面停下来了，流式输出中途停顿一下就会被当成停了，截到哪一帧不一定。新加场景：在 `SCENES` 里写清等到哪块内容出现，跑两个脚本的 `--update`，并更新上表。每张基线 40–110 KB；改到侧栏、标题栏、输入框这类每个场景都有的部分时 14 张会一起换，所以一个场景要能守住别的场景守不住的界面才加。
+- 它们证明不了的：截图只有这几个静止的状态，悬停、按下、弹层打开、动画中途都不在里面；字体不是用户机器上的那一套，中英文混排的实际观感要在 Electron 里看。axe 只看那一刻的 DOM 和样式，焦点顺序、键盘能不能走通、读屏实际读出什么查不到，这几项仍按「默认验收矩阵」手动走查。
 
 ### 3. Electron 真实验证
 
@@ -113,7 +142,7 @@ pnpm dev
 
 | 改动类型 | 必须验证 | 推荐补充 |
 | --- | --- | --- |
-| 样式、布局、组件展示 | `pnpm typecheck`、浏览器 renderer 截图 | 完成阶段再看 Electron 窗口 |
+| 样式、布局、组件展示 | `pnpm typecheck`、浏览器 renderer 截图、截图比对（基线变了要一起提交）与 `test:a11y` | 完成阶段再看 Electron 窗口 |
 | Composer、弹窗、菜单等交互 | `pnpm typecheck`、浏览器 renderer 交互 | Electron 窗口交互 |
 | IPC、preload、session、本地文件 | `pnpm typecheck`、`pnpm build`、Electron 真实验证 | Computer Use 操作或用户截图 |
 | 构建脚本、workspace、Electron 配置 | `pnpm typecheck`、`pnpm build`、`pnpm dev` | 检查 `dist-electron/main/index.js` 是否生成 |

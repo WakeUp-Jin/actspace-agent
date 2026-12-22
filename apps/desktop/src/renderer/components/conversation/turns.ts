@@ -273,18 +273,20 @@ export function userInputHistory(messages: MessageBlock[]): string[] {
 /**
  * 取顶部已越过阅读线的最后一轮。上次位置只作提示，补页后也重新核对边界。
  * 连续滚动只测当前轮和邻居，远跳才二分。尚未挂载的位置不读布局。
+ * `from` 之前的项没有挂载（会话区只挂载末尾一段，见 `mounted-turns.ts`），不在查找范围里：阅读线在所有已挂载的轮上面时取第 `from` 项。
  */
 export function pickActiveTurnId(
   items: readonly { id: string }[],
   topOf: (turnId: string) => number | undefined,
   readingLine: number,
   cursor = { current: 0 },
+  from = 0,
 ): string | null {
-  if (items.length === 0) return null;
-  let low = 0;
+  if (from >= items.length) return null;
+  let low = from;
   let high = items.length - 1;
-  let found = 0;
-  let probe = Math.min(cursor.current, high);
+  let found = from;
+  let probe = Math.max(low, Math.min(cursor.current, high));
   let localSteps = 3;
   while (low <= high) {
     // ref 在挂载和卸载之间可能有空缺。只在本次探测的右半段找第一个有效位置。

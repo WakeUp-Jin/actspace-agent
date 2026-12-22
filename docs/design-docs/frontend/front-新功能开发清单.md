@@ -61,6 +61,8 @@
 | 读写失败要让用户看到；确实只需打控制台的，在代码注释里写明理由 | [会话状态与数据流规范](front-会话状态与数据流规范.md) §11 | 评审 |
 | 流式、每帧、每个实时事件经过的代码，工作量和已输出的长度、会话长度无关：已定稿的块 memo 住，渲染函数里不建解析器等重对象，实时事件只更新受影响的部分；IPC 轮询不低于 1 秒、没变化不重算 | [性能与内存约定](../../coding-standards/perf-memory-conventions.md) §6、§7 | 评审；渲染次数用计数测试锁住（参考 `chat-markdown-render-count.test.tsx`） |
 | 会话区里的消息组件挂载时不读布局（`scrollHeight`、`getBoundingClientRect()` 等）：每一轮是 `content-visibility: auto`，读一次就把那一轮整个排一遍。要尺寸用 `ResizeObserver`。消息行根元素上的 `animation` 只用来做入场 | 同上 §7；[中间消息区规范](front-中间消息区规范.md)「入场动画」 | 评审；`turn-entry-animation.test.tsx` 的 `mounting a finished turn reads no layout` 数一轮（提问加回复）挂载时的读取次数，新的消息类型要加进这条用例才管得到 |
+| 主会话区只挂载已加载轮次的末尾一段，更早的轮不在 DOM 里。要滚到、量某一轮之前，先经 `useConversationScroll` 的 `navigateToTurn`、`revealMessage` 把它挂上 | [轮尾与导航规范](front-轮尾与导航规范.md)「只挂载末尾一段」 | 评审；`conversation-view-mounted-turns.test.tsx` 锁住挂载的轮数 |
+| 用 `rise-in` 入场的消息行同时写 `[overflow-anchor:none]`，否则往上翻历史时正在看的内容会被推走 | [中间消息区规范](front-中间消息区规范.md)「入场动画」 | `pnpm check:frontend-tokens`；`test:conversation-scroll` |
 
 ## 6. 怎么调用 main
 
@@ -90,6 +92,7 @@
 | 新增 IPC 时在 `R/mock/handlers.ts` 补默认实现，或明确不补；新增 mock 场景要同步更新验证文档的场景表 | 同上 §4、§7 | 评审 |
 | 拆出的纯函数和 `use-*` hook 要有单测 | 本页第 4 节 | 评审 |
 | 不渲染组件的用例写在 `.test.ts` 里：它默认跑在 node 里，不起 jsdom。要用 DOM（`renderHook`、`document`、`localStorage`）或 mock bridge 的 `.test.ts`，在文件第一行写 `// @vitest-environment jsdom` | [Preload bridge 与 Mock 规范](front-preload-bridge与mock规范.md) §8 | `pnpm --filter @actspace/desktop test`（缺这一行时报 `document is not defined`、`window is not defined` 这一类错） |
+| 按名字查按钮（`getByRole(…, { name })`）时，名字由相邻的几个元素拼成的，元素之间写 `\s*`，不写死空格：有没有空格由布局决定，用例里算不准 | 同上 §8「按名字查元素」 | `pnpm --filter @actspace/desktop test`（写死空格的断言找不到元素） |
 | `apps/web` 同样受 `check:frontend-tokens` 和 `check:frontend-theme` 约束，原生 `<button>`、`createPortal`、`role="dialog"` 只允许写在 `apps/web/src/ui/` | [Web / PWA 客户端规范](front-web-pwa客户端规范.md) | `pnpm check:frontend-tokens` |
 
 ## 9. 验收
@@ -98,6 +101,8 @@
 | --- | --- |
 | 按改动选验收路径：工程验证 → 浏览器 mock（`?mock=<场景>`）→ Electron；最终说明里写清实际跑过哪些 | [前端验证约定](../../FRONTEND_VERIFICATION.md) |
 | 有界面变化的，看浅色、深色和 480px 窄窗；键盘走一遍：弹层的 Esc 只关最上层，关闭后焦点回到触发器 | [组件规范](front-组件与交互模式规范.md) §4、§8 |
+| 改了界面的样子，截图比对会失败：看过差异图、确认每一处变化都是想要的，再 `test:visual --update` 换基线，和代码一起提交。本机不是 Linux x64 时由 CI 比，基线从 CI 的 artifact 收 | [前端验证约定](../../FRONTEND_VERIFICATION.md)「截图比对与可访问性检查」 |
+| 新界面、新控件要过 axe：报出来的修掉，不往 `scripts/a11y-baseline.json` 里加数（那是存量，只许减） | 同上 |
 
 ## 10. 提交前要跑的命令
 
@@ -112,6 +117,8 @@ pnpm check:renderer-bridge
 pnpm check:ipc-channels   # 改了 IPC、契约或 preload 时
 pnpm check:current-docs   # 改了 docs/ 时
 pnpm build:deps && pnpm check:startup-budget --renderer --web   # 加了依赖、动了懒加载边界或包的根入口时
+pnpm --filter @actspace/desktop test:visual   # 改了界面的样子时；只认 Linux x64，别的平台看 CI
+pnpm --filter @actspace/desktop test:a11y     # 加了界面或控件时
 ```
 
-`pnpm test` 已包含 `check:renderer-bridge`、`check:ipc-channels`、启动预算（`scripts/test/startup-budget.test.mjs`）和几个检查脚本自己的测试；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查运行。
+`pnpm test` 已包含 `check:renderer-bridge`、`check:ipc-channels`、启动预算（`scripts/test/startup-budget.test.mjs`）和几个检查脚本自己的测试；`check:frontend-tokens`、`check:frontend-theme` 由 CI 的仓库卫生检查运行。`test:visual`、`test:a11y` 不在 `pnpm test` 里，由 CI 的「桌面端截图比对与可访问性」运行；本地第一次跑之前要 `pnpm build:deps`，并装固定版本的 Chromium（命令见[前端验证约定](../../FRONTEND_VERIFICATION.md)）。

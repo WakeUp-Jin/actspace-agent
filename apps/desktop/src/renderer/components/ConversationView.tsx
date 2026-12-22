@@ -194,18 +194,19 @@ export function ConversationView({
   const waitingForInitialList = browse?.listLoading && !resolvedSessionReady;
   const isInitialComposer = !browse?.messageLoading && !sessionError && !waitingForInitialList && resolvedSessionReady && resolvedComposerPhase === "blank" && !isStreaming;
   const messageScrollMounted = !(messages.length === 0 && (browse?.messageLoading || waitingForInitialList || sessionError));
+  // 已加载的轮只挂载末尾一段（`conversation/mounted-turns.ts`）：下面从 `turns[mountedFrom]` 起渲染。
   const {
-    bottomAnchorRef, scrollContainerRef, messageStackRef, isAwayFromBottom, overflowAnchor,
-    turnNavigator, handleMessagesScroll, handleMessagesWheel, requestEarlier, jumpToPinnedTurn, navigateToTurn, scrollToBottom,
+    bottomAnchorRef, scrollContainerRef, messageStackRef, isAwayFromBottom, overflowAnchor, mountedFrom, revealedBefore,
+    turnNavigator, handleMessagesScroll, handleMessagesWheel, requestEarlier, jumpToPinnedTurn, navigateToTurn, isMessageHidden, revealMessage, scrollToBottom,
   } = useConversationScroll({
-    sessionId, messages, browse, turnNavigationItems, isInitialComposer, messageScrollMounted,
+    sessionId, messages, turns, browse, turnNavigationItems, isInitialComposer, messageScrollMounted,
     sendScrollRequestId, startTurnEdit: turnEditing.start,
   });
   // 可批注的回复随 messages 变化；经 ref 读取，canAnnotate 保持稳定，选区监听不随每次流式刷新重挂。
   const annotatableIdsRef = useRef<ReadonlySet<string>>(new Set());
   annotatableIdsRef.current = useMemo(() => annotatableMessageIds(messages), [messages]);
   const canAnnotate = useCallback((messageId: string) => !readOnlyReason && annotatableIdsRef.current.has(messageId), [readOnlyReason]);
-  const annotations = useResponseAnnotationState({ draftKey, draftRestore, readAnnotationDraft, writeAnnotationDraft, scrollContainerRef, canAnnotate });
+  const annotations = useResponseAnnotationState({ draftKey, draftRestore, readAnnotationDraft, writeAnnotationDraft, scrollContainerRef, canAnnotate, isMessageHidden, revealMessage });
   // 评论框保存 / 取消后把焦点还给 Composer：和上层的聚焦请求叠加成同一个递增 id。
   const [annotationFocusRequest, setAnnotationFocusRequest] = useState(0);
   const focusRequestId = composerFocusRequestId + annotationFocusRequest + focusRequest;
@@ -295,34 +296,39 @@ export function ConversationView({
           >
               {browse?.messageLoading && <p role="status" className="px-5 py-3 text-act-sm leading-5 text-text-muted">正在加载消息…</p>}
               {sessionError && <p role="alert" className="px-5 py-3 text-act-sm leading-5 text-text-muted">{sessionError}{locatorError ? null : <> <button type="button" onClick={retrySession}>重试</button></>}</p>}
-              {browse?.earlierLoading && <p role="status" className="flex items-center justify-center gap-1.5 py-2 text-act-xs leading-4 text-text-faint"><LoaderCircle className="animate-spin" size={12} aria-hidden="true" />正在加载更早消息…</p>}
-              {browse?.earlierError && <p role="alert" className="px-5 text-act-xs leading-4 text-text-muted">{browse.earlierError} <button type="button" onClick={requestEarlier}>重试</button></p>}
+              {/* 更早一页的状态接在已加载的第一轮上面：前面还有没挂载的轮时不显示。 */}
+              {browse?.earlierLoading && mountedFrom === 0 && <p role="status" className="flex items-center justify-center gap-1.5 py-2 text-act-xs leading-4 text-text-faint"><LoaderCircle className="animate-spin" size={12} aria-hidden="true" />正在加载更早消息…</p>}
+              {browse?.earlierError && mountedFrom === 0 && <p role="alert" className="px-5 text-act-xs leading-4 text-text-muted">{browse.earlierError} <button type="button" onClick={requestEarlier}>重试</button></p>}
               {isInitialComposer ? null : sessionId ? (
                 <AgentSessionBanner sessionId={sessionId} agentId={ownerAgentId} onOpenRoster={openRoster} className="mb-4" />
               ) : null}
               {isInitialComposer ? null : (
                 <TurnEditContext.Provider value={turnEditing.value}>
                 <div ref={messageStackRef} className={MESSAGE_STACK_CLASS}>
-                  {turns.map((turn, turnIndex) => (
-                    <TurnView
-                      key={turn.id}
-                      turn={turn}
-                      isActive={isStreaming && turnIndex === turns.length - 1}
-                      isLatest={turnIndex === turns.length - 1}
-                      sessionId={sessionId}
-                      workspaceRoot={selectedWorkspaceRoot}
-                      turnNumber={turnNumbers?.get(turn.id)}
-                      setTurnElement={turnNavigator.setTurnElement}
-                      onOpenAttachmentPreview={openAttachmentPreview}
-                      onOpenSubagent={openSubagent}
-                      onOpenReadFile={openReadFile}
-                      onOpenWorkspaceFile={openWorkspaceFile}
-                      editable={turnEditing.editableTurnIds.has(turn.id)}
-                      allowFork={!engineerRecord}
-                      dim={turnEditing.dimOf(turnIndex)}
-                      leaving={turnEditing.leaving}
-                    />
-                  ))}
+                  {turns.slice(mountedFrom).map((turn, offset) => {
+                    const turnIndex = mountedFrom + offset;
+                    return (
+                      <TurnView
+                        key={turn.id}
+                        turn={turn}
+                        isActive={isStreaming && turnIndex === turns.length - 1}
+                        isLatest={turnIndex === turns.length - 1}
+                        sessionId={sessionId}
+                        workspaceRoot={selectedWorkspaceRoot}
+                        turnNumber={turnNumbers?.get(turn.id)}
+                        setTurnElement={turnNavigator.setTurnElement}
+                        onOpenAttachmentPreview={openAttachmentPreview}
+                        onOpenSubagent={openSubagent}
+                        onOpenReadFile={openReadFile}
+                        onOpenWorkspaceFile={openWorkspaceFile}
+                        editable={turnEditing.editableTurnIds.has(turn.id)}
+                        allowFork={!engineerRecord}
+                        dim={turnEditing.dimOf(turnIndex)}
+                        leaving={turnEditing.leaving}
+                        revealed={turnIndex < revealedBefore}
+                      />
+                    );
+                  })}
                   {sessionId ? <GrownAgentCard sessionId={sessionId} onOpenRoster={openRoster} /> : null}
                   <div ref={bottomAnchorRef} aria-hidden="true" />
                 </div>
@@ -331,7 +337,7 @@ export function ConversationView({
           </section>
 
           {isInitialComposer || turnEditing.editing ? null : (
-            <PinnedTurnPrompt getTurnElement={turnNavigator.getTurnElement} scrollRef={scrollContainerRef} turns={turns} className={MESSAGE_COLUMN_WIDTH_CLASS} onJump={jumpToPinnedTurn} />
+            <PinnedTurnPrompt getTurnElement={turnNavigator.getTurnElement} scrollRef={scrollContainerRef} turns={turns} mountedFrom={mountedFrom} className={MESSAGE_COLUMN_WIDTH_CLASS} onJump={jumpToPinnedTurn} />
           )}
           <TurnNavigator
             items={turnNavigationItems}

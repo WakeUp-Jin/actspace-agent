@@ -32,6 +32,8 @@ updates:
       - dependency-name: "katex"
       # 带 patches/ 补丁，版本一动补丁就失效，必须手动升级。
       - dependency-name: "@earendil-works/pi-ai"
+      # 它的版本决定截图比对用哪个 Chromium（docs/CICD.md 的 visual-a11y），一升级基线图多半要重出，必须手动升级。
+      - dependency-name: "playwright-core"
 
   - package-ecosystem: github-actions
     directory: /

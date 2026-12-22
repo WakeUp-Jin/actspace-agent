@@ -30,6 +30,7 @@ export function PinnedTurnPrompt({
   scrollRef,
   getTurnElement,
   turns,
+  mountedFrom = 0,
   className,
   onJump,
 }: {
@@ -37,6 +38,8 @@ export function PinnedTurnPrompt({
   /** 滚动容器。要和本组件一起挂载、卸载：滚动监听只在挂载和轮次列表的首尾、条数变化时挂。 */
   scrollRef: RefObject<HTMLElement | null>;
   turns: readonly ConversationTurn[];
+  /** `turns` 里从这一轮起才挂载了（会话区只挂载末尾一段），找提问时不看它前面的。 */
+  mountedFrom?: number;
   className: string;
   /** 回到这条提问（会话页同时进入编辑）；不给时直接滚到这一轮顶部。 */
   onJump?: (turnId: string) => void;
@@ -46,13 +49,15 @@ export function PinnedTurnPrompt({
   // `update` 经 ref 读最新的轮次：流式时每来一批文字 `turns` 都是新数组，滚动监听不跟着重挂。
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
+  const mountedFromRef = useRef(mountedFrom);
+  mountedFromRef.current = mountedFrom;
 
   const update = useCallback(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
     const turns = turnsRef.current;
     const top = scroller.getBoundingClientRect().top;
-    const id = pickActiveTurnId(turns, (key) => getTurnElement(key)?.getBoundingClientRect().top, top + 1, cursor);
+    const id = pickActiveTurnId(turns, (key) => getTurnElement(key)?.getBoundingClientRect().top, top + 1, cursor, mountedFromRef.current);
     const turn = id ? getTurnElement(id) : undefined;
     const card = turn?.querySelector(".turn-prompt-card");
     const visible = turn && card && card.getBoundingClientRect().bottom <= top + PINNED_REVEAL_OFFSET_PX
@@ -62,7 +67,7 @@ export function PinnedTurnPrompt({
     else setPinned((prev) => prev?.id === id && prev.index === index ? prev : { id, index });
   }, [scrollRef, getTurnElement]);
 
-  // 轮次列表的首尾或条数变了（换会话、前插历史、新的一轮）才重新挂监听、重新量一次。
+  // 轮次列表的首尾或条数变了（换会话、前插历史、新的一轮）、挂载的范围变了，才重新挂监听、重新量一次。
   // 只有最后一轮的内容在变时，位置由滚动事件带动，不用每批文字都量。
   const firstTurnId = turns[0]?.id;
   const lastTurnId = turns[turns.length - 1]?.id;
@@ -84,7 +89,7 @@ export function PinnedTurnPrompt({
       scroller.removeEventListener("scroll", schedule);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [scrollRef, update, firstTurnId, lastTurnId, turnCount]);
+  }, [scrollRef, update, firstTurnId, lastTurnId, turnCount, mountedFrom]);
 
   // 前插历史后旧下标可能已指向另一轮，重新测量前不能显示或跳转到错误的提问。
   const turn = pinned && turns[pinned.index]?.id === pinned.id ? turns[pinned.index] : undefined;

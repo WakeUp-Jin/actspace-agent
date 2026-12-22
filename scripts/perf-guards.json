@@ -190,6 +190,17 @@
       ]
     },
     {
+      "id": "mounted-turns-bounded",
+      "what": "主会话区只挂载末尾 20 轮，不随已加载的轮数增长：打开、跟着底部一直聊、往上翻过很多再换会话之后都是 20 轮；算挂载范围每次渲染只读固定几个轮次的 id（性能清单 L2、C3，8a815f04）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "opens a %i-turn session with 20 turns mounted" },
+        { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "still has 20 turns mounted after the reader keeps chatting at the bottom" },
+        { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "goes back to 20 turns mounted in the next session after the reader scrolled far up in this one" },
+        { "file": "apps/desktop/src/renderer/test/use-mounted-turns.test.ts", "name": "reads the same few turn ids per render while a %i-turn session streams" },
+        { "file": "apps/desktop/src/renderer/test/mounted-turns.test.ts", "name": "does not search again while the turn stays where it was" }
+      ]
+    },
+    {
       "id": "review-reads-incremental",
       "what": "自动审查按会话增量折叠审查上下文，不整份读日志（第三轮 P1，12810fea）",
       "tests": [{ "file": "packages/core/runtime/src/harness/review-session-action.scale.test.ts" }]
@@ -256,6 +267,24 @@
         { "file": "scripts/test/startup-budget.test.mjs", "name": "渲染端首屏没有超过预算，懒加载的页面还在首屏之外" },
         { "file": "scripts/test/startup-budget.test.mjs", "name": "Web 端首屏没有超过预算" },
         { "file": "scripts/test/platform.test.mjs", "name": "native: the desktop main process loads no more code before the composer is usable than the startup budget allows" }
+      ]
+    },
+    {
+      "id": "published-artifact-no-staging",
+      "what": "插件制品已经发布过时，再发布只核对磁盘上那一份，不先写一份暂存副本再删掉：Host 每次启动把内置插件发布一遍，制品目录下什么都不建（性能清单「启动」S9，a43ecf88）",
+      "tests": [
+        { "file": "packages/composition/cordis-adapter/tests/plugin-artifact.spec.ts", "name": "only verifies an artifact that is already published, creating nothing under the artifact root" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "内置插件的制品已经发布过：Host 再启动只核对它们，不在制品目录里建东西" }
+      ]
+    },
+    {
+      "id": "admin-queue-wakes-on-request",
+      "what": "Host 的管理队列不每 100 毫秒轮询：请求文件出现时才看队列，另有每秒一次的定时检查兜底；队列空着时一次检查只列一次目录，不重读写锁（性能清单「启动」S10，478c7709）",
+      "tests": [
+        { "file": "packages/host/agent-host/src/test/admin-queue.test.ts", "name": "looks at an idle queue when it starts and then once a second, and only lists the directory" },
+        { "file": "packages/host/agent-host/src/test/admin-queue.test.ts", "name": "answers a request when its file appears, without waiting for the timer" },
+        { "file": "packages/host/agent-host/src/test/admin-queue.test.ts", "name": "is woken by request files only, and by nothing once it is stopped" },
+        { "file": "scripts/test/host-startup-scale.test.mjs", "name": "Host 就绪后没有管理命令：不反复重读自己的写锁" }
       ]
     },
     {

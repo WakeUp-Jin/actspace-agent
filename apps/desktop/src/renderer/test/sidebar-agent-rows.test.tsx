@@ -64,7 +64,8 @@ describe("会话行的 Agent", () => {
     expect(await within(inspect).findByText("巡检 Agent")).toBeInTheDocument();
     expect(inspect.querySelector("[data-agent-avatar]")).toHaveAttribute("data-agent-avatar", MOCK_REMOTE_IDS.ev2Inspect);
     expect(within(inspect).getByText("EV2")).toBeInTheDocument();
-    expect(within(remote).getByRole("button", { name: "构建检查 EV · 离线" })).toBeInTheDocument();
+    // 名字由相邻元素拼成，中间有没有空格由布局决定，jsdom 里查不了，写 \s*。
+    expect(within(remote).getByRole("button", { name: /^构建检查\s*EV · 离线$/ })).toBeInTheDocument();
     expect(remote.querySelector("[data-agent-avatar]")).toBeNull();
     expect(remote.querySelector(".session-status-dot")).toHaveAttribute("data-state", "failed");
   });

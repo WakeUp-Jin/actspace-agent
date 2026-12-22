@@ -119,6 +119,11 @@ svg {
   background: var(--act-color-selection);
 }
 
+/*
+ * 带位移的入场。fill mode 是 both 时，播完后元素上一直留着最后一帧的 transform；里面再有可滚动区域（提问卡片的正文）时，
+ * 浏览器拿它里面的内容当滚动锚点会失效：往上翻历史、上面的轮修正高度时，正文跟着跳。
+ * 所以用它的消息行同时写 [overflow-anchor:none]，让浏览器改用后面的内容当锚点（pnpm check:frontend-tokens 会查）。
+ */
 @keyframes rise-in {
   from {
     opacity: 0;

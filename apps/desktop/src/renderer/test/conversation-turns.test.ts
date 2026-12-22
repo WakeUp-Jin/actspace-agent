@@ -304,6 +304,20 @@ describe("pickActiveTurnId", () => {
     expect(pickActiveTurnId(items, (id) => tops[id], 100)).toBe("c");
     expect(pickActiveTurnId([], () => 0, 100)).toBeNull();
   });
+
+  it("never picks or measures a turn before the first mounted one", () => {
+    // 会话区只挂载末尾一段：a、b 没挂载。阅读线在所有挂载的轮上面时取第一个挂载的，不退到 a。
+    const tops: Record<string, number | undefined> = { a: undefined, b: undefined, c: 300, d: 900 };
+    const asked: string[] = [];
+    const top = (id: string) => { asked.push(id); return tops[id]; };
+    expect(pickActiveTurnId(items, top, 100, { current: 0 }, 2)).toBe("c");
+    expect(pickActiveTurnId(items, top, 400, { current: 3 }, 2)).toBe("c");
+    expect(pickActiveTurnId(items, top, 950, { current: 0 }, 2)).toBe("d");
+    expect(asked).not.toContain("a");
+    expect(asked).not.toContain("b");
+    // 挂载的轮里没有一项在导航里（末尾一段全是通知唤醒的轮）。
+    expect(pickActiveTurnId(items, top, 100, { current: 0 }, items.length)).toBeNull();
+  });
 });
 
 describe("isSafeWorkspaceRelativePath", () => {
