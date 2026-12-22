@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { mkdir, open, readdir, rm, lstat, realpath, readFile } from "node:fs/promises";
+import { mkdir, open, readdir, rm, lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import { hostLockConflict as conflict, readHostOwner, sameHostOwner as same, verifyHostOwner } from "@actspace/host-lock";
 import { processStartedAt, SessionWriterLease } from "@actspace/session-persistence-jsonl";
 import { isRecord, type HostLockOwner, type HostReplacementRequest } from "@actspace/shared/host-protocol";
 import { windowsAdminDirectory } from "./windows-admin-directory.js";
@@ -11,46 +12,6 @@ export interface AdminRequest {
   nonce: string; command: AdminCommand; deviceId?: string; force?: boolean; createdAt: number;
   endpoint?: { address: string; port: number };
   owner?: HostLockOwner; port?: number; challenge?: string;
-}
-const conflict = () => Object.assign(new Error("数据目录锁冲突，无法确认或替换持有者。"), { code: "SESSION_WRITER_LOCKED" });
-function launch(value: unknown): value is HostLockOwner["launch"] {
-  return value === "desktop" || value === "manual" || value === "command" || value === "systemd";
-}
-function same(a: HostLockOwner, b?: HostLockOwner) {
-  return !!b && a.dataRoot === b.dataRoot && a.launch === b.launch && a.pid === b.pid && a.startedAt === b.startedAt && a.holderId === b.holderId;
-}
-export async function readHostOwner(dataRoot: string): Promise<HostLockOwner | undefined> {
-  const root = await realpath(dataRoot);
-  const path = join(root, "host-admin", ".writer-lock");
-  const info = await lstat(path).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
-  if (!info) return;
-  if (!info.isDirectory()) throw conflict();
-  let record: unknown;
-  try {
-    record = JSON.parse(await readFile(join(path, "owner.json"), "utf8"));
-  } catch (error) {
-    // Lease disposal removes owner.json before its directory. Only a missing
-    // directory confirms release. An unreadable or incomplete lock still blocks.
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      await new Promise(resolve => setTimeout(resolve, 20));
-      const gone = await lstat(path).then(() => false, (e: NodeJS.ErrnoException) => e.code === "ENOENT");
-      if (gone) return;
-    }
-    throw conflict();
-  }
-  if (!isRecord(record) || record.sessionDir !== join(root, "host-admin") || record.sessionId !== "host" ||
-    !launch(record.runtimeId) || typeof record.pid !== "number" || !Number.isSafeInteger(record.pid) || record.pid <= 0 ||
-    typeof record.startedAt !== "number" || !Number.isSafeInteger(record.startedAt) || record.startedAt <= 0 ||
-    typeof record.nonce !== "string" || !/^[a-f0-9-]{36}$/.test(record.nonce)) throw conflict();
-  return { dataRoot: root, launch: record.runtimeId, pid: record.pid, startedAt: record.startedAt, holderId: record.nonce };
-}
-export async function verifyHostOwner(owner: HostLockOwner) {
-  return same(owner, await readHostOwner(owner.dataRoot)) && processStartedAt(owner.pid) === owner.startedAt;
-}
-/** Parent retains this independent lease across child crashes and restarts. */
-export async function acquireDesktopLauncher(dataRoot: string) {
-  await mkdir(dataRoot, { recursive: true, mode: 0o700 });
-  return SessionWriterLease.acquire({ sessionDir: join(await realpath(dataRoot), "host-launcher"), sessionId: "desktop", runtimeId: randomUUID() });
 }
 type LaunchOptions = { launch?: HostLockOwner["launch"]; replace?: boolean; connected?: () => boolean; signal?: AbortSignal };
 async function replaceHost(owner: HostLockOwner, signal?: AbortSignal) {

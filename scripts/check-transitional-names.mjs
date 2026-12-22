@@ -208,6 +208,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       for (const error of errors) console.error(`  - ${error}`);
       console.error("这些名字已经改掉。运行 node scripts/check-transitional-names.mjs --write 按同一张表改名，再跑 pnpm typecheck。");
       console.error("确实要保留的，记进 scripts/check-transitional-names.mjs 的 ALLOWED，写明理由。");
+      console.error("往 ALLOWED 里加一条算放宽，先得到用户同意：PR 上的守卫数据检查会报出来，要用户加标签才通过（docs/CICD.md）。");
       process.exit(1);
     }
     console.log(`过渡期命名检查通过：检查了 ${files} 个文件。`);

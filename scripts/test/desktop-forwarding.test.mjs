@@ -156,7 +156,7 @@ test("desktop child authenticates, serves indexed reads and deltas, replaces its
 });
 
 test("desktop keeps bootstrap pending on a busy launcher and retries only after a user choice", { timeout: 90000 }, async () => {
-  const { acquireDesktopLauncher } = await import("../../packages/host/agent-host/dist/admin.js");
+  const { acquireDesktopLauncher } = await import("../../packages/host/host-lock/dist/index.js");
   const root = await realpath(await mkdtemp(join(tmpdir(), "desktop-busy-")));
   const home = join(root, "测试 数据"), desktopRoot = join(root, "client"), entry = join(root, "mock.mjs");
   await mkdir(home); await mkdir(desktopRoot);
@@ -346,7 +346,7 @@ test("desktop startup reports a failed child that stays alive without launching 
 test("a stalled child and shell have one quit origin and independent 15 and 35 second deadlines", { timeout: 65000 }, async t => {
   const { quitDesktop } = await import("../../apps/desktop/dist-electron/main/main-lifecycle.js");
   const admin = pathToFileURL(resolve("packages/host/agent-host/dist/admin.js")).href;
-  const { readHostOwner } = await import(admin);
+  const { readHostOwner } = await import("../../packages/host/host-lock/dist/index.js");
   const home = await realpath(await mkdtemp(join(tmpdir(), "quit-deadlines-")));
   const entry = join(home, "stalled.mjs");
   await writeFile(entry, [

@@ -105,6 +105,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (problems.length) {
       console.error("高频路径读写检查失败：新增了整份读日志或整份深拷贝的写法。");
       console.error("改成增量读 / 引用已有视图（docs/coding-standards/perf-memory-conventions.md）；确实在低频路径上，就在同一行或上一行写 `perf-allow: 理由`。");
+      console.error("新写一处 perf-allow 算放宽，先得到用户同意：PR 上的守卫数据检查会报出来，要用户加标签才通过（docs/CICD.md）。");
       for (const problem of problems) console.error(`  ${problem}`);
       process.exit(1);
     }

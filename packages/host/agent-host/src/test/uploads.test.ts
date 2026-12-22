@@ -118,7 +118,7 @@ it("leaves entries it did not create in the uploads directory alone, however old
   expect((await uploads.begin({ deviceId: "d", sessionId: "s", name: "file", size: 1, sha256: hash("a") })).offset).toBe(0);
 });
 
-/** The uploads the store still has to look at: staged ones, and pinned ones whose task is not known to be in the ledger. */
+/** The uploads the store still has to look at: staged ones, and pinned ones whose task is not known to have reached the ledger. */
 const listed = async (root: string) => (JSON.parse(await readFile(join(root, "unsettled.json"), "utf8")) as { ids: string[] }).ids.sort();
 async function pinned(store: HostUploads, submission: string) {
   const upload = await store.begin({ deviceId: "d", sessionId: "s", name: "file", size: 0, sha256: hash("") });
@@ -167,21 +167,19 @@ it.each([
   expect(await listed(root)).toEqual([gone]);
   expect((await restart(root)).asked).toEqual([]);
 });
-it("lists a confirmed upload again when another submission pins it or its task may leave the ledger", async () => {
+it("lists a confirmed upload again when another submission pins it, and removes one no task stands behind once it is a day old", async () => {
   const { root } = await fixture(); let now = 0;
   const store = new HostUploads(root, () => now);
-  const shared = await pinned(store, "first"), rewound = await pinned(store, "rewound"), untouched = await pinned(store, "untouched");
-  await store.confirm([shared, rewound, untouched]);
-  expect(await listed(root)).toEqual([]);
+  const shared = await pinned(store, "first"), refused = await pinned(store, "refused"), untouched = await pinned(store, "untouched");
+  await store.confirm([shared, untouched]);
+  expect(await listed(root)).toEqual([refused]);
   await store.pin("d", "s", [shared], "second");
-  // Names that are not uploads come from task content and are ignored.
-  await store.unsettle([rewound, "not-an-upload"]);
-  expect(await listed(root)).toEqual([shared, rewound].sort());
+  expect(await listed(root)).toEqual([shared, refused].sort());
 
   const first = await restart(root, submission => submission === "first", () => now);
-  expect(first.asked).toEqual(["first", "rewound", "second"]);
-  // `shared` keeps the pin of the task that is in the ledger. `rewound` has none left and goes once it is a day old.
-  expect(await listed(root)).toEqual([rewound]);
+  expect(first.asked).toEqual(["first", "refused", "second"]);
+  // `shared` keeps the pin of the task that is in the ledger. `refused` has none left and goes once it is a day old.
+  expect(await listed(root)).toEqual([refused]);
   now = 90_000_000; await first.store.cleanup();
   expect((await readdir(root)).sort()).toEqual([shared, untouched, "unsettled.json"].sort());
   expect(await listed(root)).toEqual([]);

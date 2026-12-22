@@ -371,7 +371,7 @@ jobs:
           # TLS tests need OpenSSL. Git for Windows ships it in usr/bin.
           export PATH="$PATH:/usr/bin"
           openssl version
-          pnpm --workspace-concurrency=2 --filter @actspace/agent-host --filter @actspace/space \
+          pnpm --workspace-concurrency=2 --filter @actspace/agent-host --filter @actspace/host-lock --filter @actspace/space \
             --filter @actspace/background-tasks test --testTimeout 25000 --maxWorkers 2
 
       # 这几个包里有只在 Windows 上跑的用例：超过 MAX_PATH 的路径、Path 和 PathExt、换行符、文件被占用时的保存。

@@ -4,7 +4,7 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket = require("ws");
-import { acquireDesktopLauncher, readHostOwner, verifyHostOwner } from "@actspace/agent-host/admin";
+import { acquireDesktopLauncher, readHostOwner, verifyHostOwner } from "@actspace/host-lock";
 import { HostClient } from "@actspace/client/host";
 import { HOST_METHODS, HOST_LIMITS, isHostForwardMethod, isRecord, type DesktopHostStart, type DesktopHostStartupResult,
   type HostEvent, type HostHello, type HostMethod, type HostParams, type HostResult } from "@actspace/shared/host-protocol";

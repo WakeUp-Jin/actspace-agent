@@ -61,6 +61,8 @@ export type ResourceExtractionContext = {
   /** The mode the call is admitted under; a change before execution re-admits the call. */
   readonly mode: PermissionMode;
   readonly workspaceRoot: string;
+  /** Aborts when the call is cancelled. A contract that waits for something slow stops waiting then. */
+  readonly signal?: AbortSignal;
   canonicalizeFile(path: string, access: "read" | "write" | "delete"): Promise<Extract<ToolResource, { kind: "file" }>>;
 };
 

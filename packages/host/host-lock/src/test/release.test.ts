@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { readHostOwner } from "../admin.js";
+import { readHostOwner } from "../index.js";
 
 const release = vi.hoisted(() => ({ path: "" }));
 vi.mock("node:fs/promises", async importOriginal => {
