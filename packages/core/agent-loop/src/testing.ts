@@ -22,6 +22,7 @@ function passThroughSources(): ContextSourceRegistry {
 
 /** Same real loop fixture is consumed by Core, Main adapter and renderer regressions. */
 export async function runToolStreamFixture(options: {
+  registerTools?: (runtime: ToolRuntime) => void;
   toolEnvironment?: Partial<import("@actspace/tool-runtime").ToolPreparedEnvironment>;
   stream?: () => AsyncIterable<LlmStreamEvent>;
   retryPolicy?: import("@actspace/llm-service").LlmRetryPolicy;
@@ -79,6 +80,7 @@ export async function runToolStreamFixture(options: {
     effects: [], modes: ["plan", "agent"], concurrency: "read-only", sensitiveArgumentPaths: [], resultSchemaVersion: 1 },
     permission: options.permission,
     executor: { concurrencySafe: true, execute: options.execute ?? (async () => ({ status: "completed", summary: "Read fixture.txt", modelOutput: [{ type: "text", text: "fixture content" }] })) } });
+  options.registerTools?.(tools);
   let requests = 0;
   const args = options.args ?? '{"path":"fixture.txt"}';
   const routes = new LlmRouteRegistry();

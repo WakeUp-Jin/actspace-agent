@@ -6,6 +6,7 @@ import type { RunTargetField } from "./RunTargetRow";
 export type ComposerOverlay =
   | null
   | { kind: "palette" }
+  | { kind: "computer-use" }
   | { kind: "model" }
   | { kind: "context" }
   | { kind: "stats"; stat: ComposerStat }

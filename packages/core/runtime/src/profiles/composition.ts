@@ -164,7 +164,7 @@ export function hostTransportPatches(composition: ResolvedComposition, selection
 const contextManifest = pluginCatalogEntry("context-engine")!.manifest;
 const contextCodecManifest: PluginManifest = Object.freeze({ ...contextManifest, behaviors: [], contributions: { services: [], events: contextManifest.contributions.events, contributions: [] } });
 const baseBundle: Bundle = Object.freeze({ id: BASE_BUNDLE.id, version: BASE_BUNDLE.version, manifests: Object.freeze([coreManifest, contextCodecManifest, agentServiceManifest, ...PLUGIN_CATALOG.filter(entry => entry.admitOnHost === true).map(entry => entry.manifest)]), provenance: "builtin:actspace.base" });
-const browserBundle: Bundle = Object.freeze({ id: "actspace.host.browser", version: "2.0.0", manifests: Object.freeze([pluginCatalogEntry("browser-tools")!.manifest]), provenance: "builtin:actspace.host.browser" });
+const browserBundle: Bundle = Object.freeze({ id: "actspace.host.browser", version: "2.0.0", manifests: Object.freeze([pluginCatalogEntry("browser-tools")!.manifest, pluginCatalogEntry("computer-use")!.manifest]), provenance: "builtin:actspace.host.browser" });
 const headlessBundle: Bundle = Object.freeze({ id: "actspace.headless", version: headlessManifest.version, manifests: Object.freeze([headlessManifest]), provenance: "@actspace/headless" });
 
 const hostBundle: Bundle = Object.freeze({ id: "actspace.host", version: hostManifest.version, manifests: Object.freeze([hostManifest, pluginCatalogEntry("english-learning")!.manifest]), provenance: "@actspace/agent-host" });

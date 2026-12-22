@@ -5,6 +5,27 @@ import { tmpdir } from "node:os";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { ServiceSettings } from "../index.js";
 
+it("persists the optional visual cursor flag separately from plugin activation and rejects non-booleans", async () => {
+  const root = await mkdtemp(join(tmpdir(), "settings-computer-use-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const store = await ServiceSettings.open(root, async () => {});
+  try {
+    expect(store.current.tools.computerUseVisualCursor).toBeUndefined();
+    const write = (computerUseVisualCursor: boolean) => store.update({
+      namespace: "tools", expectedRevision: store.revision, patch: { computerUseVisualCursor },
+    });
+    expect((await write(false)).ok).toBe(true);
+    const before = store.revision;
+    await expect(write("false" as unknown as boolean)).rejects.toThrow("Invalid service settings");
+    expect(store.revision).toBe(before);
+  } finally { await store.dispose(); }
+  const reopened = await ServiceSettings.readOnly(root);
+  try {
+    expect(reopened.current.tools.computerUseVisualCursor).toBe(false);
+    expect(reopened.current.tools.plugins?.["computer-use"]).toBeUndefined();
+  } finally { await reopened.dispose(); }
+});
+
 it.skipIf(process.platform === "win32")("keeps both key generations if syncing the published settings directory fails", async () => {
   const root = await mkdtemp(join(tmpdir(), "settings-sync-"));
   const store = await ServiceSettings.open(root, async () => {});

@@ -1,6 +1,7 @@
 // 聊天流里一条渲染块（`MessageBlock`）与会话级 diff 汇总；由持久化事件和实时流事件投影而来。
 
 import type { FileReference, ResponseAnnotationReference } from "../composer-content";
+import type { ComputerUseToolPreview } from "../computer-use";
 import type { ComposerAttachment } from "./attachments";
 import type { BackgroundNotice, SessionEvent, TurnUsageSummary } from "./events";
 import type { EventId, SessionId } from "./primitives";
@@ -250,13 +251,14 @@ export type MessageBlock = {
       kind: "tool";
       id: EventId;
       toolName?: string;
+      computerUse?: ComputerUseToolPreview;
       title: string;
       content: string;
       artifacts?: ToolArtifact[];
       subagentLink?: SubagentToolLink;
       createdAt: string;
       isError?: boolean;
-      status?: "pending" | "running" | "completed" | "failed" | "denied";
+      status?: "pending" | "running" | "completed" | "failed" | "denied" | "aborted" | "outcome-unknown";
       approvalRequestId?: string;
       approvalReason?: string;
       approvalScope?: "browser_session";

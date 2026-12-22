@@ -9,6 +9,8 @@ import { HostPayloads } from "./payloads.js";
 import type { HostAuth } from "./auth.js";
 import { createStaticHandler } from "./static.js";
 export interface HostRequestContext {
+  /** Set only by this gateway after a successful local-token handshake. */
+  readonly localDesktop?: true;
   readonly peer?: PeerIdentity;
   readonly reverse?: (request: PeerRequest) => Promise<unknown>;
   readonly targetHostId?: string;
@@ -191,6 +193,7 @@ export class HostGateway {
               peer: { hostId: serviceHostId, pairingId: deviceId, direction: "initiator" as const },
               reverse: (p: PeerRequest) => reverse.request(p),
             } : {}),
+            ...(local ? { localDesktop: true as const } : {}),
             deviceId, connectionId, close: () => ws.close(4008, "Resync required"),
             notify: (method, params) => {
               try {
@@ -243,4 +246,9 @@ export class HostGateway {
       for (const cleanup of cleanups) { try { cleanup(); } catch { /* subscriptions only */ } }
     });
   }
+}
+
+export function trustedDesktop(context: HostRequestContext): boolean {
+  return context.localDesktop === true && context.deviceId === "local-desktop" && !context.forwarded &&
+    context.targetHostId === undefined && !context.peer && !context.reverse;
 }

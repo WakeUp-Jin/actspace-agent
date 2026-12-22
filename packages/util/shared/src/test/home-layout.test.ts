@@ -103,6 +103,7 @@ describe("layout tables", () => {
       skills: "skills",
       prompts: "prompts",
       settings: "settings.json",
+      computerUseApplications: "computer-use-applications.json",
       secrets: "secrets.json",
       workspaces: "workspaces.json",
       sessions: "sessions",

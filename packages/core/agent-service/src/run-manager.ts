@@ -91,14 +91,14 @@ export class SessionRunManager {
     return snapshot.queue.length === 0 && !snapshot.runs.some(run => run.state === "running") && !snapshot.tasks.some(task => task.state === "claimed");
   }
 
-  async submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null): Promise<TaskReceipt> {
+  async submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, onAccepted?: (taskId: string) => void): Promise<TaskReceipt> {
     this.#assertOpen();
     const userMessage = !isBackgroundWake(content);
     if (userMessage) this.#wakeFailures = 0;
     // A new user message after a stop/failure runs at once; stale queued work keeps the pause.
     const configuration = this.options.captureConfiguration && !this.ledger.submission(submissionId)
       ? await this.options.captureConfiguration() : undefined;
-    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
+    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, onAccepted, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
     this.kick();
     return receipt;
   }

@@ -46,6 +46,15 @@ function visit(name) {
 
 for (const root of roots) visit(root);
 
+// Desktop also builds the Host CLI. Its platform adapters need declarations even
+// on systems where the CLI never loads the adapter at runtime.
+const cli = JSON.parse(await readFile(join(repoRoot, "apps/cli/package.json"), "utf8"));
+for (const name of Object.keys(cli.dependencies).sort()) {
+  if (!name.startsWith("@actspace/") || visited.has(name)) continue;
+  roots.push(name);
+  visit(name);
+}
+
 async function sync(path, content) {
   if (check) {
     const existing = await readFile(path, "utf8").catch(() => "");
