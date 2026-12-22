@@ -8,7 +8,7 @@ import type { HostRpcOptions } from "../rpc.js";
 import { fixtureRpc } from "./rpc-fixture.js";
 
 // `tasks.submit` tells the uploads when a task's attachments need no further look, so that a Host start
-// only opens the Sessions of submissions that did not finish, or that an edit may have removed.
+// only opens the Sessions of submissions that did not finish.
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -59,8 +59,8 @@ async function fixture(admit?: () => (taskId: string) => void) {
     /** The uploads the next start has to look at. */
     listed: async () => (JSON.parse(await readFile(join(root, "unsettled.json"), "utf8")) as { ids: string[] }).ids.sort(),
     /** What the Host does with the uploads before it serves. `asked` is the submissions it looked up in the ledger. */
-    async restart() {
-      const store = new HostUploads(root), asked: string[] = [];
+    async restart(now = Date.now) {
+      const store = new HostUploads(root, now), asked: string[] = [];
       await store.cleanup();
       await store.reconcilePins(async (_session, submission) => { asked.push(submission); return tasks.some(task => task.submissionId === submission); });
       return { store, asked: asked.sort() };
@@ -68,7 +68,7 @@ async function fixture(admit?: () => (taskId: string) => void) {
   };
 }
 
-it("keeps the new task's window grant and reconciles only the replaced upload after an edit", async () => {
+it("passes the new task's window grant and retains both archived and replacement uploads after an edit", async () => {
   const original = vi.fn(), edited = vi.fn();
   const f = await fixture(vi.fn().mockReturnValueOnce(original).mockReturnValueOnce(edited));
   const previous = await f.upload("previous");
@@ -78,11 +78,13 @@ it("keeps the new task's window grant and reconciles only the replaced upload af
   const replacement = await f.upload("replacement");
   await f.submit("two", [replacement], "run-1");
   expect(f.application.rewindAndSubmit).toHaveBeenCalledWith("s", expect.objectContaining({ runId: "run-1" }), "two", expect.anything(), undefined, edited);
-  expect(await f.listed()).toEqual([previous]);
-  const { store, asked } = await f.restart();
-  expect(asked).toEqual(["one"]);
-  expect((await store.describe("s", replacement)).complete).toBe(true);
-  await expect(store.describe("s", previous)).rejects.toThrow("not found");
+  expect(await f.listed()).toEqual([]);
+  const { store, asked } = await f.restart(() => Date.now() + 90_000_000);
+  expect(asked).toEqual([]);
+  for (const [id, text] of [[previous, "previous"], [replacement, "replacement"]] as const) {
+    expect((await store.describe("s", id)).complete).toBe(true);
+    expect(Buffer.from((await store.read("s", id, 0, 16)).data, "base64").toString()).toBe(text);
+  }
 });
 
 it("settles a task's attachments once the task is accepted, and leaves a refused submission's to the next start", async () => {
@@ -108,31 +110,32 @@ it("accepts the task when its attachments cannot be settled, and looks at them a
   expect((await f.restart()).asked).toEqual(["one"]);
 });
 
-it("has the next start look at the attachments of the Turns an edit removes, and at no others", async () => {
+it("keeps the attachments of the Turns an edit removes, and does not look at them at the next start", async () => {
   const f = await fixture();
-  const ids: string[] = [];
-  for (const name of ["one", "two", "three"]) { ids.push(await f.upload(name)); await f.submit(name, [ids.at(-1)!]); }
-  expect(await f.listed()).toEqual([]);
+  const names = ["one", "two", "three"], ids: string[] = [];
+  for (const name of names) { ids.push(await f.upload(name)); await f.submit(name, [ids.at(-1)!]); }
   // The edit carries no attachment of its own. The second and third task leave the ledger with their Turns.
   await f.submit("edited", [], "run-2");
-  expect(await f.listed()).toEqual([ids[1]!, ids[2]!].sort());
+  expect(await f.listed()).toEqual([]);
 
-  const { store, asked } = await f.restart();
-  expect(asked).toEqual(["three", "two"]);
-  expect((await store.describe("s", ids[0]!)).complete).toBe(true);
-  for (const id of ids.slice(1)) await expect(store.describe("s", id)).rejects.toThrow("not found");
+  // The journal the edit archived still refers to them, so they stay however old they get.
+  const { store, asked } = await f.restart(() => Date.now() + 90_000_000);
+  expect(asked).toEqual([]);
+  for (const [index, name] of names.entries()) expect(Buffer.from((await store.read("s", ids[index]!, 0, 16)).data, "base64").toString()).toBe(name);
 });
 
-it("keeps the attachments when the edit is refused, and settles them again at the next start", async () => {
+it("leaves the attachments alone when the edit is refused, and drops only the pin of the refused submission", async () => {
   const f = await fixture();
   const ids: string[] = [];
   for (const name of ["one", "two"]) { ids.push(await f.upload(name)); await f.submit(name, [ids.at(-1)!]); }
   f.refuse(Object.assign(new Error("SESSION_BUSY"), { code: "SESSION_BUSY" }));
-  await expect(f.submit("edited", [await f.upload("new")], "run-2")).rejects.toMatchObject({ kind: "CONFLICT", message: "SESSION_BUSY" });
+  const added = await f.upload("new");
+  await expect(f.submit("edited", [added], "run-2")).rejects.toMatchObject({ kind: "CONFLICT", message: "SESSION_BUSY" });
 
   const first = await f.restart();
-  // `edited` never reached the ledger, and `two` is still in it.
-  expect(first.asked).toEqual(["edited", "two"]);
+  // `edited` never reached the ledger.
+  expect(first.asked).toEqual(["edited"]);
   for (const id of ids) expect((await first.store.describe("s", id)).complete).toBe(true);
+  await expect(first.store.describe("s", added)).rejects.toThrow("not found");
   expect((await f.restart()).asked).toEqual([]);
 });

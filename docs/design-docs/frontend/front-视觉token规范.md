@@ -22,7 +22,7 @@
 2. 绿色约占界面 2%–5%。绿色出现在选中导航、普通按钮、链接、大面积背景、每条已完成的工具日志上，都是错的。
 3. 已完成回到中性（`text-muted`），不逐条染绿；运行中工具日志用中性墨色扫光，不用绿色（`check:frontend-tokens` 守）。
 4. 数据色不接管 CTA、选中和导航；蓝色只留给 info 和数据，不回流成按钮或焦点。
-5. 文字层级：`text-main` 标题与正文；`text-muted` 说明和次要正文；`text-faint` 时间戳、元信息、默认图标、输入框占位符；`text-subtle` 箭头、分隔点等装饰，对比度低，不承载必须读到的信息。占位符是要读的字，不用 `text-subtle`。各档的对比度门槛见 §2。
+5. 文字层级：`text-main` 标题与正文；`text-muted` 说明和次要正文；`text-faint` 时间戳、元信息、默认图标、输入框占位符；`text-subtle` 箭头、分隔点等装饰和关闭的开关的描边这类图形，对比度低，不承载必须读到的信息。占位符是要读的字，不用 `text-subtle`。各档的对比度门槛见 §2。
 6. focus、selected、running 是三个状态，不共用同一个彩色 token。
 7. 图标用线性图标（lucide），默认 `currentColor`；普通功能图标保持中性，不按功能类型染色，只有真实状态（运行、warning、danger）才用语义色；装饰图标加 `aria-hidden`。尺寸、线宽和命名见 §12。
 
@@ -53,11 +53,11 @@
 | `warning` | `#91600e` | `#d2a14d` |
 | `danger` | `#c74747` | `#e06b6b` |
 | `meter-track`（容量条空轨道） | `#e9e9e5` | `#3a3b35` |
-| `toggle-off` | `#d3d3ce` | `#4a4b45` |
+| `toggle-off`（开关关闭态的轨道底色） | `#d3d3ce` | `#4a4b45` |
 | `sprite`（品牌紫精灵） | `#a397d4` | `#b9aef0` |
 | `sprite-eye` | `#20201e` | `#181916` |
 
-深色用暖黑灰，不用纯黑。`line-strong` 比 `line` 重很多，不拿它当容量条空轨道（会像已使用），空轨道用 `meter-track`。
+深色用暖黑灰，不用纯黑。`line-strong` 比 `line` 重很多，不拿它当容量条空轨道（会像已使用），空轨道用 `meter-track`。`toggle-off` 和页面底色只差 1.5:1 左右，单靠它看不出开关的轮廓：`Switch` 关闭时外沿另有一圈 `text-subtle` 的描边（[组件规范](front-组件与交互模式规范.md) §11 第 4 条），别处要画「关着的轨道」时也照这个做，不要把 `toggle-off` 调深。
 
 文字色的对比度门槛（`check:frontend-theme` 校验，浅色、深色、跟随系统三个分支都查）：`text`、`text-muted`、`text-faint` 在 `bg`、`sidebar`、`surface`、`surface-subtle`、`surface-raised`、`hover-overlay`、`selected`、`sidebar-selected` 八种底色上都 ≥ 4.5:1；`text-subtle` 只做装饰，≥ 3:1。现在的 `text-faint` 和 `text-subtle` 是刚过门槛的值：`text-faint` 在 `selected` 上浅色 4.53、深色 4.51，`text-subtle` 是 3.03 和 3.02。这两档和底色之间没有余量，文字色和底色谁往对方那边靠一点都会掉到门槛下面，改之前先跑检查。`text-muted` 和 `text-faint` 靠明暗差区分，两档之间的对比度浅色 1.42、深色 1.40，调其中一档时另一档一起看。
 
@@ -294,6 +294,6 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 
 ## 13. 检查命令
 
-- `pnpm check:frontend-tokens`：禁止 `text-[Npx]`、Tailwind 默认字号、`leading-[…]`、`font-bold`、样式文件里的字号字面量（§5.3，轨迹页样式除外）、`rounded-[…]`、`z-[N≥3]`、`duration-[…]` / `duration-N`、Tailwind 调色板色名、彩色焦点环、旧冷色阴影、JSX 里的 `strokeWidth=`、§12 表格左列的 lucide 导入名；确认引用的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*` 都有定义；原生 `<button>` 数量不得超过基线；间距任意值（§6）数量不得超过 `scripts/spacing-literal-baseline.json`；`createPortal`、`role="dialog"` 只能在 `components/ui/`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
+- `pnpm check:frontend-tokens`：禁止 `text-[Npx]`、Tailwind 默认字号、`leading-[…]`、`font-bold`、样式文件里的字号字面量（§5.3，轨迹页样式除外）、`rounded-[…]`、`z-[N≥3]`、`duration-[…]` / `duration-N`、Tailwind 调色板色名、彩色焦点环、旧冷色阴影、JSX 里的 `strokeWidth=`、§12 表格左列的 lucide 导入名、用了 `animate-[rise-in_…]` 却没有写 `[overflow-anchor:none]` 的类名（[中间消息区规范](front-中间消息区规范.md)「入场动画」）；确认引用的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*` 都有定义；原生 `<button>` 数量不得超过基线；间距任意值（§6）数量不得超过 `scripts/spacing-literal-baseline.json`；`createPortal`、`role="dialog"` 只能在 `components/ui/`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
 - `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整，`base.css` 在这三个分支都声明了 `color-scheme`，四档文字色在八种底色上满足对比度门槛（§2），轨迹页的类别色按三个分支重算后满足门槛（§2），强调色调色板与 CSS 块一一对应并满足对比度，组件无黑白与任意值颜色字面量，占位符不用 `text-subtle`，`var(--act-*)` 没给回退值时引用的变量必须有定义（删掉或改名 token 后漏改的引用不会报错，只会让那条声明失效）。
 - 两个命令都同时扫描 `apps/web/src`，web 没有字面量例外。

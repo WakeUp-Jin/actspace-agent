@@ -12,10 +12,10 @@
 | 加载钩子：`node:module` 的 `registerHooks({ load })`，用 `--import` 或 `-r` 在启动前装上 | 装上之后加载的每个文件，JSON 也算 | 要赶在第一个模块加载之前；进程的启动参数得由你来定 |
 | 进程内调试器：`node:inspector` 的 `Session`，发 `Debugger.enable` | 进程里现有的每个脚本，CommonJS 和 ES 模块都有，事后问也行 | JSON 不是脚本，不在里面 |
 
-桌面主进程从启动到输入框能用，加载 267 个脚本文件。同一次启动里三种取法对过：
+2026-12-20 量的时候，桌面主进程从启动到输入框能用加载 267 个脚本文件。同一次启动里三种取法对过：
 
 - 调试器报 267 个；加载钩子记到 268 个，多的那一个是 `apps/desktop/package.json`。
-- `require.cache` 里只有其中 190 个。另外 77 个是 ES 模块，大半是 `@actspace/agent-host/admin` 带进来的会话日志、JSONL 持久化、插件制品核对和 cordis。主进程加载的四个第三方包里，`require.cache` 只看得到 `ws`。
+- `require.cache` 里只有其中 190 个。另外 77 个是 ES 模块，大半是当时的 `@actspace/agent-host/admin` 带进来的会话日志、JSONL 持久化、插件制品核对和 cordis（这条依赖第二天拿掉了，主进程现在加载 202 个文件，其中仍有 ES 模块）。主进程当时加载的四个第三方包里，`require.cache` 只看得到 `ws`。
 
 `require.cache` 能查出 TypeScript 编译器有没有被加载，是因为 `typescript` 恰好是 CommonJS 包。换成一个 ES 模块写的大依赖，同样的检查会说「没有加载」。
 
@@ -55,7 +55,7 @@ function loadedScripts(): string[] {
 - Electron 从源码启动时，名单里多一个它自带启动器的 `default_app.asar/main.js`，不是产品的代码，汇总时去掉。安装包里没有这一个。
 - 放在只有验收才走的路径上。桌面端是 `apps/desktop/src/main/verify-desktop.ts`，`ACTSPACE_VERIFY_DESKTOP=1` 时才加载；列一次约 60 毫秒。
 
-这样源码和安装包走同一条路，量到的数可以直接比：两边都是 267 个文件，字节数相同，一份上限管两处（`scripts/check-startup-budget.mjs` 的 `measureDesktopMain`）。
+这样源码和安装包走同一条路，量到的数可以直接比：当时两边都是 267 个文件，字节数相同，一份上限管两处（`scripts/check-startup-budget.mjs` 的 `measureDesktopMain`）。
 
 ## 怎么验证
 

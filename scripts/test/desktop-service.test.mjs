@@ -11,7 +11,8 @@ import { dirname } from "node:path";
 import { Worker } from "node:worker_threads";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
-import { HostAdmin, readHostOwner, ServiceSettings } from "../../packages/host/agent-host/dist/index.js";
+import { HostAdmin, ServiceSettings } from "../../packages/host/agent-host/dist/index.js";
+import { readHostOwner } from "../../packages/host/host-lock/dist/index.js";
 import { HostClient } from "../../packages/client/client/dist/host/client.js";
 
 const cli = resolve(process.env.ACTSPACE_HOST_TEST_CLI ?? "apps/cli/dist/cli.js");

@@ -179,16 +179,20 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   });
 }
 
-async function runBounded(spec: HostProcessSpec & { readonly timeoutMs: number }): Promise<{ readonly exitCode: number | null; readonly stdout: string; readonly stderr: string; readonly error?: string }> {
+async function runBounded(spec: HostProcessSpec & { readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<{ readonly exitCode: number | null; readonly stdout: string; readonly stderr: string; readonly error?: string }> {
+  if (spec.signal?.aborted) return { exitCode: null, stdout: "", stderr: "", error: "cancelled" };
   const child = spawnHostProcess(spec);
   let stdout = "";
   let stderr = "";
   child.onOutput((chunk) => { if (chunk.stream === "stdout") stdout += chunk.text; else stderr += chunk.text; });
-  let timedOut = false;
+  let stopped: string | undefined;
+  const stop = (reason: string) => { stopped ??= reason; child.signalGroup("SIGKILL"); };
   // exited waits for pendingKill even if the probe closes before taskkill.
-  const timer = setTimeout(() => { timedOut = true; child.signalGroup("SIGKILL"); }, spec.timeoutMs);
+  const timer = setTimeout(() => stop(`timed out after ${spec.timeoutMs}ms`), spec.timeoutMs);
   timer.unref?.();
-  const exit = await child.exited.finally(() => clearTimeout(timer));
-  const error = exit.startError ?? (timedOut ? `timed out after ${spec.timeoutMs}ms` : undefined);
+  const cancel = () => stop("cancelled");
+  spec.signal?.addEventListener("abort", cancel, { once: true });
+  const exit = await child.exited.finally(() => { clearTimeout(timer); spec.signal?.removeEventListener("abort", cancel); });
+  const error = exit.startError ?? stopped;
   return { exitCode: exit.exitCode, stdout, stderr, ...(error === undefined ? {} : { error }) };
 }

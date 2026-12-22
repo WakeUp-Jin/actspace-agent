@@ -19,6 +19,9 @@
       "path": "./../../harness-evolution/harness-evaluation/tsconfig.build.json"
     },
     {
+      "path": "./../host-lock/tsconfig.build.json"
+    },
+    {
       "path": "./../../llm/llm-pi-ai/tsconfig.build.json"
     },
     {

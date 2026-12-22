@@ -28,6 +28,8 @@ export function useResponseAnnotationState({
   writeAnnotationDraft,
   scrollContainerRef,
   canAnnotate,
+  isMessageHidden,
+  revealMessage,
 }: {
   draftKey?: string;
   draftRestore?: ComposerDraftRestore | null;
@@ -35,6 +37,11 @@ export function useResponseAnnotationState({
   writeAnnotationDraft?: (draftKey: string, annotations: readonly ResponseAnnotationReference[]) => void;
   scrollContainerRef: RefObject<HTMLElement | null>;
   canAnnotate: (assistantMessageId: string) => boolean;
+  // 会话区只挂载末尾一段轮次（`conversation/mounted-turns.ts`），回复可能已加载但不在 DOM 里。下面两个都要保持稳定。
+  /** 这条回复已加载，只是所在的轮没挂载。 */
+  isMessageHidden?: (assistantMessageId: string) => boolean;
+  /** 把这条回复所在的轮同步挂上，挂上了返回 true。 */
+  revealMessage?: (assistantMessageId: string) => boolean;
 }) {
   const readDraft = useCallback(() => (draftKey && readAnnotationDraft ? readAnnotationDraft(draftKey) : EMPTY), [draftKey, readAnnotationDraft]);
   const [drafts, setDraftState] = useState<ResponseAnnotationReference[]>(readDraft);
@@ -106,8 +113,18 @@ export function useResponseAnnotationState({
     return container ? resolveAnnotationRange(container, annotation) : null;
   }, [scrollContainerRef]);
 
+  // 定位、编辑是用户点出来的：原文所在的轮没挂载就先挂上再找。高亮用的 `resolveRange` 不挂。
+  const resolveRangeForJump = useCallback((annotation: ResponseAnnotationReference) => (
+    resolveRange(annotation) ?? (revealMessage?.(annotation.assistantMessageId) ? resolveRange(annotation) : null)
+  ), [resolveRange, revealMessage]);
+
+  // 没挂载的回复不为了看一眼就挂上：先算作能定位，点了再找。挂上之后前后文对不上就不滚，不猜位置。
+  const canLocate = useCallback((annotation: ResponseAnnotationReference) => (
+    resolveRange(annotation) !== null || isMessageHidden?.(annotation.assistantMessageId) === true
+  ), [resolveRange, isMessageHidden]);
+
   const locateAnnotation = useCallback((annotation: ResponseAnnotationReference) => {
-    const range = resolveRange(annotation);
+    const range = resolveRangeForJump(annotation);
     if (!range) return;
     scrollRangeIntoView(range, prefersReducedMotion() ? "auto" : "smooth");
     setActiveAnnotationId(annotation.annotationId);
@@ -116,16 +133,16 @@ export function useResponseAnnotationState({
       locateTimerRef.current = null;
       setActiveAnnotationId((current) => (current === annotation.annotationId ? null : current));
     }, LOCATE_HIGHLIGHT_MS);
-  }, [resolveRange]);
+  }, [resolveRangeForJump]);
 
   const editAnnotation = useCallback((annotationId: string) => {
     const annotation = draftsRef.current.find((item) => item.annotationId === annotationId);
-    const range = annotation ? resolveRange(annotation) : null;
+    const range = annotation ? resolveRangeForJump(annotation) : null;
     if (!range) return;
     // 瞬时滚动：评论框按原文当前位置定位，平滑滚动途中打开会落在旧位置。
     scrollRangeIntoView(range, "auto");
     window.requestAnimationFrame(() => setEditingAnnotationId(annotationId));
-  }, [resolveRange]);
+  }, [resolveRangeForJump]);
 
   const contextValue = useMemo<ResponseAnnotationContextValue>(() => ({
     drafts,
@@ -138,9 +155,10 @@ export function useResponseAnnotationState({
     activeAnnotationId,
     setActiveAnnotationId,
     resolveRange,
+    canLocate,
     locateAnnotation,
     editAnnotation,
-  }), [activeAnnotationId, addDraft, canAnnotate, drafts, editAnnotation, editingAnnotationId, locateAnnotation, removeDraft, resolveRange, updateComment]);
+  }), [activeAnnotationId, addDraft, canAnnotate, canLocate, drafts, editAnnotation, editingAnnotationId, locateAnnotation, removeDraft, resolveRange, updateComment]);
 
   return { contextValue, drafts, setDrafts, notice };
 }

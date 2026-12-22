@@ -120,6 +120,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const error of errors) console.error(`  - ${error}`);
     console.error("判断路径在不在某个目录里，用 packages/util/shared/src/path-containment.ts 里的 isLexicallyInside / relativePathInside（从 @actspace/shared 引入）。");
     console.error("不是在判断路径包含的，把文件记进 scripts/check-path-containment.mjs 的 ALLOWED，写明理由。");
+    console.error("往 ALLOWED 里加一条算放宽，先得到用户同意：PR 上的守卫数据检查会报出来，要用户加标签才通过（docs/CICD.md）。");
     process.exit(1);
   }
   console.log(`路径包含检查通过：检查了 ${files} 个文件。`);

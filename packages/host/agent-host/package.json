@@ -15,11 +15,6 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./admin": {
-      "types": "./dist/admin.d.ts",
-      "import": "./dist/admin.js",
-      "default": "./dist/admin.js"
-    },
     "./node-ports": {
       "types": "./dist/node-ports/index.d.ts",
       "import": "./dist/node-ports/index.js",
@@ -59,6 +54,7 @@
     "@actspace/tool-image-generation": "workspace:*",
     "@actspace/tool-image-inspection": "workspace:*",
     "@actspace/agent-service": "workspace:*",
+    "@actspace/host-lock": "workspace:*",
     "@actspace/session-persistence-jsonl": "workspace:*",
     "@actspace/sandbox": "workspace:*",
     "@actspace/harness-evaluation": "workspace:*",
@@ -72,7 +68,6 @@
   },
   "typesVersions": {
     "*": {
-      "admin": ["dist/admin.d.ts"],
       "node-ports": [
         "dist/node-ports/index.d.ts"
       ]

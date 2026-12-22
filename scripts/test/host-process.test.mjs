@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 const require = createRequire(realpathSync(resolve(process.env.ACTSPACE_HOST_TEST_PACKAGE ?? 'packages/host/agent-host/package.json')));
 const { WebSocket } = require('ws');
@@ -32,7 +33,7 @@ function client(port) {
   ws.on('message', bytes => { const value = JSON.parse(String(bytes)); const entry = pending.get(value.id); if (!entry) return; pending.delete(value.id); value.error ? entry.reject(new Error(JSON.stringify(value.error))) : entry.resolve(value.result); });
   return { ws, async call(method, params = {}) { if (ws.readyState === 0) await once(ws, 'open'); const id = next++; return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params })); }); } };
 }
-test('independent Host completes after disconnect and preserves rewritten history across restart', { timeout: process.platform === "win32" ? 120_000 : 60_000 }, async () => {
+test('independent Host completes after disconnect and preserves rewritten history and the removed Turn\'s attachment across restart', { timeout: process.platform === "win32" ? 120_000 : 60_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'actspace-host-process-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const config = join(root, 'host.json'); const env = { ...process.env };
@@ -50,7 +51,12 @@ test('independent Host completes after disconnect and preserves rewritten histor
     const first = client(port); const code = await management('pair'); await first.call('host.hello', { protocol: "actspace-host/2", programVersion: "test", capabilities: {} }); await first.call('auth.pair', { code: code.code, name: 'First' });
     const session = await first.call('sessions.create', { workspaceId: 'main' });
     assert.equal(session.historyGeneration, 0);
-    const receipt = await first.call('tasks.submit', { sessionId: session.sessionId, submissionId: 'one', content: 'hello' });
+    // The first Turn carries an attachment. The edit below removes that Turn.
+    const attached = Buffer.from('attached'), sha256 = createHash('sha256').update(attached).digest('hex');
+    const upload = await first.call('uploads.begin', { sessionId: session.sessionId, name: 'note.txt', size: attached.length, sha256 });
+    await first.call('uploads.write', { sessionId: session.sessionId, uploadId: upload.id, offset: 0, data: attached.toString('base64'), sha256 });
+    await first.call('uploads.finish', { sessionId: session.sessionId, uploadId: upload.id });
+    const receipt = await first.call('tasks.submit', { sessionId: session.sessionId, submissionId: 'one', content: 'hello', uploadIds: [upload.id] });
     assert.notEqual(receipt.durableSeq, null); first.ws.close(); await once(first.ws, 'close');
     const second = client(port); const nextCode = await management('pair'); await second.call('host.hello', { protocol: "actspace-host/2", programVersion: "test", capabilities: {} }); await second.call('auth.pair', { code: nextCode.code, name: 'Second' });
     let snapshot;
@@ -60,7 +66,7 @@ test('independent Host completes after disconnect and preserves rewritten histor
     assert.equal(observed.snapshot.observation.snapshot.historyGeneration, 0);
     assert.equal(observed.snapshot.output, null, 'completed output must be released after journal persistence');
     assert.ok(JSON.stringify(observed.snapshot.observation).includes('Mock ActSpace Agent response.'), 'completed reply remains available from durable history');
-    const duplicate = await second.call('tasks.submit', { sessionId: session.sessionId, submissionId: 'one', content: 'hello' }); assert.equal(duplicate.task.taskId, receipt.task.taskId);
+    const duplicate = await second.call('tasks.submit', { sessionId: session.sessionId, submissionId: 'one', content: 'hello', uploadIds: [upload.id] }); assert.equal(duplicate.task.taskId, receipt.task.taskId);
     const ref = { sessionId: session.sessionId };
     const before = await second.call('sessions.page', ref);
     assert.equal(before.snapshot.historyGeneration, 0);
@@ -88,6 +94,9 @@ test('independent Host completes after disconnect and preserves rewritten histor
     const reopened = await third.call('sessions.observe', ref);
     assert.notEqual(reopened.epoch, observed.epoch);
     assert.equal(reopened.snapshot.observation.snapshot.historyGeneration, 1);
+    // The journal the edit archived still refers to the removed Turn's attachment, so the Host keeps it.
+    const kept = await third.call('artifacts.read', { ...ref, artifactId: upload.id, offset: 0, length: 16 });
+    assert.equal(Buffer.from(kept.data, 'base64').toString(), 'attached');
     third.ws.close(); await once(third.ws, 'close');
     const stopped = once(host, 'exit'); await management('stop'); assert.equal((await stopped)[0], 0, diagnostics());
   } finally { if (host && host.exitCode === null && host.signalCode === null) { const exited = once(host, 'exit'); host.kill('SIGKILL'); await exited; } await rm(root, { recursive: true, force: true }); }

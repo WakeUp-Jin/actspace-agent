@@ -6,7 +6,7 @@
 
 ## 固定插件产物
 
-`publishPluginArtifact({ sourceRoot, artifactRoot, plugin, files, sharedModules?, moduleImports? })` 接受已构建 ESM 和显式文件闭包。每个文件读一次，逐条核对模块的导入，复制到 staging，再按内容身份发布；已有身份先核验再复用。`verifyPluginArtifact` 在准入时重新校验磁盘字节，`importArtifactModule` 只加载已核验产物中列出的模块。发布失败只清理本次 staging，不删除其他产物。
+`publishPluginArtifact({ sourceRoot, artifactRoot, plugin, files, sharedModules?, moduleImports? })` 接受已构建 ESM 和显式文件闭包。每个文件读一次，逐条核对模块的导入，算出内容身份。这个身份已经发布过，就只核验磁盘上那一份然后复用，不写 staging（Host 每次启动都把内置插件发布一遍，走的是这条路）；没有发布过，才复制到 staging 再发布。`verifyPluginArtifact` 在准入时重新校验磁盘字节，`importArtifactModule` 只加载已核验产物中列出的模块。发布失败只清理本次 staging，不删除其他产物。
 
 支持 `.mjs` / ESM `.js`、相对静态导入、字面量动态导入及枚举的资源文件；Node builtin 保留。显式共享 Host 模块提供 specifier、文件 URL 和入口 SHA-256，导入改写到该 URL，准入时再次校验；其传递依赖由 Host 负责固定。不要把 Cordis 复制成第二个框架单例。共享 URL 是 Host 环境身份的一部分，不承诺跨机器搬迁后摘要相同；可编辑源目录位置不进入内容身份。
 

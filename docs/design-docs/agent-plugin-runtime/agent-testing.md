@@ -107,6 +107,7 @@ Desktop 和 CLI 分别验证：
 - 临时 Session 和 artifact 使用测试临时目录，不写真实的主目录和桌面端目录（测试显式传 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR` 或 `--data-dir`）；用完在 `afterEach`、`onTestFinished` 或 `finally` 里删掉。CI 的测试步骤经 `scripts/run-with-clean-tmp.mjs` 跑：它给测试一个空的临时目录，测试通过后里面还剩东西就失败，并按前缀列出剩了什么；
 - 启动真实 Runtime 或 Host 的用例写明时限（同包现有的写法是 `}, 60_000);`）：一次启动在空闲的 4 核机器上要 2～4 秒，Vitest 默认的 5 秒在 CI 上会超时，报出和改动无关的失败；
 - 启动真实 Host 进程的用例，配置里 `listen.port` 写 0，让 Host 自己挑端口，实际端口从 `scripts/test/fixtures/host-start.mjs` 的 `waitForHostStart` 返回值里读。不要先绑一个随机端口、放掉、再把端口号写进配置：Host 几秒后才监听，这中间端口可能被别的进程占走，启动时报 `listen EADDRINUSE`；
+- 每条用例开始前（`beforeEach` 之前），Vitest 会把所有 mock 的调用记录清掉，实现和返回值不动（Vitest 5 起 `clearMocks` 默认打开）。`beforeAll` 里、模块加载时、上一条用例里发生的调用，在用例里查不到：要断言它们，就在发生的地方把次数记进变量（`packages/core/runtime/src/harness/default-harness.test.ts` 的 `fetchesWhileStarting`）。反过来，用例里 `toHaveBeenCalledTimes` 数到的只有这一条用例和它的 `beforeEach` 里的调用，不用先手动 `mockClear()`；
 - secret canary 必须覆盖 Session、日志、diagnostics、stdout、error 和 Projection；
 - Browser、network、filesystem 和 shell 使用明确 fake port，测试名称要说明不是实机；
 - 负向 fixture 与正向 package 同等重要，用于证明 verifier 能真正拒绝错误结构。
@@ -168,6 +169,13 @@ pnpm build
 
 `pnpm test <包名>` 和 `pnpm --filter <包名> test` 跑的内容一样，前者输出精简，并且不读开发机的用户级 git 配置：有的测试会真的跑 `git commit`，提交签名、fsmonitor 这类配置能让它慢到超时。加 `--list` 只列出会跑什么。
 
+直接跑 Vitest 时（`pnpm --filter <包名> test`、包目录里的 `pnpm exec vitest run <文件>`），Vitest 5 认得出是 Agent 在跑，默认只打印失败的用例和最后的汇总；要看每个文件的结果加 `--reporter=default`。
+
+Vitest 5 默认把每个模块转译后的结果存在仓库根目录的 `node_modules/.vitest-cache`，所有包共用这一个目录。键按模块的路径和内容、配置文件的内容算：改了哪个文件只重新转译哪个，换分支、重新 `pnpm build:deps` 之后不会读到旧的。`pnpm install` 改动了装的依赖（包括升级 Vitest）时它会整个清掉，除此之外不会自己清理（桌面端跑一遍约 60 MB，全仓库跑一遍约 290 MB）。本机第二次跑起不用再转译（桌面端一个 App 级的测试文件单独跑，5.0 秒变成 3.5 秒），CI 每次装完依赖这个目录都是空的。所以：
+
+- 在本机量用时、复现 CI 上的超时之前先删掉它：`rm -rf node_modules/.vitest-cache`，或者在要跑的那个包里 `pnpm exec vitest --clearCache`（它连这个包上一次的结果记录一起清，那份记录决定文件的先后）。带着它量出来的不是 CI 上的用时，用例里才加载的模块（懒加载的页面、用例里的 `import()`）差得最多，见 `docs/learnings/2026-11/vitest-shard-count-moves-lazy-cold-load.md`。
+- 怀疑读到了旧的转译结果时，同样先删掉再跑；只想这一次不用它，设环境变量 `VITEST_FS_MODULE_CACHE=false`。
+
 涉及发布时再追加：
 
 ```sh
@@ -185,6 +193,7 @@ pnpm check:browser
 
 - 每个包只算自己的 Vitest 测试跑到的自己 `src` 下的源码。包之间引用的是 `dist`，别的包的测试跑到的不算；`scripts/test` 下的进程级测试跑到的也不算。所以数字是下限：进程入口、worker 文件、主要靠启动整个 Host 来测的插件，在这里会偏低甚至是 0。给一个文件补测试之前，先看别处是不是已经测到了。
 - 看语句、分支、函数，不看行。这个仓库常把几条语句写在一行，一行里有一条跑到，这一行就算测到了，按行算会偏高。2026-12-19 量到的是行 86.3%、语句 81.1%。
+- 和以前的数字比之前，先看中间有没有升级过 Vitest。2026-12-22 从 4.1 升到 5.1 时，同一份源码逐个文件比过（全量 2,020 个文件，1,983 个完全相同），差别有三类，都不是少跑了代码：Vitest 5 不再把 `const x = 导入的对象.属性` 这种只取成员的语句计入，全仓库少了 37 条语句；`React.lazy` 后面的页面这类在用例里才加载的文件，Vitest 4 报的数字本来就会错位、每次运行还不一样，Vitest 5 连跑四遍完全相同；另有 3 个文件两个版本上都在相邻的两个数之间来回。同一天桌面端要 DOM 的测试换到了 vmForks 池：807 个文件的语句、分支、函数总数都没变，测到的个数在 10 个文件上和换池之前差几条（合计多约 10 条语句），连跑三遍之间有 2 个文件差 1 条。差的都是没有断言守着、顺带跑到的路径：用例结束前界面走到了哪一步，换池之后有早有晚。
 - 带着覆盖率跑会慢，启动 Host 的用例最明显，个别会撞时限：`@actspace/runtime` 的 `context-bundle.test.ts` 单独跑，不带覆盖率 20 秒，带着 59 秒，全量里撞过它自己设的 60 秒时限。有用例没过也照样出数字，这些包的数字会偏低一点；用例过没过以 `pnpm test` 为准。2026-12-19 在 4 核机器上全量跑了 23 分钟；同一天 GitHub 上第一次运行是 36 分钟，数字和本地一样，有 4 条用例超时（`@actspace/runtime` 3 条、`@actspace/plugin-manager` 1 条），运行是绿的，带一条提醒。
 
 ## 完成判定

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { checkDesktopRuntime } from "../check-desktop-runtime.mjs";
 
 function fixture(t) {
@@ -90,4 +91,41 @@ test("pruned package must resolve from its own tree, including subpaths and prel
   tree("deploy")();
   write("private/node_modules/@app/client/package.json", JSON.stringify({ exports: { "./bridge": "./bridge.js" } }));
   assert.throws(tree("private"), /@app\/client\/start \(ERR_PACKAGE_PATH_NOT_EXPORTED\)/);
+});
+
+// `pnpm deploy --prod` installs by `dependencies`, not by what main imports. While the desktop depended on
+// @actspace/agent-host for three functions, the app's own node_modules carried 116 packages (35.8 MB, the
+// model SDKs among them) that main and preload could not reach.
+test("the desktop app installs these 18 packages and no others: nothing of the Host, no model SDK", () => {
+  const repo = fileURLToPath(new URL("../..", import.meta.url));
+  const workspace = new Map();
+  for (const group of readdirSync(join(repo, "packages"), { withFileTypes: true })) {
+    if (!group.isDirectory()) continue;
+    for (const name of readdirSync(join(repo, "packages", group.name))) {
+      const file = join(repo, "packages", group.name, name, "package.json");
+      if (!existsSync(file)) continue;
+      const manifest = JSON.parse(readFileSync(file, "utf8"));
+      workspace.set(manifest.name, manifest);
+    }
+  }
+  const installed = new Set();
+  const visit = manifest => {
+    for (const name of Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies })) {
+      if (installed.has(name)) continue;
+      installed.add(name);
+      if (workspace.has(name)) visit(workspace.get(name));
+    }
+  };
+  visit(JSON.parse(readFileSync(join(repo, "apps/desktop/package.json"), "utf8")));
+  const expected = [
+    "@actspace/client", "@actspace/cordis-adapter", "@actspace/host-lock", "@actspace/host-methods", "@actspace/python-runtime",
+    "@actspace/sandbox", "@actspace/session-journal", "@actspace/session-persistence-jsonl", "@actspace/session-storage", "@actspace/shared",
+    "@deepseek-ai/cordis", "@deepseek-ai/cordis-plugin-group", "@deepseek-ai/cordis-plugin-include", "@deepseek-ai/cordis-plugin-loader",
+    "@deepseek-ai/cordis-plugin-timer", "pathe", "typescript", "ws",
+  ];
+  const added = [...installed].filter(name => !expected.includes(name)).sort();
+  const dropped = expected.filter(name => !installed.has(name));
+  assert.deepEqual({ added, dropped }, { added: [], dropped: [] },
+    `桌面端 dependencies 连同各包的 dependencies 都会装进安装包里桌面端自己的 node_modules。多出来的：${added.join("、") || "无"}；不再装的：${dropped.join("、") || "无"}。` +
+    "多出来的包主进程用不到的话，别让它进这条依赖链（把主进程要的那几个函数放到依赖少的包或入口里）；确实要装、或者少装了，再改这里的名单。");
 });

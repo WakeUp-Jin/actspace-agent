@@ -108,6 +108,8 @@ type ToolPermissionContract = {
 
 当前已实现 `extractResources + evaluate + grantAudience + suggestGrants`。只有 Desktop Host 打开 Session Grant capability 时，Runtime 才会读取或签发建议；CLI 不消费这些扩展点。
 
+`ResourceExtractionContext` 带着这次调用的取消信号 `signal`，准入和执行前复核两次取资源都有。合同取资源时要等别的东西（`pwsh` 等解释器探测结束），调用被取消就不再等，抛出代码为 `TOOL_ABORTED` 的 `ToolRuntimeError`，这次调用记成已取消；抛别的错会记成执行失败。
+
 第一版只实现真实可强制的资源：
 
 ```ts

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { constants, type Stats } from "node:fs";
-import { mkdir, open, readdir, rm, lstat, realpath, readFile } from "node:fs/promises";
+import { constants, watch, type FSWatcher, type Stats } from "node:fs";
+import { mkdir, open, readdir, rm, lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import { hostLockConflict as conflict, readHostOwner, sameHostOwner as same, verifyHostOwner } from "@actspace/host-lock";
 import { processStartedAt, SessionWriterLease } from "@actspace/session-persistence-jsonl";
 import { isRecord, type HostLockOwner, type HostReplacementRequest } from "@actspace/shared/host-protocol";
 import { windowsAdminDirectory } from "./windows-admin-directory.js";
@@ -11,46 +12,6 @@ export interface AdminRequest {
   nonce: string; command: AdminCommand; deviceId?: string; force?: boolean; createdAt: number;
   endpoint?: { address: string; port: number };
   owner?: HostLockOwner; port?: number; challenge?: string;
-}
-const conflict = () => Object.assign(new Error("数据目录锁冲突，无法确认或替换持有者。"), { code: "SESSION_WRITER_LOCKED" });
-function launch(value: unknown): value is HostLockOwner["launch"] {
-  return value === "desktop" || value === "manual" || value === "command" || value === "systemd";
-}
-function same(a: HostLockOwner, b?: HostLockOwner) {
-  return !!b && a.dataRoot === b.dataRoot && a.launch === b.launch && a.pid === b.pid && a.startedAt === b.startedAt && a.holderId === b.holderId;
-}
-export async function readHostOwner(dataRoot: string): Promise<HostLockOwner | undefined> {
-  const root = await realpath(dataRoot);
-  const path = join(root, "host-admin", ".writer-lock");
-  const info = await lstat(path).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
-  if (!info) return;
-  if (!info.isDirectory()) throw conflict();
-  let record: unknown;
-  try {
-    record = JSON.parse(await readFile(join(path, "owner.json"), "utf8"));
-  } catch (error) {
-    // Lease disposal removes owner.json before its directory. Only a missing
-    // directory confirms release. An unreadable or incomplete lock still blocks.
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      await new Promise(resolve => setTimeout(resolve, 20));
-      const gone = await lstat(path).then(() => false, (e: NodeJS.ErrnoException) => e.code === "ENOENT");
-      if (gone) return;
-    }
-    throw conflict();
-  }
-  if (!isRecord(record) || record.sessionDir !== join(root, "host-admin") || record.sessionId !== "host" ||
-    !launch(record.runtimeId) || typeof record.pid !== "number" || !Number.isSafeInteger(record.pid) || record.pid <= 0 ||
-    typeof record.startedAt !== "number" || !Number.isSafeInteger(record.startedAt) || record.startedAt <= 0 ||
-    typeof record.nonce !== "string" || !/^[a-f0-9-]{36}$/.test(record.nonce)) throw conflict();
-  return { dataRoot: root, launch: record.runtimeId, pid: record.pid, startedAt: record.startedAt, holderId: record.nonce };
-}
-export async function verifyHostOwner(owner: HostLockOwner) {
-  return same(owner, await readHostOwner(owner.dataRoot)) && processStartedAt(owner.pid) === owner.startedAt;
-}
-/** Parent retains this independent lease across child crashes and restarts. */
-export async function acquireDesktopLauncher(dataRoot: string) {
-  await mkdir(dataRoot, { recursive: true, mode: 0o700 });
-  return SessionWriterLease.acquire({ sessionDir: join(await realpath(dataRoot), "host-launcher"), sessionId: "desktop", runtimeId: randomUUID() });
 }
 type LaunchOptions = { launch?: HostLockOwner["launch"]; replace?: boolean; connected?: () => boolean; signal?: AbortSignal };
 async function replaceHost(owner: HostLockOwner, signal?: AbortSignal) {
@@ -88,7 +49,9 @@ function privateEntry(info: Stats): boolean {
 export class HostAdmin {
   #lease: SessionWriterLease | undefined;
   #timer: ReturnType<typeof setInterval> | undefined;
+  #watcher: FSWatcher | undefined;
   #pending?: Promise<void>;
+  #again = false;
   readonly root: string;
   constructor(dataRoot: string, private readonly dispatch: (request: AdminRequest) => Promise<unknown>, private readonly options: LaunchOptions = {}) { this.root = join(dataRoot, "host-admin"); }
   async open(): Promise<void> {
@@ -115,15 +78,30 @@ export class HostAdmin {
   }
   start(): void {
     if (!this.#lease) throw new Error("Acquire Host lease before starting admin queue");
-    this.#timer = setInterval(() => { this.#pending ??= this.#poll().catch(() => {}).finally(() => { this.#pending = undefined; }); }, 100);
+    // A request that arrives during a look is found by one more look right after it.
+    const look = () => {
+      this.#again = true;
+      this.#pending ??= (async () => { while (this.#again) { this.#again = false; await this.#poll().catch(() => {}); } })().finally(() => { this.#pending = undefined; });
+    };
+    // A request is seen when its file appears; the timer is for file systems that report no changes.
+    // Only request files wake the queue: its answers change the directory too, and a look for each
+    // would repeat without pause while an answer cannot be written.
+    try {
+      this.#watcher = watch(this.root, { persistent: false }, (_, name) => { if (name?.endsWith(".request.json")) look(); }).on("error", () => {});
+    } catch { /* The timer alone. */ }
+    this.#timer = setInterval(look, 1_000);
     this.#timer.unref();
+    // For a request written before the queue started.
+    look();
   }
   async assertOwned(): Promise<void> { if (!this.#lease) throw new Error("Host lease unavailable"); await this.#lease.assertOwned(); }
   async #poll(): Promise<void> {
 
+      const names = (await readdir(this.root)).slice(0, 256).filter(name => /^[0-9a-f-]{36}\.(request|response)\.json$/.test(name));
+      // An empty queue costs one listing: the lock is re-read before something is handled, not to learn there is nothing.
+      if (names.length === 0) return;
       await this.assertOwned();
-      for (const name of (await readdir(this.root)).slice(0, 256)) {
-        if (!/^[0-9a-f-]{36}\.(request|response)\.json$/.test(name)) continue;
+      for (const name of names) {
         const path = join(this.root, name);
         const entry = process.platform === "win32" ? await lstat(path) : undefined;
         if (entry && !entry.isFile()) continue;
@@ -155,7 +133,7 @@ export class HostAdmin {
       }
 
   }
-  async stopPolling(): Promise<void> { clearInterval(this.#timer); await this.#pending; }
+  async stopPolling(): Promise<void> { clearInterval(this.#timer); this.#watcher?.close(); await this.#pending; }
   async close(): Promise<void> { await this.stopPolling(); await this.#lease?.dispose(); this.#lease = undefined; }
 }
 function isAdminRequest(request: Record<string, unknown>): request is AdminRequest & Record<string, unknown> {

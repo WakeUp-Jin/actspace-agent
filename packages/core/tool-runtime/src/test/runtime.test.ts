@@ -856,6 +856,37 @@ describe("caller abort signal", () => {
     turn.abort();
     expect((await run)[0]).toMatchObject({ status: "aborted", failure: { code: "TOOL_ABORTED" } });
   });
+
+  it("hands every resource extraction a signal that fires when the call is cancelled, so a contract that waits can stop", async () => {
+    const seen: (boolean | undefined)[] = [];
+    let hold = false;
+    let started!: () => void;
+    const waiting = new Promise<void>((resolve) => { started = resolve; });
+    const execute = vi.fn(async () => success());
+    const runtime = new ToolRuntime();
+    runtime.register({ definition: definition(), executor: { execute }, permission: {
+      extractResources: (_args, context) => {
+        seen.push(context.signal?.aborted);
+        if (!hold) return [];
+        // Like a tool that has to find its interpreter before it can say what a call touches.
+        return new Promise<never>((_resolve, reject) => {
+          context.signal?.addEventListener("abort", () => reject(new ToolRuntimeError({ code: "TOOL_ABORTED", message: "stopped waiting", retryable: true, phase: "guard" })), { once: true });
+          started();
+        });
+      },
+      evaluate: () => ({ kind: "allow" }),
+    } });
+    const turn = new AbortController();
+    // Once at admission and once on the recheck before the body.
+    await runtime.executeBatch([{ ...call("finishes"), signal: turn.signal }], environment([]));
+    expect(seen).toEqual([false, false]);
+    hold = true;
+    const run = runtime.executeBatch([{ ...call("waits"), signal: turn.signal }], environment([]));
+    await waiting;
+    turn.abort();
+    expect((await run)[0]).toMatchObject({ status: "aborted", failure: { code: "TOOL_ABORTED", message: "stopped waiting" } });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("production Agent scope admission", () => {

@@ -64,7 +64,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-06 [Slash command 作为系统事件，而不是用户消息](2026-06/slash-command-as-system-event.md)
 - 2026-06 [系统事件不要混进普通消息 turn](2026-06/system-events-outside-message-turns.md)
 - 2026-06-02 [Agent inbox：把跨 Agent 通信建模成观察信号](2026-06/20260602-agent-inbox-observation-signal.md)
-- 2026-07 [原子 rename 不等于并发安全：唯一 tmp 名 + read-modify-write 串行化](2026-07/atomic-json-registry-write-transactions.md)
+- 2026-07 [原子 rename 不等于并发安全：唯一 tmp 名 + read-modify-write 串行化（含 Windows 上 rename 被读的一方拒绝）](2026-07/atomic-json-registry-write-transactions.md)
 - 2026-07 [观测 ID 必须跟随真实生命周期](2026-07/observability-identities-must-follow-lifecycles.md)
 - 2026-07 [计量按最细粒度的模型调用记录：不按渲染消息，也不依赖业务解析成功](2026-07/rendered-message-is-not-a-billing-boundary.md)
 - 2026-07 [会话 Fork 是结构化快照：复制事实、重建身份、同步资源所有权](2026-07/session-fork-is-a-structured-snapshot.md)
@@ -218,7 +218,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-06 [用 request id guard 防止旧请求覆盖新 UI 状态](2026-06/request-id-guard-for-ui-refresh.md)
 - 2026-07 [断言类名不等于断言行为：单测全绿也能全坏](2026-07/green-unit-tests-do-not-prove-rendered-behavior.md)
 - 2026-07 [可恢复隐藏必须是持久状态，而不是列表过滤](2026-07/recoverable-visibility-needs-persistent-state.md)
-- 2026-07 [让验证能失败：回显假阳性、故障注入未生效、搬家式重构的变异检查、随机对照的生成器和基准](2026-07/testing-assertion-poisoned-by-command-echo.md)
+- 2026-07 [让验证能失败：回显假阳性、故障注入未生效、搬家式重构的变异检查、随机对照的生成器和基准、被兜底救回来的取消测试](2026-07/testing-assertion-poisoned-by-command-echo.md)
 - 2026-07 [UI 展开状态不是后台请求计划](2026-07/ui-state-is-not-a-data-request-plan.md)
 - 2026-07 [可视反馈必须与真实输入共享顺序契约](2026-07/visual-feedback-must-share-the-input-ordering-contract.md)
 - 2026-07-05 [用 grid-template-areas 切换布局，避免 React remount 丢焦点](2026-07/20260705-grid-areas-layout-switch-no-remount.md)
@@ -235,7 +235,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-23 [类型收窄不会删除运行时字段](2026-10/20261023-structural-types-and-object-spread.md)
 - 2026-11 [改 vitest 的分片数，会换掉每一片里替懒加载页面付冷转译的那条用例](2026-11/vitest-shard-count-moves-lazy-cold-load.md)
 
-## 布局、滚动、浮层与样式（35）
+## 布局、滚动、浮层与样式（36）
 
 CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜色与设计 token。
 
@@ -274,6 +274,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-10-23 [虚拟滚动画布：内容宽度与可视宽度要分开](2026-10/20261023-virtual-canvas-viewport-width.md)
 - 2026-10-24 [浮层自动翻转为什么仍会越出屏幕](2026-10/20261024-popover-available-height.md)
 - 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
+- 2026-12 [入场动画播完留下的 transform，会让里面带滚动区域的行当不了滚动锚点](2026-12/retained-transform-breaks-scroll-anchoring.md)
 
 ## Electron 打包、发布与工程（8）
 

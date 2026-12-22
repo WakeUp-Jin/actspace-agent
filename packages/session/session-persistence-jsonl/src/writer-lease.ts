@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { processStartedAt } from "./process-start.js";
 import { join } from "node:path";
-import { SessionError } from "@actspace/session-journal";
+// 桌面主进程经 @actspace/host-lock 也加载这个文件，所以只取 errors 这一个文件，不加载整个日志包。
+import { SessionError } from "@actspace/session-journal/errors";
 
 export type SessionWriterLeaseOwner = {
   readonly sessionId: string;

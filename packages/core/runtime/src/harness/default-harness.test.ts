@@ -109,14 +109,19 @@ const artifactTimeout = 60_000;
 
 describe("default Harness", () => {
   let loop: Awaited<ReturnType<typeof startDefaultLoop>>;
+  // Vitest clears every mock's call records before each test, so the fetches made while the Harness starts are counted here.
+  let fetchesWhileStarting: { deepSearch: number; document: number };
   // 首次发布并挂载内核和工具插件单独计时。用例内还会真正执行两次原地更新。
   beforeAll(async () => {
     loop = await startDefaultLoop();
+    fetchesWhileStarting = { deepSearch: loop.deepSearchFetch.mock.calls.length, document: loop.documentFetch.mock.calls.length };
     return loop.dispose;
   }, artifactTimeout);
 
   it("executes the default Loop from its fixed closure with Harness-owned policies", async ({ onTestFinished }) => {
     const { directory, sessions, runtime, agentRegistry, controls, sandboxStatus, deepSearchFetch, documentFetch, entered } = loop;
+    // The exact fetch counts below only mean what they say if starting the Harness fetched nothing.
+    expect(fetchesWhileStarting).toEqual({ deepSearch: 0, document: 0 });
     const harnesses = runtime.harnesses;
     // Existing core checkpoint policy stays a Host durability service.
     const failures: unknown[] = [];

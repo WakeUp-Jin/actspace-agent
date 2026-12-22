@@ -32,6 +32,7 @@
 - `apps/desktop`
   - 可以依赖 `packages/util/shared`
   - 通过本机回环连接访问独立服务，Electron 主进程不装配 Runtime
+  - 生产依赖里没有 `@actspace/agent-host`：主进程核对数据目录由谁持有只用 `@actspace/host-lock`。`dependencies` 连同各包的依赖都会装进安装包，装哪些包由 `scripts/test/desktop-runtime.test.mjs` 里的名单钉住
   - renderer 不能直接访问文件系统
 - `apps/cli`
   - 可以依赖 `packages/util/shared`
