@@ -163,8 +163,10 @@ if (!archive) {
       assert.equal(directory.length, 1, "The Host checks its admin directory once before it is ready:\n" + listed(children));
       assert.ok(startTime[0].at < directory[0].end && directory[0].at < startTime[0].end,
         "The start time probe and the admin directory check ran one after the other:\n" + JSON.stringify([startTime[0], directory[0]]));
-      // Host 等结果的只有上面两个。下面三种探测不拦就绪，有时赶在就绪之前启动，每种最多一个。
-      // 再多出一个就失败：Host 要等它的话，就绪要晚 0.2 秒上下（开机后头一次 2 秒上下）；说得出它为什么非在就绪之前不可，再加到这张表里。
+      // Host 等结果的只有上面两个。下面三种探测在后台做，就绪不等它们，有时赶在就绪之前启动，每种最多一个：
+      // pwsh 工具探测 PowerShell 的版本，两种沙箱后端探测自己能不能用。
+      // 表以外的子进程一个都不能有：Host 等它的话，就绪要晚 0.2 秒上下（开机后头一次 2 秒上下）。
+      // 确实要在就绪之前启动的，先说明原因，再加进这张表。
       const background = ["$PSVersionTable.PSVersion", "wxc-exec.exe --probe", "appcontainer.exe --probe"];
       const rest = children.filter(entry => entry !== startTime[0] && entry !== directory[0]);
       assert.deepEqual(rest.filter(entry => !background.some(mark => entry.command.includes(mark))).map(entry => entry.command), [],
