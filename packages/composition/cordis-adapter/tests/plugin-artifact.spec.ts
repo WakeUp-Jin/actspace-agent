@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
@@ -32,6 +32,18 @@ it("reuses concurrent identical publications and rejects corrupted reuse", async
   await writeFile(join(a.root, "dep.mjs"), 'export const value = "tampered";');
   await expect(verifyPluginArtifact(a)).rejects.toThrow("integrity");
   await expect(publishPluginArtifact(input)).rejects.toThrow("integrity");
+});
+it("only verifies an artifact that is already published, creating nothing under the artifact root", async () => {
+  const input = await fixture(); const first = await publishPluginArtifact(input);
+  // Creating or removing an entry in a directory sets its modification time to now.
+  const past = new Date("2001-01-01T00:00:00Z"); await utimes(input.artifactRoot, past, past);
+  expect(await publishPluginArtifact(input)).toEqual(first);
+  expect((await stat(input.artifactRoot)).mtime).toEqual(past);
+  // A different artifact is still staged and moved into place.
+  await writeFile(join(input.sourceRoot, "prompt.txt"), "changed");
+  const next = await publishPluginArtifact(input);
+  expect(await readFile(join(next.root, "prompt.txt"), "utf8")).toBe("changed");
+  expect((await readdir(input.artifactRoot)).sort()).toEqual([first.artifactId, next.artifactId].sort());
 });
 it("rejects incomplete imports, unapproved externals and nonliteral dynamic imports", async () => {
   const input = await fixture();

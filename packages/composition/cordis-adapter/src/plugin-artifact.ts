@@ -187,16 +187,17 @@ export async function publishPluginArtifact(input: PublishPluginArtifact): Promi
   } else files.set("package.json", Buffer.from('{"type":"module"}\n'));
   const manifest: PluginArtifactManifest = { schemaVersion: 1, plugin, files: [...files].sort(([a], [b]) => a.localeCompare(b)).map(([path, bytes]) => ({ path, integrity: artifactHash(bytes) })), sharedModules };
   const artifactId = identity(manifest);
+  const root = join(input.artifactRoot, artifactId);
+  // An artifact that is already published is only verified: no copy is staged for it.
+  try {
+    await lstat(root);
+    return await verifyPluginArtifact({ artifactId, root, manifest });
+  } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   await mkdir(input.artifactRoot, { recursive: true });
   const staging = await mkdtemp(join(input.artifactRoot, ".prepare-"));
-  const root = join(input.artifactRoot, artifactId);
   try {
     for (const [path, bytes] of files) { await mkdir(dirname(join(staging, path)), { recursive: true }); await writeFile(join(staging, path), bytes, { flag: "wx" }); }
     await writeFile(join(staging, manifestFile), canonical(manifest), { flag: "wx" });
-    try {
-      await lstat(root);
-      return await verifyPluginArtifact({ artifactId, root, manifest });
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     try { await rename(staging, root); }
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
