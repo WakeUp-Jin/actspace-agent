@@ -63,7 +63,9 @@ describe("Space 入口", () => {
     const user = userEvent.setup();
     renderWorkbench();
     await user.click(screen.getByRole("button", { name: /Agent 名册/ }));
-    expect(await screen.findByText("Agent 名册", { selector: "h1, h1 *" })).toBeTruthy();
+    // 标题栏和名册页各有一个这样的 h1。名册页是懒加载的，出现得早晚不定，所以不能要求「只找到一个」，这里认标题栏上的那个。
+    const headings = await screen.findAllByText("Agent 名册", { selector: "h1, h1 *" });
+    expect(headings.filter((heading) => heading.closest("h1")?.classList.contains("chrome-title"))).toHaveLength(1);
     expect(screen.queryByTitle("打开右侧面板")).toBeNull();
     expect(screen.queryByTitle("关闭右侧面板")).toBeNull();
   });
