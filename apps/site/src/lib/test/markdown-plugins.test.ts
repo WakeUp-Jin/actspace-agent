@@ -2,11 +2,12 @@ import { pathToFileURL } from "node:url";
 import { satteri } from "@astrojs/markdown-satteri";
 import { describe, expect, it } from "vitest";
 import { spaceCjk, spaceHastTree } from "../markdown/cjk-spacing.mjs";
+import { codeLanguage } from "../markdown/code-language.mjs";
 import { proseCjkSpacing, proseStructure } from "../markdown/prose-plugins.mjs";
 import { actspacePaperTheme } from "../markdown/shiki-theme.mjs";
 
 async function render(markdown: string, fileURL?: URL) {
-  const renderer = await satteri({ hastPlugins: [proseStructure(), proseCjkSpacing()] }).createRenderer({
+  const renderer = await satteri({ mdastPlugins: [codeLanguage()], hastPlugins: [proseStructure(), proseCjkSpacing()] }).createRenderer({
     syntaxHighlight: "shiki",
     shikiConfig: { theme: actspacePaperTheme },
   });
@@ -42,6 +43,14 @@ describe("prose structure plugins", () => {
     expect(code).toContain("<li>💡 列表里不转</li>");
   });
 
+  it("uses an italic paragraph right after an image as its caption instead of repeating the alt", async () => {
+    const { code } = await render("![面板](https://example.com/a.png)\n\n*面板。左栏是**统计**。*\n\n*单独一段斜体不动*\n\n正文\n\n*正文后面的斜体也不动*\n");
+    expect(code).toContain('<figure><img src="https://example.com/a.png" alt="面板"><figcaption>面板。左栏是<strong>统计</strong>。</figcaption></figure>');
+    expect(code).not.toContain("<p><em>面板");
+    expect(code).toContain("<p><em>单独一段斜体不动</em></p>");
+    expect(code).toContain("<p><em>正文后面的斜体也不动</em></p>");
+  });
+
   it("spaces blog headings but leaves docs headings (and their anchor slugs) untouched", async () => {
     const blog = await render("## Agent设计\n", pathToFileURL("src/content/blog/a.md"));
     expect(blog.code).toContain(">Agent 设计</h2>");
@@ -73,6 +82,13 @@ describe("prose structure plugins", () => {
     expect(code).toContain("<code>a**b**c</code>");
   });
 
+  it("wraps tables so the table can span the column while the wrapper scrolls", async () => {
+    const { code } = await render("| 名称 | 说明 |\n| --- | --- |\n| a | **b** |\n");
+    expect(code).toContain('<div class="table-wrap"><table>');
+    expect(code.match(/<table/g)).toHaveLength(1);
+    expect(code).toContain("<td><strong>b</strong></td>");
+  });
+
   it("drops empty paragraphs inside blockquotes", async () => {
     const { code } = await render("> 第一段\n>\n> &nbsp;\n>\n> 第二段\n");
     expect(code.match(/<p>/g)).toHaveLength(2);
@@ -86,5 +102,37 @@ describe("prose structure plugins", () => {
     expect(code).not.toMatch(/<pre[^>]*style=/);
     expect(code).toContain("const</span>");
     expect(code).toContain("文字 <code>code</code> 文字");
+  });
+
+  it("highlights fences whose language name is capitalised", async () => {
+    const { code } = await render("```TypeScript\nconst a = 1;\n```\n\n```Plain\nmy-project/\n```\n");
+    expect(code).toContain('<div class="code" data-lang="typescript"><div class="code-bar"><span class="code-lang">TypeScript</span>');
+    expect(code).toContain("const</span>");
+    expect(code).toContain('data-lang="text"><div class="code-bar"><span class="code-lang">Text</span>');
+  });
+
+  it("soft-wraps code blocks that hold prose and drops their line numbers", async () => {
+    const sentence = "重要：避免使用此工具运行查找、搜索、读取、编辑这些命令，除非得到明确指示，或者已经确认专用工具无法完成你的任务，请优先使用对应的专用工具。";
+    const { code } = await render(`\`\`\`markdown\n**短句**\n\`\`\`\n\n\`\`\`js\nconst prompt = "${sentence}";\n\`\`\`\n\n\`\`\`js\nconst url = "${"a".repeat(140)}";\n\`\`\`\n`);
+    const cards = code.split(/(?=<div class="code(?: code-wrap)?" data-lang)/).filter((part) => part.startsWith("<div class=\"code"));
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).toContain('<div class="code code-wrap" data-lang="markdown">');
+    expect(cards[1]).toContain('<div class="code code-wrap" data-lang="js">');
+    expect(cards[0]).not.toContain("code-gutter");
+    expect(cards[1]).not.toContain("code-gutter");
+    expect(cards[2]).toContain('<div class="code" data-lang="js">');
+    expect(cards[2]).toContain("code-gutter");
+  });
+
+  it("gives code blocks over 80 lines a hidden expand button and leaves the code whole", async () => {
+    const block = (count: number) => `\`\`\`ts\n${Array.from({ length: count }, (_, i) => `const line${i + 1} = ${i + 1};`).join("\n")}\n\`\`\`\n`;
+    const { code } = await render(`${block(80)}\n${block(81)}`);
+    const cards = code.split(/(?=<div class="code[^"]*" data-lang)/).filter((part) => part.startsWith("<div class=\"code"));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toContain('<div class="code" data-lang="ts">');
+    expect(cards[0]).not.toContain("code-fold");
+    expect(cards[1]).toContain('<div class="code code-long" data-lang="ts">');
+    expect(cards[1]).toContain('<button type="button" class="code-fold" aria-expanded="true" hidden>展开全部 81 行</button>');
+    expect(cards[1]).toContain("line81");
   });
 });
