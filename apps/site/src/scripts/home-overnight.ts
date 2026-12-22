@@ -8,12 +8,13 @@
 // 钉住的条件是面板在页头下面放得下一整块，并且没开「减少动态效果」。不满足时不钉，停在早上，点时间线直接换画面。
 // 时间线的按钮和「批准」在 HTML 里是停用 / 隐藏的，脚本跑起来才放开：没有脚本时不留点了没反应的按钮。
 
-/** 前四个阶段各占多少滚动距离，单位是 unit（约 0.42 个视口高）。第一个阶段在面板钉住之前已经走了一段，所以短。 */
-const SPANS = [0.5, 1, 1.1, 1.1];
+/** 前四个阶段各占多少滚动距离，单位是 unit（约 0.3 个视口高）。第一个阶段在面板钉住之前已经走了一段，所以短。
+    整夜加起来约 1.5 个视口高：再长，下面的「ActSpace 有何不同」离页首太远；再短，滚一下就跳过一个阶段。 */
+const SPANS = [0.5, 1, 1.05, 1.05];
 /** 第五个阶段：先停一会儿（夜里的活做完了），再用一段距离天亮；天亮以后留一小段才松开。 */
-const WAIT = 0.45;
-const DAWN = 0.75;
-const TAIL = 0.35;
+const WAIT = 0.4;
+const DAWN = 0.7;
+const TAIL = 0.25;
 /** 一个阶段的前多少用来让画面里的东西出现，剩下的留着看。 */
 const REVEAL = 0.72;
 /** 面板离钉住的位置还有多少个视口高时，第一个阶段就开始走。 */
@@ -110,7 +111,7 @@ export function initializeOvernight(): void {
       pinned = false;
       return;
     }
-    const unit = Math.min(Math.max(height * 0.42, 300), 440);
+    const unit = Math.min(Math.max(height * 0.3, 210), 320);
     lead = height * LEAD;
     let at = 0;
     starts = [-lead, ...items.slice(0, last - 2).map((_, index) => (at += (SPANS[index] ?? 1) * unit))];
@@ -149,7 +150,7 @@ export function initializeOvernight(): void {
     if (at === last) return (dawnTo + length) / 2;
     const from = starts[at - 1];
     const to = starts[at] ?? dawnFrom;
-    return Math.max(0, from + (to - from) * (at === last - 1 ? 0.5 : 0.85));
+    return Math.max(0, from + (to - from) * 0.85);
   };
 
   buttons.forEach((button, index) => {
