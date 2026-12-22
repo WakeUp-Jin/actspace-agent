@@ -234,7 +234,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-23 [类型收窄不会删除运行时字段](2026-10/20261023-structural-types-and-object-spread.md)
 - 2026-11 [改 vitest 的分片数，会换掉每一片里替懒加载页面付冷转译的那条用例](2026-11/vitest-shard-count-moves-lazy-cold-load.md)
 
-## 布局、滚动、浮层与样式（35）
+## 布局、滚动、浮层与样式（36）
 
 CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜色与设计 token。
 
@@ -273,6 +273,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-10-23 [虚拟滚动画布：内容宽度与可视宽度要分开](2026-10/20261023-virtual-canvas-viewport-width.md)
 - 2026-10-24 [浮层自动翻转为什么仍会越出屏幕](2026-10/20261024-popover-available-height.md)
 - 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
+- 2026-12 [入场动画播完留下的 transform，会让里面带滚动区域的行当不了滚动锚点](2026-12/retained-transform-breaks-scroll-anchoring.md)
 
 ## Electron 打包、发布与工程（8）
 
