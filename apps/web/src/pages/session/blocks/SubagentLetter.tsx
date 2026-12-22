@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from "react";
 import { agentMessageBody, type MessageBlock } from "@actspace/shared";
 import type { SubagentCardStatus } from "@actspace/client/sessions";
-import { cx } from "../../../ui/cx";
+import { cn } from "../../../ui/cn";
 import { AssistantText } from "./AssistantText";
 import { Pressable } from "../../../ui/Pressable";
 
@@ -26,10 +26,10 @@ export function SubagentLetter({ block }: { readonly block: Extract<MessageBlock
       <div className="flex h-8 min-w-0 items-center gap-2 bg-surface-subtle px-3 text-act-sm">
         <span className="min-w-0 flex-1 truncate text-text-muted" title={block.title}>{block.title}</span>
         <span className="shrink-0 text-act-xs text-info">来信</span>
-        {status ? <span className={cx("shrink-0 text-act-xs", status === "running" ? "text-operational" : status === "failed" ? "text-danger" : "text-text-faint")}>{STATUS_TEXT[status]}</span> : null}
+        {status ? <span className={cn("shrink-0 text-act-xs", status === "running" ? "text-operational" : status === "failed" ? "text-danger" : "text-text-faint")}>{STATUS_TEXT[status]}</span> : null}
       </div>
       <div className="border-t border-line px-3 pt-1.5 pb-2 text-act-md">
-        <div className={cx(long && !open && "max-h-[9.9em] overflow-hidden")}><AssistantText content={body} /></div>
+        <div className={cn(long && !open && "max-h-[9.9em] overflow-hidden")}><AssistantText content={body} /></div>
         {long ? <Pressable className="hit mt-1 w-auto rounded-act-xs text-act-xs text-text-muted" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "收起" : "展开"}</Pressable> : null}
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Pressable } from "../../../ui/Pressable";
-import { cx } from "../../../ui/cx";
+import { cn } from "../../../ui/cn";
 
 export type ToolLineProps = {
   /** 动作（读取了 3 个文件 / 编辑了 nginx.conf）。 */
@@ -22,10 +22,10 @@ export type ToolLineProps = {
 export function ToolLine({ verb, target, extra, running = false, error = false, open, onToggle, title, children }: ToolLineProps) {
   const content = (
     <>
-      <span className={cx("tl-verb", running && "shimmer-text")}>{verb}</span>
+      <span className={cn("tl-verb", running && "shimmer-text")}>{verb}</span>
       {target ? <span className="tl-target" title={title}>{target}</span> : null}
       {extra}
-      {onToggle ? <ChevronRight size={14} aria-hidden className={cx("transition-transform duration-(--motion-fast)", open && "rotate-90")} /> : null}
+      {onToggle ? <ChevronRight size={14} aria-hidden className={cn("transition-transform duration-(--motion-fast)", open && "rotate-90")} /> : null}
     </>
   );
   return (

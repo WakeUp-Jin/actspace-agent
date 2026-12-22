@@ -28,6 +28,7 @@
 | 间距走 4px 网格的 Tailwind 刻度，不写 `p-[7px]`、`gap-[3px]` 这类任意值；改到有存量的文件顺手收到相邻刻度 | [视觉 token](front-视觉token规范.md) §6 | `pnpm check:frontend-tokens`（间距任意值数只许减） |
 | 图标只用 lucide 规范名（不用 `Loader2`、`Trash2`、`AlertTriangle` 这类别名），同一含义只用一个图标，`size` 用档位，业务组件不传 `strokeWidth` | [视觉 token](front-视觉token规范.md) §12 | `pnpm check:frontend-tokens`（命名与线宽）；尺寸靠评审 |
 | 普通 UI 样式写在组件的 Tailwind utility 里，不往全局 CSS 加；新增全局样式先确认归属和 cascade layer | [视觉 token](front-视觉token规范.md) §11 | 评审 |
+| 拼类名用 `R/components/ui/cn` 的 `cn(...)`，条件写成 `cond && "…"`；不用模板字符串拼 `className`，存量的改到时顺手换 | [视觉 token](front-视觉token规范.md) §11 | 评审 |
 
 ## 3. 组件与弹层
 
@@ -36,6 +37,7 @@
 | 看起来是按钮的，用 `R/components/ui/Button` / `IconButton`；保留原生 `<button>` 的要写 `type="button"` 并有可见 focus | [组件规范](front-组件与交互模式规范.md) §2 | `pnpm check:frontend-tokens`（原生按钮数只许减） |
 | 对话框、确认框、菜单、右键菜单、下拉、浮层、悬停卡片只用 `R/components/ui/` 的原语；业务组件不写 `createPortal`、`role="dialog"`，也不为关弹层自己监听 Escape 或 document 点击 | [组件规范](front-组件与交互模式规范.md) §4 | `pnpm check:frontend-tokens` |
 | 只有图标的按钮必须有可读名称和 Tooltip | [组件规范](front-组件与交互模式规范.md) §3 | 评审 |
+| 悬停时才显示或隐藏的东西，键盘焦点进到这一行时也要一样：`group-hover…:opacity-100` 这类显隐在同一个类名字符串里配上 `group-has-[:focus-visible]…:` 等聚焦变体 | [组件规范](front-组件与交互模式规范.md) §8 | `pnpm check:frontend-tokens` |
 | 开关用 `R/components/ui/Switch`，复选框用 `R/components/ui/Checkbox`：一拨就生效的设置用开关，要点「提交」「保存」才生效的选项用复选框；业务组件不写 `<input type="checkbox">` 和 `role="switch"` | [组件规范](front-组件与交互模式规范.md) §11 | `pnpm check:frontend-tokens` |
 | 新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时，外面包 `R/components/ui/ErrorBoundary`，渲染抛错只换掉这一块 | [组件规范](front-组件与交互模式规范.md) §1 | 评审；现有各处（组件规范 §1 的表）由 `R/test/error-boundary.test.tsx` 覆盖 |
 | 一件事做完了、有东西在等用户答复，要让读屏软件知道时，调 `R/components/ui/LiveAnnouncer` 的 `useAnnounce()` 念一句；会一直变的容器（流式内容、列表、计时）不加 `aria-live` | [组件规范](front-组件与交互模式规范.md) §1 | 评审 |

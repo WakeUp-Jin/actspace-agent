@@ -260,6 +260,7 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 - 普通页面和组件样式不往全局 CSS 加；新增全局样式先判断属于上表哪一行。
 - 默认不用 `@apply`；不要把旧的 `.usage-*`、`.sidebar-*` 类名翻译成 `@apply` 再留着。
 - className 过长就提成 React 组件或局部常量，不回到大 CSS 文件。
+- 拼类名用 `cn(...)`（桌面端 `components/ui/cn.ts`，Web 端 `apps/web/src/ui/cn.ts`），条件写成 `cond && "…"`。`cn` 只丢掉假值再用空格连起来，不会让后写的类盖过先写的：同一个属性给了两个 utility 时谁生效不看书写顺序，见[同属性冲突](../../learnings/2026-09/20260926-tailwind-utility-conflict-order.md)。存量里用模板字符串拼的 `className`（2026-12-22：桌面端 128 个文件 313 处，Web 端 1 处）改到那个文件时顺手换成 `cn`，新代码不这样写。
 - 任意值（`w-[…]`）只用于大数字 `clamp()`、特殊 grid、窗口尺寸等确实需要的地方。
 
 ## 12. 图标
@@ -294,6 +295,6 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 
 ## 13. 检查命令
 
-- `pnpm check:frontend-tokens`：禁止 `text-[Npx]`、Tailwind 默认字号、`leading-[…]`、`font-bold`、样式文件里的字号字面量（§5.3，轨迹页样式除外）、`rounded-[…]`、`z-[N≥3]`、`duration-[…]` / `duration-N`、Tailwind 调色板色名、彩色焦点环、旧冷色阴影、JSX 里的 `strokeWidth=`、§12 表格左列的 lucide 导入名、用了 `animate-[rise-in_…]` 却没有写 `[overflow-anchor:none]` 的类名（[中间消息区规范](front-中间消息区规范.md)「入场动画」）；确认引用的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*` 都有定义；原生 `<button>` 数量不得超过基线；间距任意值（§6）数量不得超过 `scripts/spacing-literal-baseline.json`；`createPortal`、`role="dialog"` 只能在 `components/ui/`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
+- `pnpm check:frontend-tokens`：禁止 `text-[Npx]`、Tailwind 默认字号、`leading-[…]`、`font-bold`、样式文件里的字号字面量（§5.3，轨迹页样式除外）、`rounded-[…]`、`z-[N≥3]`、`duration-[…]` / `duration-N`、Tailwind 调色板色名、彩色焦点环、旧冷色阴影、JSX 里的 `strokeWidth=`、§12 表格左列的 lucide 导入名、用了 `animate-[rise-in_…]` 却没有写 `[overflow-anchor:none]` 的类名（[中间消息区规范](front-中间消息区规范.md)「入场动画」）、只在悬停时显示或隐藏而键盘聚焦时不跟着变的类名（[组件规范](front-组件与交互模式规范.md) §8 第 6 条）；确认引用的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*` 都有定义；原生 `<button>` 数量不得超过基线；间距任意值（§6）数量不得超过 `scripts/spacing-literal-baseline.json`；`createPortal`、`role="dialog"` 只能在 `components/ui/`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
 - `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整，`base.css` 在这三个分支都声明了 `color-scheme`，四档文字色在八种底色上满足对比度门槛（§2），轨迹页的类别色按三个分支重算后满足门槛（§2），强调色调色板与 CSS 块一一对应并满足对比度，组件无黑白与任意值颜色字面量，占位符不用 `text-subtle`，`var(--act-*)` 没给回退值时引用的变量必须有定义（删掉或改名 token 后漏改的引用不会报错，只会让那条声明失效）。
 - 两个命令都同时扫描 `apps/web/src`，web 没有字面量例外。

@@ -47,7 +47,7 @@
 规则：
 
 1. 看起来是按钮的用 `Button` / `IconButton`；只要样式不要元素时用导出的 `buttonClass()` / `iconButtonClass()`。
-2. `className` 只放布局和显隐（margin、宽度、`opacity-0 group-hover:opacity-100`），不传字号、圆角、颜色去覆盖 variant。
+2. `className` 只放布局和显隐（margin、宽度、`opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100`），不传字号、圆角、颜色去覆盖 variant。悬停才显示的按钮要同时写键盘聚焦时的显示，见第 8 节第 6 条。
 3. `IconButton` 的 `label` 必填，同时是 `aria-label` 和默认 Tooltip；所在控件已有可见文字时传 `tooltip={false}`。
 4. 整块可点的区域（表格行展开、卡片、表头排序）用 `PlainButton` 或原生 `<button type="button">`，必须有可见 focus。
 5. 菜单项、下拉选项在原语内部（`MenuItem`、`Select` 选项），业务组件不写 `<button>`。尺寸或默认透明度不在 IconButton 档位里、要靠覆盖颜色才能维持外观的按钮，保留原生，不为凑数改。
@@ -127,6 +127,7 @@
 3. 键盘必须能到达并操作：Tab 顺序合理，菜单 ↑↓ / Home / End / Enter，标签 ← → / Home / End，Esc 关最上层且焦点回触发器。
 4. 键盘焦点的外观见 [视觉 token 规范](front-视觉token规范.md) 第 3 节；hover、focus 不改变布局尺寸。
 5. 侧栏、右侧面板等窄窗口下的覆盖层，Esc 只在没有浮层已处理该次按键时才关闭覆盖层。
+6. 悬停时才显示或隐藏的东西（行尾的操作按钮、标签的关闭按钮、换成「打开」的提示文字、和它叠在一起被换掉的图标），键盘焦点进到这一行时也要一样地显示或隐藏。写法是在同一个类名字符串里，给 `group-hover…:opacity-100`、`:opacity-0`、`:hidden`、`:inline` 这类显隐配上同一个工具类的聚焦变体：默认用 `group-has-[:focus-visible]…:`，它只认键盘焦点，鼠标点过之后不会留着；要让鼠标点进去后也一直显示的（行里有输入框）用 `group-focus-within…:`；被藏起来的元素自己能聚焦时再加 `focus-visible:`。`pnpm check:frontend-tokens` 拦没配的写法。
 
 ## 9. 对标与 demo
 

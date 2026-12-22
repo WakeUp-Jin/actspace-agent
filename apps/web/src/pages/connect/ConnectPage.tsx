@@ -6,7 +6,7 @@ import { useHosts, useHostsStore } from "../../connection/use-hosts";
 import { Button } from "../../ui/Button";
 import { HeaderButton } from "../../ui/PageHeader";
 import { Pressable } from "../../ui/Pressable";
-import { cx } from "../../ui/cx";
+import { cn } from "../../ui/cn";
 import { describeConnectError, type ConnectField, type ConnectMessage } from "./connect-errors";
 import { canReadClipboard } from "../../ui/clipboard";
 
@@ -58,7 +58,7 @@ export function ConnectPage() {
           <p className="m-0 mb-6 text-act-md leading-relaxed text-text-muted">在服务器上运行 ActSpace 后，终端会显示一条连接码。粘贴到下面，或手动填写地址和配对码。</p>
           <label htmlFor="connect-code" className="text-act-xs font-medium text-text-faint">连接码</label>
           <div className="relative">
-            <input id="connect-code" value={code} onChange={event => { setCode(event.target.value); setError(null); }} placeholder="actspace://43.142.183.224:4317/K7QD-M2XP" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-invalid={error?.field === "connection-code" || undefined} aria-describedby="connect-code-error" className={cx("connect-field pr-[88px] font-mono text-act-md", error?.field === "connection-code" && "is-invalid")} />
+            <input id="connect-code" value={code} onChange={event => { setCode(event.target.value); setError(null); }} placeholder="actspace://43.142.183.224:4317/K7QD-M2XP" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-invalid={error?.field === "connection-code" || undefined} aria-describedby="connect-code-error" className={cn("connect-field pr-[88px] font-mono text-act-md", error?.field === "connection-code" && "is-invalid")} />
             {canReadClipboard() && <Pressable onClick={() => void paste()} className="hit absolute right-1.5 top-[12px] inline-flex h-[34px] w-auto items-center gap-1.5 rounded-act-md bg-surface-subtle px-3 text-act-base font-medium text-text-main"><ClipboardPaste size={14} aria-hidden />粘贴</Pressable>}
           </div>
           <FieldError id="connect-code-error" message={at("connection-code")} />
@@ -66,11 +66,11 @@ export function ConnectPage() {
           <div className="grid grid-cols-[1.35fr_1fr] gap-3">
             <div>
               <label htmlFor="connect-address" className="text-act-xs font-medium text-text-faint">服务器地址</label>
-              <input id="connect-address" value={address} onChange={event => { setAddress(event.target.value); setError(null); }} placeholder="IP:端口" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-invalid={error?.field === "address" || undefined} aria-describedby="connect-address-error" className={cx("connect-field font-mono text-act-md", error?.field === "address" && "is-invalid")} />
+              <input id="connect-address" value={address} onChange={event => { setAddress(event.target.value); setError(null); }} placeholder="IP:端口" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-invalid={error?.field === "address" || undefined} aria-describedby="connect-address-error" className={cn("connect-field font-mono text-act-md", error?.field === "address" && "is-invalid")} />
             </div>
             <div>
               <label htmlFor="connect-pair" className="text-act-xs font-medium text-text-faint">配对码</label>
-              <input id="connect-pair" value={pairCode} onChange={event => { setPairCode(event.target.value); setError(null); }} placeholder="XXXX-XXXX" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} aria-invalid={error?.field === "code" || undefined} aria-describedby="connect-pair-error" className={cx("connect-field font-mono text-act-md uppercase", error?.field === "code" && "is-invalid")} />
+              <input id="connect-pair" value={pairCode} onChange={event => { setPairCode(event.target.value); setError(null); }} placeholder="XXXX-XXXX" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} aria-invalid={error?.field === "code" || undefined} aria-describedby="connect-pair-error" className={cn("connect-field font-mono text-act-md uppercase", error?.field === "code" && "is-invalid")} />
             </div>
           </div>
           <FieldError id="connect-address-error" message={at("address")} />
