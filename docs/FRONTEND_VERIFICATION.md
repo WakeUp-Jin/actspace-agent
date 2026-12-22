@@ -50,7 +50,7 @@ pnpm build
 | `empty`（默认） | 无会话，一个「默认工作区」 | 首次启动空态、新建会话、Composer 各形态、设置页、浅深主题、窄窗。不覆盖有历史的状态与首次启动建目录（main 单测覆盖） |
 | `no-workspace` | 无会话，唯一工作区已从侧栏移除 | 发送按钮禁用并提示「请先选择工作区」。mock 的目录选择器总是取消，选择文件夹后的恢复由 Electron 验 |
 | `streaming` | 两个会话；打开「检查 bridge 调用方」约 300ms 后开始流式并停在运行态 | 「生成中」界面、流式中切会话再切回、运行中发送进入队列 / 引导 / 撤回。不覆盖回复完成后的工具细节 |
-| `long-session` | 40 轮长会话（含代码块）+ 一个短会话 | 长列表滚动、分组、早期历史加载；会话区只挂载末尾一段（打开时 20 轮，往上翻分批挂回，点回到底部按钮后收回）；右侧 Context 面板（有会话的场景都返回完整 mock 数据，`mock/context-panel-fixture.ts`）、会话行跳轨迹。不覆盖真实分页边界 |
+| `long-session` | 40 轮长会话（含代码块）+ 一个短会话 | 长列表滚动、分组、早期历史加载；会话区只挂载末尾一段（打开后 20 轮，往上翻分批挂回，点回到底部按钮、自己滚回最底下后收回；从别的会话切回来时分几步挂齐）；右侧 Context 面板（有会话的场景都返回完整 mock 数据，`mock/context-panel-fixture.ts`）、会话行跳轨迹。不覆盖真实分页边界 |
 | `context-pagination` | 长会话 + 620 个额外工具条目，初始历史失败、重试后同步；路径活跃满 100、睡眠 1284 条多页，每页 400ms 延迟，首次读睡眠失败一次 | Context 错误 / 重试、条件刷新、加载更多、全文分段、路径满额提示与分页重试。不证明真实 SQLite、Loop 或披露引擎 |
 | `approval-pending` | 会话停在高风险 `bash`（`rm -rf …`）审批 | 审批卡片、允许 / 拒绝、刷新后经 `approvals.listPending` 恢复。不覆盖真实工具执行 |
 | `approval-prefix` | `pnpm test` 待审批，含 command_prefix 建议 | 三按钮、会话授权文案、主题布局。不覆盖授权复用与持久化 |
@@ -90,10 +90,13 @@ pnpm build
 
 - 组件预览页在 `apps/desktop/src/renderer/test/fixtures/*-preview.html`（开发服务器直接打开，`?theme=dark` 切深色），只调用组件，不走 IPC；它们是代表场景，不能签收产品入口。
 - 真实 Chromium 布局回归：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
-- 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`。脚本在 `?mock=long-session`（40 轮，打开时只挂载末尾 20 轮）里查三件事：
+- 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`。脚本在 `?mock=long-session`（40 轮，打开时只挂载末尾 20 轮）里查六件事：
   - 上下各滚 48 次，核对屏外消息首次排版时的每步位移、往返误差和回底按钮。
   - 把视口上沿对到一张提问卡片中间，让上面的一轮变高再变回去，核对卡片不动（提问卡片留着入场动画的 `transform`，要靠 `[overflow-anchor:none]` 让出锚点）。
   - 一格一格翻到顶，核对前面的轮分批挂回、每一格内容的位移都等于滚轮的距离；再点回到底部，核对收回到末尾 20 轮。
+  - 往上翻到挂回一批，再用滚轮一格一格滚回最底下：还在滚的时候挂着的轮数不变、每一格的位移等于滚轮的距离，到底之后收回到末尾 20 轮，视图还在底部。
+  - 再挂回一批，选中最上面一轮的文字后滚回最底下：轮数不变；清掉选区、再滚一下，才收回。
+  - 切到短会话再切回来：第一次提交挂的轮少于 20、已经够滚动，之后补齐到 20 轮，这中间画出来的每一帧都贴着底部。
 - 小控件的边界回归用 `pnpm --filter @actspace/desktop test:control-bounds`，查四件事。一、模型菜单的 Options 面板四边都在窗口里：`?mock=long-session` 和 `?mock=empty` 各在 480、560、900px 宽下打开，再加一个独立页面，里面是只有一个模型、所有推理档位都能选的菜单（菜单最矮、面板最高）。二、侧栏工作区行的折叠按钮：图标外 3px 还点得到、5px 点不到，点图标旁边能折叠。三、侧栏会话行：30px 行高里每一行像素都点得到标题按钮，又不伸进上下相邻的行；点第一行像素和最后一行像素都能选中会话；重命名的输入框没有被盖住。四、关闭的 `Switch` 的描边在八种底色上对比度 ≥ 3:1，浅色、深色各量一遍。
 - 给 `?mock=` 场景写这类脚本时注意两点。浏览器 mock 每开一个新的浏览器上下文都会弹出插件提示（约 12 秒后自己消失），它压在输入框工具行上面，要点输入框附近的控件就先把它关掉（「关闭插件提示」按钮）。`elementFromPoint(x, y)` 在 Chrome 里判断的是左上角在 (x, y) 的那 1×1 像素有没有碰到元素，带小数的坐标会把元素上边、左边外侧不到 1px 的地方也算成点中，Playwright 用小数坐标点击时也一样：探测边缘的断言要留出 1px 的余量。
 - 上面四个脚本每个代码 PR 都在 CI 的「桌面端浏览器回归」里跑（见 [CI/CD](CICD.md)）。本地跑只要求本机装有 Chrome：`playwright-core` 是 desktop 的开发依赖，脚本用它打开系统的 Chrome（`channel: "chrome"`），不下载 Playwright 自带的浏览器。改到会话滚动、Composer `+` 面板、文件授权范围弹层、模型菜单、侧栏工作区行、侧栏会话行或 `Switch` 时，可以先在本地跑对应的那一个，不用等 CI。
