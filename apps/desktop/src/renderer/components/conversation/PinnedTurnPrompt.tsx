@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useRef, type RefObject } from "react";
-import { cx } from "../ui/Button";
+import { cn } from "../ui/cn";
 import { getLatestTodoMessage, pickActiveTurnId, userMessageSummary, type ConversationTurn } from "./turns";
 
 // 提问卡片跟着内容滚走；滚出视野后在消息区顶部叠一条一行高的同款卡片（参考 Cursor）。
@@ -110,7 +110,7 @@ export function PinnedTurnPrompt({
 
   return (
     <div className={PINNED_LAYER_CLASS}>
-      <div className={cx(PINNED_WRAP_CLASS, className)}>
+      <div className={cn(PINNED_WRAP_CLASS, className)}>
         <div className={PINNED_CARD_CLASS} data-testid="pinned-turn-prompt">
           <button
             type="button"

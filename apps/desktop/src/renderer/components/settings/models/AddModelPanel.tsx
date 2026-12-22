@@ -2,7 +2,8 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import type { ConnectionModelInput, ModelOverrides, ModelPreviewResult } from "@actspace/shared";
 import { modelConnectionsApi } from "../../../api/model-connections";
-import { Button, cx } from "../../ui/Button";
+import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { SettingsInput } from "../SettingsPrimitives";
 import { ModelFields, type FieldsChange } from "./model-fields";
 import { CARD_FRAME, MoreToggle } from "./ModelCard";
@@ -84,7 +85,7 @@ export function AddModelPanel({ connectionId, onAdd, onCancel }: { connectionId:
   }
 
   return (
-    <div className={cx(CARD_FRAME, "border-line-strong")} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
+    <div className={cn(CARD_FRAME, "border-line-strong")} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
       <div className="flex gap-1.5 max-[600px]:flex-col">
         <SettingsInput width="full" mono autoFocus value={apiModel} onChange={(event) => changeId(event.target.value)} onKeyDown={enter} placeholder="模型 ID" aria-label="模型 ID" className="h-[34px] flex-[1.4]" />
         <SettingsInput width="full" value={label} onChange={(event) => setLabel(event.target.value)} onKeyDown={enter} placeholder="显示名称（可选）" aria-label="显示名称" className="h-[34px] flex-1" />
