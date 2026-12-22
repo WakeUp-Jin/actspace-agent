@@ -148,6 +148,52 @@ try {
   await page.mouse.wheel(0, 120);
   await mountedBecomes(MOUNTED_TURNS, "with the selection gone, the next scroll that ends at the bottom should take the turns away");
   assert.ok((await measure()).gap <= 1, "taking the earlier turns away should leave the view at the bottom");
+
+  // Switching back to the long session: the first commit mounts only the turns that fit the viewport, the rest of the
+  // tail follows while the main thread is idle, and every frame on the way is at the bottom.
+  await page.getByText("整理 renderer 状态层", { exact: true }).first().click();
+  await mountedBecomes(1, "the other session should open");
+  await page.evaluate(() => {
+    const read = () => {
+      const el = document.querySelector('section[aria-label="会话消息"]');
+      if (!el) return null;
+      return {
+        turns: el.querySelectorAll("[data-conversation-turn-id]").length,
+        gap: el.scrollHeight - el.scrollTop - el.clientHeight,
+        room: el.scrollHeight - el.clientHeight,
+      };
+    };
+    const record = { commits: [], frames: [] };
+    window.__sessionSwitch = record;
+    new MutationObserver(() => {
+      const now = read();
+      if (now && now.turns !== record.commits.at(-1)?.turns) record.commits.push(now);
+    }).observe(document.body, { childList: true, subtree: true });
+    // A task posted from an animation frame runs right after that frame is painted.
+    const painted = new MessageChannel();
+    painted.port1.onmessage = () => {
+      const now = read();
+      if (now) record.frames.push(now);
+    };
+    const tick = () => {
+      painted.port2.postMessage(0);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByText("排查 Desktop 前端重构遗留问题", { exact: true }).first().click();
+  await page.waitForFunction((count) => window.__sessionSwitch.frames.at(-1)?.turns === count, MOUNTED_TURNS, { timeout: 5000 });
+  await measure();
+  const switched = await page.evaluate(() => window.__sessionSwitch);
+  const opened = switched.commits.find((commit) => commit.turns > 1);
+  assert.ok(opened, "the long session should open again");
+  assert.ok(opened.turns < MOUNTED_TURNS, `the first commit after the switch mounted ${opened.turns} turns`);
+  // More than the distance at which the scroll-to-bottom button appears: nothing has to be mounted just to leave room to scroll.
+  assert.ok(opened.room > 80, `the turns mounted first overflow the viewport by ${opened.room}px`);
+  assert.equal(switched.commits.at(-1).turns, MOUNTED_TURNS, "the rest of the tail should follow");
+  for (const frame of switched.frames) {
+    assert.ok(frame.gap <= 1, `a frame after the switch was ${frame.gap}px away from the bottom with ${frame.turns} turns mounted`);
+  }
 } finally {
   await browser?.close();
   await server.close();

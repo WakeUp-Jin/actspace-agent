@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, within, type RenderResult } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within, type RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
-import { MOUNT_STEP, MOUNTED_TURNS } from "../components/conversation/mounted-turns";
+import { MOUNT_STEP, MOUNTED_TURNS, openingTurns } from "../components/conversation/mounted-turns";
 import { RightPanelProvider } from "../components/right-panel/RightPanelContext";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { SessionBrowseContext, type SessionBrowseState } from "../session/SessionBrowseContext";
@@ -85,10 +85,25 @@ async function open(messages: MessageBlock[], options?: ConversationOptions) {
   return view;
 }
 
-/** 这个会话的消息变了，或者换了一个会话。 */
+/**
+ * 这个会话的消息变了，或者换了一个会话。
+ * 换会话、回退之后先只挂视口里放得下的几轮，末尾一段剩下的空闲时分批补：等它补齐。
+ */
 async function update(view: RenderResult, messages: MessageBlock[], options?: ConversationOptions) {
   view.rerender(conversation(messages, options));
   await act(async () => {});
+  const tail = Math.min(MOUNTED_TURNS, messages.filter((message) => message.kind === "user").length);
+  await waitFor(() => expect(mountedCount()).toBeGreaterThanOrEqual(tail));
+}
+
+/** 换到另一个会话，停在第一帧：补齐用的计时器由用例自己推。 */
+function switchTo(view: RenderResult, messages: MessageBlock[], sessionId: string) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  view.rerender(conversation(messages, { sessionId }));
+}
+/** 主线程空下来一次（jsdom 里没有 requestIdleCallback，补齐退回计时器）。 */
+function idle() {
+  act(() => { vi.advanceTimersByTime(1); });
 }
 
 function browseWithEarlier(loadEarlier: () => Promise<void>): SessionBrowseState {
@@ -113,8 +128,10 @@ function endScroll() {
   fireEvent(viewport(), new Event("scrollend"));
 }
 const turnSection = (number: number) => within(viewport()).getByText(`第 ${number} 轮提问`).closest<HTMLElement>(TURN_SELECTOR)!;
+const rowsWithoutEntry = (section: HTMLElement) => Array.from(section.querySelectorAll<HTMLElement>(".message-row")).map((row) => row.style.getPropertyValue("animation") === "none");
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   window.getSelection()?.removeAllRanges();
 });
@@ -389,6 +406,74 @@ describe("ConversationView mounted turns", () => {
     expect(mountedCount()).toBe(MOUNTED_TURNS);
     expect(isMounted(141)).toBe(true);
     expect(isMounted(140)).toBe(false);
+  });
+
+  it("opens the next session with the turns that fit the viewport, then fills the tail a step at a time while idle", async () => {
+    fakeLayout();
+    const view = await open(turnMessages(50));
+    switchTo(view, turnMessages(60, 101), "session-2");
+    // 视口 400px：最矮的轮放得下 3 轮，再加 1 轮。
+    const opening = openingTurns(VIEWPORT_HEIGHT);
+    expect(opening).toBe(4);
+    expect(mountedCount()).toBe(opening);
+    expect(isMounted(157)).toBe(true);
+    expect(isMounted(156)).toBe(false);
+    expect(viewport().scrollTop).toBe(bottom());
+
+    for (const mounted of [opening + MOUNT_STEP, opening + MOUNT_STEP * 2, opening + MOUNT_STEP * 3, MOUNTED_TURNS]) {
+      idle();
+      expect(mountedCount()).toBe(mounted);
+      // 上面多出来的高度不把视图顶离底部。
+      expect(viewport().scrollTop).toBe(bottom());
+    }
+    expect(isMounted(141)).toBe(true);
+    expect(isMounted(140)).toBe(false);
+    // 补齐就停。
+    idle();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+    // 补上的轮不播入场动画，打开时挂载的轮照常。
+    expect(rowsWithoutEntry(turnSection(141))).toEqual([true, true]);
+    expect(rowsWithoutEntry(turnSection(160))).toEqual([false, false]);
+  });
+
+  it("stops filling the tail once the reader scrolls up, and picks it up when they are back at the bottom", async () => {
+    fakeLayout();
+    const view = await open(turnMessages(50));
+    switchTo(view, turnMessages(60, 101), "session-2");
+    idle();
+    expect(mountedCount()).toBe(9);
+    // 跟随写入引起的滚动事件。
+    fireEvent.scroll(viewport());
+
+    // 往上滚了一点：不再跟着底部，上面再变高就没人把视图拉回来了。
+    scrollTo(bottom() - 40);
+    idle();
+    idle();
+    expect(mountedCount()).toBe(9);
+    expect(viewport().scrollTop).toBe(bottom() - 40);
+
+    scrollTo(bottom());
+    endScroll();
+    idle();
+    expect(mountedCount()).toBe(14);
+    idle();
+    idle();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+    expect(viewport().scrollTop).toBe(bottom());
+  });
+
+  it("brings earlier turns back on scroll while the tail is still being filled", async () => {
+    fakeLayout();
+    const view = await open(turnMessages(50));
+    switchTo(view, turnMessages(60, 101), "session-2");
+    expect(mountedCount()).toBe(4);
+    fireEvent.scroll(viewport());
+    // 补齐之前就往上翻到了已挂载内容的顶附近：照常挂回一批，位置不动。
+    scrollTo(300);
+    expect(mountedCount()).toBe(4 + MOUNT_STEP);
+    expect(viewport().scrollTop).toBe(300 + MOUNT_STEP * 200);
+    idle();
+    expect(mountedCount()).toBe(4 + MOUNT_STEP);
   });
 
   it("falls back to the tail when the first mounted turn is rewound away", async () => {
