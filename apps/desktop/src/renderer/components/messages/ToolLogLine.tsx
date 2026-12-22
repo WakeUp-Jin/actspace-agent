@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { DocumentReadInfo, MessageBlock } from "@actspace/shared";
 import { ToolLogShimmer } from "./ToolLogShimmer";
@@ -23,6 +23,8 @@ import {
   TOOL_LOG_LINE_TEXT_CLASS,
   TOOL_LOG_LINE_TEXT_RUNNING_CLASS,
 } from "./toolLogStyles";
+
+const ComputerUseLine = lazy(() => import("./ComputerUseLine"));
 
 type ToolLogMessage = Extract<MessageBlock, {
   kind: "read" | "search" | "grep" | "glob" | "web_search" | "media_analysis" | "image_generation" | "directory_list" | "delete" | "present" | "tool" | "error";
@@ -305,6 +307,11 @@ function DocumentReadLine({ message, document, className, onExpand }: { message:
 }
 
 export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSubagent }: { onExpand?: () => void; message: ToolLogMessage; className?: string; onOpenFile?: (message: Extract<MessageBlock, { kind: "read" }>) => void; onOpenSubagent?: (agentId: string) => void }) {
+  if (message.kind === "tool" && (message.toolName === "computer_use" || (message.status !== "pending" && message.computerUse))) {
+    return <Suspense fallback={<div className={getToolLogLineClass(undefined, className)}>操控电脑</div>}>
+      <ComputerUseLine message={message} className={className} />
+    </Suspense>;
+  }
   if (message.kind === "tool" && message.status === "pending" && message.approvalRequestId) {
     return message.toolName === "plugin_edit_submit"
       ? <PluginEditApprovalCard message={message} className={className} />

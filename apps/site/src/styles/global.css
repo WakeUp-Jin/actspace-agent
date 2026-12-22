@@ -202,25 +202,25 @@ img {
   width: 34px;
   height: auto;
 }
+/* 导航是一排文字，不带底色：其他页是灰字，当前页是深色字。页头里只有一个实心按钮。 */
 .nav {
   display: flex;
   gap: 4px;
-  margin-left: auto;
+  margin-left: 12px;
 }
-.nav a {
+.nav a,
+.header-github {
   padding: 8px 12px;
-  border-radius: 8px;
-  color: var(--body);
+  color: var(--site-muted);
   font-size: 15px;
   line-height: 1.4;
-  transition: background-color 0.15s, color 0.15s;
+  transition: color 0.15s;
 }
-.nav a:hover {
-  background: var(--site-canvas-soft);
+.nav a:hover,
+.header-github:hover {
   color: var(--ink);
 }
 .nav a[aria-current="page"] {
-  background: var(--site-canvas-soft);
   color: var(--ink);
   font-weight: 500;
 }
@@ -228,9 +228,55 @@ img {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
+.header-github {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-github svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+/* 页头的实心按钮：宽屏是「下载」；窄屏多半是手机，装不了桌面应用，换成「快速开始」。 */
+.header-cta-narrow {
+  display: none;
+}
+/* 窄屏的菜单按钮：两条线，打开后合成一个叉 */
 .menu-button {
   display: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.menu-button span,
+.menu-button span::before {
+  display: block;
+  width: 20px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  transition: transform 0.2s var(--site-ease);
+}
+.menu-button span {
+  transform: translateY(-3.5px);
+}
+.menu-button span::before {
+  content: "";
+  transform: translateY(7px);
+}
+.menu-button[aria-expanded="true"] span {
+  transform: rotate(45deg);
+}
+.menu-button[aria-expanded="true"] span::before {
+  transform: rotate(-90deg);
 }
 .mobile-menu {
   padding: 8px 0 16px;
@@ -347,14 +393,15 @@ html.media-open { overflow: hidden; }
     gap: 12px;
   }
   .nav,
-  .header-github {
+  .header-github,
+  .header-cta-wide {
     display: none;
   }
-  .header-tools {
-    margin-left: auto;
+  .header-cta-narrow {
+    display: inline-flex;
   }
   .menu-button {
-    display: inline-flex;
+    display: grid;
   }
   .footer-inner {
     grid-template-columns: repeat(2, minmax(0, 1fr));

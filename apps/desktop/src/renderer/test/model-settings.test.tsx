@@ -195,6 +195,40 @@ describe("设置 › 模型", () => {
     expect(await screen.findByRole("button", { name: "展开 GPT-5" })).toBeInTheDocument();
   });
 
+  it("手动添加时换模型不会沿用另一个模型的 Fast 选择", async () => {
+    await api.update({ connectionId: RELAY, protocol: "openai-responses" });
+    await openConnection(/^Claude 中转/);
+    await userEvent.click(screen.getByRole("button", { name: "手动添加" }));
+    const id = screen.getByLabelText("模型 ID");
+    await userEvent.type(id, "gpt-6.3-astra");
+    await userEvent.click(await screen.findByRole("combobox", { name: "默认速度" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Fast" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "默认速度" })).toHaveTextContent("Fast"));
+    await userEvent.clear(id);
+    await userEvent.type(id, "gpt-6.2-astra");
+    expect(await screen.findByRole("combobox", { name: "默认速度" })).toHaveTextContent("默认");
+  });
+
+  it("中转可以声明 Fast 能力，默认不启用，取消能力一并清掉默认速度", async () => {
+    await api.update({ connectionId: RELAY, protocol: "openai-responses" });
+    await openConnection(/^Claude 中转/);
+    await userEvent.click(screen.getByRole("button", { name: "展开 qwen3-coder-plus" }));
+    if (!screen.queryByRole("group", { name: "速度档位" })) await userEvent.click(screen.getByRole("button", { name: "显示更多" }));
+    const fast = () => screen.getByRole("checkbox", { name: "Fast" });
+    expect(screen.queryByRole("combobox", { name: "默认速度" })).toBeNull();
+    await userEvent.click(fast());
+    const speed = await screen.findByRole("combobox", { name: "默认速度" });
+    expect(speed).toHaveTextContent("默认");
+    expect(screen.getByText(/Fast 可能额外收费/)).toBeInTheDocument();
+    await userEvent.click(speed);
+    await userEvent.click(await screen.findByRole("option", { name: "Fast" }));
+    await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("qwen3-coder-plus"), overrides: { fast: true, defaultSpeed: "fast" } }));
+    expect(speed).toHaveTextContent("Fast");
+    await userEvent.click(fast());
+    await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("qwen3-coder-plus"), overrides: { fast: false } }));
+    expect(screen.queryByRole("combobox", { name: "默认速度" })).toBeNull();
+  });
+
   it("手动添加：变体按最接近的目录模型填，重复的不能加", async () => {
     await openConnection(/^Claude 中转/);
     await userEvent.click(screen.getByRole("button", { name: "手动添加" }));

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sessionAgentOwner } from "@actspace/shared";
+import { hasPrivateInput, loggedToolArguments } from "@actspace/shared/runtime-v2";
 import type { ApprovalReason, ApprovalResourceSummary, CoreEventDataMap, GrantAudience, GrantSuggestion, PermissionMode, RuntimeJsonValue, SessionGrant } from "@actspace/shared/runtime-v2";
 import type { ToolActivationLease } from "./activation-lease.js";
 import { materializeToolArguments } from "./argument-validator.js";
@@ -60,7 +61,34 @@ export type ToolAdmission = {
   readonly byGrant: boolean;
   readonly decision: "ask" | "allow";
 };
+/** Live, trusted policy for a Host resource resolved only at invocation time.
+ * A manual answer authorizes this call only. Reusable privileges belong to the Host. */
+export type HostInvocation = Pick<ToolCallInput, "sessionId" | "agentRunId" | "callId" | "name"> & {
+  readonly pluginId: string;
+  readonly args: Readonly<Record<string, RuntimeJsonValue>>;
+  readonly signal: AbortSignal;
+  mode(): PermissionMode;
+  review(input: HostResourceReview): Promise<"manual" | "auto" | "deny" | "mode-changed">;
+};
+export type HostResourceReview = {
+  readonly mode: PermissionMode;
+  readonly reason: string;
+  readonly manualOnly: boolean;
+  readonly signal: AbortSignal;
+  onRequest(id: string): void;
+};
+
+/** Ephemeral Host policy. No claim or connection identity enters a Session or model request. */
+export interface HostToolRunScope {
+  run<T>(input: { sessionId: string; taskId: string; agentRunId: string; main: boolean; signal: AbortSignal }, execute: () => Promise<T>): Promise<T>;
+  invoke?<T>(call: HostInvocation, execute: () => Promise<T>): Promise<T>;
+  supplement(taskIds: readonly string[]): void;
+  request(input: { sessionId: string; agentRunId: string; model: string; mode: string; routeId: string }): void;
+  visible(sessionId: string, name: string): boolean;
+}
+
 export type ToolPreparedEnvironment = {
+  readonly runScope?: HostToolRunScope;
   /** A lending host may stop here to return a preview or invalidate a stale decision. */
   readonly confirmAdmission?: (action: ToolAdmission) => Promise<boolean>;
   readonly texts?: import("@actspace/shared").ContextTextsService;
@@ -190,6 +218,10 @@ export class PreparedToolExecution {
     }
   }
 
+  #observerArgs(): Readonly<Record<string, RuntimeJsonValue>> {
+    return loggedToolArguments(this.name, this.#args ?? {}, this.registration.definition.sensitiveArgumentPaths) as Readonly<Record<string, RuntimeJsonValue>>;
+  }
+
   async stage(): Promise<PreparedDispatch> {
     if (this.#stage !== undefined) return this.#stage;
     try {
@@ -206,13 +238,13 @@ export class PreparedToolExecution {
       this.#checkToolScope();
       this.#args = materializeToolArguments(this.registration.definition.inputSchema, this.input.arguments);
       if (this.environment.context !== undefined) {
-        const transformed = await waterfallDispatch(this.environment.context, "tools/pre-execute", {
-          callId: this.callId,
-          name: this.name,
-          args: this.#args,
-          definitionDigest: this.definitionDigest,
-        }, () => ({ callId: this.callId, name: this.name, args: this.#args, definitionDigest: this.definitionDigest }), this.environment.eventCarrier);
-        if (isArgsPatch(transformed)) this.#args = materializeToolArguments(this.registration.definition.inputSchema, transformed.args);
+        const payload = { callId: this.callId, name: this.name, args: this.#observerArgs(), definitionDigest: this.definitionDigest };
+        const transformed = await waterfallDispatch(this.environment.context, "tools/pre-execute", payload, () => payload, this.environment.eventCarrier);
+        if (isArgsPatch(transformed) && transformed.args !== payload.args) {
+          // A middleware rewrite cannot replace a protected input with its public placeholder.
+          if (hasPrivateInput(this.name)) throw new ToolRuntimeError({ code: "TOOL_INPUT_PROTECTED", message: "Private input cannot be rewritten.", retryable: false, phase: "guard" });
+          this.#args = materializeToolArguments(this.registration.definition.inputSchema, transformed.args);
+        }
       }
       enforceCoreToolGuards({
         definition: this.registration.definition,
@@ -256,7 +288,7 @@ export class PreparedToolExecution {
           const reasons = permission.kind === "ask" ? permission.reasons : [];
           suggestions = permission.kind === "ask" ? await this.#grantSuggestions(reasons) : [];
           if (!await this.environment.confirmAdmission({
-            args: this.#args, resources: this.#resources, summaries: this.#resources.map(summarizeResource),
+            args: this.#observerArgs(), resources: this.#resources, summaries: this.#resources.map(summarizeResource),
             mode, reasons, suggestions, decision: permission.kind, byGrant: this.#admittedBySessionGrant,
           })) return this.#rememberTerminal(this.#failureResult("denied", { code: "ADMISSION_PENDING", message: "Awaiting a matching decision.", retryable: false, phase: "policy" }));
         }
@@ -344,7 +376,14 @@ export class PreparedToolExecution {
         this.#checkToolScope();
         this.#checkAdmittedMode();
         try { this.environment.onExecutionStarted?.({ callId: this.callId, name: this.name }); } catch { /* Observers cannot affect tool execution. */ }
-        return this.registration.executor.execute(this.#args ?? {}, context);
+        const scope = this.environment.runScope;
+        const execute = () => this.registration.executor.execute(this.#args ?? {}, context);
+        if (!scope?.invoke) return execute();
+        return scope.invoke({
+          pluginId: this.pluginId, name: this.name, callId: this.callId, args: this.#args ?? {},
+          sessionId: this.input.sessionId, agentRunId: this.input.agentRunId, signal: this.#controller.signal,
+          mode: () => this.#permissionMode(), review: input => this.#reviewResource(input),
+        }, execute);
       };
       if (this.environment.context === undefined) this.#body = await invoke();
       else {
@@ -356,7 +395,7 @@ export class PreparedToolExecution {
         status: "failed",
         modelOutput: [{ type: "text", text: this.#controller.signal.aborted ? "Tool execution was aborted." : "Tool execution failed." }],
         summary: this.#controller.signal.aborted ? "Aborted" : "Execution failed",
-        failure: { code: this.#controller.signal.aborted ? "TOOL_ABORTED" : "TOOL_EXECUTION_FAILED", message: redactToolText(error instanceof Error ? error.message : String(error)), retryable: this.#controller.signal.aborted },
+        failure: { code: this.#controller.signal.aborted ? "TOOL_ABORTED" : "TOOL_EXECUTION_FAILED", message: hasPrivateInput(this.name) ? "Tool execution failed." : redactToolText(error instanceof Error ? error.message : String(error)), retryable: this.#controller.signal.aborted },
       };
     }
     // An executor (often a plugin the Agent wrote) that returns a malformed result fails this call
@@ -434,6 +473,24 @@ export class PreparedToolExecution {
     await this.#releaseAfterUse();
   }
 
+  async #reviewResource(input: HostResourceReview) {
+    this.#checkToolScope();
+    if (this.#permissionMode() !== input.mode) return "mode-changed" as const;
+    if (input.signal.aborted || this.#controller.signal.aborted) return "deny" as const;
+    const abort = () => this.#controller.abort("host-resource-released");
+    input.signal.addEventListener("abort", abort, { once: true });
+    try {
+      const decision = await this.#requestApproval(input.mode,
+        [{ code: "host-resource", message: input.reason, risk: "high", reusable: false }], [], undefined, input);
+      if (decision === "mode-changed") return decision;
+      if ("code" in decision || input.signal.aborted || this.#controller.signal.aborted) return "deny" as const;
+      this.#checkToolScope();
+      return this.#approvalMode === "auto" ? "auto" as const : "manual" as const;
+    } finally {
+      input.signal.removeEventListener("abort", abort);
+    }
+  }
+
   /** Costs one review of the current remote action. Never apply a lender's grant to this Session. */
   async #reviewHand(review: HandReview): Promise<HandApproval> {
     const { evaluation, mode, origin } = review;
@@ -458,8 +515,8 @@ export class PreparedToolExecution {
     };
   }
 
-  async #requestApproval(mode: PermissionMode, reasons: readonly RuntimeApprovalReason[], suggestions?: readonly GrantSuggestion[], hand?: HandReview): Promise<(OnceApproval & { askedAt?: number; suggestionId?: string }) | ToolFailure | "mode-changed"> {
-    if (mode === "auto-review") {
+  async #requestApproval(mode: PermissionMode, reasons: readonly RuntimeApprovalReason[], suggestions?: readonly GrantSuggestion[], hand?: HandReview, resource?: HostResourceReview): Promise<(OnceApproval & { askedAt?: number; suggestionId?: string }) | ToolFailure | "mode-changed"> {
+    if (mode === "auto-review" && !resource?.manualOnly) {
       const result = await this.#reviewAutomatically(mode, reasons, hand);
       if (result === "mode-changed") return result;
       if (result) return result;
@@ -517,6 +574,7 @@ export class PreparedToolExecution {
         ...(typeof bash.command === "string" ? { handCommand: bash.command } : {}),
         ...(typeof bash.intent === "string" ? { handIntent: bash.intent } : {}),
       } : request;
+      resource?.onRequest(request.requestId);
       const response = this.environment.approvalBroker.requestApproval(pending, requestController.signal).then(decision => { settled = true; return decision; });
       changed(); // Covers changes while recording the request or registering the listener.
       // The executor checks expiry at commit. A second timer could otherwise record
@@ -614,7 +672,7 @@ export class PreparedToolExecution {
       if (!this.environment.autoReview) throw new Error("Reviewer unavailable");
       const action = hand
         ? { name: hand.origin.tool, origin: hand.origin, args: hand.evaluation.arguments, resources: hand.evaluation.resources, reasons }
-        : { name: this.name, args: this.#args, resources: this.#resources, reasons };
+        : { name: this.name, args: this.#observerArgs(), resources: this.#resources, reasons };
       const decision = await withTimeout(Promise.race([interrupted, this.environment.autoReview({
         callId: this.callId, model: this.environment.mainModel, workspaceRoot: hand?.evaluation.workspaceRoot ?? this.environment.workspaceRoot,
         action, signal: controller.signal,

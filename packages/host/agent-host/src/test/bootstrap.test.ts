@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { StartupCleanupError } from "@actspace/cordis-adapter";
+import { homePath, type ComputerUseSystemPermission } from "@actspace/shared";
 import { withOfflineSettings } from "../model-command.js";
 import { bootstrapHost } from "../bootstrap.js";
 import { HostAdmin, requestHostAdmin } from "../admin.js";
@@ -178,6 +179,108 @@ async function connect(port: number) {
   return { call, hello, ws };
 }
 const localToken = "a".repeat(48);
+it("allows local permission setup before restart, activates control only after restart and resets grants even while disabled", async () => {
+  const cfg = await config();
+  const { ApplicationGrants } = await import("../computer-use-applications.js");
+  const id = "a".repeat(64);
+  const saved = async () => JSON.parse(await readFile(homePath(cfg.dataRoot, "computerUseApplications"), "utf8")).applications;
+  const allowed = { accessibility: false, screenRecording: false };
+  const permissions = vi.fn(async (request?: ComputerUseSystemPermission) => {
+    if (request) allowed[request] = true;
+    return { ...allowed };
+  });
+  const createComputerUseProvider = vi.fn(async () => ({ permissions, select: vi.fn() }));
+  const start = async () => {
+    const host = await bootstrapHost(cfg, { launch: "desktop", localToken, mock: true, log() {},
+      createComputerUseProvider, bootRuntime: async () => runtime().r });
+    const { call, hello, ws } = await connect(host.port);
+    const enable = async (enabled: boolean) => {
+      expect(await call("settings.updateV4", { namespace: "tools", expectedRevision: (await call("settings.getV4")).revision,
+        patch: { plugins: { "computer-use": enabled } } })).toMatchObject({ ok: true });
+    };
+    return { call, hello, enable, close: async () => { ws.close(); await host.stop(); } };
+  };
+  const setup = await start();
+  try {
+    expect(setup.hello.capabilities).toMatchObject({ "computerUse.permissions": 1, "computerUse.resetApplications": 1 });
+    expect(setup.hello.capabilities["computerUse.select"]).toBeUndefined();
+    expect(setup.hello.capabilities["computerUse.applicationRequest"]).toBeUndefined();
+    expect(setup.hello.capabilities["computerUse.decideApplication"]).toBeUndefined();
+    await setup.call("auth.local", { token: localToken });
+    await expect(setup.call("computerUse.permissions")).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    expect(await setup.call("computerUse.resetApplications")).toEqual({ ok: true });
+    await setup.enable(true);
+    expect(createComputerUseProvider).not.toHaveBeenCalled();
+    expect(await setup.call("computerUse.permissions")).toEqual({ accessibility: false, screenRecording: false });
+    expect(await setup.call("computerUse.permissions", { request: "accessibility" })).toEqual({ accessibility: true, screenRecording: false });
+    expect(await setup.call("computerUse.permissions", { request: "screenRecording" })).toEqual({ accessibility: true, screenRecording: true });
+    expect(createComputerUseProvider).toHaveBeenCalledOnce();
+    await expect(setup.call("computerUse.getState", { sessionId: "s" })).rejects.toMatchObject({ kind: "MISSING_CAPABILITY" });
+    await expect(setup.call("computerUse.permissions", { request: "both" })).rejects.toThrow("Invalid permission request");
+    await expect(setup.call("computerUse.resetApplications", { application: id })).rejects.toThrow("Invalid reset request");
+  } finally { await setup.close(); }
+  await new ApplicationGrants(cfg.dataRoot).remember(id);
+  const active = await start();
+  try {
+    expect(active.hello.capabilities["computerUse.select"]).toBe(1);
+    await active.call("auth.local", { token: localToken });
+    expect(await active.call("computerUse.getState", { sessionId: "s" })).toMatchObject({ status: "idle" });
+    expect(await active.call("computerUse.permissions")).toEqual({ accessibility: true, screenRecording: true });
+    const stale = { sessionId: "s", requestId: "expired" };
+    expect(await active.call("computerUse.applicationRequest", stale)).toBeNull();
+    await expect(active.call("computerUse.decideApplication", { ...stale, decision: "always" })).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(await saved()).toEqual([id]);
+    expect(await active.call("computerUse.resetApplications")).toEqual({ ok: true });
+    expect(await saved()).toEqual([]);
+    await active.enable(false);
+    await expect(active.call("computerUse.permissions", { request: "accessibility" })).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    expect(permissions).toHaveBeenCalledTimes(4);
+    expect(await active.call("computerUse.getState", { sessionId: "s" })).toEqual({ status: "unavailable", reason: "disabled" });
+    expect(await active.call("computerUse.resetApplications")).toEqual({ ok: true });
+    expect(await saved()).toEqual([]);
+  } finally { await active.close(); }
+}, 60_000);
+
+it("lets only the local desktop change cursor feedback, without restarting the provider or changing plugin activation", async () => {
+  const cfg = await config(), { r } = runtime();
+  const { ServiceSettings } = await import("@actspace/settings");
+  const seed = await ServiceSettings.open(await realpath(cfg.dataRoot), async () => {});
+  try {
+    await seed.update({ namespace: "tools", patch: { plugins: { "computer-use": true } }, expectedRevision: seed.revision });
+  } finally { await seed.dispose(); }
+  const createProvider = vi.fn(async (_visualCursor: () => boolean) => ({ select: vi.fn() }));
+  const host = await bootstrapHost(cfg, { launch: "desktop", localToken, mock: true, log() {},
+    createComputerUseProvider: createProvider, bootRuntime: async () => r });
+  const desktop = await connect(host.port);
+  try {
+    await desktop.call("auth.local", { token: localToken });
+    const [visible] = createProvider.mock.calls[0]!;
+    expect(visible()).toBe(true);
+    expect(await desktop.call("settings.updateV4", {
+      namespace: "tools", expectedRevision: (await desktop.call("settings.getV4")).revision, patch: { computerUseVisualCursor: false },
+    })).toMatchObject({ ok: true });
+    expect(visible()).toBe(false);
+    expect((await desktop.call("settings.getV4")).settings.tools.plugins).toEqual({ "computer-use": true });
+    expect(createProvider).toHaveBeenCalledOnce();
+    expect(r.shutdown).not.toHaveBeenCalled();
+  } finally { desktop.ws.close(); await host.stop(); }
+});
+
+it("allows paired clients to echo cursor feedback in tools snapshots but never change it", async () => {
+  const cfg = await config(), { r } = runtime();
+  const host = await bootstrapHost(cfg, { log() {}, bootRuntime: async () => r });
+  const { call, ws } = await connect(host.port);
+  try {
+    await call("auth.pair", { code: (await host.auth.createPairCode()).code, name: "web" });
+    const change = async (patch: object) => call("settings.updateV4", {
+      namespace: "tools", expectedRevision: (await call("settings.getV4")).revision, patch,
+    });
+    await expect(change({ computerUseVisualCursor: false })).rejects.toThrow("Invalid settings change");
+    expect(await change({ computerUseVisualCursor: true, bash: { alwaysAsk: true } })).toMatchObject({ ok: true });
+    expect((await call("settings.getV4")).settings.tools).toMatchObject({ computerUseVisualCursor: true, bash: { alwaysAsk: true } });
+  } finally { ws.close(); await host.stop(); }
+});
+
 it("starts catalog sync on desktop and releases outstanding downloads on stop", async () => {
   const cfg = await config(), { r } = runtime();
   const signals: AbortSignal[] = [];
@@ -287,7 +390,13 @@ it("allows authenticated direct control but rejects forwarding that same authori
 });
 it("shares one identity across listeners and keeps the startup credential out of devices", async () => {
   const cfg = await config(), { r } = runtime();
-  const host = await bootstrapHost(cfg, { launch: "desktop", mock: true, localToken, log() {}, bootRuntime: async () => r });
+  const { ServiceSettings } = await import("@actspace/settings");
+  const seed = await ServiceSettings.open(await realpath(cfg.dataRoot), async () => {});
+  try {
+    await seed.update({ namespace: "tools", patch: { plugins: { "computer-use": true } }, expectedRevision: seed.revision });
+  } finally { await seed.dispose(); }
+  const host = await bootstrapHost(cfg, { launch: "desktop", mock: true, localToken, log() {}, bootRuntime: async () => r,
+    createComputerUseProvider: async () => ({ select: vi.fn() }) });
   const { call, ws } = await connect(host.port);
   try {
     await expect(call("auth.pair", { code: "invalid", name: "x" })).rejects.toMatchObject({ kind: "FORBIDDEN" });
@@ -313,6 +422,11 @@ it("shares one identity across listeners and keeps the startup credential out of
     expect(other.hello).toMatchObject({ hostId: host.hostId, epoch: host.epoch });
     expect(other.hello.capabilities).not.toHaveProperty("auth.local");
     const device = await other.call("auth.pair", { code: (await call("devices.pairCode")).code, name: "fixture" });
+    await expect(other.call("computerUse.permissions")).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    await expect(other.call("computerUse.resetApplications")).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    const question = { sessionId: "s", requestId: "request" };
+    await expect(other.call("computerUse.applicationRequest", question)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    await expect(other.call("computerUse.decideApplication", { ...question, decision: "always" })).rejects.toMatchObject({ kind: "FORBIDDEN" });
     const devices = await call("devices.list");
     expect(devices).toHaveLength(1);
     expect(devices[0]).not.toHaveProperty("tokenHash");

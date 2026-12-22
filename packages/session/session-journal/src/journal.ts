@@ -4,6 +4,7 @@ import { defaultSessionProvenance, snapshotSessionJson, type SessionEventCandida
 import { SessionError } from "./errors.js";
 import { SessionEventValidator, type SessionValidationResult } from "./invariant-validator.js";
 import { SessionSurface } from "./surface.js";
+import { ToolImageIndex } from "./tool-images.js";
 import type { TrustedSurfaceView } from "./surface-trust.js";
 
 export type SessionJournalOptions = {
@@ -30,6 +31,8 @@ export class SessionJournal {
   #bytes = 0;
   #sizes: number[] = [];
   readonly #latest = new Map<string, number>();
+  readonly #images = new ToolImageIndex();
+  get toolImages(): Pick<ToolImageIndex, "stream" | "streams"> { return this.#images; }
   readonly #projections = new Map<symbol, { seq: number; state: unknown }>();
 
   constructor(options: SessionJournalOptions) {
@@ -46,7 +49,12 @@ export class SessionJournal {
     this.#bytes = this.#sizes.reduce((a, b) => a + b, 0);
     this.#validator = new SessionEventValidator(this.#registry);
     this.#surface = SessionSurface.trusted();
-    this.#validation = this.#validator.append(this.#events, undefined, effective => { for (const event of effective) this.#surface.apply(event); });
+    this.#validation = this.#validator.append(this.#events, undefined, effective => {
+      for (const event of effective) {
+        this.#surface.apply(event);
+        this.#images.apply(event);
+      }
+    });
   }
 
   append(candidate: SessionEventCandidateV1): SessionEventEnvelopeV1 {
@@ -92,9 +100,12 @@ export class SessionJournal {
   #commit(events: readonly SessionEventEnvelopeV1[]): readonly SessionEventEnvelopeV1[] {
     let surface = this.#surface;
     const validation = this.#validator.append(events, () => this.events, effective => {
-      if (!effective.some(event => event.surface !== null)) return;
-      surface = this.#surface.clone();
-      for (const event of effective) surface.apply(event);
+      if (effective.some(event => event.surface !== null)) {
+        surface = this.#surface.clone();
+        for (const event of effective) surface.apply(event);
+      }
+      // Index only after the whole batch's Surface has validated, including transaction boundaries.
+      for (const event of effective) this.#images.apply(event);
     });
     for (const event of events) {
       this.#events.push(event); this.#lastSeq = event.seq; this.#latest.set(event.type, event.seq);

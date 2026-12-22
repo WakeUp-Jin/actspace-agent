@@ -1,4 +1,4 @@
-import { MODEL_REASONING_EFFORTS, type AgentModelRef, type AgentRecord } from "@actspace/shared";
+import { MODEL_REASONING_EFFORTS, MODEL_SPEEDS, type AgentModelRef, type AgentRecord } from "@actspace/shared";
 import type { ServiceSettingsV4 } from "@actspace/shared/host-protocol";
 import type { PermissionMode, SessionModelSelection, TaskConfiguration } from "@actspace/shared/runtime-v2";
 
@@ -13,9 +13,10 @@ export function stricter(a: PermissionMode, b: PermissionMode) { return rank[a] 
 
 export function selection(models: ReturnType<ModelPolicy["models"]>, requested: TaskConfiguration,
   explicit = false, usable?: ModelPolicy["usable"]): SessionModelSelection | undefined {
+  const speed = requested.speed ? { speed: requested.speed } : {};
   if (!models) {
     if (!requested.model) return;
-    return { model: requested.model, connectionId: requested.connectionId ?? requested.model.split(/[:/]/)[0],
+    return { ...speed, model: requested.model, connectionId: requested.connectionId ?? requested.model.split(/[:/]/)[0],
       thinkingEnabled: !!requested.thinkingEnabled, ...(requested.reasoningEffort ? { reasoningEffort: requested.reasoningEffort } : {}) };
   }
   const find = (key?: string | null, connection?: string) => {
@@ -43,7 +44,7 @@ export function selection(models: ReturnType<ModelPolicy["models"]>, requested: 
     return { ...fallback, ...(thinking ? { thinkingEnabled: thinking !== "off",
       ...(thinking !== "off" ? { reasoningEffort: thinking } : {}) } : {}) };
   }
-  return { ...match, thinkingEnabled: requested.thinkingEnabled ?? match.thinkingEnabled,
+  return { ...match, ...speed, thinkingEnabled: requested.thinkingEnabled ?? match.thinkingEnabled,
     ...(requested.reasoningEffort ? { reasoningEffort: requested.reasoningEffort } : {}) };
 }
 
@@ -55,11 +56,13 @@ export function fromAgent(ref?: AgentModelRef | null): TaskConfiguration {
 export function recorded(value: unknown): Omit<TaskConfiguration, "model"> & { model?: string; permissionMode?: PermissionMode } {
   if (!value || typeof value !== "object") return {};
   const effort = "reasoningEffort" in value ? MODEL_REASONING_EFFORTS.find(e => e === value.reasoningEffort) : undefined;
+  const speed = "speed" in value ? MODEL_SPEEDS.find(s => s === value.speed) : undefined;
   const mode = "permissionMode" in value ? value.permissionMode : undefined;
   return {
     ...("model" in value && typeof value.model === "string" ? { model: value.model } : {}),
     ...("connectionId" in value && typeof value.connectionId === "string" ? { connectionId: value.connectionId } : {}),
     ...("thinkingEnabled" in value && typeof value.thinkingEnabled === "boolean" ? { thinkingEnabled: value.thinkingEnabled } : {}),
+    ...(speed ? { speed } : {}),
     ...(effort ? { reasoningEffort: effort } : {}),
     ...(mode === "full-access" || mode === "default" || mode === "auto-review" ? { permissionMode: mode } : {}),
   };

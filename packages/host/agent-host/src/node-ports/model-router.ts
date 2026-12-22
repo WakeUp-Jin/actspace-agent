@@ -42,10 +42,15 @@ export class HostModelRouter implements LlmAdapter {
     const { table, adapters, catalog, connections } = this.#active;
     const entry = table.resolve(input.request.model, input.request.routeId);
     if (!entry) throw new Error(table.main ? "Model is not published by this Host" : "This Host has no model configured; add one with actspace-agent model add.");
-    const { pricing, modelFacts } = table.factsOf(entry)!;
+    const { pricing, modelFacts, defaultSpeed } = table.factsOf(entry)!;
     const modelIdentity = Object.freeze({ providerId: pricing.providerId, connectionId: entry.provider, modelKey: pricing.modelKey });
     // One lookup per prepared call. The pooled adapter stays independent of settings and retries keep these options.
     let options = input.request.options;
+    // A stale session selection cannot enable Fast on a different or disabled installation.
+    if (defaultSpeed || options?.speed) {
+      const { speed, ...rest } = options ?? {};
+      options = Object.freeze(defaultSpeed && (speed ?? defaultSpeed) === "fast" ? { ...rest, speed: "fast" as const } : rest);
+    }
     if (entry.api === "anthropic-messages") {
       const mode = connections[entry.provider]?.promptCacheMode;
       const cacheRetention = mode === "off" ? "none" : mode ?? options.cacheRetention ?? "short";

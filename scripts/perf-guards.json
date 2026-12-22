@@ -1,6 +1,13 @@
 {
   "guards": [
     {
+      "id": "tool-image-history",
+      "what": "截图历史使用增量索引，每次请求只核验有限候选，不随归档长度增加读取量",
+      "tests": [
+        { "file": "packages/context/context-engine/src/test/tool-images.scale.test.ts", "name": "bounds image lookups and archive reads across 1k and 10k histories" }
+      ]
+    },
+    {
       "id": "stream-deltas-off-journal",
       "what": "流式增量不写日志，只走实时通道（第一轮，c6538dd7）",
       "tests": [

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node ./run-astro.mjs dev --host 127.0.0.1 --port 8765",
-    "build": "node ./run-astro.mjs build",
+    "build": "node ./run-astro.mjs build --force",
     "preview": "node ./run-astro.mjs preview --host 127.0.0.1 --port 8765",
     "check": "node ./run-astro.mjs check",
     "typecheck": "node ./run-astro.mjs check",

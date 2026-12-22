@@ -1,6 +1,7 @@
 import sitemap from "@astrojs/sitemap";
 import { satteri } from "@astrojs/markdown-satteri";
 import { docsLinks } from "./src/lib/docs-links.mjs";
+import { codeLanguage } from "./src/lib/markdown/code-language.mjs";
 import { proseCjkSpacing, proseStructure } from "./src/lib/markdown/prose-plugins.mjs";
 import { actspacePaperTheme } from "./src/lib/markdown/shiki-theme.mjs";
 import { defineConfig } from "astro/config";
@@ -20,7 +21,7 @@ export default defineConfig({
   integrations: [sitemap({ filter: (page) => !page.includes('/preview/') })],
   markdown: {
     processor: satteri({
-      mdastPlugins: [docsLinks({ base })],
+      mdastPlugins: [docsLinks({ base }), codeLanguage()],
       hastPlugins: [proseStructure(), proseCjkSpacing()],
     }),
     shikiConfig: {

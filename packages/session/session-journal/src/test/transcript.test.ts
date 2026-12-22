@@ -18,6 +18,15 @@ function header(overrides: Partial<SessionHeaderV1> = {}): SessionHeaderV1 {
 }
 
 describe("session transcript rendering", () => {
+  it("does not echo typed input or arbitrary fields from a computer action", () => {
+    const events = [
+      call("input", "computer_use", { action: "type", text: "private input", path: "/private/file" }),
+      result("input", "computer_use", "completed", "type sent F1. Use recall_frame"),
+    ];
+    const markdown = renderTranscript(header(), foldTranscript(events));
+    expect(markdown).toContain("type sent F1");
+    expect(markdown).not.toMatch(/private/);
+  });
   it("keeps the last activity time when a shutdown record advances the Journal", () => {
     seq = 0;
     const message = user("hello");

@@ -1,5 +1,5 @@
 // 把流式状态生成为 MessageBlock：live 块的 id / renderKey 规则在这里（14 T1 从 App 迁出）。
-import { hasVisibleText, trimTrailing } from "@actspace/shared";
+import { hasVisibleText, isComputerUseToolPreview, trimTrailing } from "@actspace/shared";
 import type { BashStatus, MessageBlock, ToolUiPreview } from "@actspace/shared";
 import type { StreamingState, ToolEntry } from "./run-state.js";
 
@@ -104,6 +104,18 @@ export function toolEntryToBlock(toolCallId: string, tool: ToolEntry, now: strin
 
 function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentRunId?: string): MessageBlock {
   const blockId = agentRunId ? `turn:${agentRunId}:tool:${toolCallId}` : `streaming-tool-${toolCallId}`;
+
+  if (tool.toolName === "computer_use") {
+    const props = tool.preview?.kind === "generic" ? tool.preview.computerUse : undefined;
+    return {
+      kind: "tool", id: blockId, toolName: tool.toolName, title: "操控电脑", createdAt: now,
+      content: tool.approvalPending ? "等待审批" : "",
+      ...(tool.approvalPending ? { approvalRequestId: tool.approvalRequestId } : {}),
+      ...(tool.finished && isComputerUseToolPreview(props) ? { computerUse: props } : {}),
+      isError: tool.terminalStatus === "outcome-unknown" ? false : tool.isError,
+      status: tool.approvalPending ? "pending" : tool.finished ? tool.terminalStatus ?? (tool.isError ? "failed" : "completed") : "running",
+    };
+  }
 
   // Previews without a dedicated approval component must retain an actionable fallback.
   if (tool.approvalPending && !["bash", "read", "grep", "glob", "delete", "write", "edit_diff"].includes(tool.preview?.kind ?? "")) {

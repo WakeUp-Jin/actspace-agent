@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModelCatalogEntry } from "../model-catalog";
 import { matchCatalogModel } from "../model-catalog-match";
-import { capabilitiesToThinking, pricingToRates, resolveEffectiveModel, thinkingToCapabilities } from "../model-layers";
+import { sanitizeModelOverrides, capabilitiesToThinking, pricingToRates, resolveEffectiveModel, thinkingToCapabilities } from "../model-layers";
 import { normalizeThinking, thinkingProfileFor } from "../model-thinking-profiles";
 import { normalizeProviderModelFacts } from "../provider-model-facts";
 import { templateForConnection } from "../provider-templates";
@@ -140,5 +140,28 @@ describe("pricing conversion and templates", () => {
     expect(templateForConnection({ connectionId: "deepseek:default", providerId: "deepseek" }).id).toBe("deepseek");
     expect(templateForConnection({ connectionId: "custom-1", providerId: "openrouter", catalogId: "anthropic-compatible" }).hidden).toBe(true);
     expect(templateForConnection({ connectionId: "custom-1", providerId: "openrouter" }).id).toBe("custom");
+  });
+});
+
+describe("model speed", () => {
+  const base = { apiModel: "gpt-6.3-astra", protocol: "openai-completions" as const, catalog };
+  it("suggests Fast without opting in, and distinguishes availability from user choice", () => {
+    expect(resolveEffectiveModel(base).speed).toEqual({ fast: true, default: "default", source: "catalog" });
+    expect(resolveEffectiveModel({ ...base, apiModel: "openai/gpt-6.3-astra:nitro" }).speed?.fast).toBe(true);
+    expect(resolveEffectiveModel({ ...base, apiModel: "gpt-6.3-astra-copy" }).speed?.fast).toBe(false);
+    const providerFacts = normalizeProviderModelFacts({ supported_service_tiers: ["default"], defaultSpeed: "fast" }, base.protocol);
+    expect(resolveEffectiveModel({ ...base, providerFacts }).speed).toEqual({ fast: false, default: "default", source: "provider" });
+    const overrides = sanitizeModelOverrides({ fast: true, defaultSpeed: "fast" });
+    expect(resolveEffectiveModel({ ...base, providerFacts, overrides }).speed).toEqual({ fast: true, default: "fast", source: "user" });
+    expect(resolveEffectiveModel({ ...base, protocol: "anthropic-messages", overrides }).speed).toBeUndefined();
+  });
+  it("allows unknown relay aliases, ignores bad settings and never infers speed from effort", () => {
+    const relay = { ...base, apiModel: "local-name", protocol: "openai-responses" as const };
+    expect(sanitizeModelOverrides({ fast: 1, defaultSpeed: "other" })).toEqual({});
+    expect(resolveEffectiveModel(relay).speed?.fast).toBe(false);
+    const providerFacts = normalizeProviderModelFacts({ supported_service_tiers: ["default", "fast"] }, relay.protocol);
+    expect(resolveEffectiveModel({ ...relay, providerFacts }).speed?.fast).toBe(true);
+    expect(resolveEffectiveModel({ ...relay, overrides: { fast: true } }).speed?.default).toBe("default");
+    expect(resolveEffectiveModel({ ...relay, providerFacts, overrides: { fast: false, defaultSpeed: "fast" } }).speed?.fast).toBe(false);
   });
 });

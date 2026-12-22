@@ -115,7 +115,7 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
         return new RestoredDraftError(message, sessionId);
       };
       try {
-        const selection = options.model === undefined ? {} : { model, thinkingEnabled: options.thinkingEnabled, reasoningEffort: options.reasoningEffort };
+        const selection = options.model === undefined ? {} : { model, thinkingEnabled: options.thinkingEnabled, ...(options.speed ? { speed: options.speed } : {}), reasoningEffort: options.reasoningEffort };
         const configured = await deps.configure(sessionId, { ...selection, selectedSkillIds: options.selectedSkills });
         if (!configured) throw new Error(CONFIGURE_FAILED);
       } catch (error) {

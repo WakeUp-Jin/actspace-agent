@@ -12,6 +12,7 @@ export type RuntimeHostCapability =
   | "filesystem.write"
   | "network"
   | "browser"
+  | "computer-use"
   | "tty"
   | "approval"
   | "credential"

@@ -9,7 +9,7 @@ function nvmRoot(env: NodeJS.ProcessEnv) {
 }
 
 /** Only inspect installed version directories, never source nvm.sh or an interactive shell. */
-export async function nvmCodexBins(env: NodeJS.ProcessEnv): Promise<string[]> {
+export async function nvmBins(env: NodeJS.ProcessEnv): Promise<string[]> {
   const root = nvmRoot(env);
   if (!root) return [];
   const versions = join(root, "versions", "node");
@@ -23,9 +23,9 @@ export async function nvmCodexBins(env: NodeJS.ProcessEnv): Promise<string[]> {
   return installed.map(version => join(versions, version, "bin"));
 }
 
-/** Keep the NVM launcher and its sibling Node together for --version, login status and app-server. */
-export function codexCommandEnv(command: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  if (process.platform === "win32" || basename(command) !== "codex") return env;
+/** Keep the NVM launcher and its sibling Node together for --version, login status and startup. */
+export function engineCommandEnv(command: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (process.platform === "win32" || !["codex", "claude"].includes(basename(command))) return env;
   const root = nvmRoot(env);
   const bin = dirname(command);
   const version = basename(dirname(bin));

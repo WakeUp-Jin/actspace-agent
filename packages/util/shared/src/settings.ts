@@ -294,6 +294,8 @@ export interface SettingsV4Tools {
   deepseekDocumentEnabled?: boolean;
   /** 「停用所有自定义插件」：启动时只加载内置版本（Harness 仓库里的插件包都不加载）；缺省为假。下次启动生效。 */
   customPluginsDisabled?: boolean;
+  /** Local desktop feedback for the next Computer Use selection. Missing means visible. */
+  computerUseVisualCursor?: boolean;
   /**
    * Plugin switches. The key is a plugin Entry id (see `PLUGIN_CATALOG`); a missing key takes the manifest's
    * `display.defaultEnabled`. Only plugins with `display.canDisable` read it. Takes effect after a restart.

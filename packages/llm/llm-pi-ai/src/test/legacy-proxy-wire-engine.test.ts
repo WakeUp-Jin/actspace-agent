@@ -8,6 +8,20 @@ import type { PiAiWireRoute } from "../pi-ai-stream.js";
 const routes: readonly PiAiWireRoute[] = ["openai-completions", "openai-responses", "anthropic-messages"];
 
 describe("LegacyProxyWireEngine", () => {
+  it.each(routes)("only adds a requested Fast tier to an OpenAI payload on %s", async route => {
+    const observed: { params?: unknown } = {};
+    const pool = proxyPool();
+    try {
+      const engine = new LegacyProxyWireEngine({ route, providerId: "custom", baseUrl: "https://relay.example", proxies: pool, loadSdk: loaderFor(route, observed) });
+      const original = input(route);
+      for (const speed of ["fast", "default"] as const) {
+        for await (const _event of await engine.stream({ ...original, request: { ...original.request, options: { speed } } })) { /* drain */ }
+        if (speed === "fast" && route !== "anthropic-messages") expect(observed.params).toHaveProperty("service_tier", "fast");
+        else expect(observed.params).not.toHaveProperty("service_tier");
+      }
+    } finally { await pool.dispose(); }
+  });
+
   it.each(routes)("disables calls without dropping tools on %s", async route => {
     const observed: { params?: unknown } = {};
     const pool = proxyPool();

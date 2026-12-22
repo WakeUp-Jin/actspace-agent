@@ -1,6 +1,7 @@
 // 工具调用在界面上的预览：各工具的 `ToolUiPreview` 变体、Bash / Todo / 子 Agent 卡片、工具执行结果。
 
 import type { SubagentKind, SubagentPreset } from "../runtime-v2/subagents";
+import type { ComputerUseToolPreview } from "../computer-use";
 import type { SubagentListStatus } from "../subagent-labels";
 import type { SessionEventType } from "./events";
 import type { AgentRunId, EventId, SessionError, SessionId, ToolCallId } from "./primitives";
@@ -286,7 +287,7 @@ export type ToolUiPreview =
   | BashPreview
   | AgentToolPreview
   | TodoUiPreview
-  | { kind: "generic"; title: string; content: string; artifacts?: ToolArtifact[]; subagentLink?: SubagentToolLink };
+  | { kind: "generic"; title: string; content: string; artifacts?: ToolArtifact[]; subagentLink?: SubagentToolLink; computerUse?: ComputerUseToolPreview };
 
 /** `send_message` 与停止子智能体的 `task_stop`（老会话 `interrupt_agent`）行：动词加目标子智能体，点目标名打开它（front-子Agent与后台任务规范.md §2.1）。 */
 export type SubagentToolLink = { agentId: string; verb: string; target: string };

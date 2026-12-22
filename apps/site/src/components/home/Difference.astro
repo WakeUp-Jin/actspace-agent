@@ -3,13 +3,13 @@ import { differences } from '../../lib/home-features';
 ---
 <section class="band" id="difference" aria-labelledby="difference-title">
   <div class="wrap">
-    <div class="head">
-      <h2 id="difference-title">和别的 Agent 有什么不同</h2>
+    <div class="head" data-reveal>
+      <h2 id="difference-title">ActSpace 有何不同</h2>
     </div>
     <table class="compare">
       <thead><tr><th scope="col"><span class="sr-only">比什么</span></th><th scope="col">多数 Agent</th><th scope="col">ActSpace</th></tr></thead>
       <tbody>
-        {differences.map((row) => <tr><th scope="row" data-serif>{row.topic}</th><td data-label="多数 Agent">{row.common}</td><td data-label="ActSpace">{row.ours}</td></tr>)}
+        {differences.map((row, index) => <tr data-reveal style={`--d:${index * 70}ms`}><th scope="row" data-serif>{row.topic}</th><td data-label="多数 Agent">{row.common}</td><td data-label="ActSpace">{row.ours}</td></tr>)}
       </tbody>
     </table>
   </div>

@@ -1752,6 +1752,22 @@ it.each([false, true])("sends the configured custom-model default or explicit Au
   expect(options.reasoningEffort).toBe(auto ? undefined : "high");
 });
 
+it("switches Fast in the toolbar without changing the selected reasoning effort", async () => {
+  const user = userEvent.setup();
+  const model: UsableModelView = { ...reasoningModels[1], capabilities: { ...reasoningModels[1].capabilities, defaultSpeed: "default", reasoningDefaultEffort: "high" }, thinkingDefault: true };
+  const { onSend } = renderComposer({ models: [model], defaultModelId: model.key });
+  await user.click(screen.getByRole("button", { name: "推理速度，默认" }));
+  expect(screen.getByText(/Fast 可能额外收费/)).toBeInTheDocument();
+  await user.click(screen.getByRole("menuitemradio", { name: "Fast" }));
+  const button = screen.getByRole("button", { name: "推理速度，Fast" });
+  await user.click(button);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(button).toHaveFocus());
+  await user.type(screen.getByLabelText("消息输入框"), "test");
+  await user.click(screen.getByRole("button", { name: "发送消息" }));
+  expect(onSend.mock.calls.at(-1)![1]).toMatchObject({ speed: "fast", reasoningEffort: "high" });
+});
+
 describe("Composer response annotation pill", () => {
   const first = { annotationId: "ann_1", assistantMessageId: "v2-3", selectedText: "第一段被引用的原文", startOffset: 0, endOffset: 9, prefixContext: "", suffixContext: "" };
   const second = { ...first, annotationId: "ann_2", selectedText: "第二段", startOffset: 20, endOffset: 23, comment: "这里要展开" };

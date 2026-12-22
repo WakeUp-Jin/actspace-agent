@@ -123,8 +123,8 @@ export type FieldsChange = <K extends keyof ModelOverrides>(field: K, value: Mod
  * 模型的字段：平时三项（上下文、默认思考、价格），「显示更多」再给名称、最大输出、缓存价、思考档位、输入类型。
  * 每个字段改完就交给 onChange；值从 effective 读，保存后跟着新的有效值刷新。卡片和手动添加共用。
  */
-export function ModelFields({ effective, more, hideLabel = false, onChange }: { effective: EffectiveModel; more: boolean; hideLabel?: boolean; onChange: FieldsChange }) {
-  const thinking = effective.thinking;
+export function ModelFields({ effective, more, relay, hideLabel = false, onChange }: { effective: EffectiveModel; relay: boolean; more: boolean; hideLabel?: boolean; onChange: FieldsChange }) {
+  const { thinking, speed } = effective;
   const restore = (field: FieldKey) => canRestore(effective, field) ? () => onChange(field, undefined) : undefined;
   const scaled = effective.ratesScaled && effective.multiplier !== 1 ? `· 已 ×${formatMultiplier(effective.multiplier)}` : null;
   const tokens = (field: "contextWindow" | "maxOutput") => (text: string) => {
@@ -151,6 +151,22 @@ export function ModelFields({ effective, more, hideLabel = false, onChange }: { 
           <RatePair rates={effective.rates} onCommit={(rates) => onChange("rates", rates ?? undefined)} />
         </Field>
       </div>
+      {speed?.fast ? (
+        <div className="mt-3 grid grid-cols-3 items-end gap-3 max-[600px]:grid-cols-1">
+          <Field label="默认速度">
+            <Select
+              ariaLabel="默认速度"
+              className="w-full"
+              value={speed.default}
+              options={[{ value: "default", label: "默认" }, { value: "fast", label: "Fast" }]}
+              onValueChange={(value) => onChange("defaultSpeed", value === "fast" ? "fast" : undefined)}
+            />
+          </Field>
+          <p className="col-span-2 text-act-xs leading-relaxed text-text-faint max-[600px]:col-span-1">
+            Fast 可能额外收费。是否加速和实际费用以服务商为准。
+          </p>
+        </div>
+      ) : null}
       {more ? (
         <div className="mt-3 grid grid-cols-3 gap-3 max-[600px]:grid-cols-1">
           {hideLabel ? null : (
@@ -174,6 +190,14 @@ export function ModelFields({ effective, more, hideLabel = false, onChange }: { 
               ))}
             </span>
           </Field>
+          {speed && (relay || speed.fast || speed.source === "user") ? (
+            <Field label="速度档位" wide onRestore={speed.source === "user" ? () => onChange("fast", undefined) : undefined}>
+              <span role="group" aria-label="速度档位" className="flex flex-wrap gap-1.5">
+                <Chip checked disabled>默认</Chip>
+                <Chip checked={speed.fast} onToggle={() => onChange("fast", !speed.fast)}>Fast</Chip>
+              </span>
+            </Field>
+          ) : null}
           <Field label="输入类型" wide>
             <span role="group" aria-label="输入类型" className="flex flex-wrap gap-1.5">
               <Chip checked disabled>文本</Chip>

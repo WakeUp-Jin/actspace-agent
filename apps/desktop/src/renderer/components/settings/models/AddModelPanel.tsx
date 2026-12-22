@@ -14,7 +14,7 @@ import { withOverride } from "./model-view";
  * 目录里能精确认出的直接填好；只是变体的按最接近的目录模型填（自动沿用，不对可以改）；认不出的留空让用户填。
  * 字段和模型卡片是同一套，改动只留在草稿里，点「添加」才写进连接。回车添加，Esc 取消。
  */
-export function AddModelPanel({ connectionId, onAdd, onCancel }: { connectionId: string; onAdd: (model: ConnectionModelInput) => Promise<boolean>; onCancel: () => void }) {
+export function AddModelPanel({ connectionId, relay, onAdd, onCancel }: { connectionId: string; relay: boolean; onAdd: (model: ConnectionModelInput) => Promise<boolean>; onCancel: () => void }) {
   const [apiModel, setApiModel] = useState("");
   const [label, setLabel] = useState("");
   const [overrides, setOverrides] = useState<ModelOverrides | null>(null);
@@ -52,7 +52,8 @@ export function AddModelPanel({ connectionId, onAdd, onCancel }: { connectionId:
   const changeId = (next: string) => {
     setApiModel(next);
     setNoAlias(false);
-    setOverrides((current) => withOverride(current, "canonical", undefined));
+    // 换模型时不沿用上一个 ID 的加速能力与付费偏好。
+    setOverrides((current) => withOverride(withOverride(current, "canonical", undefined), "fast", undefined));
   };
   const change: FieldsChange = (field, value) => setOverrides((current) => withOverride(current, field, value));
   const effective = preview?.effective ?? null;
@@ -93,7 +94,7 @@ export function AddModelPanel({ connectionId, onAdd, onCancel }: { connectionId:
       {fill ? <div className="px-1 pt-2 text-act-xs text-text-faint">{fill}</div> : null}
       {ready && effective ? (
         <div className="px-1.5 pt-2.5">
-          <ModelFields effective={effective} more={more} hideLabel onChange={change} />
+          <ModelFields relay={relay} effective={effective} more={more} hideLabel onChange={change} />
         </div>
       ) : null}
       <div className="mt-2.5 flex items-center gap-2 px-1.5 pb-0.5">

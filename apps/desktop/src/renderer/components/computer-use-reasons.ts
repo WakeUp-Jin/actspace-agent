@@ -1,0 +1,32 @@
+import type { ComputerUseErrorCode } from "@actspace/shared";
+
+// Only public error codes become UI text. Helper and transport diagnostics can contain private data.
+export const computerUseReasons: Record<ComputerUseErrorCode, string> = {
+  unsupported: "操控电脑需要 macOS 15.2 或更高版本。无法验证应用身份时，请手动选窗。",
+  disabled: "请在「扩展 › 插件」开启操控电脑并重启。",
+  forbidden: "未获准操控。请检查本机主会话的 Agent 模式和应用授权。",
+  vision_required: "请换用支持图片和工具的模型。",
+  busy: "另一会话或服务正在操控电脑，请先停止。",
+  screen_denied: "请在系统设置 › 隐私与安全性 › 屏幕与系统音频录制中允许录制。",
+  input_denied: "请在系统设置 › 隐私与安全性 › 辅助功能中允许输入。",
+  cancelled: "已取消操控。",
+  emergency_stop: "已紧急停止。",
+  not_selected: "尚未指定窗口，请告诉 Agent 要操控哪个应用。",
+  paused: "恢复后将重新观察窗口。",
+  focus_lost: "窗口焦点已变化，请检查目标窗口后再恢复。",
+  occluded: "窗口受到遮挡，请检查目标窗口后再恢复。",
+  target_in_use: "所选应用需留在后台，请切换到其他应用后再恢复。",
+  background_unavailable: "无法安全地只操作所选窗口。请检查弹窗和其他窗口后再恢复。",
+  geometry_changed: "窗口位置或大小已变化，恢复后将重新观察。",
+  target_lost: "找不到目标窗口，请检查应用和窗口是否已打开。",
+  invalid_action: "此操作不受支持。",
+  out_of_bounds: "操作超出窗口范围。",
+  invalid_geometry: "无法确认窗口范围，请重新选择。",
+  stale_frame: "截图已过期，需重新观察。",
+  timeout: "等待超时，请重新选择窗口。",
+  disconnected: "已断开连接，请重新选择窗口。",
+  capture_failed: "截图失败，请检查窗口和录制权限。",
+  input_failed: "操作失败，请检查窗口和辅助功能权限。",
+  frame_unavailable: "截图已清理或无法读取。",
+  image_limit: "截图超过当前模型的图片限制。",
+};
