@@ -1,8 +1,8 @@
 // 分析 monitor.mjs 录下的数据。用法见 docs/tools/heap-monitor/README.md：
 //   node scripts/diagnostics/heap-monitor/analyze.mjs summary <runDir...>
-//   node scripts/diagnostics/heap-monitor/analyze.mjs top <runDir> <main|renderer> [--filter=正则] [--top=N]
-//   node scripts/diagnostics/heap-monitor/analyze.mjs callers <runDir> <main|renderer> <函数名正则> [--depth=N] [--top=N]
-//   node scripts/diagnostics/heap-monitor/analyze.mjs compare <旧runDir> <新runDir> <main|renderer> [--filter=正则] [--top=N]
+//   node scripts/diagnostics/heap-monitor/analyze.mjs top <runDir> <main|renderer|service> [--filter=正则] [--top=N]
+//   node scripts/diagnostics/heap-monitor/analyze.mjs callers <runDir> <main|renderer|service> <函数名正则> [--depth=N] [--top=N]
+//   node scripts/diagnostics/heap-monitor/analyze.mjs compare <旧runDir> <新runDir> <main|renderer|service> [--filter=正则] [--top=N]
 //
 // 分配采样（.heapprofile）里每个节点是一个调用帧，samples 记录这个帧自己分配了多少字节（含已被 GC 回收的对象）。
 // - 自身分配：分配发生在这个函数体内；
@@ -67,7 +67,10 @@ export function callers(profiles, fnPattern, depth = 4) {
   return totals;
 }
 
-/** monitor.mjs 的 samples.jsonl → 每 30 秒一行：堆、RSS、主线程延迟、CPU、渲染进程内存。 */
+/**
+ * monitor.mjs 的 samples.jsonl → 每 30 秒一行：堆、RSS、主线程延迟、CPU、渲染进程内存，以及本机服务进程的堆、RSS、延迟、CPU。
+ * 服务进程不是每个采样点都有（它重启的那一会儿没有，没连上它的那一轮整轮都没有）：serviceCount 是这 30 秒里有它的采样点数。
+ */
 export function summarizeSamples(rows) {
   const valid = rows.filter((row) => row.main);
   if (valid.length === 0) return { seconds: 0, buckets: [] };
@@ -75,7 +78,10 @@ export function summarizeSamples(rows) {
   const buckets = new Map();
   for (const row of valid) {
     const index = Math.floor((row.t - start) / 30_000);
-    const bucket = buckets.get(index) ?? { at: index * 30, heapMax: 0, rssMax: 0, lagMax: 0, mainCpu: 0, rendererCpu: 0, rendererWorkingSetMax: 0, count: 0 };
+    const bucket = buckets.get(index) ?? {
+      at: index * 30, heapMax: 0, rssMax: 0, lagMax: 0, mainCpu: 0, rendererCpu: 0, rendererWorkingSetMax: 0, count: 0,
+      serviceHeapMax: 0, serviceRssMax: 0, serviceLagMax: 0, serviceCpu: 0, serviceCount: 0,
+    };
     const browser = row.processes?.find((process) => process.type === "Browser");
     const tabs = row.processes?.filter((process) => process.type === "Tab") ?? [];
     bucket.heapMax = Math.max(bucket.heapMax, row.main.heapUsed);
@@ -85,9 +91,22 @@ export function summarizeSamples(rows) {
     bucket.rendererCpu += tabs.reduce((sum, process) => sum + process.cpu, 0);
     bucket.rendererWorkingSetMax = Math.max(bucket.rendererWorkingSetMax, tabs.reduce((sum, process) => sum + process.workingSetKB * 1024, 0));
     bucket.count += 1;
+    if (row.service) {
+      bucket.serviceHeapMax = Math.max(bucket.serviceHeapMax, row.service.heapUsed);
+      bucket.serviceRssMax = Math.max(bucket.serviceRssMax, row.service.rss);
+      bucket.serviceLagMax = Math.max(bucket.serviceLagMax, row.serviceLagMs ?? 0);
+      bucket.serviceCpu += row.service.cpu ?? 0;
+      bucket.serviceCount += 1;
+    }
     buckets.set(index, bucket);
   }
-  return { seconds: (valid.at(-1).t - start) / 1000, buckets: [...buckets.values()].map((bucket) => ({ ...bucket, mainCpu: bucket.mainCpu / bucket.count, rendererCpu: bucket.rendererCpu / bucket.count })) };
+  return {
+    seconds: (valid.at(-1).t - start) / 1000,
+    buckets: [...buckets.values()].map((bucket) => ({
+      ...bucket, mainCpu: bucket.mainCpu / bucket.count, rendererCpu: bucket.rendererCpu / bucket.count,
+      serviceCpu: bucket.serviceCount ? bucket.serviceCpu / bucket.serviceCount : 0,
+    })),
+  };
 }
 
 function loadProfiles(dir, prefix) {
@@ -120,7 +139,10 @@ function main(argv) {
       const { seconds, buckets } = summarizeSamples(rows);
       console.log(`== ${dir}  ${rows.length} 个采样点，${seconds.toFixed(0)} 秒`);
       for (const bucket of buckets) {
-        console.log(`${String(bucket.at).padStart(5)}s  主进程堆 ${(bucket.heapMax / 1e6).toFixed(0).padStart(4)}MB  RSS ${(bucket.rssMax / 1e6).toFixed(0).padStart(4)}MB  主线程延迟 ${String(bucket.lagMax).padStart(5)}ms  主进程CPU ${bucket.mainCpu.toFixed(0).padStart(3)}%  渲染CPU ${bucket.rendererCpu.toFixed(0).padStart(3)}%  渲染内存 ${(bucket.rendererWorkingSetMax / 1048576).toFixed(0)}MB`);
+        const service = bucket.serviceCount
+          ? `  服务进程堆 ${(bucket.serviceHeapMax / 1e6).toFixed(0).padStart(4)}MB  RSS ${(bucket.serviceRssMax / 1e6).toFixed(0).padStart(4)}MB  延迟 ${String(bucket.serviceLagMax).padStart(5)}ms  CPU ${bucket.serviceCpu.toFixed(0).padStart(3)}%`
+          : "";
+        console.log(`${String(bucket.at).padStart(5)}s  主进程堆 ${(bucket.heapMax / 1e6).toFixed(0).padStart(4)}MB  RSS ${(bucket.rssMax / 1e6).toFixed(0).padStart(4)}MB  主线程延迟 ${String(bucket.lagMax).padStart(5)}ms  主进程CPU ${bucket.mainCpu.toFixed(0).padStart(3)}%  渲染CPU ${bucket.rendererCpu.toFixed(0).padStart(3)}%  渲染内存 ${(bucket.rendererWorkingSetMax / 1048576).toFixed(0)}MB${service}`);
       }
     }
     return;
