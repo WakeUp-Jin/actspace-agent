@@ -29,6 +29,14 @@ test("计数基线：数变大、多出一个文件算放宽；变小、删掉�
   assert.deepEqual(items(file, base, {}), []);
   // 一处变多、别处变少：照样报，附上合计让人一眼看出是不是代码搬了位置。
   assert.deepEqual(result(file, base, { "src/a.ts": { "full-read": 1 }, "src/c.ts": { "full-read": 3 } }), [{ file, items: ["src/c.ts › full-read：新增 3 处"], note: "整份合计 4 → 4 处" }]);
+
+  // 可访问性基线：规则下面是「场景-主题」。多一处、多一条规则、多一个场景都算；修掉一批不算。
+  const a11y = "scripts/a11y-baseline.json";
+  const known = { region: { "empty-light": 3, "empty-dark": 3 }, "color-contrast": { "empty-dark": 1 } };
+  assert.deepEqual(items(a11y, known, { ...known, region: { "empty-light": 4, "empty-dark": 3 } }), ["region › empty-light：3 → 4 处"]);
+  assert.deepEqual(items(a11y, known, { ...known, "aria-allowed-attr": { "empty-light": 1 } }), ["aria-allowed-attr › empty-light：新增 1 处"]);
+  assert.deepEqual(items(a11y, known, { ...known, "color-contrast": { "empty-dark": 1, "settings-dark": 2 } }), ["color-contrast › settings-dark：新增 2 处"]);
+  assert.deepEqual(items(a11y, known, { region: { "empty-light": 2 } }), []);
 });
 
 test("计数基线：条目跟着文件改名挪位置不算放宽，挪完变多了才算", () => {

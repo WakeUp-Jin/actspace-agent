@@ -3,7 +3,7 @@
 // 守卫数据是各项检查的存量基线、测试清单、规模测试清单、性能守卫清单和启动预算（GUARD_DATA）。
 // 它们记的是现在允许的例外和上限：往松的方向改一处，对应的检查就少管一处，而那项检查自己照样通过，
 // 所以要另外比一次。这里把目标分支上的每份数据和当前的比，列出变松的地方：
-//   计数基线      某个文件的数变大，或多出一个文件
+//   计数基线      某个文件（可访问性基线里是某条规则在某个场景）的数变大，或多出一个
 //   例外名单      多了一条
 //   测试清单      多了一条跳过、只能手动打开的开关、平台没覆盖或没有测试的登记
 //   规模测试清单  少了一个入口或它的规模测试，多了一条「还没有规模测试」
@@ -30,6 +30,8 @@ const SELF = "scripts/check-guard-data.mjs";
  * moved 把目标分支上的文件路径换成它在这次改动里改名后的路径。新增一份守卫数据时在这里登记。
  */
 export const RULES = {
+  // 键是「规则 › 场景-主题」，不是文件路径，没有改名要认。
+  "scripts/a11y-baseline.json": counts([]),
   "scripts/hot-path-reads-baseline.json": counts([""]),
   "scripts/native-button-baseline.json": counts(["apps/desktop/src/renderer/"]),
   "scripts/spacing-literal-baseline.json": counts(["apps/desktop/src/renderer/", "apps/web/src/"]),
