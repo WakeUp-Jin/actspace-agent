@@ -91,6 +91,8 @@ models.dev / OpenRouter public API
 
 - 设置页和 Host 都通过 `effectiveModelDefinitions` 调用 `resolveEffectiveModel`。Host 使用 `definition.effective.rates` 和来源生成价格快照，保留未知的缓存读写单价。`definition.pricing` 只用于兼容展示。
 - 目录没有思考档位数据，思考档位由 `model-thinking-profiles.ts` 按模型 id 规则匹配；`effectiveToCapabilities` 把档位映射回 `ModelCapabilities`，对话框不用改。
+- 推理速度只适用于 OpenAI Chat Completions 和 Responses。按模型安装键取 `overrides.fast`、服务商 `supported_service_tiers` 里的 Fast 声明、已知 GPT 型号提示，来源记在 `effective.speed.source`。未知型号不推断，允许中转用户手动声明。只有支持 Fast 的模型才暴露 `capabilities.defaultSpeed`。只有用户设置 `overrides.defaultSpeed = "fast"` 才会把 Fast 设为模型默认值。
+- 速度表示请求偏好。中转可能忽略参数或改变服务档位，费用估算沿用模型单价，不根据请求偏好推算附加费。
 - **价格 = 参考价 × 连接倍率**。参考价是服务商数据或目录价；倍率只在这里乘一次（`ratesScaled: true`）。用户在模型上手填的价格（USD / 百万 token）就是最终价，不乘倍率。
 - 价格为空时费用显示未知；不再有「只统计 Token」模式。
 

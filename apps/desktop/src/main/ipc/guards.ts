@@ -4,7 +4,7 @@ import {
   isComputerUseApplicationRequestInput, isComputerUseDecideApplicationInput, isComputerUsePermissionsInput,
   isComputerUseResetApplicationsInput, isComputerUseSelectInput, isComputerUseSessionInput, SERVER_AGENT_ID_PREFIX, serverAgentAddress,
 } from "@actspace/shared";
-import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
+import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, MODEL_SPEEDS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
 /**
  * IPC 入参 guard：只校验类型和形状，不校验业务规则（路径是否注册、会话是否存在等仍由 handler 负责）。
@@ -146,7 +146,7 @@ const taskCommand: IpcGuard = input => {
   const command = input as Record<string, unknown>;
   const byOp: Record<string, Fields> = {
     snapshot: {},
-    configure: { configuration: nested({ durationMs: optional(integer(0)), deadline: optional(integer(0)), model: "string?", thinkingEnabled: "boolean?", reasoningEffort: optional(oneOf(MODEL_REASONING_EFFORTS)), selectedSkillIds: "string[]?" }) },
+    configure: { configuration: nested({ durationMs: optional(integer(0)), deadline: optional(integer(0)), model: "string?", thinkingEnabled: "boolean?", speed: optional(oneOf(MODEL_SPEEDS)), reasoningEffort: optional(oneOf(MODEL_REASONING_EFFORTS)), selectedSkillIds: "string[]?" }) },
     designate: { taskId: "string", runId: nullable(value => typeof value === "string"), revision: integer(0) },
     cancel: { taskId: "string", revision: integer(0) },
     move: { taskId: "string", beforeTaskId: "string", revision: integer(0) },

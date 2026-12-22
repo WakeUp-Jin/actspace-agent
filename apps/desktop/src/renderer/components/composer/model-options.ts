@@ -1,5 +1,5 @@
 import { MODEL_REASONING_EFFORTS } from "@actspace/shared";
-import type { LlmProviderId, ModelReasoningEffort, ModelSelectionId } from "@actspace/shared";
+import type { LlmProviderId, ModelReasoningEffort, ModelSelectionId, ModelSpeed } from "@actspace/shared";
 
 /** 输入框里一个可选模型：展示信息加上它支持的运行时选项（Thinking、推理强度）。 */
 export type ComposerModelOption = {
@@ -10,6 +10,7 @@ export type ComposerModelOption = {
   connectionId?: string;
   connectionLabel?: string;
   thinkingDefault: boolean;
+  defaultSpeed?: ModelSpeed;
   supportsThinkingToggle: boolean;
   reasoningEfforts?: ModelReasoningEffort[] | null;
   reasoningDefaultEffort?: ModelReasoningEffort;
@@ -18,6 +19,7 @@ export type ComposerModelOption = {
 
 export type ComposerModelRuntimeOptions = {
   thinkingEnabled: boolean;
+  speed?: ModelSpeed;
   reasoningEffort?: ModelReasoningEffort;
 };
 
@@ -47,7 +49,7 @@ export function modelDefaultRuntimeOptions(model: ComposerModelOption | undefine
 export function currentModelRuntimeOptions(model: ComposerModelOption | undefined, saved?: ComposerModelRuntimeOptions): ComposerModelRuntimeOptions {
   if (!saved) return modelDefaultRuntimeOptions(model);
   const thinkingEnabled = Boolean(model?.reasoningMandatory || ((model && isModelEditable(model)) && saved.thinkingEnabled));
-  return { thinkingEnabled, ...(thinkingEnabled && saved.reasoningEffort && modelReasoningEfforts(model).includes(saved.reasoningEffort) ? { reasoningEffort: saved.reasoningEffort } : {}) };
+  return { thinkingEnabled, ...(model?.defaultSpeed && saved.speed ? { speed: saved.speed } : {}), ...(thinkingEnabled && saved.reasoningEffort && modelReasoningEfforts(model).includes(saved.reasoningEffort) ? { reasoningEffort: saved.reasoningEffort } : {}) };
 }
 
 export function reasoningEffortLabel(effort: ModelReasoningEffort): string {

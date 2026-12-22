@@ -16,7 +16,7 @@ import {
 import { modelOptionsShiftUp, placeModelOptions, type ModelOptionsPlacement } from "./model-options-placement";
 
 const MODEL_BUTTON_CLASS =
-  "model-button inline-flex h-8 max-w-[220px] items-center gap-[6px] rounded-full border-0 bg-transparent px-1.5 text-act-sm leading-5 font-medium text-text-muted transition-colors duration-(--motion-fast) ease-in-out hover:text-text-main max-[600px]:max-w-[210px]";
+  "model-button inline-flex h-8 min-w-0 max-w-[220px] items-center gap-[6px] rounded-full border-0 bg-transparent px-1.5 text-act-sm leading-5 font-medium text-text-muted transition-colors duration-(--motion-fast) ease-in-out hover:text-text-main max-[600px]:max-w-[210px]";
 const MODEL_BUTTON_TEXT_CLASS = "model-button-text truncate";
 // 模型菜单维持 Cursor 式紧凑单列：主菜单只负责选择，Options 作为贴行的轻量二级浮层。
 // 外框（边框、背景、阴影、层级）来自 ui/Popover；滚动放在里面一层，Options 浮层才能伸到外框之外。
@@ -408,7 +408,7 @@ function ModelOptionsBody({ spec, options }: { spec: ComposerModelOption; option
               type="button"
               className={OPTION_CHOICE_CLASS}
               disabled={!current.thinkingEnabled}
-              onClick={() => options.onChange(spec.id, (previous) => ({ thinkingEnabled: previous.thinkingEnabled }))}
+              onClick={() => options.onChange(spec.id, (previous) => ({ ...previous, reasoningEffort: undefined }))}
             >
               <span className={OPTION_CHOICE_LABEL_CLASS}>Auto</span>
               {!current.reasoningEffort ? <Check size={14} aria-hidden="true" /> : null}

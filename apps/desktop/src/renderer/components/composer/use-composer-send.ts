@@ -21,6 +21,7 @@ export function composerSendOptions(input: {
     ...common,
     model: input.model,
     thinkingEnabled: input.runtimeOptions.thinkingEnabled,
+    ...(input.runtimeOptions.speed ? { speed: input.runtimeOptions.speed } : {}),
   };
   if (options.thinkingEnabled && input.runtimeOptions.reasoningEffort) options.reasoningEffort = input.runtimeOptions.reasoningEffort;
   if (input.attachments && input.attachments.length > 0) options.attachments = input.attachments;
