@@ -15,22 +15,9 @@ const completedCount = roadmap.length - openCount;
 >
   <main id="main-content" class="roadmap-page" data-roadmap>
     <section class="roadmap-hero">
-      <div class="site-page roadmap-heading">
-        <div class="roadmap-intro">
-          <h1>开发计划</h1>
-          <p>ActSpace 沿着三个方向迭代：先让长任务不失忆，再让 Harness 按问题进化，最后让 Agent 在 Space 里协作。下面是每个方向走到了哪里，以及完整的功能清单。</p>
-        </div>
-
-        <div class="status-summary" aria-label="开发计划状态统计">
-          <div class="status-stat">
-            <span class="status-circle" aria-hidden="true"></span>
-            <div><strong>{openCount}</strong><span>未完成</span></div>
-          </div>
-          <div class="status-stat status-stat--completed">
-            <span class="status-circle" aria-hidden="true"></span>
-            <div><strong>{completedCount}</strong><span>已完成</span></div>
-          </div>
-        </div>
+      <div class="site-page roadmap-intro">
+        <h1>开发计划</h1>
+        <p>ActSpace 沿着三个方向迭代：先让长任务不失忆，再让 Harness 按问题进化，最后让 Agent 在 Space 里协作。下面是每个方向走到了哪里，以及完整的功能清单。</p>
       </div>
     </section>
 
@@ -63,7 +50,7 @@ const completedCount = roadmap.length - openCount;
           aria-selected="true"
           aria-controls="roadmap-list"
           data-roadmap-tab="open"
-        >未完成</button>
+        >未完成 <span class="tab-count">{openCount}</span></button>
         <button
           id="roadmap-tab-completed"
           class="roadmap-tab"
@@ -72,7 +59,7 @@ const completedCount = roadmap.length - openCount;
           aria-selected="false"
           aria-controls="roadmap-list"
           data-roadmap-tab="completed"
-        >已完成</button>
+        >已完成 <span class="tab-count">{completedCount}</span></button>
       </div>
 
       <ul
@@ -116,13 +103,6 @@ const completedCount = roadmap.length - openCount;
 
   .roadmap-hero {
     padding-block: clamp(56px, 7vw, 96px) clamp(44px, 5vw, 64px);
-  }
-
-  .roadmap-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    align-items: end;
-    gap: 64px;
   }
 
   .roadmap-intro h1 {
@@ -230,26 +210,6 @@ const completedCount = roadmap.length - openCount;
     text-wrap: pretty;
   }
 
-  .status-summary {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    border-left: 1px solid var(--site-line);
-  }
-
-  .status-stat {
-    display: grid;
-    grid-template-columns: 18px auto;
-    align-items: center;
-    gap: 11px;
-    padding-left: 28px;
-  }
-
-  .status-stat + .status-stat {
-    border-left: 1px solid var(--site-line);
-    margin-left: 24px;
-  }
-
-  .status-circle,
   .item-circle {
     position: relative;
     border: 1.5px solid var(--site-line-strong);
@@ -257,47 +217,17 @@ const completedCount = roadmap.length - openCount;
     background: var(--site-paper);
   }
 
-  .status-circle {
-    width: 15px;
-    height: 15px;
-  }
-
-  .status-stat--completed .status-circle,
   .roadmap-item--completed .item-circle {
     border-color: var(--site-live);
     background: var(--site-live);
   }
 
-  .status-stat--completed .status-circle::after,
   .roadmap-item--completed .item-circle::after {
     position: absolute;
     border-right: 1.5px solid var(--site-paper);
     border-bottom: 1.5px solid var(--site-paper);
     content: "";
     transform: rotate(43deg);
-  }
-
-  .status-stat--completed .status-circle::after {
-    top: 2px;
-    left: 4px;
-    width: 4px;
-    height: 7px;
-  }
-
-  .status-stat strong {
-    display: block;
-    font-family: var(--site-font-display);
-    font-size: 28px;
-    font-weight: 600;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .status-stat div span {
-    display: block;
-    margin-top: 3px;
-    color: var(--site-muted);
-    font-size: 13px;
   }
 
   .roadmap-checklist {
@@ -319,6 +249,14 @@ const completedCount = roadmap.length - openCount;
     cursor: pointer;
     font-size: 15px;
     font-weight: 500;
+  }
+
+  .tab-count {
+    margin-left: 3px;
+    color: var(--site-muted);
+    font-size: 13px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
 
   .roadmap-tab:hover,
@@ -422,11 +360,6 @@ const completedCount = roadmap.length - openCount;
       padding-block: 58px 42px;
     }
 
-    .roadmap-heading {
-      grid-template-columns: 1fr;
-      gap: 36px;
-    }
-
     .roadmap-intro h1 {
       font-size: 40px;
     }
@@ -435,26 +368,12 @@ const completedCount = roadmap.length - openCount;
       grid-template-columns: 1fr;
     }
 
-    .status-summary {
-      max-width: 360px;
-      border-left: 0;
-    }
-
-    .status-stat {
-      padding-left: 0;
-    }
-
     .roadmap-item {
       min-height: 58px;
     }
   }
 
   @media (max-width: 420px) {
-    .status-stat + .status-stat {
-      margin-left: 16px;
-      padding-left: 16px;
-    }
-
     .roadmap-tabs {
       gap: 24px;
     }

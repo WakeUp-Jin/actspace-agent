@@ -37,7 +37,7 @@ const figures=import.meta.glob<{default:ImageMetadata}>('../../assets/blog/sourc
 {figure
   ?<div class="blog-tile-figure"><Image src={figure} alt="" format="webp" quality={85} widths={[480,800,1200]} sizes="(max-width: 640px) 90vw, (max-width: 1000px) 45vw, 480px" loading={index<3?'eager':'lazy'}/></div>
   :image&&<Image class="blog-tile-character" src={image} alt="" format="webp" quality={90} widths={[480,800,1254]} sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 520px" loading={index<3?'eager':'lazy'}/>}
-<div class="blog-tile-top"><span>{categoryOf(post)}</span><time datetime={date}>{date.slice(5)}</time></div>
+<div class="blog-tile-top"><span>{categoryOf(post)}</span><time datetime={date}>{date}</time></div>
 {!figure&&<div class="blog-tile-key" aria-hidden="true">{meta?.key??''}</div>}
 </div>
 <div class="blog-item-text">

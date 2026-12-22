@@ -99,6 +99,14 @@ const item = (key: string, name: string, command?: string): ApprovalItem => ({
 });
 
 describe("ApprovalTray", () => {
+  it("does not offer generic decisions for computer use", () => {
+    const entry = item("a", "甲");
+    entry.approval.toolName = "computer_use";
+    render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(screen.getByText(/请在本机会话中处理操控请求/)).toBeVisible();
+    expect(screen.getAllByRole("button")).toEqual([screen.getByRole("button", { name: "查看" })]);
+  });
+
   it("reads the accepted call preview when command is absent, hides boilerplate and keeps custom notes", () => {
     const entry = item("a", "甲");
     entry.approval.summary = "Allow Bash to run this command once?";

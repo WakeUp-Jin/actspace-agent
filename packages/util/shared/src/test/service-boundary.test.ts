@@ -16,11 +16,11 @@ it("accepts sparse child facts and rejects malformed or unrelated panel data", (
 });
 
 describe("V1 desktop bridge coverage", () => {
-  it("routes exactly 208 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
+  it("routes exactly 220 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
     const entries: Array<{ key: string; spec: BridgeSpec }> = Object.entries(desktopBridgeContract).flatMap(([domain, members]) =>
       Object.entries(members).map(([member, spec]) => ({ key: `${domain}.${member}`, spec })));
-    expect(Object.keys(desktopBridgeContract)).toHaveLength(29);
-    expect(entries).toHaveLength(234);
+    expect(Object.keys(desktopBridgeContract)).toHaveLength(30);
+    expect(entries).toHaveLength(246);
     expect(Object.keys(routes).sort()).toEqual(entries.map(e => e.key).sort());
     const counts = { invoke: 0, event: 0, send: 0, local: 0 };
     const channels = new Set<string>();
@@ -28,8 +28,8 @@ describe("V1 desktop bridge coverage", () => {
       counts[spec.kind]++;
       if (spec.kind !== "local") channels.add(spec.channel);
     }
-    expect(counts).toEqual({ invoke: 208, event: 20, send: 4, local: 2 });
-    expect(channels.size).toBe(232);
+    expect(counts).toEqual({ invoke: 220, event: 20, send: 4, local: 2 });
+    expect(channels.size).toBe(244);
     expect(Object.keys(routes).filter(key => routes[key as keyof typeof routes].kind === "preload").sort())
       .toEqual(["appearance.setUiZoom", "dialogs.getPathForFile"]);
   });
@@ -67,6 +67,11 @@ describe("V1 desktop bridge coverage", () => {
     expect(routes["app.getLocalServiceNotice"].kind).toBe("electron");
     expect(routes["app.retryLocalService"].kind).toBe("electron");
     expect(routes["updates.start"].kind).toBe("electron");
+    expect(routes["engines.getPath"].kind).toBe("electron");
+    expect(routes["engines.selectPath"].kind).toBe("electron");
+    expect(routes["engines.resetPath"].kind).toBe("electron");
+    expect(routes["engines.detect"].kind).toBe("host");
+    expect(routes["engines.models"].kind).toBe("host");
     expect(routes["hosts.download"].methods).toEqual(["artifacts.describe", "artifacts.read"]);
     expect(routes["sessions.readArtifact"].methods).toEqual(["artifacts.describe", "artifacts.read"]);
     expect(routes["dialogs.importComposerImage"].methods).toContain("uploads.finish");
@@ -102,7 +107,7 @@ describe("V1 Host catalog", () => {
   it("derives unique recognized method names from the typed specs", () => {
     expect(HOST_PROTOCOL).toBe("actspace-host/2");
     expect(HOST_METHODS).toEqual(Object.keys(specs));
-    expect(new Set(HOST_METHODS).size).toBe(219);
+    expect(new Set(HOST_METHODS).size).toBe(228);
     expect(HOST_METHODS.filter(method => method.startsWith("hand."))).toEqual([
       "hand.tools", "hand.evaluate", "hand.call", "hand.readOutput", "hand.cancel", "hand.result",
     ]);

@@ -119,9 +119,9 @@ export type AgentApplicationContract = {
   readonly applyMemberApproval: (record: MemberApprovalJournal) => Promise<void>;
   readonly browserAvailable: () => Promise<boolean>;
   readonly taskCommand: (input: import("@actspace/shared/runtime-v2").TaskCommand) => Promise<import("@actspace/shared/runtime-v2").TaskCommandResult>;
-  readonly submitTask: (sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string) => Promise<import("@actspace/shared/runtime-v2").TaskReceipt>;
+  readonly submitTask: (sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string, onAccepted?: (taskId: string) => void) => Promise<import("@actspace/shared/runtime-v2").TaskReceipt>;
   /** Drop the edited Turn and everything after it, then accept `content` in its place (agent-edit-resend-rewind.md §3.2). */
-  readonly rewindAndSubmit: (sessionId: string, rewind: RewindRequest, submissionId: string, content: RuntimeJsonValue, agentRunId?: string) => Promise<import("@actspace/shared/runtime-v2").TaskReceipt>;
+  readonly rewindAndSubmit: (sessionId: string, rewind: RewindRequest, submissionId: string, content: RuntimeJsonValue, agentRunId?: string, onAccepted?: (taskId: string) => void) => Promise<import("@actspace/shared/runtime-v2").TaskReceipt>;
   readonly listBackgroundTasks: (sessionId: string) => readonly BackgroundBashTaskView[];
   readonly readBackgroundTaskOutput: (sessionId: string, taskId: string) => Promise<import("@actspace/shared/runtime-v2").BackgroundTaskOutputView>;
   readonly stopBackgroundTask: (sessionId: string, taskId: string) => Promise<BackgroundBashTaskView>;
@@ -196,22 +196,22 @@ export class AgentApplication implements AgentApplicationContract {
     // No sessionId on purpose: browser availability is a Host-level fact, read through the base Harness (`main`), not one Agent's.
     return this.#runs.inspectCapability(APPLICATION_BROWSER_TOOLS_VIEW, browser => browser?.available === true && (browser.registrations?.length ?? 0) > 0 && browser.registrations?.length === browser.definitions?.length);
   }
-  async submitTask(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string) {
+  async submitTask(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string, onAccepted?: (taskId: string) => void) {
     this.#modeWriter.assertAvailable(sessionId);
     const session = await this.#sessions.resume(sessionId);
     // Admission first: a read-only Session (archived Space, removed member) is held too, and the user should read why.
     await this.#runs.service.admit(sessionId);
     this.#assertNotHeld(sessionId);
     const model = this.#runs.configuration(sessionId).model;
-    const receipt = await this.#submit(sessionId, submissionId, content, agentRunId);
+    const receipt = await this.#submit(sessionId, submissionId, content, agentRunId, onAccepted);
     if (!taskOperation(content)) emitNotification(this.ctx, "application/run-preparing", { session, input: { sessionId, content, model }, snapshot: this.#sessions.snapshot(session) });
     return receipt;
   }
 
   /** A client that shows the prompt before the Run exists asks for the Run id it already rendered. */
-  async #submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId: string | undefined) {
+  async #submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId: string | undefined, onAccepted?: (taskId: string) => void) {
     const withdraw = agentRunId && this.#runs.requestRunId ? this.#runs.requestRunId(sessionId, submissionId, agentRunId) : undefined;
-    try { return await this.#runs.service.submit(sessionId, submissionId, content); }
+    try { return await this.#runs.service.submit(sessionId, submissionId, content, null, onAccepted); }
     catch (error) { withdraw?.(); throw error; }
   }
 
@@ -219,7 +219,7 @@ export class AgentApplication implements AgentApplicationContract {
     if (this.#runs.service?.isHeld?.(sessionId)) throw new TaskError("SESSION_BUSY");
   }
 
-  async rewindAndSubmit(sessionId: string, rewind: RewindRequest, submissionId: string, content: RuntimeJsonValue, agentRunId?: string) {
+  async rewindAndSubmit(sessionId: string, rewind: RewindRequest, submissionId: string, content: RuntimeJsonValue, agentRunId?: string, onAccepted?: (taskId: string) => void) {
     this.#modeWriter.assertAvailable(sessionId);
     const service = this.#runs.service;
     let session = await this.#sessions.resume(sessionId);
@@ -281,7 +281,7 @@ export class AgentApplication implements AgentApplicationContract {
         await session.append(coreEvent("session/rewound", { cutSeq: cut.cutSeq, droppedThroughSeq: cut.droppedThroughSeq, runId: rewind.runId, archive: result.archive, rewoundAt: new Date().toISOString() }));
         await session.flush();
       }
-      receipt = await this.#submit(sessionId, submissionId, content, agentRunId);
+      receipt = await this.#submit(sessionId, submissionId, content, agentRunId, onAccepted);
     } finally { release(); }
     const model = this.#runs.configuration(sessionId).model;
     if (!taskOperation(content)) emitNotification(this.ctx, "application/run-preparing", { session, input: { sessionId, content, model }, snapshot: this.#sessions.snapshot(session) });

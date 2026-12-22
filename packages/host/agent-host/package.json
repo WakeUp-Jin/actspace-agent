@@ -39,6 +39,8 @@
   },
   "dependencies": {
     "@actspace/settings": "workspace:*",
+    "@actspace/computer-use": "workspace:*",
+    "@actspace/session-journal": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "ws": "8.23.0",

@@ -6,6 +6,9 @@
     },
     {
       "path": "./packages/client/client/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/computer-use/computer-use-macos/tsconfig.build.json"
     }
   ]
 }

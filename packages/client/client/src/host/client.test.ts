@@ -1,5 +1,5 @@
 import { HOST_LIMITS, HOST_PROTOCOL } from "@actspace/shared/host-protocol";
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostClient, type HostSocket } from "./client.js";
 import { notification } from "./notification.js";
 
@@ -20,6 +20,65 @@ class Socket implements HostSocket {
   emit(type: string, event: { data?: unknown }) { this.listeners.get(type)?.forEach(listener => { listener(event); }); }
   reply(result: unknown) { this.emit("message", { data: JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(this.sent.at(-1)!).id, result }) }); }
 }
+describe("Host request deadlines", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([
+    ["computerUse.select", 42_700],
+    ["computerUse.select", 2_000 + 29_000 + 119_500],
+    ["computerUse.resume", 2_000 + 29_000],
+  ] as const)("accepts %s after %i ms of admission, inspection and any picker delay without retrying", async (method, elapsedMs) => {
+    const socket = new Socket(), client = new HostClient(socket);
+    const pending = client.call(method, { sessionId: "s" }, undefined, undefined);
+    vi.advanceTimersByTime(elapsedMs);
+    const state = { status: "waiting", title: "A" };
+    socket.reply(state);
+    await expect(pending).resolves.toEqual(state);
+    expect(socket.sent).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ["computerUse.select", 165_000],
+    ["computerUse.resume", 45_000],
+    ["computerUse.pause", 30_000],
+    ["computerUse.stop", 30_000],
+    ["computerUse.getState", 30_000],
+    ["tasks.submit", 30_000],
+  ] as const)("times out %s after %i ms without retrying", async (method, timeoutMs) => {
+    const socket = new Socket(), client = new HostClient(socket);
+    const start = Date.now();
+    const pending = client.call(method, { sessionId: "s" });
+    vi.advanceTimersToNextTimer();
+    await expect(pending).rejects.toThrow("Host request timed out");
+    expect(Date.now() - start).toBe(timeoutMs);
+    expect(socket.sent).toHaveLength(1);
+  });
+
+  it.each(["computerUse.select", "computerUse.resume"] as const)("leaves routed %s on the ordinary deadline", async method => {
+    const socket = new Socket(), client = new HostClient(socket);
+    const pending = client.call(method, { sessionId: "s" }, undefined, { targetHostId: "other" });
+    const start = Date.now();
+    vi.advanceTimersToNextTimer();
+    await expect(pending).rejects.toThrow("Host request timed out");
+    expect(Date.now() - start).toBe(30_000);
+    expect(socket.sent).toHaveLength(1);
+  });
+
+  it("sends stop immediately during selection and releases the pending picker on disconnect", async () => {
+    const socket = new Socket(), client = new HostClient(socket);
+    const selection = client.call("computerUse.select", { sessionId: "s" });
+    const stop = client.call("computerUse.stop", { sessionId: "s" });
+    expect(socket.sent.map(frame => JSON.parse(frame).method)).toEqual(["computerUse.select", "computerUse.stop"]);
+    socket.reply({ status: "idle", reason: "cancelled" });
+    await expect(stop).resolves.toMatchObject({ status: "idle" });
+    socket.close();
+    await expect(selection).rejects.toThrow("connection lost");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 it("refuses a changed Host identity before transmitting credentials", async () => {
   const socket = new Socket(), client = new HostClient(socket);
   const authentication = client.authenticate({ expectedHostId: "known", token: "secret" });

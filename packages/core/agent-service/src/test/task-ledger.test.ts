@@ -81,6 +81,15 @@ describe("durable content queue", () => {
     await recovered.finish("after-reopen", "completed");
     expect((await recovered.submit("next", "ok")).task.state).toBe("pending");
   });
+  it("only grants an ephemeral acceptance callback to the first writer of a submission", async () => {
+    const { ledger } = await fixture();
+    const admitted: string[] = [];
+    const first = await ledger.submit("same", "text", null, { onAccepted: id => admitted.push(id) });
+    await ledger.submit("same", "text", null, { onAccepted: () => admitted.push("replay") });
+    expect(admitted).toEqual([first.task.taskId]);
+    expect(JSON.stringify(ledger.snapshot())).not.toContain("onAccepted");
+  });
+
   it("deduplicates concurrent submissions including object key order, after completion", async () => {
     const { ledger, session } = await fixture();
     const [a, b] = await Promise.all([ledger.submit("same", { a: 1, b: 2 }), ledger.submit("same", { b: 2, a: 1 })]);

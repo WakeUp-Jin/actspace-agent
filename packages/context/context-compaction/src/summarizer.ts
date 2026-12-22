@@ -50,14 +50,14 @@ function summaryText(value: RuntimeJsonValue): string {
 
 function stripRuntimeContext(value: RuntimeJsonValue): RuntimeJsonValue {
   if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.flatMap((item) => isRuntimeContext(item) ? [] : [stripRuntimeContext(item)]);
+  if (Array.isArray(value)) return value.flatMap((item) => omitFromSummary(item) ? [] : [stripRuntimeContext(item)]);
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, stripRuntimeContext(child)]));
 }
 
-function isRuntimeContext(value: RuntimeJsonValue): boolean {
+function omitFromSummary(value: RuntimeJsonValue): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Readonly<Record<string, RuntimeJsonValue>>;
-  if (record.type === "runtime-context") return true;
-  return false;
+  // Opt-in image results already have a bounded action summary and recall instructions.
+  return record.type === "runtime-context" || (record.type === "artifact" && record.imageHistory !== undefined);
 }

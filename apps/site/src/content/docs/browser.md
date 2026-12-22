@@ -37,10 +37,6 @@ Browser Use 通过本地 Browser Bridge 连接 Chrome，提供标签页、页面
 
 查看工具返回的页面文字、截图和交互结果，确认操作发生在正确的标签页。页面变化后应重新读取状态，避免沿用旧页面中的元素信息。
 
-<figure class="product-shot screenshot-placeholder" data-screenshot="browser-task.png">
-<figcaption><span class="screenshot-label">待补实拍 · 30</span><strong>浏览器读取任务结果</strong><code>browser-task.png</code><p>在公开示例网页完成一次真实读取；保留浏览器工具记录和返回结果</p></figcaption>
-</figure>
-
 ## 与联网工具的区别
 
 只需要文章原文时，[网页读取](../web-tools/)通常更直接。需要登录态、动态内容或真实点击时，再使用 Browser Use。浏览器连接异常与模型请求失败是不同问题，排查时分别检查。

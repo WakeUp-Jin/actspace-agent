@@ -35,7 +35,7 @@ describe("plugin catalog", () => {
       "session-checkpoint-policy", "llm-service", "todo-projection", "context-texts", "side-chat", "harness-engineer-prompt", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "sandbox-windows", "sandbox-appcontainer", "tools-runtime", "context-files", "context-engine", "prompt-runtime",
       "context-assembly", "context-system", "context-rules", "context-skills", "context-runtime", "context-conversation", "context-tools", "context-background-tasks",
       "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "pwsh-tools",
-      "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "space-remote", "agent-factory",
+      "image-inspection", "document", "todo-tools", "browser-tools", "computer-use", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "space-remote", "agent-factory",
     ]);
     const rows = new Map(DEFAULT_HARNESS_ENTRIES.map(row => [row[0], row]));
     expect(rows.get("llm-service")).toEqual(["llm-service", ["llm.service", "llm.routes"], ["actspace.host.llm"]]);
@@ -91,12 +91,12 @@ describe("plugin catalog", () => {
     expect(new Set(PLUGIN_PACKAGES_OUTSIDE_DEFAULT.map(item => item.package)).size).toBe(PLUGIN_PACKAGES_OUTSIDE_DEFAULT.length);
   });
 
-  it("only browser, english learning and the external subagents are off by default and can be disabled", () => {
+  it("only browser, computer use, english learning and the external subagents are off by default and can be disabled", () => {
     const optional = PLUGIN_CATALOG.filter(entry => entry.manifest.display!.canDisable).map(entry => entry.id);
-    expect(optional).toEqual(["english-learning", "browser-tools", "subagent-codex", "subagent-claude-code"]);
+    expect(optional).toEqual(["english-learning", "browser-tools", "computer-use", "subagent-codex", "subagent-claude-code"]);
     for (const id of optional) expect(pluginCatalogEntry(id)!.manifest.display!.defaultEnabled).toBe(false);
     // A Host without plugin switches keeps the Harness ones off.
-    expect(harnessEntriesOffByDefault()).toEqual(["browser-tools", "subagent-codex", "subagent-claude-code"]);
+    expect(harnessEntriesOffByDefault()).toEqual(["browser-tools", "computer-use", "subagent-codex", "subagent-claude-code"]);
   });
 
   it("names the tools a hand never gets: subagent and plugin-manager tools and `present`", () => {

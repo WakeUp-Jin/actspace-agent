@@ -160,6 +160,7 @@ export function ConnectionDetailPage({ connectionId, initialExpanded, initialPro
 
   const cards = models.map((model) => (
     <ModelCard
+      relay={connection.relay}
       key={model.key}
       model={model}
       level={levels[model.key] ?? 0}
@@ -219,6 +220,7 @@ export function ConnectionDetailPage({ connectionId, initialExpanded, initialPro
           ) : null}
           {drafting ? (
             <AddModelPanel
+              relay={connection.relay}
               connectionId={connectionId}
               onAdd={(input) => addModels([input], "模型已添加")}
               onCancel={() => setDrafting(false)}

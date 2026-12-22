@@ -60,6 +60,7 @@
 - [`shell-tools`](shell-tools.md)：`context.texts`（必需）
 - [`image-inspection`](image-inspection.md)：`context.texts`（必需）
 - [`document`](document.md)：`context.texts`（必需）
+- [`computer-use`](computer-use.md)：`context.texts`（必需）
 - [`background-tasks`](background-tasks.md)：`context.texts`（必需）
 - [`subagent-tools`](subagent-tools.md)：`context.texts`（必需）
 - [`plugin-manager`](plugin-manager.md)：`context.texts`（必需）

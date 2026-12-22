@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronLeft, ChevronRight, Image, ListTodo, LoaderCircle, MessageCircle, Paperclip, Search, type LucideIcon } from "lucide-react";
+import { BookOpen, Check, ChevronLeft, ChevronRight, Image, ListTodo, LoaderCircle, MessageCircle, Monitor, Paperclip, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ComposerMode, SkillCatalogItem } from "@actspace/shared";
 import { Button } from "../ui/Button";
@@ -66,6 +66,7 @@ export type ComposerPaletteProps = {
   attachment: { label: string; description?: string; icon: "files" | "images"; onSelect: () => void };
   /** Chat 不加载 Skills，不显示入口。 */
   skills: ComposerPaletteSkills | null;
+  onComputerUse?: () => void;
   /**
    * 被面板锚住的整个输入框面板。`+` 按钮在里面，自己用 open / onOpenChange 开关面板，
    * 不用 PopoverTrigger：同时有 PopoverAnchor 时，Radix 会在 Anchor 挂上后重挂一次触发器。
@@ -92,6 +93,7 @@ type PaletteRow = {
   key: string;
   label: string;
   description?: string;
+  keywords?: string;
   icon?: ReactNode;
   disabled?: boolean;
   checked?: boolean;
@@ -117,6 +119,7 @@ function ComposerPaletteContent({
   onSelectMode,
   engine = false,
   attachment,
+  onComputerUse,
   skills,
   close,
 }: Omit<ComposerPaletteProps, "open" | "onOpenChange" | "children"> & { close: () => void }) {
@@ -208,6 +211,14 @@ function ComposerPaletteContent({
         icon: <AttachmentIcon className="shrink-0 text-text-faint" size={14} aria-hidden="true" />,
         activate: () => finish(attachment.onSelect),
       },
+      ...(onComputerUse ? [{
+        key: "entry:computer-use",
+        label: "操控电脑",
+        description: "手动选择窗口",
+        keywords: "computer use computer-use computer_use background foreground 后台 前台",
+        icon: <Monitor className="shrink-0 text-text-faint" size={14} aria-hidden="true" />,
+        activate: () => { close(); onComputerUse(); },
+      }] : []),
       ...(skills ? [{
         key: "entry:skills",
         label: "Skills",
@@ -217,7 +228,7 @@ function ComposerPaletteContent({
         trailing: <ChevronRight size={14} aria-hidden="true" />,
         activate: () => goTo("skills", "entry:skills"),
       }] : []),
-    ].filter((row) => !normalizedQuery || matches(normalizedQuery, row.label, row.description));
+    ].filter((row: PaletteRow) => !normalizedQuery || matches(normalizedQuery, row.label, row.description, row.keywords));
     if (!normalizedQuery) {
       sections.push({ key: "modes", rows: modeRows }, { key: "entries", rows: entryRows });
     } else {

@@ -352,12 +352,14 @@ it("reopens the selected model without a request, then reopens a cleared choice 
         const id = "reopen";
         if (step === "select") {
           await host.sessions.create(id, undefined, "agent", undefined, undefined, { agentId: owner.id });
-          await host.runs.configure(id, { connectionId: "one", model: "a", thinkingEnabled: true, reasoningEffort: "high" });
+          await host.runs.configure(id, { connectionId: "one", model: "a", thinkingEnabled: true, speed: "fast", reasoningEffort: "high" });
         } else {
           const session = await host.sessions.resume(id);
           const selection = host.sessions.snapshot(session).modelSelection;
           if (step === "clear") {
-            expect(selection).toMatchObject({ model: a, connectionId: "one", thinkingEnabled: true, reasoningEffort: "high" });
+            expect(selection).toMatchObject({ model: a, connectionId: "one", thinkingEnabled: true, speed: "fast", reasoningEffort: "high" });
+            await host.runs.run(id, { content: "fast request" });
+            expect(host.parentConfigs.at(-1)).toMatchObject({ model: a, speed: "fast" });
             await host.runs.configure(id, { model: null });
           } else {
             expect(selection).toBeNull();

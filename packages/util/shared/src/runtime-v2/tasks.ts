@@ -56,6 +56,8 @@ export type SessionModelSelection = {
   readonly connectionId: string;
   readonly model: string;
   readonly thinkingEnabled: boolean;
+  /** Omitted follows the model. "default" suppresses a model-level Fast preference. */
+  readonly speed?: import("../model-config").ModelSpeed;
   readonly reasoningEffort?: import("../model-config").ModelReasoningEffort;
 };
 
@@ -66,6 +68,7 @@ export type TaskConfiguration = {
   readonly model?: string | null;
   readonly connectionId?: string;
   readonly thinkingEnabled?: boolean;
+  readonly speed?: import("../model-config").ModelSpeed;
   readonly reasoningEffort?: import("../model-config").ModelReasoningEffort;
   readonly selectedSkillIds?: readonly string[];
 };

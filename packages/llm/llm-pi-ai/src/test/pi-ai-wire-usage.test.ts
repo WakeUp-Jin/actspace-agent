@@ -56,6 +56,23 @@ async function terminal(route: PiAiWireRoute, body: string | ReadableStream<Uint
 }
 
 describe.each(routes)("real pi-ai %s wire usage", (route) => {
+  it("requests Fast independently of reasoning only on OpenAI protocols", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (url: RequestInfo, init?: RequestInit) => {
+      bodies.push(await new Request(url, init).json() as Record<string, unknown>);
+      return new Response(wire(route), { headers: { "content-type": "text/event-stream" } });
+    });
+    const adapter = new PiAiAdapter({ wire: { providerId: "relay", route, baseUrl: "https://fixture.example" } });
+    const original = request();
+    for (const speed of [undefined, "fast", "default"] as const) {
+      const options = { speed, reasoning: false };
+      for await (const _event of await adapter.dispatch({ ...original, request: { ...original.request, options } })) { /* drain */ }
+    }
+    expect(bodies).toHaveLength(3);
+    expect(bodies.map(body => body.service_tier)).toEqual([undefined, route === "anthropic-messages" ? undefined : "fast", undefined]);
+    expect(bodies.map(body => body.model)).toEqual(["fixture", "fixture", "fixture"]);
+  });
+
   it("keeps tools and disables calling them on the final step", async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal("fetch", async (url: RequestInfo, init?: RequestInit) => {

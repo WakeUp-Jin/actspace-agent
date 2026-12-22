@@ -3,6 +3,7 @@ import type { ContextTextGetter, ContextTextRegistration, ContextTextVariables }
 import { FILE_REFERENCE_MODEL_NOTE } from "@actspace/shared";
 
 export const TEXTS = [
+  { id: "message/conversion/tool-image-unavailable", text: "The recorded image is unavailable. Do not infer its contents or repeat the action.", variables: [], resident: false, owner: { kind: "builtin", pluginId: "actspace.context" } },
   { id: "message/conversion/artifact-file-path", text: "Full output file: {{path}}. Use read_file with path and offset/limit, or grep with path and pattern. Do not rerun the command just to recover its output.", variables: ["path"], resident: false, owner: { kind: "builtin", pluginId: "actspace.context" } },
   { id: "message/conversion/artifact-file-unavailable", text: "Full output file is unavailable; retained output is partial.", variables: [], resident: false, owner: { kind: "builtin", pluginId: "actspace.context" } },
   { id: "message/conversion/tool-result-missing", text: "No result was recorded for this tool call. Its outcome is unknown; do not assume it executed or succeeded.", variables: [], resident: false, owner: { kind: "builtin", pluginId: "actspace.context" } },

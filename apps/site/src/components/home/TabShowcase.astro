@@ -1,0 +1,27 @@
+---
+// 大图页签：一条页签栏，每个页签一张大图配一句话。首页「用 Space 协调多个 Agent」和「每一步都可观测」都用它。
+// 切换在 scripts/home-tabs.ts。phones 里有同名图时，底板右边再叠一张手机截图。
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+import type { FeatureView } from '../../lib/home-features';
+import { sitePath } from '../../lib/site-path';
+
+interface Props { label: string; views: FeatureView[]; shots: Record<string, ImageMetadata>; phones?: Record<string, ImageMetadata>; }
+const { label, views, shots, phones = {} } = Astro.props;
+---
+<div class="showcase" data-reveal>
+  <div class="tabs" role="tablist" aria-label={label} data-count={views.length}>
+    {views.map((view, index) => <button type="button" role="tab" id={`tab-${view.id}`} aria-controls={`panel-${view.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{view.tab}</button>)}
+  </div>
+  {views.map((view, index) => <div class="tab-panel" role="tabpanel" id={`panel-${view.id}`} aria-labelledby={`tab-${view.id}`} hidden={index !== 0}>
+    <div class:list={['tab-stage', `tint-${view.tint}`, view.size && `is-${view.size}`, phones[view.id] && 'has-phone']}>
+      <div class="window"><Image src={shots[view.id]} alt={view.alt} format="webp" quality={88} widths={[720, 1200, 1800]} sizes="(max-width: 1080px) 88vw, 840px" /></div>
+      {phones[view.id] && <div class="phone"><Image src={phones[view.id]} alt={view.phoneAlt ?? ''} format="webp" quality={88} widths={[360, 540, 780]} sizes="(max-width: 640px) 150px, 236px" /></div>}
+    </div>
+    <div class="tab-text">
+      <h3>{view.title}</h3>
+      <p>{view.body}</p>
+      <a class="link" href={sitePath(view.href)}>{view.link}</a>
+    </div>
+  </div>)}
+</div>

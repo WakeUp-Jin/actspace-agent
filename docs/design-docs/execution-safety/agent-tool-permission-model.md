@@ -471,6 +471,10 @@ Session Journal 是 Session Grant 的唯一持久事实源，不增加独立 Hos
 - exact 默认可见，subtree 只有在用户展开目录范围选择后可选；
 - 当前 Session Grant 可查看并按 `grantId` 撤销。
 
+### 操控电脑的本机应用审批
+
+`computer_use` 在真实执行阶段由 Host 解析并核实应用身份，使用 Tool Runtime 当前调用的权限模式、审批等待、取消与记录机制。多窗口选择和跨会话授权都需要发起任务的本机桌面明确回答。通用的 `approvals.decide` 不能代答。审批事件记录本次决定，长期应用授权由本机 Host 单独保存，不生成文件或命令的 Session Grant。具体规则见[授权与模式](../tool-system/agent-computer-use.md#授权与模式)。
+
 ### CLI
 
 - 只接受 `default/full-access`；

@@ -15,8 +15,9 @@ export const CARD_FLASH = "animate-[settings-card-flash_1.4s_ease-out] motion-re
  * 连接里的一个模型。整行可以点开；删除在行内，悬停、聚焦或展开时出现。
  * 展开区每个字段失焦就保存；认不出的模型给一句提示，有相近的目录模型时可以一键按它填。
  */
-export function ModelCard({ model, level, flash, onLevel, onSave, onRemove }: {
+export function ModelCard({ model, relay, level, flash, onLevel, onSave, onRemove }: {
   model: ConnectionModelView;
+  relay: boolean;
   level: CardLevel;
   flash: boolean;
   onLevel: (level: CardLevel) => void;
@@ -67,7 +68,7 @@ export function ModelCard({ model, level, flash, onLevel, onSave, onRemove }: {
               {suggestion ? <Button size="xs" onClick={() => change("canonical", suggestion.apiModel)}>按 {suggestion.name} 填</Button> : null}
             </div>
           ) : null}
-          <ModelFields effective={effective} more={level === 2} onChange={change} />
+          <ModelFields relay={relay} effective={effective} more={level === 2} onChange={change} />
           <div className="mt-2.5 flex items-center gap-2">
             <MoreToggle more={level === 2} onClick={() => onLevel(level === 2 ? 1 : 2)} />
             <span className="flex-1" />
