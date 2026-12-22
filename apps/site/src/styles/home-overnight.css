@@ -1,10 +1,12 @@
 /* 首页「Harness 自进化的流程」的面板（components/home/EvolveLoop.astro + scripts/home-overnight.ts）。
    一块面板讲一夜：左上一只钟，下面是时间线，右边是当时的画面。夜里是深色，钟走到早上整块变成晨色。
-   状态都挂在根元素上：data-phase 是现在看的阶段（0 等播，1–5 夜里，6 早上），data-playing 是正在自己播，
-   data-approved 是点过「批准」。时间线条目和画面上的 is-on 由脚本加；页面输出时就是第 6 阶段。 */
+   脚本把面板钉在视口里（ov-track 带 data-scroll），这一夜跟着滚动走。状态挂在元素上：
+   根元素 data-phase 是现在的阶段（1–5 夜里，6 早上），data-morning 是钟过了早上 6 点，data-approved 是点过「批准」，
+   --dawn 是天亮了多少，--p 是整夜走了多少；画面上的 --t 是它里面的东西出现了多少。都是 0 到 1。
+   不钉住时这几个量取默认值，每个阶段都是完整的画面；页面输出时就是第 6 阶段。 */
 
-/* 夜色到晨色是几个颜色变量一起过渡，要先登记成颜色才过渡得起来；不支持的浏览器直接换色。
-   夜里的取值和 tokens.css 的 --site-night 一组相同，早上的底色是 --site-tint-peach。 */
+/* 夜色换成晨色是几个颜色变量一起过渡，要先登记成颜色才过渡得起来；不支持的浏览器直接换色。
+   夜里的取值和 tokens.css 的 --site-night 一组相同，早上的底色是 --site-tint-peach，灰字带一点底色的暖调（纯灰压在桃色上发脏）。 */
 @property --ov-bg { syntax: "<color>"; inherits: true; initial-value: #141413; }
 @property --ov-panel { syntax: "<color>"; inherits: true; initial-value: #1f1e1d; }
 @property --ov-ink { syntax: "<color>"; inherits: true; initial-value: #faf9f5; }
@@ -12,59 +14,67 @@
 @property --ov-line { syntax: "<color>"; inherits: true; initial-value: #3a3937; }
 @property --ov-accent { syntax: "<color>"; inherits: true; initial-value: #b3a1ee; }
 
+/* 钉住：ov-track 的高度由脚本给（面板高度加上要滚的距离），面板在里面粘在页头下面 */
+.ov-track[data-scroll] .ov-pin { position: sticky; top: calc(var(--site-header-height) + 12px); }
+
 .overnight {
   --ov-bg: #141413; --ov-panel: #1f1e1d; --ov-ink: #faf9f5; --ov-muted: #b5b3aa; --ov-line: #3a3937; --ov-accent: #b3a1ee;
-  /* 自己点时间线时换色快一点；自己播到早上那一下慢慢亮起来 */
-  --ov-shift: 0.5s;
+  --ov-shift: 0.7s; --dawn: 0; --p: 1;
   position: relative; isolation: isolate; overflow: hidden;
   display: grid; grid-template: "clock stage" auto "log stage" 1fr / minmax(0, 0.8fr) minmax(0, 1.2fr); column-gap: clamp(28px, 4vw, 72px);
   padding: clamp(24px, 4.4vw, 68px); border-radius: 28px; background: var(--ov-bg); color: var(--ov-ink);
   transition: --ov-bg var(--ov-shift) ease, --ov-panel var(--ov-shift) ease, --ov-ink var(--ov-shift) ease, --ov-muted var(--ov-shift) ease, --ov-line var(--ov-shift) ease, --ov-accent var(--ov-shift) ease;
 }
-.overnight[data-playing] { --ov-shift: 1.8s; }
-.overnight[data-phase="6"] { --ov-bg: #f0d8c8; --ov-panel: #ffffff; --ov-ink: #141413; --ov-muted: #5e5d59; --ov-line: #dcc0ad; --ov-accent: #6d4fc2; }
+.overnight[data-phase="6"] { --ov-bg: #f0d8c8; --ov-panel: #ffffff; --ov-ink: #141413; --ov-muted: #6b5449; --ov-line: #dcc0ad; --ov-accent: #6d4fc2; --dawn: 1; }
 .overnight :focus-visible { outline-color: var(--ov-accent); }
 
-/* 夜里的几颗星，天亮以后淡掉；右下角的一团亮是早上的光 */
-.ov-sky { position: absolute; inset: 0; z-index: -1; opacity: 0.8; transition: opacity var(--ov-shift) ease; background:
+/* 天色。夜里有几颗星；快天亮时星星淡下去，底边透出一点暖色，这两样跟着 --dawn 走，没有过渡；
+   到了早上整块换成晨色，右下角亮起一团光，这一下是过渡。 */
+.ov-sky { position: absolute; inset: 0; z-index: -1; opacity: calc(0.8 * (1 - var(--dawn))); background:
   radial-gradient(1.5px 1.5px at 8% 14%, #fff 50%, transparent 52%), radial-gradient(1px 1px at 19% 62%, #fff 50%, transparent 52%), radial-gradient(1px 1px at 31% 9%, #fff 50%, transparent 52%),
   radial-gradient(1.5px 1.5px at 44% 88%, #fff 50%, transparent 52%), radial-gradient(1px 1px at 57% 6%, #fff 50%, transparent 52%), radial-gradient(1px 1px at 72% 93%, #fff 50%, transparent 52%),
   radial-gradient(1.5px 1.5px at 86% 11%, #fff 50%, transparent 52%), radial-gradient(1px 1px at 94% 58%, #fff 50%, transparent 52%), radial-gradient(1px 1px at 3% 84%, #fff 50%, transparent 52%); }
+.overnight::before { content: ""; position: absolute; z-index: -1; inset: auto -10% -55%; height: 110%; background: radial-gradient(closest-side, rgba(233, 150, 110, 0.45), rgba(233, 150, 110, 0)); opacity: var(--dawn); transform: translateY(calc((1 - var(--dawn)) * 30%)); }
+.overnight[data-phase="6"]::before { opacity: 0; transition: opacity var(--ov-shift) ease; }
 .overnight::after { content: ""; position: absolute; z-index: -1; right: -14%; bottom: -62%; width: 78%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, #fff6ee, rgba(255, 246, 238, 0)); opacity: 0; transform: translateY(24%); transition: opacity var(--ov-shift) ease, transform calc(var(--ov-shift) * 1.4) var(--site-ease); }
-.overnight[data-phase="6"] .ov-sky { opacity: 0; }
 .overnight[data-phase="6"]::after { opacity: 1; transform: none; }
 
 /* 钟 */
 .ov-clock { grid-area: clock; }
-.ov-clock b { display: block; font: 500 clamp(56px, 7.4vw, 108px)/1 var(--site-font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.05em; }
+.ov-clock b { display: block; font: 500 clamp(56px, 7.4vw, 108px)/1 var(--site-font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.04em; }
 .ov-clock span { display: block; margin-top: 10px; color: var(--ov-muted); font-size: 15px; }
 .ov-clock i { font-style: normal; }
-.overnight[data-phase="6"] .ov-clock i:first-of-type, .overnight:not([data-phase="6"]) .ov-clock i:last-of-type { display: none; }
+.overnight[data-morning] .ov-clock i:first-of-type, .overnight:not([data-morning]) .ov-clock i:last-of-type { display: none; }
 
-/* 时间线：每条是一个按钮，点了看那一刻的画面。没轮到的先占着位置不显示，时间线不会把下面的内容顶来顶去 */
+/* 时间线：每条是一个按钮，点了滚到那一刻。六条一直都在：过去的是实心点，现在的是亮的，还没到的是空心点 */
 .ov-log { grid-area: log; align-self: start; margin: 28px 0 0 4px; border-left: 1px solid var(--ov-line); }
-.ov-log li { opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity 0.4s ease, transform 0.5s var(--site-ease), visibility 0s 0.4s; }
-.ov-log li.is-on, .overnight[data-approved] .ov-done { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
 .ov-step { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; width: 100%; padding: 8px 10px 8px 20px; border: 0; border-radius: 0 10px 10px 0; background: none; font: inherit; text-align: left; }
 button.ov-step { color: inherit; }
 button.ov-step:enabled { cursor: pointer; transition: background-color 0.15s; }
 button.ov-step:enabled:hover { background: color-mix(in srgb, var(--ov-ink) 7%, transparent); }
-.ov-step::before { content: ""; position: absolute; left: -5px; top: 15px; width: 9px; height: 9px; border-radius: 50%; background: var(--ov-muted); transition: background-color 0.3s, box-shadow 0.3s; }
-.ov-step time { padding-top: 2px; color: var(--ov-muted); font: 13px/1.6 var(--site-font-mono); }
-.ov-step strong { display: block; color: var(--ov-muted); font-weight: 400; transition: color 0.3s; }
-.ov-step small { display: block; color: var(--ov-muted); font-size: 13px; }
+.ov-step::before { content: ""; position: absolute; left: -5px; top: 15px; width: 9px; height: 9px; border-radius: 50%; background: var(--ov-bg); box-shadow: inset 0 0 0 1.5px var(--ov-muted); transition: background-color 0.3s, box-shadow 0.3s; }
+.is-past .ov-step::before { background: var(--ov-muted); }
+.ov-step time { padding-top: 1px; color: var(--ov-muted); font: 13px/1.6 var(--site-font-mono); }
+.ov-step strong { display: block; color: var(--ov-muted); font-weight: 400; line-height: 1.45; transition: color 0.3s; }
+.ov-step small { display: block; color: var(--ov-muted); font-size: 13px; line-height: 1.5; }
 .ov-step[aria-current] strong { color: var(--ov-ink); font-weight: 500; }
 .ov-step[aria-current]::before { background: var(--ov-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ov-accent) 24%, transparent); }
-/* 批准以后：「你打开 ActSpace」让出高亮，最后一条「你批准了」亮成绿色 */
+/* 批准以后：「你打开 ActSpace」让出高亮，多出最后一条绿色的「你批准了」 */
+.ov-done { opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity 0.4s ease, transform 0.5s var(--site-ease), visibility 0s 0.4s; }
+.overnight[data-approved][data-phase="6"] .ov-done { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
 .overnight[data-approved][data-phase="6"] .ov-step[aria-current] strong { color: var(--ov-muted); font-weight: 400; }
 .overnight[data-approved][data-phase="6"] .ov-step[aria-current]::before { background: var(--ov-muted); box-shadow: none; }
-.overnight[data-phase="6"] .ov-done .ov-step strong { color: var(--ov-ink); font-weight: 500; }
+.ov-done .ov-step strong { color: var(--ov-ink); font-weight: 500; }
 .ov-done .ov-step::before { background: var(--site-good); box-shadow: 0 0 0 4px rgba(44, 106, 75, 0.2); }
 
-/* 右边的画面：几张叠在同一格里，高度取最高的那张，换画面时面板不会变高变矮 */
+/* 右边的画面：几张叠在同一格里，高度取最高的那张，换画面时面板不会变高变矮。
+   夜里的几张直接画在面板上，不再套一层框；只有早上那张是一个白色的窗口。 */
 .ov-stage { grid-area: stage; display: grid; align-items: center; align-self: center; min-width: 0; }
-.ov-card { grid-area: 1 / 1; min-width: 0; padding: clamp(18px, 2.4vw, 32px); border: 1px solid var(--ov-line); border-radius: 20px; background: var(--ov-panel); font-size: 14px; line-height: 1.6; opacity: 0; visibility: hidden; transform: translateY(14px); transition: opacity 0.35s ease, transform 0.5s var(--site-ease), visibility 0s 0.35s; }
+.ov-card { --t: 1; grid-area: 1 / 1; min-width: 0; font-size: 14px; line-height: 1.6; opacity: 0; visibility: hidden; transform: translateY(14px); transition: opacity 0.35s ease, transform 0.5s var(--site-ease), visibility 0s 0.35s; }
 .ov-card.is-on { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+/* 跟着滚动一项项出现：--o 是这一项出现了多少，由画面的 --t 和它排第几算出来。短过渡只是把滚轮一格一格的跳变抹平 */
+.ov-seq > :not(.file), .ov-late { --o: clamp(0, calc((var(--t) - var(--s, 0) - var(--e, 1) * var(--i, 0) / var(--n, 1)) * var(--n, 1) / var(--e, 1)), 1); opacity: var(--o); transform: translateY(calc((1 - var(--o)) * 8px)); transition: opacity 0.2s linear, transform 0.2s linear; }
+.ov-late { --o: clamp(0, calc((var(--t) - 0.8) * 5), 1); }
 .ov-title { font-size: 19px; font-weight: 600; line-height: 1.4; }
 .ov-sub { margin-top: 4px; color: var(--ov-muted); font-size: 13px; }
 .ov-why { margin-top: 16px; color: var(--ov-muted); }
@@ -96,8 +106,8 @@ button.ov-step:enabled:hover { background: color-mix(in srgb, var(--ov-ink) 7%, 
 .ov-race { display: grid; gap: 10px; margin-top: 18px; }
 .ov-race p { display: grid; grid-template-columns: 64px minmax(0, 1fr) 56px; gap: 12px; align-items: center; font-size: 13px; }
 .ov-race i { height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
-.ov-race i::before { content: ""; display: block; width: var(--w); height: 100%; border-radius: 5px; background: #8d8b82; transform-origin: left; }
-.ov-race .is-after i::before { background: var(--ov-accent); }
+.ov-race i::before { content: ""; display: block; width: var(--w); height: 100%; border-radius: 5px; background: #8d8b82; transform-origin: left; transform: scaleX(clamp(0, calc(var(--t) * 3), 1)); transition: transform 0.2s linear; }
+.ov-race .is-after i::before { background: var(--ov-accent); transform: scaleX(clamp(0, calc((var(--t) - 0.15) * 3), 1)); }
 .ov-race em { color: var(--ov-muted); font-style: normal; font-variant-numeric: tabular-nums; }
 .ov-race .is-after em { color: var(--ov-ink); font-weight: 600; }
 .ov-tasks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-top: 18px; }
@@ -107,12 +117,12 @@ button.ov-step:enabled:hover { background: color-mix(in srgb, var(--ov-ink) 7%, 
 .ov-tasks .is-better { background: color-mix(in srgb, var(--ov-accent) 20%, transparent); }
 .ov-tasks .is-better em { color: var(--ov-accent); font-weight: 600; }
 
-.ov-card.is-wait { justify-self: center; display: grid; justify-items: center; gap: 4px; border-color: transparent; background: none; text-align: center; }
+.ov-card.is-wait { justify-self: center; display: grid; justify-items: center; gap: 4px; text-align: center; }
 .ov-card.is-wait svg { width: 40px; height: 40px; margin-bottom: 12px; fill: none; stroke: var(--ov-accent); stroke-width: 1.4; stroke-linejoin: round; }
 .ov-card.is-wait .ov-why { margin-top: 4px; }
 
 /* 早上的那张：白底，颜色写死成亮色，不跟着变量慢慢亮（不然刚出现时是灰的） */
-.ov-card.is-day { border-color: transparent; background: var(--site-paper); color: var(--site-ink); box-shadow: 0 1px 2px rgba(20, 20, 19, 0.04), 0 18px 44px -18px rgba(20, 20, 19, 0.22); }
+.ov-card.is-day { padding: clamp(18px, 2.4vw, 32px); border-radius: 20px; background: var(--site-paper); color: var(--site-ink); box-shadow: 0 1px 2px rgba(20, 20, 19, 0.04), 0 18px 44px -18px rgba(20, 20, 19, 0.22); }
 .ov-kicker { display: grid; margin-bottom: 8px; color: var(--site-accent); font-size: 13px; font-weight: 500; }
 .ov-kicker span { grid-area: 1 / 1; transition: opacity 0.4s ease; }
 .ov-kicker span:last-child, .overnight[data-approved] .ov-kicker span:first-child { opacity: 0; }
@@ -123,7 +133,7 @@ button.ov-step:enabled:hover { background: color-mix(in srgb, var(--ov-ink) 7%, 
 .ov-card dd { margin: 0; }
 .ov-act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-height: 63px; padding-top: 18px; border-top: 1px solid var(--site-line); }
 .ov-act .link { margin-left: auto; }
-.ov-approve { min-height: 44px; padding: 0 28px; border: 0; border-radius: 999px; background: var(--site-ink); color: #fff; font-size: 15px; font-weight: 500; cursor: pointer; transition: transform 0.12s var(--site-ease), background-color 0.15s; }
+.ov-approve { min-height: 44px; padding: 0 24px; border: 0; border-radius: 8px; background: var(--site-ink); color: #fff; font-size: 15px; font-weight: 500; cursor: pointer; transition: transform 0.12s var(--site-ease), background-color 0.15s; }
 .ov-approve:hover { background: var(--site-action-hover); }
 .ov-approve:active { transform: scale(0.96); }
 .overnight[data-approved] .ov-approve, .ov-approved { display: none; }
@@ -135,43 +145,52 @@ button.ov-step:enabled:hover { background: color-mix(in srgb, var(--ov-ink) 7%, 
 .ov-plug i::before { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transform: translateX(12px); }
 .ov-undo { padding: 4px 0; border: 0; background: none; color: var(--site-muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
-.ov-foot { display: flex; justify-content: center; align-items: center; gap: 16px; min-height: 32px; margin-top: 16px; }
-.ov-foot button { min-height: 32px; padding: 0 14px; border: 1px solid var(--site-line-strong); border-radius: 999px; background: none; font-size: 13px; cursor: pointer; transition: background-color 0.15s; }
-.ov-foot button:hover { background: var(--site-canvas-soft); }
+.ov-foot { margin-top: 16px; text-align: center; }
 
-/* 动起来的部分。自己播的时候（data-playing）每张画面里的东西按 --i 依次出现；点时间线看的时候直接是完整的 */
-@keyframes ov-rise { from { opacity: 0; transform: translateY(10px); } }
-@keyframes ov-fade { from { opacity: 0; } }
-@keyframes ov-tick { from { stroke-dashoffset: 24; } }
-@keyframes ov-bar { from { transform: scaleX(0); } }
+/* 等你批准：按钮一直轻轻闪，直到点下去 */
 @keyframes ov-ask { from { box-shadow: 0 0 0 0 rgba(20, 20, 19, 0.32); } 70%, to { box-shadow: 0 0 0 12px rgba(20, 20, 19, 0); } }
+@keyframes ov-rise { from { opacity: 0; transform: translateY(10px); } }
 @keyframes ov-switch-off { from { background-color: #cfcdc3; } }
 @keyframes ov-knob-off { from { transform: none; } }
-.overnight[data-playing] .ov-card.is-on :is(.ov-sessions li, .ov-finds li, .ov-code span:not(.file)) { animation: ov-rise 0.4s var(--site-ease) calc(var(--i) * 0.24s + 0.35s) both; }
-.overnight[data-playing] .ov-card.is-on .ov-ship li { animation: ov-fade 0.3s ease-out calc(var(--i) * 0.26s + 1.7s) both; }
-.overnight[data-playing] .ov-card.is-on .ov-ship path { stroke-dasharray: 24; animation: ov-tick 0.35s ease-out calc(var(--i) * 0.26s + 1.8s) both; }
-.overnight[data-playing] .ov-card.is-on .ov-race i::before { animation: ov-bar 1s var(--site-ease) 0.4s both; }
-.overnight[data-playing] .ov-card.is-on .ov-race .is-after i::before { animation-delay: 0.9s; }
-.overnight[data-playing] .ov-card.is-on .ov-tasks li { animation: ov-rise 0.35s var(--site-ease) calc(var(--i) * 0.08s + 1.3s) both; }
-.overnight[data-playing] .ov-card.is-on :is(.ov-why, .ov-sub) { animation: ov-fade 0.5s ease-out 0.3s both; }
-.overnight[data-playing] .ov-card.is-on .ov-tasks + .ov-why { animation-delay: 2.4s; }
-/* 等你批准：按钮一直轻轻闪，直到点下去 */
-.overnight[data-phase="6"]:not([data-approved]) .ov-approve { animation: ov-ask 1.8s ease-out 2.2s infinite; }
+.overnight[data-phase="6"]:not([data-approved]) .ov-approve { animation: ov-ask 1.8s ease-out 1s infinite; }
 .overnight[data-approved] .ov-plug { animation: ov-rise 0.45s var(--site-ease) both; }
 .overnight[data-approved] .ov-plug i { animation: ov-switch-off 0.35s ease 0.45s backwards; }
 .overnight[data-approved] .ov-plug i::before { animation: ov-knob-off 0.35s var(--site-ease) 0.45s backwards; }
 
-/* 窄了排成一列：钟、画面、时间线。画面放在时间线上面，钟和画面能在一屏里一起看到 */
+/* 宽屏上面板的高度跟着视口高度收一点：上下的留白、钟、时间线的行距都小一些，矮到 600 像素的窗口也钉得住 */
+@media (min-width: 1081px) {
+  .overnight { padding-block: clamp(22px, 9vh - 30px, 68px); }
+  .ov-clock b { font-size: min(clamp(56px, 7.4vw, 108px), 11vh); }
+  .ov-log { margin-top: clamp(12px, 3.2vh, 28px); }
+  .ov-step { padding-block: clamp(2px, 1.8vh - 9px, 8px); }
+  .ov-step::before { top: calc(clamp(2px, 1.8vh - 9px, 8px) + 7px); }
+}
+/* 窄了排成一列：钟、画面、时间线。画面放在时间线上面，钟和画面能在一屏里一起看到。
+   钉住的时候一屏放不下整条时间线，收成一行：只留现在这一条，上面一根细线表示整夜走到哪了。 */
 @media (max-width: 1080px) {
   .overnight { grid-template: "clock" auto "stage" auto "log" auto / minmax(0, 1fr); row-gap: 24px; }
   .ov-log { margin-top: 0; }
+  .ov-track[data-scroll] .overnight { grid-template: "clock" auto "log" auto "stage" auto / minmax(0, 1fr); row-gap: 16px; }
+  .ov-track[data-scroll] .ov-clock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+  .ov-track[data-scroll] .ov-clock b { font-size: clamp(44px, 11vw, 72px); }
+  .ov-track[data-scroll] .ov-clock span { margin-top: 0; }
+  .ov-track[data-scroll] .ov-log { position: relative; display: grid; margin: 0; padding-top: 12px; border-left: 0; }
+  .ov-track[data-scroll] .ov-log::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; border-radius: 1px; background: linear-gradient(to right, var(--ov-accent) calc(var(--p) * 100%), var(--ov-line) 0); }
+  .ov-track[data-scroll] .ov-log li { grid-area: 1 / 1; opacity: 0; visibility: hidden; transform: none; transition: opacity 0.3s ease, visibility 0s 0.3s; }
+  .ov-track[data-scroll] .ov-log li.is-now, .ov-track[data-scroll] .overnight[data-approved][data-phase="6"] .ov-done { opacity: 1; visibility: visible; transition-delay: 0s; }
+  .ov-track[data-scroll] .overnight[data-approved][data-phase="6"] li.is-now { opacity: 0; visibility: hidden; }
+  .ov-track[data-scroll] .ov-step { grid-template-columns: minmax(0, 1fr); padding: 0; pointer-events: none; }
+  .ov-track[data-scroll] .ov-step time, .ov-track[data-scroll] .ov-step::before { display: none; }
 }
 @media (max-width: 560px) {
   .overnight { margin-inline: -8px; padding: 22px 16px; border-radius: 22px; }
-  .ov-sessions li { grid-template-columns: minmax(0, 1fr) 56px 34px; }
+  .ov-sessions li { grid-template-columns: minmax(0, 1fr) 56px 34px; padding-block: 7px; }
   .ov-sessions small { display: none; }
-  .ov-tasks { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .ov-tasks li { padding: 3px 8px; font-size: 12px; }
-  .ov-card dl > div { grid-template-columns: 64px minmax(0, 1fr); }
+  .ov-finds { gap: 6px; }
+  .ov-finds li { padding: 8px 12px; }
+  /* 手机上只列分数变了的题，十道题全列出来太长 */
+  .ov-tasks { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .ov-tasks li:not(.is-better) { display: none; }
+  .ov-card dl > div { grid-template-columns: 64px minmax(0, 1fr); padding-block: 10px; }
   .ov-act .link { margin-left: 0; }
 }
