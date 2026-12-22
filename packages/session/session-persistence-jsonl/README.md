@@ -12,6 +12,8 @@
 
 持有人必须能读取操作系统提供的启动时间。探测失败不缓存，写者和竞争者使用同一来源。修复坏尾行时先同步整份备份、备份目录及其父目录，再写入并同步修复文件。替换前重新校验原件摘要和锁的归属。
 
+写锁和启动时间各有一个单独的入口：`@actspace/session-persistence-jsonl/writer-lease`、`/process-start`。桌面主进程经 [`@actspace/host-lock`](../../host/host-lock/README.md) 在启动时加载这两个文件，所以除 Node 内置模块外，`writer-lease.ts` 只引 `process-start.ts` 和 `@actspace/session-journal/errors`，`process-start.ts` 什么都不引。给它们加别的 import 会把那些模块带进主进程，`host-lock` 的 `load.test.ts` 会失败。
+
 ## 日志版本指纹与派生数据
 
 `fingerprint(sessionId)` 给日志现在这个版本起一个名字：文件的 stat 戳加末尾 4 KiB 的摘要，一次 stat、一次读，和日志多长无关。整份读出来的完整快照带着同样的名字。两者相等时，对那份快照 `refresh` 会报 `unchanged`。调用方（会话列表的摘要）用它判断上次算的结果还能不能用。

@@ -6,7 +6,7 @@ Windows x64 便携包的文件搜索使用 `resources/app/service/bin/rg.exe`。
 
 Windows x64 的桌面服务优先使用启动器指定的沙箱路径。直接运行解压包 `resources/app/service` 中的 Host 或 CLI 时，从同一包的 `resources/app/sandbox-components` 定位原生组件。源码开发沿用仓库的 `dist/sandbox-components`，不从工作目录或 PATH 寻找沙箱。Host 用已定位的随包 Python 填充沙箱端口的 `resources.pythonShim`。AppContainer 只从这个入口准备临时副本，命令传入的环境变量不能指定复制源。
 
-桌面父进程从 `@actspace/agent-host/admin` 导入 `acquireDesktopLauncher`、`readHostOwner` 和 `verifyHostOwner`，核对目录和进程时无需加载业务服务。
+桌面父进程核对目录和进程用的 `acquireDesktopLauncher`、`readHostOwner` 和 `verifyHostOwner` 在 [`@actspace/host-lock`](../host-lock/README.md) 里，`HostAdmin` 也从那里取。桌面主进程不加载本包。
 
 `host status`、`host pair`、`host stop` 这些管理命令，和桌面端启动时的替换请求，都写成 `host-admin/<编号>.request.json`。Host 监听这个目录，请求文件一出现就处理。文件系统不报告变化时（有些网络盘和容器挂载），每秒一次的定时检查兜底，命令最多晚一秒被看到。队列空着时，一次检查只列一次目录；写锁等到有命令要处理时再核对，丢了锁的 Host 不回答任何命令。
 
@@ -80,14 +80,17 @@ the file once instead of once per chunk. `uploads.begin` counts a device's stage
 bytes from memory.
 
 Startup and the periodic cleanup read only the uploads that still need a look: the
-staged ones, and the ones pinned for a submission whose task is not known to be in
-the ledger. `host-uploads/unsettled.json` lists them. `tasks.submit` takes a task's
-uploads off the list once the task is accepted, so a Host start opens the Session of
-an attachment only when its submission did not finish. An edit that removes Turns
-puts the uploads of the removed tasks back on the list first, and the next start
-drops the pins those tasks held. The list may name an upload that is settled or
+staged ones, and the ones pinned for a submission whose task is not known to have
+reached the ledger. `host-uploads/unsettled.json` lists them. `tasks.submit` takes a
+task's uploads off the list once the task is accepted, so a Host start opens the
+Session of an attachment only when its submission did not finish. An edit that
+removes Turns leaves the uploads of the removed tasks alone: they are off the list,
+keep their pins and stay on disk, because the journal the edit archives in
+`recovery/` still refers to them. The list may name an upload that is settled or
 gone, never the other way round. Data written before the list existed has no file:
-the first start checks every upload once and writes it.
+the first start checks every upload once and writes it. That check cannot tell a
+task an edit removed from a submission that never finished, and drops the pins of
+both.
 
 A Host with no model configured (`providers: []`) is a hand: `host.describe` reports `role: "hand"`,
 `sessions.create` and `tasks.submit` answer `NO_MODEL_CONFIGURED`, and the `hand.*` methods

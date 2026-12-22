@@ -1,7 +1,7 @@
 import { BACKGROUND_TASK_HOST_PORT } from "@actspace/background-tasks";
 import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, getService, provideService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { SANDBOX_SERVICE, type SandboxService } from "@actspace/sandbox/types";
-import { PROCESS_HOST_PORT, TOOL_RUNTIME_SERVICE, type ToolDefinition, type ToolExecutor, type ToolRuntimeContract } from "@actspace/tool-runtime";
+import { PROCESS_HOST_PORT, TOOL_RUNTIME_SERVICE, ToolRuntimeError, type ToolDefinition, type ToolExecutor, type ToolRuntimeContract } from "@actspace/tool-runtime";
 import { createPowerShellExecutor } from "./execution.js";
 import { discoverPowerShell, PowerShellProbeError, type PowerShell } from "./interpreter.js";
 import { PWSH_TOOLS_PLUGIN_ID } from "./manifest.js";
@@ -94,6 +94,16 @@ export function interpreterProbe(discover: () => Promise<Interpreter>): Interpre
   return { check, known: () => finished ?? check() };
 }
 
+/** Waits for the probe unless the call is cancelled first. The probe goes on: the calls that follow use what it finds. */
+function unlessCancelled<T>(probe: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return probe;
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => reject(new ToolRuntimeError({ code: "TOOL_ABORTED", message: "The call was cancelled while PowerShell was starting.", retryable: true, phase: "guard" }));
+    signal.addEventListener("abort", cancel, { once: true });
+    probe.then(resolve, reject).finally(() => signal.removeEventListener("abort", cancel));
+  });
+}
+
 export function registerTools(runtime: ToolRuntimeContract, interpreter: InterpreterProbe, sandbox?: SandboxService, visible = true): readonly Registration[] {
   const handle = runtime.register({
     definition: TOOL_DEFINITIONS[0].definition,
@@ -101,7 +111,7 @@ export function registerTools(runtime: ToolRuntimeContract, interpreter: Interpr
     permission: {
       grantAudience: PWSH_AUDIENCE,
       async extractResources(args, context) {
-        const found = await interpreter.check();
+        const found = await unlessCancelled(interpreter.check(), context.signal);
         return "shell" in found ? permissionContract(found.shell, sandbox).extractResources(args, context) : [];
       },
       async evaluate(args, resources, context) {
@@ -128,20 +138,23 @@ export async function apply(ctx: CordisContext): Promise<void> {
   const sandbox = getService(ctx, SANDBOX_SERVICE);
   const background = getService(ctx, BACKGROUND_TASK_HOST_PORT);
   let executor: ReturnType<typeof createPowerShellExecutor> | undefined;
-  let unmounted = false;
+  // Aborted at unmount. A PowerShell that is still starting is stopped then, so neither the unmount nor the
+  // Host's exit waits for it.
+  const unmount = new AbortController();
   const interpreter = interpreterProbe(async () => {
     if (!grant) return { unavailable: notInstalled };
     let shell: PowerShell | undefined;
-    try { shell = await discoverPowerShell(); }
+    try { shell = await discoverPowerShell(process.platform, process.env, undefined, unmount.signal); }
     catch (error) {
       if (!(error instanceof PowerShellProbeError)) throw error;
       // A PowerShell is installed and failed its check, so the install hint would mislead.
-      return { unavailable: `PowerShell is unavailable: ${error.message} Try again in a minute.` };
+      if (!unmount.signal.aborted) return { unavailable: `PowerShell is unavailable: ${error.message} Try again in a minute.` };
     }
+    // Unmounted while PowerShell was starting, which stopped the probe: what it found says nothing about this
+    // machine. An executor made now would never be disposed, and the call that waited would ask for approval
+    // of a command that cannot run.
+    if (unmount.signal.aborted) return { unavailable: unloaded };
     if (!shell) return { unavailable: notInstalled };
-    // Unmounted while PowerShell was starting. An executor made now would never be disposed, and the call that
-    // waited would ask for approval of a command that cannot run.
-    if (unmounted) return { unavailable: unloaded };
     executor = createPowerShellExecutor({ grant, dataRoot, shell, sandbox, background });
     return { shell, executor };
   });
@@ -155,7 +168,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
   if (visible) grant?.onProcesses?.({ forceTerminate: () => executor?.forceTerminate() });
   provideService(ctx, PWSH_TOOLS_SERVICE, Object.freeze({ registrations, definitions: visible ? TOOL_DEFINITIONS : [] }));
   ctx.effect(() => async () => {
-    unmounted = true;
+    unmount.abort();
     for (const item of registrations) item.handle.beginDrain();
     await executor?.dispose();
     for (const item of registrations) await item.handle.dispose();

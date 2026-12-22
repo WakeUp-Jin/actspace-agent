@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { Session } from "node:inspector";
 import { setTimeout as delay } from "node:timers/promises";
 import { app, type BrowserWindow } from "electron";
-import { readHostOwner } from "@actspace/agent-host/admin";
+import { readHostOwner } from "@actspace/host-lock";
 import type { DesktopService } from "./service";
 
 // Only the explicitly requested, isolated CI launch uses this one-way report.

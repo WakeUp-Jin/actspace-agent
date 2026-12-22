@@ -36,6 +36,21 @@ it("keeps the probe pending after leader exit until asynchronous taskkill comple
   expect(child.kill).not.toHaveBeenCalled();
 });
 
+it("stops the probe with taskkill when its signal aborts, and starts none for a signal that already has", async () => {
+  const cancelled = new AbortController();
+  const { child, run } = windowsProcess(() => createNodeSandboxHostPort().run({ ...spec, timeoutMs: 60_000, signal: cancelled.signal }));
+  cancelled.abort();
+  await vi.waitFor(() => expect(execFile).toHaveBeenCalledOnce());
+  expect(execFile.mock.calls[0].slice(0, 2)).toEqual([expect.stringMatching(/taskkill\.exe$/), ["/T", "/F", "/PID", "42"]]);
+  child.emit("close", 1, null);
+  execFile.mock.calls[0][3](null);
+  expect(await run).toMatchObject({ exitCode: 1, error: "cancelled" });
+  spawn.mockClear();
+  expect(await createNodeSandboxHostPort().run({ ...spec, timeoutMs: 60_000, signal: cancelled.signal }))
+    .toEqual({ exitCode: null, stdout: "", stderr: "", error: "cancelled" });
+  expect(spawn).not.toHaveBeenCalled();
+});
+
 it("shares in-flight taskkill and still stops the owned child on failure", async () => {
   const { child, run } = windowsProcess(() => spawnHostProcess(spec));
   run.signalGroup("SIGTERM");

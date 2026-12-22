@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { findBundledNono, repoNonoPath } from "@actspace/sandbox";
+// 只取 node-ports 这一个入口：包的主入口带着沙箱插件，会把插件框架加载进主进程的启动。
+import { findBundledNono, repoNonoPath } from "@actspace/sandbox/node-ports";
 
 /**
  * A packaged app only trusts the nono it ships with; development builds take `ACTSPACE_NONO_PATH` or the copy
