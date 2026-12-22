@@ -74,7 +74,7 @@
 - **验证**：
   - 新加的规模用例在改之前的代码上失败（`tasks.command` 读了 2.06 遍），改之后通过。
   - 变异，8 种，逐个改回去再恢复，每一种都有测试失败：`summaryOf` 一律冷读；不解析父会话；不套父会话的归属；不看会话是不是开着；`acquireSession`、`providerOwnedEvents`、准入各自改回 `inspect`；`sessions.observe` 改回原来的先后。「不看会话是不是开着」一开始测不出来，把用例改成追加之后不落盘就问，才测得出。
-  - 三个包的用例全部通过（runtime 368 条、agent-service 126 条、agent-host 317 条）。
+  - 三个包的用例全部通过（runtime 368 条、agent-service 126 条、agent-host 317 条，另有 1 条只在 Windows 上跑）；重新构建之后全量 `pnpm test` 通过（123 个单元），`pnpm lint`、`pnpm typecheck`、`npm run ci` 通过。
 - **未验证**：
   - **Windows 和 macOS**：本地只有 Linux。改动不涉及平台相关的代码，指纹在 Windows 上的行为由 S8 的存储契约用例在 CI 上覆盖。
   - 没有在真实的用户数据目录上量过；合成的会话每轮的事件构成一样。
