@@ -78,14 +78,17 @@ the file once instead of once per chunk. `uploads.begin` counts a device's stage
 bytes from memory.
 
 Startup and the periodic cleanup read only the uploads that still need a look: the
-staged ones, and the ones pinned for a submission whose task is not known to be in
-the ledger. `host-uploads/unsettled.json` lists them. `tasks.submit` takes a task's
-uploads off the list once the task is accepted, so a Host start opens the Session of
-an attachment only when its submission did not finish. An edit that removes Turns
-puts the uploads of the removed tasks back on the list first, and the next start
-drops the pins those tasks held. The list may name an upload that is settled or
+staged ones, and the ones pinned for a submission whose task is not known to have
+reached the ledger. `host-uploads/unsettled.json` lists them. `tasks.submit` takes a
+task's uploads off the list once the task is accepted, so a Host start opens the
+Session of an attachment only when its submission did not finish. An edit that
+removes Turns leaves the uploads of the removed tasks alone: they are off the list,
+keep their pins and stay on disk, because the journal the edit archives in
+`recovery/` still refers to them. The list may name an upload that is settled or
 gone, never the other way round. Data written before the list existed has no file:
-the first start checks every upload once and writes it.
+the first start checks every upload once and writes it. That check cannot tell a
+task an edit removed from a submission that never finished, and drops the pins of
+both.
 
 A Host with no model configured (`providers: []`) is a hand: `host.describe` reports `role: "hand"`,
 `sessions.create` and `tasks.submit` answer `NO_MODEL_CONFIGURED`, and the `hand.*` methods
