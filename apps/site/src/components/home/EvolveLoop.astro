@@ -3,10 +3,10 @@
 // 凌晨 03:00 Harness 工程师开始运行，发现、修改、评估都在夜里做完；钟走到早上 09:12，面板从夜色变成晨色，
 // 停在一条等你批准的修改上。「批准」要人自己点。
 // 画面是按桌面端真实界面的内容画的示意，不是截图；数据在 lib/home-features.ts。
-// 页面输出时就是最后一个阶段（早上，等批准），没有脚本、开了「减少动态效果」或面板在一屏里放不下时就停在这里。
-// 脚本（scripts/home-overnight.ts）跑起来以后，面板（ov-pin）钉在视口里，外面的 ov-track 留出一段滚动距离，
-// 这一夜跟着往下滚的距离往前走，往回滚就倒回去。
-// 带 ov-seq 的列表跟着滚动一项项出现：--n 是项数，--s 和 --e 是它在这一阶段里从哪开始、占多长（0 到 1），每项的 --i 是第几项。
+// 页面输出时就是最后一个阶段（早上，等批准），没有脚本或开了「减少动态效果」时就停在这里。
+// 脚本（scripts/home-overnight.ts）跑起来以后，面板滚进视口就从凌晨开始自己播，播到早上停几秒再从头来；
+// 点时间线上的一条停在那一步，右上角可以暂停。页面照常滚动，面板不钉住。
+// 带 ov-seq 的列表一项项出现：--n 是项数，--s 和 --e 是它在这一阶段里从哪开始、占多长（0 到 1），每项的 --i 是第几项。
 import { EVAL_RUNS, evolveDiffs, evolveEvalTasks, evolveExample, evolveFacts, evolveFindings, evolveNight, evolveSessions, evolveShipping } from '../../lib/home-features';
 import { sitePath } from '../../lib/site-path';
 
@@ -28,10 +28,12 @@ const card = (id: (typeof evolveNight)[number]['id'], extra = '') => ({ class: `
       <h2 id="loop-title">Harness 自进化的流程</h2>
       <p>每条修改经过发现、修改、评估，由你批准后生效。</p>
     </div>
-    <div class="ov-track" data-overnight-track>
-    <div class="ov-pin">
     <div class="overnight" data-overnight data-phase={last} data-morning>
       <div class="ov-sky" aria-hidden="true"></div>
+      <button type="button" class="ov-pause" data-overnight-pause hidden aria-label="暂停播放">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9M11 3.5v9"/></svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.2v9.6L12.5 8z"/></svg>
+      </button>
       <p class="ov-clock" aria-hidden="true"><b data-clock>{evolveNight[last - 1].time}</b><span>12 月 2 日 · <i>凌晨</i><i>早上</i></span></p>
       <ol class="ov-log" aria-label="这一夜的经过">
         {evolveNight.map((item, index) => <li class:list={{ 'is-past': index + 1 < last, 'is-now': index + 1 === last }} data-at={index + 1}>
@@ -105,8 +107,6 @@ const card = (id: (typeof evolveNight)[number]['id'], extra = '') => ({ class: `
           </p>
         </div>
       </div>
-    </div>
-    </div>
     </div>
     <p class="note ov-foot">界面示意，数据是示例</p>
     <p class="sr-only" role="status" aria-live="polite" data-overnight-status></p>
