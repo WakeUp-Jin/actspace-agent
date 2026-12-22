@@ -12,6 +12,13 @@ export type ProjectionDefinition<State, Value extends RuntimeJsonValue = Runtime
   readonly stateVersion: number;
   readonly init: () => State;
   readonly apply: (state: State, event: SessionEventEnvelopeV1) => State;
+  /**
+   * Optional: fold a run of events in one call. It must return what folding `apply` over `events` from `state`
+   * returns, and throw where that fold would throw. The registry calls it where it replays events without
+   * publishing the views in between (`sync`, `replayTail`, rebuilding on `register`), so a reducer whose `apply`
+   * copies its whole state pays for one copy per run instead of one per event. Live appends still go through `apply`.
+   */
+  readonly applyMany?: (state: State, events: readonly SessionEventEnvelopeV1[]) => State;
   readonly view: (state: State) => Value;
 };
 
@@ -87,7 +94,8 @@ export class SessionProjectionRegistry {
     const cell = this.#cells.get(sessionId) ?? this.#createCell();
     const nextStates = new Map<string, unknown>();
     const effective = effectiveSessionEvents(events);
-    for (const definition of this.#definitions.values()) nextStates.set(definition.key, fold(definition, effective.filter(this.accepts)));
+    const accepted = effective.filter(this.accepts);
+    for (const definition of this.#definitions.values()) nextStates.set(definition.key, fold(definition, accepted));
     cell.events = this.#sealed ? [] : [...events];
     cell.fingerprints = new Map(events.slice(-512).map(event => [event.seq, fingerprint(event)]));
     cell.states = nextStates;
@@ -158,11 +166,7 @@ export class SessionProjectionRegistry {
     const effective = effectiveSessionEvents(candidate);
     const accepted = effective.filter(this.accepts);
     const states = new Map(cell.states);
-    for (const definition of this.#definitions.values()) {
-      let state = states.get(definition.key);
-      for (const event of accepted) state = immutableState(definition.apply(state, event));
-      states.set(definition.key, state);
-    }
+    for (const definition of this.#definitions.values()) states.set(definition.key, fold(definition, accepted, states.get(definition.key)));
     // Commit only after every reducer succeeds, including transaction buffering.
     cell.states = states;
     if (!this.#sealed) for (const event of events) cell.events.push(event);
@@ -268,8 +272,13 @@ export class SessionProjectionRegistry {
   }
 }
 
-function fold(definition: ProjectionDefinition<unknown>, events: readonly SessionEventEnvelopeV1[]): unknown {
-  let state = immutableState(definition.init());
+/**
+ * Replay without publishing the states in between. A reducer with `applyMany` gets the whole run and one freeze
+ * pass; the others get one freeze pass per event, which walks the state's top level each time it is a new object.
+ */
+function fold(definition: ProjectionDefinition<unknown>, events: readonly SessionEventEnvelopeV1[], from: unknown = immutableState(definition.init())): unknown {
+  if (definition.applyMany !== undefined) return immutableState(definition.applyMany(from, events));
+  let state = from;
   for (const event of events) state = immutableState(definition.apply(state, event));
   return state;
 }
@@ -278,6 +287,7 @@ function validateDefinition(definition: ProjectionDefinition<unknown>): void {
   if (typeof definition.key !== "string" || definition.key.length === 0) throw new TypeError("Projection key must be a non-empty string.");
   if (!Number.isSafeInteger(definition.stateVersion) || definition.stateVersion < 1) throw new TypeError(`Projection ${definition.key} stateVersion must be >= 1.`);
   if (typeof definition.init !== "function" || typeof definition.apply !== "function" || typeof definition.view !== "function") throw new TypeError(`Projection ${definition.key} must define init, apply and view.`);
+  if (definition.applyMany !== undefined && typeof definition.applyMany !== "function") throw new TypeError(`Projection ${definition.key} applyMany must be a function when it is set.`);
 }
 
 function validateSessionId(sessionId: string): void {
