@@ -570,41 +570,6 @@ export const SettingsInput = forwardRef<
   );
 });
 
-export function Toggle({
-  checked,
-  onChange,
-  disabled = false,
-  ariaLabel,
-}: {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  disabled?: boolean;
-  ariaLabel: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cx(
-        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-[background-color,transform] duration-(--motion-base) active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30 focus-visible:ring-offset-1",
-        checked ? "bg-toggle-on" : "bg-toggle-off",
-        disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
-      )}
-    >
-      <span
-        className={cx(
-          "inline-block h-3.5 w-3.5 rounded-full bg-white shadow-act-knob transition-transform duration-(--motion-base)",
-          checked ? "translate-x-4" : "translate-x-0.5",
-        )}
-      />
-    </button>
-  );
-}
-
 /* ---------------------------------------------------------------- 浮层菜单 */
 
 // 下拉和菜单都挂到 body，不会被 SettingGroup 的 overflow-hidden 裁切；定位、键盘、Esc、外部点击交给 ui 原语。

@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from "react"
 import { Check } from "lucide-react";
 import { THINKING_LEVELS, type ConnectionModelView, type EffectiveModel, type ModelOverrides, type ModelRates, type ThinkingLevel } from "@actspace/shared";
 import { cx } from "../../ui/Button";
+import { CheckMark } from "../../ui/Checkbox";
 import { Select } from "../../ui/Select";
 import { ProviderLogo } from "../ProviderLogo";
 import { SettingsInput } from "../SettingsPrimitives";
@@ -110,20 +111,6 @@ export function Chip({ checked, disabled = false, onToggle, children }: { checke
       <CheckMark checked={checked} />
       {children}
     </button>
-  );
-}
-
-export function CheckMark({ checked, muted = false }: { checked: boolean; muted?: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cx(
-        "grid h-3.5 w-3.5 shrink-0 place-items-center rounded-act-xs border",
-        muted ? "border-line bg-surface-subtle text-text-faint" : checked ? "border-action bg-action text-on-action" : "border-line-strong bg-surface",
-      )}
-    >
-      {checked ? <Check size={10} /> : null}
-    </span>
   );
 }
 

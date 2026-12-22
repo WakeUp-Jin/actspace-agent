@@ -49,7 +49,7 @@
 - **行内容不缩进**：`SettingRow` 左右内边距 16px，标题与说明左对齐于同一条竖线，子项不再嵌套缩进；子层级用 `SettingSubhead`（`surface-subtle` 底的小标题行）区分。
 - **没有页面副标题和分组说明**：页头与 `SettingGroup` 不挂 `description`。说明性文字只在两种情况保留：行的 `description` 写这一行**无法从标题看出**的后果或来源（如「网址将发送至 DeepSeek · ¥0.005 / 次」），以及风险提示（语音弹窗 API Key 下的「朗读的英文会发送至 MiniMax」、「模型 › 用途 › 子智能体」行的「通用子智能体可改文件、跑命令，不弹审批」）。
 - 行高：`min-h-[52px]`，紧凑行（`tight`）`min-h-[44px]`；控件靠右，窄屏（`<= 600px`）控件换到标题下并撑满。
-- `SettingRow`：标题 + 可选说明 + 右侧控件（`Toggle`、`SettingsSelect`、`SegmentedControl`、`Stepper`、`SettingsMenuButton` 等）。
+- `SettingRow`：标题 + 可选说明 + 右侧控件（`Switch`、`SettingsSelect`、`SegmentedControl`、`Stepper`、`SettingsMenuButton` 等）。
 - `SettingLinkRow`：整行可点，右侧 `›`；可带 `leading`、`value`（单行截断，最宽 240px）、`trailing`（状态点或标签）；有展开语义时带 `aria-expanded` / `aria-controls`。用于跳转子页、打开弹窗、展开高级项。
 - 状态点 `StatusDot`（ok / off / warn / error / neutral）与标签 `SettingTag` 是设置页里表达状态的唯一方式；风险提示用 `InlineWarning`。
 
@@ -168,7 +168,7 @@
 需要先填配置才能用的服务（工具页的图片生成、语音播放，搜索页的搜索通道）都用同一种行（2026-12-13 定）。
 
 1. **未配置**：右侧只有一个 `Button variant="secondary"`（`ServiceRowControl`），写「配置」（搜索通道写「连接」），不放开关，也不写「未配置」。行内不用深色实底主按钮。
-2. **已配置**：右侧是 `IconButton` ⋯（`variant="strong"`，平时就和正文一样深，悬停只加浅底；可读名称「管理〈行名〉」）加 `Toggle`；说明写配置摘要。不再放「已配置 / 已连接」状态点，有开关就表示已配置。
+2. **已配置**：右侧是 `IconButton` ⋯（`variant="strong"`，平时就和正文一样深，悬停只加浅底；可读名称「管理〈行名〉」）加 `Switch`；说明写配置摘要。不再放「已配置 / 已连接」状态点，有开关就表示已配置。
 3. 第一次配置保存成功时自动打开开关；关掉开关保留配置，再打开不用重填。
 4. 「配置」和 ⋯ 打开同一个弹窗（`service-row.tsx` 的 `ServiceDialog`；图片生成沿用 `ImageGenerationSettingsDialog`），标题是行名，标题下不写说明句。已保存的 Key 不回显，写「已保存在本机」，可粘贴新 Key 替换。保存失败的错误留在弹窗里。
 5. 已配置时弹窗左下角有「断开服务」（`Button variant="danger"`），两步：第一下按钮变成「再点一次，清除配置」，第二下清除 Key 和配置、关掉开关、关闭弹窗；关闭弹窗即复位。断开不删历史会话和用量。

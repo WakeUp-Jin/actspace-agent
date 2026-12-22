@@ -2,9 +2,10 @@ import { useMemo, useState, type RefObject } from "react";
 import { Search } from "lucide-react";
 import type { ConnectionProbeResult, ProbedModel } from "@actspace/shared";
 import { Button, cx } from "../../ui/Button";
+import { CheckMark } from "../../ui/Checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/Dialog";
 import { SettingsInput } from "../SettingsPrimitives";
-import { CheckMark, FamilyMark } from "./model-fields";
+import { FamilyMark } from "./model-fields";
 import { formatPrice, formatTokens } from "./model-view";
 
 /**

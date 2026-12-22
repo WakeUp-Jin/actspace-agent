@@ -6,9 +6,10 @@ import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
 import type { SelectOption } from "../../ui/Select";
 import { PlainButton } from "../../ui/PlainButton";
+import { Switch } from "../../ui/Switch";
 import { FieldInput, FormError, FormField } from "../../space/roster/FormField";
 import { TestResultLine, type TestResult } from "../../space/settings/form-parts";
-import { PageHeader, SettingsSelect, Toggle } from "../SettingsPrimitives";
+import { PageHeader, SettingsSelect } from "../SettingsPrimitives";
 import { ChannelRoutes, type RouteListState } from "./ChannelRoutes";
 import { DisconnectChannelDialog } from "./DisconnectChannelDialog";
 import { SourceFieldInput } from "./SourceFieldInput";
@@ -228,7 +229,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
               {source.supportsReply ? (
                 <div className="flex items-center justify-between gap-6">
                   <p className="text-act-xs font-medium text-text-main">允许回复</p>
-                  <Toggle checked={state.replyAllowed} onChange={(replyAllowed) => update({ ...state, replyAllowed })} ariaLabel="允许回复" />
+                  <Switch checked={state.replyAllowed} onChange={(replyAllowed) => update({ ...state, replyAllowed })} ariaLabel="允许回复" />
                 </div>
               ) : null}
               {match && (match.kind === "known" || needsServerSettings(source, state)) && advancedAccount.some((item) => item.scope === "account") ? (
