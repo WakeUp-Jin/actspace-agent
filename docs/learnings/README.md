@@ -276,7 +276,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
 - 2026-12 [入场动画播完留下的 transform，会让里面带滚动区域的行当不了滚动锚点](2026-12/retained-transform-breaks-scroll-anchoring.md)
 
-## Electron 打包、发布与工程（8）
+## Electron 打包、发布与工程（9）
 
 打包、签名、更新、单实例与脚本。
 
@@ -288,3 +288,4 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-11 [Actions 缓存开着不等于用上了：先核对谁存、谁读、存了什么、省不省时间、放久了还在不在](2026-11/actions-cache-who-saves-who-reads.md)
 - 2026-11 [runner 镜像换版的几天里新旧并存：CI 的红绿或耗时变了，先按镜像版本分组再归因](2026-11/runner-image-rollout-mixes-old-and-new.md)
 - 2026-12 [问一个进程加载过哪些模块：`require.cache` 只有 CommonJS，要全就让进程打开调试器自己报](2026-12/loaded-modules-debugger-not-require-cache.md)
+- 2026-12 [对比两份构建的启动时间，别在每次启动之前重拷文件：实时扫描开着时，量到的是扫描](2026-12/launch-timing-must-not-rewrite-files.md)
