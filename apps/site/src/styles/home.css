@@ -113,16 +113,37 @@
 .latest p { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 14px 0 0; color: var(--site-night-muted); font-size: 14px; }
 .latest span { text-decoration: underline; text-underline-offset: 4px; }
 
-/* 区块进场（scripts/home-reveal.ts）：第一次进视口淡入上移一次。html.reveal-on 由脚本加，脚本没跑时内容照常显示 */
+/* 区块进场（scripts/home-reveal.ts）：第一次进视口出现一次。html.reveal-on 由脚本加，脚本没跑时内容照常显示。
+   怎么出现跟着它是什么走，不是每块都一个样：标题淡入上移；大图页签的截图从底板下面升上来；对照表里「ActSpace」那一格
+   晚一拍从右边过来；四条说明先画顶上那条线再出字；只有一句话的只淡入；结尾的更新卡片从右边过来。 */
 .reveal-on [data-reveal] { opacity: 0; transform: translateY(14px); transition: opacity 0.7s var(--site-ease) var(--d, 0ms), transform 0.7s var(--site-ease) var(--d, 0ms); }
 .reveal-on [data-reveal].is-in { opacity: 1; transform: none; }
-.reveal-on .latest[data-reveal] { transition: opacity 0.7s var(--site-ease) var(--d, 0ms), transform 0.7s var(--site-ease) var(--d, 0ms), border-color 0.15s; }
+.reveal-on .showcase[data-reveal], .reveal-on .more-basics[data-reveal] { transform: none; }
+.reveal-on .showcase[data-reveal] :is(.window, .phone) { transform: translateY(40px); transition: transform 0.9s var(--site-ease) 0.08s; }
+.reveal-on .showcase[data-reveal] .phone { transition-delay: 0.2s; }
+.reveal-on .showcase[data-reveal].is-in :is(.window, .phone) { transform: none; }
 /* 对照表一行一行出现：动的是单元格，行本身不变形 */
 .reveal-on tr[data-reveal] { opacity: 1; transform: none; transition: none; }
-.reveal-on tr[data-reveal] > * { opacity: 0; transform: translateY(10px); transition: opacity 0.6s var(--site-ease) var(--d, 0ms), transform 0.6s var(--site-ease) var(--d, 0ms); }
+.reveal-on tr[data-reveal] > * { opacity: 0; transition: opacity 0.6s var(--site-ease) var(--d, 0ms), transform 0.7s var(--site-ease) var(--d, 0ms); }
+.reveal-on tr[data-reveal] > :last-child { transform: translateX(20px); transition-delay: calc(var(--d, 0ms) + 140ms); }
 .reveal-on tr[data-reveal].is-in > * { opacity: 1; transform: none; }
+.reveal-on .facts li[data-reveal] { position: relative; opacity: 1; transform: none; border-top-color: transparent; transition: none; }
+.reveal-on .facts li[data-reveal]::before { content: ""; position: absolute; inset: -1px 0 auto; height: 1px; background: var(--site-line-strong); transform: scaleX(0); transform-origin: left; transition: transform 0.8s var(--site-ease) var(--d, 0ms); }
+.reveal-on .facts li[data-reveal] > * { opacity: 0; transition: opacity 0.6s ease-out calc(var(--d, 0ms) + 0.25s); }
+.reveal-on .facts li[data-reveal].is-in::before { transform: none; }
+.reveal-on .facts li[data-reveal].is-in > * { opacity: 1; }
+.reveal-on .latest[data-reveal] { transition: opacity 0.7s var(--site-ease) var(--d, 0ms), transform 0.8s var(--site-ease) var(--d, 0ms), border-color 0.15s; }
+@media (min-width: 1081px) {
+  .reveal-on .latest[data-reveal]:not(.is-in) { transform: translateX(28px); }
+}
+/* 窄屏上对照表每格占一整行，横着进来会把页面撑宽，改成只淡入 */
+@media (max-width: 820px) {
+  .reveal-on tr[data-reveal] > :last-child { transform: none; }
+}
 @media print {
-  .reveal-on [data-reveal], .reveal-on tr[data-reveal] > * { opacity: 1; transform: none; }
+  .reveal-on [data-reveal], .reveal-on [data-reveal] > *, .reveal-on .showcase[data-reveal] :is(.window, .phone) { opacity: 1; transform: none; }
+  .reveal-on .facts li[data-reveal]::before { content: none; }
+  .reveal-on .facts li[data-reveal] { border-top-color: var(--site-line-strong); }
 }
 
 /* 和插件舞台内部的断点一致（plugin-stage.css）：窗口在上，插件收成几行 */

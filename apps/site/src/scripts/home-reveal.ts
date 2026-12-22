@@ -1,4 +1,4 @@
-// 首页区块的进场：带 data-reveal 的元素第一次进视口时淡入一次，之后不再动。
+// 首页区块的进场：带 data-reveal 的元素第一次进视口时出现一次，之后不再动。每种元素怎么出现写在 styles/home.css。
 // 隐藏状态只在这段脚本跑起来之后才生效（html.reveal-on），脚本没跑、不支持或开了「减少动态效果」时内容照常显示。
 export function initializeReveal(root: ParentNode = document): void {
   const items = [...root.querySelectorAll<HTMLElement>('[data-reveal]')];
