@@ -92,6 +92,7 @@
 | 新增 IPC 时在 `R/mock/handlers.ts` 补默认实现，或明确不补；新增 mock 场景要同步更新验证文档的场景表 | 同上 §4、§7 | 评审 |
 | 拆出的纯函数和 `use-*` hook 要有单测 | 本页第 4 节 | 评审 |
 | 不渲染组件的用例写在 `.test.ts` 里：它默认跑在 node 里，不起 jsdom。要用 DOM（`renderHook`、`document`、`localStorage`）或 mock bridge 的 `.test.ts`，在文件第一行写 `// @vitest-environment jsdom` | [Preload bridge 与 Mock 规范](front-preload-bridge与mock规范.md) §8 | `pnpm --filter @actspace/desktop test`（缺这一行时报 `document is not defined`、`window is not defined` 这一类错） |
+| 要 DOM 的用例跑在 vm 池里，一个进程接着跑多个文件：`structuredClone` 的结果、Node 内置模块给的对象和用例里的不是同一份 `Error` / `Array`，比内容用 `toEqual`；改了 `process.env`、给 Node 内置模块打了桩，用例结束时还原 | 同上 §8 | `pnpm --filter @actspace/desktop test`（`toStrictEqual`、`toBeInstanceOf` 对不上；没还原的要到别的文件里才暴露，加 `--pool=forks` 对照） |
 | 按名字查按钮（`getByRole(…, { name })`）时，名字由相邻的几个元素拼成的，元素之间写 `\s*`，不写死空格：有没有空格由布局决定，用例里算不准 | 同上 §8「按名字查元素」 | `pnpm --filter @actspace/desktop test`（写死空格的断言找不到元素） |
 | `apps/web` 同样受 `check:frontend-tokens` 和 `check:frontend-theme` 约束，原生 `<button>`、`createPortal`、`role="dialog"` 只允许写在 `apps/web/src/ui/` | [Web / PWA 客户端规范](front-web-pwa客户端规范.md) | `pnpm check:frontend-tokens` |
 
