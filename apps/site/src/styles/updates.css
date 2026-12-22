@@ -1,4 +1,4 @@
-/* 更新日志（DESIGN.md「更新日志」）：标题下一条每日节奏线；只展开最近一个月，更早的月份折成一行；每次发布先露标题和条数，点开看明细。 */
+/* 更新日志（DESIGN.md「更新日志」）：标题下一条每日节奏线；只展开最近一个月，更早的月份折成一行；每次发布收起时是一行标题加条数，点开看明细。 */
 .updates-page {
   --t-feature: #2f7d5b; --t-feature-soft: #e1efe6;
   --t-improvement: #6d4fc2; --t-improvement-soft: #f0ebfb;
@@ -65,25 +65,35 @@ a.update-rhythm-day:focus-visible { outline: 2px solid var(--site-focus); outlin
 .update-month[open] .update-month-toggle::after { content: none; }
 .update-month[open] > .update-month-head:hover .update-month-label { text-decoration: none; }
 
-/* 发布条：日期 | 内容 */
+/* 发布条：日期 | 内容。收起时一次发布只占一行：标题放不下就省略，条数收到右边；展开后标题完整显示 */
 .update-release { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 0 28px; scroll-margin-top: calc(var(--site-header-height) + 20px); }
-.update-date { position: sticky; top: calc(var(--site-header-height) + 28px); align-self: start; padding-top: 26px; font: 600 14px var(--sans); color: var(--site-ink); }
-.update-body { max-width: 700px; border-bottom: 1px solid color-mix(in srgb, var(--site-line) 60%, transparent); }
+.update-date { position: sticky; top: calc(var(--site-header-height) + 28px); align-self: start; display: flex; align-items: center; gap: 6px; margin: 0; padding-top: 17px; font: 500 14px var(--sans); color: var(--site-ink); white-space: nowrap; }
+.update-release:has(> .update-body[open]) .update-date { padding-top: 23px; font-weight: 600; }
+.update-latest { display: inline-flex; height: 20px; padding: 0 6px; align-items: center; border-radius: 999px; background: var(--site-accent-soft); color: var(--site-accent); font: 600 11px var(--sans); letter-spacing: 0; }
+.update-body { border-bottom: 1px solid color-mix(in srgb, var(--site-line) 60%, transparent); }
 .update-body[open] { padding-bottom: 28px; }
 /* 标题行整行可点：标题、收起时的各类条数、右边的箭头 */
-.update-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; padding: 20px 0; list-style: none; cursor: pointer; }
+.update-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 20px; padding: 13px 0; list-style: none; cursor: pointer; }
 .update-head::-webkit-details-marker { display: none; }
-.update-body[open] > .update-head { padding-bottom: 12px; }
+.update-body[open] > .update-head { align-items: start; padding: 18px 0 10px; }
 .update-head:focus-visible { outline: 2px solid var(--site-focus); outline-offset: 2px; border-radius: 6px; }
-.update-body h2 { font: 600 20px/1.45 var(--sans); color: var(--site-ink); margin: 0; text-wrap: balance; }
+.update-body h2 { font: 500 15.5px/1.6 var(--sans); color: var(--site-ink); margin: 0; }
+.update-body:not([open]) h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.update-body[open] h2 { max-width: 700px; font: 600 17px/1.55 var(--sans); text-wrap: pretty; }
 .update-head:hover h2 { text-decoration: underline; text-decoration-color: var(--site-line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
-.update-counts { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; color: var(--site-muted); font-variant-numeric: tabular-nums; }
+/* 三类各占固定的一格，上下对齐成三列：没写名字，靠位置和颜色认 */
+.update-counts { grid-column: 2; grid-row: 1; display: grid; grid-template-columns: repeat(3, 34px); gap: 0 6px; font-size: 13px; color: var(--site-muted); font-variant-numeric: tabular-nums; }
+.update-count[data-type="feature"] { grid-column: 1; }
+.update-count[data-type="improvement"] { grid-column: 2; }
+.update-count[data-type="fix"] { grid-column: 3; }
 .update-body[open] .update-counts { display: none; }
 .update-count { display: inline-flex; align-items: center; gap: 6px; }
-.update-chevron { grid-column: 2; grid-row: 1; width: 8px; height: 8px; margin: 8px 4px 0 0; border-right: 1.5px solid var(--site-muted); border-bottom: 1.5px solid var(--site-muted); transform: rotate(45deg); transition: transform 150ms; }
-.update-body[open] .update-chevron { margin-top: 12px; transform: rotate(225deg); }
+/* 宽屏上条数只留色点和数字，哪种颜色是哪一类看筛选栏；名字留给读屏 */
+.update-count-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.update-chevron { grid-column: 3; grid-row: 1; width: 8px; height: 8px; margin: -3px 4px 0 0; border-right: 1.5px solid var(--site-muted); border-bottom: 1.5px solid var(--site-muted); transform: rotate(45deg); transition: transform 150ms; }
+.update-body[open] .update-chevron { margin-top: 11px; transform: rotate(225deg); }
 .update-head:hover .update-chevron { border-color: var(--site-ink); }
-.update-latest { display: inline-flex; vertical-align: 2px; margin-left: 8px; height: 20px; padding: 0 8px; align-items: center; border-radius: 999px; background: var(--site-accent-soft); color: var(--site-accent); font: 600 11px var(--sans); letter-spacing: 0; }
+.update-group { max-width: 700px; }
 .update-group + .update-group { margin-top: 10px; }
 .update-type { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 2px; font: 600 12px var(--sans); color: var(--t); }
 .update-group ul { list-style: none; margin: 0; padding: 0; font: 15px/1.75 var(--sans); color: var(--site-body); }
@@ -111,7 +121,11 @@ a.update-rhythm-day:focus-visible { outline: 2px solid var(--site-focus); outlin
   .updates-head h1 { font-size: 34px; }
   .update-rhythm-bars { gap: 0; }
   .update-release { grid-template-columns: 1fr; }
-  .update-date { position: static; padding-top: 20px; font-size: 13px; color: var(--site-muted); }
-  .update-head { padding-top: 4px; }
-  .update-body h2 { font-size: 18px; }
+  .update-date, .update-release:has(> .update-body[open]) .update-date { position: static; padding-top: 18px; font-size: 13px; font-weight: 400; color: var(--site-muted); }
+  /* 窄屏上一行放不下几个字：标题最多两行，条数带上名字回到标题下面 */
+  .update-head, .update-body[open] > .update-head { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 4px 0 14px; }
+  .update-body:not([open]) h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+  .update-counts { grid-column: 1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 2px 16px; }
+  .update-count-label { position: static; width: auto; height: auto; clip-path: none; }
+  .update-chevron { grid-column: 2; grid-row: 1; margin-top: 7px; }
 }

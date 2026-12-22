@@ -5,7 +5,7 @@ interface Props {months:ReleaseMonth[];}
 const {months}=Astro.props;
 const labels:Record<ReleaseSectionType,string>={feature:'新功能',improvement:'改进',fix:'问题修复'};
 const types:ReleaseSectionType[]=['feature','improvement','fix'];
-// 收起时标题下面的那行条数，用短一点的说法
+// 收起时标题右边的条数，用短一点的说法。宽屏上只显示色点和数字，名字留给读屏和悬停提示
 const countLabels:Record<ReleaseSectionType,string>={feature:'新功能',improvement:'改进',fix:'修复'};
 const latestDate=months[0]?.entries[0]?.date;
 const monthLabel=(month:string)=>{const [year,value]=month.split('-');return `${year} 年 ${Number(value)} 月`;};
@@ -29,13 +29,14 @@ const monthMeta=(month:ReleaseMonth)=>{
 </summary>
 {month.entries.map(entry=>{
 const counts=typeCounts(entry);
+// 「最新」跟在日期后面：标题收起时会省略，放在标题后面会被一起截掉
 return <article class="update-release" id={entry.anchor} data-release>
-<time class="update-date" datetime={entry.date}>{dayLabel(entry.date)}</time>
+<p class="update-date"><time datetime={entry.date}>{dayLabel(entry.date)}</time>{entry.date===latestDate&&<span class="update-latest">最新</span>}</p>
 <details class="update-body" open={entry.date===latestDate}>
 <summary class="update-head">
-<h2>{entry.title}{entry.date===latestDate&&<span class="update-latest">最新</span>}</h2>
+<h2>{entry.title}</h2>
 <span class="update-counts">{types.filter(type=>counts[type]>0).map(type=>
-<span class:list={['update-count',`t-${type}`]} data-type={type}><i aria-hidden="true"></i>{countLabels[type]} {counts[type]}</span>)}</span>
+<span class:list={['update-count',`t-${type}`]} data-type={type} title={countLabels[type]}><i aria-hidden="true"></i><span class="update-count-label">{countLabels[type]} </span>{counts[type]}</span>)}</span>
 <span class="update-chevron" aria-hidden="true"></span>
 </summary>
 {entry.sections.map(section=>
