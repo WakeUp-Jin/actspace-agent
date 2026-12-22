@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -210,6 +211,63 @@ it("refuses a call that was waiting for the probe when the plugin unmounted, wit
   await unmounted;
   expect(requestApproval).not.toHaveBeenCalled();
   expect(createPowerShellExecutor).not.toHaveBeenCalled();
+});
+
+/** One `pwsh` call through the runtime, the way the Agent makes it. */
+function runCall(runtime: ToolRuntime, root: string, signal?: AbortSignal) {
+  const requestApproval = vi.fn();
+  const result = runtime.executeBatch([{
+    name: "pwsh", callId: "call", arguments: args, sessionId: "s", agentRunId: "r", turnId: "t", stepId: "step", signal,
+  }], {
+    workspaceRoot: root, permissionMode: "default", hostCapabilities: new Set(["process"]),
+    capabilitySet: { ids: ["process"], has: () => true, get: <T>() => ({}) as T },
+    journal: { recordDispatch: async () => {}, checkpointBeforeBody: async () => {}, commitResult: async () => {} },
+    createArtifact: async () => { throw new Error("unexpected artifact"); },
+    approvalBroker: { requestApproval },
+  });
+  return { result, requestApproval };
+}
+
+// A discovery that only ends once its signal aborts, like a PowerShell that hangs while it starts.
+it.each([
+  ["reports the interpreter it was starting as failed", (): Promise<PowerShell | undefined> => Promise.reject(new PowerShellProbeError(`${shell.path} could not be checked: cancelled.`))],
+  ["had not started an interpreter yet", (): Promise<PowerShell | undefined> => Promise.resolve(undefined)],
+])("stops the probe when the plugin unmounts, and refuses the call that waited for it (the stopped probe %s)", async (_, stoppedAs) => {
+  vi.mocked(discoverPowerShell).mockImplementationOnce((_platform, _env, _probe, signal) => new Promise((resolve) => {
+    signal?.addEventListener("abort", () => resolve(stoppedAs()));
+  }));
+  const { ctx, runtime, root, mounted } = await mount();
+  await mounted;
+  const { result, requestApproval } = runCall(runtime, root);
+  expect(await within(result, 50)).toBe("pending");
+  // The unmount does not wait out the 20 s an interpreter may take: it ends the probe, and with it the call.
+  expect(await within(Promise.resolve(ctx.fiber.dispose()).then(() => "unmounted" as const), 1_000)).toBe("unmounted");
+  expect((await result)[0]).toMatchObject({ status: "denied", failure: { code: "CAPABILITY_UNAVAILABLE", message: unloaded } });
+  expect(requestApproval).not.toHaveBeenCalled();
+  expect(createPowerShellExecutor).not.toHaveBeenCalled();
+});
+
+it("returns a cancelled call without waiting for the probe, and leaves the probe running for the calls that follow", async () => {
+  const answer = pendingProbe();
+  const { ctx, runtime, root, mounted, pwsh } = await mount();
+  await mounted;
+  const cancelled = new AbortController();
+  const { result, requestApproval } = runCall(runtime, root, cancelled.signal);
+  expect(await within(result, 50)).toBe("pending");
+  cancelled.abort();
+  expect(await within(result, 1_000)).toMatchObject([{ status: "aborted", failure: { code: "TOOL_ABORTED" } }]);
+  expect(requestApproval).not.toHaveBeenCalled();
+  // Only this call stopped waiting. The probe is not stopped: the interpreter it selects serves the next call.
+  const probing = vi.mocked(discoverPowerShell).mock.calls[0]![3];
+  expect(probing?.aborted).toBe(false);
+  answer(shell);
+  const next = new AbortController();
+  expect(await pwsh().permission.extractResources(args, { ...extraction(root), signal: next.signal }))
+    .toEqual(await permissionContract(shell).extractResources(args, extraction(root)));
+  expect(discoverPowerShell).toHaveBeenCalledTimes(1);
+  // A call that got its answer no longer listens for its own cancellation.
+  expect(getEventListeners(next.signal, "abort")).toHaveLength(0);
+  await ctx.fiber.dispose();
 });
 
 it("hands the Host one process control at mount, which reaches the executor once an interpreter is selected", async () => {
