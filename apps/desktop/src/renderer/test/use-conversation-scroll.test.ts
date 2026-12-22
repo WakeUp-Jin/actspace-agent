@@ -7,7 +7,7 @@ function setup() {
   const loadEarlier = vi.fn(async () => {});
   const props: Parameters<typeof useConversationScroll>[0] = {
     sessionId: "s", messages: [], turns: [], isInitialComposer: false, messageScrollMounted: true,
-    turnNavigationItems: [], sendScrollRequestId: 0, startTurnEdit: vi.fn(),
+    turnNavigationItems: [], sendScrollRequestId: 0, startTurnEdit: vi.fn(), turnEditActive: false,
     browse: {
       groups: [], listLoading: false, listError: null, retryList: vi.fn(), loadMore: vi.fn(),
       messageLoading: false, messageError: null, retryMessages: vi.fn(),

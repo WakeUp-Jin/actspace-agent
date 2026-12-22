@@ -98,6 +98,56 @@ try {
   assert.ok((await measure()).gap <= 1, "explicit jump should restore bottom follow from the top");
   assert.equal(await turns.count(), MOUNTED_TURNS, "going back to the bottom should leave only the last turns mounted");
   await toBottom.waitFor({ state: "hidden" });
+
+  // Back down with the wheel instead of the button. The turns that were brought back stay mounted while the reader is
+  // still scrolling, and go away once a scroll ends at the very bottom.
+  const bringBack = async () => {
+    // The pointer is where the scroll-to-bottom button was clicked; over the button the wheel scrolls nothing.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let step = 0; (await turns.count()) === MOUNTED_TURNS; step++) {
+      assert.ok(step < 40, "scrolling up should bring earlier turns back");
+      await page.mouse.wheel(0, -3000);
+      await measure();
+    }
+    return turns.count();
+  };
+  const wheelToBottom = async (mounted) => {
+    let at = await measure();
+    for (let step = 0; at.gap > 1; step++) {
+      assert.ok(step < 200, "scrolling down should reach the bottom");
+      await page.mouse.wheel(0, 600);
+      const next = await measure();
+      if (next.gap > 1) {
+        assert.ok(Math.abs(next.top - at.top - 600) <= 2, `600px wheel moved content by ${next.top - at.top}px`);
+        assert.equal(await turns.count(), mounted, "turns must stay mounted while the reader is still scrolling");
+      }
+      at = next;
+    }
+  };
+  const mountedBecomes = async (count, what) => {
+    const reached = page.waitForFunction(
+      (expected) => document.querySelectorAll("[data-conversation-turn-id]").length === expected, count, { timeout: 5000 },
+    );
+    await reached.catch(async () => assert.fail(`${what}: ${await turns.count()} turns are mounted, not ${count}`));
+  };
+  let brought = await bringBack();
+  await wheelToBottom(brought);
+  await mountedBecomes(MOUNTED_TURNS, "the turns brought back should go away once a scroll ends at the very bottom");
+  assert.ok((await measure()).gap <= 1, "taking the earlier turns away should leave the view at the bottom");
+  await toBottom.waitFor({ state: "hidden" });
+
+  // A text selection that reaches into those turns keeps them mounted.
+  brought = await bringBack();
+  await turns.first().evaluate((turn) => getSelection().selectAllChildren(turn));
+  await wheelToBottom(brought);
+  await page.waitForTimeout(500);
+  assert.equal(await turns.count(), brought, "selected text must not be unmounted");
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await page.mouse.wheel(0, -120);
+  await measure();
+  await page.mouse.wheel(0, 120);
+  await mountedBecomes(MOUNTED_TURNS, "with the selection gone, the next scroll that ends at the bottom should take the turns away");
+  assert.ok((await measure()).gap <= 1, "taking the earlier turns away should leave the view at the bottom");
 } finally {
   await browser?.close();
   await server.close();

@@ -120,12 +120,24 @@ describe("useMountedTurns", () => {
     expect(result.current.revealedBefore).toBe(0);
   });
 
+  it("names the turns a collapse would take away, and nothing while no more than the tail is mounted", () => {
+    const { result, rerender } = setup("s", turnsOf(60));
+    expect(result.current.surplus()).toBeNull();
+    act(() => { result.current.expand(); });
+    expect(result.current.surplus()).toEqual({ first: "t35", kept: "t40" });
+    // 末尾一段跟着新的一轮往后挪。
+    rerender({ sessionId: "s", turns: turnsOf(61) });
+    expect(result.current.surplus()).toEqual({ first: "t35", kept: "t41" });
+    act(() => { result.current.collapse(); });
+    expect(result.current.surplus()).toBeNull();
+  });
+
   it("keeps its callbacks across renders", () => {
     const { result, rerender } = setup("s", turnsOf(60));
     const first = result.current;
     rerender({ sessionId: "s", turns: turnsOf(61) });
     act(() => { result.current.expand(); });
-    for (const name of ["hasHidden", "isHidden", "expand", "collapse", "reveal"] as const) expect(result.current[name]).toBe(first[name]);
+    for (const name of ["hasHidden", "surplus", "isHidden", "expand", "collapse", "reveal"] as const) expect(result.current[name]).toBe(first[name]);
   });
 });
 

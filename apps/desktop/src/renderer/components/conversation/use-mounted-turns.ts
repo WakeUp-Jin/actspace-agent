@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import {
-  collapseMountedTurns, expandMountedTurns, openMountedTurns, revealMountedTurn, turnIndexOf, type MountedTurns,
+  collapseMountedTurns, expandMountedTurns, openMountedTurns, revealMountedTurn, tailStart, turnIndexOf, type MountedTurns,
 } from "./mounted-turns";
 
 /**
@@ -45,6 +45,15 @@ export function useMountedTurns<Turn extends { readonly id: string }>(sessionId:
   }, []);
   /** 有没有已加载但没挂载的轮。 */
   const hasHidden = useCallback(() => live.current.from > 0, []);
+  /**
+   * 挂载的比末尾一段多时，收回会卸掉的那一段：`first` 是现在挂载的第一轮，`kept` 是收回之后挂载的第一轮。
+   * 不比末尾一段多返回 null。
+   */
+  const surplus = useCallback(() => {
+    const now = live.current;
+    const start = tailStart(now.turns.length);
+    return start > now.from ? { first: now.turns[now.from].id, kept: now.turns[start].id } : null;
+  }, []);
   const expand = useCallback(() => apply(expandMountedTurns(live.current.state, live.current.turns, live.current.from)), [apply]);
   const collapse = useCallback(() => apply(collapseMountedTurns(live.current.state, live.current.turns, live.current.from)), [apply]);
   /** 把第一个符合条件的轮和它后面的都挂上。点一下才会调用，可以把轮次扫一遍。 */
@@ -58,5 +67,5 @@ export function useMountedTurns<Turn extends { readonly id: string }>(sessionId:
     return index >= 0 && index < live.current.from;
   }, []);
 
-  return { from, revealedBefore, hasHidden, isHidden, expand, collapse, reveal };
+  return { from, revealedBefore, hasHidden, surplus, isHidden, expand, collapse, reveal };
 }

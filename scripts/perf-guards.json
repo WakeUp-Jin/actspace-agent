@@ -191,11 +191,12 @@
     },
     {
       "id": "mounted-turns-bounded",
-      "what": "主会话区只挂载末尾 20 轮，不随已加载的轮数增长：打开、跟着底部一直聊、往上翻过很多再换会话之后都是 20 轮；算挂载范围每次渲染只读固定几个轮次的 id（性能清单 L2、C3，8a815f04）",
+      "what": "主会话区只挂载末尾 20 轮，不随已加载的轮数增长：打开、跟着底部一直聊、往上翻过很多再换会话、往上翻过很多再自己滚回最底下之后都是 20 轮；算挂载范围每次渲染只读固定几个轮次的 id（性能清单 L2、C3，8a815f04；L3）",
       "tests": [
         { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "opens a %i-turn session with 20 turns mounted" },
         { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "still has 20 turns mounted after the reader keeps chatting at the bottom" },
         { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "goes back to 20 turns mounted in the next session after the reader scrolled far up in this one" },
+        { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "is back at 20 turns mounted after the reader scrolled far up and then all the way back down" },
         { "file": "apps/desktop/src/renderer/test/use-mounted-turns.test.ts", "name": "reads the same few turn ids per render while a %i-turn session streams" },
         { "file": "apps/desktop/src/renderer/test/mounted-turns.test.ts", "name": "does not search again while the turn stays where it was" }
       ]

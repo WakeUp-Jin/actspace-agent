@@ -200,7 +200,7 @@ export function ConversationView({
     turnNavigator, handleMessagesScroll, handleMessagesWheel, requestEarlier, jumpToPinnedTurn, navigateToTurn, isMessageHidden, revealMessage, scrollToBottom,
   } = useConversationScroll({
     sessionId, messages, turns, browse, turnNavigationItems, isInitialComposer, messageScrollMounted,
-    sendScrollRequestId, startTurnEdit: turnEditing.start,
+    sendScrollRequestId, startTurnEdit: turnEditing.start, turnEditActive: turnEditing.editing,
   });
   // 可批注的回复随 messages 变化；经 ref 读取，canAnnotate 保持稳定，选区监听不随每次流式刷新重挂。
   const annotatableIdsRef = useRef<ReadonlySet<string>>(new Set());
