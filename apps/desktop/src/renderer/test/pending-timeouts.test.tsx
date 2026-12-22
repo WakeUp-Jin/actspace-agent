@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { clearTimeout as nodeClearTimeout, setTimeout as nodeSetTimeout } from "node:timers";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "../components/ui/HoverCard";
@@ -8,7 +9,9 @@ import { cancelPendingTimeoutsWhenDone } from "./helpers/pending-timeouts";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("cancelPendingTimeoutsWhenDone", () => {
-  const host = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  // 这一组测的是 Node 的计时器（回调里的 this 是计时器本身，promisify 有专门的实现），所以直接从 node:timers 拿。
+  // 全局的 setTimeout 不一定是它：renderer 跑在 vmForks 池里，全局的是 jsdom 的，没有这两样。
+  const host = { setTimeout: nodeSetTimeout, clearTimeout: nodeClearTimeout };
   const late = vi.fn();
 
   describe("一组用例", () => {
