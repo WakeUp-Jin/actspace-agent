@@ -14,6 +14,8 @@ type Listening = Extract<DesktopHostStartupResult, { kind: "listening" }>;
 type Instance = { child: ChildProcess; done: Promise<void>; ready?: Listening; token: string; restarting?: boolean };
 type Options = {
   entry: string; home: string; desktopRoot: string; version: string; windowsSandboxPath?: string; nono?: string; python?: string; uv?: string;
+  /** See serviceInspectPort. */
+  inspectPort?: number;
   onEvent(event: HostEvent): void; onConnected(hello: HostHello): Promise<void>;
   onDisconnected(): void; onFailure(message: string): void;
   retryBusyLauncher?(): Promise<boolean>;
@@ -21,6 +23,17 @@ type Options = {
 };
 export interface Transport {
   call(method: HostMethod, params: Readonly<Record<string, unknown>>, targetHostId?: string): Promise<unknown>;
+}
+
+/**
+ * Development only: the loopback port on which the local service opens its Node inspector, for the
+ * memory recorder (docs/tools/heap-monitor/README.md). Whoever connects there can run code in the
+ * service, so a packaged app never opens it, whatever the value.
+ */
+export function serviceInspectPort(value: string | undefined, packaged: boolean): number | undefined {
+  if (packaged || !value || !/^\d{1,5}$/.test(value)) return undefined;
+  const port = Number(value);
+  return port >= 1 && port <= 65535 ? port : undefined;
 }
 
 /** The only wire boundary. HostClient validates handshake, source and notification positions. */
@@ -150,10 +163,11 @@ export class DesktopService implements Transport {
     }
   }
   private async launch() {
-    const { entry, home, desktopRoot, windowsSandboxPath, nono, python, uv } = this.options;
+    const { entry, home, desktopRoot, windowsSandboxPath, nono, python, uv, inspectPort } = this.options;
     const root = await realpath(home);
     if (this.stopped) return;
-    const child = spawn(process.execPath, [entry, "host", "serve", "--desktop", "--replace", "--config", join(root, "host.json")], {
+    const inspect = inspectPort ? [`--inspect=127.0.0.1:${inspectPort}`] : [];
+    const child = spawn(process.execPath, [...inspect, entry, "host", "serve", "--desktop", "--replace", "--config", join(root, "host.json")], {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", ACTSPACE_HOME: root, ACTSPACE_DESKTOP_DATA_DIR: desktopRoot,
         ACTSPACE_WINDOWS_SANDBOX_PATH: windowsSandboxPath, ACTSPACE_NONO_PATH: nono, ACTSPACE_PYTHON_RUNTIME: python, ...(uv ? { ACTSPACE_UV_PATH: uv } : {}) },
       stdio: ["ignore", "ignore", "inherit", "ipc"],
