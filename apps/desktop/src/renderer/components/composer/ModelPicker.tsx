@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Search } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ModelSelectionId } from "@actspace/shared";
 import type { CatalogModel, ModelCatalog, ModelCatalogGroup } from "../../target/use-model-catalog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/Popover";
@@ -13,6 +13,7 @@ import {
   type ComposerModelOption,
   type ComposerModelRuntimeOptions,
 } from "./model-options";
+import { modelOptionsShiftUp, placeModelOptions, type ModelOptionsPlacement } from "./model-options-placement";
 
 const MODEL_BUTTON_CLASS =
   "model-button inline-flex h-8 max-w-[220px] items-center gap-[6px] rounded-full border-0 bg-transparent px-1.5 text-act-sm leading-5 font-medium text-text-muted transition-colors duration-(--motion-fast) ease-in-out hover:text-text-main max-[600px]:max-w-[210px]";
@@ -49,8 +50,6 @@ const MODEL_EDIT_BUTTON_CLASS =
 const MODEL_CHECK_ICON_CLASS = "model-check-icon text-text-main";
 const MODEL_OPTIONS_MENU_BASE_CLASS =
   "model-options-menu absolute z-40 w-[210px] rounded-xl border border-line bg-surface-raised/96 p-1 shadow-act-popover transition-[opacity,transform] duration-(--motion-fast) ease-out motion-reduce:transition-none";
-const MODEL_OPTIONS_WIDTH_PX = 210;
-const MODEL_OPTIONS_GAP_PX = 8;
 const MODEL_OPTIONS_ESTIMATED_HEIGHT_PX = 292;
 export const DROPDOWN_LABEL_CLASS = "dropdown-label px-2 pb-1 pt-1.5 text-act-xxs font-medium text-text-faint";
 const OPTION_SEPARATOR_CLASS = "mx-1 my-1 h-px bg-line";
@@ -166,11 +165,12 @@ export function ModelPickerMenu({
   const [focusedModelId, setFocusedModelId] = useState<string | null>(null);
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
   const [optionsOffset, setOptionsOffset] = useState(0);
-  const [optionsSide, setOptionsSide] = useState<"left" | "right">("right");
+  const [optionsPlacement, setOptionsPlacement] = useState<ModelOptionsPlacement>({ side: "right", overlap: 0 });
   const [menuEntered, setMenuEntered] = useState(false);
   const [optionsEntered, setOptionsEntered] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const optionsRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useLayoutEffect(() => {
@@ -185,6 +185,22 @@ export function ModelPickerMenu({
     return () => window.cancelAnimationFrame(handle);
   }, [editingModelId]);
 
+  // Options 的高度要渲染出来才知道：底边伸出窗口就在画出来之前往上挪。挪完再量一次是 0，不会循环。
+  useLayoutEffect(() => {
+    const optionsElement = optionsRef.current;
+    if (editingModelId === null || !optionsElement) return;
+    const shift = modelOptionsShiftUp(optionsElement.getBoundingClientRect(), window.innerHeight);
+    if (shift > 0) setOptionsOffset((offset) => offset - shift);
+  }, [editingModelId, optionsOffset]);
+
+  // Options 的位置是点「编辑」时按当时的窗口算的，窗口大小变了就收起（和列表滚动时一样）。
+  useEffect(() => {
+    if (editingModelId === null) return;
+    const close = () => setEditingModelId(null);
+    window.addEventListener("resize", close);
+    return () => window.removeEventListener("resize", close);
+  }, [editingModelId]);
+
   const filteredGroups = filterModelGroups(catalog, searchQuery);
   const emptyText = modelListEmptyText(catalog);
   const panel = optionsPanel ?? (options ? composerOptionsPanel(options) : undefined);
@@ -197,12 +213,18 @@ export function ModelPickerMenu({
     : "pointer-events-none translate-y-1 scale-[0.985] opacity-0";
   const optionsMotionClass = optionsEntered
     ? "translate-x-0 opacity-100"
-    : optionsSide === "left"
+    : optionsPlacement.side === "left"
       ? "pointer-events-none translate-x-1 opacity-0"
       : "pointer-events-none -translate-x-1 opacity-0";
   const optionsMenuClass = `${MODEL_OPTIONS_MENU_BASE_CLASS} ${optionsMotionClass} ${
-    optionsSide === "left" ? "right-[calc(100%_+_8px)]" : "left-[calc(100%_+_8px)]"
+    optionsPlacement.side === "left" ? "right-[calc(100%_+_8px)]" : "left-[calc(100%_+_8px)]"
   }`;
+  // 窄窗口里两边都放不下时往菜单上叠：负的外边距把面板往菜单那边拉。
+  const optionsOverlapStyle = optionsPlacement.overlap === 0
+    ? undefined
+    : optionsPlacement.side === "left"
+      ? { marginRight: -optionsPlacement.overlap }
+      : { marginLeft: -optionsPlacement.overlap };
 
   return (
     <PopoverContent
@@ -316,9 +338,7 @@ export function ModelPickerMenu({
                             const rowOffset = Math.max(0, row.offsetTop - scroller.scrollTop);
                             const maxOffset = Math.max(0, scroller.clientHeight - MODEL_OPTIONS_ESTIMATED_HEIGHT_PX);
                             setOptionsOffset(Math.min(rowOffset, maxOffset));
-                            // 右边放不下 Options 时放到左边。
-                            const roomOnRight = window.innerWidth - menu.getBoundingClientRect().right;
-                            setOptionsSide(roomOnRight < MODEL_OPTIONS_WIDTH_PX + MODEL_OPTIONS_GAP_PX * 2 ? "left" : "right");
+                            setOptionsPlacement(placeModelOptions(menu.getBoundingClientRect(), window.innerWidth));
                           }
                           setEditingModelId(spec.id);
                         }}
@@ -336,7 +356,7 @@ export function ModelPickerMenu({
         {filteredGroups.length === 0 ? <div className={MODEL_SEARCH_EMPTY_CLASS}>{emptyText}</div> : null}
       </div>
       {editing !== null && panel ? (
-        <div className={optionsMenuClass} style={{ top: `${optionsOffset}px` }}>
+        <div ref={optionsRef} className={optionsMenuClass} style={{ top: `${optionsOffset}px`, ...optionsOverlapStyle }}>
           {panel.render(editing)}
         </div>
       ) : null}

@@ -29,6 +29,7 @@
     "test:file-grant-scope-layout": "node scripts/test-file-grant-scope-layout.mjs",
     "test:composer-palette-layout": "node scripts/test-composer-palette-layout.mjs",
     "test:conversation-scroll": "node scripts/test-conversation-scroll.mjs",
+    "test:control-bounds": "node scripts/test-control-bounds.mjs",
     "dev:host-bundles": "concurrently -k \"pnpm --filter @actspace/client exec esbuild src/host/index.ts --bundle --platform=neutral --format=cjs --external:@actspace/shared --external:@actspace/shared/* --outfile=dist/host.cjs --watch=forever\" \"pnpm --filter @actspace/client exec esbuild src/live/index.ts --bundle --platform=neutral --format=cjs --external:@actspace/shared --external:@actspace/shared/* --outfile=dist/live.cjs --watch=forever\" \"pnpm --filter @actspace/agent-host exec esbuild src/node-ports/index.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/node-ports.cjs --watch=forever\""
   },
   "dependencies": {
