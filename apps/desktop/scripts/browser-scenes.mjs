@@ -30,8 +30,9 @@ const lastTurn = (page, count) => page.locator("[data-conversation-turn-id]").nt
  */
 export const SCENES = [
   { name: "empty", mock: "empty" },
-  { name: "long-session", mock: "long-session", ready: (page) => lastTurn(page, 40) },
-  { name: "long-session-480", mock: "long-session", viewport: { width: 480, height: 800 }, ready: (page) => lastTurn(page, 40) },
+  // 长会话有 40 轮，打开时只挂载末尾 20 轮（conversation/mounted-turns.ts 的 MOUNTED_TURNS），等的是挂上的这 20 轮。
+  { name: "long-session", mock: "long-session", ready: (page) => lastTurn(page, 20) },
+  { name: "long-session-480", mock: "long-session", viewport: { width: 480, height: 800 }, ready: (page) => lastTurn(page, 20) },
   { name: "approval-pending", mock: "approval-pending", ready: (page) => page.getByRole("button", { name: "运行", exact: true }).waitFor() },
   { name: "turn-deliverables", mock: "turn-deliverables", ready: (page) => lastTurn(page, 3) },
   { name: "sidebar", mock: "sidebar", ready: (page) => page.getByRole("button", { name: /^展开其余/ }).first().waitFor() },

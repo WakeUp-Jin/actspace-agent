@@ -115,6 +115,7 @@ pnpm build
 - **截图比对**：`pnpm --filter @actspace/desktop test:visual` 把每个场景截一张图，和 `apps/desktop/scripts/visual-baseline/<场景>-<主题>.png` 逐像素比，差一个像素就失败。布局回归查的是量得出来的数，这里查的是「看起来变没变」：颜色、间距、字重、图标。每条 `FAIL` 写着有多少个像素不一样、颜色最多差几级；不一样的图写到 `apps/desktop/tmp/visual/`：`*.actual.png` 是现在的样子，`*.expected.png` 是基线，`*.diff.png` 用红色标出变了的像素。
 - 能逐像素比，是因为三样东西定死了。浏览器是 `playwright-core` 这个版本配套的 Chromium，不是系统的 Chrome；第一次跑之前先装：`pnpm --filter @actspace/desktop exec playwright-core install chromium-headless-shell`（下载约 140 MB，装在用户目录的缓存里）。字体是随开发依赖带的思源黑体和 JetBrains Mono：应用不打包字体，平时用系统字体，所以图里的字形和用户看到的不是同一套，比的是它变没变。时间固定在 2026-12-01 10:00（UTC+8），「3 小时前」这类文字不随运行的时刻变。
 - 改了界面、图不一样是预期的：先看 `tmp/visual/` 里的图，确认每一处变化都是想要的，再跑 `test:visual --update` 换掉基线，和代码改动一起提交。PR 的 Files changed 里能并排看到换掉的每一张图。
+- `long-session` 的两张图对视口上方的内容也敏感。截的是长会话的底部，最后一轮提问卡片下面两个圆角的边框抗锯齿和卡片在滚动层里的纵坐标有关：上方挂载的轮数或高度变了，即使视口里的画面、布局坐标都没变，这两张也会差十几个像素，颜色差 1–2 级，肉眼看不出。2026-12-22 会话区改成只挂载末尾 20 轮时换过一次（浅色 11 个像素、深色 20 个；把挂载的轮数临时改成 29、30、40 都和原来逐像素一致，20、31 不一致，具体原因没有查到底）。同一份代码每次画的都一样，不会时过时不过。遇到只有这两张不一样、差异图里只有这两个圆角时，就是这种情况，换基线即可。
 - 基线只认 Linux x64。macOS 和 Windows 上同一个浏览器画字的方式不同，脚本会直接退出并给出做法：推到 PR 上让 CI 比，不一样时 CI 把它画的图放进 artifact `visual-diff`（留 14 天），下载后用 `test:visual --accept <目录>` 收成基线。
 - **可访问性**：`pnpm --filter @actspace/desktop test:a11y` 在每个场景上跑 axe-core（默认规则集：WCAG A / AA 加最佳实践），查文字对比度、角色和 ARIA 属性配不配、可访问名称、地标和标题结构。存量问题按「规则 › 场景-主题 › 元素数」记在仓库根的 `scripts/a11y-baseline.json`，数只许减：多出一处就失败并列出这条规则在这个场景里的全部元素，少了提示收紧（`test:a11y --update`）。它是守卫数据，调大会被 `pnpm check:guard-data` 拦下。
 - 两个脚本后面都可以跟场景名，只跑这几个：`test:visual settings sidebar`。
