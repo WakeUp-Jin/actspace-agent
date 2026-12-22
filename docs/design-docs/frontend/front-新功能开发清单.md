@@ -62,7 +62,7 @@
 | 流式、每帧、每个实时事件经过的代码，工作量和已输出的长度、会话长度无关：已定稿的块 memo 住，渲染函数里不建解析器等重对象，实时事件只更新受影响的部分；IPC 轮询不低于 1 秒、没变化不重算 | [性能与内存约定](../../coding-standards/perf-memory-conventions.md) §6、§7 | 评审；渲染次数用计数测试锁住（参考 `chat-markdown-render-count.test.tsx`） |
 | 会话区里的消息组件挂载时不读布局（`scrollHeight`、`getBoundingClientRect()` 等）：每一轮是 `content-visibility: auto`，读一次就把那一轮整个排一遍。要尺寸用 `ResizeObserver`。消息行根元素上的 `animation` 只用来做入场 | 同上 §7；[中间消息区规范](front-中间消息区规范.md)「入场动画」 | 评审；`turn-entry-animation.test.tsx` 的 `mounting a finished turn reads no layout` 数一轮（提问加回复）挂载时的读取次数，新的消息类型要加进这条用例才管得到 |
 | 主会话区只挂载已加载轮次的末尾一段，更早的轮不在 DOM 里；切换会话后的头几帧，末尾一段也还没挂齐。要滚到、量某一轮之前，先经 `useConversationScroll` 的 `navigateToTurn`、`revealMessage` 把它挂上 | [轮尾与导航规范](front-轮尾与导航规范.md)「只挂载末尾一段」 | 评审；`conversation-view-mounted-turns.test.tsx` 锁住挂载的轮数 |
-| 用 `rise-in` 入场的消息行同时写 `[overflow-anchor:none]`，否则往上翻历史时正在看的内容会被推走 | [中间消息区规范](front-中间消息区规范.md)「入场动画」 | `pnpm check:frontend-tokens`；`test:conversation-scroll` |
+| 入场动画（`rise-in`、`fade-in`、流式回复里新块的淡入）的 fill mode 写 `backwards`，不写 `both` / `forwards`：留在元素上的话，它一直单独占一个合成层、里面的字是另一种抗锯齿，带位移的还会让往上翻历史时正在看的内容被推走 | [中间消息区规范](front-中间消息区规范.md)「入场动画」 | `pnpm check:frontend-tokens`；`test:conversation-scroll` |
 
 ## 6. 怎么调用 main
 

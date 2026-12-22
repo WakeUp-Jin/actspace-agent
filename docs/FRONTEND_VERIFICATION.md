@@ -90,9 +90,10 @@ pnpm build
 
 - 组件预览页在 `apps/desktop/src/renderer/test/fixtures/*-preview.html`（开发服务器直接打开，`?theme=dark` 切深色），只调用组件，不走 IPC；它们是代表场景，不能签收产品入口。
 - 真实 Chromium 布局回归：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
-- 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`。脚本在 `?mock=long-session`（40 轮，打开时只挂载末尾 20 轮）里查六件事：
+- 长会话滚动回归用 `pnpm --filter @actspace/desktop test:conversation-scroll`。脚本在 `?mock=long-session`（40 轮，打开时只挂载末尾 20 轮）里查七件事：
   - 上下各滚 48 次，核对屏外消息首次排版时的每步位移、往返误差和回底按钮。
-  - 把视口上沿对到一张提问卡片中间，让上面的一轮变高再变回去，核对卡片不动（提问卡片留着入场动画的 `transform`，要靠 `[overflow-anchor:none]` 让出锚点）。
+  - 会话区和吸顶提问条上没有播完还在生效的动画（入场动画播完要从元素上拿掉；留着的话那个元素一直单独占一个合成层，里面的字是另一种抗锯齿）。脚本先等提问条出现、等正在播的播完再查。
+  - 把视口上沿对到一张提问卡片中间，让上面的一轮变高再变回去，核对卡片不动（这张卡片打开会话时播过带位移的入场动画；动画留在行上的话，浏览器的滚动锚定在这里会失效）。
   - 一格一格翻到顶，核对前面的轮分批挂回、每一格内容的位移都等于滚轮的距离；再点回到底部，核对收回到末尾 20 轮。
   - 往上翻到挂回一批，再用滚轮一格一格滚回最底下：还在滚的时候挂着的轮数不变、每一格的位移等于滚轮的距离，到底之后收回到末尾 20 轮，视图还在底部。
   - 再挂回一批，选中最上面一轮的文字后滚回最底下：轮数不变；清掉选区、再滚一下，才收回。

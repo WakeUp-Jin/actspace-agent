@@ -234,7 +234,11 @@
 - 每一轮是 `content-visibility: auto`，视口外的轮被跳过渲染，里面各行的动画要等这一轮第一次被渲染出来才会开始。所以一轮挂载约 300ms 后，当时已有、还没开始播的行会被关掉 `animation`（`conversation/entry-animation.ts`）：往上翻历史、点轮次导航跳过去时，旧消息直接显示，不再淡入一遍。
 - `.message-row` 根元素上的 `animation` 只用来做入场。别的动画（转圈、扫光）放在里面的元素上，否则也会被关掉。
 - 挂回来的历史轮（往上翻、点轮次导航、定位批注时才挂载的轮，以及切换会话后空闲时补上的轮，见 [front-轮尾与导航规范.md](front-轮尾与导航规范.md)「只挂载末尾一段」）挂载时直接关掉 `animation`，不等那 300ms：它们早就在会话里，而且多半马上滚进视野。
-- 用 `rise-in` 的元素同时写 `[overflow-anchor:none]`。`rise-in` 带位移，fill mode 是 `both`，播完后元素上一直留着最后一帧的 `transform`。视口上沿切过这样一行、行里又有可滚动区域（提问卡片的正文）时，Chrome 没法拿它里面的内容当滚动锚点：上面的轮从占位高度修正成真实高度时，正在看的内容会被推走。写了 `[overflow-anchor:none]`，浏览器改用它后面的内容当锚点。`fade-in` 只改透明度，不用写。`pnpm check:frontend-tokens` 查有没有漏写，`test:conversation-scroll` 有一步验证位置不动。
+- 入场动画播完就不再作用在元素上：fill mode 写 `backwards`（开始前保持第一帧），不写 `both` / `forwards`。消息行、吸顶提问条、原地编辑器的 `rise-in` / `fade-in`，流式回复里新块的淡入（`styles/markdown.css` 的 `md-enter-fade`）都这样写。留在元素上有两个后果：
+  - 这个元素一直单独占一个合成层，层里的文字是灰度抗锯齿，和会话里别的文字（在做次像素抗锯齿的平台上）不一样。流式的回复尤其明显：每个块各占一层，流式结束、`data-streaming` 拿掉的那一下，整条回复的字一起换一种抗锯齿方式。
+  - `rise-in` 带位移，留下最后一帧的 `transform`。视口上沿切过这样一行、行里又有可滚动区域（提问卡片的正文）时，Chrome 没法拿它里面的内容当滚动锚点：上面的轮从占位高度修正成真实高度时，正在看的内容会被推走。
+- 上一条由两处守着。`pnpm check:frontend-tokens` 有三条规则：`animate-[rise-in_…]`、`animate-[fade-in_…]` 不许带 `both` / `forwards`；消息行上别的名字的 `animate-[…]` 也不许；`styles/markdown.css` 里流式块的那条规则不许。`test:conversation-scroll` 有两步：会话区和吸顶提问条上没有播完还在生效的动画；视口上沿切过提问卡片时上面的轮变高，卡片不动。
+- 这样写的代价：在做次像素抗锯齿的平台上，淡入期间这一块的字是灰度的，播完的那一下换成次像素，字会变锐一点（消息行约 0.26 秒后，流式的每个块出现约 0.42 秒后，提问条和原地编辑器约 0.14 秒后）。像素是在 Linux 的 Chrome 157 上量的，Windows、macOS 真机上没看过。
 
 ## 渲染出错
 
