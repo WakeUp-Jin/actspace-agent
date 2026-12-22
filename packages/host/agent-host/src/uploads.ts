@@ -27,7 +27,7 @@ export class HostUploads {
   #staged: Map<string, { readonly deviceId: string; readonly size: number }> | undefined;
   /**
    * Uploads that still need a look: staged ones, and ones pinned for a submission whose task is not known
-   * to be in the ledger. Every other upload is settled. Uploads are kept for as long as their Session, so
+   * to have reached the ledger. Every other upload is settled. Uploads are kept for as long as their Session, so
    * startup and the periodic cleanup read only the unsettled ones, never everything ever attached.
    * Kept in `unsettled.json`, which may name an upload that is settled or gone (a crash between two writes)
    * and never misses one that needs a look. Data written before there was a list has no file: then every
@@ -215,6 +215,8 @@ export class HostUploads {
   }
   /**
    * The task these uploads were pinned for is in the ledger, so nothing is left to reconcile for them.
+   * That stays so when an edit later removes the task's Turn: the journal the edit archives still refers
+   * to the uploads, and they keep their pins.
    * An upload without a pin stays listed: it is staged, and cleanup has to see it.
    */
   confirm(ids: readonly string[]): Promise<void> {
@@ -223,10 +225,6 @@ export class HostUploads {
       for (const id of ids) if (unsettled.has(id) && (await this.#read(id)).pins.length) this.#settle(id);
       if (this.#unsaved) await this.#saveUnsettled();
     });
-  }
-  /** The tasks these uploads are pinned for may be about to leave the ledger (a rewind): the next start checks their pins again. */
-  unsettle(ids: readonly string[]): Promise<void> {
-    return this.#gate.run(() => this.#markUnsettled(ids.filter(id => UPLOAD_ID.test(id))));
   }
   abort(deviceId: string, sessionId: string, id: string): Promise<void> {
     return this.#gate.run(async () => {
