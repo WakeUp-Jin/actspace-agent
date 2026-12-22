@@ -120,11 +120,8 @@ export const featureViews: FeatureView[] = [
   { id: 'usage', tab: '用量', title: '用量与费用统计', body: '请求、Token、缓存和费用，按时间统计。', href: '/docs/usage/', link: '了解用量统计', tint: 'lilac', alt: '使用统计：请求数、Token、费用和缓存命中率，下面是请求日志' },
 ];
 
-/** 没有配图的基础功能只列名字：[名字, 文档 slug]。 */
-export const moreBasics: [name: string, slug: string][] = [
-  ['审批', 'tools-and-approvals'], ['读写文件', 'files-and-search'], ['Bash', 'bash'], ['Review', 'review'], ['Skills', 'skills'], ['模型', 'model-selection'],
-  ['Browser Use', 'browser'], ['联网搜索', 'web-tools'], ['工作区与 Worktree', 'workspaces'], ['会话与分支', 'sessions'], ['文件预览', 'file-preview'], ['命令行', 'cli'],
-];
+/** 没有配图的基础功能：页签下面一句话里点几个名字，不逐个做链接，后面跟一条到文档首页的链接。 */
+export const moreBasics = ['审批', '读写文件', 'Bash', 'Review', 'Skills'] as const;
 
 // 「方向」：开发计划页顶部的三张方向卡，状态以用户确认为准。id 是首页上对应区块的锚点；
 // done / next 须与 docs/roadmap.md 的条目对得上，next 没有对应的未完成条目时不写。

@@ -98,10 +98,7 @@
 @keyframes fade-in { from { opacity: 0; } }
 
 /* 没有配图的功能只列名字 */
-.more-basics { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin-top: clamp(36px, 4vw, 56px); }
-.more-basics span { margin-right: 4px; color: var(--site-muted); font-size: 15px; }
-.more-basics a { padding: 7px 16px; border: 1px solid var(--site-line-strong); border-radius: 999px; font-size: 15px; text-decoration: none; transition: border-color 0.15s, background-color 0.15s; }
-.more-basics a:hover { border-color: var(--site-ink); background: var(--site-canvas); }
+.more-basics { margin-top: clamp(36px, 4vw, 56px); color: var(--site-muted); font-size: 16px; line-height: 1.7; text-align: center; text-wrap: pretty; }
 
 /* 结尾和页脚 */
 .night { background: var(--site-night); color: var(--site-night-ink); }
@@ -174,6 +171,5 @@
   .hero-actions .btn { flex: 1 1 100%; }
   .hero-note { text-align: left; }
   .facts { grid-template-columns: 1fr; }
-  .more-basics { justify-content: flex-start; }
   .facts { gap: 20px; }
 }

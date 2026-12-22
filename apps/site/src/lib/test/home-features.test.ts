@@ -32,7 +32,7 @@ describe('首页文案', () => {
   });
 
   it('链到的文档都存在', () => {
-    const slugs = views.map((item) => docSlug(item.href)).concat(copy.moreBasics.map(([, slug]) => slug));
+    const slugs = views.map((item) => docSlug(item.href));
     for (const slug of slugs) {
       expect(slug, '链接要指向 /docs/<slug>/').toBeTruthy();
       expect(docExists(slug!), `content/docs/${slug}.md`).toBe(true);
@@ -41,7 +41,7 @@ describe('首页文案', () => {
 
   it('基础功能不和页签重复', () => {
     const tabs = new Set(views.map((view) => view.tab));
-    for (const [name] of copy.moreBasics) expect(tabs.has(name), name).toBe(false);
+    for (const name of copy.moreBasics) expect(tabs.has(name), name).toBe(false);
   });
 
   it('评估示例：改了以后比现在多做对，和详情里写的一致', () => {

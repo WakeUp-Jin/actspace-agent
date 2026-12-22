@@ -1,5 +1,5 @@
 ---
-// 「每一步都可观测」：八个大图页签，下面一行只列名字的基础功能。
+// 「每一步都可观测」：八个大图页签，下面一句话带过基础功能，只有一条链到文档的链接。
 import TabShowcase from './TabShowcase.astro';
 import contextShot from '../../assets/screenshots/home/context-panel.png';
 import trajectoryShot from '../../assets/screenshots/home/trajectory.png';
@@ -21,9 +21,6 @@ const shots = { context: contextShot, trajectory: trajectoryShot, compaction: co
       <p>上下文、执行过程、后台任务和用量，都有对应的界面。</p>
     </div>
     <TabShowcase label="过程和功能" views={featureViews} shots={shots} />
-    <p class="more-basics" data-reveal>
-      <span>还有</span>
-      {moreBasics.map(([name, slug]) => <a href={sitePath(`/docs/${slug}/`)}>{name}</a>)}
-    </p>
+    <p class="more-basics" data-reveal>{moreBasics.join('、')} 等基础功能，<a class="link" href={sitePath('/docs/')}>在文档里查看</a></p>
   </div>
 </section>
