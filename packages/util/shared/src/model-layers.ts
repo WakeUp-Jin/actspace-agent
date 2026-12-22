@@ -1,6 +1,6 @@
 import type { ModelCatalogEntry, ModelCatalogSnapshot } from "./model-catalog";
-import { findCatalogEntry, matchCatalogModel } from "./model-catalog-match";
-import type { ModelApi, ModelCapabilities, ModelDefinition, ModelInputKind, ModelPricing, ModelReasoningEffort } from "./model-config";
+import { findCatalogEntry, matchCatalogModel, stripModelTag } from "./model-catalog-match";
+import type { ModelApi, ModelCapabilities, ModelDefinition, ModelInputKind, ModelPricing, ModelReasoningEffort, ModelSpeed } from "./model-config";
 import { cloneThinking, isThinkingLevel, normalizeThinking, thinkingProfileFor, type ModelThinking, type ThinkingLevel } from "./model-thinking-profiles";
 import { CNY_PER_USD } from "./usage-cost";
 
@@ -18,16 +18,19 @@ export type ModelFacts = {
   maxOutput?: number | null;
   input?: ModelInputKind[];
   thinking?: ModelThinking;
+  fast?: boolean;
   rates?: ModelRates;
   /** 阶梯价或按次收费：基础单价不能代表真实花费。 */
   ratesUnsupported?: boolean;
 };
 /** 用户修改。canonical：把这个模型当作某个目录模型（存目录 apiModel）。 */
-export type ModelOverrides = ModelFacts & { canonical?: string };
+export type ModelOverrides = ModelFacts & { canonical?: string; defaultSpeed?: "fast" };
 export type FactSource = "user" | "provider" | "catalog" | "unknown";
 export type EffectiveField = "label" | "contextWindow" | "maxOutput" | "input" | "thinking" | "rates";
 
 export type EffectiveModel = {
+  /** Only OpenAI-compatible protocols expose the manual capability control. */
+  speed?: { fast: boolean; default: ModelSpeed; source: FactSource };
   label: string;
   contextWindow: number | null;
   maxOutput: number | null;
@@ -71,6 +74,22 @@ export function catalogFacts(entry: ModelCatalogEntry, protocol: ModelApi): Mode
   };
 }
 
+// 目录可能落后于服务商。已知型号只提示能力，是否请求加速由用户决定。
+const FAST_MODELS = new Set([
+  "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra",
+  "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+]);
+
+function resolveSpeed(input: ResolveEffectiveInput, id: string): EffectiveModel["speed"] {
+  if (input.protocol === "anthropic-messages") return;
+  const known = FAST_MODELS.has(stripModelTag(id.split("/").pop()!).toLowerCase());
+  const user = input.overrides?.fast;
+  const provider = input.providerFacts?.fast;
+  const fast = user ?? provider ?? known;
+  const source = user !== undefined ? "user" : provider !== undefined ? "provider" : known ? "catalog" : "unknown";
+  return { fast, default: fast && input.overrides?.defaultSpeed === "fast" ? "fast" : "default", source };
+}
+
 export function resolveEffectiveModel(input: ResolveEffectiveInput): EffectiveModel {
   const overrides = input.overrides ?? {};
   const provider = input.providerFacts ?? {};
@@ -87,6 +106,7 @@ export function resolveEffectiveModel(input: ResolveEffectiveInput): EffectiveMo
     sources[field] = "unknown";
     return undefined;
   };
+  const speed = resolveSpeed(input, match?.exact ? match.entry.apiModel : input.apiModel);
   const label = pick("label");
   const contextWindow = pick("contextWindow");
   const maxOutput = pick("maxOutput");
@@ -97,6 +117,7 @@ export function resolveEffectiveModel(input: ResolveEffectiveInput): EffectiveMo
   const ratesUnsupported = sources.rates === "user" ? false
     : Boolean(sources.rates === "provider" ? provider.ratesUnsupported : catalog.ratesUnsupported);
   return {
+    ...(speed ? { speed } : {}),
     label: label ?? input.apiModel,
     contextWindow: contextWindow ?? null,
     maxOutput: maxOutput ?? null,
@@ -229,6 +250,7 @@ export function sanitizeModelFacts(value: unknown): ModelFacts {
       facts.rates = { input, output, cacheRead: price(value.rates.cacheRead) ?? null, cacheWrite: price(value.rates.cacheWrite) ?? null };
     }
   }
+  if (typeof value.fast === "boolean") facts.fast = value.fast;
   if (typeof value.ratesUnsupported === "boolean") facts.ratesUnsupported = value.ratesUnsupported;
   return facts;
 }
@@ -236,6 +258,7 @@ export function sanitizeModelFacts(value: unknown): ModelFacts {
 export function sanitizeModelOverrides(value: unknown): ModelOverrides {
   const overrides: ModelOverrides = sanitizeModelFacts(value);
   delete overrides.ratesUnsupported;
+  if (isRecord(value) && value.defaultSpeed === "fast" && overrides.fast !== false) overrides.defaultSpeed = "fast";
   if (isRecord(value) && typeof value.canonical === "string" && value.canonical.trim()) overrides.canonical = value.canonical.trim().slice(0, 200);
   return overrides;
 }
@@ -270,6 +293,7 @@ export function applyEffectiveToDefinition(definition: ModelDefinition, effectiv
   const keepThinking = builtin && effective.sources.thinking === "provider";
   const thinking = thinkingToCapabilities(effective.thinking);
   const { pricing: _pricing, ...rest } = definition;
+  const { defaultSpeed: _speed, ...capabilities } = definition.capabilities;
   return {
     ...rest,
     effective,
@@ -278,13 +302,11 @@ export function applyEffectiveToDefinition(definition: ModelDefinition, effectiv
     contextWindow: effective.contextWindow,
     maxTokens: effective.maxOutput,
     thinkingDefault: keepThinking ? definition.thinkingDefault : thinking.thinkingDefault,
-    capabilities: keepThinking
-      ? { ...definition.capabilities, input: [...effective.input] }
-      : {
-          input: [...effective.input],
-          toolUse: definition.capabilities.toolUse,
-          ...thinking.capabilities,
-        },
+    capabilities: {
+      ...(keepThinking ? capabilities : { toolUse: capabilities.toolUse, ...thinking.capabilities }),
+      input: [...effective.input],
+      ...(effective.speed?.fast ? { defaultSpeed: effective.speed.default } : {}),
+    },
     ...(effective.rates ? { pricing: ratesToPricing(effective.rates) } : {}),
   };
 }

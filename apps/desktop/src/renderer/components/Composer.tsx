@@ -354,6 +354,11 @@ export const Composer = memo(function Composer({
         onTogglePalette={() => overlays.toggle({ kind: "palette" })}
         onExitMode={exitMode}
         hideModel={engine}
+        speed={model.speed && {
+          ...model.speed,
+          open: overlays.overlay?.kind === "speed",
+          onOpenChange: (open) => overlays.setOpen({ kind: "speed" }, open),
+        }}
         model={{
           catalog: model.catalog,
           selectedModelId: model.catalogSelectedModelId,
