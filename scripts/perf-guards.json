@@ -304,6 +304,14 @@
       ]
     },
     {
+      "id": "desktop-main-engine-driver-on-demand",
+      "what": "桌面主进程启动时不加载外部引擎驱动：main/engine-paths.ts 第一次读路径、检查所选文件时才 import() @actspace/engine-driver（23df53602）。主进程到输入框能用时加载的脚本文件 213 → 205 个，自己的代码 1,113,338 → 1,066,099 字节",
+      "tests": [
+        { "file": "apps/desktop/src/main/test/engine-paths-startup.test.ts", "name": "loads the engine driver when a path is first asked for, not when the handlers are registered" },
+        { "file": "scripts/test/platform.test.mjs", "name": "native: the desktop main process loads no more code before the composer is usable than the startup budget allows" }
+      ]
+    },
+    {
       "id": "im-libraries-on-demand",
       "what": "飞书 SDK 和邮件收发库第一次用到时才加载，没有配置飞书、邮箱的 Host 启动时不加载它们（性能清单「启动」S2、S3）",
       "tests": [
