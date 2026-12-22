@@ -5,6 +5,7 @@
 // 基础组件约束（16 S8）：原生 <button> 按文件不超过基线；createPortal、role="dialog"、原生复选框（type="checkbox"）和 role="switch" 只能写在 components/ui/。
 // 间距任意值（p-[7px] / gap-[3px] 等）按文件不超过 scripts/spacing-literal-baseline.json 的基线，desktop 与 web 各一组。
 // 图标约束（token 规范 §12）：JSX 里不写 strokeWidth（lucide 统一默认线宽，手绘 SVG 按文件登记）；lucide 导入不用别名和同义图标（LUCIDE_ICON_RENAMES）。
+// 悬停显隐（组件规范 §8）：group-hover…:opacity-100 / :hidden 这类类名，同一个字符串里要有同一个工具类的聚焦变体，没有例外表。
 // 扫描根是一个列表（SCAN_PROFILES）：desktop = apps/desktop/src/renderer，web = apps/web/src（目录不存在时静默跳过）。
 // 每个根读自己的 token 定义；web 的原生 <button> 和上面几种只能写在基础组件里的写法只允许在 apps/web/src/ui/，其余基线为 0，没有字面量例外。
 // 规范见 docs/design-docs/frontend/front-视觉token规范.md 和 front-web-pwa客户端规范.md §1。
@@ -258,6 +259,34 @@ export function checkLucideImports(relative, source, renames = LUCIDE_ICON_RENAM
   return violations;
 }
 
+// 悬停时的显隐在键盘聚焦时也要生效（组件规范 §8）。只看下面这些管显隐的工具类，悬停时变色、变底色不算。
+const HOVER_VISIBILITY_PATTERN =
+  /(?<![\w-])group-hover(?:\/[\w-]+)?:(opacity-100|opacity-0|hidden|invisible|visible|inline-flex|inline-block|inline|flex|block|grid)(?![\w-])/g;
+const FOCUS_VARIANT_SOURCE = String.raw`(?:group-focus-within|group-focus-visible|group-focus|(?:group-)?has-\[:focus(?:-visible|-within)?\]|focus-within|focus-visible|focus)(?:\/[\w-]+)?`;
+
+/**
+ * `group-hover…:opacity-100` 这类悬停时的显隐，同一个类名字符串里有没有带同一个工具类的聚焦变体；
+ * 没有的就是鼠标看得到、键盘看不到。返回 { rule, match, line, hint }[]。
+ */
+export function checkHoverOnlyVisibility(relative, source) {
+  if (!/\.tsx?$/.test(relative)) return [];
+  const code = stripComments(source);
+  const violations = [];
+  for (const match of code.matchAll(HOVER_VISIBILITY_PATTERN)) {
+    const start = Math.max(...['"', "'", "`", "\n"].map((edge) => code.lastIndexOf(edge, match.index))) + 1;
+    const length = code.slice(match.index).search(/["'`\n]/);
+    const classes = code.slice(start, length === -1 ? code.length : match.index + length);
+    if (new RegExp(String.raw`(?<![\w-])${FOCUS_VARIANT_SOURCE}:${match[1]}(?![\w-])`).test(classes)) continue;
+    violations.push({
+      rule: "hover-only-visibility",
+      match: match[0],
+      line: lineOf(code, match.index),
+      hint: `悬停时的显隐在键盘聚焦时也要生效：同一个类名字符串里补上 group-has-[:focus-visible]:${match[1]}、group-focus-within:${match[1]} 或 focus-visible:${match[1]}（组件规范 §8）`,
+    });
+  }
+  return violations;
+}
+
 /** 文件里原生 `<button` 的个数（不含注释）；components/ui/ 不计数。 */
 export function countNativeButtons(relative, source, primitivesDir = UI_PRIMITIVES_DIR) {
   if (relative.startsWith(primitivesDir) || !relative.endsWith(".tsx")) return 0;
@@ -455,6 +484,7 @@ export function runCheck(
     for (const m of checkTokenReferences(relative, source, defined)) problems.push(`${relative}:${m.line} ${m.match} — 未定义的 token ${m.variable}`);
     for (const v of checkUiOnly(relative, source, profile)) problems.push(`${relative}:${v.line} ${v.match} — ${v.hint}`);
     for (const v of checkLucideImports(relative, source)) problems.push(`${relative}:${v.line} ${v.match} — ${v.hint}`);
+    for (const v of checkHoverOnlyVisibility(relative, source)) problems.push(`${relative}:${v.line} ${v.match} — ${v.hint}`);
   }
   const buttons = checkNativeButtons(collectNativeButtonCounts(root, profile.primitivesDir), baseline, profile.primitivesDir);
   problems.push(...buttons.errors);
