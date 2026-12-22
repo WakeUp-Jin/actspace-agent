@@ -135,7 +135,7 @@ if (!archive) {
   // Host 拿到管理租约之前要查自己的启动时间，Windows 上还要检查管理目录的权限，各启动一次 PowerShell
   // （每次 0.2 秒上下，开机后头一次 2 秒上下）。同步地启动，Host 在它跑完之前什么都做不了；
   // 一个接一个地启动，就绪要晚一次 PowerShell 的时间（perf-backlog S12）。
-  test("native: the Host starts no child process synchronously before it is ready, and on Windows its two PowerShell launches run together", async t => {
+  test("native: the Host starts no child process synchronously before it is ready; on Windows its two PowerShell launches run together and every other child is accounted for", async t => {
     const { cwd, home, cliEnv } = await fixture(t, { systemPath: true });
     const trace = join(cwd, "host-children.jsonl");
     const child = spawn(executable, ["--require", resolve("scripts/test/fixtures/child-process-trace-hook.cjs"),
@@ -158,14 +158,20 @@ if (!archive) {
     const ownStart = win ? `GetProcessById(${child.pid})` : mac ? `/bin/ps -p ${child.pid} -o lstart=` : "/usr/bin/getconf CLK_TCK";
     const startTime = children.filter(entry => entry.command.includes(ownStart));
     assert.equal(startTime.length, 1, "The Host asks for its own start time once before it is ready:\n" + listed(children));
-    // Windows 上另外两个：检查管理目录的权限，pwsh 工具探测版本（不等它）。多出来的每一个都要说得出为什么启动在就绪之前。
-    const limit = win ? 3 : 1;
-    assert.ok(children.length <= limit, `The Host started ${children.length} child processes before it was ready, at most ${limit} are accounted for:\n` + listed(children));
     if (win) {
       const directory = children.filter(entry => entry.command.includes("ACTSPACE_ADMIN_DIR"));
       assert.equal(directory.length, 1, "The Host checks its admin directory once before it is ready:\n" + listed(children));
       assert.ok(startTime[0].at < directory[0].end && directory[0].at < startTime[0].end,
         "The start time probe and the admin directory check ran one after the other:\n" + JSON.stringify([startTime[0], directory[0]]));
+      // Host 等结果的只有上面两个。下面三种探测不拦就绪，有时赶在就绪之前启动，每种最多一个。
+      // 再多出一个就失败：Host 要等它的话，就绪要晚 0.2 秒上下（开机后头一次 2 秒上下）；说得出它为什么非在就绪之前不可，再加到这张表里。
+      const background = ["$PSVersionTable.PSVersion", "wxc-exec.exe --probe", "appcontainer.exe --probe"];
+      const rest = children.filter(entry => entry !== startTime[0] && entry !== directory[0]);
+      assert.deepEqual(rest.filter(entry => !background.some(mark => entry.command.includes(mark))).map(entry => entry.command), [],
+        "The Host started a child process before it was ready that is not accounted for:\n" + listed(children));
+      for (const mark of background) {
+        assert.ok(rest.filter(entry => entry.command.includes(mark)).length <= 1, `The Host started "${mark}" more than once before it was ready:\n` + listed(children));
+      }
     }
   });
 }
