@@ -621,7 +621,8 @@ if (archive || process.env.ACTSPACE_TEST_DESKTOP === "1") {
   }
 
   // The recorder attaches to a development build: a packaged app opens no inspector for its service.
-  // What is safe to ask an exiting process differs between platforms, so these run on each of them.
+  // What an exiting process does with an attached debugger is Electron's own behaviour, and plain Node
+  // behaves differently, so these run against the real app on each platform.
   if (!archive) {
     test("native: the memory recorder records the local service next to the main process, and the app still quits while it is attached", async t => {
       const { cwd, env } = await fixture(t);
@@ -642,9 +643,12 @@ if (archive || process.env.ACTSPACE_TEST_DESKTOP === "1") {
       const exited = once(app, "close");
       const [message] = await Promise.race([once(app, "message"), exited]);
       assert.equal(message?.kind, "desktop-ready", "Desktop exited before reporting a ready window\n" + log);
-      // A process waits for an attached debugger to disconnect before it exits, and the desktop waits for
-      // its service. A quit that takes this long was held by the recorder.
-      const late = delay(10_000, "still running", { ref: false });
+      // A process waits for an attached debugger to disconnect before it exits. A recorder that holds on
+      // keeps the main process from ever exiting, or keeps the service from exiting until the desktop gives
+      // up on it after 35 seconds and reports a failure. A clean quit is not instant either: on its way out
+      // Chromium waits up to 10 seconds for its network process to exit, and on a busy macOS runner a clean
+      // quit has taken 12.5 seconds. So this waits for most of those 35 seconds.
+      const late = delay(30_000, "still running", { ref: false });
       assert.deepEqual(await Promise.race([exited, late]), [0, null], "The app did not quit while the recorder was attached\n" + log);
       assert.deepEqual(await Promise.race([recorded, late]), [0, null], "The recorder did not finish when the app quit\n" + log);
       const rows = (await readFile(join(out, "samples.jsonl"), "utf8")).trim().split("\n").map(row => JSON.parse(row));
@@ -659,7 +663,7 @@ if (archive || process.env.ACTSPACE_TEST_DESKTOP === "1") {
       }
     });
 
-    test("native: what the memory recorder asks a process is safe after the process has finished its cleanup", async t => {
+    test("native: the memory recorder stops measuring a process once the process has begun to exit", async t => {
       const { cwd, env } = await fixture(t);
       const base = await consecutiveFreePorts(3);
       let log = "";
@@ -671,41 +675,42 @@ if (archive || process.env.ACTSPACE_TEST_DESKTOP === "1") {
       t.after(() => { if (app.exitCode === null && !app.signalCode) app.kill("SIGKILL"); });
       const exited = once(app, "close");
       const ready = Promise.race([once(app, "message"), exited]);
-      // A question can reach a process that is already exiting. By then the process has dropped its internal
-      // state, and an interface that reads that state crashes the process instead of answering.
-      const asked = Promise.all([askAfterCleanup(base, MAIN_PROBE, exited), askAfterCleanup(base + 2, SERVICE_PROBE, exited)]);
+      // An Electron process that has dropped its internal state still runs what an attached debugger sends,
+      // and an interface that reads that state then crashes the process instead of answering. So the
+      // recorder's question calls nothing once the process has begun to exit. Ask at the last moment there is.
+      const asked = Promise.all([askWhileRunningAndAfterCleanup(base, MAIN_PROBE, exited), askWhileRunningAndAfterCleanup(base + 2, SERVICE_PROBE, exited)]);
       const [message] = await ready;
       assert.equal(message?.kind, "desktop-ready", "Desktop exited before reporting a ready window\n" + log);
       const [main, service] = await asked;
-      assert.deepEqual(await Promise.race([exited, delay(10_000, "still running", { ref: false })]), [0, null], "The app did not quit cleanly\n" + log);
-      for (const answer of main) {
-        assert.equal(typeof answer, "string", "The main process did not answer\n" + log);
-        assert.ok(JSON.parse(answer).main.rss > 0 && JSON.parse(answer).processes.length > 0, answer);
+      assert.deepEqual(await Promise.race([exited, delay(30_000, "still running", { ref: false })]), [0, null], "The app did not quit cleanly\n" + log);
+      for (const [name, answers] of [["main process", main], ["service", service]]) {
+        const told = `${JSON.stringify(answers)}\n${log}`;
+        assert.equal(typeof answers.running, "string", `The ${name} did not answer while it ran: ${told}`);
+        assert.deepEqual(answers.afterCleanup?.result?.result, { type: "object", subtype: "null", value: null }, `The ${name} was measured after it had begun to exit: ${told}`);
       }
-      for (const answer of service) {
-        assert.equal(typeof answer, "string", "The service did not answer\n" + log);
-        assert.ok(JSON.parse(answer).pid === message.host && JSON.parse(answer).rss > 0, answer);
-      }
+      assert.ok(JSON.parse(main.running).main.rss > 0 && JSON.parse(main.running).processes.length > 0, main.running);
+      assert.ok(JSON.parse(service.running).pid === message.host && JSON.parse(service.running).rss > 0, service.running);
     });
   }
 }
 
 /**
- * Attaches a debugger to the Node process on `port`, waits until the process has finished its cleanup, and
- * returns what `expression` evaluates to before and after that. A process that was asked to announce its exit
- * keeps running what the debugger sends until the debugger disconnects. An answer that did not come is
- * `undefined`; `gone` settles when there is no longer a process to wait for.
+ * Attaches a debugger to the Node process on `port` and evaluates `expression` there twice: while the process
+ * runs (`running`, the value), and after the process has finished its cleanup (`afterCleanup`, the whole reply).
+ * A process that was asked to announce its exit waits for the debugger to disconnect after its cleanup.
+ * What did not come is `undefined`; `gone` settles when there is no longer a process to wait for.
  */
-async function askAfterCleanup(port, expression, gone) {
+async function askWhileRunningAndAfterCleanup(port, expression, gone) {
   let target, waiting = true;
   void gone.then(() => { waiting = false; });
   while (!target && waiting) {
     target = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) }).then(response => response.json()).then(list => list[0], () => undefined);
     if (!target) await delay(50);
   }
-  if (!target) return [undefined, undefined];
+  if (!target) return { trouble: "no debugger to attach to" };
   const socket = new WebSocket(target.webSocketDebuggerUrl);
-  const closed = once(socket, "close").then(() => undefined);
+  let open = true, nextId = 1;
+  const closed = once(socket, "close").then(() => { open = false; });
   await Promise.race([once(socket, "open"), closed]);
   const message = wanted => new Promise(done => socket.addEventListener("message", function listen(event) {
     const data = JSON.parse(event.data);
@@ -713,20 +718,25 @@ async function askAfterCleanup(port, expression, gone) {
     socket.removeEventListener("message", listen);
     done(data);
   }));
-  const ask = id => {
+  const ask = () => {
+    const id = nextId++;
     const answered = message(data => data.id === id);
     socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, includeCommandLineAPI: true, returnByValue: true } }));
     return Promise.race([answered, closed]);
   };
-  // As the recorder does, ask while the process runs: the debugger's `require` is set up by the first
-  // question and stays for the later ones.
-  const before = await ask(1);
+  // The debugger is reachable before the app has set up its modules: until then `require("electron")` throws.
+  let running, trouble;
+  while (open && running === undefined) {
+    const reply = await ask();
+    if (typeof reply?.result?.result?.value === "string") running = reply.result.result.value;
+    else { trouble ??= reply; await delay(50); }
+  }
   const exiting = message(data => data.method === "NodeRuntime.waitingForDisconnect");
-  socket.send(JSON.stringify({ id: 2, method: "NodeRuntime.notifyWhenWaitingForDisconnect", params: { enabled: true } }));
+  if (open) socket.send(JSON.stringify({ id: nextId++, method: "NodeRuntime.notifyWhenWaitingForDisconnect", params: { enabled: true } }));
   await Promise.race([exiting, closed]);
-  const after = await ask(3);
+  const afterCleanup = open ? await ask() : undefined;
   socket.close();
-  return [before, after].map(answer => answer?.result?.result?.value);
+  return { running, afterCleanup, trouble };
 }
 
 async function consecutiveFreePorts(count) {

@@ -60,7 +60,7 @@ const SAMPLING = { samplingInterval: 32768, includeObjectsCollectedByMajorGC: tr
 // 连着调试器的 Node 进程（主进程、服务进程）退出前会一直等调试器断开，终端里停在
 // 「Waiting for the debugger to disconnect...」。让它开始等的时候通知一声：这时分配采样还取得到，
 // 存下最后一段再断开，它才退得掉。不这样做，退出 app 时主进程会一直停在那里。
-// 要了这个通知，进程在断开之前仍然执行发过去的表达式，哪怕它已经收尾完：每次采样问的那一句因此有限制，见 probes.mjs。
+// 要了这个通知，Electron 的进程收尾完之后仍然执行发过去的表达式：每次采样问的那一句因此先看进程是不是已经开始退出，见 probes.mjs。
 async function notifyBeforeExit(cdp, onExiting) {
   cdp.onEvent = (method) => { if (method === "NodeRuntime.waitingForDisconnect") void onExiting(); };
   await cdp.send("NodeRuntime.notifyWhenWaitingForDisconnect", { enabled: true });
@@ -158,9 +158,20 @@ await main.send("HeapProfiler.enable");
 await main.send("HeapProfiler.startSampling", SAMPLING);
 log("主进程已连接，开始记录");
 
+// 问一句。进程回 null 就是它已经开始退出（见 probes.mjs）：之后不再问它，等它的退出通知。
+async function ask(cdp, expression, commandLineAPI, askedAt) {
+  if (!cdp || cdp.closed || cdp.exiting) return undefined;
+  const result = await cdp.send("Runtime.evaluate", { expression, includeCommandLineAPI: commandLineAPI, returnByValue: true }, 30_000);
+  const value = result.result?.result?.value;
+  if (value === null) cdp.exiting = true;
+  return { result, value, lagMs: Date.now() - askedAt, at: Date.now() };
+}
+
 let lastPrint = 0, lastChunk = Date.now();
 while (!stopping) {
   const tick = Date.now();
+  if (main.closed) { await finish("app 已退出"); break; }
+  if (main.exiting) { await sleep(INTERVAL); continue; }
   if (tick - lastChunk >= CHUNK_MS) {
     lastChunk = tick;
     await saveChunk("main", main, true);
@@ -171,25 +182,19 @@ while (!stopping) {
   if (!service || service.closed) await connectService().catch(() => undefined);
   // 两个进程同时问：一边的线程忙，不拖慢另一边的读数。
   const evalStart = Date.now();
-  const [probe, serviceProbe] = await Promise.all([
-    main.send("Runtime.evaluate", { expression: MAIN_PROBE, includeCommandLineAPI: true, returnByValue: true }, 30_000).then((result) => ({ result, lagMs: Date.now() - evalStart })),
-    service && !service.closed
-      ? service.send("Runtime.evaluate", { expression: SERVICE_PROBE, returnByValue: true }, 30_000).then((result) => ({ result, lagMs: Date.now() - evalStart, at: Date.now() }))
-      : undefined,
-  ]);
+  const [probe, serviceProbe] = await Promise.all([ask(main, MAIN_PROBE, true, evalStart), ask(service, SERVICE_PROBE, false, evalStart)]);
   if (stopping) break;
+  if (main.closed) { await finish("app 已退出"); break; }
+  if (main.exiting) { log("主进程开始退出，不再采样，等它收尾…"); continue; }
   // 主线程忙的时候这个往返会变长：它近似「主进程事件循环被占住多久」。服务进程的同理。
   const mainLagMs = probe.lagMs;
-  if (main.closed) { await finish("app 已退出"); break; }
-  const value = probe.result.result?.result?.value;
-  const row = { t: tick - startedAt, mainLagMs, ...(value ? JSON.parse(value) : { error: JSON.stringify(probe.result.error ?? probe.result.result?.exceptionDetails?.text) }) };
+  const row = { t: tick - startedAt, mainLagMs, ...(probe.value ? JSON.parse(probe.value) : { error: JSON.stringify(probe.result.error ?? probe.result.result?.exceptionDetails?.text) }) };
   if (renderer && !renderer.closed) {
     const usage = await renderer.send("Runtime.getHeapUsage", {}, 5_000);
     if (usage.result) row.renderer = { heapUsed: usage.result.usedSize, heapTotal: usage.result.totalSize };
   }
-  const serviceValue = serviceProbe?.result.result?.result?.value;
-  if (typeof serviceValue === "string") {
-    const { cpuMicros, ...memory } = JSON.parse(serviceValue);
+  if (typeof serviceProbe?.value === "string") {
+    const { cpuMicros, ...memory } = JSON.parse(serviceProbe.value);
     row.service = { ...memory, cpu: serviceCpuPercent(memory.pid, cpuMicros.user + cpuMicros.system, serviceProbe.at) };
     row.serviceLagMs = serviceProbe.lagMs;
   }

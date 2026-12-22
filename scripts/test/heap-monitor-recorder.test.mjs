@@ -94,6 +94,32 @@ test("the recorder keeps a service's samples when it exits, and goes on with the
   assert.deepEqual(await ended(second), [0, null], state.log);
 });
 
+test("the recorder no longer measures a process that has begun to exit, and still keeps its last stretch of allocation samples", async t => {
+  const { base, state, standIn, record, rows, recorded, samples, ended } = await recording(t);
+  const app = await standIn(base);
+  const service = await standIn(base + 2);
+  const recorder = record();
+  await recorded(all => all.filter(row => row.service?.pid === service.pid).length >= 2, "the service");
+  // A process that has begun to exit answers the recorder with null instead of a reading (probes.mjs).
+  service.send("begin exit");
+  await recorded(all => all.slice(-2).every(row => row.main && !row.service), "the main process without the service");
+  const before = (await rows()).length;
+  app.send("begin exit");
+  // Time for four more samples, had the recorder gone on.
+  await delay(2000);
+  app.send("quit");
+  assert.deepEqual(await ended(app), [0, null], "The main process did not exit while the recorder was attached\n" + state.log);
+  assert.deepEqual(await ended(recorder), [0, null], "The recorder did not finish when the main process exited\n" + state.log);
+  const all = await rows();
+  assert.deepEqual(all.filter(row => !row.main), [], "The recorder wrote a sample without a reading of the main process\n" + state.log);
+  // The sample that was on its way when the exit began, and the one after the count was taken.
+  assert.ok(all.length <= before + 2, `The recorder took ${all.length - before} more samples of a main process that had begun to exit\n${state.log}`);
+  assert.ok(await samples("main-001.heapprofile") > 0, "The main process has no allocation samples\n" + state.log);
+  assert.ok(await samples("service-001.heapprofile") > 0, "The service has no allocation samples\n" + state.log);
+  service.send("quit");
+  assert.deepEqual(await ended(service), [0, null], state.log);
+});
+
 async function consecutiveFreePorts(count) {
   const free = port => new Promise(done => {
     const server = createServer();
