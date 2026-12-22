@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { access, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
-import { delimiter, resolve } from "node:path";
-import { codexCommandEnv, nvmCodexBins } from "./codex-nvm.js";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { engineCommandEnv, nvmBins } from "./engine-nvm.js";
 import { firstLine } from "./process.js";
 import type { EngineAvailability, EngineId } from "./types.js";
 
@@ -77,9 +77,13 @@ function version(command: string, env: NodeJS.ProcessEnv): Promise<string | unde
   }).catch(firstLine); // Synchronous spawn errors must not stop the search.
 }
 async function lookup(name: string, env: NodeJS.ProcessEnv, injected: boolean): Promise<EngineAvailability> {
-  const path = !injected && process.platform !== "win32" ? await loginPath(env) : undefined;
+  const useHostPaths = !injected && process.platform !== "win32";
+  const path = useHostPaths ? await loginPath(env) : undefined;
   // Terminal PATH is also a fallback when a GUI login shell has a stale installation first.
   const dirs = new Set([...(path ?? "").split(delimiter), ...(searchVariable(env, "PATH") ?? "").split(delimiter)].filter(Boolean));
+  if (useHostPaths && name === "claude" && env.HOME && isAbsolute(env.HOME)) {
+    dirs.add(join(env.HOME, ".local", "bin"));
+  }
   const extensions = process.platform === "win32" ? (searchVariable(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";") : [""];
   const seen = new Set<string>();
   let firstError: string | undefined;
@@ -98,12 +102,12 @@ async function lookup(name: string, env: NodeJS.ProcessEnv, injected: boolean): 
     }
   }
   // A GUI launch may never load the interactive shell that selects Node. Keep explicitly supplied PATHs isolated.
-  if (name === "codex" && !injected && process.platform !== "win32") {
-    for (const bin of await nvmCodexBins(env)) {
+  if (useHostPaths) {
+    for (const bin of await nvmBins(env)) {
       const command = resolve(bin, name);
       if (!(await executable(command))) continue;
       // Keep the bin symlink: its real path is usually a JS file in lib/node_modules.
-      const error = await version(command, codexCommandEnv(command, env));
+      const error = await version(command, engineCommandEnv(command, env));
       if (!error) return { available: true, command };
       firstError ??= error;
     }
