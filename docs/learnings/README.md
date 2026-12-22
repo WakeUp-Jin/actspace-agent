@@ -276,7 +276,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
 - 2026-12 [入场动画播完留下的 transform，会让里面带滚动区域的行当不了滚动锚点](2026-12/retained-transform-breaks-scroll-anchoring.md)
 
-## Electron 打包、发布与工程（9）
+## Electron 打包、发布与工程（10）
 
 打包、签名、更新、单实例与脚本。
 
@@ -288,4 +288,5 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-11 [Actions 缓存开着不等于用上了：先核对谁存、谁读、存了什么、省不省时间、放久了还在不在](2026-11/actions-cache-who-saves-who-reads.md)
 - 2026-11 [runner 镜像换版的几天里新旧并存：CI 的红绿或耗时变了，先按镜像版本分组再归因](2026-11/runner-image-rollout-mixes-old-and-new.md)
 - 2026-12 [问一个进程加载过哪些模块：`require.cache` 只有 CommonJS，要全就让进程打开调试器自己报](2026-12/loaded-modules-debugger-not-require-cache.md)
-- 2026-12 [调试器一直连着的 Node 进程：退出时等你断开；要了退出通知，它收尾完还在执行你发的话](2026-12/attached-debugger-runs-after-process-cleanup.md)
+- 2026-12 [调试器一直连着的进程：退出时等你断开；Electron 的进程收尾完还执行你发的表达式](2026-12/attached-debugger-runs-after-process-cleanup.md)
+- 2026-12 [等 Electron app 退出的上限，要算上 Chromium 等网络进程的 10 秒](2026-12/electron-quit-waits-for-network-process.md)
