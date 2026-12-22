@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
-import { codexCommandEnv, createEngineDetector, type EngineDetector, type EngineId } from "@actspace/engine-driver";
+import { createEngineDetector, engineCommandEnv, type EngineDetector, type EngineId } from "@actspace/engine-driver";
 
 function signedIn(engine: EngineId, command: string) {
   return new Promise<boolean>(resolve => {
     const args = engine === "codex" ? ["login", "status"] : ["auth", "status", "--json"];
-    const env = engine === "codex" ? codexCommandEnv(command, process.env) : process.env;
+    const env = engineCommandEnv(command, process.env);
     execFile(command, args, { env, windowsHide: true, timeout: 4000, maxBuffer: 65536, encoding: "utf8" }, (error, stdout) => {
       if (error) return resolve(false);
       if (engine === "codex") return resolve(true);

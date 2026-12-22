@@ -1,4 +1,4 @@
-import { codexCommandEnv } from "./codex-nvm.js";
+import { engineCommandEnv } from "./engine-nvm.js";
 import { DriverProcess, firstLine, record, WireProcess } from "./process.js";
 import type { CodexItem, CodexMessage, CodexParams, CodexThreadResponse, CodexTurn } from "./protocol.js";
 import type { EngineStartOptions } from "./types.js";
@@ -84,7 +84,7 @@ export class CodexProcess extends DriverProcess {
     this.wire = new WireProcess(
       command,
       ["app-server", "-c", "features.hooks=false"],
-      { cwd: opts.cwd, env: codexCommandEnv(command, { ...process.env, ...opts.env }) },
+      { cwd: opts.cwd, env: engineCommandEnv(command, { ...process.env, ...opts.env }) },
       (message) => this.#line(message),
       (error) => this.exit(error),
     );
