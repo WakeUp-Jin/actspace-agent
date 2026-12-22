@@ -191,7 +191,7 @@
     },
     {
       "id": "mounted-turns-bounded",
-      "what": "主会话区只挂载末尾 20 轮，不随已加载的轮数增长：打开、跟着底部一直聊、往上翻过很多再换会话、往上翻过很多再自己滚回最底下之后都是 20 轮；算挂载范围每次渲染只读固定几个轮次的 id（性能清单 L2、C3，8a815f04；L3）",
+      "what": "主会话区只挂载末尾 20 轮，不随已加载的轮数增长：打开、跟着底部一直聊、往上翻过很多再换会话、往上翻过很多再自己滚回最底下之后都是 20 轮；算挂载范围每次渲染只读固定几个轮次的 id（性能清单 L2、C3，8a815f04；L3，16b38be8）",
       "tests": [
         { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "opens a %i-turn session with 20 turns mounted" },
         { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "still has 20 turns mounted after the reader keeps chatting at the bottom" },
@@ -199,6 +199,24 @@
         { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "is back at 20 turns mounted after the reader scrolled far up and then all the way back down" },
         { "file": "apps/desktop/src/renderer/test/use-mounted-turns.test.ts", "name": "reads the same few turn ids per render while a %i-turn session streams" },
         { "file": "apps/desktop/src/renderer/test/mounted-turns.test.ts", "name": "does not search again while the turn stays where it was" }
+      ]
+    },
+    {
+      "id": "session-switch-opening-turns",
+      "what": "切换会话的第一次提交只挂视口里放得下的几轮（全是最矮的轮时放得下的轮数再加一轮，最多 20 轮），剩下的等主线程空闲时一批 5 轮补到 20 轮，不在点击的那一帧一次挂满（性能清单 C7，a9a2f2e5）",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/conversation-view-mounted-turns.test.tsx", "name": "opens the next session with the turns that fit the viewport, then fills the tail a step at a time while idle" },
+        { "file": "apps/desktop/src/renderer/test/mounted-turns.test.ts", "name": "mounts what fits the viewport when every turn is as short as a turn gets, plus one" }
+      ]
+    },
+    {
+      "id": "entry-animation-not-retained",
+      "what": "入场动画播完不留在元素上：消息行、吸顶提问条、原地编辑器和流式回复里新块的 fill mode 都是 backwards，播完后不再各占一个合成层（性能清单 C6，2ad79a04）。第一条用例拿检查规则过一遍现在的渲染端源码，后三条守住这三条规则本身",
+      "tests": [
+        { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "the current renderer passes the check and matches the native button baseline exactly" },
+        { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "flags an entry animation that stays on the element after it has played" },
+        { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "flags any other animation that stays on a message row after it has played" },
+        { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "flags a fade that stays on streaming markdown blocks after it has played" }
       ]
     },
     {
