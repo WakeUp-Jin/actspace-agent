@@ -81,6 +81,13 @@ export const RULES = [
   { id: "cold-shadow", pattern: /rgba\(\s*31\s*,\s*45\s*,\s*61/g, hint: "阴影用 shadow-act-*（暖色基底）" },
   { id: "duration-literal", pattern: /(?<![\w-])duration-(?:\[[^\]]+\]|\d+)(?![\w-])/g, hint: "时长用 duration-(--motion-{fast,base,slow})" },
   {
+    // rise-in 带位移，播完后元素上还留着 transform：里面的内容当不了浏览器的滚动锚点，往上翻历史时正文会跳。
+    // 同一个类名字符串里要有 [overflow-anchor:none]，写在前面后面都行。
+    id: "rise-in-without-overflow-anchor-none",
+    pattern: /(?<!\[overflow-anchor:none\][^"'`\n]*)(?<![\w-])animate-\[rise-in_[^\]]*\](?![^"'`\n]*\[overflow-anchor:none\])/g,
+    hint: "用 rise-in 入场的元素同时写 [overflow-anchor:none]（front-中间消息区规范「入场动画」）",
+  },
+  {
     id: "palette-color-literal",
     pattern:
       /(?<![\w-])(?:text|bg|border(?:-[xytblrse])?|divide|outline|ring(?:-offset)?|fill|stroke|from|to|via|accent|caret|shadow|decoration|placeholder)-(?:red|green|blue|amber|emerald|sky|yellow|gray|slate|zinc|neutral|stone|orange|lime|teal|cyan|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?![\w-])/g,

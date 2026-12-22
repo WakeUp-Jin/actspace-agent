@@ -18,6 +18,7 @@ try {
     for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame);
     return { height: el.scrollHeight, gap: el.scrollHeight - el.scrollTop - el.clientHeight };
   });
+  const toBottom = page.getByRole("button", { name: "滚动到底部" });
   const box = await viewport.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const start = await measure();
@@ -33,14 +34,37 @@ try {
     }
     if (direction < 0) {
       assert.notEqual(previous.height, start.height, "must exercise first layout of offscreen turns");
-      await page.getByRole("button", { name: "滚动到底部" }).waitFor();
+      await toBottom.waitFor();
     }
   }
   assert.ok(previous.gap <= 4, `round trip left a gap of ${previous.gap}px`);
   await page.mouse.wheel(0, -800);
-  await page.getByRole("button", { name: "滚动到底部" }).click();
+  await toBottom.click();
   assert.ok((await measure()).gap <= 1, "explicit jump should restore bottom follow");
-  await page.getByRole("button", { name: "滚动到底部" }).waitFor({ state: "hidden" });
+  await toBottom.waitFor({ state: "hidden" });
+
+  // A turn above the viewport changes height while the top edge of the viewport cuts through a prompt card.
+  // The card keeps a transform from its entry animation, and Chromium cannot anchor to content inside it:
+  // the row has to opt out of scroll anchoring so that the content after it is used instead.
+  const cardTop = (change) => viewport.evaluate(async (el, change) => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const sections = [...el.querySelectorAll("section.message-turn")];
+    const card = sections.at(-4).querySelector(".turn-prompt-card");
+    const offset = () => card.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    if (change === "aim") el.scrollTop += offset() + card.getBoundingClientRect().height / 2;
+    else sections[0].style.marginTop = change;
+    for (let wait = 0; wait < 4; wait++) await frame();
+    return { top: offset(), height: card.getBoundingClientRect().height };
+  }, change);
+  const aimed = await cardTop("aim");
+  assert.ok(aimed.top < 0 && aimed.top + aimed.height > 0, "the viewport's top edge should cut through the prompt card");
+  await toBottom.waitFor();
+  const grown = await cardTop("100px");
+  assert.ok(Math.abs(grown.top - aimed.top) <= 1, `a turn growing above moved the prompt card by ${grown.top - aimed.top}px`);
+  const restored = await cardTop("");
+  assert.ok(Math.abs(restored.top - aimed.top) <= 1, `a turn shrinking above moved the prompt card by ${restored.top - aimed.top}px`);
+  await toBottom.click();
+  await toBottom.waitFor({ state: "hidden" });
 } finally {
   await browser?.close();
   await server.close();

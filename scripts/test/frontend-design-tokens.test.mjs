@@ -76,6 +76,23 @@ test("flags radius, z-index, duration literals and the retired cold shadow", () 
   assert.deepEqual(rules("components/A.tsx", 'const A = "z-[1] z-[2] z-1 z-(--act-z-modal) duration-(--motion-fast) rounded-act-group";'), []);
 });
 
+test("flags a rise-in entry animation on an element that can still be picked as the scroll anchor", () => {
+  assert.deepEqual(rules("components/A.tsx", 'const A = "message-row animate-[rise-in_260ms_ease_both] motion-reduce:animate-none";'), [
+    "rise-in-without-overflow-anchor-none:animate-[rise-in_260ms_ease_both]",
+  ]);
+  // 写在另一个字符串里不算。
+  assert.deepEqual(rules("components/A.tsx", 'const A = "animate-[rise-in_180ms_ease_both]"; const B = "[overflow-anchor:none]";'), [
+    "rise-in-without-overflow-anchor-none:animate-[rise-in_180ms_ease_both]",
+  ]);
+  assert.deepEqual(
+    rules(
+      "components/A.tsx",
+      'const A = "message-row animate-[rise-in_260ms_ease_both] [overflow-anchor:none]";\nconst B = "[overflow-anchor:none] px-2 animate-[rise-in_220ms_ease]";\nconst C = "animate-[fade-in_180ms_ease_both]";',
+    ),
+    [],
+  );
+});
+
 test("flags Tailwind palette colors and legacy colored focus rings", () => {
   assert.deepEqual(
     rules("components/A.tsx", 'const A = "text-red-500 hover:bg-emerald-50 border-slate-200/60 focus:border-blue-400 focus-visible:ring-sky-300";'),
