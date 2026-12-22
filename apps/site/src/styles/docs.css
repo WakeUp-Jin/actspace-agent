@@ -35,7 +35,7 @@
 .docs-prose > :first-child { margin-top: 0; }
 .docs-prose p, .docs-prose ul, .docs-prose ol { margin: 0 0 20px; }
 .docs-prose ul, .docs-prose ol { padding-left: 1.2em; }
-.docs-prose li { margin: 8px 0; }
+.docs-prose li { margin: 8px 0; text-wrap: pretty; }
 .docs-prose li > p { margin: 0; }
 .docs-prose li::marker { color: var(--site-line-strong); }
 .docs-prose strong { color: var(--site-ink); font-weight: 600; }
@@ -44,7 +44,7 @@
 .docs-prose a { color: var(--site-ink); text-decoration: underline; text-decoration-color: var(--site-line-strong); text-underline-offset: 4px; transition: text-decoration-color 150ms ease; }
 .docs-prose a:hover { text-decoration-color: var(--site-ink); }
 .docs-prose :not(pre) > code { font: .86em var(--mono); background: var(--site-canvas-soft); border-radius: 5px; padding: 2px 6px; color: var(--site-ink); }
-.docs-prose blockquote { margin: 24px 0; padding: 16px 20px; border-inline-start: 3px solid var(--site-quote-border); border-radius: 0 6px 6px 0; color: var(--site-quote-ink); background: var(--site-quote-surface); }
+.docs-prose blockquote { margin: 24px 0; padding: 16px 20px; border-radius: 10px; color: var(--site-quote-ink); background: var(--site-quote-surface); }
 .docs-prose blockquote > :first-child { margin-top: 0; }
 .docs-prose blockquote > :last-child { margin-bottom: 0; }
 .docs-prose hr { border: 0; border-top: 1px solid var(--site-line); margin: 36px 0; }
