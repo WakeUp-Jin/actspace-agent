@@ -36,15 +36,16 @@
 /* 首屏下面：在哪用 */
 .where { padding: 0 0 clamp(56px, 6vw, 88px); text-align: center; }
 .where p { color: var(--site-muted); font-size: 15px; }
-.where ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
-.where li { display: grid; justify-items: center; gap: 8px; min-width: 104px; padding: 14px 14px 12px; border: 1px solid var(--site-line); border-radius: 12px; background: var(--site-canvas-soft); color: var(--site-body); font-size: 13px; }
-.where svg { width: 24px; height: 24px; fill: none; stroke: var(--site-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.where ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px clamp(24px, 3.4vw, 48px); margin-top: 18px; }
+.where li { display: inline-flex; align-items: center; gap: 10px; color: var(--site-body); font-size: 15px; }
+.where svg { width: 22px; height: 22px; fill: none; stroke: var(--site-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 /* 区块 */
 .band { border-top: 1px solid var(--site-line); padding: clamp(72px, 9vw, 136px) 0; }
 .band-white { background: var(--site-paper); }
 .head { max-width: 760px; margin: 0 auto clamp(40px, 5vw, 72px); text-align: center; }
-.head h2 { font: 600 clamp(32px, 3.65vw, 52px)/1.22 var(--site-font-display); letter-spacing: -0.005em; text-wrap: balance; }
+/* keep-all：中文标题只在空格和标点处换行，不把「协调」这样的词拆到两行；实在放不下再任意断 */
+.head h2 { font: 600 clamp(32px, 3.65vw, 52px)/1.22 var(--site-font-display); letter-spacing: -0.005em; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
 .head p { margin-top: 20px; color: var(--site-muted); font-size: clamp(17px, 1.45vw, 20px); line-height: 1.7; text-wrap: pretty; }
 
 .window { overflow: hidden; border: 1px solid var(--site-line); border-radius: 14px; background: var(--site-paper); box-shadow: 0 1px 2px rgba(20, 20, 19, 0.04), 0 14px 36px -14px rgba(20, 20, 19, 0.14); }
@@ -55,7 +56,6 @@
 .facts li { padding: 22px 0 0; border-top: 1px solid var(--site-line-strong); }
 .facts h3 { font: 600 19px/1.5 var(--site-font-display); }
 .facts p { margin-top: 6px; color: var(--site-muted); font-size: 15px; }
-.facts-note { margin-top: 32px; color: var(--site-muted); font-size: 14px; text-align: center; text-wrap: balance; }
 
 /* 逐项对照 */
 .compare { width: min(1040px, 100%); margin: 0 auto; border-collapse: collapse; text-align: left; }
@@ -106,13 +106,14 @@
 /* 结尾和页脚 */
 .night { background: var(--site-night); color: var(--site-night-ink); }
 .closing { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 88px); align-items: center; padding: clamp(64px, 7vw, 104px) 0; }
-.closing h2 { font: 600 clamp(32px, 3.3vw, 46px)/1.25 var(--site-font-display); text-wrap: balance; }
+.closing h2 { font: 600 clamp(32px, 3.3vw, 46px)/1.25 var(--site-font-display); text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
 .closing-sub { margin-top: 16px; color: var(--site-night-muted); font-size: 17px; }
 .closing-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
-.latest { display: block; padding: 32px; border: 1px solid var(--site-night-line); border-radius: 24px; background: var(--site-night-panel); text-decoration: none; transition: border-color 0.15s; }
+.latest { display: block; padding: 28px 32px; border: 1px solid var(--site-night-line); border-radius: 24px; background: var(--site-night-panel); text-decoration: none; transition: border-color 0.15s; }
 .latest:hover { border-color: var(--site-night-muted); }
-.latest time, .latest span { color: var(--site-night-muted); font-size: 14px; }
-.latest strong { display: block; margin: 10px 0 18px; font: 600 23px/1.45 var(--site-font-display); }
+/* 标题最多两行，再长就省略；完整的在更新日志里 */
+.latest strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font: 600 21px/1.5 var(--site-font-display); }
+.latest p { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 14px 0 0; color: var(--site-night-muted); font-size: 14px; }
 .latest span { text-decoration: underline; text-underline-offset: 4px; }
 
 /* 区块进场（scripts/home-reveal.ts）：第一次进视口淡入上移一次。html.reveal-on 由脚本加，脚本没跑时内容照常显示 */
@@ -175,6 +176,4 @@
   .facts { grid-template-columns: 1fr; }
   .more-basics { justify-content: flex-start; }
   .facts { gap: 20px; }
-  .facts-note { text-align: left; }
-  .where li { min-width: 0; flex: 1 1 40%; }
 }

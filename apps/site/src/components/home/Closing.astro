@@ -18,9 +18,8 @@ const latest = (await loadReleaseNotes())[0];
       </div>
     </div>
     {latest && <a class="latest" data-reveal style="--d:120ms" href={sitePath(`/updates/#${latest.anchor}`)}>
-      <time datetime={latest.date}>{latest.date.replaceAll('-', '.')} 更新</time>
       <strong data-serif>{latest.title}</strong>
-      <span>看这次更新了什么</span>
+      <p><time datetime={latest.date}>{latest.date.replaceAll('-', '.')} 更新</time><span>看这次更新了什么</span></p>
     </a>}
   </div>
 </section>
