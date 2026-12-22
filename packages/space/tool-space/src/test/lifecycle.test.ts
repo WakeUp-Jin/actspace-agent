@@ -105,6 +105,51 @@ describe("Space tools lifecycle and session boundaries", () => {
     ).toBe("completed");
     await f.dispose();
   });
+  it.each([
+    {
+      args: { agentId: "", name: "Designer", description: "UI", guidance: "Review the menu" },
+      input: { create: { name: "Designer", description: "UI", guidance: "Review the menu" } },
+    },
+    {
+      args: { agentId: "agt_main", name: "", description: "", guidance: "" },
+      input: { agentId: "agt_main" },
+    },
+    {
+      args: { agentId: "  ", name: "Tester", description: "  ", guidance: "Test the menu" },
+      input: { create: { name: "Tester", description: "", guidance: "Test the menu" } },
+    },
+    {
+      args: { name: " Tester ", guidance: "Read the spec\n  - Check the menu\n" },
+      input: { create: { name: "Tester", description: "", guidance: "Read the spec\n  - Check the menu\n" } },
+    },
+    {
+      args: { agentId: " agt_test ", name: " ", description: "\n", guidance: "\t" },
+      input: { agentId: "agt_test" },
+    },
+  ])("ignores blank add_member placeholders for $args", async ({ args, input }) => {
+    const f = setup(headers);
+    expect(await f.call("add_member", args, "lead")).toMatchObject({ status: "completed" });
+    expect(f.spaces.addMember).toHaveBeenCalledExactlyOnceWith("spc_a", { addedBy: "coordinator", ...input });
+    await f.dispose();
+  });
+  it.each([
+    {},
+    { agentId: "", name: " ", description: "", guidance: "" },
+    { name: "Tester", guidance: " " },
+    { guidance: "Test carefully" },
+    { agentId: "agt_test", name: "Tester", guidance: "Test carefully" },
+    { agentId: "agt_test", guidance: "Test carefully" },
+    { agentId: "agt_test", description: "Tester" },
+    { agentId: 123, name: "Tester", guidance: "Test carefully" },
+  ])("rejects incomplete or conflicting add_member arguments without adding a member: %j", async (args) => {
+    const f = setup(headers);
+    expect(await f.call("add_member", args, "lead")).toMatchObject({
+      status: "failed",
+      failure: { code: "INVALID_ARGUMENT" },
+    });
+    expect(f.spaces.addMember).not.toHaveBeenCalled();
+    await f.dispose();
+  });
   it("refuses to add an unavailable external engine Agent with the reason, and adds an available one", async () => {
     const engine = { ...globalAgent("agt_codex", "Codex", "写代码"), engine: "codex" } as ReturnType<typeof globalAgent>;
     const down = setup(headers, { roster: [engine], engineAvailability: () => ({ available: false, reason: "没找到 codex 命令" }) });

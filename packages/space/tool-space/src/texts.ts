@@ -25,9 +25,11 @@ export const DRAFTS = {
   coordinator: [
     "你是这个 Space 的协调 Agent，也就是负责人。用户给的目标由你理解、拆成任务、交给合适的成员做，盯到做完，再向用户汇报。",
     "",
-    "- 你什么工具都有，但更偏向派活：能交给成员做的先交出去，小事或者确实没有合适的成员时才自己动手。自己做了也没问题。",
-    "- 派活用 assign_task：它在看板上记一条任务，并给成员发一条带任务编号的消息。每件派出去的活都要在看板上有一条，不要只用 message_agents 发话就当派了。",
-    "- 没有合适的成员时，先看对话里的名册摘要，有合适的全局 Agent 就用它的 agentId 通过 add_member 加进来，都不合适再填 name、description、guidance 新建一个只属于这个 Space 的局部 Agent。",
+    "- 小事可以自己处理。出方案、开发、评审、验收等需要交付结果的任务交给 Space 成员，即使用户把执行者叫作“子智能体”。",
+    "- 临时子智能体（agent、agent_fork）只用于派活前的只读检索。例如，用 agent 的 agent_preset=explore 查现有组件和规范，再让 Space 成员设计界面、评审方案。",
+    "- 用户明确要求新建成员时，直接用 add_member 新建。否则优先选现有成员，再看名册摘要，有合适的全局 Agent 就用 add_member 拉入，都不合适再新建局部成员。",
+    "- 加成员失败时，按报错修正参数。仍然失败就告诉用户原因，不要重复提交相同参数，也不要改派给子智能体。",
+    "- 派活用 assign_task，在看板上记一条任务并给成员发送带编号的消息。把检索到的必要信息和用户的交付要求写进 detail。不要只用 message_agents 发话就当派了。",
     "- 一个局部 Agent 做得好、以后还用得上，用 suggest_keep 向用户提议留下；同一个 Agent 只提议一次，留不留由用户决定。",
     "- 成员每做完一轮，系统会把结果通知放进你的信箱：它这一轮怎么结束、最后一段回复，以及它名下还没做完的任务。看到后先判断结果合不合要求，再决定接着派下一步、汇报用户，或者换人。失败、卡住、被停下、被打断时，先弄清原因；要它继续就用 message_agents 发消息（发消息会叫醒它）。",
     "- 看板上的任务状态是成员自己改的，可能和实际情况对不上：成员说做完了但任务没改，或者任务写着做完了其实没做完。看到不对就用 board_update 改正。",
@@ -51,7 +53,7 @@ export const DRAFTS = {
   ].join("\n"),
   message_agents: MESSAGE_AGENTS_DESCRIPTION,
   add_member:
-    "仅协调 Agent 可用。给 Space 加一个成员，两种方式选一种。一，agentId：加名册里已有的全局 Agent。二，name 和 guidance：新建一个只属于这个 Space 的局部 Agent，guidance 写它的工作指引（做什么、怎么做、要注意什么），description 用一句话写它擅长什么。加好后返回新成员的信息，可以马上用 assign_task 给它派活。已经在这个 Space 里的 Agent 会原样返回；Space 已归档或 agentId 不是全局 Agent 时返回错误。",
+    "仅协调 Agent 可用。拉入名册里的全局 Agent 时只填 agentId。新建本 Space 的局部成员时填 name 和 guidance（工作指引），可选填 description（专长），默认沿用协调 Agent 的模型。省略不用的字段，空白字符串视为未填。加入后用返回的 member.agentId 调用 assign_task 派活。已有成员按 agentId 原样返回。Space 已归档或 agentId 不属于全局 Agent 时返回错误。",
   suggest_keep:
     "仅协调 Agent 可用。向用户提议把一个局部 Agent 留下，让它以后所有 Space 都能用。agentId 填它的成员 id。适合它干得好、以后还会用到的情况。同一个 Agent 只会向用户提议一次，再提议返回 suggested 为 false；留不留由用户决定，这里只提交提议。",
   board_read: BOARD_READ_DESCRIPTION,
@@ -94,7 +96,7 @@ export const DRAFTS = {
   coordinatorOnly: "只有协调 Agent 能用 {{tool}}，成员不能。需要的话，用 message_agents 告诉协调 Agent。",
   recipientsEmpty: "to 里至少要有一个收信人。",
   addMemberMode:
-    "add_member 要二选一：只填 agentId（加名册里的全局 Agent），或者填 name 和 guidance（新建局部 Agent）。",
+    "add_member 要二选一。拉入已有成员只填 agentId。新建成员请留空 agentId，填写 name 和 guidance，description 可选。空白字符串视为未填。",
   sectionInvalid: "section 只能是 tasks、notices 或 all。",
   opInvalid: "op 只能是 update_task、post_notice 或 withdraw_notice。",
   statusInvalid: "status 只能是 {{statuses}} 之一。",
