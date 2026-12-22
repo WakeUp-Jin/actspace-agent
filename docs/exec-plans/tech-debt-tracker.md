@@ -14,7 +14,7 @@
 ## Agent 存储遗留
 
 - 中性存储冷读采用完整一致快照和有界内存缓存。列表重建从 2026-12-21 起对日志没变的会话直接用跨运行保留的摘要（Provider 多了 `fingerprint`、`readDerived`、`writeDerived` 三个可选能力，`docs/histories/2026-12/20261221-1802-session-list-summaries-kept.md`）；没有存过摘要的第一次仍然遍历会话、整份折叠，在合成的大历史上量过，登记在[性能待办](perf-backlog.md)「启动」S8。真实大历史上的峰值内存还没有量。不恢复通用层直接读取 JSONL 偏移。
-- 2026-12-21　编辑重发移除的轮次，它们的附件会被删掉，和设计文档写的不一样。[编辑重发的设计](../design-docs/agent-runtime/agent-edit-resend-rewind.md)第 6 节写的是「不清理被移除轮次留下的 artifacts（归档日志还引用它们）」。实际上发消息时带的图片和文件（经 `uploads.*` 上传，存在 `host-uploads/`）绑定在任务上：轮次被移除后任务不在账本里了，下一次 Host 启动时 `uploads.reconcilePins` 解除绑定，约一分钟后的清理把创建满 24 小时的删掉，`recovery/` 里的旧日志引用的这些附件就读不到了。启动核对比编辑重发早，这个结果是两者凑到一起才有的，没有人定过。2026-12-21 修启动慢（性能清单「启动 S7」）时保持了这个结果，没有改（`docs/histories/2026-12/20261221-1558-attachments-settled-at-submit.md`）。要用户定：照文档留着（一直占磁盘），还是照现在这样删、把文档改过来。
+- 2026-12-22　编辑重发移除的轮次，随提问上传的附件（存在 `host-uploads/`）照[编辑重发的设计](../design-docs/agent-runtime/agent-edit-resend-rewind.md)第 6 节留着，不再解除绑定（用户定的，`docs/histories/2026-12/20261222-0840-keep-removed-turn-attachments.md`）。还剩一种情况会把它们清掉：待核对名单 `host-uploads/unsettled.json` 没有或者读不出来时（升级前的数据头一次启动，或者这个文件丢了），Host 把所有附件的绑定对着任务账本重新核对一遍，这时分不出「任务被编辑重发移除了」和「提交没有成功」，两种都解除绑定，满 24 小时后删掉。要分得出来，得去 `recovery/` 里的归档日志里找这次提交，或者在附件的状态文件里记下任务被接纳过；名单是原子写入的，正常使用不会丢，没有做。
 
 ## 前端设计 token 遗留
 
