@@ -12,7 +12,7 @@
 
 ### 🛠 Changes Overview
 
-**Scope:** `@actspace/session-projection`（投影注册表）、`@actspace/runtime`（会话读模型），以及性能待办、投影规范、性能与内存约定三份文档和两份守卫清单。
+**Scope:** `@actspace/session-projection`（投影注册表）、`@actspace/runtime`（会话读模型），以及性能待办、投影规范、性能与内存约定、发布记录四份文档和两份守卫清单。
 
 **Key Actions:**
 
@@ -21,7 +21,7 @@
 - **逐条的 `applyTool` 和整串的 `applyTools` 共用一个函数 `toolWrite`** 算「这条事件要写哪一行」，两条路不会各改各的。
 - **状态的形状、`stateVersion`、检查点没有动。**
 - **测试**：等价性测试 7 条（`durable-session.test.ts`），注册表 5 条（`registry.test.ts`），规模测试 2 条（新文件 `read-model-replay.scale.test.ts`）。规模测试登记进 `scripts/scale-test-coverage.json`，守卫 `read-model-replay-linear` 登记进 `scripts/perf-guards.json`。
-- **文档**：性能待办（P5、P6 两行，新登记 P11，S8、S11 两行补数，「P5、P6 的线索」，已完成表加一行）；投影规范（`applyMany` 的契约、回放按投影折叠）；性能与内存约定（第 2 条加「整份读也不能是平方」，规模测试的写法加「本来就要过每条事件的操作怎么比」）。
+- **文档**：性能待办（P5、P6 两行，新登记 P11，S8、S11 两行补数，「P5、P6 的线索」，已完成表加一行）；投影规范（`applyMany` 的契约、回放按投影折叠）；性能与内存约定（第 2 条加「整份读也不能是平方」，规模测试的写法加「本来就要过每条事件的操作怎么比」）；发布记录 2026-12-22 的「改进」加一条。
 
 ### 📊 量法和数据
 
@@ -110,4 +110,5 @@
 - `docs/exec-plans/perf-backlog.md`
 - `docs/design-docs/agent-plugin-runtime/agent-spec-runtime-projection.md`
 - `docs/coding-standards/perf-memory-conventions.md`
+- `docs/releases/feature-release-notes.md`
 - `docs/histories/2026-12/20261222-2138-p5-read-model-replay-linear.md`
