@@ -54,6 +54,7 @@ pnpm --filter @actspace/site fonts         # 重新生成两个子集和 fonts.c
 - **Logo** 用带透明通道的 `src/assets/brand/actspace-mark.png`；`public/brand/` 下的 favicon 和 apple-touch-icon 由它生成。
 - **分享卡片** `public/brand/og-default.png`（1200×630）的源稿是 `/preview/og/`（`src/pages/preview/og.astro`）：一句话或配色变了，打开这一页，视口设成 1200×630 截图覆盖。同目录的 `og-default.svg` 是很早的旧稿，页面不引用。
 - `/preview/` 下是开发时看效果用的页面（分享卡片源稿、图片加载骨架），不进站点地图。
+- `/preview/updates/a/`–`d/` 是更新日志里「每次发布收起时长什么样」的四版原型（`components/preview/updates/LabTimeline.astro`、`styles/updates-lab.css`），**临时的**：选定一版并进 `UpdateTimeline.astro` 和 `updates.css` 以后，原型页、组件和样式整块删掉，这一条也删。
 
 ## 首页
 
