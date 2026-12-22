@@ -17,9 +17,22 @@ const devWithoutCsp: Plugin = {
   transformIndexHtml: html => html.replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, ""),
 };
 
+// 产物名带内容哈希，等打包结束后再把页面需要的脚本和样式列表写入独立的 sw.js。
+const cacheShell: Plugin = {
+  name: "actspace-cache-shell",
+  apply: "build",
+  enforce: "post",
+  generateBundle(_, bundle) {
+    const worker = bundle["sw.js"];
+    if (worker?.type !== "chunk") this.error("Missing sw.js");
+    const assets = Object.keys(bundle).filter(name => /^assets\/.*\.(js|css)$/.test(name)).map(name => `/${name}`);
+    worker.code = `const __SHELL_ASSETS__=${JSON.stringify(assets)};\n${worker.code}`;
+  },
+};
+
 export default defineConfig({
   base: "/",
-  plugins: [react(), tailwindcss(), devWithoutCsp],
+  plugins: [react(), tailwindcss(), devWithoutCsp, cacheShell],
   resolve: { alias: sharedAliases },
   define: { __APP_VERSION__: JSON.stringify(version), __BUILD_ID__: JSON.stringify(buildId) },
   build: {

@@ -19,6 +19,24 @@ const mount = (observe: unknown, extra: (method: string) => unknown = () => null
   return { client, connection };
 };
 
+it("uses the remaining visual viewport for the dock and menu when the keyboard opens", async () => {
+  const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
+  vi.stubGlobal("visualViewport", viewport);
+  try {
+    mount(observeResult("s1"));
+    const dock = (await screen.findByLabelText("消息")).closest<HTMLElement>(".dock")!;
+    viewport.height = 390;
+    viewport.offsetTop = 16;
+    act(() => { viewport.dispatchEvent(new Event("resize")); });
+    expect(dock.style.getPropertyValue("--dock-viewport")).toBe("390px");
+    expect(dock.style.transform).toBe(`translateY(-${window.innerHeight - 406}px)`);
+    viewport.height = window.innerHeight;
+    viewport.offsetTop = 0;
+    act(() => { viewport.dispatchEvent(new Event("scroll")); });
+    expect(dock.style.getPropertyValue("--dock-viewport")).toBe(`${window.innerHeight}px`);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("shows the title, a status line with the server name, and a back button", async () => {
   mount(observeResult("s1", { title: "整理发票" }));
   expect(await screen.findByText("整理发票")).toBeVisible();

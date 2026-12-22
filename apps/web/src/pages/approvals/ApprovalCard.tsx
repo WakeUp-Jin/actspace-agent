@@ -1,10 +1,10 @@
 import { getApprovalReasonNotes } from "@actspace/shared";
 import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { Check, Server, ShieldHalf, Unlock } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { commandPrefixGrant } from "../../sessions/grant";
 import { useApprovalCommand } from "../../sessions/use-approval-command";
-import { useApprovalDecision, type DecisionKind } from "../../sessions/use-approval-decision";
+import { useApprovalDecision, type DecisionKind, type DecisionState } from "../../sessions/use-approval-decision";
 import { PillButton } from "../../ui/PillButton";
 import { Pressable } from "../../ui/Pressable";
 import { describeApproval, foldCommand } from "./describe-approval";
@@ -27,6 +27,7 @@ export type ApprovalCardProps = {
   readonly intent?: string;
   readonly sandboxed?: boolean;
   readonly onDecided?: (kind: DecisionKind) => void;
+  readonly onDecisionStatus?: (status: DecisionState["status"]) => void;
   readonly onStale?: () => Promise<void>;
 };
 
@@ -35,8 +36,9 @@ export type ApprovalCardProps = {
  * 左侧文字按钮「本会话都允许」（Host 给了授权建议才有），右侧「拒绝」描边、「允许一次」墨色实心，拒绝不用红色。
  * 提交中按钮不可用、被点的转圈；成功后整张卡换成一行灰字；失败恢复并在卡下显示原因。
  */
-export function ApprovalCard({ hostId, hostName, request, variant, command, intent, sandboxed, onDecided, onStale }: ApprovalCardProps) {
+export function ApprovalCard({ hostId, hostName, request, variant, command, intent, sandboxed, onDecided, onDecisionStatus, onStale }: ApprovalCardProps) {
   const { state, decide } = useApprovalDecision(hostId, request.sessionId, request.requestId, onDecided, onStale);
+  useLayoutEffect(() => { onDecisionStatus?.(state.status); }, [onDecisionStatus, state.status]);
   const detail = useApprovalCommand(hostId, request, command, intent);
   const view = describeApproval(request, detail.command, sandboxed);
   const purpose = view.kind === "command" ? getApprovalReasonNotes(detail.intent).filter(line => !view.notes.includes(line)).join("\n") : "";

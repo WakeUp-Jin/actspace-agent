@@ -115,20 +115,13 @@ V1 已合入 `main`（PR #132），在 Docker arm64 容器和 x64 云服务器�
 
 ## 手机端 V2 的真机验收
 
-V2 已合并（PR #133），在测试服务器 EV2 上用 Chromium 手机视口验收通过（33 / 0 / 1）；下面是只能在 iPhone 上做的部分。设计见 [手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
+V2 首次验收（PR #133）在 Chromium 手机视口通过 33 项，未覆盖 1 项。后续浏览器回归见[手机端清单](FRONTEND_VERIFICATION.md#web-手机端回归清单)。下面的真机检查仍需单独记录。设计见[手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
 
-**准备**（验收后为了安全，EV2 上的服务停了、模型 key 删了）：
+**准备**
 
-```sh
-pnpm deploy:dev:agent EV2
-pnpm deploy:dev:web EV2
-ssh EV2 'systemctl --user enable --now actspace-agent actspace-web-dev'
-# 配一个模型才能发指令（key 走标准输入，不要写在命令行里）：
-#   actspace-agent model add --provider deepseek --type openai-completions --base-url https://api.deepseek.com --model deepseek-chat --default --key-stdin --restart
-ssh EV2 '~/.local/bin/actspace-agent pair --address 43.142.183.224'   # 拿连接码
-```
+先确认测试服务器的网页、Agent 和模型可用。用独立浏览器配置，在服务器上运行 `actspace-agent pair` 生成临时连接码，记下本次测试新增的设备。已有服务无需重装。普通 HTTP 和 WS 未加密，只在可信网络下使用。
 
-iPhone Safari 打开 `http://43.142.183.224:4318/`：
+iPhone Safari 打开测试服务器的网页，记录系统和浏览器版本。Android Chrome 的快捷方式和软键盘行为另记。
 
 - [ ] **配对与列表。** 长按「连接码」输入框粘贴连接码（http 下读不了剪贴板，没有「粘贴」按钮），连上后看会话列表，服务器胶囊是绿点。
 - [ ] **流式回复。** 底部输入框发一条指令，回复逐步出现，结束后状态「空闲」，过程折叠成「工作了 N 秒」。
@@ -136,5 +129,5 @@ iPhone Safari 打开 `http://43.142.183.224:4318/`：
 - [ ] **添加到主屏幕。** 从主屏幕打开，仍记得服务器、自动连上并显示列表（http 下没有 Service Worker，离线打不开是预期内的）。
 - [ ] **横竖屏和键盘。** 横竖屏各看一眼，没有横向滚动；键盘弹出时输入框不被遮挡。
 - [ ] **深色模式**（可选）。设置 → 外观 → 深色，走一遍列表、会话、审批面板。
-- [ ] **用完停服务。** `ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'`，并在桌面端「Agent 服务器」里移除这台服务器上的模型（key 存在服务器的 `~/.actspace/secrets.json` 里）：这是公网明文 ws。
+- [ ] **清理测试数据。** 归档本次临时会话，用 `actspace-agent devices` 核对设备，再用 `actspace-agent revoke` 撤销本次临时配对。保留原有设备、服务和模型。
 - [ ] **验收后的收尾。** [Web / PWA 规范](design-docs/frontend/front-web-pwa客户端规范.md)的状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。

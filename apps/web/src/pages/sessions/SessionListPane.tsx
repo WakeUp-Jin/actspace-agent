@@ -76,7 +76,7 @@ function ListBody({ host, selectedSessionId, othersWaiting }: { readonly host: H
         {rows.map(row => <SessionRow key={row.item.sessionId} row={row} selected={row.item.sessionId === selectedSessionId} onOpen={() => navigate({ name: "session", hostId: host.hostId, sessionId: row.item.sessionId })} />)}
         {rows.length === 0 && !hand && sessions ? <p className="m-0 px-6 py-16 text-center text-act-md text-text-faint">还没有会话，在下面写一句话开始</p> : null}
       </div>
-      {hand ? null : <NewSessionBox host={host} />}
+      <NewSessionBox host={host} />
       <ServerSwitchSheet open={switching} onOpenChange={setSwitching} />
     </div>
   );

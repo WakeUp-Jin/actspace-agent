@@ -1,4 +1,4 @@
-import { isRecord } from "@actspace/shared/host-protocol";
+import { type HostParams, isRecord } from "@actspace/shared/host-protocol";
 import type { PermissionMode, TaskSnapshot } from "@actspace/shared/runtime-v2";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHost, useHostConnection, useHostsStore } from "../connection/use-hosts";
@@ -11,7 +11,6 @@ export type ComposerDeps = {
   readonly client: ComposerClient;
   readonly sessionId: string;
   readonly applyTasks: (snapshot: TaskSnapshot) => void;
-  readonly modeRevision: () => number | null;
   readonly taskRevision: () => number | null;
   readonly randomId?: () => string;
   /** 未确认的提交；跨 controller（重连换 client）保留，才能沿用同一个 submissionId。 */
@@ -69,18 +68,10 @@ export class ComposerController {
     }
   }
 
-  /** 切换权限模式；CONFLICT 时重新取 revision 再试一次，仍失败就抛出。 */
+  /** expectedRevision 只用于 Agent 模式，权限切换只提交 permissionMode。 */
   async setPermissionMode(permissionMode: PermissionMode): Promise<void> {
-    const update = (revision: number) => this.deps.client.call("sessions.update", { sessionId: this.deps.sessionId, patch: { permissionMode, expectedRevision: revision } });
-    const fresh = async () => {
-      const page = await this.deps.client.call("sessions.page", { sessionId: this.deps.sessionId }) as { snapshot?: { agentModeRevision?: number } };
-      return page.snapshot?.agentModeRevision ?? 0;
-    };
-    try { await update(this.deps.modeRevision() ?? await fresh()); }
-    catch (error) {
-      if (!isConflict(error)) throw error;
-      await update(await fresh());
-    }
+    const params: HostParams<"sessions.update"> = { sessionId: this.deps.sessionId, patch: { permissionMode } };
+    await this.deps.client.call("sessions.update", params);
   }
 
   async setModel(modelId: string | null): Promise<void> {
@@ -120,7 +111,7 @@ export function useComposer(hostId: string, sessionId: string, provided?: Sessio
   const client = connection?.client ?? null;
   const controller = useMemo(() => client ? new ComposerController({
     client, sessionId, pending, applyTasks: snapshot => latest.current!.applyTasks(snapshot),
-    modeRevision: () => latest.current!.agentModeRevision, taskRevision: () => latest.current!.tasks?.revision ?? null,
+    taskRevision: () => latest.current!.tasks?.revision ?? null,
   }) : null, [client, sessionId, pending, latest]);
   useEffect(() => { setSending(false); setResuming(false); resumePending.current = false; setError(null); }, [key]);
   const setDraft = useCallback((text: string) => { setDraftState({ key, text }); writeStorage(key, text); }, [key]);
@@ -134,10 +125,14 @@ export function useComposer(hostId: string, sessionId: string, provided?: Sessio
     if (!text || sending || maintenance) return false;
     setSending(true);
     const ok = await guard("发送失败，请重试", c => c.send(text));
-    if (currentKey.current === key) { setSending(false); if (ok) setDraft(""); }
-    else if (ok) writeStorage(key, null);
+    if (currentKey.current === key) setSending(false);
+    // 手机网络下回执可能晚到，期间可以继续输入或切换会话。只清空这次发出的草稿。
+    if (ok) {
+      if (readStorage(key) === draft) writeStorage(key, null);
+      setDraftState(previous => previous.key === key && previous.text === draft ? { key, text: "" } : previous);
+    }
     return ok;
-  }, [draft, sending, maintenance, guard, setDraft, key]);
+  }, [draft, sending, maintenance, guard, key]);
   const stop = useCallback(async () => {
     const runId = latest.current!.runId;
     if (runId) await guard("停止失败", c => c.stop(runId));
