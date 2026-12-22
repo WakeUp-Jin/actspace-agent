@@ -20,12 +20,12 @@ describe('首页文案', () => {
   });
 
   it('标题不带句号', () => {
-    const titles = [...copy.evolveSteps, ...copy.evolveFacts, ...views].map((item) => item.title);
+    const titles = [...copy.evolveNight, ...copy.evolveFacts, ...views].map((item) => item.title);
     for (const title of titles) expect(title).not.toMatch(/[。.]$/);
   });
 
   it('页签和卡片的 id 不重复', () => {
-    for (const list of [views, copy.evolveSteps]) {
+    for (const list of [views, copy.evolveNight]) {
       const ids = list.map((item) => item.id);
       expect(new Set(ids).size).toBe(ids.length);
     }
@@ -54,8 +54,14 @@ describe('首页文案', () => {
     }
   });
 
-  it('四步跟的那条修改，在第一步的列表里排第一', () => {
+  it('时间线跟的那条修改，在「发现」的列表里排第一', () => {
     expect(copy.evolveFindings[0]).toMatchObject({ fix: copy.evolveExample.title, follow: true });
     expect(copy.evolveFindings.filter((item) => item.follow)).toHaveLength(1);
+  });
+
+  it('时间线按时间先后排', () => {
+    const times = copy.evolveNight.map((item) => item.time);
+    for (const time of times) expect(time).toMatch(/^\d{2}:\d{2}$/);
+    expect([...times].sort()).toEqual(times);
   });
 });

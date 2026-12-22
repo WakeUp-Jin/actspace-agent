@@ -17,29 +17,20 @@ export const platforms = [
   { name: '手机网页', icon: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2' },
 ] as const;
 
-// 「Harness 自进化的流程」：四步各配一块界面示意，跟着同一条示例修改（bash 输出太长）走完。
-// 数据和桌面端的示例数据一致：apps/desktop/src/renderer/mock/harness-evolution-fixture.ts。
-export const evolveSteps = [
-  { id: 'find', title: '发现', body: '读历史会话，找反复出问题的地方。' },
-  { id: 'edit', title: '修改', body: '开分支改插件，跑完检查再申请上线。' },
-  { id: 'eval', title: '评估', body: '改前改后做同一组题，变差的退回重改。' },
-  { id: 'decide', title: '你决定', body: '看完原因、评估和 diff，你批准才生效。' },
-] as const;
+// 「Harness 自进化的流程」：一夜的时间线，跟着同一条示例修改（bash 输出太长）从凌晨走到早上你批准。
+// 示例修改、评估题目和桌面端的示例数据一致：apps/desktop/src/renderer/mock/harness-evolution-fixture.ts。
+// 产品里的 Harness 没有版本号，只有「当前版本」和「上一个批准过的版本」，画面里不要编号。
 
-/** 四步跟着走的那条修改。 */
+/** 时间线跟着走的那条修改。plugin 是它变成插件以后的名字，和首屏舞台结尾那个虚线插件是同一个。 */
 export const evolveExample = {
   title: 'bash 输出太长时，只留开头和结尾',
   why: 'bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。',
   kind: '工具插件',
   change: '替换内置插件 core.shell',
-  evidence: [
-    '近 7 天，bash 输出占上下文的 34%，是所有工具里最多的。',
-    '9 个会话因为工具输出太长触发了压缩。',
-    '「修复登录回调」：一次 pnpm test 输出 2,140 行，下一步就压缩了。',
-  ],
+  plugin: '精简 bash 输出',
 } as const;
 
-/** 第一步：Harness 工程师这次运行找到的问题。第一条就是 evolveExample。 */
+/** 「发现」：Harness 工程师这次运行找到的问题。第一条就是 evolveExample。 */
 export const evolveFindings = [
   { why: evolveExample.why, fix: evolveExample.title, kind: evolveExample.kind, follow: true },
   { why: '近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。', fix: '读大文件时先用 offset / limit 分段读', kind: '上下文', follow: false },
@@ -47,7 +38,7 @@ export const evolveFindings = [
   { why: '系统提示里关于会话记录的一句，模型从来用不上，每个请求白占 103 字符。', fix: '精简系统提示里的身份说明', kind: '上下文', follow: false },
 ] as const;
 
-/** 第二步：这条修改的 diff。lines 每行是 [符号, 内容]。 */
+/** 「修改」：这条修改的 diff。lines 每行是 [符号, 内容]。 */
 export const evolveDiffs: { path: string; add: number; del: number; hunk: string; lines: [string, string][] }[] = [
   { path: 'bundles/quiet-bash/plugins/shell/output.ts', add: 3, del: 1, hunk: '@@ -22,6 +22,10 @@', lines: [
     ['-', '  return out;'],
@@ -59,12 +50,33 @@ export const evolveDiffs: { path: string; add: number; del: number; hunk: string
 ];
 export const evolveShipping = ['开分支', '提交', '运行检查', '申请上线'] as const;
 
-/** 第三步：评估用的题。每道题做 EVAL_RUNS 次，后两个数字是改前、改后做对的次数。 */
+/** 「评估」：评估用的题。每道题做 EVAL_RUNS 次，后两个数字是改前、改后做对的次数。 */
 export const EVAL_RUNS = 2;
 export const evolveEvalTasks: [name: string, before: number, after: number][] = [
   ['fix-git', 2, 2], ['regex-log', 1, 2], ['sqlite-with-gcov', 0, 1], ['configure-git-webserver', 2, 2], ['nginx-request-logging', 2, 2],
   ['openssl-selfsigned-cert', 2, 2], ['password-recovery', 0, 0], ['chess-best-move', 1, 1], ['polyglot-c-py', 0, 0], ['build-linux-kernel-qemu', 2, 2],
 ];
+
+/** 「开始运行」：它读的近 7 天会话。bash 是 bash 输出占上下文的百分比，compacted 是有没有因为工具输出太长被迫压缩。 */
+export const evolveSessions: { name: string; bash: number; compacted: boolean }[] = [
+  { name: '修复登录回调', bash: 58, compacted: true },
+  { name: '把登录页的表单校验补完', bash: 22, compacted: false },
+  { name: '升级构建脚本', bash: 47, compacted: true },
+  { name: '整理 API 类型', bash: 12, compacted: false },
+  { name: '排查偶发的测试超时', bash: 52, compacted: true },
+  { name: '会话列表改游标分页', bash: 31, compacted: false },
+  { name: '迁移到新的日志库', bash: 44, compacted: true },
+];
+
+/** 时间线。前五条是夜里 Harness 工程师自己做的，最后一条是早上你打开应用；每条对应右边一张画面（按 id 对上）。 */
+export const evolveNight = [
+  { id: 'start', time: '03:00', title: 'Harness 工程师开始运行', body: '读近 7 天的会话' },
+  { id: 'find', time: '03:06', title: '发现', body: `找到 ${evolveFindings.length} 处反复出问题的地方` },
+  { id: 'edit', time: '03:18', title: '修改', body: '各开一个分支改插件，改完跑检查' },
+  { id: 'eval', time: '03:40', title: '评估', body: '改前改后做同一组题' },
+  { id: 'submit', time: '04:52', title: '申请上线', body: '检查都过了，等你批准' },
+  { id: 'open', time: '09:12', title: '你打开 ActSpace', body: `${evolveFindings.length} 条修改等你批准` },
+] as const;
 
 export const evolveFacts = [
   { title: '可修改范围', body: '工具、提示词、规则和 Skill。每个 Agent 各改各的。' },
