@@ -3,7 +3,7 @@ import { constants, watch, type FSWatcher, type Stats } from "node:fs";
 import { mkdir, open, readdir, rm, lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { hostLockConflict as conflict, readHostOwner, sameHostOwner as same, verifyHostOwner } from "@actspace/host-lock";
-import { processStartedAt, SessionWriterLease } from "@actspace/session-persistence-jsonl";
+import { processStartedAt, processStartedAtAsync, SessionWriterLease } from "@actspace/session-persistence-jsonl";
 import { isRecord, type HostLockOwner, type HostReplacementRequest } from "@actspace/shared/host-protocol";
 import { windowsAdminDirectory } from "./windows-admin-directory.js";
 import { writeDurableJson } from "./storage.js";
@@ -55,6 +55,9 @@ export class HostAdmin {
   readonly root: string;
   constructor(dataRoot: string, private readonly dispatch: (request: AdminRequest) => Promise<unknown>, private readonly options: LaunchOptions = {}) { this.root = join(dataRoot, "host-admin"); }
   async open(): Promise<void> {
+    // The lease needs this process's start time. On Windows finding it starts a PowerShell, and so does
+    // the directory check: asked for here, the two run at the same time and the lease uses this answer.
+    void processStartedAtAsync(process.pid);
     if (process.platform === "win32") await windowsAdminDirectory(this.root, true);
     else await mkdir(this.root, { recursive: true, mode: 0o700 });
     const info = await lstat(this.root);
