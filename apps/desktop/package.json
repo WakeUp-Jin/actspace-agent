@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@actspace/client": "workspace:*",
+    "@actspace/engine-driver": "workspace:*",
     "@actspace/host-lock": "workspace:*",
     "@actspace/sandbox": "workspace:*",
     "@actspace/shared": "workspace:*",

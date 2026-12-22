@@ -142,6 +142,7 @@ describe("layout tables", () => {
       resourceMonitorWindow: "resource-monitor-window.json",
       startupTheme: "startup-theme.json",
       localUpdateConfig: "local-update.json",
+      enginePaths: "engine-paths",
       remoteHosts: "remote-hosts.json",
       remoteHostCredentials: "remote-host-credentials.json",
       remoteSessionCache: "remote-session-cache",

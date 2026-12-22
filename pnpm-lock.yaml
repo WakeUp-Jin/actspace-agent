@@ -104,6 +104,9 @@ importers:
       '@actspace/client':
         specifier: workspace:*
         version: link:../../packages/client/client
+      '@actspace/engine-driver':
+        specifier: workspace:*
+        version: link:../../packages/external-engine/engine-driver
       '@actspace/host-lock':
         specifier: workspace:*
         version: link:../../packages/host/host-lock
