@@ -81,11 +81,19 @@ export const RULES = [
   { id: "cold-shadow", pattern: /rgba\(\s*31\s*,\s*45\s*,\s*61/g, hint: "阴影用 shadow-act-*（暖色基底）" },
   { id: "duration-literal", pattern: /(?<![\w-])duration-(?:\[[^\]]+\]|\d+)(?![\w-])/g, hint: "时长用 duration-(--motion-{fast,base,slow})" },
   {
-    // rise-in 带位移，播完后元素上还留着 transform：里面的内容当不了浏览器的滚动锚点，往上翻历史时正文会跳。
-    // 同一个类名字符串里要有 [overflow-anchor:none]，写在前面后面都行。
-    id: "rise-in-without-overflow-anchor-none",
-    pattern: /(?<!\[overflow-anchor:none\][^"'`\n]*)(?<![\w-])animate-\[rise-in_[^\]]*\](?![^"'`\n]*\[overflow-anchor:none\])/g,
-    hint: "用 rise-in 入场的元素同时写 [overflow-anchor:none]（front-中间消息区规范「入场动画」）",
+    // 入场动画（rise-in、fade-in）播完就不再作用在元素上。fill mode 写 both / forwards 的话，这个元素一直单独占一个合成层，
+    // 里面的文字是灰度抗锯齿，和别处不一样；rise-in 还会留下一个 transform，里面的内容当不了浏览器的滚动锚点，往上翻历史时正文会跳。
+    id: "entry-animation-retained",
+    pattern: /(?<![\w-])animate-\[(?:rise-in|fade-in)(?:_[^\]_]+)*_(?:both|forwards)(?:_[^\]_]+)*\]/g,
+    hint: "入场动画（rise-in、fade-in）的 fill mode 用 backwards，不用 both / forwards（front-中间消息区规范「入场动画」）",
+  },
+  {
+    // 消息行根元素上的 animation 只用来做入场（conversation/entry-animation.ts），换了别的关键帧也一样不能留着。
+    // 查的是和 message-row 写在同一个类名字符串里的 animate-[…]，写在前面后面都算；rise-in、fade-in 归上一条。
+    id: "message-row-animation-retained",
+    pattern:
+      /(?<=(?<![\w-])message-row(?![\w-])[^"'`\n]*)(?<![\w-])animate-\[(?!(?:rise-in|fade-in)_)[^\]_]+(?:_[^\]_]+)*_(?:both|forwards)(?:_[^\]_]+)*\]|(?<![\w-])animate-\[(?!(?:rise-in|fade-in)_)[^\]_]+(?:_[^\]_]+)*_(?:both|forwards)(?:_[^\]_]+)*\](?=[^"'`\n]*(?<![\w-])message-row(?![\w-]))/g,
+    hint: "消息行的入场动画 fill mode 用 backwards，不用 both / forwards（front-中间消息区规范「入场动画」）",
   },
   {
     id: "palette-color-literal",
@@ -134,6 +142,15 @@ export const CSS_BLOCK_RULES = [
     forbid: [],
     require: [/max-height\s*:\s*\d/, /overflow-y\s*:\s*auto/, /overflow-x\s*:\s*auto/],
     hint: "展开的 diff 必须在有界的滚动区域内（max-height + overflow-y: auto），长行横向滚动（overflow-x: auto）",
+  },
+  {
+    id: "markdown-stream-fade-retained",
+    file: "styles/markdown.css",
+    // 流式新块的淡入。留在块上的话，流式期间每个块各占一个合成层，结束的那一下整条回复文字的抗锯齿方式一起变。
+    selector: '&[data-streaming="true"] > *',
+    forbid: [/\b(?:both|forwards)\b/],
+    require: [],
+    hint: "流式新块的淡入 fill mode 用 backwards，不用 both / forwards（front-中间消息区规范「入场动画」）",
   },
 ];
 

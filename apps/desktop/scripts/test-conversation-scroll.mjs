@@ -49,9 +49,25 @@ try {
   assert.ok((await measure()).gap <= 1, "explicit jump should restore bottom follow");
   await toBottom.waitFor({ state: "hidden" });
 
+  // Entry animations are gone from the conversation once they have played. One that still applied after finishing would
+  // keep its element on a compositor layer of its own, where text is antialiased differently from the rest.
+  // The pinned prompt sits next to the scroll container, so the check starts from their common parent.
+  await page.getByTestId("pinned-turn-prompt").waitFor();
+  const retained = await viewport.evaluate(async (el) => {
+    const pane = el.parentElement;
+    // Let the ones that are still playing finish first. Spinners and other endless animations are not entry animations.
+    await Promise.all(pane.getAnimations({ subtree: true })
+      .filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().endTime))
+      .map((animation) => animation.finished.catch(() => {})));
+    return pane.getAnimations({ subtree: true })
+      .filter((animation) => animation.playState === "finished")
+      .map((animation) => `${animation.animationName} on ${animation.effect.target.getAttribute("class")}`);
+  });
+  assert.deepEqual(retained, [], "no finished animation should still apply to the conversation");
+
   // A turn above the viewport changes height while the top edge of the viewport cuts through a prompt card.
-  // The card keeps a transform from its entry animation, and Chromium cannot anchor to content inside it:
-  // the row has to opt out of scroll anchoring so that the content after it is used instead.
+  // The card played a rise-in when the session opened. Had that left a transform on the row, Chromium could not anchor
+  // to the content inside it, and the card would move with the turn above.
   const cardTop = (change) => viewport.evaluate(async (el, change) => {
     const frame = () => new Promise(requestAnimationFrame);
     const sections = [...el.querySelectorAll("section.message-turn")];

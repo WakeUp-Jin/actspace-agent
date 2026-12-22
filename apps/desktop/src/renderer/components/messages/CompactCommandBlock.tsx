@@ -16,7 +16,7 @@ export const CompactionRetryContext = createContext<(() => void) | undefined>(un
 // 默认（A1）：进行中两侧线向中间扫光；完成写清条数、token 与耗时，摘要去轨迹里看；失败是红色分隔线 + 重试。
 // 精灵模式（设置 › 外观）：进行中像素精灵把消息推到墙角；在屏上完成时先播一次收尾再换成完成行；失败时精灵瘫倒 + 重试。
 const BLOCK_CLASS =
-  "message-row compact-command-block w-full px-[var(--conversation-text-inset)] animate-[rise-in_220ms_ease_both] [overflow-anchor:none]";
+  "message-row compact-command-block w-full px-[var(--conversation-text-inset)] animate-[rise-in_220ms_ease_backwards]";
 // 颜色按状态二选一，不叠加：同一属性出现两个 utility 时生效的是 Tailwind 生成顺序。
 const DIVIDER_CLASS = "compact-command-divider flex w-full items-center gap-3 py-2 text-act-xs leading-4";
 const DIVIDER_LINE_CLASS = "compact-divider-line h-px min-w-6 flex-1";

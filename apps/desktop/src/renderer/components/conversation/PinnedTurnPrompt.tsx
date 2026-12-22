@@ -6,7 +6,7 @@ import { getLatestTodoMessage, pickActiveTurnId, userMessageSummary, type Conver
 // 叠加层不占布局，出现、消失都不会推动下面的消息。点它滚回这一轮（可编辑时直接进入编辑）。
 const PINNED_LAYER_CLASS = "pointer-events-none absolute inset-x-0 top-0 z-12";
 const PINNED_WRAP_CLASS =
-  "pointer-events-auto mx-auto bg-[image:var(--act-gradient-surface-fade)] pb-3 pt-2 animate-[fade-in_140ms_ease-out_both]";
+  "pointer-events-auto mx-auto bg-[image:var(--act-gradient-surface-fade)] pb-3 pt-2 animate-[fade-in_140ms_ease-out_backwards]";
 const PINNED_CARD_CLASS = "overflow-hidden rounded-act-lg border border-line bg-surface shadow-act-popover hover:border-line-strong";
 // 整行是一个按钮，左侧文字截断、右侧进度，ui/Button 的固定内边距和居中排版放不下这种布局。
 const PINNED_ROW_CLASS =

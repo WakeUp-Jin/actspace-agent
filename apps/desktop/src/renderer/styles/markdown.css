@@ -305,7 +305,11 @@
   & .katex-error { color: var(--act-color-danger) !important; font-family: var(--font-mono); }
 
   /* ---------- 流式：新块淡入、末尾渐显、呼吸圆点光标 ---------- */
-  &[data-streaming="true"] > * { animation: md-enter-fade 420ms ease-out both; }
+  /*
+   * fill mode 写 backwards，不写 both / forwards（pnpm check:frontend-tokens 会查）：那样流式期间每个块播完后还各占一个合成层，
+   * 里面的文字是灰度抗锯齿，流式结束的那一下整条回复的字一起换成次像素抗锯齿。
+   */
+  &[data-streaming="true"] > * { animation: md-enter-fade 420ms ease-out backwards; }
   & .md-tail-1 { opacity: 0.22; }
   & .md-tail-2 { opacity: 0.5; }
   & .md-tail-3 { opacity: 0.8; }

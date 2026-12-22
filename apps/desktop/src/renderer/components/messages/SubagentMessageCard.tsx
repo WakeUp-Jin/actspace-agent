@@ -9,7 +9,7 @@ import { Button } from "../ui/Button";
 type BackgroundNoticeMessage = Extract<MessageBlock, { kind: "background_notice" }>;
 
 // 来信卡片（front-子Agent与后台任务规范 §2.1）：头部与单行派发卡片一样，正文直接显示，超过 6 行折叠。
-const BLOCK_CLASS = "message-row subagent-message max-w-[var(--conversation-block-max-width)] px-[var(--conversation-text-inset)] animate-[rise-in_220ms_ease_both] [overflow-anchor:none] motion-reduce:animate-none";
+const BLOCK_CLASS = "message-row subagent-message max-w-[var(--conversation-block-max-width)] px-[var(--conversation-text-inset)] animate-[rise-in_220ms_ease_backwards] motion-reduce:animate-none";
 const CARD_CLASS = "overflow-hidden rounded-act-md border border-line bg-surface";
 const HEADER_CLASS =
   "group/message flex h-8 w-full min-w-0 items-center gap-2 bg-surface-subtle pr-2.5 pl-[7px] text-left transition-colors duration-(--motion-base) ease-in-out hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--act-color-focus-ring)]";
