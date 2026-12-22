@@ -1,16 +1,20 @@
 // 全程内存记录器。用法见 docs/tools/heap-monitor/README.md：
 //   ACTSPACE_INSPECT_MAIN=9229 pnpm dev            # 另一个终端先启动 app，打开调试端口
 //   node scripts/diagnostics/heap-monitor/monitor.mjs tmp/heap/<runN> [--wait-new]
-// 1. 等主进程 inspector（127.0.0.1:9229）出现，连上后每 500ms 采样一次；界面进程（9230）出现后也连上。
+// 1. 等主进程 inspector（127.0.0.1:9229）出现，连上后每 500ms 采样一次；界面进程（9230）和本机服务进程（9231）出现后也连上。
 // 2. 全程开着 V8 分配采样（含已被 GC 回收的对象），结束时保存，用来回答「谁分配了这么多」。
 // 3. 收到 SIGINT / SIGTERM，或者 app 退出时，停止采样并写出全部数据。
 import { mkdirSync, createWriteStream, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { cpus } from "node:os";
 import { join } from "node:path";
+import { MAIN_PROBE, SERVICE_PROBE } from "./probes.mjs";
 
 const outDir = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? `tmp/heap/run-${Date.now()}`;
 mkdirSync(outDir, { recursive: true });
 const MAIN_PORT = Number(process.env.ACTSPACE_INSPECT_MAIN ?? 9229), RENDERER_PORT = MAIN_PORT + 1, INTERVAL = 500;
+// 和 scripts/run-electron-dev.mjs 一致：单独设了 ACTSPACE_INSPECT_SERVICE 就用它，否则是主进程端口 +2。
+const SERVICE_PORT = Number(process.env.ACTSPACE_INSPECT_SERVICE ?? MAIN_PORT + 2);
 const samples = createWriteStream(join(outDir, "samples.jsonl"));
 const log = (...args) => console.log(new Date().toISOString().slice(11, 19), ...args);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -22,12 +26,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const WebSocket = createRequire(new URL("../../../apps/desktop/package.json", import.meta.url))("ws");
 
 class Cdp {
-  constructor(url) { this.url = url; this.nextId = 1; this.pending = new Map(); this.closed = false; }
+  constructor(url, name) { this.url = url; this.name = name; this.nextId = 1; this.pending = new Map(); this.closed = false; this.saving = Promise.resolve(); }
   async open() {
     this.ws = new WebSocket(this.url, { perMessageDeflate: false, maxPayload: 0 });
     await new Promise((resolve, reject) => { this.ws.onopen = resolve; this.ws.onerror = reject; });
-    this.ws.onmessage = (message) => { const data = JSON.parse(String(message.data)); const done = this.pending.get(data.id); if (done) { this.pending.delete(data.id); done(data); } };
-    this.ws.onclose = (event) => { this.closed = true; this.closeInfo = `code ${event.code} ${String(event.reason ?? "")}`.trim(); if (!stopping) log(`连接断开（${this.closeInfo}）`); for (const done of this.pending.values()) done({ error: { message: "closed" } }); this.pending.clear(); };
+    this.ws.onmessage = (message) => {
+      const data = JSON.parse(String(message.data));
+      const done = this.pending.get(data.id);
+      if (done) { this.pending.delete(data.id); done(data); }
+      else if (data.method) this.onEvent?.(data.method);
+    };
+    this.ws.onclose = (event) => { this.closed = true; this.closeInfo = `code ${event.code} ${String(event.reason ?? "")}`.trim(); if (!stopping && !this.released) log(`${this.name}：连接断开（${this.closeInfo}）`); for (const done of this.pending.values()) done({ error: { message: "closed" } }); this.pending.clear(); };
     return this;
   }
   send(method, params = {}, timeoutMs = 60_000) {
@@ -39,6 +48,8 @@ class Cdp {
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
+  /** 我们自己断开，让对面的进程退出；不是意外断线，不用报。 */
+  release() { this.released = true; this.closed = true; this.ws.close(); }
 }
 
 async function targets(port) {
@@ -46,49 +57,85 @@ async function targets(port) {
 }
 const SAMPLING = { samplingInterval: 32768, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true };
 
-// 主进程里执行：所有 Electron 进程的内存 / CPU + 主进程 V8 堆。includeCommandLineAPI 让表达式里能用 require。
-const MAIN_PROBE = `(() => {
-  const { app } = require("electron"); const v8 = require("v8");
-  const m = process.memoryUsage(); const h = v8.getHeapStatistics();
-  return JSON.stringify({
-    main: { rss: m.rss, heapUsed: m.heapUsed, heapTotal: m.heapTotal, external: m.external, arrayBuffers: m.arrayBuffers, heapLimit: h.heap_size_limit, mallocedMemory: h.malloced_memory },
-    processes: app.getAppMetrics().map((p) => ({ pid: p.pid, type: p.type, name: p.name, cpu: p.cpu.percentCPUUsage, workingSetKB: p.memory.workingSetSize, peakKB: p.memory.peakWorkingSetSize })),
-  });
-})()`;
+// 连着调试器的 Node 进程（主进程、服务进程）退出前会一直等调试器断开，终端里停在
+// 「Waiting for the debugger to disconnect...」。让它开始等的时候通知一声：这时分配采样还取得到，
+// 存下最后一段再断开，它才退得掉。不这样做，退出 app 时主进程会一直停在那里。
+// 要了这个通知，进程在断开之前仍然执行发过去的表达式，哪怕它已经收尾完：每次采样问的那一句因此有限制，见 probes.mjs。
+async function notifyBeforeExit(cdp, onExiting) {
+  cdp.onEvent = (method) => { if (method === "NodeRuntime.waitingForDisconnect") void onExiting(); };
+  await cdp.send("NodeRuntime.notifyWhenWaitingForDisconnect", { enabled: true });
+}
 
-let main, renderer, stopping = false;
+let main, renderer, service, stopping = false;
 const startedAt = Date.now();
 
 async function connectRenderer() {
   const list = await targets(RENDERER_PORT);
   const page = list?.find((target) => target.type === "page" && !target.url.startsWith("devtools://"));
   if (!page) return;
-  renderer = await new Cdp(page.webSocketDebuggerUrl).open();
+  renderer = await new Cdp(page.webSocketDebuggerUrl, "renderer").open();
   renderer.url = page.url;
   await renderer.send("HeapProfiler.enable");
   await renderer.send("HeapProfiler.startSampling", SAMPLING);
   log(`界面进程已连接：${page.url}`);
 }
 
+// 服务进程会重启（更新插件、改设置之后），也可能比主进程晚起来：连不上或者断了，下一轮再连。
+async function connectService() {
+  const target = (await targets(SERVICE_PORT))?.[0];
+  if (!target?.webSocketDebuggerUrl) return;
+  const cdp = await new Cdp(target.webSocketDebuggerUrl, "service").open();
+  await notifyBeforeExit(cdp, async () => {
+    // 正在收尾时不用管：finish() 会存这一段，记录器退出时连接跟着断开。
+    if (stopping) return;
+    await saveChunk("service", cdp, false);
+    cdp.release();
+    log(`服务进程退出，分配采样已保存到第 ${chunkIndex.service} 段；它重启之后会接着录`);
+  });
+  await cdp.send("HeapProfiler.enable");
+  await cdp.send("HeapProfiler.startSampling", SAMPLING);
+  service = cdp;
+  log(`服务进程已连接：127.0.0.1:${SERVICE_PORT}`);
+}
+
+// CPU 和 Electron 的 percentCPUUsage 用同一个单位：占整台机器的百分比，一个线程跑满是 100 / 核数。
+const CORES = cpus().length;
+let serviceCpu;
+function serviceCpuPercent(pid, micros, at) {
+  const before = serviceCpu;
+  serviceCpu = { pid, micros, at };
+  if (!before || before.pid !== pid || at <= before.at) return 0;
+  return (micros - before.micros) / ((at - before.at) * 10) / CORES;
+}
+
 // 分配采样按段保存：录十几分钟后一次导出，界面进程的采样会大到传输途中连接被关掉（run5）。
 // 每段 CHUNK_MS 停一次、存成 <name>-<序号>.heapprofile、立刻重开；分析时把各段合并。
 const CHUNK_MS = 60_000;
-const chunkIndex = { main: 0, renderer: 0 };
-async function saveChunk(name, cdp, restart) {
-  if (!cdp || cdp.closed) return false;
-  const result = await cdp.send("HeapProfiler.stopSampling", {}, 120_000);
-  if (restart && !cdp.closed) await cdp.send("HeapProfiler.startSampling", SAMPLING);
-  if (!result.result?.profile) { log(`${name}：第 ${chunkIndex[name] + 1} 段采样失败 ${JSON.stringify(result.error)}${cdp.closeInfo ? `（${cdp.closeInfo}）` : ""}`); return false; }
-  const file = `${name}-${String(++chunkIndex[name]).padStart(3, "0")}.heapprofile`;
-  writeFileSync(join(outDir, file), JSON.stringify(result.result.profile));
-  return true;
+const chunkIndex = { main: 0, renderer: 0, service: 0 };
+// 一条连接上的保存排队做：进程退出的通知可能正好落在定时保存中间。
+function saveChunk(name, cdp, restart) {
+  if (!cdp) return Promise.resolve(false);
+  const saved = cdp.saving.then(async () => {
+    if (cdp.closed) return false;
+    const result = await cdp.send("HeapProfiler.stopSampling", {}, 120_000);
+    if (restart && !cdp.closed) await cdp.send("HeapProfiler.startSampling", SAMPLING);
+    if (!result.result?.profile) { log(`${name}：第 ${chunkIndex[name] + 1} 段采样失败 ${JSON.stringify(result.error)}${cdp.closeInfo ? `（${cdp.closeInfo}）` : ""}`); return false; }
+    const file = `${name}-${String(++chunkIndex[name]).padStart(3, "0")}.heapprofile`;
+    writeFileSync(join(outDir, file), JSON.stringify(result.result.profile));
+    return true;
+  });
+  cdp.saving = saved.catch(() => false);
+  return saved;
 }
 
 async function finish(reason) {
   if (stopping) return; stopping = true;
   log(`停止记录（${reason}），保存最后一段分配采样…`);
-  for (const [name, cdp] of [["main", main], ["renderer", renderer]]) {
-    if (!cdp || cdp.closed) { log(`${name}：连接已断开，最后一段拿不到（已存 ${chunkIndex[name]} 段）`); continue; }
+  for (const [name, cdp] of [["main", main], ["renderer", renderer], ["service", service]]) {
+    if (!cdp) continue;
+    await cdp.saving;
+    if (cdp.released) { log(`${name}：分配采样已保存，共 ${chunkIndex[name]} 段`); continue; }
+    if (cdp.closed) { log(`${name}：连接已断开，最后一段拿不到（已存 ${chunkIndex[name]} 段）`); continue; }
     if (await saveChunk(name, cdp, false)) log(`${name}：分配采样已保存，共 ${chunkIndex[name]} 段`);
   }
   await new Promise((resolve) => samples.end(resolve));
@@ -103,9 +150,10 @@ const existing = process.argv.includes("--wait-new") ? (await targets(MAIN_PORT)
 log(existing ? `忽略当前正在运行的 app，等你重启…` : `等待主进程 inspector 127.0.0.1:${MAIN_PORT} …`);
 for (;;) {
   const list = await targets(MAIN_PORT);
-  if (list?.[0]?.webSocketDebuggerUrl && list[0].id !== existing) { main = await new Cdp(list[0].webSocketDebuggerUrl).open(); break; }
+  if (list?.[0]?.webSocketDebuggerUrl && list[0].id !== existing) { main = await new Cdp(list[0].webSocketDebuggerUrl, "main").open(); break; }
   await sleep(300);
 }
+await notifyBeforeExit(main, () => finish("app 已退出"));
 await main.send("HeapProfiler.enable");
 await main.send("HeapProfiler.startSampling", SAMPLING);
 log("主进程已连接，开始记录");
@@ -117,24 +165,40 @@ while (!stopping) {
     lastChunk = tick;
     await saveChunk("main", main, true);
     if (renderer && !renderer.closed) await saveChunk("renderer", renderer, true);
+    if (service && !service.closed) await saveChunk("service", service, true);
   }
   if ((!renderer || renderer.closed) && tick - startedAt > 0) await connectRenderer().catch(() => undefined);
+  if (!service || service.closed) await connectService().catch(() => undefined);
+  // 两个进程同时问：一边的线程忙，不拖慢另一边的读数。
   const evalStart = Date.now();
-  const probe = await main.send("Runtime.evaluate", { expression: MAIN_PROBE, includeCommandLineAPI: true, returnByValue: true }, 30_000);
-  // 主线程忙的时候这个往返会变长：它近似「主进程事件循环被占住多久」。
-  const mainLagMs = Date.now() - evalStart;
+  const [probe, serviceProbe] = await Promise.all([
+    main.send("Runtime.evaluate", { expression: MAIN_PROBE, includeCommandLineAPI: true, returnByValue: true }, 30_000).then((result) => ({ result, lagMs: Date.now() - evalStart })),
+    service && !service.closed
+      ? service.send("Runtime.evaluate", { expression: SERVICE_PROBE, returnByValue: true }, 30_000).then((result) => ({ result, lagMs: Date.now() - evalStart, at: Date.now() }))
+      : undefined,
+  ]);
+  if (stopping) break;
+  // 主线程忙的时候这个往返会变长：它近似「主进程事件循环被占住多久」。服务进程的同理。
+  const mainLagMs = probe.lagMs;
   if (main.closed) { await finish("app 已退出"); break; }
-  const value = probe.result?.result?.value;
-  const row = { t: tick - startedAt, mainLagMs, ...(value ? JSON.parse(value) : { error: JSON.stringify(probe.error ?? probe.result?.exceptionDetails?.text) }) };
+  const value = probe.result.result?.result?.value;
+  const row = { t: tick - startedAt, mainLagMs, ...(value ? JSON.parse(value) : { error: JSON.stringify(probe.result.error ?? probe.result.result?.exceptionDetails?.text) }) };
   if (renderer && !renderer.closed) {
     const usage = await renderer.send("Runtime.getHeapUsage", {}, 5_000);
     if (usage.result) row.renderer = { heapUsed: usage.result.usedSize, heapTotal: usage.result.totalSize };
   }
+  const serviceValue = serviceProbe?.result.result?.result?.value;
+  if (typeof serviceValue === "string") {
+    const { cpuMicros, ...memory } = JSON.parse(serviceValue);
+    row.service = { ...memory, cpu: serviceCpuPercent(memory.pid, cpuMicros.user + cpuMicros.system, serviceProbe.at) };
+    row.serviceLagMs = serviceProbe.lagMs;
+  }
   samples.write(JSON.stringify(row) + "\n");
   if (tick - lastPrint > 10_000 && row.processes) {
     lastPrint = tick;
-    const total = row.processes.reduce((sum, p) => sum + p.workingSetKB, 0) / 1024;
-    log(`总 ${total.toFixed(0)}MB · 主进程堆 ${(row.main.heapUsed / 1048576).toFixed(0)}MB · 界面堆 ${row.renderer ? (row.renderer.heapUsed / 1048576).toFixed(0) + "MB" : "—"} · 主线程延迟 ${mainLagMs}ms`);
+    const total = (row.processes.reduce((sum, p) => sum + p.workingSetKB, 0) * 1024 + (row.service?.rss ?? 0)) / 1048576;
+    const heap = (bytes) => bytes === undefined ? "—" : (bytes / 1048576).toFixed(0) + "MB";
+    log(`总 ${total.toFixed(0)}MB · 主进程堆 ${heap(row.main.heapUsed)} · 界面堆 ${heap(row.renderer?.heapUsed)} · 服务进程堆 ${heap(row.service?.heapUsed)} · 主线程延迟 ${mainLagMs}ms`);
   }
   await sleep(Math.max(0, INTERVAL - (Date.now() - tick)));
 }
