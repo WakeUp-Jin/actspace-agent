@@ -65,3 +65,16 @@ console.log(JSON.stringify({ loggedIn: true }));
     await rm(home, { recursive: true, force: true });
   }
 }
+
+it("does not reuse a pending login check for a different executable", async () => {
+  const detect = vi.fn().mockResolvedValueOnce({ available: true, command: "/old/cli" })
+    .mockResolvedValueOnce({ available: true, command: "/new/cli" });
+  let finish!: (ready: boolean) => void;
+  const login = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(true);
+  const probe = engineProbe({ detect }, login);
+  const old = probe("codex");
+  await vi.waitFor(() => expect(login).toHaveBeenCalledOnce());
+  expect(await probe("codex")).toBe(true);
+  finish(false);
+  expect(await old).toBe(false);
+});

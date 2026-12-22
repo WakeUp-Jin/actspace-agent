@@ -45,6 +45,7 @@ function check(input: unknown, fields: Fields, reason: string): string | null {
   return matches(input, fields) ? null : reason;
 }
 
+const engineId: IpcGuard = input => input === "codex" || input === "claude-code" ? null : "Invalid engine";
 const shape = (fields: Fields, reason: string): IpcGuard => (input) => check(input, fields, reason);
 const contextShape = (fields: Fields, reason: string): IpcGuard => input => {
   const invalid = check(input, fields, reason);
@@ -401,6 +402,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.agents.create, shape({ name: "string", description: "string?", avatar: avatarField, model: optional(agentModelRef) }, "Invalid Agent")],
   [contract.agents.update, shape({ agentId: idField, patch: nested({ name: "string?", description: "string?", avatar: avatarField, model: optional(agentModelRef), engineModel: value => value === undefined || nested({ model: "string?", effort: "string?" })(value) }) }, "Invalid Agent update")],
   // 外部引擎（Claude Code、Codex）的本机状态
+  [contract.engines.getPath, engineId],
+  [contract.engines.selectPath, engineId],
+  [contract.engines.resetPath, engineId],
   [contract.engines.detect, shape({ engine: oneOf(["claude-code", "codex"]) }, "Invalid engine")],
   [contract.engines.models, shape({ engine: oneOf(["claude-code", "codex"]) }, "Invalid engine")],
   [contract.agents.promote, shape({ agentId: idField, name: "string?" }, "Invalid Agent promotion")],

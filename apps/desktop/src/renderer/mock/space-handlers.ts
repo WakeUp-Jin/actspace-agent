@@ -4,6 +4,7 @@ import {
   assembleSpaceStats,
   type SpaceUsageStats,
   type AgentRecord,
+  type AgentEngine,
   type ChannelInput,
   type ChannelView,
   type SourceDefinition,
@@ -190,6 +191,14 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
 
   // 外部引擎的本机状态：`&codex=missing`、`&claude=missing` 模拟没装；`&codexModels=fail` 模拟读不到模型列表。
   const query = () => (typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search));
+  const selected = new Set<AgentEngine>();
+  const missingEngine = (engine: AgentEngine) => !selected.has(engine) && query().get(engine === "codex" ? "codex" : "claude") === "missing";
+  const pathState = (engine: AgentEngine) => {
+    const name = engine === "codex" ? "codex" : "claude";
+    if (missingEngine(engine)) return { custom: false, reason: "未找到可用的命令。" };
+    const custom = selected.has(engine);
+    return { custom, path: (custom ? "/opt/custom/bin/" : "/usr/local/bin/") + name };
+  };
   const CLAUDE_MODELS = [["opus", "Opus 5.5"], ["fable", "Fable 5.2"], ["sonnet", "Sonnet 5.5"], ["haiku", "Haiku 5.5"]]
     .map(([id, label]) => ({ id, label, efforts: ["low", "medium", "high", "xhigh", "max"] }));
   const CODEX_MODELS = [
@@ -199,13 +208,22 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
 
   return {
     engines: {
+      getPath: async engine => pathState(engine),
+      selectPath: async engine => {
+        selected.add(engine);
+        return { state: pathState(engine) };
+      },
+      resetPath: async engine => {
+        selected.delete(engine);
+        return pathState(engine);
+      },
       detect: async ({ engine }) => {
-        const missing = query().get(engine === "codex" ? "codex" : "claude") === "missing";
+        const missing = missingEngine(engine);
         return missing ? { available: false } : { available: true };
       },
       models: async ({ engine }) => {
         const params = query();
-        if (params.get(engine === "codex" ? "codex" : "claude") === "missing") return [];
+        if (missingEngine(engine)) return [];
         if (engine === "codex") return params.get("codexModels") === "fail" ? [] : CODEX_MODELS;
         return CLAUDE_MODELS;
       },
