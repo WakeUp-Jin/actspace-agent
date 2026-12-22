@@ -16,7 +16,7 @@
 
 **Key Actions:**
 
-- **技术债表**「测试套件遗留」的「测试 / 耗时」一行整行换掉。原来那行是 2026-12-19 量的（全量约 23 分钟），这三天里性能清单「启动」S1 等几项合进了 `main`，数字已经对不上。新的一行写了 2026-12-22 的数、现在慢在哪、三件可以做的事。
+- **技术债表**「测试套件遗留」的「测试 / 耗时」一行整行换掉。原来那行是 2026-12-19 量的（全量约 23 分钟），这三天里性能清单「启动」S1、渲染端测试换池等几项合进了 `main`，数字已经对不上。新的一行写了 2026-12-22 的数、现在慢在哪、三件可以做的事。
 - **`docs/CICD.md`** 的 `test-packages` 一条：补上 2026-12-22 这一轮 CI 的耗时。
 - **`agent-testing.md`**：「整套测试在 4 核机器上要二十多分钟」改成 13 分钟左右，指到技术债表那一行。
 
@@ -78,7 +78,10 @@
 
 `passive.test.ts` 里 git 起了多少次：在 `PATH` 最前面放一个记一行日志再转给真 git 的脚本，25 条用例一共 4,537 次，git 自己的运行时间合计 7.7 秒。`spawn` 的 27 秒是主线程停在启动子进程这一步上的时间（同步的 `fork` 加 `exec`），平均每次 6 毫秒。
 
-**和 2026-12-19 比，快在哪。** `scripts/run-tests.mjs` 和 `scripts/run-script-tests.mjs` 这三天没有改过，分批和并发没变。变的是启动真实 Host 的用例：S1（2026-12-20，`356cbcb2`）之后 Host 启动和原地应用插件修改不再重新解析内置插件的模块。`plugin-roundtrip.test.ts` 在 CI 上从 295 秒到 150 秒，`check-command.test.ts` 从 174 秒到 89 秒，`host-roundtrip-process.test.mjs` 单独跑从 507 秒到 225 秒。
+**和 2026-12-19 比，快在哪。** `scripts/run-tests.mjs` 和 `scripts/run-script-tests.mjs` 这三天没有改过，分批和并发没变。变的是用例本身，有两处，各占多少没有分开量：
+
+- 启动真实 Host 的用例：S1（2026-12-20，`356cbcb2`）之后 Host 启动和原地应用插件修改不再重新解析内置插件的模块。`plugin-roundtrip.test.ts` 在 CI 上从 295 秒到 150 秒，`check-command.test.ts` 从 174 秒到 89 秒，`host-roundtrip-process.test.mjs` 单独跑从 507 秒到 225 秒。
+- 桌面端的测试：2026-12-21 不渲染组件的 `.test.ts` 改到 node 里跑，2026-12-22 要 DOM 的文件换到 vmForks 池。这两次的数不是这一轮量的，在 `20261221-2045-renderer-test-speed.md` 和 `20261222-1800-vitest-5-upgrade.md` 里（换池前后桌面端一遍约 227 秒和 133 秒）。
 
 ### 🧠 Design Intent (Why)
 
