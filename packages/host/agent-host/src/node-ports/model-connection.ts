@@ -7,6 +7,7 @@ import type { PiAiModelFacts } from "@actspace/llm-pi-ai";
 export type ModelSettings = Pick<ServiceSettings, "current" | "read" | "prepareModels" | "modelCatalog">;
 /** Effective model facts (user override > provider facts > catalog) for one published model. Unknown stays null / undefined. */
 export type HostModelFacts = {
+  readonly defaultSpeed?: import("@actspace/shared").ModelSpeed;
   readonly modelFacts: PiAiModelFacts;
   readonly pricing: ModelPricingBinding;
 };
@@ -28,6 +29,7 @@ export function connectionTable({ models }: ServiceSettingsV4, read: (id: string
     // 自定义连接的 definition.provider 可能只是旧模型键的兼容前缀。
     const template = templateForConnection(connection);
     facts.set(entry, {
+      defaultSpeed: def.capabilities.defaultSpeed,
       pricing: {
         providerId: isRelayTemplate(template) ? id : template.id, connectionId: id, modelKey: def.key, multiplier: def.effective?.multiplier,
         configured: def.effective?.rates ?? undefined, configuredByUser: def.effective?.sources.rates === "user",

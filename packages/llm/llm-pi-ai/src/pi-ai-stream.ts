@@ -99,6 +99,7 @@ export async function streamPiAi(options: PiAiConnectionOptions, input: LlmAdapt
       const onPayload = (payload: Record<string, unknown>) => {
         const body = !target.known ? withReasoningPayload(payload, wireApi, options.providerId, requestOptions) : automaticReasoning ? withoutReasoningPayload(payload) : payload;
         if (deepseek) validateDeepSeekPayload(body);
+        if (requestOptions.speed === "fast" && wireApi !== "anthropic-messages") return { ...body, service_tier: "fast" };
         return body;
       };
       const events = models.streamSimple(resolved, context, { apiKey: input.credential.apiKey, signal: input.signal, maxRetries: 0, maxRetryDelayMs: 0, ...(input.request.tools.length && requestOptions.toolChoice ? { toolChoice: requestOptions.toolChoice } : {}), temperature: requestOptions.temperature, maxTokens: requestOptions.maxTokens ?? Math.min(32_768, options.modelFacts?.maxTokens ?? 32_768), reasoning, sessionId: input.request.sessionId, ...(wireApi === "anthropic-messages" ? { cacheRetention: options.cacheRetention ?? requestOptions.cacheRetention ?? "short" } : {}), onPayload, headers: input.credential.headers, ...(fetch === undefined ? {} : { fetch }) } as never);

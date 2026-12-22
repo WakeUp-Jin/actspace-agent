@@ -9,6 +9,7 @@ import type {
   ContextUsageSnapshot,
   FileReference,
   ModelReasoningEffort,
+  ModelSpeed,
   ModelSelectionId,
   ResponseAnnotationReference,
   SessionRunLocation,
@@ -27,9 +28,9 @@ export type ComposerSendOptions = {
   fileReferences?: FileReference[];
   responseAnnotations?: ResponseAnnotationReference[];
 } & (
-  | { model: ModelSelectionId; thinkingEnabled: boolean; reasoningEffort?: ModelReasoningEffort }
+  | { model: ModelSelectionId; thinkingEnabled: boolean; speed?: ModelSpeed; reasoningEffort?: ModelReasoningEffort }
   // 外部引擎和服务器 Agent 由名册或对端选模型，输入框不提供本机模型选项。
-  | { model?: never; thinkingEnabled?: never; reasoningEffort?: never }
+  | { model?: never; thinkingEnabled?: never; speed?: never; reasoningEffort?: never }
 );
 
 export type ComposerWorkspaceOption = {

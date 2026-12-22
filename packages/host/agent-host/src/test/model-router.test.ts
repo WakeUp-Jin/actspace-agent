@@ -126,3 +126,25 @@ it("keeps contextWindow null when no layer knows it, and unknown input out of th
   expect(call.request.contextWindow).toBeNull();
   expect(call.facts).toEqual({ contextWindow: null, maxTokens: null });
 });
+
+it("scopes default speed and session overrides to a single installation", async () => {
+  const store = await fixture({ id: "a", type: "openai-completions", baseUrl: "https://a.example", key: "ka", models: ["alias"] },
+    { id: "b", type: "openai-responses", baseUrl: "https://b.example", key: "kb", models: ["alias"] });
+  const router = new HostModelRouter(store, { readArtifact: vi.fn() });
+  onTestFinished(() => router.dispose());
+  const key = Object.values(store.current.models.definitions).find(def => def && store.current.models.installed[def.key]?.connectionId === "a")!.key;
+  const prepare = (model: string, speed?: "default" | "fast") => router.prepare({
+    request: { routeId: "default", requestId: "s", model, credentialRef: "fixture", messages: [], tools: [], options: { speed } },
+    signal: new AbortController().signal,
+  });
+  await store.commit(store.revision, ["models"], ({ settings }) => {
+    settings.models.overrides = { [key]: { fast: true, defaultSpeed: "fast" } };
+  });
+  const fast = prepare("a/alias");
+  expect(fast.request.options.speed).toBe("fast");
+  expect(prepare("a/alias", "default").request.options.speed).not.toBe("fast");
+  expect(prepare("b/alias", "fast").request.options.speed).not.toBe("fast");
+  await store.commit(store.revision, ["models"], ({ settings }) => { settings.models.overrides = {}; });
+  expect(prepare("a/alias", "fast").request.options.speed).not.toBe("fast");
+  expect(fast.forAttempt!({ ...fast.request, requestId: "retry" }).request.options.speed).toBe("fast");
+});

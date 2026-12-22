@@ -1031,8 +1031,8 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       workspaceRoot: selectedWorkspaceRoot ?? undefined, runLocation, branch: selectedBranch ?? undefined, agentForm: "agent",
     }, true))?.meta.id;
     if (!sessionId || activeSessionIdRef.current !== sessionId) throw new Error("会话已切换。");
-    const { model, thinkingEnabled, reasoningEffort, selectedSkills } = options;
-    const configured = await taskCommand({ sessionId, op: "configure", configuration: { model, thinkingEnabled, reasoningEffort, selectedSkillIds: selectedSkills } }).catch(() => false);
+    const { model, thinkingEnabled, speed, reasoningEffort, selectedSkills } = options;
+    const configured = await taskCommand({ sessionId, op: "configure", configuration: { model, thinkingEnabled, speed, reasoningEffort, selectedSkillIds: selectedSkills } }).catch(() => false);
     if (activeSessionIdRef.current !== sessionId) throw new Error("会话已切换。");
     if (!configured) {
       if (!selectedSessionId) setComposerNotice({ sessionId, text: "无法确认会话模型，请检查模型后重新选择窗口。" });

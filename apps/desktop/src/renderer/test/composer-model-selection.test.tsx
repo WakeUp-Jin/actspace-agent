@@ -40,6 +40,21 @@ const flush = () => act(async () => { await new Promise((resolve) => setTimeout(
 afterEach(cleanup);
 
 describe("useComposerModel saved selection", () => {
+  it("restores an explicit speed independently of effort and clears it when following the model", async () => {
+    const models = [MODELS[0], { ...MODELS[1], capabilities: { ...MODELS[1].capabilities, defaultSpeed: "fast" as const } }];
+    const { result, command } = setup(storeWith({ s: { ...LOW, speed: "default" } }), "s", { models });
+    expect(result.current.speed).toMatchObject({ defaultSpeed: "fast", value: "default" });
+    expect(command).not.toHaveBeenCalled();
+    act(() => result.current.speed!.onChange("fast"));
+    await flush();
+    expect(command).toHaveBeenLastCalledWith(expect.objectContaining({ configuration: expect.objectContaining({ speed: "fast", reasoningEffort: "low" }) }));
+    act(() => result.current.speed!.onChange(undefined));
+    await flush();
+    expect(command).toHaveBeenLastCalledWith({ sessionId: "s", op: "configure", configuration: { model: "kimi:two", thinkingEnabled: true, reasoningEffort: "low", selectedSkillIds: [] } });
+    act(() => result.current.selectModel("kimi:one"));
+    expect(result.current.speed).toBeUndefined();
+  });
+
   it("shows the saved model and thinking effort and writes nothing on open or refresh", async () => {
     const store = storeWith({ s: LOW });
     const first = setup(store, "s");

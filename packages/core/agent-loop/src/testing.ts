@@ -43,6 +43,7 @@ export async function runToolStreamFixture(options: {
   deltas?: boolean;
   resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver;
   thinkingEnabled?: boolean;
+  speed?: import("@actspace/shared").ModelSpeed;
   reasoningEffort?: import("@actspace/shared").ModelReasoningEffort;
   onRequest?: (options: import("@actspace/llm-service").LlmRequestOptions) => void;
   onMessages?: (messages: readonly import("@actspace/llm-service").LlmMessage[]) => void;
@@ -122,7 +123,7 @@ export async function runToolStreamFixture(options: {
   });
   try {
     await options.onLoop?.(loop, inbox);
-    const result = await loop.runTurn({ content: options.content ?? "Read fixture", mode: options.mode, thinkingEnabled: options.thinkingEnabled, reasoningEffort: options.reasoningEffort, agentRunId: options.agentRunId ?? "run-test", ...(options.wake ? { wake: true } : {}) });
+    const result = await loop.runTurn({ content: options.content ?? "Read fixture", mode: options.mode, thinkingEnabled: options.thinkingEnabled, speed: options.speed, reasoningEffort: options.reasoningEffort, agentRunId: options.agentRunId ?? "run-test", ...(options.wake ? { wake: true } : {}) });
     if (options.followup) await loop.runTurn({ content: "Continue without tools", mode: options.mode });
     return { result, events, journal: [...session.journal.events], header: session.header, registry };
   } finally { options.onJournal?.([...session.journal.events]); await session.close(); await handle.dispose(100); }
