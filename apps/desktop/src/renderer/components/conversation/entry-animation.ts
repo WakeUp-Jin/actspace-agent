@@ -21,6 +21,14 @@ interface EntryBatch {
 
 let batch: EntryBatch | null = null;
 
+/**
+ * 挂回来的历史轮（往上翻、点导航跳过去、定位批注时才挂载的，见 `mounted-turns.ts`）挂载后调用一次：这一轮里现在已有的行都不播入场。
+ * 它们早就在会话里，而且多半马上就会滚进视野，等不到 `settleEntryAnimations` 的那段时间过去。
+ */
+export function skipEntryAnimations(turn: Element): void {
+  turn.querySelectorAll<HTMLElement>(".message-row").forEach((row) => { row.style.setProperty("animation", "none"); });
+}
+
 /** 一轮挂载后调用一次（只查 DOM，不读布局）：这一轮里现在已有的行，过了入场的时间还没开始播的，以后不再播。 */
 export function settleEntryAnimations(turn: Element): void {
   const rows = Array.from(turn.querySelectorAll<HTMLElement>(".message-row"));

@@ -15,9 +15,11 @@ export type ResponseAnnotationContextValue = {
   /** 原文高亮加深的那一条（悬停卡片条目或定位中），草稿和已发送都可以。 */
   activeAnnotationId: string | null;
   setActiveAnnotationId: (annotationId: string | null) => void;
-  /** 在已渲染的回复里定位原文；回复不在已加载历史里或前后文对不上时返回 null。 */
+  /** 在已渲染的回复里定位原文；回复不在 DOM 里（没加载，或所在的轮没挂载）或前后文对不上时返回 null。 */
   resolveRange: (annotation: ResponseAnnotationReference) => Range | null;
-  /** 滚到原文并短暂加深高亮。 */
+  /** 能不能定位到原文：原文找得到，或者回复已加载、只是所在的轮没挂载（定位时再挂上）。 */
+  canLocate: (annotation: ResponseAnnotationReference) => boolean;
+  /** 滚到原文并短暂加深高亮。原文所在的轮没挂载就先挂上。 */
   locateAnnotation: (annotation: ResponseAnnotationReference) => void;
   /** 滚到草稿原文，再打开它的评论框。 */
   editAnnotation: (annotationId: string) => void;
