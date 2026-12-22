@@ -123,6 +123,11 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
   - `.test.ts` 要用 DOM（`renderHook`、`document`、`localStorage`）或 mock bridge 时，在文件第一行写 `// @vitest-environment jsdom`，这个文件就和 `.test.tsx` 一样。新写的 `.test.ts` 报 `document is not defined`、`window is not defined`、`overrideBridge() called before setupBridge()` 时加这一行。
   - 在 node 里能通过、但被测代码按 `typeof window` 分了支的，也加这一行，让它走浏览器里走的那一支（`test/mock-bridge.test.ts` 就是这样）。
   - 配置按这行注释把这些 `.test.ts` 和 `.test.tsx` 放进同一个 project（`renderer`），其余的 `.test.ts` 在 `renderer-logic`。Vitest 和配置都是在整个文件里找 `@vitest-environment <环境>` 这串字，不只看第一行：跑在 node 里的 `.test.ts`，用例名和普通注释里都不要写出这串字。
+- 要 DOM 的测试（`renderer` 这个 project）跑在 Vitest 的 vmForks 池里：一个 worker 进程接着跑多个测试文件，每个文件一个新的 vm 上下文，全局对象就是 jsdom 的 window。这样 React 和 jsdom 不用每个文件重新加载，桌面端测试一遍从约 227 秒降到约 133 秒。跑在 node 里的 `.test.ts` 还是每个文件一个进程。写要 DOM 的用例时，有三处和「每个文件一个进程」不一样：
+  - **上下文外面来的对象不是同一份 `Error`、`Array`、`Date`**。`structuredClone` 的结果、Node 内置模块给的东西（`node:fs` 抛的错误、返回的 Promise）都是。对它们 `instanceof` 不成立，`toBeInstanceOf(Error)`、`toThrow(Error)`、`toStrictEqual` 会失败；`toStrictEqual` 的报错是「expected Object{…} to strictly equal {…}」，两边看着一样。比内容用 `toEqual`，判断数组用 `Array.isArray`，判断错误看 `code`、`name` 或写 `toThrow(/文字/)`。mock bridge 里模型连接的数据经过 `structuredClone`（`mock/model-connections-fixture.ts`），对它们同样用 `toEqual`。
+  - **`setTimeout`、`setInterval` 是 jsdom 的**，返回的是数字，不是 Node 的计时器对象。要测 Node 计时器本身的行为，从 `node:timers` 导入（`test/pending-timeouts.test.tsx`）。`setImmediate` 还是 Node 的。
+  - **同一个 worker 里先后跑的文件共用 `process` 和 Node 的内置模块对象**。改了 `process.env`、加了 `process.on` 的监听、换了当前目录、给 `node:fs` 这类模块的方法打了桩，要在用例结束时还原（`vi.unstubAllEnvs()`、`mockRestore()`），否则同一个 worker 里排在后面的文件会看到。`globalThis`、`window`、`document`、源码模块、`node_modules` 里的包，每个文件都是新的一份。
+  - 怀疑是这几处的问题，或者怀疑文件之间互相影响时，命令行加 `--pool=forks` 回到每个文件一个进程再跑一遍：`pnpm exec vitest run <文件> --pool=forks`。
 - setup 分两个文件。`test/setup.ts` 两种环境都加载，只接报错守卫和计时器清理；有 DOM 时它再加载 `test/setup-dom.ts`：jest-dom 的断言、给 `render` 包的 `TooltipProvider`、默认 mock bridge、jsdom 缺的几个接口。和 DOM 有关的准备都写进 `setup-dom.ts`，不要写回 `setup.ts`：纯逻辑的测试文件不该为它们花时间。
 - `test/setup-dom.ts` 在每个用例前装一个默认 mock bridge，用例后 `resetBridge()`。
 - 每个测试文件跑完时，`test/setup.ts` 取消经 `setTimeout` 排下、还没触发的计时器（`test/helpers/pending-timeouts.ts`）。jsdom 环境拆掉之后才触发的计时器会抛 `window is not defined`，别的文件还在跑的话整次运行算失败。用例不用为了等组件漏清的计时器而多等；`setInterval` 和动画帧不在这里管，组件卸载时自己取消。

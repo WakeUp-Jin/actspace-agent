@@ -4,8 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 // renderer 里要 DOM 的 `.test.ts`：文件里写了 `// @vitest-environment jsdom` 的那些（和 Vitest 自己认这行注释用的是同一个正则）。
-// 下面把它们和 `.test.tsx` 放进同一个 project。每个 project 有自己的转译缓存，留在 renderer-logic 里的话，
-// mock bridge 和它们引到的界面模块要再转译一遍，而且落在用例自己的时间里。
+// 下面把它们和 `.test.tsx` 放进同一个 project：要 DOM 的都在 renderer 里，跑在同一个池里。
 const ENVIRONMENT_COMMENT = /@(?:vitest|jest)-environment\s+([\w-]+)\b/;
 const domLogicTests = readdirSync(resolve(__dirname, "src/renderer"), { recursive: true, encoding: "utf8" })
   .map((file) => `src/renderer/${file.replaceAll("\\", "/")}`)
@@ -39,6 +38,18 @@ export default defineConfig({
     //   `window is not defined` 这一类错，在文件第一行加 `// @vitest-environment jsdom`。
     // setup 文件 main 用自己的；renderer 的两个 project 共用一份，它只在有 DOM 时加载 jest-dom、React、Radix 和 mock bridge。
     // setupFiles 不要提回配置的根上：main 的测试文件每个都加载一遍 renderer 的 setup，比跑用例本身还慢。
+    //
+    // renderer 用 vmForks 池：一个 worker 进程接着跑多个测试文件，每个文件一个新的 vm 上下文，
+    // 不用每个文件都重新起进程、重新加载 React 和 jsdom。和默认的 forks 池不一样的地方
+    // （写用例时怎么办见 docs/design-docs/frontend/front-preload-bridge与mock规范.md §8）：
+    // - 全局对象就是 jsdom 的 window，`setTimeout` 这些是 jsdom 的，不是 Node 的；
+    // - `structuredClone` 的结果、Node 内置模块给的对象来自上下文外面，`instanceof`、`toStrictEqual` 对不上；
+    // - 同一个 worker 里的文件共用 `process` 和 Node 的内置模块对象（环境变量、`process.on` 的监听、当前目录），改了要在用例里还原；
+    // - 加载过的模块留在 worker 里不释放，所以要设 vmMemoryLimit：一个文件跑完时 worker 的堆超过它就换一个新的。
+    //   这一项 Vitest 只读配置根上的，写在 project 里不生效。不设的话默认是总内存除以 worker 数
+    //   （16 GB 内存、4 核机器默认 3 个 worker 时约 5.3 GB），比 Node 默认的堆上限还高，worker 可能先内存溢出。
+    // 要回到每个文件一个进程（排查是不是文件之间互相影响时），命令行加 `--pool=forks`。
+    vmMemoryLimit: "800MB",
     projects: [
       {
         extends: true,
@@ -54,6 +65,7 @@ export default defineConfig({
         test: {
           name: "renderer",
           environment: "jsdom",
+          pool: "vmForks",
           include: ["src/renderer/**/test/**/*.test.tsx", ...domLogicTests],
           setupFiles: ["./src/renderer/test/setup.ts"],
         },
