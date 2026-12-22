@@ -161,12 +161,12 @@ function PresentedFileCard({ file, sessionId, workspaceRoot }: {
             data-presented-description
           >
             <span
-              className={`${status ? "" : "group-hover/card:hidden"} transition-opacity duration-(--motion-fast) motion-reduce:transition-none ${fading ? "opacity-0" : ""}`}
+              className={`${status ? "" : "group-hover/card:hidden group-has-[:focus-visible]/card:hidden"} transition-opacity duration-(--motion-fast) motion-reduce:transition-none ${fading ? "opacity-0" : ""}`}
               data-success={succeeded || undefined}
             >
               {status ?? cardDescription(file.description, fileExtension(name).toUpperCase() || "文件")}
             </span>
-            {status ? null : <span className="hidden group-hover/card:inline">打开</span>}
+            {status ? null : <span className="hidden group-hover/card:inline group-has-[:focus-visible]/card:inline">打开</span>}
           </span>
         </div>
         {native ? (
