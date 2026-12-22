@@ -18,7 +18,7 @@
 
 **Key Actions:**
 
-- **`tasks.submit` 不再把被移除轮次的附件放回名单**：去掉回退之前的 `uploads.unsettle` 调用和只给它用的 `rewoundUploadIds`。任务被接纳后附件就从名单里拿掉了（`uploads.confirm`），不在名单上的附件启动时不读、清理时不碰，所以绑定一直留着。`tasks.submit` 里为这次调用挪过位置的几行也挪了回去，现在和 2026-12-21 之前相比只多一处 `confirm`。
+- **`tasks.submit` 不再把被移除轮次的附件放回名单**：去掉回退之前的 `uploads.unsettle` 调用和只给它用的 `rewoundUploadIds`。任务被接纳后附件就从名单里拿掉了（`uploads.confirm`），不在名单上的附件启动时不读、清理时不碰，所以绑定一直留着。
 - **`HostUploads.unsettle` 删掉**：没有别的调用方。
 - **测试**：
   - `upload-settlement.test.ts`（经过真的 `tasks.submit`）：原来那条「编辑重发后，下次启动核对被移除轮次的附件并解除绑定」换成「名单是空的，下次启动不核对，一天之后这三个附件的内容还读得出来」。「编辑被拒绝」那条，原来期望下次启动核对被拒绝的提交和本来要移除的那个任务，现在只核对被拒绝的提交，并多断言一条：被拒绝的提交带的新附件解除了绑定。

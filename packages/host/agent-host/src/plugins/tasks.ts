@@ -72,17 +72,18 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
         }),
       };
     }
+    const ids = params.uploadIds ?? [];
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string")) throw new HostRequestError("Invalid attachment list");
+    const original = { userInput: params.content, uploadIds: ids as string[], fileReferences: params.fileReferences ?? [], responseAnnotations: params.responseAnnotations ?? [] };
+    if (!isRuntimeJsonValue(original)) throw new HostRequestError("Invalid composer value");
+    const snapshot = await app.taskCommand({ sessionId, op: "snapshot" }).then(r => r.snapshot);
     // A rewind replaces the edited Turn; any other submission queues behind the Session's work.
     const admit = async (content: RuntimeJsonValue) => {
       if (!rewind) return app.submitTask(sessionId, submissionId, content, agentRunId);
       try { return await app.rewindAndSubmit(sessionId, rewind, submissionId, content, agentRunId); }
       catch (error) { throw rewindHostError(error) ?? error; }
     };
-    const ids = params.uploadIds ?? [];
-    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string")) throw new HostRequestError("Invalid attachment list");
-    const original = { userInput: params.content, uploadIds: ids as string[], fileReferences: params.fileReferences ?? [], responseAnnotations: params.responseAnnotations ?? [] };
-    if (!isRuntimeJsonValue(original)) throw new HostRequestError("Invalid composer value");
-    const previous = positions.bySubmission(await app.taskCommand({ sessionId, op: "snapshot" }).then(r => r.snapshot), submissionId);
+    const previous = positions.bySubmission(snapshot, submissionId);
     if (previous) {
       const stored = previous.content;
       const matches = typeof stored === "string"
