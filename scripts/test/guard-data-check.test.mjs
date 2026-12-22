@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { APPROVAL_LABEL, GUARD_DATA, loosened, RULES } from "../check-guard-data.mjs";
+import { APPROVAL_LABEL, EXCEPTION_LISTS, GUARD_DATA, loosened, RULES } from "../check-guard-data.mjs";
+import { countSource } from "../check-hot-path-reads.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const script = join(repoRoot, "scripts/check-guard-data.mjs");
@@ -19,6 +20,12 @@ function result(file, base, head, renames = {}) {
 }
 
 const items = (...args) => result(...args).flatMap((entry) => entry.items);
+
+/** 几个文件改动前后比出来的结果。base、head 是「路径 → 内容」，没写的路径就是没有这个文件；sources 是碰过 perf-allow 注释的源码。 */
+function changes(base, head, { sources = [], renames = {} } = {}) {
+  const read = (tree) => (name) => tree[name] ?? null;
+  return loosened({ files: [], sources, readBase: read(base), readHead: read(head), moved: (name) => renames[name] ?? name });
+}
 
 test("计数基线：数变大、多出一个文件算放宽；变小、删掉不算", () => {
   const file = "scripts/hot-path-reads-baseline.json";
@@ -179,8 +186,185 @@ test("整份删掉算放宽；新增一份不算；没登记规则的数据改�
   assert.deepEqual(items("scripts/made-up-budget.json", { max: 1 }, { max: 1 }), []);
 });
 
+test("检查脚本里的例外名单：多一项、次数变大算放宽；少一项、改理由、改排版、文件改名不算", () => {
+  const file = "scripts/check-path-containment.mjs";
+  const script = (allowed, skipped = '"node_modules", "dist"') => [
+    'import path from "node:path";',
+    `const SKIP_DIRS = new Set([${skipped}]);`,
+    "",
+    "export const ALLOWED = [",
+    ...allowed,
+    "];",
+    "",
+    "const PREFIX_CHECK = /startsWith\\(/g;",
+    "",
+  ].join("\n");
+  const entries = [
+    '  { file: "packages/a/src/inside.ts", count: 1, reason: "唯一的实现。" },',
+    "  {",
+    '    file: "packages/a/src/loader.ts",',
+    "    count: 2,",
+    '    reason: "认 import 语句里的相对模块名。",',
+    "  },",
+  ];
+  const edit = (head, renames) => changes({ [file]: script(entries) }, { [file]: head }, { renames }).flatMap((entry) => entry.items);
+
+  assert.deepEqual(edit(script([...entries, '  { file: "packages/b/src/new.ts", count: 1, reason: "…" },'])), ['例外名单 ALLOWED 多了：file: "packages/b/src/new.ts"、count: 1']);
+  assert.deepEqual(edit(script(entries.map((line) => line.replace("count: 2", "count: 3")))), ['例外名单 ALLOWED 的 file: "packages/a/src/loader.ts"：count 2 → 3']);
+  assert.deepEqual(edit(script(entries, '"node_modules", "dist", "mock"')), ['例外名单 SKIP_DIRS 多了："mock"']);
+  // 换成另一个文件：旧的那条不在了，新的这条照样算多出来的，少了的一并列出来。
+  assert.deepEqual(edit(script(entries.map((line) => line.replace("src/loader.ts", "src/other.ts")))), ['例外名单 ALLOWED 多了：file: "packages/a/src/other.ts"、count: 2（同时少了：file: "packages/a/src/loader.ts"）']);
+  // 两条的次数对调：合计没变，但 inside.ts 多了一处。
+  assert.deepEqual(edit(script(entries.map((line) => line.replace("count: 2", "count: 9").replace("count: 1", "count: 2").replace("count: 9", "count: 1")))), ['例外名单 ALLOWED 的 file: "packages/a/src/inside.ts"：count 1 → 2']);
+
+  assert.deepEqual(edit(script(entries.slice(0, 1), '"dist"')), []);
+  assert.deepEqual(edit(script(entries.map((line) => line.replace("唯一的实现。", "换了个说法。")))), []);
+  assert.deepEqual(edit(script(entries.map((line) => line.replace("count: 2", "count: 1")))), []);
+  // 换排版、换引号、加注释：注释里的引号和括号不当成内容。
+  assert.deepEqual(edit(script([
+    "  // 唯一的实现：don't copy it.",
+    "  {",
+    "    file: 'packages/a/src/inside.ts',",
+    "    count: 1, /* ] */",
+    '    reason: "唯一的实现。",',
+    "  },",
+    ...entries.slice(1),
+  ], "\n  'node_modules',\n  'dist', // 构建产物\n")), []);
+  const renames = { "packages/a/src/loader.ts": "packages/a/src/source-loader.ts" };
+  assert.deepEqual(edit(script(entries.map((line) => line.replace("src/loader.ts", "src/source-loader.ts"))), renames), []);
+
+  // 名单找不到了、写法读不懂、脚本删了：说不清，按放宽报。
+  assert.deepEqual(edit(script(entries).replace("const ALLOWED", "const PERMITTED")), ["例外名单 ALLOWED 找不到了（删了、改了名或换了写法），说不清是不是放宽"]);
+  assert.match(edit(script(entries).replace("];", ""))[0], /^比不了（ALLOWED 的括号没有配上）/);
+  assert.deepEqual(changes({ [file]: script(entries) }, {}), [{ file, items: ["整份删掉了"] }]);
+  // 脚本改了名、名单没动不算；新加的脚本不算。
+  assert.deepEqual(changes({ [file]: script(entries) }, { "scripts/check-inside.mjs": `${script(entries)}// moved\n` }, { renames: { [file]: "scripts/check-inside.mjs" } }), []);
+  assert.deepEqual(changes({}, { [file]: script(entries) }), []);
+});
+
+test("检查脚本里的例外名单：正则、Map、函数里的常量和 shell 数组写的名单一样比", () => {
+  const edit = (file, base, head) => changes({ [file]: base }, { [file]: head }).flatMap((entry) => entry.items);
+
+  const bridge = (allowed) => `const ALLOWED = [${allowed}];\n\nconst BRIDGE_IMPORT_ALLOWED = [/^api\\//, /^main\\.tsx$/];\n`;
+  assert.deepEqual(edit("scripts/check-renderer-bridge-access.mjs", bridge("/^main\\.tsx$/, /^mock\\//"), bridge("/^main\\.tsx$/, /^mock\\//, /^pages\\//")), ["例外名单 ALLOWED 多了：/^pages\\//"]);
+  assert.deepEqual(edit("scripts/check-renderer-bridge-access.mjs", bridge("/^main\\.tsx$/, /^mock\\//"), bridge("/^mock\\//")), []);
+
+  const tokens = (rows) => `export const LITERAL_ALLOWLIST = new Map([\n  // 细进度条\n${rows.join("\n")}\n]);\nexport const CSS_FONT_SIZE_EXEMPT_FILES = new Set(["styles/trajectory.css"]);\n`;
+  const rows = ['  ["components/A.tsx", ["rounded-[1px]"]],', `  ["components/B.tsx", ['strokeWidth="1.8"', "strokeWidth={2}"]],`];
+  assert.deepEqual(edit("scripts/check-frontend-design-tokens.mjs", tokens(rows), tokens([rows[0].replace('"]]', '", "rounded-[2px]"]]'), rows[1]])), ['例外名单 LITERAL_ALLOWLIST 多了："rounded-[2px]"']);
+  assert.deepEqual(edit("scripts/check-frontend-design-tokens.mjs", tokens(rows), tokens([...rows, `  ["components/C.tsx", ['strokeWidth="1"']],`])), [`例外名单 LITERAL_ALLOWLIST 多了："components/C.tsx"、'strokeWidth="1"'`]);
+  assert.deepEqual(edit("scripts/check-frontend-design-tokens.mjs", tokens(rows), tokens(rows.slice(1))), []);
+  // 这份名单里的路径从渲染端目录写起，文件改名一样认得出。
+  const moved = { "apps/desktop/src/renderer/components/A.tsx": "apps/desktop/src/renderer/components/trajectory/A.tsx" };
+  const follow = (head) => changes({ "scripts/check-frontend-design-tokens.mjs": tokens(rows) }, { "scripts/check-frontend-design-tokens.mjs": head }, { renames: moved });
+  assert.deepEqual(follow(tokens([rows[0].replace("components/A.tsx", "components/trajectory/A.tsx"), rows[1]])), []);
+  assert.deepEqual(follow(tokens([rows[0].replace("components/A.tsx", "components/Other.tsx"), rows[1]])).flatMap((entry) => entry.items), ['例外名单 LITERAL_ALLOWLIST 多了："components/Other.tsx"（同时少了："components/trajectory/A.tsx"）']);
+
+  // 脚本测试的排除名单只写文件名。
+  const excluded = (name) => `export const EXCLUDED = new Set(["${name}"]);\n`;
+  const runner = "scripts/run-script-tests.mjs";
+  assert.deepEqual(changes({ [runner]: excluded("cli-process.test.mjs") }, { [runner]: excluded("cli-spawn.test.mjs") }, { renames: { "scripts/test/cli-process.test.mjs": "scripts/test/cli-spawn.test.mjs" } }), []);
+  assert.deepEqual(edit(runner, excluded("cli-process.test.mjs"), excluded("cli-spawn.test.mjs")), ['例外名单 EXCLUDED 多了："cli-spawn.test.mjs"（同时少了："cli-process.test.mjs"）']);
+
+  const boundaries = (names) => `function assertExports(name, manifest) {\n  const exempt = new Set([${names}]);\n  if (exempt.has(name)) return;\n}\n`;
+  assert.deepEqual(edit("scripts/check-package-boundaries.mjs", boundaries('"@actspace/desktop"'), boundaries('"@actspace/desktop", "@actspace/new"')), ['例外名单 exempt 多了："@actspace/new"']);
+
+  const secrets = (patterns, globs = ["!dist/**"]) => `#!/usr/bin/env bash\nallow_patterns=(\n  # 文档里的占位写法，don't treat as keys\n${patterns.map((pattern) => `  '${pattern}'`).join("\n")}\n)\n\nrg_args=(\n  --hidden\n${globs.map((glob) => `  --glob '${glob}'`).join("\n")}\n)\n`;
+  assert.deepEqual(edit("scripts/check-secrets.sh", secrets(["sk-\\.\\.\\.", "sk-test"]), secrets(["sk-\\.\\.\\.", "sk-test", "sk-live"])), ['例外名单 allow_patterns 多了："sk-live"']);
+  assert.deepEqual(edit("scripts/check-secrets.sh", secrets(["sk-test"]), secrets(["sk-test"], ["!dist/**", "!docs/**"])), ['例外名单 rg_args 多了：glob、"!docs/**"']);
+  assert.deepEqual(edit("scripts/check-secrets.sh", secrets(["sk-\\.\\.\\.", "sk-test"]), secrets(["sk-test"], [])), []);
+});
+
+test("检查入口：test:scripts 少跑一条命令算放宽，换了写法的把新旧都列出来", () => {
+  const manifest = (scripts) => JSON.stringify({ name: "repo", scripts: { build: "pnpm -r build", ...scripts } });
+  const base = {
+    "test:scripts": "pnpm check:layout && pnpm check:packages && node scripts/run-script-tests.mjs",
+    "check:layout": "node scripts/check-home-layout.mjs",
+    "check:packages": "node scripts/check-package-boundaries.mjs && node scripts/generate-plugin-loader.mjs --check",
+  };
+  const edit = (change) => { const head = { ...base }; change(head); return changes({ "package.json": manifest(base) }, { "package.json": manifest(head) }); };
+  const reported = (...entries) => [{ file: "package.json", items: entries }];
+
+  assert.deepEqual(edit((head) => { head["test:scripts"] = "pnpm check:packages && node scripts/run-script-tests.mjs"; }), reported("test:scripts 不再跑「node scripts/check-home-layout.mjs」"));
+  assert.deepEqual(edit((head) => { head["test:scripts"] = "pnpm check:layout && pnpm check:packages"; }), reported("test:scripts 不再跑「node scripts/run-script-tests.mjs」"));
+  // 还挂在链上，指向的那条脚本被换成了别的，或者去掉了让它失败的参数。
+  assert.deepEqual(edit((head) => { head["check:layout"] = "echo skipped"; }), reported("test:scripts 不再跑「node scripts/check-home-layout.mjs」，新加的是「echo skipped」"));
+  assert.deepEqual(edit((head) => { head["check:packages"] = "node scripts/check-package-boundaries.mjs && node scripts/generate-plugin-loader.mjs"; }),
+    reported("test:scripts 不再跑「node scripts/generate-plugin-loader.mjs --check」，新加的是「node scripts/generate-plugin-loader.mjs」"));
+  assert.deepEqual(edit((head) => { delete head["test:scripts"]; }), reported("test:scripts 没了"));
+
+  // 多跑一条、换顺序、把一条脚本拆成两条、改别的脚本：不算。
+  assert.deepEqual(edit((head) => {
+    head["test:scripts"] = "pnpm check:packages && pnpm check:layout && node scripts/check-new.mjs && node scripts/run-script-tests.mjs";
+    head["check:packages"] = "pnpm check:boundaries && node scripts/generate-plugin-loader.mjs --check";
+    head["check:boundaries"] = "node scripts/check-package-boundaries.mjs";
+    head.build = "pnpm build:all";
+  }), []);
+  assert.match(changes({ "package.json": manifest(base) }, { "package.json": "{ 不是 JSON" })[0].items[0], /^比不了（/);
+});
+
+test("检查入口：scripts/ci.sh 和它调用的 shell 脚本少调用一个脚本算放宽", () => {
+  const root = "$" + "{repo_root}";
+  const ci = ["#!/usr/bin/env bash", `"${root}/scripts/check-docs.sh"`, `"${root}/scripts/check-repo-hygiene.sh"`, `node "${root}/scripts/check-package-cutover.mjs" --strict`, 'echo "基础 CI 检查通过"'];
+  const hygiene = ["#!/usr/bin/env bash", `"${root}/scripts/check-secrets.sh"`, `node "${root}/scripts/check-frontend-theme-colors.mjs"`];
+  const tree = (ciLines = ci, hygieneLines = hygiene) => ({
+    "scripts/ci.sh": ciLines.join("\n"),
+    "scripts/check-repo-hygiene.sh": hygieneLines.join("\n"),
+    "scripts/check-docs.sh": `#!/usr/bin/env bash\nnode "${root}/scripts/check-current-docs.mjs"\n`,
+    "scripts/check-secrets.sh": "#!/usr/bin/env bash\nrg --glob '!scripts/check-secrets.sh' secret\n",
+  });
+  const edit = (ciLines, hygieneLines) => changes(tree(), tree(ciLines, hygieneLines));
+  const without = (lines, text) => lines.filter((line) => !line.includes(text));
+
+  // 少调用一个 shell 脚本，它里面调用的也跟着不跑了，各报在原来写着它的文件上。
+  assert.deepEqual(edit(without(ci, "check-docs.sh")), [
+    { file: "scripts/check-docs.sh", items: [`不再跑「node "${root}/scripts/check-current-docs.mjs"」`] },
+    { file: "scripts/ci.sh", items: [`不再跑「"${root}/scripts/check-docs.sh"」`] },
+  ]);
+  assert.deepEqual(edit(ci, without(hygiene, "theme-colors")), [{ file: "scripts/check-repo-hygiene.sh", items: [`不再跑「node "${root}/scripts/check-frontend-theme-colors.mjs"」`] }]);
+  // 去掉让它失败的参数、注释掉一行。
+  assert.deepEqual(edit(ci.map((line) => line.replace(" --strict", ""))), [{ file: "scripts/ci.sh", items: [`不再跑「node "${root}/scripts/check-package-cutover.mjs" --strict」，新加的是「node "${root}/scripts/check-package-cutover.mjs"」`] }]);
+  assert.deepEqual(edit(ci.map((line) => line.includes("cutover") ? `# ${line}` : line)), [{ file: "scripts/ci.sh", items: [`不再跑「node "${root}/scripts/check-package-cutover.mjs" --strict」`] }]);
+
+  // 多调用一个、把一行从里层挪到 ci.sh、动不是调用脚本的行：不算。
+  assert.deepEqual(edit([...ci, `node "${root}/scripts/check-new.mjs"`]), []);
+  assert.deepEqual(edit([...ci, hygiene[2]], without(hygiene, "theme-colors")), []);
+  assert.deepEqual(edit(without(ci, "echo")), []);
+  assert.deepEqual(changes(tree(), { ...tree(), "scripts/check-secrets.sh": "#!/usr/bin/env bash\nrg secret\n" }), []);
+});
+
+test("perf-allow 注释：一个文件里变多算放宽；变少、挪位置、文件改名不算", () => {
+  const file = "packages/a/src/service.ts";
+  const allow = "// perf-allow: 打开会话时读一次";
+  const edit = (base, head, options = {}) => changes(base, head, { sources: [...new Set([...Object.keys(base), ...Object.keys(head)])], ...options });
+  const note = "（带这个注释的行和它的下一行，检查不计数）";
+
+  assert.deepEqual(edit({ [file]: `${allow}\nconst all = journal.readEvents();\n` }, { [file]: `${allow}\nconst all = journal.readEvents();\nconst copy = structuredClone(all); // perf-allow: 导出时拷一次\n` }),
+    [{ file, items: [`perf-allow 注释 1 → 2 处${note}`] }]);
+  assert.deepEqual(edit({ [file]: "const all = journal.readEvents(0, 10);\n" }, { [file]: `${allow}\nconst all = journal.readEvents();\n` }), [{ file, items: [`perf-allow 注释新增 1 处${note}`] }]);
+  assert.deepEqual(edit({}, { [file]: `${allow}\nconst all = journal.readEvents();\n` }), [{ file, items: [`perf-allow 注释新增 1 处${note}`] }]);
+
+  assert.deepEqual(edit({ [file]: `${allow}\nconst all = journal.readEvents();\n` }, { [file]: `const all = journal.readEvents(0, 10);\n\n${allow}\nconst rest = journal.readEvents();\n` }), []);
+  assert.deepEqual(edit({ [file]: `${allow}\nconst all = journal.readEvents();\n` }, { [file]: "const all = journal.readEvents(0, 10);\n" }), []);
+  assert.deepEqual(edit({ [file]: `${allow}\nconst all = journal.readEvents();\n` }, {}), []);
+  const renamed = "packages/a/src/sessions.ts";
+  assert.deepEqual(edit({ [file]: `${allow}\nconst all = journal.readEvents();\n` }, { [renamed]: `${allow}\nconst every = journal.readEvents();\n` }, { renames: { [file]: renamed } }), []);
+  assert.deepEqual(edit({ [file]: `${allow}\nconst all = journal.readEvents();\n` }, { [renamed]: `${allow}\nconst every = journal.readEvents();\n` }), [{ file: renamed, items: [`perf-allow 注释新增 1 处${note}`] }]);
+
+  // 和高频路径读写检查认同一种注释：写了理由的才算，只写 `perf-allow:` 的那一行照样计数。
+  for (const line of ["const all = journal.readEvents(); // perf-allow: 透传", "const all = journal.readEvents(); // perf-allow:", "const all = journal.readEvents(); // perf-allow 透传"]) {
+    const exempt = Object.keys(countSource(line)).length === 0;
+    assert.equal(edit({}, { [file]: line }).length, exempt ? 1 : 0, line);
+  }
+  // 认这种注释的两项检查和这里用的是同一个正则：那边换了写法，这边要跟着换。
+  for (const [name, constant] of [["check-hot-path-reads.mjs", "ALLOW"], ["check-scale-test-coverage.mjs", "ALLOW"], ["check-guard-data.mjs", "ALLOW_COMMENT"]]) {
+    assert.ok(readFileSync(join(repoRoot, "scripts", name), "utf8").includes(`const ${constant} = /perf-allow:\\s*\\S/;`), name);
+  }
+});
+
 test("改了判断放宽的脚本自己也要放行；第一次加进来不用", () => {
-  const compare = (base, head) => loosened({ files: [], readBase: () => base, readHead: () => head });
+  const tree = (source) => source === null ? {} : { "scripts/check-guard-data.mjs": source };
+  const compare = (base, head) => changes(tree(base), tree(head));
   assert.deepEqual(compare("old", "new"), [{ file: "scripts/check-guard-data.mjs", items: ["判断放宽的脚本改了（合并之后才生效，这次仍按目标分支上的那份判断）"] }]);
   assert.deepEqual(compare("old", null), [{ file: "scripts/check-guard-data.mjs", items: ["判断放宽的脚本被删了"] }]);
   assert.deepEqual(compare("same", "same"), []);
@@ -206,6 +390,43 @@ test("仓库里的每份守卫数据都登记了规则，规则看得到每个�
       }
     }
   }
+});
+
+test("仓库里登记的每份例外名单都读得出来：往里加一个值会报，拿掉一个不报", () => {
+  for (const [file, names] of Object.entries(EXCEPTION_LISTS)) {
+    const source = readFileSync(join(repoRoot, file), "utf8");
+    for (const name of names) {
+      const declared = [...source.matchAll(new RegExp(`^[ \\t]*(?:(?:export\\s+)?const\\s+${name}\\s*=|${name}=\\()`, "gm"))];
+      assert.equal(declared.length, 1, `${file} 里要恰好有一处 ${name} 的声明`);
+      // 加在名单的第一层括号里：JS 的 `[`，shell 数组的 `(`。
+      const opened = /\[|=\(/.exec(source.slice(declared[0].index));
+      const at = declared[0].index + opened.index + opened[0].length;
+      const widened = `${source.slice(0, at)} "__added__", ${source.slice(at)}`;
+      assert.deepEqual(changes({ [file]: source }, { [file]: widened }), [{ file, items: [`例外名单 ${name} 多了："__added__"`] }], `${file} 的 ${name}`);
+      assert.deepEqual(changes({ [file]: widened }, { [file]: source }), [], `${file} 的 ${name}`);
+    }
+  }
+});
+
+test("检查脚本里名字像例外名单的常量都登记了", () => {
+  /** 名字像、其实方向相反的名单：多一项是多管一处。 */
+  const notExceptions = new Set(["scripts/check-frontend-theme-colors.mjs REQUIRED_LITERAL_EXCEPTIONS"]);
+  const word = String.raw`\w*(?:ALLOW|EXEMPT|EXCEPTION|EXCLUDE|SKIP|IGNORE)\w*`;
+  // 直接写成一份名单的常量：`[…]`、`new Set([…])`、`new Map([…])`，和 shell 的 `名字=(…)`。
+  const named = new RegExp(String.raw`^[ \t]*(?:(?:export\s+)?(?:const|let|var)\s+(${word})\s*=\s*(?:new\s+(?:Set|Map)\(\s*)?\[|(${word})=\()`, "gim");
+  const seen = new Set();
+  for (const script of readdirSync(join(repoRoot, "scripts")).filter((entry) => /^(check-|run-).+\.(mjs|sh)$/.test(entry)).sort()) {
+    const file = `scripts/${script}`;
+    for (const match of readFileSync(join(repoRoot, file), "utf8").matchAll(named)) {
+      const name = match[1] ?? match[2];
+      seen.add(`${file} ${name}`);
+      if (notExceptions.has(`${file} ${name}`)) continue;
+      assert.ok(EXCEPTION_LISTS[file]?.includes(name), `${file} 的 ${name} 看名字是一份例外名单：登记进 scripts/check-guard-data.mjs 的 EXCEPTION_LISTS。它要是多一项反而多管一处，记进这个测试的 notExceptions`);
+    }
+  }
+  assert.deepEqual([...notExceptions].filter((entry) => !seen.has(entry)), [], "notExceptions 里有已经不存在的名单");
+  // 这条测试认得出仓库里现有的写法，不是什么都没扫到。
+  for (const entry of ["scripts/check-path-containment.mjs ALLOWED", "scripts/check-package-boundaries.mjs exempt", "scripts/check-frontend-design-tokens.mjs LITERAL_ALLOWLIST", "scripts/check-secrets.sh allow_patterns"]) assert.ok(seen.has(entry), entry);
 });
 
 test("workflow：只认「刚加上标签」的那次运行，加、去标签都触发，不带路径过滤", () => {
@@ -272,6 +493,55 @@ test("命令行：放宽时以 1 退出并列出来，带 --approved 照样列�
   assert.equal(outcome.stderr, "守卫数据检查没跑成：--base 后面要写一个提交或分支\n");
 });
 
+test("命令行：例外名单、检查入口和 perf-allow 注释从 git 和工作区读出来比", (t) => {
+  const { git, write, commit, run } = repository(t);
+  const root = "$" + "{repo_root}";
+  const source = (body) => `export function load(journal) {\n${body}\n}\n${"// 其余代码\n".repeat(20)}`;
+  const allowed = (entries) => `export const ALLOWED = [\n${entries.map((file) => `  { file: "${file}", count: 1, reason: "…" },\n`).join("")}];\n`;
+  const manifest = (steps) => ({ scripts: { "test:scripts": steps, "check:paths": "node scripts/check-path-containment.mjs" } });
+  write("package.json", manifest("pnpm check:paths && node scripts/run-script-tests.mjs"));
+  write("scripts/check-path-containment.mjs", allowed(["packages/a/src/inside.ts"]));
+  write("scripts/ci.sh", `#!/usr/bin/env bash\n"${root}/scripts/check-docs.sh"\nnode "${root}/scripts/check-desktop-runtime.mjs"\n`);
+  write("scripts/check-docs.sh", "#!/usr/bin/env bash\necho ok\n");
+  write("packages/a/src/inside.ts", source("  return journal.size;"));
+  write("packages/a/src/service.ts", source("  // perf-allow: 打开会话时读一次\n  return journal.readEvents();"));
+  write("packages/a/README.md", "说明\n");
+  commit("base");
+  assert.equal(run(["--base", "HEAD"]).status, 0);
+
+  // 不算放宽：源码改名并改了注释里的理由，名单里的文件跟着改名，多跑一条检查，不是源码的文件里出现这几个字。
+  git("mv", "packages/a/src/service.ts", "packages/a/src/sessions.ts");
+  write("packages/a/src/sessions.ts", source("  // perf-allow: 打开会话时整份读一次\n  return journal.readEvents();"));
+  git("mv", "packages/a/src/inside.ts", "packages/a/src/within.ts");
+  write("scripts/check-path-containment.mjs", allowed(["packages/a/src/within.ts"]));
+  write("package.json", manifest("pnpm check:paths && node scripts/check-new.mjs && node scripts/run-script-tests.mjs"));
+  write("packages/a/README.md", "说明：低频路径上写 `perf-allow: 理由`。\n");
+  write("docs/notes.md", "perf-allow: 理由\n");
+  let outcome = run(["--base", "HEAD"]);
+  assert.equal(outcome.status, 0, outcome.stderr);
+
+  write("packages/a/src/sessions.ts", source("  // perf-allow: 打开会话时整份读一次\n  const all = journal.readEvents();\n  return structuredClone(all); // perf-allow: 导出时拷一次"));
+  write("packages/b/src/new.ts", source("  return journal.readEvents(); // perf-allow: 新文件，还没加进 git"));
+  write("scripts/check-path-containment.mjs", allowed(["packages/a/src/within.ts", "packages/b/src/new.ts"]));
+  write("package.json", manifest("node scripts/check-new.mjs && node scripts/run-script-tests.mjs"));
+  write("scripts/ci.sh", `#!/usr/bin/env bash\nnode "${root}/scripts/check-desktop-runtime.mjs"\n`);
+  outcome = run(["--base", "HEAD"]);
+  assert.equal(outcome.status, 1);
+  assert.equal(outcome.stderr.replace(/HEAD [0-9a-f]{8}/, "HEAD").split("\n这些都只能收紧。")[0], [
+    "守卫数据放宽了 5 处（和 HEAD 比）：",
+    "scripts/check-path-containment.mjs",
+    '- 例外名单 ALLOWED 多了：file: "packages/b/src/new.ts"、count: 1',
+    "package.json",
+    "- test:scripts 不再跑「node scripts/check-path-containment.mjs」，新加的是「node scripts/check-new.mjs」",
+    "scripts/ci.sh",
+    `- 不再跑「"${root}/scripts/check-docs.sh"」`,
+    "packages/a/src/sessions.ts",
+    "- perf-allow 注释 1 → 2 处（带这个注释的行和它的下一行，检查不计数）",
+    "packages/b/src/new.ts",
+    "- perf-allow 注释新增 1 处（带这个注释的行和它的下一行，检查不计数）",
+  ].join("\n"));
+});
+
 test("命令行：不写 --base 时和 main 的分叉点比，只看这条分支自己改了什么", (t) => {
   const { git, write, commit, run } = repository(t);
   write("scripts/native-button-baseline.json", { "components/A.tsx": 2 });
@@ -304,9 +574,13 @@ test("workflow 的那一步：用目标分支上的脚本判断，PR 改了脚�
   const merged = repository(t);
   merged.write("scripts/check-guard-data.mjs", readFileSync(script, "utf8"));
   merged.write("scripts/native-button-baseline.json", { "components/A.tsx": 1 });
+  merged.write("scripts/run-script-tests.mjs", 'export const EXCLUDED = new Set(["a.test.mjs"]);\n');
+  merged.write("packages/a/src/service.ts", "export const load = (journal) => journal.readEvents(0, 10);\n");
   merged.commit("base");
   merged.git("checkout", "--quiet", "-b", "pr");
   merged.write("scripts/native-button-baseline.json", { "components/A.tsx": 2 });
+  merged.write("scripts/run-script-tests.mjs", 'export const EXCLUDED = new Set(["a.test.mjs", "b.test.mjs"]);\n');
+  merged.write("packages/a/src/service.ts", "export const load = (journal) => journal.readEvents(); // perf-allow: 只在导出时调\n");
   merged.write("scripts/check-guard-data.mjs", "process.exit(0);\n");
   merged.commit("pr");
   mergePullRequest(merged);
@@ -315,6 +589,8 @@ test("workflow 的那一步：用目标分支上的脚本判断，PR 改了脚�
   assert.equal(outcome.status, 1, outcome.stderr);
   assert.match(outcome.stderr, /\nscripts\/check-guard-data\.mjs\n- 判断放宽的脚本改了/);
   assert.match(outcome.stderr, /\nscripts\/native-button-baseline\.json\n- components\/A\.tsx：1 → 2 处\n/);
+  assert.match(outcome.stderr, /\nscripts\/run-script-tests\.mjs\n- 例外名单 EXCLUDED 多了："b\.test\.mjs"\n/);
+  assert.match(outcome.stderr, /\npackages\/a\/src\/service\.ts\n- perf-allow 注释新增 1 处/);
   outcome = step(merged, true);
   assert.equal(outcome.status, 0, outcome.stderr);
   assert.match(outcome.stdout, new RegExp(`维护者已经用「${APPROVAL_LABEL}」标签放行`));

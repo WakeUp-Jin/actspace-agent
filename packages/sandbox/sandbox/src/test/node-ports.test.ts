@@ -1,4 +1,5 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { getEventListeners } from "node:events";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -89,6 +90,32 @@ describe("node sandbox host port", () => {
     expect((await port.run({ command: process.execPath, args: ["-e", "setTimeout(() => {}, 5000)"], cwd: process.cwd(), env: process.env, timeoutMs: 50 })).error).toMatch(/timed out/);
     expect((await port.run({ command: resolve("/nonexistent/binary"), args: [], cwd: process.cwd(), env: process.env, timeoutMs: 1_000 })).error).toMatch(/ENOENT/);
   });
+
+  it("stops a probe run when its signal aborts, long before its time limit", async () => {
+    const root = await mkdtemp(join(tmpdir(), "probe-cancel-"));
+    try {
+      const marker = join(root, "pid");
+      const cancelled = new AbortController();
+      const probe = { command: process.execPath, cwd: process.cwd(), env: process.env, timeoutMs: 120_000, signal: cancelled.signal };
+      // One signal outlives many probes, so a run that ended on its own no longer listens to it.
+      expect(await createNodeSandboxHostPort().run({ ...probe, args: ["-e", ""] })).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+      expect(getEventListeners(cancelled.signal, "abort")).toHaveLength(0);
+      // The process and the time limit both outlast this test, so only the abort can end the run in time.
+      const run = createNodeSandboxHostPort().run({
+        ...probe, args: ["-e", "require('node:fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 60_000)", marker],
+      });
+      let pid = 0;
+      for (let i = 0; i < 200 && !pid; i++) { await delay(50); pid = Number(await readFile(marker, "utf8").catch(() => "")); }
+      expect(pid).toBeGreaterThan(0);
+      cancelled.abort();
+      expect((await run).error).toBe("cancelled");
+      for (let i = 0; i < 50; i++) {
+        try { process.kill(pid, 0); } catch { break; }
+        await delay(50);
+      }
+      expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+  }, 30_000);
 
   it("derives the secrets path from the Host's dataRoot, and has none without one", () => {
     expect(createNodeSandboxHostPort({ dataRoot: resolve("/data/actspace") }).secretsPath).toBe(resolve("/data/actspace/secrets.json"));

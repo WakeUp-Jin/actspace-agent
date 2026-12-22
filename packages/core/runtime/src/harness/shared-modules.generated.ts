@@ -79,6 +79,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/scope", from: "@actspace/runtime" },
   { specifier: "@actspace/session-checkpoint-policy/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/session-journal", from: "@actspace/context-engine" },
+  { specifier: "@actspace/session-journal/errors", from: "@actspace/session-persistence-jsonl" },
   { specifier: "@actspace/session-journal/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/session-persistence", from: "@actspace/runtime" },
   { specifier: "@actspace/session-persistence-jsonl", from: "@actspace/runtime" },

@@ -17,13 +17,10 @@
     ]
   },
   "desktopMain": {
-    "modules": 281,
-    "ownBytes": 1403611,
-    "externalBytes": 249403,
+    "modules": 213,
+    "ownBytes": 1093459,
+    "externalBytes": 141635,
     "externalPackages": [
-      "@deepseek-ai/cordis",
-      "@deepseek-ai/cordis-plugin-loader",
-      "@deepseek-ai/cosmokit",
       "ws"
     ]
   },

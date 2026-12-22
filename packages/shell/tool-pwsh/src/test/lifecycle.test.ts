@@ -81,7 +81,7 @@ describe("Interpreter selection on the executing Host", () => {
     const path = join(await temporary(), "pwsh.exe");
     await writeFile(path, "");
     const probe = (result: { exitCode?: number | null; stdout?: string; error?: string }) =>
-      probeVersion(path, 1_000, async () => ({ exitCode: 0, stdout: "", stderr: "", ...result }));
+      probeVersion(path, undefined, 1_000, async () => ({ exitCode: 0, stdout: "", stderr: "", ...result }));
     expect(await probe({ stdout: "7.5.1\r\n" })).toMatchObject({ path, version: "7.5.1" });
     // Something is installed there, and it is not a PowerShell that can be used.
     expect(await probe({ stdout: "hello" })).toBeUndefined();
@@ -92,13 +92,39 @@ describe("Interpreter selection on the executing Host", () => {
       await expect(failed).rejects.toThrow(`${path} could not be checked: ${error}.`);
     }
     const run = vi.fn<SandboxHostPort["run"]>(async () => ({ exitCode: 0, stdout: "5.1.19041.1", stderr: "" }));
-    expect(await probeVersion(join(await temporary(), "pwsh.exe"), 1_000, run)).toBeUndefined();
+    expect(await probeVersion(join(await temporary(), "pwsh.exe"), undefined, 1_000, run)).toBeUndefined();
     expect(run).not.toHaveBeenCalled();
-    await probeVersion(path, 1_000, run);
+    await probeVersion(path, undefined, 1_000, run);
     expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ command: path, timeoutMs: 1_000 }));
     // The first Windows PowerShell 5.1 start after boot took up to 10.2 s on CI runners, so the default stays at 20 s or more.
-    await probeVersion(path, undefined, run);
+    await probeVersion(path, undefined, undefined, run);
     expect(run.mock.lastCall?.[0].timeoutMs).toBeGreaterThanOrEqual(20_000);
+  });
+
+  it("tries no other candidate once its signal aborts, and hands the signal to each probe", async () => {
+    const env = { Path: "D:\\Apps\\PowerShell\\7", SystemRoot: "C:\\Windows" };
+    const stopped = new AbortController();
+    // The first candidate is stopped while it starts, and its probe reports it as failed.
+    const probe = vi.fn(async (path: string, _signal?: AbortSignal): Promise<PowerShell | undefined> => {
+      stopped.abort();
+      throw new PowerShellProbeError(`${path} could not be checked: cancelled.`);
+    });
+    await expect(discoverPowerShell("win32", env, probe, stopped.signal)).rejects.toThrow(`${shell.path} could not be checked: cancelled.`);
+    expect(probe.mock.calls).toEqual([[shell.path, stopped.signal]]);
+    // Aborted before the first candidate: none is started.
+    expect(await discoverPowerShell("win32", env, probe, stopped.signal)).toBeUndefined();
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands its signal to the run that starts the candidate, and reports a stopped candidate as a probe failure", async () => {
+    const path = join(await temporary(), "pwsh.exe");
+    await writeFile(path, "");
+    const stopped = new AbortController();
+    const run = vi.fn<SandboxHostPort["run"]>(async () => ({ exitCode: null, stdout: "", stderr: "", error: "cancelled" }));
+    const probe = probeVersion(path, stopped.signal, 1_000, run);
+    await expect(probe).rejects.toBeInstanceOf(PowerShellProbeError);
+    await expect(probe).rejects.toThrow(`${path} could not be checked: cancelled.`);
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ command: path, signal: stopped.signal }));
   });
 
   it("keeps the Windows tool definition across upgrades and missing interpreters", async () => {

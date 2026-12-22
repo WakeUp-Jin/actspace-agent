@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BackgroundTaskHost, BackgroundTaskSource } from "@actspace/background-tasks";
 import { CordisContextClass } from "@actspace/cordis-adapter";
+import { createNodeSandboxHostPort } from "@actspace/sandbox/node-ports";
+import type { SandboxHostPort } from "@actspace/sandbox/types";
 import { HostWritableRoots, PROCESS_HOST_PORT_ID, ToolRuntime, type ToolExecutionContext } from "@actspace/tool-runtime";
 import { apply } from "../plugin.js";
 import { discoverPowerShell, PowerShellProbeError, probeVersion, type PowerShell } from "../interpreter.js";
@@ -14,7 +16,7 @@ import { createPowerShellExecutor } from "../execution.js";
 // 10 s on a busy CI runner, and the first script after it up to 6 s, so the limits leave room for a slow machine.
 const LIMIT = 60_000;
 // The groups below test execution, not how long the product waits for a first start, so they wait longer than it does.
-const patientProbe = (path: string) => probeVersion(path, 45_000);
+const patientProbe = (path: string) => probeVersion(path, undefined, 45_000);
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const dispose of cleanup.splice(0).reverse()) await dispose(); });
 
@@ -178,10 +180,32 @@ describe.runIf(process.platform === "win32").each(["7", "5.1"])("PowerShell %s",
   }, LIMIT);
 });
 
+it.runIf(process.platform === "win32")("stops a PowerShell that has not answered when its probe is cancelled", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pwsh-probe-")));
+  cleanup.push(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const inbox = join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  // The version query is replaced by a script that outlasts the test, like a PowerShell that hangs while it starts.
+  const hang: SandboxHostPort["run"] = spec => createNodeSandboxHostPort().run({
+    ...spec, args: [...spec.args.slice(0, -1), `$PID | Set-Content -Encoding ASCII '${join(root, "process.txt")}'; Start-Sleep 120`],
+  });
+  const cancelled = new AbortController();
+  const probe = probeVersion(inbox, cancelled.signal, 120_000, hang);
+  probe.catch(() => {});
+  let pid = 0;
+  await vi.waitFor(async () => {
+    pid = Number(await readFile(join(root, "process.txt"), "utf8"));
+    expect(pid).toBeGreaterThan(0);
+  }, { timeout: 30_000 });
+  cancelled.abort();
+  await expect(probe).rejects.toBeInstanceOf(PowerShellProbeError);
+  await expect(probe).rejects.toThrow(/powershell\.exe could not be checked: cancelled\.$/i);
+  expect(alive(pid)).toBe(false);
+}, LIMIT);
+
 // Last in the file: it stops a Windows PowerShell while it starts, which must not come before the starts measured above.
 it.runIf(process.platform === "win32")("reports an installed PowerShell that does not answer within the probe's limit", async () => {
   const inbox = join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const probe = probeVersion(inbox, 1);
+  const probe = probeVersion(inbox, undefined, 1);
   await expect(probe).rejects.toBeInstanceOf(PowerShellProbeError);
   await expect(probe).rejects.toThrow(/powershell\.exe could not be checked: timed out after 1ms\.$/i);
 }, LIMIT);

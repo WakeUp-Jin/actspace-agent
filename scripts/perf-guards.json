@@ -270,6 +270,15 @@
       ]
     },
     {
+      "id": "desktop-main-without-host",
+      "what": "桌面主进程不加载、桌面端也不安装 Host 的代码：核对数据目录锁的三个函数在 @actspace/host-lock 里，它只引 JSONL 包的 writer-lease、process-start 两个入口（645044198）；找随包 nono 只加载沙箱包的 node-ports 入口（b28bb8a8b）。主进程到输入框能用时加载的脚本文件 267 → 202 个，第三方包只剩 ws，上限在 scripts/startup-budget.json 的 desktopMain；桌面端自己的 node_modules 59.0 MB → 23.3 MB",
+      "tests": [
+        { "file": "packages/host/host-lock/src/test/load.test.ts", "name": "loads four files besides shared contracts: no session journal, no storage, no Host" },
+        { "file": "scripts/test/desktop-runtime.test.mjs", "name": "the desktop app installs these 18 packages and no others: nothing of the Host, no model SDK" },
+        { "file": "scripts/test/platform.test.mjs", "name": "native: the desktop main process loads no more code before the composer is usable than the startup budget allows" }
+      ]
+    },
+    {
       "id": "im-libraries-on-demand",
       "what": "飞书 SDK 和邮件收发库第一次用到时才加载，没有配置飞书、邮箱的 Host 启动时不加载它们（性能清单「启动」S2、S3）",
       "tests": [
@@ -284,6 +293,18 @@
       "tests": [
         { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "mounts without waiting for the probe, and every call waits for the one probe that is running" },
         { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "checks again a minute after a probe that selected nothing, and keeps the interpreter it then finds" }
+      ]
+    },
+    {
+      "id": "pwsh-probe-cancel",
+      "what": "PowerShell 的版本探测可以取消：卸载 pwsh 插件、退出 Host 会结束正在启动的那个 PowerShell，不等它启动完或超时，剩下的候选不再试；调用在等探测时被取消，马上返回（c5c2406b、596d4396、bc1d0989）",
+      "tests": [
+        { "file": "packages/sandbox/sandbox/src/test/node-ports.test.ts", "name": "stops a probe run when its signal aborts, long before its time limit" },
+        { "file": "packages/shell/tool-pwsh/src/test/lifecycle.test.ts", "name": "tries no other candidate once its signal aborts, and hands the signal to each probe" },
+        { "file": "packages/shell/tool-pwsh/src/test/lifecycle.test.ts", "name": "hands its signal to the run that starts the candidate, and reports a stopped candidate as a probe failure" },
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "stops the probe when the plugin unmounts, and refuses the call that waited for it" },
+        { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "returns a cancelled call without waiting for the probe, and leaves the probe running for the calls that follow" },
+        { "file": "packages/core/tool-runtime/src/test/runtime.test.ts", "name": "hands every resource extraction a signal that fires when the call is cancelled, so a contract that waits can stop" }
       ]
     },
     {

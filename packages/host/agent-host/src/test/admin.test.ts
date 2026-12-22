@@ -26,7 +26,7 @@ it("keeps one Host writer and returns private management responses", async () =>
 });
 
 it("uses one canonical launcher lease and checks the whole owner record", async () => {
-  const { acquireDesktopLauncher, verifyHostOwner, readHostOwner } = await import("../admin.js");
+  const { acquireDesktopLauncher, verifyHostOwner, readHostOwner } = await import("@actspace/host-lock");
   const { symlink, mkdir } = await import("node:fs/promises");
   const root = await mkdtemp(join(tmpdir(), "launcher-")); roots.push(root);
   const data = join(root, "actual"), alias = join(root, "alias");

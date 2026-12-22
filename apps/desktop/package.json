@@ -35,14 +35,15 @@
     "dev:host-bundles": "concurrently -k \"pnpm --filter @actspace/client exec esbuild src/host/index.ts --bundle --platform=neutral --format=cjs --external:@actspace/shared --external:@actspace/shared/* --outfile=dist/host.cjs --watch=forever\" \"pnpm --filter @actspace/client exec esbuild src/live/index.ts --bundle --platform=neutral --format=cjs --external:@actspace/shared --external:@actspace/shared/* --outfile=dist/live.cjs --watch=forever\" \"pnpm --filter @actspace/agent-host exec esbuild src/node-ports/index.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/node-ports.cjs --watch=forever\""
   },
   "dependencies": {
-    "@actspace/agent-host": "workspace:*",
     "@actspace/client": "workspace:*",
+    "@actspace/host-lock": "workspace:*",
     "@actspace/sandbox": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/python-runtime": "workspace:*",
     "ws": "8.23.0"
   },
   "devDependencies": {
+    "@actspace/agent-host": "workspace:*",
     "@actspace/runtime": "workspace:*",
     "@actspace/session-journal": "workspace:*",
     "@actspace/session-storage": "workspace:*",

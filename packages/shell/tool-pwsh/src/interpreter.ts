@@ -52,18 +52,22 @@ export async function unchanged(shell: PowerShell): Promise<boolean> {
  * Version and runtime probe. Once selected, execution never retries a different binary.
  * Returns undefined when no PowerShell is installed. Rejects with `PowerShellProbeError` when none was selected
  * and an installed one failed its probe: the caller must not answer that with an install hint.
+ * Aborting `signal` stops the candidate that is starting and tries no other. What the call then returns or
+ * rejects with says nothing about what is installed.
  */
 export async function discoverPowerShell(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
-  probe: (candidate: string) => Promise<PowerShell | undefined> = probeVersion,
+  probe: (candidate: string, signal?: AbortSignal) => Promise<PowerShell | undefined> = probeVersion,
+  signal?: AbortSignal,
 ): Promise<PowerShell | undefined> {
   if (platform !== "win32") return;
   let fallbackReason: string | undefined;
   const failures: string[] = [];
   for (const path of candidates(env)) {
+    if (signal?.aborted) break;
     let shell: PowerShell | undefined;
-    try { shell = await probe(path); }
+    try { shell = await probe(path, signal); }
     catch (error) {
       if (!(error instanceof PowerShellProbeError)) throw error;
       failures.push(error.message);
@@ -81,16 +85,16 @@ export async function discoverPowerShell(
   return undefined;
 }
 
-/** Starts the candidate once. Undefined when it is not installed there or is not a PowerShell. */
+/** Starts the candidate once. Undefined when it is not installed there or is not a PowerShell. Aborting `signal` stops it. */
 export async function probeVersion(
-  candidate: string, timeoutMs = PROBE_TIMEOUT_MS, run: SandboxHostPort["run"] = createNodeSandboxHostPort().run,
+  candidate: string, signal?: AbortSignal, timeoutMs = PROBE_TIMEOUT_MS, run: SandboxHostPort["run"] = createNodeSandboxHostPort().run,
 ): Promise<PowerShell | undefined> {
   try {
     const path = await realpath(candidate);
     const stamp = await identity(path);
     if (!stamp) return;
     const result = await run({
-      command: path, cwd: dirname(path), env: toolChildEnv(process.env), timeoutMs,
+      command: path, cwd: dirname(path), env: toolChildEnv(process.env), timeoutMs, signal,
       args: [...flags, "$PSVersionTable.PSVersion.ToString()"],
     });
     if (result.error) throw new PowerShellProbeError(`${path} could not be checked: ${result.error}.`);
