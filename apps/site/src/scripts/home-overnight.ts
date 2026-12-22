@@ -75,7 +75,10 @@ export function initializeOvernight(): void {
       if (index + 1 === next) buttons[index]?.setAttribute('aria-current', 'step');
       else buttons[index]?.removeAttribute('aria-current');
     });
-    for (const card of cards) card.element.classList.toggle('is-on', card.at === next);
+    for (const card of cards) {
+      card.element.classList.toggle('is-on', card.at === next);
+      card.element.toggleAttribute('inert', card.at !== next);
+    }
   };
   const setClock = (minutes: number) => {
     if (minutes === shown) return;

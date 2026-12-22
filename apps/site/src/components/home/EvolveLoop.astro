@@ -20,7 +20,8 @@ const removed = evolveDiffs.reduce((sum, item) => sum + item.del, 0);
 const pending = evolveFindings.length;
 const last = evolveNight.length;
 const phaseOf = (id: (typeof evolveNight)[number]['id']) => evolveNight.findIndex((item) => item.id === id) + 1;
-const card = (id: (typeof evolveNight)[number]['id'], extra = '') => ({ class: `ov-card ${extra} ${phaseOf(id) === last ? 'is-on' : ''}`, 'data-at': phaseOf(id) });
+// 不是现在这一张的画面带 inert：看不见，也不该被读到或被 Tab 到
+const card = (id: (typeof evolveNight)[number]['id'], extra = '') => ({ class: `ov-card ${extra} ${phaseOf(id) === last ? 'is-on' : ''}`, 'data-at': phaseOf(id), inert: phaseOf(id) !== last });
 ---
 <section class="band band-white" id="harness" aria-labelledby="loop-title">
   <div class="wrap">
