@@ -1,0 +1,79 @@
+---
+// 原型：更新日志里「每次发布收起时长什么样」的四种写法（pages/preview/updates/[variant].astro）。
+// 数据和交互同正式的 components/updates/UpdateTimeline.astro，只有收起行的结构和样式不一样；选定后并进正式组件，这个文件删掉。
+//   a 标题降一号：结构不变，标题小一号，收起时最多两行
+//   b 一行一条：收起时标题只占一行，放不下就省略，条数收到右边
+//   c 日期当标题：日期是这一条的标题，原来那句长标题降成一段摘要
+//   d 收起时带预览：标题下面先露两条内容，再写还有几条
+import type { ReleaseMonth, ReleaseSectionType } from '../../../lib/releases/model';
+import { typeCounts } from '../../../lib/releases/activity';
+
+interface Props { months: ReleaseMonth[]; variant: 'a' | 'b' | 'c' | 'd'; }
+const { months, variant } = Astro.props;
+const labels: Record<ReleaseSectionType, string> = { feature: '新功能', improvement: '改进', fix: '问题修复' };
+const countLabels: Record<ReleaseSectionType, string> = { feature: '新功能', improvement: '改进', fix: '修复' };
+const types: ReleaseSectionType[] = ['feature', 'improvement', 'fix'];
+const latestDate = months[0]?.entries[0]?.date;
+const monthLabel = (month: string) => { const [year, value] = month.split('-'); return `${year} 年 ${Number(value)} 月`; };
+const dayLabel = (date: string) => { const [, month, day] = date.split('-'); return `${Number(month)}月${Number(day)}日`; };
+const monthMeta = (month: ReleaseMonth) => {
+  const perEntry = month.entries.map(typeCounts);
+  const meta = (type?: ReleaseSectionType) => {
+    const counts = perEntry.map((c) => (type ? c[type] : c.feature + c.improvement + c.fix)).filter((n) => n > 0);
+    return `${counts.length} 次更新 · ${counts.reduce((a, b) => a + b, 0)} 条`;
+  };
+  return [{ key: 'all', text: meta() }, ...types.map((type) => ({ key: type, text: meta(type) }))];
+};
+// 预览只要文字：条目里的链接和代码标记放进可点的标题行会变成按钮套链接
+const plain = (html: string) => html.replace(/<[^>]+>/g, '');
+const PEEK = 2;
+---
+{months.map((month, index) => (
+  <details class="update-month" data-month open={index === 0}>
+    <summary class="update-month-head">
+      <span class="update-month-label">{monthLabel(month.month)}</span>
+      {monthMeta(month).map(({ key, text }) => <span class="update-month-meta" data-for={key}>{text}</span>)}
+      <span class="update-month-toggle" aria-hidden="true"></span>
+    </summary>
+    {month.entries.map((entry) => {
+      const counts = typeCounts(entry);
+      const total = counts.feature + counts.improvement + counts.fix;
+      const items = entry.sections.flatMap((section) => section.itemsHtml.map((html) => ({ type: section.type, text: plain(html) })));
+      // 筛了分类以后，预览和「展开全部 N 条」都只算那一类，所以每种筛选各出一份，由页面上的 data-filter 决定显示哪份
+      const peeks = [{ key: 'all', items, total }, ...types.map((type) => ({ key: type, items: items.filter((item) => item.type === type), total: counts[type] }))].filter((peek) => peek.total > 0);
+      // 标题收起时会省略，「最新」跟在标题后面会被一起截掉，所以放到日期旁边
+      const latest = entry.date === latestDate && <span class="update-latest">最新</span>;
+      return (
+        <article class="update-release" id={entry.anchor} data-release>
+          {variant !== 'c' && <p class="update-date"><time datetime={entry.date}>{dayLabel(entry.date)}</time>{latest}</p>}
+          <details class="update-body" open={entry.date === latestDate}>
+            <summary class="update-head">
+              {variant === 'c'
+                ? <h2><time datetime={entry.date}>{dayLabel(entry.date)}</time>{latest}</h2>
+                : <h2>{entry.title}</h2>}
+              <span class="update-counts">
+                {types.filter((type) => counts[type] > 0).map((type) => (
+                  <span class:list={['update-count', `t-${type}`]} data-type={type} title={countLabels[type]}><i aria-hidden="true"></i><span class="update-count-label">{countLabels[type]} </span>{counts[type]}</span>
+                ))}
+                {variant === 'd' && peeks.map((peek) => <span class="update-more" data-for={peek.key}>展开全部 {peek.total} 条</span>)}
+              </span>
+              {variant === 'c' && <p class="update-lede">{entry.title}</p>}
+              {variant === 'd' && peeks.map((peek) => (
+                <span class="update-peek" data-for={peek.key}>
+                  {peek.items.slice(0, PEEK).map((item) => <span class:list={['update-peek-item', `t-${item.type}`]}><i aria-hidden="true"></i><span set:html={item.text} /></span>)}
+                </span>
+              ))}
+              <span class="update-chevron" aria-hidden="true"></span>
+            </summary>
+            {entry.sections.map((section) => (
+              <section class="update-group" data-type={section.type}>
+                <p class:list={['update-type', `t-${section.type}`]}><i aria-hidden="true"></i>{labels[section.type]}</p>
+                <ul>{section.itemsHtml.map((html) => <li set:html={html} />)}</ul>
+              </section>
+            ))}
+          </details>
+        </article>
+      );
+    })}
+  </details>
+))}
