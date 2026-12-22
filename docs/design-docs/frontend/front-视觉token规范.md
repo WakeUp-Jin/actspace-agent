@@ -260,6 +260,7 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 - 普通页面和组件样式不往全局 CSS 加；新增全局样式先判断属于上表哪一行。
 - 默认不用 `@apply`；不要把旧的 `.usage-*`、`.sidebar-*` 类名翻译成 `@apply` 再留着。
 - className 过长就提成 React 组件或局部常量，不回到大 CSS 文件。
+- 拼类名用 `cn(...)`（桌面端 `components/ui/cn.ts`，Web 端 `apps/web/src/ui/cn.ts`），条件写成 `cond && "…"`。`cn` 只丢掉假值再用空格连起来，不会让后写的类盖过先写的：同一个属性给了两个 utility 时谁生效不看书写顺序，见[同属性冲突](../../learnings/2026-09/20260926-tailwind-utility-conflict-order.md)。存量里用模板字符串拼的 `className`（2026-12-22：桌面端 127 个文件 312 处，Web 端 1 处）改到那个文件时顺手换成 `cn`，新代码不这样写。
 - 任意值（`w-[…]`）只用于大数字 `clamp()`、特殊 grid、窗口尺寸等确实需要的地方。
 
 ## 12. 图标
