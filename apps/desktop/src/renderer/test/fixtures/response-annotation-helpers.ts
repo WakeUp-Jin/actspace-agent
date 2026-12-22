@@ -59,6 +59,7 @@ export function makeAnnotation(overrides: Partial<ResponseAnnotationReference> =
 
 /** 全部动作都是 vi.fn 的批注 context，给只关心调用的组件测试用。 */
 export function createAnnotationContextValue(overrides: Partial<ResponseAnnotationContextValue> = {}): ResponseAnnotationContextValue {
+  const resolveRange = overrides.resolveRange ?? vi.fn(() => null);
   return {
     drafts: [],
     canAnnotate: () => true,
@@ -69,7 +70,9 @@ export function createAnnotationContextValue(overrides: Partial<ResponseAnnotati
     setEditingAnnotationId: vi.fn(),
     activeAnnotationId: null,
     setActiveAnnotationId: vi.fn(),
-    resolveRange: vi.fn(() => null),
+    resolveRange,
+    // 没有「已加载但没挂载」的回复时，能不能定位就看原文找不找得到。
+    canLocate: (annotation) => resolveRange(annotation) !== null,
     locateAnnotation: vi.fn(),
     editAnnotation: vi.fn(),
     ...overrides,

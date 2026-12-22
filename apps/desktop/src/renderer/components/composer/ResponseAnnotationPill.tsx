@@ -45,7 +45,7 @@ export function ResponseAnnotationPill({
     if (!next && contentRef.current?.contains(document.activeElement)) return;
     if (next && !isDraft && context) {
       // 已发送批注在卡片打开时解析一次：回复可能已不在已加载历史里。
-      setAvailableIds(new Set(annotations.flatMap((annotation) => (context.resolveRange(annotation) ? [annotation.annotationId] : []))));
+      setAvailableIds(new Set(annotations.flatMap((annotation) => (context.canLocate(annotation) ? [annotation.annotationId] : []))));
     }
     setOpen(next);
   };

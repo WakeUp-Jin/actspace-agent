@@ -10,8 +10,9 @@ const TURN_RAIL_MIN_VIEWPORT_WIDTH_PX = 640;
 /**
  * 轮次导航的状态：每轮的 DOM 位置、当前高亮哪一轮、左侧导航条是否显示。
  * 贴底和滚动由 ConversationView 管，滚动后调 `sync` 更新这里。
+ * `mountedFrom`：`items` 里从这一项起才挂载了（会话区只挂载末尾一段），找当前轮时不看它前面的。
  */
-export function useTurnNavigator(items: readonly ConversationTurnNavigationItem[]) {
+export function useTurnNavigator(items: readonly ConversationTurnNavigationItem[], mountedFrom = 0) {
   const { setTurnElement, getTurnElement } = useTurnElements();
   const cursor = useRef(0);
   const [railVisible, setRailVisible] = useState(false);
@@ -20,6 +21,8 @@ export function useTurnNavigator(items: readonly ConversationTurnNavigationItem[
   // 依赖它的滚动回调和导航刻度的 `onNavigate` 才能保持不变。
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const mountedFromRef = useRef(mountedFrom);
+  mountedFromRef.current = mountedFrom;
 
   const sync = useCallback((viewport: HTMLElement, scrollable: boolean, atBottom: boolean) => {
     const items = itemsRef.current;
@@ -35,7 +38,7 @@ export function useTurnNavigator(items: readonly ConversationTurnNavigationItem[
 
     const viewportRect = viewport.getBoundingClientRect();
     const readingLine = viewportRect.top + Math.min(viewport.clientHeight * 0.32, 180);
-    activeTurn.select(pickActiveTurnId(items, (turnId) => getTurnElement(turnId)?.getBoundingClientRect().top, readingLine, cursor));
+    activeTurn.select(pickActiveTurnId(items, (turnId) => getTurnElement(turnId)?.getBoundingClientRect().top, readingLine, cursor, mountedFromRef.current));
   }, [getTurnElement, activeTurn]);
 
   /** 滚到某一轮的顶部。这一轮还没挂载时什么也不做，返回 false；`beforeScroll` 在滚动前调用。 */

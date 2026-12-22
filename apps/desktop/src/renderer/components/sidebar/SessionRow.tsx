@@ -51,6 +51,9 @@ const SESSION_ROW_ARCHIVED_TAG_CLASS = `rounded-act-xs bg-surface-subtle px-1 te
 const SESSION_ROW_MAIN_CLASS =
   `${SIDEBAR_BUTTON_RESET_CLASS} flex min-w-0 items-baseline gap-1.5 p-0 text-left text-text-muted transition-colors duration-(--motion-fast) ease-in-out group-hover/session-row:text-text-main group-[.is-active]/session-row:text-text-main`;
 const SESSION_ROW_MAIN_ARCHIVED_CLASS = "text-text-faint";
+// 整行悬停会变色，标题按钮却只有一行字高（约 19px）：伪元素把可点区域上下各扩 6px，撑满 30px 的行高。
+// 只加在按钮上：重命名时这一格里是输入框，盖上去就点不进去了。
+const SESSION_ROW_MAIN_HIT_AREA_CLASS = "relative before:absolute before:inset-x-0 before:-inset-y-1.5";
 const SESSION_ROW_RENAME_INPUT_CLASS =
   "min-w-0 flex-1 rounded-act-sm border border-focus-ring bg-surface-raised px-1.5 py-0.5 text-act-sm font-medium text-text-main outline-none ring-2 ring-focus-ring/20";
 // 操作按钮平时不占位，悬停、键盘聚焦或菜单打开时替换掉时间。
@@ -300,7 +303,7 @@ export function SessionRow({
               ) : (
                 <button
                   ref={titleButtonRef}
-                  className={mainClass}
+                  className={`${mainClass} ${SESSION_ROW_MAIN_HIT_AREA_CLASS}`}
                   type="button"
                   onClick={onSelect}
                   onDoubleClick={startRename}

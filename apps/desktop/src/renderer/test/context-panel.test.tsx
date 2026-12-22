@@ -122,7 +122,8 @@ describe("ContextPanel", () => {
     const { onShowTrajectory } = renderPanel({ navigation: true });
     const browser = await screen.findByRole("region", { name: "上下文明细" });
 
-    await userEvent.click(within(browser).getByRole("button", { name: /^工具调用 \d+$/ }));
+    // 名字由相邻元素拼成，中间有没有空格由布局决定，jsdom 里查不了，写 \s*。
+    await userEvent.click(within(browser).getByRole("button", { name: /^工具调用\s*\d+$/ }));
     expect(within(browser).queryByText("帮我把设置页的模型列表重新设计一下")).not.toBeInTheDocument();
     const link = within(browser).getByRole("button", { name: "在轨迹中打开最新工具调用" });
 

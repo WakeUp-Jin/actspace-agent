@@ -11,7 +11,7 @@ import { ToolActivityGroup } from "../messages/ToolActivityGroup";
 import { USER_ANNOTATIONS_ONLY_ROW_CLASS, USER_ANNOTATIONS_ROW_CLASS, UserMessage } from "../messages/UserMessage";
 import { renderMessageList, type SubagentOpenHandler, type ReadMessageBlock } from "./render-message";
 import { TurnTail } from "../turn-tail/TurnTail";
-import { settleEntryAnimations } from "./entry-animation";
+import { settleEntryAnimations, skipEntryAnimations } from "./entry-animation";
 import { TurnActions } from "./TurnActions";
 import { finalAssistantMessages, getLatestTodoMessage, hasToolLikeItem, liftSubagentMessages, splitTurnMessages, userMessageHasBody, workDurationMs, type ConversationTurn } from "./turns";
 import { TurnPromptEditor } from "./TurnPromptEditor";
@@ -221,6 +221,8 @@ type TurnViewProps = {
   dim?: TurnDim;
   /** 编辑后发送：变淡的部分淡出。 */
   leaving?: boolean;
+  /** 这一轮是后来挂回来的历史（见 `mounted-turns.ts`）：挂载时不播入场动画。 */
+  revealed?: boolean;
 };
 
 /** 提问以下的部分：过程和最终回复、轮尾（改动卡、交付卡、图片）、回复操作。单独成组件，渲染时抛的错才落在 TurnView 里包它的那一层。 */
@@ -286,6 +288,7 @@ export const TurnView = memo(function TurnView({
   allowFork = true,
   dim,
   leaving = false,
+  revealed = false,
 }: TurnViewProps) {
   const promptDim = dim === "all" ? dimClass(dim, leaving) : "";
   // turn 每次投影都是新对象。内容没变就沿用上一个，出错的部分不会因为别的属性变了（会话转空闲、编辑时变淡）再渲染一遍。
@@ -293,9 +296,13 @@ export const TurnView = memo(function TurnView({
   if (!isActive && !sameTurnContent(content.current, turn)) content.current = turn;
   const contentKey = isActive ? STREAMING : content.current;
   // 入场动画只在刚挂载时播：这一轮以后才被渲染出来（往上翻、跳过去）时，里面的消息不再淡入一遍。
+  // 挂回来的历史轮一行也不播。只看挂载那一刻：之后 `revealed` 变了不用再处理。
   const section = useRef<HTMLElement | null>(null);
+  const mountedAsRevealed = useRef(revealed);
   useLayoutEffect(() => {
-    if (section.current) settleEntryAnimations(section.current);
+    if (!section.current) return;
+    if (mountedAsRevealed.current) skipEntryAnimations(section.current);
+    else settleEntryAnimations(section.current);
   }, []);
   const promptTitle = promptHeading(turn, turnNumber);
   const replyTitle = replyHeading(turn, turnNumber);

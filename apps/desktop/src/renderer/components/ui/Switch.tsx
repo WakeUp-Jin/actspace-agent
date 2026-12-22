@@ -23,8 +23,10 @@ export function Switch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-[background-color,transform] duration-(--motion-base) active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-        checked ? "bg-toggle-on" : "bg-toggle-off",
+        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full ring-1 ring-inset transition-[background-color,box-shadow,transform] duration-(--motion-base) active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+        // 关闭态的轨道色很浅，只靠底色看不出这里有个开关：外沿加一圈 text-subtle 的描边（在各种底色上 ≥ 3:1）。
+        // 开启态整条是 toggle-on，描边换成透明的而不是去掉，切换时描边跟着底色一起过渡。
+        checked ? "bg-toggle-on ring-transparent" : "bg-toggle-off ring-text-subtle",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
       )}
     >

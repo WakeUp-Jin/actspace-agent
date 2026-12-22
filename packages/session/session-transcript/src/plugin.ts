@@ -1,9 +1,10 @@
 import { requireService } from "@actspace/cordis-adapter";
-import { DEFAULT_AGENT_ID, ROSTER_SERVICE_ID, sessionAgentOwner, SpaceServiceError, type ContextTextsService, type RosterService } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, replaceFileWithRetry, ROSTER_SERVICE_ID, sessionAgentOwner, SpaceServiceError, type ContextTextsService, type RosterService } from "@actspace/shared";
 import { sessionHistoryPrompt } from "./prompt.js";
 import { existsSync } from "node:fs";
-import { mkdir, open, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { ACTSPACE_SERVICE_IDS, containNotification, getService, provideService, serviceKey, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { PROMPT_HOST_PORT } from "@actspace/prompt";
 import { runtimeInfo } from "@actspace/prompt/source-support";
@@ -286,8 +287,15 @@ export const SESSION_TRANSCRIPT_SERVICE = serviceKey<SessionTranscriptService>("
 async function writeAtomic(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
-  await rename(temporary, path);
+  try {
+    await writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
+    // Windows refuses the rename while another handle (the agent's read tool, a virus scanner) has the destination open.
+    await replaceFileWithRetry(process.platform, delay, () => rename(temporary, path));
+  } catch (error) {
+    // The temporary file is a full copy of the conversation.
+    await unlink(temporary).catch(() => undefined);
+    throw error;
+  }
 }
 
 /** Read only the first JSONL line; the header is small even when the Journal is large. */

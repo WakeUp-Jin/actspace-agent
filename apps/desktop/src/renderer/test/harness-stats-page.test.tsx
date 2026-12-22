@@ -184,7 +184,8 @@ describe("Harness 统计页", () => {
     await userEvent.click(within(usage).getByRole("button", { name: "显示全部 15 个" }));
     expect(within(list()).getAllByRole("listitem")).toHaveLength(15);
 
-    const bash = within(usage).getByRole("button", { name: /^\d+ bash / });
+    // 名字由相邻元素拼成，中间有没有空格由布局决定，jsdom 里查不了，写 \s*。
+    const bash = within(usage).getByRole("button", { name: /^\d+\s*bash/ });
     expect(bash).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(bash);
     expect(bash).toHaveAttribute("aria-expanded", "true");

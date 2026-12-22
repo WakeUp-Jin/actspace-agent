@@ -122,7 +122,8 @@ describe("ContextPopup", () => {
     await renderContextPopup({ snapshot: makeSnapshot(), onClose: vi.fn() });
 
     // 分类行：≈token 加占已用的比例（60 / 100）。
-    const toolsRow = screen.getByRole("button", { name: "工具 ≈60 60%" });
+    // 名字由相邻元素拼成，中间有没有空格由布局决定，jsdom 里查不了，写 \s*。
+    const toolsRow = screen.getByRole("button", { name: /^工具\s*≈60\s*60%$/ });
     const toolsMeter = screen.getByRole("button", { name: "工具 ≈60 Token" });
 
     expect(toolsRow).toHaveAttribute("aria-pressed", "false");
