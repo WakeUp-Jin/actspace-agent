@@ -164,9 +164,9 @@ describe("AgentLoop tool live events", () => {
 
 it("passes reasoning settings to every request in a tool turn", async () => {
   const observed: unknown[] = [];
-  await runToolStreamFixture({ thinkingEnabled: true, reasoningEffort: "max", onRequest: (options) => observed.push(options) });
+  await runToolStreamFixture({ thinkingEnabled: true, speed: "fast", reasoningEffort: "max", onRequest: (options) => observed.push(options) });
   expect(observed).toHaveLength(2);
-  expect(observed).toEqual([expect.objectContaining({ reasoning: true, reasoningEffort: "max" }), expect.objectContaining({ reasoning: true, reasoningEffort: "max" })]);
+  expect(observed).toEqual([expect.objectContaining({ reasoning: true, speed: "fast", reasoningEffort: "max" }), expect.objectContaining({ reasoning: true, speed: "fast", reasoningEffort: "max" })]);
 });
 
  it("settles hidden tool calls without execution and allows a following Chat turn", async () => {

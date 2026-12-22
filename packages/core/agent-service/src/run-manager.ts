@@ -8,7 +8,7 @@ import type { TaskLedger } from "./task-ledger.js";
 import { restartState } from "./restart.js";
 
 export const RUN_FACTORY_SERVICE = "agent.run-factory";
-export type ExecutionConfiguration = { readonly durationMs?: number; readonly deadline?: number; readonly mode: RuntimeAgentMode; readonly model?: string; readonly connectionId?: string; readonly permissionMode?: "default" | "auto-review" | "full-access"; readonly thinkingEnabled?: boolean; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly selectedSkillIds?: readonly string[] };
+export type ExecutionConfiguration = { readonly durationMs?: number; readonly deadline?: number; readonly mode: RuntimeAgentMode; readonly model?: string; readonly connectionId?: string; readonly permissionMode?: "default" | "auto-review" | "full-access"; readonly thinkingEnabled?: boolean; readonly speed?: import("@actspace/shared").ModelSpeed; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly selectedSkillIds?: readonly string[] };
 export type RunExecutionResult = { readonly outcome: RunOutcome; readonly value: RuntimeJsonValue };
 /** Structural port: factory implementations do not depend on the concrete default Loop. */
 export interface RunInstance {
@@ -91,14 +91,14 @@ export class SessionRunManager {
     return snapshot.queue.length === 0 && !snapshot.runs.some(run => run.state === "running") && !snapshot.tasks.some(task => task.state === "claimed");
   }
 
-  async submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null): Promise<TaskReceipt> {
+  async submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, onAccepted?: (taskId: string) => void): Promise<TaskReceipt> {
     this.#assertOpen();
     const userMessage = !isBackgroundWake(content);
     if (userMessage) this.#wakeFailures = 0;
     // A new user message after a stop/failure runs at once; stale queued work keeps the pause.
     const configuration = this.options.captureConfiguration && !this.ledger.submission(submissionId)
       ? await this.options.captureConfiguration() : undefined;
-    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
+    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, onAccepted, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
     this.kick();
     return receipt;
   }

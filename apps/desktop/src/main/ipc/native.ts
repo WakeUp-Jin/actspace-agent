@@ -1,3 +1,4 @@
+import { enginePaths } from "../engine-paths";
 import { attachmentDialogFilters } from "../runtime-v2/attachment-dialog-filters";
 import { randomUUID } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
@@ -114,6 +115,21 @@ export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files:
     if (result.canceled || !result.filePaths[0]) return { ok: false as const, canceled: true };
     return rpc.request("skills.install", { path: result.filePaths[0] });
   });
+  const paths = enginePaths(options.roots.desktopRoot, async engine => {
+    const label = engine === "codex" ? "Codex" : "Claude Code";
+    const result = await showOpenDialog(getMainWindow(), {
+      title: `选择 ${label} 可执行文件`,
+      message: "将运行所选文件检查版本，请只选择可信的程序。",
+      buttonLabel: "验证并使用",
+      properties: ["openFile", "showHiddenFiles"],
+      ...(process.platform === "win32" ? { filters: [{ name: "可执行文件", extensions: ["exe"] }] } : {}),
+    });
+    return result.canceled ? undefined : result.filePaths[0];
+  });
+  ipc.handle(contract.engines.getPath, paths.get);
+  ipc.handle(contract.engines.selectPath, paths.select);
+  ipc.handle(contract.engines.resetPath, paths.reset);
+
   ipc.handle(contract.updates.getState, () => options.localUpdate.getState());
   ipc.handle(contract.updates.selectSource, async () => {
     const result = await showOpenDialog(options.getMainWindow(), { title: "选择 actspace 源码目录", properties: ["openDirectory"] });

@@ -99,4 +99,4 @@ export type LlmInput = {
   readonly tools: readonly LlmToolDefinition[];
   readonly options: LlmRequestOptions;
 };
-export type ArtifactResolver = (sessionId: string, artifactId: string) => Promise<{ readonly path: string; readonly mediaType: string }>;
+export type ArtifactResolver = (sessionId: string, artifactId: string, expectedImage?: import("@actspace/session-journal").ToolImageRecord) => Promise<{ readonly path: string; readonly mediaType: string }>;

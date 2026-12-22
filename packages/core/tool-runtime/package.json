@@ -35,6 +35,7 @@
   "dependencies": {
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/approval": "workspace:*",
+    "@actspace/session-journal": "workspace:*",
     "@actspace/shared": "workspace:*"
   },
   "devDependencies": {

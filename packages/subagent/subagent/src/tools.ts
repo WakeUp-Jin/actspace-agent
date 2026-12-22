@@ -118,6 +118,45 @@ export function registerExternalSubagentTool(runtime: ToolRuntimeContract, port:
   return Object.freeze({ name: backend.toolName, dispose: () => handle.dispose() });
 }
 
+/** An enabled plugin may acquire or lose its CLI while a Harness stays open. */
+export async function trackExternalSubagentTool(
+  backend: ExternalSubagentBackend,
+  watch: (engine: ExternalSubagentBackend["kind"], changed: () => void) => Promise<() => void>,
+  register: () => SubagentToolRegistration,
+) {
+  let registration: SubagentToolRegistration | undefined;
+  let availability: Awaited<ReturnType<ExternalSubagentBackend["available"]>>;
+  let disposed = false;
+  let pending = Promise.resolve();
+  const refresh = () => {
+    const nextRefresh = pending.then(async () => {
+      if (disposed) return;
+      const next = await backend.available();
+      if (disposed) return;
+      if (next.ok) registration ??= register();
+      else if (registration) {
+        await registration.dispose();
+        registration = undefined;
+      }
+      availability = next;
+    });
+    // A failed refresh must not discard a later change already queued by the watcher.
+    pending = nextRefresh.catch(() => {});
+    return nextRefresh;
+  };
+  const stop = await watch(backend.kind, () => { void refresh(); });
+  try { await refresh(); } catch (error) { stop(); throw error; }
+  return {
+    service: Object.freeze({ get availability() { return availability; } }),
+    async dispose() {
+      disposed = true;
+      stop();
+      await pending;
+      await registration?.dispose();
+    },
+  };
+}
+
 function toResult(name: string, outcome: SubagentToolOutcome): ToolBodyResult {
   if (!outcome.ok) return { status: "failed", summary: `${name} failed`, modelOutput: [{ type: "text", text: outcome.text }], failure: { code: outcome.code, message: outcome.text, retryable: false } };
   return { status: "completed", summary: `${name} completed`, modelOutput: [{ type: "text", text: outcome.text }], ...(outcome.detail ? { detail: outcome.detail } : {}) };

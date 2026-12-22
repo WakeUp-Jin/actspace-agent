@@ -1,101 +1,118 @@
 ---
-// 「它怎么改自己」：左边四步可以点，右边换成这一步的界面示意，跟着同一条示例修改走完。
-// 界面是按桌面端真实界面画的，不是截图；数据在 lib/home-features.ts。切换在 scripts/home-tabs.ts。
-import EvolveDecision from './EvolveDecision.astro';
-import { EVAL_RUNS, evolveDiffs, evolveEvalTasks, evolveExample, evolveFacts, evolveFindings, evolveShipping, evolveSteps } from '../../lib/home-features';
+// 「Harness 自进化的流程」：一块面板讲一夜。左边一只钟和时间线，右边是当时的画面，跟着同一条示例修改走：
+// 凌晨 03:00 Harness 工程师开始运行，发现、修改、评估都在夜里做完；钟走到早上 09:12，面板从夜色变成晨色，
+// 停在一条等你批准的修改上。「批准」要人自己点。
+// 画面是按桌面端真实界面的内容画的示意，不是截图；数据在 lib/home-features.ts。
+// 页面输出时就是最后一个阶段（早上，等批准），没有脚本或开了「减少动态效果」时就停在这里。
+// 脚本（scripts/home-overnight.ts）跑起来以后，面板滚进视口就从凌晨开始自己播，播到早上停几秒再从头来；
+// 点时间线上的一条停在那一步，右上角可以暂停。页面照常滚动，面板不钉住。
+// 带 ov-seq 的列表一项项出现：--n 是项数，--s 和 --e 是它在这一阶段里从哪开始、占多长（0 到 1），每项的 --i 是第几项。
+import { EVAL_RUNS, evolveDiffs, evolveEvalTasks, evolveExample, evolveFacts, evolveFindings, evolveNight, evolveSessions, evolveShipping } from '../../lib/home-features';
 import { sitePath } from '../../lib/site-path';
 
-const [find, edit, evaluate, decide] = evolveSteps;
 const full = evolveEvalTasks.length * EVAL_RUNS;
 const before = evolveEvalTasks.reduce((sum, [, score]) => sum + score, 0);
 const after = evolveEvalTasks.reduce((sum, [, , score]) => sum + score, 0);
-const runs = Array.from({ length: EVAL_RUNS }, (_, index) => index);
+const percent = (score: number) => `${Math.round((score / full) * 100)}%`;
+const [file] = evolveDiffs;
+const added = evolveDiffs.reduce((sum, item) => sum + item.add, 0);
+const removed = evolveDiffs.reduce((sum, item) => sum + item.del, 0);
+const pending = evolveFindings.length;
+const last = evolveNight.length;
+const phaseOf = (id: (typeof evolveNight)[number]['id']) => evolveNight.findIndex((item) => item.id === id) + 1;
+// 不是现在这一张的画面带 inert：看不见，也不该被读到或被 Tab 到
+const card = (id: (typeof evolveNight)[number]['id'], extra = '') => ({ class: `ov-card ${extra} ${phaseOf(id) === last ? 'is-on' : ''}`, 'data-at': phaseOf(id), inert: phaseOf(id) !== last });
 ---
 <section class="band band-white" id="harness" aria-labelledby="loop-title">
   <div class="wrap">
-    <div class="head">
-      <h2 id="loop-title">它怎么改自己</h2>
-      <p>每条修改都走四步，最后一步是你。</p>
+    <div class="head" data-reveal>
+      <h2 id="loop-title">Harness 自进化的流程</h2>
+      <p>每条修改经过发现、修改、评估，由你批准后生效。</p>
     </div>
-    <div class="loop">
-      <div class="loop-side">
-        <div class="steps" role="tablist" aria-label="一条修改的四步" aria-orientation="vertical">
-          {evolveSteps.map((step, index) => <button type="button" role="tab" id={`step-${step.id}`} aria-controls={`step-panel-${step.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>
-            <i aria-hidden="true">{index + 1}</i>
-            <span><strong data-serif>{step.title}</strong><span>{step.body}</span></span>
-          </button>)}
+    <div class="overnight" data-overnight data-phase={last} data-morning>
+      <div class="ov-sky" aria-hidden="true"></div>
+      <button type="button" class="ov-pause" data-overnight-pause hidden aria-label="暂停播放">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9M11 3.5v9"/></svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.2v9.6L12.5 8z"/></svg>
+      </button>
+      <p class="ov-clock" aria-hidden="true"><b data-clock>{evolveNight[last - 1].time}</b><span>12 月 2 日 · <i>凌晨</i><i>早上</i></span></p>
+      <ol class="ov-log" aria-label="这一夜的经过">
+        {evolveNight.map((item, index) => <li class:list={{ 'is-past': index + 1 < last, 'is-now': index + 1 === last }} data-at={index + 1}>
+          <button type="button" class="ov-step" disabled aria-current={index + 1 === last ? 'step' : undefined}>
+            <time>{item.time}</time><span><strong>{item.title}</strong><small>{item.body}</small></span>
+          </button>
+        </li>)}
+        <li class="ov-done"><div class="ov-step"><time>{evolveNight[last - 1].time}</time><span><strong>你批准了</strong><small>没有对话运行时生效</small></span></div></li>
+      </ol>
+
+      <div class="ov-stage">
+        <div {...card('start')}>
+          <p class="ov-title">正在读近 7 天的会话</p>
+          <p class="ov-sub">紫色是 bash 输出占的上下文</p>
+          <ul class="ov-sessions ov-seq" style={`--n:${evolveSessions.length}`}>
+            {evolveSessions.map((item, index) => <li style={`--i:${index}`}><span>{item.name}</span><i style={`--w:${item.bash}%`}></i><em>{item.bash}%</em><small>{item.compacted ? '被迫压缩' : ''}</small></li>)}
+          </ul>
         </div>
-        <p class="loop-more"><a class="link" href={sitePath('/docs/harness-evolution/')}>了解 Harness 自进化</a></p>
-      </div>
-      <div class="loop-stage">
-        <div class="step-panels">
-          <div class="step-panel" role="tabpanel" id={`step-panel-${find.id}`} aria-labelledby={`step-${find.id}`}>
-            <p class="step-say">{find.body}</p>
-            <div class="window">
-              <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-              <div class="pane">
-                <p class="pane-title">Harness 工程师</p>
-                <p class="pane-sub">12 月 2 日 03:00 运行，提了 6 条修改</p>
-                <ul class="finds">
-                  {evolveFindings.map((item) => <li class:list={{ 'is-follow': item.follow }}>
-                    <p>{item.why}</p>
-                    <p class="find-fix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg><span><b>{item.fix}</b><small>{item.kind}</small></span></p>
-                  </li>)}
-                </ul>
-              </div>
-            </div>
-          </div>
 
-          <div class="step-panel" role="tabpanel" id={`step-panel-${edit.id}`} aria-labelledby={`step-${edit.id}`} hidden>
-            <p class="step-say">{edit.body}</p>
-            <div class="window">
-              <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-              <div class="pane">
-                <p class="pane-title">{evolveExample.title}</p>
-                <p class="pane-sub">{evolveExample.change} · 没有对话运行时生效</p>
-                {evolveDiffs.map((file) => <div class="diff">
-                  <p class="diff-file"><span>{file.path}</span><span><b class="plus">+{file.add}</b> −{file.del}</span></p>
-                  <pre><code><span class="hunk">{file.hunk}</span>{file.lines.map(([sign, text]) => <span class:list={{ add: sign === '+', del: sign === '-' }}>{sign}{text}</span>)}</code></pre>
-                </div>)}
-                <ol class="shipping">
-                  {evolveShipping.map((item) => <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>{item}</li>)}
-                </ol>
-              </div>
-            </div>
-          </div>
-
-          <div class="step-panel" role="tabpanel" id={`step-panel-${evaluate.id}`} aria-labelledby={`step-${evaluate.id}`} hidden>
-            <p class="step-say">{evaluate.body}</p>
-            <div class="window">
-              <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-              <div class="pane">
-                <p class="pane-title">同一组题，两个版本各做一遍</p>
-                <p class="pane-sub">terminal-bench-sample@2.0 · {evolveEvalTasks.length} 道题各做 {EVAL_RUNS} 次</p>
-                <table class="evals">
-                  <thead><tr><th scope="col">题目</th><th scope="col">现在</th><th scope="col">改了以后</th></tr></thead>
-                  <tbody>
-                    {evolveEvalTasks.map(([name, was, now]) => <tr class:list={{ 'is-better': now > was }}>
-                      <th scope="row">{name}</th>
-                      {[was, now].map((score) => <td><span class="dots" aria-hidden="true">{runs.map((run) => <i class:list={{ on: score > run }}></i>)}</span>{score} / {EVAL_RUNS}</td>)}
-                    </tr>)}
-                  </tbody>
-                  <tfoot><tr><th scope="row">合计</th><td>{before} / {full}</td><td><b>{after} / {full}</b><small>多做对 {after - before} 次</small></td></tr></tfoot>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <div class="step-panel" role="tabpanel" id={`step-panel-${decide.id}`} aria-labelledby={`step-${decide.id}`} hidden>
-            <p class="step-say">{decide.body}</p>
-            <EvolveDecision {before} {after} {full} />
-          </div>
+        <div {...card('find')}>
+          <p class="ov-title">找到 {pending} 处，各提一条修改</p>
+          <ul class="ov-finds ov-seq" style={`--n:${evolveFindings.length};--e:0.8`}>
+            {evolveFindings.map((item, index) => <li class:list={{ 'is-follow': item.follow }} style={`--i:${index}`}><span>{item.fix}</span><small>{item.kind}</small></li>)}
+          </ul>
+          <p class="ov-why ov-late">{evolveExample.why}</p>
         </div>
-        <p class="note">界面示意，数据是示例</p>
+
+        <div {...card('edit')}>
+          <p class="ov-title">{evolveExample.title}</p>
+          <p class="ov-sub">{evolveExample.change}</p>
+          <pre class="ov-code"><code class="ov-seq" style={`--n:${file.lines.length};--e:0.6`}><span class="file">{file.path}</span>{file.lines.map(([sign, text], index) => <span class:list={{ add: sign === '+', del: sign === '-' }} style={`--i:${index}`}>{sign}{text}</span>)}</code></pre>
+          <ol class="ov-ship ov-seq" style={`--n:${evolveShipping.length};--s:0.6;--e:0.4`}>
+            {evolveShipping.map((item, index) => <li style={`--i:${index}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>{item}</li>)}
+          </ol>
+        </div>
+
+        <div {...card('eval')}>
+          <p class="ov-title">同一组题，两个版本各做一遍</p>
+          <p class="ov-sub">terminal-bench-sample@2.0 · {evolveEvalTasks.length} 道题各做 {EVAL_RUNS} 次</p>
+          <div class="ov-race">
+            <p><span>现在</span><i style={`--w:${percent(before)}`}></i><em>{before} / {full}</em></p>
+            <p class="is-after"><span>改了以后</span><i style={`--w:${percent(after)}`}></i><em>{after} / {full}</em></p>
+          </div>
+          <ul class="ov-tasks ov-seq" style={`--n:${evolveEvalTasks.length};--s:0.3;--e:0.6`}>
+            {evolveEvalTasks.map(([name, was, now], index) => <li class:list={{ 'is-better': now > was }} style={`--i:${index}`}><span>{name}</span><em>{was} → {now}</em></li>)}
+          </ul>
+          <p class="ov-why ov-late">多做对 {after - before} 次，没有变差的题。</p>
+        </div>
+
+        <div {...card('submit', 'is-wait')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+          <p class="ov-title">夜里的活做完了</p>
+          <p class="ov-why">没有你的批准，什么都不会生效。</p>
+        </div>
+
+        <div {...card('open', 'is-day')}>
+          <p class="ov-kicker"><span>{pending} 条修改等你批准，这是第 1 条</span><span>已批准，空闲后生效 · 还有 {pending - 1} 条</span></p>
+          <p class="ov-title">{evolveExample.title}</p>
+          <dl>
+            <div><dt>原因</dt><dd>{evolveExample.why}</dd></div>
+            <div><dt>评估</dt><dd>{before} → {after} / {full}，多做对 {after - before} 次</dd></div>
+            <div><dt>改了什么</dt><dd>{evolveExample.change}，{evolveDiffs.length} 个文件 <b class="plus">+{added}</b> −{removed}</dd></div>
+          </dl>
+          <p class="ov-act">
+            <button type="button" class="ov-approve" data-approve hidden>批准</button>
+            <span class="ov-approved">
+              <span class="ov-plug"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12 17h7"/></svg>{evolveExample.plugin}<i aria-hidden="true"></i></span>
+              <button type="button" class="ov-undo" data-undo>撤销</button>
+            </span>
+            <a class="link" href={sitePath('/docs/harness-evolution/')}>了解 Harness 自进化</a>
+          </p>
+        </div>
       </div>
     </div>
+    <p class="note ov-foot">界面示意，数据是示例</p>
+    <p class="sr-only" role="status" aria-live="polite" data-overnight-status></p>
     <ul class="facts">
-      {evolveFacts.map((item) => <li><h3>{item.title}</h3><p>{item.body}</p></li>)}
+      {evolveFacts.map((item, index) => <li data-reveal style={`--d:${index * 80}ms`}><h3>{item.title}</h3><p>{item.body}</p></li>)}
     </ul>
-    <p class="facts-note">批准后的代码在应用进程里运行，不是沙箱。批准前请看一下 diff。</p>
   </div>
 </section>

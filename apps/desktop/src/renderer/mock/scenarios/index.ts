@@ -3,6 +3,7 @@ import type { MockHandlers } from "../handlers";
 import { approvalPendingScenario, approvalPrefixScenario } from "./approval-pending";
 import { backgroundTasksScenario } from "./background-tasks";
 import { compactionScenario } from "./compaction";
+import { computerUseScenario } from "./computer-use";
 import { contextPaginationScenario } from "./context-pagination";
 import { deepseekToolsScenario } from "./deepseek-tools";
 import { emptyScenario, noWorkspaceScenario } from "./empty";
@@ -36,6 +37,7 @@ export type MockScenario =
   | "subagent-trajectory"
   | "background-tasks"
   | "compaction"
+  | "computer-use"
   | "side-chat"
   | "harness-stats"
   | "harness-evolution"
@@ -63,6 +65,7 @@ export const MOCK_SCENARIOS: Readonly<Record<MockScenario, (clock: MockClock) =>
   "subagent-trajectory": subagentTrajectoryScenario,
   "background-tasks": backgroundTasksScenario,
   compaction: compactionScenario,
+  "computer-use": computerUseScenario,
   "side-chat": sideChatScenario,
   markdown: markdownScenario,
   "script-execution": scriptExecutionScenario,

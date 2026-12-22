@@ -4,7 +4,46 @@ import { IPC_INPUT_GUARDS } from "../ipc/guards";
 
 type Case = { spec: InvokeSpec<unknown, unknown>; valid: unknown[]; invalid: unknown[] };
 
+const computerUseModes = [{ sessionId: "s", mode: "background" }, { sessionId: "s", mode: "foreground" }];
+const computerUseSelect = {
+  valid: [{ sessionId: "s" }],
+  invalid: [
+    undefined, {}, { sessionId: " " }, { sessionId: 1 }, { sessionId: "x".repeat(129) },
+    { sessionId: "host:WyJoIiwicyJd" }, { sessionId: "s", hostId: "h" },
+    { sessionId: "s", windowId: 42 }, { sessionId: "s", grant: "fake" }, { sessionId: "s", visualCursor: false },
+    { sessionId: "s", mode: null }, { sessionId: "s", mode: undefined }, { sessionId: "s", mode: "auto" },
+    { sessionId: "host:WyJoIiwicyJd", mode: "foreground" }, { sessionId: "s", mode: "background", windowId: 42 },
+  ],
+};
+const computerUse = { ...computerUseSelect, invalid: [...computerUseSelect.invalid, ...computerUseModes] };
+const applicationRequest = { sessionId: "s", requestId: "r" };
+const invalidRequests = [
+  { sessionId: "s" }, { ...applicationRequest, sessionId: "host:WyJoIiwicyJd" },
+  { ...applicationRequest, requestId: "" }, { ...applicationRequest, windowId: 42 }, { ...applicationRequest, hostId: "h" },
+];
+
 const CASES: Record<string, Case> = {
+  "computerUse.permissions": {
+    spec: contract.computerUse.permissions,
+    valid: [{}, { request: "accessibility" }, { request: "screenRecording" }],
+    invalid: [null, [], { request: null }, { request: "all" }, { hostId: "h" }, { request: "screenRecording", sessionId: "s" }],
+  },
+  "computerUse.resetApplications": {
+    spec: contract.computerUse.resetApplications, valid: [{}],
+    invalid: [null, undefined, [], { sessionId: "s" }, { hostId: "h" }, { application: "Notes" }],
+  },
+  "computerUse.applicationRequest": { spec: contract.computerUse.applicationRequest, valid: [applicationRequest], invalid: invalidRequests },
+  "computerUse.decideApplication": {
+    spec: contract.computerUse.decideApplication,
+    valid: [{ ...applicationRequest, decision: "always" }, { ...applicationRequest, decision: "deny" }, { ...applicationRequest, decision: "choose", windowIndex: 0 }],
+    invalid: [...invalidRequests.map(request => ({ ...request, decision: "always" })), applicationRequest,
+      { ...applicationRequest, decision: "approve" }, { ...applicationRequest, decision: "choose", windowIndex: 32 }],
+  },
+  "computerUse.getState": { spec: contract.computerUse.getState, ...computerUse },
+  "computerUse.select": { spec: contract.computerUse.select, ...computerUseSelect, valid: [...computerUseSelect.valid, ...computerUseModes] },
+  "computerUse.pause": { spec: contract.computerUse.pause, ...computerUse },
+  "computerUse.resume": { spec: contract.computerUse.resume, ...computerUse },
+  "computerUse.stop": { spec: contract.computerUse.stop, ...computerUse },
   "sessions.describeContextPanel": { spec: contract.sessions.describeContextPanel, valid: [{ sessionId: "s" }, { sessionId: "s", consumerId: "c", release: true }], invalid: [null, { sessionId: 2 }, { sessionId: "s", retry: "yes" }] },
   "sessions.listContextPaths": { spec: contract.sessions.listContextPaths, valid: [{ sessionId: "s", revision: "r", visibility: "active" }, { sessionId: "s", revision: "r", visibility: "sleeping", limit: 50 }], invalid: [{ sessionId: "s" }, { sessionId: "s", revision: "r", visibility: "all" }, { sessionId: "s", revision: "r", visibility: "active", limit: -1 }] },
   "sessions.listContextEntries": { spec: contract.sessions.listContextEntries, valid: [{ sessionId: "s", revision: "r", limit: 200 }], invalid: [{ sessionId: "s" }, { sessionId: "s", revision: "r", limit: Infinity }] },
@@ -46,7 +85,13 @@ const CASES: Record<string, Case> = {
   "sessions.setWorkspace": { spec: contract.sessions.setWorkspace, valid: [{ sessionId: "s", workspaceRoot: "/w" }, { sessionId: "s", workspaceId: "w1" }], invalid: [{ workspaceRoot: "/w" }] },
   "dialogs.selectWorkspaceDirectory": { spec: contract.dialogs.selectWorkspaceDirectory, valid: [undefined, { registerWorkspace: true }], invalid: [{ registerWorkspace: "true" }] },
   "settings.update": { spec: contract.settings.update, valid: [{}, { defaultModelId: null }], invalid: [null, [], "x"] },
-  "settings.updateV4": { spec: contract.settings.updateV4, valid: [{ expectedRevision: "r1", namespace: "general", patch: {} }], invalid: [{ expectedRevision: "r1", namespace: "general" }, { expectedRevision: 1, namespace: "general", patch: {} }] },
+  "settings.updateV4": {
+    spec: contract.settings.updateV4,
+    valid: [{ expectedRevision: "r1", namespace: "general", patch: {} },
+      { expectedRevision: "r1", namespace: "tools", patch: { computerUseVisualCursor: false } }],
+    invalid: [{ expectedRevision: "r1", namespace: "general" }, { expectedRevision: 1, namespace: "general", patch: {} },
+      { expectedRevision: "r1", namespace: "tools", patch: { computerUseVisualCursor: "false" } }],
+  },
   "settings.writeSystemPrompt": { spec: contract.settings.writeSystemPrompt, valid: [{ content: "" }], invalid: [{ content: null }] },
   "hosts.sshHosts": { spec: contract.hosts.sshHosts, valid: [undefined], invalid: [null, {}, "x"] },
   "hosts.addByCode": { spec: contract.hosts.addByCode, valid: [{ code: "actspace://10.0.0.5:4317/K7QD-M2XP" }, { code: "x", requestId: "p1" }, { code: "x", address: "203.0.113.9" }, { code: "x", sshAlias: "EV" }, { code: "x", sshAlias: "" }], invalid: [undefined, { code: 1 }, { code: "x", requestId: 1 }, { code: "x", address: 1 }, { code: "x", sshAlias: 1 }, "actspace://x"] },
@@ -89,14 +134,14 @@ const CASES: Record<string, Case> = {
     spec: contract.tasks.command,
     valid: [
       { sessionId: "s", op: "snapshot" },
-      { sessionId: "s", op: "configure", configuration: { model: "m", thinkingEnabled: true, reasoningEffort: "high", selectedSkillIds: ["a"] } },
+      { sessionId: "s", op: "configure", configuration: { model: "m", thinkingEnabled: true, speed: "fast", reasoningEffort: "high", selectedSkillIds: ["a"] } },
       { sessionId: "s", op: "designate", taskId: "t", runId: null, revision: 3 },
       { sessionId: "s", op: "cancel", taskId: "t", revision: 0 },
       { sessionId: "s", op: "move", taskId: "t", beforeTaskId: "u", revision: 1 },
       { sessionId: "s", op: "resume", revision: 2 },
       { sessionId: "s", op: "stop", runId: "r" },
     ],
-    invalid: [undefined, { op: "snapshot" }, { sessionId: "s", op: "delete" }, { sessionId: "s", op: "configure", configuration: { reasoningEffort: "turbo" } }, { sessionId: "s", op: "designate", taskId: "t", runId: 1, revision: 3 }, { sessionId: "s", op: "cancel", taskId: "t", revision: -1 }, { sessionId: "s", op: "stop" }],
+    invalid: [undefined, { op: "snapshot" }, { sessionId: "s", op: "delete" }, { sessionId: "s", op: "configure", configuration: { speed: "turbo" } }, { sessionId: "s", op: "configure", configuration: { reasoningEffort: "turbo" } }, { sessionId: "s", op: "designate", taskId: "t", runId: 1, revision: 3 }, { sessionId: "s", op: "cancel", taskId: "t", revision: -1 }, { sessionId: "s", op: "stop" }],
   },
   "tasks.submit": { spec: contract.tasks.submit, valid: [{ sessionId: "s", submissionId: "u", userInput: "hi" }, { sessionId: "s", submissionId: "u", userInput: "", attachments: [], rewind: { runId: "r", expectedThroughSeq: 4, expectedHistoryGeneration: 0 }, agentRunId: "a" }, { sessionId: "s", submissionId: "u", userInput: "hi", rewind: { runId: "r", expectedThroughSeq: 4 } }], invalid: [undefined, { sessionId: "s", userInput: "hi" }, { sessionId: "s", submissionId: "u", userInput: 1 }, { sessionId: "s", submissionId: "u", userInput: "hi", attachments: {} }, { sessionId: "s", submissionId: "u", userInput: "hi", rewind: { runId: "r" } }, { sessionId: "s", submissionId: "u", userInput: "hi", rewind: { runId: "r", expectedThroughSeq: 4, expectedHistoryGeneration: -1 } }, { sessionId: "s", submissionId: "u", userInput: "hi", rewind: { runId: "r", expectedThroughSeq: 4, expectedHistoryGeneration: null } }] },
   "tasks.abort": { spec: contract.tasks.abort, valid: [{ sessionId: "s", agentRunId: "r" }], invalid: [{ sessionId: "s" }, { agentRunId: "r" }] },
@@ -195,6 +240,9 @@ const CASES: Record<string, Case> = {
   "agents.detail": { spec: contract.agents.detail, valid: ["agt_1"], invalid: [undefined, "", null] },
   "agents.create": { spec: contract.agents.create, valid: [{ name: "研究员" }, { name: "研究员", description: "查资料", avatar: 3, model: { model: "anthropic:claude-x", thinking: null } }, { name: "a", model: null }], invalid: [undefined, {}, { name: 1 }, { name: "a", avatar: -1 }, { name: "a", avatar: 1.5 }, { name: "a", model: { model: "nocolon", thinking: null } }, { name: "a", model: { model: "p:m", thinking: "huge" } }] },
   "agents.update": { spec: contract.agents.update, valid: [{ agentId: "agt_1", patch: {} }, { agentId: "agt_1", patch: { name: "新名字", model: null } }, { agentId: "agt_codex", patch: { engineModel: { model: "gpt-6.1-sol", effort: "high" } } }, { agentId: "agt_codex", patch: { engineModel: {} } }], invalid: [{ agentId: "agt_1" }, { patch: {} }, { agentId: "agt_1", patch: { avatar: "3" } }, { agentId: "", patch: {} }, { agentId: "agt_codex", patch: { engineModel: { effort: 3 } } }, { agentId: "agt_codex", patch: { engineModel: null } }] },
+  "engines.getPath": { spec: contract.engines.getPath, valid: ["claude-code", "codex"], invalid: [undefined, "other", "/usr/bin/claude", { engine: "codex", path: "/x" }] },
+  "engines.selectPath": { spec: contract.engines.selectPath, valid: ["claude-code", "codex"], invalid: [undefined, "other", "/usr/bin/claude", { engine: "codex", path: "/x" }] },
+  "engines.resetPath": { spec: contract.engines.resetPath, valid: ["claude-code", "codex"], invalid: [undefined, "other", "/usr/bin/claude", { engine: "codex", path: "/x" }] },
   "engines.detect": { spec: contract.engines.detect, valid: [{ engine: "codex" }, { engine: "claude-code" }], invalid: [undefined, {}, { engine: "gemini" }, { engine: 1 }] },
   "engines.models": { spec: contract.engines.models, valid: [{ engine: "codex" }], invalid: [undefined, { engine: "" }] },
   "agents.promote": { spec: contract.agents.promote, valid: [{ agentId: "agt_1" }, { agentId: "agt_1", name: "安全员" }], invalid: [{}, { agentId: "agt_1", name: 1 }, "agt_1"] },

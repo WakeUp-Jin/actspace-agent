@@ -11,6 +11,7 @@ import type { ContextReducerRegistry } from "./reducers.js";
 import { projectContext } from "./projection.js";
 import type { ContextProjection } from "./types.js";
 import { convertMessages, surfaceMessage } from "./conversion.js";
+import { ToolImageSelection } from "./tool-images.js";
 import { freezeRequest } from "./request-snapshot.js";
 import { contextValue, freezeContextView, isCheckedContextValue } from "./context-snapshot.js";
 import type { LlmMessage } from "@actspace/llm-service";
@@ -169,7 +170,8 @@ export class ContextEngine {
       if (body) values.push({ role: "user", content: body });
       appendSupplements(index);
     });
-    const converted = await convertMessages(values, context.request.sessionId, this.options.resolveArtifact, this.options.texts);
+    const images = new ToolImageSelection(context, this.options.session?.journal.toolImages);
+    const converted = await convertMessages(values, context.request.sessionId, this.options.resolveArtifact, this.options.texts, images);
     const messages = [...(system ? [{ role: "system", content: system } as LlmMessage] : []), ...converted];
     // 不再整份序列化复制（agent-context-engine.md「已信任的对话视图」）：消息由引擎新建，字段引用的是已检查、已冻结的
     // 对话节点、补充文字和系统提示词，外壳浅冻结即可。对话没经过日志或引擎检查（调用方直接传入的 Context）时，照旧整份检查、复制、冻结。

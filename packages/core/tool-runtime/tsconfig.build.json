@@ -13,6 +13,9 @@
       "path": "./../../composition/cordis-adapter/tsconfig.build.json"
     },
     {
+      "path": "./../../session/session-journal/tsconfig.build.json"
+    },
+    {
       "path": "./../../util/shared/tsconfig.build.json"
     }
   ]

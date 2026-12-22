@@ -97,6 +97,7 @@
     "@actspace/workspace": "workspace:*",
     "@actspace/connections": "workspace:*",
     "@actspace/settings": "workspace:*",
+    "@actspace/tool-computer-use": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/tool-fs-read": "workspace:*",
     "@actspace/tool-fs-search": "workspace:*",

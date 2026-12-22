@@ -26,6 +26,7 @@ export function projectChatWindow(projection: import("@actspace/shared/runtime-v
   const record = projectChatSession(projection.snapshot, projection.window.events, workspaceRoot);
   const deferred = new Set(projection.deferredToolCalls);
   for (const block of record.messageBlocks ?? []) {
+    if (block.kind === "tool" && block.toolName === "computer_use") continue;
     const event = record.events.find(event => event.id === block.id);
     const callId = event?.type === "tool_result" ? (event.payload as { toolCallId?: string }).toolCallId : undefined;
     if (callId && deferred.has(callId)) block.deferredToolDetail = { sessionId: projection.sessionId, callId };
@@ -133,7 +134,10 @@ export function projectChatEvents(
       const callId = string(data.callId) ?? `call-${event.seq}`;
       const tool = index.toolByCall.get(callId);
       if (tool?.state !== "running" && !activeSurface.showsToolCall(callId)) continue;
-      projected.push({ ...base, id: eventId(event), type: "tool_call", payload: { id: callId, name: string(data.name) ?? "tool", arguments: record(data.args) } });
+      const name = string(data.name) ?? "tool";
+      projected.push({ ...base, id: eventId(event), type: "tool_call", payload: {
+        id: callId, name, arguments: name === "computer_use" || tool?.name === "computer_use" ? {} : record(data.args),
+      } });
       if (tool?.state === "running") {
         projected.push({ ...base, id: `${eventId(event)}-running`, type: "tool_result", payload: {
           toolCallId: callId, toolName: tool.name, status: "running", ...(tool.origin ? { origin: tool.origin } : {}),
@@ -146,8 +150,9 @@ export function projectChatEvents(
       const callId = string(data.callId) ?? `call-${event.seq}`;
       if (!activeSurface.showsToolCall(callId)) continue;
       const tool = index.toolByCall.get(callId);
-      const toolName = tool?.name ?? string(index.callData.get(callId)?.name) ?? "tool";
-      const ok = event.type === "tool/result" && string(data.status) === "completed";
+      const toolName = tool?.name ?? string(index.callData.get(callId)?.name) ?? (data.name === "computer_use" ? data.name : "tool");
+      const computer = toolName === "computer_use";
+      const ok = event.type === "tool/result" && (string(data.status) ?? (computer ? tool?.state : undefined)) === "completed";
       const outcome = recoveryOutcome(tool, data);
       const preview = toolPreview(toolName, tool, data, index.callData.get(callId), index.childByCall.get(callId), snapshot.sessionId, identity.agentRunId, "finished", snapshot.workspaceRoot ?? undefined, undefined, index.backgroundByCall.get(callId), index.describeAgent);
       projected.push({
@@ -160,11 +165,13 @@ export function projectChatEvents(
           ...(tool?.origin ? { origin: tool.origin } : {}),
           ...(outcome ? {} : { ok }),
           status: outcome ?? (tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state),
-          summary: outcome ? TOOL_RECOVERY_SUMMARY[outcome] : string(data.summary) ?? tool?.summary ?? (ok ? "Tool completed" : "Tool failed"),
-          modelOutput: modelOutputText(data.modelOutput) || toolModelOutputText(tool),
+          ...(computer ? { summary: "操控电脑", modelOutput: "", artifacts: [] } : {
+            summary: outcome ? TOOL_RECOVERY_SUMMARY[outcome] : string(data.summary) ?? tool?.summary ?? (ok ? "Tool completed" : "Tool failed"),
+            modelOutput: modelOutputText(data.modelOutput) || toolModelOutputText(tool),
+            artifacts: tool?.artifacts.map((artifact) => ({ type: artifact.kind === "image" ? "image" : artifact.kind === "diff" ? "diff" : "file", name: artifact.label, path: artifact.artifactId, mimeType: artifact.mimeType })) ?? [],
+            ...(tool?.failure === null || tool?.failure === undefined ? {} : { error: { code: tool.failure.code, message: tool.failure.message, recoverable: tool.failure.retryable } }),
+          }),
           uiPreview: preview,
-          artifacts: tool?.artifacts.map((artifact) => ({ type: artifact.kind === "image" ? "image" : artifact.kind === "diff" ? "diff" : "file", name: artifact.label, path: artifact.artifactId, mimeType: artifact.mimeType })) ?? [],
-          ...(tool?.failure === null || tool?.failure === undefined ? {} : { error: { code: tool.failure.code, message: tool.failure.message, recoverable: tool.failure.retryable } }),
           startedAt: tool?.startedAt,
           endedAt: tool?.finishedAt ?? event.time,
           durationMs: tool?.durationMs ?? undefined,

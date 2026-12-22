@@ -151,6 +151,10 @@ phase "build browser components"
 node "${repo_root}/scripts/package-browser-components.mjs" "${deploy_dir}/browser-components"
 # The tool sandbox only uses this bundled nono (never one on PATH); without it macOS falls back to Seatbelt and
 # Linux bash needs approval, so a missing or unverified binary fails the package.
+if [[ "${platform}" == "darwin" ]]; then
+  phase "build computer use helper"
+  node "${repo_root}/scripts/build-computer-use.mjs" "${deploy_dir}"
+fi
 nono_relative="sandbox-components/bin/nono"
 if [[ "${platform}" == "darwin" || "${platform}" == "linux" ]]; then
   node "${repo_root}/scripts/sandbox/fetch-nono.mjs" --out "${deploy_dir}/${nono_relative}"
@@ -239,11 +243,14 @@ case "${platform}" in
     fi
     packaged_service="${packaged_app}/Contents/Resources/app/service"
     node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}"
+    packaged_computer_use="${packaged_app}/Contents/Resources/app/computer-use/ActSpaceComputerUse"
+    [[ -x "${packaged_computer_use}" ]] || { echo "Missing computer use helper." >&2; exit 1; }
     packaged_nono="${packaged_app}/Contents/Resources/app/${nono_relative}"
     packaged_python="${packaged_app}/Contents/Resources/app/${python_runtime_relative}"
     packaged_uv="${packaged_app}/Contents/Resources/app/${uv_relative}"
     if [[ -n "${mac_codesign_identity}" ]]; then
       # --deep does not reach loose executables under Resources.
+      codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${packaged_computer_use}"
       codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${packaged_nono}"
       codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${packaged_uv}"
       # Likewise every Mach-O in the Python runtime: extension modules and dylibs first, then the interpreter with
@@ -271,6 +278,7 @@ case "${platform}" in
     node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}"
     node "${repo_root}/scripts/verify-browser-components.mjs" "${packaged_app}/Contents/Resources/app/browser-components"
     # Unsigned and ad-hoc packages keep the upstream Developer ID signature on nono.
+    codesign --verify --strict --verbose=2 "${packaged_computer_use}"
     codesign --verify --strict --verbose=2 "${packaged_nono}"
     "${packaged_nono}" --version | grep -qx "nono $(node -p "require('${repo_root}/scripts/sandbox/nono-version.json').version")" \
       || { echo "Packaged nono does not report the pinned version." >&2; exit 1; }

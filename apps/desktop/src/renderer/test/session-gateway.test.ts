@@ -35,6 +35,12 @@ function deps(patch: Partial<SessionGatewayDeps> = {}) {
   return { value, store };
 }
 
+it("passes an explicit speed to configure before the first submission", async () => {
+  const { value } = deps();
+  await createSessionGateway(value).submit("s", "hello", { mode: "agent", selectedSkills: [], model: "openrouter:gpt-6.3-astra", thinkingEnabled: false, speed: "fast" }, "openrouter:gpt-6.3-astra");
+  expect(value.configure).toHaveBeenCalledWith("s", expect.objectContaining({ speed: "fast", thinkingEnabled: false }));
+});
+
 describe("ensureSession", () => {
   it("passes a new local worktree and its base branch to session creation", async () => {
     const { value } = deps();

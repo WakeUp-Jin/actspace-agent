@@ -1,5 +1,5 @@
 import { resolvePublishedModel } from "@actspace/settings";
-import { fileReferenceBlocks, responseExcerptBlocks } from "@actspace/shared";
+import { fileReferenceBlocks, MODEL_SPEEDS, responseExcerptBlocks } from "@actspace/shared";
 import { validateRunReferences } from "@actspace/shared/composer-reference-validation";
 import { resolveWorkspaceFileReference } from "../node-ports/workspace-file-reference.js";
 import { isDeepStrictEqual } from "node:util";
@@ -7,7 +7,7 @@ import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskC
 import { HostError, HostRequestError, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
 import type { HostConfig } from "../config.js";
 
-import { defineHostPlugin, fields, workspace, type Params } from "./plugin.js";
+import { defineHostPlugin, fields, isHandSession, workspace, type Params } from "./plugin.js";
 import { checkChatTaskSize, type ChatFile } from "../chat-attachments.js";
 import { TaskPositions } from "../task-positions.js";
 import { admitAgent } from "../agent-admission.js";
@@ -27,13 +27,14 @@ function rewindHostError(error: unknown): HostError | undefined {
 function revision(input: Params) { return integerParam(input, "revision", Number.MAX_SAFE_INTEGER); }
 function configuration(input: unknown, config: HostConfig): TaskConfiguration {
   if (!isRecord(input)) throw new HostRequestError("Invalid task configuration");
-  fields(input, ["connectionId", "model", "durationMs", "deadline", "thinkingEnabled", "reasoningEffort", "selectedSkillIds"]);
+  fields(input, ["connectionId", "model", "durationMs", "deadline", "thinkingEnabled", "speed", "reasoningEffort", "selectedSkillIds"]);
   if (input.connectionId !== undefined) stringParam(input, "connectionId", 128);
   const model = typeof input.model === "string" ? resolvePublishedModel(config.providers, input.model,
     typeof input.connectionId === "string" ? input.connectionId : undefined) : undefined;
   if (input.model !== undefined && input.model !== null && !model) throw new HostRequestError("Model is not published by this Host");
   for (const key of ["durationMs", "deadline"]) if (input[key] !== undefined) integerParam(input, key, Number.MAX_SAFE_INTEGER);
   if (input.thinkingEnabled !== undefined && typeof input.thinkingEnabled !== "boolean") throw new HostRequestError("Invalid thinkingEnabled");
+  if (input.speed !== undefined && !MODEL_SPEEDS.some(speed => speed === input.speed)) throw new HostRequestError("Invalid speed");
   if (input.reasoningEffort !== undefined && !["minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(String(input.reasoningEffort))) throw new HostRequestError("Invalid reasoningEffort");
   if (input.selectedSkillIds !== undefined && (!Array.isArray(input.selectedSkillIds) || input.selectedSkillIds.length > 100 || input.selectedSkillIds.some(id => typeof id !== "string" || !id.length || id.length > 256))) throw new HostRequestError("Invalid selectedSkillIds");
   return model ? { ...input, model } : input as TaskConfiguration;
@@ -79,8 +80,10 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     const snapshot = await app.taskCommand({ sessionId, op: "snapshot" }).then(r => r.snapshot);
     // A rewind replaces the edited Turn; any other submission queues behind the Session's work.
     const admit = async (content: RuntimeJsonValue) => {
-      if (!rewind) return app.submitTask(sessionId, submissionId, content, agentRunId);
-      try { return await app.rewindAndSubmit(sessionId, rewind, submissionId, content, agentRunId); }
+      const onAccepted = isHandSession(options, sessionId) ? undefined : options.computerUse?.admit(context, sessionId);
+      const authority = onAccepted ? [onAccepted] as const : [] as const;
+      if (!rewind) return app.submitTask(sessionId, submissionId, content, agentRunId, ...authority);
+      try { return await app.rewindAndSubmit(sessionId, rewind, submissionId, content, agentRunId, ...authority); }
       catch (error) { throw rewindHostError(error) ?? error; }
     };
     const previous = positions.bySubmission(snapshot, submissionId);

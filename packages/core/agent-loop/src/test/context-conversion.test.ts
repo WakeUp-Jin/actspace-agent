@@ -48,10 +48,12 @@ it("reselects the model prompt when a request intervention changes the model", a
   const sources = new ContextSourceRegistry();
   sources.register({ id: "model", owner: "model", order: 0, fields: ["system"], criticality: "required", get: (context, write) => write({ system: { sections: [{ id: "model", owner: "model", order: 0, content: `Prompt for ${context.request.model}` }], modelFacts: [] } }) });
   let messages: readonly LlmMessage[] = [];
-  const run = await runToolStreamFixture({ terminalOnly: true, contextSources: sources, onMessages: value => { messages = value; }, context: {
+  const speeds: unknown[] = [];
+  const run = await runToolStreamFixture({ terminalOnly: true, speed: "fast", onRequest: options => speeds.push(options.speed), contextSources: sources, onMessages: value => { messages = value; }, context: {
     get: () => ({ flush: async () => {} }),
     waterfall: async (type, _payload, next) => { const result = await (next as () => Promise<object>)(); return type === "agent/request" ? { ...result, model: "selected-model" } : result; },
   } });
+  expect(speeds).toEqual([undefined]);
   expect(messages[0]).toEqual({ role: "system", content: "Prompt for selected-model" });
   const snapshot = (run.journal.find(event => event.type === "request/context")!.data as any).snapshot;
   const prompt = run.journal.find(event => event.type === "request/system-prompt")!.data as any;

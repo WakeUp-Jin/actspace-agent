@@ -1,4 +1,5 @@
 import { HostError, integerParam, stringParam } from "@actspace/shared/host-protocol";
+import { trustedDesktop } from "../server.js";
 import { defineHostPlugin, fields, workspace } from "./plugin.js";
 
 export const artifactsPlugin = defineHostPlugin("artifacts", ({ add, options }) => {
@@ -31,10 +32,10 @@ export const artifactsPlugin = defineHostPlugin("artifacts", ({ add, options }) 
     const {path}=await options.resolveArtifact!(stringParam(params,"sessionId",128),stringParam(params,"artifactId",128));
     return {path};
   });
-  if (options.artifacts) add("artifacts.describe", async (params) => {
-    fields(params, ["sessionId", "artifactId"]); return options.artifacts!.describe(stringParam(params, "sessionId", 128), stringParam(params, "artifactId", 128));
+  if (options.artifacts) add("artifacts.describe", async (params, context) => {
+    fields(params, ["sessionId", "artifactId"]); return options.artifacts!.describe(stringParam(params, "sessionId", 128), stringParam(params, "artifactId", 128), trustedDesktop(context));
   });
-  if (options.artifacts) add("artifacts.read", async (params) => {
-    fields(params, ["sessionId", "artifactId", "offset", "length"]); return options.artifacts!.read(stringParam(params, "sessionId", 128), stringParam(params, "artifactId", 128), integerParam(params, "offset", Number.MAX_SAFE_INTEGER), integerParam(params, "length", 262144));
+  if (options.artifacts) add("artifacts.read", async (params, context) => {
+    fields(params, ["sessionId", "artifactId", "offset", "length"]); return options.artifacts!.read(stringParam(params, "sessionId", 128), stringParam(params, "artifactId", 128), integerParam(params, "offset", Number.MAX_SAFE_INTEGER), integerParam(params, "length", 262144), trustedDesktop(context));
   });
 });

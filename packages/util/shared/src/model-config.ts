@@ -18,6 +18,8 @@ export type ModelInputKind = "text" | "image";
 export type ModelVisibility = "public" | "internal";
 export type ModelSource = "builtin" | "curated" | "provider-catalog" | "custom";
 export type ModelToolUseCapability = "verified" | "declared" | "unsupported" | "unknown";
+export const MODEL_SPEEDS = ["default", "fast"] as const;
+export type ModelSpeed = (typeof MODEL_SPEEDS)[number];
 export const MODEL_REASONING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type ModelReasoningEffort = (typeof MODEL_REASONING_EFFORTS)[number];
 
@@ -52,6 +54,8 @@ export interface ModelSpec {
 }
 
 export interface ModelCapabilities {
+  /** Absent when this installation does not offer speed selection. */
+  defaultSpeed?: ModelSpeed;
   input: ModelInputKind[];
   toolUse: ModelToolUseCapability;
   reasoning: boolean;

@@ -126,7 +126,7 @@ export class TaskLedger {
    * pause nobody asked it to honour. When nothing is running and nothing else waits, accept and resume
    * in one commit. Older queued messages keep the whole queue paused until the user resumes it.
    */
-  submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, options: { readonly resumeWhenIdle?: boolean | "failure"; readonly configuration?: RuntimeJsonValue } = {}): Promise<TaskReceipt> {
+  submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, options: { readonly resumeWhenIdle?: boolean | "failure"; readonly configuration?: RuntimeJsonValue; readonly onAccepted?: (taskId: string) => void } = {}): Promise<TaskReceipt> {
     // Capture before waiting: caller mutation must not change a queued submission.
     const captured = snapshotSessionJson(content);
     return this.#serialize(async () => {
@@ -148,6 +148,9 @@ export class TaskLedger {
         eventCandidate(TASK_EVENT, { op: "accept", sessionId: this.session.header.sessionId, taskId, submissionId, content: captured, continuationOf, ...(options.configuration ? { configuration: options.configuration } : {}) }),
         ...(resume ? [eventCandidate(QUEUE_EVENT, { op: "resume", sessionId: this.session.header.sessionId })] : []),
       ]);
+      // Only a new, durably admitted task can inherit the submitter's ephemeral authority.
+      // Replays, duplicate submission IDs, client-chosen Run IDs and recovery never receive it.
+      options.onAccepted?.(taskId);
       return this.#receipt(taskId);
     });
   }

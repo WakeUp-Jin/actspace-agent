@@ -1,47 +1,26 @@
 ---
-// 「全程看得见，要用的都有」：九个页签一条栏，每个页签一张大图配一句话。
-// 前三个讲过程看得见，后六个是写代码要用的功能，中间一道分隔线。切换在 scripts/home-tabs.ts。
-import { Image } from 'astro:assets';
-import type { ImageMetadata } from 'astro';
+// 「每一步都可观测」：八个大图页签，下面一句话带过基础功能，只有一条链到文档的链接。
+import TabShowcase from './TabShowcase.astro';
 import contextShot from '../../assets/screenshots/home/context-panel.png';
 import trajectoryShot from '../../assets/screenshots/home/trajectory.png';
-import approvalShot from '../../assets/screenshots/home/approval.png';
-import toolsShot from '../../assets/screenshots/docs/tool-execution.png';
-import reviewShot from '../../assets/screenshots/docs/review-diff.png';
-import skillsShot from '../../assets/screenshots/docs/skills-library.png';
+import compactionShot from '../../assets/screenshots/home/compaction.png';
 import subagentShot from '../../assets/screenshots/docs/subagent-running.png';
-import modelShot from '../../assets/screenshots/docs/model-connection.png';
+import backgroundShot from '../../assets/screenshots/home/background-tasks.png';
+import selftoolShot from '../../assets/screenshots/home/plugin-edit.png';
+import statsShot from '../../assets/screenshots/home/harness-stats.png';
 import usageShot from '../../assets/screenshots/docs/usage.png';
-import { basicViews, moreBasics, processViews } from '../../lib/home-features';
+import { featureViews, moreBasics } from '../../lib/home-features';
 import { sitePath } from '../../lib/site-path';
 
-const shots: Record<string, ImageMetadata> = {
-  context: contextShot, trajectory: trajectoryShot, approval: approvalShot,
-  tools: toolsShot, review: reviewShot, skills: skillsShot, subagents: subagentShot, models: modelShot, usage: usageShot,
-};
-const views = [...processViews, ...basicViews];
+const shots = { context: contextShot, trajectory: trajectoryShot, compaction: compactionShot, subagents: subagentShot, background: backgroundShot, selftool: selftoolShot, stats: statsShot, usage: usageShot };
 ---
 <section class="band" id="features" aria-labelledby="features-title">
   <div class="wrap">
-    <div class="head">
-      <h2 id="features-title">全程看得见，要用的都有</h2>
+    <div class="head" data-reveal>
+      <h2 id="features-title">每一步都可观测</h2>
+      <p>上下文、执行过程、后台任务和用量，都有对应的界面。</p>
     </div>
-    <div class="tabs" role="tablist" aria-label="过程和功能">
-      {views.map((view, index) => <button type="button" role="tab" class:list={[index === processViews.length && 'tabs-split']} id={`tab-${view.id}`} aria-controls={`panel-${view.id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{view.tab}</button>)}
-    </div>
-    {views.map((view, index) => <div class="tab-panel" role="tabpanel" id={`panel-${view.id}`} aria-labelledby={`tab-${view.id}`} hidden={index !== 0}>
-      <div class:list={['tab-stage', `tint-${view.tint}`, view.size && `is-${view.size}`]}>
-        <div class="window"><Image src={shots[view.id]} alt={view.alt} format="webp" quality={88} widths={[720, 1200, 1800]} sizes="(max-width: 1080px) 88vw, 840px" /></div>
-      </div>
-      <div class="tab-text">
-        <h3>{view.title}</h3>
-        <p>{view.body}</p>
-        <a class="link" href={sitePath(view.href)}>{view.link}</a>
-      </div>
-    </div>)}
-    <p class="more-basics">
-      <span>还有</span>
-      {moreBasics.map(([name, slug]) => <a href={sitePath(`/docs/${slug}/`)}>{name}</a>)}
-    </p>
+    <TabShowcase label="过程和功能" views={featureViews} shots={shots} />
+    <p class="more-basics" data-reveal>{moreBasics.join('、')} 等基础功能，<a class="link" href={sitePath('/docs/')}>在文档里查看</a></p>
   </div>
 </section>

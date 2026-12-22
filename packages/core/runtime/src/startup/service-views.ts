@@ -29,6 +29,7 @@ import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
 import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
 import type { PWSH_SESSION_HOST_VIEW } from "@actspace/tool-pwsh";
 import type { SHELL_SESSION_HOST_VIEW } from "@actspace/tool-shell";
+import type { COMPUTER_USE_SESSIONS_VIEW } from "@actspace/tool-computer-use/plugin";
 import type { TODO_SESSIONS_VIEW } from "@actspace/tool-todo";
 import type { AGENT_MODEL_SETTINGS_VIEW, AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
@@ -64,6 +65,7 @@ export type ServiceViewConformance = {
   readonly statsHost: Covers<SessionHost, ServiceOf<typeof STATS_HOST_VIEW>>;
   // session.runtime
   readonly checkpointSessions: Covers<Sessions, ServiceOf<typeof CHECKPOINT_SESSIONS_VIEW>>;
+  readonly computerUseSessions: Covers<Sessions, ServiceOf<typeof COMPUTER_USE_SESSIONS_VIEW>>;
   readonly todoSessions: Covers<Sessions, ServiceOf<typeof TODO_SESSIONS_VIEW>>;
   readonly sideChatSessions: Covers<Sessions, ServiceOf<typeof SIDE_CHAT_SESSIONS_VIEW>>;
   readonly transcriptSessions: Covers<Sessions, ServiceOf<typeof TRANSCRIPT_SESSIONS_VIEW>>;

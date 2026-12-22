@@ -49,6 +49,7 @@
 - [`document`](document.md)：`tools.runtime`（必需）
 - [`todo-tools`](todo-tools.md)：`tools.runtime`（必需）
 - [`browser-tools`](browser-tools.md)：`tools.runtime`（必需）
+- [`computer-use`](computer-use.md)：`tools.runtime`（必需）
 - [`background-tasks`](background-tasks.md)：`tools.runtime`（必需）
 - [`subagent-tools`](subagent-tools.md)：`tools.runtime`（必需）
 - [`subagent-codex`](subagent-codex.md)：`tools.runtime`（必需）

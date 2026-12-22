@@ -123,6 +123,7 @@ export function modelMeta(effective: EffectiveModel): string {
   if (kind === "toggle") parts.push(thinking!.default === "off" ? "思考关" : "思考开");
   else if (kind === "levels" || kind === "mandatory") parts.push(thinking!.default === "off" ? "思考关" : `思考${LEVEL_LABELS[thinking!.default ?? "medium"]}`);
   else if (kind === "always") parts.push("始终思考");
+  if (effective.speed?.default === "fast") parts.push("Fast");
   if (canSeeImages(effective)) parts.push("看图");
   return parts.join(" · ");
 }
@@ -159,6 +160,7 @@ export function rateMultiplierNote(effective: EffectiveModel): string | null {
 
 export function withOverride<K extends keyof ModelOverrides>(overrides: ModelOverrides | null, field: K, value: ModelOverrides[K] | undefined): ModelOverrides | null {
   const next: ModelOverrides = { ...(overrides ?? {}) };
+  if (field === "fast" && value !== true) delete next.defaultSpeed;
   if (value === undefined) delete next[field];
   else next[field] = value;
   return Object.keys(next).length > 0 ? next : null;
