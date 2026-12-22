@@ -420,6 +420,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
         hasPending: () => input.hasPendingSupplements(),
         claim: async () => {
           const consumed = await input.claimSupplements();
+          if (consumed.tasks.length) host.toolEnvironment.runScope?.supplement(consumed.tasks.map(task => task.taskId));
           return { messageIds: consumed.tasks.map(task => task.taskId), configuration: consumed.configuration };
         },
       } });
@@ -428,7 +429,12 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       return {
         execute: async () => {
           input.signal.throwIfAborted();
-          const result = await assembly.loop.runTurn({ ...input.configuration, content: taskContent(input.initial.content), messageId: input.initial.taskId, agentRunId: input.runId, ...(isBackgroundWake(input.initial.content) ? { wake: true } : {}) });
+          const run = () => assembly.loop.runTurn({ ...input.configuration, content: taskContent(input.initial.content), messageId: input.initial.taskId, agentRunId: input.runId, ...(isBackgroundWake(input.initial.content) ? { wake: true } : {}) });
+          const scope = host.toolEnvironment.runScope;
+          const result = !scope ? await run() : await scope.run({
+            sessionId: input.session.header.sessionId, taskId: input.initial.taskId, agentRunId: input.runId, signal: input.signal,
+            main: sessionAgentOwner(owner) === undefined && !input.session.header.lineage && !input.session.header.space && !isBackgroundWake(input.initial.content),
+          }, run);
           return { outcome: result.reason === "aborted" ? "cancelled" : result.reason === "completed" ? "completed" : "failed", value: result };
         },
         dispose: async () => {

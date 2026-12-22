@@ -18,11 +18,14 @@ import { HostLifecycle, startUploadMaintenance, type HostRuntime } from "./lifec
 import { HostLiveOutput, createToolProgressReporter } from "./live-output.js";
 import { NodeArtifactStore } from "./node-ports/artifact-store.js";
 import { HostObservations } from "./observation.js";
-import { createHostRpc, type HostRpc, HostMethodRegistry } from "./rpc.js";
+import { createHostRpc, type HostRpcOptions, type HostRpc, HostMethodRegistry } from "./rpc.js";
 import { HostGateway, type HostGatewayOptions } from "./server.js";
 import { HostUploads } from "./uploads.js";
+import { eligibleComputerUseSession } from "./plugins/computer-use.js";
+import { SerialGate } from "./storage.js";
 
 export interface HostRuntimeInput {
+  readonly computerUse?: import("./computer-use.js").HostComputerUse;
   readonly settings: ServiceSettings;
   readonly registry: HostMethodRegistry;
   ownRuntime(cleanup: () => Promise<unknown>): void;
@@ -32,6 +35,7 @@ export interface HostRuntimeInput {
   readonly artifacts: NodeArtifactStore;
   readonly approvals: HostApprovalBroker;
   readonly readArtifact: NodeArtifactStore["readForSession"];
+  readonly readModelArtifact: NodeArtifactStore["readForSession"];
   readonly resolveArtifact: NodeArtifactStore["resolveForSession"];
   readonly onLiveEvent: (event: import("@actspace/shared/runtime-v2").AgentLiveEvent) => void;
   readonly memberFiles: MemberFiles;
@@ -44,6 +48,7 @@ export interface LaunchOptions {
   programVersion?: string;
   registerRecovery?(registry: HostMethodRegistry, settings: ServiceSettings): Promise<() => void>;
   launch?: import("./config.js").ServiceLaunch;
+  createComputerUseProvider?(visualCursor: () => boolean): Promise<import("@actspace/computer-use").ComputerUseProvider>;
   localToken?: string;
   replace?: boolean;
   signal?: AbortSignal;
@@ -123,6 +128,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       void stop(force).catch(() => options.log("Host shutdown failed"));
     };
     const observers = new HostObservations(epoch, auth.hostId);
+    const controlOwnership = new SerialGate();
     primary.own(() => observers.dispose());
     const common: HostGatewayOptions = {
       auth, epoch, state, programVersion: options.programVersion, capabilities: () => ({ ...control.capabilities(), ...rpc?.capabilities() }),
@@ -135,7 +141,10 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       onDeviceDisconnected: id => hand?.deviceDisconnected(id),
       dispatch: async (method, params, context) => {
         signal?.throwIfAborted();
-        await admin.assertOwned();
+        // Preserve the local socket order through the asynchronous ownership check only.
+        // Never queue a stop behind Session inspection or the native picker.
+        if (context.localDesktop && method.startsWith("computerUse.")) await controlOwnership.run(() => admin.assertOwned());
+        else await admin.assertOwned();
         if (closing && (desktop || !lifecycle || control.capabilities()[method])) throw new HostError("MAINTENANCE", "Host is not accepting new work");
         if (!context.targetHostId && control.capabilities()[method]) return control.resolve(method)(params, context);
         if (!rpc) throw new HostError("MISSING_CAPABILITY", "没有这个能力");
@@ -154,11 +163,51 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       own(() => artifacts.dispose());
       const uploads = new HostUploads(join(config.dataRoot, "host-uploads"));
       await uploads.cleanup();
-      const readArtifact: HostRuntimeInput["readArtifact"] = async (sessionId, artifactId) => {
+      let computerUse: HostRuntimeInput["computerUse"];
+      let computerUseSetup: HostRpcOptions["computerUseSetup"];
+      if (desktop && options.createComputerUseProvider) {
+        const create = options.createComputerUseProvider;
+        let native: ReturnType<typeof create> | undefined;
+        const provider = () => native ??= create(() => settings.current.tools.computerUseVisualCursor ?? true);
+        const enabled = () => settings.current.tools.plugins?.["computer-use"] === true;
+        // Enabling the plugin exposes setup before restart, never the execution port.
+        let stored: Promise<import("./computer-use-applications.js").ApplicationGrants> | undefined;
+        const grants = () => stored ??= import("./computer-use-applications.js").then(({ ApplicationGrants }) =>
+          new ApplicationGrants(config.dataRoot));
+        computerUseSetup = {
+          async permissions(request) {
+            if (!enabled()) throw new HostError("FORBIDDEN", "Computer Use disabled");
+            const current = await provider();
+            if (!current.permissions || !enabled()) throw new HostError("MISSING_CAPABILITY", "Permissions unavailable");
+            return current.permissions(request);
+          },
+          async reset() {
+            const stop = computerUse?.release();
+            await Promise.all([stop, grants().then(store => store.reset())]);
+          },
+        };
+        if (enabled()) {
+          const { createHostComputerUse } = await import("./computer-use.js");
+          const controller = createHostComputerUse(await provider(), settings, artifacts, await grants(), async id => {
+            if (runtime.hand?.isHandSession(id)) return false;
+            return eligibleComputerUseSession(await runtime.application.inspectSession(id), id, config.dataRoot);
+          });
+          computerUse = controller;
+          own(() => controller.dispose());
+          own(settings.subscribe(() => {
+            if (!enabled() || settings.current.tools.disabledTools?.includes("computer_use")) void controller.release();
+          }));
+        }
+      }
+      const reader = (model: boolean): HostRuntimeInput["readArtifact"] => async (sessionId, artifactId) => {
         try { return await uploads.readForSession(sessionId, artifactId); }
-        catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; return artifacts.readForSession(sessionId, artifactId); }
+        catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; return model && computerUse ? computerUse.readModelArtifact(sessionId, artifactId) : artifacts.readForSession(sessionId, artifactId); }
       };
-      const resolveArtifact: HostRuntimeInput["resolveArtifact"] = async (sessionId, artifactId) => {
+      const resolveArtifact: HostRuntimeInput["resolveArtifact"] = async (sessionId, artifactId, expectedImage) => {
+        if (expectedImage) {
+          if (computerUse && expectedImage.pluginId === "actspace.computer-use") return computerUse.resolveImage(sessionId, artifactId, expectedImage);
+          return artifacts.resolveForSession(sessionId, artifactId, expectedImage);
+        }
         try { return await uploads.resolve(sessionId, artifactId); }
         catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; return artifacts.resolveForSession(sessionId, artifactId); }
       };
@@ -173,8 +222,8 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       const memberFiles = new MemberFiles(config.dataRoot, uploads, hostArtifacts);
       signal?.throwIfAborted();
       let runtimeOwned = false;
-      const runtime = await options.bootRuntime({ settings, registry,
-        ownRuntime(cleanup) { own(cleanup); runtimeOwned = true; }, observations, signal, reportProgress: createToolProgressReporter(observations), artifacts, approvals, readArtifact, resolveArtifact, memberFiles, hostArtifacts,
+      const runtime = await options.bootRuntime({ settings, registry, computerUse,
+        ownRuntime(cleanup) { own(cleanup); runtimeOwned = true; }, observations, signal, reportProgress: createToolProgressReporter(observations), artifacts, approvals, readArtifact: reader(false), readModelArtifact: reader(true), resolveArtifact, memberFiles, hostArtifacts,
         onLiveEvent: event => {
           // Text deltas carry their live revision so an observer that replayed the output pages drops the frames those pages already held.
           const liveRevision = output.accept(event);
@@ -186,7 +235,10 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       signal?.throwIfAborted();
       lifecycle = new HostLifecycle(runtime, {
         close: () => primary.close(),
-        onState: state => observations.publish("host", { kind: "state", state }), forceExit: options.forceExit,
+        onState: state => {
+          if (state !== "ready") void computerUse?.release();
+          observations.publish("host", { kind: "state", state });
+        }, forceExit: options.forceExit,
       });
       if (lifecycle.state() === "blocked") {
         // Preserve the diagnostic snapshot, never retain a failed business tree.
@@ -196,7 +248,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       const { application } = runtime;
       hand = runtime.hand;
       const running = new Set<string>();
-      const instance = createHostRpc({ application, config, approvals, observations, uploads, output, registry,
+      const instance = createHostRpc({ application, config, computerUse, computerUseSetup, approvals, observations, uploads, output, registry,
         artifacts: hostArtifacts, readHandOutput: artifacts.readRangeForSession.bind(artifacts), resolveArtifact, state, runningSessions: () => [...running],
         hand, agents: runtime.agents, ...runtime.methods,
         defaultPermissionMode: () => settings.current.general.defaultPermissionMode ?? "default" });

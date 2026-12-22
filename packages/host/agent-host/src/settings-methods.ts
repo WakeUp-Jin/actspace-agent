@@ -6,6 +6,7 @@ import { legacyModelIdFromKey, normalizeModelKey, type SearchUsageResult } from 
 import { HostRequestError, isRecord, stringParam, type HostMethod, type HostResult, type ServiceAppSettings } from "@actspace/shared/host-protocol";
 import { isServiceUpdate, validateEndpoint, type ServiceSettings } from "@actspace/settings";
 import type { HostMethodRegistry } from "./rpc.js";
+import { trustedDesktop, type HostRequestContext } from "./server.js";
 
 type Params = Readonly<Record<string, unknown>>;
 const revision = (p: Params) => stringParam(p, "expectedRevision", 256);
@@ -35,7 +36,7 @@ function view(store: ServiceSettings): ServiceAppSettings {
   };
 }
 export function registerSettings(registry: HostMethodRegistry, store: ServiceSettings) {
-  function add<M extends HostMethod>(method: M, run: (p: Params) => Promise<HostResult<M>>) { registry.add(method, 1, run); }
+  function add<M extends HostMethod>(method: M, run: (p: Params, context: HostRequestContext) => Promise<HostResult<M>>) { registry.add(method, 1, run); }
   add("settings.get", async () => view(store));
   add("settings.update", async p => {
     if (Object.keys(p).some(k => !["agent", "skills", "defaultModelId", "expectedRevision"].includes(k))) invalid();
@@ -60,7 +61,14 @@ export function registerSettings(registry: HostMethodRegistry, store: ServiceSet
     return view(store);
   });
   add("settings.getV4", async () => store.snapshot());
-  add("settings.updateV4", async p => isServiceUpdate(p) ? store.update(p) : invalid());
+  add("settings.updateV4", async (p, context) => {
+    if (!isServiceUpdate(p)) return invalid();
+    // Paired clients may round-trip an unchanged tools snapshot, but cannot hide local feedback.
+    if (p.namespace === "tools" && "computerUseVisualCursor" in p.patch
+      && p.patch.computerUseVisualCursor !== (store.current.tools.computerUseVisualCursor ?? true)
+      && !trustedDesktop(context)) return invalid();
+    return store.update(p);
+  });
   add("settings.getSearchUsage", () => getSearchUsage(store));
   add("providers.setKey", async p => {
     const id = provider(p.provider);

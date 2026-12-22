@@ -207,6 +207,8 @@ function push(state: TranscriptState, seq: number, text: string, callId?: string
 }
 
 function callHead(name: string, args: Record<string, unknown>): string {
+  // The result supplies the safe operation summary. Never stringify input or rejected extra fields.
+  if (name === "computer_use") return name;
   if (name === "send_message" && typeof args.agent_id === "string") {
     const message = typeof args.message === "string" ? firstLine(args.message) : "";
     return `send_message → ${args.agent_id}${message ? `: ${clip(message)}` : ""}`;

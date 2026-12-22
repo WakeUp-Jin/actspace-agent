@@ -824,7 +824,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     });
   }, [liveRuns, handleStreamEvent, refreshPendingApprovalStatuses, setApprovalPendingForSession, setFailedForSession, readSessionPage, refreshReviewSummary, localStore, patchLocal, setLocalFlag, setCompactionFailureForSession, readSidebarSessions, refreshTaskQueue]);
 
-  const createSessionForInput = useCallback(async (input: NewSessionInput = {}): Promise<SessionRecord | null> => {
+  const createSessionForInput = useCallback(async (input: NewSessionInput = {}, keepDraft = false): Promise<SessionRecord | null> => {
     const selectionRequest = messageRequestRef.current;
     try {
       const projection = await sessionsApi.create({
@@ -840,6 +840,12 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       sessionStore.applyEnvelope(projection);
       const created = projectChatWindow(projection);
       if (selectionRequest === messageRequestRef.current) {
+        // 选窗先建会话，没有发送。先转移草稿，再激活会话，避免输入框按新 ID 读到空值。
+        if (keepDraft) {
+          const { composerText, attachments, annotationDraft, composer } = localStore.get(DRAFT_COMPOSER_KEY);
+          patchLocal(created.meta.id, { composerText, attachments, annotationDraft, composer });
+          patchLocal(DRAFT_COMPOSER_KEY, { composerText: undefined, attachments: undefined, annotationDraft: undefined, composer: undefined });
+        }
         setActiveSessionId(created.meta.id, true);
         setSelectedWorkspaceRoot(normalizeWorkspaceRoot(created.meta.worktree?.sourceWorkspaceRoot ?? created.meta.workspaceRoot ?? fallbackWorkspaceRoot));
       }
@@ -854,7 +860,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       if (input.runLocation || input.agentId) throw error;
       return null;
     }
-  }, [fallbackWorkspaceRoot, refreshWorkspaces, readSidebarSessions, sessionStore, setActiveSessionId]);
+  }, [fallbackWorkspaceRoot, refreshWorkspaces, readSidebarSessions, sessionStore, setActiveSessionId, localStore, patchLocal]);
 
   /** 首次发送保留结果兼容接口；执行与后续队列均由 Host 调度。 */
   const continueQueue = useCallback(async (sessionId: string, _outcome: SessionRunOutcome) => { await refreshTaskQueue(sessionId); }, [refreshTaskQueue]);
@@ -1016,6 +1022,24 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     handleSessionRewound(sessionId);
     if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
   }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound, recheckSessionOwner, readSessionPage, refreshTaskQueue, reportSessionFailure]);
+
+  const prepareComputerUse = useCallback(async (options: ComposerSendOptions) => {
+    if (runTarget.target.kind !== "local" || runTarget.readiness.state !== "ready" || options.mode !== "agent" || activeSessionIdRef.current !== selectedSessionId) {
+      throw new Error("请选择本机 Agent 会话。");
+    }
+    const sessionId = selectedSessionId ?? (await createSessionForInput({
+      workspaceRoot: selectedWorkspaceRoot ?? undefined, runLocation, branch: selectedBranch ?? undefined, agentForm: "agent",
+    }, true))?.meta.id;
+    if (!sessionId || activeSessionIdRef.current !== sessionId) throw new Error("会话已切换。");
+    const { model, thinkingEnabled, reasoningEffort, selectedSkills } = options;
+    const configured = await taskCommand({ sessionId, op: "configure", configuration: { model, thinkingEnabled, reasoningEffort, selectedSkillIds: selectedSkills } }).catch(() => false);
+    if (activeSessionIdRef.current !== sessionId) throw new Error("会话已切换。");
+    if (!configured) {
+      if (!selectedSessionId) setComposerNotice({ sessionId, text: "无法确认会话模型，请检查模型后重新选择窗口。" });
+      throw new Error("无法确认会话模型。");
+    }
+    return sessionId;
+  }, [runTarget, selectedSessionId, createSessionForInput, selectedWorkspaceRoot, runLocation, selectedBranch, taskCommand]);
 
   const handleSend = useCallback(async (
     text: string,
@@ -1624,6 +1648,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const ordinaryChat = isLocalTarget && !sessionAgentOwner(ownerAgentId);
   const activeComposerNotice = composerNotice && composerNotice.sessionId === activeSessionId ? composerNotice.text : null;
   const composer = useShallowStable<ComposerContextValue>({
+    prepareComputerUse: ordinaryChat && !engineerRecord ? prepareComputerUse : undefined,
     ...drafts, messageQueue: messageQueueControls, composerNotice: activeComposerNotice, defaultModelId,
     modelPicks, setModelPicks, selectedModelId: activeSessionId ? undefined : modelPicks.modelId,
     composerMode: activeComposerState.mode, onComposerModeChange: handleComposerModeChange,

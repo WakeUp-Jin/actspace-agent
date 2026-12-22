@@ -365,6 +365,15 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "browserBridge.extensionDirectory": rpc<Empty, Path>(read),
   "browserBridge.installFromRepo": bridge(write),
   "browserBridge.installNativeHost": bridge(write),
+  "computerUse.permissions": bridge(write),
+  "computerUse.resetApplications": bridge(write),
+  "computerUse.applicationRequest": bridge(sessionRead),
+  "computerUse.decideApplication": bridge(sessionWrite),
+  "computerUse.getState": bridge(sessionRead),
+  "computerUse.select": bridge(sessionWrite),
+  "computerUse.pause": bridge(sessionWrite),
+  "computerUse.resume": bridge(sessionWrite),
+  "computerUse.stop": bridge(sessionWrite),
   "plugins.list": bridge(read),
   "plugins.getBundles": bridge(read),
   "plugins.setBundleEnabled": bridge(config),
@@ -426,7 +435,7 @@ type DirectContract<M extends DirectMethod, T extends Catalog[M] = Catalog[M]> =
 type DirectMethods = { [M in DirectMethod]: DirectContract<M> };
 
 /** A user request can cross one service boundary. Connections, control and private callbacks stay local. */
-const LOCAL_DOMAINS = ["peer", "peers", "hosts", "auth", "recovery", "devices"] as const;
+const LOCAL_DOMAINS = ["computerUse", "peer", "peers", "hosts", "auth", "recovery", "devices"] as const;
 const LOCAL_METHODS = [
   "settings.getListener", "settings.updateListener", "artifacts.resolvePath", "host.hello", "host.shutdown", "host.restart", "payloads.read", "modelConnections.applyRemote",
 ] as const satisfies readonly HostMethod[];

@@ -26,6 +26,7 @@ Tool Runtime 只拥有注册、参数验证、权限准入、prepared execution�
 | `@actspace/tool-image-inspection` | inspect_image | `actspace.host.tools.image-inspection` |
 | `@actspace/tool-deep-search` | deep_search | `actspace.host.tools.deep-search`（可选） |
 | `@actspace/tool-document` | read_document | `actspace.host.tools.document`（可选） |
+| `@actspace/tool-computer-use` | computer_use | `actspace.host.tools.computer-use`（仅本机 Desktop 明确开启的主 Agent，见[操控电脑](../tool-system/agent-computer-use.md)） |
 | `@actspace/tool-todo` | todo_read、todo_write | Session / Projection 服务 |
 
 `browser-tools` 保留原有 Browser Bridge Host 边界。文件工具之间不复用注册、permission audience 或 Host factory；小型路径校验 helper 保存在各自包内，均复用 Tool Runtime 的 canonical resource 契约。

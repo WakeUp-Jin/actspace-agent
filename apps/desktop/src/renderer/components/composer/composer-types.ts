@@ -82,6 +82,8 @@ export type ComposerProps = ComposerModelControl & {
   /** 输入框上方的一次性状态提示（由上层负责定时清除）。 */
   statusNotice?: string | null;
   onSend?: (text: string, options: ComposerSendOptions) => void | Promise<void>;
+  /** 仅本机主会话可选窗，先创建持久会话并确认当前模型。 */
+  prepareComputerUse?: (options: ComposerSendOptions) => Promise<string>;
   /** `/side 问题`：开一个侧边对话并把问题发过去。不传时没有 /side。 */
   onOpenSideChat?: (question: string, options: ComposerSendOptions) => Promise<void>;
   onAbort?: () => void;

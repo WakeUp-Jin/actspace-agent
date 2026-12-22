@@ -4,7 +4,46 @@ import { IPC_INPUT_GUARDS } from "../ipc/guards";
 
 type Case = { spec: InvokeSpec<unknown, unknown>; valid: unknown[]; invalid: unknown[] };
 
+const computerUseModes = [{ sessionId: "s", mode: "background" }, { sessionId: "s", mode: "foreground" }];
+const computerUseSelect = {
+  valid: [{ sessionId: "s" }],
+  invalid: [
+    undefined, {}, { sessionId: " " }, { sessionId: 1 }, { sessionId: "x".repeat(129) },
+    { sessionId: "host:WyJoIiwicyJd" }, { sessionId: "s", hostId: "h" },
+    { sessionId: "s", windowId: 42 }, { sessionId: "s", grant: "fake" }, { sessionId: "s", visualCursor: false },
+    { sessionId: "s", mode: null }, { sessionId: "s", mode: undefined }, { sessionId: "s", mode: "auto" },
+    { sessionId: "host:WyJoIiwicyJd", mode: "foreground" }, { sessionId: "s", mode: "background", windowId: 42 },
+  ],
+};
+const computerUse = { ...computerUseSelect, invalid: [...computerUseSelect.invalid, ...computerUseModes] };
+const applicationRequest = { sessionId: "s", requestId: "r" };
+const invalidRequests = [
+  { sessionId: "s" }, { ...applicationRequest, sessionId: "host:WyJoIiwicyJd" },
+  { ...applicationRequest, requestId: "" }, { ...applicationRequest, windowId: 42 }, { ...applicationRequest, hostId: "h" },
+];
+
 const CASES: Record<string, Case> = {
+  "computerUse.permissions": {
+    spec: contract.computerUse.permissions,
+    valid: [{}, { request: "accessibility" }, { request: "screenRecording" }],
+    invalid: [null, [], { request: null }, { request: "all" }, { hostId: "h" }, { request: "screenRecording", sessionId: "s" }],
+  },
+  "computerUse.resetApplications": {
+    spec: contract.computerUse.resetApplications, valid: [{}],
+    invalid: [null, undefined, [], { sessionId: "s" }, { hostId: "h" }, { application: "Notes" }],
+  },
+  "computerUse.applicationRequest": { spec: contract.computerUse.applicationRequest, valid: [applicationRequest], invalid: invalidRequests },
+  "computerUse.decideApplication": {
+    spec: contract.computerUse.decideApplication,
+    valid: [{ ...applicationRequest, decision: "always" }, { ...applicationRequest, decision: "deny" }, { ...applicationRequest, decision: "choose", windowIndex: 0 }],
+    invalid: [...invalidRequests.map(request => ({ ...request, decision: "always" })), applicationRequest,
+      { ...applicationRequest, decision: "approve" }, { ...applicationRequest, decision: "choose", windowIndex: 32 }],
+  },
+  "computerUse.getState": { spec: contract.computerUse.getState, ...computerUse },
+  "computerUse.select": { spec: contract.computerUse.select, ...computerUseSelect, valid: [...computerUseSelect.valid, ...computerUseModes] },
+  "computerUse.pause": { spec: contract.computerUse.pause, ...computerUse },
+  "computerUse.resume": { spec: contract.computerUse.resume, ...computerUse },
+  "computerUse.stop": { spec: contract.computerUse.stop, ...computerUse },
   "sessions.describeContextPanel": { spec: contract.sessions.describeContextPanel, valid: [{ sessionId: "s" }, { sessionId: "s", consumerId: "c", release: true }], invalid: [null, { sessionId: 2 }, { sessionId: "s", retry: "yes" }] },
   "sessions.listContextPaths": { spec: contract.sessions.listContextPaths, valid: [{ sessionId: "s", revision: "r", visibility: "active" }, { sessionId: "s", revision: "r", visibility: "sleeping", limit: 50 }], invalid: [{ sessionId: "s" }, { sessionId: "s", revision: "r", visibility: "all" }, { sessionId: "s", revision: "r", visibility: "active", limit: -1 }] },
   "sessions.listContextEntries": { spec: contract.sessions.listContextEntries, valid: [{ sessionId: "s", revision: "r", limit: 200 }], invalid: [{ sessionId: "s" }, { sessionId: "s", revision: "r", limit: Infinity }] },
@@ -46,7 +85,13 @@ const CASES: Record<string, Case> = {
   "sessions.setWorkspace": { spec: contract.sessions.setWorkspace, valid: [{ sessionId: "s", workspaceRoot: "/w" }, { sessionId: "s", workspaceId: "w1" }], invalid: [{ workspaceRoot: "/w" }] },
   "dialogs.selectWorkspaceDirectory": { spec: contract.dialogs.selectWorkspaceDirectory, valid: [undefined, { registerWorkspace: true }], invalid: [{ registerWorkspace: "true" }] },
   "settings.update": { spec: contract.settings.update, valid: [{}, { defaultModelId: null }], invalid: [null, [], "x"] },
-  "settings.updateV4": { spec: contract.settings.updateV4, valid: [{ expectedRevision: "r1", namespace: "general", patch: {} }], invalid: [{ expectedRevision: "r1", namespace: "general" }, { expectedRevision: 1, namespace: "general", patch: {} }] },
+  "settings.updateV4": {
+    spec: contract.settings.updateV4,
+    valid: [{ expectedRevision: "r1", namespace: "general", patch: {} },
+      { expectedRevision: "r1", namespace: "tools", patch: { computerUseVisualCursor: false } }],
+    invalid: [{ expectedRevision: "r1", namespace: "general" }, { expectedRevision: 1, namespace: "general", patch: {} },
+      { expectedRevision: "r1", namespace: "tools", patch: { computerUseVisualCursor: "false" } }],
+  },
   "settings.writeSystemPrompt": { spec: contract.settings.writeSystemPrompt, valid: [{ content: "" }], invalid: [{ content: null }] },
   "hosts.sshHosts": { spec: contract.hosts.sshHosts, valid: [undefined], invalid: [null, {}, "x"] },
   "hosts.addByCode": { spec: contract.hosts.addByCode, valid: [{ code: "actspace://10.0.0.5:4317/K7QD-M2XP" }, { code: "x", requestId: "p1" }, { code: "x", address: "203.0.113.9" }, { code: "x", sshAlias: "EV" }, { code: "x", sshAlias: "" }], invalid: [undefined, { code: 1 }, { code: "x", requestId: 1 }, { code: "x", address: 1 }, { code: "x", sshAlias: 1 }, "actspace://x"] },

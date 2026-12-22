@@ -5,10 +5,25 @@ import { tmpdir } from "node:os";
 import * as nodePath from "node:path";
 import { join } from "node:path";
 import { homePath, isLexicallyInside } from "@actspace/shared";
+import { HostError } from "@actspace/shared/host-protocol";
+import type { ToolImageRecord } from "@actspace/session-journal";
 import type { ToolArtifactOwner, ToolArtifactRef } from "@actspace/tool-runtime";
 import { VerifiedContent } from "../verified-content.js";
 
 type ArtifactMetadata = ToolArtifactRef & { readonly schemaVersion: 1; readonly owner: ToolArtifactOwner };
+
+type ImageOwner = Pick<ToolImageRecord, "sessionId" | "name" | "pluginId" | "callId" | "artifact">;
+function privateToolImage(owner: ToolArtifactOwner) {
+  return owner.pluginId === "actspace.computer-use" || owner.name === "computer_use";
+}
+
+function checkImageOwner(metadata: ArtifactMetadata, record?: ImageOwner) {
+  const { owner } = metadata;
+  if (!record && !privateToolImage(owner)) return;
+  if (!record || owner.pluginId !== record.pluginId || owner.name !== record.name || owner.sessionId !== record.sessionId ||
+      owner.callId !== record.callId || metadata.artifactId !== record.artifact.artifactId || metadata.size !== record.artifact.size ||
+      metadata.mediaType !== record.artifact.mediaType || metadata.sha256 !== record.artifact.sha256) throw new Error("Image unavailable");
+}
 
 export class NodeArtifactStore {
   readonly root: string;
@@ -34,12 +49,19 @@ export class NodeArtifactStore {
     }
   }
   async read(artifactId: string): Promise<Buffer> { return (await this.#readVerified(artifactId)).bytes; }
-  async readForSession(sessionId: string, artifactId: string) {
+  async verifyImage(sessionId: string, artifactId: string, record: ImageOwner) {
+    const { metadata } = await this.#readRange(sessionId, artifactId, 0, 0);
+    checkImageOwner(metadata, record);
+    return metadata.mediaType;
+  }
+  async readForSession(sessionId: string, artifactId: string, expected?: ImageOwner) {
     const { bytes, metadata } = await this.#readVerified(artifactId, sessionId);
+    checkImageOwner(metadata, expected);
     return Object.freeze({ bytes, mediaType: metadata.mediaType, fileName: metadata.owner.name });
   }
   async copyForSession(parentSessionId: string, childSessionId: string, artifactId: string) {
     const { bytes, metadata } = await this.#readVerified(artifactId, parentSessionId);
+    checkImageOwner(metadata);
     return this.create({ bytes, mediaType: metadata.mediaType, owner: { ...metadata.owner, sessionId: childSessionId } });
   }
   /** Roll back a failed fork by removing only the named child's entry, never a resolved link target. */
@@ -49,13 +71,15 @@ export class NodeArtifactStore {
     await rm(path);
     await rm(path + ".json");
   }
-  async describeForSession(sessionId: string, artifactId: string) {
+  async describeForSession(sessionId: string, artifactId: string, localPreview = false) {
     const { mediaType, size, sha256, owner } = (await this.#readRange(sessionId, artifactId, 0, 0)).metadata;
+    if (privateToolImage(owner) && !localPreview) throw new Error("Image unavailable");
     return { id: artifactId, mediaType, size, sha256, name: owner.name };
   }
   /** The part of [offset, offset + length) that exists, read without loading the rest of the artifact. */
-  async readRangeForSession(sessionId: string, artifactId: string, offset: number, length: number) {
+  async readRangeForSession(sessionId: string, artifactId: string, offset: number, length: number, localPreview = false) {
     const { bytes, metadata } = await this.#readRange(sessionId, artifactId, offset, length);
+    if (privateToolImage(metadata.owner) && !localPreview) throw new HostError("FORBIDDEN", "Image unavailable");
     return { bytes, size: metadata.size, owner: metadata.owner, mediaType: metadata.mediaType };
   }
   async #readRange(sessionId: string, artifactId: string, offset: number, length: number): Promise<{ readonly bytes: Buffer; readonly metadata: ArtifactMetadata }> {
@@ -77,7 +101,14 @@ export class NodeArtifactStore {
     for (const target of [file, metadataFile]) if (!isLexicallyInside(nodePath, root, target, { includeRoot: true })) throw new Error("Artifact escapes the store root.");
     return { file, metadataFile };
   }
-  async resolveForSession(sessionId: string, artifactId: string): Promise<{ readonly path: string; readonly mediaType: string }> { const stored = await this.readForSession(sessionId, artifactId); return { path: await realpath(join(this.root, artifactId)), mediaType: stored.mediaType }; }
+  async resolveForSession(sessionId: string, artifactId: string, expectedImage?: ToolImageRecord): Promise<{ readonly path: string; readonly mediaType: string }> {
+    if (expectedImage) {
+      if (privateToolImage(expectedImage)) throw new Error("Image unavailable");
+      return { path: "", mediaType: await this.verifyImage(sessionId, artifactId, expectedImage) };
+    }
+    const stored = await this.readForSession(sessionId, artifactId);
+    return { path: await realpath(join(this.root, artifactId)), mediaType: stored.mediaType };
+  }
   async exportForSession(sessionId: string, artifacts: readonly { readonly artifactId: string; readonly mediaType: string }[], outDir: string): Promise<void> {
     const unique = [...new Map(artifacts.map((artifact) => [artifact.artifactId, artifact])).values()];
     if (unique.length === 0) return;

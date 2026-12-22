@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve } from "pathe";
-import { relativePathInside, subagentActivationStatusLabel, type PathRules, type ToolUiPreview } from "@actspace/shared";
+import { COMPUTER_USE_RENDERER_ID, isComputerUseToolPreview, relativePathInside, subagentActivationStatusLabel, type PathRules, type ToolUiPreview } from "@actspace/shared";
 import { TOOL_RECOVERY_SUMMARY, type RuntimeJsonValue, type RuntimeToolView, type SubagentKind, type SubagentView } from "@actspace/shared/runtime-v2";
 import { deepSearchPreview } from "./deep-search-preview.js";
 import { documentPreview } from "./document-preview.js";
@@ -28,6 +28,16 @@ export function approvalFileArgs(name: string, resources: readonly RuntimeJsonVa
 }
 
 export function toolPreview(toolName: string, tool: RuntimeToolView | undefined, data: EventRecord, call: EventRecord | undefined, child: { childSessionId: string; presetId: string; status: string; model?: string; subagent?: SubagentView } | undefined, sessionId: string, agentRunId: string, phase: "streaming" | "prepared" | "running" | "finished" = "finished", workspaceRoot?: string, fileChangeStats?: FileChangeStats, background?: { readonly status: string }, describeAgent?: (agentId: string) => string | undefined): ToolUiPreview {
+  if (toolName === "computer_use") {
+    // A deferred journal result still has its small renderer in the snapshot. Live results carry it directly.
+    // Never expose tool arguments, model output, failure diagnostics or a second, generic image attachment.
+    const renderer = tool?.renderer ?? record(data.renderer);
+    const plugin = tool?.pluginId ?? data.pluginId;
+    const props = phase === "finished" && !tool?.origin && (plugin === undefined || plugin === "actspace.computer-use")
+      && renderer.id === COMPUTER_USE_RENDERER_ID && renderer.schemaVersion === 1 && isComputerUseToolPreview(renderer.props)
+      ? renderer.props : undefined;
+    return { kind: "generic", title: "操控电脑", content: "", ...(props ? { computerUse: props } : {}) };
+  }
   data = { ...(tool?.approvalMode ? { approvalMode: tool.approvalMode } : {}), ...(tool?.approvalReason ? { approvalReason: tool.approvalReason } : {}), ...data };
   // A call that ran on a connected server looks like the original tool (`ubuntu-dev__read` renders as `read`).
   const localName = tool?.origin?.tool ?? toolName;

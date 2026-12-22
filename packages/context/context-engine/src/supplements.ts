@@ -11,6 +11,7 @@ export interface ContextSession {
   /** Null means ephemeral; undefined means the adapter cannot expose a barrier. */
   readonly durableSeq?: number | null;
   readonly journal: { readonly events: readonly SessionEventEnvelopeV1[]; readonly surface: SessionSurfaceView;
+    readonly toolImages?: import("@actspace/session-journal").SessionJournal["toolImages"];
     readonly readEvents?: (start?: number, end?: number) => readonly SessionEventEnvelopeV1[];
     readonly iterateEvents?: (start?: number, end?: number) => IterableIterator<SessionEventEnvelopeV1>;
     readonly latestEvent?: (type: string, before?: number) => SessionEventEnvelopeV1 | undefined;

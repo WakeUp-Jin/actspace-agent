@@ -25,8 +25,7 @@ curl -fsSL https://registry.npmmirror.com/@actspace/agent-cli/latest/files/scrip
 从仓库手动启动时，选择一个新目录。`host init` 只需运行一次。
 
 ```sh
-pnpm --filter @actspace/runtime... build
-pnpm --filter @actspace/agent-cli build
+pnpm --filter @actspace/agent-cli... build
 node apps/cli/dist/cli.js host init --config /absolute/path/host.json
 node apps/cli/dist/cli.js host check --config /absolute/path/host.json
 node apps/cli/dist/cli.js host serve --config /absolute/path/host.json

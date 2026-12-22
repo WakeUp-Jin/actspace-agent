@@ -27,7 +27,7 @@ export const SETTINGS_OWNERS = {
     disabledTools: "service", bash: "service", showFileChangeStats: "client",
     deepseekFetchEnabled: "service", deepseekDeepSearchEnabled: "service",
     deepseekDocumentEnabled: "service", customPluginsDisabled: "service",
-    plugins: "service", searchProviders: "service",
+    computerUseVisualCursor: "service", plugins: "service", searchProviders: "service",
   },
   media: { speech: "service", imageGeneration: "service" },
   skills: { disabled: "service" },

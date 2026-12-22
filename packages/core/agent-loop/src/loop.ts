@@ -1,6 +1,6 @@
 import { resolveText } from "./texts.js";
 import { randomUUID } from "node:crypto";
-import { coreEvent, type CoreEventDataMap, type RuntimeAgentMode, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { coreEvent, hasPrivateInput, loggedToolArguments, type CoreEventDataMap, type RuntimeAgentMode, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { RuntimeHostDescriptor } from "@actspace/shared/runtime-v2";
 import { ContextEngine, surfaceMessage, requestRecords, describeContextContent, type RequestRecords, type ContextEngineOptions, type ContextSourceRegistry, type ContextSource } from "@actspace/context-engine";
 import { estimateMessage, estimateRequestInput } from "@actspace/shared";
@@ -309,6 +309,9 @@ export class AgentLoop {
     const target = previous === undefined
       ? { routeId: this.options.descriptor.routeId, model: configuration.model ?? this.options.descriptor.model }
       : { routeId: previous.routeId, model: previous.model };
+    const runScope = this.options.toolEnvironment(this.options.session).runScope;
+    runScope?.request({ sessionId, agentRunId: step.agentRunId, mode, ...target });
+    const accessible = (tool: LlmToolDefinition) => runScope?.visible(sessionId, tool.name) ?? true;
     let candidate = this.candidate({
       sessionId,
       turnId,
@@ -317,7 +320,7 @@ export class AgentLoop {
       surface: this.options.session.journal.surface.entries.map((entry) => surfaceMessage(entry.node)),
       hostFacts: { agentRunId: step.agentRunId, agentMode: mode, hostKind: this.options.host.hostKind, invocationId: this.options.host.invocationId, workspaceRoot: this.options.session.header.cwd ?? this.options.host.workspaceRef ?? this.options.toolEnvironment(this.options.session).workspaceRoot },
       selectedSkillIds: Object.freeze(mode === "chat" ? [] : [...(configuration.selectedSkillIds ?? [])]),
-    }, step.tools as unknown as RuntimeJsonValue[], target);
+    }, step.tools.filter(accessible) as unknown as RuntimeJsonValue[], target);
     const requestId = randomUUID();
     let converted = await this.contextInput(candidate, requestId, { ...(budgetSummary ? { toolChoice: "none" as const } : {}), cacheRetention: mode === "chat" ? "long" : "short", ...(configuration.thinkingEnabled === undefined ? {} : { reasoning: configuration.thinkingEnabled }), ...(configuration.reasoningEffort === undefined ? {} : { reasoningEffort: configuration.reasoningEffort }) }, runtime, step.extensions);
     let llmInput = converted.input;
@@ -329,12 +332,17 @@ export class AgentLoop {
     const model = previous === undefined ? plan.model ?? target.model : target.model;
     let messages = plan.messages ?? llmInput.messages;
     if (routeId !== llmInput.routeId || model !== llmInput.model) {
-      candidate = { ...candidate, requestOptions: { routeId, model } };
+      const previousImages = converted.selectedImages;
+      runScope?.request({ sessionId, agentRunId: step.agentRunId, mode, routeId, model });
+      candidate = { ...candidate, requestOptions: { routeId, model }, tools: step.tools.filter(accessible) as unknown as RuntimeJsonValue[] };
       converted = await this.contextInput(candidate, requestId, llmInput.options, runtime, step.extensions);
+      const unchanged = messages === llmInput.messages;
       llmInput = converted.input;
-      messages = [...llmInput.messages.filter(message => message.role === "system"), ...messages.filter(message => message.role !== "system")];
+      messages = runScope && unchanged ? llmInput.messages
+        : reroutedMessages(llmInput.messages, messages, previousImages, converted.selectedImages);
     }
-    const tools = plan.tools ?? llmInput.tools;
+    const tools = (plan.tools ?? llmInput.tools).filter(accessible);
+    if (runScope) for (const name of visibleToolNames) if (!runScope.visible(sessionId, name)) visibleToolNames.delete(name);
     // 重试从首次请求的 registration 和适配器调用派生，不重新取路由：同名路由中途换成新的，这一步也不会换到新连接上。
     const prepared = previous === undefined
       ? await this.options.llm.prepareAsync({ requestId, sessionId, routeId, model, messages, tools, options: llmInput.options, signal: step.signal })
@@ -374,6 +382,9 @@ export class AgentLoop {
     const model = isRecord(candidate.requestOptions) && typeof candidate.requestOptions.model === "string" ? candidate.requestOptions.model : this.options.descriptor.model;
     const request = { sessionId: candidate.sessionId, logicalAgentScopeId: this.options.agentSubject?.agentId ?? this.options.scope.agentId, turnId: candidate.turnId, stepId: candidate.stepId, requestId,
       routeId: isRecord(candidate.requestOptions) && typeof candidate.requestOptions.routeId === "string" ? candidate.requestOptions.routeId : this.options.descriptor.routeId, model, options };
+    const { resolveArtifact, runScope } = this.options.toolEnvironment(this.options.session);
+    // 只记本次上下文实际选中的受管工具图片。普通附件和工具图片不经过带归属记录的解析。
+    let selectedImages: Set<string> | undefined;
     const configuration: ContextEngineOptions = {
       resolve: input => ({
         request: input,
@@ -383,13 +394,18 @@ export class AgentLoop {
       session: this.options.session,
       sources: this.options.contextSources,
       extensions: () => extensions,
-      resolveArtifact: this.options.toolEnvironment(this.options.session).resolveArtifact,
+      resolveArtifact: !runScope || !resolveArtifact ? resolveArtifact : async (sessionId, id, record) => {
+        const file = await resolveArtifact(sessionId, id, record);
+        if (record && file.mediaType === record.artifact.mediaType) (selectedImages ??= new Set()).add(id);
+        return file;
+      },
     };
     const engine = this.options.createContextEngine?.(configuration) ?? new ContextEngine(configuration);
     if (runtime.budgetSummary) await engine.insert("actspace.context-conversation", `execution-budget:${candidate.stepId}`, budgetSummaryNotice(this.options.descriptor.kind, this.options.getText), "request", candidate.turnId);
     const replayThrough = this.options.session.durableSeq ?? this.options.session.lastSeq;
     const context = engine.getInstance(request) === undefined ? await engine.getContext(request) : await engine.reconcile(request, replayThrough);
-    return { context, engine, input: await engine.toLlmInput(context) };
+    const input = await engine.toLlmInput(context);
+    return { context, engine, input, selectedImages };
   }
 
   private toolDefinitions(mode: RuntimeAgentMode): readonly LlmToolDefinition[] {
@@ -506,7 +522,7 @@ export class AgentLoop {
     for (const { call, definition } of resolvedCalls) {
       const args = parseArgs(call.arguments);
       await this.options.session.append(coreEvent("tool/call", { ...ids, callId: call.callId, pluginId: definition.pluginId, name: definition.name, args }));
-      this.emitLive({ kind: "tool-prepared", ...ids, callId: call.callId, name: definition.name, arguments: args });
+      this.emitLive({ kind: "tool-prepared", ...ids, callId: call.callId, name: definition.name, arguments: loggedToolArguments(definition.name, args, definition.sensitiveArgumentPaths) });
     }
     const base = this.options.toolEnvironment(this.options.session);
     const environment: ToolPreparedEnvironment = { ...base, mainModel, modelOutputBatchChars, allowedToolNames: visibleToolNames, agentScopeToken: this.options.toolScopeToken, context: this.options.context, eventCarrier: this.#events.carrier,
@@ -580,7 +596,13 @@ async function collectStream(stream: AsyncIterable<LlmStreamEvent>, signal: Abor
     for await (const event of stream) {
       if (event.type === "text-delta") { sawObservableDelta = observed(event.text) || sawObservableDelta; text += event.text; await emit({ messageId, live: { kind: "assistant-delta", message: event.text } }); }
       if (event.type === "reasoning-delta") { sawObservableDelta = observed(event.text) || sawObservableDelta; await emit({ messageId, live: { kind: "reasoning-delta", message: event.text } }); }
-      if (event.type === "tool-call-delta") { sawObservableDelta = observed(event.argumentsDelta) || sawObservableDelta; const prior = calls.get(event.callId); calls.set(event.callId, { callId: event.callId, name: event.name || prior?.name || "", arguments: `${prior?.arguments ?? ""}${event.argumentsDelta}` }); await emit({ messageId, live: { kind: "tool-call-delta", callId: event.callId, name: event.name || prior?.name || "", argumentsDelta: event.argumentsDelta } }); }
+      if (event.type === "tool-call-delta") {
+        sawObservableDelta = observed(event.argumentsDelta) || sawObservableDelta;
+        const prior = calls.get(event.callId), name = event.name || prior?.name || "";
+        calls.set(event.callId, { callId: event.callId, name, arguments: `${prior?.arguments ?? ""}${event.argumentsDelta}` });
+        // Partial JSON cannot be scrubbed safely. Keep it private until the complete call can be projected.
+        if (name && !hasPrivateInput(name)) await emit({ messageId, live: { kind: "tool-call-delta", callId: event.callId, name, argumentsDelta: event.argumentsDelta } });
+      }
       if (event.type === "done") { usage = event.usage as unknown as RuntimeJsonValue; stopReason = event.stopReason; content = event.content; for (const block of event.content) if (block.type === "tool-call") calls.set(block.callId, { callId: block.callId, name: block.name, arguments: block.arguments }); }
       if ((event.type === "error" || event.type === "aborted") && event.usage) usage = event.usage as unknown as RuntimeJsonValue;
       if (event.type === "error") failure = event.failure;
@@ -624,6 +646,22 @@ function currentAgentModeRevision(events: readonly { readonly type: string; read
   return 0;
 }
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> { return value !== null && typeof value === "object" && !Array.isArray(value); }
+// 仅改路由或模型时合并本次请求的消息。钩子可以移动图片块，所以按原件标识剔除新请求未获准的图。
+function reroutedMessages(rebuilt: readonly LlmMessage[], edited: readonly LlmMessage[], before?: ReadonlySet<string>, after?: ReadonlySet<string>): LlmMessage[] {
+  const result = rebuilt.filter(message => message.role === "system");
+  for (const message of edited) {
+    if (message.role === "system") continue;
+    if (before && typeof message.content !== "string") {
+      const content = message.content.filter(block => block.type !== "image" || !before.has(block.artifactId) || after?.has(block.artifactId));
+      if (content.length !== message.content.length) {
+        if (content.length || message.role === "tool") result.push({ ...message, content });
+        continue;
+      }
+    }
+    result.push(message);
+  }
+  return result;
+}
 // 干预点的监听器来自单独构建的插件，编译期的类型约束不到运行时拿到的值。下面两个函数按契约逐个字段检查，形状不对的字段当作没给。
 function requestPlanOf(value: unknown): AgentRequestPlan {
   if (!isRecord(value)) return {};
