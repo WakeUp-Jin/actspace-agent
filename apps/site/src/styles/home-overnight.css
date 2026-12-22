@@ -25,7 +25,7 @@
   padding: clamp(24px, 4.4vw, 68px); border-radius: 28px; background: var(--ov-bg); color: var(--ov-ink);
   transition: --ov-bg var(--ov-shift) ease, --ov-panel var(--ov-shift) ease, --ov-ink var(--ov-shift) ease, --ov-muted var(--ov-shift) ease, --ov-line var(--ov-shift) ease, --ov-accent var(--ov-shift) ease;
 }
-.overnight[data-phase="6"] { --ov-bg: #f0d8c8; --ov-panel: #ffffff; --ov-ink: #141413; --ov-muted: #6b5449; --ov-line: #dcc0ad; --ov-accent: #6d4fc2; --dawn: 1; }
+.overnight[data-phase="6"] { --ov-bg: #f0d8c8; --ov-panel: #ffffff; --ov-ink: #141413; --ov-muted: #75503f; --ov-line: #dcc0ad; --ov-accent: #6d4fc2; --dawn: 1; }
 .overnight :focus-visible { outline-color: var(--ov-accent); }
 
 /* 天色。夜里有几颗星；快天亮时星星淡下去，底边透出一点暖色，这两样跟着 --dawn 走，没有过渡；
