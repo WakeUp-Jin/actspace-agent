@@ -1,7 +1,7 @@
 ---
 // 结尾：深色，和页脚连在一起。左边一句话和下载，右边是最近一次更新。
 import { loadReleaseNotes } from '../../lib/releases/parse-release-notes';
-import { RELEASES_URL, REPO_URL } from '../../lib/site-links';
+import { RELEASES_URL } from '../../lib/site-links';
 import { sitePath } from '../../lib/site-path';
 
 const latest = (await loadReleaseNotes())[0];
@@ -14,7 +14,6 @@ const latest = (await loadReleaseNotes())[0];
       <div class="closing-actions">
         <a class="btn btn-paper" href={RELEASES_URL} target="_blank" rel="noreferrer noopener">下载 ActSpace</a>
         <a class="btn btn-night" href={sitePath('/docs/getting-started/')}>快速开始</a>
-        <a class="btn btn-night" href={REPO_URL} target="_blank" rel="noreferrer noopener">在 GitHub 查看</a>
       </div>
     </div>
     {latest && <a class="latest" data-reveal style="--d:120ms" href={sitePath(`/updates/#${latest.anchor}`)}>
