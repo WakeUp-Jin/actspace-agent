@@ -43,7 +43,7 @@ describe("redactLlmText", () => {
   });
 
   it("hides provider keys and bearer tokens", () => {
-    expect(redactLlmText("401 for sk-abcdefgh12345678, header Authorization: Bearer eyJhbGciOi.payload"))
+    expect(redactLlmText("401 for sk-abcdefgh1234, header Authorization: Bearer eyJhbGciOi.payload"))
       .toBe("401 for [REDACTED], header Authorization: Bearer [REDACTED]");
   });
 
