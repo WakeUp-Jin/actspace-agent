@@ -2,6 +2,7 @@ import { fixtureRpc } from "./rpc-fixture.js";
 import { expect, it, vi } from "vitest";
 import { HostRequestError, SESSION_PANELS } from "@actspace/shared/host-protocol";
 import { HostMethodRegistry } from "../rpc.js";
+import { HostObservations } from "../observation.js";
 import type { HostRpcOptions } from "../rpc.js";
 import type { HostRequestContext } from "../server.js";
 const WITH_MODEL = { workspaces: [{ id: "main", path: "/workspace" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" };
@@ -16,7 +17,7 @@ it("keeps Harness runs out of user lists and prevents client writes and branches
     state: () => "ready", config: WITH_MODEL,
     application: {
       listSessions: async () => [run, ordinary],
-      inspectSession: async (id: string) => id === run.sessionId ? run : ordinary,
+      sessionSummary: async (id: string) => id === run.sessionId ? run : ordinary,
       taskCommand, submitTask: mutate, forkMainSession: mutate, openSideChat: mutate, archiveSessions: mutate, setAgentMode: mutate,
     },
   } as unknown as HostRpcOptions);
@@ -42,12 +43,44 @@ it("also prevents task submission from a legacy fork in the Host's Harness run d
   const rpc = fixtureRpc({
     state: () => "ready", config: { ...WITH_MODEL, dataRoot: "D:/QA/Home" },
     application: {
-      inspectSession: async () => ({ workspaceRoot: "d:\\qa\\home\\harness\\evolution\\runs\\one", lineage: { origin: "fork" } }),
+      sessionSummary: async () => ({ workspaceRoot: "d:\\qa\\home\\harness\\evolution\\runs\\one", lineage: { origin: "fork" } }),
       taskCommand: async () => ({ snapshot: { tasks: [] } }), submitTask,
     },
   } as unknown as HostRpcOptions);
   await expect(rpc.dispatch("tasks.submit", { sessionId: "old", submissionId: "one", content: "continue" }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
   expect(submitTask).not.toHaveBeenCalled();
+});
+// 写请求随后会把会话打开（整份日志读一遍）；放不放行看的几件事摘要里都有，不为它们先读一遍（perf-backlog S11）。
+it("admits a write on the Session's summary and does not read the whole Session for it", async () => {
+  const inspectSession = vi.fn(async () => ({}));
+  const sessionSummary = vi.fn(async (id: string) => id === "bound" ? { space: { binding: { ownerHostId: "mac" } } } : {});
+  const updateSessionMetadata = vi.fn(async () => ({ sessionId: "free", historyGeneration: 0 }));
+  const rpc = fixtureRpc({ state: () => "ready", config: WITH_MODEL, application: { inspectSession, sessionSummary, updateSessionMetadata } } as unknown as HostRpcOptions);
+  await expect(rpc.dispatch("sessions.update", { sessionId: "free", patch: { pinned: true } }, context)).resolves.toMatchObject({ sessionId: "free" });
+  await expect(rpc.dispatch("sessions.update", { sessionId: "bound", patch: { pinned: true } }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  await expect(rpc.dispatch("sessions.archiveMany", { sessionIds: ["free", "bound"] }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  expect(sessionSummary.mock.calls).toEqual([["free"], ["bound"], ["free"], ["bound"]]);
+  expect(inspectSession).not.toHaveBeenCalled();
+  expect(updateSessionMetadata.mock.calls).toEqual([["free", { pinned: true }]]);
+});
+// 任务快照会把会话打开，日志在这时读进内存；这一屏排在它后面就从内存里出，排在前面日志要为它单独读一遍（perf-backlog S11）。
+it("takes the task snapshot before the observed page, so the page is read from the Session the snapshot opened", async () => {
+  const order: string[] = [];
+  const rpc = fixtureRpc({
+    state: () => "ready", config: WITH_MODEL, observations: new HostObservations("epoch", "host"),
+    approvals: { list: () => ["approval"] }, output: { describe: () => ({ runId: "run", revision: 0 }) },
+    application: {
+      taskCommand: async (input: object) => { order.push("tasks"); return { snapshot: { tasks: [input] } }; },
+      readSessionObservation: async (input: object) => { order.push("page"); return { snapshot: { historyGeneration: 0 }, input }; },
+    },
+  } as unknown as HostRpcOptions);
+  const { snapshot } = await rpc.dispatch("sessions.observe", { sessionId: "s" }, context) as { readonly snapshot: unknown };
+  expect(order).toEqual(["tasks", "page"]);
+  expect(snapshot).toEqual({
+    observation: { snapshot: { historyGeneration: 0 }, input: { sessionId: "s", maxWindowEvents: 100, maxWindowBytes: 262144 } },
+    tasks: { tasks: [{ sessionId: "s", op: "snapshot" }] }, approvals: ["approval"], output: { runId: "run", revision: 0 },
+  });
+  rpc.dispose();
 });
 it("keeps ordinary attachments as artifact references instead of exposing Host paths in user text", async () => {
   const submitTask = vi.fn();

@@ -163,7 +163,9 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
             retainSession: id => sessions.addPin(candidate => candidate === id),
             acquireSession: async id => {
               const open = sessions.getOpen(id);
-              const owner = (open ? sessions.snapshot(open) : await sessions.inspect(id).catch(error => {
+              // 每个带会话的请求都先到这里，只为了知道用哪个 Agent 的 Harness。会话没打开时问摘要：存下的摘要还对得上日志
+              // 就不读日志，要打开会话的请求随后自己会把日志整份读一遍。
+              const owner = (open ? sessions.snapshot(open) : await sessions.summaryOf(id).catch(error => {
                 if (error?.code === "ENOENT") throw new hostModule.HostError("NOT_FOUND", "Session not found");
                 throw error;
               })).ownerAgentId;

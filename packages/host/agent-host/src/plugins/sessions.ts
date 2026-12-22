@@ -28,11 +28,14 @@ export const sessionsPlugin = defineHostPlugin("sessions", ({ add, options, regi
   });
   add("sessions.observe", async (params, context) => {
     fields(params, ["sessionId"]); const sessionId = stringParam(params, "sessionId", 128);
-    return observations.observe(sessionId, async () => ({
-      observation: checkedPage(await app.readSessionObservation({ sessionId, maxWindowEvents: 100, maxWindowBytes: 262144 })),
-      tasks: (await app.taskCommand({ sessionId, op: "snapshot" })).snapshot,
-      approvals: approvals.list(sessionId), output: options.output.describe(sessionId),
-    }), context, { output: snapshot => snapshot.output, release: options.retainSession?.(sessionId) });
+    return observations.observe(sessionId, async () => {
+      // 任务快照先取：它会把会话打开，日志在这时读进内存，下面这一屏就从内存里出，不用为它把日志再读一遍、再折叠一遍。
+      const tasks = (await app.taskCommand({ sessionId, op: "snapshot" })).snapshot;
+      return {
+        observation: checkedPage(await app.readSessionObservation({ sessionId, maxWindowEvents: 100, maxWindowBytes: 262144 })),
+        tasks, approvals: approvals.list(sessionId), output: options.output.describe(sessionId),
+      };
+    }, context, { output: snapshot => snapshot.output, release: options.retainSession?.(sessionId) });
   });
   add("sessions.unobserve", async (params, context) => {
     fields(params, ["subscriptionId"]); observations.unobserve(stringParam(params, "subscriptionId", 128), context.connectionId); return null;
