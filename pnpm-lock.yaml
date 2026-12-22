@@ -98,12 +98,12 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@actspace/agent-host':
-        specifier: workspace:*
-        version: link:../../packages/host/agent-host
       '@actspace/client':
         specifier: workspace:*
         version: link:../../packages/client/client
+      '@actspace/host-lock':
+        specifier: workspace:*
+        version: link:../../packages/host/host-lock
       '@actspace/python-runtime':
         specifier: workspace:*
         version: link:../../packages/shell/python-runtime
@@ -117,6 +117,9 @@ importers:
         specifier: 8.23.0
         version: 8.23.0
     devDependencies:
+      '@actspace/agent-host':
+        specifier: workspace:*
+        version: link:../../packages/host/agent-host
       '@actspace/agent-loop':
         specifier: workspace:*
         version: link:../../packages/core/agent-loop
@@ -2144,6 +2147,9 @@ importers:
       '@actspace/harness-evaluation':
         specifier: workspace:*
         version: link:../../harness-evolution/harness-evaluation
+      '@actspace/host-lock':
+        specifier: workspace:*
+        version: link:../host-lock
       '@actspace/llm-pi-ai':
         specifier: workspace:*
         version: link:../../llm/llm-pi-ai
@@ -2214,6 +2220,25 @@ importers:
       '@actspace/session-persistence':
         specifier: workspace:*
         version: link:../../session/session-persistence
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/host/host-lock:
+    dependencies:
+      '@actspace/session-persistence-jsonl':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-jsonl
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared

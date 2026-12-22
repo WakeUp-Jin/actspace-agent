@@ -4,8 +4,9 @@ import { once } from "node:events";
 import { addModels, validateModels, ServiceSettings, type AddModels, checkSecrets } from "@actspace/settings";
 import { StartupCleanupError } from "@actspace/cordis-adapter";
 import { HostError } from "@actspace/shared/host-protocol";
+import { readHostOwner } from "@actspace/host-lock";
 import { setTimeout as delay } from "node:timers/promises";
-import { HostAdmin, readHostOwner, requestHostAdmin, type AdminRequest } from "./admin.js";
+import { HostAdmin, requestHostAdmin, type AdminRequest } from "./admin.js";
 
 export async function withOfflineSettings<T>(dataRoot: string, run: (store: ServiceSettings, retainLease: () => void) => Promise<T>) {
   await checkSecrets(dataRoot);

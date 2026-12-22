@@ -24,6 +24,16 @@
       "types": "./dist/plugin.d.ts",
       "import": "./dist/plugin.js",
       "default": "./dist/plugin.js"
+    },
+    "./process-start": {
+      "types": "./dist/process-start.d.ts",
+      "import": "./dist/process-start.js",
+      "default": "./dist/process-start.js"
+    },
+    "./writer-lease": {
+      "types": "./dist/writer-lease.d.ts",
+      "import": "./dist/writer-lease.js",
+      "default": "./dist/writer-lease.js"
     }
   },
   "scripts": {
@@ -41,5 +51,12 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "typesVersions": {
+    "*": {
+      "writer-lease": [
+        "dist/writer-lease.d.ts"
+      ]
+    }
   }
 }
