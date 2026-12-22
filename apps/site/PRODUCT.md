@@ -61,7 +61,7 @@ ActSpace 是一个开源的桌面 Agent 应用。Agent 在你的电脑上读代�
 ## Evidence on Hand
 
 - 真实界面截图：`src/assets/screenshots/home/`（Agent 名册、Space、服务器与手、上下文面板、执行轨迹、审批）和 `src/assets/screenshots/docs/`（读写文件、Review、Skills、子 Agent、模型、用量），拍法见 `SCREENSHOTS.md`。
-- 首屏的插件舞台和「Harness 自进化的流程」的四块界面是按真实界面画的演示，数据是示例。
+- 首屏的插件舞台和「Harness 自进化的流程」的那块面板是按真实界面画的演示，数据是示例。
 - 更新日志和开发计划是真实的：`docs/releases/`、`docs/roadmap.md`。
 - 没有、也不能编的东西：用户数量、客户名单、评测分数、用户评价、价格。
 

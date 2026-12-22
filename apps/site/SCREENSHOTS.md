@@ -34,7 +34,7 @@
 
 `docs/bash-complete.png`（原编号 19）在 2026-12-20 补上：`mock=background-tasks`，1180×800 视口、DPR2，收起会话侧栏，点开分隔线上的「后台任务 · Bash: 运行全量测试 · 已完成」，把「测试和调研都放到后台了」那一段滚到视口中间（顶上吸附的提问就不会压到画面），移除底部提示条，只裁从分隔线到「全量测试通过」这一段（消息栏左右各留 28px）。
 
-首屏的插件舞台和「Harness 自进化的流程」的四块界面是按真实界面画的 HTML，不是截图。`home/evolution-list.png`、`home/evolution-detail.png` 现在只有文档在用。各张的拍法见下面两节。
+首屏的插件舞台和「Harness 自进化的流程」的那块面板是按真实界面画的 HTML，不是截图。`home/evolution-list.png`、`home/evolution-detail.png` 现在只有文档在用。各张的拍法见下面两节。
 
 ## 2026-12-19 首页 V7 与新文档
 
