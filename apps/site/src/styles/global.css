@@ -202,7 +202,7 @@ img {
   width: 34px;
   height: auto;
 }
-/* 导航是一排文字，不带底色：其他页是灰字，当前页是深色字。页头里只有「下载」一个实心按钮。 */
+/* 导航是一排文字，不带底色：其他页是灰字，当前页是深色字。页头里只有一个实心按钮。 */
 .nav {
   display: flex;
   gap: 4px;
@@ -239,6 +239,10 @@ img {
   width: 18px;
   height: 18px;
   fill: currentColor;
+}
+/* 页头的实心按钮：宽屏是「下载」；窄屏多半是手机，装不了桌面应用，换成「快速开始」。 */
+.header-cta-narrow {
+  display: none;
 }
 /* 窄屏的菜单按钮：两条线，打开后合成一个叉 */
 .menu-button {
@@ -389,8 +393,12 @@ html.media-open { overflow: hidden; }
     gap: 12px;
   }
   .nav,
-  .header-github {
+  .header-github,
+  .header-cta-wide {
     display: none;
+  }
+  .header-cta-narrow {
+    display: inline-flex;
   }
   .menu-button {
     display: grid;
