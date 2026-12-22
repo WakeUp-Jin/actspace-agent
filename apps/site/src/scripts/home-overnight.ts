@@ -90,7 +90,7 @@ export function initializeOvernight(): void {
   const showWhole = (next: number) => {
     setPhase(next);
     for (const card of cards) card.element.style.removeProperty('--t');
-    items.forEach((item, index) => write(item, '--q', index + 1 < next ? 1 : 0));
+    items.forEach((item, index) => { write(item, '--q', index + 1 < next ? 1 : 0); });
     root.style.removeProperty('--dawn');
     setClock(times[next - 1]);
   };
@@ -110,7 +110,7 @@ export function initializeOvernight(): void {
     const dawn = next === last ? 1 : clamp((at - dawnFrom) / DAWN);
     const progress = clamp((at - from) / (until - from));
     for (const card of cards) write(card.element, '--t', card.at < next ? 1 : card.at > next ? 0 : clamp(local / REVEAL));
-    items.forEach((item, index) => write(item, '--q', index + 1 < next ? 1 : index + 1 > next ? 0 : progress));
+    items.forEach((item, index) => { write(item, '--q', index + 1 < next ? 1 : index + 1 > next ? 0 : progress); });
     write(root, '--dawn', dawn);
     // 钟：夜里的阶段从这一条的时刻走到下一条的时刻；最后一段夜里先停在 04:52，天亮那一段越走越快
     if (next === last) setClock(times[last - 1]);
