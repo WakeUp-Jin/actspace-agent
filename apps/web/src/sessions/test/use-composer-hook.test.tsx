@@ -6,6 +6,20 @@ import type { SessionObservation } from "../use-session-observation";
 
 const observation = (): SessionObservation => ({ ...EMPTY_OBSERVATION, disconnected: false, loadOlder: async () => {}, applyTasks: vi.fn(), refresh: vi.fn(async () => {}) });
 
+it("refreshes permissions after the Host accepts the change, and keeps the old value when rejected", async () => {
+  const client = fakeClient(vi.fn().mockRejectedValueOnce(new Error("无权修改")).mockResolvedValue({}));
+  const store = new FakeHostsStore(fakeConnection(client));
+  const observed = { ...observation(), permissionMode: "default" as const };
+  const { result } = renderHook(() => useComposer("h1", "s1", observed), { wrapper: hostsWrapper(store) });
+  await act(async () => { expect(await result.current.setPermissionMode("full-access")).toBe(false); });
+  expect(result.current.error).toBe("无权修改");
+  expect(result.current.permissionMode).toBe("default");
+  expect(observed.refresh).not.toHaveBeenCalled();
+  await act(async () => { expect(await result.current.setPermissionMode("auto-review")).toBe(true); });
+  expect(observed.refresh).toHaveBeenCalledOnce();
+  expect(result.current.error).toBeNull();
+});
+
 it("isolates drafts and model overrides between identical session IDs", async () => {
   const a = fakeClient(() => ({})), b = fakeClient(() => ({}));
   const store = new FakeHostsStore([fakeConnection(a, { hostId: "a" }), fakeConnection(b, { hostId: "b" })]);
@@ -19,6 +33,27 @@ it("isolates drafts and model overrides between identical session IDs", async ()
   rerender({ hostId: "a" }); expect(result.current.draft).toBe("A"); expect(result.current.model).toBe("p/a");
   expect(a.calls).toHaveLength(1);
 });
+it.each([false, true])("keeps edits made before the previous message is acknowledged (switch=%s)", async switched => {
+  let release!: () => void;
+  const client = fakeClient(() => new Promise<void>(resolve => { release = resolve; }));
+  const store = new FakeHostsStore(fakeConnection(client));
+  const observed = observation();
+  const { result, rerender } = renderHook(({ id }) => useComposer("h1", id, observed), { initialProps: { id: "s1" }, wrapper: hostsWrapper(store) });
+  act(() => result.current.setDraft("第一条"));
+  let pending!: Promise<boolean>;
+  act(() => { pending = result.current.send(); });
+  act(() => result.current.setDraft("第二条"));
+  if (switched) {
+    rerender({ id: "s2" });
+    act(() => result.current.setDraft("别的会话"));
+  }
+  await act(async () => { release(); expect(await pending).toBe(true); });
+  expect(result.current.draft).toBe(switched ? "别的会话" : "第二条");
+  const restored = renderHook(() => useComposer("h1", "s1", observed), { wrapper: hostsWrapper(store) });
+  expect(restored.result.current.draft).toBe("第二条");
+  expect(client.calls.map(call => call.params.content)).toEqual(["第一条"]);
+});
+
 it("preserves a pending submission ID when its server reconnects", async () => {
   const a = fakeClient(() => { throw new Error("network"); }), b = fakeClient(() => ({}));
   const store = new FakeHostsStore(fakeConnection(a));

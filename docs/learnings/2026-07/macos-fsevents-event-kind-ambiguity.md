@@ -1,6 +1,6 @@
 # macOS FSEvents 的事件类型不可信：created/modified/renamed 歧义与校正策略
 
-> 旧版 `fs-watch` 已退役。案例见[当时的集成记录](../../histories/2026-07/20260703-1800-plugins-fs-watch-integration.md)。保留下文是为了说明文件事件分类的局限。
+> 提炼自 fs-watch 文件监听插件的开发（history: `2026-07/20260703-1800-plugins-fs-watch-integration.md`）。适用于任何基于 `notify`（Rust）、`fsevents`、chokidar 等封装 FSEvents 的文件监听程序。
 
 ## 是什么
 

@@ -4,10 +4,10 @@
 
 ## 1. 先分两类：事实与视图
 
-- `user/message`、`assistant/message` 等记录会话里发生过的事。事件与展示字段分开维护，见[事件模型](../../design-docs/agent-plugin-runtime/agent-spec-dsh-event-model.md)。
+- 事实回答“发生过什么”：`user_message`、`assistant_message`、`llm_usage`（`packages/util/shared/src/session/events.ts`）等，append-only。
 - 视图回答“现在界面该展示什么”：Context 面板、聊天折叠行、轨迹、工具卡片、累计 usage。视图可以覆盖更新，也可以直接删掉重建。
 - 只有事实流：历史完整，但每次读当前状态都要 replay，可编辑状态和不可变历史混在一起。只有当前状态：界面好做，但 token 统计、成本追溯、崩溃恢复都失去依据。
-- 旧版的 `context-state.json` 已退役。当前 Context 由投影和请求记录解释，恢复依据见[请求记录](../../design-docs/agent-plugin-runtime/agent-spec-request-record.md)和[会话格式](../../design-docs/agent-plugin-runtime/agent-spec-session-format-v1.md)。
+- 当前 Context entries 不放进 `session.jsonl`，因为用户以后会增删改它；它属于可覆盖的视图文件（`context-state.json`，见 `packages/session/session-persistence`）。`context_snapshot` 只是历史水位读数，不是当前 Context 的完整清单，不能当 source of truth。
 
 ## 2. Journal 只接受“已经成立的事实”
 
@@ -19,11 +19,11 @@ Journal events -> Surface / domain projection -> Desktop / CLI DTO
  journal.jsonl        可删除并重建的 cache
 ```
 
-- 在同一代历史内，Journal 按连续的 `seq` 追加，写入前校验 codec 和关联关系。编辑重发会切换历史代，比较序号时也要确认 `historyGeneration`。
+- Journal 是只追加的领域事件：连续 `seq`、类型、版本、时间、来源、data；写入前过 codec 与关系校验，接受后不原位改写。这是“应用语义上的 immutable accepted facts”，不是密码学防篡改。
 - 工具副作用前必须先过 durability checkpoint，否则崩溃后分不清“body 尚未开始”与“结果未知”——对文件、网络、Browser 动作，这决定能否安全重试。
 - Surface 是模型可见历史，不是第二份真相：Compaction 用 replacement 事件让新摘要遮蔽旧节点，原始事件仍在；replacement 必须携带被遮蔽事件的 provenance；projection cache 丢失不会损坏 Session。
 - 物理格式不绑死领域协议：逻辑事件版本、Session 格式版本、存储 backend 版本要分开。把 zstd frame / SQLite row 当领域事件，存储迁移就会污染 Agent Core。
-- 打开会话时需要相应的事件 codec。缺少 required codec 会阻止恢复执行，仍可浏览原始记录。仅不影响恢复和模型历史的信息事件可以声明为 ignorable。注册及迁移约束见[会话格式](../../design-docs/agent-plugin-runtime/agent-spec-session-format-v1.md)。
+- 动态插件事件若影响恢复或 Prompt，加载 Session 前必须先从当前 composition 建 codec registry：required codec 缺失 → 保留原文件并降为只读/browse-only；ignorable 只适用于不影响恢复与模型历史的信息事件；inspect 不偷偷迁移，continue/new write 才显式 migration；Header 记录 plugin set 与 codec digest 以解释为何不能 resume。
 
 ## 3. 同一事实，多个视图，各自转换
 
@@ -34,28 +34,33 @@ Journal events -> Surface / domain projection -> Desktop / CLI DTO
 
 ## 4. usage：事实粒度要细，视图粒度可以粗
 
-- 每次模型尝试分别记账。一个回合可能请求工具、读取结果、再次请求模型，期间还可能重试或发生辅助调用。`llm_usage` 是[聊天投影](../../../packages/client/client/src/sessions/chat.ts)生成的展示项。
-- 统计页按请求展示明细，主请求看 `requestId`，辅助调用看 `attemptId`。需要回合视图时可另行分组。详见[请求活动投影](../2026-08/20260831-journal-activity-projection.md)。
-- 请求用量可保留计价依据、价格快照和原币金额。统计明细按美元折算，历史未核实与费用未知各有标记，见[费用规范](../../design-docs/model-context/agent-model-catalog-and-usage-cost.md)。
+- usage 的事实单位是**一次 LLM call**，不是一次 turn。一个 turn 里模型请求工具、拿到结果再回复，是多条 `llm_usage`；压缩与子 Agent 还会增加调用。turn、session、day 统计都从 `llm_usage` 聚合，不作为原始事实写入。
+- 用户可读的 Usage 表一行一个 turn：运行时按 `sessionId + turnId` 分组（它是视图 key，不替代 `callId`），累加 token、`modelCallCount`，时间取组内最新 `llm_usage.timestamp`（不要拿 turn 第一条事件排“最新在前”）。
+- 成本可写进 usage（当时配置下的计算结果），价格配置集中维护；不要把价格快照塞进每条 usage，除非做账单级审计。
 - 不要只存聚合 token：会丢失多模型、多 call、缓存命中的分析能力。不要把 `cacheMissTokens` 改名成 Cache Write——miss 是未缓存输入，write 是 provider 特有指标，需要自己的事实字段。
 
 ## 5. 折叠与视图生成要分开
 
-- 早期每个流式片段都写日志，若每片都重估上下文、生成预览和复制视图，恢复成本会随历史放大。旧日志回放时可先折叠事件，最后生成视图，提交前核对序号与待处理的事务。
-- 当前新增量通过实时通道传送。`assistant/message` 保存定稿和可用的首 Token 时间、用量等事实，旧 `assistant/chunk` 只读兼容。中途退出时未定稿的实时内容可能丢失，边界见[流式输出](../../design-docs/agent-plugin-runtime/agent-spec-live-assistant-stream.md)。
+- 一个流式回答可有数千个 chunk，历史恢复只需最终可展示状态。若每个 chunk 后都重估上下文 token、生成预览、深拷贝视图，成本是“事件数 × 历史大小”；减少 DOM 节点修不了主进程里的这类开销。
+- 恢复先依次运行 reducer，最后再生成一次视图；checkpoint 尾部带上 pending 事务（压缩开始到结束整体可见）；先验证连续序号，全部 reducer 成功后再提交，避免部分恢复污染已提交状态。
+- 不要直接删 chunk：首 token 时间、usage、未完成回答、中断恢复可能依赖它；优化的是无用的派生计算。语义输入引用稳定时可复用昂贵计算，但水位、活动回合、时间语义逐项保留；冷重放与逐事件输入结果等价，是比“变快了”更重要的回归测试。
 - 监控也有观察成本：默认关闭、低频、局部状态、清理生命周期；开启组 CPU 更低只说明测量噪声，不证明监控无开销。
 
 ## 6. 状态型工具（Todo）：事件需要显式状态投影
 
-旧版曾从最近一次成功写入的整份快照恢复 Todo。当前 [Todo 投影](../../../packages/todo/tool-todo/src/projection.ts)消费插件事件 `plugin/actspace.todo/todo-write`。事件中的 `items` 是增量，读取、预览和失败文案都不能代替这份事实。
+Todo、进度条、当前配置表达“现在是什么”，不是“发生过几次操作”。renderer 逐条展示事件会让每次更新多一张列表；恢复器“找最近相关事件”可能把筛选后的读取或失败写入误当权威。
 
-| 收到的条目 | 折叠后的结果 |
-| --- | --- |
-| A 第 1 版、B 第 2 版 | 两项都保留 |
-| 只更新 A 到第 3 版 | A 第 3 版、B 第 2 版 |
-| B 第 1 版和 A 第 3 版 | 旧版和同版都忽略 |
+```text
+todo_write success rev 1  -> authoritative snapshot 1
+todo_read filtered        -> observation only
+todo_write failed         -> old snapshot remains authoritative
+todo_write success rev 2  -> authoritative snapshot 2
+```
 
-[合并函数](../../../packages/util/shared/src/runtime-v2/todo.ts)按条目版本判断，忽略事件级版本。检验时比对整段回放和增量折叠，尤其要覆盖同一批既有新条目又有过期条目的情况。展示未闭合的工具参数时，继续保留上一份稳定状态。
+- 规则是“找最近**满足权威条件**的事件”：同一 `sessionId + agentRunId`、工具为 `todo_write`、执行成功、结构化快照通过防御校验。读取、预览、失败默认不改变权威状态。
+- 实时与恢复共用一个 view model：executor 成功后生成完整 snapshot → bridge 转成统一 UI preview → renderer 按 Run 级稳定 key 替换旧投影 → session selector 从持久化结果生成同样的 preview。raw args 只用于执行和审计。
+- Partial JSON：字符串路径可从不完整参数安全提取，数组状态不能（半个对象缺 ID/状态会造成闪烁与错误完成数）。状态型工具参数未闭合时继续展示上一个稳定快照，等 executor 全量校验、原子提交后再切换。
+- executor 全量校验后一次提交，失败时 revision 与旧快照都不变；持久化结构化状态，不在恢复时解析模型文案或压缩后的 output。
 
 ## 自检
 
@@ -63,7 +68,7 @@ Journal events -> Surface / domain projection -> Desktop / CLI DTO
 2. 工具 body 崩溃时，日志能否区分 not-started 与 outcome-unknown？
 3. 翻历史页会改变累计 token 吗？切换视图会丢消息身份吗？（应为：否、否）
 4. required 插件 codec 缺失时是 fail-closed，还是静默丢掉影响恢复的状态？
-5. Context 投影丢失时，可以从哪些请求事实重建？哪些实时片段无法恢复？
+5. 用户以后手动删一个 context entry，应覆盖 `context-state.json`，还是改写历史 `context_snapshot`？
 6. 模型价格变了，历史统计该重算还是读当时落盘的 `cost`？
 
 来源：token usage 基础（2026-05）、v2 cutover（`docs/histories/2026-08/20260823-0958-actspace-v2-cutover.md`）、Todo 工具 V1（`docs/histories/2026-08/20260809-0010-agent-todo-tools.md`）、usage 请求详情（`docs/histories/2026-06/20260604-1954-usage-request-details.md`）、[Session 投影切换 history](../../histories/2026-09/20260921-2230-session-projection-cutover.md)。

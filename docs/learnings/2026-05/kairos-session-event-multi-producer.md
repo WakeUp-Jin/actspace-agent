@@ -2,11 +2,27 @@
 
 关联 history：`docs/histories/2026-05/20260527-2105-kairos-project-summary.md`
 
-## 背景
+## 是什么
 
-这篇复盘来自已退役的 Kairos。它和主 Agent 曾共用消息、工具及用量事件，单独记录定时唤醒和休眠。下文的下划线事件名只用于解释当时的取舍。
+`actspace` 的主 Agent 和 Kairos 自治 Agent 是两个独立的"事件生产者"，但它们写出的事件流共用同一份 `SessionEvent` schema（`packages/shared/src/session.ts`；历史：Kairos 已从 v2 删除，`packages/shared` 现为 `packages/util/shared`，v2 的事件词汇见 `agent-spec-dsh-event-model.md`，文中路径只代表当时）。Kairos 没有自创"KairosEvent" schema，而是在 `SessionEventType` union 末尾加 4 个枚举值：
 
-现在 [Journal](../../../packages/session/session-journal/src/journal.ts) 写入时校验事件来源，[Codec 注册表](../../../packages/session/session-journal/src/codec-registry.ts) 比对 `source.ownerPluginId` 和关键性。插件事件类型遵循 `plugin/<ownerPluginId>/…`，只有前缀或目录匹配不足以证明归属。当前约定见[Session 事件协议](../../design-docs/agent-plugin-runtime/agent-spec-session-format-v1.md)。
+```ts
+type SessionEventType =
+  | "user_message"
+  | "assistant_message"
+  | "tool_call"
+  | "tool_result"
+  | "thinking"
+  | "llm_usage"
+  | "context_snapshot"
+  // ↓ Kairos 扩展
+  | "kairos_tick_injected"
+  | "kairos_sleep_start"
+  | "kairos_sleep_end"
+  | "kairos_sleep_interrupted";
+```
+
+每条事件还是 `{ id, sessionId, turnId, timestamp, type, payload }`，只是 `type` 多了几个值、`payload` 用 discriminated union 按 type 收窄。前端不区分"主 Agent 流"和"Kairos 流"，调一个 `aggregateKairosEvents(events)` 函数按 `type` 分派到对应聚合器。
 
 ## 为什么需要
 
@@ -32,11 +48,23 @@ type KairosEvent =
 
 共用 schema 的代价只有一个：`SessionEventType` 的 union 长度会增加。这是个 cheap concern——TypeScript discriminated union 对几十个 case 都跑得很轻松，新增一个 case 时 exhaustive switch 会把所有消费点暴露出来，反而是好事。
 
-## 旧案例中可复用的做法
+## 怎么用
 
-### 1. 用事件类型区分语义
+### 1. 用 `type` 字段做 producer 标记，而不是单独的 `producer` 字段
 
-`type` 方便读者识别事件，也允许 TypeScript 按判别字段收窄载荷。把“发生了什么”和“谁有权写”分开验证。多个来源共享一套事实格式，不表示任意插件都能写核心事件。
+```ts
+// ✅ producer 信息嵌进 type 名
+{ type: "kairos_tick_injected", payload: {...} }
+
+// ❌ 多余的 producer 字段
+{ type: "tick_injected", producer: "kairos", payload: {...} }
+```
+
+理由：
+
+- `type` 已经是 discriminated union 的标签，TypeScript 能精确收窄 payload 类型。
+- 加 `producer` 字段后所有消费点都要写两次判断（`type === "X" && producer === "Y"`），徒增噪声。
+- type 名带上前缀（`kairos_*`）让 grep / 日志阅读时一眼能区分。
 
 ### 2. 共用事件 + 专属事件的分工
 
@@ -70,22 +98,38 @@ export function aggregateKairosEvents(events: SessionEvent[]): KairosEventRow[] 
 - 单元测试只测 fixtures → 期望输出，不需要 mock IPC。
 - 不同视图（Kairos 表格、主聊天卡片）从同一份 events 派生不同 row 类型，事实只有一份。
 
-### 4. 分开存储与共享格式
+### 4. 持久化"按 producer 分目录"，不按 producer 分 schema
 
-旧实现将日记和主会话分目录保存，仍能复用解码和统计。合并展示时要保留各自的顺序与关联键。按时间排序适合浏览，不足以恢复因果关系。
+```
+<userData>/
+├── sessions/<sessionId>/session.jsonl    # 主 Agent
+└── kairos/memory/short-term/YYYY-MM/<date>.jsonl    # Kairos
+```
+
+文件位置区分 producer，**文件里每行的 schema 是同一种**。这样：
+
+- `ShortMemoryStore` 和 `session-store` 都用同一份 `parseJsonl` / `writeAtomic`。
+- 未来想做"统一 timeline 视图"（按时间合并两边 jsonl），只是简单的 `mergesort by timestamp`，不需要 schema 转换。
 
 ## 核心要点
 
 1. **多 producer 共用 schema 的前提是 schema 本身 producer-agnostic**：用 `id / sessionId / turnId / timestamp / type / payload` 这种通用元数据，不要塞"主 Agent 专属"的字段。
-2. 新增来源时，优先复用已有消息语义，单独登记专属事件及其 codec。逐一检查写入、重放、投影和统计。
+2. **新增 producer 的成本应该是 O(新增 type 数量)，而不是 O(消费点数量)**：通过共用 schema + 把 producer 编码进 type 名，新增 producer 只需扩展 union；所有现有消费点（持久化、恢复、统计、前端聚合）零改动。
 3. **discriminated union 的 exhaustive switch 是免费的回归保险**：每次扩展 type 时，TypeScript 会把所有没处理新 case 的 switch 标红。这就是 schema 的"自带 lint"。
 4. **共用 schema 不等于共用 producer 行为**：Kairos 和主 Agent 走的是独立的 controller、独立的事件 sink、独立的存储路径。共用的只是事件的"形状"。
 
 ## 常见陷阱
 
-### 陷阱 1　由存储路径猜测来源
+### 陷阱 1：给每个 producer 都加一个 `meta.producer` 字段
 
-移动、导入或分叉都可能改变文件位置。应验证事件信封和登记的所有者，避免再往业务载荷里塞一份可能相互冲突的来源信息。
+```ts
+// ❌ 看起来很标准化，实际是冗余
+{ type: "assistant_message", meta: { producer: "kairos" }, payload: {...} }
+```
+
+为什么不好：`session.jsonl` 路径已经决定了 producer，再在事件里冗余一份等于把"事实"双写。哪天两份不一致（比如有人手工拷贝 jsonl），消费方就得决定信哪个。
+
+正确做法：producer 信息**只**编码在文件路径 + type 前缀里。
 
 ### 陷阱 2：聚合器塞进 controller / state hook 里
 
@@ -119,6 +163,6 @@ type AssistantMessagePayload = {
 
 ## 自检问题
 
-1. 为定时巡检新增事件时，哪些事实能复用？哪些必须由插件登记专用类型？要同时测试所有者不符、重复登记和恢复。
+1. 假设要新加一个"Cron Agent"做定时巡检，按本模式它的事件 schema 应该怎么设计？答：在 `SessionEventType` 加 `cron_*` 前缀的几个值（只针对它专属的事件），共用事件直接写，新建 `cron-aggregator.ts` 纯函数派生它自己的视图。
 2. 如果共用事件突然出现一个 Kairos 真的需要、但主 Agent 不可能用到的字段，该怎么办？答：先怀疑这个字段是不是真的不可复用——往往主 Agent 后续也会需要。如果确认 producer 专属，要么扩展该字段在 payload 里的 union 形状（用 discriminator），要么新建一个 Kairos 专属事件 type。绝对不要给共用 payload 加"可选 Kairos 字段"。
 3. 这种模式有什么不适合用的场景？答：当不同 producer 的事件**消费方完全不同**（不会有任何统一视图、统计、回放需求）时，强行共用 schema 反而是反模式，每个 producer 走自己的 schema 更清爽。共用 schema 的价值就在"消费侧需要看到统一事实"——比如 Kairos 的 KairosPage 想看 `assistant_message`、用户的 Workbench 也想看 `assistant_message`，那共用就值。

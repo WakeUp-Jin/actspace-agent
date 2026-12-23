@@ -14,9 +14,9 @@
 
 ## 2. 请求事实 vs 设置状态
 
-模型配置可以修改，请求用的容量取当次准备结果。[主循环](../../../packages/core/agent-loop/src/loop.ts)写 `request/header` 的 `contextWindow` 和 `request/context` 的 `data.snapshot.prepared`。同一步重试沿用第一次准备的模型绑定，每次尝试重新记录，消息和工具可以变化。
+模型配置是可变设置，某次请求实际使用的模型能力是不可变事实。请求发送前 Agent Loop 已完成 route、model、消息组装，此时解析 `contextWindow` 写入 `request/header` 与 `request/context.prepared`，后续投影回答“这次请求按什么容量算”而不是“设置页现在的默认是什么”；重试复用同一组事实，运行中改设置也不会让同一轮显示漂移。
 
-- `service-settings.json` 保存服务端模型配置和任务绑定。Session Journal 保存当次请求的模型事实和上下文记录，系统提示与工具定义按变化记录。详见[请求记录](../../design-docs/agent-plugin-runtime/agent-spec-request-record.md)。
+- `settings.json` 存用户可改的模型定义、默认模型、任务绑定；Session Journal 存某次请求的 model facts 与完整 request snapshot；Renderer 只消费 Journal projection，旧 Session 没有该字段时显示未知，不填看似合理的默认值。
 - 陷阱：renderer 直接读当前选中模型，会把历史请求映射到新模型；为兼容旧数据写死 200K，把“未知”伪装成“确定”；只记录 provider usage 两桶，丢失 system prompt、rules、skills、tool definitions 等上下文组成。
 
 ## 3. 运行时控制项是 capability 管线的末端
@@ -28,17 +28,17 @@ provider catalog -> metadata normalization -> model capabilities -> usable model
 -> UI control -> IPC input -> runtime validation -> provider request adapter
 ```
 
-- 供应商事实经[模型层](../../../packages/util/shared/src/model-layers.ts)归一化。转换旧能力时，不支持推理则没有档位，支持推理却没有有效强度时用 `high`。只有允许关闭且没有强制推理时才加入 `off`。
-- UI 按有效能力给选项，运行时核对最终模型，适配器翻译成供应商参数。未选择覆盖值时要跟踪实际默认值，不能推断网络请求一定省略 effort。
-- 排查模型能力变化时，依次查目录是否发布、Host 路由是否重新准备并切换、客户端是否收到 `models` 通知并重新取数。已安装模型按字段合并用户覆盖、服务商事实和精确目录结果。历史请求保留当次事实，不能用刷新后的值倒填。
-- 还要分别确认上下文容量和单次输出上限、IPC 到 Loop 的传参、供应商字段的归一化，以及切换模型时思考选项是否串用。
+- catalog 提供供应商事实；normalization 收敛成应用内部枚举（`reasoningEfforts` 见 `packages/util/shared/src/model-layers.ts`）；UI 只展示 capability 允许的选项；runtime 不信任 UI，发送前再过滤；adapter 最后翻译成供应商参数。
+- `reasoningEfforts === undefined`：能力信息不足，不展示强度选择器；`=== null`：供应商明确支持应用定义的全部标准强度；`Auto`：用户没覆盖默认策略，请求中**省略** effort（显式发送默认值会锁死供应商未来调整默认策略）。折叠成空数组会丢失“未知/全集/默认”的区别。
+- runtime 再校验的理由：Renderer 状态可能来自旧窗口、旧缓存、被改的 IPC。按最终解析出的模型能力检查：是否支持 reasoning；thinking 能否关闭（mandatory 强制开启）；显式 effort 是否在支持集合；不合法值丢弃而不是透传。
+- 陷阱：把上下文窗口当 `max_tokens`（前者是输入输出总容量，后者通常只是输出上限）；只改 UI 而 IPC/loop 没携带；只信远端目录（字段缺失或变化，需归一化、限制枚举、有兼容默认）；只刷新目录缓存——已安装模型保存的是添加时的能力快照，目录刷新后必须主动 reconcile；只刷新局部设置组件而 App 根层持有 usable models 没被通知重拉，Composer 继续展示旧列表；用一个全局 Options 状态导致切换模型后 Thinking/Effort 污染新模型。
 
 ## 4. 协议迁移要同时收口三层（DeepSeek OpenAI-compatible thinking effort）
 
-迁移协议时，一起核对模型元数据、发出的请求和旧设置中的 URL。只调整明确匹配的旧官方地址，避免影响自定义代理。
+从一种兼容协议切到另一种，不能只改 URL：① 模型与 provider 元数据决定新会话选哪种协议、默认端点、可用能力（UI 从这里读 High/Max，不按 provider 名硬编码）；② 运行时请求适配把统一选项翻成供应商字段（`thinking.type`、`reasoning_effort`），默认值在非 UI 入口也成立；③ 持久化设置迁移处理旧版本保存的协议专用 URL，否则代码选了新协议请求仍被旧 Base URL 发到错误 endpoint。
 
-- 历史的 High/Max 两档和默认 Max 已变更。[内置 DeepSeek Flash](../../../packages/util/shared/src/model-config.ts)的推理强度是 `low / high / max`，默认 `high`。
-- [请求参数转换](../../../packages/llm/llm-pi-ai/src/reasoning-options.ts)中，推理和强度都未指定时不补字段。DeepSeek 在 OpenAI Completions 路径显式开启推理、未指定强度时使用 `high`。其他供应商按各自协议处理。
+- 防御性默认两处：模型能力声明 `reasoningDefaultEffort=max`（产品能力事实，Composer/Desktop runtime 等得到同一默认）；provider adapter 在 Thinking 开启但 effort 缺失时再回退 Max（网络请求边界的最后校验，保护 CLI/旧调用方/不完整输入）。不是重复业务逻辑。
+- 迁移 URL 只迁精确匹配的旧官方地址，不用“路径包含 `/anthropic`”这类宽泛规则（用户代理/自部署网关有自己的路由约定）；迁移后保存 `null` 表示继续继承 provider 注册表默认根地址，避免复制易漂移的默认值。
 - 自检：非 Composer 入口是否也得到正确默认 effort？旧设置会让新协议请求继续发往旧 endpoint 吗？是否意外改变其他 provider 的 Auto/默认推理策略？
 
 来源：`docs/histories/2026-09/20260902-0015-context-model-facts-and-popup.md`、`docs/histories/2026-07/20260725-2010-model-search-reasoning-effort.md`、`docs/histories/2026-07/20260731-1319-deepseek-openai-thinking-effort.md`。

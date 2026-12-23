@@ -5,7 +5,7 @@ import { ResponseAnnotationPill } from "../composer/ResponseAnnotationPill";
 import { sessionsApi } from "../../api/sessions";
 import { cn } from "../ui/cn";
 
-const USER_MESSAGE_CLASS = "message-row user-message flex flex-col items-stretch animate-[rise-in_260ms_ease_both] [overflow-anchor:none]";
+const USER_MESSAGE_CLASS = "message-row user-message flex flex-col items-stretch animate-[rise-in_260ms_ease_backwards]";
 // 已发送的回复批注胶囊：贴在它所属的用户消息上方，右对齐。execution 变体由 TurnPrompt 放在卡片外面。
 export const USER_ANNOTATIONS_ROW_CLASS = "flex justify-end pb-2";
 // 只发批注、没有卡片时：胶囊独占这一行，不留和卡片之间的间距。

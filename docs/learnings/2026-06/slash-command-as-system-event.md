@@ -1,14 +1,18 @@
-# 控制命令的调度、结果和消息展示
+# Slash command 作为系统事件，而不是用户消息
 
 关联 history：`docs/histories/2026-06/20260602-1358-compact-command-prototype.md`
 
 ## 是什么
 
-用户输入 `/compact` 是在请求运行时压缩上下文。它占用调度位置，和让模型回答一条用户消息有不同的执行路径。
+在 Agent 产品里，`/compact`、`/abort`、`/reset` 这类 slash command 常常不是给 LLM 阅读的自然语言，而是用户对运行时系统下达的控制指令。它们应该在进入普通 turn 之前被 renderer 或命令路由层识别，转成独立的系统事件链路。
 
-1. 命令入口解析操作，提交压缩 Task。排队和结算见[Task 与 Run 生命周期](../../design-docs/agent-plugin-runtime/agent-task-run-lifecycle.md)。
-2. 调度到它时，运行时从所属 Harness 取得租约，调用上下文引擎的压缩能力，结束时释放租约。它不创建普通 Loop Run。Claude Code 和 Codex 的上下文由外部引擎管理，不能用这条路径手动压缩。
-3. 有实际替换时提交[压缩事务](../../design-docs/上下文管理引擎设计/agent-context-compaction.md)，界面根据结果展示。请求已接纳、完成但无需压缩、提交成功、执行失败要分别检查。
+`/compact` 的做法是：
+
+- 输入区识别 exact command：`text.trim() === "/compact"`。
+- 不创建 `user_message`，不调用普通 `runTurn`。
+- 调用独立 IPC：`context:compact`。
+- 执行过程用 runtime stream event 展示。
+- 长期事实只持久化为 `context_compaction` / `context_snapshot`。
 
 ## 为什么需要
 
@@ -20,18 +24,44 @@
 
 正确分层后，消息流仍能显示“发生了一次压缩”，但 LLM conversation 保持干净。
 
-## 回归方法
+## 怎么做
 
-- 让一个普通任务先运行，随后提交压缩，核对调度顺序和取消行为。
-- 分别测试无需压缩、实际替换和外部引擎拒绝。查看下一次模型请求，确认没有把命令文本当成用户提问。
-- 重新打开会话，检查压缩结果与消息操作区的归属。交互边界见[系统事件分组](system-events-outside-message-turns.md)。
+推荐把命令型输入分成三层：
+
+```ts
+if (text.trim() === "/compact") {
+  await window.actspace.compactContext({ sessionId, turnId, model });
+  return;
+}
+
+await window.actspace.runTurn({
+  sessionId,
+  turnId,
+  userInput: text,
+  model,
+});
+```
+
+运行时反馈和持久化事实也要拆开：
+
+```ts
+// 当前执行过程：只负责实时 UI。
+emit({ type: "context_compaction_started", sessionId, turnId, trigger: "manual" });
+emit({ type: "context_compaction_finished", sessionId, turnId, status: "compacted", payload });
+
+// 恢复事实：写入 session，刷新后仍显示。
+appendEvents(sessionPath, [
+  contextCompactionEvent,
+  contextSnapshotEvent,
+]);
+```
 
 ## 常见陷阱
 
 - 不要把命令文本拼进用户原文；命令不是用户想让模型记住的事实。
 - 不要为了显示执行中状态而持久化 pending/running 动画；刷新后应该恢复的是结果事实。
 - 不要把系统事件伪装成工具调用；工具流表达“模型请求某能力”，系统事件表达“运行时发生某状态变化”。
-- 同时覆盖任务状态和结果恢复，不能只看按钮是否响应。
+- 测试要同时覆盖“不调用普通 turn”和“最终持久化事件可恢复”，只测 UI 按钮点击不够。
 
 ## 自检问题
 

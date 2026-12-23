@@ -2,7 +2,7 @@
 
 > 关联 history：`docs/histories/2026-05/20260528-1645-kairos-context-sheet.md`
 
-早期 Kairos 监控页曾用右侧 Sheet 展示一次上下文快照。这个功能和自研组件已经退役。今天复用快照设计时，要区分按需查询的当前状态和[历史请求实际使用的内容](../2026-06/runtime-inspection-reuses-runtime-loaders.md)。这里保留当时遇到的三类问题。
+Kairos 监控页加了"上下文"按钮，点开是一个右侧 Sheet，展示当前 tick LLM 真实看到的 system prompt / 短期记忆 / 工具列表。落地过程中沉淀了三件值得记的事：
 
 1. 一个**自治 agent 透明化**的可迁移模式（按需 snapshot + Sheet 临时展示 + 关闭即丢弃）。
 2. 一个**自研轻量 Sheet 组件**在不引 Radix / shadcn 时该如何取舍。
@@ -91,14 +91,16 @@ Agent 在后台跑，开发者从外面看到的是：
 
 ---
 
-## 2. 从旧 Sheet 案例提取交互检查项
+## 2. 不引 Radix 时的自研 Sheet：取舍清单
 
-当时项目还没引入 Radix。现在桌面端已经依赖 `@radix-ui/react-dialog`，共用 [Dialog](../../../apps/desktop/src/renderer/components/ui/Dialog.tsx)。组件选择和浮层行为由[组件与交互模式规范](../../design-docs/frontend/front-组件与交互模式规范.md)维护。
+仓库当前没有 shadcn / Radix。为一个组件拉 `@radix-ui/react-dialog`（依赖 5+ 个包），不划算。所以自己写。
 
-### 核查重点
+但是抽屉/Modal 这种组件**有很多容易遗漏的细节**，列在这里以后照抄：
+
+### 必须实现
 
 1. **Portal 到 `document.body`**：避开父容器的 `overflow: hidden` / `transform` / `z-index` 副作用。
-2. **关闭方式**。核对遮罩、Esc 和关闭按钮的行为，尤其要验证有未保存内容时的处理。
+2. **Overlay 点击关闭** + **Esc 关闭** + **关闭按钮**：三种主流退出路径，少一个都会让用户感觉"卡住"。
 3. **Focus trap**：Tab 不能逃出抽屉边界；Shift+Tab 回到第一个会跳到最后一个。
 4. **焦点归还**：关闭后焦点回到打开抽屉的那个触发器（用户键盘流不会断）。
 5. **滚动锁定**：抽屉打开时 `body.style.overflow = "hidden"`，关闭后**恢复原值**（不是写死 `"auto"`，可能用户原本就 `"hidden"`）。
@@ -106,9 +108,53 @@ Agent 在后台跑，开发者从外面看到的是：
 7. **`role="dialog"` + `aria-modal="true"` + `aria-labelledby`**：屏幕阅读器才认。
 8. **`prefers-reduced-motion` 支持**：用 Tailwind `motion-reduce:transition-none` 一行搞定。
 
-### 嵌套浮层
+### 不必须
 
-打开第二层后，Esc 应只关闭栈顶。检查焦点能否回到第一层，最后关闭时滚动锁能否恢复原值。已经由组件库管理的焦点和滚动行为，应通过集成测试验证，避免业务层再实现一套。
+- **Inert background**：浏览器原生 `inert` 属性还不够普及；focus trap 已经覆盖键盘场景，鼠标点 overlay 我们直接关闭抽屉，不会进背景。
+- **多抽屉栈**：当前没场景；真要支持就在 ref 里维护一个 Sheet stack，Esc 只关栈顶。
+
+### 代码骨架
+
+```tsx
+export function Sheet({ open, onOpenChange, title, children }: Props) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const previouslyFocused = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    previouslyFocused.current = document.activeElement as HTMLElement | null;
+    acquireScrollLock();
+    return () => {
+      releaseScrollLock();
+      previouslyFocused.current?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") return onOpenChange(false);
+      if (ev.key !== "Tab" || !panelRef.current) return;
+      // ...focus trap...
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, onOpenChange]);
+
+  if (!open) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[1000]">
+      <div onClick={() => onOpenChange(false)} className="absolute inset-0 bg-black/35" />
+      <div ref={panelRef} role="dialog" aria-modal="true" className="absolute top-0 right-0 ...">
+        {/* header + body */}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+```
+
+完整版原在 `apps/desktop/src/renderer/components/ui/Sheet.tsx`，大约 150 行。（补记 2026-10-06：该组件没有使用方，已在桌面前端重构计划 10 中删除，可从 git 历史查看；侧滑形态改由计划 16 的 Radix Dialog 提供。）
 
 ---
 

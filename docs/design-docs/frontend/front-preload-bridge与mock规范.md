@@ -137,6 +137,8 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
   - 值必须是函数，`undefined` 会直接报错，不要用 `undefined` 模拟「成员缺失」，因为 bridge 不存在缺失成员。
 - 渲染后再换实现，用 `overrideBridge(overrides)`。已建立的事件订阅不受影响。
 - 推事件、读写内存表，用 `setupBridge` 返回的 `emit` 和 `db`。
+  - `emit` 时没有订阅者，事件直接丢掉，不报错。
+  - 订阅写在 effect 里、界面又是读完数据才挂上的（不在 `render()` 的那一次提交里）：`findBy*` 等到它的元素时，effect 可能还没跑，这时推的事件没有人收，后面的等待等满超时才失败。推之前先等一个说明这个 effect 已经跑过的标志，通常是同一个 effect 里的那次 bridge 调用：`await waitFor(() => expect(watch).toHaveBeenCalledWith(true))`（`test/resource-usage-section.test.tsx` 里的 `sampleSubscribed`）。原理和复现办法见[学习文档](../../learnings/2026-12/element-appeared-before-its-effects-ran.md)。
 - 不要直接给 `window.actspace` 赋值或 `delete`。只有 `test/main-bridge-install.test.ts` 模拟 preload 注入时例外。
 
 ### 没预期到的 `console.error` 算失败

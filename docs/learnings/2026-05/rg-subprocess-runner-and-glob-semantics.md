@@ -39,16 +39,27 @@ runProcess({
 
 ## Glob 的相对路径坑
 
-[当前实现](../../../packages/fs/tool-fs-search/src/node-ports.ts)先解析 `path` 得到搜索根，把工作区作为子进程的工作目录，再将模式和搜索根分别传给 `rg --files --null --glob`。它没有拆出模式中的静态目录前缀。
+`rg --files --glob` 的 pattern 是相对于搜索根解释的。比如用户传：
 
-| 输入模式 | 传给 rg 的模式 |
-|---|---|
-| `*.ts` | `**/*.ts` |
-| `src/**/*.ts` | `src/**/*.ts` |
-| `**/*.ts` | `**/*.ts` |
-| `!*.test.ts` | `!*.test.ts` |
+```txt
+path = packages/agent-core
+pattern = src/**/*.ts
+```
 
-同时传入子目录和带目录前缀的模式时，要用真实工作目录、搜索根和文件树断言匹配集合。输出以空字符分隔，截断后只消费完整路径。退出码 1 表示无匹配，启动失败、中止或超时不能算作空结果。
+如果直接用：
+
+```txt
+rg --files --glob src/**/*.ts packages/agent-core
+```
+
+语义上容易和当前工作目录、搜索根、输出路径混在一起。更清晰的做法是拆出静态目录前缀：
+
+```txt
+searchRoot = packages/agent-core/src
+globPattern = **/*.ts
+```
+
+这样 `path` 表示搜索范围，`pattern` 表示范围内的文件匹配规则，工具行为会更接近用户直觉。
 
 ## 核心要点
 

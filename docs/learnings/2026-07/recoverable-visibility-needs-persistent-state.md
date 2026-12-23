@@ -31,9 +31,24 @@ function mergeDiscoveredPath(registry: RegistryEntry[], path: string) {
 
 恢复操作也应是显式状态转换。例如用户重新选择同一绝对路径时，将 `hidden` 清为 `false`，而不是创建第二个相同路径的条目。
 
-## 扫描也可能回写
+## 持久状态还需要串行读改写
 
-启动扫描读到旧状态，用户随后隐藏工作区，扫描再把早先的快照写回，就会把工作区重新显示出来。所有可能修复、补全条目的读取都应和显式修改共用一条事务队列。唯一临时文件、并发控制、Windows 改名重试与跨进程限制统一见[原子写与串行化](atomic-json-registry-write-transactions.md)。
+只把 `hidden` 存下来仍不够。如果启动期的多个读取都会执行 reconciliation 并可能回写 registry，那么它们实际上都是写操作。多个调用共享固定的 `workspaces.json.tmp` 时，一个调用完成 `rename` 后会移走临时文件，另一个调用随后得到 `ENOENT`；即使临时文件名唯一，不串行化完整的“读 → 合并 → 写”流程，也可能用较旧快照覆盖刚更新的 visibility。
+
+因此应该以 registry 文件为粒度排队完整操作，而不是只排队最后一次 `writeFile`：
+
+```ts
+const chains = new Map<string, Promise<void>>();
+
+function runSerialized<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  const previous = chains.get(key) ?? Promise.resolve();
+  const result = previous.then(operation, operation);
+  chains.set(key, result.then(() => undefined, () => undefined));
+  return result;
+}
+```
+
+落盘时仍应使用带进程标识和随机后缀的唯一临时文件，再原子 `rename` 到正式文件。串行化保护读改写语义，唯一临时文件则是对意外并发和未来调用路径变化的第二层防御。
 
 ## 另一个必要不变量：当前选择始终可见
 
@@ -41,7 +56,7 @@ function mergeDiscoveredPath(registry: RegistryEntry[], path: string) {
 
 1. 对目标集合做快照，避免切换后把新 session 误算进批处理。
 2. 优先切换到目标集合之外、且不属于隐藏 Workspace 的现有 session。
-3. 没有合适会话则回到新建会话草稿，等到首次发送时才创建会话，见[左侧会话栏](../../design-docs/frontend/front-左侧会话栏规范.md)和[工作树准备](git-worktree-preparation-transaction.md)。
+3. 如果不存在，先在安全的默认 Workspace 创建 session。
 4. 落点建立成功后，再隐藏或归档原目标。
 
 这个顺序避免出现“侧边栏已经移除，但主内容区仍指向不可到达对象”的幽灵状态。
@@ -53,7 +68,8 @@ function mergeDiscoveredPath(registry: RegistryEntry[], path: string) {
 - 批量操作先切换/新建，再重新查询目标集合，把新落点也一起归档。
 - fallback 只排除目标集合，没有排除此前已隐藏的 Workspace。
 - 把“隐藏”实现成删除，导致恢复能力和历史关联一起丢失。
-- 读后补全和显式修改分别排队，导致旧快照覆盖较新的隐藏状态。
+- 只给 `writeFile` 加队列，却让多个调用在队列外读取旧快照，仍可能发生 lost update。
+- 多个原子写共享固定 `.tmp` 文件名，先完成的 `rename` 会让后续调用报 `ENOENT`。
 
 ## 自检问题
 

@@ -8,11 +8,11 @@
 
 这套做法可迁移到本机插件、多设备代理和多进程本地服务。**发现记录是目录索引，在线握手才是当前事实**。一旦扩展断开或运行版本变化，先停新调用，再重新验证；不能让旧的 `ready` 布尔值继续放行。
 
-## 连接刷新与插件开关
+## Runtime 重组的空闲边界
 
-启用 Browser Tools 需要重启。插件已经加载后，[本地服务](../../../packages/workspace/workspace/src/local-services.ts)在 `prepareTurn` 复查连接，按当前 socket 和允许状态提供能力。发现新连接无需重新启动整套 Profile。开关与连接排查见[浏览器集成](../../design-docs/browser/agent-browser-use-integration-design.md)。
+Browser Tools 在 Profile boot 时注册。连接成功后不能只改 UI 状态，也不能在活动 run 中热替换工具。安全重组需要先检查所有会话、子 Agent、尚未开始的 Inbox 消息，再关闭新工作准入；第二次确认空闲后 flush/关闭旧 Profile，并 boot 新 Profile。准入中的 Inbox 写入必须计数，否则一次 `enqueue` 的 await 尚未完成，旧 writer 就可能被关掉。
 
-早期重启 Profile 的方案留下一个适用于更换服务的检查点。先暂停新工作，再确认所有在途写入和子任务结束，避免出现两个 Journal 写入者。新服务还要接回上层订阅。
+Host 上层的订阅和开关也属于重组状态。重新 boot 后要恢复 Renderer stream 订阅和英语学习目标；重组失败时只能在旧 Profile 确实关闭后尝试恢复，不能并存两个 Journal writer。
 
 ## 断线与取消
 
@@ -29,6 +29,6 @@
 ## 自检
 
 1. 发现记录中有一条 `ready`，为何仍需通过 socket 查询 Host 与扩展的运行身份？
-2. 插件已加载后，怎样确认下一回合使用了当前连接？更换写入服务前还要检查哪些在途操作？
+2. Runtime 判断 run 数量为零后，为什么还要查看 Inbox 和已接受但未完成的写入？
 3. Browser transport 直接关闭时，哪个进程负责最终释放 tab ownership？
 4. Agent Session 和 Chrome debugger session 都叫 `sessionId` 时，哪个边界最容易发生误传？

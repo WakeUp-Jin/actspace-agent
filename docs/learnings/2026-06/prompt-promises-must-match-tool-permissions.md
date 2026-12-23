@@ -10,7 +10,7 @@ Agent 系统提示词经常会写“请把某类信息记录到某个文件”�
 
 ## 可迁移模式
 
-旧版 Kairos 从同一根目录推导提示词和允许写入的路径。下面是当时的示意，今天应从[权限约束](../../design-docs/execution-safety/agent-tool-permission-model.md)和实际工具的资源声明核对可写边界。
+把 prompt 中的路径和工具权限放在同一个 runtime loader 里派生：
 
 ```txt
 runtime roots
@@ -42,7 +42,7 @@ inject tool boundary
 ## 常见陷阱
 
 - **只改 prompt，不改工具守卫**：模型会收到无法执行的指令。
-- **只更新执行器**。检查视图还显示旧的可用范围，容易把权限变化误判为执行异常。
+- **只改 executor，不改检查视图**：真实 turn 能写，Context describe 却看不到对应规则或工具边界。
 - **放开整个 userData**：短期省事，长期会把 session、日志、缓存审计等内部数据暴露给写入工具。
 - **让相对路径命中额外根**：`../...` 这类路径可能绕过 workspace 语义，额外根最好只接受 prompt 明确给出的绝对路径。
 

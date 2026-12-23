@@ -13,9 +13,15 @@ Agent 工具与用户审批
 
 页面内 DOM 语义再单独放到一份由 Go `go:embed` 管理的 injected runtime 中。这样 Go 不需要重新实现 DOM，也不需要引入完整 Playwright；Extension 则不需要承担产品级 command 语义。
 
-## 控制模型入口的数量
+## 为什么不是把 62 个工具直接给模型
 
-平铺全部叶子命令会增加稳定前缀，也让模型更难区分 CUA、DOM 和 Locator 的相似操作。按分类工具、帮助和批处理提供入口，每个动作保留独立校验。现有分类和命令见[浏览器命令表](../../design-docs/browser/agent-browser-use-command-surface.md)。
+叶子命令多不等于模型能力强。平铺 62 个工具会带来三个问题：
+
+1. 工具描述占据大量稳定 prompt 前缀。
+2. 相似工具之间选择成本高，例如 CUA click、DOM click、Locator click。
+3. 权限、preview 和禁用配置需要维护 62 份表面契约。
+
+更小的模型接口是 9 个分类工具，加 `help` 和 `run`。分类工具提供稳定 action enum 和常用字段；Go registry 对单 action 做最终严格校验。模型不确定参数时再渐进调用 `help`，需要确定性步骤时才用结构化 batch。
 
 ## 核心模式一：Registry 是机器事实来源
 
@@ -28,7 +34,7 @@ canonical registry 不应只是 command name 数组。每条记录至少同时�
 - preview kind、implementation status、handler key；
 - legacy alias。
 
-CLI、Agent 工具和命令表需要核对同一批动作。检查注册表之外，还要验证禁用开关、权限策略和真正执行的后端。注册为已实现不能证明真实 Chrome 环境已经验收。
+CLI help、Agent action enum、审批 metadata 和文档 parity 都从 registry 派生。否则“协议里有、Extension 里有、Agent 不知道”或“文档写已实现、handler 还是占位”会反复出现。
 
 ## 核心模式二：Injected runtime 提供 DOM 语义，不拥有浏览器生命周期
 
@@ -56,17 +62,21 @@ Locator 的 `is_visible` 通常回答“元素是否有可见样式和非零布�
 
 把两种语义混在一起，要么会让 `locator.is_visible` 错误地把折叠区以下元素判为不可见，要么会给 CUA 返回无法点击的坐标。
 
-## 核心模式三　分开处理用户审批和批次预检
+## 核心模式三：Batch approval token 必须绑定确切动作
 
-1. Runtime 展开 `browser_run`，逐个检查动作、被禁用的分类和能力开关。硬拒绝优先于放宽审批的模式。
-2. 工具权限根据整批动作决定审批要求。只读与含写入的批次分别测试，在批次末尾放一个被禁用动作，验证前面的动作也没有提前执行。
-3. Go 预检把规范化动作、会话、Turn 和有效期绑定在一起，执行时继续核对参数和标签页归属。预检成功没有授予新的用户权限。
+只给 `browser_run` 做一次通用批准会产生权限绕过。安全的做法是：
 
-当前顺序、风险和失败行为以[浏览器集成设计](../../design-docs/browser/agent-browser-use-integration-design.md)为准。
+1. Go 展开所有 actions，逐项严格校验并计算最高风险。
+2. 对规范化 action 数组计算 hash。
+3. 签发绑定 `actionHash + sessionId + turnId + expiresAt` 的 HMAC token。
+4. Agent Core 展示整批摘要并等待用户批准。
+5. 执行时 Go 重新计算 hash 并验证 token。
+
+mutation batch 强制顺序和首错停止；只有互不依赖的只读 batch 才能选择继续执行。这样模型不能在审批后替换 action、跨 turn 复用 token，或先执行低风险前半段再请求高风险批准。
 
 ## 核心模式四：跨请求浏览器事件需要“先 arm，再消费 token”
 
-文件选择器和下载事件可能发生在另一个动作之后。下面的两阶段示例讲事件时序。实际能否选择文件或触发下载要另查能力开关与审批。
+文件选择器和下载不是普通 request/response：事件可能发生在另一个 action 之后。若 `wait_for_file_chooser` 直接阻塞，顺序 batch 将无法继续执行触发 chooser 的 click。
 
 可复用的解决方法是两阶段 token：
 
@@ -84,16 +94,25 @@ set files(token) -> wait until bound, then DOM.setFileInputFiles
 - **持久 debug attach 会被短操作误 detach**：Locator/CUA 的临时 attach 必须和 debug/file chooser 的长期 attach 共享引用计数。
 - **Chrome primitive 仍要做 ownership 复核**：Go 校验不能代替 Extension 的最终 `owned/claimed tab` 边界。
 - **旧 session preview 不能随工具退役一起删除**：新模型不再看到旧工具名，但历史记录仍需要渲染。
-- **裁剪与隐私**。DOM、截图、控制台和剪贴板内容即使截短也可能包含隐私。分别检查参数、结果、预览、日志和制品。
+- **裁剪不等于隐私隔离**：DOM、截图、console 和 clipboard 即使被截短，仍可能包含凭据。真实结果应只进入当前模型调用，session、preview 和日志使用脱敏占位符。
 - **代码完成不等于真实 Chrome 完成**：Native Messaging manifest、Extension reload、固定 ID、断线重连和真实 profile smoke 都必须单独记录。
 - **DOM snapshot 的 visible 需要明确是哪一种可见**：CSS 可见用于 Locator，视口相交用于坐标驱动的 DOM CUA。
 - **重放下载不能丢失元素语义**：从原 `<a download="name">` 创建临时 anchor 时必须继承 download filename，否则 event/path 链路虽成功，用户得到的文件名仍会退化为 URL basename。
 
-## 核心模式五　逐个出口核对数据留存
+## 核心模式五：把浏览器结果视为 ephemeral capability
 
-[执行端口](../../../packages/browser/tool-browser/src/node-capability.ts)处理输出后，脱敏和裁剪过的文本仍可能通过 `tool/result` 写入会话，截图可成为 Session 制品。恢复时能读到的是记录下来的结果，不能据此还原完整页面或证明页面没有改变。
+普通工具通常把结果同时用于当前模型、session replay、UI preview 和运行日志；真实浏览器不能直接复用这个默认。页面输出的敏感性不是由 command name 决定的：一次 `inner_text`、console log 或 screenshot 都可能意外包含账号、cookie 派生 token 或私有内容。
 
-对同一动作同时测试单次调用和批处理。用合成标记检查输入字段和嵌套参数是否遮蔽，返回文本是否仍含标记，预览、Journal 和制品分别保存了什么。界面上不显示某项内容，不能证明它没有落盘。见[安全约束](../../SECURITY.md)和[浏览器能力边界](../../design-docs/browser/agent-browser-use-index.md)。
+更稳妥的边界是：
+
+```text
+真实 Browser result -> 当前 Agent loop / 当前 LLM call
+                    -> persistence sanitizer -> status + safe summary + placeholder
+```
+
+输入侧也要同步处理：fill/type/clipboard 的 `text`、`value`、rich `items`，以及 `browser_run.actions[].params` 的嵌套 payload 都必须递归清洗。只清理 tool result 会让 assistant tool call、tool_start 或审批日志继续泄露原始输入。
+
+这一模式的代价是恢复旧会话时模型看不到当时的页面原文，需要重新读取当前状态。对于用户真实 profile，这个可重取成本通常小于长期落盘敏感浏览器数据的风险。
 
 ## 核心模式六：单一 Extension 连接不等于单一 Agent session
 

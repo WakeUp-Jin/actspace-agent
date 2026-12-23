@@ -11,7 +11,7 @@
 - 领域配置文件：某个子系统自己的规则、边界、prompt 片段。
 - 运行态文件：余额、计数器、lastRun、cache 这类运行时不断变化的状态。
 
-它们都长得像“配置”，但不能都当真来源。否则会出现旧版 Kairos 的问题：UI 读一个字段，运行时读另一个字段，文档又说第三个字段有效。用户改了设置，却不知道到底哪个东西真的在控制模型。
+它们都长得像“配置”，但不能都当真来源。否则会出现这次 Kairos 曾经遇到的问题：UI 读一个字段，运行时读另一个字段，文档又说第三个字段有效。用户改了设置，却不知道到底哪个东西真的在控制模型。
 
 ## 为什么需要
 
@@ -30,14 +30,14 @@
 ### 1. 先给每类数据定角色
 
 ```txt
-service-settings.json
-  服务设置、模型与凭据引用。客户端界面偏好另存于 client-settings.json。
+settings.json
+  用户可在设置页修改的非敏感设置；设置页即主入口。
 
 secrets.json
-  设置插件保管的 v2 明文凭据。客户端只回读已配置状态。
+  用户保存的敏感信息密文；renderer 只能看到 hasApiKey。
 
-环境变量
-  启动、开发和部署输入。服务不从环境变量读取模型 Key。
+.env / process.env
+  启动/开发/部署输入；运行中只作为旧系统适配层，不再做用户设置真来源。
 
 domain config files
   子系统规则与边界，如 paths.json / blocklist.json / rule.md。
@@ -48,7 +48,7 @@ runtime state files
 
 ### 2. 设置页能改的东西只落一个地方
 
-如果用户在设置页修改模型，服务应通过设置插件更新模型配置。领域配置可以解释模型的用途，但不能另设会参与路由的默认值。以下是旧版 Kairos 的示例，展示同一设置在两处读取会导致什么问题。
+如果用户在设置页能改“模型”，那模型就应该只写 `settings.json`。领域配置文件里可以出现和模型相关的说明，但不应该再有另一个 `modelId` 参与运行时决策。
 
 ```ts
 // good: UI -> settings -> runtime constructor
@@ -62,22 +62,33 @@ const modelFromRuntime = config.preferences.modelId ?? env.KAIROS_MODEL_ID;
 
 ### 3. env 是适配层，不是用户设置数据库
 
-旧版曾把设置写回进程环境供旧模块读取。这会混淆用户值和启动输入。当前服务从设置插件读取，适配层只转换表示。一次性 CLI 临时连接见[安全约束](../../SECURITY.md)，其输入不写回服务设置。
+有些旧模块只会读 env。短期可以让 SettingsService 把设置覆写到 `process.env` 再 reload，这是兼容策略，不是长期语义。新代码如果已经有明确 settings service，就应该直接读 settings，而不是再绕回 env。
 
 判断标准：
 
 - 如果配置主要由开发/部署提供：env 可以是真来源。
-- 设置页管理的服务偏好读服务设置，客户端界面偏好读客户端设置。
+- 如果配置由设置页保存：`settings.json` 才是真来源。
 - 如果 env 只是为了让旧模块下一轮读到新值：它是 adapter，不是 truth。
 
 ### 4. 构造期定型的依赖要明确重建点
 
-先判断依赖在哪一刻读取值。旧版 Kairos 在控制器构造时读取模型，需要停掉旧控制器、释放 IPC 句柄，再根据设置重建。按调用读取的端口可以保持实例不变。用同一实例验证更新后的下一次调用，还要检查已经准备的请求是否继续使用原先的绑定，见[长寿命端口读可变配置](../2026-10/20261023-live-config-at-call-boundary.md)。
+LLM service、tool manager、provider format 这类东西通常在 controller 创建时定型。设置变化后不能只改文件，还要定义“什么时候重建”。
+
+```txt
+settings:update(kairos.modelId/thinking)
+  -> write settings.json
+  -> stop old controller
+  -> dispose IPC handle
+  -> create controller from fresh settings
+  -> start respecting preferences.enabled
+```
+
+这样用户语义才清楚：保存设置成功后，下一次调用一定用新设置。
 
 ## 常见陷阱
 
 - **同名字段跨文件复活**：删掉运行时读取后，默认模板里还留着 `modelId`，后来的维护者会以为它仍然有效。
-- **UI 禁用错依赖**。模型配置从子系统迁出后，原偏好文件损坏就不应再禁用模型下拉框。
+- **UI 禁用错依赖**：以前 `preferences.json` 坏了要禁用模型下拉；模型迁到 `settings.json` 后，这个禁用条件就应该消失。
 - **env 残留误导**：`.env.example` 留着旧字段，用户会继续尝试改 env，然后认为设置页坏了。
 - **重建延迟模糊**：写“下次空闲生效”会让用户困惑；除非有强理由，否则设置保存后应有明确同步点。
 

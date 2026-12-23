@@ -1,8 +1,6 @@
 # 派生索引字段变义时，必须显式迁移
 
-## 旧版 Trace 案例
-
-下文的 sidecar 和 `llm_response` 属于旧实现。当前看[会话事件](../../design-docs/agent-plugin-runtime/agent-spec-dsh-event-model.md)中的 `tool/call`、派发边界、`tool/result` 和恢复结果，分别回答模型请求了什么、是否可能已执行和怎样结束。可用工具列表证明不了调用。
+## 问题
 
 Trace summary 中的 `toolNames` 原本从请求的 `tools` 数组生成。这个数组表达“模型可以调用哪些工具”，并不表达“模型实际调用了哪些工具”。当 UI 把它当作调用筛选索引后，所有能力声明都会显示成非零活动。
 

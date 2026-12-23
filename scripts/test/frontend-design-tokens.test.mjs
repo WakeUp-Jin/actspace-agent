@@ -24,6 +24,7 @@ import {
   loadSpacingLiteralBaseline,
   runAllChecks,
   runCheck,
+  CSS_BLOCK_RULES,
   DESKTOP_PROFILE,
   WEB_PROFILE,
 } from "../check-frontend-design-tokens.mjs";
@@ -77,18 +78,55 @@ test("flags radius, z-index, duration literals and the retired cold shadow", () 
   assert.deepEqual(rules("components/A.tsx", 'const A = "z-[1] z-[2] z-1 z-(--act-z-modal) duration-(--motion-fast) rounded-act-group";'), []);
 });
 
-test("flags a rise-in entry animation on an element that can still be picked as the scroll anchor", () => {
+test("flags an entry animation that stays on the element after it has played", () => {
+  // 不管是不是消息行；写了 [overflow-anchor:none] 也不算数，要的是播完后不留 transform。
   assert.deepEqual(rules("components/A.tsx", 'const A = "message-row animate-[rise-in_260ms_ease_both] motion-reduce:animate-none";'), [
-    "rise-in-without-overflow-anchor-none:animate-[rise-in_260ms_ease_both]",
+    "entry-animation-retained:animate-[rise-in_260ms_ease_both]",
   ]);
-  // 写在另一个字符串里不算。
-  assert.deepEqual(rules("components/A.tsx", 'const A = "animate-[rise-in_180ms_ease_both]"; const B = "[overflow-anchor:none]";'), [
-    "rise-in-without-overflow-anchor-none:animate-[rise-in_180ms_ease_both]",
+  assert.deepEqual(rules("components/A.tsx", 'const A = "mb-2 animate-[rise-in_180ms_ease_forwards] [overflow-anchor:none]";'), [
+    "entry-animation-retained:animate-[rise-in_180ms_ease_forwards]",
+  ]);
+  assert.deepEqual(rules("components/A.tsx", 'const A = "animate-[rise-in_both_180ms]";'), ["entry-animation-retained:animate-[rise-in_both_180ms]"]);
+  // 只做透明度的 fade-in 也一样：留着就一直占一个合成层。
+  assert.deepEqual(rules("components/A.tsx", 'const A = "pointer-events-auto animate-[fade-in_140ms_ease-out_both]";'), [
+    "entry-animation-retained:animate-[fade-in_140ms_ease-out_both]",
   ]);
   assert.deepEqual(
     rules(
       "components/A.tsx",
-      'const A = "message-row animate-[rise-in_260ms_ease_both] [overflow-anchor:none]";\nconst B = "[overflow-anchor:none] px-2 animate-[rise-in_220ms_ease]";\nconst C = "animate-[fade-in_180ms_ease_both]";',
+      [
+        'const A = "message-row animate-[rise-in_260ms_ease_backwards]";',
+        'const B = "px-2 animate-[rise-in_220ms_ease]";',
+        'const C = "message-row thinking-block animate-[fade-in_260ms_ease_backwards]";',
+        // 别的关键帧不归这一条管。
+        'const D = "animate-[annotation-pop-in_120ms_ease-out_both] animate-[fade-in-up_1s_both]";',
+      ].join("\n"),
+    ),
+    [],
+  );
+});
+
+test("flags any other animation that stays on a message row after it has played", () => {
+  assert.deepEqual(rules("components/A.tsx", 'const A = "message-row note block animate-[slide-down_200ms_ease_both]";'), [
+    "message-row-animation-retained:animate-[slide-down_200ms_ease_both]",
+  ]);
+  // 写在 message-row 前面也算。
+  assert.deepEqual(rules("components/A.tsx", 'const A = "animate-[slide-down_200ms_forwards_ease] px-2 message-row";'), [
+    "message-row-animation-retained:animate-[slide-down_200ms_forwards_ease]",
+  ]);
+  // rise-in、fade-in 归上一条，不重复报。
+  assert.deepEqual(rules("components/A.tsx", 'const A = "message-row assistant-reply block animate-[fade-in_260ms_ease_both]";'), [
+    "entry-animation-retained:animate-[fade-in_260ms_ease_both]",
+  ]);
+  assert.deepEqual(
+    rules(
+      "components/A.tsx",
+      [
+        'const A = "message-row note animate-[slide-down_200ms_ease_backwards]";',
+        // 写在另一个字符串里、名字只是以 message-row 开头，都不算。
+        'const B = "message-row"; const C = "animate-[slide-down_200ms_ease_both]";',
+        'const D = "message-row-gap animate-[slide-down_200ms_ease_both]";',
+      ].join("\n"),
     ),
     [],
   );
@@ -265,6 +303,23 @@ test("CSS block rules report a selector that no longer exists", () => {
   assert.deepEqual(blocks("styles/b.css", ".box.is-streaming { max-height: 4px; overflow-y: auto; }"), ["bounded:找不到选择器 .box"]);
 });
 
+test("flags a fade that stays on streaming markdown blocks after it has played", () => {
+  const fade = (source) => checkCssBlocks("styles/markdown.css", source, CSS_BLOCK_RULES).map((violation) => `${violation.rule}:${violation.match}`);
+  const sheet = (fill) => [
+    ".markdown-prose {",
+    `  &[data-streaming="true"] > * { animation: md-enter-fade 420ms ease-out ${fill}; }`,
+    "}",
+    "@media (prefers-reduced-motion: reduce) {",
+    "  .markdown-prose {",
+    '    &[data-streaming="true"] > * { animation: none; }',
+    "  }",
+    "}",
+  ].join("\n");
+  assert.deepEqual(fade(sheet("both")), ["markdown-stream-fade-retained:both"]);
+  assert.deepEqual(fade(sheet("forwards")), ["markdown-stream-fade-retained:forwards"]);
+  assert.deepEqual(fade(sheet("backwards")), []);
+});
+
 const uiOnly = (relative, source) => checkUiOnly(relative, source).map((violation) => `${violation.rule}:${violation.match}`);
 
 test("createPortal is only allowed in components/ui/", () => {
@@ -366,6 +421,7 @@ test("runCheck reports a portal, a dialog and an extra native button in a render
     fs.mkdirSync(path.join(root, "styles"));
     fs.writeFileSync(path.join(root, "styles/base.css"), ".tool-log-text-running { color: red; }\n.tool-log-shimmer { display: none; }\n.tool-log-shimmer::after { color: red; }\n");
     fs.writeFileSync(path.join(root, "styles/diff.css"), ".file-diff-content { max-height: 4px; overflow-y: auto; overflow-x: auto; }\n");
+    fs.writeFileSync(path.join(root, "styles/markdown.css"), '.markdown-prose {\n  &[data-streaming="true"] > * { animation: md-enter-fade 420ms ease-out backwards; }\n}\n');
     fs.mkdirSync(path.join(root, "components/ui"), { recursive: true });
     fs.writeFileSync(path.join(root, "components/ui/Dialog.tsx"), 'createPortal(<div role="dialog"><button /></div>, document.body);');
     fs.writeFileSync(path.join(root, "components/Panel.tsx"), '<div role="dialog" className="py-[7px] gap-[3px]"><button /><button /></div>;');

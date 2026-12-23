@@ -12,9 +12,7 @@ Session 读取 → createRegistry → registerSessionFacts → applyContributors
              → restore(checkpoint) 或 replay(Journal)
 ```
 
-这里的顺序针对每次打开或读取会话。[投影服务](../../../packages/session/session-projection/src/plugin.ts)允许 Harness 在首次应用后注册新 ID，供之后打开或读取的会话使用，已建好的 registry 不会自动增加该投影。多个 Harness 使用同一 ID 时，键和状态版本必须一致。缓存缺少新键时需要重建。
-
-关闭 Todo 工具、停用 Todo 投影和从组合中移除事件 codec 后果不同。[启动种子](../../../packages/core/runtime/src/plugin-catalog.ts)通过禁用条目保留旧事件的解码能力。移除必需的 codec 则可能让已有会话无法继续运行。
+这里的 `registerContributor` 是启动期操作。生产采用 restart-only，所以首次应用后拒绝新增 Contributor，避免运行中的 Session 有两套 projection schema。禁用 Todo 时，启动组合同时跳过 Todo Behavior 与 Codec；旧的 required `todo/write` 没有新 Codec，会明确进入 browse-only，而不会被空 Todo 投影伪装成已恢复。
 
 自检时看两条证据：有 `todos` 行的 checkpoint 可以冷读；删除 checkpoint 后由同一 Journal 重建的 `todos` 完全相同。这比只测试单个 reducer 更能证明时序契约。
 

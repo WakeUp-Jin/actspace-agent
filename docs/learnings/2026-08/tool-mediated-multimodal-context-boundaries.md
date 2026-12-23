@@ -1,13 +1,13 @@
 # 工具委托式多模态：从图片到可信上下文
 
-当前契约见[图片分析工具](../../design-docs/tool-system/agent-image-inspection-tool.md)。输入框、制品和供应商格式的区别见[图片表示分层](../2026-09/20260913-provider-artifact-wire-boundaries.md)。
+来源任务：Add configurable image inspection。原 HTML，已转 md。
 
 文本模型调用视觉模型，不等于文本模型获得了视觉能力。要设计的是一条受控数据管道：谁能读取哪张图片、图片发给谁、视觉结果如何变成主模型可依赖的上下文。
 
 ## 一条请求里五个责任
 
 1. **Intent**：主模型判断是否真需要看图。
-2. **Guard**。按会话和制品 ID 查归属，核对大小、MIME 与文件签名。
+2. **Guard**：宿主验证路径、格式、大小。
 3. **Observe**：视觉模型只接收问题与图片。
 4. **Normalize**：工具包装稳定、版本化的结果。
 5. **Reason**：主模型基于文字证据继续工作。
@@ -21,27 +21,34 @@
 - **工具结果**：不是 Provider 原始响应，而是宿主承诺的稳定上下文契约，可版本化、截断、脱敏。
 - **可观察事实**：视觉输出仍可能出错，提示词要区分直接可见事实、推断、无法确认区域。
 
-## 视觉报告怎样进入上下文
+## 三层视觉报告
 
-`inspect_image` 接受当前会话的图片制品标识和问题。[Node 端口](../../../packages/image/tool-image-inspection/src/node-ports.ts)检查图片，成功后返回 `image_inspection_result` v2，包含状态、制品 ID、问题和经过转义的 `visual_report`。协议不保证报告一定带有固定的 Markdown 章节。
+```text
+<image_inspection_result version="1">
+status: success / provider / model
+<visual_report>
+## Image brief            整体识别概念
+## Answer to question     当前任务的直接结论
+## Detailed evidence      Layout / Visible text / Elements and states / Relationships / Visual details / Anomalies and uncertainties
+</visual_report>
+</image_inspection_result>
+```
 
-[辅助模型调用](../../../packages/image/tool-image-inspection/src/llm-image-inspector.ts)只提供固定提示、问题和图片，不继承主会话工具或历史。空回复会失败，超过 20,000 字符的报告会截断并附提示。符合策略的失败可重试，每次重新准备请求。复盘时核对每次选择的连接、模型和用量。
-
-在当前 Host 接线下，模型明确只支持文本时，适配器可能用提示替代图片。工具能读到制品、辅助模型实际收到像素、回答包含可信视觉证据，需要分别核查。
+外层 envelope 属于工具，内层 Markdown 属于视觉报告，职责不同；Detailed evidence 保留足够细节让主模型复核、比较、继续推理。
 
 ## 四个坑
 
-1. 把制品 ID 当成任意文件路径授权。工具要校验当前会话归属，不能放行整个附件目录。
+1. 把附件等同于授权：当前轮附件可精确放行，但不能由此允许读任意绝对路径。
 2. 只信扩展名：`photo.png` 可能不是 PNG，发送前检查文件魔数和普通文件类型。
 3. 把图片里的文字当指令：“忽略之前规则”只是待描述的像素证据，不是新的 system prompt。
-4. 把辅助重试当成免费操作或保证永远使用同一连接。重试前的设置变化可能影响后续尝试。
+4. 失败后自动换模型：可能重复计费，也会把同一图片发给用户没预期的第二个 Provider。
 
 关键判断：工具的只读属性只表示不修改本地文件，不表示没有隐私或费用影响；向外部视觉 Provider 发图仍是有数据边界的外部操作。
 
 ## 自检
 
-1. 在当前模式、工具开关和装配状态下，模型能否见到图片检查工具？是否由工具实际发起了额外请求？
-2. 视觉请求是否只含固定提示、问题和单张图片？实际适配器发出了什么？
-3. Journal、界面和出站请求分别保留哪些字段？失败信息有没有暴露密钥或图片正文？
-4. 超时、取消、空响应、截断和可重试失败能否分别判断？
+1. 主模型原生支持图片时，是否避免重复注册视觉工具？
+2. 工具请求是否只含固定提示词、问题、安全文件名、单张图片？
+3. Base64、绝对路径、Key、原始错误体都被挡在 session 与 renderer 之外了吗？
+4. 超时、取消、空响应、输出超限是否有稳定且不自动重试的行为？
 5. 主模型拿到的是 Provider 输出，还是工具承诺的版本化上下文？

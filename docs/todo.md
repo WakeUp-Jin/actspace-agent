@@ -115,21 +115,13 @@ V1 已合入 `main`（PR #132），在 Docker arm64 容器和 x64 云服务器�
 
 ## 手机端 V2 的真机验收
 
-V2 已在 Chromium 手机视口验证，下面保留 iPhone 真机专有的验收。设计见[手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
+V2 首次验收（PR #133）在 Chromium 手机视口通过 33 项，未覆盖 1 项。后续浏览器回归见[手机端清单](FRONTEND_VERIFICATION.md#web-手机端回归清单)。下面的真机检查仍需单独记录。设计见[手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
 
-**准备**。选择可清理的专用测试服务器，使用当前 SSH 别名和手机可访问的地址。以下示例适用于普通用户部署。HTTP 和 `ws://` 明文传输，仅在受控环境使用测试数据。
+**准备**
 
-```sh
-server='<SSH 别名>'
-address='<测试服务器地址>'
-pnpm deploy:dev:agent "$server"
-pnpm deploy:dev:web "$server"
-ssh "$server" 'systemctl --user enable --now actspace-agent actspace-web-dev'
-```
+先确认测试服务器的网页、Agent 和模型可用。用独立浏览器配置，在服务器上运行 `actspace-agent pair` 生成临时连接码，记下本次测试新增的设备。已有服务无需重装，部署和配置见[Host 指南](design-docs/agent-plugin-runtime/agent-host-guide.md)。普通 HTTP 和 WS 未加密，只在可信网络下使用。
 
-按[Host 指南](design-docs/agent-plugin-runtime/agent-host-guide.md)配置测试模型。`--provider` 指定连接 ID，重用会修改已有连接，`--default` 会改变默认模型。先确认测试 ID 未占用，记录原默认设置。在服务器使用 CLI 的示例为 `actspace-agent model add --provider iphone-test-01 --type openai-completions --base-url https://api.deepseek.com --model deepseek-chat --default --key-stdin`。密钥从标准输入读取，不写进命令行。确认模型可用后，执行 `ssh "$server" "~/.local/bin/actspace-agent pair --address $address"` 取得一次性连接码。
-
-在 iPhone Safari 用当前地址打开 `http://<测试服务器地址>:4318/`，依次验证下列项目。
+iPhone Safari 打开测试服务器的网页，记录系统和浏览器版本。Android Chrome 的快捷方式和软键盘行为另记。
 
 - [ ] **配对与列表。** 长按「连接码」输入框粘贴连接码（http 下读不了剪贴板，没有「粘贴」按钮），连上后看会话列表，服务器胶囊是绿点。
 - [ ] **流式回复。** 底部输入框发一条指令，回复逐步出现，结束后状态「空闲」，过程折叠成「工作了 N 秒」。
@@ -137,5 +129,5 @@ ssh "$server" 'systemctl --user enable --now actspace-agent actspace-web-dev'
 - [ ] **添加到主屏幕。** 从主屏幕打开，仍记得服务器、自动连上并显示列表（http 下没有 Service Worker，离线打不开是预期内的）。
 - [ ] **横竖屏和键盘。** 横竖屏各看一眼，没有横向滚动；键盘弹出时输入框不被遮挡。
 - [ ] **深色模式**（可选）。设置 → 外观 → 深色，走一遍列表、会话、审批面板。
-- [ ] **清理测试环境。** 服务在线时恢复原默认绑定，移除本次创建的测试连接并核对密钥清理结果。在供应商处撤销测试密钥。桌面的「移除模型」仅清除服务器默认聊天绑定，不能据此判断密钥已删除。最后执行 `ssh "$server" 'systemctl --user disable --now actspace-agent actspace-web-dev'` 停止本次启用的测试服务。
+- [ ] **清理测试数据。** 归档本次临时会话，用 `actspace-agent devices` 核对设备，再用 `actspace-agent revoke` 撤销本次临时配对。保留原有设备、服务和模型。
 - [ ] **验收后的收尾。** [Web / PWA 规范](design-docs/frontend/front-web-pwa客户端规范.md)的状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。

@@ -23,7 +23,7 @@
 
 ## Tailwind v4 的关键动作：自定义 `dark:` variant
 
-少数组件需要在深色主题额外调整阴影等细节。颜色仍通过主题 token 成对定义。Tailwind v4 默认的 `dark:` 跟 `prefers-color-scheme`，但我们的事实源是 `data-theme`，两者会打架。用 `@custom-variant` 对齐：
+少数组件确实需要「深色下额外补一笔」（如阴影、需要硬编码的成对色）。Tailwind v4 默认的 `dark:` 跟 `prefers-color-scheme`，但我们的事实源是 `data-theme`，两者会打架。用 `@custom-variant` 对齐：
 
 ```css
 @custom-variant dark {
@@ -41,22 +41,23 @@
 CSS 变量管不到 Electron 的交通灯、原生滚动条、右键菜单。这些靠主进程：
 
 ```ts
-// renderer，见 appearance/apply.ts
-root.setAttribute("data-theme", prefs.theme);
-appearanceApi.setNativeTheme(prefs.theme);
+// renderer: applyAppearance 里
+root.setAttribute("data-theme", mode);
+window.actspace?.setNativeTheme?.(mode);
+// main: ipcMain.on("appearance:set-theme") → nativeTheme.themeSource = mode;
 ```
 
-桌面主进程通过 `contract.appearance.setNativeTheme` 接收主题，值为 `light`、`dark` 或 `system`。窗口创建前的恢复见 [startup-theme.ts](../../../apps/desktop/src/main/startup-theme.ts)。
+`nativeTheme.themeSource` 接受 `"light" | "dark" | "system"`，语义恰好和我们三态一一对应，传同一个 mode 即可。
 
 ## 常见陷阱
 
-- **图表颜色要传达数据含义。** 中性边线色无法区分系列，使用 `--act-chart-series-*` 或对应领域的数据色。需要浅底色时从这些 token 派生。低透明度装饰层的例外不能用来绕过数据色规范。
-- **Tooltip 跟随语义色**。[图标按钮的说明](../2026-06/icon-button-tooltip-accessibility.md)和其他浮层一样使用当前主题的抬升表面、正文和边线。具体搭配见[视觉 token 规范](../../design-docs/frontend/front-视觉token规范.md)。
-- 恒色按组件用途核对。例如当前 Switch 的白色滑块不能推导出所有浮层或按钮都应固定颜色。
-- 首帧前恢复外观。检查窗口底色、页面和原生控件的第一帧是否一致。
+- **数据可视化色不能一律映射成中性 token**。图表色板、看板阶段色、状态点这些是「信息编码」，翻译成 `border-line` 就丢了语义。做法：抽成 `--act-chart-series-*`（浅深各定一组），或保留**半透明字面量**（低 alpha 的色，叠加在任意深浅背景上都成立）。
+- **有些元素是「反色/恒定暗色」的，主题无关**。比如悬浮 tooltip、深色 popover——它在浅色态本就是暗底白字，深色态也该保持。别把它的 `bg-[rgba(32,33,36,...)]` 收进语义 token，否则深色下它会变浅、对比丢失。
+- **白色滑块/旋钮通常该恒定**。开关 thumb 的 `bg-white` 是 iOS 式控件惯例，两套主题都白，不要换成 `bg-surface`。
+- **开机首帧要在渲染前重放主题**，否则先渲染浅色再切深色会闪一下（FOUC）。在 `main.tsx` 挂载 React 之前先 `applyAppearance(loadAppearance())`。
 
 ## 自检问题
 
 1. 为什么「跟随系统」用 `[data-theme="system"]` 作用域里的 media query，而不是 JS 监听 `matchMedia`？
 2. 默认的 Tailwind `dark:` 和我们的 `data-theme` 体系为什么会冲突，`@custom-variant` 怎么把两者对齐？
-3. 图表色、浮层色和开关滑块各来自哪里？换主题后应分别怎样变化？
+3. 哪三类颜色**不该**被收口成中性语义 token，各自的理由是什么？

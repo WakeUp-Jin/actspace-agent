@@ -12,10 +12,10 @@ Provider 的 `function.name`、Responses `name`、Anthropic `name` 和 pi-ai 工
 
 ```ts
 // 错误：把内部 namespace 当成模型身份
-{ pluginId: "actspace.filesystem-read", toolId: "actspace.filesystem-read/read_file" }
+{ pluginId: "actspace.core-tools", toolId: "actspace.core-tools/read_file" }
 
 // 正确：外部身份扁平，归属单独存在
-{ pluginId: "actspace.filesystem-read", name: "read_file" }
+{ pluginId: "actspace.core-tools", name: "read_file" }
 ```
 
 Registry 直接 `capture(name)`，Provider adapter 直接读取 `tool.name`，Session codec 只接受符合 `^[a-zA-Z0-9_-]+$` 的 `name`。如果两个插件在同一个可见 scope 中注册相同 name，应在 admission 阶段拒绝，而不是重新引入编码映射。

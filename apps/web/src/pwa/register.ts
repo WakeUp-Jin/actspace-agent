@@ -6,8 +6,11 @@ export function canRegisterServiceWorker(): boolean {
 export function registerServiceWorker(onUpdate: (activate: () => void) => void): void {
   if (!canRegisterServiceWorker()) return;
   const container = navigator.serviceWorker;
+  let controlled = !!container.controller;
   let reloaded = false;
   container.addEventListener("controllerchange", () => {
+    // 首次安装时 clients.claim() 也会触发事件，重载会清空刚输入的连接码。
+    if (!controlled) { controlled = true; return; }
     if (reloaded) return;
     reloaded = true;
     window.location.reload();

@@ -87,6 +87,27 @@ it("shows 服务器默认 on the chip and opens a menu with models and permissio
   expect(screen.queryByText("权限模式")).toBeNull();
 });
 
+it("closes the menu on a second tap, including during a full-access confirmation", async () => {
+  wide(false);
+  const user = userEvent.setup();
+  const composer = composerFor();
+  view(composer);
+  const chip = screen.getByRole("button", { name: "模型和权限" });
+  await user.click(chip);
+  await user.click(chip);
+  expect(chip).toHaveAttribute("aria-expanded", "false");
+  await user.click(chip);
+  await user.click(screen.getByRole("radio", { name: /完全权限/ }));
+  await user.click(chip);
+  expect(screen.queryByText("开启完全权限？")).toBeNull();
+  expect(chip).toHaveAttribute("aria-expanded", "false");
+  await user.click(chip);
+  expect(screen.getByText("权限模式")).toBeVisible();
+  await user.click(screen.getByLabelText("消息"));
+  expect(chip).toHaveAttribute("aria-expanded", "false");
+  expect(composer.setPermissionMode).not.toHaveBeenCalled();
+});
+
 it("switches the permission mode and asks before turning on full access", async () => {
   wide(false);
   const composer = composerFor();

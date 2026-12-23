@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { MessageBlock } from "@actspace/shared";
 import type { SessionBrowseState } from "../../session/SessionBrowseContext";
 import type { ConversationTurnNavigationItem } from "../ConversationTurnRail";
-import { turnIndexOf } from "./mounted-turns";
+import { openingTurns, turnIndexOf } from "./mounted-turns";
 import { useTurnNavigator } from "./TurnNavigator";
 import type { ConversationTurn } from "./turns";
 import { useMountedTurns } from "./use-mounted-turns";
@@ -20,9 +20,30 @@ function mountAheadPx(el: HTMLElement): number {
 const SCROLL_BOTTOM_THRESHOLD_PX = 80;
 // 吸顶提问条点回某一轮时，提问卡片顶部留出的距离。
 const TURN_JUMP_OFFSET_PX = 8;
+// 末尾一段分批补齐时，主线程一直忙（流式）也最多等这么久就补下一批。
+const FILL_IDLE_TIMEOUT_MS = 200;
+
+/** 主线程空下来时跑一次，返回取消函数。没有 `requestIdleCallback` 的环境退回定时器。 */
+function whenIdle(run: () => void): () => void {
+  if (typeof window.requestIdleCallback === "function") {
+    const handle = window.requestIdleCallback(run, { timeout: FILL_IDLE_TIMEOUT_MS });
+    return () => window.cancelIdleCallback(handle);
+  }
+  const handle = window.setTimeout(run, 0);
+  return () => window.clearTimeout(handle);
+}
+
+/** 键盘焦点、选中的文字落在消息栈里 `kept` 这一轮前面的轮里：那些轮现在不能卸掉。 */
+function holdsFocusOrSelection(stack: HTMLElement, kept: HTMLElement): boolean {
+  const above = (node: Node | null) => node !== null && stack.contains(node) && !node.contains(kept)
+    && (kept.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+  if (above(document.activeElement)) return true;
+  const selection = document.getSelection();
+  return selection !== null && !selection.isCollapsed && (above(selection.anchorNode) || above(selection.focusNode));
+}
 
 export function useConversationScroll({
-  sessionId, messages, turns, browse, turnNavigationItems, isInitialComposer, messageScrollMounted, sendScrollRequestId, startTurnEdit,
+  sessionId, messages, turns, browse, turnNavigationItems, isInitialComposer, messageScrollMounted, sendScrollRequestId, startTurnEdit, turnEditActive,
 }: {
   sessionId: string | null;
   messages: readonly MessageBlock[];
@@ -34,6 +55,8 @@ export function useConversationScroll({
   messageScrollMounted: boolean;
   sendScrollRequestId: number;
   startTurnEdit: (turnId: string) => void;
+  /** 有提问正在原地编辑：它所在的轮不能被收回。 */
+  turnEditActive: boolean;
 }) {
   // 前面插进内容（Host 补回上一页、挂回没挂载的轮）之前记下的位置，插进去之后用它把视图留在原处。
   // `local`：挂回的是已加载的轮，不用等 Host。
@@ -49,7 +72,14 @@ export function useConversationScroll({
   // 上一次知道的滚动位置：scroll 事件处理时的，或者跟随逻辑确认在底部时的（见 `scrollToBottomIfStuck`）。
   const lastScrollTopRef = useRef(0);
   const [isAwayFromBottom, setIsAwayFromBottom] = useState(false);
-  const { from: mountedFrom, revealedBefore, hasHidden, isHidden, expand, collapse, reveal } = useMountedTurns(sessionId, turns);
+  // 会话区量到过的最高高度，打开下一个会话时用它估第一帧要挂几轮；还没量过是 0。
+  // 取最高值：输入框里有多行草稿时会话区会矮一截，换到下一个会话又变高，按矮的估会填不满。
+  const viewportHeight = useRef(0);
+  const turnEditActiveRef = useRef(turnEditActive);
+  turnEditActiveRef.current = turnEditActive;
+  const {
+    from: mountedFrom, revealedBefore, hasHidden, isPartial, surplus, isHidden, expand, fill, collapse, reveal,
+  } = useMountedTurns(sessionId, turns, openingTurns(viewportHeight.current));
   // 导航项只有用户轮：已挂载的第一个用户轮是其中第几项。往后找到第一个用户轮就停，项的位置记着上次的，不扫整个列表。
   const navigationHint = useRef(0);
   let navigationFrom = 0;
@@ -67,6 +97,7 @@ export function useConversationScroll({
     const el = scrollContainerRef.current;
     if (!el) return;
 
+    viewportHeight.current = Math.max(viewportHeight.current, el.clientHeight);
     const scrollable = el.scrollHeight > el.clientHeight + 1;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const atBottom = !scrollable || distanceFromBottom < SCROLL_BOTTOM_THRESHOLD_PX;
@@ -241,6 +272,62 @@ export function useConversationScroll({
     showEarlier(false);
     stickToBottomRef.current = wasStuckToBottom;
   }, [messages, mountedFrom, browse?.hasEarlier, browse?.earlierLoading, hasHidden, showEarlier]);
+
+  // 打开会话的那一帧只挂了视口里放得下的几轮（`openingTurns`）：主线程空下来再把末尾一段补齐，一次一批。
+  // 只在跟着底部时补：上面多出来的高度，跟随写入和 ResizeObserver 会在画出来之前滚回底部。用户已经往上看了就停下，
+  // 之后由滚动时的挂回接手；回到底部再接着补（`settleAtBottom`）。
+  const cancelFill = useRef<(() => void) | null>(null);
+  const scheduleFill = useCallback(() => {
+    if (cancelFill.current || !isPartial()) return;
+    cancelFill.current = whenIdle(() => {
+      cancelFill.current = null;
+      if (stickToBottomRef.current && !historyAnchor.current) fill();
+    });
+  }, [isPartial, fill]);
+  // 每补一批 `mountedFrom` 变一次，接着排下一批。
+  useEffect(() => {
+    scheduleFill();
+  }, [sessionId, mountedFrom, scheduleFill]);
+  useEffect(() => () => {
+    cancelFill.current?.();
+    cancelFill.current = null;
+  }, []);
+
+  // 滚动停下来时人在最底下：翻回来的轮收回到末尾一段，这之后流式的每一帧不再带着它们。
+  // 滚动事件本身不收：拖着滚动条、触控板还在惯性滚动的时候卸掉上面的内容，滚动条会在手底下变长。
+  // 例外是流式时按着滚动条停在最底下不松手：跟随写入也算一次滚动停下，这时会收，视图不动。
+  const settleAtBottom = useCallback(() => {
+    if (!stickToBottomRef.current || historyAnchor.current) return;
+    if (isPartial()) {
+      scheduleFill();
+      return;
+    }
+    const range = surplus();
+    // 正在编辑的提问可能就在要卸掉的轮里，编辑完再说。
+    if (!range || turnEditActiveRef.current) return;
+    const el = scrollContainerRef.current;
+    const stack = messageStackRef.current;
+    const first = getTurnElement(range.first);
+    const kept = getTurnElement(range.kept);
+    if (!el || !stack || !first || !kept) return;
+    // 离最底下还差一点也不收：收回之后跟随会把视图拉到底，等于替用户滚了一下。下一次内容变高、来了新的一轮时再收。
+    if (el.scrollHeight - el.scrollTop - el.clientHeight >= 1) return;
+    if (holdsFocusOrSelection(stack, kept)) return;
+    // 末尾一段自己要有滚动的余地：不够的话收回之后会被上面的自动补挂回来，一收一挂停不下来。
+    // `scrollHeight` 取过整，多留 1px。
+    const removed = kept.getBoundingClientRect().top - first.getBoundingClientRect().top;
+    if (el.scrollHeight - removed <= el.clientHeight + SCROLL_BOTTOM_THRESHOLD_PX + 1) return;
+    collapse();
+  }, [isPartial, scheduleFill, surplus, getTurnElement, collapse]);
+  // React 18 没有 onScrollEnd，直接监听。Chrome 157 里量的：滚轮每一格、键盘滚完、松开滚动条各发一次（拖着的时候不发）；
+  // 触控板惯性没量过，按规范是滚完才发。跟随写入的 scrollTop 每次也发一次，所以上面先查不用读布局的条件。
+  // 滚动容器在消息加载出来之前不挂载，挂上了再监听。
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.addEventListener("scrollend", settleAtBottom);
+    return () => el.removeEventListener("scrollend", settleAtBottom);
+  }, [messageScrollMounted, settleAtBottom]);
 
   // 同一条 running 消息内部变高时（例如 write_file 持续追加 code preview），
   // messages 引用可能不变；观察消息栈尺寸，保持贴底状态继续跟随尾部。

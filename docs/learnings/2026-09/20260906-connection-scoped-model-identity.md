@@ -12,9 +12,9 @@
 
 模型从“代码里固定四个 ID”升级为“多供应商可动态添加”时，最危险的捷径是把 `ModelId` 改 `string`/`ModelId | ModelKey`——编译器失去约束，旧代码“任何模型都在静态注册表里”的假设悄悄保留，所有 `MODEL_REGISTRY[id]` 变成潜在运行时空值。
 
-- 旧版迁移曾并行保留 `model` 与 `modelKey`，让新旧调用方逐步切换。判断当前路径时看[模型管理](../../design-docs/model-context/agent-multi-provider-llm.md)里的连接、模型键和任务绑定。
+- 用**并行字段**：`RunTurnInput { model?: LegacyModelId; modelKey?: ModelKey }`。解析顺序固定：优先 `modelKey`，否则把已知 legacy ID 单向映射成 `ModelKey`；未知值明确失败，不偷偷回落默认模型。持久化同理：先并存 `AppSettingsV1`/`V2`，迁移与消费者全部完成后再切生产 alias，每个阶段保持主干 typecheck。
 - 动态 key 的集合无限、内置注册表只有少数条目：类型用 `Partial<Record<ModelKey, ModelDefinition>>` 而不是 `Record<…>`，迫使调用方处理缺失。
-- 选择失败应给出可解释的原因。独立 Host 的[连接表](../../../packages/host/agent-host/src/node-ports/model-connection.ts)先查对应任务绑定。`utility` 或 `auto-review` 没有可用绑定时回退到服务的 `defaultChat`，它可能与当前会话选择不同，也可能未配置。
+- 可用性不是布尔值，是可解释的解析结果：`{ ok: true; model } | { ok: false; reason: ModelUnavailabilityReason }`（供应商未启用/未配密钥/最近连接失败/模型未安装/停用/能力不匹配）。Composer 提示重选，utility 回退当前主模型，后台任务暂停，而不是各自复制不一致的判断。
 
 ## 3. 品牌、连接、运行时协议是三个字段
 

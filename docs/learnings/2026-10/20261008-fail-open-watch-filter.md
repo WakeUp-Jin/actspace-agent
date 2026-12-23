@@ -2,11 +2,9 @@
 
 > 来自 Review 资源优化。history：`docs/histories/2026-10/20261008-2337-review-cpu-optimization.md`。
 
-## 旧版工作区递归监听的成本
+## 问题：监听本身不贵，贵的是每个事件引发的下游工作
 
-当前 [Review 摘要](../../../apps/desktop/src/renderer/components/review/use-review-summary.ts)在切换目标、Agent 回合结束、打开面板、手动刷新或顶部菜单提交后重新获取 Git 快照。同一目标合并在途刷新，切换后忽略旧响应。下文保留早期递归监听的取舍，当前刷新规则见[Review 变更来源](../../design-docs/core-review-change-sources.md)。
-
-旧版 Review 递归监听整个工作区。资源测试发现，监听器本身几乎不占内存和 CPU。真正的开销在后面：每 150ms 窗口一次完整的 Git 快照查询（约 5 条 Git 命令），再加上 renderer 刷新。
+Review 递归监听整个工作区。资源测试发现，监听器本身几乎不占内存和 CPU。真正的开销在后面：每 150ms 窗口一次完整的 Git 快照查询（约 5 条 Git 命令），再加上 renderer 刷新。
 
 触发这些查询的，大多是对 Review 毫无意义的事件：往被 `.gitignore` 忽略的 `dist/` 里写构建产物。`git status` 根本看不到这些文件，查完结果和上次一模一样。
 
@@ -65,6 +63,6 @@ watch 事件 ──► 分类
 
 ## 自检问题
 
-1. 在这个旧监听方案里，如果仓库用 `git add -f` 提交了 `dist/bundle.js`，再写入它能否触发刷新？为什么？
+1. 如果仓库把 `dist/bundle.js` 用 `git add -f` 提交了，往 `dist/` 写这个文件会不会触发 Review 刷新？为什么？
 2. 过滤器调用 Git 超时了，应该刷新还是丢弃？如果答错，用户会看到什么？
 3. 为什么改 `.gitignore` 的事件不能交给 `check-ignore` 判断？

@@ -43,7 +43,7 @@ Harness / Runtime / Host 的边界，Cordis 插件所有权与生命周期，设
 - 2026-09-25 [把输入校验失败当作结果](2026-09/20260925-ipc-validation-result.md)
 - 2026-09-26 [增量构建的两个边界](2026-09/20260926-typescript-build-graph-and-dev-watch.md)
 - 2026-09-28 [Agent 形态要有实例边界，模式要有执行边界](2026-09/20260928-agent-form-scope-and-mode-gate.md)
-- 2026-10-03 [Harness 热更新的代次租约、原地替换与启动恢复](2026-10/20261003-harness-durable-selection.md)
+- 2026-10-03 [插件/Harness 热更新：版本租约、选择与清理三件事分开](2026-10/20261003-harness-durable-selection.md)
 - 2026-10-04 [插件副作用的释放权：Effect 所有权、通知观察者生命周期、依赖顺序关闭](2026-10/20261004-notification-lifetime.md)
 - 2026-10-06 [进程边界的接口只写一份：从契约生成各端，生产者也受契约约束](2026-10/20261006-single-contract-bridge.md)
 - 2026-11 [Harness 条目要的 Host 数据走 Host port，不走 import](2026-11/harness-entry-takes-host-data-through-ports.md)
@@ -53,15 +53,15 @@ Harness / Runtime / Host 的边界，Cordis 插件所有权与生命周期，设
 
 Session Journal 的事实与视图、事件平面、投影一致性、派生索引与分页。
 
-- 2026-05 [持久化之后，谁负责恢复会话上下文](2026-05/conversation-context-owns-history-recovery.md)
+- 2026-05 [会话历史的所有权回到 ConversationContext](2026-05/conversation-context-owns-history-recovery.md)
 - 2026-05 [SessionEvent 多 producer 共用 schema 的设计](2026-05/kairos-session-event-multi-producer.md)
 - 2026-05 [监控页 UI：事实列表负责定位，详情区负责解释](2026-05/monitoring-ui-fact-list-detail-split.md)
 - 2026-05 [聚合页的契约：scope 显式、分页只切明细、累计指标不靠采样集](2026-05/scope-must-be-explicit-when-aggregating-multi-source.md)
 - 2026-05 [Stream Log Aggregation](2026-05/stream-log-aggregation.md)
-- 2026-06 [事件回放要保留消息块顺序和工具配对](2026-06/event-replay-must-preserve-block-order.md)
+- 2026-06 [事件回放重建上下文必须保真块顺序：tool_use 要收尾](2026-06/event-replay-must-preserve-block-order.md)
 - 2026-06 [增量观测的游标：计算与提交分离（at-least-once）](2026-06/observation-cursor-compute-commit-split.md)
-- 2026-06 [子会话保留完整过程，父会话只接收交付结果](2026-06/sidecar-transcript-for-subagents.md)
-- 2026-06 [控制命令的调度、结果和消息展示](2026-06/slash-command-as-system-event.md)
+- 2026-06 [Sidecar Transcript：子智能体可观测但不污染主上下文，详情页再适配回主消息语法](2026-06/sidecar-transcript-for-subagents.md)
+- 2026-06 [Slash command 作为系统事件，而不是用户消息](2026-06/slash-command-as-system-event.md)
 - 2026-06 [系统事件不要混进普通消息 turn](2026-06/system-events-outside-message-turns.md)
 - 2026-06-02 [Agent inbox：把跨 Agent 通信建模成观察信号](2026-06/20260602-agent-inbox-observation-signal.md)
 - 2026-07 [原子 rename 不等于并发安全：唯一 tmp 名 + read-modify-write 串行化（含 Windows 上 rename 被读的一方拒绝）](2026-07/atomic-json-registry-write-transactions.md)
@@ -75,7 +75,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-08-30 [会话导航的临时历史与异步回滚](2026-08/20260830-session-history-rollback.md)
 - 2026-08-30 [Session Projection 的一致性水位、原子刷新与会话隔离](2026-08/20260830-session-projection-revision-and-client-store.md)
 - 2026-08-31 [从 Session Journal 重建事件级活动视图](2026-08/20260831-journal-activity-projection.md)
-- 2026-09 [队列消息插入与撤回，以服务端认领结果为准](2026-09/client-queue-server-inbox-handoff.md)
+- 2026-09 [客户端队列 × 服务端收件箱：交接失败时问服务端，而不是猜](2026-09/client-queue-server-inbox-handoff.md)
 - 2026-09 [Inbox Claim 也是 Durable Surface：不要只按事件类型投影消息](2026-09/inbox-claim-surface-projection.md)
 - 2026-09 [Projection Contributor 要先于恢复注册](2026-09/projection-contributor-must-precede-restore.md)
 - 2026-09 [工作耗时不能从提交时间推算](2026-09/work-duration-versus-commit-time.md)
@@ -115,11 +115,11 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-06 [读类工具缓存要有失效和逃生口](2026-06/read-tools-need-range-cache-escape-hatches.md)
 - 2026-06 [Skill Catalog 优先于专用读取工具](2026-06/skill-catalog-over-dedicated-tool.md)
 - 2026-06-02 [Text deletion APIs need line-boundary semantics](2026-06/20260602-text-delete-and-diff-hunks.md)
-- 2026-07 [长命令转后台时怎样区分工具结果与进程状态](2026-07/agent-bash-timeout-to-background-pattern.md)
+- 2026-07 [Agent 长命令的「超时转后台 + turn 边界事件注入」模式](2026-07/agent-bash-timeout-to-background-pattern.md)
 - 2026-07 [后台自治 Agent 的读写授权非对称设计](2026-07/autonomous-agent-asymmetric-read-write-authorization.md)
 - 2026-07 [后台进程需要有界生命周期与稳定身份](2026-07/background-process-lifecycle-needs-bounded-ownership.md)
 - 2026-07 [Browser Locator Runtime 需要三层分离](2026-07/browser-locator-runtime-needs-three-layer-separation.md)
-- 2026-07 [早期 Electron 交互式 PTY 的会话、背压与进程树](2026-07/electron-pty-session-backpressure-and-process-trees.md)
+- 2026-07 [Electron 交互式 PTY：会话、背压与进程树](2026-07/electron-pty-session-backpressure-and-process-trees.md)
 - 2026-07 [用 Go Command Engine 把浏览器插件变成薄执行后端](2026-07/go-command-engine-thin-browser-extension.md)
 - 2026-07 [运行中的 Native Host 升级必须切换 inode](2026-07/native-host-binary-upgrade-must-swap-inode.md)
 - 2026-07 [工具输出的预算与压缩：按语义分类，契约型输出不被通用压缩改写](2026-07/structured-tool-results-need-semantic-output-budgets.md)
@@ -133,17 +133,18 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-09 [浏览器连接不能只凭一个 socket 文件认定可用](2026-09/browser-bridge-identity-and-reconfiguration.md)
 - 2026-09 [权限准入、审批生命周期与“审批后放行”](2026-09/permission-admission-and-approval-lifecycle.md)
 - 2026-09 [权限授权（Grant）：生命周期、可撤销事实与命令前缀边界](2026-09/permission-grants-and-prefix-scope.md)
-- 2026-09 [工具卡片怎样区分执行结果、模型输出和展示目标](2026-09/typed-tool-provenance-and-targets.md)
+- 2026-09 [工具展示契约：previewKind、UI 事实分层、完成态与可操作目标](2026-09/typed-tool-provenance-and-targets.md)
 - 2026-10 [工具 Schema 合法，不代表供应商会接受](2026-10/provider-tool-schema-validation.md)
 - 2026-10-25 [沙箱后端：Seatbelt 接入、只能授权的模型与默认值悄悄放宽边界](2026-10/20261025-sandbox-defaults-widen-silently.md)
 - 2026-12 [给「启动一个程序」定时限，要用它在这台机器上第一次启动的耗时](2026-12/startup-limits-need-first-launch-numbers.md)
 - 2026-12 [后台操作要同时验证前台焦点与窗口层级](2026-12/background-input-needs-window-order-checks.md)
 
-## 模型、供应商、凭据与提示词缓存（29）
+## 模型、供应商、凭据与提示词缓存（31）
 
 模型身份与能力事实、供应商边界、凭据存储、请求配置、重试、Prompt Cache、提示词资产。
 
 - 2026-05 [LLM Tool Call Streaming：后端转发颗粒度等于前端可消费颗粒度](2026-05/llm-tool-call-streaming.md)
+- 2026-05 [运行时配置生效：用 process.env 覆盖 + 重载冻结 env，并守住 env baseline](2026-05/runtime-config-overlay-and-env-baseline.md)
 - 2026-06 [Prompt 是运行时资产：按“给谁用”分模块，长文本做文件资产而非 Settings](2026-06/prompt-assets-outside-settings.md)
 - 2026-06 [压缩这类「自我改写」操作的执行权应该归数据所有者（贫血 → 充血）](2026-06/rich-model-compression-ownership.md)
 - 2026-06 [LLM 前缀缓存：静态前缀 + 持久化的动态尾部](2026-06/static-prefix-dynamic-suffix-for-prompt-cache.md)
@@ -158,7 +159,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-07-28 [Responses 无状态工具循环仍需回放推理项](2026-07/20260728-responses-stateless-replay-needs-reasoning-items.md)
 - 2026-08 [缓存失效应该是领域事件](2026-08/cache-invalidation-is-a-domain-event.md)
 - 2026-08 [凭据存储安全：先读后写、三态编辑与靠近出站的脱敏](2026-08/credential-migrations-must-fail-closed-before-write.md)
-- 2026-08 [Electron 输入框的图片粘贴、预览与发送](2026-08/electron-image-attachments-have-three-identities.md)
+- 2026-08 [Electron 图片附件有三种身份，不能混成一个 URL](2026-08/electron-image-attachments-have-three-identities.md)
 - 2026-08 [Provider seam 与契约矩阵：让可替换性变成可审计事实](2026-08/provider-seam-and-contract-matrix.md)
 - 2026-09 [文件引用不等于图片：把存储与模型输入分开](2026-09/artifact-reference-and-wire-content.md)
 - 2026-09 [推理能力和推理参数是两个契约](2026-09/reasoning-capabilities-vs-wire.md)
@@ -170,6 +171,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-09-26 [Anthropic SDK 的两种认证头，以及它会悄悄读的环境变量](2026-09/20260926-anthropic-sdk-auth-headers.md)
 - 2026-09-29 [省略内容的缓存必须考虑谁读过](2026-09/20260929-cache-consumer-scope.md)
 - 2026-10-01 [有思考用量，为什么没有思考文字？](2026-10/20261001-thinking-text-signature-usage.md)
+- 2026-10-06 [命令行工具的输出随系统语言变化：判断结果不要匹配给人看的文字](2026-10/20261006-cli-output-locale.md)
 - 2026-10-23 [长寿命端口读可变配置：在调用入口取值，并区分失败阶段](2026-10/20261023-live-config-at-call-boundary.md)
 - 2026-12 [不锚定的正则要从字面量开始：开头是「一串字符」的，长文本上是平方级的](2026-12/unanchored-regex-starts-with-a-literal.md)
 
@@ -186,14 +188,14 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-09-14 [为什么没有附件也能让 React 页面卡死](2026-09/20260914-react-empty-effect-loop.md)
 - 2026-10 [流式渲染的三个乘数：次数 × 范围 × 解析量](2026-10/streaming-render-three-multipliers.md)
 
-## 文件、Git、工作区与文档（18）
+## 文件、Git、工作区与文档（17）
 
 文件监听与新鲜度、Git 语义、工作区接纳、文档治理、静态站。
 
 - 2026-07 [文档目录重组必须是一次原子迁移（含扁平前缀方案的演进）](2026-07/document-taxonomy-migration-must-be-atomic.md)
 - 2026-07 [做「内容是否过期」时，先挑信号，别急着上监听器](2026-07/file-freshness-pick-signals-not-watchers.md)
 - 2026-07 [Git Review 中 local branch、upstream 与 remote-tracking ref 的区别](2026-07/git-review-branch-upstream-semantics.md)
-- 2026-07 [Git Worktree 在创建会话时准备，首条消息只提交一次](2026-07/git-worktree-preparation-transaction.md)
+- 2026-07 [Git Worktree 准备为什么要成为首轮 Turn 的事务前置阶段](2026-07/git-worktree-preparation-transaction.md)
 - 2026-07 [本地 Git 组合动作应该建模为两阶段状态机](2026-07/local-git-actions-are-a-two-phase-state-machine.md)
 - 2026-07 [macOS FSEvents 的事件类型不可信：created/modified/renamed 歧义与校正策略](2026-07/macos-fsevents-event-kind-ambiguity.md)
 - 2026-07 [公开 Changelog 的内容模型应该匹配阅读顺序](2026-07/public-changelog-content-model-should-match-reading-order.md)
@@ -205,11 +207,10 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-09-19 [搬运 Markdown 时，原文和渲染结果要分别检查](2026-09/20260919-markdown-content-migration.md)
 - 2026-09-19 [选中路径、接纳工作区与初始化 Git 是三件事](2026-09/20260919-workspace-admission.md)
 - 2026-09-20 [静态站图片优化：把下载成本放在正确的位置](2026-09/20260920-static-responsive-images.md)
-- 2026-10-06 [命令行工具的输出随系统语言变化：判断结果不要匹配给人看的文字](2026-10/20261006-cli-output-locale.md)
 - 2026-10-08 [文件监听降噪：在事件源头按 Git 语义过滤，拿不准就放行](2026-10/20261008-fail-open-watch-filter.md)
 - 2026-10-23 [多条 Markdown 回复如何共享一个页面](2026-10/20261023-markdown-fragment-scope.md)
 
-## React 与前端状态管理（22）
+## React 与前端状态管理（23）
 
 状态归属与生命周期、请求身份、异步时序、测试可信度。
 
@@ -235,6 +236,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-06 [什么会让代码留在生产包：静态 import、顶层调用、引入即注册](2026-10/20261006-dev-only-code-out-of-bundle.md)
 - 2026-10-23 [类型收窄不会删除运行时字段](2026-10/20261023-structural-types-and-object-spread.md)
 - 2026-11 [改 vitest 的分片数，会换掉每一片里替懒加载页面付冷转译的那条用例](2026-11/vitest-shard-count-moves-lazy-cold-load.md)
+- 2026-12 [`findBy*` 等到元素，不等于它的 effect 已经跑了：读完数据才挂上的界面，推事件之前先等订阅建立](2026-12/element-appeared-before-its-effects-ran.md)
 
 ## 布局、滚动、浮层与样式（36）
 
@@ -275,7 +277,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-10-23 [虚拟滚动画布：内容宽度与可视宽度要分开](2026-10/20261023-virtual-canvas-viewport-width.md)
 - 2026-10-24 [浮层自动翻转为什么仍会越出屏幕](2026-10/20261024-popover-available-height.md)
 - 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
-- 2026-12 [入场动画播完留下的 transform，会让里面带滚动区域的行当不了滚动锚点](2026-12/retained-transform-breaks-scroll-anchoring.md)
+- 2026-12 [入场动画播完还留在元素上：留下的 transform 让滚动锚定失效，占着的合成层让文字换了抗锯齿方式](2026-12/retained-transform-breaks-scroll-anchoring.md)
 
 ## Electron 打包、发布与工程（11）
 
@@ -283,7 +285,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 
 - 2026-05 [pnpm workspace 里的 Electron portable release](2026-05/pnpm-workspace-electron-portable-release.md)
 - 2026-05 [Shell 脚本里的“脚本目录”不一定是真实目录](2026-05/symlink-script-root.md)
-- 2026-06 [Electron macOS 临时签名的顺序与整包验证](2026-06/electron-ad-hoc-codesign-without-deep.md)
+- 2026-06 [Electron macOS ad-hoc signing: avoid `codesign --deep`](2026-06/electron-ad-hoc-codesign-without-deep.md)
 - 2026-06 [Self-Replacing Updaters Need a Two-Phase Boundary](2026-06/self-replacing-updaters-need-a-two-phase-boundary.md)
 - 2026-07 [单实例锁 vs 遗言心跳：一个文件同时承载两种语义时的自锁陷阱](2026-07/single-instance-lock-vs-farewell-heartbeat.md)
 - 2026-11 [Actions 缓存开着不等于用上了：先核对谁存、谁读、存了什么、省不省时间、放久了还在不在](2026-11/actions-cache-who-saves-who-reads.md)

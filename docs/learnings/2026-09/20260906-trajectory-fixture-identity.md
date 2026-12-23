@@ -24,9 +24,7 @@ updatedAt: new Date(Date.UTC(2026, 7, 26, 0, 0, 12 - index)).toISOString()   // 
 
 ## 3. 接入真实数据：一致版本比字段齐全重要
 
-先读摘要得版本 100，再读 Journal 已到 103，把 103 的轨迹装进标记 100 的响应，界面可能同时显示“仍在执行”和“工具已完成”。投影要对齐声明的水位。同一代历史的同一水位也可能补回更早的页，应允许窗口扩大。
-
-让夹具走真实 Journal 校验。普通任务认领生成 `user/message`，正文在 `data.content`，工具结果取 `data.modelOutput`。Inbox 的 claim 另有入队关联和内容。三者都用 `surfaceNode(event)` 派生节点，详见[对话内容的来源](../../design-docs/agent-plugin-runtime/agent-spec-surface-derived.md)。
+先读摘要得版本 100，再读 Journal 已到 103，把 103 的轨迹装进标记 100 的响应，UI 会同时显示“仍在执行”和“工具已完成”，客户端版本缓存还会错误拒绝后续更新。每个投影固定到已读摘要的版本，拒绝缺失覆盖范围的数据，不取几个版本的最大值。加载更早历史后数据窗口变了而 Journal revision 没增长，不能只按 revision 去重历史请求：同 revision 可接受更完整的窗口，并让下一次实时刷新沿用该窗口起点。mock 字段名不能代替生产链路核对（User 正文在 `surface.node.content`，Tool 正文在 `modelOutput`，参数定义在 `inputSchema`）；通过真实 Journal 准入再投影，能暴露手写节点绕过的约束（Inbox claim 必须引用 enqueue 并同时生成 Surface）。
 
 ## 4. 验收夹具要让两种假设可区分
 

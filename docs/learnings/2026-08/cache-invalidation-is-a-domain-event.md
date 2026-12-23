@@ -19,13 +19,21 @@
 
 ## 更稳定的模型
 
-[工作区插件](../../../packages/workspace/workspace/src/plugin.ts)持有 Review 协调器。以强制刷新为例，`refreshSnapshot` 先解析工作区，再以 `refresh` 原因使已有结果失效，最后查询新快照。
+让拥有 mutation 的进程在操作结束后发布统一的领域事件：
 
-1. 协调器取消旧查询、推进该工作区的 `generation`，清除快照、差异和文件内容缓存。
-2. 插件发布 `reviewChanged`，载荷包含 `workspaceId`、`generation`、`reason`。桌面通过事件接口订阅。
-3. Review 面板和摘要各自按需重查。通知只表示失效，不携带某个组件生成的旧快照。
+```text
+explicit Git mutation
+  -> main invalidates workspace generation
+  -> main emits review:changed(workspaceId, generation, reason)
+  -> Review reloads its snapshot
+  -> summary consumers reload the same generation
+```
 
-具体刷新时机与缓存键见[Review 变更来源](../../design-docs/core-review-change-sources.md)。测试要区分“写操作已经影响状态”和“这个操作实际发出了通知”。
+这里的关键不是事件总线本身，而是三条约束：
+
+1. **失效发生在事实源旁边。** main 执行 Git，因此 main 最清楚何时状态可能改变。
+2. **事件携带稳定身份。** 使用 `workspaceId + generation`，不要依赖组件实例或当前打开的 Tab。
+3. **消费者重新查询，不传播旧数据。** 通知只表达“旧 snapshot 已失效”，真实内容仍从 main-owned query 读取。
 
 ## 部分失败也要建模
 

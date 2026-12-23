@@ -14,14 +14,16 @@
 
 ## 2. 单位是数据的一部分，UI 按字段选符号
 
-早期示例把金额和币种打包，用 `MIXED` 提醒不同单位不能直接相加。当前实现分两层处理。
+schema 里强制带单位（`LlmUsageCost = { total, currency: "USD" | "CNY" }`，距离/温度同理），formatter 按 `cost.currency` 分支，不写“产品面向中国用户所以全用 ¥”。硬改符号会用 UI 谎称事实：单价仍是 USD 数额，界面显示 ¥0.06，用户按此估预算实际差约 7 倍。
 
-- 请求记录可带 `cost`、`costCurrency` 和 `costProvenance`，后者可保留计价时的价格快照。展示原始计价时应按记录选单位。
-- [统计明细](../../../packages/util/shared/src/usage-cost.ts)接受 USD 和 CNY。人民币金额除以 `CNY_PER_USD`，输出美元再聚合。缺金额、币种不支持、依据为未知或旧记录无依据且金额为零时，费用不可用。无依据的旧正金额按历史未核实的估算处理。
-- 币种偏好、展示换算和源价格更新是三件事。读历史不回填当前价格。核对细节见[目录与费用](../../design-docs/model-context/agent-model-catalog-and-usage-cost.md)和[统计口径](../../design-docs/model-context/agent-token-usage-and-context-state.md)。
+用户说“想用人民币看”，先判断是改事实还是改偏好：数据源是 USD 单价 → 产品要换计价货币，改 model-config 单价（按汇率一次性换算，不是只翻 `currency` 标签）并切 `currency`，UI 自动跟随；数据源已是 CNY 而 UI 偷懒写 `$` 才是 UI 问题。2026-05-30 DeepSeek 切 CNY 正是这样做的，零 UI 改动全自动从 `$` 变 `¥`，反向验证了此原则。
+
+- 聚合多条数据时校验单位一致：混合时标 `MIXED`，UI 显式提示（`≈ $0.02` + “混合币种估算”），不偷偷挑一种加总；一致性校验必须在 selector 层就建立，否则某天加入 CNY 的国内 provider，统计会悄悄把“$10.50”加成“¥10.50”。
+- 不在 selector 里硬编码汇率（`cost * 7.2`）；非换算不可时必须提示“按 X.X 汇率估算”，且汇率是注入的。
+- 历史迁移：新事件用新单价，已写盘的 `llm_usage` 事件按事件内 `currency` 字段照常显示，不重算（避免双重换算）；这正是事件存完整 `LlmUsageCost` 的意义。
 
 ## 自检
 
 1. 没有价格依据的历史零值是免费吗？目录降价能改变旧请求金额吗？供应商给的 Token 数能让客户端算的金额变成真实账单吗？（全否）
-2. 两次请求分别以 USD 和 CNY 计价，在哪里能看到原始单位，统计明细怎样合并？
+2. USD 与 CNY 计价的 provider 同时运行，用量胶囊怎么显示，会不会偷偷加总？
 3. “换单位/换写法”的诉求是事实问题还是表达问题，应改哪一层？

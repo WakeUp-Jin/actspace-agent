@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, within, type RenderResult } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within, type RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
-import { MOUNT_STEP, MOUNTED_TURNS } from "../components/conversation/mounted-turns";
+import { MOUNT_STEP, MOUNTED_TURNS, openingTurns } from "../components/conversation/mounted-turns";
 import { RightPanelProvider } from "../components/right-panel/RightPanelContext";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { SessionBrowseContext, type SessionBrowseState } from "../session/SessionBrowseContext";
@@ -57,13 +57,21 @@ function turnMessages(count: number, first = 1): MessageBlock[] {
   }).flat();
 }
 
-type ConversationOptions = { sessionId?: string; browse?: SessionBrowseState };
+/** 已经落盘、可以点开编辑的轮。 */
+function editableTurnMessages(count: number): MessageBlock[] {
+  return turnMessages(count).map((message, index) => {
+    const run = Math.floor(index / 2) + 1;
+    return { ...message, runId: `run-${run}`, sourceSeq: index + 1, renderKey: `turn:run-${run}:${message.kind}:0` } as MessageBlock;
+  });
+}
 
-function conversation(messages: MessageBlock[], { sessionId = "session-1", browse }: ConversationOptions = {}) {
+type ConversationOptions = { sessionId?: string; browse?: SessionBrowseState; onResendTurn?: () => Promise<void> };
+
+function conversation(messages: MessageBlock[], { sessionId = "session-1", browse, onResendTurn }: ConversationOptions = {}) {
   const view = (
     <TooltipProvider delayDuration={0}>
       <RightPanelProvider>
-        <TestConversationView contextSnapshot={null} sessionId={sessionId} messages={messages} />
+        <TestConversationView contextSnapshot={null} sessionId={sessionId} messages={messages} {...(onResendTurn ? { onResendTurn } : null)} />
       </RightPanelProvider>
     </TooltipProvider>
   );
@@ -77,10 +85,25 @@ async function open(messages: MessageBlock[], options?: ConversationOptions) {
   return view;
 }
 
-/** 这个会话的消息变了，或者换了一个会话。 */
+/**
+ * 这个会话的消息变了，或者换了一个会话。
+ * 换会话、回退之后先只挂视口里放得下的几轮，末尾一段剩下的空闲时分批补：等它补齐。
+ */
 async function update(view: RenderResult, messages: MessageBlock[], options?: ConversationOptions) {
   view.rerender(conversation(messages, options));
   await act(async () => {});
+  const tail = Math.min(MOUNTED_TURNS, messages.filter((message) => message.kind === "user").length);
+  await waitFor(() => expect(mountedCount()).toBeGreaterThanOrEqual(tail));
+}
+
+/** 换到另一个会话，停在第一帧：补齐用的计时器由用例自己推。 */
+function switchTo(view: RenderResult, messages: MessageBlock[], sessionId: string) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  view.rerender(conversation(messages, { sessionId }));
+}
+/** 主线程空下来一次（jsdom 里没有 requestIdleCallback，补齐退回计时器）。 */
+function idle() {
+  act(() => { vi.advanceTimersByTime(1); });
 }
 
 function browseWithEarlier(loadEarlier: () => Promise<void>): SessionBrowseState {
@@ -100,9 +123,17 @@ function scrollTo(top: number) {
   fireEvent.scroll(viewport());
 }
 const bottom = () => viewport().scrollHeight - VIEWPORT_HEIGHT;
+/** 一次滚动停下来了（滚轮一格、松开滚动条、惯性滚完）。 */
+function endScroll() {
+  fireEvent(viewport(), new Event("scrollend"));
+}
+const turnSection = (number: number) => within(viewport()).getByText(`第 ${number} 轮提问`).closest<HTMLElement>(TURN_SELECTOR)!;
+const rowsWithoutEntry = (section: HTMLElement) => Array.from(section.querySelectorAll<HTMLElement>(".message-row")).map((row) => row.style.getPropertyValue("animation") === "none");
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
+  window.getSelection()?.removeAllRanges();
 });
 
 describe("ConversationView mounted turns", () => {
@@ -173,7 +204,7 @@ describe("ConversationView mounted turns", () => {
     scrollTo(1000);
     scrollTo(350);
     expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
-    // 自己滚回底部不收回：挂回来的轮还在。
+    // 滚动事件本身不收回（滚动停下来才收，见下面的用例）：挂回来的轮还在。
     scrollTo(bottom());
     expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
 
@@ -182,6 +213,120 @@ describe("ConversationView mounted turns", () => {
     expect(isMounted(32)).toBe(true);
     expect(isMounted(31)).toBe(false);
     expect(viewport().scrollTop).toBe(bottom());
+  });
+
+  it("goes back to the tail once the reader is back at the very bottom and the scroll has ended", async () => {
+    fakeLayout();
+    await open(turnMessages(50));
+    scrollTo(1000);
+    scrollTo(350);
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+    // 还在往上看的时候滚动停下来：不收。
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+
+    scrollTo(bottom());
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+    expect(isMounted(31)).toBe(true);
+    expect(isMounted(30)).toBe(false);
+    expect(viewport().scrollTop).toBe(bottom());
+    expect(screen.queryByRole("button", { name: "滚动到底部" })).toBeNull();
+    // 收回之后的滚动事件、再停一次，都不把它们挂回来。
+    fireEvent.scroll(viewport());
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+  });
+
+  it("leaves the turns mounted when the reader stops short of the very bottom, until the next turn arrives", async () => {
+    fakeLayout();
+    const view = await open(turnMessages(50));
+    scrollTo(1000);
+    scrollTo(350);
+    // 离底部 40px：已经恢复跟随，但收回之后视图会被拉到最底下，等于替用户滚了一下。
+    scrollTo(bottom() - 40);
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+    expect(viewport().scrollTop).toBe(bottom() - 40);
+
+    await update(view, turnMessages(51));
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+  });
+
+  it("leaves the turns mounted while one of them holds the keyboard focus or a text selection", async () => {
+    fakeLayout();
+    await open(turnMessages(50));
+    scrollTo(1000);
+    scrollTo(350);
+    // 第 26–30 轮是挂回来的，收回会卸掉它们。
+    const copy = within(turnSection(28)).getByRole("button", { name: "复制回复" });
+    await act(async () => copy.focus());
+    scrollTo(bottom());
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+    expect(copy).toHaveFocus();
+
+    // 焦点挪到留下来的轮里，选中的文字还在要卸掉的轮里。
+    await act(async () => within(turnSection(40)).getByRole("button", { name: "复制回复" }).focus());
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(within(turnSection(27)).getByText("第 27 轮回复"));
+    expect(selection.toString()).toBe("第 27 轮回复");
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+
+    // 选中的文字也在留下来的轮里：可以收了。
+    selection.selectAllChildren(within(turnSection(41)).getByText("第 41 轮回复"));
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+    expect(selection.toString()).toBe("第 41 轮回复");
+  });
+
+  it("leaves the turns mounted while a prompt is being edited", async () => {
+    fakeLayout();
+    await open(editableTurnMessages(50), { onResendTurn: vi.fn(async () => {}) });
+    scrollTo(1000);
+    scrollTo(350);
+    await userEvent.click(within(turnSection(28)).getByText("第 28 轮提问"));
+    const editor = screen.getByRole("textbox", { name: "编辑提问内容" });
+    await userEvent.type(editor, "，补一句");
+    // 焦点离开编辑器（Tab 出去）不取消编辑。
+    act(() => editor.blur());
+    scrollTo(bottom());
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+    expect(screen.getByRole("textbox", { name: "编辑提问内容" })).toHaveValue("第 28 轮提问，补一句");
+
+    // 取消编辑之后，下一次滚动停下来时收回。
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "编辑提问内容" }), { key: "Escape" });
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+  });
+
+  it("does not take away turns that were mounted to leave room to scroll", async () => {
+    // 每轮 22px：末尾 20 轮自己没有滚动的余地，多挂的 5 轮是自动补上来的。收回它们只会再被补回来。
+    fakeLayout(22);
+    await open(turnMessages(50));
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+    const brought = turnSection(26);
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+    // 还是原来那个节点：没有先卸掉、再被补回来。
+    expect(turnSection(26)).toBe(brought);
+  });
+
+  it("still notices the end of a scroll in a conversation that was loading when it opened", async () => {
+    fakeLayout();
+    // 消息加载出来之前滚动容器不挂载。
+    const loading: SessionBrowseState = { ...browseWithEarlier(vi.fn(async () => {})), hasEarlier: false, messageLoading: true };
+    const view = await open([], { browse: loading });
+    expect(screen.queryByLabelText(VIEWPORT_LABEL)).toBeNull();
+    await update(view, turnMessages(50), { browse: { ...loading, messageLoading: false } });
+    scrollTo(1000);
+    scrollTo(350);
+    expect(mountedCount()).toBe(MOUNTED_TURNS + MOUNT_STEP);
+    scrollTo(bottom());
+    endScroll();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
   });
 
   it("keeps the turns the reader brought back when a new turn arrives while they read above", async () => {
@@ -263,6 +408,74 @@ describe("ConversationView mounted turns", () => {
     expect(isMounted(140)).toBe(false);
   });
 
+  it("opens the next session with the turns that fit the viewport, then fills the tail a step at a time while idle", async () => {
+    fakeLayout();
+    const view = await open(turnMessages(50));
+    switchTo(view, turnMessages(60, 101), "session-2");
+    // 视口 400px：最矮的轮放得下 3 轮，再加 1 轮。
+    const opening = openingTurns(VIEWPORT_HEIGHT);
+    expect(opening).toBe(4);
+    expect(mountedCount()).toBe(opening);
+    expect(isMounted(157)).toBe(true);
+    expect(isMounted(156)).toBe(false);
+    expect(viewport().scrollTop).toBe(bottom());
+
+    for (const mounted of [opening + MOUNT_STEP, opening + MOUNT_STEP * 2, opening + MOUNT_STEP * 3, MOUNTED_TURNS]) {
+      idle();
+      expect(mountedCount()).toBe(mounted);
+      // 上面多出来的高度不把视图顶离底部。
+      expect(viewport().scrollTop).toBe(bottom());
+    }
+    expect(isMounted(141)).toBe(true);
+    expect(isMounted(140)).toBe(false);
+    // 补齐就停。
+    idle();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+    // 补上的轮不播入场动画，打开时挂载的轮照常。
+    expect(rowsWithoutEntry(turnSection(141))).toEqual([true, true]);
+    expect(rowsWithoutEntry(turnSection(160))).toEqual([false, false]);
+  });
+
+  it("stops filling the tail once the reader scrolls up, and picks it up when they are back at the bottom", async () => {
+    fakeLayout();
+    const view = await open(turnMessages(50));
+    switchTo(view, turnMessages(60, 101), "session-2");
+    idle();
+    expect(mountedCount()).toBe(9);
+    // 跟随写入引起的滚动事件。
+    fireEvent.scroll(viewport());
+
+    // 往上滚了一点：不再跟着底部，上面再变高就没人把视图拉回来了。
+    scrollTo(bottom() - 40);
+    idle();
+    idle();
+    expect(mountedCount()).toBe(9);
+    expect(viewport().scrollTop).toBe(bottom() - 40);
+
+    scrollTo(bottom());
+    endScroll();
+    idle();
+    expect(mountedCount()).toBe(14);
+    idle();
+    idle();
+    expect(mountedCount()).toBe(MOUNTED_TURNS);
+    expect(viewport().scrollTop).toBe(bottom());
+  });
+
+  it("brings earlier turns back on scroll while the tail is still being filled", async () => {
+    fakeLayout();
+    const view = await open(turnMessages(50));
+    switchTo(view, turnMessages(60, 101), "session-2");
+    expect(mountedCount()).toBe(4);
+    fireEvent.scroll(viewport());
+    // 补齐之前就往上翻到了已挂载内容的顶附近：照常挂回一批，位置不动。
+    scrollTo(300);
+    expect(mountedCount()).toBe(4 + MOUNT_STEP);
+    expect(viewport().scrollTop).toBe(300 + MOUNT_STEP * 200);
+    idle();
+    expect(mountedCount()).toBe(4 + MOUNT_STEP);
+  });
+
   it("falls back to the tail when the first mounted turn is rewound away", async () => {
     fakeLayout();
     const view = await open(turnMessages(50));
@@ -315,6 +528,18 @@ describe("ConversationView mounted turns stay bounded", () => {
     expect(mountedCount()).toBe(60);
 
     await update(view, turnMessages(200, 1001), { sessionId: "session-2" });
+    expect(mountedCount()).toBe(20);
+  });
+
+  it("is back at 20 turns mounted after the reader scrolled far up and then all the way back down", async () => {
+    fakeLayout();
+    await open(turnMessages(200));
+    scrollTo(1000);
+    for (let step = 0; mountedCount() < 60 && step < 20; step++) scrollTo(300);
+    expect(mountedCount()).toBe(60);
+
+    scrollTo(bottom());
+    endScroll();
     expect(mountedCount()).toBe(20);
   });
 });

@@ -10,7 +10,7 @@
 
 ## 三种状态如何关联
 
-滚动容器每次发生滚动或尺寸变化时，统一计算。下例只说明状态关系，阈值和离底行为见[轮尾与导航规范](../../design-docs/frontend/front-轮尾与导航规范.md)。
+滚动容器每次发生滚动或尺寸变化时，统一计算：
 
 ```ts
 const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
@@ -29,7 +29,7 @@ setActiveTurnId(findTurnAtReadingLine());
 
 session event 描述的是持久化和执行事实，但导航需要的是当前渲染布局。一个 turn 可能包含折叠工具组、展开 diff、图片加载或动态 Assistant 内容，这些都会改变实际高度。
 
-目标已挂载时，按实际锚点校正位置。目标在窗口外时，先让对应轮次进入渲染范围，待节点挂载再定位。仅用消息数量或 token 比例估算最终位置，遇到展开的长工具结果就会偏移。
+如果用消息数量或 token 比例估算位置，刻度跳转会逐渐偏离。把导航目标绑定到已渲染的 turn `<section>`，再使用 `scrollIntoView`，才能让导航和用户实际看到的布局保持一致。
 
 ## ResizeObserver 的陷阱
 
@@ -79,7 +79,7 @@ scroll 事件 → requestAnimationFrame → 样式和布局 → ResizeObserver �
 验证要卡住顺序，不能靠流式回放碰运气（降速 4 倍时 12 遍里才出现 3 次）：
 
 - jsdom 没有布局。单测里自己改 `scrollHeight`、`scrollTop`，按上面的顺序派发事件，见 `apps/desktop/src/renderer/test/use-conversation-scroll.test.ts`。
-- 真实浏览器里，在帧回调里让内容变矮，同时发一个 `MessageChannel` 任务：这个任务排在这一帧的布局和 ResizeObserver 之后、下一帧的 scroll 事件之前，在任务里让内容变高，见 `apps/desktop/scripts/test-conversation-scroll.mjs` 最后一段。
+- 真实浏览器里，在帧回调里让内容变矮，同时发一个 `MessageChannel` 任务：这个任务排在这一帧的布局和 ResizeObserver 之后、下一帧的 scroll 事件之前，在任务里让内容变高，见 `apps/desktop/scripts/test-conversation-scroll.mjs` 里注释以「A block of the last reply renders shorter」开头的那一段。
 
 ## 覆盖层不要放进滚动内容
 
@@ -99,7 +99,7 @@ message viewport wrapper (relative)
 - 自动跟随、回底按钮和轮次导航必须读取同一个滚动容器。
 - 用户上滚是明确意图，尺寸变化不能覆盖它。
 - 位置变小不一定是用户滚的：内容变矮时浏览器会收回滚动位置，事件晚一帧到。拿来比的「上一次位置」要包含跟随逻辑自己看到的。
-- 导航绑定稳定的轮次身份。定位已挂载的轮次用实际 DOM，跳到未挂载的轮次要等待挂载并校正。
+- 导航位置绑定真实 DOM turn，不用消息数量估算页面高度。
 - 视口级控件放在滚动容器外层的相对定位 wrapper 中。
 - 嵌套工具预览仍有自己的滚动所有权，不能与外层状态混在一起。
 

@@ -2,19 +2,19 @@
 
 合并自三篇：macOS Seatbelt 接入（2026-07）、只能“授权”的沙箱挖不出只读子目录（2026-10）、沙箱默认值悄悄放宽边界（2026-10）。实现：`packages/sandbox/sandbox-seatbelt/src/backend.ts`、`packages/sandbox/sandbox-nono/`。权限分级语义见 [工具权限分级](../2026-07/tool-permission-tiers-deny-ask-allow.md)。
 
-## 1. Seatbelt 的默认拒绝和路径转义
+## 1. Seatbelt：deny-default + 参数注入
 
-[当前后端](../../../packages/sandbox/sandbox-seatbelt/src/backend.ts)为一次调用生成权限为 `0600` 的 SBPL 文件，通过 `sandbox-exec -f` 加载，结束时删除。它不能提供域名白名单。旧版以 `-D` 和 `param` 传路径的做法只属于早期实现。
+`/usr/bin/sandbox-exec` + SBPL profile 是进程级沙盒：启动进程时附加声明式 allow/deny，此后该进程及整个子进程树的每次系统调用由内核对照规则检查（Apple 已标 deprecated，但 Chrome/Cursor/Claude Code 仍在用）。
 
 - **`(deny default)` 全拒基线**，而不是 `(allow default)` + 定向拒：危险面（mach 服务、IOKit、sysctl、Unix socket…）列不全。难点是全拒下普通命令连 fork/exec 都跑不了，essential allows 清单要靠成熟项目沉淀——抽取了 sandbox-runtime（Apache-2.0，源自 Chrome 沙盒策略）的清单，这是比代码更值钱的资产。
-- 路径由 `sbplString` 统一转义反斜杠与双引号，再写入 `subpath`。包含空格和引号的路径要验证生成内容及实际访问结果。
+- **路径一律 `(param "X")` 注入**：SBPL 是 Scheme 语法，拼进路径的引号/括号会破坏语法或构成注入面。`sandbox-exec -D KEY=VALUE` + `(subpath (param "KEY"))` 天然规避，profile 变成可整体审计的静态文本，测试可断言“profile 源码不含任何注入路径”。
 
 三个反直觉陷阱：
 1. **按 realpath 匹配**：`/tmp`→`/private/tmp`、`/var`→`/private/var`。deny 写 `/var/folders/...` 时内核看到的是 `/private/var/folders/...`，规则不命中——deny 等于没写且不报错（第一版敏感路径禁读测试就这样假绿）。所有注入路径先过 `realpath()`，含看似“肯定不是 symlink”的 home 子目录；`~/.ssh` 是 symlink 时跟 realpath 走。
 2. **last-match-wins**：“读广域放行 + 敏感定向拒”必须把 `(deny file-read* …)` 放在 `(allow file-read*)` 之后；输出顺序就是安全边界，用单测锁住（deny 字符串 index > allow）。
-3. **嵌套环境下探测**。程序存在也可能执行失败。后端在 macOS 用 `-p` 和允许执行的最小探测配置运行 `/usr/bin/true`，检查错误和退出码。探测成功仅说明具备启动条件。
+3. **嵌套沙盒下 `sandbox_apply` 失败**：宿主已在沙盒里时（如 Cursor agent 沙盒跑测试）报 `Operation not permitted`。可用性探测必须“真的用空 profile 跑一次 `/usr/bin/true`”按退出码判断并模块级缓存；只查文件存在会误报可用；集成测试据此自动 skip，而不是假失败。另：`(allow network*)` 一行就放行 Unix socket（如 docker.sock），第一期只收文件系统时要意识到。
 
-旧实现还发生过调度器把结构化结果覆盖成字符串的事故。测试要覆盖完整输出链，详见[工具卡片的结果分层](../2026-09/typed-tool-provenance-and-targets.md)。
+搭车发现：scheduler 用 `renderResult` 的回填文本**覆盖 `ToolResult.data`**（object→string），下游按对象形状读 `data.taskId` 的 bridge 真实链路上拿不到值，但测试桩没有 renderResult 所以全绿。教训：管道中途改写字段类型是隐形契约破坏（加 `structured` 字段保留原结构，而不是让下游解析回填文本）；测试桩要带上与生产一致的关键行为。
 
 ## 2. 只能“授权”的后端（Landlock/nono）挖不出只读子目录
 
@@ -24,11 +24,9 @@
 
 陷阱：nono 清单里的 `deny` 字段在 0.80.0 清单模式下被直接丢弃（源码把 `deny_paths` 写死为空），沙箱内照样能写 `.git/config`；`~/.ssh` 读不到只因没授权。所以安全规则要**反向测试**：验证“禁止的确实被拦”并检查文件真的没写出来（只看返回码可能把“命令自己失败”当“沙箱拦住”）；还要测别名路径（macOS `/System/Volumes/Data/...`）。
 
-Linux 的 nono 后端不支持 `filesystem.write-deny`。早期工具模板将其列为必需能力，导致沙箱不可用。当前普通工具请求用 `guardedWithinWritable` 在运行前记录受保护 Git 路径，退出时检查并尝试恢复，运行期间仍可能发生写入。明确要求禁止写入的请求要另查能力。详见[沙箱设计](../../design-docs/execution-safety/agent-沙箱设计.md)第 5.1 节。
+做法：后端表达不了就**报告能力缺口，不做近似**。能力表有 `filesystem.write-deny`（见 `packages/sandbox/sandbox-seatbelt/src/backend.ts`），`tool` 模板列为必需；Linux 上 nono 后端报 `unsupported`，管理器判 `tool` 沙箱不可用，bash 走“沙箱外执行”审批，审批卡显示“真实环境”。用户看到的是诚实的边界：要么真有完整保护，要么明确知道在真实环境。Linux 上把 `.git` 挂成只读 bind mount 需要 mount namespace，不是 Landlock 能力，应作为新后端注册，不要在 nono 后端里偷偷补。
 
-## 3. 旧评估沙箱的默认值
-
-下面是已经退役的评估路径留下的实验。当前评估方式见[评估框架](../../design-docs/自进化的方案设计/评估-V2-框架.md)。
+## 3. 默认值会悄悄放宽边界（评估沙箱 T6）
 
 评估沙箱设计：候选只能写临时根，网络只放行模型服务。生成的 nono profile 字面完全符合（`allow` 只有临时根，`allow_domain` 只有模型域名），真实运行却发现：
 1. **候选写进了原工作区**：nono profile 默认带“系统写入组”（macOS `system_write_macos` 放行 `/tmp`、`/private/tmp`、`$TMPDIR`、整个 `/private/var/folders`；Linux `system_write_linux` 放行 `/tmp`），测试里原工作区恰好在 `$TMPDIR` 下所以可写。

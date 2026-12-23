@@ -13,7 +13,7 @@
 ## 稳定的做法
 
 1. 先问「这份数据属于谁」。插件目录、组合摘要、Host 能力上限都属于 Host；Harness 条目只是消费者。
-2. 在 `AgentRuntimeHostPort` 或条目已注入的 Host 端口上传入所需数据。以 `agentForm` 为例，[启动代码](../../../packages/core/runtime/src/startup/boot.ts)用 `agentFormFor(disabledHarnessEntries)` 按本次启用的静态和动态工具插件生成形态。用全目录常量会重新引入已禁用成员。
+2. 在 `AgentRuntimeHostPort`（或条目已经注入的别的 Host port）上加一个字段，由 Host 在 `startup/boot.ts` 填好。本次加的是 `agentForm: AgentForm`，值是 `MAIN_AGENT_FORM`。
 3. 条目里只读端口：`host.agentForm`，缺失时直接抛错（fail closed），不要在 Harness 里补一个默认值把 Host 的职责接过来。
 4. 测试里直接提供 `actspace.host.agent` 的用例（`default-harness.test.ts`、`evolution.test.ts`）要跟着补字段；走 `boot.ts` 的用例不用改。
 

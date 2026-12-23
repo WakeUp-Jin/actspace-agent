@@ -4,7 +4,7 @@
 
 ## 是什么
 
-这是已退役的 Kairos 对后台自治任务做的读写分层。现行授权方式见[工具权限模型](../../design-docs/execution-safety/agent-tool-permission-model.md)。当时的两类根目录如下。
+给后台自治 Agent（Kairos）的工具守卫做两层授权：
 
 - `allowedRoots`：显式配置的路径列表（paths.json），**可读可写**。
 - `readOnlyRoots`：从其它用户动作推导出来的路径（已启用 Skill 的目录、文件监听插件正在监听的目录），**只读**。

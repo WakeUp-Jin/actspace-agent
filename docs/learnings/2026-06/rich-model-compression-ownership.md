@@ -4,7 +4,7 @@
 
 ## 问题长什么样
 
-下面两段伪代码复盘旧版主 Agent 历史压缩。先看最初的调用链。
+主 Agent 历史压缩最初的调用链：
 
 ```
 ContextManager.compactIfNeeded()
@@ -25,7 +25,7 @@ ContextManager.compactIfNeeded()
 2. **工具目录反向依赖领域模块**：`compression/ → modules/` 这种"工具 import 数据所有者"
    的边，几乎总是编排逻辑站错了位置的信号。
 
-## 当时的重构
+## 重构后的形状
 
 ```
 ContextManager.compactIfNeeded()        // 指挥者：只判断「要不要压」（阈值 + 防抖）
@@ -38,10 +38,6 @@ ContextManager.compactIfNeeded()        // 指挥者：只判断「要不要压�
 
 - 依赖方向翻正：`modules/conversation → compression/*`，compression 退化为无状态工具库。
 - 指令与执行分离：调用方的语义从"我来操作你的数据"变成"你该压缩自己了"。
-
-## 现在如何检查
-
-当前[上下文压缩](../../design-docs/上下文管理引擎设计/agent-context-compaction.md)由策略选择切点和生成摘要，由上下文引擎的协调器检查并发变化、组织提交。[压缩事务](../../../packages/session/session-journal/src/compaction.ts)按顺序包含 `compaction/start`、`compaction/summary`、`surface/replaced` 和 `compaction/end`。验收要覆盖切点附近的工具调用与结果配对、摘要期间对话发生变化、提交失败后的重放。
 
 ## 怎么想（可迁移的判断框架）
 

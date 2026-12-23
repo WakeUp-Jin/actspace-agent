@@ -2,27 +2,29 @@
 
 ## 是什么
 
-当同一个对象同时承载会话、模型、工具、投影与关闭操作时，每增加一项能力，所有宿主都要面对新接口。将进程内的服务装配与对外的应用协议分开，能让各调用方只依赖需要的能力。
+当一个 Runtime facade 同时承载 Session、Agent、LLM、Tool、Projection 和 shutdown 时，它会逐渐成为跨 Host 的 God Object。Profile-first 结构把固定 Bootstrap 收敛为一个 root Context、解析后的 manifest 和 shutdown 边界；Headless/Desktop 应用能力分别由 Bundle Service 从 Context 取得。
 
 ## 为什么需要
 
-命令行的一次性任务、桌面应用和 Web 客户端在启动和退出时有不同的需求。先确认谁持有运行时，再决定谁有权调用和释放服务。
+统一 facade 看似减少 Host 适配代码，实际上让任何新能力都必须修改中心类型，并迫使 Desktop、CLI 和未来 Web 共享一个并不自然的操作面。Bundle Service 能按产品运行面拥有自己的 API，同时仍复用同一个 Session/Agent 领域 Service。
 
 ## 核心模式
 
-| 场景 | 边界 |
-|---|---|
-| 命令行单次任务 | `actspace.headless` 组合在进程内运行，runner 调用 `agents.run` |
-| 独立服务 | `actspace.host` 组合向服务层提供 `host.application` |
-| Desktop / Web | 桌面管理本机独立服务。客户端通过公开协议取得快照和事件，不接收 Cordis Context |
+```text
+Host capabilities
+  -> explicit Profile composition
+  -> one Cordis root Context
+  -> BootedProfile { context, root, manifest, shutdown }
+  -> HeadlessRunner / DesktopAppService
+```
 
-`bootProfileRuntime` 启动对应组合。新增服务的取用、销毁与依赖声明见[运行时插件所有权](20260829-dsh-runtime-plugin-ownership.md)。实际启动路径见[启动与装配](../../design-docs/agent-plugin-runtime/agent-spec-dsh-plugin-assembly-and-agent-startup.md)。
+Context 是进程内 ownership 边界，不是 IPC DTO。Renderer 仍只接收 Projection DTO；Host 负责 artifact、窗口和事件 buffer。
 
 ## 常见陷阱
 
 - 只删除类型名、保留同样的万能对象，属于改名而非架构迁移。
 - 新增 loader entry 后，必须同时处理 workspace package resolution；隔离 node_modules 下的 Loader 不会自动看到未被依赖声明的包。
-- 更改静态组合后，只验证摘要而漏掉入口加载、服务契约和反向释放。旧版文件配置示例不能当成当前启动链。
+- Profile 的静态 composition 与 file-backed `cordis.yml` 必须有一致的 transport 校验，否则 digest 正确也可能加载错误的插件树。
 
 ## 自检问题
 

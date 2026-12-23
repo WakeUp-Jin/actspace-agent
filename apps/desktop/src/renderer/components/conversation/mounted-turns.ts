@@ -5,6 +5,9 @@
  * 样式和布局也越贵（`content-visibility` 只省掉视口外的排版和绘制）。Host 一页只给 20 轮，但会话开着的时候已加载的轮
  * 只增不减：一直聊、往上翻过历史，都会越攒越多。所以已加载的轮里只挂载从某一轮到末尾的这一段，更早的留在数据里，
  * 往上翻到已挂载内容的顶附近时分批挂回来，回到底部时收回（什么时候挂回、收回见 `use-conversation-scroll.ts`）。
+ *
+ * 末尾这一段也不是一次挂上的：打开会话的那一帧只挂视口里放得下的几轮（`openingTurns`），剩下的等主线程空下来再补
+ * （`fillMountedTurns`）。视口里本来就只看得见几轮，其余的不用抢在第一帧之前。
  */
 
 /** 打开会话、回到底部时挂载末尾这么多轮。和 Host 一页的轮数一样。 */
@@ -14,6 +17,22 @@ export const MOUNTED_TURNS = 20;
  * 挂回是在滚动事件里同步做的，耗时和这个数成正比（一轮约 4 毫秒）：一次 20 轮要卡 70 到 90 毫秒，5 轮在一帧左右。
  */
 export const MOUNT_STEP = 5;
+/**
+ * 最矮的一轮（一行提问、一行回复）连同它和下一轮的间距有这么高：142px 的一轮加 28px 的间距，在真实界面里量的。
+ * 只用来估视口里最多放得下几轮。样式改了、一轮变得更矮时，第一帧可能填不满视口，要重新量。
+ */
+export const MIN_TURN_PITCH_PX = 170;
+
+/**
+ * 打开会话的那一帧挂载几轮：全是最矮的轮时视口里放得下的轮数，再加一轮，不超过末尾一段。
+ * 多加的一轮让挂上的内容比视口高出不止回底按钮出现的距离，第一帧之后不用再为「没有滚动的余地」补一次。
+ *
+ * `viewportHeight` 是会话区的高度；还没量过（0）就不猜，整段一次挂上。
+ */
+export function openingTurns(viewportHeight: number): number {
+  if (!(viewportHeight > 0)) return MOUNTED_TURNS;
+  return Math.min(MOUNTED_TURNS, Math.ceil(viewportHeight / MIN_TURN_PITCH_PX) + 1);
+}
 
 export type MountedTurns = {
   readonly sessionId: string | null;
@@ -34,9 +53,9 @@ function firstIdAt(turns: readonly TurnRef[], index: number): string | null {
   return index <= 0 ? null : turns[index].id;
 }
 
-/** 打开一个会话：挂载末尾一段。 */
-export function openMountedTurns(sessionId: string | null, turns: readonly TurnRef[]): MountedTurns {
-  const start = tailStart(turns.length);
+/** 打开一个会话：先挂载末尾 `count` 轮。比末尾一段少的时候，剩下的用 `fillMountedTurns` 补。 */
+export function openMountedTurns(sessionId: string | null, turns: readonly TurnRef[], count = MOUNTED_TURNS): MountedTurns {
+  const start = Math.max(0, turns.length - count);
   return { sessionId, firstId: firstIdAt(turns, start), openId: turns[start]?.id ?? null };
 }
 
@@ -54,6 +73,16 @@ export function turnIndexOf(turns: readonly TurnRef[], id: string | null, hint: 
 export function expandMountedTurns(state: MountedTurns, turns: readonly TurnRef[], from: number): MountedTurns {
   if (from <= 0) return state;
   return { ...state, firstId: firstIdAt(turns, Math.max(0, from - MOUNT_STEP)) };
+}
+
+/**
+ * 末尾一段还没挂齐时，往上再补 `MOUNT_STEP` 轮，最多补到挂齐。已经挂齐、或者挂得更多，返回原对象。
+ * 不改 `openId`：补上的轮排在打开时挂载的轮前面，和挂回来的历史一样不播入场动画。
+ */
+export function fillMountedTurns(state: MountedTurns, turns: readonly TurnRef[], from: number): MountedTurns {
+  const start = tailStart(turns.length);
+  if (from <= start) return state;
+  return { ...state, firstId: firstIdAt(turns, Math.max(start, from - MOUNT_STEP)) };
 }
 
 /** 收回到末尾一段。只收不放：现在挂载的已经不比末尾一段多，返回原对象。 */

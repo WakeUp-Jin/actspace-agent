@@ -53,8 +53,12 @@ export function navigate(route: Route, options: { replace?: boolean } = {}): voi
   const path = formatRoute(route);
   if (path === location.pathname) return;
   // 带 app 标记的历史项才能用 history.back() 返回；深链打开时没有。
-  const state = { app: true };
-  if (options.replace) history.replaceState(history.state, "", path); else history.pushState(state, "", path);
+  if (options.replace) {
+    const state = history.state as { app?: boolean; from?: string } | null;
+    history.replaceState(state, "", path);
+    // 删除服务器后回到原来的设置页，避免栈顶有两个相同地址，返回一次仍停在原地。
+    if (state?.app && state.from === path) history.back();
+  } else history.pushState({ app: true, from: location.pathname }, "", path);
   window.dispatchEvent(new Event(CHANGE));
 }
 

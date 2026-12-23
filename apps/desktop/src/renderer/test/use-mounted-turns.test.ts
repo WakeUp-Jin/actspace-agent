@@ -7,16 +7,19 @@ import { useMountedTurns } from "../components/conversation/use-mounted-turns";
 type Turn = { readonly id: string };
 const turnsOf = (count: number, prefix = "t"): Turn[] => Array.from({ length: count }, (_, index) => ({ id: `${prefix}${index}` }));
 
-function setup(sessionId: string | null, turns: readonly Turn[]) {
+type Props = { sessionId: string | null; turns: readonly Turn[]; openingCount?: number };
+
+function setup(sessionId: string | null, turns: readonly Turn[], openingCount?: number) {
   // 每次渲染交出去的范围都记下来：换会话时不能先交出上一个会话的范围。
   const rendered: number[] = [];
+  const initialProps: Props = { sessionId, turns, openingCount };
   const hook = renderHook(
-    (props: { sessionId: string | null; turns: readonly Turn[] }) => {
-      const mounted = useMountedTurns(props.sessionId, props.turns);
+    (props: Props) => {
+      const mounted = useMountedTurns(props.sessionId, props.turns, props.openingCount);
       rendered.push(mounted.from);
       return mounted;
     },
-    { initialProps: { sessionId, turns } },
+    { initialProps },
   );
   return { ...hook, rendered };
 }
@@ -120,12 +123,62 @@ describe("useMountedTurns", () => {
     expect(result.current.revealedBefore).toBe(0);
   });
 
+  it("opens with the few turns it is asked for, then fills the tail a step at a time", () => {
+    const { result } = setup("s", turnsOf(60), 6);
+    expect(result.current.from).toBe(54);
+    expect(result.current.revealedBefore).toBe(54);
+    expect(result.current.isPartial()).toBe(true);
+    expect(result.current.surplus()).toBeNull();
+
+    let changed = false;
+    act(() => { changed = result.current.fill(); });
+    expect(changed).toBe(true);
+    expect(result.current.from).toBe(54 - MOUNT_STEP);
+    // 补上的轮排在打开时挂载的第一轮前面，算历史。
+    expect(result.current.revealedBefore).toBe(54);
+    act(() => { result.current.fill(); });
+    act(() => { result.current.fill(); });
+    expect(result.current.from).toBe(40);
+    expect(result.current.isPartial()).toBe(false);
+    act(() => { changed = result.current.fill(); });
+    expect(changed).toBe(false);
+    // 收回不把补上的轮卸掉：末尾一段已经挂齐，没有多的。
+    act(() => { changed = result.current.collapse(); });
+    expect(changed).toBe(false);
+  });
+
+  it("uses the opening count again for the next session, and when the first mounted turn is removed", () => {
+    const { result, rerender, rendered } = setup("s1", turnsOf(60), 6);
+    act(() => { result.current.fill(); });
+    rendered.length = 0;
+    rerender({ sessionId: "s2", turns: turnsOf(100, "other"), openingCount: 4 });
+    expect(result.current.from).toBe(96);
+    expect(new Set(rendered)).toEqual(new Set([96]));
+
+    // 回退到第 10 轮：记着的第一轮不在了。
+    rerender({ sessionId: "s2", turns: turnsOf(10, "other"), openingCount: 4 });
+    expect(result.current.from).toBe(6);
+    expect(result.current.isPartial()).toBe(true);
+  });
+
+  it("names the turns a collapse would take away, and nothing while no more than the tail is mounted", () => {
+    const { result, rerender } = setup("s", turnsOf(60));
+    expect(result.current.surplus()).toBeNull();
+    act(() => { result.current.expand(); });
+    expect(result.current.surplus()).toEqual({ first: "t35", kept: "t40" });
+    // 末尾一段跟着新的一轮往后挪。
+    rerender({ sessionId: "s", turns: turnsOf(61) });
+    expect(result.current.surplus()).toEqual({ first: "t35", kept: "t41" });
+    act(() => { result.current.collapse(); });
+    expect(result.current.surplus()).toBeNull();
+  });
+
   it("keeps its callbacks across renders", () => {
     const { result, rerender } = setup("s", turnsOf(60));
     const first = result.current;
     rerender({ sessionId: "s", turns: turnsOf(61) });
     act(() => { result.current.expand(); });
-    for (const name of ["hasHidden", "isHidden", "expand", "collapse", "reveal"] as const) expect(result.current[name]).toBe(first[name]);
+    for (const name of ["hasHidden", "isPartial", "surplus", "isHidden", "expand", "fill", "collapse", "reveal"] as const) expect(result.current[name]).toBe(first[name]);
   });
 });
 

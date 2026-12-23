@@ -58,6 +58,14 @@ function renderResources() {
   );
 }
 
+/**
+ * 等页面订阅了采样事件。订阅和 watch(true) 在同一个 effect 里；这一块是读完设置才挂上的，
+ * 元素出现时这个 effect 可能还没跑，这时推的采样没有人收。推采样之前先等这一句。
+ */
+function sampleSubscribed(watch: (active: boolean) => unknown) {
+  return waitFor(() => expect(watch).toHaveBeenCalledWith(true));
+}
+
 describe("resource format", () => {
   it("formats values and only colors the main process CPU and main thread delay", () => {
     expect(formatCpuPercent(null)).toBe("—");
@@ -103,7 +111,7 @@ describe("ResourceUsageSection", () => {
     const handle = setupBridge({ "settings.getV4": vi.fn(async () => settingsSnapshot(false)), "resourceMonitor.watch": watch });
     const view = renderResources();
     await screen.findByRole("heading", { name: "资源占用", level: 2 });
-    await waitFor(() => expect(watch).toHaveBeenCalledWith(true));
+    await sampleSubscribed(watch);
     expect(screen.getByText("正在读取…")).toBeTruthy();
 
     act(() => handle.emit("resourceSample", { sample: sample(), point: { at: 2_000, cpuPercent: 42, rssKiB: 640 * 1024, mainThreadDelayMs: 250 } }));
@@ -131,13 +139,16 @@ describe("ResourceUsageSection", () => {
   it("copies the snapshot text from main", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const watch = vi.fn(async () => ({ history: [], latest: null }));
     const handle = setupBridge({
       "settings.getV4": vi.fn(async () => settingsSnapshot(false)),
+      "resourceMonitor.watch": watch,
       "resourceMonitor.copySnapshot": vi.fn(async () => "ActSpace 资源快照"),
     });
     renderResources();
     const button = await screen.findByRole("button", { name: "复制快照" });
     expect(button.hasAttribute("disabled")).toBe(true);
+    await sampleSubscribed(watch);
     act(() => handle.emit("resourceSample", { sample: sample(), point: { at: 2_000, cpuPercent: 42, rssKiB: 1, mainThreadDelayMs: 1 } }));
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
     await userEvent.click(button);
@@ -145,9 +156,11 @@ describe("ResourceUsageSection", () => {
   });
 
   it("shows a dash for agent processes when the platform has no ps", async () => {
-    const handle = setupBridge({ "settings.getV4": vi.fn(async () => settingsSnapshot(false)) });
+    const watch = vi.fn(async () => ({ history: [], latest: null }));
+    const handle = setupBridge({ "settings.getV4": vi.fn(async () => settingsSnapshot(false)), "resourceMonitor.watch": watch });
     renderResources();
     await screen.findByRole("heading", { name: "资源占用", level: 2 });
+    await sampleSubscribed(watch);
     act(() => handle.emit("resourceSample", { sample: sample({ agentProcessesAvailable: false }), point: { at: 2_000, cpuPercent: 1, rssKiB: 1, mainThreadDelayMs: 1 } }));
     const row = (await screen.findByText("Agent 子进程")).closest("tr")!;
     expect(screen.queryByText("含 Agent Runtime")).toBeNull();

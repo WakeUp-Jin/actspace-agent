@@ -4,7 +4,7 @@
 
 ## 是什么
 
-这是旧版 Kimi `builtin_function.$web_search` 的接入记录。现行 `web_search` 的提供方和执行边界见[Web 工具](../../design-docs/tool-system/agent-web-tools.md)。以下示例只描述当时返回内置调用的分支。
+Kimi 的 `builtin_function.$web_search` 需要两轮 API 调用：
 
 1. **第一轮**：发送用户消息，Kimi 返回 `tool_calls`（类型为 `builtin_function`）。
 2. **第二轮**：将 tool_calls 对应的 `role=tool` 消息追加到 messages 后再次请求，Kimi 返回最终文本答案。
@@ -44,14 +44,15 @@ if (toolCalls.length > 0) {
 
 ## 核心要点
 
-1. 收到内置调用后，保留原来的调用 ID 和参数编码，构造第二轮结果。
-2. 当时的实现回传参数 JSON，传确认字符串时曾得到 HTTP 成功但正文为空的响应。
-3. 对其他提供方或协议版本，分别验证参数格式、直接文本响应和第二轮配对，不能照搬这个结果。
+1. **两轮调用是协议要求**，不是 hack——`$web_search` 的设计就是让模型先"决策搜什么"，再"执行搜索"。
+2. **tool_result 内容 = JSON.stringify(arguments)**，不是确认字符串。
+3. **错误会静默发生**：无效的 tool_result 不会触发 HTTP 错误，只会导致空响应。
+4. 这个模式同样适用于 Kimi 的其他 builtin_function（如果有的话）。
 
 ## 常见陷阱
 
 - 以为 tool_result 只是"确认"，随便填什么都行——实际上内容有严格要求。
-- 只看 HTTP 状态。应一起检查正文、工具请求和终止原因。
+- 只看 HTTP status 判断成功——200 + 空 content 是 Kimi 的"静默失败"模式。
 - 没有做两轮请求——直接用第一轮的 content（通常为空）作为最终结果。
 
 ## 自检问题
