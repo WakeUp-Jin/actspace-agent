@@ -5,7 +5,7 @@ import { WritingReplyContext } from "./reply-streaming-context";
 import { useResponseAnnotations } from "./response-annotation-context";
 import { ResponseAnnotationMarkers, type DraftAnnotationMark } from "./ResponseAnnotationMarkers";
 
-const ASSISTANT_REPLY_CLASS = "message-row assistant-reply block animate-[fade-in_260ms_ease_both]";
+const ASSISTANT_REPLY_CLASS = "message-row assistant-reply block animate-[fade-in_260ms_ease_backwards]";
 const ASSISTANT_CONTENT_CLASS =
   "assistant-content relative max-w-[var(--conversation-block-max-width)] px-[var(--conversation-text-inset)] font-normal leading-relaxed text-text-main";
 const NO_MARKS: readonly DraftAnnotationMark[] = [];

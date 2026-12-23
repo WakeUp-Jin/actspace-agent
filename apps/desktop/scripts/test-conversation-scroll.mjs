@@ -49,9 +49,25 @@ try {
   assert.ok((await measure()).gap <= 1, "explicit jump should restore bottom follow");
   await toBottom.waitFor({ state: "hidden" });
 
+  // Entry animations are gone from the conversation once they have played. One that still applied after finishing would
+  // keep its element on a compositor layer of its own, where text is antialiased differently from the rest.
+  // The pinned prompt sits next to the scroll container, so the check starts from their common parent.
+  await page.getByTestId("pinned-turn-prompt").waitFor();
+  const retained = await viewport.evaluate(async (el) => {
+    const pane = el.parentElement;
+    // Let the ones that are still playing finish first. Spinners and other endless animations are not entry animations.
+    await Promise.all(pane.getAnimations({ subtree: true })
+      .filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().endTime))
+      .map((animation) => animation.finished.catch(() => {})));
+    return pane.getAnimations({ subtree: true })
+      .filter((animation) => animation.playState === "finished")
+      .map((animation) => `${animation.animationName} on ${animation.effect.target.getAttribute("class")}`);
+  });
+  assert.deepEqual(retained, [], "no finished animation should still apply to the conversation");
+
   // A turn above the viewport changes height while the top edge of the viewport cuts through a prompt card.
-  // The card keeps a transform from its entry animation, and Chromium cannot anchor to content inside it:
-  // the row has to opt out of scroll anchoring so that the content after it is used instead.
+  // The card played a rise-in when the session opened. Had that left a transform on the row, Chromium could not anchor
+  // to the content inside it, and the card would move with the turn above.
   const cardTop = (change) => viewport.evaluate(async (el, change) => {
     const frame = () => new Promise(requestAnimationFrame);
     const sections = [...el.querySelectorAll("section.message-turn")];
@@ -133,6 +149,102 @@ try {
   assert.ok(Math.abs(followed.pulledBack - 25) <= 1, `Chromium should pull the scroll position back by the 25px the content lost, got ${followed.pulledBack}px`);
   assert.ok(followed.gap <= 1, `following stopped after a block rendered shorter: the view is ${followed.gap}px above the bottom`);
   await toBottom.waitFor({ state: "hidden" });
+
+  // Back down with the wheel instead of the button. The turns that were brought back stay mounted while the reader is
+  // still scrolling, and go away once a scroll ends at the very bottom.
+  const bringBack = async () => {
+    // The pointer is where the scroll-to-bottom button was clicked; over the button the wheel scrolls nothing.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let step = 0; (await turns.count()) === MOUNTED_TURNS; step++) {
+      assert.ok(step < 40, "scrolling up should bring earlier turns back");
+      await page.mouse.wheel(0, -3000);
+      await measure();
+    }
+    return turns.count();
+  };
+  const wheelToBottom = async (mounted) => {
+    let at = await measure();
+    for (let step = 0; at.gap > 1; step++) {
+      assert.ok(step < 200, "scrolling down should reach the bottom");
+      await page.mouse.wheel(0, 600);
+      const next = await measure();
+      if (next.gap > 1) {
+        assert.ok(Math.abs(next.top - at.top - 600) <= 2, `600px wheel moved content by ${next.top - at.top}px`);
+        assert.equal(await turns.count(), mounted, "turns must stay mounted while the reader is still scrolling");
+      }
+      at = next;
+    }
+  };
+  const mountedBecomes = async (count, what) => {
+    const reached = page.waitForFunction(
+      (expected) => document.querySelectorAll("[data-conversation-turn-id]").length === expected, count, { timeout: 5000 },
+    );
+    await reached.catch(async () => assert.fail(`${what}: ${await turns.count()} turns are mounted, not ${count}`));
+  };
+  let brought = await bringBack();
+  await wheelToBottom(brought);
+  await mountedBecomes(MOUNTED_TURNS, "the turns brought back should go away once a scroll ends at the very bottom");
+  assert.ok((await measure()).gap <= 1, "taking the earlier turns away should leave the view at the bottom");
+  await toBottom.waitFor({ state: "hidden" });
+
+  // A text selection that reaches into those turns keeps them mounted.
+  brought = await bringBack();
+  await turns.first().evaluate((turn) => getSelection().selectAllChildren(turn));
+  await wheelToBottom(brought);
+  await page.waitForTimeout(500);
+  assert.equal(await turns.count(), brought, "selected text must not be unmounted");
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await page.mouse.wheel(0, -120);
+  await measure();
+  await page.mouse.wheel(0, 120);
+  await mountedBecomes(MOUNTED_TURNS, "with the selection gone, the next scroll that ends at the bottom should take the turns away");
+  assert.ok((await measure()).gap <= 1, "taking the earlier turns away should leave the view at the bottom");
+
+  // Switching back to the long session: the first commit mounts only the turns that fit the viewport, the rest of the
+  // tail follows while the main thread is idle, and every frame on the way is at the bottom.
+  await page.getByText("整理 renderer 状态层", { exact: true }).first().click();
+  await mountedBecomes(1, "the other session should open");
+  await page.evaluate(() => {
+    const read = () => {
+      const el = document.querySelector('section[aria-label="会话消息"]');
+      if (!el) return null;
+      return {
+        turns: el.querySelectorAll("[data-conversation-turn-id]").length,
+        gap: el.scrollHeight - el.scrollTop - el.clientHeight,
+        room: el.scrollHeight - el.clientHeight,
+      };
+    };
+    const record = { commits: [], frames: [] };
+    window.__sessionSwitch = record;
+    new MutationObserver(() => {
+      const now = read();
+      if (now && now.turns !== record.commits.at(-1)?.turns) record.commits.push(now);
+    }).observe(document.body, { childList: true, subtree: true });
+    // A task posted from an animation frame runs right after that frame is painted.
+    const painted = new MessageChannel();
+    painted.port1.onmessage = () => {
+      const now = read();
+      if (now) record.frames.push(now);
+    };
+    const tick = () => {
+      painted.port2.postMessage(0);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByText("排查 Desktop 前端重构遗留问题", { exact: true }).first().click();
+  await page.waitForFunction((count) => window.__sessionSwitch.frames.at(-1)?.turns === count, MOUNTED_TURNS, { timeout: 5000 });
+  await measure();
+  const switched = await page.evaluate(() => window.__sessionSwitch);
+  const opened = switched.commits.find((commit) => commit.turns > 1);
+  assert.ok(opened, "the long session should open again");
+  assert.ok(opened.turns < MOUNTED_TURNS, `the first commit after the switch mounted ${opened.turns} turns`);
+  // More than the distance at which the scroll-to-bottom button appears: nothing has to be mounted just to leave room to scroll.
+  assert.ok(opened.room > 80, `the turns mounted first overflow the viewport by ${opened.room}px`);
+  assert.equal(switched.commits.at(-1).turns, MOUNTED_TURNS, "the rest of the tail should follow");
+  for (const frame of switched.frames) {
+    assert.ok(frame.gap <= 1, `a frame after the switch was ${frame.gap}px away from the bottom with ${frame.turns} turns mounted`);
+  }
 } finally {
   await browser?.close();
   await server.close();

@@ -276,7 +276,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-10-23 [虚拟滚动画布：内容宽度与可视宽度要分开](2026-10/20261023-virtual-canvas-viewport-width.md)
 - 2026-10-24 [浮层自动翻转为什么仍会越出屏幕](2026-10/20261024-popover-available-height.md)
 - 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
-- 2026-12 [入场动画播完留下的 transform，会让里面带滚动区域的行当不了滚动锚点](2026-12/retained-transform-breaks-scroll-anchoring.md)
+- 2026-12 [入场动画播完还留在元素上：留下的 transform 让滚动锚定失效，占着的合成层让文字换了抗锯齿方式](2026-12/retained-transform-breaks-scroll-anchoring.md)
 
 ## Electron 打包、发布与工程（11）
 

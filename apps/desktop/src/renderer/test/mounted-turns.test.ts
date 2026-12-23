@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  MOUNT_STEP, MOUNTED_TURNS, collapseMountedTurns, expandMountedTurns, openMountedTurns, revealMountedTurn, tailStart, turnIndexOf,
+  MIN_TURN_PITCH_PX, MOUNT_STEP, MOUNTED_TURNS, collapseMountedTurns, expandMountedTurns, fillMountedTurns, openingTurns, openMountedTurns,
+  revealMountedTurn, tailStart, turnIndexOf,
 } from "../components/conversation/mounted-turns";
 
 const turnsOf = (count: number, prefix = "t") => Array.from({ length: count }, (_, index) => ({ id: `${prefix}${index}` }));
@@ -17,6 +18,69 @@ describe("openMountedTurns", () => {
     expect(tailStart(MOUNTED_TURNS + 1)).toBe(1);
     expect(openMountedTurns("s", turnsOf(MOUNTED_TURNS + 1))).toEqual({ sessionId: "s", firstId: "t1", openId: "t1" });
     expect(openMountedTurns("s", turnsOf(200))).toEqual({ sessionId: "s", firstId: "t180", openId: "t180" });
+  });
+
+  it("mounts fewer turns at first when asked to", () => {
+    expect(openMountedTurns("s", turnsOf(200), 6)).toEqual({ sessionId: "s", firstId: "t194", openId: "t194" });
+    // 会话比要挂的还短：全部挂上。
+    expect(openMountedTurns("s", turnsOf(4), 6)).toEqual({ sessionId: "s", firstId: null, openId: "t0" });
+  });
+});
+
+describe("openingTurns", () => {
+  it("mounts what fits the viewport when every turn is as short as a turn gets, plus one", () => {
+    expect(openingTurns(MIN_TURN_PITCH_PX * 4)).toBe(5);
+    expect(openingTurns(MIN_TURN_PITCH_PX * 4 + 1)).toBe(6);
+    expect(openingTurns(706)).toBe(6);
+    expect(openingTurns(1)).toBe(2);
+  });
+
+  it("never mounts more than the tail", () => {
+    expect(openingTurns(MIN_TURN_PITCH_PX * MOUNTED_TURNS)).toBe(MOUNTED_TURNS);
+    expect(openingTurns(100_000)).toBe(MOUNTED_TURNS);
+  });
+
+  it("mounts the whole tail while the viewport has not been measured", () => {
+    expect(openingTurns(0)).toBe(MOUNTED_TURNS);
+    expect(openingTurns(Number.NaN)).toBe(MOUNTED_TURNS);
+  });
+
+  it("leaves room to scroll: even the shortest turns overflow the viewport by more than the scroll-to-bottom distance", () => {
+    // 挂上的内容要比视口高出 80px 以上（use-conversation-scroll.ts 的自动往上补），否则第一帧之后还得再补一次。
+    const gap = 28;
+    for (let height = 200; height <= 3000; height += 37) {
+      const turns = openingTurns(height);
+      if (turns < MOUNTED_TURNS) expect(turns * MIN_TURN_PITCH_PX - gap).toBeGreaterThan(height + 80);
+    }
+  });
+});
+
+describe("fillMountedTurns", () => {
+  it("mounts a step more of the tail each time until the tail is whole", () => {
+    const turns = turnsOf(200);
+    const opened = openMountedTurns("s", turns, 6);
+    const once = fillMountedTurns(opened, turns, 194);
+    // 打开时挂载的第一轮不变：补上的轮排在它前面，和挂回来的历史一样不播入场动画。
+    expect(once).toEqual({ sessionId: "s", firstId: `t${194 - MOUNT_STEP}`, openId: "t194" });
+    const twice = fillMountedTurns(once, turns, 194 - MOUNT_STEP);
+    const thrice = fillMountedTurns(twice, turns, 194 - MOUNT_STEP * 2);
+    expect(thrice).toEqual({ sessionId: "s", firstId: "t180", openId: "t194" });
+    expect(fillMountedTurns(thrice, turns, 180)).toBe(thrice);
+  });
+
+  it("stops at the first loaded turn of a session shorter than the tail", () => {
+    const turns = turnsOf(9);
+    const opened = openMountedTurns("s", turns, 6);
+    expect(opened.firstId).toBe("t3");
+    expect(fillMountedTurns(opened, turns, 3)).toEqual({ sessionId: "s", firstId: null, openId: "t3" });
+  });
+
+  it("returns the same state when the tail is whole or more than the tail is mounted", () => {
+    const turns = turnsOf(60);
+    const opened = openMountedTurns("s", turns);
+    expect(fillMountedTurns(opened, turns, 40)).toBe(opened);
+    const expanded = expandMountedTurns(opened, turns, 40);
+    expect(fillMountedTurns(expanded, turns, 35)).toBe(expanded);
   });
 });
 
