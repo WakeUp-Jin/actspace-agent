@@ -39,6 +39,7 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
   const models = host?.description?.models ?? [];
   const defaultModel = host?.description?.defaultModel ?? null;
   const area = useRef<HTMLTextAreaElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
   const { draft, setDraft, connected, maintenance } = composer;
@@ -85,7 +86,7 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
         disabled={!connected}
         enterKeyHint={wide ? "send" : "enter"}
         footer={
-          <Pressable className="composer-chip hit inline-flex w-auto" aria-label="模型和权限" aria-expanded={menuOpen} disabled={!connected} onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}>
+          <Pressable ref={menuTrigger} className="composer-chip hit inline-flex w-auto" aria-label="模型和权限" aria-expanded={menuOpen} disabled={!connected} onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}>
             <SlidersHorizontal size={14} aria-hidden />
             <span className="truncate">{chipLabel}</span>
             <ChevronDown size={12} aria-hidden className="flex-none" />
@@ -96,7 +97,7 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
         onSubmit={submit}
         attention={denied}
       />
-      <PopMenu open={menuOpen} onClose={closeMenu} label="模型和权限">
+      <PopMenu open={menuOpen} onClose={closeMenu} trigger={menuTrigger} label="模型和权限">
         {confirmFull ? (
           <div className="p-3">
             <b className="block text-act-base font-semibold">{FULL_ACCESS_CONFIRM.title}</b>

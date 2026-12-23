@@ -1,17 +1,19 @@
 import { routeRequest } from "./sw-routing";
 
 declare const self: ServiceWorkerGlobalScope;
+declare const __SHELL_ASSETS__: readonly string[];
 
 const CACHE = `actspace-${__BUILD_ID__}`;
 
 self.addEventListener("install", event => {
   // 不 skipWaiting：新版本等用户在 UpdateToast 里确认后再接管。
-  event.waitUntil(caches.open(CACHE).then(cache => cache.add("/")));
+  // 首次接管不刷新页面，已经加载的脚本和样式不会再经过 fetch 事件。
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(["/", ...__SHELL_ASSETS__])));
 });
 
 self.addEventListener("activate", event => {
   event.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()),
+    caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("actspace-") && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()),
   );
 });
 

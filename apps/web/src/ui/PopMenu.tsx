@@ -1,21 +1,25 @@
 import { Check } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { cn } from "./cn";
 
 /**
  * 从触发处上方弹出的小菜单：绝对定位在最近的 relative 容器上方，不走 portal。
  * 点菜单外部或按 Esc 关闭。样式 .composer-menu 在 styles/session.css。
  */
-export function PopMenu({ open, onClose, label, children }: { readonly open: boolean; readonly onClose: () => void; readonly label: string; readonly children: ReactNode }) {
+export function PopMenu({ open, onClose, trigger, label, children }: { readonly open: boolean; readonly onClose: () => void; readonly trigger: RefObject<HTMLElement>; readonly label: string; readonly children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const outside = (event: PointerEvent) => { if (root.current && !root.current.contains(event.target as Node)) onClose(); };
+    const outside = (event: PointerEvent) => {
+      // 触发按钮由自己的 click 切换，不能在 pointerdown 时先关掉。
+      const target = event.target;
+      if (target instanceof Node && !root.current?.contains(target) && !trigger.current?.contains(target)) onClose();
+    };
     const onEscape = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", onEscape);
     return () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", onEscape); };
-  }, [open, onClose]);
+  }, [open, onClose, trigger]);
   if (!open) return null;
   return <div ref={root} role="group" aria-label={label} className="composer-menu anim-rise">{children}</div>;
 }

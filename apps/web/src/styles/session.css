@@ -109,7 +109,23 @@
 .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 8px 8px 10px; }
 .composer-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 60%; height: 30px; padding: 0 10px; border: 1px solid var(--act-color-border); border-radius: var(--act-radius-pill); font-size: 13px; color: var(--act-color-text-muted); }
 .composer-chip:disabled { opacity: 0.45; }
-.composer-menu { position: absolute; right: 0; bottom: calc(100% + 8px); left: 0; z-index: 3; max-height: 60dvh; overflow-y: auto; padding: 6px; border: 1px solid var(--act-color-border); border-radius: var(--act-radius-xl); background: var(--act-color-surface); box-shadow: var(--act-shadow-popover); }
+.composer-menu {
+  /* 横屏或长草稿挤占空间时允许菜单覆盖输入框上部，保留触发按钮和顶部安全区。 */
+  --menu-space: calc(var(--dock-viewport, 100dvh) - var(--dock-bottom) - env(safe-area-inset-top) - 8px);
+  --menu-bottom: min(100% + 8px, max(48px, var(--menu-space) - 160px));
+  position: absolute;
+  right: 0;
+  bottom: var(--menu-bottom);
+  left: 0;
+  z-index: 3;
+  max-height: min(60dvh, var(--menu-space) - var(--menu-bottom));
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--act-color-border);
+  border-radius: var(--act-radius-xl);
+  background: var(--act-color-surface);
+  box-shadow: var(--act-shadow-popover);
+}
 .composer-menu-label { padding: 8px 10px 4px; font-size: 12px; font-weight: 500; color: var(--act-color-text-faint); }
 .dock-wrap { transition: transform 0.12s ease-out; }
-.dock { flex: none; padding: 6px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--act-color-bg); }
+.dock { --dock-bottom: calc(10px + env(safe-area-inset-bottom)); flex: none; padding: 6px 12px var(--dock-bottom); background: var(--act-color-bg); }
