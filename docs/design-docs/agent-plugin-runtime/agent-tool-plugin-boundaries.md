@@ -36,30 +36,42 @@ Tool Runtime 只拥有注册、参数验证、权限准入、prepared execution�
 ## 启动与生命周期
 
 1. Profile / Bundle 组合各插件 manifest，Patch 可以禁用或移除一个工具 entry。
-2. Boot 仅加载启用插件的 Codec。内置 Codec 根据已准入的 transport/package 元数据从公开 `./codec` export 加载。
+2. Boot 根据组合准入发现 codec，包含启用且未跳过的条目和内置 `actspace.context`。此后还会合并实际禁用列表。禁用工具行为时，其 codec 仍可能参与旧日志解码。
 3. checked-in `cordis.yml`（由插件清单 `PLUGIN_CATALOG` 生成）与可信 transport inventory 校验一致，再由 Include 的启动 patches 将禁用结果应用到真实插件树。
-4. Todo Behavior 注册 Contributor；SessionReadModel 在创建 registry、安装通用事实 projection 后统一应用 Contributor，再 ensureSession / restore / replay。
+4. `todo-projection` 在共享投影服务登记贡献。创建读取用的 registry 时应用这些贡献。注册与释放规则见下文。
 5. 工具 Behavior 创建资源（文件 / Shell 用能力授予自己建 Node 实现，网页 / 图片从专用 Host port 取），注册工具，并在 Context effect 清理时 drain/dispose registrations 和这些资源。注册失败回滚本次已注册项。
 
-Host/codec 变更仍需受控重启；执行工具由独立 Harness 装配，新选择只影响后续 Run，旧 Run 的工具树保留至租约释放。启动 patches 不原位修改已运行的树。
+Host 和 codec 变更需受控重启。有租约的 Harness 不可卸载，符合条件的工具可在原地替换后于后续步骤生效，见[组合规范](agent-spec-profile-bundle-patch-layering.md)第 10 节。
 
 ## 权限和 Scope
 
-文件读、搜索、写分别使用 `actspace.filesystem-read`、`actspace.filesystem-search`、`actspace.filesystem-write` audience，permissionDomain 等于对应包名，policyVersion 为 1。`read_document` 使用 `actspace.document` audience，permissionDomain 是 `document-read`，policyVersion 为 1；它和 `read_file` 的授权互不通用。Desktop 信任 Bash（`actspace.shell-tools`）、文件读、文件搜索、文件写、文档这五个 audience，清单在 `apps/desktop/src/main/runtime-v2/trusted-grant-audiences.ts`。旧聚合插件的 grant 不会转换或匹配到新插件。
+带审批代理的 Host 在 [Boot](../../../packages/core/runtime/src/startup/boot.ts) 设定可复用授权的受信任集合，显式传入的集合优先。默认匹配下列三元组，版本均为 1。
 
-Agent Loop 将可见工具集合传入 `ToolPreparedEnvironment.allowedToolNames`。Tool Runtime 在参数解析、permission admission 和 body 前再次检查；越界调用返回 `TOOL_SCOPE_DENIED`，写入 `permission/scope-denied`，不执行 body。插件未装载或已卸载时 registry 拒绝调用，错误为 `TOOL_NOT_FOUND`。
+| 工具域 | audience | permissionDomain |
+|---|---|---|
+| 读文件 | `actspace.filesystem-read` | `filesystem-read` |
+| 搜索 | `actspace.filesystem-search` | `filesystem-search` |
+| 写文件 | `actspace.filesystem-write` | `filesystem-write` |
+| 读文档 | `actspace.document` | `document-read` |
+| Bash | `actspace.shell-tools` | `bash` |
+
+读文件与读文档的授权互不通用。旧聚合插件的授权不能匹配新插件。
+
+首次检查 `ToolPreparedEnvironment.allowedToolNames` 越界返回 `TOOL_SCOPE_DENIED`，子委派策略单独拦截时返回 `SUBAGENT_TOOL_BLOCKED`。两条路径在日志端口可用时记录 `permission/scope-denied`。后续复查可见集合或当前模式失败时返回 `AGENT_MODE_DENIED`。这些拒绝都发生在工具体执行之前。找不到注册项时另报 `TOOL_NOT_FOUND`。顺序见[工具 ABI](agent-spec-tool-runtime-abi.md)和[准备执行流程](../../../packages/core/tool-runtime/src/prepared-execution.ts)。
 
 ## Todo 事件断点
 
 - owner：`actspace.todo`。
 - type：`plugin/actspace.todo/todo-write`。
 - eventVersion：1；criticality：required。
-- TodoService、工具 schema、Codec、`todos` projection 全部由 `todo-tools` 拥有。
+- `@actspace/tool-todo` 的 `todo-tools` 提供 TodoService、工具 schema 和 codec，`todo-projection` 负责 `todos` 投影。
 - Todo item 按 `todoId + revision` 合并；替换列表对遗漏项写 cancellation delta。
 - Core Journal 只有 14 个核心 Codec。旧 `todo/write` 没有兼容 Codec，也不做转换或数据迁移。
 - 旧 required Todo 事件产生 `UNKNOWN_REQUIRED_CODEC`，Session accessState 为 browse-only；新 Todo 插件不会解释旧事件。
 
-Projection Contributor 必须在 Session 读取前注册。注册重复 Contributor id 或重复 projection key 会失败；首次应用后禁止追加 Contributor。Contributor 不拥有事件订阅、第二套快照服务或独立 projection cache。
+[共享投影服务](../../../packages/session/session-projection/src/plugin.ts)按 Contributor ID 管理持有者。重复注册要求各方都带 `harnessId`。跨 Harness 共享一个 ID 时，投影键和 `stateVersion` 必须匹配。最早仍在持有的注册提供实现，释放后顺延。不同贡献不能在同一 registry 覆盖相同的投影键。
+
+`applyContributors` 默认封存已有贡献，之后仍允许新 ID 注册。封存前登记的实现会在封存后保留供读取，晚注册的贡献随最后一个持有者释放而移除。Contributor 不另建快照服务或投影缓存。
 
 ## 后续边界
 

@@ -1,6 +1,6 @@
 # Space V1：接口与界面清单
 
-规定后端给界面哪些数据和接口、第一版有哪些界面、旧的工作台设计里哪些还成立。不含视觉。
+本文负责桌面桥、事件与页面的对应关系。具体交互统一见[界面规范](front-space-V1-界面规范.md)，历史决策按[工作台设计](front-space-工作台设计.md)追溯。
 
 > 状态：已实现（[前端 history](../../histories/2026-12/20261204-2000-space-v1-frontend.md)），Electron 实机验收见 history。界面规则见 [front-space-V1-界面规范.md](front-space-V1-界面规范.md)。后端部分见 [总览](agent-space-V1-01-总览.md)。
 
@@ -9,41 +9,44 @@
 | 事项 | 做法 |
 | --- | --- |
 | 数据在哪 | 名册、Space、看板、订阅这些服务在本机独立服务里，不在界面层，也不在 Electron 主进程里（第一版上线时运行时还在主进程里，2026-12-13 服务独立后搬出） |
-| 界面怎么拿 | 桌面桥的 `agents`、`spaces`、`subscriptions` 三组接口。现在它们都是 Host 协议的同名方法，主进程只转发；只有「在文件管理器里显示交付文件」要主进程参与（`packages/util/shared/src/desktop-bridge/routes.ts`） |
-| Host 协议 | 第一版没有加方法，因为成员都在本机（M10）。服务独立时整套桌面桥搬上了协议，这三组接口一并成为协议方法 |
-| 给第二版留什么 | 数据类型放在共享包里，不放在桌面端里。第二版要通过 Host 协议传同样的数据时，类型不用重写（留意事项 L23） |
+| 界面怎么拿 | `agents`、`spaces`、`subscriptions` 通过桌面桥访问。大多数方法直达同名 Host 方法，名册列表及监听走适配器，在文件管理器中显示交付文件还需主进程原生操作 |
+| 类型与路由 | [桌面契约](../../../packages/util/shared/src/desktop-bridge/contract.ts)定义调用方式与返回值，[路由表](../../../packages/util/shared/src/desktop-bridge/routes.ts)区分直达、适配与分步处理 |
 | 手机端和网页端 | 没有 Space 界面。协议方法已经有了，界面没做 |
 
 新增界面接口照 preload bridge 规范里的步骤走（契约、路由、服务里的协议方法或主进程处理、入参检查、mock 默认实现、调用方、`pnpm check:ipc-channels`），见 [preload bridge 与 mock 规范](../frontend/front-preload-bridge与mock规范.md)。
 
 ## 2. 接口
 
-按领域分三组（名册、Space、订阅；看板和消息流水归在 Space 里），再加一处对现有接口的扩展。名字是建议名。
+下表列桌面端调用。领域结果使用 `SpaceCallResult`，调用方同时处理业务错误与传输失败。看板、消息、库和统计都在 `spaces` 下。
 
 **名册 `agents`**
 
 | 接口 | 做什么 |
 | --- | --- |
-| `agents.list` | 名册：全部全局 Worker Agent |
-| `agents.get` | 一个 Agent 的详情：身份、模型、它的配置摘要、名下的记录、在哪些 Space 里 |
+| `agents.list`、`agents.watch` | 读取名册，开始或停止订阅。`watch(true)` 返回全局 Agent 现状 |
+| `agents.get` | 读取单个身份记录，可能返回 `null` |
+| `agents.detail` | 身份、配置摘要、所属 Space 和 `recentSessions`。本机最多 20 条，服务器记录的近期会话为空 |
 | `agents.create` | 用户新建一个全局 Worker Agent |
 | `agents.update` | 改名字、说明、头像、模型 |
 | `agents.promote` | 把一个局部的变成全局的（「留下」） |
-| `agents.delete` | 删除 |
+| `agents.previewDelete`、`agents.delete` | 预览关联和忙碌状态，再删除可删除项 |
 
 **Space `spaces`**
 
 | 接口 | 做什么 |
 | --- | --- |
-| `spaces.list` | 全部 Space，含已归档的。每个带名字、头像、等你决定的数量 |
+| `spaces.list`、`spaces.watchList` | 列出含归档项的 Space，或启停列表订阅。侧栏过滤归档项 |
 | `spaces.get` | 一个 Space 的详情：说明、工作目录、成员和各自的状态、协调 Agent 的工作记录 |
 | `spaces.create` | 新建：名字、说明、工作目录、成员 |
 | `spaces.update` | 改名字、说明、工作目录、协调 Agent 的模型 |
 | `spaces.addMember`、`spaces.removeMember` | 加成员、移出成员 |
-| `spaces.archive`、`spaces.restore`、`spaces.delete` | 归档、取回、删除 |
+| `spaces.setServerMode` | 切换服务器默认实例的成员模式 |
+| `spaces.sendMember`、`spaces.stopMember`、`spaces.setMemberPermission` | 向远程成员提交、停止调用、按版本更改权限 |
+| `spaces.previewArchive`、`spaces.archive`、`spaces.restore`、`spaces.previewDelete`、`spaces.delete` | 归档及删除前预览、执行与取回 |
+| `spaces.markViewed`、`spaces.dismissKeep` | 确认已读，或忽略一次「留下」提议。接受用 `agents.promote` |
 | `spaces.board` | 读看板：任务和通知 |
 | `spaces.messages` | 读消息流水，分页 |
-| `spaces.library`、`spaces.revealLibraryFile` | 读库里的交付文件清单；在系统文件管理器里显示其中一个 |
+| `spaces.library`、`spaces.revealLibraryFile` | 读取交付清单。显示文件时主进程先从 Host 的 `spaces.libraryFilePath` 取得经校验的路径，再调本机文件管理器 |
 | `spaces.stats` | 读整个 Space 的统计 |
 | `spaces.observe`、`spaces.unobserve` | 开始和停止接收这个 Space 的实时事件 |
 
@@ -56,8 +59,8 @@
 | `subscriptions.test` | 保存前检查凭据和连通性 |
 | `subscriptions.sources` | 有哪些来源，每种来源要填哪些字段。表单按它生成，加新来源不用改界面代码 |
 | `subscriptions.listChannels`、`saveChannel`、`deleteChannel`、`routeTargets` | 渠道（V1-07）。密钥只进不出：界面能提交，读回来的只有「已设置」。`routeTargets` 列出飞书机器人所在的群。 |
-| `subscriptions.proposals.decide` | 同意或拒绝 Agent 提议的订阅 |
-| `subscriptions.retryReply` | 重发一条发送失败的对外回复（同一个 replyId；只有失败的能重试） |
+| `subscriptions.listProposals`、`subscriptions.decideProposal` | 列出订阅提议，按提议作出决定 |
+| `subscriptions.retryReply` | 以 `{ spaceId, eventId }` 重试已失败回复，沿用原 `replyId`，按钮呈现条件见[消息流](front-space-消息流收敛.md) |
 
 **对现有接口的扩展**
 
@@ -67,7 +70,7 @@
 | 会话列表和会话摘要 | 多两个字段：属于哪个 Agent、属于哪个 Space 和角色。带 Space 字段的不进普通列表 |
 | 「Harness 自进化」页的接口 | 修改记录、历史、概览都带上「哪个 Agent」 |
 
-Space 里每个 Agent 的对话本身不需要新接口：它就是一条会话，读内容、发消息、审批、停止，全部用现有的会话接口。
+本地成员使用会话接口读写和停止。远程成员必须具备可用地址和绑定，发送、停止和改权走上表的成员接口，审批见[审批托盘](front-space-成员权限与审批托盘.md)。外部引擎检测与模型列表走 `engines.detect`、`engines.models`。
 
 ## 3. 实时事件
 
@@ -80,123 +83,38 @@ Space 里每个 Agent 的对话本身不需要新接口：它就是一条会话�
 | `member-status` | 某个成员的状态变了 | 成员、新状态（第 4 节） |
 | `board-changed` | 看板有变化 | 变了的那一条 |
 | `library-changed` | 新交付写入后库清单有变化，每批一次 | 不带数据，打开的库面板重读 `spaces.library` |
-| `message` | 有一条消息、结果通知或外部事件送到 | 流水里的那一行：谁发给谁、时间、开头几十个字 |
-| `subscription` 中的 `list-changed` | 订阅增删改或渠道分流改变了本 Space 的订阅列表 | 不带数据，已打开的 Space 重读订阅列表 |
-| `subscription-status` | 某条订阅连上了、出错了、收到事件了 | 订阅、新状态 |
-| `keep-suggested` | 协调 Agent 提议留下某个局部 Worker Agent | 是哪个 |
-| `subscription-proposed` | 协调 Agent 提议加一条订阅 | 提议的内容 |
+| `message` | 消息、结果、外部事件或对外回复写入 | `entry` 消息索引 |
+| `subscription` | 订阅或回复变化 | `change.type` 为 `list-changed`、`status`、`proposed` 或 `reply`。列表变化要重读，回复事件带事件 ID、阶段与可选错误 |
+| `keep-suggested` | 提议留下局部 Worker | `agentId`，独立于订阅变化 |
 
-名册变化（新增、删除、改名、变成全局）另有一个全局事件，名册页和新建会话的选择器用。
+[SpaceChange](../../../packages/util/shared/src/space/space.ts) 通过 `events.spaceChanged` 分发。订阅变化是嵌套的 [SubscriptionChange](../../../packages/util/shared/src/space/subscription.ts)。名册和 Space 列表分别消费 `events.agentsChanged` 与 `events.spacesChanged`。
 
 高频的东西（正文的流式输出）不走这里，仍然走各条会话自己的实时事件。
 
 ## 4. 成员状态
 
-沿用旧设计的五种，加两种新的：
+Host 返回 `SpaceMemberState.status`，页面按[界面规范](front-space-V1-界面规范.md)第 17 节映射名称、分组和颜色。状态顺序以 [SpaceService](../../../packages/space/space/src/service.ts) 为准。
 
-| 状态 | 什么时候 | 怎么算出来 |
-| --- | --- | --- |
-| 等你决定 | 有需要用户批准的操作 | 这条会话有待处理的审批 |
-| 出错 | 上一轮失败 | 这条会话最近一轮的结局 |
-| 工作中 | 正在跑 | 这条会话有运行中的轮次 |
-| 有结果 | 做完了，用户还没看 | 最近一轮正常结束，之后用户没打开过它的标签 |
-| 空闲 | 其余情况 | — |
-| 已停下（新） | 用户按过停止，信箱里可能有没处理的来信 | 这条会话处于暂停；带上来信数量 |
-| 停住（新） | 所在的 Space 已归档 | Space 的状态 |
-
-状态由后端算好再推给界面，界面不自己从会话事件里拼。
+- 本地优先级为已归档、待审批、运行中、上一轮失败或达到步数上限、暂停、有未读完成结果、空闲。
+- 远端依次判断已归档、连接已移除、审批、运行或等待执行、最近失败回执、未读结果、状态过期、空闲。失联与过期信息保留在远程视图里，不能从本地会话事件推算。
 
 ## 5. 界面清单
 
-只列有哪些界面、各自显示什么、能做什么。布局和视觉见[界面规范](front-space-V1-界面规范.md)。
-
-**已有演示、要接上真实数据的**
-
-| 界面 | 显示什么、能做什么 | 和演示相比变了什么 |
-| --- | --- | --- |
-| 左栏的 Space 分区 | Space 列表、等你决定的数量、新建 Space | 多了已归档的入口 |
-| 新建 Space 弹窗 | 名字、说明、工作目录、成员 | 「要解决的问题」改成「说明」；「相关目录」改成一个工作目录 |
-| Space 的标签栏 | 协调 Agent 固定最左，打开的成员各一个标签 | 不变 |
-| 协调 Agent 的对话 | 就是一条会话 | 换成现有的消息组件；它现在也能自己动手，所以会出现工具调用 |
-| Worker Agent 的对话 | 就是一条会话；头部有名字、状态、是不是局部的。界面上只显示它自己的名字，不出现「Worker」这个词（A3） | 换成现有的消息组件；局部的头部一直有「留下」 |
-| 输入区上方的状态胶囊和审批托盘 | 各状态的数量；待批准的操作，可以直接处理 | 不变 |
-| 右栏的成员面板 | 成员按状态分组；加成员、移出成员 | 原来叫「Actor」；多了加和移出 |
-| 右栏的库 | Space 交付过的文件，一行一个 | 见 [Space 库](front-space-库.md) |
-| 右栏的统计 | 整个 Space 的花费、干活时长、消息往来、看板、工具和模型 | 见 [Space 统计](front-space-统计.md) |
-| 「留下」卡片 | 协调 Agent 提议留下时出现，留下或不用 | 不变 |
-| 名册页 | 全局 Worker Agent 的卡片；新建、改、删；在它下面新建会话 | 只列全局的 |
-| 一对一对话 | 在某个 Worker Agent 下新建的会话，出现在工作区的会话列表里，行首是它的头像，显示它自己的名字（A3） | 是真的会话 |
-
-**新增的**
-
-| 界面 | 显示什么、能做什么 |
+| 场景 | 接口与规范 |
 | --- | --- |
-| Agent 之间的消息 | 谁给谁发了什么。发的一方和收的一方的对话里各有一条；可能还有一个 Space 级别的总览。这是亮点，要求简单、有灵性（C8） |
-| 结果通知 | 协调 Agent 的对话里，「某个成员做完了一轮」怎么显示 |
-| 看板 | 任务（标题、谁在做、状态、最近进展）和通知。用户只看 |
-| Space 的说明 | 查看和编辑 |
-| Space 的设置 | 名字、工作目录、协调 Agent 的模型、订阅、归档、删除 |
-| 订阅 | 订阅列表和每条的状态；新建和编辑的表单（按来源生成）；定时与 Webhook 的表单；接到这里的渠道（只读）；Agent 提议订阅的卡片 |
-| 外部事件 | 协调 Agent 的对话里，外面来的消息怎么显示（要一眼看出是外部来的、是谁）；它的回复怎么显示 |
-| 归档和删除的确认 | 归档前提示有几个 Agent 正在跑；删除前列出会一起消失的局部 Worker Agent |
-| 已归档的 Space | 只读地看，可以取回 |
-| 新建会话时选 Agent | 默认是普通会话（底座），可以选名册里的一个 Worker Agent |
-| 会话里长出了 Agent | 普通会话进化后，它成了一个局部 Worker Agent：怎么告诉用户，「留下」放在哪 |
-| 成员的设置 | 改模型；看它的配置摘要 |
-| 「Harness 自进化」页 | 多一个「哪个 Agent」的维度 |
+| 侧栏、新建会话、Space、名册、一对一 | `agents`、`spaces.list` 与 `sessions.create`，见[界面规范](front-space-V1-界面规范.md)第 2–6、13–14 节 |
+| 协调与成员标签 | 会话投影和 `spaces.messages` 按[消息流](front-space-消息流收敛.md)合并，权限与审批见[托盘](front-space-成员权限与审批托盘.md) |
+| 看板、库、统计 | [共享看板](agent-space-V1-05-共享看板.md)、[交付文件](front-space-库.md)、[统计口径](front-space-统计.md) |
+| 设置、订阅、归档与删除 | [生命周期](agent-space-V1-03-Space与协调Agent.md)、[订阅](agent-space-V1-06-订阅.md)和[渠道](agent-space-V1-07-渠道.md) |
+| 外部引擎、服务器成员 | [引擎](agent-space-外部引擎Agent.md)与[服务器 Agent](agent-space-服务器Agent.md)，界面见第 22–23 节 |
 
-## 6. 旧设计（D1–D31）哪些还成立
-
-对照的是 [Space 工作台设计](front-space-工作台设计.md)。
-
-| 情况 | 哪些 | 说明 |
-| --- | --- | --- |
-| 还成立 | D2–D8、D10、D11、D13、D15–D17、D20–D22、D27、D29、D30 | 文中的 Actor 都读作 Worker Agent |
-| 要改 | D9、D12 | 成员分全局和局部（B5–B8）；「留下」除了问一次，头部一直有按钮（B15） |
-| 要改 | D14、D25、D26、D28 | 右栏去掉「记忆」，保留库，新增成员和看板；协调 Agent 现在能动手，它的右栏该和普通会话一样有 Review、上下文、子智能体。具体等 demo |
-| 要改 | D31 | 状态行里「只读，交事给 Actor」去掉，其余照旧 |
-| 要改 | 新建 Space 弹窗、空 Space 的文案 | 字段和用词跟着变 |
-| 作废 | D1、第 3.1 节的职责表 | 协调 Agent 什么工具都有（A14）；任何 Agent 都能互发消息（C1） |
-| 作废 | 所有关于 Space 记忆的内容 | B10 |
-| 接上真实数据后作废 | D18、D19、D23 | 「演示」提示、只在开发构建出现、数据只在内存 |
-| 早已做完 | D24 | 删除更早的产品稿，和这一版无关 |
-
-旧文档本身在实现时一起改，现在不动。
-
-## 7. 现有演示代码怎么处理
-
-`apps/desktop/src/renderer/components/space/` 有 49 个文件。
-
-| 处理 | 哪些 |
-| --- | --- |
-| 结构和交互保留，接上真实数据 | 标签栏和溢出菜单、审批托盘和状态胶囊、成员分组列表、库列表、名册页、「留下」卡片、左栏分区、空 Space、头像、引用胶囊、包了现有输入框的那一层、右栏对现有标签栏和启动页的复用 |
-| 换掉 | 用定时器模拟的演示脚本和假数据、假的文件 / Review / 终端 / 上下文面板（换成真的）、演示用的对话渲染（换成现有的消息组件）、演示提示条和说明弹窗 |
-| 删掉 | Space 记忆列表 |
-| 类型 | `model/types.ts` 整体重写：Actor 改成 Agent，`nascent` 改成局部，新增消息、看板、订阅的类型。类型从共享包来 |
-
-现有的子智能体「来信卡片」可以借它的结构（头部加正文），但它的数据绑在子智能体上，Space 的消息要用自己的数据类型。
-
-## 8. 要出 demo 才能定的
-
-这些是看终版 demo 时定的内容，每条后面写了结论：
-
-1. Agent 之间的消息怎么可视化（C8）。已定：对话里一行「信」，点头像看往来气泡；右栏「动态」按时间排；顶部标签之间飞一个星点（见界面规范第 7、10.1、18 节）。
-2. 看板放在哪、长什么样。已定：右栏第二个固定标签「看板」，上任务下通知，用户只看（见界面规范第 10.2 节）。
-3. 订阅的设置放在哪：Space 的设置里，还是也在全局设置页留一个入口；来源账号在哪管理。已定（12-05 改）：定时和 Webhook 在 Space 设置里；飞书、邮件、GitHub 在全局设置「渠道」里接入，并选送到哪个 Space（见 V1-07、界面规范第 11、16 节）。
-4. 新建会话时怎么选 Agent。已定：新建会话页顶部单选「普通会话」或全局 Agent，局部 Agent 不出现（见界面规范第 3 节）。
-5. 名册页怎么区分、怎么展示一个 Agent 的配置和记录。已定：卡片网格加详情页，配置只读，名下的记录把一对一会话和各 Space 的工作记录并列；「我的 Agent」排第一（见界面规范第 13 节）。
-6. 外部事件和对外回复在协调 Agent 的对话里怎么显示。已定：一张「外部」卡加下面一行回复状态，不能回复时写原因；星点不飞（见界面规范第 7、18 节）。
-7. 归档、删除、已归档的 Space。已定：Space 名菜单和设置页同款入口，确认框列出受影响的内容，已归档只读加「取回」，不留写入口（见界面规范第 5、12 节）。
-8. 普通会话长出 Agent 时怎么提示。已定：会话里先出改做法审批卡（含起名），批准后顶部常驻横幅带「+ 留下」，留下时全屏长出动画（见界面规范第 14、18 节）。
-9. 协调 Agent 标签页的右栏默认打开什么。已定：「成员」，动态不过滤；成员标签第一次打开时默认只看该成员（见界面规范第 10 节）。
-
-## 9. 必须过的检查
+## 6. 必须过的检查
 
 照 [新功能开发清单](../frontend/front-新功能开发清单.md)：
 
-- 界面自检 11 条；浅色、深色、窄屏都要看。
+- 执行开发清单的界面自检；浅色、深色、窄屏都要看。
 - 字号、颜色、间距只用规定的 token；按钮、弹层、菜单只用 `ui/` 里的原语。
 - 界面层只通过 `api/<领域>` 调桌面桥；新接口补入参检查和 mock 默认实现；新的 mock 场景登记到验证文档。
 - 会话数据的三类归属不变；不引入状态库；每帧、每个实时事件都会经过的代码，工作量不能随会话长度增长。
-- 密钥不进界面层。
-- 提交前：`typecheck`、`test`、`check:frontend-tokens`、`check:frontend-theme`、`check:renderer-bridge`、`check:ipc-channels`。
+- 已存密钥只回读配置状态。Webhook 自动生成密钥可在创建、更新或批准提议当次通过 `generatedSecret` 返回，见[订阅密钥](agent-space-V1-06-订阅.md)。
+- 检查命令按[新功能开发清单](../frontend/front-新功能开发清单.md)和[前端验收](../../FRONTEND_VERIFICATION.md)执行，按场景区分 mock、工程检查与真实 Host 交互。

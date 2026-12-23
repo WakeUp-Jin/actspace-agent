@@ -284,7 +284,7 @@ Browser Use 提供三种页面交互粒度。模型根据场景选择最合适�
 
 ### playwright_wait_for_file_chooser
 
-准备文件选择器监听并立即返回 token；随后触发上传，再调用 set_files。调用 `browser_wait`，`action: "file_chooser"`。
+准备文件选择器监听并立即返回 token；随后触发上传，再调用 `browser_io.set_file_chooser_files`。调用 `browser_wait`，`action: "file_chooser"`。
 
 ### playwright_wait_for_download
 
@@ -333,9 +333,9 @@ Browser Use 提供三种页面交互粒度。模型根据场景选择最合适�
 
 ## 安全门控
 
-模型调用先经过 Agent mode / 调用范围门禁，再进入 Tool Runtime permission。`browser_help` 允许；未知 action 拒绝；只读 action 允许；写 action 在 default 模式下请求审批，full-access 按该模式允许。`browser_run` 对整批 action 判断风险，Go preflight token 绑定参数与 Turn，不能替代用户批准。
+触发下载、上传文件和写剪贴板的动作受各自的能力开关限制。禁用后，单条命令、`browser_run` 批次和 `full-access` 模式都不能执行对应动作。监听下载和读取下载路径的 effect 不同。本文的命令清单描述协议支持的动作，实际可用性还取决于工具注册、权限和页面归属。
 
-Go engine 校验 schema、backend 能力和 Session/tab ownership。当前没有远端站点策略，也没有一次允许就覆盖后续全部写 action 的 Session 授权租约。设置页 capability 偏好尚不能当作已接入的 action hard deny；详情见 [集成设计](agent-browser-use-integration-design.md)。
+审批顺序、错误码和批次规则见[集成设计](agent-browser-use-integration-design.md)的「权限分层」。
 
 ## 事件与结果边界
 

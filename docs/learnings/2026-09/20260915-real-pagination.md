@@ -12,7 +12,7 @@
 
 ## 2. 分页边界要符合业务关系
 
-- 用户输入可能在 `turn/start` 之前由 Inbox claim 写入，机械地从 `turn/start` 截取会丢掉问题。
+- [任务账本](../../../packages/core/agent-service/src/task-ledger.ts)认领普通用户任务时可在 `turn/start` 前写 `user/message`。按回合截取时要保留关联输入。后台唤醒没有这条消息，Inbox 通知另行认领。
 - 工具调用与结果必须留在同一完整回合；一个回合特别大时，延迟加载工具详情比拆断回合可靠。
 
 ## 3. 预算裁剪、游标、整轮统计

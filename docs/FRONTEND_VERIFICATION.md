@@ -41,14 +41,14 @@ pnpm build
 
 - 浏览器验证不能用运行时假业务数据证明产品状态；稳定样例数据放在测试、Story 或显式 demo 边界内。
 - 不能证明：preload 是否注入、IPC 是否可用、会话是否真实落盘、文件读取 / 附件 / 持久化 / 恢复是否正常。
-- mock 中没有实现的成员调用时 reject `Mock bridge does not implement 域.成员`（包括新建工作树和 Git 写操作）；界面上看到这类报错属于 mock 的边界，不是缺陷。新增场景的做法见 mock 规范 §7，并同步更新下表。
+- [mock 规范](design-docs/frontend/front-preload-bridge与mock规范.md)区分 `invoke`、`send`、事件与本地调用。只有未实现的 `invoke`（含默认参数版本）会拒绝。记录报错时先查默认实现和场景覆盖。默认 Git 环境返回 `not_repository`，因此「新建工作树」被禁用。`sessions.create` 有实现但忽略 `runLocation`，真实创建与 Git 写操作需单独验收。
 
 #### 浏览器 mock 场景
 
 | `?mock=` | 种子数据 | 适合验证 / 不覆盖 |
 | --- | --- | --- |
 | `empty`（默认） | 无会话，一个「默认工作区」 | 首次启动空态、新建会话、Composer 各形态、设置页、浅深主题、窄窗。不覆盖有历史的状态与首次启动建目录（main 单测覆盖） |
-| `no-workspace` | 无会话，唯一工作区已从侧栏移除 | 发送按钮禁用并提示「请先选择工作区」。mock 的目录选择器总是取消，选择文件夹后的恢复由 Electron 验 |
+| `no-workspace` | 无会话，唯一工作区已从侧栏移除 | 发送按钮禁用并提示「请先选择工作区」。mock 选择器返回固定的 `picked-folder`，没有登记工作区。选择后恢复会话与导航需在 Electron 验证 |
 | `computer-use` | 默认模拟已加载「操控电脑」且系统权限齐全，有一条走查会话、长窗口标题、可读的 F1 示意图及缺失的 F2 | 检查系统权限、应用审批与重置、手动选窗、暂停恢复、停止、Worked 和历史回看。仅使用内存模拟，不访问系统窗口、实际授予权限、发送桌面输入或请求模型。见下方复验路线 |
 | `streaming` | 两个会话；打开「检查 bridge 调用方」约 300ms 后开始流式并停在运行态 | 「生成中」界面、流式中切会话再切回、运行中发送进入队列 / 引导 / 撤回。不覆盖回复完成后的工具细节 |
 | `long-session` | 40 轮长会话（含代码块）+ 一个短会话 | 长列表滚动、分组、早期历史加载；会话区只挂载末尾一段（打开时 20 轮，往上翻分批挂回，点回到底部按钮后收回）；右侧 Context 面板（有会话的场景都返回完整 mock 数据，`mock/context-panel-fixture.ts`）、会话行跳轨迹。不覆盖真实分页边界 |
@@ -56,23 +56,25 @@ pnpm build
 | `approval-pending` | 会话停在高风险 `bash`（`rm -rf …`）审批 | 审批卡片、允许 / 拒绝、刷新后经 `approvals.listPending` 恢复。不覆盖真实工具执行 |
 | `approval-prefix` | `pnpm test` 待审批，含 command_prefix 建议 | 三按钮、会话授权文案、主题布局。不覆盖授权复用与持久化 |
 | `plugin-edit` | 五个会话各停在一次插件修改审批上：自写新插件 `date-diff`（下一步生效）、替换内置 shell 的 `quiet-bash`（空闲后生效）、新增 Host 插件的 `audit-log`（重启后生效）、只改一个文本条目的 `read-hints`、改三个文本条目并带 Skill 的 `tune-context`（空闲后生效） | 一行卡的修改名、做什么（含「追加文本 <条目 id>」「等 N 个」）、行尾关键事实、「查看改动」展开（目的、事实行、常驻、改动、文本条目的按行差异、文件与 diff、"没有隔离"提示）、拒绝理由框、窄宽换行、浅深主题。批准 / 拒绝后只收成一行，不覆盖构建、生效和「立即重启」 |
-| `hands` | 三台服务器：手 ubuntu-dev（14 个工具，其中一个名字过长）、完整 Agent devbox（两个模型）、离线的 GPU 服务器；一个会话停在 ubuntu-dev 上 `bash` 命令的审批 | 设置 › Agent 服务器：列表行、手 / Agent 标签、开关、工具清单折叠、连接码输入与解析、结果行、手动 / SSH 入口；运行位置菜单不列手；审批卡的服务器标签。mock 的 `addByCode` 把新服务器当手加入，`hosts.call` 只回应 `host.describe`。不覆盖真实连接码配对与远端工具执行 |
-| `remote-host` | 三台 Host（已连接 / 离线 / 已撤销），各有会话 | 侧栏 Host 分组与离线标记、运行位置菜单、Host 删除 / 重连后的列表；devbox 的右侧「子 Agent」「后台任务」面板（只读，无停止、轨迹和输出）。`hosts.call` / `preview` / `download` 未实现，远端读文件与下载产物只能由单测和真实 Host 覆盖 |
-| `sidebar` | 三个工作区、15 个会话按真实时间分布，2 置顶、2 已归档 | 侧栏视图选项（按工作区 / 单列表 / 按时间、手动排序、归档筛选）、拖拽排序、标题行搜索、取消归档、每组 5 条与「展开其余」。状态点由真实运行产生，单测覆盖 |
+| `hands` | ubuntu-dev 为手（含超长工具名），devbox 为完整 Agent，GPU 离线。含待审批 Bash 及另一会话的成功、拒绝和失败记录 | 核对设置 › Agent 服务器的标签、开关、工具列表、连接码和手动 / SSH 入口，核对工具行与审批卡标签。devbox 列表计两个模型，`host.describe` 样例仅返回一个。`addByCode` 只模拟新增手，未初始化远端名册 |
+| `remote-host` | 本机、devbox、GPU 有会话，已撤销的旧笔记本没有样例会话。仅 devbox 含子 Agent 和后台任务 | 核对 Host 分组、离线、只读面板。没有模拟实时动态和 Token。重连只改离线状态，移除只改主机列表。`hosts.call` 对已知 Host 支持 `host.describe`，未模拟文件预览和下载。新建远端会话用下方 `space` 场景 |
+| `sidebar` | 三个工作区、17 个会话。15 个未归档，其中 2 个置顶，另有 2 个已归档 | 侧栏视图选项（按工作区 / 单列表 / 按时间、手动排序、归档筛选）、拖拽排序、标题行搜索、取消归档、每组 5 条与「展开其余」。状态点由真实运行产生，单测覆盖 |
 | `side-chat` | 主会话三轮完成、第 4 轮流式运行；下有两个收起的侧边对话，另有一个普通会话 | 侧栏角标、右栏启动页「侧边对话」与「已收起」分组、继承分隔线、侧边对话内发送 / 停止 / 收起重开、`/side 问题`。不覆盖 Journal 复制、Plan 拦截、重启恢复 |
 | `markdown` | 一条全元素 Markdown 历史回复 + 一条按真实网络节奏流式回放的同款回复 | 聊天正文排版、代码块头与折叠、点击路径、流式淡入与逐帧高度稳定。不覆盖真实模型节奏 |
 | `script-execution` | 一个会话两轮：第 1 轮一条内联 heredoc Python（15 行）和一条脚本文件命令，第 2 轮停在内联脚本的审批上 | Bash 行「Python 脚本（N 行）」摘要、详情里的代码块折叠 / 展开、`# script:` 文件名点开右侧面板、审批卡「运行 Python 脚本（N 行）」与代码块。不覆盖真实脚本执行与 `$ACTSPACE_SCRATCH` 解析 |
 | `thinking` | 一个会话：流一段思考 → 一次 Read → 第二段思考，停在运行态 | 「简化思考过程」开 / 关两种样子（设置 › 通用 › 对话显示）、运行中一行标题与开头一句、结束后的 `Thought for Ns`、点标题展开。不覆盖回复完成后的 Worked 收起与历史回读 |
 | `deepseek-tools` | 两个会话。「电动车销量调研」：一条完成的 `Deep Search`（6 个搜索词、11 个来源、1 个打不开的网页）、一条余额不足失败的、一条中止的，回复里两处行内链接。「读季度报告和设计手册」：带 PDF 附件的提问，`read_document` 读附件 2 页、124 页手册的整份与 `pages 31-45`、`pages 46-60`，一份有第 13 页识别不完整的，设了密码和超过 1,000 页的两条失败 | `Deep Search` 行的问题与统计、展开后的「搜索词 / 引用来源 / 未能打开」、来源链接与站点名、失败行的原因与红色、中止行不可展开；文档行 `Read <文件名>` 与行尾页数、文件名不可点、展开是正文开头几行、警示行在第一项且是警示色、失败行展开是中文原因；浅色、深色、480px 窄宽。不覆盖真实 DeepSeek 请求与运行中的进度文案 |
 | `turn-deliverables` | 三轮：改动卡 / 交付卡的单文件、多文件、折叠形态，回复带用量（第 2 轮无价格）；`readFile` 只认识 `docs/report.md`、`docs/summary.csv` | 轮尾改动卡与交付卡、悬停 diff、打开方式菜单、「显示本轮代码改动」开关、用量胶囊与弹窗。不覆盖真实 `present` 调用与原生关联应用 |
-| `subagent-trajectory` | 父会话含一次 `agent` 委派；`getSubagents` 返回七个子 Agent（已完成 Explore、运行中、后台运行中、失败、已停止，外加后台运行中的 Codex 子会话和已完成的 Claude Code 子智能体，两者都有子会话消息、工具行和 token） | 父轨迹只留 `agent` 一行、对话里单行派发卡片与 Fork 来信卡片（状态跟着派发卡片）、不出子智能体完成通知行、右侧子 Agent 列表（无外框、运行中悬停换停止；「压测 SQLite 写入」第二行每 3 秒换一句动态，打开后第 8–14 秒显示「来信：」和蓝点）与详情顶栏、「查看轨迹」、窄面板；Codex / Claude Code 详情同样能看对话、切轨迹，顶栏下一行是记录文件入口，父轨迹里它们的 `agent_codex` / `agent_claude_code` 行可点进子轨迹。`getSubAgentTranscript` 返回空，运行中的实时轨迹需真实运行 |
+| `subagent-trajectory` | 压测 SQLite 写入正在运行。Explore、Fork、Codex、Claude Code 已结束，另外两条已中断。没有失败样例，Token 为固定值。`getSubAgentTranscript` 从子会话投影，缺记录才返回空 | 场景加载后先在第 8–14 秒观察压测来信摘要和蓝点，再验动态、悬停停止、Fork 来信卡片、派发卡状态和完成通知过滤。父轨迹每次委派占一行。从 Codex 和 Claude Code 进入子对话和轨迹，核对记录文件入口与窄面板。真实持续更新、失败和远端缓存另验 |
 | `compaction` | 四个会话：已提交压缩、压缩进行中、压缩后完成（打开约 8 秒后完成）、压缩失败 | 压缩分隔线三态：默认简洁分隔线；在 设置 › 外观 打开「精灵模式」后是像素精灵（推到墙角、完成收尾、失败瘫倒）、「在轨迹中查看」、轨迹概述。不覆盖手动 `/compact` 与真实压缩 |
 | `background-tasks` | 一个会话三轮：后台 `pnpm test`、后台 `agent`、完成通知唤醒（无用户消息）、仍在运行的 `pnpm dev` | Bash / 子 Agent 卡片的「后台」标签与状态、Bash 唤醒分隔行（子 Agent 完成唤醒没有分隔行）、右侧后台任务面板。不覆盖真实唤醒调度与 `task_*` 输出 |
 | `harness-evolution` | 直接打开左侧「Harness 自进化」页；数据来自 `mock/harness-evolution-fixture.ts` 的 V3 示例：五条待审核（上下文 / 工具插件 / 两者兼有）、一条评估中、一条需要更新、历史里带改动种类。`&reminders=none\|one\|three` 选运行卡片的提醒条数，`&resident=normal\|negative\|hot` 选常驻用量（负数是净减少），`&theme=dark` 强制深色；`&view=settings` 改为打开「设置 → 自进化」，评估环境用 `&docker=down\|none`（Docker 没有运行 / 没有安装）、`&harbor=none\|installing\|outdated\|failed\|unavailable`（Harbor 没装 / 正在装 / 旧清单 / 上次装失败 / 没有 uv，不填是已安装 0.20.0）、`&install=fail`（点安装后 2 秒变成失败，不填是装好）、`&connected=modal\|daytona\|both`（预先连好）选状态，数据来自 `mock/harness-evaluation-fixture.ts`，Key 以 `bad` 开头会被拒绝、以 `offline` 开头是连不上 | 待审核列表每条两行（标题单行截断加「改的是谁 · 种类」，没有原因和副标题）、点标题进详情整页（顶栏「‹ Harness 自进化」加拒绝 / 批准，下面依次是原因、依据、评估、回放、改了什么五节，没有标签页）、拒绝理由行和起名行都在页内、决定后回列表并可撤销；历史里的改动种类标签，历史页标题左边的返回箭头；运行卡片的常驻文本行与提醒行、「回放」一节（回放了 / 未回放 / 有变差 / 换过模型）、「改了什么」里的上下文改动组和按行差异；`⋯` 菜单里的「设置」跳到「设置 → 自进化」。设置页要看：「评估环境」最上面的 Harbor 行（安装 / 正在安装 / 已安装 / 更新 / 重新安装加失败原因 / 不可用）和收起的「高级设置」里的代理地址（填 `ftp://…` 点安装有红字、不发请求）、三张评估环境卡片的各个状态（本机已就绪 / Docker 没有运行 / 没有安装、云端没连接 / 已连接、Harbor 没装好时「连接」不可用且点卡片不响应、选中的勾和描边、方向键切换）、连接弹窗（直接验证 → 成功，Key 填 `bad…` 被拒绝）、已连接时的管理与两次点击断开、窄屏（600px 以下三张卡片竖排）、深色。回放结果和提醒来自真实 Host 与 `harness_inspect`，这里只是固定数据；设置页插件包的「改了 N 个文本条目」、上下文面板的「包名 · 追加」在 `empty` / `long-session` 的 mock 里看 |
-| `space` | Space V1 的样例数据（`mock/space-fixture.ts`）：名册（「我的 Agent」排第一、前端 / 测试 / 后端 / 审查 / 数据库 / 界面还原六个全局 Agent）；三个 Space ——「结算页改版」（进行中：六个成员覆盖工作中 / 出错 / 有结果 / 等你决定 / 空闲 / 已停下六种状态，一个局部 Agent 带「留下」提议，看板 T1–T5 与通知 N1–N4（含已撤回），消息流水含结果 / 外部 / 回复 / Agent 之间的信，五条订阅（飞书 / 定时 / GitHub 出错 / 邮件 / webhook 已停用）、一条待处理的订阅提议、库里六个交付文件（含一个已被删的、一个已移出成员交的）、统计标签的数据（含已移出的成员；`&unknownCost=on` 让统计出现「部分未知」）、后端会话停在一条待批准命令上，左栏数字 3）、「官网活动页」（空）、「旧版结算页」（已归档，成员停住）；两条一对一会话带 `ownerAgentId`。页面订阅（`watchAgents` / `watchSpaceList` / `observeSpace`）之后每隔几秒来一件事（第 4 秒消息、8 秒看板任务做完加通知、12 秒成员开工、16 秒外部事件、20 秒成员有结果、28 秒新的订阅提议使左栏数字加一、32 秒订阅恢复、36 秒成员回到空闲）；`&pushes=off` 关掉定时推送。这个场景也带渠道数据：设置 › 渠道有飞书、GitHub、邮件三个已接入的渠道，飞书的群列表是固定的三个假群（产品讨论群、客服值班、前端小分队）。mock 的 `agents` / `spaces` / `subscriptions` 返回和主进程一致的 `{ ok, value }` / `{ ok:false, code, message }`（`ARCHIVED`、`NOT_FOUND`、`NOT_GLOBAL`、`NOT_MEMBER`、`CONFLICT`、`SOURCE_UNKNOWN`），默认（`empty` 等场景）名册只有「我的 Agent」、没有 Space | Space 列表、成员标签栏与每种状态、协调 Agent 与成员会话、看板、消息往来、动态、库、定时与 Webhook 的订阅表单、设置 › 渠道的接入和编辑页（按来源 schema 生成，webhook 密钥留空保存时 `generatedSecret` 只在那次返回里带一次）、订阅提议卡、「留下 / 不用」、归档只读（改动返回 `ARCHIVED`）、实时推送与 `resync` 后重读。不覆盖真实后端、Host 重启后重新订阅（main 单测覆盖）、库文件在 Finder 里显示（mock 只校验文件在库里）、审批批准后左栏数字的即时回落（需重新取列表） |
-| `space`（Space「远程成员」） | 同 `space` 场景；左栏进 Space「远程成员」。三个地址成员：EV2（服务器默认 Agent，有对方会话「清理构建缓存」和一条待批的 `rm -rf` 审批，请求带可复用建议）、「巡检 Agent」（EV2 上的另一个实例，还没有会话）、EV（离线、手）；「发布验收」Space 也用地址成员 | 成员标签 EV2：按地址打开，能看到对方会话的过程；「巡检 Agent」标签：只有成员资料，没有对话过程和输入框，打开不新建会话；EV 标签：头部写「连不上」；在「巡检 Agent」或 EV 标签展开「1 等你决定」，托盘有「完全权限」「拒绝」「本会话都允许」「允许」，点「完全权限」后 EV2 的权限菜单显示回执里实际生效的模式（mock 收紧成「自动」，并有「已允许这一次，实际权限：自动」提示）；Space 设置 › 成员：只有 EV2、EV 有「当 Agent」，「巡检 Agent」没有。不覆盖真实服务转发、离线时「读取失败：连不上」（mock 仍读得到会话）、版本回执的多设备竞争 |
-| `harness-stats` | 直接打开 设置 → Harness 统计；数据来自 `mock/harness-stats-fixture.ts`。`&theme=dark` 强制深色 | 值得关注、5 张指标卡与版本对比行、卡片网格（占用 vs 使用、上下文、压缩、披露、运行时、版本对比）、悬停卡、跳转高亮、底部明细排序。真实汇总 Worker 与日志同步由 main 单测和 Electron 覆盖 |
-| `usage-stats` | 直接打开 设置 → 使用统计；数据来自 `mock/usage-stats-fixture.ts`（30 天口径，范围按比例缩放）。`&theme=dark` 强制深色 | 工具条筛选、5 张指标卡与跳转、Token / 耗时环形图、用量趋势、活跃度热力图、四个排行卡、底部 6 个明细 tab、请求明细悬停卡与分页。不覆盖真实统计库重建与时区分桶（main 单测覆盖） |
+| `space&pushes=off`（初始状态） | 侧栏有「结算页改版」「官网活动页」「发布验收」「远程成员」。官网没有成员，但有托管飞书订阅。设置中的归档列表另有「旧版结算页」。名册含我的 Agent、团队成员、Claude Code、Codex 和服务器记录。一对一会话含我的 Agent、前端与 Claude Code | 检查成员状态、协调区、结果与审批、提议与「留下」、看板、动态、库、统计、渠道表单和归档只读。核对已删除文件、已移出成员及远端交付。`&unknownCost=on` 时核对未知花费显示 `-`，`&engineMember=on` 增加 Claude 成员。Webhook 自动生成的密钥仅当次返回。Finder、真实投递、归档权限和批准后的即时计数另验 |
+| `space`（定时推送） | 从场景初始化计时。第 4、8、12、16、20 秒分别有消息、看板变更、成员开工、外部事件和结果。第 24 秒审查转工作中，第 28 秒新增提议，第 32 秒订阅恢复，第 36 秒成员空闲 | 先订阅对应视图，再核对各次变化。定时推送没有覆盖完整断线恢复。删除正在观察的 Space 可单测该项 `resync`，Host 重启后的重新订阅另验 |
+| `space&pushes=off`（新建会话） | 「新建会话 › 选择和谁开始」的远端名册项有 EV2 与巡检 Agent，EV 是手 | EV 不作为可选 Agent。本机位置菜单只列本机与新建工作树，选远端后位置只读。另用真实服务器验证非默认实例的首次发送与归属，见[待处理项](exec-plans/tech-debt-tracker.md) |
+| `space`（Space「远程成员」） | 同 `space` 场景；左栏进 Space「远程成员」。三个地址成员：EV2（服务器默认 Agent，有对方会话「清理构建缓存」和一条待批的 `rm -rf` 审批，请求带可复用建议）、「巡检 Agent」（EV2 上的另一个实例，还没有会话）、EV（在该 Space 离线、手，设置中的主机仍显示连接）；「发布验收」Space 也用地址成员 | 成员标签 EV2：按地址打开，能看到对方会话的过程；「巡检 Agent」标签：只有成员资料，没有对话过程和输入框，打开不新建会话；EV 标签：头部写「连不上」；在「巡检 Agent」或 EV 标签展开「1 等你决定」，托盘有「完全权限」「拒绝」「本会话都允许」「允许」，点「完全权限」后 EV2 的权限菜单显示回执里实际生效的模式（mock 收紧成「自动」，并有「已允许这一次，实际权限：自动」提示）；Space 设置 › 成员：只有 EV2、EV 有「当 Agent」，「巡检 Agent」没有。不覆盖真实服务转发、离线时「读取失败：连不上」（mock 仍读得到会话）、版本回执的多设备竞争 |
+| `harness-stats` | 直接打开 设置 → Harness 统计；数据来自 `mock/harness-stats-fixture.ts`。`&theme=dark` 强制深色 | 值得关注、5 张指标卡与版本对比行、卡片网格（占用 vs 使用、上下文、压缩、披露、运行时、版本对比）、悬停卡、跳转高亮、底部明细排序。统计服务的汇总和同步另查[统计包测试](../packages/stats/stats-read-model/src/test/harness-stats.test.ts)，端到端链路另做 Electron 验收 |
+| `usage-stats` | 直接打开 设置 → 使用统计；数据来自 `mock/usage-stats-fixture.ts`（30 天口径，范围按比例缩放）。`&theme=dark` 强制深色 | 工具条筛选、5 张指标卡与跳转、Token / 耗时环形图、用量趋势、活跃度热力图、四个排行卡、底部 6 个明细 tab、请求明细悬停卡与分页。查询逻辑另查[统计包测试](../packages/stats/stats-read-model/src/test/usage-activity-query.test.ts)，统计库重建、时区分桶与实机联动分别验证 |
 
 #### 操控电脑模拟页
 
@@ -159,7 +161,8 @@ pnpm dev
 
 - 启动器先完成依赖与本轮 Electron main/preload 构建，成功后才启动 watch、renderer 和 Electron。本轮构建失败会停止启动，磁盘上旧的 `dist-electron` 不能替代这道构建屏障；请从 `pnpm dev` / `pnpm dev:log` 启动，不直接运行内部的 `dev:electron:run`。
 - 修复 Runtime 内置行为包后，单独构建该 package 不足以验证 Desktop：执行实现会被打入 `packages/core/runtime/dist/default-harness/`。若用隔离验收启动器直接运行已构建入口，先重建 Runtime Harness（`pnpm --filter @actspace/runtime build`），确认制品包含本轮改动再重启；只检查源文件或依赖包 `dist` 不能证明运行中的 Harness 已更新。
-- macOS 开发启动会在系统临时目录缓存一份当前 workspace 专属的开发 runtime，带唯一应用名、bundle ID 与可执行文件名。启动日志里的 `[dev-runtime]` JSON 是本次运行的事实来源：Computer Use 必须使用其中的 `appName`（优先）或 `appId`，不要用通用的 `Electron`。不同 worktree 因此可并存。该身份只改系统识别与进程名，数据目录不由这个缓存决定：`pnpm dev` 默认用 `~/.actspace-dev/`（主目录）和 `…/ActSpace Dev/`（桌面端目录），第一次从 `~/.actspace/` 复制 `settings.json`、`secrets.json`、`workspaces.json`，启动日志里有一行 `[dev-runtime] home …, desktop data …`；想用真实数据时启动前设置 `ACTSPACE_HOME`，规则见[目录布局设计](design-docs/core-directory-layout.md)第 9 节。
+- macOS 开发启动在系统临时目录缓存当前工作树专属的开发 runtime。以启动日志 `[dev-runtime]` 的 `appName`（优先）或 `appId` 定位应用，避免误选其他工作树的 Electron。应用身份与数据隔离是两件事，多个工作树可共用同一开发数据目录。
+- 启动时检查 `[dev-runtime] home …, desktop data …`。默认主目录为 `~/.actspace-dev/`，桌面数据目录名为 `ActSpace Dev`。未显式指定非空 `ACTSPACE_HOME`、开发主目录缺少 `settings.json` 且与正式主目录不同时，[初始化脚本](../scripts/dev-home.mjs)只复制存在的 `workspaces.json` 和 `settings.json`，不会复制服务设置、密钥、身份或会话。在开发主目录出现 `settings.json` 前，每次默认启动都可能覆盖 `workspaces.json`。用 `ACTSPACE_HOME` 和 `ACTSPACE_DESKTOP_DATA_DIR` 指定隔离路径后核对实际内容，见[目录布局](design-docs/core-directory-layout.md)第 9 节。
 - 缓存复用前会检查文件结构、资源大小、可执行权限、framework 符号链接与 Info.plist 身份，缺失或损坏时输出 `rebuilding cached Electron` 并重建；这不是签名或字节哈希验证，也不会清理会话、设置或 Chromium 缓存。可用 `node scripts/run-electron-dev.mjs --prepare-only` 单独验证，回归测试 `node --test scripts/test/electron-runtime-integrity.test.mjs`（macOS）。
 - 开发启动默认不弹独立 DevTools 窗口（避免抢走 Computer Use 焦点）；需要时 `ACTSPACE_OPEN_DEVTOOLS=1 pnpm dev:log`。
 
@@ -175,11 +178,15 @@ pnpm dev
 | 构建脚本、workspace、Electron 配置 | `pnpm typecheck`、`pnpm build`、`pnpm dev` | 检查 `dist-electron/main/index.js` 是否生成 |
 | 设计文档或图片更新 | 文档链接检查 | 对照设计图人工确认 |
 
-以下场景只能或必须在 Electron 下验：流式中刷新窗口恢复、中文输入法（必须真机）、外链点击不导航主窗口（系统浏览器是否打开需真机）、退出后无残留子进程、真实 Host 的文件读取与产物下载、新建工作树（Git / 无提交 / 非 Git）、侧边对话的上下文继承 / Plan 只读 / 重启恢复。浅色 / 深色与 480px 窄窗、键盘走查（`+` 面板、运行位置菜单、设置对话框）在浏览器 mock 与 Electron 各看一遍。
+以下场景只能或必须在 Electron 下验：流式中刷新窗口恢复、中文输入法（必须真机）、外链点击不导航主窗口（系统浏览器是否打开需真机）、退出后无残留子进程、真实 Host 的文件读取与产物下载、新建工作树（Git / 无提交 / 非 Git）、侧边对话的上下文继承、初始模式和工具范围、重启恢复（非 Chat 且有工作区时切 Plan，核对 `todo_write` 可用及工作区写入受限，见[侧边对话](design-docs/collaboration/side-chat-design.md)）。浅色 / 深色与 480px 窄窗、键盘走查（`+` 面板、运行位置菜单、设置对话框）在浏览器 mock 与 Electron 各看一遍。
 
 ## Web 客户端验证边界
 
-Web 使用独立 Host 协议与浏览器存储；Desktop renderer 的 `?mock=` 不覆盖 Web 连接、认证、重连、任务队列或浏览器下载。Web 工程检查运行 `pnpm --filter @actspace/web test` 与 `build`，真实路线还需隔离 Host、有效模型配置及浏览器交互。停止 / 失败后验证暂停状态、普通发送仍排队、显式继续、刷新后恢复入口；审批触控目标在 390px 浅深主题至少 44px。iPhone / Tailscale、PWA 安装与系统通知需真实设备单独验收。
+Desktop 的 `?mock=` 不覆盖 Web 的实际连接、认证、重连、队列或浏览器下载。工程检查运行 `pnpm --filter @actspace/web test` 和 `pnpm --filter @actspace/web build`。真实路线需隔离 Host 和有效模型配置。
+
+- 分别核对默认 WS 和显式 TLS 的地址、允许来源与连接反馈，见[Web 客户端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
+- 停止或失败后分别检查有积压、无积压的暂停队列。前者新消息排队并等待显式继续，后者满足空闲条件时新提交可自动解除暂停。核对断线禁用、重连、刷新后恢复入口与提交去重。
+- 390px 窗口下分别核对浅深主题的审批触控目标至少 44px。iPhone、Tailscale 与 PWA 安装需在对应环境单独验证。
 
 ## 可复现的桌面布局检查
 

@@ -9,9 +9,9 @@
 
 ## 基本信息
 
-- **关联计划**：`docs/exec-plans/active/<plan-slug>.md`
+- **关联计划**：`docs/exec-plans/active/<plan-slug>.md` 或 `docs/exec-plans/active/<plan-slug>/README.md`，填写实际入口。
 - **执行过程**：`docs/exec-runs/<plan-slug>/execution-process.md`
-- **执行模式**：交互 / 夜间
+- **执行模式**　夜间
 - **执行结果**：完成 / 部分完成 / 失败
 
 ## 核心变更清单
@@ -52,7 +52,7 @@
 
 ## 已知风险和遗留事项
 
-本次执行引入的已知风险，或需要后续处理的事项。计划收尾、本目录删除之前，仍成立的要登记到 `docs/exec-plans/tech-debt-tracker.md`。
+人看过摘要后，仍需继续的工作写回计划。收尾时依照[计划指南](../../PLANS_GUIDE.md)登记遗留，性能问题进[性能任务表](../../exec-plans/perf-backlog.md)，其余技术债进[技术债表](../../exec-plans/tech-debt-tracker.md)。
 
 - <风险/事项>：<说明和建议>
 

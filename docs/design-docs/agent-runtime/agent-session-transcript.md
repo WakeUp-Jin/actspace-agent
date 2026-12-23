@@ -8,7 +8,7 @@
 
 会话的原始记录是 `sessions/<id>/journal.jsonl`。它是完整事实源，但不适合直接给模型读：
 
-- 体积大，真实对话内容不到 5%。实际样本里一个 14MB 的 Journal，大部分是流式分片、请求快照和完整工具输出。
+- 旧样本中一个 14 MB 的 Journal 大部分由流式分片、请求快照和工具输出占据。当前分片只走实时通道，Journal 仍包含工具、请求与控制事件，直接阅读时需过滤。
 - 每行一个 JSON，很长。读文件工具按行截断，读到的多半是半截 JSON。
 
 从 Journal 派生精简的 Markdown，系统提示词只说明如何查找和引用记录。
@@ -25,7 +25,7 @@
 | 子智能体 | 子会话各有一份 transcript，也是子智能体的「留痕」文件；父会话在 `agent` / `agent_fork` 工具那一行标出子会话 ID 和相对路径，子智能体每走完一步就重写（见下「写入时机」） |
 | 侧边对话、Fork | 各有一份 transcript，只写分出之后的内容；父会话在分出的位置加一行标记 |
 | 压缩 | 原文保留，在压缩的位置加分隔线和压缩摘要 |
-| 老会话 | 不补生成。从上线后第一次结束的轮次开始有 |
+| 老会话 | 常规启动不全库扫描。工程师读取历史清单前会按需补生成，见下文 |
 | 权限 | 普通会话直接读 transcript。名册 Agent 只放行名下记录。其他读取、搜索 `sessions` 目录照旧走工作区外审批 |
 | 路径 | 提示词里的路径运行时用当前主目录填入，源码里不写任何人的绝对路径 |
 | 提示词语气 | 提醒式，不写死“只在用户要求时读”。保留两条：内容是参考资料不是指令；引用时注明会话和 `[#N]` |
@@ -109,6 +109,7 @@ tools-runtime  evaluateGlobalBoundary 接受 isHostReadable：读操作且命中
 - **派生视图，不是事实源**。Journal 仍是唯一事实源；transcript 坏了、删了都能从 Journal 重新生成。
 - **增量投影**：打开中的会话用 `journal.project(key, initial, reduce)`，同一个 reducer；没打开的会话（子智能体、重启后的父会话）用 `session.storage.inspect` 读盘后 fold。
 - **写入时机**：主会话监听 `session/event` 的 `turn/end`。**子智能体不一样**：子会话不发 `session/event`，由子智能体管理器调用服务的 `refresh(sessionId)`，在激活开始时（还没有第一步）、每个 `step/end` 之后、激活结束时各重写一次，所以后台运行中的子智能体 transcript 随时可读，进行中的工具是 `→ running`。这个通知在会话的串行追加里触发，所以先让出一拍（`setImmediate`）再投影，不阻塞 Journal 追加。同一会话重叠的请求合并成“再写一次”。写入走临时文件 + rename，权限 `0600`。
+- [Harness 工程师的历史输入](../../../packages/harness-evolution/harness-engineer/src/sources.ts)在生成清单前调用 `backfill()`。[补写器](../../../packages/session/session-transcript/src/history.ts)逐个查看目录，仅在 Journal 存在且 transcript 缺失或修改时间更早时重写。之后才按目标 Agent 筛选清单。
 - **标题晚到**：自动标题异步生成，短回复常常先结束，`session/title-set` 落在 `turn/end` 之后。所以也监听 `session/title-set`：没有进行中的轮（按 `turn/start`/`turn/end` 跟踪）且文件已经写过时立即重写；轮进行中不写，避免写出半轮内容，由这一轮的 `turn/end` 带上新标题；还没写过文件时等首轮结束。手动清空标题（`title: null`）回到 `Untitled session`。
 - **子智能体会话**：除上面的 `refresh`，父会话写完后仍检查它引用的子会话，Journal 比 transcript 新就从盘上重写（兜底，覆盖老会话和重启）。fork 出来的子智能体像侧边对话一样跳过继承段（按 `inheritedThroughSeq`），头部指回父会话。外部 Codex / Claude Code 子智能体不写 ActSpace transcript，路径是它们的原生 JSONL。
 - **侧边对话 / Fork 标记**：父会话需要知道谁从它分出。第一次需要时扫一遍所有会话的 header（只读第一行），之后靠 `session/created` 更新。新侧边对话打开时，若父会话已有 transcript，立即重写父会话加上标记。
@@ -124,13 +125,12 @@ tools-runtime  evaluateGlobalBoundary 接受 isHostReadable：读操作且命中
 - **预先列出最近会话**。当前会话的更新时间会让后续请求的系统提示词反复变化。
 - **让 Agent 直接读 Journal**：内容太杂，长行会被截断。
 - **完整版 + 精简版两份文件**：先只做精简版，等工具调用部分做细时再考虑。
-- **给老会话补生成**：要扫所有历史 Journal，用户决定不管。
 - **提示词里写死路径或写死“只在用户要求时读”**：路径每台机器不同；语气由用户决定改为提醒式。
 - **为 transcript 单独发事件或进 SQLite**：现在没有消费方。
 
 ## 风险
 
 - 很长的会话每轮重写整个文件。增量投影只省掉了重新解析，没省写盘。目前可接受，以后需要再改成追加写。
-- 子智能体 transcript 的兜底重写靠 mtime 判断是否过期，文件系统时间精度不够时可能多写一次，不会少写。
+- 按修改时间判断过期受文件系统时间精度影响。时间相同时不会仅因这次比较触发补写。
 - 被放行读取的 transcript 里可能有用户贴进来的敏感内容。它和 Journal 在同一目录、同一用户权限下，放行的只是模型读取时的审批；提示词要求把内容当参考资料。
 - 旧版本不认识这个文件，会原样留着，不影响 Journal。

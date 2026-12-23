@@ -19,7 +19,7 @@ Agent 的读文件工具不只是文件系统 API，它也是上下文入口。�
 缓存键应包含读取语义，而不是只包含文件路径：
 
 ```ts
-const cacheKey = `${resolvedPath}\0${offset}\0${limit}`;
+const cacheKey = `${context.sessionId}\0${context.contextGeneration ?? 0}\0${filePath}\0${offset}\0${limit}`;
 ```
 
 失效信号至少包含：
@@ -31,7 +31,7 @@ const cacheKey = `${resolvedPath}\0${offset}\0${limit}`;
 }
 ```
 
-缓存最好挂在工具管理器或会话级 runtime 上，而不是 executor 的模块全局变量。这样同一个 Agent 运行空间内可以 dedup，但测试、不同会话和不同工具管理器不会被隐藏状态互相污染。
+[本地文本读取](../../../packages/fs/tool-fs-read/src/node-ports.ts)把会话与上下文代次纳入缓存键，未提供代次时按 0 处理。测试既要在同一代重复读取，也要在其他会话和下一代读取同一范围，后两次必须能拿到正文。
 
 ## 常见陷阱
 

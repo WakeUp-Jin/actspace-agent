@@ -2,7 +2,7 @@
 
 > 管每次模型调用在日志里留下什么（`request/header`、`request/context`，以及新增的 `request/system-prompt`、`request/tools`），以及上下文 token 估算从哪里来。流式输出见[流式输出只走实时通道](agent-spec-live-assistant-stream.md)，事件词汇见[事件模型](agent-spec-dsh-event-model.md)，投影架构见[Runtime Projection](agent-spec-runtime-projection.md)。
 
-状态：已实现。压缩替换按 DSH 的做法，在替换事件上记录被替换部分的估算（§6.3.1）。§9 的实机对比待用户删除旧会话后重跑。
+压缩替换在事件上记录被替换部分的估算（第 6.3.1 节）。第 9 节的实机对比仍待复测。
 
 ## 1. 为什么改
 
@@ -111,21 +111,13 @@ request/context         每次写
 
 ### 6.1 一套算法
 
-目前有三套，同一段中文最多差 4 倍：
-
-| 现在 | 规则 | 用在哪 |
-|---|---|---|
-| `estimateContextTokens`（context-engine） | 字数 ÷ 4 | 面板、Harness 统计、自动压缩、容量检查 |
-| `estimateTokens`（shared/context-projection） | ASCII 4 字 1 token，其余每个 UTF-16 单元 1 token | 输入框圆环（部分情况）、Web 百分比 |
-| `tokensOf`（harness-stats-projection） | 字数 ÷ 4 | 输出、索引等统计 |
-
-统一成 `@actspace/shared` 里的一套，照 DSH `dsh-token-meter/src/estimate.ts`：
+[共享估算器](../../../packages/util/shared/src/token-estimate.ts)统一上下文面板、Harness 统计、压缩判断和容量检查的文本计量。早期输入框和部分统计各有算法，不能直接比较当时的数字。
 
 - 文本：所有字符一律 4 个算 1 token（`Math.ceil(length / 4)`）；非字符串内容先 `JSON.stringify`。
 - 结构开销：每块内容加 4 token，每条消息再加 4 token；系统提示词整体、工具定义整体各加 4 token。
 - 用 run1、run2 共 58 次请求对照服务商报告的输入 token（输入 + 缓存读 + 缓存写）：平均 −3%，范围 −8% ~ +6%。实际请求里约 98% 是 ASCII（代码、工具输出、JSON），纯中文文本会少算更多，这一点接受。
 
-上面三处，以及自动压缩触发、请求前的容量检查，都改用它。估算版本号随之更新。
+估算算法变化时更新版本号，避免把不同口径的结果混在一起。
 
 ### 6.2 估算明细的定义只有一份
 
@@ -141,19 +133,21 @@ request/context         每次写
 
 ### 6.3 上下文估算投影
 
-新增会话投影 `contextEstimate`，替代现在的 `requestContext`。照 DSH `dsh-token-meter` 的 `contextBreakdown`（`tmp/deepseek-harness/.agents/notes/implemented/architecture/2026-10-13-context-breakdown-system-prompt-state.zh.md`）设计：**状态大小只取决于系统提示词和工具的项数，不随消息数增长。**
+当前会话投影 `contextEstimate` 取代了早期的 `requestContext`，设计借鉴 DSH 的 `dsh-token-meter`。按类别增量计量，避免每个事件都重新估算全部消息。状态构成以[估算实现](../../../packages/util/shared/src/context-estimate.ts)为准。
 
 状态：
 
 - 系统提示词、规则、技能、模型事实、工具的逐项估算（key、分类、标题、估算）。这些项来自最近一条 `request/system-prompt` / `request/tools`，平常几十项。
 - 补充上下文的逐项估算，按 `owner/id`。
 - 对话的两个合计：`conversation` 和 `summarizedConversation`。
-- 上下文窗口：来自最近一条 `request/header` 或 `request/context` 的 `contextModel`。
+- 上下文窗口沿用最近一次有效值。请求头直接读 `data.contextWindow`，上下文事件读 `data.snapshot.contextModel.contextWindow`。
 
 折叠：
 
 | 事件 | 处理 |
 |---|---|
+| `request/header` | 更新请求 ID，窗口有效时更新窗口 |
+| `request/context` | 有模型键时更新模型快照，缺少有效窗口时保留原窗口 |
 | `request/system-prompt` | 系统提示词、规则、技能、模型事实各项整体换成新的 |
 | `request/tools` | 工具各项整体换成新的 |
 | 追加对话节点（user / assistant / tool 结果等 surface `append`） | 这个节点的估算加进 `conversation` |
@@ -187,7 +181,7 @@ request/context         每次写
 | 功能 | 改后来源 |
 |---|---|
 | 输入框圆环、Web 端百分比 | `contextEstimate` 投影。只有这一个来源；删除 `describeContext` 轮询里另一套算法的结果 |
-| 面板「当前上下文」总数、分类 | `contextEstimate` 投影 |
+| 面板「当前上下文」总数、分类 | 优先使用 `contextEstimate`。缺失时取最近一次请求并标为 `stale`，两者都没有则标为 `unavailable` |
 | 面板「当前上下文」明细 | 非对话项来自投影；对话项按需现算（§6.3.2） |
 | 面板明细的预览、全文 | 不变，按 key 向引擎实时实例读取（`readContextEntry`）。引擎不在线时没有预览，这和现在一样 |
 | 对比上一次请求 | 非对话项：SQLite 历史投影在每个 `request/context` 时存下当时的非对话明细，只保留最近 2 次。对话项：seq 在上一次请求的 `request/context` 之后的标为新增；之后被压缩掉的部分由压缩事件标记，不再逐条对比 |
@@ -207,10 +201,10 @@ request/context         每次写
   - 「原始内容」显示 `request/context`，加上当时生效的提示词和工具。
   - 删除 `inheritPrompt` / `promptUnchanged`。
 - **历史窗口（`slimHistoryWindow`）：**
-  - 加载最近 20 轮时，把窗口起点之前最近一条 `request/system-prompt` 和 `request/tools` 一起带上，否则轨迹的系统行显示不出来。
+  - 加载历史窗口时（初始至多 20 轮，还受事件和字符配额限制），把窗口起点之前最近一条 `request/system-prompt` 和 `request/tools` 一起带上，否则轨迹的系统行显示不出来。
   - 删除对 `request/context` 的裁剪和 `promptUnchanged`：它已经足够小。
 - **context-disclosure 插件：** 改成从 `request/system-prompt` 的 `contributorProvenance` 判断 disclosure 是否启用，读取规则同 §4.3。
-- **用量统计、会话列表：** 只读 `prepared.route/model`，不变。
+- **用量统计与会话列表**。除 `prepared.route`、`prepared.model` 外，[用量活动](../../../packages/stats/stats-read-model/src/usage-activities.ts)还会读取可选的 `prepared.modelIdentity`，用来区分提供商、连接和模型。
 - **崩溃恢复（`recovery.ts`）：** 只看 `requestId`，不变。
 - **删除：**
   - `persisted-manifest.ts`；
@@ -219,15 +213,12 @@ request/context         每次写
 
 ## 8. 旧会话
 
-开发阶段，不做兼容。读取方遇到旧格式缺字段时按「没有」处理，不崩溃，也不写回退代码。旧会话由用户自行删除，代码不碰主目录里的用户数据。
+读取旧格式时，缺失字段按无记录处理。无需删除旧会话，验证时使用独立的数据目录。
 
 ## 9. 验收
 
-- 用 `tmp/heap/monitor.mjs` 在同一工作区重跑一次，与 run2 对比：
-  - 日志总大小；
-  - `request/context` 单条大小；
-  - 两种新事件的条数，应等于提示词、工具实际变化的次数；
-  - 主进程累计分配，重点看原来 `requestContext` view 那 0.7 GB。
+- 在隔离样本中重复同一场景，从 Journal 统计文件大小、单条 `request/context` 的大小、提示词和工具定义的变化次数及对应事件数。
+- 参考[堆采样说明](../../tools/heap-monitor/README.md)运行 `node scripts/diagnostics/heap-monitor/monitor.mjs tmp/heap/run9`。历史 run2 的 0.7 GB 来自服务拆分前的主进程。当前开发版录制时确认本机服务已连接，用 `analyze.mjs top tmp/heap/run9 service` 查看该进程的分配。
 - 功能：
   - 输入框圆环和面板总数是同一个数；
   - 面板明细、对比上一次请求、趋势图、工具变化事件、Harness 统计都正常；

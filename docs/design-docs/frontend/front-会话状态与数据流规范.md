@@ -8,7 +8,7 @@ renderer 里一个会话的数据分三类，每类只有一个归属：
 | --- | --- | --- |
 | durable | 已写入 Journal 的事件、投影快照、窗口（分页位置） | `ClientSessionStore` 的 cell（`@actspace/client/sessions`） |
 | live | 正在运行的 run 的流式块、工具进度、busy 状态、任务快照 | `LiveRunStore`、`TaskQueueStore` |
-| local | 只在本机、不进 Journal 的按会话状态：草稿、输入框正文、模式、队列展示、压缩失败、后台 bash 状态等 | `SessionLocalStore` |
+| local | 只在本机、不进 Journal 的按会话状态：草稿、输入框正文、模式、队列展示、压缩失败、侧边对话所选模型、窗口内未读等 | `SessionLocalStore` |
 
 另有一项跨重启的本地记录：**未确认提交**（§9），存在 `localStorage`。
 
@@ -22,7 +22,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 | `R/session/session-pages.ts` | `loadEarlier(store, sessionId)`：读早期一页并交给 store 合并 |
 | `R/session/transcript.ts` | `mergeTranscript(durable, live, local)`：会话视图的消息序列（纯函数） |
 | `R/session/session-local-store.ts` | `createSessionLocalStore()`、`useSessionLocalState`、`useSessionLocalIds`、`useSessionLocal`、`SessionLocalStoreContext` |
-| `R/session/live-runs/live-run-store.ts` | `createLiveRunStore()`：run 状态、流式事件处理、busy 集合、terminal runId 有界集合；`useLiveRunView`、`useBusySessionIds` |
+| `R/session/live-runs/live-run-store.ts` | `createLiveRunStore()`：run 状态、流式事件处理、busy 集合、terminal runId 有界集合；`useLiveRunView`、`useLiveRunSelect`、`useBusySessionIds` |
 | `@actspace/client/live`（`packages/client/client/src/live/`） | 流式状态 → 块（`streamingStateToBlocks`、`toolEntryToBlock`、`createCompactionBlock`）、`createEmptyStreamingState` 与状态变更 helper（`upsertStreamingTool`、`upsertCompactionSegment` 等）；desktop 与 Web 共用，渲染层直接 import |
 | `R/session/task-queue.ts` | `createTaskQueueStore()`：任务快照、提交参数、steer 正文；`applyTaskSnapshot(snapshot, effects)` |
 | `R/session/pending-submission.ts` | 未确认提交记录：`read / write / clear / sweepExpired` |
@@ -30,7 +30,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 | `R/session/SessionProjectionContext.tsx` | 挂 bridge，向下提供当前会话的 projection cell |
 | `R/session/active-session-context.tsx`、`session-actions-context.tsx`、`R/components/composer/composer-context.tsx` | 三个 Context（§8） |
 | `R/api/live-events.ts` | `liveEvents`：`events.sessionLive` 的单一订阅分发器（§7） |
-| `R/app/providers.tsx` | `AppProviders`：按固定顺序挂所有 Provider |
+| `R/app/providers.tsx` | `AppProviders`：挂载工作台上下文，消息订阅另见 `R/session/transcript-context.tsx` |
 | `C/sessions/session.ts` | `ClientSessionStore`：`applyEnvelope`、`applySnapshot`、`select`、`markError`、`get`、`peek`、`evict`、`cellIds`、`subscribe` |
 
 （`R` = `apps/desktop/src/renderer`，`C` = `packages/client/client/src`，`S` = `packages/util/shared/src`。）
@@ -60,7 +60,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 
 流式输出时每个 delta 都会来事件，每秒可达上百个。渲染成本 = 渲染次数 × 渲染范围 × 每次解析量，三项都要压住：
 
-- **流式文字不进日志**：新会话不写 `assistant/chunk`，正文 / 思考增量只走实时通道（[流式输出只走实时通道](../agent-plugin-runtime/agent-spec-live-assistant-stream.md)）。日志里只有每次调用一条 `assistant/message`，流式期间没有逐 token 的 journal-update。
+- **流式文字不逐片写日志**。正文和思考增量走实时通道。主请求定稿写 `assistant/message`，进入重试的尝试由 `llm/retry` 结算。退避中取消只收束步骤，没有下一次请求。详见[流式输出](../agent-plugin-runtime/agent-spec-live-assistant-stream.md)。
 - **主进程先合并**：正文 / 思考增量只走 `agentStream` 一条通道，主进程给每个订阅中的会话建一个 `FixedRendererStreamAdapter`（实现在 `@actspace/client/live`，Web 端共用），以 33ms（`apps/desktop/src/main/remote-hosts/observations.ts`）合并同一条消息的连续增量。`sessionLiveEvent` 不转发 `assistant-delta` / `reasoning-delta`，只转发 `run-state` 与 journal 事件，逐条直接发送。任何 journal 事件（工具、`assistant/message`、run 边界、审批）发送前先冲掉积压的增量帧，定稿消息不会越过它之前的片段。
 - **实时底稿**：服务里的 `LiveOutputBuffer`（`@actspace/shared/runtime-v2` 的 `live-output.ts`，由 `packages/host/agent-host/src/live-output.ts` 使用）保存每个会话当前运行里还没定稿的正文与思考，按 `messageId` 分组，带请求的 `requestId`。
   - 每接受一个增量，全局 `revision` 加一；合并后的增量帧带上它包含的最后一个 `liveRevision`。
@@ -76,7 +76,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
   - 压缩操作恢复的 run 没有底稿，直接丢弃它的正文增量。
   - 远程会话（Web 端、远程 Host）的适配器按 `afterRevision` 分页回放底稿，跳过投影里已经定稿的消息，再推 `live_output_baseline`，界面侧逻辑相同。
   - 桌面远端同一 run 的 `recoveredReset` 保留本机已经观察到的已完成思考及计时（`SessionRunState.completedThinking`），未定稿段仍从底稿重建。计时只随当前 run 保留，换 run / 运行结束即释放；冷启动不补算历史用时。
-  - 待审批工具从 accepted `tool/call.args` 恢复 preview，本机用 `browseToolDetail`，远端用 `sessions.tool` 的单调用索引读取。`approvals.listPending` 的 recovery 不能用空 args 替代真实输入；仅当某条详情读取失败或缺少 accepted call 时，该条按资源摘要恢复，其余审批照常返回，不让单条失败中断整张列表。远端重连和桌面关闭重开共用这条路径。结构化审批理由取 `reasons[].message`。
+  - 桌面按会话查询待审批时，优先用已经准备的参数生成预览。缺失时，本机和远端都经 `sessions.tool` 读单次调用，Host 再调用 `browseToolDetail`。从匹配的 `tool/call` 取 `args`，缺调用、参数无效或详情读取失败就对该条使用资源摘要，不拿空参数代替，也不影响其他审批。带 `origin` 或工具名为 `remote_hand` 时直接用资源摘要。未指定会话的列表只给审批概况。结构化理由取 `reasons[].message`，见[桌面审批适配器](../../../apps/desktop/src/main/remote-hosts/approvals.ts)。
 - **订阅隔离**：每帧变的数据不进 App 状态和粗粒度 context。消息序列在 `R/session/transcript-context.tsx` 的 transcript store 里，消息区用 `useTranscriptMessages()`，外壳只用 `useTranscriptSelect(selector, isEqual)` 取派生小值；投影派生值用 `SessionProjectionContext.tsx` 的 `useProjectionSelect(selector, isEqual)`，只认当前会话自己的 cell / overlay，后台会话的事件不触发重渲染。App 只从 live run 取 `useLiveRunSelect` 给的小状态。侧栏、右栏外壳、输入框外壳、`WorkbenchLayout` 用 `memo`，流式时不随帧渲染；selector 和 isEqual 用模块级函数。`render-isolation.test.tsx` 守住这条：100 帧流式下侧栏、右栏、输入框外壳渲染 0 次。
 - **按引用跳过**：`TurnView` 逐条比较消息块引用，`AssistantReply`、`MarkdownProse` 用 `memo`。新增给这些组件的 props 必须是稳定引用（`useCallback` / 常量），否则整页历史每帧都会重渲染。
 - **Markdown 分块**：`MarkdownProse` 用 `components/messages/markdown-blocks.ts` 按顶层块切分，除最后两块外冻结复用，只重新解析尾部；每块单独交给 react-markdown，`MarkdownSourceContext` 给的是本块源码。引用式链接定义、脚注会跨块生效：全文收集后，追加到引用它们的块，脚注区整条回复只渲染一次，不再退回一块。代码块不做语言自动识别，没标语言的按纯文本显示。流式时 `MarkdownProse` 按帧平滑放出积压的文字，每帧只重渲染最后一块；`ReplyStreamingContext` 结束后，要等积压放完才退出流式显示。详见[聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md)的「流式输出」「分块与性能」。
@@ -104,21 +104,20 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 mergeTranscript(
   durable: { blocks: MessageBlock[] | undefined; events: SessionEvent[] },
   live: { blocks: MessageBlock[]; runId: string | null; recovered: boolean },
-  local: { compactionFailure: MessageBlock | undefined; isStreaming: boolean; bashUpdates: Record<string, BashTaskUpdate> },
+  local: { compactionFailure: MessageBlock | undefined; isStreaming: boolean; rewindFromSeq?: number },
 ): MessageBlock[]
 ```
 
 按顺序：
 
 1. **durable 部分**（`durableTranscript`）：
-   - 正在流式输出的 run（live 有块且不是恢复的 run）：durable 里 `runId` 相同的块隐藏，由 live 显示。run 结束、live 卸下后，durable 接手，相同 renderKey 复用 DOM。
-   - 恢复的 run（渲染进程重载后重新挂上）：durable 显示全部已定稿内容并全部保留，只隐藏 live 里已有的工具块（按 renderKey 比较）。`todo` 不算工具块，恢复时 durable 的 todo 不隐藏。
-   - record 没有块时，退回用 events 现算，同样过滤正在流式的 run。
-2. **user 去重**：durable 已有相同 renderKey 的 user 块时，丢掉 live 的占位 user 块，保留 durable 的。
-3. **追加 live 块**。没有 durable 对应物的块（steer 插入的 user、workspace-preparation）保持原样显示，不套用「run 完成后整组让位」。恢复的 run 里 live 的正文 / 思考从实时底稿开始：消息定稿后 durable 里出现同一 run、同样内容的块，live 的这一块不再显示；live 块的序号从底稿重新数，与 durable 同一 run 的 renderKey 撞上时加 `:live` 后缀。规则与 Web 端（`apps/web` 的 transcript-model）一致。
+   - 非恢复的运行已有 live 块时，隐藏同一运行的持久化块。若 live 中该运行没有非空用户正文，保留记录中的用户块。运行结束后由持久化记录接手。
+   - 恢复运行时，只隐藏已出现在 live 工具 ID 集合里的持久化块，按 `renderKey ?? id` 匹配。Todo 不属于这组工具。
+   - 记录没有块时，先从事件中过滤正在流式的非恢复运行，再计算块。
+2. **裁剪回退区间**。编辑重发时，`rewinding.fromSeq` 作为 `rewindFromSeq` 传入。裁掉首个 `sourceSeq >= fromSeq` 的持久化块及其后所有内容。乐观运行在原位显示新提问，重载完成清除回退标记。
+3. **去重后追加 live**。持久化用户块已有相同 `renderKey ?? id`，或同一运行已有持久化用户块且 live 用户正文去空白后为空时，丢弃该 live 用户块。保留其余块，包括引导、工作区准备。恢复运行时比对同一运行已定稿的正文和思考，重复内容不再显示，键冲突时增加 `:live` 后缀。
    - 桌面同 run 重连携带的已完成思考与 durable 匹配时，只把本机已测得的完成态 / 计时装饰到返回块，不修改持久事实、不重复显示；底稿仍含同一已完成思考时也只显示一次。
-4. **本地装饰**：不在流式时追加压缩失败块；后台 bash 状态（`bashUpdates`）覆写 durable bash 块的 `backgroundStatus` / `exitCode`。
-5. **回退进行中**（`local.rewindFromSeq`，来自 `SessionLocalState.rewinding`）：durable 部分截到 `sourceSeq >= fromSeq` 的第一块之前，被编辑轮及之后不再显示，新提问由乐观 run 显示。会话重载完清掉。
+4. **本地装饰**。仅在不再流式时追加本地压缩失败块。
 
 `mergeTranscript` 是纯函数。改动它时，`R/test/transcript.test.ts` 的场景必须全部通过，有意改变行为时在那里补上对应场景；迁移期用过的旧实现影子对照已经移除。
 
@@ -134,11 +133,12 @@ type SessionLocalState = {
   draft?: ComposerDraftRestore;                // 发送失败 / 未确认提交恢复到输入框的草稿
   composer?: ComposerSessionState;             // mode、selectedSkills
   compactionFailure?: CompactionBlock;
-  bashUpdates: Record<string, BashTaskUpdate>;
-  rewinding?: { fromSeq: number };            // 编辑提问重发进行中，见 §4 第 5 步、§6.1
+  rewinding?: { fromSeq: number };            // 编辑提问重发，见 §4 第 2 步、§6.1
   lastSendOptions?: ComposerSendOptions;
+  selectedModelId?: ModelSelectionId;          // 侧边对话的模型
   approvalPending: boolean;
   failed: boolean;
+  unread: boolean;                             // 窗口内未读标记
   messageQueue: SessionMessageQueue;
   pageVersion: number;
   approvalVersion: number;
@@ -157,7 +157,7 @@ type SessionLocalState = {
 
 - `LiveRunStore`：
   - `start / end(sessionId, expected?)` 同时维护 busy 集合。`end` 只卸下仍是自己的 run。
-  - `view(sessionId)` 合成 `streamingBlocks`、`isStreaming`、`isAborting`、`activeAgentRunId`、`isRecoveredRun`，按会话缓存，`refresh` 时失效。App 用 `useLiveRunView(liveRuns, selectedSessionId)`。就地修改 run 后必须 `refresh`，否则视图不更新。
+  - `view(sessionId)` 合成 `streamingBlocks`、`isStreaming`、`isAborting`、`activeAgentRunId`、`isRecoveredRun`，按会话缓存，`refresh` 时失效。App 用 `useLiveRunSelect` 选运行状态，`SessionTranscriptProvider` 用 `useLiveRunView` 订阅完整视图。就地修改 run 后必须 `refresh`，否则视图不更新。
   - terminal runId 是有界集合，只保留最近 `TERMINAL_RUN_LIMIT = 200` 个，重复加入的移到最新。用于拒绝被 terminal 事件超越的旧快照（不让结束的 run 复活）。
   - `busyIds()` 成员不变时返回同一个 Set。
   - Desktop 将运行中的主会话、当前选中会话和显式观察的会话合并上报。切到另一会话或新建页后，原会话仍接收完成、停止与失败事件。没有其他观察者时，运行结束就释放。子智能体的事件通过父会话接收，不单独打开任务队列。连接恢复或订阅重建时重新取任务快照，补齐中断期间的终态与队列暂停标记。
@@ -192,11 +192,12 @@ Host 回退后会重用日志序号和任务修订号，同一序号也可能对
 
 | Context | 内容 | hook |
 | --- | --- | --- |
-| `ActiveSessionContext` | sessionId、title、messages、contextSnapshot / contextState、isStreaming、isAborting、isCompacting、isSessionReady、发送滚动 / 聚焦请求号、onSend、onAbort、onRetryCompaction | `useActiveSession()` |
+| `ActiveSessionContext` | sessionId、title、contextSnapshot / contextState、isStreaming、isAborting、isCompacting、isSessionReady、发送滚动 / 聚焦请求号、onSend、onAbort、onRetryCompaction | `useActiveSession()` |
+| `SessionTranscriptProvider` | 合并持久化记录、live 与本地装饰后的消息序列 | 正文用 `useTranscriptMessages()`，外壳用 `useTranscriptSelect` |
 | `ComposerContext` | 草稿读写（draftKey、readDraft / writeDraft、批注草稿）、messageQueue、composerNotice、模型、mode、skills、draftRestore | `useComposerContext()` |
 | `SessionActionsContext` | 新建、选择、置顶、重命名、复制 id / 正文、分叉、归档、打开 / 归档 / 移除工作区 | `useSessionActions()` |
 
-- 三个 hook 缺 Provider 时都抛错，不静默渲染空值。
+- 消息序列由 `LiveRunsProvider` 内的 `SessionTranscriptProvider` 提供。新消费者按需要订阅，避免每次增量更新都触发工作台重渲染。
 - 嵌套顺序固定在 `AppProviders`：SessionProjection > SessionBrowse > SessionLocalStore > ActiveSession > RunTarget > Composer > SessionActions > SideChatRuntime > RightPanel。`RunTargetContext` 提供工作区、分支、运行位置与远端目标。
 - App 用 `useShallowStable`（`R/hooks/useShallowStable.ts`）生成每个 value：字段逐个相等时返回上一次的对象。动作函数用 `useCallback` 保持稳定引用。新增字段时同时检查它是否稳定；不稳定的上游会让 value 每次重建。
 - **App 里不要用带工厂函数的 `useMemo` 拼 Context value，也不要把 cell 放成 App 的局部变量。** 同一函数里的闭包共用一个作用域，被任何闭包读到的局部变量都会进这个作用域。App 的 `useCallback` 之间会一层层留住旧渲染的作用域（`handleArchiveSession` → `handleForkSession` → 更早的 `handleArchiveSession` …），作用域里的 messages、contextState、cell 原始事件（系统提示词、技能列表）就跟着留下，归档后的会话释放不掉。cell 由 `useChatSessionRecord`（`R/session/session-store.ts`）在 hook 内部投影，App 只拿到 `sessionRecord` 和 `historyBefore`。

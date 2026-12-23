@@ -7,19 +7,17 @@
 1. 不同插件组合形成不同的 Agent 形态；插件决定工具、上下文、行为与生命周期，形态不能仅实现成工具名单或提示词标签。
 2. 当前只定义一种形态，其他形态没有产品需求，不设计、不提供选择入口。
 3. 当前形态支持 `chat`、`plan`、`agent` 三种模式。
-4. Chat 固定提供 `web` 与 `generate_image` 两个模型工具；DeepSeek 深度搜索开关开启时多一个 `deep_search`（见[深度搜索与文档解析](../tool-system/agent-deep-search-and-document-parsing.md)）。`web` 保留现有 `search/open` 操作，不额外暴露 `web_search`、`web_fetch`。
+4. 默认完整装配下，Chat 提供 `web` 与 `generate_image` 两个模型工具；DeepSeek 深度搜索开关开启时多一个 `deep_search`（见[深度搜索与文档解析](../tool-system/agent-deep-search-and-document-parsing.md)）。`web` 保留现有 `search/open` 操作，不额外暴露 `web_search`、`web_fetch`。
 5. 设计与计划经用户审核后已授权实施。
 
 本文取代早期讨论稿中 Chat / Workspace / Minimal 多形态的建议。本文是当前规范。
 
-## 2. 本稿建议审核的决定
+## 2. 形态与模式的取舍
 
-以下 D1–D5 已随执行计划得到用户实施授权。
-
-| 编号 | 建议 | 理由 |
+| 编号 | 约束 | 理由 |
 |---|---|---|
 | D1 | 唯一内建形态沿用 `actspace.main`，新建会话默认 `agent` | 避免引入没有用户需求的新名称；保留默认开发工作流 |
-| D2 | Plan 采用第 5 节的显式白名单，允许文件探索、Web、图片分析、只读 Explore 和 Todo；不允许 Shell、写文件、生图和 Browser | 形成硬边界，同时保留规划需要的探索与会话进度能力 |
+| D2 | Plan 采用第 5 节的显式白名单，允许文件探索、Web、图片分析、受限的子智能体、Space 协作和 Todo；不允许 Shell、写文件、生图和 Browser | 形成硬边界，同时保留规划需要的探索与会话进度能力 |
 | D3 | 仅在会话静止时切换模式；运行中需先停止并等待任务收束 | 不让 UI 标签与正在执行的能力不一致 |
 | D4 | Chat 沿用当前上下文、附件及压缩策略；切换不删除既有历史 | 保持已有 Chat 行为，但明确它不是历史信息隔离机制 |
 | D5 | 旧 preset 通过兼容读取映射到唯一形态与初始模式，不重写历史 Header/Journal | 保留 provenance，降低迁移风险 |
@@ -28,8 +26,8 @@
 
 | 概念 | 职责 | 生命周期 |
 |---|---|---|
-| Host Profile / Bundle | 启动共享服务、准入插件代码与 Host 能力 | Runtime 启停；当前有 headless、desktop、host 三种 Profile |
-| Agent 形态 | 定义插件组合、配置、依赖、支持模式与默认模式 | Session 保存形态身份；每个 Run 固定自己的 Harness 组合 |
+| Host Profile / Bundle | 启动共享服务、准入插件代码与 Host 能力 | `actspace.headless` 供单次运行，`actspace.host` 供桌面及其他客户端使用的独立服务 |
+| Agent 形态 | 定义插件组合、配置、依赖、支持模式与默认模式 | Session 保存形态身份；每个 Run 独立持有一个 Harness 代次的租约，后续 Step 可见原地更新 |
 | Agent 模式 | 选择同一组合内的当前行为、上下文贡献及能力范围 | Session 内持久化，可在安全边界切换 |
 | 权限策略 | 对具体调用的路径、资源、审批与沙箱做校验 | 沿用 `default/full-access` 和已有 Grant 生命周期 |
 
@@ -59,7 +57,7 @@ Journal → Projection → Desktop / Headless
 
 Session 与存储服务由 Host 持有；LLM、工具注册表、Prompt 与 Loop 随 Harness 独立装配。每次 Run 从所选 Harness 创建 AgentScope，绑定工具贡献、上下文与监听，结束后释放实例；同一 Session 不持有长寿命 Loop。
 
-形态成员不再手写：`@actspace/agent` 的 `defineMainAgentForm(members)` 只负责校验（成员 id 唯一、版本 ≥ 1、每个成员至少一个工具、同一工具不能被两个成员认领），`@actspace/runtime` 的 `main-agent-form.ts` 从插件目录（`PLUGIN_CATALOG`）里 `loaders` 含 `harness` 且 manifest `contributions.tools` 非空的条目推导成员（id = `pluginId`，version = 主版本号且至少为 1，required 取自 manifest 的 `required`）。Prompt、Compaction 等不贡献工具的插件不再是成员；Browser、外部 Subagent 后端等 `required: false` 的条目缺席时跳过而不报错。Host 把算好的形态通过 `actspace.host.agent.agentForm` 交给 Harness 内的 `agent-factory`，Harness bundle 本身不 import 插件目录。基础 Loop、Inbox、Session 仍复用现有领域服务。形态清单引用已有插件/entry 身份，不把字符串标签冒充独立插件。
+[main-agent-form.ts](../../../packages/core/runtime/src/main-agent-form.ts)通过清单的 `isHarnessToolPlugin` 推导形态成员。条目须由 Harness 加载，并声明静态工具或 `dynamicTools: true`（如 `space-remote`）。Host 按禁用列表调整成员，通过 `actspace.host.agent.agentForm` 交给 `agent-factory`。`defineMainAgentForm` 校验成员 ID 唯一、版本至少为 1、静态工具归属不冲突等条件，允许声明动态工具的成员没有静态工具。Loop、Inbox 与 Session 复用领域服务。
 
 工具名称来自已选插件的贡献，再由模式门禁收紧。未选插件不得给当前 Agent 注册 prompt、监听器或工具贡献。新增插件只要 manifest 声明了 `contributions.tools` 就进入形态；新增工具默认不进入任何模式——`ToolDefinition.modes` 是必填字段，工具只对它声明的模式可见，`core/agent` 不再维护任何工具名清单。
 
@@ -70,7 +68,7 @@ Session 与存储服务由 Host 持有；LLM、工具注册表、Prompt 与 Loop
 - 释放前停止 Loop，处理关联后台执行、审批与子 Agent，然后清理订阅和插件状态；一个 Agent 的释放不能卸载其他 Agent 使用的共享服务。
 - 恢复时从 Session 解析形态与模式，重建实例，不恢复过期的内存状态。
 - 模式切换更新插件消费的策略快照，不改变插件成员，不重启整个 Runtime。
-- Session provenance 保存创建时形态及 Host 装载证据；Run 记录本次 Harness 的身份、revision 和固定产物摘要。下一 Run 可以使用新启用组合，不要求恢复 Session 创建时的整棵插件树。未知形态/模式、缺失 required codec 或 Harness 恢复失败仍阻断执行。
+- Session provenance 保存创建时形态及 Host 装载证据；Run 记录启动时的 Harness 身份、revision 和产物摘要。下一 Run 可以使用新启用组合，不要求恢复 Session 创建时的整棵插件树。未知形态/模式、缺失 required codec 或 Harness 恢复失败仍阻断执行。
 
 第一版只实现这一个静态内建组合与其 Agent 激活契约，不做第三方形态市场、动态安装、热重载或整套工具包物理拆分。
 
@@ -78,17 +76,17 @@ Session 与存储服务由 Host 持有；LLM、工具注册表、Prompt 与 Loop
 
 | 模式 | 目标 | 允许的工具贡献 |
 |---|---|---|
-| Chat | 对话、网络查询与生图 | 固定 `web`、`generate_image`；深度搜索开关开启时多一个 `deep_search` |
-| Plan（建议） | 探索、分析并产出可执行计划 | `read_file`、`list_directory`、`grep`、`glob`、`web_search`、`web_fetch`、`inspect_image`、`agent`、`agent_fork`、`send_message`、`list_subagent_models`、`todo_read`、`todo_write`、`task_list`、`task_output`、`task_stop`，另按各自开关提供 `deep_search`、`read_document` |
-| Agent（建议） | 在权限允许范围内执行任务 | 当前 Core Tools 除 `web` 的工具；现有 Todo、后台任务工具、子智能体工具与已装载 Browser 工具 |
+| Chat | 对话、网络查询与生图 | 默认完整装配下有 `web`、`generate_image`；深度搜索开关开启时多一个 `deep_search` |
+| Plan | 探索、分析并产出计划 | 文件探索、Web 查询、图片分析、Todo、任务管理与受限委派。按开关提供深度搜索、文档解析。Space 工具还受会话归属限制 |
+| Agent | 在权限允许范围内执行任务 | 可含文件写入、Shell、交付、生图、浏览器和插件编辑（含 `plugin_edit_copy`），不含 Chat 专用 `web` |
 
-上表是当前各工具插件在自己的 `ToolDefinition.modes` 里声明的结果，不是 `core/agent` 里的常量：`web` 声明 `["chat"]`、`generate_image` 声明 `["chat", "agent"]`、`deep_search` 声明 `["chat", "plan", "agent"]`、`read_document` 声明 `["plan", "agent"]`（二者只按设置开关和模式列出，调用时检查 DeepSeek 连接）、文件探索/Web 查询/图片分析/Todo/后台任务/内部 Subagent 工具声明 `["plan", "agent"]`、文件修改/`bash`/`present`/Browser/外部 Subagent 后端/`harness_inspect`/`plugin_edit_start`/`plugin_edit_submit`/`plugin_edit_discard` 声明 `["agent"]`。自写插件（pluginId 以 `custom.` 开头）的工具只在 Agent 模式可见：SDK 的 `defineTool` 默认 `modes` 是 `["agent"]`，`allowedAgentModeTools` 再按 `custom.` 前缀兜底一次，其它模式里不管它自己声明什么都不可见。实际可见集合仍与 Profile 已注册集合取交集。新增工具必须声明 `modes`（`normalizeToolDefinition` 拒绝缺失或未知值），`packages/core/runtime/src/harness/default-harness.test.ts` 对三种模式的实际集合做快照断言，改动 modes 要同步改那里。
+能力取决于 `ToolDefinition.modes`、实际装载的工具、功能开关和当前会话。定义必须声明模式。自写工具即使声明其他模式，也只对 Agent 可见。默认装配的代表性断言和条件分支见[默认 Harness 测试](../../../packages/core/runtime/src/harness/default-harness.test.ts)。能看到工具不保证已配置调用所需的连接。
 
-Plan 的限制不依赖 `read-only` 标记推断：禁用 Shell 工具 `bash`；禁用文件修改、Browser 和生图。允许 Todo 是有意允许写入会话规划状态，不表示允许修改工作区；允许后台任务工具是为了管理后台子智能体，Plan 下没有后台 Bash 来源。计划正文作为回复持久化；本版不增加计划文件写入例外。
+Plan 允许修改规划状态和管理任务，不能运行 Shell、修改工作区、调用浏览器或生图。计划正文随回复保存，不开放写计划文件的例外。
 
-Plan 下创建的子智能体只拿到 Plan 允许的工具（`explore` 预设再收窄到四个只读工具），不能借委派扩权，见[子智能体运行规范](../collaboration/agent-subagent-runtime.md)「能力与权限」。Chat 不允许 Subagent、Skills、Todo、图片分析或任何文件工具。
+内置 `general` 受父模式与禁用清单约束。`explore` 除基础的四个读取工具外，还可使用父级可见、获准的运行时只读工具。两者都有联络工具，不能借委派扩权。见[子智能体能力与权限](../collaboration/agent-subagent-runtime.md)。Chat 不允许子智能体、Skill、Todo、图片分析或文件工具。
 
-Chat 生图可产生费用和 Session Artifact，因此不是“完全只读”。缺少搜索/图片服务配置时保留这两个 schema，返回现有明确配置错误，不回退到文件或 Shell 工具。Profile 缺少这两个必需注册本身则不能进入 Chat。
+Chat 生图可能产生费用和会话附件。工具已注册但服务配置缺失时，调用可返回配置错误。若当前装配根本没有注册某工具（例如种子关闭生图），模式过滤不会补齐它。切入 Chat 不以这两个工具齐备为前提，也不能回退到文件或 Shell 工具。
 
 ### 5.1 统一工具门禁
 
@@ -102,18 +100,15 @@ Chat 生图可产生费用和 Session Artifact，因此不是“完全只读”�
 
 ## 6. 模式状态与切换
 
-建议增加独立 `agent/mode-set` Journal 事实，包含模式、修订号、来源与时间；不复用 `permission/mode-set`。Session snapshot、列表摘要与 checkpoint 都投影当前 `agentMode`。每轮的 `turn/start` 及 request 审计记录实际生效模式/修订号。
+会话通过独立事件 `agent/mode-set` 保存 `mode`、`revision`、`changedAt` 与 `source`。工具审批模式另用 `permission/mode-set`。切换不会新建或归档会话。
 
-模式变更和新运行接纳在同一个 Session 串行边界内进行：
+[会话应用服务](../../../packages/core/agent-service/src/application.ts)在同一会话的调度槽内切换模式。
 
-1. 检查不存在活动 Run、未决审批、未收束子 Agent、后台 Shell 或待处理 Inbox 工作。存在时返回 `SESSION_BUSY`，模式不变；用户先使用已有停止/任务清理入口。
-2. 校验目标模式、组合与 Host 必需能力；预构建策略，不做工具执行。
-3. 追加模式事件并等待 durability barrier；成功前不向 UI 宣告切换完成、不接纳新 Run。
-4. 发布新策略/投影。失败则阻止继续运行，按已持久化 Journal 恢复；不能让内存和落盘状态各自继续。
+1. 后台任务、子智能体、活动 Turn 或未结束的委派会阻止切换，返回 `SESSION_BUSY`。传入的预期修订号过期时返回 `AGENT_MODE_CONFLICT`，客户端应刷新。
+2. 合法目标为 `chat`、`plan`、`agent`。同模式返回原快照。切到非 Chat 模式需要工作目录，否则返回 `WORKSPACE_REQUIRED`。
+3. [模式写入器](../../../packages/core/agent-service/src/session-commands.ts)追加事件并等待 `flush()`。写入或刷新失败会阻断该会话后续模式写入、`submitTask` 和 `rewindAndSubmit`，返回 `AGENT_MODE_RECOVERY_REQUIRED`，直到恢复。
 
-切换相同模式幂等。带过期修订号的请求返回冲突并刷新状态，不覆盖其他窗口的新状态。新 Run 固定使用接纳时模式，后续步骤不得暗中恢复为 `agent`。原有逐轮 `mode` 参数作为兼容入口：仅在相同串行边界内转为模式变更后再接纳运行。
-
-重启恢复最近有效模式；fork 使用 fork 截断位置的有效模式和形态，而非父会话最新 UI 值。切换模式保持 Session ID、消息、附件与形态身份，不创建/归档替代会话。
+新 Run 使用会话的有效模式。重启按日志恢复，fork 取截断位置的模式，不取父会话此刻的界面状态。
 
 ## 7. 上下文、附件与界面
 
@@ -158,7 +153,7 @@ Chat 复用当前开发控件隐藏行为；Plan/Agent 显示工作区与权限�
 
 1. 一个内建形态拥有三个模式；模式切换不改 Session ID/组合成员。
 2. 未选插件无 Agent 贡献；失败激活和实例释放无状态/订阅泄漏。
-3. Chat schema 固定 `web`、`generate_image`，深度搜索开关开启时多一个 `deep_search`；伪造写入、Shell 或委派调用被 Runtime 拒绝。
+3. 默认完整装配下 Chat schema 包含 `web`、`generate_image`，深度搜索开关开启时多一个 `deep_search`；伪造写入、Shell 或委派调用被 Runtime 拒绝。
 4. Plan 的允许列表逐项可调用；禁止项在 full-access/已有 Grant 下仍被拒绝。
 5. 子 Agent 不能超出父策略；审批和排队不会穿透门禁。
 6. 并发切换/发送、持久化失败、忙碌切换均不产生混合模式执行。

@@ -6,7 +6,7 @@
 
 沙箱是 Harness 里的一个概念，由一组**可替换的 Harness 插件**实现：一个管理器插件，加上若干后端插件。换后端、换成自己写的沙箱、甚至完全不要沙箱，都只是改 Harness 组合。
 
-- macOS / Linux：nono 后端。nono 命令行程序随应用打包，只用我们自己打包的那份，系统里装了也不用。
+- macOS / Linux 使用 nono。桌面包与 Linux CLI 的二进制来源见第 5.1 节。
 - Windows x64 优先探测 Microsoft ProcessContainer，能力不足时再评估仅支持 PowerShell 的 AppContainer。
 - **不能悄悄改为不加沙箱执行**：组合里没有沙箱，或者沙箱不可用时，Bash 和 PowerShell 按“沙箱外执行”走审批。`full-access` 模式下命令按设计不进沙箱；其他模式下 Agent 只能带理由申请出沙箱，每次都要批准（第 9 节）。
 
@@ -24,7 +24,7 @@
 | 期 | 范围 | 平台 | 后端 |
 |---|---|---|---|
 | 第一期 | 全部地基 + 工具沙箱 | macOS、Linux | nono（`wrap`）、Seatbelt |
-| 第二期（已实现后删除） | 评估沙箱（沙箱能力 + 最小使用方）；评估改用 Harbor 后，`evaluation` 用途与 `harness-evaluation` 已删除，nono 的 `run` 与域名代理能力保留 | macOS、Linux | nono（`run`，域名代理） |
+| 第二期（旧评估路径已退役） | 已移除 `purpose: evaluation`。当前 `harness-evaluation` 通过 Harbor 评估，见第 6 节 | macOS、Linux | 保留 nono 的 `run` 和域名代理能力 |
 | 第三期 | Windows 的工具沙箱 | Windows 10 / 11 x64 | Microsoft ProcessContainer 和 AppContainer |
 
 Windows 后端的可用性由实际执行命令的 Host 探测。
@@ -120,17 +120,16 @@ flowchart TD
 
 ### 4.6 继承外层沙箱
 
-管理器支持“继承”模式：已经运行在外层沙箱里（例如 Harbor 的容器）时，不再启动新沙箱，命令直接执行，结果标明 `inherited`。这个模式**只能由 Host 的显式启动参数打开**：CLI 的 `--sandbox-inherited` 写进 Host 沙箱端口（`inherited: true`），管理器从端口读取。
+Host 显式指定 `inherited: true` 时，管理器直接运行命令，报告 `inherited`。例如 CLI 用 `--sandbox-inherited` 声明已有外层隔离。该标记无法证明容器是否存在或其限制是否生效，外层环境由启动者保障。
 
-- 不读取环境变量：否则用户环境里设了同名变量就能关掉沙箱。
-- 不放在管理器插件配置里（第一期的做法，第二期移除）：插件配置属于 Harness 组合，自进化产生的候选组合可以带上它，在普通 App 里悄悄关掉工具沙箱；而且启动候选时改写它的配置，评估的版本就和最终 apply 的版本不一致了。“是否已在外层沙箱里”是 Host 知道的事实，由 Host 告知。
+管理器不从环境变量或 Harness 插件配置读取这一决定，避免候选组合自行关闭工具沙箱。
 
 ## 5. 后端
 
 ### 5.1 nono（macOS、Linux）
 
-- 工具沙箱用 `nono wrap`：nono 施加限制后直接变成目标命令，不留常驻进程。用户在 Mac 上实测，比直接用 Seatbelt 每次多 4–5ms。我们拿到的进程号就是目标命令本身，终止进程组即可覆盖后代进程。
-- 曾经的评估沙箱用 `nono run`，现在保留这套能力：supervisor 在 Mac 上让短命令多出约 200ms、多占约 17MB，但能提供域名代理、凭证注入、审计和回滚。请求的网络为 `allowlist` 时后端改用 `run -s --no-diagnostics --no-audit --no-rollback -p <profile>`（不加后两个参数，nono 会往 `~/.nono` 写审计与回滚数据），两个平台都用 profile 模式：Linux 权限清单会静默忽略上游代理，`-c` 又不能和命令行参数一起用。域名写进 `allow_domain`，本机端口写进 `open_port`，上游代理写进 `upstream_proxy`。nono 会给子进程设置 `HTTPS_PROXY` 与 `NODE_USE_ENV_PROXY`；Node 22.22（系统 Node 与 Electron 39 自带的 Node）的 `fetch` 实测会走这个代理。调用方环境里的代理变量在白名单下会被去掉，否则会绕过 nono 的代理。
+- 普通工具使用 `nono wrap`。限制生效后，目标命令替换 nono 进程。Unix 上的 `signalGroup` 按进程组发信号，只覆盖仍在组内的进程。自行脱离进程组的后代可能存活。
+- `nono run` 通过 supervisor 提供域名代理。请求的网络为 `allowlist` 时后端改用 `run -s --no-diagnostics --no-audit --no-rollback -p <profile>`（不加后两个参数，nono 会往 `~/.nono` 写审计与回滚数据）。两个平台都用 profile 模式。Linux 权限清单会静默忽略上游代理，`-c` 又不能和命令行参数一起用。域名写进 `allow_domain`，本机端口写进 `open_port`，上游代理写进 `upstream_proxy`。nono 会给子进程设置 `HTTPS_PROXY` 与 `NODE_USE_ENV_PROXY`；Node 22.22（系统 Node 与 Electron 39 自带的 Node）的 `fetch` 实测会走这个代理。调用方环境里的代理变量在白名单下会被去掉，否则会绕过 nono 的代理。
 - 本机服务要单独放行端口：nono 设置的 `NO_PROXY` 让本机地址直连、不经过代理，把 `127.0.0.1` 写进域名白名单不起作用。
 - `allow_domain` 为空时 nono 不启动代理、网络完全放开。所以只有本机端口、没有域名的白名单写成 `block: true` 加 `open_port`。
 - nono profile 默认带系统写入组：macOS 的 `system_write_macos` 放行 `/tmp`、`/private/tmp`、整个 `/private/var/folders`（所有临时目录）与 `$TMPDIR`，Linux 的 `system_write_linux` 放行 `/tmp`。曾经的评估沙箱用 `groups.exclude` 排除它们，现已删除，所有沙箱都保留这两个组。
@@ -138,10 +137,10 @@ flowchart TD
 - 拒读名单里，除了 `~/.ssh` 这类凭据目录，还有 ActSpace 自己的密钥文件 `<dataRoot>/secrets.json`。路径（`secretsPath`）由 Host 的沙箱端口按 `dataRoot` 算出，策略模板（`sandboxTemplate`）把它并进 `denyRead`，拒读，`dataRoot` 是自定义目录时拒读的是那个目录下的文件；解析策略时再取真实路径。桌面端、命令行和 Host 创建沙箱端口时都传入 `dataRoot`，有测试固定不会漏传。沙箱里的命令读不到它；沙箱关闭时文件权限（0600）挡不住 Agent 自己运行的命令，这是已知限制。可写目录包含这个文件时，沙箱按“可写目录与拒读路径重叠”的规则拒绝创建，所以工作区不能是主目录或它的上级。位置见[目录布局设计](../core-directory-layout.md)第 8 节。
 - “全部可读，减去凭据目录”用拆分覆盖表达：从 `/` 开始，不含排除路径的目录整体授权，含排除路径的展开子项。nono 不允许授权它自己状态目录的上级（`/`、`$HOME`），拆分覆盖同时绕开这个限制。单独授权的符号链接若指向排除路径之内或之上就跳过，因为 nono 按链接目标授权。
 - macOS 上拆分只绕开 nono 状态目录，禁止读取写成 `(deny file-read* …)` 规则：把禁止读取的路径也拆开会让授权条目从约 110 条涨到约 1100 条，nono 每次启动从约 40ms 涨到约 900ms。Linux 只能靠不授权来禁止读取。
-- Linux（Landlock）无法在可写目录里挖出只读子目录，`filesystem.write-deny` 报告 `unsupported`，第一期 Linux 上 nono 不合格，bash 走审批。评估沙箱（已删除）当时只写副本与临时目录，不需要这项能力。
-- 启动 nono 时去掉所有 `NONO_*` 环境变量，它们会改变 nono 的授权。
+- Linux 上 Landlock 的 `filesystem.write-deny` 报告 `unsupported`。普通 `tool` 请求通过 `guardedWithinWritable` 在执行前为 `.git/hooks` 和 `.git/config` 建立快照，退出时检查并恢复。恢复失败会报错，运行中仍可能发生写入。明确需要禁止写入的请求（如保护插件工作树）仍要检查对应能力，不能用事后恢复替代。
+- 启动 nono 时去掉所有 `NONO_*` 环境变量，它们会改变 nono 的授权。Bash 先以 `toolChildEnv` 过滤宿主环境，再补会话临时目录及可用的内置 Python。沙箱外执行也经过这层过滤。
 - 分发：打包 `aarch64/x86_64-apple-darwin` 与 `aarch64/x86_64-unknown-linux-gnu` 四个版本，锁定版本号、校验 SHA256，macOS 上随应用签名。nono 采用 Apache-2.0 许可证。
-- 只按明确的路径查找 nono：打包版只认随包的 `resources/app/sandbox-components/bin/nono`；开发版依次是 `ACTSPACE_NONO_PATH`、仓库 `dist/sandbox-components/<platform>-<arch>/nono`（`pnpm sandbox:fetch-nono` 获取）。不在 PATH 里查找，系统里装的也不用：版本无法保证一致，也无法确认是否被替换过。
+- 桌面打包版读取 `resources/app/sandbox-components/bin/nono`。开发版可用 `ACTSPACE_NONO_PATH` 或仓库 `dist/sandbox-components/<platform>-<arch>/nono`（`pnpm sandbox:fetch-nono` 获取）。Linux x64 和 arm64 的 CLI 也可由 `sandbox-nono/src/binary.ts` 解析已安装的可选平台包中的 `bin/nono`。不在 PATH 里搜索。
 - 不使用 Node SDK `nono-ts`：它只能对当前进程施加限制，而且撤不回来；它也将于 2026-11-01 归档。
 
 ### 5.2 Seatbelt（macOS）
@@ -163,11 +162,9 @@ AppContainer 副本保留工作区内的相对路径，跳过所有 `.git` 和�
 
 各后端的能力探测、合成目录测试和真实命令隔离分别验证。探测到 MXC 不可用只能说明拒绝分支生效。Windows 上还需分别检验两种 PowerShell 的父子进程、限制路径、网络约束、取消、超时和清理。详见[Windows 命令执行与 PowerShell 插件](../tool-system/agent-windows-shell.md)。
 
-## 6. 评估沙箱（已删除）
+## 6. 评估与工具沙箱的边界
 
-评估沙箱已删除，评估改用 Harbor，见 [V2-02](../自进化的方案设计/V2-02-评估-用Harbor对比两个版本.md)。
-
-第二期曾经做过：`harness-evaluation` 用 `sandbox` 服务以 `purpose: evaluation` 启动候选 Harness 的子进程，由 nono `run` 做域名白名单，候选只写本次评估的临时目录。它随 Harbor 方案一起删除：`harness-evaluation` 包、Host 评估端口、`evaluation` 用途和对应的 nono 配置都不再存在。保留下来的有：沙箱的 `allowlist` 网络、本机端口、上游代理，以及继承模式（4.6，`--sandbox-inherited`），后者在 Harbor 的容器里还要用。
+当前 `harness-evaluation` 在 `plugin-catalog.ts` 注册，按[Harbor 评估设计](../自进化的方案设计/V2-02-评估-用Harbor对比两个版本.md)运行。旧版曾用 `purpose: evaluation` 加 `nono run` 直接启动候选 Harness，专用的沙箱模板和 Host 端口已经移除。通用沙箱仍支持网络白名单、本机端口、上游代理和显式继承模式（第 4.6 节）。
 
 ## 7. 排除的方案
 
@@ -179,7 +176,11 @@ AppContainer 副本保留工作区内的相对路径，跳过所有 `.git` 和�
 - **用环境变量判断嵌套**、**用管理器插件配置打开继承模式**：原因见 4.6。
 - **让 Agent 每次自己选进不进沙箱**、**沙箱内失败后自动弹窗重试**、**出沙箱的批准记住（会话内同一条命令、前缀规则）**：原因见第 9 节。
 
-## 8. 实测结论（nono 0.80.0）
+## 8. 分版本实验记录
+
+[2026-10-22 的本机对照实验](../../references/sandbox-research-20261022/README.md)使用 nono 0.71.0、macOS 26.4、M4 Max。首轮对比使用简化 Seatbelt 规则，未启用代理或经过 Host。五组任务中 `wrap` 相对直接用 Seatbelt 的中位耗时增加约 4–6 ms。Bash 短文本样本的 `run` 观测到约 200 ms 额外延迟，空命令未出现同等差值。supervisor 轮询是可能原因。采样时进程 RSS 合计多约 17 MiB，包含共享页，不能当作峰值或物理内存增量。
+
+以下保留 nono 0.80.0 实施阶段的数据。授权规模、基线、是否经过 Host 及是否开启代理都会影响结果，不能把两轮数据直接相减来估计版本差异。
 
 - nono 权限清单的 `deny` 不生效；禁止读取改用拆分覆盖，禁止写入只有 macOS profile 能表达（见 5.1）。
 - macOS 上 nono 会拦截钥匙串，沙箱内 `git push`、`gh` 需要申请沙箱外执行；用户接受这个更严格的行为。
@@ -187,23 +188,23 @@ AppContainer 副本保留工作区内的相对路径，跳过所有 `.git` 和�
 - Linux 需要 Landlock（内核 5.13+）；不支持时 nono 后端报告不可用。
 - Cordis 准入原本不支持可选依赖，第一期补上：组合条目的 `optionalInjects` 必须与 `optional: true` 的契约一致。
 
-第一期实施后补充：
+### 第一期工具实验
 
 - shell-tools 的权限判断按 `sandbox.status("tool")` 决定进程资源的 `noSandbox`；执行端只认批准时的 `noSandbox`，不在执行时重新判断。批准时有沙箱、执行时沙箱不可用，结果是 `SANDBOX_PREPARE_FAILED`，命令不执行。
 - 经真实 Host 端到端（`touch`）：nono 约 60ms，Seatbelt 约 14ms；工作区内写入、`git status`、`pnpm --version` 成功，`~` 下写入、读取 `~/.ssh` 失败，后台任务停止后无残留进程。
-- Linux 在 Docker Desktop（arm64，内核 6.12，Landlock V6）中实测：nono 拦截工作区外写入、凭据读取与网络；`tool` 沙箱因 `filesystem.write-deny` 不支持而不可用，bash 转审批。
+- Linux 在 Docker Desktop（arm64，内核 6.12，Landlock V6）中实测：nono 拦截工作区外写入、凭据读取与网络；当时的 `tool` 模板因 `filesystem.write-deny` 不支持而不可用，Bash 转审批。当前普通请求的恢复策略见第 5.1 节。
 
-第二期实施后补充：
+### 第二期旧评估实验
 
-- `run` 的额外耗时（`/usr/bin/true`，5 次中位数）：macOS 上 `run` 158ms、`wrap` 45ms；Linux 上 `run` 41ms、`wrap` 7ms。多出来的是代理启动，一次评估只启动一次。
+- 不同启动模式的耗时（`/usr/bin/true`，5 次中位数）：macOS 上 `run` 158ms、`wrap` 45ms；Linux 上 `run` 41ms、`wrap` 7ms。该实验包含代理启动，旧评估每次只启动一次。
 - supervisor 是进程组长，对进程组终止后没有残留；只终止组长会留下子进程。退出码原样透传。
 - 白名单、本机端口、上游代理在 macOS 与 Linux（Docker，Landlock V6）上都生效：不放行的域名 CONNECT 403，去掉代理变量直连也被拦。
 - 集成测试（真实 nono + 真实 CLI + 本机假模型服务）发现了 5.1 里的两处 nono 默认行为：系统写入组让候选能写原工作区所在的临时目录；空的 `allow_domain` 让网络完全放开。两处都已修正，并有用例覆盖。
 - Linux 上候选能正常跑通，但 Docker Desktop 的 virtiofs 挂载目录与 Landlock 不兼容：`nono why` 说允许、读取却报 EACCES。在 Docker 里测要把仓库复制进容器自己的文件系统，并用 `docker run --init` 回收僵尸进程。
 
-出沙箱与回退实施时补充（macOS，nono 与 Seatbelt）：
+### 沙箱外执行与回退实验（macOS，nono 与 Seatbelt）
 
-- 沙箱拦截写入一律报 `Operation not permitted`（EPERM），命令自己的权限错误是 `Permission denied`（EACCES），可以区分；被拦命令的退出码有 1、4、255，所以识别时只排除 2、126、127。
+- 本轮样本中，写入被拦报告 `Operation not permitted`（EPERM），命令自身的权限错误报告 `Permission denied`（EACCES）。被拦命令的退出码包括 1、4、255。第 9 节列出据此采用的提示条件。
 - npm 被拦时 `EPERM` 出现在较前面，最后几行是误导性的 “sudo chown” 建议，所以要看输出末尾 8KB，不能只看最后几行。
 - 钥匙串没有稳定特征：`gh` 在两个后端都只报 “token 无效”；nono 下 `security`、`git credential-osxkeychain` 报 `-50` 参数错误，Seatbelt 下与沙箱外相同。所以钥匙串不做匹配，只在工具描述与参数描述里点名 `git push`（HTTPS）和 `gh`。
 
@@ -217,21 +218,25 @@ AppContainer 副本保留工作区内的相对路径，跳过所有 `.git` 和�
 flowchart LR
     A["bash 调用"] --> M{"权限模式"}
     M -->|full-access| R["沙箱外执行<br/>（继承模式下标 inherited）"]
-    M -->|"default / auto-review"| P{"带 sandbox_permissions?"}
-    P -->|否| S["沙箱内执行"]
-    P -->|"require_escalated + justification"| AP["审批：真实环境<br/>卡片显示理由"] -->|批准一次| R
+    M -->|"default / auto-review"| P{"显式申请沙箱外执行？"}
+    P -->|否| B{"兼容后端可用？"}
+    B -->|是| S["按工具策略执行"]
+    B -->|否| AP["逐次审批"]
+    P -->|"有理由的提权申请"| AP
+    AP -->|批准| R
+    AP -->|拒绝或无法批准| X["不执行"]
     S --> D{"像是被沙箱拦了?"}
     D -->|是| H["结果末尾加提示：<br/>可以带参数重试一次"]
     D -->|否| OK["正常返回"]
 ```
 
-- **何时进沙箱**：`default` 与 `auto-review` 模式下每条 bash 都进沙箱。`full-access` 不进：这个模式本来就自动批准出沙箱的申请，进沙箱只会多失败一次，Codex、DSH、Cursor 在完全放开时也都不用沙箱。沙箱不可用时（未加载沙箱或没有后端满足策略）照旧按“沙箱外执行”走审批。决定在批准时作出、记在进程资源的 `noSandbox` 上，执行端只认它：切换模式从下一条命令起生效，已在后台跑的任务保持启动时的状态。
-- **出沙箱的参数**：`sandbox_permissions: "require_escalated"`，必须同时给 `justification`（一句话，显示在审批卡上）；只给其中一个就拒绝，不弹审批。取值只有一个，因为工具沙箱只有“进”和“不进”两档；DSH 有多档模式，所以它的取值是模式名。`full-access` 下或沙箱不可用时带了也照常执行。原来的 `requiredPermissions: ["no_sandbox"]` 删除，不保留兼容。
+- **执行环境**由权限阶段决定。`default` 和 `auto-review` 在有可用后端、未申请提权时按沙箱策略执行。申请提权或无兼容后端时需逐次审批。`full-access` 跳过工具沙箱。执行端遵守已批准资源的 `noSandbox`，不能因准备失败改成沙箱外重试。
+- **显式申请**须同时给出 `sandbox_permissions: "require_escalated"` 和一句话的 `justification`。缺一项会被拒绝。
 - **告诉模型的话**：注册 Bash 时按执行端平台和 `sandbox.status("tool", "bash")` 说明权限。macOS 和 Linux 的工具沙箱默认开放网络，保护插件主检出、Git hooks 和配置，凭据目录不可读。macOS 的 nono 拦截钥匙串，备用 Seatbelt 禁读钥匙串文件，不能据此断言所有钥匙串服务都被拦截。`git push`（HTTPS）和 `gh` 可能认证失败。Linux 禁读 `~/.local/share/keyrings`，普通工具请求通过退出时恢复保护 Git 文件，无需 Landlock 支持目录内禁止写入。无可用后端时，默认模式须经一次性审批才在沙箱外执行。沙箱外和 `full-access` 沿用宿主网络和凭据权限，继承模式仍受外层沙箱限制。只有命令被拦或明确需要额外权限才申请沙箱外执行。
-- **识别“被沙箱拦了”**：命令在沙箱里运行（结果为 `sandboxed`）、退出码不为 0 也不是 2、126、127（命令自己的用法错误与“找不到命令”），并且输出里有该后端的拦截特征串。特征串按 nono、Seatbelt 实测确定（写工作区外、写 `.git/hooks`、钥匙串、写工作区外的包缓存）。这是猜测，普通命令自己报 `permission denied` 也会带上提示；Codex 与 DSH 都接受这个代价。只在命中时提示，不是每次失败都提示，避免模型一上来就申请。
+- **Bash 拦截提示**仅用于排查。实际隔离状态须为 `sandboxed`，有退出码且不为 0、2、126、127，输出文件末尾 8 KiB 内还要包含 `operation not permitted` 或 `eperm`（忽略大小写）。单独出现 `Permission denied` 或 `EACCES` 不会触发。该提示不能证明沙箱拦截，也不会自动重试或授权。实现见 `packages/shell/tool-shell/src/node-ports.ts` 的 `sandboxDenialHint`。
 - **提示怎么给**：命中时在工具结果末尾加一行，说明可能被沙箱拦了、可以带 `sandbox_permissions` 与 `justification` 重试一次并会请求批准、不该需要这些权限就换做法。后台任务结束的通知同样处理。沙箱没准备好、命令根本没跑（`SANDBOX_PREPARE_FAILED`）的提示不变。
 - **回退由模型驱动**：不自动弹“失败了，要不要沙箱外重跑”。Codex 只在最严的审批模式下这么做，默认也交给模型；模型知道这条命令是否真的需要那些权限，自动弹窗会把每次误判都变成一次打扰。
 - **批准只对这一次有效**：出沙箱的批准不记住，也没有前缀授权（前缀授权只用于符合条件的沙箱内 Bash 命令）。用一段时间、看实际申请频率再决定要不要做会话内记住或前缀规则（Codex、Cursor 的做法）。
 - **auto-review 模式**：出沙箱的申请照常交给自动审查，审查看到的调用参数里包含 `justification`。
-- **继承模式的标记**：已经运行在外层沙箱里（例如 Harbor 的容器）时，bash 不再自己进沙箱，但外层沙箱仍在，结果标 `inherited` 而不是 `none`：管理器在继承模式下优先报告 `inherited`。
-- **系统写入组不变**：工具沙箱保留 nono 默认的系统写入组（`/tmp`、macOS 的 `/private/var/folders`），与 Cursor、Codex 默认放行临时目录一致；用户的 `$TMPDIR` 本来就由 shell-tools 显式放行。以后要收紧再加设置项。
+- **继承模式**优先标记 `inherited`，含义和限制见第 4.6 节。
+- **临时目录**受后端系统写入组和实际授权共同约束。Bash 把 `TMPDIR` 设为会话临时目录，不为宿主原始 `TMPDIR` 单独添加授权。

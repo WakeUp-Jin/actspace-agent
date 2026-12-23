@@ -6,11 +6,11 @@
 
 Desktop 启动必须初始化：
 
-- 主目录 `<dataRoot>`（默认 `~/.actspace/`；`ACTSPACE_HOME` 可显式覆盖，命令行另有 `--data-dir`，优先级更高）：Desktop 与 CLI 共用；旧变量 `ACTSPACE_DATA_DIR`、`ACTSPACE_HARNESS_HOME` 设置了会报错，不会悄悄换位置；
+- 持久主目录 `<dataRoot>` 默认是 `~/.actspace/`。可用 `ACTSPACE_HOME` 覆盖，CLI 显式 `--data-dir` 优先。旧变量 `ACTSPACE_DATA_DIR`、`ACTSPACE_HARNESS_HOME` 会报错。开发环境和一次性运行的选址见[目录布局](design-docs/core-directory-layout.md)。
 - `<dataRoot>/sessions/`：持久 Session 目录；
 - `<dataRoot>/cache/`：可整个删掉、会自动重建的数据（用量数据库、会话列表摘要）；删掉之后第一次列会话要把每个会话的日志重读一遍；
-- `<dataRoot>/tmp/`：可再生的临时文件与工具输出；
-- 桌面端目录（Electron `userData`，默认 `~/Library/Application Support/ActSpace/`，`ACTSPACE_DESKTOP_DATA_DIR` 覆盖）：只放窗口位置、本地更新、远程 Host 这类桌面外壳自己的状态；
+- `<dataRoot>/tmp/` 保存临时文件。重启并不清空全部脚本，保留和清理规则见[目录布局](design-docs/core-directory-layout.md)。
+- 桌面端目录使用 Electron 的 `userData`，可通过 `ACTSPACE_DESKTOP_DATA_DIR` 覆盖。这里还有客户端偏好、远程服务缓存及可能尚未发送的粘贴图片，不要把整个目录当作可丢弃的缓存。
 - 开发态仓库 `logs/` 或安装态桌面端目录的 `logs/`：本地排障日志。`desktop-v2.log` 启动时超过 5 MB 就滚动成 `.log.1`。
 
 Windows 在选定桌面端目录后用 Electron 单实例锁保护该目录。重复打开同一应用会恢复并聚焦原窗口，保留当前会话和未发草稿。第二个进程直接退出，不再注册快捷键或启动 Host。需要并排运行两个独立实例时，分别指定不同的 `ACTSPACE_HOME` 和 `ACTSPACE_DESKTOP_DATA_DIR`。单实例锁不替代 Host 对主目录的独占检查。
@@ -25,7 +25,7 @@ Windows 启动时先显示加载窗口。本机服务首次就绪前失败，主
 
 - 每个持久 Session 的唯一恢复事实源是 `sessions/<sessionId>/journal.jsonl`。
 - Journal 第一条记录是 Header，后续记录是 append-only Event Envelope。当前 schema、codec、repair、fork 和 compaction 语义以 [`agent-spec-session-format-v1.md`](design-docs/agent-plugin-runtime/agent-spec-session-format-v1.md) 为准。
-- Desktop 和 CLI persistent mode 必须通过各自 Profile Bundle 使用同一 Session service；CLI `run` 默认 ephemeral，只有 `--persist` 或 `--resume` 才写 Journal。
+- 桌面端管理的 Host 和 CLI 持久运行使用同一 Session 服务。CLI `run` 默认在系统临时目录工作，结束时清理。`--persist` 或 `--resume` 才使用持久根。
 - 同一 Session 同时只能有一个 writer lease。发现陈旧 lease、尾部撕裂或非法事件时必须进入明确的 repair / forensic 路径，不能静默覆盖原 Journal。
 - 用户输入、Assistant 消息、工具调用、审批结果、request snapshot、LLM usage、重试、Todo、Inbox、Subagent lineage 和 Compaction 都通过 Journal 事件表达；不得再建立可变 conversation 文件作为第二事实源。
 - 写操作返回前只保证对应 API 契约声明的 durability checkpoint。退出流程必须先停止接收新工作，再等待 active turn、Journal flush、artifact finalizer 和 Cordis effect dispose。
@@ -35,7 +35,7 @@ Windows 启动时先显示加载窗口。本机服务首次就绪前失败，主
 - 一个 Host 进程只允许存在一个 ready Profile root。
 - Desktop 与 CLI 共享 `bootProfileRuntime()`、Profile / Bundle / Patch、领域插件和 shutdown 语义，不实现第二套 Agent engine。
 - Cordis 管理插件 Service / Effect 生命周期；Host 管理 credentials、filesystem、shell、browser 和 UI ports。
-- 插件的替换时机分三种：工具类改动在当前这一轮的下一步生效，其它 Harness 插件在没有对话运行时生效，Host 插件重启后生效；改坏了自动回退（见[修改流程与生效](design-docs/自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)）。持久化的 Harness 选择和当前 Host 契约对不上时不加载这个选择，诊断里报 `RESTART_REQUIRED`。
+- 插件生效范围由整组变更决定。普通工具可以在下一步生效，需空闲的变更等待相关租约归零，涉及 Host 或编解码器的变更需重启。常规启动按当前契约校验候选。挂载失败时，是否可跳过问题插件或回退取决于选择层级，内置组合也失败则不能继续。具体规则见[装配与恢复](design-docs/agent-plugin-runtime/agent-spec-profile-bundle-patch-layering.md)、[修改流程与生效](design-docs/自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)。
 - 沙箱继承模式只能由 Host 的显式启动参数打开（CLI `--sandbox-inherited` 写进 Host 沙箱端口），不读环境变量，也不来自插件配置。CLI `--harness` 按指定选择启动，要求 `--data-dir` 下没有选择历史，挂载失败以 `HARNESS_SELECTION_INVALID`（退出码 3）结束，不回退到默认 Harness。
 - Boot 中途失败时必须按逆序释放已经激活的资源。`dispose()` 应可重复等待同一个关闭结果，不能重复执行 finalizer。
 
@@ -43,7 +43,7 @@ Windows 启动时先显示加载窗口。本机服务首次就绪前失败，主
 
 - 真实会话使用服务里保存的 provider credential（桌面端在设置页录入，命令行用 `actspace-agent model add`）；环境变量只用于一次性 `run --model` 的临时连接（见 [SECURITY](SECURITY.md)）。mock 只允许测试、fixture 或用户显式传入 `--mock`，不得静默代替真实请求。
 - LLM request、retry、usage 与错误必须落到稳定 Journal event；原始 Authorization、Cookie、provider header 和未经脱敏的错误正文不得进入 Journal、Projection 或日志。
-- 工具执行必须经过 definition validation、policy、approval、prepared execution、checkpoint 和 ordered commit。副作用是否发生不确定时，必须返回 outcome-unknown，而不是猜测成功或自动重试。
+- 工具执行必须遵守[工具 ABI](design-docs/agent-plugin-runtime/agent-spec-tool-runtime-abi.md)。按定义、策略和审批结果决定是否继续，工具体执行前必须通过持久化检查点。副作用不确定时不能猜测成功或自动重试。普通取消可能记为 `aborted`，显式标记结果未知的取消才走 `outcome-unknown`，恢复时还要核对派发记录与外部结果。
 - 工具大输出和二进制内容进入 Session-owned artifact；Journal 和 renderer 只持久化结构化摘要与 artifact reference。
 - Browser Bridge 是独立 Host capability。静态构建通过不代表真实 Chrome 可用；扩展、Native Messaging、socket 和只读操作必须作为单独的实机门禁。
 
@@ -77,7 +77,9 @@ Windows 启动时先显示加载窗口。本机服务首次就绪前失败，主
 
 ## 发布门禁
 
-自动化通过不能替代以下外部验收：
+自动公开和人工验收分别记录。[发布工作流](../.github/workflows/release.yml)的公开任务依赖门禁与打包成功，要求非 PR 且门禁给出了非空标签。满足条件时工作流可调用 `gh release create` 自动公开。PR 只作检查，macOS 签名、公证的实际结果查 manifest，见[CI/CD](CICD.md)。
+
+人工签收仍需以下外部证据。
 
 - 真实 DeepSeek、Kimi 或 OpenRouter request / resume；
 - 真实 Electron reload、quit、flush 和隔离的主目录与桌面端目录（`ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR`）；
@@ -85,13 +87,13 @@ Windows 启动时先显示加载窗口。本机服务首次就绪前失败，主
 - macOS DMG、签名、公证和安装后启动；
 - 用户对固定 renderer 关键页面的人工验收。
 
-任一门禁未完成时，文档必须写“自动化通过、外部门禁待验收”，不能写“发布完成”。
+分别写清工程检查结果、发布状态和每项人工验收的证据。若自动化已通过、外部验收尚未完成，写「自动化通过、外部门禁待验收」。即使产物已经公开，也不能据此宣称人工验收完成。
 
 ## 当前主要缺口
 
-- `packages/core/runtime` 的直接 lifecycle / shutdown 测试仍需补强；当前主要由 CLI 和 Host integration 间接覆盖。
-- 真实 Provider、Browser、DMG、签名与公证受当前网络或宿主能力限制，仍未形成最终发布证据。
-- Renderer 主 bundle 及部分大型组件需要后续性能和可维护性拆分，但尚未排期。
+- Runtime 已有直接测试，包括 [Host 资源隔离与失败时单次清理](../packages/core/runtime/src/startup/host-services.test.ts)、[空闲释放与注销](../packages/core/runtime/src/harness/agent-runtime-lifecycle.test.ts)和[会话存储启动、回退与增量刷新](../packages/core/runtime/src/startup/session-storage-boot.test.ts)。这些测试不能覆盖完整进程的异常退出及所有平台的资源释放。
+- 真实服务商、浏览器扩展、安装介质、签名与公证需按目标版本和平台核验证据。历次未覆盖范围见[技术债表](exec-plans/tech-debt-tracker.md)。
+- 渲染入口包体和大型组件拆分的状态分别查[性能任务表](exec-plans/perf-backlog.md)和[技术债表](exec-plans/tech-debt-tracker.md)。
 - 运行时的分配热点（整份读日志、流式片段重复解析等）按 [性能待办](exec-plans/perf-backlog.md) 逐项处理。
 
 CI/CD、制品规则与供应链边界见 [`CICD.md`](CICD.md)。

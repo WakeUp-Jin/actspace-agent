@@ -38,42 +38,32 @@
 
 ```text
 手机浏览器
-  ① 打开网页  ──▶  静态服务器（任意一台，http://S/）   放 apps/web 的构建产物
-  ② 网页直连  ──▶  服务器 A 的 Agent   ws://A:4317/rpc
-              ──▶  服务器 B 的 Agent   ws://B:4317/rpc
+  ① 打开网页  ──▶  静态服务器或配置了 webRoot 的 Host（apps/web 构建产物）
+  ② 网页直连  ──▶  服务器 A 的 Agent   wss://a.example/rpc
+              ──▶  服务器 B 的 Agent   wss://b.example/rpc
               ...
 ```
 
-- 网页从哪下载，和它连哪台 Agent，是两件分开的事。第 ② 步是手机浏览器自己直接连每台服务器的 IP 和端口，不经过静态服务器，也不经过中转。
+- 网页来源与 Agent 地址分别配置。浏览器连接选中的 Host 的 `/rpc`，静态资源可以独立部署。
 - 每台服务器一个 `HostClient`（`@actspace/client/host`，传浏览器 `WebSocket`），各自配对、恢复、重连。
 - 协议不变，用 V1 已有的方法：`host.hello`、`auth.pair`、`auth.resume`、`host.describe`、`host.observe`、`sessions.list / create / observe / unobserve / page / output / update`、`tasks.submit / command`、`approvals.decide`。不加新方法。
 - 复用的共享包和 V1 一样：`@actspace/shared/host-protocol`（含 `parseConnectionCode`）、`runtime-v2`、`@actspace/client/sessions`、`@actspace/client/live`。不复用桌面端的 bridge 层，不深引用别的 app 的源码。
 
-### 3.1 必须用 http
+### 3.1 连接协议与浏览器能力
 
-服务器上的 Agent 只有明文 `ws://`（加密在 V4）。浏览器不允许 `https://` 打开的页面连 `ws://` 地址，所以**网页也用 `http://` 打开**（`http://IP:端口` 或 `http://域名`）。
+[地址解析](../../../apps/web/src/connection/host-link.ts)将无协议地址、`http:` 和 `ws:` 归到 `ws:`，将 `https:` 和 `wss:` 归到 `wss:`。路径规范为 `/rpc`，拒绝 URL 凭据、查询、片段和其他路径。默认明文连接不加密。通过 HTTPS 部署页面时应连接配置了 TLS 的 WSS 入口。Host 的监听方式、证书和暴露范围见[独立 Host](../agent-plugin-runtime/agent-host-guide.md)。
 
-用 http 的代价，写进连接页和设置页的说明：
+- 生产环境只在浏览器提供安全上下文且支持时注册 Service Worker。受信任的回环地址和普通局域网 HTTP 页面表现可能不同，见第 9 节。能加载应用外壳也不代表可以离线读会话或接收系统推送。
+- [提交 ID](../../../apps/web/src/sessions/random-id.ts)使用 `crypto.getRandomValues`。剪贴板按能力检测，复制可退到选中文本框再执行复制，无法读取时用手动粘贴。
+- 静态服务器需让会话地址可直接打开和刷新。部署时核查前端路由回退、实际 WebSocket 入口和网页来源。
 
-- 连接没有加密，同一网络里的人能看到内容和凭据。公网服务器用安全组只放行自己的 IP。
-- 浏览器不让 http 页面注册 Service Worker，所以没有推送、没有离线外壳。网页开着时，审批在页面里弹出；关掉后要等下次打开才看到。
-- http 页面不是安全上下文，浏览器还会拿掉 `crypto.randomUUID` 和剪贴板 API：提交 ID 用 `crypto.getRandomValues` 生成；复制用 `execCommand`；连接页的「粘贴」按钮只在能读剪贴板时显示，http 下长按输入框粘贴。
-- 静态服务要把不存在的路径回退到 `index.html`，会话地址才能直接打开和刷新（开发部署脚本自带，nginx 用 `try_files`）。
-- 「添加到主屏幕」仍可用（iOS 按 manifest 和 `apple-mobile-web-app-capable` 全屏打开；安卓是一个快捷方式）。
+## 4. 服务器与授权
 
-以后要 https：每台 Agent 配证书（或者前面加反代），网页和 Agent 都换成 https / wss，推送和 Service Worker 再回来。这一版不做。
+### 4.1 来源和配对
 
-## 4. 服务器这一边要改的
+[配置](../../../packages/host/agent-host/src/config.ts)接受完整的 HTTP / HTTPS 来源或 `*`。服务器种子默认写入 `["*"]`，手动与 Desktop 启动过滤通配符。具体默认值以[启动配置](../agent-plugin-runtime/agent-host-guide.md)为准。
 
-### 4.1 不限制网页来源，只靠配对挡人
-
-现在 Agent 只接受 `allowedOrigins` 里写明的 `https://` 网页来连（回环地址的 http 例外），单独部署的 http 网页会被拒绝。改成：
-
-- `allowedOrigins` 可以写 `"*"`，意思是任何网页都能发起连接；也可以写具体的 `http://` 或 `https://` 来源。`config.ts` 的校验和 `server.ts` 的 `isAllowedOrigin` 各改一处。
-- 种子安装（`actspace-agent`）生成的配置默认写 `"allowedOrigins": ["*"]`。V1 只装在测试服务器上，重装即可，不做旧配置迁移。
-- 桌面端 Host（`host serve`）的默认不变。
-
-为什么不限来源也安全：连接后必须先配对（8 位配对码，只有在服务器上执行 `pair` 才会生成，10 分钟有效、只能用一次、输错 5 次作废），之后每个浏览器用自己的设备凭证 `auth.resume`。凭证在网页的 `localStorage` 里，不是 cookie，别的网站发起连接也拿不到它，所以来源检查只是多一道门，不是唯一的门。用户想更严，可以把 `"*"` 换成自己网页的地址。
+[服务端](../../../packages/host/agent-host/src/server.ts)对带 Origin 的升级请求检查允许来源。无 TLS 时还接受 HTTP 回环来源。通配允许任意网页尝试连接，不能代替来源限制或传输加密。连接后仍须配对或用该浏览器保存的设备凭据恢复。凭据按网页来源隔离，保护和撤销见[安全约束](../../SECURITY.md)。
 
 ### 4.2 只当「手」的服务器
 
@@ -90,9 +80,9 @@
 
 ## 5. 连接与配对
 
-**连接页**：标题「连接到你的 Agent」，一个输入框粘贴连接码（`actspace://IP:端口/XXXX-XXXX`，能读剪贴板时右侧有「粘贴」按钮，见 3.1），下面「或手动填写」：服务器地址（`IP:端口`）和配对码两个输入框；一个「连接」按钮。底部一行小字：「连接未加密，只在信任的网络或自己的服务器上使用」。
+**连接页**：标题「连接到你的 Agent」，一个输入框粘贴连接码（`actspace://IP:端口/XXXX-XXXX`，能读剪贴板时右侧有「粘贴」按钮，见 3.1），下面「或手动填写」：服务器地址（`IP:端口`）和配对码两个输入框；一个「连接」按钮。当前底部是固定提示，即使手填了 TLS 地址仍显示「连接未加密，只在信任的网络或自己的服务器上使用」。
 
-- 连接码用 `parseConnectionCode` 解析，得到地址和配对码；手填时地址补上 `ws://` 和 `/rpc`，配对码用 `normalizePairCode` 整理。
+- 连接码经 `parseConnectionCode` 解析。Web 支持直连码（WS），拒绝 SSH 码。手填地址按第 3.1 节规范化，需要 TLS 时显式填 `wss://` 或 `https://`。配对码经 `normalizePairCode` 整理。
 - 依次 `host.hello`、`auth.pair { code, name }`（`name` 默认「浏览器 · 系统」，如「Safari · iPhone」）、`host.observe`、`host.describe`。先订阅再读模型，避免配对期间漏掉设置变更。成功后存入服务器列表，设为当前服务器，进入会话列表。
 - 第一次打开（列表为空）直接是连接页；之后从设置页或服务器切换面板的「添加服务器」进入，左上角有返回。
 - 同一台服务器（`hostId` 相同）再配对一次，替换旧记录，不重复添加。
@@ -114,7 +104,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 | --- | --- |
 | 连接码格式不对 | 输入框下方「这不是连接码，应该像 `actspace://1.2.3.4:4317/K7QD-M2XP`」 |
 | 配对码错误、过期或已作废 | 「配对码无效或已过期，请在服务器上运行 `actspace-agent pair` 重新生成」 |
-| 地址连不上 | 「连不上 `<地址>`：确认服务器上 Agent 在运行、端口已放行，并且这个网页是 http 打开的」 |
+| 地址连不上 | 显示地址和排查提示。当前 `hosts-store.ts` 仍提示检查网页是否用 http 打开，排查时还需对照实际 TLS、端口和允许来源，不能据此要求用户降级 |
 | 被限流 | 「尝试太频繁，请一分钟后再试」 |
 | 设备被撤销（关闭码 4003 或 `REVOKED`） | 这台服务器标记为「已被移除」，凭证删除；列表和设置里显示「这台设备已在服务器上被移除，重新配对后才能用」 |
 | 凭证失效（`UNAUTHENTICATED`） | 同上，文案「登录已失效，请重新配对」 |
@@ -157,13 +147,13 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 - 圆角 18 的卡片，浮在底部，避开键盘和安全区。上面是多行文本，最多长到 6 行后内部滚动；下面一行左侧是模型和权限的小胶囊（显示「服务器默认」或当前模型名），右侧圆形主按钮。
 - **主按钮**：有文字是发送（墨色实心向上箭头）；没文字且正在运行或等审批时是停止（墨色实心方块，`tasks.command { op: "stop" }`）；其余置灰。手机上回车换行，只能点按钮发送；宽屏回车发送、Shift+回车换行。
 - **运行中发送**：Host 自动排队。排队的消息显示在输入框上方的小托盘里，每条一行，右侧「撤回」（`tasks.command { op: "cancel" }`）。
-- 断线时保留已有队列，禁用「撤回」和「继续发送」。重连后恢复可用，已暂停的队列仍需手动继续。
-- 输入文字且可以提交时，任务运行中或队列暂停且仍有待发任务，主按钮提示「加入队列」。暂停但已清空时提示「发送」，由 Host 自动继续。
+- 断线时保留已有队列，禁用「撤回」和「继续发送」。重连后恢复可用。暂停标记即使在队列为空时也可以显示「继续发送」。
+- 有待发任务的暂停队列收到新消息时追加到队尾，按钮提示「加入队列」，需显式继续。没有积压时提示「发送」。仅当没有活动运行、维护、执行中或已领取任务时，Host 接纳新消息可一并解除暂停。详见[任务生命周期](../agent-plugin-runtime/agent-task-run-lifecycle.md)。
 - **小菜单**（点左下胶囊，从输入框上方弹出）：
   - 模型：第一项「跟随服务器（默认模型名）」，下面是 `host.describe().models`。选择调用 `tasks.command { op: "configure", configuration: { model } }`；选「跟随服务器」发 `model: null`（省略是保留，null 是清除）。只有用户选择时才发，打开、刷新、切换会话都不写配置。
   - 权限模式：自动 / 替我审批 / 完全权限（`default` / `auto-review` / `full-access`），文案和桌面端 `permissionModeLabel` 一致，每项一句说明；切到完全权限前二次确认，文案同桌面端。选择调用 `sessions.update { patch: { permissionMode, expectedRevision } }`，`CONFLICT` 时重取 revision 再试一次。
 - **占位**：「继续补充，或等它做完…」（运行中）/「继续追问…」（空闲）/「告诉 Agent 应该怎么做…」（刚拒绝了审批，并自动聚焦）/「等待审批…」（等审批，输入框可用）/「已断开，正在重连…」（不可发送，草稿保留）。
-- 草稿按会话存 `sessionStorage`；`tasks.submit` 的 `submissionId` 用 `crypto.randomUUID()`，重试沿用。
+- 草稿按会话存 `sessionStorage`。`submissionId` 由 `crypto.getRandomValues` 生成 UUID v4。当前会话对回执未知、去首尾空白后正文相同的重试可复用 ID，包括断线后在原页面重试。不要依赖刷新或另建会话仍复用。
 
 ### 6.4 切换服务器
 
@@ -177,7 +167,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 - 服务器一组：列出全部服务器（同 6.4 的行，右侧箭头），点进去是服务器详情：名字（可改）、地址、本设备名、状态、配对时间，底部「断开并移除」（二次确认在页面里做，确认文案「移除后这个网页不再连这台服务器。服务器上的设备记录要用 `actspace-agent revoke` 删除。」）。下面「＋ 添加服务器」。
 - 外观一组：跟随系统 / 浅色 / 深色分段控件。
-- 最下面一行小字：「ActSpace 手机端 · 网页版本号 · 连接未加密，只在信任的网络使用」。
+- 底部同样使用固定的明文警告「ActSpace 手机端 · 网页版本号 · 连接未加密，只在信任的网络使用」。
 
 ### 6.6 界面出错
 
@@ -235,14 +225,14 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 - 设备凭证等于那台服务器的完整访问权，存在 `localStorage`：网页不加载任何第三方脚本；Markdown 不渲染 HTML；不用 `dangerouslySetInnerHTML`（代码高亮除外，只用转义后的文本）。
 - 不在浏览器保存模型 Key。设备管理在服务器上：`actspace-agent devices` 查看，`actspace-agent revoke` 撤销，撤销后网页立刻断开并显示「已被移除」。
 - CSP 写在 `index.html` 的 `<meta http-equiv="Content-Security-Policy">` 里，静态服务器不用另配：`default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'`（`connect-src` 放行 `ws:` 是因为要连任意服务器）。部署说明写进 `apps/web/README.md`。
-- 明文连接的风险写在连接页和设置页（见 5、6.5）。
+- 连接页和设置页的明文提示尚未随实际协议切换，不能用它判定连接是否加密。按第 3.1 节核对目标和部署，相关文案见[待处理项](../../exec-plans/tech-debt-tracker.md)。
 
-## 11. 要改的地方
+## 11. 实现入口
 
 | 位置 | 改动 |
 | --- | --- |
 | `packages/host/agent-host/src/{config,server}.ts` | `allowedOrigins` 接受 `"*"` 和 `http://` 来源 |
-| `apps/cli/src/runtime-v2/seed-home.ts` | 种子配置默认 `allowedOrigins: ["*"]` |
+| `apps/cli/src/runtime-v2/seed-home.ts` | 服务器种子与本机种子按启动目标分别初始化允许来源 |
 | `apps/web/src/connection/` | 多台服务器：每台一个连接，全部保持连接；连接码解析；撤销和失效按服务器处理 |
 | `apps/web/src/pages/` | 按第 6、7 节重做连接页、列表、会话页、输入框、服务器切换面板、设置；去掉第 2 节「不做」里的功能 |
 | `apps/web/src/styles/`、`ui/` | 去掉轻玻璃，换成甲 |
@@ -262,10 +252,10 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 | 4 | 新建会话 | 列表底部输入框直接新建，用服务器默认，不选工作区和模型 |
 | 5 | 风格 | 甲 延续桌面端 |
 | 6 | 审批怎么出现 | (a) 对话里的卡片 + (c) 别的会话从底部弹出；卡片用甲-3 |
-| 7 | 网页放哪 | 单独部署，不和 Agent 同机；网页用 http |
-| 8 | Agent 允许哪些网页来连 | 不限来源（`"*"`），靠配对码和设备凭证 |
+| 7 | 网页放哪 | 可独立部署，页面和连接协议见第 3.1 节 |
+| 8 | Agent 允许哪些网页来连 | 由启动方式、`allowedOrigins` 和传输决定，连接后仍需认证 |
 | 9 | 多台服务器 | 支持；全部保持连接，任何一台的审批都弹出 |
-| 10 | 推送 | 这一版没有，网页关掉收不到；https 以后再做 |
+| 10 | 推送 | 目前只有页面内提醒，连接协议与系统推送分开验证 |
 | 11 | 代码 | 在 `apps/web` 上改，界面换成甲 |
 | 12 | 只当「手」时的统计 | 保留只读的 stats-read-model |
 | 13 | 开发部署 | 不发 npm，脚本打包后 scp 到服务器安装 |

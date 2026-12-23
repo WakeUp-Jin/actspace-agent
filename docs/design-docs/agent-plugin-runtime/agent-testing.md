@@ -146,13 +146,18 @@ src/test/golden/
 
 ## 默认验证顺序
 
+新工作树安装依赖后，先构建工作区依赖和 CLI，再构建 Electron 主进程与预加载脚本。只跑全量测试时，依次执行 `pnpm build:deps`、`pnpm --filter @actspace/desktop build:electron`、`pnpm test`。[桌面转发](../../../scripts/test/desktop-forwarding.test.mjs)和 [Space 重启](../../../scripts/test/v2-space-restart.test.mjs)直接导入 `apps/desktop/dist-electron/main` 下的模块。相关源码变化后要重新构建。
+
+完整检查中，根目录的 `pnpm typecheck` 已包含 `pnpm build:deps`，桌面类型检查使用 `--noEmit`，还需要单独执行 `build:electron`。
+
 ```sh
 pnpm check:docs
 pnpm check:repo
+pnpm typecheck
 pnpm check:packages
 pnpm check:package-cutover -- --strict
 pnpm check:v2-legacy-removal -- --strict
-pnpm typecheck
+pnpm --filter @actspace/desktop build:electron
 pnpm test
 pnpm build
 ```

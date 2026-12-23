@@ -35,16 +35,16 @@ popover 宽 304px，每次打开刷新环境状态，workspace 变化时清空�
 
 ### 创建并切换分支
 
-模态窗口，标题「创建并切换分支」；输入框「分支名称」预填 `actspace/<session-title-slug>` 且可完整编辑；「默认前缀」允许把前缀保存为本机偏好（renderer localStorage，不进跨进程 settings）。main 用 `git check-ref-format --branch` 校验后执行 `git switch -c <name>`；按钮「创建并切换」，成功后刷新 Environment、Composer 和 Review。
+模态窗口，标题「创建并切换分支」；输入框「分支名称」预填 `actspace/<session-title-slug>` 且可完整编辑；「默认前缀」允许把前缀保存为本机偏好（renderer localStorage，不进跨进程 settings）。本机 Host 用 `git check-ref-format --branch` 校验后执行 `git switch -c <name>`；按钮「创建并切换」，成功后刷新 Environment、Composer 和 Review。
 
 ### 提交或推送（统一 Git 面板）
 
 宽约 420px 的对话框（顶层 overlay，不被 popover 圆角裁切），不再先展开多级菜单：
 
-- 顶部是当前分支（detached HEAD 时是「新分支」并默认进入新分支模式、预填 `actspace/<session-title-slug>`）和 `+N -M`；下方「提交说明」留空时 main 用本地确定性规则生成默认 message（不调用付费模型）。
-- 「包含未暂存的变更」默认勾选：`git add -A` + `git commit -m <message>`；取消勾选只提交已暂存内容，没有 staged changes 时明确返回 nothing to commit。
-- 底部「提交」（macOS 用 ⌘↵，Windows 和 Linux 用 Ctrl+Enter）、「提交并推送」、「推送」；没有可提交变更时禁用前两项，推送按分支 / upstream 状态决定是否可用。detached HEAD 下提交会先创建用户填写的新分支再提交，推送不隐式创建分支。commit hook 失败时保留 Git 状态，不跳过 hook、不自动 reset。
-- 推送：已有 upstream 用普通 `git push`；无 upstream 且单 remote 用 `git push -u <remote> <branch>`；多 remote 先弹「选择远程仓库」，不猜目标；无 remote 报 `No Git remote configured`，不自动新增。推送失败展示脱敏后的 Git 错误，不重试、不 force、不 pull、不 rebase。「提交并推送」中提交成功而推送失败时，必须区分「本地提交已完成」和「推送未完成」。
+- 顶部是当前分支（detached HEAD 时是「新分支」并默认进入新分支模式、预填 `actspace/<session-title-slug>`）和 `+N -M`；下方「提交说明」留空时 本机 Host 用本地确定性规则生成默认 message（不调用付费模型）。
+- 「包含未暂存的变更」默认勾选。预检和 `git add -A -- .` 限定当前目录。取消勾选时需要该范围内已有暂存变更。**提交范围**　服务执行 `git commit -m <message>` 时未限定路径。如果工作区只是仓库的一个子目录，仓库其他目录已暂存的内容也可能一起提交。操作前应核对整个暂存区，见[技术债](../../exec-plans/tech-debt-tracker.md)。
+- 底部有「提交」（macOS 用 ⌘↵，Windows 和 Linux 用 Ctrl+Enter）、「提交并推送」、「推送」。没有可提交变更时禁用前两项。推送按钮可用性还取决于忙碌状态和分支，不能据按钮推断远程目标或写权限有效。detached HEAD 下提交需先创建分支，单独推送不隐式创建。hook 失败保留 Git 状态，不自动重置。
+- 提交并推送会在建分支或提交前先解析推送目标。单独推送时，已有 upstream 用普通 `git push`；无 upstream 且单 remote 用 `git push -u <remote> <branch>`；多 remote 先弹「选择远程仓库」，不猜目标；无 remote 报 `No Git remote configured`，不自动新增。推送失败展示脱敏后的 Git 错误，不重试、不 force、不 pull、不 rebase。「提交并推送」中提交成功而推送失败时，必须区分「本地提交已完成」和「推送未完成」。
 - 操作结果以反馈行呈现在 Environment popover 底部（如「已提交 abc123」「已推送 main」「已创建并切换到 …」）。
 
 ### 来源
@@ -53,13 +53,10 @@ popover 宽 304px，每次打开刷新环境状态，workspace 变化时清空�
 
 ## 进程与安全边界
 
-```text
-renderer UI → typed preload IPC → main workspace environment service
-  → 校验过的 workspace 目录 → execFile("git", argv, { cwd }) / execFile("/usr/bin/open", argv)
-```
+[桌面 Main](../../../apps/desktop/src/main/ipc/direct.ts)把结构化请求交给[本机 Host](../../../packages/workspace/workspace/src/plugin.ts)。Host 用固定参数执行 Git，限制输出、超时并处理错误。打开外部应用等原生动作由 Main 负责。Renderer 不执行 Git，也不能自选任意应用参数。
 
-- renderer 不直接访问文件系统、执行 Git 或打开任意绝对路径；main 每次请求重新解析 workspace，确认它是存在的目录且已登记在 workspace registry / session 中，renderer 不能把任意本机目录提升为 Git 写操作目标。
-- Git 与 `open` 只用参数数组，不经 shell，不接受 raw argv；stdout / stderr 有上限和 timeout，错误正文裁剪并去掉绝对路径等不必要细节后才返回；分支名交给 Git 校验，commit message 作为单个 `-m` 参数。
+- 环境和 Review 查询可以解析已登记、已发布或有效的会话工作区。分支创建、切换、提交和推送必须解析到已登记或已发布目录。详见[工作区访问入口](../../SECURITY.md)和[Review 数据源](../core-review-change-sources.md)。
+- 工作树能读不保证能写。当前菜单主要根据仓库、分支、变更和忙碌状态判断按钮，未完整预判服务端目录授权。生成工作树、其他已登记工作树的菜单与实际操作需分别实机验证。
 - 本功能不修改 Git 用户身份、remote URL、credential helper、hooks 或 `.git/config`（唯一例外：`push -u` 写当前分支 upstream）。
 
 ## 状态、并发与可访问性

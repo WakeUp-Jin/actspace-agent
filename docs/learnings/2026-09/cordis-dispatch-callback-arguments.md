@@ -6,21 +6,23 @@
 
 ## 关键语义
 
-Cordis 的 `events.dispatch()` 会原地消费传入数组：先移除可选 carrier，再移除事件名，剩下的数组正是 listener 参数。正确模式是复用同一个数组：
+在当时的手动派发实现中，`events.dispatch()` 会原地消费参数数组，先移除可选 carrier 和事件名，再把余下的参数交给监听者。下面演示这个调用约定。
 
 ```ts
-const args = [carrier, "session/checkpoint", payload];
-const callbacks = ctx.events.dispatch("emit", args);
+const args = [carrier, "session/event", payload]
+const callbacks = ctx.events.dispatch("emit", args)
 const results = await Promise.allSettled(
-  callbacks.map((callback) => callback(...args)),
-);
+  callbacks.map(async callback => callback(...args)),
+)
 ```
 
 不要把数组复制后交给 `dispatch`，再用未被消费的原数组调用 callback；那会把 carrier 和事件名误传给业务 listener。也不要在 `dispatch` 之后再次 `slice(1)` 或 `slice(2)`；此时它们已经被移除了。
 
-## 为什么值得手工分发
+## 同步抛错也需要隔离
 
-通知事件需要逐 listener containment：一个 observer 同步抛错或 Promise reject，不应阻止其他 observer。必需事件则需要确认至少有一个 handler，并等待所有 handler 后传播失败。这两种语义都可以复用 Cordis 的过滤结果，但调用 callback 的参数规则必须与 Cordis 自己的 `emit/parallel` 完全一致。
+`callbacks.map(callback => callback(...args))` 中第一次同步抛错就会打断遍历，外层 `allSettled` 接不到完整数组。示例里的异步包装将每个同步异常转成对应的 rejection。
+
+当前通知直接在注册时用 `containNotification(ctx, listener)` 隔离和记录异常。必须成功的持久化屏障调用 `session.checkpoint.flush()` 并等待结果。具体约定见[事件与通知](../../design-docs/agent-plugin-runtime/agent-spec-cordis-event-abi-and-eventhub-retirement.md)。
 
 ## 自检
 

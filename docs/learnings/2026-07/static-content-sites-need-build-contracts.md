@@ -4,18 +4,20 @@
 
 来源：`docs/histories/2026-07/20260727-2300-implement-actspace-site.md`、`docs/histories/2026-07/20260729-1140-public-roadmap-page.md`、[补充 ActSpace Agent 工程博客](../../histories/2026-07/20260728-1858-add-agent-blog-articles.md)
 
-静态生成不代表运行时简单，复杂度只是提前到 build time。站点进入 monorepo、读仓库 Markdown、部署到 project Pages、支持手动主题后，容易出错的不是卡片 CSS，而是四个边界没有显式契约：
+站点在构建时读取仓库 Markdown，还要适应 monorepo 的依赖布局和项目站点的部署路径。复查时沿下面四个边界逐项验证。
 
 | 边界 | 要回答的问题 |
 |---|---|
 | 数据 | 内容从哪来、怎样验证、失败是否阻止发布 |
 | 路径 | 源码位置、构建 cwd、站点 base、最终 URL 如何对应 |
 | 资源 | 图片固有尺寸、CSS 响应式尺寸、部署资源路径谁负责 |
-| 主题 | 语义 token、第三方代码高亮、system 模式是否用同一状态 |
+| 主题 | 站点和第三方代码高亮是否遵循同一主题设置 |
 
 ## 1. 数据：用 AST 把 Markdown 变成可验证数据源
 
-正则不适合承担 GFM 表格、inline code、强调、链接和源码行号。流程：`remark-parse + remark-gfm` → 选 `heading(depth=2, YYYY-MM)` → 选表头精确匹配的 `table` → 校验日期/月份/必填单元格 → sanitize inline Markdown → `ReleaseEntry[]` → 静态页面。解析错误应让构建失败：更新页静默跳过一行，发布仍显示成功，用户看到的是旧数据或缺失数据；内容 schema 是产品契约，违反它与 TypeScript 编译错误无本质区别，且每行要有明确错误位置。静态站也会处理不可信 Markdown：只渲染需要的 inline 节点并 sanitize，比开启 raw HTML 后依赖作者自律可靠。
+发布说明按[读者的阅读顺序](public-changelog-content-model-should-match-reading-order.md)组织。站点解析器从二级月份、三级日期与标题、四级分类和其下的列表建立数据模型。保留源码行号以便构建报错时定位。旧表格只用于解释迁移动机。维护格式和发布前检查见[发布记录指南](../../releases/README.md)。
+
+[行内渲染器](../../../apps/site/src/lib/releases/render-inline-markdown.ts)将 Markdown 节点转成 HTML 节点树后先用 `rehypeSanitize` 过滤，再补中英文空格并序列化。改解析器时保留这一步，检查链接、强调和行内代码的输出。
 
 ## 2. 路径：monorepo 有三种“根”
 
@@ -37,9 +39,9 @@ Sharp：严格依赖布局（pnpm）下没直接安装 Sharp 会 `MissingSharp`�
 
 图片尺寸：HTML 的 `width/height` 防布局抖动，但响应式 CSS 只改 width 时 height 仍保留固有像素值，全局 `img { height: auto }` 是关键配套。验证：构建 HTML 的最终 `src`、浏览器中 `naturalWidth`；懒加载图片刚打开时 `complete: false, naturalWidth: 0`，滚动触发后再判断；资产目录/配置迁移后重启 dev server 再验收。
 
-## 4. 主题：状态要传播到第三方产物
+## 4. 主题要传给第三方组件
 
-站点用 `html[data-theme]` 手动切换，而代码高亮器默认只生成 `prefers-color-scheme` CSS，两者各自正确、组合后出现“页面已变暗、代码仍浅色 token”的低对比度：
+[当前站点布局](../../../apps/site/src/layouts/BaseLayout.astro)将 `data-theme` 和 `color-scheme` 都固定为浅色。下面记录旧版手动切换时的问题。页面选了深色，代码高亮器却只按操作系统偏好着色，导致代码和背景对比度过低。当时用下面的 CSS 让高亮器跟随页面选择。
 
 ```css
 html[data-theme="dark"] .astro-code span { color: var(--shiki-dark) !important; }
@@ -48,11 +50,11 @@ html[data-theme="dark"] .astro-code span { color: var(--shiki-dark) !important; 
 }
 ```
 
-任何有独立主题状态的第三方输出（图表、编辑器、代码高亮、嵌入组件）都要显式接入产品主题。
+重新引入主题切换时，逐个核对图表、编辑器、代码高亮和嵌入组件。检查用户选择与系统偏好不一致的情况。
 
 ## 5. 视觉验收
 
-类型检查与静态构建证明不了 Hero 没遮挡：至少在一个桌面、一个移动 viewport 检查真实 production preview，验证滚动宽度、主题和交互状态。
+在桌面和移动尺寸各打开一次生产构建的预览，实际检查首屏遮挡、横向溢出、浅色页面上的代码对比度和交互状态。
 
 ## 自检
 

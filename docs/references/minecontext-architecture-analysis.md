@@ -1,8 +1,8 @@
 # MineContext 架构分析：上下文分类体系与主动推送机制
 
-> **参考来源**：[MineContext](https://github.com/anthropics/MineContext)（字节跳动开源的主动式上下文感知 AI 个人助手）
+> 本文是外部系统的源码研究快照。可对照 [volcengine/MineContext](https://github.com/volcengine/MineContext) 和其中的 [ConsumptionManager](https://github.com/volcengine/MineContext/blob/main/opencontext/managers/consumption_manager.py)。原记录未注明提交或版本，无法确认下文所用的具体快照。分类名称、推送频率和实现路径均指调研时所读源码。
 >
-> **本地源码位置**：`/Users/wakeup-jin/Desktop/code-project/back-code/MineContext`
+> ActSpace 的当前上下文设计从[上下文引擎](../design-docs/上下文管理引擎设计/agent-context-engine.md)进入。
 
 ---
 

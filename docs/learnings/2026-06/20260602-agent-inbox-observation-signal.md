@@ -4,9 +4,9 @@
 
 ## 是什么
 
-Agent inbox 是一种轻量的跨 Agent 通信模式：写入方只把“希望另一个 Agent 后续观察的线索”追加到本地文件，读取方在自己的运行节奏里主动读取、归纳和决定是否行动。
+这个例子来自已退役的 Kairos。写入方只追加希望对方观察的线索，读取方在自己的运行节奏里决定是否行动。把这种可延迟、可忽略的信号与需要交付结果的任务分开，才能选对重试、回执和恢复方式。
 
-这次 Kairos V0 用两份 Markdown 文件表达这个模式：
+当前后台完成通知见[后台任务](../../design-docs/collaboration/agent-background-tasks.md)，Space 成员通信见[Space 概念与决策](../../design-docs/多智能体协作/agent-space-概念决策.md)。下面两份 Markdown 文件仅用于复盘当时的设计。
 
 ```text
 <userData>/kairos/inbox/main-agent.md

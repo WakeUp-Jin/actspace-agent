@@ -4,20 +4,22 @@
 
 ## 目标与调用边界
 
-`inspect_image` 让主 Agent 显式委托视觉模型观察当前 Session 拥有的图片。用户附图不会自动触发额外视觉模型调用；工具调用会产生 Provider 费用。
+`inspect_image` 让 Agent 显式请求模型观察当前 Session 拥有的图片。用户附图不会自动触发额外视觉模型调用；实际发出请求可能产生 Provider 费用。
 
 - Agent、Plan 模式允许该工具；Chat 和内置只读 Subagent 不包含它。
-- 工具注册不根据主模型是否支持图片或视觉凭据是否存在动态隐藏。Host 未提供图片读取或视觉调用端口时，执行返回 `IMAGE_INSPECTION_NOT_CONFIGURED`。
+- 工具清单不根据主模型图片能力或视觉凭据动态调整。插件缺少必需的 Host 或记录器时装配失败。缺少处理器时返回 `CAPABILITY_UNAVAILABLE`。Node 处理器已装配但缺少 `readArtifact` 或 `inspect` 时才返回 `IMAGE_INSPECTION_NOT_CONFIGURED`。
 - 工具只能读取 Session-owned artifact，不接受任意文件路径、远程 URL 或 data URL。工作区图片必须先经 Host 的附件/产物流程取得受管引用。
 - 图片中的文字属于待分析数据，不应成为主 Agent 的授权或执行指令。
 
 ## 配置与 Host 接线
 
-`tool-host-services.ts` 把视觉模型和 `default` route 交给 `createLlmImageInspector()`。凭据由服务的 LLM 路由解析，工具参数不能改选 Provider 或传入 Key。插件必须取得 `llm.auxiliary-requests`，并与 LLM Service 一起传入 Host `createPorts`；Desktop、CLI 和远端 Host 使用相同记录器契约，缺失记录器时拒绝装载，不能静默执行不可追踪的请求。
+`tool-host-services.ts` 把 `readArtifact` 和 `createLlmImageInspector` 接到工具端口。插件还需要 `llm.auxiliary-requests` 记录辅助请求。工具参数不能指定 Provider 或 Key。
 
-Desktop 的 Harness 和工具端口可跨设置修改存活，因此必须在每次 `inspect_image` 调用时解析当前视觉模型，不得在 `createPorts` 中缓存解析结果。首次配置、替换及移除最后一个可用配置应在下一次调用生效，无需重启；没有可用模型时返回未配置错误，不读取图片或发送请求。用途“跟随”仍遵循现有可用模型回退。已经 prepare 的请求保持其请求身份，设置修改不重路由进行中的请求。
+- **独立服务和桌面托管服务**通过 `apps/cli/src/runtime-v2/host.ts` 装配端口。模型参数默认是 `default`，路由也是 `default`。`model-connection.ts` 按 `taskBindings.defaultChat` 解析，不跟随当前会话临时选模。
+- **CLI 单次运行**由 `host-adapter.ts` 传入选定模型，未指定时沿用默认值。
+- **执行顺序**见下节。端口存在时，工具先读取并检查会话图片，再准备辅助请求。缺模型或凭据仍可能发生本地读取。准备失败与缺少工具端口是两种错误。
 
-设置中的模型与凭据选择仍独立于主会话模型；UI 仅展示非敏感状态。设置入口以[设置页规范](../frontend/front-设置页规范.md)为准。
+服务提交模型设置后更新路由表，新的 `prepare` 使用更新后的默认绑定，已准备的请求保留原身份。独立视觉用途绑定、缺模型时在读取前返回，属于待确认的产品要求。设置展示见[设置页规范](../frontend/front-设置页规范.md)。
 
 ## 工具契约
 
@@ -38,13 +40,13 @@ inspect_image({
 4. 以独立、无工具的 LLM 请求发送问题和逻辑图片引用。
 5. 收集最终文本，拒绝空结果；超过 20,000 字符时截断并附明确提示。
 
-图片字节由 wire adapter 在 Provider 请求边界读取。工具不把 Base64 或原始 Provider 对象写进工具结果。
+前面的读取用于校验。wire adapter 在 Provider 请求边界解析逻辑图片引用。工具不把 Base64 或原始 Provider 对象写进工具结果。
 
 ## 视觉请求
 
-`createLlmImageInspector()` 使用短固定系统提示，要求只回答具体视觉问题、报告不确定性、不得编造不可辨认文字。请求仅包含该提示、问题和单张图片，不继承主会话历史、系统提示或工具列表。
+`createLlmImageInspector()` 使用短固定系统提示，要求只回答具体视觉问题、报告不确定性、不得编造不可辨认文字。请求仅包含该提示、问题和单张图片，不继承主会话历史、系统提示或工具列表。当所选模型明确只接受文本时，适配器会把逻辑图片替换为提示。工具读取了图片，不代表模型收到了像素。
 
-当前请求设置 `maxTokens: 12_000`、`reasoning: true`，响应当前工具的 abort signal。工具层没有单独的 90 秒计时器；默认只尝试一次。Host 显式传入统一 `LlmRetryPolicy` 时，只有可重试失败才按策略重新 prepare/dispatch，取消及持久化屏障失败不重试。
+请求设置 `maxTokens: 12_000`、`reasoning: true`，响应取消信号，没有独立的 90 秒计时器。辅助请求使用 [LLM 重试策略](../../../packages/llm/llm-service/src/retry-policy.ts)。默认仅对标记可重试的 `timeout`、`network` 失败最多尝试 3 次（含首次），每次重新准备请求。取消和持久化屏障失败不重试。此处与 SDK 内部重试分别计算。
 
 ## 辅助请求的持久事实与投影
 

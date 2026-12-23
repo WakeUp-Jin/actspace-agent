@@ -8,24 +8,25 @@
 | --- | --- | --- |
 | 图片 / 普通文件附件 | panel 内、输入框上方的 tile | 独立附件，不进入正文，见聊天输入框规范「附件」 |
 | 回复批注 | Composer 上方一个「N 条批注」胶囊；回复里的高亮与编号圆点 | 对某条助手回复的 anchored reference，发送前属于草稿，发送后成为用户消息的结构化内容 |
-| `@` 文件引用 | 正文光标处的 inline 引用 | 只带工作区相对路径，不静默读文件 |
+| `@` 文件引用（目标） | 正文光标处的 inline 引用 | 只带工作区相对路径，不静默读文件 |
 
 - 引用文字、批注和评论一律按不可信文本用 React text children 渲染，不用 `dangerouslySetInnerHTML`；文件名与路径不当作 HTML。
 - 批注不伪装成文件附件，也不并入正文字符串；不通过修改历史助手 Markdown 写入批注。
 
 ## 2. 数据契约
 
-契约真源是共享包 `packages/util/shared/src/composer-content.ts` 与执行计划 P0 内容块契约，这里只写前端依赖的要点。
+内容模型见 [composer-content.ts](../../../packages/util/shared/src/composer-content.ts)，提交前校验见 [composer-reference-validation.ts](../../../packages/util/shared/src/composer-reference-validation.ts)。
 
-- 发送、草稿、历史都只用 `{ text, fileReferences, responseAnnotations }`；不跨 IPC、不持久化编辑器 document。
+- 引用随 `text`、`fileReferences`、`responseAnnotations` 提交。附件和配置单独传递，编辑器 document 不跨 IPC，也不写入会话。
 - `FileReference`：`relativePath`（POSIX、相对 session workspace、不以 `/` 开头、不含 `..`）+ `displayName`（仅展示，不是身份）。
 - `ResponseAnnotationReference`：`annotationId`、`assistantMessageId`（回复的 `MessageBlock.id`）、`selectedText`、`startOffset` / `endOffset`（「可批注可见文本」的 UTF-16 偏移，start < end）、`prefixContext` / `suffixContext`、可选 `comment`。
-- 上限（`COMPOSER_REFERENCE_LIMITS`）：文件引用 20 条、相对路径 1024 字符、显示名 255；批注 20 条、选中文本 8000 个码点、评论 2000 个码点、前后文各 64 个 UTF-16 码元。超限在本地给出明确提示，不静默截断。
+- 上限（`COMPOSER_REFERENCE_LIMITS`）：文件引用 20 条、相对路径 1024 字符、显示名 255；批注 20 条、选中文本 8000 个码点、评论 2000 个码点、前后文各 64 个 UTF-16 码元。校验器会截短文件显示名。其余超限或格式错误按具体校验结果处理。
 - 持久化：用户消息以 surface content 块写入 journal，新增 `file-reference`、`response-excerpt` 两种块；模型文本由 `toLlmContent` 渲染（同一条消息的文件引用合并成一段），context 用量自动计入；旧 session 天然兼容，投影后 `MessageBlock.user` 多出 `fileReferences` / `responseAnnotations`。
 - 模型可见内容只有文件相对路径、选中原文和用户评论，不含内部消息 id、编号或 UI 文案；日志只记数量、长度和校验结果，不记引用正文。
-- 校验在 main / Host：文件引用按 session 的 workspace 重新解析，字面 + realpath 双重校验，拒绝绝对路径、`file://`、远程 URL、符号链接逃逸和非普通文件；批注校验 `assistantMessageId` 属于当前 session、长度在上限内，失败返回结构化错误（`ComposerReferenceIssue`）。文件引用不绕过权限：Agent 真正读取仍走 `read_file` / `grep` 等工具及审批。
-- Chat 形态：`@` 关闭且 main 拒绝文件引用；回复批注在 Chat 中可用。
-- 草稿：只在应用运行期间存在于 `SessionLocalStore`，按 sessionId 隔离，不写 Journal；发送成功清空，发送失败完整恢复正文、附件和批注（校验原会话 ID）。引用的源回复暂不在已加载窗口时草稿仍保留，加载后再定位。
+- [Host 提交入口](../../../packages/host/agent-host/src/plugins/tasks.ts)在导入附件和接纳任务前校验引用。文件必须位于已登记或发布的会话工作区内，检查路径、真实路径和普通文件类型。引用不授予读取权限，Agent 真正读取时仍走工具和审批。
+- Host 用 `agentMode ?? agentForm` 判断 Chat，拒绝文件引用，允许回复批注。批注使用独立的 `annotationId`（`ann_…`）。来源回复的 `assistantMessageId` 须为 `v2-<序号>`，对应本会话里的助手消息追加或替换事件。校验来源、长度和结构，不能据此推定所选字句已与原文逐字比对。
+- 校验器返回 `ComposerReferenceIssue`。Host 以 `FORBIDDEN` 携带问题代码，当前桌面提交链路没有将完整 issue 回传给表单。
+- 普通草稿在内存里按会话隔离。提交后明确拒绝时恢复原会话的草稿。回执未知时，桌面会在 `localStorage` 保留待确认的提交，先核对接纳结果再处理。尚未加载源回复时保留批注，加载后再定位。
 
 ## 3. 回复批注（已实现）
 
@@ -70,7 +71,7 @@
 
 ## 4. `@` 文件引用（目标设计，未实现）
 
-现状：Composer 正文仍是原生 `textarea`；仓库里只有 `ProseMirror` 依赖与 `test/editor-poc.test.tsx` 的可行性验证，没有 `@` 菜单，也没有 `file_mention` 节点。initial 形态 placeholder 暂不提 @，PB 落地时再加「@ 引用文件」（见 [聊天输入框规范](front-聊天输入框规范.md)）。实施前以下方案视为目标，不是当前行为。
+当前 Composer 用原生 `textarea`，`test/editor-poc.test.tsx` 仅验证编辑器可行性。输入框还没有 `@` 菜单或 `file_mention` 节点。启用前不在占位文案中提示「@ 引用文件」。下文是目标交互，进展见[技术债登记](../../exec-plans/tech-debt-tracker.md)。
 
 ### 4.1 编辑器
 

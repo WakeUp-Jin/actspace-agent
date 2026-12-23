@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-本文档定义 Browser 工具、Go Bridge 与 Chrome Extension 的当前集成边界。62 条 canonical command 由 Go registry 管理；capability ready 时注册 11 个工具，模型可见集合由 Agent mode 白名单、registry 和调用范围共同决定。连接、启动、打包的真实 Chrome 验收没有全部完成，缺口登记在 `docs/exec-plans/tech-debt-tracker.md`「Browser Use 遗留」。
+本文档定义 Browser 工具、Go Bridge 与 Chrome Extension 的当前集成边界。62 条 canonical command 由 Go registry 管理；capability ready 时注册 11 个工具，模型可见集合由 工具的模式声明、registry 和调用范围共同决定。连接、启动、打包的真实 Chrome 验收没有全部完成，缺口登记在 `docs/exec-plans/tech-debt-tracker.md`「Browser Use 遗留」。
 
 ## 设计决策
 
-### 选定方案：薄集成 + 长连接 Socket + Go Bridge 承担高层逻辑
+### 选定方案：薄集成 + 本机 IPC 长连接 + Go Bridge 承担高层逻辑
 
 ```
 packages/browser/tool-browser       Go command engine          Injected JS          Chrome Extension
@@ -50,7 +50,7 @@ packages/browser/tool-browser/src/
 
 职责：
 - 注册浏览器工具到 tool registry，遵守现有 approval/permission 流程
-- 维护与 Go bridge 的 socket 长连接
+- 维护与 Go bridge 的本机长连接
 - 发送版本化 JSON 请求，按 id 接收响应
 - 管理连接生命周期（第一次调用时连接，Turn 结束时关闭）
 - 提供 sessionId/turnId 上下文
@@ -109,7 +109,7 @@ browser-bridge/apps/cli/
 ```
 browser-bridge/apps/chrome-extension/
   ├── src/background.js    ← Service Worker（命令处理）
-  ├── src/content-cursor.js ← Content Script（光标渲染）
+  ├── src/cursor-overlay.js ← 由扩展注入的光标渲染脚本
   └── manifest.json
 ```
 
@@ -117,7 +117,7 @@ browser-bridge/apps/chrome-extension/
 - 接收 Go bridge 的 primitive RPC 请求
 - 调用 Chrome API（`chrome.tabs`、`chrome.debugger`、`chrome.history`、`chrome.tabGroups`、`chrome.downloads`）
 - 管理 Tab Group（创建、命名、颜色、deliverable 分组）
-- 渲染 Agent 光标动画（content script）
+- 通过 CDP 向受控页面注入光标脚本
 - 推送 CDP 事件和下载通知给 Go bridge
 
 不做：
@@ -128,13 +128,13 @@ browser-bridge/apps/chrome-extension/
 
 ### Runtime ↔ Go bridge
 
-每个 Chrome 扩展实例启动独立的 Native Host，在当前用户私有目录发布实例 ID、版本和通信地址。Unix 使用独立域套接字。Windows 使用当前用户专用的本地命名管道，Go 助手先验证实例文件与管道的所有者及访问控制列表，再通过 `native-instances --json` 报告在线实例。Windows 选择请求由同一助手写入，仅返回与扩展点击对应的随机值摘要供客户端比对。
+每个 Chrome 扩展实例启动独立的 Native Host，在当前用户私有目录发布实例 ID、版本和通信地址。Unix 使用独立域套接字。Windows 使用当前用户专用的本地命名管道，Go 助手先验证实例文件与管道的所有者及访问控制列表，再通过 `native-instances --json` 报告在线实例。Windows 创建选择请求时由助手返回 `nonce`，枚举实例时返回 `selectionHash` 供客户端核对选择结果。
 
-Desktop 检查实际响应的实例标识与版本，完成只读探测后绑定一个目标。没有新实例时 CLI 保留默认地址。多个在线实例不能隐式选择。已选实例掉线时等待原目标恢复，切换资料需要在目标 Chrome 点击扩展图标。
+本机 Host 的 `BrowserBridgeService` 检查实际响应的实例标识与版本，完成只读探测后绑定一个目标。没有新实例时 CLI 保留默认地址。多个在线实例不能隐式选择。已选实例掉线时等待原目标恢复，切换资料需要在目标 Chrome 点击扩展图标。
 
-Runtime 不额外启动 `abb serve`。Chrome Extension 负责拉起 Native Host；同一 Session Turn 的 Browser transport 复用已验证的目标 socket。测试可通过 `ABB_SOCKET` / `ABB_SUPPORT_DIR` 隔离路径。
+Runtime 不额外启动 `abb serve`。Chrome Extension 负责拉起 Native Host；同一 Session Turn 的 Browser transport 复用已验证的目标端点。测试可通过 `ABB_SOCKET` / `ABB_SUPPORT_DIR` 隔离路径。
 
-帧格式：
+协议版本为 `0.2.0`。请求含 `id/method/params`，响应按 `id` 对应，带 `ok` 和 `result` 或 `error`。这是自定义封包。页面内的 Locator Runtime 单独维护版本，见[命令实现](agent-browser-use-command-implementation.md)。帧格式如下。
 ```
 [4 bytes: uint32 payload length, little-endian]
 [N bytes: versioned JSON payload, UTF-8]
@@ -210,17 +210,17 @@ Turn 开始
 
 ### 断线重连
 
-如果执行中的 socket 断开，当前 Turn 的调用返回结果未知或连接丢失，不自动重放写操作。Desktop 后台继续发现原绑定实例，并在 Runtime 安全空闲后重组；新 Turn 才使用重新验证的连接。
+执行中断线时，调用可能报告结果未知或连接丢失。失效的 transport 会清理，写操作不会自动重放。后续调用可按需新建连接，本机 Host 重新探测已绑定目标，无需等待新 Turn 或重组 Runtime。
 
 ### 安装升级与状态探测
 
-Chrome Native Messaging host 可能长期运行在已注册的 `abb` 路径上，因此重新编译安装不能直接覆盖该文件内容。
+Chrome Native Messaging host 可能长期占用已注册的 `abb`。在「扩展 › 插件」准备更新时，先停用仍在线的扩展。更新后重新验证真实连接。
 
 安装流程必须遵守：
 
 1. 将新二进制复制到安装目录下的唯一临时路径。
 2. 在临时路径执行 `abb help`，验证退出码和 CLI 标识。
-3. 验证成功后通过 `rename` 原子替换正式路径，让旧 host 继续持有旧 inode，新进程读取新 inode。
+3. 验证成功后用 `replaceExecutable` 重命名替换。Unix 旧进程可继续使用旧文件。Windows 遇到特定文件占用或权限错误会有限重试，最终失败时报告错误。
 4. 验证失败时删除临时文件并保留上一版可用二进制。
 
 扩展身份必须遵守：
@@ -259,9 +259,9 @@ Chrome Native Messaging host 可能长期运行在已注册的 `abb` 路径上�
 
 ### 光标可视化
 
-Chrome Extension 的 content script 在被控制的页面上渲染虚拟光标：
+Chrome Extension 通过 CDP 在受控页面上渲染虚拟光标。
 
-- 每次 click/move 操作前，Go bridge 发 `moveMouse` 给 extension
+- Go bridge 通过 `agent_browser_bridge.backend.cursor.move` 请求扩展移动光标
 - Extension 注入 versioned `cursor-overlay.js`，并通过 `Runtime.evaluate(awaitPromise=true)` 等待 `moveTo()` 完成
 - 首次出现从 viewport 中心开始，后续操作沿用当前页面内的上次位置
 - overlay 使用紧凑短尾的黑色实心箭头、半透明细白描边和柔和蓝色光晕，箭头尖端就是真实 CDP 坐标；轨迹使用距离相关时长与轻微二次贝塞尔弯曲
@@ -280,7 +280,7 @@ Chrome 标签栏：
 ┌─────────────────────────────────────────────────────┐
 │ [用户的 tab] [用户的 tab]                            │
 │                                                     │
-│ ┌─ Research - actspace (绿色) ──────────┐           │
+│ ┌─ Research (蓝色) ──────────────────────┐           │
 │ │ [example.com] [docs.example.com]       │           │
 │ └────────────────────────────────────────┘           │
 │                                                     │
@@ -310,30 +310,26 @@ Chrome 标签栏：
 
 ### 权限分层
 
-Browser 工具在 Tool Runtime 的 permission 阶段按 Go canonical registry 的 action 元数据判断风险：
+`packages/browser/tool-browser/src/plugin.ts` 的 `browserPermission` 读取 Go 命令库生成的元数据，按以下顺序处理。
 
-- `browser_help` 只读取命令说明，不触发浏览器授权。
-- 已知只读 action 按当前模式允许；修改页面或浏览器状态的 action 在 default 模式下交给现有 ApprovalBroker 决策，full-access 遵守该模式语义。
-- 未知 action 拒绝；batch 按所有 action 的最高风险判断。Go preflight token 只绑定批次参数和 Turn，不代表用户批准。
-- 设置页的“开始连接”只授权本机组件准备，不给 Session 中的写操作通用授权。
-
-Go registry 的 `low / medium / high` risk 同时用于能力说明、批处理 preflight 与 Tool Runtime 权限判断。
-
-Go backend capability 仍可在命令执行前拒绝不可用动作；用户审批不能绕过该能力检查。
+1. `browser_help` 读取说明。工具参数校验可能先以 `INVALID_ARGUMENTS` 拒绝枚举之外的动作。进入权限判断后逐项解析，未知动作返回 `BROWSER_COMMAND_UNKNOWN`。`browser_run` 还会逐项检查分类工具开关，遇到关闭的工具返回 `BROWSER_TOOL_DISABLED`。
+2. 按命令的 `effect` 检查能力。触发下载、上传文件、写剪贴板分别检查 `browser_capability_download`、`browser_capability_file_upload`、`browser_capability_clipboard_write`。任一对应开关关闭就拒绝调用，返回 `BROWSER_CAPABILITY_DISABLED`。单次、批次和 `full-access` 都经过这一步。`wait.download` 监听下载，`io.download_path` 查询下载路径，二者的 effect 分别为 `download_observe` 和 `filesystem_metadata_read`，不受 `download` 开关控制。
+3. 全部只读则允许。含写动作时，`default` 和 `auto-review` 进入[权限模型](../execution-safety/agent-tool-permission-model.md)的审批流程。批内有高风险动作就按高风险处理，其余写操作按中风险处理。`full-access` 略过这一步审批。
+4. Go 继续检查参数、后端能力和 Session 对标签页的操作权。批处理 preflight token 绑定参数、Session、Turn 并校验有效期，不能替代审批。连接 Chrome 不会给会话授予后续所有写操作的权限。
 
 审批卡片只提供“拒绝 / 允许”两个动作。状态必须依次展示为“等待浏览器授权 → 执行中 → 完成/失败”，不得在工具开始时提前显示 `Completed`。
 
 ### 配置与持久化边界
 
-设置页保留 Browser 总开关、工具项和高风险 capability 偏好。当前 `browser-tools/src/plugin.ts` 的 permission evaluator 读取 action metadata 和权限模式，不读取 `browser_capability_*` 偏好；不能把这些 UI 开关描述为已接通的逐 action hard deny。工具是否进入本次请求，以实际 registry 和 Agent 调用门禁为准。
+插件开关决定是否加载工具。工具和能力开关由工具注册表提供给上面的权限判断。「扩展 › 插件」中的「开始连接」授权本机组件准备和目标绑定。
 
 当前没有独立远程站点策略。浏览器输出经过通用脱敏后仍可能包含页面私有内容，且会持久化；文档不能承诺“历史仅含占位符”或“恢复时必须重新读取”。截图 artifact 的保留和读取遵循 Session artifact 契约。
 
 ## 与现有文档的关系
 
-- `docs/design-docs/browser/agent-browser-use-index.md`：定义浏览器桥接层本身的架构、协议和 CLI 设计（含「Bridge：Host、协议与安装」一节）。本文档是其消费侧补充。
-- `docs/design-docs/browser/agent-browser-use-command-surface.md`：完整命令面参考。本文档引用其中命令作为实现目标。
-- `docs/design-docs/browser/agent-browser-use-command-implementation.md`：CDP 原语、实现职责和源码入口。
+- [Browser Use 索引](agent-browser-use-index.md)提供职责图与阅读路线。
+- [命令面](agent-browser-use-command-surface.md)按分类列出命令与参数。
+- [命令实现](agent-browser-use-command-implementation.md)说明 Go、扩展和页面运行时的分工。
 - `docs/design-docs/tool-system/agent-tool-preview-design-guidelines.md`：工具前端预览契约。浏览器工具的预览需遵守。
 - `docs/design-docs/execution-safety/agent-权限设计规则和原则.md`：权限分层基础。浏览器工具的 approval 需遵守。
 

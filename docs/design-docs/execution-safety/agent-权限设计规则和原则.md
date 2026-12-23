@@ -4,7 +4,7 @@
 >
 > 权限目标合同：[`agent-tool-permission-model.md`](./agent-tool-permission-model.md)。
 >
-> 当前实现入口：[`README.md`](./README.md)、[`../agent-plugin-runtime/agent-spec-tool-runtime-abi.md`](../agent-plugin-runtime/agent-spec-tool-runtime-abi.md)。基础 Runtime、once 审批与 Desktop 文件 Session Grant 已实施；旧 ToolScheduler、`checkPermissions` 和 `session.jsonl` allowlist 不是当前 API。
+> 现行入口见[执行安全索引](README.md)，具体行为由[工具权限模型](agent-tool-permission-model.md)维护。
 
 ## 目标
 
@@ -56,11 +56,11 @@ Host capability ceiling
 - 一次性或明确的 Session scope；
 - 过期、取消和重放规则。
 
-当前支持 prepared invocation `once` 与 Desktop 文件及限定 Bash 查询/构建前缀的 `session` Grant，不支持动态 Bash allowlist、project 或用户级永久授权。实现使用 strict permission event/codec，不复用 v1 `bash_allowlist_added` 或旧宽松 approval 事件。
+只批准可明确界定的操作。一次批准只对当前调用生效，后续复用必须有可检查、可撤销的授权。当前模式、审批请求、会话授权和命令前缀的实现以[工具权限模型](agent-tool-permission-model.md)为准。
 
 ### 5. Renderer 不拥有执行能力
 
-Renderer 只展示 Projection 和提交用户 decision。文件系统、进程、网络、密钥和 Browser Bridge 都由 main/CLI Host adapter 持有；批准后也由 Runtime 恢复 prepared execution，不由 renderer 直接调用 executor。
+Renderer 只展示投影并提交用户决定。服务通过 Host 端口提供执行能力，由 Runtime 在批准后恢复已准备的调用。桌面主进程负责转发和原生交互。
 
 ### 6. 生命周期归 Cordis Effect / Fiber 所有
 
@@ -74,9 +74,9 @@ Journal 记录稳定身份、状态变化、风险理由、用户 decision 和�
 
 - 明确未执行；
 - 明确成功或失败；
-- `outcome_unknown`，即副作用可能已经发生但未获得可靠结果。
+- `outcome-unknown`，即副作用可能已经发生但未获得可靠结果。
 
-`outcome_unknown` 不得自动重试，除非工具契约证明调用幂等并记录了稳定 idempotency key。
+`outcome-unknown` 不得自动重试，除非工具契约证明调用幂等并记录了稳定 idempotency key。
 
 ### 8. 输出治理与权限治理是两件事
 
@@ -91,10 +91,10 @@ Bash 是高风险 Host capability，除通用原则外还需要：
 - 复合 shell 结构不能只按首个 token 判断风险；
 - 网络、包安装、Git 写操作和工作区外写入必须进入明确策略；
 - 插件改动按会话登记。Bash 在插件仓库和自己的 worktree 里沿用工作区的审批规则。沙箱只额外放开自己的 worktree 和公共 `.git`，保护 `hooks`、`config` 和 `main` 的检出文件。文件工具仍不得写删 `.git`。评估期间保留登记，上线、拒绝或放弃后撤销；
-- abort 后若子进程状态不确定，返回 `outcome_unknown`，不伪装成普通取消；
+- abort 后若子进程状态不确定，返回 `outcome-unknown`，不伪装成普通取消；
 - stdout/stderr 流式输出受限，完整大输出进入 Artifact，而不是无限写入 Journal。
 
-当前代码已保留 Bash 硬防线和统一 Tool Runtime 边界。Desktop 可对受限字面命令生成 command_prefix 会话建议；每次复用仍重新分析参数、目录和查询路径，不能仅按首 token 放行。`auto-review` 只在原本需要询问处调用判断插件，失败回人工。
+命令复用必须重新核对参数、目录和目标。前缀匹配与自动判断的适用边界见[工具权限模型](agent-tool-permission-model.md)第 16 节及文末。
 
 ## Browser Bridge 特别规则
 
@@ -108,7 +108,7 @@ Browser Bridge 是顶层 Host capability，不是普通 workspace plugin 目录�
 - manifest、Tool ABI、Journal codec 与 Projection 的变化；
 - `allow / ask / deny` 和硬拒绝的精确边界；
 - decision 如何绑定 invocation、如何过期和防重放；
-- abort、崩溃、恢复与 `outcome_unknown` 的处理；
+- abort、崩溃、恢复与 `outcome-unknown` 的处理；
 - secret、长输出和 artifact 的脱敏策略；
 - lifecycle、卸载、Desktop/CLI parity 与人工验收门禁。
 

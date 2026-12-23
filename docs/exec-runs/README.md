@@ -1,8 +1,6 @@
 # 计划执行记录
 
-这个目录放夜间模式执行 execution plan 时产生的文档。交互模式不在这里建目录：人全程在场，进度和决定记在计划里，要人验证什么写在 PR 描述和 history 里。
-
-目录只在计划执行期间存在。人看过执行摘要、计划收尾时，它随计划一起删除（步骤见 `docs/PLANS_GUIDE.md`「计划完成时」），需要时查 git 历史。
+本目录保存夜间执行的过程与摘要。交互模式把进度和决定记在计划中，只在确实要保存中间产物时使用这里的目录，见下文。收尾时机与遗留处理统一见[计划指南](../PLANS_GUIDE.md)。
 
 ## 目录结构
 
@@ -17,9 +15,11 @@ docs/exec-runs/
     └── execution-summary.md
 ```
 
-子文件夹与 `docs/exec-plans/active/` 里的计划文件同名。比如计划文件是 `add-auth-module.md`，对应的执行记录目录就是 `docs/exec-runs/add-auth-module/`。
+子目录名取计划的 `<plan-slug>`。例如 `docs/exec-plans/active/add-auth-module.md` 和 `docs/exec-plans/active/add-auth-module/README.md` 是同一名称的两种可选入口，对应的执行记录目录都是 `docs/exec-runs/add-auth-module/`。不要同时建立两个同名入口。
 
-执行期间要入库的中间产物也放在这个子文件夹里，比如 `pnpm refactor:stats` 生成的重构前后统计；这种情况下交互模式的计划也可以有目录，同样随计划删除。规则调整前已经建了目录的交互模式计划，沿用到计划完成。
+交互模式如要入库重构统计，`pnpm refactor:stats` 会在同名目录生成 `refactor-stats-before.md` 或 `refactor-stats-after.md`。脚本要求 `--plan` 以小写字母或数字开头，只含小写字母、数字和连字符。无需为此填写夜间模板，已有交互记录随计划一起收尾。
+
+[文档检查](../../scripts/check-docs.sh)会检查含 Markdown 的记录目录有没有同名计划文件或目录（模板目录除外），并核对计划索引。目录计划仍需自己确认总览 README 存在，入口可读，下一步明确。
 
 ## 两份文档的用途
 
@@ -39,15 +39,14 @@ Agent 在执行完成后填写的验收文档。最核心的部分是**人工验
 
 **写给谁看**：接手验收的人。目标是让人打开这份文档就知道该做什么，不需要翻执行过程或聊天记录。
 
-夜间模式的启动方式和 nono 沙箱配置，参见 `docs/nono-profiles/README.md`。
+夜间模式的启动方式和 nono 沙箱配置，参见 [夜间模式配置](../nono-profiles/README.md)。
 
 ## Agent 使用流程
 
-1. **执行开始时**：在 `docs/exec-runs/<plan-slug>/` 下创建两份文档，从 `templates/` 复制模板。
-2. **执行过程中**：每完成一个关键步骤，更新 `execution-process.md`。
-3. **执行结束后**：补全 `execution-summary.md`，重点写人工验证指引。计划和这个目录先留着，等人来看。
-4. **如果中途失败**：在摘要里标注失败原因、已完成的部分、恢复建议。
-5. **人看过之后**：没验证的范围和遗留写进 history，需要后续处理的登记到 `docs/exec-plans/tech-debt-tracker.md`，然后删除计划和这个目录。
+1. 夜间执行开始时，从[执行过程模板](templates/execution-process.md)和[执行摘要模板](templates/execution-summary.md)复制两份文件，填入实际计划入口。
+2. 每完成一个关键步骤，更新 `execution-process.md`。
+3. 结束时补全 `execution-summary.md`，写清人工验证步骤。失败时写明原因、已经完成的部分和恢复建议。
+4. 保留计划和记录，等人看过摘要。仍需继续时更新下一步。满足收尾条件时按[计划指南](../PLANS_GUIDE.md)处理遗留并删除相关文件。
 
 ## 截图与图片留存
 

@@ -35,7 +35,7 @@ Space 的成员分两种：
 
 - 加入时就给这个成员分编号。把配对代次、Space 编号、成员编号和目标实例存成绑定，建好反查表。移出就停用。重连先把停用送到执行方，再处理积压的调用，见 [V2-03](服务边界-V2-03-地址和调用.md) 第 2.2 节。再加入换一个新编号。
 - 第一次调用或发文件之前，会话这一格空着。对方按绑定只建一条，确认后补上编号。Agent 2 同时进两个 Space 就有两条，见 [V2-03](服务边界-V2-03-地址和调用.md) 第 2.1 节。
-- 外部引擎仍是本机成员。反方向只能调用时，加入前说明看过程和答审批还需要执行方的用户设备。
+- 外部引擎仍是本机成员。反方向只能调用时，查看过程和答复审批还需要执行方的用户设备。当前只有服务内部检查，加入前向用户展示这条限制仍是待核的界面要求。
 
 ### 2.2 成员接口
 
@@ -264,19 +264,19 @@ Mac 的应用关着、服务器还在干活的情况会比以前常见（决定 
 | 服务器之间互相拉成员（不经过 Space 所在的服务） | 成员之间的信都经 Space |
 | 改其他界面 | 桌面只改第 2.7、3、6.4 节的四处。手机网页不改 |
 
-## 9. 要改的地方
+## 9. 实现位置
 
 | 位置 | 改什么 |
 | --- | --- |
 | `packages/space/space` | 成员接口和两份实现。按绑定处理状态、通知、提醒、停止、移出、归档、权限和角色切换 |
 | `packages/util/shared/src/space/stats-fold.ts`、`packages/stats/stats-read-model` | 远程成员的统计读调用上的用量小结 |
-| `packages/space/tool-space` | 服务器上的四个工具改成发对端服务的请求；`message_agents` 连不上时进发件箱 |
+| [远程成员工具](../../../packages/server-agent/tool-space-remote/README.md) | 为来访 Worker 提供四个工具的执行器。`message_agents` 在对方离线时进发件箱 |
 | `packages/host/agent-host` | 按绑定和调用认成员，返回审批收据和生效权限 |
 | 连接插件 | 发文件的两个方向。可靠送达停用、归档和角色变更 |
 | `packages/server-agent/` | 删掉远程运行器和审批镜像 |
 | `apps/desktop/src/renderer` | 按地址打开成员面板，处理首次调用前的空面板，给远程成员补两个审批选项，只有服务器默认 Agent 成员显示当手的开关 |
 
-## 10. 动手前要核实的
+## 10. 验证范围
 
 下表保留开工前的调查和实验要求。V2 的执行端审批实验见 `scripts/test/v2-member-approval.test.mjs`，重启实验见 `scripts/test/v2-space-restart.test.mjs`，归档和多实例实验见 `packages/space/space/src/test/member-calls.test.ts`。
 

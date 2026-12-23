@@ -1,14 +1,12 @@
 # LLM 请求配置冻结与 Retry Lease
 
-这次 LLM Core Pi 改造提炼出一个可迁移的 Agent 后端模式：把“选择和物化请求配置”与“执行一次 stream”分开，并让它们共享一个有生命周期的 registration lease。这样设置变更可以影响下一次请求，却不会改变已经开始的请求或它的重试。
+模型选择需要稳定，调用资源则要按次归还。以主循环同一步重试为例，第一次准备时确定路由注册项、模型和选项，后续尝试从它们派生。期间用户更换连接，正在重试的这一步仍沿用原绑定。
 
-## 为什么不能在每次 dispatch 重新读设置
+## 每次尝试都有自己的租约
 
-模型、endpoint、proxy、pricing 和 capability 是一次请求的事实。若首次生成失败后重新读取当前设置，用户在运行中切换模型就会让同一轮请求变成另一条请求；若旧 generation 正在 drain，重试还可能落到已经不再服务的注册上。
+[主循环](../../../packages/core/agent-loop/src/loop.ts)为每次尝试创建新的 `requestId`，可重新组装消息和工具。[LlmService](../../../packages/llm/llm-service/src/service.ts) 在异步准备前取得租约。每个 `PreparedLlmCall` 只允许派发一次，准备后未派发要显式释放，派发后的流结束会归还租约。退避期间不持有这份租约。
 
-prepare 阶段先取得当前 generation 的 lease，再解析模型事实和连接配置，最后返回绑定这些事实的 adapter call。第一次真正的 await 之前完成 lease 获取，避免资源在异步准备期间被替换。retry 使用同一个 prepared call 和 lease；下一轮新请求才取得新的 generation。
-
-## Before / After
+## 容易引起配置漂移的写法
 
 ```ts
 // 容易产生漂移：每次 attempt 都重新读取设置
@@ -17,24 +15,24 @@ async function dispatchWithRetry(input) {
 }
 ```
 
+## 主循环的重试准备
+
 ```ts
-// 请求事实只物化一次；retry 只复用当前 registration
-const prepared = await service.prepare(request);
-try {
-  return await prepared.dispatch();
-} catch (error) {
-  const retry = await service.prepareCaptured(request, prepared.preparedAdapterCall);
-  return await retry.dispatch();
-} finally {
-  prepared.release();
-}
+const retry = await service.prepareCapturedAsync(
+  origin.registration,
+  { ...origin.request, requestId, messages, tools },
+  step.signal,
+  origin.preparedAdapterCall,
+)
 ```
+
+`origin` 指向第一次准备好的调用。服务优先让适配器通过 `forAttempt` 派生新调用，缺少该方法时可用原注册项重新准备。派发条件、释放路径和退避取消见[主循环与适配器](../../design-docs/agent-plugin-runtime/agent-llm-core-pi.md)第 13 节。
 
 ## 核心要点
 
 - lease 表示“这次调用仍可使用哪一代资源”，不是全局锁。
-- 配置快照与秘密解析分开：endpoint 和 model facts 在 prepare 固定，API key 可在 dispatch 时按 credential resolver 解析。
-- replacement 只让新请求使用新 generation；已有 retry scope 可以在 draining 状态完成收尾。
+- 通用调用可按凭据引用在派发时解析。独立 Host 的连接表绑定 Key 和地址，主循环重试沿用该绑定。辅助请求有自己的策略。
+- 已捕获的注册项在 draining 时仍可取得重试租约，释放到 disposed 后就会失败。Harness 的 Run 租约另算。
 - adapter 的公共契约只暴露 ActSpace DTO，不把第三方 SDK 类型扩散到 service、Session 或 Host 边界。
 
 ## 常见陷阱

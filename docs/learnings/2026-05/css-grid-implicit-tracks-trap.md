@@ -8,7 +8,7 @@
 
 ## 场景
 
-actspace 的 SplitView 有「侧栏 / 主区 / 右栏」三个 pane，初始 CSS 这样写：
+早期 SplitView 的布局问题可以缩成三个区域。侧栏、主区、右栏分别固定到下面三列。
 
 ```css
 .split-view { display: grid; /* grid-template-columns 由 React 动态设置 */ }
@@ -19,14 +19,11 @@ actspace 的 SplitView 有「侧栏 / 主区 / 右栏」三个 pane，初始 CSS
 
 React 根据状态切换 `grid-template-columns`：
 
-```ts
-if (leftHidden) {
-  columns = rightOpen ? "minmax(0, 1fr) {rightWidth}px" : "minmax(0, 1fr)";
-} else {
-  columns = rightOpen
-    ? "{leftWidth}px minmax(0, 1fr) {rightWidth}px"
-    : "{leftWidth}px minmax(0, 1fr)";
-}
+```text
+左栏展开、右栏打开    <左宽> minmax(0, 1fr) <右宽>
+左栏展开、右栏关闭    <左宽> minmax(0, 1fr)
+左栏隐藏、右栏打开    minmax(0, 1fr) <右宽>
+左栏隐藏、右栏关闭    minmax(0, 1fr)
 ```
 
 折叠时 React 同时把 left pane 从 DOM 里移走，期望 main 自然占满。结果**main 居然不在最左**：
@@ -49,28 +46,14 @@ CSS Grid 规则（[CSS Grid Layout Module Level 1 §7.4](https://www.w3.org/TR/c
 
 - `grid-template-columns` 只定义**显式** track。
 - 子项的 `grid-column` 可以指向超出范围的索引。
-- 浏览器为了"让你满意"会**自动补出**对应的隐式 track，宽度由 `grid-auto-columns` 决定（默认 `auto`，但若子项有 `flex` 子内容、`minmax`、内容本身 reflow 时也会撑开）。
-- **不会报错、不会 warning**，DevTools 里 `grid-template-columns` 还是你写的那行。
+- 超出显式网格的定位会补出隐式列，尺寸由 `grid-auto-columns`、内容和可用空间共同决定。
+- 样式规则里仍写着一列，最终布局却可能有两列。检查声明值、实际列宽和元素位置。
 
-回到 actspace 的场景：
-
-```
-显式 template:  | 1fr |
-                  ↑
-                main 请求 col 2
-浏览器：好嘞，给你补一格隐式 col 1
-实际 grid:      | implicit 230.7px | 1fr (1996.3px) |
-                                     ↑
-                                   main 落在这里
-```
-
-那条 230.7px 的隐式列里没有任何 DOM 节点，但它实打实占据了 230.7px 的空间——视觉上看起来"sidebar 还在"。
+折叠左右栏后只剩一条显式轨道，主区仍要求从第 2 条线开始。浏览器在显式列**后面**生成第 2 列，主区移入这条隐式列。空着的第 1 列仍是显式的 `1fr`。上例中它占用了约 231px，因而看起来像侧栏没有消失。
 
 ## 修复
 
-有两种思路，actspace 选了更干净的那种。
-
-**思路 A（状态修饰类，3 分修复）**：显式声明"当容器进入 left-hidden 态时，main/right 的 grid-column 跟着前移一格"。
+状态少时可以为隐藏态补一组位置规则。
 
 ```css
 .split-view.is-left-hidden .split-view-main  { grid-column: 1; }
@@ -99,40 +82,15 @@ separators 是 `position: absolute`，不占 grid 列，所以 DOM 顺序就是 
 
 无需为每种组合写 CSS。
 
-## 通用模式
+## 哪些情况需要显式定位
 
-> **响应式 grid：列数会变时，要么完全不写 `grid-column`、靠 auto-flow；要么用 `grid-template-areas` 配合命名区域；只在子项不能换位时才显式写索引。**
-
-三种处理思路从干净到啰嗦排：
-
-1. **不固定 `grid-column`** — 子项按 DOM 顺序自动落位（`grid-auto-flow: row` 默认行为）。本次最终采用。前提是 DOM 顺序就是视觉顺序。
-2. **命名区域** — `grid-template-areas` 在切换布局时一并改区域名，子项 `grid-area` 用名字而非数字。适合需要在不同布局下重排（不只是隐藏/显示）的复杂场景。
-3. **状态修饰类显式覆盖** — 给容器加 `is-xxx` class，在不同模式下重写子项 `grid-column`。只在子项绝对不能换位、且模式数 ≤ 2 时选它。
-
-另一个有用技巧：**`grid-column: -1` 永远指向显式 track 的最后一列**，无论 grid 有几列。如果你有一个元素必须始终落在最右（比如"右栏"），它比 `grid-column: 3` 更稳健——sidebar 折叠后即使列数变了，它依然贴右。
-
-## 具体处理思路
-
-> **响应式 grid：列数会变时，子项的 `grid-column` 必须跟着变。**
-
-具体三种处理思路：
-
-1. **不固定 `grid-column`** — 让子项按 DOM 顺序自动落位（`grid-auto-flow: row` 默认行为），最简单。
-2. **用 named lines / named areas** — `grid-template-areas` 在切换布局时一并改区域名，子项 `grid-area` 用名字而非索引。
-3. **加状态修饰类显式覆盖** — 像本次修复，给容器加 `is-xxx` class，在不同模式下重写子项 `grid-column`。
-
-如果你的子项 N 个、模式 M 种，思路 2 通常最干净；只有 2 种模式（如本次的 expanded/hidden）时思路 3 更直接。
+- DOM 顺序与视觉顺序一致且隐藏的子项不占布局空间时，优先使用自动排列。
+- 各布局需要重排时，可随模板切换命名区域，见[用命名区域保持焦点](../2026-07/20260705-grid-areas-layout-switch-no-remount.md)。
+- 确实需要占据最后一条显式列时，用 `grid-column: -2 / -1`。负数从显式网格末端的线倒数，`-1` 是最后一条线。单独写 `grid-column: -1` 会从这条线开始向外再占一列。模板中至少要有一条显式列，并确认该位置没有与其他子项冲突。
 
 ## 怎么发现这种 bug
 
-普通做法看不到，因为：
-
-- React state 对。
-- DOM 类名对。
-- `grid-template-columns` 在 DevTools Computed 里跟你写的一样。
-- 控制台也不会报错。
-
-CDP / DevTools 里要看的是 **`getComputedStyle(el).gridTemplateColumns`** 加上 **每个 grid child 的实际 `getBoundingClientRect().left/width`**——如果声明 1 列但 child 不在 left=0，就八成是被隐式 track 顶走了。
+对照 React 状态、DOM 顺序和实际参与布局的子项。用网格覆盖层标出显式线，再看 `getComputedStyle(el).gridTemplateColumns` 和每个子项的 `getBoundingClientRect()`。对照折叠前后的位置，定位最先出现的多余轨道。
 
 ## 自检
 
@@ -143,8 +101,8 @@ CDP / DevTools 里要看的是 **`getComputedStyle(el).gridTemplateColumns`** �
 <details>
 <summary>答案</summary>
 
-1. 浏览器自动补出 col 3 / col 4 / col 5 三条隐式列（宽度由 `grid-auto-columns` 决定，默认 `auto`，没内容时为 0；如果子项内容会撑开，就被内容撑开）。最终容器会有 5 列。
-2. 隐式 track 是 grid 设计里的"留白能力"，本意是支持 `grid-auto-flow` 的自动生成（比如自动布局未明确定位的项）。CSS 优先选择"容错"而不是"报错"，是为了让响应式布局更好写。
-3. 把 `.split-view-right { grid-column: 3; }` 改成 `.split-view-right { grid-column: -1; }`——`-1` 表示"显式 track 的最后一列"，无论 grid 有 2 列还是 3 列，right 都会落在末尾，不需要状态修饰类。
+1. 浏览器补出第 3、4、5 列，子项落在第 5 列。补出的列怎么分配空间取决于自动列尺寸和内容。
+2. 自动排列和网格外的显式定位都可以创建隐式轨道，这是合法布局。
+3. 本例删除固定列号即可。若要求右栏始终占最后一条显式列，先保证模板为它留位，再用 `grid-column: -2 / -1`。
 
 </details>

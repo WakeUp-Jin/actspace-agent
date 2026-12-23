@@ -128,7 +128,7 @@
 - 启动路径上多了第三方包、任何一个数超过上限、只该有一份的库出现了两份，测试失败。前端的首屏变大，先查是什么变大了，常见的三种是同一个库装了两个版本、只该懒加载的代码被首屏静态 import、包的根入口把生成的数据带了进来，查法见[什么会让代码留在生产包](../learnings/2026-10/20261006-dev-only-code-out-of-bundle.md)第 4、5 节。然后把启动时用不到的代码改成用到时再 `await import()`，渲染端的整页组件放进 `lazy-pages.tsx`。确实必须在启动时加载的，手改预算，并在 PR 说明里写明多出来的是什么。放宽预算和放宽守卫一样，要用户同意：上限变大、`externalPackages` 变多、`lazyChunks` 变少、`singleCopy` 少了一个库或换了文字，同样由「守卫数据检查」拦住。
 - 上限比写入时的数多留 5%；两个前端的首屏 JS 只留了 3%（渲染端 1,780,000 字节，Web 610,000 字节）。做完优化后跑 `node scripts/check-startup-budget.mjs --tighten`，把上限收紧到当前的数加 5%，已经比这更紧的不动。`--list` 列出 Host 各个包、前端首屏各个文件占多少，用来找是谁变大了。
 - 预算只在 Linux 上比对（CI 跑的平台）；别的平台上换行符不同，字节数不一样。
-- 桌面主进程那一份在两个地方量，用的是同一条用例、同一份上限：CI 的「构建与原生验证」每个 PR 从源码启动一次；发布流程校验 Linux 安装包时，用解开的安装包再启动一次（`scripts/desktop-release.mjs verify`）。本地的 `pnpm test` 不量它。要在本地看，先 `pnpm --filter @actspace/desktop build`，再跑 `node scripts/check-startup-budget.mjs --desktop-main`（可以加 `--list`、`--tighten`）；Linux 上没有显示环境时前面加 `xvfb-run -a`。
+- 桌面主进程那一份在两个地方量，用的是同一条用例、同一份上限：[工程 CI](../../.github/workflows/ci.yml) 的 `changes` 输出 `code=true` 时，在「构建与原生验证」中从源码启动 Linux 版本测量。只改普通文档的 PR 可能跳过这个任务。发布流程校验 Linux 安装包时，用解开的安装包再测一次（`scripts/desktop-release.mjs verify`）。本地的 `pnpm test` 不量它。要在本地看，先 `pnpm --filter @actspace/desktop build`，再跑 `node scripts/check-startup-budget.mjs --desktop-main`（可以加 `--list`、`--tighten`）；Linux 上没有显示环境时前面加 `xvfb-run -a`。
 
 ## 11. 启动到就绪读的数据不随数据量增长
 

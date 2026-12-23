@@ -4,7 +4,7 @@
 
 ## 核心结论
 
-当 Agent 已经拥有通用文件读取能力时，Skill 系统不一定需要再做一个专用的 `load_skill` 工具。更轻的方案是：把 Skill 的 `name`、`description` 和 `SKILL.md` 绝对路径注入系统上下文，让模型在任务匹配时用已有 `read_file` 读取正文。
+当前[Skill 加载](../../design-docs/tool-system/agent-skill-loading.md)区分两条入口。目录提供发现信息和位置，模型可以用通用读文件工具继续查看正文及附属文件。用户显式选中的 Skill 则由 [提示词贡献器](../../../packages/context/prompt/src/skills/contributor.ts)去重并直接读取正文，作为用户消息补充，每项截到 64 × 1024 个 JavaScript 字符串单元。找不到条目或读不到正文会报选择不可用。不能只数 `read_file` 来判断 Skill 是否进入请求。
 
 ## 为什么这样更好
 

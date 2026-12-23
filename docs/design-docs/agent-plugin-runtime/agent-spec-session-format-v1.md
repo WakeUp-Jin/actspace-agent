@@ -10,13 +10,13 @@
 
 ActSpace v2 完全替换 v1 Session、持久化日志和可变 Conversation 双真相模型：
 
-- Session Journal 是一次 Agent 运行的唯一持久事实来源；
-- Journal 只追加，不原位修改或删除已经接纳的领域事件；
-- Surface 是从 Journal 确定性派生的模型可见历史，不是第二份可写 conversation；
-- 每次模型请求使用的完整逻辑输入在 dispatch 前写成不可变 request snapshot；
+- Session Journal 保存同一会话跨 Run 的事件。受管附件等正文随会话单独保存。
+- 同一 `historyGeneration` 内按序追加。[编辑重发](../agent-runtime/agent-edit-resend-rewind.md)将旧日志归档，再用保留前缀和收尾事件构造新一代，不能原位篡改已接纳事件。
+- Surface 是从 Journal 确定性派生的模型可见历史。
+- 每次主请求在分发前记录头部和小快照，提示词与工具定义按变化保存，见[请求记录](agent-spec-request-record.md)。
 - ActSpace 拥有 format、核心 event、Event Codec、兼容性和升级规则；
 - 当前生产 JSONL Provider 使用 raw UTF-8 JSONL；Session 业务通过中性存储契约访问，不排斥后续独立实现数据库 Provider；
-- v2 不读取、不迁移、也不继续写入 v1 Session 数据。
+- 本文的 v1 指 `formatVersion: 1`。旧产品的 v1 会话格式与这里的 v2 Runtime 使用的 Session Format v1 是两个版本维度。兼容读取范围由 Header 和 codec 校验决定。
 
 Agent Loop、Tool 和 LLM 必须遵守本规范，但不能直接拥有或绕过 Session writer。与调用顺序相关的不变量见 [Agent Core 目标边界](./agent-target-agent-core.md) 和 [LLM Adapter 目标设计](./agent-target-llm-adapter.md)。
 
@@ -47,7 +47,7 @@ Session 必须明确分开四层：
 2. 每行恰好一个完整 JSON object，以 LF 结束；
 3. 第一行恰好是一个 Header record；
 4. 后续每行恰好是一个 Event Envelope；
-5. 一个逻辑事件对应一行，不把多个 stream chunk 打包成 packed row；
+5. 一个逻辑事件对应一行，实时模型片段不写入新日志。
 6. 不在规范文件内使用压缩 frame、二进制 block 或 SQLite page；
 7. JSON object 的 key 顺序不具有语义，读者不得依赖序列化 key 顺序；
 8. v1 不要求逐行 checksum；完整性由 JSON 可解析性、连续 `seq`、关系不变量和 durability barrier 共同检查。
@@ -58,7 +58,7 @@ Session 必须明确分开四层：
 
 ## 4. Header record
 
-Header 是文件第一行，创建后不可变，不占用事件 `seq`。概念 schema 为：
+Header 是文件第一行，在同一代中保持不变，不占事件 `seq`。下列示例展示分叉会话的主要字段，完整可选字段及校验见[Header 定义](../../../packages/session/session-journal/src/header.ts)。
 
 ```json
 {
@@ -68,12 +68,13 @@ Header 是文件第一行，创建后不可变，不占用事件 `seq`。概念 
   "backend": "raw-jsonl",
   "backendSchemaVersion": 1,
   "sessionId": "session-id",
+  "historyGeneration": 0,
   "createdAt": "RFC3339 timestamp",
   "cwd": "optional normalized workspace path",
   "lineage": {
-    "parentSessionId": "optional session-id",
+    "parentSessionId": "parent-session-1",
     "parentBoundarySeq": 42,
-    "origin": "new | fork | delegation",
+    "origin": "fork",
     "delegationDepth": 0
   },
   "createdWith": {
@@ -89,7 +90,7 @@ Header 是文件第一行，创建后不可变，不占用事件 `seq`。概念 
 }
 ```
 
-`cwd` 和 `presetId` 可以省略。新建且没有父 Session 时 `lineage` 必须为 `null`；`fork` 或 `delegation` 的 `lineage` 必须同时包含 `parentSessionId`、`parentBoundarySeq`、`origin` 和 `delegationDepth`。其余字段不得省略。
+`historyGeneration` 从 0 开始，原子替换历史时递增。没有父会话时 `lineage` 为 `null`。派生会话必须记录 `parentSessionId`、`parentBoundarySeq`（至少为 −1）、`origin`（`fork`、`delegation` 或 `side-chat`）和非负的 `delegationDepth`。只有 `delegation` 可以带 `inheritedThroughSeq`。`cwd`、`worktree`、`space`、`harnessEngineer` 及部分 `createdWith` 信息按来源选填。
 
 Header 只记录创建时 provenance，不把整个 Session 绑定到一个全局 Composition Generation。运行中发生 Provider、Preset 或能力选择变化时追加事件和 request snapshot，不修改 Header。恢复时 manifest digest 不同本身不是拒绝条件；缺失 required codec 或继续执行所需能力才是兼容性判断依据。
 
@@ -106,14 +107,12 @@ Header 后的每条记录使用统一 envelope：
   "type": "turn/start",
   "eventVersion": 1,
   "criticality": "required",
-  "time": "RFC3339 timestamp",
+  "time": "2026-08-22T10:00:00.000Z",
   "source": {
     "ownerPluginId": "@actspace/core",
-    "agentId": "optional agent-id",
-    "turnId": "optional turn-id",
-    "stepId": "optional step-id"
+    "turnId": "turn_01"
   },
-  "data": {},
+  "data": { "turnId": "turn_01" },
   "surface": null,
   "provenance": {
     "sourceEventSeqs": [],
@@ -149,8 +148,8 @@ Header 后的每条记录使用统一 envelope：
 | Turn | `turn/start`、成功/失败/中止的 `turn/end` |
 | Step | `step/start`、成功/失败/中止的 `step/end` |
 | User message | 用户输入、durable attachment refs 和 Surface append |
-| Logical request | 完整 request snapshot、实际 route/model/defaults/retry policy、system、tools、messages 和 contributor provenance |
-| LLM execution | dispatch boundary、stream chunk、assembled assistant message、usage、stop/error/abort |
+| Logical request | 每次写 `request/header` 和 `request/context`，按摘要复用或追加 `request/system-prompt` 和 `request/tools` |
+| LLM execution | `assistant/message`、用量、结束原因与重试等事实。增量走[实时通道](agent-spec-live-assistant-stream.md) |
 | Auxiliary LLM execution | `llm/auxiliary-start`、`llm/auxiliary-end`，父工具归属、逻辑调用及独立尝试、实际 route/model、终态和 nullable usage；required codec、surface null，不伪造主 Step 或助手消息 |
 | Tool execution | call、prepared registration identity、dispatch boundary、result、denied、aborted 和 recovery outcome |
 | Approval | request、decision、Host policy 和对应 tool call |
@@ -172,7 +171,7 @@ Surface 只包含三种模型可见节点：
 - assistant message；
 - tool result。
 
-Tool call、approval、policy、assistant stream chunk、usage 和控制事件保留在 Journal，但不自动成为独立模型消息。
+工具调用、审批、策略、用量和控制事件不自动成为独立模型消息。`assistant/chunk` 只读兼容旧日志。
 
 Surface operation 只有两种：
 
@@ -181,31 +180,17 @@ Surface operation 只有两种：
 
 `replace` 不删除、覆盖或重排原始事件。若实现暴露 `replaceGeneration`，它只是成功提交 `replace` 的单调计数，用于派生缓存失效；普通 append 不增加它，它也不是 Runtime 或 Composition generation。
 
-插件不得扩展 Surface node union。插件影响模型输入时，只能追加经过核心 schema 验证的 user message，或通过 Prompt / Context contributor 把完整贡献写进 logical request snapshot。
+插件不得扩展 Surface 节点类型。插件影响模型输入时应通过核心事件和 Prompt 或 Context 贡献机制，保留各自可追溯的依据。
 
 ## 8. Logical request snapshot
 
-主 Agent 循环的每次 LLM dispatch 前必须追加完整、不可变的逻辑 request snapshot，至少包含：
+主请求的保存范围、摘要复用、缺省字段和重建规则由[请求记录规范](agent-spec-request-record.md)统一维护。`request/context` 是按请求保存的小快照，提示词和工具按摘要关联，对话从对应 Surface 派生。不能把该事件单独当成完整模型输入。
 
-- Provider route、exact model 和 capability selection；
-- reasoning、max tokens、stop 和其他 Agent-facing call config；
-- assembled system prompt；
-- 有稳定 tool/contributor identity 和 schema digest 的完整 tool schemas；
-- 从当前 Surface 派生的 boundary messages；
-- 动态 Context contributor 的完整模型可见值、identity、version/digest 和排序结果；
-- PreparedCall 实际解析出的 Adapter registration identity、defaults 和 durable retry policy；
-- 必需的、版本化的 Adapter-private replay metadata；
-- 对应 Surface source seq 和 runtime selection provenance。
+调用边界按以下顺序处理。
 
-固定顺序为：
-
-```text
-assemble request candidate
-  -> create one-shot PreparedCall and acquire activation lease
-  -> append exact logical request snapshot
-  -> durability checkpoint
-  -> dispatch the same PreparedCall
-```
+1. 组装候选，创建一次性 PreparedCall 并取得租约。
+2. 写入 `request/header`，必要时写入变化的系统提示词、工具定义，再写 `request/context`。
+3. 等待持久化检查点。经 `llm/stream` 干预点，默认分发同一个 PreparedCall。钩子可短路请求，未分发的调用应释放资源。
 
 prepare 之前不能写一条猜测 exact Adapter/defaults 的 snapshot；checkpoint 之后不能重新解析 route。credential、proxy object、HTTP transport、`AbortSignal` 和最终 Provider wire payload 不进入 Session。
 
@@ -279,11 +264,10 @@ Persistence Coordinator 可以使用短窗口 write-behind，但必须提供以�
 
 至少在这些位置执行 durability checkpoint：
 
-1. 完整 logical request snapshot 后、LLM dispatch 前；
-2. tool call 接纳后，使崩溃可判断为尚未开始；
-3. approval 已完成且 `tool/code-dispatch-start` 接纳后、进入可能有副作用的 tool body 前；
-4. 上一 Step 的 assistant/tool results 和结束事实后、下一 Step 前；
-5. graceful shutdown 发布 Session 已 flush 状态前。
+1. 本次请求记录完成后、LLM dispatch 前。
+2. 默认 Loop 先记录 `tool/call`，不为它单独 flush。准入后记录 `tool-workflow/run-start`，在进入工具体前等待 `before-tool-body`。
+3. 上一 Step 的回答、工具结果和步骤收尾记录写入后，在下一步之前等待检查点。
+4. graceful shutdown 发布 Session 已 flush 状态前。
 
 checkpoint 失败必须 fail closed：不能发送模型请求、不能进入工具 body、不能开始下一 Step。该保证不等于 exactly-once。
 
@@ -310,8 +294,8 @@ Desktop 与显式持久化的 CLI run 共享 Session root 时，持久 Session �
 
 | durable tail | repair 结果 |
 |---|---|
-| 有 tool call，没有 `tool/code-dispatch-start` | 追加 `not-started` |
-| 有 `tool/code-dispatch-start`，没有 terminal result | 追加 `outcome-unknown` |
+| 有工具调用，无结果，未找到[事件模型第 6 节](agent-spec-dsh-event-model.md)列出的任一分发标记 | 补记 `not-started` |
+| 有分发标记，无结果 | 补记 `outcome-unknown` |
 | Step 未结束 | 追加 interrupted Step end |
 | Turn 未结束 | 追加 interrupted Turn end |
 
@@ -325,7 +309,7 @@ Repair 是显式、幂等的逻辑事务：
 - repair 只处理可证明的 crash-open tail，不能把非法 payload、未知 required event 或中间文件损坏改写成健康数据；
 - torn final line 不能静默忽略。实现必须先保留 forensic bytes，再通过可恢复的发布流程产生新的规范完整前缀和 repair 证据；精确发布算法由 execution plan 决定。
 
-同一套分类也用在没有崩溃的进程里。运行中的回合有一条记录没写进去时（单条超过 1 MiB、数据里带被禁止的敏感字段名、钩子抛错），已经开始的请求和工具调用同样没有结果。Agent Loop 的失败处理调用 `settleOpenTurnWork`，只对当前回合 `turn/start` 之后的记录做一次 repair 事务，了结没有结果的请求和工具调用；Step 和 Turn 不在事务里关，由 Agent Loop 接着写普通的 `step/end` 和带失败原因的 `turn/end`。只写了 `request/start`、还没写 `request/context` 的请求，事务里先补一条只带标识的 `request/context`，再写了结它的助手消息。
+同一套分类也用在没有崩溃的进程里。运行中的回合有一条记录没写进去时（单条超过 1 MiB、数据里带被禁止的敏感字段名、钩子抛错），已经开始的请求和工具调用同样没有结果。Agent Loop 的失败处理调用 `settleOpenTurnWork`，只对当前回合 `turn/start` 之后的记录做一次 repair 事务，了结没有结果的请求和工具调用；Step 和 Turn 不在事务里关，由 Agent Loop 接着写普通的 `step/end` 和带失败原因的 `turn/end`。只写了 `request/header`、还没写 `request/context` 的请求，事务里先补一条只带标识的 `request/context`，再写了结它的助手消息。
 
 ## 14. Fork
 
@@ -347,7 +331,7 @@ Fork：
 
 Compaction 只改变未来 Request Assembly 看到的 Surface，不破坏 Journal：
 
-1. compaction request 和使用 summary Provider 的模型调用遵守普通 request snapshot 与 checkpoint 规则；
+1. [摘要生成器](../../../packages/context/context-compaction/src/summarizer.ts)通过 `completeAuxiliaryText` 发起 `purpose: "compaction"` 的辅助调用，按第 8 节记录辅助请求的开始和结束。
 2. summary 成功后追加一个原子的 Surface `replace` event；
 3. replacement 精确引用被 shadow 的 Surface positions 和全部 source event seq；
 4. 原始 user、assistant、tool、approval 和 request facts永久保留；
@@ -421,13 +405,13 @@ ActSpace v2：
 4. Turn、Step 的 parent/开始/结束关系有效，terminal event 不重复；
 5. request snapshot 位于对应 Step 内，先于 LLM dispatch boundary；
 6. 每个 tool result/denied/aborted/recovery outcome 引用唯一既有 call；
-7. `tool/code-dispatch-start` 位于 call 和 terminal result 之间；
+7. 已分发的工具在调用与终态之间记录相应的分发标记。默认执行器使用 `tool-workflow/run-start`，其他标记见[事件模型](agent-spec-dsh-event-model.md)第 6 节。
 8. concurrency-safe tool body 可以并行，但模型可见 result 按原 tool-call 顺序提交；
 9. Surface append/replace 只引用已经接纳的 event，replace span 连续且 provenance 完整；
 10. approval decision 引用既有 request 和 call；
 11. repair transaction 未 commit 时不进入有效视图，已 commit repair 幂等；
 12. completed Session 没有 open Turn、Step、LLM call 或 tool call；
-13. request snapshot 足以重建 Agent-facing logical request；
+13. 按第 8 节关联请求前生效的系统提示、工具声明与 Surface 等事件，可还原逻辑请求中已记录的部分。
 14. read-write writer 始终持有有效 exclusive lease；
 15. Session 中不存在已知 secret 字段或未脱敏 credential material；
 16. 用户内容由 TaskLedger 按稳定 submissionId/taskId 去重与领取；`user/message` 的 provenance 指回接纳事实。后台 Inbox 不重新接管用户队列。

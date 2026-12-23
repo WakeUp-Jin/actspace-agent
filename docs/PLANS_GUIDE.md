@@ -11,28 +11,27 @@ execution plan 适合用在那些超出单轮聊天上下文、需要多次推�
 
 ## 存放位置
 
-- 进行中的 plan 放在 `docs/exec-plans/active/`
-- 完成的 plan 直接删除，不归档；已失效、被取代或明确不再执行的 plan 经确认后同样删除。需要时查 git 历史，办法见 `docs/exec-plans/README.md`。
-- 复用模板在 `docs/exec-plans/templates/execution-plan.md`
-- 暂不处理但值得保留的债务放到 `docs/exec-plans/tech-debt-tracker.md`
+- 进行中的计划有两种入口，单文件 `docs/exec-plans/active/<plan-slug>.md` 或目录 `docs/exec-plans/active/<plan-slug>/README.md`。有多个步骤文件时用目录，子文件与总览放在一起。
+- 从[执行计划模板](exec-plans/templates/execution-plan.md)起草，按实际深度调整相对链接，在[执行计划索引](exec-plans/README.md)登记入口、状态和下一步。
+- 计划按下文收尾，不另建归档。已失效、被取代或明确不再执行的计划经确认后也按此处理。查找旧计划的方法见索引。
 
 ## 维护要求
 
 - 写清目标、范围、约束、风险和验证方式。
 - 推进过程和关键决定记在 plan 的「进度记录」「决策记录」里，不要只存在聊天记录里。
 - 状态变化要同步更新。
-- `active/` 每个一级入口必须出现在 `docs/exec-plans/README.md`，并具有可执行的下一步。
+- `active/` 每个一级入口都要有可执行的下一步，目录入口的链接指向其 `README.md`。
 - plan 是临时文件。设计文档、learnings、包 README 和代码注释不把 plan 或执行记录当内容来源：要长期成立的规则写进设计文档，出处写 history。
 
 ## 计划完成时
 
-实现做完就在同一轮收尾，只剩人工验收的 plan 也一样，不为了等验收留在 `active/`。夜间模式例外：执行摘要要先交给人看，人看过之后再收尾。收尾做三件事：
+实施做完就在同一轮收尾。只剩人工验收时也要收尾，写清谁来验证什么。**夜间模式先交接执行摘要，等人看过后再收尾。** 中途失败或部分完成且仍要继续的计划保留，记下恢复办法和下一步。确认终止后再清理。
 
-1. plan 里定下、今后还要遵守的规则和约束，确认已经写进设计文档或包 README；没有就先补上。
-2. 没验证的范围和没做完的事写进 history 的「未验证与遗留」和 PR 描述。需要后续处理的登记到 `docs/exec-plans/tech-debt-tracker.md`，性能类登记到 `docs/exec-plans/perf-backlog.md`。
-3. 删除 plan 和 `docs/exec-runs/<plan-slug>/`，去掉 `docs/exec-plans/README.md` 里对应的一行，以及其他文档里指向它们的链接。
+1. 把长期有效的规则和决定写入设计文档或包 README。
+2. 按[历史记录要求](HISTORY_GUIDE.md)把未验证范围和遗留写进 history 的「未验证与遗留」，提 PR 时也写进描述。需要跟进的性能问题登记到[性能任务表](exec-plans/perf-backlog.md)，其他问题登记到[技术债表](exec-plans/tech-debt-tracker.md)。
+3. 按计划名检索全部使用方，删除计划及对应的 `docs/exec-runs/<plan-slug>/`，移除[索引](exec-plans/README.md)登记和现行引用。保留已有 histories。
 
-`pnpm check:docs` 会拦住设计文档、learnings、计划目录和 `docs/` 顶层文档里指向已删文件的链接；包 README、代码注释和脚本里的它查不到，删之前按 plan 的文件名搜一遍。现有 histories 保持原样。
+运行 `pnpm check:docs`。它检查计划登记、有 Markdown 的执行记录目录能否对应现行计划，以及部分文档链接等。目录式入口的 README、包文档、代码注释和脚本的引用还要人工核对。
 
 ## 执行模式
 
@@ -48,28 +47,26 @@ plan 执行时，根据任务性质选择执行模式：
 
 ### 夜间模式
 
-人离线，Agent 在 nono 沙箱内获得 full-access 自主执行。适合：
+人离线，Agent 按事先确认的授权范围和步骤在 nono 沙箱中执行。适合：
 
 - 边界明确的实施任务（plan 已经写清楚了范围和步骤）。
 - 重复性工作。
 - 低风险改动。
 
-夜间模式使用 [nono](https://github.com/nolabs-ai/nono) 作为内核级沙箱，Codex 自身沙箱关闭，隔离完全交给 nono。profile 和启动方式见 `docs/nono-profiles/README.md`。
+仓库的启动示例关闭 Codex 内建沙箱和逐步审批。先核实[本机 nono 配置与访问边界](nono-profiles/README.md)，明确不可执行的操作、停止条件和中断后的恢复办法。
 
 ### 编排模式
 
-人在线，主会话只派活、跑验证、看报告，实现交给子智能体（难的用 Opus，容易的用 Sonnet），互不冲突的任务同时做。适合任务多、改动面大、主会话上下文已经很大的计划。批次和分工写在 plan 里，用户确认后开始。做法见 `docs/ORCHESTRATION_GUIDE.md`。
+人在线，主会话分工、验证和审阅，子智能体按约定执行互不冲突的任务。适合任务多、改动面大的计划。批次和分工写在计划里，用户确认后开始。做法见[编排执行模式](ORCHESTRATION_GUIDE.md)。
 
 ## 执行文档
 
-交互模式不另写执行文档：人全程在场，进度和决定记在 plan 里，要人验证什么写在 PR 描述和 history 里。
+交互模式把进度和决定记在计划中，不建执行过程和摘要。需要入库的重构统计可以单独存放，见[执行记录目录约定](exec-runs/README.md)。
 
-夜间模式要在 `docs/exec-runs/<plan-slug>/` 下创建两份文档，它们是人了解执行全貌的唯一途径：
+夜间模式在 `docs/exec-runs/<plan-slug>/` 使用两份模板。
 
-- **执行过程**（`execution-process.md`）：执行过程中持续更新的时间线记录，包含关键步骤、关键决定和遇到的问题。
-- **执行摘要**（`execution-summary.md`）：执行完成后填写，核心部分是人工验证指引——告诉接手的人要验证什么、怎么验证。
-
-模板在 `docs/exec-runs/templates/`，详细说明见 `docs/exec-runs/README.md`。这两份文档留到人看过执行摘要，随 plan 一起删除。
+- [执行过程](exec-runs/templates/execution-process.md)记录关键步骤、决定和问题，执行期间持续更新。
+- [执行摘要](exec-runs/templates/execution-summary.md)交接结果、人工验证步骤、失败原因和恢复建议。保留到人看过，按上文「计划完成时」收尾。
 
 ## 从设计文档生成 plan
 
@@ -112,14 +109,14 @@ plan 执行时，根据任务性质选择执行模式：
 
 ### 怎么选
 
-默认看执行者：
+按工作包需要多少现场判断来选。
 
 | | 分工计划 | 步骤计划 |
 |---|---|---|
-| 执行者 | Opus | Sonnet、夜间模式的 Codex |
+| 执行者 | 能独立判断做法的执行者 | 按清单操作的执行者，包括夜间模式的 Codex |
 | 适合 | 跨包判断、在现有代码里找接口、删除面大、界面和主进程接线 | 照清单改：文档、测试和假数据、改名、搬目录、实机验收清单 |
 
-写法和执行者要对上：写了详细步骤的包不交给 Opus，交给 Opus 的包不写详细步骤，派活时的任务说明也一样（见 `docs/ORCHESTRATION_GUIDE.md`「怎么选模型」）。
+使用本机 Claude 类型的分工示例见[编排指南](ORCHESTRATION_GUIDE.md)「怎么选模型」。是否可用和具体分配以当前环境及已确认的计划为准。
 
 同一份 plan 可以混用：要判断的包写分工计划，照清单改的包写步骤计划。步骤写得越细，写 plan 时的输出越多，每个执行者读 plan 的成本也越高，所以详细步骤只写在照着做才能做好的包上。
 
@@ -127,7 +124,7 @@ plan 执行时，根据任务性质选择执行模式：
 
 设计确认后、写 plan 前，先给用户看：分成哪几个包、每个包谁执行、推荐哪种写法和理由。用户确认后再写。
 
-写 plan 前要查代码时，交给 Sonnet 子智能体，最多 10 个，每个只查一个问题，范围不重叠；主会话自己不大量读代码。用 Opus 子智能体调研时数量从严。
+获准并行调研时，每个执行者查一个明确的问题，并说明交叉核对的范围。使用编排指南里的 Claude 配置时，原约定是调研用 Sonnet、最多 10 个，需跨包判断时少量使用 Opus。其他环境按实际可用类型、并行额度和用户要求分批。
 
 ### 体量
 
@@ -139,7 +136,7 @@ plan 执行时，根据任务性质选择执行模式：
 ### 两种写法都要写
 
 - 不做什么。
-- 每个包能改的目录。同一批里不能有两个包改同一个文件，见 `docs/ORCHESTRATION_GUIDE.md`「怎么分包」。
+- 每个包能改的目录。同一批里不能有两个包改同一个文件，见 [编排指南](ORCHESTRATION_GUIDE.md)「怎么分包」。
 - 验证命令和预期结果。
 - 不写「增加错误处理」「完善测试」这类空话，说清具体错误、具体测试和具体期望。
 

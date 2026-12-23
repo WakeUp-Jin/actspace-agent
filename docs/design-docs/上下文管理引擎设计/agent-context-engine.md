@@ -56,9 +56,9 @@ Host 用 `PromptExtensionRegistry.registerMainSession` 按会话注册的扩展�
 | 脚本 | `host/scripting-facts` 只保留跨重启不变的[会话目录](../tool-system/agent-script-execution.md)、随包 Python 版本和核心包。Windows 的 `pwsh` 工具和脚本提示不随解释器探测结果改变，缺失时在调用阶段说明。模型事实逐字段检查，不能凭类型认定稳定 |
 | 历史与 Space | 名册 Agent 只收到固定的 `session_history` 用法说明。Space 工具按角色固定，执行时检查可用性。名册和服务器端的动态 Space 信息走补充。服务器成员省略调用上下文时仍保留 worker 和 server-member 规则 |
 
-Agent Loop 每步按当前注册、开关和作用域生成工具清单。同一步重试沿用这份清单，最后一步也保留工具定义。收尾时通过 `tool_choice` 禁止调用，并在消息中要求直接总结。模型仍返回的工具调用只记录拒绝结果，不执行。
+Agent Loop 在每个 Step 开始时根据当前注册、开关和作用域生成基础工具清单。每次尝试还会应用 `agent/request` 和可见性过滤。预算收尾仍保留工具定义，但通过 `tool_choice` 禁止调用，并要求直接总结。此时模型返回的调用只记拒绝结果，不执行。
 
-Agent Loop 将 `cacheRetention` 传到实际 provider 请求，Chat 用 `long`，其他模式用 `short`，连接显式关闭缓存时以关闭为准。这项设置不写入前缀。
+主循环按模式选择 `cacheRetention`，连接显式设置优先，不写入提示前缀。具体映射见[LLM Core Pi](../agent-plugin-runtime/agent-llm-core-pi.md)第 16 节。
 
 **判据。** `request/system-prompt` 和 `request/tools` 分别只在自身 digest 改变时写入。没有上述触发时，同一 Turn 内每种记录最多一条，沿用上轮内容时可以是零条。CI 用真实插件集合跑同一会话的同 Turn 多步和跨 Turn 请求，逐次比较出站前缀与两份生效的 digest。发生允许的变化时，只在变化生效的那一步更新对应记录，后续请求以此为基准。
 
@@ -114,7 +114,7 @@ Agent Loop 将 `cacheRetention` 传到实际 provider 请求，Chat 用 `long`�
 
 ## 文本登记表和应用步骤
 
-发给模型的每一段文本都是一个文本条目：默认文本登记在全局服务 `context.texts`（`context-texts` 包），上下文文件（插件包 `context/` 下的 Markdown）对条目追加或覆盖。条目 id 的分类和写法、文件格式、`base`、常驻上限见 [V3-02](../自进化的方案设计/V3-02-上下文自进化-文本条目与上下文文件.md)，这里只写引擎怎么用它。
+可配置的默认文本按条目登记到 `context.texts`，上下文文件（插件包 `context/` 下的 Markdown）对条目追加或覆盖。条目 id 的分类和写法、文件格式、`base`、常驻上限见 [V3-02](../自进化的方案设计/V3-02-上下文自进化-文本条目与上下文文件.md)，这里只写引擎怎么用它。
 
 **谁登记什么。**
 
@@ -139,27 +139,28 @@ Agent Loop 将 `cacheRetention` 传到实际 provider 请求，Chat 用 `long`�
 - 工具登记时的定义和它的摘要（`definitionDigest`）不变，权限和执行校验仍用它；引擎只改发给模型的那一份说明文字。
 - 登记表里没有的条目，`get` 报错而不是悄悄用默认值：生产环境里每段发给模型的文本都要登记，漏登记会在测试里抓出来。库函数没传登记表时（单元测试、离线工具）用自己的默认文本。引擎没有拿到登记表时，这一步整个跳过，请求逐字节不变。
 - 没有上下文文件时，应用步骤得到的就是默认文本，发出的请求和没有这一步时逐字节相同。
-- 请求记录里保存的是应用之后最终发出的文本，每个请求实际用了什么都查得到。
+- [请求记录](../agent-plugin-runtime/agent-spec-request-record.md)保留组装后的提示段、实际准备的工具和请求摘要元数据。记录不含完整出站消息，不能保证重放钩子或适配器改写后的每个字节。
 - 每个 Step 都重新组装。登记表在内存里算好最终文本，`get` 是同步查表，工作量只和这一个条目的长度有关。一个 Turn 内使用同一份已激活的前缀，避免中途换版。
-- 应用在全局生效：主会话、子智能体、侧边对话、Chat 模式和 Harness 工程师自己的会话用同一份登记表。
+- [文本登记](../../../packages/context/context-texts/src/hub.ts)共用 Host 的 `ContextTextHub`，Host 和每个 Harness 各持独立句柄。Harness 只看到 Host 和自己的默认条目以及自己的最新文件批次。Host 句柄读主 Harness 视图。主会话、子智能体、侧边对话和工程师会话按各自归属取值。
 
 ## 从 Context 到 LlmInput
 
 `toLlmInput` 只做转换：不写 Session，不调来源，不压缩，不把管理状态塞进消息。
 
 - 系统提示词 = 各段按序号拼接 + 模型事实。
-- 消息 = 对话逐条转换，补充按锚点插入。角色、工具调用与结果的配对、图片、需要回放的推理内容原样保留；文本 artifact 解析成可读路径（见[工具输出与引用](../tool-system/agent-tool-output-references.md)）。
+- 消息逐条转换，补充按锚点插入。保留角色和工具批次关系，文本产物转成[可读路径](../tool-system/agent-tool-output-references.md)。思考签名的可重放范围见[LLM Core Pi](../agent-plugin-runtime/agent-llm-core-pi.md)第 15 节。
+- **受管截图**　[工具图片筛选](../../../packages/context/context-engine/src/tool-images.ts)仅针对 `imageHistory`。每条可见工具流从同会话最近 12 条捕获候选与本 Step 的显式回看中，匹配当前有效对话里仍存在的记录。回看解析成功先占一个名额。再从新到旧扫描近期截图，重复帧只显示一次，但仍占近期名额，不再向前补足。读取失败的帧不占名额。`computer_use` 最多 3 张。解析失败给文字，未选中的截图略去。普通图片不套用这条上限。摘要请求另见[压缩输入](agent-context-compaction.md)。
 - 工具 = `content.tools`（说明文字已经过文本应用步骤）。
 
-**每次真实请求之前都做硬容量检查**，重试也做：prepare 之后的消息与工具的估算值达到窗口，或估算值加上请求的 `maxTokens` 超过窗口，就不发送，报 `Context exceeds model capacity`。窗口未知时跳过检查，不拿一个假想的常量来比。
+**主循环派发前的硬容量检查**　每次准备后按实际消息、工具和选项重新计算。输入估算已达到窗口，或输入估算加请求明确预留的 `maxTokens` 后超过窗口，就释放调用并报 `Context exceeds model capacity`。窗口无效或未知时跳过。这里的预留与 SDK 最终给出的默认输出预算分开。
 
-**重试会重新组装。** 传输重试换新的 `requestId`，重新取 Context、重新转换、重新检查容量，不复用上一次的输入。
+**重试会重新组装。** 每次换新的 `requestId`，重新组装、转换并校验容量。钩子仍能改写消息和工具，路由与模型只接受首次选择。主循环沿用首次注册和已准备的适配器绑定，见[LLM Core Pi](../agent-plugin-runtime/agent-llm-core-pi.md)第 13 节。
 
 ## 每个 Step 的顺序
 
 1. **取 Context。** 还没有实例就完整组装；已有实例就对齐（reconcile）到已落盘的 Journal 位置。两种都要先组装，文本应用是组装的最后一步。
-2. **发请求。** `agent/request` 钩子（它换了路由或模型，就按新模型再取一次）→ prepare → 硬容量检查 → 记下这次的模型、窗口和自动压缩阈值 → 绑定 `request` 插槽 → 写请求记录 → checkpoint → 发出。
-3. **收尾。** 模型回复和整批工具都结束 → `step/end` → checkpoint → 再对齐一次并发出实时消息 `context-updated` → 判断自动压缩 → 压缩成功则 checkpoint 后再对齐一次。
+2. **准备和派发**　每次运行 `agent/request`，首次改投才按新目标重新组装。准备调用、检查容量、记录模型与窗口、绑定请求插槽、写请求记录并做检查点，最后进入 `llm/stream`。
+3. **收尾**　主回复和工具批次结束后写 `step/end`，做检查点并发布 `context-updated`。用当前引擎清单、实耗和本步工具结果判断自动压缩。压缩成功或期间 Journal 序号变化，都要再做检查点并发布。
 
 两条约束：
 
@@ -182,7 +183,7 @@ Agent Loop 将 `cacheRetention` 传到实际 provider 请求，Chat 用 `long`�
 
 ## 给界面的投影
 
-- `context.engine` 的 `getProjection(sessionId, logicalAgentScopeId, basis)` 返回只读的 `ContextProjection`；没有实例时返回空，界面改用 Journal 折叠出的数据。
+- 引擎的 `getProjection(sessionId, logicalAgentScopeId, basis)` 返回只读投影。无在线实例时仍可折叠已有日志，但依赖实例的预览和全文可能不可用。
 - 读取不组装、不调来源、不写 Journal、不消耗插槽、不触发压缩，也不启动 Run。
 - 按条读全文（`readEntry`）要带 `contextRevision` 和 `instanceGeneration`，对不上就报 `Context revision stale; reload the panel.`。
 - 界面只展示主 Agent 的 Context。面板各块分别读哪个来源、分页与体积上限见 [front-Context面板规范](../frontend/front-Context面板规范.md) §6。

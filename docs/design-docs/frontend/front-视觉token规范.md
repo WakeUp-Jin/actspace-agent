@@ -19,9 +19,9 @@
 判断规则：
 
 1. 去掉所有彩色后，页面层级仍要看得懂；看不懂就是灰阶没做完。
-2. 绿色约占界面 2%–5%。绿色出现在选中导航、普通按钮、链接、大面积背景、每条已完成的工具日志上，都是错的。
+2. 绿色约占界面 2%–5%。仅用在具备运行、成功、开启语义的位置和 Chat 模式标识、发送按钮。导航选中、普通按钮、链接、背景和已完成日志不用绿色。
 3. 已完成回到中性（`text-muted`），不逐条染绿；运行中工具日志用中性墨色扫光，不用绿色（`check:frontend-tokens` 守）。
-4. 数据色不接管 CTA、选中和导航；蓝色只留给 info 和数据，不回流成按钮或焦点。
+4. 数据色不接管 CTA、选中和导航。默认调色板下蓝色用于 info 和数据。用户选蓝色强调色时，使用强调色的操作、链接和焦点也可见蓝色，见第 4 节。
 5. 文字层级：`text-main` 标题与正文；`text-muted` 说明和次要正文；`text-faint` 时间戳、元信息、默认图标、输入框占位符；`text-subtle` 箭头、分隔点等装饰和关闭的开关的描边这类图形，对比度低，不承载必须读到的信息。占位符是要读的字，不用 `text-subtle`。各档的对比度门槛见 §2。
 6. focus、selected、running 是三个状态，不共用同一个彩色 token。
 7. 图标用线性图标（lucide），默认 `currentColor`；普通功能图标保持中性，不按功能类型染色，只有真实状态（运行、warning、danger）才用语义色；装饰图标加 `aria-hidden`。尺寸、线宽和命名见 §12。
@@ -72,7 +72,8 @@
 - CSS 变量 `--act-color-*` 是颜色的唯一来源，`tailwind.css` 的 `@theme inline` 只做映射。新增语义 token 必须同时在 `:root`、`:root[data-theme="dark"]`、`system` 的 dark 媒体块里定义。例外是只用 `var()`、`color-mix()` 从别的 token 派生出来的（别名、轨迹页的类别色）：只在 `:root` 写一遍，它引用的 token 在各分支有自己的值，派生值跟着变；在深色块里再抄一遍只会多出一份要同步的写法。
 - 原生控件（数字框的步进钮、滚动条拐角、没有自己画外观的复选框）不读 `--act-color-*`，按 `color-scheme` 绘制。`base.css` 在上面三个分支各声明一次 `color-scheme`，漏掉的分支里这些控件会保持浅色。应用里的复选框用 `ui/Checkbox`，方块是自己画的，跟着 token 走。
 - 组件里禁止 `text-black`、`bg-white`、`bg-black`、`#hex`、`rgba()`、Tailwind 调色板色（`text-red-500` 之类）；用 `text-text-main`、`bg-surface`、`border-line`、`text-danger` 等语义类。缺颜色时先加浅深两套 token，再写组件。
-- 例外只有：恒定反色的 tooltip 或遮罩、`Switch` 白色滑块、低 alpha 装饰叠层、第三方品牌 logo 色、媒体内容本身、外观页主题缩略图（`--act-preview-*`，固定色）、文件类型图标（`--act-file-type-*`）、聊天 Mermaid 画布（`MERMAID_THEMES` 固定预设，有意不随主题翻转；画在画布上的文字只能取预设里的颜色）。
+- [共用 Tooltip](../../../apps/desktop/src/renderer/components/ui/Tooltip.tsx)使用 `bg-surface-raised`、`text-text-main` 和 `border-line`。遮罩和低透明度装饰层按各自用途选色，不能据此给普通文字、浮层或图表数据写固定颜色。
+- 恒色限于有明确用途的元素，如 `Switch` 白色滑块、第三方品牌标识、媒体内容、外观页主题缩略图（`--act-preview-*`）、文件类型图标（`--act-file-type-*`）及聊天 Mermaid 画布的 `MERMAID_THEMES` 预设。主题检查脚本为组件类名单独放行的是 `Switch` 的 `bg-white`。
 - 任何带颜色的改动，浅色、深色都要看一遍。
 - 键盘焦点必须清晰：全局 `:focus-visible` 为 3px `focus-ring` 轮廓；`Button` / `IconButton` / `Switch` / `Checkbox` 自带 2px 轮廓。写 `focus-visible:outline-none` 就要给替代样式。
 
@@ -84,9 +85,9 @@
 
 | 位置 | 消费方式 |
 |---|---|
-| Composer 发送按钮、工具审批主按钮 | `IconButton` / `Button` 的 `accent`（action 反色） |
+| Composer 发送与工具审批主按钮 | Agent 发送和审批主按钮使用 `accent`。Chat 发送和模式标签用 `operational` 绿，Plan 用 `warning` 黄，停止统一用 `primary` |
 | 开关开启态 | `bg-toggle-on`（operational） |
-| 键盘焦点、输入框 focus、分割线拖动 | `focus-ring`（中性墨灰） |
+| 键盘焦点、输入框 focus、分割线拖动 | `focus-ring` 跟随强调色，默认中性墨灰。专用 `operational-focus-ring` 保持运行色 |
 | 普通链接 | `link`（info） |
 | 文字选中 | `--act-color-selection`（中性 20%） |
 
@@ -187,7 +188,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 ## 6. 间距与密度
 
 - 4px 网格，用 Tailwind 间距刻度（`p-0.5` = 2px、`p-1` = 4px、`p-1.5` = 6px、`p-2` = 8px），不写 `p-[7px]`、`gap-[3px]`、`mt-[13px]` 这类零散值；margin / padding / gap / space / inset 的 `-[Npx]` 任意值按文件计数，不得超过 `scripts/spacing-literal-baseline.json` 的基线（desktop 与 web 各一组）。
-- 存量约 107 处（2026-11 统计：`7px` 32、`3px` 18、`5px` 10、`18px` 10，其余零散）只减不增：改到某个文件就把它的任意值收到相邻刻度（7→6 或 8，3→2 或 4，5→4 或 6，18→16 或 20），在 Electron 里复看一眼，再跑 `node scripts/check-frontend-design-tokens.mjs --update-spacing-baseline` 收紧基线。确实要和某个像素对齐（例如和图标基线、字形对齐）的，PR 里说明原因再更新基线。
+- 存量任意值只减不增。改到相关文件时优先收进相邻刻度（例如 7→6 或 8），在 Electron 复查，再跑 `node scripts/check-frontend-design-tokens.mjs --update-spacing-baseline` 收紧。像素对齐等例外如果会放宽守卫，先征得用户同意，PR 说明范围和原因，由用户本人加 `允许放宽守卫` 标签。详见[仓库守卫规则](../../REPO_COLLAB_GUIDE.md)。
 - 列表行高：侧栏 32–40px；设置行最小 52px（紧凑 44px）；表格行约 36px。
 - 图标按钮视觉可以小，点击区接近 32px；尺寸只用 `IconButton` 的档位。
 - 设置内容列保持阅读宽度，大窗口不横向铺满；中间消息区保护行长（`--conversation-content-width` 880px）和 Composer 宽度。
@@ -265,7 +266,7 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 
 ## 12. 图标
 
-只用 `lucide-react`，颜色规则见 §1.7。
+只用 `lucide-react`，颜色规则见第 1 节第 7 条。
 
 - **尺寸**只用这些档位：12（行内标签、`IconButton` xs）/ 14（列表行、菜单项、按钮里的图标）/ 16（`IconButton` sm、md）/ 18（`IconButton` lg、工具栏主操作）/ 20、22（面板空态、对话框标题）。更大的只有空态插画和 Logo 用 28 / 40 / 56。存量的 11 / 13 / 15 / 17 等非档位值记在 `exec-plans/tech-debt-tracker.md`，评审时顺手收敛，不新增。
 - **线宽**：业务组件不传 `strokeWidth`，统一用 lucide 默认 2；粗细差异靠尺寸和颜色表达，不靠线宽。需要和 lucide 风格一致的手绘 SVG 用 16 或 24 viewBox，线宽按文件登记在检查脚本的 `LITERAL_ALLOWLIST`。

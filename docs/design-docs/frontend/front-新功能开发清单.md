@@ -6,7 +6,7 @@
 
 ## 1. UI 自检（交付前逐条对，任何一条答不上来就先改）
 
-1. 去掉所有彩色，页面层级还看得懂吗？绿色只出现在运行 / 成功 / 开启上吗？——[视觉 token §1](front-视觉token规范.md#1-颜色职责)
+1. 去掉所有彩色，页面层级还看得懂吗？运行、开启和 Chat 模式用色符合语义吗？发送按钮是否区分三种模式？——[视觉 token §1](front-视觉token规范.md#1-颜色职责)
 2. 浅色、深色、480px 窄窗都看过吗？——[视觉 token §3](front-视觉token规范.md#3-主题机制与硬约束)
 3. 字号全是 `text-act-*`，除轨迹视图和 Harness 统计外没有小于 11px 的字吗？——[视觉 token §5](front-视觉token规范.md#5-字体与字号)
 4. 每一行灰色说明小字，删掉后用户会选错、误花钱或误以为安全吗？不会就删。——[文案规范 §2](front-文案与状态表达规范.md#2-说明文字默认不写)
@@ -79,10 +79,10 @@
 
 | 规则 | 详见 | 检查 |
 | --- | --- | --- |
-| renderer 传来的工作区路径一律经 `M/workspace-access.ts` 解析，不直接 `resolve` | [SECURITY](../../SECURITY.md)「工作区访问入口」 | 评审 |
+| 工作区文件、Review 和 Git 请求经 Host 校验路径和能力，renderer 不自行拼路径授权 | [工作区访问入口](../../SECURITY.md) | 评审 |
 | 打开外部链接一律经 `M/platform-actions.ts` 的 `openExternalSafely`（只放行 `https:`、`http:`、`mailto:`）；不新开窗口，不让主窗口导航到外部页面 | [SECURITY](../../SECURITY.md)「外部打开白名单」「导航防护」 | 评审 |
 | 新注册的 IPC 走 `createIpcRegistrar`，自动做 sender 校验 | [SECURITY](../../SECURITY.md)「IPC sender 校验 fail-closed」 | `pnpm check:ipc-channels` |
-| 明文 Key 不进 renderer：renderer 只拿 `hasApiKey`、连接状态和脱敏错误 | [SECURITY](../../SECURITY.md)「密钥与环境变量管理」 | 评审 |
+| 已保存的 Key 不回传 Renderer，只读 `hasApiKey`、连接状态和脱敏错误。用户在表单新输入的值仅用于本次设置 | [SECURITY](../../SECURITY.md)「密钥与环境变量管理」 | 评审 |
 | `console.error` 的内容会写进 `desktop-v2.log`：不把密钥、令牌、整段用户内容打进去。要留堆栈就打 `error.stack`，错误对象在日志里只剩一行消息 | [SECURITY](../../SECURITY.md)「页面报错进日志」 | 评审 |
 
 ## 8. 测试与 mock

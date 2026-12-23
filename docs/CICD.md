@@ -55,24 +55,26 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 
 ### 路径过滤
 
-只改文档的 PR 和 `main` 上只改文档的 push 都不跑工程 job，两边用的是同一套规则，写在 `ci.yml` 的两个地方：
+[CI 工作流](../.github/workflows/ci.yml)按路径决定是否运行工程检查。大部分文档不触发工程检查，例外见下方第 3 项。PR 和 `main` 的 push 分别维护一份规则。
 
-- **PR**：工作流照常触发，`changes` job 检出 merge commit（`fetch-depth: 2`），用 `git diff --name-only --no-renames -z HEAD^1 HEAD` 列出改动文件，逐个过一遍 `case`。没有一个文件会被 CI 读取时输出 `code=false`，十四个工程 job 的 `if: needs.changes.outputs.code == 'true'` 随之跳过，只剩 `变更范围` 和 `CI 汇总` 两个几秒钟的 job。工程 job 因此比原来晚十几秒开始（等 `changes` 跑完）。
-- **`push: main`**：工作流级的 `paths`，只改文档的 push 整个不触发。触发了的 push 和手动运行在 `changes` 里不再判断，全部照跑。
+- **PR**：工作流照常触发，`changes` job 检出 merge commit（`fetch-depth: 2`），用 `git diff --name-only --no-renames -z HEAD^1 HEAD` 列出改动文件，逐个过一遍 `case`。所有路径都被过滤时输出 `code=false`，十四个工程 job 的 `if: needs.changes.outputs.code == 'true'` 随之跳过，只剩 `变更范围` 和 `CI 汇总` 两个几秒钟的 job。工程 job 因此比原来晚十几秒开始（等 `changes` 跑完）。
+- **`push: main`**：工作流级的 `paths`，只改被过滤路径的 push 不触发该工作流。触发了的 push 和手动运行在 `changes` 里不再判断，全部照跑。
 
 两处的规则要一起改。`paths` 按顺序求值、后面的覆盖前面的，分三段（`case` 取第一个匹配的分支，所以顺序反过来写）：
 
 1. `'**'` 先全选。
-2. 排除没有任何 job 会读的文档：`docs/**`、各目录的 `README.md`、仓库根的 `*.md`、`.agents/**/*.md`、`apps/site/*.md`、`browser-bridge/docs/**`、`browser-bridge/skill/SKILL.md`、issue 与 PR 模板。
-3. 把 `docs/` 里被构建或检查读取的文件加回来：`docs/roadmap.md` 和 `docs/releases/feature-release-notes.md`（官网的开发计划页和更新日志页）、`docs/design-docs/browser/agent-browser-use-command-surface.md`（`pnpm check:browser`）、`docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md`（`pnpm run gen:contract-matrix --check`）。
+2. 按路径排除以下文件和目录。`docs/**`、各目录的 `README.md`、仓库根的 `*.md`、`.agents/**/*.md`、`apps/site/*.md`、`browser-bridge/docs/**`、`browser-bridge/skill/SKILL.md`、issue 与 PR 模板。
+3. 为以下四个输入恢复工程检查。`docs/roadmap.md` 和 `docs/releases/feature-release-notes.md`（官网的开发计划页和更新日志页）、`docs/design-docs/browser/agent-browser-use-command-surface.md`（`pnpm check:browser`）、`docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md`（`pnpm run gen:contract-matrix --check`）。
 
-别处的 Markdown 不排除：官网内容（`apps/site/src/content/**`）、内置 skill、prompt 和测试夹具是构建和测试的输入，改了要跑 CI。维护时注意三点：
+**评估测试有两项遗漏。** [评估包测试](../packages/harness-evolution/harness-evaluation/src/test/docs.test.ts)直接读取[Harbor 版本对比](design-docs/自进化的方案设计/V2-02-评估-用Harbor对比两个版本.md)和[评估框架](design-docs/自进化的方案设计/评估-V2-框架.md)。只改这两篇时，路径过滤会跳过包测试。改动后在本地运行 `pnpm test packages/harness-evolution/harness-evaluation/src/test/docs.test.ts`。
+
+官网内容（`apps/site/src/content/**`）、内置 skill、prompt 和测试夹具等路径仍会触发工程检查。维护时注意以下三点。
 
 - 让某个 job 读 `docs/` 下的新文件时，要把它加到 `push.paths` 的第 3 段和 `changes` 里 `case` 的开头，否则只改它的提交不会跑 CI。
-- `main` 上只改文档的提交没有 `ci.yml` 的运行（`仓库基础检查` 照常跑）。发布时按[标签推送与手动运行](#标签推送与手动运行)核对祖先提交和完整改动。
+- `main` 上只改被过滤路径的提交没有 `ci.yml` 的运行（`仓库基础检查` 照常跑）。发布时按[标签推送与手动运行](#标签推送与手动运行)核对祖先提交和完整改动。
 - GitHub 的 `paths` 只取 diff 的前 300 个文件做匹配。一次 push 到 `main` 超过 300 个文件、排在前面的 300 个又全是被排除的文档时，工作流不会触发，要到 Actions 页手动运行 `CI`。手动运行可验证工程，但不能代替发布所需的 main push CI。PR 和发布回退用本地 `git diff`，没有这个上限。
 
-PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送：PR 里只要有一个提交改了代码，之后每次推送都会跑工程 job，哪怕那次只改文档。
+PR 比较合并结果与目标分支的完整差异。只要差异仍含触发路径，即使最近一次只改了普通文档，也会运行工程检查。
 
 ### 守卫数据检查
 
@@ -81,6 +83,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 | 数据 | 算放宽的改动 |
 |---|---|
 | 计数基线（`hot-path-reads-baseline.json`、`native-button-baseline.json`、`spacing-literal-baseline.json`） | 某个文件的数变大，或多出一个文件 |
+| 可访问性基线（[a11y-baseline.json](../scripts/a11y-baseline.json)） | 按规则和场景比较，浅色与深色分别计数。新增违规项或已有项的数量上升都算放宽 |
 | 例外名单（`plugin-identity-baseline.json`） | 多了一条 |
 | 测试清单（`test-suite-manifest.json`） | `skipped`、`platformUncovered`、`noTests` 多了一条，跳过的个数变多，`envGates` 多了只能手动打开的开关，或开关从 `enabledIn` 改成了 `manual` |
 | 规模测试清单（`scale-test-coverage.json`） | `entries` 少了一个入口或它的规模测试，`pending` 多了一条 |
@@ -187,7 +190,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 - `apps/desktop` 的开发启动依赖 `packages/util/shared`、领域 packages 和 `packages/core/runtime` 的可消费构建产物；如果包边界被改回源码直引，Electron 启动链会再次失稳。
 - `scripts/release-package.sh` 会先构建 desktop workspace，分别部署桌面端和独立 Host 的生产依赖。桌面端的生产依赖只有主进程和 preload 用到的包及其依赖；渲染端是 `dist` 里打好的静态文件，不从 `node_modules` 读。两者都优先离线部署，失败时只清理各自的目标目录并联网重试一次。随后用当前平台的 Electron runtime 组装 portable desktop archive；默认不需要付费证书，也不会强制签名。
 
-默认 CI 守住真实 TypeScript workspace 的基础健康；release 产出真实桌面应用 archive。macOS release 会额外产出本地安装用 `.dmg`，但当前 release 不强依赖 Developer ID 证书，仍不包含正式 notarization 或自动更新。
+CI 检查工程健康。发布流程生成桌面应用归档，macOS 另有 `.dmg`。签名与公证按「可选 macOS 签名接口」配置，发布工作流没有 Developer ID 时使用临时签名。核对单次发布请查对应平台的 manifest。远程自动更新另行规划。
 
 本地打包需要 Linux x64、arm64 两份评估 CLI。Windows 和 macOS 先在 Linux 上运行 `pnpm package:agent-cli --linux-portable`，将产物目录放到 `artifacts/agent-cli-managed` 或用 `ACTSPACE_EVALUATION_CLI_ROOT` 指向该目录。这条命令给两种架构写的是同一个文件，打包时核对两份内容相同（不同就报错），安装包里只放一份（`evaluation/agent-cli-managed/actspace-agent.tar.gz`），两种架构共用。Windows 下在 Git Bash 运行打包脚本。
 
@@ -270,7 +273,7 @@ SITE_URL=https://wakeup-jin.github.io SITE_BASE=/actspace-agent pnpm build:site
 
 1. 继续保留 `repository-checks`（`base-checks.yml`）与各工程 job（`ci.yml`）的分层，避免仓库卫生与工程构建互相遮蔽失败原因；`base-checks.yml` 不要加路径过滤，`ci.yml` 的 `pull_request` 也不要加（`push: main` 上的 `paths` 不影响 PR），否则 required check 会卡死纯文档 PR。`ci.yml` 新增 job 时要同时加 `needs: changes`、`if: needs.changes.outputs.code == 'true'`，并把它列进 `ci-gate` 的 `needs`。
 2. 新增 action 时必须继续 pin 到 commit SHA；`scripts/check-action-pinning.sh` 会拦截浮动 tag。
-3. 如果后续接 installer（dmg 之外的 pkg、Windows 安装器、Linux AppImage / deb）、Developer ID 签名、notarization、Windows Authenticode、远程自动更新，再在现有 release 流水线上扩展。Electron 大版本升级单独开一个 PR，跑完整 desktop 测试并在 Electron 里实机走查（上一次是 #58 的 39 → 45）。
+3. 如果后续接 installer（dmg 之外的 pkg、Windows 安装器、Linux AppImage / deb）、Windows Authenticode、远程自动更新，再在现有 release 流水线上扩展。Electron 大版本升级单独开一个 PR，跑完整 desktop 测试并在 Electron 里实机走查（上一次是 #58 的 39 → 45）。
 
 ## 供应链安全
 
@@ -341,7 +344,7 @@ Linux 的 `browser-bridge` job 跑协议和 CLI 测试，并交叉编译 Windows
 - `sbom.spdx.json` 为 SPDX SBOM，`SHA256SUMS` 覆盖六个应用包、合并清单和 SBOM。
 - 每个 archive / dmg / zip 还有一份 GitHub artifact attestation（build provenance），在 Release 页或 `gh attestation verify` 里看。
 
-本地 `pnpm package:desktop` 产出当前平台的那一份，manifest 名为 `release-manifest-<platform>-<arch>.json`。当前交付链路产出真实桌面应用 archive 和 macOS 本地安装介质，但不是正式签名分发包。
+本地 `pnpm package:desktop` 产出当前平台的那一份，manifest 名为 `release-manifest-<platform>-<arch>.json`。从 manifest 的 `signature`、`signed` 和 `notarized` 确认实际签名与公证状态。
 
 ### Runner
 
@@ -356,12 +359,12 @@ Linux 的 `browser-bridge` job 跑协议和 CLI 测试，并交叉编译 Windows
 
 四个 job 都用 `actions/setup-go` 装 `go.mod` 要求的 Go 版本（打包要 `go build` 浏览器桥 CLI），用 `pnpm/action-setup` 装 pnpm。缓存只开读得到、读了也省时间的那部分。一次运行只读得到本分支和 `main` 存的缓存：
 
-- Linux job：`setup-node` 的 pnpm store 和 `setup-go` 的编译缓存都开。这两份 `ci.yml` 在 `main` 上存过（key 相同），发版和 PR 上都直接命中。
+- Linux job 启用 `setup-node` 的 pnpm store 缓存和 `setup-go` 的编译缓存。发版和 PR 可复用 `ci.yml` 在 `main` 上保存的同键缓存。
 - macOS 与 Windows 的打包任务不恢复 pnpm store。原生 CI 会在 main 缓存，但在打包任务上，恢复它的耗时与冷安装接近。Go 缓存只在 PR 使用，同一 PR 后续推送可复用。
 
-缓存策略参考改动前 13 次发布运行的逐步骤对比，和在同一台 macOS runner 上交替「恢复 store / 现下载」的对照，见 `docs/exec-runs/20261113-ci-speedup-round2/execution-process.md` 步骤 13、15。
+缓存选择和构建耗时的历史依据见[第二轮 CI 提速记录](histories/2026-11/20261114-0215-ci-speedup-round2.md)。请用当前运行的步骤日志判断缓存是否命中。
 
-darwin-x64 的 job 第一步是 `sudo mdutil -a -i off`，关掉 Spotlight 索引。macOS runner 上索引默认开着，`pnpm install` 往磁盘上写的几万个文件会被它跟着建索引；Intel runner 只有 4 个核，安装依赖期间 Spotlight 的进程平均占 0.7–1.1 个核，同机对照里紧接着的 desktop 构建因此慢 20–42 秒。arm64 runner 上测不出差别，所以只在 Intel 上关。这一步只是为了快，设成 `continue-on-error` 并限时 1 分钟：它失败或卡住时 job 照常打包、不会变红，要点开这一步的输出才看得出来。打包脚本用到的 `ditto`、`codesign`、`hdiutil`、`notarytool` 都不依赖 Spotlight。对照的做法和数字见同一份执行过程的步骤 15。
+[发布工作流](../.github/workflows/release.yml)只在 Intel macOS runner 尝试用 `sudo mdutil -a -i off` 关闭 Spotlight 索引。这一步限时 1 分钟，允许失败，目的是减少安装依赖时的额外索引开销。是否成功要看该步输出。
 
 原生 CI 使用一个 macOS runner，发布工作流使用两个，额度与其他工作流共享。
 

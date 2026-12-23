@@ -54,7 +54,7 @@ V1：
 - [ ] **飞书。** 在飞书开放平台建企业自建应用：开「机器人」，权限开 `im:message.p2p_msg:readonly`、`im:message.group_at_msg:readonly`、`im:message:send_as_bot`，事件订阅选「长连接」并添加 `im.message.receive_v1`，发布后记下 App ID 和 App Secret；在 ActSpace 的「设置 › 渠道」接入并选默认 Space（设计见 [Space V1-07 渠道](design-docs/多智能体协作/agent-space-V1-07-渠道.md)）。要看四件事：单聊能收到并带外部来源标记；群里 @ 机器人能收到、不 @ 收不到；协调者回复后飞书里能看到，关掉「允许回复」后回不去；设了过滤后别的会话、别的人发的进不来。
 - [ ] **iPhone。** 见下面「手机端 V2 的真机验收」。
 - [ ] **打包版「构建并更新」。** 它会替换日常用的应用，验收时没做，由用户决定什么时候做。
-- [ ] **桌面端要不要自己的心跳。** 现在服务端每 20 秒 ping、超过 60 秒没有 pong 才断，桌面端没有自己的心跳，半开连接最长 60 秒才发现。用户当时定「暂不做」，要不要做留待决定。
+- [ ] **桌面端是否需要自己的心跳**。服务端每 20 秒发 ping，另每 20 秒检查一次，距离上次 pong 超过 60 秒才断开。检测有轮询间隔，60 秒不是最长等待时间。桌面端暂不另发心跳，保留决策入口。见[连接处理](../packages/host/agent-host/src/server.ts)。
 
 ## 评估 V3（2027 年 1 月做）
 
@@ -109,26 +109,27 @@ V1：
 
 ## 种子 Agent 与「手」
 
-V1 已合入 `main`（PR #132），在 Docker arm64 容器和 x64 云服务器上验收通过；公网 IP 直连后来在测试服务器 EV2 上走通（2026-12-07）。设计见 [种子 Agent 与「手」](design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md)。只剩一项：
+V1 已合入 `main`（PR #132），在 Docker arm64 容器和 x64 云服务器上验收通过；公网 IP 直连后来在测试服务器上走通（2026-12-07）。设计见 [种子 Agent 与「手」](design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md)。只剩一项：
 
-- [ ] **发布到 npm（稳定后再发）。** 开发阶段不发官方 npm，用本机打包、scp 到服务器安装。稳定后：用户给出组织名，`! npm login` 登录一次；`ACTSPACE_NPM_SCOPE=@<组织> pnpm release:agent-cli` 打包后发布三个包，等 npmmirror 同步，在服务器上用文档里的一行命令安装，确认能装上并打印连接码。
+- [ ] **发布到 npm（稳定后再发）。** 开发期先在本机打包，传到目标服务器安装。确认组织名后用 `ACTSPACE_NPM_SCOPE` 指定 npm scope。`pnpm release:agent-cli` 只在 `dist/agent-cli-release/` 生成主包及 Linux x64、arm64 两个平台包的归档。正式发布需另行授权和执行。确认镜像同步后，再验证公开安装命令能否安装并打印连接码。
 
 ## 手机端 V2 的真机验收
 
-V2 已合并（PR #133），在测试服务器 EV2 上用 Chromium 手机视口验收通过（33 / 0 / 1）；下面是只能在 iPhone 上做的部分。设计见 [手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
+V2 已在 Chromium 手机视口验证，下面保留 iPhone 真机专有的验收。设计见[手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
 
-**准备**（验收后为了安全，EV2 上的服务停了、模型 key 删了）：
+**准备**。选择可清理的专用测试服务器，使用当前 SSH 别名和手机可访问的地址。以下示例适用于普通用户部署。HTTP 和 `ws://` 明文传输，仅在受控环境使用测试数据。
 
 ```sh
-pnpm deploy:dev:agent EV2
-pnpm deploy:dev:web EV2
-ssh EV2 'systemctl --user enable --now actspace-agent actspace-web-dev'
-# 配一个模型才能发指令（key 走标准输入，不要写在命令行里）：
-#   actspace-agent model add --provider deepseek --type openai-completions --base-url https://api.deepseek.com --model deepseek-chat --default --key-stdin --restart
-ssh EV2 '~/.local/bin/actspace-agent pair --address 43.142.183.224'   # 拿连接码
+server='<SSH 别名>'
+address='<测试服务器地址>'
+pnpm deploy:dev:agent "$server"
+pnpm deploy:dev:web "$server"
+ssh "$server" 'systemctl --user enable --now actspace-agent actspace-web-dev'
 ```
 
-iPhone Safari 打开 `http://43.142.183.224:4318/`：
+按[Host 指南](design-docs/agent-plugin-runtime/agent-host-guide.md)配置测试模型。`--provider` 指定连接 ID，重用会修改已有连接，`--default` 会改变默认模型。先确认测试 ID 未占用，记录原默认设置。在服务器使用 CLI 的示例为 `actspace-agent model add --provider iphone-test-01 --type openai-completions --base-url https://api.deepseek.com --model deepseek-chat --default --key-stdin`。密钥从标准输入读取，不写进命令行。确认模型可用后，执行 `ssh "$server" "~/.local/bin/actspace-agent pair --address $address"` 取得一次性连接码。
+
+在 iPhone Safari 用当前地址打开 `http://<测试服务器地址>:4318/`，依次验证下列项目。
 
 - [ ] **配对与列表。** 长按「连接码」输入框粘贴连接码（http 下读不了剪贴板，没有「粘贴」按钮），连上后看会话列表，服务器胶囊是绿点。
 - [ ] **流式回复。** 底部输入框发一条指令，回复逐步出现，结束后状态「空闲」，过程折叠成「工作了 N 秒」。
@@ -136,5 +137,5 @@ iPhone Safari 打开 `http://43.142.183.224:4318/`：
 - [ ] **添加到主屏幕。** 从主屏幕打开，仍记得服务器、自动连上并显示列表（http 下没有 Service Worker，离线打不开是预期内的）。
 - [ ] **横竖屏和键盘。** 横竖屏各看一眼，没有横向滚动；键盘弹出时输入框不被遮挡。
 - [ ] **深色模式**（可选）。设置 → 外观 → 深色，走一遍列表、会话、审批面板。
-- [ ] **用完停服务。** `ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'`，并在桌面端「Agent 服务器」里移除这台服务器上的模型（key 存在服务器的 `~/.actspace/secrets.json` 里）：这是公网明文 ws。
+- [ ] **清理测试环境。** 服务在线时恢复原默认绑定，移除本次创建的测试连接并核对密钥清理结果。在供应商处撤销测试密钥。桌面的「移除模型」仅清除服务器默认聊天绑定，不能据此判断密钥已删除。最后执行 `ssh "$server" 'systemctl --user disable --now actspace-agent actspace-web-dev'` 停止本次启用的测试服务。
 - [ ] **验收后的收尾。** [Web / PWA 规范](design-docs/frontend/front-web-pwa客户端规范.md)的状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。

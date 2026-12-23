@@ -24,11 +24,11 @@
 | Prompt 与上下文来源 | [上下文引擎规范](../上下文管理引擎设计/agent-context-engine.md)「来源」 |
 | LLM | [LLM Adapter 目标](agent-target-llm-adapter.md)、[LLM Core Pi](agent-llm-core-pi.md)（含 pi-ai 内置服务商复用）、[多供应商与模型管理](../model-context/agent-multi-provider-llm.md) |
 | 契约矩阵 | [生成与检查边界](agent-spec-contract-matrix-generation.md)、[生成结果](agent-contract-matrix.generated.md)（审计视图，由脚本生成） |
-| Host 与插件 | [种子 Agent 与「手」](agent-core-seed-and-hand.md)（V1 已实现，连接凭据和借工具的做法后来由服务边界 V2、V3 改写：服务器安装包、无模型的手、工具交给桌面 Agent、连接码）、[部署后直接可连与服务器的模型](agent-seed-deploy-and-remote-model.md)（已实现：SSH 隧道码、内网地址、桌面端配服务器模型）、[独立 Agent Host 指南](agent-host-guide.md)（启动、配对、WSS / SSH、附件、停机、[systemd 示例](actspace-host.service.example)）、[英语辅助学习插件](agent-english-learning.md) |
+| Host 与插件 | [种子与手的角色](agent-core-seed-and-hand.md)、[独立 Host 的安装和运维](agent-host-guide.md)、[连接码和服务器模型](agent-seed-deploy-and-remote-model.md)、[配对凭据与连接方向](../架构优化/服务边界-V2-02-连接和凭证.md)、[借用远端工具和审批](../架构优化/服务边界-V3-01-手.md)、[英语辅助学习插件](agent-english-learning.md) |
 
 Session Format v1 是当前 v2 使用的格式版本，不能按名称归入旧产品资料。早期逻辑语义与后续事件规范冲突时，以 DSH 事件模型和实际 codec 为准。写入 / 恢复先读存储边界，读取 / 投影先读 Runtime Projection。
 
-代码里的名字不带 `V2`。仓库里只有一套 Runtime，类型、函数和常量直接叫 `RuntimeJsonValue`、`bootDesktopRuntime`、`RUNTIME_FIXED_RENDERER_CHANNELS`。带 `v2` 的只剩几个写在磁盘上或跨进程可见的字符串：`runtime-v2` 源码目录名和引入路径 `@actspace/shared/runtime-v2`（Harness 产物里记着这个路径）、IPC channel 的 `runtime-v2:` 前缀、契约 id `actspace.runtime.v2`，改它们要带迁移。落盘目录已经不带版本后缀（`sessions/`、`artifacts/`），目录名不再改，格式升级靠文件里的版本字段，见[目录布局设计](../core-directory-layout.md)。设置的 `SettingsV4`、Session 事件的 `SessionEventEnvelopeV1` 这类是格式版本号，照常保留。`pnpm check:transitional-names`（`scripts/check-transitional-names.mjs`）检查源码里有没有再出现改名前的名字，加 `--write` 按同一张表直接改；设计文档里的由 `pnpm check:docs` 检查。
+代码里的名字不带 `V2`。仓库里只有一套 Runtime，类型、函数和常量直接叫 `RuntimeJsonValue`、`bootProfileRuntime`、`RUNTIME_FIXED_RENDERER_CHANNELS`。带 `v2` 的只剩几个写在磁盘上或跨进程可见的字符串：`runtime-v2` 源码目录名和引入路径 `@actspace/shared/runtime-v2`（Harness 产物里记着这个路径）、IPC channel 的 `runtime-v2:` 前缀、契约 id `actspace.runtime.v2`，改它们要带迁移。落盘目录已经不带版本后缀（`sessions/`、`artifacts/`），目录名不再改，格式升级靠文件里的版本字段，见[目录布局设计](../core-directory-layout.md)。设置的 `SettingsV4`、Session 事件的 `SessionEventEnvelopeV1` 这类是格式版本号，照常保留。`pnpm check:transitional-names`（`scripts/check-transitional-names.mjs`）检查源码里有没有再出现改名前的名字，加 `--write` 按同一张表直接改；设计文档里的由 `pnpm check:docs` 检查。
 
 ## 决策背景
 

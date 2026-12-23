@@ -1,6 +1,8 @@
-# Electron 交互式 PTY：会话、背压与进程树
+# 早期 Electron 交互式 PTY 的会话、背压与进程树
 
 关联变更：`docs/histories/2026-07/20260730-1501-right-panel-terminal-design-plan.md`
+
+> 这里记录已退役的内置终端。下面的 PTY、IPC 和打包步骤只解释旧版问题。当前 Agent 的命令执行与进程管理见[后台任务](../../design-docs/collaboration/agent-background-tasks.md)。
 
 ## 是什么
 

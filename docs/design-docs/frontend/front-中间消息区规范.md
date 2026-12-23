@@ -141,7 +141,7 @@
 
 - `agent` 块是主消息流里可点击的单行入口（高 34px：头像、任务名、类型、「后台」、状态；2026-11-08 起不再有模型和最新活动），点击在右侧「子 Agent」面板打开详情，不在主流内展开 transcript；规则见子 Agent 规范。组件只消费 `MessageBlock.kind === "agent"` 字段，不解析 raw args 或磁盘路径。
 - 子智能体来信是来信卡片（`SubagentMessageCard`），头部同 `agent` 单行卡片，正文直接显示；本轮结束后不收进「Worked for」，排在过程组后、最终回复前。
-- Todo、后台任务通知分隔行（`BackgroundNoticeRow`，只剩 Bash 通知；子智能体完成通知不显示）、来信卡片、压缩分隔线、错误块都是独立 timeline item，不贴到上一条回复里。
+- Todo、通知、来信、压缩分隔线和错误块独立呈现。分轮时跳过子智能体完成通知，按视图选项隐藏 Space 通知。`agent_message` 由 `SubagentMessageCard` 单独显示。其余通知用 `BackgroundNoticeRow`，包括 Bash、PowerShell、Agent、插件修改、评估和可见的 Space 通知。
 
 ## 运行中态
 
@@ -152,7 +152,7 @@
 - 文案：running 只显示工具名 + 主参数（`Read package.json`、`Grep ToolUiPreview in src`、`Write 秋日随笔.md`），不展示数值统计和折叠箭头；完成后才追加统计、条目数、chevron。
 - 工具生命周期四阶段：
   1. `dispatched`：收到首个 `tool_call_delta`，emit `tool_call_streaming { isInitial: true }`，preview 字段可为空，用 `Write file…` 等 fallback + shimmer。**只有首帧才在 `state.segments` 追加工具 segment**，后续帧和 `tool_started` 只覆盖 preview，使工具位置严格反映模型首次开始生成它的时机。
-  2. `argsProgress`：Write / Edit 在 Main 增量统计字符量（每秒至多一次 `generationProgress`，不发送正文、不自动展开）；其他工具保持稳定占位。
+  2. `argsProgress`：Write / Edit 在共享 Client 的 `live/stream-adapter.ts` 增量统计字符量（每秒至多一次 `generationProgress`，不发送正文、不自动展开）；其他工具保持稳定占位。
   3. `executing`：prepared 后一次补齐路径；通过校验与审批、进入执行体后 emit `tool_started`。
   4. `finished`：emit `tool_finished`，清除临时进度，用真实结果与 diff 增删，切换为折叠摘要。
 - 事件契约：`tool_started.preview` 只含当前能确定的最小字段（filePath / command / query），不传未生成的数值；完成态字段在 `tool_finished` / 持久化事件补齐；`tool_call_streaming`、`tool_started`、审批、`tool_finished` 必须 upsert 同一条目，终态先到也创建条目；终态之后迟到的参数、progress、approval-resolved 不得降级。进度 / 子 Agent 事件不得把终态改回 running。
@@ -229,7 +229,7 @@
   未生效的行可以展开看错误原文（通知内容），颜色和 `load-failed` 一样。
 - **通知分隔行**：结果通知本身在消息流里是一条分隔行（`BackgroundNoticeRow`，`taskKind` 是 `plugin-edit`），文字是「插件修改 X 已生效」或「插件修改 X 未生效 · 加载失败」（合并失败写「未生效 · 合并失败」），点开看通知原文。
 - **旧记录**：旧会话记录里的 `next-message` 按 `idle`（空闲后）显示；旧会话的结果文本没有「修改名：」一行，对不上通知，卡片停在批准后的那一行，旧会话里没有 `apply-failed`，只有 `restart-failed` 和 `merge-failed`。
-- **设置页的插件包分组**（`PluginBundlesGroup`）：有修改在等空闲时，顶部先显示一条 warning 横幅「有 1 项修改在等待空闲」，下一行写「<修改名> 等进行中的对话都结束后生效，现在还有 N 个在运行」（读不到数量时省略后半句），右侧是「立即重启」（复用重启生效的按钮 `RestartAppButton`）；有修改在等重启时，同位置是「有 1 项修改在等待重启」和同一个按钮。
+- **扩展 › 插件**　自写插件包的生效状态、等待横幅和重启操作统一见[工作台布局](front-工作台布局与面板交互规范.md)。
 - 颜色只用 token：关键事实、状态文字、diff 增删（`diff-additions` / `diff-deletions`）都不写死色值。`apps/web` 没有这张卡，移动端按通用审批显示。
 
 ## 颜色职责

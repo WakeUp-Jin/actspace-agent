@@ -5,7 +5,7 @@
 | 范围 | 说明 |
 | --- | --- |
 | 包含 | 「文档」面板的预览、源码、大纲、查找、文中路径与链接的打开 |
-| 不包含 | 聊天消息区的 Markdown（`react-markdown` 的 `MarkdownProse`，见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)）；轨迹详情里的 Markdown；图片 Tab、远程 Host 文本 Tab |
+| 不包含 | 聊天消息区的 Markdown（基于 unified 的 `MarkdownProse`，见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)）；轨迹详情里的 Markdown；图片 Tab、远程 Host 文本 Tab |
 
 强调色只在这里改：编辑器默认用信息蓝，应用全局默认强调色不变（仍是近黑）。
 
@@ -150,7 +150,7 @@ DocsReader（React，面板外壳）
 
 - 原始 HTML 一律按原文显示，不插入 DOM，不执行；widget 只用 `textContent` 或清理后的内容写 DOM（Mermaid SVG 走 `sanitizeMermaidSvg`；KaTeX `trust: false` 并限制 `maxSize`、`maxExpand`）。
 - 外链只放行 `http`、`https`、`mailto`，统一经 `openExternalSafely`，不新开窗口、不让主窗口导航出去；本地路径与图片前端检查 + 服务里的 workspace 插件解析并检查 `escapes_root`，越界的不显示成可点也不加载；远程图片不加载、不发网络请求。
-- 渲染器目前没有 CSP；以后加 CSP 时要允许 CM6 注入 `<style>`（`style-src` 需 nonce 或 `'unsafe-inline'`）以及 KaTeX 字体。
+- Desktop 已启用[主文档 CSP](../../SECURITY.md)。编辑器注入的样式和 KaTeX 字体受该策略约束。保持下述内容渲染限制，不能靠放宽 CSP 引入外部资源。
 
 ## 10. 性能与体积
 

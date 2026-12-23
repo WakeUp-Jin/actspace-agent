@@ -11,27 +11,27 @@
 
 ## 2. 已确认的决策
 
-用户在 2026-11-14 逐项确认。第 9、11 项和确认时的表述有出入，执行计划总览里单独列出，等审核时定。
+以下列出 2026-11-14 确认的范围及后续调整。Chat 的接入方式见第 7.7 节，开关和模式对应关系见第 4、5 节。
 
 | # | 问题 | 结论 |
 | --- | --- | --- |
 | 1 | 深度搜索怎么接入 | 包装成独立工具 `deep_search`，工具内部单独向 DeepSeek 发一次请求 |
 | 2 | 文档解析怎么接入 | 独立工具 `read_document`，走 DeepSeek OCR 接口，不并进 `read_file` |
 | 3 | 工具何时可见 | 由设置开关和模式决定。未连接 DeepSeek 时保留已开启的工具，调用返回错误，不在工具内部做本机回退 |
-| 4 | 运行时的工具行 | demo 方案 B：一行，行尾是当前动作 |
-| 5 | 完成后展开看到什么 | demo 方案 b：搜索词和引用来源 |
+| 4 | 执行中的工具行 | 一行，行尾显示当前动作 |
+| 5 | 完成后展开 | 搜索词和引用来源 |
 | 6 | 回复里的出处 | 行内链接 |
-| 7 | 文档开关放哪 | 设置「工具」页「多媒体」组（demo 位置 ②） |
+| 7 | 文档开关放哪 | 设置「工具」页「媒体」组 |
 | 8 | 深度搜索默认开还是关 | 关 |
-| 9 | 文档解析默认开还是关 | 关（待复核） |
+| 9 | 文档解析默认开还是关 | 关 |
 | 10 | 本机 Agent / Plan 的「+」 | 文档解析可用时放开 PDF、Word、PPT |
-| 11 | Chat 模式 | 深度搜索进 Chat，文档解析第一版不进。接入形式待复核，见第 7.7 节 |
-| 12 | 大文档的页数上限 | 第一版不设 |
+| 11 | Chat 模式 | 独立提供 `deep_search`，不提供 `read_document`，见第 7.7 节 |
+| 12 | 大文档的页数上限 | 客户端不另设页数上限，服务端限制见第 3 节 |
 
-另有五项是在讨论时说明「直接写进计划」的：
+还有五项约定。
 
 - `deep_search` 和 `web_search`、`web_fetch` 并存，由模型选。
-- 内部请求只要要点和来源，不要完整回答。提示词能不能压到这个程度还没实测，执行计划第一步先验证。
+- 内部请求只要要点和来源，提示词调整后的五题复测见第 3 节。未覆盖的真实样本列在文末。
 - 40 秒没有新数据就停，总时长上限 120 秒，可以中止。
 - OCR 用 `text_recognition`。
 - 表格（xlsx）和纯文本不走 OCR。
@@ -105,7 +105,7 @@ OCR：
 
 ## 5. 对模型可见的机制
 
-**工具清单只看对应设置开关和模式。** 两个开关独立，均属于[前缀规则](../上下文管理引擎设计/agent-context-engine.md#什么能进系统提示词和工具清单)中的「插件开关」。已注册的工具通过 `ToolExecutorRegistration.visible` 读取内存中的开关，模式由 `ToolDefinition.modes` 限定。列清单时不取 Key，不探测连接。
+**可见性取决于工具开关、模式和通用禁用策略。** 两个开关独立，均属于[前缀规则](../上下文管理引擎设计/agent-context-engine.md#什么能进系统提示词和工具清单)中的「插件开关」。已注册的工具通过 `ToolExecutorRegistration.visible` 读取内存中的开关，模式由 `ToolDefinition.modes` 限定。工具注册表还会按名称过滤和拒绝调用。列清单时不取 Key，不探测连接。执行 `deep_search` 还会检查 `web_search` 是否被禁用。
 
 | 变化 | 工具清单 | 调用 |
 | --- | --- | --- |
@@ -372,14 +372,13 @@ Long pages were split; page numbers here are positions in this output, not the d
 
 ### 8.8 附件
 
-- 本机 Agent / Plan 里，非图片附件今天只以一行文字 `Attached file: <名字> (<id>)` 交给模型。`read_document` 用这个 id 读取。
-- 附件导入的 20 MiB 上限不变。所以附件最大 20 MiB，按路径读的文件最大 100 MiB。
-- 附件的元数据里加一个可选的文件名，导入时写入，供行显示。旧附件没有这个字段，显示 `attachment`。
-- 附件的媒体类型补上 Word 和 PowerPoint 的四种，今天它们会被记成 `text/plain`。
+- 服务把带文件名标签的产物引用写进会话。向模型展示文件名和 ID 时，即使采用文本形式，底层仍可有结构化引用。`read_document` 用 `artifact_id` 在当前会话中读取。
+- 附件上传上限为 20 MiB。按路径读取的文档上限为 100 MiB。
+- 本机和远端上传都可保留文件名，缺失时回退为 `attachment`。Host 上传按图片签名识别 PNG、JPEG、WebP，其余按 `application/octet-stream` 保存。解析工具另验文档格式。
 
 ## 9. 界面契约
 
-样子以 demo 为准，这里只写契约。
+界面遵循[工具预览规范](agent-tool-preview-design-guidelines.md)中的 `deep_search` 和文档工具约定。本节说明执行过程提供哪些数据。
 
 ### 9.1 Deep Search 行
 
@@ -392,7 +391,7 @@ Long pages were split; page numbers here are positions in this output, not the d
 - 结果较大时，历史里的行先只有摘要和参数摘要（每个参数的前 240 个字符），展开时再加载明细。所以折叠状态只用这两样：统计来自摘要，问题来自参数摘要，超过 240 个字符的问题在展开前显示截断后的文字。
 - 桌面端有展开内容；Web / PWA 第一版只有一行，不能展开。
 
-这是一种新的行，工具预览规范要新增一节。现有 `Web Search` 一节「不在工具行里展示搜索结果正文或来源摘要」的规定不变，`Deep Search` 展开的来源列表是另行约定的样式。
+`Deep Search` 展开时可以列出引用来源。普通 `Web Search` 的工具行仍不展示结果正文或来源摘要。
 
 ### 9.2 文档的 Read 行
 
@@ -413,7 +412,7 @@ Long pages were split; page numbers here are positions in this output, not the d
 深度搜索和文档解析分别使用 `tools.deepseekDeepSearchEnabled`、`tools.deepseekDocumentEnabled`。设置页显示的连接状态不参与模型工具清单的过滤。
 
 - 「搜索与网页读取」页，第一组，「允许联网搜索」下面一行是「使用 DeepSeek 深度搜索」。说明：有 Key 时「问题将发送至 DeepSeek · 搜索 ¥0.005 / 次，另计模型用量」，没有 Key 时「请先连接 DeepSeek」。没有 Key 或「允许联网搜索」关闭时置灰。
-- 「工具」页「多媒体」组的最后一行是「文档解析」。说明：有 Key 时「文档将发送至 DeepSeek · ¥0.0015 / 页」；没有 Key 时用警示写法「尚未连接 DeepSeek，文档由本机 Python 提取。」，开关不置灰。
+- 「工具」页「媒体」组的最后一行是「文档解析」。说明：有 Key 时「文档将发送至 DeepSeek · ¥0.0015 / 页」；没有 Key 时用警示写法「尚未连接 DeepSeek，文档由本机 Python 提取。」，开关不置灰。
 
 ### 9.4 输入框
 
@@ -429,12 +428,12 @@ Long pages were split; page numbers here are positions in this output, not the d
 
 ## 10. 数据外发、费用与安全
 
-- **什么会离开本机。** `deep_search`：模型写的那个问题。`read_document`：文档的全部字节和文件名。都只在对应开关打开、且模型调用了工具时发生。同意是在开关那一层给的，开关说明里写明了发给谁、多少钱；每次调用不再单独询问。
+- **什么会离开本机。** `deep_search`：模型写的那个问题。`read_document`：文档的全部字节和上传文件名。都只在对应开关打开、且模型调用了工具时发生。同意是在开关那一层给的，开关说明里写明了发给谁、多少钱；路径读取另受[文件权限](../execution-safety/agent-tool-permission-model.md)限制。
 - **什么会写进会话。** 深度搜索：有上限的要点正文、被引用来源的标题和网址、次数。不写网页原文，不写 DeepSeek 的思考过程。文档：本次返回的页面文本，和其他工具结果一样受上下文管理。
 - **费用不进用量统计。** 第一版只在工具行上显示次数和页数，不折算金额，不计入统计页。
 - **联网内容不可信。** 搜索结论、来源标题和文档内容都是不可信输入，不扩展权限。
 - **链接。** 来源链接只通过主进程现有的外部链接通道打开，只允许 `http`、`https`。
-- **现行安全文档要改两句。** 「联网能力不依赖任何服务商的原生联网搜索」不再成立；「session 不写 provider tool result 原文」要补上深度搜索写入的内容范围。
+- [安全约束](../../SECURITY.md)统一说明深度搜索与普通联网工具的区别，以及工具结果写入会话的范围。
 
 ## 11. 第一版不做
 
@@ -444,7 +443,6 @@ Long pages were split; page numbers here are positions in this output, not the d
 - 工具内部回退到本机提取。
 - 图片 OCR。
 - 子智能体读取父会话的附件（附件归父会话所有；子智能体只能按工作区路径读文档）。
-- 远程 Host 上传时保留文件名、远程目标的输入框改动。
 - Web / PWA 上 Deep Search 行的展开内容。
 - 把解析出的全文存成会话产物，以及在文档内搜索。见第 12 节。
 - 压缩之后自动重读文档。模型需要时再调一次 `read_document`，命中缓存。
@@ -460,10 +458,10 @@ Long pages were split; page numbers here are positions in this output, not the d
 | 关闭开关后仍列出工具 | 未启用的工具不应占用前缀。开关已打开但未连接时按第 5 节处理 |
 | 开关变化时动态注册、注销工具 | 模型已经发出调用后工具被注销，运行时会因找不到工具而让整个 Run 失败 |
 | 用「扩展 › 插件」的开关控制 | 要重启才生效，而且 Key 是否存在不能是插件开关 |
-| 用现有的「停用工具」列表控制 | 那个列表今天只影响搜索凭据，没有通用的按名隐藏 |
+| 仅靠通用停用名单控制 | 名单可按工具名过滤，专用开关还负责默认关闭、启用和对应的外发说明 |
 | 给文档新增一种行 | 和读文件是同一件事，多一种行就多一套投影、渲染和测试 |
 | Key 变化时单独发通知 | 每次写 DeepSeek Key 都会同时写设置文件，现有的设置变更通知已经够用 |
-| 把解析出的全文存成会话产物 | 能在文档内搜索、重启后不用重新计费；但后续读取的行会变成读一个内部文件名，和已确认的 demo 不一致。留作后续 |
+| 把解析出的全文存成会话产物 | 能在文档内搜索、重启后不用重新计费；但后续读取的行会变成读一个内部文件名，与第 9 节的文件名展示要求冲突。留作后续 |
 | 流式读文件上传 | 依赖的接口还是实验性的；文件上限 100 MiB，一次读进内存可以接受 |
 
 ## 13. 已知限制
@@ -476,26 +474,24 @@ Long pages were split; page numbers here are positions in this output, not the d
 - 不能在文档内搜索，只能按页读。
 - 附件最大 20 MiB。
 - 子智能体读不到父会话的附件。
-- 从会话分叉出来的新会话读不到原会话里的文档附件：分叉只复制有类型的附件引用，文档附件在会话里只是一行文字。模型会得到「附件不存在」的失败，需要重新添加附件或给路径。
-- CLI 和远程 Host 上的附件没有文件名；那里和文件工具一样，审批时没有「本会话允许」。
+- 会话分叉可以复制已固定且有结构化引用的文档附件（PDF 用例见 `packages/core/runtime/src/test/artifact-fork.test.ts`）。仅嵌在普通文本中的旧 ID 不会自动改写，目标会话仍需核对归属。
+- 文件名与授权能力分开判断。一次性 CLI 和常驻 Host 的授权通道不同，见[工具权限模型](../execution-safety/agent-tool-permission-model.md)第 17 节。
 - 超长的页被拆开之后，工具显示的页码和页数是输出里的位置，和文档自己的页码、DeepSeek 计费的页数不一样。
 - 设了打开密码的 PDF 和老格式 DOC、PPT 本机认不出来，要上传之后才知道。
 - 文档解析不可用时，拖进本机 Agent / Plan 的 PDF 模型读不到。这是现有行为。
 - 中止调用不会取消 DeepSeek 那边的识别，费用照常产生。
-- 新增两个 Host 端口会改变 Host 契约摘要：已保存的 Harness 选择需要重启一次，未改动过的内置组合自动升级。
+- 这两个端口已列入默认 Harness 的可选端口。启动时会按当前 Host 契约重新绑定已保存的选择，校验或加载失败时可能跳过插件或回退。具体顺序见[组合恢复规则](../agent-plugin-runtime/agent-spec-profile-bundle-patch-layering.md)。
 - 开关变化允许更新前缀。单独断开或恢复 DeepSeek 连接时，工具清单的 digest 必须不变。
 
 ## 14. 现有代码落点
 
-实现时要动的现有位置。新文件的路径在执行计划里。
+工具定义和执行入口见第 7、8 节。跨模块修改时同时检查下列位置。
 
-- `packages/core/tool-runtime/src/registry.ts`：工具登记加可见性判断。
+- `packages/core/tool-runtime/src/registry.ts`：工具登记和可见性判断。
 - `packages/core/runtime/src/plugin-catalog.ts`、`packages/core/runtime/src/harness/default-harness.ts`、`packages/core/runtime/src/harness/default-harness-definition.ts`：登记两个插件和两个可选的 Host 端口。
-- `packages/web/tool-web/src/plugin.ts`、`packages/web/tool-web/src/node-ports.ts`：新插件照这里的结构写。
-- `packages/fs/tool-fs-read/src/plugin.ts`：`read_document` 的权限契约照 `read_file`。
-- `packages/llm/llm-pi-ai/src/deepseek-files.ts`：`multipart/form-data` 上传的现成写法。
-- `packages/host/agent-host/src/node-ports/tool-host-services.ts`：CLI 和远程 Host 的端口。
-- `packages/host/agent-host/src/node-ports/tool-host-services.ts` 装配工具端口，凭据由服务按用途提供。
+- `packages/document/tool-document/src/plugin.ts` 定义文档权限，和 `read_file` 分开授权。`node-ports.ts` 负责调用前检查、读取和上传。
+- `packages/web/tool-deep-search/src/plugin.ts` 与 `node-ports.ts` 负责独立搜索工具。普通网页工具见[联网工具](agent-web-tools.md)。
+- `packages/host/agent-host/src/node-ports/tool-host-services.ts` 装配工具端口。服务按用途提供凭据。
 - `packages/host/agent-host/src/node-ports/artifact-store.ts` 校验会话归属和内容完整性，保存文件名和媒体类型。
 - `apps/cli/src/runtime-v2/host.ts` 为服务装配工具环境和授权范围。
 - `packages/util/shared/src/settings.ts`：两个设置字段。
@@ -503,4 +499,4 @@ Long pages were split; page numbers here are positions in this output, not the d
 - `apps/desktop/src/renderer/components/messages/ToolLogLine.tsx`、`apps/desktop/src/renderer/components/settings/SearchSettings.tsx`、`apps/desktop/src/renderer/components/settings/sections/ToolsSection.tsx`、`apps/desktop/src/renderer/components/Composer.tsx`：行、设置、输入框。
 - `packages/core/agent/src/agent-mode-policy.ts`、`packages/core/agent/src/main-preset.ts`：模式暴露。
 - `packages/context/prompt/src/core-contributors.ts`：Office / PDF 那一行提示词。
-- `packages/skill/official-skills/skills/pdf/SKILL.md`、`packages/skill/official-skills/skills/office-docx/SKILL.md`、`packages/skill/official-skills/skills/office-pptx/SKILL.md`：读文字的路线里「有 `read_document` 时先用它」的那几句；`pdf` 里说本机没有 OCR 的两处一起改。
+- `packages/skill/official-skills/skills/pdf/SKILL.md`、`packages/skill/official-skills/skills/office-docx/SKILL.md`、`packages/skill/official-skills/skills/office-pptx/SKILL.md`：读取文字时优先使用可用的 `read_document`。

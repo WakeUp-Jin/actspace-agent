@@ -37,4 +37,4 @@ ESM 是模块格式；真实插件是运行时可识别、可装载、可卸载�
 
 workspace package 的 `exports` 如果直接指向 `dist/*.d.ts`，递归 typecheck 依赖的是“声明产物已经存在”这个前置条件。dirty checkout 中残留的 `dist` 会让错误消失，只有没有构建缓存的 clean checkout 才能证明依赖图完整。
 
-因此根 typecheck 必须先沿着真实 Runtime 依赖图构建声明产物，再并行检查各 package；本仓库现在用 `pnpm --filter @actspace/runtime... build` 固定这个顺序。这里的 `...` 不是模块格式或动态加载，而是 pnpm workspace 依赖闭包，确保 Session、LLM、Tools 等 package 的 public exports 在消费方 typecheck 前可解析。
+因此根 `pnpm typecheck` 先运行 `pnpm build:deps`，再检查应用。修改具体包还要核对它自己的检查入口。用干净工作树验证声明产物的生成顺序，避免旧 `dist` 掩盖依赖遗漏。

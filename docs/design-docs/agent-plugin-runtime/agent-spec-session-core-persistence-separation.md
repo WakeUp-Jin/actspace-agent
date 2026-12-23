@@ -2,14 +2,14 @@
 
 本规范描述当前实现。它替代早期新增 `session-core` 包、将 write-behind 放进 JSONL Provider 的方案。接口落地不等于应用验收已完成。
 
-增量运行态重构已落地，整体结构见[数据存储设计](../core-data-storage-design.md)。JSONL 与受管附件为完整会话事实；Agent 执行和恢复不依赖 SQLite，查询索引不拥有独有会话事实。
+增量运行态重构已落地，整体结构见[数据存储设计](../core-data-storage-design.md)。JSONL 与受管附件为完整会话事实；Agent Loop 执行和会话恢复不依赖 SQLite 会话查询索引，查询索引不拥有独有会话事实。
 
 ## 1. 依赖与所有权
 
 | 模块 | 职责 |
 | --- | --- |
 | `@actspace/session-journal` | 事件、Codec、顺序和关系校验、Surface、语义 replay |
-| `@actspace/session-storage` | 不含文件路径的存储契约；提供一致快照、写入所有权与持久化屏障 |
+| `@actspace/session-storage` | 存储契约，提供一致快照、写入所有权与持久化屏障。可选物理位置和维护接口见下文 |
 | `@actspace/session-persistence` | SessionStore、Handle、Coordinator、write-behind、业务恢复和 fork；显式注入存储 |
 | `@actspace/session-persistence-jsonl` | JSONL 生产实现；文件布局、writer、fsync、文件租约和物理修复 |
 | `@actspace/session-projection` | 投影注册、fold、checkpoint；不持有存储 |
@@ -24,7 +24,8 @@ Host Cordis 树装配：`session.journal` → `session.storage` → `session.sto
 
 以 `packages/session/session-storage/src/index.ts` 为接口来源：
 
-- Provider：`identity`、`inspect(sessionId)`、`listSessionIds()`、`create(header)`、`open(sessionId, access)`、`discard(handle)`、`close()`。
+- [Provider](../../../packages/session/session-storage/src/index.ts) 必备 `identity`、`inspect(sessionId)`、`listSessionIds()`、`create(header)`、`open(sessionId, access)`、`discard(handle)` 和 `close()`。
+- 可选 `refresh(sessionId, base)` 返回 `unchanged`、`appended`（从 `fromEvent` 开始是新事件）或 `replaced`。改写、截断或修复后应使用独立新快照。未实现刷新则回到 `inspect`。
 - 会话 Handle：`header`、`access`、`read()`、`append(events)`、`flush()`、`assertOwned()`、`close()`。
 - 可选 Handle 历史能力：`history.readEvents(start, end)`，按绝对 seq 读取完整范围，end 不含在内。用于 Journal 释放已持久正文后的回读；当前为同步 Host 端口，不依赖 SQLite。缺失此能力时不淘汰唯一历史。
 - 快照：`revision`、`header`、`events`、`integrity`、可选 `problem`。
@@ -37,7 +38,10 @@ Host Cordis 树装配：`session.journal` → `session.storage` → `session.sto
 
 `create` 不覆盖已有会话。读 Handle 固定创建时的快照，不阻塞 writer；写 Handle 独占所有权。`discard` 只接受本 Provider 当前持有的写 Handle，用于创建或 fork 失败清理，不是任意会话删除 API。JSONL 在租约内先移走目录，再释放和清理，避免误删同 ID 的后来创建者。
 
-公开接口不含文件路径、字节偏移、锁文件、SQL 查询或数据库连接。JSONL 的物理诊断和修复 API 属于后端专用维护能力，不由通用业务层模拟。
+- 可选 `journalPath(sessionId)` 返回物理引用。调用方仍需校验读取权限，不应自行拼路径、修改日志或操作锁文件。
+- [编辑重发](../agent-runtime/agent-edit-resend-rewind.md)使用可选 `rewritePrefix` 原子替换已关闭会话的前缀、归档旧日志并增加 `historyGeneration`。写句柄未关闭时失败。可选 `retireInto` 把已关闭的子会话移出目录清单，归档到父会话的恢复区。子会话归档结果单独检查。
+
+锁文件、SQL 和连接由后端管理。通用业务层通过契约读写，不自行模拟物理修复。
 
 ## 3. 接纳、持久化与关闭
 
@@ -69,9 +73,9 @@ SessionStore 读取父快照，计算合法 fork 种子，预留子会话的 wri
 
 冷读、列表、分页、导出和 fork 都经过选中的 Provider。缓存以 Provider identity、Session revision、Codec digest、projection stateVersions 判定能否复用。缓存保存逻辑事件索引，不把 JSONL 字节偏移暴露给 Runtime。
 
-缓存最多保留 3 份完整事件快照，并按序列化字符估算的 16 MiB 预算淘汰；这是保留缓存预算，不是读取过程峰值内存上限。
+[投影缓存](../../../packages/session/session-projection-cache/src/journal-cache.ts)按最近使用顺序保留最多 3 个会话。后端上报的 Journal 物理字节数（缺失按 0 计）合计超过 96 MiB 时继续淘汰最久未用的条目，始终保留最新一项，即使它单独超出预算。该预算不能用作实际内存占用上限。
 
-打开会话的聊天窗口按 Journal 范围读取。Session 详情冷读仍读取完整一致快照后截取窗口；即使语义缓存命中，也仍先 inspect 来源快照。revision 未变时复用语义投影。Usage 派生索引使用新增的有界 `readEventBatch`，JSONL Provider 负责在独立 Worker 中解析并校验连续前缀；Main 与通用 Runtime 不解释物理 cursor。旧磁盘 checkpoint 和全局列表缓存不再作为当前真源，全局列表从当前 Provider 重建。此实现简化了后端边界，但不承诺大历史冷读性能与旧文件索引相同；后续优化应在该契约内测量，不能让通用层重新绕过 Provider 读文件。
+打开的会话从 Journal 取窗口范围。投影缓存首次读取走 `inspect`。有可复用快照且后端支持 `refresh` 时，未变直接返回，追加时尽量增量折叠，改写或无法延伸时按新快照重建。后端不支持刷新时先取快照，再按版本决定是否复用投影。具体见[渐进加载](../agent-runtime/agent-progressive-session-loading.md)。Usage 查询索引独立使用有界的 `readEventBatch`，物理游标和连续前缀校验归 Provider。
 
 全局列表的摘要跨运行保留（`session-projection-cache` 的 `SessionSummaryStore`），全部经 Provider 完成：摘要用 `writeDerived` 存放（JSONL 是 `cache/session-summaries.json`），每条摘要和折叠它的那个 Journal 版本的指纹配对。重建列表时先向 Provider 取每个 Session 当前的指纹，和存下的相等就直接用摘要，不相等才整份读取；没有单独的失效逻辑。规则有四条：
 
@@ -100,4 +104,4 @@ acceptedSeq 与 durableSeq 分离；空日志前缀为 -1，临时会话的 dura
 
 这里的 durability checkpoint 表示持久化屏障，不是写入 `projection-checkpoint.json`。`session.checkpoint.flush` 是必需 awaited Service：LLM dispatch、tool body、下一步和最终 settlement 各自等待检查点；处理器缺失或失败阻断副作用。shutdown 排空 Run、Session 后再释放存储和插件树。JSONL lease 只在实现层检验，业务层不读取锁文件。
 
-创建/恢复失败释放已取得资源；fork 只写新后缀，不重新发送历史通知。中断工具的 outcome-unknown 保守保留，不能自动重试。压缩以追加 summary/replacement 改变未来上下文，失败不提交半事务。历史事实不删除，用户数据不因本次清理迁移。
+创建/恢复失败释放已取得资源；fork 先将继承的前缀改写并写入新会话，再绑定通知，只通知后续新增事件。中断工具的 outcome-unknown 保守保留，不能自动重试。压缩以追加 summary/replacement 改变未来上下文，失败不提交半事务。历史事实不删除，用户数据不因本次清理迁移。

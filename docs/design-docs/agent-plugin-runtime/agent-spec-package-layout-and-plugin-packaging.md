@@ -16,7 +16,7 @@ ActSpace v2 采用 DSH 风格的领域包结构，但不复制 DSH 的 `vendor/`
 6. 具体能力插件按领域放置，例如 `packages/fs/tool-fs-read`、`packages/browser/tool-browser`，不放入一个含义模糊的 `packages/plugins`。
 7. Browser Bridge 是独立的 Go + Chrome Extension Host capability，顶层目录使用 `browser-bridge/`，不伪装成同进程 TypeScript 插件，也不放入通用 `plugins/`。
 8. Desktop 的页面、样式、布局和现有固定前端信息架构不改变。只允许调整 Host、IPC、投影和 Runtime 加载边界。
-9. 可运行、打包或部署的产品入口统一进入 `apps/desktop`、`apps/cli`、`apps/site`；`packages/` 只保留可复用库、领域包、Plugin ABI package 和共享契约，且不得反向依赖 `apps/`。
+9. 可运行、打包或部署的产品入口统一进入 `apps/desktop`、`apps/cli`、`apps/web`、`apps/site`；`packages/` 只保留可复用库、领域包、Plugin ABI package 和共享契约，且不得反向依赖 `apps/`。
 
 ## 2. 三层架构与目录的关系
 
@@ -28,8 +28,8 @@ flowchart TD
       --> B["第二层：Agent 核心语义\nCore / Session / LLM / Context / Prompt / Tools"]
     B --> C["第三层：具体能力插件\nCore Tools / Browser Tools / Image Tools / Provider Plugins"]
     C --> D["Host capability\nBrowser Bridge / 外部进程 / 系统能力"]
-    B --> E["Host Adapter\nDesktop / CLI"]
-    E --> F["固定前端\n现有 Electron React 页面"]
+    B --> E["Host Adapter / Headless Runner"]
+    E -->|Host 协议| F["Desktop / Web 客户端"]
 ```
 
 第一层决定插件如何被发现、校验、装载和关闭；第二层提供 Agent 的产品语义；第三层提供可选的具体能力；Host capability 由 Host 适配器管理，不能被同进程插件 ABI 偷换成安全沙箱。
@@ -38,7 +38,7 @@ flowchart TD
 
 ## 3. 当前目录来源
 
-顶层结构由[仓库架构](../../ARCHITECTURE.md)维护；完整 package、exports 与 manifest 清单由[契约矩阵](agent-contract-matrix.generated.md)生成，避免维护第二张会过期的目录树。
+顶层结构由[仓库架构](../../ARCHITECTURE.md)维护。包目录查[包地图](../../../packages/README.md)。[契约矩阵](agent-contract-matrix.generated.md)可审计声明，覆盖限制见[矩阵生成说明](agent-spec-contract-matrix-generation.md)。
 
 Host、Task 和 Harness 分别有 `agent-host`、`agent-service`、`harness-control` 包；`runtime/src/startup`、`session`、`harness` 按装配职责分组。`session-storage` 提供中性后端契约，`session-persistence-jsonl` 是生产实现；这些目录不构成通用插件总目录。哪些包是插件、哪些是库，由 `packages/core/runtime/src/plugin-catalog.ts` 的插件清单决定，包地图见 [packages/README.md](../../../packages/README.md)。
 
@@ -68,10 +68,10 @@ packages/<domain>/<package>/
 | Behavior Entry | 注册 Service、Tool、Prompt、LLM、Agent 或其他贡献 | 只能在 activation Effect 中获取资源和注册贡献 |
 | Public API | 供其他领域包消费稳定契约 | 不导出 Fiber、Context、插件私有对象 |
 
-核心语义包和具体能力包都遵循同一 ABI。区别只在默认组合中的 required/optional 状态和可替换级别：
+核心语义包、适配库和具体能力包的装配方式见[插件清单](../../../packages/core/runtime/src/plugin-catalog.ts)。例如
 
 - `packages/session/session-journal` 是 required core plugin；
-- `packages/llm/llm-pi-ai` 是可替换 Provider plugin；
+- `packages/llm/llm-pi-ai` 是由调用方构造适配器的库，列在 `PLUGIN_PACKAGES_OUTSIDE_DEFAULT`，默认组合不加载它的插件入口。
 - `packages/browser/tool-browser` 是 optional capability plugin；
 - `browser-bridge/` 是由 Browser Tools Provider 管理的外部 Host capability，不是第二套 Loader。
 
@@ -80,6 +80,7 @@ packages/<domain>/<package>/
 ```mermaid
 flowchart LR
     D["apps/desktop"] -->|Host 协议| AH["packages/host/agent-host"]
+    W["apps/web"] -->|Host 协议| AH
     C["apps/cli"] --> HL["packages/host/headless"]
     S["apps/site"] --> PUBLIC["公开 docs / roadmap / release notes"]
     C -->|host| AH
@@ -99,7 +100,7 @@ flowchart LR
 
 - 上游 Cordis 类型与实现经 `cordis-adapter` 收口；领域 Behavior 可以消费其公开 `CordisContext` 类型，不能绕过包 exports deep import 上游内部文件。
 - Agent 领域包依赖 ActSpace 自有契约，不依赖 DSH Agent Core 包。
-- 具体工具包依赖 `tools/runtime`，不访问 renderer。拥有持久领域状态的工具（如 Todo）可通过 Session 公共契约追加自己的 codec 事件；通用工具执行终态仍由 Runtime/Loop 提交。
+- 具体工具包依赖 `@actspace/tool-runtime`（`packages/core/tool-runtime`），不访问 renderer。拥有持久领域状态的工具（如 Todo）可通过 Session 公共契约追加自己的 codec 事件；通用工具执行终态仍由 Runtime/Loop 提交。
 - `agent-host` 和 `headless` 消费 `agent-service` 与领域包的公开 exports。Electron 主进程负责启动本机服务、转发请求和提供客户端能力。
 - `apps/` 可以消费公开 package exports；任何 `packages/` manifest 都不得依赖应用 package，应用之间也不通过 sibling `src/` 耦合。
 - `client` 只消费固定 Projection DTO；后端插件不携带 React、CSS、HTML 或 renderer JavaScript。
@@ -190,8 +191,8 @@ flowchart LR
 1. `pnpm-workspace.yaml` 能发现每个领域插件 package，且没有一个包通过相对路径读取另一个包的 `src/`。
 2. 每个 required core plugin 都能单独运行 manifest、codec（如有）和 behavior contract tests。
 3. Loader 只通过 Static Manifest 发现候选，Behavior Entry 激活由 Cordis Effect 管理，dispose 后没有残留 timer、watcher、subprocess、lease 或 registry contribution。
-4. Session、LLM、Prompt、Tools、Agent Loop 都可以在 Base Profile 中作为独立 Entry 诊断、禁用、替换或恢复；缺少 required provider 时 Boot fail-closed。
-5. Desktop 与 CLI run 使用 Profile Boot 和各自的 App Service / runner，不实现第二套 Agent Loop 或 Session writer。
+4. 按 Host、Harness 的条目和能力依赖检查装配。缺少必需能力时，必选条目报错，可选条目可跳过。替换范围与租约限制见[组合规范](agent-spec-profile-bundle-patch-layering.md)第 10 节。
+5. Desktop 通过独立服务调用 Agent，CLI 单次运行走 headless runner。两者共享 Agent Loop 与 Session 写入契约。
 6. `browser-bridge` 的 Go/Extension 构建仍可独立验证，并通过 Browser Tools Adapter 接入，不依赖前端插件加载。
 7. 旧单包内部路径、通用 `plugins/` 代码入口和废弃 Kairos/fs-watch/eval 可达路径在源码、构建产物和 workspace manifest 中消失。
 8. 现有前端页面截图在浅色、深色和普通工作流下与重构前布局和样式一致；这属于接入验收，不允许用 UI 重设计替代。

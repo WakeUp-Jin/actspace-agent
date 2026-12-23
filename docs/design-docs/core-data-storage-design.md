@@ -4,7 +4,7 @@
 
 ## 结构总览
 
-图只表示存储归属与依赖，不表示每条事件的写入时序。Session 数据包是逻辑边界，附件当前仍位于主目录下独立的 `artifacts/` 目录。
+图只表示存储归属与依赖。会话的完整内容可能分在 `sessions/`、`artifacts/` 和 `host-uploads/`，三者都在服务的数据根目录。未提交的粘贴图片另见[目录布局](core-directory-layout.md)。
 
 ```mermaid
 flowchart TB
@@ -38,7 +38,7 @@ flowchart TB
 
 任何属于会话、需要跨重启保留、不能可靠地从已有事实推出的信息，都必须进入 Session 持久记录。SQLite、运行内存和检查点不能拥有独有的持久会话事实。模型执行从内存 Session/Context 取输入，不等待历史索引；必要的 Session 持久化屏障仍然保留。
 
-跨会话业务数据归对应领域的 JSON/JSONL 权威记录，SQLite 同样只承担可重建索引。凭据使用专用凭据存储，不复制进聊天日志。此规则是 ActSpace 选择的目标，不是所有系统或 DeepSeek Harness 都必须遵守的通用规则。
+跨会话记录按所属领域判断能否重建。连接服务的 `peer-calls.sqlite` 直接保存跨服务调用状态和收据，不能从 Session 重建。凭据独立保管，不复制进聊天日志。完整备份的取舍见第 3 节。
 
 允许临时流式状态和计算中间结果只存在内存；它们不能被标记为已经可靠保存。完整恢复是恢复已确认持久化的业务状态，不保证崩溃前最后一个未提交字符仍在，也不重跑历史工具的外部副作用。
 
@@ -50,11 +50,16 @@ flowchart TB
 
 ```text
 Session 数据包
-├── journal.jsonl     结构化会话事实、关联与内容引用
-└── artifacts/        引用的图片、附件、大工具输出等正文
+├── journal.jsonl     会话头、结构化事件及内容引用
+├── artifacts/        会话托管制品和元数据
+└── host-uploads/     经 Host 上传的附件、状态与待核对清单
 ```
 
-这是逻辑完整性边界。本轮未搬迁目录，当前 concrete artifact store 位于主目录下独立的 `artifacts/`。Session 的 JSONL 导出接口不等于包含所有附件的完整备份包；不能只备份日志而遗漏其唯一正文。
+这是逻辑边界，实际目录见第 3 节及[目录布局](core-directory-layout.md)。导出一份 JSONL 无法带走引用的正文。恢复前要核对日志、制品和上传状态是否属于同一份备份。
+
+[任务入口](../../packages/host/agent-host/src/plugins/tasks.ts)先按 `submissionId` 持久化附件绑定，再接纳任务。确认后从 `host-uploads/unsettled.json` 移除待核对项，保留文件和绑定。服务启动时将尚待确认的绑定与账本核对。[上传维护](../../packages/host/agent-host/src/uploads.ts)定期检查待核对项，清理创建超过 24 小时的未绑定上传。创建中断而没有状态文件的目录按修改时间判断。已确认的附件不会因文件较旧就过期。
+
+不要丢掉待核对清单。缺失、JSON 语法错误或版本、结构不匹配时会重新枚举符合上传 ID 格式的目录。编辑重发移除的任务已不在当前账本里，重新核对可能解除其附件绑定。见[存储遗留问题](../exec-plans/tech-debt-tracker.md)。
 
 结构化事实进入日志，大内容由配套存储承接，日志记录稳定引用及完整性校验信息。需要保留的内容不能只引用可能被清理的临时文件。恢复、复制和分叉都必须覆盖所需内容及归属校验，不能因更换目录或原会话被删除而留下悬空引用。
 
@@ -64,15 +69,20 @@ Session 数据包
 
 ## 3. 各存储角色
 
-| 角色 | 保存什么 | 能否独有需要恢复的会话事实 | 丢失后的处理 |
+| 角色 | 保存什么 | 是否可能保存唯一一份数据 | 丢失后的处理 |
 | --- | --- | --- | --- |
 | Session 日志 | 消息、工具结果、状态变更、请求信息与内容引用 | 可以，是权威来源 | 真实数据损失，需备份保护 |
 | Session 配套内容 | 图片、附件、完整大输出等 | 可以，是数据包的一部分 | 真实内容损失，不能当缓存清理 |
+| 桌面端粘贴图片 | `<userData>/artifacts/composer-attachments/` | 提交前可能是本地唯一副本 | 清理前核对未发送草稿和仍引用文件的任务 |
+| Host 上传 | `host-uploads/<id>/content`、`state.json` 和根下的 `unsettled.json` | 可以，正文、归属与绑定共同决定能否恢复 | 连同清单保留整个上传目录 |
+| 服务与设备身份 | `host-auth/devices.json` 中的 Host 身份、已配对设备和令牌哈希 | 可以 | 与服务数据一起保护，按敏感信息管理 |
+| 跨服务调用库 `peer-calls.sqlite` | 待发调用、投递进度、成员变更和权限收据 | 可以，[连接服务](../../packages/connections/connections/src/call-store.ts)直接更新记录 | 纳入一致性备份，不能靠会话或查询索引重建 |
+| 全局领域记录、身份、凭据与装配配置 | 工作区、Space、服务设置和其他跨会话状态 | 可以 | 与会话及附件一起保护，按[安全约束](../SECURITY.md)限制备份访问 |
 | 运行内存 | 当前状态、已加载内容、计算中间结果 | 不可以 | 从权威记录恢复 |
 | SQLite 查询索引 | 检索文本、明细、统计、关联、分页索引 | 不可以 | 从权威记录及内容元数据重建 |
 | 投影检查点对象 | 某个事件位置的 reducer 状态与版本；当前用于派生缓存，不新增独立 JSON 检查点文件 | 不可以 | 校验后使用；失效则丢弃重算 |
 
-SQLite 可以是历史列表、筛选或统计的主要读取路径，但不能成为任何这些业务事实的唯一保存位置。不允许业务操作绕过权威记录，直接改索引来形成持久状态。
+完整备份要保留上表中无法从其他来源恢复的记录。只有来源完整且有重建路径的派生数据才可排除。查询索引可以承担历史列表、筛选和统计读取，业务操作不得靠直接修改索引保存状态。仅凭文件扩展名无法判断能否清理。
 
 ## 4. 哪些事实必须保存
 
@@ -91,9 +101,9 @@ SQLite 可以是历史列表、筛选或统计的主要读取路径，但不能�
 
 上下文状态必须能够由数据包恢复：摘要结果不能靠再次调用模型重新生成；活跃/睡眠路径若依赖不能稳定重算的决策，就记录该决策或状态变化。确定可重算的状态可以只保存输入事实和必要的语义版本，不要求每 Step 重复落一整份 Context。
 
-费用重建不能因当前价格更新而悄悄改变历史账单。需保存当时费用结果或足够的计算依据，并区分 Provider 报告与估算；实际字段待源码审计。
+费用以请求当时的结果和价格快照为准。区分服务商报告与估算，历史账单不随当前价格重算。字段和币种处理见[目录与费用](model-context/agent-model-catalog-and-usage-cost.md)。
 
-历史请求所用规则、工具定义、模型参数等，不能通过读取今天的配置冒充当时内容。保存范围和编码尚待确定，但不能以此为理由只把唯一证据放在 SQLite。新请求选择旧配置还是新配置是后续运行策略，不改变历史证据的完整性要求。
+历史请求的规则、工具定义和模型参数按[请求记录](agent-plugin-runtime/agent-spec-request-record.md)还原。会话查询用的 SQLite 索引只保存派生数据，不能用今天的配置填补缺失的历史依据。
 
 ## 5. 写入：接纳和可靠保存是两个阶段
 
@@ -113,7 +123,7 @@ flowchart TD
 - `acceptedSeq` 是已接纳水位，`durableSeq` 是可靠保存水位。已接纳通知、实时展示和 append 返回均不能单独当作 fsync 确认；可靠保存由 awaited `flush` 屏障确认。
 - 默认写入延迟定时器为 200 ms，队列预算为 128 条 / 256 KiB，显式 flush 可提前触发。背压计入待写和在途批次；200 ms 不是磁盘完成时限，单个大事件或未保存批次可超过预算。
 - 涉及托管附件时，先保存正文、元数据并 fsync，再取得引用写入事件。附件成功而日志失败可能留下未引用内容；这不等于已实现通用垃圾回收。
-- LLM dispatch、工具执行和后续安全边界继续等待各自持久化屏障；SQLite 不参与这些完成条件，也不会因每条实时事件自动启动索引。
+- LLM dispatch、工具执行和后续安全边界继续等待各自持久化屏障；会话查询索引不参与这些完成条件，也不会因每条实时事件自动启动索引。
 - Journal 校验或 Surface 发布失败回退本次接纳；事件已经接纳后发生持久化失败，则保留失败状态并阻断写入，不能把两种失败都描述成自动撤销业务。
 
 Step 工具批次完成后的 Context 更新见[上下文引擎规范](上下文管理引擎设计/agent-context-engine.md)「每个 Step 的顺序」，自动压缩见[上下文压缩](上下文管理引擎设计/agent-context-compaction.md)。压缩改变后续模型输入，不删除旧日志；近期正文释放也不会代替模型上下文压缩。
@@ -139,7 +149,7 @@ flowchart TD
     RE[Agent 重启恢复] --> FULL[当前仍可 inspect 全量日志<br/>校验并重建运行内存]
 ```
 
-Agent 执行、上下轮衔接和恢复不查 SQLite。当前前端也不是所有读取都走 SQLite：实时状态取内存，聊天窗口走 Session，列表/搜索/统计/上下文历史走查询服务。Context 面板没有实时实例时，允许显示最近请求并标记 last-request / stale。
+Agent Loop 衔接上下轮、恢复会话时不依赖 SQLite 会话查询索引。前端按需读取数据，实时状态取内存，聊天窗口走 Session，列表/搜索/统计/上下文历史走查询服务。Context 面板没有实时实例时，允许显示最近请求并标记 last-request / stale。
 
 查询服务以来源 stamp、codec/投影版本、水位与游标判断追赶或重建。打开的 Session 查询来源以 durableSeq 为上限。索引落后时可返回同步进度或带状态的旧结果，不能冒充完整统计；降级读取有预算限制，不保证任意规模都能立即回退成功。
 
@@ -173,7 +183,7 @@ Agent 执行、上下轮衔接和恢复不查 SQLite。当前前端也不是所�
 - Context 的压缩、补充、活跃/睡眠状态是否具有完整恢复依据。
 - 内存和历史投影的计算语义是否一致，检查点是否可安全失效重建。
 - `artifacts/` 与 Session 日志分离时，完整保存、复制、导出、分叉和恢复是否覆盖所有引用。
-- `global-usage-reset.json` 已退役：首次查询不再创建统计起点，旧文件保留但不参与统计。历史请求和 Token 以 Session Journal 为准；SQLite schema 10 重建曾被截断的派生索引，时间范围只在查询时应用。
+- `global-usage-reset.json` 已退役：首次查询不再创建统计起点，旧文件保留但不参与统计。历史请求和 Token 以 Session Journal 为准。时间范围只在查询时应用，旧版截断与索引升级见[模型目录与费用设计](model-context/agent-model-catalog-and-usage-cost.md)。
 - 暂存输入、临时输出与正式受管内容的转正、保留和清理边界。
 - 无索引、索引落后、损坏及查询预算不足时，是否正确区分未完成和真实空结果。
 
@@ -188,7 +198,7 @@ Agent 执行、上下轮衔接和恢复不查 SQLite。当前前端也不是所�
 - 普通冷观察与 Agent resume 仍有 handle.read(0, undefined)；检查点不等于消除了完整日志读取。
 - 正常请求从 session.deriveMessages() 读取消息。
 - base 默认 openAt: never 关闭 SQLite 全文搜索，精确读取仍可用。
-- 通用 storage-domain 可以接 JSON 或 SQLite；ActSpace 本次明确收窄为 JSON/JSONL 等权威来源加可重建 SQLite，不照搬其全部介质自由度。
+- 通用 storage-domain 可以接 JSON 或 SQLite。ActSpace 的会话记录采用 JSON/JSONL 和配套内容，查询索引可重建，跨服务调用库另见第 3 节。
 
 核对入口（快照 `packages/` 下的路径）：`api/session-controller/src/list.ts` 的 projectionsFor、`api/session-controller/src/index.ts` 的 projections 与 liveProjections、`session-query/session-query/src/observation.ts` 的 read 与 preparedProjections、`session-query/session-query/src/cold-read.ts` 的 readColdSessionLog、`session/session-projection-cache/src/index.ts` 的 cachedSnapshot 与 hydratePrepared、`core/agent-loop/src/index.ts` 的 resumeWith、`core/agent-loop/src/agent.ts` 的 buildRequest。
 
@@ -201,7 +211,7 @@ Agent 执行、上下轮衔接和恢复不查 SQLite。当前前端也不是所�
 - 冷恢复、冷会话分页、显式导出仍可全量加载；新文件检查点、物理分段和附件目录迁移均未实施。
 - 完整附件备份/通用垃圾回收、全应用事实字段审计及真实 Provider、Electron、断电验证不因本轮存储测试通过而自动视为完成。
 
-后续优化应根据冷读和恢复测量另行确定，不能修改“Agent 不依赖 SQLite、Session 文件与附件保存完整事实”的边界。
+后续优化应根据冷读和恢复测量另行确定。Session 文件和附件保存完整会话事实，恢复会话无需查询索引。
 
 ## 11. 每轮变化：计算位置与持久化位置分别决定
 
@@ -239,7 +249,7 @@ flowchart TD
 
 | 编号 | 决策问题 | 已接受方向及原讨论依据 |
 | --- | --- | --- |
-| Q1 | “内存处理不了就用 SQLite”是否允许 Agent 内部执行读 SQL？ | 保持执行链路不依赖 SQLite。大历史通过分批日志读取、内存淘汰与文件检查点解决；SQLite 承担产品历史查询的大计算。若要例外，必须明确调用范围及无 SQLite 时的行为。 |
+| Q1 | “内存处理不了就用 SQLite”是否允许 Agent 内部执行读 SQL？ | 会话执行链路不依赖 SQLite 查询索引。大历史通过分批日志读取、内存淘汰与文件检查点解决；SQLite 承担产品历史查询的大计算。若要例外，必须明确调用范围及查询索引不可用时的行为。 |
 | Q2 | “业务设置用 Session”是否包含用户全局设置？ | 会话设置如模式、目标、模型覆盖进入 Session；应用默认模型、工作区登记、跨会话任务等保存为独立领域 JSON/JSONL。会话记录实际使用的有效配置，凭据仍走专用存储。不要把全局设置绑在某个偶然会话上。 |
 | Q3 | 完整恢复需要保留最终结果，还是每个流式片段和历史请求精确正文？ | 建议保留已接受消息、最终结果、工具完整输出、失败/重试的必要事实和实际请求内容依据；逐字符流式片段默认不保证。历史还原目标是还原已保存输入输出与状态，不保证外部模型再次调用得到相同结果。精确请求范围需确认。 |
 | Q4 | 用户消息何时算发送成功？落盘失败后还能否进入下一步？ | 区分已接纳和已保存。可可靠恢复的发送确认应在持久化后；持久化失败不进入依赖该事实的下一步，可展示未保存草稿并重试。流式输出可批量提交，频率通过测量确定。 |
@@ -252,7 +262,7 @@ flowchart TD
 | Q11 | Agent 能否显式调用“搜索历史会话”工具，间接使用 SQLite？ | 作为可选工具可以单独讨论；必须区分工具能力失败与核心执行失败。保守基线暂不新增此例外，也不让工具索引结果自动成为下一轮的完整会话来源。 |
 | Q12 | 跨会话操作、父子会话、全局任务由谁拥有事实？ | 每项事实确定一个所有者，其他地方保存稳定引用。跨领域操作记录操作 ID 和恢复依据，不以两处独立写成功作为隐含原子性保证；避免为了全局查询把可变事实复制到每个 Session。 |
 | Q13 | 旧版本日志、缺失附件、索引独有旧数据如何迁移？ | 先审计和备份，显式版本化；无法恢复的信息标为缺失，不编造历史。只有确认无独有事实后才允许丢弃旧索引。损坏日志与损坏缓存分别处理。 |
-| Q14 | 哪些文件进入完整备份？哪些可以清理？ | 全应用备份包括 Session 数据包、全局领域记录、专用凭据和必要装配记录；SQLite 与检查点可排除。删除、保留期限和脱敏分别定义，不能把带正文的派生缓存当作不存在隐私内容。 |
+| Q14 | 哪些文件进入完整备份？哪些可以清理？ | 按第 3 节的存储角色逐项判断。保留 `peer-calls.sqlite` 等独有事实，排除派生索引前确认来源完整。带正文的缓存仍需限制访问并按保留期限清理。 |
 
 ### Q7 澄清：压缩、历史查询与运行时成本是不同问题
 
@@ -282,9 +292,9 @@ Q7 的出发点：模型 Context 由压缩控制，前端历史由 SQLite 查询
 
 下列是完整性验收目标，不能全部标记为本轮已验证，也不授权操作真实用户数据：
 
-- 禁用 SQLite 后，Agent 可以创建、恢复并继续执行会话；正常上下轮读取不会访问 SQL。
+- 会话查询索引不可用时，Agent 仍能创建、恢复并继续执行会话。正常上下轮读取不访问该索引。
 - 仅保留权威文件和受管内容，重新建立内存、索引、检查点后，状态和历史查询含义一致。
-- SQL 延迟/失败只影响历史查询，不吞掉已保存消息，不阻塞无关执行。
+- 会话查询索引延迟或失败只影响相关查询，不吞掉已保存消息，不阻塞无关执行。连接插件依赖的调用库有独立的恢复要求，见第 3 节。
 - 检查点失效、日志损坏、附件缺失分别有明确行为。
 - 中途崩溃不导致重复工具副作用、错误发送确认或分叉附件丢失。
 - 使用当前配置重建旧数据时，不改变历史模型、费用及请求证据。
@@ -302,9 +312,9 @@ Q7 的出发点：模型 Context 由压缩控制，前端历史由 SQLite 查询
 | 当前业务状态 | `journal.project()` 首次分批重放，此后只处理水位后事件。Inbox、Todo、Workspace、权限和消息去重采用当前投影；Task 更新从已有快照归并新增事件。 |
 | Context | Reducer / Disclosure 按序号范围迭代；Supplements 缓存当前状态并保留重锚需要的最后持久版本。压缩摘要从当前 Surface 定位，无需每 Step 扫全部历史。 |
 | Runtime Projection | 完成定义注册后 `seal()`，不留第二份完整重放正文；仅保留 512 条事件指纹用于重复投递核对，超出证明范围明确要求 resync。未完成投影事务仍留存。 |
-| 实时统计 | `providerUsage` stateVersion=2；Step 结束后释放请求关联与用量纠正缓存，总量留存；已知费用计数增量维护，零费用与未知费用不混淆。旧 checkpoint 不匹配时重建。 |
-| 前端查询 | 保留现有 SQLite 查询协议。`flush` 不再主动全量重建冷历史缓存；实时数据来自 live model；打开会话的窗口从 Journal 按范围读取，冷缓存仍全量 inspect 后分页。SQLite 查询时按来源水位追赶，实时事件不强制触发索引。 |
-| 附件 | 保留 `artifacts/` 布局、归属和摘要校验；Desktop 与 Node 都在返回可靠引用前 fsync 正文、元数据和目录。已有 fork 复制/重写协议继续使用。 |
+| 实时统计 | `providerUsage` 投影的 `stateVersion` 为 3。按请求处理用量、重试和辅助尝试，Step 收尾释放关联缓存。已知零费用与未知费用分开处理。详见[Runtime 投影](agent-plugin-runtime/agent-spec-runtime-projection.md) |
+| 前端查询 | 保留现有 SQLite 查询协议。`flush` 不再主动全量重建冷历史缓存；实时数据来自 live model；打开会话的窗口从 Journal 按范围读取，投影缓存按[会话存储规范](agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)第 5 节刷新。SQLite 查询时按来源水位追赶，实时事件不强制触发索引。 |
+| 附件 | `artifacts/` 的制品和元数据有独立归属及摘要校验。另保留 `host-uploads/` 下的上传正文、绑定和待核对清单。见第 2、3 节。 |
 
 ### 历史读取契约
 
@@ -328,9 +338,9 @@ Q7 的出发点：模型 Context 由压缩控制，前端历史由 SQLite 查询
 目标是同时保留两件事：
 
 - Session 文件仍然是用户可以检查、备份、迁移和恢复的可读事实源。
-- SQLite 只承担可重建的查询读模型，让筛选、排序、分页、全文搜索和聚合不再扫描完整 JSON。
+- 会话查询库只承担可重建的查询读模型，让筛选、排序、分页、全文搜索和聚合不再扫描完整 JSON。
 
-这不是把 Session 迁移成 SQLite，也不是维护两份独立事实。SQLite 丢失时，系统可以从 Session 重建。
+会话查询库可以重建。请求和历史会话取自 Session。重建 Harness 统计还需要主目录中 `harness/stats/YYYY-MM.jsonl` 和 `archived-sessions.jsonl` 等运行时与归档记录，清理查询缓存时必须保留它们。
 
 ### 核心决策
 
@@ -343,6 +353,7 @@ Q7 的出发点：模型 Context 由压缩控制，前端历史由 SQLite 查询
 ```text
 sessions/<session-id>/journal.jsonl         <- 结构化会话事实，可读、可重放
 artifacts/                                  <- 被 Session 引用的正式正文与元数据
+host-uploads/                               <- 上传正文、任务绑定与待核对清单
 cache/usage-read-model.sqlite               <- 派生查询索引，可删除、可重建
 ```
 
@@ -350,53 +361,18 @@ Session Journal 继续负责 Agent Loop、恢复、上下文、轨迹详情和�
 
 SQLite 文件不可直接当作 JSON 打开，这是数据库文件的正常属性；用户仍可直接查看原始 JSONL。为了保持可理解性，系统还应提供导出 JSONL、索引状态和重建入口，不能让 SQLite 成为唯一可解释的副本。
 
-#### 写入不是应用层双写
+#### 写入与查询水位
 
-每条事件只由 Session 持久化路径写入一次。写入成功后，Session 暴露持久化 revision 或单调递增的事件水位。SQLite 索引在查询触发时观察这个水位，发现落后才读取新增或变化的 Session 内容，并在一个 SQLite 事务中提交索引更新。
+会话事件沿 Session 持久化路径写入。Agent 写入无需等待 SQLite。使用统计、历史查询和后台统计任务按需同步，首次打开或重建可能需要分批读取。
 
-因此，写入路径是：
-
-```mermaid
-sequenceDiagram
-    participant A as Agent/Runtime
-    participant S as Session Journal JSONL
-    participant R as Revision/Flush 状态
-    participant I as SQLite Index Worker
-
-    A->>S: append event
-    S-->>R: durable revision = N
-    Note over I: 此时不强制写 SQLite
-    I->>R: 查询时读取 revision
-    alt 已处理到 M，且 M 小于 N、游标仍有效
-        I->>S: 从已保存游标读取 M 之后至 N 的增量
-        I->>I: 事务写入结构化表/FTS5/聚合
-        I-->>R: index revision = N
-    else 索引缺失、失效或游标不可用
-        I->>S: 分批读取事实，重建相关索引
-    else 已同步
-        I-->>A: 直接查询现有读模型
-    end
-```
-
-这样做的关键收益是：没有查询者时不做索引计算；Agent 写入也不需要等待第二份存储完成。代价是第一次打开使用统计或历史搜索时可能触发同步，由 Worker 分批处理。游标有效时只读取落后的部分；索引缺失、版本变化或游标失效时，需要重建相关索引。
-
-#### Revision 与水位
-
-每个 Session 至少需要两个可比较的值：
-
-- `sessionRevision`：Session 已经 durable 的最新 revision。
-- `indexedRevision`：SQLite 已经提交到的最新 revision。
-
-查询开始时比较二者。相等表示索引可用；不相等表示需要同步。同步提交成功后，才推进 `indexedRevision`。如果进程在事务中断，水位不会提前推进，下次仍会从安全位置重试。
-
-Revision 不是另一套事件事实，也不是“索引版本替代 Session 版本”。它只是判断派生读模型是否落后的水位。若某类旧 Session 没有可靠 revision，索引器必须退回到保守的文件元数据/内容校验，并在无法确认时重建该 Session 的索引。
+服务比较每个来源的 `throughSeq`、物理 `stamp` 和 `codecSetDigest`。已打开会话受 `durableSeq` 限制。来源未变时复用索引，游标有效时只读取落后部分。日志被替换、截断、同水位内容变化或 codec 集变更时重建该会话。提交成功才推进水位。Provider 游标是实现内部令牌，调用者不解释字节偏移。
 
 ### 各个读取场景的归属
 
 | 场景 | 首选来源 | 说明 |
 | --- | --- | --- |
 | Agent Loop、恢复、上下文组装 | Session | 保持后端语义不变，不能因为 UI 索引损坏影响 Agent 运行 |
-| 使用统计页面 | SQLite | 结构化筛选、排序、分页、聚合；查询前按 revision 懒同步 |
+| 使用统计页面 | SQLite | 结构化筛选、排序、分页、聚合；查询前按来源水位同步 |
 | 历史搜索、查询过去会话 | SQLite + FTS5 | 先返回匹配的 Session 摘要和游标；选中某个会话后再从 Session 读取详情 |
 | 轨迹详情 | Session | 轨迹需要更完整的事件信息；SQLite 可以保存检索所需的摘要或定位信息，但不取代详情事实源 |
 | 轨迹列表/跨会话筛选 | SQLite 可选 | 如果当前页面和轨迹使用同一批 Journal 事件，可以复用索引；详情仍回到 Session |
@@ -406,16 +382,16 @@ Revision 不是另一套事件事实，也不是“索引版本替代 Session �
 
 ### SQLite 读模型的内容
 
-当前读模型（版本号以 `packages/stats/stats-read-model/src/usage-read-model-schema.ts` 的 `PRAGMA user_version` 为准，现为 18）限定用途，不复制完整 Journal：
+[SQLite schema](../../packages/stats/stats-read-model/src/usage-read-model-schema.ts) 当前为 `PRAGMA user_version = 20`。它与 Session 事件版本、请求快照和实时投影版本分别维护。
 
-- `session_catalog`：标题、workspace/worktree、pin/archive、时间、会话类型、完成 turn 数和源 revision。
-- `usage_activity`：时间、model/provider/tool、token、费用、状态和有限 `row_json`。
-- 小时、日、全量 rollup 与 run 去重表：累计指标查询不扫描明细；滑动时间窗口的边界小时回查明细以保持精确。
-- `usage_search_dimensions` / `search_documents`：按 model/provider/connection/tool 组合去重的 FTS；避免每条 activity 重复保存相同搜索文本。
+- `session_catalog` 保存标题、工作区、置顶与归档、会话种类等摘要。`agent_run_count` 按 `turn/end` 累加。
+- `usage_activity` 保存主请求和辅助请求的时间、身份、模型、用途、用量、费用和状态。工具调用不单独占请求行，归入相应的 Harness 统计。标识和计量见[请求活动](model-context/agent-token-usage-and-context-state.md)。
+- 小时、日和全量汇总支持聚合查询，滑动窗口在边界小时回查明细。`usage_run_cardinality` 由汇总代码维护，不能据此推断界面提供独立的旧版统计接口。
+- `usage_search_dimensions` 和 `search_documents` 按模型、服务商、连接和用途复用搜索内容。
 - `session_search` / `session_excerpt_search`：标题、每条 user/assistant 消息的前 512 字符，处理字符串和 text block，脱敏后索引。它是历史片段搜索，包含已被上下文压缩替换的历史消息；不是完整正文搜索。
-- `usage_projection_*`：受控大小的 step/call 关联事实，用于跨批次重试、终态和 run 关联，复用原 Usage 投影口径。
-- `index_state`：Usage 和 catalog 分别保存 committed revision、Provider cursor、物理 stamp 和独立 codec digest。catalog 水位不冒充 Usage 水位。
-- `context_*`：Context 面板的上下文历史，按需逐 Session 建，水位独立。只存每次请求的模型与分类合计、最近两次请求的非对话明细、事件、会话统计和 Bash 统计，不存对话、工具结果和请求体；边界见 [front-Context面板规范](frontend/front-Context面板规范.md) §5.2 和 §6.3。
+- `usage_projection_*` 保存增量关联所需的精简事实，主请求按 Step、辅助请求按 `logicalRequestId` 关联，支持跨批次重试和终态处理。
+- `index_state` 分别维护 Usage 和会话目录的已提交水位。重建进度由 `read_model_builds` 维护。
+- `context_*`：Context 面板的上下文历史，按需逐 Session 建，水位独立。只存每次请求的模型与分类合计、最近两次请求的非对话明细、事件、会话统计和 命令统计，不存对话、工具结果和请求体；边界见 [front-Context面板规范](frontend/front-Context面板规范.md) §5.2 和 §6.3。
 
 WAL、单 Worker 写连接、独立 SQLite owner lease、application id、schema 版本和文件权限 0600 均已接线。摘要行标记为 browse-only，不对整份 Session 的关系完整性作承诺；打开会话时仍由原 Session 恢复路径决定写入权限。
 
@@ -425,21 +401,21 @@ WAL、单 Worker 写连接、独立 SQLite owner lease、application id、schema
 
 ```mermaid
 flowchart TD
-    U[Usage 页面请求筛选/排序/分页] --> M[服务里的 stats-read-model 插件转给查询 Worker]
-    M --> C{比较 Session revision 与 indexedRevision}
+    U[Usage 页面筛选与分页] --> M[服务的 stats-read-model 插件]
+    M --> C{核对来源与索引水位}
     C -->|相同| Q[SQLite 结构化查询 + rollup]
     C -->|落后| D[读取落后 Session 的增量]
     D --> T[事务更新 activity/rollup/index_state]
     T --> Q
     Q --> P[只返回当前有限结果集]
-    D -->|读取或解析失败| B[标记索引不可用并尝试重建]
+    D -->|数据库错误| B[尝试重建，单个来源失败另行隔离]
     B -->|重建成功| Q
     B -->|重建失败| F[受控 Session fallback + 明确状态]
 ```
 
 #### 历史搜索
 
-FTS5 只匹配词项、短语和可索引字段；分页使用稳定排序键加 cursor，而不是 `OFFSET` 扫过前面所有行。查询返回 Session 摘要和命中位置，用户打开会话后再按 Session id 读取完整 Journal。
+FTS5 对标题和有限消息片段进行词项、短语搜索。历史查询返回会话摘要与 `nextCursor`，不提供正文命中位置。用户打开会话后再按会话 ID 读取详情。
 
 FTS5 的限制必须在产品行为中体现：默认 tokenizer 适合词项/短语搜索，不等同于任意子串搜索；统计条件仍用普通索引列，不能把所有条件编码成全文查询。
 
@@ -448,9 +424,9 @@ FTS5 的限制必须在产品行为中体现：默认 tokenizer 适合词项/短
 ```mermaid
 flowchart TD
     S[打开查询服务] --> V{schema/application_id/owner 合法?}
-    V -->|是| R{是否存在落后 revision?}
+    V -->|是| R{水位落后或来源变化？}
     V -->|否| N[持有 owner lease 后删除派生库并重建]
-    N --> B[从 Session 重建]
+    N --> B[从各自来源重建投影]
     R -->|否| Q[直接查询]
     R -->|是| I[增量同步]
     I -->|成功| Q
@@ -463,24 +439,9 @@ Fallback 是正确性保险，不是常态路径。它必须限制最大读取�
 
 ### 实际查询链路与验收状态
 
-Main 通过 App/Runtime/Provider 的有界读接口取得批次，JSONL 解析在 Provider Worker，SQLite 投影和查询在查询 Worker。每批最多 256 个物理事件、目标 256 KiB；单行最多 1 MiB。Main 不调用完整 Session inspection，不解析旧 JSON usage cache。插件服务层转发这些能力，真实 Cordis 路径已有回归测试。
+桌面主进程将 `usage.getActivity` 转发给服务。`stats-read-model` 插件负责读取来源描述符、比较水位和请求事件批次，Storage Provider Worker 负责物理读取和 JSONL 解析，Query Worker 负责 SQLite 投影、检索与聚合。桌面端只收有界结果。批次、队列和失败处理见第 16 节。
 
-历史摘要/搜索与 Usage 各有独立水位。只浏览历史时构建 catalog/片段，不构建 activity/rollup；Usage 打开后才计算其缺失增量。两者共享完整事实前缀，但不会重复累计已投影的 metadata。
-
-```mermaid
-flowchart LR
-    H[历史列表或搜索] --> C[catalog 水位检查]
-    U[使用统计] --> A[Usage 水位检查]
-    C --> J[Provider Worker 有界读 Session]
-    A --> J
-    J --> W[查询 Worker]
-    W --> SC[catalog 与受限片段]
-    W --> UA[仅 Usage 请求构建 activity 与 rollup]
-    SC --> HP[历史分页]
-    UA --> UP[统计分页]
-```
-
-数据库失败后重建一次；再次失败时最多从 1,000 Sessions 读取合计 5,000 events / 8 MiB 精简状态，在 Worker 中复用原投影并建立请求级内存 SQLite，继续使用相同的 FTS、游标和聚合 SQL。完成或失败均释放临时状态。超限明确报错，旧 JSON 文件保留但不是主查询或无限 fallback。请求队列最多 8 个，单次响应最多 1 MiB / 500 条明细；多 workspace 初页合计也不超过 500 条，未加载分组保留后续分页入口。
+只浏览历史时更新目录和搜索片段，无需追赶全部请求明细。用量查询、Space 及 Harness 统计的后台同步也可触发请求索引更新。Context 历史按需建立独立的会话水位。
 
 Workspace admission 继续从 Session 事实恢复；启动时只按批读取 workspace 相关字段，不完整重放 transcript/Usage，也不把 SQLite 当权限事实源。Provider 支持按事件类型过滤返回，但 cursor 仍跨所有物理事件推进。
 
@@ -495,15 +456,14 @@ Workspace admission 继续从 Session 事实恢复；启动时只按批读取 wo
 3. SQLite 删除、损坏、schema 变化、Worker 重启后可以从 Session 重建。
 4. 增量同步只处理落后的 Session；无变化查询不重新扫描全部数据。
 5. 轨迹详情仍能从 Session 得到完整内容；索引中的摘要丢失不影响打开会话。
-6. JSONL 仍可直接查看和导出；SQLite 只是本地派生文件。
+6. JSONL 仍可直接查看和导出；会话查询库是本地派生文件。
 7. 通过小数据、十万行、百万行规模的查询/重建基准，并验证 IPC 返回量有界。
 
 不在这次范围内：把 Session 迁移为 SQLite、把完整 transcript 复制进 SQLite、修改 Work/WorkHub 的持久化协议、让 Agent Loop 依赖 FTS5、或为了“全部返回”取消 IPC 和 UI 的结果上限。
 
 ### 当前实现补充
 
-- SQLite 读模型：activity 行、去重维度 FTS、catalog 标题/受限消息片段 FTS、小时/日/全量 rollup、run 去重计数、增量关联状态与水位。维度 FTS 不为每条请求重复保存相同 model/provider/tool 文本。
-- Provider 的轻量 Query Source 只返回必要 Header 字段、完整前缀 seq 和物理 stamp；128 个描述符一批。Provider Worker 缓存最多 10,000 项/16 MiB 编码量，单批结果最多 2 MiB。打开的 Session 由 Runtime durableSeq 限制，恢复与 Agent 仍读 Session。算一个描述符读 Journal 的文件头和末尾：从末尾按 4 KiB、16 KiB、64 KiB 往回读，读到最后一条完整事件为止，不随 Journal 变长；只有最后一条事件本身很长、或者没有完整事件时才读到约 2 MiB 的下界。
+- Provider 轻量描述符只含需要的 Header 字段、完整前缀序号和物理标记。JSONL 实现按需读取头尾，长行或不完整尾部可能需要进一步回读，不能按文件长度估算单次开销。
 - 全局会话列表（`sessions.list` 等）的摘要是另一份派生数据，存放在 `cache/session-summaries.json`，和 Journal 的版本指纹配对，规则见[存储规范](agent-plugin-runtime/agent-spec-session-core-persistence-separation.md#5-冷读与缓存)。它和 SQLite 读模型互不依赖，各自从 Journal 重建。
 - 标题和片段搜索只作用于本机索引。片段最长 512 字符；它不承诺覆盖消息全部正文，点击会话读取原始详情。会话搜索中未加双引号、以汉字结尾的词允许匹配词首（例如「队列验收」匹配「队列验收一」），双引号内仍按完整词或短语匹配。统计页筛选不变。搜索结果每页 50 条、上限 500，翻页替换结果列表。
 - 首次同步、重建、查询与 fallback 状态可见；取消 SQL 查询通过终止查询 Worker 实现，Provider 批读和同步在批次边界检查取消。SQLite 所有者租约防止另一个 Worker 删除活动库。
@@ -519,9 +479,7 @@ Workspace admission 继续从 Session 事实恢复；启动时只按批读取 wo
 
 #### 查询补充
 
-Activity支持精确`model`/`providerId`与range/status/kind/FTS组合；旧statistics接口保持原有整段范围汇总语义。标题命中全部catalog可直接使用全局rollup，部分命中在SQLite TEMP表中一次聚合，再复用摘要、费用和维度计算。仅保留最近一个TEMP结果，`total_changes()`变化即失效；不会把匹配行数组送到Main。时间窗口变化也会产生不同缓存键。未筛选Tab计数继续走全局汇总。
-
-旧statistics总览另有`usage_run_cardinality`，按天和全量维护精确运行身份数；同一运行的LLM/工具混合只计一次，删除最后一个kind才递减。读模型在空表阶段创建辅助表与触发器，后续随批次维护，避免每次总览重新对全部运行去重；滑动时间窗口仍使用精确边界查询。
+[请求查询](../../packages/stats/stats-read-model/src/usage-activity-query.ts)支持时间范围、状态、模型、服务商和全文检索。兼容入参 `kind` 不提供工具行过滤。请求明细支持游标和偏移量，历史搜索另用游标。全局结果可以复用汇总表，按工作区或部分标题筛选时还会用临时聚合表。
 
 ## 16. SQLite 查询 Worker：兼容性、资源和使用边界
 
@@ -529,7 +487,7 @@ Activity支持精确`model`/`providerId`与range/status/kind/FTS组合；旧stat
 
 ### 结论
 
-索引同步和重查询放进一个长期存活的查询 Worker。Worker 不是等数据达到某个神奇数量才启用的开关，而是查询服务的执行边界：`stats-read-model` 插件（`packages/stats/stats-read-model/`，跑在独立服务进程里）负责协议方法、生命周期和权限；Worker 独占 SQLite 连接，读取 Session、做增量同步、执行 FTS5/聚合查询并返回有界结果。
+`stats-read-model` 在服务进程中管理协议、来源同步与查询生命周期。查询 Worker 按需启动，独占 SQLite 写连接，只接收服务送来的有界数据。桌面主进程不读 Session 批次。
 
 这样做的理由是 SQLite 本身可以很快，但同步的 Journal 解析、FTS5 批量导入、重建和聚合会占用 CPU；同步的 SQLite 查询 API（例如 `DatabaseSync`）还可能直接阻塞 JavaScript 线程。若等到百万行再补 Worker，通常会把 UI 卡顿、取消、重启和打包路径问题一起推迟到风险最高的时候。
 
@@ -537,25 +495,19 @@ Activity支持精确`model`/`providerId`与range/status/kind/FTS组合；旧stat
 
 ```mermaid
 flowchart LR
-    UI[Usage/历史页面] --> IPC[桌面主进程转发<br/>服务里的 stats-read-model 插件]
-    IPC --> W[Query Worker]
-    W --> DB[(usage-read-model.sqlite)]
-    M[Runtime Session reader]
-    M --> W
-    M --> J[Session JSONL / Journal]
-    W --> IPC
+    UI[桌面查询] --> IPC[桌面主进程]
+    IPC --> S[服务 stats-read-model]
+    S --> R[Runtime Session reader]
+    R --> P[Provider Worker]
+    P --> J[Journal]
+    R -->|有界事件批次| S
+    S --> W[Query Worker]
+    W --> DB[(SQLite)]
+    W -->|有界结果| S
     LOOP[Agent Loop] --> J
-    DB -.派生、可删除、可重建.-> J
 ```
 
-桌面主进程只转发请求。插件不在每个分页请求中自己执行 SQL 聚合；它仍通过 Runtime Session reader 获取可验证的 Journal-derived activity 投影，再把落后 Session 的变更批次发送给 Worker。这样不会让 Worker 绕过 Provider/Session 边界。Agent Loop 也不经过 Worker 读取上下文。Worker 只服务前端查询和后台索引维护。
-
-Worker 任务包括：
-
-- 比较 revision 并做增量 reconciliation。
-- SQLite schema 校验、WAL 初始化和索引重建。
-- 使用统计的结构化查询、rollup 查询和 FTS5 搜索。
-- 受控的批量导入、游标分页和结果裁剪。
+服务按查询水位取回事件，Query Worker 校验 schema、初始化 WAL、维护增量索引和 FTS5，负责事务、聚合和分页。Agent 执行和恢复始终通过 Session 读取事实。
 
 Worker 不负责：
 
@@ -580,16 +532,16 @@ Worker 不负责：
 
 ### 内存与 CPU 影响
 
-Worker 有独立 V8 isolate 和 SQLite 连接，会增加固定进程开销。实际数值取决于 Electron 版本、SQLite 构建和查询结果，设计上按“几十 MB 级固定开销”预留，不能把完整百万行 Journal 一次读入内存来换取速度。正确的控制方式是：
+Worker 有独立 V8 isolate，SQLite 连接、页缓存、WAL 和排序还会增加原生内存开销。评估时同时观察堆和进程 RSS。
 
-- 按 Session、按批次读取；单批约 1,000–5,000 行，完成一批就释放对象。
+- 按会话、按下表规定的物理批次读取，处理完即释放对象。
 - 查询只选择页面需要的列；详情正文按 Session id 回读。
 - SQLite 使用事务和索引完成过滤/排序，返回结果硬上限和字段大小上限。
 - FTS5 导入不建立无限大的临时 JS 数组，使用批量绑定。
 - 同一时刻只允许一个 rebuild；普通查询可以排队但不能无限堆积。
 - 提供取消信号；页面关闭时取消未开始的查询，重建则在安全批次边界停止。
 
-因此，Worker 的内存成本是一个可预测的固定成本；不用 Worker 的代价则是把不确定的扫描和解析成本放在服务主线程，直接拖慢 Agent 循环和所有客户端的请求。最终发布前必须记录 macOS/Windows 目标构建下的 Worker 常驻 RSS、重建峰值 RSS、CPU 时间和查询 p95。
+验收时分别记录目标平台构建下 Worker 常驻 RSS、重建峰值 RSS、CPU 时间和查询 p95。
 
 ### 兼容性与打包约束
 
@@ -610,10 +562,10 @@ Worker 有独立 V8 isolate 和 SQLite 连接，会增加固定进程开销。�
 stateDiagram-v2
     [*] --> Idle
     Idle --> Checking: query request
-    Checking --> Querying: revision equal
-    Checking --> Reconciling: revision behind
+    Checking --> Querying: source unchanged
+    Checking --> Reconciling: source changed
     Reconciling --> Querying: transaction committed
-    Reconciling --> Rebuilding: parse/DB failure
+    Reconciling --> Rebuilding: database failure
     Rebuilding --> Querying: rebuild success
     Rebuilding --> Fallback: rebuild failed
     Querying --> Idle: bounded result returned
@@ -635,7 +587,7 @@ stateDiagram-v2
 
 Worker 相关验收至少覆盖：
 
-- 无变化 revision 查询不会重新读取完整 Session。
+- 来源未变时不会重新读取完整 Session。
 - 增量事件、Session 修改和删除都能推进或重置正确水位。
 - FTS5 词项/短语搜索、结构化时间/模型过滤、cursor 翻页结果稳定。
 - SQLite 删除、损坏、schema 版本变化可以重建；重建失败会进入可见 fallback。
@@ -647,19 +599,20 @@ Worker 相关验收至少覆盖：
 
 ### 当前实现对照
 
-实际读取路径是 Main → Runtime/App → Storage.readEventBatch → JSONL Reader Worker，再由 Main 转发有界事件批次到 SQLite Worker。两个 Worker 都懒启动；前者由 Provider 生命周期管理，后者由 Usage Service 管理。Provider cursor 是不透明实现令牌，Main 不解释物理偏移。
+以下区分实际限制和本节前面的压测参考。来源见 [查询服务](../../packages/stats/stats-read-model/src/usage-read-model.ts)、[事务同步](../../packages/stats/stats-read-model/src/read-model-sync.ts)及 [Worker](../../packages/stats/stats-read-model/src/usage-read-model-worker.ts)。
 
-JSONL 每批至多 256 events、目标 256 KiB，单记录最大 1 MiB；SQLite 按 step/call 关联重算精简 Usage 行，不把整库装进数组。读模型每批提交 cursor、关联状态与构建进度。同 schema 重建写 building generation，旧 published 保持可读；完成后原子发布新代，部分构建不冒充完成水位。追加批次提交其已处理的 durable 前缀。单关联组 10,000 events / 8 MiB、fallback 1,000 Sessions / 5,000 events / 8 MiB 精简状态是当前有界失败阈值。
+| 对象 | 上限或策略 |
+| --- | --- |
+| 来源描述符 | 每批 128 个，最多 2 MiB。Provider Worker 缓存最多 10,000 项、16 MiB 编码量 |
+| JSONL | 每批最多 256 个物理事件，目标 256 KiB，单行最多 1 MiB。允许预读下一批 |
+| 增量关联 | 每批脏组键、单组关联事件分别限 10,000 项、8 MiB。超限回滚，不推进水位 |
+| 写入与清理 | 活动行删除每批 500 条。重建清理及发布按 256 条推进。发布仍以单会话为原子事务 |
+| 查询 | 通用队列和 Harness 前台请求各限 8 个。Worker 连续 60 秒无进展则超时 |
+| 返回 | 单次结果最多 1 MiB。历史搜索和请求明细最多 500 行，请求明细服务端默认 10 行 |
+| Context 历史 | 最多 16 个会话，按消费者续 20 秒需求租约。连续失败后等显式重试 |
+| 历史与 Usage 降级 | 各限 1,000 个会话、5,000 个事件、8 MiB。历史按序列化输入计，Usage 按精简状态计，包含元数据 |
 
-原 JSON cache 文件保留；主查询不再通过它加载全部历史。fallback 在 Worker 内复用原 Session projection，并用请求级内存 SQLite 复用正式 FTS、cursor 与汇总查询；超过预算时明确失败。取消、索引进度和 rollup 已实现。
-
-#### 实际实现与测量边界
-
-当前存在两个按需启动的线程：Storage Provider Worker 负责物理描述符与批量 JSONL 解析；Query Worker 负责 SQLite、精简关联投影、汇总和查询。Runtime 在两者之间解析已知 codec，Main 只中转有界批次。它们共用进程 RSS，不能把 `process.memoryUsage().rss` 当成独立 Worker 内存。
-
-Provider 描述符每批 128 个，事件每批最多 256 个/目标 256 KiB，单记录上限 1 MiB；Query Service 排队上限 8，Worker 连续无进展等待上限 60 秒（大删除每500行报告存活并续期）。等待者取消仅释放自身需求；共享任务仍有消费者就继续，否则在安全批次停止并保留游标。显式取消恰逢原生 SQL 执行时才终止 Query Worker，等待旧 owner 真正退出后按已持久化水位恢复；不能依靠同步 SQLite 函数执行期间读取普通取消消息。
-
-百万行合成 Worker 基准已通过热查询目标；真实 Journal 的批量追加和 L/XL 规模没有通过记录。
+等待者取消只释放自己的需求。还有消费者时共享任务继续，否则在批次边界停止并保留游标。实测结果和未通过的规模见第 15 节。
 
 #### SQLite 临时存储的读写策略
 
@@ -667,23 +620,17 @@ Provider 描述符每批 128 个，事件每批最多 256 个/目标 256 KiB，�
 
 查询前切回 `temp_store=FILE`，让大排序、DISTINCT 和标题 TEMP 聚合可以落盘；切换会删除 TEMP 表，必须同时失效标题聚合缓存。已有会话的替换、全局删除和 catalog 更新也使用 FILE。已经由历史查询同步过相同 revision/stamp 的 catalog，不阻止第一次 Usage 追加使用 MEMORY。
 
-每批 dirty group 使用短期Set，最多10,000项、key累计8MiB，超过即回滚，不推进水位；每组关联事件仍限制10,000条/8MiB。该上限针对增量关联展开，不允许通过调大批次把全库放入内存。SQLite 页缓存和 WAL 仍由磁盘管理，不能把 JS heap 当作 SQLite 原生内存的全部，验收须同时记录进程RSS。
-
 依据：[SQLite 临时文件](https://www.sqlite.org/tempfiles.html)、[temp_store PRAGMA](https://www.sqlite.org/pragma.html#pragma_temp_store)。这是临时表/索引策略，不是把事实数据库改成内存数据库，也没有关闭事务安全措施。
 
 批内request/run/group关联缓存各最多256项，key/value超过1024字符不缓存；超出缓存的关联仍按原SQL读取。缓存只减少同一批里的重复查询，不替代SQLite持久关联，也不跨revision复用。
 
 ### 历史查询的 Session fallback
 
-历史查询与 Usage 都遵守一次重建后有界回退。历史使用 Worker 内请求级临时 SQLite，直接从 Session 批读并复用同一 catalog projection、FTS 和分页语义；不创建磁盘索引、不获取 owner lease，结束和异常均关闭。预检最多 1,000 Sessions/5,000 events，Worker 再限制 8 MiB 序列化输入；超限报错而不全量恢复 Session。响应仍受 500 行/1 MiB 限制，`readModel.status=fallback` 让页面说明数据来源。临时查询也需要 Node SQLite 驱动可用；无法加载 Worker/驱动时显式失败，不在 Main 执行 SQL。
+数据库重建一次仍失败时，在上表限额内使用请求级临时 SQLite。服务按 Session 批读，Worker 复用目录或请求投影、FTS 和分页逻辑。临时库不申请磁盘 owner 租约，完成或异常都关闭。超过限额、SQLite 驱动不可用或查询失败时显式报错，不恢复全库来兜底。
 
-稀有模型与服务商过滤各有独立的时间分页索引，避免找一条很旧记录时沿全局时间索引扫描。schema 8 打开时以 `IF NOT EXISTS` 添加，无需重放 Journal。
+历史查询返回 `readModel.status=fallback`。Usage 降级时 `harnessUnavailable` 表明工具、命令、Skill 和子智能体统计可能缺失，不可把缺失当作零。
 
-同步采用单批预读：SQLite 处理当前批时，Provider 可解析下一批，Main 最多持有当前和下一批。预读错误立即转成受控结果，后续投影失败或取消时清理预读，再走既有事务回滚；不推进尚未提交的水位。该流水线不影响无查询时零索引工作和 Agent Loop 写入路径。
-
-Usage fallback 的临时库没有文件和 owner lease。最多 1,000 Sessions、5,000 events、8 MiB 精简状态（metadata 同样计费），原 Session 投影生成的活动行经过与磁盘索引相同的绑定和 SQL 查询，避免标题搜索、cursor 和统计口径在降级时变化。请求结束/异常关闭连接；如果驱动本身不可用则显式失败。该临时库只服务当前请求，不是第二个事实源。
-
-目录同步在 Main 保留逐会话 fingerprint。首次启动对所有描述符建立目录并检查已删除身份；后续只发送发生变化的会话，实际删除发生时才 prune。每次查询仍检查 Provider 物理 stamp，没有用 TTL 隐藏外部修改；查询 Worker 重启会清空 fingerprint 并重新核对。
+目录同步的逐会话指纹由服务保存。每次查询仍核对 Provider 来源，查询 Worker 重启后重新检查。同步预读失败、投影失败或取消时清理在途批次，不推进未提交的水位。
 
 #### 查询目录与失败隔离
 
@@ -693,16 +640,12 @@ codecSetDigest单独持久化，变化时不论revision增长与否都重建该S
 
 #### 原生 SQL 退出与大 Session 替换
 
-Worker `terminate()` 发起停止后，同步原生 SQL 可能仍未返回；Query Service 等待退出 Promise 完成后才启动替代 Worker，避免争抢旧连接仍持有的 owner lease。超时本身不证明 SQLite 损坏，因此保留派生库并提示重试，不直接重建全库。大 Session 替换与删除按500条活动一批执行DELETE，在原同一事务内更新FTS/rollup并报告存活；中途取消/崩溃回滚全部批次，水位和旧数据保持一致。普通消息不能在单条原生 SQL 执行期间插入取消，长索引创建仍可能超时并需重试。
+同步 SQL 可能在请求 `terminate()` 后继续运行。查询服务等旧 Worker 退出后才启动替代者，避免争用所有者租约。超时本身不能证明 SQLite 损坏，先保留派生库并报告重试。分块心跳也不保证能在长发布事务中插入其他查询。
 
 隔离源失败会同时失效该 Session 的 Usage、catalog缓存及目录fingerprint；源恢复且revision不变也会重新读取。Provider没有可选批读能力时，历史/正文继续原能力，Usage明确不支持有界查询，不返回假零统计或删除其健康派生行。
 
 ### Context 联合实施
 
-Context/Usage/catalog 共用 Query Worker 与单写 owner，投影水位分开。Context 通过单 Session descriptor 查询，不枚举其他 Session；当前 Context 直接读引擎的缓存投影，不等待 Worker 的全局 Usage 同步。前台连续最多四个命令后轮到后台一个，服务总请求预算为 8。Context 消费需求带 20 秒租约；错误状态保留到显式重试，避免可见轮询反复清库。
+Context、Usage 和目录共用查询 Worker，各自维护水位。Context 只请求当前会话的描述符，面板当前值来自只读投影，无需等待全局用量同步，见[Context 面板](frontend/front-Context面板规范.md)第 6 节。
 
-`user_version` 变化时首次查询触发新 schema 空表/索引创建，按需逐 Session 导入；跨 schema 不承诺旧结果可读（最近一次是统计页重做的 17 → 18 整库重建）。同 schema 重建使用独立 building 表，FTS/rollup/run 计数随原子发布切换，退出和恢复复用已提交进度。
-
-Usage 批量插入在事务内按新增 rowid 范围汇总，范围 SQL 强制避免 GROUP BY 选择全历史覆盖索引。逐行/批量结果及回滚有性质回归；这不等于已通过增量耗时门槛。SQLite 页缓存预算 32 MiB，WAL 自动 checkpoint 约 16 MiB；Native 内存仍须与 JS heap 分开量测。
-
-构建表只保留身份、Session与投影关联需要的索引，不复制正式activity表的七个分页/筛选索引；旧schema9私有索引可以移除而不改变已提交cursor。普通有界Journal追加可用MEMORY临时空间，重建、metadata变更和查询使用FILE。发布复制按rowid推进，仍是一个Session原子事务；心跳/yield不代表其他Worker查询能在事务内插入，公平调度与长事务性能尚有缺口。
+`user_version` 不匹配时重建派生库和索引，按需导入各来源。相同 schema 下重建使用独立构建表，正式行与关联索引在事务提交后一起生效。查询与重建性能仍需分别验证。

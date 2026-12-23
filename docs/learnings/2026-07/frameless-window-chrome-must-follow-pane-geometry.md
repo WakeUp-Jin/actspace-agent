@@ -6,7 +6,7 @@
 
 “三栏从窗口顶层开始”不只由 CSS 决定：macOS 默认 frame 会先画系统标题栏，renderer 在它下面布局，即使根节点是 `100vh` 也是“系统标题栏 + 应用三栏”两层。
 
-- `titleBarStyle: "hidden"` + `trafficLightPosition: { x: 16, y: 18 }`：保留红黄绿，隐藏独立标题栏，renderer 从顶部开始。本仓库采用。
+- 本仓库只在 macOS 使用 `titleBarStyle: "hidden"` 并设置系统按钮坐标，其他平台保留默认标题栏并自动隐藏菜单栏。坐标取自[窗口配置](../../../apps/desktop/src/main/window-security.ts)，布局调整后要实测按钮与拖动区是否重叠。
 - `hiddenInset`：往往仍留明显标题带，达不到 Codex 式完整顶层布局。
 - `frame: false`：最干净，但也拿掉系统窗口按钮，除非自己实现关闭/最小化/全屏。
 

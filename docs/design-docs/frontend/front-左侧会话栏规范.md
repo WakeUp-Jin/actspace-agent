@@ -12,7 +12,7 @@
 4. 底部 `Settings`：页面级入口，点击后侧栏被设置导航替换；不显示账号卡片。
 
 - 分区列表里，`Space` 区和它下面的会话列表各包一层 `ErrorBoundary`（[组件规范](front-组件与交互模式规范.md) §1）：其中一个渲染时抛错，原位显示「Space 列表出错了」或「会话列表出错了」、「重试」和收起的「详情」，另一个列表、顶部主入口和底部 `Settings` 照常可用。会话列表的数据变了会自动重新渲染。
-- 折叠按钮在 expanded / hidden 间切换，hidden 时 aria-label 为 `Expand session sidebar`。
+- 折叠按钮在 expanded / hidden 间切换，hidden 时 aria-label 为 「展开会话侧栏」。
 - 搜索框提示「搜索会话标题或片段」。每条用户和助手消息索引前 512 字符，支持中文词首和双引号精确词组，见[本地数据存储](../core-data-storage-design.md)。
 - Back / Forward 只遍历本次 Workbench 已访问的会话，不改 Session Journal；无历史时禁用；切到新会话后截断前进历史。
 - 展开态不放 logo / 品牌 wordmark；超长标题仍是紧凑单行，不变成多行卡片；会话列表滚动条平时不显示，鼠标进入侧栏（或键盘焦点在列表内）才淡入，颜色用 `--act-scrollbar-thumb-near`，样式在 `base.css` 的 `.sidebar-scrollbar`。
@@ -72,7 +72,8 @@
 ## 工作区
 
 - 「工作区」是父级标题，下面挂多个工作区文件夹；父级可折叠（默认展开）。
-- 工作区按会话创建时记录的 `workspaceRoot` 归类，名称优先取登记名，否则取路径末段。按路径本身识别 Windows 盘符、UNC 和 POSIX 格式，保留原路径作为分组依据和提示。
+- 会话优先按 `sourceWorkspaceRoot` 归回原工作区，缺失时用 `workspaceRoot`。本地分组键按登记的工作区 ID、会话自带 ID、路径依次回退。名称优先用登记名，否则按 Windows 盘符、UNC 或 POSIX 路径取末段。
+- 远端按 Host ID 与原目录一起分组，显示「Host · 目录名」。Host 名优先查主机目录，再用会话里的名称或 ID。见 [session-grouping.ts](../../../apps/desktop/src/renderer/components/sidebar/session-grouping.ts)。
 - 文件夹行：高 30px，grid `[icon-slot 16px | name 1fr | actions auto]`，文件夹名 X 位置等于下方会话标题 X 位置。
   - icon-slot：默认文件夹图标（展开 `FolderOpen` / 收起 `Folder`，当前会话在其中时用强调色）；悬停整行时淡出、`ChevronDown` 淡入叠在同一格，收起时箭头转向右。点击折叠，不进 Tab 顺序。图标画 16×16，可点区域用伪元素向四周各扩 4px 到 24×24，行高和图标位置不变，和右边的名称按钮不重叠（`pnpm --filter @actspace/desktop test:control-bounds` 在真实浏览器里核对）。
   - 名称：点击折叠 / 展开（`aria-expanded`），`title` 是完整路径；`Shift+F10` / Context Menu 键打开操作菜单。
@@ -91,9 +92,9 @@
 
 - 与会话右键菜单同一套主题感知浮层（`ContextMenu`），不用原生菜单；默认在名称右下方展开，碰撞时翻转，不被 sidebar `overflow` 裁切；打开时文件夹行保留 hover 底色。
 - 顺序固定：`在 IDE 中打开` / `归档全部` / separator / `从侧栏移除`（danger 文字，不用大面积红底）。支持方向键、`Enter` 执行、`Escape` 关闭并回焦名称按钮。
-- 在 IDE 中打开：目标是 Cursor（`main/workspace-ide-service.ts`）。renderer 只传 `workspaceId`，main 从 registry 重新解析路径并校验未隐藏、目录存在且是 directory；失败时不动数据，给非阻塞反馈。
-- 归档全部：对象是点击时该工作区下全部未归档会话快照（含置顶）；不删文件、不移除 registry 条目；可在 Settings 的已归档会话恢复，因此不二次确认。无可归档会话时禁用；任一目标 `running` / `waiting_approval` 时禁用，原因通过 title 可见。active session 在快照中时，先切到另一工作区最近未归档会话，没有就回新建会话草稿页。完成后只刷新一次列表；部分失败要告知已归档 / 未归档数量，未成功条目保持可见。
-- 从侧栏移除：只隐藏工作区及其会话导航，不删文件、不删 session、不改 archived / pinned；其会话同时从工作区与置顶分区移出。所有工作区（含自动创建的默认工作区）都可移除，移除后不再自动创建。active session 属于它时先切到其他可见工作区的最近会话，没有则回新建会话页。全部移除后新建会话页不能发送，提示「请先选择工作区」。hidden 状态持久化在 registry；用户用 `New folder` 重选同一路径时清除 hidden 并恢复原会话、pin、archive。没有「隐藏工作区管理页」。
+- 在 IDE 中打开。Renderer 传 `workspaceId`，[主进程](../../../apps/desktop/src/main/ipc/native.ts)向 Host 请求 `workspaces.resolvePath`，经登记或发布路径校验后在本机打开 Cursor。该接口没有单独检查工作区是否隐藏。
+- 归档全部：对象是点击时该工作区下全部未归档会话快照（含置顶）；不删文件、不移除 registry 条目；可在 Settings 的已归档会话恢复，因此不二次确认。无可归档会话时禁用；任一目标 `running` / `waiting_approval` 时禁用，原因通过 title 可见。active session 在快照中时，先切到另一工作区最近未归档会话，没有就回新建会话草稿页。完成后只刷新一次列表；验收要求是部分失败时告知已归档 / 未归档数量，未成功条目保持可见。当前 IDE 打开和批量归档的失败处理仍有只写控制台的路径，用户可见反馈待补。
+- 从侧栏移除：只隐藏工作区及其会话导航，不删文件、不删 session、不改 archived / pinned；其会话同时从工作区与置顶分区移出。所有工作区（含自动创建的默认工作区）都可移除，移除后不再自动创建。active session 属于它时先切到其他可见工作区的最近会话，没有则回新建会话页。全部移除后新建会话页不能发送，提示「请先选择工作区」。hidden 状态持久化在 registry；用户用 「添加工作区 / 使用已有文件夹…」 重选同一路径时清除 hidden 并恢复原会话、pin、archive。没有「隐藏工作区管理页」。
 
 ## 会话行
 
@@ -126,21 +127,21 @@
 
 ### Hover 信息卡
 
-- hover 或 focus 会话主按钮 350ms 后显示 Tooltip（所有会话可用，不以是否视觉截断为条件）。内容严格两层：完整会话名（12px / 500）和完整 `workspaceRoot` 绝对路径（11px / muted，可换行）；缺路径时第二行 `Workspace path unavailable`。
+- hover 或 focus 会话主按钮 350ms 后显示 Tooltip（所有会话可用，不以是否视觉截断为条件）。内容严格两层：完整会话名（12px / 500）和完整 `workspaceRoot` 绝对路径（11px / muted，可换行）；缺路径时第二行 「工作区路径不可用」。
 - 不显示模型、用量、repo / branch、更新时间或操作；这是导航辨识提示，不扩成预览卡。
 - 锚点用完整会话行，默认出现在右侧、与 Sidebar 分割线保持 8px，最大宽约 360px；右键菜单打开、进入重命名或会话离开可见区域时必须关闭。只消费 `SessionListItem.title` 与已解析 `workspaceRoot`，不读 `session.jsonl`。
 
 ## 扩展与 Settings 入口
 
-- 「扩展」在 New Agent 下方；主区显示能力 / Skills / MCP，行为见工作台布局规范的扩展页；能力详情见 [front-设置页规范.md](front-设置页规范.md)。
+- 「扩展」在「名册」下方。分区、插件和包管理见[工作台布局](front-工作台布局与面板交互规范.md)，设置入口见[设置页规范](front-设置页规范.md)。
 - 设置页整页接管，不是弹窗；切换规则与设置态布局见同一份设置页规范。
 
 ## 后端契约
 
 - `SessionMeta` 可选字段：`workspaceRoot`（创建会话时由服务写入）、`pinned`（`sessions.pin`）、`archived`（`sessions.archive`）；置顶和归档在主进程里都转成协议方法 `sessions.update`；`SessionListItem` 同步透出。`WorkspaceEntry` 有可选 `hidden`，持久化在 `workspaces.json`，不因 session 反向合并而清除。
-- pin / 重命名 / 归档分别走 `pinSession`、`renameSession`、`archiveSession`，由 AgentApplication 追加 `session/pinned-set`、`session/title-set`、`session/archived-set` Journal 事件并刷新投影；`listSessions()` 默认只返回未归档，设置页用 `listSessions({ archived: true })`。
+- 置顶、重命名和归档经桌面桥提交。主进程按 Host 路由到 `sessions.update`，由 Host 调用 `app.updateSessionMetadata` 写入对应 Journal 事件并刷新投影。`sessions.list({ archived: true })` 是桌面桥参数，主进程过滤 Host 返回的列表，Host 的 `sessions.list` 不接收 `archived`。
 - 分叉走 `sessions.fork`，由服务检查和执行。复制会话记录：当前会话复用 renderer 消息，其他会话按需读完整 `SessionRecord` 再由 shared formatter 过滤。
-- 归档全部：renderer 先冻结快照并处理 active session 落点，再走 main-owned 批量归档，返回至少含 `archivedSessionIds` 与 `failedSessionIds`。在 IDE 中打开与从侧栏移除各走 main-owned Workspace IPC，输入只含 `workspaceId`。
+- 归档全部时，Renderer 冻结快照并确定下一条活动会话。主进程按 Host 分组处理，返回 `archivedSessionIds` 和 `failedSessionIds`。从侧栏移除走 `workspaces.setVisibility({ workspaceId, hidden: true })`。
 - Workspace registry 的读取、reconciliation 和 visibility 更新是同一读改写事务，按 `dataRoot` 串行并用唯一临时文件原子替换。
 
 ## 设计原则

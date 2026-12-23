@@ -1,51 +1,42 @@
 # Agent 脚本执行设计
 
-管模型在 ActSpace 里怎么写、怎么跑一段 Python / Node 脚本：不新增脚本专用工具，由 `bash` 工具的命令规则、随应用发布的解释器、会话临时目录、系统提示词与官方 Skill 五层共同实现。外部 harness 调研见 [参考资料](../../references/script-execution-harness-survey-20261109.md)。
+本文说明模型如何通过 Bash 或 PowerShell 运行脚本，涵盖解释器、临时目录、命令审批和指引。外部调研见[参考资料](../../references/script-execution-harness-survey-20261109.md)。
 
-## 1. 为什么做、做成什么样
+## 1. 如何选择工具
 
-用户上传一份 PDF、一张 Excel、一份 Word，或者要做一次数据清洗，模型今天在 ActSpace 里没有办法处理：`read_file` 只读 UTF-8 文本，没有 PDF / Office 解析工具，而 `bash` 工具的硬拒绝规则把 `python3 -c '...'`、heredoc、`node -e` 全部拦下（括号、`<`、`$` 都在 `UNSUPPORTED_SHELL_SYNTAX_RE` 里），模型唯一能走的路是 `write_file` 写脚本再 `bash python3 x.py`，而系统提示词从未告诉它这条路。
+读取 PDF、Word、PPT 文字时，优先使用可用的 `read_document`，外发条件与识别范围见[文档解析](agent-deep-search-and-document-parsing.md)。工具未启用或未连接时，可按格式选择本机脚本。表格、数据清洗和生成文件按需使用 Python 或项目已有环境。
 
-现在另有一个可选的 `read_document`（在 Plan、Agent 模式开启「文档解析」即可见，调用时检查 DeepSeek 连接）：PDF、Word、PPT 交给 DeepSeek 识别，扫描件也能读，见 [agent-deep-search-and-document-parsing.md](agent-deep-search-and-document-parsing.md)。工具未开启或调用时未连接 DeepSeek 时仍走本节的脚本路线；表格和数据分析始终走脚本。
-
-目标状态：**模型一旦能写 Python，就能解析和处理所有文件格式**，不需要为每种格式造一个工具。做法是让两种主流脚本执行方式都可用，并给它们一个确定的解释器和确定的存放位置：
+主机提供随包 Python 后，命令工具可调用 `actspace-python`。下表给出 Bash 示例。Windows 使用[PowerShell](agent-windows-shell.md)及其语法。
 
 | 方式 | 适用 | 形态 |
 |---|---|---|
-| 内联执行 | 一次性计算、探测、小转换 | `bash actspace-python -c '...'` 或 `python3 - <<'EOF' … EOF` |
-| 写文件再执行 | 复杂、可复用、要交付 | `write_file` 到临时目录或工作区 → `bash actspace-python <file>` |
-
-排除的方案：
-
-- **独立 `run_python` / `run_script` 工具**。多一个工具占上下文，且和 `bash` 的边界要靠描述文字维持（Hermes agent 为此专门写了"把 command 传给 execute_code"的纠错提示）。脚本能做的事 `bash` 都能做，没有新的能力面，不值得新工具。
-- **Code Mode / PTC**（DSH `run_code`、codex `exec`、opencode `execute`、pi `codemode`）。那是"用 JS 编排其他工具调用"的运行时，不是给模型跑 pandas 用的通用脚本执行，是另一件事。
-- **持久 REPL**（codex `exec_command` + `write_stdin`、OpenHands tmux）。`bash` 是 fresh shell 的设计，持久状态用文件承载，不改。
-- **全量随包**解释器与所有库（约 250 MB）。改为核心随包、扩展按需。
+| 内联执行 | 一次性计算、探测、小转换 | `actspace-python -c 'print(1 + 1)'` |
+| 写文件再执行 | 复杂、可复用、要交付 | 用 `write_file` 写到临时目录或工作区，再运行 `actspace-python report.py` |
 
 ## 2. 五层结构
 
 ```
 指导层   系统提示词小节 + 官方 Skill（docx / xlsx / pptx / pdf / data）
 展示层   bash 卡片识别脚本：代码块渲染、审批卡摘要
-执行层   bash 命令规则：引号感知，放行内联脚本、管道与工作区内重定向
-运行时层 随应用发布的 Python 3.12 + 锁定 wheel；只对 bash 子进程可见
+执行层   Bash 按引号和命令结构分类。Windows 使用独立的 PowerShell 插件
+运行时层 随包 Python 3.12 和锁定的 wheel。只调整命令子进程的环境
 安全层   沿用现有沙箱与权限模型，零新权限域
 ```
 
-### 2.1 执行层：命令规则改成引号感知
+### 2.1 Bash 命令规则
 
-现状 `packages/shell/tool-shell/src/command-rules.ts` 对整条原始字符串跑 `/[|<>\`$(){}]/`，引号里的字符也被拒；而同文件的 `tokenize()` 本来就会处理引号，只是没用上。改为：先按 shell 引号规则切词，再只对**未加引号**的部分做语法判断。
+[命令规则](../../../packages/shell/tool-shell/src/command-rules.ts)先按引号和 Shell 语法切词，再判断操作符与各段简单命令。下表列出语法层的检查，命令仍受权限和执行环境限制。
 
-| 语法 | 新规则 | 理由 |
+| 语法 | 处理 | 理由 |
 |---|---|---|
 | 单引号内任意字符 | 放行 | shell 不展开 |
 | 双引号内 `$`、反引号 | 拒绝 | 会展开；其他字符放行 |
 | 未加引号的 `$`、反引号 | 拒绝 | 变量 / 命令替换无法分类。不放行 `$TMPDIR`：临时目录的绝对路径由环境事实给出 |
 | 未加引号的 `( )`、`{ }`、`<( )`、`>( )` | 拒绝 | 子 shell、花括号展开、进程替换 |
 | 控制操作符 `;` `&&` `\|\|` `\|` `&` | 放行；按它们切成简单命令，**每条简单命令单独分类** | 管道的每一段都经过 `eval` / `rm` 等规则 |
-| 重定向 `>` `>>` `2>` `&>` `>&` | 目标解析后必须在工作区或系统临时目录内，或是 `/dev/null`；`2>&1` 这类 fd 复制放行 | 沙箱同样只允许写这两处，规则和沙箱一致 |
+| 输出重定向 | 词法检查只接受工作区或系统临时目录内的目标，拒绝 Git 元数据路径和不确定的路径展开。另允许 `/dev/null`、`/dev/stdout`、`/dev/stderr` 和 `2>&1` 等描述符复制 | 通过词法检查后仍受实际沙箱可写范围限制，会话临时目录与系统临时目录可能不同 |
 | 输入重定向 `<` | 放行 | 读权限由沙箱（凭据目录不可读）与审批管 |
-| heredoc `<<` / here-string `<<<` | 分隔符或字符串**必须带引号**（`<<'EOF'`）；正文不透明，不参与分类 | 未加引号的 heredoc 正文会展开 |
+| heredoc `<<` / here-string `<<<` | heredoc 要求带引号的分隔符（`<<'EOF'`），正文不参与命令分类。here-string 按输入重定向处理 | 前者防止正文展开，后者沿用普通参数规则 |
 | `eval` `source` `.` `exec` 等 shell 内建 | 维持拒绝 | shell 层动态执行 |
 | `rm` / `rmdir` / `mv .git` 规则 | 维持，按简单命令应用 | 不变 |
 
@@ -57,13 +48,14 @@
 - heredoc 分隔符未加引号：`Quote the heredoc delimiter (<<'EOF') so the body is not expanded.`
 - 重定向越界：`Redirection targets must stay inside the workspace or the temp directory.`
 
-### 2.2 执行层：解释器进入会话前缀授权
+### 2.2 Bash 解释器的会话前缀授权
 
-`command-prefix.ts` 今天只允许 `node -v`、`python3 --version` 复用授权，非 full-access 下每跑一次脚本都要审批。改为：
+[命令前缀分析](../../../packages/shell/tool-shell/src/command-prefix.ts)识别 `python`、`python3`、`actspace-python` 和 `node`。可复用的前缀为解释器名，仍需满足[权限模型](../execution-safety/agent-tool-permission-model.md)的沙箱、路径与授权要求。
 
-- `python` / `python3` / `node` / `actspace-python` 第一个参数是脚本文件（不以 `-` 开头），或 `python3 -m <module>`（`pip`、`ensurepip` 除外）→ 前缀 `[<解释器>]`，脚本路径进 `queryPaths`，必须在工作区或会话临时目录内。
-- `-c` / `-e` / `--eval` / `-p` 内联形态**不**进入可复用授权，保持单次审批。授权"本会话在本工作区运行 Python 文件"不等于授权任意内联源码；这和现有测试 `node -e code` 保持单次的预期一致。
-- 管道、重定向、heredoc 命令一律单次审批（前缀分析本来就不支持这些语法）。
+- 首个参数为脚本文件时，将脚本路径加入 `queryPaths`，要求位于工作区或会话临时目录。
+- Python 的 `-m` 形式检查模块名，排除顶层模块 `pip`、`ensurepip`、`venv`。这一检查不能证明模块来自标准库。
+- 单独的 `--version` 以及 Node 的 `-v` 可复用。内联源码、其他前导选项、管道、重定向和 heredoc 不提供可复用前缀。
+- `pwsh` 使用自己的权限域，目前没有命令前缀授权。
 
 ### 2.3 运行时层：随应用发布的 Python
 
@@ -80,10 +72,8 @@
 
 **暴露方式——不新增工具。** DSH 用 `load_workspace_dependencies` 工具返回路径；ActSpace 用两个更轻的手段：
 
-- `bash` 子进程环境：`ACTSPACE_PYTHON=<绝对路径>`，PATH 前置一个 shim 目录，里面只有 `actspace-python`（Windows 的包里另有 `actspace-python.cmd`，`ACTSPACE_PYTHON` 指向它）。不叫 `python3`，所以不遮蔽用户自己的解释器和 venv——这正是 DSH"不改 PATH"要守住的东西。
+- `bash` 和 `pwsh` 都可将随包 Python 的 shim 目录置于子进程 PATH 前，并设置 `ACTSPACE_PYTHON` 和可用时的 `ACTSPACE_PYTHON_EXT`。Windows 用 `actspace-python.cmd`。不替换项目的 `python3` 或虚拟环境。
 - 系统提示词的 `host/scripting-facts` 只保留会话脚本目录 `scratchDirectory`、随包 Python 版本和 `corePackages`。没有随包运行时时沿用系统解释器。`dataExtension.installed` 随 `runtime-state` 补充追加到消息尾部，安装或移除扩展不改系统提示词。
-
-Codex 没有打包 Python，靠系统 `python3` + 沙箱放行；DSH 打包但不带 PDF 库。ActSpace 两者都要：放行是前提，打包是保证。
 
 ### 2.4 临时脚本放哪：会话临时目录为主，工作区只放交付物
 
@@ -95,7 +85,7 @@ Host 为每个会话提供 `<主目录>/tmp/scripts/<sessionId>/`。同一主目
 | Bash | `TMPDIR`、`ACTSPACE_SCRATCH` |
 | PowerShell | `TEMP`、`TMP`、`TMPDIR`、`ACTSPACE_SCRATCH` |
 
-**共享。** 普通委派的子智能体用自己的目录。fork 创建时由 Agent 工厂通过 `ProcessHostGrant.scratch.share` 绑定父会话目录，释放 scope 时撤销绑定。fork 的模型事实、环境变量、沙箱和文件工具都使用父会话目录。`scripts/test/host-subagent-fork-cache-process.test.mjs` 验证父子请求前缀一致。
+**共享。** 普通委派的子智能体用自己的目录。`agent_fork` 委派时由 Agent 工厂通过 `ProcessHostGrant.scratch.share` 绑定父会话目录，释放 scope 时撤销绑定。fork 的模型事实、环境变量、沙箱和文件工具都使用父会话目录。`scripts/test/host-subagent-fork-cache-process.test.mjs` 验证父子请求前缀一致。
 
 **权限。** `agent-factory-plugin.ts` 的 `isHostWritablePath` 按当前会话解析实际目录。脚本目录的授权只覆盖这个目录及其内部的真实路径。不得授权整个 `tmp/`、`tmp/scripts/`、其他会话目录或经链接越界的目标。读、写、编辑免工作区范围审批，删除仍询问。沙箱的临时可写范围与此一致。插件编辑目录沿用独立授权。
 
@@ -115,7 +105,7 @@ Host 为每个会话提供 `<主目录>/tmp/scripts/<sessionId>/`。同一主目
 - 不要 `pip install`，不要找系统 Python；处理**用户项目**的代码时用项目自己的解释器 / venv。
 - PDF / Office：工具列表里有 `read_document` 时先用它读 PDF、Word、PPT 的文字（扫描件也行）；没有它、以及表格，装了数据扩展用 markitdown，否则用随包库读（pypdf、python-docx、openpyxl）；要看版面时用 pypdfium2 渲染页面后 `inspect_image`。
 
-官方 Skill 放 `packages/skill/official-skills/skills/`：`office-docx`、`office-xlsx`、`office-pptx`、`pdf`、`data-analysis`。前四个改编自 anthropics `skills/{docx,xlsx,pptx,pdf}`（Apache 2.0，各目录带 `LICENSE.txt`，根 `NOTICE` 登记来源）：只移植 SKILL.md 的指导并改写为 `actspace-python` + 随包库、临时文件放 `$ACTSPACE_SCRATCH`、不 `pip install`；上游依赖 LibreOffice / Node 库的脚本（`recalc.py`、docx 的 OOXML 工具链）不移植，只有 `pdf/scripts/pdf_to_images.py`（pypdfium2 渲染）随 Skill 发布。Skill 脚本**不写、只执行**：`bash actspace-python <skill路径>/scripts/pdf_to_images.py in.pdf out/`，不复制进工作区。现有机制（catalog 注入描述、模型用 `read_file` 按需读正文，无需 `load_skill`）直接复用，见 [Skill 加载](agent-skill-loading.md)。Chat 模式不注入工作区 Skill catalog，官方 Skill 的注入范围随现有规则。
+官方 Skill 放 `packages/skill/official-skills/skills/`：`office-docx`、`office-xlsx`、`office-pptx`、`pdf`、`data-analysis`。前四个改编自 anthropics `skills/{docx,xlsx,pptx,pdf}`（Apache 2.0，各目录带 `LICENSE.txt`，根 `NOTICE` 登记来源）：只移植 SKILL.md 的指导并改写为 `actspace-python` + 随包库、临时文件放 `$ACTSPACE_SCRATCH`、不 `pip install`；上游依赖 LibreOffice / Node 库的脚本（`recalc.py`、docx 的 OOXML 工具链）不移植，只有 `pdf/scripts/pdf_to_images.py`（pypdfium2 渲染）随 Skill 发布。Skill 脚本**不写、只执行**：`actspace-python <skill路径>/scripts/pdf_to_images.py in.pdf out/`，不复制进工作区。现有机制（catalog 注入描述、模型用 `read_file` 按需读正文，无需 `load_skill`）直接复用，见 [Skill 加载](agent-skill-loading.md)。Chat 模式不注入工作区 Skill catalog，官方 Skill 的注入范围随现有规则。
 
 ### 2.6 展示层
 
@@ -123,23 +113,23 @@ Host 为每个会话提供 `<主目录>/tmp/scripts/<sessionId>/`。同一主目
 
 ### 2.7 安全层：零新权限域
 
-脚本能做的事 `bash` 本来就能做（`python3 x.py` 今天就能过硬拒绝），放行 `-c` 没有扩大能力面：
+脚本继承相应命令工具的权限。命令分类不能判断脚本内部的所有动作。
 
-- 沙箱不变：工作区 + 临时目录可写，`.git/hooks`、`.git/config` write-deny，凭据不可读，网络开放。
+- Bash 工具沙箱默认开放网络，保护凭据路径。Linux 对 Git hooks 和配置的保护采用事后检查与恢复，详见[沙箱设计](../execution-safety/agent-沙箱设计.md)第 5 节。
 - `-c` 正文不透明意味着 `rm` 分类不覆盖脚本内的 `os.remove`；`python3 x.py` 本来也不覆盖，兜底一直是沙箱而不是正则。
-- 随包 Python 只在 `bash` 子进程可见，不进用户 shell，不改系统 PATH。
-- 重定向目标规则与沙箱可写范围一致；沙箱不可用（Linux nono 不合格）时命令走审批，照旧。
+- 内置 Python 仅改变 Bash 或 PowerShell 子进程的环境，不修改用户 Shell 或系统 PATH。
+- Bash 重定向检查独立于实际沙箱后端。无兼容后端时，默认模式要求逐次审批。
 - 内联脚本与管道命令不进可复用授权。
 
 ## 3. 平台
 
 - macOS：完整路径（nono / Seatbelt 沙箱、随包 Python、签名）。
 - Linux：随包 Python 可用；沙箱不合格时走审批，与现状一致。
-- Windows：本轮只做最简单的事——`prepare.mjs --target win-x64` 产出随包 `python.exe` 与 `actspace-python.cmd` shim，`release.yml` 的 windows-latest 矩阵打包并跑 `verify-python-runtime.mjs`（.cmd 不能带 Python 源码做参数，Windows 上的导入检查直接调 `python.exe` 加 shim 的参数）；Windows 命令使用独立的 PowerShell 插件，见[命令工具和沙箱设计](agent-windows-shell.md)。
+- Windows x64 打包 `python.exe` 和 `actspace-python.cmd`。PowerShell 的运行环境见 `packages/shell/tool-pwsh/src/execution.ts`，平台限制见[Windows 命令工具](agent-windows-shell.md)。
 
 ## 4. 与现有设计的关系
 
-- [权限模型](../execution-safety/agent-tool-permission-model.md)第 16 节要求 Bash 语法放宽"必须另立设计和计划"，本文就是那份设计；第 16 节已链接到这里。
-- [沙箱设计](../execution-safety/agent-沙箱设计.md)：可写范围不变，重定向规则对齐它。
-- [受控子进程](agent-subprocess-runner-guidelines.md)：Bash Host 实现事实（shell 选择、30 秒转后台、输出上限）不变。
+- [权限模型](../execution-safety/agent-tool-permission-model.md)第 16 节维护 Bash 准入与审批。
+- [沙箱设计](../execution-safety/agent-沙箱设计.md)维护可写范围及平台差异。
+- [受控子进程](agent-subprocess-runner-guidelines.md)和[后台任务](../collaboration/agent-background-tasks.md)维护命令的等待时间、输出上限与清理规则。
 - [Skill 加载](agent-skill-loading.md)：官方 Skill 的发现与正文读取机制不变。

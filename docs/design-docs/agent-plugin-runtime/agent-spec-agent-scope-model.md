@@ -2,7 +2,7 @@
 
 > P0 Scope contract、fused dispatcher 与 main/child 生产接线已实现；真实 Host/Electron/Provider 与全仓库回归属于外部验收。
 >
-> 本文只定义 Agent Scope 的身份、父子关系、注册可见性、事件准入、资源所有权和 Agent subject 绑定。它不重新定义 Agent Loop 的 9 个事件、Session 的 14 个核心事件，也不重新定义工具执行本体；这些契约分别由 Agent Loop、Session 和 Tool Runtime 专题拥有。
+> 本文定义 Agent Scope 的身份、父子关系、注册可见性、事件准入、资源所有权和 Agent subject 绑定。事件与钩子查[Cordis ABI](agent-spec-cordis-event-abi-and-eventhub-retirement.md)，持久事实查[Session 事件](agent-spec-dsh-event-model.md)，工具调用查[Tool Runtime ABI](agent-spec-tool-runtime-abi.md)。
 >
 > 子智能体怎么用 Scope（子会话、工具列表、取消）见[子智能体运行规范](../collaboration/agent-subagent-runtime.md)。实现应先通过本文的契约评审，再进入 execution plan。
 
@@ -17,7 +17,7 @@ ActSpace 需要一套同时服务于以下四类行为的 Scope 原语：
 
 Scope 不是另一个权限系统，也不是把任意 Cordis Service 自动复制到子 Agent。它是同进程受信任插件之间的可见性、路由和清理边界。
 
-本规范区分 Scope 原语与生产 Run 接线：`scope.child()` 建立继承链，`isolatedChild()` 创建独立 Scope。生产子 Run 独立取得 Harness lease，并从该 lease 派生 Scope；它与父 Run 的关系通过 Session lineage、权限输入和取消链表达。
+本规范区分 Scope 原语与生产 Run 接线：`scope.child()` 建立继承链，`isolatedChild()` 创建独立 Scope。生产子 Run 单独取得父 Run 所在 Harness 同一代的租约，并从该 lease 派生 Scope；它与父 Run 的关系通过 Session lineage、权限输入和取消链表达。
 
 ## 2. 核心决策
 
@@ -159,7 +159,7 @@ Scope-aware registry 需要同时支持 global layer、exact-scope layer 和沿 
 
 | 事件主体 | dispatch carrier | 典型事件 | Scope 规则 |
 |---|---|---|---|
-| Agent | 目标 Agent carrier | `agent/*`、Agent Loop 9 个插入点 | 当前 Agent、祖先和 global listener 可见 |
+| Agent | 目标 Agent carrier | `agent/*`、[Cordis 事件 ABI](agent-spec-cordis-event-abi-and-eventhub-retirement.md) 中定义的干预点 | 当前 Agent、祖先和 global listener 可见 |
 | Session | Session carrier 或 owner Scope | `session/*` | 按 Session owner 规则过滤 |
 | Registry | Registry subject | tool/provider registry events | 按事件契约，可保持 global |
 | Runtime | 无 Scope 或 runtime carrier | boot、shutdown、diagnostics | 不自动进入 Agent child Scope |
@@ -168,7 +168,7 @@ Scope-aware registry 需要同时支持 global layer、exact-scope layer 和沿 
 
 ### 5.2 四种调度模式
 
-Scope 只负责准入，不改变事件调度模式。Agent Loop P0 事件计划负责定义各事件的 mode；Scope 设计只固定以下基础语义：
+Scope 只负责准入，不改变事件调度模式。各事件的分发模式见[Cordis 事件 ABI](agent-spec-cordis-event-abi-and-eventhub-retirement.md)。Scope 只约定以下基础语义。
 
 - `emit`：通知性质；每个 listener 独立捕获同步异常和 Promise rejection，不得阻断后续 listener 或主体生命周期；
 - `parallel`：全部 listener 都启动并等待完成，不提供 waterfall veto；
@@ -228,7 +228,7 @@ main Agent 的 scope identity 必须基于 live Agent instance，诊断 id 使�
 
 child 看到其 Harness Scope 的贡献，工具集合另与父 Agent 显式下放的上限取交集。父 Agent 的局部 listener/contributor 不会自动进入另一 Harness；父子取消、workspace 和 Session lineage 仍保留。child 不共享父 conversation、writer、credential object 或 Agent identity。
 
-只有没有配置 `acquireRun` 的库级调用，才按 `isolatedScope` 选择 parent child 或 flat child。生产路径优先使用 Harness lease，不能用这个后备参数切换生产 Scope 所有权。
+生产路径必须取得租约。`acquireForScope` 从父 Scope 解析 `harnessId` 和 `generationId`，子 Run 自行释放租约。Scope 原语只决定本地继承关系，不能用来选择另一个 Harness 或绕过租约。
 
 ### 7.3 lineage 与 Scope 的边界
 
@@ -286,7 +286,7 @@ Scope P0 已完成以下代码接线：
 8. Agent descriptor id、preset id 变化或复用不会改变 live Scope identity；
 9. Scope 路由不是权限旁路，工具有效集合仍由 Host/Tool policy 约束；
 10. CLI one-shot、one-shot Subagent 和恢复后的主 Agent 使用同一 Scope 语义。
-11. 库级 child/isolatedChild 分别验证继承和隔离；生产 child 验证独立 Harness 选择、父权限上限及取消，保持唯一 live Agent identity。
+11. 库级 child 和 isolatedChild 分别验证继承和隔离。生产 child 验证与父 Run 同代、租约独立释放、父权限上限及取消，保持唯一 live Agent identity。
 12. parent Scope 的工具 contribution 可被 child 发现，但 parent 的 deny、Host ceiling 和 Approval 不能被 child Scope 或 Preset 放宽。
 
 ## 11. 迁移策略与前提

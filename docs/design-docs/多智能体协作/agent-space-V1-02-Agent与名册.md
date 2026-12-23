@@ -13,11 +13,11 @@
 
 ## 2. 一个 Agent 存成什么
 
-一个 Agent 分两处存，原因是两处的修改方式不同。
+这里区分本地身份记录和独立的插件配置。远程成员按 Host 与实例地址引用，见[服务器 Agent](agent-space-服务器Agent.md)。
 
 | 存什么 | 放哪 | 怎么改 |
 | --- | --- | --- |
-| 身份：名字、擅长什么、头像、模型、全局还是局部 | `~/.actspace/agents/<agentId>/agent.json` | 用户在界面上改，立即生效 |
+| 本地身份、范围和模型信息 | `<服务数据根>/agents/<agentId>/agent.json` | 在名册里修改，默认模型和外部引擎另见下文 |
 | 配置：选哪些插件包、覆盖哪些条目、自己的提示词和工具说明 | 自写插件仓库里的 `agents/<agentId>/` | 走现有的修改流程：改、检查、用户批准、生效 |
 
 `agent.json` 的内容：
@@ -25,37 +25,38 @@
 | 字段 | 含义 |
 | --- | --- |
 | `schemaVersion` | 文件版本，从 1 开始 |
-| `id` | `agt_` 开头的随机 id，创建后不变 |
+| `id` | 本地自建 Agent 使用 `agt_` 前缀，内置项使用固定 ID |
 | `name`、`description`、`avatar` | 名字、一句话写它擅长什么、头像 |
 | `model` | 用哪个模型连接、哪个模型、推理强度 |
 | `scope` | `"global"`（在名册里）、`{ space: spaceId }`（只属于一个 Space）、`{ session: sessionId }`（只属于一条会话） |
-| `origin` | 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来、应用自带（`builtin`） |
+| `origin` | 用户创建、协调 Agent 新建、会话演化、内置等来源。保留旧记录兼容，不触发全局配置搬迁 |
 | `engine`、`engineModel` | 可选，只有内置的 Claude Code、Codex 有：`engine` 是 `claude-code` 或 `codex`，`engineModel` 是引擎用的模型和推理强度。有 `engine` 的 Agent 每一轮由外部引擎运行器跑，不走 ActSpace 的循环 |
 | `createdAt`、`promotedAt` | 创建时间、变成全局的时间 |
 
-三点说明：
+[名册服务](../../../packages/space/roster/src/service.ts)读取身份记录，必要时补建内置项。
 
-- **头像是 1–21 的序号**（`AGENT_AVATAR_COUNT`，对应桌面端 21 张角色图）。新建时没给头像，名册服务取「现有 Agent（全局和局部都算）里用得最少的号，一样少取小号」（`nextAgentAvatar`）：21 个以内不重复，删掉 Agent 空出的号先被补上。用户新建表单默认选中同一个号，可以改成任意一张。`avatar` 为 0 的老记录（升级迁移出来的「我的 Agent」、协调 Agent 建的局部 Agent）在名册启动时按创建时间一次性补号，写回 `agent.json`。（2026-12-05）
-
-- **内置 Agent（2026-12-07）。** 名册启动时补两个固定的全局 Agent：`agt_claude-code`「Claude Code」、`agt_codex`「Codex」，`origin: "builtin"`，分别带 `engine`。已有记录不动；只写 `agent.json`，不建 `agents/<agentId>/` 配置目录，所以自进化碰不到它们。只能改 `engineModel`，其余补丁和删除、提升为全局都返回 `BUILTIN_READONLY`；`engine` 字段不合法的记录跳过并记日志。头像序号 0，界面按固定 id 画官方标志，名字旁一直有「临时」。它们怎么跑、怎么进 Space、怎么单独聊见 [外部引擎 Agent](agent-space-外部引擎Agent.md)。
-- **模型放在 `agent.json`，不放进配置文件。** 概念上「一个 Agent = 模型 + 配置」（A5）。落到文件时分开，是因为换模型是用户点一下的事，不需要走修改流程；模型连接的 id 也只在这台电脑上有意义。
+- 普通角色头像使用 1–21。创建时未指定有效头像，由 `nextAgentAvatar` 在已加载记录里优先取使用最少、序号较小的头像。不要依赖启动时给旧的零值记录补号。
+- 默认的 `agt_main` 初始名称为 ActSpace。它是名册中的身份，映射到底座 `main`。默认模型通过服务设置读写，身份文件的 `model` 为空。
+- `agt_claude-code` 和 `agt_codex` 是内置全局项。名称和 ID 固定、头像为 0，界面按 ID 画官方标记。仅允许修改 `engineModel`，不能删除或提升。引擎执行规则见[外部引擎 Agent](agent-space-外部引擎Agent.md)。
+- 其他本地 Agent 的 `model` 保存模型连接、模型和推理选择，与插件配置独立。名册设置是新选择的来源，已保存的会话选择见第 4 节。
 - **代码里有两个容易混的 id。** 运行时已有的 `agentId`（`main:<sessionId>`）指「这条会话里正在跑的那个实例」，已有的 `agent.registry` 登记的也是它。名册里的 Agent 是另一回事。新字段统一叫 `ownerAgentId`（这条会话属于哪个 Agent），不复用旧名字。
 
 ## 3. 配置放在哪
 
-自写插件仓库（`~/.actspace/harness/repo/`）现在的样子是一份 `harness.yml` 加 `bundles/`。改成：
+自写插件仓库相对服务数据根的布局为
 
 ```text
 harness/repo/
+├── harness.yml            底座配置
 ├── bundles/<包>/            公共插件池。代码类的插件包，按用途命名，谁都能选（A10）
 └── agents/<agentId>/
     ├── harness.yml          这个 Agent 的配置文件：启用哪些包、覆盖哪些条目
     └── context/             这个 Agent 自己的文本：提示词、工具说明、规则、Skill（A9）
 ```
 
-- `agents/<agentId>/harness.yml` 的格式和现在的 `harness.yml` 一样（`bundles` 加 `overrides`），解析代码不用改。
+- `agents/<agentId>/harness.yml` 和根配置都通过 `bundles` 与 `overrides` 表达选择及覆盖。
 - `agents/<agentId>/context/` 用上下文自进化 V3 的格式（每个文件开头写 `mode: append` 或 `replace`）。它相当于「只属于这个 Agent 的最后一个包」，排在它启用的其他包之后。
-- 一个 Agent 的 harness = 应用自带的内置插件 + 它的 `harness.yml` + 它的 `context/`。和别的 Agent、和底座之间互不影响；应用升级时内置插件一起升级（概念决策第 8 节）。
+- 每套 Harness 按已批准的选择装配，文本按 Harness 隔离。Host 共享资源和全局禁用开关仍会影响可用能力。
 
 Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: append` 头的 `context/system.md`）由 `harness-repo` 在创建工作记录前一起提交到 `main`；删除 Agent 时也由它提交配置删除。初始化、删除和自进化合并共用一把 main 写锁，提交只包含本次操作的路径，保留其他暂存和未暂存改动。身份编辑和局部转全局只改 `agent.json`，不搬动或重写仓库配置。
 
@@ -67,17 +68,16 @@ Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: a
 
 ## 4. 会话怎么归到一个 Agent 名下
 
-现在的情况：会话没有记录自己用哪套 harness，每一轮开始时现取，而且写死取 `main`（`managed-runs.ts`）。
-
-改成：
+[运行时](../../../packages/core/runtime/src/harness/managed-runs.ts)根据会话归属分配 Harness。运行中读取能力会优先使用该次运行的版本。
 
 | 事项 | 做法 |
 | --- | --- |
 | 归属存在哪 | 会话日志里的一条可变记录 `session/agent-set`，内容是 `ownerAgentId`。不放进不可变的文件头，因为普通会话可能中途长成一个 Agent（第 6 节） |
-| 每一轮用哪套 harness | 有 `ownerAgentId` 就用这个 Agent 的那一套；没有就用 `main`（底座） |
-| 一套 harness 什么时候装起来 | 这个 Agent 第一次有会话要跑时装；没有任何会话在用、空闲 10 分钟后卸掉；不限制同时装几套（V1 已定） |
-| 用哪个模型 | 有 `ownerAgentId` 就默认用 `agent.json` 里的模型。用户在输入框里临时换模型，只影响这条会话当前这次打开，和现在一样。现在的实现只在 Space 会话里套用 `agent.json` 的模型（Space 插件的 `prepare()`），Agent 名下的非 Space 会话还没有这一步 |
-| 子智能体、手动压缩 | 跟所在会话用同一套（子智能体现在已经继承父会话的，压缩要改） |
+| 每一轮用哪套 Harness | 缺少归属或属于 `agt_main` 时用底座 `main`。其他本地 Worker 按归属取自己的 Harness |
+| 何时装载 | 首次使用时装载。非底座 Harness 没有使用者后默认空闲 10 分钟卸载，底座常驻 |
+| 用哪个模型 | 普通运行优先用本次任务记录的配置，其次会话 `modelSelection`，再看归属 Agent 的模型。明确选择无效会报错，恢复的旧选择不可用时回退到服务默认模型。见 [model-selection.ts](../../../packages/core/runtime/src/harness/model-selection.ts) |
+| 会话改选 | 运行时将变化写入 `session/model-set` 并 flush，重新打开后可恢复。外部引擎使用自己的模型选项 |
+| 子智能体、手动压缩 | 内置子智能体继承运行版本，普通会话的手动压缩按会话归属取 Harness。Claude Code 和 Codex 自管上下文，不支持手动压缩 |
 | 会话列表 | 会话摘要里带上 `ownerAgentId`，界面据此显示头像 |
 
 四种会话对应的归属：
@@ -93,9 +93,7 @@ Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: a
 
 ## 5. 自进化只改自己
 
-现在的情况：`plugin_edit_*` 这组工具无条件改全局那一份 `harness.yml`，批准后所有会话一起变。
-
-改成按会话的归属决定改谁（A8、A26、A27）：
+`plugin_edit_*` 按会话归属确定修改目标。下表适用于用户会话内发起的修改，工程师的被动提议见第 8.3 节。
 
 | 在哪里触发 | 改的是谁 |
 | --- | --- |
@@ -109,16 +107,16 @@ Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: a
 
 1. 先看池子。`harness_inspect` 列出 `bundles/` 里已有的包和每个包的一句用途说明。有合适的，在自己的 `harness.yml` 里启用就行。
 2. 没有合适的才新建，新包放进 `bundles/`，按用途命名，写一句用途说明。
-3. 要改的包别的 Agent 也在用时，不能直接改它：复制成一个新包（新的用途名），改新包，自己的配置换成用新包。检查这一条的是提交那一步，不满足就退回，并写明原因和该怎么做。只有自己在用的包可以直接改。
+3. 底座或另一个 Agent 已启用的包必须先复制。改动副本后切换自己的配置，提交检查及锁内合并都会核对共用关系。见[修改流程](../自进化的方案设计/V4-02-自我改进-修改检查与上线.md)。
 
-**生效时机**不变（下一步、空闲后、重启后），但只看这一个 Agent：等的是这个 Agent 的会话空闲，不等别的 Agent。
+**生效时机**按[分层规范](../agent-plugin-runtime/agent-spec-profile-bundle-patch-layering.md)判断。等待某套 Harness 空闲指其租约归零，运行、后台任务或审批都可能持有租约。
 
 **批准记录**按 Agent 分开存。每个 Agent 各有自己的「已批准的版本」「上一个能用的版本」，一个 Agent 的配置坏了退回上一版，不影响别人。
 
 两处现有的全局开关不变，对所有 Agent 一起生效：
 
-- 设置页的内置插件开关。它在配置文件之前起作用，所以被开关关掉的内置插件，任何 Agent 的配置都开不回来。
-- 「停用所有自定义插件」。打开后所有 Agent 都退回到只用内置插件。
+- 「扩展 › 插件」里的内置插件开关在装配前生效。已禁用的内置项不能靠单个 Agent 的选择重新打开。
+- 「停用全部自写插件」按重启后的配置生效，保留磁盘文件。开关与实际装载状态见[扩展页](../frontend/front-工作台布局与面板交互规范.md)。
 
 ### 5.1 共用的插件按三类拆（批 2）
 
@@ -126,7 +124,7 @@ Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: a
 
 | 类 | 做法 | 包括 |
 | --- | --- | --- |
-| 行为类 | 从 Host 搬进 harness，每套 harness 各装一份，互不影响 | `context-texts`（Host 里同时留一份给 Host 代码）、`session-checkpoint-policy`、`todo-projection`、`side-chat`、`harness-engineer-prompt` |
+| 行为类 | 各 Harness 装入自己的行为和文本。两侧都装载的条目只能在 Harness 一侧替换 | `context-texts`、`session-checkpoint-policy`、`todo-projection` 等以[插件清单入口](../架构优化/02-插件结构设计.md)为准 |
 | 资源类 | 还在 Host，只加一个「属于哪个 harness / 哪个 Agent」的维度 | 审批（请求带 `ownerAgentId`）、`agent.registry`（只记是哪套 harness 登记的，实例表仍是一张）、`session.projection` 的投影贡献者（按 harness 引用计数）、主 Agent 的形态（每套 harness 自己的，工具没装就把必选成员当可选） |
 | 引擎类 | 不复制，保持一份 | 日志编码（journal codec）、持久化、`session-runtime`、`stats-read-model` |
 
@@ -134,7 +132,7 @@ Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: a
 
 - 一个会话文件只能有一个写入者。复制持久化或 `session-runtime`，就会有两份对同一个目录写，顺序和落盘屏障都保证不了。
 - 日志编码是数据格式，不是策略。一份会话里的事件，不管哪套 harness 写的，读出来必须一样。
-- 会话归属已经记在会话里（`ownerAgentId`，没有就是 `main`）。引擎只需要在读的时候带上这个字段，不需要按 harness 分开存。V1 里没有需要按归属过滤的读法，所以也没加；将来要加，只加过滤，不拆引擎。
+- 会话已经记录归属。按归属筛选审批、统计与历史读取时复用该字段，缺省和 `agt_main` 对应底座。
 - 统计读的是同一批日志，复制出来的两份只会各算一半。
 
 **文本登记表（`context-texts`）。** Host 里只有一个「表中心」。默认文本（通知、后台任务、子 Agent 这些）由 Host 登记一次，所有 harness 都看得到；每套 harness 自己登记的默认文本和上下文文件批次，只有它自己看得到，同一个文本 id 各取各的。Host 代码没有会话归属，读的是 `main` 的那一张。一套 harness 离开时，它登记的东西跟着撤掉。
@@ -143,7 +141,7 @@ Host 替某条会话做事时有会话归属：标题提示词、子 Agent 的�
 
 **审批。** 审批请求里的 `ownerAgentId` 是这条会话属于哪个 Agent；底座会话没有这个字段。历史读取、侧聊、Harness 选择和审批统一通过 `sessionAgentOwner` 把缺省归属和 `agt_main` 视为底座。按归属过滤待处理审批时，指定 `agt_main` 只匹配底座，省略过滤条件则包含所有归属。
 
-**插件页。** 目录里新增一个字段，说明一行是「每套 harness 一份」还是「全局一份」；插件页按它显示，不再把 Host 里有行的都当全局。
+**插件页**通过目录中的作用范围和实际装载状态展示条目。Harness 范围的条目可以服务多条会话，详见[插件结构](../架构优化/02-插件结构设计.md)。
 
 **`english-learning` 留在 Host。** 它只是 Host 一侧的功能（学习会话的入口），不影响任何一套 harness 怎么做事，搬进 harness 没有收益。
 
@@ -156,7 +154,7 @@ Host 替某条会话做事时有会话归属：标题提示词、子 Agent 的�
 | 局部的限制 | 不出现在名册里；不能在它下面新建会话；不能被拉进别的 Space（B12） |
 | 所属的 Space 归档时 | 局部的跟着停住，不能干活，不能变成全局（B16） |
 | 所属的 Space 或会话被删除时 | 局部的一起删：`agent.json` 和仓库里的 `agents/<agentId>/` 都删掉。池子里的包不动 |
-| 删除一个全局 Worker Agent | 用户在名册里删。它名下的会话留着，变回只读；它在各个 Space 里的成员位置移除 |
+| 删除全局 Worker Agent | 删除前预览会话数量与所属 Space。仍有运行、排队或待续任务时拒绝删除。删除后保留既有记录，移除成员关系。内置项不允许删除 |
 
 **普通会话长成 Agent 的过程（A26）：**
 
@@ -183,62 +181,33 @@ Agent 按需查自己的历史，不新增记忆。每轮结束时，会话生�
 
 按[服务边界 V1-03](../架构优化/服务边界-V1-03-启动退出和密钥.md)，服务启动时直接读取已经批准的插件组合。根目录的 `harness.yml` 和批准记录留在原处。服务不会据此创建「我的 Agent」、搬动会话或写迁移标记。
 
-### 8.2 整个应用共用的插件怎么改（已定 Q2）
+### 8.2 整个应用共用的插件怎么改（Q2）
 
-有些插件现在在整个应用里只有一份（Host 侧的条目），改它会影响所有 Agent 和普通会话，而且要重启才生效。
+原始目标是允许复制并单独改动行为，同时隔离不同 Agent。当前边界按第 5.1 节和[提交检查](../../../packages/harness-evolution/plugin-manager/src/check.ts)执行。
 
-**用户定（12-04）：和别的插件一样，复制一份，单独改，只对这个 Agent 生效。** 不设「全局层」，根目录的 `harness.yml` 不再保留。
-
-要做的：这类插件现在在进程里只有一份，要继续解耦，让一个 Agent 的 harness 能带上自己的那一份副本，第一版就要做到。怎么拆在执行计划里定。生效时机照实写（比如要重启），但范围只是这一个 Agent。
-
-**怎么拆（批 2 已做，分类和理由见 5.1）：** 行为类的 Host 行搬进 harness，每套 harness 装自己的一份，改它走和别的 harness 插件一样的「复制、改副本」；资源类留在 Host，加上归属维度；引擎类不复制。
-
-**`hostPatch` 收窄。** 一个修改包的 Host 一侧，原来可以替换、停用、移除任何一个 Host 行。现在凡是「在 harness 里也装一份」的行（上面搬走的几个，以及两边都有的 `llm-service`、`context-texts`），`hostPatch` 碰它就报错，错误里写明「改成在 harness 里装副本」。只剩 Host 才有的行还能用 `hostPatch` 改。原因：改 Host 那一份只会影响 Host 代码，每套 harness 里的那一份原样不动，用户会以为改了其实没生效。
-
-升级时的后果：以前用 `hostPatch` 替换这几个行的自定义修改，下次启动会因为这条规则装不上，按现有的失败回退走（退回上一个能用的版本），修改包需要改成 harness 一侧的写法。
+- 名册 Agent 只能修改自己的 Harness。涉及 Host 操作时检查失败，不能替换整个进程共享的服务。
+- 既在 Host 又在 Harness 装载的条目，改动走 Harness 侧。旧包若通过 `hostPatch` 修改这种条目，需调整写法，未能加载时走[装载回退](../agent-plugin-runtime/agent-spec-profile-bundle-patch-layering.md)。
+- 底座修改有单独的准入规则，不能据此推断名册 Agent 有同样权限。待确认的政策问题见第 9.1 节。
 
 ### 8.3 Harness 工程师按 Agent 工作（U3，已定 Q3）
 
-现在：读全部会话，改全局那一份。
+一次运行可以先处理底座，再依次处理有新记录的名册 Agent。一次修改只对应一个目标。底座概览可以参考跨 Agent 的改进历史，具体材料的筛选见[发现问题](../自进化的方案设计/V4-03-自我改进-发现问题.md)。
 
-改成：
+工程师根据普通会话提出的修改获批后创建全局 Worker Agent，保留普通会话原归属。用户会话里主动长成局部 Agent 的顺序见第 6 节。涉及多个使用方的插件合并仍须满足共用包保护，不能直接改动所有 Agent 的配置。
 
-- 每次运行按 Agent 一个一个来。只处理上次运行之后有新记录的 Agent，全局和局部的都算，停住的不算。对每个 Agent：只读它名下的记录和它的统计，提议只改它的配置，用户在「Harness 自进化」页批准。页面上多一个「哪个 Agent」的维度。
-- **普通会话的历史也照样用（用户 12-04）。** 从普通会话里得出的改进不能改底座，按 A26 的规则落地：批准后长出一个新的 Worker Agent，改进是它的第一份配置。用户在「Harness 自进化」页批准时给它起名，批准就是用户的那一下，所以它直接进名册（B13）。这个落地方式是建议。
-- 定期收拢（A12）也由它提议，第一版只做「合并」：发现池子里两个包改得差不多，提议合并成一个，并把用到它们的 Agent 的配置一起换过去。不做「提升为大家的默认」，因为底座永远是官方的样子（A26）。
+### 8.4 名册与早期概念的对应关系（U1）
 
-### 8.4 概念稿里的故事怎么改（U1）
+普通会话可以长成局部 Worker Agent，协调 Agent 也可以创建 Space 内的局部成员。用户选择「留下」才会将局部成员升为全局。术语见[概念决策](agent-space-概念决策.md)，早期构想见[产品初稿](../ActSpace产品概念思路初稿.md)。
 
-[产品概念思路初稿](../ActSpace产品概念思路初稿.md) 里「Agent 在场景中长成 Actor」一段，建议改成：
+## 9. 实现入口
 
-> 一开始只有官方底座。在一次会话或一个 Space 里，它为了把事情做好，长出了自己的配置，成为一个只属于这里的 Worker Agent。用户觉得它不错，把它留下，它进名册，以后可以单独找它，也可以拉进别的 Space。
-
-概念稿本身在实现收尾时一起改，现在不动。
-
-## 9. 要改的地方
-
-| 位置 | 改什么 |
+| 关注点 | 依据 |
 | --- | --- |
-| `packages/session/session-journal` | 新的可变记录 `session/agent-set`；会话摘要和列表带上 `ownerAgentId` |
-| `packages/core/runtime` 的 `managed-runs.ts`、`agent-runtime-plugin.ts`、`plugin-edits-host.ts` | 写死 `"main"` 的地方改成按会话的归属解析；模型按 Agent 取默认值 |
-| `packages/harness-evolution/harness-control` | 新增「按 id 装一套 harness」；空闲、使用数、原地替换、查看都按 id |
-| `packages/composition/boot` | 已批准状态和待生效状态按 Agent 分开存；`HarnessGenerations` 两处默认参数去掉 `"main"` |
-| `packages/harness-evolution/harness-repo` | 认识 `agents/<agentId>/` 这层目录；包的用途说明；「改共用的包要先复制」的检查 |
-| `packages/harness-evolution/plugin-manager` | `plugin_edit_*` 按会话归属决定目标；普通会话长成 Agent 的流程 |
-| `packages/harness-evolution/harness-engineer` | 读历史、统计、运行的会话都按 Agent；提议合并 |
-| `packages/session/session-transcript` | 固定的历史查询说明、`session_history` 查询服务、按 Agent 的读权限 |
-| `packages/context/context-texts`（批 2） | 一个表中心，每套 harness 一张表；默认文本全局登记一次；Host 代码读 `main` 的 |
-| `packages/core/runtime` 的 `default-harness.ts`、`plugin-catalog.ts`、`manifests.ts`、`startup/boot.ts`、`profiles/composition.ts`（批 2） | 五个行为类行搬进 harness；共享服务列表加 `actspace.host.context-texts`；目录加「每套一份 / 全局一份」字段；`hostPatch` 碰搬走的行报错 |
-| `packages/core/runtime` 的 `harness/agent-factory-plugin.ts`、`packages/core/agent`（批 2） | `agent.registry` 记登记的 harness；主 Agent 形态按每套 harness 已装的工具收窄；审批请求带 `ownerAgentId` |
-| `packages/session/session-projection`、`packages/todo/tool-todo`、`packages/side-chat/side-chat`、`packages/harness-evolution/harness-engineer`（批 2） | 投影贡献者按 harness 引用计数；侧边对话和工程师提示词只服务本套 harness 的会话 |
-| `packages/core/tool-runtime`、`packages/host/agent-host`、`apps/desktop/src/main`（批 2） | 审批请求、待处理列表带归属；插件页按目录字段显示范围 |
-| 新包 `packages/space/roster` | 名册服务：Agent 的增删改查、局部变全局、会话到 Agent 的解析；`assertCanOwnSession`（普通会话只能归给存在的全局 Agent）和 `listLocalAgents` 是包里的辅助函数，不进 shared 接口 |
-| 新包 `packages/util/append-store` | 通用追加存储 `AppendOnlyJsonl`（顺序号、校验、串行写、截掉写了一半的尾行）；`harness-control` 的 `SelectionStore` 改成用它，行格式不变 |
-| `packages/core/agent-service` 的 `service.ts`、`run-manager.ts` | 冷会话叫醒 `wakeSession(id, { resumePaused, prepare })`、启动扫描 `wakePendingSessions(ids)`；连续两次没跑完才挡住来信（用户停止、关机不计数） |
-| `packages/core/runtime` 的 `session/session-controller.ts`、`packages/host/agent-host/src/rpc.ts` | `createMainSession` 第六个可选参数 `ownership: { agentId?, space? }`；Host RPC `sessions.create` 加可选 `agentId`，只接受名册里的全局 Agent，局部 Agent 和不存在的 Agent 被拒并写明原因 |
-| `packages/stats/stats-read-model`、会话列表接口（实现时在桌面主进程的 `fixed-renderer-ipc.ts`，该文件已删除，列表现在由服务的协议方法给出） | 统计库 `session_catalog` 补 `owner_agent_id`、`space_id` 两列（不升库版本）；普通列表在分页和分组前排除 Space 会话 |
-| `packages/util/shared/src/home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `agents/` |
-| 服务启动 | 第 8.1 节的根配置保留在原处 |
+| 名册、身份与删除 | [RosterService](../../../packages/space/roster/src/service.ts) 和[桌面桥](front-space-V1-接口与界面清单.md) |
+| 归属、配置与会话恢复 | [ManagedRuns](../../../packages/core/runtime/src/harness/managed-runs.ts)、[Space 消息](agent-space-V1-04-消息.md) |
+| 加载与空闲卸载 | [Harness 控制服务](../../../packages/harness-evolution/harness-control/src/service.ts)、[分层与装配](../agent-plugin-runtime/agent-spec-profile-bundle-patch-layering.md) |
+| 修改、检查与用量归属 | [修改工作树](../自进化的方案设计/V4-02-自我改进-修改检查与上线.md)、[Harness 统计](../自进化的方案设计/11-Harness统计设计.md) |
+| 文本与归属读取 | [上下文文本](../自进化的方案设计/V3-02-上下文自进化-文本条目与上下文文件.md)、[会话记录](../agent-runtime/agent-session-transcript.md) |
 
 ### 9.1 自进化按 Agent：实现时定下的做法（批 3）
 
@@ -254,9 +223,9 @@ Agent 按需查自己的历史，不新增记忆。每轮结束时，会话生�
 
 **共用包规则。** 一个 Agent 改的包如果还有别的 Agent 也启用着，提交检查就报错，写明「先复制一份」；合并时在锁里再查一次，防止检查之后别的 Agent 也用上了它。复制走 `copy: ["bundle:<包名>"]`，复制后这个 Agent 的配置自动改成启用副本。从官方内置复制时，启用的是这个 Agent 自己的配置，不是底座的。
 
-**长新 Agent。** 普通会话里的修改在预留 id 下做；批准时通过名册创建一个本地 Worker Agent，再往当前会话的日志追加 `session/agent-set`，从下一轮起这个会话归新 Agent。创建之后合并失败的，把刚创建的 Agent 撤掉。目标 Agent 当前没装载时，直接写它的已批准状态。Harness 工程师在普通会话里提的改进批准后得到一个新的全局 Agent，不改当前会话的归属。
+**长新 Agent**的先后顺序统一见第 6 节。先合并并保存选择，之后才创建名册记录。主动长成时更新会话归属，工程师的提议遵循第 8.3 节。
 
-**Harness 工程师。** 状态按 Agent 存；输入来源按 `ownerAgentId` 过滤；定时运行时没有新记录的 Agent 跳过，底座这一组始终运行，协调 Agent 的会话不进底座这一组。第一版回放不含 Space 里的会话。会话文件头只认 `runId`，所以把目标 Agent 编进去：`<runId>@<agentId>`，由共享包的 `engineerRunId` / `parseEngineerRunId` 读写。指标概览按 Agent 筛（见下面「按 Agent 的统计」）。
+**Harness 工程师**的目标筛选、历史来源和调度见[发现问题](../自进化的方案设计/V4-03-自我改进-发现问题.md)。一轮可以处理多个候选，一次修改只面向一个目标。
 
 **设置页。** 服务从根配置读取自写插件包。恢复时停用的包可在正常启动后重新启用。「停用所有自定义插件」仍然全局。
 
@@ -271,27 +240,10 @@ Agent 按需查自己的历史，不新增记忆。每轮结束时，会话生�
 
 **按 Agent 的统计。** 统计读模型的 `HarnessStatsFilter` 有可选的 `agentId`：按会话**当前**的归属算（归属是可变的 `session/agent-set`，改了数字跟着变）；`main` 表示底座，即没有归属、也不是 Space 协调会话的会话；缺省不筛。统计页、`harness_stats` 工具和工程师的指标概览共用这一个筛选。工程师给某个 Agent 提议时，概览只算它名下的会话，对底座只算底座的。
 
-**Host 一侧的条目被改时（待用户定）。** 引擎类 10 项、资源类 15 项、外壳 3 项（清单见执行计划决策记录），现在被 Agent 的修改碰到一律 `check-failed`，写明「整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness」。这和 8.2「所有插件都能改」有出入：引擎类按设计「只对这个 Agent 生效」做不到。用户要定三件事：引擎类和外壳是否永远不让 Agent 改；两边都装的 `llm-service`、`context-texts` 的 Host 那份要不要能替换；资源类里哪些先搬进 harness。设置里开关插件包（Host 自己发起的修改）仍走底座路径，可以重启生效。
+**Host 侧的待决范围**。当前检查会拒绝名册 Agent 对 Host 的修改。是否长期禁止替换引擎与外壳、双侧条目的 Host 副本是否允许更改、哪些共享资源适合下移，仍待产品与架构决策。具体目录以[插件结构](../架构优化/02-插件结构设计.md)为准。
 
 **新建会话带 Agent（RPC）。** Host RPC `sessions.create` 有可选 `agentId`，只接受名册里的全局 Agent；局部 Agent 和不存在的 Agent 被拒，错误写明原因；`agentId` 写成会话的第一条 `session/agent-set`。桌面主进程把界面的 `sessions.create` 转成同名协议方法，带上 `agentId`（`apps/desktop/src/main/remote-hosts/sessions.ts`），由服务按名册检查。
 
+## 10. 核实边界
 
-## 10. 核实结果
-
-读代码确认过的：
-
-| 事实 | 位置 |
-| --- | --- |
-| 每一轮都取 `main`，会话传进来的 id 被忽略 | `packages/core/runtime/src/harness/managed-runs.ts`（普通任务、手动压缩、能力查询三处） |
-| 底层按 id 管理多套 harness，每套是一棵独立的插件树；选择记录和统计已经按 id 分开 | `packages/composition/boot/src/harness-generations.ts`、`harness-control/src/selection-store.ts` |
-| 对外没有「装一套新 id」的方法，只有启动时装 `main` | `harness-control/src/service.ts` |
-| 配置文件在提交时算成结果存下来，启动时只读结果；已批准状态全局只有一份，待生效的只有一个位置 | `plugin-manager/src/edits.ts`、`composition/boot/src/approved-state.ts` |
-| 会话文件头不可变，只能加可选字段；可变的信息都是日志记录 | `packages/session/session-journal/src/header.ts` |
-| 模型只存在内存里，由输入框下发，每一轮开始时读取 | `managed-runs.ts` 的 `readConfiguration` |
-| 设置页的插件开关在配置文件之前生效 | `core/runtime/src/harness/default-harness.ts` |
-| 读历史靠 `transcript.md` 加路径级读权限放行 | `packages/session/session-transcript` |
-
-还没核实、动手前要先测的：
-
-- 多装一套 harness 要花多少启动时间和内存。每套约 37 个条目各自初始化一遍，没有实测数据。测完再定「空闲多久卸掉」和要不要设同时装载的上限。
-- V3 的文本服务是不是每套 harness 各有一份。读代码推断是，要在 V3 合进来之后验证。
+当前行为依据第 9 节列出的服务与运行时代码。多套 Harness 同时加载的耗时和内存开销、各运行环境的空闲卸载时序需另行测量。文本注册表按 Harness 隔离，共用的投影注册限制见第 9.1 节。

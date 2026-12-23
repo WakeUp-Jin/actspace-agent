@@ -1,12 +1,12 @@
 # Provider wire payload 与 Session Artifact 的分层
 
-这次图片链路改造提炼出一个可迁移的模式：本地持久化事实、供应商请求格式和 UI 预览不应该共享同一种表示。
+同一张图从草稿到历史重载会经历三种表示。交互测试见[桌面附件预览](../2026-08/electron-image-attachments-have-three-identities.md)，独立视觉调用的边界见[图片检查](../2026-08/tool-mediated-multimodal-context-boundaries.md)。
 
 ## 三层表示
 
-1. **Session-owned Artifact**：本地文件导入后生成稳定的 `artifactId`，Journal 只记录引用和 MIME。它是重试、会话重载和预览的事实源。
-2. **Provider wire payload**：在请求边界按供应商能力转换。普通 OpenAI-compatible/Anthropic 路线可以发送受大小和 MIME 校验的 base64；DeepSeek 直连路线可以先调用 Files API，再发送 `file` block 和 `file_id`。
-3. **Renderer preview**：只通过 Main 的 session/artifact 校验 IPC 生成短期 data URL，不把预览数据回写 Journal。
+1. **会话制品**。发送前先把文件上传到目标服务，按会话与提交绑定。Journal 使用制品引用及相关元数据，受托管的正文另存。分叉时哪些能复制，见[分叉与资源归属](../2026-07/session-fork-is-a-structured-snapshot.md)。
+2. **供应商输入**。请求边界按模型与适配器选格式。能接收图片时可以转换为内联数据，支持 DeepSeek 文件上传的路径也可发送 `file_id`。纯文本模型可能只得到提示。文件已上传到 Host 不代表已经发给模型。
+3. **界面预览**。草稿阶段使用本地有界预览。已发送的图片按所在服务、会话和制品读取。预览 URL 的有效期与会话记录分开，不能把缩略图回写成制品或模型输入。
 
 ## 为什么不能只保留一种格式
 

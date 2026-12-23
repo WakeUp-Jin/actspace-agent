@@ -8,7 +8,7 @@
 
 用户在「扩展 → 插件」开启「英语辅助学习」，选择一个会话后，该会话的后续模型请求加入双语输出规则：每段先英文、后简体中文；回答完成后默认只朗读英文。语音连接、模型、音色和语速在「设置 → 工具 → 媒体 → 语音播放」配置，首版使用 MiniMax。
 
-提示词注入与英文朗读由同一个插件控制。其他主会话、子 Agent、标题生成、压缩摘要及其他后台模型调用不受影响。开启状态持续绑定一个 Session；主 Run 结束不关闭能力，后续主 Run 按 Session 身份继续获得来源。用户无需安装 Skill、配置 Hook 或复制提示词。
+提示词注入与英文朗读由同一个插件控制。绑定目标是一个主会话，主 Run 结束后继续生效。fork 子任务可以继承父会话扩展，但子会话的完成不会触发目标会话的朗读。普通子智能体、其他主会话和标题、压缩等辅助调用不自动继承该提示。
 
 首版范围：单目标会话、成功完成回答后的英文朗读、MiniMax 同步合成、macOS 与 Windows 播放、固定桌面端控制界面。暂不提供逐 token 朗读、多会话混播、中文朗读、自动翻译历史消息、语音输入、发音评分、词汇本、插件市场或通用 Hook 编辑器。
 
@@ -62,21 +62,22 @@
 新增一个独立 workspace package：`packages/english-learning/english-learning`，包名 `@actspace/english-learning`，plugin ID `actspace.english-learning`，Entry ID 和服务 ID 均为 `english-learning`。它拥有 manifest、behavior、公开 exports、固定提示词、队列和生命周期测试；首版不拆出第二个独立 Speech 服务包。
 
 ```text
-扩展卡片 ── typed IPC ── Desktop 控制入口 ── 英语辅助学习插件
+扩展卡片 ── 桌面桥 ── Host 协议 ── 英语辅助学习插件
                                                 │
 目标 Session ── main Agent Context 来源 ── 双语提示词
                                                 │
-Session commit ── session/event ── 完成判断与英文提取
+Session 接纳并入队 ── session/event ── 完成判断与英文提取
                                                 │
                                       MiniMax 合成与串行队列
                                                 │
-工具页语音配置 ── 设置服务 ── 本机 Agent 服务 ── 桌面系统播放器
+服务端语音配置和凭据 ── 音频分块传输 ── 桌面播放与回执
 ```
 
 - 插件拥有：目标绑定、作用域监听、提示词变换、已注入请求标记、英文文本处理、MiniMax Provider 和串行语音队列。
-- Desktop Host 拥有：配置与凭据解析、临时音频文件、播放器进程、IPC 和前端状态广播。
+- [服务端 Host](../../../apps/cli/src/runtime-v2/host.ts)解析语音设置和凭据。[语音通道](../../../packages/english-learning/english-learning/src/speech.ts)按连接管理片段及播放权，同一时刻只允许一个连接占用。断连时释放。
+- [桌面主进程](../../../apps/desktop/src/main/transfers.ts)通过 `englishLearning.readSpeech` 分块读取并校验音频，本机播放，当前片段结束时调用 `englishLearning.finishSpeech` 回报结果。
 - Renderer 只消费固定 DTO，不加载插件提供的前端代码、不访问文件系统、不接收已保存的明文凭据。
-- Desktop Bundle 纳入插件 manifest；同步 checked-in Loader 配置与 trusted entry 清单。Headless 不启用该能力；若共享 Loader 发现入口，无 Desktop speech port 时保持 dormant，不创建监听、请求或播放器，不让 CLI boot 失败。
+- 英语学习在 Host 侧默认关闭，切换后需重启。缺少 `actspace.host.speechSettings` 或方法注册表时，[插件入口](../../../packages/english-learning/english-learning/src/plugin.ts)直接返回，不创建监听或合成请求。
 - 插件只观察已有持久事件，不新增 Journal 事件，不需要新增 codec。请求快照仍由现有链路写入，包含本插件提示词来源。
 
 插件在启动时装载，用户开关控制服务内部会话绑定和工作状态，不触发整个 Runtime 重启，也不修改通用插件装载开关。
@@ -85,7 +86,7 @@ Session commit ── session/event ── 完成判断与英文提取
 
 ### 5.1 Session 目标与主 Agent 边界
 
-`enableSession()` 优先复用 `session.runtime.getOpen()`，仅在启用时通过 `resume()` 恢复选中的历史会话。恢复过程中若停用、改选或连接断开，迟到结果不能重新绑定。归档目标时移除绑定、清空待播队列，恢复归档不会自动开启。插件通过 `PromptExtensionRegistry.registerMainSession()` 注册会话来源；Harness 读取扩展时明确传入真实 descriptor.kind，只有相同 Session 且 kind=main 才能获取。原有精确 scope 注册仍可用于短生命周期扩展。子 Agent、其他会话及 utility 请求不获得这条来源。
+`enableSession()` 优先复用 `session.runtime.getOpen()`，仅在启用时通过 `resume()` 恢复选中的历史会话。恢复过程中若停用、改选或连接断开，迟到结果不能重新绑定。归档目标时移除绑定、清空待播队列，恢复归档不会自动开启。插件通过 `PromptExtensionRegistry.registerMainSession()` 注册会话来源；主 Agent 按会话读取，fork 子任务沿用父会话的主 Agent 扩展。原有精确 scope 注册仍可用于短生命周期扩展。语音完成事件按绑定会话过滤。
 
 切换、关闭或 Runtime dispose 移除来源并清空完成追踪，停止语音队列。一次主 Run 的 scope dispose 不关闭 Session 目标。重新打开 Session 后，完成事件读取当前 `session.runtime` Handle 的 Journal，不依赖已释放的 Run 对象。归档、删除和应用重启继续遵循上面的产品行为。
 
@@ -139,7 +140,7 @@ Agent Loop 在每轮开始时固定扩展列表。切换或关闭目标后，已
 
 同一次保存里修改语音参数并填入新 Key 时，先按打开设置时的版本提交语音参数。版本冲突时保留输入，不写入新 Key。参数提交成功后再独立保存 Key，更新或断开成功都要刷新设置版本，避免接下来的编辑沿用旧版本。如果第二次写入失败，已保存的语音参数仍然生效。
 
-MiniMax Key 单独存于服务的 `secrets.json`（`speech` 前缀），凭据 ID 为 `speech-minimax`，不混用文本模型连接 Key。Renderer 仅在用户输入保存时传入新 Key，保存后清空输入；读取只返回存在性。Host 每次合成解析当前配置和凭据，不将 Key 放入插件 manifest/config、Session、日志或错误 DTO。
+服务将 MiniMax Key 单独存入 `secrets.json` 的 `speech:minimax` 项，设置接口使用 `speech-minimax`，不混用文本模型连接 Key。Renderer 仅在用户输入保存时传入新 Key，保存后清空输入；读取只返回存在性。Host 每次合成解析当前配置和凭据，不将 Key 放入插件 manifest/config、Session、日志或错误 DTO。
 
 首版使用中国站 `https://api.minimaxi.com/v1/t2a_v2`，Bearer 认证、非流式响应、hex 音频、MP3；国际站账户与中国站凭据不默认为兼容，不自动跨区域切换。设置页说明使用 MiniMax 中国站 Key、英文文本会发送至 MiniMax。
 
@@ -157,20 +158,20 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 - 去重记录按轮次结束及队列结算淘汰，最多保留 256 条终态消息标识；启用时记录已提交 seq 水位，禁止因去重淘汰而补播更早历史。
 - 切换、关闭、停止、设置变更和 Runtime shutdown 都递增绑定或播放版本，取消 AbortController 并使迟到结果失效；仅停止播放不撤销提示词绑定。
 - MiniMax 鉴权、余额、超时或播放错误清空当前语音队列并显示脱敏错误，双语规则继续有效。取消不显示为故障。
-- Host 只在自己的临时目录生成随机文件名，不使用外部 event ID 拼路径；播放完成/失败/取消后删除音频，启动时清理本能力遗留临时目录。
-- macOS 用 `spawn('afplay', [path])`。Windows 隐藏启动系统 Windows PowerShell 5.1，使用 WPF MediaPlayer 播放私有工作目录内的固定文件名，不在命令中拼接用户路径或音频。依赖系统媒体组件和音频设备。取消与关闭时等待播放器退出并限时清理。Linux 保留双语能力，显示「当前平台暂不支持语音播放」。
+- 服务在内存中保管待播音频。[桌面播放器](../../../apps/desktop/src/main/speech-playback.ts)为每次播放在临时根目录下建立独立的 `play-*` 目录，写入 `speech.mp3`，播放结束或退出时清理。
+- macOS 用 `spawn('afplay', [path])`。Windows 隐藏启动系统 Windows PowerShell 5.1，使用 WPF MediaPlayer 播放私有工作目录内的固定文件名，不在命令中拼接用户路径或音频。依赖系统媒体组件和音频设备。取消与关闭时等待播放器退出并限时清理。Linux 可使用双语提示，但桌面播放器不支持播放。服务可能先完成合成才收到失败回执。提前提示平台限制是设计目标，不能保证合成前就会阻断。
 
 ## 9. 控制契约与状态
 
-新增 shared 契约 `packages/util/shared/src/english-learning.ts`，只放跨进程 DTO。插件内部 Host port 类型通过插件公开 exports 暴露，不放 Electron 实现。
+服务端操作由[语音通道](../../../packages/english-learning/english-learning/src/speech.ts)注册，跨进程只传 DTO。桌面 IPC 名称和 Host 协议方法分层处理。
 
-| IPC / 服务操作 | 输入与结果 |
+| Host 方法或通知 | 输入与结果 |
 | --- | --- |
-| `english-learning:get-state` | 返回 enabled、targetSessionId、revision、promptStatus、speechStatus、queuedSegments、脱敏 error |
-| `english-learning:set-target` | `{ enabled, sessionId }`；开启要求有效主会话 ID，关闭允许 null；服务串行更新并返回最新状态 |
-| `english-learning:stop` | 取消语音，保持提示词绑定；返回最新状态 |
-| `english-learning:preview` | 使用已保存语音配置试听；异步结果通过状态发布 |
-| `english-learning:state-changed` | 状态推送带递增 revision。客户端按同一顺序处理推送、初次读取和操作返回值，较旧的结果不能盖过已显示的错误或结束状态 |
+| `englishLearning.getState` | 返回 enabled、targetSessionId、revision、promptStatus、speechStatus、queuedSegments、脱敏 error |
+| `englishLearning.setTarget` | `{ enabled, sessionId }`；开启要求有效主会话 ID，关闭允许 null；服务串行更新并返回最新状态 |
+| `englishLearning.stopSpeech` | 取消语音，保持提示词绑定；返回最新状态 |
+| `englishLearning.previewSpeech` | 使用已保存语音配置试听；异步结果通过状态发布 |
+| `englishLearningStateChanged` | 状态推送带递增 revision。客户端按同一顺序处理推送、初次读取和操作返回值，较旧的结果不能盖过已显示的错误或结束状态 |
 
 语音配置沿用 settings namespace 更新机制；Key 保存/清除沿用现有凭据操作扩展 `speech-minimax`。上次选择存 `general.englishLearning.lastSessionId`；不在 general 持久保存 enabled 或音频任务。
 
@@ -180,14 +181,14 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 
 成功标准同时覆盖：
 
-1. A/B 同时运行，仅选定 A 的实际请求含双语节；同一工作目录、child Scope 和恢复后的新 Agent 均隔离正确。
+1. A/B 同时运行时只给绑定的主会话 A 注入双语节。分别验证普通子智能体不继承、fork 子任务继承提示但不触发朗读，以及目标会话恢复后的绑定。
 2. 请求快照中分节、最终 System Prompt、来源一致；工具循环、模型重试、压缩重建无重复节。
 3. 开启前在途回答、历史读取和失败轮次不朗读；英文被提取，中文、思考和工具内容不发送至 MiniMax。
 4. 切换、关闭、停止、退出和设置变更不会让迟到结果恢复播放，取消不影响主 Agent。服务端结束播放时，桌面端也要取消仍在取数或播放的片段，不能向服务端重复确认已释放的片段。
 5. 缺 Key、无音色、额度不足、超时、无音频和播放器错误可见；秘密 canary 不出现在 Journal、状态、日志及读回设置中。
 6. Windows 设置 `ACTSPACE_TEST_WINDOWS_SPEECH=1`，运行桌面端 `speech-playback.test.ts`，用静音 MP3 验证播放、异常、取消与清理。此测试不调用 MiniMax。浏览器 mock 验证双主题和控件；真实 Electron 验证 IPC、Scope 开关、试听与系统音频；两者分别记录证据。
 
-回退优先关闭能力并停队列；代码回退移除 Desktop 装配与入口即可。新增设置默认值兼容旧配置，回退不改写 Session Journal、不删除历史回答。凭据只有用户显式清除时删除。
+回退优先关闭能力并停队列；代码回退需同时核对 Host 装配和桌面入口。新增设置默认值兼容旧配置，回退不改写 Session Journal、不删除历史回答。凭据只有用户显式清除时删除。
 
 最脆弱的假设是模型会遵循段落对照规则：插件能保证请求注入与英文过滤，不能机械保证每次自然语言输出完全符合格式。异常格式采用不朗读的保守降级，实机验证必须包含中文提问和带代码回答。
 
@@ -204,4 +205,4 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 
 来源注册的 Session 身份与 Harness 传入的 descriptor.kind 共同决定可见范围。不要从工作区、标题或已有历史文本推断目标身份；也不要因为上一轮出现英语内容就认定下一轮仍注入规则，应检查本轮 Context system 与来源记录。
 
-MiniMax 凭据只经 Host 在 main 解析；API 错误、播放错误和 IPC 失败都使用受控文案。Desktop Bundle 声明插件，Loader YAML 与 trusted entries 同步；无 speech port 时插件保持 dormant。重启时不恢复 enabled。构建复制 prompt Markdown 到 dist，代码回退无需迁移 Journal。
+API 错误、播放错误和 IPC 失败使用受控文案。重启时不恢复会话内的 enabled 状态。插件开关、合成凭据和播放器的职责见前文，构建时还需确认提示词 Markdown 已复制到 dist。

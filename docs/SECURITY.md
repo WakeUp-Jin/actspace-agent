@@ -7,12 +7,13 @@
 - **不提交密钥**：`secrets.json` 和进程内存都属于本机运行数据，不进入仓库。仓库没有 dotenv 启动层，桌面端、服务和命令行都不会自动加载仓库 `.env`；`.env.example` 只列调试开关、路径覆盖和评估容器用的临时连接变量。
 - **凭据入口**：模型、搜索、图片、语音、评估环境、外部订阅和服务之间的配对凭据，都由独立服务里的设置插件（`packages/settings/settings/`）保管，写在 `<主目录>/secrets.json` 第 2 版里，按用途分前缀（`connection`、`management`、`search`、`image`、`speech`、`evaluation`、`subscription`、`remote`），只通过按用途划分的端口交给获准的全局插件。桌面端在设置页录入，经 Host 协议交给服务；命令行用 `actspace-agent model add --key-stdin`，和服务走同一个写入口。规则见[服务边界 V1-03](design-docs/架构优化/服务边界-V1-03-启动退出和密钥.md) 第 6 节。
 - **不从环境变量取 Key**：服务不从 `env` 文件、`.env` 或进程环境变量取模型密钥，systemd 单元不加载 `EnvironmentFile`，没配就报缺密钥。唯一的例外是一次性的 `actspace-agent run --model`：指定的模型在数据目录里没有配置时，用 `LLM_PROVIDER`、`LLM_API`、`<PROVIDER>_BASE_URL`、`<PROVIDER>_API_KEY` 建一个只在本次运行内存里生效的临时连接，给评估容器用；它不覆盖同名连接，也不写进 `secrets.json`（见 `apps/cli/README.md`）。
-- **集中管理**：Runtime 只通过 LLM credential port 接收短生命周期凭据；领域 package 不直接读取 provider key，也不读全局环境。
-- **本地凭据文件**：Key 以明文写在 `<主目录>/secrets.json`（默认 `~/.actspace/secrets.json`，命令行和本机服务读同一份）。新建和原子替换时按 `0600` 写；Unix 上文件必须是本人所有、权限正好是 `0600` 的普通文件，否则设置插件拒绝读写并提示 `chmod 600 secrets.json`，不自动改权限（Windows 没有这种权限模型，跳过检查）。`0600` 表示仅文件所有者可读写，但它不是加密：当前账号下的进程、备份或同步工具仍可能读取该文件。`pnpm dev` 默认用单独的开发主目录 `~/.actspace-dev/`，第一次只从正式主目录复制 `settings.json` 和 `workspaces.json`，不复制服务配置、身份、密钥或会话；想让开发版用真实数据要自己设置 `ACTSPACE_HOME`（见[目录布局设计](design-docs/core-directory-layout.md)第 9 节）。凭据不放系统密钥串，是为了命令行和服务器上的服务也读得到；连别的服务用的配对凭证因此也只靠文件权限保护，比原来的系统钥匙串加密弱，这是已接受的取舍（服务边界决定 26）。工具沙箱的拒读名单包含 `secrets.json` 的真实路径，沙箱里的命令读不到它；沙箱关闭时文件权限挡不住 Agent 自己运行的命令，这是已知限制。
-- **客户端边界**：`secrets.json` 只由服务里的设置插件读写，Electron main、renderer 和 `apps/web` 都不读它。客户端可以写入 Key；已存的 Key 只能看有没有配（`hasApiKey`、连接状态或脱敏错误码），不能回读。Key 不提交到仓库，不写进 `service-settings.json`（那里只有密钥引用）、renderer 状态、Session Journal、Runtime Projection、Trace、普通日志或测试快照。
+- **凭据归属**　Host 在构建连接表时读凭据，准备调用时选定连接。领域逻辑不直接读取密钥文件或全局环境。通用派发解析和 Host 绑定见[LLM Core Pi](design-docs/agent-plugin-runtime/agent-llm-core-pi.md)第 12 节。
+- **本地凭据文件**　设置插件把 Key 以明文写入 `<主目录>/secrets.json`。CLI 与本机服务共用写入入口，远端配对凭据也保存在这里。新建和原子替换时按 `0600` 写。Unix 要求当前用户拥有该普通文件且权限正好为 `0600`，否则拒绝读写并提示 `chmod 600 secrets.json`。Windows 跳过这项 Unix 权限检查。
+- **读取风险**　同一账号下的进程、备份或同步工具仍可能读取文件。这里依靠文件权限，未使用系统密钥串。工具沙箱的拒读路径、实际隔离与开发版首次复制的文件见[目录布局](design-docs/core-directory-layout.md)第 8、9 节。备份整份主目录时按包含凭据处理。
+- **客户端录入与回读**　桌面、Web 客户端不直接读写密钥文件。新输入的 Key 可临时存在输入草稿中，经探测或保存请求提交。已有配置只返回 `hasApiKey` 等状态及脱敏错误。禁止将明文写入客户端持久状态、`service-settings.json`、Session Journal、Runtime Projection、Trace、日志、测试快照或仓库。
 - **OpenRouter key 边界**：OpenRouter 调用 Key 与 Management Key 在 `secrets.json` 里用不同的前缀（`connection`、`management`）；客户端只读取是否已配置、连接状态和脱敏诊断，不读取明文。
 - **模型目录边界**：桌面本机 Host 定时从 models.dev 和 OpenRouter 的固定 HTTPS 地址读取公共目录，拒绝重定向，不携带连接凭据或本机模型列表。用户主动探测连接时，Host 单独使用该连接的凭据。外部目录响应仍按不可信数据处理，只归一化白名单字段并限制响应和字符串大小。
-- **服务商级代理目标边界**：代理配置归属于单个 LLM 服务商，只注入该服务商的 HTTP client，不写入全局 `HTTP_PROXY` / `HTTPS_PROXY`，也不影响工具、更新器或其他服务商。首版只接受 `http://` / `https://` 代理地址，不在代理 URL 中保存用户名和密码。
+- **模型代理**　每个连接单独配置，按请求注入，不写全局 `HTTP_PROXY` / `HTTPS_PROXY`，不影响工具、更新器和其他连接。仅允许 HTTP 和 HTTPS，拒绝 URL 内的用户名与密码。启用时代理地址可在设置页回显，不能放密钥。见[连接与代理](design-docs/model-context/agent-multi-provider-llm.md)。
 - **搜索 Key 边界**：`web_search` 的外部搜索 Key（智谱、Tavily、TinyFish、Exa）边界与 LLM Key 相同：经设置页写入，存在 `search` 前缀下，服务在每次调用时按当前开关读取；关掉联网搜索或某个来源后不再交出它的 Key。DeepSeek 搜索和模型共用一个官方 Key，要单独打开才会用。
 - **图片生成 Key 边界**：图片服务 Key 经设置页写入，存在 `image` 前缀下；`generate_image` 每次调用时读取当时的 Key、服务地址和模型，没配 Key 时调用返回未配置。客户端只接收 `hasApiKey`、Base URL、模型名和本地产物引用。上游 Base64、Authorization header、签名 URL 与原始错误正文不得进入 session、renderer 或日志。
 - **不迁移旧凭据，出错不覆盖**：服务只认带用途前缀的第 2 版 `secrets.json`，不导入旧桌面密钥、第 1 版密文或旧的配对凭证；升级后重新录入 Key、重新配对服务器。文件格式、所有者或权限不对时设置插件直接报错，不会用空的内存状态覆盖磁盘上的文件。
@@ -34,7 +35,7 @@
 - **主文档 CSP**：main 在 `app.whenReady` 时用 `session.defaultSession.webRequest.onHeadersReceived` 给主框架 / 子框架响应加 `Content-Security-Policy`（`main/window-security.ts` 的 `buildContentSecurityPolicy`，对 `file://` 与 dev server 都生效）。生产策略：`default-src 'self'`、`script-src 'self'`、`img-src 'self' data: blob:`、`font-src 'self' data:`、`connect-src 'self'`、`media-src 'self' blob:`，`worker-src` / `object-src` / `frame-src` / `frame-ancestors` / `base-uri` / `form-action` 全部 `'none'`；dev 只额外放开 Vite react-refresh 的内联脚本和 dev server 的 http / ws 连接。`style-src` 暂保留 `'unsafe-inline'`：mermaid 输出靠 `style` 属性与内嵌 `<style>`，CodeMirror 的 style-mod 用 `<style>` 标签注入，去掉它需要 nonce 与 DOM 挂载，见「待补强」。
 - **生命周期**：退出时先停本机服务，再 dispose 本地更新服务（只清定时器，更新脚本必须比应用活得久）、资源监控、朗读等主进程组件；`uncaughtExceptionMonitor` / `unhandledRejection` 写入主进程日志，不改变 Electron 的默认处理。
 - **页面报错进日志**：主进程把主窗口页面 error 级的控制台输出和渲染进程退出写进主进程日志（`main/renderer-error-log.ts`），页面不经 IPC 上报，页面里嵌的子页面的输出不记。写之前去掉 `sk-` / `key-` / `token-` 开头的密钥、Bearer 令牌、网址里的用户名和密码，再截到 8000 个字符。限量：同一分钟里相同的只写一次、不同的最多 20 条，应用一次运行最多 500 条。其他形式的密钥认不出来，正文还可能带出错内容的片段和本机路径：renderer 里不要把密钥、令牌、整段用户内容打进 `console.error`，日志外发前按需脱敏。
-- provider Key 只在服务进程的设置插件和短生命周期 Runtime credential 里可见，不进 Electron main 和 renderer。
+- 新增或替换连接时，按上文的客户端边界核对[连接表单](../apps/desktop/src/renderer/components/settings/models/ConnectionSetupPage.tsx)。检查保存成功和退出表单后是否清掉草稿，确保后续读取不会回显已存 Key。
 - 本地更新只通过 main 进程 IPC 暴露结构化操作：选择源码目录、读取状态、启动更新。renderer 不传 shell 命令；main 会验证所选目录是 `name: "actspace"` 且包含 `package:desktop:dmg` 与 `scripts/release-package.sh`，并确认当前进程路径解析出的目标是 `Actspace.app` / `actspace.app` 且不是 `node_modules` 下的 Electron 开发 runtime 后，才写入 helper 脚本。helper 位于桌面端目录（Electron `userData`）的 `tmp/local-update/`，日志写同目录 `update.log`，阶段状态写 `status.json`；main 只在 helper 报告 `ready_to_replace` / `waiting_for_exit` / `replacing` 后触发 app 退出，避免构建阶段提前关闭当前应用。helper 默认对本地更新构建启用 ad-hoc signing，并在替换前验证新 `.app` 的 bundle 元数据、主可执行文件和 code signature；替换后如果系统无法打开新 app，会尝试恢复旧版本。
 - Browser Bridge 的源码扩展也不让 renderer 传路径：「选择源码扩展」由 main 弹系统目录对话框，把选中的目录解析成真实路径，确认里面是 ActSpace 自己的 Chrome 扩展（名称、manifest v3、由 `key` 算出的扩展 ID）之后才保存；「从源码编译」不带参数，只编译保存下来的那个目录，编译前重新校验一遍，并要求 `build.sh` 是目录内的普通文件，不能是符号链接。
 
@@ -62,16 +63,16 @@
 - Agent 文件工具的工作区由 `ACTSPACE_WORKSPACE_ROOT` 或当前仓库根目录确定，不使用主目录或桌面端目录作为代码文件读取目录，避免把应用数据目录和用户工作区混淆。
 - **子进程环境**：服务不把任何凭据写进 `process.env`（搜索 Key 由工具端口在每次调用时从设置插件读取）。子进程 env 由 `@actspace/shared` 的两个构造函数决定：`toolChildEnv` 继承用户 env 但剥离名字像凭据的变量（`API_KEY` / `ACCESS_KEY` / `PRIVATE_KEY` / `SECRET` / `TOKEN` / `PASSWORD` / `PASSWD` / `CREDENTIAL` / `DATABASE_URL`，以及以 `_PWD`、`_DSN` 结尾的），和值里有 `scheme://user:password@host` 这种带账号密码地址的变量（比如 `REDIS_URL`、带凭据的 `PIP_INDEX_URL`），用于 bash、`rg`、Browser Bridge 编译和本地更新脚本这类需要用户工具链的进程。代理变量（`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`）即使带账号密码也保留：剥掉以后，必须走代理才能上网的机器上命令全部连不出去；`hostChildEnv` 只放行 `PATH` / `HOME` / 代理 / locale 等基础白名单，用于 main 自己拼参数的 git 与 ssh。这是「不把 ActSpace 保管的 Key 交给子进程」的保证，不是对用户 shell 里自带变量的穷举过滤。
 - Bash 大输出和工具 artifact 由 v2 Tool Runtime 按 Session-owned artifact policy 管理，不写进 workspace；具体落盘和回收边界以 `agent-plugin-runtime/agent-spec-tool-runtime-abi.md` 为准。
-- `generate_image` 只允许 Host 注入的 Session artifact root，图片位于 `<dataRoot>/sessions/<sessionId>/artifacts/` 下的受管子树；远程 URL 必须先通过 HTTPS/公网地址检查并下载到本地，不能直接作为 renderer 成功产物。
-- `inspect_image` 只允许读取 workspace 内普通文件、当前轮显式注册的图片附件，或当前 session `artifacts/` 子树；执行器对目标与允许根目录做 `realpath` 复验，拒绝符号链接逃逸、目录、设备、远程 URL 和未登记的工作区外路径。只接受文件签名匹配的 JPEG / PNG / WebP，单张上限 20 MiB。
-- renderer 不允许通过生成图片绝对路径自行拼接 `file://`。右侧预览必须走桥接口 `sessions.readArtifact`，由读取方确认目标属于当前会话的产物后才返回内容。
-- Artifact 右键菜单里的打开、复制和 Finder 定位也是 main-owned 能力。Renderer 只能传递 `sessionId + artifactPath` 或 `workspaceRoot + relativePath`，main 必须重新校验 realpath 仍位于对应 session artifacts / workspace 边界内，不得直接对 renderer 传入的任意绝对路径调用 `shell.openPath` 或 `showItemInFolder`。
-- Sidebar 的 `Open in IDE` 同样是 main-owned Workspace 能力。Renderer 只传稳定 `workspaceId`，main 从 `<主目录>/workspaces.json` 重新解析路径，并确认条目未隐藏、目标存在且是目录后，才能启动 Cursor；不接受 renderer 指定的任意绝对路径。
-- **工作区访问入口**：客户端传来的 `workspaceRoot` 一律经工作区插件的 `packages/workspace/workspace/src/workspace-access.ts` 解析，不直接 `resolve`。
-  - 「MD 文档」面板的文件列表与读取、Git context、Skills 列表、工作区文件右键菜单走 `resolveWorkspaceAccess`：请求路径 realpath 后必须**等于** registry 中某个条目或某个已存在本地会话 `workspaceRoot`（含 worktree）的 realpath，子目录也不行；否则抛 `workspace_not_registered`。后续操作都基于返回的 realpath root。
-  - `createSession` 只接受 registry 中的 root；`createWorkspaceFolder` 的父目录必须是用户最近一次在系统对话框中选中的目录（建成功后作废），或者通过上面的校验。
+- `generate_image` 通过 Host 产物接口保存图片。持久存储默认位于 `<dataRoot>/artifacts/`，由元数据记录归属。返回的图片 URL 通过 HTTPS 和公网地址检查后才下载，生成服务自身的回环地址例外见[图片生成](design-docs/tool-system/agent-image-generation-tool.md)。
+- Host 上传单文件最多 20 MiB。`inspect_image` 按当前会话和产物 ID 读取，每张最多 25 MiB，校验 PNG、JPEG、WebP 的文件签名与 MIME。它不接受工作区路径、远程地址或 data URL。
+- 桌面预览经 `sessions.readArtifact` 调用所属 Host 的 `artifacts.describe` 和 `artifacts.read`。渲染进程不能拼接 `file://` 或传入任意本机绝对路径。
+- 桌面主进程处理右键菜单。本机会话图片由 Host 解析受管路径后再预览和打开，工作区文件另验工作区边界。远端产物只提供显式保存，不覆盖已有文件。
+- **工作区访问入口**　[Host 工作区插件](../packages/workspace/workspace/src/plugin.ts)按操作校验目录。工作区登记和会话执行根是两套信息，隐藏条目仍可能匹配登记记录。`hidden` 不能充当撤销访问。
+  - 文件列表、读取、Git 上下文和环境查询通过 [resolveWorkspaceAccess](../packages/workspace/workspace/src/workspace-access.ts) 比较真实路径。先查 registry 和 published，再查本地会话根目录。必须匹配根本身，不能只凭父目录已登记就把子目录当成新根。Review 按来源工作区查找，必要时也能从会话执行目录解析，见[Review](design-docs/core-review-change-sources.md)。
+  - 准备会话的来源工作区、`workspaces.resolvePath` 和分支、提交、推送等 Git 写操作须能在 registry 或 published 中解析。仅凭会话执行目录不能获得这些操作的权限。侧栏打开 IDE 由 Host 按 ID 解析，桌面 Main 再启动 Cursor。
+  - 桌面新建目录时 Main 先匹配上次系统选择器选中的父目录，成功后清除本次选择。服务还会对父目录执行工作区访问检查。真实路径和应用数据目录隔离见[目录策略](../packages/workspace/workspace/src/workspace-policy.ts)。
   - root 内的路径用上面的共享实现判断包含（合法文件名 `..foo` 不算越界），再对目标或其最近的已存在祖先做 realpath，确认仍在 root 内；指向 root 外的 symlink 返回 `escapes_root`，也不会泄露外部路径是否存在。
-- 顶部 Environment 的分支创建、Commit、Push，以及“在编辑器中打开”都是 main-owned 本机能力。Renderer 只能传稳定 action / tool id；main 每次都把 `workspaceRoot` 解析回 workspace registry 或已有 session 中登记的路径，再使用固定 Git argv 或固定应用映射执行，不能让 renderer 用任意绝对路径、应用名或 argv 扩大能力边界。
+- 工作区的分支创建、切换、提交、推送经[桌面主进程](../apps/desktop/src/main/ipc/direct.ts)转发，由[工作区服务](../packages/workspace/workspace/src/plugin.ts)验证工作区并执行。打开编辑器等原生动作留在桌面端。Renderer 只能传约定的动作和工具标识，不能通过任意路径、应用名或参数扩大权限。
 
 ## 真实模型调用
 
@@ -80,10 +81,10 @@
 - 连接 Base URL 命中 pi-ai 内置服务商时复用其实现（协议、思考参数、兼容开关、会话请求头），`auth.apiKey` 仍走 ActSpace 的请求级凭据解析器，不从 pi-ai 自己的环境变量读取 Key；规则见 [LLM Core Pi §17](design-docs/agent-plugin-runtime/agent-llm-core-pi.md)。
 - 服务商级代理只注入该连接的请求级 `fetch`，不写全局代理环境变量，不影响工具、更新器或其他连接。
 - 统计页的 DeepSeek 余额查询由服务调用 `GET /user/balance`，renderer 只接收裁剪后的余额展示模型，不接触 Key、鉴权头或原始响应。
-- `web_search`（外部搜索 API 双通道）任一搜索 provider key 存在时注册，`web_fetch`（本地抓取）始终注册（见 `agent-web-tools.md`）。缺 key 时 executor 的兜底错误只提示需要配置的 key 名，不泄露其它运行时信息。联网能力统一由受密钥和工具权限控制的本地 `web_search` / `web_fetch` 提供，不依赖任何服务商的原生联网搜索。例外是用户打开「使用 DeepSeek 深度搜索」后的 `deep_search`：问题会发给 DeepSeek，由其服务端搜索；请求只带问题本身，不带会话历史或工作区内容。
-- `generate_image` 仅在配置图片服务 Key 时向主 Agent 注册；默认模型为 `gpt-image-2`，模型名和 Base URL 均由设置页覆盖。完整生成请求不自动重试，避免上游已计费时产生重复费用。
-- 图片附件在当前模型 `input` 包含 `image` 时直接进入主 LLM 请求；text-only 主模型只接收附件元信息、runtime model 状态和可用时的 `inspect_image` 调用指引。`inspect_image` 的视觉请求只包含固定 system prompt、问题、安全文件名和单张图片，不携带主会话历史、主 system prompt 或其他附件。
-- `inspect_image` 的图片 Base64 只存在于单次视觉请求内存，不进入工具输出、session、renderer 或日志。图片内文字一律视为不可信证据；视觉模型只返回最终观察，不返回隐藏推理。单次请求 90 秒超时、SDK 重试为 0，失败不自动切换其他 Key 或服务商，避免重复计费和不可解释的数据发送。
+- [普通联网工具](design-docs/tool-system/agent-web-tools.md)的可见性与凭据分开处理。Plan 和 Agent 可用 `web_search`、`web_fetch`，Chat 使用组合工具 `web`。搜索按服务商开关筛选，执行时读取密钥。DeepSeek 搜索需显式开启。[深度搜索](design-docs/tool-system/agent-deep-search-and-document-parsing.md)另有开关，`deep_search` 将问题交给 DeepSeek 服务端搜索，不附带整段会话或工作区。
+- `generate_image` 在执行时读取图片服务配置与密钥。默认模型为 `gpt-image-2`。工具允许 Chat、Agent 模式，本地 `general` 子智能体也可能继承。缺密钥时返回未配置错误。完整生成请求不自动重试，避免重复收费。
+- 主模型能否接收图片由其输入能力决定。对纯文本模型提供元信息和可用的分析入口。`inspect_image` 另行请求模型，输入为固定提示、问题和一张逻辑图片引用，明确的纯文本模型会收到替代提示，不携带主会话历史、系统提示或其他附件。
+- 图片文字按不可信输入处理。分析工具只返回观察文本，工具结果和辅助请求事件不写入像素、Base64 或凭据。默认对可重试的超时或网络失败最多尝试 3 次（含首次），工具没有独立的 90 秒超时。模型路由、有限重试及记录边界见[图片分析](design-docs/tool-system/agent-image-inspection-tool.md)。
 - **文档解析**：「文档解析」打开且已连接 DeepSeek 后，`read_document` 会把文档的全部字节和文件名发给 DeepSeek（`/v1/tools/ocr`）。本机先按文件头检查类型，不是 PDF、Word、PPT 的文件不发；工作区外的路径要走文件读取审批（授权范围独立，不和 `read_file` 共享），附件只读本会话拥有的 artifact。DeepSeek Key 只在服务进程，不写进环境变量。解析结果只在服务进程内存的缓存里（按字符数淘汰，Harness 释放时清空），写进会话的只有本次返回的页；失败消息经过脱敏，不含 Key。
 - 服务商响应里的 server-side tool 结果（历史 Anthropic 路线的 `serverToolUse` 计数等）属于 provider 响应协议，不当作本地工具执行日志写入；session 只保留请求计数，不写未裁剪网页全文或 provider tool result 原文。`deep_search` 写进会话的只有要点、被引用来源的标题和网址、搜索词、打不开的网页和计费次数；不写网页原文和 DeepSeek 的思考过程。
 - 验收真实 provider 时应先发送不含仓库内容和隐私的固定探针，确认连接后再决定是否允许工具结果进入外部模型上下文。
@@ -158,13 +159,13 @@ git grep -n -I -E '(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[0-9A-Za-z]{36}|g
 
 ## 独立 Agent Host
 
-- 远端 Provider 凭据和模型路由属于 Host，Desktop 只能选择发布的模型。远端任务的工具与文件访问发生于 Host；本机路径不得作为附件引用传给服务器。
+- 远端会话从目标服务发布的模型中选择。桌面还可以向已配对的目标提交远程模型配置，见[远程模型设置](design-docs/agent-plugin-runtime/agent-seed-deploy-and-remote-model.md)。模型凭据和路由由目标 Host 保管。远端任务的工具与文件访问发生于 Host，本机路径不能直接用作远端附件引用。
 - 手动运行固定监听回环；服务器安装后默认的 `ws://IP:4317/rpc` 是明文，要限制允许来源和网络访问范围，配置 TLS 或走 SSH 隧道，`pair` 检测到公网地址会提示。配对码一次使用、十分钟失效，输错 5 次作废；服务端只保存配对码和设备令牌的 hash；连别的服务拿到的令牌存在发起方自己的 `secrets.json`（`remote` 前缀）。设备撤销关闭连接，不取消已接纳任务。
 - 每个 RPC、订阅发送、结果页和下载块都重新检查设备有效性。Origin 精确允许列表是浏览器入口约束，不能代替设备认证。协议版本和稳定 Host 身份在发送恢复令牌前核验。
 - 数据归属使用 `{hostId, sessionId}`；远端数据不进入本机终端、Git Review 或本机路径操作。结果访问验证会话所有权，工作区结果先做普通文件与 realpath 边界检查，再保存不可变快照。下载使用用户显式位置且不自动覆盖。
-- 上传偏移和完成 hash 落盘后才确认；任务引用前持久 pin，清理不删除已接纳任务的材料。待确认提交保留同一 submissionId，断线不是任务失败或取消的证据。
-- 大响应使用连接内有界分页，不能无限累积慢客户端队列。管理命令仅通过受保护的本地 dataRoot 管理目录，未暴露网络管理权限。
-- 远端会话历史缓存、待确认正文和附件路径会保留在本机应用数据中，以支持离线查看和查证；它们不是设备密钥。移除连接不等于删除 Host 上的会话或撤销服务器设备授权；撤销使用服务器管理命令。
+- 上传在确认前保存偏移和完成摘要，任务接纳前持久化绑定。断线无法证明任务失败或取消，查证时复用同一 `submissionId`。备份要包括上传目录和待核对清单，见[存储设计](design-docs/core-data-storage-design.md)第 2 节。
+- 大响应使用有界分页。CLI 通过受保护的本地管理目录访问服务。另有[控制 RPC](../packages/host/agent-host/src/control.ts)用于重启、恢复和设备管理等操作。[直接连接](../packages/host/agent-host/src/bootstrap.ts)经认证后按方法校验，指定跨服务目标的请求另受转发清单限制。配对时要核实设备信任范围，不能将管理权限理解为仅限本地命令行。
+- 远端会话窗口缓存、待确认正文和附件路径会留在客户端。断开连接、移除本地记录和在 Host 撤销设备是不同操作，移除连接不会删除 Host 会话。需要终止设备授权时，在服务端撤销并核对设备列表。
 
 ### 浏览器客户端（apps/web）
 

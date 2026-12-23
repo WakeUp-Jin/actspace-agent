@@ -21,27 +21,26 @@ Electron 应用的 renderer 和 main 之间隔着一层 preload。最常见的�
 
 ## 一份契约，生成四个端
 
+[桌面桥契约](../../../packages/util/shared/src/desktop-bridge/contract.ts)先声明各域的 `members`，再组装成 `desktopBridgeContract`。这里摘出会话方法与主机通知的类型。
+
 ```ts
-// packages/shared：唯一事实来源
-export const desktopBridgeContract = {
-  sessions: {
-    get: invoke<SessionGetInput, SessionProjection | null>(CH.getSession),
-    listPage: invokeWithDefault<ListInput, Page>(CH.listSessionPage, {}),
-  },
-  events: {
-    hostsChanged: event<HostRecord[]>(HOST_IPC.changed),
-  },
-} as const;
+sessions: {
+  listPage: invokeWithDefault<S.SessionListPageInput, S.SessionListPage>(CH.listSessionPage, {}),
+  get: invoke<S.SessionGetInput, RV2.RuntimeDesktopSessionProjection | null>(CH.getSession),
+},
+events: {
+  hostsChanged: event<HostConnection[]>(HOST_IPC.changed),
+},
 ```
 
 | 端 | 怎么从契约来 |
 | --- | --- |
-| 类型 | `BridgeOf<typeof contract>` 推导出每个方法的签名，`Window.actspace` 直接用它 |
-| preload | `buildBridge(contract, ipcRenderer)` 按 spec 生成冻结对象，preload 本身不写方法 |
+| 类型 | `BridgeOf<DesktopBridgeContract>` 推导 `DesktopPreloadBridge`。渲染端的 `Window.actspace` 用 `DesktopBridge`，为兼容部分 mock，`hosts.call` 放宽为联合输入和联合输出 |
+| preload | [入口](../../../apps/desktop/src/preload/index.ts)把 IPC transport 交给 `buildBridge`，另传 `dialogs.getPathForFile` 和 `appearance.setUiZoom` 两个本地实现 |
 | main | `ipc.handle(contract.sessions.get, (input) => …)`，入参和出参类型由 spec 推导，注册器统一做 sender 校验和入参 guard |
 | mock / 测试 | 同一个 `buildBridge`，transport 换成内存实现；没实现的成员调用时 reject，不静默返回空值 |
 
-改一个方法签名，四个端在编译期一起报错。再加一个审计脚本，核对「契约里的 channel = main 注册的 channel = 常量表」，连「main 忘了注册」这种类型系统管不到的错也能拦住。
+签名变化能让依赖该签名的调用方在编译期报错。对[契约](../../../packages/util/shared/src/desktop-bridge/contract.ts)中放宽过的类型还要单独验证。用审计脚本比对契约、main 注册和常量表里的 channel，补查漏注册。
 
 关键在于 **spec 是值，不只是类型**。只写类型（`interface DesktopBridge`）的话，preload 和 main 还得各自手写实现。spec 对象在运行时能遍历，所以 preload、mock 和审计脚本都能从它生成或核对。
 

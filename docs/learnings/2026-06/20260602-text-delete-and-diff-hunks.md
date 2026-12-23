@@ -8,13 +8,13 @@ Related history: `docs/histories/2026-06/20260602-1407-edit-file-delete-semantic
 
 That fix is too broad. If `oldString` is line-tail text, deleting `oldString + "\n"` silently merges the next line into the current line.
 
-## Better rule
+## Intended deletion semantics
 
-Treat newline deletion as a line-boundary operation:
+Check both ends of each match before consuming a line break.
 
-- If the match starts at file start or immediately after `\n`, and the match ends immediately before `\n`, it is a whole-line deletion.
-- Only in that whole-line case should the following newline be removed.
-- Inline deletion should remove exactly the matched text and preserve surrounding line structure.
+- The match must begin at the start of a line and end just before its terminator. Treat CRLF as one terminator.
+- A whole-line deletion consumes the following terminator once. Inline deletion preserves it.
+- Exercise the same boundaries for multiple matches and for a match spanning whole lines.
 
 This keeps both common intents stable:
 
@@ -45,7 +45,19 @@ const label = prefix +
 next line
 ```
 
-not `const label = prefix +next line`.
+The joined form `const label = prefix +next line` loses a boundary.
+
+## Reproduction against the current file tool
+
+[The file writer](../../../packages/fs/tool-fs-write/src/node-ports.ts) takes a shortcut for a single match with an empty replacement. If the match contains no LF and the next character is LF, it consumes that LF without checking the start of the match. `replace_all` uses split and join. These examples use literal escape sequences to show each line break.
+
+| Input | Match | Mode | Observed output | Intended output |
+|---|---|---|---|---|
+| `a\nx\nb` | `x` | Single | `a\nb` | `a\nb` |
+| `const label = prefix + suffix\nnext line` | ` suffix` | Single | `const label = prefix +next line` | `const label = prefix +\nnext line` |
+| `a\r\nx\r\nb` | `x` | Single | `a\r\n\r\nb` | `a\r\nb` |
+| `a\nx\nx\nb` | `x` | All | `a\n\n\nb` | `a\nb` |
+| `a\nfoo\nbar\nb` | `foo\nbar` | Single | `a\n\nb` | `a\nb` |
 
 ## Diff stats trap
 
@@ -59,11 +71,11 @@ Unified diff file headers also start with `---` and `+++`, while real content li
 +++flag
 ```
 
-Counting lines by "starts with `+` or `-`, except `+++` / `---`" can either count headers or miss real content. A safer local rule is: only count changed lines after a hunk header (`@@ ... @@`). File headers live before hunks; changed content lives inside hunks.
+A parser that excludes every line starting with `+++` or `---` drops both changes above. Count changes inside hunks after `@@ ... @@`. The current writer gets the counts directly from the line arrays after stripping their common prefix and suffix. It reports one deletion and one addition for this example, even if the displayed diff is truncated.
 
 ## Takeaways
 
-- Empty replacement is not just replacement; it often encodes deletion intent.
+- An empty replacement can encode deletion intent.
 - Whole-line deletion and inline deletion need separate tests.
 - Diff parsers do not need to be fancy, but stats should be hunk-aware.
 - Include marker-looking content such as `---flag` / `+++flag` in tests when validating unified diff counters.

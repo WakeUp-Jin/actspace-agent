@@ -2,9 +2,7 @@
 
 ## 是什么
 
-在事件驱动的 Agent Loop 中，用户 follow-up 不一定直接产生 `user/message`。ActSpace 的 follow-up 会先进入 Inbox，等 Agent Loop claim 后通过 `agent/inbox/spliced` 的 Surface append node 进入会话消息流。
-
-因此，`agent/inbox/spliced` 同时承担两种职责：队列生命周期记录，以及 claim 时的 Surface 消息发布。Renderer projection 必须读取 claim 事件携带的 Surface node，而不能只匹配 `user/message`。
+普通排队输入由 Task 认领并写 `user/message`。Inbox 通知可以通过 `agent/inbox/spliced` 的 `claim` 进入对话。二者的正文都在 `data.content`，由 `surfaceNode(event)` 派生用户节点。后台唤醒本身没有额外的用户消息，见[内容派生](../../design-docs/agent-plugin-runtime/agent-spec-surface-derived.md)和[队列认领](client-queue-server-inbox-handoff.md)。
 
 ## 为什么需要
 
@@ -12,19 +10,11 @@
 
 ## 怎么用
 
-```ts
-if (
-  event.type === "user/message" ||
-  (event.type === "agent/inbox/spliced" && data.operation === "claim")
-) {
-  const node = appendNode(event);
-  if (node?.kind === "user" && activeSurface.messageIds.has(node.messageId)) {
-    projectSurfaceNode(projected, node);
-  }
-}
-```
+[聊天投影](../../../packages/client/client/src/sessions/chat.ts)先处理通知，再判断节点是否在当前对话中可见。
 
-关键是只处理 `claim` 的 Surface append：`enqueue` 只是待处理队列，不应提前把同一条消息显示一次，否则会和 claim 后的消息重复。
+1. 通常入队只表示待处理。插件修改的结果通知需要立即反映审批状态，入队时就展示并记下消息 ID。
+2. 同一窗口里，已经显示的结果通知在 claim 时跳过。只拿到 claim 的窗口仍可以从该事件独立恢复正文。
+3. 其余 claim 和普通 `user/message` 都通过 `appendNode` 和 `activeSurface.showsMessage` 判断是否展示。模型读取与用户看到通知的时间可以不同。
 
 ## 核心要点
 
@@ -35,11 +25,11 @@ if (
 ## 常见陷阱
 
 - 只为 `user/message` 写 projection 分支，忽略 Inbox claim 的用户 Surface。
-- 把 `enqueue` 当作可见消息，导致 pending 和已 claim 消息重复。
+- 忽略插件修改通知的提前展示，或在同一窗口把它的 enqueue 和 claim 各显示一次。
 - 只测流式状态，不测 overlay 清理后的 durable snapshot。
 
 ## 自检问题
 
 1. 为什么 `AgentLoop` 已经 claim 了 Inbox 后，不一定还会产生 `user/message`？
-2. `enqueue` 和 `claim` 哪一个事件可以安全地进入 Conversation projection？
-3. 如果 claim 事件没有 Surface append node，projection 应该如何处理？
+2. 为什么同时拿到入队与认领的窗口，和只有认领的窗口，都应显示一次插件修改通知？
+3. 为什么单独加载 claim 可以推出用户节点？

@@ -6,7 +6,7 @@
 
 工具执行事实和用户可见展示必须分层：
 
-- Journal `tool/call.data.args`：记录原始工具参数，用于执行、恢复、日志和排障。
+- `tool/call.data.args` 用于恢复和排查。写入时会遮盖 `computer_use.text` 和 `remote_hand.args`，不可假定这些字段可回放。
 - `ToolUiPreview`：前端消息流使用的 view model，用于轻量展示工具动作。
 - React 组件：只消费 `ToolUiPreview` / `MessageBlock`，不反推工具参数，也不直接暴露内部工具名。
 
@@ -38,7 +38,7 @@
 
 - 工具日志行优先短、轻、可扫读。
 - 文件路径在 workspace 内显示相对路径，越界路径保留绝对位置；组件按自身布局折叠，不丢失定位信息。
-- 完整参数保留在原始工具参数、run log 和持久化事件中。
+- 预览不能替代执行参数，持久化事件和运行日志各自遵循脱敏规则。
 - 网络 URL 和搜索 query 本身通常是任务语义，可以保留完整参数。
 - 如果某个字段可能很长，优先由组件做视觉截断，不改变原始事实字段。
 - 展示文案使用产品动作词：`Read`、`Grep`、`Glob`、`Listed`、`Searched`、`Fetched`、`Edit`、`Write`、`Ran`。
@@ -46,12 +46,12 @@
 - 工具调用进行中阶段（`tool_started` 之后、`tool_finished` 之前）所有工具行使用统一的 B 方案 text shimmer：`text-faint` 底字 + `text-main` 墨色扫光，收到 `tool_finished` 后立即停止，不人为延长 running。详见 [中间消息区规范 - 运行中态](../frontend/front-中间消息区规范.md#运行中态)。
 - running 阶段后端 `tool_started.preview` 只推送当前能确定的最小字段（filePath / command / query），不传未生成的数值（diff stats、entryCount 等）；完成态字段在 `tool_finished` / 持久化事件中补齐。
 - `tool_finished` 是单个工具调用的完成事实。renderer 必须按 `toolCallId` 立即切换该工具的最终状态，不能为了最短动画时长等待同批其他工具完成；视觉平滑不能延迟真实生命周期状态。
-- **`tool_call_streaming` 事件契约**：首个参数分片只触发稳定动作占位；prepared 后一次发送完整摘要。Main 不再累积或解析可见 partial args，前端直接消费 typed preview。正文与 Thinking 保持流式，执行状态与结果继续实时更新。
-- **`subagent_event` 事件契约**：Agent 工具执行 SubAgent run 时，bridge emit `subagent_event { toolCallId, transcriptRef, event, preview }`，其中 `preview` 是完整 typed `AgentToolPreview`。renderer 只用它覆盖同一个 Agent block 的 running state，不解析 SubAgent 原始工具参数；历史由 Client 从 Journal 的 `tool/result` 和子会话引用重新生成 `tool_result.uiPreview`；后者是 UI 投影格式，不是落盘事实。
+- **工具更新**使用 `tool_call_streaming`。首个参数分片提供稳定占位，prepared 后补充摘要。写入与编辑可单独上报进度。前端直接消费类型化预览。
+- **子智能体更新**由 Client 把活动投影到父工具预览，仍用 `tool_call_streaming` 更新同一条目。旧 `subagent_event` 保留兼容读取，不能作为当前桥必发的事件。历史通过工具事实和子会话引用重建。
 
 ## v2 实时链路与结果顺序
 
-Core 的工具参数使用独立 `tool-call-delta`，不能复用正文 `assistant-delta`。AgentLoop 在 tool/call append 后发 prepared，在 Tools 真正调用 executor 前发 started，在 tool/result append 后发 finished。审批继续由现有 approvalRegistry 生产。Desktop `FixedRendererStreamAdapter` 经既有 agentStream IPC 发布 typed preview；通用 Session live/revision 不转发工具参数原文。
+工具参数走 `tool-call-delta`，与正文 `assistant-delta` 分离。准备完成、开始执行和结果提交对应 prepared、started、finished，拒绝或提前结束可能跳过 started。Client 的 `FixedRendererStreamAdapter` 生成流式预览，通用会话更新不转发参数原文。
 
 实时适配器与历史 Client 投影共用 `packages/client/client/src/sessions/tool-card.ts` 的纯 preview builder。参数阶段只显示稳定占位；prepared 一次补齐，finished 覆盖结果。正文中的合法 JSON 保持原文。
 
@@ -59,7 +59,7 @@ ToolRuntime 并行 body 结束后立即提交结果；OrderedToolCommitQueue 保
 
 Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和明确的终态标记（failed/denied/aborted），错误诊断放在可展开详情中，不能替代工具身份；使用 danger 主题 token，长诊断允许换行。失败的 Read 不打开文件，失败详情不复用旧成功预览。Bash 保留 denied/cancelled，Write/Edit/Delete 使用已有 failed/denied 组件并保留错误说明。
 
-服务恢复时按 `tool/recovery-outcome.outcome` 区分 `not-started`（未执行）和 `outcome-unknown`（已开始，结果未知）。Bash 保留命令和独立状态，未执行时带 `notExecuted: true`。其他工具用通用行显示工具名和中文结论。恢复事务提交后客户端重新取已提交快照，不根据断线、旧审批或模型侧提示推断结果。
+服务恢复时按 `tool/recovery-outcome.outcome` 区分 `not-started`（未执行）和 `outcome-unknown`（已开始，结果未知）。Bash 和 PowerShell 保留命令和独立状态，未执行时带 `notExecuted: true`。其他工具用通用行显示工具名和中文结论。恢复事务提交后客户端重新取已提交快照，不根据断线、旧审批或模型侧提示推断结果。
 
 ## 内置工具规范
 
@@ -109,7 +109,7 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 - `ToolUiPreview.kind`: `edit_diff`
 - `ToolUiPreview.filePath`: workspace 内相对路径，例如 `src/index.ts`
 - `ToolUiPreview.additions` / `deletions`: 结构化修改统计。
-- 流式阶段（dispatched → argsProgress → executing）后端持续推 `tool_call_streaming` + `tool_started`，prepared 前路径保持占位，完整参数到达后一次更新实际路径，前端 `MessageBlock.status` 一直是 `running`，渲染为单行 + shimmer 闪光，生成时每秒至多显示一次 `new_string` 的字符量（不包含 `old_string`），prepared 显示“准备保存”，executing 显示“正在保存”，不显示 chevron、增删统计或 content 预览。
+- 流式阶段（dispatched → argsProgress → executing）Client 投影 `tool_call_streaming` + `tool_started`，prepared 前路径保持占位，完整参数到达后一次更新实际路径，前端 `MessageBlock.status` 一直是 `running`，渲染为单行 + shimmer 闪光，生成时每秒至多显示一次 `new_string` 的字符量（不包含 `old_string`），prepared 显示“准备保存”，executing 显示“正在保存”，不显示 chevron、增删统计或 content 预览。
 - 为什么不流式 content：edit 的 diff 需要「文件原内容 + old_string 定位 + new_string 替换」三者全齐才能生成有定位的 unified diff，LLM 流式只能拿到 old/new 两段无上下文文本，强行展示会误导用户。共享 preview builder 在执行前不伪造 diff；参数扫描器只累计新内容字符数。
 - 流式 `tool_finished` 后切换为 `status: completed`，渲染折叠态 `Edit index.ts +3 -1 ›`，点击展开完整 diff。
 - diff 由 filesystem-write 的 `createUnifiedDiff` 生成，包含上下文行。
@@ -118,7 +118,7 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 - `ToolUiPreview.additions` / `deletions` 必须只统计 unified diff hunk 内的真实 `+` / `-` 行，不统计 `---` / `+++` 文件头，也不能漏算内容本身以 `---` 或 `+++` 开头的变更行。
 - 当前路径由 `packages/fs/tool-fs-write/src/node-ports.ts` 生成 diff 和统计；统计经 `tool/result.data.detail` 中 label=`result` 的结构化值进入 `packages/client/client/src/sessions/tool-card.ts`，diff 文本来自该结果的 `modelOutput`。不能恢复已退役的 scheduler `postProcess` / `ToolResult.structured` 接口。
 - `ToolUiPreview.status`: `pending` / `running` / `completed` / `failed` / `denied`（与 `delete` 一致）。失败/拒绝时错误说明放 `errorMessage` 字段，**不**复用 `diff` 字段承载错误文本。
-- 越界写入审批：目标路径在 workspace 外时权限检查器返回 `ask`，前端复用 `FileDiffBlock` 渲染审批卡片（`status: pending` + `approvalRequestId` + `reason`），用户 `Allow` / `Skip`；拒绝后展示 `Denied edit xxx.md`。
+- 工作区外写入是否进入审批由[权限模型](../execution-safety/agent-tool-permission-model.md)、资源范围和已有授权共同决定。进入人工审批时用 `FileDiffBlock` 展示待处理状态、请求 ID 和原因，拒绝后标记未执行。
 - 前端使用 `FileDiffBlock` 折叠式组件，与 `write_file` 共享同一组件，无 icon，左边缘与 Read / Grep 等工具行对齐。
 
 ### `write_file`
@@ -143,14 +143,14 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 - session 恢复只恢复最终事实态（completed / failed / denied）；pending 审批依赖运行态 pending approval 事件恢复，不从历史里猜测。
 - 展示路径遵守 workspace 相对路径规则；完整参数保留在 Journal `tool/call.data.args`。
 
-### `bash`
+### `bash` 与 `pwsh`
 
 - `ToolUiPreview.kind`: `bash`
 - 折叠态使用 `commandPreview`。
 - 展示：`Running pnpm test`、`Ran pnpm test`、`Denied rm -rf ...`。
 - 完整 `command` 只在展开态展示。
 - 完成态的普通 `sandboxed: true` 信息放入详情，`sandboxed: false` 的 `真实环境` badge 仍在主行；pending 审批继续显示计划环境。这些可选展示字段只有明确事实来源时才使用；当前 Client builder 不从 summary 重建 sandboxed/exitCode，缺失时不推测。
-- 主行只呈现状态动作和命令，耗时、退出码、完整错误与旧标题保留在详情。Main 使用稳定的 Bash 标题；不从 summary 反解析元数据。未执行时不展示遗留输出或成功退出码。
+- 主行只呈现状态动作和命令，耗时、退出码、完整错误与旧标题保留在详情。Client 按命令类型生成 Bash 或 PowerShell 标题，不从 summary 反解析元数据。未执行时不展示遗留输出或成功退出码。
 - 审批 pending 时 badge 表示计划执行环境，最终 preview 以 executor 返回的实际环境覆盖；权限拒绝使用 `notExecuted: true` 展示 `未执行`。
 - hard reject 的模型回填必须明确说明“执行前拒绝、没有创建审批请求”，不能只返回含糊的 dangerous 文案让模型误以为仍可审批。
 
@@ -178,11 +178,9 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 - `ToolUiPreview.kind`: `image_generation`。
 - running 与 completed 都使用 Read 同级的单行工具日志，不使用图标、外围卡片或聊天区缩略图。
 - 参数顺序为动作词、size、数量、prompt preview、model；整行使用视觉截断，完整参数仍保留在 tool call 与 preview 契约中。
-- completed / partial 产生的本地图片由 turn 级 `Artifacts` 组件聚合；组件必须等当前 `agent_run_finished`、最终回复完成后再发布，工具行只表达执行事实，不承担产物浏览。
-- 点击图片必须通过 main/preload 的 Session Artifact 读取通道，renderer 不拼接 `file://`，不从绝对路径直接读盘。
-- 产物行的完整路径只在悬浮 Tooltip 中显示；右键系统操作必须由 main 侧按 session artifacts 或 workspace realpath 边界重新解析，不信任 renderer 传入的绝对路径。
-- 失败或 warning 使用工具行内 bounded disclosure 展示；hover 只作为辅助，不是查看错误的唯一方式。Provider 返回 HTML 或非法 JSON 时先在 main 侧归一化为稳定的 `IMAGE_GENERATION_INVALID_RESPONSE` 错误，不把原始 HTML body 写入 Journal。
-- `tool_finished` 仍按 `toolCallId` 立即更新该行，但它不是发布 turn 级产物的信号；产物栏只消费 completed / partial 的最终图片引用，并将后续成功 Delete 视为对本轮文件输出的撤销。
+- `TurnOutputArtifacts.tsx` 汇总已完成或部分成功的生成图片及其他工具的图片产物，按引用去重。工具行反映单次执行状态，产物栏按轮次展示图片。
+- 点击图片经桌面桥读取所属 Host 的会话产物。UUID 形式的引用显示图片名，悬停也不显示本机绝对路径。菜单的本机和远端分流见[图片生成](agent-image-generation-tool.md)第 12 节。
+- 错误在工具行内提供有界详情，不能只靠悬停查看。Host 图片生成端口将非法响应归一为 `IMAGE_GENERATION_INVALID_RESPONSE`，不得把原始 HTML 正文写进 Journal。
 
 ### `agent`
 
@@ -190,16 +188,16 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 - 对外工具名是 `agent`，用户可见名是 `Agent`。
 - `ToolUiPreview` 必须是 `AgentToolPreview`，包含 `description`、`status`、`subagentType`、`displayText`，执行中可带 `recentEvents` 和 `transcriptRef`，完成态带 `summary`、`stats`、`transcriptRef`。
 - 展示：主消息流渲染为可点击 `AgentRunBlock`，而不是普通单行工具日志；点击打开右侧 SubAgent transcript panel。
-- `actspace.explore` 与通用 `actspace.agent` 均使用右侧 SubAgent transcript panel；Explore 不在主消息流内联展开。
-- running 更新来自 `RuntimeStreamEvent.subagent_event.preview`。`recentEvents` 只展示最近 3-5 条 transcript 摘要，完整 transcript 通过 `transcriptRef` 读取。
+- 当前本地 `agent` 工具用 `agent_preset` 区分 `explore` 和 `general`。[委派工具](../collaboration/agent-subagent-runtime.md)使用子智能体事实关联活动。名称分支兼容旧 `delegation/*` 记录，当前 `agent` 在缺子会话数据时也可走该回退。
+- 执行中只聚合活动和模型等有界信息。完整记录由 `transcriptRef` 定位，主消息流不内联整份子会话。
 - 主 Session 持久化 `tool/call`、`tool/result` 和委派关联；Client 重建最终 preview。子 Session 保存自己的 transcript，不展开复制到父 Journal。
-- `modelOutput` 给主 Agent 使用，必须是短 summary + stats + transcript ref；完整 transcript 只服务 UI 回放和排障。
+- 同步委派的 `modelOutput` 给主 Agent 提供状态、记录路径和有界结论，不保证包含统计。完整记录通过相应入口另读。
 
 ## 新增工具检查清单
 
 - 工具声明、执行器与权限契约放在对应 `packages/<能力>/tool-<名>/`，在 manifest/组合中接入；不注册到已删除的 engine extractor。
 - Journal `tool/call`、`tool/result` 保留执行事实；Client `packages/client/client/src/sessions/tool-card.ts` 统一生成 `ToolUiPreview`，`chat.ts` 负责历史消息投影。
-- Desktop `apps/desktop/src/main/runtime-v2/fixed-renderer-stream-adapter.ts` 负责把实时事实转换为既有 typed stream IPC；子任务活动在相邻 `subagent-activity.ts` 聚合。
+- 实时投影由 `packages/client/client/src/live/stream-adapter.ts` 实现，子任务活动在同目录 `subagent-activity.ts` 聚合。Desktop 的 `apps/desktop/src/main/runtime-v2/fixed-renderer-stream-adapter.ts` 仅从 `@actspace/client/live` 转导出适配器。
 - 参数生成、prepared、running 和 finished 使用同一展示语义；终态不可被迟到进度覆盖。Renderer 消费 typed preview，不解析原始参数 JSON。
 - 流式文本保持独立；需要参数生成进度时使用明确字段，不另造事件总线，不把部分参数当作执行结果。
 - 验证实时展示、持久化恢复、失败/拒绝、迟到事件和产物访问；不能只测正常完成截图。

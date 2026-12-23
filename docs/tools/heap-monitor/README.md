@@ -54,7 +54,7 @@
 
 3. 在 app 里做要测的操作。尽量和上一轮做同样的事：同样的会话数、同样的提问，自动审查和子 Agent 开关也和上一轮一致。这样两轮的数字才能比。
 
-4. 在录制的终端按 Ctrl+C。三个进程的最后一段采样都会存下，app 接着跑。
+4. 保持应用运行，在录制终端按 Ctrl+C。核对 `main`、`renderer` 和 `service` 各自的「分配采样已保存」消息和输出目录。未连上的进程没有采样文件，已断开的连接可能缺最后一段。
 
    直接退出 app 也可以：主进程和服务进程的最后一段会存下，界面进程的最后一段拿不到（它退出时不等记录器）。要界面进程的完整数据，先按 Ctrl+C 再退出 app。
 
@@ -90,8 +90,8 @@ node $A top tmp/heap/run9 renderer --filter=components/messages
 # 某个函数的分配是从哪些调用方来的（往上 5 层）
 node $A callers tmp/heap/run9 service '^readEvents$' --depth=5
 
-# 两轮对比（按函数的包含分配）
-node $A compare tmp/heap/run8 tmp/heap/run9 service --top=30
+# 两轮都录到了服务进程时，按函数对比包含分配
+node $A compare tmp/heap/run9 tmp/heap/run10 service --top=30
 ```
 
 进程写 `main`、`renderer` 或 `service`。
@@ -103,7 +103,7 @@ node $A compare tmp/heap/run8 tmp/heap/run9 service --top=30
 - **数字的含义：** 是采样期间**累计分配**了多少，不是常驻内存。分配多会让 GC 更频繁、CPU 更高、线程延迟更大。常驻内存看 `summary` 里的堆和 RSS。
 - **对比两轮：** 两轮的工作量不同时（时长、请求数、自动审查次数），合计分配不能直接比，要按具体函数比，或者除以请求数。服务进程每启动一次就要分配一批，中途重启过的那一轮，这部分算了几遍：`samples.jsonl` 里 `service.pid` 变了几次，就是重启了几次。录到多少还看记录器连上得早晚：它每 0.5 秒看一次服务进程的端口，连上之前的分配录不到。2026-12-23 在 Linux 开发机上用空数据目录量，赶在服务进程加载模块之前连上时约 180 MB，晚一步连上时约 120 MB。
 - **跨版本对比：** 函数名后面跟的是文件名，不带目录和行号，例如 `readEvents event-history.js`。不同包里同名的文件会合在一起，按函数名找。
-- **2026-12-13 之前的轮次：** run1–run8 里 Agent 循环在主进程，和现在对比时，旧的一轮看 `main`，新的一轮看 `service`。
+- **2026-12-13 之前的轮次：** run1–run8 里 Agent 循环在主进程，和现在对比时，分别用 `top` 或 `callers` 看旧轮的 `main` 和新轮的 `service`。`compare` 只接受一个进程名，两轮都要有对应的采样文件。
 
 ## 连着调试器的进程退不掉
 

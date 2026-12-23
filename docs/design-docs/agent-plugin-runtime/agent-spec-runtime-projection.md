@@ -121,7 +121,7 @@ Plugin 只能贡献后端定义、执行结果和可选的 JSON-safe renderer hi
 
 ### 4.1 顶层合同
 
-所有工具都必须能投影为 `ToolProjectionV1`。字段名称和状态值是稳定 Host ABI。
+当前公开类型是 [RuntimeToolView](../../../packages/util/shared/src/runtime-v2/projection.ts)。本节用简化的 `ToolProjectionV1` 说明共有字段，审批信息和远端工具来源按公开类型选填。
 
 ```ts
 type ToolProjectionStateV1 =
@@ -129,7 +129,9 @@ type ToolProjectionStateV1 =
   | "completed"
   | "failed"
   | "denied"
-  | "aborted";
+  | "aborted"
+  | "not-started"
+  | "outcome-unknown";
 
 type ToolRunningPhaseV1 =
   | "validating"
@@ -175,15 +177,15 @@ Normative rules：
 - `pluginId + name + callId` 在所有更新中保持不变；`agentRunId` 标识当前 Agent run，不是 Runtime process id；
 - `running` 时 `phase` 必须非空，terminal state 时必须为 `null`；
 - `running` 时 `finishedAt`、`durationMs` 和 `modelOutput` 为 `null`；
-- terminal state 必须有 `finishedAt`、非负整数 `durationMs` 和非空 `modelOutput`；
+- 终态带 `finishedAt`。恢复补记时可无有效时长或工具输出，大型结果也可按需读取。
 - `summary` 在所有状态都存在，必须是短、已脱敏、可直接 generic 展示的文本；
 - `detail` 和 `artifacts` 使用空数组而不是 `undefined`；
-- `failed`、`denied`、`aborted` 必须有 `failure`；`completed` 的 `failure` 必须为 `null`；
+- `failure` 可为空，不能只用它反推状态。未分发的恢复项没有失败对象，结果未知的恢复项带 `outcomeUnknown: true`。
 - `renderer` 永远可删除；删除后 generic DTO 仍必须完整可用。
 
 ### 4.2 Duration
 
-`startedAt` 是 Core 接纳 call lifecycle 的 wall-clock 时间。`durationMs` 使用 Runtime monotonic clock 从接纳到 terminal candidate ordered commit 计算，持久化后不再根据 `startedAt / finishedAt` 重算。
+运行投影的 `startedAt` 取工具调用事件时间。普通终态的[投影转换](../../../packages/core/runtime/src/projection/tool-dto.ts)用结束与开始时间之差计算 `durationMs`，时间不可解析或差值为负时返回 `null`。[恢复补记](../../../packages/core/runtime/src/projection/durable-session.ts)使用恢复事件的时间作为 `finishedAt`，`durationMs` 为 `null`。
 
 Running UI 可以用本地时间显示临时 elapsed，但不能把它写回 DTO。系统休眠、wall clock 回拨和跨进程恢复不得产生负 duration。
 
@@ -272,7 +274,7 @@ interface ToolFailureProjectionV1 {
 
 `message` 是已脱敏的用户可见说明。原始 Error、stack、cause 和 stderr 不进入 generic DTO；它们只能进入受控、脱敏 diagnostics。
 
-`outcomeUnknown: true` 时 `state` 必须是 `failed`，不能标成 `aborted`。UI 必须明确避免自动重试提示；用户显式重做会创建新 `callId`。
+`outcomeUnknown: true` 时保留 `outcome-unknown` 状态，避免自动重试。核实外部结果后，用户显式重做会创建新 `callId`。
 
 ## 5. Tool 状态机
 
@@ -282,7 +284,13 @@ stateDiagram-v2
   running --> completed: ordered commit succeeds
   running --> failed: validation/body failure committed as terminal
   running --> denied: policy/approval/capability deny
-  running --> aborted: confirmed cancellation without unknown side effect
+  running --> aborted: cancellation
+  state "not-started" as NotStarted
+  state "outcome-unknown" as Unknown
+  running --> NotStarted: recovered before dispatch
+  running --> Unknown: result unavailable
+  NotStarted --> [*]
+  Unknown --> [*]
   completed --> [*]
   failed --> [*]
   denied --> [*]
@@ -444,7 +452,7 @@ Tool renderer hint 永远是 optional enhancement，不能声明 required。一�
 
 - 默认 stdout 仍只输出最终 Agent 文本；
 - `--json` 输出 invocation final result，可以包含最终 durable tool projections，但不混入 diagnostics；
-- `--jsonl` 使用有 `kind + schemaVersion` 的 envelope 输出 live projection 与最终结果；
+- [CLI 的 `--jsonl` 输出](../../../apps/cli/src/cli.ts)每行一个对象，实时事件行写作 `{ type: "runtime_event", event }`，最终结果行写作 `{ type: "run_result", result }`。先按外层 `type` 区分，再读取内层负载。
 - diagnostics 写 stderr；
 - 非 TTY 环境不输出 spinner、颜色控制字符或未结构化 progress。
 
@@ -467,12 +475,8 @@ Desktop 与 CLI run 可以有不同排版，但不能改变 DTO 状态、failure
 
 ### 10.2 取消
 
-- body 前确认取消：terminal `aborted`；
-- body 中 executor 确认安全停止：terminal `aborted`；
-- body 是否产生外部结果无法确认：terminal `failed` 且 `outcomeUnknown=true`；
-- terminal commit 后的取消不改变 projection；
-- approval deny 使用 `denied`，不是 `aborted`；
-- Runtime shutdown 导致的 cooperative cancel 使用同一规则，不引入 Host 特例。
+- 取消通常得到 `aborted`，人工审批环节也可能返回 `denied`。显式结果未知的取消优先显示 `outcome-unknown`。行为见[工具终态](agent-spec-tool-runtime-abi.md)第 9 节。
+- 已经提交的终态不因后续取消而改写。远端执行器报告的审批或策略拒绝可由[工具投影](../../../packages/core/runtime/src/projection/tool-dto.ts)映射为 `denied`。
 
 ### 10.3 插件卸载与 Runtime restart
 
@@ -485,12 +489,7 @@ Desktop 与 CLI run 可以有不同排版，但不能改变 DTO 状态、failure
 
 ### 10.4 Cold recovery
 
-Runtime 重启后不恢复旧 live progress。Session repair 根据 Journal：
-
-- call 尚未越过 dispatch boundary：追加 `aborted/not-started` 终态；
-- 已越过 dispatch boundary 但无 terminal result：追加 `failed/OUTCOME_UNKNOWN`；
-- 已有 terminal event：保持原状态，不重复提交；
-- repair 后重新生成 Durable Projection，再允许 Host resume。
+Runtime 重启后不恢复旧 live progress。按[事件模型](agent-spec-dsh-event-model.md)第 6 节的分发标记分类。未分发时，`tool/recovery-outcome` 的 `not-started` 原样投影为「未执行」。已分发但无结果时，`outcome-unknown` 原样投影为「已开始，结果未知」。已结调用保留原状态，不再补记。修复完成后再由 Journal 重建投影。
 
 ## 11. Redaction 合同
 
@@ -522,7 +521,7 @@ Runtime 重启后不恢复旧 live progress。Session repair 根据 Journal：
   "agentRunId": "run_01",
   "turnId": "turn_01",
   "stepId": "step_02",
-  "pluginId": "actspace.filesystem-write",
+  "pluginId": "actspace.filesystem-read",
   "name": "read_file",
   "callId": "call_07",
   "state": "completed",
@@ -605,27 +604,25 @@ Runtime 重启后不恢复旧 live progress。Session repair 根据 Journal：
   "agentRunId": "run_01",
   "turnId": "turn_03",
   "stepId": "step_01",
-  "pluginId": "actspace.filesystem-write",
+  "pluginId": "actspace.shell-tools",
   "name": "bash",
   "callId": "call_19",
-  "state": "failed",
+  "state": "outcome-unknown",
   "phase": null,
   "startedAt": "2026-08-22T10:02:00.000Z",
   "finishedAt": "2026-08-22T10:02:05.000Z",
-  "durationMs": 5000,
+  "durationMs": null,
   "argsSummary": {
     "text": "Run command [redacted]",
     "fields": [{ "name": "command", "value": "[redacted]", "redacted": true }]
   },
-  "modelOutput": [
-    { "type": "text", "text": "The command outcome could not be confirmed after runtime interruption." }
-  ],
-  "summary": "Command outcome is unknown",
+  "modelOutput": null,
+  "summary": "已开始，结果未知",
   "detail": [],
   "artifacts": [],
   "failure": {
-    "code": "OUTCOME_UNKNOWN",
-    "message": "The runtime stopped after the side-effect boundary.",
+    "code": "TOOL_OUTCOME_UNKNOWN",
+    "message": "已开始，结果未知",
     "retryable": false,
     "outcomeUnknown": true
   },
@@ -654,10 +651,10 @@ Runtime 重启后不恢复旧 live progress。Session repair 根据 Journal：
 
 ### 13.3 Generic DTO 与状态机
 
-- 五种 state、phase/nullability、duration 和 failure 组合通过 schema 验证；
+- 七种 state、phase/nullability、duration 和 failure 组合通过 schema 验证；
 - body 先完成但未轮到 ordered commit 时仍显示 running/finalizing；
 - denied、aborted、failed 都生成非 dangling model output；
-- `OUTCOME_UNKNOWN` 永远是 failed 且不提供自动重试；
+- 结果未知保留 `outcome-unknown`，不提供自动重试。
 - Desktop 与 CLI run 对相同 Journal facts 输出相同语义字段。
 
 ### 13.4 Renderer allowlist
@@ -682,7 +679,7 @@ Runtime 重启后不恢复旧 live progress。Session repair 根据 Journal：
 - 新 Runtime instance 无法更新旧 `callId`，只能在 Session repair 后开始新 call；
 - lease timeout 只产生 diagnostic，不伪造 terminal state；
 - restart 后不重放旧 live progress；
-- dispatch boundary 后缺 terminal 的 repair 投影为 failed / outcome unknown。
+- 分发后缺少终态的恢复结果投影为 `outcome-unknown`，未分发则为 `not-started`。
 
 ## 14. 实施时仍需确定的机械细节
 
@@ -705,52 +702,31 @@ Runtime 重启后不恢复旧 live progress。Session repair 根据 Journal：
 
 Journal 是唯一事实源。Projection、Global Index、Window Index 和 Client store 都必须可删除、可重建，不能参与 Agent resume 或 canonical export。
 
-每个读模型显式携带自己的水位，Runtime observation 已通过 Desktop IPC 暴露：
+`RuntimeSessionObservation.watermarks` 集中记录各读模型的水位。类型见[共享投影定义](../../../packages/util/shared/src/runtime-v2/projection.ts)。
 
 ```text
 acceptedThroughSeq   当前进程已接受的 Journal prefix
-durableThroughSeq    Persistence barrier 已确认的 prefix
+durableThroughSeq    会话句柄的 durableSeq，缺失时取 projectionThroughSeq
 projectionThroughSeq Session Projection 覆盖的 prefix
-  windowThroughSeq     当前 Window observation 的尾部
-indexGeneration      Global Index 自身的发布代次
+windowThroughSeq     当前 Window observation 的尾部
+indexGeneration      全局索引发布代次，当前固定为 null
 ```
 
-accepted 与 durable 不合并。对外宣称“已持久化”的 API 必须经过 flush barrier。
+[会话控制器](../../../packages/core/runtime/src/session/session-controller.ts)在没有对应读数时会用投影进度填充接受和持久化水位。单看这两个数值无法确认临时会话是否落盘。对外承诺持久化的接口必须等到存储完成 flush。
 
 ### Global Aggregate
 
 会话的 `updatedAt` 从 `createdAt` 起算，按日志顺序取最后一个非 `session/end-seed` 事件的时间。收尾记录仍推进 `throughJournalSeq`。Runtime、客户端增量、列表索引与转录的最后活动时间遵循同一规则，正常退出不会把旧会话移到顶部或标成未读。列表投影 v2 在首次读取旧索引时按会话分批重建，保留使用统计游标。
 
-Global Index 保存每个 Session 的摘要贡献，并用新水位替换旧贡献。它不保存完整消息，也不作为 Agent resume 输入。Usage Index 保存按 Session 水位校验的 `UsageActivityRow[]`，统计页从这些行聚合，缺失时才回到 Journal replay。
+Global Index 保存每个 Session 的摘要贡献，并用新水位替换旧贡献。它不保存完整消息，也不参与 Agent resume。用量统计由独立服务查询派生索引，追赶与有界回退见[存储设计](../core-data-storage-design.md)第 15、16 节。
 
-```ts
-type GlobalSessionSummary = {
-  sessionId: string
-  throughJournalSeq: number
-  summaryVersion: number
-  createdAt: string
-  updatedAt: string
-  workspaceRoot: string | null
-  profileId: string
-  title: string | null
-  pinned: boolean
-  archived: boolean
-  completedTurnCount: number
-  usage: RuntimeUsageSummary
-  accessState: SessionAccessState
-}
-```
+全局摘要字段以 [`RuntimeGlobalSessionSummary`](../../../packages/util/shared/src/runtime-v2/projection.ts) 为准。必填项包括会话身份、日志水位与摘要版本、时间、工作区根目录、Profile、`agentForm`、标题、置顶和归档状态、已完成轮数、用量、访问状态及可为 `null` 的 `lineage`。工作树、模式与修订号、工程师标记、归属 Agent 和 Space 等是可选信息。
 
 Usage 页面还需要按日、模型、请求状态的活动 bucket；不能只保存 total token/cost。未知费用、币种和失败请求必须保留。
 
-规则：
+[索引](../../../packages/session/session-projection-cache/src/global-index.ts)按会话保存 `throughJournalSeq`。写入摘要时只拒绝序号更小的更新，同一序号可以覆盖。索引写入失败不阻塞 Journal 追加与恢复，删除索引后可从会话投影重建。
 
-- 每条摘要独立保存 `throughJournalSeq`；
-- 同一 Session 只接受更高水位或更高 `summaryVersion`；
-- 缺失、损坏、版本不匹配时只重建该 Session；
-- Index 写入失败不阻止 Journal append 或 recovery；
-- 删除 Index 后从 Session Projection 重建；
-- 当前 Global Index 首次构建会遍历所选 Provider 的 Session，并读取一致快照生成摘要；后续查询复用内存索引。不能据此承诺冷启动无需读取全部 Journal。
+[摘要缓存](../../../packages/session/session-projection-cache/src/summary-store.ts)文件不可读、格式版本或缓存键不匹配时，整份缓存失效。首次构建全局索引时，Runtime 枚举会话，优先为未打开且 Journal 指纹匹配的会话复用摘要。已打开或未命中的会话走 `readModel`。冷启动读取多少 Journal 取决于缓存命中情况。
 
 ### Session Projection Registry
 
@@ -763,7 +739,7 @@ Host Registry 是完整 Session Projection 的唯一生产驱动器。领域只�
 | `metadata` | title、pinned、archived | Global、Client |
 | `todos` | `plugin/actspace.todo/todo-write` | Client |
 | `sessionStats` | turn、step、compaction | Client |
-| `providerUsage` | request/assistant/step usage | Global、Client |
+| `providerUsage` | 主请求、失败重试及辅助请求的用量事实 | Global、Client |
 | `pendingInbox` | Inbox enqueue/claim/discard | Client |
 | `delegations` | delegation lifecycle | Client |
 | `surface`、`tools` | Journal Surface、tool lifecycle | Window support |
@@ -783,32 +759,33 @@ Definition 必须满足：
 - full replay 与 incremental apply 结果一致；
 - 可选的 `applyMany(state, events)` 一次折叠一串事件：返回值必须等于从 `state` 起对 `events` 逐条 `apply` 的结果，逐条会抛错的事件串它也要抛错。`apply` 每次都要复制整份 state 的 reducer 才需要它。
 
-2026-10-18：`providerUsage` 的 `stateVersion=2`，累计 Token 和费用增量维护；Step 结束释放请求关联与用量纠正缓存。已知零费用与未知费用分别处理；旧 checkpoint 版本不匹配时重建。
+`providerUsage` 由 [Session 投影](../../../packages/session/session-projection/src/facts.ts)注册，当前 `stateVersion=3`。除主请求终态，还处理 `llm/retry` 和 `llm/auxiliary-end`。Step 收尾释放关联状态，已知零费用与未知费用分开处理。检查点版本不符时重建。
 
 ### Window Presentation
 
-Host 提供有界 raw event window，Client 为 Chat、Trajectory、Tool Card 分别建立展示投影：
+Runtime 返回有界事件窗口。Host 为远端调用限制窗口大小，客户端分别构建聊天、轨迹和工具卡片的展示投影。
 
 ```ts
-type SessionEventWindow = {
-  sessionId: string
-  fromSeq: number
-  throughSeq: number
-  journalThroughSeq: number
-  beforeSeq: number | null
+type RuntimeEventWindow = {
   events: readonly SessionEventEnvelopeV1[]
-  deferredDetails: readonly DeferredDetailRef[]
-  support: readonly WindowSupportFact[]
+  fromSeq: number
+  throughJournalSeq: number
+  beforeSeq: number | null
+  turnOffset: number
+  requestOffset: number
+  support?: readonly RuntimeWindowSupportFact[]
+  deferredDetails?: readonly RuntimeDeferredDetailRef[]
 }
 ```
 
-Window 规则：
+读取窗口时按调用入口区分预算。`maxWindowBytes` 实际按 `JSON.stringify` 的字符串长度计算。
 
-- 默认按完整 Turn 分页（每页 20 个 Turn），同时受事件数（默认 2000，调用方可降低）和 JSON 字节数（默认约 2 MB）限制；
-- 历史页（非 `afterSeq`、非 `includeToolDetails`）先剔除展示用不到的负载再计上限：已有 `assistant/message` 定稿的消息不再携带其 `assistant/chunk` 流式增量（只有旧会话还有 chunk，新会话不再写入，见[流式输出规范](agent-spec-live-assistant-stream.md)）；`request/context` 已足够小，原样保留；窗口不从头开始时，把窗口起点之前最近一条 `request/system-prompt` 和 `request/tools` 放到窗口最前面（不占事件与字节预算），轨迹的「系统」行和工具 Schema 因此始终有内容（[请求记录规范](agent-spec-request-record.md) §7）。2026-09-26 本机 59 个会话统计：chunk 占 journal 事件约 97%，request/context 占字节约 22%，精简前 55/59 个会话首页装不下一轮完整 Turn；
+- [Runtime 直接读取](../../../packages/core/runtime/src/session/session-controller.ts)默认每页最多 20 轮，事件上限 2,000，序列化长度默认上限 2,000,000。调用方可降低预算，至少保留一条事件。
+- [Host 会话插件](../../../packages/host/agent-host/src/plugins/sessions.ts)对 `sessions.observe` 和 `sessions.page` 设定 100 条事件、262,144 个字符串单元的预算。`sessions.page` 可进一步下调。桌面端经该接口读取时使用这组限制。
+- 读取历史页时，若未指定 `afterSeq` 且未要求完整工具详情，已定稿消息的旧 `assistant/chunk` 会在计算预算前剔除。起点之前最近的 `request/system-prompt` 和 `request/tools` 会补在页首，供轨迹恢复该页开头的请求上下文。这两条补充记录不占分页预算，详见[请求记录规范](agent-spec-request-record.md)第 7 节。
 - 超大 Turn 可以在 Turn 内续页；
-- Surface replacement、跨页工具关联和请求关系进入 support；
-- 大型 args/result/detail/artifact 返回 `DeferredDetailRef`，详情必须按 `sessionId + callId/artifactId` 读取并重新执行 redaction；
+- 当前 `support` 只包含可用的 `surface.replaceGeneration` 和本窗口内按 `callId` 分组的 `tool-call` 事件序号。调用方不能假定已包含请求关系或跨页关联。
+- 当前 `deferredDetails` 只生成 `kind: "tool"`，按 `sessionId` 与 `callId` 读取完整工具详情。共享类型预留的 `artifact` 引用尚未在这里生成。
 - prepend、append、replace 按 seq 和 message/call identity 去重；
 - 加载历史页不能修改 Session Projection 的 title、todo、usage 或 activity。
 
@@ -819,16 +796,20 @@ Chat 读取 Surface 和 Host facts；Trajectory 保留 raw events、source、sur
 Host 已提供一次性 observation，避免 Desktop 先读 snapshot、再读 events、最后自行猜测一致性：
 
 ```ts
-type SessionObservation = {
+type RuntimeSessionObservation = {
+  kind: "session-observation"
+  schemaVersion: 1
   sessionId: string
-  acceptedThroughSeq: number
-  durableThroughSeq: number | null
-  projection: SessionProjectionSnapshot
-  window?: SessionEventWindow
+  projection: RuntimeSessionProjectionSnapshot
+  snapshot: RuntimeSessionSnapshot
+  window?: RuntimeEventWindow
+  activeMessageIds: readonly string[]
+  deferredToolCalls: readonly string[]
+  watermarks: RuntimeReadModelWatermarks
 }
 ```
 
-`RuntimeDesktopSessionProjection` 由同一次 observation 生成，供固定 UI 使用；renderer 不得再自行组合完整 snapshot 与独立事件读取。
+`RuntimeSessionController.readObservation` 调用一次 `readProjection`，将返回值中的投影、水位和窗口组装成 observation。Renderer 使用同一次读取的数据，避免自行拼接不同时间的快照与事件。
 
 Projection 和 window 必须来自同一读取切面。并发 append 时整体重试或明确进入下一次 observation。
 
@@ -846,12 +827,14 @@ Runtime 的 SessionReadModel 组合 Surface、tool lifecycle、workspaceRoot、u
 
 `RuntimeSessionController.readProjection` 返回全会话水位、snapshot/values、window、activeMessageIds 和 deferredToolCalls。用户 Task 消息可以位于 turn/start 前；历史页尾不能覆盖最新 facts。大工具传输裁剪不修改 Journal 原文；完整导出不得只复制已加载页。
 
-ClientSessionStore 按 sessionId 管理 facts/window/live overlay，请求 generation 防旧响应覆盖新状态；equal-seq same-value 幂等，equal-seq conflict 触发 resync。Desktop main 负责传输和 live adapter（权限在服务里判断），renderer 共用一个 Session store。Chat、Trajectory、Tool Card 各自展示，不创建独立历史文件。
+[ClientSessionStore](../../../packages/client/client/src/sessions/session.ts)按会话和历史代管理快照、窗口和实时显示，请求代数用于拦截迟到的读取。整包与已有快照同水位且已有投影非空时，值冲突会标记 `stale` 和 `liveGap`。单项更新允许同水位覆盖，已处理的 Journal 更新可以直接忽略。编辑回退后按新历史重置，见[投影水位与会话隔离](../../learnings/2026-08/20260830-session-projection-revision-and-client-store.md)。
+
+Desktop main 负责传输和实时适配，服务判断权限。聊天、轨迹与工具卡片共用会话数据，各自展示。
 
 
 ### 轨迹的上下文来源与子会话工具（2026-10-18）
 
-- 请求快照的 `contextSections` 保留 `id/owner/order/content/provenance`，`contextModelFacts` 保留模型事实的贡献者身份。它们与全文一起参与历史窗口首份/变化份保留，其余沿用 `promptUnchanged`。适配器改写后无法对应来源、或新增元数据超过预算时，字段为 null，界面回退全文，不解析文字猜来源。
+- [轨迹构建器](../../../apps/desktop/src/renderer/trajectory/builder.ts)按请求序号取当时生效的最近两类记录。由 `request/system-prompt` 的 `sections` 和 `modelFacts` 派生详情里的 `contextSections`、`contextModelFacts` 和完整提示词，从 `request/tools` 读取工具。两类记录都缺失时不生成提示详情。
 - 固定系统提示词只比较固定 system 来源；规则、技能目录、已加载技能、运行信息按来源生成首次、更新、移除的上下文展示行。它们是请求组成投影，不是新增 Journal 事件，也不改变实际 LLM 消息角色。原文和实际完整 system 消息仍可查看，规则路径来自 provenance。
 - 动态补充继续展示原有来源和生命周期；旧日志没有结构化来源时维持旧展示，不凭 XML 或 Markdown 标记反推来源。
 - user/context 概述展示已有开始时间，复用本地时间/Unix 切换。

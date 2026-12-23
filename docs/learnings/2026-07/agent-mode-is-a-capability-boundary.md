@@ -2,41 +2,26 @@
 
 ## 是什么
 
-Chat、Plan、Agent 这类产品模式看起来像输入框上的 UI 状态，但它们真正表达的是不同的能力集合：Chat 不应调用工具，Plan 只能调查与制定方案，Agent 才能修改环境。因此模式必须参与工具注册，而不能只靠 system prompt 告诉模型“不要写文件”。
+产品模式决定哪些上下文和工具可以进入模型请求。对照[形态与模式](../../design-docs/agent-runtime/agent-forms-and-modes.md)检查真实工具集合。Chat 可能有 Web 与生成图片等工具，Plan 也能维护 Todo 或协作。不能从标签推断“没有工具”或“所有操作只读”。
 
 ## 为什么需要
 
-Prompt 是行为引导，不是权限系统。只要写工具仍然出现在模型可见的 definitions 中，模型就可能因为上下文冲突、提示注入或推理失误调用它。对于 Plan 模式，这会把“先设计后执行”退化成一种不可靠的约定。
+提示词解释目标和输出形式，运行时限制可见能力及执行权限。只有提示词要求先调查时，模型仍可能尝试调用已暴露的写工具。
 
 ## 怎么做
 
-在工具注册入口建立显式 profile：
-
-```ts
-type ToolProfile = "none" | "read-only" | "full";
-
-const READ_ONLY_TOOL_NAMES = new Set([
-  "read_file",
-  "grep",
-  "glob",
-  "list_directory",
-  "web_search",
-  "web_fetch",
-]);
-```
-
-- `none` 直接返回空 ToolManager。
-- `read-only` 使用固定 allowlist，而不是依赖 `isReadOnly` 自动纳入新工具。
-- `full` 才注册写文件、Bash、Browser 和子 Agent 等能力。
-- Plan prompt 继续说明输出格式和行为，但它只是体验层约束，权限由 profile 保证。
+1. 从已加载的 Harness 读取工具定义，核对每项的 `modes`。缺少目标模式的定义不会自动加入该模式。
+2. [模式策略](../../../packages/core/agent/src/agent-mode-policy.ts)还限制 `custom.*` 工具只能在 Agent 模式可见。
+3. 结合会话身份、插件开关、工具开关和模式裁剪上下文。能看到的工具执行前仍受[权限策略](../../design-docs/execution-safety/agent-tool-permission-model.md)约束。
+4. 在[默认装配测试](../../../packages/core/runtime/src/harness/default-harness.test.ts)里核对集合，再覆盖关闭可选插件、切换模式和拒绝执行。
 
 ## 核心要点
 
 - UI 模式必须随 IPC 一起传到可信运行时，不能只保存在 renderer。
 - 权限应在能力创建阶段裁剪，越靠近调用时才判断，越容易出现旁路。
-- 只读模式优先使用 allowlist；以后新增工具时默认不可用，比 denylist 更安全。
+- 只读委派与 Plan 分开测试。新增工具时明确声明允许的模式和副作用。
 - 上下文注入也要跟随能力裁剪，例如无 Browser 工具时不能继续宣称 Browser 可用。
-- 测试应直接断言每种 profile 的工具名集合，而不只测试某次模型没有调用工具。
+- 同时验证工具快照和实际调度结果。一次对话没有调用工具，不能证明该工具不可用。
 
 ## 常见陷阱
 
@@ -49,4 +34,4 @@ const READ_ONLY_TOOL_NAMES = new Set([
 
 1. 如果新增一个默认 `isReadOnly: true` 的工具，Plan 是否会自动获得它？为什么？
 2. Chat 模式除了工具 definitions，还需要清理哪些会误导模型的运行时上下文？
-3. 为什么 Skill 的“选择状态”可以来自 renderer，但 Skill 正文必须由 main 重新解析？
+3. 为什么可以由界面提交 Skill 身份，却要由可信运行时重新查找和加载正文？

@@ -12,7 +12,7 @@
 - 共享契约：`packages/util/shared/src/review.ts`。
 - 查询、缓存与失效：`packages/workspace/workspace/src/review-coordinator.ts`。
 - Composer 顶部 Review 摘要：`apps/desktop/src/renderer/components/review/use-review-summary.ts`。
-- Git 只读查询：`packages/workspace/workspace/src/review-git-engine.ts`（后台线程 `review-git-worker-client.ts` 保留，只承担用户触发的 diff 解析和 `cat-file`）。
+- [Host 工作区插件](../../packages/workspace/workspace/src/plugin.ts)建立 Review 服务。`review-git-engine.ts` 通过 `review-git-worker-client.ts` 调后台线程执行 Git、解析补丁和批量读取对象。
 - Renderer：`apps/desktop/src/renderer/components/review/`。
 
 ## 定位
@@ -42,15 +42,15 @@ Review 只负责“看清改动”，不动手操作 git；提交、推送、新
 
 Git repository state 是默认事实来源。“这一轮 Agent 改了什么”由回复尾部的本轮改动卡（`TurnReviewView`）提供，不在 Review 范围里。
 
-### Main-owned Git
+### Host 负责 Git
 
-Renderer 只发送稳定 selection 和 snapshot id。Main 重新解析 registered workspace，使用固定 argv 调用 Git。Renderer 不运行 Git、不拼 shell、不解析 raw file header。
+Renderer 传选择、快照 ID 和版本等结构化参数，经桌面 Main 转发。Host 解析工作区，按固定参数执行 Git。界面不运行 Git、不拼接 shell、不解析原始文件头。
 
 ### 工作区注册与 Git 仓库的边界
 
 工作区注册只把用户选用的目录加入主目录中的 `workspaces.json`，不创建 `.git`、不运行 `git init`，也不提交文件。用户选择“添加工作区”或“使用现有文件夹”时，目录选择 IPC 显式传入 `registerWorkspace: true`；选父目录或能力配置目录时不注册。
 
-Desktop Host 在创建会话前注册其工作区，在启动完成前从持久化会话摘要补齐旧工作区。恢复操作合并已有条目，保留稳定 ID 和隐藏偏好。Review 和环境只读查询允许已注册目录或持久化本地会话持有的执行目录，经 realpath 授权检查；不因收到路径就自动注册。非 Git 目录返回不可用状态（界面显示“当前目录不是 Git 仓库”），Review 不提供初始化 Git。
+只有显式选择注册等操作才把目录加入登记表。准备会话读取已有登记或已发布目录。Review 可以在指定执行根不匹配登记时查会话根，校验通过后以会话根身份查询。此回退不新增登记，也不能推断 Git 写操作或打开 IDE 一定可用。边界见[工作区访问入口](../SECURITY.md)。
 
 未注册工作树的 Review 身份由授权后的 canonical root 派生为 `session-root:<sha256>`，其 ID 与 root 必须成对传递，显式 ID/root 冲突必须拒绝。刷新、snapshot、diff 和内容查询沿用相同身份；刷新不得丢弃 root 后再将派生 ID 当 registry ID 解析。跨会话绑定的面板继续使用自身目标。
 
@@ -64,7 +64,7 @@ Snapshot 返回 `capabilities: { canLoadFullFile }`。UI 不根据 scope 名字�
 
 ### 查询绑定 generation
 
-文件 diff 和完整正文请求携带 snapshot generation；`refreshSnapshot` 是唯一递增 generation 的路径，旧 generation 的请求返回 `stale_generation`，Renderer 自愈重载。
+文件差异和完整正文请求携带快照 generation。`refreshSnapshot` 推进版本。旧版本可返回 `stale_generation`，补丁查询与完整正文的处理不同，见下方失败规则。
 
 ## 共享契约
 
@@ -91,15 +91,15 @@ type ReviewSelection =
 
 所有 scope 都是只读。
 
-`Committed` 和 `Branch` 是带子视图的菜单项。Committed 子视图通过 main 查询当前 `HEAD` 的最近提交日志，展示 commit subject 和相对时间；选择一项后 Renderer 只回传 main 已提供的 SHA，不提供自由输入 ref 的提交表单。Branch 只能选择 main 返回的、已经配置 upstream 的本地分支。
+`Committed` 和 `Branch` 是带子视图的菜单项。Committed 子视图通过 Host 查询当前 `HEAD` 的最近提交日志，展示 commit subject 和相对时间；选择一项后 Renderer 只回传 Host 查询所得、经桌面主进程转发的 SHA，不提供自由输入 ref 的提交表单。Branch 只能选择 Host 返回的、已经配置 upstream 的本地分支。
 
 ### Branch 与远程跟踪语义
 
-Branch 不是自由输入“基准分支”。Main 必须：
+Branch 按本地分支和其跟踪关系比较。Host 与界面按以下顺序处理。
 
 1. 列出 `refs/heads/*` 及其 upstream。
 2. Renderer 只回传本地 branch 名称。
-3. Main 重新验证 `refs/heads/<branch>`，再解析 `<branch>@{upstream}`。
+3. Host 重新验证 `refs/heads/<branch>`，再解析 `<branch>@{upstream}`。
 4. 计算 `merge-base(upstream, local)` 到 `local` 的 Diff，表示本地尚未进入 upstream 的提交。
 5. Snapshot 额外返回 `comparison: { from: local, to: upstream }`，用于展示 `main → origin/main`。
 6. 分支落后 upstream 时显示 warning；Diff 仍只显示本地独有提交，不把远程独有提交伪装成本地改动。
@@ -147,7 +147,7 @@ type ReviewSnapshot = {
 - 文件身份：NUL-delimited `--name-status -z`。
 - 统计：`--numstat -z`。
 - rename：启用 `--find-renames`。
-- commit log：从当前 `HEAD` 最多读取最近 50 条；workspace 是 repo 子目录时携带 pathspec，只返回影响该 workspace 的提交。Main 返回结构化 `sha / subject / authoredAt`，Renderer 不解析 Git 输出。
+- commit log：从当前 `HEAD` 最多读取最近 50 条；workspace 是 repo 子目录时携带 pathspec，只返回影响该 workspace 的提交。Host 返回结构化 `sha / subject / authoredAt`，Renderer 不解析 Git 输出。
 - commit diff：选择日志项后仍先执行 `git cat-file -e <sha>^{commit}`，再读取其 parent → commit diff；根提交使用 empty tree。
 - branch：只接受已验证的本地 ref，再解析 upstream。
 - workspace 是 repo 子目录时，所有查询强制携带相对 repoRoot 的 pathspec。
@@ -162,12 +162,12 @@ type ReviewSnapshot = {
 
 ### 刷新时机
 
-没有实时文件监听，也没有 Git 忽略过滤。Review 的数据和输入框的 +N/−M 只在下面这些时机刷新，都走 `refreshSnapshot`（强制，丢弃缓存重新读 Git）：
+没有实时文件监听。未跟踪文件通过 `git ls-files` 的 `--exclude-standard` 过滤。以下动作会重新读取或刷新。普通读取可复用同一版本、范围和空白选项的缓存，强制刷新走 `refreshSnapshot`。
 
 - 每轮 Agent 结束（`agent_run_finished` / `aborted` / `failed`）后，输入框摘要强制刷新。
 - 打开「改动」面板：面板挂载时 `loadSnapshot(selection, true)`，同时强制刷新输入框摘要。
 - 手动刷新：Review options 里的「刷新」。
-- 顶部工作区菜单提交、推送、新建分支之后（`onWorkspaceChanged`）。
+- 打开环境菜单，或顶部工作区菜单提交、推送和新建分支后刷新。
 - 切换工作区或会话。
 
 在这些时机之外，用户在终端或外部编辑器改文件，不会自动反映；点刷新即可。
@@ -228,7 +228,7 @@ Renderer 只处理与自身 snapshot `workspaceId` 一致的通知，且 `notifi
 - Git 命令与 patch 解析运行在专用 Review worker；tracked full content 使用最多 4 个 blob 的 `cat-file --batch`，不逐文件 `git show`。
 - 单文件 patch 上限 1 MiB；untracked summary/full content 上限 2 MiB。
 - 单文件请求支持 `idle`、`loading`、`ready`、`partial`、`failed` 与 Retry；generation 变化会取消或忽略旧结果。
-- Snapshot 支持 `empty`、`partial`、`notAvailable`、`failed`、`stale`。
+- [快照状态](../../packages/util/shared/src/review.ts)有 `ready`、`empty`、`partial`、`notAvailable`、`noBaseline`、`failed`。请求版本冲突单独返回错误。
 - Git 错误裁剪并脱敏；不向 renderer 暴露任意命令执行能力。
 
 ## 验证要求
@@ -310,17 +310,17 @@ fileCount > 128
 - 判定只在 snapshot 生成时执行；滚动、展开和文件过滤不改变当前 snapshot 的模式。
 - Refresh、scope 切换或 whitespace 查询语义变化会生成新 snapshot，并重新判定模式。
 
-阈值必须集中定义为具名常量并有边界测试，不散落在 renderer 和 main。
+阈值必须集中定义为具名常量并有边界测试，不散落在 Renderer 和 Host。
 
 ### 共同界面规则
 
 两种模式都遵守以下规则：
 
-- 文件树展示当前 snapshot 中的全部变更文件；输入过滤只影响可见树节点，不改变 snapshot。
+- 文件过滤同时影响文件树和画布，不改变底层快照。
 - 默认选择文件树中的第一个文件；用户选择文件后保持稳定 selection。
 - 文件树、toolbar 和 Diff canvas 共享同一个 `selectedFileId`，不各自推导。
 - 每个文件具有独立的 `idle | loading | ready | partial | failed` 状态，并提供显式 Retry。
-- scope、Refresh 或 Git invalidation 产生新 generation 后，旧结果不得进入新 snapshot。
+- 选择范围走 `getSnapshot`，可在同一 generation 内切换。强制刷新或切换空白选项才请求刷新换代。旧响应不能覆盖当前选择。
 - totals 中为零的 additions/deletions 不渲染。
 
 ### Standard mode
@@ -353,9 +353,9 @@ Patch：请求集合始终只有 selectedFileId
 ```
 
 - 不预取其他文件 patch，不因为 Expand all、Files 面板、Jump 菜单或搜索而扩大请求集合。
-- Expand/Collapse 的作用域退化为当前选中的 Diff；tooltip 使用 `Expand current diff` / `Collapse current diff`，避免暗示会退出 capped mode。
+- 单文件模式下按钮提示为「展开当前差异」「收起当前差异」，只操作选中的文件。
 - 文件树选中另一个文件时，中间内容直接替换，不在页面底部累积之前文件。
-- Diff canvas 底部固定展示轻量说明：`This diff is large, showing one file at a time`。
+- 画布底部显示「变更较多，每次显示一个文件」。
 - 说明只表达加载模式，不作为 warning banner，不遮挡 Diff，不提供“强制全部加载”入口。
 - 当前文件请求失败时保留文件树可用，用户可以 Retry 或切换其他文件。
 
@@ -386,7 +386,7 @@ Patch 改为批量契约：
 ```ts
 type ReviewDiffRequest = {
   fileId: string;
-  contextLines: number;
+  contextLines?: number;
 };
 
 type ReviewFileDiffOutcome =
@@ -400,7 +400,7 @@ Full content 使用独立请求和缓存，不再通过 `git diff --unified=1000
 
 - 每个 generation 保存一次 prepared repository/baseline context，文件请求复用它。
 - 同一 snapshot 同一参数的批量请求合并；重叠文件 ID 不重复执行。
-- Refresh、scope 变化和 workspace invalidation 取消旧 generation 工作。
+- 以当前工作区、范围、选项和快照身份校验返回结果。强制刷新后的旧版本不能再写入当前视图。
 - pending promise 必须在 `finally` 中清理，失败结果不能永久占据请求缓存。
 - batch response 允许 partial success，单文件失败不把整批变成永久 Loading。
 
@@ -442,17 +442,16 @@ idle -> loading -> ready
 任意状态 --new generation--> cancelled/ignored
 ```
 
-- `Loading structured diff...` 必须对应真实 pending request。
+- 「正在加载变更差异…」必须对应真实在途请求。
 - `failed` 显示精简原因和 Retry，不继续用 Loading 占位。
 - `partial` 显示已加载内容和明确的截断说明。
-- `stale_generation` 自动刷新 snapshot，但同一 generation 最多触发一次，避免刷新环。
-- 离开 Review、切换 workspace 或销毁窗口时取消当前请求。
+- 补丁请求收到 `stale_generation` 后重新读取快照，防止同一版本重复刷新。完整正文读取失败目前直接返回，不能承诺自动恢复。离开或切换 Review 后，旧请求结果不得写入新视图。
 
 ### 数据路径的实现约束
 
 - 数据目录在启动时初始化一次，Review 请求不重复执行目录创建与启动日志。
 - Coordinator 按 workspace generation 持有 AbortController；invalidation/dispose 会取消 Git child、清空 pending cache，并通知 engine 释放 prepared snapshot。
-- tracked patch 按 context 参数分组，路径参数超过 96 KiB 时拆批；50 文件 fixture 验证同参数短路径只产生一次 patch Git 命令。
+- tracked patch 按 context 参数分组。Windows 路径参数预算为 `24 × 1024` 个估算字符，其他平台为 96 KiB。超预算拆批，短路径样例应验证批量读取。
 - Git child、patch 拆分与 hunk/word-diff 解析运行在 `review-git-worker`；worker crash 最多重建一次。
 - tracked full content 在 worker 内先执行 `cat-file --batch-check`，再按最多 4 个 blob 执行 `cat-file --batch`；单 blob 超过 2 MiB 时只返回 partial 元数据。
 - working-tree full content 只读取前 2 MiB，并保持 realpath、symlink 与 workspace containment 校验。

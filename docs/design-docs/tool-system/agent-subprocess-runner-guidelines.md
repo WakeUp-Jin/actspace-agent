@@ -20,17 +20,15 @@
 - Grep 的 pattern 在 `--` 后作为单独参数传入；`glob` 仅是过滤条件。
 - Glob 使用 `rg --files`；简单文件名 pattern 补成递归匹配，结果按 mtime 降序、路径次序排序，最多展示 200 项。
 
-## 当前 Bash Host 实现
+## Bash 和 PowerShell 的执行边界
 
-入口为 `packages/shell/tool-shell/src/plugin.ts`、`command-rules.ts`、`node-ports.ts`。
+macOS 使用 `/bin/zsh -lc`，Linux 使用 `/bin/bash -lc`，见 `packages/shell/tool-shell/src/shell-path.ts`。Windows 独立使用[PowerShell 插件](agent-windows-shell.md)，不沿用 Bash 的命令解析或前缀授权。
 
-- Bash permission 合同先提取 process resource，再应用命令 hard guard；通过后 default 请求审批或匹配已有会话前缀授权，full-access 自动放行。模式切换会撤销旧等待并重新评估；硬拒绝在所有模式下生效，沙箱只在 `default`、`auto-review` 下生效，`full-access` 不进沙箱（见[沙箱设计](../execution-safety/agent-沙箱设计.md)第 9 节）。
-- hard guard 按 shell 引号规则切词后只判断未加引号的语法：引号内的脚本源码是字面量，管道按简单命令逐段分类，输出重定向限制在工作区或临时目录，heredoc 分隔符必须带引号，`$`、反引号、子 shell 仍拒绝。规则与理由见[脚本执行](agent-script-execution.md)第 2.1 节。
-- macOS 使用 `/bin/zsh -lc`，其他平台使用 `/bin/bash -lc`；沙箱经 Harness `sandbox` 服务（macOS：nono，其次 Seatbelt）。这是 Bash 工具专用 shell 边界。
-- block 等待默认 30 秒；超过等待边界转为后台任务，不等于命令失败；后台任务登记到 Host 的后台任务登记表，完成时自动通知 Agent，Agent 用 `task_list` / `task_output` / `task_stop` 查看和管理（见 [后台任务](../collaboration/agent-background-tasks.md)）。
-- 每 Session 最多 8 个后台任务，运行上限 30 分钟；进程注册表属于 Host 端口并在 dispose 时关闭。
-- 内存输出头部最多 8,000 字符，磁盘上限 5 Mi 字符，超限终止进程并标记截断。长前台输出经受管 artifact 回读。
-- 终止先发 SIGTERM，500ms 后需要时升级 SIGKILL；平台支持时针对进程组发送。
+- [脚本执行](agent-script-execution.md)第 2.1 节维护 Bash 引号、重定向和命令分类规则。[权限模型](../execution-safety/agent-tool-permission-model.md)第 16 节说明硬拒绝、沙箱与授权复验。
+- 允许转后台的命令默认前台等待 30 秒，超出等待时间转后台，运行上限 30 分钟。子智能体内的命令仅前台执行，默认限时 10 分钟。
+- 两种后台命令共享每会话 5 个名额。[后台任务](../collaboration/agent-background-tasks.md)统一维护任务查询、日志上限、通知和停止行为。
+- 内存输出预览上限 8,000 字符。较长的前台输出可通过受管产物回读。
+- Bash 终止先发 SIGTERM，500ms 后需要时升级 SIGKILL；平台支持时针对进程组发送。
 
 输出事实与 artifact 规则见[工具输出与引用](agent-tool-output-references.md)，权限见[执行安全入口](../execution-safety/README.md)。
 

@@ -31,7 +31,7 @@
 .markdown-prose a { color: var(--act-color-link); }
 ```
 
-默认调色板**什么都不定义**，于是 `var(--x, fallback)` 全部走 fallback，也就是原来的值，所以默认外观零变化不需要额外验证。新增调色板只要加一个源值块。
+默认调色板不提供覆盖值，`var(--x, fallback)` 会沿用既有值。要验证默认外观保持一致，应对照浅色、深色和跟随系统三条路径，再检查注册表、CSS 色值和设置页色样是否一一对应，见[视觉 token 规范](../../design-docs/frontend/front-视觉token规范.md)第 4 节。
 
 ## 为什么把 light / dark 都放进调色板块
 
@@ -41,9 +41,9 @@
 
 ## 陷阱
 
-- **`var()` 回落只在变量「未定义」时生效**。如果写成 `--act-palette-light-accent: initial;` 或空值，行为不同。默认调色板必须是真的不写。
+- 让默认调色板省略覆盖声明。自定义属性的空值可能使消费它的声明失效，显式 `initial` 又有自己的级联语义，别把它们当作等价写法。
 - **派生值也要走回落**：hover、选区这类由强调色算出来的值（`color-mix(...)`）放在 `:root[data-accent]:not([data-accent="default"])` 里定义成另一个源值，语义 token 再回落。不要在 `:root` 里直接写 `color-mix(in srgb, var(--act-palette-light-accent) 25%, transparent)`，未定义时整条声明失效，不会回落。
-- **对比度要按「同一个值兼作填充和文字」双向算**：白字在填充上 ≥ 4.5，且填充作文字在最浅那档背景（这里是 `surface-subtle`）上也 ≥ 4.5。只算一边很容易漏。
+- 同一强调色既做填充又做文字时，要分别验证前景与填充、彩色文字与背景的对比度。按主题检查实际色值，运行 `pnpm check:frontend-theme` 核对门槛。
 - **设置页色样不能用语义 token**，否则所有色样都会显示成当前选中的颜色。色样要用固定的 preview token。
 
 ## 自检

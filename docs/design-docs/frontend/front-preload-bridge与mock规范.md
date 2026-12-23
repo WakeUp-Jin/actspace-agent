@@ -12,7 +12,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 | --- | --- |
 | `packages/util/shared/src/desktop-bridge/contract.ts` | **契约**：`desktopBridgeContract`，按业务域分组，每个成员一条 spec。唯一事实来源 |
 | `packages/util/shared/src/desktop-bridge/types.ts` | spec 构造函数（`invoke` / `invokeWithDefault` / `event` / `send` / `local`）与类型推导（`BridgeOf`、`SpecInput`、`SpecOutput`、`SpecPayload`） |
-| `packages/util/shared/src/desktop-bridge/routes.ts` | **路由表**：`desktopBridgeRoutes`，每个成员归谁处理。`electron` 只在主进程；`host` 转给同名协议方法；`adapter` 由主进程翻译成已有的协议方法；`split` 是主进程先做一个 Electron 动作、再调服务；`hostEvent` / `sessionEvent` 是服务事件转给界面；`preload` 是 `local` 成员。类型要求契约里每个成员都登记 |
+| `packages/util/shared/src/desktop-bridge/routes.ts` | **路由表**：`desktopBridgeRoutes`，每个成员归谁处理。`electron` 只在主进程；`host` 转给同名协议方法；`adapter` 由主进程翻译成已有的协议方法；`split` 结合原生操作和服务请求，先后顺序与是否调用服务由具体分支决定（选目录可直接返回，显示资料文件先向服务取路径）；`hostEvent` / `sessionEvent` 是服务事件转给界面；`preload` 是 `local` 成员。类型要求契约里每个成员都登记 |
 | `packages/util/shared/src/desktop-bridge/build-bridge.ts` | `buildBridge(contract, transport, locals)`：按契约生成冻结的 bridge 对象。preload 和 mock 共用 |
 | `apps/desktop/src/preload/index.ts` | 用 `ipcRenderer` 作为 transport 调 `buildBridge`，`exposeInMainWorld("actspace", bridge)`。不写任何业务逻辑 |
 | `apps/desktop/src/main/ipc/registry.ts` | `createIpcRegistrar`：`ipc.handle(contract.域.成员, handler)` / `ipc.on(...)`，统一做 sender 校验、guard、middleware、错误包装 |
@@ -35,7 +35,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 | `invoke<I, O>(channel)` | renderer → main，有返回 | `(input: I) => Promise<O>` | `I = void` 时无参 |
 | `invokeWithDefault<I, O>(channel, default)` | 同上 | `(input?: I) => Promise<O>` | 不传入参时用默认值，如 `sessions.listPage()` |
 | `event<P>(channel, defaultPayload?)` | main → renderer | `(listener) => unsubscribe` | main 发送空 payload 时，listener 拿到默认值 |
-| `send<I>(channel)` | renderer → main，无返回 | `(input: I) => void` | 目前只有 `appearance.setNativeTheme` |
+| `send<I>(channel)` | renderer → main，无返回 | `(input: I) => void` | 原生主题 `appearance.setNativeTheme`、资源浮窗专用 `resourceMonitor.setFloatLayout` / `closeFloat`、全量替换观察集合的 `sessions.setObserved` |
 | `local<F>()` | 不经 IPC | 由 preload / mock 提供实现 | 只用于必须在 preload 里同步完成的能力：`dialogs.getPathForFile`（`webUtils`）、`appearance.setUiZoom`（`webFrame`） |
 
 - `buildBridge` 缺少某个 `local` 实现时直接抛错，不暴露调用即崩的成员。
@@ -57,7 +57,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
    - send 成员：`ipc.on(contract.域.成员, (input, event) => …)`，`input` 是 `unknown`，listener 自己校验；
    - event 成员：main 用常量 `webContents.send(CONST.key, payload)` 发送。
 4. **guard**：每个 invoke 成员都必须在 `IPC_INPUT_GUARDS` 里登记：无入参的用 `NO_INPUT`，有入参的用 `shape(...)` 写出字段形状。漏登记时 `ipc-guards.test.ts` 会失败，main 启动时注册器也会抛 `Missing IPC input guard`。同时在 `apps/desktop/src/main/test/ipc-guards.test.ts` 补合法输入和非法输入（见 §5）。
-5. **mock**：在 `mock/handlers.ts` 的默认实现里补上，或明确不补。不补时，调用会 reject `Mock bridge does not implement 域.成员`。
+5. **mock**　在 `mock/handlers.ts` 补默认实现，或在场景中覆盖。缺省行为按桥接类型区分，见第 7 节。
 6. **调用方**：通过 `<域>Api.成员` 使用。
 7. **检查**：`pnpm check:ipc-channels` 以契约为准，下列情况都会失败：
    - 契约里的 invoke / send 没有在 main 注册，或 event 没有由 main 发送；
@@ -102,16 +102,16 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 ## 7. Mock bridge 约定
 
 - `createMockBridge({ scenario?, handlers? })` 用同一个 `buildBridge(desktopBridgeContract, …)` 生成 bridge，只是把 transport 换成内存实现：
-  - invoke 查 handler 表；
-  - event 走本地事件总线，`clock.emit("hostsChanged", hosts)` 推送；
-  - send 调 handler；
-  - local 成员取 handler 里的同名实现。
-- handler 按三层合并：默认实现（`mock/handlers.ts`）← 场景覆盖 ← 调用方覆盖。没有实现的成员调用时 reject，不静默返回空值。
+  - `invoke`（含 `invokeWithDefault`）缺少处理器才会拒绝，错误为 `Mock bridge does not implement 域.成员`。
+  - `event` 优先使用覆盖处理器，否则订阅本地总线。`clock.emit("hostsChanged", hosts)` 可推送，取消函数会移除监听。
+  - `send` 有处理器就调用，没有时无操作。
+  - `local` 在 mock 中有包装函数，转发给可选处理器。单独使用 `buildBridge` 时仍须提供本地实现。
+- 处理器合并顺序为默认实现（`mock/handlers.ts`）、场景覆盖、调用方覆盖，后一层优先。
 - 数据放在 `mock-db.ts` 的内存表。会话按消息列表保存，读取时投影成和 Electron 同形的 `RuntimeDesktopSessionProjection` / `Observation`；远端会话 id 与 main 的 `remoteSessionKey` 同格式。
 - `MockClock` 提供 `db`、`bridge`（合并覆盖后的 bridge，一个 handler 需要调另一个成员时经它调用）、`emit`、`schedule`。`dispose()` 清理计时器和订阅。
 - **场景**（`mock/scenarios/`）：
   - 场景只写种子数据，必要时覆盖少量 handler，例如流式场景在首次 `getPage` 时开始回放；
-  - 时间戳固定（`seed.ts`），保证截图稳定；
+  - 固定种子便于截图。侧栏、子 Agent、Space 等场景还会读取当前时间，复现时注明进入时机和推送设置。
   - 新增场景：加进 `MockScenario` 类型和 `MOCK_SCENARIOS`，在场景文件顶部写一行说明它覆盖什么，并同步更新[前端验证约定](../../FRONTEND_VERIFICATION.md)的场景表；
   - mock 不是产品状态的证明：真实文件系统、持久化、远端 Host、模型调用只能在 Electron 下验证。
 

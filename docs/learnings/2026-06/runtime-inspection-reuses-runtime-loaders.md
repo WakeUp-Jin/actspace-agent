@@ -8,33 +8,22 @@
 
 ## 可迁移模式
 
-把“运行时上下文装配”做成一个小 loader，让真实执行链路和检查/预览链路共用它：
+检查视图要交代展示的时间点。预览下一次装配时，共用运行时加载和裁剪逻辑。回看某次请求时，按该次请求的记录重放，后来修改的文件不能说明模型当时读到了什么。
 
-```txt
-settings / files / workspace rules
-        ↓
-runtime context loader
-        ↓
-buildAgentConfig(...)
-        ↓
-真实 turn / context describe
-```
+本例发生在早期由 Electron main 拼装上下文的版本。现在应按以下顺序核查。
 
-这次的落点是 main 侧 `loadMainAgentRuntimeContext()`：
-
-- 主系统提示词来自 `SettingsService.readAgentSystemPrompt()`。
-- `<userData>/AGENTS.md` 和 `<workspaceRoot>/AGENTS.md` 由 `agents-md-service.ts` 加载。
-- 输出统一是 `systemPrompt + systemPromptSegments`。
-- 真实 turn 和 `context:describe` 都只消费这份输出。
+1. [设置页编辑](prompt-assets-outside-settings.md)通过 Host 读写 `<dataRoot>/AGENTS.md`，编辑框仅反映这一个文件。
+2. [上下文引擎](../../design-docs/上下文管理引擎设计/agent-context-engine.md)按模式选择规则链，处理项目层级、去重和预算。分别检查“文件存在”和“规则进入请求”。
+3. 对已有请求，结合 `request/header`、按变化写入的提示词与工具事件及 `request/context` 还原当时的来源，参见[用量与上下文状态](../../design-docs/model-context/agent-token-usage-and-context-state.md)。区分能解释来源的估算与发给模型的实际内容。
 
 ## 常见陷阱
 
-- **检查视图单独兜底**：比如 Context describe 继续用代码默认 prompt，而真实 turn 已经改为读用户文件。短期测试容易过，长期一定漂移。
+- **检查视图单独兜底**。预览仍用默认值，而真实请求已读用户文件，两个视图就会错开。
 - **错误处理不一致**：真实 turn 对缺失规则文件静默跳过，检查视图却报错，会让用户误以为主流程也会失败。
 - **bucket 丢失**：`AGENTS.md` 这类规则如果直接拼进主系统提示词，就很难在 UI 里解释来源。作为 `rules` segment 注入，既能进入最终 system prompt，也能在 Context 明细中单独展示和统计。
 
 ## 自检
 
-- 修改一个运行时上下文来源时，Context 检查视图是否自动跟着变？
+- 修改同一个来源后，预览是否遵循真实加载时机？历史请求是否仍显示原先的来源？
 - 缺失、空文件、读取失败这些边界在真实 turn 和检查视图中是否一致？
 - UI 展示的 bucket 是否能解释“这段内容来自哪里”，而不是只展示一整坨 system prompt？

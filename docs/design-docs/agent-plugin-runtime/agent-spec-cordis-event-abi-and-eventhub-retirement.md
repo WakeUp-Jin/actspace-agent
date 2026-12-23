@@ -74,7 +74,7 @@ ctx.on("session/event", containNotification(ctx, function (event) {
 
 包装只用于通知，不用于 waterfall、serial 或必需 Service；后者失败必须传播。异步观察者自己持有队列、AbortController 或在途任务，退出时停止接纳并等待/取消自己的工作。`emit()` 返回不代表观察者完成，清理插件也不自动撤销已发生的外部文件、网络或进程副作用。
 
-生产订阅者包括 English-learning 的 Session 观察、Host tasks 订阅和 Desktop tasks 订阅。English-learning 由 SpeechQueue 负责终止和等待；Host 的上传维护归 bootstrap 所有，停止计时器后等待当前维护任务。通知包装不引入通用后台任务调度器。
+英语学习插件观察 Session 事件，SpeechQueue 负责终止和等待。[Host 的 subscribeTasks](../../../apps/cli/src/runtime-v2/host.ts)订阅 `agent/tasks-updated`，Desktop 通过服务协议获取任务更新。上传维护归 Host bootstrap 所有，停止计时器后等待当前维护任务。通知包装不引入通用后台任务调度器。
 
 ## 通知与持久事实
 
@@ -167,7 +167,7 @@ Loop 等待四类屏障：
 | `session/event` | Session 内存接纳事件后，不承诺此时已 fsync |
 | `agent/tasks-updated` | 调度器发布任务快照变化 |
 
-以上均为 `emit`，不等待观察者。任务内容队列不保存模型配置；消息交付时读取当前配置。Run 固定 Harness 组合，任务中不切换 Loop。同一会话下一次运行可以使用最新成功启用的组合；子 Run 独立选择。
+以上均为 `emit`，不等待观察者。任务配置、领取和子 Run 租约见[Task 与 Run 生命周期](agent-task-run-lifecycle.md)。
 
 ### 生命周期与验证
 

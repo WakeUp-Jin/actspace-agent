@@ -8,19 +8,13 @@
 
 先分类再优化：① 比较稳定前缀 hash；② 比较逐消息 hash 确认 append-only；③ 度量变化/追加的尾部；④ 统计哪些 role 和工具贡献了尾部；⑤ 再决定修上下文稳定性、工具输出大小，还是供应商/预热。真实 usage 事实（命中了多少）与本地 diff 的分诊提示（可能原因）要分开存放。别指望 `cacheHit / (cacheHit + cacheMiss)` 总趋近 100%：工具密集的 turn 里每个新工具结果都是新鲜 prompt。
 
-## 2. 滚动快照式审计：只在异常时保存证据
+## 2. 早期诊断用的滚动快照
 
 缓存失效不能只靠发送前猜测：发送前只知道是否疑似破坏 append-only，只有模型返回 usage 才知道真实命中率。每轮存完整上下文的代价：1M 级 context 磁盘膨胀；含用户输入/工具结果/文件片段，长期全量保存有隐私风险；大量正常样本淹没异常样本。
 
-做法：平时只覆盖 `last.context.json`；低缓存真实发生时，才把它复制为 `previous.context.json`，并存本轮 `current.context.json`、`summary.json`、`diff.txt`。
+旧工具曾比较上一轮和当前轮的完整上下文文件，只有命中率异常才保留详细对照。今天复现这个思路时，优先使用合成输入、消息摘要和长度差，避免给真实对话额外落盘。
 
-```text
-调用前: current=本次真实 provider 输入; previous=last.context.json; 算 hash 链 → prefixChanged/appendOnlyBroken
-返回后: 若 cacheHitRatio < 阈值 → 写 summary.json、复制 last→previous、写 current、写 diff.txt
-最后:   current 覆盖 last.context.json
-```
-
-`session.jsonl` 的 `llm_usage` 里只放索引（`cacheStatus`、`cacheAuditId`，见 `packages/util/shared/src/session.ts`），完整证据在旁路目录，不污染事实日志；分析脚本见 `scripts/diagnostics/analyze-cache-audit.mjs`（`last.context.json` 等文件名为当时实现，代码当前只保留索引字段，视为历史细节）。要点：异常以后验 usage 为准；发送前 hash 链只解释原因不定罪；`summary.json` 是小索引卡片，脚本先扫它再按需开大文件。陷阱：把审计字段写进会被 LLM 读到的消息会反过来改 prompt、制造新失效；只记“调用过 compact/addTool”不可靠，要比较送进 provider 的**最终** Context；只存当前低缓存上下文不够，必须有上一轮真实上下文才知道 append-only 从哪断。
+当前请求用 `request/header`、`request/context` 及变化时写出的提示词和工具记录描述，用量来自主请求、重试和辅助调用的对应事实。`llm_usage` 是聊天投影。先核对[用量计算](../../design-docs/model-context/agent-token-usage-and-context-state.md)和[上下文引擎](../../design-docs/上下文管理引擎设计/agent-context-engine.md)里的前缀测试，再决定还需要哪些证据。
 
 ## 3. 受控变量矩阵：不要凭一次请求断言“不支持缓存”
 
@@ -44,7 +38,7 @@ Usage 只是观测信号：输入可能是 `prompt_tokens`/`input_tokens`，缓�
 同一模型协议既可直连 SDK，也可经本地代理或另一套兼容 SDK 时，“设置里启用缓存”不等于每条路径都发出缓存标记：主 SDK 的能力不会自动出现在兼容 backend 上。直连库可能接受 `cacheRetention`，代理路径可能要求手工给 system、tools、messages 内容块加 `cache_control`；只在业务层传一个开关，其中一条路径会静默失效。
 
 排查分三层：
-1. **策略**：业务决定缓存寿命（交互 Chat 用 1 小时，连续 Agent 工作用 5 分钟；连接显式关闭优先），并**绑定到单次请求**，避免重试读到变化后的设置。
+1. **策略**。先核对连接、模式和本次请求实际选择的缓存策略，再检查重试是否沿用或重新解析。当前配置见[模型连接](../../design-docs/model-context/agent-multi-provider-llm.md)。
 2. **序列化**：检查送给 SDK 的 body，还要用真实 SDK + 本地假 fetch 检查最终 body；只断言传入 `cacheRetention: long` 无法证明网络请求含 `ttl: 1h`。
 3. **服务商结果**：看 cache write 与 cache read。无写入就不能期待读取；有写入也可能因长度、前缀变化、过期、路由变化不命中。
 
@@ -59,6 +53,6 @@ Anthropic 短缓存断点的首版位置：system 最后一个可缓存内容块
 1. 被比较的两个场景是否只改变了一个变量？第二次请求的可复用前缀是否 token 级一致且超过门槛？
 2. usage 无缓存字段时，是否保留请求 id 与控制台对照路径？
 3. 测试能否看到最终请求里缓存字段的数量和位置？关闭后所有 transport 是否完全不发？
-4. 前缀 hash `[a,b,c]` → `[a,b,c,d]` 算缓存风险吗？（不算，append-only）为什么低缓存时要同时保存 previous 与 current？
+4. 前缀摘要 `[a,b,c]` 变成 `[a,b,c,d]` 说明什么？低缓存时能否通过前后两次摘要和尾部大小解释差异？
 
 来源：`docs/histories/2026-06/20260604-1936-cache-audit-diagnosis-script.md`、`docs/histories/2026-07/20260727-2321-duckcoding-multi-key-model-catalog.md`、`docs/histories/2026-09/20260925-0020-anthropic-custom-model-pricing.md`。

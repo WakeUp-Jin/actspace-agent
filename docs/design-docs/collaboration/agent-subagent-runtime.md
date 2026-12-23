@@ -2,7 +2,7 @@
 
 > 子智能体运行时的唯一现行规范。任务登记表、`task_*` 工具和通知的通用部分见[后台任务](agent-background-tasks.md)；界面见 [front-子Agent与后台任务规范](../frontend/front-子Agent与后台任务规范.md)；transcript 的格式与写入时机见[会话记录 Markdown](../agent-runtime/agent-session-transcript.md)。
 >
-> 模型可见的英文（工具描述、参数说明、返回与错误文字、追加在任务后的说明）只有一份，在 `packages/subagent/subagent/src/messages.ts`。本文只写结构、边界和原因，不抄原文。实现在 `packages/subagent/`，包表见 [`packages/subagent/README.md`](../../../packages/subagent/README.md)。
+> 模型可见文案由 `packages/subagent/subagent/src/messages.ts` 和 `texts.ts` 维护，工具定义见 `tools.ts`。运行边界见下文，包分工见 [子智能体包地图](../../../packages/subagent/README.md)。
 
 ## 定位
 
@@ -65,30 +65,32 @@
 
 | 预设 | 工具 |
 |---|---|
-| `general` | 父会话创建时所在模式允许、且已注册的工具，去掉 `agent`、`agent_fork`、`agent_codex`、`agent_claude_code`、`list_subagent_models`、`task_*`、`present`、`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard`，加上 `send_message`。可写文件、跑命令 |
-| `explore` | `read_file`、`list_directory`、`grep`、`glob` 加 `send_message` |
-| fork | 与父会话完全相同的工具列表（为了命中缓存）；上面去掉的那些在执行时拦下，返回 `Subagents cannot use <name>.` |
+| `general` | 创建时继承父级模式允许且已注册的工具。按 [preset.ts](../../../packages/subagent/subagent/src/preset.ts) 排除再次委派、管理、`task_*` 和插件开发工具（包括 `plugin_edit_copy`），旧 `<prefix>__<tool>` 形式也按原名过滤，当前 `remote_hand` 在子会话中禁用。另加 `send_message`。可在权限范围内写文件和跑命令 |
+| `explore` | `read_file`、`list_directory`、`grep`、`glob` 和父级可见的运行时只读工具，加 `send_message`。仍排除禁用工具和 `remote_hand` |
+| `agent_fork` | 尽量沿用父会话工具清单，提前过滤 `remote_hand`。子智能体禁止执行的其他工具即使可见，执行时也会被拒绝 |
 
 - 工具列表在创建时算好，记在 `subagent/spawned` 的 `toolNames` 里，之后不变（子会话的提示词前缀因此稳定）。发给模型的工具定义和执行时的放行检查用同一份：按名字调用列表外的工具会被 Tool Runtime 拒绝（`TOOL_SCOPE_DENIED`）。预设和调用参数只能收窄权限，不能扩大；两个预设写死在 `packages/subagent/subagent/src/preset.ts`，没有可注册的预设表。
-- 深度固定 1：子会话里委派工具执行时被拦。每个主会话最多 10 个**正在运行**的子智能体（同步加后台、含外部），超出返回上限错误；后台 Bash 另有 5 个的上限，两者分开计。
+- 深度固定 1：子会话里委派工具执行时被拦。每个主会话最多 10 个**正在运行**的子智能体（同步加后台、含外部），超出返回上限错误；Bash 与 PowerShell 后台命令共用另外 5 个名额，见[后台任务](agent-background-tasks.md)。
 - 子智能体**不弹审批**：工具环境没有审批代理。需要审批的操作，`auto-review` 模式下先交给替我审批，没批或在其他模式下直接失败（`APPROVAL_REQUIRED`），结果文字说明「需要用户批准，子智能体无法请求」，让它报告给父会话。出沙箱请求（`require_escalated`）在非 `full-access` 下也是一次审批，同样失败。
 - 权限模式每次激活从父会话读取，并在子会话写一条 `permission/mode-set`，回放时能看出它在什么模式下跑。会话授权只读父会话的（工具环境的 `sessionGrantOwner` 指向父会话主智能体），不能新增；沙箱照常。
-- 子会话里的 Bash 不转后台，最多 10 分钟，超时报 `BASH_TIMEOUT`：后台任务只属于主会话。
-- 在 `plan` 模式下创建的 `general` 只拿到 `plan` 模式的工具，天然只读。
+- 内置子会话里的 Bash 和 PowerShell 只能前台执行，默认最多 10 分钟，超时分别返回 `BASH_TIMEOUT` 和 `PWSH_TIMEOUT`。
+- Plan 下创建的 `general` 受父级模式和预设共同限制。Plan 按工具声明筛选，仍可包含 `todo_write` 等有状态操作。
 
 ## 模型
 
-一次激活用哪个模型，依次取：
+[子智能体管理器](../../../packages/subagent/subagent/src/manager.ts)选取模型时按以下顺序处理。
 
-1. 调用参数 `model`：必须在 `list_subagent_models` 列出的模型里，否则返回 `UNKNOWN_MODEL` 并提示先列模型。
-2. 设置「子智能体默认模型」`subagentDefaultModel`：空着或已不可用就跳过。
-3. 父会话**当前**的模型、思考开关与档位。
+1. 调用方实际传入的 `model` 必须在可用列表里，否则返回 `UNKNOWN_MODEL`。
+2. 普通委派可取已配置且仍可用的 `subagentDefaultModel`。`agent_fork` 跳过此项。
+3. 跟随父会话当前模型及思考设置。
 
-`reasoning_effort` 不给时用所选模型的默认档位，走第 3 条时连档位一起跟父会话；所选模型不支持这个档位返回 `UNKNOWN_EFFORT`。`agent_fork` 跳过第 2 条：换模型就丢了缓存。
+[工具入口](../../../packages/subagent/subagent/src/tools.ts)的 `agent` 和 `agent_fork` 虽声明 `model`，当前未传给 `spawn` 或 `spawnFork`，因此从这两个入口实际走后两项。差异已记入[技术债](../../exec-plans/tech-debt-tracker.md)。
+
+两种工具都传递 `reasoning_effort`。指定的档位不受已知模型支持时返回 `UNKNOWN_EFFORT`。未指定时，显式模型或子智能体默认模型使用自己的默认档位，跟随父会话时沿用父级设置。
 
 可用模型由 Host 端口 `actspace.host.models` 提供（`listUsableModels()`、`subagentDefaultModel()`）：Desktop 取设置里可用的聊天模型，CLI 只有当前模型。外部子智能体的模型不在这里列。
 
-设置只有这一项，第一项「跟随主智能体」。旧设置里的探索模型（`taskModels.exploreModel`）在升级时丢弃，不带到这一项（设置的 `layersVersion` 2 → 3）：旧值多半是便宜的探索模型，带过来会让可写的 `general` 默认跑在弱模型上。
+模型用途中的子智能体默认设置可选「跟随主智能体」。当前绑定和存储结构见[模型管理](../model-context/agent-multi-provider-llm.md)，没有独立的探索模型用途。
 
 ## 留痕与通知
 
@@ -96,7 +98,7 @@
 - **活跃路径**：`agent` / `agent_fork` 的工具结果带 `actspace.context.trace`，上下文引擎登记成活跃路径，之后照常按「一个压缩周期内没读过就转入睡眠」处理。登记要求文件存在，所以 transcript 必须在工具返回之前写出。
 - **结果**：同步调用的结果和通知里的结论最多 8KB（UTF-8），截断时注明全文在 transcript。
 - **完成通知**：后台子智能体结束时，由登记表给主会话收件箱放 `<task_notification>`（`<kind>agent</kind>`，来源 `task_notification`，通知类型 `subagent`），带状态、一句 summary、`<description>`、`<transcript>` 路径和原文不转义的 `<closing_message>`；主会话空闲则唤醒。版式在 `packages/background-tasks/background-tasks/src/notification.ts`。子智能体最后一个动作是给父会话发消息时，`<closing_message>` 换成一句 `<note>`，说明结论已在那条消息里。`task_stop` 与用户停止不发完成通知。
-- **运行中清单**：运行中的后台子智能体和后台 Bash 一起列在 [`context-background-tasks`](../../../packages/context/context-background-tasks) 每轮写的清单里（带 transcript 路径），压缩或重启后模型仍知道谁在跑；同步子智能体不进清单，fork 不带这段。
+- **运行中清单**：运行中的后台子智能体和后台命令 一起列在 [`context-background-tasks`](../../../packages/context/context-background-tasks) 每轮写的清单里（带 transcript 路径），压缩或重启后模型仍知道谁在跑；同步子智能体不进清单，fork 不带这段。
 - **任务说明**：任务消息末尾追加固定说明：最终回复只写结论和关键证据，不能向用户提问或请求审批，并行的写任务各改各的文件（`explore` 没有最后一句）。`local` 子智能体不注册主会话专属的提示词扩展。
 
 ## Fork
@@ -106,7 +108,7 @@
 1. **边界**：在包含这次调用的那一轮里，取调用所在步骤之前最后一个 `step/end`；调用在本轮第一步时，取这一步 `step/start` 的前一个事件。边界内每个工具调用都有结果，能拼成合法上下文。DeepSeek Harness 切在最后一个 `turn/end`，ActSpace 多带上本轮已完成的步骤。
 2. **复制**：父会话 `[0..边界]` 的事件原样复制进子会话，seq 不变，头部写 `inheritedThroughSeq`。上下文引擎状态是事件溯源的，压缩摘要、活跃 / 睡眠路径随之继承。
 3. **补齐**：若父请求在边界后才写入已复制输入的 Skill 正文，先按用户消息序号从父 Journal 补齐这些正文。子会话不按父会话的选择重新读文件。轮中压缩后临时重挂的输入和正文保留到子会话首轮结束。随后在子会话追加 `turn/end`（`reason: "forked"`），丢掉复制来的父会话待读通知，再开始子智能体自己的第一轮；它留在被切那一轮的 Agent 模式里。
-4. **保住缓存**：子会话按主会话的方式组装：同一套系统提示词来源（含父会话注册的主会话提示词扩展）、同一份工具列表、同一个模型与思考设置（没给 `model` 时），并共用父会话的 scratch 目录。所以深度限制在执行时拦，不从工具列表里删。
+4. **保留可复用前缀**。沿用父会话的主提示词来源，尽量复用工具清单和选模，并共享父会话的脚本临时目录。工具过滤和执行限制见上文「能力与权限」。
 
 第一次请求因此能命中父会话的 prompt cache：`scripts/test/host-subagent-fork-cache-process.test.mjs` 用录制型 fake LLM 逐项比对系统提示词、工具定义、模型和边界之前的消息。其余同 `local`：深度 1、并发计数、通知；transcript 跳过继承段，头部指回父会话。
 
@@ -149,7 +151,7 @@ CLI 启动失败（没装、没登录、进程退出、启动超时）直接返�
 
 ## 排除的方案
 
-- **保留 `explore` 工具，或加 `plan` 预设**：一个工具加预设就够；`plan` 模式下创建的 `general` 已经只读。
+- **保留 `explore` 工具，或增加 `plan` 预设**。现有工具和预设已能表达委派范围。`plan` 下创建的 `general` 还受模式筛选，可见工具可能包括 `todo_write`，不能据此推断所有操作都只读。
 - **续派、`wait_agent`、`list_agents`、`interrupt_agent`、`task_wait`**：子智能体是临时上下文窗口，不管生命周期。
 - **另写一份留痕文件**：transcript 就是留痕。
 - **结构化输出、ACP**：没有调用方。

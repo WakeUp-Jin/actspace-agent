@@ -28,7 +28,7 @@ sessionId
 - `agentRunId`：一次用户触发的主 Agent 运行；
 - `turnId`：一次 `runTurn()` 的执行回合，可包含多次模型与工具迭代；
 - `stepId`：该 Turn 中一次模型请求与其工具处理步骤；同一步的 retry 使用新的 requestId；
-- `requestId`：一次真实 provider request，包括 retry 后的新 request；
+- `requestId` 标识一次模型请求尝试。重试重新分配 ID。`llm/stream` 钩子可以在实际分发前短路或抛错，因此单凭 ID 无法证明供应商已收到请求。
 - `callId`：一次工具调用。
 
 聊天兼容 DTO 仍可能把 `requestId` 映射为 `llmCallId` 展示。该名称只是 Host projection 兼容层，不能反向改变 Journal 的 request 身份。
@@ -47,7 +47,7 @@ sessions/<sessionId>/journal.jsonl
 - `step/start`、`step/end`；
 - `request/header`、`request/system-prompt`、`request/tools`、`request/context`；
 - `assistant/message` 与 `llm/retry-started`、`llm/retry`；流式片段只走实时通道，不进 Journal（旧会话的 `assistant/chunk` 只读兼容，见 [流式输出规范](../agent-plugin-runtime/agent-spec-live-assistant-stream.md)）；
-- `tool/call`、`tool/code-dispatch-start`、`tool/code-dispatch`、`tool/result`、`tool/recovery-outcome`；
+- `tool/call`、[工具分发标记](../agent-plugin-runtime/agent-spec-dsh-event-model.md)（默认 `tool-workflow/run-start`）、`tool/result` 和 `tool/recovery-outcome`。
 - `permission/asked`、`permission/decided` 等权限事实；
 - `compaction/start`、`compaction/summary`、`surface/replaced`、`compaction/end`；
 - `plugin/actspace.agent-service/task`、`run`、`queue` 记录接纳、调度和 Run 终态。
@@ -84,17 +84,7 @@ sessions/<sessionId>/journal.jsonl
 
 ## Tool 观测
 
-工具状态至少区分：
-
-```text
-prepared
-approval-pending
-executing
-completed
-denied
-aborted
-outcome-unknown
-```
+工具投影状态按[Runtime 投影](../agent-plugin-runtime/agent-spec-runtime-projection.md)第 4、5 节区分 `running`、`completed`、`failed`、`denied`、`aborted`、`not-started` 和 `outcome-unknown`。等待审批、执行、收尾等是 `running` 下的阶段。恢复时保留未分发与结果未知的区别，避免错误重试。
 
 公共投影通过 `callId` 关联 definition、args、dispatch、result、artifact 与 failure。模型输出、renderer detail 和 artifact 必须经过 Tool Runtime redaction 与 Projection allowlist，不能直接把 executor 原始对象透传到 UI。
 

@@ -54,7 +54,7 @@
 
 ### 3. 主题色必须走语义 token
 
-Tooltip 是浮层，常出现在各种背景上。样式应使用 `bg-surface-raised`、`text-text-main`、`border-line`、`shadow-act-popover` 这类语义 token，而不是写死黑白或 hex。否则浅色主题看着正常，深色主题很容易出问题。
+共用 [Tooltip](../../../apps/desktop/src/renderer/components/ui/Tooltip.tsx) 使用 `bg-surface-raised`、`text-text-main`、`border-line`、`shadow-act-popover`。浅色、深色和跟随系统都要检查文字对比度、边界与遮挡，具体角色见[视觉 token 规范](../../design-docs/frontend/front-视觉token规范.md)。
 
 ## 自检问题
 

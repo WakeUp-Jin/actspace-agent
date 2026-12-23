@@ -6,7 +6,7 @@
 
 ## 1. 目标与适用范围
 
-ActSpace v2 使用 DSH 维护发布的 `@deepseek-ai/cordis` 系列承载插件生命周期，在其上定义 ActSpace 自有的插件 ABI。该 ABI 服务于 Desktop 与 CLI headless Profile 的后端 Runtime，不进入 renderer；受信任的同进程 Host 可持有 Context，但它不跨 IPC 或写入 Session。
+ActSpace v2 使用 DSH 维护发布的 `@deepseek-ai/cordis` 系列承载插件生命周期，在其上定义 ActSpace 自有的插件 ABI。该 ABI 供 `actspace.host` 和 `actspace.headless` 两个后端 Profile 使用。桌面端管理的独立服务和 CLI 启动的服务都走前者。Context 只供受信任的同进程代码持有，不进入 renderer，不跨 IPC，也不写入 Session。
 
 本文只规范 v2 后端插件 Runtime：
 
@@ -137,7 +137,7 @@ empty root
 
 同一个 composer 必须同时服务启动、config dump 和诊断。解析结果形成不可变的 `ResolvedComposition` / `BootManifest`，至少记录 Profile、Bundle 与插件版本、patch digest、resolved Entry tree、来源层、Host ceiling 和 runtime contract。它只是本次解析证据，不拥有运行实例、Fiber 或全局 generation。
 
-Patch target 不存在时绝不能静默成功。修改、禁用或锚定插入的 operation 默认是 required，target miss 使 Composition 解析失败；只有显式标记为 optional 的 operation 才允许跳过并产生带来源的 warning。config dump 必须展示每个 operation 的 applied / skipped / failed 结果。
+Patch 默认要求目标或插入锚点存在，缺失会使解析失败。显式可选操作的跳过规则见[组合与 Patch 解析](agent-spec-profile-bundle-patch-layering.md)。诊断目标是逐项说明来源和 `applied`、`skipped` 或 `failed` 结果。当前可选锚点缺失不会生成结果项，失败抛错也不保证返回完整清单。
 
 ## 8. Effect-owned Contribution
 
@@ -183,7 +183,7 @@ v2 renderer 不插件化。后端插件不能向 renderer 安装、发送或执�
 
 ## 11. Host 重启与 Harness 替换
 
-Host 基底、共享能力、codec 或持久格式变更经过有界 shutdown 和完整启动、兼容检查。Harness 通过受控准备与独立授权启用完整新组合；后续 Run 使用新选择，正在运行的 Run 保留旧树租约至结束，不在线 reconcile 当前树。
+Host 基底、共享能力、codec 或持久格式变更须通过兼容检查并完整重启。Harness 在同一代内按条目原地更新，卸载与重新挂载条件见[组合规范](agent-spec-profile-bundle-patch-layering.md)第 10 节。
 
 Profile / Bundle / Patch 的声明与启用语义见[组合规范](agent-spec-profile-bundle-patch-layering.md)和[重构决定](agent-harness-host-refactor-decisions.md)。不启用 HMR，不承诺回滚外部副作用，不做跨代树实例共享优化。
 
@@ -205,7 +205,7 @@ Trusted Boot 必须按顺序完成以下检查：
 
 ## 13. Profile 与应用 Service 契约
 
-每个生产 Host 进程只 boot 一个 Runtime。CLI headless 与 Desktop 各自持有独立的 `BootedRuntimeProfile`，共享领域实现而非同一个业务句柄。
+同一进程同时只允许一个 Runtime。各进程分别持有自己的 `BootedRuntimeProfile`。服务使用 `actspace.host`，CLI 单次运行使用 `actspace.headless`。Desktop 通过协议访问服务。
 
 生产入口 `bootProfileRuntime()` 返回 `BootedRuntimeProfile`，公开组合事实、Context、状态、诊断和 shutdown。底层受信任装配由 `@actspace/boot` 负责，业务方法由应用 Service 提供，不另建启动结果门面。详细启动顺序只在[启动追踪](agent-spec-dsh-plugin-assembly-and-agent-startup.md)维护。
 
@@ -214,7 +214,7 @@ Trusted Boot 必须按顺序完成以下检查：
 业务操作由应用 Service 持有：
 
 - CLI 使用 `headless.runner.run()`；
-- Desktop 使用 `desktop.app` 创建、恢复、检查 main Session，通过 AgentApplication/AgentService 提交 Task、操作队列、取消、flush 和 metadata 操作；
+- 独立服务负责创建、恢复和检查主会话。Desktop 通过 Host 协议提交任务、管理队列和取消执行，运行资源与持久化由服务端管理。
 - 一次性 child Session 不能通过 main Session continuation 接口恢复为长期 Agent；
 - Host 等待 Profile shutdown，领域 Service 负责其资源与持久化生命周期。
 
@@ -247,13 +247,13 @@ diagnostics 是 Host UI 和 CLI stderr 的来源。它不进入模型上下文�
 6. dispose root Cordis Context，并等待剩余 Fiber / Effect cleanup；
 7. 标记 `disposed` 后，Host 才退出进程。
 
-第一次退出信号执行有界 graceful shutdown。第二次信号可以强制退出，但必须先输出未完成 flush、lease 和 disposer 的诊断。Desktop app quit 同样必须等待 dispose 结果。
+第一次退出信号执行有界 graceful shutdown。第二次信号可以强制退出，但必须先输出未完成 flush、lease 和 disposer 的诊断。桌面窗口和独立服务的退出条件见[启动与退出](../架构优化/服务边界-V1-03-启动退出和密钥.md)。
 
 ## 16. 明确不做
 
 - 不支持不可信插件隔离、签名市场或自动更新。
 - 不支持插件前端代码。
-- 不做源码热重载（HMR）或运行中替换已有 Loop。自写插件的生效只有一种做法：Harness Control 原地替换（产物换新地址，不清模块缓存），只重启变了的条目；工具插件马上换，内核等其它 Harness 插件等没有对话在运行时才换，Host 插件重启后加载，见[自写插件底座](../自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)。
+- 不做源码热重载（HMR），不在线替换当前执行中的 Loop。自写插件修改经产物构建、准入和应用，详见[修改检查与上线](../自进化的方案设计/V4-02-自我改进-修改检查与上线.md)。
 - 同进程 Host 可以消费 Context 中的应用 Service；Context、Fiber 和 Service object 不进入 IPC、renderer 或 Session 数据。
 - 不允许插件覆盖 Host ceiling、Trusted Boot 或稳定身份冲突规则。
 - v2 主分发采用 managed ESM runtime；strict standalone SEA 不在 v2 范围内。
@@ -266,7 +266,7 @@ diagnostics 是 Host UI 和 CLI stderr 的来源。它不进入模型上下文�
 - plugin / Entry / Service / Event / contribution id 的字符规则与保留命名空间；
 - `runtimeContract` 的首个版本值、range 语法和兼容矩阵；
 - Behavior / Codec module specifier、package exports 和 managed runtime directory 布局；
-- Patch required miss 的 fatal 与 explicit optional miss 的 warning 的精确表示；
+- 必选 Patch 未命中的报错、可选操作的跳过记录，以及诊断仍缺失的场景。
 - optional Entry、required capability 和 skip reason 的精确表示；
 - Profile 启动类型、各 App Service 方法、事件 DTO、状态枚举和稳定错误码；
 - graceful shutdown timeout、第二次信号和强制终止的数值默认值；

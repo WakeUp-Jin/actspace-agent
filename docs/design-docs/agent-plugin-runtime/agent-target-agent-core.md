@@ -136,7 +136,7 @@ Context 仍可以是一个领域概念，但不能再拥有独立、可变且未
 
 Tool Runtime 固定遵循：捕获 registration、参数验证、pre-policy、Host approval、不可绕过 guard、durability checkpoint、body、post/finalizer、按模型顺序提交 Journal。普通 waterfall hook 不能绕过 Session admission、approval outcome、checkpoint 或 invariant validator。
 
-Context 来源固定按顺序号、再按 id 执行；重复 id 失败。系统提示词各段按层（core、profile、host、agent、plugin）和段内序号排序。请求必须带上用户与工作区规则、Agent descriptor、Skill、工作区事实和 Host 能力清单；不带 v1 的 autonomous handoff，也不另持一份 conversation。
+Context 来源先按顺序号、再按 id 执行，重复 id 会失败。系统提示词按层（core、profile、host、agent、plugin）和段内序号排序。要按模式区分提示来源。[Prompt 插件](../../../packages/context/prompt/src/plugin.ts)在 Chat 中只取用户级规则，不加载工作区规则和 Skill。其他模式按工作目录及禁用设置选择来源。请求从会话视图组装，不另持一份 conversation。
 
 详细契约见：
 

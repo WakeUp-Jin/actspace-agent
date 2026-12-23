@@ -11,13 +11,13 @@
 - `packages/core/runtime`：Host-facing ESM runtime，通过唯一 `bootProfileRuntime` 装配 Host 服务与 Harness 候选，显式编排排空执行、关闭 Session 和释放插件树；`headless` 和 `agent-host` 分别提供一次性命令行运行和独立服务。
 - `packages/<能力>/<包>`（两级结构，目录名即包名去掉 `@actspace/`，如 `packages/core/`、`packages/session/`、`packages/llm/`、`packages/context/`、`packages/fs/`、`packages/shell/`、`packages/subagent/`）：独立领域 workspace packages，每个可装载包拥有自己的 Plugin Entry 与生命周期测试；各能力目录的包表、依赖方向和新增插件步骤见[包地图](../packages/README.md)；Context 领域目录下的 engine、来源、披露和压缩策略分别独立装配。
 - 插件清单：内置插件只在 `packages/core/runtime/src/plugin-catalog.ts` 的 `PLUGIN_CATALOG` 登记一次，每个插件的 manifest 带中文 `display`。Host 的 `TRUSTED_LOADER_ENTRIES` 与 `packages/core/runtime/cordis.yml`（由 `pnpm generate:plugin-loader` 生成，勿手改）、默认 Harness 的 `DEFAULT_HARNESS_ENTRIES` 与构建入口都从清单计算；`pnpm check:packages` 校验清单与仓库一致。
-- `packages/english-learning/english-learning`：Desktop 内置英语辅助学习插件（默认不加载，在 扩展 › 插件 中开启），拥有单会话双语提示词与英文语音队列；凭据、临时文件和系统播放由服务提供。详见[设计](design-docs/agent-plugin-runtime/agent-english-learning.md)。
+- `packages/english-learning/english-learning`：Desktop 内置英语辅助学习插件（默认不加载，在 扩展 › 插件 中开启），拥有单会话双语提示词与英文语音队列；服务解析凭据并传输音频，临时文件和系统播放由桌面主进程管理。详见[设计](design-docs/agent-plugin-runtime/agent-english-learning.md)。
 - `packages/core/agent-service`：Host 共同任务服务，拥有持久内容队列、单会话调度与结构化 Run 工厂契约。详见[Task/Run 生命周期](design-docs/agent-plugin-runtime/agent-task-run-lifecycle.md)。
 - `packages/host/agent-host`：独立 Node Host 接入、认证、观察与文件传输；bootstrap/lifecycle 拥有装配、维护和退出，CLI 注入 Runtime 端口；应用操作复用 AgentApplication，任务仍由 AgentService 调度。服务管理实例、设置、密钥和跨服务连接。桌面、Web 和 PWA 经 `actspace-host/2` 访问服务。当前验证边界见 [Host 指南](design-docs/agent-plugin-runtime/agent-host-guide.md)。
 - `packages/harness-evolution/harness-control`：Host 级固定 Harness 选择服务，负责 Patch 准备、独立授权、持久启用、恢复与回退；执行者只能经它异步获取租约。详见[包说明](../packages/harness-evolution/harness-control/README.md)。
 - `packages/session/session-storage`：存储中性 provider/handle 契约；`session-persistence-jsonl` 提供物理实现，`session-persistence` 负责 Session 业务语义。读写、列表、恢复、fork 与缓存均通过注入后端，详见[存储规范](design-docs/agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)。
 - `packages/util/shared`：IPC contracts、session schema、跨进程共享类型。桌面 IPC 契约集中在 `src/ipc/`，只允许 `apps/*`、`packages/client/*`、`packages/host/*` 引用，`pnpm check:packages` 把关；会话领域模型在 `src/session/`，前后端共用。目录划分见 [util 包地图](../packages/util/README.md)。
-- `apps/web`：浏览器 / PWA 客户端（React + Vite），手机和电脑浏览器经 WebSocket `/rpc` 连接一台 Agent Host，查看会话、审批与发送消息；可由 Host 的 `webRoot` 同源托管。设计见 [front-web-pwa客户端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
+- `apps/web`：浏览器 / PWA 客户端（React + Vite），手机和电脑浏览器经 WebSocket `/rpc` [同时连接多个 Host](../apps/web/src/connection/hosts-store.ts)，按当前选中的服务操作，查看会话、审批与发送消息；可由 Host 的 `webRoot` 同源托管。设计见 [front-web-pwa客户端规范](design-docs/frontend/front-web-pwa客户端规范.md)。
 - `apps/site`：Astro 静态官网、公开文档、博客与从 release 文档生成的更新页。
 - `apps/promo-video`：产品宣传片（另有一个 32 秒的短版，横屏、竖屏各一个画幅）和《ActSpace 诞生记》。一个可按时刻定位的网页合成（Vite），由无头 Chrome 逐帧截图、ffmpeg 编码成 MP4；几部片子共用管线，用法见 [README](../apps/promo-video/README.md)。
 - `browser-bridge`：Browser Use Go bridge CLI、Chrome Extension 和协议层；对应插件 `browser-tools` 默认不加载，在 扩展 › 插件 中开启。
@@ -57,7 +57,7 @@
   - 不依赖桌面端运行时、用户数据、密钥或 Electron 构建产物
 
 - `apps/promo-video`
-  - 自成一体：品牌标志和几张 Agent 头像存在自己的 `assets/` 里，产品界面是按视频尺寸重画的示意；合成和渲染不读取、不 import 仓库里其他目录的任何文件。唯一往外看的是手动运行的 `scripts/origin-stats.mjs`：它读 git 历史和 `docs/histories/`，给《诞生记》数出画面上的数字
+  - 自成一体：品牌标志和几张 Agent 头像存在自己的 `assets/` 里，产品界面是按视频尺寸重画的示意；合成和渲染不读取、不 import 仓库里其他目录的任何文件。唯一往外看的是手动运行的 [统计脚本](../apps/promo-video/scripts/origin-stats.mjs)：它读 git 历史和 `docs/histories/`，给《诞生记》数出画面上的数字
   - 不依赖任何 `@actspace/*` 包、Runtime 或用户数据；渲染需要本机的 Chrome 与 ffmpeg；配乐用授权清楚、可商用的现成曲子（宣传片的是 CC0，不要求署名；《诞生记》的是 CC BY 4.0，片尾卡和发布简介里要署名），渲染时下载；成片和配乐不入库
 
 - `browser-bridge`
@@ -83,16 +83,16 @@ runtime --(Host capability)--> browser-bridge
 
 ## 当前已确认的实现方向
 
-存储结构与读写路线见[数据存储结构与职责](design-docs/core-data-storage-design.md)：Session JSONL 与附件保存完整事实，内存维护当前运行状态，SQLite 按需提供查询加速，全局配置独立管理。
+存储结构与读写路线见[数据存储结构与职责](design-docs/core-data-storage-design.md)。Session JSONL 与附件保存会话事实，内存维护运行状态。会话查询用可重建的 SQLite 索引加速。跨服务调用库也用 SQLite，但其中的调用状态不能从会话日志恢复。全局配置独立管理。
 
 - 桌面端首版采用 `Electron + React + TypeScript + Vite`。
 - 交互基础组件优先采用 `Radix UI` primitives，而不是直接依赖重样式组件库。
-- 本地数据优先使用 `jsonl` 文件存储，直接落盘到用户电脑。
+- Session 以 Header 和 Journal 保存运行事实，统计和会话索引等使用可重建的派生存储。文件落在提供服务的主机上，见[存储设计](design-docs/core-data-storage-design.md)。
 - 工程骨架已落地为 `apps/{desktop,cli,site,web,promo-video} + packages/core/runtime + 多个领域 workspace packages + packages/util/shared` 的单仓结构。
 - 独立服务按会话选择、实例选择、服务默认值的顺序选模型。本机新建普通会话的模型和思考强度取自「设置 › 模型 › 用途 › 会话默认」。
-- 密钥不进入 renderer 或 Session Journal，Host 只通过 credential resolver 向 Runtime 提供短生命周期凭据。
+- 客户端可以暂存新输入的 Key 并提交给服务。设置读取接口只返回配置状态，不能回读已存的 Key。凭据绑定与日志限制见[安全约束](SECURITY.md)。
 - 开发态启动需要先确保 `shared`、领域 packages、`runtime` 有可消费产物，再启动 Electron main/preload 的 watch 与 renderer。
-- 更细的产品级技术选型以根目录 `README.md` 中的“技术栈”小节为准。
+- 选技术方案时先查[设计索引](design-docs/index.md)中的对应专题，包职责与依赖入口见[包地图](../packages/README.md)。
 
 ## 维护规则
 

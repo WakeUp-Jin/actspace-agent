@@ -23,7 +23,7 @@ Runtime、Session、LLM、Tools 和共享契约的共同属性则是被其他单
 
 ## 3. 单靠 workspace glob 不能形成边界
 
-`pnpm-workspace.yaml` 同时发现 `apps/*` 和 `packages/**`，只说明它们都参与依赖解析。还需要机器可检查的不变量：
+`pnpm-workspace.yaml` 同时发现 `apps/*` 和 `packages/*/*`，只说明它们都参与依赖解析。还需要机器可检查的不变量：
 
 1. 应用必须是 private workspace package，避免误发布；
 2. `packages/` 不得依赖任何应用；

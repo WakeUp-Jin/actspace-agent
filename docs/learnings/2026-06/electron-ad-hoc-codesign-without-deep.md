@@ -1,10 +1,10 @@
-# Electron macOS ad-hoc signing: avoid `codesign --deep`
+# Electron macOS 临时签名的顺序与整包验证
 
 来源：`docs/histories/2026-06/20260603-2046-macos-ad-hoc-dmg-signing.md`
 
 ## 核心概念
 
-`codesign --deep` 看起来像是“帮我递归签完整个 `.app`”，但它在现代 macOS 上已经不适合作为默认签名策略。尤其是 Electron runtime 内置了多个 helper app 和 framework；某些 framework 目录不是传统 symlink 版结构，`codesign --deep` 递归进去时可能报：
+早期脚本对最外层应用一次性递归临时签名时，在 Electron 的嵌套组件上遇到过下面的错误。
 
 ```txt
 bundle format is ambiguous (could be app or framework)
@@ -12,26 +12,21 @@ bundle format is ambiguous (could be app or framework)
 
 这不是业务代码的问题，而是签名工具在递归判断嵌套 bundle 类型时碰到了 Electron runtime 的特殊结构。
 
-## 为什么这次不能用 `--deep`
+## 当前脚本的处理顺序
 
-本地源码构建只需要降低自用打开摩擦，不需要 Developer ID 身份背书。用 `codesign --deep --sign - Actspace.app` 会强行递归重签 Electron 内置 framework，反而引入失败点。
+[打包脚本](../../../scripts/release-package.sh)按配置选择签名方式。区分递归**签名**与递归**验签**，也要看目标是嵌套组件还是外层应用。
 
-更稳的本地 ad-hoc 策略是：
-
-```sh
-codesign --force --sign - --timestamp=none "Actspace.app/Contents/MacOS/Actspace"
-codesign --force --sign - --timestamp=none "Actspace.app"
-codesign --verify --no-strict --verbose=2 "Actspace.app"
-```
-
-这保留 Electron runtime 内部已有结构，只对我们改过的主可执行文件和外层 app 重新做本地临时签名。
+1. 临时签名按 `Contents/Frameworks` 下每个 `.framework` 和 `.app` 分别执行 `--deep --sign -`，保留 Resources 中 nono 的原始签名。
+2. 接着浅签主可执行文件，最后浅签外层应用。中途的 `--verify --no-strict` 只是初检。
+3. Developer ID 分支另行处理随包程序、Python、权限声明和外层应用，配置身份与公证是两个步骤。
+4. 随包服务、浏览器组件、Python 等校验后，两条签名路径都要对整包执行 `codesign --verify --deep --strict`。
 
 ## 关键边界
 
 - `ad-hoc` 签名没有 Apple 开发者身份，`TeamIdentifier` 为空。
 - `ad-hoc` 不等于 notarization，不能当作面向公众分发的正式安装包。
 - `signed: false` 可以继续表示“不是 Developer ID 正式签名”；用 `signature: "ad-hoc"` 单独标明本地临时签名状态。
-- `codesign --verify --strict` 可能仍会卡在 Electron framework 的结构上；本地 ad-hoc 验证可以使用 `--no-strict`。
+- 公证分支要求 Developer ID 签名，提交后还需装订并验证结果。
 
 ## 签名之后，不要在包里运行会写文件的东西
 
@@ -51,15 +46,13 @@ a sealed resource is missing or invalid
 
 ## 可迁移经验
 
-做 Electron macOS 打包时，不要把签名简化成“对最终 `.app` 运行一次 `--deep`”。更可靠的方式是区分目标：
-
-1. 本地源码自构建：浅层 ad-hoc 签名 + 清楚标注非正式分发。
-2. 正式分发：使用 Developer ID 证书、hardened runtime、entitlements、notarization，并考虑引入专门的 Electron 打包/签名工具。
-3. 验证产物：manifest 同时记录 `signed`、`notarized`、`signature`，避免把 DMG、ad-hoc 签名和正式 Apple 分发混在一起。
+1. 写清每个签名命令处理的具体对象和顺序，避免重签外层时意外改变内部组件。
+2. 检查工具本身也可能产生文件。最后一次验签应放在这些检查之后。
+3. 分发判断要同时核对清单里的 `signed`、`notarized`、`signature`。
 
 ## 自检问题
 
 - 为什么 `ad-hoc` 签名不能被描述成“已签名分发包”？
-- 什么时候应该使用 `codesign --verify --no-strict`，什么时候应该坚持完整 Developer ID + notarization？
-- 如果未来要对外发布，当前脚本里的 ad-hoc 分支还缺哪些能力？
+- 哪个步骤允许先做宽松检查？怎么保证整包的严格验证仍然执行？
+- 用随包解释器导入依赖后，怎样确认应用内容没有变化？
 - 签名之后脚本里还跑了哪些包内程序？它们会不会写文件？

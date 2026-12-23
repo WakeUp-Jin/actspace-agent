@@ -32,7 +32,7 @@ run7 渲染进程的分配采样（`tmp/heap/run7/renderer-*.heapprofile`，共 
 
 ## 3. 改法
 
-### 3.1 尾部最多每 100ms 解析一次
+### 3.1 尾部解析间隔与提前解析
 
 **名词：**
 - **尾部**：`splitMarkdownBlocks` 里没冻结的那部分，也就是最后两块。
@@ -75,7 +75,7 @@ run7 渲染进程的分配采样（`tmp/heap/run7/renderer-*.heapprofile`，共 
 - **版面稳定**：§5 的稳定性硬约束仍然成立。
   - 光标不落在结尾换行后面：尾巴结尾的空白放在光标之后。
   - 代码块不回缩：尾巴不会让代码块变短。
-  - 尾巴里有换行时，规则 2 会立即解析，所以尾巴里不会出现多行纯文本。
+  - 正文换行按规则 2 提前解析。未闭合代码块里可以积累多行原样代码，遇到可能的围栏行时再提前解析。
 
 **会出现的近似**：100ms 内刚打出的行内语法，比如 `**加粗`、`` `代码 ``、`[链接](`，会先按原样显示，最多 100ms 后才变成格式化结果。现在逐帧解析时，这些半截语法本来也按 CommonMark 当字面量显示；平滑输出的 `snapCut` 也已经避免停在半截语法上。所以实际可见的差别是：格式生效最多晚 100ms。
 
@@ -88,11 +88,11 @@ run7 渲染进程的分配采样（`tmp/heap/run7/renderer-*.heapprofile`，共 
 - `splitMarkdownBlocks` 的 `fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })`：`gfm()` 和 `gfmFromMarkdown()` 的结果提到模块级，只建一次。
 - 依赖：
   - `unified`、`remark-parse`、`remark-rehype`、`hast-util-to-jsx-runtime`、`html-url-attributes`、`vfile` 现在由 react-markdown 间接引入，改为在 `apps/desktop/package.json` 直接声明，版本与 react-markdown 10.1.0 锁定的一致；
-  - react-markdown 保留：轨迹视图（`trajectory/shared.tsx`）仍在用；聊天区只用它导出的 `defaultUrlTransform` 和 `Components` 类型。
+  - react-markdown 保留：轨迹视图（`components/trajectory/details/shared.tsx`）仍在用；聊天区只用它导出的 `defaultUrlTransform` 和 `Components` 类型。
 
 ### 3.4 可见字判断不再整串替换
 
-`@actspace/shared` 的 `hasVisibleText` 现在是 `text.replace(INVISIBLE, "").length > 0`，改为用一个非全局正则 `/[^\s​-‍⁠﻿]/` 做 `test`：遇到第一个可见字就返回，不分配新字符串。语义不变。
+`@actspace/shared` 的 `hasVisibleText` 用非全局正则做 `test`，找到第一个可见字符即返回，避免替换并分配整段字符串。
 
 ### 3.5 结束时完整解析
 
@@ -108,8 +108,8 @@ run7 渲染进程的分配采样（`tmp/heap/run7/renderer-*.heapprofile`，共 
 ## 5. 验收
 
 - **等价**：同一条回复，按 mock 的网络批次逐帧回放到结束，最终 DOM 与一次性渲染完整内容的 DOM 相同（测试比较 `innerHTML`）。覆盖 `markdown-fixture.ts` 的全元素回复，以及 run7 最长回复。
-- **降频**：同一回放下，最后一块管线的执行次数不超过现在的 1/4。用假时钟加计数器断言。
-- **尾巴**：两次解析之间新放出的字立即出现在 DOM 里（逐帧可见），光标在尾巴后面。尾巴有换行时同一帧就解析。
+- **降频**　用假时钟回放同一输入，末块管线执行次数不超过模拟逐帧解析的 1/4。计数方式见 [chat-markdown-throttle.test.tsx](../../../apps/desktop/src/renderer/test/chat-markdown-throttle.test.tsx)。
+- **尾巴**　两次解析之间新放出的字立即进入 DOM，光标跟在尾巴后。正文换行按第 3.1 节检查，另测未闭合代码块中的普通换行和可能的围栏行。正文断言不覆盖 `pre` 内的换行。
 - **代码块**：没闭合的代码块里，尾巴接在代码区内；代码块高度只增不减（沿用 `chat-markdown-stream.test.tsx` 的稳定性断言）。
 - **解析器常驻**：连续 100 次渲染只创建一次处理器（计数 `unified()` 调用）。
 - **`hasVisibleText`**：零宽字符、空白、普通文字三类用例的结果不变。

@@ -1,6 +1,6 @@
 # Agent Runtime 模块化架构模式
 
-从 `actspace` 后端 agent-core 重构中提炼的 LLM Agent Runtime 架构模式。这套分层方式不绑定具体产品，可以复用到其他需要本地运行 LLM Agent 的项目。
+这是早期 `agent-core` 的模块化复盘。下文的类名、目录和工厂属于当时的实现。现行装配入口见[插件组装与启动](../../design-docs/agent-plugin-runtime/agent-spec-dsh-plugin-assembly-and-agent-startup.md)，模型适配见[LLM 核心与 pi-ai](../../design-docs/agent-plugin-runtime/agent-llm-core-pi.md)。
 
 关联变更：`docs/histories/2026-05/20260523-2142-backend-agent-runtime-rebuild.md`
 
@@ -15,7 +15,7 @@
 
 单文件就会把"什么是接口"和"什么是实现"混在一起，每次改动都有连带风险。
 
-## 五层模块的职责边界
+## 早期模块的职责边界
 
 ```
 messages.ts + internal-tools.ts + adapters.ts   ← 类型层（纯数据定义 + 转换）
@@ -26,7 +26,7 @@ engine/                                          ← 执行引擎层
 persistence/                                     ← 持久化层
 ```
 
-关键约束：**依赖只能从上往下**。engine 可以依赖 llm/tools/context，但 llm 不应该知道 engine 的存在。这让每一层都可以独立测试。
+依赖方向从编排层指向服务和数据契约。engine 可以依赖 llm、tools 和 context，llm 无需知道 engine 的实现。
 
 ## 三个值得记住的模式
 
@@ -83,6 +83,6 @@ export { createAgentRuntime } from './engine/agent';
 
 ## 自检问题
 
-1. 如果要增加一个新的 LLM provider（比如 Claude），需要改动哪些文件？（答案：只需要在 `llm/services/` 加一个子类 + 在 factory 注册）
+1. 接入模型时，哪些能力可复用当前协议，哪些需要新适配器？分别核对连接配置、模型目录、协议转换和注册入口，见[模型适配边界](../../design-docs/agent-plugin-runtime/agent-target-llm-adapter.md)。
 2. 执行循环的"内层"和"外层"分别处理什么？为什么要分两层？
 3. 兼容层什么时候可以安全删除？判断标准是什么？

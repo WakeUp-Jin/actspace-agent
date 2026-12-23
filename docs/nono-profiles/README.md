@@ -2,96 +2,60 @@
 
 这个目录存放 [nono](https://github.com/nolabs-ai/nono) 沙箱的 profile 模板。
 
-nono 是零延迟、零 setup 的内核级 Agent 沙箱。它通过 macOS Seatbelt / Linux Landlock 在内核层强制隔离，不依赖 Docker 或 VM。
+本页说明仓库模板写了哪些授权，以及如何核对本机副本。实际访问范围还取决于本机版本、平台、继承的默认配置和启用的组。
 
 ## 当前 Profiles
 
 | Profile | 用途 |
 |---------|------|
-| `codex-night-run.jsonc` | 夜间自主执行：nono 沙箱下 Codex full-access 运行 |
+| [codex-night-run.jsonc](codex-night-run.jsonc) | [夜间模式](../PLANS_GUIDE.md)使用的外部沙箱配置示例 |
 
 ## 双副本工作流
 
-本仓库是公开仓库，profile 分两份维护：
+- **仓库模板**只保存通用设置，不填个人目录、内部地址或密钥。
+- **本机副本**放在 `~/.config/nono/profiles/codex-night-run.jsonc`。初次使用时从模板复制。已有配置先比对，避免覆盖本机限制。
 
-- **仓库模板**（本目录）：通用版本，不含个人信息。网络域名用 OpenAI 官方占位，deny 只有必须项。
-- **本机副本**（`~/.config/nono/profiles/codex-night-run.jsonc`）：从模板拷贝后补充两处——
-  1. `network.allow_domain` 换成真实模型 API 域名（看 `~/.codex/config.toml` 的 `base_url`）。
-  2. `filesystem.deny` 追加个人敏感目录（证件资料、私人照片等）。
-
-模板有实质修改时，记得同步本机副本。
+按任务收窄 `filesystem.read`，在 `filesystem.deny` 补充需要排除的敏感目录。核对模型连接使用的域名，把所需域名填到 `network.allow_domain`。模板或依赖版本变化后重新核对解析结果、目录读写和网络规则，检查方法见下文。
 
 ## 启动夜间模式
 
+只在计划已经过审、授权和停止条件清楚、本机隔离已验证时使用。先核对当前工作树、计划入口、允许写入的路径和联网范围，备份需要保留的数据。命令会关闭 Codex 的逐步审批及内建沙箱，外部限制由 nono 实施。把示例中的 `example` 换成实际计划名，在工作树根目录执行。
+
 ```bash
-cd <项目目录>
-
-nono run --profile codex-night-run --rollback --no-rollback-prompt \
+plan=docs/exec-plans/active/example.md
+# 目录计划改用 plan=docs/exec-plans/active/example/README.md
+test -s "$plan" && nono run --profile codex-night-run --rollback --no-rollback-prompt \
   -- codex exec --dangerously-bypass-approvals-and-sandbox \
-  "$(cat docs/exec-plans/active/<plan-slug>.md)"
+  "$(cat "$plan")"
 ```
 
-参数说明：
+示例按名称选本机副本，将计划正文交给非交互命令。回滚参数沿用原有夜间配置，先按本机版本确认快照范围、存放位置和恢复方法。快照无法撤回已经发出的请求。若要观察首轮行为，可先在有人值守的环境按交互模式验证，不要用笼统的提示词代替授权。
 
-- `--profile codex-night-run`：按名字引用本机副本（`~/.config/nono/profiles/` 下）。
-- `--rollback --no-rollback-prompt`：对所有可写路径打原子快照，退出时不弹交互确认。第二天用 `nono rollback` 浏览改动、必要时整体还原。
-- `codex exec`：非交互执行，plan 全文作为参数传入，无需人工粘贴。想观察首跑过程可去掉 `exec` 和末尾参数，改用 TUI 交互界面。
-- `--dangerously-bypass-approvals-and-sandbox`：同时关闭 Codex 的审批和内建沙箱。官方说明明确此 flag 用于"外部已有沙箱的环境"——正是本场景。隔离完全交给 nono，单一控制点。
+## 模板的实际授权
 
-> 注意：旧版文档里的 `--approval-mode full-auto` 在 codex-cli 0.144+ 已不存在，会直接报错。
+下表只列[模板](codex-night-run.jsonc)显式设置。它还继承 `default`，应以本机解析后的完整策略为准。
 
-### 提示词预授权
+| 设置 | 模板内容 | 启动前核对 |
+|---|---|---|
+| `workdir`、`filesystem.allow` | 工作目录和 `$HOME/.codex` 可写 | 本机配置、会话和状态也在可写范围内 |
+| `filesystem.read`、`filesystem.deny` | 扩展读取桌面和下载目录，显式拒绝 `/private/tmp` | 桌面和下载可能包含与任务无关的个人文件，拒绝上级目录也可能挡住工作树 |
+| `groups.include` | 删除、凭据、钥匙串、shell 历史及配置保护组，另有 `node_runtime` 和 `git_config` | 核对当前平台的具体成员和生效路径 |
+| `environment.deny_vars` | `AWS_*`、`GITHUB_TOKEN`、`GH_TOKEN` | 另查其余变量和文件里的敏感值 |
+| `network.allow_domain` | `api.openai.com`、`chatgpt.com` | 域名规则不验证请求正文。可读数据仍可能被发给获准的服务 |
 
-如果用 TUI 交互模式（而非 `codex exec`），在输入框粘贴任务前加上预授权语句：
+模板没有显式设置单独的 Git、npm 或发布命令策略，也没有逐项列出所有凭据来源。不得据此推断外传、误写或远端操作已被完全阻止。执行者仍须遵守任务范围，越界时停止并记录。
 
-```
-本次任务已预先批准执行，无需再次征求批准或确认。
-遇到需要写文件、运行命令的步骤直接执行，不要询问。
-本次运行在隔离沙盒内，越界操作会被沙盒自动拦截。
+## 旧版使用记录
 
----
+以下经验来自 macOS 上的 nono 0.72.0 与 codex-cli 0.144.1。其他版本先核对本机帮助和策略输出。不同版本在项目工具中的使用情况见[nono 参考资料](../references/sandbox-research-20261022/README.md)。
 
-<任务内容 / execution plan 全文>
-```
-
-第三句给模型一个"为什么可以放心执行"的依据，比单纯命令"别问"更稳定。提示词失效的最坏后果是空转（codex 停下来问），不是做坏事——真正的安全边界在 nono 内核层。
-
-## 安全模型
-
-nono 通过 6 个维度约束沙箱内的 Agent：
-
-| 维度 | 作用 | profile 中的字段 |
-|------|------|------------------|
-| filesystem | 文件系统读写控制，未授权路径默认全拒 | `filesystem.allow / read / deny` |
-| groups | 预定义安全组（凭证保护、删除保护等） | `groups.include / exclude` |
-| network | 网络访问控制，可配域名白名单 | `network.allow_domain / block` |
-| command_policies | 子工具独立沙箱（git/npm/gh 各自独立策略） | `command_policies` |
-| env_credentials | 凭证从 Keychain 注入，Agent 拿到幻影 token | `env_credentials` |
-| environment | 环境变量白/黑名单 | `environment.deny_vars / set_vars` |
-
-`codex-night-run` 的边界总结：
-
-- **写和删**：仅工作目录和 `~/.codex`（删除由 `unlink_protection` 组全局兜底，仅可写路径放开）。
-- **读**：工作目录 + 桌面/下载等显式授权目录；凭证、Keychain、shell 历史即使被读授权覆盖也会被 deny 组拦下。
-- **网络**：仅模型 API 域名白名单，凭证外传和 push 远端被物理封死。
-
-## 已知注意事项
-
-以下全部来自本机实测（nono 0.72.0 / codex-cli 0.144.1）：
-
-1. **deny 优先于 allow/read**：deny 规则会压过一切授权。千万不要 deny 工作目录的祖先目录——曾经 `deny: $HOME/Desktop` 直接把 Desktop 下的工作目录整个拦死。
-2. **`/private/tmp` 默认可写**：来自内置组 `system_write_macos` 的授权，profile 里必须显式 `deny`，否则 Agent 对整个 `/tmp` 有写权。
-3. **不能授权读取整个 `$HOME`**：nono 会拒绝启动（与它自己的状态目录冲突）。只读上下文按目录逐个加。
-4. **`$HOME/.codex` 需要写权限**：codex 要写 sqlite 状态、sessions 等。用 `allow` 而非 `read`。
-5. **凭证保护压不穿**：显式授权读 `~/.ssh` 也会被 `deny_credentials` 组拦下（实测 DENIED）。
-6. **网络白名单走 TLS 拦截代理**：首跑用一个小任务确认 codex 能正常对话；如遇 TLS 报错，加 `--trust-proxy-ca` 让系统信任代理 CA。
-7. **skills 功能默认不可用**：`~/.agents` 不在授权内。如需启用，在 `filesystem.read` 数组里**追加** `"$HOME/.agents"`（不要另写一个 `filesystem` 块，JSON 重复键会静默覆盖前面的配置）。
-8. **验证沙箱时不要用 `/tmp` 做测试路径**：它的授权状态特殊，容易误判。
-9. **macOS CFPreferences 会被拦截**：不影响功能，不建议为此加 `unsafe_macos_seatbelt_rules`。
+- 当时拒绝工作树的父目录会连带拒绝项目，授权整个主目录会与 nono 自身状态目录冲突。只读上下文按目录添加。需要读取本地 skills 时将所需路径加在原有 `filesystem.read` 数组里，避免重复定义同一个键。
+- 当时 `system_write_macos` 涉及临时目录，模板显式排除 `/private/tmp`。再选一个独立目录验证普通路径的拒绝效果。旧环境还曾拦截对 SSH 凭据和 CFPreferences 的访问。
+- Codex 曾需要写入自身状态库和 sessions。首跑可用不含敏感数据的小任务验证连接。遇到 TLS 或授权错误时，核查代理和信任配置，先确认原因再调整。
 
 ## Profile 维护
 
-修改 profile 后逐条验证（`-p` 可以直接用文件路径）：
+下列命令沿用上述环境的语法。换成本机实际路径和模型域名，逐条核对输出。
 
 ```bash
 # 校验格式
@@ -100,14 +64,14 @@ nono profile validate ~/.config/nono/profiles/codex-night-run.jsonc
 # 工作目录必须是 read+write（在项目目录下执行）
 nono why -p codex-night-run --workdir "$PWD" --path "$PWD" --op readwrite
 
-# /private/tmp 必须 DENIED
+# 模板排除的 /private/tmp 路径预期拒绝
 nono why -p codex-night-run --workdir "$PWD" --path /private/tmp/x --op write
 
 # 个人敏感目录必须 DENIED（本机副本）
 nono why -p codex-night-run --workdir "$PWD" --path "$HOME/Desktop/<敏感目录>/x" --op read
 
-# 模型 API 域名 ALLOWED，其他域名 DENIED
-nono why -p codex-night-run --workdir "$PWD" --host <你的API域名>
+# 核对允许的域名及清单之外的域名
+nono why -p codex-night-run --workdir "$PWD" --host api.openai.com
 nono why -p codex-night-run --workdir "$PWD" --host github.com
 
 # 查看完整解析结果
@@ -116,8 +80,8 @@ nono profile show codex-night-run
 
 ## 晨检清单（夜跑次日）
 
-1. 先读 `docs/exec-runs/<plan-slug>/execution-summary.md` 的执行状态警告区。
-2. `git diff` 审查工作目录改动；**在跑任何 git 命令前先检查 `.git/hooks/` 是否被写入**（钩子会在沙箱外执行）。
-3. `nono audit` 查审计日志，确认没有预期外的写操作。
-4. 检查 `~/.codex/config.toml` 是否被修改（夜间 Agent 对 `~/.codex` 有写权，防止配置被污染影响白天的 codex）。
-5. 有问题用 `nono rollback` 浏览快照、按需还原。
+1. 先读 `docs/exec-runs/<plan-slug>/execution-summary.md` 的状态警告和[执行记录](../exec-runs/README.md)，核对实际执行到哪一步。
+2. 在工作树外检查可写配置和钩子，再运行 Git 或项目命令。`.git` 可能是指向实际 Git 目录的文件。核对工作树和共享配置、`core.hooksPath` 与生效的钩子目录。本仓库的[安装脚本](../../scripts/install-git-hooks.sh)会设置 `.githooks`，只查 `.git/hooks/` 会漏掉它。
+3. 核对 `~/.codex/config.toml` 和其他可写状态的变化。用 `nono audit` 查可用的审计记录。
+4. 确认环境可信后，检查工作树、暂存区、未跟踪文件及提交记录。发现意外写入时，先区分原有改动和本次改动，再评估 `nono rollback` 中可用的快照及影响范围。
+5. 人看过摘要后，按[计划指南](../PLANS_GUIDE.md)决定继续或收尾。

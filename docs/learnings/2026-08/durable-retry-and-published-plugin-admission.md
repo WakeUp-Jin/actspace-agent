@@ -6,14 +6,13 @@
 
 一次 `PreparedLlmCall` 只允许一次 dispatch。这样 Adapter 的 registration、credential resolution 和 retry policy 都能绑定到同一份 request snapshot，也不会让 SDK 在模型已经观察到部分 delta 后偷偷发第二次请求。
 
-因此 retry 应该由 AgentLoop 持有：
+主循环在[请求失败分支](../../../packages/core/agent-loop/src/loop.ts)决定能否重试。
 
-1. 一次 wire attempt 失败后先记录 `llm/error`。
-2. 只有没有产生可观察 delta、failure 可重试且 policy 仍允许时，记录 `llm/retry`。
-3. checkpoint 通过后等待可取消的 backoff，再记录 `llm/retry-started`。
-4. 用同一 registration 创建新的 one-shot PreparedCall。
+1. `agent/request-error` 是钩子。失败后若已中止、出现可观察增量或不再重试，写 `assistant/message` 和 `step/end`，剔除未完成的工具调用。
+2. 决定重试时写 `llm/retry`，通过持久化检查点后开始可取消的退避。等待被取消时只收束步骤。
+3. 等待完成才写 `llm/retry-started`，再次通过检查点，使用同一步骤、新请求 ID 及原注册项准备新调用。新请求派发前还有自己的检查点。
 
-如果失败发生在 stream 创建前，也必须进入相同路径。否则 credential、SDK public export 或网络初始化异常会绕过 Journal，重启时无法区分“没有发出请求”和“请求已开始”。
+重试策略、显式钩子延迟及租约边界见[调用链](../../design-docs/agent-plugin-runtime/agent-llm-core-pi.md)第 13 节。请求记录只能证明运行时走到对应阶段，不能据此判断服务商已经收到请求。
 
 ## 依赖准入不是版本字符串检查
 

@@ -9,16 +9,16 @@
 ActSpace 将数据分成四类：
 
 ```text
-settings.json
-  非敏感、可迁移的用户和运行配置
+service-settings.json
+  服务保存模型连接、用途等配置和凭据引用
 
 secrets.json
-  Main-only 凭据
+  服务里的设置插件独占读写的 v2 明文凭据，客户端不能回读密钥
 
-prompts/main-agent.md
+AGENTS.md（服务主目录）
   长文本 System Prompt
 
-sessions-v2/<sessionId>/journal.jsonl
+sessions/<sessionId>/journal.jsonl
   Session、LLM usage、Tool 和 Trace 事实
 ```
 
@@ -26,14 +26,14 @@ sessions-v2/<sessionId>/journal.jsonl
 
 ## 为什么 Usage 不能写回设置
 
-Usage 页面中的时间范围、状态筛选、模型筛选和当前 Tab 是用户偏好，可以写入 `settings.json` 的 `activity.usage`。Token、成本、请求状态和延迟则是已经发生的运行事实，必须从 Session Journal 投影得到。
+统计页把部分偏好写入桌面端 `client-settings.json`，模型筛选不持久化。Token、成本、请求状态和延迟由 Session Journal 投影。偏好字段和统计口径见[用量与成本统计](../../design-docs/model-context/agent-token-usage-and-context-state.md)。
 
 这样做有两个好处：
 
 1. 删除或重建派生读模型不会影响会话恢复和历史事实。
 2. 页面偏好变化不会伪造或覆盖 provider 返回的 usage。
 
-未来可以增加 SQLite 作为查询缓存，但它必须可删除、可重建，并且不能成为第二个恢复事实源。
+统计服务用 SQLite 加速查询。统计库必须能从会话记录重建，不能向设置文件回写运行事实。
 
 ## 常见陷阱
 

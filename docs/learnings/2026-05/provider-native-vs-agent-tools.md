@@ -4,6 +4,8 @@
 
 ## 是什么
 
+> 本文保留早期 Kimi 和 DeepSeek 适配案例。工具名、请求字段和计数器属于当时的示例。当前应用侧入口见[Web 工具](../../design-docs/tool-system/agent-web-tools.md)，模型请求的协议选择见[LLM 适配](../../design-docs/agent-plugin-runtime/agent-llm-core-pi.md)。
+
 LLM Agent 里常见两类“工具”：
 
 - **Provider 原生能力**：模型供应商在 Chat Completions 协议里内置的能力，例如 Kimi 的 `builtin_function.$web_search`、图片/视频 content parts。
@@ -19,7 +21,7 @@ LLM Agent 里常见两类“工具”：
 2. 工具列表会混入 `$web_search`、Formula URI、模型名等实现细节。
 3. 将来换实现时，模型 prompt 和工具 schema 都会被牵连。
 
-更稳的设计是：DeepSeek 只看到 `web_search`；`web_search` executor 内部再调用 Kimi `$web_search`，把结果整理成 DeepSeek 能读的文本。
+旧项目曾让主模型只看到 `web_search`，执行器在内部适配 Kimi 的内置检索。今天要从工具注册和实际执行端口确认供应方。
 
 ## 怎么用
 
@@ -55,7 +57,7 @@ if (tool.exposeOnlyTo === "deepseek") return hasKimiKey;
 
 - 主模型应该看到产品能力，不应该看到供应商实现细节。
 - Provider 原生能力放在 provider adapter/request builder，不进入普通 ToolManager。
-- 跨模型补能力时，用 wrapper executor 把供应商结果转成主模型可读结果。
+- 跨模型补能力时，包装层负责把供应商的返回转成主模型可理解的结果，同时保留错误和计量信息。
 - 简单工具暴露字段比早期 Capability Router 更容易维护。
 
 ## 实现模式：让协议适配层吃掉格式差异
@@ -73,7 +75,7 @@ LLM service adapter
   OpenAI format / Anthropic format / provider-native server tools
 ```
 
-也就是说，`apiFormat` 决定具体 service adapter，而不是改变上游数据结构。Anthropic adapter 负责：
+在这个旧案例里，`apiFormat` 决定具体服务适配器。Anthropic 适配器负责以下转换。
 
 - 把 `Context.systemPrompt` 转成 Anthropic top-level `system`。
 - 把 user/assistant 历史转成 Anthropic `messages`。
@@ -98,7 +100,7 @@ LLM service adapter
 
 来源补充：`docs/histories/2026-05/20260529-1336-deepseek-anthropic-service.md`
 
-provider-native server tool 不由 Agent 的 `ToolManager` 执行，所以它不会产生本地 `tool_call` / `tool_result` 事件，也不会让本地 `toolCallCount` 增长。DeepSeek Anthropic 的 server web search 应该看 `usage.server_tool_use`，在内部日志里映射成：
+供应商自行执行的检索不会自动变成本地工具调用。旧实现还会记录下面这些响应计数。
 
 ```ts
 serverToolUse: {
@@ -112,7 +114,7 @@ serverToolUse: {
 - `toolCallCount`：Agent 本地工具调用次数，例如 `read_file`、`grep`、`bash`。
 - `serverToolUse`：provider 在自己侧执行的 server tool 次数，例如 DeepSeek Anthropic web search / web fetch。
 
-如果日志里 `toolCallCount: 0` 但 `serverToolUse.webSearchRequests > 0`，说明模型确实用了 provider-native 搜索，只是没有调用本地工具。
+旧日志中 `toolCallCount: 0`、`serverToolUse.webSearchRequests > 0` 表示供应商报告了检索请求。判断是否拿到了所需信息，还要看实际结果。缺少供应商计数时不能推定其值为零。
 
 ## 常见陷阱
 

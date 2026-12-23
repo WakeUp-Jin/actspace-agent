@@ -10,102 +10,29 @@ Agent 桥接层把后端事件转发给前端时，永远要先问一个问题�
 
 答案有三档，决定了同一个原始事件该被「字节转发 / 结构化解析后转发 / 凑齐再一次性转发」中的哪一档：
 
-| 前端能直接消费的形式 | 转发策略 | 仓库内代表事件 |
-| --- | --- | --- |
-| raw 字节 / 文本片段 | 转发字节流 | `assistant_text_delta` / `assistant_thinking_delta` |
-| 结构化语义 typed payload | 后端解析成 typed payload 再转发 | `tool_call_streaming { preview: ToolUiPreview }` |
-| 需要完整结构才能用 | 后端堵到完整再一次性推 | `tool_started` / `tool_finished` / `turn_finished` |
+| 界面需要什么 | 可用信号 | 显示边界 |
+|---|---|---|
+| 逐步追加正文或推理 | `assistant_text_delta`、`assistant_thinking_delta` | 同一消息可合并增量，切换事件前先按序发出 |
+| 知道文件内容正在生成 | `generationProgress` | 展示阶段和字符数，不用半截 JSON 画 diff |
+| 检查调用、审批或最终结果 | 已准备的参数、审批状态、执行结果 | 每个阶段只消费已具备的事实 |
 
 这条原则把流式协议从「按 LLM SDK 给什么就转什么」上升为「按 UI 需要什么就给什么」。
 
-## 为什么需要
+## 当前路径
 
-actspace-agent 在加入 `write_file` 工具后第一次踩到这个坑：
+[客户端流适配器](../../../packages/client/client/src/live/stream-adapter.ts)按会话、Run 和调用身份更新同一工具预览。`write_file` 统计 `content`，`edit_file` 统计 `new_string`。从参数增量里计算字符数，只说明生成进度。
 
-- DeepSeek/Kimi 把 `tool_call.arguments` 拆成一连串 `delta.tool_calls[].function.arguments`，单次 chunk 只有几十字节。
-- 之前 bridge 直接丢弃 `tool_call_delta`，导致 assistant 文本结束到 `tool_started` 之间出现 2–3s 静默（write_file content 一千多字符全在 LLM 串 args 阶段产生）。
-- 自然想法 ①：把 raw delta 透传给前端，前端自己解析 partial JSON 提取 path / content。
-- 自然想法 ②：让后端在已经累积 partial args 的地方「随手」解析出 typed payload 再下发，前端拿到的本质上就是 `ToolUiPreview`，复用 `tool_started` 那套渲染分支。
+1. 首次看到调用就发布初始状态。计数变化后，流式阶段用 1 秒定时器合并后续更新。
+2. 收到 `tool-prepared` 时清理定时器，切换到已准备状态。执行阶段再更新为保存中，结束时用最终结果。只有执行器才能修改文件。
+3. 私有输入可能根本没有可展示的参数增量。即使计数为零，仍须处理准备、执行、拒绝和结束事件。
 
-最终选 ② 的关键原因：
+## 当时的选择为什么会变
 
-1. **DRY**：后端已经有 `createToolUiPreview` 一套规则把 args→preview。把 partial 也走同样路径，规则不会跨进程出现两套实现。
-2. **多 provider 兼容**：不同 LLM SDK 的 partial chunk 切分不一样，partial JSON 怪习（unicode escape 中断、trailing backslash）都在后端用一个 state machine 集中应对，前端不接触。
-3. **新工具零前端改动**：在 `streaming-preview-extractors.ts` 加一行 extractor 就能让新工具拥有 streaming 表现，前端的 `toolEntryToBlock` 不动。
-4. **节流单点**：50ms throttle 只在后端做一次，前端不会被 LLM chunk 频率轰炸（write_file 一秒 30 个 chunk 时前端只收到约 20 个事件）。
+旧版曾由后端抽取部分 JSON、每 50ms 推送可预览文本。好处是多端不必各自解析半截字符串，代价是需要跨进程维护一份可能反复失效的内容。现有界面只要说明生成进度，计数器就能覆盖这个需求。
 
-## 怎么用
-
-### Before：raw delta 透传
-
-```ts
-// bridge.ts
-case "tool_call_delta":
-  return { type: "tool_call_delta_raw", delta: delta.delta }; // ❌
-
-// 前端
-case "tool_call_delta_raw": {
-  state.toolArgsBuffer[event.toolCallId] += event.delta;
-  const parsed = tryParsePartialJson(state.toolArgsBuffer[event.toolCallId]);
-  if (parsed?.path) { ... }
-  // 解析规则散在前端，每个工具都要重写
-}
-```
-
-### After：后端解析后再下发
-
-```ts
-// engine/streaming-preview-extractors.ts
-write: (s) => ({
-  kind: "write",
-  filePath: extractStringField(s, "path")?.value ?? "",
-  streamingContent: extractStringField(s, "content")?.value,
-  additions: 0, deletions: 0, diff: "", collapsedLines: 0,
-}),
-
-// bridge.ts
-case "tool_call_delta": {
-  const entry = state.toolCallStreaming.get(delta.toolCallId) ?? { partialArgsText: "", ... };
-  entry.partialArgsText += delta.delta;
-  if (throttledNow(entry)) {
-    streamCb({
-      type: "tool_call_streaming",
-      toolCallId: delta.toolCallId,
-      toolName: delta.toolName,
-      isInitial: !entry.emittedInitial,
-      preview: extractStreamingPreview(previewKind, entry.partialArgsText),
-    });
-  }
-}
-
-// App.tsx
-case "tool_call_streaming": {
-  const existing = state.activeTools.get(event.toolCallId);
-  if (existing) existing.preview = event.preview;        // ✅ 直接覆盖，零解析
-  else {
-    state.activeTools.set(event.toolCallId, { preview: event.preview, ... });
-    state.segments.push({ type: "tool", toolCallId: event.toolCallId });
-  }
-}
-```
-
-`toolEntryToBlock` 完全复用 `tool_started` 的渲染分支 —— 因为 preview 字段已经是 typed `ToolUiPreview`。
-
-## 核心要点
-
-1. **流式协议设计：先问 UI 能直接消费什么**。三档策略选错档会产生跨进程重复实现或前端阻塞。
-2. **后端是 partial-state 的天然 owner**：累积、节流、JSON escape、provider 兼容性都在一个进程内做完。
-3. **「typed payload」≠「完整 payload」**：write 的 streamingContent 是 partial 文本但已经 typed，前端可以直接渲染，这就是「结构化语义」一档的精髓。
-4. **执行副作用永远在最完整态发生**：write_file 真正写盘仍在 tool execute 阶段（atomic write tmpfile→fsync→rename），LLM 流式期间只生成 UI 字段，避免 LLM 重试导致脏写。
-5. **不是所有工具都适合 typed streaming**：edit-file 的 diff 需要文件原内容 + old/new 三者齐全才能定位，partial old/new 强行展示反而误导用户。这种情况 extractor 只输出 path，前端 fallback 到普通 shimmer 行。
-
-## 常见陷阱
-
-- **以为 partial JSON 解析很简单**：`\u4e2d\u6587` 这类 unicode escape 可能在 `\u4e` 处断流，提取字段时要识别「未闭合的 \\u 序列」并暂时不写入输出。我们的 `extractStringField` 把这类情况归到 `closed: false` + 已累积部分。
-- **节流忘了首帧**：dispatched 阶段必须 emit 一次 `isInitial: true`，否则前端在 LLM 串 args 的整段时间内仍然没有反馈。throttle 实现要把首帧豁免。
-- **tool_started 阶段把 streamingContent 弄丢**：tool_started 用完整 args 重新构造 preview，如果不在 output 为空时填 streamingContent，前端会突然丢内容然后再补 diff，造成视觉闪烁。`createToolUiPreview` 的 write 分支按 `output.length` 区分这两个阶段。
-- **segment 位置乱**：tool_call_streaming 首帧 push tool segment，后续帧和 tool_started 都只覆盖 preview。如果每次 streaming 都 push 一个新 segment，工具会重复出现；如果 tool_started 又 push 一次，工具位置可能跳到末尾，破坏「按 LLM 输出顺序展示」原则。
-- **每帧都写 run log 会爆 jsonl**：throttle 后仍有几十帧每秒。把 `tool_call_streaming` 视为 delta，跳过 `writeRunLog`，只保留完整态 tool_event 入 log。
+- 把转义序列、代理对和末尾反斜杠切在不同增量之间，核对计数和最终文本。遇到非字符串字段不要直接套用文件字符计数。
+- 先出第一帧，保存前清理旧定时器。避免延迟回调把已完成的卡片改回生成中。
+- 实时进度与持久结果分开。刷新后按[工具预览规范](../../design-docs/tool-system/agent-tool-preview-design-guidelines.md)重建可恢复的状态。
 
 ## 自检问题
 

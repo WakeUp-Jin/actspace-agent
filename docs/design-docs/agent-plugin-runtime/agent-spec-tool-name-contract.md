@@ -54,7 +54,7 @@ DeepSeek 返回的错误正是这一链路的直接结果：`actspace.core-tools
 
 当时受影响的 first-party 定义约 29 个：Core 14、Browser 11、Todo 2、Subagent 2。Todo/Subagent 已有 aliases 不能解决问题，因为模型 schema 仍然由 namespaced `toolId` 生成；Core/Browser 甚至没有这层 aliases。
 
-## 3. 三种身份必须分离
+## 3. 区分四种身份
 
 ### 3.1 `name`：工具是什么
 
@@ -62,7 +62,7 @@ DeepSeek 返回的错误正是这一链路的直接结果：`actspace.core-tools
 
 约束：
 
-- 必须匹配 `^[a-zA-Z0-9_-]+$`；
+- 使用 1–128 个 ASCII 字母、数字、下划线或连字符。注册时的精确校验见[工具 ABI](agent-spec-tool-runtime-abi.md)第 4 节。
 - 在一个 Runtime / Agent 可见 scope 内唯一；
 - 同时用于模型 schema、Provider wire、LLM tool-call、Tool Registry、Session `tool/call` / `tool/result`、通知和投影；
 - 不包含 `/`、`.`、插件版本、环境、权限、UI 路径或随机值；
@@ -82,7 +82,7 @@ DeepSeek 返回的错误正是这一链路的直接结果：`actspace.core-tools
 
 ### 3.3 `registrationId`：这一次注册实例
 
-`registrationId` 是进程内 opaque lease 身份，只用于：
+`registrationId` 是进程内的注册实例标识。`tool-workflow/run-start` 也记录它，以便追溯当时选中的实例。用途包括
 
 - registration lease 和 drain；
 - prepared execution 绑定；
@@ -92,7 +92,7 @@ DeepSeek 返回的错误正是这一链路的直接结果：`actspace.core-tools
 
 ### 3.4 `callId`：这一次调用
 
-`callId` 继续标识 Session 内一次模型调用。重试、人工重做和 outcome-unknown 的恢复创建新 `callId`，但调用的 `name` 仍是扁平稳定名。
+`callId` 标识一次工具调用。同一次调用的恢复结果关联原 ID。需要重新执行时创建新 ID，`name` 仍是扁平稳定名。
 
 ## 4. 公共契约变化
 
@@ -100,22 +100,7 @@ DeepSeek 返回的错误正是这一链路的直接结果：`actspace.core-tools
 
 ### 4.1 Tool Definition
 
-目标语义：
-
-```ts
-interface ToolDefinitionV2 {
-  abiVersion: 2;              // breaking rename: toolId -> name
-  name: string;              // flat model/runtime name, for example read_file
-  pluginId: string;          // ownership and provenance
-  definitionVersion: number;
-  description: string;
-  inputSchema: JsonSchema;
-  effects: readonly ToolEffect[];
-  concurrency: "exclusive" | "read-only" | "declared-safe";
-  sensitiveArgumentPaths: readonly string[];
-  resultSchemaVersion: number;
-}
-```
+定义、模式声明、版本与校验集中在[工具 ABI](agent-spec-tool-runtime-abi.md)第 4 节。`name` 是工具名，`pluginId` 标识归属，二者独立传递。
 
 `aliases` 不再作为 Provider 或 Session 的兼容通道。未来若产品确实需要用户输入别名，必须另立显式的 user-command alias 规范，不能把它混入模型工具名。
 
@@ -128,17 +113,17 @@ interface ToolDefinitionV2 {
 - `LlmStreamEvent` 的 tool-call delta `name`；
 - Agent Loop 收集、校验和调度的 tool-call `name`。
 
-Provider 返回未知名字时直接按 `name` 做 Registry lookup，并产生结构化 `TOOL_NOT_FOUND`；不尝试猜测、解码或回退到 namespaced 值。
+[默认 Loop](../../../packages/core/agent-loop/src/loop.ts)先检查整批名称。任一名称不在本步可见集合，或工具在发送清单后已卸载，整批都不执行。对 Journal 接受的名称，Loop 补齐调用记录并按序写入归属 `@actspace/core` 的 `denied` 结果。已写入的调用保留原插件归属。空名称、包含 `/` 或 `.` 的名称等会被 [codec](../../../packages/session/session-journal/src/core-codecs.ts) 拒绝，不能保证写成普通拒绝结果。不会猜测替代名称。
 
 ### 4.3 Session 事件
 
-`tool/call` 与 `tool/result` 的 durable payload 使用：
+`tool/call` 与 `tool/result` 共享的身份字段示例如下，完整记录见[Session 事件模型](agent-spec-dsh-event-model.md)。
 
 ```json
 {
   "callId": "call-1",
   "name": "read_file",
-  "pluginId": "actspace.core-tools"
+  "pluginId": "actspace.filesystem-read"
 }
 ```
 
@@ -146,10 +131,10 @@ Provider 返回未知名字时直接按 `name` 做 Registry lookup，并产生�
 
 ### 4.4 Cordis 插入点、通知和投影
 
-- `tools/pre-execute`、`tools/execute`、`tools/post-execute` 的 payload 使用 `name`；
+- [工具钩子](../../../packages/core/tool-runtime/src/hooks.ts)中，pre 读 `name`，execute 读 `context.name`，post 接收工具体结果，不要求其中带名称。
 - `tools/result` 使用 `name` 和独立的 `pluginId`；
 - approval、diagnostics、live progress、artifact owner 和 Runtime projection 使用同一命名语义；
-- `agent/status` 只引用 `callId` / `name`，不携带 namespaced wire id；
+- `agent/status` 描述 Run、Turn 和运行状态，不承担工具身份传递。
 - `surface`、renderer DTO 和 CLI JSONL 的工具行不再从 `toolId` 推断展示名。
 
 插件 scope 仍然限制谁能干预哪一个 Agent 或 tool call；scope 不改变模型可见的 `name`。

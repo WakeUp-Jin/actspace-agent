@@ -9,13 +9,13 @@
 - 从左到右：复制回复、更多操作（分叉会话 / 复制消息 / 复制请求 ID）、「用量 88K tok」胶囊、回复时间（`HH:mm`）。分叉在当前轮运行中或该回复没有落盘 `turnId` 时禁用，提示「请等待当前轮次结束后再分叉」。
 - 最新一轮（已结束）的尾栏一直显示；更早的轮次默认透明且不响应鼠标，hover 或键盘 focus 进入该轮时淡入（`data-turn-actions-reveal="always" | "hover"`），用透明度藏，布局不跳。
 - 用户消息、Thinking、工具日志和压缩分隔线不单独展示用量尾栏。
-- 胶囊点开是「本轮用量」弹窗（`ui/Popover`）：标题行右侧是精确总数，下面依次是提供方 / 模型、缓存命中、未缓存输入、缓存读取、缓存写入、输出（有推理时附「其中推理 …」）、花费。弹窗内容组件 `stats/StatDialog.tsx` 与输入框状态栏的统计胶囊共用。480px 以下胶囊只留数据库图标，弹窗里照常有文字。
+- 胶囊点开是「本轮用量」弹窗（`ui/Popover`）：标题行右侧是精确总数，下面依次是提供方 / 模型、缓存命中、未缓存输入、缓存读取、缓存写入、输出、花费。弹窗内容组件 `stats/StatDialog.tsx` 与输入框状态栏的统计胶囊共用。480px 以下胶囊只留数据库图标，弹窗里照常有文字。
 
 ### 用量语义
 
-- 本轮用量按 run 聚合该轮全部 `llm_usage`（`createMessageBlocks`），只挂到该 turn 最后一条可见助手回复；包括工具调用前后多次模型请求和失败重试（`llm/retry`）的真实消耗。
-- `llm_usage` 由 `packages/client/client/src/sessions/chat.ts` 从 `step/end` 和 `llm/retry` 投影，每次请求一条；没有 usage 的 `step/end`（中断、失败）不记；`assistant/message` 带的是同一份 usage，不重复计。
-- 提供方 / 模型取每次请求计价快照里的 `providerId/apiModel`；拿不到真实值时整行不显示。
+- 按运行聚合 `llm_usage`，只挂到该轮最后一条可见助手回复。工具调用前后的多次请求、失败重试和报告了用量的辅助尝试均可计入。
+- [共享 Client](../../../packages/client/client/src/sessions/chat.ts)读 `step/end`、`llm/retry` 与 `llm/auxiliary-end`。跳过无用量记录及总量完全未知的辅助尝试，不重复计入 `assistant/message`。未终结和未知用量仍由活动记录或轨迹呈现。
+- 提供方和模型优先取计价快照的 `providerId`、`apiModel`。主请求回退到 `request/context` 的 `prepared.modelIdentity.providerId` 或 `route` 及 `prepared.model`。辅助尝试回退到 `modelIdentity.providerId` 或 `routeId` 及 `model`。投影缺值用 `default` 占位，展示时按首次出现顺序去重，缺真实提供方可单列模型，缺真实模型才略过该项。
 - 外部接口返回 CNY 时按 `7.2 CNY = 1 USD` 转 USD；费用最多 6 位小数，避免低成本调用舍成 `$0.00`。
 - 花费按请求的计价口径汇总：全部能算出价格时显示金额，有按参考价预估的请求时后面标灰色「预估」；有请求算不出价格时不给偏小的数，显示「部分未知」或「未知」。
 - 一个 token 都没有（旧会话、全部中断）时不显示胶囊，只显示操作和时间，不伪造 token 或费用。
@@ -72,7 +72,7 @@
   - failed：舞台定格，精灵瘫成一滩（眼睛转向用户），精灵、墙和消息块都换成 `on-danger` 低透明度，不画点线和尘点，右侧 `上下文压缩失败` + 原因（单行截断，完整内容在 `title`）+ 下划线文字按钮 `重试`（走同一 `/compact` 路径），文字 `text-on-danger`。在屏上从 running 变成 failed 时，条停在当时的长度；一出现就是 failed 时，条画在 55% 长度处。
 - skipped（对话太短）：不进消息流，只在 Composer 输入框顶部显示一行 `对话还很短，暂时不需要压缩`，约 3 秒后消失。
 - 被压缩的旧消息和工具调用继续在分隔线上方照常显示，不置灰；摘要不投影成用户消息卡片。
-- `/compact` 经统一 `submitTask` 接纳，繁忙时排队，不作为普通用户消息写入模型历史（契约见 [Task/Run 规范](../agent-plugin-runtime/agent-task-run-lifecycle.md)）。自动压缩属于当前 Agent Run：输入框为空时停止按钮可用并沿用 Run 的取消信号；独立 `/compact` 没有可取消的 Loop Run，停止按钮置灰并提示 `压缩完成后可继续`。自动压缩在工具批次全部完成后的 Step 安全点判断阈值，触发时先完成压缩再发下一模型请求；无工具的最终回复仍保留 Turn 收尾检查。
+- `/compact` 经统一 `submitTask` 接纳，繁忙时排队，不作为普通用户消息写入模型历史（契约见 [Task/Run 规范](../agent-plugin-runtime/agent-task-run-lifecycle.md)）。自动压缩沿用当前 Run 的取消信号，独立 `/compact` 没有可取消的 Loop Run。是否显示入队或停止、停止何时可点以及提示语见[输入框规范](front-聊天输入框规范.md)。自动压缩在工具批次全部完成后的 Step 安全点判断阈值，触发时先完成压缩再发下一模型请求；无工具的最终回复仍保留 Turn 收尾检查。
 
 ## 提问条（PinnedTurnPrompt）
 

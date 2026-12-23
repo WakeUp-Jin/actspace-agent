@@ -5,7 +5,7 @@
 关联：
 - [流式输出只走实时通道](../../histories/2026-11/20261105-2300-live-assistant-stream.md)
 - [流式 Markdown 解析降频](../../histories/2026-11/20261107-1600-markdown-stream-throttle.md)
-- 待办与数字：[性能待办](../../exec-plans/perf-backlog.md)
+- [高频路径的性能约定](../../coding-standards/perf-memory-conventions.md)
 
 ## 为什么会这样
 

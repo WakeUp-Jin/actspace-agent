@@ -8,9 +8,9 @@ Runtime 公共契约见 [`agent-plugin-runtime/`](agent-plugin-runtime/README.md
 
 ## 目录位置
 
-ActSpace 的数据分在两个目录：**主目录**（默认 `~/.actspace/`，所有平台相同，用 `ACTSPACE_HOME` 或命令行 `--data-dir` 覆盖）放全部产品数据，桌面端、命令行、本机 Host 共用；**桌面端目录**（Electron 的 `userData`，macOS 是 `~/Library/Application Support/ActSpace/`，用 `ACTSPACE_DESKTOP_DATA_DIR` 覆盖）只放这台电脑上桌面外壳自己的东西。哪样东西放哪、规则文件和 skill 怎么找、开发版怎么隔离，只在[目录布局设计](core-directory-layout.md)里写一遍，本文不重复目录表。旧变量 `ACTSPACE_DATA_DIR`、`ACTSPACE_HARNESS_HOME` 不再支持，设置了会报错。
+服务主目录保存会话、托管制品、服务设置和密钥。桌面端另有 Electron 的 `userData`，包括客户端偏好和粘贴图片的本地文件。路径解析、环境变量、规则和开发版隔离统一见[目录布局设计](core-directory-layout.md)。
 
-本文里的 `<dataRoot>` 指一个 Runtime 持久化用的根目录：桌面端和命令行传的是主目录，远程 Host 传的是它配置里的 `dataRoot`。Runtime 写的子目录有 `sessions/`、`artifacts/`、`cache/`、`tmp/` 和 `harness/`（自写插件的仓库、批准记录、构建产物、统计）；设置、密钥、工作区列表和主 Agent 提示词文件也在主目录。
+`<dataRoot>` 是本次 Runtime 使用的根目录。桌面本机服务用主目录，远程 Host 用配置指定的目录。CLI 默认的 `run` 使用临时根，持久化和续跑使用选定主目录。选择方式见[目录布局](core-directory-layout.md)。
 
 日志根目录分两种情况：
 
@@ -36,9 +36,9 @@ Session 业务依赖 `@actspace/session-storage` 的 provider/handle 契约；�
 
 其中：
 
-- `journal.jsonl` 是已记录 Session 事件的恢复事实源，包含 Header 与 append-only Event Envelope；引用的 artifact 正文和应用配置等有各自存储，不能仅凭日志恢复整个应用的全部数据；
+- `journal.jsonl` 保存当前代的 Header 和按序追加的事件。编辑重发会归档旧日志并切换代次。物理位置、刷新与重写接口见[Session 存储契约](agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)。受管正文和应用设置分别备份。
 - `artifacts/` 是 Session persistence 预留的受管目录，不代表所有 concrete tool artifact 当前都物理存放在这里；
-- `recovery/` 保存 torn-tail repair 前的 forensic 副本和失效 writer lock；
+- `recovery/` 保存尾部修复前的副本、失效的写锁，以及回退时归档的旧日志和子会话。不能仅按目录名认定内容都可删除。
 - `.writer-lock/owner.json` 保存当前 writer lease，关闭 Session 后移除；
 - 旧版本可能在会话目录里留下 `visualizations.json`（已移除的「转成可视化 HTML」功能的缓存）。现在不读不写，可以直接删除。
 - `transcript.md` 由 `@actspace/session-transcript` 在每轮结束时（以及轮间标题变化时）从 Journal 重写，只含对话正文和一行工具结果，供 Agent 读取历史会话；可删除并重新生成，见[会话记录 Markdown](agent-runtime/agent-session-transcript.md)；
@@ -85,13 +85,13 @@ SessionRecord / Context / Usage
 - 对话事件（surface append） -> Conversation；
 - 压缩替换 `surface/replaced` -> Summarized Conversation，并减去事件里记的被替换估算。
 
-Usage 和成本来自 Session Journal 的 request / assistant terminal usage facts。Desktop fixed-renderer projection 额外从 `request/header`、`request/context`、`assistant/message`、`step/end`、`llm/retry`、`tool/call` 和 Tool terminal 事件重建 `UsageActivitySnapshot`，按真实 request / tool invocation 输出稳定 activity ID、状态、延迟、重试链和成本依据。`UsageStatisticsSnapshot` 继续作为旧 UI/调用方的兼容适配器，不能成为第二份事实账本。
+用量与成本依据来自 Journal 中主请求、重试、辅助请求及相应终态。服务端 [stats-read-model](../../packages/stats/stats-read-model/src/plugin.ts) 注册 `usage.getActivity`，[活动查询](../../packages/stats/stats-read-model/src/usage-activity-query.ts)按条件生成 `UsageActivitySnapshot`。桌面端消费查询结果。兼容的 `UsageStatisticsSnapshot` 和查询索引均为派生视图。
 
 分析观测页面及专用 Analysis / Trace IPC 已于 2026-09-06 退役。Trajectory 继续从 Journal 派生运行轨迹；当前没有独立 Trace JSONL、summary sidecar 或 retention worker。Journal 仍是聊天恢复、Context、Usage 和 Trajectory 的事实来源。
 
 ## Artifact
 
-Artifact 的语义所有权属于 Session / Tool call，但当前 Desktop 与 persistent CLI 的 concrete store 使用：
+会话内容由两条路径管理。Host 上传的附件保存在 `<dataRoot>/host-uploads/`。随同正文备份每份 `state.json` 和目录下的 `unsettled.json`。确认、保留及过期条件见[存储设计](core-data-storage-design.md)第 2 节。下文的制品存储及分叉规则针对另一条路径。
 
 ```text
 <dataRoot>/artifacts/<artifactId>
@@ -112,9 +112,9 @@ CLI ephemeral run 使用系统临时目录中的一次性 artifact store，并�
 
 ## Fork 与恢复
 
-Fork 不是复制一个 v1 会话目录。当前 Profile 的 App Bundle Service `forkMainSession()` 通过 Session Store 在指定 `boundarySeq` 创建新 Header 与事件种子，并记录 lineage；新 Session 获得独立 writer lease 和后续事件序列。
+`forkMainSession()` 让 Session Store 在指定 `boundarySeq` 创建新 Header 与事件种子，并记录 lineage。新 Session 获得独立 writer lease 和后续事件序列。
 
-Desktop fork 会将该前缀实际引用的附件与工具制品复制为子会话独立拥有的新制品。相同旧 ID 只复制一次；事件 data、surface 及请求快照中的结构化引用同步替换，普通文本不做 ID 字符串替换。复制时继续校验父会话归属和内容完整性。新会话目录独占创建，复制或 Journal 写入失败时清理本次副本与目录，不触碰既有会话。Host 未提供制品复制能力时，带制品的 fork 明确失败，纯文本 fork 仍可用。旧版本已经生成的失效 fork 不自动迁移。
+Session Store 仅复制分叉前缀中可转移的类型化制品引用。带 `imageHistory` 的本机会话图片及同 ID 的引用被排除，相关结果的 renderer 字段置空，见[分叉与资源归属](../learnings/2026-07/session-fork-is-a-structured-snapshot.md)。相同旧 ID 只复制一次；事件 data、surface 及请求快照中的结构化引用同步替换，普通文本不做 ID 字符串替换。复制时继续校验父会话归属和内容完整性。新会话目录独占创建，复制或 Journal 写入失败时清理本次副本与目录，不触碰既有会话。Host 未提供制品复制能力时，需要复制制品的 fork 明确失败，纯文本 fork 仍可用。旧版本已经生成的失效 fork 不自动迁移。
 
 恢复分两类：
 
@@ -127,7 +127,7 @@ Desktop fork 会将该前缀实际引用的附件与工具制品复制为子会�
 
 - 服务侧由 `packages/settings/settings/src/store.ts` 管理设置和密钥。`commitDomain` 在同一队列校验版本，一次发布配置、密钥引用和版本。
 - 桌面主进程在 `apps/desktop/src/main/client-settings.ts` 保存客户端字段。界面读取合并视图。混合保存时，服务成功后本地写入仍可能失败。
-- 模型和订阅密钥留在服务。渲染进程只接收可用状态、模型目录和脱敏错误。服务不从环境读取模型密钥。存储和隔离规则见 [V1-03](架构优化/服务边界-V1-03-启动退出和密钥.md)。
+- 渲染进程可临时处理用户输入的新密钥。查询已保存的模型和订阅设置时，只返回配置状态、公开字段与脱敏错误，不回传密钥。独立服务从设置插件取模型凭据。详见[启动与密钥](架构优化/服务边界-V1-03-启动退出和密钥.md)。
 
 ### 设置中心 v4 的持久化边界（已确认，P0–P5 已实现）
 
@@ -135,9 +135,9 @@ Desktop fork 会将该前缀实际引用的附件与工具制品复制为子会�
 
 - 设置按字段归属分别写入主目录的 `service-settings.json` 和桌面端目录的 `client-settings.json`。界面沿用 `general`、`models`、`tools`、`media`、`skills`、`subagents` 和 `activity.usage` 等逻辑 namespace。
 - `models` 的 `connections`、`definitions` 和 `installed` 使用稳定 ID，任务默认只保存稳定的 `modelKey` / binding 引用，不通过展示名称关联。
-- `general.personalization` 保存 `displayName` 和 `responseStyle`；System Prompt 正文继续保存在 `<dataRoot>/prompts/main-agent.md`（`agent.systemPromptPath` 每次加载按当前主目录重算，不用文件里存的旧值），身份偏好不能覆盖系统约束、项目指令或安全策略。
+- `general.personalization` 保存 `displayName` 和 `responseStyle`。系统提示词设置读写 `<dataRoot>/AGENTS.md`，见[目录布局](core-directory-layout.md)第 7 节。身份偏好不能覆盖系统约束、项目指令和权限规则。
 - 主题、字体、字号等首屏 Client UI 偏好第一阶段继续保存在 renderer `localStorage`，不进入 Runtime 设置 namespace。
-- `activity.usage` 只保存 Usage 页面筛选和展示偏好，例如时间范围、状态、模型筛选、明细开关和当前 Tab；Token、成本、请求状态和运行轨迹 仍以 Session Journal 为事实来源。
+- `activity.usage` 仅保存[用量页面偏好](model-context/agent-token-usage-and-context-state.md)。Token、成本、请求状态和运行轨迹由会话事实派生。
 - 当前 `cache/usage-read-model.sqlite` 是可删除、可重建的查询缓存，放在主目录的 `cache/` 下。查询时检查来源水位并按游标追赶；实时事件不强制更新 SQLite，它不参与 Agent 执行或恢复。
 - Renderer 通过 typed IPC 提交 namespace partial patch。主进程按字段归属区分服务和客户端的写入，两边分别校验版本。
 - 设置属于主目录（`<dataRoot>`）全局作用域，不跟随 workspace root；未来若需要项目级设置，另行定义显式 scope 和迁移规则。
@@ -166,6 +166,6 @@ Desktop fork 会将该前缀实际引用的附件与工具制品复制为子会�
 
 ## 可重建的会话浏览缓存
 
-当前 projection-cache 从 storage 读取完整快照，按后端 identity、会话 revision、codec 和投影版本失效；最多保留 3 项及 16 MiB 序列化估算。当前不读取旧 `projection-checkpoint.json`，也没有新增持久化检查点文件。与此不同，JSONL Provider 的 `JsonlEventHistory` 现在持有可重建的内存字节位置索引，用于 Journal 已释放正文的范围回读；它不是旧的磁盘 byte-offset cache。
+已打开的会话按 Journal 范围取窗口。投影缓存根据后端、修订号、codec 和投影版本决定能否复用，支持增量刷新。缓存预算及回退条件见[会话存储规范](agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)第 5 节。`flush` 不触发冷缓存重建，SQLite 查询索引另走 Worker 的有界读取。
 
-已打开会话的聊天窗口通过 Journal 读指定范围；未打开会话的冷缓存仍 inspect 全量快照后截取窗口。SQLite 索引另走 Worker 的有界读取。`flush` 不再触发冷缓存重建。旧缓存文件不参与读取或恢复，本轮不删除用户目录中的旧文件。
+JSONL Provider 的 `JsonlEventHistory` 用可重建的内存字节位置索引回读已释放的正文。恢复不依赖旧磁盘偏移缓存或 `projection-checkpoint.json`。

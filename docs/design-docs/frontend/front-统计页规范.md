@@ -4,7 +4,7 @@
 
 本文写页面结构、每个数的口径与来源、存储改动。Harness 统计的采集机制（会话日志投影、运行时统计文件、归档）沿用 [Harness 统计设计](../自进化的方案设计/11-Harness统计设计.md)，本文只写变化。
 
-原则：**只算页面上显示的数**。不显示的数据停止采集并删表；统计库 Schema 升到 v18，整库重建一次。
+页面统计使用[本地统计读模型](../core-data-storage-design.md)，当前 schema 为 v20。旧版本的统计库重新建表并从会话记录重放。下文的 v18、v19 只用于说明指标来源，不作为升级或验收目标。
 
 ## 1. 共同骨架
 
@@ -147,7 +147,7 @@
 | 数 | 来源 |
 |---|---|
 | Token 拆分、费用、命中率、请求数、失败数 | 小时 rollup（`usage_rollups` 等），按模型 / 提供商维度筛选 |
-| 重试数 | rollup 新度量 `retries`（`usage_activity.is_retry` 生成列） |
+| 重试数 | rollup 汇总 `usage_activity.retries` 生成列 |
 | TTFT、模型输出时间、输出速度 | `usage_activity` 新列 `ttft_ms`、`decode_ms`，生成列 `ttft_samples`、`decode_tokens`，进 rollup 度量 |
 | 辅助模型各用途 | `usage_activity` 新列 `purpose`，进 rollup 维度；`purpose IS NULL` 是主请求 |
 | 用量趋势、热力图 | 小时 rollup / `usage_run_counts` 按本机时区偏移分组（`datetime(started_at, '+N minutes')`）；热力图固定最近 98 天 |
@@ -181,11 +181,13 @@
 
 **「缓存被打断」的判定**：每次 `request/context` 时，把非对话条目（kind 不是 message / tool-call / tool-result / thinking）按 key 排序，拼 `key:tokens` 取 sha1，存进会话重放状态；与同一会话上一次请求的摘要不同记 1，相同记 0，会话第一次请求记 NULL（不参与）。条目新增、消失、token 数变化都算。只比 token 估算数，内容变了但估算数相同的情况抓不到，ⓘ 不另作说明。
 
-## 5. 存储改动（Schema v18，整库重建）
+## 5. 统计存储与版本沿革
+
+v18 引入请求延迟、重试和辅助用途等维度，并精简 Harness 表。第 5.1、5.2 节记录当时的调整，现行读写还包括下述每轮时长和工具执行来源。
 
 ### 5.1 使用统计表
 
-- `usage_activity` 加列：`purpose TEXT`、`ttft_ms REAL`、`decode_ms REAL`；生成列 `is_retry`（`retry_of_request_id IS NOT NULL`）、`ttft_samples`（`ttft_ms IS NOT NULL`）、`decode_tokens`（`decode_ms IS NOT NULL` 时取 `output_tokens`）。
+- `usage_activity` 加列：`purpose TEXT`、`ttft_ms REAL`、`decode_ms REAL`；生成列 `retries`（`retry_of_request_id IS NOT NULL`）、`ttft_samples`（`ttft_ms IS NOT NULL`）、`decode_tokens`（`decode_ms IS NOT NULL` 时取 `output_tokens`）。
 - rollup：维度加 `purpose`；度量加 `ttft_ms, ttft_samples, decode_ms, decode_tokens, retries`（`usage-rollups.ts` 与 `usage-batch-write.ts` 两处同改）。
 - 使用统计投影：`compactUsageEvent` 的 `assistant/message` 白名单加 `firstTokenAt`；`activityRowForRequest` 算 `ttftMs = firstTokenAt − header.time`、`decodeMs = 结束 − firstTokenAt`（都要求非负）；`activityRowForAuxiliary` 已带 `purpose`；不再生成工具行。
 - `UsageActivityRow` 加 `ttftMs?`、`decodeMs?`；`UsageActivityKind` 只剩 `llm_request`。
@@ -217,13 +219,19 @@
 - Bash：`tool/call` 的 `bash` 调用用 `parseBashPrograms(args.command)` 解析，存进待结束调用；`tool/result`（`denied` 不计）时每个程序记 1 次调用，失败的调用每个程序记 1 次失败，耗时用同一个执行耗时（管道命令的每个程序都记整条命令的耗时，详情卡平均耗时按此口径）。`subcommand` 只对 `BASH_SUBCOMMAND_PROGRAMS` 记，其他为空串。
 - Skill 文件：`file` = 相对 Skill 目录的路径（SKILL.md 本身记 `SKILL.md`）。
 
-### 5.2.1 Schema v19：每一轮的时长（Space 统计用）
+### 5.2.1 每一轮的时长（v19 引入）
 
-新表 `harness_run`（主键 session × `run_id`，列 hour / revision / mode / model / time / `duration_ms` / `outcome`，随会话归档）：`run` 事件的 `start` 写一行（`outcome` 为空），`finish` 补时长和结局，`queue` 的 `recover`（重启后把没结束的轮标成中断）按重启前最后一条事件的时间结算为 `interrupted`。继承前缀（分叉 / 侧边对话）里的轮不记。口径和用法见 [Space 统计](../多智能体协作/front-space-统计.md) §3、§6；版本升到 19，整库重建一次（旧会话重放时补出这张表）。
+新表 `harness_run`（主键 session × `run_id`，列 hour / revision / mode / model / time / `duration_ms` / `outcome`，随会话归档）：`run` 事件的 `start` 写一行（`outcome` 为空），`finish` 补时长和结局，`queue` 的 `recover`（重启后把没结束的轮标成中断）按重启前最后一条事件的时间结算为 `interrupted`。继承前缀（分叉 / 侧边对话）里的轮不记。口径和用法见 [Space 统计](../多智能体协作/front-space-统计.md) §3、§6。旧会话通过重放补出这张表。
 
-整表删除：`harness_turn`、`harness_session_rollup`、`harness_aux_rollup`、`harness_owner_rollup`、`harness_background_task`、`harness_evolution_op`、`harness_stats_health`。
+v18 移除的表包括`harness_turn`、`harness_session_rollup`、`harness_aux_rollup`、`harness_owner_rollup`、`harness_background_task`、`harness_evolution_op`、`harness_stats_health`。
 
 投影随之删除的处理：事件来源计数（每个事件一次）、`task` / `queue-return` / `agent/inbox/spliced` / `llm/retry` / `background/task` 处理、模式切换计数、turn 行、辅助调用计数（保留「压缩失败」分支）、审批除等待时长外的计数、沙盒与出沙箱、自进化操作、失败后重试；重放状态去掉 `turns / turns_ / turnOfRun / activeRuns / turnFailed / recentCalls / recentOrder / tasks` 中不再使用的字段（子 Agent 激活仍需 `subagents / tasks`）。`turn/end` 仍清理 `turnDigests`。
+
+### 5.2.2 工具执行来源（v20）
+
+`harness_tool_origin` 以 `session_id × seq` 为主键，保存 `call_id`、工具名、执行服务和服务 ID，随会话归档。本机工具两个服务字段为空。借手执行时记录内层工具及服务，结果事件可回填信息。列举和读取输出仍记作 `remote_hand`。
+
+排行榜按工具统计。不能凭远端参数推断命令明细或重复次数。核对时覆盖本地和远端同名工具、结果回填、归档重放。
 
 ### 5.3 运行时统计
 
@@ -256,4 +264,4 @@
 - 两页浅色 / 深色、928px / `<= 820px` / `<= 600px` 截图；长模型名、长路径截断且悬停可见。
 - 使用统计：四档范围切换；模型 / 提供商 / 工作区筛选后数值变化、受影响范围提示出现；请求明细翻页；所有悬停卡（列表行、表格四列、模型 tab 两列）出现与关闭（离开、滚动、Esc）；回退时 Harness 段显示不可用。
 - Harness 统计：值得关注跳转与高亮；5 个指标的上一版本变化颜色正确；占用 vs 使用三个 tab 与展开；上下文类别联动来源卡；压缩 / 披露 / 运行时 tab；版本对比下拉；明细 5 个 tab 排序。
-- 数据：Schema 17 的库打开后自动重建为 18；重建后旧会话 TTFT 为空且计入「没有首字记录」；归档会话读回时被删的表 / 列被忽略；新增 Bash、Skill 文件、缓存被打断、工具耗时合计都有单测。
+- 数据：旧版统计库打开后重建为 v20，重放后核对轮次时长和工具来源；重建后旧会话 TTFT 为空且计入「没有首字记录」；归档会话读回时被删的表 / 列被忽略；新增 Bash、Skill 文件、缓存被打断、工具耗时合计都有单测。

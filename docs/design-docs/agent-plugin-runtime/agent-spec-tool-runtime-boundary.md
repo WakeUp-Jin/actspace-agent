@@ -41,58 +41,22 @@ flowchart LR
 - registration lease、plugin disposal、code-dispatch bridge；
 - executor 与 stdout/stderr 的隔离，避免工具实现直接污染 CLI JSONL。
 
-## 2. DSH 风格工具流水线
+## 2. 工具调用与通知
 
-```mermaid
-sequenceDiagram
-    participant A as Agent Loop
-    participant J as Journal
-    participant S as Tool Shell
-    participant K as Existing Kernel
-    participant N as Notification Bus
-    A->>J: tool/call
-    A->>S: tools/pre-execute
-    S->>S: 参数物化 + permission + approval + guard
-    S->>S: checkpoint / lease
-    S->>K: execute(existing implementation)
-    K-->>S: raw result / artifact
-    S->>S: normalize + redact + post hook
-    S->>J: tool/result
-    S-->>N: tools/result
-    J-->>N: session/event (post-commit)
-```
+执行顺序和早退条件见[Tool Runtime ABI](agent-spec-tool-runtime-abi.md)第 7 节。外壳检查作用域、物化并校验参数后才允许 pre 干预。已执行的调用先经过 post 和清理，再归一化、脱敏并按序提交。验证失败、拒绝或检查点失败的调用直接提交终态，不能假定每个钩子都会被调用。
 
 `tool/call` 是模型意图的持久化事实，`tool/result` 是执行结果的持久化事实。`tools/result` 是低延迟通知，不是第二条事实。工具执行期间的 progress 只能进入 live/diagnostics，除非未来明确增加持久化扩展事件。
 
 ## 3. 权限与审批顺序
 
-```text
-captured registration / lease
-→ materialize arguments
-→ validate schema
-→ tools/pre-execute waterfall
-→ resolve Session permission mode
-→ canonicalize structured resources
-→ combine global and tool permission (fail closed)
-→ request once approval when required
-→ re-check mode, resources, lease and Host ceiling
-→ checkpoint before side effect
-→ tools/execute waterfall
-→ existing executor body
-→ normalize/redact artifacts
-→ tools/post-execute waterfall
-→ append tool/result
-→ emit tools/result
-```
-
-规则：
+权限约束见[Tool Runtime ABI](agent-spec-tool-runtime-abi.md)第 7.2–7.5 节。实现具体工具时还应遵守以下边界。
 
 - permission admission 只授予当前 prepared invocation 所需的最小权限；
 - approval 超时、拒绝、broker 断开或无法解析都视为 deny；
-- `tools/pre-execute` 不能把一次被拒绝的调用悄悄变成另一工具；改写后必须重新验证并写入 provenance；
+- `tools/pre-execute` 不能把一次被拒绝的调用悄悄变成另一工具；改写参数后必须重新校验，受保护的输入禁止替换；
 - checkpoint 之后才允许产生不可逆副作用；
 - executor 只能返回结构化 result，不能直接向 CLI stdout 写协议行；
-- 工具异常必须规范化为 `tool/result(status=error)`，再决定 Agent Loop 是否重试或结束。
+- 工具体异常通常产生 `failed`。取消与结果未知的优先级见[工具终态](agent-spec-tool-runtime-abi.md)第 9 节，不自动重做副作用未明的调用。
 
 ## 4. 事件与重试
 
@@ -154,7 +118,7 @@ parity 只比较工具实现的可观察结果和副作用，不要求旧事件�
 验收条件：
 
 - 现有工具行为 parity tests 全部通过；
-- 任意工具调用都经过 pre/execute/post 三个干预面和权限 fail-closed；
+- 准备阶段早退不会运行后续钩子。正常调用先校验再 pre、先 post 再归一化，能覆盖权限拒绝、检查点失败和执行异常。
 - Journal 只提交一次 `tool/call` 与一次最终 `tool/result`，通知与事实不重复计算；
 - executor 不污染 CLI stdout，CLI `run` 仍能输出稳定 JSONL；
 - plugin unload、approval 拒绝、取消、超时和进程崩溃恢复都有 contract test；
@@ -162,6 +126,6 @@ parity 只比较工具实现的可观察结果和副作用，不要求旧事件�
 
 ## P5 扩展与资源所有权
 
-工具干预统一使用 Cordis `tools/pre-execute`、`tools/execute`、`tools/post-execute`，不再提供 registration.middleware。工具 Service 仍拥有参数复检、权限与审批、checkpoint、结果事实和 lease；post hook 出错不跳过 finalizer，不能改写 body 的成败。新 Harness 独立装配工具树，旧 Run 的工具租约随其组合保留至释放。
+工具干预统一使用 Cordis `tools/pre-execute`、`tools/execute`、`tools/post-execute`，不再提供 registration.middleware。工具 Service 仍拥有参数复检、权限与审批、checkpoint、结果事实和 lease；post hook 出错不跳过 finalizer，不能改写 body 的成败。在途调用持有捕获的工具注册至释放，后续步骤可见原地更新后的工具。
 
 对应机制与测试只维护在 [Tool Runtime ABI](agent-spec-tool-runtime-abi.md)和 `packages/core/tool-runtime/src/test/runtime.test.ts`。

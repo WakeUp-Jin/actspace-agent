@@ -4,7 +4,7 @@
 
 ## 1. 为什么改
 
-2026-11-05 用全程记录器（`ACTSPACE_INSPECT_MAIN=9229 pnpm dev` + CDP 分配采样）测一次约 60 秒的运行：
+下面是改造前的样本。2026-11-05 在当时承载 Runtime 的桌面主进程用 CDP 采样，观测一次约 60 秒的运行。现在 Agent 循环在本机服务进程中运行，复测时看 `service`，见[堆采样说明](../../tools/heap-monitor/README.md)。
 
 | 指标 | 数值 |
 |---|---|
@@ -20,15 +20,15 @@
 - 跑完后的 307 MB：`DesktopRuntimeRegistry` 的 512 条实时事件缓冲，每条都带一份上下文副本；它的读取方法 `replayLiveEvents` 没有调用方。
 - 界面进程：每个 chunk 的 `journal-update` 都携带整份 `requestContext`，33ms 一批经 IPC 结构化克隆。
 
-根因是**每个流式片段都作为持久事件写入日志**（`agent-loop/src/loop.ts` 每个 delta 一次 `session.append("assistant/chunk")`，chunk 约占日志事件的 97%）。之后的校验、投影、持久化、IPC 都按 token 数线性放大。DeepSeek harness 的 v2 格式不持久化 chunk（参考 `tmp/deepseek-harness/.agents/notes/archived/architecture/2026-08-31-live-assistant-stream-frames.zh.md`、`.agents/notes/implemented/architecture/2026-09-01-v2-embedded-assistant-streams.zh.md`），本规范照此收敛，并去掉上面几处与 chunk 无关、但同样按事件放大的开销。
+根因是旧版把每个流式片段都作为 `assistant/chunk` 事件追加到会话日志，约占该样本事件的 97%。校验、投影、持久化和 IPC 的工作量都随片段数放大。这次改造参考了外部 DeepSeek Harness 的 v2 格式，将实时片段与持久事实分开。原研究笔记在该项目的 `2026-08-31-live-assistant-stream-frames.zh.md` 和 `2026-09-01-v2-embedded-assistant-streams.zh.md`。
 
 ## 2. 两条路径
 
 | | 持久事实（Journal） | 实时片段（不落盘） |
 |---|---|---|
-| 内容 | 每次模型调用一条 `assistant/message`（成功、失败、中断都有） | 正文 / 思考 / 工具参数的增量 |
+| 内容 | 最终输出写 `assistant/message`，进入重试的尝试写 `llm/retry` | 正文、思考和工具参数的增量 |
 | 生命周期 | 永久，冷读、重放、统计、模型历史都以它为准 | 只在服务进程的内存里、当前调用期间存在 |
-| 去向 | 校验 → 投影 → 持久化 → `journal-update` | `emitLive` → 服务的会话事件 → 桌面主进程的 `FixedRendererStreamAdapter` → `agentStream` IPC；`llm/chunk` hook 不变 |
+| 去向 | 接纳、进入持久化队列后可发 `journal-update`。落盘进度独立确认 | `emitLive` → 服务的会话事件 → 桌面主进程的 `FixedRendererStreamAdapter` → `agentStream` IPC；`llm/chunk` hook 不变 |
 | 断线后 | 按 seq 重读 | 服务的实时底稿（§5）补回当前调用 |
 
 规则：
@@ -48,7 +48,8 @@
 
 ## 4. 失败、中断与崩溃
 
-- 进程内的失败和中断保持现状：Agent Loop 写一条 `finishReason` 为 `failed` / `aborted` 的 `assistant/message`，内容是内存里已累积的部分。重试只发生在还没有任何输出时（`llm/retry`）。不新增 `assistant/attempt`。
+- [Agent Loop](../../../packages/core/agent-loop/src/loop.ts)仅在没有非空正文、推理或工具参数增量（包括未向界面投影的私有参数）、未中断且策略允许时重试。失败的尝试写 `llm/retry`，等待结束后写 `llm/retry-started` 再开新请求。等待期间取消会直接结束 Step。
+- 流返回失败或中断且无需重试时，写入 `finishReason` 为 `failed` 或 `aborted` 的 `assistant/message`。保留已累积内容，过滤未完成的工具调用。
 - 应用在消息写入前崩溃：这次调用已输出的文字不进入持久记录，恢复流程照旧补一条空内容、`recovery: "outcome-unknown"` 的消息。这与改动前的实际结果相同（改动前 chunk 虽在盘上，但没有代码用它重建消息）。实时片段不是预写日志，不做定期落盘。
 
 ## 5. 实时底稿
@@ -74,15 +75,15 @@
   - `revision` 全局单调，跨会话、跨运行不归零，所以运行切换后旧帧也能按它截断。
   - 每段带产生它的请求 `requestId`（旧版远程 Host 不带），轨迹按它把文字放进占位行（§6）。
   - 过长的单个增量按 8192 字拆成多片，每片一个 revision。
-- 桌面 IPC：`sessions.liveOutput({ sessionId })` 返回 `{ runId, revision, segments }`；远程会话返回 `null`。界面侧把底稿包装成 `live_output_baseline` 事件（`packages/util/shared/src/session/stream-events.ts`）交给 `LiveRunStore`，只认恢复运行的第一份。
+- 桌面通过 `sessions.liveOutput({ sessionId })` 读取底稿。本机与远端会话都能取。已有观察可复用，否则[观察端](../../../apps/desktop/src/main/remote-hosts/observations.ts)临时发起 `sessions.observe` 并在读取后释放。没有当前输出时返回 `null`。界面用 `live_output_baseline` 恢复同一运行的文字。
 - 远程协议：`sessions.output` 的参数从 `offset` 改成 `afterRevision`，返回 revision 大于它的片段（每页最多四片）和 `next`。页按 revision 定位，两页之间有消息定稿也不会错位。这是不兼容改动，桌面端、Web 端与远程 Host 要同版本。
 - 恢复运行的界面合并：消息定稿后，日志里出现同一运行、同样内容的块，实时块就不再显示（`transcript.ts` 的 `recoveredLiveBlocks`，与 Web 端一致）。
 - 桌面同 run 远端重连 reset 时，`LiveRunStore` 另保留本机已经完成的思考及计时；与 durable / 底稿匹配时去重。仅装饰当前 run，不写 Journal、不跨 run、不根据消息完成时间推算历史用时。待审批工具的真实输入来自 indexed `sessions.tool` / `tool/call.args`，不在未定稿文本底稿里恢复。
-- 合并间隔常量 `RENDERER_STREAM_INTERVAL_MS`（33ms）移到 `runtime-registry.ts`，随 `live-envelope-batcher.ts` 一起删掉的只是 chunk 批处理。
+- 桌面观察端创建 `FixedRendererStreamAdapter` 时传入 33 ms 合并间隔。这里控制发往界面的频率，日志不会因此新增分片事件。
 
 ## 6. 子 Agent 面板与轨迹
 
-- **子 Agent 面板**：`getSubAgentTranscript` 返回子会话日志的投影，加上子会话实时底稿里未定稿的文本（替代原来从 chunk 拼出的 pending 文本）。面板的刷新方式不变。
+- **子 Agent 面板**通过 `getSubAgentTranscript` 查看子会话投影。[桌面适配器](../../../apps/desktop/src/main/remote-hosts/panels.ts)拼接 `sessions.page` 返回的日志窗口，没有读取 `sessions.output`。投影函数支持可选底稿参数，但当前面板未传入，未定稿文本不能靠这个入口取得。
 - **轨迹视图**：结构不变，仍然是定稿层加流式层。
   - 定稿层仍由日志构建。有 `request/header`、还没被 `assistant/message` / `llm/retry` 结算、所在轮次也没有 `turn/end` 的请求，生成一条占位记录。实时运行已报出这个请求的 `messageId` 时，占位的记录 id 与定稿消息相同，定稿后这一行不换 id；没报出时 id 用 `request:<requestId>`。
   - 流式层的数据源从「日志 chunk」换成界面进程里该会话的实时运行状态（正文、思考、正在流式生成的工具调用），按 `llmCallId`（即 `requestId`）归组后填进占位（`requestOutputs`，`@actspace/client/live`）。
@@ -94,10 +95,9 @@
 chunk 移出日志后，工具调用、请求头等事件仍会走同一条路径，以下约束适用于所有事件：
 
 1. **投影对无关事件返回原状态。** 投影的 `apply` 遇到不影响自己的事件，必须返回同一个引用。注册表靠引用判断是否变化，不变就不算 view、不复制、不推送。
-   - `requestContext` 只在这些事件上变化：带 `surface` 的事件、`request/header`、`request/context`、`compaction/end`、`surface/replaced`、`turn/start`、`turn/end`。（2026-11-06 起由 `contextEstimate` 取代，变化事件见[请求记录规范](agent-spec-request-record.md) §6.3。）
-   - 它的 `throughJournalSeq` / `updatedAt` 是「最后一次改变上下文的事件」的 seq 和时间，不再随每个事件变化。
+   - [上下文估算](../../../packages/util/shared/src/context-estimate.ts)使用 `contextEstimate`。系统提示、工具定义、请求模型、补充内容和 Surface 等会影响估算。状态变化时才更新投影自己的 `throughJournalSeq` 和 `updatedAt`，会话整体水位可以继续前进。
 2. **注册表不深拷贝 view。** 变化的 view 深冻结后共享，`assertJson` 校验保留；去掉 `detached` 里的 `JSON.parse(JSON.stringify())`。下游不得原地修改投影值，冻结会让违规写入直接报错。
-3. **IPC 只带变化的投影。** `journal-update.values` 只含这次真正变化的投影；`requestContext` 只在它变化时随事件发出。
+3. **IPC 只带变化的公开投影。** `journal-update.values` 取本次变化的值，排除 `surface`、`tools` 和 `updatedAt`。关联工具可用独立的 `tool` 字段传送。详见[会话控制器](../../../packages/core/runtime/src/session/session-controller.ts)。
 4. **关系校验只在需要时读历史。**
    - 事件规则要读历史，必须在 codec 上显式声明 `readsHistory: true`，校验器和 JSONL 写盘前的检查才会物化 `previous`。
    - 没声明的规则访问 `previous` 直接抛错，不静默给空数组。
@@ -122,9 +122,9 @@ chunk 移出日志后，工具调用、请求头等事件仍会走同一条路�
 
 ## 9. 验收
 
-用同一套全程记录器、同一工作区和问题重跑，与 §1 对比：
+按[堆采样说明](../../tools/heap-monitor/README.md)在相同工作区和输入下复测。第 1 节的数字来自服务拆分前。开发版记录器可连接主进程、渲染进程和本机服务进程。检验模型解析、Loop 或 Journal 开销时，先确认本轮有 `service-*.heapprofile` 和对应的采样区间。
 
-- 主进程累计分配、JS 堆峰值、跑完后常驻、面板总内存峰值都应明显下降；具体数值写进 history。
+- 分进程报告累计分配、JS 堆峰值、结束后常驻和总内存峰值。不同进程的数字不能直接当作同一指标的前后对照。
 - 功能逐项确认：
   - 实时出字；
   - 渲染进程重载后正在输出的文字补回且不重复；

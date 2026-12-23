@@ -2,7 +2,7 @@
 
 > V0 已实现：真实 Chat 单图生成、会话产物保存与右侧预览已验收；批量、取消与跨重启图片恢复仍需独立验证。
 >
-> V0 范围：通过用户配置的 OpenAI-compatible Images API，为主 Agent 提供 `generate_image` 工具；默认 Base URL 为 DuckCoding，默认模型名称为 `gpt-image-2`，两者都可在设置页修改；图片数量 `n` 由模型按用户意图选择，默认 1、最大 10。
+> V0 范围：通过用户配置的 OpenAI-compatible Images API，提供 `generate_image` 工具；默认 Base URL 为 DuckCoding，默认模型名称为 `gpt-image-2`，两者都可在设置页修改；图片数量 `n` 由模型按用户意图选择，默认 1、最大 10。
 
 ## 1. 目标
 
@@ -10,12 +10,12 @@
 
 V0 需要满足：
 
-- 用户可以在设置页配置图片生成 API Key、Base URL 与模型名称；Key 明文只存在于服务进程（设置插件和 v2 Runtime 运行时），Base URL 和模型名称作为非敏感配置保存。
+- 用户在设置页配置生图 Key、Base URL 与模型名称。表单可临时持有新输入的 Key，已保存的值由服务端管理。
 - 插件贡献 `generate_image`，Agent / Chat 模式允许该工具；缺 Key 时执行返回 `IMAGE_GENERATION_NOT_CONFIGURED`，不通过 Key 动态删减 schema。
 - 模型可以选择生成数量 `n`，范围为 1 到 10，未传时默认 1。
 - 一次工具调用对应一次图片生成请求，返回的每张有效图片都保存为独立会话产物。
 - 消息流能够恢复并展示单图或多图结果，不依赖短期有效的远程 URL。
-- Base64 图片、Authorization header、API Key 和上游原始错误正文不得进入 session、renderer 状态或日志。
+- 工具返回的 Base64 图片正文、Authorization 头、API Key 和上游原始错误正文不得进入会话、客户端持久状态或日志。
 
 ## 2. 非目标
 
@@ -27,7 +27,7 @@ V0 不处理以下能力：
 - 不开放 `quality`、`style`、`response_format` 给主模型选择。
 - 不支持图片编辑、局部重绘、参考图生成或蒙版输入。
 - 不把图片生成供应商并入 LLM Provider Registry。
-- 不让已退役的 v1 autonomous runtime、Explore 或通用 SubAgent 默认调用付费图片生成能力。
+- 付费生图应先确认用户意图。工具的实际可见范围和现有校验见第 11 节。
 - 不提供历史图片资产库、跨会话素材管理或云端同步。
 
 这些能力可以在 V1 以后基于本规范的 provider adapter、artifact 和 preview 契约继续扩展。
@@ -51,7 +51,7 @@ Runtime 按插件、Scope 与 Agent mode 提供 generate_image
   ↓
 下载或解码 → 交给 Host Artifact Store 保存并绑定 Session
   ↓
-消息流展示图片网格 → Agent 返回简短说明
+工具行记录生成结果 → Agent 回复 → 产物栏逐行展示成功图片
 ```
 
 典型例子：
@@ -61,7 +61,7 @@ Runtime 按插件、Scope 与 Agent mode 提供 generate_image
 - “多做几个方向让我挑” → 模型根据任务选择合理数量；通常为 2 到 4 张。
 - “生成 10 张头像候选” → `n: 10`。
 
-模型不能在用户没有表达图片生成意图时主动调用该工具。批量数量会影响成本和等待时间，工具描述必须要求模型根据用户意图选择数量，而不是总是取最大值。
+设计要求模型按用户明确的生图意图选择数量。批量数量会影响成本和等待时间。当前描述与校验的差距见第 11 节。
 
 ## 4. 能力边界与命名
 
@@ -92,7 +92,7 @@ V0 对模型开放三个参数：
 
 | 参数 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 |---|---|---:|---|---|---|
-| `prompt` | string | 是 | - | trim 后非空；实现时设置长度上限 | 想要生成图片的文字描述 |
+| `prompt` | string | 是 | - | trim 后 1 到 32,000 字符 | 想要生成图片的文字描述 |
 | `size` | enum | 否 | `1024x1024` | 只接受 provider 已验证支持的尺寸 | 输出图片尺寸 |
 | `n` | integer | 否 | `1` | 最小 1，最大 10 | 本次生成的图片数量 |
 
@@ -125,7 +125,7 @@ V0 对模型开放三个参数：
 }
 ```
 
-尺寸枚举在正式实现前必须用默认 DuckCoding endpoint 做一次脱敏契约确认。已由用户示例确认 `1024x1024`；如果其余两个尺寸不被当前网关支持，应收窄 enum，而不是把未验证值透传给上游。用户改用其他 Base URL 后，若其支持范围不同，应返回明确的 provider 参数错误，不在 V0 动态改变工具 schema。
+工具声明和本机参数校验已支持 `1024x1024`、`1536x1024`、`1024x1536`，默认用正方形。用户示例只确认了 `1024x1024`。默认 DuckCoding 网关的两种非方形尺寸仍待脱敏实测，见第 16 节。如果网关不支持，应评估收窄枚举。用户改用其他 Base URL 后，如支持范围不同，要求明确返回服务商参数错误，不动态改变工具声明。
 
 ### `n` 的选择规则
 
@@ -192,9 +192,9 @@ adapter 负责：
 - trim 后必须是合法绝对 URL，只接受 `http:` 或 `https:`。
 - 禁止 URL 内嵌用户名、密码、query 或 fragment。
 - 保留必要路径前缀，例如 `/v1`；去掉末尾 `/` 后再拼接 `/images/generations`。
-- 如果用户误填完整 endpoint，应返回“请输入 API Base URL”的明确错误，不产生双重路径。
-- executor 要求 HTTPS；仅 hostname 为 `localhost` 的本机入口例外。不能把任意 HTTP 自托管地址写成当前可执行范围。
-- Base URL 本身不是秘密，可以进入 renderer 设置视图和 `settings.json`，但日志只记录脱敏后的 origin/host，不记录可能包含租户标识的完整路径。
+- 应填写 API Base URL。当前设置校验和生成端口没有专门检查已包含 `/images/generations` 的后缀，误填完整 endpoint 可能重复拼接。专用错误提示仍是设计要求。
+- 生成服务要求 HTTPS。HTTP 仅允许 URL 解析后的 hostname 为 `localhost`、`127.0.0.1` 或 `[::1]`。返回图片的下载地址另按下文检查。
+- Base URL 本身不是秘密，可以进入 renderer 设置视图和 `service-settings.json`，但日志只记录脱敏后的 origin/host，不记录可能包含租户标识的完整路径。
 
 ### URL 下载安全
 
@@ -203,7 +203,7 @@ adapter 负责：
 - 只允许 `https:`；拒绝 URL 内嵌用户名或密码。
 - 拒绝 localhost、loopback、link-local 和私网目标，避免 provider 响应被利用为 SSRF 跳板。
 - 只接受允许的图片 MIME，例如 PNG、JPEG、WebP。
-- 设置单图和整批响应大小上限；建议单图不超过 25 MB、单次调用总量不超过 100 MB。
+- 生成接口的响应体最多 32 MiB。解析和下载后的单图上限为 25 MiB，整批成功图片合计最多 100 MiB。
 - 下载失败不能把短期 URL 当作成功产物持久化。
 
 ### 超时与重试
@@ -236,7 +236,7 @@ adapter 负责：
 
 - 每张图片使用独立 `artifactId`，不使用完整 prompt 作为文件名。
 - Artifact Store 先完成文件写入和 digest 计算，再把轻量 `ArtifactRef` 交给 Tool result 与 Journal。
-- 元数据记录 owner Session、MIME、大小、digest 和脱敏显示名；Journal 不持久化 Base64、Authorization 或短期签名 URL。
+- 元数据记录 owner、MIME、大小、digest 和产物 ID；Journal 不持久化 Base64、Authorization 或短期签名 URL。
 - Session Fork 复制的是 Journal 事实并重写 lineage；产物是否复制或继续引用由 Artifact Store 的 owner/reference 契约决定，不能假定“复制整个旧 session 目录”。
 - 归档会话不应隐式删除产物；未来删除能力必须先检查 owner/reference，再执行可审计回收。
 
@@ -269,14 +269,13 @@ interface ImageGenerationSettingsView {
 配置边界：
 
 - 设置页保留独立「图片生成服务」Section，默认只展示「已配置 / 未配置」、当前模型、Base URL host 和 Key 已本地保存的摘要；完整表单通过「立即配置 / 编辑配置」弹窗打开，避免低频配置长期占据页面空间。
-- 首次配置弹窗直接展示 API Key；Base URL 与模型名称收进默认折叠的「高级设置」。已有 Key 只显示安全保存状态，不回显明文，用户主动选择「更换 Key」后才出现新的密码输入框。
+- 首次配置弹窗显示 Key 输入框，Base URL 与模型名称收进默认折叠的「高级设置」。已有 Key 只显示保存状态，用户选择「更换 Key」后才出现密码输入框。
 - Base URL 默认预填 `https://www.duckcoding.ai/v1`；用户可以覆盖为其他 OpenAI-compatible API 根地址。
 - 模型名称默认预填 `gpt-image-2`；接受 trim 后非空的字符串，不建立模型白名单，建议最大长度 200 且拒绝控制字符。
 - 用户可以只修改 Base URL 或模型名称而不重新输入已保存的 Key；保存后下一轮 Runtime 使用新配置。
 - 状态使用「已配置」而不是「已连接」：V0 保存时不发起连接探针，不能把本地存在 Key 误表述为上游鉴权已经验证。
-- UI 只读取 `hasApiKey`，不读取旧 Key 明文，也不把 Key 写进 renderer store。
-- Key 以明文写入只有服务读写的 `secrets.json` v2，文件权限固定为 `0600`；renderer 不读取文件或明文。
-- Base URL 和模型名称规范化后写入 `settings.json`，不进入 `secrets.json`。
+- [设置弹窗](../../../apps/desktop/src/renderer/components/settings/dialogs/ImageGenerationSettingsDialog.tsx)用 `hasApiKey` 判断已有配置，临时保留用户新填的值。已保存的密钥不能从客户端回读，文件权限与平台差异见[安全约束](../../SECURITY.md)。
+- Base URL 和模型名称规范化后写入 `service-settings.json`，不进入 `secrets.json`。
 - 服务在每次调用时从设置插件读取图片服务的 Key（`image` 前缀）和 `media.imageGeneration` 里的服务地址、模型，向 executor 注入显式 apiKey/baseUrl/model（`packages/host/agent-host/src/node-ports/tool-host-services.ts`）；executor 不直接读取 `process.env`。
 - 插件注册不依赖 Key。每一步按模式、Scope 和工具开关决定可见性。每次调用读取最新的 Base URL、模型和 Key，执行时缺配置仍返回不可重试的 `IMAGE_GENERATION_NOT_CONFIGURED`。
 - V0 保存 Key 时不额外发起付费图片探针；第一次真实生成请求完成鉴权验证。
@@ -285,12 +284,9 @@ interface ImageGenerationSettingsView {
 
 ## 11. Agent 暴露范围与调度
 
-- V0 只向主 Agent 注册 `generate_image`。
-- 已退役的 v1 autonomous runtime 不构成当前暴露或后台执行入口。
-- Explore 与通用 SubAgent 默认不注册；需要图片时由主 Agent 统一执行并管理产物。
-- ToolDefinition 声明网络与文件写入 effects，采用 exclusive concurrency；图片生成产生外部计费副作用并写入受管 artifact。
-- 单次调用内部由 provider 批量生成 `n` 张，不让模型为了多张图片并行发起多个重复工具调用。
-- V0 不增加二次审批弹窗；用户的图片生成请求视为本次调用授权。工具描述必须禁止无明确图片生成意图时主动调用。
+- 插件为 Chat、Agent 声明 `generate_image`。本地 `general` 子智能体能继承父级可用的生图工具，`explore` 的只读预设不包含它。实际集合还受开关和调用范围限制，见[内置子智能体](../collaboration/agent-subagent-runtime.md)。
+- 工具以 `exclusive` 执行，按 `n` 发出一次批量请求，逐张保存有效图片。上游可能按请求或结果收费。
+- **产品要求**是用户明确提出生图需求后才调用。当前 `tool-image-generation/src/plugin.ts` 的工具描述只说明功能，参数校验不能验证用户意图。是否限制到主 Agent、是否另加校验仍待决定。仅凭工具可见性不能断言发生过调用或扣费。
 
 ## 12. 前端预览契约
 
@@ -317,18 +313,17 @@ type ImageGenerationPreview = {
 - streaming / dispatched：参数不完整时展示单行 `Generate image…`。
 - running：与 Read 同级展示 `Generate image · size · n · prompt · model`，使用文字 shimmer，不使用图标、边框卡片或行内缩略图。
 - completed：立即按该 `toolCallId` 切换为 `Generated image · size · count · prompt · model`。
-- partial：工具行展示实际数量 `generated/requested`；已成功图片仍进入本轮产物栏。
+- 部分成功时保留成功图片。`generated/requested` 是 `partial` 状态的展示要求。当前 `tool-card.ts` 可把已有图片的成功结果投影为 `completed`，不能保证每次都显示比例。
 - failed：展示单行失败摘要，不产生图片产物行。
 
 工具行和图片产物必须分层：
 
-- `image_generation` 属于工具过程，进入 `Worked for` 分组，不在消息流中占据大面积媒体卡片。
-- 最终回复后渲染本轮 `Artifacts` 组件，逐行展示图片文件名与 session-relative artifact 路径。
-- 点击图片行后，renderer 通过 `session:read-artifact` IPC 请求 main 读取文件；main 通过 registry 的 `resolveArtifact(sessionId, artifactPath)` 验证当前会话引用与受管产物，再读取校验后的图片并返回单张 data URL。不能按旧 `<sessionId>/artifacts/` 目录布局推断权限。
-- 悬浮图片产物行时展示完整绝对路径；右键菜单由 main 进程创建，支持打开、复制路径、复制图片与 Finder 定位。上下文菜单与预览共享同一 session realpath 边界，不扩大 renderer 的文件系统权限。
+- 工具行展示处理过程。成功图片通过会话产物引用展示。桥参数 `artifactPath` 在这里传递产物标识，并非可任意读取的本机路径。
+- 预览调用 `sessions.readArtifact`。桌面主进程按会话选择 Host，先请求 `artifacts.describe`，再分块请求 `artifacts.read`，校验大小和摘要后才将支持的图片转为 data URL。实现见 `apps/desktop/src/main/remote-hosts/artifacts.ts`。
+- 右键操作由 `ipc/native.ts` 分流。本机图片先经 `artifacts.resolvePath` 和预览检查，再提供打开、复制路径、复制图片和在文件管理器中显示。远端产物菜单只提供「保存远端文件…」，由用户选择本机位置，已有文件不覆盖。
 - renderer 禁止自行拼接或加载 `file://`，也不在聊天区预加载全部图片 Base64。
 - 右侧 Image Tab 使用 `object-contain` 展示完整图片，不裁掉生成内容。
-- 产物栏可同时展示本轮 `write_file` / `edit_file` 的完成输出，但不收录 Read/Grep 等输入对象。
+- `TurnOutputArtifacts.tsx` 逐行展示图片，按引用去重。普通文件读写不会仅凭文件路径加入图片列表。
 - UI 颜色必须使用主题 token，浅色与深色主题都要验证。
 
 Renderer 只消费 `MessageBlock`，不能从 raw tool args、raw provider response 或 Base64 反推图片列表。
@@ -385,7 +380,7 @@ run log 可以记录：
 ### Agent Core
 
 - definition schema：`prompt` 必填，`n` 默认 1，范围 1 到 10，`additionalProperties: false`。
-- exposure：Agent / Chat 模式允许，Plan 与内置 Subagent 不允许；缺 Key 调用返回配置错误。
+- 覆盖 Agent 和 Chat 可用、Plan 和 `explore` 不可用、本地 `general` 按父级范围继承、缺 Key 时返回配置错误。
 - Base URL：默认值、用户覆盖、末尾斜线规范化、非法协议、内嵌凭据、query/fragment 和误填完整 endpoint。
 - 模型名称：默认值、用户覆盖、空值、超长值和控制字符校验。
 - 请求构造：使用配置后的 Base URL 与模型名称，正确传递 prompt / size / n。
@@ -413,12 +408,12 @@ run log 可以记录：
 真实 DuckCoding 验收由用户通过设置页输入 Key，并保留默认 Base URL 与 `gpt-image-2`：
 
 1. 生成 1 张 `1024x1024` 图片。
-2. 生成 3 张图片，确认 `n` 与 UI 网格。
+2. 生成 3 张图片，确认 `n`、逐行展示数量及各自的预览内容。
 3. 验证至少一种非方形尺寸；若 provider 不支持则收窄 schema enum。
 4. 断开 Key，确认下一次调用返回配置错误且不请求 Provider。
 5. 修改为另一个可用的 OpenAI-compatible Base URL 和对应模型名称，确认请求切换且不需要重新显示旧 Key。
 6. 输入无效模型名称，确认返回可诊断错误且不修改工具 schema。
-7. 检查 `sessions/<sessionId>/journal.jsonl`、run log、artifact metadata 和 settings 文件没有 Key、Authorization、Base64 或签名 URL；`settings.json` 只包含非敏感 Base URL 与模型名称。
+7. 检查 `sessions/<sessionId>/journal.jsonl`、run log、artifact metadata 和 settings 文件没有 Key、Authorization、Base64 或签名 URL；`service-settings.json` 的图片生成配置只包含非敏感 Base URL 与模型名称。
 
 ## 17. 后续演进
 

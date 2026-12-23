@@ -51,9 +51,9 @@ Host 在每轮开始时读取 `settings.skills.disabled`，按有效条目的 ID
 
 模型可用通用 `read_file` 按 catalog 的绝对 `location` 读取正文，再相对 `SKILL.md` 所在目录探索资源。没有 `load_skill` 专用工具。
 
-显式选择时，`core/selected-skills` 按 ID 读取正文，每份最多注入 65,536 个字符。正文只随本轮用户消息追加到尾部，不进系统提示词。未选时不生成空段或 `[]`。已选条目被禁用、移除或不可读时，本轮在请求模型前失败。会话中指出失效的 Skill 标识，并提示移除后再发。错误里不展示文件路径或底层异常。
+显式选择时，`core/selected-skills` 按 ID 读取正文，每份最多注入 65,536 个字符。正文附在对应用户消息之后，不进系统提示词。未选时不生成空段或 `[]`。已选条目被禁用、移除或不可读时，本轮在请求模型前失败。会话中指出失效的 Skill 标识，并提示移除后再发。错误里不展示文件路径或底层异常。
 
-当前没有独立 Skill 正文持久库或不可压缩标记。已读内容遵循 Session Surface 与通用压缩规则，需要时重新读取。`allowed-tools` 等附加 frontmatter 不授予权限。
+有会话存储时，[上下文引擎](../../../packages/context/context-engine/src/engine.ts)将选中正文作为 `persistent` 补充内容保存，用 `afterEventSeq` 指向相应用户消息序号，并记录 `turnId`。Chat 组装上下文时会过滤这类补充内容。持久化不代表每次都注入或永不压缩。`allowed-tools` 等附加 frontmatter 不授予权限。
 
 ## 所有权与安全
 

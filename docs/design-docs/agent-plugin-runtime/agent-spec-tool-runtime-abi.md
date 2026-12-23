@@ -1,12 +1,6 @@
 # ActSpace v2 Tool Runtime ABI
 
-> 已确认的目标语义合同。
->
-> 本文定义 Tool definition、executor、registration、prepared execution、policy、approval、durability、结果提交和卸载之间的稳定边界。实现可以调整内部类名和包位置，但不得改变本文规定的顺序、不变量和失败语义。
->
-> 工具事件、Cordis hooks 和内核/外壳所有权以 [Tool Runtime 内核与外壳边界](./agent-spec-tool-runtime-boundary.md) 为准；本文保留为 prepared execution ABI 背景。
->
-> 本文中关于工具稳定身份的 `toolId` 语义由 [Tool Name 与 Plugin Namespace 契约](./agent-spec-tool-name-contract.md) 取代。新的公共身份是扁平 `name`，`pluginId` 独立表示归属，`registrationId` 表示进程内 lease；本文其余 prepared execution、policy、approval、lease 和 parity 语义仍然有效。本文中的旧字段名不构成兼容要求。
+本文维护工具定义、注册、执行顺序、审批、持久化和终态契约。第 7 节说明当前执行链与提前返回路径，第 13 节列出验收要求。工具名称见[命名契约](agent-spec-tool-name-contract.md)，内核与外壳的责任分工见[工具边界](agent-spec-tool-runtime-boundary.md)。
 
 上位插件身份、Host ceiling、Host 重启与 Harness 租约生命周期合同见 [插件 Runtime ABI](./agent-spec-plugin-runtime-abi.md)；固定 Host DTO 见 [Runtime Projection 规范](./agent-spec-runtime-projection.md)。
 
@@ -54,7 +48,7 @@ ActSpace v2 保留已经验证的具体工具 executor 和协议实现，替换 
 
 `name` 是 Runtime 和模型使用的全局稳定工具身份：
 
-- 同一 Runtime 中不得同时存在两个相同 `name`；
+- 同一有效注册表中不得同时发布两个相同的 `name`。不同 Harness 可各自装配同名工具。
 - 内置工具优先保留已经暴露给模型的稳定名称，例如 `read_file`、`write_file` 和 `bash`；
 - 文案、实现优化和向后兼容的 schema 扩展可以保留 `name`；
 - 工具用途、副作用类别或参数含义发生不兼容变化时必须使用新的 `name`；
@@ -70,13 +64,13 @@ ActSpace v2 保留已经验证的具体工具 executor 和协议实现，替换 
 
 ### 3.4 Definition 与 registration 版本
 
-- `definitionVersion` 是插件写的正整数标签，默认 1，会记进会话记录。登记表不检查它，工具定义的身份以 `definitionDigest` 为准。
+- `definitionVersion` 和 `resultSchemaVersion` 都要求显式提供正的安全整数。前者随分发记录写入会话。定义身份以 `definitionDigest` 为准。
 - Core 对规范化 definition 计算 `definitionDigest`，用于 approval 绑定和 Journal provenance。
-- `registrationId` 是一次进程内注册的 opaque 身份，只用于 lease 和 diagnostics，不是 Session 兼容性身份。
+- `registrationId` 标识进程内一次注册。分发记录带该字段供追溯，不能据此跨进程恢复租约。
 
 ## 4. Definition 与 executor 分离
 
-以下 TypeScript shape 是规范性数据合同；实现可以拆成多个内部类型，但对外语义必须等价。
+[工具定义和校验](../../../packages/core/tool-runtime/src/definition.ts)要求 `abiVersion` 为 2，`pluginId` 和 `description` 非空，名称匹配 `^[a-zA-Z0-9_-]+$` 且最长 128 个字符。`modes` 必填，元素限 `chat`、`plan`、`agent` 且不得重复。未声明的模式不可见。版本要求见第 3.4 节。下例说明数据与执行接口的分工，实际类型以源码为准。
 
 ```ts
 interface ToolDefinitionV2 {
@@ -87,6 +81,7 @@ interface ToolDefinitionV2 {
   description: string;
   inputSchema: JsonSchema;
   effects: readonly ToolEffectV1[];
+  modes: readonly ("chat" | "plan" | "agent")[];
   concurrency: "exclusive" | "read-only" | "declared-safe";
   sensitiveArgumentPaths: readonly JsonPointer[];
   resultSchemaVersion: number;
@@ -163,7 +158,7 @@ Registry 必须满足：
 - 注册由 Cordis activation Effect 拥有，并返回可等待 disposer；
 - 重复 `name` 注册失败，不能用“最后一个覆盖前一个”解决冲突；
 - 发布前验证 ABI 版本、definition schema、稳定身份、capability 声明和 policy 引用；
-- 发布后 definition 和 permission contract 均不可变；definition、executor 或 permission 更新通过独立的新 Harness 组合生效；
+- 发布后定义和权限契约不可变。替换生成新注册，已捕获的调用保留原实现。Harness 原地更新时机见[组合规范](agent-spec-profile-bundle-patch-layering.md)第 10 节。
 - unload / Runtime shutdown 先停止 registration 接受新 preparation，再等待旧 lease drain；
 - Registry lookup 只能返回 active registration，不返回 importing、failed、pending 或 disposed Fiber 的贡献。
 
@@ -217,50 +212,33 @@ prepare
 
 插件进入 draining 后不得接受新 `prepare()`，但已经持有 lease 的调用继续使用旧 executor 与该 Harness 的 Cordis 插入点。审批等待期间也持有 lease，因此不会发生“旧定义请求审批、新 executor 执行”的切换。
 
-## 7. 唯一合法的执行顺序
+## 7. 执行顺序与提前返回
 
-```mermaid
-flowchart TD
-  A["PreparedToolCall + registration lease"] --> B["1. Arguments validation"]
-  B --> C["2. Extensible pre-policy"]
-  C --> D["3. Host approval"]
-  D --> E["4. Core monotonic guards"]
-  E --> F["5. Journal dispatch fact + durability checkpoint"]
-  F --> G["6. Captured executor body"]
-  G --> H["7. Post hooks + LIFO finalizers + core redaction"]
-  H --> I["8. Ordered Journal + Surface commit"]
-  I --> J["Release lease"]
+以下顺序对应 [PreparedExecution](../../../packages/core/tool-runtime/src/prepared-execution.ts) 和 [Loop 的工具适配](../../../packages/core/agent-loop/src/loop.ts)。先完成[整批可见性检查](agent-spec-tool-name-contract.md)，再按调用处理。Cordis 干预点仅在提供对应上下文时分发。
 
-  B -. terminal candidate .-> I
-  C -. denied .-> I
-  D -. denied / expired .-> I
-  E -. denied / aborted .-> I
-  F -. checkpoint failed .-> I
-  G -. failed / aborted .-> H
-```
+| 阶段 | 正常路径 | 提前返回与限制 |
+|---|---|---|
+| 1. 准备 | 捕获注册、租约与顺序槽，检查作用域，物化并校验参数 | 越权、受限或参数非法时进入终态，不运行 pre |
+| 2. pre | `tools/pre-execute` 可返回经过改写的参数，改写后重新物化并校验 | 受保护输入禁止替换。失败时不进入执行 |
+| 3. 权限 | 检查能力与租约，提取资源，评估权限，按需取得审批并复核 | 拒绝或中止后不进入工具体 |
+| 4. 分发屏障 | 记录分发，等待 `before-tool-body`，再检查范围、授权和模式 | 检查点失败返回 `failed`，错误码 `CHECKPOINT_FAILED`，不调用工具体 |
+| 5. 工具体 | `tools/execute` 选择执行入口，默认调用已捕获的执行器，校验基本返回结构 | 抛错或结构非法形成失败结果，继续收尾 |
+| 6. 收尾 | `tools/post-execute` 修饰展示，按后进先出清理，再归一化、脱敏并限制输出 | 准备阶段已有终态时直接使用该结果，跳过工具体和 post |
+| 7. 提交 | 按槽位顺序追加 `tool/result`，由数据派生 Surface，发出通知并释放租约 | 提交失败不能伪造成功或进入下一步 |
 
-任何插件 API 都不得提供跳过其中某一步的快捷入口。
+下文的权限约束和验收要求用于判断插件能否接入。不得借钩子绕过必要检查。
 
 ### 7.1 Arguments validation
 
 - 使用 captured definition 的 `inputSchema` 校验原始 arguments；
 - 在本阶段完成默认值、规范化和不可变 materialization；
-- 校验后的 args 冻结，后续 policy 不得改写；
+- 参数只允许通过前置干预点返回新值并重新校验。进入权限评估后不得改写。
 - 校验失败产生 `failed / INVALID_ARGUMENTS` terminal candidate，不进入 policy、approval、checkpoint 或 body；
 - schema validator 不得解析 credential、访问网络或执行工具副作用。
 
 ### 7.2 Extensible pre-policy
 
-Pre-policy 接收不可变、已校验 args、definition、Host capability view 和 Session scope。它只能返回：
-
-```ts
-type ToolPolicyDecisionV1 =
-  | { kind: "continue" }
-  | { kind: "require-approval"; reason: string; risk: ToolRiskV1 }
-  | { kind: "deny"; code: string; reason: string };
-```
-
-多个 decision 按 `deny > require-approval > continue` 单调合并。Hook 可以收紧权限，不能把 Core、Host ceiling 或更早 policy 的 deny 改成 allow，也不能自行构造 approval token。
+前置干预点和权限策略分开处理。`tools/pre-execute` 作用于参数，策略再按实际参数提取资源、评估权限。拒绝优先于需要确认，需要确认优先于继续。Hook 不能放宽 Core、Host 或更早策略的拒绝，也不能自行构造审批令牌。
 
 Policy hook 不得：
 
@@ -273,12 +251,12 @@ Policy hook 不得：
 
 ### 7.3 Host approval
 
-只有 Host Adapter 提供的 Approval Broker 能产生 approval decision：
+复用授权或自动复核可能直接给出决定。仍需人工确认时，由 Host Adapter 的 Approval Broker 接入客户端。
 
 - Desktop 映射到 IPC 审批 UI；
 - 当前 CLI run 不提供交互式审批页面，按 headless 审批结果结束或拒绝执行；
 - CLI run 由显式 permission mode 决定，不能交互时返回稳定拒绝或 `APPROVAL_REQUIRED`；
-- 无 Broker 且 policy 要求审批时 fail-closed。
+- 必须人工审批而没有 Broker 时拒绝执行。
 
 Approval 必须绑定 `callId + pluginId + name + definitionDigest + normalizedArgsDigest + requested capability scope`。过期、取消、Host 切换、definition 不匹配或 scope 不足的 approval 不可复用。
 
@@ -301,22 +279,15 @@ Approval 是“在当前事实下允许继续”，不是永久授权。它不�
 
 ### 7.5 Durability checkpoint
 
-Persistent Session 在进入 body 前必须：
+当前 [Loop](../../../packages/core/agent-loop/src/loop.ts) 把 `recordDispatch` 写成 `tool-workflow/run-start`。它包含 `callId`、`pluginId`、`name`、`registrationId`、`definitionVersion` 和 `definitionDigest`。参数见 `tool/call`，审批见相应权限记录。效果列表、参数摘要和完整审批依据没有作为字段写进该分发事件。
 
-1. append 经过 Core schema 校验的 dispatch-boundary fact，包含 call identity、definition provenance、effects、args digest 和 approval provenance；
-2. 原子确认该 fact 与既有 assistant tool call 的关系；
-3. flush 到 persistence backend 的 durability barrier；
-4. checkpoint 成功后才调用 captured executor。
-
-Checkpoint 失败时 body 调用次数必须为零，terminal candidate 为 `failed / DURABILITY_CHECKPOINT_FAILED`，Runtime 对后续副作用保持 fail-closed。
-
-该 dispatch-boundary fact 表示调用已经越过副作用边界。若进程在其 durable 后、terminal result 前消失，冷恢复必须保守地产生 `outcome-unknown`，不得自动重试。checkpoint 后若在真正调用 executor 前观察到取消，Core 立即提交 `aborted` 终态；若进程恰在这个窄窗口崩溃，仍按 `outcome-unknown` 处理。
+`checkpointBeforeBody()` 失败时工具体调用次数为零，终态候选为 `failed`，错误码 `CHECKPOINT_FAILED`。成功后仍需复核权限范围、已用授权和模式。已持久化的分发记录表示副作用可能已发生，无法证明执行器已经被调用或执行成功。冷恢复若只有分发记录而无结果，保守记为 `outcome-unknown`，不得自动重试。
 
 Ephemeral Profile 仍执行同一逻辑 append 和 invariant 检查，只是 durability barrier 明确为内存边界；Runtime diagnostics 必须显示该 Session 不具备 crash durability。
 
 ### 7.6 Executor body
 
-Core 只调用 captured executor 一次。Executor：
+`tools/execute` 可以返回替代的执行入口，未替换时调用捕获的执行器。一次调用只运行一次所选入口。执行器须遵守以下约束。
 
 - 必须响应 `AbortSignal`，但不能把收到 signal 等同于外部副作用已经停止；
 - 只能使用 admission 后的 capability handles；
@@ -325,16 +296,16 @@ Core 只调用 captured executor 一次。Executor：
 - 可以注册 LIFO finalizer；
 - 不得直接写 Session、发送 renderer IPC 或自行提交 terminal state。
 
-Executor 正常返回 `completed` 或 `failed` body result。Throw、rejection 和不合法 result 由 Core 归一化为稳定 failure；AbortError 只有在 executor 能确认操作已停止且结果未知风险为零时才归一化为 `aborted`。
+执行器正常返回 `completed` 或 `failed`。抛错、Promise 拒绝和无效返回值会形成失败候选。归一化时首先检查调用方显式标记的结果未知，其次检查取消信号，最后才按失败或工具体结果处理。单凭异常名 `AbortError` 不会把状态改成 `aborted`。
 
 ### 7.7 Post hooks、finalizers 与 Core normalization
 
 Body settle 后按以下顺序处理：
 
-1. 通过该 Harness 的 Cordis `tools/post-execute` waterfall 修饰输出；
-2. executor 通过 `defer()` 注册的 finalizers 按 LIFO 运行；
-3. Core 校验 result schema、artifact ownership、状态转换，并对 model output、summary 和 detail 执行有界裁剪或 artifact 化；
-4. Core 合并插件声明与平台强制 redaction，形成唯一 terminal candidate。
+1. 已进入工具体的结果经 `tools/post-execute` 修饰展示。
+2. 执行器通过 `defer()` 注册的清理按后进先出顺序执行。
+3. Core 保留原始状态和失败信息，归一化并脱敏。
+4. 按本次调用与批次预算裁剪输出，按需转存完整正文。
 
 Post hook 可以修饰摘要、detail 与输出，不能改写 executor 的 status/failure，也不能：
 
@@ -354,17 +325,11 @@ Post hook 和 finalizer 的异常记录在 `finalizerFailures`，后续 LIFO 清
 
 每个模型 tool-call batch 在 prepare 时按模型顺序获得连续 commit slot。Body 可按 concurrency policy 并行 settle，但 terminal candidate 只能在所有更早 slot 已提交后进入 Journal。
 
-一次 terminal commit 必须原子完成：
-
-- append 一个且仅一个核心 tool terminal event；
-- 关联原始 assistant tool call 和 dispatch boundary；
-- 对 Session Surface append 对应 model-visible tool result；
-- 记录最终状态、稳定 failure、`durationMs`、definition provenance 和 artifact refs；
-- 推进 durable Session projection 使用的 Journal cursor。
+[Loop 写入](../../../packages/core/agent-loop/src/loop.ts)的 `tool/result` 用 `callId` 关联调用。事件数据包括 `pluginId`、`name`、`status`、`summary`、`modelOutput`、`detail`、`artifacts`、`failure`、`renderer`，按需带 `approvalMode` 和 `approvalReason`。Surface 从该事件派生。`durationMs` 和定义版本信息没有写入这条记录。追查定义版本用第 7.5 节的分发事件，早退的调用可能没有这条事件。
 
 Invalid args、policy deny、approval deny、checkpoint failure、body failure 和 abort 同样占用并最终关闭自己的 slot，避免较早失败永久阻塞后续结果。
 
-Terminal event append 后状态不可改写。若逻辑 commit 失败，Core 不得向模型假装已经收到结果，也不得进入下一 Step；Session 进入 fail-closed 状态。若 body 已产生外部副作用而 terminal result 未 durable，恢复按 `outcome-unknown` 处理。
+已经接纳的终态不得改写。提交失败时本轮不能伪造结果或进入下一步。持久化仍可用时，Loop 尝试补齐未结调用并结束本轮，后续回合仍可能运行。持久化已经阻断时须先恢复。分发记录存在却没有可用结果时按[恢复判据](agent-spec-dsh-event-model.md)处理。
 
 下一 Step 或下一次 LLM dispatch 前，persistence policy 必须 flush 已提交的有序结果前缀。
 
@@ -374,11 +339,11 @@ Terminal event append 后状态不可改写。若逻辑 commit 失败，Core 不
 
 | 值 | 语义 |
 |---|---|
-| `exclusive` | 与同一 Agent scope 的其他 tool body 串行；未知工具默认值。 |
+| `exclusive` | 串行执行，隔开相邻的并行组。未知工具在 Loop 可见性检查时整批拒绝 |
 | `read-only` | 只读、无外部写副作用，可以进入有界并行池。 |
-| `declared-safe` | 插件明确声明共享资源和互斥 key，Core 按 key 调度。 |
+| `declared-safe` | 执行器还须声明 `concurrencySafe`。调度器按相邻可并行项分组 |
 
-即使 body 并行，以下阶段仍由 Core 保证确定性：
+[调度器](../../../packages/core/tool-runtime/src/scheduler.ts)在组内依次完成准入，工具体并行上限可设为 1–4，默认 4。以下顺序仍由 Core 维护。
 
 - tool-call 顺序和 commit slot；
 - policy 与 approval 绑定；
@@ -392,28 +357,30 @@ Terminal event append 后状态不可改写。若逻辑 commit 失败，Core 不
 
 ### 9.1 状态
 
-Tool terminal state 只有：
+`tool/result.status` 的取值如下。
 
-- `completed`：body、post、finalizers、Core normalization 和 ordered commit 都成功；
-- `failed`：执行或正确性失败，包括 `OUTCOME_UNKNOWN`；
-- `denied`：policy、Host approval 或 Host capability 明确拒绝；
-- `aborted`：Core 能确认调用在无未知副作用的情况下停止。
+- `completed` 表示工具体成功，展示钩子或清理错误另记在运行时的 `finalizerFailures`。
+- `failed` 表示执行、参数、检查点或结果校验失败。
+- `denied` 表示作用域、策略、权限或审批拒绝。
+- `aborted` 表示调用按取消路径收束。不能据此断言所有外部副作用均已回滚。
+- `outcome-unknown` 表示外部结果无法确认。显式标记结果未知时，它优先于普通取消。
 
-`running` 是 projection 使用的非终态，不写作 terminal result。
+`running` 只供运行中投影使用。冷恢复的 `tool/recovery-outcome` 另有 `not-started` 和 `outcome-unknown`，详见[事件模型](agent-spec-dsh-event-model.md)。
 
 ### 9.2 取消矩阵
 
 | 取消时点 | Body 是否可运行 | 终态 |
 |---|---:|---|
 | prepare / validation 前 | 否 | `aborted` |
-| policy 或 approval 等待中 | 否 | `aborted`，并取消 pending Host request |
-| checkpoint 前 | 否 | `aborted` |
-| checkpoint 后、executor 调用前且 Core 仍在线 | 否 | `aborted`，追加明确未调用事实 |
-| body 中，executor 明确确认停止 | 不再运行 | `aborted` |
-| body 中，只收到 signal 但无法确认外部结果 | 未知 | `failed / OUTCOME_UNKNOWN` |
+| 权限或审批等待中 | 否 | 按实际路径为 `aborted` 或 `denied`，核对返回的审批决定 |
+| Core 最后一次检查信号时已取消 | 否 | 按取消处理，通常为 `aborted` |
+| 此后到 checkpoint 完成之间 | 可能 | 资源提取、授权审计和派发记录等异步步骤还可能进行。通过屏障后复查工具范围、使用过的进程授权和模式，未必再次检查取消信号 |
+| checkpoint 后、执行器调用前 | 可能 | 屏障后不保证再次检查 signal，执行器须处理已经取消的信号 |
+| body 中只有普通取消信号 | 可能已执行 | 归一化为 `aborted`，仍应核对外部结果 |
+| body 中，调用方以 `outcomeUnknown: true` 取消 | 未知 | `outcome-unknown` |
 | terminal commit 后 | 已结束 | 无状态变化；取消为 no-op |
 
-取消不是回滚，也不保证 exactly-once。具有副作用的 `OUTCOME_UNKNOWN` 只能由用户显式确认后用新 `callId` 重做。
+取消不是回滚，也不保证 exactly-once。具有副作用的 `outcome-unknown` 只能由用户显式确认后用新 `callId` 重做。
 
 ### 9.3 插件 unload / Runtime shutdown
 
@@ -426,7 +393,7 @@ Tool terminal state 只有：
 5. lease 为零后释放 executor、subprocess、socket、timer 和 Fiber Effect；
 6. registration 进入 `disposed`。
 
-v2 不实现在线 reconcile。卸载或 Runtime shutdown 不得强制释放仍被 lease 使用的 executor。到达有界等待期限仍未 quiesce 时保持 fail-closed diagnostics；不能让任何新 registration 接管旧 call。进程级强制退出可以终止未完成工作，但下次恢复必须把越过 checkpoint 的调用标记为 `OUTCOME_UNKNOWN`。
+原地更新不能重绑在途调用。卸载或 Runtime shutdown 不得强制释放仍被 lease 使用的 executor。到达有界等待期限仍未 quiesce 时保持 fail-closed diagnostics；不能让任何新 registration 接管旧 call。进程级强制退出可以终止未完成工作，但下次恢复必须把越过 checkpoint 的调用标记为 `outcome-unknown`。
 
 ## 10. Result 与脱敏边界
 
@@ -458,7 +425,7 @@ platform mandatory redaction
 | 读取 immutable definition / args | 是 | 只读摘要 | 是 | 是 | 是 |
 | 收紧 permission | 是 | 是 | 否 | 否 | 是 |
 | 授予 Host capability | 否 | 仅批准既有 scope | 否 | 否 | 是，且受 Host ceiling 限制 |
-| 调用 body | 否 | 否 | 仅一次 | 否 | 仅通过 captured executor |
+| 调用 body | 否 | 否 | 仅一次 | 否 | 通过第 7.6 节选中的入口 |
 | 写核心 Tool Journal event | 否 | 否 | 否 | 否 | 是 |
 | 绕过 durability checkpoint | 否 | 否 | 否 | 否 | 否 |
 | 产生 progress | 否 | 审批投影由 Core 产生 | 是 | 否 | 是 |
@@ -505,7 +472,7 @@ Browser Bridge 的 Go 实现和协议保留，由 Host capability 提供连接�
 
 - invalid args 时 policy、approval、checkpoint 和 body 调用次数均为零；
 - policy deny 时 Host approval 和 body 调用次数为零；
-- required approval 没有 Broker 时 fail-closed；
+- 必须人工审批而没有 Broker 时 fail-closed；
 - checkpoint 失败时 body 调用次数为零；
 - 自定义 hook 无法绕过 Core guard、approval、checkpoint 或 result invariant；
 - approval 后 Host ceiling 收窄会拒绝调用。
@@ -520,7 +487,7 @@ Browser Bridge 的 Go 实现和协议保留，由 Host capability 提供连接�
 ### 13.5 取消与恢复
 
 - 每个取消时点符合取消矩阵；
-- signal 已触发但 executor 不能确认停止时产生 `OUTCOME_UNKNOWN`；
+- 显式标记结果未知的取消优先产生 `outcome-unknown`，仅收到 signal 的情况按取消路径处理。
 - dispatch boundary durable、terminal 缺失的 cold recovery 不自动重试；
 - unload 等待 lease，超时不切换 executor；
 - 进程强退后的 repair 追加事实，不 truncate 原 Journal。
@@ -532,16 +499,6 @@ Browser Bridge 的 Go 实现和协议保留，由 Host capability 提供连接�
 - artifact 只向 renderer 暴露 opaque id；
 - executor 不能直接构造 renderer payload 或核心 terminal event。
 
-## 14. 实施时仍需确定的机械细节
+## 14. 实现入口
 
-以下项目不改变本文语义，可以在 execution plan 中按仓库实现约束确定：
-
-- Tool Runtime 内部模块和 npm package 的最终文件名；
-- opaque `registrationId` / `callId` 的具体编码；
-- JSON Schema validator 库与 digest canonicalization 实现；
-- bounded concurrency 的默认数字、queue 长度和 timeout 常量；
-- activation lease 的内部引用计数结构；
-- Journal 核心 event 的最终 TypeScript 名称和 raw JSONL row 序列化细节；
-- metrics 名称、日志采样和测试 helper API。
-
-这些机械选择不得引入第二条无 checkpoint 执行路径、第二套 Host approval、可变 definition 或无序 terminal commit。
+定义校验见[工具定义](../../../packages/core/tool-runtime/src/definition.ts)，权限与执行见[准备和提交](../../../packages/core/tool-runtime/src/prepared-execution.ts)，写入字段以 [CoreEventDataMap](../../../packages/util/shared/src/runtime-v2/core-events.ts) 为准。调整模块、并发上限或日志采样时，仍须保留统一检查点、审批路径、不可变定义和有序提交。

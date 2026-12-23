@@ -17,8 +17,8 @@
 ## 各目录放什么
 
 - `design-docs/`：现行规则与设计，只写当前事实，不写日期、确认记录和实施流水。
-- `exec-plans/`：`active/` 只放还有下一步的计划；完成的计划直接删除，不归档，要看原文查 git 历史。
-- `exec-runs/`：夜间模式的执行过程与执行摘要，只在计划执行期间存在，随计划一起删除。
+- [执行计划](exec-plans/README.md)只登记还有下一步的计划。按[计划指南](PLANS_GUIDE.md)收尾，旧计划可查 Git 历史。
+- [执行记录](exec-runs/README.md)存放夜间过程和摘要，也可存计划需要入库的重构统计。夜间执行要等人看过摘要再收尾。
 - `histories/`：决策时间线，按时间保留原样；里面的旧路径只代表当时，不作为当前依据。
 - `learnings/`：只收「下次还会踩、读代码看不出来」的教训，写法见 [WRITING_GUIDE](learnings/WRITING_GUIDE.md)。
 
@@ -26,7 +26,7 @@
 
 - 当前实现以源码和公开契约为准；文档注明部分实施时，不能把目标当作已交付事实。
 - 代码或流程变更让文档过期时，在同一轮里改掉；失效文档删除，需要时查 git 历史。
-- 多智能体协作（Space、Agent 名册）的设计见 `design-docs/多智能体协作/`。
+- 多智能体协作、Space 和 Agent 名册见[多智能体协作设计](design-docs/多智能体协作/README.md)。
 - `todo.md` 只放等用户亲手做的事（真机验收、要拍板的决定、要用户账号的发布）；做完一项删一行，不在那里重复写功能状态。
-- `roadmap.md` 是官网开发计划页的事实来源，和 `apps/site` 首页的方向状态、官网文档一起改，不单独改。
+- [路线图](roadmap.md)供官网开发计划页使用，与[首页方向](../apps/site/src/lib/home-features.ts)和官网文档一起维护。查具体交付范围时，macOS 15.2 及以上的单窗口操作见[操控电脑](design-docs/tool-system/agent-computer-use.md)。[服务器开发部署](design-docs/agent-plugin-runtime/agent-seed-deploy-and-remote-model.md)、[安装脚本](design-docs/agent-plugin-runtime/agent-host-guide.md)和[公开发布待办](todo.md)分别说明源码部署、安装条件与发布进度。
 - 链接用相对路径，不链接 gitignored 或 `tmp/` 下的文件；`pnpm check:docs` 校验必需文件、现行文档的事实口径（退役 API、旧包名、旧事件名、`schema 9`、`billingMode`、个人绝对路径等）、反引号里 `packages/`、`apps/`、`scripts/`、`docs/` 路径是否存在（现行文档与 learnings；标注「历史」「已删除」的行除外）、`docs/` 顶层与 design-docs / exec-plans / exec-runs / learnings / coding-standards 的链接，以及 learnings 索引的计数与覆盖；`docs/histories/` 不检查。

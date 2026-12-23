@@ -51,7 +51,7 @@
 3. `IconButton` 的 `label` 必填，同时是 `aria-label` 和默认 Tooltip；所在控件已有可见文字时传 `tooltip={false}`。
 4. 整块可点的区域（表格行展开、卡片、表头排序）用 `PlainButton` 或原生 `<button type="button">`，必须有可见 focus。
 5. 菜单项、下拉选项在原语内部（`MenuItem`、`Select` 选项），业务组件不写 `<button>`。尺寸或默认透明度不在 IconButton 档位里、要靠覆盖颜色才能维持外观的按钮，保留原生，不为凑数改。
-6. `pnpm check:frontend-tokens` 逐文件比较原生 `<button` 数与 `scripts/native-button-baseline.json`，只许减不许增；减少后用 `node scripts/check-frontend-design-tokens.mjs --update-native-button-baseline` 收紧基线，新增或上升的要在提交说明里写清为什么不能用 `Button` / `IconButton`。
+6. `pnpm check:frontend-tokens` 逐文件比较原生 `<button` 数与 `scripts/native-button-baseline.json`，只许减不许增。减少后用 `node scripts/check-frontend-design-tokens.mjs --update-native-button-baseline` 收紧。若确需例外，按[仓库守卫规则](../../REPO_COLLAB_GUIDE.md)先征得用户同意，在 PR 说明影响和原因，由用户本人加 `允许放宽守卫` 标签。不能自行提高基线。
 7. 按钮按下 `scale-[0.97]`、disabled 半透明、hover 不改变布局尺寸，这些在组件里已有，业务组件不重写。
 
 ## 3. Tooltip

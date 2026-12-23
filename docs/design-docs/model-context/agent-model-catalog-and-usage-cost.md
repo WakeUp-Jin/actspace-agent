@@ -2,12 +2,12 @@
 
 ## 目标与已有证据
 
-费用能够解释来源；没有价格或完整用量时显示未知；基础模型目录随包交付。桌面端本机 Host 在后台补充新模型，断网时使用随包目录和上次成功的缓存。
+每次请求都要能解释费用来源。先看服务商报告的有效金额，再按当次价格和用量估算，证据不足时显示未知。基础目录随包交付，桌面本机 Host 在后台补充新条目，断网可用随包目录和上次成功的缓存。
 
 现状与约束：
 
-- 费用按请求的价格快照经 `calculateUsageCost`（`packages/llm/llm-service/src/usage-cost.ts`）计入，`pi-ai-stream.ts` 与 `legacy-proxy-wire-engine.ts` 两条请求路径共用这套计价规则；没有价格或用量不完整时费用保持未知，不把 SDK 估算冒充供应商账单。
-- `packages/core/runtime/src/projection/durable-session.ts` 维护 durable provider usage，`packages/client/client/src/sessions/usage-aggregates.ts` 负责展示聚合；工具活动不混入 provider usage，缺失价格仍显示未知。
+- `pi-ai-stream.ts` 与 `legacy-proxy-wire-engine.ts` 共用[费用计算器](../../../packages/llm/llm-service/src/usage-cost.ts)。SDK 默认估算不能当作账单。
+- 会话投影见 `packages/core/runtime/src/projection/durable-session.ts`。跨会话统计通过 `usage.getActivity` 读取[服务查询](../../../packages/stats/stats-read-model/src/usage-activity-query.ts)，详见[统计存储与查询](../core-data-storage-design.md)。活动行只计模型请求。
 - 参考价只乘一次连接倍率。模型手填价直接用于估算。
 
 ## 参考 pi，明确移植边界
@@ -73,8 +73,8 @@ models.dev / OpenRouter public API
 1. [models.dev API](https://models.dev/api.json) 的 token 价格单位为 USD/百万；[OpenRouter API](https://openrouter.ai/api/v1/models) 的 token 单价转换为 USD/百万。保留来源字段，验证有限非负数。
 2. 缺失、负数、动态路由哨兵价格为 null；来源明确给出的零价格保留零，不能把 null 补成零。
 3. 仅生成当前 ActSpace 支持的服务商及 OpenRouter 模型；外部目录出现新服务商不自动启用新适配器。过滤表覆盖现有连接预设支持的官方端点，不受旧 ProviderId 命名空间数量限制。
-4. 直连使用 models.dev 对应 provider 的价格；OpenRouter 请求使用 OpenRouter 价格。同名模型经过不同服务商时不可互相替代价格。
-5. Kimi 与 Moonshot 区域名称建立显式映射，结合实际连接端点识别区域；自定义代理和不认识的区域默认未知，除非有显式连接价格配置。模型 key 不等于实际 API model。
+4. 目录按来源、服务商和 API 模型 ID 分条存价。运行时匹配的优先级见下一节，同名条目的隔离只在目录存储层成立。
+5. 模型安装键、实际 API 模型和连接端点应分别核对。不能从兼容前缀推断 Kimi / Moonshot 区域或代理的实际结算价格。
 6. 价格与能力的优先级见下一节「模型有效值（2026-10-21）」。DeepSeek 官方端点的固定高峰规则保留；源码中标注“示意”的内置价格不作为可靠依据。
 7. 能力数据不覆盖用户修改和协议兼容选项；对话框的模型选择器不随本规则改动。
 
@@ -86,11 +86,15 @@ models.dev / OpenRouter public API
 
 1. **用户修改**：`settings.models.overrides[modelKey]`，对所有模型都一样。「恢复目录值」就是删掉这一项。
 2. **服务商数据**：连接 `/models` 返回的富字段，存在 `definitions[key].providerFacts`；内置模型的 `MODEL_REGISTRY` / `deepseek-model-facts` 也算这一层。中转站自带的字段优先于目录（D9）。
-3. **模型目录**：按连接模板的 `catalogProvider` 精确匹配；去掉日期后缀能匹配上的只作为建议（「像是 … 的日期版本」），用户点「沿用」后写入 `overrides.canonical`。
+3. **模型目录**用 `overrides.canonical` 指定的可定位条目，未命中时按实际 API 模型匹配。下面说明哪些匹配会参与定价。
 4. **未知**：上下文、价格为空，思考为 `null`（不发思考参数）。
 
+[匹配器](../../../packages/util/shared/src/model-catalog-match.ts)先找原 ID，再尝试去掉路径前缀和 `:tag` 后缀、忽略大小写并统一点号和连字符。两种均算精确匹配。同一轮候选中优先选模板的 `catalogProvider`，其次是其他非 OpenRouter 来源，最后是 OpenRouter。跨商同名项因此可能进入价格快照。去掉日期、四位数字、`latest` 或 `preview` 后缀才匹配上的只是近似项，[解析器](../../../packages/util/shared/src/model-layers.ts)不会直接取它的值。手动添加面板会把近似项预填到 `canonical` 草稿，可取消，提交成功才保存。
+
+**待确认的产品要求**　原有要求限定同一服务商和区域的价格，并要求用户主动接受近似项。当前匹配和预填范围更宽。排查估算差异时要核对实际连接、匹配来源、用户覆盖和请求快照，不能把同名模型的参考价当成该连接的账单。
+
 - 设置页和 Host 都通过 `effectiveModelDefinitions` 调用 `resolveEffectiveModel`。Host 使用 `definition.effective.rates` 和来源生成价格快照，保留未知的缓存读写单价。`definition.pricing` 只用于兼容展示。
-- 目录没有思考档位数据，思考档位由 `model-thinking-profiles.ts` 按模型 id 规则匹配；`effectiveToCapabilities` 把档位映射回 `ModelCapabilities`，对话框不用改。
+- 目录没有思考档位数据，思考档位由 `model-thinking-profiles.ts` 按模型 id 规则匹配；`thinkingToCapabilities` 把档位映射回 `ModelCapabilities`，对话框不用改。
 - 推理速度只适用于 OpenAI Chat Completions 和 Responses。按模型安装键取 `overrides.fast`、服务商 `supported_service_tiers` 里的 Fast 声明、已知 GPT 型号提示，来源记在 `effective.speed.source`。未知型号不推断，允许中转用户手动声明。只有支持 Fast 的模型才暴露 `capabilities.defaultSpeed`。只有用户设置 `overrides.defaultSpeed = "fast"` 才会把 Fast 设为模型默认值。
 - 速度表示请求偏好。中转可能忽略参数或改变服务档位，费用估算沿用模型单价，不根据请求偏好推算附加费。
 - **价格 = 参考价 × 连接倍率**。参考价是服务商数据或目录价；倍率只在这里乘一次（`ratesScaled: true`）。用户在模型上手填的价格（USD / 百万 token）就是最终价，不乘倍率。
@@ -122,8 +126,8 @@ models.dev / OpenRouter public API
 - 推理 token 若已包含于输出，不重复收费。只有协议明确提供独立计费桶及对应价格时才单独计算。
 - 任意实际发生的计费桶缺少单价，或计费桶无法可靠拆分，整次估算为未知；零 token 的缺价桶不阻止其他桶计价。
 - 缺 usage、取消或失败请求也保留记录；有可靠已消耗用量即可估算，没有则未知，不能根据请求失败推断费用为零。
-- 显式免费模型的有效零价与未知费用严格区分。自定义代理没有实际费用和配置价格时保持未知。
-- 模型上手填的价格不经过官方域名匹配或名称推断，按 USD / 百万 token 填写，快照来源为 `configured`。清空手填价后回到参考价 × 倍率；没有参考价时费用未知。既有快照不变。
+- 显式免费与未知分开。自定义代理可能匹配到参考价，在没有有效实付金额、可用参考价或手填价时费用才保持未知。
+- 清空手填单价后回到参考价与倍率规则。Host 将已合并的有效费率作为 `configured` 传入[价格解析](../../../packages/util/shared/src/model-pricing.ts)。除 DeepSeek 固定高峰等专门规则外，服务商数据和目录参考价也可能得到 `source: "configured"`。仅看这个标记不能断定用户手填过价格。需要另查当时的生效字段来源。
 - 每个请求使用最终模型身份，覆盖按 reasoning effort 改写的模型、子 Agent、重试；请求开始后不受目录更新影响。
 
 ### 协议字段存在性与 SDK 适配
@@ -136,9 +140,11 @@ Token 的已知性按字段保存：没有 usage、空对象、缺失字段和�
 
 ## 历史费用与币种
 
-不修改历史 Journal，也不按今天的价目自动重算旧请求。旧记录没有价格证据的零值不能展示为“确认免费”。投影优先使用新增 provenance；对无 provenance 的历史零值作保守降级，以旧 adapterVersion 等元数据解释已知缺陷，有可靠免费证据的除外。非零旧记录保留金额并标注“历史记录，来源未验证”。
+不改写 Journal，也不按新价重算历史请求。[统计投影](../../../packages/util/shared/src/usage-cost.ts)对非数字或非有限金额、未知来源标记（`basis: "unknown"`）、无币种或不支持的币种返回未知。旧记录缺 `costProvenance` 时，零值降为未知，非零有效金额保留并标记 `historicalUnverified`。注意历史读取的 `nonNegative` 会先将有限负数截为零，带有效费用来源和币种时可被计为零。这和新请求应拒绝无效金额的要求不同。
 
-系统内部费用统一保存和展示为 USD。外部接口若返回 CNY，在进入模型价格、请求投影和统计聚合的边界按 `7.2 CNY = 1 USD` 转换；未提供币种时按 USD 处理。统计默认覆盖现有 Session Journal 中的请求和工具活动，不能以首次打开统计页的时间隐式截断历史。旧 `global-usage-reset.json` 已退役，保留文件但不读取、不新建；历史费用继续按上述来源证据规则解释，不能因价格未知而丢弃请求或 Token。精度只在展示时舍入，保留小额费用最多六位小数。
+请求保留结算金额、币种和 `pricingSnapshot`。当前 Host 生成价格快照时已把旧配置的 CNY 费率转成 USD。历史或外部记录仍可能带 CNY 金额或原币快照。统计活动将 USD 直接计入，将 CNY 按 `7.2 CNY = 1 USD` 折算后计入。默认统计窗口不取决于首次打开统计页的时间，`global-usage-reset.json` 已停用。缺价不丢请求或 Token。
+
+桌面总额通常显示两位小数，单次请求三位，估算明细四位。悬浮卡目前会把快照原始单价和分项直接写成美元，也可能把缺快照的历史金额标成服务商返回。两项都需要核实展示，见[技术债](../../exec-plans/tech-debt-tracker.md)。保留小额精度和可信来源是验收要求。
 
 没有任何已知金额且存在请求时显示“费用未知”；有部分金额时仍显示已知金额，缺少定价的请求数并入统计页下方的统一注脚；仅统计已有 token 用量但没有定价的请求，`running` 与没有 token 的失败请求不计入。没有请求时显示空状态。工具本身没有计费事实，不计入未知模型费用请求数。
 
@@ -146,13 +152,13 @@ Token 的已知性按字段保存：没有 usage、空对象、缺失字段和�
 
 辅助请求开始事实持久化后才派发，结束事实持久化后才返回；业务解析在计量结束之后，格式不合法也可能已经产生费用。失败、取消和未终结均保留真实的部分或未知用量，显式零保留。自动审核的并发检查仅忽略本次审核自身、完整身份一致的计量事实，其他并发事件仍使快照失效。辅助事实不得生成对话气泡或进入 Context。
 
-Session 与全局统计保留全部辅助请求的请求数、Token 与费用；标题和压缩不增加 Run 数，轮尾仅聚合属于实际 Run 的用量。SQL 明细、小时/日/总量汇总、批量写入与降级投影必须保持相同规则。派生 SQLite schema14 升级时同时废弃旧行、触发器和游标，从 Journal 重放；旧 Journal 没有辅助事实时不按工具或标题次数猜算。图像调用的完整生命周期见[图片分析工具](../tool-system/agent-image-inspection-tool.md)。
+会话和全局统计保留辅助请求的请求数、Token 和费用。标题和压缩不增加 Run 数，轮尾仅聚合属于实际 Run 的用量。明细、汇总与降级路径应保持相同口径。缺少辅助事实的旧 Journal 不能按工具或标题次数补算。详见[图片分析工具](../tool-system/agent-image-inspection-tool.md)和[用量口径](agent-token-usage-and-context-state.md)。
 
 ## 目录生成规则（2026-11-08）
 
 `pnpm models:generate`（`scripts/generate-model-catalog.mjs`）不再整份重写目录，而是把公共数据源的新结果合并进仓库里已有的目录。合并是纯函数 `mergeModelCatalog`（`packages/util/shared/src/model-catalog-merge.ts`），生成脚本只负责读写文件和联网。
 
-模型身份是 `source + sourceProviderId + apiModel`。同名模型在不同服务商下是不同条目，价格各自独立，不互相替代（见上文规则 4）。
+目录条目由 `source + sourceProviderId + apiModel` 唯一标识。同名模型在不同服务商下各自保留价格，运行时选价见「模型有效值」。
 
 | 情况 | 处理 |
 | --- | --- |
@@ -167,7 +173,7 @@ Session 与全局统计保留全部辅助请求的请求数、Token 与费用；
 - **文件格式**：生成文件一行一个模型，diff 能直接看出加了哪些模型、改了哪些价格。内容没有变化时不重写文件，`generatedAt` 和 `contentHash` 保持不变。
 - **新增服务商**：把 models.dev 的服务商 id 加进 `CATALOG_PROVIDERS`（`model-catalog-normalize.ts`），运行 `pnpm models:generate`；结果应只多出这个服务商的条目，以及其他服务商上游新出的模型，不会改动已有价格或删除模型。
 
-本方案假设公共目录能覆盖部分实际模型。若精确模型、区域或计费规则不匹配，费用显示未知，其他统计与消息能力继续工作。没有第三方服务可用时仍可完整离线运行。
+目录只覆盖部分模型。核算前对照连接与参考价来源，尤其注意跨商、跨区和中转。缺价时保留用量与其他统计，离线也可读取本地目录。
 
 ## 取舍与范围
 
@@ -179,4 +185,4 @@ Session 与全局统计保留全部辅助请求的请求数、Token 与费用；
 
 目录归一化、端点匹配位于 `packages/util/shared/src/model-catalog-normalize.ts`、`model-pricing.ts`；费用计算器位于 `packages/llm/llm-service/src/usage-cost.ts`。目录合并规则位于 `model-catalog-merge.ts`，改价清单位于 `model-catalog-overrides.ts`，生成脚本为 `scripts/generate-model-catalog.mjs`。
 
-统计通过服务里的 `stats-read-model` 插件（`UsageReadModelService` 和 SQLite Worker）分批投影 Journal，收到宿主 durable 通知后失效；未变更时筛选和分页不会重读 Journal。活动行保存完整历史，时间窗只在查询时过滤。SQLite schema 10 通过现有派生库重建机制淘汰旧的截断索引及其游标，回放 Journal 补回历史；此过程会重建同库的目录与 Context 派生数据，不修改 Session 原始事实。首次升级需承担重建成本，之后沿用增量读取，不承诺即时完成。
+`stats-read-model` 插件通过 `UsageReadModelService` 和 SQLite Worker 分批投影 Journal。`invalidate()` 目前为空，查询以 `throughSeq`、来源戳和 `codecSetDigest` 等判断能否复用，时间窗在查询时过滤。schema 10（历史截断）和 14（辅助请求）是过往升级节点。现行版本、游标、重建与降级预算统一见[统计存储与查询](../core-data-storage-design.md)第 15、16 节。重建只触及派生数据，需要预留回放时间。

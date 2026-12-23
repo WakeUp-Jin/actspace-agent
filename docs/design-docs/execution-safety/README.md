@@ -15,7 +15,7 @@
 - `packages/fs/tool-fs-read/`、`packages/fs/tool-fs-search/`、`packages/fs/tool-fs-write/`、`packages/shell/tool-shell/`、`packages/web/tool-web/`、`packages/image/tool-image-generation/`、`packages/image/tool-image-inspection/`：文件、Bash、Web、图片等 concrete capability；
 - `packages/approval/approval/`：Host-neutral ApprovalBroker 契约；
 - `apps/desktop/src/main/remote-hosts/approvals.ts` 负责桌面审批适配。
-- `apps/cli/src/runtime-v2/approval.ts`：CLI 审批适配。CLI 没有交互式审批面（stdin 整段作为提示词读完即关闭），需要审批时直接拒绝并在结果里报告 `APPROVAL_REQUIRED`。
+- [一次性 CLI 审批](../../../apps/cli/src/runtime-v2/approval.ts)用于 `run`。服务进程使用独立的 Host 审批通道，参数和行为见[权限模型](agent-tool-permission-model.md)第 17 节。
 
 ## 执行顺序
 
@@ -27,7 +27,7 @@ Tool Definition
 → Global Boundary + Tool Permission
 → resolve Session Grant
 → deny | ask | allow
-→ auto-review（仅新模式的 ask；不允许或失败回人工）
+→ auto-review（符合条件的 ask，未获准则转人工通道，无通道拒绝）
 → once/session approval + admission re-check
 → dispatch checkpoint
 → executor body
@@ -53,23 +53,17 @@ Tool Definition
 - requested effects；
 - risk 和脱敏参数摘要。
 
-一次批准只对该 prepared call 有效。Desktop 的文件范围审批可选择 Runtime 生成的 Session suggestion；Grant 由 Journal 恢复且可撤销，CLI 仍只有 `once | deny`。
+一次批准只对当前准备好的调用有效。可复用范围必须来自 Runtime 的会话授权建议。签发、复用和撤销见[权限模型](agent-tool-permission-model.md)第 11 节。
 
 ### dispatch checkpoint
 
-checkpoint 之前失败可以安全报告 not-started；checkpoint 之后如果没有 durable terminal result，恢复时必须报告 outcome-unknown。系统不能自动重试无法确认副作用状态的工具。
+恢复时检查[工具分发标记](../agent-plugin-runtime/agent-spec-dsh-event-model.md)。已记录分发且没有终态的调用按 `outcome-unknown` 处理，不自动重试。未记录分发标记时才按 `not-started` 处理。
 
 ## Bash 当前边界
 
-`packages/shell/tool-shell/src/command-rules.ts` 在执行前拒绝：
-
-- 控制字符和不支持的 Unicode whitespace；
-- 未加引号的 `$`、反引号、子 shell、brace group、进程替换；输出重定向到工作区和临时目录以外；分隔符未加引号的 heredoc。引号内的脚本源码是字面量，管道按简单命令逐段分类（见[脚本执行](../tool-system/agent-script-execution.md)第 2.1 节）；
-- `eval`、`source`、`exec` 等 blocked builtin；
-- 无显式目标、使用 glob、命中关键目录或逃出 workspace 的删除；
-- 删除或移动 `.git` 元数据。
-
-Bash executor 经 Harness 的 `sandbox` 服务执行：macOS 优先 nono、其次 Seatbelt；工作区、输出目录和系统临时目录可写，`.git/hooks`、`.git/config` 与凭据目录受保护，网络不限制。`default` 与 `auto-review` 下每条命令都进沙箱，`full-access` 下不进（Host 已经运行在外层沙箱里时，例如 Harbor 的评估容器，结果标 `inherited`）。Agent 要在沙箱外执行，须同时给 `sandbox_permissions: "require_escalated"` 和 `justification`：只给一个直接拒绝（`BASH_ESCALATION_INVALID`）；成对时每次单独审批，审批原因与审批卡上的理由就是 `justification`，没有前缀授权，也不记住批准。命令在沙箱里失败、退出码不是 2/126/127、输出含 `operation not permitted` / `EPERM` 时，工具结果末尾提示可以带参数重试一次（后台任务的结束通知同样提示）；这是猜测，命令自己的 `Permission denied` 不算。组合里没有沙箱、或者沙箱不能满足 `tool` 模板（Linux 缺少禁止写入、Windows 没有后端）时，bash 按“沙箱外执行”走审批，审批卡显示“真实环境”，没有前缀授权选项；执行端只认批准时的选择，沙箱中途不可用会拒绝执行而不是改为沙箱外执行，切换模式从下一条命令起生效。沙箱不过滤环境变量，子命令仍能读到完整的进程环境，因此 provider credential 不应通过 Desktop 环境变量提供。提高 Bash 能力前应先定义更窄的环境白名单和明确的 shell 语法分类器。
+- [命令检查](../../../packages/shell/tool-shell/src/command-rules.ts)在各种权限模式下都生效。脚本、管道和重定向规则见[脚本执行](../tool-system/agent-script-execution.md)，会话授权与出沙箱审批见[权限模型](agent-tool-permission-model.md)第 16 节。
+- 运行隔离取决于执行端可用的后端。Linux 常规命令通过 Git 文件快照和恢复保护 hooks 与配置。[沙箱设计](agent-沙箱设计.md)第 5、9 节区分平台、继承模式和失败提示。普通 `EACCES` 不触发沙箱拦截提示。
+- [Bash 子进程](../../../packages/shell/tool-shell/src/node-ports.ts)通过 [toolChildEnv](../../../packages/util/shared/src/child-process-env.ts)按名称或值过滤可识别的凭据，再补充会话临时目录和可用的 Python 环境。过滤无法保证任意秘密都能被识别。密钥仍应通过专用端口提供。
 
 ## Host 边界
 

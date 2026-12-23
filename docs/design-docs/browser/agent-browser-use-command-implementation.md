@@ -66,7 +66,7 @@ Chrome DevTools Protocol 是所有浏览器操作的最底层。页面操作主�
 | --- | ---: | --- | --- |
 | CUA | 9 | 9/9 implemented | Go CUA + CDP primitive |
 | DOM CUA | 7 | 7/7 implemented | Go DOM CUA + Locator runtime |
-| Locator | 21 | 21/21 implemented | Go Locator engine + self-authored injected Runtime v5 |
+| Locator | 21 | 21/21 implemented | Go Locator engine + self-authored injected Runtime v6（`internal/locator/runtime.go` 的 `RuntimeVersion`） |
 | Navigation | 4 | 4/4 implemented | Go navigation/wait |
 | Tabs | 6 | 6/6 implemented | Go orchestration + Extension Tabs primitive |
 | User | 3 | 3/3 implemented | Go orchestration + Extension Tabs/History primitive |

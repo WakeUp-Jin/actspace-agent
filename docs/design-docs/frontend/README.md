@@ -44,12 +44,12 @@
 - [中间消息区](front-中间消息区规范.md)：消息语法、工具流、执行状态、工具审批和插件修改审批卡。
 - [轮尾与导航](front-轮尾与导航规范.md)：轮尾操作、用量胶囊、轮次导航、压缩显示、交付卡片。
 - [聊天区 Markdown 渲染](front-聊天区Markdown渲染规范.md)：`MarkdownProse` 排版、公式、Mermaid、流式稳定性。
-- [流式 Markdown 解析降频](front-流式Markdown解析降频规范.md)：尾部最多每 100ms 解析一次、原样尾巴、处理器常驻。
+- [流式 Markdown 解析降频](front-流式Markdown解析降频规范.md)：尾部常规解析间隔 100ms、提前解析条件、原样尾巴、处理器常驻。
 - [聊天输入框](front-聊天输入框规范.md)：Composer、模式、模型、附件、`/` 菜单、发送。
 - [文件引用与回复批注](front-composer-file-mentions-and-response-annotations.md)：`@` 工作区文件、选区批注、引用托盘。
 - [工作区、Git 与运行目标](front-workspace-git-worktree-context.md)：初始 Composer 的工作区、分支、本机 / 远端、工作树。
-- [Environment 与 Git 操作](front-environment-and-git-actions.md)：顶部 Environment、编辑器选择、分支、Commit、Push。
-- [右侧面板与文件渲染](front-右侧面板与文件渲染规范.md)：面板外壳、标签、文件打开、diff。
+- [Environment 与 Git 操作](front-environment-and-git-actions.md)：顶部 Environment、分支、Commit、Push。
+- [右侧面板与文件渲染](front-右侧面板与文件渲染规范.md)：面板外壳、标签、文件打开、外部应用选择、diff。
 - [文档面板](front-文档面板规范.md)、[Markdown 编辑与渲染](front-Markdown编辑与渲染规范.md)：只含 Markdown 的目录树与 CodeMirror 6 编辑器。
 - [Context 面板](front-Context面板规范.md)：当前上下文、会话统计、Bash 统计、路径卡片、契约字段。
 - [子 Agent 与后台任务](front-子Agent与后台任务规范.md)：子 Agent 列表与详情顶栏、后台任务、侧边对话。
@@ -60,7 +60,7 @@
 - [会话状态与数据流](front-会话状态与数据流规范.md)：cell / live run / 本地状态、合并规则、evict。
 - [Preload bridge 与 Mock](front-preload-bridge与mock规范.md)：`window.actspace` 契约、`api/<域>`、新增 IPC 步骤、mock 与测试打桩。
 - [Web / PWA 客户端](front-web-pwa客户端规范.md)：`apps/web` 手机端（V2 已实现，iPhone 真机待验）：连多台服务器、对话、审批。
-- 相关：[Review 变更来源](../core-review-change-sources.md)（右侧 Review 标签与六种 scope）、[Space 工作台](../多智能体协作/front-space-工作台设计.md)。
+- 相关：[Review 变更来源](../core-review-change-sources.md)（范围、数据来源和选择规则）、[Space 工作台](../多智能体协作/front-space-工作台设计.md)。
 
 ## 资产与 demo
 
