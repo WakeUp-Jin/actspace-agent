@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { SPACE_MESSAGE_PREVIEW_CHARS } from "@actspace/shared";
+import { cn } from "../../ui/cn";
 
 /**
  * 消息流里「一行」的共用件（设计规范第 4 节）：无边框、无底色，悬停整行有底（`hover-overlay`）；
@@ -15,16 +16,16 @@ export const ROW_TIME_CLASS = "shrink-0 text-act-xxs tabular-nums text-text-fain
 export const ROW_LINK_CLASS = "rounded-act-xs text-act-xxs text-info underline-offset-2 hover:underline";
 
 export function RowChevron({ open }: { open: boolean }) {
-  return <ChevronDown size={13} className={`shrink-0 text-text-faint transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" />;
+  return <ChevronDown size={13} className={cn("shrink-0 text-text-faint transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden="true" />;
 }
 
 /** 展开的内容：小字标题、正文、脚注依次平铺。 */
 export function RowBody({ children }: { children: ReactNode }) {
-  return <div className={`flex flex-col gap-1 pb-1.5 pt-0.5 ${ROW_INDENT_CLASS}`}>{children}</div>;
+  return <div className={cn("flex flex-col gap-1 pb-1.5 pt-0.5", ROW_INDENT_CLASS)}>{children}</div>;
 }
 
 export function RowText({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
-  return <p className={`whitespace-pre-wrap text-act-sm leading-relaxed [overflow-wrap:anywhere] ${muted ? "text-text-faint" : "text-text-main"}`} data-row-text>{children}</p>;
+  return <p className={cn("whitespace-pre-wrap text-act-sm leading-relaxed [overflow-wrap:anywhere]", muted ? "text-text-faint" : "text-text-main")} data-row-text>{children}</p>;
 }
 
 /** 脚注行：一行小字，里面的文字链接并排。 */

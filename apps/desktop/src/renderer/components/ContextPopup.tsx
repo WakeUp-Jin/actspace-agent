@@ -8,6 +8,7 @@ import { selectRequestContextEstimate } from "@actspace/client/sessions";
 import { contextEstimateToSnapshot, useOptionalSessionProjection } from "../session";
 import { Popover, PopoverAnchor, PopoverContent } from "./ui/Popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/Tooltip";
+import { cn } from "./ui/cn";
 
 const CONTEXT_POPOVER_GAP_PX = 10;
 const CONTEXT_POPOVER_CLASS = "context-popover w-(--radix-popper-anchor-width) px-3.5 pb-3.5 pt-[13px]";
@@ -98,7 +99,7 @@ export function ContextPopup({
           if ((event.target as Element | null)?.closest?.("[data-context-usage-toggle]")) event.preventDefault();
         }}
       >
-        <header className={`context-popover-header ${CONTEXT_ROW_CLASS}`}>
+        <header className={cn("context-popover-header", CONTEXT_ROW_CLASS)}>
           <strong>上下文</strong>
           <div className="flex items-center gap-1.5">
             {onExpand ? (
@@ -166,7 +167,7 @@ export function ContextPopup({
             return (
               <button
                 type="button"
-                className={`${CONTEXT_BUCKET_CLASS} ${selected ? "bg-[var(--act-color-hover-overlay)]" : "hover:bg-[var(--act-color-hover-overlay)]"}`}
+                className={cn(CONTEXT_BUCKET_CLASS, selected ? "bg-[var(--act-color-hover-overlay)]" : "hover:bg-[var(--act-color-hover-overlay)]")}
                 style={{ opacity: dimmed ? 0.45 : 1 }}
                 key={key}
                 aria-pressed={selected}

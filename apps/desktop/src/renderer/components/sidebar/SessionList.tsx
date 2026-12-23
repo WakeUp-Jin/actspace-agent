@@ -8,6 +8,7 @@ import { SessionRow } from "./SessionRow";
 import type { RowDrag } from "./use-sidebar-drag";
 import { useRemotePaging } from "./use-remote-paging";
 import { SIDEBAR_BUTTON_RESET_CLASS } from "./styles";
+import { cn } from "../ui/cn";
 
 const SESSION_LIST_CLASS = "flex min-w-0 flex-col gap-px";
 const SESSION_LIST_TOGGLE_CLASS =
@@ -91,7 +92,7 @@ export function SessionList({
       {paging.error && <p role="alert" className="px-2 text-act-xs leading-4 text-text-muted">{paging.error} <button type="button" onClick={() => { void loadMore(); }}>重试</button></p>}
       {toggle ? (
         <button
-          className={`session-list-toggle ${SESSION_LIST_TOGGLE_CLASS}`}
+          className={cn("session-list-toggle", SESSION_LIST_TOGGLE_CLASS)}
           type="button"
           disabled={paging.loading}
           onClick={toggle.onClick}

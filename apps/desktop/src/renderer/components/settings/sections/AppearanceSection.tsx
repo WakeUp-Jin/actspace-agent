@@ -7,6 +7,7 @@ import { applyAppearance } from "../../../appearance/apply";
 import { publishSpriteMode } from "../../../appearance/sprite-mode";
 import { loadAppearance, saveAppearance } from "../../../appearance/storage";
 import { CODE_FONT_SIZE_MAX, CODE_FONT_SIZE_MIN, CODE_FONT_SIZE_STEP, DEFAULT_APPEARANCE, UI_FONT_SIZE_MAX, UI_FONT_SIZE_MIN, UI_FONT_SIZE_STEP, type AccentPaletteId, type AppearancePrefs, type CodeFontId, type ThemeMode, type UiFontId } from "../../../appearance/types";
+import { cn } from "../../ui/cn";
 
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: "light", label: "浅色" },
@@ -32,16 +33,16 @@ const PREVIEW_PALETTE = {
 function ThemeMiniWindow({ tone, className = "" }: { tone: "light" | "dark"; className?: string }) {
   const palette = PREVIEW_PALETTE[tone];
   return (
-    <span aria-hidden="true" className={`absolute inset-0 flex ${palette.bg} ${className}`}>
-      <span className={`flex w-[30%] flex-col gap-[5px] px-1.5 py-2.5 ${palette.sidebar}`}>
-        <i className={`block h-[5px] rounded-full ${palette.line}`} />
-        <i className={`block h-[5px] rounded-full ${palette.line}`} />
-        <i className={`block h-[5px] rounded-full ${palette.line}`} />
+    <span aria-hidden="true" className={cn("absolute inset-0 flex", palette.bg, className)}>
+      <span className={cn("flex w-[30%] flex-col gap-[5px] px-1.5 py-2.5", palette.sidebar)}>
+        <i className={cn("block h-[5px] rounded-full", palette.line)} />
+        <i className={cn("block h-[5px] rounded-full", palette.line)} />
+        <i className={cn("block h-[5px] rounded-full", palette.line)} />
       </span>
       <span className="flex flex-1 flex-col gap-1.5 px-2.5 py-3">
-        <i className={`block h-[5px] w-1/2 rounded-full ${palette.ink}`} />
-        <i className={`block h-[5px] rounded-full ${palette.line}`} />
-        <i className={`block h-[5px] w-[70%] rounded-full ${palette.line}`} />
+        <i className={cn("block h-[5px] w-1/2 rounded-full", palette.ink)} />
+        <i className={cn("block h-[5px] rounded-full", palette.line)} />
+        <i className={cn("block h-[5px] w-[70%] rounded-full", palette.line)} />
       </span>
     </span>
   );
@@ -63,9 +64,10 @@ function ThemeTiles({ value, onChange }: { value: ThemeMode; onChange: (value: T
             className="group rounded-act-group text-left focus-visible:outline-none"
           >
             <span
-              className={`relative block h-[84px] overflow-hidden rounded-act-md border transition-shadow duration-(--motion-base) group-focus-visible:ring-[3px] group-focus-visible:ring-focus-ring/20 ${
-                selected ? "border-transparent ring-2 ring-text-main" : "border-line group-hover:border-line-strong"
-              }`}
+              className={cn(
+                "relative block h-[84px] overflow-hidden rounded-act-md border transition-shadow duration-(--motion-base) group-focus-visible:ring-[3px] group-focus-visible:ring-focus-ring/20",
+                selected ? "border-transparent ring-2 ring-text-main" : "border-line group-hover:border-line-strong",
+              )}
             >
               {optionValue === "system" ? (
                 <>
@@ -76,7 +78,7 @@ function ThemeTiles({ value, onChange }: { value: ThemeMode; onChange: (value: T
                 <ThemeMiniWindow tone={optionValue} />
               )}
             </span>
-            <span className={`mt-2 block text-act-xs font-medium ${selected ? "text-text-main" : "text-text-muted"}`}>{label}</span>
+            <span className={cn("mt-2 block text-act-xs font-medium", selected ? "text-text-main" : "text-text-muted")}>{label}</span>
           </button>
         );
       })}
@@ -132,13 +134,12 @@ function AccentPicker({ value, onChange }: { value: AccentPaletteId; onChange: (
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(palette.id)}
             onKeyDown={handleKeyDown}
-            className={`inline-flex h-8 items-center gap-2 rounded-act-pill border py-1 pr-3 pl-1.5 text-act-xs transition-[border-color,color,box-shadow] duration-(--motion-base) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
-              selected
-                ? "border-transparent font-medium text-text-main ring-2 ring-text-main"
-                : "border-line text-text-muted hover:border-line-strong hover:text-text-main"
-            }`}
+            className={cn(
+              "inline-flex h-8 items-center gap-2 rounded-act-pill border py-1 pr-3 pl-1.5 text-act-xs transition-[border-color,color,box-shadow] duration-(--motion-base) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+              selected ? "border-transparent font-medium text-text-main ring-2 ring-text-main" : "border-line text-text-muted hover:border-line-strong hover:text-text-main",
+            )}
           >
-            <span aria-hidden="true" className={`size-5 shrink-0 rounded-full ring-1 ring-line ring-inset ${ACCENT_SWATCH[palette.id]}`} />
+            <span aria-hidden="true" className={cn("size-5 shrink-0 rounded-full ring-1 ring-line ring-inset", ACCENT_SWATCH[palette.id])} />
             {palette.label}
           </button>
         );

@@ -6,6 +6,7 @@ import { useRunTargetContext } from "../../target/run-target-context";
 import { BackgroundTaskLinkContext } from "./BashRunBlock";
 import { spaceNoticeBody, spaceNoticeLabel } from "../space/model/space-notices";
 import { pluginEditNoticeLabel } from "./plugin-edit-model";
+import { cn } from "../ui/cn";
 
 type BackgroundNoticeMessage = Extract<MessageBlock, { kind: "background_notice" }>;
 
@@ -71,7 +72,7 @@ export function BackgroundNoticeRow({ message, onOpenSubagent }: { message: Back
         <button type="button" className={TOGGLE_CLASS} aria-expanded={expanded} title={label} onClick={() => setExpanded((value) => !value)}>
           <RotateCcw size={12} className="shrink-0" aria-hidden="true" />
           <span className={TEXT_CLASS}>{label}</span>
-          <ChevronRight size={12} className={`${CHEVRON_CLASS}${expanded ? " rotate-90" : ""}`} aria-hidden="true" />
+          <ChevronRight size={12} className={cn(CHEVRON_CLASS, expanded && "rotate-90")} aria-hidden="true" />
         </button>
         <span className={DIVIDER_LINE_CLASS} aria-hidden="true" />
       </div>

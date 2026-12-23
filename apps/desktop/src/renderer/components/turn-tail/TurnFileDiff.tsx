@@ -1,4 +1,5 @@
 import { useMemo, useRef, type UIEvent } from "react";
+import { cn } from "../ui/cn";
 import type { DiffHunk, TurnChangedFile } from "./turn-tail-data";
 
 /**
@@ -110,17 +111,17 @@ export function TurnFileDiff({ file, split, wrap, preview = false }: {
             <div className="turn-diff-hunk-header">{hunkHeader(hunk)}</div>
             {sideBySide ? splitRows(hunk).map((row, at) => (
               <div key={at} className="turn-diff-split-line" data-diff-line={splitRowKind(row)}>
-                <span className={`turn-diff-cell ${row.left ? `is-${row.left.kind}` : "is-empty"}`}>
+                <span className={cn("turn-diff-cell", row.left ? `is-${row.left.kind}` : "is-empty")}>
                   <span className="turn-diff-number">{row.left?.no ?? ""}</span>
                   <span className="turn-diff-text">{row.left?.text ?? ""}</span>
                 </span>
-                <span className={`turn-diff-cell ${row.right ? `is-${row.right.kind}` : "is-empty"}`}>
+                <span className={cn("turn-diff-cell", row.right ? `is-${row.right.kind}` : "is-empty")}>
                   <span className="turn-diff-number">{row.right?.no ?? ""}</span>
                   <span className="turn-diff-text">{row.right?.text ?? ""}</span>
                 </span>
               </div>
             )) : hunkRows(hunk).map((row, at) => (
-              <div key={at} className={`turn-diff-line is-${row.kind}`} data-diff-line={row.kind}>
+              <div key={at} className={cn("turn-diff-line", `is-${row.kind}`)} data-diff-line={row.kind}>
                 <span className="turn-diff-number">{row.old ?? ""}</span>
                 <span className="turn-diff-number">{row.new ?? ""}</span>
                 <span className="turn-diff-sign">{row.kind === "add" ? "+" : row.kind === "del" ? "-" : " "}</span>
@@ -171,7 +172,7 @@ function SplitColumns({ hunks }: { hunks: readonly DiffHunk[] }) {
               {hunk.rows.map((row, at) => {
                 const cell = row[side];
                 return (
-                  <div key={at} className={`turn-diff-side-line ${cell ? `is-${cell.kind}` : "is-empty"}`} data-diff-line={splitRowKind(row)}>
+                  <div key={at} className={cn("turn-diff-side-line", cell ? `is-${cell.kind}` : "is-empty")} data-diff-line={splitRowKind(row)}>
                     <span className="turn-diff-number">{cell?.no ?? ""}</span>
                     <span className="turn-diff-text">{cell?.text ?? ""}</span>
                   </div>

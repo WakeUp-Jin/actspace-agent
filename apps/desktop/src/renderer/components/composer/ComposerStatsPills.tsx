@@ -16,6 +16,7 @@ import {
   sessionStats,
   type ComposerSessionStats,
 } from "./composer-stats";
+import { cn } from "../ui/cn";
 
 /**
  * 状态行右侧的两个会话累计胶囊：「N 轮 M 步 · 输出速度」和「累计 总量 tok · 缓存命中」。
@@ -205,7 +206,7 @@ type StatPillProps = {
 function StatPill({ stat, icon, label, panel, open, onOpenChange, className }: StatPillProps) {
   if (!panel) {
     return (
-      <span className={`${PILL_CLASS} ${className}`} data-composer-stat={stat}>
+      <span className={cn(PILL_CLASS, className)} data-composer-stat={stat}>
         <PillContent icon={icon} label={label} />
       </span>
     );
