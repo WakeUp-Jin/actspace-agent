@@ -6,7 +6,7 @@ import { seedSeen, useSeen } from "../../sessions/unread-store";
 import { useSessionList } from "../../sessions/use-session-list";
 import { Button } from "../../ui/Button";
 import { HeaderButton, PageHeader } from "../../ui/PageHeader";
-import { cx } from "../../ui/cx";
+import { cn } from "../../ui/cn";
 import { otherHostsWaiting } from "../hosts/host-status";
 import { buildListRows, summarize } from "./list-model";
 import { NewSessionBox } from "./NewSessionBox";
@@ -69,7 +69,7 @@ function ListBody({ host, selectedSessionId, othersWaiting }: { readonly host: H
         </div>
       </PageHeader>
       <HostBanner host={host} />
-      <div className={cx("page-scroll no-scrollbar", offline && "opacity-55")}>
+      <div className={cn("page-scroll no-scrollbar", offline && "opacity-55")}>
         {hand ? (
           <p className="m-0 px-6 py-10 text-center text-act-md leading-relaxed text-text-muted">这台服务器还没配置模型，只能当桌面端的手用。在服务器上运行 <code className="inline-code">actspace-agent model add</code> 后就能在手机上用。</p>
         ) : null}

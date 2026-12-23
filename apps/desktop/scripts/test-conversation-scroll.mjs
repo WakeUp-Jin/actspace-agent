@@ -98,6 +98,41 @@ try {
   assert.ok((await measure()).gap <= 1, "explicit jump should restore bottom follow from the top");
   assert.equal(await turns.count(), MOUNTED_TURNS, "going back to the bottom should leave only the last turns mounted");
   await toBottom.waitFor({ state: "hidden" });
+
+  // A block of the last reply renders shorter (a formula replacing its source text): Chromium pulls scrollTop back to
+  // the new bottom and queues the scroll event for the next frame. The reply grows again before that event is handled.
+  // Nobody scrolled, so the view has to keep following. The sizes are the measured ones: 25px shorter, then 74px longer.
+  const followed = await viewport.evaluate(async (el) => {
+    const frame = () => new Promise(requestAnimationFrame);
+    // A task posted from a frame callback runs after that frame's layout and ResizeObserver delivery, before the next frame.
+    const afterFrame = () => new Promise((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => resolve();
+      port2.postMessage(null);
+    });
+    const settle = async () => { for (let wait = 0; wait < 4; wait++) await frame(); };
+    const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+    const last = [...el.querySelectorAll("section.message-turn")].at(-1);
+    last.style.paddingBottom = "60px";
+    await settle();
+    const before = { gap: gap(), top: el.scrollTop };
+    await frame();
+    last.style.paddingBottom = "35px";
+    await afterFrame();
+    const pulledBack = before.top - el.scrollTop;
+    last.style.paddingBottom = "109px";
+    await settle();
+    last.style.paddingBottom = "309px";
+    await settle();
+    const result = { before: before.gap, pulledBack, gap: gap() };
+    last.style.paddingBottom = "";
+    await settle();
+    return result;
+  });
+  assert.ok(followed.before <= 1, "the view should be at the bottom before the block renders shorter");
+  assert.ok(Math.abs(followed.pulledBack - 25) <= 1, `Chromium should pull the scroll position back by the 25px the content lost, got ${followed.pulledBack}px`);
+  assert.ok(followed.gap <= 1, `following stopped after a block rendered shorter: the view is ${followed.gap}px above the bottom`);
+  await toBottom.waitFor({ state: "hidden" });
 } finally {
   await browser?.close();
   await server.close();

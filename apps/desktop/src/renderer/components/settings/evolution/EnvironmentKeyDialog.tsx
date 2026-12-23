@@ -15,6 +15,7 @@ import {
   type ConnectForm,
   type EvaluationField,
 } from "./evolution-settings-model";
+import { cn } from "../../ui/cn";
 
 type Phase = "idle" | "verifying" | "disconnecting";
 
@@ -113,7 +114,7 @@ export function EnvironmentKeyDialog({
         placeholder={saved.connected && item.id !== "apiUrl" ? "已保存在本机，粘贴新的替换" : item.placeholder}
         value={form[item.id] ?? ""}
         onChange={(event) => { setForm((current) => ({ ...current, [item.id]: event.target.value })); setError(null); }}
-        className={`${SERVICE_INPUT_CLASS} font-mono`}
+        className={cn(SERVICE_INPUT_CLASS, "font-mono")}
       />
     </ServiceField>
   );

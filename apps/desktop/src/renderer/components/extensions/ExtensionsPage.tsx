@@ -4,6 +4,7 @@ import type { AppSettings, SettingsUpdateInput } from "@actspace/shared";
 import { PluginsSection } from "./PluginsSection";
 import { SkillsSection } from "./SkillsSection";
 import { settingsApi } from "../../api/settings";
+import { cn } from "../ui/cn";
 
 const TABS = [
   { id: "plugins", label: "插件" },
@@ -72,7 +73,7 @@ export function ExtensionsPage({ onSettingsChange, onConfigureSpeech }: { onSett
                 setTab(TABS[next].id);
                 document.getElementById(`extension-tab-${TABS[next].id}`)?.focus();
               }}
-              className={`h-9 rounded-full border px-4 text-act-sm transition-colors hover:bg-hover-overlay active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${tab === item.id ? "border-line-strong bg-selected font-medium text-text-main" : "border-line bg-transparent text-text-muted"}`}
+              className={cn("h-9 rounded-full border px-4 text-act-sm transition-colors hover:bg-hover-overlay active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", tab === item.id ? "border-line-strong bg-selected font-medium text-text-main" : "border-line bg-transparent text-text-muted")}
             >
               {item.label}
             </button>

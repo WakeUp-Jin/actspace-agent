@@ -12,6 +12,7 @@ import {
   TOOL_LOG_LINE_TEXT_RUNNING_CLASS,
 } from "./toolLogStyles";
 import { settingsApi } from "../../api/settings";
+import { cn } from "../ui/cn";
 
 type FileDiffMessage =
   | Extract<MessageBlock, { kind: "edit_diff" }>
@@ -33,7 +34,7 @@ function StatusLine({
 }) {
   return (
     <div
-      className={`${TOOL_LOG_LINE_CLASS}${isError ? ` ${TOOL_LOG_LINE_ERROR_CLASS}` : ""}${className ? ` ${className}` : ""}`}
+      className={cn(TOOL_LOG_LINE_CLASS, isError && TOOL_LOG_LINE_ERROR_CLASS, className)}
     >
       <span className={TOOL_LOG_LINE_TEXT_CLASS}>{text}</span>
     </div>
@@ -193,9 +194,9 @@ export function FileDiffBlock({ message, className, onExpand }: { message: FileD
       : showFileChangeStats && characters >= 10 ? `已生成 ${amount}` : "正在生成";
     const text = `${actionLabel} ${fileLabel} · ${activity}`;
     return (
-      <div className={`${TOOL_LOG_LINE_CLASS} ${TOOL_LOG_LINE_RUNNING_CLASS}${className ? ` ${className}` : ""}`}>
+      <div className={cn(TOOL_LOG_LINE_CLASS, TOOL_LOG_LINE_RUNNING_CLASS, className)}>
         <span
-          className={`${TOOL_LOG_LINE_TEXT_CLASS} ${TOOL_LOG_LINE_TEXT_RUNNING_CLASS}`}
+          className={cn(TOOL_LOG_LINE_TEXT_CLASS, TOOL_LOG_LINE_TEXT_RUNNING_CLASS)}
           {...getToolLogRunningTextAttrs(text)}
         >
           {text}
@@ -206,7 +207,7 @@ export function FileDiffBlock({ message, className, onExpand }: { message: FileD
   }
 
   return (
-    <article className={`file-diff-block${className ? ` ${className}` : ""}`}>
+    <article className={cn("file-diff-block", className)}>
       <button
         className="file-diff-toggle"
         type="button"

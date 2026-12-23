@@ -1,6 +1,7 @@
 import { hostIdOfServerAgent } from "@actspace/shared";
 import claudeCodeLogo from "../../../assets/source-marks/claudecode.svg";
 import codexLogo from "../../../assets/source-marks/codex.svg";
+import { cn } from "../../ui/cn";
 import { engineOfAgentId } from "../roster/engine-agent";
 import { SERVER_AGENT_IMAGE, ballFor, companionFor, spaceColorAt, spaceImageFor } from "./avatar-assets";
 
@@ -68,13 +69,13 @@ export function AgentAvatar({ id, avatar, size, local = false, deleted = false, 
   const gray = deleted || off ? "grayscale opacity-60" : "";
   const dot = size >= 22 ? "size-2" : "size-1.5";
   return (
-    <span className={`${AVATAR_CLASS} ${shape} ${ring} ${dashed} ${engine ? ENGINE_FRAME_CLASS[engine] : PLAIN_FILL_CLASS} ${className}`} data-agent-avatar={id} {...(engine ? { "data-engine-logo": engine } : {})} {...(server ? { "data-server-avatar": "" } : {})} aria-hidden="true">
+    <span className={cn(AVATAR_CLASS, shape, ring, dashed, engine ? ENGINE_FRAME_CLASS[engine] : PLAIN_FILL_CLASS, className)} data-agent-avatar={id} {...(engine ? { "data-engine-logo": engine } : {})} {...(server ? { "data-server-avatar": "" } : {})} aria-hidden="true">
       {engine ? (
-        <img className={`${engine === "claude-code" ? "h-[66%] w-[66%]" : "h-full w-full [border-radius:inherit]"} ${gray}`} src={ENGINE_LOGO[engine]} alt="" draggable={false} />
+        <img className={cn(engine === "claude-code" ? "h-[66%] w-[66%]" : "h-full w-full [border-radius:inherit]", gray)} src={ENGINE_LOGO[engine]} alt="" draggable={false} />
       ) : (
-        <img className={`${IMAGE_CLASS} ${gray}`} src={deleted ? ballFor(id) : agentImage(id, avatar)} alt="" draggable={false} />
+        <img className={cn(IMAGE_CLASS, gray)} src={deleted ? ballFor(id) : agentImage(id, avatar)} alt="" draggable={false} />
       )}
-      {awaiting ? <span className={`absolute -bottom-px -right-px ${dot} rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse`} /> : null}
+      {awaiting ? <span className={cn("absolute -bottom-px -right-px", dot, "rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse")} /> : null}
     </span>
   );
 }
@@ -82,7 +83,7 @@ export function AgentAvatar({ id, avatar, size, local = false, deleted = false, 
 /** Space 的头像：`SpaceRecord.avatar` / `SpaceSummary.avatar` 是序号，按序从 6 个底色里取。 */
 export function SpaceAvatar({ avatar, size, className = "" }: { avatar: number; size: SpaceAvatarSize; className?: string }) {
   return (
-    <span className={`${AVATAR_CLASS} ${PLAIN_FILL_CLASS} ${SQUARE_CLASS[size]} ${className}`} aria-hidden="true">
+    <span className={cn(AVATAR_CLASS, PLAIN_FILL_CLASS, SQUARE_CLASS[size], className)} aria-hidden="true">
       <img className={IMAGE_CLASS} src={spaceImageFor(spaceColorAt(avatar))} alt="" draggable={false} />
     </span>
   );

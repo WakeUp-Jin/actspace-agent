@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import type { AgentRecord } from "@actspace/shared";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { useAgent } from "../model/use-roster";
 import { KeepAgentDialog } from "./KeepAgentDialog";
@@ -35,7 +36,7 @@ export function AgentSessionBanner({ sessionId, agentId, onOpenRoster, className
   const local = agent.scope !== "global";
 
   return (
-    <div role="region" aria-label="这条会话的 Agent" className={`flex min-h-10 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line bg-surface-subtle px-4 py-1.5 text-act-sm text-text-muted ${className ?? ""}`}>
+    <div role="region" aria-label="这条会话的 Agent" className={cn("flex min-h-10 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line bg-surface-subtle px-4 py-1.5 text-act-sm text-text-muted", className)}>
       <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} local={local} />
       <span className="min-w-0 flex-1 basis-[260px]">
         {local ? (

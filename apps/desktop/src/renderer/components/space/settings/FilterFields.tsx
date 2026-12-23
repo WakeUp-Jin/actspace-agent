@@ -5,6 +5,7 @@ import { SegmentedControl, SettingsSelect } from "../../settings/SettingsPrimiti
 import { SourceFieldInput } from "../../settings/channels/SourceFieldInput";
 import { FormField } from "../roster/FormField";
 import { isScheduleSource, scheduleNext, visibleFilterFields, type FormState } from "./subscription-form-model";
+import { cn } from "../../ui/cn";
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"].map((label, index) => ({ value: String(index), label }));
 const ZONES: readonly { value: string; label: string }[] = [
@@ -41,7 +42,7 @@ function ScheduleFields({ source, values, onChange, idPrefix }: Props) {
   const minute = useSyncExternalStore(subscribeSessionClock, () => Math.floor(Date.now() / 60_000));
   const next = scheduleNext(source, values, minute * 60_000);
   const nextLine = next ? (
-    <p key="next-run" role="status" className={`text-act-xs ${next.ok ? "text-text-muted" : "text-on-danger"}`} data-testid="schedule-next">{next.ok ? next.text : "时间格式不对"}</p>
+    <p key="next-run" role="status" className={cn("text-act-xs", next.ok ? "text-text-muted" : "text-on-danger")} data-testid="schedule-next">{next.ok ? next.text : "时间格式不对"}</p>
   ) : null;
   const rendered: ReactNode[] = [];
   let nextPlaced = false;

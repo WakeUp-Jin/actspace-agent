@@ -16,6 +16,7 @@ import { PlainButton } from "../ui/PlainButton";
 import { Switch } from "../ui/Switch";
 import { RestartAppButton } from "./RestartAppButton";
 import { BUNDLE_STATUS_TEXT, TIMING_TEXT, bundleContextNotes, fallbackBanner, firstLine, idleWaitText, outcomeOf, outcomeText, shouldShowFallback, type BundleSwitchOutcome } from "./plugin-bundles-model";
+import { cn } from "../ui/cn";
 
 export type PluginBundlesResource = {
   /** 读到之前是 null。 */
@@ -59,7 +60,7 @@ const STATUS_CLASS: Record<PluginBundleItem["status"], string> = {
 const CHIP = "whitespace-nowrap rounded-full px-2 py-px text-act-xxs";
 
 function Banner({ tone, children }: { tone: "warning" | "danger"; children: React.ReactNode }) {
-  return <div className={`flex flex-col gap-1.5 px-3.5 py-3 ${tone === "danger" ? "bg-danger-soft text-on-danger" : "bg-warning-soft text-on-warning"}`}>{children}</div>;
+  return <div className={cn("flex flex-col gap-1.5 px-3.5 py-3", tone === "danger" ? "bg-danger-soft text-on-danger" : "bg-warning-soft text-on-warning")}>{children}</div>;
 }
 
 function RestartBanner({ pending }: { pending: NonNullable<PluginBundlesState["pendingRestart"]> }) {
@@ -105,7 +106,7 @@ function FallbackBanner({ state }: { state: PluginBundlesState }) {
           onClick={() => setOpen((current) => !current)}
           className="flex shrink-0 items-center gap-1 rounded-act-sm text-act-xs"
         >
-          <ChevronRight size={12} aria-hidden="true" className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+          <ChevronRight size={12} aria-hidden="true" className={cn("shrink-0 transition-transform", open && "rotate-90")} />
           {open ? "收起完整错误" : "查看完整错误"}
         </PlainButton>
       </div>
@@ -137,14 +138,14 @@ function BundleRow({ bundle, state, outcome, pending, titleOf, replaces, onToggl
           <div className="text-act-sm font-medium text-text-main">{bundle.name}</div>
           <div className="mt-px flex flex-wrap items-center gap-x-2 gap-y-1 text-act-xs text-text-faint">
             {bundle.plugins.map((plugin) => <span key={`${plugin.side}/${plugin.folder}`} className="font-mono">{plugin.folder}</span>)}
-            {tools.map((tool) => <span key={tool} className={`${CHIP} bg-surface-subtle font-mono text-text-muted`}>{tool}</span>)}
+            {tools.map((tool) => <span key={tool} className={cn(CHIP, "bg-surface-subtle font-mono text-text-muted")}>{tool}</span>)}
             {replaces.map((id) => <span key={id}>替换内置 {titleOf(id)}</span>)}
             {bundleContextNotes(bundle).map((note) => <span key={note}>{note}</span>)}
           </div>
           {bundle.status === "failed" && bundle.failure ? <p className="mt-px text-act-xs text-on-danger">{firstLine(bundle.failure.message)}</p> : null}
         </div>
-        {outcome?.kind === "effective" ? <span className={`${CHIP} ${outcome.timing === "restart" || (outcome.timing === "idle" && !outcome.done) ? "bg-warning-soft text-on-warning" : "bg-surface-subtle text-text-muted"}`}>{outcomeText(outcome)}</span> : null}
-        <span className={`whitespace-nowrap text-act-xxs ${STATUS_CLASS[bundle.status]}`}>{statusText}</span>
+        {outcome?.kind === "effective" ? <span className={cn(CHIP, outcome.timing === "restart" || (outcome.timing === "idle" && !outcome.done) ? "bg-warning-soft text-on-warning" : "bg-surface-subtle text-text-muted")}>{outcomeText(outcome)}</span> : null}
+        <span className={cn("whitespace-nowrap text-act-xxs", STATUS_CLASS[bundle.status])}>{statusText}</span>
         <Switch checked={bundle.enabled} disabled={pending || allOff} onChange={(next) => onToggle(bundle, next)} ariaLabel={bundle.name} />
       </div>
       {outcome?.kind === "failed" ? (
@@ -234,7 +235,7 @@ export function PluginBundlesGroup({ resource, query = "", titleOf }: { resource
               <div className="text-act-sm font-medium text-text-main">停用全部自写插件</div>
               <p className="mt-px text-act-xs text-text-faint">打开后只加载内置插件，重启后生效。自写插件包的文件不会被删除。</p>
             </div>
-            {state.customDisabled !== state.customDisabledAtStart ? <span className={`${CHIP} bg-warning-soft text-on-warning`}>{TIMING_TEXT.restart}</span> : null}
+            {state.customDisabled !== state.customDisabledAtStart ? <span className={cn(CHIP, "bg-warning-soft text-on-warning")}>{TIMING_TEXT.restart}</span> : null}
             {state.customDisabled !== state.customDisabledAtStart ? <RestartAppButton /> : null}
             <Switch checked={state.customDisabled} disabled={masterPending} onChange={(next) => void toggleMaster(next)} ariaLabel="停用全部自写插件" />
           </div>

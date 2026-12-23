@@ -96,7 +96,10 @@ test("pruned package must resolve from its own tree, including subpaths and prel
 // `pnpm deploy --prod` installs by `dependencies`, not by what main imports. While the desktop depended on
 // @actspace/agent-host for three functions, the app's own node_modules carried 116 packages (35.8 MB, the
 // model SDKs among them) that main and preload could not reach.
-test("the desktop app installs these 18 packages and no others: nothing of the Host, no model SDK", () => {
+// @actspace/engine-driver is listed on purpose. The Host protocol does not read or write the paths of Claude Code
+// and Codex, so main itself reports the current one and runs `--version` on a chosen file. Main loads the driver
+// on first use, not at startup (apps/desktop/src/main/test/engine-paths-startup.test.ts).
+test("the desktop app installs these 19 packages and no others: nothing of the Host, no model SDK", () => {
   const repo = fileURLToPath(new URL("../..", import.meta.url));
   const workspace = new Map();
   for (const group of readdirSync(join(repo, "packages"), { withFileTypes: true })) {
@@ -118,7 +121,7 @@ test("the desktop app installs these 18 packages and no others: nothing of the H
   };
   visit(JSON.parse(readFileSync(join(repo, "apps/desktop/package.json"), "utf8")));
   const expected = [
-    "@actspace/client", "@actspace/cordis-adapter", "@actspace/host-lock", "@actspace/host-methods", "@actspace/python-runtime",
+    "@actspace/client", "@actspace/cordis-adapter", "@actspace/engine-driver", "@actspace/host-lock", "@actspace/host-methods", "@actspace/python-runtime",
     "@actspace/sandbox", "@actspace/session-journal", "@actspace/session-persistence-jsonl", "@actspace/session-storage", "@actspace/shared",
     "@deepseek-ai/cordis", "@deepseek-ai/cordis-plugin-group", "@deepseek-ai/cordis-plugin-include", "@deepseek-ai/cordis-plugin-loader",
     "@deepseek-ai/cordis-plugin-timer", "pathe", "typescript", "ws",

@@ -15,6 +15,7 @@ import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { isImeKey } from "../ui/ime";
 import type { TurnPromptDraft } from "./turn-prompt-draft";
+import { cn } from "../ui/cn";
 
 // 原地编辑器（agent-edit-resend-rewind.md §5.1）：Composer 的聚焦边框和阴影，正文自动长高到 240px 后内部滚动。
 const EDITOR_CLASS =
@@ -140,7 +141,7 @@ export function TurnPromptEditor({ sessionId, initial, onCancel, onSubmit }: Tur
   return (
     <div
       ref={editorRef}
-      className={`${EDITOR_CLASS} ${attachmentState.dragActive ? EDITOR_DROP_CLASS : EDITOR_BORDER_CLASS}`}
+      className={cn(EDITOR_CLASS, attachmentState.dragActive ? EDITOR_DROP_CLASS : EDITOR_BORDER_CLASS)}
       aria-label="编辑提问"
       {...attachmentState.dropTarget}
     >

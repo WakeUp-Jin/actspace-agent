@@ -3,6 +3,7 @@ import type { AgentSystemPromptFile } from "@actspace/shared";
 import { SettingGroup, SettingLinkRow, SettingEditor, useSettingsSaveNotice } from "../SettingsPrimitives";
 import { settingsApi } from "../../../api/settings";
 import { type SectionProps, SETTINGS_TEXTAREA_CLASS } from "./shared";
+import { cn } from "../../ui/cn";
 
 const AGENT_SYSTEM_PROMPT_MAX_CHARS = 20_000;
 
@@ -95,7 +96,7 @@ export function AgentInstructionsSection({ settings }: SectionProps) {
             value={draftPrompt}
             maxLength={AGENT_SYSTEM_PROMPT_MAX_CHARS}
             onChange={(event) => setDraftPrompt(event.target.value)}
-            className={`${SETTINGS_TEXTAREA_CLASS} min-h-[180px] font-mono`}
+            className={cn(SETTINGS_TEXTAREA_CLASS, "min-h-[180px] font-mono")}
             spellCheck={false}
             autoFocus
             aria-label="主 Agent 自定义系统提示词"

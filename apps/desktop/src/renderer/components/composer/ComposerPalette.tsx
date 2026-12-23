@@ -2,6 +2,7 @@ import { BookOpen, Check, ChevronLeft, ChevronRight, Image, ListTodo, LoaderCirc
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ComposerMode, SkillCatalogItem } from "@actspace/shared";
 import { Button } from "../ui/Button";
+import { cn } from "../ui/cn";
 import { IconButton } from "../ui/IconButton";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/Popover";
 
@@ -197,7 +198,7 @@ function ComposerPaletteContent({
           key: `mode:${candidate}`,
           label: meta.label,
           description: meta.description,
-          icon: <Icon className={`shrink-0 ${meta.iconClass}`} size={14} aria-hidden="true" />,
+          icon: <Icon className={cn("shrink-0", meta.iconClass)} size={14} aria-hidden="true" />,
           disabled: modeDisabled,
           activate: () => finish(() => onSelectMode(candidate)),
         };
@@ -252,7 +253,7 @@ function ComposerPaletteContent({
       );
     } else if (skills.error) {
       emptyState = (
-        <div className={`${STATE_CLASS} text-on-danger`}>
+        <div className={cn(STATE_CLASS, "text-on-danger")}>
           <span>{skills.error}</span>
           <Button variant="ghost" size="xs" onClick={skills.onRetry}>重试</Button>
         </div>
@@ -314,7 +315,7 @@ function ComposerPaletteContent({
 
   return (
     <PopoverContent
-      className={`${PALETTE_CLASS} ${entered ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
+      className={cn(PALETTE_CLASS, entered ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0")}
       radius="lg"
       side="top"
       align="start"
@@ -400,7 +401,7 @@ function ComposerPaletteContent({
                   <span className="flex min-w-0 items-baseline gap-2">
                     <span className={ROW_LABEL_CLASS}>{row.label}</span>
                     {row.description ? <span className={ROW_DESCRIPTION_CLASS}>{row.description}</span> : null}
-                    {row.detail ? <span className={`${ROW_DESCRIPTION_CLASS} font-mono`}>{row.detail}</span> : null}
+                    {row.detail ? <span className={cn(ROW_DESCRIPTION_CLASS, "font-mono")}>{row.detail}</span> : null}
                   </span>
                   {row.trailing ? <span className={ROW_TRAILING_CLASS}>{row.trailing}</span> : null}
                 </div>

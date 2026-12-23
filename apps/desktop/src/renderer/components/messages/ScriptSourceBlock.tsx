@@ -1,6 +1,7 @@
 import { type ScriptCommand, scriptLanguageLabel, scriptLineCount } from "@actspace/shared/runtime-v2";
 import { useMemo, useState } from "react";
 import { highlightToLines } from "../right-panel/highlight";
+import { cn } from "../ui/cn";
 import { PlainButton } from "../ui/PlainButton";
 
 /** 超过这个行数的脚本正文默认只露出前 FOLD_TO 行（设计 agent-script-execution §2.6）。 */
@@ -36,7 +37,7 @@ export function ScriptSourceBlock({
   const folded = foldable && !expanded;
   const visible = folded ? lines.slice(0, FOLD_TO) : lines;
   return (
-    <div className={`${SHELL_CLASS} ${className}`} data-folded={folded ? "true" : undefined}>
+    <div className={cn(SHELL_CLASS, className)} data-folded={folded ? "true" : undefined}>
       <div className={HEAD_CLASS}>
         <span className="flex-none">{scriptLanguageLabel(script.language)}</span>
         <span className="flex-1" />

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   checkCssBlocks,
   checkCssFontSizes,
+  checkHoverOnlyVisibility,
   checkLucideImports,
   checkNativeButtons,
   checkSource,
@@ -127,6 +128,24 @@ test("ignores comments and exact allowlisted literals", () => {
   assert.deepEqual(rules("components/ContextPopup.tsx", 'const A = "rounded-[4px]";'), ["radius-literal:rounded-[4px]"]);
 });
 
+test("flags a template string written straight on className, and accepts cn()", () => {
+  assert.deepEqual(rules("components/A.tsx", 'const a = <div className={`row ${active ? "is-active" : ""}`} />;'), ["classname-template-literal:className={`"]);
+  assert.deepEqual(rules("components/A.tsx", "const a = <div className={`row`} />;"), ["classname-template-literal:className={`"]);
+  // 传给子组件的 xxxClassName 也是类名；模板字符串折到下一行也算。
+  assert.deepEqual(rules("components/A.tsx", "const a = <Row iconClassName={`size-4 ${tone}`} />;"), ["classname-template-literal:iconClassName={`"]);
+  assert.deepEqual(rules("components/A.tsx", "const a = <div className={\n  `row ${tone}`\n} />;"), ["classname-template-literal:className={\n  `"]);
+
+  assert.deepEqual(rules("components/A.tsx", 'const a = <div className={cn("row", active && "is-active", tone)} />;'), []);
+  // 由固定文字加一个值拼成的是一个类名，写在 cn() 里面。
+  assert.deepEqual(rules("components/A.tsx", 'const a = <div className={cn("row", `is-${kind}`)} />;'), []);
+  assert.deepEqual(rules("components/A.tsx", 'const a = <div className="row" data-class={`x-${kind}`} title={`第 ${index} 行`} />;'), []);
+  assert.deepEqual(rules("components/A.tsx", "// 原来写的是 className={`row ${tone}`}\nconst a = <div className={ROW_CLASS} />;"), []);
+});
+
+test("the web root holds className to the same rule", () => {
+  assert.deepEqual(checkSource("pages/A.tsx", "const a = <div className={`row ${tone}`} />;", WEB_PROFILE).map((violation) => violation.rule), ["classname-template-literal"]);
+});
+
 test("flags strokeWidth on JSX elements unless the exact literal is allowlisted for the file", () => {
   assert.deepEqual(rules("components/A.tsx", '<Check size={14} strokeWidth={2.4} /><Info strokeWidth="1.8" /><X strokeWidth={active ? 2 : 1.5} />'), [
     "icon-stroke-width-literal:strokeWidth={2.4}",
@@ -153,6 +172,43 @@ test("flags lucide aliases and synonym icons in import specifiers only", () => {
   // 只看 lucide-react 的导入；别处的同名标识符和注释不算
   assert.deepEqual(lucide("components/A.tsx", 'import { Terminal } from "@xterm/xterm";\n// import { Loader2 } from "lucide-react";\nconst Loader2 = 1;'), []);
   assert.deepEqual(lucide("styles/a.css", 'import { Loader2 } from "lucide-react";'), []);
+});
+
+const hoverOnly = (relative, source) => checkHoverOnlyVisibility(relative, source).map((violation) => `${violation.match}@${violation.line}`);
+
+test("flags what only a hovering mouse can see or hide", () => {
+  assert.deepEqual(hoverOnly("components/A.tsx", 'const CLOSE = "opacity-0 transition-opacity group-hover:opacity-100 hover:bg-line";'), ["group-hover:opacity-100@1"]);
+  // 带名字的 group、靠 display 切换的、悬停时藏起来的那一半，都算
+  assert.deepEqual(hoverOnly("components/A.tsx", 'const A = "opacity-100 group-hover/row:opacity-0";\nconst B = "hidden group-hover/card:inline";\nconst C = "group-hover/card:hidden";'), [
+    "group-hover/row:opacity-0@1",
+    "group-hover/card:inline@2",
+    "group-hover/card:hidden@3",
+  ]);
+  assert.match(checkHoverOnlyVisibility("components/A.tsx", 'const B = "hidden group-hover/card:inline";')[0].hint, /group-has-\[:focus-visible\]:inline.*组件规范 §8/);
+});
+
+test("accepts a hover reveal that keyboard focus triggers too, for the same utility in the same class string", () => {
+  for (const focus of [
+    "group-has-[:focus-visible]:opacity-100",
+    "group-has-[:focus-visible]/row:opacity-100",
+    "group-focus-within/row:opacity-100",
+    "group-focus-visible:opacity-100",
+    "focus-visible:opacity-100",
+    "focus-within:opacity-100",
+  ]) {
+    assert.deepEqual(hoverOnly("components/A.tsx", `const A = "opacity-0 group-hover/row:opacity-100 ${focus}";`), [], focus);
+  }
+  assert.deepEqual(hoverOnly("components/A.tsx", 'const A = "group-hover/header:hidden group-focus-visible/header:hidden";\nconst B = "hidden group-hover/header:inline group-focus-visible/header:inline";'), []);
+  // 聚焦变体管的是别的工具类，或者写在另一个字符串里，不算
+  assert.deepEqual(hoverOnly("components/A.tsx", 'const A = "opacity-0 group-hover:opacity-100 group-focus-within:pointer-events-auto";'), ["group-hover:opacity-100@1"]);
+  assert.deepEqual(hoverOnly("components/A.tsx", 'const A = "group-hover/row:opacity-0 group-focus-within/row:opacity-100";'), ["group-hover/row:opacity-0@1"]);
+  assert.deepEqual(hoverOnly("components/A.tsx", 'const A = cn("opacity-0 group-hover:opacity-100", "focus-visible:opacity-100");'), ["group-hover:opacity-100@1"]);
+});
+
+test("leaves hover colour changes, comments and non-component files alone", () => {
+  assert.deepEqual(hoverOnly("components/A.tsx", 'const A = "text-text-muted group-hover:text-text-main group-hover:bg-line group-hover:pointer-events-auto hover:opacity-100";'), []);
+  assert.deepEqual(hoverOnly("components/A.tsx", '// const A = "opacity-0 group-hover:opacity-100";\n/* "group-hover:hidden" */\nconst B = 1;'), []);
+  assert.deepEqual(hoverOnly("styles/a.css", '.a { content: "group-hover:opacity-100"; }'), []);
 });
 
 test("reports token classes that the style layer never defines", () => {

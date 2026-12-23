@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Pressable } from "../../../ui/Pressable";
-import { cx } from "../../../ui/cx";
+import { cn } from "../../../ui/cn";
 
 /** 思考：「思考」+ 最多 4 行摘要，点开看全部；进行中扫光。title 来自共享选择器，是英文，不显示。 */
 export function ThinkingRow({ content, running }: { readonly title?: string; readonly content: string; readonly running: boolean }) {
@@ -9,8 +9,8 @@ export function ThinkingRow({ content, running }: { readonly title?: string; rea
   return (
     <Pressable className="block" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       <span className="tl">
-        <span className={cx("tl-verb", running && "shimmer-text")}>思考</span>
-        <ChevronRight size={14} aria-hidden className={cx("transition-transform duration-(--motion-fast)", open && "rotate-90")} />
+        <span className={cn("tl-verb", running && "shimmer-text")}>思考</span>
+        <ChevronRight size={14} aria-hidden className={cn("transition-transform duration-(--motion-fast)", open && "rotate-90")} />
       </span>
       {content ? <span className="tl-think-text block" data-clamp={open ? undefined : true}>{content}</span> : null}
     </Pressable>

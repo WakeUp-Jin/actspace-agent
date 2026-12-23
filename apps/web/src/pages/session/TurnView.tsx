@@ -5,7 +5,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { blockCallId, itemBlocks, type TranscriptItem } from "../../sessions/transcript-model";
 import { workedMs, type Turn } from "../../sessions/turn-model";
 import { Pressable } from "../../ui/Pressable";
-import { cx } from "../../ui/cx";
+import { cn } from "../../ui/cn";
 import { AssistantText } from "./blocks/AssistantText";
 import { EditLine } from "./blocks/EditLine";
 import { ErrorRow } from "./blocks/ErrorRow";
@@ -43,7 +43,7 @@ export function ItemView({ item }: { readonly item: TranscriptItem }) {
   if (item.type === "explore") return <ToolGroup group="read" blocks={item.blocks} />;
   const group = groupOf(item.block);
   return (
-    <div className={cx(isLine(item) && "tl-proc")}>
+    <div className={cn(isLine(item) && "tl-proc")}>
       {group ? <ToolGroup group={group} blocks={[item.block]} /> : <BlockView block={item.block} />}
     </div>
   );
@@ -87,7 +87,7 @@ export function TurnView({ turn, active, approvalsByCall, renderApproval, settle
         <div className="tl-proc">
           <Pressable className="tl flex rounded-act-xs active:bg-transparent" aria-expanded={open} onClick={() => setOpen(value => !value)}>
             <span className="tl-verb">{formatWorkedZh(workedMs(turn))}</span>
-            <ChevronRight size={14} aria-hidden className={cx("transition-transform duration-(--motion-fast)", open && "rotate-90")} />
+            <ChevronRight size={14} aria-hidden className={cn("transition-transform duration-(--motion-fast)", open && "rotate-90")} />
           </Pressable>
           {open ? <div className="timeline mt-2">{process}</div> : null}
         </div>

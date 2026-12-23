@@ -16,6 +16,7 @@ import { DropIndicator } from "./DropIndicator";
 import { AgentRowMarker, AgentRowName } from "./AgentRowMarker";
 import type { RowDrag } from "./use-sidebar-drag";
 import { SIDEBAR_BUTTON_RESET_CLASS } from "./styles";
+import { cn } from "../ui/cn";
 
 function formatSessionTitle(title: string): string {
   const normalized = title.replace(/^Session\s+/i, "").replace(/^session-/i, "");
@@ -67,7 +68,7 @@ const SESSION_STATUS_DOT_CLASS = "session-status-dot block transition-opacity du
 
 function SessionTime({ updatedAt }: { updatedAt: string }) {
   const time = useSyncExternalStore(subscribeSessionClock, () => formatRelativeTimeZh(updatedAt));
-  return <span className={`session-row-time ${SESSION_ROW_TIME_CLASS}`}>{time}</span>;
+  return <span className={cn("session-row-time", SESSION_ROW_TIME_CLASS)}>{time}</span>;
 }
 
 // 点击状态点弹出的说明（16 T16b 改用 ui/Popover）。IconButton 自带 Tooltip，不能套 PopoverTrigger，所以用 PopoverAnchor 定位；
@@ -187,7 +188,7 @@ export function SessionRow({
     rowDrag?.isDragging ? SESSION_ROW_DRAGGING_CLASS : "",
     isRenaming ? "is-renaming" : "",
   ].filter(Boolean).join(" ");
-  const mainClass = `${SESSION_ROW_MAIN_CLASS} ${archived ? SESSION_ROW_MAIN_ARCHIVED_CLASS : ""}`;
+  const mainClass = cn(SESSION_ROW_MAIN_CLASS, archived && SESSION_ROW_MAIN_ARCHIVED_CLASS);
 
   useEffect(() => {
     if (!isRenaming) {
@@ -251,9 +252,9 @@ export function SessionRow({
   };
 
   const endLabel = archived
-    ? <span className={`session-row-archived-tag ${SESSION_ROW_ARCHIVED_TAG_CLASS}`}>已归档</span>
+    ? <span className={cn("session-row-archived-tag", SESSION_ROW_ARCHIVED_TAG_CLASS)}>已归档</span>
     : status === "waiting_approval"
-      ? <span className={`session-row-time ${SESSION_ROW_TIME_CLASS} ${SESSION_ROW_WAITING_CLASS}`}>待审批</span>
+      ? <span className={cn("session-row-time", SESSION_ROW_TIME_CLASS, SESSION_ROW_WAITING_CLASS)}>待审批</span>
       : <SessionTime updatedAt={session.updatedAt} />;
 
   return (
@@ -278,7 +279,7 @@ export function SessionRow({
               onDragEnd={rowDrag?.onDragEnd}
             >
               <DropIndicator position={rowDrag?.dropPosition ?? null} />
-              <span className={`session-row-marker ${SESSION_ROW_MARKER_CLASS}`}>
+              <span className={cn("session-row-marker", SESSION_ROW_MARKER_CLASS)}>
                 <SessionStatusButton
                   status={status}
                   dotClass={`${SESSION_STATUS_DOT_CLASS} ${statusMeta.dotClass}`}
@@ -291,7 +292,7 @@ export function SessionRow({
                 <div className={mainClass}>
                   <input
                     ref={inputRef}
-                    className={`session-row-rename-input ${SESSION_ROW_RENAME_INPUT_CLASS}`}
+                    className={cn("session-row-rename-input", SESSION_ROW_RENAME_INPUT_CLASS)}
                     value={draftTitle}
                     aria-label={`重命名会话 ${displayTitle}`}
                     onChange={(event) => setDraftTitle(event.target.value)}
@@ -303,13 +304,13 @@ export function SessionRow({
               ) : (
                 <button
                   ref={titleButtonRef}
-                  className={`${mainClass} ${SESSION_ROW_MAIN_HIT_AREA_CLASS}`}
+                  className={cn(mainClass, SESSION_ROW_MAIN_HIT_AREA_CLASS)}
                   type="button"
                   onClick={onSelect}
                   onDoubleClick={startRename}
                   aria-current={isActive ? "page" : undefined}
                 >
-                  <span className={`session-row-title ${SESSION_ROW_TITLE_CLASS} ${status === "unread" ? SESSION_ROW_UNREAD_TITLE_CLASS : ""}`}>{displayTitle}</span>
+                  <span className={cn("session-row-title", SESSION_ROW_TITLE_CLASS, status === "unread" && SESSION_ROW_UNREAD_TITLE_CLASS)}>{displayTitle}</span>
                   {showAgent ? <AgentRowName agentId={ownerAgentId} className={SESSION_ROW_AGENT_CLASS} /> : null}
                   {workspaceLabel ? <span className={SESSION_ROW_WORKSPACE_CLASS}>{workspaceLabel}</span> : null}
                   {session.hostName ? <span className="shrink-0 text-act-xxs text-text-faint" title={session.connectionState}>{session.hostName}{session.connectionState !== "connected" ? " · 离线" : ""}</span> : null}
@@ -361,7 +362,7 @@ export function SessionRow({
                   )}
                   {onTogglePin && !archived ? (
                     <IconButton
-                      className={`session-row-pin ${session.pinned ? "is-active text-text-main" : ""}`}
+                      className={cn("session-row-pin", session.pinned && "is-active text-text-main")}
                       size="xs"
                       label={session.pinned ? "取消置顶会话" : "置顶会话"}
                       onClick={(event) => { event.stopPropagation(); onTogglePin(); }}
