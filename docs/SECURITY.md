@@ -9,7 +9,7 @@
 - **不从环境变量取 Key**：服务不从 `env` 文件、`.env` 或进程环境变量取模型密钥，systemd 单元不加载 `EnvironmentFile`，没配就报缺密钥。唯一的例外是一次性的 `actspace-agent run --model`：指定的模型在数据目录里没有配置时，用 `LLM_PROVIDER`、`LLM_API`、`<PROVIDER>_BASE_URL`、`<PROVIDER>_API_KEY` 建一个只在本次运行内存里生效的临时连接，给评估容器用；它不覆盖同名连接，也不写进 `secrets.json`（见 `apps/cli/README.md`）。
 - **凭据归属**　Host 在构建连接表时读凭据，准备调用时选定连接。领域逻辑不直接读取密钥文件或全局环境。通用派发解析和 Host 绑定见[LLM Core Pi](design-docs/agent-plugin-runtime/agent-llm-core-pi.md)第 12 节。
 - **本地凭据文件**　设置插件把 Key 以明文写入 `<主目录>/secrets.json`。CLI 与本机服务共用写入入口，远端配对凭据也保存在这里。新建和原子替换时按 `0600` 写。Unix 要求当前用户拥有该普通文件且权限正好为 `0600`，否则拒绝读写并提示 `chmod 600 secrets.json`。Windows 跳过这项 Unix 权限检查。
-- **读取风险**　同一账号下的进程、备份或同步工具仍可能读取文件。这里依靠文件权限，未使用系统密钥串。工具沙箱的拒读路径、实际隔离与开发版首次复制的文件见[目录布局](design-docs/core-directory-layout.md)第 8、9 节。备份整份主目录时按包含凭据处理。
+- **读取风险**　同一账号下的进程、备份或同步工具仍可能读取文件。这里依靠文件权限，未使用系统密钥串。文件工具也不拦 `secrets.json`：完全权限下 `read_file` 不经审批就能读到，只有命令沙箱拒读，见[权限模型](design-docs/execution-safety/agent-tool-permission-model.md)第 9 节。工具沙箱的拒读路径、实际隔离与开发版首次复制的文件见[目录布局](design-docs/core-directory-layout.md)第 8、9 节。备份整份主目录时按包含凭据处理。
 - **客户端录入与回读**　桌面、Web 客户端不直接读写密钥文件。新输入的 Key 可临时存在输入草稿中，经探测或保存请求提交。已有配置只返回 `hasApiKey` 等状态及脱敏错误。禁止将明文写入客户端持久状态、`service-settings.json`、Session Journal、Runtime Projection、Trace、日志、测试快照或仓库。
 - **OpenRouter key 边界**：OpenRouter 调用 Key 与 Management Key 在 `secrets.json` 里用不同的前缀（`connection`、`management`）；客户端只读取是否已配置、连接状态和脱敏诊断，不读取明文。
 - **模型目录边界**：桌面本机 Host 定时从 models.dev 和 OpenRouter 的固定 HTTPS 地址读取公共目录，拒绝重定向，不携带连接凭据或本机模型列表。用户主动探测连接时，Host 单独使用该连接的凭据。外部目录响应仍按不可信数据处理，只归一化白名单字段并限制响应和字符串大小。

@@ -1,10 +1,6 @@
 # Agent 权限设计规则和原则
 
-> 当前 v2 设计原则。
->
-> 权限目标合同：[`agent-tool-permission-model.md`](./agent-tool-permission-model.md)。
->
-> 现行入口见[执行安全索引](README.md)，具体行为由[工具权限模型](agent-tool-permission-model.md)维护。
+> 入口见[执行安全索引](README.md)，具体行为以[工具权限模型](agent-tool-permission-model.md)为准。本文只讲原则。
 
 ## 目标
 
@@ -41,9 +37,9 @@ Host capability ceiling
 
 - `deny`：输入不可安全解释、命中不可放行的硬防线、缺少 Host capability，或插件无权请求该能力。
 - `ask`：动作有副作用，但范围清楚、用户能够理解并做有效决策。
-- `allow`：满足当前策略且不需要额外用户决策。
+- `allow`：满足策略且不需要额外用户决策。
 
-硬拒绝不能通过 UI 的“仍然运行”绕过。审批只处理可以被人类合理判断的风险。
+硬拒绝不能通过 UI 的「仍然运行」绕过。审批只处理可以被人类合理判断的风险。
 
 ### 4. 授权必须窄、可见、短寿命
 
@@ -56,7 +52,7 @@ Host capability ceiling
 - 一次性或明确的 Session scope；
 - 过期、取消和重放规则。
 
-只批准可明确界定的操作。一次批准只对当前调用生效，后续复用必须有可检查、可撤销的授权。当前模式、审批请求、会话授权和命令前缀的实现以[工具权限模型](agent-tool-permission-model.md)为准。
+只批准可明确界定的操作。一次批准只对当前调用生效，后续复用必须有可检查、可撤销的授权。模式、审批请求、会话授权和命令前缀的实现以[工具权限模型](agent-tool-permission-model.md)为准。
 
 ### 5. Renderer 不拥有执行能力
 
@@ -80,7 +76,7 @@ Journal 记录稳定身份、状态变化、风险理由、用户 decision 和�
 
 ### 8. 输出治理与权限治理是两件事
 
-“允许执行”不等于“允许把完整结果放进上下文”。工具结果仍需经过大小限制、脱敏、artifact 落盘和 Projection allowlist；大输出优先保存为受管 Artifact，并把轻量引用写入 Journal。
+「允许执行」不等于「允许把完整结果放进上下文」。工具结果仍需经过大小限制、脱敏、artifact 落盘和 Projection allowlist；大输出优先保存为受管 Artifact，并把轻量引用写入 Journal。
 
 ## Bash 特别规则
 
@@ -98,23 +94,15 @@ Bash 是高风险 Host capability，除通用原则外还需要：
 
 ## Browser Bridge 特别规则
 
-Browser Bridge 是顶层 Host capability，不是普通 workspace plugin 目录。Browser Tools 插件只能通过 Host adapter 请求受限浏览器能力，不能直接持有 Native Messaging、Chrome profile 或扩展安装权限。真实 Chrome/Extension 验收是独立外部门禁，本规范不把静态协议检查写成“浏览器已经可用”。
+Browser Bridge 是顶层 Host capability，不是普通 workspace plugin 目录。Browser Tools 插件只能通过 Host adapter 请求受限浏览器能力，不能直接持有 Native Messaging、Chrome profile 或扩展安装权限。真实 Chrome/Extension 验收是独立外部门禁，静态协议检查通过不等于浏览器已经可用。
 
 ## 新权限能力的计划要求
 
-任何权限相关 execution plan 必须写清：
-
-- 需要哪一层新增能力，是否改变 Host ceiling；
-- manifest、Tool ABI、Journal codec 与 Projection 的变化；
-- `allow / ask / deny` 和硬拒绝的精确边界；
-- decision 如何绑定 invocation、如何过期和防重放；
-- abort、崩溃、恢复与 `outcome-unknown` 的处理；
-- secret、长输出和 artifact 的脱敏策略；
-- lifecycle、卸载、Desktop/CLI parity 与人工验收门禁。
+权限相关的 execution plan 必须写清：改哪一层、是否改变 Host ceiling；manifest、Tool ABI、Journal codec 与 Projection 的变化；`allow / ask / deny` 和硬拒绝的精确边界；decision 怎么绑定 invocation、怎么过期和防重放；abort、崩溃、恢复与 `outcome-unknown` 的处理；密钥、长输出和 artifact 的脱敏；生命周期、卸载、Desktop 与 CLI 是否一致，以及人工验收门禁。
 
 ## 被排除的做法
 
-- 让模型在 prompt 中自行声明“已获授权”。
+- 让模型在 prompt 中自行声明「已获授权」。
 - 让 renderer、单个 React 组件或插件 executor 私自实现审批恢复。
 - 把所有风险都做成可点击放行。
 - 只靠命令前缀或黑名单判断复杂 shell。

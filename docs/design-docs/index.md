@@ -67,7 +67,7 @@
 
 ## Browser Use
 
-- [入口](browser/agent-browser-use-index.md)→ [集成设计](browser/agent-browser-use-integration-design.md)（含协议与安装） → [命令面](browser/agent-browser-use-command-surface.md) → [命令实现](browser/agent-browser-use-command-implementation.md)。
+- [入口](browser/agent-browser-use-index.md)→ [集成设计](browser/agent-browser-use-integration-design.md)（含协议与安装） → [命令面](browser/agent-browser-use-command-surface.md)。
 
 ## 执行安全
 

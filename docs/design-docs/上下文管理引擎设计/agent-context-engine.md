@@ -25,7 +25,7 @@ Context 不是新的存储格式：对话直接用 Session 的 Surface 视图，
 - **提交是整份替换。** 同一身份的提交串行；内容摘要没变时 `contextRevision` 不加一；带着旧 Journal 水位迟到的结果不会盖掉新状态。`instanceGeneration` 在实例新建时生成，界面靠它知道「实例换过了」。
 - **不落盘。** 进程重启或 Harness 重建后由 Session 重新组装。编辑重发时 Host 主动丢弃该会话主 Agent 的实例。
 
-保留长期实例的原因：每个 Step 从零组装会重复加载规则与 Skill、重算没变的部分；界面也只能看到上一次请求，看不到现在。
+实例长期保留，是因为每个 Step 从零组装会重复加载规则与 Skill，界面也只能看到上一次请求。
 
 ## 内容和管理状态
 
@@ -52,7 +52,7 @@ Host 用 `PromptExtensionRegistry.registerMainSession` 按会话注册的扩展�
 | 来源 | 放在哪里 |
 |---|---|
 | Skill | `core/skills-catalog` 留在系统提示词。按用户消息序号追加一次选中的 `core/selected-skills` 正文。同批插入的消息各自保留选择，重试、重放和 fork 沿用已记录的正文。轮中压缩若覆盖了输入，本轮剩余请求在尾部重挂原输入和正文。没选时不输出任何内容，包括空数组 `[]` |
-| Host | 删除 `host/capabilities` 和 `host/workspace-facts`。去掉 `workspaceRef`、`hostKind`，将 `workspaceRoot` 和 `dataExtension.installed` 放入 `runtime-state` 补充，与模式、日期、时区一起更新 |
+| Host | 系统提示词里没有 Host 能力和工作区事实这两段，也没有 `workspaceRef`、`hostKind`。`workspaceRoot` 和 `dataExtension.installed` 在 `runtime-state` 补充里，与模式、日期、时区一起更新 |
 | 脚本 | `host/scripting-facts` 只保留跨重启不变的[会话目录](../tool-system/agent-script-execution.md)、随包 Python 版本和核心包。Windows 的 `pwsh` 工具和脚本提示不随解释器探测结果改变，缺失时在调用阶段说明。模型事实逐字段检查，不能凭类型认定稳定 |
 | 历史与 Space | 名册 Agent 只收到固定的 `session_history` 用法说明。Space 工具按角色固定，执行时检查可用性。名册和服务器端的动态 Space 信息走补充。服务器成员省略调用上下文时仍保留 worker 和 server-member 规则 |
 
@@ -149,18 +149,18 @@ Agent Loop 在每个 Step 开始时根据当前注册、开关和作用域生成
 
 - 系统提示词 = 各段按序号拼接 + 模型事实。
 - 消息逐条转换，补充按锚点插入。保留角色和工具批次关系，文本产物转成[可读路径](../tool-system/agent-tool-output-references.md)。思考签名的可重放范围见[LLM Core Pi](../agent-plugin-runtime/agent-llm-core-pi.md)第 15 节。
-- **受管截图**　[工具图片筛选](../../../packages/context/context-engine/src/tool-images.ts)仅针对 `imageHistory`。每条可见工具流从同会话最近 12 条捕获候选与本 Step 的显式回看中，匹配当前有效对话里仍存在的记录。回看解析成功先占一个名额。再从新到旧扫描近期截图，重复帧只显示一次，但仍占近期名额，不再向前补足。读取失败的帧不占名额。`computer_use` 最多 3 张。解析失败给文字，未选中的截图略去。普通图片不套用这条上限。摘要请求另见[压缩输入](agent-context-compaction.md)。
+- **受管截图**：[工具图片筛选](../../../packages/context/context-engine/src/tool-images.ts)仅针对 `imageHistory`。每条可见工具流从同会话最近 12 条捕获候选与本 Step 的显式回看中，匹配当前有效对话里仍存在的记录。回看解析成功先占一个名额。再从新到旧扫描近期截图，重复帧只显示一次，但仍占近期名额，不再向前补足。读取失败的帧不占名额。`computer_use` 最多 3 张。解析失败给文字，未选中的截图略去。普通图片不套用这条上限。摘要请求另见[压缩输入](agent-context-compaction.md)。
 - 工具 = `content.tools`（说明文字已经过文本应用步骤）。
 
-**主循环派发前的硬容量检查**　每次准备后按实际消息、工具和选项重新计算。输入估算已达到窗口，或输入估算加请求明确预留的 `maxTokens` 后超过窗口，就释放调用并报 `Context exceeds model capacity`。窗口无效或未知时跳过。这里的预留与 SDK 最终给出的默认输出预算分开。
+**主循环派发前的硬容量检查**：每次准备后按实际消息、工具和选项重新计算。输入估算已达到窗口，或输入估算加请求明确预留的 `maxTokens` 后超过窗口，就释放调用并报 `Context exceeds model capacity`。窗口无效或未知时跳过。这里的预留与 SDK 最终给出的默认输出预算分开。
 
 **重试会重新组装。** 每次换新的 `requestId`，重新组装、转换并校验容量。钩子仍能改写消息和工具，路由与模型只接受首次选择。主循环沿用首次注册和已准备的适配器绑定，见[LLM Core Pi](../agent-plugin-runtime/agent-llm-core-pi.md)第 13 节。
 
 ## 每个 Step 的顺序
 
 1. **取 Context。** 还没有实例就完整组装；已有实例就对齐（reconcile）到已落盘的 Journal 位置。两种都要先组装，文本应用是组装的最后一步。
-2. **准备和派发**　每次运行 `agent/request`，首次改投才按新目标重新组装。准备调用、检查容量、记录模型与窗口、绑定请求插槽、写请求记录并做检查点，最后进入 `llm/stream`。
-3. **收尾**　主回复和工具批次结束后写 `step/end`，做检查点并发布 `context-updated`。用当前引擎清单、实耗和本步工具结果判断自动压缩。压缩成功或期间 Journal 序号变化，都要再做检查点并发布。
+2. **准备和派发**：每次运行 `agent/request`，首次改投才按新目标重新组装。准备调用、检查容量、记录模型与窗口、绑定请求插槽、写请求记录并做检查点，最后进入 `llm/stream`。
+3. **收尾**：主回复和工具批次结束后写 `step/end`，做检查点并发布 `context-updated`。用当前引擎清单、实耗和本步工具结果判断自动压缩。压缩成功或期间 Journal 序号变化，都要再做检查点并发布。
 
 两条约束：
 

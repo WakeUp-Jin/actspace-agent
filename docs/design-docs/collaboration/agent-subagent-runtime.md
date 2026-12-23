@@ -1,6 +1,6 @@
 # 子智能体运行规范
 
-> 子智能体运行时的唯一现行规范。任务登记表、`task_*` 工具和通知的通用部分见[后台任务](agent-background-tasks.md)；界面见 [front-子Agent与后台任务规范](../frontend/front-子Agent与后台任务规范.md)；transcript 的格式与写入时机见[会话记录 Markdown](../agent-runtime/agent-session-transcript.md)。
+> 任务登记表、`task_*` 工具和通知的通用部分见[后台任务](agent-background-tasks.md)；界面见 [front-子Agent与后台任务规范](../frontend/front-子Agent与后台任务规范.md)；transcript 的格式与写入时机见[会话记录 Markdown](../agent-runtime/agent-session-transcript.md)。
 >
 > 模型可见文案由 `packages/subagent/subagent/src/messages.ts` 和 `texts.ts` 维护，工具定义见 `tools.ts`。运行边界见下文，包分工见 [子智能体包地图](../../../packages/subagent/README.md)。
 
@@ -46,10 +46,12 @@
 
 主会话 Journal 里只有两类事件，所有状态（列表、并发计数、面板）都从它们折叠出来（`@actspace/shared/runtime-v2` 的 `foldSubagentTree`），不另存；内存里只有正在运行的子智能体。
 
-- `subagent/spawned`：创建时一次，含 `agentId`、`callId`、`kind`、`preset`、`description`、`transcriptPath`、`createdAt`；本地与 fork 另有创建时固定的 `toolNames`，fork 另有 `inheritedThroughSeq`。
-- `subagent/activation`：`op: "start"`（`activationId`、`trigger: "spawn"`、`callId`、`background`、`model`、`reasoningEffort`、`startedAt`）与 `op: "settle"`（`status`、`summary`、最多 8KB 的 `result`、`resultTruncated`、`delivery`、`endedAt`）。每个子智能体只有一次激活。
+- `subagent/spawned`：创建时写一次，记身份、种类、预设、`description` 和 `transcriptPath`。本地与 fork 另有创建时固定的 `toolNames`，fork 另有 `inheritedThroughSeq`。
+- `subagent/activation`：`op: "start"` 记这次激活的模型、思考档位和是否后台；`op: "settle"` 记 `status`、`summary`、最多 8KB 的 `result` 和 `delivery`。每个子智能体只有一次激活。
 
-老会话的 `delegation/*`、旧格式 `background/task` `kind: "agent"`、`subagent_notification`、`trigger: "message"`、`delivery: "wait"` 的编解码器保留，只读显示，不转换；老会话里 `inactive` 的子智能体按已结束显示；老会话的统计继续读 `delegation/*`。
+字段以 `@actspace/shared/runtime-v2` 的事件类型为准。
+
+早期会话里的 `delegation/*`、不带 transcript 路径的 `background/task` `kind: "agent"`、`subagent_notification`、`trigger: "message"`、`delivery: "wait"` 的编解码器保留，只读显示，不转换。这些会话里 `inactive` 的子智能体按已结束显示，统计读 `delegation/*`。
 
 ## 后台登记
 
@@ -65,7 +67,7 @@
 
 | 预设 | 工具 |
 |---|---|
-| `general` | 创建时继承父级模式允许且已注册的工具。按 [preset.ts](../../../packages/subagent/subagent/src/preset.ts) 排除再次委派、管理、`task_*` 和插件开发工具（包括 `plugin_edit_copy`），旧 `<prefix>__<tool>` 形式也按原名过滤，当前 `remote_hand` 在子会话中禁用。另加 `send_message`。可在权限范围内写文件和跑命令 |
+| `general` | 创建时继承父级模式允许且已注册的工具。按 [preset.ts](../../../packages/subagent/subagent/src/preset.ts) 排除再次委派、管理、`task_*` 和插件开发工具（包括 `plugin_edit_copy`），`<prefix>__<tool>` 形式的名字也按原名过滤，`remote_hand` 在子会话中禁用。另加 `send_message`。可在权限范围内写文件和跑命令 |
 | `explore` | `read_file`、`list_directory`、`grep`、`glob` 和父级可见的运行时只读工具，加 `send_message`。仍排除禁用工具和 `remote_hand` |
 | `agent_fork` | 尽量沿用父会话工具清单，提前过滤 `remote_hand`。子智能体禁止执行的其他工具即使可见，执行时也会被拒绝 |
 
@@ -82,15 +84,15 @@
 
 1. 调用方实际传入的 `model` 必须在可用列表里，否则返回 `UNKNOWN_MODEL`。
 2. 普通委派可取已配置且仍可用的 `subagentDefaultModel`。`agent_fork` 跳过此项。
-3. 跟随父会话当前模型及思考设置。
+3. 跟随父会话的模型及思考设置。
 
-[工具入口](../../../packages/subagent/subagent/src/tools.ts)的 `agent` 和 `agent_fork` 虽声明 `model`，当前未传给 `spawn` 或 `spawnFork`，因此从这两个入口实际走后两项。差异已记入[技术债](../../exec-plans/tech-debt-tracker.md)。
+[工具入口](../../../packages/subagent/subagent/src/tools.ts)的 `agent` 和 `agent_fork` 虽声明 `model`，但没有传给 `spawn` 或 `spawnFork`，因此从这两个入口实际走后两项。差异已记入[技术债](../../exec-plans/tech-debt-tracker.md)。
 
 两种工具都传递 `reasoning_effort`。指定的档位不受已知模型支持时返回 `UNKNOWN_EFFORT`。未指定时，显式模型或子智能体默认模型使用自己的默认档位，跟随父会话时沿用父级设置。
 
 可用模型由 Host 端口 `actspace.host.models` 提供（`listUsableModels()`、`subagentDefaultModel()`）：Desktop 取设置里可用的聊天模型，CLI 只有当前模型。外部子智能体的模型不在这里列。
 
-模型用途中的子智能体默认设置可选「跟随主智能体」。当前绑定和存储结构见[模型管理](../model-context/agent-multi-provider-llm.md)，没有独立的探索模型用途。
+模型用途中的子智能体默认设置可选「跟随主智能体」。绑定和存储结构见[模型管理](../model-context/agent-multi-provider-llm.md)，没有独立的探索模型用途。
 
 ## 留痕与通知
 
@@ -98,7 +100,7 @@
 - **活跃路径**：`agent` / `agent_fork` 的工具结果带 `actspace.context.trace`，上下文引擎登记成活跃路径，之后照常按「一个压缩周期内没读过就转入睡眠」处理。登记要求文件存在，所以 transcript 必须在工具返回之前写出。
 - **结果**：同步调用的结果和通知里的结论最多 8KB（UTF-8），截断时注明全文在 transcript。
 - **完成通知**：后台子智能体结束时，由登记表给主会话收件箱放 `<task_notification>`（`<kind>agent</kind>`，来源 `task_notification`，通知类型 `subagent`），带状态、一句 summary、`<description>`、`<transcript>` 路径和原文不转义的 `<closing_message>`；主会话空闲则唤醒。版式在 `packages/background-tasks/background-tasks/src/notification.ts`。子智能体最后一个动作是给父会话发消息时，`<closing_message>` 换成一句 `<note>`，说明结论已在那条消息里。`task_stop` 与用户停止不发完成通知。
-- **运行中清单**：运行中的后台子智能体和后台命令 一起列在 [`context-background-tasks`](../../../packages/context/context-background-tasks) 每轮写的清单里（带 transcript 路径），压缩或重启后模型仍知道谁在跑；同步子智能体不进清单，fork 不带这段。
+- **运行中清单**：运行中的后台子智能体和后台命令一起列在 [`context-background-tasks`](../../../packages/context/context-background-tasks) 每轮写的清单里（带 transcript 路径），压缩或重启后模型仍知道谁在跑；同步子智能体不进清单，fork 不带这段。
 - **任务说明**：任务消息末尾追加固定说明：最终回复只写结论和关键证据，不能向用户提问或请求审批，并行的写任务各改各的文件（`explore` 没有最后一句）。`local` 子智能体不注册主会话专属的提示词扩展。
 
 ## Fork
@@ -118,8 +120,8 @@
 
 - **用本机的 CLI**，不打包可执行文件，不加 npm 依赖。命令查找、逐个试 `--version`、缓存都在驱动里（`detectEngine`）；找不到就不注册工具，插件页显示原因。桌面端已启用的插件监听对应引擎的本机路径配置。选择文件或恢复自动查找后重新检测，按结果注册或移除工具，插件卸载时停止监听。
 - **一次调用就是一轮**，不续聊，结束后状态 `closed`；`send_message` 给它返回错误。
-- **开子会话。** 管理器的 `role: "engine"` 开一条子会话，运行器按同一份记录写法写进去（一步写一步，工具显示成一行，输出截断到 2000 字并带记录文件路径和调用编号），再按 ChildLoop 的四个方法（跑一轮、中止、等空闲、停下）包给管理器；外部会话编号和记录路径写在子会话 `request/header` 的 `engine` 字段里。「子 Agent」面板像本地子智能体一样读这条子会话（消息、工具行、用量、轨迹切换），子智能体列表也读它的模型、token 和动态；改造前派出的旧外部子智能体没有子会话记录，结束后直接显示最终回复。
-- **权限跟所在会话**，审批走 ActSpace：每一轮按会话当前的权限模式翻译成引擎自己的档，审批卡出现在派任务的**主会话**里（子会话没有审批界面），「替我审批」先交自动审批；只给同意一次和拒绝。旧的单独设置（Codex 的 `sandbox`、`approvalPolicy`，Claude Code 的 `permissionMode`）和 `settings.tools.externalSubagents` 已删除，settings.json 里残留的旧字段落盘时被丢掉。
+- **开子会话。** 管理器的 `role: "engine"` 开一条子会话，运行器按同一份记录写法写进去（一步写一步，工具显示成一行，输出截断到 2000 字并带记录文件路径和调用编号），再按 ChildLoop 的四个方法（跑一轮、中止、等空闲、停下）包给管理器；外部会话编号和记录路径写在子会话 `request/header` 的 `engine` 字段里。「子 Agent」面板像本地子智能体一样读这条子会话（消息、工具行、用量、轨迹切换），子智能体列表也读它的模型、token 和动态；没有子会话记录的外部子智能体（早期版本派出的）结束后直接显示最终回复。
+- **权限跟所在会话**，审批走 ActSpace：每一轮按会话当前的权限模式翻译成引擎自己的档，审批卡出现在派任务的**主会话**里（子会话没有审批界面），「替我审批」先交自动审批；只给同意一次和拒绝。引擎没有单独的沙箱或审批设置。
 - **模型**用名册里同一个 Agent（`agt_claude-code`、`agt_codex`）的 `engineModel`，工具没有 `model` 参数。
 - **不跑用户的钩子**：启动参数里关掉，不改用户的钩子文件；用户自己的 `CLAUDE.md`、`AGENTS.md`、全局设置照常加载。
 - **记录文件**：返回引擎自己的会话 JSONL 路径。只有这一个文件按精确路径免审批读取（不是整个目录），登记表在内存里，应用重启后要等这条会话再跑一轮才重新登记；读文件工具按行截断，单行很长的 JSONL 读起来不如 `transcript.md` 顺。
@@ -151,7 +153,7 @@ CLI 启动失败（没装、没登录、进程退出、启动超时）直接返�
 
 ## 排除的方案
 
-- **保留 `explore` 工具，或增加 `plan` 预设**。现有工具和预设已能表达委派范围。`plan` 下创建的 `general` 还受模式筛选，可见工具可能包括 `todo_write`，不能据此推断所有操作都只读。
+- **保留 `explore` 工具，或增加 `plan` 预设**。`agent` 加两个预设已能表达委派范围。`plan` 下创建的 `general` 还受模式筛选，可见工具可能包括 `todo_write`，不能据此推断所有操作都只读。
 - **续派、`wait_agent`、`list_agents`、`interrupt_agent`、`task_wait`**：子智能体是临时上下文窗口，不管生命周期。
 - **另写一份留痕文件**：transcript 就是留痕。
 - **结构化输出、ACP**：没有调用方。
@@ -162,7 +164,8 @@ CLI 启动失败（没装、没登录、进程退出、启动超时）直接返�
 
 ## 已知边界
 
-- 真实模型下 fork 的缓存命中、Electron 里的完整流程（含外部子智能体免审批读取、插件形式的审批卡出现在主会话）尚未实机验收。
-- Claude Code 对很长的目录名会截断加哈希，路径编码没有照做，路径可能对不上。
+- Claude Code 对很长的目录名会截断加哈希，路径编码没有照做，记录路径可能对不上。
 - Host 被强杀时外部 CLI 子进程可能残留，下次启动只补 `lost`，不清理进程。
-- 本机先被找到的 `codex` 若是损坏的安装，驱动会按 PATH 顺序逐个试 `--version`，改用第一个能跑的。
+- 真实模型下 fork 的缓存命中、Electron 里的完整流程（含外部子智能体免审批读取、审批卡出现在主会话）没有实机验收。
+
+三条都登记在[技术债表](../../exec-plans/tech-debt-tracker.md)「子智能体与后台任务遗留」。

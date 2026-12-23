@@ -4,7 +4,7 @@
 
 Browser Use 通过 Chrome Extension 接入用户浏览器。Go 命令库定义命令 ID、参数、风险和实现状态。[集成设计](agent-browser-use-integration-design.md)统一维护通信协议、安装升级和权限分层。
 
-## 当前职责
+## 职责
 
 | 层 | 负责 |
 | --- | --- |
@@ -14,7 +14,7 @@ Browser Use 通过 Chrome Extension 接入用户浏览器。Go 命令库定义�
 | Injected Locator runtime | 页面内定位、accessible name、open Shadow DOM、actionability、文本与表单语义 |
 | Chrome Extension | Native Messaging、`chrome.debugger`、Tabs/History/TabGroups/Downloads、事件转发与光标 |
 
-当前只有 Chrome Extension 路线。CLI 保留安装、诊断、人工调用和机器可读帮助；Agent 正常调用不经过 Bash CLI。
+只有 Chrome Extension 这一条路线。CLI 保留安装、诊断、人工调用和机器可读帮助；Agent 正常调用不经过 Bash CLI。
 
 ## 模型工具面与权限
 
@@ -33,7 +33,7 @@ Browser Use 通过 Chrome Extension 接入用户浏览器。Go 命令库定义�
 
 ## Bridge：Host、协议与安装
 
-Bridge 主线实现位于仓库顶层 `browser-bridge/`，属于 Host capability。当前产品路径只有 Chrome Extension → Native Messaging Host → Browser Tools；不提供独立 CDP backend 或 IAB fallback。
+Bridge 主线实现位于仓库顶层 `browser-bridge/`，属于 Host capability。产品路径只有 Chrome Extension → Native Messaging Host → Browser Tools；不提供独立 CDP backend 或 IAB fallback。
 
 ### 调用链与职责边界
 
@@ -49,9 +49,8 @@ Agent → packages/browser/tool-browser → 本机 IPC（Unix 域套接字或 Wi
 
 ## 阅读与维护
 
-1. [集成设计](agent-browser-use-integration-design.md)：通信协议、安装、权限和输出边界。
+1. [集成设计](agent-browser-use-integration-design.md)：分层、通信协议、安装、权限和输出边界。
 2. [命令面](agent-browser-use-command-surface.md)：62 条命令参数与行为。
-3. [命令实现](agent-browser-use-command-implementation.md)：实现分层、CDP 原语与源码导航。
-4. [技术债表](../../exec-plans/tech-debt-tracker.md)的「Browser Use 遗留」列出安装、打包和真实 Chrome 验收的缺口。
+3. [技术债表](../../exec-plans/tech-debt-tracker.md)的「Browser Use 遗留」列出安装、打包和真实 Chrome 验收的缺口。
 
 源码入口：`packages/browser/tool-browser/src/plugin.ts`、`node-capability.ts`，`packages/core/agent/src/agent-mode-policy.ts`，`browser-bridge/apps/cli/internal/commands/registry.go`。命令变化先更新 Go registry，再运行 `node scripts/check-browser-command-registry.mjs`。该检查验证生成 metadata 和文档标题 parity，不替代真实 Chrome 验收。

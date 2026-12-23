@@ -10,21 +10,10 @@
 
 ## 结构
 
-```text
-Harness 侧                                   Host 侧
-┌─────────────────────────────┐          ┌──────────────────────────────────┐
-│ shell-tools: bash           │─register▶│ BackgroundTaskRegistry            │
-│ PowerShell: pwsh            │─register▶│                                   │
-│ subagent: 后台子智能体      │─register▶│                                   │
-│ background-tasks: task_*    │─query───▶│  list / output / stop             │
-│ context-background-tasks    │─list────▶│  通知去重 → 主 Agent 收件箱       │
-└─────────────────────────────┘          │  journal: background/task 事件    │
-                                         │  唤醒 → AgentService.wake()       │
-                                         └──────────────────────────────────┘
-```
+Harness 里的 Bash、PowerShell 和子智能体插件把后台任务登记到 Host 的登记表；`task_*` 工具和上下文清单从登记表查询；登记表负责通知去重、写 `background/task` 事件和唤醒主 Agent。
 
 - `BackgroundTaskRegistry`（`@actspace/background-tasks`）纯逻辑，每个会话一份视图；任务类型见页首定义。任务来源（`BackgroundTaskSource`）自带 `done`、`output`、`stop`；子智能体来源还带 transcript 路径和种类标签。登记表统一负责完成通知、重启后标 `lost`、`task_*`；各来源只管自己怎么跑。所有查询带调用方 `sessionId`，跨会话返回 `TASK_NOT_FOUND`。作为 Host 端口 `actspace.host.background-tasks` 提供。
-- `background/task` 事件有 `start`、`settle`、`prune` 三种 `op`。`settle` 的 `delivery` 记录结果怎么交给模型（`notified`、`stopped`、`lost`；`wait` 只在老会话里读到）。老会话里不带 transcript 路径的旧格式 `kind: "agent"` 记录只读，不参与对账，老会话的后台子智能体由 `delegation/*` 显示。
+- `background/task` 事件有 `start`、`settle`、`prune` 三种 `op`。`settle` 的 `delivery` 记录结果怎么交给模型（`notified`、`stopped`、`lost`；`wait` 只在早期会话里读到）。不带 transcript 路径的 `kind: "agent"` 记录只读，不参与对账，这类会话的后台子智能体由 `delegation/*` 显示。
 - 重启：会话打开时对账，有 `start` 没有 `settle` 的任务（含带 `transcriptPath` 的 `kind: "agent"`）补写 `lost` 并提醒模型（不唤醒）；子智能体的通知是 `Subagent <id> (<description>) was interrupted because the app exited. Its transcript shows how far it got; start a new subagent if the work still needs doing.`；子智能体管理器的 `recoverLost` 只给子智能体树补写 `lost`，不再通知。
 - 每个会话的 Bash 和 PowerShell 后台命令共享 5 个名额。子智能体独立计数，同步加后台共 10 个。子智能体中的命令只能前台执行。
 
@@ -60,7 +49,7 @@ Harness 侧                                   Host 侧
 - `<task_notification>` 的 `<kind>` 为 `bash`、`pwsh` 或 `agent`。命令完成时，通知还通过 `<output_path>` 提供日志路径。
 - Bash 和 PowerShell 都支持 `notifyOnOutput`。以 Bash 为例，匹配正则由模型给出，匹配在单独的线程里做，不占主线程：`(a+)+$` 这类写法对一行输出可以算上几秒甚至算不完，放在主线程里整个进程都会停住。一批输出行 5 秒内没有匹配完，就结束这个线程、停掉这条订阅，并发一条 `<status>` 为 `subscription_stopped` 的通知唤醒模型（它可能正等着匹配）。命令本身继续运行，输出仍然写进日志。命令结束时还没来得及匹配的行不再匹配，结束通知里带着输出尾部。
 - `task_stop` 停掉的任务不再发通知，已入收件箱但未读的通知会被丢弃。`task_output` 只读，不改通知状态。编辑重发回退用 `stop(…, "rewind")`，不通知。
-- 用户在界面停止（`stopByUser`）时，模型在下一步收到「用户停了它」的通知。该通知不会单独唤醒会话，重启、重建索引和上一轮结束时都遵守这一点。旧日志只有 `task_notification` 和 `stopped` 时也等到下一步。任务自行中断且需要通知时，登记表为 `stopped` 加 `wakeOnStop: true`，按普通终态通知处理。
+- 用户在界面停止（`stopByUser`）时，模型在下一步收到「用户停了它」的通知。该通知不会单独唤醒会话，重启、重建索引和上一轮结束时都遵守这一点。会话记录里只有 `task_notification` 和 `stopped` 时也等到下一步。任务自行中断且需要通知时，登记表为 `stopped` 加 `wakeOnStop: true`，按普通终态通知处理。
 - 唤醒：回合内收件箱有待读通知时不结束回合（仍受 `maxSteps` 约束）；回合被中断或失败时通知留到下次 Run；会话空闲时 Host 提交一个 `{ kind: "background-wake" }` 任务开新一轮（不写 `user/message`，第一步什么都没领到就直接结束、不调模型）。暂停中的会话不唤醒。
 - 用户停止主会话不停止后台任务；Host 关闭时先关登记表，停止全部后台任务且不写结果（`host-shutdown`），重启后标 `lost`；之后才关子智能体管理器。关闭前一刻已经结束、通知和收尾记录还在写的任务，登记表等它写完才返回：Host 随后就关会话，只写了通知、没写收尾记录的任务重启后会再被标一次 `lost`。
 
