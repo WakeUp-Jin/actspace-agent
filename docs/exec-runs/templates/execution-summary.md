@@ -11,7 +11,7 @@
 
 - **关联计划**：`docs/exec-plans/active/<plan-slug>.md` 或 `docs/exec-plans/active/<plan-slug>/README.md`，填写实际入口。
 - **执行过程**：`docs/exec-runs/<plan-slug>/execution-process.md`
-- **执行模式**　夜间
+- **执行模式**：夜间
 - **执行结果**：完成 / 部分完成 / 失败
 
 ## 核心变更清单

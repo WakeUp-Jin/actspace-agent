@@ -2,8 +2,8 @@
 
 ## 基本信息
 
-- **关联计划**　填写 `docs/exec-plans/active/<plan-slug>.md` 或 `docs/exec-plans/active/<plan-slug>/README.md` 的实际入口。
-- **执行模式**　夜间
+- **关联计划**：填写 `docs/exec-plans/active/<plan-slug>.md` 或 `docs/exec-plans/active/<plan-slug>/README.md` 的实际入口。
+- **执行模式**：夜间
 - **开始时间**：YYYY-MM-DD HH:MM
 - **结束时间**：YYYY-MM-DD HH:MM
 

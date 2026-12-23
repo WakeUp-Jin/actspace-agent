@@ -100,6 +100,8 @@ util/shared  composition/cordis-adapter        最底层：不依赖其他 @acts
 4. **生成。** 运行 `pnpm --filter @actspace/runtime build && pnpm generate:plugin-loader && pnpm gen:contract-matrix`，由清单生成 `core/runtime/cordis.yml`，并更新[契约矩阵](../docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md)。
 5. **写进 README。** 在所在能力目录 README 的包表里加一行；包表的类别和默认开关必须与清单一致。
 
+新增的是模型工具时，再读三处：[core 的 README](core/README.md#怎么扩展)「新增一个工具」、[Tool Runtime ABI](../docs/design-docs/agent-plugin-runtime/agent-spec-tool-runtime-abi.md)（工具名、参数和结果的规则）、[工具预览契约](../docs/design-docs/tool-system/agent-tool-preview-design-guidelines.md#新增工具检查清单)的「新增工具检查清单」。
+
 想让用户能关这个插件，还要把 `display.canDisable` 设为 `true` 并处理关闭时的行为，见[插件结构设计](../docs/design-docs/架构优化/02-插件结构设计.md)第 7 节。
 
 插件代码里有三件事只有一种写法，各有一条检查：
