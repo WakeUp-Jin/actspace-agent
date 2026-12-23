@@ -1,17 +1,15 @@
 # DeepSeek 深度搜索与文档解析工具
 
-本文是 `deep_search` 和 `read_document` 两个工具的设计，两个工具都已实现（`deep_search`：第 7 节、第 9.1、9.3 节；`read_document`：第 8 节、第 9.2–9.4 节）。界面方向选定时的对照稿已随功能删除，界面事实以前端区域规范和预览规范为准。
-
-本文负责：为什么做、做成什么样、模块边界、否决过的方案。改哪些文件、按什么顺序、每步怎么验证，写在执行计划里。
+本文规定 `deep_search` 和 `read_document` 两个工具：做成什么样、模块边界、否决过的方案。
 
 ## 1. 要解决的问题
 
-- **读不了 PDF 和 Office 文档的正文。** `read_file` 只读文本和图片。模型现在要靠 Bash 加 Python（官方 Skill `pdf`、`office-docx`、`office-pptx`）提取文字，依赖本机 Python 运行时和数据扩展，扫描件读不出来。
-- **多来源的问题要模型自己拼。** 现有的 `web_search` 搜一次、`web_fetch` 读一页，查一个需要几处来源互相印证的问题，模型要来回调用很多轮。DeepSeek 新开放的「深度思考搜索」在服务端自己规划多轮搜索和读页，返回带出处的结论。
+- **读 PDF 和 Office 文档的正文。** `read_file` 只读文本和图片。不开文档解析时，模型靠 Bash 加 Python（官方 Skill `pdf`、`office-docx`、`office-pptx`）提取文字，依赖本机 Python 运行时，扫描件读不出来。
+- **需要多处来源互相印证的问题。** `web_search` 搜一次、`web_fetch` 读一页，模型要来回调用很多轮。DeepSeek 的「深度思考搜索」在服务端自己规划多轮搜索和读页，返回带出处的结论。
 
 ## 2. 已确认的决策
 
-以下列出 2026-11-14 确认的范围及后续调整。Chat 的接入方式见第 7.7 节，开关和模式对应关系见第 4、5 节。
+Chat 的接入方式见第 7.7 节，开关和模式对应关系见第 4、5 节。
 
 | # | 问题 | 结论 |
 | --- | --- | --- |
@@ -31,7 +29,7 @@
 还有五项约定。
 
 - `deep_search` 和 `web_search`、`web_fetch` 并存，由模型选。
-- 内部请求只要要点和来源，提示词调整后的五题复测见第 3 节。未覆盖的真实样本列在文末。
+- 内部请求只要要点和来源，原因见第 3.3 节。
 - 40 秒没有新数据就停，总时长上限 120 秒，可以中止。
 - OCR 用 `text_recognition`。
 - 表格（xlsx）和纯文本不走 OCR。
@@ -60,41 +58,36 @@
 - `purpose`：`text_recognition` 时，不含图片的 Word、PowerPoint 直接提取文字，其他文件逐页识别；`rich_layout_recognition` 时所有文件都逐页识别。
 - 限制：文件 100 MiB（超过返回 413）；1,000 页；上传要在 120 秒内完成且中途停顿不超过 30 秒（否则 408）；从开始上传算起总时长 180 秒；每个账号同时最多 15 个识别（超过返回 429），客户端断开后没做完的识别仍然占名额。
 - 响应：识别期间服务端持续发换行符，完成后返回一个 JSON：`page_count`（等于 `pages` 的长度）、`pages[]`（`index` 从 0 开始、`text`、`finish_reason`）。换行符是 JSON 允许的前导空白，整个响应体可以直接按 JSON 解析。`finish_reason` 为 `length` 表示这一页输出到了上限，文本不完整。
-- `text` 是模型的原始输出，服务端不做清理。`rich_layout_recognition` 的文本每块都带标记和坐标，例如 `<｜ref｜>text<｜/ref｜><｜box｜>[[33,17,621,35]]<｜/box｜> 正文`，`<｜ref｜>` 里是块的类型名（2026-11-15 实测）；`text_recognition` 和直接提取文字的文档不带。
+- `text` 是模型的原始输出，服务端不做清理。`rich_layout_recognition` 的文本每块都带标记和坐标，例如 `<｜ref｜>text<｜/ref｜><｜box｜>[[33,17,621,35]]<｜/box｜> 正文`，`<｜ref｜>` 里是块的类型名；`text_recognition` 和直接提取文字的文档不带。
 - 上传阶段的错误用状态码返回：400（表单不合法或文件无法处理）、402、408、413、429、500、503（服务繁忙）、504（上传与提交超过总时长）。Key 无效时的 401 在 OCR 文档里没有列出，按 DeepSeek 通用的错误码处理。
 - **识别开始后状态码已经是 200，失败时响应体是错误对象**（`{ "error": { "message", "type", "param", "code" } }`），必须检查 `error`。识别开始前就失败时，同样的 `error.message` 也可能跟着 HTTP 错误状态码返回。
 - 重试解决不了的 `error.message`：`The file is password-protected and cannot be processed. Remove the password and upload it again.`；`Failed to recognize the file: …`（文件无法解析、格式不支持、图片无法解码）；`Failed to recognize the file: the document has more than 1000 pages`；`file is too large: max 100 MiB`；`OCR did not finish in time`、`OCR did not finish within 180 seconds`。暂时性的：`The OCR service is temporarily unavailable. Please try again later.`、`Internal Server Error`。
 - 计费：按识别成功的页数（`page_count`），每 1,000 页 ¥1.5。失败或超时不计费。**客户端断开不会取消识别**，文件接收完成后识别照常执行、照常计费。
 
-### 3.3 实测记录
+### 3.3 实测得到的结论
 
-2026-11-14 用真实 Key 调用得到，用来定下面的设计。
+2026-11-14、15 用真实 Key 调用得到，下面的设计都由它们而来。
 
 深度搜索：
 
-- 把 `deepseek_web_search` 和普通函数工具放进同一次请求：关闭思考时接口直接拒绝（400）；开启思考时，6 次里 6 次模型都没有去搜索。所以只能单独发一次请求，包装成工具。
-- 完整跑一次 13.3、14.4、22.6 秒。约 1 秒开始出思考，8 到 15 秒开始出正文，内部 2 到 3 步。
-- 每次 ¥0.03 到 ¥0.08：计费的查询词 2 到 7 条，输入 9k 到 43k Token。
-- 同一个问题两次跑出来的结论和来源不稳定，所以来源必须能点开核对。
-- 来源的元数据不干净：有错的日期、错的或空的标题。所以界面不显示日期。
-- 有一次在收到 6 秒数据后停住超过 7 分钟，连接没有断。5 次正常调用里最长的静默是 7 秒。空闲超时由此而来。
-- 13.3 秒里约 5.5 秒花在写一份完整回答上，而主模型还会重写一遍。所以内部请求只要要点。
-
-2026-11-15 带「只写要点」系统提示词复测（5 个问题：中英文各 2 个多来源问题、1 个不需要搜索的问题）：
-
-- 字段和第 3.1 节一致，补充三点：`annotations` 的每一项是 `{ "type": "url_citation", "url_citation": { url, title, start_index, end_index } }`，字段在嵌套的 `url_citation` 里；`server_tool_calls` 按步分组，每一步是 `{ index, reasoning_content, calls[] }`，`calls[]` 里才是 `action`、`status`、`sources` 或 `page`；`usage`（含 `server_tool_use`）和 `finish_reason` 在同一个 chunk。来源的网址偶尔带 HTML 转义的 `&amp;`，`annotations` 和 `sources` 里写法一致。
-- 要点提示词有效：正文 381 到 3,149 字符，从第一个正文字符到结束 1.1 到 3.7 秒（之前写完整回答约 5.5 秒）。总耗时 5.0、8.8、29.6、31.0 秒，长的两次做了 4 到 6 步、思考 1.4 万字符。
-- 引用位置：4 份有引用的结果共 46 条，`end_index` 全部落在句末或列表项末尾，没有越界。所以正文里插 `[n]` 的写法不变。
-- 不需要搜索的问题：没有 `server_tool_event`、没有 `annotations`，`usage` 里没有 `server_tool_use`。
-- 计费的搜索次数 3、4、8、10；`tool_fetch` 都是 0（打开的都是搜索结果里已带内容的网页）。`server_tool_use` 另有 `tool_image_search` 字段，这里不用。5 次里没有出现 `: keep-alive` 注释，也没有打不开的网页；最长静默 0.8 秒。
+- `deepseek_web_search` 不能和普通函数工具放进同一次请求：关闭思考时接口直接拒绝（400）；开启思考时模型 6 次里 6 次都没有去搜索。所以只能单独发一次请求，包装成工具。
+- 有一次在收到 6 秒数据后停住超过 7 分钟，连接没有断；正常调用里最长的静默是 7 秒。空闲超时由此而来。
+- 写一份完整回答要多花约 5.5 秒，而主模型还会重写一遍，所以内部请求只要要点。带「只写要点」提示词后总耗时 5 到 31 秒。
+- 同一个问题两次跑出来的结论和来源不稳定，所以来源必须能点开核对。来源的元数据不干净，有错的日期、错的或空的标题，所以界面不显示日期。网址偶尔带 HTML 转义的 `&amp;`。
+- `annotations` 的字段在嵌套的 `url_citation` 里；`server_tool_calls` 按步分组，`calls[]` 里才是 `action`、`status`、`sources` 或 `page`；`usage`（含 `server_tool_use`）和 `finish_reason` 在同一个 chunk。
+- 46 条引用的 `end_index` 全部落在句末或列表项末尾，没有越界，所以在正文里插 `[n]`。
+- 不需要搜索的问题没有 `server_tool_event`、没有 `annotations`，`usage` 里没有 `server_tool_use`。
+- 每次 ¥0.03 到 ¥0.08。
 
 OCR：
 
-- `text_recognition` 返回干净的 Markdown，表格是 HTML `<table>`，公式是 LaTeX；`rich_layout_recognition` 每个块都带 `<｜ref｜>`、`<｜box｜>` 标记和坐标。所以用前者，另外防御性地去掉这两种标记。
-- 文字版 PDF 2 页 2.9 秒；扫描版 PDF 2 页 3.0 秒；DOCX 1 页 4.4 秒；论文 PDF 15 页 11.8 秒、5.8 万字，其中 1 页是 `length`；综述 PDF 124 页 15.6 秒、74 万字、约 ¥0.19。
-- 纯文本和 xlsx 会被拒绝（状态码 200，响应体是错误对象）。
+- `text_recognition` 返回干净的 Markdown，表格是 HTML `<table>`，公式是 LaTeX，所以用它；另外防御性地去掉 `rich_layout_recognition` 的两种标记。
+- 纯文本和 xlsx 会被拒绝，状态码是 200，响应体是错误对象（改了扩展名的 xlsx 也一样）。带密码的 PDF 是 200 加 `password-protected`。错 Key 是 401。
+- 不含图片的 DOCX 直接提取文字，分页符会把内容拆成很多页（60 节的文档返回 120 页）。PPTX 一张幻灯片一页。
+- 文件头前有杂字节的 PDF 正常解析。几秒内完成的响应没有开头的换行符。
+- 124 页的 PDF 用了 15.6 秒，约 ¥0.19。
 
-2026-11-15 复测（测试文件自己造）：PPTX（纯文字 3 页、带图片 2 页）能读，一张幻灯片一页；60 节的纯文字 DOCX 返回 120 页（分页符把每节分成两页），单页最多 3,331 字符；带密码的 PDF 是 200 + `password-protected`；改了扩展名的 xlsx 是 200 + `Failed to recognize the file: the file format is not supported`；错 Key 是 401；文件头前有 16 个杂字节的 PDF 正常解析；几秒内完成的响应没有开头的换行符，`content-type` 是 `application/json`。老格式 DOC、PPT 仍没有实测。
+没有实测过的见第 13 节。
 
 ## 4. 两个工具与可用条件
 
@@ -122,10 +115,7 @@ OCR：
 
 | | 深度搜索 | 文档解析 |
 | --- | --- | --- |
-| 包 | `@actspace/tool-deep-search`，放在现有的 web 能力目录 | `@actspace/tool-document`，新建 document 能力目录 |
 | 插件 ID | `actspace.deep-search` | `actspace.document` |
-| 清单行 ID | `deep-search` | `document` |
-| 工具 | `deep_search` | `read_document` |
 | 提供的服务 | `tools.deep-search` | `tools.document` |
 | Host 端口 | `actspace.host.tools.deep-search` | `actspace.host.tools.document` |
 | 需要的 Host 能力 | `network` | `network`、`filesystem.read` |
@@ -135,31 +125,17 @@ OCR：
 - `createPorts()` 每个 Harness 构造一次执行器。Host 每次调用才读取 DeepSeek 默认连接与搜索通道共用的 Key，自定义连接的 Key 不参与。Key 不进入 Journal、工具结果或 renderer。
 - Harness 在多个会话之间共享，所以端口里的状态（文档缓存）是跨会话的，见第 8.5 节。
 
-子智能体：`general` 预设按现有规则继承这两个工具，`explore` 预设没有。
+子智能体：`general` 预设继承这两个工具，`explore` 预设没有。
 
 ## 7. `deep_search` 契约
 
-实现在 `packages/web/tool-deep-search/src/`：`plugin.ts` 是工具定义，`node-ports.ts` 发请求和处理超时，`sse.ts` 读事件流，`stream-state.ts` 累积进度和结果，`assemble.ts` 拼交给主模型的文本，`failure.ts` 生成失败结果。各入口共用 `packages/host/agent-host/src/node-ports/tool-host-services.ts`，由服务提供端口和凭据。
+实现在 `packages/web/tool-deep-search/src/`：`plugin.ts` 是工具定义，`node-ports.ts` 发请求和处理超时，`stream-state.ts` 累积进度和结果，`assemble.ts` 拼交给主模型的文本，`failure.ts` 生成失败结果。
 
 ### 7.1 参数与说明
 
-```json
-{
-  "type": "object",
-  "properties": {
-    "question": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4000,
-      "description": "A self-contained question or research task. Include names, dates and constraints: the search runs without this conversation's context."
-    }
-  },
-  "required": ["question"],
-  "additionalProperties": false
-}
-```
+只有一个必填参数 `question`，1 到 4,000 个字符。它必须自带上下文（名称、日期、限制条件），因为搜索看不到这次对话。
 
-工具说明要告诉模型四件事：什么时候用（需要多个来源或互相印证的问题；查一下就有答案的用普通搜索，已知网址用网页读取）；要 10 到 60 秒（PA.1 实测 5 到 31 秒）、按搜索次数计费；问题必须自带上下文；结果里的 `[n]` 标的是前面那段话的出处，引用时写成行内 Markdown 链接，不要编造网址。
+工具说明要告诉模型四件事：什么时候用（需要多个来源或互相印证的问题；查一下就有答案的用普通搜索，已知网址用网页读取）；要 10 到 60 秒、按搜索次数计费；问题必须自带上下文；结果里的 `[n]` 标的是前面那段话的出处，引用时写成行内 Markdown 链接，不要编造网址。
 
 ### 7.2 内部请求
 
@@ -240,34 +216,23 @@ Pages that could not be opened:
 
 ### 7.7 Chat 模式
 
-`deep_search` 的定义声明 Chat、Plan、Agent 三个模式，Chat 里和 `web`、`generate_image` 并列出现。关闭深度搜索时只保留原来的两个工具。断开连接不影响清单。
+`deep_search` 的定义声明 Chat、Plan、Agent 三个模式，Chat 里和 `web`、`generate_image` 并列出现。关闭深度搜索时只有这两个工具。断开连接不影响清单。
 
-最初确认的是「做成现有 `web` 工具的第三种动作，Chat 仍然恰好两个工具」；2026-11-15 审核改为独立工具。用户看到的效果相同（Chat 里能用深度搜索），差别在形式。理由：
+没有做成 `web` 工具的第三种动作，理由：
 
 - `web` 的参数结构是固定的。把 `deep` 写进动作枚举，它就一直在列表里；而开关默认关，模型调了只会失败。
 - 让 `web` 的结构随开关变化行不通：同一版本的工具不允许有两份定义，而且 `web` 所在的插件是必需成员，重新注册会和正在进行的 Run 冲突。
-- 独立工具在三个模式里是同一个工具、同一种行、同一套投影和测试。做成 `web` 的动作，Chat 和 Agent 就是两套。
+- 独立工具在三个模式里是同一个工具、同一种行、同一套投影和测试。
 
-代价是改了一条现行规范：「Chat 恰好两个工具」变成「Chat 固定两个工具，深度搜索打开时多一个 `deep_search`」，见[模式规范](../agent-runtime/agent-forms-and-modes.md)。`packages/core/agent/src/main-preset.ts` 里 Chat 预设的 `allowedToolNames` 只是说明，运行时按定义的 `modes` 决定。
+所以 Chat 固定两个工具，深度搜索打开时多一个 `deep_search`，见[模式规范](../agent-runtime/agent-forms-and-modes.md)。`packages/core/agent/src/main-preset.ts` 里 Chat 预设的 `allowedToolNames` 只是说明，运行时按定义的 `modes` 决定。
 
 ## 8. `read_document` 契约
 
-插件在 `packages/document/tool-document/`：`plugin.ts`（工具定义、参数检查、权限契约）、`sniff.ts`（本机类型判断）、`ocr-response.ts`（响应解析和失败码）、`assemble.ts`（分页、摘要、明细）、`cache.ts`（缓存与并发）、`node-ports.ts`（Host 端口实现 `createNodeDocumentPorts`）。各入口共用 `packages/host/agent-host/src/node-ports/tool-host-services.ts`，由服务提供端口和凭据。
+插件在 `packages/document/tool-document/`：`plugin.ts`（工具定义、参数检查、权限契约）、`sniff.ts`（本机类型判断）、`ocr-response.ts`（响应解析和失败码）、`assemble.ts`（分页、摘要、明细）、`cache.ts`（缓存与并发）、`node-ports.ts`（Host 端口实现）。
 
 ### 8.1 参数与说明
 
-```json
-{
-  "type": "object",
-  "properties": {
-    "path": { "type": "string", "minLength": 1, "description": "Path of a document on disk, absolute or relative to the workspace." },
-    "artifact_id": { "type": "string", "minLength": 1, "description": "Id of a file the user attached, shown in the conversation as `Attached file: <name> (<id>)`." },
-    "pages": { "type": "string", "pattern": "^[1-9][0-9]{0,3}(-[1-9][0-9]{0,3})?$", "description": "Pages to return, 1-based and inclusive, for example \"31-45\" or \"7\". Omit on the first call." }
-  },
-  "required": [],
-  "additionalProperties": false
-}
-```
+三个参数：`path`（磁盘上的文档，绝对路径或相对工作区）、`artifact_id`（用户附件的 ID）、`pages`（要返回的页，从 1 开始，含两端，写成 `31-45` 或 `7`；第一次调用不传）。
 
 `path` 和 `artifact_id` 必须恰好给一个。参数校验器不支持 `oneOf`，这条规则由插件在调用端口之前检查，不满足时返回 `INVALID_ARGUMENTS`。
 
@@ -275,7 +240,7 @@ Pages that could not be opened:
 
 ### 8.2 文件从哪来
 
-- **`path`**：和 `read_file` 同一套路径规则。工作区内的文件直接读；工作区外的文件走现有的文件读取审批，卡上可以点「本会话允许」（只这个文件，或它所在的目录）。授权范围是这个插件自己的，`read_file` 得到的会话授权不会覆盖 `read_document`，反过来也一样。执行前按已准入的资源再核对一次路径。
+- **`path`**：和 `read_file` 同一套路径规则。工作区内的文件直接读；工作区外的文件走文件读取审批，卡上可以点「本会话允许」（只这个文件，或它所在的目录）。授权范围是这个插件自己的，`read_file` 得到的会话授权不会覆盖 `read_document`，反过来也一样。执行前按已准入的资源再核对一次路径。
 - **`artifact_id`**：只能读本会话自己的附件，由会话级的 artifact 读取器保证归属。不走文件审批。
 
 上传前在本机检查大小和类型，不通过就不上传：
@@ -372,40 +337,42 @@ Long pages were split; page numbers here are positions in this output, not the d
 
 ### 8.8 附件
 
-- 服务把带文件名标签的产物引用写进会话。向模型展示文件名和 ID 时，即使采用文本形式，底层仍可有结构化引用。`read_document` 用 `artifact_id` 在当前会话中读取。
+- 服务把带文件名标签的产物引用（artifact 块）写进会话。组装请求时，[上下文引擎](../../../packages/context/context-engine/src/conversion.ts)把非图片附件渲染成一行「文件名（媒体类型，artifactId）」加读取路径的说明；Host 解析不出路径时只说明这是文件引用。`read_document` 用 `artifact_id` 在本会话中读取。
+- `read_document` 的参数说明和桌面端重新编辑提问的解析（`turn-prompt-draft.ts`）仍按 `Attached file: <名称> (<id>)` 这种文本行写，和上面的渲染不一致，见[技术债](../../exec-plans/tech-debt-tracker.md)。
 - 附件上传上限为 20 MiB。按路径读取的文档上限为 100 MiB。
 - 本机和远端上传都可保留文件名，缺失时回退为 `attachment`。Host 上传按图片签名识别 PNG、JPEG、WebP，其余按 `application/octet-stream` 保存。解析工具另验文档格式。
 
 ## 9. 界面契约
 
-界面遵循[工具预览规范](agent-tool-preview-design-guidelines.md)中的 `deep_search` 和文档工具约定。本节说明执行过程提供哪些数据。
+`deep_search` 和文档 `Read` 行的展示以本节为准，通用的工具行规则见[工具预览规范](agent-tool-preview-design-guidelines.md)。mock 场景是 `?mock=deepseek-tools`。
 
 ### 9.1 Deep Search 行
 
-投影在 `packages/client/client/src/sessions/deep-search-preview.ts`（失败文字在同目录 `tool-failure-text.ts`），流式行在 `packages/client/client/src/live/stream-blocks.ts`；桌面端行是 `apps/desktop/src/renderer/components/messages/DeepSearchBlock.tsx`，样式 `styles/deep-search.css`。手机端（`apps/web`）不做专门的行：Deep Search 并进工具组，显示成「深度搜索 <问题>」一行（`apps/web/src/pages/session/timeline-model.ts`），不展开搜索词和来源。mock 场景 `?mock=deepseek-tools`。
+投影在 `packages/client/client/src/sessions/deep-search-preview.ts`（失败文字在同目录 `tool-failure-text.ts` 的 `deepSearchFailureText`），流式行在 `packages/client/client/src/live/stream-blocks.ts`；桌面端行是 `apps/desktop/src/renderer/components/messages/DeepSearchBlock.tsx`。`ToolUiPreview.kind` 是 `deep_search`。
 
-- 运行中：`Deep Search <问题>`，有进度消息时接 ` · <消息>`，整行用共享的流光效果。
+- 运行中：`Deep Search <问题>`，有进度消息时接 ` · <消息>`，整行用共享的流光效果。问题超过 240 个字符时截断加 `…`。
 - 完成：动作 `Deep Search`，目标是问题，行尾是 `6 searches · 11 sources` 这样的统计。
-- 展开：「搜索词」列表；「引用来源」编号列表，每条是标题（点击用系统浏览器打开）加站点名，没有图标、没有日期；有打不开的网页时多一组「未能打开」。
-- 失败：行尾是 `failed`，展开是第 7.6 节的文字。中止：行尾 `aborted`，不能展开。
-- 结果较大时，历史里的行先只有摘要和参数摘要（每个参数的前 240 个字符），展开时再加载明细。所以折叠状态只用这两样：统计来自摘要，问题来自参数摘要，超过 240 个字符的问题在展开前显示截断后的文字。
-- 桌面端有展开内容；Web / PWA 第一版只有一行，不能展开。
+- 展开：「搜索词」列表；「引用来源」编号列表，每条是标题（点击用系统浏览器打开）加站点名，没有图标、没有日期；有打不开的网页时多一组「未能打开」。列表只取 `deep-search` 明细块，逐项校验，只放行 `http`、`https` 网址。
+- 失败或拒绝：行尾是 `failed` 或 `denied`，用 danger 色，展开是第 7.6 节的文字。中止：行尾 `aborted`，不能展开。
+- 结果较大时，历史里的行先只有摘要和参数摘要（每个参数的前 240 个字符），展开时再加载明细。所以折叠状态只用这两样：统计来自摘要，问题来自参数摘要。
+- 手机端（`apps/web`）不做专门的行：并进工具组，显示成「深度搜索 <问题>」一行（`apps/web/src/pages/session/timeline-model.ts` 的 `groupItemLine`），不展开搜索词和来源。
 
 `Deep Search` 展开时可以列出引用来源。普通 `Web Search` 的工具行仍不展示结果正文或来源摘要。
 
 ### 9.2 文档的 Read 行
 
-投影在 `packages/client/client/src/sessions/document-preview.ts`（失败文字在 `tool-failure-text.ts` 的 `documentFailureText`），由 `tool-card.ts` 分发；流式行在 `packages/client/client/src/live/stream-blocks.ts`；桌面端行是 `ToolLogLine.tsx` 的 `DocumentReadLine`，警示行样式 `.tool-result-item.is-warning`（`styles/tool-result.css`）；Web / PWA 的单行在 `ExploreGroup.tsx`。mock 场景 `?mock=deepseek-tools` 的「读季度报告和设计手册」会话。
+投影在 `packages/client/client/src/sessions/document-preview.ts`（失败文字在 `tool-failure-text.ts` 的 `documentFailureText`），由 `tool-card.ts` 分发；桌面端行是 `ToolLogLine.tsx` 的 `DocumentReadLine`，警示行样式 `.tool-result-item.is-warning`。
 
-复用现有的 `Read` 行，不新增行的种类。`read` 这种预览和消息块各加一个可选的 `document` 字段（名字、行尾统计、警示、失败文字）；没有这个字段的 `Read` 行和今天完全一样。
+复用 `Read` 行，不加行的种类。`read` 这种预览和消息块各有一个可选的 `document` 字段（名字、行尾统计、警示、失败文字）；没有这个字段的 `Read` 行（`read_file`）不受影响。
 
-- 运行中：`Read <文件名>`。完成：行尾是 `2 pages` 或 `pages 31-45`。
-- 行上只显示文件名，不显示路径。名字按顺序取第一个有的：调用参数里路径的最后一段；完成后摘要里统计之前的部分；明细里的文件名；运行中的进度消息；都没有时显示 `attachment`。
-- 展开：解析出的 Markdown 开头几行，和读普通文件一样；工具加在最前面的说明行（文件名、页码范围、分页标记）不算在内。有识别不完整的页时，第一行用警示色写「第 13 页识别不完整，内容已截断。」（多页时列出页码，超过 5 页写「有 N 页识别不完整，内容已截断。」），这一行可以换行，不截断。
-- 失败：行尾 `failed`，展开是第 8.7 节的文字。中止：行尾 `aborted`，不能展开。
+- 运行中：`Read <文件名>`。完成：行尾是 `2 pages` 或 `pages 31-45`，统计只来自摘要。
+- 行上只显示文件名，不显示路径。名字按顺序取第一个有的：调用参数里路径的最后一段；完成后摘要里统计之前的部分；明细里的文件名；运行中的进度消息；都没有时显示 `attachment`。预览的 `filePath` 是参数 `path` 经工作区相对化的结果，只给等待审批的卡片显示完整路径；读附件时是空字符串。
+- 展开：正文前 8 个非空行，和读普通文件一样；工具加在最前面的说明行和 `--- Page n ---` 不算在内。有识别不完整的页时，第一行用警示色写「第 13 页识别不完整，内容已截断。」（多页时列出页码，超过 5 页写「有 N 页识别不完整，内容已截断。」），这一行可以换行，不截断。
+- 失败或拒绝：行尾 `failed` 或 `denied`，展开是第 8.7 节的文字。中止：行尾 `aborted`，不能展开。
 - 文件名不是可点击的链接：应用里没有 PDF 查看器。
-- 工作区外的文件等待审批时，用现有的文件读取审批卡，卡上显示完整路径。
-- 文档的结果通常比较大，历史里的行大多先只有摘要：文件名和行尾统计从摘要里取，展开时再加载正文和「识别不完整」的提示。
+- 工作区外的文件等待审批时，用文件读取审批卡，卡上显示完整路径。
+- 文档的结果通常比较大，历史里的行大多先只有摘要：文件名和行尾统计从摘要里取，不用参数摘要（路径已脱敏成 `[PATH]`）；首次展开时再加载正文和「识别不完整」的提示。
+- 手机端先归进「读取了 N 个文件」的合并行，展开后每行只显示「读取 <文件名>」，没有页数（`timeline-model.ts` 的 `groupItemLine`）。
 
 ### 9.3 设置
 
@@ -420,30 +387,30 @@ Long pages were split; page numbers here are positions in this output, not the d
 
 本机 Agent / Plan 的「+」面板：文档解析可用时，入口从「图片」变成「图片与文件」，说明是「PNG、JPEG、WEBP、GIF、PDF、Word、PPT」，文件选择框只列这些类型。不可用时保持「图片」。
 
-拖拽今天就接受任意文件，不改。Chat 和远程目标的输入框不改。
+拖拽接受任意文件。Chat 和远程目标的输入框入口始终是「图片」。
 
 ### 9.5 回复里的出处
 
-最终回复由主模型写，出处是行内 Markdown 链接。渲染器不用改，只靠工具说明里的那句话约束模型。
+最终回复由主模型写，出处是行内 Markdown 链接。渲染器没有专门处理，只靠工具说明里的那句话约束模型。
 
 ## 10. 数据外发、费用与安全
 
 - **什么会离开本机。** `deep_search`：模型写的那个问题。`read_document`：文档的全部字节和上传文件名。都只在对应开关打开、且模型调用了工具时发生。同意是在开关那一层给的，开关说明里写明了发给谁、多少钱；路径读取另受[文件权限](../execution-safety/agent-tool-permission-model.md)限制。
 - **什么会写进会话。** 深度搜索：有上限的要点正文、被引用来源的标题和网址、次数。不写网页原文，不写 DeepSeek 的思考过程。文档：本次返回的页面文本，和其他工具结果一样受上下文管理。
-- **费用不进用量统计。** 第一版只在工具行上显示次数和页数，不折算金额，不计入统计页。
+- **费用不进用量统计。** 只在工具行上显示次数和页数，不折算金额，不计入统计页。
 - **联网内容不可信。** 搜索结论、来源标题和文档内容都是不可信输入，不扩展权限。
-- **链接。** 来源链接只通过主进程现有的外部链接通道打开，只允许 `http`、`https`。
+- **链接。** 来源链接只通过主进程的外部链接通道打开，只允许 `http`、`https`。
 - [安全约束](../../SECURITY.md)统一说明深度搜索与普通联网工具的区别，以及工具结果写入会话的范围。
 
-## 11. 第一版不做
+## 11. 不做
 
 - 深度搜索和 OCR 的费用进用量统计。
 - 「超过多少页先问一下」的确认。
 - Chat 模式的文档解析。
 - 工具内部回退到本机提取。
-- 图片 OCR。
+- 图片 OCR（继续用 `inspect_image`）。
 - 子智能体读取父会话的附件（附件归父会话所有；子智能体只能按工作区路径读文档）。
-- Web / PWA 上 Deep Search 行的展开内容。
+- 手机端 Deep Search 行的展开内容。
 - 把解析出的全文存成会话产物，以及在文档内搜索。见第 12 节。
 - 压缩之后自动重读文档。模型需要时再调一次 `read_document`，命中缓存。
 
@@ -454,49 +421,32 @@ Long pages were split; page numbers here are positions in this output, not the d
 | 用 Files API 做文件解析（上传文件，在对话请求里引用） | 只能配合 DeepSeek 自己的模型，解析出的文字拿不出来，其他模型用不了 |
 | 把联网搜索声明进主模型的请求 | 实测和函数工具放在一起时模型不搜索；而且只有 DeepSeek 模型能用 |
 | `deep_search` 做成 `web` 的第三种动作 | 见第 7.7 节 |
-| 第一版不进 Chat | 和已确认的决策冲突 |
 | 关闭开关后仍列出工具 | 未启用的工具不应占用前缀。开关已打开但未连接时按第 5 节处理 |
 | 开关变化时动态注册、注销工具 | 模型已经发出调用后工具被注销，运行时会因找不到工具而让整个 Run 失败 |
 | 用「扩展 › 插件」的开关控制 | 要重启才生效，而且 Key 是否存在不能是插件开关 |
 | 仅靠通用停用名单控制 | 名单可按工具名过滤，专用开关还负责默认关闭、启用和对应的外发说明 |
 | 给文档新增一种行 | 和读文件是同一件事，多一种行就多一套投影、渲染和测试 |
-| Key 变化时单独发通知 | 每次写 DeepSeek Key 都会同时写设置文件，现有的设置变更通知已经够用 |
+| Key 变化时单独发通知 | 每次写 DeepSeek Key 都会同时写设置文件，设置变更通知已经够用 |
 | 把解析出的全文存成会话产物 | 能在文档内搜索、重启后不用重新计费；但后续读取的行会变成读一个内部文件名，与第 9 节的文件名展示要求冲突。留作后续 |
 | 流式读文件上传 | 依赖的接口还是实验性的；文件上限 100 MiB，一次读进内存可以接受 |
 
 ## 13. 已知限制
 
-- 深度搜索同一个问题每次跑出来的结论和来源不一样（PA.1 实测）；来源的标题、日期元数据不干净，界面不显示日期。
-- 中止深度搜索不会取消 DeepSeek 那边已经发生的搜索，已产生的费用照常计费；超时和中止都不返回已收到的部分结果。
-- PA.1 的 5 次真实调用里没有出现 `: keep-alive` 注释和打不开的网页，这两条路径只用合成数据测过。
+第 11 节的不做项、第 8.2 节（本机认不出带密码的 PDF 和老格式文件）、第 8.4 节（拆页后的页码）、第 8.5 节（缓存只在内存）、第 8.8 节（附件 20 MiB）各自写了限制，这里只列别处没有的。
+
+- 中止深度搜索或文档解析都不会取消 DeepSeek 那边已经开始的工作，费用照常产生；深度搜索超时和中止都不返回已收到的部分结果。
+- `: keep-alive` 注释和打不开的网页这两条路径只用合成数据测过，真实调用里没有遇到。
 - 老格式 DOC、PPT 没有用真实接口测过；带图的 PPT 页、内容很密导致 `length` 的页只测过少量样本。
-- 文档缓存只在内存里，重启后重新解析、重新计费。
-- 不能在文档内搜索，只能按页读。
-- 附件最大 20 MiB。
-- 子智能体读不到父会话的附件。
-- 会话分叉可以复制已固定且有结构化引用的文档附件（PDF 用例见 `packages/core/runtime/src/test/artifact-fork.test.ts`）。仅嵌在普通文本中的旧 ID 不会自动改写，目标会话仍需核对归属。
+- 文档解析不可用时，拖进本机 Agent / Plan 的 PDF 模型读不到。
+- 会话分叉可以复制已固定且有结构化引用的文档附件（PDF 用例见 `packages/core/runtime/src/test/artifact-fork.test.ts`）。仅嵌在普通文本中的 ID 不会自动改写，目标会话仍需核对归属。
 - 文件名与授权能力分开判断。一次性 CLI 和常驻 Host 的授权通道不同，见[工具权限模型](../execution-safety/agent-tool-permission-model.md)第 17 节。
-- 超长的页被拆开之后，工具显示的页码和页数是输出里的位置，和文档自己的页码、DeepSeek 计费的页数不一样。
-- 设了打开密码的 PDF 和老格式 DOC、PPT 本机认不出来，要上传之后才知道。
-- 文档解析不可用时，拖进本机 Agent / Plan 的 PDF 模型读不到。这是现有行为。
-- 中止调用不会取消 DeepSeek 那边的识别，费用照常产生。
-- 这两个端口已列入默认 Harness 的可选端口。启动时会按当前 Host 契约重新绑定已保存的选择，校验或加载失败时可能跳过插件或回退。具体顺序见[组合恢复规则](../agent-plugin-runtime/agent-spec-profile-bundle-patch-layering.md)。
 - 开关变化允许更新前缀。单独断开或恢复 DeepSeek 连接时，工具清单的 digest 必须不变。
 
-## 14. 现有代码落点
+## 14. 代码落点
 
-工具定义和执行入口见第 7、8 节。跨模块修改时同时检查下列位置。
+工具定义和执行入口见第 7、8 节，界面见第 9 节。跨模块修改时另外检查：
 
-- `packages/core/tool-runtime/src/registry.ts`：工具登记和可见性判断。
-- `packages/core/runtime/src/plugin-catalog.ts`、`packages/core/runtime/src/harness/default-harness.ts`、`packages/core/runtime/src/harness/default-harness-definition.ts`：登记两个插件和两个可选的 Host 端口。
-- `packages/document/tool-document/src/plugin.ts` 定义文档权限，和 `read_file` 分开授权。`node-ports.ts` 负责调用前检查、读取和上传。
-- `packages/web/tool-deep-search/src/plugin.ts` 与 `node-ports.ts` 负责独立搜索工具。普通网页工具见[联网工具](agent-web-tools.md)。
-- `packages/host/agent-host/src/node-ports/tool-host-services.ts` 装配工具端口。服务按用途提供凭据。
-- `packages/host/agent-host/src/node-ports/artifact-store.ts` 校验会话归属和内容完整性，保存文件名和媒体类型。
-- `apps/cli/src/runtime-v2/host.ts` 为服务装配工具环境和授权范围。
-- `packages/util/shared/src/settings.ts`：两个设置字段。
-- `packages/client/client/src/sessions/tool-card.ts`：工具行投影。
-- `apps/desktop/src/renderer/components/messages/ToolLogLine.tsx`、`apps/desktop/src/renderer/components/settings/SearchSettings.tsx`、`apps/desktop/src/renderer/components/settings/sections/ToolsSection.tsx`、`apps/desktop/src/renderer/components/Composer.tsx`：行、设置、输入框。
-- `packages/core/agent/src/agent-mode-policy.ts`、`packages/core/agent/src/main-preset.ts`：模式暴露。
+- `packages/document/tool-document/src/plugin.ts` 定义文档权限，和 `read_file` 分开授权。
+- `packages/host/agent-host/src/node-ports/tool-host-services.ts` 装配两个工具的端口，服务按用途提供凭据；`packages/core/runtime/src/harness/default-harness-definition.ts` 把两个端口登记为可选。
 - `packages/context/prompt/src/core-contributors.ts`：Office / PDF 那一行提示词。
-- `packages/skill/official-skills/skills/pdf/SKILL.md`、`packages/skill/official-skills/skills/office-docx/SKILL.md`、`packages/skill/official-skills/skills/office-pptx/SKILL.md`：读取文字时优先使用可用的 `read_document`。
+- `packages/skill/official-skills/skills/` 下的 `pdf`、`office-docx`、`office-pptx`：读取文字时优先使用可用的 `read_document`。

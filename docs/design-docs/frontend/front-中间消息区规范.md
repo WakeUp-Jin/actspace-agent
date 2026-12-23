@@ -126,7 +126,7 @@
 - 展示动作从结构化状态生成，目标优先 `commandPreview`，其次完整 command 的视觉截断，最后回退工具名；不能把原始 summary 加前缀当标题。`intent` 是补充，不替代实际命令。
 - 正常执行态与 Read 同级的轻量行：`Ran ...` / `Running ...` / `Denied ...` / `Failed ...`，行尾展开箭头；展开后只有一个浅色单层容器，直接展示 `$ command`、cwd、exit code、stdout / stderr，不再嵌套边框；长输出容器内滚动。
 - 被拒绝显示完整原因，未知原因不假定为审批超时；失败显示真实 stderr 与退出码，不得显示为成功。
-- `sandboxed: false`（真实环境）、`notExecuted`（未执行）、后台运行状态在主行可见；`sandboxed: true` 的普通沙盒信息进执行详情。缺失 sandboxed 表示未知，不展示「沙盒」；缺失 exitCode / durationMs 不补 0；未执行不显示伪造输出或成功退出码。完整 summary / 错误在详情保留，不用正则猜退出码、环境或审批状态。
+- `notExecuted`（未执行）和后台运行状态在主行可见。执行环境只在运行中用图标显示在主行（沙盒是打勾的盾牌，真实环境是划掉的盾牌），结束后收掉，只在执行详情里写 `# environment:`。缺失 sandboxed 表示未知，不展示「沙盒」；缺失 exitCode / durationMs 不补 0；未执行不显示伪造输出或成功退出码。完整 summary / 错误在详情保留，不用正则猜退出码、环境或审批状态。
 - 状态：`pending` / `running` / `success` / `failed` / `denied` / `expired` / `cancelled`。审批通过后同一条工具调用转为 running / success / failed，不生成割裂的新块。
 - 实时与历史回读经共享 preview builder（`packages/client/client/src/sessions/tool-card.ts`）生成一致摘要；详情按需加载，不把大输出塞回列表快照。结构化事实不足以生成短原因时只显示状态与命令，不为凑文案扩大 Runtime 协议。
 - 脚本命令（`python -c '…'`、`python - <<'PY'` heredoc、`node -e`、`python x.py` / `node x.mjs`）由 `@actspace/shared/runtime-v2` 的 `detectScriptCommand` 识别，前端和 tool-shell 共用同一检测器，不自己写正则。内联正文时主行目标写 `Python 脚本（N 行）`（完整命令留在 `title`），详情里 `$` 行用 `elideScriptSource` 只留 `python3 -c '…'` 或 heredoc 首行，正文用 `ScriptSourceBlock` 按语言高亮成代码块（头部语言 + 行数，超过 12 行默认露出 8 行并给「展开全部 N 行」），代码块夹在命令头和 stdout 之间，同一段代码不重复出现两次。脚本文件形式命令照常显示，详情多一行 `# script:`：工作区相对路径链到右侧文件面板，`$ACTSPACE_SCRATCH` 与绝对路径只显示文件名。

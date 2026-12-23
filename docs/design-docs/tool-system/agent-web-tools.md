@@ -1,6 +1,6 @@
 # Web 工具设计：web_fetch 与 web_search
 
-本文是当前 v2 的 `web_fetch`、`web_search` 与 Chat 模式 `web` 门面的事实来源。
+本文规定 `web_fetch`、`web_search` 与 Chat 模式的 `web` 门面。
 
 ## 工具职责与模式
 
@@ -20,10 +20,10 @@
 
 - 仅接受 HTTP/HTTPS，URL 最长 2,000 字符，禁止内嵌用户名和密码。
 - 拒绝 localhost、`.local`、loopback、link-local 和私网地址；重定向最多 5 次，每个目标都重新检查。
-- 域名只解析一次：检查通过的那组地址直接交给连接用（`public-request.ts` 的 `requestPinned`），不再把 URL 交给 `fetch` 让它自己解析第二次。否则 DNS 可以第一次答公网地址、第二次答内网地址（DNS rebinding），检查就白做了。HTTPS 证书仍按域名校验。
+- 域名只解析一次：检查通过的那组地址直接交给连接用（`public-request.ts` 的 `requestPinned`），不把 URL 交给 `fetch` 让它自己解析第二次。否则 DNS 可以第一次答公网地址、第二次答内网地址（DNS rebinding），检查就白做了。HTTPS 证书仍按域名校验。
 - 地址判断用 `net.BlockList`，IPv4 网段写在 IPv6 里的几种形式（IPv4-mapped、NAT64、6to4）按里面的 IPv4 判断；URL 里的 IPv6 字面量先去掉方括号。`198.18.0.0/15` 不拦：本机代理的 fake-IP 模式用这个网段回答所有域名，拦了这些用户就全部读不了网页。
-- [页面请求实现](../../../packages/web/tool-web/src/node-ports.ts)在 `NODE_USE_ENV_PROXY=1` 时改用 `fetch`。这条路径不固定连接地址，需检查进程的实际代理配置及代理侧的解析和访问限制。环境变量本身无法证明流量经过代理。
-- 当前按输入协议请求，不自动升级 HTTPS，也不针对 Cloudflare challenge 更换 UA 重试。固定 UA 为 `actspace-agent`。
+- 例外：进程设了 `NODE_USE_ENV_PROXY=1` 时，[页面请求](../../../packages/web/tool-web/src/node-ports.ts)改用 `fetch`。这是给评估沙箱用的，那里代理是唯一的出口，域名由代理解析。请求前对本地解析结果的公网地址检查照做，但不钉住连接地址，能访问哪些主机由代理决定。环境变量本身证明不了流量真的经过代理，排查时要看进程的实际代理配置。
+- 按输入协议请求，不自动升级 HTTPS，也不针对 Cloudflare challenge 更换 UA 重试。固定 UA 为 `actspace-agent`。
 - 每次 fetch 的 timeout 为 30 秒，并响应调用 abort；响应体最多 5 MiB。
 - 接受 text、JSON、XML、JavaScript 及未声明 MIME 的内容；明确二进制类型拒绝。
 - charset 顺序为 Content-Type → HTML meta → UTF-8。
@@ -45,7 +45,7 @@ web_search(query, max_results?)
   └─ 国际：Tavily → TinyFish → Exa
 ```
 
-Desktop 仅启用且配置了 Key 的 Provider 参与；旧来源缺省保持开启，新增 DeepSeek 缺省关闭，即使已有模型 Key 也不会自动搜索。`max_results` 默认 5，限制在 1..10；每个 Provider 请求 timeout 15 秒，snippet 上限 800 字符。
+只有启用且配置了 Key 的 Provider 参与。DeepSeek 默认关闭，即使已有模型 Key 也不会自动搜索；其他来源默认开启。`max_results` 默认 5，限制在 1..10；每个 Provider 请求 timeout 15 秒，snippet 上限 800 字符。
 
 | Provider | 请求入口 |
 | --- | --- |
@@ -55,7 +55,7 @@ Desktop 仅启用且配置了 Key 的 Provider 参与；旧来源缺省保持开
 | TinyFish | `GET https://api.search.tinyfish.ai` |
 | Exa | `POST https://api.exa.ai/search` |
 
-国际通道按顺序尝试：请求失败进入下一家，首个正常响应结束该通道，包括正常空列表。实现不再依赖旧 `ProviderUnavailableError` 分类器。国内与 DeepSeek 通道独立执行，单通道失败不丢掉其他通道的结果。DeepSeek query 最多128个Unicode字符，超限只让该通道失败，不静默截断用户查询。Search 显式设置 need_content=false，按需再用抓取工具读取正文。
+国际通道按顺序尝试：请求失败进入下一家，首个正常响应结束该通道，包括正常空列表。国内与 DeepSeek 通道独立执行，单通道失败不丢掉其他通道的结果。DeepSeek query 最多128个Unicode字符，超限只让该通道失败，不静默截断用户查询。Search 显式设置 need_content=false，按需再用抓取工具读取正文。
 
 输出采用 RRF 排名融合：每路排名从1开始，贡献 1/(60+rank)，不比较供应商原始评分。URL解析后去掉fragment和尾部斜杠去重，同一路重复URL只贡献一次；跨路命中合并来源。按融合分数降序，平分保持稳定顺序，最终整体截取 max_results。尾部保留失败 Note 与精读提示；所有通道均无结果返回 WEB_SEARCH_FAILED。
 
@@ -66,15 +66,18 @@ Desktop 仅启用且配置了 Key 的 Provider 参与；旧来源缺省保持开
 - 返回 Markdown，不额外调用模型；保留5MiB响应上限和50,000字符输出上限。
 - 403安全策略拒绝、私网URL和主动取消不回退；其余获取失败回退本地，输出标记实际来源及回退。
 - 远端、本地缓存以实现前缀隔离。开关从下一次调用生效，已开始的请求使用启动时配置。
-- 官方当前 Search/Fetch 均为每1,000次成功且有结果的请求5元；多路搜索各自计费，不做付费重排。价格来源：[官方说明](https://api-docs.deepseek.com/zh-cn/guides/search/)，核对日期2026-10-18。
+- DeepSeek 的 Search 和 Fetch 按成功且有结果的请求计费，多路搜索各自计费，不做付费重排。价格见[官方说明](https://api-docs.deepseek.com/zh-cn/guides/search/)。
 
 ## 深度搜索
 
-`deep_search`（`packages/web/tool-deep-search`）把一个自带上下文的问题交给 DeepSeek 的深度思考搜索，由 DeepSeek 服务端多轮搜索、读网页，只返回带 `[n]` 标记的要点和来源列表，主模型据此写回复。它是另一次 LLM 调用，和本页三个工具的「不额外总结」不冲突。开关 `tools.deepseekDeepSearchEnabled` 默认关，开启后按模式列出，执行时检查「允许联网搜索」及 DeepSeek 连接。Chat、Plan、Agent 三个模式都有。契约、失败码和界面见[设计文档](agent-deep-search-and-document-parsing.md)。
+`deep_search` 在独立的插件里，是另一次 LLM 调用，和本页三个工具的「不额外总结」不冲突。契约、开关、失败码和界面见[深度搜索与文档解析](agent-deep-search-and-document-parsing.md)。
 
 ## 配置、预览与安全
 
-服务在 `packages/host/agent-host/src/node-ports/tool-host-services.ts` 创建 Host 端口，每次调用时从设置插件读搜索 Key（`search` 前缀）。工具执行器不直接读取全局环境。Key 由服务里的设置插件管理，设置 UI 归入“能力 → 搜索与网页读取”。DeepSeek 与模型共享官方 Key，模型和搜索/抓取的启用状态独立；设置页明确共享与更换影响。关闭联网搜索总开关时Host不注入任何搜索凭据，Chat的web(action=search)也不可绕过；网页读取仍独立可用。搜索来源和抓取开关通过 tools namespace 持久化，工具清单从下一步起更新。每次调用读取当前开关和最新凭据，无需重启 Runtime。DeepSeek 的搜索、抓取、深度搜索和文档解析各有开关，存在设置的 tools 里；只有 Key、没开开关不会启用任何付费能力。服务不把 DeepSeek Key 写入环境变量，也不从环境变量读它。
+- 服务在 `packages/host/agent-host/src/node-ports/tool-host-services.ts` 创建 Host 端口，每次调用时从设置插件读搜索 Key（`search` 前缀）和开关，无需重启。执行器不读全局环境；服务不把 DeepSeek Key 写入环境变量，也不从环境变量读它。
+- DeepSeek 与模型共享官方 Key，但模型和搜索、抓取的启用状态独立。DeepSeek 的搜索、抓取、深度搜索和文档解析各有开关，只有 Key、没开开关不会启用任何付费能力。
+- 关闭联网搜索总开关时 Host 不注入任何搜索凭据，Chat 的 `web(action=search)` 也绕不过；网页读取不受影响。
+- 搜索来源和抓取开关存在设置的 tools 里，工具清单从下一步起更新。设置界面在「搜索与网页读取」页。
 
 `ToolUiPreview.kind=web_search` 是 Client 投影结果，不是 ToolDefinition 注册字段；`mode=query|url` 区分搜索与抓取。遵循[工具预览规范](agent-tool-preview-design-guidelines.md)。
 
@@ -89,4 +92,4 @@ Desktop 仅启用且配置了 Key 的 Provider 参与；旧来源缺省保持开
 - `packages/core/agent/src/agent-mode-policy.ts`：模式暴露。
 - `packages/web/tool-web/src/test/`：fake fetch、生命周期、重定向、多通道与失败边界。
 
-自动化不使用真实凭据；真实 Provider 与 Browser 验收属于不同门禁。
+自动化不使用真实凭据。
