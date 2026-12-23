@@ -176,6 +176,11 @@ pnpm package:desktop
 pnpm check:browser
 ```
 
+Windows 开发环境要先备好两样：
+
+- **Git**：用完整的 Git for Windows 2.38 或更高版本，确保终端能找到 `git`。自进化插件试合依赖 `git merge-tree --write-tree`。文档检查和 Linux 安装脚本测试通过 `git --exec-path` 定位 Bash 和配套工具，不需要修改系统 PATH 或配置 `.sh` 文件关联。Windows 上的安装测试使用隔离副本模拟链接，真实符号链接和 Unix 权限位由 POSIX 环境验证。
+- **`rg`**：文件搜索的源码测试需要它。Windows x64 开发机缺少它时，在仓库根目录执行 `node scripts/agent-cli/fetch-ripgrep.mjs .cache/agent-cli/bin/rg.exe`，再在当前 PowerShell 窗口执行 `$env:Path = "$PWD\.cache\agent-cli\bin;$env:Path"`。脚本校验下载文件，Windows 便携包自带该组件。
+
 ## 覆盖率
 
 `pnpm test:coverage` 带着覆盖率把各包的测试跑一遍，只出报告，不设门槛。`pnpm test:coverage <包名>` 只跑一个包，并列出这个包里没测到的语句最多的文件。终端上只有合计和最多 15 行的表，完整的数字在 `logs/coverage/`；加 `--html` 再出一份能逐行看的网页报告。CI 每周一跑一次全量（`coverage.yml`），结果在那次运行的摘要页。

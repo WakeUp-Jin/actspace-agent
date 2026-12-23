@@ -63,7 +63,7 @@ pnpm dev:log
 
 结束开发时可直接关闭开发窗口，或在启动终端按 Ctrl+C。Windows 上还可以在同一份源码目录的另一个终端执行 `pnpm dev:stop`，通知运行中的 `pnpm dev` 和 `pnpm dev:log` 退出。请等原终端返回后再启动。已独立运行的便携版和其他项目不受影响。
 
-Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，保存在主目录的 `secrets.json`，请勿分享。`pnpm dev` 默认用单独的 `~/.actspace-dev/`，不会带上正式版的服务设置和密钥，模型要在开发版里配置一次。Desktop 不读取仓库 `.env` 中的 provider key。
+Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，保存在主目录的 `secrets.json`，请勿分享。`pnpm dev` 默认用单独的 `~/.actspace-dev/`，第一次从正式主目录复制客户端偏好和工作区列表，不复制密钥，模型凭据要在开发版里重新配置。Desktop 不读取仓库 `.env` 中的 provider key。
 
 CLI 通过当前 shell 的显式环境变量读取 provider 配置。先在本机安全地设置 `DEEPSEEK_API_KEY`，再运行：
 

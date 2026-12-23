@@ -9,6 +9,10 @@
 - [ ] **发正式版。** 候选版试用没问题后，在一个 PR 里把 `apps/desktop/package.json` 的版本改成 `0.2.0`、更新发布说明，合入后由 `release.yml` 自动打 `v0.2.0` 并公开为 Latest（步骤见 [CICD](CICD.md)「合并后自动发布」）。不要改名复用候选包。发完确认四档产物（macOS arm64、x64，Linux x64，Windows x64）、更新清单和校验和能下载。
 - [ ] **把「CI 汇总」设成 `main` 的必需检查。** 要仓库管理权限，和已有的「仓库基础检查」一起设。
 
+## 官网
+
+- [ ] **读过博客草稿再发。** `apps/site/src/content/blog/why-a-self-improving-harness.md` 还是草稿（`draft: true`），内容是从首页拿下来的「我们的想法」；封面借用了 `agent-skill-system.svg`，发之前换一张。
+
 ## 服务边界 V1–V3 要拍板的事
 
 实现已合入 `main`（PR #153）。下面是夜间执行时编排者先批准、留给用户确认的决定。

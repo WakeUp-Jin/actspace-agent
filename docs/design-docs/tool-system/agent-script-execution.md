@@ -1,6 +1,6 @@
 # Agent 脚本执行设计
 
-本文说明模型如何通过 Bash 或 PowerShell 运行脚本，涵盖解释器、临时目录、命令审批和指引。外部调研见[参考资料](../../references/script-execution-harness-survey-20261109.md)。
+本文说明模型如何通过 Bash 或 PowerShell 运行脚本，涵盖解释器、临时目录、命令审批和指引。
 
 ## 1. 如何选择工具
 
