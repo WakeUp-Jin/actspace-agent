@@ -3,6 +3,7 @@ import { Monitor, Server } from "lucide-react";
 import type { ContextUsageSnapshot } from "@actspace/shared";
 import type { ReactNode } from "react";
 import { contextUsageDisplay, contextUsageTooltip } from "../../composer/ComposerStatusRow";
+import { cn } from "../../ui/cn";
 import { PlainButton } from "../../ui/PlainButton";
 
 const RING_MASK = "radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px))";
@@ -26,7 +27,7 @@ export const SpaceStatusRow = memo(function SpaceStatusRow({ local, place, permi
     <div className="flex min-h-5 items-center justify-between gap-3 px-3 text-act-xs leading-4 text-text-faint" aria-label="输入区状态">
       <div className="flex min-w-0 items-center gap-3">
         {local ? (
-          <span className={`${ITEM_CLASS} shrink-0`}>
+          <span className={cn(ITEM_CLASS, "shrink-0")}>
             {place === undefined ? <Monitor className="shrink-0 text-text-subtle" size={14} aria-hidden="true" /> : <Server className="shrink-0 text-text-subtle" size={14} aria-hidden="true" />}
             {place === undefined ? "本机" : <span className="min-w-0 truncate">{place}</span>}
           </span>

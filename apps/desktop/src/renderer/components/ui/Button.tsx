@@ -1,6 +1,6 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { LoaderCircle } from "lucide-react";
-import { cn as cx } from "./cn";
+import { cn } from "./cn";
 
 // 文字按钮的唯一实现。尺寸、圆角、focus、disabled、按下反馈都在这里定义；
 // 业务组件只选 variant / size / shape，className 只放布局类（margin、宽度、显隐），
@@ -9,9 +9,6 @@ import { cn as cx } from "./cn";
 export type ButtonVariant = "primary" | "accent" | "secondary" | "tonal" | "ghost" | "danger" | "danger-solid";
 export type ButtonSize = "xs" | "sm" | "md";
 export type ButtonShape = "default" | "pill";
-
-// 旧名字，保留给已有的引用方；新代码从 ./cn 引入 cn。
-export { cn as cx } from "./cn";
 
 const BUTTON_BASE_CLASS =
   "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border font-medium transition-[background-color,border-color,color,transform] duration-(--motion-fast) enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50";
@@ -46,7 +43,7 @@ export function buttonClass({
   size = "sm",
   shape = "default",
 }: { variant?: ButtonVariant; size?: ButtonSize; shape?: ButtonShape } = {}): string {
-  return cx(BUTTON_BASE_CLASS, BUTTON_VARIANT_CLASS[variant], BUTTON_SIZE_CLASS[size], BUTTON_SHAPE_CLASS[shape]);
+  return cn(BUTTON_BASE_CLASS, BUTTON_VARIANT_CLASS[variant], BUTTON_SIZE_CLASS[size], BUTTON_SHAPE_CLASS[shape]);
 }
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -66,7 +63,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       aria-busy={busy || undefined}
-      className={cx(buttonClass({ variant, size, shape }), className)}
+      className={cn(buttonClass({ variant, size, shape }), className)}
       {...rest}
     >
       {busy ? <LoaderCircle size={size === "xs" ? 12 : 13} className="animate-spin" aria-hidden="true" /> : null}

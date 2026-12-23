@@ -13,6 +13,7 @@ import {
   renderMermaid,
   type MermaidRenderResult,
 } from "./mermaid-renderer";
+import { cn } from "../ui/cn";
 
 type RenderState =
   | { status: "loading" }
@@ -149,7 +150,7 @@ export function MermaidDiagramBlock({ source, themeId, sourceView }: {
           dangerouslySetInnerHTML={{ __html: instantiateMermaidSvg(state.result, instanceId) }}
         />
       ) : (
-        <div className={`${CANVAS_CLASS} items-center`} style={{ background: theme.canvas, color: theme.muted }} role="status" aria-busy="true">
+        <div className={cn(CANVAS_CLASS, "items-center")} style={{ background: theme.canvas, color: theme.muted }} role="status" aria-busy="true">
           <span className="text-act-xs">正在渲染图表…</span>
         </div>
       )}

@@ -14,6 +14,7 @@ import {
   statsChangeKey, toolRows, toolsHeadRight, totalTiles, type BarRow, type SourceLabel,
 } from "./stats-model";
 import { useSpaceStats, type StatsState } from "./use-space-stats";
+import { cn } from "../../ui/cn";
 
 const SEGMENT_CLASS: Record<BoardTaskStatus, string> = {
   done: "bg-operational",
@@ -40,7 +41,7 @@ function Who({ agent, spaceAvatar }: { agent: Pick<SpaceStatsAgent | SpaceStatsB
   return (
     <span className="flex min-w-0 items-center gap-2" title={agent.removed ? `${agent.name}（已移出）` : agent.name}>
       {coordinator ? <SpaceAvatar avatar={spaceAvatar} size={18} /> : <AgentAvatar id={agent.agentId ?? agent.name} avatar={agent.avatar ?? null} size={18} className={agent.removed ? "opacity-60" : ""} />}
-      <span className={`min-w-0 truncate text-act-sm ${agent.removed ? "text-text-faint" : "text-text-main"}`}>{agent.name}</span>
+      <span className={cn("min-w-0 truncate text-act-sm", agent.removed ? "text-text-faint" : "text-text-main")}>{agent.name}</span>
       {agent.removed ? <span className="shrink-0 text-act-xxs text-text-faint">已移出</span> : null}
     </span>
   );
@@ -103,12 +104,12 @@ function BoardBlock({ board, spaceAvatar }: { board: SpaceStats["board"]; spaceA
       {board.total === 0 ? <p className="m-0 py-2 text-act-xs text-text-faint">还没有任务。</p> : (
         <>
           <div className="flex h-2 gap-0.5 overflow-hidden rounded-act-pill" role="img" aria-label={segments.map((item) => `${item.label} ${item.count}`).join("，")}>
-            {segments.map((item) => <span key={item.status} className={`h-full ${SEGMENT_CLASS[item.status]}`} style={{ flex: item.count }} />)}
+            {segments.map((item) => <span key={item.status} className={cn("h-full", SEGMENT_CLASS[item.status])} style={{ flex: item.count }} />)}
           </div>
           <div className="mb-1 mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-act-xxs text-text-muted">
             {segments.map((item) => (
               <span key={item.status} className="inline-flex items-center gap-1 tabular-nums">
-                <i className={`inline-block size-2 rounded-act-xs ${SEGMENT_CLASS[item.status]}`} aria-hidden="true" />
+                <i className={cn("inline-block size-2 rounded-act-xs", SEGMENT_CLASS[item.status])} aria-hidden="true" />
                 {item.label} {item.count}
               </span>
             ))}

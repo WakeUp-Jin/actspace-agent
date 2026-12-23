@@ -1,7 +1,8 @@
 import { ListOrdered, Ellipsis, Trash } from "lucide-react";
 import type { ReactNode } from "react";
 import type { QueuedComposerMessage, SessionMessageQueue } from "../../session/message-queue";
-import { Button, cx } from "../ui/Button";
+import { Button } from "../ui/Button";
+import { cn } from "../ui/cn";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
@@ -127,7 +128,7 @@ export function MessageQueueTray({ controls, inputEmpty, blockedReason }: {
             <li className={ROW_CLASS} key={item.id} data-state="queued">
               {renderLead(queue.steering.length + index, <ListOrdered size={14} />)}
               <span
-                className={cx("min-w-0 flex-1 truncate text-text-main", item.kind === "compact" && "font-mono text-act-xs")}
+                className={cn("min-w-0 flex-1 truncate text-text-main", item.kind === "compact" && "font-mono text-act-xs")}
                 title={item.text}
               >
                 {rowText(item)}

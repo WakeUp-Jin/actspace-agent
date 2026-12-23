@@ -12,6 +12,7 @@ import { TaskStatusIcon } from "./TaskStatusIcon";
 import { useStableDetail } from "./use-stable-detail";
 import { partyName } from "./feed-model";
 import type { TabKey } from "../model/space-selectors";
+import { cn } from "../../ui/cn";
 
 const LIT_MS = 1800;
 const NOTICES_COLLAPSED = 3;
@@ -29,14 +30,14 @@ const TaskRow = /* @__PURE__ */ memo(function TaskRow({ task, detail, lit, open,
     <div data-board-id={`task:${task.id}`} data-open={open}>
       <PlainButton
         aria-expanded={open}
-        className={`grid min-h-9 w-full grid-cols-[18px_26px_minmax(0,1fr)_20px_12px] items-center gap-2 rounded-act-md px-2 transition-colors duration-(--motion-slow) hover:bg-hover-overlay [cursor:pointer] ${lit ? LIT_CLASS : ""}`}
+        className={cn("grid min-h-9 w-full grid-cols-[18px_26px_minmax(0,1fr)_20px_12px] items-center gap-2 rounded-act-md px-2 transition-colors duration-(--motion-slow) hover:bg-hover-overlay [cursor:pointer]", lit && LIT_CLASS)}
         onClick={() => onToggle(task.id)}
       >
         <TaskStatusIcon status={task.status} />
         <span className="font-mono text-act-xxs text-text-faint">{task.id}</span>
-        <span className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-act-sm font-medium ${cancelled ? "text-text-faint line-through" : "text-text-main"}`}>{task.title}</span>
+        <span className={cn("min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-act-sm font-medium", cancelled ? "text-text-faint line-through" : "text-text-main")}>{task.title}</span>
         <span title={`派给 ${name}`}><PartyAvatar party={assignee} spaceAvatar={detail.space.avatar} size={18} /></span>
-        <ChevronDown size={12} aria-hidden="true" className={`text-text-faint transition-transform duration-(--motion-base) ${open ? "rotate-180" : ""}`} />
+        <ChevronDown size={12} aria-hidden="true" className={cn("text-text-faint transition-transform duration-(--motion-base)", open && "rotate-180")} />
       </PlainButton>
       {/* 展开内容平铺在标题下，左缘对齐标题文字：px-2(8) + 状态图标 18 + gap 8 + 编号 26 + gap 8 = 68px = ml-17 */}
       {open ? (
@@ -56,11 +57,11 @@ const NoticeRow = /* @__PURE__ */ memo(function NoticeRow({ notice, detail, lit 
   return (
     <div
       data-board-id={`notice:${notice.id}`}
-      className={`grid grid-cols-[22px_minmax(0,1fr)] gap-2.5 rounded-act-md px-2 py-2 transition-colors duration-(--motion-slow) ${lit ? LIT_CLASS : ""}`}
+      className={cn("grid grid-cols-[22px_minmax(0,1fr)] gap-2.5 rounded-act-md px-2 py-2 transition-colors duration-(--motion-slow)", lit && LIT_CLASS)}
     >
       <PartyAvatar party={author} spaceAvatar={detail.space.avatar} size={22} />
       <div>
-        <div className={`text-act-sm leading-normal [overflow-wrap:anywhere] ${withdrawn ? "text-text-faint line-through" : "text-text-main"}`}>{notice.text}</div>
+        <div className={cn("text-act-sm leading-normal [overflow-wrap:anywhere]", withdrawn ? "text-text-faint line-through" : "text-text-main")}>{notice.text}</div>
         <div className="mt-px text-act-xxs text-text-faint">{partyName(author)} · <SpaceTime at={notice.createdAt} />{withdrawn ? " · 已撤回" : ""}</div>
       </div>
     </div>
@@ -72,7 +73,7 @@ function SectionHead({ title, count, extra }: { title: string; count: number; ex
     <div className="flex items-center gap-2 px-1.5 pb-1.5 pt-0.5 text-act-xs font-semibold text-text-muted">
       <span>{title}</span>
       <span className="font-normal tabular-nums text-text-faint">{count}</span>
-      {extra ? <span className={`ml-auto text-act-xxs font-normal ${extra.warn ? "text-warning" : "text-text-faint"}`}>{extra.text}</span> : null}
+      {extra ? <span className={cn("ml-auto text-act-xxs font-normal", extra.warn ? "text-warning" : "text-text-faint")}>{extra.text}</span> : null}
     </div>
   );
 }

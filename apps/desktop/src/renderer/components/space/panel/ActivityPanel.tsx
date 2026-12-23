@@ -11,6 +11,7 @@ import { useStableDetail } from "./use-stable-detail";
 import { COORD_TAB, buildEvents, feedEvents, resolveParty, type SpaceEvent, type TabKey } from "../model/space-selectors";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import { panelOf, selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
+import { cn } from "../../ui/cn";
 
 const NO_KEYS: ReadonlySet<TabKey> = new Set();
 const NARROW_PANEL_MAX_WIDTH = 900;
@@ -39,9 +40,11 @@ const FilterChips = memo(function FilterChips({ detail, filter, onToggle }: { de
             title={awaiting ? `${name} · 等你决定` : name}
             aria-label={name}
             data-filter-chip={key}
-            className={`inline-flex rounded-act-md p-0.5 transition-[background-color,opacity] duration-(--motion-fast) [cursor:pointer] ${
-              pressed ? "bg-selected ring-1 ring-line-strong" : "hover:bg-hover-overlay"
-            } ${active && !pressed ? "opacity-45 hover:opacity-100" : ""}`}
+            className={cn(
+              "inline-flex rounded-act-md p-0.5 transition-[background-color,opacity] duration-(--motion-fast) [cursor:pointer]",
+              pressed ? "bg-selected ring-1 ring-line-strong" : "hover:bg-hover-overlay",
+              active && !pressed && "opacity-45 hover:opacity-100",
+            )}
             onClick={() => onToggle(key)}
           >
             <PartyAvatar party={party} spaceAvatar={detail.space.avatar} size={22} awaiting={awaiting} />

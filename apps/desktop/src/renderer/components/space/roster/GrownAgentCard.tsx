@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, Sparkles } from "lucide-react";
 import type { AgentRecord } from "@actspace/shared";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { KeepAgentDialog } from "./KeepAgentDialog";
 import { useGrownAgent } from "./use-grown-agent";
 
@@ -43,11 +44,11 @@ export function GrownAgentCard({ sessionId, onOpenRoster, className }: {
   const kept = grown.scope === "global";
 
   if (declined.has(grown.id) && !kept) {
-    return <p className={`rounded-act-md border border-line bg-surface-subtle px-3 py-2 text-act-sm text-text-muted ${className ?? ""}`}>没有留下，这条会话保持原样。</p>;
+    return <p className={cn("rounded-act-md border border-line bg-surface-subtle px-3 py-2 text-act-sm text-text-muted", className)}>没有留下，这条会话保持原样。</p>;
   }
   return (
-    <div className={`flex gap-3 rounded-act-lg border border-line bg-surface px-3 py-2.5 ${className ?? ""}`} data-grown-agent-card={grown.id}>
-      <span aria-hidden="true" className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-act-sm ${kept ? "bg-operational-soft text-operational" : "bg-info-soft text-info"}`}>
+    <div className={cn("flex gap-3 rounded-act-lg border border-line bg-surface px-3 py-2.5", className)} data-grown-agent-card={grown.id}>
+      <span aria-hidden="true" className={cn("mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-act-sm", kept ? "bg-operational-soft text-operational" : "bg-info-soft text-info")}>
         {kept ? <Check size={14} /> : <Sparkles size={14} />}
       </span>
       <div className="min-w-0 flex-1">

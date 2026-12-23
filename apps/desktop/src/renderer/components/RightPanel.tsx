@@ -35,6 +35,7 @@ import { useSessionNarrowInput } from "./space/model/use-session-engine";
 import { useFileFreshness } from "./right-panel/useFileFreshness";
 import { WorkspaceOperationBar } from "./right-panel/WorkspaceOperationBar";
 import { ErrorBoundary, RenderFailure } from "./ui/ErrorBoundary";
+import { cn } from "./ui/cn";
 
 const RIGHT_PANEL_CLASS = "flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-line bg-surface";
 // 右面板纵向两段：① tab 条（全宽）→ ② 内容。文件标签（本机图片）在内容上方多一条操作栏；
@@ -117,7 +118,7 @@ function isVisibleTab(tab: RightPanelTab, sessionId: string | null): boolean {
 function SideChatTabIcon({ status }: { status: SessionUiStatusKind | undefined }) {
   if (!status || status === "idle") return <GitFork size={12} aria-hidden="true" />;
   const meta = SESSION_STATUS_META[status];
-  return <span className={`inline-block ${meta.dotClass}`} role="img" aria-label={meta.label} />;
+  return <span className={cn("inline-block", meta.dotClass)} role="img" aria-label={meta.label} />;
 }
 
 function isDevelopmentTab(tab: RightPanelTab): boolean {

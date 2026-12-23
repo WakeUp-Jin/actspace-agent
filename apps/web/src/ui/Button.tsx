@@ -1,5 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { cx } from "./cx";
+import { cn } from "./cn";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 const VARIANTS: Record<ButtonVariant, string> = {
@@ -19,7 +19,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={cx(
+      className={cn(
         "inline-flex min-h-11 items-center justify-center gap-2 rounded-act-md px-4 text-act-base font-medium transition-colors duration-(--motion-fast) disabled:cursor-default disabled:opacity-45",
         VARIANTS[variant],
         block && "w-full",
