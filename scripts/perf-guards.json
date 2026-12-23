@@ -341,6 +341,18 @@
       ]
     },
     {
+      "id": "process-start-probe-nonblocking",
+      "what": "查进程启动时间不卡住进程：拿写锁、核对 Host 身份用不阻塞的问法，和同步的那个跑同一条命令、同样地读结果；问本进程时，第一个答案回来之前的调用共用一次探测。Host 拿管理租约之前没有同步启动的子进程，Windows 上那两次 PowerShell 同时跑，就绪之前启动的别的子进程都在一张表里（性能清单「启动」S12，6f0562cf、8305b321、14e8dbeb）",
+      "tests": [
+        { "file": "packages/session/session-persistence-jsonl/src/test/process-start.test.ts", "name": "the probe that does not block runs the same command with the same limits and reads the answer the same way" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/process-start.test.ts", "name": "questions about this process that arrive before the first answer share one probe, and the answer is kept for every later caller" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/process-start.test.ts", "name": "taking a lease asks without blocking, about this process and about the holder it finds" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/process-start-probes.test.ts", "name": "both probes give one start time for a live process, and none once it has exited" },
+        { "file": "packages/host/host-lock/src/test/launcher-probes.test.ts", "name": "the launcher takes its lock and verifies a Host's record without starting a child process synchronously" },
+        { "file": "scripts/test/platform.test.mjs", "name": "native: the Host starts no child process synchronously before it is ready; on Windows its two PowerShell launches run together and every other child is accounted for" }
+      ]
+    },
+    {
       "id": "plugin-import-tables",
       "what": "插件制品里同样的模块只解析一次：再次准入用记住的导入表（最多 1024 张），内置插件的导入表在构建时生成，Host 启动不解析模块、也不加载 TypeScript，某个 Agent 名下有自己写的插件时也一样（性能清单「启动」S1、S6）",
       "tests": [
