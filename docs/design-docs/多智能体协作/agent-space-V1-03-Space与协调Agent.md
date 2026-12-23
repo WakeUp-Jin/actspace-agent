@@ -2,7 +2,7 @@
 
 规定一个 Space 存成什么、成员怎么进来、协调 Agent 由什么组成、Space 怎么归档和删除。
 
-> 状态：**后端和界面已实现**（2026-12-03 写，12-04 用户确认；2026-12-04 后端做完）。概念来自 [概念决策](agent-space-概念决策.md) 的 A13、A14、A21–A24、B1–B16。用户确认过的事项（Q1–Q10，12-04）汇总在 [总览](agent-space-V1-01-总览.md) 第 8 节。
+概念来自[概念决策](agent-space-概念决策.md)的 A13、A14、A21–A24、B1–B16。
 
 ## 1. 目标
 
@@ -26,30 +26,12 @@
 └── received/            远程交付在本机的收件副本，按来源分目录
 ```
 
-`space.json` 的内容：
+`space.json` 的字段以 `packages/util/shared/src/space/space.ts` 的 `SpaceRecord` 为准。几条类型里读不出的规则：
 
-| 字段 | 含义 |
-| --- | --- |
-| `schemaVersion` | 文件版本，从 1 开始 |
-| `id`、`name`、`avatar` | `spc_` 开头的随机 id、名字、头像序号 |
-| `instructions` | 说明：给所有成员看的一段话，写目标和规矩（B4） |
-| `workDir` | 单个工作目录。创建时不填或修改时传 `null`，服务取默认工作区。服务把实际的绝对路径存到 Space 并传给协调 Agent 和共享该目录的本机成员，独立工作树保持原目录。未能取得默认目录时需手选。创建和修改时拒绝相对路径，旧数据里已有的相对路径照常读出，界面显示警告。 |
-| `coordinator` | 协调 Agent 的工作记录（会话 id）和它用的模型 |
-| `members` | 成员列表，每项见下表 |
-| `state` | `active` 或 `archived` |
-| `createdAt`、`archivedAt` | 创建时间、归档时间 |
-
-每个成员：
-
-| 字段 | 含义 |
-| --- | --- |
-| `agentId` | 是哪个 Worker Agent |
-| `sessionId` | 本地工作记录的会话 ID。远程成员定位须看实例地址和绑定，不能用本地会话方法直接操作 |
-| `addedBy` | 用户拉的，还是协调 Agent 拉的 |
-| `location` | `local` 或 `server`。后者有 `serverMode`，并可带名称快照、实例地址和成员绑定 |
-| `worktree` | 可选。本地 Worker 已获得独立工作树时才有 |
-| `permissionMode`、`permissionVersion` | 权限及其版本，远程写入以回执为准 |
-| `joinedAt` | 加入时间 |
+- `instructions` 是给所有成员看的一段话，写目标和规矩（B4）。
+- `workDir` 只有一个。创建时不填或修改时传 `null`，服务取默认工作区，未能取得默认目录时需手选。服务把实际的绝对路径存到 Space 并传给协调 Agent 和共享该目录的本机成员，独立工作树保持原目录。创建和修改时拒绝相对路径；已存的相对路径照常读出，界面显示警告。
+- 成员的 `sessionId` 是本地工作记录的会话 id。远程成员（`location: server`）定位须看实例地址和绑定，不能用本地会话方法直接操作；它的权限写入以回执为准。
+- 移出的成员在 `removedMembers` 里留名字快照，见[库](front-space-库.md)。Space 级的成员权限 `memberPermission` 见[成员权限](front-space-成员权限与审批托盘.md)。
 
 `space.json` 的更新在同一 Space 内排队，先写临时文件再改名。订阅与提议通过 `service-settings.json` 的域保存，详见[订阅](agent-space-V1-06-订阅.md)。
 
@@ -61,7 +43,7 @@
 space: { spaceId, role: "coordinator" | "worker" }
 ```
 
-- 这个字段创建后不变，所以放在文件头（做法和现有的 Harness 工程师标记一样，旧会话里没有它）。
+- 这个字段创建后不变，所以放在文件头（做法和 Harness 工程师标记一样）。
 - 有这个字段的会话不出现在普通的会话列表里，只在 Space 里显示。
 - 协调 Agent 和首位本地 Worker 使用 Space 的 `workDir`。其他本地 Worker 可能使用自己的工作树。
 - 一个 Worker Agent 在一个 Space 里只有一条（A23），太长了走现有的压缩。它进别的 Space，是另一条新的（A21）；可以同时在几个 Space 里干活（A22）。
@@ -145,9 +127,7 @@ A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读
 
 ## 6. 留下一个局部 Worker Agent
 
-沿用旧设计的 D12，加上 B15：
-
-- 局部的做完第一件事后，协调 Agent 用 `suggest_keep` 问一次用户。同一个 Agent 只问一次，由系统保证。
+- 协调 Agent 认为某个局部成员做得好、以后还用得上时，用 `suggest_keep` 向用户提议留下。同一个 Agent 只提议一次，由系统保证（B15）。
 - 它的标签页头部一直有「留下」按钮。
 - 用户点了留下，它变成全局的，进名册（[V1-02](agent-space-V1-02-Agent与名册.md) 第 6 节）。它在这个 Space 里的成员位置和工作记录不变。
 
@@ -179,38 +159,17 @@ A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读
 名册、Space、看板这些服务都是运行时里的全局插件，不放在 Electron 的界面层。原因：
 
 - Space 在所属 Host 上管理成员和消息。远程成员的会话由对端服务执行，跨服务边界见[成员和审批](../架构优化/服务边界-V2-04-Space成员和审批.md)。
-- 桌面端通过新增的一组界面接口访问它们，见 [接口与界面清单](front-space-V1-接口与界面清单.md)。
+- 桌面端通过一组界面接口访问它们，见[接口与界面清单](front-space-V1-接口与界面清单.md)。只有桌面端有 Space 的入口。
+- 会话侧插件能看到哪些全局服务由白名单决定：新的全局服务要加进 `core/runtime/src/harness/default-harness.ts` 的 `DEFAULT_HARNESS_SHARED_SERVICES`。
 
-第一版只有桌面端有 Space 的入口。
+## 10. 实现入口
 
-## 10. 要改的地方
+Space 服务在 `packages/space/space`（记录、成员、归档和删除、消息投递和结果通知），由 `core/runtime/src/startup/boot.ts` 在 `agent.runtime` 挂载后启动一次。「Space 插件」在 `packages/space/tool-space`。会话文件头的 `space` 字段在 `packages/session/session-journal`。
 
-| 位置 | 改什么 |
-| --- | --- |
-| 新包 `packages/space/space` | Space 服务 `SpaceManager`：记录、成员、归档和删除；消息投递和结果通知（V1-04）；启动由 `core/runtime/src/startup/boot.ts` 在 `agent.runtime` 挂载后调 `start()` 一次 |
-| 新包 `packages/space/tool-space` | 「Space 插件」`tools.space`：按角色加系统提示、注册工具、放入 Space 信息；协调 Agent 另带一份全局名册摘要（`space-roster` 补充，名册变了才更新） |
-| `packages/session/session-journal` | 文件头新增可选字段 `space`；摘要和列表带上它 |
-| 会话列表过滤 | 带 `space` 字段的会话不进普通列表（做法同 Harness 工程师的会话） |
-| 会话创建入口 | 能带上 `space` 和 `ownerAgentId` 创建 |
-| `home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `spaces/` |
+### 10.1 几条做法
 
-### 10.1 实现时定下的做法
+**Space 会话只读（归档、被移除、已删除）。** 准入是 `space.service` 上的一个视图（`agent-service/src/admission.ts` 定义，错误码 `SPACE_ARCHIVED`、`SPACE_GONE`、`SPACE_NOT_MEMBER`），按 Space 当前记录判断，不看会话的归档标志。拦的入口：`submit`、`resume`、`wakeSession`、`submitTask`、`rewindAndSubmit`、`taskCommand`（快照和停止放行）；`wakePendingSessions` 遇到只读会话直接跳过，不报错。准入先于「会话被占住（hold）」的检查，所以用户看到的是写明原因的拒绝文字，而不是 `SESSION_BUSY`。Host 的 `AgentService`（`ManagedRuns`）在调用时才查 `space.service`（不能反向注入，会成环）。没有 Space 服务的 Host 放行。普通会话和没有 `space` 文件头的会话不受影响。
 
-**Space 会话只读（归档、被移除、已删除）。** 准入是 `space.service` 上的一个视图（`agent-service/src/admission.ts` 定义，错误码 `SPACE_ARCHIVED`、`SPACE_GONE`、`SPACE_NOT_MEMBER`），按 Space 当前记录判断，不看会话的归档标志。拦的入口：`submit`、`resume`、`wakeSession`、`submitTask`、`rewindAndSubmit`、`taskCommand`（快照和停止放行）；`wakePendingSessions` 遇到只读会话直接跳过，不报错。准入先于“会话被占住（hold）”的检查，所以用户看到的是写明原因的拒绝文字，而不是 `SESSION_BUSY`。Host 的 `AgentService`（`ManagedRuns`）在调用时才查 `space.service`（不能反向注入，会成环）。没有 Space 服务的 Host 放行。普通会话和没有 `space` 文件头的会话不受影响。
+**工作树**。第 3 节的隔离依赖可选的 `WORKTREE_HOST_PORT_ID`。只查到测试注入，没找到生产 Host 注册，不能预设自动隔离。创建成功时上下文附工作树说明。移除成员或删除 Space 不清理该工作树，见[技术债](../../exec-plans/tech-debt-tracker.md)「Space 工作树」。
 
-**工作树**。第 3 节的隔离依赖可选的 `WORKTREE_HOST_PORT_ID`。[启动代码](../../../packages/core/runtime/src/startup/boot.ts)按需取端口，[工作区服务](../../../packages/workspace/workspace/src/workspace-git-context-service.ts)提供工厂。当前查到测试注入，未找到生产 Host 注册，不能预设自动隔离。创建成功时上下文附工作树说明。移除成员或删除 Space 不负责清理该工作树，详见[待核实项](../../exec-plans/tech-debt-tracker.md)。
-
-**删除 Space。** 会话归档和文件保留范围见上文归档与删除对照表。远程成员的会话归所属服务管理。
-
-**Space 补充上下文。** 角色提示和 Space 信息用同一个按 scope 的上下文来源，经 `context.assembly` 输出。工具按角色固定。协调 Agent 的 `space-roster` 按 Agent id 升序排列，内容变化时才追加。模型选择会将 `connectionId` 传给 `runs.configure`，保存和恢复见[Agent 与名册](agent-space-V1-02-Agent与名册.md)。
-
-## 11. 核实结果
-
-| 事实 | 位置 |
-| --- | --- |
-| 文件头已有「可选字段、旧会话没有」的先例，并且列表按它过滤 | `session-journal/src/header.ts` 的 `harnessEngineer`、`util/shared/src/session-list-page.ts` |
-| 创建会话的入口已经接受工作目录和工作树参数 | `core/runtime/src/session/session-controller.ts` 的 `create` |
-| 全局插件可以自己创建会话、往会话里提交任务 | `harness-engineer/src/plugin.ts`，用的是 `AgentApplication` |
-| 「全局服务 + 会话侧工具插件」是现有的搭配 | 后台任务（`background-tasks`）、统计（`stats`） |
-| 会话侧插件能看到哪些全局服务由一份白名单决定，新服务要加进去 | `core/runtime/src/harness/default-harness.ts` 的 `DEFAULT_HARNESS_SHARED_SERVICES` |
-| 「补充上下文」文字变了才追加新版本，压缩后重新挂最新一版 | [上下文引擎设计](../上下文管理引擎设计/agent-context-engine.md)，先例是 `context-background-tasks` |
+**模型选择。** 模型选择会将 `connectionId` 传给 `runs.configure`，保存和恢复见[Agent 与名册](agent-space-V1-02-Agent与名册.md)第 4 节。

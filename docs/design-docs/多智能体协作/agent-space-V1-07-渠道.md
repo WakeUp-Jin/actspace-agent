@@ -2,11 +2,11 @@
 
 规定飞书、邮件、GitHub 这类有账号的来源怎么从 Space 里挪到全局设置，成为「渠道」：接入一次，再选消息送到哪个 Space。
 
-> 状态：**设计已确认，已实现**（2026-12-05 写，实现记录见 [history](../../histories/2026-12/20261205-1508-channels-settings.md)）。起因是手动验收时添加飞书要起两次名字（订阅一个、账号一个），表单也太长。讨论结论和细节都已由用户确认，视觉以已实现的 设置 › 渠道 为准（`apps/desktop/src/renderer/components/settings/channels/`），设计稿已删除。本文改写了 [V1-06 订阅](agent-space-V1-06-订阅.md) 第 4、9 节的部分做法，以及 [界面规范](front-space-V1-界面规范.md) 第 11、11.1、16 节。实现后这三处要同步改。
+视觉以已实现的「设置 › 渠道」为准（`apps/desktop/src/renderer/components/settings/channels/`）。渠道和托管订阅以本文为主文，[V1-06 订阅](agent-space-V1-06-订阅.md)第 4、9 节和[界面规范](front-space-V1-界面规范.md)第 11、16 节与本文一致。
 
 ## 1. 目标
 
-1. 用户只需要理解一件事：**在设置里接入一次飞书，再选它的消息送到哪个 Space。**不再有「订阅名」「来源账号」两个名字，也不用弹窗。
+1. 用户只需要理解一件事：**在设置里接入一次飞书，再选它的消息送到哪个 Space。**没有「订阅名」「来源账号」两个名字，也不用弹窗。
 2. 接入页默认只露出必须填的内容（飞书只有 App ID、App Secret、送到哪个 Space），其余的收进「高级设置」。
 3. 一条外部消息只进一个 Space，不会两个协调 Agent 同时回复。
 4. 定时和 Webhook 是某个 Space 自己的事，仍在 Space 里建，做法不变。
@@ -15,10 +15,10 @@
 
 | 类型 | 来源 | 判断方法 | 在哪管理 |
 | --- | --- | --- | --- |
-| **渠道** | 飞书、邮件、GitHub | 来源的账号字段表不空（`configSchema.account.length > 0`），和现在「来源账号」页的判断一样，不新增标记 | 全局设置「渠道」页 |
-| **触发器** | 定时、Webhook | 没有账号 | Space 设置「订阅」页，和现在一样 |
+| **渠道** | 飞书、邮件、GitHub | 来源的账号字段表不空（`configSchema.account.length > 0`），没有单独的标记 | 全局设置「渠道」页 |
+| **触发器** | 定时、Webhook | 没有账号 | Space 设置「订阅」页 |
 
-渠道就是现在的「来源账号」加上「送到哪个 Space」和这个渠道的过滤条件。账号和渠道是一一对应的，界面上只叫「渠道」。
+渠道就是来源账号加上「送到哪个 Space」和这个渠道的过滤条件。账号和渠道是一一对应的，界面上只叫「渠道」。
 
 ## 3. 已定的规则
 
@@ -51,7 +51,7 @@
 
 `name` 在保存时可以不给，不给就按 C6 自动生成并存下来。之后 App ID、邮箱这些标识再改，名字不跟着变。
 
-**实现时定下的做法**（2026-12-05）：
+**几条做法**：
 
 - `saveChannel` 按整张表单处理：`routes`、`filter` 不传就是清空，`replyAllowed` 不传按开，只有密钥不传表示保持原样。
 - 自动名字的 `nameFrom` 字段名以 id 结尾（不分大小写）时取前 8 位，否则取全值。
@@ -89,46 +89,39 @@
 | 邮件 | 不分流 | — | 只有这一条 |
 
 - 飞书私聊的 `chat_id` 不会出现在「按群指定」里，所以私聊总是进默认 Space。
-- 飞书的过滤要新增 `excludeChats`：命中就不收。它只出现在托管订阅里，不在字段表里，用户看不到。
+- 飞书的过滤有 `excludeChats`：命中就不收。它只出现在托管订阅里，不在字段表里，用户看不到。
 - GitHub 的仓库都被指定走了时，默认 Space 那条托管订阅不建（`repositories` 不能为空）。
 - 指定的 Space 和默认 Space 是同一个时，等于没指定，保存时把这一项去掉。
 
-## 6. 接口变化
+## 6. 接口
 
 ### 6.1 来源的字段表（`@actspace/shared` 的 `space/subscription.ts`）
 
-| 加什么 | 用处 |
-| --- | --- |
-| `SourceField.advanced?: boolean` | 为真时画在「高级设置」里 |
-| `SourceDefinition.channel?: { nameFrom: string; route?: { label: string; field: string; targets: "source" \| "field" } }` | 只有渠道类来源有。`nameFrom`：自动名字取哪个账号字段。`route`：按什么分流。`label` 是界面上的「群」「仓库」；`field` 是托管订阅里放分流条件的过滤字段（`chats`、`repositories`）；`targets` 说可选项从哪来，`source` 表示问来源要（飞书），`field` 表示取表单里那个列表字段的值（GitHub） |
-| `SourceDefinition.accountPresets?: { suffixes: string[]; values: Record<string, SpaceJsonValue> }[]` | 按邮箱后缀预填账号字段（C9）。由来源自己声明，界面不写死任何邮箱服务器 |
-| `SourcePlugin.routeTargets?(account): Promise<{ key: string; label: string }[]>` | `targets: "source"` 的来源实现：飞书列出机器人所在的群 |
+来源在自己的定义里声明：哪些字段画在「高级设置」里（`advanced`）；是不是渠道类来源、自动名字取哪个账号字段、按什么分流（`channel`）；按邮箱后缀预填哪些账号字段（`accountPresets`，C9，界面不写死任何邮箱服务器）；分流的可选项从哪来（飞书由来源的 `routeTargets` 列出机器人所在的群，GitHub 取表单里仓库列表的值）。类型见 `packages/util/shared/src/space/subscription.ts`。
 
 各来源的字段表：
 
 | 来源 | 外面的（必填） | 高级设置 |
 | --- | --- | --- |
-| 飞书 | App ID、App Secret | 限定发送人 open_id。`chats` 从字段表里拿掉，改由分流管 |
+| 飞书 | App ID、App Secret | 限定发送人 open_id。`chats` 不在字段表里，由分流管 |
 | 邮件 | 邮箱地址、授权码、发信人白名单 | IMAP 服务器、端口、TLS；SMTP 服务器、端口、TLS |
 | GitHub | GitHub 用户名、访问令牌、仓库 | 事件、只收 @ 我的、限定发送人 |
 
 「消息送到」「按群指定 / 按仓库指定」「允许回复」「名字」是渠道页固定都有的部分，不写在字段表里。
 
-邮件的预填表放在 `im-email` 里：qq.com 和 foxmail.com、163.com、126.com、yeah.net、gmail.com、icloud.com 和 me.com。Outlook 只支持 OAuth，第一版本来就用不了，不放进表里。
+邮件的预填表放在 `im-email` 里：qq.com 和 foxmail.com、163.com、126.com、yeah.net、gmail.com、icloud.com 和 me.com。Outlook 只支持 OAuth，用不了，不放进表里。
 
 ### 6.2 订阅服务（`SubscriptionService`）
 
-| 变化 | 说明 |
+| 方法 | 说明 |
 | --- | --- |
-| `listAccounts` → `listChannels(): ChannelView[]` | 渠道记录加状态：`connected`、`connecting`、`error`（带原因）、`idle`（还没选 Space）、`space-archived`（默认 Space 已归档）。状态取这个账号上报的健康状况 |
-| `saveAccount` → `saveChannel(input)` | 输入是账号字段、密钥、`spaceId`（必填）、`routes`、`filter`、`replyAllowed`、`name?`。保存后同步托管订阅 |
-| `deleteAccount` → `deleteChannel(id)` | 删掉渠道、密钥和它的全部托管订阅。不再因为「有订阅在用」而拒绝 |
-| 新增 `routeTargets(kind, account): { key, label }[]` | 「按群指定」用。没保存过的渠道也能调，用表单里填的凭据；已保存的渠道，密钥留空时用存着的密钥 |
+| `listChannels(): ChannelView[]` | 渠道记录加状态：`connected`、`connecting`、`error`（带原因）、`idle`（还没选 Space）、`space-archived`（默认 Space 已归档）。状态取这个账号上报的健康状况 |
+| `saveChannel(input)` | 输入是账号字段、密钥、`spaceId`（必填）、`routes`、`filter`、`replyAllowed`、`name?`。保存后同步托管订阅 |
+| `deleteChannel(id)` | 删掉渠道、密钥和它的全部托管订阅。不因为「有订阅在用」而拒绝 |
+| `routeTargets(kind, account): { key, label }[]` | 「按群指定」用。没保存过的渠道也能调，用表单里填的凭据；已保存的渠道，密钥留空时用存着的密钥 |
 | `create`、`update`、`delete` | 拒绝渠道类来源和托管订阅。Space 里只能建定时和 Webhook |
-| `list(spaceId)` | 照旧返回全部订阅，托管订阅带 `managedBy`，界面据此分到「接到这里的渠道」那一组 |
+| `list(spaceId)` | 返回全部订阅，托管订阅带 `managedBy`，界面据此分到「接到这里的渠道」那一组 |
 | `propose` | 渠道类来源直接拒绝，错误写给协调 Agent 看（第 8 节） |
-
-桌面端的 IPC（`space-ipc.ts`、`guards.ts`、`desktop-bridge/contract.ts`）、渲染层的 `api/subscriptions.ts` 和 mock 跟着改名。
 
 ### 6.3 飞书
 
@@ -181,7 +174,7 @@
 | 元素 | 显示什么 | 能做什么 |
 | --- | --- | --- |
 | 页头 | 标题「订阅」，没有说明行 | — |
-| 分组「定时与 Webhook」 | 计数，右边「+ 新建」。列表和现在一样（图标块、名字加状态、第二行、开关、编辑），只是不含托管订阅 | 新建、编辑、开关。「新建」的选来源只剩定时和 Webhook 两张卡 |
+| 分组「定时与 Webhook」 | 计数，右边「+ 新建」。列表每行是图标块、名字加状态、第二行、开关、编辑，不含托管订阅 | 新建、编辑、开关。「新建」的选来源只有定时和 Webhook 两张卡 |
 | 分组「接到这里的渠道」 | 标题旁小字「在 设置 › 渠道 里管理」。每个托管订阅一行：图标块、渠道名加状态标签、第二行「默认送到这里」或「这些群送到这里：A、B」（GitHub 写仓库），右边「去设置」 | 「去设置」打开全局设置的渠道页，直接进这个渠道的编辑页 |
 | 空 | 「还没有渠道送到这里。」，右边「去设置接入」 | 打开全局设置的渠道页 |
 
@@ -201,20 +194,6 @@
 ## 9. 旧数据
 
 按[服务边界 V1-03](../架构优化/服务边界-V1-03-启动退出和密钥.md)，启动不导入旧文件，不删除旧订阅、密钥或待处理提议，也不写迁移标记。
-
-## 10. 要改的地方
-
-| 位置 | 改什么 |
-| --- | --- |
-| `packages/util/shared/src/space/subscription.ts` | 第 4、6.1、6.2 节的类型 |
-| `packages/im/subscription` | 渠道记录、托管订阅的同步、`listChannels` / `saveChannel` / `deleteChannel` / `routeTargets`、Space 接口拒绝渠道类、`propose` 拒绝渠道类、`forgetSpace` 清理；`texts.ts` 加新文案 |
-| `packages/im/im-feishu` | 字段表去掉 `chats`、标 `advanced`；`channel`；`routeTargets`；`excludeChats`；`test` 的返回文字 |
-| `packages/im/im-email` | 字段表标 `advanced`；`channel`；`accountPresets` |
-| `packages/im/im-github` | 字段表标 `advanced`；`channel`（按仓库） |
-| `packages/space/tool-space` | `propose_subscription` 说明、协调 Agent 提示里那句 |
-| `apps/desktop/src/main/ipc/direct.ts`、`ipc/guards.ts`、`packages/util/shared/src/desktop-bridge/contract.ts` | 渠道接口 |
-| `apps/desktop/src/renderer` | `settings/source-accounts/` 改成渠道页和接入页；设置导航；Space 订阅页分两组、选来源只剩两种、表单去掉账号字段；外部事件卡片的跳转；mock 和测试 |
-| 文档 | V1-06 第 4、9、11.1 节；界面规范第 11、11.1、16 节；接口与界面清单；本专题 README；发布记录 |
 
 ## 11. 不做
 
