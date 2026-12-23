@@ -138,12 +138,16 @@ async function main() {
   if (prepareOnly) return;
 
   // 排查内存 / CPU 时用：ACTSPACE_INSPECT_MAIN=9229 pnpm dev。主进程 inspector 监听 127.0.0.1:9229，
-  // 界面进程的 Chrome 调试端口是它 +1（9230）；两者都只绑本机。
+  // 界面进程的 Chrome 调试端口是它 +1（9230），本机服务进程的 inspector 是它 +2（9231）；三个都只绑本机。
+  // 服务进程的端口经 ACTSPACE_INSPECT_SERVICE 交给主进程，由它在启动服务进程时加上；启动前自己设置的值优先。
   const inspectPort = process.env.ACTSPACE_INSPECT_MAIN;
-  const inspectArgs = inspectPort && /^\d+$/.test(inspectPort)
+  const inspecting = Boolean(inspectPort && /^\d+$/.test(inspectPort));
+  const inspectArgs = inspecting
     ? [`--inspect=127.0.0.1:${inspectPort}`, `--remote-debugging-port=${Number(inspectPort) + 1}`, "--remote-debugging-address=127.0.0.1"]
     : [];
-  if (inspectArgs.length > 0) console.log(`[dev-runtime] main inspector on 127.0.0.1:${inspectPort}, renderer debugging on 127.0.0.1:${Number(inspectPort) + 1}`);
+  const serviceInspectPort = process.env.ACTSPACE_INSPECT_SERVICE ?? (inspecting ? String(Number(inspectPort) + 2) : undefined);
+  if (inspecting) console.log(`[dev-runtime] main inspector on 127.0.0.1:${inspectPort}, renderer debugging on 127.0.0.1:${Number(inspectPort) + 1}`);
+  if (serviceInspectPort) console.log(`[dev-runtime] local service inspector on 127.0.0.1:${serviceInspectPort}`);
 
   // 开发版默认不碰真实数据：主目录和桌面端目录都指向开发专用位置；启动前自己设置的值优先。
   const devDirectories = resolveDevDirectories({ env: process.env, homeDir: homedir(), platform: process.platform });
@@ -161,6 +165,7 @@ async function main() {
       ACTSPACE_DESKTOP_DATA_DIR: devDirectories.desktopData,
       ACTSPACE_DEV_APP_NAME: identity.appName,
       ACTSPACE_DEV_APP_ID: identity.appId,
+      ...(serviceInspectPort ? { ACTSPACE_INSPECT_SERVICE: serviceInspectPort } : {}),
     },
     stdio: "inherit",
   });

@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -14,6 +15,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import { PROCESSES, compareProcess, measureDesktopMain } from "../check-startup-budget.mjs";
+import { MAIN_PROBE, SERVICE_PROBE } from "../diagnostics/heap-monitor/probes.mjs";
 
 const win = process.platform === "win32";
 const mac = process.platform === "darwin";
@@ -675,5 +677,134 @@ if (archive || process.env.ACTSPACE_TEST_DESKTOP === "1") {
       const { problems } = compareProcess(measured, budget.desktopMain, PROCESSES.desktopMain);
       assert.deepEqual(problems, [], "启动预算超了（修法见 scripts/check-startup-budget.mjs 开头）：\n" + problems.join("\n"));
     });
+  }
+
+  // The recorder attaches to a development build: a packaged app opens no inspector for its service.
+  // What an exiting process does with an attached debugger is Electron's own behaviour, and plain Node
+  // behaves differently, so these run against the real app on each platform.
+  if (!archive) {
+    test("native: the memory recorder records the local service next to the main process, and the app still quits while it is attached", async t => {
+      const { cwd, env } = await fixture(t);
+      const base = await consecutiveFreePorts(3);
+      const out = join(cwd, "录制");
+      // What `ACTSPACE_INSPECT_MAIN=<base> pnpm dev` passes on (scripts/run-electron-dev.mjs).
+      const ports = { ...env, ACTSPACE_INSPECT_MAIN: String(base), ACTSPACE_INSPECT_SERVICE: String(base + 2) };
+      let log = "";
+      const recorder = spawn(process.execPath, [resolve("scripts/diagnostics/heap-monitor/monitor.mjs"), out], { cwd, env: ports, stdio: ["ignore", "pipe", "pipe"] });
+      for (const stream of [recorder.stdout, recorder.stderr]) stream.setEncoding("utf8").on("data", text => { log += text; });
+      const recorded = once(recorder, "close");
+      const electron = createRequire(join(desktop, "package.json"))("electron");
+      const app = spawn(electron, [`--inspect=127.0.0.1:${base}`, `--remote-debugging-port=${base + 1}`, "--remote-debugging-address=127.0.0.1", desktop], {
+        cwd, env: { ...ports, ACTSPACE_VERIFY_DESKTOP: "1" }, stdio: ["ignore", "ignore", "pipe", "ipc"], timeout: 120_000,
+      });
+      app.stderr.setEncoding("utf8").on("data", text => { log += text; });
+      t.after(() => { for (const child of [app, recorder]) if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL"); });
+      const exited = once(app, "close");
+      const [message] = await Promise.race([once(app, "message"), exited]);
+      assert.equal(message?.kind, "desktop-ready", "Desktop exited before reporting a ready window\n" + log);
+      // A process waits for an attached debugger to disconnect before it exits. A recorder that holds on
+      // keeps the main process from ever exiting, or keeps the service from exiting until the desktop gives
+      // up on it after 35 seconds and reports a failure. A clean quit is not instant either: on its way out
+      // Chromium waits up to 10 seconds for its network process to exit, and on a busy macOS runner a clean
+      // quit has taken 12.5 seconds. So this waits for most of those 35 seconds.
+      const late = delay(30_000, "still running", { ref: false });
+      assert.deepEqual(await Promise.race([exited, late]), [0, null], "The app did not quit while the recorder was attached\n" + log);
+      assert.deepEqual(await Promise.race([recorded, late]), [0, null], "The recorder did not finish when the app quit\n" + log);
+      const rows = (await readFile(join(out, "samples.jsonl"), "utf8")).trim().split("\n").map(row => JSON.parse(row));
+      const last = rows.findLast(row => row.service);
+      assert.ok(last, "No sample has the service's memory\n" + log);
+      assert.equal(last.service.pid, message.host);
+      assert.ok(last.service.rss > 0 && last.service.heapUsed > 0 && last.serviceLagMs >= 0, JSON.stringify(last));
+      // Both were about to exit when their last stretch of allocation samples was saved.
+      for (const name of ["main", "service"]) {
+        const profile = JSON.parse(await readFile(join(out, name + "-001.heapprofile"), "utf8"));
+        assert.ok(profile.samples.length > 0, name + " has no allocation samples\n" + log);
+      }
+    });
+
+    test("native: the memory recorder stops measuring a process once the process has begun to exit", async t => {
+      const { cwd, env } = await fixture(t);
+      const base = await consecutiveFreePorts(3);
+      let log = "";
+      const electron = createRequire(join(desktop, "package.json"))("electron");
+      const app = spawn(electron, [`--inspect=127.0.0.1:${base}`, desktop], {
+        cwd, env: { ...env, ACTSPACE_INSPECT_SERVICE: String(base + 2), ACTSPACE_VERIFY_DESKTOP: "1" }, stdio: ["ignore", "ignore", "pipe", "ipc"], timeout: 120_000,
+      });
+      app.stderr.setEncoding("utf8").on("data", text => { log += text; });
+      t.after(() => { if (app.exitCode === null && !app.signalCode) app.kill("SIGKILL"); });
+      const exited = once(app, "close");
+      const ready = Promise.race([once(app, "message"), exited]);
+      // An Electron process that has dropped its internal state still runs what an attached debugger sends,
+      // and an interface that reads that state then crashes the process instead of answering. So the
+      // recorder's question calls nothing once the process has begun to exit. Ask at the last moment there is.
+      const asked = Promise.all([askWhileRunningAndAfterCleanup(base, MAIN_PROBE, exited), askWhileRunningAndAfterCleanup(base + 2, SERVICE_PROBE, exited)]);
+      const [message] = await ready;
+      assert.equal(message?.kind, "desktop-ready", "Desktop exited before reporting a ready window\n" + log);
+      const [main, service] = await asked;
+      assert.deepEqual(await Promise.race([exited, delay(30_000, "still running", { ref: false })]), [0, null], "The app did not quit cleanly\n" + log);
+      for (const [name, answers] of [["main process", main], ["service", service]]) {
+        const told = `${JSON.stringify(answers)}\n${log}`;
+        assert.equal(typeof answers.running, "string", `The ${name} did not answer while it ran: ${told}`);
+        assert.deepEqual(answers.afterCleanup?.result?.result, { type: "object", subtype: "null", value: null }, `The ${name} was measured after it had begun to exit: ${told}`);
+      }
+      assert.ok(JSON.parse(main.running).main.rss > 0 && JSON.parse(main.running).processes.length > 0, main.running);
+      assert.ok(JSON.parse(service.running).pid === message.host && JSON.parse(service.running).rss > 0, service.running);
+    });
+  }
+}
+
+/**
+ * Attaches a debugger to the Node process on `port` and evaluates `expression` there twice: while the process
+ * runs (`running`, the value), and after the process has finished its cleanup (`afterCleanup`, the whole reply).
+ * A process that was asked to announce its exit waits for the debugger to disconnect after its cleanup.
+ * What did not come is `undefined`; `gone` settles when there is no longer a process to wait for.
+ */
+async function askWhileRunningAndAfterCleanup(port, expression, gone) {
+  let target, waiting = true;
+  void gone.then(() => { waiting = false; });
+  while (!target && waiting) {
+    target = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) }).then(response => response.json()).then(list => list[0], () => undefined);
+    if (!target) await delay(50);
+  }
+  if (!target) return { trouble: "no debugger to attach to" };
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  let open = true, nextId = 1;
+  const closed = once(socket, "close").then(() => { open = false; });
+  await Promise.race([once(socket, "open"), closed]);
+  const message = wanted => new Promise(done => socket.addEventListener("message", function listen(event) {
+    const data = JSON.parse(event.data);
+    if (!wanted(data)) return;
+    socket.removeEventListener("message", listen);
+    done(data);
+  }));
+  const ask = () => {
+    const id = nextId++;
+    const answered = message(data => data.id === id);
+    socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, includeCommandLineAPI: true, returnByValue: true } }));
+    return Promise.race([answered, closed]);
+  };
+  // The debugger is reachable before the app has set up its modules: until then `require("electron")` throws.
+  let running, trouble;
+  while (open && running === undefined) {
+    const reply = await ask();
+    if (typeof reply?.result?.result?.value === "string") running = reply.result.result.value;
+    else { trouble ??= reply; await delay(50); }
+  }
+  const exiting = message(data => data.method === "NodeRuntime.waitingForDisconnect");
+  if (open) socket.send(JSON.stringify({ id: nextId++, method: "NodeRuntime.notifyWhenWaitingForDisconnect", params: { enabled: true } }));
+  await Promise.race([exiting, closed]);
+  const afterCleanup = open ? await ask() : undefined;
+  socket.close();
+  return { running, afterCleanup, trouble };
+}
+
+async function consecutiveFreePorts(count) {
+  const free = port => new Promise(done => {
+    const server = createServer();
+    server.once("error", () => done(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
+  });
+  for (let base = 20_000 + Math.floor(Math.random() * 20_000); ; base += count) {
+    if ((await Promise.all(Array.from({ length: count }, (_, index) => free(base + index)))).every(Boolean)) return base;
   }
 }
