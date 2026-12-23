@@ -3,9 +3,13 @@
 // base checks run that way. Reading `dist` instead means skipping there, and reporting mismatches that are
 // not in the checkout whenever the build is older than the source.
 //
-// Node evaluates the catalog module and the manifests it imports. Three rules stand in for the build:
-//   - a relative `./x.js` is the `./x.ts` next to it;
-//   - `@actspace/<package>/<subpath>` goes through that package's `exports`, and from `dist/x.js` to `src/x.ts`;
+// Node evaluates the catalog module and everything it imports: the manifests, and what they import in turn.
+// A manifest that takes one constant from the root of a package has every file that root reaches evaluated.
+// Three rules stand in for the build:
+//   - a relative import is the TypeScript file that package's own compiler takes. `./x.js` is `./x.ts`.
+//     `./x`, which is how a package compiled to CommonJS writes it, is `./x.ts`, or else `./x/index.ts`;
+//   - `@actspace/<package>` and `@actspace/<package>/<subpath>` go through that package's `exports`, and from
+//     `dist/x.js` to `src/x.ts`;
 //   - the root of `@actspace/cordis-adapter` is its `src/manifest.ts`. Manifests take `defineBuiltinPluginManifest`
 //     from the package root, and the root's index also loads the Cordis runtime, an npm dependency.
 // Everything else is refused, installed or not, so the result is the same on every machine. The error names
@@ -76,10 +80,12 @@ export async function loadPluginCatalogFromSource(repoRoot) {
       const parent = context.parentURL?.startsWith("file:") ? fileURLToPath(context.parentURL) : undefined;
       if (parent === undefined || !inSource(parent)) return nextResolve(specifier, context);
       if (nodeModule.isBuiltin(specifier)) return nextResolve(specifier, context);
-      const refuse = why => new Error(`${label(parent)} imports "${specifier}", ${why}. The plugin catalog is read without node_modules and without a build: the catalog and the manifests it imports can import relative files, Node built-ins, and other workspace packages through a subpath their package.json exports from dist (the source next to it is read instead).`);
+      const refuse = why => new Error(`${label(parent)} imports "${specifier}", ${why}. The plugin catalog is read without node_modules and without a build: the catalog, the manifests and what they import in turn can import relative files, Node built-ins, and other workspace packages through an entry their package.json exports from dist (the source next to it is read instead).`);
       if (specifier.startsWith(".")) {
-        const file = resolve(dirname(parent), specifier.replace(/\.js$/, ".ts"));
-        if (!inSource(file) || !existsSync(file)) throw refuse(`but ${label(file)} does not exist`);
+        const target = resolve(dirname(parent), specifier);
+        const candidates = /\.[jt]s$/.test(specifier) ? [target.replace(/\.js$/, ".ts")] : [`${target}.ts`, join(target, "index.ts")];
+        const file = candidates.find(candidate => inSource(candidate) && existsSync(candidate));
+        if (file === undefined) throw refuse(candidates.length === 1 ? `but ${label(candidates[0])} does not exist` : `but neither ${label(candidates[0])} nor ${label(candidates[1])} exists`);
         return found(file);
       }
       const [, name, subpath] = /^(@[^/]+\/[^/]+)(?:\/(.+))?$/.exec(specifier) ?? [];

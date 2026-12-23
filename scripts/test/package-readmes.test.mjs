@@ -192,6 +192,30 @@ test("an import list of only types is dropped, not loaded", async () => {
   });
 });
 
+// 编译成 CommonJS 的包（`@actspace/shared`）源码里的相对导入不带扩展名：`./x` 是 `x.ts`，没有这个文件时是 `x/index.ts`。
+// manifest 从这种包的包根拿一个常量，读清单时就要照这个包自己的写法把它的源码读完。
+test("a relative import without an extension is the .ts file, or else the index.ts of the directory", async () => {
+  const sources = {
+    "packages/alpha/lib-b/package.json": JSON.stringify({ name: "@actspace/lib-b", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js", default: "./dist/index.js" } } }),
+    "packages/alpha/lib-b/src/index.ts": 'export * from "./title";\nexport * from "./switches";\n',
+    "packages/alpha/lib-b/src/title.ts": 'export const TITLE: string = "工具 A";\n',
+    // 文件和目录同名时 tsc 取文件。
+    "packages/alpha/lib-b/src/title/index.ts": 'export const TITLE: string = "目录里的";\n',
+    // 名字里有点的也是没带扩展名：`@actspace/shared` 里有 `./generated/model-catalog.generated`。
+    "packages/alpha/lib-b/src/switches/index.ts": 'export { ENABLED } from "./enabled.generated";\n',
+    "packages/alpha/lib-b/src/switches/enabled.generated.ts": "export const ENABLED: boolean = false;\n",
+    "packages/alpha/tool-a/src/manifest.ts": [
+      'import { defineBuiltinPluginManifest } from "@actspace/cordis-adapter";',
+      'import { ENABLED, TITLE } from "@actspace/lib-b";',
+      'export const manifest = defineBuiltinPluginManifest({ id: "tool-a", display: { title: TITLE, defaultEnabled: ENABLED } });',
+    ].join("\n"),
+  };
+  await withSourceRepo({ sources }, async (root) => {
+    const { catalog } = await loadPluginCatalogFromSource(root);
+    assert.deepEqual(catalog[0].manifest.display, { title: "工具 A", defaultEnabled: false });
+  });
+});
+
 test("what a manifest imports has to be readable without node_modules or a build; the failure names the import", async () => {
   const importing = specifier => `import "${specifier}";\nexport const manifest = { id: "tool-a" };\n`;
   for (const [specifier, reason] of [
@@ -199,6 +223,7 @@ test("what a manifest imports has to be readable without node_modules or a build
     ["@actspace/ghost/manifest", /packages\/alpha\/tool-a\/src\/manifest\.ts imports "@actspace\/ghost\/manifest", which is not a workspace package/],
     ["@actspace/cordis-adapter/codec", /packages\/alpha\/tool-a\/src\/manifest\.ts imports "@actspace\/cordis-adapter\/codec", which @actspace\/cordis-adapter does not export/],
     ["./missing.js", /packages\/alpha\/tool-a\/src\/manifest\.ts imports "\.\/missing\.js", but packages\/alpha\/tool-a\/src\/missing\.ts does not exist/],
+    ["./missing", /packages\/alpha\/tool-a\/src\/manifest\.ts imports "\.\/missing", but neither packages\/alpha\/tool-a\/src\/missing\.ts nor packages\/alpha\/tool-a\/src\/missing\/index\.ts exists/],
   ]) {
     await withSourceRepo({ sources: { "packages/alpha/tool-a/src/manifest.ts": importing(specifier) } }, async (root) => {
       await assert.rejects(loadPluginCatalogFromSource(root), reason);
