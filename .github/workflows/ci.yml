@@ -37,10 +37,12 @@ on:
 permissions:
   contents: read
 
-# 同一个 PR 连续推送只保留最后一次；main 上的每个 push 都完整跑完。
+# 同一个 PR 连续推送、main 上连续合并，都只保留最后一次：连着合几个 PR 时，旧提交的运行会占满 runner，让后面的全部排队。
+# main 上每次都跑全部 job，发布也只认最新提交，所以取消旧的不会漏测最终代码；代价是红了不能直接看出是哪次合并引起的。
+# 手动触发按 run_id 分组，不取消别的运行，也不被取消。
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   # 判断这次 PR 是否只改了没有任何 job 会读的文档，规则和上面 push.paths 一致。
