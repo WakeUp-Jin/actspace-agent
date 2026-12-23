@@ -6,7 +6,7 @@
 
 `scripts/contract-matrix/source-registry.mjs` 明确列出 package、manifest、Service metadata、组合与验证来源；领域事件的声明文件与 Harness event checker 共用清单。生成器不启动插件、不访问用户数据、不调用 Provider。
 
-`pnpm gen:contract-matrix` 更新 `artifacts/agent-contract-matrix.json` 与本专题的[生成文档](agent-contract-matrix.generated.md)；JSON 位于整体 Git 忽略的 artifacts；`pnpm gen:contract-matrix --check` 校验源码并比较已提交 Markdown 字节，不要求 JSON 存在。禁止手改生成文档。生成文档只随声明变化：改到矩阵读取的声明（事件、服务、manifest、组合、`package.json` 的 exports 与依赖）才需要重新生成并提交，只改注释或声明以外的代码不用。无 artifacts 正例、只改注释不过期的正例、声明漂移反例及 JSON/Markdown 两次生成一致性由测试覆盖。
+`pnpm gen:contract-matrix` 更新 `artifacts/agent-contract-matrix.json` 与本专题的[生成文档](agent-contract-matrix.generated.md)；JSON 位于整体 Git 忽略的 artifacts；`pnpm gen:contract-matrix --check` 校验源码并比较已提交 Markdown 字节，不要求 JSON 存在。禁止手改生成文档。生成文档只随声明变化：改到矩阵读取的声明（事件、服务、manifest、组合、`package.json` 的 exports 与依赖）才需要重新生成并提交，只改注释或声明以外的代码不用。
 
 - Package/exports/dependencies 来自 package.json。
 - Plugin 身份、提供和注入声明及能力取自注册表指定的 manifest 源文件。实际加载范围查[插件清单](../../../packages/core/runtime/src/plugin-catalog.ts)和本次 Boot 的禁用列表。
@@ -17,7 +17,7 @@
 
 ## 实际检查
 
-[生成器](../../../scripts/contract-matrix/generate.mjs)核对源文件、重复身份、必要字段、相对 sourceRef、digest 格式及声明集合。测试覆盖注册表所约定的包和 manifest 文件范围、来源失效与错误 mode。阅读矩阵时有三处已知限制。
+[生成器](../../../scripts/contract-matrix/generate.mjs)核对源文件、重复身份、必要字段、相对 sourceRef、digest 格式及声明集合。阅读矩阵时有三处已知限制。
 
 | 矩阵中的现象 | 如何核对 |
 |---|---|
@@ -27,10 +27,8 @@
 
 要改表值，先核查注册表、声明或生成逻辑，再重新生成并运行 `node scripts/contract-matrix/generate.mjs --check`。生成一致只说明产物匹配生成器。
 
-真正的 manifest admission 在 `validatePluginManifest` 内检查贡献的服务与所有 behavior 提供集合一致，支持多 behavior，而不是要求每个 behavior 提供全部服务。实际激活导出仍由 behavior loader 检查。
+真正的 manifest admission 在 `validatePluginManifest` 内：贡献的服务必须等于各 behavior 提供集合的并集。实际激活导出仍由 behavior loader 检查。
 
 事件字面量分发与 `@mode` 交叉验证由 `pnpm check:harness-events` 执行，它还检查干预点的监听器是不是经 `onHook` 注册（直接写 `ctx.on("干预点名字", …)` 的报错）；依赖边界/exports 由包守卫与构建检查，Host ceiling 和组合合法性由真实 composition admission 测试承担。
 
 未实现：任意动态调用的完整 producer/consumer 图、sourceRef 的 TypeScript symbol 解析、所有 Profile 的全语义证明。`sourceDigest` 只写进本地 JSON，不写进提交的 Markdown：它按全部源文件的全文计算，写进去的话改一行注释也会让生成文档过期；生成文档是否过期只由 `--check` 的整份比对决定。测试源存在也不等于该测试本轮运行或真实 Electron/Provider 验收通过。
-
-旧计划要求的第二套全域语义引擎取消，不把取消的设计写成能力已实现。

@@ -6,7 +6,7 @@
 
 [核心 codec](../../../packages/session/session-journal/src/core-codecs.ts)决定可识别的记录，[CoreEventDataMap](../../../packages/util/shared/src/runtime-v2/core-events.ts)约束当前写入字段，[默认 Loop](../../../packages/core/agent-loop/src/loop.ts)决定主请求的写入时序。完整信封见[Session Format v1](agent-spec-session-format-v1.md)。DSH 的分层与重放模型提供设计参考，相关取舍见[自进化设计索引](../自进化的方案设计/README.md)。
 
-本文只规定 Session 事件、重放和事件到 UI/通知的投影。Cordis 插入点见 [Agent Loop 插入面](./agent-spec-cordis-event-abi-and-eventhub-retirement.md)，工具内核与可替换外壳见 [Tool Runtime Boundary](./agent-spec-tool-runtime-boundary.md)。
+本文只规定 Session 事件、重放和事件到 UI/通知的投影。Cordis 插入点见 [Agent Loop 插入面](./agent-spec-cordis-event-abi-and-eventhub-retirement.md)，工具的执行顺序和终态见 [Tool Runtime ABI](./agent-spec-tool-runtime-abi.md)。
 
 ## 2. 三个事件平面
 

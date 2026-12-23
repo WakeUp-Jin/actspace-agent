@@ -18,7 +18,7 @@ ActSpace v2 完全替换 v1 Session、持久化日志和可变 Conversation 双�
 - 当前生产 JSONL Provider 使用 raw UTF-8 JSONL；Session 业务通过中性存储契约访问，不排斥后续独立实现数据库 Provider；
 - 本文的 v1 指 `formatVersion: 1`。旧产品的 v1 会话格式与这里的 v2 Runtime 使用的 Session Format v1 是两个版本维度。兼容读取范围由 Header 和 codec 校验决定。
 
-Agent Loop、Tool 和 LLM 必须遵守本规范，但不能直接拥有或绕过 Session writer。与调用顺序相关的不变量见 [Agent Core 目标边界](./agent-target-agent-core.md) 和 [LLM Adapter 目标设计](./agent-target-llm-adapter.md)。
+Agent Loop、Tool 和 LLM 必须遵守本规范，但不能直接拥有或绕过 Session writer。与调用顺序相关的不变量见 [Agent Core 目标边界](./agent-target-agent-core.md) 和 [LLM Core Pi](./agent-llm-core-pi.md)。
 
 ## 2. 四层模型
 
@@ -460,5 +460,5 @@ ActSpace v2：
 - [v2 已确认决策](./agent-harness-host-refactor-decisions.md)
 - [Agent Core 目标边界](./agent-target-agent-core.md)
 - [Session 与 Context 目标设计](./agent-spec-session-core-persistence-separation.md)
-- [LLM Adapter 目标设计](./agent-target-llm-adapter.md)
+- [LLM Core Pi](./agent-llm-core-pi.md)
 - [Runtime 与 Composition 目标设计](./agent-target-runtime-architecture.md)

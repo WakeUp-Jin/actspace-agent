@@ -1,12 +1,10 @@
 # LLM Core Pi 设计
 
-## 1. 文档状态
-
-本文是 Agent Loop、Host 和 pi-ai 当前调用链的维护入口。[适配器目标](agent-target-llm-adapter.md)保留领域边界和采用门禁。第 13 节明确区分现有重试和未实现的整段租约。真实服务商、打包后 Electron 与代理环境各自需要验收。
-
 ## 2. 适用范围
 
 主循环每次尝试都组装上下文。首次准备时选定注册项和模型，重试沿用首次选择并重新取得租约。标题、摘要、自动审批、图片检查等辅助请求独立准备、计量。本文第 3、13 节的尝试序列适用于主循环。模型候选、用途、连接、密钥文件和移除规则见[模型管理](../model-context/agent-multi-provider-llm.md)。生成图片沿自己的工具链路执行。
+
+真实服务商、打包后的 Electron 和代理环境不由自动化测试覆盖，需要各自单独验收。
 
 ## 3. 当前调用链
 
@@ -18,76 +16,16 @@
 
 ## 4. 责任边界
 
-### 4.1 Agent Loop
+- **Agent Loop** 组装请求、写快照、消费统一的 `LlmStreamEvent`，并按结构化 failure 决定重试。它不创建 pi-ai Provider，不判断各协议的 wire 细节，不解析 Provider 原始事件，不读取或保存 API Key。
+- **LlmService** 管理 route registration，捕获一次调用使用的 registration，合并 route defaults 与 request options，把凭据交给当前路由的适配器（绑定时机见第 12 节），并维护 activation lease。它不负责具体 Provider 的消息序列化。
+- **PreparedLlmCall** 是一次性、绑定到 registration 的调用句柄，固定路由、模型、合并后的选项、重试策略和租约。`prepare()` 只做本地校验和路由绑定，不发起 Provider 请求，不是 health check。准备成功只说明本地条件满足，服务端仍可能拒绝密钥、代理或模型。
+- **LlmAdapter** 是 Provider route contract，只暴露 ActSpace 类型（`LlmMessage`、`LlmStreamSource`、`LlmUsage`、`LlmFailure`、`LlmRequestModelFacts`）。公共声明不能暴露 pi-ai、OpenAI、Anthropic 的 SDK class 或 `undici` 类型。服务商私有数据只能进入带版本的可选 replay state（第 15 节）。
 
-Agent Loop 负责：
+租约规则见[一次性调用](../../../packages/llm/llm-service/src/prepared-call.ts)：
 
-- 组装 prompt、历史消息和工具定义。
-- 创建 request identity。
-- 调用 `LlmService.prepare()`。
-- 写入 request header/context snapshot。
-- 消费统一的 `LlmStreamEvent`。
-- 执行工具调用和下一步循环。
-- 根据结构化 failure 执行 durable retry。
-
-Agent Loop 不负责：
-
-- 创建 pi-ai Provider。
-- 判断 OpenAI、Anthropic 或其他协议的 wire 细节。
-- 解析 Provider 原始事件。
-- 读取或保存 API Key。
-
-### 4.2 LlmService
-
-`LlmService` 是 ActSpace 的运行时门面，负责：
-
-- 管理 route registration。
-- 捕获一次调用使用的 registration。
-- 校验 route 和 model 的基本匹配关系。
-- 合并 route defaults 与 request options。
-- 将凭据交给当前路由的适配器，Host 的绑定时机见第 12 节。
-- 生成 `PreparedLlmCall`。
-- 维护 activation lease，保证 replacement/shutdown 不提前销毁正在使用的 Adapter 资源。
-
-它不负责具体 Provider 的消息序列化。
-
-### 4.3 PreparedLlmCall
-
-`PreparedLlmCall` 是一个一次性、registration-bound 的调用句柄，不是 health check，也不是发送前的网络探测。
-
-它的职责是把一次调用需要保持一致的事实固定下来：
-
-- route identity。
-- exact model。
-- request defaults 和显式 options 合并结果。
-- retry policy。
-- Adapter registration/generation。
-- 可安全记录的模型事实，例如 context window。
-- activation lease。
-
-`prepare()` 做本地校验和路由绑定，不发起 Provider 请求。`dispatch()` 使用本次绑定发送请求。准备成功只说明本地条件满足，服务端仍可能拒绝密钥、代理或模型。
-
-取得租约后若组装、容量校验、快照写入、检查点或派发前钩子失败，必须释放调用。监听器返回自有流且从未调用默认派发时，主循环在读完流或读失败后释放。已派发后由流的结算路径负责归还。见[一次性调用](../../../packages/llm/llm-service/src/prepared-call.ts)。
-
-### 4.4 LlmAdapter
-
-`LlmAdapter` 是 ActSpace 的 Provider route contract。它只暴露 ActSpace 类型：
-
-- `LlmMessage`
-- `LlmStreamSource`
-- `LlmUsage`
-- `LlmFailure`
-- `LlmRequestModelFacts`
-
-公共声明不能暴露 pi-ai、OpenAI、Anthropic 或 `undici` 类型。
-
-Adapter 需要支持：
-
-- route registration。
-- exact model facts resolution。
-- 一次调用的 Adapter generation 绑定。
-- request-scoped credential 和 abort signal。
-- stream、dispose 和必要的 cancel。
+- 准备、持久化和派发不能混用两个注册项。
+- 取得租约后若组装、容量校验、快照写入、检查点或派发前钩子失败，必须释放调用。监听器返回自有流且从未调用默认派发时，主循环在读完流或读失败后释放。已派发后由流的结算路径负责归还。每条路径恰好释放一次。
+- 路由替换和服务关闭时，旧注册项不接新调用，但不得提前销毁仍被在途调用使用的 Adapter 资源；要等活动租约结算或协作取消。
 
 ## 5. PiAiAdapter 设计
 
@@ -106,16 +44,7 @@ Adapter 需要支持：
 
 ### 5.4 Stream mapping
 
-pi-ai 的事件在 Adapter 内转换为：
-
-- `text-delta`
-- `reasoning-delta`
-- `tool-call-delta`
-- `done`
-- `error`
-- `aborted`
-
-工具参数按调用身份组装，禁止按全局字符串拼接。要覆盖缺少终态的异常流和同一批次交错的多个调用。结算失败不执行不完整的工具调用。
+pi-ai 的事件在 Adapter 内转换为统一的 `LlmStreamEvent`（文本、推理和工具调用增量，以及完成、出错、中止）。工具参数按调用身份组装，禁止按全局字符串拼接。要覆盖缺少终态的异常流和同一批次交错的多个调用。结算失败不执行不完整的工具调用。
 
 ### 5.5 Request options
 
@@ -145,50 +74,29 @@ pi-ai 的事件在 Adapter 内转换为：
 
 ### 错误
 
-[失败分类](../../../packages/llm/llm-service/src/failure.ts)覆盖认证、权限、额度、限流、服务端、代理、网络、超时、中止、上下文溢出、非法请求、异常流、能力不支持和未知。能取得响应、HTTP 状态、Retry-After 或原始 cause 时优先保留结构化信息。部分终态只有错误文本，分类与脱敏要兼顾。
+[失败分类](../../../packages/llm/llm-service/src/failure.ts)覆盖认证、权限、额度、限流、服务端、代理、网络、超时、中止、上下文溢出、非法请求、异常流、能力不支持和未知。能取得响应、HTTP 状态、Retry-After 或原始 cause 时优先保留结构化信息。部分终态只有错误文本，分类与脱敏要兼顾，但不能把所有 Provider 失败压成一条 message。保留不了 HTTP 状态、代理 cause 或中止身份的实现，不应替换现有可工作的路径。
 
 ### Usage
 
-保留输入、输出、缓存读写、推理用量以及可证明的实际金额或估算。空值和真实零分开。价格快照、币种与来源见[计价规范](../model-context/agent-model-catalog-and-usage-cost.md)，请求和辅助调用的关联见[用量规范](../model-context/agent-token-usage-and-context-state.md)。
+保留输入、输出、缓存读写、推理用量以及可证明的实际金额或估算。只有部分用量时也保留。空值和真实零分开。不按当前目录重算历史用量的费用。价格快照、币种与来源见[计价规范](../model-context/agent-model-catalog-and-usage-cost.md)，请求和辅助调用的关联见[用量规范](../model-context/agent-token-usage-and-context-state.md)。
 
 ### Replay state
 
 普通消息与工具调用必须能独立重建。适配器私有信息按第 15 节处理。
 
-## 9. 测试策略
-
-### 自动化
-
-- 租约覆盖准备成功、重复派发、监听器接管、写入失败、流完成、中止、释放、路由替换和服务关闭。分别验证停止接新请求和完全释放旧注册的场景。
-- 对照三种协议检查消息、工具参数交错、图片输入、思考与签名、输出预算、取消、异常流、凭据与错误脱敏。观察请求级代理并发时的隔离。覆盖兼容实现的全部进入条件及排除条件。
-- 对照请求体、快照和结算事实，区分供应商实报、估算与未知，核对缓存、重试和回放。详见[适配器采用门禁](agent-target-llm-adapter.md)。
-
-### Real-provider gates
-
-自动化测试通过不代表真实 Provider 已验收。真实门禁需覆盖直连、代理、工具调用、reasoning replay、usage、错误、打包后的 Electron 运行时和并发 transport isolation。
-
-## 10. 迁移原则
-
-每次替换传输实现都保留同一 ActSpace 契约的对比样例。若代理、错误、回放或生命周期仍有差距，记录适用范围和待验项，不能用跨后端重发掩盖失败。
-
-## 11. 成功标准
-
-Agent Loop 只依赖 ActSpace 类型。外部依赖、协议差异和兼容分支保留在适配器内。真实服务商是否接受请求、恢复的签名和代理连接，须与离线测试分开报告。
-
 ## 12. Host 准备、连接与凭据
 
 独立 Host 建立[连接表](../../../packages/host/agent-host/src/node-ports/model-connection.ts)时读取可用连接的凭据。[HostModelRouter](../../../packages/host/agent-host/src/node-ports/model-router.ts)注册 `default`、`utility`、`auto-review`，准备时选定连接，派发时用绑定的 Key 和 Base URL。主循环同一步重试沿用原绑定。换 Key 或更新连接影响后续新准备的调用。一次性 CLI 环境模型另有直接注册入口。
 
-通用 `PreparedLlmCall.dispatch` 会按 `credentialRef` 调用凭据解析器，但 Host 可在适配器里补入实际密钥。出站前按最终凭据建立请求级脱敏器，两条传输路径都用它处理失败。不能向日志、快照或诊断写入 Key、认证头和带凭据的地址，见[安全约束](../../SECURITY.md)。
+通用 `PreparedLlmCall.dispatch` 会按 `credentialRef` 调用凭据解析器，但 Host 可在适配器里补入实际密钥。出站前按最终凭据建立请求级脱敏器，两条传输路径都用它处理失败。不能向会话、日志、快照或诊断写入 Key、认证头和带凭据的地址，见[安全约束](../../SECURITY.md)。
 
 请求快照只保留可公开的身份、模型能力和准备元数据。计价依据交给适配器，在返回用量的 `costProvenance.pricingSnapshot` 查看，`snapshot.prepared` 不含价格。请求级路由与版本见第 17.6 节。
 
-**待确认的凭据轮换要求**　原设计允许派发时读取同一连接的新 Key，保留准备时的地址、代理和计价倍率。若连接已撤销或无法解析，应返回结构化失败，禁止切换到默认连接。当前 Host 在准备之后和主循环重试时均不重读该连接的 Key。不能据此保证撤销或轮换对已准备的请求立即生效。
+**凭据轮换**　要求是：连接已撤销或无法解析时返回结构化失败，禁止切换到默认连接。现状是 Host 在准备之后和主循环重试时都不重读该连接的 Key，撤销或轮换对已准备的请求不保证立即生效，见[技术债](../../exec-plans/tech-debt-tracker.md)的「凭据轮换」。
 
 ### 连接失败说明
 
-重试条件见第 13 节。
-- 两个 wire engine 用同一个 `transport-failure.ts` 识别 timeout / timed out / time-out 以及 `UND_ERR_CONNECT_TIMEOUT`、`ECONNREFUSED` 等 `cause` 里的 Node 错误码，并在 failure message 里写出目标主机，同时记录 `causeCode`。pi-ai 的终态 error 事件只带 `errorMessage`，拿不到 `cause`，此时主机取自 baseUrl。
+两个 wire engine 用同一个 `transport-failure.ts` 识别 timeout / timed out / time-out 以及 `UND_ERR_CONNECT_TIMEOUT`、`ECONNREFUSED` 等 `cause` 里的 Node 错误码，并在 failure message 里写出目标主机，同时记录 `causeCode`。pi-ai 的终态 error 事件只带 `errorMessage`，拿不到 `cause`，此时主机取自 baseUrl。重试条件见第 13 节。
 
 ## 13. 重试 generation 所有权
 
@@ -202,7 +110,7 @@ Agent Loop 只依赖 ActSpace 类型。外部依赖、协议差异和兼容分�
 
 ### 尚未实现的目标
 
-`LlmRetryScope` 设想用一份租约覆盖整个逻辑请求和退避。`request-hook-retry.test.ts` 的 `beginDrain` 用例没有证明退避时完全注销也能成功。验证时需区分路由替换、停止接新请求、彻底注销和退避取消。后续处理见[技术债](../../exec-plans/tech-debt-tracker.md)。
+`LlmRetryScope`（一份租约覆盖整个逻辑请求和退避）没有实现。退避期间旧注册项被完全注销时，重试会失败。见[技术债](../../exec-plans/tech-debt-tracker.md)的「LLM 重试」。
 
 ## 14. Backend 采用矩阵
 
@@ -220,7 +128,6 @@ Agent Loop 只依赖 ActSpace 类型。外部依赖、协议差异和兼容分�
 
 边界有两处。DeepSeek 特定 Completions 线路使用 `reasoning_content` 标记。只有旧 `signature` 而没有信封时仍可能透传签名，无法承诺相同的身份隔离。分别测试新旧记录、未知版本、重启、切换连接和工具回放，真实服务能否接受另验。
 
-
 ## 16. 按模式选择 Claude 提示缓存
 
 Agent Loop 在每次准备请求时设置 `LlmRequestOptions.cacheRetention`：Chat 使用 `long`（1 小时），Plan、Agent 等其他模式使用 `short`（5 分钟）。模式切换从下一次请求生效；同一次请求的重试复用已准备的选项。缺少模式策略的辅助请求默认短缓存。
@@ -231,16 +138,17 @@ Host 在准备 Anthropic Messages 调用时优先采用连接的 `promptCacheMod
 - OpenRouter 官方 endpoint 的 `anthropic/*` Chat Completions：兼容 backend 在请求顶层发送 `cache_control: { type: ephemeral, ttl: 1h | 5m }`，让服务端自动推进多轮缓存边界；关闭时省略。继续保留 provider-reported cost。
 - 其他协议按各自实现处理，不能依据模型名推断一定发送缓存参数。
 
-请求参数正确不代表每次都能命中；缓存最小长度、前缀一致性、有效期和上游路由仍由服务商决定。官方依据：[OpenRouter prompt caching](https://openrouter.ai/docs/guides/best-practices/prompt-caching)。本地回归覆盖模式策略、关闭优先、直接/代理请求体、真实 pi-ai 序列化，以及账单和 usage 不回退；真实服务商命中另行验收。
+请求参数正确不代表每次都能命中；缓存最小长度、前缀一致性、有效期和上游路由仍由服务商决定。官方依据：[OpenRouter prompt caching](https://openrouter.ai/docs/guides/best-practices/prompt-caching)。
 
-## 17. pi-ai 1.5.0 与复用内置服务商（2026-11-08）
+## 17. pi-ai 与复用内置服务商
 
-> 起因是外部 PR #34（OpenCode Go）：同一个服务商下不同模型走不同协议、还要带会话请求头，这些 pi-ai 内置服务商已经做好，我们自己拼 Provider 做不到。
+同一个服务商下不同模型可能走不同协议，还要带会话请求头。这些 pi-ai 的内置服务商已经做好，所以地址命中时复用内置实现，不自己拼 Provider。
 
 ### 17.1 依赖
 
-- `@earendil-works/pi-ai` 0.82.1 → 1.5.0；`openai` 6.26.0 → 7.19.0、`@anthropic-ai/sdk` 0.91.1 → 0.129.0，与 pi-ai 自带版本一致，兼容 backend 和 pi-ai 用同一份 SDK。openai 7 唯一的破坏性改动是要求 Node 22；Electron 39.8.10 自带 Node 22.22.1，满足 pi-ai 的 `>=22.19`。
-- 用量补丁按原规则移植为 `patches/@earendil-works__pi-ai@1.5.0.patch`：1.5.0 仍会把缺失的 usage 填成 0，补丁照旧在三种协议的原始 usage 边界附带 `actspaceWireUsage`（见[目录与费用设计](../model-context/agent-model-catalog-and-usage-cost.md)）。
+- `@earendil-works/pi-ai`、`openai` 和 `@anthropic-ai/sdk` 的版本与 pi-ai 自带版本保持一致，兼容 backend 和 pi-ai 用同一份 SDK。pi-ai 要求 Node `>=22.19`，Electron 自带的 Node 版本要满足它。
+- pi-ai 会把缺失的 usage 填成 0。`patches/` 下的 pi-ai 补丁在三种协议的原始 usage 边界附带 `actspaceWireUsage`（见[目录与费用设计](../model-context/agent-model-catalog-and-usage-cost.md)）。升级 pi-ai 时补丁要跟着移植。
+- 升级时检查公开导出、Node 版本、锁文件、补丁、启动耗时和生产包依赖。
 
 ### 17.2 什么时候复用内置服务商
 
@@ -249,7 +157,7 @@ Host 在准备 Anthropic Messages 调用时优先采用连接的 `promptCacheMod
 - 匹配不看 ActSpace 的服务商 ID 或模板 ID。自定义连接填入内置地址时也可能命中。
 - 地址表是 `packages/llm/llm-pi-ai/src/builtin-providers.ts` 里的静态表（Base URL → 内置服务商 id），只收我们支持的三种协议、且地址里没有占位符的条目。测试从 `builtinProviders()` 现算一遍并与静态表比对，升级 pi-ai 时表不一致就失败。属于多个内置服务商的地址（目前只有阿里 token-plan 国际站）不收。
 - 例如默认 OpenCode Go 地址在表中。默认 OpenRouter Chat 先被选入兼容后端，查到同地址的内置实现也不能说明该次调用经过它。
-- 只加载用到的那一个服务商模块（`@earendil-works/pi-ai/providers/<id>`，实测约 33 ms、2 MB），不导入 `providers/all`（约 58 ms、11 MB）。
+- 只加载用到的那一个服务商模块（`@earendil-works/pi-ai/providers/<id>`），不导入 `providers/all`，后者加载更慢、体积大得多。
 
 ### 17.3 模型从哪里来
 
@@ -273,7 +181,7 @@ Host 在准备 Anthropic Messages 调用时优先采用连接的 `promptCacheMod
 
 ### 17.5 代理
 
-pi-ai 1.5.0 的三个协议实现都把请求级 `fetch` 传给 SDK client。代理连接改为：从 `ProviderProxyPool` 取该代理地址的 `fetch`，作为 `fetch` 选项传给 pi-ai；不改全局 dispatcher。代理本身不再是进入兼容 backend 的理由；仍进兼容 backend 的只有官方 OpenRouter 的 Completions / Responses（账单金额）和配置了文件上传的 DeepSeek 图片请求，这两条照旧在兼容 backend 里走代理。代理连接失败仍归类为 `proxy`。
+pi-ai 的三个协议实现都把请求级 `fetch` 传给 SDK client。代理连接从 `ProviderProxyPool` 取该代理地址的 `fetch`，作为 `fetch` 选项传给 pi-ai；不改全局 dispatcher。代理本身不是进入兼容 backend 的理由；仍进兼容 backend 的只有官方 OpenRouter 的 Completions / Responses（账单金额）和配置了文件上传的 DeepSeek 图片请求，这两条照旧在兼容 backend 里走代理。代理连接失败仍归类为 `proxy`。
 
 ### 17.6 回放身份
 
@@ -284,8 +192,3 @@ pi-ai 1.5.0 的三个协议实现都把请求级 `fetch` 传给 SDK client。代
 ### 17.7 新增服务商的做法
 
 添加模板时检查 `PROVIDER_TEMPLATES` 的默认协议、Base URL、图标和目录服务商 ID，再按第 14 节与第 17.2 节分别验证传输后端和内置地址匹配。未命中内置服务商时按自定义连接处理。
-
-### 17.8 验证
-
-- 自动化：地址表与 pi-ai 一致；复用 / 不复用的选择；认识与不认识的模型各取哪些字段；多协议服务商按模型分协议并带会话头；思考参数由 pi-ai 生成（DeepSeek、Kimi、Anthropic、OpenAI Responses 各一例）；代理 `fetch` 被使用且直连请求不受影响；回放签名在同模型下保留；用量补丁的全部既有测试；兼容 backend 在新版 SDK 下的既有测试。
-- 真实服务商与打包后的 Electron 运行时由用户验收，不以自动化代替。

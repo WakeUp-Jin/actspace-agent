@@ -20,9 +20,9 @@
 | 请求与流式 | [流式输出只走实时通道](agent-spec-live-assistant-stream.md)、[请求记录与上下文估算](agent-spec-request-record.md)、[对话内容只存一份](agent-spec-surface-derived.md)；上下文引擎怎样直接用日志视图见[上下文引擎规范](../上下文管理引擎设计/agent-context-engine.md)「已信任的对话视图」 |
 | 投影与读模型 | [Runtime Projection](agent-spec-runtime-projection.md)（Durable / Live / Diagnostics 三平面、Generic Tool DTO、当前读取实现与水位） |
 | Agent 与 Scope | [Agent Core 所有权](agent-target-agent-core.md)、[Agent Scope 模型](agent-spec-agent-scope-model.md)、[子智能体运行规范](../collaboration/agent-subagent-runtime.md) |
-| Tool | [Tool Runtime 内核与外壳](agent-spec-tool-runtime-boundary.md)、[Tool Runtime ABI](agent-spec-tool-runtime-abi.md)、[Tool Name 契约](agent-spec-tool-name-contract.md)、[Tool 插件边界与 Todo 领域事件](agent-tool-plugin-boundaries.md) |
+| Tool | [Tool Runtime ABI](agent-spec-tool-runtime-abi.md)（含工具名规则）、[Tool 插件边界与 Todo 领域事件](agent-tool-plugin-boundaries.md) |
 | Prompt 与上下文来源 | [上下文引擎规范](../上下文管理引擎设计/agent-context-engine.md)「来源」 |
-| LLM | [LLM Adapter 目标](agent-target-llm-adapter.md)、[LLM Core Pi](agent-llm-core-pi.md)（含 pi-ai 内置服务商复用）、[多供应商与模型管理](../model-context/agent-multi-provider-llm.md) |
+| LLM | [LLM Core Pi](agent-llm-core-pi.md)（含 pi-ai 内置服务商复用）、[多供应商与模型管理](../model-context/agent-multi-provider-llm.md) |
 | 契约矩阵 | [生成与检查边界](agent-spec-contract-matrix-generation.md)、[生成结果](agent-contract-matrix.generated.md)（审计视图，由脚本生成） |
 | Host 与插件 | [种子与手的角色](agent-core-seed-and-hand.md)、[独立 Host 的安装和运维](agent-host-guide.md)、[连接码和服务器模型](agent-seed-deploy-and-remote-model.md)、[配对凭据与连接方向](../架构优化/服务边界-V2-02-连接和凭证.md)、[借用远端工具和审批](../架构优化/服务边界-V3-01-手.md)、[英语辅助学习插件](agent-english-learning.md) |
 

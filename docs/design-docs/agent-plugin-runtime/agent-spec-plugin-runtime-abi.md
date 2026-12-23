@@ -1,23 +1,12 @@
 # ActSpace v2 插件 Runtime ABI 设计规范
 
-> v2 契约基线。当前 API 见 [Runtime 与 Composition](agent-target-runtime-architecture.md)。
->
-> 本文固定插件 Runtime 的信任边界、组合语义、生命周期和失败行为。已实现字段与 TypeScript API 以包 exports/schema 为准，未收口部分仍需在对应计划中验证，但不得改变本文已经确认的语义。
+本文固定插件 Runtime 的信任边界、组合语义、生命周期和失败行为。字段与 TypeScript API 以包 exports 和 schema 为准，当前启动 API 见 [Runtime 与 Composition](agent-target-runtime-architecture.md)。
 
 ## 1. 目标与适用范围
 
 ActSpace v2 使用 DSH 维护发布的 `@deepseek-ai/cordis` 系列承载插件生命周期，在其上定义 ActSpace 自有的插件 ABI。该 ABI 供 `actspace.host` 和 `actspace.headless` 两个后端 Profile 使用。桌面端管理的独立服务和 CLI 启动的服务都走前者。Context 只供受信任的同进程代码持有，不进入 renderer，不跨 IPC，也不写入 Session。
 
-本文只规范 v2 后端插件 Runtime：
-
-- 哪些来源可以装载；
-- 插件在执行代码前必须声明什么；
-- Profile / Bundle / Patch 如何得到唯一的启动组合；
-- 插件贡献如何注册、冲突、卸载和诊断；
-- 固定前端、Host capability 和 Runtime restart 如何限制插件；
-- Startup Validation、Profile 发布和 shutdown 的共同语义。
-
-Session 事件 payload、Tool、Prompt、LLM 和 Agent 的领域 ABI 由各自规范负责。它们必须服从本文的身份、生命周期和 Host ceiling，但不在本文中展开字段。
+本文只规范 v2 后端插件 Runtime：允许的来源、执行代码前必须声明什么、贡献如何注册与卸载、Host capability 和固定前端如何限制插件，以及启动校验和关闭的共同语义。Session 事件 payload、Tool、Prompt、LLM 和 Agent 的领域 ABI 由各自规范负责，它们必须服从本文的身份、生命周期和 Host ceiling。
 
 ## 2. 固定所有权边界
 
@@ -53,7 +42,7 @@ Browser Bridge 等外部进程是由受信任的同进程 Provider 管理的 Hos
 
 ## 4. Static Manifest、Codec 与 Behavior 分离
 
-每个插件包必须提供三个职责分离的入口。物理文件名和 module export 名称在字段级评审中确定。
+每个插件包必须有 Static Manifest（`src/manifest.ts`）和 Behavior Entry（`src/plugin.ts`）。有持久事件时才需要 Codec Module（`src/codec.ts`），没有时 manifest 的 `codecs` 为空。三者职责分离：
 
 | 部分 | 允许内容 | 禁止内容 | 装载时机 |
 |---|---|---|---|
@@ -61,34 +50,17 @@ Browser Bridge 等外部进程是由受信任的同进程 Provider 管理的 Hos
 | Codec Module | Session durable event 的纯 schema、criticality、解码、投影和纯升级链 | 网络、文件写入、注册业务 Service、启动进程或依赖行为插件已激活 | Session decode 和行为激活之前 |
 | Behavior Entry | 通过 ActSpace 领域 API 注册 Service、Tool、Prompt、LLM、Agent 等贡献 | module evaluation 顶层资源副作用、改写静态全局 Registry、扩大 Host ceiling、运行 renderer 代码 | trust、schema、contract、codec 和组合校验之后 |
 
-启动顺序必须保证：
-
-1. 根据 Profile / Bundle 的来源引用读取 Static Manifest，不 import Behavior Entry；
-2. 完成来源、Static Manifest schema 和 `runtimeContract` 校验；
-3. 解析 Profile / Bundle / Patch 和稳定 Entry tree，应用 Host ceiling，再校验最终 JSON-safe 配置、required capability 和身份冲突；
-4. 当前生产 Boot 从 Core 和组合中 enabled、未 skipped 的插件 manifest 发现 Codec；发现发生在 Behavior activation 之前。它尚不维护覆盖全部已安装但未启用插件的独立 catalog；
-5. 才允许 import、activate Behavior Entry；
-6. Loader settlement 和 Startup Validation 全部通过后，才发布可供 Host 使用的 `BootedRuntimeProfile`。
+启动时先按来源引用读取 Static Manifest，不 import Behavior Entry。来源、schema、`runtimeContract` 和组合校验通过后，从 Core 和组合中 enabled、未 skipped 的插件 manifest 发现 Codec，之后才允许 import、activate Behavior Entry。完整门禁见第 12 节。
 
 Codec Module 与 Behavior Entry 分离是恢复前提，不是打包风格偏好。一个需要先激活行为代码才能读取其历史事件的插件不符合本 ABI。
 
 Behavior module evaluation 必须是资源无副作用的：不得在顶层启动进程、打开 socket、创建 watcher / timer、注册全局 listener 或修改外部状态。所有资源获取和贡献注册只能发生在 activation Effect 内，才能进入统一的失败回滚与可等待回收。
 
-Codec discovery 先于 Behavior activation，但当前发现范围仍受组合准入限制：移除或跳过提供 codec 的插件可能使旧 Session 缺少 required codec。此时保留 browse-only/原始导出，阻止继续执行，不自动激活旧行为、扫描任意目录或下载插件。独立的全安装范围 codec catalog 尚未实现，不能作为恢复保证。
+Codec 的发现范围受组合准入限制：移除或跳过提供 codec 的插件可能使旧 Session 缺少 required codec。此时保留 browse-only/原始导出，阻止继续执行，不自动激活旧行为、扫描任意目录或下载插件。覆盖全部已安装但未启用插件的独立 codec catalog 尚未实现，不能作为恢复保证。
 
 ## 5. Manifest 的语义 Schema
 
-Static Manifest 至少表达以下字段组；这里固定语义，不固定最终字段拼写：
-
-| 字段组 | 必须表达的语义 |
-|---|---|
-| Identity | 全局稳定 plugin id、发布版本、可诊断名称 |
-| Runtime contract | 兼容的 ActSpace Runtime ABI 范围，以及不兼容时的 fail-closed 结果 |
-| Entrypoints | Behavior Entry 与可选 Codec Module 的可解析模块位置 |
-| Configuration | JSON-safe 配置 schema、默认值边界和 secret reference 位置 |
-| Host requirements | required / optional Host capabilities；不能声明 Host 未提供的权限 |
-| Frontend requirements | 无前端、optional contribution 或 required contribution |
-| Contributions | 可用于启动前冲突检查和诊断的声明性 contribution 摘要 |
+Static Manifest 表达身份与版本、`runtimeContract`、Behavior 与可选 Codec 的模块位置、配置、required / optional Host capabilities、前端要求和声明性的 contribution 摘要。字段名和类型见 [manifest.ts](../../../packages/composition/cordis-adapter/src/manifest.ts)。插件不能声明 Host 未提供的权限。
 
 `runtimeContract` 是 ActSpace ABI 的兼容性声明，不等于 npm package version，也不等于 Cordis version。缺失、无法解析或与当前 Runtime 不相交时，插件不得尝试降级激活。
 
@@ -112,32 +84,18 @@ v2 至少有五类稳定身份：
 - 发布版本、event schema version 与稳定 id 分离，升级版本不能隐式制造新身份；
 - 只有领域契约明确声明的 shadow / override 机制可以改变可见性，普通注册冲突不能伪装成覆盖。
 
-id 字符集、长度、大小写和保留命名空间在实现前字段级评审中固定。
+字符规则见 [identity.ts](../../../packages/composition/cordis-adapter/src/identity.ts)：以小写字母或数字开头，其余可用小写字母、数字和 `.`、`_`、`/`、`-`，最长 128 个字符。工具名另有规则，见 [Tool Runtime ABI](agent-spec-tool-runtime-abi.md)第 3.2 节。
 
 ## 7. Profile / Bundle / Patch 组合
 
-三者职责固定如下：
+三者的定义、解析顺序、Patch 操作和诊断缺口只在[分层规范](agent-spec-profile-bundle-patch-layering.md)维护。本 ABI 依赖其中四条：
 
-- **Profile**：用户或发行渠道选择的命名配方，声明 ordered Bundles、Profile patch、外部插件引用、Host compatibility、runtime contract range 和 credential refs。
-- **Bundle**：可分发的插件代码引用与默认 Entry 行集合；它不是运行实例，也不拥有用户配置。
-- **Patch**：按稳定 Entry id 插入、禁用或整对象替换配置；`config` 不做隐式 deep merge。
+- Patch 按稳定 Entry id 插入、禁用或整对象替换配置，`config` 不做隐式 deep merge。必选目标或插入锚点缺失会使解析失败。
+- 顺序固定：Profile 的有序 Bundle、Host bundle（如有）、Profile patch、home patch、invocation patch，最后应用 Host capability ceiling。
+- 同一个 composer 必须同时服务启动、config dump 和诊断。
+- 解析结果是不可变的 `ResolvedComposition` / `BootManifest`。它只是本次解析证据，不拥有运行实例、Fiber 或全局 generation。
 
-v2 组合顺序固定为：
-
-```text
-empty root
-  -> kernel/base bundle
-  -> profile ordered bundles
-  -> Host surface bundle
-  -> profile patch
-  -> user-home patch
-  -> invocation patch
-  -> Host capability ceiling
-```
-
-同一个 composer 必须同时服务启动、config dump 和诊断。解析结果形成不可变的 `ResolvedComposition` / `BootManifest`，至少记录 Profile、Bundle 与插件版本、patch digest、resolved Entry tree、来源层、Host ceiling 和 runtime contract。它只是本次解析证据，不拥有运行实例、Fiber 或全局 generation。
-
-Patch 默认要求目标或插入锚点存在，缺失会使解析失败。显式可选操作的跳过规则见[组合与 Patch 解析](agent-spec-profile-bundle-patch-layering.md)。诊断目标是逐项说明来源和 `applied`、`skipped` 或 `failed` 结果。当前可选锚点缺失不会生成结果项，失败抛错也不保证返回完整清单。
+诊断的目标是逐项给出来源和 `applied`、`skipped` 或 `failed` 结果。当前可选锚点缺失不生成结果项，失败抛错也不保证返回完整清单。
 
 ## 8. Effect-owned Contribution
 
@@ -205,20 +163,14 @@ Trusted Boot 必须按顺序完成以下检查：
 
 ## 13. Profile 与应用 Service 契约
 
-同一进程同时只允许一个 Runtime。各进程分别持有自己的 `BootedRuntimeProfile`。服务使用 `actspace.host`，CLI 单次运行使用 `actspace.headless`。Desktop 通过协议访问服务。
+启动入口、返回值和 Profile 状态机见 [Runtime 与 Composition](agent-target-runtime-architecture.md)第 1、2、5 节，启动顺序见[启动追踪](agent-spec-dsh-plugin-assembly-and-agent-startup.md)。本 ABI 固定以下约束：
 
-生产入口 `bootProfileRuntime()` 返回 `BootedRuntimeProfile`，公开组合事实、Context、状态、诊断和 shutdown。底层受信任装配由 `@actspace/boot` 负责，业务方法由应用 Service 提供，不另建启动结果门面。详细启动顺序只在[启动追踪](agent-spec-dsh-plugin-assembly-and-agent-startup.md)维护。
-
-生产状态为 `booting → ready → quiescing → disposed`；只在 required Service 与启动校验通过后发布结果。restartRequired 是诊断，不授权在线修改组合。
-
-业务操作由应用 Service 持有：
-
-- CLI 使用 `headless.runner.run()`；
-- 独立服务负责创建、恢复和检查主会话。Desktop 通过 Host 协议提交任务、管理队列和取消执行，运行资源与持久化由服务端管理。
-- 一次性 child Session 不能通过 main Session continuation 接口恢复为长期 Agent；
+- 同一进程同时只允许一个 Runtime。服务使用 `actspace.host`，CLI 单次运行使用 `actspace.headless`，Desktop 通过协议访问服务。
+- 只在 required Service 与启动校验通过后发布启动结果。`restartRequired` 是诊断，不授权在线修改组合。
+- 业务方法由应用 Service 提供，不塞回启动结果。CLI 使用 `headless.runner.run()`；独立服务负责创建、恢复和检查主会话，运行资源与持久化由服务端管理。
+- 一次性 child Session 不能通过 main Session continuation 接口恢复为长期 Agent。
+- Host 可以在本进程用 Context 查找 App Service，但 Context、Fiber、writer 和 Service 实例不进入 IPC、renderer 或 Session Journal。
 - Host 等待 Profile shutdown，领域 Service 负责其资源与持久化生命周期。
-
-Host 可以在本进程使用 Context 查找 App Service。业务方法不塞回启动结果，也不将 Context、Fiber、writer 或 Service 实例送入 IPC、renderer、Session Journal。
 
 ## 14. Diagnostics 契约
 
@@ -247,27 +199,18 @@ diagnostics 是 Host UI 和 CLI stderr 的来源。它不进入模型上下文�
 6. dispose root Cordis Context，并等待剩余 Fiber / Effect cleanup；
 7. 标记 `disposed` 后，Host 才退出进程。
 
-第一次退出信号执行有界 graceful shutdown。第二次信号可以强制退出，但必须先输出未完成 flush、lease 和 disposer 的诊断。桌面窗口和独立服务的退出条件见[启动与退出](../架构优化/服务边界-V1-03-启动退出和密钥.md)。
+等待时长、超时和失败处理见 [Runtime 与 Composition](agent-target-runtime-architecture.md)第 5 节。桌面窗口和独立服务的退出条件见[启动与退出](../架构优化/服务边界-V1-03-启动退出和密钥.md)。
+
+退出信号的实际行为：
+
+- CLI `run`：第一次 SIGINT 或 SIGTERM 中止当前任务并开始 5 秒计时。第二次信号或计时到期后执行已登记的清理，按 130 或 143 退出。见 [termination.ts](../../../apps/cli/src/termination.ts)。
+- 独立服务：SIGTERM 和 SIGINT 各只处理第一次，调用 `host.stop()`。同一信号再来一次，由系统默认行为终止进程。强停有截止时间，见 [host-command.ts](../../../apps/cli/src/runtime-v2/host-command.ts)和 [lifecycle.ts](../../../packages/host/agent-host/src/lifecycle.ts)。
+
+原要求是强制退出前先输出未完成 flush、lease 和 disposer 的诊断。这项没有实现：两条路径在强制退出时都不输出这类诊断，排查时不要指望它。
 
 ## 16. 明确不做
 
-- 不支持不可信插件隔离、签名市场或自动更新。
-- 不支持插件前端代码。
+- 不支持不可信插件隔离、签名市场或自动更新（第 3 节），不支持插件前端代码（第 10 节）。
 - 不做源码热重载（HMR），不在线替换当前执行中的 Loop。自写插件修改经产物构建、准入和应用，详见[修改检查与上线](../自进化的方案设计/V4-02-自我改进-修改检查与上线.md)。
-- 同进程 Host 可以消费 Context 中的应用 Service；Context、Fiber 和 Service object 不进入 IPC、renderer 或 Session 数据。
 - 不允许插件覆盖 Host ceiling、Trusted Boot 或稳定身份冲突规则。
 - v2 主分发采用 managed ESM runtime；strict standalone SEA 不在 v2 范围内。
-
-## 17. 字段与剩余验收
-
-已有 schema、golden fixtures 和错误样例以源码为准；以下范围随 P1/P2 持续校验，不代表仍未开始实现：
-
-- Manifest、Profile、Bundle、Patch、BootManifest 与 diagnostics 的精确字段名和 schema version；
-- plugin / Entry / Service / Event / contribution id 的字符规则与保留命名空间；
-- `runtimeContract` 的首个版本值、range 语法和兼容矩阵；
-- Behavior / Codec module specifier、package exports 和 managed runtime directory 布局；
-- 必选 Patch 未命中的报错、可选操作的跳过记录，以及诊断仍缺失的场景。
-- optional Entry、required capability 和 skip reason 的精确表示；
-- Profile 启动类型、各 App Service 方法、事件 DTO、状态枚举和稳定错误码；
-- graceful shutdown timeout、第二次信号和强制终止的数值默认值；
-- npm integrity、local-path content identity 和 config dump 的 canonical 编码。

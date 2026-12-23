@@ -1,6 +1,6 @@
 # Profile / Bundle / Patch 分层规范
 
-> 当前分层。Host/Profile 与可选择的 Harness 组合有不同生命周期；不得把运行中切换选择误写成重启整个 Host。
+Host/Profile 与可选择的 Harness 组合有不同生命周期；不得把运行中切换选择误写成重启整个 Host。
 
 ## 1. 决策摘要
 
@@ -20,55 +20,28 @@ Profile
 
 ## 2. 解决的问题
 
-早期 P1-C 实施前，仓库已有 `@actspace/bundle`、`@actspace/composition` 和 `createProfileComposition()`，但 Boot 同时看 `ResolvedComposition` 和静态 `cordis.yml`。这会产生“digest、diagnostics 和实际 Loader tree 不一致”的风险，也让 Patch 无法完整表达最终启动事实。
-
-现已将 Profile/Bundle/Patch 收敛为唯一解析过程，所有 Host 消费同一份结果；下面规定当前契约。
+Profile/Bundle/Patch 只有一个解析过程，所有 Host 消费同一份结果。Boot 不能一边看 `ResolvedComposition`、一边看另一份静态 `cordis.yml`，否则 digest、诊断和实际 Loader tree 会不一致，Patch 也无法完整表达最终启动事实。
 
 ## 3. 三层定义
 
+类型见 [bundle 包](../../../packages/composition/bundle/src/index.ts)的 `Profile`、`Bundle`、`PatchOperation`。
+
 ### 3.1 Profile
 
-Profile 是命名的运行配方，只选择顺序和覆盖策略：
-
-```ts
-interface Profile {
-  id: string
-  runtimeContract: "actspace.runtime.v2"
-  orderedBundleIds: readonly string[]
-  patch?: Patch
-}
-```
-
-Profile 不包含已激活的 Service 实例，不保存 Host credential，不直接执行模块。
+Profile 是命名的运行配方，只选择 Bundle 顺序（`orderedBundleIds`）和覆盖策略（`patch`）。它不包含已激活的 Service 实例，不保存 Host credential，不直接执行模块。
 
 ### 3.2 Bundle
 
-Bundle 是可审计、可分发的 Entry/Manifest 集合：
-
-```ts
-interface Bundle {
-  id: string
-  version: string
-  manifests: readonly PluginManifest[]
-  provenance: string
-}
-```
-
-Bundle 只描述默认代码、Codec、Behavior、Service、事件、Host capability 和默认 config。一个 Bundle 不能隐式读取另一个 Bundle 的私有配置。
+Bundle 是可审计、可分发的 Entry/Manifest 集合，只描述默认代码、Codec、Behavior、Service、事件、Host capability 和默认 config。它不是运行实例，也不拥有用户配置。一个 Bundle 不能隐式读取另一个 Bundle 的私有配置。
 
 ### 3.3 Patch
 
-Patch 只按稳定 Entry id 操作：
+Patch 只按稳定 Entry id 操作，有 `replace`、`insert`、`replace-config`、`disable`、`remove` 五种，每种都可标 `optional`。
 
-```ts
-type PatchOperation =
-  | { id: string; kind: "replace"; target: string; artifactId: string; manifestEntryId: string; optional?: boolean }
-  | { id: string; kind: "insert"; entry: CompositionEntry; after?: string; optional?: boolean }
-  | { id: string; kind: "replace-config"; target: string; config: JsonValue; optional?: boolean }
-  | { id: string; kind: "disable" | "remove"; target: string; optional?: boolean }
-```
-
-Patch 不做隐式 deep merge，也不按包版本、数组位置或模块路径猜测目标。[应用操作](../../../packages/composition/composition/src/patch.ts)时，必选目标或插入锚点缺失会抛错。可选目标未找到会向 `patchResults` 写入 `skipped`，可选 `insert.after` 锚点未找到则直接跳过，没有结果项。这两种跳过都不能靠查 `warnings` 来确认。
+- 不做隐式 deep merge，也不按包版本、数组位置或模块路径猜测目标。`replace-config` 整对象替换配置。
+- `replace` 只换实现。已关闭或被跳过的槽位替换后仍保持关闭。
+- [应用操作](../../../packages/composition/composition/src/patch.ts)时，必选目标或插入锚点缺失会抛错。
+- 可选目标未找到会向 `patchResults` 写入 `skipped`。可选 `insert.after` 锚点未找到则直接跳过，没有结果项。这两种跳过都不能靠查 `warnings` 来确认。
 
 ## 4. 唯一解析结果
 
@@ -83,19 +56,7 @@ Patch 不做隐式 deep merge，也不按包版本、数组位置或模块路径
 
 ## 5. 组合顺序和单调性
 
-```mermaid
-flowchart TD
-  P[Profile] --> B[Ordered Bundles]
-  B --> PP[Profile Patch]
-  PP --> HP[Home Patch]
-  HP --> IP[Invocation Patch]
-  IP --> C[Host Capability Ceiling]
-  C --> R[ResolvedComposition]
-  R --> M[BootManifest]
-  M --> L[Cordis Loader]
-```
-
-固定顺序：
+固定顺序（流程见第 1 节）：
 
 1. 读取 Profile 并展开 `orderedBundleIds`。
 2. 校验 plugin id、Entry id、manifest schema 和 Bundle provenance。
@@ -188,16 +149,6 @@ Patch 将旧定义变为完整的新定义。校验通过后，启动时挂载�
 
 [生效时机判定](../../../packages/harness-evolution/harness-repo/src/composition.ts)取整组变更中最晚的时机。普通工具按 `next-step` 在后续步骤可见。内核、上下文来源、插件编写插件自身和提供其他插件所依赖服务的条目等到 `idle`，即该 Harness 没有租约。Host 条目要求 `restart`。codec、共享服务和 Host 契约变化须经兼容检查与重启。审批见[修改检查与上线](../自进化的方案设计/V4-02-自我改进-修改检查与上线.md)，底层接口见[修改流程与生效](../自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)。
 
-## 11. 验收标准
-
-1. CLI 单次任务、独立 Host 和测试 fixture 按同一组合契约进入 Loader，另核对禁用列表及 Host 端口。
-2. `digest` 反映组合阶段输入的变化。实际加载状态另按第 4 节核对。
-3. required/optional capability、frontend、Service conflict、Codec discovery 和 Patch target 行为有测试。
-4. 生产默认路径不使用 `serviceValues`、手工 core activation 或第二份插件列表。
-5. `cordis.yml` 的 authoring/transport 角色在文件和 diagnostics 中可识别。
-6. Host 重启边界、原地替换失败换回旧条目表、空闲后才替换有 contract tests。
-7. CLI 单次无头 `run` 的 boot → submitTask → Run settlement → flush → dispose 回归通过。
-
 ## 12. 回退和非目标
 
 不用 Patch 迁移 Session 数据或替换正在执行的 Loop。Loader 如需文件，Boot 提供受控配置，业务层不另行维护激活列表。
@@ -206,9 +157,5 @@ Patch 将旧定义变为完整的新定义。校验通过后，启动时挂载�
 
 - [DSH 风格 Runtime 插件组装规范](agent-spec-dsh-plugin-assembly-and-agent-startup.md)
 - [插件 Runtime ABI](./agent-spec-plugin-runtime-abi.md)
-- [核心 Service 分层规范](./agent-spec-package-layout-and-plugin-packaging.md)
-- `packages/composition/bundle/src/index.ts`
-- `packages/composition/composition/src/compose.ts`
-- `packages/core/runtime/src/profiles/composition.ts`
-- `packages/core/runtime/src/startup/boot.ts`
-- `apps/cli/src/runtime-v2/host-adapter.ts`
+- [包结构与插件包规范](./agent-spec-package-layout-and-plugin-packaging.md)
+- 源码入口：`packages/composition/composition/src/compose.ts`、`packages/core/runtime/src/profiles/composition.ts`、`packages/core/runtime/src/startup/boot.ts`
