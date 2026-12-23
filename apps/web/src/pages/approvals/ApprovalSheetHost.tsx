@@ -4,6 +4,7 @@ import { navigate, useRoute } from "../../app/router";
 import type { PendingApproval } from "../../connection/hosts-store";
 import { useHosts, useHostsStore } from "../../connection/use-hosts";
 import { sessionTitle } from "../../sessions/session-row-model";
+import type { DecisionState } from "../../sessions/use-approval-decision";
 import { useSessionList } from "../../sessions/use-session-list";
 import { Pressable } from "../../ui/Pressable";
 import { Sheet } from "../../ui/Sheet";
@@ -20,34 +21,36 @@ export function ApprovalSheetHost() {
   const { pendingApprovals } = useHosts();
   const route = useRoute();
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
-  const [lingering, setLingering] = useState<PendingApproval | null>(null);
+  const [pinned, setPinned] = useState<PendingApproval | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const open = route.name === "session" ? route : null;
   const others = pendingApprovals.filter(entry => !(open && entry.hostId === open.hostId && entry.sessionId === open.sessionId));
-  const visible = others.filter(entry => !dismissed.has(keyOf(entry)));
-  const current = lingering ?? visible[0] ?? null;
+  // 收起的是本批提醒。新审批到达后重新展示全部待办，保留先后顺序和排队数量。
+  const showQueue = others.some(entry => !dismissed.has(keyOf(entry)));
+  const current = pinned ?? (showQueue ? others[0] : null);
 
-  const onDecided = useCallback((entry: PendingApproval) => {
-    setLingering(entry);
+  // Host 事件可能先于 RPC 回包移除请求。提交到显示结果期间保留同一张卡，避免误点下一项。
+  const onDecisionStatus = useCallback((status: DecisionState["status"]) => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setLingering(null), LINGER_MS);
-  }, []);
+    setPinned(status === "idle" ? null : current);
+    if (status === "done") timer.current = setTimeout(() => setPinned(null), LINGER_MS);
+  }, [current]);
   if (!current) return null;
-  const queued = visible.filter(entry => keyOf(entry) !== keyOf(current)).length;
+  const queued = others.filter(entry => keyOf(entry) !== keyOf(current)).length;
   return (
     <SheetBody
       key={keyOf(current)}
       entry={current}
       queued={queued}
-      onDecided={() => onDecided(current)}
-      onClose={() => { setLingering(null); setDismissed(previous => new Set(previous).add(keyOf(current))); }}
+      onDecisionStatus={onDecisionStatus}
+      onClose={() => { setPinned(null); setDismissed(new Set(others.map(keyOf))); }}
     />
   );
 }
 
-function SheetBody({ entry, queued, onDecided, onClose }: { readonly entry: PendingApproval; readonly queued: number; readonly onDecided: () => void; readonly onClose: () => void }) {
+function SheetBody({ entry, queued, onDecisionStatus, onClose }: { readonly entry: PendingApproval; readonly queued: number; readonly onDecisionStatus: (status: DecisionState["status"]) => void; readonly onClose: () => void }) {
   const store = useHostsStore();
   const { sessions } = useSessionList(entry.hostId);
   const item = sessions?.find(session => session.sessionId === entry.sessionId);
@@ -68,7 +71,7 @@ function SheetBody({ entry, queued, onDecided, onClose }: { readonly entry: Pend
         <span className="approval-host-tag flex-none"><Server size={12} aria-hidden /><span className="truncate">{entry.hostName}</span></span>
         <span className="min-w-0 truncate">{title}</span>
       </div>
-      <ApprovalCard hostId={entry.hostId} hostName={entry.hostName} request={entry.request} variant="sheet" onDecided={onDecided} />
+      <ApprovalCard hostId={entry.hostId} hostName={entry.hostName} request={entry.request} variant="sheet" onDecisionStatus={onDecisionStatus} />
       {queued > 0 ? <p className="m-0 pt-3 text-center text-act-xs text-text-faint">还有 {queued} 个审批在排队</p> : null}
     </Sheet>
   );

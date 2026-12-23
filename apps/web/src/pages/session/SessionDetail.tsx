@@ -2,7 +2,7 @@ import { subagentStatusByAgent } from "@actspace/client/sessions";
 import { isRecord } from "@actspace/shared/host-protocol";
 import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { ChevronLeft } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { navigate } from "../../app/router";
 import { useWide } from "../../app/use-wide";
 import { useHost } from "../../connection/use-hosts";
@@ -49,7 +49,7 @@ export function SessionDetail({ hostId, sessionId }: { readonly hostId: string; 
   const [focusSignal, setFocusSignal] = useState(0);
   // 已决定的审批：从待审批里消失后，在对话里留一行灰字。
   const [decided, setDecided] = useState<ReadonlyMap<string, { readonly request: ApprovalRequest; readonly kind: DecisionKind }>>(new Map());
-  const offset = useVisualViewportOffset();
+  const { offset, height } = useVisualViewportOffset();
   const { items, approvals } = observation;
   const queued = useMemo(() => queuedMessages(observation.tasks), [observation.tasks]);
   const turns = useMemo(() => buildTurns(items), [items]);
@@ -159,7 +159,7 @@ export function SessionDetail({ hostId, sessionId }: { readonly hostId: string; 
           {turns.length === 0 ? tailExtras : null}
         </div>
       </div>
-      <div className="dock dock-wrap" style={{ transform: `translateY(-${offset}px)` }}>
+      <div className="dock dock-wrap" style={{ transform: `translateY(-${offset}px)`, "--dock-viewport": height ? `${height}px` : undefined } as CSSProperties}>
         <div className="mx-auto max-w-[760px]">
           <Composer hostId={hostId} observation={observation} composer={composer} awaitingApproval={awaitingApproval} queued={queued} denied={denied} focusSignal={focusSignal} />
         </div>

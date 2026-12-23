@@ -6,7 +6,7 @@ const setup = (handler: (method: string, params: Record<string, unknown>, calls:
   const client = fakeClient(handler as never);
   const applied: unknown[] = [];
   let id = 0;
-  const controller = new ComposerController({ client, sessionId: "s1", applyTasks: snapshot => applied.push(snapshot), modeRevision: () => 3, taskRevision: () => 7, randomId: () => `id-${++id}`, ...over });
+  const controller = new ComposerController({ client, sessionId: "s1", applyTasks: snapshot => applied.push(snapshot), taskRevision: () => 7, randomId: () => `id-${++id}`, ...over });
   return { client, controller, applied };
 };
 
@@ -30,23 +30,16 @@ it("uses a new submissionId once the text changed after a failure", async () => 
   expect(client.calls.map(call => call.params.submissionId)).toEqual(["id-1", "id-2"]);
 });
 
-it("retries a mode change once with a fresh revision after CONFLICT", async () => {
-  let attempts = 0;
-  const { client, controller } = setup(method => {
-    if (method === "sessions.update" && ++attempts === 1) throw new Conflict("stale");
-    if (method === "sessions.page") return { snapshot: { agentModeRevision: 9 } };
-    return { permissionMode: "auto-review", agentModeRevision: 10 };
-  });
-  await controller.setPermissionMode("auto-review");
-  expect(client.calls.map(call => call.method)).toEqual(["sessions.update", "sessions.page", "sessions.update"]);
-  expect(client.calls[0].params).toEqual({ sessionId: "s1", patch: { permissionMode: "auto-review", expectedRevision: 3 } });
-  expect(client.calls[2].params).toEqual({ sessionId: "s1", patch: { permissionMode: "auto-review", expectedRevision: 9 } });
+it.each(["default", "auto-review", "full-access"] as const)("sends only the permission patch for %s, without the Agent mode revision", async permissionMode => {
+  const { client, controller } = setup(() => ({ permissionMode }));
+  await controller.setPermissionMode(permissionMode);
+  expect(client.calls).toStrictEqual([{ method: "sessions.update", params: { sessionId: "s1", patch: { permissionMode } } }]);
 });
 
-it("gives up after the second CONFLICT and does not retry other errors", async () => {
-  const conflict = setup(method => { if (method === "sessions.update") throw new Conflict("stale"); return { snapshot: { agentModeRevision: 9 } }; });
+it("does not replay a rejected permission change or fetch an unrelated Agent mode revision", async () => {
+  const conflict = setup(() => { throw new Conflict("stale"); });
   await expect(conflict.controller.setPermissionMode("default")).rejects.toThrow("stale");
-  expect(conflict.client.calls.filter(call => call.method === "sessions.update")).toHaveLength(2);
+  expect(conflict.client.calls).toHaveLength(1);
   const other = setup(() => { throw new Error("boom"); });
   await expect(other.controller.setPermissionMode("default")).rejects.toThrow("boom");
   expect(other.client.calls).toHaveLength(1);

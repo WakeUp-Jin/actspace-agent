@@ -21,6 +21,7 @@ export type SheetProps = {
  */
 export function Sheet({ open, onOpenChange, title, description, action, children }: SheetProps) {
   const wide = useWide();
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   // 受控用法没有 Dialog.Trigger，Radix 不知道焦点该回哪；打开前记下当时的焦点，关闭后还回去。
   const returnFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -39,10 +40,27 @@ export function Sheet({ open, onOpenChange, title, description, action, children
             wide ? "anim-dialog left-1/2 top-1/2 w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-act-xl pb-4 pt-2" : "anim-sheet inset-x-0 bottom-0 rounded-t-act-xl border-b-0 pb-[max(20px,env(safe-area-inset-bottom))] pt-2",
           )}
         >
-          {!wide && <div aria-hidden className="mx-auto mb-1.5 h-[5px] w-9 flex-none rounded-act-pill bg-line" />}
-          <div className="flex h-10 flex-none items-center justify-between gap-3">
-            <Dialog.Title className="m-0 text-act-lg font-semibold">{title}</Dialog.Title>
-            {action ?? <IconButton label="关闭" size="sm" tone="faint" onClick={() => onOpenChange(false)}><X size={18} aria-hidden /></IconButton>}
+          <div
+            className={cn("flex-none", !wide && "touch-none")}
+            onTouchStart={event => {
+              const touch = event.touches[0];
+              const button = event.target instanceof Element && event.target.closest("button");
+              swipeStart.current = !wide && !button && event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
+            }}
+            onTouchCancel={() => { swipeStart.current = null; }}
+            onTouchEnd={event => {
+              const start = swipeStart.current, end = event.changedTouches[0];
+              swipeStart.current = null;
+              if (!start || !end || wide) return;
+              const dy = end.clientY - start.y;
+              if (dy >= 48 && dy > Math.abs(end.clientX - start.x)) onOpenChange(false);
+            }}
+          >
+            {!wide && <div aria-hidden className="mx-auto mb-1.5 h-[5px] w-9 rounded-act-pill bg-line" />}
+            <div className="flex h-10 items-center justify-between gap-3">
+              <Dialog.Title className="m-0 text-act-lg font-semibold">{title}</Dialog.Title>
+              {action ?? <IconButton label="关闭" size="sm" tone="faint" onClick={() => onOpenChange(false)}><X size={18} aria-hidden /></IconButton>}
+            </div>
           </div>
           {description ? <Dialog.Description className="m-0 pb-1 text-act-sm leading-relaxed text-text-muted">{description}</Dialog.Description> : null}
           {/* 底部留 4px：最后一行按钮的 .hit 点击区向下扩 3px，滚动容器会裁掉它。 */}

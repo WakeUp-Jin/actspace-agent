@@ -82,6 +82,10 @@ test('independent Host completes after disconnect and preserves rewritten histor
     assert.equal(edited?.state, 'completed');
     assert.equal((await second.call('sessions.page', { ...ref, beforeSeq: 1 })).snapshot.historyGeneration, 1);
     assert.equal((await second.call('sessions.update', { ...ref, patch: { title: 'renamed' } })).historyGeneration, 1);
+    // Web switches permissions independently of the Agent mode revision.
+    await assert.rejects(second.call('sessions.update', { ...ref, patch: { permissionMode: 'auto-review', expectedRevision: 0 } }), /Only mode changes accept expectedRevision/);
+    const changed = await second.call('sessions.update', { ...ref, patch: { permissionMode: 'auto-review' } });
+    assert.equal(changed.permissionMode, 'auto-review');
     second.ws.close(); await once(second.ws, 'close');
     const exited = once(host, 'exit'); await management('stop'); const [exitCode] = await exited; assert.equal(exitCode, 0, diagnostics());
     await start();
@@ -94,6 +98,8 @@ test('independent Host completes after disconnect and preserves rewritten histor
     const reopened = await third.call('sessions.observe', ref);
     assert.notEqual(reopened.epoch, observed.epoch);
     assert.equal(reopened.snapshot.observation.snapshot.historyGeneration, 1);
+    assert.equal(reopened.snapshot.observation.snapshot.permissionMode, 'auto-review');
+    assert.equal((await third.call('sessions.update', { ...ref, patch: { permissionMode: 'default' } })).permissionMode, 'default');
     // The journal the edit archived still refers to the removed Turn's attachment, so the Host keeps it.
     const kept = await third.call('artifacts.read', { ...ref, artifactId: upload.id, offset: 0, length: 16 });
     assert.equal(Buffer.from(kept.data, 'base64').toString(), 'attached');

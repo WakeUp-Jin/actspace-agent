@@ -1,4 +1,4 @@
-import { formatRoute, parseRoute, type Route } from "../router";
+import { formatRoute, goBack, navigate, parseRoute, type Route } from "../router";
 
 it("round-trips every route", () => {
   const routes: Route[] = [{ name: "home" }, { name: "connect" }, { name: "settings" }, { name: "server", hostId: "h 1/é" }, { name: "session", hostId: "host-1", sessionId: "s 1/é" }];
@@ -8,6 +8,19 @@ it("round-trips every route", () => {
 it("puts the host id into session and server addresses", () => {
   expect(formatRoute({ name: "session", hostId: "a", sessionId: "b" })).toBe("/h/a/sessions/b");
   expect(formatRoute({ name: "server", hostId: "a" })).toBe("/settings/servers/a");
+});
+
+it("returns home with one back action after removing a server from settings", async () => {
+  history.replaceState(null, "", "/");
+  navigate({ name: "settings" });
+  const settingsState = history.state;
+  navigate({ name: "server", hostId: "a" });
+  navigate({ name: "settings" }, { replace: true });
+  // 浏览器回退是异步的，等原设置页成为当前历史项后再按返回。
+  await vi.waitFor(() => expect(history.state).toEqual(settingsState));
+  expect(location.pathname).toBe("/settings");
+  goBack();
+  await vi.waitFor(() => expect(location.pathname).toBe("/"));
 });
 
 it("falls back to home for unknown or malformed paths", () => {
