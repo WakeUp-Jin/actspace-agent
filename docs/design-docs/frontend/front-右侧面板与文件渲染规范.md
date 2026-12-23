@@ -113,7 +113,7 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 
 有相对路径的本地工作区文件 Tab上方有 Workspace 操作栏（`WorkspaceOperationBar`）：左边面包屑 `<workspace 名> › <相对路径>`（根名弱化、文件名主色），右边「在外部应用中打开」菜单（`OpenInAppMenu`），下方按需挂「已变更」提示条。远端预览和会话制品不提供本机文件操作。本地文件已变更时，提示条自带「重新加载」。Markdown 不在这里，「MD 文档」面板有自己的操作栏。
 
-外部打开的目标是**当前文件**，不是 workspace 根；`relativePath` 越界按 `escapes_root` 拒绝。Windows 通过「文件资源管理器」、Linux 通过「文件管理器」定位文件。两个平台均沿用 finder 工具 ID，main 校验路径后调用 `shell.showItemInFolder`，不会执行目标。macOS 的 main 按下表传递参数。
+外部打开的目标是**当前文件**，不是 workspace 根；`relativePath` 越界按 `escapes_root` 拒绝。可用应用由 main 探测和打开，renderer 只传稳定的 tool id 和 workspaceRoot / relativePath，不传命令或应用路径。Windows 通过「文件资源管理器」、Linux 通过「文件管理器」定位文件。两个平台均沿用 finder 工具 ID，main 校验路径后调用 `shell.showItemInFolder`，不会执行目标。macOS 的 main 按下表传递参数。
 
 | 工具 | 传给 `open` 的目标 | 原因 |
 |---|---|---|
@@ -130,7 +130,7 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 - **行号**：CSS grid 双列，一个逻辑行一个 grid row，折行的续行仍落在同一 row 内、不与行号错位。gutter `select-none` + `aria-hidden`，复制和读屏不带行号；`sticky left-0` + 不透明底色，遇到不可断的超长 token 顶出横向滚动时钉在左边。
 - **折行固定开启，不提供开关**：右栏窄，长行横向滚动比折行更难读。实现约束：折行时 grid 必须是 `w-full`，`w-max` 会让代码列等于最长行宽，`pre-wrap` 永远没有折行机会。
 - **不做复制和文件内查找**：两者是编辑器动作，要整份内容用「在外部应用中打开」。
-- **分块高亮**：超过 4000 行（或 256KB）时先同步高亮首批让首屏可读，其余在空闲时分批推进，未高亮的行先按转义纯文本落地；行组件必须 `memo`。代价：跨批的多行 token（块注释）会在批边界断开。
+- **大文件虚拟化**：超过 4000 行（或 256KB 字符）时走 `VirtualCodeView`，只挂载可见及相邻行；高亮按可见块惰性做（64 行一块）并有界缓存，单块过长时不高亮、按转义纯文本显示；没有后台高亮任务；行组件必须 `memo`。复制按源文本偏移取，不依赖已挂载的 DOM。代价：跨块的多行 token（块注释）会在块边界断开。
 - **渲染行数上限 20000**：每个逻辑行是两个 DOM 节点，超出部分不渲染，并在**内容末尾**说明还有多少行未显示，用户滚到底就能看到答案。
 
 ## 9. 文件新鲜度
@@ -152,21 +152,13 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 
 类型真源 `packages/util/shared/src/ipc/`（`workspace-git.ts`、`workspace-files.ts`、`artifacts.ts`），bridge 入口 `packages/util/shared/src/desktop-bridge/contract.ts`（`workspaces.*`、`sessions.readArtifact`）。
 
-| 接口 | 要点 |
-|---|---|
-| `workspaces.readFile` | `{ workspaceRoot?, relativePath }` → `renderKind: "markdown" \| "image" \| "external"`、`content` / `dataUrl`、`size`（磁盘完整字节数，不因截断变小）、`truncated`、`mtimeMs`（错误分支为 0）、`error: not_found \| not_a_file \| too_large \| escapes_root` |
-| `workspaces.statFile` | 只取 `size` 与 `mtimeMs`，不读内容，供 §9 重校验；`error: not_found \| not_a_file \| escapes_root` |
-| `workspaces.openFile` | `{ action: "open" \| "reveal", applicationId? }`，返回 `ok` 与 `error: invalid_target \| not_registered \| open_failed \| no_application` |
-| `workspaces.listOpenTools` / `WorkspaceOpenInput` | 外部应用工具目录与打开目标（`relativePath` 为空表示 workspace 根） |
-| `workspaces.listMarkdownFiles` / `writeMarkdownFile` | 「MD 文档」面板的清单与保存，见文档面板规范 |
-| `sessions.readArtifact` | 会话生成图片，见下 |
+接口：`workspaces.readFile`、`statFile`（只取 `size` 与 `mtimeMs`，供 §9 重校验）、`openFile`、`listOpenTools`、`listMarkdownFiles` / `writeMarkdownFile`（见文档面板规范）、`sessions.readArtifact`。`readFile` 的 `size` 是磁盘完整字节数，不因截断变小；错误分支的 `mtimeMs` 为 0。
 
 主进程负责桌面桥转发和本机原生操作，文件服务由 [Host 工作区插件按操作授权](../../SECURITY.md)。
 
 - renderer 不直接访问文件系统，读取、清单、保存都经 preload 和 IPC 转给 Host。浏览强约束在 `workspaceRoot` 内，`..` 逃逸返回 `escapes_root`。
 - 顶部 Workspace 选择器允许发送前多次切换；选择动作不迁移 session，只有发送消息时才把最终选择写入 session meta。
 - 文本预览上限 `WORKSPACE_TEXT_PREVIEW_LIMIT_BYTES`（2 MiB，定义在契约层，Host 决定读多少、renderer 在提示条里复述同一个数）；Markdown 超限是**部分读**：返回上限内的完整行并置 `truncated`。图片上限 5 MiB，超限返回 `too_large`，因为部分图片字节无法解码。`external` 类不读内容。
-- 图片用 data URL；`readWorkspaceFile` 与 `statWorkspaceFile` 都返回 `mtimeMs`。
 
 **会话生成图片**不属于工作区文件，走独立的 Session Artifact IPC（`SessionArtifactReadInput { sessionId, artifactPath }`）：
 
@@ -178,7 +170,6 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 
 ## 11. 边界
 
-- 本地工作区文件只在应用内渲染 `md`（在「MD 文档」面板里）和图片；其余交给系统默认应用。
 - 「改动」依赖 Git。找不到 Git 时显示「本机没有可用的 Git。」，目录不属于仓库时显示「当前目录不是 Git 仓库。」。
 - 不做：通用工作区文件树、新建 / 删除 / 重命名、快速打开、多 root、PDF 预览；写入只限「MD 文档」面板里的 Markdown 保存。
 
@@ -186,7 +177,4 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 
 - 聊天区保留单次工具调用或编辑动作的局部 diff；Review 工作台负责跨文件、跨 scope 的完整审阅。
 - Composer、Environment 和右侧对象菜单都可以打开 Review，入口去重到同一 workspace Review 实例；完整 Review 直接渲染在右侧对象面板，聊天主区和 Composer 保持可用。
-- `Uncommitted`、`Unstaged`、`Staged`、`Committed`、`Branch` 使用真实 Git 数据。
-- Review 内部以单列 Diff Canvas 为主；Changed Files 在 Review 容器不小于 `560px` 时停靠右侧，更窄时切换为独占内容区的文件列表，不用遮罩覆盖 Diff；大 diff 继续按单文件与 capped 策略加载。
-- 不换行时 Diff Canvas 是唯一的横向滚动所有者，行号、增删标记和代码随 Canvas 同步移动，禁止给每个 `<code>` 行单独设置横向滚动；开启 word wrap 后 Canvas 回到面板宽度并由代码列折行。
-- unified / split、上下文折叠、Jump to file、Review Options 的完整规则见 `docs/design-docs/core-review-change-sources.md`。
+- Review 内部的布局、范围、折行和滚动规则见 [Review 变更来源](../core-review-change-sources.md)。

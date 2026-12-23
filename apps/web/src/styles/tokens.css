@@ -1,6 +1,6 @@
 /*
  * 来源：apps/desktop/src/renderer/styles/tokens.css 第 1–745 行（不含强调色调色板），2026-10-17 复制。
- * 改桌面 token 时同步这里；变量名保持 --act-* 不变（front-web-pwa客户端规范 §1）。
+ * 改桌面 token 时同步这里；变量名保持 --act-* 不变（front-web-pwa客户端规范 §8）。
  * 不带轨迹页的类别色和 JsonTree 的语法色（--act-trajectory-*、--act-json-*）：Web 端没有这两处界面，要做时再从桌面同步。
  * 不带桌面端的旧别名层（--text-soft、--radius-md 这类不带 act 前缀的变量）：那是给桌面端的存量 CSS 读的，Web 端的样式只读 --act-*。
  */

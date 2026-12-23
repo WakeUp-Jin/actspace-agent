@@ -14,21 +14,15 @@
 - **Workspace**：用户长期识别的项目入口，由 workspace registry 持久化（稳定 `workspaceId`、显示名、原始目录）。Recents 只展示用户显式使用过的长期目录；ActSpace 创建的 worktree 不注册为顶层 Workspace，也不进 Recents。目录选择器返回 `{ canceled: false, workspaceRoot }` 或 `{ canceled: true }`（`SelectWorkspaceDirectoryResult`），侧栏添加工作区、使用已有目录、新建文件夹的父目录共用这一契约；非 Git 目录也可添加。更新时选择源码走独立的 `updates.selectSource`。
 - **执行根**是实际会话目录。工作树使用独立目录，原项目由 `worktree.sourceWorkspaceRoot` 标识。`workspaceId` 可选，不能假设每条会话都保留该字段。
 - **Branch**：本机下是目标检出分支（首次发送时才安全切换）；新建工作树下是创建 worktree 的 base branch（从其当前提交创建新任务分支）。靠当前运行位置和辅助文案区分语义，不新增第四个选择器。分支标签：有已知分支显示分支名；仅 `ready` 且有 `detachedCommit` 才显示「分离的 HEAD」（`composer-run-context.ts`）；非 Git、读取失败、Git 不可用或未加载时不把缺失当作 detached；已知 worktree 分支在 Git context 缺省时仍可显示。
-- **Worktree Context**：Session 的可选执行元数据 `SessionWorktreeContext { kind: "worktree"; sourceWorkspaceRoot; workspaceRoot; baseBranch; branch; baseCommit; createdAt }`，写在 Journal header 的可选 `worktree` 字段，旧 header 没有该字段按普通目录读取。路径属于本地敏感信息，不进公开 release、遥测或远端服务。
+- **Worktree Context**：Session 的可选执行元数据（`SessionWorktreeContext`），写在 Journal header 的可选 `worktree` 字段，没有该字段按普通目录读取。路径属于本地敏感信息，不进公开 release、遥测或远端服务。
 
 ## 新会话运行目标行
 
-本机工作区、分支、运行位置使用无边框文字按钮（高 28px、`text-act-md text-text-muted`，悬停或打开时 `text-text-main bg-hover-overlay`，`rounded-act-sm`）。Agent 选择器可另行出现。示意如下。
-
-```text
-📁 actspace-agent ⌄     ⑂ main ⌄     💻 本机 ⌄
-📁 actspace-agent ⌄     ⑂ main ⌄     ⑂ 新建工作树 ⌄
-📁 api-server ⌄                      🖥 dev-box  ● 连接中
-```
+本机工作区、分支、运行位置使用无边框文字按钮（高 28px、`text-act-md text-text-muted`，悬停或打开时 `text-text-main bg-hover-overlay`，`rounded-act-sm`）。Agent 选择器可另行出现。顺序是工作区、分支、运行位置。
 
 - 远端不显示本机分支按钮，工作区从目标 Host 选择，运行位置只读显示服务器图标、Host 名和未就绪原因。Chat 隐藏工作区和分支，仍可显示 Agent 选择器和远端位置。
 - 三个菜单是 `ui/Menu`（Radix DropdownMenu），互斥，portal 到 body。键盘 ↑↓ 移动，首字母跳转，Esc 关闭当前菜单并把焦点还给按钮。普通选中态只用中性灰阶 + 勾选，不用 operational green。
-- 会话产生首条用户消息后不再显示可编辑选择器，follow-up 状态行改为只读事实。选择分支或运行位置只更新待执行上下文，发送前不创建会话或工作树。添加工作区、创建目录分别按下述流程登记、落盘。
+- 会话产生首条用户消息后不显示可编辑选择器，follow-up 状态行改为只读事实。选择分支或运行位置只更新待执行上下文，发送前不创建会话或工作树。添加工作区、创建目录分别按下述流程登记、落盘。
 
 ### Workspace 菜单
 
@@ -48,7 +42,7 @@
 
 - 本机菜单宽 240px，仅「本机」和「新建工作树」两项，用 `menuitemradio` 与 `aria-checked` 表示当前选择。不可用时说明原因。代码见 [RunLocationMenu](../../../apps/desktop/src/renderer/components/composer/RunLocationMenu.tsx)。
 - 「新建工作树」读 `capabilities.newWorktree`。有可用 HEAD 时显示「从 {branch} 创建隔离分支」，没有首次提交时禁用并提示「需要先创建提交」。
-- 远程目标从新建会话的 Agent 选择器或名册进入。选择后位置只读，发送受连接状态和模型可用性约束。「手」不提供可直接开会话的 Agent。非默认远端实例的选择和首次发送需对照[Space 界面](../多智能体协作/front-space-V1-界面规范.md)与[技术债](../../exec-plans/tech-debt-tracker.md)。
+- 远程目标从新建会话的 Agent 选择器或名册进入。选择后位置只读，发送受连接状态和模型可用性约束。「手」不提供可直接开会话的 Agent。已知缺口：非默认远端实例从名册进入会被参数校验拒绝（缺 `hostId`），首次发送会回退到默认实例，见[技术债](../../exec-plans/tech-debt-tracker.md)「远程实例单聊」。
 
 ## 新建工作树
 
@@ -56,20 +50,15 @@
 - 命名：任务标识 8 位数字（如 `92803054`）；分支 `actspace/92803054`；目录 `<主目录>/worktrees/92803054/<repository-name>`；分支或目录冲突时重新生成标识，不覆盖现有路径或分支；不要求用户填写分支名。`actspace/` 明示来源，不照搬其它产品命名空间。
 - 原目录的未提交修改、untracked 文件、`.env` 与依赖目录不会进入新 worktree，选择新建工作树后菜单或发送前提示应简短说明；不提供勾选式迁移。
 - 失败：用户输入保留，Composer 不进入已发送状态；错误显示在执行上下文行或 Composer 附近，`role="alert"`，含原因和恢复动作（重试、换 base branch、切回本机）。首轮准备失败且 user event 尚未持久化时恢复原输入和附件；同 Turn 的 user event 已持久化时从 Session 恢复真实记录，避免重复回填。创建一半校验失败时只清理本次明确创建且尚未承载用户内容的目标，不得删除既有目录、分支或其它 worktree；失败不能启动 Agent，也不能把不完整 worktree 写成 execution root。
-  - **实现缺口**　[准备服务](../../../packages/workspace/workspace/src/workspace-git-context-service.ts)分配前会检查目录和分支，创建失败时的强制清理没有再次确认归属或是否已有用户内容。上述回滚保护是验收要求，仍需用隔离仓库验证并发冲突。
+  - **实现缺口**：创建失败时的强制清理没有再次确认归属或是否已有用户内容，见[技术债](../../exec-plans/tech-debt-tracker.md)「工作树创建失败」。上述回滚保护是验收要求。
 - 生命周期：worktree 不自动删除，也不因归档或删除 Session 自动 `git worktree remove`；后续管理能力必须先设计脏 worktree、未推送 commit、分支占用的处理。
-- 尚未实现：创建成功后的「Created worktree」可展开过程块与 `WorkspacePreparationPayload` 事件（设计在归档文件里）；当前只有目录创建、持久绑定和状态行恢复。
+- 没实现：创建成功后的「Created worktree」可展开过程块。渲染端已有过程块（`WorkspacePreparationBlock`）和流事件处理，但没有代码发出 `workspace_preparation_started` / `finished`；创建后只有目录、持久绑定和状态行恢复。
 
 ## Follow-up 状态行
 
 - 右栏展开或分栏变窄时优先截断分支名。本机、工作树和权限入口保持单行，工作树仍可通过焦点或悬停查看原工作区。
 
-```text
-⑂ main · 💻 本机                               [权限]   ◔ 42%
-⑂ actspace/92803054 · ⑂ 工作树                 [权限]   ◔ 42%
-🖥 dev-box · 📁 api-server                      [权限]   ◔ 42%
-🖥 dev-box · ● 连接中                           [权限]       —
-```
+状态行左边是分支和位置（本机、工作树，或远端的 Host 名和工作区；未就绪时是 Host 名和原因），右边是权限和上下文用量。
 
 - 分支、位置、Host 和工作区显示只读事实。工作树可查看原工作区和基线分支，远端 Host 可查看状态与路径。
 - 权限、统计和上下文按会话能力出现。Chat 随访也可有统计胶囊，外部引擎隐藏统计与上下文。目标未就绪时上下文显示「—」且不可点。
@@ -87,57 +76,33 @@
 
 ### RunTarget 与 capabilities
 
-```ts
-type RunTarget =
-  | { kind: "local"; workspaceRoot?: string; branch?: string; worktree?: SessionWorktreeContext; harnessRun?: boolean }
-  | { kind: "remote"; hostId: string; hostName: string; workspaceId?: string; workspaceName?: string }
-  | { kind: "invalid"; key: string };
-```
+运行目标有三种（`target/run-target.ts` 的 `RunTarget`）：本机、远端、损坏的 key。
 
 - `useRunTarget({ sessionId, sessionWorkspacePath, locked, local })` 得出 `target`、`capabilities`、`readiness`、`choices`，App 经 `RunTargetContext` 交给 WorkbenchLayout、ConversationView、Composer。已有会话的目标由会话决定（`locked`）；新建页的 Host 和远端工作区是 hook 内的本地选择，换 Host 时远端工作区回到该 Host 第一个。
-- `capabilitiesOf(target, { gitStatus })`（`run-target.ts`）是唯一能力表，每项 `{ enabled, reason? }`，禁用时 `reason` 说明原因：
-
-| 能力 | 本机 | 远端 | 损坏的 key |
-| --- | --- | --- | --- |
-| `newWorktree` | Git ready 可用；`no_head`「需要先创建提交」；否则「当前工作区不是可用的 Git 仓库」 | 「远端机器暂不支持」 | 「会话标识损坏」 |
-| `branchSwitch` | Git 有分支（ready / no_head）可用，否则「当前工作区不是 Git 仓库」 | 同上 | 同上 |
-| `localFileOpen` | 可用 | 同上（打开文件改为经 Host 下载） | 同上 |
-| `workspacePanels`（文档、改动等依赖本机路径的面板） | 可用 | 同上 | 同上 |
-| `agentPanels`（子 Agent、后台任务；上下文面板远端本来就有） | 可用 | 可用（数据来自 Host 的 `sessions.panel`） | 「会话标识损坏」 |
-| `agentPanelControls`（停止子 Agent、停止后台命令与读输出、子 Agent 轨迹、在系统文件管理器中显示） | 可用 | 「远端机器暂不支持」：这些要本机运行时，面板只读、对应入口不显示 | 同上 |
-| `review`（Review 面板、改动摘要条、工作区标题栏控件） | 可用 | 同上 | 同上 |
-| `attachments` 基础能力 | 图片 | 图片和文件 | 都不收 |
-
-本机 `harnessRun` 没有项目执行根，工作树、切分支、本机文件打开、工作区面板和 Review 均不可用。附件还要按[输入框](front-聊天输入框规范.md)区分当前模式与文档解析能力。上下文面板使用[专用接口](front-Context面板规范.md)。
+- `capabilitiesOf(target, { gitStatus })`（`run-target.ts`）是唯一能力表，每项 `{ enabled, reason? }`，禁用时 `reason` 说明原因。组件按能力显示或禁用入口，不自己判断本机还是远端。
+- 本机：新建工作树要 Git ready（没有首次提交时「需要先创建提交」）；切分支要仓库有分支；其余能力都可用，附件只收图片。
+- 远端：新建工作树、切分支、本机文件打开、依赖本机路径的面板（文档、改动）、Review 都不可用（「远端机器暂不支持」）；打开文件改为经 Host 下载；子 Agent 和后台任务面板可用但只读（数据来自 Host 的 `sessions.panel`，停止、读输出、子 Agent 轨迹、在文件管理器中显示这些入口不显示）；附件收图片和文件。
+- 损坏的 key：全部不可用（「会话标识损坏」），附件都不收。
+- 本机的 `harnessRun` 指 Harness 工程师的运行记录，没有项目执行根：工作树、切分支、本机文件打开、工作区面板和 Review 均不可用。
+- 附件还要按[输入框](front-聊天输入框规范.md)区分模式与文档解析能力。上下文面板使用[专用接口](front-Context面板规范.md)。
 
 ### readiness
 
-`ready` 当且仅当可以发送，其余状态都带原因，界面不只显示「未就绪」。判断顺序与文案见 `readiness.ts` 的 `resolveReadiness` / `describeReadiness`：
-
-| 状态 | 含义 |
-| --- | --- |
-| `workspace-required` | 本机目标没有工作区 |
-| `connecting` | Host 列表还没读到，或 Host 正在连接 |
-| `offline` / `revoked` / `incompatible` | 直接对应 Host 连接状态（标签「离线」「需要重新配对」等） |
-| `removed` | 会话属于已删除的 Host，或会话 key 损坏 |
-| `describing` / `describe-failed` | 已连接，正在读取或未能读取 `host.describe` |
-| `host-unavailable` | Host 报告 `draining` 或 `blocked`，暂不接受新任务 |
-| `workspace-missing` / `model-missing` | 会话记下的工作区或模型在 Host 上已不存在 |
+`ready` 当且仅当可以发送，其余状态都带原因，界面不只显示「未就绪」。状态、判断顺序与文案见 `readiness.ts` 的 `resolveReadiness` / `describeReadiness`：本机没有工作区；Host 连接中、离线、需要重新配对、不兼容、已删除（含会话 key 损坏）；正在读取或未能读取 `host.describe`；Host 暂不接受新任务；会话记下的工作区或模型在 Host 上已不存在。
 
 未就绪时草稿照常编辑，发送按钮 disabled，tooltip 和状态行显示原因。
 
 ### HostDirectory
 
-- `target/host-directory.ts` 的 `hostDirectory` 是整个窗口唯一的 Host 列表和 Host 事件订阅：第一个使用者出现时订阅，最后一个离开时释放。快照含 `hosts`、`descriptions`、`describeErrors`、`describing`、`loaded`、`listError`；Host 变为已连接时自动 describe，失败原因进 `describeErrors`。
+- `target/host-directory.ts` 的 `hostDirectory` 是整个窗口唯一的 Host 列表和 Host 事件订阅：第一个使用者出现时订阅，最后一个离开时释放。Host 变为已连接时自动 describe，失败原因留在快照里供 readiness 显示。
 - `onHostsChanged` / `onHostRemoved` 供侧栏刷新、重连补齐、Host 移除时清理。Host 移除后其会话仍留在侧栏，显示「远端 · 未连接」，本地状态释放。
 
 ### 远端会话的本地记录
 
 Host 协议不返回会话的 `workspaceId`，renderer 在本地记录（`remote-session-prefs.ts`、`use-model-catalog.ts`）：
 
-- `localStorage["actspace:remote-session-prefs"]`：`{ [sessionKey]: { workspaceId?, modelId?, recordedAt } }`。建远端会话时写入所选工作区和模型；无记录的旧会话按会话 meta 路径反查一次并写回；会话被 evict 时删除条目。
-- `localStorage["actspace:new-session-model:<hostId>"]`：新建页在这台 Host 上上次选的模型；记录的模型在 Host 上已不存在时回落为 Host 默认模型。
-- 旧的 `actspace:remote-models` 启动时迁移一次（会话条目进 prefs，`new:<hostId>` 进新建页记录，不覆盖已有记录），然后删除旧 key。
+- 每个远端会话记所选工作区和模型（`actspace:remote-session-prefs`）：建会话时写入；无记录的会话按会话 meta 路径反查一次并写回；会话被 evict 时删除条目。
+- 每台 Host 记新建页上次选的模型（`actspace:new-session-model:<hostId>`）；记录的模型在 Host 上已不存在时回落为 Host 默认模型。
 
 ### 发送与审批
 
@@ -159,6 +124,5 @@ Host 协议不返回会话的 `workspaceId`，renderer 在本地记录（`remote
 
 ## 可访问性与视觉
 
-- 选择器是 button + menu 语义，带 `aria-expanded`、`aria-haspopup`；打开后焦点进入菜单；disabled 项被跳过且说明原因；完整路径键盘聚焦时也能通过 tooltip 读取；异步 Git 检查和 worktree 创建用 `aria-live="polite"`，失败 `role="alert"`；动效尊重 `prefers-reduced-motion`。
-- 菜单用 `surface-raised`、`border`、`shadow-act-popover` 与文本 token，不硬编码颜色；completed 用 muted / faint，running 才用 operational，失败用 danger 并配文字（全局规则见 [front-文案与状态表达规范.md](front-文案与状态表达规范.md)、[front-视觉token规范.md](front-视觉token规范.md)）。
+- 异步 Git 检查和 worktree 创建用 `aria-live="polite"`，失败 `role="alert"`；disabled 项说明原因；完整路径键盘聚焦时也能通过 tooltip 读取。菜单语义、颜色和动效按[组件规范](front-组件与交互模式规范.md)和[视觉 token](front-视觉token规范.md)。
 - 宽度：Workspace 260px（远端 280px）、Branch 300px、运行位置 240px；高度受视口限制，Recents 和分支超出后菜单内滚动；默认从触发按钮下方展开，碰撞时由 Radix 翻转或平移；480px 窄窗菜单不超出视口；hover / focus / pressed 不改变控件尺寸。

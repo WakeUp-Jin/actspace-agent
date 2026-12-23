@@ -75,8 +75,8 @@
 ## 5. 验收
 
 - **等价**：同一条回复，按 mock 的网络批次逐帧回放到结束，最终 DOM 与一次性渲染完整内容的 DOM 相同（测试比较 `innerHTML`）。覆盖 `markdown-fixture.ts` 的全元素回复和一条长的真实回复。
-- **降频**　用假时钟回放同一输入，末块管线执行次数不超过模拟逐帧解析的 1/4。计数方式见 [chat-markdown-throttle.test.tsx](../../../apps/desktop/src/renderer/test/chat-markdown-throttle.test.tsx)。
-- **尾巴**　两次解析之间新放出的字立即进入 DOM，光标跟在尾巴后。正文换行按第 3.1 节检查，另测未闭合代码块中的普通换行和可能的围栏行。正文断言不覆盖 `pre` 内的换行。
+- **降频**：用假时钟回放同一输入，末块管线执行次数不超过模拟逐帧解析的 1/4。计数方式见 [chat-markdown-throttle.test.tsx](../../../apps/desktop/src/renderer/test/chat-markdown-throttle.test.tsx)。
+- **尾巴**：两次解析之间新放出的字立即进入 DOM，光标跟在尾巴后。正文换行按第 3.1 节检查，另测未闭合代码块中的普通换行和可能的围栏行。正文断言不覆盖 `pre` 内的换行。
 - **代码块**：没闭合的代码块里，尾巴接在代码区内；代码块高度只增不减（沿用 `chat-markdown-stream.test.tsx` 的稳定性断言）。
 - **解析器常驻**：连续 100 次渲染只创建一次处理器（计数 `unified()` 调用）。
 - **`hasVisibleText`**：零宽字符、空白、普通文字三类用例的结果不变。
