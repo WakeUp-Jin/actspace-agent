@@ -1,6 +1,6 @@
 # 文档清理：修正与精简
 
-- 状态：执行中，下一个是任务 15。
+- 状态：执行中，下一个是任务 16。
 - 分支：`文档清理`，PR [#260](https://github.com/WakeUp-Jin/actspace-agent/pull/260)，目标 `main`。
 - 执行方式：一个执行者，一个任务接一个任务。不并行，不开子智能体。
 
@@ -45,7 +45,7 @@
 | [x] | [12 工具系统与模型](12-工具系统与模型.md) | 15 份 | 221,509 | 183,281 | `da5120a26` |
 | [x] | [13 安全浏览器与协作](13-安全浏览器与协作.md) | 15 份 | 187,595 | 168,113 | `06d4f33bd` |
 | [x] | [14 工程规范](14-工程规范.md) | 7 份 | 200,859 | 146,372 | `7fc935349` |
-| [ ] | [15 待办与技术债](15-待办与技术债.md) | 3 份 | 240,106 | | |
+| [x] | [15 待办与技术债](15-待办与技术债.md) | 3 份 | 240,106 | 172,414 | `PENDING` |
 | [ ] | [16 入口索引与官网](16-入口索引与官网.md) | 见任务单 | 见任务单 | | |
 | [ ] | [17 全局收尾](17-全局收尾.md) | 见任务单 | 见任务单 | | |
 
@@ -95,35 +95,12 @@
 
 | 来自 | 交给 | 事项 |
 |---|---|---|
-| 审核 | 15 | 普通工具的 `sensitiveArgumentPaths` 不生效，参数明文进日志，见 `packages/util/shared/src/runtime-v2/core-events.ts` 的 `loggedToolArguments` |
-| 审核 | 15 | 文件工具能读主目录的 `secrets.json`，见 `file-resource.ts` 的 `classifyFileResource`，只有 Bash 沙箱拒读 |
-| 审核 | 15 | `scripts/dev-home.mjs` 用旧的 `settings.json` 判断是否初始化过，可能每次启动都覆盖开发版工作区列表，没有运行验证 |
-| 审核 | 15 | 只收到取消信号时应记「结果未知」，代码仍记为 aborted，见 `prepared-execution.ts` |
-| 01 | 15 | 强制退出前应先输出未完成 flush、lease 和 disposer 的诊断，两条退出路径都没有实现，见 `apps/cli/src/termination.ts`、`apps/cli/src/runtime-v2/host-command.ts` |
-| 01 | 15 | `packages/harness-evolution/plugin-sdk/src/tool.ts` 里 `sensitiveArgumentPaths` 的注释写「参数里要在记录中遮住的字段路径」，与实际不符。官方技能的 `references/api/tools.md` 由 `scripts/generate-actspace-docs.mjs` 从这条注释生成，改注释后要重新生成 |
-| 02 | 15 | `packages/core/runtime/src/projection/` 的 `LiveProgressHub`（`live-progress.ts`）和 `SessionCursorStream`（`cursor-stream.ts`）没有生产接线，只有测试在用，可以删 |
-| 02 | 15 | 工具结果里的 renderer hint 不在 allowlist 或校验不过时被直接丢掉，不记诊断，见 `packages/core/runtime/src/projection/tool-dto.ts` 的 `projectRendererHint` |
-| 03 | 15 | 临时（ephemeral）会话没有在 Session Header 或诊断里留标记，只有 CLI 结果带 `persistent`，见 `packages/session/session-journal/src/header.ts`、`session-controller.ts` 的 `createEphemeral`。要不要补由用户定 |
-| 03 | 15 | 设置服务只校验 `media.speech.model` 是字符串，不按 `SPEECH_MODELS` 白名单校验，任意值会发给 MiniMax，见 `packages/settings/settings/src/store.ts` |
-| 03 | 15 | `actspace-agent pair` 的输出仍提示「也可以手填地址和配对码」，桌面端已经没有手填表单，见 `apps/cli/src/runtime-v2/seed-command.ts` |
-| 05 | 15 | 一轮步数打满（`step-limit`）后消息队列暂停，文档已按代码现状改（`packages/core/agent-service/src/task-projection.ts` 的 finish 分支）。如果产品要求是不暂停，那是代码缺陷，要用户定 |
-| 05 | 15 | 渲染端源码注释里引用两份 Markdown 规范的章节号多数已对不上（`markdown-editor/core/` 下的 `mermaid.ts`、`inline*.ts`、`keymap.ts`、`outline.ts`，`messages/markdown/` 下的 `smooth-text.ts`、`sanitize-schema`、`lazy-plugins`，`mock/docs-fixture.ts`），这次只改了 `markdown-common/callouts.ts` 和 `paths.ts`。其余应改成按节名引用 |
-| 06 | 15 | 设置页 `StatusDot`（`SettingsPrimitives.tsx`）是圆点加文字的叠加写法，违反文案规范 §4「有文字位置的状态只写文字」，改版触及时改成只留文字。原先写在文案规范里，已移出，技术债表里没有 |
-| 06 | 15 | 技术债表「renderer / 错误边界覆盖」一行写「见组件规范 §1 的表」，那张逐处清单已换成一段话，改成「§1」 |
 | 06 | 17 | R103：本 PR 把不少列表项写成「加粗词 + 全角空格」（`**名称**　`），任务 06 的文件已改回「**名称**：」。其余文件在各自任务里改，任务 17 用 `rg '\*\*　' docs` 全量查一遍（不含 histories、learnings） |
 | 07 | 用户 | 子 Agent 列表的「来信：…」摘要和蓝点只在 mock 里出现：桌面主进程拼列表时不带来信（`apps/desktop/src/main/remote-hosts/panels.ts`），本机和远端的真实会话都没有 `lastMessage`。算不算应用缺陷要用户定，任务 15 先登记到技术债表 |
-| 07 | 15 | 技术债表缺两项：在 IDE 中打开失败、批量归档部分失败都只写控制台（`App.tsx` 的 `handleOpenWorkspace` 和归档全部）。左侧会话栏规范只写要求，现状要登记到技术债表 |
-| 08 | 15 | Space 总览第 9 节和 V1-02 第 10 节删掉的待测项，技术债表里没有：多套 Harness 同时加载的启动耗时和内存占用、各运行环境的空闲卸载时序还没实测；邮件来源的具体邮箱登录和真实投递要在对应环境验证 |
 | 10 | 用户 | R084：03 第 2.3 节原文「开发阶段只有一个用户，不做兼容」已改成只写事实（服务独立时没有迁移桌面端保存过的配对凭证和第 1 版密钥）。今后改数据格式是否仍然不做兼容，需要你确认后再写成规则 |
-| 10 | 15 | 本机回环 WebSocket 的耗时没有量过（V1-02 第 9 节）；Developer ID 加固包的签名、公证和恢复没有复验，完整应用的服务启动耗时没有复测（V1-03 第 11 节）；Linux、Windows 取进程启动时间未实机验证，原生 Seatbelt 下后台命令清理未做完整实验（V1-04 第 7 节）。核对技术债表里是否都有对应行 |
-| 11 | 15 | R043：`scripts/dev-home.mjs` 用 `<主目录>/settings.json` 当初始化标记，但服务只写 `service-settings.json`。正式主目录没有这份文件时，每次 `pnpm dev` 都用正式版的 `workspaces.json` 覆盖开发版的。建议改成只在开发版没有 `workspaces.json` 时复制，或换一个真实存在的标记。`packages/util/shared/src/home-layout.ts` 里的 `settings: "settings.json"` 也没有写入者。文档已写明现状 |
-| 12 | 15 | `read_document` 的参数说明（`packages/document/tool-document/src/plugin.ts:124`）和桌面端重新编辑提问的解析（`turn-prompt-draft.ts:18`）仍按 `Attached file: <名称> (<id>)` 文本行写，实际附件已渲染成 artifact 引用行。文档已写明，技术债表要有一行 |
-| 12 | 15 | 生图请求阶段失败（含超时）标成可重试（`tool-image-generation/src/node-ports.ts` 的 `imageStageFailure`），而超时时上游可能已经计费。技术债表加一行；现有「图片生成」那行只留「意图校验、子智能体继承」，不加二次审批已写回设计文档第 11 节 |
-| 12 | 15 | `packages/fs/tool-fs-search` 的 grep 对工作区内路径带 `--max-filesize 1M`，跳过大文件时结果里不提示。文档已写明，是否要提示由你定 |
-| 13 | 15 | R044：文件工具不拦主目录里的 `secrets.json`（`classifyFileResource` 归为 `normal`），只有命令沙箱拒读。权限模型第 9 节和 `SECURITY.md`「读取风险」已写明并指向技术债表，技术债表要有一行；是否把它列为 `protected` 由你定 |
-| 13 | 15 | 子智能体规范「已知边界」第三条（真实模型下 fork 的缓存命中、Electron 完整流程没有实机验收）指向技术债表「子智能体与后台任务遗留」，那一节要有对应行 |
-| 14 | 15 | `RELIABILITY.md` 删掉了「当前主要缺口」一节。其中「Runtime 的直接测试覆盖不到完整进程的异常退出和各平台的资源释放」在技术债表里要有对应行。 |
 | 14 | 用户 | `scripts/acceptance/desktop-layout.mjs` 的说明改成用 desktop 自带的 `playwright-core`（`NODE_PATH=apps/desktop/node_modules`）。模块解析验证过，脚本本身没有在带 Chrome 的机器上跑。 |
+| 15 | 用户 | 任务单说技术债表「读屏结构」一行的日期 `2026-12-21` 是误写。`git log -S` 查到这一行由提交 `23c16c32a` 在 2026-12-21 加入，日期没有错，没有改。 |
+| 15 | 用户 | 技术债表新增「密钥与凭据（优先处理）」一节：工具参数明文进日志、文件工具能读 `secrets.json`。后一条是否列为 `protected` 要你定。另有几条标了「由用户定」：临时会话标记、步数打满后队列暂停、grep 跳过大文件不提示、子 Agent 来信摘要。 |
 
 ## 风险
 
