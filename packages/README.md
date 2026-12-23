@@ -122,7 +122,7 @@ pnpm test:package-readmes # README 检查脚本自己的测试
 
 重新构建之后还报生成文件过期，再重新生成并提交：`pnpm generate:plugin-loader`（`packages/core/runtime/cordis.yml` 和 CLI 的恢复清单）、`pnpm generate:actspace-docs`（actspace-docs 的生成页）、`node scripts/generate-shared-modules.mjs`（共享模块名单）。前两条是从构建产物生成的，顺序不能反：拿旧的构建产物重新生成，写进去的是旧内容。
 
-`check-package-readmes` 检查：每个能力目录有 README 且 frontmatter 有 `description` 和 `kind`；每个包都在所在目录 README 的包表里，包表里没有不存在的包；每个目录都在上面的能力目录表里、包数一致；包表的类别和默认开关与插件清单一致。包是不是都放在 `packages/<能力>/<包>` 这一层，由 `check:packages` 检查，不在这里。类别和默认的核对读源码里的插件清单：`packages/core/runtime/src/plugin-catalog.ts` 和它导入的各包 `src/manifest.ts`。不用装依赖，也不用构建，所以只跑 `scripts/ci.sh` 的「仓库基础检查」里这两列也核对，构建新旧不影响结果。读法在 `scripts/plugin-catalog-source.mjs`，它对清单和 manifest 能导入什么有限制：相对路径的文件、Node 内置模块、别的包在 `package.json` 的 `exports` 里导出的子路径（读的是对应的 `src/*.ts`），以及 `@actspace/cordis-adapter` 的包根（读的是它的 `src/manifest.ts`）。导入 npm 包或别的包的包根时，这项检查失败，报错里有文件名和导入的是什么；清单读不出来算失败，不跳过。
+`check-package-readmes` 检查：每个能力目录有 README 且 frontmatter 有 `description` 和 `kind`；每个包都在所在目录 README 的包表里，包表里没有不存在的包；每个目录都在上面的能力目录表里、包数一致；包表的类别和默认开关与插件清单一致。包是不是都放在 `packages/<能力>/<包>` 这一层，由 `check:packages` 检查，不在这里。类别和默认的核对读源码里的插件清单：`packages/core/runtime/src/plugin-catalog.ts` 和它导入的各包 `src/manifest.ts`。不用装依赖，也不用构建，所以只跑 `scripts/ci.sh` 的「仓库基础检查」里这两列也核对，构建新旧不影响结果。读法在 `scripts/plugin-catalog-source.mjs`，它对清单和 manifest 能导入什么有限制：相对路径的文件（`./x.js` 读 `./x.ts`；不带扩展名的 `./x` 读 `./x.ts`，没有这个文件就读 `./x/index.ts`）、Node 内置模块、别的包在 `package.json` 的 `exports` 里从 `dist` 导出的包根或子路径（读的是对应的 `src/*.ts`）；`@actspace/cordis-adapter` 的包根读的是它的 `src/manifest.ts`。导入进来的文件会被执行，它自己的导入也要守这几条：manifest 从一个包的包根拿一个常量，那个包根够得着的源码文件都会读一遍。哪一层导入了 npm 包，这项检查就失败，报错里有文件名和导入的是什么；清单读不出来算失败，不跳过。所以 manifest 要用别的包里的常量时，从那个包导出的子路径拿比从包根拿读得少，也不容易碰到 npm 包。
 
 ## 6. 其他
 
