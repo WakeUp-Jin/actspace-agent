@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { Bell, ChevronRight, ListChecks } from "lucide-react";
 import type { BoardTask } from "@actspace/shared";
+import { cn } from "../../ui/cn";
 import { PlainButton } from "../../ui/PlainButton";
 import { viewActions } from "../model/view-store";
 import { EventShell } from "./event-shell";
@@ -28,7 +29,7 @@ function NoticeLine({ eventKey, text, spaceId }: { eventKey: string; text: strin
   return (
     <PlainButton className={LINE_CLASS} title="在看板里看这条通知" onClick={() => viewActions.showOnBoard(spaceId, { kind: "notice", id })}>
       <Bell size={12} className="shrink-0" aria-hidden="true" />
-      <span className={`min-w-0 flex-1 truncate ${notice.withdrawn ? "line-through" : ""}`}>看板通知 · {notice.author}：{notice.text}</span>
+      <span className={cn("min-w-0 flex-1 truncate", notice.withdrawn && "line-through")}>看板通知 · {notice.author}：{notice.text}</span>
       <ChevronRight size={12} className="shrink-0 text-text-faint" aria-hidden="true" />
     </PlainButton>
   );

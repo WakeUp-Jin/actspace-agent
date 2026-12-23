@@ -12,6 +12,7 @@ import { CARD_CLASS, EventShell } from "./event-shell";
 import { useEventHighlight } from "./use-event-highlight";
 import { useArchived } from "./use-parties";
 import { jsonEqual, useSpaceSlice } from "./use-space-slice";
+import { cn } from "../../ui/cn";
 
 function formatValue(field: SourceField, value: unknown): string {
   if (Array.isArray(value)) return value.map((item) => formatValue(field, item)).join("、");
@@ -66,7 +67,7 @@ export const ProposalCard = memo(function ProposalCard({ proposal: initial, even
 
   const summary = summarizeProposal(proposal, definition);
   return (
-    <EventShell eventKey={eventKey} lit={lit} label="订阅提议" className={`${CARD_CLASS} flex items-start gap-3 p-3`}>
+    <EventShell eventKey={eventKey} lit={lit} label="订阅提议" className={cn(CARD_CLASS, "flex items-start gap-3 p-3")}>
       <SourceIcon source={proposal.source} size={22} className="mt-px" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="text-act-sm font-semibold text-text-main">想加一条订阅：{sourceName} · {name}</p>

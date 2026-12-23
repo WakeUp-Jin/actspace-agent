@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import type { ComposerAttachment, MessageBlock } from "@actspace/shared";
 import { ResponseAnnotationPill } from "../composer/ResponseAnnotationPill";
 import { sessionsApi } from "../../api/sessions";
+import { cn } from "../ui/cn";
 
 const USER_MESSAGE_CLASS = "message-row user-message flex flex-col items-stretch animate-[rise-in_260ms_ease_both] [overflow-anchor:none]";
 // 已发送的回复批注胶囊：贴在它所属的用户消息上方，右对齐。execution 变体由 TurnPrompt 放在卡片外面。
@@ -104,9 +105,10 @@ function UserMessageContent({ content }: { content: string }) {
     <div className="relative">
       <div
         ref={contentRef}
-        className={`${clamped ? USER_CONTENT_COLLAPSED_CLASS : USER_CONTENT_EXPANDED_CLASS}${
-          collapsed ? " cursor-pointer" : ""
-        }`}
+        className={cn(
+          clamped ? USER_CONTENT_COLLAPSED_CLASS : USER_CONTENT_EXPANDED_CLASS,
+          collapsed && "cursor-pointer",
+        )}
         aria-expanded={overflows ? expanded : undefined}
         onClick={handleExpand}
       >

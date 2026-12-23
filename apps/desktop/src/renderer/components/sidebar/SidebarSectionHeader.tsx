@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
+import { cn } from "../ui/cn";
 import { IconButton } from "../ui/IconButton";
 import { isImeKey } from "../ui/ime";
 import { NAV_SECTION_LABEL_BASE_CLASS, NAV_SECTION_ACTIONS_CLASS } from "./styles";
@@ -34,12 +35,12 @@ type SidebarSectionHeaderProps = {
 export function SidebarSectionHeader({ label, collapsed, onToggle, actions, overlay, compact = false, className = "" }: SidebarSectionHeaderProps) {
   const hidden = overlay ? SECTION_HIDDEN_CLASS : "";
   return (
-    <div className={`${SECTION_HEADER_CLASS} ${compact ? "h-6" : "h-[30px]"} ${className}`}>
-      <button className={`${SECTION_LABEL_CLASS} ${hidden}`} type="button" onClick={onToggle} aria-expanded={!collapsed}>
+    <div className={cn(SECTION_HEADER_CLASS, compact ? "h-6" : "h-[30px]", className)}>
+      <button className={cn(SECTION_LABEL_CLASS, hidden)} type="button" onClick={onToggle} aria-expanded={!collapsed}>
         {label}
-        <ChevronDown size={12} className={`${SECTION_CHEVRON_CLASS} ${collapsed ? "-rotate-90 opacity-100" : "opacity-0"}`} aria-hidden="true" />
+        <ChevronDown size={12} className={cn(SECTION_CHEVRON_CLASS, collapsed ? "-rotate-90 opacity-100" : "opacity-0")} aria-hidden="true" />
       </button>
-      {actions ? <div className={`nav-section-actions ${NAV_SECTION_ACTIONS_CLASS} gap-px ${hidden}`}>{actions}</div> : null}
+      {actions ? <div className={cn("nav-section-actions", NAV_SECTION_ACTIONS_CLASS, "gap-px", hidden)}>{actions}</div> : null}
       {overlay}
     </div>
   );
@@ -61,7 +62,7 @@ export function SidebarSearchBox({ query, onQueryChange, onClose }: SidebarSearc
     return () => cancelAnimationFrame(frame);
   }, []);
   return (
-    <div className={`${SEARCH_BOX_CLASS} ${grown ? "w-[calc(100%-4px)]" : "w-7"}`} role="search">
+    <div className={cn(SEARCH_BOX_CLASS, grown ? "w-[calc(100%-4px)]" : "w-7")} role="search">
       <Search size={13} className="shrink-0 text-text-faint" aria-hidden="true" />
       <input
         ref={inputRef}

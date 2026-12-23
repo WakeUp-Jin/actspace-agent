@@ -16,6 +16,7 @@ import { TurnActions } from "./TurnActions";
 import { finalAssistantMessages, getLatestTodoMessage, hasToolLikeItem, liftSubagentMessages, splitTurnMessages, userMessageHasBody, workDurationMs, type ConversationTurn } from "./turns";
 import { TurnPromptEditor } from "./TurnPromptEditor";
 import { useTurnEdit } from "./turn-edit-context";
+import { cn } from "../ui/cn";
 
 const MESSAGE_TURN_CLASS = "message-turn relative flex min-w-0 flex-col gap-0";
 // 提问卡片不吸顶，跟着内容滚走；滚出视野后由 PinnedTurnPrompt 在顶部叠一行。
@@ -184,7 +185,7 @@ function renderTurnBody(
       {preparationItems.length > 0 ? renderMessageList(preparationItems, onOpenSubagent, false, onOpenReadFile, onOpenWorkspaceFile) : null}
       {processContent}
       {letters.length > 0 ? renderMessageList(letters, onOpenSubagent, false, onOpenReadFile, onOpenWorkspaceFile) : null}
-      {finalReply.length > 0 ? <div className={`message-flow${processContent ? " message-flow-final" : ""}`}>{renderMessageList(finalReply, onOpenSubagent, false, onOpenReadFile, onOpenWorkspaceFile)}</div> : null}
+      {finalReply.length > 0 ? <div className={cn("message-flow", processContent && "message-flow-final")}>{renderMessageList(finalReply, onOpenSubagent, false, onOpenReadFile, onOpenWorkspaceFile)}</div> : null}
       {failures.length > 0 ? renderMessageList(failures, onOpenSubagent, false, onOpenReadFile, onOpenWorkspaceFile) : null}
     </>
   );
@@ -323,7 +324,7 @@ export const TurnView = memo(function TurnView({
           <ErrorBoundary
             area="turn-prompt"
             resetKey={contentKey}
-            fallback={({ error, retry }) => <RenderFailure className={`${TURN_FAILURE_CLASS} py-4`} message="这条消息显示出错了" error={error} onRetry={retry} />}
+            fallback={({ error, retry }) => <RenderFailure className={cn(TURN_FAILURE_CLASS, "py-4")} message="这条消息显示出错了" error={error} onRetry={retry} />}
           >
             <TurnPrompt turn={turn} editable={editable} onOpenAttachmentPreview={onOpenAttachmentPreview} sessionId={sessionId} onOpenSubagent={onOpenSubagent} />
           </ErrorBoundary>
@@ -333,7 +334,7 @@ export const TurnView = memo(function TurnView({
           <ErrorBoundary
             area="turn-reply"
             resetKey={contentKey}
-            fallback={({ error, retry }) => <RenderFailure className={`${TURN_FAILURE_CLASS} py-2`} message="这一轮的回复显示出错了" error={error} onRetry={retry} />}
+            fallback={({ error, retry }) => <RenderFailure className={cn(TURN_FAILURE_CLASS, "py-2")} message="这一轮的回复显示出错了" error={error} onRetry={retry} />}
           >
             <TurnReply
               turn={turn}

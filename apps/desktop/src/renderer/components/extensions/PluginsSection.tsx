@@ -23,6 +23,7 @@ import { eventsApi } from "../../api/events";
 import { settingsApi } from "../../api/settings";
 import { PluginBundlesGroup, usePluginBundles } from "./PluginBundlesGroup";
 import { RestartAppButton } from "./RestartAppButton";
+import { cn } from "../ui/cn";
 
 const GROUPS = [
   { scope: "global", title: "全局插件", description: "ActSpace 启动时加载，所有会话共用。" },
@@ -234,7 +235,7 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
                       onClick={() => setOpen((current) => ({ ...current, [group.scope]: !expanded }))}
                       className="flex w-full items-center gap-2 px-3.5 py-[11px] text-left text-act-sm text-text-muted transition-colors hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
                     >
-                      <ChevronRight size={14} aria-hidden="true" className={`shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`} />
+                      <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 transition-transform", expanded && "rotate-90")} />
                       内置插件 {builtin.length} 个，不能关闭
                     </button>
                   ) : null}

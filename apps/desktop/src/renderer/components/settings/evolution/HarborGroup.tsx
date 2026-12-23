@@ -4,6 +4,7 @@ import type { EvaluationEnvironmentStatus } from "@actspace/shared";
 import { harnessEvolutionApi } from "../../../api/harness-evolution";
 import { friendlyError } from "../../harness-evolution/evolution-model";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { SettingLinkRow, SettingRow, SettingsInput, useSettingsSaveNotice } from "../SettingsPrimitives";
 import { harborRow, proxyProblem, type HarborRow } from "./evolution-settings-model";
 
@@ -61,7 +62,7 @@ export function HarborGroup({
   ) : row.action ? (
     <Button variant="secondary" onClick={() => void install()}>{ACTION_LABEL[row.action]}</Button>
   ) : (
-    <span className={`text-act-xs ${row.tone === "faint" ? "text-text-faint" : "text-text-muted"}`}>{row.text}</span>
+    <span className={cn("text-act-xs", row.tone === "faint" ? "text-text-faint" : "text-text-muted")}>{row.text}</span>
   );
 
   return (

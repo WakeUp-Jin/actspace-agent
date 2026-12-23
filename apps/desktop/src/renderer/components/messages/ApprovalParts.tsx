@@ -11,6 +11,7 @@ import { resolveServerName, useHandViews } from "../../target/hand-directory";
 import { useHostDirectory } from "../../target/host-directory";
 import { FileGrantScope, grantScopeLabel } from "./FileGrantScope";
 import { ServerTagPill } from "./ServerTag";
+import { cn } from "../ui/cn";
 
 // 工具审批的共享外壳：只有一张卡片（标题一句话 + 可选内容 + 底部按钮），可选的说明底托垫在卡片下方；卡片上下不加文字行，「等待确认」只作为容器的 aria-label。
 // 规则见 docs/design-docs/frontend/front-中间消息区规范.md「工具审批」。
@@ -231,9 +232,9 @@ export function ApprovalPath({ path }: { path: string }) {
 export function ApprovalTailText({ text, className = "" }: { text: string; className?: string }) {
   const { dir, base } = splitApprovalPath(text);
   return (
-    <span className={`flex min-w-0 ${className}`} title={text} data-approval-tail>
+    <span className={cn("flex min-w-0", className)} title={text} data-approval-tail>
       {dir ? <span className="min-w-0 truncate">{dir}</span> : null}
-      <span className={`${dir ? "max-w-full shrink-0" : "min-w-0"} truncate`}>{base}</span>
+      <span className={cn(dir ? "max-w-full shrink-0" : "min-w-0", "truncate")}>{base}</span>
     </span>
   );
 }
@@ -349,7 +350,7 @@ export function ApprovalCard({
     </div>
   );
   return (
-    <article aria-label="等待确认" className={`${APPROVAL_FRAME_CLASS}${className ? ` ${className}` : ""}`}>
+    <article aria-label="等待确认" className={cn(APPROVAL_FRAME_CLASS, className)}>
       {note ? <div className={APPROVAL_TRAY_CLASS}>{card}<p className={APPROVAL_NOTE_CLASS}>{note}</p></div> : card}
     </article>
   );

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import type { MessageBlock } from "@actspace/shared";
 import { ToolLogShimmer } from "./ToolLogShimmer";
 import { getToolFailureLabel, getToolLogLineClass, getToolLogLineTextProps, ToolSummary } from "./ToolLogLine";
+import { cn } from "../ui/cn";
 
 type DeepSearchMessage = Extract<MessageBlock, { kind: "deep_search" }>;
 
@@ -25,9 +26,9 @@ export function DeepSearchBlock({ message, className, onExpand }: { message: Dee
   const summary = <ToolSummary action="Deep Search" target={message.question} meta={failure ?? message.stats} />;
   const hasLists = Boolean(message.queries?.length || message.sources?.length || message.failedPages?.length);
   const canExpand = status !== "aborted" && (failure ? Boolean(message.errorText) : hasLists || Boolean(onExpand));
-  if (!canExpand) return <div className={`${getToolLogLineClass(status, className)} tool-result-line`}>{summary}</div>;
+  if (!canExpand) return <div className={cn(getToolLogLineClass(status, className), "tool-result-line")}>{summary}</div>;
   return (
-    <article className={`tool-result-disclosure deep-search-block${failure ? " is-error" : ""}${className ? ` ${className}` : ""}`}>
+    <article className={cn("tool-result-disclosure deep-search-block", failure && "is-error", className)}>
       <div className="tool-result-header">
         <button className="tool-result-toggle" type="button" aria-expanded={expanded} onClick={() => { if (!expanded) onExpand?.(); setExpanded(value => !value); }}>
           <span className="tool-result-summary">{summary}</span>

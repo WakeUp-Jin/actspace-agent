@@ -6,6 +6,7 @@ import { SettingRow } from "../../settings/SettingsPrimitives";
 import { SpaceTime } from "../SpaceTime";
 import { SourceIconTile } from "./SourcePicker";
 import { HEALTH_LABEL, HEALTH_TEXT_CLASS } from "./source-meta";
+import { cn } from "../../ui/cn";
 
 /** 订阅列表的一行（规范 11）：来源图标块、名字加状态标签、「来源名 · 上次收到 X」、出错原因、「编辑」、开关。 */
 export const SubscriptionRow = memo(function SubscriptionRow({ view, sourceName, enabled, onEdit, onToggle }: {
@@ -23,7 +24,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({ view, sourceName,
       title={(
         <>
           <span className="min-w-0 truncate">{view.name}</span>
-          <span className={`text-act-xs font-normal ${HEALTH_TEXT_CLASS[state]}`}>{HEALTH_LABEL[state]}</span>
+          <span className={cn("text-act-xs font-normal", HEALTH_TEXT_CLASS[state])}>{HEALTH_LABEL[state]}</span>
         </>
       )}
       description={(
@@ -55,7 +56,7 @@ export const ManagedSubscriptionRow = memo(function ManagedSubscriptionRow({ vie
       title={(
         <>
           <span className="min-w-0 truncate">{view.name}</span>
-          <span className={`text-act-xs font-normal ${HEALTH_TEXT_CLASS[state]}`}>{HEALTH_LABEL[state]}</span>
+          <span className={cn("text-act-xs font-normal", HEALTH_TEXT_CLASS[state])}>{HEALTH_LABEL[state]}</span>
         </>
       )}
       description={(

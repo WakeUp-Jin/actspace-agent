@@ -1,4 +1,5 @@
 import { LoaderCircle } from "lucide-react";
+import { cn } from "../../ui/cn";
 
 export type TestResult = { readonly ok: boolean; readonly text: string };
 
@@ -13,6 +14,6 @@ export function TestResultLine({ testing, result }: { testing: boolean; result: 
   }
   if (!result) return null;
   return (
-    <p role="status" data-testid="test-result" data-ok={result.ok} className={`text-act-xs ${result.ok ? "text-operational" : "text-on-danger"}`}>{result.text}</p>
+    <p role="status" data-testid="test-result" data-ok={result.ok} className={cn("text-act-xs", result.ok ? "text-operational" : "text-on-danger")}>{result.text}</p>
   );
 }

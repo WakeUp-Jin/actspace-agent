@@ -14,6 +14,7 @@ import { modelLabelOf } from "./agent-model-options";
 import { engineModelText, engineOfAgent, unavailableText } from "./engine-agent";
 import { matchesRosterQuery } from "./roster-format";
 import { isServerAgent, serverModelText, serverPlaceText, toolCountText, useServerAgentView } from "./server-agent";
+import { cn } from "../../ui/cn";
 
 const CARD_CLASS =
   "flex min-w-0 flex-col gap-2.5 rounded-act-lg border border-line bg-surface p-3.5 text-left transition-[border-color,transform,box-shadow] duration-(--motion-base) hover:-translate-y-px hover:border-line-strong hover:shadow-soft motion-reduce:transition-none motion-reduce:hover:translate-y-0";
@@ -56,18 +57,18 @@ function CardFrame({ agent, fresh, off, tag, modelText, note, spaceCount, onOpen
   unavailable?: boolean;
 }) {
   return (
-    <PlainButton className={`${CARD_CLASS} ${fresh ? "space-card-fresh" : ""}`} onClick={onOpen} data-agent-card={agent.id} data-engine-unavailable={unavailable ? "" : undefined}>
+    <PlainButton className={cn(CARD_CLASS, fresh && "space-card-fresh")} onClick={onOpen} data-agent-card={agent.id} data-engine-unavailable={unavailable ? "" : undefined}>
       <span className="flex min-w-0 items-center gap-3">
         <AgentAvatar id={agent.id} avatar={agent.avatar} size={40} off={off} />
         <span className="min-w-0">
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className={`min-w-0 truncate text-act-md font-semibold ${off ? "text-text-muted" : "text-text-main"}`}>{agent.name}</span>
+            <span className={cn("min-w-0 truncate text-act-md font-semibold", off ? "text-text-muted" : "text-text-main")}>{agent.name}</span>
             {tag}
           </span>
-          <span className={`mt-0.5 ${TAG_CLASS}`}>{modelText}</span>
+          <span className={cn("mt-0.5", TAG_CLASS)}>{modelText}</span>
         </span>
       </span>
-      <span className={`line-clamp-2 min-h-[2.6em] text-act-xs leading-normal ${note?.warn ? "text-warning" : "text-text-muted"}`}>
+      <span className={cn("line-clamp-2 min-h-[2.6em] text-act-xs leading-normal", note?.warn ? "text-warning" : "text-text-muted")}>
         {note ? <span title={note.title}>{note.text}</span> : null}
       </span>
       <span className="mt-auto text-act-xs text-text-faint">

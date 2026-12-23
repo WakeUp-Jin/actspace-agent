@@ -13,6 +13,7 @@ import type { RowDrag } from "./use-sidebar-drag";
 import {
   NAV_SECTION_ACTIONS_CLASS, NAV_SECTION_CLASS, NAV_SECTION_LABEL_BASE_CLASS, SESSION_CONTEXT_MENU_ICON_CLASS, SIDEBAR_BUTTON_RESET_CLASS,
 } from "./styles";
+import { cn } from "../ui/cn";
 
 const WORKSPACE_SECTION_CLASS = `${NAV_SECTION_CLASS} gap-px`;
 const WORKSPACE_TITLE_ROW_CLASS =
@@ -83,13 +84,13 @@ export function WorkspaceSection({
 
   return (
     <section
-      className={`nav-section nav-section-workspace ${WORKSPACE_SECTION_CLASS}${collapsed ? " is-collapsed" : " is-expanded"}${menuOpen ? " is-menu-open" : ""}`}
+      className={cn("nav-section nav-section-workspace", WORKSPACE_SECTION_CLASS, collapsed ? "is-collapsed" : "is-expanded", menuOpen && "is-menu-open")}
     >
       <ContextMenu onOpenChange={setMenuOpen}>
         <ContextMenuTrigger asChild>
           <div
             ref={titleRowRef}
-            className={`nav-section-title ${WORKSPACE_TITLE_ROW_CLASS}${menuOpen ? " is-menu-open bg-[var(--act-color-hover-overlay)]" : ""}${drag?.isDragging ? " opacity-40" : ""}`}
+            className={cn("nav-section-title", WORKSPACE_TITLE_ROW_CLASS, menuOpen && "is-menu-open bg-[var(--act-color-hover-overlay)]", drag?.isDragging && "opacity-40")}
             draggable={drag ? true : undefined}
             onDragStart={drag?.onDragStart}
             onDragOver={drag?.onDragOver}
@@ -105,12 +106,12 @@ export function WorkspaceSection({
               aria-label={collapsed ? `展开 ${group.label}` : `收起 ${group.label}`}
               aria-expanded={!collapsed}
             >
-              <FolderGlyph size={15} className={`${WORKSPACE_FOLDER_GLYPH_CLASS} ${hasActive ? WORKSPACE_FOLDER_ACTIVE_CLASS : ""}`} aria-hidden="true" />
-              <ChevronDown size={14} className={`${WORKSPACE_CHEVRON_GLYPH_CLASS} ${collapsed ? "-rotate-90" : ""}`} aria-hidden="true" />
+              <FolderGlyph size={15} className={cn(WORKSPACE_FOLDER_GLYPH_CLASS, hasActive && WORKSPACE_FOLDER_ACTIVE_CLASS)} aria-hidden="true" />
+              <ChevronDown size={14} className={cn(WORKSPACE_CHEVRON_GLYPH_CLASS, collapsed && "-rotate-90")} aria-hidden="true" />
             </button>
             <button
               ref={labelRef}
-              className={`nav-section-label ${WORKSPACE_LABEL_CLASS}`}
+              className={cn("nav-section-label", WORKSPACE_LABEL_CLASS)}
               type="button"
               title={group.workspaceRoot}
               aria-expanded={!collapsed}
@@ -119,9 +120,9 @@ export function WorkspaceSection({
             >
               <span className={WORKSPACE_NAME_CLASS}>{group.label}</span>
             </button>
-            <div className={`nav-section-actions workspace-folder-actions ${WORKSPACE_ACTIONS_CLASS}`} aria-label="工作区操作">
+            <div className={cn("nav-section-actions workspace-folder-actions", WORKSPACE_ACTIONS_CLASS)} aria-label="工作区操作">
               <IconButton
-                className={`workspace-more-button ${menuOpen ? "opacity-100" : WORKSPACE_ACTION_REVEAL_CLASS}`}
+                className={cn("workspace-more-button", menuOpen ? "opacity-100" : WORKSPACE_ACTION_REVEAL_CLASS)}
                 size="xs"
                 label={`更多操作：${group.label}`}
                 tooltip="更多"
@@ -135,7 +136,7 @@ export function WorkspaceSection({
                 <Ellipsis size={14} aria-hidden="true" />
               </IconButton>
               <IconButton
-                className={`workspace-add-button ${WORKSPACE_ACTION_REVEAL_CLASS}`}
+                className={cn("workspace-add-button", WORKSPACE_ACTION_REVEAL_CLASS)}
                 size="xs"
                 label="在工作区中新建会话"
                 disabled={internal}

@@ -16,6 +16,7 @@ import { SessionViewToggle, type SessionMainView } from "../SessionViewToggle";
 import { TrajectoryView } from "../TrajectoryView";
 import type { SubagentFocus } from "./RightPanelContext";
 import { reconcileSubagents, reconcileTranscript, type TranscriptState } from "./subagent-transcript";
+import { cn } from "../ui/cn";
 
 // 有子智能体在跑时列表每秒轮询（耗时、状态要跟上），都没在跑时 5 秒一次，只为接住新派出的子智能体。
 // 结束后记录可能拉取失败（父会话还在输出时主进程繁忙），拿到非空结果前继续重试，最多这么多次。
@@ -141,13 +142,13 @@ export function SubagentsPanel({ sessionId, focus }: { sessionId: string | null;
 function SubagentRow({ agent, stopping, stoppable, onOpen, onStop }: { agent: SubagentListItem; stopping: boolean; stoppable: boolean; onOpen: () => void; onStop: () => void }) {
   const running = agent.status === "running";
   const line = secondLine(agent, Date.now());
-  const idleClass = stopping || !stoppable ? "" : " group-hover/row:opacity-0 group-focus-within/row:opacity-0";
+  const idleClass = !stopping && stoppable && "group-hover/row:opacity-0 group-focus-within/row:opacity-0";
   return <div className="group/row flex items-center rounded-act-md transition-colors duration-(--motion-fast) hover:bg-hover-overlay">
     <button type="button" className={rowClass} onClick={onOpen}>
       <AgentAvatar identity={agent.agentId} ordinal={agent.ordinal} size={28} />
       <span className="flex min-w-0 flex-1 flex-col gap-px">
         <span className="truncate text-act-sm text-text-main" title={agent.description}>{agent.description}</span>
-        {line ? <span className={`flex min-w-0 text-act-xs ${agent.status === "failed" ? "text-on-danger" : "text-text-faint"}`}>
+        {line ? <span className={cn("flex min-w-0 text-act-xs", agent.status === "failed" ? "text-on-danger" : "text-text-faint")}>
           {line.letter ? <span className="shrink-0 text-info">来信：</span> : null}
           <ActivityLine text={line.text} animate={running} className="min-w-0 flex-1" />
         </span> : null}
@@ -160,10 +161,10 @@ function SubagentRow({ agent, stopping, stoppable, onOpen, onStop }: { agent: Su
     {running
       ? <span className="relative mr-2 grid size-7 shrink-0 place-items-center">
         {line?.letter && !stopping
-          ? <span aria-hidden="true" data-testid="subagent-letter-dot" className={`${ROW_LETTER_DOT_CLASS}${idleClass}`} />
-          : <LoaderCircle size={15} aria-hidden="true" className={`${ROW_SPINNER_CLASS}${idleClass}`} />}
+          ? <span aria-hidden="true" data-testid="subagent-letter-dot" className={cn(ROW_LETTER_DOT_CLASS, idleClass)} />
+          : <LoaderCircle size={15} aria-hidden="true" className={cn(ROW_SPINNER_CLASS, idleClass)} />}
         {stoppable ? <IconButton label={`停止 ${agent.description}`} tooltip="停止" variant="danger" shape="round" disabled={stopping} onClick={onStop}
-          className={`absolute inset-0 ${stopping ? "opacity-0" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 group-focus-within/row:opacity-100"}`}>
+          className={cn("absolute inset-0", stopping ? "opacity-0" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 group-focus-within/row:opacity-100")}>
           <Square size={11} fill="currentColor" />
         </IconButton> : null}
       </span>

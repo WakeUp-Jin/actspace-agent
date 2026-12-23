@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRightFromLine, ChevronDown, Columns2, Eye, File, FileDiff, Folder, Image, ListCollapse, ListTree, Ellipsis, RefreshCw, Search } from "lucide-react";
 import type { ReviewFileSummary, ReviewSelection, ReviewSnapshot } from "@actspace/shared";
+import { cn } from "../ui/cn";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/Popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
@@ -107,8 +108,8 @@ export function ReviewToolbar({ snapshot, selection, workspaceRoot, sessionId, f
             </PopoverContent>
           </Popover>
         </div>
-        <Tooltip><TooltipTrigger asChild><button type="button" className={`${ICON} ${diffMode === "split" ? "bg-selected text-text-main" : ""}`} aria-label={diffMode === "split" ? "切换为单栏差异" : "切换为并排差异"} aria-pressed={diffMode === "split"} aria-disabled={!hasFiles || !splitAvailable} onClick={() => { if (hasFiles && splitAvailable) onDiffMode(diffMode === "split" ? "unified" : "split"); }}><Columns2 size={15} /></button></TooltipTrigger><TooltipContent>{splitHint}</TooltipContent></Tooltip>
-        <Tooltip><TooltipTrigger asChild><button type="button" className={`${ICON} ${filesVisible ? "bg-selected text-text-main" : ""}`} aria-label={filesVisible ? "隐藏文件列表" : "显示文件列表"} aria-pressed={filesVisible} aria-disabled={!hasFiles} onClick={() => { if (hasFiles) onToggleFiles(); }}><Folder size={15} /></button></TooltipTrigger><TooltipContent>{fileActionHint ?? (filesVisible ? "隐藏文件列表" : "显示文件列表")}</TooltipContent></Tooltip>
+        <Tooltip><TooltipTrigger asChild><button type="button" className={cn(ICON, diffMode === "split" && "bg-selected text-text-main")} aria-label={diffMode === "split" ? "切换为单栏差异" : "切换为并排差异"} aria-pressed={diffMode === "split"} aria-disabled={!hasFiles || !splitAvailable} onClick={() => { if (hasFiles && splitAvailable) onDiffMode(diffMode === "split" ? "unified" : "split"); }}><Columns2 size={15} /></button></TooltipTrigger><TooltipContent>{splitHint}</TooltipContent></Tooltip>
+        <Tooltip><TooltipTrigger asChild><button type="button" className={cn(ICON, filesVisible && "bg-selected text-text-main")} aria-label={filesVisible ? "隐藏文件列表" : "显示文件列表"} aria-pressed={filesVisible} aria-disabled={!hasFiles} onClick={() => { if (hasFiles) onToggleFiles(); }}><Folder size={15} /></button></TooltipTrigger><TooltipContent>{fileActionHint ?? (filesVisible ? "隐藏文件列表" : "显示文件列表")}</TooltipContent></Tooltip>
       </div>
       {snapshot?.comparison ? <div className="flex min-h-7 items-center gap-2 border-t border-line/70 px-3 text-act-xxs text-text-faint"><span className="truncate">{snapshot.comparison.from}</span><span>→</span><span className="truncate">{snapshot.comparison.to}</span></div> : null}
     </div>

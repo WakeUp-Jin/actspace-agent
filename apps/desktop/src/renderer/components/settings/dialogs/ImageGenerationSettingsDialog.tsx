@@ -5,6 +5,7 @@ import { Button } from "../../ui/Button";
 import { Dialog, DialogContent, DialogTitle } from "../../ui/Dialog";
 import { settingsApi } from "../../../api/settings";
 import { DisconnectServiceButton } from "../service-row";
+import { cn } from "../../ui/cn";
 
 export function ImageGenerationSettingsDialog({
   current,
@@ -140,7 +141,7 @@ export function ImageGenerationSettingsDialog({
               className="flex w-full items-center gap-2 px-3.5 py-3 text-left transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring/20"
               onClick={() => setAdvancedOpen((open) => !open)}
             >
-              <ChevronRight size={16} className={`shrink-0 text-text-faint transition-transform ${advancedOpen ? "rotate-90" : ""}`} aria-hidden="true" />
+              <ChevronRight size={16} className={cn("shrink-0 text-text-faint transition-transform", advancedOpen && "rotate-90")} aria-hidden="true" />
               <span className="min-w-0 flex-1">
                 <span className="block text-act-sm font-semibold text-text-main">高级设置</span>
                 <span className="mt-0.5 block truncate text-act-xxs text-text-faint">{model || "未填写模型"} · {endpointLabel}</span>

@@ -10,6 +10,7 @@ import { OpenWithButton, type OpenWithOperation } from "./OpenWithButton";
 import { TURN_CARD_TILE_CLASS } from "./TurnChangesCard";
 import { basename, type TurnPresentedFile } from "./turn-tail-data";
 import { canChooseApplication, useFileApplications } from "./useFileApplications";
+import { cn } from "../ui/cn";
 
 /**
  * 交付卡：Agent 用 `present` 声明的文件，两列网格（单个或窄于 620px 时一列），超过 4 个折叠。
@@ -50,7 +51,7 @@ export function TurnDeliverables({ files, sessionId, workspaceRoot }: {
   const shown = collapsible && !expanded ? files.slice(0, COLLAPSED_PRESENTED_COUNT) : files;
   return (
     <div className="@container flex min-w-0 flex-col gap-4" data-turn-deliverables>
-      <div className={`grid min-w-0 gap-2.5 ${files.length === 1 ? "grid-cols-1" : "grid-cols-2 @max-[620px]:grid-cols-1"}`}>
+      <div className={cn("grid min-w-0 gap-2.5", files.length === 1 ? "grid-cols-1" : "grid-cols-2 @max-[620px]:grid-cols-1")}>
         {shown.map((file) => (
           <PresentedFileCard key={file.path} file={file} sessionId={sessionId} workspaceRoot={workspaceRoot} />
         ))}
@@ -149,19 +150,19 @@ function PresentedFileCard({ file, sessionId, workspaceRoot }: {
           void showMenu();
         }}
       />
-      <span className={`pointer-events-none relative z-2 ${TURN_CARD_TILE_CLASS}`}>
+      <span className={cn("pointer-events-none relative z-2", TURN_CARD_TILE_CLASS)}>
         <FileTypeIcon path={file.path} size={20} />
       </span>
       <div className="pointer-events-none relative z-2 flex min-w-0 flex-1 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
           <span className="truncate text-act-sm leading-5 font-medium">{name}</span>
           <span
-            className={`truncate text-act-xxs leading-4 ${failed ? "text-danger" : "text-text-faint"}`}
+            className={cn("truncate text-act-xxs leading-4", failed ? "text-danger" : "text-text-faint")}
             role={status ? "status" : undefined}
             data-presented-description
           >
             <span
-              className={`${status ? "" : "group-hover/card:hidden group-has-[:focus-visible]/card:hidden"} transition-opacity duration-(--motion-fast) motion-reduce:transition-none ${fading ? "opacity-0" : ""}`}
+              className={cn(!status && "group-hover/card:hidden group-has-[:focus-visible]/card:hidden", "transition-opacity duration-(--motion-fast) motion-reduce:transition-none", fading && "opacity-0")}
               data-success={succeeded || undefined}
             >
               {status ?? cardDescription(file.description, fileExtension(name).toUpperCase() || "文件")}

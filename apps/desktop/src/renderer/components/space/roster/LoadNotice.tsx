@@ -1,15 +1,16 @@
 import type { ReactNode } from "react";
 import { Button } from "../../ui/Button";
 import type { LoadState } from "../../../hooks/use-async-load";
+import { cn } from "../../ui/cn";
 
 /** 界面规范第 1 节：加载中一行灰字；读取失败一行原因加「重试」，不弹窗。 */
 export function LoadingNote({ className = "" }: { className?: string }) {
-  return <p role="status" className={`text-act-sm text-text-faint ${className}`}>加载中…</p>;
+  return <p role="status" className={cn("text-act-sm text-text-faint", className)}>加载中…</p>;
 }
 
 export function LoadFailure({ message, onRetry, className = "", extra }: { message: string; onRetry: () => void; className?: string; extra?: ReactNode }) {
   return (
-    <div role="alert" className={`flex flex-wrap items-center gap-2 text-act-sm text-text-muted ${className}`}>
+    <div role="alert" className={cn("flex flex-wrap items-center gap-2 text-act-sm text-text-muted", className)}>
       <span className="min-w-0 break-words">读取失败：{message}</span>
       <Button variant="secondary" size="xs" onClick={onRetry}>重试</Button>
       {extra}

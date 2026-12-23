@@ -34,6 +34,7 @@ import { Checkbox } from "../ui/Checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/Dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/Popover";
 import { workspacesApi } from "../../api/workspaces";
+import { cn } from "../ui/cn";
 
 const BRANCH_PREFIX_KEY = "actspace.workspace.branch-prefix.v1";
 const DEFAULT_BRANCH_PREFIX = "actspace";
@@ -342,11 +343,11 @@ export function WorkspaceChromeControls({
             ))}
             {sources.length > 3 ? (
               <details className="group">
-                <summary className={`${ROW_CLASS} cursor-pointer list-none text-text-faint`}>
+                <summary className={cn(ROW_CLASS, "cursor-pointer list-none text-text-faint")}>
                   <Link size={14} aria-hidden="true" /> 查看全部
                 </summary>
                 {sources.slice(3).map((source) => (
-                  <div key={source.id} className={`${ROW_CLASS} pl-6`} title={source.detail ?? source.label}>
+                  <div key={source.id} className={cn(ROW_CLASS, "pl-6")} title={source.detail ?? source.label}>
                     {sourceIcon(source.kind)}
                     <span className="min-w-0 flex-1 truncate">{source.label}</span>
                   </div>
@@ -355,7 +356,7 @@ export function WorkspaceChromeControls({
             ) : null}
           </section>
           {feedback ? (
-            <div className={`border-t border-line px-3 py-2 text-act-xs leading-relaxed ${feedback.tone === "success" ? "text-success" : feedback.tone === "danger" ? "text-danger" : "text-text-muted"}`}>
+            <div className={cn("border-t border-line px-3 py-2 text-act-xs leading-relaxed", feedback.tone === "success" ? "text-success" : feedback.tone === "danger" ? "text-danger" : "text-text-muted")}>
               {feedback.message}
             </div>
           ) : null}

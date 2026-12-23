@@ -3,6 +3,7 @@ import { useState, type RefObject } from "react";
 import { computerUseReasons } from "../computer-use-reasons";
 import { SegmentedControl } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
+import { cn } from "../ui/cn";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import type { useComputerUse } from "./use-computer-use";
 
@@ -104,7 +105,7 @@ export default function ComputerUseControls(props: Props) {
       ) : null}
       {detail ? (
         <div className="flex min-w-0 items-center gap-2">
-          <span role={monitoring && !uncertain ? "status" : "alert"} className={`min-w-0 flex-1 text-act-xs leading-5 ${monitoring && !uncertain ? "text-text-muted" : "text-on-warning"}`}>{detail}</span>
+          <span role={monitoring && !uncertain ? "status" : "alert"} className={cn("min-w-0 flex-1 text-act-xs leading-5", monitoring && !uncertain ? "text-text-muted" : "text-on-warning")}>{detail}</span>
           {!monitoring ? <Button size="xs" variant="ghost" onClick={control.dismiss}>关闭</Button> : null}
         </div>
       ) : null}

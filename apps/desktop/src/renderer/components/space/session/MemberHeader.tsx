@@ -16,6 +16,7 @@ import { modelLabelOf } from "../roster/agent-model-options";
 import { STATUS_TEXT_CLASS, StatusMark } from "../status/StatusMark";
 import { ServerMemberAvatar, ServerMemberMeta } from "./ServerMemberHeaderParts";
 import { useSessionModels } from "./use-session-models";
+import { cn } from "../../ui/cn";
 
 const META_CLASS = "inline-flex min-w-0 items-center gap-1.5";
 const TAG_CLASS = "inline-flex h-5 items-center rounded-act-xs bg-surface-subtle px-1.5 text-act-xs text-text-muted";
@@ -41,7 +42,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h1 className="m-0 truncate text-act-lg font-semibold leading-tight text-text-main">{member.name}</h1>
-          <span className={`inline-flex h-[22px] items-center gap-1.5 rounded-act-pill bg-surface-subtle px-2 text-act-xs font-medium ${STATUS_TEXT_CLASS[member.status]}`}>
+          <span className={cn("inline-flex h-[22px] items-center gap-1.5 rounded-act-pill bg-surface-subtle px-2 text-act-xs font-medium", STATUS_TEXT_CLASS[member.status])}>
             <StatusMark status={member.status} />
             {STATUS_LABEL[member.status]}
           </span>

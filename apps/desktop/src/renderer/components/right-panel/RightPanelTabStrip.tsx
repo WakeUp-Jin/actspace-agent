@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, LoaderCircle, X } from "lucide-react";
+import { cn } from "../ui/cn";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 
 /**
@@ -138,7 +139,7 @@ export function RightPanelTabStrip({
               key={tab.id}
               ref={isActive ? activeRef : undefined}
               data-tab-id={tab.id}
-              className={`${RIGHT_TAB_GROUP_BASE} ${isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS}`}
+              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS)}
             >
               {tab.icon ? <span className="-mr-1 inline-flex shrink-0 items-center text-text-faint">{tab.icon}</span> : null}
               <button
@@ -156,7 +157,7 @@ export function RightPanelTabStrip({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
-                      className={`${RIGHT_TAB_CLOSE_CLASS} ${isClosing ? "opacity-100" : ""}`}
+                      className={cn(RIGHT_TAB_CLOSE_CLASS, isClosing && "opacity-100")}
                       type="button"
                       aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
                       disabled={isClosing}
@@ -197,7 +198,7 @@ export function RightPanelTabStrip({
                     role="menuitemradio"
                     aria-checked={isActive}
                     tabIndex={0}
-                    className={`${RIGHT_TAB_MENU_ITEM_CLASS} ${isActive ? RIGHT_TAB_MENU_ITEM_ACTIVE_CLASS : ""}`}
+                    className={cn(RIGHT_TAB_MENU_ITEM_CLASS, isActive && RIGHT_TAB_MENU_ITEM_ACTIVE_CLASS)}
                     onClick={() => {
                       onSelect(tab.id);
                       setMenuOpen(false);

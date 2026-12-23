@@ -3,6 +3,7 @@ import { EvolutionTarget } from "./EvolutionTarget";
 import { GroupLabel, KindPills, LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
 import { groupHistory, HISTORY_RESULT_TEXT, historySource, kindLabels } from "./evolution-model";
 import type { EvolutionHistoryState } from "./use-harness-evolution";
+import { cn } from "../ui/cn";
 
 /** 历史：按天分组，主动和被动的修改都在这里；来源写在标题下面，会话可以点开（V2-03 §3.6）。 */
 export function EvolutionHistory({
@@ -66,7 +67,7 @@ export function EvolutionHistory({
                       <KindPills labels={kindLabels(entry.kinds)} size="sm" />
                     </div>
                   </div>
-                  <span className={`shrink-0 text-act-xs ${entry.result === "applied" ? TONE_TEXT_CLASS.ok : "text-text-faint"}`}>{HISTORY_RESULT_TEXT[entry.result]}</span>
+                  <span className={cn("shrink-0 text-act-xs", entry.result === "applied" ? TONE_TEXT_CLASS.ok : "text-text-faint")}>{HISTORY_RESULT_TEXT[entry.result]}</span>
                 </div>
               );
             })}

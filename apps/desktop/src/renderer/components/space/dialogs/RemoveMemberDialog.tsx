@@ -3,6 +3,7 @@ import type { SpaceMemberView } from "@actspace/shared";
 import { removeSpaceMember } from "../../../api/spaces";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/Dialog";
 import { viewActions } from "../model/view-store";
 import { FormError } from "../roster/FormField";
@@ -44,7 +45,7 @@ export function RemoveMemberDialog({ open, onOpenChange, spaceId, member }: {
     <Dialog open={open} onOpenChange={(next) => { if (!next) setError(null); guarded(next); }}>
       <DialogContent role="alertdialog" size="md" withDescription closeOnOutsideClick={false} className="p-5">
         <DialogTitle className={DIALOG_TITLE_CLASS}>{copy.title}</DialogTitle>
-        <DialogDescription className={`mt-2 ${DIALOG_TEXT_CLASS}`}>{copy.body}</DialogDescription>
+        <DialogDescription className={cn("mt-2", DIALOG_TEXT_CLASS)}>{copy.body}</DialogDescription>
         <div className="mt-3"><FormError message={error} /></div>
         <DialogFooter className="mt-6">
           <Button variant="secondary" size="md" autoFocus onClick={() => guarded(false)} disabled={pending}>取消</Button>

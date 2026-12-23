@@ -11,6 +11,7 @@ import { isDocsDocDirty, useRightPanel, type DocsDocState } from "../RightPanelC
 import { formatBytes } from "../WorkspaceOperationBar";
 import { DocsOutline } from "./DocsOutline";
 import type { DocsListingStatus } from "./use-docs-listing";
+import { cn } from "../../ui/cn";
 
 /**
  * 「MD 文档」面板的正文区（树的左侧）：操作栏 + 提示条 + Markdown 编辑器 + 空状态。
@@ -135,7 +136,7 @@ export function DocsReader({
       </div>
 
       {ready?.isStale ? (
-        <div className={`${BAR_CLASS} bg-warning-soft text-on-warning`} role="status">
+        <div className={cn(BAR_CLASS, "bg-warning-soft text-on-warning")} role="status">
           <TriangleExclamationPoint size={13} className="shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1">
             {dirty ? "文件已在磁盘上变更。保存会覆盖磁盘上的版本，重新加载会丢弃未保存的改动。" : "文件已在磁盘上变更，当前显示的是旧内容。"}
@@ -144,12 +145,12 @@ export function DocsReader({
         </div>
       ) : null}
       {ready?.truncated ? (
-        <div className={`${BAR_CLASS} bg-surface-subtle text-text-faint`} role="status">
+        <div className={cn(BAR_CLASS, "bg-surface-subtle text-text-faint")} role="status">
           {`文件过大，请用默认应用编辑（共 ${formatBytes(ready.size)}，这里只显示前 ${formatBytes(WORKSPACE_TEXT_PREVIEW_LIMIT_BYTES)} 内的完整行，只读）。`}
         </div>
       ) : null}
-      {saveError ? <div className={`${BAR_CLASS} bg-danger-soft text-on-danger`} role="alert">{saveError}</div> : null}
-      {actionError ? <div className={`${BAR_CLASS} bg-danger-soft text-on-danger`} role="alert">{actionError}</div> : null}
+      {saveError ? <div className={cn(BAR_CLASS, "bg-danger-soft text-on-danger")} role="alert">{saveError}</div> : null}
+      {actionError ? <div className={cn(BAR_CLASS, "bg-danger-soft text-on-danger")} role="alert">{actionError}</div> : null}
 
       {!workspaceRoot ? (
         <div className={STATE_CLASS}>请先在顶部选择工作区。</div>
