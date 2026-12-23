@@ -2,8 +2,6 @@
 
 本文规定 ActSpace 在用户电脑上把文件放在哪、这两个地方怎么称呼、路径怎么解析。
 
-状态：2026-11-30 确认，2026-12-01 实现。过程见 [history](../histories/2026-12/20261201-0830-directory-layout.md)。
-
 ## 1. 两个目录
 
 | 名称 | 默认位置 | 放什么 |
@@ -113,7 +111,7 @@
 
 ### `dataRoot` 这个名字
 
-Runtime 各包的参数仍然叫 `dataRoot`，含义是"这个 Runtime 持久化用的根目录"：
+Runtime 各包的参数仍然叫 `dataRoot`，含义是「这个 Runtime 持久化用的根目录」：
 
 - 桌面本机服务用主目录。[CLI run](../../apps/cli/src/runtime-v2/run.ts) 带 `--persist` 或 `--resume` 时使用选定的持久根目录。默认运行在系统临时目录 `actspace-run-*`，结束后移除。默认读取选定主目录的只读设置，模拟模式读临时根下的设置。
 - 远程 Host 传的是它配置文件里的 `dataRoot`，那就是这个 Host 的主目录。
@@ -176,7 +174,7 @@ Runtime 各包的参数仍然叫 `dataRoot`，含义是"这个 Runtime 持久化
 
 ## 9. 开发版
 
-`pnpm dev` 默认把应用数据写入开发目录。启动时可能从正式主目录复制两份文件。
+`pnpm dev` 默认把应用数据写入开发目录。启动时可能从正式主目录复制 `workspaces.json`。
 
 | | 正式版 | 开发版 |
 |---|---|---|
@@ -185,13 +183,14 @@ Runtime 各包的参数仍然叫 `dataRoot`，含义是"这个 Runtime 持久化
 
 - 隔离由开发启动脚本负责：它在启动 Electron 前设置上面两个环境变量。应用自己的默认值永远是正式版的位置。
 - 所有工作区和 worktree 的开发版共用同一套开发目录，不需要每个 worktree 重新配置模型。
-- 未显式指定非空 `ACTSPACE_HOME` 时，[启动器](../../scripts/run-electron-dev.mjs)调用[初始化脚本](../../scripts/dev-home.mjs)。如果开发和正式主目录不同，且开发主目录没有 `settings.json`，脚本从正式主目录依次复制存在的 `workspaces.json` 和 `settings.json`。前者会覆盖同名文件。后者是初始化标记，缺失时下次启动会重试。不会复制服务配置、身份、密钥或会话。
+- 未显式指定非空 `ACTSPACE_HOME` 时，[启动器](../../scripts/run-electron-dev.mjs)调用[初始化脚本](../../scripts/dev-home.mjs)。如果开发和正式主目录不同，且开发主目录没有 `settings.json`，脚本从正式主目录依次复制存在的 `workspaces.json` 和 `settings.json`，前者会覆盖同名文件。不会复制服务配置（`service-settings.json`）、身份、密钥或会话，所以模型要在开发版里配置一次。
+- 已知问题：脚本拿 `settings.json` 当「已初始化」的标记，但服务只写 `service-settings.json`，没有代码写主目录的 `settings.json`。正式主目录里没有这份文件时，标记永远不出现，每次 `pnpm dev` 都会用正式版的 `workspaces.json` 覆盖开发版的。见[技术债](../exec-plans/tech-debt-tracker.md)。
 - 非空 `ACTSPACE_HOME` 会跳过复制。若它指向正式主目录，开发版会直接读写正式数据。仅设置 `ACTSPACE_DESKTOP_DATA_DIR` 不会跳过复制。
 - 自动化验收和测试继续用各自的临时目录，显式传 `ACTSPACE_HOME` 和 `ACTSPACE_DESKTOP_DATA_DIR`。
 
 ## 10. 日志和临时文件
 
-- 桌面端主进程日志：安装版写桌面端目录的 `logs/desktop-v2.log`；从仓库启动的开发版写仓库的 `logs/`，和现在一样。
+- 桌面端主进程日志：安装版写桌面端目录的 `logs/desktop-v2.log`；从仓库启动的开发版写仓库的 `logs/`。
 - 启动时如果 `desktop-v2.log` 超过 5 MB，把它改名为 `desktop-v2.log.1`（覆盖旧的那份），再从空文件开始写。日志最多占两份文件。
 - 每个会话的命令日志跟着会话走，在 `sessions/<id>/bash-log/`。
 - Runtime 的 `tmp/` 在本次使用的 `dataRoot` 下，持久根和一次性命令的临时根要分开查。本地更新的临时文件在桌面端目录的 `tmp/`。
@@ -200,34 +199,16 @@ Runtime 各包的参数仍然叫 `dataRoot`，含义是"这个 Runtime 持久化
 
 新布局不读旧位置，也没有迁移代码。旧版本留在 `~/Library/Application Support/ActSpace/` 里的会话、设置等文件不会被读取、移动或删除。
 
-要保留旧数据，手动把它们复制到主目录里对应的新名字下。这和[平台数据根的经验](../learnings/2026-08/platform-data-root-is-a-cross-host-contract.md)里"不自动合并或删除旧目录"的结论一致。
+要保留旧数据，手动把它们复制到主目录里对应的新名字下。这和[平台数据根的经验](../learnings/2026-08/platform-data-root-is-a-cross-host-contract.md)里「不自动合并或删除旧目录」的结论一致。
 
 ## 12. 排除的方案
 
 | 方案 | 为什么不用 |
 |---|---|
-| 按"用户会不会编辑"分：规则和 skill 放主目录，设置、密钥、会话留在桌面端目录 | 命令行和桌面端要共用设置和会话，它们就不能属于桌面端。卸载桌面端也会连带删掉会话。 |
+| 按「用户会不会编辑」分：规则和 skill 放主目录，设置、密钥、会话留在桌面端目录 | 命令行和桌面端要共用设置和会话，它们就不能属于桌面端。卸载桌面端也会连带删掉会话。 |
 | 按 XDG 拆成配置、数据、缓存三棵树 | 每加一种文件都要先分类。一个根目录最容易说清，也和 `~/.claude`、`~/.codex` 这类工具一致。 |
 | 全部放桌面端目录 | 路径带空格、藏在资料库里，用户和 Agent 都不方便用编辑器、git 和命令行去看。 |
 | 把客户端偏好与服务配置混存 | 独立服务和桌面端分别维护各自的字段，桌面通过合并视图展示两部分。 |
 | 保留旧环境变量作别名 | 旧脚本会继续工作，但数据落在哪就说不清了。直接报错更容易发现。 |
 | 把代码里的 `dataRoot` 全部改名 | 改动面很大，行为没有变化。只把含义写清楚。 |
 | 密钥改用系统钥匙串 | 钥匙串和应用身份绑定，命令行和开发版读不到。需要单独设计。 |
-
-## 13. 参照：DeepSeek Harness
-
-布局参照 DeepSeek Harness 的做法（源码快照提交 `da00f7f5`，调研日期 2026-11-30）：
-
-- 它把全部产品数据放在 `~/.dsh/`（Harness home），不按 XDG 拆分；可重建的数据放 `cache/`。
-- Electron 的 `userData` 只放外壳自己的东西：外壳设置、快捷键、语言缓存。它的规则是"归属跟着运行时依赖走"：外壳在后端启动前或后端不可用时要用的配置，才归外壳。
-- 卸载只删 `userData`，不碰 `~/.dsh/`。
-- 全局规则读 `~/.dsh/AGENTS.md` 和 `~/.agents/AGENTS.md`；项目规则从 git 根读到当前目录，每层读 `AGENTS.md`、`CLAUDE.md` 和各自的 `.local.md`。
-
-和它不一样的地方：
-
-| | DeepSeek Harness | ActSpace |
-|---|---|---|
-| 设置和模型配置 | 写在 profile 的插件配置里 | 服务和模型配置写入 `service-settings.json`，桌面本地偏好写入 `client-settings.json` |
-| skill 来源 | 不读 `.claude/skills` | 读，项目级和用户级都读 |
-| 开发版 | 每个仓库各自一套目录，不复制正式配置 | 所有 worktree 共用 `~/.actspace-dev/`，初始化时不复制服务配置和密钥 |
-| 桌面端日志 | `~/Library/Logs/` | 桌面端目录的 `logs/` |

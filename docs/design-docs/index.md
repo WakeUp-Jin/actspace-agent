@@ -24,7 +24,7 @@
 | `browser/` | Browser Bridge、ActSpace 集成与 canonical command | [入口](browser/agent-browser-use-index.md) |
 | `collaboration/` | 子智能体、后台 Bash 任务、侧边对话 | [子智能体](collaboration/agent-subagent-runtime.md)、[后台任务](collaboration/agent-background-tasks.md)、[侧边对话](collaboration/side-chat-design.md) |
 | `自进化的方案设计/` | 修改、审批、验证与上线 | [专题入口](自进化的方案设计/README.md)、[自我改进总纲](自进化的方案设计/V4-01-自我改进-总纲.md)、[自写插件底座](自进化的方案设计/V1-01-自写插件底座-总览.md)、[生效时机](自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)、[上下文改进](自进化的方案设计/V3-01-上下文自进化-总览.md)、[统计](自进化的方案设计/11-Harness统计设计.md)、[评估](自进化的方案设计/评估-V2-框架.md) |
-| `架构优化/` | 插件划分、服务与客户端、跨服务调用、借用工具 | [专题入口](架构优化/README.md)、[边界决策](架构优化/03-服务与客户端边界设计.md)、[独立服务](架构优化/服务边界-V1-01-总览.md)、[服务间通信](架构优化/服务边界-V2-01-总览.md)、[手](架构优化/服务边界-V3-01-手.md) |
+| `架构优化/` | 插件划分、服务与客户端、跨服务调用、借用工具 | [专题入口](架构优化/README.md)、[边界决策](架构优化/03-服务与客户端边界设计.md)、[独立服务](架构优化/服务边界-V1-01-总览.md)、[服务间通信](架构优化/服务边界-V2-02-连接和凭证.md)、[手](架构优化/服务边界-V3-01-手.md) |
 | `多智能体协作/` | Space、名册与渠道，工作台怎样呈现协作 | [专题入口](多智能体协作/README.md)、[概念](多智能体协作/agent-space-概念决策.md)、[总览](多智能体协作/agent-space-V1-01-总览.md)、[外部引擎](多智能体协作/agent-space-外部引擎Agent.md)、[远端成员](多智能体协作/agent-space-服务器Agent.md)、[界面](多智能体协作/front-space-V1-界面规范.md)、[消息流](多智能体协作/front-space-消息流收敛.md)、[审批](多智能体协作/front-space-成员权限与审批托盘.md)、[待关注问题](多智能体协作/agent-space-后续需要留意的事情.md) |
 | `frontend/` | 桌面端与 Web 客户端的视觉、组件、区域与页面规范 | 前端相关一律从 [frontend/README.md](frontend/README.md) 进入 |
 
