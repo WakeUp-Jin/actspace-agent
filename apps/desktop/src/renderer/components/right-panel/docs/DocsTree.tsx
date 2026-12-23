@@ -1,6 +1,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { ChevronRight, FileText, Folder, FolderOpen, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { IconButton } from "../../ui/IconButton";
 import { useRightPanel } from "../RightPanelContext";
 import { buildDocsTree, nameMatchRange, pruneDocsTree, type DocsNode } from "./docs-tree-model";
@@ -139,11 +140,11 @@ export function DocsTree({
                 role="treeitem"
                 aria-expanded={expanded}
                 aria-selected={false}
-                className={`${ROW_CLASS} bg-transparent`}
+                className={cn(ROW_CLASS, "bg-transparent")}
                 style={indent(depth)}
                 onClick={() => toggleDir(node.path)}
               >
-                <ChevronRight size={13} className={`shrink-0 text-text-faint transition-transform ${expanded ? "rotate-90" : ""}`} aria-hidden="true" />
+                <ChevronRight size={13} className={cn("shrink-0 text-text-faint transition-transform", expanded && "rotate-90")} aria-hidden="true" />
                 {expanded ? <FolderOpen size={14} className="shrink-0 text-text-faint" aria-hidden="true" /> : <Folder size={14} className="shrink-0 text-text-faint" aria-hidden="true" />}
                 <span className="min-w-0 flex-1 truncate text-text-muted" title={node.path}><HighlightedName name={node.name} query={query} /></span>
                 <span className="shrink-0 text-act-xxs text-text-faint">{node.count}</span>
@@ -159,7 +160,7 @@ export function DocsTree({
               role="treeitem"
               aria-selected={selected}
               aria-current={selected ? "true" : undefined}
-              className={`${ROW_CLASS} ${selected ? ROW_SELECTED_CLASS : "bg-transparent"}`}
+              className={cn(ROW_CLASS, selected ? ROW_SELECTED_CLASS : "bg-transparent")}
               style={indent(depth, 19)}
               title={node.path}
               onClick={() => selectDocsPath(node.path)}

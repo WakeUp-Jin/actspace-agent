@@ -16,6 +16,7 @@ import { IconButton } from "../ui/IconButton";
 import { englishLearningApi } from "../../api/english-learning";
 import { eventsApi } from "../../api/events";
 import { providersApi } from "../../api/providers";
+import { cn } from "../ui/cn";
 
 const SPEECH_MODEL_OPTIONS = SPEECH_MODELS.map((value) => ({ value, label: value }));
 
@@ -215,7 +216,7 @@ export function SpeechSettingsDialog({
             disabled={Boolean(busy)}
             aria-invalid={!voice.trim()}
             onChange={(event) => setVoice(event.target.value)}
-            className={`${SERVICE_INPUT_CLASS} min-w-0 flex-1`}
+            className={cn(SERVICE_INPUT_CLASS, "min-w-0 flex-1")}
           />
           {playing ? (
             <IconButton variant="secondary" size="lg" label="停止播放" disabled={previewBusy} onClick={() => void preview(() => englishLearningApi.stopSpeech())}>

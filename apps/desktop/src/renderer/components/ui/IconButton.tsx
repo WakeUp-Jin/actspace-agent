@@ -1,6 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./Tooltip";
-import { BUTTON_VARIANT_CLASS, cx } from "./Button";
+import { BUTTON_VARIANT_CLASS } from "./Button";
+import { cn } from "./cn";
 
 // 纯图标按钮。label 必填：同时生成 aria-label 和 Tooltip（front-组件与交互模式规范.md §3），
 // 从类型上保证不会再出现没有名字的图标按钮。className 只放布局与显隐类，不要覆盖尺寸、圆角、颜色。
@@ -50,7 +51,7 @@ export function iconButtonClass({
   size = "sm",
   shape = "square",
 }: { variant?: IconButtonVariant; size?: IconButtonSize; shape?: IconButtonShape } = {}): string {
-  return cx(ICON_BUTTON_BASE_CLASS, ICON_BUTTON_VARIANT_CLASS[variant], ICON_BUTTON_SIZE_CLASS[size], ICON_BUTTON_SHAPE_CLASS[shape]);
+  return cn(ICON_BUTTON_BASE_CLASS, ICON_BUTTON_VARIANT_CLASS[variant], ICON_BUTTON_SIZE_CLASS[size], ICON_BUTTON_SHAPE_CLASS[shape]);
 }
 
 export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "children"> & {
@@ -74,7 +75,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       ref={ref}
       type={type}
       aria-label={label}
-      className={cx(iconButtonClass({ variant, size, shape }), className)}
+      className={cn(iconButtonClass({ variant, size, shape }), className)}
       {...rest}
     >
       {children}

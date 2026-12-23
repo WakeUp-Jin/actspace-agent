@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { THINKING_LEVELS, type ConnectionModelView, type EffectiveModel, type ModelOverrides, type ModelRates, type ThinkingLevel } from "@actspace/shared";
-import { cx } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { CheckMark } from "../../ui/Checkbox";
 import { Select } from "../../ui/Select";
 import { ProviderLogo } from "../ProviderLogo";
@@ -47,7 +47,7 @@ export function FamilyMark({ model }: { model: Pick<ConnectionModelView, "apiMod
 /** 输入框里短暂出现的「已保存」。每次保存换一个 key 重新播放。 */
 export function SavedMark({ offset = "right-2.5" }: { offset?: string }) {
   return (
-    <span className={cx("pointer-events-none absolute inset-y-0 flex items-center gap-1 text-act-xs text-operational animate-[settings-saved-fade_1.8s_forwards] motion-reduce:animate-none", offset)}>
+    <span className={cn("pointer-events-none absolute inset-y-0 flex items-center gap-1 text-act-xs text-operational animate-[settings-saved-fade_1.8s_forwards] motion-reduce:animate-none", offset)}>
       <Check size={12} aria-hidden="true" />
       已保存
     </span>
@@ -75,9 +75,9 @@ export function CommitInput({ value, onCommit, ...rest }: Omit<ComponentProps<ty
 /** 输入框里贴着边的单位：右边是「tokens」「入」「出」，左边是「官方价 ×」。 */
 export function UnitBox({ unit, side = "right", className, children }: { unit: string; side?: "left" | "right"; className?: string; children: ReactNode }) {
   return (
-    <span className={cx("relative min-w-0 flex-1", className)}>
+    <span className={cn("relative min-w-0 flex-1", className)}>
       {children}
-      <span aria-hidden="true" className={cx("pointer-events-none absolute inset-y-0 flex items-center text-act-xxs text-text-faint", side === "left" ? "left-2.5" : "right-2.5")}>{unit}</span>
+      <span aria-hidden="true" className={cn("pointer-events-none absolute inset-y-0 flex items-center text-act-xxs text-text-faint", side === "left" ? "left-2.5" : "right-2.5")}>{unit}</span>
     </span>
   );
 }
@@ -88,7 +88,7 @@ const unitPad = (unit: string) => UNIT_PAD[unit] ?? "pr-7";
 function UnitInput({ unit, ...rest }: ComponentProps<typeof CommitInput> & { unit: string }) {
   return (
     <UnitBox unit={unit}>
-      <CommitInput width="full" {...rest} className={cx("tabular-nums", unitPad(unit))} />
+      <CommitInput width="full" {...rest} className={cn("tabular-nums", unitPad(unit))} />
     </UnitBox>
   );
 }
@@ -102,7 +102,7 @@ export function Chip({ checked, disabled = false, onToggle, children }: { checke
       aria-checked={checked}
       disabled={disabled}
       onClick={onToggle}
-      className={cx(
+      className={cn(
         "inline-flex h-[30px] items-center gap-1.5 rounded-act-md border border-line px-2.5 text-act-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30",
         checked ? "text-text-main" : "text-text-muted",
         disabled ? "cursor-default opacity-70" : "hover:bg-hover-overlay",
@@ -213,7 +213,7 @@ export function ModelFields({ effective, more, relay, hideLabel = false, onChang
 /** 字段标题；用户改过、目录里又有原值时，标题后面给「已修改 · 恢复」。 */
 function Field({ label, extra, wide = false, onRestore, children }: { label: string; extra?: ReactNode; wide?: boolean; onRestore?: () => void; children: ReactNode }) {
   return (
-    <div className={cx("flex min-w-0 flex-col gap-1.5", wide && "col-span-full")}>
+    <div className={cn("flex min-w-0 flex-col gap-1.5", wide && "col-span-full")}>
       <div className="flex min-h-4 items-center gap-1.5 text-act-xs text-text-faint">
         <span>{label}</span>
         {extra ? <span>{extra}</span> : null}
@@ -274,7 +274,7 @@ function RatePair({ rates, onCommit }: { rates: ModelRates | null; onCommit: (ra
         inputMode="decimal"
         aria-label={label}
         invalid={half && !text[field].trim()}
-        className={cx("tabular-nums", unitPad(unit))}
+        className={cn("tabular-nums", unitPad(unit))}
         onChange={(event) => setText((current) => ({ ...current, [field]: event.target.value }))}
         onBlur={commit}
         onKeyDown={(event) => {

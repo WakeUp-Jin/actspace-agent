@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ComponentType } from "react";
 import { Server, Activity, Archive, ArrowLeft, ChartColumn, Cpu, Gauge, RefreshCw, Rss, Search, SlidersHorizontal, Sparkles, Sun, Wrench } from "lucide-react";
+import { cn } from "../ui/cn";
 
 export type SettingsSectionId =
   | "hosts"
@@ -76,7 +77,7 @@ function renderSectionButton(
       type="button"
       onClick={() => onSelect(id)}
       aria-current={isActive ? "page" : undefined}
-      className={`${NAV_ITEM_CLASS} ${isActive ? NAV_ITEM_ACTIVE_CLASS : NAV_ITEM_IDLE_CLASS}`}
+      className={cn(NAV_ITEM_CLASS, isActive ? NAV_ITEM_ACTIVE_CLASS : NAV_ITEM_IDLE_CLASS)}
     >
       <Icon size={15} className={isActive ? "text-text-main" : "text-text-faint"} />
       <span>{label}</span>
@@ -116,7 +117,7 @@ export function SettingsNav({
         type="button"
         onClick={onBack}
         aria-label="返回应用"
-        className={`${NAV_ITEM_CLASS} ${NAV_ITEM_IDLE_CLASS} mb-1.5 h-7 gap-1.5 whitespace-nowrap max-[821px]:mb-0`}
+        className={cn(NAV_ITEM_CLASS, NAV_ITEM_IDLE_CLASS, "mb-1.5 h-7 gap-1.5 whitespace-nowrap max-[821px]:mb-0")}
       >
         <ArrowLeft size={14} />
         <span>返回应用</span>

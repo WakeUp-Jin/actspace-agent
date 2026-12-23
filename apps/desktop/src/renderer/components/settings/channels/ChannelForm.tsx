@@ -18,6 +18,7 @@ import {
   advancedFields, autoChannelName, buildChannelInput, buildRouteTargetsInput, buildTestInput, initialChannelState, needsServerSettings, outsideFields, presetMatch, routeItems,
   setConfigValue, setFilterValue, setRoute, testFailText, testOkText, testPrecheck, validateChannel, type ChannelField, type ChannelFormState,
 } from "./channel-form-model";
+import { cn } from "../../ui/cn";
 
 type TargetsLoad = { readonly status: "idle" } | { readonly status: "loading" } | { readonly status: "error"; readonly message: string } | { readonly status: "ready"; readonly targets: readonly RouteTarget[] };
 
@@ -210,7 +211,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
             onClick={() => setAdvancedOpen((open) => !open)}
             className="-ml-1.5 inline-flex w-fit items-center gap-1.5 rounded-act-sm px-1.5 py-1 text-act-sm font-medium text-text-muted transition-colors hover:bg-hover-overlay hover:text-text-main"
           >
-            <ChevronRight size={14} aria-hidden="true" className={`transition-transform duration-(--motion-base) ${advancedOpen ? "rotate-90" : ""}`} />
+            <ChevronRight size={14} aria-hidden="true" className={cn("transition-transform duration-(--motion-base)", advancedOpen && "rotate-90")} />
             高级设置
           </PlainButton>
           {advancedOpen ? (

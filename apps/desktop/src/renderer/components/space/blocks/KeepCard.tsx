@@ -10,6 +10,7 @@ import { CARD_CLASS, EventShell } from "./event-shell";
 import { useEventHighlight } from "./use-event-highlight";
 import { useArchived } from "./use-parties";
 import { jsonEqual, useSpaceSlice } from "./use-space-slice";
+import { cn } from "../../ui/cn";
 
 type Subject = { readonly name: string; readonly avatar: number | null };
 
@@ -57,7 +58,7 @@ export const KeepCard = memo(function KeepCard({ agentId, eventKey, spaceId }: {
   };
 
   return (
-    <EventShell eventKey={eventKey} lit={lit} label="留下" className={`${CARD_CLASS} flex items-center gap-3 p-3`}>
+    <EventShell eventKey={eventKey} lit={lit} label="留下" className={cn(CARD_CLASS, "flex items-center gap-3 p-3")}>
       <AgentAvatar id={agentId} avatar={subject.avatar} size={40} />
       <div className="min-w-0 flex-1 text-act-sm leading-relaxed text-text-main">
         <b className="font-semibold">{subject.name}</b> 这一件做完了，要不要留下它？

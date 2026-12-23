@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { Check, CornerDownRight, LoaderCircle, X } from "lucide-react";
+import { cn } from "../../ui/cn";
 import { PlainButton } from "../../ui/PlainButton";
 import { LINK_CLASS } from "./event-shell";
 
@@ -22,10 +23,10 @@ export const ReplyRow = memo(function ReplyRow({ text, status, error, emptyText,
 }) {
   const frame = FRAME_CLASS[variant];
   if (text === null) {
-    return <div className={`${frame} text-act-xxs text-text-faint`} data-reply-row="none">{emptyText ?? "还没回复"}</div>;
+    return <div className={cn(frame, "text-act-xxs text-text-faint")} data-reply-row="none">{emptyText ?? "还没回复"}</div>;
   }
   return (
-    <div className={`flex flex-col gap-0.5 ${frame}`} data-reply-row={status}>
+    <div className={cn("flex flex-col gap-0.5", frame)} data-reply-row={status}>
       <div className="flex items-center gap-1.5 text-act-xs">
         <CornerDownRight size={12} className="shrink-0 text-text-faint" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-text-muted">协调 Agent 回复：{text}</span>
@@ -38,7 +39,7 @@ export const ReplyRow = memo(function ReplyRow({ text, status, error, emptyText,
         ) : (
           <span className="inline-flex shrink-0 items-center gap-1 text-act-xxs text-danger">
             <X size={11} aria-hidden="true" />失败
-            {onRetry ? <PlainButton className={`${LINK_CLASS} text-act-xxs`} onClick={onRetry}>重试</PlainButton> : null}
+            {onRetry ? <PlainButton className={cn(LINK_CLASS, "text-act-xxs")} onClick={onRetry}>重试</PlainButton> : null}
           </span>
         )}
       </div>

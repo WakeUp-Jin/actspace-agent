@@ -12,6 +12,7 @@ import { SourceIconTile } from "../../space/settings/SourcePicker";
 import { PageHeader, PageShell, SettingGroup, SettingRow, useSettingsSaveNotice } from "../SettingsPrimitives";
 import { ChannelForm } from "./ChannelForm";
 import { CHANNEL_STATE_CLASS, CHANNEL_STATE_LABEL } from "./channel-copy";
+import { cn } from "../../ui/cn";
 
 type Loaded = { readonly sources: readonly SourceDefinition[]; readonly channels: readonly ChannelView[] };
 
@@ -138,7 +139,7 @@ export function ChannelsPage({ entry, onEntryHandled }: { entry?: ChannelEntry |
                   title={(
                     <>
                       <span className="min-w-0 truncate">{channel.name}</span>
-                      <span className={`text-act-xs font-normal ${CHANNEL_STATE_CLASS[channel.status.state]}`}>{CHANNEL_STATE_LABEL[channel.status.state]}</span>
+                      <span className={cn("text-act-xs font-normal", CHANNEL_STATE_CLASS[channel.status.state])}>{CHANNEL_STATE_LABEL[channel.status.state]}</span>
                     </>
                   )}
                   description={(

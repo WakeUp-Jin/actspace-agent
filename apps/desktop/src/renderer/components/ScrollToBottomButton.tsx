@@ -1,4 +1,5 @@
 import { ArrowDown } from "lucide-react";
+import { cn } from "./ui/cn";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/Tooltip";
 
 const BUTTON_CLASS =
@@ -11,7 +12,7 @@ export function ScrollToBottomButton({ onClick }: { onClick: () => void }) {
         <TooltipTrigger asChild>
           <button
             type="button"
-            className={`${BUTTON_CLASS} pointer-events-auto`}
+            className={cn(BUTTON_CLASS, "pointer-events-auto")}
             aria-label="滚动到底部"
             onClick={onClick}
           >

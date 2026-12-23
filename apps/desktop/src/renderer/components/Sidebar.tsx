@@ -10,6 +10,7 @@ import { SidebarSessions } from "./sidebar/SidebarSessions";
 import { RosterEntry } from "./sidebar/RosterEntry";
 import { SpaceSidebarSection } from "./space/SpaceSidebarSection";
 import { useEvolutionPendingCount } from "./harness-evolution/use-harness-evolution";
+import { cn } from "./ui/cn";
 
 export type SidebarMode = "expanded" | "hidden";
 /** "space"：某个 Space 的工作台；"roster"：Agent 名册。 */
@@ -87,7 +88,7 @@ export const Sidebar = memo(function Sidebar({
       <div className={SIDEBAR_PRIMARY_ACTIONS_CLASS}>
         <div className="relative flex items-center">
           <button
-            className={`${SIDEBAR_PRIMARY_ACTION_CLASS} min-w-0 flex-1 ${view === "chat" ? SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS : ""}`}
+            className={cn(SIDEBAR_PRIMARY_ACTION_CLASS, "min-w-0 flex-1", view === "chat" && SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS)}
             type="button"
             onClick={() => handleNewAgent()}
           >
@@ -101,14 +102,14 @@ export const Sidebar = memo(function Sidebar({
           <span className={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}>新建 Space</span>
         </PlainButton>
         <RosterEntry
-          className={`${SIDEBAR_PRIMARY_ACTION_CLASS} ${view === "roster" ? SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS : ""}`}
+          className={cn(SIDEBAR_PRIMARY_ACTION_CLASS, view === "roster" && SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS)}
           labelClassName={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}
           countClassName={SIDEBAR_PRIMARY_ACTION_SHORTCUT_CLASS}
           active={view === "roster"}
           onOpen={() => onSelectView?.("roster")}
         />
         <button
-          className={`${SIDEBAR_PRIMARY_ACTION_CLASS} ${view === "extensions" ? SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS : ""}`}
+          className={cn(SIDEBAR_PRIMARY_ACTION_CLASS, view === "extensions" && SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS)}
           type="button"
           aria-current={view === "extensions" ? "page" : undefined}
           onClick={() => onSelectView?.("extensions")}
@@ -117,7 +118,7 @@ export const Sidebar = memo(function Sidebar({
           <span className={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}>扩展</span>
         </button>
         <PlainButton
-          className={`${SIDEBAR_PRIMARY_ACTION_CLASS} ${view === "evolution" ? SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS : ""}`}
+          className={cn(SIDEBAR_PRIMARY_ACTION_CLASS, view === "evolution" && SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS)}
           aria-current={view === "evolution" ? "page" : undefined}
           onClick={() => onSelectView?.("evolution")}
         >
@@ -150,7 +151,7 @@ export const Sidebar = memo(function Sidebar({
       </nav>
 
       <button
-        className={`${SETTINGS_ENTRY_CLASS} ${view === "settings" ? SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS : ""}`}
+        className={cn(SETTINGS_ENTRY_CLASS, view === "settings" && SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS)}
         type="button"
         onClick={() => onSelectView?.("settings")}
       >

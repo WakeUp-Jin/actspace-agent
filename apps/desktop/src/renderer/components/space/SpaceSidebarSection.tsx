@@ -8,6 +8,7 @@ import { NAV_SECTION_ACTIONS_CLASS, NAV_SECTION_CLASS, NAV_SECTION_TITLE_CLASS, 
 import { SpaceAvatar } from "./avatar/AgentAvatar";
 import { sortSpaces } from "./model/space-list-store";
 import { useSpaceList } from "./model/use-space-list";
+import { cn } from "../ui/cn";
 
 /**
  * 左栏的 Space 分区（界面规范第 2 节）：小标题「Space」加「+」，下面每个没归档的 Space 一行。
@@ -29,7 +30,7 @@ const SpaceRow = memo(function SpaceRow({ space, active, onEnter }: { space: Spa
       <TooltipTrigger asChild>
         <button
           type="button"
-          className={`${ROW_CLASS} text-text-muted`}
+          className={cn(ROW_CLASS, "text-text-muted")}
           aria-current={active ? "page" : undefined}
           data-space-id={space.id}
           onClick={() => onEnter(space.id)}
@@ -81,9 +82,9 @@ export const SpaceSidebarSection = memo(function SpaceSidebarSection({
       </div>
       {list.status === "loading" && all.length === 0 ? <div className={NOTE_CLASS}>加载中…</div> : null}
       {list.status === "error" ? (
-        <div className={`${NOTE_CLASS} flex items-center justify-between gap-2`} role="alert">
+        <div className={cn(NOTE_CLASS, "flex items-center justify-between gap-2")} role="alert">
           <span className="min-w-0 break-words">读取失败：{list.message}</span>
-          <button type="button" className={`${SIDEBAR_BUTTON_RESET_CLASS} shrink-0 rounded-act-sm px-1 text-act-xs text-text-muted hover:text-text-main focus-visible:outline-2 focus-visible:outline-focus-ring`} onClick={list.retry}>重试</button>
+          <button type="button" className={cn(SIDEBAR_BUTTON_RESET_CLASS, "shrink-0 rounded-act-sm px-1 text-act-xs text-text-muted hover:text-text-main focus-visible:outline-2 focus-visible:outline-focus-ring")} onClick={list.retry}>重试</button>
         </div>
       ) : null}
       {live.length > 0 ? (

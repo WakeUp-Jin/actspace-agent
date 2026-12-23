@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { T, TAB_LABEL, promptDiffLines, namedParametersJson, type TrajectoryCell, type TrajectoryPromptDetail } from '../../../trajectory';
 import { JsonTree } from '../../ui/JsonTree';
 import { ToolCallGlyph } from '../kind-icons';
-import { MarkdownFragment, NoPayload } from './shared';
+import { MarkdownFragment, NoPayload, PROMPT_DIFF_LINE_CLASS } from './shared';
 
 const promptText = (prompt: TrajectoryPromptDetail | null | undefined) => prompt ? fixedSystemText(prompt) : '';
 const toolsJson = (prompt: TrajectoryPromptDetail | null | undefined) => JSON.stringify(prompt?.tools ?? [], null, 2);
@@ -60,7 +60,7 @@ function DiffSection({ title, before, after }: { title: string; before: string; 
     <section className="tj-promptDiffSection">
       <h3 className="tj-promptDiffTitle">{title}</h3>
       <pre className="tj-promptDiff">
-        {lines.map((line, index) => <span className={`tj-promptDiffLine${line.kind}`} key={index}>{line.text || ' '}{'\n'}</span>)}
+        {lines.map((line, index) => <span className={PROMPT_DIFF_LINE_CLASS[line.kind]} key={index}>{line.text || ' '}{'\n'}</span>)}
       </pre>
     </section>
   );

@@ -12,6 +12,7 @@ import { useSpaceLive, useSpaceModel, useSpaceStoreActions } from "../model/spac
 import type { TabKey } from "../model/space-selectors";
 import { PanelEmptyText, gatePanel } from "./panel-gate";
 import { libraryFileKind, libraryServerSender, libraryTail } from "./library-model";
+import { cn } from "../../ui/cn";
 
 const ROW_CLASS = "flex h-8 w-full items-center gap-2 rounded-act-md px-2 text-act-sm";
 const ICONS = { text: FileText, image: FileImage, code: FileCode, file: File } as const;
@@ -23,7 +24,7 @@ const LibraryRow = /* @__PURE__ */ memo(function LibraryRow({ entry, onOpen }: {
   const content = (
     <>
       <Icon size={14} aria-hidden="true" className="shrink-0 text-text-faint" />
-      <span className={`min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap ${entry.exists ? "text-text-main" : "text-text-faint line-through"}`}>{entry.name}</span>
+      <span className={cn("min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap", entry.exists ? "text-text-main" : "text-text-faint line-through")}>{entry.name}</span>
       {server ? (
         <span data-library-sender="server" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-act-xs text-text-faint">
           <AgentAvatar id={server.agentId} size={18} />
@@ -42,7 +43,7 @@ const LibraryRow = /* @__PURE__ */ memo(function LibraryRow({ entry, onOpen }: {
     <PlainButton
       title={entry.path}
       data-library-path={entry.path}
-      className={`${ROW_CLASS} transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer]`}
+      className={cn(ROW_CLASS, "transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer]")}
       onClick={() => onOpen(entry.path)}
     >
       {content}
