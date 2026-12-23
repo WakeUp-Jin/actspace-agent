@@ -20,7 +20,7 @@
     {
       "name": "ACTSPACE_TEST_DESKTOP",
       "enabledIn": ".github/workflows/ci.yml",
-      "why": "设为 1 时启动真实的 Electron：主窗口挂载、预加载桥和 Host 就绪、正常退出；Linux 上再启动一次，核对主进程加载的代码没有超过启动预算。CI 的 build 任务在三个平台上都设了它。"
+      "why": "设为 1 时启动真实的 Electron：主窗口挂载、预加载桥和 Host 就绪、正常退出；Linux 上再启动一次，核对主进程加载的代码没有超过启动预算；从源码跑时再启动两次，核对内存采样工具连着主进程和服务进程时 app 照常退出、进程开始退出之后它不再量这个进程。CI 的 build 任务在三个平台上都设了它。"
     },
     {
       "name": "ACTSPACE_TEST_APP",

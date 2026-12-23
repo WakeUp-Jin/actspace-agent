@@ -66,6 +66,11 @@
       "tests": ["packages/session/session-persistence-jsonl/src/test/event-history.scale.test.ts"]
     },
     {
+      "path": "把会话的事件回放成读模型（冷会话第一次被读、打开会话时建实时投影）",
+      "source": "packages/core/runtime/src/projection/durable-session.ts",
+      "tests": ["packages/core/runtime/src/projection/read-model-replay.scale.test.ts"]
+    },
+    {
       "path": "读一屏对话、翻页、展开工具详情（打开中的会话）",
       "source": "packages/core/runtime/src/session/session-controller.ts",
       "tests": ["packages/core/runtime/src/session/session-read-projection.scale.test.ts"]

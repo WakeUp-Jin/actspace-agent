@@ -1,4 +1,4 @@
-import { DesktopService, DesktopRpc } from "./service";
+import { DesktopService, DesktopRpc, serviceInspectPort } from "./service";
 import { ClientSettings } from "./client-settings";
 import { ResourceMonitorController } from "./resource-monitor/monitor-controller";
 import { DesktopSpeechPlayback } from "./speech-playback";
@@ -175,6 +175,7 @@ async function bootRuntime(roots: AppDataRoots, theme: StartupTheme) {
       ? join(packaged ? join(resources.resourcesPath, "app") : join(resources.repoRoot, "dist"), "sandbox-components", "win32-x64", "wxc-exec.exe")
       : undefined,
     nono: resolveDesktopNonoPath(resources), python: resolveDesktopPythonRuntime(resources)?.root, uv: resolveDesktopUvPath(resources),
+    inspectPort: serviceInspectPort(process.env.ACTSPACE_INSPECT_SERVICE, packaged),
     onEvent: event => fixedRendererIpc?.event(event),
     onConnected: async hello => {
       await fixedRendererIpc?.connected(hello);

@@ -3,15 +3,15 @@
 //   - packages/README.md lists every capability directory under packages/ (and the package count);
 //   - every capability directory has a README that opens with frontmatter giving `description` and `kind`,
 //     and whose package table lists exactly its packages;
-//   - when the built runtime is available: each package's 类别 / 默认 cell agrees with PLUGIN_CATALOG and
-//     PLUGIN_PACKAGES_OUTSIDE_DEFAULT, and the map's 类别 cell agrees with the capability's packages.
-// The catalog comes from the built runtime (`pnpm build:deps`); CI's docs step runs without a build, so the
-// category checks are skipped (with a notice) when it is missing. A build older than the source makes them
-// fail on READMEs that are correct, so a failure from these checks also says to rebuild first.
+//   - each package's 类别 / 默认 cell agrees with PLUGIN_CATALOG and PLUGIN_PACKAGES_OUTSIDE_DEFAULT, and the
+//     map's 类别 cell agrees with the capability's packages.
+// The catalog is read from the runtime's source (plugin-catalog-source.mjs), not from its build: the required
+// base checks run this script with nothing installed and nothing built, and a build older than the source
+// would disagree with READMEs that are correct. A catalog that cannot be read is a failure, not a skip.
 import { access, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { rebuildHint } from "./rebuild-hint.mjs";
+import { fileURLToPath } from "node:url";
+import { CATALOG_SOURCE, loadPluginCatalogFromSource } from "./plugin-catalog-source.mjs";
 
 const LIBRARY = "库";
 const OUTSIDE = "不在默认组合";
@@ -142,27 +142,19 @@ export async function checkPackageReadmes({ repoRoot, catalog, outsideDefault })
   return failures;
 }
 
-async function loadCatalog(repoRoot) {
-  const catalogPath = join(repoRoot, "packages/core/runtime/dist/plugin-catalog.js");
-  if (!(await exists(catalogPath))) return { skipped: "packages/core/runtime/dist/plugin-catalog.js is missing (runtime not built)" };
-  try {
-    const module = await import(pathToFileURL(catalogPath).href);
-    return { catalog: module.PLUGIN_CATALOG, outsideDefault: module.PLUGIN_PACKAGES_OUTSIDE_DEFAULT };
-  } catch (error) {
-    return { skipped: `the built plugin catalog could not be loaded (${error instanceof Error ? error.message : String(error)})` };
-  }
-}
-
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
-  const loaded = await loadCatalog(repoRoot);
-  const failures = await checkPackageReadmes({ repoRoot, catalog: loaded.catalog, outsideDefault: loaded.outsideDefault });
-  if (loaded.skipped) process.stdout.write(`package README category checks skipped: ${loaded.skipped}\n`);
+  let loaded = {};
+  let unreadable;
+  try {
+    loaded = await loadPluginCatalogFromSource(repoRoot);
+  } catch (error) {
+    unreadable = `plugin catalog: could not be read from ${CATALOG_SOURCE}, so the 类别 and 默认 columns were not checked: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  // Without a catalog the structure is still checked, so one run reports everything it can.
+  const failures = [...(unreadable === undefined ? [] : [unreadable]), ...await checkPackageReadmes({ repoRoot, ...loaded })];
   if (failures.length > 0) {
-    // Only the category checks read the build, and they are skipped without a catalog: whatever this run
-    // reports beyond a run without one comes from them.
-    const fromBuild = loaded.catalog !== undefined && failures.length > (await checkPackageReadmes({ repoRoot })).length;
-    process.stderr.write(`package README check failed (${failures.length}):\n${failures.join("\n")}\n${fromBuild ? `${rebuildHint("类别、默认这两列的核对")}\n` : ""}`);
+    process.stderr.write(`package README check failed (${failures.length}):\n${failures.join("\n")}\n`);
     process.exitCode = 1;
   } else {
     process.stdout.write("package README check passed\n");

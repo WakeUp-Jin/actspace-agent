@@ -69,7 +69,7 @@ it("blocks direct and relayed member writes including cancellation, grants and b
   const rpc = fixtureRpc({
     config: { providers: [], workspaces: [] }, state: () => "ready",
     application: {
-      inspectSession: async (id: string) => id === "visiting" ? { space: { binding: { ownerHostId: "mac" } } } : {},
+      sessionSummary: async (id: string) => id === "visiting" ? { space: { binding: { ownerHostId: "mac" } } } : {},
       updateSessionMetadata: update, submitTask: submit,
     },
   } as unknown as HostRpcOptions);

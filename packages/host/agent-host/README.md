@@ -8,6 +8,8 @@ Windows x64 的桌面服务优先使用启动器指定的沙箱路径。直接�
 
 桌面父进程核对目录和进程用的 `acquireDesktopLauncher`、`readHostOwner` 和 `verifyHostOwner` 在 [`@actspace/host-lock`](../host-lock/README.md) 里，`HostAdmin` 也从那里取。桌面主进程不加载本包。
 
+`HostAdmin.open()` 拿管理租约之前有两件事在 Windows 上各要启动一次 Windows PowerShell 5.1：检查 `host-admin/` 的权限（`windows-admin-directory.ts`），查本进程的启动时间（租约要用）。两件事同时开始，都不同步等待，就绪只晚一次 PowerShell 的时间。`scripts/test/platform.test.mjs` 在三个平台上核对 Host 就绪之前没有同步启动的子进程，在 Windows 上核对这两次是同时跑的，并且就绪之前启动的每个子进程都对得上号。
+
 `host status`、`host pair`、`host stop` 这些管理命令，和桌面端启动时的替换请求，都写成 `host-admin/<编号>.request.json`。Host 监听这个目录，请求文件一出现就处理。文件系统不报告变化时（有些网络盘和容器挂载），每秒一次的定时检查兜底，命令最多晚一秒被看到。队列空着时，一次检查只列一次目录；写锁等到有命令要处理时再核对，丢了锁的 Host 不回答任何命令。
 
 会话插件和侧聊插件在返回会话快照前校验 `historyGeneration`。分页和初次观察使用同一个投影来源，翻到重写位置之前也能读到当前历史代次。字段位置见 [共享契约](../../util/shared/README.md#会话历史代次)。
