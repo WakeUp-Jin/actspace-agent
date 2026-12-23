@@ -19,7 +19,7 @@ import { cn } from "../ui/cn";
 
 // 原地编辑器（agent-edit-resend-rewind.md §5.1）：Composer 的聚焦边框和阴影，正文自动长高到 240px 后内部滚动。
 const EDITOR_CLASS =
-  "turn-prompt-editor grid overflow-visible rounded-act-xl border bg-surface shadow-act-composer-focus animate-[fade-in_140ms_ease-out_both]";
+  "turn-prompt-editor grid overflow-visible rounded-act-xl border bg-surface shadow-act-composer-focus animate-[fade-in_140ms_ease-out_backwards]";
 const EDITOR_BORDER_CLASS = "border-composer-focus";
 const EDITOR_DROP_CLASS = "border-line-strong bg-selected";
 const EDITOR_REFERENCES_CLASS = "flex flex-wrap items-center gap-1.5 px-3.5 pt-3";

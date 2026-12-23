@@ -12,7 +12,7 @@ type BackgroundNoticeMessage = Extract<MessageBlock, { kind: "background_notice"
 
 // 空闲会话被收件箱通知唤醒的那一轮的开头：一条细分隔线，点开看内容（Bash 是通知原文，子智能体是结论或来信正文）。
 // 展开开关是分隔线中间的一段文字，与压缩分隔行一样用原生 button，不套 Button 的填充样式。
-const BLOCK_CLASS = "message-row background-notice-row w-full px-[var(--conversation-text-inset)] animate-[rise-in_220ms_ease_both] [overflow-anchor:none]";
+const BLOCK_CLASS = "message-row background-notice-row w-full px-[var(--conversation-text-inset)] animate-[rise-in_220ms_ease_backwards]";
 const DIVIDER_CLASS = "flex w-full items-center gap-3 py-2.5 text-act-xs leading-4 font-medium text-text-faint";
 const DIVIDER_LINE_CLASS = "h-px min-w-6 flex-1 bg-line";
 const TOGGLE_CLASS =
@@ -20,7 +20,7 @@ const TOGGLE_CLASS =
 const TEXT_CLASS = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
 const CHEVRON_CLASS = "shrink-0 transition-transform duration-(--motion-fast) motion-reduce:transition-none";
 const BODY_CLASS =
-  "mb-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-act-md bg-surface-subtle px-3.5 py-3 font-mono text-act-xs leading-5 text-text-muted animate-[rise-in_180ms_ease_both] [overflow-anchor:none]";
+  "mb-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-act-md bg-surface-subtle px-3.5 py-3 font-mono text-act-xs leading-5 text-text-muted animate-[rise-in_180ms_ease_backwards]";
 
 const STATUS_LABELS: Record<string, string> = { completed: "已完成", failed: "失败", stopped: "已停止", lost: "已失联", output_match: "输出匹配", subscription_stopped: "输出订阅已停止" };
 

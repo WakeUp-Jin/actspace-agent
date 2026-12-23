@@ -79,7 +79,7 @@ scroll 事件 → requestAnimationFrame → 样式和布局 → ResizeObserver �
 验证要卡住顺序，不能靠流式回放碰运气（降速 4 倍时 12 遍里才出现 3 次）：
 
 - jsdom 没有布局。单测里自己改 `scrollHeight`、`scrollTop`，按上面的顺序派发事件，见 `apps/desktop/src/renderer/test/use-conversation-scroll.test.ts`。
-- 真实浏览器里，在帧回调里让内容变矮，同时发一个 `MessageChannel` 任务：这个任务排在这一帧的布局和 ResizeObserver 之后、下一帧的 scroll 事件之前，在任务里让内容变高，见 `apps/desktop/scripts/test-conversation-scroll.mjs` 最后一段。
+- 真实浏览器里，在帧回调里让内容变矮，同时发一个 `MessageChannel` 任务：这个任务排在这一帧的布局和 ResizeObserver 之后、下一帧的 scroll 事件之前，在任务里让内容变高，见 `apps/desktop/scripts/test-conversation-scroll.mjs` 里注释以「A block of the last reply renders shorter」开头的那一段。
 
 ## 覆盖层不要放进滚动内容
 
