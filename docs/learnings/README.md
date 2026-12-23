@@ -138,7 +138,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-12 [给「启动一个程序」定时限，要用它在这台机器上第一次启动的耗时](2026-12/startup-limits-need-first-launch-numbers.md)
 - 2026-12 [后台操作要同时验证前台焦点与窗口层级](2026-12/background-input-needs-window-order-checks.md)
 
-## 模型、供应商、凭据与提示词缓存（30）
+## 模型、供应商、凭据与提示词缓存（31）
 
 模型身份与能力事实、供应商边界、凭据存储、请求配置、重试、Prompt Cache、提示词资产。
 
@@ -172,6 +172,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-01 [有思考用量，为什么没有思考文字？](2026-10/20261001-thinking-text-signature-usage.md)
 - 2026-10-06 [命令行工具的输出随系统语言变化：判断结果不要匹配给人看的文字](2026-10/20261006-cli-output-locale.md)
 - 2026-10-23 [长寿命端口读可变配置：在调用入口取值，并区分失败阶段](2026-10/20261023-live-config-at-call-boundary.md)
+- 2026-12 [不锚定的正则要从字面量开始：开头是「一串字符」的，长文本上是平方级的](2026-12/unanchored-regex-starts-with-a-literal.md)
 
 ## Turn 生命周期与流式协议（8）
 

@@ -363,4 +363,44 @@ describe("workspace environment service", () => {
     const created = await createWorkspaceBranch({ branchName: "feature" }, roots, denied);
     expect(created).toMatchObject({ ok: false, error: "not_repository" });
   });
+
+  /** 一个假的 git：工作区是仓库、分支名合法，`git switch` 失败并输出给定的错误文本。 */
+  function failingSwitch(stderr: string): GitRunner {
+    const result = (exitCode: number, stdout = "", text = "") => ({ stdout, stderr: text, exitCode, timedOut: false, truncated: false });
+    return async (args) => {
+      if (args[0] === "rev-parse" && args[1] === "--is-inside-work-tree") return result(0, "true\n");
+      if (args[0] === "check-ref-format") return result(0);
+      return args[0] === "switch" ? result(128, "", stderr) : result(1);
+    };
+  }
+
+  it("hides the workspace path and remote credentials in a failed command's message", async () => {
+    const roots = await makeRoots();
+    const stderr = `fatal: unable to access 'https://me:s3cret@git.example.com/acme/repo.git/' (from ${roots.workspaceRoot}): 403, mirror GIT+SSH://git@mirror/acme, contact ops@example.com\n`;
+
+    const created = await createWorkspaceBranch({ branchName: "feature" }, roots, failingSwitch(stderr));
+
+    expect(created).toMatchObject({
+      ok: false,
+      error: "command_failed",
+      message: "fatal: unable to access 'https://<redacted>@git.example.com/acme/repo.git/' (from <workspace>): 403, mirror GIT+SSH://<redacted>@mirror/acme, contact ops@example.com",
+    });
+
+    // 前面不是协议名的 `://`、`://` 后面紧跟 `/` 的，原样留着。
+    const untouched = "error: file:///srv/git/a@b.git, ://nobody@nowhere, 1://nobody@nowhere, https://git.example.com/acme@v2";
+    expect(await createWorkspaceBranch({ branchName: "feature" }, roots, failingSwitch(untouched))).toMatchObject({ ok: false, message: untouched });
+  });
+
+  it("stays linear on a long failure message without whitespace", async () => {
+    // 协议名写在正则最前面时，前两种输出是平方级的：实测 20 万字符约 30 秒。
+    const roots = await makeRoots();
+    const long = "a".repeat(100_000);
+    for (const stderr of [long + long, `${long}://${long}`, `${"1".repeat(200_000)}://user@host`, "a://".repeat(50_000)]) {
+      const startedAt = performance.now();
+      const created = await createWorkspaceBranch({ branchName: "feature" }, roots, failingSwitch(stderr));
+      expect(performance.now() - startedAt).toBeLessThan(1_000);
+      expect(created.ok).toBe(false);
+      expect(created.message === stderr.slice(0, 1_200)).toBe(true);
+    }
+  });
 });
