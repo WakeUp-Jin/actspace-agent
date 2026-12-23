@@ -195,7 +195,8 @@ describe("操控电脑 · 模拟会话", () => {
     const user = userEvent.setup();
     scenario("first");
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "始终允许" }));
+    // 审批卡在 React.lazy 的 ComputerUseLine 里：这里等的还有整个 App 的第一次渲染和它的冷转译，CI 上会超过默认的 1 秒。
+    await user.click(await screen.findByRole("button", { name: "始终允许" }, { timeout: 10_000 }));
     const strip = await screen.findByRole("region", { name: "操控电脑" }, { timeout: 2600 });
     expect(strip).toHaveTextContent(/后台.*操控中.*备忘录/);
     expect(screen.queryByRole("button", { name: "始终允许" })).toBeNull();

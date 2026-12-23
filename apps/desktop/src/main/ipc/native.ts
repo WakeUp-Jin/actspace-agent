@@ -121,7 +121,9 @@ export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files:
       title: `选择 ${label} 可执行文件`,
       message: "将运行所选文件检查版本，请只选择可信的程序。",
       buttonLabel: "验证并使用",
-      properties: ["openFile", "showHiddenFiles"],
+      // macOS otherwise returns the target of a symlink: `bin/codex` becomes `codex.js`, which cannot find its Node,
+      // and a versioned target disappears with the next upgrade.
+      properties: ["openFile", "showHiddenFiles", "noResolveAliases"],
       ...(process.platform === "win32" ? { filters: [{ name: "可执行文件", extensions: ["exe"] }] } : {}),
     });
     return result.canceled ? undefined : result.filePaths[0];

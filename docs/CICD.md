@@ -27,7 +27,7 @@
 
 `netlify.toml` 是官网默认部署配置；在 Netlify 连接 GitHub 后由 Netlify 构建并发布 `apps/site`，不走 Actions。
 
-所有 PR 触发的工作流都带 `concurrency` 组并 `cancel-in-progress`，同一个 PR 连续推送只保留最后一次；`main` 上的 push 不取消。`ci.yml`、`codeql.yml`、`base-checks.yml` 在 `main` 上按提交（`github.sha`）分组，不能按分支分组：同一组只允许一个在跑、一个排队，前一次没跑完又连推两次时，中间那次会在排队阶段被后一次顶掉，那个提交就没有完整的运行。需要 pnpm 的 job 统一用 `pnpm/action-setup`（读根 `package.json` 的 `packageManager`）加 `actions/setup-node` 的 `cache: pnpm`，store 命中时 `pnpm install` 约 20 秒；`release.yml` 的 macOS / Windows job 例外，见下文「桌面发布」。
+所有 PR 触发的工作流都带 `concurrency` 组并 `cancel-in-progress`，同一个 PR 连续推送只保留最后一次。`ci.yml` 在 `main` 上也一样：按分支分组，新的 push 取消旧提交还没跑完的运行，避免连着合并时旧运行占满 runner。`main` 上每次都跑全部 job，发布只认最新提交，所以最终代码不会漏测；红了不能直接看出是哪次合并引起的，要定位就在本地按合并提交二分。被取消的提交不能直接打标签发布（见「桌面发布」），要发就对它重跑一次 CI。`codeql.yml`、`base-checks.yml` 在 `main` 上不取消，按提交（`github.sha`）分组，不能按分支分组：同一组只允许一个在跑、一个排队，前一次没跑完又连推两次时，中间那次会在排队阶段被后一次顶掉，那个提交就没有完整的运行。需要 pnpm 的 job 统一用 `pnpm/action-setup`（读根 `package.json` 的 `packageManager`）加 `actions/setup-node` 的 `cache: pnpm`，store 命中时 `pnpm install` 约 20 秒；`release.yml` 的 macOS / Windows job 例外，见下文「桌面发布」。
 
 三端构建矩阵复用原 Linux 构建，并新增 macOS 和 Windows 各一个 job。代码 PR 共有十四个工程 job，另有变更范围与汇总。账户并发额度由全部工作流和仓库共享，高峰时部分平台会排队，见 [Actions 限制](https://docs.github.com/en/actions/reference/limits)。
 

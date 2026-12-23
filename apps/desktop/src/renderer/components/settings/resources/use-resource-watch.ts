@@ -20,17 +20,27 @@ export function useResourceWatch(): ResourceWatch {
   useEffect(() => {
     let alive = true;
     let generation = 0;
+    // 这次订阅之后收到的采样。初始结果可能比它们晚到，不能把它们盖掉。
+    let received: { sample: ResourceSample; point: ResourceHistoryPoint }[] = [];
     const apply = (active: boolean) => {
       const id = ++generation;
+      received = [];
       resourceMonitorApi.watch(active).then((initial) => {
         if (!alive || id !== generation || !active) return;
-        setState({ history: initial.history, latest: initial.latest, error: null });
+        const lastAt = initial.history.at(-1)?.at ?? -Infinity;
+        const newer = received.filter(({ point }) => point.at > lastAt);
+        setState({
+          history: [...initial.history, ...newer.map(({ point }) => point)].slice(-RESOURCE_HISTORY_LENGTH),
+          latest: newer.at(-1)?.sample ?? initial.latest,
+          error: null,
+        });
       }, (error: unknown) => {
         if (alive && id === generation) setState(current => ({ ...current, error: error instanceof Error ? error.message : "无法读取资源占用" }));
       });
     };
     const removeSample = eventsApi.resourceSample(({ sample, point }) => {
       if (!alive) return;
+      received = [...received, { sample, point }].slice(-RESOURCE_HISTORY_LENGTH);
       setState((current) => {
         const history = current.history.length >= RESOURCE_HISTORY_LENGTH
           ? [...current.history.slice(current.history.length - RESOURCE_HISTORY_LENGTH + 1), point]

@@ -7,6 +7,9 @@ import { processStartedAtAsync } from "@actspace/session-persistence-jsonl/proce
 import { SessionWriterLease } from "@actspace/session-persistence-jsonl/writer-lease";
 import { isRecord, type HostLockOwner } from "@actspace/shared/host-protocol";
 
+/** How long a lock may stay half written or half removed. A busy Windows machine needs more than 20 ms between the two steps. */
+const SETTLE_MS = 1_000;
+
 export const hostLockConflict = () => Object.assign(new Error("数据目录锁冲突，无法确认或替换持有者。"), { code: "SESSION_WRITER_LOCKED" });
 function launch(value: unknown): value is HostLockOwner["launch"] {
   return value === "desktop" || value === "manual" || value === "command" || value === "systemd";
@@ -17,21 +20,22 @@ export function sameHostOwner(a: HostLockOwner, b?: HostLockOwner) {
 export async function readHostOwner(dataRoot: string): Promise<HostLockOwner | undefined> {
   const root = await realpath(dataRoot);
   const path = join(root, "host-admin", ".writer-lock");
-  const info = await lstat(path).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
-  if (!info) return;
-  if (!info.isDirectory()) throw hostLockConflict();
+  const deadline = Date.now() + SETTLE_MS;
   let record: unknown;
-  try {
-    record = JSON.parse(await readFile(join(path, "owner.json"), "utf8"));
-  } catch (error) {
-    // Lease disposal removes owner.json before its directory. Only a missing
-    // directory confirms release. An unreadable or incomplete lock still blocks.
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+  for (;;) {
+    const info = await lstat(path).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+    if (!info) return;
+    if (!info.isDirectory()) throw hostLockConflict();
+    try {
+      record = JSON.parse(await readFile(join(path, "owner.json"), "utf8"));
+      break;
+    } catch {
+      // Disposal removes owner.json before its directory, and acquisition creates the directory
+      // before owner.json. Only a missing directory confirms release: a lock that stays
+      // unreadable or incomplete still blocks.
+      if (Date.now() >= deadline) throw hostLockConflict();
       await new Promise(resolve => setTimeout(resolve, 20));
-      const gone = await lstat(path).then(() => false, (e: NodeJS.ErrnoException) => e.code === "ENOENT");
-      if (gone) return;
     }
-    throw hostLockConflict();
   }
   if (!isRecord(record) || record.sessionDir !== join(root, "host-admin") || record.sessionId !== "host" ||
     !launch(record.runtimeId) || typeof record.pid !== "number" || !Number.isSafeInteger(record.pid) || record.pid <= 0 ||

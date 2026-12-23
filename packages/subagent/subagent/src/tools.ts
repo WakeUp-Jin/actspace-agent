@@ -134,11 +134,14 @@ export async function trackExternalSubagentTool(
       const next = await backend.available();
       if (disposed) return;
       if (next.ok) registration ??= register();
-      else if (registration) {
-        await registration.dispose();
-        registration = undefined;
-      }
       availability = next;
+      if (!next.ok && registration) {
+        // Disposal removes the tool first, then waits for running calls and may time out. Forget the
+        // handle before that: a stale one would keep the tool from being registered again.
+        const removed = registration;
+        registration = undefined;
+        await removed.dispose();
+      }
     });
     // A failed refresh must not discard a later change already queued by the watcher.
     pending = nextRefresh.catch(() => {});
