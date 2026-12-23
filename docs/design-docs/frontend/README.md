@@ -38,6 +38,6 @@
 - 工作区：[工作区、Git 与运行目标](front-workspace-git-worktree-context.md)（新建页的工作区、分支、本机 / 远端、工作树）、[Environment 与 Git 操作](front-environment-and-git-actions.md)（顶栏的分支、Commit、Push）。
 - 面板与页面：[文档面板](front-文档面板规范.md)、[Markdown 编辑与渲染](front-Markdown编辑与渲染规范.md)、[Context 面板](front-Context面板规范.md)、[子 Agent 与后台任务](front-子Agent与后台任务规范.md)、[轨迹视图](front-轨迹视图规范.md)、[资源监控](front-资源监控规范.md)、[统计页](front-统计页规范.md)。
 - 数据与接入：[会话状态与数据流](front-会话状态与数据流规范.md)、[Preload bridge 与 Mock](front-preload-bridge与mock规范.md)、[Web / PWA 客户端](front-web-pwa客户端规范.md)（`apps/web` 手机端）。
-- 相关：[Review 变更来源](../core-review-change-sources.md)、[Space 工作台](../多智能体协作/front-space-工作台设计.md)。
+- 相关：[Review 变更来源](../core-review-change-sources.md)、[Space 界面规范](../多智能体协作/front-space-V1-界面规范.md)。
 
 demo 只用于选方向，选定后结论写进区域规范、demo 删除。已实现的界面就是视觉基准，浏览器里用 [FRONTEND_VERIFICATION](../../FRONTEND_VERIFICATION.md) 的 `?mock=` 场景打开。

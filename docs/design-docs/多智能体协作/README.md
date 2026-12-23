@@ -23,7 +23,6 @@
 | [Space 统计](front-space-统计.md) | 右栏「统计」标签的内容、口径和数据来源 |
 | [Space 库](front-space-库.md) | 整个 Space 交付过的文件清单和交付记录文件 |
 | [后续需要留意的事情](agent-space-后续需要留意的事情.md) | 风险、触发条件与继续观察的事项 |
-| [工作台设计](front-space-工作台设计.md) | 早期决策依据及与现行规则的对应关系 |
 | [assets/demo/](assets/demo/) | 头像素材；桌面端 `apps/desktop/src/renderer/assets/space/` 由它缩放而来 |
 
 ## 和其他专题的关系
