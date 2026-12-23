@@ -174,6 +174,8 @@ pnpm build
 
 `pnpm test <包名>` 和 `pnpm --filter <包名> test` 跑的内容一样，前者输出精简，并且不读开发机的用户级 git 配置：有的测试会真的跑 `git commit`，提交签名、fsmonitor 这类配置能让它慢到超时。加 `--list` 只列出会跑什么。
 
+macOS 上，若[覆盖率路径测试](../../../scripts/test/run-tests.test.mjs)期望 `src/a.ts`，却收到带多级 `../` 的路径，先检查 `TMPDIR`。临时仓库可能使用 `/var`，子进程却从 `/private/var` 报告同一目录。[计算相对路径](../../../scripts/test-coverage.mjs)时，两者的前缀不同。可用 `TMPDIR="$(cd "$TMPDIR" && pwd -P)" node --test scripts/test/run-tests.test.mjs` 在同一目录下复验。这个设置只对本次命令生效。
+
 直接跑 Vitest 时（`pnpm --filter <包名> test`、包目录里的 `pnpm exec vitest run <文件>`），Vitest 5 认得出是 Agent 在跑，默认只打印失败的用例和最后的汇总；要看每个文件的结果加 `--reporter=default`。
 
 Vitest 5 默认把每个模块转译后的结果存在仓库根目录的 `node_modules/.vitest-cache`，所有包共用这一个目录。键按模块的路径和内容、配置文件的内容算：改了哪个文件只重新转译哪个，换分支、重新 `pnpm build:deps` 之后不会读到旧的。`pnpm install` 改动了装的依赖（包括升级 Vitest）时它会整个清掉，除此之外不会自己清理（桌面端跑一遍约 60 MB，全仓库跑一遍约 290 MB）。本机第二次跑起不用再转译（桌面端一个 App 级的测试文件单独跑，5.0 秒变成 3.5 秒），CI 每次装完依赖这个目录都是空的。所以：
