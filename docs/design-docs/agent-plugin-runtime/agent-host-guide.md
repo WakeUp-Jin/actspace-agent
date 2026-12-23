@@ -2,17 +2,19 @@
 
 独立 Host 持有会话、任务、审批、模型连接和凭证。断开客户端不会取消服务中的任务。Web / PWA 通过 WebSocket 的 `/rpc` 连接，可由 `webRoot` 同源托管，见 [Web 客户端设计](../frontend/front-web-pwa客户端规范.md) 和 [开发与托管流程](../../../apps/web/README.md)。
 
-> **2026-12-12　服务端与 HostClient 已使用 `actspace-host/2`。** 握手核对程序版本和实际能力，不兼容旧握手。桌面主进程通过 CLI 启动本机独立服务，握手后转发请求。
+服务端与 HostClient 使用 `actspace-host/2` 协议。握手核对程序版本和实际能力，不兼容旧握手。桌面主进程通过 CLI 启动本机独立服务，握手后转发请求。
 
 ## 启动
 
-Linux x64 / arm64（glibc，需 systemd）用安装脚本。发布包名默认是 `@actspace/agent-cli`，请确认所用仓库已发布包含本版协议的版本。
+支持 Linux x64 / arm64（glibc，需 systemd）。npm 包 `@actspace/agent-cli` 尚未发布（见[待办](../../todo.md)），现在从仓库部署：
 
 ```sh
-curl -fsSL https://registry.npmmirror.com/@actspace/agent-cli/latest/files/scripts/install.sh | sh
+pnpm deploy:dev:agent <SSH 别名>
 ```
 
-脚本从 `ACTSPACE_REGISTRY`（默认 `https://registry.npmmirror.com`）解析并安装具体版本。它从 npmmirror Node 镜像选择最新 Node 22，校验 SHASUMS，放到 `~/.actspace/runtime/`，不改系统 Node。nono 0.80.0 和 ripgrep 14.1.1 随 npm 平台可选依赖安装，不支持 Alpine/musl。文件搜索依次使用 `ACTSPACE_RG_PATH`、平台包内的 rg 和 PATH。Python 使用服务器的 `python3`。
+它在本机打包，把包和[安装脚本](../../../scripts/agent-cli/install.sh)传到服务器，用 `ACTSPACE_PACKAGE_DIR` 从本地包安装。npm 组织名还没确认，发布前不要从公共 registry 用 `curl | sh` 安装。
+
+没给 `ACTSPACE_PACKAGE_DIR` 时，安装脚本从 `ACTSPACE_REGISTRY`（默认 `https://registry.npmmirror.com`）解析并安装具体版本，这条路径要等包发布后才可用。脚本从 npmmirror Node 镜像选择最新 Node 22，校验 SHASUMS，放到 `~/.actspace/runtime/`，不改系统 Node。nono 0.80.0 和 ripgrep 14.1.1 随 npm 平台可选依赖安装，不支持 Alpine/musl。文件搜索依次使用 `ACTSPACE_RG_PATH`、平台包内的 rg 和 PATH。Python 使用服务器的 `python3`。
 
 安装目录为 `~/.actspace/`。把命令链接所在的 `~/.local/bin` 加入 PATH。root 安装系统级服务，普通用户安装用户级服务。脚本检查并尝试开启 linger，无权限时按提示请管理员处理。没有 `XDG_RUNTIME_DIR` 时通过 `/run/user/<uid>` 连接用户总线。再次安装会升级并重启，已有 `host.json` 不会被初始化覆盖。旧版模型配置、环境密钥和桌面配对凭证不会自动迁移。
 
@@ -119,6 +121,6 @@ pnpm test:agent-host:protocol
 
 协议测试使用独立测试证书和隔离 sshd，不修改系统 SSH 信任。真实 SSH 测试要求 `/usr/sbin/sshd` 可用，日常 Desktop 单测默认跳过，需要专用命令显式启用。
 
-## 架构与验证依据
+## 架构依据
 
-实现分工见 [V1 启动、退出和密钥](../架构优化/服务边界-V1-03-启动退出和密钥.md) 和 [重启恢复](../架构优化/服务边界-V1-04-重启.md)。已验证的场景和未覆盖范围见[独立服务](../../histories/2026-12/20261212-1750-service-boundary-v1.md)与[桌面窗口联验](../../histories/2026-12/20261213-0312-service-boundary-window.md)。
+实现分工见 [V1 启动、退出和密钥](../架构优化/服务边界-V1-03-启动退出和密钥.md) 和 [重启恢复](../架构优化/服务边界-V1-04-重启.md)。

@@ -18,7 +18,7 @@ Host 持有 Session、存储、调度、审批和连接生命周期。Harness �
 [插件清单](../../../packages/core/runtime/src/plugin-catalog.ts)统一登记内置条目。`loaders` 决定每个条目的装配位置。
 
 - Host 侧据此生成 `TRUSTED_LOADER_ENTRIES` 和 [cordis.yml](../../../packages/core/runtime/cordis.yml)。修改后先 `pnpm build:deps`，再运行 `pnpm generate:plugin-loader` 和 `pnpm check:packages`。
-- 默认 Harness 据此生成 `DEFAULT_HARNESS_ENTRIES`。`build-default-harness.mjs` 根据 `module` 构建共享内核与各工具插件产物。`isHarnessToolPlugin` 同时识别静态工具和动态工具。`files.json` 记录产物和导入信息，`prepareDefaultHarnessArtifact` 按清单发布，单个工具插件可以独立替换。
+- 默认 Harness 据此生成 `DEFAULT_HARNESS_ENTRIES`。`build-default-harness.mjs` 根据 `module` 构建共享内核与各工具插件产物。`isHarnessToolPlugin` 同时识别静态工具和动态工具。`files.json` 记录产物和导入信息，`prepareDefaultHarnessArtifact` 按清单发布，单个工具插件可以独立替换。产物分两层：内核条目（Loop、上下文、工具运行时、沙箱、审批）共用一个代码分割闭包，发布为 `actspace.default-harness`；每个贡献工具的插件单独打成自包含的 `plugins/<entry>/plugin.js`，以自己的 pluginId 发布。工具插件只经服务与内核交互，所以分开打包不会复制依赖模块身份的代码（`instanceof`、Symbol、WeakMap）。发布前校验产物和共享模块摘要。
 - Host 设置、外部端口和能力上限还会影响实际挂载结果。判定规则见[组合规范](agent-spec-profile-bundle-patch-layering.md)第 4、7 节。排查开关与实例见[插件结构](../架构优化/02-插件结构设计.md)第 5、7 节。
 
 HarnessControl 的生产生命周期仍由 `agent-runtime` 行为持有。独立 `harness-control/plugin` 为可选装配入口，不与当前生产路径同时挂载；它不是另一个选择状态所有者。

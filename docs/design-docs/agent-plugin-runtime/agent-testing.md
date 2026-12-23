@@ -1,6 +1,6 @@
 # Agent v2 测试策略
 
-> 当前 v2 测试分层和最低覆盖契约。自动化通过不替代真实 Provider、Electron、Browser 或签名制品验收。
+v2 测试分层和最低覆盖契约。自动化通过不替代真实 Provider、Electron、Browser 或签名制品验收。
 
 ## 目标
 
@@ -15,16 +15,7 @@
 
 ### 1. Package contract
 
-仓库级 verifier 检查：
-
-- `package.json`、`type: module`、exports 与 workspace identity；
-- `src/manifest.ts`、`src/plugin.ts`；
-- 产生持久事件的 package 是否提供 codec entry；
-- manifest identity、Entry ID、Service / Event 声明；
-- package 不通过 sibling `src/` deep import 绕过 exports；
-- retired monolith、通用 `plugins/` 和 v1 生产路径不可达。
-
-命令：
+仓库级 verifier 检查包的 `package.json`、exports、manifest 与 plugin 入口、codec entry、Service / Event 声明，拒绝经 sibling `src/` 的 deep import，并确认已退役的路径不可达。
 
 ```sh
 pnpm check:packages
@@ -42,13 +33,7 @@ pnpm check:v2-legacy-removal -- --strict
 - dispose 释放该插件创建的 effect；
 - 重复激活或冲突 identity 按契约失败。
 
-常见位置：
-
-```text
-packages/<domain>/<package>/src/test/lifecycle.test.ts
-```
-
-Lifecycle test 只证明该 Entry 的边界，不证明完整 Runtime shutdown。
+位置是 `packages/<domain>/<package>/src/test/lifecycle.test.ts`。Lifecycle test 只证明该 Entry 的边界，不证明完整 Runtime shutdown。
 
 ### 3. 领域行为
 
@@ -76,7 +61,7 @@ Lifecycle test 只证明该 Entry 的边界，不证明完整 Runtime shutdown�
 - `dispose()` 幂等和并发调用；
 - restart-required 状态。
 
-当前仓库的 `packages/core/runtime` 已有 Profile composition、Host service 和 Agent runtime lifecycle tests；真实宿主 quit/shutdown 仍需由 Electron/CLI process smoke 补足。不得把“无测试文件但退出码为 0”计为完整 Runtime 覆盖。
+真实宿主 quit/shutdown 由 Electron/CLI process smoke 补足。不得把「无测试文件但退出码为 0」计为完整 Runtime 覆盖。
 
 ### 5. Host integration
 
@@ -99,7 +84,7 @@ Desktop 和 CLI 分别验证：
 - macOS DMG、签名、公证、安装和首次启动；
 - 固定 renderer 的浅色 / 深色、长会话、滚动和关键交互。
 
-未完成时必须在 execution summary 中逐项记录，不能只写“测试通过”。
+未完成时必须逐项记录，不能只写「测试通过」。
 
 ## Fixture 规则
 
@@ -146,9 +131,11 @@ src/test/golden/
 
 ## 默认验证顺序
 
+改掉旧的内部 API 时，测试按它保护的行为迁移，不因为旧 API 删除就删掉行为保护。
+
 新工作树安装依赖后，先构建工作区依赖和 CLI，再构建 Electron 主进程与预加载脚本。只跑全量测试时，依次执行 `pnpm build:deps`、`pnpm --filter @actspace/desktop build:electron`、`pnpm test`。[桌面转发](../../../scripts/test/desktop-forwarding.test.mjs)和 [Space 重启](../../../scripts/test/v2-space-restart.test.mjs)直接导入编译后的主进程模块。[Electron 编译配置](../../../apps/desktop/tsconfig.electron.json)将桌面端的 `src/main` 编译到 `dist-electron/main`，相关源码变化后要重新构建。
 
-完整检查中，根目录的 `pnpm typecheck` 已包含 `pnpm build:deps`，桌面类型检查使用 `--noEmit`，还需要单独执行 `build:electron`。
+根目录的 `pnpm typecheck` 已包含 `pnpm build:deps`，不要和消费 dist 的测试并发运行。桌面类型检查使用 `--noEmit`，还需要单独执行 `build:electron`。
 
 ```sh
 pnpm check:docs
@@ -164,7 +151,7 @@ pnpm build
 
 `pnpm test` 一轮跑完静态检查、脚本测试和所有包。它默认只打印汇总：通过时一行；失败时每个没过的单元给出失败摘录、重跑命令和完整日志的位置（`logs/test/last/<单元>.log`）。要看原样输出加 `--verbose`。
 
-整套测试在 4 核机器上要 13 分钟左右（2026-12-22 量的，各部分的耗时见[技术债](../../exec-plans/tech-debt-tracker.md)「测试套件遗留」的「测试 / 耗时」一行），开发中不要每改一点就跑全量：
+全量很慢，开发中按范围跑：
 
 | 什么时候 | 跑什么 |
 |---|---|
@@ -178,10 +165,7 @@ macOS 上，若[覆盖率路径测试](../../../scripts/test/run-tests.test.mjs)
 
 直接跑 Vitest 时（`pnpm --filter <包名> test`、包目录里的 `pnpm exec vitest run <文件>`），Vitest 5 认得出是 Agent 在跑，默认只打印失败的用例和最后的汇总；要看每个文件的结果加 `--reporter=default`。
 
-Vitest 5 默认把每个模块转译后的结果存在仓库根目录的 `node_modules/.vitest-cache`，所有包共用这一个目录。键按模块的路径和内容、配置文件的内容算：改了哪个文件只重新转译哪个，换分支、重新 `pnpm build:deps` 之后不会读到旧的。`pnpm install` 改动了装的依赖（包括升级 Vitest）时它会整个清掉，除此之外不会自己清理（桌面端跑一遍约 60 MB，全仓库跑一遍约 290 MB）。本机第二次跑起不用再转译（桌面端一个 App 级的测试文件单独跑，5.0 秒变成 3.5 秒），CI 每次装完依赖这个目录都是空的。所以：
-
-- 在本机量用时、复现 CI 上的超时之前先删掉它：`rm -rf node_modules/.vitest-cache`，或者在要跑的那个包里 `pnpm exec vitest --clearCache`（它连这个包上一次的结果记录一起清，那份记录决定文件的先后）。带着它量出来的不是 CI 上的用时，用例里才加载的模块（懒加载的页面、用例里的 `import()`）差得最多，见 `docs/learnings/2026-11/vitest-shard-count-moves-lazy-cold-load.md`。
-- 怀疑读到了旧的转译结果时，同样先删掉再跑；只想这一次不用它，设环境变量 `VITEST_FS_MODULE_CACHE=false`。
+Vitest 把转译结果缓存在仓库根目录的 `node_modules/.vitest-cache`，CI 上这个目录每次都是空的。在本机量用时、复现 CI 上的超时，或者怀疑读到旧的转译结果时，先删掉它：`rm -rf node_modules/.vitest-cache`。只想这一次不用它，设环境变量 `VITEST_FS_MODULE_CACHE=false`。原因见 `docs/learnings/2026-11/vitest-shard-count-moves-lazy-cold-load.md`。
 
 涉及发布时再追加：
 
@@ -196,27 +180,19 @@ pnpm check:browser
 
 `pnpm test:coverage` 带着覆盖率把各包的测试跑一遍，只出报告，不设门槛。`pnpm test:coverage <包名>` 只跑一个包，并列出这个包里没测到的语句最多的文件。终端上只有合计和最多 15 行的表，完整的数字在 `logs/coverage/`；加 `--html` 再出一份能逐行看的网页报告。CI 每周一跑一次全量（`coverage.yml`），结果在那次运行的摘要页。
 
-读数字前先知道它算的是什么：
+读数字的规则：
 
-- 每个包只算自己的 Vitest 测试跑到的自己 `src` 下的源码。包之间引用的是 `dist`，别的包的测试跑到的不算；`scripts/test` 下的进程级测试跑到的也不算。所以数字是下限：进程入口、worker 文件、主要靠启动整个 Host 来测的插件，在这里会偏低甚至是 0。给一个文件补测试之前，先看别处是不是已经测到了。
-- 看语句、分支、函数，不看行。这个仓库常把几条语句写在一行，一行里有一条跑到，这一行就算测到了，按行算会偏高。2026-12-19 量到的是行 86.3%、语句 81.1%。
-- 和以前的数字比之前，先看中间有没有升级过 Vitest。2026-12-22 从 4.1 升到 5.1 时，同一份源码逐个文件比过（全量 2,020 个文件，1,983 个完全相同），差别有三类，都不是少跑了代码：Vitest 5 不再把 `const x = 导入的对象.属性` 这种只取成员的语句计入，全仓库少了 37 条语句；`React.lazy` 后面的页面这类在用例里才加载的文件，Vitest 4 报的数字本来就会错位、每次运行还不一样，Vitest 5 连跑四遍完全相同；另有 3 个文件两个版本上都在相邻的两个数之间来回。同一天桌面端要 DOM 的测试换到了 vmForks 池：807 个文件的语句、分支、函数总数都没变，测到的个数在 10 个文件上和换池之前差几条（合计多约 10 条语句），连跑三遍之间有 2 个文件差 1 条。差的都是没有断言守着、顺带跑到的路径：用例结束前界面走到了哪一步，换池之后有早有晚。
-- 带着覆盖率跑会慢，启动 Host 的用例最明显，个别会撞时限：`@actspace/runtime` 的 `context-bundle.test.ts` 单独跑，不带覆盖率 20 秒，带着 59 秒，全量里撞过它自己设的 60 秒时限。有用例没过也照样出数字，这些包的数字会偏低一点；用例过没过以 `pnpm test` 为准。2026-12-19 在 4 核机器上全量跑了 23 分钟；同一天 GitHub 上第一次运行是 36 分钟，数字和本地一样，有 4 条用例超时（`@actspace/runtime` 3 条、`@actspace/plugin-manager` 1 条），运行是绿的，带一条提醒。
+- 每个包只算自己的 Vitest 测试跑到的自己 `src` 下的源码。别的包的测试和 `scripts/test` 下的进程级测试跑到的不算，所以数字是下限：进程入口、worker 文件、主要靠启动整个 Host 来测的插件会偏低甚至是 0。给一个文件补测试之前，先看别处是不是已经测到了。
+- 看语句、分支、函数，不看行。这个仓库常把几条语句写在一行，按行算会偏高。
+- 跨 Vitest 大版本的数字不能直接比，计数规则会变。
+- 带着覆盖率跑会慢，启动 Host 的个别用例会撞时限。有用例没过也照样出数字；用例过没过以 `pnpm test` 为准。
 
 ## 完成判定
 
-一项 Agent 后端改动只有同时满足以下条件才可写“自动化完成”：
+一项 Agent 后端改动只有同时满足以下条件才可写「自动化完成」：
 
 - 对应 package contract 与 lifecycle test 通过；
 - 领域行为有正向和关键失败用例；
 - Host integration 没有绕过 Profile Bootstrap 或 App Bundle Service；
 - 文档与 package exports / manifest 一致；
 - 未验证的真实外部边界被明确列出。
-
-## P5 测试迁移与运行顺序
-
-旧测试按保护行为迁移，不因旧内部 API 删除就删掉行为保护。P5 迁移后，checkpoint 由必需 Service 的测试保护（服务缺失或写入失败时不能继续），工具中间件夹具由原生 Cordis pre / post 插入点测试接替，Host 装配与退出由 `packages/host/agent-host` 的生命周期与 bootstrap 测试保护。存储行为迁入 agent-host，CLI 保留接入与真实进程回归；组合/Run 租约原测试保留。
-
-先构建依赖闭包，再跑消费 dist 的测试；`pnpm typecheck` 自带构建步骤，不与这类测试并发运行。事件目录从源声明生成，校验具体成员，不硬编码过时的总数。
-
-真实 Computer Use 默认委派 `gpt-6.1-sol`，逐项区分通过、失败与未覆盖；不能用静态/进程测试替代界面验收。P5 按用户要求在启动 CU 前暂停交接。

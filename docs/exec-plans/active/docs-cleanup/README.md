@@ -1,6 +1,6 @@
 # 文档清理：修正与精简
 
-- 状态：执行中，下一个是任务 03。
+- 状态：执行中，下一个是任务 04。
 - 分支：`文档清理`，PR [#260](https://github.com/WakeUp-Jin/actspace-agent/pull/260)，目标 `main`。
 - 执行方式：一个执行者，一个任务接一个任务。不并行，不开子智能体。
 
@@ -33,7 +33,7 @@
 |---|---|---|---:|---:|---|
 | [x] | [01 工具与插件规范](01-工具与插件规范.md) | 10 份 | 142,146 | 94,826 | `cbf6cfcbc` |
 | [x] | [02 事件会话与投影](02-事件会话与投影.md) | 10 份 | 178,487 | 136,421 | `45c2a0a2e` |
-| [ ] | [03 运行时架构与会话行为](03-运行时架构与会话行为.md) | 16 份 | 184,374 | | |
+| [x] | [03 运行时架构与会话行为](03-运行时架构与会话行为.md) | 16 份 | 184,374 | 160,774 | `PENDING` |
 | [ ] | [04 自进化](04-自进化.md) | 16 份 | 262,694 | | |
 | [ ] | [05 前端聊天](05-前端聊天.md) | 8 份 | 202,073 | | |
 | [ ] | [06 前端页面与视觉](06-前端页面与视觉.md) | 8 份 | 186,592 | | |
@@ -103,6 +103,9 @@
 | 01 | 15 | `packages/harness-evolution/plugin-sdk/src/tool.ts` 里 `sensitiveArgumentPaths` 的注释写「参数里要在记录中遮住的字段路径」，与实际不符。官方技能的 `references/api/tools.md` 由 `scripts/generate-actspace-docs.mjs` 从这条注释生成，改注释后要重新生成 |
 | 02 | 15 | `packages/core/runtime/src/projection/` 的 `LiveProgressHub`（`live-progress.ts`）和 `SessionCursorStream`（`cursor-stream.ts`）没有生产接线，只有测试在用，可以删 |
 | 02 | 15 | 工具结果里的 renderer hint 不在 allowlist 或校验不过时被直接丢掉，不记诊断，见 `packages/core/runtime/src/projection/tool-dto.ts` 的 `projectRendererHint` |
+| 03 | 15 | 临时（ephemeral）会话没有在 Session Header 或诊断里留标记，只有 CLI 结果带 `persistent`，见 `packages/session/session-journal/src/header.ts`、`session-controller.ts` 的 `createEphemeral`。要不要补由用户定 |
+| 03 | 15 | 设置服务只校验 `media.speech.model` 是字符串，不按 `SPEECH_MODELS` 白名单校验，任意值会发给 MiniMax，见 `packages/settings/settings/src/store.ts` |
+| 03 | 15 | `actspace-agent pair` 的输出仍提示「也可以手填地址和配对码」，桌面端已经没有手填表单，见 `apps/cli/src/runtime-v2/seed-command.ts` |
 
 ## 风险
 

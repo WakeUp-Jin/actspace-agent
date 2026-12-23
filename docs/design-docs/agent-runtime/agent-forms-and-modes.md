@@ -1,17 +1,11 @@
 # Agent 形态与三种工作模式
 
-> 代码已接入。实机验证过三种模式的切换、Chat 的搜索与生图、Plan 的只读探索与 Todo、重启与 fork 后模式保留；没有实机验证的有：无工作区会话切到 Plan / Agent 时选目录、子任务运行期间切换模式、深色窄窗口与忙碌禁用状态、已有授权在切换前后的对照。
-
 ## 1. 已确认的产品方向
 
 1. 不同插件组合形成不同的 Agent 形态；插件决定工具、上下文、行为与生命周期，形态不能仅实现成工具名单或提示词标签。
-2. 当前只定义一种形态，其他形态没有产品需求，不设计、不提供选择入口。
-3. 当前形态支持 `chat`、`plan`、`agent` 三种模式。
+2. 只定义一种形态，其他形态没有产品需求，不设计、不提供选择入口。
+3. 这个形态支持 `chat`、`plan`、`agent` 三种模式。
 4. 默认完整装配下，Chat 提供 `web` 与 `generate_image` 两个模型工具；DeepSeek 深度搜索开关开启时多一个 `deep_search`（见[深度搜索与文档解析](../tool-system/agent-deep-search-and-document-parsing.md)）。`web` 保留现有 `search/open` 操作，不额外暴露 `web_search`、`web_fetch`。
-5. 设计与计划经用户审核后已授权实施。
-
-本文取代早期讨论稿中 Chat / Workspace / Minimal 多形态的建议。本文是当前规范。
-
 ## 2. 形态与模式的取舍
 
 | 编号 | 约束 | 理由 |
@@ -59,7 +53,7 @@ Session 与存储服务由 Host 持有；LLM、工具注册表、Prompt 与 Loop
 
 [main-agent-form.ts](../../../packages/core/runtime/src/main-agent-form.ts)通过清单的 `isHarnessToolPlugin` 推导形态成员。条目须由 Harness 加载，并声明静态工具或 `dynamicTools: true`（如 `space-remote`）。Host 按禁用列表调整成员，通过 `actspace.host.agent.agentForm` 交给 `agent-factory`。`defineMainAgentForm` 校验成员 ID 唯一、版本至少为 1、静态工具归属不冲突等条件，允许声明动态工具的成员没有静态工具。Loop、Inbox 与 Session 复用领域服务。
 
-工具名称来自已选插件的贡献，再由模式门禁收紧。未选插件不得给当前 Agent 注册 prompt、监听器或工具贡献。新增插件只要 manifest 声明了 `contributions.tools` 就进入形态；新增工具默认不进入任何模式——`ToolDefinition.modes` 是必填字段，工具只对它声明的模式可见，`core/agent` 不再维护任何工具名清单。
+工具名称来自已选插件的贡献，再由模式门禁收紧。未选插件不得给当前 Agent 注册 prompt、监听器或工具贡献。新增插件只要 manifest 声明了 `contributions.tools` 就进入形态；新增工具默认不进入任何模式——`ToolDefinition.modes` 是必填字段，工具只对它声明的模式可见，`core/agent` 不维护任何工具名清单。
 
 ### 4.2 生命周期约束
 
@@ -70,7 +64,7 @@ Session 与存储服务由 Host 持有；LLM、工具注册表、Prompt 与 Loop
 - 模式切换更新插件消费的策略快照，不改变插件成员，不重启整个 Runtime。
 - Session provenance 保存创建时形态及 Host 装载证据；Run 记录启动时的 Harness 身份、revision 和产物摘要。下一 Run 可以使用新启用组合，不要求恢复 Session 创建时的整棵插件树。未知形态/模式、缺失 required codec 或 Harness 恢复失败仍阻断执行。
 
-第一版只实现这一个静态内建组合与其 Agent 激活契约，不做第三方形态市场、动态安装、热重载或整套工具包物理拆分。
+只有这一个内建形态，不做第三方形态市场。
 
 ## 5. 模式能力规范
 
@@ -94,7 +88,7 @@ Chat 生图可能产生费用和会话附件。工具已注册但服务配置缺
 
 同一份不可变策略快照供 Request Assembly 与 Tool Runtime 使用，至少包含 Session/Agent 身份、形态版本、模式和策略修订号。Runtime 从可信 AgentScope 绑定取得策略，不能相信模型参数或 renderer 自报的 allowed tools。
 
-现有 AgentLoop 在 `runTools` 中拒绝不可见调用，应保留。进一步在 Tool Runtime 的执行准入以及真正进入 body 前检查 scope 策略；直接调用 `executeBatch`、排队调用、审批恢复也不能绕过。缺失/未知策略、未知模式或未知组合 fail closed。权限审批仅在模式门禁通过后发生，模式拒绝不弹审批升级能力。
+AgentLoop 在 `runTools` 中拒绝不可见调用。Tool Runtime 在执行准入以及真正进入 body 前再检查 scope 策略；直接调用 `executeBatch`、排队调用、审批恢复也不能绕过。缺失/未知策略、未知模式或未知组合 fail closed。权限审批仅在模式门禁通过后发生，模式拒绝不弹审批升级能力。
 
 同进程插件代码仍属于可信代码；这些门禁不构成恶意插件的进程沙箱。
 
@@ -116,47 +110,42 @@ Host 按提交时的模式校验结构化文件引用。Chat 拒绝新增工作�
 
 Chat 复用当前 Chat prompt：不主动读取/注入工作区 AGENTS、cwd/Git、Skills catalog/正文；保留用户指令、用户附件和会话历史。模式过滤必须发生在工作区 source 读取之前，不能只过滤最后渲染的文本。
 
-从 Agent/Plan 切到 Chat 后，先前工具结果、用户消息及摘要仍在会话历史中。因此“Chat 不新增工作区上下文”不等于“Chat 看不到历史项目内容”；需要独立对话时新建会话。此限制需在用户说明中明确，不静默清空或改写历史。
+从 Agent/Plan 切到 Chat 后，先前工具结果、用户消息及摘要仍在会话历史中。因此「Chat 不新增工作区上下文」不等于「Chat 看不到历史项目内容」；需要独立对话时新建会话。不静默清空或改写历史。
 
 Plan/Agent 保持工作区上下文和现有 Skills 机制，但 Skill 文字不能扩大工具权限。Chat 下不消费 selected Skills；切换不删除草稿或附件，发送前按目标模式的既有附件规则校验，不支持的附件要求用户移除或换模式，不能静默丢弃。
 
 以 Chat 模式提交时，Host 把用户主动附加的 TXT、Markdown、JSON 和 CSV 按 UTF-8 解码，正文随文件名和媒体类型进入消息，原文件仍可从会话读取。单个文本文件最多 1 MiB，去掉开头的 UTF-8 BOM 后保留换行，按 JavaScript 字符串长度计算，每条消息合计最多 256,000。PNG、JPEG、WebP 和 GIF 保留为图片引用。提交前若发现编码错误、二进制内容、格式不支持或超限，拒绝整条消息，桌面端保留草稿并在移除问题附件后重新判断提示。已经发送的消息不追溯改写。
 
-Chat 继续消费已有 `chatCompactionTriggerRatio` 设置，按当前模式判断，不再按旧 preset 判断；模式切换不自动触发一次压缩。动态模式事实由 Context runtime 来源写成独立的 Context supplement，不进对话 Surface，也不改写 `user/message`；旧会话里用户消息末尾的 runtime-context 块照常读取，renderer/transcript 隐藏；同一模式稳定输入仍应保持 prompt 前缀稳定，跨模式切换不承诺相同前缀。
+Chat 消费 `chatCompactionTriggerRatio` 设置，按当前模式判断，不按旧 preset 判断；模式切换不自动触发一次压缩。动态模式事实由 Context runtime 来源写成独立的 Context supplement，不进对话 Surface，也不改写 `user/message`；旧会话里用户消息末尾的 runtime-context 块照常读取，renderer/transcript 隐藏；同一模式稳定输入仍应保持 prompt 前缀稳定，跨模式切换不承诺相同前缀。
 
-Desktop Composer 统一展示 Chat / Plan / Agent 模式菜单；删除形态切换导致新建并归档空会话的路径。活动会话禁用切换并提示先停止。新建入口可以预选模式，但最终创建同一形态；默认新建继续 Agent。
+Desktop Composer 统一展示 Chat / Plan / Agent 模式菜单；切换模式不新建也不归档会话。活动会话禁用切换并提示先停止。新建入口可以预选模式，但最终创建同一形态；默认新建继续 Agent。
 
 Chat 复用当前开发控件隐藏行为；Plan/Agent 显示工作区与权限控件。隐藏不修改权限值和 Grant。Chat→Plan/Agent 时，没有工作区则提示显式选择，不自动借用 Runtime 启动目录；选择完成后再切换。手动使用终端等 Host UI 不属于模型工具授权，不能把模式承诺描述成整台电脑只读。
 
-## 8. 数据契约与兼容建议
+## 8. 数据契约与兼容
 
 - 新 Session 记录 `agentFormId=actspace.main`、形态版本/组合摘要和 `initialAgentMode`，保留现有 profile provenance。
-- 新 API 明确区分 `agentFormId`、`agentMode`、`permissionMode`；旧 `agentForm=chat/agent` 仅作为兼容输入映射到初始模式，退出正式 UI 契约。
+- API 明确区分 `agentFormId`、`agentMode`、`permissionMode`；旧 `agentForm=chat/agent` 仅作为兼容输入映射到初始模式，不属于正式 UI 契约。
 - 旧 `actspace.chat` 映射到唯一形态，默认 Chat；它过去 `turn/start.mode=agent` 是内部执行细节，不能用于把旧 Chat 恢复成 Agent。
 - 旧 `actspace.main` 或无 preset：初始 Agent；若存在合法的历史 Plan/Agent turn，恢复最后有效模式。新模式事件出现后，以新事件及其后接纳的模式状态为准。
 - 未知 preset/形态/版本/模式禁止运行，不回退到全工具。
 - 旧 Header/Journal 原位保留。新 Session 的 Header 保存形态成员及摘要；旧会话通过原 preset 兼容映射，未回填或改写旧记录。
 - fork 保留旧 provenance 作为来源，新 Session 使用规范字段与截断位置模式；不改变现有附件复制和路径重写契约。
-- 增加 codec 和投影版本，清理/重建派生缓存不能丢失模式；禁止依赖 renderer 本地缓存恢复模式。
+- 清理/重建派生缓存不能丢失模式；禁止依赖 renderer 本地缓存恢复模式。
 
-最脆弱的前提是所有 Agent 调用路径都能绑定可信作用域策略；若仍存在无作用域的生产调用入口，本方案不能声称模式是硬限制，必须在上线前收口。
+模式是硬限制的前提是所有 Agent 调用路径都绑定可信作用域策略，不能有无作用域的生产调用入口。
 
-## 9. 范围、风险和回退
+## 9. 范围与回退
 
-不新增形态选择 UI、配置页、依赖、供应商、进程或数据库；不开展独立的工具包拆分。新增持久状态仅用于组合身份/版本、模式事实及投影；新增 Host 操作仅用于切换模式，由现有 App Service/IPC 持有。维护成本是 codec、恢复、fork 和旧数据 fixture，不能通过第二份配置文件保存模式规避。
+模式不通过第二份配置文件保存。不选择「只改 Composer 标签」的方案，因为它不能满足插件生命周期和 Runtime 门禁要求。
 
-不选择“只改 Composer 标签”的最小方案，因为它不能满足插件生命周期、旧 Chat 固定 preset 以及 Runtime 门禁要求。最小完整交付是一个内建组合、三种模式、一条状态链和双层调用校验。
+旧二进制不保证能读取带模式事件的日志。回退代码时，受影响的会话留在支持新 codec 的版本里只读查看，禁止删事件、重写 Header 或强行降级执行。
 
-此变更涉及多包和持久化，不能保证旧二进制读取新事件。执行前备份隔离验收数据；回退可撤回代码并恢复对应备份，新格式原数据另存保留。无备份时将受影响会话留在支持新 codec 的版本只读查看，禁止删事件、重写 Header 或强行降级执行。
+## 10. 不变量
 
-## 10. 验收不变量
-
-1. 一个内建形态拥有三个模式；模式切换不改 Session ID/组合成员。
+1. 模式切换不改 Session ID 和组合成员。
 2. 未选插件无 Agent 贡献；失败激活和实例释放无状态/订阅泄漏。
-3. 默认完整装配下 Chat schema 包含 `web`、`generate_image`，深度搜索开关开启时多一个 `deep_search`；伪造写入、Shell 或委派调用被 Runtime 拒绝。
-4. Plan 的允许列表逐项可调用；禁止项在 full-access/已有 Grant 下仍被拒绝。
-5. 子 Agent 不能超出父策略；审批和排队不会穿透门禁。
-6. 并发切换/发送、持久化失败、忙碌切换均不产生混合模式执行。
-7. 重启、fork、旧 Chat/Plan 恢复和删除派生缓存后模式一致。
-8. Chat 不新增工作区/Skills 上下文，保留历史的行为有明确说明。
-9. 真实 Electron 交互、浅深主题、附件和真实 Provider 验证分别记录，源码/fixture 不替代实机通过。
+3. Chat 下伪造的写入、Shell 或委派调用被 Runtime 拒绝。Plan 的禁止项在 full-access 或已有 Grant 下仍被拒绝。
+4. 子 Agent 不能超出父策略；审批和排队不会穿透门禁。
+5. 并发切换/发送、持久化失败、忙碌切换均不产生混合模式执行。
+6. 重启、fork、旧 Chat/Plan 恢复和删除派生缓存后模式一致。

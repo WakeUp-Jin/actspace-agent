@@ -1,7 +1,5 @@
 # ActSpace v2 总体架构
 
-验证边界：P4、P5 的自动化与 Computer Use 走查在本机夹具上完成，不代表真实云部署或外部 Provider 已验证。
-
 ## Host、Harness 与 Run
 
 Host 承担进程、存储、凭据、连接和生命周期管理。Harness 是其上独立装配、可以替换的插件组合。每个 Run 持有一个 Harness 代次的租约，后续 Step 可以看到该代次内原地生效的变更。代次和修订号的区别见[装配与生效规则](agent-spec-profile-bundle-patch-layering.md)。
@@ -49,22 +47,13 @@ flowchart TD
 
 Cordis 原生事件是唯一插件事件机制：通知 `emit` 不等待观察者，注册处隔离异常；干预用 waterfall/serial；必须完成的动作如 `session.checkpoint.flush()` 用 Service。资源回收对应监听、timer、任务和租约的所有者，不承诺撤销文件或网络已发生的副作用。
 
-Journal 是恢复事实源，Projection、live progress 和 diagnostics 各自分离。`session/event` 的内存接纳通知不等于 fsync；真正持久化由显式 checkpoint 保证。Session Format v1 仍是当前格式，名称中的 v1 不意味着过期。
+Journal 是恢复事实源，Projection、live progress 和 diagnostics 各自分离。`session/event` 的内存接纳通知不等于 fsync；真正持久化由显式 checkpoint 保证。Session Format v1 是现行格式，名称中的 v1 不意味着过期。
 
-## 阅读路线与非目标
+## 阅读路线
 
-- [Runtime 与 Composition](agent-target-runtime-architecture.md)：Profile 启动与生命周期。
-- [Cordis ABI](agent-spec-cordis-event-abi-and-eventhub-retirement.md)、[Loop 插入面](agent-spec-cordis-event-abi-and-eventhub-retirement.md)：事件与屏障。
-- [Host 指南](agent-host-guide.md)：连接、附件与维护。
-- [测试策略](agent-testing.md)：包、进程和真实 UI 的证据边界。
-- [设计决策](agent-harness-host-refactor-decisions.md)：讨论历史；最新简化结论覆盖共享实例探索。
+- [Runtime 与 Composition](agent-target-runtime-architecture.md)：Profile 启动、关闭和 Host 退出。
+- [Cordis 事件 ABI 与 Loop 插入面](agent-spec-cordis-event-abi-and-eventhub-retirement.md)：事件与屏障。
+- [Host 指南](agent-host-guide.md)：启动、配对、附件与维护命令。
+- [测试策略](agent-testing.md)、[设计决策](agent-harness-host-refactor-decisions.md)。
 
 客户端功能见[Web / PWA](../frontend/front-web-pwa客户端规范.md)，名册、成员和协调 Agent 见[多智能体协作](../多智能体协作/README.md)，插件修改与评估见[自进化设计](../自进化的方案设计/README.md)。
-
-## 独立 Host 装配与退出
-
-CLI `runtime-v2/host.ts` 保留 managed Runtime 加载、Profile 和模型/工具端口组装；`agent-host/src/bootstrap.ts` 拥有认证、网关、订阅、上传维护与启动失败回收；`lifecycle.ts` 协调状态、诊断、drain 和强停。模块通过 `HostRuntime` 端口连接，不引入 agent-host 到 Runtime 的反向依赖。
-
-正常停止等待任务、子 Run 和后台 shell；强停保留截止退出。上传维护停止调度后等待当前 pass 完成，再释放相关资源。重试 stop 不重复释放。用户命令、WSS/SSH、配置与数据路径不变。
-
-启动、配对和停机命令见[Host 使用指南](agent-host-guide.md)。
