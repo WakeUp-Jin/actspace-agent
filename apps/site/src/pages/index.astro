@@ -1,5 +1,5 @@
 ---
-// 首页：首屏一句话和插件舞台，往下每屏只放一件事：怎么改自己 → 和别的有什么不同 → 几个 Agent 一起做 → 看得见、要用的都有。
+// 首页：首屏一句话和插件舞台，往下每屏只放一件事：Harness 自进化的流程 → ActSpace 有何不同 → 用 Space 协调多个 Agent → 每一步都可观测。
 // 规范见 apps/site/DESIGN.md「首页」。截图来自桌面端的浏览器演示模式（示例数据），重拍方法见 apps/site/SCREENSHOTS.md。
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Hero from '../components/home/Hero.astro';
@@ -11,8 +11,11 @@ import Features from '../components/home/Features.astro';
 import Closing from '../components/home/Closing.astro';
 import { definition } from '../lib/home-features';
 import '../styles/home.css';
+import '../styles/home-overnight.css';
 ---
 <BaseLayout title="ActSpace — 自我改进的 Harness" description={definition}>
+  <!-- 没有脚本时页签切不了：把两组大图页签的面板全部摊开，页签栏收起。「Harness 自进化的流程」停在早上等批准的画面，「批准」不出现。 -->
+  <noscript slot="head"><style is:inline>.showcase .tabs{display:none}.showcase .tab-panel[hidden]{display:grid !important;margin-top:clamp(32px,5vw,64px)}</style></noscript>
   <main id="main-content" class="home">
     <Hero />
     <Platforms />
@@ -24,6 +27,10 @@ import '../styles/home.css';
   </main>
 </BaseLayout>
 <script>
+  import { initializeOvernight } from '../scripts/home-overnight';
+  import { initializeReveal } from '../scripts/home-reveal';
   import { initializeTabs } from '../scripts/home-tabs';
   initializeTabs();
+  initializeOvernight();
+  initializeReveal();
 </script>

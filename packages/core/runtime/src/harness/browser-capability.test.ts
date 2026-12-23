@@ -28,6 +28,7 @@ async function bootToolNames(capabilities: readonly string[], disabledPlugins?: 
       host, dataRoot: root, toolEnvironment: env, composition, ...(disabledPlugins ? { disabledPlugins } : {}),
       hostServices: createRuntimeHostServices({ descriptor: host, dataRoot: root, workspaceRoot: root, toolEnvironment: env, services: {
         ...ports,
+        "actspace.host.tools.computer-use": { check: () => "forbidden" },
         "actspace.host.tools.browser": { ready: true, command: async () => { throw new Error("unused"); } },
         "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "test", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async () => { throw new Error("No model calls in this test."); } } }] },
       } }),
@@ -47,9 +48,16 @@ async function bootToolNames(capabilities: readonly string[], disabledPlugins?: 
 describe("Host capability rule for optional Harness entries", () => {
   it("lists only optional entries whose manifest requires a missing capability", () => {
     // The external subagents need `process`.
-    expect(harnessEntriesMissingHostCapabilities(["filesystem.read"])).toEqual(["deep-search", "document", "browser-tools", "subagent-codex", "subagent-claude-code"]);
-    expect(harnessEntriesMissingHostCapabilities([...BASE_CAPABILITIES, "browser"])).toEqual([]);
+    expect(harnessEntriesMissingHostCapabilities(["filesystem.read"])).toEqual(["deep-search", "document", "browser-tools", "computer-use", "subagent-codex", "subagent-claude-code"]);
+    expect(harnessEntriesMissingHostCapabilities([...BASE_CAPABILITIES, "browser", "computer-use"])).toEqual([]);
   });
+
+  it("needs both a Host grant and an enabled plugin for computer_use", async () => {
+    expect(await bootToolNames(BASE_CAPABILITIES, [])).not.toContain("computer_use");
+    const capabilities = [...BASE_CAPABILITIES, "computer-use"];
+    expect(await bootToolNames(capabilities)).not.toContain("computer_use");
+    expect(await bootToolNames(capabilities, [])).toContain("computer_use");
+  }, 30_000);
 
   it("does not load browser-tools when the Host has no browser capability", async () => {
     expect(await bootToolNames(BASE_CAPABILITIES)).not.toContain("browser_help");

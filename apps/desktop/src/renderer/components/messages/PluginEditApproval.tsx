@@ -22,6 +22,7 @@ import { ContextChangeEntries } from "../context-changes/ContextChangeEntries";
 import { filesBesidesContext, signedChars, totalResidentDelta } from "../context-changes/context-change-model";
 import { TOOL_LOG_LINE_CLASS, TOOL_LOG_LINE_ERROR_CLASS } from "./toolLogStyles";
 import { FILE_STATUS_TEXT, PLUGIN_EDIT_FIXED_WARNING, baselineText, countDiff, describeResult, hasPluginCode, headlineText, keyFactText, parsePluginEditResult, sharedBundlePrefix, timingText, totalDiff, type PluginEditResultView } from "./plugin-edit-model";
+import { cn } from "../ui/cn";
 
 type ToolBlock = Extract<MessageBlock, { kind: "tool" }>;
 
@@ -66,14 +67,14 @@ function FileRow({ file, id, prefix }: { file: PluginEditReviewFile; id: string;
         onClick={() => setOpen((value) => !value)}
         className="flex w-full min-w-0 items-center gap-1.5 rounded-act-sm px-1 py-1 text-act-sm hover:bg-hover-overlay"
       >
-        <ChevronRight size={12} aria-hidden="true" className={`flex-none text-text-faint transition-transform ${open ? "rotate-90" : ""}`} />
+        <ChevronRight size={12} aria-hidden="true" className={cn("flex-none text-text-faint transition-transform", open && "rotate-90")} />
         <span className="flex-none text-act-xs text-text-faint">{FILE_STATUS_TEXT[file.status]}</span>
         <span className="flex min-w-0 flex-1 font-mono text-act-xs">
           {dir ? <span className="min-w-0 truncate text-text-faint">{dir}</span> : null}
           <span className="max-w-full shrink-0 truncate text-text-main">{base}</span>
         </span>
-        {file.baseline === "builtin" ? <span className={`${CHIP} flex-none bg-surface-subtle text-text-muted`}>和内置的比较</span> : null}
-        {file.truncated ? <span className={`${CHIP} flex-none bg-warning-soft text-on-warning`}>内容过长，已截断</span> : null}
+        {file.baseline === "builtin" ? <span className={cn(CHIP, "flex-none bg-surface-subtle text-text-muted")}>和内置的比较</span> : null}
+        {file.truncated ? <span className={cn(CHIP, "flex-none bg-warning-soft text-on-warning")}>内容过长，已截断</span> : null}
         <span className="flex-none font-mono text-act-xs"><span className="diff-additions">+{count.added}</span><span className="diff-deletions">-{count.removed}</span></span>
       </PlainButton>
       {open ? (
@@ -226,15 +227,15 @@ export function PluginEditDoneLine({ view, purpose, restartable = false, classNa
   const [open, setOpen] = useState(false);
   const timingTone = view.timingTone ?? (view.restart || restartable ? "wait" : "ok");
   const line = (
-    <div className={`${TOOL_LOG_LINE_CLASS}${view.tone === "failed" ? ` ${TOOL_LOG_LINE_ERROR_CLASS}` : ""} flex-wrap${className ? ` ${className}` : ""}`}>
+    <div className={cn(TOOL_LOG_LINE_CLASS, view.tone === "failed" && TOOL_LOG_LINE_ERROR_CLASS, "flex-wrap", className)}>
       <span className="flex-none">{view.verb}</span>
       <span className="min-w-0 truncate text-text-faint" title={purpose}>{purpose}</span>
       <span className="flex-none text-text-subtle">·</span>
-      <span className={`flex-none ${TONE_CLASS[view.tone]}`}>{view.result}</span>
-      {view.timing ? <><span className="flex-none text-text-subtle">·</span><span className={`flex-none ${TONE_CLASS[timingTone]}`}>{view.timing}</span></> : null}
+      <span className={cn("flex-none", TONE_CLASS[view.tone])}>{view.result}</span>
+      {view.timing ? <><span className="flex-none text-text-subtle">·</span><span className={cn("flex-none", TONE_CLASS[timingTone])}>{view.timing}</span></> : null}
       {view.detail ? (
         <PlainButton aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex flex-none items-center gap-0.5 rounded-act-sm text-text-faint hover:text-text-main">
-          <ChevronRight size={12} aria-hidden="true" className={`flex-none transition-transform ${open ? "rotate-90" : ""}`} />
+          <ChevronRight size={12} aria-hidden="true" className={cn("flex-none transition-transform", open && "rotate-90")} />
           {open ? "收起错误" : "展开看错误"}
         </PlainButton>
       ) : null}

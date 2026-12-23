@@ -26,10 +26,11 @@ function renderSplit(rightExpanded: boolean, props: Partial<ComponentProps<typeo
   );
 }
 
+// 组件里写的是 `minmax(0, 1fr)`；从 style 读回来是 `minmax(0px, 1fr)`，jsdom 31 和 Chrome 都这样补单位。
 describe("SplitView 右栏展开", () => {
   it("展开时主区折成 0 宽但保持挂载，右栏撑满，右分隔条消失", () => {
     const { container } = renderSplit(true);
-    expect((container.firstElementChild as HTMLElement).style.gridTemplateColumns).toBe("240px 0px minmax(0, 1fr)");
+    expect((container.firstElementChild as HTMLElement).style.gridTemplateColumns).toBe("240px 0px minmax(0px, 1fr)");
     expect(screen.getByText("main-chat")).toBeInTheDocument();
     expect(screen.getByText("main-chat").parentElement).toHaveAttribute("aria-hidden", "true");
     expect(screen.queryByRole("separator", { name: "右" })).toBeNull();
@@ -37,7 +38,7 @@ describe("SplitView 右栏展开", () => {
 
   it("不展开时是常规三栏", () => {
     const { container } = renderSplit(false);
-    expect((container.firstElementChild as HTMLElement).style.gridTemplateColumns).toBe("240px minmax(0, 1fr) 420px");
+    expect((container.firstElementChild as HTMLElement).style.gridTemplateColumns).toBe("240px minmax(0px, 1fr) 420px");
     expect(screen.getByRole("separator", { name: "右" })).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { engineCommandEnv } from "./engine-nvm.js";
 import { DriverProcess, firstLine, record, WireProcess } from "./process.js";
 import type {
   ClaudeAssistant,
@@ -97,7 +98,7 @@ export class ClaudeProcess extends DriverProcess {
     this.wire = new WireProcess(
       command,
       args,
-      { cwd: opts.cwd, env: { ...process.env, ...opts.env } },
+      { cwd: opts.cwd, env: engineCommandEnv(command, { ...process.env, ...opts.env }) },
       (message) => this.#line(message),
       (error) => this.exit(error),
     );

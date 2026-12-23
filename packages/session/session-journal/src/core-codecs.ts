@@ -1,4 +1,4 @@
-import { MODEL_REASONING_EFFORTS } from "@actspace/shared";
+import { MODEL_REASONING_EFFORTS, MODEL_SPEEDS } from "@actspace/shared";
 import { isCommandPrefixSelector, isSurfaceNode, pluginEditReviewProblem, SUBAGENT_ACTIVATION_STATUSES, SUBAGENT_DELIVERIES, SUBAGENT_KINDS, SUBAGENT_PRESETS, SUBAGENT_RESULT_LIMIT_BYTES, type CoreEventType, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { EventCodecRegistry, type EventCodec } from "./codec-registry.js";
 import { SessionError } from "./errors.js";
@@ -136,7 +136,8 @@ function createExtensionCodec(type: PersistedExtensionEventType): EventCodec {
           requireId(item.connectionId, type, "connectionId");
           requireId(item.model, type, "model");
           if (typeof item.thinkingEnabled !== "boolean" || (item.reasoningEffort !== undefined && !oneOf(item.reasoningEffort, MODEL_REASONING_EFFORTS))
-            || Object.keys(item).some(key => !["connectionId", "model", "thinkingEnabled", "reasoningEffort"].includes(key))) throw invalid(type, "invalid selection");
+            || (item.speed !== undefined && !oneOf(item.speed, MODEL_SPEEDS))
+            || Object.keys(item).some(key => !["connectionId", "model", "thinkingEnabled", "speed", "reasoningEffort"].includes(key))) throw invalid(type, "invalid selection");
         }
       }
       if (type === "session/agent-set") {

@@ -1,5 +1,6 @@
 import { CircleCheck, CircleDashed, CircleX, Hourglass } from "lucide-react";
 import type { BoardTaskStatus } from "@actspace/shared";
+import { cn } from "../../ui/cn";
 import { TASK_STATUS_LABEL } from "../model/space-selectors";
 
 const TONE_CLASS: Record<BoardTaskStatus, string> = {
@@ -24,7 +25,7 @@ function HalfCircle() {
 export function TaskStatusIcon({ status }: { status: BoardTaskStatus }) {
   const label = TASK_STATUS_LABEL[status];
   return (
-    <span role="img" aria-label={label} title={label} className={`inline-grid place-items-center ${TONE_CLASS[status]}`}>
+    <span role="img" aria-label={label} title={label} className={cn("inline-grid place-items-center", TONE_CLASS[status])}>
       {status === "assigned" ? <CircleDashed size={16} /> : null}
       {status === "in-progress" ? <HalfCircle /> : null}
       {status === "done" ? <CircleCheck size={16} /> : null}

@@ -226,6 +226,9 @@
       "path": "./../../browser/tool-browser/tsconfig.build.json"
     },
     {
+      "path": "./../../computer-use/tool-computer-use/tsconfig.build.json"
+    },
+    {
       "path": "./../../web/tool-deep-search/tsconfig.build.json"
     },
     {

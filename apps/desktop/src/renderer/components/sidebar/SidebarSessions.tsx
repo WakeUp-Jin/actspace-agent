@@ -25,6 +25,7 @@ import { useArchivedSessions } from "./use-archived-sessions";
 import { useSessionSearch } from "./use-session-search";
 import { useSidebarDrag, type SidebarReorder } from "./use-sidebar-drag";
 import { NAV_SECTION_CLASS } from "./styles";
+import { cn } from "../ui/cn";
 
 const selectHosts = (snapshot: HostDirectorySnapshot) => snapshot.hosts;
 
@@ -206,7 +207,7 @@ export function SidebarSessions({
   return (
     <>
       {showPinnedSection ? (
-        <section className={`nav-section nav-section-pinned ${NAV_SECTION_CLASS}`} {...containerProps}>
+        <section className={cn("nav-section nav-section-pinned", NAV_SECTION_CLASS)} {...containerProps}>
           <SidebarSectionHeader label={<span>已置顶</span>} collapsed={pinnedCollapsed} onToggle={() => store.toggle("sectionCollapsed", "pinned")} />
           {pinnedCollapsed ? null : (
             <SessionList
@@ -221,7 +222,7 @@ export function SidebarSessions({
         </section>
       ) : null}
 
-      <section className={`nav-section nav-section-workspaces ${SESSIONS_SECTION_CLASS}`} {...containerProps}>
+      <section className={cn("nav-section nav-section-workspaces", SESSIONS_SECTION_CLASS)} {...containerProps}>
         <SidebarSectionHeader
           label={<span>{options.groupBy === "workspace" ? "工作区" : "会话"}</span>}
           collapsed={sessionsCollapsed}
@@ -247,7 +248,7 @@ export function SidebarSessions({
             </IconButton>
           </>}
         />
-        {sortNotice ? <p role="status" className={`sidebar-sort-notice ${SIDEBAR_NOTE_CLASS}`}>已切换为手动排序</p> : null}
+        {sortNotice ? <p role="status" className={cn("sidebar-sort-notice", SIDEBAR_NOTE_CLASS)}>已切换为手动排序</p> : null}
         {body}
       </section>
     </>

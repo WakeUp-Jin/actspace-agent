@@ -37,6 +37,7 @@ const ACTIVE_SESSION_KEYS = {
 const EMPTY_MESSAGES: MessageBlock[] = [];
 
 const COMPOSER_KEYS = {
+  prepareComputerUse: true,
   draftKey: true, readDraft: true, writeDraft: true, readAttachmentDraft: true, writeAttachmentDraft: true, readAnnotationDraft: true, writeAnnotationDraft: true, messageQueue: true,
   composerNotice: true, defaultModelId: true, modelPicks: true, setModelPicks: true, selectedModelId: true, onSelectedModelChange: true, composerMode: true,
   onComposerModeChange: true, selectedSkills: true, onSelectedSkillsChange: true, models: true, draftRestore: true,

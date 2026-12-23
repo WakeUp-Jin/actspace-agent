@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ApprovalTailText, getApprovalReasonNotes } from "../../messages/ApprovalParts";
 import { ServerTagPill } from "../../messages/ServerTag";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { IconButton } from "../../ui/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/Tooltip";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
@@ -68,7 +69,7 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
   // 甲：一条审批一行（头像、成员名、动作、对象），有原因时多一行；对象和原因都只截断不滚动，全文放 title，要看全文点「查看」。
   // 文字列有最小宽度：放不下「头像 + 文字 + 按钮」时按钮整排掉到下一行靠右，文字不被挤成几行。
   return (
-    <div className={`${TRAY_CLASS} flex-wrap`} role="group" aria-label="待你决定的操作">
+    <div className={cn(TRAY_CLASS, "flex-wrap")} role="group" aria-label="待你决定的操作">
       <TrayAvatar item={item} />
       <div className="min-w-56 flex-1">
         <div className="flex min-w-0 items-baseline gap-1.5 text-act-sm" data-tray-title>
@@ -99,15 +100,19 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
           </>
         ) : null}
         <Button variant="ghost" size="xs" onClick={() => onView(item)}>查看</Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="danger" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-full-access")}>完全权限</Button>
-          </TooltipTrigger>
-          <TooltipContent side="top" align="end">允许这一次，并把 {item.agentName} 切换为完全权限，它以后不再问。只改 {item.agentName}。</TooltipContent>
-        </Tooltip>
-        <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "reject")}>拒绝</Button>
-        {canSession ? <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-session")}>本会话都允许</Button> : null}
-        <Button variant="primary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve")}>允许</Button>
+        {item.approval.toolName === "computer_use" ? (
+          <span className="text-act-xs text-text-muted">请在本机会话中处理操控请求。</span>
+        ) : <>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="danger" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-full-access")}>完全权限</Button>
+            </TooltipTrigger>
+            <TooltipContent side="top" align="end">允许这一次，并把 {item.agentName} 切换为完全权限，它以后不再问。只改 {item.agentName}。</TooltipContent>
+          </Tooltip>
+          <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "reject")}>拒绝</Button>
+          {canSession ? <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-session")}>本会话都允许</Button> : null}
+          <Button variant="primary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve")}>允许</Button>
+        </>}
       </div>
     </div>
   );

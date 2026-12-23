@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { Button } from "./Button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "./Dialog";
 
@@ -15,6 +15,7 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
   returnFocus,
+  children,
 }: {
   title: string;
   description: string;
@@ -22,6 +23,8 @@ export function ConfirmDialog({
   pendingLabel: string;
   onCancel: () => void;
   onConfirm: () => Promise<string | null | void>;
+  /** 需要用户选择授权范围等选项时，提交期间冻结选择。 */
+  children?: ReactNode;
   /** 触发器会在弹窗打开时卸载（比如从菜单项进入）时，指定关闭后把焦点还给谁。 */
   returnFocus?: RefObject<HTMLElement | null> | HTMLElement | null;
 }) {
@@ -41,9 +44,11 @@ export function ConfirmDialog({
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onCancel(); }}>
-      <DialogContent role="alertdialog" size="md" withDescription closeOnOutsideClick={false} returnFocus={returnFocus} className="p-5">
+      <DialogContent role="alertdialog" size="md" withDescription closeOnOutsideClick={false} returnFocus={returnFocus}
+        className={children ? "max-h-[90vh] overflow-y-auto p-5" : "p-5"}>
         <DialogTitle className="text-act-lg font-semibold text-text-main">{title}</DialogTitle>
         <DialogDescription className="mt-2 text-act-xs leading-relaxed text-text-muted">{description}</DialogDescription>
+        {children ? <fieldset className="mt-4 min-w-0" disabled={pending}>{children}</fieldset> : null}
         {error ? <p role="alert" className="mt-3 text-act-xs text-on-danger">{error}</p> : null}
         <DialogFooter className="mt-6">
           <Button variant="secondary" size="md" autoFocus onClick={onCancel} disabled={pending}>取消</Button>

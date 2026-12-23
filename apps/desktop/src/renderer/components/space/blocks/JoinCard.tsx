@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { SpaceMemberView } from "@actspace/shared";
+import { cn } from "../../ui/cn";
 import { PlainButton } from "../../ui/PlainButton";
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { viewActions } from "../model/view-store";
@@ -17,7 +18,7 @@ export const JoinCard = memo(function JoinCard({ member, eventKey, spaceId }: { 
     return { name: current.name, avatar: current.avatar, local: current.local };
   }, jsonEqual);
   return (
-    <EventShell eventKey={eventKey} lit={lit} label="加入" className={`${CARD_CLASS} flex items-center gap-2.5 px-3 py-2`}>
+    <EventShell eventKey={eventKey} lit={lit} label="加入" className={cn(CARD_CLASS, "flex items-center gap-2.5 px-3 py-2")}>
       <PlainButton className="shrink-0 rounded-act-pill" aria-label={`打开 ${now.name} 的标签`} onClick={() => viewActions.openTab(spaceId, member.agentId)}>
         <AgentAvatar id={member.agentId} avatar={now.avatar} size={22} local={now.local} />
       </PlainButton>

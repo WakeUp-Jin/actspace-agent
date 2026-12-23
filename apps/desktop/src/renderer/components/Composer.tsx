@@ -1,5 +1,7 @@
 import { attachmentEntry, useDocumentParsingAvailable } from "./composer/attachment-entry";
-import { memo, useEffect, useRef } from "react";
+import { lazy, memo, Suspense, useEffect, useRef } from "react";
+import { ErrorBoundary, RenderFailure } from "./ui/ErrorBoundary";
+import { useComputerUse } from "./composer/use-computer-use";
 import type { ComposerMode, ResponseAnnotationReference } from "@actspace/shared";
 import { ContextPopup } from "./ContextPopup";
 import { ComposerPalette } from "./composer/ComposerPalette";
@@ -39,6 +41,8 @@ export type {
   ComposerWorkspaceOption,
 } from "./composer/composer-types";
 
+const ComputerUseControls = lazy(() => import("./composer/ComputerUseControls"));
+
 const COMPOSER_WRAP_CLASS =
   "composer-wrap relative mx-auto grid w-[min(calc(100%_-_var(--conversation-inline-padding)_*_2),var(--conversation-content-width))] gap-2 max-[600px]:w-[calc(100%_-_36px)]";
 const COMPOSER_INITIAL_WRAP_CLASS =
@@ -69,7 +73,7 @@ function getComposerPanelClass(surface: ComposerSurface, layout: ComposerLayout,
 
 export const Composer = memo(function Composer({
   surface = "followup", sessionId, modelHint, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, readOnlyReason, statusRow,
-  isStreaming = false, isAborting = false, isCompacting = false, messageQueue, onSend, onAbort, onOpenSideChat,
+  isStreaming = false, isAborting = false, isCompacting = false, messageQueue, onSend, onAbort, onOpenSideChat, prepareComputerUse,
   models, engine = false, defaultModelId, modelPicks, setModelPicks, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
   workspaceOptions = [], selectedWorkspaceRoot, onSelectWorkspace, executionContext,
@@ -87,6 +91,7 @@ export const Composer = memo(function Composer({
   const overlays = useComposerOverlay();
   // 有队列时运行中也能输入；没有队列的调用方保持运行中锁定输入框。
   const readOnly = readOnlyReason !== undefined;
+  const computer = useComputerUse(Boolean(prepareComputerUse) && target.kind === "local" && !engine && !readOnly, sessionId, isStreaming && mode === "agent");
   const inputLocked = (isStreaming && !messageQueue) || readOnly;
   const attachmentState = useComposerAttachments({
     draftKey,
@@ -284,6 +289,19 @@ export const Composer = memo(function Composer({
     sender.send(createSendOptions(true));
   }
 
+  function requestComputerUse() {
+    const capabilities = models?.find(item => item.key === model.selectedModelId)?.capabilities;
+    if (readiness.state !== "ready") sender.setError({ message: "请先选择本机工作区。" });
+    else if (!model.available || (capabilities && (!capabilities.input.includes("image") || capabilities.toolUse === "unsupported"))) {
+      sender.setError({ message: "操控电脑需要支持图片和工具的模型，请切换模型。" });
+    } else {
+      sender.setError(null);
+      overlays.setOpen({ kind: "computer-use" }, true);
+      return;
+    }
+    inputRef.current?.focus();
+  }
+
   function renderComposerInput() {
     return (
       <ComposerInput
@@ -336,6 +354,11 @@ export const Composer = memo(function Composer({
         onTogglePalette={() => overlays.toggle({ kind: "palette" })}
         onExitMode={exitMode}
         hideModel={engine}
+        speed={model.speed && {
+          ...model.speed,
+          open: overlays.overlay?.kind === "speed",
+          onOpenChange: (open) => overlays.setOpen({ kind: "speed" }, open),
+        }}
         model={{
           catalog: model.catalog,
           selectedModelId: model.catalogSelectedModelId,
@@ -375,6 +398,7 @@ export const Composer = memo(function Composer({
         open={!readOnly && overlays.paletteOpen}
         onOpenChange={(open) => overlays.setOpen({ kind: "palette" }, open)}
         onReturnFocus={() => inputRef.current?.focus()}
+        onComputerUse={computer.canSelect && mode === "agent" && !isStreaming ? requestComputerUse : undefined}
         mode={mode}
         sessionStarted={surface !== "initial"}
         modeDisabled={isStreaming}
@@ -507,7 +531,21 @@ export const Composer = memo(function Composer({
       ) : null}
       {!readOnly && renderReviewActionsStrip()}
       {!readOnly && renderInitialContextRow()}
-      {sender.error ? <ComposerSendErrorAlert message={sender.error.message} /> : null}
+      {prepareComputerUse && (computer.view || overlays.overlay?.kind === "computer-use") ? (
+        <ErrorBoundary area="操控电脑" resetKey={sessionId} fallback={({ error, retry }) => <RenderFailure message="无法显示操控状态，可按 ⌃⌥Esc 紧急停止。" error={error} onRetry={retry} />}>
+          <Suspense fallback={null}>
+            <ComputerUseControls
+              control={computer}
+              open={overlays.overlay?.kind === "computer-use"}
+              close={() => overlays.setOpen({ kind: "computer-use" }, false)}
+              prepare={() => prepareComputerUse(createSendOptions(false))}
+              returnFocus={inputRef}
+              streaming={isStreaming || sender.sending}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null}
+      {sender.error || computer.pluginError ? <ComposerSendErrorAlert message={sender.error?.message ?? "读取插件状态失败，请重新打开应用。"} /> : null}
       {/* 队列托盘在输入框外面、紧贴在它上方（09）：不随输入框的圆角和单行 / 多行变化。 */}
       {!readOnly && messageQueue ? (
         <MessageQueueTray

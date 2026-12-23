@@ -42,13 +42,14 @@ describe("window background", () => {
 describe("saved theme", () => {
   let dir: string;
   let file: string;
-  const log = vi.fn();
+  // 每条用例一个新的 log：上一条用例要是还有写入在排队，目录删掉后它会失败并记一条日志，不能记到后面的用例上。
+  let log = vi.fn();
   const saved = () => readFile(file, "utf8").catch(() => null);
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "startup-theme-"));
     file = join(dir, "startup-theme.json");
-    log.mockClear();
+    log = vi.fn();
   });
   afterEach(() => rm(dir, { recursive: true, force: true }));
 
@@ -104,7 +105,9 @@ describe("saved theme", () => {
     const nativeTheme = { themeSource: "system" as ThemeSource };
     const theme = new StartupTheme(file, nativeTheme, log);
     await theme.restore();
-    for (const mode of ["dark", "light", "dark", "system", "light"] as const) theme.set(mode);
+    // 最后一个值在前面不能出现过：等到它落盘，前面排队的写入才一定都写完了。
+    // 出现过的话，下面等到的可能是中途那一次，后面几次还没写，用例就结束了。
+    for (const mode of ["dark", "system", "dark", "system", "light"] as const) theme.set(mode);
     expect(nativeTheme.themeSource).toBe("light");
     await vi.waitFor(async () => expect(await saved()).toBe('{"themeSource":"light"}\n'));
     await new Promise((resolve) => setTimeout(resolve, 20));

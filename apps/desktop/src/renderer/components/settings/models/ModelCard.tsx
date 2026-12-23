@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Trash } from "lucide-react";
 import type { ConnectionModelView, ModelOverrides } from "@actspace/shared";
-import { Button, cx } from "../../ui/Button";
+import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { IconButton } from "../../ui/IconButton";
 import { FamilyMark, ModelFields, type FieldsChange } from "./model-fields";
 import { modelMeta, unknownNote, withOverride } from "./model-view";
@@ -15,8 +16,9 @@ export const CARD_FLASH = "animate-[settings-card-flash_1.4s_ease-out] motion-re
  * 连接里的一个模型。整行可以点开；删除在行内，悬停、聚焦或展开时出现。
  * 展开区每个字段失焦就保存；认不出的模型给一句提示，有相近的目录模型时可以一键按它填。
  */
-export function ModelCard({ model, level, flash, onLevel, onSave, onRemove }: {
+export function ModelCard({ model, relay, level, flash, onLevel, onSave, onRemove }: {
   model: ConnectionModelView;
+  relay: boolean;
   level: CardLevel;
   flash: boolean;
   onLevel: (level: CardLevel) => void;
@@ -31,7 +33,7 @@ export function ModelCard({ model, level, flash, onLevel, onSave, onRemove }: {
   const suggestion = effective.catalog && !effective.catalog.exact ? effective.catalog : null;
 
   return (
-    <div className={cx("group/card", CARD_FRAME, flash && CARD_FLASH)}>
+    <div className={cn("group/card", CARD_FRAME, flash && CARD_FLASH)}>
       <div className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-act-md pl-1.5 pr-0.5 hover:bg-hover-overlay" onClick={() => onLevel(open ? 0 : 1)}>
         <FamilyMark model={model} />
         <span className="whitespace-nowrap text-act-sm font-medium text-text-main">{effective.label}</span>
@@ -43,7 +45,7 @@ export function ModelCard({ model, level, flash, onLevel, onSave, onRemove }: {
           variant="danger"
           label={`移除 ${effective.label}`}
           tooltip="移除"
-          className={cx("opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 max-[600px]:opacity-100", open && "opacity-100")}
+          className={cn("opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 max-[600px]:opacity-100", open && "opacity-100")}
           onClick={(event) => { event.stopPropagation(); onRemove(); }}
         >
           <Trash size={14} aria-hidden="true" />
@@ -55,7 +57,7 @@ export function ModelCard({ model, level, flash, onLevel, onSave, onRemove }: {
           aria-controls={open ? panelId : undefined}
           onClick={(event) => { event.stopPropagation(); onLevel(open ? 0 : 1); }}
         >
-          <ChevronRight size={14} aria-hidden="true" className={cx("transition-transform duration-(--motion-fast)", open && "rotate-90")} />
+          <ChevronRight size={14} aria-hidden="true" className={cn("transition-transform duration-(--motion-fast)", open && "rotate-90")} />
         </IconButton>
       </div>
 
@@ -67,7 +69,7 @@ export function ModelCard({ model, level, flash, onLevel, onSave, onRemove }: {
               {suggestion ? <Button size="xs" onClick={() => change("canonical", suggestion.apiModel)}>按 {suggestion.name} 填</Button> : null}
             </div>
           ) : null}
-          <ModelFields effective={effective} more={level === 2} onChange={change} />
+          <ModelFields relay={relay} effective={effective} more={level === 2} onChange={change} />
           <div className="mt-2.5 flex items-center gap-2">
             <MoreToggle more={level === 2} onClick={() => onLevel(level === 2 ? 1 : 2)} />
             <span className="flex-1" />
@@ -85,7 +87,7 @@ export function MoreToggle({ more, onClick }: { more: boolean; onClick: () => vo
   return (
     <Button variant="ghost" size="xs" className="-ml-1.5" aria-expanded={more} onClick={onClick}>
       {more ? "收起" : "显示更多"}
-      <ChevronDown size={13} aria-hidden="true" className={cx("transition-transform duration-(--motion-fast)", more && "rotate-180")} />
+      <ChevronDown size={13} aria-hidden="true" className={cn("transition-transform duration-(--motion-fast)", more && "rotate-180")} />
     </Button>
   );
 }

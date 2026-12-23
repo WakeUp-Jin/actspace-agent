@@ -114,7 +114,7 @@
 
 `@actspace/subagent-codex`（`agent_codex`）、`@actspace/subagent-claude-code`（`agent_claude_code`）是两个**默认关闭**的会话插件，在 扩展 › 插件 里开启（标题分别是「Codex 子智能体」「Claude Code」），页面上只有开关。工具只在 `agent` 模式出现，参数 `description`、`prompt`、`background`。设计见[外部引擎 Agent](../多智能体协作/agent-space-外部引擎Agent.md)，它是和名册里「Claude Code」「Codex」两个固定 Agent 共用的同一套驱动（`@actspace/engine-driver`）和运行器（`@actspace/engine-runner`）。
 
-- **用本机的 CLI**，不打包可执行文件，不加 npm 依赖。命令查找、逐个试 `--version`、缓存都在驱动里（`detectEngine`）；找不到就不注册工具，插件页显示原因。
+- **用本机的 CLI**，不打包可执行文件，不加 npm 依赖。命令查找、逐个试 `--version`、缓存都在驱动里（`detectEngine`）；找不到就不注册工具，插件页显示原因。桌面端已启用的插件监听对应引擎的本机路径配置。选择文件或恢复自动查找后重新检测，按结果注册或移除工具，插件卸载时停止监听。
 - **一次调用就是一轮**，不续聊，结束后状态 `closed`；`send_message` 给它返回错误。
 - **开子会话。** 管理器的 `role: "engine"` 开一条子会话，运行器按同一份记录写法写进去（一步写一步，工具显示成一行，输出截断到 2000 字并带记录文件路径和调用编号），再按 ChildLoop 的四个方法（跑一轮、中止、等空闲、停下）包给管理器；外部会话编号和记录路径写在子会话 `request/header` 的 `engine` 字段里。「子 Agent」面板像本地子智能体一样读这条子会话（消息、工具行、用量、轨迹切换），子智能体列表也读它的模型、token 和动态；改造前派出的旧外部子智能体没有子会话记录，结束后直接显示最终回复。
 - **权限跟所在会话**，审批走 ActSpace：每一轮按会话当前的权限模式翻译成引擎自己的档，审批卡出现在派任务的**主会话**里（子会话没有审批界面），「替我审批」先交自动审批；只给同意一次和拒绝。旧的单独设置（Codex 的 `sandbox`、`approvalPolicy`，Claude Code 的 `permissionMode`）和 `settings.tools.externalSubagents` 已删除，settings.json 里残留的旧字段落盘时被丢掉。

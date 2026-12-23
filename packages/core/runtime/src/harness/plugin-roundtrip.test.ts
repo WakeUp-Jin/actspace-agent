@@ -26,7 +26,7 @@ import { pluginTypesRoot } from "./plugin-paths.js";
 const HARNESS_ENTRIES = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("harness")).map(entry => entry.id);
 
 /** Every capability a Harness entry asks for (`browser` included), so no entry is left off and its copy is really loaded. */
-const host = { hostKind: "cli-run" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process", "browser"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "roundtrip" };
+const host = { hostKind: "cli-run" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process", "browser", "computer-use"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "roundtrip" };
 
 /** The scripted turn: read a file, run a command, write a todo, then answer. Requests without tools (titles, reviews) get a short text. */
 function scriptedAdapter() {

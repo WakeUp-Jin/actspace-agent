@@ -104,7 +104,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-18 [多个搜索引擎的分数为什么不能直接排序](2026-10/20261018-reciprocal-rank-fusion.md)
 - 2026-10-24 [当前上下文不能决定历史附件的可访问性](2026-10/20261024-context-compaction-and-artifact-authority.md)
 
-## 工具、权限、沙箱与进程（28）
+## 工具、权限、沙箱与进程（29）
 
 工具契约与输出预算、权限分级与授权、沙箱、后台进程、浏览器桥接。
 
@@ -136,6 +136,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10 [工具 Schema 合法，不代表供应商会接受](2026-10/provider-tool-schema-validation.md)
 - 2026-10-25 [沙箱后端：Seatbelt 接入、只能授权的模型与默认值悄悄放宽边界](2026-10/20261025-sandbox-defaults-widen-silently.md)
 - 2026-12 [给「启动一个程序」定时限，要用它在这台机器上第一次启动的耗时](2026-12/startup-limits-need-first-launch-numbers.md)
+- 2026-12 [后台操作要同时验证前台焦点与窗口层级](2026-12/background-input-needs-window-order-checks.md)
 
 ## 模型、供应商、凭据与提示词缓存（31）
 
@@ -218,7 +219,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-06 [用 request id guard 防止旧请求覆盖新 UI 状态](2026-06/request-id-guard-for-ui-refresh.md)
 - 2026-07 [断言类名不等于断言行为：单测全绿也能全坏](2026-07/green-unit-tests-do-not-prove-rendered-behavior.md)
 - 2026-07 [可恢复隐藏必须是持久状态，而不是列表过滤](2026-07/recoverable-visibility-needs-persistent-state.md)
-- 2026-07 [让验证能失败：回显假阳性、故障注入未生效、搬家式重构的变异检查、随机对照的生成器和基准、被兜底救回来的取消测试](2026-07/testing-assertion-poisoned-by-command-echo.md)
+- 2026-07 [让验证能失败：回显假阳性、故障注入未生效、搬家式重构的变异检查、随机对照的生成器和基准、被兜底救回来的取消测试、被中途的值满足的等待](2026-07/testing-assertion-poisoned-by-command-echo.md)
 - 2026-07 [UI 展开状态不是后台请求计划](2026-07/ui-state-is-not-a-data-request-plan.md)
 - 2026-07 [可视反馈必须与真实输入共享顺序契约](2026-07/visual-feedback-must-share-the-input-ordering-contract.md)
 - 2026-07-05 [用 grid-template-areas 切换布局，避免 React remount 丢焦点](2026-07/20260705-grid-areas-layout-switch-no-remount.md)

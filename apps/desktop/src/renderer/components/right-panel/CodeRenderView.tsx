@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { cn } from "../ui/cn";
 import { highlightToLines } from "./highlight";
 import { VirtualCodeView } from "./VirtualCodeView";
 
@@ -74,7 +75,7 @@ export function CodeRenderView({ content, language }: { content: string; languag
   return (
     <div className={ROOT_CLASS}>
       <div className={SCROLL_CLASS}>
-        <div className={`${GRID_CLASS} act-code-hl`} role="presentation">
+        <div className={cn(GRID_CLASS, "act-code-hl")} role="presentation">
           {plainLines.map((_, index) => (
             <LineRow key={index} lineNumber={index + 1} html={highlightedLines[index] ?? ""} />
           ))}

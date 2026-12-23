@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { waitForHostStart } from './fixtures/host-start.mjs';
+import { assertCapabilitiesWithoutComputerUse } from './fixtures/host-capabilities.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -52,7 +53,7 @@ for (const [lockedSession, extended] of [[false, false], [true, false], [false, 
     // The CLI seed excludes the engineer. English learning can be enabled separately.
     const expected = HOST_METHODS.filter(name => name !== 'auth.local' && !name.startsWith('harnessEvolution.') &&
       (extended || !name.startsWith('englishLearning.')));
-    assert.deepEqual(Object.keys(client.hello.capabilities).sort(), expected.sort());
+    assertCapabilitiesWithoutComputerUse(client.hello.capabilities, expected);
     const session = await client.call('sessions.create', { workspaceId: 'main' });
     let exited = once(host, 'exit'); await management('stop'); await exited;
     const artifactRoot = join(root, 'data', 'harness', 'artifacts');

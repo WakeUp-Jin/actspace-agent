@@ -2,7 +2,7 @@ import { createCallExecutor } from "./call-executor.js";
 import { isHarnessRunDirectory } from "@actspace/shared";
 import type { PeerIdentity, PeerPolicy, CallExecutor, HandOperation } from "@actspace/shared/host-protocol";
 import { mountGlobalPlugins } from "./plugins/index.js";
-import { missing, type Params } from "./plugins/plugin.js";
+import { missing, type Params, withSessionService } from "./plugins/plugin.js";
 import type { AgentApplicationContract } from "@actspace/agent-service";
 import { HostError, HostRequestError, HOST_METHOD_SPECS, isHostMethod, isHostForwardMethod, type HostMethodRegistration, type HostParams, type HostCapabilities, isRecord, stringParam, type HandEvaluateParams, type HostMethod } from "@actspace/shared/host-protocol";
 import type { HostHandPort } from "./hand-port.js";
@@ -106,6 +106,11 @@ type WorkspacePort = {
   registered(root: string): Promise<boolean>;
 };
 export interface HostRpcOptions {
+  computerUseSetup?: {
+    permissions(request?: import("@actspace/shared").ComputerUseSystemPermission): Promise<import("@actspace/shared").ComputerUseSystemPermissions>;
+    reset(): Promise<void>;
+  };
+  computerUse?: import("./computer-use.js").HostComputerUse;
   application: AgentApplicationContract;
   config: HostConfig;
   approvals: HostApprovalBroker;
@@ -130,20 +135,6 @@ export interface HostRpcOptions {
   workspace?: WorkspacePort;
   contextHistory?: import("./plugins/context-panel-service.js").ContextPanelHistorySource;
   defaultPermissionMode?(): HandEvaluateParams["permissionMode"];
-}
-function sessionService(method: HostMethod, params: Params) {
-  switch (method) {
-    case "sessions.openSideChat": case "sessions.listSideChats": return "side-chat";
-    case "tasks.readBackgroundOutput": case "tasks.stopBackground": return "tools.background-tasks";
-    case "sessions.interruptSubagent": case "sessions.subagentRecordPath": return "tools.subagents";
-    case "sessions.describeContextPanel": case "sessions.listContextPaths":
-    case "sessions.listContextEntries": case "sessions.readContextEntry": return "context.engine";
-    case "sessions.panel":
-      if (params.panel === "context") return "context.engine";
-      if (params.panel === "subagents") return "tools.subagents";
-      if (params.panel === "background-tasks") return "tools.background-tasks";
-  }
-  return "actspace.agent.factory";
 }
 
 /** The dispatcher can be used with an empty registry, including during recovery. */
@@ -179,15 +170,14 @@ export class HostRpc {
       for (const sessionId of new Set(params.sessionIds))
         await this.#allowWrite(stringParam({ sessionId }, "sessionId", 128), method, params);
     }
-    if (policy.scope !== "session") return run(params, context);
+    // Desktop control belongs to the Host. The plugin reserves selection before acquiring
+    // a Session lease, so a late admission cannot outrun an intervening stop.
+    if (policy.scope !== "session" || method.startsWith("computerUse.")) return run(params, context);
     const id = stringParam(params, "sessionField" in policy ? policy.sessionField : "sessionId", 128);
-    const lease = await this.options.acquireSession?.(id, method);
-    if (!lease) throw missing(method);
-    try {
-      if (!lease.getService?.(sessionService(method, params))) throw missing(method);
+    return withSessionService(this.options, id, method, params, async () => {
       if (write && method !== "approvals.decide") await this.#allowWrite(id, method, params);
-      return await run(params, context);
-    } finally { await lease.release(); }
+      return run(params, context);
+    });
   }
   async #allowWrite(id: string, method: HostMethod, params: Params) {
     const snapshot = await this.options.application?.inspectSession?.(id);

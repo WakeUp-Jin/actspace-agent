@@ -2,7 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useWide } from "../app/use-wide";
-import { cx } from "./cx";
+import { cn } from "./cn";
 import { IconButton } from "./IconButton";
 
 export type SheetProps = {
@@ -34,7 +34,7 @@ export function Sheet({ open, onOpenChange, title, description, action, children
           {...(description ? {} : { "aria-describedby": undefined })}
           onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}
           onCloseAutoFocus={event => { event.preventDefault(); returnFocus.current?.focus(); }}
-          className={cx(
+          className={cn(
             "sheet-panel fixed z-(--act-z-modal) flex max-h-[86dvh] flex-col overflow-hidden px-4 text-text-main shadow-act-float outline-none",
             wide ? "anim-dialog left-1/2 top-1/2 w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-act-xl pb-4 pt-2" : "anim-sheet inset-x-0 bottom-0 rounded-t-act-xl border-b-0 pb-[max(20px,env(safe-area-inset-bottom))] pt-2",
           )}

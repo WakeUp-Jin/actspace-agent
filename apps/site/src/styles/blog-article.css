@@ -18,7 +18,19 @@
 /* left 取两者较小值：栏右外侧的固定位置，或让图片右缘最多探出视口 40px（那一圈是插画自带的留白） */
 .post-hero-character { --w: 420px; position: absolute; left: min(640px, calc(100% + (100vw - 100%) / 2 + 40px - var(--w))); top: 50%; width: var(--w); max-width: none; height: auto; transform: translateY(-50%); -webkit-mask-image: radial-gradient(closest-side, #000 74%, transparent); mask-image: radial-gradient(closest-side, #000 74%, transparent); }
 
-.post-body { width: min(720px, calc(100% - 40px)); margin: 0 auto; padding: 64px 0 160px; }
+.post-body { position: relative; width: min(720px, calc(100% - 40px)); margin: 0 auto; padding: 64px 0 160px; }
+
+/* 目录：默认是正文上方的一行，点开看；1280px 以上挂到正文右外侧并吸顶（见文件末尾） */
+.post-toc-rail { margin-bottom: 36px; }
+.post-toc { border: 1px solid var(--site-line); border-radius: 12px; background: var(--site-paper); }
+.post-toc summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 16px; font: 500 14px var(--sans); color: var(--site-ink); cursor: pointer; list-style: none; }
+.post-toc summary::-webkit-details-marker { display: none; }
+.post-toc-chevron { width: 8px; height: 8px; margin-right: 4px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 150ms; }
+.post-toc[open] .post-toc-chevron { transform: rotate(225deg); }
+.post-toc nav { padding: 8px 16px 12px; border-top: 1px solid var(--site-line); }
+.post-toc a { display: block; padding: 7px 0; font-size: 14.5px; line-height: 1.5; color: var(--site-body); text-decoration: none; }
+.post-toc a.nested { padding-left: 16px; color: var(--site-muted); }
+.post-toc a:hover { color: var(--site-ink); }
 
 /* M2 正文 */
 .md-m2 { font-size: 17px; line-height: 1.85; color: var(--site-body); overflow-wrap: anywhere; }
@@ -49,7 +61,10 @@
 .md-m2 blockquote p + p { margin-top: .8em; }
 .md-m2 hr { border: 0; border-top: 1px solid var(--site-line); margin: 2.4em 0; }
 /* 表格内不用 anywhere：它会把列的最小宽度压到一个字符，窄屏下行内代码被拦腰折断；放不下时表格自身横向滚动 */
-.md-m2 table { display: block; overflow: auto; width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.65; overflow-wrap: break-word; margin: 1.6em 0; }
+.md-m2 .table-wrap { overflow: auto; margin: 1.6em 0; }
+.md-m2 table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.65; overflow-wrap: break-word; }
+/* 原文里手写的 HTML 表格不经过插件，没有外层：退回表格自己滚动 */
+.md-m2 table:not(.table-wrap > table) { display: block; overflow: auto; margin: 1.6em 0; }
 .md-m2 th { text-align: left; font: 600 13px var(--sans); color: var(--site-ink); padding: 0 14px 10px 0; border-bottom: 1px solid var(--site-line-strong); white-space: nowrap; }
 .md-m2 td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--site-line); vertical-align: top; }
 .md-m2 figure { margin: 2em 0; }
@@ -71,6 +86,19 @@
 .md-m2 .code-gutter { flex: none; padding: 16px 0 16px 16px; text-align: right; white-space: pre; user-select: none; font: 12.5px/23.5px var(--mono); color: #767369; }
 .md-m2 pre { flex: 1; min-width: 0; margin: 0; overflow: auto; padding: 16px 18px 16px 16px; font: 13.5px/23.5px var(--mono); color: var(--site-ink); background: transparent; }
 .md-m2 pre code { font: inherit; }
+/* 放的是一段话的代码块（prose-plugins 的 isProseCode）：自动换行，没有行号 */
+.md-m2 .code-wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 18px; }
+/* 超过 80 行的代码块（prose-plugins 的 FOLD_OVER）：有脚本时先露 30 行，底下一条按钮展开 / 收起 */
+.md-m2 .code-long { --code-fold-lines: 30; scroll-margin-top: calc(var(--site-header-height) + 20px); }
+.md-m2 .code.is-folded .code-body { position: relative; max-height: calc(16px + var(--code-fold-lines) * 23.5px); overflow: hidden; }
+.md-m2 .code.is-folded .code-body::after { content: ""; position: absolute; inset: auto 0 0; height: 84px; background: linear-gradient(rgba(255, 255, 255, 0), #fff); pointer-events: none; }
+.md-m2 .code-fold { display: block; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--site-line); background: var(--site-paper); font: 500 12.5px var(--sans); color: var(--site-body); cursor: pointer; transition: color 120ms, background-color 120ms; }
+.md-m2 .code-fold:hover { color: var(--site-ink); background: var(--site-canvas-soft); }
+.md-m2 .code-fold:focus-visible { outline-offset: -3px; }
+@media print {
+  .md-m2 .code.is-folded .code-body { max-height: none; }
+  .md-m2 .code.is-folded .code-body::after, .md-m2 .code-fold { display: none; }
+}
 
 /* 上一篇 / 下一篇 */
 .post-next { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 72px; padding-top: 32px; border-top: 1px solid var(--site-line); }
@@ -84,6 +112,16 @@
 .post-next-card small { display: block; font-size: 12px; color: var(--site-muted); margin-bottom: 2px; }
 .post-next-card b { font: 500 15px/1.5 var(--sans); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
+@media (min-width: 1280px) {
+  .post-toc-rail { position: absolute; top: 64px; bottom: 160px; left: calc(100% + 56px); width: 200px; margin: 0; }
+  .post-toc { position: sticky; top: calc(var(--site-header-height) + 32px); max-height: calc(100vh - var(--site-header-height) - 64px); overflow: auto; scrollbar-width: none; border: 0; border-radius: 0; background: none; }
+  .post-toc summary { min-height: 0; padding: 0; margin-bottom: 12px; font: 13px var(--sans); color: var(--site-muted); pointer-events: none; }
+  .post-toc-chevron { display: none; }
+  .post-toc nav { padding: 0; border-top: 0; border-left: 1px solid var(--site-line); }
+  .post-toc a { margin-left: -1px; padding: 5px 0 5px 14px; border-left: 2px solid transparent; font-size: 13px; color: var(--site-muted); transition: color 120ms; }
+  .post-toc a.nested { padding-left: 26px; }
+  .post-toc a.is-active { color: var(--site-ink); border-left-color: var(--site-accent); }
+}
 @media (max-width: 1280px) {
   .post-hero-text { max-width: 580px; }
   .post-hero-character { --w: 320px; left: min(620px, calc(100% + (100vw - 100%) / 2 + 40px - var(--w))); }
@@ -94,6 +132,8 @@
   .post-hero-character { --w: 240px; position: static; display: block; margin: 8px auto -28px; transform: none; }
 }
 @media (max-width: 640px) {
+  /* 手机上角色缩到右下角，不再独占半屏 */
+  .post-hero-character { --w: 132px; margin: 0 -8px -18px auto; }
   .post-hero h1 { font-size: 31px; }
   .post-desc { font-size: 17px; }
   .post-body { padding-top: 48px; }

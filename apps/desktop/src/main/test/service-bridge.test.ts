@@ -137,6 +137,57 @@ it("does not start recovery if the window closed during startup", async () => {
   } finally { ipc.dispose(); }
 });
 
+it.each(["getState", "select", "pause", "resume", "stop"] as const)("routes computerUse.%s locally and rejects a remote or forged window before RPC", async name => {
+  const { ipc, invoke, call } = setup();
+  const spec = contract.computerUse[name];
+  const input = { sessionId: "local" };
+  try {
+    call.mockClear().mockResolvedValueOnce({ status: "idle" });
+    await expect(invoke(spec, input)).resolves.toEqual({ status: "idle" });
+    expect(call.mock.calls[0].slice(0, 2)).toEqual([`computerUse.${name}`, input]);
+    expect(call.mock.calls[0][2]).toBeUndefined();
+    const remote = remoteSessionKey({ hostId: "peer", sessionId: "local" });
+    await expect(invoke(spec, { sessionId: remote })).rejects.toThrow("Invalid local computer use session");
+    await expect(invoke(spec, { ...input, windowId: 1 })).rejects.toThrow("Invalid local computer use session");
+    expect(call).toHaveBeenCalledOnce();
+  } finally { ipc.dispose(); }
+});
+
+it.each([
+  ["permissions", {}, { accessibility: true, screenRecording: false }],
+  ["permissions", { request: "screenRecording" }, { accessibility: true, screenRecording: true }],
+  ["resetApplications", {}, { ok: true }],
+  ["applicationRequest", { sessionId: "local", requestId: "r" }, { name: "Notes", purpose: "read", windows: ["A"], alreadyAllowed: false }],
+  ["decideApplication", { sessionId: "local", requestId: "r", decision: "always", windowIndex: 0 }, { ok: true }],
+] as const)("routes computerUse.%s without a forwarding target", async (name, input, output) => {
+  const { ipc, invoke, call } = setup();
+  try {
+    const spec = contract.computerUse[name];
+    call.mockClear().mockResolvedValueOnce(output);
+    await expect(invoke(spec, input)).resolves.toEqual(output);
+    expect(call.mock.calls[0].slice(0, 2)).toEqual([`computerUse.${name}`, input]);
+    expect(call.mock.calls[0][2]).toBeUndefined();
+    await expect(invoke(spec, { ...input, hostId: "peer" })).rejects.toThrow("Invalid local computer use");
+    await expect(invoke(spec, { ...input, sessionId: "host:malformed" })).rejects.toThrow("Invalid local computer use");
+    expect(call).toHaveBeenCalledOnce();
+  } finally { ipc.dispose(); }
+});
+
+it.each(["background", "foreground"])("forwards %s only on computerUse.select", async mode => {
+  const { ipc, invoke, call } = setup();
+  const input = { sessionId: "local", mode };
+  const state = { status: "waiting", title: "Window A", mode };
+  try {
+    call.mockClear().mockResolvedValueOnce(state);
+    await expect(invoke(contract.computerUse.select, input)).resolves.toEqual(state);
+    expect(call.mock.calls[0].slice(0, 2)).toEqual(["computerUse.select", input]);
+    expect(call.mock.calls[0][2]).toBeUndefined();
+    await expect(invoke(contract.computerUse.resume, input)).rejects.toThrow("Invalid local computer use session");
+    await expect(invoke(contract.computerUse.select, { ...input, mode: "automatic" })).rejects.toThrow("Invalid local computer use session");
+    expect(call).toHaveBeenCalledOnce();
+  } finally { ipc.dispose(); }
+});
+
 it("routes member actions to their owning Space without opening or writing a session", async () => {
   const { ipc, invoke, call } = setup();
   const panel = { spaceId: "space", agentId: "agt_peer_1_h_agt_main" };
@@ -561,9 +612,9 @@ it("saves a mixed settings change once at each owner and detects a stale composi
     const call = vi.fn(async method => method === "settings.getV4" ? snapshot : { ok: true, snapshot });
     const settings = new ClientSettings(root, new DesktopRpc({ call }), () => false);
     await settings.load();
-    const input = { namespace: "tools", expectedRevision: (await settings.get()).revision, patch: { showFileChangeStats: false, plugins: { example: true } } };
+    const input = { namespace: "tools", expectedRevision: (await settings.get()).revision, patch: { showFileChangeStats: false, plugins: { example: true }, computerUseVisualCursor: false } };
     expect(await settings.update(input)).toMatchObject({ ok: true, snapshot: { settings: { tools: { showFileChangeStats: false } } } });
-    expect(call).toHaveBeenCalledWith("settings.updateV4", { namespace: "tools", patch: { plugins: { example: true } }, expectedRevision: "s1" });
+    expect(call).toHaveBeenCalledWith("settings.updateV4", { namespace: "tools", patch: { plugins: { example: true }, computerUseVisualCursor: false }, expectedRevision: "s1" });
     const saved = JSON.parse(await readFile(settings.path, "utf8"));
     expect(saved.settings.tools).toEqual({ showFileChangeStats: false });
     expect(await settings.update(input)).toMatchObject({ ok: false, code: "revision_conflict" });

@@ -88,7 +88,7 @@ function validate(settings: ServiceSettingsV4) {
     || (maxOutputTokens !== null && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0))
     || !Number.isFinite(chatCompactionTriggerRatio) || chatCompactionTriggerRatio <= 0 || chatCompactionTriggerRatio > 1
     || [skills.disabled, tools.disabledTools].some(ids => ids.some(id => typeof id !== "string"))
-    || [tools.deepseekFetchEnabled, tools.deepseekDeepSearchEnabled, tools.deepseekDocumentEnabled, tools.customPluginsDisabled]
+    || [tools.deepseekFetchEnabled, tools.deepseekDeepSearchEnabled, tools.deepseekDocumentEnabled, tools.customPluginsDisabled, tools.computerUseVisualCursor]
       .some(flag => flag !== undefined && typeof flag !== "boolean")
     || Object.values(tools.searchProviders).some(p => !isRecord(p) || typeof p.enabled !== "boolean")
     || typeof imageGeneration.model !== "string" || typeof imageGeneration.baseUrl !== "string"

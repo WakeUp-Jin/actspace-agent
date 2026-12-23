@@ -21,6 +21,7 @@
 - `apps/site`：Astro 静态官网、公开文档、博客与从 release 文档生成的更新页。
 - `apps/promo-video`：产品宣传片（另有一个 32 秒的短版，横屏、竖屏各一个画幅）和《ActSpace 诞生记》。一个可按时刻定位的网页合成（Vite），由无头 Chrome 逐帧截图、ffmpeg 编码成 MP4；几部片子共用管线，用法见 [README](../apps/promo-video/README.md)。
 - `browser-bridge`：Browser Use Go bridge CLI、Chrome Extension 和协议层；对应插件 `browser-tools` 默认不加载，在 扩展 › 插件 中开启。
+- [`packages/computer-use`](../packages/computer-use/README.md) 提供默认关闭的[单窗口操控](design-docs/tool-system/agent-computer-use.md)。Desktop 引导设置系统权限，按应用审批，自动绑定后台窗口。手动选窗可明确选择前台。本机 Host 绑定目标与模式，macOS 原生进程确认模式后负责单窗截图、输入和光标。会话工具只通过端口操作，可提议应用，不能指定窗口号或切换投递模式。Journal 索引历史帧，Context 限制每次请求使用的截图数。
 - `scripts/`：正式自动化入口；人工诊断脚本在 `scripts/diagnostics/`，可复建验收环境在 `scripts/acceptance/`。
 - `docs/`：仓库知识库；规范、计划、验收证据、历史与参考资料按用途分区。
 - `artifacts/`：Git 忽略的可再生成制品，包括 CLI 包、矩阵 JSON、图片与 Rust 输出；不再使用根 `output/` 或 `target/`。
@@ -32,6 +33,7 @@
   - 可以依赖 `packages/util/shared`
   - 通过本机回环连接访问独立服务，Electron 主进程不装配 Runtime
   - 生产依赖里没有 `@actspace/agent-host`：主进程核对数据目录由谁持有只用 `@actspace/host-lock`。`dependencies` 连同各包的依赖都会装进安装包，装哪些包由 `scripts/test/desktop-runtime.test.mjs` 里的名单钉住
+  - 生产依赖里有 `@actspace/engine-driver`：Host 协议不读写 Claude Code、Codex 的执行路径，主进程自己查当前路径、检查用户选的文件。驱动在第一次用到时才加载，启动时不加载
   - renderer 不能直接访问文件系统
 - `apps/cli`
   - 可以依赖 `packages/util/shared`

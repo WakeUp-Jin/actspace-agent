@@ -12,6 +12,7 @@ import {
   type TrajectoryRequestView,
   type TrajectoryTableRow,
 } from '../../trajectory';
+import { cn } from '../ui/cn';
 import { KIND_ICON } from './kind-icons';
 
 const KIND_CLASS: Record<TrajectoryCellKind, string> = {
@@ -159,7 +160,7 @@ function TrajectoryRowView(props: TrajectoryRowProps) {
       </span>}
       <div className="tj-eventInner">
         {!collapsed && !requestOnly && <span className="tj-kindSlot">
-          <span className={`tj-kindTag ${KIND_CLASS[cell.kind]}`} data-role-kind={cell.kind}>
+          <span className={cn('tj-kindTag', KIND_CLASS[cell.kind])} data-role-kind={cell.kind}>
             <span className="tj-kindTagIcon" aria-hidden="true" title={KIND_LABEL[cell.kind]}>{KIND_ICON[cell.kind]()}</span>
             <span className="tj-kindTagLabel">{KIND_LABEL[cell.kind]}</span>
           </span>

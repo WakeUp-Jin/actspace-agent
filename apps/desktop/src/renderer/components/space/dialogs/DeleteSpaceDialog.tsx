@@ -2,6 +2,7 @@ import { useState } from "react";
 import { deleteSpace, previewDeleteSpace } from "../../../api/spaces";
 import { describeFailure, useAsyncLoad } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/Dialog";
 import { leaveRemovedSpace } from "../model/space-flow";
 import { useSpaceModel } from "../model/space-store-registry";
@@ -46,7 +47,7 @@ export function DeleteSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
       <DialogContent role="alertdialog" size="md" withDescription closeOnOutsideClick={false} className="p-5">
         <DialogTitle className={DIALOG_TITLE_CLASS}>{`删除「${spaceName}」`}</DialogTitle>
         <DialogDescription asChild>
-          <div className={`mt-2 ${DIALOG_TEXT_CLASS}`}>
+          <div className={cn("mt-2", DIALOG_TEXT_CLASS)}>
             {state.status === "loading" ? <LoadingNote /> : null}
             {state.status === "error" ? <LoadFailure message={state.message} onRetry={reload} /> : null}
             {preview ? (

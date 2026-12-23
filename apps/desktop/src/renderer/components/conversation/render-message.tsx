@@ -21,6 +21,7 @@ import { ToolLogLine } from "../messages/ToolLogLine";
 import { ToolLogShimmer } from "../messages/ToolLogShimmer";
 import { getToolLogRunningTextAttrs, TOOL_LOG_LINE_TEXT_RUNNING_CLASS } from "../messages/toolLogStyles";
 import { UserMessage } from "../messages/UserMessage";
+import { cn } from "../ui/cn";
 
 export type ReadMessageBlock = Extract<MessageBlock, { kind: "read" }>;
 /** 打开右侧「子 Agent」并选中这个子智能体（对话卡片、通知行、`send_message` / 停止子智能体的 `task_stop` 行共用）；没有 id 时只打开列表。 */
@@ -206,7 +207,7 @@ function renderMessageRow(
     case "error":
       // 运行失败：独立的错误状态行，不进工具过程。
       return (
-        <div key={renderKey} className={`${TURN_STATUS_LINE_CLASS} ${TURN_STATUS_LINE_ERROR_CLASS}`}>
+        <div key={renderKey} className={cn(TURN_STATUS_LINE_CLASS, TURN_STATUS_LINE_ERROR_CLASS)}>
           {message.content || message.title}
         </div>
       );
@@ -217,7 +218,7 @@ function renderMessageRow(
       return (
         <div
           key={renderKey}
-          className={`${TURN_STATUS_LINE_CLASS}${message.tone === "error" ? ` ${TURN_STATUS_LINE_ERROR_CLASS}` : " text-text-faint"}`}
+          className={cn(TURN_STATUS_LINE_CLASS, message.tone === "error" ? TURN_STATUS_LINE_ERROR_CLASS : "text-text-faint")}
         >
           {message.content === "Stopped" ? "已停止" : message.content}
         </div>
@@ -271,7 +272,7 @@ function ModelWaitingStatus({ content }: { content: string }) {
 
   return (
     <div
-      className={`${TURN_STATUS_LINE_CLASS} text-text-faint px-[var(--conversation-text-inset)]`}
+      className={cn(TURN_STATUS_LINE_CLASS, "text-text-faint px-[var(--conversation-text-inset)]")}
       role="status"
       aria-live="polite"
     >

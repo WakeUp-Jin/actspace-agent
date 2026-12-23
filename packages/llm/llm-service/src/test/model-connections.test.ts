@@ -60,3 +60,31 @@ it("records only the latest tested status, ignoring stale results and invalidati
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("keeps a relay model's Fast preference across a restart and drops it on reset", async () => {
+  const root = await mkdtemp(join(tmpdir(), "model-speed-"));
+  let store = await ServiceSettings.open(root, async () => {});
+  const network = new ProviderNetworkService({ directFetch: async () => { throw new Error("No probe needed"); } });
+  const service = () => new ModelConnectionsService(store, network, store.revision);
+  try {
+    const created = await service().create({
+      templateId: "custom", apiKey: "fixture-only", protocol: "openai-completions", baseUrl: "https://fixture.invalid/v1",
+      models: [{ apiModel: "gpt-6.3-astra" }, { apiModel: "relay-alias" }],
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    const models = () => service().list().connections.find(c => c.connectionId === created.connectionId)!.models;
+    const gpt = () => models().find(m => m.apiModel === "gpt-6.3-astra")!;
+    expect(gpt().effective.speed).toMatchObject({ fast: true, default: "default" });
+    await service().updateModel({ key: gpt().key, overrides: { defaultSpeed: "fast" } });
+    await store.dispose();
+    store = await ServiceSettings.open(root, async () => {});
+    expect(gpt().effective.speed?.default).toBe("fast");
+    expect(models().find(m => m.apiModel === "relay-alias")!.effective.speed?.fast).toBe(false);
+    await service().updateModel({ key: gpt().key, overrides: null });
+    expect(gpt().effective.speed?.default).toBe("default");
+  } finally {
+    await network.dispose();
+    await store.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});

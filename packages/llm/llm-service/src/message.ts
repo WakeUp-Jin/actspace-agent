@@ -36,6 +36,7 @@ export type LlmRequestOptions = {
   readonly cacheRetention?: "none" | "short" | "long";
   readonly temperature?: number;
   readonly maxTokens?: number;
+  readonly speed?: import("@actspace/shared").ModelSpeed;
   readonly reasoning?: boolean;
   readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort;
   readonly responseFormat?: RuntimeJsonValue;

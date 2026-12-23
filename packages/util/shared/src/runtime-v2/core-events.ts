@@ -1,3 +1,4 @@
+import { redactToolValue } from "./tool-redaction";
 import type { RuntimeJsonValue } from "./host-dto";
 import { handCallTarget } from "./hand-origin";
 import type { ApprovalDecision, ApprovalRequest, PermissionMode, SessionGrant } from "./permission";
@@ -151,7 +152,8 @@ export const CORE_EVENT_OWNER = "@actspace/core";
  */
 export function coreEvent<T extends CoreEventType>(type: T, data: CoreEventDataMap[T], options: CoreEventOptions = {}): SessionEventCandidateV1 {
   // The descriptor marks /args sensitive. Execution uses its separate input.
-  const logged = type === "tool/call" ? loggedToolCall(data as CoreEventDataMap["tool/call"]) : data;
+  const logged = type === "tool/call" ? loggedToolCall(data as CoreEventDataMap["tool/call"])
+    : type === "assistant/message" ? loggedAssistant(data as CoreEventDataMap["assistant/message"]) : data;
   return {
     type,
     eventVersion: 1,
@@ -164,10 +166,32 @@ export function coreEvent<T extends CoreEventType>(type: T, data: CoreEventDataM
 
 function loggedToolCall(data: CoreEventDataMap["tool/call"]): CoreEventDataMap["tool/call"] {
   const { args, name } = data;
+  if (hasPrivateInput(name)) return { ...data, args: loggedToolArguments(name, args) };
   if (name !== "remote_hand" || !args || typeof args !== "object") return data;
   return {
     ...data,
     ...handCallTarget(name, args),
     args: "args" in args ? { ...args, args: "[REDACTED]" } : args,
   };
+}
+
+/** Known sensitive paths also cover rejected calls that never reached a tool registration. */
+export function hasPrivateInput(name: string): boolean {
+  return name === "computer_use";
+}
+
+export function loggedToolArguments(name: string, args: RuntimeJsonValue, paths?: readonly string[]): RuntimeJsonValue {
+  if (!hasPrivateInput(name)) return args;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return { text: "[REDACTED]" };
+  return redactToolValue(args, paths?.includes("/text") ? paths : ["/text"]);
+}
+
+function loggedAssistant(data: CoreEventDataMap["assistant/message"]) {
+  if (!Array.isArray(data.content)) return data;
+  return { ...data, content: data.content.map(block => {
+    if (block?.type !== "tool-call" || !hasPrivateInput(block.name)) return block;
+    let args: RuntimeJsonValue = null;
+    try { args = JSON.parse(block.arguments); } catch { /* Unknown partial arguments stay private. */ }
+    return { ...block, arguments: JSON.stringify(loggedToolArguments(block.name, args)) };
+  }) };
 }

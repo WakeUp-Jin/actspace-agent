@@ -283,24 +283,26 @@ export function journal(session: MockSession): SessionEventEnvelopeV1[] {
   return events;
 }
 
-/** 远端调用的工具视图：和真实投影一样带 origin，被拒绝的调用是 denied（其余工具 mock 不投影视图，行由事件数据画）。 */
-function remoteToolViews(session: MockSession): RuntimeToolView[] {
+/** 模拟需要 origin 或 renderer 的工具视图。其余工具直接由事件数据画。 */
+function mockToolViews(session: MockSession): RuntimeToolView[] {
   const views: RuntimeToolView[] = [];
   for (const message of session.messages) {
     const detail = message.tool?.result.detail;
     const origin = Array.isArray(detail) ? (detail as readonly { label?: unknown; value?: unknown }[]).find((block) => block.label === "origin")?.value : undefined;
-    if (!message.tool || typeof origin !== "object" || origin === null || Array.isArray(origin)) continue;
+    const computer = message.tool?.name === "computer_use";
+    if (!message.tool || (!computer && (typeof origin !== "object" || origin === null || Array.isArray(origin)))) continue;
     const failure = message.tool.result.failure;
     const code = typeof failure === "object" && failure !== null && !Array.isArray(failure) ? String((failure as { code?: unknown }).code) : "";
     const status = String(message.tool.result.status ?? "completed");
     views.push({
       kind: "tool", schemaVersion: 1, sessionId: session.id, agentRunId: message.agentRunId, turnId: "mock-turn", stepId: "mock-step",
-      pluginId: "actspace.tool-remote-hand", name: message.tool.name, callId: message.id,
+      pluginId: computer ? "actspace.computer-use" : "actspace.tool-remote-hand", name: message.tool.name, callId: message.id,
       state: status === "failed" && (code === "APPROVAL_DENIED" || code === "POLICY_DENIED") ? "denied" : (status as RuntimeToolView["state"]),
       phase: null, startedAt: message.createdAt, finishedAt: message.createdAt, durationMs: 0,
-      argsSummary: { text: "", fields: [] } as unknown as RuntimeToolView["argsSummary"], modelOutput: null,
-      summary: String(message.tool.result.summary ?? ""), detail: (detail as readonly unknown[]).filter((block) => (block as { label?: unknown }).label !== "origin") as RuntimeToolView["detail"], artifacts: [],
-      failure: null, renderer: null, origin: origin as unknown as RuntimeToolView["origin"],
+      argsSummary: { text: "", fields: [] }, modelOutput: null,
+      summary: String(message.tool.result.summary ?? ""), detail: Array.isArray(detail) ? detail.filter((block) => block.label !== "origin") : [], artifacts: [],
+      failure: null, renderer: computer ? message.tool.result.renderer as RuntimeToolView["renderer"] : null,
+      ...(!computer ? { origin: origin as RuntimeToolView["origin"] } : {}),
     });
   }
   return views;
@@ -332,7 +334,7 @@ export function snapshot(session: MockSession, throughJournalSeq: number): Runti
         ? { kind: "tool-result" as const, messageId: message.id, content: message.content, callId: message.id }
         : { kind: message.role, messageId: message.id, content: message.content }]),
     ]),
-    tools: remoteToolViews(session),
+    tools: mockToolViews(session),
     pendingInbox: [],
     todos: [],
     delegations: [],

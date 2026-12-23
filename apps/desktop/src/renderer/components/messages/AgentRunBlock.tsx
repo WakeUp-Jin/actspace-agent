@@ -1,4 +1,5 @@
 import { subagentKindLabel, type MessageBlock } from "@actspace/shared";
+import { cn } from "../ui/cn";
 import { AgentAvatar, AgentStatus, agentIdentity } from "./AgentIdentity";
 import { BackgroundTag } from "./BashRunBlock";
 
@@ -30,7 +31,7 @@ export function AgentRunBlock({
   // 失败原因放在悬停里：卡片只有一行。
   const title = message.status === "failed" && message.error ? `${name}\n${message.error}` : name;
   return (
-    <article className={`${BLOCK_CLASS}${className ? ` ${className}` : ""}`}>
+    <article className={cn(BLOCK_CLASS, className)}>
       <button
         className={BUTTON_CLASS}
         type="button"

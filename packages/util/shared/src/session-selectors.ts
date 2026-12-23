@@ -15,6 +15,7 @@ import type {
   WorkspacePreparationPayload,
 } from "./session";
 import { convertUsageCostToUsd } from "./usage-cost";
+import { isComputerUseToolPreview } from "./computer-use";
 import { hasVisibleText } from "./visible-text";
 import { INBOX_WAKE_SOURCES } from "./runtime-v2/subagents";
 
@@ -536,6 +537,20 @@ export function createMessageBlocks(events: SessionEvent[]): MessageBlock[] {
       case "tool_result": {
         const payload: Record<string, unknown> = isRecord(event.payload) ? event.payload : {};
         const preview = payload.uiPreview;
+        if (payload.toolName === "computer_use" || (payload.toolName === undefined && isRecord(preview) && preview.kind === "generic" && preview.computerUse !== undefined)) {
+          // Refusals may have no renderer. Never fall back to raw tool output or generic image artifacts.
+          const computerUse = isRecord(preview) && preview.kind === "generic" && isComputerUseToolPreview(preview.computerUse)
+            ? preview.computerUse : undefined;
+          const status = payload.status;
+          return [withRenderKey({
+            kind: "tool", id: event.id, toolName: "computer_use", title: "操控电脑", content: "",
+            createdAt: getDisplayTime(event.timestamp),
+            ...(computerUse ? { computerUse } : {}),
+            isError: payload.ok === false && status !== "outcome-unknown",
+            status: status === "running" || status === "denied" || status === "outcome-unknown" || status === "aborted" ? status
+              : payload.ok === false || status === "failed" || status === "not-started" ? "failed" : "completed",
+          }, nextRenderKey(event, "tool", getOptionalString(payload, "toolCallId")))];
+        }
         if (!isToolUiPreview(preview)) {
           const renderKey = nextRenderKey(event, "tool", getOptionalString(payload, "toolCallId"));
           return [withRenderKey(legacyToolResultBlock(event, payload), renderKey)];

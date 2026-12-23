@@ -3,14 +3,19 @@ import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { readFileReferenceBlocks, readResponseExcerptBlocks, renderFileReferencesForModel, renderResponseExcerptForModel } from "@actspace/shared";
 import type { LlmMessage, LlmContentBlock } from "@actspace/llm-service";
 import type { ArtifactResolver } from "./types.js";
+import type { ToolImageSelection } from "./tool-images.js";
 
-export async function convertMessages(values: readonly RuntimeJsonValue[], sessionId: string, resolveArtifact?: ArtifactResolver, texts?: import("@actspace/shared").ContextTextsService): Promise<readonly LlmMessage[]> {
+export async function convertMessages(values: readonly RuntimeJsonValue[], sessionId: string, resolveArtifact?: ArtifactResolver, texts?: import("@actspace/shared").ContextTextsService, images?: ToolImageSelection): Promise<readonly LlmMessage[]> {
     const getText = texts ? (id: string, variables?: import("@actspace/shared").ContextTextVariables) => texts.get(id, variables) : undefined;
     const paths = new Map<string, string>();
     for (const value of values) {
       if (!isRecord(value) || !Array.isArray(value.content)) continue;
       for (const block of value.content) {
         if (!isRecord(block) || block.type !== "artifact" || typeof block.text === "string" || !isRecord(block.artifact)) continue;
+        if (value.role === "tool" && block.imageHistory !== undefined) {
+          images?.consider(value.callId, block);
+          continue;
+        }
         const { artifactId, mediaType } = block.artifact;
         if (typeof artifactId !== "string" || typeof mediaType !== "string" || mediaType.startsWith("image/") || paths.has(artifactId)) continue;
         if (resolveArtifact) {
@@ -24,7 +29,8 @@ export async function convertMessages(values: readonly RuntimeJsonValue[], sessi
         }
       }
     }
-    const messages = values.map((value) => toMessage(value, paths, getText));
+    await images?.select(resolveArtifact);
+    const messages = values.map((value) => toMessage(value, paths, getText, images));
     const repaired: LlmMessage[] = [];
     for (let index = 0; index < messages.length; index++) {
       const message = messages[index];
@@ -53,14 +59,14 @@ export function surfaceMessage(node: import("@actspace/session-journal").Session
   if (node.kind === "assistant") return { role: "assistant", content: node.content };
   return { role: "tool", callId: node.callId, content: node.content, isError: node.isError };
 }
-function toMessage(value: RuntimeJsonValue, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter): LlmMessage {
+function toMessage(value: RuntimeJsonValue, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter, images?: ToolImageSelection): LlmMessage {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     const record = value as Readonly<Record<string, RuntimeJsonValue>>;
-    if (record.role === "user" || record.role === "assistant" || record.role === "tool") return { role: record.role, content: toLlmContent(record.content, paths, getText), ...(record.role === "tool" && typeof record.callId === "string" ? { callId: record.callId } : {}) };
+    if (record.role === "user" || record.role === "assistant" || record.role === "tool") return { role: record.role, content: toLlmContent(record.content, paths, getText, record.role === "tool" ? images : undefined), ...(record.role === "tool" && typeof record.callId === "string" ? { callId: record.callId } : {}) };
   }
   return { role: "user", content: typeof value === "string" ? value : JSON.stringify(value) ?? "null" };
 }
-function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter): string | readonly LlmContentBlock[] {
+function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter, images?: ToolImageSelection): string | readonly LlmContentBlock[] {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return JSON.stringify(value ?? null) ?? "null";
   // 同一条消息里的文件引用合并成一段，出现在第一个 file-reference 块的位置。
@@ -84,6 +90,11 @@ function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<st
       return excerpt ? [{ type: "text", text: renderResponseExcerptForModel(excerpt) }] : [];
     }
     if (block.type === "artifact" && isRecord(block.artifact)) {
+      if (block.imageHistory !== undefined) {
+        const status = images?.status(block);
+        if (status === "unavailable") return [{ type: "text", text: resolveText("message/conversion/tool-image-unavailable", {}, getText) }];
+        if (status !== "selected") return [];
+      }
       const { artifactId, mediaType } = block.artifact;
       if (typeof artifactId === "string" && typeof mediaType === "string") {
         if (mediaType.startsWith("image/")) return [{ type: "image", artifactId, mimeType: mediaType, ...(typeof block.label === "string" ? { alt: block.label } : {}) }];

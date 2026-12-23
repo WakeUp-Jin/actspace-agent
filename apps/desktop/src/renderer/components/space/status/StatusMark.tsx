@@ -1,4 +1,5 @@
 import type { MemberStatus } from "@actspace/shared";
+import { cn } from "../../ui/cn";
 import { STATUS_LABEL } from "../model/space-selectors";
 
 /** 成员状态的点（规范第 17 节）：形状和颜色由状态决定，后端算好状态，这里只负责画。 */
@@ -13,7 +14,7 @@ const MARK_CLASS: Record<MemberStatus, string> = {
 };
 
 export function StatusMark({ status, className = "" }: { status: MemberStatus; className?: string }) {
-  return <span role="img" aria-label={STATUS_LABEL[status]} className={`inline-block size-1.5 shrink-0 ${MARK_CLASS[status]} ${className}`} />;
+  return <span role="img" aria-label={STATUS_LABEL[status]} className={cn("inline-block size-1.5 shrink-0", MARK_CLASS[status], className)} />;
 }
 
 /** 状态名文字的颜色（头部胶囊、成员面板组头用）。 */

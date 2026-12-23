@@ -6,6 +6,24 @@ import { SessionHandle } from "./session.js";
 import { SessionPersistenceCoordinator } from "./coordinator.js";
 import { createPersistedSessionHeader, type SessionForkArtifactPort, type SessionPersistenceCreateOptions, type SessionPersistenceOpenOptions } from "./session-persistence.js";
 
+// A copy would transfer ownership to the new Session, including to a forked subagent.
+// Find the IDs first so a second reference elsewhere in the prefix cannot transfer the same file.
+function sessionImages(events: SessionStorageSnapshot["events"]) {
+  const ids = new Set<string>();
+  const results = new WeakSet<object>();
+  for (const event of events) {
+    if (event.type !== "tool/result") continue;
+    const data = event.data as { modelOutput?: unknown };
+    if (!Array.isArray(data.modelOutput)) continue;
+    for (const block of data.modelOutput) {
+      if (block?.type !== "artifact" || block.imageHistory === undefined || typeof block.artifact?.artifactId !== "string") continue;
+      ids.add(block.artifact.artifactId);
+      results.add(data);
+    }
+  }
+  return { ids, results };
+}
+
 export type SessionStoreOptions = { readonly registry: EventCodecRegistry; readonly forkArtifacts?: SessionForkArtifactPort };
 export type SessionInspection = SessionStorageSnapshot & {
   readonly validation: SessionValidationResult | null;
@@ -58,10 +76,14 @@ export class SessionStore {
     const handle = await this.storage.create(seed.header);
     const copied = new Map<string, string>();
     try {
+      const local = sessionImages(seed.events);
       const rewrite = async (value: unknown): Promise<unknown> => {
         if (Array.isArray(value)) {
           const result: unknown[] = [];
-          for (const item of value) result.push(await rewrite(item));
+          for (const item of value) {
+            const next = await rewrite(item);
+            if (next !== undefined) result.push(next);
+          }
           return result;
         }
         if (value === null || typeof value !== "object") return value;
@@ -70,6 +92,8 @@ export class SessionStore {
         const artifactId = typeof record.artifactId === "string" &&
           (typeof record.mediaType === "string" || (record.type === "image" && typeof record.mimeType === "string"))
           ? record.artifactId : undefined;
+        const wrapped = record.type === "artifact" ? (record.artifact as { artifactId?: string } | undefined)?.artifactId : undefined;
+        if ((artifactId && local.ids.has(artifactId)) || (wrapped && local.ids.has(wrapped))) return undefined;
         if (artifactId !== undefined && !copied.has(artifactId)) {
           if (!this.options.forkArtifacts) throw new Error("This Host cannot copy artifacts for a Session fork.");
           const ref = await this.options.forkArtifacts.copyForSession(options.parentSessionId, options.newSessionId, artifactId);
@@ -77,7 +101,9 @@ export class SessionStore {
         }
         const result: Record<string, unknown> = {};
         for (const [key, item] of Object.entries(record)) {
-          result[key] = key === "artifactId" && artifactId !== undefined ? copied.get(artifactId) : await rewrite(item);
+          if (key === "renderer" && local.results.has(record)) result[key] = null;
+          else if (key === "artifactId" && artifactId !== undefined) result[key] = copied.get(artifactId);
+          else result[key] = (await rewrite(item)) ?? null;
         }
         return result;
       };

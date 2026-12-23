@@ -11,6 +11,7 @@ export * from "./workspace-git";
 export * from "./workspace-files";
 export * from "./artifacts";
 export * from "./local-update";
+export * from "./computer-use";
 export * from "./plugins";
 export * from "./hands";
 export * from "./host-model";

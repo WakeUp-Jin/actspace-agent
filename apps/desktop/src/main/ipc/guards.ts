@@ -1,7 +1,10 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
 import { isHostForwardMethod, isRecord, isSpacePanelInput, type SpacePanelMethod } from "@actspace/shared/host-protocol";
-import { SERVER_AGENT_ID_PREFIX, serverAgentAddress } from "@actspace/shared";
-import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
+import {
+  isComputerUseApplicationRequestInput, isComputerUseDecideApplicationInput, isComputerUsePermissionsInput,
+  isComputerUseResetApplicationsInput, isComputerUseSelectInput, isComputerUseSessionInput, SERVER_AGENT_ID_PREFIX, serverAgentAddress,
+} from "@actspace/shared";
+import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, MODEL_SPEEDS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
 /**
  * IPC 入参 guard：只校验类型和形状，不校验业务规则（路径是否注册、会话是否存在等仍由 handler 负责）。
@@ -42,6 +45,7 @@ function check(input: unknown, fields: Fields, reason: string): string | null {
   return matches(input, fields) ? null : reason;
 }
 
+const engineId: IpcGuard = input => input === "codex" || input === "claude-code" ? null : "Invalid engine";
 const shape = (fields: Fields, reason: string): IpcGuard => (input) => check(input, fields, reason);
 const contextShape = (fields: Fields, reason: string): IpcGuard => input => {
   const invalid = check(input, fields, reason);
@@ -71,6 +75,14 @@ export const NO_INPUT: IpcGuard = input => input === undefined ? null : "Unexpec
 const connectionId: IpcGuard = (input) => typeof input === "string" ? null : "Invalid connection id";
 const artifactRef = shape({ hostId: "string", sessionId: "string", artifactId: "string" }, "Invalid artifact reference");
 const sessionRef = shape({ sessionId: "string" }, "Invalid session reference");
+const computerUseSession: IpcGuard = input =>
+  isComputerUseSessionInput(input) ? null : "Invalid local computer use session";
+const computerUseSelect: IpcGuard = input =>
+  isComputerUseSelectInput(input) ? null : "Invalid local computer use session";
+const computerUseApplicationRequest: IpcGuard = input =>
+  isComputerUseApplicationRequestInput(input) ? null : "Invalid local computer use request";
+const computerUseDecideApplication: IpcGuard = input =>
+  isComputerUseDecideApplicationInput(input) ? null : "Invalid local computer use decision";
 const projectionInput = shape({ sessionId: "string", beforeSeq: optional(integer(0)), afterSeq: optional(integer(0)), includeToolDetails: "boolean?", maxWindowEvents: optional(integer(1)), maxWindowBytes: optional(integer(1)) }, "Invalid session projection query");
 const backgroundTask = shape({ sessionId: "string", taskId: "string" }, "Invalid background task");
 const subagentRef = shape({ sessionId: "string", agentId: "string" }, "Invalid subagent reference");
@@ -135,7 +147,7 @@ const taskCommand: IpcGuard = input => {
   const command = input as Record<string, unknown>;
   const byOp: Record<string, Fields> = {
     snapshot: {},
-    configure: { configuration: nested({ durationMs: optional(integer(0)), deadline: optional(integer(0)), model: "string?", thinkingEnabled: "boolean?", reasoningEffort: optional(oneOf(MODEL_REASONING_EFFORTS)), selectedSkillIds: "string[]?" }) },
+    configure: { configuration: nested({ durationMs: optional(integer(0)), deadline: optional(integer(0)), model: "string?", thinkingEnabled: "boolean?", speed: optional(oneOf(MODEL_SPEEDS)), reasoningEffort: optional(oneOf(MODEL_REASONING_EFFORTS)), selectedSkillIds: "string[]?" }) },
     designate: { taskId: "string", runId: nullable(value => typeof value === "string"), revision: integer(0) },
     cancel: { taskId: "string", revision: integer(0) },
     move: { taskId: "string", beforeTaskId: "string", revision: integer(0) },
@@ -162,6 +174,15 @@ const sourceRuntimeAccount = nested({ id: "string", name: "string", config: "rec
 const routesRecord = (value: unknown): boolean => isRecord(value) && Object.values(value).every(spaceId => typeof spaceId === "string");
 
 const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> = [
+  [contract.computerUse.permissions, input => isComputerUsePermissionsInput(input) ? null : "Invalid local computer use permissions"],
+  [contract.computerUse.resetApplications, input => isComputerUseResetApplicationsInput(input) ? null : "Invalid local computer use reset"],
+  [contract.computerUse.applicationRequest, computerUseApplicationRequest],
+  [contract.computerUse.decideApplication, computerUseDecideApplication],
+  [contract.computerUse.getState, computerUseSession],
+  [contract.computerUse.select, computerUseSelect],
+  [contract.computerUse.pause, computerUseSession],
+  [contract.computerUse.resume, computerUseSession],
+  [contract.computerUse.stop, computerUseSession],
   // 无入参
   [contract.app.getBootstrapState, NO_INPUT],
   [contract.app.relaunch, NO_INPUT],
@@ -333,7 +354,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.review.listCommits, shape(reviewWorkspace, "Invalid review workspace")],
   // 设置写入
   [contract.settings.update, shape({}, "Invalid settings update")],
-  [contract.settings.updateV4, shape({ expectedRevision: "string", namespace: "string", patch: "record" }, "Invalid settings update")],
+  [contract.settings.updateV4, shape({
+    expectedRevision: "string", namespace: "string", patch: nested({ computerUseVisualCursor: "boolean?" }),
+  }, "Invalid settings update")],
   [contract.settings.writeSystemPrompt, shape({ content: "string" }, "Invalid system prompt")],
   [contract.settings.updateImageGeneration, shape({ apiKey: "string?", baseUrl: "string", model: "string" }, "Invalid image generation settings")],
   [contract.quickOpen.updateShortcut, input => {
@@ -379,6 +402,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.agents.create, shape({ name: "string", description: "string?", avatar: avatarField, model: optional(agentModelRef) }, "Invalid Agent")],
   [contract.agents.update, shape({ agentId: idField, patch: nested({ name: "string?", description: "string?", avatar: avatarField, model: optional(agentModelRef), engineModel: value => value === undefined || nested({ model: "string?", effort: "string?" })(value) }) }, "Invalid Agent update")],
   // 外部引擎（Claude Code、Codex）的本机状态
+  [contract.engines.getPath, engineId],
+  [contract.engines.selectPath, engineId],
+  [contract.engines.resetPath, engineId],
   [contract.engines.detect, shape({ engine: oneOf(["claude-code", "codex"]) }, "Invalid engine")],
   [contract.engines.models, shape({ engine: oneOf(["claude-code", "codex"]) }, "Invalid engine")],
   [contract.agents.promote, shape({ agentId: idField, name: "string?" }, "Invalid Agent promotion")],
