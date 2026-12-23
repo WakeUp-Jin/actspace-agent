@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { MemberStatus, SpaceMemberView } from "@actspace/shared";
 import { Check, ChevronDown, X } from "lucide-react";
+import { cn } from "../../ui/cn";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
@@ -31,7 +32,7 @@ export function SpaceTabMenu({
   const row = (id: string, avatar: ReactNode, name: string, status: MemberStatus, extra?: ReactNode) => {
     const dot = tabDot(status);
     return (
-      <MenuItem key={id} className={`group ${seen.has(id) || id === COORD_TAB ? "text-text-muted" : ""}`} onSelect={() => viewActions.activateTab(spaceId, id)} data-tab-menu-id={id}>
+      <MenuItem key={id} className={cn("group", (seen.has(id) || id === COORD_TAB) && "text-text-muted")} onSelect={() => viewActions.activateTab(spaceId, id)} data-tab-menu-id={id}>
         <span className="grid h-3.5 w-3.5 shrink-0 place-items-center text-text-main">{activeTab === id ? <Check size={12} aria-hidden="true" /> : null}</span>
         {avatar}
         <span className="min-w-0 flex-1 truncate">{name}</span>
@@ -44,7 +45,7 @@ export function SpaceTabMenu({
   return (
     <Menu onOpenChange={(open) => { if (open) setSeen(visibleIds()); }}>
       <MenuTrigger asChild>
-        <IconButton label="全部标签" tooltip={false} size="xs" className={`ml-0.5 ${NO_DRAG}`} title="全部标签">
+        <IconButton label="全部标签" tooltip={false} size="xs" className={cn("ml-0.5", NO_DRAG)} title="全部标签">
           <ChevronDown size={14} aria-hidden="true" />
         </IconButton>
       </MenuTrigger>

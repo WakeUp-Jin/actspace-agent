@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { desktopPath, type AgentEngine } from "@actspace/shared";
 import type { EnginePathSelection } from "@actspace/shared/desktop-bridge";
-import { checkEngineCommand, inspectEnginePath } from "@actspace/engine-driver";
+
+// ipc/native.ts imports this file while the main process starts, but only 设置 › 工具 asks for a path.
+// A static import would load the whole driver package on every launch (scripts/check-startup-budget.mjs).
+const driver = () => import("@actspace/engine-driver");
 
 /** Each engine has its own file. Even resetting to automatic must invalidate cached misses. */
 async function save(root: string, engine: AgentEngine, command?: string) {
@@ -20,13 +23,13 @@ async function save(root: string, engine: AgentEngine, command?: string) {
 }
 
 export function enginePaths(root: string, pick: (engine: AgentEngine) => Promise<string | undefined>) {
-  const get = (engine: AgentEngine) => inspectEnginePath(engine, root);
+  const get = async (engine: AgentEngine) => (await driver()).inspectEnginePath(engine, root);
   return {
     get,
     async select(engine: AgentEngine): Promise<EnginePathSelection> {
       const command = await pick(engine);
       if (!command) return { canceled: true };
-      const status = await checkEngineCommand(engine, command);
+      const status = await (await driver()).checkEngineCommand(engine, command);
       if (!status.available) return { error: status.reason ?? "无法运行所选文件。" };
       await save(root, engine, command);
       return { state: { custom: true, path: command } };

@@ -180,7 +180,8 @@ export class HostRpc {
     });
   }
   async #allowWrite(id: string, method: HostMethod, params: Params) {
-    const snapshot = await this.options.application?.inspectSession?.(id);
+    // 下面问的三件事（归不归 Space、是不是工程师的会话、工作目录）会话摘要里都有：写请求随后要打开会话，不在这里先把日志读一遍。
+    const snapshot = await this.options.application?.sessionSummary?.(id);
     if (snapshot?.space?.binding) throw new HostError("FORBIDDEN", "Write through the owning Space");
     // 工程师由内部调度器驱动。客户端可停止工作、撤销授权，不能改写轨迹或从运行目录派生普通会话。
     if (!snapshot?.harnessEngineer) {

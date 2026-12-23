@@ -8,6 +8,7 @@ import { TaskStopFooter } from "./TaskStopFooter";
 import { Checkbox } from "../ui/Checkbox";
 import { IconButton } from "../ui/IconButton";
 import type { BackgroundTaskFocus } from "./RightPanelContext";
+import { cn } from "../ui/cn";
 
 // 只列后台命令，后台子 Agent 已经在「子 Agent」面板里。登记表只在当前进程里，应用重启前的任务不在列表中。
 const POLL_MS = 1000;
@@ -196,13 +197,13 @@ function BackgroundTaskDetail({ sessionId, task, controls, onBack, onTask }: {
 function TaskStatus({ task }: { task: BackgroundBashTaskView }) {
   const base = "flex flex-none items-center gap-1 text-act-xs tabular-nums";
   if (task.status === "running") {
-    return <span className={`${base} text-accent`}><LoaderCircle size={12} className="animate-spin" aria-hidden="true" />{elapsed(task)}</span>;
+    return <span className={cn(base, "text-accent")}><LoaderCircle size={12} className="animate-spin" aria-hidden="true" />{elapsed(task)}</span>;
   }
-  if (task.status === "stopped") return <span className={`${base} text-text-muted`}><Square size={10} fill="currentColor" aria-hidden="true" />已停止</span>;
-  if (task.status === "lost") return <span className={`${base} text-text-muted`}>已中断</span>;
+  if (task.status === "stopped") return <span className={cn(base, "text-text-muted")}><Square size={10} fill="currentColor" aria-hidden="true" />已停止</span>;
+  if (task.status === "lost") return <span className={cn(base, "text-text-muted")}>已中断</span>;
   const ok = task.status === "completed" && (task.exitCode ?? 0) === 0;
   const label = typeof task.exitCode === "number" ? `退出 ${task.exitCode}` : ok ? "已完成" : "失败";
-  return <span className={`${base} ${ok ? "text-success" : "text-on-danger"}`}>{ok ? <Check size={12} aria-hidden="true" /> : <X size={12} aria-hidden="true" />}{label}</span>;
+  return <span className={cn(base, ok ? "text-success" : "text-on-danger")}>{ok ? <Check size={12} aria-hidden="true" /> : <X size={12} aria-hidden="true" />}{label}</span>;
 }
 
 /** 运行中算到现在，结束了算到结束时间：25s、3:27、1:02:03。 */

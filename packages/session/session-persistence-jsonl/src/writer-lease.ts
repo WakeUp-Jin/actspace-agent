@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { processStartedAt } from "./process-start.js";
+import { processStartedAtAsync } from "./process-start.js";
 import { join } from "node:path";
 // 桌面主进程经 @actspace/host-lock 也加载这个文件，所以只取 errors 这一个文件，不加载整个日志包。
 import { SessionError } from "@actspace/session-journal/errors";
@@ -23,7 +23,8 @@ export type AcquireWriterLeaseOptions = {
   readonly pid?: number;
   readonly heartbeatMs?: number;
   readonly now?: () => Date;
-  readonly processStartedAt?: typeof processStartedAt;
+  /** May answer later. The default starts a child process and does not block this process while it runs. */
+  readonly processStartedAt?: (pid: number) => number | undefined | Promise<number | undefined>;
   readonly isProcessAlive?: (pid: number) => boolean;
 };
 
@@ -57,8 +58,8 @@ export class SessionWriterLease {
     await mkdir(options.sessionDir, { recursive: true });
     await mkdir(recoveryDir, { recursive: true });
     const sessionDir = await realpath(options.sessionDir);
-    const started = options.processStartedAt ?? processStartedAt;
-    const startedAt = started(pid);
+    const started = options.processStartedAt ?? processStartedAtAsync;
+    const startedAt = await started(pid);
     if (!startedAt || !Number.isSafeInteger(startedAt) || startedAt < 1) throw new SessionError("SESSION_WRITER_LOCKED", "Cannot identify writer.");
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const stamp = now().toISOString();
@@ -76,7 +77,7 @@ export class SessionWriterLease {
             !/^[0-9a-f-]{36}$/.test(existing.nonce) || !Number.isSafeInteger(existing.startedAt) ||
             existing.startedAt < 1 || existing.pid <= 0) throw conflict();
         if ((options.isProcessAlive ?? defaultProcessAlive)(existing.pid)) {
-          const actual = started(existing.pid);
+          const actual = await started(existing.pid);
           // A live process which started earlier than the alleged holder cannot be a
           // replacement. In particular a local JS clock can be later than OS start.
           if (!actual || !Number.isSafeInteger(actual) || actual <= existing.startedAt) throw new SessionError("SESSION_WRITER_LOCKED", `Session ${options.sessionId} owned by runtime ${existing.runtimeId}.`);

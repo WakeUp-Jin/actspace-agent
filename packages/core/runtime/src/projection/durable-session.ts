@@ -36,10 +36,21 @@ export class SessionReadModel {
         surface.apply(event);
         return surface.view;
       },
+      // 回放一串事件时整串只抄一次对话；逐条抄的话，每条进对话的事件都把已有的对话抄两遍。
+      applyMany: (state, events) => {
+        let surface: SessionSurface | undefined;
+        for (const event of events) {
+          if (!event.surface) continue;
+          surface ??= SessionSurface.fromView(state);
+          surface.apply(event);
+        }
+        return surface === undefined ? state : surface.view;
+      },
     });
     this.projections.register<readonly RuntimeToolView[]>({
       key: "tools", stateVersion: 2, init: () => [], view: state => state,
       apply: (state, event) => applyTool(state, header.sessionId, event, rendererAllowlist),
+      applyMany: (state, events) => applyTools(state, header.sessionId, events, rendererAllowlist),
     });
     this.projections.register<string | null>({
       key: "workspaceRoot", stateVersion: 1, init: () => header.cwd ?? null, view: state => state,
@@ -88,20 +99,61 @@ export class SessionReadModel {
   }
 }
 
-function applyTool(state: readonly RuntimeToolView[], sessionId: string, event: SessionEventEnvelopeV1, allowlist: RendererAllowlist | undefined): readonly RuntimeToolView[] {
-  if (!isRecord(event.data)) return state;
+const TOOL_START_TYPES: ReadonlySet<string> = new Set(["tool-workflow/run-start", "tool-workflow/agent-start", "tool/code-dispatch-start"]);
+const TOOL_END_TYPES: ReadonlySet<string> = new Set(["tool/result", "tool/recovery-outcome"]);
+const writesToolRow = (event: SessionEventEnvelopeV1) => event.type === "tool/call" || TOOL_START_TYPES.has(event.type) || TOOL_END_TYPES.has(event.type);
+const byStartThenCallId = (a: RuntimeToolView, b: RuntimeToolView) => a.startedAt.localeCompare(b.startedAt) || a.callId.localeCompare(b.callId);
+
+/** 这条事件要写的那一行：一次新调用（`call`），或者 `previousOf` 找到的那次调用的下一个状态。不改工具状态时是 null。 */
+function toolWrite(event: SessionEventEnvelopeV1, sessionId: string, allowlist: RendererAllowlist | undefined, previousOf: (callId: string) => RuntimeToolView | undefined): { readonly call: boolean; readonly tool: RuntimeToolView } | null {
+  if (!writesToolRow(event) || !isRecord(event.data)) return null;
   const data = event.data; const callId = stringValue(data.callId);
-  if (!callId) return state;
+  if (!callId) return null;
   if (event.type === "tool/call") {
-    const tool = createRunningToolView({ sessionId, callId, agentRunId: stringValue(data.agentRunId) ?? "unknown", turnId: stringValue(data.turnId) ?? "unknown", stepId: stringValue(data.stepId) ?? "unknown", pluginId: stringValue(data.pluginId) ?? event.source.ownerPluginId, name: stringValue(data.name) ?? "unknown" }, event, data.args ?? {}, projectRendererHint(data.renderer, allowlist));
-    return [...state.filter(item => item.callId !== callId), tool].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.callId.localeCompare(b.callId));
+    return { call: true, tool: createRunningToolView({ sessionId, callId, agentRunId: stringValue(data.agentRunId) ?? "unknown", turnId: stringValue(data.turnId) ?? "unknown", stepId: stringValue(data.stepId) ?? "unknown", pluginId: stringValue(data.pluginId) ?? event.source.ownerPluginId, name: stringValue(data.name) ?? "unknown" }, event, data.args ?? {}, projectRendererHint(data.renderer, allowlist)) };
   }
-  const previous = state.find(item => item.callId === callId);
-  if (!previous) return state;
-  let next = previous;
-  if (["tool-workflow/run-start", "tool-workflow/agent-start", "tool/code-dispatch-start"].includes(event.type)) next = { ...previous, phase: "executing" };
-  if (["tool/result", "tool/recovery-outcome"].includes(event.type)) next = completeFromEvent(previous, event, allowlist);
-  return next === previous ? state : state.map(item => item.callId === callId ? next : item);
+  const previous = previousOf(callId);
+  if (!previous) return null;
+  const tool = TOOL_START_TYPES.has(event.type) ? { ...previous, phase: "executing" as const } : completeFromEvent(previous, event, allowlist);
+  return tool === previous ? null : { call: false, tool };
+}
+
+/** 实时追加走这里，一次一条：新调用排进去，别的事件原地换掉那一行。每条都要把整个列表过一遍。 */
+function applyTool(state: readonly RuntimeToolView[], sessionId: string, event: SessionEventEnvelopeV1, allowlist: RendererAllowlist | undefined): readonly RuntimeToolView[] {
+  const write = toolWrite(event, sessionId, allowlist, callId => state.find(item => item.callId === callId));
+  if (write === null) return state;
+  const { tool } = write;
+  return write.call
+    ? [...state.filter(item => item.callId !== tool.callId), tool].sort(byStartThenCallId)
+    : state.map(item => item.callId === tool.callId ? tool : item);
+}
+
+/**
+ * 回放走这里，一串事件只过一遍、只排一次，结果和把 `applyTool` 逐条折叠一样。
+ *
+ * 逐条折叠时每次新调用都把整个列表重排一遍，一万条事件的会话里光是比较就有几百万次。这里按调用 id 建索引：
+ * 新调用删掉同 id 的旧行再放到最后，别的事件原地换掉那一行，最后稳定排序一次。逐条重排时，排序键相同的行也是
+ * 按「最后一次被调用的先后」排的，所以两种做法排出来的顺序相同；整串里没有新调用时逐条折叠不会重排，这里也不排。
+ */
+function applyTools(state: readonly RuntimeToolView[], sessionId: string, events: readonly SessionEventEnvelopeV1[], allowlist: RendererAllowlist | undefined): readonly RuntimeToolView[] {
+  // 续读一小段没有工具事件的尾巴时，不为它给全部工具建索引。
+  const writes = events.filter(writesToolRow);
+  if (writes.length === 0) return state;
+  const tools = new Map(state.map(item => [item.callId, item]));
+  // 按规则折叠出来的状态里一个调用 id 只有一行。交进来的状态不是这样时索引表示不了它，照逐条的做法折叠。
+  if (tools.size !== state.length) return writes.reduce((current, event) => applyTool(current, sessionId, event, allowlist), state);
+  let called = false;
+  let changed = false;
+  for (const event of writes) {
+    const write = toolWrite(event, sessionId, allowlist, callId => tools.get(callId));
+    if (write === null) continue;
+    changed = true;
+    if (write.call) { called = true; tools.delete(write.tool.callId); }
+    tools.set(write.tool.callId, write.tool);
+  }
+  if (!changed) return state;
+  const next = [...tools.values()];
+  return called ? next.sort(byStartThenCallId) : next;
 }
 
 function completeFromEvent(previous: RuntimeToolView, event: SessionEventEnvelopeV1, rendererAllowlist: RendererAllowlist | undefined): RuntimeToolView {

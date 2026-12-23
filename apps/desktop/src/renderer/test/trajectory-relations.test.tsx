@@ -74,10 +74,10 @@ describe('trajectory content and call relations', () => {
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent('requestId');
     const track = document.querySelector<HTMLElement>('.tjl-track')!;
     vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 100 } as DOMRect);
-    // jsdom has no PointerEvent constructor; MouseEvent retains pointer coordinates.
-    fireEvent(track, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 0 }));
-    fireEvent(track, new MouseEvent('pointermove', { bubbles: true, clientX: 5 }));
-    fireEvent(track, new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 5 }));
+    // The timeline captures the pointer on pointerdown. Pointer 1 is the mouse: jsdom, like a browser, refuses to capture a pointer that is not active.
+    fireEvent.pointerDown(track, { pointerId: 1, button: 0, clientX: 0 });
+    fireEvent.pointerMove(track, { pointerId: 1, clientX: 5 });
+    fireEvent.pointerUp(track, { pointerId: 1, button: 0, clientX: 5 });
     expect(document.querySelector('.tjl-selection')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: '打开第 5 个块的工具调用概述' }));
     expect(document.querySelector('.tjl-selection')).toBeNull();

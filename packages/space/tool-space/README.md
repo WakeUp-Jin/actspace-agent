@@ -17,6 +17,12 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 名册摘要里服务器 Agent 带标记：配了模型的是「 · 在服务器上，看不到本机文件」，没配模型的是「 · 在服务器上，没配模型，只能当手」。`assign_task` 派给手时在建任务前就拒绝（`SERVER_IS_HAND`），看板上不留任务。
 
+## 协调 Agent 加成员和派活
+
+协调 Agent 的系统提示将临时子智能体（`agent`、`agent_fork`）用于派活前的只读检索。需要交付结果的工作通过 `assign_task` 派给 Space 成员。加成员失败时提示协调 Agent 修正参数或向用户报告原因，避免改派给临时子智能体。工具权限保持不变。
+
+`add_member` 拉入全局 Agent 时只填 `agentId`，新建局部成员时填 `name` 和 `guidance`，`description` 可选。空白字符串按未填处理，非空的工作指引保留原有排版。两组参数都有非空值、必填项缺失或字段类型错误时返回 `INVALID_ARGUMENT`，不会调用成员服务。
+
 ## 看板和订阅
 
 - `board_update` 的 `op` 为 `update_task` / `post_notice` / `withdraw_notice`；操作者由会话推出，权限表在 `@actspace/space-board`，工具只把拒绝原因原样转给模型。

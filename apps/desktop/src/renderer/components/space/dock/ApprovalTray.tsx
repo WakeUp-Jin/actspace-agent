@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ApprovalTailText, getApprovalReasonNotes } from "../../messages/ApprovalParts";
 import { ServerTagPill } from "../../messages/ServerTag";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { IconButton } from "../../ui/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/Tooltip";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
@@ -68,7 +69,7 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
   // 甲：一条审批一行（头像、成员名、动作、对象），有原因时多一行；对象和原因都只截断不滚动，全文放 title，要看全文点「查看」。
   // 文字列有最小宽度：放不下「头像 + 文字 + 按钮」时按钮整排掉到下一行靠右，文字不被挤成几行。
   return (
-    <div className={`${TRAY_CLASS} flex-wrap`} role="group" aria-label="待你决定的操作">
+    <div className={cn(TRAY_CLASS, "flex-wrap")} role="group" aria-label="待你决定的操作">
       <TrayAvatar item={item} />
       <div className="min-w-56 flex-1">
         <div className="flex min-w-0 items-baseline gap-1.5 text-act-sm" data-tray-title>

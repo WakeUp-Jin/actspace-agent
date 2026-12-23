@@ -121,7 +121,7 @@ export class RuntimeSessionController {
       : parent ? this.#parentOwners.get(parent) : snapshot.ownerAgentId;
     return owner === snapshot.ownerAgentId && owner ? snapshot : { ...snapshot, ownerAgentId: owner ?? DEFAULT_AGENT_ID };
   }
-  private async resolveParent(snapshot: RuntimeSessionSnapshot): Promise<void> {
+  private async resolveParent(snapshot: { readonly sessionId: string; readonly lineage: unknown }): Promise<void> {
     const parent = attachedParent(snapshot);
     if (!parent || parent === snapshot.sessionId) return;
     const live = this.liveSession(parent);
@@ -621,6 +621,19 @@ export class RuntimeSessionController {
   }
   snapshot(session: SessionHandle): RuntimeSessionSnapshot { return this.owned(this.liveModel(session).snapshot(session.journal.validation.accessState)); }
   async inspect(sessionId: string): Promise<RuntimeSessionSnapshot> { return (await this.readModel(sessionId)).snapshot; }
+  /**
+   * What the Session list holds about one Session (owner, lineage, Space, workspace, ...), each field as `inspect` answers it.
+   * For questions asked before a Session is opened, such as which Harness serves it and whether the caller may write to it:
+   * opening reads the whole Journal anyway, so these must not read it once more. A kept summary that still describes the
+   * Journal answers with one bounded backend check; a Session that is open here, or has no such summary, is read as `inspect` reads it.
+   */
+  async summaryOf(sessionId: string): Promise<import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary> {
+    // Memory is newer than any kept summary while the Session is open here.
+    const kept = this.liveSession(sessionId) ? undefined : await this.#summaries?.current(sessionId);
+    if (kept !== undefined) { await this.resolveParent(kept); return this.owned(kept); }
+    const { snapshot, model } = await this.readModel(sessionId);
+    return this.summary(snapshot, model.header.createdWith.profileId);
+  }
   /** 只读一个投影值（例如 `contextEstimate`），不读日志窗口。 */
   async projectionValue(sessionId: string, key: string): Promise<import("@actspace/shared/runtime-v2").RuntimeJsonValue | undefined> { return (await this.readModel(sessionId)).model.projections.value(sessionId, key); }
   async recoveryAccess(sessionId: string): Promise<SessionRecoveryAccess> { const open = this.#open.get(sessionId); if (open !== undefined) return open.durabilityState === "blocked" ? "read-only" : "read-write"; return classifySessionRecoveryAccess(await this.store.inspect(sessionId)); }

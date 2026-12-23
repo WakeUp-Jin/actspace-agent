@@ -49,7 +49,7 @@ Harness / Runtime / Host 的边界，Cordis 插件所有权与生命周期，设
 - 2026-11 [Harness 条目要的 Host 数据走 Host port，不走 import](2026-11/harness-entry-takes-host-data-through-ports.md)
 - 2026-11 [把一份 bundle 拆成多份时，沿服务接缝拆，并看产物而不是输入图判断模块身份风险](2026-11/split-bundles-along-service-seams-check-module-identity.md)
 
-## 会话、事件、投影与读模型（50）
+## 会话、事件、投影与读模型（51）
 
 Session Journal 的事实与视图、事件平面、投影一致性、派生索引与分页。
 
@@ -103,6 +103,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-18 [读取状态不等于接管恢复](2026-10/20261018-read-does-not-own-recovery.md)
 - 2026-10-18 [多个搜索引擎的分数为什么不能直接排序](2026-10/20261018-reciprocal-rank-fusion.md)
 - 2026-10-24 [当前上下文不能决定历史附件的可访问性](2026-10/20261024-context-compaction-and-artifact-authority.md)
+- 2026-12 [几处共用一份缓存的读取，跟踪里只看得到第一处：改掉它，这一遍落到下一处头上](2026-12/shared-cached-read-hides-later-callers.md)
 
 ## 工具、权限、沙箱与进程（29）
 
@@ -138,7 +139,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-12 [给「启动一个程序」定时限，要用它在这台机器上第一次启动的耗时](2026-12/startup-limits-need-first-launch-numbers.md)
 - 2026-12 [后台操作要同时验证前台焦点与窗口层级](2026-12/background-input-needs-window-order-checks.md)
 
-## 模型、供应商、凭据与提示词缓存（30）
+## 模型、供应商、凭据与提示词缓存（31）
 
 模型身份与能力事实、供应商边界、凭据存储、请求配置、重试、Prompt Cache、提示词资产。
 
@@ -172,6 +173,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-01 [有思考用量，为什么没有思考文字？](2026-10/20261001-thinking-text-signature-usage.md)
 - 2026-10-06 [命令行工具的输出随系统语言变化：判断结果不要匹配给人看的文字](2026-10/20261006-cli-output-locale.md)
 - 2026-10-23 [长寿命端口读可变配置：在调用入口取值，并区分失败阶段](2026-10/20261023-live-config-at-call-boundary.md)
+- 2026-12 [不锚定的正则要从字面量开始：开头是「一串字符」的，长文本上是平方级的](2026-12/unanchored-regex-starts-with-a-literal.md)
 
 ## Turn 生命周期与流式协议（8）
 
@@ -218,7 +220,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-06 [用 request id guard 防止旧请求覆盖新 UI 状态](2026-06/request-id-guard-for-ui-refresh.md)
 - 2026-07 [断言类名不等于断言行为：单测全绿也能全坏](2026-07/green-unit-tests-do-not-prove-rendered-behavior.md)
 - 2026-07 [可恢复隐藏必须是持久状态，而不是列表过滤](2026-07/recoverable-visibility-needs-persistent-state.md)
-- 2026-07 [让验证能失败：回显假阳性、故障注入未生效、搬家式重构的变异检查、随机对照的生成器和基准、被兜底救回来的取消测试](2026-07/testing-assertion-poisoned-by-command-echo.md)
+- 2026-07 [让验证能失败：回显假阳性、故障注入未生效、搬家式重构的变异检查、随机对照的生成器和基准、被兜底救回来的取消测试、被中途的值满足的等待](2026-07/testing-assertion-poisoned-by-command-echo.md)
 - 2026-07 [UI 展开状态不是后台请求计划](2026-07/ui-state-is-not-a-data-request-plan.md)
 - 2026-07 [可视反馈必须与真实输入共享顺序契约](2026-07/visual-feedback-must-share-the-input-ordering-contract.md)
 - 2026-07-05 [用 grid-template-areas 切换布局，避免 React remount 丢焦点](2026-07/20260705-grid-areas-layout-switch-no-remount.md)
@@ -276,7 +278,7 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-12 [content-visibility 的列表里，挂载时读一次布局，就把被跳过的那棵子树整个排了一遍](2026-12/layout-reads-at-mount-defeat-content-visibility.md)
 - 2026-12 [入场动画播完留下的 transform，会让里面带滚动区域的行当不了滚动锚点](2026-12/retained-transform-breaks-scroll-anchoring.md)
 
-## Electron 打包、发布与工程（8）
+## Electron 打包、发布与工程（11）
 
 打包、签名、更新、单实例与脚本。
 
@@ -288,3 +290,6 @@ CSS 与 Tailwind 陷阱、滚动容器所有权、浮层与 iframe 几何、颜�
 - 2026-11 [Actions 缓存开着不等于用上了：先核对谁存、谁读、存了什么、省不省时间、放久了还在不在](2026-11/actions-cache-who-saves-who-reads.md)
 - 2026-11 [runner 镜像换版的几天里新旧并存：CI 的红绿或耗时变了，先按镜像版本分组再归因](2026-11/runner-image-rollout-mixes-old-and-new.md)
 - 2026-12 [问一个进程加载过哪些模块：`require.cache` 只有 CommonJS，要全就让进程打开调试器自己报](2026-12/loaded-modules-debugger-not-require-cache.md)
+- 2026-12 [对比两份构建的启动时间，别在每次启动之前重拷文件：实时扫描开着时，量到的是扫描](2026-12/launch-timing-must-not-rewrite-files.md)
+- 2026-12 [调试器一直连着的进程：退出时等你断开；Electron 的进程收尾完还执行你发的表达式](2026-12/attached-debugger-runs-after-process-cleanup.md)
+- 2026-12 [等 Electron app 退出的上限，要算上 Chromium 等网络进程的 10 秒](2026-12/electron-quit-waits-for-network-process.md)

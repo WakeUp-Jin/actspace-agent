@@ -14,6 +14,7 @@ import {
   type ComposerModelRuntimeOptions,
 } from "./model-options";
 import { modelOptionsShiftUp, placeModelOptions, type ModelOptionsPlacement } from "./model-options-placement";
+import { cn } from "../ui/cn";
 
 const MODEL_BUTTON_CLASS =
   "model-button inline-flex h-8 min-w-0 max-w-[220px] items-center gap-[6px] rounded-full border-0 bg-transparent px-1.5 text-act-sm leading-5 font-medium text-text-muted transition-colors duration-(--motion-fast) ease-in-out hover:text-text-main max-[600px]:max-w-[210px]";
@@ -216,9 +217,7 @@ export function ModelPickerMenu({
     : optionsPlacement.side === "left"
       ? "pointer-events-none translate-x-1 opacity-0"
       : "pointer-events-none -translate-x-1 opacity-0";
-  const optionsMenuClass = `${MODEL_OPTIONS_MENU_BASE_CLASS} ${optionsMotionClass} ${
-    optionsPlacement.side === "left" ? "right-[calc(100%_+_8px)]" : "left-[calc(100%_+_8px)]"
-  }`;
+  const optionsMenuClass = cn(MODEL_OPTIONS_MENU_BASE_CLASS, optionsMotionClass, optionsPlacement.side === "left" ? "right-[calc(100%_+_8px)]" : "left-[calc(100%_+_8px)]");
   // 窄窗口里两边都放不下时往菜单上叠：负的外边距把面板往菜单那边拉。
   const optionsOverlapStyle = optionsPlacement.overlap === 0
     ? undefined
@@ -229,7 +228,7 @@ export function ModelPickerMenu({
   return (
     <PopoverContent
       ref={menuRef}
-      className={`${MODEL_MENU_BASE_CLASS} ${menuMotionClass} ${originClass}`}
+      className={cn(MODEL_MENU_BASE_CLASS, menuMotionClass, originClass)}
       radius="lg"
       side={side}
       align={align}
@@ -262,15 +261,15 @@ export function ModelPickerMenu({
         {pinnedRows.map((spec) => {
           const selected = spec.id === selectedModelId;
           return (
-            <div className={`${MODEL_MENU_ROW_CLASS} ${selected ? MODEL_MENU_ROW_SELECTED_CLASS : ""}`} key={`pinned:${spec.id}`}>
+            <div className={cn(MODEL_MENU_ROW_CLASS, selected && MODEL_MENU_ROW_SELECTED_CLASS)} key={`pinned:${spec.id}`}>
               <Button
                 variant="ghost"
-                className={`model-select-button min-w-0 flex-1 justify-start text-left ${selected ? "pr-[58px]" : "pr-[46px]"}`}
+                className={cn("model-select-button min-w-0 flex-1 justify-start text-left", selected ? "pr-[58px]" : "pr-[46px]")}
                 onClick={() => onSelect(spec.id)}
               >
                 <span className="block min-w-0 truncate">{spec.label}</span>
               </Button>
-              <div className={`${MODEL_ROW_ACTIONS_CLASS} ${selected ? MODEL_ROW_ACTIONS_SELECTED_CLASS : ""}`}>
+              <div className={cn(MODEL_ROW_ACTIONS_CLASS, selected && MODEL_ROW_ACTIONS_SELECTED_CLASS)}>
                 {selected ? <Check className={MODEL_CHECK_ICON_CLASS} size={14} /> : null}
               </div>
             </div>
@@ -292,7 +291,7 @@ export function ModelPickerMenu({
               const leave = () => setHoveredModelId((currentId) => (currentId === spec.id ? null : currentId));
               return (
                 <div
-                  className={`${MODEL_MENU_ROW_CLASS} ${selected ? MODEL_MENU_ROW_SELECTED_CLASS : ""}`}
+                  className={cn(MODEL_MENU_ROW_CLASS, selected && MODEL_MENU_ROW_SELECTED_CLASS)}
                   key={spec.id}
                   onPointerEnter={enter}
                   onPointerOver={enter}
@@ -310,7 +309,7 @@ export function ModelPickerMenu({
                 >
                   <button
                     type="button"
-                    className={`${MODEL_SELECT_BUTTON_CLASS} ${selected ? MODEL_SELECT_BUTTON_SELECTED_CLASS : ""}`}
+                    className={cn(MODEL_SELECT_BUTTON_CLASS, selected && MODEL_SELECT_BUTTON_SELECTED_CLASS)}
                     onClick={() => onSelect(spec.id)}
                   >
                     <span className="min-w-0">
@@ -322,7 +321,7 @@ export function ModelPickerMenu({
                       ) : null}
                     </span>
                   </button>
-                  <div className={`${MODEL_ROW_ACTIONS_CLASS} ${selected ? MODEL_ROW_ACTIONS_SELECTED_CLASS : ""}`}>
+                  <div className={cn(MODEL_ROW_ACTIONS_CLASS, selected && MODEL_ROW_ACTIONS_SELECTED_CLASS)}>
                     {panel?.editable(spec.id) ? (
                       <button
                         type="button"

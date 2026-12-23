@@ -222,6 +222,116 @@ it("attached children show their parent's owner as it is now, reading only the J
   await fifth.end();
 }));
 
+// 打开会话之前要先问几件事：归哪个 Agent（决定用哪个 Harness）、是不是子 Agent 的会话（那种不由这里打开）、
+// 归不归 Space、是不是工程师的会话、工作目录在哪（决定让不让写）。紧接着的打开本来就要把日志读一遍，
+// 这几问不该先把它读一遍（perf-backlog S11）。
+it("what is asked about a Session before it is opened is answered from its kept summary: no Journal is read, and each answer is what inspect gives", () => dataRoot(async root => {
+  const first = run(root);
+  await first.sessions.create("unowned", "/w");
+  await first.sessions.create("member", "/w", "agent", undefined, undefined, { agentId: "agt_one", space: { spaceId: "spc_one", role: "worker" } });
+  // A worker lent to a Space another Host owns: the Host refuses direct writes to it on this binding.
+  const binding = { pairingId: "pair", ownerHostId: "host_owner", spaceId: "spc_two", memberId: "member", hostId: "host_here", agentId: "agt_two" };
+  await first.sessions.create("visiting", "/w", "agent", undefined, undefined, { agentId: "agt_two", space: { spaceId: "spc_two", role: "worker", binding } });
+  await first.sessions.create("engineer", "/w", "agent", undefined, { runId: "run-1" });
+  await write(await first.sessions.create("moved", "/w/before"), [event("session/workspace-set", { workspaceRoot: "/w/after" })]);
+  const parent = await first.sessions.create("parent", "/w", "agent", undefined, undefined, { agentId: "agt_manager" });
+  const side = await child(first, parent, "side", "side-chat");
+  await child(first, side, "nested", "delegation");
+  await child(first, parent, "forked", "fork");
+  // The children were never open in a controller; listing keeps their summaries.
+  await first.sessions.list();
+  await first.end();
+  const ids = ["unowned", "member", "visiting", "engineer", "moved", "parent", "side", "nested", "forked"];
+  const each = async <T>(ask: (id: string) => Promise<T>) => {
+    const answered: Record<string, T> = {};
+    for (const id of ids) answered[id] = await ask(id);
+    return answered;
+  };
+  /** The fields a summary and `inspect` both carry under the same name. */
+  const shared = (value: Awaited<ReturnType<RuntimeSessionController["summaryOf"]>> | Awaited<ReturnType<RuntimeSessionController["inspect"]>>) => ({
+    sessionId: value.sessionId, ownerAgentId: value.ownerAgentId, lineage: value.lineage, space: value.space, harnessEngineer: value.harnessEngineer,
+    workspaceRoot: value.workspaceRoot, worktree: value.worktree, accessState: value.accessState, throughJournalSeq: value.throughJournalSeq,
+    createdAt: value.createdAt, updatedAt: value.updatedAt, agentForm: value.agentForm, agentMode: value.agentMode, usage: value.usage,
+  });
+
+  const warm = run(root);
+  const asked = await each(id => warm.sessions.summaryOf(id));
+  expect(warm.read).toEqual([]);
+  await warm.end();
+
+  // Control: a run that answers from the Journals, with and without the kept summaries.
+  const inspected = run(root);
+  expect(await each(async id => shared(await inspected.sessions.inspect(id)))).toEqual(await each(async id => shared(asked[id]!)));
+  expect([...inspected.read].sort()).toEqual([...ids].sort());
+  await inspected.end();
+  await rm(join(root, ...SUMMARIES));
+  const cold = run(root);
+  expect(await each(id => cold.sessions.summaryOf(id))).toEqual(asked);
+  expect([...new Set(cold.read)].sort()).toEqual([...ids].sort());
+  await cold.end();
+
+  // `nested` hangs under `side`, which has no owner of its own: the owner of one Session is looked up one level up, as `inspect` does.
+  expect(Object.fromEntries(ids.map(id => [id, asked[id]!.ownerAgentId]))).toEqual({
+    unowned: "agt_main", member: "agt_one", visiting: "agt_two", engineer: "agt_main", moved: "agt_main", parent: "agt_manager", side: "agt_manager", nested: "agt_main", forked: "agt_main",
+  });
+  expect(Object.fromEntries(ids.map(id => [id, asked[id]!.lineage]))).toMatchObject({
+    unowned: null, member: null, visiting: null, engineer: null, moved: null,
+    side: { origin: "side-chat", parentSessionId: "parent" }, nested: { origin: "delegation", parentSessionId: "side" }, forked: { origin: "fork", parentSessionId: "parent" },
+  });
+  expect(asked.member!.space).toEqual({ spaceId: "spc_one", role: "worker" });
+  expect(asked.visiting!.space).toEqual({ spaceId: "spc_two", role: "worker", binding });
+  expect(asked.engineer).toMatchObject({ harnessEngineer: { runId: "run-1" } });
+  expect(asked.moved).toMatchObject({ workspaceRoot: "/w/after" });
+  expect(ids.filter(id => asked[id]!.space !== undefined || asked[id]!.harnessEngineer !== undefined)).toEqual(["member", "visiting", "engineer"]);
+}));
+
+it("the answers follow the Journal: a summary older than its Journal is not used, an open Session answers from memory, a missing one is not found", () => dataRoot(async root => {
+  const first = run(root);
+  await first.sessions.create("moved", "/w", "agent", undefined, undefined, { agentId: "agt_before" });
+  const parent = await first.sessions.create("parent", "/w", "agent", undefined, undefined, { agentId: "agt_before" });
+  await child(first, parent, "side", "side-chat");
+  await first.sessions.list();
+  await first.end();
+
+  // Another process changes two owners behind this data directory's back.
+  const other = new JsonlSessionStorage({ dataRoot: root, runtimeId: "other", registry });
+  for (const id of ["moved", "parent"]) {
+    const writer = await other.open(id, "write");
+    await writer.append([new SessionJournal({ registry, seed: (await writer.read()).events }).append(event("session/agent-set", { ownerAgentId: "agt_after" }))]);
+    await writer.close();
+  }
+  await other.close();
+
+  const second = run(root);
+  const owner = async (id: string) => (await second.sessions.summaryOf(id)).ownerAgentId;
+  expect(await owner("moved")).toBe("agt_after");
+  expect(second.read).toEqual(["moved"]);
+  // The child's own Journal did not change; its parent's did, and only the parent is read.
+  expect(await owner("side")).toBe("agt_after");
+  expect(second.read).toEqual(["moved", "parent"]);
+
+  // Open in this run: the answer is the one in memory. What `moved` just appended has not reached the disk, so the summary
+  // kept for it a moment ago still describes the Journal that is there; it is not the answer.
+  const open = await second.sessions.resume("moved");
+  for (const item of [event("session/agent-set", { ownerAgentId: "agt_live" }), title("Renamed while open")]) await open.append(item);
+  await write(await second.sessions.resume("parent"), [event("session/agent-set", { ownerAgentId: "agt_live" })]);
+  second.read.length = 0;
+  expect(await second.sessions.summaryOf("moved")).toMatchObject({ ownerAgentId: "agt_live", title: "Renamed while open" });
+  expect(await owner("side")).toBe("agt_live");
+  expect(second.read).toEqual([]);
+  await open.flush();
+
+  // The Host turns this rejection into "Session not found".
+  await expect(second.sessions.summaryOf("missing")).rejects.toMatchObject({ code: "ENOENT" });
+  await second.end();
+
+  // Removed after its summary was kept: the kept summary does not answer for it.
+  await rm(join(root, "sessions", "moved"), { recursive: true });
+  const third = run(root);
+  await expect(third.sessions.summaryOf("moved")).rejects.toMatchObject({ code: "ENOENT" });
+  await third.end();
+}));
+
 it("summaries kept under another summary version, projection version or codec set are folded again; a Harness projection changes nothing", () => dataRoot(async root => {
   const first = run(root);
   for (const id of ["a", "b"]) await write(await first.sessions.create(id, "/w"), [title(id)]);

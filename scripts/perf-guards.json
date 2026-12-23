@@ -236,6 +236,15 @@
       "tests": [{ "file": "packages/core/runtime/src/session/session-read-projection.scale.test.ts" }]
     },
     {
+      "id": "read-model-replay-linear",
+      "what": "把会话的事件回放成读模型（冷会话第一次被读、打开会话时建实时投影），每条事件、每次工具调用摊到的工作量不随会话变长：工具状态整串只排一次序，对话只从视图抄一份，注册表对每条事件只问一次接不接受，定义了 applyMany 的投影一次拿到整串事件（性能清单 P5，465fc095、2c1cb266）",
+      "tests": [
+        { "file": "packages/core/runtime/src/projection/read-model-replay.scale.test.ts" },
+        { "file": "packages/session/session-projection/src/test/registry.test.ts", "name": "gets a replayed run in one call: on sync, on a restored tail, and when registered late" },
+        { "file": "packages/session/session-projection/src/test/registry.test.ts", "name": "decides which events a replay folds once per event, not once per event for every reducer" }
+      ]
+    },
+    {
       "id": "prompt-sources-released",
       "what": "一轮结束就释放这一轮的提示词来源，主进程内存不随轮数涨（78b8b86f）",
       "tests": [
@@ -299,7 +308,15 @@
       "what": "桌面主进程不加载、桌面端也不安装 Host 的代码：核对数据目录锁的三个函数在 @actspace/host-lock 里，它只引 JSONL 包的 writer-lease、process-start 两个入口（645044198）；找随包 nono 只加载沙箱包的 node-ports 入口（b28bb8a8b）。主进程到输入框能用时加载的脚本文件 267 → 202 个，第三方包只剩 ws，上限在 scripts/startup-budget.json 的 desktopMain；桌面端自己的 node_modules 59.0 MB → 23.3 MB",
       "tests": [
         { "file": "packages/host/host-lock/src/test/load.test.ts", "name": "loads four files besides shared contracts: no session journal, no storage, no Host" },
-        { "file": "scripts/test/desktop-runtime.test.mjs", "name": "the desktop app installs these 18 packages and no others: nothing of the Host, no model SDK" },
+        { "file": "scripts/test/desktop-runtime.test.mjs", "name": "the desktop app installs these 19 packages and no others: nothing of the Host, no model SDK" },
+        { "file": "scripts/test/platform.test.mjs", "name": "native: the desktop main process loads no more code before the composer is usable than the startup budget allows" }
+      ]
+    },
+    {
+      "id": "desktop-main-engine-driver-on-demand",
+      "what": "桌面主进程启动时不加载外部引擎驱动：main/engine-paths.ts 第一次读路径、检查所选文件时才 import() @actspace/engine-driver（23df53602）。主进程到输入框能用时加载的脚本文件 213 → 205 个，自己的代码 1,113,338 → 1,066,099 字节",
+      "tests": [
+        { "file": "apps/desktop/src/main/test/engine-paths-startup.test.ts", "name": "loads the engine driver when a path is first asked for, not when the handlers are registered" },
         { "file": "scripts/test/platform.test.mjs", "name": "native: the desktop main process loads no more code before the composer is usable than the startup budget allows" }
       ]
     },
@@ -330,6 +347,18 @@
         { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "stops the probe when the plugin unmounts, and refuses the call that waited for it" },
         { "file": "packages/shell/tool-pwsh/src/test/probe.test.ts", "name": "returns a cancelled call without waiting for the probe, and leaves the probe running for the calls that follow" },
         { "file": "packages/core/tool-runtime/src/test/runtime.test.ts", "name": "hands every resource extraction a signal that fires when the call is cancelled, so a contract that waits can stop" }
+      ]
+    },
+    {
+      "id": "process-start-probe-nonblocking",
+      "what": "查进程启动时间不卡住进程：拿写锁、核对 Host 身份用不阻塞的问法，和同步的那个跑同一条命令、同样地读结果；问本进程时，第一个答案回来之前的调用共用一次探测。Host 拿管理租约之前没有同步启动的子进程，Windows 上那两次 PowerShell 同时跑，就绪之前启动的别的子进程都在一张表里（性能清单「启动」S12，6f0562cf、8305b321、14e8dbeb）",
+      "tests": [
+        { "file": "packages/session/session-persistence-jsonl/src/test/process-start.test.ts", "name": "the probe that does not block runs the same command with the same limits and reads the answer the same way" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/process-start.test.ts", "name": "questions about this process that arrive before the first answer share one probe, and the answer is kept for every later caller" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/process-start.test.ts", "name": "taking a lease asks without blocking, about this process and about the holder it finds" },
+        { "file": "packages/session/session-persistence-jsonl/src/test/process-start-probes.test.ts", "name": "both probes give one start time for a live process, and none once it has exited" },
+        { "file": "packages/host/host-lock/src/test/launcher-probes.test.ts", "name": "the launcher takes its lock and verifies a Host's record without starting a child process synchronously" },
+        { "file": "scripts/test/platform.test.mjs", "name": "native: the Host starts no child process synchronously before it is ready; on Windows its two PowerShell launches run together and every other child is accounted for" }
       ]
     },
     {
@@ -381,11 +410,22 @@
     },
     {
       "id": "session-open-reads-once",
-      "what": "打开一个会话，JSONL 存储只把日志整份读一遍：拿写锁之前只看文件的最后一个字节，事件历史的字节索引和可写句柄的第一次 read() 都用拿到写锁之后的那一遍（4ac36e5e）。Host 打开一个会话读日志的遍数也钉住：整份两遍，事件超过 512 条时更早的那一段另外六遍（性能清单「启动」S11）",
+      "what": "打开一个会话，JSONL 存储只把日志整份读一遍：拿写锁之前只看文件的最后一个字节，事件历史的字节索引和可写句柄的第一次 read() 都用拿到写锁之后的那一遍（4ac36e5e）。Host 打开一个没存过摘要的会话读日志的遍数也钉住：整份两遍，事件超过 512 条时更早的那一段另外六遍（性能清单「启动」S11）",
       "tests": [
         { "file": "packages/session/session-persistence-jsonl/src/test/open-reads.test.ts", "name": "opening a writer reads the Journal once: its first read() and the history index need no further read" },
         { "file": "packages/session/session-persistence-jsonl/src/test/open-reads.test.ts", "name": "a read-only handle reads the Journal once to open, and again on every read()" },
         { "file": "scripts/test/session-open-scale.test.mjs", "name": "打开一个还没打开的会话：整份日志读两遍，留在内存里放不下的那部分另外再读六遍，不随日志变长多出一遍" }
+      ]
+    },
+    {
+      "id": "session-open-asks-kept-summary",
+      "what": "存过摘要、日志没再变的会话，打开之前要问的几件事（归哪个 Agent、是不是子 Agent 的会话、写请求能不能放行）从摘要里查，sessions.observe 先打开会话再读第一屏：Host 打开这样的会话只把日志整份读一遍（37cd2fc3）。没存过摘要的会话、桌面端点开会话、tasks.submit 还是两遍（性能清单「启动」S11）",
+      "tests": [
+        { "file": "packages/core/runtime/src/session/session-summaries.test.ts", "name": "what is asked about a Session before it is opened is answered from its kept summary: no Journal is read, and each answer is what inspect gives" },
+        { "file": "packages/core/runtime/src/session/session-summaries.test.ts", "name": "the answers follow the Journal: a summary older than its Journal is not used, an open Session answers from memory, a missing one is not found" },
+        { "file": "packages/host/agent-host/src/test/rpc.test.ts", "name": "admits a write on the Session's summary and does not read the whole Session for it" },
+        { "file": "packages/host/agent-host/src/test/rpc.test.ts", "name": "takes the task snapshot before the observed page, so the page is read from the Session the snapshot opened" },
+        { "file": "scripts/test/session-open-scale.test.mjs", "name": "存过摘要的会话重启后再打开：打开之前要问的几件事都从摘要里查，整份日志只读一遍" }
       ]
     }
   ]

@@ -8,6 +8,7 @@ import { useSourceDefinitions } from "../settings/source-meta";
 import { AllTile, PartyAvatar } from "./PartyAvatar";
 import { feedClick, feedLine, REPLY_STATE_LABEL, partyName, routeText, shortName, type FeedTag, type FeedTone, type ReplyState } from "./feed-model";
 import type { ReplyStage } from "../model/space-store";
+import { cn } from "../../ui/cn";
 
 const TAG_CLASS: Record<FeedTone, string> = { ok: "text-operational", warn: "text-warning", danger: "text-danger", muted: "text-text-muted" };
 const MAX_TO = 3;
@@ -21,7 +22,7 @@ function awaitingOf(detail: SpaceDetail, party: ResolvedParty): boolean {
 function TagLabel({ tag }: { tag: FeedTag }) {
   const Icon = tag.label === "等你决定" ? Hourglass : null;
   return (
-    <span className={`mr-1.5 inline-flex items-center gap-0.5 align-[1px] text-act-xxs font-medium ${TAG_CLASS[tag.tone]}`}>
+    <span className={cn("mr-1.5 inline-flex items-center gap-0.5 align-[1px] text-act-xxs font-medium", TAG_CLASS[tag.tone])}>
       {Icon ? <Icon size={11} aria-hidden="true" /> : null}
       {tag.label}
     </span>
@@ -32,7 +33,7 @@ function ReplyBadge({ state, error }: { state: ReplyState; error: string | undef
   const Icon = state === "pending" ? LoaderCircle : state === "sent" ? Check : X;
   const tone = state === "failed" ? "text-danger" : state === "sent" ? "text-operational" : "text-text-muted";
   return (
-    <span className={`ml-1.5 inline-flex items-center gap-0.5 align-[1px] text-act-xxs ${tone}`} title={error}>
+    <span className={cn("ml-1.5 inline-flex items-center gap-0.5 align-[1px] text-act-xxs", tone)} title={error}>
       <Icon size={11} className={state === "pending" ? "motion-safe:animate-spin" : ""} aria-hidden="true" />
       {REPLY_STATE_LABEL[state]}
     </span>
@@ -62,7 +63,7 @@ export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, st
   const previewMuted = line.solo || (event.type === "external" && (!event.entry.preview.trim() || event.entry.preview === "（早期记录，没有保存内容预览）"));
   return (
     <PlainButton
-      className={`group relative grid w-full grid-cols-[96px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-act-md px-1.5 py-2 transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer] ${fresh ? "space-row-fresh" : ""}`}
+      className={cn("group relative grid w-full grid-cols-[96px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-act-md px-1.5 py-2 transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer]", fresh && "space-row-fresh")}
       data-feed-row={event.key}
       title={line.solo ? undefined : full}
       onClick={() => onOpen(event)}
@@ -98,7 +99,7 @@ export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, st
           </span>
         </span>
       )}
-      <span className={`line-clamp-2 text-act-sm leading-normal [overflow-wrap:anywhere] ${previewMuted ? "text-text-faint" : "text-text-main"}`}>
+      <span className={cn("line-clamp-2 text-act-sm leading-normal [overflow-wrap:anywhere]", previewMuted ? "text-text-faint" : "text-text-main")}>
         {line.tag ? <TagLabel tag={line.tag} /> : null}
         {line.taskId ? (
           <span className="mr-1.5 inline-block rounded-act-sm border border-line bg-surface-subtle px-1 align-[1px] font-mono text-act-xxs leading-4 text-text-muted">{line.taskId}</span>

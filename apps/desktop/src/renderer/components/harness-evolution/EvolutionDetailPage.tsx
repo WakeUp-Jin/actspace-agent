@@ -6,6 +6,7 @@ import { EvolutionDetailBack } from "./EvolutionDetailBack";
 import { EvolutionMeta } from "./EvolutionTarget";
 import { NameBox, ReasonBox } from "./evolution-ui";
 import type { DetailInputMode } from "./EvolutionPending";
+import { cn } from "../ui/cn";
 
 const COLUMN_CLASS = "mx-auto w-full max-w-[856px] px-12 max-[600px]:px-4";
 
@@ -64,7 +65,7 @@ export function EvolutionDetailPage({
   return (
     <>
       <header className="shrink-0">
-        <div className={`${COLUMN_CLASS} flex items-center gap-3 pb-2 pt-6`}>
+        <div className={cn(COLUMN_CLASS, "flex items-center gap-3 pb-2 pt-6")}>
           <EvolutionDetailBack onBack={onBack} />
           <div className="min-w-0 flex-1" />
           {mode === null ? (
@@ -80,7 +81,7 @@ export function EvolutionDetailPage({
         {mode === "name" ? <div className={COLUMN_CLASS}><NameBox defaultName={edit.agentName ?? ""} className="mt-0 pb-3" onCancel={cancelInput} onSubmit={onApprove} /></div> : null}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={`${COLUMN_CLASS} pb-24 pt-4 max-[600px]:pb-16`}>
+        <div className={cn(COLUMN_CLASS, "pb-24 pt-4 max-[600px]:pb-16")}>
           <h1 className="m-0 text-act-xl font-semibold leading-snug tracking-tight text-text-main">{edit.title}</h1>
           <div className="mt-2.5">
             <EvolutionMeta edit={edit} size="sm" trailing="Harness 工程师提出" />

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
@@ -31,14 +31,15 @@ const WORKER_REPLY = "整理完成：三条要点已经列在下面。";
 
 type Seen = { sessionId: string | undefined; model: string; tools: string[]; userText: string };
 
+const text = (value: string) => ({ type: "done" as const, stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text" as const, text: value }] });
+const call = (name: string, args: unknown, id: string) => ({ type: "done" as const, stopReason: "tool-use", usage: EMPTY_LLM_USAGE, content: [{ type: "tool-call" as const, callId: id, name, arguments: JSON.stringify(args) }] });
+
 function scriptedAdapter(workerAgentName: string, seen: Seen[]) {
   return {
     adapterVersion: "space-e2e",
     dispatch: async (input: LlmAdapterDispatchInput) => (async function* () {
       const { request } = input;
       const names = request.tools.map(tool => tool.name);
-      const text = (value: string) => ({ type: "done" as const, stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text" as const, text: value }] });
-      const call = (name: string, args: unknown, id: string) => ({ type: "done" as const, stopReason: "tool-use", usage: EMPTY_LLM_USAGE, content: [{ type: "tool-call" as const, callId: id, name, arguments: JSON.stringify(args) }] });
       seen.push({ sessionId: request.sessionId, model: request.model, tools: names, userText: request.messages.filter(message => message.role === "user").map(message => JSON.stringify(message.content)).join("\n") });
       if (request.model === WORKER_MODEL && names.length > 0) { yield text(WORKER_REPLY); return; }
       if (request.model === COORDINATOR_MODEL && names.includes("message_agents")) {
@@ -178,8 +179,6 @@ function boardAdapter(workerAgentName: string, seen: BoardSeen[], gate: Promise<
     adapterVersion: "space-e2e-board",
     dispatch: async (input: LlmAdapterDispatchInput) => (async function* () {
       const { request } = input;
-      const text = (value: string) => ({ type: "done" as const, stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text" as const, text: value }] });
-      const call = (name: string, args: unknown, id: string) => ({ type: "done" as const, stopReason: "tool-use", usage: EMPTY_LLM_USAGE, content: [{ type: "tool-call" as const, callId: id, name, arguments: JSON.stringify(args) }] });
       const toolResults = request.messages.filter(message => message.role === "tool").length;
       seen.push({ sessionId: request.sessionId, model: request.model, tools: request.tools.map(tool => tool.name), text: JSON.stringify(request.messages), toolText: JSON.stringify(request.messages.filter(message => message.role === "tool")) });
       if (request.model === WORKER_MODEL) {
@@ -301,4 +300,72 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
     expect(item.model).toBe(PLAIN_MODEL);
     expect(item.tools.filter(name => SPACE_TOOL_NAMES_ALL.includes(name))).toEqual([]);
   }
+}, 90_000);
+
+it("looks up facts with explore, accepts blank add_member fields for both modes and assigns the work to a Space member", async () => {
+  await booted?.shutdown();
+  booted = undefined;
+  resetRuntimeProcessGuardForTest();
+  const dataRoot = await mkdtemp(join(tmpdir(), "actspace-space-members-"));
+  cleanup.push(dataRoot);
+  const workspace = join(dataRoot, "workspace");
+  await mkdir(workspace, { recursive: true });
+  const fact = "菜单只展示一次费用提示";
+  await writeFile(join(workspace, "menu.md"), fact);
+  const requests: LlmAdapterDispatchInput["request"][] = [];
+  const actions = [
+    call("agent", { agent_preset: "explore", description: "查菜单规范", prompt: "读取 menu.md，返回原文" }, "lookup"),
+    call("add_member", { agentId: "", name: "设计师", description: "交互设计", guidance: "只提交设计方案" }, "create"),
+    call("add_member", { agentId: "agt_main", name: "", description: "", guidance: "" }, "invite"),
+    call("assign_task", { to: "设计师", title: "设计菜单", detail: `${fact}。提交菜单草图，等审核` }, "assign"),
+  ];
+  booted = await boot(dataRoot, workspace, {
+    adapterVersion: "space-e2e-members",
+    dispatch: async ({ request }) => (async function* () {
+      requests.push(request);
+      // Coordinator and Worker share a model. Use their distinct tool sets to script each role.
+      const names = request.tools.map(tool => tool.name);
+      const results = request.messages.filter(message => message.role === "tool");
+      if (names.includes("add_member")) {
+        yield actions[results.length] ?? text("收到。");
+      } else if (names.includes("board_update")) {
+        yield text("草图已提交。");
+      } else if (names.includes("read_file") && !results.length) {
+        yield call("read_file", { path: "menu.md" }, "read-menu");
+      } else {
+        yield text(JSON.stringify(results).includes(fact) ? fact : "未找到规范");
+      }
+    })(),
+  });
+  const context = booted.context;
+  const spaces = getService(context, SPACE_SERVICE)!;
+  const view = getService(context, APPLICATION_AGENT_RUNTIME_VIEW)!;
+  const model = { model: COORDINATOR_MODEL, thinking: null };
+  const { space } = await spaces.create({ name: "成员派单", workDir: workspace, coordinatorModel: model });
+  const lead = space.coordinator.sessionId;
+  await new AgentApplication(context, "space-e2e").submitTask(lead, "members-1", "查菜单规范，新建设计师出草图等我审核，再拉入名册里的 ActSpace");
+  await view.runs.service.waitForIdle(lead);
+
+  const coordinator = requests.filter(request => request.sessionId === lead);
+  expect(coordinator[0]!.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["agent", "agent_fork", "add_member", "assign_task"]));
+  expect(JSON.stringify(coordinator[1]!.messages.filter(message => message.role === "tool"))).toContain(fact);
+  const system = JSON.stringify(coordinator[0]!.messages.filter(message => message.role === "system"));
+  expect(system).toContain("只读检索");
+  expect(system).toContain("不要改派给子智能体");
+  const members = (await spaces.get(space.id))!.members;
+  expect(members).toHaveLength(2);
+  expect(members).toContainEqual(expect.objectContaining({ agentId: "agt_main", addedBy: "coordinator", local: false }));
+  const designer = members.find(member => member.name === "设计师")!;
+  expect(designer).toMatchObject({ local: true, addedBy: "coordinator" });
+  const board = await getService(context, SPACE_BOARD_SERVICE)!.read(space.id);
+  expect(board.tasks).toMatchObject([{ title: "设计菜单", assignee: designer.agentId }]);
+  await until(() => requests.some(request => request.sessionId === designer.sessionId), "the new Worker's request");
+  await view.runs.service.waitForIdle(designer.sessionId);
+  await until(() => requests.some(request => request.sessionId === lead && JSON.stringify(request.messages).includes("草图已提交。")), "the designer's result notice");
+  await view.runs.service.waitForIdle(lead);
+  const worker = requests.find(request => request.sessionId === designer.sessionId)!;
+  expect(worker.model).toBe(COORDINATOR_MODEL);
+  expect(JSON.stringify(worker.messages)).toContain("提交菜单草图，等审核");
+  expect(JSON.stringify(worker.messages)).toContain(fact);
+  expect(JSON.stringify(worker.messages)).not.toContain("不要改派给子智能体");
 }, 90_000);

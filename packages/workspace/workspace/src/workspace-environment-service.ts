@@ -542,8 +542,10 @@ function sanitizeGitError(result: GitRunResult, workspaceRoot: string): string {
   if (result.timedOut) return "Git command timed out.";
   if (gitMissing(result)) return "Git is not available on this machine.";
   const raw = (result.stderr || result.stdout || result.startError?.code || "Git command failed.").trim();
+  // The pattern finds the literal `://` first and then looks back for the scheme. With the scheme written first
+  // (same meaning) the engine retries from every letter, which is quadratic on long output without whitespace.
   return raw
     .replaceAll(workspaceRoot, "<workspace>")
-    .replace(/([a-z][a-z0-9+.-]*:\/\/)([^\s/@]+)@/gi, "$1<redacted>@")
+    .replace(/:\/\/(?<=[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "://<redacted>@")
     .slice(0, 1_200) || "Git command failed.";
 }

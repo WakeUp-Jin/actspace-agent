@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { cx } from "./cx";
+import { cn } from "./cn";
 
 /**
  * 从触发处上方弹出的小菜单：绝对定位在最近的 relative 容器上方，不走 portal。
@@ -37,7 +37,7 @@ export function MenuOption({ selected, title, detail, onSelect, disabled = false
       aria-checked={selected}
       disabled={disabled}
       onClick={onSelect}
-      className={cx(selected && "bg-surface-subtle", "flex w-full items-center gap-3 rounded-act-md px-2.5 text-left transition-colors duration-(--motion-fast) hover:bg-hover-overlay active:bg-hover-overlay disabled:cursor-default disabled:opacity-50", detail ? "min-h-[52px] py-2" : "min-h-11")}
+      className={cn(selected && "bg-surface-subtle", "flex w-full items-center gap-3 rounded-act-md px-2.5 text-left transition-colors duration-(--motion-fast) hover:bg-hover-overlay active:bg-hover-overlay disabled:cursor-default disabled:opacity-50", detail ? "min-h-[52px] py-2" : "min-h-11")}
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate text-act-base">{title}</span>

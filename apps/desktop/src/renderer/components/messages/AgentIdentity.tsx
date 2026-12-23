@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, CircleExclamationPoint, LoaderCircle, Square } from "lucide-react";
 import { AGENT_AVATAR_COUNT, resolveModelSpecByApiModel, subagentAvatarNumber, subagentListStatusLabel, type MessageBlock, type SubagentListStatus } from "@actspace/shared";
 import { companionFor } from "../space/avatar/avatar-assets";
+import { cn } from "../ui/cn";
 import "./agent-activity.css";
 
 type AgentMessage = Extract<MessageBlock, { kind: "agent" }>;
@@ -33,7 +34,7 @@ const avatarSizeClass = { 18: "h-[18px] w-[18px] rounded-act-xs", 20: "h-5 w-5 r
 
 export function AgentAvatar({ identity, ordinal, size = 32 }: { identity: string; ordinal?: number; size?: 18 | 20 | 28 | 32 }) {
   return <img src={agentAvatarSource(identity, ordinal)} alt="" aria-hidden="true" draggable={false} width={size} height={size}
-    className={`shrink-0 bg-surface-subtle object-cover ${avatarSizeClass[size]}`} />;
+    className={cn("shrink-0 bg-surface-subtle object-cover", avatarSizeClass[size])} />;
 }
 
 const labels: Record<AgentMessage["status"], string> = { running: "运行中", completed: "已完成", failed: "失败", aborted: "已停止" };
@@ -43,12 +44,12 @@ const spinClass = "animate-spin text-operational motion-reduce:animate-none";
 /** 只有图标的状态：运行中转圈（绿色），其余跟随外层文字颜色。 */
 export function AgentStatusIcon({ status, size = 13 }: { status: AgentMessage["status"]; size?: number }) {
   const Icon = status === "running" ? LoaderCircle : status === "completed" ? Check : status === "failed" ? CircleExclamationPoint : Square;
-  return <Icon size={size} aria-hidden="true" className={`shrink-0 ${status === "running" ? spinClass : ""}`} />;
+  return <Icon size={size} aria-hidden="true" className={cn("shrink-0", status === "running" && spinClass)} />;
 }
 
 /** 对话卡片标题行右端的状态：固定宽度，状态切换时描述不跳。 */
 export function AgentStatus({ status }: { status: AgentMessage["status"] }) {
-  return <span className={`inline-flex w-[68px] shrink-0 items-center gap-1.5 whitespace-nowrap text-act-xs leading-snug ${status === "failed" ? "text-danger" : "text-text-muted"}`}>
+  return <span className={cn("inline-flex w-[68px] shrink-0 items-center gap-1.5 whitespace-nowrap text-act-xs leading-snug", status === "failed" ? "text-danger" : "text-text-muted")}>
     <AgentStatusIcon status={status} />
     {labels[status]}
   </span>;
@@ -56,7 +57,7 @@ export function AgentStatus({ status }: { status: AgentMessage["status"] }) {
 
 /** 右侧面板的状态：只写文字（可带耗时），不配图标；运行中文字为绿色。 */
 export function SubagentStatus({ status, duration }: { status: SubagentListStatus; duration?: string }) {
-  return <span className={`inline-flex shrink-0 items-center whitespace-nowrap tabular-nums ${status === "running" ? "text-operational" : status === "failed" ? "text-on-danger" : ""}`}>
+  return <span className={cn("inline-flex shrink-0 items-center whitespace-nowrap tabular-nums", status === "running" ? "text-operational" : status === "failed" && "text-on-danger")}>
     {subagentListStatusLabel(status)}{duration ? ` · ${duration}` : ""}
   </span>;
 }
@@ -68,8 +69,8 @@ export function SubagentStatus({ status, duration }: { status: SubagentListStatu
 export function ActivityLine({ text, animate, className }: { text: string; animate: boolean; className?: string }) {
   const [frame, setFrame] = useState({ text, previous: "", revision: 0 });
   if (frame.text !== text) setFrame({ text, previous: animate ? frame.text : "", revision: frame.revision + 1 });
-  if (!animate) return <span className={`truncate ${className ?? ""}`}>{text}</span>;
-  return <span className={`agent-activity-transition ${className ?? ""}`} title={frame.text}>
+  if (!animate) return <span className={cn("truncate", className)}>{text}</span>;
+  return <span className={cn("agent-activity-transition", className)} title={frame.text}>
     {frame.previous ? <span key={`old-${frame.revision}`} className="agent-activity-out" aria-hidden="true">{frame.previous}</span> : null}
     <span key={frame.revision} className={frame.previous ? "agent-activity-in" : undefined}>{frame.text}</span>
   </span>;

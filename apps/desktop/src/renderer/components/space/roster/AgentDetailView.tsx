@@ -17,6 +17,7 @@ import { modelLabelOf } from "./agent-model-options";
 import { engineOfAgent, unavailableText } from "./engine-agent";
 import { SpaceTime } from "../SpaceTime";
 import { isServerAgent, serverModelText, useServerAgentView } from "./server-agent";
+import { cn } from "../../ui/cn";
 
 const CHIP_CLASS = "inline-flex h-5 items-center whitespace-nowrap rounded-act-xs bg-surface-subtle px-1.75 text-act-xs text-text-muted";
 const PANEL_CLASS = "divide-y divide-line/60 overflow-hidden rounded-act-group border border-line bg-surface";
@@ -181,7 +182,7 @@ function DetailBody({ agent, detail, models, spaces, engineAvailable, notify, on
               {detail.config.bundles.length ? <span className="flex flex-wrap gap-1.5">{detail.config.bundles.map((name) => <span key={name} className={CHIP_CLASS}>{name}</span>)}</span> : <span className="text-text-faint">没有</span>}
             </KeyValue>
             <KeyValue label="context 文件">
-              {detail.config.contextFiles.length ? <span className="flex flex-wrap gap-1.5">{detail.config.contextFiles.map((name) => <code key={name} className={`${CHIP_CLASS} font-mono`}>{name}</code>)}</span> : <span className="text-text-faint">没有</span>}
+              {detail.config.contextFiles.length ? <span className="flex flex-wrap gap-1.5">{detail.config.contextFiles.map((name) => <code key={name} className={cn(CHIP_CLASS, "font-mono")}>{name}</code>)}</span> : <span className="text-text-faint">没有</span>}
             </KeyValue>
           </div>
           <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-act-xs text-text-muted">
@@ -196,7 +197,7 @@ function DetailBody({ agent, detail, models, spaces, engineAvailable, notify, on
 
       <Section title="名下的记录" aside={`${records.length} 条`}>
         <div className={PANEL_CLASS}>
-          {records.length === 0 ? <p className={`${ROW_CLASS} text-act-xs text-text-faint`}>还没有记录。</p> : null}
+          {records.length === 0 ? <p className={cn(ROW_CLASS, "text-act-xs text-text-faint")}>还没有记录。</p> : null}
           {records.map((record) => {
             const space = record.spaceId ? memberships.get(record.spaceId) : undefined;
             const summary = record.spaceId ? spaces.get(record.spaceId) : undefined;
@@ -206,7 +207,7 @@ function DetailBody({ agent, detail, models, spaces, engineAvailable, notify, on
             return (
               <PlainButton
                 key={record.sessionId}
-                className={`${ROW_CLASS} w-full transition-colors hover:bg-hover-overlay`}
+                className={cn(ROW_CLASS, "w-full transition-colors hover:bg-hover-overlay")}
                 onClick={() => (record.spaceId ? onOpenSpace(record.spaceId, agent.id) : onOpenSession(record.sessionId))}
               >
                 <span className="flex shrink-0 text-text-muted">{isWork ? <LayoutGrid size={14} aria-hidden="true" /> : <MessageSquare size={14} aria-hidden="true" />}</span>

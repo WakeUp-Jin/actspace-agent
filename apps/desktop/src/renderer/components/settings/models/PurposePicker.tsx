@@ -3,7 +3,8 @@ import { Check, ChevronDown } from "lucide-react";
 import type { ConnectionModelView, ConnectionView, PurposeBinding, ThinkingLevel } from "@actspace/shared";
 import type { ModelCatalog } from "../../../target/use-model-catalog";
 import { Popover, PopoverTrigger } from "../../ui/Popover";
-import { Button, cx } from "../../ui/Button";
+import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import {
   DROPDOWN_LABEL_CLASS,
   ModelPickerMenu,
@@ -85,7 +86,7 @@ export function PurposePicker({
         <button
           type="button"
           aria-label={`${purpose.label}模型`}
-          className={cx(
+          className={cn(
             "inline-flex h-7 max-w-[320px] items-center gap-1.5 whitespace-nowrap rounded-act-md pl-2.5 pr-2 text-act-sm transition-colors hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30 data-[state=open]:bg-hover-overlay max-[600px]:max-w-full",
             summary?.missing ? "text-on-danger" : "text-text-main",
           )}

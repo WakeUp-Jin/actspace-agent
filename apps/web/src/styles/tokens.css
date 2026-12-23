@@ -2,6 +2,7 @@
  * 来源：apps/desktop/src/renderer/styles/tokens.css 第 1–745 行（不含强调色调色板），2026-10-17 复制。
  * 改桌面 token 时同步这里；变量名保持 --act-* 不变（front-web-pwa客户端规范 §1）。
  * 不带轨迹页的类别色和 JsonTree 的语法色（--act-trajectory-*、--act-json-*）：Web 端没有这两处界面，要做时再从桌面同步。
+ * 不带桌面端的旧别名层（--text-soft、--radius-md 这类不带 act 前缀的变量）：那是给桌面端的存量 CSS 读的，Web 端的样式只读 --act-*。
  */
 :root {
   color: #20201e;
@@ -219,50 +220,6 @@
   --act-scrollbar-thumb-hover: rgba(146, 153, 164, 0.56);
   --act-scrollbar-thumb-subtle: rgba(146, 153, 164, 0.3);
   --act-scrollbar-thumb-subtle-hover: rgba(126, 133, 144, 0.46);
-
-  /*
-   * Legacy alias layer:
-   * old renderer styles still read unprefixed variables while slices migrate
-   * to Tailwind/theme tokens. Keep these aliases here so legacy CSS no longer
-   * needs to redeclare a second :root block.
-   */
-  --font-ui: var(--act-font-ui);
-  --font-display: var(--act-font-display);
-  --font-mono: var(--act-font-mono);
-
-  --color-bg: var(--act-color-bg);
-  --color-surface: var(--act-color-surface);
-  --color-surface-subtle: var(--act-color-surface-subtle);
-  --color-sidebar: var(--act-color-sidebar);
-  --color-sidebar-selected: var(--act-color-sidebar-selected);
-  --color-border: var(--act-color-border);
-  --color-border-strong: var(--act-color-border-strong);
-  --color-text: var(--act-color-text);
-  --color-text-muted: var(--act-color-text-muted);
-  --color-text-faint: var(--act-color-text-faint);
-  --color-text-subtle: var(--act-color-text-subtle);
-  --color-warning: var(--act-color-warning);
-  --color-danger: var(--act-color-danger);
-  --color-success: var(--act-color-success);
-
-  --surface: var(--color-surface);
-  --surface-soft: var(--color-surface-subtle);
-  --line: var(--color-border);
-  --line-strong: var(--color-border-strong);
-  --text: var(--color-text);
-  --text-soft: var(--color-text-muted);
-  --text-faint: var(--color-text-faint);
-  --success: var(--color-success);
-  --danger: var(--color-danger);
-
-  --radius-xs: var(--act-radius-xs);
-  --radius-sm: var(--act-radius-sm);
-  --radius-md: var(--act-radius-md);
-  --radius-lg: var(--act-radius-lg);
-  --radius-pill: var(--act-radius-pill);
-
-  --shadow-soft: var(--act-shadow-soft);
-  --shadow-popover: var(--act-shadow-popover);
 
   /*
    * z-index 分层（front-视觉token规范 §9）。组件用 z-(--act-z-*) 消费；

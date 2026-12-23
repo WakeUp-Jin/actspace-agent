@@ -5,6 +5,8 @@ import { Sheet } from "../Sheet";
 import { Button } from "../Button";
 import { ToastProvider, useToast } from "../Toast";
 
+afterEach(() => { vi.unstubAllGlobals(); });
+
 it("lets readers dismiss a persistent update prompt without refreshing", async () => {
   const run = vi.fn();
   function Prompt() {
@@ -37,7 +39,8 @@ function Nested() {
   );
 }
 
-it("only dismisses a bottom sheet for a deliberate downward swipe on its header", () => {
+it.each([false, true])("only dismisses a deliberate downward header swipe on narrow screens (wide=%s)", wide => {
+  vi.stubGlobal("matchMedia", () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
   const change = vi.fn();
   render(<Sheet open onOpenChange={change} title="审批"><p>审批内容</p></Sheet>);
   const swipe = (target: HTMLElement, x: number, y: number) => {
@@ -52,7 +55,8 @@ it("only dismisses a bottom sheet for a deliberate downward swipe on its header"
   swipe(title, 40, 20);
   expect(change).not.toHaveBeenCalled();
   swipe(title, 44, 190);
-  expect(change).toHaveBeenCalledExactlyOnceWith(false);
+  if (wide) expect(change).not.toHaveBeenCalled();
+  else expect(change).toHaveBeenCalledExactlyOnceWith(false);
 });
 
 it("closes only the top sheet on Escape and returns focus to the trigger", async () => {

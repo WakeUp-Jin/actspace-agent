@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { User, Users } from "lucide-react";
+import { cn } from "../../ui/cn";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
 import type { ResolvedParty } from "../model/space-selectors";
 import { SourceIcon, type SourceIconSize } from "./SourceIcon";
@@ -26,7 +27,7 @@ export const PartyAvatar = memo(function PartyAvatar({ party, spaceAvatar, size,
   switch (party.kind) {
     case "user":
       return (
-        <span className={`inline-grid shrink-0 place-items-center bg-surface-subtle text-text-muted ${TILE_CLASS[size]} ${className}`} aria-hidden="true">
+        <span className={cn("inline-grid shrink-0 place-items-center bg-surface-subtle text-text-muted", TILE_CLASS[size], className)} aria-hidden="true">
           <User size={ICON_PX[size]} />
         </span>
       );
@@ -34,7 +35,7 @@ export const PartyAvatar = memo(function PartyAvatar({ party, spaceAvatar, size,
       return <SourceIcon source={party.source} size={size} className={className} />;
     case "coordinator":
       return (
-        <span className={`relative inline-flex shrink-0 ${className}`}>
+        <span className={cn("relative inline-flex shrink-0", className)}>
           <SpaceAvatar avatar={spaceAvatar} size={size} />
           {awaiting ? <span className="absolute -bottom-px -right-px size-1.5 rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse" /> : null}
         </span>
@@ -47,7 +48,7 @@ export const PartyAvatar = memo(function PartyAvatar({ party, spaceAvatar, size,
 /** 「全部」图块：通知给全体时代替逐个成员头像，样式同用户图块。 */
 export function AllTile({ size, className = "" }: { size: SourceIconSize; className?: string }) {
   return (
-    <span className={`inline-grid shrink-0 place-items-center bg-surface-subtle text-text-muted ${TILE_CLASS[size]} ${className}`} aria-hidden="true">
+    <span className={cn("inline-grid shrink-0 place-items-center bg-surface-subtle text-text-muted", TILE_CLASS[size], className)} aria-hidden="true">
       <Users size={ICON_PX[size]} />
     </span>
   );

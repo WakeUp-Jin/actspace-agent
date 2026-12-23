@@ -7,6 +7,7 @@ import { englishLearningApi } from "../../api/english-learning";
 import { eventsApi } from "../../api/events";
 import { sessionsApi } from "../../api/sessions";
 import { settingsApi } from "../../api/settings";
+import { cn } from "../ui/cn";
 
 export const SPEECH_STATUS_LABELS: Record<EnglishLearningState["speechStatus"], string> = {
   idle: "等待新回答", unconfigured: "未配置语音", unsupported: "当前平台暂不支持语音播放",
@@ -85,7 +86,7 @@ export function EnglishLearningCapability({ onConfigure }: { onConfigure?: () =>
         <button type="button" aria-expanded={expanded} aria-controls="english-learning-details" onClick={() => setExpanded(!expanded)} className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-act-md bg-surface text-text-muted"><BookOpen size={19} /></span>
           <span className="min-w-0 flex-1"><span className="block text-act-sm font-medium text-text-main">英语辅助学习</span><span className="mt-0.5 block text-act-xs text-text-faint">让选定会话按英文、中文对照回答，并朗读英文。</span></span>
-          <ChevronDown size={15} className={`shrink-0 text-text-faint ${expanded ? "" : "-rotate-90"}`} />
+          <ChevronDown size={15} className={cn("shrink-0 text-text-faint", !expanded && "-rotate-90")} />
         </button>
         <Switch ariaLabel="开启英语辅助学习" checked={state?.enabled ?? false} disabled={!state || !selected || busy} onChange={(enabled) => { setExpanded(true); void change(enabled); }} />
       </div>
