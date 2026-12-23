@@ -21,16 +21,16 @@
 - `FileReference`：`relativePath`（POSIX、相对 session workspace、不以 `/` 开头、不含 `..`）+ `displayName`（仅展示，不是身份）。
 - `ResponseAnnotationReference`：`annotationId`、`assistantMessageId`（回复的 `MessageBlock.id`）、`selectedText`、`startOffset` / `endOffset`（「可批注可见文本」的 UTF-16 偏移，start < end）、`prefixContext` / `suffixContext`、可选 `comment`。
 - 上限（`COMPOSER_REFERENCE_LIMITS`）：文件引用 20 条、相对路径 1024 字符、显示名 255；批注 20 条、选中文本 8000 个码点、评论 2000 个码点、前后文各 64 个 UTF-16 码元。校验器会截短文件显示名。其余超限或格式错误按具体校验结果处理。
-- 持久化：用户消息以 surface content 块写入 journal，新增 `file-reference`、`response-excerpt` 两种块；模型文本由 `toLlmContent` 渲染（同一条消息的文件引用合并成一段），context 用量自动计入；旧 session 天然兼容，投影后 `MessageBlock.user` 多出 `fileReferences` / `responseAnnotations`。
+- 持久化：用户消息以 surface content 块写入 journal，引用是 `file-reference`、`response-excerpt` 两种块；模型文本由 `toLlmContent` 渲染（同一条消息的文件引用合并成一段），context 用量自动计入；旧 session 天然兼容，投影后 `MessageBlock.user` 多出 `fileReferences` / `responseAnnotations`。
 - 模型可见内容只有文件相对路径、选中原文和用户评论，不含内部消息 id、编号或 UI 文案；日志只记数量、长度和校验结果，不记引用正文。
 - [Host 提交入口](../../../packages/host/agent-host/src/plugins/tasks.ts)在导入附件和接纳任务前校验引用。文件必须位于已登记或发布的会话工作区内，检查路径、真实路径和普通文件类型。引用不授予读取权限，Agent 真正读取时仍走工具和审批。
 - Host 用 `agentMode ?? agentForm` 判断 Chat，拒绝文件引用，允许回复批注。批注使用独立的 `annotationId`（`ann_…`）。来源回复的 `assistantMessageId` 须为 `v2-<序号>`，对应本会话里的助手消息追加或替换事件。校验来源、长度和结构，不能据此推定所选字句已与原文逐字比对。
-- 校验器返回 `ComposerReferenceIssue`。Host 以 `FORBIDDEN` 携带问题代码，当前桌面提交链路没有将完整 issue 回传给表单。
+- 校验器返回 `ComposerReferenceIssue`。Host 以 `FORBIDDEN` 携带问题代码，桌面提交链路没有将完整 issue 回传给表单。
 - 普通草稿在内存里按会话隔离。提交后明确拒绝时恢复原会话的草稿。回执未知时，桌面会在 `localStorage` 保留待确认的提交，先核对接纳结果再处理。尚未加载源回复时保留批注，加载后再定位。
 
 ## 3. 回复批注（已实现）
 
-组件：`components/messages/ResponseSelectionMenu.tsx`、`ResponseAnnotationCommentPopover.tsx`、`ResponseAnnotationHighlights.tsx`、`ResponseAnnotationMarkers.tsx`、`useResponseAnnotationState.ts`、`response-annotation-text.ts`，Composer 侧 `composer/ResponseAnnotationPill.tsx`。
+组件在 `components/messages/` 下以 `ResponseSelection*`、`ResponseAnnotation*` 开头的文件，Composer 侧是 `composer/ResponseAnnotationPill.tsx`。
 
 ### 3.1 可批注范围
 
@@ -71,34 +71,14 @@
 
 ## 4. `@` 文件引用（目标设计，未实现）
 
-当前 Composer 用原生 `textarea`，`test/editor-poc.test.tsx` 仅验证编辑器可行性。输入框还没有 `@` 菜单或 `file_mention` 节点。启用前不在占位文案中提示「@ 引用文件」。下文是目标交互，进展见[技术债登记](../../exec-plans/tech-debt-tracker.md)。
+Composer 用原生 `textarea`，输入框没有 `@` 菜单或 `file_mention` 节点，`test/editor-poc.test.tsx` 仅验证编辑器可行性。启用前不在占位文案中提示「@ 引用文件」。下面是目标交互的产品要求，进展见[技术债登记](../../exec-plans/tech-debt-tracker.md)。
 
-### 4.1 编辑器
-
-- 用原生 ProseMirror（`prosemirror-model` / `state` / `view` / `keymap` / `history` / `commands`），不用 Tiptap，不在 `textarea` 里用正则替换实现 mention。
-- schema 只有 `paragraph` / `text` / `hard_break` / `file_mention`；Markdown 按原文输入和发送，不做所见即所得。发送与草稿用 `{ text, fileReferences }`，需要时用 `plainTextToDoc` 重建节点；mention 的纯文本降级为 `@relative/path`，不能作为身份。
-- `Composer.tsx` 外层布局、浮层互斥、模式 / 模型 / 发送保持不变；IME 组词期间不触发发送、菜单选择或历史输入。
-
-### 4.2 触发与菜单
-
-- 仅在编辑器可编辑、未 streaming、形态允许工作区上下文（Agent / Plan，不含 Chat）时启用。`@` 前是文首、空白或标点才打开；query 支持文件名、相对路径、中文，允许空格，用 query range 而不是字符串正则；第二个 `@`、Esc 关闭菜单并保留已输入文字。粘贴含 `@foo` 的文本不自动转成引用，只有显式选择建议项才创建节点。
-- 与 `/` 菜单互斥。菜单是 combobox / listbox（`aria-activedescendant`），焦点留在编辑器：↑↓ 循环，Enter / Tab 选中，Esc 只关菜单，hover 改 active、点击确认；加载中 / 无匹配 / 失败重试各有一行说明；最大高度受视口限制、内部滚动。
-- 每行：文件图标、文件名主标题、相对路径副标题（中段省略）；目录、大小、修改时间只在数据真实可用时显示。查询 debounce 约 100–200ms，旧结果不得覆盖新 query；workspace 切换清空旧结果。
-- 文件搜索在 main：`git ls-files -co --exclude-standard`，非 git 仓库退回有上限的 Node 遍历，按 workspace 缓存 30 秒，不依赖 PATH 上的 `rg`。范围只含当前 session workspace，V1 只引用文件，不引用目录。
-
-### 4.3 插入与编辑
-
-- 选择后用 transaction 替换 query range；主显示文件名，tooltip 显示相对路径；节点不可被光标拆开，Backspace / Delete 一次删整个节点，方向键整体跨过，复制得到 `@相对路径`，不可直接编辑路径（重新 `@` 选择）。
-- 文件被删除或 workspace 变化后历史 mention 仍显示，发送前由 main 重新解析，给出「文件不存在 / 不在当前工作区」的可解释错误并允许删除该 mention；草稿恢复同理。
-
-### 4.4 模式
-
-| 形态 / 模式 | `@` 菜单 | 发送语义 |
-| --- | --- | --- |
-| Agent | 可用 | 注册文件引用，Agent 按需读取 |
-| Plan | 可用 | 同上，Runtime 仍不允许写操作 |
-| Chat | 关闭 | 只有用户附件，不读工作区 |
-| streaming | 关闭 | 等当前 run 完成 |
+- **触发。** 仅在编辑器可编辑、未 streaming、形态允许工作区上下文（Agent / Plan，不含 Chat）时启用。`@` 前是文首、空白或标点才打开菜单；第二个 `@`、Esc 关闭菜单并保留已输入文字。粘贴含 `@foo` 的文本不自动转成引用，只有显式选择建议项才创建引用。IME 组词期间不触发菜单选择或发送。
+- **与 `/` 菜单互斥。** 焦点留在编辑器，↑↓ 循环，Enter / Tab 选中，Esc 只关菜单。加载中、无匹配、失败重试各有一行说明。旧结果不得覆盖新 query；workspace 切换清空旧结果。
+- **只带相对路径，不读内容。** 引用只含当前 session workspace 里的文件，不引用目录。文件搜索和发送前的校验都在本机或远端 Host（工作区插件），写成服务协议方法，main 只转发，见 [preload bridge 规范](front-preload-bridge与mock规范.md)。不在 `textarea` 里用正则替换实现 mention；mention 的纯文本降级为 `@相对路径`，不能作为身份。
+- **插入后是一个整体。** 主显示文件名，tooltip 显示相对路径；不可被光标拆开，Backspace / Delete 一次删整个引用，复制得到 `@相对路径`，不可直接编辑路径（重新 `@` 选择）。
+- **失效处理。** 文件被删除或 workspace 变化后历史引用仍显示，发送前由 Host 重新解析，给出「文件不存在 / 不在当前工作区」的可解释错误并允许删除该引用；草稿恢复同理。
+- **模式。** Agent 和 Plan 可用（Plan 下 Runtime 仍不允许写操作）；Chat 关闭，只有用户附件，不读工作区；streaming 时关闭，等当前 run 完成。
 
 ## 5. 不做
 

@@ -1,6 +1,6 @@
 /**
  * GitHub 提示框 `> [!NOTE]` 的类型、中文标签和语义色，「文档」编辑器和聊天区共用。
- * 规则见 front-Markdown编辑与渲染规范.md §5、front-聊天区Markdown渲染规范.md §5.3。
+ * 规则见 front-Markdown编辑与渲染规范.md「预览模式：逐元素规则」、front-聊天区Markdown渲染规范.md「提示框」。
  */
 
 export type CalloutType = "note" | "tip" | "important" | "warning" | "caution";

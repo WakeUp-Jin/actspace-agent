@@ -1,6 +1,6 @@
 # 文档清理：修正与精简
 
-- 状态：执行中，下一个是任务 05。
+- 状态：执行中，下一个是任务 06。
 - 分支：`文档清理`，PR [#260](https://github.com/WakeUp-Jin/actspace-agent/pull/260)，目标 `main`。
 - 执行方式：一个执行者，一个任务接一个任务。不并行，不开子智能体。
 
@@ -35,7 +35,7 @@
 | [x] | [02 事件会话与投影](02-事件会话与投影.md) | 10 份 | 178,487 | 136,421 | `45c2a0a2e` |
 | [x] | [03 运行时架构与会话行为](03-运行时架构与会话行为.md) | 16 份 | 184,374 | 160,762 | `48943e1cc` |
 | [x] | [04 自进化](04-自进化.md) | 16 份 | 262,694 | 220,599 | `cbb2fbb6e` |
-| [ ] | [05 前端聊天](05-前端聊天.md) | 8 份 | 202,073 | | |
+| [x] | [05 前端聊天](05-前端聊天.md) | 8 份 | 202,073 | 184,728 | `PENDING` |
 | [ ] | [06 前端页面与视觉](06-前端页面与视觉.md) | 8 份 | 186,592 | | |
 | [ ] | [07 前端布局与接入](07-前端布局与接入.md) | 11 份 | 193,532 | | |
 | [ ] | [08 Space后端](08-Space后端.md) | 12 份 | 199,505 | | |
@@ -106,6 +106,8 @@
 | 03 | 15 | 临时（ephemeral）会话没有在 Session Header 或诊断里留标记，只有 CLI 结果带 `persistent`，见 `packages/session/session-journal/src/header.ts`、`session-controller.ts` 的 `createEphemeral`。要不要补由用户定 |
 | 03 | 15 | 设置服务只校验 `media.speech.model` 是字符串，不按 `SPEECH_MODELS` 白名单校验，任意值会发给 MiniMax，见 `packages/settings/settings/src/store.ts` |
 | 03 | 15 | `actspace-agent pair` 的输出仍提示「也可以手填地址和配对码」，桌面端已经没有手填表单，见 `apps/cli/src/runtime-v2/seed-command.ts` |
+| 05 | 15 | 一轮步数打满（`step-limit`）后消息队列暂停，文档已按代码现状改（`packages/core/agent-service/src/task-projection.ts` 的 finish 分支）。如果产品要求是不暂停，那是代码缺陷，要用户定 |
+| 05 | 15 | 渲染端源码注释里引用两份 Markdown 规范的章节号多数已对不上（`markdown-editor/core/` 下的 `mermaid.ts`、`inline*.ts`、`keymap.ts`、`outline.ts`，`messages/markdown/` 下的 `smooth-text.ts`、`sanitize-schema`、`lazy-plugins`，`mock/docs-fixture.ts`），这次只改了 `markdown-common/callouts.ts` 和 `paths.ts`。其余应改成按节名引用 |
 
 ## 风险
 
