@@ -1,8 +1,8 @@
 # 性能与内存约定
 
-这份约定来自 2026-11 的内存排查。运行一次 Agent，主进程短时间内分配了好几 GB，面板内存冲到 2～3 GB。逐处看，每段代码都是「功能正确」的；问题出在一类写法：**工作量跟着会话长度增长，又放在每次请求、每个流式片段、每帧这样的高频路径上反复执行**。会话短的时候测不出来，会话一长就成倍放大。
+这份约定防的是一类写法：**工作量跟着会话长度增长，又放在每次请求、每个流式片段、每帧这样的高频路径上反复执行**。逐处看每段代码都功能正确，会话短的时候也测不出来，会话一长就成倍放大，主进程短时间内能分配好几 GB。
 
-排查过程和数字见 [性能待办](../exec-plans/perf-backlog.md) 的「已完成」一节。工具见 [内存采样工具](../tools/heap-monitor/README.md)。
+排查过程和数字见[性能待办](../exec-plans/perf-backlog.md)的「已完成」一节，工具见[内存采样工具](../tools/heap-monitor/README.md)。
 
 ## 1. 先认出高频路径
 
@@ -36,7 +36,7 @@
 
 只在低频路径上（打开会话、导出、恢复、用户点击一次的操作）允许整份读。写的时候在调用处注释说明为什么允许，静态检查（第 8 条）会要求这条注释。新写一处这样的注释（`perf-allow: 理由`）是给检查加了一个例外，先得到用户同意：PR 上的「守卫数据检查」会把它列出来。
 
-允许整份读，不是允许读很多遍。同一次操作里有几处都要整份日志，就共用一次读出来的结果。打开一个会话读几遍由 `scripts/test/session-open-scale.test.mjs` 数着（先 `pnpm build:deps`，随 `pnpm test` 运行）：存过摘要、日志没再变的会话整份一遍，没存过摘要的两遍，事件超过 512 条时更早的那一段另外六遍，再多出一遍就失败。每一遍各是谁读的、为什么还没合并，见[性能待办](../exec-plans/perf-backlog.md)的 S11；往打开会话的路径上加一处要全部事件的代码之前先看那一条。打开之前只想知道会话归谁、归不归 Space、工作目录在哪这类摘要里有的事，问 `sessionSummary`（Runtime 里是 `summaryOf`），不要用 `inspectSession`：后者在会话没打开时把日志整份读一遍、折叠一遍。
+允许整份读，不是允许读很多遍。同一次操作里有几处都要整份日志，就共用一次读出来的结果。打开一个会话读几遍由 `scripts/test/session-open-scale.test.mjs` 数着（先 `pnpm build:deps`，随 `pnpm test` 运行），再多出一遍就失败。每一遍各是谁读的、为什么还没合并，见[性能待办](../exec-plans/perf-backlog.md)的 S11；往打开会话的路径上加一处要全部事件的代码之前先看那一条。打开之前只想知道会话归谁、归不归 Space、工作目录在哪这类摘要里有的事，问 `sessionSummary`（Runtime 里是 `summaryOf`），不要用 `inspectSession`：后者在会话没打开时把日志整份读一遍、折叠一遍。
 
 允许整份读，也不是允许用时跟着日志长度的平方涨。把整份日志过一遍的代码（回放、折叠、导出），每条事件摊到的工作量不能跟着「前面已经有多少条」涨：不要每处理一条事件，就把累计的状态整份复制、整份排序或者整份校验一遍；整串处理完再做一次。逐条折叠的 reducer（投影定义的 `apply`）做不到这一点时，给它配一个一次处理整串事件的入口（`applyMany`），并用测试钉住两条路的结果一样。回放读模型由 `packages/core/runtime/src/projection/read-model-replay.scale.test.ts` 数着。
 
@@ -56,7 +56,7 @@
 
 - 缓存键用版本号（例如 `gen:count:lastSeq`、`throughJournalSeq`），不要用整份内容算哈希或 `JSON.stringify`。
 - 每个缓存写明上限和淘汰方式；按会话存的缓存在会话关闭时释放。
-- 已经结束、不会再变的结果（子 Agent 结束后的模型、用量）可以记住，不再重读。
+- 已经结束、不会再变的结果（子 Agent 结束后的模型、用量）可以记住，不用重读。
 
 ## 6. 轮询有下限，没变化就不重算
 
@@ -79,12 +79,12 @@
 | 手段 | 什么时候用 | 命令 |
 |---|---|---|
 | 静态检查 | 每次提交。扫描整份读日志和深拷贝的写法；超出基线的文件报错，不在高频路径上的要写注释说明 | `pnpm check:hot-path-reads` |
-| 规模测试 | 改了第 1 条里的任何路径。合成 1k 条和 10k 条事件的会话，断言读日志的条数、解析行数、拷贝次数不随规模增长。只计数，不计时 | 随 `pnpm test` 运行；写法见 [测试约定](#规模测试的写法) |
-| 启动读取 | 每次提交。合成会话多、会话长的数据目录，各把 Host 真的启动一次，它到报告就绪为止读的文件数和字节数不随会话的个数和长度变；重启后第一次列会话，每个会话读的日志不随会话变长（第 11 条） | 随 `pnpm test` 运行；单独看用 `node --test scripts/test/host-startup-scale.test.mjs`、`node --test scripts/test/session-list-scale.test.mjs`（先 `pnpm build:deps`） |
-| 覆盖检查 | 每次提交。核对 `scripts/scale-test-coverage.json`：高频入口都登记了对应的 `*.scale.test.ts`，每个规模测试都比较 1k 与 10k、用读取计数、不计时；静态检查基线里仍整份读日志的文件要么有规模测试，要么列在 `pending` 并写明原因 | `pnpm check:scale-tests` |
+| 规模测试 | 改了第 1 条里的任何路径。合成 1k 条和 10k 条事件的会话，断言读日志的条数、解析行数、拷贝次数不随规模增长。只计数，不计时 | 随 `pnpm test` 运行；写法见[规模测试的写法](#规模测试的写法) |
+| 启动读取 | 每次提交。Host 启动到就绪、重启后第一次列会话读的数据不随会话的个数和长度变（第 11 条） | 随 `pnpm test` 运行；单独看用 `node --test scripts/test/host-startup-scale.test.mjs`、`node --test scripts/test/session-list-scale.test.mjs`（先 `pnpm build:deps`） |
+| 覆盖检查 | 每次提交。核对 `scripts/scale-test-coverage.json` 的登记和规模测试的写法（见下一小节） | `pnpm check:scale-tests` |
 | 守卫清单 | 每次提交。核对 `scripts/perf-guards.json`：每项做完的优化登记的守卫测试都还在、没有被跳过（第 9 条） | `pnpm check:perf-guards` |
-| 启动预算 | 每次提交。真的启动一次 Host，把渲染端和 Web 各构建一次，启动时加载的代码不超过 `scripts/startup-budget.json`（第 10 条）。桌面主进程要启动真实的 Electron，在 CI 里量 | 随 `pnpm test` 运行；单独看用 `pnpm check:startup-budget`。桌面主进程：CI 的「构建与原生验证」，本地用 `node scripts/check-startup-budget.mjs --desktop-main` |
-| 守卫数据 | 每个 PR。上面几项的基线、清单和预算只能收紧：和目标分支比，被放宽就失败并列出放宽了什么，用户加标签后放行。新写一处 `perf-allow`、检查脚本的例外名单多一项、`test:scripts` 少跑一项检查也算放宽（[CI/CD 说明](../CICD.md#守卫数据检查)） | PR 上的「守卫数据检查」；本地先看用 `pnpm check:guard-data` |
+| 启动预算 | 每次提交。启动时加载的代码不超过 `scripts/startup-budget.json`（第 10 条） | 随 `pnpm test` 运行；单独看用 `pnpm check:startup-budget`。桌面主进程在 CI 的「构建与原生验证」里量 |
+| 守卫数据 | 每个 PR。上面几项的基线、清单和预算只能收紧，放宽要用户加标签放行；什么算放宽见 [CI/CD 说明](../CICD.md#守卫数据检查) | PR 上的「守卫数据检查」；本地先看用 `pnpm check:guard-data` |
 | 实机采样 | 大改动之后，或者用户反馈卡顿、内存高的时候。按函数统计分配了多少 MB，和上一轮对比 | [内存采样工具](../tools/heap-monitor/README.md) |
 
 ### 规模测试的写法
@@ -126,20 +126,20 @@
 
 - 量的是个数和字节数，和机器无关。耗时和内存只打印出来参考，不比对。字节数是没压缩的大小，和 `pnpm build` 时 Vite 打印的是同一个数（Vite 按 1 kB = 1000 字节显示，这个脚本的提示按 1 KB = 1024 字节显示）。
 - 启动路径上多了第三方包、任何一个数超过上限、只该有一份的库出现了两份，测试失败。前端的首屏变大，先查是什么变大了，常见的三种是同一个库装了两个版本、只该懒加载的代码被首屏静态 import、包的根入口把生成的数据带了进来，查法见[什么会让代码留在生产包](../learnings/2026-10/20261006-dev-only-code-out-of-bundle.md)第 4、5 节。然后把启动时用不到的代码改成用到时再 `await import()`，渲染端的整页组件放进 `lazy-pages.tsx`。确实必须在启动时加载的，手改预算，并在 PR 说明里写明多出来的是什么。放宽预算和放宽守卫一样，要用户同意：上限变大、`externalPackages` 变多、`lazyChunks` 变少、`singleCopy` 少了一个库或换了文字，同样由「守卫数据检查」拦住。
-- 上限比写入时的数多留 5%；两个前端的首屏 JS 只留了 3%（渲染端 1,780,000 字节，Web 610,000 字节）。做完优化后跑 `node scripts/check-startup-budget.mjs --tighten`，把上限收紧到当前的数加 5%，已经比这更紧的不动。`--list` 列出 Host 各个包、前端首屏各个文件占多少，用来找是谁变大了。
+- 上限比写入时的数多留 5%，两个前端的首屏 JS 只留 3%。做完优化后跑 `node scripts/check-startup-budget.mjs --tighten`，把上限收紧到实测的数加 5%，已经比这更紧的不动。`--list` 列出 Host 各个包、前端首屏各个文件占多少，用来找是谁变大了。
 - 预算只在 Linux 上比对（CI 跑的平台）；别的平台上换行符不同，字节数不一样。
-- 桌面主进程那一份在两个地方量，用的是同一条用例、同一份上限：[工程 CI](../../.github/workflows/ci.yml) 的 `changes` 输出 `code=true` 时，在「构建与原生验证」中从源码启动 Linux 版本测量。只改普通文档的 PR 可能跳过这个任务。发布流程校验 Linux 安装包时，用解开的安装包再测一次（`scripts/desktop-release.mjs verify`）。本地的 `pnpm test` 不量它。要在本地看，先 `pnpm --filter @actspace/desktop build`，再跑 `node scripts/check-startup-budget.mjs --desktop-main`（可以加 `--list`、`--tighten`）；Linux 上没有显示环境时前面加 `xvfb-run -a`。
+- 桌面主进程那一份在两个地方量，用的是同一条用例、同一份上限：[工程 CI](../../.github/workflows/ci.yml) 的「构建与原生验证」从源码启动 Linux 版本量一次（只改文档的 PR 会跳过这个任务），发布流程校验 Linux 安装包时用解开的安装包再量一次（`scripts/desktop-release.mjs verify`）。本地的 `pnpm test` 不量它。要在本地看，先 `pnpm --filter @actspace/desktop build`，再跑 `node scripts/check-startup-budget.mjs --desktop-main`（可以加 `--list`、`--tighten`）；Linux 上没有显示环境时前面加 `xvfb-run -a`。
 
 ## 11. 启动到就绪读的数据不随数据量增长
 
 数据目录只会越来越大：会话越来越多，每个会话越来越长。桌面端要等 Host 报告就绪才拿到它的端口、才连得上它，所以 Host 从启动到报告就绪读的东西不能跟着数据目录涨。
 
 - 就绪之前不逐个打开会话，不读会话日志。启动时要核对每个会话的某件事，就挪到就绪之后在后台做；或者把要核对的东西另记成一个小文件，启动时只读它。
-- `scripts/test/host-startup-scale.test.mjs` 每次都真的量：会话从 100 个加到 1,000 个，把 3 个会话各从 1,000 条事件加到 10,000 条，带附件的会话也从 100 个加到 1,000 个，前后各把 Host 启动一次，两次读的文件数和字节数要一模一样。不一样就失败，并按文件种类列出多读了什么。
+- `scripts/test/host-startup-scale.test.mjs` 每次都真的量：把会话数、会话长度、带附件的会话数各放大十倍，前后各把 Host 启动一次，两次读的文件数和字节数要一模一样。不一样就失败，并按文件种类列出多读了什么。
 - 数的是 Host 进程（连同它的工作线程和 fork 出来的 Node 子进程）经 `node:fs` 读了哪些文件、各多少字节，不量毫秒。数不到的有三样：原生代码自己读的文件（SQLite）、列目录、`stat`。往启动路径上加这三样里会跟着数据量涨的工作，测试发现不了，在 PR 说明里写清楚它和什么成正比。
-- 就绪之后第一次列会话也一样，不能把每个会话的日志再整份读一遍。每次启动都要用、又只能从整份日志算出来的东西（会话列表的摘要），连同它是从日志的哪个版本算的一起存进 `cache/`；下次启动先问存储日志现在是哪个版本（`SessionStorage.fingerprint`，JSONL 读末尾 4 KiB），一样就直接用，不一样才重读。存的时候守两条：只在结果确实是从那个版本算出来时才配对；结果里不放依赖别的会话的字段（子会话显示的所有者来自父会话，用的时候再解析）。`scripts/test/session-list-scale.test.mjs` 每次都真的量：3 个会话各从 1,000 条事件加到 10,000 条，重启后第一次 `sessions.list` 每个会话只读日志末尾一块，第一次 `sessions.browse` 只读日志的头尾，前后读的字节一模一样。它管的是重启之后；没有存过摘要的第一次（新装、删了 `cache/`、升级后投影版本变了）仍然整份读，见[性能待办](../exec-plans/perf-backlog.md)「启动」S8。
+- 就绪之后第一次列会话也一样，不能把每个会话的日志再整份读一遍。每次启动都要用、又只能从整份日志算出来的东西（会话列表的摘要），连同它是从日志的哪个版本算的一起存进 `cache/`；下次启动先问存储日志现在是哪个版本（`SessionStorage.fingerprint`，JSONL 读末尾 4 KiB），一样就直接用，不一样才重读。存的时候守两条：只在结果确实是从那个版本算出来时才配对；结果里不放依赖别的会话的字段（子会话显示的所有者来自父会话，用的时候再解析）。`scripts/test/session-list-scale.test.mjs` 每次都真的量：会话变长十倍，重启后第一次 `sessions.list` 每个会话只读日志末尾一块，第一次 `sessions.browse` 只读日志的头尾，前后读的字节一模一样。它管的是重启之后；没有存过摘要的第一次（新装、删了 `cache/`、升级后投影版本变了）仍然整份读，见[性能待办](../exec-plans/perf-backlog.md)「启动」S8。
 - 计数本身有两条用例核对：每种读法都数到、而且只数一次；Host 打开一个会话时，读它的日志被数到了。这两条失败，先查 `scripts/test/fixtures/read-trace-hook.mjs` 是不是漏数或者数重了（Node 换了 `fs` 的内部实现就会这样），不是产品变慢了。
-- 附件是「另记成一个小文件」的例子（[性能待办](../exec-plans/perf-backlog.md)已完成的「启动 S7」）。启动时要核对每个附件绑定的那次提交还在不在任务账本里，原来是把每个附件的会话都打开一遍。现在哪些附件还要核对记在 `host-uploads/unsettled.json`，提交被接纳后就从里面拿掉，启动时只读名单上的。这种名单只许多记、不许漏记：先把附件写进名单，再写让它变得需要核对的状态。升级前的数据没有名单，头一次启动全部核对一遍再写出名单，测试里另有一条守着「核对过一遍之后不再读」。
+- 附件是「另记成一个小文件」的例子：哪些附件还要核对绑定的提交，记在 `host-uploads/unsettled.json`，提交被接纳后从里面拿掉，启动时只读名单上的。这种名单只许多记、不许漏记：先把附件写进名单，再写让它变得需要核对的状态。没有名单的旧数据头一次启动全部核对一遍再写出名单，测试里另有一条守着「核对过一遍之后不用再读」。
 
 ## 自检
 

@@ -1,6 +1,6 @@
 # Preload bridge 与 Mock 规范
 
-验证方式（mock 场景表）见[前端验证约定](../../FRONTEND_VERIFICATION.md)。
+验证方式见[前端验证约定](../../FRONTEND_VERIFICATION.md)，mock 场景表在 [mock 目录的 README](../../../apps/desktop/src/renderer/mock/README.md)。
 
 renderer 与 Electron main 之间只有一条通道：`window.actspace`。它的全部成员由一份契约生成，preload、main、mock 和测试都以这份契约为准。
 
@@ -106,7 +106,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 - **场景**（`mock/scenarios/`）：
   - 场景只写种子数据，必要时覆盖少量 handler，例如流式场景在首次 `getPage` 时开始回放；
   - 固定种子便于截图。侧栏、子 Agent、Space 等场景还会读取当前时间，复现时注明进入时机和推送设置。
-  - 新增场景：加进 `MockScenario` 类型和 `MOCK_SCENARIOS`，在场景文件顶部写一行说明它覆盖什么，并同步更新[前端验证约定](../../FRONTEND_VERIFICATION.md)的场景表；
+  - 新增场景：加进 `MockScenario` 类型和 `MOCK_SCENARIOS`，在场景文件顶部写一行说明它覆盖什么，并同步更新 [mock 目录 README](../../../apps/desktop/src/renderer/mock/README.md) 的场景表；
   - mock 不是产品状态的证明：真实文件系统、持久化、远端 Host、模型调用只能在 Electron 下验证。
 
 ## 8. 测试约定
