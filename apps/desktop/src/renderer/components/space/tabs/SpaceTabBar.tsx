@@ -8,6 +8,7 @@ import { COORD_TAB, STATUS_LABEL, tabDot, type TabDot, type TabKey } from "../mo
 import { selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
 import { SpaceTabMenu } from "./SpaceTabMenu";
 import { useTabOverflow } from "./use-tab-overflow";
+import { cn } from "../../ui/cn";
 
 // 选中样式向右栏标签靠（RightPanelTabStrip）：30px 高、rounded-act-md、选中 bg-surface-subtle。
 const NO_DRAG = "[-webkit-app-region:no-drag]";
@@ -46,7 +47,7 @@ type TabProps = {
 const MemberTab = memo(function MemberTab({ spaceId, tabKey, name, avatar, local, status, active }: TabProps) {
   const dot = tabDot(status);
   return (
-    <div data-tab-id={tabKey} data-active={active} className={`${TAB_CLASS} ${active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}>
+    <div data-tab-id={tabKey} data-active={active} className={cn(TAB_CLASS, active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS)}>
       <button type="button" role="tab" aria-selected={active} className={TAB_BODY_CLASS} onClick={() => viewActions.activateTab(spaceId, tabKey)}>
         <AgentAvatar id={tabKey} avatar={avatar} size={18} local={local} working={status === "working"} />
         <span className="min-w-0 truncate">{name}</span>
@@ -66,7 +67,7 @@ const MemberTab = memo(function MemberTab({ spaceId, tabKey, name, avatar, local
 const CoordTab = memo(function CoordTab({ spaceId, spaceAvatar, status, active }: { spaceId: string; spaceAvatar: number; status: MemberStatus; active: boolean }) {
   const dot = tabDot(status);
   return (
-    <div data-tab-id={COORD_TAB} data-active={active} className={`${TAB_CLASS} ${active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}>
+    <div data-tab-id={COORD_TAB} data-active={active} className={cn(TAB_CLASS, active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS)}>
       <button type="button" role="tab" aria-selected={active} className={TAB_BODY_CLASS} onClick={() => viewActions.activateTab(spaceId, COORD_TAB)}>
         <SpaceAvatar avatar={spaceAvatar} size={18} />
         <span className="min-w-0 truncate font-semibold">协调 Agent</span>
@@ -95,7 +96,7 @@ export function SpaceTabBar({ spaceId }: { spaceId: string }) {
   return (
     <div role="tablist" aria-label="Space 标签" className="flex h-full min-w-0 items-center gap-0.5">
       <CoordTab spaceId={spaceId} spaceAvatar={detail.space.avatar} status={detail.coordinator.status} active={active === COORD_TAB} />
-      <div ref={stripRef} className={`scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto ${FADE_CLASS[fade]}`}>
+      <div ref={stripRef} className={cn("scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto", FADE_CLASS[fade])}>
         {members.map((member) => (
           <MemberTab key={member.agentId} spaceId={spaceId} tabKey={member.agentId} name={member.name} avatar={member.avatar} local={member.local} status={member.status} active={active === member.agentId} />
         ))}

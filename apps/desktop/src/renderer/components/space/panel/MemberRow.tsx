@@ -6,6 +6,7 @@ import { AgentAvatar } from "../avatar/AgentAvatar";
 import { ServerTag } from "../roster/ServerTag";
 import { TemporaryTag } from "../roster/TemporaryTag";
 import { engineOfAgentId } from "../roster/engine-agent";
+import { cn } from "../../ui/cn";
 
 export type MemberRowProps = {
   /** 成员对象的引用只在它自己变化时才变（applyMemberStatus 保证），memo 才有用。 */
@@ -43,7 +44,7 @@ export const MemberRow = /* @__PURE__ */ memo(function MemberRow({ member, line,
       data-row={member.agentId}
       aria-current={current}
       title={member.name}
-      className={`space-row-flip group flex h-9 w-full min-w-0 items-center gap-2 rounded-act-md py-0 pl-2 pr-1.5 text-left transition-colors duration-(--motion-fast) hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [cursor:pointer] ${current ? "bg-selected" : ""} ${fresh ? "space-row-fresh" : ""}`}
+      className={cn("space-row-flip group flex h-9 w-full min-w-0 items-center gap-2 rounded-act-md py-0 pl-2 pr-1.5 text-left transition-colors duration-(--motion-fast) hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [cursor:pointer]", current && "bg-selected", fresh && "space-row-fresh")}
       onClick={open}
       onKeyDown={onKeyDown}
     >
@@ -51,7 +52,7 @@ export const MemberRow = /* @__PURE__ */ memo(function MemberRow({ member, line,
         id={member.agentId} avatar={member.avatar} size={22} local={member.local}
         working={member.status === "working"} awaiting={member.status === "awaiting-decision"} off={server?.off === true}
       />
-      <span className={`max-w-[46%] shrink overflow-hidden text-ellipsis whitespace-nowrap text-act-sm text-text-main ${member.status === "has-result" ? "font-semibold" : "font-medium"}`}>
+      <span className={cn("max-w-[46%] shrink overflow-hidden text-ellipsis whitespace-nowrap text-act-sm text-text-main", member.status === "has-result" ? "font-semibold" : "font-medium")}>
         {member.name}
       </span>
       {engineOfAgentId(member.agentId) ? <TemporaryTag /> : null}
@@ -59,7 +60,7 @@ export const MemberRow = /* @__PURE__ */ memo(function MemberRow({ member, line,
       {member.local ? (
         <span className="shrink-0 rounded-act-xs bg-surface-subtle px-1.5 text-act-xxs text-text-muted" title="局部：只在这个 Space">只在这个 Space</span>
       ) : null}
-      <span data-member-line className={`min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-act-xs ${server?.lineWarn ? "text-warning" : FAINT_STATUS.has(member.status) ? "text-text-faint" : "text-text-muted"}`}>{line}</span>
+      <span data-member-line className={cn("min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-act-xs", server?.lineWarn ? "text-warning" : FAINT_STATUS.has(member.status) ? "text-text-faint" : "text-text-muted")}>{line}</span>
       {readOnly ? null : (
         <span className="flex shrink-0 opacity-0 transition-opacity duration-(--motion-fast) group-focus-within:opacity-100 group-hover:opacity-100">
           {server?.noSettings ? null : <IconButton label="设置" size="xs" onClick={(event) => { event.stopPropagation(); onSettings(member.agentId); }}><Settings size={13} /></IconButton>}

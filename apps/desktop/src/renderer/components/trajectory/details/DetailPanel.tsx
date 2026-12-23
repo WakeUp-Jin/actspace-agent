@@ -11,6 +11,7 @@ import { RecordTiming } from './TimingFields';
 import { RecordPayload, RecordSchema } from './ToolBody';
 import { RawFragment } from './shared';
 import type { TrajectoryDelegation } from '../../../trajectory/subagents';
+import { cn } from '../../ui/cn';
 
 export type DetailSelection =
   | { readonly kind: 'record'; readonly cell: TrajectoryCell }
@@ -71,7 +72,7 @@ function Header({ layout, selection, onClose }: Pick<DetailPanelProps, 'layout' 
     const location = cell.kind === 'system' ? cell.record.summary : cell.kind === 'compacted' ? sectionLabel(cell.turn) : `${sectionLabel(cell.turn)} · ${groupTitle(layout, cell)}`;
     title = (
       <>
-        <span className={`tj-kindTag ${KIND_CLASS[cell.kind]}`}>{KIND_LABEL[cell.kind]}</span>
+        <span className={cn('tj-kindTag', KIND_CLASS[cell.kind])}>{KIND_LABEL[cell.kind]}</span>
         <span className="tj-detailsLocation">{location}</span>
       </>
     );

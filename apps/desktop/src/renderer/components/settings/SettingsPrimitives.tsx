@@ -15,6 +15,7 @@ import { Check, ChevronDown, ChevronRight, CircleExclamationPoint, Minus, Plus, 
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 import { BackIconButton } from "../ui/BackIconButton";
 import { Button } from "../ui/Button";
+import { cn } from "../ui/cn";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
 import { SELECT_TRIGGER_CLASS, Select, type SelectOption } from "../ui/Select";
@@ -24,10 +25,6 @@ import { SELECT_TRIGGER_CLASS, Select, type SelectOption } from "../ui/Select";
  * 业务状态由调用方（各分区）持有，遵循 frontend-style-scope-conventions。
  * 视觉规则见 docs/design-docs/frontend/front-设置页规范.md。
  */
-
-function cx(...parts: Array<string | false | null | undefined>): string {
-  return parts.filter(Boolean).join(" ");
-}
 
 /* ---------------------------------------------------------------- 页面与分组 */
 
@@ -45,9 +42,9 @@ export function PageShell({
   children: ReactNode;
 }) {
   return (
-    <div className={cx("mx-auto w-full px-12 pb-24 pt-9 max-[600px]:px-4 max-[600px]:pb-16 max-[600px]:pt-6", width === "wide" ? "max-w-[928px]" : "max-w-[736px]")}>
+    <div className={cn("mx-auto w-full px-12 pb-24 pt-9 max-[600px]:px-4 max-[600px]:pb-16 max-[600px]:pt-6", width === "wide" ? "max-w-[928px]" : "max-w-[736px]")}>
       {title ? <PageHeader title={title} /> : null}
-      <div className={cx("flex min-w-0 flex-col gap-9 max-[600px]:gap-7", title && "mt-9 max-[600px]:mt-6")}>{children}</div>
+      <div className={cn("flex min-w-0 flex-col gap-9 max-[600px]:gap-7", title && "mt-9 max-[600px]:mt-6")}>{children}</div>
     </div>
   );
 }
@@ -181,7 +178,7 @@ export function SettingGroup({
 /* ---------------------------------------------------------------- 行 */
 
 function rowPadding({ tight }: { tight?: boolean }) {
-  return cx(
+  return cn(
     "px-4",
     tight ? "min-h-[44px] py-2" : "min-h-[52px] py-2.5",
   );
@@ -231,18 +228,18 @@ export function SettingRow({
   return (
     <div
       aria-disabled={disabled || undefined}
-      className={cx(
+      className={cn(
         "flex justify-between gap-6 max-[600px]:flex-col max-[600px]:items-start max-[600px]:gap-2.5",
         rowPadding({ tight }),
         align === "start" ? "items-start" : "items-center",
       )}
     >
-      {leading ? <div className={cx("shrink-0 max-[600px]:hidden", disabled && "opacity-45")}>{leading}</div> : null}
-      <div className={cx("min-w-0 flex-1", disabled && "opacity-45")}>
+      {leading ? <div className={cn("shrink-0 max-[600px]:hidden", disabled && "opacity-45")}>{leading}</div> : null}
+      <div className={cn("min-w-0 flex-1", disabled && "opacity-45")}>
         <RowLabel title={title} description={description} monoDescription={monoDescription} />
       </div>
       {control ? (
-        <div className={cx("flex shrink-0 items-center gap-2 max-[600px]:w-full max-[600px]:flex-wrap", disabled && "opacity-45")}>{control}</div>
+        <div className={cn("flex shrink-0 items-center gap-2 max-[600px]:w-full max-[600px]:flex-wrap", disabled && "opacity-45")}>{control}</div>
       ) : null}
     </div>
   );
@@ -285,16 +282,16 @@ export function SettingLinkRow({
       aria-label={ariaLabel}
       aria-expanded={expanded}
       aria-controls={controlsId}
-      className={cx(
+      className={cn(
         "flex w-full items-center gap-4 text-left transition-colors duration-(--motion-fast) hover:bg-hover-overlay focus-visible:bg-hover-overlay focus-visible:outline-none disabled:cursor-not-allowed disabled:hover:bg-transparent",
         rowPadding({ tight }),
       )}
     >
-      {leading ? <span className={cx("shrink-0", disabled && "opacity-45")}>{leading}</span> : null}
-      <span className={cx("block min-w-0 flex-1", disabled && "opacity-45")}>
+      {leading ? <span className={cn("shrink-0", disabled && "opacity-45")}>{leading}</span> : null}
+      <span className={cn("block min-w-0 flex-1", disabled && "opacity-45")}>
         <RowLabel title={title} description={description} monoDescription={monoDescription} />
       </span>
-      <span className={cx("flex min-w-0 shrink items-center gap-2", disabled && "opacity-45")}>
+      <span className={cn("flex min-w-0 shrink items-center gap-2", disabled && "opacity-45")}>
         {value !== undefined && value !== null ? (
           <span className="min-w-0 max-w-[240px] truncate text-act-sm text-text-muted">{value}</span>
         ) : null}
@@ -302,7 +299,7 @@ export function SettingLinkRow({
         <ChevronRight
           size={14}
           aria-hidden="true"
-          className={cx("shrink-0 text-text-subtle transition-transform duration-(--motion-base)", expanded && "rotate-90")}
+          className={cn("shrink-0 text-text-subtle transition-transform duration-(--motion-base)", expanded && "rotate-90")}
         />
       </span>
     </button>
@@ -422,12 +419,12 @@ const STATUS_DOT_CLASS: Record<StatusTone, string> = {
 export function StatusDot({ tone, children }: { tone: StatusTone; children: ReactNode }) {
   return (
     <span
-      className={cx(
+      className={cn(
         "inline-flex items-center gap-1.5 whitespace-nowrap text-act-xs",
         tone === "warn" ? "text-warning" : tone === "error" ? "text-on-danger" : "text-text-muted",
       )}
     >
-      <span aria-hidden="true" data-state={tone} className={cx("shrink-0 rounded-full", STATUS_DOT_CLASS[tone])} />
+      <span aria-hidden="true" data-state={tone} className={cn("shrink-0 rounded-full", STATUS_DOT_CLASS[tone])} />
       {children}
     </span>
   );
@@ -466,7 +463,7 @@ export function InlineWarning({
 export function SettingTag({ tone = "neutral", children }: { tone?: "neutral" | "warn" | "ok"; children: ReactNode }) {
   return (
     <span
-      className={cx(
+      className={cn(
         "inline-flex h-[18px] shrink-0 items-center rounded-act-xs border px-1.5 text-act-xxs font-medium leading-none",
         tone === "warn" ? "border-transparent bg-warning-soft text-warning"
           : tone === "ok" ? "border-transparent bg-operational-soft text-operational"
@@ -515,7 +512,7 @@ export function SegmentedControl<T extends string>({
     event.currentTarget.querySelector<HTMLButtonElement>(`[data-value="${next.value}"]`)?.focus();
   };
   return (
-    <div role={tabs ? "tablist" : "radiogroup"} aria-label={ariaLabel} onKeyDown={onKeyDown} className={cx("inline-flex max-w-full rounded-act-sm border border-line bg-surface-subtle p-0.5", !tabs && "max-[600px]:w-full")}>
+    <div role={tabs ? "tablist" : "radiogroup"} aria-label={ariaLabel} onKeyDown={onKeyDown} className={cn("inline-flex max-w-full rounded-act-sm border border-line bg-surface-subtle p-0.5", !tabs && "max-[600px]:w-full")}>
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -527,7 +524,7 @@ export function SegmentedControl<T extends string>({
             tabIndex={selected ? 0 : -1}
             data-value={option.value}
             onClick={() => onChange(option.value)}
-            className={cx(
+            className={cn(
               "whitespace-nowrap rounded-act-xs font-medium transition-colors duration-(--motion-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30",
               !tabs && "max-[600px]:min-w-0 max-[600px]:flex-1",
               size === "sm" ? "h-6 px-2.5 text-act-xs" : "h-7 px-3 text-act-sm",
@@ -555,7 +552,7 @@ export const SettingsInput = forwardRef<
       ref={ref}
       aria-invalid={invalid || undefined}
       spellCheck={false}
-      className={cx(
+      className={cn(
         "h-[30px] min-w-0 rounded-act-sm border bg-surface px-2.5 text-act-sm text-text-main outline-none transition-colors placeholder:text-text-faint",
         "hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15",
         "disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-line max-[600px]:w-full",
@@ -602,7 +599,7 @@ export function SettingsSelect({
       disabled={disabled}
       ariaLabel={ariaLabel}
       placeholder={placeholder}
-      className={cx(size === "sm" ? "min-w-30" : "min-w-[216px]", "max-w-[300px] max-[600px]:w-full")}
+      className={cn(size === "sm" ? "min-w-30" : "min-w-[216px]", "max-w-[300px] max-[600px]:w-full")}
     />
   );
 }
@@ -638,9 +635,9 @@ export function MultiSelect({
           type="button"
           aria-label={ariaLabel}
           disabled={disabled}
-          className={cx(SELECT_TRIGGER_CLASS, "group min-w-[216px] max-w-[260px] max-[600px]:w-full")}
+          className={cn(SELECT_TRIGGER_CLASS, "group min-w-[216px] max-w-[260px] max-[600px]:w-full")}
         >
-          <span className={cx("truncate", selectedLabels.length === 0 && "text-text-subtle")}>
+          <span className={cn("truncate", selectedLabels.length === 0 && "text-text-subtle")}>
             {selectedLabels.length === 0 ? placeholder : selectedLabels.join("、")}
           </span>
           <ChevronDown
@@ -743,12 +740,12 @@ export function Stepper({
           label={`${ariaLabel}重置`}
           tooltip={`重置 ${ariaLabel}`}
           onClick={() => onChange(defaultValue)}
-          className={cx(!canReset && "invisible")}
+          className={cn(!canReset && "invisible")}
         >
           <RotateCcw size={13} aria-hidden="true" />
         </IconButton>
       ) : null}
-      <div role="group" aria-label={ariaLabel} className={cx("inline-flex h-[30px] items-center rounded-act-sm border border-line bg-surface", disabled && "opacity-55")}>
+      <div role="group" aria-label={ariaLabel} className={cn("inline-flex h-[30px] items-center rounded-act-sm border border-line bg-surface", disabled && "opacity-55")}>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -759,7 +756,7 @@ export function Stepper({
                 if (atMin) return;
                 onChange(roundToStep(value - step));
               }}
-              className={cx(stepButton, "rounded-l-act-sm")}
+              className={cn(stepButton, "rounded-l-act-sm")}
             >
               <Minus size={14} aria-hidden="true" />
             </button>
@@ -777,7 +774,7 @@ export function Stepper({
                 if (atMax) return;
                 onChange(roundToStep(value + step));
               }}
-              className={cx(stepButton, "rounded-r-act-sm")}
+              className={cn(stepButton, "rounded-r-act-sm")}
             >
               <Plus size={14} aria-hidden="true" />
             </button>
@@ -812,7 +809,7 @@ export function SettingsSaveNoticeProvider({ children }: { children: ReactNode }
       <div
         role="status"
         aria-live="polite"
-        className={cx(
+        className={cn(
           "pointer-events-none fixed bottom-7 left-1/2 z-(--act-z-popover) inline-flex h-[30px] -translate-x-1/2 items-center gap-1.5 rounded-act-md bg-action px-3 text-act-xs font-medium text-on-action shadow-act-popover transition-[opacity,transform] duration-(--motion-base) motion-reduce:transition-none",
           notice ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
         )}

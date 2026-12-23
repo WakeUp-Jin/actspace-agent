@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { hasVisibleText, type MessageBlock } from "@actspace/shared";
 import { useSimplifyThinking } from "../conversation/display-settings";
+import { cn } from "../ui/cn";
 import { formatThinkingElapsed, thinkingOpeningClause } from "./thinking-title";
 import { ToolLogShimmer } from "./ToolLogShimmer";
 import {
@@ -41,7 +42,7 @@ export function ThinkingBlock({ message, className, replyCompleted = false }: {
     lastSimplify.current = simplify;
     if (!manual.current && !replyCompleted) setExpanded(!simplify && !message.collapsedByDefault);
   }, [simplify, replyCompleted, message.collapsedByDefault]);
-  const blockClassName = `${THINKING_BLOCK_CLASS} ${className ?? ""}`;
+  const blockClassName = cn(THINKING_BLOCK_CLASS, className);
   const running = message.status === "running";
   // Projections already drop invisible thinking; this guards any other source from rendering an empty body.
   if (!hasVisibleText(message.content)) return null;

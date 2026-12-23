@@ -5,6 +5,7 @@ import { viewActions } from "../model/view-store";
 import { COORD_TAB } from "../model/space-selectors";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
 import { useSpaceSlice } from "./use-space-slice";
+import { cn } from "../../ui/cn";
 
 type Chip = { readonly status: "member" | "outside" | "deleted"; readonly name: string; readonly avatar: number | null; readonly local: boolean; readonly spaceAvatar: number | null };
 
@@ -38,14 +39,14 @@ export const PartyChip = memo(function PartyChip({ spaceId, id, knownName, delet
   );
   const base = "mx-0.5 inline-flex items-center gap-1 rounded-act-pill bg-surface-subtle py-px pl-0.5 pr-1.5 align-[-3px] text-act-sm";
   if (chip.status === "deleted") {
-    return <span className={`${base} text-text-faint`} data-party-chip="deleted">{body}</span>;
+    return <span className={cn(base, "text-text-faint")} data-party-chip="deleted">{body}</span>;
   }
   const open = () => {
     if (chip.status === "member") viewActions.openTab(spaceId, id);
     else nav.openRoster(id);
   };
   return (
-    <PlainButton className={`${base} text-text-main hover:bg-hover-overlay`} data-party-chip={chip.status} onClick={open}>
+    <PlainButton className={cn(base, "text-text-main hover:bg-hover-overlay")} data-party-chip={chip.status} onClick={open}>
       {body}
     </PlainButton>
   );

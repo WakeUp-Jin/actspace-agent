@@ -4,6 +4,7 @@ import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Dialog, DialogContent, DialogTitle } from "../ui/Dialog";
 import { Switch } from "../ui/Switch";
+import { cn } from "../ui/cn";
 
 /**
  * 服务行右侧控件（设置页规范第 8 节）：未配置只有「配置 / 连接」，不放开关；
@@ -173,7 +174,7 @@ export function ServiceKeyField({
         placeholder={hasKey ? "已保存在本机，粘贴新 Key 替换" : `粘贴 ${label} API Key`}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className={`${SERVICE_INPUT_CLASS} font-mono`}
+        className={cn(SERVICE_INPUT_CLASS, "font-mono")}
       />
     </ServiceField>
   );

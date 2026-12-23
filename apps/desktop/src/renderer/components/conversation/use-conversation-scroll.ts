@@ -69,6 +69,7 @@ export function useConversationScroll({
   // 滚回接近底部时恢复（类似 Cursor 的聊天滚动）。只由用户的滚动意图改写：程序写 scrollTop
   // 之后内容可能又涨了，离底部的距离不能反推出「用户离开了底部」。
   const stickToBottomRef = useRef(true);
+  // 上一次知道的滚动位置：scroll 事件处理时的，或者跟随逻辑确认在底部时的（见 `scrollToBottomIfStuck`）。
   const lastScrollTopRef = useRef(0);
   const [isAwayFromBottom, setIsAwayFromBottom] = useState(false);
   // 会话区量到过的最高高度，打开下一个会话时用它估第一帧要挂几轮；还没量过是 0。
@@ -141,7 +142,7 @@ export function useConversationScroll({
       const previousTop = lastScrollTopRef.current;
       lastScrollTopRef.current = top;
       const distanceFromBottom = el.scrollHeight - top - el.clientHeight;
-      // 上滚暂停跟随。浏览器修正屏外占位高度也可能改变 scrollTop，只有回到底部附近才恢复。
+      // 上滚暂停跟随：位置比上一次知道的小，而且不在底部。浏览器修正屏外占位高度也可能改变 scrollTop，只有回到底部附近才恢复。
       if (top < previousTop - 1 && distanceFromBottom >= 1) stickToBottomRef.current = false;
       else if (top > previousTop && distanceFromBottom < SCROLL_BOTTOM_THRESHOLD_PX) stickToBottomRef.current = true;
     }
@@ -167,8 +168,11 @@ export function useConversationScroll({
     const el = scrollContainerRef.current;
     if (!el) return;
     // 已经在底部就不写：同一帧里 layout effect 和 ResizeObserver 都会来，每帧只留一次真正的滚动写入。
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
-    el.scrollTop = el.scrollHeight;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight >= 1) el.scrollTop = el.scrollHeight;
+    // 跟随着的时候，这里看到的位置就是底部，记下来给 scroll 事件比。回复里某一块变矮时（公式渲染出来比源码矮），
+    // 浏览器把 scrollTop 收回到新的底部，那次 scroll 事件下一帧才到，到的时候内容可能又变高了：
+    // 拿它和更早的位置比，就成了「位置变小、不在底部」，会被当成用户往上滚。
+    lastScrollTopRef.current = el.scrollTop;
   }, []);
 
   const scrollToBottom = useCallback(() => {

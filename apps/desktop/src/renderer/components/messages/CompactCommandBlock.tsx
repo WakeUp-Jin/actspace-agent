@@ -6,6 +6,7 @@ import { useSpriteMode } from "../../appearance/sprite-mode";
 import { useTrajectoryNavigation } from "../trajectory/TrajectoryNavigation";
 import { CompactionSprite } from "./CompactionSprite";
 import { PACK_ICON_ROWS, framePixels } from "./compaction-sprite-model";
+import { cn } from "../ui/cn";
 
 type CompactMessage = Extract<MessageBlock, { kind: "context_compaction" }>;
 
@@ -58,7 +59,7 @@ function useElapsedMs(startedAt: string | undefined, active: boolean): number | 
 function Divider({ state, children }: { state: CompactMessage["status"]; children: ReactNode }) {
   const tone = state === "failed" ? "compact-divider-failed text-on-danger" : state === "running" ? "compact-divider-running text-text-faint" : "text-text-faint";
   return (
-    <div className={`${DIVIDER_CLASS} ${tone}`}>
+    <div className={cn(DIVIDER_CLASS, tone)}>
       <span className={DIVIDER_LINE_CLASS} aria-hidden="true" />
       <span className={DIVIDER_MIDDLE_CLASS}>{children}</span>
       <span className={DIVIDER_LINE_CLASS} aria-hidden="true" />
@@ -71,7 +72,7 @@ const PACK_ICON_PIXELS = framePixels(PACK_ICON_ROWS).body;
 /** 完成行的图标：和收尾时压成的方块同一个像素形状。 */
 function PackIcon() {
   return (
-    <svg className={`${DIVIDER_ICON_CLASS} text-text-muted`} viewBox="0 0 6 5" width={12} height={10} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+    <svg className={cn(DIVIDER_ICON_CLASS, "text-text-muted")} viewBox="0 0 6 5" width={12} height={10} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
       {PACK_ICON_PIXELS.map(([x, y]) => <rect key={`${x}:${y}`} x={x} y={y} width={1} height={1} fill="currentColor" />)}
     </svg>
   );
@@ -112,7 +113,7 @@ export function CompactCommandBlock({
   className?: string;
   onRetry?: () => void;
 }) {
-  const blockClassName = `${BLOCK_CLASS}${className ? ` ${className}` : ""}`;
+  const blockClassName = cn(BLOCK_CLASS, className);
   const contextRetry = useContext(CompactionRetryContext);
   const retry = onRetry ?? contextRetry;
   const navigation = useTrajectoryNavigation();
@@ -128,7 +129,7 @@ export function CompactCommandBlock({
   // 收尾途中关掉精灵模式：直接结束收尾，之后再打开也不补播。
   if (finishing && !sprite) setFinishing(false);
   const seed = seedOf(message.id);
-  const statusLabel = <span className={`${DIVIDER_TITLE_CLASS} text-text-muted`} role="status" aria-live="polite">正在压缩上下文</span>;
+  const statusLabel = <span className={cn(DIVIDER_TITLE_CLASS, "text-text-muted")} role="status" aria-live="polite">正在压缩上下文</span>;
   const failedText = (
     <>
       <span className={DIVIDER_TITLE_CLASS} role="alert">上下文压缩失败</span>
@@ -163,7 +164,7 @@ export function CompactCommandBlock({
   if (sprite && (message.status === "running" || (finishing && message.status === "completed"))) {
     return (
       <article className={blockClassName}>
-        <div className={`${STAGE_ROW_CLASS} compact-divider-running text-text-faint`}>
+        <div className={cn(STAGE_ROW_CLASS, "compact-divider-running text-text-faint")}>
           <CompactionSprite mode={finishing ? "finishing" : "running"} startedAt={message.startedAt} seed={seed} onFinished={() => setFinishing(false)} />
           <span className={STAGE_TEXT_CLASS}>
             {statusLabel}
@@ -177,7 +178,7 @@ export function CompactCommandBlock({
   if (message.status === "failed") {
     return (
       <article className={blockClassName}>
-        <div className={`${STAGE_ROW_CLASS} compact-divider-failed text-on-danger`}>
+        <div className={cn(STAGE_ROW_CLASS, "compact-divider-failed text-on-danger")}>
           <CompactionSprite mode="failed" startedAt={message.startedAt} seed={seed} />
           <span className={STAGE_TEXT_CLASS}>{failedText}</span>
         </div>
@@ -191,8 +192,8 @@ export function CompactCommandBlock({
   return (
     <article className={blockClassName}>
       <Divider state="completed">
-        {sprite ? <PackIcon /> : <Archive size={14} className={`${DIVIDER_ICON_CLASS} text-text-muted`} aria-hidden="true" />}
-        <span className={`${DIVIDER_TITLE_CLASS} text-text-muted`} role="separator" aria-label={stats ? `${title} · ${stats}` : title}>{title}</span>
+        {sprite ? <PackIcon /> : <Archive size={14} className={cn(DIVIDER_ICON_CLASS, "text-text-muted")} aria-hidden="true" />}
+        <span className={cn(DIVIDER_TITLE_CLASS, "text-text-muted")} role="separator" aria-label={stats ? `${title} · ${stats}` : title}>{title}</span>
         {stats ? <span className="whitespace-nowrap">{stats}</span> : null}
         {navigation && compactionId ? (
           <>

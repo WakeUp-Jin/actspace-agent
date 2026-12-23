@@ -6,6 +6,7 @@ import type { HostConnection } from "@actspace/shared/host-protocol";
 import type { HostDescription } from "../../target/host-directory";
 import type { ReadinessCopy } from "../../target/readiness";
 import type { RunTarget } from "../../target/run-target";
+import { cn } from "../ui/cn";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 import { ComposerStatsPills, type ComposerStatsOverlay } from "./ComposerStatsPills";
 import { RunTargetDot } from "./RunLocationMenu";
@@ -112,7 +113,7 @@ export function ComposerStatusRow({ form, target, notReady, host, remoteDescript
     </div>
   );
 
-  if (form === "chat") return <div className={ROW_CONTAINER_CLASS}><div className={`${ROW_CLASS} justify-end`}>{trailing}</div></div>;
+  if (form === "chat") return <div className={ROW_CONTAINER_CLASS}><div className={cn(ROW_CLASS, "justify-end")}>{trailing}</div></div>;
 
   const facts = target.kind === "remote"
     ? remoteFacts(target, notReady, host, remoteDescription)
@@ -153,7 +154,7 @@ function localFacts(target: Extract<RunTarget, { kind: "local" | "invalid" }>, b
     facts.push(
       <Tooltip>
         <TooltipTrigger asChild>
-          <span tabIndex={0} aria-label={`工作树，${source}`} className={`${FIXED_FACT_CLASS} rounded-act-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}>
+          <span tabIndex={0} aria-label={`工作树，${source}`} className={cn(FIXED_FACT_CLASS, "rounded-act-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring")}>
             <GitFork className={ICON_CLASS} size={14} aria-hidden="true" />
             <span>工作树</span>
           </span>

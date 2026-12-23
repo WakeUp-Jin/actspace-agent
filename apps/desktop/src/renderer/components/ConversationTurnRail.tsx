@@ -1,5 +1,6 @@
 import { memo, useCallback, useState, useSyncExternalStore } from "react";
 import type { ActiveTurn } from "./conversation/active-turn";
+import { cn } from "./ui/cn";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/Tooltip";
 
 export type ConversationTurnNavigationItem = {
@@ -115,7 +116,7 @@ const TurnMarker = memo(function TurnMarker({
       <TooltipTrigger asChild>
         <button
           type="button"
-          className={`${MARKER_BUTTON_CLASS} ${dense ? MARKER_BUTTON_DENSE_CLASS : MARKER_BUTTON_DEFAULT_CLASS}`}
+          className={cn(MARKER_BUTTON_CLASS, dense ? MARKER_BUTTON_DENSE_CLASS : MARKER_BUTTON_DEFAULT_CLASS)}
           aria-label={previewLabel(item, number)}
           aria-current={active ? "location" : undefined}
           onPointerEnter={() => onHover({ id: item.id, index })}
@@ -123,7 +124,7 @@ const TurnMarker = memo(function TurnMarker({
           onBlur={() => onFocus(null)}
           onClick={() => onNavigate(item.id)}
         >
-          <span className={`${MARKER_CLASS} ${markerWidth}${active ? ` ${MARKER_ACTIVE_CLASS}` : ""}`} aria-hidden="true" />
+          <span className={cn(MARKER_CLASS, markerWidth, active && MARKER_ACTIVE_CLASS)} aria-hidden="true" />
         </button>
       </TooltipTrigger>
       <TooltipContent

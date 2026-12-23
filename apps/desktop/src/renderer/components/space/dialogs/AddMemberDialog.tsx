@@ -13,6 +13,7 @@ import { engineOfAgent } from "../roster/engine-agent";
 import { isServerAgent, serverPlaceText, toolCountText, useServerAgentView } from "../roster/server-agent";
 import { notifySpace } from "../toast/space-toast";
 import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
+import { cn } from "../../ui/cn";
 
 const ROW_CLASS = "h-auto w-full min-w-0 justify-start gap-2.5 px-2.5 py-2 text-left font-normal";
 const ROW_ON_CLASS = "border-text-main bg-selected enabled:hover:bg-selected";
@@ -28,7 +29,7 @@ function CandidateRow({ agent, on, already, disabled, onToggle, tag, description
   return (
     <li>
       <Button variant="secondary" size="sm" aria-pressed={on} disabled={disabled || already} onClick={() => onToggle(agent.id)}
-        className={`${ROW_CLASS} ${on ? ROW_ON_CLASS : ""}`}>
+        className={cn(ROW_CLASS, on && ROW_ON_CLASS)}>
         <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">

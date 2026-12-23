@@ -12,6 +12,7 @@ import type {
 } from "@actspace/shared";
 import type { ReviewDiffMode, ReviewFileRequestState } from "./review-store";
 import { workspacesApi } from "../../api/workspaces";
+import { cn } from "../ui/cn";
 
 type DiffRow =
   | { key: string; kind: "file"; file: ReviewFileSummary }
@@ -170,7 +171,7 @@ function RowView({ row, workspaceRoot, capabilities, selected, expanded, wrap, w
   if (row.kind === "file") {
     const file = row.file;
     return (
-      <div className={`flex min-h-10 items-center gap-2 border-b border-line bg-surface-raised px-3 ${selected ? "ring-1 ring-inset ring-focus-ring/40" : ""}`} onFocus={onSelect}>
+      <div className={cn("flex min-h-10 items-center gap-2 border-b border-line bg-surface-raised px-3", selected && "ring-1 ring-inset ring-focus-ring/40")} onFocus={onSelect}>
         <button type="button" className="inline-flex h-6 w-6 items-center justify-center rounded-act-sm text-text-faint hover:bg-surface-subtle" onClick={onToggle} aria-label={`${expanded ? "收起" : "展开"} ${file.path}`}>
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </button>
@@ -332,5 +333,5 @@ function SplitDiffLine({ oldLine, newLine, wrap, wordDiff }: { oldLine?: ReviewL
 function DiffLine({ line, side, wrap, wordDiff }: { line?: ReviewLine; side: "old" | "new"; wrap: boolean; wordDiff: boolean }) {
   const number = side === "old" ? line?.oldLine : line?.newLine;
   const tone = line?.kind === "addition" ? "bg-success-soft" : line?.kind === "deletion" ? "bg-danger-soft" : "bg-surface";
-  return <div className={`${tone} min-w-0`}><div className="grid min-h-[22px] grid-cols-[42px_22px_minmax(0,1fr)] font-mono text-act-xxs leading-5.5"><span className="select-none border-r border-line/70 pr-2 text-right tabular-nums text-text-faint">{number ?? ""}</span><span className="select-none text-center text-text-faint">{line?.kind === "addition" ? "+" : line?.kind === "deletion" ? "−" : ""}</span><code className={`${wrap ? "whitespace-pre-wrap break-all" : "whitespace-pre"} block min-w-0 pr-8 text-text-main`}>{line && wordDiff && line.wordDiffs?.length ? line.wordDiffs.map((part, index) => <span key={index} className={part.kind === "addition" ? "rounded-[2px] bg-success/20" : part.kind === "deletion" ? "rounded-[2px] bg-danger/20" : ""}>{part.text}</span>) : line?.text || " "}</code></div></div>;
+  return <div className={cn(tone, "min-w-0")}><div className="grid min-h-[22px] grid-cols-[42px_22px_minmax(0,1fr)] font-mono text-act-xxs leading-5.5"><span className="select-none border-r border-line/70 pr-2 text-right tabular-nums text-text-faint">{number ?? ""}</span><span className="select-none text-center text-text-faint">{line?.kind === "addition" ? "+" : line?.kind === "deletion" ? "−" : ""}</span><code className={cn(wrap ? "whitespace-pre-wrap break-all" : "whitespace-pre", "block min-w-0 pr-8 text-text-main")}>{line && wordDiff && line.wordDiffs?.length ? line.wordDiffs.map((part, index) => <span key={index} className={part.kind === "addition" ? "rounded-[2px] bg-success/20" : part.kind === "deletion" ? "rounded-[2px] bg-danger/20" : ""}>{part.text}</span>) : line?.text || " "}</code></div></div>;
 }

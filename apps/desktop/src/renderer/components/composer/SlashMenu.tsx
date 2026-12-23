@@ -10,6 +10,7 @@ import {
   type ComposerSlashFunction,
   type ComposerSlashFunctionId,
 } from "../composer-slash-commands";
+import { cn } from "../ui/cn";
 
 const SLASH_MENU_BASE_CLASS =
   "slash-command-menu absolute left-0 z-40 w-[min(520px,calc(100vw_-_36px))] max-w-full overflow-y-auto rounded-xl border border-line bg-surface-raised/96 p-1.5 shadow-act-popover transition-[opacity,transform] duration-(--motion-fast) ease-out motion-reduce:transition-none max-[600px]:right-0 max-[600px]:w-auto";
@@ -253,7 +254,7 @@ export function SlashMenu({ surface, slash, mode, selectedSkills, skillsLoading,
 
   return (
     <div
-      className={`${SLASH_MENU_BASE_CLASS} ${SLASH_MENU_POSITION_CLASS[surface]} ${motionClass}`}
+      className={cn(SLASH_MENU_BASE_CLASS, SLASH_MENU_POSITION_CLASS[surface], motionClass)}
       id={slash.menuId}
       role="listbox"
       aria-label="斜杠命令"
@@ -271,7 +272,7 @@ export function SlashMenu({ surface, slash, mode, selectedSkills, skillsLoading,
             return (
               // 原生 button（从 Composer 搬来）：listbox 的 option，按下不抢输入框焦点，高亮由键盘和鼠标共同驱动。
               <button
-                className={`${SLASH_FUNCTION_OPTION_CLASS}${isActive ? ` ${SLASH_OPTION_ACTIVE_CLASS}` : ""}`}
+                className={cn(SLASH_FUNCTION_OPTION_CLASS, isActive && SLASH_OPTION_ACTIVE_CLASS)}
                 id={optionId}
                 type="button"
                 role="option"
@@ -296,7 +297,7 @@ export function SlashMenu({ surface, slash, mode, selectedSkills, skillsLoading,
         <div role="group" aria-labelledby={skillsLabelId}>
           <div className={SLASH_GROUP_LABEL_CLASS} id={skillsLabelId}>Skills</div>
           {skillsLoading ? (
-            <div className={`${SLASH_STATUS_CLASS} flex items-center gap-2`}>
+            <div className={cn(SLASH_STATUS_CLASS, "flex items-center gap-2")}>
               <LoaderCircle className="animate-spin" size={15} aria-hidden="true" /> 正在加载 Skills…
             </div>
           ) : skillsError ? (
@@ -320,7 +321,7 @@ export function SlashMenu({ surface, slash, mode, selectedSkills, skillsLoading,
             return (
               // 原生 button（从 Composer 搬来）：同上，listbox 的 option。
               <button
-                className={`${SLASH_SKILL_OPTION_CLASS}${isActive ? ` ${SLASH_OPTION_ACTIVE_CLASS}` : ""}`}
+                className={cn(SLASH_SKILL_OPTION_CLASS, isActive && SLASH_OPTION_ACTIVE_CLASS)}
                 id={optionId}
                 type="button"
                 role="option"
