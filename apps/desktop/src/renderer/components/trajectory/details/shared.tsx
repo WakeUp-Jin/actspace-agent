@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { RuntimeJsonValue } from '@actspace/shared/runtime-v2';
-import type { TrajectoryCell, TrajectoryLayout } from '../../../trajectory';
+import type { PromptDiffLine, TrajectoryCell, TrajectoryLayout } from '../../../trajectory';
 import { JsonTree } from '../../ui/JsonTree';
 
 /** Everything a body needs to read the selected record and jump to related ones. */
@@ -13,6 +13,14 @@ export type RecordBodyProps = {
 };
 
 export type JsonValue = RuntimeJsonValue | null | undefined;
+
+/** Class of one line of a prompt diff. The names are written out in full so that a search finds their rules in trajectory.css. */
+export const PROMPT_DIFF_LINE_CLASS: Record<PromptDiffLine['kind'], string> = {
+  meta: 'tj-promptDiffLinemeta',
+  context: 'tj-promptDiffLinecontext',
+  added: 'tj-promptDiffLineadded',
+  removed: 'tj-promptDiffLineremoved',
+};
 
 export function valueText(value: JsonValue): string | undefined {
   if (value === null || value === undefined) return undefined;

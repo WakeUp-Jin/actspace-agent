@@ -16,6 +16,7 @@ import { useEventHighlight } from "./use-event-highlight";
 import { useExternalView } from "./use-external-view";
 import { useParties } from "./use-parties";
 import { jsonEqual, useSpaceSlice } from "./use-space-slice";
+import { cn } from "../../ui/cn";
 
 /** 结果通知的原因标签：卡住写原因；失败写「失败」（流水里只有正文预览，没有单独的失败原因）。 */
 export function outcomeReason(outcome: SpaceResultOutcome): { text: string; danger: boolean } | null {
@@ -59,8 +60,8 @@ function InputShell({ eventKey, spaceId, label, avatar, name, verb, verbClass, p
       <PlainButton className={ROW_HEAD_CLASS} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {avatar}
         <span className="max-w-[40%] shrink-0 truncate text-act-sm font-semibold text-text-main">{name}</span>
-        <span className={`min-w-0 truncate text-act-xs ${verbClass}`} data-input-verb>{verb}</span>
-        {open ? <span className="flex-1" /> : <span className={`min-w-0 flex-1 truncate text-act-sm ${previewMuted ? "text-text-faint" : "text-text-muted"}`}>{preview}</span>}
+        <span className={cn("min-w-0 truncate text-act-xs", verbClass)} data-input-verb>{verb}</span>
+        {open ? <span className="flex-1" /> : <span className={cn("min-w-0 flex-1 truncate text-act-sm", previewMuted ? "text-text-faint" : "text-text-muted")}>{preview}</span>}
         <span className={ROW_TIME_CLASS}>{clockText(at)}</span>
         <RowChevron open={open} />
       </PlainButton>
@@ -158,7 +159,7 @@ export const ResultInputRow = memo(function ResultInputRow({ entry, eventKey, sp
           <span className="inline-flex flex-wrap items-center gap-x-1">
             名下还没做完的：
             {who.openTasks.map((id) => (
-              <PlainButton key={id} className={`${ROW_LINK_CLASS} tabular-nums`} onClick={() => viewActions.showOnBoard(spaceId, { kind: "task", id })}>{id}</PlainButton>
+              <PlainButton key={id} className={cn(ROW_LINK_CLASS, "tabular-nums")} onClick={() => viewActions.showOnBoard(spaceId, { kind: "task", id })}>{id}</PlainButton>
             ))}
           </span>
         ) : null}

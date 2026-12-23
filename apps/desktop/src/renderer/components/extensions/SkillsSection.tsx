@@ -11,6 +11,7 @@ import { SectionShell, SettingGroup } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
 import { Switch } from "../ui/Switch";
 import { skillsApi } from "../../api/skills";
+import { cn } from "../ui/cn";
 
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -124,7 +125,7 @@ export function SkillsSection({
       </div>
 
       {message ? (
-        <p role={message.ok ? "status" : "alert"} className={`break-words text-act-xs ${message.ok ? "text-on-success" : "text-on-danger"}`}>
+        <p role={message.ok ? "status" : "alert"} className={cn("break-words text-act-xs", message.ok ? "text-on-success" : "text-on-danger")}>
           {message.text}
         </p>
       ) : null}

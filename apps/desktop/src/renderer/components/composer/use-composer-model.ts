@@ -38,7 +38,7 @@ function selectSavedModelSelection(cell: ClientSessionCell | null): SessionModel
 }
 
 function savedRuntimeOptionsOf(selection: SessionModelSelection): ComposerModelRuntimeOptions {
-  return { thinkingEnabled: selection.thinkingEnabled, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) };
+  return { thinkingEnabled: selection.thinkingEnabled, ...(selection.speed ? { speed: selection.speed } : {}), ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) };
 }
 
 export type ComposerModelControl = {
@@ -81,12 +81,13 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, mo
         connectionId: model.connectionId,
         connectionLabel: model.connectionLabel,
         thinkingDefault: model.thinkingDefault,
+        defaultSpeed: isRemoteTarget ? undefined : model.capabilities.defaultSpeed,
         supportsThinkingToggle: model.capabilities.thinkingToggle,
         reasoningEfforts: model.capabilities.reasoningEfforts,
         reasoningDefaultEffort: model.capabilities.reasoningDefaultEffort,
         reasoningMandatory: model.capabilities.reasoningMandatory === true,
       }));
-  // 会话保存的选择（模型、连接、思考开关和强度）：打开、刷新、重开都以它为准，没有时才用上层给的默认。
+  // 会话保存的选择（模型、连接、速度、思考开关和强度）：打开、刷新、重开都以它为准，没有时才用上层给的默认。
   const savedSelection = useProjectionSelect<SessionModelSelection | null>(selectSavedModelSelection, jsonEqual, sessionId);
   const savedModelId = savedSelection ? modelList.find((spec) => spec.id === savedSelection.model)?.id : undefined;
   // 用户在这条会话里的操作；换到别的会话就作废（新建页发出第一条消息变成会话时保留）。
@@ -106,10 +107,10 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, mo
     onChange: updateModelRuntimeOptions,
   };
 
-  // 只有用户在这条会话里选了模型或思考强度，才带上模型相关字段：打开、刷新、重开不改会话保存的选择；单独改技能只带技能。
+  // 只有用户在这条会话里选了模型、速度或思考强度，才带上模型相关字段：打开、刷新、重开不改会话保存的选择；单独改技能只带技能。
   const touched = ownPicks.modelId !== undefined || Object.keys(ownPicks.options).length > 0;
   const configurationKey = JSON.stringify({
-    ...(touched ? { model: isRemoteTarget ? catalog.selectedModelId : selectedModelId, thinkingEnabled: runtimeOptions.thinkingEnabled, reasoningEffort: runtimeOptions.reasoningEffort } : {}),
+    ...(touched ? { model: isRemoteTarget ? catalog.selectedModelId : selectedModelId, ...runtimeOptions } : {}),
     selectedSkillIds: selectedSkills,
   });
   const lastConfigurationRef = useRef<{ sessionId: string; key: string } | null>(null);
@@ -165,6 +166,11 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, mo
     selectedModelId,
     available,
     runtimeOptions,
+    speed: selectedModelSpec?.defaultSpeed ? {
+      defaultSpeed: selectedModelSpec.defaultSpeed,
+      value: runtimeOptions.speed,
+      onChange: (speed: ComposerModelRuntimeOptions["speed"]) => updateModelRuntimeOptions(selectedModelId, previous => ({ ...previous, speed })),
+    } : undefined,
     catalog: catalog.catalog,
     catalogSelectedModelId: catalog.selectedModelId,
     selectModel: isRemoteTarget ? selectRemoteModel : catalog.selectModel,

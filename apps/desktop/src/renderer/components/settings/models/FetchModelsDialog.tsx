@@ -1,7 +1,8 @@
 import { useMemo, useState, type RefObject } from "react";
 import { Search } from "lucide-react";
 import type { ConnectionProbeResult, ProbedModel } from "@actspace/shared";
-import { Button, cx } from "../../ui/Button";
+import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { CheckMark } from "../../ui/Checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/Dialog";
 import { SettingsInput } from "../SettingsPrimitives";
@@ -86,14 +87,14 @@ export function FetchModelsDialog({ label, probe, onClose, onAdd, returnFocus }:
                 aria-disabled={model.added || undefined}
                 aria-label={model.effective.label}
                 onClick={() => { if (!model.added) toggle(model.apiModel); }}
-                className={cx(
+                className={cn(
                   "flex min-h-[42px] w-full items-center gap-2.5 rounded-act-md px-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring/30",
                   model.added ? "cursor-default" : "hover:bg-hover-overlay",
                 )}
               >
                 <CheckMark checked={on} muted={model.added} />
                 <FamilyMark model={model} />
-                <span className={cx("whitespace-nowrap text-act-sm font-medium", model.added ? "text-text-faint" : "text-text-main")}>{model.effective.label}</span>
+                <span className={cn("whitespace-nowrap text-act-sm font-medium", model.added ? "text-text-faint" : "text-text-main")}>{model.effective.label}</span>
                 {model.effective.label !== model.apiModel ? <span className="min-w-0 truncate font-mono text-act-xxs text-text-faint">{model.apiModel}</span> : null}
                 <span className="flex-1" />
                 {model.added

@@ -1,6 +1,6 @@
 import { subagentActivationStatusLabel, type MessageBlock } from "@actspace/shared";
 import { formatElapsed } from "../../../sessions/composer-state";
-import { cx } from "../../../ui/cx";
+import { cn } from "../../../ui/cn";
 
 // 共享选择器里的英文状态文案（desktop 原样显示），这里换成中文。
 const STATUS_TEXT: Readonly<Record<string, string>> = { Stopped: "已停止", "Operating Space · Expanding": "思考中…" };
@@ -18,7 +18,7 @@ function noticeText(block: { readonly taskKind: string; readonly title: string; 
 /** 状态提示、上下文压缩与后台任务唤醒分隔线。 */
 export function EventRow({ block }: { readonly block: Extract<MessageBlock, { kind: "status" | "context_compaction" | "background_notice" }> }) {
   if (block.kind === "status") {
-    return <p className={cx("m-0 text-act-sm", block.tone === "error" ? "text-danger" : "text-text-faint")}>{STATUS_TEXT[block.content] ?? block.content}</p>;
+    return <p className={cn("m-0 text-act-sm", block.tone === "error" ? "text-danger" : "text-text-faint")}>{STATUS_TEXT[block.content] ?? block.content}</p>;
   }
   const text = block.kind === "background_notice"
     ? noticeText(block)
@@ -26,7 +26,7 @@ export function EventRow({ block }: { readonly block: Extract<MessageBlock, { ki
   return (
     <div className="flex items-center gap-3 text-act-xs text-text-faint" role="separator">
       <span className="h-px flex-1 bg-line" />
-      <span className={cx("min-w-0 truncate", block.kind === "context_compaction" && block.status === "running" && "shimmer-text")}>{text}</span>
+      <span className={cn("min-w-0 truncate", block.kind === "context_compaction" && block.status === "running" && "shimmer-text")}>{text}</span>
       <span className="h-px flex-1 bg-line" />
     </div>
   );

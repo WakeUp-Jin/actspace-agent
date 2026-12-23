@@ -4,9 +4,13 @@ import { manifest } from "../manifest.js";
 import { apply, inject } from "../plugin.js";
 
 // Lifecycle contract: the plugin registers `agent_claude_code` only when `claude` resolves, and removes it on dispose.
-const lookup = vi.hoisted(() => ({ path: undefined as string | undefined }));
+const lookup = vi.hoisted(() => ({ path: undefined as string | undefined, refresh: undefined as (() => void) | undefined }));
 vi.mock("@actspace/engine-driver", async original => ({
   ...await original<typeof import("@actspace/engine-driver")>(),
+  watchEnginePath: async (_engine: string, changed: () => void) => {
+    lookup.refresh = changed;
+    return () => { lookup.refresh = undefined; };
+  },
   detectEngine: async () => lookup.path === undefined ? { available: false, reason: "本机没有找到 claude 命令" } : { available: true, command: lookup.path },
 }));
 
@@ -42,6 +46,21 @@ describe("Claude Code subagent plugin lifecycle", () => {
     expect(calls[0]).toMatchObject({ backend: { kind: "claude-code", toolName: "agent_claude_code" }, input: { sessionId: "s", callId: "c-1", description: "list packages", prompt: "List them.", background: false } });
     await cleanup();
     await expect(run({ description: "x", prompt: "x" })).rejects.toMatchObject({ failure: { code: "TOOL_NOT_FOUND" } });
+  });
+
+  it("updates the existing tool registration after a local executable change", async () => {
+    const { provided, run, cleanup } = await setup(undefined);
+    const state = provided.get("tools.subagent-claude-code");
+    lookup.path = "/custom/cli";
+    lookup.refresh!();
+    await vi.waitFor(() => expect(state).toMatchObject({ availability: { ok: true, command: lookup.path } }));
+    expect((await run({ description: "x", prompt: "x" })).status).toBe("completed");
+    lookup.path = undefined;
+    lookup.refresh!();
+    await vi.waitFor(() => expect(state).toMatchObject({ availability: { ok: false } }));
+    await expect(run({ description: "x", prompt: "x" })).rejects.toMatchObject({ failure: { code: "TOOL_NOT_FOUND" } });
+    await cleanup();
+    expect(lookup.refresh).toBeUndefined();
   });
 
   it("registers nothing and reports why when claude is missing", async () => {

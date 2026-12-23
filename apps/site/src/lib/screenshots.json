@@ -117,9 +117,9 @@
   },
   "bash-complete.png": {
     "number": 19,
-    "instruction": "截取一次后台命令完成后的记录，保留命令、任务标识、输出和退出状态；不必另拍运行中画面。",
+    "instruction": "后台命令完成后的通知：任务标识、状态、命令与退出码、输出末尾（mock=background-tasks，1180×800 DPR2，示例数据）",
     "usage": "Bash 与后台任务：命令执行结果",
-    "status": "missing"
+    "status": "ready"
   },
   "file-preview.png": {
     "number": 21,

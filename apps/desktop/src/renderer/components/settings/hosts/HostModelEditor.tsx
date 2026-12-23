@@ -8,6 +8,7 @@ import { HostModelSourcePicker } from "./HostModelSourcePicker";
 import { HostModelSteps } from "./HostModelSteps";
 import { draftToSource, initialDraft, type ModelDraft } from "./host-model-draft";
 import type { useHostModelChange } from "./use-host-model-change";
+import { cn } from "../../ui/cn";
 
 const selectDescriptions = (snapshot: HostDirectorySnapshot) => snapshot.descriptions;
 
@@ -70,7 +71,7 @@ export function HostModelEditor({ host, view, change }: { host: HostConnection; 
       {phase === "applying" || phase === "failed" || phase === "manual" ? (
         <>
           <HostModelSteps progress={progress} tickMs={change.tickMs} />
-          {phase !== "applying" ? <p role={phase === "failed" ? "alert" : "status"} className={`rounded-act-md px-3 py-2 text-act-sm ${phase === "failed" ? "bg-danger-soft text-on-danger" : "bg-surface text-text-muted"}`}>{failureText(failure, phase === "manual")}</p> : null}
+          {phase !== "applying" ? <p role={phase === "failed" ? "alert" : "status"} className={cn("rounded-act-md px-3 py-2 text-act-sm", phase === "failed" ? "bg-danger-soft text-on-danger" : "bg-surface text-text-muted")}>{failureText(failure, phase === "manual")}</p> : null}
           {phase === "failed" ? (
             <div className="flex items-center gap-2">
               {failure?.code === "not-reconnected" ? <Button variant="primary" onClick={() => { void change.reconnect(); }}>重新连接</Button> : null}

@@ -23,6 +23,7 @@ import {
   TOOL_LOG_LINE_TEXT_CLASS,
   TOOL_LOG_LINE_TEXT_RUNNING_CLASS,
 } from "./toolLogStyles";
+import { cn } from "../ui/cn";
 
 const ComputerUseLine = lazy(() => import("./ComputerUseLine"));
 
@@ -115,9 +116,12 @@ function OverflowToolLine({
 
   return (
     <div
-      className={`${className} ${TOOL_LOG_LINE_TOOLTIP_CONTAINER_CLASS}${isOverflowing ? " has-tooltip" : ""}${
-        isTooltipOpen ? ` ${TOOL_LOG_LINE_TOOLTIP_OPEN_CLASS}` : ""
-      }`}
+      className={cn(
+        className,
+        TOOL_LOG_LINE_TOOLTIP_CONTAINER_CLASS,
+        isOverflowing && "has-tooltip",
+        isTooltipOpen && TOOL_LOG_LINE_TOOLTIP_OPEN_CLASS,
+      )}
       tabIndex={isOverflowing ? 0 : undefined}
       aria-label={isOverflowing ? clipTooltipText(text) : undefined}
       onBlur={() => setIsTooltipOpen(false)}
@@ -135,7 +139,7 @@ function OverflowToolLine({
     >
       <span ref={textRef} {...getToolLogLineTextProps(status, text)} title={title && title !== text ? title : undefined}>{text}{status === "running" ? <ToolLogShimmer text={text} /> : null}</span>
       {isOverflowing ? (
-        <span className={`${TOOL_LOG_TOOLTIP_CLASS} ${isTooltipOpen ? "block" : "hidden"}`} role="tooltip">
+        <span className={cn(TOOL_LOG_TOOLTIP_CLASS, isTooltipOpen ? "block" : "hidden")} role="tooltip">
           <span className={TOOL_LOG_TOOLTIP_MAX_LINES_CLASS}>{clipTooltipText(text)}</span>
         </span>
       ) : null}
@@ -197,7 +201,7 @@ function WebToolBlock({
   }
 
   return (
-    <article className={`web-tool-block${className ? ` ${className}` : ""}`}>
+    <article className={cn("web-tool-block", className)}>
       <button
         className="web-tool-toggle"
         type="button"
@@ -252,9 +256,9 @@ function ResultPreviewBlock({ displayText, status, resultPreview, warning, class
     : detail ? [detail] : [];
   const warningItem = warning && (status === "completed" || status === undefined) ? warning : undefined;
   if (status === "running" || (!detailItems.length && !warningItem && !onExpand)) {
-    return <div className={`${getToolLogLineClass(status, className)} tool-result-line`}>{summary}</div>;
+    return <div className={cn(getToolLogLineClass(status, className), "tool-result-line")}>{summary}</div>;
   }
-  return <article className={`tool-result-disclosure${getToolFailureLabel(status) ? " is-error" : ""}${className ? ` ${className}` : ""}`}>
+  return <article className={cn("tool-result-disclosure", getToolFailureLabel(status) && "is-error", className)}>
     <div className="tool-result-header">
       {canOpenFile ? summary : null}
       <button className="tool-result-toggle" type="button" aria-label={canOpenFile ? `Show result for ${displayText}` : undefined} aria-expanded={expanded} onClick={() => { if (!expanded) onExpand?.(); setExpanded((value) => !value); }}>
@@ -274,7 +278,7 @@ function SubagentToolLine({ message, className, onOpenSubagent }: { message: Ext
   const [expanded, setExpanded] = useState(false);
   const link = message.subagentLink!;
   const failed = message.isError || message.status === "failed";
-  return <article className={`tool-result-disclosure${failed ? " is-error" : ""}${className ? ` ${className}` : ""}`}>
+  return <article className={cn("tool-result-disclosure", failed && "is-error", className)}>
     <div className="tool-result-header">
       <span className="tool-summary-parts">
         <span className="tool-summary-action">{link.verb}</span>
@@ -437,7 +441,7 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
   }
 
   if (message.kind === "error") {
-    return <div className={`${TOOL_LOG_LINE_CLASS} ${TOOL_LOG_LINE_ERROR_CLASS}${className ? ` ${className}` : ""}`}>{message.title}: {message.content}</div>;
+    return <div className={cn(TOOL_LOG_LINE_CLASS, TOOL_LOG_LINE_ERROR_CLASS, className)}>{message.title}: {message.content}</div>;
   }
 
   const status = message.status === "pending" ? "running" : message.status;

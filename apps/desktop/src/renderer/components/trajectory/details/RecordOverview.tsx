@@ -5,7 +5,7 @@ import {
   type DetailTab, type TrajectoryCell,
 } from '../../../trajectory';
 import { MarkdownRecordContent, markdownSource } from './MessageBody';
-import { MarkdownFragment, findToolCell, type RecordBodyProps } from './shared';
+import { MarkdownFragment, PROMPT_DIFF_LINE_CLASS, findToolCell, type RecordBodyProps } from './shared';
 import { RecordPayload, RecordSchema } from './ToolBody';
 import { RecordTiming, StartedAtValue } from './TimingFields';
 import { Button } from '../../ui/Button';
@@ -169,7 +169,7 @@ export function RecordOverview(props: OverviewProps) {
         {record.contextPresentation && <><OverviewRow label="上下文类型">{record.contextPresentation.category}</OverviewRow><OverviewRow label="名称">{record.contextPresentation.title}</OverviewRow><OverviewRow label="变更">{record.contextPresentation.action}</OverviewRow><OverviewRow label="模型消息角色">{record.contextPresentation.placement}（请求组成）</OverviewRow></>}
       </dl>
       <div className="tj-overviewSections">
-        {record.contextPresentation?.previousText !== undefined && <details className="tj-toolCatalogItem"><summary>与上一版本比较</summary><pre className="tj-promptDiff">{promptDiffLines(record.contextPresentation.previousText, typeof record.inputDetail === 'string' ? record.inputDetail : '').map((line, index) => <span className={`tj-promptDiffLine${line.kind}`} key={index}>{line.text}{'\n'}</span>)}</pre></details>}
+        {record.contextPresentation?.previousText !== undefined && <details className="tj-toolCatalogItem"><summary>与上一版本比较</summary><pre className="tj-promptDiff">{promptDiffLines(record.contextPresentation.previousText, typeof record.inputDetail === 'string' ? record.inputDetail : '').map((line, index) => <span className={PROMPT_DIFF_LINE_CLASS[line.kind]} key={index}>{line.text}{'\n'}</span>)}</pre></details>}
         {markdown && (
           <OverviewSection label={TAB_LABEL.preview} onOpen={() => { onTab('preview'); }}>
             <MarkdownRecordContent {...props} rendered preview />

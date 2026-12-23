@@ -22,7 +22,10 @@ export async function getStaticPaths() {
 }
 
 const { entry } = Astro.props;
-const { Content } = await render(entry);
+const { Content, headings } = await render(entry);
+// 小节够多的长文才放目录；只有一两节的文章放了也是摆设。
+const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+const showToc = toc.length >= 3;
 const minutes = readingTime(entry.body ?? "");
 const publishedAt = entry.data.publishedAt.toISOString().slice(0, 10);
 const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).toString() : Astro.url.toString();
@@ -82,6 +85,12 @@ const neighbours = [
 </div>
 </header>
 <article class="post-body">
+{showToc && <aside class="post-toc-rail">
+<details class="post-toc" open>
+<summary>本文目录<span class="post-toc-chevron" aria-hidden="true"></span></summary>
+<nav aria-label="本文目录">{toc.map((heading) => <a href={`#${heading.slug}`} class:list={{ nested: heading.depth === 3 }} data-toc-link>{spaceCjk(heading.text)}</a>)}</nav>
+</details>
+</aside>}
 <div class="prose md-m2">
 <Content/>
 </div>
@@ -101,5 +110,18 @@ const neighbours = [
 </BaseLayout>
 <script>
 import { initializeCodeCopy } from "../../scripts/code-copy";
+import { initializeCodeFold } from "../../scripts/code-fold";
+import { initializeTocSpy } from "../../scripts/toc-spy";
 initializeCodeCopy();
+initializeCodeFold();
+initializeTocSpy();
+// 目录：宽屏挂在正文右侧、一直展开；放不下时是正文上方的一行，默认收起。
+const toc = document.querySelector<HTMLDetailsElement>(".post-toc");
+if (toc) {
+  const wide = matchMedia("(min-width: 1280px)");
+  const sync = () => { toc.open = wide.matches; };
+  sync();
+  wide.addEventListener("change", sync);
+  toc.addEventListener("toggle", () => { if (wide.matches && !toc.open) toc.open = true; });
+}
 </script>

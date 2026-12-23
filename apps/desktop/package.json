@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@actspace/client": "workspace:*",
+    "@actspace/engine-driver": "workspace:*",
     "@actspace/host-lock": "workspace:*",
     "@actspace/sandbox": "workspace:*",
     "@actspace/shared": "workspace:*",
@@ -93,7 +94,7 @@
     "hast-util-to-jsx-runtime": "2.3.6",
     "highlight.js": "^11.11.1",
     "html-url-attributes": "3.0.1",
-    "jsdom": "^27.4.0",
+    "jsdom": "^31.3.0",
     "katex": "0.18.2",
     "lucide-react": "^1.16.0",
     "mdast-util-from-markdown": "2.0.3",

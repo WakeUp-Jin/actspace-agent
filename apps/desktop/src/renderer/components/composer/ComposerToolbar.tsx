@@ -2,7 +2,9 @@ import { ArrowUp, ListTodo, MessageCircle, Plus, Square, X, type LucideIcon } fr
 import type { ComposerMode } from "@actspace/shared";
 import type { ReadinessCopy } from "../../target/readiness";
 import { IconButton } from "../ui/IconButton";
+import { SpeedMenu, type SpeedMenuProps } from "./SpeedMenu";
 import { ModelPicker, type ModelPickerProps } from "./ModelPicker";
+import { cn } from "../ui/cn";
 
 const CONTROL_GROUP_CLASS = "control-group relative";
 // 模式 chip（Agent 不显示）：名称区只是标签，退出靠独立的 × 按钮；chip 内按 Backspace 也回到 Agent。
@@ -94,6 +96,7 @@ export type ComposerToolbarProps = {
   onTogglePalette: () => void;
   onExitMode: () => void;
   model: ModelPickerProps;
+  speed?: SpeedMenuProps;
   /** 外部引擎会话：不放模型切换。 */
   hideModel?: boolean;
   send: ComposerSendState;
@@ -105,14 +108,14 @@ export type ComposerToolbarProps = {
  * 09 T29：输入框工具栏。display:contents 让 toolbar 保留分组语义（aria / 测试定位），
  * 同时让 + / 模式 / 模型 / 发送直接参与外层 grid 的 grid-template-areas 排布。
  */
-export function ComposerToolbar({ mode, isStreaming, paletteOpen, onTogglePalette, onExitMode, model, hideModel = false, send, onSend, onAbort }: ComposerToolbarProps) {
+export function ComposerToolbar({ mode, isStreaming, paletteOpen, onTogglePalette, onExitMode, model, speed, hideModel = false, send, onSend, onAbort }: ComposerToolbarProps) {
   const sendButton = composerSendButtonState({ ...send, canAbort: Boolean(onAbort) });
   const modeMeta = mode === "agent" ? null : MODE_META[mode];
   const ModeIcon = modeMeta?.icon;
 
   return (
     <div className="composer-bar contents" aria-label="输入框工具栏">
-      <div className={`${CONTROL_GROUP_CLASS} [grid-area:plus]`}>
+      <div className={cn(CONTROL_GROUP_CLASS, "[grid-area:plus]")}>
         <IconButton
           className="command-button"
           label="添加 Agent、上下文或工具"
@@ -129,7 +132,7 @@ export function ComposerToolbar({ mode, isStreaming, paletteOpen, onTogglePalett
       </div>
       {mode !== "agent" && modeMeta && ModeIcon ? (
         <span
-          className={`${MODE_CHIP_BASE_CLASS} ${MODE_CHIP_CLASS[mode]} [grid-area:mode]`}
+          className={cn(MODE_CHIP_BASE_CLASS, MODE_CHIP_CLASS[mode], "[grid-area:mode]")}
           onKeyDown={(event) => {
             if (event.key !== "Backspace" || isStreaming) return;
             event.preventDefault();
@@ -153,13 +156,14 @@ export function ComposerToolbar({ mode, isStreaming, paletteOpen, onTogglePalett
         </span>
       ) : null}
       {hideModel ? null : (
-        <div className={`${CONTROL_GROUP_CLASS} [grid-area:model]`}>
+        <div className={cn(CONTROL_GROUP_CLASS, "[grid-area:model]", speed && "flex max-w-[220px] items-center max-[600px]:max-w-[190px]")}>
           <ModelPicker {...model} />
+          {speed ? <SpeedMenu {...speed} /> : null}
         </div>
       )}
       <div className="[grid-area:send] grid">
         <IconButton
-          className={`send-button${sendButton.showStop ? " is-stop" : ""}${sendButton.showStop && send.isAborting ? " is-aborting" : ""}`}
+          className={cn("send-button", sendButton.showStop && "is-stop", sendButton.showStop && send.isAborting && "is-aborting")}
           label={sendButton.ariaLabel}
           tooltip={sendButton.tooltip}
           variant={sendButton.showStop ? "primary" : SEND_BUTTON_VARIANT[mode]}

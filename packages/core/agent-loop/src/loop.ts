@@ -24,7 +24,7 @@ import { ACTSPACE_SERVICE_IDS, getService, serviceView, type CordisContext, type
 import type { AgentRequestPlan, AgentRequestRecovery } from "./hooks.js";
 import { toolBatchOutputChars } from "./tool-output-budget.js";
 
-export type RunTurnInput = { readonly content: RuntimeJsonValue; readonly messageId?: string; readonly agentRunId?: string; readonly model?: string; readonly mode?: RuntimeAgentMode; readonly thinkingEnabled?: boolean; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly keepPendingOnAbort?: boolean; readonly selectedSkillIds?: readonly string[];
+export type RunTurnInput = { readonly content: RuntimeJsonValue; readonly messageId?: string; readonly agentRunId?: string; readonly model?: string; readonly mode?: RuntimeAgentMode; readonly thinkingEnabled?: boolean; readonly speed?: import("@actspace/shared").ModelSpeed; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly keepPendingOnAbort?: boolean; readonly selectedSkillIds?: readonly string[];
   /** Host wake turn: no user message; the first Step claims pending background notifications. */
   readonly wake?: boolean };
 type LiveIdentity = {
@@ -53,7 +53,7 @@ export type AgentLoopLiveEvent = LiveIdentity & (
 );
 type WithoutSession<T> = T extends unknown ? Omit<T, "sessionId"> : never;
 
-export type LoopExecutionConfiguration = Pick<RunTurnInput, "model" | "thinkingEnabled" | "reasoningEffort" | "selectedSkillIds">;
+export type LoopExecutionConfiguration = Pick<RunTurnInput, "model" | "thinkingEnabled" | "speed" | "reasoningEffort" | "selectedSkillIds">;
 /** 一个 Step 里各次请求（首次和重试）共用的输入。 */
 type StepRequestInput = {
   readonly agentRunId: string;
@@ -322,7 +322,7 @@ export class AgentLoop {
       selectedSkillIds: Object.freeze(mode === "chat" ? [] : [...(configuration.selectedSkillIds ?? [])]),
     }, step.tools.filter(accessible) as unknown as RuntimeJsonValue[], target);
     const requestId = randomUUID();
-    let converted = await this.contextInput(candidate, requestId, { ...(budgetSummary ? { toolChoice: "none" as const } : {}), cacheRetention: mode === "chat" ? "long" : "short", ...(configuration.thinkingEnabled === undefined ? {} : { reasoning: configuration.thinkingEnabled }), ...(configuration.reasoningEffort === undefined ? {} : { reasoningEffort: configuration.reasoningEffort }) }, runtime, step.extensions);
+    let converted = await this.contextInput(candidate, requestId, { ...(budgetSummary ? { toolChoice: "none" as const } : {}), cacheRetention: mode === "chat" ? "long" : "short", ...(configuration.thinkingEnabled === undefined ? {} : { reasoning: configuration.thinkingEnabled }), ...(configuration.speed ? { speed: configuration.speed } : {}), ...(configuration.reasoningEffort === undefined ? {} : { reasoningEffort: configuration.reasoningEffort }) }, runtime, step.extensions);
     let llmInput = converted.input;
     const visibleToolNames = new Set(llmInput.tools.map((tool) => tool.name));
     // 重试和首次请求一样经过 agent/request，attempt 让钩子分得清是第几次。消息和工具每次都按钩子的返回值来，路由和模型只有首次请求采纳。
@@ -335,7 +335,9 @@ export class AgentLoop {
       const previousImages = converted.selectedImages;
       runScope?.request({ sessionId, agentRunId: step.agentRunId, mode, routeId, model });
       candidate = { ...candidate, requestOptions: { routeId, model }, tools: step.tools.filter(accessible) as unknown as RuntimeJsonValue[] };
-      converted = await this.contextInput(candidate, requestId, llmInput.options, runtime, step.extensions);
+      // 插件改投其他模型或路由时，按新目标的默认速度走，避免带上原会话的付费选择。
+      const { speed: _speed, ...options } = llmInput.options;
+      converted = await this.contextInput(candidate, requestId, options, runtime, step.extensions);
       const unchanged = messages === llmInput.messages;
       llmInput = converted.input;
       messages = runScope && unchanged ? llmInput.messages

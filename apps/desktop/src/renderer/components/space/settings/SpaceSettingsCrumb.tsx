@@ -1,4 +1,5 @@
 import { ArrowLeft, ChevronRight } from "lucide-react";
+import { cn } from "../../ui/cn";
 import { IconButton } from "../../ui/IconButton";
 import { PlainButton } from "../../ui/PlainButton";
 import { SpaceAvatar } from "../avatar/AgentAvatar";
@@ -22,7 +23,7 @@ export function SpaceSettingsCrumb({ spaceId }: { spaceId: string }) {
         <PlainButton
           type="button"
           onClick={() => viewActions.closeSettings()}
-          className={`flex h-7 min-w-0 max-w-[220px] items-center gap-1.5 rounded-act-md px-1.5 text-text-muted transition-colors hover:bg-hover-overlay hover:text-text-main ${NO_DRAG}`}
+          className={cn("flex h-7 min-w-0 max-w-[220px] items-center gap-1.5 rounded-act-md px-1.5 text-text-muted transition-colors hover:bg-hover-overlay hover:text-text-main", NO_DRAG)}
         >
           <SpaceAvatar avatar={detail.space.avatar} size={18} />
           <span className="min-w-0 truncate">{detail.space.name}</span>

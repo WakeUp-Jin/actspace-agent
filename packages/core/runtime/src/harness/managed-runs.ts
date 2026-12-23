@@ -139,7 +139,7 @@ export class ManagedRuns {
   }
   async configure(sessionId: string, configuration: TaskConfiguration): Promise<void> {
     if (this.#closed) throw new Error("Agent service is closed");
-    const { model, connectionId, thinkingEnabled, reasoningEffort, ...rest } = configuration;
+    const { model, connectionId, thinkingEnabled, speed, reasoningEffort, ...rest } = configuration;
     const clean = { ...(rest.durationMs === undefined ? {} : { durationMs: rest.durationMs }),
       ...(rest.deadline === undefined ? {} : { deadline: rest.deadline }),
       ...(rest.selectedSkillIds ? { selectedSkillIds: rest.selectedSkillIds } : {}) };
@@ -147,7 +147,7 @@ export class ManagedRuns {
     if (clean.deadline !== undefined && !Number.isFinite(clean.deadline)) throw new Error("Invalid execution deadline");
     if (model !== undefined) {
       const session = this.sessions.getOpen(sessionId) ?? await this.sessions.resume(sessionId);
-      const choice = model === null ? null : selection(this.policy?.models(), { model, connectionId, thinkingEnabled, reasoningEffort }, true, this.policy?.usable);
+      const choice = model === null ? null : selection(this.policy?.models(), { model, connectionId, thinkingEnabled, speed, reasoningEffort }, true, this.policy?.usable);
       if (choice === undefined) throw new Error("Invalid model");
       if (JSON.stringify(this.sessions.snapshot(session).modelSelection) !== JSON.stringify(choice)) {
         await session.append(coreEvent("session/model-set", { selection: choice }));
@@ -171,7 +171,7 @@ export class ManagedRuns {
   async run(sessionId: string, input: Omit<RuntimeRunTurnRequest, "sessionId">, signal?: AbortSignal): Promise<RuntimeRunTurnResponse> {
     const session = this.sessions.getOpen(sessionId) ?? await this.sessions.resume(sessionId);
     await this.initialize(sessionId);
-    await this.configure(sessionId, { ...(input.model === undefined ? {} : { model: input.model }), ...(input.thinkingEnabled === undefined ? {} : { thinkingEnabled: input.thinkingEnabled }), ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }), ...(input.selectedSkillIds === undefined ? {} : { selectedSkillIds: input.selectedSkillIds }) });
+    await this.configure(sessionId, { ...(input.model === undefined ? {} : { model: input.model }), ...(input.speed ? { speed: input.speed } : {}), ...(input.thinkingEnabled === undefined ? {} : { thinkingEnabled: input.thinkingEnabled }), ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }), ...(input.selectedSkillIds === undefined ? {} : { selectedSkillIds: input.selectedSkillIds }) });
     signal?.throwIfAborted();
     const submissionId = input.messageId ?? randomUUID();
     if (input.agentRunId) this.#requestedRunIds.set(`${sessionId}/${submissionId}`, input.agentRunId);

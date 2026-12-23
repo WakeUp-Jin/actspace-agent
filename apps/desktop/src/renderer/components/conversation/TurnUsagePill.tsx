@@ -4,6 +4,7 @@ import type { TurnUsageSummary } from "@actspace/shared";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/Popover";
 import { STAT_DIALOG_CONTENT_CLASS, STAT_NOTE_CLASS, StatDialogBody, type StatRow } from "../stats/StatDialog";
 import { turnUsageModel } from "./turn-usage";
+import { cn } from "../ui/cn";
 
 // 照 DeepSeek Harness 的 TurnUsagePanel：和操作图标同色的信息胶囊；480px 以下只留图标，弹窗里照常有文字。
 const PILL_CLASS =
@@ -28,7 +29,7 @@ export function TurnUsagePill({ usage }: { usage: TurnUsageSummary | undefined }
   rows.push([
     "花费",
     model.cost.kind === "known" && model.cost.estimated
-      ? <>{model.cost.text}<span className={`${STAT_NOTE_CLASS} ml-1.5`}>预估</span></>
+      ? <>{model.cost.text}<span className={cn(STAT_NOTE_CLASS, "ml-1.5")}>预估</span></>
       : model.cost.text,
   ]);
 

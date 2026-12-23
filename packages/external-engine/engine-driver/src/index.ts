@@ -11,8 +11,9 @@ import {
   type EngineStartOptions,
 } from "./types.js";
 export * from "./types.js";
-export { codexCommandEnv } from "./codex-nvm.js";
-export { createEngineDetector, detectEngine, detectEngineCapabilities, type EngineDetector } from "./detect.js";
+export { engineCommandEnv, engineCommandEnv as codexCommandEnv } from "./engine-nvm.js";
+export { watchEnginePath } from "./engine-paths.js";
+export { checkEngineCommand, inspectEnginePath, createEngineDetector, detectEngine, detectEngineCapabilities, type EngineDetector } from "./detect.js";
 export { claudeRecordPath } from "./claude.js";
 
 export async function startEngine(engine: EngineId, opts: EngineStartOptions): Promise<EngineProcess> {

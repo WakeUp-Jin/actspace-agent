@@ -15,6 +15,9 @@ export type DesktopToolDetailPage = {
   readonly journal: readonly SessionEventEnvelopeV1[];
 };
 
+export type EnginePathState = { custom: boolean; path?: string; reason?: string };
+export type EnginePathSelection = { state: EnginePathState } | { error: string } | { canceled: true };
+
 /** DOM `File` 的最小结构；shared 不依赖 DOM lib。 */
 export interface DesktopFileHandle {
   readonly name: string;
@@ -213,6 +216,9 @@ const members = {
   },
   /** Space（Space V1）：列表、详情、成员、归档删除、消息流水、库、看板、实时推送。返回 `SpaceCallResult`，见 `agents`。 */
   engines: {
+    getPath: invoke<S.AgentEngine, EnginePathState>(CH.getEnginePath),
+    selectPath: invoke<S.AgentEngine, EnginePathSelection>(CH.selectEnginePath),
+    resetPath: invoke<S.AgentEngine, EnginePathState>(CH.resetEnginePath),
     detect: invoke<{ engine: S.AgentEngine }, { available: boolean; reason?: string }>(CH.detectEngine),
     models: invoke<{ engine: S.AgentEngine }, { id: string; label: string; efforts: readonly string[]; defaultEffort?: string }[]>(CH.listEngineModels),
   },

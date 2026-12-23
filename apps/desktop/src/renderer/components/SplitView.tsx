@@ -1,5 +1,6 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "./ui/cn";
 
 type SplitSide = "left" | "right";
 
@@ -242,13 +243,11 @@ export function SplitView({
     "--split-right-width": `${rightWidth}px`,
     gridTemplateColumns: columns
   } as CSSProperties;
-  const separatorLineClass = `${SPLIT_SEPARATOR_LINE_BASE_CLASS}${
-    dragState ? ` ${SPLIT_SEPARATOR_LINE_RESIZING_CLASS}` : ""
-  }`;
+  const separatorLineClass = cn(SPLIT_SEPARATOR_LINE_BASE_CLASS, dragState && SPLIT_SEPARATOR_LINE_RESIZING_CLASS);
 
   return (
     <div
-      className={`${SPLIT_VIEW_CLASS}${dragState ? ` ${SPLIT_VIEW_RESIZING_CLASS}` : ""}`}
+      className={cn(SPLIT_VIEW_CLASS, dragState && SPLIT_VIEW_RESIZING_CLASS)}
       ref={rootRef}
       style={style}
     >
@@ -256,7 +255,7 @@ export function SplitView({
         <>
           <div className={SPLIT_VIEW_PANE_CLASS}>{left}</div>
           <div
-            className={`${SPLIT_SEPARATOR_CLASS} left-[var(--split-left-width)]`}
+            className={cn(SPLIT_SEPARATOR_CLASS, "left-[var(--split-left-width)]")}
             role="separator"
             tabIndex={0}
             aria-label={leftSeparatorLabel}
@@ -272,11 +271,11 @@ export function SplitView({
           </div>
         </>
       )}
-      <div className={`${SPLIT_VIEW_PANE_CLASS}${expanded ? " invisible" : ""}`} aria-hidden={expanded || undefined}>{main}</div>
+      <div className={cn(SPLIT_VIEW_PANE_CLASS, expanded && "invisible")} aria-hidden={expanded || undefined}>{main}</div>
       {rightOpen ? (
         <>
           {expanded ? null : <div
-            className={`${SPLIT_SEPARATOR_CLASS} left-[calc(100%_-_var(--split-right-width))]`}
+            className={cn(SPLIT_SEPARATOR_CLASS, "left-[calc(100%_-_var(--split-right-width))]")}
             role="separator"
             tabIndex={0}
             aria-label={rightSeparatorLabel}

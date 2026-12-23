@@ -2,6 +2,7 @@ import type { MessageBlock } from "@actspace/shared";
 import { detectScriptCommand, elideScriptSource, type ScriptCommand } from "@actspace/shared/runtime-v2";
 import { ChevronDown, ChevronRight, Ellipsis, ShieldCheck, ShieldOff, SquareTerminal } from "lucide-react";
 import { createContext, useContext, useMemo, useState } from "react";
+import { cn } from "../ui/cn";
 import { PlainButton } from "../ui/PlainButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 import {
@@ -144,7 +145,7 @@ export function EnvironmentIcon({ sandboxed, className = "" }: { sandboxed: bool
   const title = sandboxed ? SANDBOX_TITLE : REAL_ENV_TITLE;
   return (
     <span
-      className={`${sandboxed ? BASH_SANDBOX_ICON_CLASS : BASH_REAL_ENV_ICON_CLASS}${className ? ` ${className}` : ""}`}
+      className={cn(sandboxed ? BASH_SANDBOX_ICON_CLASS : BASH_REAL_ENV_ICON_CLASS, className)}
       role="img"
       aria-label={sandboxed ? "沙盒" : "真实环境"}
       title={title}
@@ -203,7 +204,7 @@ function BashExecutionBlock({
     backgroundTaskId && openBackgroundTask ? (
       <button
         type="button"
-        className={`${BACKGROUND_TAG_CLASS} ${BACKGROUND_TAG_LINK_CLASS}`}
+        className={cn(BACKGROUND_TAG_CLASS, BACKGROUND_TAG_LINK_CLASS)}
         title="在右侧查看后台任务详情"
         onClick={() => openBackgroundTask(backgroundTaskId)}
       >
@@ -213,7 +214,7 @@ function BashExecutionBlock({
 
   const toggle = (
     <button
-      className={`${BASH_RUN_TOGGLE_CLASS}${backgroundLink ? " min-w-0 flex-1" : ""}${["failed", "denied", "expired"].includes(message.status) ? " text-on-danger" : ""}`}
+      className={cn(BASH_RUN_TOGGLE_CLASS, backgroundLink && "min-w-0 flex-1", ["failed", "denied", "expired"].includes(message.status) && "text-on-danger")}
       type="button"
       aria-expanded={expanded}
       onClick={() => {
@@ -223,7 +224,7 @@ function BashExecutionBlock({
     >
       {isActive ? (
         <span
-          className={`${BASH_RUN_SUMMARY_CLASS} ${TOOL_LOG_LINE_TEXT_RUNNING_CLASS}`}
+          className={cn(BASH_RUN_SUMMARY_CLASS, TOOL_LOG_LINE_TEXT_RUNNING_CLASS)}
           {...getToolLogRunningTextAttrs(summary)}
         >
           {summary}
@@ -244,7 +245,7 @@ function BashExecutionBlock({
   );
 
   return (
-    <article className={`${BASH_RUN_CLASS} is-${message.status}`}>
+    <article className={cn(BASH_RUN_CLASS, `is-${message.status}`)}>
       {backgroundLink ? (
         <div className="flex items-center gap-[7px]">
           {toggle}
@@ -256,7 +257,7 @@ function BashExecutionBlock({
 
       {expanded ? (
         <div
-          className={`${BASH_OUTPUT_SHELL_CLASS} ${script?.source !== undefined ? BASH_SCRIPT_OUTPUT_MAX_HEIGHT_CLASS : BASH_OUTPUT_MAX_HEIGHT_CLASS}`}
+          className={cn(BASH_OUTPUT_SHELL_CLASS, script?.source !== undefined ? BASH_SCRIPT_OUTPUT_MAX_HEIGHT_CLASS : BASH_OUTPUT_MAX_HEIGHT_CLASS)}
         >
           <Tooltip>
             <TooltipTrigger asChild>
@@ -302,7 +303,7 @@ function BashExecutionBlock({
               <div className="px-[var(--conversation-card-padding)] pb-3">
                 <ScriptSourceBlock script={script} source={script.source} className="bg-surface" />
               </div>
-              {output ? <pre className={`${BASH_OUTPUT_TEXT_CLASS} pt-0`}>{output}</pre> : null}
+              {output ? <pre className={cn(BASH_OUTPUT_TEXT_CLASS, "pt-0")}>{output}</pre> : null}
             </>
           ) : null}
         </div>
@@ -366,7 +367,7 @@ function BashApprovalBlock({
       }
     >
       <pre className={BASH_APPROVAL_COMMAND_CLASS}>
-        <span className={`${BASH_PROMPT_CLASS} select-none`}>$ </span>
+        <span className={cn(BASH_PROMPT_CLASS, "select-none")}>$ </span>
         {tokenizeShellCommand(script ? elideScriptSource(message.command, script) : message.command).map(
           (token, index) => {
             const className = SHELL_TOKEN_CLASS[token.kind];

@@ -199,6 +199,8 @@ Adapter 在 Provider I/O 之前完成模型级配置校验和默认值物化：
 - 不支持的 reasoning effort 直接返回结构化 `unsupported-capability` 或 `invalid-request`。
 - 模型声明的默认 max tokens 只在调用方未指定时填充。
 - `reasoning: false`、自动模式和显式 effort 保持不同语义。
+- 会话的 `speed` 缺省时跟随模型，`default` 明确取消加速请求，`fast` 请求加速。Host 在 prepare 时按当前连接与模型的能力解析，重试复用已准备的选项。请求钩子改投其他模型或路由时改用新目标的默认值。
+- 只有有效速度为 Fast 时，pi-ai 和代理传输才在 OpenAI Chat Completions / Responses 的请求体写入 `service_tier: "fast"`。其他情况省略，保留服务商原有默认行为。思考开关和推理强度不受影响。
 - SDK 内部 retry 关闭，避免一次 ActSpace dispatch 对应多个不可见 wire attempt。
 - request-scoped `AbortSignal` 始终传到 pi-ai。
 - Anthropic 缓存在 prepare 阶段归一为 `cacheRetention: "short" | "long" | "none"`，连接级关闭优先于请求模式；direct 与 request-scoped proxy 消费同一时长语义。完整模式与断点规则见第 16 节，不在 Provider 拒绝字段后自动重发生成请求。

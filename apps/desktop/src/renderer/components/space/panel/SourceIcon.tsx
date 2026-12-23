@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { Bell, Clock, GitBranch, Mail, MessageSquare, Webhook } from "lucide-react";
+import { cn } from "../../ui/cn";
 import { FeishuMark } from "../avatar/FeishuMark";
 
 type SourceGlyph = ComponentType<{ size?: number | string; className?: string }>;
@@ -30,7 +31,7 @@ export function SourceIcon({ source, size, className = "" }: { source: string; s
   const Icon = sourceIconOf(source);
   const officialMark = Icon === FeishuMark;
   return (
-    <span className={`inline-grid shrink-0 place-items-center ${officialMark ? "border border-line bg-surface" : "bg-warning-soft text-warning"} ${BOX_CLASS[size]} ${className}`} data-source-icon={source} aria-hidden="true">
+    <span className={cn("inline-grid shrink-0 place-items-center", officialMark ? "border border-line bg-surface" : "bg-warning-soft text-warning", BOX_CLASS[size], className)} data-source-icon={source} aria-hidden="true">
       <Icon size={officialMark ? MARK_PX[size] : ICON_PX[size]} />
     </span>
   );

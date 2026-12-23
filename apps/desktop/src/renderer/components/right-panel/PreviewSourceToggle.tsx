@@ -1,3 +1,4 @@
+import { cn } from "../ui/cn";
 export type PreviewMode = "preview" | "source";
 
 const GROUP_CLASS = "inline-flex items-center gap-0.5 rounded-act-sm border border-line bg-surface-subtle p-0.5";
@@ -23,7 +24,7 @@ export function PreviewSourceToggle({
         type="button"
         role="tab"
         aria-selected={mode === "preview"}
-        className={`${BUTTON_BASE} ${mode === "preview" ? BUTTON_ACTIVE : BUTTON_INACTIVE}`}
+        className={cn(BUTTON_BASE, mode === "preview" ? BUTTON_ACTIVE : BUTTON_INACTIVE)}
         onClick={() => onChange("preview")}
       >
         {previewLabel}
@@ -32,7 +33,7 @@ export function PreviewSourceToggle({
         type="button"
         role="tab"
         aria-selected={mode === "source"}
-        className={`${BUTTON_BASE} ${mode === "source" ? BUTTON_ACTIVE : BUTTON_INACTIVE}`}
+        className={cn(BUTTON_BASE, mode === "source" ? BUTTON_ACTIVE : BUTTON_INACTIVE)}
         onClick={() => onChange("source")}
       >
         源码

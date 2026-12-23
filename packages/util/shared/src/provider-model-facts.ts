@@ -29,6 +29,10 @@ export function normalizeProviderModelFacts(raw: unknown, protocol: ModelApi): M
   if (output) facts.maxOutput = output;
   const modalities = object(row.architecture).input_modalities ?? row.input_modalities ?? row.modalities;
   if (Array.isArray(modalities)) facts.input = modalities.includes("image") ? ["text", "image"] : ["text"];
+  const tiers = row.supported_service_tiers;
+  if (protocol !== "anthropic-messages" && Array.isArray(tiers) && tiers.length && tiers.every(t => typeof t === "string")) {
+    facts.fast = tiers.includes("fast");
+  }
   const params = row.supported_parameters;
   if (Array.isArray(params)) facts.thinking = params.includes("reasoning") ? thinkingProfileFor(id, protocol) : { levels: [] };
   const pricing = object(row.pricing);
