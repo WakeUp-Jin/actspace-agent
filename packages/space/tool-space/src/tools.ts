@@ -156,19 +156,7 @@ export function registerSpaceTools(
       },
       [],
       async (args, { spaceId }) => {
-        if ((args.agentId !== undefined) === (args.name !== undefined))
-          throw new SpaceServiceError("INVALID_ARGUMENT", t("addMemberMode"));
-        const input: AddMemberInput =
-          args.agentId !== undefined
-            ? { addedBy: "coordinator", agentId: string(args.agentId, "agentId", t) }
-            : {
-                addedBy: "coordinator",
-                create: {
-                  name: string(args.name, "name", t),
-                  description: args.description === undefined ? "" : string(args.description, "description", t),
-                  guidance: string(args.guidance, "guidance", t),
-                },
-              };
+        const input = memberInput(args, t);
         if ("agentId" in input) {
           // 外部引擎 Agent 在这台电脑上没装或没登录时，拉进来的成员一跑就失败：先拦住，说清楚原因。
           const agent = await ports.agentOf?.(input.agentId);
@@ -495,6 +483,21 @@ function noticeView(notice: BoardNotice, info: SpaceSessionContext) {
         : (info.members.find((m) => m.agentId === author.agentId)?.name ?? author.agentId),
     createdAt: notice.createdAt,
     ...(notice.withdrawnAt === undefined ? {} : { withdrawnAt: notice.withdrawnAt }),
+  };
+}
+/** Models may fill unused fields with blanks. Preserve the formatting of nonblank guidance. */
+function memberInput(args: Args, t: T): AddMemberInput {
+  const field = (key: string) => (args[key] === undefined ? "" : rawString(args[key], key, t));
+  const agentId = field("agentId").trim();
+  const name = field("name").trim();
+  const description = field("description").trim();
+  const guidance = field("guidance");
+  const hasCreateFields = Boolean(name || description || guidance.trim());
+  if (Boolean(agentId) === hasCreateFields) throw new SpaceServiceError("INVALID_ARGUMENT", t("addMemberMode"));
+  if (agentId) return { addedBy: "coordinator", agentId };
+  return {
+    addedBy: "coordinator",
+    create: { name: string(name, "name", t), description, guidance: string(guidance, "guidance", t) },
   };
 }
 function string(value: RuntimeJsonValue | undefined, key: string, t: T): string {

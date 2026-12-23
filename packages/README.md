@@ -59,7 +59,7 @@ kind: "package-map"
 | [`browser/`](browser/README.md) | 操控浏览器的工具（默认关） | 1 | 会话 |
 | [`english-learning/`](english-learning/README.md) | 英语学习（默认关） | 1 | 全局 |
 | [`skill/`](skill/README.md) | Skill 的发现、注册和官方 Skill | 2 | 库 |
-| [`space/`](space/README.md) | 多智能体协作：Agent 名册、Space、共享看板，以及 Space 里用的工具 | 4 | 全局、会话 |
+| [`space/`](space/README.md) | 多智能体协作，包含 Agent 名册、Space 成员管理、协调 Agent 派活和共享看板 | 4 | 全局、会话 |
 | [`im/`](im/README.md) | 外部订阅：订阅服务和飞书、定时、GitHub、邮件、Webhook 来源 | 6 | 全局 |
 | [`server-agent/`](server-agent/README.md) | 服务器 Agent 在所属 Space 使用的四个工具和每次调用的提示 | 1 | 会话 |
 | [`external-engine/`](external-engine/README.md) | 外部引擎：把本机的 Claude Code、Codex 做成名册里的 Agent（驱动与运行器），也供子智能体的两个外部插件使用 | 2 | 库 |
