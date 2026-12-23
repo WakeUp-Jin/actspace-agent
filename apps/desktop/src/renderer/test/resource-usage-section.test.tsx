@@ -118,6 +118,17 @@ describe("ResourceUsageSection", () => {
     expect(watch).toHaveBeenLastCalledWith(false);
   });
 
+  it("keeps a sample that arrives before the first answer of the watch", async () => {
+    let answer!: (value: { history: never[]; latest: null }) => void;
+    const watch = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+    const handle = setupBridge({ "settings.getV4": vi.fn(async () => settingsSnapshot(false)), "resourceMonitor.watch": watch });
+    renderResources();
+    await waitFor(() => expect(watch).toHaveBeenCalledWith(true));
+    act(() => handle.emit("resourceSample", { sample: sample(), point: { at: 2_000, cpuPercent: 42, rssKiB: 1, mainThreadDelayMs: 1 } }));
+    await act(async () => answer({ history: [], latest: null }));
+    expect(screen.getByRole("table", { name: "进程占用" })).toBeTruthy();
+  });
+
   it("writes the float switch into general.performanceMonitoring with the revision", async () => {
     const updateV4 = vi.fn(async () => ({ ok: true as const, snapshot: { ...settingsSnapshot(true), revision: "revision-2" } }));
     setupBridge({ "settings.getV4": vi.fn(async () => settingsSnapshot(false)), "settings.updateV4": updateV4 });

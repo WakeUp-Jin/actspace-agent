@@ -2,7 +2,7 @@
 
 读数据目录锁上的持有者记录，判断一个数据目录现在由哪个进程的 Host 持有。桌面主进程和独立服务（`@actspace/agent-host`）共用这一份。
 
-- `readHostOwner(dataRoot)` 读 `host-admin/.writer-lock/owner.json`，返回规范化目录、启动方式、PID、进程启动时间和随机持有号。没有锁时返回 `undefined`。锁不是 Host 写的、记录不完整或读不出来时抛 `SESSION_WRITER_LOCKED`。
+- `readHostOwner(dataRoot)` 读 `host-admin/.writer-lock/owner.json`，返回规范化目录、启动方式、PID、进程启动时间和随机持有号。没有锁时返回 `undefined`。锁不是 Host 写的时抛 `SESSION_WRITER_LOCKED`。记录不完整或读不出来时最多等 1 秒（释放时先删记录再删目录，取锁时先建目录再写记录），还是这样才抛同一个错误。
 - `verifyHostOwner(owner)` 在这条记录仍在锁上、且该 PID 的进程启动时间没变时返回 `true`。
 - `acquireDesktopLauncher(dataRoot)` 取 `host-launcher/` 上的另一把锁。桌面父进程在子进程崩溃和重启期间一直持有它，同一个数据目录只有一个桌面启动器。
 - `hostLockConflict`、`sameHostOwner` 供 `agent-host` 的 `HostAdmin` 抛同一个错误、用同一种比较。
