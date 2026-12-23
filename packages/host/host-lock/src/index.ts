@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, lstat, realpath, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { processStartedAt } from "@actspace/session-persistence-jsonl/process-start";
+import { processStartedAtAsync } from "@actspace/session-persistence-jsonl/process-start";
 import { SessionWriterLease } from "@actspace/session-persistence-jsonl/writer-lease";
 import { isRecord, type HostLockOwner } from "@actspace/shared/host-protocol";
 
@@ -40,7 +40,7 @@ export async function readHostOwner(dataRoot: string): Promise<HostLockOwner | u
   return { dataRoot: root, launch: record.runtimeId, pid: record.pid, startedAt: record.startedAt, holderId: record.nonce };
 }
 export async function verifyHostOwner(owner: HostLockOwner) {
-  return sameHostOwner(owner, await readHostOwner(owner.dataRoot)) && processStartedAt(owner.pid) === owner.startedAt;
+  return sameHostOwner(owner, await readHostOwner(owner.dataRoot)) && await processStartedAtAsync(owner.pid) === owner.startedAt;
 }
 /** Parent retains this independent lease across child crashes and restarts. */
 export async function acquireDesktopLauncher(dataRoot: string) {

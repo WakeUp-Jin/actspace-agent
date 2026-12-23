@@ -119,6 +119,65 @@ test("native: desktop Host lists plugin bundles on a fresh install and releases 
   assert.equal(existsSync(join(home, "host-admin/.writer-lock")), false);
 });
 
+/** fixtures/child-process-trace-hook.cjs 记下的：进程报告就绪之前启动的子进程，按启动的先后。 */
+async function childProcessesBeforeReady(trace) {
+  const rows = (await readFile(trace, "utf8")).trim().split("\n").map(row => JSON.parse(row));
+  const ready = rows.find(row => row.ready);
+  assert.ok(ready, "The process did not report ready while its child processes were recorded");
+  const ends = new Map(rows.filter(row => row.end).map(row => [row.end, row.at]));
+  return rows.filter(row => row.start && row.at < ready.at)
+    .map(row => ({ blocking: row.blocking, command: [row.file, ...row.args].join(" "), at: row.at, end: ends.get(row.start) }));
+}
+const listed = children => children.map(child => `${child.blocking ? "blocking" : "async"}  ${child.command.slice(0, 200)}`).join("\n") || "(none)";
+
+// 用源码目录里的 Node 才能注入记录子进程的钩子；安装包里的 Host 跑的是同一份代码。
+if (!archive) {
+  // Host 拿到管理租约之前要查自己的启动时间，Windows 上还要检查管理目录的权限，各启动一次 PowerShell
+  // （每次 0.2 秒上下，开机后头一次 2 秒上下）。同步地启动，Host 在它跑完之前什么都做不了；
+  // 一个接一个地启动，就绪要晚一次 PowerShell 的时间（perf-backlog S12）。
+  test("native: the Host starts no child process synchronously before it is ready; on Windows its two PowerShell launches run together and every other child is accounted for", async t => {
+    const { cwd, home, cliEnv } = await fixture(t, { systemPath: true });
+    const trace = join(cwd, "host-children.jsonl");
+    const child = spawn(executable, ["--require", resolve("scripts/test/fixtures/child-process-trace-hook.cjs"),
+      cli, "host", "serve", "--desktop", "--mock", "--config", join(home, "host.json")], {
+      cwd, env: { ...cliEnv, ACTSPACE_CHILD_PROCESS_TRACE: trace }, stdio: ["ignore", "ignore", "inherit", "ipc"], timeout: 90_000, windowsHide: true,
+    });
+    const exit = once(child, "exit");
+    const ready = once(child, "message");
+    child.send({ kind: "start", token: randomUUID() });
+    try {
+      const [message] = await Promise.race([ready, exit]);
+      assert.equal(message?.kind, "listening", message?.failure?.message);
+    } finally {
+      if (child.connected) child.disconnect();
+      await exit;
+    }
+    const children = await childProcessesBeforeReady(trace);
+    assert.deepEqual(children.filter(entry => entry.blocking).map(entry => entry.command), [],
+      "The Host started a child process synchronously before it was ready:\n" + listed(children));
+    const ownStart = win ? `GetProcessById(${child.pid})` : mac ? `/bin/ps -p ${child.pid} -o lstart=` : "/usr/bin/getconf CLK_TCK";
+    const startTime = children.filter(entry => entry.command.includes(ownStart));
+    assert.equal(startTime.length, 1, "The Host asks for its own start time once before it is ready:\n" + listed(children));
+    if (win) {
+      const directory = children.filter(entry => entry.command.includes("ACTSPACE_ADMIN_DIR"));
+      assert.equal(directory.length, 1, "The Host checks its admin directory once before it is ready:\n" + listed(children));
+      assert.ok(startTime[0].at < directory[0].end && directory[0].at < startTime[0].end,
+        "The start time probe and the admin directory check ran one after the other:\n" + JSON.stringify([startTime[0], directory[0]]));
+      // Host 等结果的只有上面两个。下面三种探测在后台做，就绪不等它们，有时赶在就绪之前启动，每种最多一个：
+      // pwsh 工具探测 PowerShell 的版本，两种沙箱后端探测自己能不能用。
+      // 表以外的子进程一个都不能有：Host 等它的话，就绪要晚 0.2 秒上下（开机后头一次 2 秒上下）。
+      // 确实要在就绪之前启动的，先说明原因，再加进这张表。
+      const background = ["$PSVersionTable.PSVersion", "wxc-exec.exe --probe", "appcontainer.exe --probe"];
+      const rest = children.filter(entry => entry !== startTime[0] && entry !== directory[0]);
+      assert.deepEqual(rest.filter(entry => !background.some(mark => entry.command.includes(mark))).map(entry => entry.command), [],
+        "The Host started a child process before it was ready that is not accounted for:\n" + listed(children));
+      for (const mark of background) {
+        assert.ok(rest.filter(entry => entry.command.includes(mark)).length <= 1, `The Host started "${mark}" more than once before it was ready:\n` + listed(children));
+      }
+    }
+  });
+}
+
 if (archive) {
   test("native: packaged local entrance CLI runs with the bundled Electron", async t => {
     const { env, cliEnv, cwd } = await fixture(t);
