@@ -299,7 +299,7 @@
       "what": "桌面主进程不加载、桌面端也不安装 Host 的代码：核对数据目录锁的三个函数在 @actspace/host-lock 里，它只引 JSONL 包的 writer-lease、process-start 两个入口（645044198）；找随包 nono 只加载沙箱包的 node-ports 入口（b28bb8a8b）。主进程到输入框能用时加载的脚本文件 267 → 202 个，第三方包只剩 ws，上限在 scripts/startup-budget.json 的 desktopMain；桌面端自己的 node_modules 59.0 MB → 23.3 MB",
       "tests": [
         { "file": "packages/host/host-lock/src/test/load.test.ts", "name": "loads four files besides shared contracts: no session journal, no storage, no Host" },
-        { "file": "scripts/test/desktop-runtime.test.mjs", "name": "the desktop app installs these 18 packages and no others: nothing of the Host, no model SDK" },
+        { "file": "scripts/test/desktop-runtime.test.mjs", "name": "the desktop app installs these 19 packages and no others: nothing of the Host, no model SDK" },
         { "file": "scripts/test/platform.test.mjs", "name": "native: the desktop main process loads no more code before the composer is usable than the startup budget allows" }
       ]
     },
