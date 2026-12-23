@@ -12,6 +12,7 @@ import { FormError } from "../roster/FormField";
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { notifySpace } from "../toast/space-toast";
 import { AgentLine, DIALOG_TEXT_CLASS, DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
+import { cn } from "../../ui/cn";
 
 const RUNNING: readonly MemberStatus[] = ["working", "awaiting-decision"];
 
@@ -70,7 +71,7 @@ export function ArchiveSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
       <DialogContent role="alertdialog" size="md" withDescription closeOnOutsideClick={false} className="p-5">
         <DialogTitle className={DIALOG_TITLE_CLASS}>{`归档「${spaceName}」`}</DialogTitle>
         <DialogDescription asChild>
-          <div className={`mt-2 ${DIALOG_TEXT_CLASS}`}>
+          <div className={cn("mt-2", DIALOG_TEXT_CLASS)}>
             {state.status === "loading" ? <LoadingNote /> : null}
             {state.status === "error" ? <LoadFailure message={state.message} onRetry={reload} /> : null}
             {state.status === "ready" && state.value ? <ArchiveBody spaceId={spaceId} running={state.value.runningMembers} /> : null}

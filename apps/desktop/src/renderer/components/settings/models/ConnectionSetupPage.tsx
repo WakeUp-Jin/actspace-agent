@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { PROTOCOL_LABELS, findProviderTemplate, isRelayTemplate, type ModelApi } from "@actspace/shared";
 import { modelConnectionsApi } from "../../../api/model-connections";
-import { Button, cx } from "../../ui/Button";
+import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { ProviderLogo } from "../ProviderLogo";
 import { PageHeader, SegmentedControl, SettingGroup, SettingsInput } from "../SettingsPrimitives";
 import { FieldRow } from "./model-fields";
@@ -97,10 +98,10 @@ export function ConnectionSetupPage({ draft }: { draft: ConnectionDraft }) {
         ) : null}
         <div className="flex items-center gap-2.5 px-4 py-3 max-[600px]:flex-wrap">
           <Button variant="ghost" size="xs" className="-ml-2" aria-expanded={advanced} onClick={() => setAdvanced((value) => !value)}>
-            <ChevronRight size={13} aria-hidden="true" className={cx("transition-transform", advanced && "rotate-90")} />
+            <ChevronRight size={13} aria-hidden="true" className={cn("transition-transform", advanced && "rotate-90")} />
             高级设置
           </Button>
-          <span role={error ? "alert" : undefined} className={cx("min-w-0 flex-1 text-right text-act-xs max-[600px]:text-left", error ? "text-on-danger" : "text-text-faint")}>
+          <span role={error ? "alert" : undefined} className={cn("min-w-0 flex-1 text-right text-act-xs max-[600px]:text-left", error ? "text-on-danger" : "text-text-faint")}>
             {error}
           </span>
           <Button variant="primary" busy={busy} disabled={busy} onClick={() => void connect()}>{busy ? "正在连接" : "连接"}</Button>

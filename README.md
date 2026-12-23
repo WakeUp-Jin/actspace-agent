@@ -50,7 +50,7 @@ Team、Room、Kairos、Lab 和 fs-watch 不属于当前 v2 已交付能力。未
 
 如果看到「数据目录正在使用中」，请等原来的 ActSpace 完全退出后点「重试」。点「退出」只会关掉这次启动的窗口。
 
-从源码开发时请使用 Node.js 22 和仓库锁定的 pnpm。Windows 下的仓库检查与打包脚本使用 Git for Windows 提供的 Bash，可直接在 PowerShell 中执行以下命令。打包准备工作见[构建与发布](docs/CICD.md)。
+从源码开发时请使用 Node.js 22（22.22.2 及以上，跑测试用的 jsdom 要求）和仓库锁定的 pnpm。Windows 下的仓库检查与打包脚本使用 Git for Windows 提供的 Bash，可直接在 PowerShell 中执行以下命令。打包准备工作见[构建与发布](docs/CICD.md)。
 
 ```sh
 git clone https://github.com/WakeUp-Jin/actspace-agent.git

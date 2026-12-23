@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { createSpace } from "../../../api/spaces";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialog";
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { useRoster } from "../model/use-roster";
@@ -32,7 +33,7 @@ function MembersPicker({ selected, onToggle, disabled }: { selected: readonly st
       {roster.agents.map((agent) => {
         const on = selected.includes(agent.id);
         return (
-          <Button key={agent.id} variant="secondary" size="sm" aria-pressed={on} disabled={disabled} onClick={() => onToggle(agent.id)} className={`${PICK_CLASS} ${on ? PICK_ON_CLASS : ""}`}>
+          <Button key={agent.id} variant="secondary" size="sm" aria-pressed={on} disabled={disabled} onClick={() => onToggle(agent.id)} className={cn(PICK_CLASS, on && PICK_ON_CLASS)}>
             <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} />
             {agent.name}
           </Button>

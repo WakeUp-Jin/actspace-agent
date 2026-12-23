@@ -1,5 +1,6 @@
 import { Check, Circle, LoaderCircle, X } from "lucide-react";
 import type { HostPairingProgress as Progress, HostPairingStage } from "@actspace/shared/host-protocol";
+import { cn } from "../../ui/cn";
 
 const STEPS: { stage: HostPairingStage; label: string; hint: string }[] = [
   { stage: "connect", label: "连上服务器", hint: "还在等服务器回应。请检查地址、网络和服务器是否运行；通过 SSH 隧道连接时，也请检查 SSH 配置和终端里的首次验证。" },
@@ -29,8 +30,8 @@ export function HostPairingProgress({ progress, tickMs }: { progress: Progress; 
           const Icon = done ? Check : running ? LoaderCircle : failed ? X : Circle;
           const state = done ? "已完成" : running ? "进行中" : failed ? progress.state === "cancelled" ? "已取消" : "失败" : "等待中";
           return (
-            <li key={step.stage} aria-label={`${step.label}：${state}`} aria-current={running ? "step" : undefined} className={`flex items-center gap-2 ${failed ? "text-on-danger" : running ? "text-text-main" : "text-text-muted"}`}>
-              <Icon size={14} aria-hidden="true" className={`shrink-0 ${running ? "animate-spin motion-reduce:animate-none" : ""}`} />
+            <li key={step.stage} aria-label={`${step.label}：${state}`} aria-current={running ? "step" : undefined} className={cn("flex items-center gap-2", failed ? "text-on-danger" : running ? "text-text-main" : "text-text-muted")}>
+              <Icon size={14} aria-hidden="true" className={cn("shrink-0", running && "animate-spin motion-reduce:animate-none")} />
               <span className="min-w-0 flex-1">{step.label}</span>
               {index <= current || done ? <span className="shrink-0 text-act-xs tabular-nums">{elapsed < 1000 ? `${(elapsed / 1000).toFixed(1)}s` : `${Math.floor(elapsed / 1000)}s`}</span> : null}
             </li>
@@ -38,7 +39,7 @@ export function HostPairingProgress({ progress, tickMs }: { progress: Progress; 
         })}
       </ol>
       {waiting && (progress.elapsedMs[current] ?? 0) + tickMs >= 8000 ? <p role="status" className="rounded-act-md bg-warning-soft px-3 py-2 text-act-sm text-on-warning">{steps[current]!.hint}</p> : null}
-      {error ? <p role={progress.state === "failed" ? "alert" : "status"} className={`rounded-act-md px-3 py-2 text-act-sm ${progress.state === "failed" ? "bg-danger-soft text-on-danger" : "bg-surface-subtle text-text-muted"}`}>{error}</p> : null}
+      {error ? <p role={progress.state === "failed" ? "alert" : "status"} className={cn("rounded-act-md px-3 py-2 text-act-sm", progress.state === "failed" ? "bg-danger-soft text-on-danger" : "bg-surface-subtle text-text-muted")}>{error}</p> : null}
     </div>
   );
 }

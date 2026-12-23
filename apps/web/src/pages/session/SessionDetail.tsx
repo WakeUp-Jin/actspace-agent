@@ -21,6 +21,7 @@ import { SubagentStatusContext } from "./blocks/SubagentLetter";
 import { Composer } from "./Composer";
 import { TurnView } from "./TurnView";
 import { useVisualViewportOffset } from "./use-visual-viewport-offset";
+import { cn } from "../../ui/cn";
 
 const STICK_THRESHOLD = 80;
 
@@ -127,7 +128,7 @@ export function SessionDetail({ hostId, sessionId }: { readonly hostId: string; 
         left={wide ? <span className="w-2" /> : <HeaderButton label="返回会话列表" onClick={() => navigate({ name: "home" })}><ChevronLeft size={22} aria-hidden /></HeaderButton>}
         sub={<>
           <span className="status-dot" data-tone={status.tone} aria-hidden />
-          <span className={`shrink-0 whitespace-nowrap ${WORD_COLOR[status.tone]}`}>{status.word}</span>
+          <span className={cn("shrink-0 whitespace-nowrap", WORD_COLOR[status.tone])}>{status.word}</span>
           {hostName ? <><span aria-hidden className="text-text-subtle">·</span><span className="truncate">{hostName}</span></> : null}
         </>}
       />

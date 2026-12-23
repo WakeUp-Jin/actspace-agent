@@ -1,6 +1,7 @@
 import { CircleExclamationPoint, CircleCheck, ChevronDown, ChevronRight, Circle, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { MessageBlock, TodoItem } from "@actspace/shared";
+import { cn } from "../ui/cn";
 
 type TodoMessage = Extract<MessageBlock, { kind: "todo" }>;
 
@@ -34,7 +35,7 @@ export function TodoListBlock({
 
   return (
     <section
-      className={`${attached ? ATTACHED_SHELL_CLASS : SHELL_CLASS}${className ? ` ${className}` : ""}`}
+      className={cn(attached ? ATTACHED_SHELL_CLASS : SHELL_CLASS, className)}
       aria-label="Agent Todo list"
       data-status={message.status}
     >
@@ -81,7 +82,7 @@ function TodoRow({ todo }: { todo: TodoItem }) {
       aria-label={`${todoStatusLabel(todo.status)}: ${todo.content}`}
     >
       <Icon
-        className={`mt-0.5 shrink-0 ${iconClass}${inProgress ? " animate-spin motion-reduce:animate-none" : ""}`}
+        className={cn("mt-0.5 shrink-0", iconClass, inProgress && "animate-spin motion-reduce:animate-none")}
         size={15}
         aria-hidden="true"
       />

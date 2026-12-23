@@ -1,5 +1,6 @@
 import { Check, Circle, LoaderCircle, X } from "lucide-react";
 import type { HostModelProgress, HostModelStage } from "@actspace/shared";
+import { cn } from "../../ui/cn";
 
 const STEPS: { stage: HostModelStage; label: string }[] = [
   { stage: "write", label: "写入配置" },
@@ -22,8 +23,8 @@ export function HostModelSteps({ progress, tickMs }: { progress: HostModelProgre
         const Icon = done ? Check : active ? LoaderCircle : failed ? X : Circle;
         const state = done ? "已完成" : active ? "进行中" : failed ? "失败" : "等待中";
         return (
-          <li key={step.stage} aria-label={`${step.label}：${state}`} aria-current={active ? "step" : undefined} className={`flex items-center gap-2 ${failed ? "text-on-danger" : active ? "text-text-main" : "text-text-muted"}`}>
-            <Icon size={14} aria-hidden="true" className={`shrink-0 ${active ? "animate-spin motion-reduce:animate-none" : ""}`} />
+          <li key={step.stage} aria-label={`${step.label}：${state}`} aria-current={active ? "step" : undefined} className={cn("flex items-center gap-2", failed ? "text-on-danger" : active ? "text-text-main" : "text-text-muted")}>
+            <Icon size={14} aria-hidden="true" className={cn("shrink-0", active && "animate-spin motion-reduce:animate-none")} />
             <span className="min-w-0 flex-1">{step.label}</span>
             {index <= current || done ? <span className="shrink-0 text-act-xs tabular-nums">{elapsed < 1000 ? `${(elapsed / 1000).toFixed(1)}s` : `${Math.floor(elapsed / 1000)}s`}</span> : null}
           </li>

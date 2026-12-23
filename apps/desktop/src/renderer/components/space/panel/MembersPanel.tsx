@@ -14,6 +14,7 @@ import { MemberRow } from "./MemberRow";
 import { ServerMemberRow } from "./ServerMemberRow";
 import { PanelEmptyText, gatePanel } from "./panel-gate";
 import { useFlipRows } from "./use-flip-rows";
+import { cn } from "../../ui/cn";
 
 export type MembersPanelProps = { spaceId: string; tabKey: TabKey };
 
@@ -82,17 +83,17 @@ export function MembersPanel({ spaceId, tabKey }: MembersPanelProps) {
               <div key={group.status} className="mb-1.5" data-group={group.status}>
                 <PlainButton
                   aria-expanded={!closed}
-                  className={`flex h-[30px] w-full items-center gap-1.5 rounded-act-sm py-0 pl-1.5 pr-2.5 text-act-xs transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer] ${awaiting ? "bg-warning-soft font-semibold text-warning" : `bg-surface-subtle font-medium ${STATUS_TEXT_CLASS[group.status]}`}`}
+                  className={cn("flex h-[30px] w-full items-center gap-1.5 rounded-act-sm py-0 pl-1.5 pr-2.5 text-act-xs transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer]", awaiting ? "bg-warning-soft font-semibold text-warning" : "bg-surface-subtle font-medium", !awaiting && STATUS_TEXT_CLASS[group.status])}
                   onClick={() => toggleGroup(group.status)}
                 >
-                  <ChevronDown size={13} aria-hidden="true" className={`shrink-0 transition-transform duration-(--motion-base) ${closed ? "-rotate-90" : ""}`} />
+                  <ChevronDown size={13} aria-hidden="true" className={cn("shrink-0 transition-transform duration-(--motion-base)", closed && "-rotate-90")} />
                   <span>{STATUS_LABEL[group.status]}</span>
                   <span className="font-normal tabular-nums opacity-70">{group.members.length}</span>
                 </PlainButton>
                 <div
                   aria-hidden={closed}
                   {...({ inert: closed ? "" : undefined } as object)}
-                  className={`grid transition-[grid-template-rows,opacity] duration-(--motion-slow) ease-(--ease-standard) ${closed ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`}
+                  className={cn("grid transition-[grid-template-rows,opacity] duration-(--motion-slow) ease-(--ease-standard)", closed ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]")}
                 >
                   <div className="flex min-h-0 flex-col gap-px overflow-hidden pt-0.5">
                     {group.members.map((member) => member.location === "server" ? (

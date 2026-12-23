@@ -4,6 +4,7 @@ import type { ResponseAnnotationReference } from "@actspace/shared";
 import { IconButton } from "../ui/IconButton";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "../ui/HoverCard";
 import { useResponseAnnotations } from "../messages/response-annotation-context";
+import { cn } from "../ui/cn";
 
 const PILL_CLASS =
   "inline-flex h-7 items-center gap-1.5 rounded-act-pill border border-line bg-surface px-2.5 text-act-xs font-medium text-text-muted transition-colors duration-(--motion-fast) hover:border-line-strong hover:text-text-main aria-expanded:border-line-strong aria-expanded:text-text-main focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring";
@@ -110,10 +111,10 @@ export function ResponseAnnotationPill({
               const body = (
                 <>
                   {/* 已发送条目整条是 button，里面只能放 span。 */}
-                  <span className={`${TEXT_CLASS} line-clamp-4`}>{annotation.selectedText}</span>
+                  <span className={cn(TEXT_CLASS, "line-clamp-4")}>{annotation.selectedText}</span>
                   {annotation.comment ? (
                     <>
-                      <span className={`${LABEL_CLASS} mt-2 block`}>评论：</span>
+                      <span className={cn(LABEL_CLASS, "mt-2 block")}>评论：</span>
                       <span className={TEXT_CLASS}>{annotation.comment}</span>
                     </>
                   ) : null}

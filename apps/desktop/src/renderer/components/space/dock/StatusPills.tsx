@@ -5,6 +5,7 @@ import { useSpaceModel } from "../model/space-store-registry";
 import { viewActions } from "../model/view-store";
 import { StatusMark, STATUS_TEXT_CLASS } from "../status/StatusMark";
 import { PlainButton } from "../../ui/PlainButton";
+import { cn } from "../../ui/cn";
 
 // 状态胶囊行（界面规范第 9 节）：第一颗「N 等你决定」开关审批托盘，后面是出错、工作中、有结果、空闲，数量 0 的不显示。
 // Space 已归档时整行不显示，由调用方判断。
@@ -26,7 +27,7 @@ export type StatusPillsProps = {
 
 const MemberPill = memo(function MemberPill({ status, count, onOpen }: { status: MemberStatus; count: number; onOpen: (status: MemberStatus) => void }) {
   return (
-    <PlainButton type="button" className={`${PILL_CLASS} ${PILL_IDLE_CLASS}`} onClick={() => onOpen(status)}>
+    <PlainButton type="button" className={cn(PILL_CLASS, PILL_IDLE_CLASS)} onClick={() => onOpen(status)}>
       <span className={STATUS_TEXT_CLASS[status]}><StatusMark status={status} /></span>
       <span>{count} {STATUS_LABEL[status]}</span>
     </PlainButton>
@@ -44,7 +45,7 @@ export const StatusPills = memo(function StatusPills({ spaceId, currentTab, awai
   return (
     <div className={WRAP_CLASS} role="group" aria-label="成员状态">
       {awaitingCount > 0 ? (
-        <PlainButton type="button" className={`${PILL_CLASS} ${PILL_WARN_CLASS}`} aria-expanded={trayOpen} onClick={onToggleTray}>
+        <PlainButton type="button" className={cn(PILL_CLASS, PILL_WARN_CLASS)} aria-expanded={trayOpen} onClick={onToggleTray}>
           <StatusMark status="awaiting-decision" />
           <span>{awaitingCount} {STATUS_LABEL["awaiting-decision"]}</span>
         </PlainButton>

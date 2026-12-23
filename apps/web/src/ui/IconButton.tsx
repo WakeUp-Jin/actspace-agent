@@ -1,5 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { cx } from "./cx";
+import { cn } from "./cn";
 
 export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "title"> & {
   /** 必填：同时作为 aria-label 和悬停提示。 */
@@ -21,7 +21,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       type={type}
       aria-label={label}
       title={label}
-      className={cx(
+      className={cn(
         "hit inline-grid flex-none place-items-center transition-colors duration-(--motion-fast) disabled:cursor-default disabled:opacity-45",
         tone === "faint" ? "text-text-faint hover:bg-hover-overlay hover:text-text-main active:bg-hover-overlay" : "text-text-main hover:bg-hover-overlay active:bg-hover-overlay",
         SIZES[size],

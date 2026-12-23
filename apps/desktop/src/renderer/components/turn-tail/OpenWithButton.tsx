@@ -2,6 +2,7 @@ import { ChevronDown, ExternalLink, FolderOpen } from "lucide-react";
 import { useState } from "react";
 import type { WorkspaceFileApplication } from "@actspace/shared";
 import { ApplicationIcon, ApplicationLabel } from "../files/ApplicationLabel";
+import { cn } from "../ui/cn";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 
@@ -56,14 +57,14 @@ export function OpenWithButton({ applications, failed, loading, pending, chooseA
       <div className={SPLIT_CLASS} data-open-with data-state={disabled ? "busy" : "idle"}>
         <Tooltip delayDuration={500}>
           <TooltipTrigger asChild>
-            <button type="button" className={`${HALF_CLASS} gap-1 px-[5px] py-[3px] text-text-main`} disabled={disabled} aria-label={primaryLabel} onClick={primary}>
+            <button type="button" className={cn(HALF_CLASS, "gap-1 px-[5px] py-[3px] text-text-main")} disabled={disabled} aria-label={primaryLabel} onClick={primary}>
               {icon}
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom">{primaryLabel}</TooltipContent>
         </Tooltip>
         <MenuTrigger
-          className={`${HALF_CLASS} border-l-[0.5px] border-line-strong py-[3px] pr-1 pl-[3px] text-text-muted`}
+          className={cn(HALF_CLASS, "border-l-[0.5px] border-line-strong py-[3px] pr-1 pl-[3px] text-text-muted")}
           disabled={disabled}
           aria-label="更多打开方式"
         >

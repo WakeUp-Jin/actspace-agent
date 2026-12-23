@@ -1,5 +1,8 @@
 import type { AgentEngine } from "@actspace/shared";
-import { getBridge } from "./bridge";
+import { domainApi, getBridge } from "./bridge";
+export type { EnginePathState } from "@actspace/shared/desktop-bridge";
+
+export const enginePathsApi = domainApi("engines");
 
 /** 本机引擎（Claude Code、Codex）能不能用：`reason` 是没找到时的一行原因。 */
 export type EngineStatus = { readonly available: boolean; readonly reason?: string };
