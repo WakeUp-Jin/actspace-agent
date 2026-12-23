@@ -38,6 +38,8 @@
 
 允许整份读，不是允许读很多遍。同一次操作里有几处都要整份日志，就共用一次读出来的结果。打开一个会话读几遍由 `scripts/test/session-open-scale.test.mjs` 数着（先 `pnpm build:deps`，随 `pnpm test` 运行）：整份两遍，事件超过 512 条时更早的那一段另外六遍，再多出一遍就失败。这八遍各是谁读的、为什么还没合并，见[性能待办](../exec-plans/perf-backlog.md)的 S11；往打开会话的路径上加一处要全部事件的代码之前先看那一条。
 
+允许整份读，也不是允许用时跟着日志长度的平方涨。把整份日志过一遍的代码（回放、折叠、导出），每条事件摊到的工作量不能跟着「前面已经有多少条」涨：不要每处理一条事件，就把累计的状态整份复制、整份排序或者整份校验一遍；整串处理完再做一次。逐条折叠的 reducer（投影定义的 `apply`）做不到这一点时，给它配一个一次处理整串事件的入口（`applyMany`），并用测试钉住两条路的结果一样。回放读模型由 `packages/core/runtime/src/projection/read-model-replay.scale.test.ts` 数着。
+
 ## 3. 只读数据不复制
 
 - 已冻结的对象，或者刚 `JSON.parse` 出来、还没有别人引用的对象，不要再做 `snapshotSessionJson`、`structuredClone` 或 `JSON.parse(JSON.stringify(x))`。需要防改的，`Object.freeze` 就够了。
@@ -89,6 +91,7 @@
 
 - 用 `@actspace/session-journal/testing` 的 `syntheticSessionEvents(count)` 生成会话，用 `countingHistory(events)` 包住归档历史，统计读了多少行。
 - 同一个操作在 1k 条和 10k 条事件上各跑一次，断言两次的读取行数相同（或者只差常数）。**不要断言毫秒数**：计时在不同机器上波动大，测试会偶尔失败。
+- 有的操作本来就要把每条事件过一遍，比如把整份日志回放成读模型。这时比的是每条事件摊到的工作量：在 1k 和 10k 上各数一遍排序时的比较、整份复制、逐项检查的次数，除以事件数之后两边一样，或者不超过「只做一次」的上限。写法见 `packages/core/runtime/src/projection/read-model-replay.scale.test.ts`。
 - 修 bug 时先写规模测试，确认它在旧代码上失败，再修。
 - 文件名以 `.scale.test.ts` 结尾，并登记到 `scripts/scale-test-coverage.json` 的 `entries`（入口文件 → 测试）。`pnpm check:scale-tests` 会核对登记、写法，以及静态检查基线里仍整份读日志的文件是否都有规模测试或 `pending` 理由；`pending` 只能变短。
 

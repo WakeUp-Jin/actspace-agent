@@ -236,6 +236,15 @@
       "tests": [{ "file": "packages/core/runtime/src/session/session-read-projection.scale.test.ts" }]
     },
     {
+      "id": "read-model-replay-linear",
+      "what": "把会话的事件回放成读模型（冷会话第一次被读、打开会话时建实时投影），每条事件、每次工具调用摊到的工作量不随会话变长：工具状态整串只排一次序，对话只从视图抄一份，注册表对每条事件只问一次接不接受，定义了 applyMany 的投影一次拿到整串事件（性能清单 P5，465fc095、2c1cb266）",
+      "tests": [
+        { "file": "packages/core/runtime/src/projection/read-model-replay.scale.test.ts" },
+        { "file": "packages/session/session-projection/src/test/registry.test.ts", "name": "gets a replayed run in one call: on sync, on a restored tail, and when registered late" },
+        { "file": "packages/session/session-projection/src/test/registry.test.ts", "name": "decides which events a replay folds once per event, not once per event for every reducer" }
+      ]
+    },
+    {
       "id": "prompt-sources-released",
       "what": "一轮结束就释放这一轮的提示词来源，主进程内存不随轮数涨（78b8b86f）",
       "tests": [

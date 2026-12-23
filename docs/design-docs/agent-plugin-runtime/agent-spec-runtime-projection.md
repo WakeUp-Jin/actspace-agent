@@ -780,7 +780,8 @@ Definition 必须满足：
 - reducer 不原地修改已提交 state；
 - `stateVersion` 变化使旧 checkpoint 失效；
 - view 是 detached、脱敏、不可变的公开值；
-- full replay 与 incremental apply 结果一致。
+- full replay 与 incremental apply 结果一致；
+- 可选的 `applyMany(state, events)` 一次折叠一串事件：返回值必须等于从 `state` 起对 `events` 逐条 `apply` 的结果，逐条会抛错的事件串它也要抛错。`apply` 每次都要复制整份 state 的 reducer 才需要它。
 
 2026-10-18：`providerUsage` 的 `stateVersion=2`，累计 Token 和费用增量维护；Step 结束释放请求关联与用量纠正缓存。已知零费用与未知费用分别处理；旧 checkpoint 版本不匹配时重建。
 
@@ -838,6 +839,8 @@ Session Projection Cache 保存 reducer state、stateVersion、checkpoint seq、
 `packages/session/session-projection/src/registry.ts` 是唯一 Host registry。所有 definition 成功后才提交新状态与水位；checkpoint 保存内部 reducer state 而非展示 value。`replayTail` 先验证尾部连续性，再折叠有效事务与 pending，不生成中间 view 或实时通知；实时事件走 apply。未知 required 事件不伪装成可写会话。
 
 2026-10-18：Runtime 完成 definition 注册后调用 `seal()`，不再保留第二份完整重放正文，保留最近 512 条事件指纹和 pending transaction。已知重复幂等；冲突或超过保留范围、无法证明一致的旧重复要求 resync。未封口 registry 为兼容晚注册仍可保留历史，不能把生产封口行为泛化为所有实例。`checkpoint` 是派生状态对象，不表示启用了新的 JSON 检查点文件。
+
+2026-12-22：回放（`sync`、`replayTail`、晚注册时重建）不发布中间 view，所以按 definition 折叠整串事件：先取出已提交事务里、类型被接受的事件（每条事件只判断一次），再交给每个 definition；给了 `applyMany` 的整串一次拿到，没给的逐条 `apply`。实时事件仍然逐条走 `apply`。`surface` 和 `tools` 给了 `applyMany`：对话整串只从 view 复制一份，工具状态按 callId 建索引、整串只排一次序，回放一个会话的用时不随工具调用次数的平方增长（`packages/core/runtime/src/projection/read-model-replay.scale.test.ts`）。任何一个 definition 抛错时 cell 保持原样；几个 definition 都会抛错时报出来的是注册在前的那个，不是事件在前的那个。
 
 Runtime 的 SessionReadModel 组合 Surface、tool lifecycle、workspaceRoot、updatedAt 和 contextEstimate；昂贵预览按语义输入复用，不能用累计 token 代替当前占用，也不虚构缺失模型容量。
 
