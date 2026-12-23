@@ -128,6 +128,24 @@ test("ignores comments and exact allowlisted literals", () => {
   assert.deepEqual(rules("components/ContextPopup.tsx", 'const A = "rounded-[4px]";'), ["radius-literal:rounded-[4px]"]);
 });
 
+test("flags a template string written straight on className, and accepts cn()", () => {
+  assert.deepEqual(rules("components/A.tsx", 'const a = <div className={`row ${active ? "is-active" : ""}`} />;'), ["classname-template-literal:className={`"]);
+  assert.deepEqual(rules("components/A.tsx", "const a = <div className={`row`} />;"), ["classname-template-literal:className={`"]);
+  // 传给子组件的 xxxClassName 也是类名；模板字符串折到下一行也算。
+  assert.deepEqual(rules("components/A.tsx", "const a = <Row iconClassName={`size-4 ${tone}`} />;"), ["classname-template-literal:iconClassName={`"]);
+  assert.deepEqual(rules("components/A.tsx", "const a = <div className={\n  `row ${tone}`\n} />;"), ["classname-template-literal:className={\n  `"]);
+
+  assert.deepEqual(rules("components/A.tsx", 'const a = <div className={cn("row", active && "is-active", tone)} />;'), []);
+  // 由固定文字加一个值拼成的是一个类名，写在 cn() 里面。
+  assert.deepEqual(rules("components/A.tsx", 'const a = <div className={cn("row", `is-${kind}`)} />;'), []);
+  assert.deepEqual(rules("components/A.tsx", 'const a = <div className="row" data-class={`x-${kind}`} title={`第 ${index} 行`} />;'), []);
+  assert.deepEqual(rules("components/A.tsx", "// 原来写的是 className={`row ${tone}`}\nconst a = <div className={ROW_CLASS} />;"), []);
+});
+
+test("the web root holds className to the same rule", () => {
+  assert.deepEqual(checkSource("pages/A.tsx", "const a = <div className={`row ${tone}`} />;", WEB_PROFILE).map((violation) => violation.rule), ["classname-template-literal"]);
+});
+
 test("flags strokeWidth on JSX elements unless the exact literal is allowlisted for the file", () => {
   assert.deepEqual(rules("components/A.tsx", '<Check size={14} strokeWidth={2.4} /><Info strokeWidth="1.8" /><X strokeWidth={active ? 2 : 1.5} />'), [
     "icon-stroke-width-literal:strokeWidth={2.4}",

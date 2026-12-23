@@ -6,6 +6,7 @@
 // 间距任意值（p-[7px] / gap-[3px] 等）按文件不超过 scripts/spacing-literal-baseline.json 的基线，desktop 与 web 各一组。
 // 图标约束（token 规范 §12）：JSX 里不写 strokeWidth（lucide 统一默认线宽，手绘 SVG 按文件登记）；lucide 导入不用别名和同义图标（LUCIDE_ICON_RENAMES）。
 // 悬停显隐（组件规范 §8）：group-hover…:opacity-100 / :hidden 这类类名，同一个字符串里要有同一个工具类的聚焦变体，没有例外表。
+// 拼类名（token 规范 §11）：className 上不直接写模板字符串，用 cn(...)，没有例外表。
 // 扫描根是一个列表（SCAN_PROFILES）：desktop = apps/desktop/src/renderer，web = apps/web/src（目录不存在时静默跳过）。
 // 每个根读自己的 token 定义；web 的原生 <button> 和上面几种只能写在基础组件里的写法只允许在 apps/web/src/ui/，其余基线为 0，没有字面量例外。
 // 规范见 docs/design-docs/frontend/front-视觉token规范.md 和 front-web-pwa客户端规范.md §1。
@@ -103,6 +104,13 @@ export const RULES = [
     id: "icon-stroke-width-literal",
     pattern: /(?<![\w-])strokeWidth=(?:\{[^}]*\}|"[^"]*"|'[^']*')/g,
     hint: "lucide 图标不传 strokeWidth，统一用默认线宽；手绘 SVG 的线宽按文件登记在 LITERAL_ALLOWLIST",
+  },
+  {
+    // 只看直接写在属性上的模板字符串（className、iconClassName 这类）。cn(...) 里面由固定文字加一个值拼成的类名
+    // （`is-${kind}`）不算：那是一个类名，不是拼几个类名。
+    id: "classname-template-literal",
+    pattern: /(?<![\w$])\w*[cC]lassName=\{\s*`/g,
+    hint: '拼类名用 cn(...)，条件写成 cond && "…"，不用模板字符串（token 规范 §11）',
   },
 ];
 
