@@ -4,7 +4,7 @@
 
 ## 1. 依据与边界
 
-[核心 codec](../../../packages/session/session-journal/src/core-codecs.ts)决定可识别的记录，[CoreEventDataMap](../../../packages/util/shared/src/runtime-v2/core-events.ts)约束当前写入字段，[默认 Loop](../../../packages/core/agent-loop/src/loop.ts)决定主请求的写入时序。完整信封见[Session Format v1](agent-spec-session-format-v1.md)。DSH 的分层与重放模型提供设计参考，相关取舍见[自进化设计索引](../自进化的方案设计/README.md)。
+[核心 codec](../../../packages/session/session-journal/src/core-codecs.ts)决定可识别的记录，[CoreEventDataMap](../../../packages/util/shared/src/runtime-v2/core-events.ts)约束当前写入字段，[默认 Loop](../../../packages/core/agent-loop/src/loop.ts)决定主请求的写入时序。完整信封见[Session Format v1](agent-spec-session-format-v1.md)。
 
 本文只规定 Session 事件、重放和事件到 UI/通知的投影。Cordis 插入点见 [Agent Loop 插入面](./agent-spec-cordis-event-abi-and-eventhub-retirement.md)，工具的执行顺序和终态见 [Tool Runtime ABI](./agent-spec-tool-runtime-abi.md)。
 
@@ -22,71 +22,34 @@
 
 Todo 新事件为 `plugin/actspace.todo/todo-write`，owner 为 `actspace.todo`，required / version 1。旧 required `todo/write` 没有兼容 Codec，会产生 `UNKNOWN_REQUIRED_CODEC` 并进入 browse-only；详见 [工具边界](agent-tool-plugin-boundaries.md)。
 
-`CORE_EVENT_TYPES` 注册 14 种核心类型，其中 `assistant/chunk` 只读兼容。下表列出关键字段。请求相关事件共用 `requestId`、`turnId`、`stepId`，恢复补记可有精简形状。Surface 列说明模型可见节点，实际标记见第 4 节。
+`CORE_EVENT_TYPES` 注册 14 种核心类型，字段以 [CoreEventDataMap](../../../packages/util/shared/src/runtime-v2/core-events.ts) 为准。请求相关事件共用 `requestId`、`turnId`、`stepId`，恢复补记可有精简形状。
 
-| 事件 | 写入时机 | 关键数据 | Surface |
-|---|---|---|---|
-| `turn/start` | 回合开始 | `turnId`, `agentRunId`, `mode`, `modeRevision` | internal |
-| `turn/end` | 回合收束 | `turnId`, `reason`, `failure?`, `repairId?` | internal |
-| `step/start` | 启动步骤 | `turnId`, `stepId`, `agentRunId`, `stepIndex`, `metadata?` | internal |
-| `step/end` | 步骤收束 | `turnId`, `stepId`, `reason`, `usage?`, `repairId?` | internal |
-| `user/message` | 领取用户任务或补记直接输入 | `messageId`, `agentRunId`, `turnId?`, `content`, `selectedSkillIds?` | user |
-| `assistant/chunk` | 兼容旧日志 | 新流式片段走[实时通道](agent-spec-live-assistant-stream.md) | 不独立成节点 |
-| `assistant/message` | 模型回答收束 | 请求标识、`messageId`, `content`, `finishReason`, `usage`, `firstTokenAt?` | assistant，失败时根据是否有部分内容决定 |
-| `tool/call` | 模型请求工具 | 请求标识、`agentRunId`, `callId`, `pluginId`, `name`, `args` | internal |
-| `tool/result` | 工具调用收束 | `callId`, `pluginId`, `name`, `status`, `summary`, `modelOutput`, `detail`, `artifacts`, `failure`, `renderer` | tool-result |
-| `request/header` | 每次请求尝试 | 请求标识、`routeId`, `model`, `contextWindow`, `attempt`, `agentMode`, `agentModeRevision`, `engine?` | internal |
-| `request/system-prompt` | 系统提示词改变 | 请求标识、`digest`, `sections`, `modelFacts`, `contributorProvenance` | internal |
-| `request/tools` | 工具定义改变 | 请求标识、`digest`, `tools` | internal |
-| `request/context` | 请求上下文快照 | 请求标识、`snapshot`，恢复补记可仅带标识与 `repairId`，见[请求记录](agent-spec-request-record.md) | internal |
-| `session/end-seed` | 正常关闭时的收尾记录 | `sessionId`, `lastSeq` | internal |
+| 事件 | 写入时机 | Surface |
+|---|---|---|
+| `turn/start`、`turn/end` | 回合开始、收束 | internal |
+| `step/start`、`step/end` | 步骤启动、收束 | internal |
+| `user/message` | 领取用户任务或补记直接输入 | user |
+| `assistant/chunk` | 只读兼容旧日志。新流式片段走[实时通道](agent-spec-live-assistant-stream.md) | 不独立成节点 |
+| `assistant/message` | 模型回答收束 | assistant，失败时根据是否有部分内容决定 |
+| `tool/call` | 模型请求工具 | internal |
+| `tool/result` | 工具调用收束 | tool-result |
+| `request/header` | 每次请求尝试 | internal |
+| `request/system-prompt` | 系统提示词改变 | internal |
+| `request/tools` | 工具定义改变 | internal |
+| `request/context` | 请求上下文快照，见[请求记录](agent-spec-request-record.md) | internal |
+| `session/end-seed` | 正常关闭时的收尾记录 | internal |
 
 正常响应即使没有正文，也要在 `step/end` 前写入唯一的 `assistant/message`，保留请求标识、空内容、结束原因和真实用量，以关闭请求。
 
-### 3.1 正常无工具顺序
+### 3.1 写入顺序
 
-```mermaid
-sequenceDiagram
-    participant A as Agent Loop
-    participant J as Session Journal
-    participant L as 实时通道
-    A->>J: turn/start
-    A->>J: user/message（直接输入，尚未写入时）
-    A->>J: step/start
-    A->>J: request/header
-    A->>J: request/system-prompt（变化才写）
-    A->>J: request/tools（变化才写）
-    A->>J: request/context
-    A-->>L: 流式片段 × N（不进 Journal）
-    A->>J: assistant/message
-    A->>J: step/end
-    A->>J: turn/end
-    Note over J: 正常关闭时另写 session/end-seed
-```
+一个无工具回合的顺序是：`turn/start` → `user/message`（直接输入且尚未写入时）→ `step/start` → `request/header` → `request/system-prompt`（变化才写）→ `request/tools`（变化才写）→ `request/context` → `assistant/message` → `step/end` → `turn/end`。流式片段走实时通道，不进 Journal。正常关闭时另写 `session/end-seed`。
 
-图中以直接调用 Loop 为例，省略权限和通知等旁路事件。TaskLedger 领取用户任务时可在 `turn/start` 前写入 `user/message`，不带 `turnId`。Loop 按 `messageId` 去重。每次事件接纳和入队后均可通知观察者，通知不占 Journal 序号。
-
-### 3.2 含工具的多步骤顺序
-
-```mermaid
-flowchart TD
-    T0[turn/start] --> U[直接输入缺失时补 user/message]
-    U --> S0[step/start]
-    S0 --> H[request/header]
-    H --> D[按需写入提示词和工具定义]
-    D --> C[request/context]
-    C --> M[assistant/message]
-    M --> Call[tool/call]
-    Call --> Result[tool/result]
-    Result --> S1[step/end]
-    S1 --> Next{继续本轮?}
-    Next -- 是 --> S2[step/start]
-    S2 --> H
-    Next -- 否 --> Stop[agent/turn-stopping 干预]
-    Stop --> End[turn/end]
-```
-
-主循环的一个 `step` 可包含多次请求尝试。工具调用完成后，如果主模型需要继续生成，则开启新的 `step`；重试仍属于同一 `step`，通过扩展事件记录，而不是伪造新的 `turn`。工具内部的辅助模型请求归属既有父工具与 Step，使用独立辅助生命周期，不新建主循环 Step。
+- 含工具时，`assistant/message` 之后依次写 `tool/call`、`tool/result`，再写 `step/end`。主模型需要继续生成就开启新的 `step`。本轮结束前经过 `agent/turn-stopping` 干预，再写 `turn/end`。
+- 一个 `step` 可包含多次请求尝试。重试仍属于同一 `step`，通过扩展事件记录，不伪造新的 `turn`。
+- 工具内部的辅助模型请求归属既有父工具与 Step，使用独立辅助生命周期，不新建主循环 Step。
+- TaskLedger 领取用户任务时可在 `turn/start` 前写入 `user/message`，不带 `turnId`。Loop 按 `messageId` 去重。
+- 每次事件接纳和入队后均可通知观察者，通知不占 Journal 序号。权限等旁路事件穿插其间。
 
 ## 4. Event Envelope
 
@@ -109,33 +72,13 @@ provenance   = { sourceEventSeqs: number[], contributorIds: string[], runtimeSel
 
 Journal 的 append 是唯一逻辑提交点：先校验 codec 和序号并接纳到内存，再由 coordinator 接收入队，随后发布 `session/event` 通知。`append` 不承诺已经落盘；`flush(throughSeq)` 成功才证明对应连续前缀 durable。通知失败不得回滚事实或阻断 coordinator。
 
-## 5. DSH 持久化扩展目录
+## 5. 扩展事件
 
-核心集合之外的持久事件在 `PERSISTED_EXTENSION_EVENT_TYPES` 或所属插件的 codec 中登记。下表按职责举例。
+核心集合之外的持久事件在 `PERSISTED_EXTENSION_EVENT_TYPES` 或所属插件的 codec 中登记。当前实际写入的事件以 [CoreEventDataMap](../../../packages/util/shared/src/runtime-v2/core-events.ts) 为准。codec 列表里不在这张表中的类型（插件自带事件除外）只用于兼容读取或预留，没有生产者，不要基于它们做投影或订阅。
 
-| 分类 | 事件 |
-|---|---|
-| LLM 重试 | `llm/retry`, `llm/retry-started` |
-| 辅助 LLM 请求 | `llm/auxiliary-start`, `llm/auxiliary-end` |
-| 压缩 | `compaction/start`, `compaction/summary`, `compaction/prune`, `compaction/end` |
-| 审批与权限 | `permission/asked`, `permission/decided`, `permission/mode-set`, `permission/scope-denied` |
-| Hook 与命令 | `hook/invoked`, `hook/result`, `command/run`, `command/done` |
-| 工具工作流 | `tool-workflow/agent-start`, `tool-workflow/agent-end`, `tool-workflow/run-start`, `tool-workflow/run-end`, `tool/code-dispatch-start`, `tool/code-dispatch` |
-| Agent 与协作 | `agent/inbox/spliced`, `agent/mode-set`, `delegation/requested`, `subagent/spawned`, `subagent/activation` |
-| 计划与运行模式 | `plan/mode`, `sandbox/mode`, `goal/change`, `schedule/change` |
-| Session 与用户反馈 | `session/title-set`, `session/rewound`, `feedback/record` |
-| 外部请求 | `web/deepseek-search-llm-request` |
+### 5.1 主请求的终态字段
 
-`goal/change` 和 `schedule/change` 只有 codec 与重放约定，当前没有业务生产者。用[契约矩阵说明](agent-spec-contract-matrix-generation.md)区分已登记类型、旧日志兼容项和实际写入点。
-
-### 5.1 明确删除的旧事件
-
-以下旧 ActSpace 名称不再存在，也不提供兼容读取：
-
-- `turn/started`, `turn/completed`, `step/started`, `step/completed`；
-- `request/snapshot`（已删除）；
-- 旧的持久化 `llm/chunk`、`llm/usage`、`llm/error`、`llm/aborted`；当前同名 `llm/chunk` 仅是非持久化增量通知；
-- 任何把工具权限、审批或 UI 临时状态冒充核心事件的旧名称。
+旧的 `turn/started`、`request/snapshot`、持久化 `llm/usage` 等名称不提供兼容读取。当前同名 `llm/chunk` 只是非持久化增量通知。
 
 主循环请求的 usage、finish、error、abort 都归入 `assistant/message`（含首 token 时间 `firstTokenAt`）、`step/end`/`turn/end` 的结构化字段；重试用 `llm/retry*` 扩展事件表达。辅助请求使用下述独立事实，不污染主请求用量。
 
@@ -171,15 +114,8 @@ Surface node 是最小的模型可见历史节点；envelope 的 `surface` 是 a
 
 CLI `run` 默认输出最终文本，`--jsonl` 才输出结构化流；显式持久化会话写 Journal，默认 ephemeral 不保存会话文件，诊断走 stderr。任何 Host 都可以从 Journal replay 重新生成投影，不依赖 live 通知是否到达。
 
-## 8. 非目标与验收门
+## 8. 不变量
 
-事件格式不包含旧日志批量迁移、交互式 CLI、Goal 或 Schedule 业务实现。兼容范围由读取端的 codec 决定。
-
-设计完成的验收条件：
-
-1. 14 种核心事件有唯一 codec、schema、golden JSONL 和 replay 测试；
-2. 无工具、含工具、重试、错误、取消五种顺序都能由 `seq` 重放；
-3. 扩展目录中的 codec 不影响核心事件，未知扩展按策略记录诊断或 fail closed；
-4. `session/event` 只能在 Journal 接纳且 coordinator 入队后触发，通知丢失不会破坏恢复；
-5. 任意 projection 只依赖 `surface` 标记、`surfaceNode(event)` 推出的节点和已提交事件，不读取 Agent Loop 私有状态；
-6. 对旧日志区分兼容读取、未知必需 codec 和非法记录，按[Session Format v1](agent-spec-session-format-v1.md)处理。
+- `session/event` 只能在 Journal 接纳且 coordinator 入队后触发，通知丢失不破坏恢复。
+- 任意 projection 只依赖 `surface` 标记、`surfaceNode(event)` 推出的节点和已提交事件，不读取 Agent Loop 私有状态。
+- 对旧日志区分兼容读取、未知必需 codec 和非法记录，按 [Session Format v1](agent-spec-session-format-v1.md)处理。不做旧日志批量迁移。

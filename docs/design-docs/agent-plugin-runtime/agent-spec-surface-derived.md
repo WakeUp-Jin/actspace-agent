@@ -58,7 +58,7 @@ type SessionSurfaceOperationV1 =
 
 ## 7. 容量与测量
 
-单条记录上限还要容纳元数据和编码开销，不能把上限当作可写入的正文长度。实机分配量需要在同一输入、相同采样条件下比较，见[性能待办](../../exec-plans/perf-backlog.md)。
+单条记录上限还要容纳元数据和编码开销，不能把上限当作可写入的正文长度。
 
 ## 8. 格式约束与理由
 
@@ -71,8 +71,6 @@ type SessionSurfaceOperationV1 =
 - 用[等价性测试](../../../apps/desktop/src/main/test/surface-derived-equivalence.test.ts)核对会话折叠、上下文、转写、估算和客户端投影结果。
 - envelope 拒绝在 surface 中另存 node。分别验证 codec 对恢复内容与替换节点的检查，以及关系校验对缺少正文的用户消息和 Inbox claim 的拒绝。
 - 覆盖压缩、崩溃恢复、[队列认领](../../../packages/core/agent-service/src/task-ledger.ts)写入的 `user/message`、子 Agent 的 Inbox 通知，以及子会话回放。
-- `pnpm typecheck`、各包测试、`test:contract-matrix`、`check:harness-events`、`check:docs` 通过。
-- 需要核实实际内存收益时，按[内存采样方法](../../tools/heap-monitor/README.md)记录相同场景和操作区间。
 
 ## 10. 排除的方案
 

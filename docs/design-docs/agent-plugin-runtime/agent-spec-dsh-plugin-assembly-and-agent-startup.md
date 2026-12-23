@@ -39,4 +39,4 @@ Session 通过 `session.store` 使用 `session.storage`，生产 JSONL Provider 
 
 实现入口：`runtime/src/startup/boot.ts`、`runtime/src/harness/managed-runs.ts`、`agent-service/src/{application,service,run-manager,task-ledger}.ts`。
 
-继续阅读：[Runtime 生命周期](agent-target-runtime-architecture.md)、[存储边界](agent-spec-session-core-persistence-separation.md)、[重构决定](agent-harness-host-refactor-decisions.md)、[测试策略](agent-testing.md)。测试与实际 UI/Provider/发行制品验收分别记录。
+继续阅读：[Runtime 生命周期](agent-target-runtime-architecture.md)、[存储边界](agent-spec-session-core-persistence-separation.md)、[重构决定](agent-harness-host-refactor-decisions.md)、[测试策略](agent-testing.md)。

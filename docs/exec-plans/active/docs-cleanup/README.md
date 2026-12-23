@@ -1,6 +1,6 @@
 # 文档清理：修正与精简
 
-- 状态：执行中，下一个是任务 02。
+- 状态：执行中，下一个是任务 03。
 - 分支：`文档清理`，PR [#260](https://github.com/WakeUp-Jin/actspace-agent/pull/260)，目标 `main`。
 - 执行方式：一个执行者，一个任务接一个任务。不并行，不开子智能体。
 
@@ -32,7 +32,7 @@
 | 完成 | 任务 | 文件 | 起点字节 | 整理后字节 | 提交 |
 |---|---|---|---:|---:|---|
 | [x] | [01 工具与插件规范](01-工具与插件规范.md) | 10 份 | 142,146 | 94,826 | `cbf6cfcbc` |
-| [ ] | [02 事件会话与投影](02-事件会话与投影.md) | 10 份 | 178,487 | | |
+| [x] | [02 事件会话与投影](02-事件会话与投影.md) | 10 份 | 178,487 | 136,421 | `PENDING` |
 | [ ] | [03 运行时架构与会话行为](03-运行时架构与会话行为.md) | 16 份 | 184,374 | | |
 | [ ] | [04 自进化](04-自进化.md) | 16 份 | 262,694 | | |
 | [ ] | [05 前端聊天](05-前端聊天.md) | 8 份 | 202,073 | | |
@@ -101,6 +101,8 @@
 | 审核 | 15 | 只收到取消信号时应记「结果未知」，代码仍记为 aborted，见 `prepared-execution.ts` |
 | 01 | 15 | 强制退出前应先输出未完成 flush、lease 和 disposer 的诊断，两条退出路径都没有实现，见 `apps/cli/src/termination.ts`、`apps/cli/src/runtime-v2/host-command.ts` |
 | 01 | 15 | `packages/harness-evolution/plugin-sdk/src/tool.ts` 里 `sensitiveArgumentPaths` 的注释写「参数里要在记录中遮住的字段路径」，与实际不符。官方技能的 `references/api/tools.md` 由 `scripts/generate-actspace-docs.mjs` 从这条注释生成，改注释后要重新生成 |
+| 02 | 15 | `packages/core/runtime/src/projection/` 的 `LiveProgressHub`（`live-progress.ts`）和 `SessionCursorStream`（`cursor-stream.ts`）没有生产接线，只有测试在用，可以删 |
+| 02 | 15 | 工具结果里的 renderer hint 不在 allowlist 或校验不过时被直接丢掉，不记诊断，见 `packages/core/runtime/src/projection/tool-dto.ts` 的 `projectRendererHint` |
 
 ## 风险
 
