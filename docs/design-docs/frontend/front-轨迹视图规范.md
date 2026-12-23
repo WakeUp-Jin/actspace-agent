@@ -4,24 +4,11 @@ Trajectory 是会话主视图的一种工作模式，由标题栏的单个按钮
 
 ## 1. 数据层级
 
-```text
-Session Journal
-  -> RuntimeTrajectorySnapshot（projectTrajectoryWindow，JSON-safe 原始节点）
-  定稿层（流式期间 Journal 不变，只在请求报出消息 id 时重算一次）：
-    buildTrajectorySnapshot（builder.ts：Journal 节点 -> 语义记录；未结算的请求只留空占位）
-    -> deriveLayout（layout.ts + requests.ts：Turn -> Group -> Cell，请求视图与编号）
-    -> flattenLayout / filterRows / collapseTurns / collapseAssistants（表格行）
-    -> deriveTimeline（timeline.ts，按 [定稿布局, 模式] 缓存）
-  流式层（每帧）：
-    LiveRunStore 的实时运行 -> requestOutputs（按 requestId 归组）-> streamingCells（填进占位 cell）
-  搜索：TrajectorySearchIndex（search-index.ts，按 recordId 增量，3 秒节流）
-  -> TrajectoryToolbar / TrajectoryTimeline / TrajectoryTable / details/*
-```
+数据分两层：**定稿层**从会话日志的投影（`RuntimeTrajectorySnapshot`）建出语义记录、布局和时间轴（`builder.ts`、`layout.ts`、`timeline.ts`），流式期间日志不变，定稿层不重算；**流式层**每帧把 `LiveRunStore` 里正在输出的文字填进占位行（§5）。搜索索引按 recordId 增量更新。
 
 - React 组件不直接猜 Journal 事件关系，只消费 runtime builder 的结果：request、assistant、partial assistant、tool tree、compaction、turn / step location 和 source references 的关联都在 builder 里完成。
-- 适配 ActSpace：DSH 的 Context / SessionEvent / assembler 对应 ActSpace Journal event envelope 与 `RuntimeTrajectorySnapshot`；`Map`、类实例和回调不跨 IPC，IPC / preload 只传 JSON-safe DTO，renderer 内再恢复索引；保留 `ConversationLocation` 的 session / turn / step / unresolved 层级，保留 `eventSeq`、`throughJournalSeq`、`sessionId`，cell 上记 `sourceSeq` / `sourceSequences` / `rawRef`，可从可读记录追溯 Journal。
-- 桌面通过 `sessions.page` 请求历史窗口，按 `throughJournalSeq` 对齐投影版本。向前读传 `beforeSeq`，增量读传 `afterSeq`。初始窗口最多覆盖最近 20 轮，Host 另限 100 条事件和 262,144 个字符单元，超大轮次可拆页。历史页略去已定稿消息的 chunk。窗口前的 `request/system-prompt` 和 `request/tools` 可作为比较基准，保留绝对序列、Turn 与 Request 编号。基准项、版本缺口和增量缓存规则见[运行时投影](../agent-plugin-runtime/agent-spec-runtime-projection.md)、[渐进加载](../agent-runtime/agent-progressive-session-loading.md)。
-- 展示端已有历史元数据时按服务端分页。仅缺少该元数据时，才在本地按约 120 条语义记录裁切并对齐轮次。可用「Load earlier history」扩展，时间线聚焦早期记录时自动展开。服务端缓存可复用或增量刷新。
+- `Map`、类实例和回调不跨 IPC，IPC / preload 只传 JSON-safe DTO，renderer 内再恢复索引。cell 上记 `sourceSeq` / `sourceSequences` / `rawRef`，可从可读记录追溯 Journal。
+- 历史窗口：初始最多覆盖最近 20 轮，超大轮次可拆页；窗口前的 `request/system-prompt` 和 `request/tools` 只作比较基准，序号、Turn 与 Request 编号保持绝对值。向上用「加载更早的历史」扩展，时间线聚焦早期记录时自动展开。分页、版本缺口和增量缓存规则见[运行时投影](../agent-plugin-runtime/agent-spec-runtime-projection.md)、[渐进加载](../agent-runtime/agent-progressive-session-loading.md)。
 - 刷新：Desktop 传 journal-update 的事件与 changed values，accepted 与 durable 水位分离，客户端遇到缺口再读窗口，不把 live 通知当作 fsync 证明。Bridge 刷新时保留已加载窗口、校验会话身份和版本、拒绝失效加载结果；运行中 Assistant 与最终消息保持稳定选择；异常流用同 requestId 关联终止消息。
 
 ## 2. 记录与事件显示规则
@@ -43,8 +30,8 @@ Session Journal
 - 轨迹视图隐藏整个底部输入区（Review、输入框、模型选择、底部状态），用隐藏布局而非卸载 Composer，切回会话保留草稿、附件和模型；DSH 为浮动输入框预留的底部空白不搬。Composer 继续由 Conversation Shell 持有，Trajectory 只是中心 viewport 内容。
 - 表格虚拟化：基于 row height、overscan、history sentinel 的 ledger。搜索基于 stable record id 的增量索引，只搜文字，首次立即建立、之后最多每 3 秒更新（新流式出的文字最多晚 3 秒能搜到，DSH 同样）。关联跳转（工具 ↔ 所属 Assistant、Tool Hierarchy 返回父工具）会恢复目标所在 Turn、工具组与父工具的折叠并扩展本地历史窗口，只有搜索或时间范围排除目标时才解除对应条件，时间轴随选中记录定位。
 - 样式是移植的全局 CSS（前缀 `tjv-`、`tjb-`、`tjl-`、`tj-`）和 `styles/json-tree.css`，因为 DSH 依赖伪元素、容器查询和属性选择器，Tailwind 类无法一比一还原。尺寸、间距、过渡与 DSH 一致，颜色不照搬 DSH，规则如下。
-- 颜色和其它页面是同一个色板（[视觉 token 规范](front-视觉token规范.md) §1、§2）：文字、底色、边框、悬停、选中、错误都直接用 `--act-color-*`。选中的行、选中的页签、当前轮次用中性墨色，键盘焦点用 `focus-ring`，都不用蓝色。出错的文字用 `on-danger`，出错的色块、圆点、导轨用 `danger`；提示词差异用 `diff-*`。
-- 只有记录的类别有自己的颜色，取图表色板，不另起色值：用户 1 号蓝、工具和子工具 2 号青、助手 3 号紫、上下文 4 号陶土、系统和已压缩 6 号灰。5 号是绿色，留给运行状态；工具不用 4 号，是因为出错的红色色块和它排在同一条泳道上，陶土色和红色太近。每个类别三个 token：`--act-trajectory-<类别>` 画时间轴的色块，`-soft` 是类别标签的底，`on-` 是标签上的字；时间轴的三种底（没有选区、有选区、正在拖）是 `--act-trajectory-timeline*`。它们在 `tokens.css` 里只写一遍，用 `color-mix` 从图表色和系统色派生，`check:frontend-theme` 按浅色、深色、跟随系统三个分支重算对比度（门槛见视觉 token 规范 §2）。
+- 颜色和其它页面是同一个色板（[视觉 token 规范](front-视觉token规范.md) §1、§2）。选中的行、选中的页签、当前轮次用中性墨色，键盘焦点用 `focus-ring`，都不用蓝色。出错的文字用 `on-danger`，出错的色块、圆点、导轨用 `danger`；提示词差异用 `diff-*`。
+- 只有记录的类别有自己的颜色，取图表色板，不另起色值：用户 1 号蓝、工具和子工具 2 号青、助手 3 号紫、上下文 4 号陶土、系统和已压缩 6 号灰。5 号是绿色，留给运行状态；工具不用 4 号，是因为出错的红色色块和它排在同一条泳道上，陶土色和红色太近。每个类别三个 token：`--act-trajectory-<类别>` 画时间轴的色块，`-soft` 是类别标签的底，`on-` 是标签上的字。派生方式和对比度门槛见视觉 token 规范 §2。
 - JsonTree 的四个语法色（`--act-json-*`）浅深各一组，和聊天区代码高亮的 `--md-hl-*` 是两套。助手色块里「等首个 token」的那一段是助手色的 54%，只用来和「输出中」的那一段区分，对比度不到 3:1。
 
 ## 4. 详情页签
@@ -66,27 +53,20 @@ Session Journal
 
 ## 5. 流式
 
-照 DSH 的 `finalized` + `streamingCells`。正在输出的文字不在日志里，来自界面进程的实时运行（`LiveRunStore`）：
+正在输出的文字不在日志里，来自界面进程的实时运行（`LiveRunStore`）。实现在 `builder.ts`、`live.ts`、`use-trajectory-source.ts`。
 
-- 数据源（`use-trajectory-source.ts`）把 projection 更新合并到每个动画帧一次。
-- **占位**（`builder.ts`）：一个请求有 `request/header`，但还没有同 `requestId` 的 `assistant/message`、`llm/retry`（旧会话还有 `assistant/chunk`），所在轮次也没有 `turn/end`，就生成一条正文为空的占位 assistant 记录（`placeholder: true`、`partial`、`running`，带 `requestId`）。
-  - 记录 id：实时运行已经报出这个请求的 `messageId` 时，与定稿消息相同（`<session>:record:assistant:<messageId>`），定稿后这一行不换 id。还没报出时用 `<session>:record:assistant:request:<requestId>`（`placeholderRecordId`）。
-  - 失败后重试的请求被 `llm/retry` 结算，新请求有自己的占位。轮次结束了仍没有回复的请求不留占位，显示为请求占位行。
-- **定稿层**：`buildTrajectorySnapshot(snapshot, { liveMessageIds })`，`liveMessageIds` 是实时运行里 `requestId → messageId` 的对应。流式期间日志不变；`liveMessageIdsKey` 只在请求开始输出、报出消息 id 时变化，`TrajectoryView` 以它和快照为依赖重算，builder、布局、时间轴在文字增长时都不重算。
-- **流式层**（`live.ts`）：
-  - `requestOutputs(run)`（`@actspace/client/live`）按 `llmCallId`（即 `requestId`）把实时运行的正文段、思考段和流式工具调用归组。
-  - `streamingCells(layout.cells, outputs)` 只给占位 cell 填入摘要、预览、`outputDetail`、`thinkingDetail`、`sourceBlocks`（思考、正文，再是工具调用块）和 `raw`。
-  - 表格按 recordId 用流式 cell 换掉占位 cell，详情选中这条助手时也用流式 cell。行组件按显示字段比较，只有这一行重渲，DOM 不重挂载。
-  - `assistant/message` 到达后占位消失，流式 cell 被完整记录替换。
-- 子会话轨迹（右侧面板）读子会话自己的实时运行（`useRequestOutputs(sessionId)`），子会话的 `agent_run_started` 已为它建立运行。
-- 旧会话：已定稿消息的 chunk 仍由 builder 合并（`sourceSequences`、首 token 回退），它们不会处于「正在输出」。`fixtures/trajectory-complete.json` 保留 chunk，作为旧格式的回归样例。
-- 增量 builder 不做：普通事件（工具调用、工具结果、请求头）到达时定稿层仍全量重建。
-- 开发态用 `?trajectoryFixture=<name>`（含 `streaming`、`streaming-long`）回放，每帧给出 `{ snapshot, live }`，日志快照不变、实时输出逐帧增长。`?trajectoryTheme` 只临时覆盖样例主题，卸载时恢复，不修改应用偏好。fixture 是显式开发 query，默认通过 `SessionProjectionProvider` / `DesktopSessionBridge` 读取真实 Session Projection。
+- **占位行**：一个请求已经发出、还没有结果（没有同 `requestId` 的 `assistant/message` 或 `llm/retry`），所在轮次也没结束时，表里有一条正文为空的占位助手行。失败后重试的请求被 `llm/retry` 结算，新请求有自己的占位。轮次结束了仍没有回复的请求不留占位，显示为请求占位行。
+- **行的身份不变**：实时运行报出这个请求的 `messageId` 后，占位行的记录 id 与定稿消息相同，定稿后这一行不换 id，选中和展开状态保留。
+- **流式时只重渲这一行**：流式层只给占位 cell 填入摘要、预览、思考、正文和工具调用块；builder、布局、时间轴在文字增长时都不重算，只在请求开始输出、报出消息 id 时重算一次；行组件按显示字段比较，DOM 不重挂载。projection 更新合并到每个动画帧一次。`assistant/message` 到达后占位消失，换成完整记录。
+- 工具调用、工具结果、请求头这类普通事件到达时，定稿层仍全量重建，不做增量 builder。
+- 子会话轨迹（右侧面板）读子会话自己的实时运行。
+- 旧会话：已定稿消息的 chunk 仍由 builder 合并（首 token 回退），它们不会处于「正在输出」。`fixtures/trajectory-complete.json` 保留 chunk，作为旧格式的回归样例。
+- 开发态用 `?trajectoryFixture=<name>`（含 `streaming`、`streaming-long`）回放。`?trajectoryTheme` 只临时覆盖样例主题，卸载时恢复，不修改应用偏好。fixture 是显式开发 query，默认读取真实 Session Projection。
 
 ## 6. 子智能体
 
-- 父轨迹按 `callId` 将创建调用（包括 Fork）和 `send_message` 续发关联到相应子智能体，子会话记录仍单独展示。同一会话中带 `parentCallId` 的嵌套调用另称「子工具」。`trajectoryDelegations(snapshot)` 通过 `foldSubagentTree` 读取 `subagent/spawned` 和 `subagent/activation`，旧会话可来自 `delegation/requested`。调用行详情的「概述」展示被关联的子智能体（种类和描述），有 `agentId` 和 `onOpenSubagent` 回调时可查看轨迹。新版 Codex / Claude Code 可有独立子会话。
-- 本机点「查看轨迹」在右侧「子 Agent」面板打开这个子会话并停在轨迹页，面板顶部栏最右用与主会话相同的 `SessionViewToggle` 切换对话 / 轨迹；子轨迹由 `<TrajectoryView sessionId={child} variant="panel" />` 渲染：只在挂载时 `bridge.watch` 子会话，不处理 Context 面板跳转，详情从下半部分弹出、不能拖宽。远端详情只读对话，入口条件见[子 Agent 面板](front-子Agent与后台任务规范.md)。
+- 父轨迹按 `callId` 将创建调用（包括 Fork）和 `send_message` 续发关联到相应子智能体，子会话记录仍单独展示。同一会话中带 `parentCallId` 的嵌套调用另称「子工具」。调用行详情的「概述」展示被关联的子智能体（种类和描述），可查看轨迹时给入口。
+- 本机点「查看轨迹」在右侧「子 Agent」面板打开这个子会话并停在轨迹页，面板顶部栏最右用与主会话相同的 `SessionViewToggle` 切换对话 / 轨迹；子轨迹用面板变体渲染：不处理 Context 面板跳转，详情从下半部分弹出、不能拖宽。远端详情只读对话，入口条件见[子 Agent 面板](front-子Agent与后台任务规范.md)。
 
 ## 7. 不做
 

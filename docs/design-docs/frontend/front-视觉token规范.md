@@ -28,42 +28,21 @@
 
 ## 2. 色板
 
-唯一一份。浅 / 深两列都要有，新增 token 同时给两套值。
+色值只有一份，在 `styles/tokens.css`，这里不抄。浅 / 深两套都要有，新增 token 同时给两套值。token 分这几组：
 
-| token | 浅色 | 深色 |
-|---|---|---|
-| `bg` | `#f7f7f5` | `#181916` |
-| `sidebar` | `#efefed` | `#1e1f1c` |
-| `surface` | `#ffffff` | `#242522` |
-| `surface-subtle` | `#f1f1ef` | `#292a26` |
-| `surface-raised` | `#ffffff` | `#30312d` |
-| `selected` | `#e4e4e1` | `#30312d` |
-| `hover-overlay` | `#eaeae7` | `#2a2b27` |
-| `scrim`（普通弹窗遮罩） | `rgba(17,24,39,.16)` | `rgba(0,0,0,.4)` |
-| `overlay`（重遮罩） | `rgba(17,24,39,.32)` | `rgba(0,0,0,.55)` |
-| `border`（`line`） | `#deded9` | `#353630` |
-| `border-strong`（`line-strong`） | `#8c8c85` | `#787870` |
-| `text` | `#20201e` | `#f1f1ed` |
-| `text-muted` | `#4f4f4a` | `#b5b5ae` |
-| `text-faint` | `#666660` | `#989891` |
-| `text-subtle` | `#82827b` | `#7a7a72` |
-| `action` | `#20201e` | `#f1f1ed` |
-| `operational` | `#087a4b` | `#36c783` |
-| `info` | `#3978b8` | `#6ca6da` |
-| `warning` | `#91600e` | `#d2a14d` |
-| `danger` | `#c74747` | `#e06b6b` |
-| `meter-track`（容量条空轨道） | `#e9e9e5` | `#3a3b35` |
-| `toggle-off`（开关关闭态的轨道底色） | `#d3d3ce` | `#4a4b45` |
-| `sprite`（品牌紫精灵） | `#a397d4` | `#b9aef0` |
-| `sprite-eye` | `#20201e` | `#181916` |
+- 底色：`bg`、`sidebar`、`surface`、`surface-subtle`、`surface-raised`、`selected`、`hover-overlay`；遮罩 `scrim`（普通弹窗）、`overlay`（重遮罩）。
+- 线：`border`（`line`）、`border-strong`（`line-strong`）。
+- 文字：`text`、`text-muted`、`text-faint`、`text-subtle`；动作 `action`。
+- 语义：`operational`、`info`、`warning`、`danger`。
+- 专用：`meter-track`（容量条空轨道）、`toggle-off`（开关关闭态的轨道底色）、`sprite` / `sprite-eye`（品牌紫精灵）。
 
 深色用暖黑灰，不用纯黑。`line-strong` 比 `line` 重很多，不拿它当容量条空轨道（会像已使用），空轨道用 `meter-track`。`toggle-off` 和页面底色只差 1.5:1 左右，单靠它看不出开关的轮廓：`Switch` 关闭时外沿另有一圈 `text-subtle` 的描边（[组件规范](front-组件与交互模式规范.md) §11 第 4 条），别处要画「关着的轨道」时也照这个做，不要把 `toggle-off` 调深。
 
-文字色的对比度门槛（`check:frontend-theme` 校验，浅色、深色、跟随系统三个分支都查）：`text`、`text-muted`、`text-faint` 在 `bg`、`sidebar`、`surface`、`surface-subtle`、`surface-raised`、`hover-overlay`、`selected`、`sidebar-selected` 八种底色上都 ≥ 4.5:1；`text-subtle` 只做装饰，≥ 3:1。现在的 `text-faint` 和 `text-subtle` 是刚过门槛的值：`text-faint` 在 `selected` 上浅色 4.53、深色 4.51，`text-subtle` 是 3.03 和 3.02。这两档和底色之间没有余量，文字色和底色谁往对方那边靠一点都会掉到门槛下面，改之前先跑检查。`text-muted` 和 `text-faint` 靠明暗差区分，两档之间的对比度浅色 1.42、深色 1.40，调其中一档时另一档一起看。
+文字色的对比度门槛（`check:frontend-theme` 校验，浅色、深色、跟随系统三个分支都查）：`text`、`text-muted`、`text-faint` 在 `bg`、`sidebar`、`surface`、`surface-subtle`、`surface-raised`、`hover-overlay`、`selected`、`sidebar-selected` 八种底色上都 ≥ 4.5:1；`text-subtle` 只做装饰，≥ 3:1。`text-faint` 和 `text-subtle` 是刚过门槛的值，和底色之间没有余量，文字色和底色谁往对方那边靠一点都会掉到门槛下面，改之前先跑检查。`text-muted` 和 `text-faint` 靠明暗差区分，调其中一档时另一档一起看。
 
 资源监控悬浮窗不加载主应用的样式，`apps/desktop/public/monitor/monitor.css` 里抄了一份文字色；改这三档时那里一起改，检查脚本不看那个文件。
 
-轨迹页的类别色（`--act-trajectory-*`，用法见 [轨迹视图规范](front-轨迹视图规范.md) §3）不在上表里另起色值：本色取 `chart-series-*`，标签的底是本色 14% 加 `surface`，标签上的字是本色 64% 加 `text`，时间轴选区的底是 `text` 6%（正在拖时 8%）加 `surface-raised`。`check:frontend-theme` 在三个分支里按那个分支的取值重算：标签上的字在标签底和 `surface` 上 ≥ 4.5:1；类别色块和出错的色块（`danger`）在时间轴的三种底上 ≥ 3:1。现在最紧的是时间轴色块：浅色的工具色块在拖动选区的底上 3.07，深色的出错色块在同一种底上 3.22；把选区调深、或者动图表色之前先跑检查。
+轨迹页的类别色（`--act-trajectory-*`，用法见 [轨迹视图规范](front-轨迹视图规范.md) §3）不另起色值：本色取 `chart-series-*`，标签的底、标签上的字和时间轴选区的底都由本色和 `surface`、`text` 混出来，比例在 `tokens.css`。`check:frontend-theme` 在三个分支里按那个分支的取值重算：标签上的字在标签底和 `surface` 上 ≥ 4.5:1；类别色块和出错的色块（`danger`）在时间轴的三种底上 ≥ 3:1。最紧的是时间轴色块，把选区调深或者动图表色之前先跑检查。
 
 ## 3. 主题机制与硬约束
 
@@ -72,8 +51,8 @@
 - CSS 变量 `--act-color-*` 是颜色的唯一来源，`tailwind.css` 的 `@theme inline` 只做映射。新增语义 token 必须同时在 `:root`、`:root[data-theme="dark"]`、`system` 的 dark 媒体块里定义。例外是只用 `var()`、`color-mix()` 从别的 token 派生出来的（别名、轨迹页的类别色）：只在 `:root` 写一遍，它引用的 token 在各分支有自己的值，派生值跟着变；在深色块里再抄一遍只会多出一份要同步的写法。
 - 原生控件（数字框的步进钮、滚动条拐角、没有自己画外观的复选框）不读 `--act-color-*`，按 `color-scheme` 绘制。`base.css` 在上面三个分支各声明一次 `color-scheme`，漏掉的分支里这些控件会保持浅色。应用里的复选框用 `ui/Checkbox`，方块是自己画的，跟着 token 走。
 - 组件里禁止 `text-black`、`bg-white`、`bg-black`、`#hex`、`rgba()`、Tailwind 调色板色（`text-red-500` 之类）；用 `text-text-main`、`bg-surface`、`border-line`、`text-danger` 等语义类。缺颜色时先加浅深两套 token，再写组件。
-- [共用 Tooltip](../../../apps/desktop/src/renderer/components/ui/Tooltip.tsx)使用 `bg-surface-raised`、`text-text-main` 和 `border-line`。遮罩和低透明度装饰层按各自用途选色，不能据此给普通文字、浮层或图表数据写固定颜色。
-- 恒色限于有明确用途的元素，如 `Switch` 白色滑块、第三方品牌标识、媒体内容、外观页主题缩略图（`--act-preview-*`）、文件类型图标（`--act-file-type-*`）及聊天 Mermaid 画布的 `MERMAID_THEMES` 预设。主题检查脚本为组件类名单独放行的是 `Switch` 的 `bg-white`。
+- [共用 Tooltip](../../../apps/desktop/src/renderer/components/ui/Tooltip.tsx)使用 `bg-surface-raised`、`text-text-main` 和 `border-line`。遮罩和低透明度装饰层按各自用途选色。
+- 恒色限于有明确用途的元素，如 `Switch` 白色滑块、第三方品牌标识、媒体内容、外观页主题缩略图（`--act-preview-*`）、文件类型图标（`--act-file-type-*`）及聊天 Mermaid 画布的 `MERMAID_THEMES` 预设；画在画布上的文字只能取预设里的颜色，不用 `text-text-*`（画布固定浅色，深色主题下会看不清）。
 - 任何带颜色的改动，浅色、深色都要看一遍。
 - 键盘焦点必须清晰：全局 `:focus-visible` 为 3px `focus-ring` 轮廓；`Button` / `IconButton` / `Switch` / `Checkbox` 自带 2px 轮廓。写 `focus-visible:outline-none` 就要给替代样式。
 
@@ -141,7 +120,7 @@
 
 - 不用 Tailwind 默认的 `text-xs`、`text-sm`（`text-sm` 是 14px，与本表同名不同值），不写 `text-[13px]`；同一元素上不叠两个字号类（生效的是生成顺序，不是书写顺序）。
 - `styles/*.css` 里的 `font-size` 只写 `var(--text-act-*)`、`var(--act-font-mono-size)`、`inherit` 或 `em`；不写 `12.5px`、`0.72rem` 这类字面量。`em` 只用于必须跟随所在文字缩放的行内元素（行内 code、`kbd`、公式）。
-- 8 / 9 / 10px（`text-act-5xs` / `4xs` / `3xs`）只允许在轨迹视图和 Harness 统计两类数据密集页使用，其他位置最小 11px。反例：普通设置页、面板正文里出现 10px。
+- 8 / 9 / 10px（`text-act-5xs` / `4xs` / `3xs`）只允许在轨迹视图和统计页（使用统计、Harness 统计）这类数据密集页使用，其他位置最小 11px。反例：普通设置页、面板正文里出现 10px。
 - 数据页的 42–72px 大数字不是营销标题，要在 `scripts/check-frontend-design-tokens.mjs` 的 allowlist 逐条登记。
 - 外观设置的「界面字号」是整窗缩放，本表所有档位等比变化；「代码字号」只改 `--act-font-mono-size`（默认 13px）。
 
@@ -171,19 +150,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 
 ### 5.6 聊天区一览
 
-细则见 [聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md) §4 和 [中间消息区规范](front-中间消息区规范.md)。
-
-| 对象 | 字号 / 行高 | 字重与颜色 |
-|---|---|---|
-| AI 回复正文 | 15px / 1.7 | 400，`text-main` |
-| 聊天 H1 / H2 / H3 / H4 | 20 / 18 / 16 / 15px，行高 1.35 | 600 |
-| 正文表格 | 14px / 1.6；表头 12px | 表头 500 `text-faint` |
-| 用户消息 | 15px / 1.625 | 400，`text-main` |
-| Composer 输入 | 15px / 22px | 占位符 `text-faint` |
-| 工具行、Thinking 标题、`Worked for` | 13px / 20px | 400，`muted` / `faint` |
-| 展开的思考内容 | 13px / 1.625 | `text-muted` |
-| 模型名、Composer 里的菜单 | 13px | 500 |
-| 底部状态行、统计胶囊 | 12px / 16px | `text-faint` |
+聊天区各元素的字号、行高和字重见 [聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md) §4 和 [中间消息区规范](front-中间消息区规范.md)「排版与间距」，这里不重复。
 
 ## 6. 间距与密度
 
@@ -270,32 +237,15 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 
 - **尺寸**只用这些档位：12（行内标签、`IconButton` xs）/ 14（列表行、菜单项、按钮里的图标）/ 16（`IconButton` sm、md）/ 18（`IconButton` lg、工具栏主操作）/ 20、22（面板空态、对话框标题）。更大的只有空态插画和 Logo 用 28 / 40 / 56。存量的 11 / 13 / 15 / 17 等非档位值记在 `exec-plans/tech-debt-tracker.md`，评审时顺手收敛，不新增。
 - **线宽**：业务组件不传 `strokeWidth`，统一用 lucide 默认 2；粗细差异靠尺寸和颜色表达，不靠线宽。需要和 lucide 风格一致的手绘 SVG 用 16 或 24 viewBox，线宽按文件登记在检查脚本的 `LITERAL_ALLOWLIST`。
-- **命名**：导入 lucide 的规范名，不用别名（别名只是 re-export，渲染出的 `class` 仍是规范名，在测试和样式里对不上）。本仓库同一含义只用一个图标，首选如下，脚本会拦截左列：
+- **命名**：导入 lucide 的规范名，不用别名（别名只是 re-export，渲染出的 `class` 仍是规范名，在测试和样式里对不上）。本仓库同一含义只用一个图标，脚本会拦截别名和同义图标。
 
-| 不要用 | 用 | 说明 |
-|---|---|---|
-| `AlertCircle`、`CircleAlert` | `CircleExclamationPoint` | 行内提醒、错误 |
-| `AlertTriangle`、`TriangleAlert` | `TriangleExclamationPoint` | 警告 |
-| `ShieldAlert` | `ShieldExclamationPoint` | 权限 / 安全警告 |
-| `CheckCircle2` | `CircleCheck` | 完成 |
-| `CircleHelp` | `CircleQuestionMark` | 帮助 |
-| `Loader2` | `LoaderCircle` | 加载中，配 `animate-spin` |
-| `MoreHorizontal` | `Ellipsis` | 更多操作菜单 |
-| `Trash2` | `Trash` | 删除 |
-| `Code2` | `CodeXml` | 源码 |
-| `FileCode2` | `FileCodeCorner` | 代码文件 |
-| `BarChart3` | `ChartColumn` | 统计 |
-| `AlignLeft` | `TextAlignStart` | 文本对齐 |
-| `WrapText` | `TextWrap` | 自动换行 |
-| `ArchiveRestore` | `ArchiveArrowUp` | 取消归档 |
-| `Terminal`、`TerminalSquare` | `SquareTerminal` | 终端、Bash 命令 |
-| `SquareArrowOutUpRight` | `ExternalLink` | 在外部打开 |
-| `RotateCw` | `RefreshCw` | 刷新、重试；`RotateCcw` 保留给「重置」 |
+  首选：`CircleExclamationPoint`（行内提醒、错误）、`TriangleExclamationPoint`（警告）、`ShieldExclamationPoint`（权限 / 安全警告）、`CircleCheck`（完成）、`CircleQuestionMark`（帮助）、`LoaderCircle`（加载中，配 `animate-spin`）、`Ellipsis`（更多操作菜单）、`Trash`（删除）、`CodeXml`（源码）、`FileCodeCorner`（代码文件）、`ChartColumn`（统计）、`TextAlignStart`（文本对齐）、`TextWrap`（自动换行）、`ArchiveArrowUp`（取消归档）、`SquareTerminal`（终端、Bash 命令）、`ExternalLink`（在外部打开）、`RefreshCw`（刷新、重试；`RotateCcw` 保留给「重置」）。被拦的旧名和同义图标对照在 `scripts/check-frontend-design-tokens.mjs` 的 `LUCIDE_ICON_RENAMES`。
 
 - **例外**：`components/trajectory/kind-icons.tsx` 是对标 DSH 轨迹的 16px viewBox、1px 线宽手绘图标，`components/files/FileTypeIcon.tsx`、`components/settings/ProviderLogo.tsx` 是文件类型和品牌 glyph，`components/stats/stats-ui.tsx` 的环形图不是图标；这些文件的线宽按「文件 + 精确匹配串」登记。
 
 ## 13. 检查命令
 
-- `pnpm check:frontend-tokens`：禁止 `text-[Npx]`、Tailwind 默认字号、`leading-[…]`、`font-bold`、样式文件里的字号字面量（§5.3，轨迹页样式除外）、`rounded-[…]`、`z-[N≥3]`、`duration-[…]` / `duration-N`、Tailwind 调色板色名、彩色焦点环、旧冷色阴影、JSX 里的 `strokeWidth=`、§12 表格左列的 lucide 导入名、fill mode 写成 `both` / `forwards` 的入场动画（`animate-[rise-in_…]`、`animate-[fade-in_…]`，消息行上任何名字的 `animate-[…]`，`styles/markdown.css` 里流式新块的淡入；[中间消息区规范](front-中间消息区规范.md)「入场动画」）、只在悬停时显示或隐藏而键盘聚焦时不跟着变的类名（[组件规范](front-组件与交互模式规范.md) §8 第 6 条）、直接写在 `className` 上的模板字符串（§11）；确认引用的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*` 都有定义；原生 `<button>` 数量不得超过基线；间距任意值（§6）数量不得超过 `scripts/spacing-literal-baseline.json`；`createPortal`、`role="dialog"` 只能在 `components/ui/`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
-- `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整，`base.css` 在这三个分支都声明了 `color-scheme`，四档文字色在八种底色上满足对比度门槛（§2），轨迹页的类别色按三个分支重算后满足门槛（§2），强调色调色板与 CSS 块一一对应并满足对比度，组件无黑白与任意值颜色字面量，占位符不用 `text-subtle`，`var(--act-*)` 没给回退值时引用的变量必须有定义（删掉或改名 token 后漏改的引用不会报错，只会让那条声明失效）。
+- `pnpm check:frontend-tokens`：拦字号、行高、字重、圆角、层级、时长的任意值和 Tailwind 默认档；调色板色名、彩色焦点环、`strokeWidth=`、被拦的 lucide 导入名；fill mode 写成 `both` / `forwards` 的入场动画（[中间消息区规范](front-中间消息区规范.md)「入场动画」）；只在悬停时显隐而键盘聚焦时不跟着变的类名（[组件规范](front-组件与交互模式规范.md) §8 第 6 条）；`className` 上的模板字符串（§11）；引用了没定义的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*`；原生 `<button>` 和间距任意值（§6）超过基线；`components/ui/` 之外的 `createPortal`、`role="dialog"`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
+- `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整并都声明 `color-scheme`；文字色和轨迹类别色的对比度门槛（§2）；强调色调色板与 CSS 块一一对应并满足对比度；组件无黑白与任意值颜色字面量；占位符不用 `text-subtle`；`var(--act-*)` 没给回退值时引用的变量必须有定义（删掉或改名 token 后漏改的引用不会报错，只会让那条声明失效）。
+- 规则的完整清单以两个脚本为准。
 - 两个命令都同时扫描 `apps/web/src`，web 没有字面量例外。

@@ -1,6 +1,6 @@
 # 文档清理：修正与精简
 
-- 状态：执行中，下一个是任务 06。
+- 状态：执行中，下一个是任务 07。
 - 分支：`文档清理`，PR [#260](https://github.com/WakeUp-Jin/actspace-agent/pull/260)，目标 `main`。
 - 执行方式：一个执行者，一个任务接一个任务。不并行，不开子智能体。
 
@@ -36,7 +36,7 @@
 | [x] | [03 运行时架构与会话行为](03-运行时架构与会话行为.md) | 16 份 | 184,374 | 160,762 | `48943e1cc` |
 | [x] | [04 自进化](04-自进化.md) | 16 份 | 262,694 | 220,599 | `cbb2fbb6e` |
 | [x] | [05 前端聊天](05-前端聊天.md) | 8 份 | 202,073 | 184,728 | `4809f909e` |
-| [ ] | [06 前端页面与视觉](06-前端页面与视觉.md) | 8 份 | 186,592 | | |
+| [x] | [06 前端页面与视觉](06-前端页面与视觉.md) | 8 份 | 186,592 | 169,741 | `PENDING` |
 | [ ] | [07 前端布局与接入](07-前端布局与接入.md) | 11 份 | 193,532 | | |
 | [ ] | [08 Space后端](08-Space后端.md) | 12 份 | 199,505 | | |
 | [ ] | [09 Space前端](09-Space前端.md) | 7 份 | 114,040 | | |
@@ -108,6 +108,9 @@
 | 03 | 15 | `actspace-agent pair` 的输出仍提示「也可以手填地址和配对码」，桌面端已经没有手填表单，见 `apps/cli/src/runtime-v2/seed-command.ts` |
 | 05 | 15 | 一轮步数打满（`step-limit`）后消息队列暂停，文档已按代码现状改（`packages/core/agent-service/src/task-projection.ts` 的 finish 分支）。如果产品要求是不暂停，那是代码缺陷，要用户定 |
 | 05 | 15 | 渲染端源码注释里引用两份 Markdown 规范的章节号多数已对不上（`markdown-editor/core/` 下的 `mermaid.ts`、`inline*.ts`、`keymap.ts`、`outline.ts`，`messages/markdown/` 下的 `smooth-text.ts`、`sanitize-schema`、`lazy-plugins`，`mock/docs-fixture.ts`），这次只改了 `markdown-common/callouts.ts` 和 `paths.ts`。其余应改成按节名引用 |
+| 06 | 15 | 设置页 `StatusDot`（`SettingsPrimitives.tsx`）是圆点加文字的叠加写法，违反文案规范 §4「有文字位置的状态只写文字」，改版触及时改成只留文字。原先写在文案规范里，已移出，技术债表里没有 |
+| 06 | 15 | 技术债表「renderer / 错误边界覆盖」一行写「见组件规范 §1 的表」，那张逐处清单已换成一段话，改成「§1」 |
+| 06 | 17 | R103：本 PR 把不少列表项写成「加粗词 + 全角空格」（`**名称**　`），任务 06 的文件已改回「**名称**：」。其余文件在各自任务里改，任务 17 用 `rg '\*\*　' docs` 全量查一遍（不含 histories、learnings） |
 
 ## 风险
 

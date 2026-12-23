@@ -7,17 +7,9 @@
 - `components/ui/` 只放通用控件，不接收 `modelId`、`sessionId`、`toolName` 这类业务字段；业务组件消费它，不重写按钮、菜单、浮层的样式。
 - 复杂交互（浮层定位、焦点、Esc、键盘导航）基于 Radix 封装；简单控件（`Button`、`IconButton`、`Checkbox`、`Switch`）用原生 HTML。需要新外观先在基础组件加 variant，不在业务组件新建 `*_BUTTON_CLASS` 常量。
 - 现有原语：`Button` `IconButton` `PlainButton` `Tooltip` `HoverCard` `Menu` `ContextMenu` `Select` `Popover` `Dialog` `ConfirmDialog` `UnderlineTabs` `Checkbox` `Switch` `JsonTree` `ErrorBoundary` `LiveAnnouncer`。`Textarea` 仍是业务组件自写（Composer 输入框），登记在 `docs/exec-plans/tech-debt-tracker.md`「Desktop 前端组件遗留」。
-- 渲染时抛错由 `ErrorBoundary` 接住，只换掉出错的那一块，外面照常可用。局部的占位用同文件的 `RenderFailure`（中文主提示、「重试」、收起的「详情」）；`resetKey` 传「内容已经换掉」的依据，它变了就自动重新渲染。新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时照此包一层。事件回调和异步代码里的错误不经过它。现在包的位置，从外到里：
-
-  | 位置 | 出错时显示 | `resetKey`：什么变了算内容已经换掉 |
-  |---|---|---|
-  | 整窗（`main.tsx`） | 「界面出错了」和「重新加载」 | 无 |
-  | 主栏当前的页：会话、Space、名册、扩展、Harness 自进化（`workbench/MainBoundary.tsx`） | 「这一页出错了」；侧栏、标题栏、右栏照常 | 换页、换会话、换 Space、会话和轨迹互切 |
-  | 会话里每一轮的提问和回复，各一层（`conversation/TurnView.tsx`） | 「这条消息显示出错了」/「这一轮的回复显示出错了」；另一部分、其他轮次和输入框照常 | 这一轮的消息变了。还在流式输出时不逐帧重试，结束时重试一次 |
-  | 单条回复的 Markdown（`messages/MarkdownProse.tsx`） | 退回原文 | 正文变了。流式期间同上 |
-  | 侧栏的 Space 列表和会话列表，各一层（`Sidebar.tsx`） | 「Space 列表出错了」/「会话列表出错了」；另一个列表、上面的入口和「设置」照常 | 会话列表：列表数据变了。Space 列表没有，只能点「重试」 |
-  | 右侧面板的标签内容（`RightPanel.tsx`） | 「面板出错了」 | 换标签、换会话 |
-  | 设置页的内容区（`settings/SettingsPage.tsx`） | 「这一页出错了」 | 换页 |
+- 渲染时抛错由 `ErrorBoundary` 接住，只换掉出错的那一块，外面照常可用。局部的占位用同文件的 `RenderFailure`（中文主提示、「重试」、收起的「详情」）；`resetKey` 传「内容已经换掉」的依据，它变了就自动重新渲染。新增一块能独立坏掉的界面（面板、整页、列表、单条内容）时照此包一层。事件回调和异步代码里的错误不经过它。
+  - `resetKey` 怎么传：整页、面板用「换页、换标签、换会话」；列表用列表数据（侧栏的 Space 列表没有，只能点「重试」）；单条内容用内容本身。还在流式输出的内容不逐帧重试，结束时重试一次。
+  - 已经包的位置：整窗（`main.tsx`，「界面出错了」和「重新加载」）、主栏当前的页（`workbench/MainBoundary.tsx`）、会话里每一轮的提问和回复、单条回复的 Markdown（退回原文）、侧栏的 Space 列表和会话列表、右侧面板的标签内容、设置页的内容区、Composer 的操控电脑状态、扩展页的系统权限。各处的占位文案写在对应的区域规范里；完整位置以源码里的 `<ErrorBoundary` 为准。
 
   Web 端（`apps/web`）不引用桌面端的组件，有自己的一份，只包根部，见 [Web / PWA 客户端规范](front-web-pwa客户端规范.md) §6.6。
 
@@ -51,7 +43,7 @@
 3. `IconButton` 的 `label` 必填，同时是 `aria-label` 和默认 Tooltip；所在控件已有可见文字时传 `tooltip={false}`。
 4. 整块可点的区域（表格行展开、卡片、表头排序）用 `PlainButton` 或原生 `<button type="button">`，必须有可见 focus。
 5. 菜单项、下拉选项在原语内部（`MenuItem`、`Select` 选项），业务组件不写 `<button>`。尺寸或默认透明度不在 IconButton 档位里、要靠覆盖颜色才能维持外观的按钮，保留原生，不为凑数改。
-6. `pnpm check:frontend-tokens` 逐文件比较原生 `<button` 数与 `scripts/native-button-baseline.json`，只许减不许增。减少后用 `node scripts/check-frontend-design-tokens.mjs --update-native-button-baseline` 收紧。若确需例外，按[仓库守卫规则](../../REPO_COLLAB_GUIDE.md)先征得用户同意，在 PR 说明影响和原因，由用户本人加 `允许放宽守卫` 标签。不能自行提高基线。
+6. 原生 `<button` 只减不增：`pnpm check:frontend-tokens` 逐文件对照 `scripts/native-button-baseline.json`，减少后用 `node scripts/check-frontend-design-tokens.mjs --update-native-button-baseline` 收紧。不能自行提高基线，例外按[仓库守卫规则](../../REPO_COLLAB_GUIDE.md)走。
 7. 按钮按下 `scale-[0.97]`、disabled 半透明、hover 不改变布局尺寸，这些在组件里已有，业务组件不重写。
 
 ## 3. Tooltip
@@ -65,7 +57,6 @@
 7. 同一元素既有 Tooltip 又有浮层时，浮层打开期间收起 Tooltip（`open={tooltipOpen && !popoverOpen}`），否则 Esc 先关掉的是 Tooltip。
 8. 作为对话框初始焦点的关闭图标可以不加 Tooltip（避免焦点提示抢走 Esc），但 `aria-label` 必须完整。
 9. 浮层只放名称加数值，不放标题、单位说明、来源、时间、计算式。反例：使用统计的模型与 Token 浮层里带「推理说明」。
-10. 会话行 Tooltip 只显示完整标题与绝对路径，锚点是整行，浮层与侧栏右边保持 8px。
 
 ## 4. 弹层怎么选
 
@@ -138,7 +129,7 @@
 
 ## 10. 验证
 
-改基础组件或交互模式后至少验证：类型检查和相关 renderer 测试通过；键盘能触达并操作；icon-only 按钮有可读名称；菜单、popover、Tooltip 的打开、关闭、Esc、点外面符合预期；浅色、深色、480px 窄窗都看过。按 [前端验证约定](../../FRONTEND_VERIFICATION.md) 选择浏览器 mock 或 Electron 路径。
+改基础组件或交互模式后，除[新功能开发清单](front-新功能开发清单.md) §9 的验收项外，还要确认：键盘能触达并操作；icon-only 按钮有可读名称；菜单、popover、Tooltip 的打开、关闭、Esc、点外面符合预期。
 
 ## 11. Checkbox 与 Switch
 
@@ -151,9 +142,9 @@
 5. **整块可点的勾选行**（模型能力的勾选 chip、「获取可用模型」对话框里的模型行）本身是 `role="checkbox"` 的按钮，里面的方块用 `Checkbox.tsx` 导出的 `CheckMark`：它只管画，不带交互；`muted` 是「已经选过、不能再改」的灰色样子。
 6. **没有的**：`Checkbox` 只支持受控用法，没有半选状态，现在没有用得到的地方。Markdown 任务列表里的复选框是内容不是控件，样式见 [聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md)。工具栏里「按下去保持选中」的按钮（轨迹页的「时长」）是 `aria-pressed` 的按钮，不是开关。
 
-对标（2026-12-21）：shadcn/ui 的 Switch 是 `role="switch"` 的按钮，约 18×32，开启用主色；Checkbox 是 16px 方块，选中是主色底加反色的勾，勾占方块的八成多。WAI-ARIA APG 的 switch 模式要求 `role="switch"` 加 `aria-checked`，空格切换，回车可选。我们取的：
+取舍的理由：
 
-- 开关沿用设置页原有的尺寸和 `toggle-on` 颜色，做成按钮而不是藏起来的复选框，读屏软件读出来的是「开关」，回车也能切换。
-- 关闭的开关要让人看得见（2026-12-22）：没有把轨道加深，一列关着的开关排在一起，深灰的实心轨道会像「已开启」（和容量条不用 `line-strong` 当空轨道是一个道理）；保留浅轨道、加一圈描边，和未选的复选框「浅底加边」是同一个做法，Material 3 的开关关闭态也是浅轨道加描边。
-- 复选框保留原生 `<input>`：表单、`<label>` 关联、空格切换都是浏览器自带的，只把看得见的方块换成跟主题走的。勾用 12px，在 1 倍屏上线宽正好 1px，不发虚。
+- 开关做成 `role="switch"` 的按钮而不是藏起来的复选框（同 shadcn/ui 和 WAI-ARIA APG 的 switch 模式），读屏软件读出来的是「开关」，回车也能切换。
+- 关闭的开关不把轨道加深：一列关着的开关排在一起，深灰的实心轨道会像「已开启」（和容量条不用 `line-strong` 当空轨道是一个道理），所以保留浅轨道、加一圈描边。
+- 复选框保留原生 `<input>`：表单、`<label>` 关联、空格切换都是浏览器自带的，只把看得见的方块换成跟主题走的。
 - 两个都不引入 Radix：没有浮层和焦点管理要处理，原生元素够用。
