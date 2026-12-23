@@ -49,7 +49,7 @@ Harness / Runtime / Host 的边界，Cordis 插件所有权与生命周期，设
 - 2026-11 [Harness 条目要的 Host 数据走 Host port，不走 import](2026-11/harness-entry-takes-host-data-through-ports.md)
 - 2026-11 [把一份 bundle 拆成多份时，沿服务接缝拆，并看产物而不是输入图判断模块身份风险](2026-11/split-bundles-along-service-seams-check-module-identity.md)
 
-## 会话、事件、投影与读模型（50）
+## 会话、事件、投影与读模型（51）
 
 Session Journal 的事实与视图、事件平面、投影一致性、派生索引与分页。
 
@@ -103,6 +103,7 @@ Session Journal 的事实与视图、事件平面、投影一致性、派生索�
 - 2026-10-18 [读取状态不等于接管恢复](2026-10/20261018-read-does-not-own-recovery.md)
 - 2026-10-18 [多个搜索引擎的分数为什么不能直接排序](2026-10/20261018-reciprocal-rank-fusion.md)
 - 2026-10-24 [当前上下文不能决定历史附件的可访问性](2026-10/20261024-context-compaction-and-artifact-authority.md)
+- 2026-12 [几处共用一份缓存的读取，跟踪里只看得到第一处：改掉它，这一遍落到下一处头上](2026-12/shared-cached-read-hides-later-callers.md)
 
 ## 工具、权限、沙箱与进程（29）
 

@@ -45,6 +45,7 @@ export type ApplicationSessionService = {
   resume(sessionId: string, beforeRecovery?: (session: SessionHandle) => Promise<void>): Promise<SessionHandle>;
   snapshot(session: SessionHandle): RuntimeSessionSnapshot;
   inspect(sessionId: string): Promise<RuntimeSessionSnapshot>;
+  summaryOf(sessionId: string): Promise<import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary>;
   projectionValue(sessionId: string, key: string): Promise<RuntimeJsonValue | undefined>;
   inspectEvents(sessionId: string): Promise<readonly SessionEventEnvelopeV1[]>;
   inspectEventsAfter(sessionId: string, afterSeq: number, scope?: "subagents"): Promise<SessionEventsAfter>;
@@ -138,6 +139,11 @@ export type AgentApplicationContract = {
   readonly globalSessionSummaries: () => Promise<readonly import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary[]>;
   readonly browseToolDetail: (sessionId: string, callId: string) => Promise<DesktopBrowsePage>;
   readonly inspectSession: (sessionId: string) => Promise<RuntimeSessionSnapshot>;
+  /**
+   * What the Session list holds about one Session (owner, lineage, Space, workspace, ...), each field as `inspectSession` answers it.
+   * A check made before a Session is opened asks here: a Session whose summary was kept is answered without reading its Journal.
+   */
+  readonly sessionSummary: (sessionId: string) => Promise<import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary>;
   readonly readSessionEventBatch: (sessionId: string, input: import("@actspace/session-storage").SessionEventBatchInput) => Promise<import("@actspace/session-storage").SessionEventBatch>;
   readonly inspectSessionEvents: (sessionId: string) => Promise<readonly SessionEventEnvelopeV1[]>;
   readonly inspectSessionEventsAfter: (sessionId: string, afterSeq: number, scope?: "subagents") => Promise<SessionEventsAfter>;
@@ -353,6 +359,7 @@ export class AgentApplication implements AgentApplicationContract {
   globalSessionSummaries() { return this.#sessions.globalSessionSummaries(); }
   browseToolDetail(sessionId: string, callId: string) { return this.#sessions.browseToolDetail(sessionId, callId); }
   inspectSession(sessionId: string) { return this.#sessions.inspect(sessionId); }
+  sessionSummary(sessionId: string) { return this.#sessions.summaryOf(sessionId); }
   async readSessionEventBatch(sessionId: string, input: import("@actspace/session-storage").SessionEventBatchInput) {
     if (!this.#sessions.readEventBatch) throw new Error("Session provider does not support bounded query reads.");
     return this.#sessions.readEventBatch(sessionId, input);

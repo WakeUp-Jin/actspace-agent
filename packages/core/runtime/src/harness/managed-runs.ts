@@ -37,7 +37,7 @@ export class ManagedRuns {
         const open = sessions.getOpen(id);
         if (open) return open.header.lineage?.origin === "delegation" ? open.journal.readEvents() : undefined;
         let lineage: unknown;
-        try { lineage = (await sessions.inspect(id)).lineage; } catch { return undefined; }
+        try { lineage = (await sessions.summaryOf(id)).lineage; } catch { return undefined; }
         return isRecord(lineage) && lineage.origin === "delegation" ? await sessions.inspectEvents(id) : undefined;
       },
       hasPendingNotifications: session => new MainAgentInbox(session).hasPendingNotifications(),

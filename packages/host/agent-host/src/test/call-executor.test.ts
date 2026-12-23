@@ -45,7 +45,7 @@ it("repairs only an incomplete owner write after the header reached disk", async
 
 it("protects the binding on ensure, submit and ordinary Host writes", async () => {
   const submitTask = vi.fn(), updateSessionPermissionMode = vi.fn();
-  const application = { inspectSession: async () => session, submitTask, updateSessionPermissionMode };
+  const application = { inspectSession: async () => session, sessionSummary: async () => session, submitTask, updateSessionPermissionMode };
   const executor = createCallExecutor({ application, registry } as unknown as HostRpcOptions);
   const other = { ...binding, pairingId: "other" };
   await expect(executor.ensure(other, "sid")).rejects.toMatchObject({ kind: "CONFLICT" });
