@@ -395,6 +395,8 @@ CI、发布和构建上没处理的事项：
 | 2026-12-21 | 官网 / 没在真实浏览器上看过的 | 首页、文档搜索、博客目录、更新日志折叠、长代码块折叠只在 Linux 的无头 Chrome 上验过，没在 Safari、Firefox、真实手机和读屏软件上试过；长代码块「页内查找时自动展开」没有按 Ctrl/⌘F 试过。首页的动效（「Harness 自进化的流程」自己循环播、页签切换、区块进场）没在慢机器上看过会不会掉帧；那一夜靠「鼠标在面板上动过才暂停」区分有意停留，触控板、触控笔和手指上的手感只能在真机上看；一圈约 24 秒、早上停 6 秒是估的。 | 上线前各过一遍，重点看那一夜的暂停和继续（iOS Safari、安卓 Chrome 各一台）和手机上的页签栏；节奏不对就改 `home-overnight.ts` 开头的几个常量。 |
 | 2026-12-21 | 官网 / 内页的遗留 | ① 文档「Browser Use」缺一张网页任务的截图（`SCREENSHOTS.md` 编号 30）：桌面端浏览器演示模式里没有对应场景，要接真实的 Chrome 扩展跑一次才能拍。② 首页更新条的最新标题常有几个字不在标题字体子集里（走分片，显示正常，多几个请求）。 | ① 接上扩展跑一次公开网页的读取任务后拍，参数记进 `apps/site/SCREENSHOTS.md`。② 发布记录更新后跑 `pnpm --filter @actspace/site build && pnpm --filter @actspace/site fonts`。 |
 | 2026-12-23 | 源码注释 / 规范章节号 | 渲染端源码注释里引用两份 Markdown 规范的章节号多数对不上：`markdown-editor/core/` 下的 `mermaid.ts`、`inline*.ts`、`keymap.ts`、`outline.ts`，`messages/markdown/` 下的 `smooth-text.ts`、`sanitize-schema`、`lazy-plugins`，`mock/docs-fixture.ts`。 | 改到这些文件时把注释改成按节名引用。 |
+| 2026-12-23 | 设计文档 / 数据格式兼容口径 | [边界决策](../design-docs/架构优化/03-服务与客户端边界设计.md)第 2.3 节只写了事实：服务独立时没有迁移桌面端保存过的配对凭证和第 1 版密钥。「今后改数据格式要不要做兼容」没有成文的规则。 | 由用户定。定了以后写进边界决策和[存储设计](../design-docs/core-data-storage-design.md)。 |
+| 2026-12-23 | 文档清理 / 没有逐行核对的范围 | 2026-12-23 的文档清理里，这张表各行「是否已解决」只抽查了约 40 处源码符号，没有逐行核对；`scripts/acceptance/desktop-layout.mjs` 的说明改成用 desktop 自带的 `playwright-core`（`NODE_PATH=apps/desktop/node_modules`），只验证了模块解析，脚本没有在带 Chrome 的机器上跑过。 | 处理到某一行时先对源码确认它还成立；布局脚本下次手动验收时跑一遍。 |
 
 ## 产品宣传片遗留
 
