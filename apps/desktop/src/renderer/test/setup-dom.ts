@@ -71,21 +71,20 @@ if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }
 
-// Radix 的 Select、DropdownMenu、ContextMenu 在 pointerdown 时调用 hasPointerCapture / releasePointerCapture，
-// 并用 PointerEvent 区分鼠标与触摸。jsdom 没有这些，缺了会在打开时抛 TypeError。
-if (typeof window.PointerEvent === "undefined") {
-  class PointerEventPolyfill extends MouseEvent {
-    readonly pointerId: number;
-    readonly pointerType: string;
-    constructor(type: string, init: PointerEventInit = {}) {
-      super(type, init);
-      this.pointerId = init.pointerId ?? 1;
-      this.pointerType = init.pointerType ?? "mouse";
-    }
+// Vitest 的 jsdom 环境给 URL.createObjectURL 垫了一层：把 jsdom 的 Blob 转成 Node 的再登记。读 Blob 的字节要用 jsdom
+// 内部的一个文件，jsdom 31 把它改了名，Vitest 5.1 找不到，遇到 jsdom 的 Blob 就抛「Vitest cannot read the bytes of a
+// jsdom Blob」。这里只接住这一种错：不读字节，照浏览器的样子发一个不重复的 blob: 地址。测试只拿它当预览图的 src；
+// 要按地址取内容的用例得自己替换这个函数。Vitest 能读 jsdom 31 的 Blob 之后这里自然走不到，到时删掉。
+const createObjectURL = URL.createObjectURL;
+let unreadableBlobs = 0;
+URL.createObjectURL = (source: Blob | MediaSource): string => {
+  try {
+    return createObjectURL.call(URL, source);
+  } catch (error) {
+    // Vitest 在 worker 自己的环境里抛的错，和这里的 TypeError 不是同一个构造函数，只能认消息。
+    const message = String((error as { message?: unknown } | null)?.message ?? "");
+    if (!message.includes("cannot read the bytes of a jsdom Blob")) throw error;
+    unreadableBlobs += 1;
+    return `blob:${window.location.origin}/test-${unreadableBlobs}`;
   }
-  window.PointerEvent = PointerEventPolyfill as unknown as typeof PointerEvent;
-}
-const proto = window.HTMLElement.prototype;
-if (!proto.hasPointerCapture) proto.hasPointerCapture = () => false;
-if (!proto.setPointerCapture) proto.setPointerCapture = () => {};
-if (!proto.releasePointerCapture) proto.releasePointerCapture = () => {};
+};
