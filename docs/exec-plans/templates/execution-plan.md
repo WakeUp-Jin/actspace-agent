@@ -1,5 +1,7 @@
 # <执行计划标题>
 
+<!-- 复制到 docs/exec-plans/active/<plan-slug>.md 或 <plan-slug>/README.md。使用目录时将本模板的相对链接再往上调一级，在执行计划索引登记入口和下一步。 -->
+
 ## 目标
 
 用一段话说明最终想达到的状态。
@@ -22,11 +24,11 @@
 
 ## 工作包
 
-每个包选一种写法：分工计划（写到谁负责哪块）或步骤计划（写到每一步怎么做），见 `docs/PLANS_GUIDE.md`「两种写法」。动笔前先让用户确认包的划分和写法。
+每个包选一种写法：分工计划（写到谁负责哪块）或步骤计划（写到每一步怎么做），见 [计划指南](../../PLANS_GUIDE.md)「两种写法」。动笔前先让用户确认包的划分和写法。
 
 | 包 | 做什么 | 能改的目录 | 依赖 | 写法 | 执行者 | 验证命令 |
 |---|---|---|---|---|---|---|
-| A | | | 无 | 分工 | Opus | |
+| A | | | 无 | 分工 | 待分配 | |
 
 批次：A、B 并行；C 等 A 完成。
 
@@ -55,16 +57,14 @@
 - **交互模式**：人在线，Agent 操作逐步审批。适合架构变更、探索性任务、高风险改动。
 - **夜间模式**：人离线，Agent 在 nono 沙箱内 full-access 自主执行。适合边界明确的实施任务。
   - 夜间模式启动前确认：本计划的范围和步骤是否足够清晰？风险是否可控？
-  - 启动方式见 `docs/nono-profiles/README.md`。
-- **编排模式**：人在线，主会话只派活、跑验证、看报告，实现交给子智能体。做法见 `docs/ORCHESTRATION_GUIDE.md`。
+  - 启动前核对[本机配置和授权范围](../../nono-profiles/README.md)。
+- **编排模式**由主会话分工、检查和审阅。按[编排指南](../../ORCHESTRATION_GUIDE.md)写清各自负责的文件和验证方式。
 
 ## 执行文档
 
 - 交互模式：不另写执行文档。进度和决定记在上面的「进度记录」「决策记录」里。
-- 夜间模式：执行开始时在 `docs/exec-runs/<plan-slug>/` 创建两份文档（从 `docs/exec-runs/templates/` 复制模板）。没有人工审批环节，它们是人了解执行全貌的唯一途径。
-  - `execution-process.md`：执行过程中持续更新，记录关键步骤、决定和问题。
-  - `execution-summary.md`：执行结束后填写，重点写人工验证指引。
+- 夜间模式在 `docs/exec-runs/<plan-slug>/` 使用[执行过程模板](../../exec-runs/templates/execution-process.md)和[执行摘要模板](../../exec-runs/templates/execution-summary.md)。前者随进度更新，后者写清实际结果和人工验证指引。中断时写明恢复步骤。
 
 ## 收尾
 
-计划完成后删除本文件和 `docs/exec-runs/<plan-slug>/`，不归档：没验证的范围和遗留写进 history 与 PR 描述，需要后续处理的登记到 `docs/exec-plans/tech-debt-tracker.md`。步骤见 `docs/PLANS_GUIDE.md`「计划完成时」。
+按[计划指南](../../PLANS_GUIDE.md)「计划完成时」收尾。夜间模式等人看过摘要再清理。仍需继续的计划保留下一步。收尾前同步长期规则，记录未验证项和遗留，性能问题进[性能任务表](../perf-backlog.md)，其余技术债进[技术债表](../tech-debt-tracker.md)。删除计划、相应的执行记录和[索引](../README.md)登记，核对所有现行引用。

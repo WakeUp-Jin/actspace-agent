@@ -1,16 +1,16 @@
 # 工具输出、文件引用与图片输入
 
-当前 v2 契约；历史 Bash 设计的核心原则继续有效：输出有界、完整结果可回读，超过内联阈值不等于执行失败。
+三条原则：输出有界；完整结果可回读；超过内联阈值不等于执行失败。
 
 ## Bash 输出
 
-`packages/shell/tool-shell/src/node-ports.ts` 执行期间持续写输出文件，内存头部上限为 8,000 字符；磁盘上限继续由 Bash runner 控制。短输出直接内联，长输出保留头部与总长度，并通过 `createArtifact` 保存完整 `text/plain` 文件。磁盘安全阀命中时明确标记截断，不能称其为无限完整输出。
+`packages/shell/tool-shell/src/node-ports.ts` 执行期间持续写输出文件，内存头部上限为 8,000 字符；磁盘上限由 Bash runner 控制。短输出直接内联，长输出保留头部与总长度，并通过 `createArtifact` 保存完整 `text/plain` 文件。磁盘安全阀命中时明确标记截断，不能称其为无限完整输出。
 
 工具 Journal 保存 `text + artifact`，artifact 包含 ID、MIME、大小、SHA-256，所有权由 Host store 记录。Agent Loop 在每次请求组装时通过 Host 的 `resolveArtifact(sessionId, artifactId)` 解析本会话文件，形成完整路径与 `read_file offset/limit`、`grep path/pattern` 引导，不自动展开全文。解析结果也进入本次 `request/context`，历史工具事实保持不变。
 
-这使既有 v2 Journal 的大输出引用可以直接恢复，不需要重写旧日志。文件被删除、损坏或不属于该 Session 时返回明确的不可用提示，不把文件引用误当成图片，也不自动重跑可能有副作用的命令。
+文件被删除、损坏或不属于该 Session 时返回明确的不可用提示，不把文件引用误当成图片，也不自动重跑可能有副作用的命令。
 
-读取类工具对工作区文件维持原规则；仅对本 Session 拥有、通过 Host metadata/digest/realpath 校验的 artifact 文件增加精确读取与搜索例外。写入、删除和目录遍历不因此获得工作区外权限。Desktop 与 CLI 使用相同解析接口，ephemeral CLI 的文件生命周期仍随运行结束。
+读取类工具对工作区文件按工作区规则处理；仅对本 Session 拥有、通过 Host metadata/digest/realpath 校验的 artifact 文件增加精确读取与搜索例外。写入、删除和目录遍历不因此获得工作区外权限。Desktop 与 CLI 使用相同解析接口，ephemeral CLI 的文件随运行结束删除。
 
 ## 工具结果的体积上限
 
@@ -30,11 +30,11 @@
 | `read_file` | 输出 64,000 字符；单行 2,000 字符；图片 25 MiB | 停在整行上，尾注写明下一次的 `offset`；超长的行只留开头并写明被截了几行；开头 8 KB 含 NUL 字节的按二进制拒绝（`BINARY_FILE`）；图片过大返回 `IMAGE_TOO_LARGE` |
 | `list_directory` | 输出 64,000 字符 | 尾注写明显示了多少条、一共多少条 |
 | `write_file`、`edit_file` | diff 64,000 字符；单行 2,000 字符 | diff 截短并说明文件已完整写入；增删行数是按全文算的真实值 |
-| `grep`、`glob` | 64,000 字符；100 / 200 条结果 | 尾注提示缩小搜索范围 |
+| `grep`、`glob` | 64,000 字符。`grep` 用 `--max-count 100` 限制每个文件的匹配行数，`glob` 最多返回 200 条 | 输出字符截断时提示缩小范围。`glob` 超过条数限制时提示已展示数量 |
 | `web_fetch` | 正文 50,000 字符；响应 5 MiB | 正文截短并写明原长度；响应过大返回 `WEB_FETCH_TOO_LARGE` |
-| Bash | 内联 8,000 字符 | 见上一节，完整输出存成文件 |
+| Bash、PowerShell | 内联 8,000 字符 | 较长的前台输出可保存为会话产物，后台日志见[后台任务](../collaboration/agent-background-tasks.md) |
 
-`read_file` 按需流式读取，不再把整个文件读进内存。界面上的 diff 卡片和目录条目数读结果的 `detail`（真实的增删行数、条目总数），不从给模型的文本里解析，所以文本被截短不影响界面上的数字。
+`read_file` 按需流式读取，不把整个文件读进内存。界面上的 diff 卡片和目录条目数读结果的 `detail`（真实的增删行数、条目总数），不从给模型的文本里解析，所以文本被截短不影响界面上的数字。
 
 64,000 和 2,000 这两个数由 `@actspace/tool-runtime` 导出（`TOOL_OUTPUT_TEXT_CHARS`、`TOOL_OUTPUT_LINE_CHARS`），新工具直接用，不各写一份。
 
@@ -71,12 +71,12 @@
 
 已知限制：
 
-- 4 个字符 1 token 对中文这类文字偏低（一个汉字通常就占 1 个 token 左右）。额度和容量检查、自动压缩用的是同一个估算器，以中文为主的大输出仍可能比估算的多占窗口。Provider 报了用量时「已经占用的」是准的，偏差只在这一批新结果上。改估算器会同时影响上下文面板、自动压缩和容量检查，没有放在这里做。
+- 4 个字符 1 token 对中文这类文字偏低（一个汉字通常就占 1 个 token 左右）。额度和容量检查、自动压缩用的是同一个估算器，以中文为主的大输出仍可能比估算的多占窗口。Provider 报了用量时「已经占用的」是准的，偏差只在这一批新结果上。改估算器会同时影响上下文面板、自动压缩和容量检查。
 - 并行调用谁先出结果由执行快慢决定，一批整体超出额度时，各调用被截到多长不是固定的。
 
 ### 回合收尾
 
-一条记录没写进去时（超过 1 MiB 的助手消息或工具调用参数、数据里带被禁止的敏感字段名、钩子抛错），这个回合里已经开始的请求和工具调用没有结果，`step/end` 和 `turn/end` 写不了，同一个会话之后每条消息都会报 `Cannot start Turn … while … is open`。Agent Loop 的失败处理现在先调用 `settleOpenTurnWork`：按崩溃恢复的同一套分类把这个回合里没有结果的请求和工具调用了结，再正常写 `step/end` 与带失败原因的 `turn/end`。这个回合失败，会话可以继续用。它只读这个回合 `turn/start` 之后的记录，工作量不随会话长度增长。
+一条记录没写进去时（超过 1 MiB 的助手消息或工具调用参数、数据里带被禁止的敏感字段名、钩子抛错），这个回合里已经开始的请求和工具调用没有结果，`step/end` 和 `turn/end` 写不了，同一个会话之后每条消息都会报 `Cannot start Turn … while … is open`。Agent Loop 的失败处理先调用 `settleOpenTurnWork`：按崩溃恢复的同一套分类把这个回合里没有结果的请求和工具调用了结，再正常写 `step/end` 与带失败原因的 `turn/end`。这个回合失败，会话可以继续用。它只读这个回合 `turn/start` 之后的记录，工作量不随会话长度增长。
 
 ## 三种表示
 
@@ -88,27 +88,24 @@
 
 `artifact` 是存储引用，不是媒体类型。Core 只有在 MIME 是 `image/*` 时才生成逻辑 image block。Provider 的支持格式、文件签名和请求体上限仍由图片适配器校验。
 
-附件元数据可以带一个文件名（`fileName`，去掉控制字符，最多 240 个字符），输入框附件写入时填上；旧元数据没有这一项，照常读。PDF、Word、PPT 附件在请求里是一行 `Attached file: <文件名> (<artifactId>)`，由 `read_document` 按 `artifact_id` 读取，归属校验和现有的 artifact 读取是同一套（`readForSession`），不给模型文件路径。见 [agent-deep-search-and-document-parsing.md](agent-deep-search-and-document-parsing.md) 第 8 节。
+用户附件在请求里怎么呈现、`read_document` 怎么按 `artifact_id` 读取，见[文档解析](agent-deep-search-and-document-parsing.md)第 8.8 节。
 
 ## 工具图片与协议
 
 - OpenAI Chat Completions / Responses：保留原工具文本结果与 call ID，在同一批所有 tool results 之后追加 user visual observation。不能在并行调用的结果中间插入 user 消息。
 - Anthropic：保留 `tool_result` 内的结构化 text + image。
 - pi-ai 直连与 legacy proxy 两条适配路径遵循同一角色归一化规则；字节只在 wire adapter 读取。
-- text-only 模型得到明确“无法看图”的元信息与按需 `inspect_image` 提示，不触发隐式视觉模型调用。
-- 图片历史的选择/压缩仍属于 Context 策略；本修复不引入自动删除图片历史或额外图片预算。
+- text-only 模型得到明确「无法看图」的元信息与按需 `inspect_image` 提示，不触发隐式视觉模型调用。
+- 历史里的工具图片发哪几张由 Context 决定，见[上下文引擎](../上下文管理引擎设计/agent-context-engine.md)。
 
 ## 失败事实
 
-失败回合的 `turn/end` 可携带脱敏、有界的 `failure`。运行时通知与 durable renderer projection 消费同一原因；重新加载 Session 后仍可显示错误。旧 `reason=failed` 没有 failure 时显示通用失败提示，不猜测原始原因。错误不是模型文本，不加入 Surface。
+失败回合的 `turn/end` 可携带脱敏、有界的 `failure`。运行时通知与 durable renderer projection 消费同一原因；重新加载 Session 后仍可显示错误。`reason=failed` 而没有 failure 的记录显示通用失败提示，不猜测原始原因。错误不是模型文本，不加入 Surface。
 
 ## 验证入口
 
-- `tool-fs-read`、`tool-fs-write` 的 `node-ports.test.ts`：3 MB 单行文件、超大 `limit`、二进制文件、5 万条目目录、超大 diff。
-- `tool-runtime` 的 `output-limits.test.ts`、`runtime.test.ts`：各部分的字节上限、完整输出转存、`ToolOutputBudget` 的分配、一批调用合计不超过额度。
-- `agent-loop` 的 `tool-output-budget.test.ts`：额度的算法；小窗口下一批并行读取被截短后下一次请求仍然发得出去。
-- `agent-loop` 的 `turn-settlement.test.ts`、`session-persistence` 的 `recovery-fork.test.ts`：一条记录写入失败后回合闭合、会话可以继续。
-- Core `output-references.test.ts`：普通文件不变图片、失败原因脱敏并持久化。
-- Desktop `runtime-v2-output-reference-flow.test.ts`：真实大 Bash 输出、下一次请求路径、末尾分页/搜索、跨会话拒绝。
-- pi-ai `tool-images.test.ts`：并行调用顺序、三个协议、两条适配路径与 text-only 行为。
-- Desktop `runtime-v2-fixed-renderer-projection.test.ts`：新旧失败记录恢复为错误块。
+- 各工具自己的上限：`tool-fs-read`、`tool-fs-write` 的 `node-ports.test.ts`。
+- 字节上限、转存和批次额度：`tool-runtime` 的 `output-limits.test.ts`、`runtime.test.ts`，`agent-loop` 的 `tool-output-budget.test.ts`。
+- 回合收尾：`agent-loop` 的 `turn-settlement.test.ts`、`session-persistence` 的 `recovery-fork.test.ts`。
+- 大输出回读和跨会话拒绝：Desktop `runtime-v2-output-reference-flow.test.ts`。
+- 三个协议的工具图片：pi-ai `tool-images.test.ts`。

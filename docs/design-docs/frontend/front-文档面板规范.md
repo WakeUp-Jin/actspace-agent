@@ -1,21 +1,12 @@
 # 文档面板规范
 
-「MD 文档」面板是右侧面板里**唯一的文件阅读入口**，取代原来的工作区文件树。它只处理 Markdown：Markdown 是人和 Agent 共用的语言，Agent 能直接读写，人也能直接阅读；其他文件交给系统默认应用或各自的 Tab。正文的预览与源码编辑器是 CodeMirror 6，渲染与编辑规则见 [front-Markdown编辑与渲染规范.md](front-Markdown编辑与渲染规范.md)，本文管面板的布局、文件树、操作栏、草稿保存、新鲜度与打开入口。右侧面板整体见 [front-右侧面板与文件渲染规范.md](front-右侧面板与文件渲染规范.md)。
+「MD 文档」面板是右侧面板里**唯一的文件阅读入口**，应用里没有通用的工作区文件树。它只处理 Markdown：Markdown 是人和 Agent 共用的语言，Agent 能直接读写，人也能直接阅读；其他文件交给系统默认应用或各自的 Tab。正文的预览与源码编辑器是 CodeMirror 6，渲染与编辑规则见 [front-Markdown编辑与渲染规范.md](front-Markdown编辑与渲染规范.md)，本文管面板的布局、文件树、操作栏、草稿保存、新鲜度与打开入口。右侧面板整体见 [front-右侧面板与文件渲染规范.md](front-右侧面板与文件渲染规范.md)。
 
 它不是文件管理器：不新建、不重命名、不删除文件。能做三件事：预览、看源码、在预览或源码里编辑并保存。
 
 ## 布局
 
-```text
-┌ 聊天区 ┐┌──────────── 右侧面板 ────────────┐
-│        ││ 标签：上下文 轨迹 后台任务 [MD 文档] 改动│
-│        ││┌──────── 正文 ────────┐┌─ 文件树 ─┐│
-│        │││ 路径    [大纲][定位][打开][复制][⇤]││ 搜索     ││
-│        │││  Markdown 正文        ││ 全部/本会话││
-│        │││                      ││ 目录树   ││
-│        ││└──────────────────────┘└──────────┘│
-└────────┘└───────────────────────────────────┘
-```
+面板内左边是正文（上方一条操作栏：路径、大纲、定位、打开、复制、收起文件树），右边是文件树（搜索、全部 / 本会话、目录树）。
 
 - 从左到右是聊天 → 正文 → 文件树：正文紧挨聊天区，视线从消息移到文档不用跨过文件树，文件树作为导航在最外侧。
 - 文件树默认宽 260px，可收起；收起按钮在正文操作栏最右端，离文件树最近。图标用方向箭头：树展开时 `ChevronsRight`（推向右侧收起），收起后 `ChevronsLeft`（拉回来）；不用 `PanelRight`，它是窗口右上角「收起右侧面板」的图标，两者上下相邻会认错。文档标签自己的默认宽度 720px（`WorkbenchLayout`）。
@@ -33,8 +24,8 @@
 
 一次性取得整棵 Markdown 清单，再在前端组装成树（`workspaces.listMarkdownFiles`）：
 
-- git 仓库：`git ls-files --cached --others --exclude-standard -- '*.md' '*.markdown'`，天然遵守 `.gitignore`、能列出未提交新文件、只有一次进程调用。
-- 非 git：退回有上限的递归遍历（5000 篇 / 50000 个目录项），跳过 `.git`、`node_modules`、`dist`、`.next`、`.turbo`、`coverage` 和以 `.` 开头的目录。遇到**本身是 git 仓库的子目录**（含 `.git`）不再逐项遍历，改在该目录里跑同一条 `git ls-files`，遵守它自己的 `.gitignore`，也不会因为工作区里放了几个完整仓库就把遍历上限用光。
+- 在 Git 仓库内先执行 `git ls-files -z --cached --others --exclude-standard -- ':(icase)*.md' ':(icase)*.markdown'`。包含受跟踪文件与未忽略的新文件，扩展名不分大小写。再用相同路径条件执行 `git ls-files -z --deleted`，第二次调用成功才从结果里排除已删除项。
+- 非仓库或首次 Git 查询失败时，退回有上限的递归遍历（5000 篇 / 50000 个目录项）。跳过 `node_modules`、`dist`、`.next`、`.turbo`、`coverage` 和以点开头的目录。遇到自带 `.git` 的子目录时优先用上面的查询，遵守该仓库自己的忽略规则。
 - 超过上限时停止，后端返回 `truncated` 和没走完的顶层目录 `incompleteDirs`（最多 20 个）。树顶篇数写成「N+ 篇」；树底固定一条 warning 提示「工作区太大，A、B 没有列全。」（超过 3 个写「等 N 个目录」），带一个「继续加载」：用放大 4 倍的上限重取（`expanded: true`），之后该工作区的刷新沿用放大上限。放大后仍截断就不再给按钮，改写「已到加载上限，可以把这些目录单独加成工作区。」
 - 清单只含相对路径，不读文件内容；不挂文件监听，只在这些时机重新获取：打开文档面板、每轮 Agent 结束、用户点树顶刷新按钮（「刷新文档列表」）、截断后点「继续加载」。
 
@@ -85,7 +76,7 @@
 ## 打开入口
 
 - 右侧面板标签「MD 文档」。
-- 聊天里的交付卡、文件链接，目标是 Markdown 时打开文档面板并在树中选中、展开到该文件（`components/files/open-workspace-path.ts`）；原工作区文件树的入口全部指向文档面板。
+- 聊天里的交付卡、文件链接，目标是 Markdown 时打开文档面板并在树中选中、展开到该文件（`components/files/open-workspace-path.ts`）。
 
 ## 空状态
 
@@ -100,7 +91,7 @@
 
 ## 实施位置
 
-`apps/desktop/src/renderer/` 下：面板外壳、正文区、目录树在 `components/right-panel/docs/`（`DocsPanel.tsx`、`DocsReader.tsx`、`DocsTree.tsx`、`DocsOutline.tsx`、`DocsLeaveDialog.tsx`）；树模型 `docs-tree-model.ts`；清单与草稿 / 保存 / 新鲜度 `use-docs-listing.ts`、`use-docs-draft.ts`；选中、草稿、展开、筛选、清单状态在 `components/right-panel/RightPanelContext.tsx`；编辑器在 `components/markdown-editor/`；展开盖住聊天区在 `components/SplitView.tsx`、`WorkbenchLayout.tsx`、`WindowChromeBar.tsx`；桌面桥 `workspaces.listMarkdownFiles` / `workspaces.writeMarkdownFile`（实现在服务里的 workspace 插件 `packages/workspace/workspace/src/workspace-fs-service.ts`，主进程只转发，写入拆成分块的协议方法；契约在 `packages/util/shared/src/desktop-bridge/`）；浏览器 mock 数据 `mock/docs-fixture.ts`。
+`apps/desktop/src/renderer/` 下：面板在 `components/right-panel/docs/`（入口 `DocsPanel.tsx`，清单 `use-docs-listing.ts`，草稿、保存、新鲜度 `use-docs-draft.ts`）；面板状态在 `components/right-panel/RightPanelContext.tsx`；编辑器在 `components/markdown-editor/`。桌面桥是 `workspaces.listMarkdownFiles` / `workspaces.writeMarkdownFile`，实现在 `packages/workspace/workspace/src/workspace-fs-service.ts`，主进程只转发；普通保存直接写入，超出 1 MiB RPC 帧限制才分块传输。浏览器 mock 数据在 `mock/docs-fixture.ts`。
 
 ## 不做
 

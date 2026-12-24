@@ -1,13 +1,13 @@
 # Super Agent：Super-agent 设计探索——迈向更自主的 Agent 系统
 
-> 外部参考资料，原文照录，未改写。
+> **外部文章剪藏，收录于 2026-12-03。** 下文描述外部设计探索。两处引用决定了这份材料的查阅范围。
 >
-> - 作者：DeepSeek Harness 团队（Yujia Qiao 执笔），2026-10-31 首发于微信公众号，知乎版编辑于 2026-11-01。
-> - 知乎：<https://zhuanlan.zhihu.com/p/2099987320443237060>
-> - 微信公众号：<https://mp.weixin.qq.com/s/zoS7GlReWPhfCjENGxXCdg>
-> - 配套原型源码：<https://github.com/deepseek-ai/dsh-superagent-prototype>（研究原型，只实现了文中部分设计）
-> - 收录：2026-12-03，来自用户的网页剪藏；去掉了知乎页面的目录、站内搜索链接和页脚推荐。图片仍指向知乎图床，可能失效。
-> - 用途：[多智能体协作（Space）](../design-docs/多智能体协作/README.md)的协调 Agent、事件订阅、跨机器执行环境设计的对标材料。
+> - [Space 概念决策](../design-docs/多智能体协作/agent-space-概念决策.md)对照第 2、3、5.2 节，考察协调和执行如何分工、事件如何过滤和转交、执行环境怎样与循环分离。实际的会话、成员和投递规则以[协作设计](../design-docs/多智能体协作/README.md)为准。
+> - [服务与客户端边界](../design-docs/架构优化/03-服务与客户端边界设计.md)引用第 8.3 节。原文把隔离实例之间的协作列为开放问题，ActSpace 的跨服务调用另有自己的设计。
+>
+> 剪藏标注作者为 DeepSeek Harness 团队（Yujia Qiao 执笔），2026-10-31 首发于[微信公众号](https://mp.weixin.qq.com/s/zoS7GlReWPhfCjENGxXCdg)，[知乎版](https://zhuanlan.zhihu.com/p/2099987320443237060)编辑于 2026-11-01。这些元数据沿用收录记录，尚未逐字核对原文。图片来自知乎图床，可能失效。[配套原型](https://github.com/deepseek-ai/dsh-superagent-prototype)只实现了文中的部分设计。
+>
+> 以下保留用户当时提供的剪藏，已去除网页导航和推荐内容。
 
 > 本文是一篇面向工程实践的架构思路探讨，并非对 DeepSeek Harness现有产品功能的介绍。
 

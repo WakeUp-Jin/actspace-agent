@@ -1,31 +1,23 @@
 # Markdown 编辑与渲染规范
 
-管「文档」面板正文区的 Markdown 编辑与渲染：预览和源码两种模式**都能编辑**，共用同一份文档（CodeMirror 6 + Lezer）；预览是实时预览，语法标记平时隐藏，光标进入时露出。面板的树、操作栏、草稿、保存、新鲜度、离开确认见 [front-文档面板规范.md](front-文档面板规范.md)。原型 demo 已随实现落地删除，参考实现是 `apps/desktop/src/renderer/components/markdown-editor/`。
+管「文档」面板正文区的 Markdown 编辑与渲染：预览和源码两种模式**都能编辑**，共用同一份文档（CodeMirror 6 + Lezer）；预览是实时预览，语法标记平时隐藏，光标进入时露出。面板的树、操作栏、草稿、保存、新鲜度、离开确认见 [front-文档面板规范.md](front-文档面板规范.md)。实现在 `apps/desktop/src/renderer/components/markdown-editor/`。
 
 | 范围 | 说明 |
 | --- | --- |
 | 包含 | 「文档」面板的预览、源码、大纲、查找、文中路径与链接的打开 |
-| 不包含 | 聊天消息区的 Markdown（`react-markdown` 的 `MarkdownProse`，见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)）；轨迹详情里的 Markdown；图片 Tab、远程 Host 文本 Tab |
+| 不包含 | 聊天消息区的 Markdown（基于 unified 的 `MarkdownProse`，见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)）；轨迹详情里的 Markdown；图片 Tab、远程 Host 文本 Tab |
 
 强调色只在这里改：编辑器默认用信息蓝，应用全局默认强调色不变（仍是近黑）。
 
 ## 1. 样式决定
 
 - **排版**：Codex 排版（见 §6.1）；字体用系统字体 `--font-sans` / `--font-mono`，不另引字体；粗体 700（600 在苹方里与正文几乎分不出）；源码模式等宽 12px、行高 1.4；图片居中；引用条用强调色。
-- **强调色**：`--md-accent = var(--act-color-link)`，即 `var(--act-palette-*-accent, var(--act-color-info))`：用户选了调色板就用调色板色，没选（`data-accent="default"`）就是信息蓝。
-- **链接颜色**：在 ActSpace 里打开的目标（行内代码里的路径、指向本地文件的链接）用强调色 + 文件图标；网页链接用 `--act-color-link`。两者颜色同值，区别只在文件图标和打开方式。
+- **强调色**：`--md-accent = var(--act-color-link)`，即 `var(--act-palette-*-accent, var(--act-color-info))`：用户选了调色板就用调色板色，没选（`data-accent="default"`）就是信息蓝。在 ActSpace 里打开的目标（行内代码里的路径、指向本地文件的链接）和网页链接都用这个颜色，区别只在文件图标和打开方式。
 - **提示框**：GitHub 写法 `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`，依次显示 说明 / 提示 / 重要 / 注意 / 警告，语义色 info / success / 正文色 / warning / danger（定义在共享的 `components/markdown-common/callouts.ts`，聊天区同用）。
 
 ## 2. 架构
 
-CM6 + Lezer 是唯一的编辑和解析核心，不再用 `react-markdown` 渲染预览。
-
-```text
-DocsReader（React，面板外壳）
- └─ MarkdownEditor.tsx（React 薄壳：挂载 / 卸载、同步草稿、桥接宿主）
-     └─ core/（纯 TS，不 import React，可单测）
-         config / syntax / inline*.ts / blocks / widgets/ / paths / links / outline / host / layer-bridge …
-```
+CM6 + Lezer 是唯一的编辑和解析核心。`DocsReader` 是面板外壳，`MarkdownEditor.tsx` 是 React 薄壳（挂载和卸载、同步草稿、桥接宿主），`core/` 是纯 TS，不 import React，可单测。
 
 - 两种模式是同一个 `EditorView` 上的两套扩展，切换只重新配置 Compartment，不重建 view：撤销历史、光标、选区、滚动位置都保留。
 - widget 复用现有渲染器：Mermaid 用 `messages/mermaid-renderer.ts`，代码块配色用 `.act-code-hl` 的 `--md-hl-*` 变量，打开文件用 `files/open-workspace-path.ts`。代码块高亮用 Lezer `@codemirror/language-data` 按语言懒加载；`right-panel/highlight.ts`（highlight.js）继续服务代码文件视图和聊天区，这里不用。
@@ -92,20 +84,7 @@ DocsReader（React，面板外壳）
 
 全部用主题变量，浅色深色自动翻转，不写字面量（`check:frontend-theme` 必须通过）：
 
-| 用途 | 变量 |
-| --- | --- |
-| 编辑器强调色 `--md-accent`；引用竖条、文件路径、本地链接、文件图标 | `var(--act-color-link)` |
-| 网页链接 | `--act-color-link` |
-| 正文、标题 | `--act-color-text` |
-| 露出的语法标记、列表序号、行号 | `--act-color-text-faint` |
-| 行内代码 | `--act-color-inline-code-bg` / `-border` / `-text` |
-| 代码块底色、边框 | `--act-color-code-bg-top` / `-bottom` / `--act-color-code-border` |
-| 代码高亮 | `.act-code-hl` 的 `--md-hl-*`，CM 高亮标签映射到这套变量 |
-| 表头 | `--act-color-table-head-bg` / `-text` |
-| 分隔线、表格线 | `--act-color-border` |
-| 选区 | `--act-color-selection` |
-| 提示框 | info / success / text / warning / danger 对应的 `--act-color-*` |
-| 公式出错 | `--act-color-danger` |
+引用竖条、文件路径、本地链接、文件图标用编辑器强调色 `--md-accent`；代码高亮用 `.act-code-hl` 的 `--md-hl-*`，CM 高亮标签映射到这套变量。其余取值见 `styles/markdown-editor.css`。
 
 ## 7. 文中路径与链接
 
@@ -150,7 +129,7 @@ DocsReader（React，面板外壳）
 
 - 原始 HTML 一律按原文显示，不插入 DOM，不执行；widget 只用 `textContent` 或清理后的内容写 DOM（Mermaid SVG 走 `sanitizeMermaidSvg`；KaTeX `trust: false` 并限制 `maxSize`、`maxExpand`）。
 - 外链只放行 `http`、`https`、`mailto`，统一经 `openExternalSafely`，不新开窗口、不让主窗口导航出去；本地路径与图片前端检查 + 服务里的 workspace 插件解析并检查 `escapes_root`，越界的不显示成可点也不加载；远程图片不加载、不发网络请求。
-- 渲染器目前没有 CSP；以后加 CSP 时要允许 CM6 注入 `<style>`（`style-src` 需 nonce 或 `'unsafe-inline'`）以及 KaTeX 字体。
+- Desktop 已启用[主文档 CSP](../../SECURITY.md)。编辑器注入的样式和 KaTeX 字体受该策略约束。保持下述内容渲染限制，不能靠放宽 CSP 引入外部资源。
 
 ## 10. 性能与体积
 
@@ -162,7 +141,7 @@ DocsReader（React，面板外壳）
 
 - 样式在 `styles/markdown-editor.css`，由 `styles/index.css` 以 `@import "./markdown-editor.css" layer(components);` 引入；CM 类名只能写全局 CSS，这是样式架构允许的例外，归属写在文件头注释里。
 - CM 运行时注入的自带主题（`@codemirror/view`、`@codemirror/search` 的 baseTheme）不在 cascade layer 里，会压过 `layer(components)` 里的同名属性（与选择器优先级无关）。`core/layer-bridge.ts` 用一个 `EditorView.theme` 把这些属性设为 `revert-layer` 回退到样式文件取值；样式文件给 CM 自带主题也设置的元素和属性加规则时，要把属性补进桥接主题。
-- 颜色只用 §6.2 的变量；字号只用 `var(--text-act-*)`（H3 局部变量除外）；KaTeX 的 CSS 由懒加载 chunk 自己 import，不进全局；单个文件 ≤ 500 行（`inline*.ts` 按元素类别拆分）；组件只 import `api/<域>`，不新增 IPC。
+- 颜色只用主题变量（§6.2）；字号只用 `var(--text-act-*)`（H3 局部变量除外）；KaTeX 的 CSS 由懒加载 chunk 自己 import，不进全局；单个文件 ≤ 500 行（`inline*.ts` 按元素类别拆分）；组件只 import `api/<域>`，不新增 IPC。
 
 ## 12. 不做
 

@@ -6,26 +6,22 @@
 
 | 范围 | 说明 |
 | --- | --- |
-| 包含 | 用 `MarkdownProse` 渲染的两处：助手回复（`AssistantReply`）、右侧子 Agent 面板（`SubagentsPanel`，本地 / Fork 子智能体的对话记录与外部 Agent 最终结果）；两处共用同一套实现，没有开关 |
+| 包含 | 共用 `MarkdownProse` 的助手回复、子 Agent 面板内的对话或结果、子智能体来信卡片（`SubagentMessageCard`）。聊天正文走 unified 管线，工作区编辑器另见[Markdown 编辑与渲染](front-Markdown编辑与渲染规范.md)。 |
 | 不包含 | 「文档」面板（CodeMirror 6，见 [front-Markdown编辑与渲染规范.md](front-Markdown编辑与渲染规范.md)）；轨迹详情里的 Markdown；用户消息；生成图片的轮尾列表 |
 
 与「文档」面板的关系：共用路径识别规则（`components/markdown-common/paths.ts`）、提示框写法与语义色（`callouts.ts`）、链接 / 路径颜色规则（`--act-color-link`）、代码高亮配色 `.act-code-hl`、KaTeX 懒加载 chunk。各自不同：聊天区是阅读场景、排版见 §4、原始 HTML 按白名单渲染、技术栈 unified（remark / rehype，处理器常驻，见 `markdown/processor.ts`）；文档面板是编辑场景用 Codex 排版、原始 HTML 按原文显示、用 CM6。生成图片是工具产物，不并入 Markdown，只管回复文字里写的图片。
 
 ## 2. 架构
 
+`MarkdownProse` 依次做：平滑输出（§5）、降频解析和分块（§6）、收集全局定义（脚注、引用式链接定义），然后每块用常驻的 unified 处理器解析渲染（`markdown/processor.ts`）：
+
 ```text
-MarkdownProse（content, onOpenWorkspaceFile）
-  ├─ 平滑输出：流式时按帧放出积压的文字
-  ├─ 降频解析：尾部最多每 100ms 解析一次，之间新放出的字作为原样尾巴显示
-  ├─ 分块：splitMarkdownBlocks + 合并未闭合的 <details>
-  ├─ 全局定义：脚注、引用式链接定义
-  └─ 每块用常驻的 unified 处理器解析渲染（processor.ts）
-       remark：gfm → math* → callouts → codeMeta → breaks
-       rehype：raw* → sanitize* → inlinePaths → katex* → highlight → streamTail（只在流式的最后一块，放尾巴和渐显的占位）
-       components：a / pre / code / img / table 覆盖，加上尾巴与渐显组件（StreamTail.tsx）
+remark：gfm → math* → callouts → codeMeta → breaks
+rehype：raw* → sanitize* → inlinePaths → katex* → highlight → streamTail（只在流式的最后一块，放尾巴和渐显的占位）
+components：a / pre / code / img / table 覆盖，加上尾巴与渐显组件（StreamTail.tsx）
 ```
 
-带 `*` 的插件按需加载。宿主能力经 context 注入，`MarkdownProse` 的 props 不变：
+带 `*` 的插件按需加载。宿主能力经 context 注入：
 
 | 能力 | 来源 | 没有时 |
 | --- | --- | --- |
@@ -34,7 +30,7 @@ MarkdownProse（content, onOpenWorkspaceFile）
 | `openUrl(url)` | 链接 `target="_blank"`，主进程 `setWindowOpenHandler` 交给 `openExternalSafely` | — |
 | 流式状态 | `ReplyStreamingContext` | 默认不在流式 |
 
-行号只在打开 Markdown 时生效（跳到「文档」面板对应行），其他文件交给系统应用、忽略行号。`AssistantReply` 与 `SubagentsPanel` 都接上 `useWorkspaceFileLinks`。
+行号只在打开 Markdown 时生效（跳到「文档」面板对应行），其他文件交给系统应用、忽略行号。宿主能力由 `components/conversation/ChatMarkdownHostProvider.tsx` 在 `WorkbenchLayout` 统一注入，覆盖消息区和右侧面板；渲染处直接用 `MarkdownProse`，不在组件里另接 `useWorkspaceFileLinks`。
 
 ## 3. 元素规则
 
@@ -91,11 +87,11 @@ MarkdownProse（content, onOpenWorkspaceFile）
 
 ### 3.8 Mermaid 图表
 
-助手回复（含子 Agent 最终报告）中语言完整匹配 `mermaid`（不区分大小写、忽略首尾空白）且 fence 已闭合的代码块渲染为图表；`mer` 这类前缀和未闭合 fence 仍按普通代码块显示。
+助手回复（含子 Agent 最终报告）中语言完整匹配 `mermaid`（不区分大小写、忽略首尾空白）的代码块，在本轮流式结束且 fence 已闭合后渲染为图表，流式中一律保持代码块；`mer` 这类前缀和未闭合 fence 仍按普通代码块显示。
 
 - 外壳与顶栏复用代码块样式（见 4.5），顶栏提供查看源码、复制源码、下载 PNG、放大；工具栏在画布外，避免深色 UI 下按钮压在浅色画布上。
 - 图表颜色与应用主题解耦：固定使用 Codex 浅色预设（`mermaid-renderer.ts` 的主题注册表，偏好 `AppearancePrefs.mermaidTheme`，旧记录回落 `codex`），不随应用深浅主题翻转。聊天列即 `--conversation-content-width`，图表不越出列宽，过宽最多缩到 72%，再宽块内横向滚动。
-- 渲染失败只在该块显示简短提示并展开源码，不影响同条回复其他内容；流式未闭合时保留代码块显示。
+- 渲染失败只在该块显示简短提示并展开源码，不影响同条回复其他内容。
 - 放大预览（`MermaidPreviewDialog.tsx`）：适配视口（不放大），档位 25%–500%，Ctrl/⌘ + 滚轮以光标为锚，拖拽平移，`+` / `-` / `0` 与 Esc，关闭后焦点归还；只做缩放 / 平移，不做源码编辑。
 - 安全：源码按不可信输入处理。固定 Mermaid `strict` 配置，源码不能覆盖 `securityLevel` 等；剥离 `%%{init}%%`、frontmatter `config`、`click` / `link` / `callback`；禁用 HTML labels 与外链；DOMPurify 二次净化（只保留 `#` 内部 href）。上限：源码 20,000 字符、500 条边、10 秒渲染、SVG 2 MB；超限落入错误状态并允许查看源码。
 - 性能：Mermaid 核心按需加载，同一源码 + 主题有 LRU（32）缓存与并发去重，每个实例重写 id 避免 marker / filter 冲突；SVG 只在当前 DOM，不写 Session、磁盘或 artifact，恢复会话时由正文重新渲染。不记录完整回复、源码或 SVG 到日志。
@@ -121,7 +117,7 @@ MarkdownProse（content, onOpenWorkspaceFile）
 
 ### 4.3 行内代码
 
-等宽 0.87em（正文里约 13px），内边距 0.14em 0.4em，1px `--act-color-inline-code-border` 边框、圆角 5px、底色 `--act-color-surface-subtle`；路径字号和内边距相同，颜色见 3.1。`kbd` 0.8em。
+等宽 0.87em（正文里约 13px），内边距 0.14em 0.4em，1px `--act-color-inline-code-border` 边框、圆角 `--radius-xs`、底色 `--act-color-surface-subtle`；路径字号和内边距相同，颜色见 3.1。`kbd` 0.8em。
 
 ### 4.4 表格
 
@@ -147,19 +143,19 @@ MarkdownProse（content, onOpenWorkspaceFile）
 1. 光标放在结尾空白（含换行）之前，不能落在结尾换行符后面（否则多出一行，下一帧又收回）。
 2. 代码块里不放光标（头部已有「写入中」）。
 3. 流式中的代码块自然变高、不封顶不内部滚动，写完不自动收起。
-4. 平滑输出的切点不停在半截语法上。
+4. 代码围栏行整行一起出现：平滑输出的切点落在围栏行上、这一行还没写完时，退回行首等整行（收尾围栏放出一半会让代码块多出一行，闭合后又收回）。
 5. 表格流式中固定列宽。
 
-平滑输出（`smooth-text.ts` 的 `useSmoothText` / `snapCut`）：网络 token 一批一批到，平滑输出按帧匀速放出积压——每帧放出「剩余积压 ÷ 12」个字符，向上取整、至少 1 个，约 200ms 追平。切点不停在当前行未闭合的反引号或 `**`、链接语法中间、表格行或代码围栏开头行没写完处；后文已到则挪到语法结束，没到就停在原处等。网络流结束后积压继续按帧放完，放完前仍按流式显示；内容变短（重新生成、切换回复）或不在流式时直接显示全部。
+平滑输出（`smooth-text.ts` 的 `useSmoothText` / `snapCut`）：网络 token 一批一批到，平滑输出按帧匀速放出积压——每帧放出「剩余积压 ÷ 12」个字符，向上取整、至少 1 个，约 200ms 追平。切点落在当前行未闭合的反引号或 `**`、链接语法中间、表格行里时：后文已到就挪到语法结束处（表格行挪到行尾），没到按原切点放出。只有代码围栏行在后文没到时退回行首，整行先不放出。网络流结束后积压继续按帧放完，放完前仍按流式显示；内容变短（重新生成、切换回复）或不在流式时直接显示全部。
 
 ## 6. 分块与性能
 
 - 沿用 `splitMarkdownBlocks`：除最后两块外冻结复用，只重解析尾部；其后 `mergeHtmlBlocks` 合并未闭合的 `<details>`。
 - 写完的回复挂载时的分块结果按内容缓存（`markdown-blocks.ts` 的 `splitSettledMarkdown`）：切回打开过的会话时，不再为了切块把每条回复整条解析一遍。键是回复全文，上限 200 万字符，超出时淘汰最久没用的；正在写的回复每次解析的半截内容不进缓存。
-- 脚注与引用式链接定义（`definitions.ts`）：分块时全局收集 `[x]: url` 和 `[^x]: …`；块里引用了哪些定义，就把它们追加到该块源码末尾再解析（定义本身不在块内显示）；每块自己生成的脚注区去掉，整条回复只在最后渲染一次脚注区，编号按定义在全文中第一次被引用的顺序；块的 memo 依赖它用到的定义内容，定义到达或变化只重渲染引用它的块。不再因出现脚注或引用式定义就退回整条一块。
-- 尾部降频解析：流式时最后一块最多每 100ms 重新解析一次，遇到新的一行、平滑输出追平网络、回复写完时立即解析；两次之间新放出的字作为原样尾巴接在最后一块末尾（没闭合的代码块里接在代码区），末尾渐显和光标由尾巴组件负责。处理器按管线组合常驻，不每次重建。详见 [流式 Markdown 解析降频规范](front-流式Markdown解析降频规范.md)。
-- 正常流式每次更新渲染耗时约 0.4ms；平滑输出每帧只重渲染最后一块，两次解析之间只重渲染尾巴组件。数学（`remark-math`、`rehype-katex`、KaTeX 与 CSS）在某块源码第一次出现 `$` 时按需加载；原始 HTML（`rehype-raw`、`rehype-sanitize`）在第一次出现像 HTML 标签的文本（`/<\/?[a-z][\w-]*[\s>/]/i`）时按需加载；加载完成前这一块按原文显示，加载后只重渲染需要的块。主包增量不超过 10KB（gzip）。
-- `MarkdownProse` 与 `AssistantReply` 仍用 `memo`；新加的 context 值和插件数组必须是稳定引用，否则整页历史回复每帧重渲染（见 [front-会话状态与数据流规范.md](front-会话状态与数据流规范.md)）。
+- 脚注与引用式链接定义（`definitions.ts`）：分块时全局收集 `[x]: url` 和 `[^x]: …`；块里引用了哪些定义，就把它们追加到该块源码末尾再解析（定义本身不在块内显示）；每块自己生成的脚注区去掉，整条回复只在最后渲染一次脚注区，编号按定义在全文中第一次被引用的顺序；块的 memo 依赖它用到的定义内容，定义到达或变化只重渲染引用它的块。
+- 流式尾部按[降频规范](front-流式Markdown解析降频规范.md)决定解析时机。普通正文换行可以提前解析，未闭合代码块中的普通换行不触发这一规则。两次解析之间的新字接在原样尾巴里，代码内容留在代码区。尾巴负责渐显与光标，处理器按管线组合复用。
+- 平滑输出每帧只重渲染最后一块，两次解析之间只重渲染尾巴组件。数学（`remark-math`、`rehype-katex`、KaTeX 与 CSS）在某块源码第一次出现 `$` 时按需加载；原始 HTML（`rehype-raw`、`rehype-sanitize`）在第一次出现像 HTML 标签的文本（`/<\/?[a-z][\w-]*[\s>/]/i`）时按需加载；加载完成前这一块按原文显示，加载后只重渲染需要的块。
+- `MarkdownProse` 与 `AssistantReply` 用 `memo`；新加的 context 值和插件数组必须是稳定引用，否则整页历史回复每帧重渲染（见 [front-会话状态与数据流规范.md](front-会话状态与数据流规范.md)）。
 
 ## 7. 安全
 
@@ -177,7 +173,7 @@ MarkdownProse（content, onOpenWorkspaceFile）
 ## 9. 工程约束
 
 - 样式写在 `styles/markdown.css` 的 `.markdown-prose` 下：颜色只用主题变量，字号用 `var(--text-act-*)`，行内元素用 em，圆角用 `--radius-*`（token 规则见 [front-视觉token规范.md](front-视觉token规范.md)）。
-- 单文件不超过 500 行；插件与组件在 `components/messages/markdown/`（`remark-callouts`、`remark-code-meta`、`remark-math-guard`、`rehype-inline-paths`、`rehype-stream-tail`、`rehype-math-exclude`、`lazy-plugins`、`definitions`、`merge-html-blocks`、`CodeBlock`、`MarkdownLink`、`InlineCode`、`MarkdownImage`、`MarkdownTable`）。
+- 单文件不超过 500 行；插件与组件在 `components/messages/markdown/`。
 
 ## 10. 不做
 

@@ -1,6 +1,6 @@
 # Context 面板规范
 
-右侧面板的 Context Tab：回答「现在占了多少、由哪些条目组成、是怎么变成这样的」，只读、只看占用，不读原文；会话原文在轨迹视图里读，面板只给跳转。面板外壳、Tab 与对象启动页见[右侧面板与文件渲染规范](front-右侧面板与文件渲染规范.md)。全局的文案、状态表达、token 与组件规则见前端必读规范，这里只写 Context 面板自己的规则。
+右侧面板的 Context Tab：回答「现在占了多少、由哪些条目组成、是怎么变成这样的」，会话原文跳转到轨迹阅读，摘要只给短预览，系统、工具、规则和 Skills 在有权限和可用内容时支持分段读全文。面板外壳、Tab 与对象启动页见[右侧面板与文件渲染规范](front-右侧面板与文件渲染规范.md)。全局的文案、状态表达、token 与组件规则见前端必读规范，这里只写 Context 面板自己的规则。
 
 代码：`apps/desktop/src/renderer/components/right-panel/context/`；类型真源 `packages/util/shared/src/context-panel.ts`；服务端实现 `packages/host/agent-host/src/plugins/context-panel-service.ts`。
 
@@ -8,7 +8,9 @@
 
 Composer 上下文弹层的「查看完整上下文」、对象启动页的「上下文」、右侧「+」菜单的「上下文」，三者打开或聚焦同一个 id 为 `context`、标题为「上下文」的 Tab。
 
-弹层与面板共用 `renderer/context-format.ts`：token 统一用「≈」加 K / M，不足 1% 写「<1%」；弹层的分类行也带占已用百分比；压缩次数取自 projection 的 `activity.compactionCount`。
+弹层与面板共用[数字格式](../../../apps/desktop/src/renderer/context-format.ts)。估算量带 `≈`，千以下取整，K / M 最多一位小数并去掉末尾的零。例如 76,430 显示为 `≈76.4K`，1,000,000 显示为 `≈1M`。占比通常四舍五入到整数，非零且小于 1% 时写 `<1%`，分母无效写 `—`。分类行显示占已用比例。压缩次数取自投影的 `activity.compactionCount`。
+
+弹层未知上限显示「≈已用 / — Token」「— 已用」，进度条宽度为零。右侧概览隐藏未知上限、比例和压缩刻度，按已用总量缩放。切模型后历史估算可能沿用已知窗口，见[容量来源](../model-context/agent-context-model-facts-and-composer.md)。
 
 ## 2. 区块与顺序
 
@@ -21,13 +23,13 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
    - 上限未知时不显示百分比和压缩刻度，分段条按已用总量缩放。
 2. **会话统计**（`ContextStats`）
    - 三列网格、不画格线，格子依次是：轮次、步数、压缩（次）、缓存命中、累计 Token、费用。
-   - 缓存命中 = 缓存读 ÷（缓存读 + 未命中输入），一位小数；累计 Token = 全部请求的输入 + 输出 + 缓存读写。
-   - `costUsd` 为 null 时不出现费用格，不自行估算；没有用量数据时缓存和累计两格显示「—」。`stats` 为 null（历史索引未追平）时五格都显示「—」。
+   - 缓存命中 = 缓存读 ÷（缓存读 + 未命中输入），保留一位小数。累计 Token 合并主请求和辅助请求的输入、输出与缓存读写。
+   - 有请求且每项经[费用投影](../model-context/agent-model-catalog-and-usage-cost.md)都得到已知 USD 金额时才显示费用。`costUsd` 为 null 时隐藏费用格。没有用量时缓存和累计显示「—」。历史未追平时 `stats` 为 null，其余五格显示「—」。
 3. **路径**（`ContextPaths`）：见 §4。
 4. **上下文明细**（`ContextBrowser`）：见 §3。
 5. **上下文趋势**（`ContextTrend`）
-   - 每次请求一根柱：柱高是估算总量，柱内按分类分段；卡片头右侧写「每根柱 = 一次请求」。
-   - 压缩发生的那次请求之前画虚线分隔，轴上写「✂ 压缩 −N」（回收量未知时只写「✂ 压缩」）。
+   - 按 `request/context` 每条一根柱。柱高是估算总量，柱内按分类分段，卡片头写「每根柱 = 一次请求」。独立辅助调用没有这种记录，不单独画柱。
+   - 压缩分隔线画在后续请求柱前，轴上标「✂ 压缩」。组件支持附带回收量，当前历史查询给出的 `reclaimedTokens` 固定为 null。
    - 悬停柱子时，图表上方一行写「第 N 轮 · 步 M · ≈估算 · 实际输入」；不为每根柱子挂 Tooltip。没有悬停时那一行说明最新一次请求。
    - 柱子放不下时横向滚动，打开时滚到最右（最新）。
 6. **上下文事件**（`ContextEvents`）：按时间倒序，回答「什么变了、在哪一步、多了少了多少」。每行左边类型标签，中间两行（标题、说明），右边两行（token 增减、「第 N 轮 · 步 M」）。增减增绿减红，0 写「±0」用弱色，未知（如切换模型）留空。由相邻请求推导的事件只在悬停说明里写「根据请求推导」。
@@ -54,14 +56,14 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 
 ## 3. 上下文明细
 
-- **头部**：一个对比 `ui/Select`，两项「对比上次请求（第 N 轮 · 步 M）」「不对比」；还没发过请求时禁用。头部下面一行写「≈N 估算」、「最近请求实际 N（服务商返回）」（有才显示）、「N 项」，再下面一条迷你色条。`previous.comparable === false` 时写「这次请求没有可比较的来源清单，已停用逐项对比。」，不伪造逐项变化。
+- **头部**：一个对比 `ui/Select`，两项「最近请求输入（第 N 轮 · 步 M）」「不对比」；还没发过请求时禁用。头部下面一行写「≈N 估算」、「最近请求实际 N（服务商返回）」（有才显示）、「N 项」，再下面一条迷你色条。`previous.comparable === false` 时写「这次请求没有可比较的来源清单，已停用逐项对比。」，不伪造逐项变化。
 - **分类行**：按 `CONTEXT_BUCKET_REGISTRY` 顺序；显示色块、名称、N 项、项数增减、token 增减、≈token、占比。打开面板时默认展开「工具」和「会话内容」；每类先显示 12 项，底部「再显示 20 项（共 N）」。
 - **非会话分类**（系统提示词、工具、规则、Skills、会话摘要）：
   - 超过 3 项出现搜索框和排序（按大小 / 按名称）；「工具」另有来源 chip（内置、MCP 服务名等）。
   - 条目行：标题、来源、新增 / 已移除标记、单条 token 增减、占本类的小进度条、≈token。
   - 被插件包的上下文文件改过的条目，标题后多一个小标记「包名 · 追加」或「包名 · 覆盖」（Skill 写「新增」「覆盖」，移除写「移除」）：`bg-info-soft text-on-info`、`text-act-xxs`、最宽 150px 超出截断，悬停提示「包名 · 追加（上下文文件改过这一条）」。几个包都改过同一条时只写第一个，后面接「等 N 个」。数据是 `ContextPanelEntry.modifiedBy`，由来源记录的 `contextTexts` 映射而来：系统提示词和规则段记在段上；工具记在工具定义的 `provenance` 上（说明和参数说明的改动合在一起，发给模型前去掉，请求记录里保留）；Skill 记在目录或调用段的 `contextTextsBySkill[Skill id]`，只认来源是 `package:<包名>` 的 Skill，项目里同名的 Skill 不标。
   - 「规则」类每个规则文件一项：标题是文件的绝对路径（超过 80 个字符时保留末尾，文件名不被切掉），展开是规则正文；token 估算仍按发给模型的内容算。读哪些规则文件、顺序和去重见[目录布局设计](../core-directory-layout.md)第 5 节。每条规则链超过 64 KB 时后面的文件不读，提示放在 `RuntimePromptSource.notices`，目前界面上没有展示位置，所以面板里看不到这条提示。
-  - 点条目行展开预览：顶部一行写占本类和占全部的比例，下面是预览原文加「复制」。展开的内容就是 `preview`；全文读取走 `sessions.readContextEntry`，只开放系统、工具、规则、Skills，会话摘要只有短预览。
+  - 点条目行展开占比、预览和复制。系统、工具、规则、Skills 还需有 `fullTextAvailable`、对应在线实例和有效版本，才可通过 `sessions.readContextEntry` 分段读全文。摘要（`summarizedConversation`）最多给 600 字符预览，不能读全文。
   - 对比模式下，上次请求有、本次没有的条目以删除线列在本类末尾。
 - **会话内容**：只列清单，不展开原文。
   - 每行：类型标签（用户 / 助手 / 工具调用 / 工具结果，思考段标「助手 · 思考」）、标题、新增标记、占比条、≈token。
@@ -72,15 +74,16 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 
 ## 4. 路径卡片
 
-回答「模型现在知道哪些文件」。活跃路径以一行「路径 — 说明」进入模型上下文（不含文件全文）；睡眠路径只在索引里，模型仍可按需读取。路径列表是管理信息，不计入 Token 占用。
+卡片说明模型可按需读取哪些文件。管理表本身不占上下文，活跃路径发送给模型的 `navigation` 补充按 `systemPrompt` 计入。列表只给路径和说明，睡眠项留在索引里。详见[渐进式披露](../上下文管理引擎设计/agent-progressive-disclosure.md)。
 
-- 始终显示：标题、「第 N 压缩周期」、两格统计。活跃格写「n / 100」并带容量条，满额时容量条变警示色，卡片内再加一行「活跃路径已满 100 条，之后新出现的路径会先进入睡眠。」；睡眠格写数量。两格兼当列表切换。
+- 始终显示标题、「第 N 压缩周期」和两格统计。活跃格写「n / 100」，满额时容量条变警示色。睡眠格写数量。两格兼作列表切换。
+- **满额**：新路径和活跃项一起排序取前 100，新项可能挤掉旧项；既有睡眠项不参与这次裁剪，排序以[周期规则](../上下文管理引擎设计/agent-progressive-disclosure.md)为准。`ContextPaths` 的满额提示文案与此不符，登记在[技术债](../../exec-plans/tech-debt-tracker.md)。
 - 两格是浅底色块，不画格线；选中的一格换成面板底色加一圈深色细线。
 - 列表默认收起：两格下一行小开关「› 显示活跃路径 · N 条」，展开后变「⌄ 活跃 · 已显示 12 / N」。列表只平铺，不按目录分组。收起时不请求路径。
 - 行内容：文件图标、文件名、目录（等宽弱色）、标签、「读 N」（本周期读取次数，0 次显示「—」）、最近读取的相对时间（未读过「未读过」）。路径在工作区内时显示相对路径；悬停出现复制按钮。
 - 标签：「新」（本周期加入）、「待唤醒」「将睡眠」（下次压缩的预判）。预判由后端 `ContextPathEntry.nextCompaction` 给出，前端不复刻排序规则；规则在 `@actspace/shared` 的 `selectNextActivePathIds`，引擎压缩与面板预判共用。
 - 点行展开：完整路径（可选中、可复制）、说明、状态、本周期读取、最近读取、加入周期、来源。查看和复制都不读文件、不激活路径、不触发压缩。
-- 分页：每类先显示 12 项，「再显示 20 项（共 N）」；本地不够时按游标向后端要下一页（每页 50，上限 100，整页不超过 192 KiB）。
+- 分页：同明细（先 12 项，再每次 20 项）；本地不够时按游标向后端要下一页（每页 50，上限 100，整页不超过 192 KiB）。
 - 空态与不可用：`disclosure` 为 `unavailable` 或缺失时卡片只写「当前会话没有路径记录。」，不当成 0；`ready` 且两类都是 0 写「还没有记录到文件路径。」；列表读取失败写「活跃路径读取失败。」加「重试」，不清空其他区块。后端缺失（过渡视图）时不显示这张卡。
 
 分页状态规则：
@@ -90,7 +93,7 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 3. 追加页时核对 revision、visibility，按 `id` 去重。
 4. 历史索引变化但 `disclosure.revision` 未变时保留已有路径页。
 5. 版本过期或游标失效（IPC 拒绝）时重新获取面板再从首屏读；其他错误在卡片内显示重试，不无界自动重试。
-6. 组件卸载或隐藏后停止请求并丢弃迟到结果；不用错误消息当路径内容渲染。
+6. 隐藏时不再发起新请求，已在途的结果仍可能返回。卸载、会话或 revision 已变化时丢弃旧结果。错误消息不得当作路径内容展示。
 
 ## 5. 命令统计卡片
 
@@ -107,7 +110,7 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
   |---|---|---|---|
   | 最慢 | `warning` | 耗时最长的单条命令 | 耗时 |
   | 失败最多 | `danger` | 失败调用次数最多的程序（不含「其他」） | `×N` |
-  | 重复最多 | `chart-series-3` | 完全相同的命令中出现次数最多的一条（只出现 1 次时不给） | `×N` |
+  | 重复最多 | `chart-series-3` | 按第 5.2 节归一化后重复次数最多的命令（只出现 1 次时不给） | `×N` |
   | 后台任务 | `success` | 空 | `×N`（结果带 `background-task` 明细的命令调用数） |
 
   没有数据的行不显示；四行都没有时整块不显示；`calls === 0` 时也不显示。同数时：最慢保留先出现的，失败最多 / 重复最多按名字排序取前。
@@ -118,11 +121,11 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 
 ### 5.2 计数口径
 
-- **调用**：`tool/result.status` 不是 `denied` 的 Bash 和 PowerShell 调用数（`completed`、`failed`、`aborted`、`cancelled` 都算）；被拒绝的调用不计，还在跑的不计，结束后自动计入；同一 `callId` 只计一次。
+- **调用**：`tool/result.status` 不是 `denied` 的 Bash 和 PowerShell 调用数（`completed`、`failed`、`aborted`、`outcome-unknown` 都算）；被拒绝的调用不计，还在跑的不计，结束后自动计入；同一 `callId` 只计一次。
 - **失败**：`status === "failed"`（非零退出码、超时、被沙箱拦下）；用户中途停止不算失败。一次失败调用里出现过的每个程序各记 1 次失败。
-- **合计耗时**：每次调用从开始执行到 `tool/result` 的时间差之和，不含等待审批；转后台的命令只算到转入后台为止。
+- **合计耗时**：从 `run-start` 计到 `tool/result`，缺少开始事件时从 `tool/call` 计，可能含审批等待。转后台只计到转入后台。
 - **程序**：借用的命令只计入调用、失败和耗时，不从已脱敏的参数推断程序。本机 PowerShell 每次记一个 `pwsh`，不解析脚本。本机 Bash 命令里出现一次记一次（`cat a && cat b` 记 `cat` ×2）；`cd` `export` 等导航 / 声明、`$(...)` 内部、重定向、环境变量赋值、`sudo` `env` `timeout` 等包装命令不计为程序；程序名取路径最后一段，不合法的归入「其他」。
-- **命令原文**：只为本机 Bash 的「最慢」「重复最多」两行保存，每条最多 1000 个字符；程序统计只存程序名和子命令名。
+- **命令原文**：仅为本机 Bash 的「最慢」「重复最多」保存。去首尾空白后最多取 1,000 个字符，用这段内容判重，长命令可能合并。程序统计只存程序名和子命令名。
 - 不做：逐条命令列表、执行输出、退出码明细、失败占比、按程序拆耗时、「可用专用工具替代」之类的提示、跨会话汇总、PowerShell 解析。
 
 解析细则以 `packages/stats/stats-read-model/src/bash-programs.ts` 及其单测为准；存储表定义在 `packages/stats/stats-read-model/src/context-history-projection.ts`：每个会话最多记 500 个「程序 + 子命令」组合，超出的归入「其他」；「重复最多」最多跟踪 500 条不同的命令。
@@ -134,31 +137,25 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 | 接口 | 输入要点 | 返回与边界 |
 | --- | --- | --- |
 | `sessions.describeContextPanel` | sessionId、可选 versionToken / consumerId / retry / release | `schemaVersion: 2` 视图，或 `notModified` + history；`release` 释放需求 |
-| `sessions.listContextEntries` | sessionId、revision、可选 cursor / bucket / limit | 当前与比较清单共用分页；默认 200、最多 500 条身份 |
-| `sessions.readContextEntry` | sessionId、revision、key、可选 offset | 非会话原文按 UTF-8 字节分段，最多 64 KiB，返回 `nextOffset` |
+| `sessions.listContextEntries` | sessionId、revision、可选 cursor / bucket / limit | 当前与比较清单共用分页，会话身份默认 200、最多 500 个。首屏另带全部非会话项 |
+| `sessions.readContextEntry` | sessionId、revision、key、可选 offset | 符合第 3 节要求的全文按 UTF-8 字节分段，每段最多 64 KiB。继续读用 `nextOffset` |
 | `sessions.listContextPaths` | sessionId、revision（取 `disclosure.revision`）、visibility、limit、cursor | 路径分页，见 §4 |
 
-`sessions.describeContext` 只服务 Composer 弹层（当前已物化的分类 / 总量 / 容量）。
+Composer 弹层优先从会话投影的 `selectRequestContextEstimate` 取值，无需额外请求上面四个接口。
 
-`ContextPanelView` 的字段：
+`ContextPanelView` 的字段见 `packages/util/shared/src/context-panel.ts`。类型里读不出的规则：
 
-| 字段 | 含义与前端规则 |
-| --- | --- |
-| `currentVersion` / `history.indexGeneration` / `indexedThroughSeq` / `targetThroughSeq` | 当前 Context 与历史索引的版本；`throughJournalSeq` 不能单独决定新旧，重建后代际变化允许水位变小 |
-| `current.basis`、`current.status` | basis 为 `current-context` / `last-request` / `unavailable`；status 为 ready / stale / recovering / unavailable |
-| `history.status`、`history.error` | ready / syncing / rebuilding / fallback / unavailable；错误可重试；当前 Context 不等待全局 Usage 重建 |
-| `model` | 模型名、`contextWindow`、`autoCompactAtTokens`；未知保留 null，不猜默认值；无固定阈值时不画压缩刻度 |
-| `previous` | 最近持久化的请求输入摘要；`comparable`、`comparisonUnavailableReason`、`estimatorVersion` 决定能否比较 |
-| `stats` | 轮次、步数、压缩次数、累计用量、`costUsd`；未追平时为 null，界面写「—」，费用缺失保留 null 不当零 |
-| `bash` | 与 `stats` 同一出现条件；含程序分布与值得注意字段（缺省表示旧后端） |
-| `disclosure` | 路径概要：`unavailable` 或 `ready { revision, cycle, activeLimit, activeCount, sleepingCount }`；字段缺失按不可用处理 |
-| `trend` / `events` / `limits` | 最近 500 次请求、最近 200 条事件；被截断时 `limits` 明确给出；事件 `inferred` 表示由相邻请求推导，未知回收量为 null |
-| `entriesPage` | `revision`、`total`、`bucketCounts`（每类条目总数）、`nextCursor`、`truncated`；所有分类和总量在分页前计算；条目含稳定 `key` / `bucket` / `title` / `estimatedTokens`，可选 `kind` / `source` / `preview` / `fullTextAvailable` / `trajectoryRef` |
+- **版本**：`throughJournalSeq` 不能单独决定新旧，历史索引重建后代际（`history.indexGeneration`）变化，允许水位变小。
+- **当前状态**：有估算时是 `current-context / ready`，只有上次输入时是 `last-request / stale`，都没有时两者为 `unavailable`。当前 Context 不等待全局 Usage 重建；历史错误可重试。
+- **未知不猜**：模型的 `contextWindow`、`autoCompactAtTokens` 未知保留 null，不猜默认值，无固定阈值时不画压缩刻度。`stats` 未追平时为 null，界面写「—」；费用缺失保留 null，不当零。`bash` 与 `stats` 同一出现条件。`disclosure` 字段缺失按不可用处理。
+- **对比**：`previous` 是最近持久化的请求输入摘要，只在 `comparable === false` 时明确停用对比。
+- **截断**：趋势最近 500 次请求、事件最近 200 条，被截断时 `limits` 明确给出。事件 `inferred` 表示由相邻请求推导，未知回收量为 null。
+- **清单**：所有分类和总量在分页前计算（`entriesPage.bucketCounts` 是每类条目总数）。
 
 约定：
 
 - **`entry.key` 只由来源决定**，不含数组下标、request seq、contextRevision；内容变了仍是同一条目，对比显示为 token 增减而不是新增 / 移除。工具 key 带 plugin / owner 命名空间。
-- **两边同一个估算器**（全项目只有一套，版本号是 `packages/util/shared/src/token-estimate.ts` 的 `ESTIMATOR_VERSION`）；adapter 改写输入或旧请求缺来源映射时标不可比较。
+- 当前与历史使用统一估算器，版本见 `packages/util/shared/src/token-estimate.ts`。现行历史投影写 `comparable: true`，不会自动识别适配器改写或旧记录缺来源的情况。界面仍需处理明确不可比的响应。
 - 主面板预览最多 600 字符、标题最多 80 字符；会话条目不返回预览或全文。
 - 比较文案统一叫「最近请求输入」，不声称供应商已收到。
 - 当前只展示主 Agent scope，不做子 Agent 的 Context。
@@ -169,42 +166,30 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 - 订阅 live `run-state` 的 `context-updated` 消息只刷新匹配会话；该事件只表示「请重新读取」，版本以响应的 `currentVersion` 为准，不拿事件里的 `throughJournalSeq` 当新版本。紧邻的多次更新会合并。
 - 条件响应（`notModified`）不带完整清单；版本失效的分页 / 全文明确提示刷新。
 - 拉取失败时面板顶部写「上下文读取失败，请重试。」加「重试」，已显示的数据保留；原始技术错误放进可展开的「错误详情」并允许换行。
-- 后端返回非 `ContextPanelView`（`null`）时用现有数据拼过渡视图：`describeContext` 的 `ContextState`、projection 的 `activity` 与 `usage`、只有当前条目（没有对比，会话内容没有子类型和轨迹身份）。过渡视图不显示路径、趋势、事件、命令统计，底部写「趋势、事件、路径和命令统计需要后端数据，暂未提供」。
+- 没有后端视图且未报错时，`useContextPanel` 可用传入的估算及会话投影里的 `activity`、`usage` 构造临时视图。没有这些数据则显示空状态。临时视图不显示路径、趋势、事件和命令统计，底部写明需要后端数据。
 
-### 6.3 Main 侧的边界
+### 6.3 Host 侧的边界
 
-实现在 `packages/host/agent-host/src/plugins/context-panel-service.ts`。
+[面板服务](../../../packages/host/agent-host/src/plugins/context-panel-service.ts)只读，不写 Journal，不触发压缩、Run 或模型请求。
 
-- **只读。** 面板的所有接口都不写 Journal、不组装上下文、不触发压缩、不启动 Run；打开面板不产生模型请求。
-- **「当前」不等历史。** 「当前」的总数、分类和非对话明细读会话投影 `contextEstimate`；预览、全文、路径和对话明细读引擎的只读投影（见[上下文引擎规范](../上下文管理引擎设计/agent-context-engine.md)「给界面的投影」），引擎里没有实例时对话明细用日志折叠出的当前对话现算。两者都没有才退到最近一次请求。趋势和事件来自 SQLite 里的上下文历史，会话统计和命令统计要等历史追平日志才给；历史没好不影响「当前」。
-- **响应体积。** `describeContextPanel` 以 200 KiB 为目标：超了先去掉预览，再把清单页减半，再把趋势、事件减半并在 `limits` 里标截断；仍超过 1 MiB 就报错。分页接口同样以 200 KiB 为目标、1 MiB 为上限。总量和分类在分页之前算好，截断不影响合计。
-- **历史索引按需建。** 只为打开了面板的会话建，不枚举其他会话。每次读取给消费者续 20 秒租约，没有消费者时暂停；同时最多 16 个会话。失败状态保留到用户点重试，不靠轮询反复重建。
-- **回退有限。** 索引失败时只回读当前会话的日志，最多 5,000 条事件、8 MiB；超出或查询超时就显示错误，不扩大扫描。
-- **历史表不存正文。** `context_*` 表只存每次请求的模型与分类合计、最近两次请求的非对话明细、事件、会话统计和命令统计，不存对话、工具结果和请求体；唯一的原文是 §5.2 说的那两类本机 Bash 命令。表定义在 `packages/stats/stats-read-model/src/context-history-projection.ts`；查询 Worker 与调度见[数据存储结构与职责](../core-data-storage-design.md)第 15–16 节。
+- **当前与历史**：有 `contextEstimate` 才显示当前总量、分类和非对话明细。预览、全文与路径依赖引擎的只读投影。对话明细优先用在线投影，缺少时可按日志折叠。没有估算则退到最近请求输入，再缺才不可用。趋势和事件读历史索引，会话与命令累计要等历史追平。
+- **响应体积**：`describeContextPanel` 以 200 KiB 为目标：超了先去掉预览，再把清单页减半，再把趋势、事件减半并在 `limits` 里标截断；仍超过 1 MiB 就报错。分页接口同样以 200 KiB 为目标、1 MiB 为上限。总量和分类在分页之前算好，截断不影响合计。
+- **历史按需建立**：只为有消费者的会话建立索引。每次读取续租 20 秒，没有消费者时暂停，同时最多 16 个会话。失败后可主动重试，来源版本变化也可触发重试。见[查询与索引限制](../core-data-storage-design.md)。
+- **回退有限**：索引失败时只回读当前会话的日志，最多 5,000 条事件、8 MiB；超出或查询超时就显示错误，不扩大扫描。
+- **历史表不存正文**：`context_*` 表只存每次请求的模型与分类合计、最近两次请求的非对话明细、事件、会话统计和命令统计，不存对话、工具结果和请求体；唯一的原文是 §5.2 说的那两类本机 Bash 命令。表定义在 `packages/stats/stats-read-model/src/context-history-projection.ts`；查询 Worker 与调度见[数据存储结构与职责](../core-data-storage-design.md)第 15–16 节。
 
 ### 6.4 远端会话
 
-完整 Agent 模式的远端会话也有这个面板：`RemoteDesktopAdapter` 经 `remote-hosts/panels.ts` 读 Host 的 `sessions.panel`（`panel: "context"`），把远端 `ManagedContextProjection` 交给同一个 `ContextPanelService`。
-
-- 「当前」的分类和非对话明细来自投影里的清单（`manifest`），预览随清单带来；全文只在 Host 引擎里，不给「可看全文」入口。
-- 会话还没发过请求（投影为空或没有清单）时，「当前」显示不可用的空状态。统计、趋势、事件、命令统计没有本机历史索引，显示不可用，不编造数据。
-- 缓存和重读同子 Agent、后台任务：Host 报告变化才重读。
+[桌面 Main](../../../apps/desktop/src/main/ipc/direct.ts)从会话引用拆出 `hostId` 和目标 `sessionId`，将第 6.1 节的四种请求转给对应 [Host](../../../packages/host/agent-host/src/plugins/context.ts)。本机与远端共用这条路径。Host 的 `sessions.panel` 仍可返回简要投影，桌面完整面板不经它读取。远端与本机按同样的返回字段判断能不能读全文、路径、趋势和统计，没有单独的降级分支。
 
 ## 7. 跳到轨迹
 
 会话行、「在轨迹中打开」和对话里压缩分隔线的「在轨迹中查看」调用 `revealInTrajectory(target)`（`WorkbenchLayout` 通过 Context 提供）：把中间区域切到轨迹视图（与标题栏「查看执行轨迹」同一份按会话记忆的状态），右侧面板保持打开。
 
-| 面板目标 | 轨迹记录 |
-| --- | --- |
-| `{ callId }`（工具调用 / 结果） | `kind === "tool"` 且 `callId` 相同 |
-| `{ messageId }`（用户 / 助手 / 思考） | `messageId` 相同 |
-| `{ compactionId }` | `kind === "compaction"` 且 `compaction.compactionId` 相同 |
-| `{ latest: "user" \| "assistant" }` | 最后一条该 kind 的记录 |
-| `{ latest: "tool-call" \| "tool-result" }` | 最后一条 `kind === "tool"` 的记录 |
-| `{ latest: null }` | 最后一条可见记录 |
+目标到轨迹记录的映射在 `trajectory/reveal.ts`：`callId`、`messageId`、`compactionId` 按身份找；`latest` 取最后一条用户、助手或工具记录，`latest: null` 取最后一条可见记录。
 
 - 轨迹视图复用现有选中逻辑：展开所在 Turn 和 Call、滚动到该记录并选中、右侧详情打开。
-- 找不到目标时轨迹顶部显示一行可关闭的说明「没有在已加载的轨迹里找到这条记录」；还有更早历史没加载时补一句可点「Load earlier history」。
+- 找不到目标时轨迹顶部显示一行可关闭的说明「没有在已加载的轨迹里找到这条记录」；还有更早历史没加载时补一句可点「加载更早的历史」。
 - 助手消息里的思考段单独成条时，`trajectoryRef` 指向它所属的助手消息；已被压缩进摘要的消息不在会话内容里，没有 `trajectoryRef`。
 
 ## 8. 不做
@@ -213,7 +198,5 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 
 ## 9. 验收
 
-- 浏览器 mock：`?mock=long-session` 展示完整区块（含路径 87 活跃 / 342 睡眠和 Bash 12 个程序，以及系统提示词、`read_file` / `grep`、规则、`/ui` 上的「包名 · 追加/覆盖」标记）；`?mock=context-pagination` 覆盖历史失败 / 重试、670 条清单与原文分段、路径活跃满 100、睡眠 1284 条多页、每页 400ms 延迟、首次读睡眠失败一次。
-- mock 成功不证明真实 IPC / Loop；真实模型切换、压缩、历史重建与大规模交互只能在 Electron 下验收。
-- 浅色、深色、360px 宽、键盘焦点和滚动都要验；路径验收点：数量 / 周期 / 上限与后端一致，长路径与缺失字段可读，Step 完成或压缩后随新版本更新且不重置未变化的分页，快速切会话与翻页期间的乱序响应不混入旧页，仅查看 / 复制不触发文件读取。
-- 视觉以已实现的面板为准，浏览器里用 `?mock=long-session`、`?mock=context-pagination` 打开右侧 Context 面板；边框、路径、Bash、事件这几块改版后还没有在 Electron 里复验。
+- 浏览器 mock：`?mock=long-session` 展示完整区块，`?mock=context-pagination` 覆盖历史失败与重试、长清单与原文分段、路径多页和读取失败。mock 成功不证明真实 IPC / Loop。
+- Electron 必验：真实模型切换、压缩、历史重建与大规模交互；远端会话的正常读取、离线、版本失效和历史追平；浅色、深色、360px 宽、键盘焦点和滚动；路径的数量 / 周期 / 上限与后端一致，Step 完成或压缩后随新版本更新且不重置未变化的分页，快速切会话与翻页期间的乱序响应不混入旧页，仅查看 / 复制不触发文件读取。
