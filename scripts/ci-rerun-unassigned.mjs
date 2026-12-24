@@ -1,5 +1,5 @@
 // GitHub 有时分不出 runner：作业排队十几分钟后被取消，「CI 汇总」跟着失败，代码其实一步都没跑。
-// CI 跑完后 .github/workflows/ci-rerun.yml 调这个脚本：失败只有这一个原因时，把失败的作业重跑一次。
+// CI 每跑完一次，.github/workflows/ci-rerun.yml 调这个脚本：失败只有这一个原因时重跑失败的作业，次数有上限（MAX_RERUNS）。
 // 规则和边界见 docs/CICD.md 的「没分到 runner 时自动重跑」。
 //
 // 本地只判断、不重跑：
@@ -14,6 +14,12 @@ export const GATE_JOB = "CI 汇总";
 /** GitHub 挂在没分到 runner 的作业上的注解。排队时被新的推送顶掉的作业其余都一样，只有这句不同。 */
 export const UNASSIGNED = /was not acquired by Runner/i;
 
+/**
+ * 同一次运行最多重跑几次，人手动点的重跑也算在里面：第 1 次到第 MAX_RERUNS 次运行失败后各重跑一次，再失败就不管了。
+ * ci-rerun.yml 的 if 里写着同一个数，第 MAX_RERUNS + 1 次以后的运行不起 runner。
+ */
+export const MAX_RERUNS = 3;
+
 const no = (reason) => ({ rerun: false, reason });
 const failed = (job) => !["success", "skipped", "neutral"].includes(job.conclusion);
 const neverStarted = (job) =>
@@ -26,11 +32,11 @@ const names = (jobs) => jobs.map((job) => `「${job.name}」`).join("、");
  */
 export async function decide(source) {
   const run = await source.run();
-  if (run.run_attempt !== 1) return no(`已经是第 ${run.run_attempt} 次运行，自动重跑只做一次`);
+  if (run.run_attempt > MAX_RERUNS) return no(`已经重跑过 ${run.run_attempt - 1} 次，上限是 ${MAX_RERUNS} 次`);
   if (run.status !== "completed") return no(`运行还没结束（${run.status}）`);
   if (run.conclusion !== "failure") return no(`运行的结论是 ${run.conclusion}，不是 failure`);
 
-  const broken = (await source.jobs()).filter((job) => failed(job) && job.name !== GATE_JOB);
+  const broken = (await source.jobs(run)).filter((job) => failed(job) && job.name !== GATE_JOB);
   const waiting = broken.filter(neverStarted);
   const others = broken.filter((job) => !neverStarted(job));
   if (others.length > 0) return no(`有作业失败的原因不是没分到 runner：${names(others)}`);
@@ -61,7 +67,7 @@ export async function decide(source) {
     );
     if (!current) return no(`没有打开的 PR 停在这次提交上：PR 已经合并或关闭，或者 ${branch} 有了新的提交`);
   }
-  return { rerun: true, reason: `没分到 runner 的作业：${names(waiting)}` };
+  return { rerun: true, reason: `第 ${run.run_attempt} 次运行里没分到 runner 的作业：${names(waiting)}` };
 }
 
 /** 从 GitHub 的接口读。每页 100 条，一页满了才翻下一页。 */
@@ -93,8 +99,8 @@ export function githubSource({ api, repo, runId, token }) {
   };
   return {
     run: () => call("GET", `/actions/runs/${runId}`),
-    // 点名第 1 次：不点名时返回的是最新一次的作业，有人已经手动重跑的话就不是失败的那一次了。
-    jobs: () => pages(`/actions/runs/${runId}/attempts/1/jobs`, (body) => body.jobs),
+    // 点名刚读到的那一次：不点名时返回的是最新一次的作业，两次读取之间有人点了重跑的话，就不是失败的那一次了。
+    jobs: (run) => pages(`/actions/runs/${runId}/attempts/${run.run_attempt}/jobs`, (body) => body.jobs),
     annotations: (job) => pages(`/check-runs/${job.id}/annotations`, (body) => body),
     // 按建立时间从新到旧排，更新的运行都在第一页。
     scopeRuns: async (run) => {

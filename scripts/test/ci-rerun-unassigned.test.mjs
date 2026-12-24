@@ -6,17 +6,21 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { decide, GATE_JOB } from "../ci-rerun-unassigned.mjs";
+import { decide, GATE_JOB, MAX_RERUNS } from "../ci-rerun-unassigned.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const script = join(repoRoot, "scripts/ci-rerun-unassigned.mjs");
 const read = (file) => readFileSync(join(repoRoot, file), "utf8");
 
 /**
- * 一次真实的「没分到 runner」，裁自 GitHub 接口的返回：运行、它第 1 次的全部作业、那个作业的注解（unassigned），
- * 和另一次运行里排队时被新的推送顶掉的作业的注解（superseded）。只留脚本读的字段，每个作业的步骤只留前两步。
+ * 裁自 GitHub 接口的返回，只留脚本读的字段，每个作业的步骤只留前两步：
+ * - 一次真实的「没分到 runner」：运行、它第 1 次的全部作业、那个作业的注解（annotations.unassigned）；
+ * - 另一次运行里排队时被新的推送顶掉的作业的注解（annotations.superseded）；
+ * - 一次真实的「重跑后又没分到」（retry）：人点了「Re-run failed jobs」之后的第 2 次运行、这一次的全部作业和注解。
+ *   沿用上一次结果的作业在这一次的列表里照样列着，结论是成功。
  */
 const sample = JSON.parse(read("scripts/test/fixtures/ci-rerun-unassigned.json"));
+const retried = { run: sample.retry.run, jobs: sample.retry.jobs, annotations: () => sample.retry.annotations };
 const MACOS = "构建与原生验证 (macos-latest)";
 const WINDOWS = "构建与原生验证 (windows-latest)";
 const TESTS = "包测试 (2/2)";
@@ -64,20 +68,37 @@ async function judge(given) {
 test("真实的一次没分到 runner：重跑；「还是不是最新的」最后查", async () => {
   assert.deepEqual(await judge(), {
     rerun: true,
-    reason: `没分到 runner 的作业：「${MACOS}」`,
+    reason: `第 1 次运行里没分到 runner 的作业：「${MACOS}」`,
     reads: ["run", "jobs", `annotations:${MACOS}`, "scopeRuns", "pulls"],
+  });
+});
+
+test("重跑后又没分到：接着重跑，重跑满 3 次为止", async () => {
+  assert.deepEqual(await judge(retried), {
+    rerun: true,
+    reason: `第 2 次运行里没分到 runner 的作业：「${MACOS}」`,
+    reads: ["run", "jobs", `annotations:${MACOS}`, "scopeRuns", "pulls"],
+  });
+  const third = await judge({ ...retried, run: { ...sample.retry.run, run_attempt: 3 } });
+  assert.deepEqual([third.rerun, third.reason], [true, `第 3 次运行里没分到 runner 的作业：「${MACOS}」`]);
+  // 第 4 次运行是第 3 次重跑的结果，到此为止。
+  assert.deepEqual(await judge({ ...retried, run: { ...sample.retry.run, run_attempt: 4 } }), {
+    rerun: false,
+    reason: "已经重跑过 3 次，上限是 3 次",
+    reads: ["run"],
   });
 });
 
 test("两个作业都没分到 runner：都列出来", async () => {
   const result = await judge({ jobs: jobsWith({ [WINDOWS]: waitingShape }) });
   assert.equal(result.rerun, true);
-  assert.equal(result.reason, `没分到 runner 的作业：「${MACOS}」、「${WINDOWS}」`);
+  assert.equal(result.reason, `第 1 次运行里没分到 runner 的作业：「${MACOS}」、「${WINDOWS}」`);
 });
 
-test("已经重跑过、还没结束、结论不是 failure：不重跑，也不往下读", async () => {
+test("重跑满了、还没结束、结论不是 failure：不重跑，也不往下读", async () => {
   const cases = [
-    [{ run_attempt: 2 }, "已经是第 2 次运行，自动重跑只做一次"],
+    // 人手动点的重跑也算在次数里。
+    [{ run_attempt: 5 }, "已经重跑过 4 次，上限是 3 次"],
     [{ status: "in_progress", conclusion: null }, "运行还没结束（in_progress）"],
     // 被新的推送顶掉的运行：作业长得和没分到 runner 一样，结论是 cancelled。
     [{ conclusion: "cancelled" }, "运行的结论是 cancelled，不是 failure"],
@@ -217,7 +238,7 @@ async function fakeGithub(t, given = {}, broken = {}) {
   const base = `/repos/o/r`;
   const routes = {
     [`GET ${base}/actions/runs/${state.run.id}`]: () => state.run,
-    [`GET ${base}/actions/runs/${state.run.id}/attempts/1/jobs`]: (page) => ({
+    [`GET ${base}/actions/runs/${state.run.id}/attempts/${state.run.run_attempt}/jobs`]: (page) => ({
       jobs: state.jobs.slice((page - 1) * 100, page * 100),
     }),
     [`GET ${base}/actions/workflows/${state.run.workflow_id}/runs`]: () => ({ workflow_runs: state.scopeRuns }),
@@ -282,7 +303,7 @@ test("脚本：该重跑时最后发一次重跑请求，结果写进摘要", as
   const summary = join(dir, "summary.md");
 
   const result = await runScript(github, { GITHUB_STEP_SUMMARY: summary });
-  const line = `CI 运行 ${github.runId}：已重跑失败的作业。没分到 runner 的作业：「${MACOS}」。\n`;
+  const line = `CI 运行 ${github.runId}：已重跑失败的作业。第 1 次运行里没分到 runner 的作业：「${MACOS}」。\n`;
   assert.deepEqual(result, { status: 0, stdout: line, stderr: "" });
   assert.equal(readFileSync(summary, "utf8"), line);
 
@@ -313,11 +334,26 @@ test("脚本：DRY_RUN=true 时判断照做，不发重跑请求", async (t) => 
   const result = await runScript(github, { DRY_RUN: "true" });
   assert.deepEqual(result, {
     status: 0,
-    stdout: `CI 运行 ${github.runId}：会重跑失败的作业（这次只判断，没有重跑）。没分到 runner 的作业：「${MACOS}」。\n`,
+    stdout: `CI 运行 ${github.runId}：会重跑失败的作业（这次只判断，没有重跑）。第 1 次运行里没分到 runner 的作业：「${MACOS}」。\n`,
     stderr: "",
   });
   assert.equal(github.keys().length, 5);
   assert.ok(!github.keys().includes(RERUN(github.runId)));
+});
+
+test("脚本：判断重跑出来的那一次时，读的是那一次的作业", async (t) => {
+  const github = await fakeGithub(t, retried);
+  const result = await runScript(github);
+  assert.deepEqual(result, {
+    status: 0,
+    stdout: `CI 运行 ${github.runId}：已重跑失败的作业。第 2 次运行里没分到 runner 的作业：「${MACOS}」。\n`,
+    stderr: "",
+  });
+  assert.deepEqual(github.keys().slice(0, 2), [
+    `GET /repos/o/r/actions/runs/${github.runId}`,
+    `GET /repos/o/r/actions/runs/${github.runId}/attempts/2/jobs`,
+  ]);
+  assert.equal(github.keys().at(-1), RERUN(github.runId));
 });
 
 test("脚本：不该重跑时不发重跑请求，正常退出", async (t) => {
@@ -408,8 +444,8 @@ test("脚本：运行编号不是数字、没给令牌时不发任何请求", as
   assert.deepEqual(github.requests, []);
 });
 
-test("工作流：监听的名字和汇总作业的名字跟 ci.yml 对得上", () => {
-  // 这两处对不上时不报错，只是再也不会重跑：workflow_run 按名字找工作流，汇总作业认不出来就被算成另一处失败。
+test("工作流：监听的名字、汇总作业的名字跟 ci.yml 对得上，重跑的上限跟脚本对得上", () => {
+  // 前两处对不上时不报错，只是再也不会重跑：workflow_run 按名字找工作流，汇总作业认不出来就被算成另一处失败。
   const ci = read(".github/workflows/ci.yml");
   const rerun = read(".github/workflows/ci-rerun.yml");
   const ciName = /^name: (.+)$/m.exec(ci)[1];
@@ -418,4 +454,6 @@ test("工作流：监听的名字和汇总作业的名字跟 ci.yml 对得上", 
     new RegExp(`^  workflow_run:\\n    workflows: \\[${ciName}\\]\\n    types: \\[completed\\]$`, "m"),
   );
   assert.match(ci, new RegExp(`^  ci-gate:\\n    name: ${GATE_JOB}$`, "m"));
+  // if 里的上限比脚本的小，后几次重跑不报错地没了；比脚本的大，多起几次 runner 只为了得到一句「不重跑」。
+  assert.ok(rerun.includes(`       github.event.workflow_run.run_attempt <= ${MAX_RERUNS} &&\n`));
 });

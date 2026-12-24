@@ -1,8 +1,9 @@
 name: CI 自动重跑
 
 # GitHub 有时分不出 runner（近来是 macOS arm64）：作业排队十几分钟后被取消，「CI 汇总」跟着失败，代码一步都没跑。
-# CI 跑完后这里判断一次：失败的作业全都是这个原因、这次运行又还是它那个分支上最新的一次，就把失败的作业重跑一次
-# （等于在页面上点「Re-run failed jobs」）。重跑出来的第 2 次不再处理，所以最多重跑一次。
+# CI 每跑完一次，这里判断一次：失败的作业全都是这个原因、这次运行又还是它那个分支上最新的一次，就重跑失败的作业
+# （等于在页面上点「Re-run failed jobs」）。重跑出来的那一次跑完又会到这里，还是这个原因就再重跑。
+# 同一次运行最多重跑 3 次，人手动点的重跑也算在里面。
 # 三端都要通过的要求没有变：重跑的是没跑成的作业和「CI 汇总」，不是放它过去。
 # 判断写在 scripts/ci-rerun-unassigned.mjs，规则和边界见 docs/CICD.md 的「没分到 runner 时自动重跑」。
 #
@@ -26,12 +27,13 @@ concurrency:
 
 jobs:
   rerun:
-    name: 没分到 runner 时重跑一次
-    # 脚本会照接口的返回把这几条再查一遍；写在这里是为了绝大多数运行（成功的、被取消的、重跑出来的）不必起 runner。
+    name: 没分到 runner 时重跑失败的作业
+    # 脚本会照接口的返回把这几条再查一遍；写在这里是为了绝大多数运行（成功的、被取消的、已经重跑满的）不必起 runner。
+    # run_attempt 的上限和脚本里的 MAX_RERUNS 是同一个数，改一处要改另一处（测试会核对）。
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'failure' &&
-       github.event.workflow_run.run_attempt == 1 &&
+       github.event.workflow_run.run_attempt <= 3 &&
        github.event.workflow_run.path == '.github/workflows/ci.yml')
     runs-on: ubuntu-latest
     timeout-minutes: 5
