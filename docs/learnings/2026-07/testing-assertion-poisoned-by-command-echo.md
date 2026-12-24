@@ -2,7 +2,7 @@
 
 合并自：测试断言被“命令回显”假阳性满足的陷阱、故障注入也需要证明自己真的生效、搬家式重构先用变异测试看看测试守住了什么。
 
-关联：`docs/histories/2026-07/20260703-1745-bash-background-verification-fixes.md`、`docs/histories/2026-10/20261006-1930-desktop-fe-09-composer.md`、[Context / SQLite 联合实现](../../histories/2026-10/20261011-2059-context-sqlite-joint-plan.md)、`docs/histories/2026-11/20261114-1300-transitional-names.md`、`docs/histories/2026-12/20261220-1329-plugin-import-tables.md`、`docs/histories/2026-12/20261221-2132-pwsh-probe-cancel.md`、`docs/histories/2026-12/20261223-1421-startup-theme-test-flake.md`
+关联：`docs/histories/2026-07/20260703-1745-bash-background-verification-fixes.md`、`docs/histories/2026-10/20261006-1930-desktop-fe-09-composer.md`、[Context / SQLite 联合实现](../../histories/2026-10/20261011-2059-context-sqlite-joint-plan.md)、`docs/histories/2026-11/20261114-1300-transitional-names.md`、`docs/histories/2026-12/20261220-1329-plugin-import-tables.md`、`docs/histories/2026-12/20261221-2132-pwsh-probe-cancel.md`、`docs/histories/2026-12/20261223-1421-startup-theme-test-flake.md`、`docs/histories/2026-12/20261223-2231-ci-rerun-unassigned-runner.md`
 
 共同问题：**一条验证即便被测功能完全坏了也会是绿的**，它给的是“这条链路已覆盖”的错误信心，比没有测试更糟。每次写验证都问：被测功能完全不工作时，这条验证会红吗？
 
@@ -43,6 +43,8 @@
 
 - **先跑对照。** 为了快，变异在一份只有脚本和用例的副本上做。后来用例里多了一条要扫整个仓库的，它在这种副本里本来就失败，从那以后每一处变异都被记成「有用例失败」，其中一处其实是等价的变异。两次提交的说明因此写了没有证据的结论。固定做法：副本不改时全部用例通过才往下做，通不过就先把副本补完整；每处变异记下失败的是哪一条。
 - **被变异的判断管着「不许写到外面」时，外面也得是自己的地方。** 有一处变异删掉了「路径不在仓库里就拒绝」，而用例为了验证拒绝，把 `..` 和系统临时目录的上一级传了进去。拦截没了，工具改写了整个临时目录里的 2,143 个文件，用例之后才失败。用例里越界的目标只放在它自己建的临时目录里面，最后断言那几个文件没有变；跑变异时把 `TMPDIR` 指到专用目录，每处变异之后核对副本里别的文件有没有被动。
+
+变异活下来，有一种原因是反例和正例差得太多。2026-12 判断「CI 的作业是不是没分到 runner」（`scripts/ci-rerun-unassigned.mjs`）要几样同时成立：结论是 `cancelled`、没有 runner、没有步骤。第一版只有一条反例，「分到 runner 之后被取消的作业」，它有 runner 也有步骤。把「没有 runner」去掉，或者把「没有步骤」去掉，用例都照样通过：反例还被剩下的那个条件挡着。补了三条各只多一样的反例（只有 runner 编号、只有 runner 名字、只有步骤），这两处变异才有用例失败。几个条件一起把关时，每个条件要有一条只差它的反例；照真实数据写的反例往往样样都不同，只差一样的要自己造。
 
 ## 4. 新旧随机对照全部一致，先数生成器造出过多少次会出事的输入
 
@@ -109,3 +111,4 @@
 6. 对照的另一头是要模拟的那个东西本身，还是另一个也可能错的实现？
 7. 测「提前停下来」时，有没有一条兜底的路（时限、重试、轮询）迟早会留下同样的结果？它比这条用例的超时长吗？
 8. `waitFor` 等的那个值，到终态之前会不会也出现？等到的时候，后台排队的操作都做完了吗？把后台操作放慢，用例还过吗？
+9. 几个条件一起把关的判断，每个条件都有一条只差它的反例吗？单独去掉一个条件，有用例失败吗？

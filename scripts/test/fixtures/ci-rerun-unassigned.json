@@ -1,0 +1,672 @@
+{
+  "run": {
+    "id": 51297153710,
+    "name": "CI",
+    "path": ".github/workflows/ci.yml",
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "failure",
+    "run_attempt": 1,
+    "run_number": 679,
+    "workflow_id": 280840588,
+    "head_branch": "cursor/heap-monitor-service-4a5c",
+    "head_sha": "3f805049030c010a619a668dee9d54684222e49a",
+    "head_repository": {
+      "full_name": "WakeUp-Jin/actspace-agent",
+      "owner": {
+        "login": "WakeUp-Jin"
+      }
+    }
+  },
+  "jobs": [
+    {
+      "id": 158462668164,
+      "name": "变更范围",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013590,
+      "runner_name": "GitHub Actions 1000013590",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437626,
+      "name": "桌面端浏览器回归",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013655,
+      "runner_name": "GitHub Actions 1000013655",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437669,
+      "name": "仓库脚本与进程级测试",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013629,
+      "runner_name": "GitHub Actions 1000013629",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437686,
+      "name": "桌面端截图比对与可访问性",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013682,
+      "runner_name": "GitHub Actions 1000013682",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437699,
+      "name": "官网",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013683,
+      "runner_name": "GitHub Actions 1000013683",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437732,
+      "name": "构建与原生验证 (macos-latest)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 158463437756,
+      "name": "Lint 与类型检查",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013687,
+      "runner_name": "GitHub Actions 1000013687",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437786,
+      "name": "构建与原生验证 (windows-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013597,
+      "runner_name": "GitHub Actions 1000013597",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437789,
+      "name": "包测试 (1/2)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013685,
+      "runner_name": "GitHub Actions 1000013685",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437799,
+      "name": "桌面端测试 (1/3)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013601,
+      "runner_name": "GitHub Actions 1000013601",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437800,
+      "name": "桌面端测试 (3/3)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013640,
+      "runner_name": "GitHub Actions 1000013640",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437835,
+      "name": "桌面端测试 (2/3)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013684,
+      "runner_name": "GitHub Actions 1000013684",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437864,
+      "name": "构建与原生验证 (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013676,
+      "runner_name": "GitHub Actions 1000013676",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437890,
+      "name": "包测试 (2/2)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013638,
+      "runner_name": "GitHub Actions 1000013638",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158463437970,
+      "name": "Browser Bridge",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000013641,
+      "runner_name": "GitHub Actions 1000013641",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158481967411,
+      "name": "CI 汇总",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "runner_id": 1000013699,
+      "runner_name": "GitHub Actions 1000013699",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Report job results",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ],
+  "annotations": {
+    "unassigned": [
+      {
+        "annotation_level": "failure",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+      },
+      {
+        "annotation_level": "notice",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+      },
+      {
+        "annotation_level": "notice",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+      }
+    ],
+    "superseded": [
+      {
+        "annotation_level": "failure",
+        "message": "Canceling since a higher priority waiting request for ci-230 exists"
+      },
+      {
+        "annotation_level": "notice",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+      }
+    ]
+  },
+  "retry": {
+    "run": {
+      "id": 51060191441,
+      "name": "CI",
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 2,
+      "run_number": 632,
+      "workflow_id": 280840588,
+      "head_branch": "codex/feature-20261220",
+      "head_sha": "981d65ede2866bd6d206f5da0418e63b725e50e3",
+      "head_repository": {
+        "full_name": "WakeUp-Jin/actspace-agent",
+        "owner": {
+          "login": "WakeUp-Jin"
+        }
+      }
+    },
+    "jobs": [
+      {
+        "id": 157666822155,
+        "name": "构建与原生验证 (macos-latest)",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "run_attempt": 2,
+        "runner_id": 0,
+        "runner_name": "",
+        "steps": []
+      },
+      {
+        "id": 157666822523,
+        "name": "变更范围",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012453,
+        "runner_name": "GitHub Actions 1000012453",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666823774,
+        "name": "桌面端浏览器回归",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012466,
+        "runner_name": "GitHub Actions 1000012466",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666823973,
+        "name": "桌面端测试 (3/3)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012464,
+        "runner_name": "GitHub Actions 1000012464",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666824025,
+        "name": "桌面端测试 (2/3)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012463,
+        "runner_name": "GitHub Actions 1000012463",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666824064,
+        "name": "官网",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012462,
+        "runner_name": "GitHub Actions 1000012462",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666824265,
+        "name": "Lint 与类型检查",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012455,
+        "runner_name": "GitHub Actions 1000012455",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666824295,
+        "name": "桌面端测试 (1/3)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012465,
+        "runner_name": "GitHub Actions 1000012465",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666824406,
+        "name": "构建与原生验证 (windows-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012459,
+        "runner_name": "GitHub Actions 1000012459",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666824439,
+        "name": "桌面端截图比对与可访问性",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012458,
+        "runner_name": "GitHub Actions 1000012458",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666824533,
+        "name": "包测试 (1/2)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012467,
+        "runner_name": "GitHub Actions 1000012467",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666824753,
+        "name": "Browser Bridge",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012456,
+        "runner_name": "GitHub Actions 1000012456",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666825258,
+        "name": "构建与原生验证 (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012461,
+        "runner_name": "GitHub Actions 1000012461",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666923922,
+        "name": "包测试 (2/2)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012468,
+        "runner_name": "GitHub Actions 1000012468",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157666932155,
+        "name": "仓库脚本与进程级测试",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "runner_id": 1000012457,
+        "runner_name": "GitHub Actions 1000012457",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 157677279553,
+        "name": "CI 汇总",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_attempt": 2,
+        "runner_id": 1000012596,
+        "runner_name": "GitHub Actions 1000012596",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Report job results",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_level": "failure",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+      },
+      {
+        "annotation_level": "notice",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+      }
+    ]
+  }
+}

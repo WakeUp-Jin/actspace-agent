@@ -1,0 +1,56 @@
+name: CI 自动重跑
+
+# GitHub 有时分不出 runner（近来是 macOS arm64）：作业排队十几分钟后被取消，「CI 汇总」跟着失败，代码一步都没跑。
+# CI 每跑完一次，这里判断一次：失败的作业全都是这个原因、这次运行又还是它那个分支上最新的一次，就重跑失败的作业
+# （等于在页面上点「Re-run failed jobs」）。重跑出来的那一次跑完又会到这里，还是这个原因就再重跑。
+# 同一次运行最多重跑 3 次，人手动点的重跑也算在里面。
+# 三端都要通过的要求没有变：重跑的是没跑成的作业和「CI 汇总」，不是放它过去。
+# 判断写在 scripts/ci-rerun-unassigned.mjs，规则和边界见 docs/CICD.md 的「没分到 runner 时自动重跑」。
+#
+# workflow_run 用的是默认分支上的这份文件和脚本，检出的也是默认分支：不检出、不执行被判断的那次运行的代码。
+# 手动运行只判断、不重跑，用来核对令牌读不读得到要读的东西，或者看某一次运行会怎么判。
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 要判断的那次 CI 运行的编号（运行页面网址里 runs/ 后面的数字）。只判断，不重跑。
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: ci-rerun-${{ github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: 没分到 runner 时重跑失败的作业
+    # 脚本会照接口的返回把这几条再查一遍；写在这里是为了绝大多数运行（成功的、被取消的、已经重跑满的）不必起 runner。
+    # run_attempt 的上限和脚本里的 MAX_RERUNS 是同一个数，改一处要改另一处（测试会核对）。
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.run_attempt <= 3 &&
+       github.event.workflow_run.path == '.github/workflows/ci.yml')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # 读运行和作业，发起重跑
+      checks: read # 读作业上的注解：为什么被取消
+      contents: read # 检出脚本
+      pull-requests: read # PR 是不是还开着、停在这次提交上
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 脚本只用 Node 自带的模块，runner 镜像里预装的 Node 就够，不装依赖。
+      - name: 判断要不要重跑
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+        run: node scripts/ci-rerun-unassigned.mjs
