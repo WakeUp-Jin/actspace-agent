@@ -83,7 +83,7 @@ LLM 服务商、搜索通道和图片生成三类服务共用只有服务读写�
 图片是会话产物，不属于工作区文件，也不放进会被清理的 `tmp/tool-output`。存储由 Host Artifact Store 统一分配，规则见[存储与可观测性](../core-storage-and-observability.md)的 Artifact 一节。
 
 - 每张图片有独立的 `artifactId`，不用 prompt 作文件名。
-- 先完成文件写入和摘要计算，再把 `ArtifactRef` 交给工具结果与 Journal。Journal 不保存 Base64、Authorization 或短期签名 URL。
+- 先完成文件写入和摘要计算，再把产物引用（`ToolArtifact`）交给工具结果与 Journal。Journal 不保存 Base64、Authorization 或短期签名 URL。
 - 会话分叉时产物是否复制由 Artifact Store 的归属规则决定，不能假定复制整个会话目录。归档会话不隐式删除产物。
 
 ## 9. 模型上下文

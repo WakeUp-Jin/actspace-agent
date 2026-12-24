@@ -133,7 +133,7 @@ post hook/finalizer 异常记录在 `finalizerFailures`，不改写 executor 的
 - 终态只通过 Durable Projection 发布，不由 progress 事件宣布；
 - Host 通知带 `epoch` 和 `cursor`（`packages/host/agent-host/src/observation.ts`）。客户端发现 epoch 变了、cursor 有缺口或收到 `resync-required` 时，丢弃推测状态，按 Host observe 重新取快照和窗口，不修改 Journal。
 
-`packages/core/runtime/src/projection/` 里的 `LiveProgressHub` 和 `SessionCursorStream` 没有生产接线，不要接在它们上面。
+`packages/core/runtime/src/projection/` 里的 `LiveProgressHub` 和 `RuntimeProjectionStream`（`cursor-stream.ts`）没有生产接线，不要接在它们上面。
 
 ## 7. Runtime Diagnostic
 
