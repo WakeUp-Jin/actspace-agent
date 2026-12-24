@@ -1,6 +1,6 @@
 # Preload bridge 与 Mock 规范
 
-验证方式（mock 场景表）见[前端验证约定](../../FRONTEND_VERIFICATION.md)。
+验证方式见[前端验证约定](../../FRONTEND_VERIFICATION.md)，mock 场景表在 [mock 目录的 README](../../../apps/desktop/src/renderer/mock/README.md)。
 
 renderer 与 Electron main 之间只有一条通道：`window.actspace`。它的全部成员由一份契约生成，preload、main、mock 和测试都以这份契约为准。
 
@@ -12,7 +12,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 | --- | --- |
 | `packages/util/shared/src/desktop-bridge/contract.ts` | **契约**：`desktopBridgeContract`，按业务域分组，每个成员一条 spec。唯一事实来源 |
 | `packages/util/shared/src/desktop-bridge/types.ts` | spec 构造函数（`invoke` / `invokeWithDefault` / `event` / `send` / `local`）与类型推导（`BridgeOf`、`SpecInput`、`SpecOutput`、`SpecPayload`） |
-| `packages/util/shared/src/desktop-bridge/routes.ts` | **路由表**：`desktopBridgeRoutes`，每个成员归谁处理。`electron` 只在主进程；`host` 转给同名协议方法；`adapter` 由主进程翻译成已有的协议方法；`split` 是主进程先做一个 Electron 动作、再调服务；`hostEvent` / `sessionEvent` 是服务事件转给界面；`preload` 是 `local` 成员。类型要求契约里每个成员都登记 |
+| `packages/util/shared/src/desktop-bridge/routes.ts` | **路由表**：`desktopBridgeRoutes`，每个成员归谁处理。`electron` 只在主进程；`host` 转给同名协议方法；`adapter` 由主进程翻译成已有的协议方法；`split` 结合原生操作和服务请求，先后顺序与是否调用服务由具体分支决定（选目录可直接返回，显示资料文件先向服务取路径）；`hostEvent` / `sessionEvent` 是服务事件转给界面；`preload` 是 `local` 成员。类型要求契约里每个成员都登记 |
 | `packages/util/shared/src/desktop-bridge/build-bridge.ts` | `buildBridge(contract, transport, locals)`：按契约生成冻结的 bridge 对象。preload 和 mock 共用 |
 | `apps/desktop/src/preload/index.ts` | 用 `ipcRenderer` 作为 transport 调 `buildBridge`，`exposeInMainWorld("actspace", bridge)`。不写任何业务逻辑 |
 | `apps/desktop/src/main/ipc/registry.ts` | `createIpcRegistrar`：`ipc.handle(contract.域.成员, handler)` / `ipc.on(...)`，统一做 sender 校验、guard、middleware、错误包装 |
@@ -35,7 +35,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 | `invoke<I, O>(channel)` | renderer → main，有返回 | `(input: I) => Promise<O>` | `I = void` 时无参 |
 | `invokeWithDefault<I, O>(channel, default)` | 同上 | `(input?: I) => Promise<O>` | 不传入参时用默认值，如 `sessions.listPage()` |
 | `event<P>(channel, defaultPayload?)` | main → renderer | `(listener) => unsubscribe` | main 发送空 payload 时，listener 拿到默认值 |
-| `send<I>(channel)` | renderer → main，无返回 | `(input: I) => void` | 目前只有 `appearance.setNativeTheme` |
+| `send<I>(channel)` | renderer → main，无返回 | `(input: I) => void` | 原生主题 `appearance.setNativeTheme`、资源浮窗专用 `resourceMonitor.setFloatLayout` / `closeFloat`、全量替换观察集合的 `sessions.setObserved` |
 | `local<F>()` | 不经 IPC | 由 preload / mock 提供实现 | 只用于必须在 preload 里同步完成的能力：`dialogs.getPathForFile`（`webUtils`）、`appearance.setUiZoom`（`webFrame`） |
 
 - `buildBridge` 缺少某个 `local` 实现时直接抛错，不暴露调用即崩的成员。
@@ -57,7 +57,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
    - send 成员：`ipc.on(contract.域.成员, (input, event) => …)`，`input` 是 `unknown`，listener 自己校验；
    - event 成员：main 用常量 `webContents.send(CONST.key, payload)` 发送。
 4. **guard**：每个 invoke 成员都必须在 `IPC_INPUT_GUARDS` 里登记：无入参的用 `NO_INPUT`，有入参的用 `shape(...)` 写出字段形状。漏登记时 `ipc-guards.test.ts` 会失败，main 启动时注册器也会抛 `Missing IPC input guard`。同时在 `apps/desktop/src/main/test/ipc-guards.test.ts` 补合法输入和非法输入（见 §5）。
-5. **mock**：在 `mock/handlers.ts` 的默认实现里补上，或明确不补。不补时，调用会 reject `Mock bridge does not implement 域.成员`。
+5. **mock**：在 `mock/handlers.ts` 补默认实现，或在场景中覆盖。缺省行为按桥接类型区分，见第 7 节。
 6. **调用方**：通过 `<域>Api.成员` 使用。
 7. **检查**：`pnpm check:ipc-channels` 以契约为准，下列情况都会失败：
    - 契约里的 invoke / send 没有在 main 注册，或 event 没有由 main 发送；
@@ -93,26 +93,20 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 - Windows 注册完 IPC 后就创建主窗口。连接期间 `index.html` 的 `role="status"` 显示「正在启动 ActSpace…」。`main.tsx` 通过 `appApi.getBootstrapState()` 等待本机服务首次连接结束，再把结果传给 App 并加载会话。连接失败仍挂载原有恢复界面，关闭启动中的窗口仍走正常退出。
 - App 没有 mock 分支：浏览器里跑的是同一套 App 代码，只是 bridge 换成了 mock。
 
-## 6.1 侧边对话 IPC
-
-- `sessions.openSideChat({ parentSessionId })` → `{ session, inheritedTurnCount, runningTurnExcluded }`。
-- `sessions.listSideChats({ parentSessionId })` → `SessionListItem[]`。
-- mock 两者都实现；场景 `?mock=side-chat`：主会话「梳理 runtime 插件加载」3 轮完成、第 4 轮流式并保持运行，下有两个已收起的侧边对话，另有一个普通会话；侧边对话回复以「（侧边对话）」开头。
-
 ## 7. Mock bridge 约定
 
 - `createMockBridge({ scenario?, handlers? })` 用同一个 `buildBridge(desktopBridgeContract, …)` 生成 bridge，只是把 transport 换成内存实现：
-  - invoke 查 handler 表；
-  - event 走本地事件总线，`clock.emit("hostsChanged", hosts)` 推送；
-  - send 调 handler；
-  - local 成员取 handler 里的同名实现。
-- handler 按三层合并：默认实现（`mock/handlers.ts`）← 场景覆盖 ← 调用方覆盖。没有实现的成员调用时 reject，不静默返回空值。
+  - `invoke`（含 `invokeWithDefault`）缺少处理器才会拒绝，错误为 `Mock bridge does not implement 域.成员`。
+  - `event` 优先使用覆盖处理器，否则订阅本地总线。`clock.emit("hostsChanged", hosts)` 可推送，取消函数会移除监听。
+  - `send` 有处理器就调用，没有时无操作。
+  - `local` 在 mock 中有包装函数，转发给可选处理器。单独使用 `buildBridge` 时仍须提供本地实现。
+- 处理器合并顺序为默认实现（`mock/handlers.ts`）、场景覆盖、调用方覆盖，后一层优先。
 - 数据放在 `mock-db.ts` 的内存表。会话按消息列表保存，读取时投影成和 Electron 同形的 `RuntimeDesktopSessionProjection` / `Observation`；远端会话 id 与 main 的 `remoteSessionKey` 同格式。
 - `MockClock` 提供 `db`、`bridge`（合并覆盖后的 bridge，一个 handler 需要调另一个成员时经它调用）、`emit`、`schedule`。`dispose()` 清理计时器和订阅。
 - **场景**（`mock/scenarios/`）：
   - 场景只写种子数据，必要时覆盖少量 handler，例如流式场景在首次 `getPage` 时开始回放；
-  - 时间戳固定（`seed.ts`），保证截图稳定；
-  - 新增场景：加进 `MockScenario` 类型和 `MOCK_SCENARIOS`，在场景文件顶部写一行说明它覆盖什么，并同步更新[前端验证约定](../../FRONTEND_VERIFICATION.md)的场景表；
+  - 固定种子便于截图。侧栏、子 Agent、Space 等场景还会读取当前时间，复现时注明进入时机和推送设置。
+  - 新增场景：加进 `MockScenario` 类型和 `MOCK_SCENARIOS`，在场景文件顶部写一行说明它覆盖什么，并同步更新 [mock 目录 README](../../../apps/desktop/src/renderer/mock/README.md) 的场景表；
   - mock 不是产品状态的证明：真实文件系统、持久化、远端 Host、模型调用只能在 Electron 下验证。
 
 ## 8. 测试约定
@@ -123,7 +117,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
   - `.test.ts` 要用 DOM（`renderHook`、`document`、`localStorage`）或 mock bridge 时，在文件第一行写 `// @vitest-environment jsdom`，这个文件就和 `.test.tsx` 一样。新写的 `.test.ts` 报 `document is not defined`、`window is not defined`、`overrideBridge() called before setupBridge()` 时加这一行。
   - 在 node 里能通过、但被测代码按 `typeof window` 分了支的，也加这一行，让它走浏览器里走的那一支（`test/mock-bridge.test.ts` 就是这样）。
   - 配置按这行注释把这些 `.test.ts` 和 `.test.tsx` 放进同一个 project（`renderer`），其余的 `.test.ts` 在 `renderer-logic`。Vitest 和配置都是在整个文件里找 `@vitest-environment <环境>` 这串字，不只看第一行：跑在 node 里的 `.test.ts`，用例名和普通注释里都不要写出这串字。
-- 要 DOM 的测试（`renderer` 这个 project）跑在 Vitest 的 vmForks 池里：一个 worker 进程接着跑多个测试文件，每个文件一个新的 vm 上下文，全局对象就是 jsdom 的 window。这样 React 和 jsdom 不用每个文件重新加载，桌面端测试一遍从约 227 秒降到约 133 秒。跑在 node 里的 `.test.ts` 还是每个文件一个进程。写要 DOM 的用例时，有三处和「每个文件一个进程」不一样：
+- 要 DOM 的测试（`renderer` 这个 project）跑在 Vitest 的 vmForks 池里：一个 worker 进程接着跑多个测试文件，每个文件一个新的 vm 上下文，全局对象就是 jsdom 的 window。这样 React 和 jsdom 不用每个文件重新加载。跑在 node 里的 `.test.ts` 还是每个文件一个进程。写要 DOM 的用例时，有三处和「每个文件一个进程」不一样：
   - **上下文外面来的对象不是同一份 `Error`、`Array`、`Date`**。`structuredClone` 的结果、Node 内置模块给的东西（`node:fs` 抛的错误、返回的 Promise）都是。对它们 `instanceof` 不成立，`toBeInstanceOf(Error)`、`toThrow(Error)`、`toStrictEqual` 会失败；`toStrictEqual` 的报错是「expected Object{…} to strictly equal {…}」，两边看着一样。比内容用 `toEqual`，判断数组用 `Array.isArray`，判断错误看 `code`、`name` 或写 `toThrow(/文字/)`。mock bridge 里模型连接的数据经过 `structuredClone`（`mock/model-connections-fixture.ts`），对它们同样用 `toEqual`。
   - **`setTimeout`、`setInterval` 是 jsdom 的**，返回的是数字，不是 Node 的计时器对象。要测 Node 计时器本身的行为，从 `node:timers` 导入（`test/pending-timeouts.test.tsx`）。`setImmediate` 还是 Node 的。
   - **同一个 worker 里先后跑的文件共用 `process` 和 Node 的内置模块对象**。改了 `process.env`、加了 `process.on` 的监听、换了当前目录、给 `node:fs` 这类模块的方法打了桩，要在用例结束时还原（`vi.unstubAllEnvs()`、`mockRestore()`），否则同一个 worker 里排在后面的文件会看到。`globalThis`、`window`、`document`、源码模块、`node_modules` 里的包，每个文件都是新的一份。
@@ -147,7 +141,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 
 - **测的就是这条报错**：用 `vi.spyOn(console, "error").mockImplementation(() => {})` 接住，再用 `toHaveBeenCalledExactlyOnceWith(...)` 断言内容和次数，这样别的报错不会被一起吞掉。渲染时会抛错的用例另加 `window.addEventListener("error", (event) => event.preventDefault())`，用完移除；不加的话 jsdom 会把它当未捕获异常再打一遍。
 - **「not wrapped in act」**：有状态更新落在了 act 之外。mock bridge 的调用是异步的，挂载时读数据的组件要等 `render()` 返回之后才收到结果。按下表改用例，不要关掉 act 检查。
-- **用例结束时还在路上的更新也算**：用例跑完、界面卸载之前，`test/setup-dom.ts` 先让出一千次微任务。由 Promise 串起来的更新（bridge 读取的结果、Radix 弹层算出的位置）这时落在还挂着的界面上，按「not wrapped in act」报出来。不先等的话，它们落在卸载之后，什么也不报；卸载的时机一变（升级 React、Radix、Vitest），这些用例就会成片翻红。只让出微任务，所以计时器、`requestAnimationFrame`、懒加载组件的结果不在这项检查里：等它们要等真实时间，等得到等不到随机器快慢变。
+- **用例结束时还在路上的更新也算**：用例跑完、界面卸载之前，`test/setup-dom.ts` 先让出一千次微任务。由 Promise 串起来的更新（bridge 读取的结果、Radix 弹层算出的位置）这时落在还挂着的界面上，按「not wrapped in act」报出来。不先等的话，它们落在卸载之后，什么也不报；卸载的时机一变（升级 React、Radix、Vitest），这些用例就会成片翻红。计时器、`requestAnimationFrame`、懒加载组件的结果不在这项检查里。
 
 | 情况 | 写法 |
 | --- | --- |
@@ -166,13 +160,13 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 
 `getByRole("button", { name })` 比的是可访问名称。名字取自按钮里的文字；文字分在相邻的几个元素里时（`<span>Ran</span><span>pwd</span>`），元素之间有没有空格由布局决定：
 
-| 按钮里的结构 | Chrome 里的名字 | 用例里（jsdom 27）算出来的 |
+| 按钮里的结构 | Chrome 里的名字 | 用例里算出来的 |
 | --- | --- | --- |
 | 两段是 flex、grid 的子项 | `Ran pwd` | `Ranpwd` |
 | 两段是同一行里相邻的行内元素，比如 `工具调用<b>8</b>` | `工具调用8` | `工具调用8` |
 | 两段之间有真实的空白文本，或者名字来自 `aria-label` | `Ran pwd` | `Ran pwd` |
 
-用例不加载样式表，jsdom 也不会因为父元素是 flex、grid 就改子项的 `display`，所以第一行对不上（2026-12 升级 jsdom 时，7 处这样的断言里有 6 处是这一种）。升级之前用的 jsdom 26 正好相反：相邻的元素之间一律有空格，第二行对不上。
+用例不加载样式表，jsdom 也不会因为父元素是 flex、grid 就改子项的 `display`，所以第一行对不上。jsdom 换版本后这张表可能变，断言不要依赖它。
 
 - 断言里，元素和元素之间写 `\s*`，不写死空格：`{ name: /^Ran\s*pwd$/ }`。各段文字和先后顺序照样查。
 - 同一段文字里的空格、`aria-label` 里的空格照常写。

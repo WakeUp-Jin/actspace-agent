@@ -6,9 +6,9 @@
 
 ## 1. UI 自检（交付前逐条对，任何一条答不上来就先改）
 
-1. 去掉所有彩色，页面层级还看得懂吗？绿色只出现在运行 / 成功 / 开启上吗？——[视觉 token §1](front-视觉token规范.md#1-颜色职责)
+1. 去掉所有彩色，页面层级还看得懂吗？运行、开启和 Chat 模式用色符合语义吗？发送按钮是否区分三种模式？——[视觉 token §1](front-视觉token规范.md#1-颜色职责)
 2. 浅色、深色、480px 窄窗都看过吗？——[视觉 token §3](front-视觉token规范.md#3-主题机制与硬约束)
-3. 字号全是 `text-act-*`，除轨迹视图和 Harness 统计外没有小于 11px 的字吗？——[视觉 token §5](front-视觉token规范.md#5-字体与字号)
+3. 字号全是 `text-act-*`，除轨迹视图和统计页外没有小于 11px 的字吗？——[视觉 token §5](front-视觉token规范.md#5-字体与字号)
 4. 每一行灰色说明小字，删掉后用户会选错、误花钱或误以为安全吗？不会就删。——[文案规范 §2](front-文案与状态表达规范.md#2-说明文字默认不写)
 5. 同一信息在这个区域只出现一次吗？有文字的地方没再加图标，组内一致的标记放在了组标题吗？——[文案规范 §3](front-文案与状态表达规范.md#3-同一信息只出现一次)
 6. 状态是「文字或图标其一加颜色」，不是只靠颜色、也没叠加吗？——[文案规范 §4](front-文案与状态表达规范.md#4-状态表达)
@@ -50,7 +50,7 @@
 | 区域入口文件只做布局和装配，目标 400 行以内；**任何单个文件超过 500 行就要拆**，纯函数拆成 `.ts` 并写单测，有状态的逻辑拆成 `use-*.ts`。超标文件见[技术债](../../exec-plans/tech-debt-tracker.md) | 本页 | 评审（不做自动检查） |
 | 拆出的模块不反向 import 区域入口；区域内共用的样式常量放该区域的 `styles.ts` | 本页 | 评审 |
 | 首屏只带首屏用得到的代码：只在个别界面用的大依赖（编辑器、图表、公式）经 `React.lazy` 或动态 `import()` 加载；加依赖前看它有没有被装成两个版本 | [什么会让代码留在生产包](../../learnings/2026-10/20261006-dev-only-code-out-of-bundle.md) | `pnpm check:startup-budget`（随 `pnpm test` 跑；desktop 和 web 的首屏 JS、CSS 超过登记的上限，该懒加载的页面进了首屏，或登记过的库被打进两份，就失败） |
-| 渲染端用的第三方包加在 `apps/desktop` 的 `devDependencies`（`pnpm --filter @actspace/desktop add -D <包>`）：它们由 Vite 打进 `dist`，写进 `dependencies` 会被整包装进安装包。主进程或 preload 要引用的包才写 `dependencies` | [CI/CD](../../CICD.md)「当前现状说明」 | `npm run ci`（`scripts/check-desktop-runtime.mjs`，两个方向都查） |
+| 渲染端用的第三方包加在 `apps/desktop` 的 `devDependencies`（`pnpm --filter @actspace/desktop add -D <包>`）：它们由 Vite 打进 `dist`，写进 `dependencies` 会被整包装进安装包。主进程或 preload 要引用的包才写 `dependencies` | [CI/CD](../../CICD.md)「仓库基础检查」 | `npm run ci`（`scripts/check-desktop-runtime.mjs`，两个方向都查） |
 
 ## 5. 状态放在哪
 
@@ -79,10 +79,10 @@
 
 | 规则 | 详见 | 检查 |
 | --- | --- | --- |
-| renderer 传来的工作区路径一律经 `M/workspace-access.ts` 解析，不直接 `resolve` | [SECURITY](../../SECURITY.md)「工作区访问入口」 | 评审 |
+| 工作区文件、Review 和 Git 请求经 Host 校验路径和能力，renderer 不自行拼路径授权 | [工作区访问入口](../../SECURITY.md) | 评审 |
 | 打开外部链接一律经 `M/platform-actions.ts` 的 `openExternalSafely`（只放行 `https:`、`http:`、`mailto:`）；不新开窗口，不让主窗口导航到外部页面 | [SECURITY](../../SECURITY.md)「外部打开白名单」「导航防护」 | 评审 |
 | 新注册的 IPC 走 `createIpcRegistrar`，自动做 sender 校验 | [SECURITY](../../SECURITY.md)「IPC sender 校验 fail-closed」 | `pnpm check:ipc-channels` |
-| 明文 Key 不进 renderer：renderer 只拿 `hasApiKey`、连接状态和脱敏错误 | [SECURITY](../../SECURITY.md)「密钥与环境变量管理」 | 评审 |
+| 已保存的 Key 不回传 Renderer，只读 `hasApiKey`、连接状态和脱敏错误。用户在表单新输入的值仅用于本次设置 | [SECURITY](../../SECURITY.md)「密钥与环境变量管理」 | 评审 |
 | `console.error` 的内容会写进 `desktop-v2.log`：不把密钥、令牌、整段用户内容打进去。要留堆栈就打 `error.stack`，错误对象在日志里只剩一行消息 | [SECURITY](../../SECURITY.md)「页面报错进日志」 | 评审 |
 
 ## 8. 测试与 mock

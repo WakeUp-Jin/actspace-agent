@@ -2,7 +2,7 @@
 
 > 对话太长时怎样把前面一段换成摘要：什么时候触发、压哪一段、怎样提交、失败怎么办。引擎见[上下文引擎规范](agent-context-engine.md)，压缩时的路径重排见[渐进式披露](agent-progressive-disclosure.md)，估算算法和事件上的估算字段见[请求记录与上下文估算](../agent-plugin-runtime/agent-spec-request-record.md)，消息流里的压缩分隔线见 [front-轮尾与导航规范](../frontend/front-轮尾与导航规范.md)，`/compact` 的排队见 [Task / Run 生命周期](../agent-plugin-runtime/agent-task-run-lifecycle.md)。
 >
-> 摘要提示词只在 `packages/context/context-compaction/src/prompts.ts`，本文只写取舍，不抄原文。
+> 默认提示词与来源见 [texts.ts](../../../packages/context/context-compaction/src/texts.ts)。同目录 `prompts.ts` 只转导。生产由插件登记到 `context.texts` 并按所属 Harness 读取，本页保留取舍和流程。
 
 ## 分工
 
@@ -30,19 +30,19 @@
 
 ## 压哪一段
 
-- 从第一条压到最后一条之前，留下最后一条。最后一条是工具结果时，这批结果连同发起它们的助手消息整批留下，不拆开。
-- 对话不足 4 条不压；刚好 4 条时整段压掉。
+- [选段](../../../packages/context/context-compaction/src/region.ts)从开头开始。默认少于 4 条不压，刚好 4 条时选整段。超过 4 条先留最后一条，若它是工具结果就连同这批结果和发起的助手消息一起保留。
+- 整批保留后可压部分不足 4 条也跳过。不能切断工具调用与对应结果。
 - 这一段里已有的摘要作为「旧摘要」交给摘要器，不和普通对话混在一起。
 
 ## 生成摘要
 
-- 一次不带工具的辅助请求，用途记为 `compaction`。路由依次取：插件配置指定的、`utility`、第一条可用路由。用量记在辅助请求上，不产生助手消息。
-- 输入是旧摘要和这一段对话，后面跟摘要模板；有旧摘要时再加一段合并规则。补充不在对话里，所以不会进摘要；旧消息里内嵌的 `runtime-context` 块在序列化时剔除。
+- 发一次不带工具的辅助请求，用途为 `compaction`。显式 `routeId` 优先。没有指定才选已注册的 `utility`，再没有才选首条路由，无可选路由则报错。选定后失败不会顺序尝试其他路由。`utility` 在 Host 内如何解析模型见[模型管理](../model-context/agent-multi-provider-llm.md)。
+- 输入为旧摘要、选中对话和摘要模板，有旧摘要时追加合并规则。补充不进入对话。序列化数组内容时剔除 `runtime-context` 块和带 `imageHistory` 的 `artifact` 块，保留操作文字。该规则不同于[主请求中的图片筛选](agent-context-engine.md)。
 - 摘要为空算失败。
 
 提示词的取舍：
 
-- **来源。** 基于 OpenCode 的压缩提示词修改，固定在一个提交上；来源写在 `prompts.ts` 文件头，MIT 许可证随包放在 `packages/context/context-compaction/src/OPEN_CODE_LICENSE.txt`。只借提示词，触发、选段、提交、失败处理都用自己的机制。
+- **来源。** 基于 OpenCode 的压缩提示词修改，固定在一个提交上；来源写在 `texts.ts` 文件头，MIT 许可证随包放在 `packages/context/context-compaction/src/OPEN_CODE_LICENSE.txt`。只借提示词，触发、选段、提交、失败处理都用自己的机制。
 - **保留 `Relevant Files` 一节。** 摘要里列出相关文件或目录和用途。它可以和路径表重复，但不决定路径的活跃与睡眠。
 - **模型只写摘要。** 路径清单由代码收集，不要求模型输出结构化清单。
 - **旧摘要会被丢弃。** 没带进新摘要的内容就没了，所以要求继承仍然有效的目标、约束、决定和未完成事项；和新对话冲突时以新对话为准。
@@ -62,11 +62,12 @@
 
 规则：
 
-- **失败不留痕迹。** 摘要失败、被取消或被放弃时，对话保持原样，披露不重排、不清零。
-- **自动压缩失败不拖垮 Turn。** 只发一条实时消息 `compaction-failed`，Turn 继续。两种情况例外，错误照常向上抛：用户取消；Journal 已经写不进去。
-- **记录。** `compaction/end` 记触发方式、耗时和压缩前后的 token；`surface/replaced` 记被替换范围的估算和估算器版本。 扣除原条目时，保留部分的估算最低取 0，再加上新摘要的估算，避免服务商用量低于本地估算时抵消摘要。
+- **核心提交前**：摘要失败或放弃时保留原对话，不丢最旧消息。已派发的辅助请求仍可留下用量和费用，路径候选也可能已经写入。没有对应 `compaction/end` 时候选不生效，活跃路径不重排，读取次数不清零。协调器会在摘要返回后、写候选前检查取消。不能假设更晚到达的取消会回滚。
+- **核心提交后**：若「已应用」写入中断，下次使用会话时只补重排，详见[披露恢复](agent-progressive-disclosure.md)。主循环在压缩成功或 Journal 序号发生变化时都会再做检查点并发布 Context。
+- **自动压缩报错**：一般发送 `compaction-failed` 后继续 Turn。取消或持久化已阻塞时异常向上传播。
+- **记录**：`compaction/end` 记录触发方式和耗时。有可靠基线时才记前后 Token。压缩前加上基线之后的新条目估算，扣除被替换部分后最低取零，再加摘要估算。无有效基线时前后两项都缺省。`surface/replaced` 另记被替换范围的估算与版本。
 - **实时消息。** `compaction-started`、`compaction-finished`、`compaction-failed`，界面据此画压缩分隔线。
 
 ## 和硬容量检查的关系
 
-自动压缩是尽量提前腾地方，不是保证。发请求之前的硬容量检查才是底线（见[上下文引擎规范](agent-context-engine.md)「从 Context 到 LlmInput」）：压缩没触发或没成功、内容仍然超过窗口时，请求不会发出去。
+自动压缩在 Step 收尾时尝试腾出容量。主循环每次准备后还要按已知窗口做[硬容量检查](agent-context-engine.md)，超过限制会阻止派发。独立摘要请求使用辅助调用路径，不能据此推断也经过主循环的检查。

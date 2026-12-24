@@ -1,6 +1,6 @@
 # Cordis 事件 ABI 与 Agent Loop 插入面
 
-本文是 Cordis 原生事件契约与 Agent Loop 干预面/通知面的唯一规范，EventHub 已退役。
+本文是 Cordis 原生事件契约与 Agent Loop 干预面、通知面的唯一规范。
 
 ## 唯一事件机制
 
@@ -74,15 +74,24 @@ ctx.on("session/event", containNotification(ctx, function (event) {
 
 包装只用于通知，不用于 waterfall、serial 或必需 Service；后者失败必须传播。异步观察者自己持有队列、AbortController 或在途任务，退出时停止接纳并等待/取消自己的工作。`emit()` 返回不代表观察者完成，清理插件也不自动撤销已发生的外部文件、网络或进程副作用。
 
-生产订阅者包括 English-learning 的 Session 观察、Host tasks 订阅和 Desktop tasks 订阅。English-learning 由 SpeechQueue 负责终止和等待；Host 的上传维护归 bootstrap 所有，停止计时器后等待当前维护任务。通知包装不引入通用后台任务调度器。
+英语学习插件观察 Session 事件，SpeechQueue 负责终止和等待。[Host 的 subscribeTasks](../../../apps/cli/src/runtime-v2/host.ts)订阅 `agent/tasks-updated`，Desktop 通过服务协议获取任务更新。上传维护归 Host bootstrap 所有，停止计时器后等待当前维护任务。通知包装不引入通用后台任务调度器。
 
 ## 通知与持久事实
 
-- `session/event`：Session 内存接纳成功后发布；接纳与排队持久化不等于 fsync。观察者失败不能撤销已接纳事实。
-- `session/flush`：显式持久化完成后的 `emit` 通知。真正的屏障是 Service 的 Promise，不能等待此通知来证明写入成功。
-- `agent/status`、`agent/error`、`agent/session-start`、`llm/chunk`、`tools/result`：Loop/Headless 的运行观察。
-- `agent/tasks-updated`：任务快照变化；`harness/selection-updated`：组合选择变化。
-- `session/created`、`session/disposed`：会话生命周期观察。
+通知一律是 `emit`，不等待观察者。
+
+| 通知 | 发布者与时机 |
+| --- | --- |
+| `agent/session-start` | Loop 绑定 Session、开始一次运行 |
+| `agent/status`、`agent/error` | Loop 的状态变化和错误报告。Headless 层只发 `headless/started`、`completed`、`failed` |
+| `llm/chunk` | 模型流中的即时观察 |
+| `tools/result` | 工具结果被处理并追加相应事实后 |
+| `session/event` | Session 内存接纳事件后。接纳与排队持久化不等于 fsync，观察者失败不能撤销已接纳事实 |
+| `session/flush` | 显式持久化完成后。真正的屏障是 Service 的 Promise，不能等待此通知来证明写入成功 |
+| `session/created`、`session/disposed` | 会话生命周期观察 |
+| `agent/tasks-updated` | 调度器发布任务快照变化。任务配置、领取和子 Run 租约见[Task 与 Run 生命周期](agent-task-run-lifecycle.md) |
+
+组合选择变化不是事件，走 HarnessControl 的 `onSelection` 回调。
 
 类型中的生命周期名称不代表每个名称都有生产发布者或订阅者；以源码里的发射和注册处为准，`pnpm check:harness-events` 校验声明与调用模式一致。恢复仍来自 Journal；WSS/IPC、投影订阅和 durable Journal 各有自己的协议，不能为了统一插件事件而机械替换。
 
@@ -94,16 +103,11 @@ ctx.on("session/event", containNotification(ctx, function (event) {
 
 ## 声明与验证入口
 
-- `packages/composition/cordis-adapter/src/event-contract.ts`：Loop 名称、通知的 typed events，以及干预点契约用的 `WaterfallHook`、`SerialHook`、`HookPayload`、`HookResult`。
-- `packages/core/agent-loop/src/hooks.ts`、`packages/core/tool-runtime/src/hooks.ts`：八个干预点的 payload 和结果契约。
-- `packages/core/agent-service/src/service.ts`、`packages/harness-evolution/harness-control/src/contracts.ts`、`packages/core/runtime/src/session/session-plugin.ts`：领域声明。
-- `pnpm check:harness-events`：交叉检查显式发布调用与 `@mode`，并拦下用 `ctx.on()` 直接注册干预点监听器的写法。
-- `pnpm test:harness-events`：负向 fixture，不能接受错模式、未声明名称或直接注册。
-- `pnpm gen:contract-matrix`：从源声明生成目录；禁止手改生成物。每个干预点在目录里列出声明它契约的文件，找不到契约或模式对不上时生成失败。
-- cordis-adapter/core-agent 测试：continuation、bail、carrier、同步/异步异常、非阻塞 emit 和资源释放。
-- `packages/composition/cordis-adapter/tests/hook-dispatch.spec.ts`：`onHook` 和两个分发函数的类型约束。它编译 `tests/fixtures/hook-types.ts` 两遍，核对每处误用确实编译不过，而且是预期的原因。
+- 契约文件：`packages/composition/cordis-adapter/src/event-contract.ts`（Loop 名称、通知的 typed events 和干预点契约类型），`packages/core/agent-loop/src/hooks.ts` 与 `packages/core/tool-runtime/src/hooks.ts`（八个干预点的 payload 和结果），领域声明在 `packages/core/agent-service/src/service.ts` 和 `packages/core/runtime/src/session/session-plugin.ts`。
+- `pnpm check:harness-events`：交叉检查显式发布调用与 `@mode`，并拦下用 `ctx.on()` 直接注册干预点监听器的写法。`pnpm test:harness-events` 是它的负向 fixture。
+- `pnpm gen:contract-matrix`：从源声明生成目录，禁止手改生成物。找不到干预点契约或模式对不上时生成失败。
 
-旧 EventHub 已退役，不增加兼容 alias。Session 事实与持久化只维护在 [Session 持久化规范](agent-spec-session-core-persistence-separation.md)。
+不增加旧事件机制的兼容 alias。Session 事实与持久化只维护在 [Session 持久化规范](agent-spec-session-core-persistence-separation.md)。
 
 ## Agent Loop 插入面
 
@@ -122,7 +126,7 @@ ctx.on("session/event", containNotification(ctx, function (event) {
 | `tools/post-execute` | waterfall | `ToolBodyResult` → `ToolBodyResult` | body settle 后修饰输出；保留执行成败，异常记入 finalizerFailures 后继续清理 |
 | `agent/turn-stopping` | serial | `AgentTurnStoppingPayload`，没有结果 | 一轮记下 `turn/end` 之前；Loop 不读返回值，这一轮照常结束 |
 
-`agent/pre-step` 和 `agent/turn-stopping` 两行在 2026-11-14 按代码改过：原来写的是「接受、改写或跳过候选 step」和「返回第一个继续/停止决策」，Loop 没有实现跳过一步，也没有读过 `agent/turn-stopping` 的返回值。要不要补上这两种能力，记在 [tech-debt-tracker](../../exec-plans/tech-debt-tracker.md)。
+Loop 没有实现跳过一步，也不读 `agent/turn-stopping` 的返回值。要不要补上这两种能力，记在 [tech-debt-tracker](../../exec-plans/tech-debt-tracker.md)。
 
 Loop 的五个干预点里，`llm/stream` 的监听器抛错按这次请求失败处理：走到 `agent/request-error`，要不要重试由它和重试策略决定。其余四个的监听器抛错让这一轮失败。
 
@@ -130,7 +134,7 @@ Loop 的五个干预点里，`llm/stream` 的监听器抛错按这次请求失�
 
 `llm/stream` 的监听器可以不调用 `next()`、直接返回自己的流。这时 Provider 不会被调用；Loop 读完这条流之后归还这次调用占着的路由，适配器卸载不会被一次没发出的请求卡住。监听器也可以等流被读取时再调用 `next()`。
 
-系统提示词、规则、Skill 和动态内容通过 Context 来源接口贡献；英语学习使用按 Session/Agent 隔离的 PromptExtensionRegistry。`system-prompt/assemble` 已移除，模型输入只有 Context 转换链路。
+系统提示词、规则、Skill 和动态内容通过 Context 来源接口贡献；英语学习使用按 Session/Agent 隔离的 PromptExtensionRegistry。模型输入只有 Context 转换链路。
 
 干预结果最终通过 Session 的 request、assistant、tool、step 等事实体现。监听本身不另建持久化。工具安全细节见 [Tool Runtime ABI](agent-spec-tool-runtime-abi.md)。
 
@@ -153,31 +157,8 @@ Loop 等待四类屏障：
 
 生产 Context 缺少服务、目标 Session 不存活或 flush 失败，均传播错误。没有 Context 的单元执行保留直接 `session.flush()`。子 Session 必须在 Session runtime 注册到其 scope 释放，才能使用同一屏障。
 
-`session/checkpoint` 不再是事件；`session/flush` 是完成后的观察通知。通知不能替代以上任何屏障。
+`session/flush` 是完成后的观察通知，不能替代以上任何屏障。
 
-### 观察面
+### 观察面与生命周期
 
-| 通知 | 发布者/时机 |
-| --- | --- |
-| `agent/session-start` | Loop 绑定 Session、开始一次运行 |
-| `agent/status` | Loop 或 Headless 状态变化 |
-| `agent/error` | Loop 或 Headless 错误报告 |
-| `llm/chunk` | 模型流中的即时观察 |
-| `tools/result` | 工具结果被处理并追加相应事实后 |
-| `session/event` | Session 内存接纳事件后，不承诺此时已 fsync |
-| `agent/tasks-updated` | 调度器发布任务快照变化 |
-
-以上均为 `emit`，不等待观察者。任务内容队列不保存模型配置；消息交付时读取当前配置。Run 固定 Harness 组合，任务中不切换 Loop。同一会话下一次运行可以使用最新成功启用的组合；子 Run 独立选择。
-
-### 生命周期与验证
-
-插件用 `apply(ctx, config)`、`ctx.on()`（通知）、`onHook()`（干预点）和 Effect 接入。通知异步工作由插件拥有；真正的干预和 tool lease 仍由 scope/drain 等待。退出停止接纳、处理取消、等待业务与 checkpoint，再释放相应资源。
-
-保护行为的测试归属：
-
-- core-agent：subject/carrier 一致、父子与兄弟隔离、scope dispose 后拒绝调用、通知不延长 Run 生命周期。
-- core-agent-loop：模型与工具 checkpoint 顺序、取消结算失败、stream/retry、干预和工具结果。
-- checkpoint-policy：服务存在、等待 flush、存活 Session 校验与失败传播。
-- boot/harness-control：原地替换只重启变了的条目、失败时换回旧条目表、租约数降到 0 才做空闲替换。
-
-CLI 单次运行、Desktop 会话与远端 Host 复用以上语义；真实界面验收与自动化测试分开报告。
+通知列表见上文「通知与持久事实」。插件用 `apply(ctx, config)`、`ctx.on()`（通知）、`onHook()`（干预点）和 Effect 接入。通知的异步工作由插件拥有；干预和 tool lease 由 scope 等待。退出时停止接纳、处理取消、等待业务与 checkpoint，再释放相应资源。CLI 单次运行、Desktop 会话与远端 Host 复用以上语义。

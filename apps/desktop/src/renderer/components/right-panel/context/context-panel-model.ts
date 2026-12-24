@@ -2,7 +2,7 @@ import { CONTEXT_BUCKET_REGISTRY, getContextBucketDisplay, type ContextPanelBuck
 import type { RuntimeSessionActivity, RuntimeUsageSummary } from "@actspace/shared/runtime-v2";
 
 /**
- * Context 面板的纯数据逻辑（见 `front-右侧面板与文件渲染规范.md`「Context 面板」）。
+ * Context 面板的纯数据逻辑（见 `front-Context面板规范.md`）。
  * `source: "interim"` 表示后端 `describeContextPanel` 还没实现，视图由 contextEstimate 投影 + 会话 projection 拼成：
  * 没有对比基准、趋势和事件，会话条目也没有子类型和轨迹身份。
  */

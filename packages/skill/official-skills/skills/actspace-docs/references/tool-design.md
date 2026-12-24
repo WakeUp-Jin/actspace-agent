@@ -14,7 +14,7 @@
 | `effects` | 工具用到的能力：能力 id、方式（`read`、`write`、`execute`、`use`）、资源范围。它决定权限和审批 |
 | `modes` | 自写工具只在 Agent 模式下可见，不管这里写什么 |
 | `concurrency` | `read-only`、`declared-safe`、`exclusive` 三选一。除了 `exclusive`，同一步里的多个调用可以并发 |
-| `sensitiveArgumentPaths` | 参数里的敏感字段路径。记录里会遮住它们 |
+| `sensitiveArgumentPaths` | 参数里的敏感字段路径。目前只对个别内置工具生效，你的工具声明了也不会遮住参数：参数会原样进记录、预览和审批。不要用参数传密钥 |
 | `definitionVersion` | 默认 1。只是一个标签，改了工具的定义不用改它。 |
 
 ### `inputSchema` 能用的关键字

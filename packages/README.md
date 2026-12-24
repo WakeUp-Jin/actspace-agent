@@ -1,5 +1,5 @@
 ---
-description: "ActSpace 的包工作区：packages/ 下按能力分目录，每个目录放哪些包、谁依赖谁。"
+description: 「ActSpace 的包工作区：packages/ 下按能力分目录，每个目录放哪些包、谁依赖谁。」
 kind: "package-map"
 ---
 
@@ -20,14 +20,14 @@ kind: "package-map"
   | 模型工具（给模型调用的工具） | `tool-<名>` | `tool-fs-read`、`tool-shell`、`tool-browser` |
   | 其他 | 直接说它是什么 | `agent-loop`、`context-disclosure` |
 
-- **归属规则。** `context/` 只管“东西怎么进入模型的上下文”，东西本身住在自己的能力目录里：后台命令的登记在 `background-tasks/`，把它的状态告诉模型的 `context-background-tasks` 在 `context/`；子智能体在 `subagent/`，后台子智能体和后台命令一起由 `context-background-tasks` 告诉模型；Skill 的发现与注册在 `skill/`，把 Skill 目录告诉模型的 `context-skills` 在 `context/`；上下文压缩改的是上下文本身，所以 `context-compaction` 留在 `context/`。
+- **归属规则。** `context/` 只管「东西怎么进入模型的上下文」，东西本身住在自己的能力目录里：后台命令的登记在 `background-tasks/`，把它的状态告诉模型的 `context-background-tasks` 在 `context/`；子智能体在 `subagent/`，后台子智能体和后台命令一起由 `context-background-tasks` 告诉模型；Skill 的发现与注册在 `skill/`，把 Skill 目录告诉模型的 `context-skills` 在 `context/`；上下文压缩改的是上下文本身，所以 `context-compaction` 留在 `context/`。
 - **插件分两类。** 全局插件在 ActSpace 启动时由 Host 加载一份；会话插件在每个会话的 Harness 里各加载一份。底座（会话存储、Agent 注册表、运行时）也是全局插件，只是不能关。操控电脑（`computer-use`）、操控浏览器（`browser-tools`）、英语学习（`english-learning`）等可选插件默认关闭，在 扩展 › 插件 里开启，重启后生效。
 - **加载清单只有一份。** `core/runtime/src/plugin-catalog.ts` 的 `PLUGIN_CATALOG`：每个插件一行（Entry id、manifest、加载入口 `module`、`loaders`、可选 `codec`）。`core/runtime/cordis.yml`（Host 加载表）、默认 Harness 条目和打包输入都从它生成或计算，不要手改，也不要另列加载表。每个插件的中文名称、说明、默认开关写在它自己的 manifest `display` 里。
-- **库和“不在默认组合”。** 不在清单里的包是库：被别的包引用，自己不作为插件加载。带 `src/plugin.ts` 却不在默认组合里的包，登记在同文件的 `PLUGIN_PACKAGES_OUTSIDE_DEFAULT`，并写明原因。
+- **库和「不在默认组合」。** 不在清单里的包是库：被别的包引用，自己不作为插件加载。带 `src/plugin.ts` 却不在默认组合里的包，登记在同文件的 `PLUGIN_PACKAGES_OUTSIDE_DEFAULT`，并写明原因。
 
 ## 2. 能力目录
 
-“类别”：**全局**是 Host 启动时加载的插件，**会话**是每个会话的 Harness 里加载的插件，**库**是被别的包引用、自己不作为插件加载的包。一个目录里可以有几类。每个目录的 README 是该能力的权威包表。
+「类别」：**全局**是 Host 启动时加载的插件，**会话**是每个会话的 Harness 里加载的插件，**库**是被别的包引用、自己不作为插件加载的包。一个目录里可以有几类。每个目录的 README 是该能力的权威包表。
 
 | 目录 | 职责 | 包数 | 类别 |
 | --- | --- | --- | --- |
@@ -86,10 +86,10 @@ util/shared  composition/cordis-adapter        最底层：不依赖其他 @acts
 - **只通过 `cordis-adapter` 接触 Cordis。** 领域包不直接依赖 Cordis。
 - **目录层面不是严格分层。** 例如 `composition/boot` 依赖 `core/scope`，`core/agent` 依赖 `core/tool-runtime` 和 `session/session-persistence`。能保证的是包之间没有环，以及上面几条规则。
 - **能力之间只依赖接口包。** 例如 `tool-shell` 和 `tool-pwsh` 只通过 `sandbox` 使用隔离能力。具体后端只能作为工具包的测试依赖（`devDependencies`）。实现包（`sandbox-nono`、`sandbox-seatbelt`、`llm-pi-ai`、`session-persistence-jsonl`）的生产依赖只出现在装配层：`core/runtime`、`host/agent-host`、`host/host-lock`（只用 JSONL 的写入租约）、`harness-evolution/harness-control`，另有 `subagent` 用 JSONL 创建子会话。
-- **`core/runtime` 是总装配点。** 它在 `package.json` 里依赖几乎所有插件包（打包默认 Harness 要解析它们），但“加载哪些插件”只在 `plugin-catalog.ts` 里定义。
+- **`core/runtime` 是总装配点。** 它在 `package.json` 里依赖几乎所有插件包（打包默认 Harness 要解析它们），但「加载哪些插件」只在 `plugin-catalog.ts` 里定义。
 - **`host/*` 在能力之上。** 没有能力包依赖 `host/*`；只有 `core/runtime` 依赖两个宿主包（`agent-host`、`headless`）。`host-lock` 是库，只被 `agent-host` 和桌面端依赖。
 - **`apps/*` 不被包依赖。** 可复用包依赖应用会被 `check:packages` 拒绝，应用之间也不能互相依赖。
-- **测试辅助不单独成包。** 测试共用的夹具放在用到它的包的测试目录里（例如 `composition/cordis-adapter/tests/fixtures/`），不再设 `test-support` 这类没有消费者的库包。
+- **测试辅助不单独成包。** 测试共用的夹具放在用到它的包的测试目录里（例如 `composition/cordis-adapter/tests/fixtures/`），不设 `test-support` 这类没有消费者的库包。
 - 包之间不能成环，`check:packages` 会检查，包括 `dependencies`、`devDependencies`、可选依赖和 peer 依赖；开发依赖也影响 pnpm 递归构建顺序。依赖只走公开 exports，不能深导入别的包的 `src`。
 
 ## 4. 新增一个插件
@@ -99,6 +99,8 @@ util/shared  composition/cordis-adapter        最底层：不依赖其他 @acts
 3. **登记。** 在 `core/runtime/src/plugin-catalog.ts` 的 `PLUGIN_CATALOG` 加一行（顺序就是加载顺序）；把新包加到 `core/runtime/package.json` 的依赖和 `core/runtime/tsconfig.build.json` 的 `references` 里（打包默认 Harness 要解析它）；把它的 `manifest.ts` 和 `package.json` 路径加进 `scripts/contract-matrix/source-registry.mjs` 的 `MANIFEST_PATHS`、`PACKAGE_PATHS`。会话插件如果要进 Host 的基础组合（Host 要准入它的 manifest），清单行加 `admitOnHost: true`，和同类插件保持一致。带 `plugin.ts` 但不进默认组合的包，改登记到 `PLUGIN_PACKAGES_OUTSIDE_DEFAULT` 并写明原因。
 4. **生成。** 运行 `pnpm --filter @actspace/runtime build && pnpm generate:plugin-loader && pnpm gen:contract-matrix`，由清单生成 `core/runtime/cordis.yml`，并更新[契约矩阵](../docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md)。
 5. **写进 README。** 在所在能力目录 README 的包表里加一行；包表的类别和默认开关必须与清单一致。
+
+新增的是模型工具时，再读三处：[core 的 README](core/README.md#怎么扩展)「新增一个工具」、[Tool Runtime ABI](../docs/design-docs/agent-plugin-runtime/agent-spec-tool-runtime-abi.md)（工具名、参数和结果的规则）、[工具预览契约](../docs/design-docs/tool-system/agent-tool-preview-design-guidelines.md#新增工具检查清单)的「新增工具检查清单」。
 
 想让用户能关这个插件，还要把 `display.canDisable` 设为 `true` 并处理关闭时的行为，见[插件结构设计](../docs/design-docs/架构优化/02-插件结构设计.md)第 7 节。
 
@@ -118,11 +120,13 @@ pnpm check:docs           # 包含 check-package-readmes：README 与目录、�
 pnpm test:package-readmes # README 检查脚本自己的测试
 ```
 
-`check:packages` 接在 `pnpm test:scripts` 里，`pnpm test`、`pnpm test:changed` 和 CI 都会跑它。其中三步读的是 `@actspace/runtime` 的构建产物，不是源码：插件清单、`cordis.yml` 和恢复清单、actspace-docs 的生成页。没构建过时它们只提示先构建。改过源码、切过分支或拉过新提交之后还没重新构建时，它们拿旧产物和新源码比，会报出清单对不上或生成文件过期；这时先跑 `pnpm build:deps` 再重跑检查，失败的输出里也有这句提示。
+`check:packages` 接在 `pnpm test:scripts` 里，`pnpm test`、`pnpm test:changed` 和 CI 都会跑它。其中三步读的是 `@actspace/runtime` 的构建产物，不是源码：插件清单、`cordis.yml` 和恢复清单、actspace-docs 的生成页。
 
-重新构建之后还报生成文件过期，再重新生成并提交：`pnpm generate:plugin-loader`（`packages/core/runtime/cordis.yml` 和 CLI 的恢复清单）、`pnpm generate:actspace-docs`（actspace-docs 的生成页）、`node scripts/generate-shared-modules.mjs`（共享模块名单）。前两条是从构建产物生成的，顺序不能反：拿旧的构建产物重新生成，写进去的是旧内容。
+报清单对不上或生成文件过期时，先跑 `pnpm build:deps` 再重跑检查。还报过期，再重新生成并提交：`pnpm generate:plugin-loader`（`packages/core/runtime/cordis.yml` 和 CLI 的恢复清单）、`pnpm generate:actspace-docs`（actspace-docs 的生成页）、`node scripts/generate-shared-modules.mjs`（共享模块名单）。顺序不能反：前两条从构建产物生成，拿旧产物重新生成，写进去的是旧内容。
 
-`check-package-readmes` 检查：每个能力目录有 README 且 frontmatter 有 `description` 和 `kind`；每个包都在所在目录 README 的包表里，包表里没有不存在的包；每个目录都在上面的能力目录表里、包数一致；包表的类别和默认开关与插件清单一致。包是不是都放在 `packages/<能力>/<包>` 这一层，由 `check:packages` 检查，不在这里。类别和默认的核对读源码里的插件清单：`packages/core/runtime/src/plugin-catalog.ts` 和它导入的各包 `src/manifest.ts`。不用装依赖，也不用构建，所以只跑 `scripts/ci.sh` 的「仓库基础检查」里这两列也核对，构建新旧不影响结果。读法在 `scripts/plugin-catalog-source.mjs`，它对清单和 manifest 能导入什么有限制：相对路径的文件（`./x.js` 读 `./x.ts`；不带扩展名的 `./x` 读 `./x.ts`，没有这个文件就读 `./x/index.ts`）、Node 内置模块、别的包在 `package.json` 的 `exports` 里从 `dist` 导出的包根或子路径（读的是对应的 `src/*.ts`）；`@actspace/cordis-adapter` 的包根读的是它的 `src/manifest.ts`。导入进来的文件会被执行，它自己的导入也要守这几条：manifest 从一个包的包根拿一个常量，那个包根够得着的源码文件都会读一遍。哪一层导入了 npm 包，这项检查就失败，报错里有文件名和导入的是什么；清单读不出来算失败，不跳过。所以 manifest 要用别的包里的常量时，从那个包导出的子路径拿比从包根拿读得少，也不容易碰到 npm 包。
+`check-package-readmes` 检查：每个能力目录有 README 且 frontmatter 有 `description` 和 `kind`；每个包都在所在目录 README 的包表里，包表里没有不存在的包；每个目录都在上面的能力目录表里、包数一致；包表的类别和默认开关与插件清单一致。包是不是都放在 `packages/<能力>/<包>` 这一层，由 `check:packages` 检查。
+
+类别和默认的核对读源码里的插件清单（`packages/core/runtime/src/plugin-catalog.ts` 和它导入的各包 `src/manifest.ts`），不用装依赖，也不用构建。清单和 manifest 只能导入三类文件：相对路径的文件、Node 内置模块、别的包在 `package.json` 的 `exports` 里导出的包根或子路径。导入进来的文件会被执行，它自己的导入也要守这几条；哪一层导入了 npm 包，这项检查就失败。清单读不出来算失败，不跳过。manifest 要用别的包里的常量时，从那个包导出的子路径拿，比从包根拿读得少。读法见 `scripts/plugin-catalog-source.mjs`。
 
 ## 6. 其他
 

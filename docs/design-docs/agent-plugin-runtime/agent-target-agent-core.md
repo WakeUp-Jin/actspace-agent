@@ -1,8 +1,6 @@
 # ActSpace v2 Agent Core 目标边界
 
-> 核心所有权、产品范围、行为不变量、公共语义和 DSH 风格领域包边界已确认；启动与应用职责已按 Profile-first 原位校准；精确 API 以当前 exports 和 execution plan 的实施状态为准。
->
-> 本文定义“什么必须由 ActSpace 拥有”和“什么允许由插件替换”，不定义实施顺序。
+本文定义什么必须由 ActSpace 拥有，什么允许由插件替换。
 
 ## 1. 决策
 
@@ -18,41 +16,22 @@ ActSpace v2 不直接依赖以下 DSH Agent Core 包：
 
 DSH Agent Core 是参考实现、行为规格和测试来源，不是 ActSpace 的产品语义依赖。ActSpace 在 DSH Cordis runtime family 上实现自己的 Agent Core，并拥有 Session、Host、插件 ABI 和兼容性。
 
-这组 DSH 能力也不应笼统称为“全部是普通插件”：`dsh-scope` 是库级作用域原语；`dsh-llm` 既定义词汇与 Adapter seam，也提供可由 Loader 装载的 LLM Runtime Service；`dsh-agent-loop` 则是默认 Agent 实现插件。ActSpace 应同样区分稳定领域契约、库原语、Cordis Service 和可替换 Provider。
+这组 DSH 能力也不应笼统称为「全部是普通插件」：`dsh-scope` 是库级作用域原语；`dsh-llm` 既定义词汇与 Adapter seam，也提供可由 Loader 装载的 LLM Runtime Service；`dsh-agent-loop` 则是默认 Agent 实现插件。ActSpace 应同样区分稳定领域契约、库原语、Cordis Service 和可替换 Provider。
 
 ## 2. Trusted Boot、Core 原语与 Provider
 
-```text
-ActSpace Trusted Boot
-  - Plugin ABI / contract version
-  - Root Context / ResolvedComposition manifest
-  - Loader settlement / Startup Validation
-  - Diagnostics / shutdown
+分三层。Trusted Boot 负责插件 ABI 与契约版本、Root Context 与 ResolvedComposition manifest、Loader settlement、Startup Validation、诊断和 shutdown。Host 应用服务负责 App Service、TaskLedger、Run 调度、Harness 选择和租约。Core 原语与 Provider 包括 Scope、Session Journal 与持久化、Event Codec 兼容、System Prompt 与请求组装、Tool Runtime、LLM Registry 与 Adapter、Agent Registry 和 Agent Loop。
 
-Host Application Services
-  - App Service / TaskLedger / Run scheduling
-  - Harness selection and lease
-
-ActSpace Core Primitives and Providers
-  - Scope primitive / scope-aware registry rules
-  - Session Journal / Persistence / Event Codec compatibility
-  - System Prompt / Request Assembly
-  - Tool Runtime
-  - LLM Registry / Adapter
-  - Agent Registry
-  - Agent Loop
-```
-
-Trusted Boot 不提供具体工具、Provider、Prompt 或产品工作流，也不维护全局 Composition Generation。Scope 等领域原语由 ActSpace 定义；以 Cordis Service 形式提供的 Core Provider 可以替换，但 Base Profile 必须提供完整默认组合。“可替换”不意味着运行时可以在缺失 required provider 时继续假装健康。
+Trusted Boot 不提供具体工具、Provider、Prompt 或产品工作流，也不维护全局 Composition Generation。Scope 等领域原语由 ActSpace 定义；以 Cordis Service 形式提供的 Core Provider 可以替换，但 Base Profile 必须提供完整默认组合。「可替换」不意味着运行时可以在缺失 required provider 时继续假装健康。
 
 ## 3. 模块职责
 
-| 模块 | ActSpace v2 职责 | 不再承担 |
+| 模块 | ActSpace v2 职责 | 不承担 |
 |---|---|---|
-| Scope | opaque identity、父子 chain、layered registry、ancestor visibility/shadow、event carrier、scope-owned quiescent disposal | 权限沙箱、任意 Cordis Service 继承承诺、standing generation API |
-| Session | append-only facts、Surface、request snapshot、flush、resume、fork 和 recovery | Renderer state、副本式 Trace、可变 Context messages |
+| Scope | opaque identity、父子 chain、layered registry、ancestor visibility/shadow、event carrier、scope-owned quiescent disposal | 权限沙箱、任意 Cordis Service 继承承诺 |
+| Session | append-only facts、Surface、request snapshot、flush、resume、fork 和 recovery | Renderer state、第二份 Trace、可变 Context messages |
 | System Prompt | section、动态 context、tool schema 的确定性组装 | Conversation 所有权和 secret 解析 |
-| Tool Runtime | definition registry、参数验证、策略、审批 seam、prepared execution lease、staged execution、结果归一化 | 具体 Desktop preview、v1 autonomous 分支、静态全局注册 |
+| Tool Runtime | definition registry、参数验证、策略、审批 seam、prepared execution lease、staged execution、结果归一化 | 具体 Desktop preview、静态全局注册 |
 | LLM | 稳定 Message/Stream/Failure/Usage 契约、Provider registry、one-shot PreparedCall | Provider SDK 类型泄漏和 Session 持久化 |
 | Agent Registry | unpublished setup、live identity、Scope 和资源登记 | 默认 Loop 的具体 Turn/Step 算法 |
 | Agent Loop | Turn/Step 驱动、请求组装、工具调度、终止和恢复事实 | Host UI、stdout、进程退出和物理存储编码 |
@@ -70,7 +49,7 @@ Trusted Boot 不提供具体工具、Provider、Prompt 或产品工作流，也�
 - Turn 和 Step 必须有明确开始、结束和 interrupted/error 事实；
 - tool call 必须在 body dispatch 前写入 Journal；
 - tool result 必须引用对应 call，并保持模型调用顺序；
-- 不要求“所有 call 先写完再写所有 result”，滚动并行池可以交错 start，但关系和提交顺序必须稳定；
+- 不要求「所有 call 先写完再写所有 result」，滚动并行池可以交错 start，但关系和提交顺序必须稳定；
 - invariant validator 是 Session Core 内部、不可关闭的 admission 边界，不能只靠 TypeScript 类型或普通插件推定日志合法；Boot 另行检查 Base Profile capability 完整性。
 
 ### 4.3 有界并行、有序提交
@@ -89,7 +68,7 @@ Trusted Boot 不提供具体工具、Provider、Prompt 或产品工作流，也�
 
 checkpoint 失败时禁止下游模型请求或工具副作用。该语义不承诺 exactly-once；崩溃恢复仍需区分 not-started 和 outcome-unknown。
 
-明确标记为 ephemeral 的 Profile 可以关闭 crash durability，但必须在 Session provenance、应用结果和诊断中暴露，不得与 persistent Session 混用。
+临时（ephemeral）会话可以关闭 crash durability，不得与 persistent Session 混用。CLI 结果用 `persistent` 字段标明是否落盘；Session Header 和诊断里没有对应标记。
 
 ### 4.5 所有贡献均有生命周期所有者
 
@@ -107,36 +86,23 @@ Compaction 只能追加 summary、replacement 和结束事实来改变未来模�
 
 ### 4.8 单次 LLM 调用绑定同一 Adapter registration
 
-每次调用通过 one-shot PreparedCall 捕获同一个 Adapter registration，使 exact-model resolution、defaults、request header、retry policy 和最终 dispatch 不跨 Provider replacement 混用。PreparedCall 同时持有 registration-scoped activation lease；旧 registration 进入 draining 后不再接收新调用，相关 Fiber disposer 必须等待既有 dispatch / stream 完成或按策略协作取消后，才能释放 SDK client、proxy 和其他资源。下一次调用由 LLM Service 重新解析当前 route 和 registration，不依赖全局 Composition Generation。
+每次调用通过 one-shot PreparedCall 捕获同一个 Adapter registration 并持有它的 activation lease，解析、defaults、重试策略和最终 dispatch 不跨 Provider 替换混用。旧 registration 进入 draining 后不接收新调用，它的 disposer 要等既有 dispatch / stream 完成或协作取消后，才能释放 SDK client、proxy 和其他资源。下一次调用重新解析路由。例外：同一 Step 的重试沿用首次 registration，即使它已经 draining。完整规则见 [LLM Core Pi](agent-llm-core-pi.md) 第 13 节。
 
 ### 4.9 单次 Tool 调用绑定同一 execution registration
 
-Tool call 在参数物化、policy、approval、body dispatch 和 result finalization 之间不能切换到另一份同名工具实现。Tool Runtime 应建立 prepared execution / execution lease，捕获本次 definition、policy、middleware chain 和 executor registration。
+Tool call 在参数物化、policy、approval、body dispatch 和 result finalization 之间不能切换到另一份同名工具实现；不能让旧定义通过审批后由新注册的 body 执行。lease 和卸载时的处理见 [Tool Runtime ABI](agent-spec-tool-runtime-abi.md)。
 
-插件卸载或 Runtime shutdown 遇到 in-flight call 时，只能按契约等待完成、协作取消并写入终止事实，或拒绝开始新调用；不能让旧定义通过审批后由新注册的 body 执行。最终 lease 类型名和超时数值可以在 execution plan 中细化。
+## 5. 请求组装
 
-## 6. ContextManager 的替代
+请求每一步都从 Session Surface 派生模型历史，不存在第二份可变、未持久化的 conversation。顺序是：组装候选，由 LLM Service 创建 PreparedCall，把请求记录写入 Session，通过 durability checkpoint 后才 dispatch 同一个 PreparedCall。
 
-旧 ContextManager 同时拥有 conversation、Prompt、Tools、压缩和 usage，形成运行期 messages 与持久 SessionEvent 两套真相。v2 不保留该所有权模型。
+创建 PreparedCall 之后，调用边界必须用 `try/finally` 管理 activation lease：snapshot append、checkpoint、pre-dispatch abort 或其他异常都 release/cancel；dispatch 后由 stream settle 释放。不能让一次未发出的请求阻塞旧 Adapter 卸载。
 
-新的 Request Assembly 每一步执行：
-
-1. 从 Session Surface 派生模型历史；
-2. 从当前 Agent scope 读取 Prompt、Tool 和 Context contributors；
-3. 形成包含 route、model、messages、system、tools 和 call config 的逻辑 request candidate；
-4. 由 LLM Service 创建 one-shot PreparedCall，解析 exact Adapter registration、model defaults 和 retry policy；
-5. 用 candidate 与 PreparedCall 的 resolved metadata 形成不可变逻辑 request snapshot，并先写入 Session；
-6. 通过 durability checkpoint 后，才 dispatch 同一个 PreparedCall。
-
-步骤 4 之后必须由调用边界用 `try/finally` 管理 activation lease：snapshot append、checkpoint、pre-dispatch abort 或其他异常都 release/cancel；dispatch 后由 stream settle 释放。不能让一次未发出的请求阻塞旧 Adapter 卸载。
-
-Context 仍可以是一个领域概念，但不能再拥有独立、可变且未持久化的 conversation 真相。
-
-## 8. Tool 与 Prompt 公共顺序
+## 6. Tool 与 Prompt 公共顺序
 
 Tool Runtime 固定遵循：捕获 registration、参数验证、pre-policy、Host approval、不可绕过 guard、durability checkpoint、body、post/finalizer、按模型顺序提交 Journal。普通 waterfall hook 不能绕过 Session admission、approval outcome、checkpoint 或 invariant validator。
 
-Context 来源固定按顺序号、再按 id 执行；重复 id 失败。系统提示词各段按层（core、profile、host、agent、plugin）和段内序号排序。请求必须带上用户与工作区规则、Agent descriptor、Skill、工作区事实和 Host 能力清单；不带 v1 的 autonomous handoff，也不另持一份 conversation。
+Context 来源先按顺序号、再按 id 执行，重复 id 会失败。系统提示词按层（core、profile、host、agent、plugin）和段内序号排序。要按模式区分提示来源。[Prompt 插件](../../../packages/context/prompt/src/plugin.ts)在 Chat 中只取用户级规则，不加载工作区规则和 Skill。其他模式按工作目录及禁用设置选择来源。请求从会话视图组装，不另持一份 conversation。
 
 详细契约见：
 
@@ -145,4 +111,4 @@ Context 来源固定按顺序号、再按 id 执行；重复 id 失败。系统�
 
 ## 模块导航
 
-当前目录与包规则见[包规范](agent-spec-package-layout-and-plugin-packaging.md)。Host/Harness/Run 组合与生命周期见[重构决定](agent-harness-host-refactor-decisions.md)，完整生产链见[启动链](agent-spec-dsh-plugin-assembly-and-agent-startup.md)。不再重复未来包清单或旧迁移步骤。
+目录与包规则见[包规范](agent-spec-package-layout-and-plugin-packaging.md)。Host/Harness/Run 组合与生命周期见[重构决定](agent-harness-host-refactor-decisions.md)，完整生产链见[启动链](agent-spec-dsh-plugin-assembly-and-agent-startup.md)。

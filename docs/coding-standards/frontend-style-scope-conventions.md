@@ -1,26 +1,15 @@
 # 前端样式作用域约定
 
-当前 renderer 的 Tailwind 页面切片迁移已完成收口，旧根部 `styles.css` 与 `legacy-*` 分区已经下线。`apps/desktop/src/renderer/styles/index.css` 是唯一全局样式入口，当前导入顺序是：
+桌面渲染端的全局样式从 [styles/index.css](../../apps/desktop/src/renderer/styles/index.css) 导入。实际文件和先后顺序以这个入口为准。颜色、字号、间距和主题遵循[视觉 token 规范](../design-docs/frontend/front-视觉token规范.md)。
 
-```css
-@layer theme, base, chrome, components, utilities;
-
-@import "./tokens.css";
-@import "./tailwind.css";
-@import "./base.css" layer(base);
-@import "./electron.css" layer(chrome);
-@import "./markdown.css" layer(components);
-@import "./diff.css" layer(components);
-```
-
-这意味着全局 CSS 只保留 token、base、Electron chrome、Markdown 和 diff 这几个明确边界。基础 reset 必须显式进入 `base` layer，避免后加载的 `font: inherit` 等规则压过组件里的 `text-*` / `font-*` utility。样式 bug 仍然不能只看 JSX 里的 `className`，还要看最终 computed style 和 matched rules。
+基础 reset 放进 `base` 层，窗口相关样式放进 `chrome` 层，特定内容和组件样式放进 `components` 层。新增全局导入前先明确所属层和允许影响的容器。未分层的 `font: inherit` 等规则可能覆盖组件里的字号和字重，排查时要同时看最终样式与命中的规则。
 
 ## 样式所有权
 
 - 新增或已迁移的 Tailwind 页面，页面布局、按钮、卡片、弹窗和状态样式应由组件文件内的 utility / 局部 class 常量负责。
 - `styles/base.css` 只放低风险的浏览器级基础默认值，例如 box sizing、字体继承、focus outline、滚动条、body 背景；导入时必须使用 `layer(base)`。不要在 base 里给 `button`、`input`、`a` 这类元素设置视觉身份属性。
 - `styles/electron.css` 只服务 Electron chrome、drag / no-drag 和 native-window hit-test 边界；不要把普通页面布局或组件视觉放进去。
-- `styles/markdown.css`、`styles/diff.css` 只服务模型输出、代码和 diff 内容边界；普通 message shell、tool preview、Composer、RightPanel 等样式不应回流到这些文件。
+- Markdown、编辑器、diff、工具结果、Space、轨迹和统计等专用样式只影响各自的容器。普通消息外框、Composer 和右侧面板不借用这些选择器。
 - 旧区域需要 reset 时，必须挂在明确的、尚未迁移的局部容器下。不要新增裸的 `button {}` / `input {}` / `a {}`，也不要用 `.split-view button` 这类覆盖整个工作台的宽泛选择器。
 
 ## 禁止新增的写法

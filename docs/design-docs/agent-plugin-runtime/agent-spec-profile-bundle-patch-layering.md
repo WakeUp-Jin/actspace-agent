@@ -1,6 +1,6 @@
 # Profile / Bundle / Patch 分层规范
 
-> 当前分层。Host/Profile 与可选择的 Harness 组合有不同生命周期；不得把运行中切换选择误写成重启整个 Host。
+Host/Profile 与可选择的 Harness 组合有不同生命周期；不得把运行中切换选择误写成重启整个 Host。
 
 ## 1. 决策摘要
 
@@ -16,81 +16,47 @@ Profile
   → Cordis Loader
 ```
 
-`ResolvedComposition / BootManifest` 是唯一的激活事实源。`cordis.yml` 是组合输入或 Loader transport，不是另一份独立的插件清单。任何 Host、Runtime 或测试 fixture 都不得同时维护第二套生产激活列表。
+`ResolvedComposition / BootManifest` 描述已解析的组合。`cordis.yml` 负责传递加载配置，实际挂载还受 [Boot 输入](../../../packages/core/runtime/src/startup/boot.ts)和可用端口限制。不能只看组合摘要或配置文件推断某个插件已运行。
 
 ## 2. 解决的问题
 
-早期 P1-C 实施前，仓库已有 `@actspace/bundle`、`@actspace/composition` 和 `createProfileComposition()`，但 Boot 同时看 `ResolvedComposition` 和静态 `cordis.yml`。这会产生“digest、diagnostics 和实际 Loader tree 不一致”的风险，也让 Patch 无法完整表达最终启动事实。
-
-现已将 Profile/Bundle/Patch 收敛为唯一解析过程，所有 Host 消费同一份结果；下面规定当前契约。
+Profile/Bundle/Patch 只有一个解析过程，所有 Host 消费同一份结果。Boot 不能一边看 `ResolvedComposition`、一边看另一份静态 `cordis.yml`，否则 digest、诊断和实际 Loader tree 会不一致，Patch 也无法完整表达最终启动事实。
 
 ## 3. 三层定义
 
+类型见 [bundle 包](../../../packages/composition/bundle/src/index.ts)的 `Profile`、`Bundle`、`PatchOperation`。
+
 ### 3.1 Profile
 
-Profile 是命名的运行配方，只选择顺序和覆盖策略：
-
-```ts
-interface Profile {
-  id: string
-  runtimeContract: "actspace.runtime.v2"
-  orderedBundleIds: readonly string[]
-  patch?: Patch
-}
-```
-
-Profile 不包含已激活的 Service 实例，不保存 Host credential，不直接执行模块。
+Profile 是命名的运行配方，只选择 Bundle 顺序（`orderedBundleIds`）和覆盖策略（`patch`）。它不包含已激活的 Service 实例，不保存 Host credential，不直接执行模块。
 
 ### 3.2 Bundle
 
-Bundle 是可审计、可分发的 Entry/Manifest 集合：
-
-```ts
-interface Bundle {
-  id: string
-  version: string
-  manifests: readonly PluginManifest[]
-  provenance: string
-}
-```
-
-Bundle 只描述默认代码、Codec、Behavior、Service、事件、Host capability 和默认 config。一个 Bundle 不能隐式读取另一个 Bundle 的私有配置。
+Bundle 是可审计、可分发的 Entry/Manifest 集合，只描述默认代码、Codec、Behavior、Service、事件、Host capability 和默认 config。它不是运行实例，也不拥有用户配置。一个 Bundle 不能隐式读取另一个 Bundle 的私有配置。
 
 ### 3.3 Patch
 
-Patch 只按稳定 Entry id 操作：
+Patch 只按稳定 Entry id 操作，有 `replace`、`insert`、`replace-config`、`disable`、`remove` 五种，每种都可标 `optional`。
 
-```ts
-type PatchOperation =
-  | { id: string; kind: "replace"; target: string; artifactId: string; manifestEntryId: string; optional?: boolean }
-  | { id: string; kind: "insert"; entry: CompositionEntry; after?: string; optional?: boolean }
-  | { id: string; kind: "replace-config"; target: string; config: JsonValue; optional?: boolean }
-  | { id: string; kind: "disable" | "remove"; target: string; optional?: boolean }
-```
-
-Patch 不做隐式 deep merge，不按 package version、数组位置或 module path 猜目标。required target 缺失直接失败；optional target 缺失记录 skipped diagnostic。
+- 不做隐式 deep merge，也不按包版本、数组位置或模块路径猜测目标。`replace-config` 整对象替换配置。
+- `replace` 只换实现。已关闭或被跳过的槽位替换后仍保持关闭。
+- [应用操作](../../../packages/composition/composition/src/patch.ts)时，必选目标或插入锚点缺失会抛错。
+- 可选目标未找到会向 `patchResults` 写入 `skipped`。可选 `insert.after` 锚点未找到则直接跳过，没有结果项。这两种跳过都不能靠查 `warnings` 来确认。
 
 ## 4. 唯一解析结果
 
 `ResolvedComposition` 保存 Profile/Bundle/manifest、Entry、admission、Patch 结果、Host ceiling、诊断及配置摘要。`BootManifest` 在其上要求 `loaderConfig` 和 `startupRequirements`。准确字段与可选性由 `packages/composition/composition/src/types.ts` 定义，不在文档重复维护另一份接口。
 
-`digest` 必须覆盖 Profile、Bundle identity、Manifest/Entry、Patch results、Service/Codec admission、Host capability ceiling 和最终 Loader config。只读结果创建后不可修改，也不能在 Boot 中重新解析同一输入得到另一份配置。
+[组合摘要](../../../packages/composition/composition/src/compose.ts)的输入是 Profile ID、各 Bundle 的 ID 与版本、解析出的条目、服务和编解码器准入结果、Patch 结果、排序后的 Host 能力、Loader 配置和启动要求。`digest` 不直接覆盖完整 Manifest。后续 Boot 合并的禁用项与 Host 产物替换不在此摘要的覆盖范围内。只读结果创建后不可修改，也不能在 Boot 中重新解析同一输入得到另一份配置。
+
+实际排查时还要检查两份禁用列表。
+
+- `disabledHostEntries` 作用于 Host 清单。Boot 校验 ID，缺少方法端口时会补入工作区和连接条目，缺少订阅凭据端口时会补入订阅组。
+- `disabledHarnessEntries` 汇合工具补丁禁用项、缺必需能力的可选项，以及 Host 的 `disabledPlugins`。未传后者时取清单中默认关闭的 Harness 条目。主 Agent 形态随可用条目调整。
 
 ## 5. 组合顺序和单调性
 
-```mermaid
-flowchart TD
-  P[Profile] --> B[Ordered Bundles]
-  B --> PP[Profile Patch]
-  PP --> HP[Home Patch]
-  HP --> IP[Invocation Patch]
-  IP --> C[Host Capability Ceiling]
-  C --> R[ResolvedComposition]
-  R --> M[BootManifest]
-  M --> L[Cordis Loader]
-```
-
-固定顺序：
+固定顺序（流程见第 1 节）：
 
 1. 读取 Profile 并展开 `orderedBundleIds`。
 2. 校验 plugin id、Entry id、manifest schema 和 Bundle provenance。
@@ -105,8 +71,8 @@ flowchart TD
 - Loader 再读取一份未经过 composer 的生产插件列表；
 - Host 根据自己的数组顺序补装 core plugin；
 - Patch 绕过 required capability 或 frontend ceiling；
-- 修改已被 Run 固定的组合实例；Host/codec 变更仍需兼容检查与重启；
-- 为 CLI、Desktop、测试各维护不同的默认 Profile 事实。
+- 通过启动补丁直接改写已发布的组合。Harness 的运行期更新另走第 10 节的接口。
+- 为 CLI、桌面管理的服务或测试分别维护生产插件表。
 
 ## 6. `cordis.yml` 的定位
 
@@ -122,13 +88,14 @@ flowchart TD
 Host 先声明 capability ceiling，再由 Composer 做 admission：
 
 ```text
-required capability 缺失 → required Entry 启动失败
-optional capability 缺失 → Entry skipped + diagnostic
-frontend.required=true   → 固定 renderer 不支持时启动失败
+host.required 缺项 + 必选 Entry → 启动失败
+host.required 缺项 + 可选 Entry → 跳过该条目
+host.optional 缺项 → 不因此禁用整个条目，按插件约定降级
+frontend.required=true   → 组合阶段固定前端不支持时，必选条目失败，可选条目告警并跳过
 frontend.required=false  → 忽略并告警，不执行插件前端代码
 ```
 
-Host ceiling 是单调上界：Invocation Patch 可以禁用能力，不能添加 `browser`、`credential`、`filesystem.write` 或 renderer 等 Host 未提供的能力。
+[Harness 兼容检查](../../../packages/composition/composition/src/harness-compatibility.ts)单独校验参与装配的条目，要求插件前端时直接拒绝。Host 能力上限只能收紧，补丁不能授予 Host 未提供的能力。
 
 ## 8. Service / Codec admission
 
@@ -158,46 +125,37 @@ Runtime Boot
 
 Host 消费 Profile Context
   ├─ headless.runner：单次任务
-  └─ desktop.app：Desktop 会话应用操作
+  └─ host.application：独立服务向 Desktop、Web 等客户端提供协议操作
 ```
 
 组合事实保持不可变；启动结果只持有 Context、root、manifest、state/diagnostics、restart 通知与 shutdown，不持有通用 Session/run API。Context 可由受信任的同进程调用方使用，不跨 IPC/renderer。唯一生产 BootedRuntimeProfile 的边界见 [Runtime 文档](agent-target-runtime-architecture.md)。
 
 ## 10. 简单 Patch 与组合切换
 
-Patch 是定义变换：旧定义应用差异后产出完整新定义。启动时按完整新定义装配；运行中生效时只有一种做法，对比前后的条目表，只重启变了的条目（原地替换），时机见[修改流程与生效](../自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md) 2.6。
+Patch 将旧定义变为完整的新定义。校验通过后，启动时挂载和运行中更新分别处理。
 
-1. Host/Profile 基底保持运行，提供稳定服务和能力上界。
-2. 新定义引用固定产物，验证服务、事件、codec 与 Host 能力契约。
-3. 启动时装配失败保留上一级选择；运行中原地替换失败，整组换回替换前的条目表。
-4. 每份 Harness（每个名册 Agent 一份，没有归属的会话用底座 `main`）运行中只有一代。工具插件马上替换；内核等其它 Harness 插件等没有任何租约时才替换，所以进行中的 Run 不会看到它们变化。
-5. 同一 Session 的下一次运行不必新建会话；子 Run 沿父 scope 使用同一代。
+### 启动选择与失败范围
 
-Host 插件、事件 codec、共享服务和 Host 契约不在线替换，走受控重启。机制实验留在 cordis-adapter 测试，不能作为生产能力承诺。
+1. [启动器](../../../packages/composition/boot/src/launcher.ts)读取 `approved.json`，按 `pending → approved → last-good → builtin` 选择可用候选，跳过缺失或标记为已崩溃的提交。关闭自定义插件时直接使用内置组合。批准状态损坏时移走损坏文件并退回内置组合。
+2. [Harness Control](../../../packages/harness-evolution/harness-control/src/service.ts)基于内置定义装配选中的补丁。`pending` 失败交回启动流程处理。其他层级可跳过失败的包及受影响的依赖者并重试，剩余覆盖仍失败时可以仅挂载内置组合。查 `startupReport` 确认实际跳过的包与回退原因。
+3. [选择日志](../../../packages/harness-evolution/harness-control/src/selection-store.ts) `selections.jsonl` 记录执行版本。重新挂载时，实际 `executionDigest` 与该 ID 的最新记录一致就复用 revision，变化才追加启动记录。该日志无法打开会阻断所有 Harness，只有 `STORE_LOCKED` 会在重试启动时重新尝试打开。
+4. `main` 底座挂载失败阻断 `main`。其他 Agent 的 Harness 独立装载，失败后可在之后的 `ensure` 或 `acquire` 重试。检查 `inspect().blocked` 和诊断时区分全局错误与单个 ID 的错误。
 
-Host Profile、codec 读取规则或基底服务变化走受控重启和兼容检查；不可在线改变历史解码。未来自进化先作用于 Harness，当前不提供源码自改工具或自进化控制流程。
+### 代次、租约与原地更新
 
-## 11. 验收标准
+[代次管理器](../../../packages/composition/boot/src/harness-generations.ts)对同一个 ID 只保留一个当前代。已有租约时不能卸载，已经挂载时不能再恢复另一代。`main` 随服务重启重新挂载，其他 Harness 可以空闲卸载后重新挂载。子 Run 沿父 Scope 确定同一代，另取独立租约。
 
-1. CLI run、Desktop 和 fixture Boot 均从同一 `ResolvedComposition/BootManifest` 进入 Loader。
-2. `digest` 能检测 Profile、Bundle、Patch、Host ceiling 或 loader config 的任一变化。
-3. required/optional capability、frontend、Service conflict、Codec discovery 和 Patch target 行为有测试。
-4. 生产默认路径不使用 `serviceValues`、手工 core activation 或第二份插件列表。
-5. `cordis.yml` 的 authoring/transport 角色在文件和 diagnostics 中可识别。
-6. Host 重启边界、原地替换失败换回旧条目表、空闲后才替换有 contract tests。
-7. CLI 单次无头 `run` 的 boot → submitTask → Run settlement → flush → dispose 回归通过。
+`applyInPlace` 在当前代替换变化项。成功时保留 `generationId`，推进 revision。正在执行的 Loop 保持原实例。若选择日志追加失败，会尝试恢复原条目表，应检查失败诊断。外部副作用无法靠替换条目撤销。
+
+[生效时机判定](../../../packages/harness-evolution/harness-repo/src/composition.ts)取整组变更中最晚的时机。普通工具按 `next-step` 在后续步骤可见。内核、上下文来源、插件编写插件自身和提供其他插件所依赖服务的条目等到 `idle`，即该 Harness 没有租约。Host 条目要求 `restart`。codec、共享服务和 Host 契约变化须经兼容检查与重启。审批见[修改检查与上线](../自进化的方案设计/V4-02-自我改进-修改检查与上线.md)，底层接口见[修改流程与生效](../自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)。
 
 ## 12. 回退和非目标
 
-P1-C 不迁移 Session 数据、不改 Tool executor、不实现 CLI chat、不增加动态插件沙箱或远程下载。若 Loader 暂时只能接收文件路径，回退到 Boot 生成受控 transport 文件；不能回退到第二套 `activate()` 业务激活协议。
+不用 Patch 迁移 Session 数据或替换正在执行的 Loop。Loader 如需文件，Boot 提供受控配置，业务层不另行维护激活列表。
 
 ## 13. 参考
 
 - [DSH 风格 Runtime 插件组装规范](agent-spec-dsh-plugin-assembly-and-agent-startup.md)
 - [插件 Runtime ABI](./agent-spec-plugin-runtime-abi.md)
-- [核心 Service 分层规范](./agent-spec-package-layout-and-plugin-packaging.md)
-- `packages/composition/bundle/src/index.ts`
-- `packages/composition/composition/src/compose.ts`
-- `packages/core/runtime/src/profiles/composition.ts`
-- `packages/core/runtime/src/startup/boot.ts`
-- `apps/cli/src/runtime-v2/host-adapter.ts`
+- [包结构与插件包规范](./agent-spec-package-layout-and-plugin-packaging.md)
+- 源码入口：`packages/composition/composition/src/compose.ts`、`packages/core/runtime/src/profiles/composition.ts`、`packages/core/runtime/src/startup/boot.ts`

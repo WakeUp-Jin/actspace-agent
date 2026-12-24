@@ -1,6 +1,6 @@
 /**
  * Markdown 里“文件路径”的识别与解析，「文档」编辑器和聊天区共用。
- * 规则见 front-Markdown编辑与渲染规范.md §8 与 front-聊天区Markdown渲染规范.md §5.1。
+ * 规则见 front-Markdown编辑与渲染规范.md「文中路径与链接」与 front-聊天区Markdown渲染规范.md「路径与链接」。
  * 纯函数，不依赖 React 和宿主。
  */
 

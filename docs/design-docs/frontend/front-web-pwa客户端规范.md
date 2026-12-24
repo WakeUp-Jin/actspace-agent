@@ -2,7 +2,7 @@
 
 `apps/web` 是 ActSpace 的手机端：一个网页，手机浏览器打开，用来给服务器上的 Agent 发指令、看回复、做审批。它是一个轻的终端，不做代码 diff、文件下载、编辑这些复杂功能，复杂工作回桌面端。
 
-> 状态：**V2 已实现**（2026-12-02 用户确认本文和执行计划，2026-12-03 实现并通过浏览器验收，iPhone 真机待验）。这一版是 [种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md) 第 2 节的 V2。界面方向选的是「甲 延续桌面端」，审批卡选的是「甲-3 主次分开」，视觉以已实现的 `apps/web` 为准，三份设计稿已删除。真机步骤见 `docs/todo.md`「手机端 V2 的真机验收」。
+手机端是[种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md)第 2 节的客户端。视觉以已实现的 `apps/web` 为准。iPhone 真机还没验过，步骤见 `docs/todo.md`「手机端 V2 的真机验收」。
 
 ## 1. 目标
 
@@ -14,17 +14,9 @@
 
 ## 2. 范围
 
-| 做 | 说明 |
-| --- | --- |
-| 连接服务器 | 粘贴连接码，或者手填地址和配对码；配对后自动恢复连接 |
-| 多台服务器 | 存多台，全部保持连接；列表顶部切换当前服务器 |
-| 会话列表 | 当前服务器的未归档会话，状态排序；底部输入框直接新建会话 |
-| 会话页 | 用户消息、回复（Markdown）、思考摘要、折叠的工具组、错误；运行中实时看回复 |
-| 输入框 | 多行输入；发送，运行中变停止；运行中发送会排队，可撤回；模型和权限模式收在一个小菜单里 |
-| 审批 | 本会话的审批是对话里的卡片；别的会话（包括别的服务器）的审批从底部弹出 |
-| 设置 | 服务器列表（看地址、改名、断开并移除）、添加服务器、外观三态 |
+做的事：连接并配对多台服务器、会话列表、会话页、输入框、审批、很小的设置，各页规则见第 5–7 节。
 
-**不做**（V1 已有的也去掉）：
+**不做**：
 
 - 代码 diff 卡片、产物下载、用量胶囊和本轮用量弹窗、上下文用量环。
 - 新建会话时选工作区、选模型、选模式：新会话一律用服务器默认。
@@ -36,44 +28,26 @@
 
 ## 3. 架构
 
-```text
-手机浏览器
-  ① 打开网页  ──▶  静态服务器（任意一台，http://S/）   放 apps/web 的构建产物
-  ② 网页直连  ──▶  服务器 A 的 Agent   ws://A:4317/rpc
-              ──▶  服务器 B 的 Agent   ws://B:4317/rpc
-              ...
-```
-
-- 网页从哪下载，和它连哪台 Agent，是两件分开的事。第 ② 步是手机浏览器自己直接连每台服务器的 IP 和端口，不经过静态服务器，也不经过中转。
+- 网页来源与 Agent 地址分别配置：网页放在静态服务器或配置了 `webRoot` 的 Host 上，浏览器直连每台服务器的 `/rpc`。
 - 每台服务器一个 `HostClient`（`@actspace/client/host`，传浏览器 `WebSocket`），各自配对、恢复、重连。
-- 协议不变，用 V1 已有的方法：`host.hello`、`auth.pair`、`auth.resume`、`host.describe`、`host.observe`、`sessions.list / create / observe / unobserve / page / output / update`、`tasks.submit / command`、`approvals.decide`。不加新方法。
-- 复用的共享包和 V1 一样：`@actspace/shared/host-protocol`（含 `parseConnectionCode`）、`runtime-v2`、`@actspace/client/sessions`、`@actspace/client/live`。不复用桌面端的 bridge 层，不深引用别的 app 的源码。
+- 只用 Host 已有的协议方法：`host.hello`、`auth.pair`、`auth.resume`、`host.describe`、`host.observe`、`sessions.list / create / observe / unobserve / page / output / update`、`tasks.submit / command`、`approvals.decide`。不加新方法。
+- 复用的共享包：`@actspace/shared/host-protocol`（含 `parseConnectionCode`）、`runtime-v2`、`@actspace/client/sessions`、`@actspace/client/live`。不复用桌面端的 bridge 层，不深引用别的 app 的源码。
 
-### 3.1 必须用 http
+### 3.1 连接协议与浏览器能力
 
-服务器上的 Agent 只有明文 `ws://`（加密在 V4）。浏览器不允许 `https://` 打开的页面连 `ws://` 地址，所以**网页也用 `http://` 打开**（`http://IP:端口` 或 `http://域名`）。
+[地址解析](../../../apps/web/src/connection/host-link.ts)将无协议地址、`http:` 和 `ws:` 归到 `ws:`，将 `https:` 和 `wss:` 归到 `wss:`。路径规范为 `/rpc`，拒绝 URL 凭据、查询、片段和其他路径。默认明文连接不加密。通过 HTTPS 部署页面时应连接配置了 TLS 的 WSS 入口。Host 的监听方式、证书和暴露范围见[独立 Host](../agent-plugin-runtime/agent-host-guide.md)。
 
-用 http 的代价，写进连接页和设置页的说明：
+- 生产环境只在浏览器提供安全上下文且支持时注册 Service Worker。受信任的回环地址和普通局域网 HTTP 页面表现可能不同，见第 9 节。能加载应用外壳也不代表可以离线读会话或接收系统推送。
+- [提交 ID](../../../apps/web/src/sessions/random-id.ts)使用 `crypto.getRandomValues`。剪贴板按能力检测，复制可退到选中文本框再执行复制，无法读取时用手动粘贴。
+- 静态服务器需让会话地址可直接打开和刷新。部署时核查前端路由回退、实际 WebSocket 入口和网页来源。
 
-- 连接没有加密，同一网络里的人能看到内容和凭据。公网服务器用安全组只放行自己的 IP。
-- 浏览器不让 http 页面注册 Service Worker，所以没有推送、没有离线外壳。网页开着时，审批在页面里弹出；关掉后要等下次打开才看到。
-- http 页面不是安全上下文，浏览器还会拿掉 `crypto.randomUUID` 和剪贴板 API：提交 ID 用 `crypto.getRandomValues` 生成；复制用 `execCommand`；连接页的「粘贴」按钮只在能读剪贴板时显示，http 下长按输入框粘贴。
-- 静态服务要把不存在的路径回退到 `index.html`，会话地址才能直接打开和刷新（开发部署脚本自带，nginx 用 `try_files`）。
-- 「添加到主屏幕」仍可用（iOS 按 manifest 和 `apple-mobile-web-app-capable` 全屏打开；安卓是一个快捷方式）。
+## 4. 服务器与授权
 
-以后要 https：每台 Agent 配证书（或者前面加反代），网页和 Agent 都换成 https / wss，推送和 Service Worker 再回来。这一版不做。
+### 4.1 来源和配对
 
-## 4. 服务器这一边要改的
+[配置](../../../packages/host/agent-host/src/config.ts)接受完整的 HTTP / HTTPS 来源或 `*`。服务器种子默认写入 `["*"]`，手动与 Desktop 启动过滤通配符。具体默认值以[启动配置](../agent-plugin-runtime/agent-host-guide.md)为准。
 
-### 4.1 不限制网页来源，只靠配对挡人
-
-现在 Agent 只接受 `allowedOrigins` 里写明的 `https://` 网页来连（回环地址的 http 例外），单独部署的 http 网页会被拒绝。改成：
-
-- `allowedOrigins` 可以写 `"*"`，意思是任何网页都能发起连接；也可以写具体的 `http://` 或 `https://` 来源。`config.ts` 的校验和 `server.ts` 的 `isAllowedOrigin` 各改一处。
-- 种子安装（`actspace-agent`）生成的配置默认写 `"allowedOrigins": ["*"]`。V1 只装在测试服务器上，重装即可，不做旧配置迁移。
-- 桌面端 Host（`host serve`）的默认不变。
-
-为什么不限来源也安全：连接后必须先配对（8 位配对码，只有在服务器上执行 `pair` 才会生成，10 分钟有效、只能用一次、输错 5 次作废），之后每个浏览器用自己的设备凭证 `auth.resume`。凭证在网页的 `localStorage` 里，不是 cookie，别的网站发起连接也拿不到它，所以来源检查只是多一道门，不是唯一的门。用户想更严，可以把 `"*"` 换成自己网页的地址。
+[服务端](../../../packages/host/agent-host/src/server.ts)对带 Origin 的升级请求检查允许来源。无 TLS 时还接受 HTTP 回环来源。通配允许任意网页尝试连接，不能代替来源限制或传输加密。连接后仍须配对或用该浏览器保存的设备凭据恢复。凭据按网页来源隔离，保护和撤销见[安全约束](../../SECURITY.md)。
 
 ### 4.2 只当「手」的服务器
 
@@ -84,27 +58,22 @@
 
 连接后收到 `settingsChanged` 且变更包含 `models` 时，只重新读取这台服务器的 `host.describe`。角色、模型菜单和新建会话使用同一份结果。模型增减无需刷新页面，保留已有会话订阅、运行状态、审批和设备上的名字。
 
+只当手的服务器仍加载只读的统计插件（`stats-read-model`），模型可用的 `stats-query` 工具不加载。
+
 ### 4.3 开发部署脚本
 
-开发阶段不发 npm。加一个脚本：本机执行 `pnpm release:agent-cli` 打包，`scp` 三个 tgz 到指定的 ssh 别名，在服务器上用安装脚本的本地包模式安装或升级。网页也有一条：`pnpm --filter @actspace/web build` 后把 `dist/` 传到指定服务器的目录，用任意静态服务（如 nginx）提供。具体命令写进执行计划。
+开发阶段不发 npm。Agent 用 `pnpm deploy:dev:agent <ssh 别名>`、网页用 `pnpm deploy:dev:web <ssh 别名>` 部署到服务器，参数和步骤见 [`apps/web/README.md`](../../../apps/web/README.md)。
 
 ## 5. 连接与配对
 
-**连接页**：标题「连接到你的 Agent」，一个输入框粘贴连接码（`actspace://IP:端口/XXXX-XXXX`，能读剪贴板时右侧有「粘贴」按钮，见 3.1），下面「或手动填写」：服务器地址（`IP:端口`）和配对码两个输入框；一个「连接」按钮。底部一行小字：「连接未加密，只在信任的网络或自己的服务器上使用」。
+**连接页**：标题「连接到你的 Agent」，一个输入框粘贴连接码（`actspace://IP:端口/XXXX-XXXX`，能读剪贴板时右侧有「粘贴」按钮，见 3.1），下面「或手动填写」：服务器地址（`IP:端口`）和配对码两个输入框；一个「连接」按钮。底部是固定提示，即使手填了 TLS 地址仍显示「连接未加密，只在信任的网络或自己的服务器上使用」。
 
-- 连接码用 `parseConnectionCode` 解析，得到地址和配对码；手填时地址补上 `ws://` 和 `/rpc`，配对码用 `normalizePairCode` 整理。
+- 连接码经 `parseConnectionCode` 解析。Web 支持直连码（WS），拒绝 SSH 码。手填地址按第 3.1 节规范化，需要 TLS 时显式填 `wss://` 或 `https://`。配对码经 `normalizePairCode` 整理。
 - 依次 `host.hello`、`auth.pair { code, name }`（`name` 默认「浏览器 · 系统」，如「Safari · iPhone」）、`host.observe`、`host.describe`。先订阅再读模型，避免配对期间漏掉设置变更。成功后存入服务器列表，设为当前服务器，进入会话列表。
 - 第一次打开（列表为空）直接是连接页；之后从设置页或服务器切换面板的「添加服务器」进入，左上角有返回。
 - 同一台服务器（`hostId` 相同）再配对一次，替换旧记录，不重复添加。
 
-**存储**（`localStorage["actspace.web.hosts"]`，沿用 V1 的结构，`hosts` 现在可以有多项）：
-
-```ts
-type SavedHost = { hostId: string; deviceId: string; url: string; token: string; name: string; pairedAt: string };
-type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
-```
-
-`name` 默认取 `host.describe().hostName`，用户在设置里改名只改这里，不改服务器。
+**存储**：`localStorage["actspace.web.hosts"]`，结构见 [`saved-hosts.ts`](../../../apps/web/src/connection/saved-hosts.ts)，可存多台，`activeHostId` 记当前服务器。`name` 默认取 `host.describe().hostName`，用户在设置里改名只改这里，不改服务器。
 
 **保持连接**：网页打开时，列表里每台服务器都连上并 `auth.resume`（校验返回的 `hostId`），再 `host.observe` 订阅审批和运行状态。断线按 1s、2s、4s…最长 30s 退避重连；页面回到前台或网络恢复时立即重连一次。网页在后台时浏览器可能断开连接，回到前台重连后重新拉审批和列表。
 
@@ -114,7 +83,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 | --- | --- |
 | 连接码格式不对 | 输入框下方「这不是连接码，应该像 `actspace://1.2.3.4:4317/K7QD-M2XP`」 |
 | 配对码错误、过期或已作废 | 「配对码无效或已过期，请在服务器上运行 `actspace-agent pair` 重新生成」 |
-| 地址连不上 | 「连不上 `<地址>`：确认服务器上 Agent 在运行、端口已放行，并且这个网页是 http 打开的」 |
+| 地址连不上 | 显示地址和排查提示。`hosts-store.ts` 的提示仍是检查网页是否用 http 打开，排查时还需对照实际 TLS、端口和允许来源，不能据此要求用户降级 |
 | 被限流 | 「尝试太频繁，请一分钟后再试」 |
 | 设备被撤销（关闭码 4003 或 `REVOKED`） | 这台服务器标记为「已被移除」，凭证删除；列表和设置里显示「这台设备已在服务器上被移除，重新配对后才能用」 |
 | 凭证失效（`UNAUTHENTICATED`） | 同上，文案「登录已失效，请重新配对」 |
@@ -135,7 +104,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
   | 已完成 | 上次运行结束后这台设备还没打开过 | 墨色「已完成」，标题加粗 | 工作区名 |
   | 空闲 | 其余 | 灰「空闲」 | 工作区名 |
 
-  「已完成」沿用 V1 的未读记录（本机 `localStorage` 记每个会话最后一次查看时的 `updatedAt`）。Host 的会话列表没有「最后一句回复」或「正在做什么」，这一版摘要只用已有数据，不给 Host 加字段。
+  「已完成」靠未读记录判断（本机 `localStorage` 记每个会话最后一次查看时的 `updatedAt`）。Host 的会话列表没有「最后一句回复」或「正在做什么」，摘要只用已有数据，不给 Host 加字段。
 - **底部输入框**：占位「给 Agent 一个新指令，发送即新建会话」，下方小字「当前服务器名 · 服务器默认」。发送：`sessions.create`（用服务器默认工作区和默认 Agent），再 `tasks.submit`，然后进入会话页。创建中输入框显示「正在创建会话…」，失败时草稿保留、在输入框上方显示原因。
 - 列表中的新指令草稿、创建中状态和错误按服务器配对分开，只保留在当前列表内。切换服务器后，之前创建会话的回包不会跳回旧服务器或清空当前草稿。
 - **空状态**：「还没有会话，在下面写一句话开始」。服务器断开时列表保留上次的内容并变淡，顶部一条「已断开，正在重连…」。
@@ -158,19 +127,19 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 - 圆角 18 的卡片，浮在底部，避开键盘和安全区。上面是多行文本，最多长到 6 行后内部滚动；下面一行左侧是模型和权限的小胶囊（显示「服务器默认」或当前模型名），右侧圆形主按钮。
 - **主按钮**：有文字是发送（墨色实心向上箭头）；没文字且正在运行或等审批时是停止（墨色实心方块，`tasks.command { op: "stop" }`）；其余置灰。手机上回车换行，只能点按钮发送；宽屏回车发送、Shift+回车换行。
 - **运行中发送**：Host 自动排队。排队的消息显示在输入框上方的小托盘里，每条一行，右侧「撤回」（`tasks.command { op: "cancel" }`）。
-- 断线时保留已有队列，禁用「撤回」和「继续发送」。重连后恢复可用，已暂停的队列仍需手动继续。
-- 输入文字且可以提交时，任务运行中或队列暂停且仍有待发任务，主按钮提示「加入队列」。暂停但已清空时提示「发送」，由 Host 自动继续。
+- 断线时保留已有队列，禁用「撤回」和「继续发送」，重连后恢复可用。队列暂停时，即使已清空也显示「队列已暂停」和「继续发送」。
+- 有文字可提交时，运行中或暂停且有积压，主按钮提示「加入队列」，暂停的队列仍要手动继续。暂停但没有积压、也没有活动运行时提示「发送」，Host 接纳新消息时一并解除暂停。规则见[任务生命周期](../agent-plugin-runtime/agent-task-run-lifecycle.md)。
 - **小菜单**（点左下胶囊，从输入框上方弹出。横屏或键盘压缩可视高度时，菜单可以内部滚动，首尾选项都能触达。再次点胶囊、点外部或按 Esc 关闭，未确认的完全权限不生效）
   - 模型：第一项「跟随服务器（默认模型名）」，下面是 `host.describe().models`。选择调用 `tasks.command { op: "configure", configuration: { model } }`；选「跟随服务器」发 `model: null`（省略是保留，null 是清除）。只有用户选择时才发，打开、刷新、切换会话都不写配置。
   - 权限模式：自动 / 替我审批 / 完全权限（`default` / `auto-review` / `full-access`），文案和桌面端 `permissionModeLabel` 一致，每项一句说明。切到完全权限前二次确认，取消时不发请求。确认后调用 `sessions.update { sessionId, patch: { permissionMode } }`，成功后刷新会话，显示服务器返回的权限。失败时保留原状态并提示，不自动重试。`expectedRevision` 只用于修改 Agent 模式 `mode`。
 - **占位**：「继续补充，或等它做完…」（运行中）/「继续追问…」（空闲）/「告诉 Agent 应该怎么做…」（刚拒绝了审批，并自动聚焦）/「等待审批…」（等审批，输入框可用）/「已断开，正在重连…」（不可发送，草稿保留）。
-- 草稿按服务器和会话存 `sessionStorage`。收到发送回执时只清除提交的原文，保留等待期间新输入的文字。用 `crypto.getRandomValues()` 生成 `tasks.submit` 的 `submissionId`，同一条消息重试沿用。
+- 草稿按服务器和会话存 `sessionStorage`。收到发送回执时只清除提交的原文，保留等待期间新输入的文字。`tasks.submit` 的 `submissionId` 用 `crypto.getRandomValues()` 生成。回执未知时，在当前页面重试同样的正文（去首尾空白后比较）沿用原 ID，断线重连后也一样。刷新页面后不沿用。
 
 ### 6.4 切换服务器
 
 点列表页的服务器胶囊，从底部弹出面板「服务器」（右上「管理」进设置）：
 
-- 每台一行：当前的那台左侧打勾；名字 + 地址（等宽小字）；右侧状态，按「N 个等你」>「已连接 · N 个运行中」>「已连接」>「重连中」>「连不上 · 时间」>「没配模型」>「已被移除」显示一项。连不上和已被移除的行变淡，点「连不上」的行立即重连一次。
+- 每台一行：当前的那台左侧打勾；名字 + 地址（等宽小字）；右侧状态只显示一项（`host-status.ts`）：凭证已清的显示「已被移除」，优先于其他；其次「N 个等你」；已连接时，只当手的显示「没配模型」，其余显示「已连接」或「已连接 · N 个运行中」；失败显示「连不上 · 时间」；其余是「连接中」或「重连中」。连不上和已被移除的行变淡，点「连不上」的行立即重连一次。
 - 点别的服务器：切换当前服务器，面板关闭，列表换成那台的会话。当前服务器记在 `activeHostId`。
 - 最下面「＋ 添加服务器」进连接页。
 
@@ -178,7 +147,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 - 服务器一组：列出全部服务器（同 6.4 的行，右侧箭头），点进去是服务器详情：名字（可改）、地址、本设备名、状态、配对时间，底部「断开并移除」（二次确认在页面里做，确认文案「移除后这个网页不再连这台服务器。服务器上的设备记录要用 `actspace-agent revoke` 删除。」）。下面「＋ 添加服务器」。
 - 外观一组：跟随系统 / 浅色 / 深色分段控件。
-- 最下面一行小字：「ActSpace 手机端 · 网页版本号 · 连接未加密，只在信任的网络使用」。
+- 底部同样使用固定的明文警告「ActSpace 手机端 · 网页版本号 · 连接未加密，只在信任的网络使用」。
 
 ### 6.6 界面出错
 
@@ -188,14 +157,14 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 ## 7. 审批
 
-样式是「甲-3 主次分开」，两处出现，同一个卡片组件。
+两处出现，同一个卡片组件。
 
 **卡片内容**（从上到下）：
 
 1. 头行：琥珀盾牌图标 +「需要你的审批」，右侧服务器图标 + 服务器名（在底部面板里不显示头行，见下）。
 2. 中文动作标题：按资源显示「运行命令」「修改文件」「删除文件」「读取文件」，其他工具以工具名兜底，不把 Host 的原因句用作标题。
 3. 命令块（命令类）：等宽字体，`$ ` 提示符，浅灰底。超过 8 行时只显示前 4 行和后 2 行，中间「… 省略 N 行」，下方「查看完整命令」点开展开。文件类显示路径。
-4. 命令块下方先显示模型给这条命令写的执行目的（`intent`，工具块上有就用，没有就和命令一样从会话的工具调用取回，对话里和底部面板同一条路；同样经 `getApprovalReasonNotes` 过滤，与某条规则理由相同时只显示一次），再显示自定义规则理由（灰色小字，可换行，保持原文和顺序）；通过 `@actspace/shared` 的 `getApprovalReasonNotes` 过滤通用英文确认句和已知冗余提示，不翻译或丢弃未知原因。随后照旧显示执行环境和影响，如「出沙箱执行 · 需要 root」「会删除文件」（知道时才显示）。
+4. 命令块下方先显示模型给这条命令写的执行目的（`intent`，工具块上有就用，没有就和命令一样从会话的工具调用取回，对话里和底部面板同一条路；同样经 `getApprovalReasonNotes` 过滤，与某条规则理由相同时只显示一次），再显示自定义规则理由（灰色小字，可换行，保持原文和顺序）；通过 `@actspace/shared` 的 `getApprovalReasonNotes` 过滤通用英文确认句和已知冗余提示，不翻译或丢弃未知原因。随后显示执行环境和影响：「出沙箱执行」或「会删除文件」，知道时才显示。
 5. 按钮行：左侧文字按钮「本会话都允许」（只有 Host 给了授权建议时才显示）；右侧两个胶囊按钮「拒绝」（描边）和「允许一次」（墨色实心）。卡片内 32px 高，底部面板里 38px 高。拒绝不用红色。
 
 **按下之后**：调用 `approvals.decide`；请求期间按钮不可用、被点的按钮转圈；成功后卡片换成一行灰字「已允许一次」「已允许本会话」「已拒绝」；失败恢复可用，卡片下方显示原因。拒绝后输入框占位变「告诉 Agent 应该怎么做…」并聚焦，用户写的话随下一条消息发给 Agent。
@@ -214,9 +183,9 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 审批数据来自每台服务器 `host.observe` 的 `approvals` 快照和事件，以及当前会话 `sessions.observe` 的快照。
 
-## 8. 视觉（甲 延续桌面端）
+## 8. 视觉
 
-- 颜色、字号、圆角全部来自 `apps/web/src/styles/tokens.css`（从桌面端 `tokens.css` 复制的 `--act-*`，文件头写来源）。V1 的「轻玻璃」材质整套去掉：不用 `backdrop-filter`，不用玻璃描边；用桌面端的发丝边框（1px `line`）、灰阶分层（`bg` / `surface` / `subtle`）。
+- 颜色、字号、圆角全部来自 `apps/web/src/styles/tokens.css`（从桌面端 `tokens.css` 复制的 `--act-*`，文件头写来源）。延续桌面端：不用 `backdrop-filter`，不用玻璃描边；用桌面端的发丝边框（1px `line`）、灰阶分层（`bg` / `surface` / `subtle`）。
 - 主按钮墨色（浅色是近黑底白字，深色是近白底黑字）；翡翠绿只用于「运行中」「已连接」；琥珀只用于「等你审批」；红只用于错误和「连不上」。
 - 字体用系统字体；正文 15px，列表标题 15px，小字 11.5–13px，代码 12.5px 等宽。圆角：卡片 12、按钮 8、输入框 18、底部面板 18、胶囊 999。
 - 可点区域不小于 44×44px（小按钮靠外边距补足点击区）。
@@ -224,10 +193,10 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 
 ## 9. 布局与 PWA
 
-- `< 1024px` 单栏；`≥ 1024px` 两栏：左栏 360px 是会话列表，右栏是会话页（沿用 V1）。宽屏下底部面板改成居中对话框，宽 420px。
+- `< 1024px` 单栏；`≥ 1024px` 两栏：左栏 360px 是会话列表，右栏是会话页。宽屏下底部面板改成居中对话框，宽 420px。
 - 跨过单栏与双栏的断点时，当前会话或首页列表不重新挂载。网络断开期间也保留已经加载的正文、队列与草稿。
 - 高度用 `100dvh`；输入框聚焦时用 `visualViewport` 保持在键盘上方；顶栏和输入框避开 `env(safe-area-inset-*)`。
-- manifest、图标、`apple-mobile-web-app-capable`、`theme-color` 沿用 V1。生产构建只在安全上下文（`window.isSecureContext`）里注册 Service Worker。受信任的 HTTP 回环地址可缓存页面和提示升级，普通局域网 HTTP 来源不注册。恢复连接后才加载服务端会话。
+- manifest、图标、`apple-mobile-web-app-capable`、`theme-color` 都有。生产构建只在安全上下文（`window.isSecureContext`）里注册 Service Worker。受信任的 HTTP 回环地址可缓存页面和提示升级，普通局域网 HTTP 来源不注册。恢复连接后才加载服务端会话。
 - 首次安装缓存页面、脚本和样式，不重载正在使用的页面，确保输入不被清空。更新时「有新版本」常驻提示提供「刷新」和「关闭提示」。关闭只收起提示，不触发页面重载。页面下次打开时，如更新仍在等待，可以再次选择刷新。
 
 ## 10. 安全
@@ -236,37 +205,13 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 - 设备凭证等于那台服务器的完整访问权，存在 `localStorage`：网页不加载任何第三方脚本；Markdown 不渲染 HTML；不用 `dangerouslySetInnerHTML`（代码高亮除外，只用转义后的文本）。
 - 不在浏览器保存模型 Key。设备管理在服务器上：`actspace-agent devices` 查看，`actspace-agent revoke` 撤销，撤销后网页立刻断开并显示「已被移除」。
 - CSP 写在 `index.html` 的 `<meta http-equiv="Content-Security-Policy">` 里，静态服务器不用另配：`default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'`（`connect-src` 放行 `ws:` 是因为要连任意服务器）。部署说明写进 `apps/web/README.md`。
-- 明文连接的风险写在连接页和设置页（见 5、6.5）。
+- 连接页和设置页的明文提示不随实际协议切换，不能用它判定连接是否加密。按第 3.1 节核对目标和部署，相关文案见[待处理项](../../exec-plans/tech-debt-tracker.md)。
 
-## 11. 要改的地方
+## 11. 实现入口
 
-| 位置 | 改动 |
-| --- | --- |
-| `packages/host/agent-host/src/{config,server}.ts` | `allowedOrigins` 接受 `"*"` 和 `http://` 来源 |
-| `apps/cli/src/runtime-v2/seed-home.ts` | 种子配置默认 `allowedOrigins: ["*"]` |
-| `apps/web/src/connection/` | 多台服务器：每台一个连接，全部保持连接；连接码解析；撤销和失效按服务器处理 |
-| `apps/web/src/pages/` | 按第 6、7 节重做连接页、列表、会话页、输入框、服务器切换面板、设置；去掉第 2 节「不做」里的功能 |
-| `apps/web/src/styles/`、`ui/` | 去掉轻玻璃，换成甲 |
-| `apps/web/src/pwa/`、`apps/web/index.html` | Service Worker 只在安全上下文注册；CSP meta |
-| `scripts/` | 开发部署脚本（Agent 和网页） |
-| `apps/web/README.md`、本文 | 单独部署网页的步骤、CSP |
-
-## 12. 决定记录
-
-2026-12-02 用户确认。
-
-| # | 问题 | 决定 |
-| --- | --- | --- |
-| 1 | 手机端定位 | 轻量终端：发指令、收回复、审批。不做 diff、编辑、附件、语音、用量、下载 |
-| 2 | 页面 | 连接、会话列表、会话页、很小的设置 |
-| 3 | 输入框 | 多行 + 发送/停止；模型和权限放进小菜单 |
-| 4 | 新建会话 | 列表底部输入框直接新建，用服务器默认，不选工作区和模型 |
-| 5 | 风格 | 甲 延续桌面端 |
-| 6 | 审批怎么出现 | (a) 对话里的卡片 + (c) 别的会话从底部弹出；卡片用甲-3 |
-| 7 | 网页放哪 | 单独部署，不和 Agent 同机；网页用 http |
-| 8 | Agent 允许哪些网页来连 | 不限来源（`"*"`），靠配对码和设备凭证 |
-| 9 | 多台服务器 | 支持；全部保持连接，任何一台的审批都弹出 |
-| 10 | 推送 | 这一版没有，网页关掉收不到；https 以后再做 |
-| 11 | 代码 | 在 `apps/web` 上改，界面换成甲 |
-| 12 | 只当「手」时的统计 | 保留只读的 stats-read-model |
-| 13 | 开发部署 | 不发 npm，脚本打包后 scp 到服务器安装 |
+- `apps/web/src/connection/`：多台服务器的连接、连接码解析、撤销和失效。
+- `apps/web/src/pages/`：连接页、列表、会话页、输入框、服务器切换面板、设置、审批。
+- `apps/web/src/styles/`、`ui/`：token 和基础组件。
+- `apps/web/src/pwa/`、`apps/web/index.html`：Service Worker 注册、CSP。
+- `packages/host/agent-host/src/{config,server}.ts`：`allowedOrigins`；`apps/cli/src/runtime-v2/seed-home.ts`：种子按启动目标初始化允许来源。
+- `apps/web/README.md`：单独部署网页的步骤。

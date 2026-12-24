@@ -4,8 +4,6 @@
 
 ## 现有资料
 
-- `dsh-self-modification-20261007.md`：DeepSeek Harness 自修改机制的源码级调研，是[自进化总体架构与 DSH 借鉴边界](../design-docs/自进化的方案设计/05-总体架构与DSH借鉴边界.md)的依据。
-- `sandbox-research-20261022/README.md`：沙箱调研原稿（nono / DSH / Windows 方案与 Mac 性能实验）；当前决策见[沙箱设计](../design-docs/execution-safety/agent-沙箱设计.md)。
-- `script-execution-harness-survey-20261109.md`：DSH、opencode、Kimi CLI、codex、Hermes、OpenHands、pi、goose、gemini-cli、anthropics skills、smolagents 如何让模型执行脚本的源码级调研；设计见[脚本执行](../design-docs/tool-system/agent-script-execution.md)。
-- `minecontext-architecture-analysis.md`：MineContext（字节跳动开源）上下文分类体系与主动推送机制的源码级分析：六种认知对齐的上下文类型、四大定时推送任务的级联信息流、双通道检索机制。
-- `super-agent-design-20261031.md`：Super Agent——DeepSeek Harness 团队《Super-agent 设计探索：迈向更自主的 Agent 系统》原文（Router / Worker 双层架构、事件两级过滤与订阅直通、异步 ReAct、计算与状态与环境分离、Watchdog）；[多智能体协作](../design-docs/多智能体协作/README.md)的对标材料，配套原型源码 `deepseek-ai/dsh-superagent-prototype`。
+- [DeepSeek Harness 自修改机制](dsh-self-modification-20261007.md)保留源码调研和验证记录。当时的设想与当前实现的取舍见[自进化方案](../design-docs/自进化的方案设计/README.md#事实来源)。
+- [沙箱调研原稿](sandbox-research-20261022/README.md)记录 nono、DSH、Windows 方案与 Mac 性能实验。当前决策见[沙箱设计](../design-docs/execution-safety/agent-沙箱设计.md)。
+- [Super Agent 设计探索](super-agent-design-20261031.md)保留用于对照的用户剪藏。先读文首的采纳范围，协作决策和跨实例边界分别指向现行设计。
