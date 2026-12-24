@@ -65,14 +65,14 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 - **按帧合并通知**：`R/session/frame-batch.ts` 的 `scheduleFrame` 是渲染进程共用的帧调度器。`LiveRunStore`（`createLiveRunStore(limit, { scheduleNotify })`）对 `assistant_text_delta`、`assistant_thinking_delta`、`tool_call_streaming` 只登记、下一帧统一通知；Session bridge 收到的 journal 事件都是结构性的，直接应用。
 - **结构性事件立即生效**：run 开始 / 结束、工具结果、`assistant/message` 等不排队，顺序不变。新增高频事件类型时才往 LiveRunStore 的延迟集合里加，结构性事件不能加。
 - **Chat 投影不读 chunk**：Chat 投影忽略 `assistant/chunk`（旧会话里有，新会话没有），崩溃留下的孤儿 chunk 不显示为进行中。正文由 LiveRunStore 按帧显示，历史块保持引用不变。
-- **恢复运行**（渲染进程重载、窗口重开后重新挂上的 run，`isRecoveredRun`）。服务保存当前运行里还没定稿的正文与思考（实时底稿），主文见[流式输出](../agent-plugin-runtime/agent-spec-live-assistant-stream.md) §5。前端要点：
+- **恢复运行**（渲染进程重载、窗口重开后重新挂上的 run，`LiveRunView.recovered`）。服务保存当前运行里还没定稿的正文与思考（实时底稿），主文见[流式输出](../agent-plugin-runtime/agent-spec-live-assistant-stream.md) §5。前端要点：
   - LiveRunStore 先缓存这个运行的正文和思考增量，任务队列和审批恢复调用 `attachLiveBaseline`（`R/session/live-runs/live-baseline.ts`）读 `sessions.liveOutput`，以 `live_output_baseline` 事件灌入运行状态。本机和远程会话走同一条路径。主进程重新订阅一个正在运行的会话时，先发 `agent_run_started(recoveredReset)` 再发 `live_output_baseline`。
   - 按 `liveRevision` 去重：不大于底稿的帧丢掉，其余照常追加；没带 `liveRevision` 的帧照常追加。只认第一份底稿；读取失败时给空底稿，缓存的增量照常显示。底稿的 `runId` 与这个运行不同时只用 revision 截断，不灌文字。
   - 压缩操作恢复的 run 没有底稿，直接丢弃它的正文增量。
   - 桌面远端同一 run 的 `recoveredReset` 保留本机已经观察到的已完成思考及计时（`completedThinking`），未定稿段仍从底稿重建。计时只随当前 run 保留，换 run 或运行结束即释放；冷启动不补算历史用时。
 - **订阅隔离**：每帧变的数据不进 App 状态和粗粒度 context。消息序列在 `R/session/transcript-context.tsx` 的 transcript store 里，消息区用 `useTranscriptMessages()`，外壳只用 `useTranscriptSelect(selector, isEqual)` 取派生小值；投影派生值用 `SessionProjectionContext.tsx` 的 `useProjectionSelect(selector, isEqual)`，只认当前会话自己的 cell / overlay，后台会话的事件不触发重渲染。App 只从 live run 取 `useLiveRunSelect` 给的小状态。侧栏、右栏外壳、输入框外壳、`WorkbenchLayout` 用 `memo`，流式时不随帧渲染；selector 和 isEqual 用模块级函数。`render-isolation.test.tsx` 守住这条：流式时侧栏、右栏、输入框外壳渲染 0 次。
 - **按引用跳过**：`TurnView` 逐条比较消息块引用，`AssistantReply`、`MarkdownProse` 用 `memo`。新增给这些组件的 props 必须是稳定引用（`useCallback` / 常量），否则整页历史每帧都会重渲染。
-- **Markdown 分块**：`MarkdownProse` 用 `components/messages/markdown-blocks.ts` 按顶层块切分，除最后两块外冻结复用，只重新解析尾部；每块单独交给 react-markdown，`MarkdownSourceContext` 给的是本块源码。引用式链接定义、脚注会跨块生效：全文收集后，追加到引用它们的块，脚注区整条回复只渲染一次。代码块不做语言自动识别，没标语言的按纯文本显示。流式时 `MarkdownProse` 按帧平滑放出积压的文字，每帧只重渲染最后一块；`ReplyStreamingContext` 结束后，要等积压放完才退出流式显示。详见[聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md)的「流式输出」「分块与性能」。
+- **Markdown 分块**：`MarkdownProse` 用 `components/messages/markdown-blocks.ts` 按顶层块切分，除最后两块外冻结复用，只重新解析尾部；每块单独交给 react-markdown，`BlockStateContext` 的 `source` 是本块源码。引用式链接定义、脚注会跨块生效：全文收集后，追加到引用它们的块，脚注区整条回复只渲染一次。代码块不做语言自动识别，没标语言的按纯文本显示。流式时 `MarkdownProse` 按帧平滑放出积压的文字，每帧只重渲染最后一块；`ReplyStreamingContext` 结束后，要等积压放完才退出流式显示。详见[聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md)的「流式输出」「分块与性能」。
 
 ## 3. 块的身份字段
 
@@ -124,7 +124,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 
 - `LiveRunStore`：
   - `start / end(sessionId, expected?)` 同时维护 busy 集合。`end` 只卸下仍是自己的 run。
-  - `view(sessionId)` 合成 `streamingBlocks`、`isStreaming`、`isAborting`、`activeAgentRunId`、`isRecoveredRun`，按会话缓存，`refresh` 时失效。App 用 `useLiveRunSelect` 选运行状态，`SessionTranscriptProvider` 用 `useLiveRunView` 订阅完整视图。就地修改 run 后必须 `refresh`，否则视图不更新。
+  - `view(sessionId)` 合成 `LiveRunView`（`blocks`、`isStreaming`、`isAborting`、`runId`、`recovered`），按会话缓存，`refresh` 时失效。App 用 `useLiveRunSelect` 选运行状态，`SessionTranscriptProvider` 用 `useLiveRunView` 订阅完整视图。就地修改 run 后必须 `refresh`，否则视图不更新。
   - terminal runId 是有界集合，只保留最近 `TERMINAL_RUN_LIMIT = 200` 个，重复加入的移到最新。用于拒绝被 terminal 事件超越的旧快照（不让结束的 run 复活）。
   - `busyIds()` 成员不变时返回同一个 Set。
   - Desktop 将运行中的主会话、当前选中会话和显式观察的会话合并上报。切到另一会话或新建页后，原会话仍接收完成、停止与失败事件。没有其他观察者时，运行结束就释放。子智能体的事件通过父会话接收，不单独打开任务队列。连接恢复或订阅重建时重新取任务快照，补齐中断期间的终态与队列暂停标记。

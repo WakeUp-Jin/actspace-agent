@@ -151,8 +151,8 @@
 - 时序：一轮约 1.1s 自然循环；不为显示 shimmer 人为延长 running，收到 `tool_finished` 立即切完成态；流式 Thinking 仅在它是当前最后一个 segment 时 running，历史回读的 Thinking 默认 completed、不回放动画；`prefers-reduced-motion` 取消扫光，保留 faint 底字。
 - 文案：running 只显示工具名 + 主参数（`Read package.json`、`Grep ToolUiPreview in src`、`Write 秋日随笔.md`），不展示数值统计和折叠箭头；完成后才追加统计、条目数、chevron。
 - 工具生命周期四阶段：
-  1. `dispatched`：收到首个 `tool_call_delta`，emit `tool_call_streaming { isInitial: true }`，preview 字段可为空，用 `Write file…` 等 fallback + shimmer。**只有首帧才在 `state.segments` 追加工具 segment**，后续帧和 `tool_started` 只覆盖 preview，使工具位置严格反映模型首次开始生成它的时机。
-  2. `argsProgress`：Write / Edit 在共享 Client 的 `live/stream-adapter.ts` 增量统计字符量（每秒至多一次 `generationProgress`，不发送正文、不自动展开）；其他工具保持稳定占位。
+  1. `dispatched`：收到首个 `tool-call-delta` 实时事件，emit `tool_call_streaming { isInitial: true }`，preview 字段可为空，用 `Write file…` 等 fallback + shimmer。**只有首帧才在 `state.segments` 追加工具 segment**，后续帧和 `tool_started` 只覆盖 preview，使工具位置严格反映模型首次开始生成它的时机。
+  2. 参数生成中：Write / Edit 在共享 Client 的 `live/stream-adapter.ts` 增量统计字符量（每秒至多一次 `generationProgress`，不发送正文、不自动展开）；其他工具保持稳定占位。
   3. `executing`：prepared 后一次补齐路径；通过校验与审批、进入执行体后 emit `tool_started`。
   4. `finished`：emit `tool_finished`，清除临时进度，用真实结果与 diff 增删，切换为折叠摘要。
 - 事件契约：`tool_started.preview` 只含当前能确定的最小字段（filePath / command / query），不传未生成的数值；完成态字段在 `tool_finished` / 持久化事件补齐；`tool_call_streaming`、`tool_started`、审批、`tool_finished` 必须 upsert 同一条目，终态先到也创建条目；终态之后迟到的参数、progress、approval-resolved 不得降级。进度 / 子 Agent 事件不得把终态改回 running。

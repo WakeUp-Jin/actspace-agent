@@ -69,7 +69,7 @@ Context 面板没有独立持久化文件。实时内容来自 `context.engine` 
 - 对话事件（surface append） -> Conversation；
 - 压缩替换 `surface/replaced` -> Summarized Conversation，并减去事件里记的被替换估算。
 
-用量与成本依据来自 Journal 中主请求、重试、辅助请求及相应终态。服务端 [stats-read-model](../../packages/stats/stats-read-model/src/plugin.ts) 注册 `usage.getActivity`，[活动查询](../../packages/stats/stats-read-model/src/usage-activity-query.ts)按条件生成 `UsageActivitySnapshot`。桌面端消费查询结果。兼容的 `UsageStatisticsSnapshot` 和查询索引均为派生视图。
+用量与成本依据来自 Journal 中主请求、重试、辅助请求及相应终态。服务端 [stats-read-model](../../packages/stats/stats-read-model/src/plugin.ts) 注册 `usage.getActivity`，[活动查询](../../packages/stats/stats-read-model/src/usage-activity-query.ts)按条件生成 `UsageActivitySnapshot`。桌面端消费查询结果。查询结果和查询索引均为派生视图。
 
 Trajectory 从 Journal 派生运行轨迹；没有独立的 Trace JSONL、summary sidecar 或 retention worker，也没有分析观测页面和专用的 Analysis / Trace IPC。Journal 是聊天恢复、Context、Usage 和 Trajectory 的事实来源。
 

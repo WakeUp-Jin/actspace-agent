@@ -166,7 +166,7 @@ Trusted Boot 必须按顺序完成以下检查：
 启动入口、返回值和 Profile 状态机见 [Runtime 与 Composition](agent-target-runtime-architecture.md)第 1、2、5 节，启动顺序见[启动追踪](agent-spec-dsh-plugin-assembly-and-agent-startup.md)。本 ABI 固定以下约束：
 
 - 同一进程同时只允许一个 Runtime。服务使用 `actspace.host`，CLI 单次运行使用 `actspace.headless`，Desktop 通过协议访问服务。
-- 只在 required Service 与启动校验通过后发布启动结果。`restartRequired` 是诊断，不授权在线修改组合。
+- 只在 required Service 与启动校验通过后发布启动结果。运行状态里的 `restart.required`（`packages/core/runtime/src/startup/runtime-state.ts`）是诊断，不授权在线修改组合。
 - 业务方法由应用 Service 提供，不塞回启动结果。CLI 使用 `headless.runner.run()`；独立服务负责创建、恢复和检查主会话，运行资源与持久化由服务端管理。
 - 一次性 child Session 不能通过 main Session continuation 接口恢复为长期 Agent。
 - Host 可以在本进程用 Context 查找 App Service，但 Context、Fiber、writer 和 Service 实例不进入 IPC、renderer 或 Session Journal。

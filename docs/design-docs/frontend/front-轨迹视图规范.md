@@ -7,7 +7,7 @@ Trajectory 是会话主视图的一种工作模式，由标题栏的单个按钮
 数据分两层：**定稿层**从会话日志的投影（`RuntimeTrajectorySnapshot`）建出语义记录、布局和时间轴（`builder.ts`、`layout.ts`、`timeline.ts`），流式期间日志不变，定稿层不重算；**流式层**每帧把 `LiveRunStore` 里正在输出的文字填进占位行（§5）。搜索索引按 recordId 增量更新。
 
 - React 组件不直接猜 Journal 事件关系，只消费 runtime builder 的结果：request、assistant、partial assistant、tool tree、compaction、turn / step location 和 source references 的关联都在 builder 里完成。
-- `Map`、类实例和回调不跨 IPC，IPC / preload 只传 JSON-safe DTO，renderer 内再恢复索引。cell 上记 `sourceSeq` / `sourceSequences` / `rawRef`，可从可读记录追溯 Journal。
+- `Map`、类实例和回调不跨 IPC，IPC / preload 只传 JSON-safe DTO，renderer 内再恢复索引。记录上带 `sourceSequences` 和 `raw`（`trajectory/contract.ts`），可从可读记录追溯 Journal。
 - 历史窗口：初始最多覆盖最近 20 轮，超大轮次可拆页；窗口前的 `request/system-prompt` 和 `request/tools` 只作比较基准，序号、Turn 与 Request 编号保持绝对值。向上用「加载更早的历史」扩展，时间线聚焦早期记录时自动展开。分页、版本缺口和增量缓存规则见[运行时投影](../agent-plugin-runtime/agent-spec-runtime-projection.md)、[渐进加载](../agent-runtime/agent-progressive-session-loading.md)。
 - 刷新：Desktop 传 journal-update 的事件与 changed values，accepted 与 durable 水位分离，客户端遇到缺口再读窗口，不把 live 通知当作 fsync 证明。Bridge 刷新时保留已加载窗口、校验会话身份和版本、拒绝失效加载结果；运行中 Assistant 与最终消息保持稳定选择；异常流用同 requestId 关联终止消息。
 

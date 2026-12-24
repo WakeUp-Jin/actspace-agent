@@ -53,7 +53,7 @@
 | --- | --- |
 | `packages/util/shared` | `PermissionMode`、Grant 与跨进程权限 DTO |
 | `packages/approval/approval` | `ApprovalBroker` 请求/响应端口，不保存状态 |
-| `packages/core/tool-runtime` | `PermissionEngine`、边界评估、决策合并、Grant 匹配、审批和重检 |
+| `packages/core/tool-runtime` | 边界评估（`evaluateGlobalBoundary`）、决策合并（`combinePermissionDecisions`）、Grant 匹配、审批和重检 |
 | `packages/fs/tool-fs-read`、`filesystem-search`、`filesystem-write` | 各自的文件资源提取和独立 permission audience、Grant 建议 |
 | `packages/shell/tool-shell` | Bash 资源提取和命令风险评估；不复用文件 Grant audience |
 | `packages/document/tool-document` | `read_document` 的文件资源提取（工作区外路径要审批，附件不要）和独立 audience `actspace.document` / `document-read`；不复用文件读 Grant |

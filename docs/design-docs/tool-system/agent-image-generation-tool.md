@@ -109,7 +109,7 @@ LLM 服务商、搜索通道和图片生成三类服务共用只有服务读写�
 
 ## 12. 前端预览
 
-预览类型是 `ImageGenerationPreview`（`packages/util/shared/src/session/tool-preview.ts`）。
+预览是 `ToolUiPreview` 里 `kind: "image_generation"` 的那一支（`packages/util/shared/src/session/tool-preview.ts`）。
 
 - 参数不完整时展示单行 `Generate image…`。
 - 运行中：和 Read 同级的一行 `Generate image · size · n · prompt`，用文字流光，不用图标、边框卡片或行内缩略图。
