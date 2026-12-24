@@ -18,7 +18,7 @@
 | `base-checks.yml` | `pull_request`（**不带路径过滤**）、`push: main`、手动 | `repository-checks`（`scripts/ci.sh` + markdownlint）。每个 PR 都会产生这个 check，是 `main` ruleset 的 required status check。 |
 | `guard-data.yml` | 每个 PR（**不带路径过滤**），加、去标签时也触发 | `guard-data`（「守卫数据检查」）：把 PR 合并后的守卫数据、检查脚本里的例外名单、检查入口和 `perf-allow` 注释和目标分支比，有放宽就失败并列出放宽了什么；维护者加上 `允许放宽守卫` 标签后通过。见[守卫数据检查](#守卫数据检查)。 |
 | `ci.yml` | 每个 PR、涉及工程输入的 main push、手动 | `changes` 判断改动，PR 改桌面版本时预检双语说明。Linux 保留 lint、类型、脚本、包、桌面、桌面端浏览器回归、官网与 Browser Bridge 全量检查。`build` 由三端并行构建并运行原生回归，`ci-gate` 汇总。 |
-| `ci-rerun.yml` | 每次 `ci.yml` 的运行结束（`workflow_run`）、手动 | 「CI 自动重跑」：CI 失败的原因只有「作业没分到 runner」时，把失败的作业重跑一次；其他情况不起 runner。手动运行只判断、不重跑。见[没分到 runner 时自动重跑](#没分到-runner-时自动重跑)。 |
+| `ci-rerun.yml` | 每次 `ci.yml` 的运行结束（`workflow_run`）、手动 | 「CI 自动重跑」：CI 失败的原因只有「作业没分到 runner」时重跑失败的作业，同一次运行最多重跑 3 次。CI 成功或被取消时不起 runner。手动运行只判断、不重跑。见[没分到 runner 时自动重跑](#没分到-runner-时自动重跑)。 |
 | `agent-cli-binaries.yml` | `pull_request` 改到 CLI / packages / 打包脚本或它跑的测试时、手动 | 在 CLI 支持的最低 Node 大版本上跑两个并行 job：`managed-esm`（构建并校验 managed package，artifact 保留 3 天）、`process-tests`（CLI 进程级测试，跑的是 workspace 里的 `apps/cli/dist/cli.js`，不读打出来的包）。 |
 | `supply-chain-security.yml` | `pull_request` 改到依赖清单 / lockfile / patches 时（`docs/**` 下的原型 `package.json` 不算）、每周一定时、手动 | 依赖变更审查（仅 PR）、OSV 扫描。 |
 | `codeql.yml` | `push: main`、`pull_request`（均忽略纯文档路径和 issue 模板）、每周一定时、手动 | CodeQL `javascript-typescript` 与 `actions` 两种语言，`security-and-quality` 查询集；忽略测试、fixture、dist、生成文件和 `scripts/acceptance/**`（`.github/codeql/codeql-config.yml`）。不要在仓库设置里同时开启 CodeQL default setup。本地复现：用 [CodeQL CLI](https://github.com/github/codeql-action/releases) `database create --language=javascript-typescript --codescanning-config=.github/codeql/codeql-config.yml` 建库后 `database analyze --format=sarif-latest`，结果与 GitHub 一致。 |
@@ -52,13 +52,13 @@ markdownlint 的规则在 `.markdownlint.json`，扫描范围在 `.markdownlint-
 
 GitHub 有时分不出托管 runner，近来是 macOS arm64：作业排队 15 分钟以上，被 GitHub 取消，一步都没跑，`CI 汇总` 少了一端的回执跟着失败。2026-12-18 到 12-23 的 CI 里有 62 个作业是这样，全是 `构建与原生验证 (macos-latest)`。
 
-`ci-rerun.yml`（「CI 自动重跑」）在每次 CI 运行结束后判断一次，判断写在 `scripts/ci-rerun-unassigned.mjs`。下面三条都成立才重跑，效果和在运行页面上点「Re-run failed jobs」一样：
+`ci-rerun.yml`（「CI 自动重跑」）在 CI 每跑完一次之后判断一次，重跑出来的那几次跑完也一样，判断写在 `scripts/ci-rerun-unassigned.mjs`。下面三条都成立才重跑，效果和在运行页面上点「Re-run failed jobs」一样：
 
-1. 运行的结论是 `failure`，而且是第 1 次。重跑出来的第 2 次不再处理，所以最多自动重跑一次。
+1. 运行的结论是 `failure`，而且这次运行重跑过不到 3 次。重跑出来的那一次还是因为没分到 runner 而失败，就再重跑，到第 4 次运行为止。人手动点的重跑也算在这 3 次里。
 2. 除 `CI 汇总` 外，每个没成功的作业都是没分到 runner：结论 `cancelled`、没有 runner、没有任何步骤，并且作业上有 GitHub 写的注解 `The job was not acquired by Runner of type hosted even after multiple attempts`。有一个作业是别的原因失败，整次都不重跑。
 3. 这次运行还是它那个分支上最新的一次。PR 触发的运行还要求 PR 开着，头提交就是这次运行的提交。
 
-三端都要通过的要求没有变。重跑的只有没跑成的作业和 `CI 汇总`，其余作业沿用第 1 次的结果，`CI 汇总` 拿到三端的回执才通过。
+三端都要通过的要求没有变。重跑的只有没跑成的作业和 `CI 汇总`，其余作业沿用之前的结果，`CI 汇总` 拿到三端的回执才通过。
 
 | 不重跑的情况 | 原因 |
 |---|---|
@@ -66,7 +66,7 @@ GitHub 有时分不出托管 runner，近来是 macOS arm64：作业排队 15 �
 | 运行的结论是 `cancelled` | 它是被新的推送顶掉的（新的运行已经在跑），或者是人取消的。排队时被顶掉的作业同样没有 runner、没有步骤，注解是 `Canceling since a higher priority waiting request …`，靠运行的结论和注解分开。 |
 | 同一个分支上有了更新的运行，或者 PR 有了新的提交 | 重跑会进原来的并发组（`ci-<PR 号>`、`ci-refs/heads/main`）。组里有更新的运行在跑，`cancel-in-progress` 会把它取消。手动重跑旧的运行也一样，先看同一个分支上有没有别的 CI 在跑。 |
 | PR 已经合并或关闭 | 合并后的代码由 `main` 上那次运行验证，macOS runner 留给还开着的 PR。 |
-| 重跑后又没分到 | 只自动重跑一次。再要重跑，在运行页面上点「Re-run failed jobs」。 |
+| 已经重跑过 3 次 | 每次没分到都要等 15 分钟以上才被取消。一直分不到时，这次 CI 比不重跑晚 45 分钟以上才定下来是红的，不再往下拖。再要重跑，在运行页面上点「Re-run failed jobs」。 |
 
 想知道某一次运行会怎么判，在 Actions 页手动运行「CI 自动重跑」，填那次运行的编号（运行页面网址里 `runs/` 后面的数字），结果写在摘要里。手动运行只判断，不重跑。本地也能判断：
 
@@ -79,8 +79,10 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=WakeUp-Jin/actspace-agent RUN_
 - `workflow_run` 用的是 `main` 上的工作流文件，检出的也是 `main` 上的脚本。PR 里的改动合并后才生效，PR 自己的 CI 跑不到它。改判断时跑 `node --test scripts/test/ci-rerun-unassigned.test.mjs`，用例里的作业和注解是从真实运行的接口返回里裁出来的；合并后手动运行一次，确认读得到。
 - 它不检出、不执行被判断的那次运行的代码，只读 GitHub 的接口。令牌的权限是 `actions: write`（读运行和作业，发起重跑）、`checks: read`（读注解）、`pull-requests: read`、`contents: read`。
 - 「是不是最新」在发起重跑之前最后查，中间不到 1 秒。正好这时有新的推送，重跑会取消新的那次运行：PR 上还有头提交这一层检查，`main` 上只有运行列表这一层。遇到了就对被取消的那次点重跑。
+- 两次重跑之间不另外等。重跑出来的作业马上进队列，GitHub 等 15 分钟以上才放弃，四次运行连起来等于连着排了一小时左右的队。2026-12-22、12-23 是同一小时里有的作业分到、有的没分到，所以选了一直排着。缺 runner 的时段比一小时长时这样救不回来，要隔一阵再重跑才行，现在没有做。
+- 重跑的上限写在两处：`ci-rerun.yml` 的 `if` 和脚本里的 `MAX_RERUNS`。测试核对两处一致。
 - 只管 `ci.yml`。`release.yml` 的打包作业没分到 runner 时不处理。`main` 上的 CI 重跑通过后，`release.yml` 由这次重跑的结束触发（`workflow_run` 在每一次运行结束时都发），它核对的 `CI 汇总` 和三端构建在重跑后的作业列表里都是成功。
-- 每次 CI 结束，Actions 页都多一条「CI 自动重跑」的记录。CI 成功、被取消，或者结束的是重跑出来的那一次时，这条记录是 skipped，不起 runner；只有 CI 第 1 次失败时才起一个 runner 做判断。
+- 每次 CI 结束，Actions 页都多一条「CI 自动重跑」的记录。CI 成功、被取消，或者已经重跑满 3 次时，这条记录是 skipped，不起 runner；CI 失败而且还没重跑满时，才起一个 runner 做判断。
 
 ### 代码所有者
 
