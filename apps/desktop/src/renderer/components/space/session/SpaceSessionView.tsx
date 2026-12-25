@@ -3,9 +3,10 @@ import { SessionProjectionScope, useOptionalSessionProjection } from "../../../s
 import { useSessionTranscript } from "../../../session/use-session-transcript";
 import { useSessionLocalState } from "../../../session/session-local-store";
 import { loadEarlier } from "../../../session/session-pages";
+import { sameStringList } from "../../../session/transcript-context";
 import { useSideChatRuntime, type SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
 import { TurnView } from "../../conversation/TurnView";
-import { groupMessagesIntoTurns } from "../../conversation/turns";
+import { groupMessagesIntoTurns, userInputHistory } from "../../conversation/turns";
 import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
 import { useTurnEndAnnouncement } from "../../conversation/use-turn-announcement";
 import { ScrollToBottomButton } from "../../ScrollToBottomButton";
@@ -16,7 +17,7 @@ import { COORD_TAB, buildEvents, conversationEvents, dispatchMailLinks, tabInfo,
 import { EMPTY_NOTICE_INDEX, indexSpaceNotices } from "../model/space-notices";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import { selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
-import { SpaceDock } from "./SpaceDock";
+import { SpaceDock, type SpaceDockTranscript } from "./SpaceDock";
 import { MemberHeader, WorktreeLine } from "./MemberHeader";
 import { SpaceBlank } from "./SpaceBlank";
 import { SpaceEmptyMember } from "./SpaceEmptyMember";
@@ -81,6 +82,17 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     return null;
   }, [timeline]);
   const stick = useStickToBottom(timeline);
+  // 输入区只拿流式时不变的几项（见 SpaceDockTranscript）；用户发过的话每帧重新收一遍，内容一样就沿用上一份。
+  const historyRef = useRef<string[]>([]);
+  const inputHistory = useMemo(() => {
+    const next = userInputHistory(transcript.messages);
+    if (!sameStringList(historyRef.current, next)) historyRef.current = next;
+    return historyRef.current;
+  }, [transcript.messages]);
+  const dockTranscript = useMemo<SpaceDockTranscript>(
+    () => ({ sessionRecord, isStreaming: live.isStreaming, isAborting: live.isAborting, isCompacting: transcript.isCompacting, inputHistory }),
+    [sessionRecord, live.isStreaming, live.isAborting, transcript.isCompacting, inputHistory],
+  );
   const workspaceRoot = sessionRecord?.meta.workspaceRoot;
   const archived = detail?.space.state === "archived";
   const [earlierLoading, setEarlierLoading] = useState(false);
@@ -200,7 +212,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
         </div>
         {stick.awayFromBottom ? <ScrollToBottomButton onClick={stick.scrollToBottom} /> : null}
       </div>
-      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={transcript} onSent={stick.scrollToBottom} />
+      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={dockTranscript} onSent={stick.scrollToBottom} />
     </section>
   );
 }
