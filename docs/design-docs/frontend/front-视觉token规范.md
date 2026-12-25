@@ -209,6 +209,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 ## 10. 动效
 
 - 时长只用 `duration-(--motion-fast|base|slow)`（120 / 160 / 220ms），缓动 `--ease-standard`；不写 `duration-150`、`duration-[130ms]`。
+- 一直循环的动画（加载圈、光环、扫光、呼吸点）只动 `transform` / `opacity`，写法见[动画规范](front-动画规范.md)。
 - hover、active、focus 不改变布局尺寸；resize、折叠、popover 不超过 300ms。
 - running 可用小绿点、细环或克制扫光；上下文压缩默认用细线扫光，打开精灵模式后用逐格的像素精灵（[轮尾与导航规范](front-轮尾与导航规范.md)「上下文压缩分隔线」），像素动画保持逐拍，不改成连续补间；`prefers-reduced-motion` 下全局动画与过渡压到 0.01ms，工具日志扫光层 `display: none`。
 
@@ -245,7 +246,7 @@ Tailwind v4 + Preflight，入口 `styles/index.css`，层序 `theme, base, chrom
 
 ## 13. 检查命令
 
-- `pnpm check:frontend-tokens`：拦字号、行高、字重、圆角、层级、时长的任意值和 Tailwind 默认档；调色板色名、彩色焦点环、`strokeWidth=`、被拦的 lucide 导入名；fill mode 写成 `both` / `forwards` 的入场动画（[中间消息区规范](front-中间消息区规范.md)「入场动画」）；只在悬停时显隐而键盘聚焦时不跟着变的类名（[组件规范](front-组件与交互模式规范.md) §8 第 6 条）；`className` 上的模板字符串（§11）；引用了没定义的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*`；原生 `<button>` 和间距任意值（§6）超过基线；`components/ui/` 之外的 `createPortal`、`role="dialog"`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
+- `pnpm check:frontend-tokens`：拦字号、行高、字重、圆角、层级、时长的任意值和 Tailwind 默认档；调色板色名、彩色焦点环、`strokeWidth=`、被拦的 lucide 导入名；fill mode 写成 `both` / `forwards` 的入场动画（[中间消息区规范](front-中间消息区规范.md)「入场动画」）；只在悬停时显隐而键盘聚焦时不跟着变的类名（[组件规范](front-组件与交互模式规范.md) §8 第 6 条）；`className` 上的模板字符串（§11）；每一帧都要重画的循环动画（[动画规范](front-动画规范.md) §2）；引用了没定义的 `text-act-*`、`rounded-act-*`、`shadow-act-*`、`--act-*`、`--motion-*`；原生 `<button>` 和间距任意值（§6）超过基线；`components/ui/` 之外的 `createPortal`、`role="dialog"`。例外按「文件 + 精确匹配串」登记在脚本的 `LITERAL_ALLOWLIST`。
 - `pnpm check:frontend-theme`：token 的浅 / 深 / system 三个分支完整并都声明 `color-scheme`；文字色和轨迹类别色的对比度门槛（§2）；强调色调色板与 CSS 块一一对应并满足对比度；组件无黑白与任意值颜色字面量；占位符不用 `text-subtle`；`var(--act-*)` 没给回退值时引用的变量必须有定义（删掉或改名 token 后漏改的引用不会报错，只会让那条声明失效）。
 - 规则的完整清单以两个脚本为准。
 - 两个命令都同时扫描 `apps/web/src`，web 没有字面量例外。

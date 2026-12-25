@@ -10,6 +10,7 @@
 |---|---|---|
 | 任何前端改动 | [新功能开发清单](front-新功能开发清单.md)（含 UI 自检）、[视觉 token](front-视觉token规范.md)、[文案与状态表达](front-文案与状态表达规范.md)、[组件与交互模式](front-组件与交互模式规范.md) | 下面对应区域 |
 | 改颜色、字号、圆角、主题、强调色 | 视觉 token | 外观设置见设置页规范 |
+| 新增或改动画、加载状态 | [动画规范](front-动画规范.md) | 对应区域 |
 | 改任何界面上的文字、状态、空态、错误 | 文案与状态表达 | 对应区域 |
 | 新增或改按钮、弹层、菜单、Tooltip、表格、设置行 | 组件与交互模式 | 对应区域 |
 | 消息流、工具行、Thinking、审批（含插件修改审批卡） | 中间消息区 | 聊天区 Markdown 渲染；轮尾与导航 |
@@ -32,7 +33,7 @@
 
 ## 规范清单
 
-- 全局：[新功能开发清单](front-新功能开发清单.md)（工程规则加 UI 自检）、[视觉 token](front-视觉token规范.md)、[文案与状态表达](front-文案与状态表达规范.md)、[组件与交互模式](front-组件与交互模式规范.md)。
+- 全局：[新功能开发清单](front-新功能开发清单.md)（工程规则加 UI 自检）、[视觉 token](front-视觉token规范.md)、[动画](front-动画规范.md)、[文案与状态表达](front-文案与状态表达规范.md)、[组件与交互模式](front-组件与交互模式规范.md)。
 - 布局：[工作台布局与面板交互](front-工作台布局与面板交互规范.md)（分栏、resize、折叠与恢复）、[左侧会话栏](front-左侧会话栏规范.md)、[右侧面板与文件渲染](front-右侧面板与文件渲染规范.md)、[扩展页](front-扩展页规范.md)、[设置页](front-设置页规范.md)。
 - 聊天：[中间消息区](front-中间消息区规范.md)、[轮尾与导航](front-轮尾与导航规范.md)、[聊天区 Markdown 渲染](front-聊天区Markdown渲染规范.md)、[流式 Markdown 解析降频](front-流式Markdown解析降频规范.md)、[聊天输入框](front-聊天输入框规范.md)、[文件引用与回复批注](front-composer-file-mentions-and-response-annotations.md)（回复选区批注已实现；`@` 文件引用是未实现的目标设计）。
 - 工作区：[工作区、Git 与运行目标](front-workspace-git-worktree-context.md)（新建页的工作区、分支、本机 / 远端、工作树）、[Environment 与 Git 操作](front-environment-and-git-actions.md)（顶栏的分支、Commit、Push）。

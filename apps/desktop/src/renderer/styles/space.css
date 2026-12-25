@@ -1,5 +1,5 @@
 /*
- * Space 工作台全局样式（只放必须写成全局 CSS 的：@property、伪元素、keyframes）。
+ * Space 工作台全局样式（只放必须写成全局 CSS 的：伪元素、keyframes）。
  * 由 index.css 以 layer(components) 引入；颜色与时长全部走 tokens.css 的 --act-space-* / --act-color-*。
  * 组件里直接在 className 上使用下面的 class 名。
  *
@@ -9,9 +9,9 @@
  *   .space-sky-grid      放在 .space-sky 里的空 div：点阵。浅色可见，深色透明。
  *
  * 头像
- *   .space-avatar-working  加在“头像容器”上（需 position: relative，容器圆角约 28%）：工作中翡翠绿光环，2.4s 一圈。
- *                          光环画在 ::after 上，头像尺寸 ≥ 36px 时再加 .space-avatar-working-lg 让环更粗。
- *   .space-avatar-working-sm  18px 及以下小头像用的更贴身光环。
+ *   .space-avatar-ring     头像容器里的空 span（容器需 position: relative）：工作中翡翠绿光环，2.4s 一圈，逐格转。
+ *                          span 自己不动，只负责裁出细边；::before 是画好一次的渐变，只转它。头像尺寸 ≥ 36px 时再加 .space-avatar-ring-lg 让环更粗。
+ *   .space-avatar-ring-sm  18px 及以下小头像用的更贴身光环。
  *   .space-pop             头像 / 角色图弹出（0.5s，回弹）。
  *   .space-float           成员头像上下浮动（5s，无限循环）。
  *
@@ -38,12 +38,6 @@
  *
  * 全部动画在 prefers-reduced-motion: reduce 时关闭。
  */
-
-@property --act-space-ring-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
 
 /* ---------- 星空 ---------- */
 .space-sky {
@@ -163,33 +157,41 @@
 }
 
 /* ---------- 头像 ---------- */
-.space-avatar-working::after {
-  content: "";
+/* 循环动画只动 transform / opacity（front-动画规范）：改渐变角度的话，每一帧都要重算样式、重画。 */
+.space-avatar-ring {
   position: absolute;
   inset: -3px;
   border-radius: 9px;
   padding: 1.5px;
-  background: conic-gradient(from var(--act-space-ring-angle), transparent 0 50%, var(--act-color-operational) 100%);
+  overflow: hidden;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
-  animation: space-ring-spin var(--act-space-ring-duration) linear infinite;
 }
 
-.space-avatar-working-sm::after {
+/* 比外层大一半，转到 45° 时四个角也盖得住。一圈 29 格（每秒约 12 格）：连续转的话 GPU 进程每一帧都要合成一次。 */
+.space-avatar-ring::before {
+  content: "";
+  position: absolute;
+  inset: -25%;
+  background: conic-gradient(transparent 0 50%, var(--act-color-operational) 100%);
+  animation: space-ring-spin var(--act-space-ring-duration) steps(29) infinite;
+}
+
+.space-avatar-ring-sm {
   inset: -2.5px;
   border-radius: 7px;
 }
 
-.space-avatar-working-lg::after {
+.space-avatar-ring-lg {
   inset: -3.5px;
   border-radius: 13px;
   padding: 2px;
 }
 
 @keyframes space-ring-spin {
-  to { --act-space-ring-angle: 360deg; }
+  to { transform: rotate(360deg); }
 }
 
 .space-pop {
@@ -367,7 +369,7 @@
 @media (prefers-reduced-motion: reduce) {
   .space-sky-stars::before,
   .space-sky-stars::after,
-  .space-avatar-working::after,
+  .space-avatar-ring::before,
   .space-pop,
   .space-float,
   .space-grow.space-growing .space-grow-from,

@@ -9,6 +9,7 @@ import {
   checkCssBlocks,
   checkCssFontSizes,
   checkHoverOnlyVisibility,
+  checkLoopAnimations,
   checkLucideImports,
   checkNativeButtons,
   checkSource,
@@ -16,6 +17,7 @@ import {
   checkTokenReferences,
   checkUiOnly,
   collectDefinedVariables,
+  collectKeyframes,
   collectNativeButtonCounts,
   collectSpacingLiteralCounts,
   countNativeButtons,
@@ -447,6 +449,39 @@ test("the current renderer passes the check and matches the native button baseli
   const notices = [];
   assert.deepEqual(runCheck(undefined, loadNativeButtonBaseline(), notices), []);
   assert.deepEqual(notices, []);
+});
+
+// ---- 循环动画（front-动画规范 §2） ----
+
+const loopProblems = (css, source = css, allowed = []) => checkLoopAnimations(source, collectKeyframes([css]), allowed).map((violation) => violation.match);
+
+test("loop animations that repaint every frame fail: gradient angle, background, shadow, size", () => {
+  // 第一条就是 Space 头像光环原来的写法。
+  const bad = {
+    ring: "--act-space-ring-angle: 360deg",
+    shimmer: "background-position: 0 0",
+    glow: "box-shadow: 0 0 8px red",
+    grow: "transform: none; width: 100%",
+    blur: "filter: blur(4px)",
+  };
+  for (const [name, body] of Object.entries(bad)) {
+    assert.deepEqual(loopProblems(`.a::after { animation: ${name} var(--t) linear infinite; }\n@keyframes ${name} { to { ${body}; } }`), [name]);
+  }
+});
+
+test("loop animations that only move the painted layer pass, and one-shot animations are not limited", () => {
+  assert.deepEqual(loopProblems(".a { animation: spin-it 2s linear infinite, blink 1s steps(2, end) infinite; }\n@keyframes spin-it { to { transform: rotate(360deg); } }\n@keyframes blink { 0%, 60% { opacity: 1; } 50% { opacity: 0; scale: 0.9; } }"), []);
+  assert.deepEqual(loopProblems(".a { animation: flash 1.4s ease-out; }\n@keyframes flash { from { background: red; } }"), []);
+});
+
+test("loop animations are found in comma lists, split declarations and Tailwind classes; unknown keyframes fail", () => {
+  const css = "@keyframes ok { to { opacity: 0; } }\n@keyframes bad { to { background: red; } }";
+  assert.deepEqual(loopProblems(css, ".a { animation: ok 1s cubic-bezier(0, 0, 1, 1) infinite, bad 1s infinite; }"), ["bad"]);
+  assert.deepEqual(loopProblems(css, ".a { animation: bad 1s; animation-iteration-count: infinite; }"), ["bad"]);
+  assert.deepEqual(loopProblems(css, ".a { animation-name: bad; }"), ["bad"]);
+  assert.deepEqual(loopProblems(css, 'const A = "animate-[bad_1s_linear_infinite] animate-[ok_1s_infinite] animate-spin";'), ["bad"]);
+  assert.deepEqual(loopProblems(css, ".a { animation: missing 1s infinite; }"), ["missing 1s infinite"]);
+  assert.deepEqual(loopProblems(css, ".a { animation: bad 1s infinite; }", ["bad"]), []);
 });
 
 // ---- apps/web 扫描根 ----

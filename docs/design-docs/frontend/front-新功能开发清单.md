@@ -23,6 +23,7 @@
 | 规则 | 详见 | 检查 |
 | --- | --- | --- |
 | 字号、圆角、阴影、层级、动效时长只用 token（`text-act-*`、`rounded-act-*`、`shadow-act-*`、`z-(--act-z-*)`、`duration-(--motion-*)`），不写死数值 | [视觉 token](front-视觉token规范.md) §5、§7–§10 | `pnpm check:frontend-tokens` |
+| 循环动画只动 `transform` / `opacity`，不动渐变角度、背景、阴影、宽高、自定义属性 | [动画规范](front-动画规范.md) §2–§3 | `pnpm check:frontend-tokens`；用 JS 驱动的靠评审 |
 | 颜色只用随主题翻转的语义类或变量，不写 `text-black`、`bg-white`、`#hex`、`rgba()`、Tailwind 调色板色 | [视觉 token](front-视觉token规范.md) §3 | `pnpm check:frontend-theme` |
 | 要读的字用 `text-main` / `text-muted` / `text-faint`，输入框占位符用 `text-faint`；`text-subtle` 只给箭头、分隔点这类装饰。改文字色或底色的色值后，四档文字色在八种底色上仍要过对比度门槛 | [视觉 token](front-视觉token规范.md) §1 第 5 条、§2 | `pnpm check:frontend-theme`（对比度门槛、占位符）；一处文字算不算装饰靠评审 |
 | 间距走 4px 网格的 Tailwind 刻度，不写 `p-[7px]`、`gap-[3px]` 这类任意值；改到有存量的文件顺手收到相邻刻度 | [视觉 token](front-视觉token规范.md) §6 | `pnpm check:frontend-tokens`（间距任意值数只许减） |

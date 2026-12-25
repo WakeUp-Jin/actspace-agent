@@ -446,6 +446,14 @@
         { "file": "packages/host/agent-host/src/test/rpc.test.ts", "name": "takes the task snapshot before the observed page, so the page is read from the Session the snapshot opened" },
         { "file": "scripts/test/session-open-scale.test.mjs", "name": "存过摘要的会话重启后再打开：打开之前要问的几件事都从摘要里查，整份日志只读一遍" }
       ]
+    },
+    {
+      "id": "loop-animations-composited",
+      "what": "一直循环的动画只动 transform / opacity，浏览器画一次之后只搬动，不每帧重画；Space 头像光环由改渐变角度换成转画好的图",
+      "tests": [
+        { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "loop animations that repaint every frame fail: gradient angle, background, shadow, size" },
+        { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "the current renderer passes the check and matches the native button baseline exactly" }
+      ]
     }
   ]
 }
