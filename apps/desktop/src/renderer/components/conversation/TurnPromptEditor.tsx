@@ -8,7 +8,7 @@ import { ResponseAnnotationPill } from "../composer/ResponseAnnotationPill";
 import { ComposerAttachments, useComposerAttachments } from "../composer/ComposerAttachments";
 import { ModelPicker } from "../composer/ModelPicker";
 import { useComposerContext } from "../composer/composer-context";
-import { useComposerModel } from "../composer/use-composer-model";
+import { useComposerModel, type ComposerModelPicks } from "../composer/use-composer-model";
 import { composerSendOptions } from "../composer/use-composer-send";
 import type { ComposerSendOptions } from "../composer/composer-types";
 import { Button } from "../ui/Button";
@@ -45,7 +45,7 @@ export type TurnPromptEditorProps = {
 
 /** 消息流里的提问编辑器：附件可删可加，模型和下方 Composer 共用；回车发送，Esc 或点到外面取消。 */
 export function TurnPromptEditor({ sessionId, initial, onCancel, onSubmit }: TurnPromptEditorProps) {
-  const { models, defaultModelId, selectedModelId, onSelectedModelChange, composerMode = "agent", selectedSkills = [] } = useComposerContext();
+  const { models, modelPicks, defaultModelId, selectedModelId, onSelectedModelChange, composerMode = "agent", selectedSkills = [] } = useComposerContext();
   const { target, capabilities, readiness } = useRunTargetContext();
   const isRemoteTarget = target.kind === "remote";
   const documentParsing = useDocumentParsingAvailable();
@@ -61,7 +61,11 @@ export function TurnPromptEditor({ sessionId, initial, onCancel, onSubmit }: Tur
     onBeforePick: () => setModelOpen(false), onRemoved: () => undefined,
   });
   const { attachments, setAttachments } = attachmentState;
+  // 打开时继承主框手选，编辑期间只改私有草稿；提交成功后由 App 写回。
+  const [draftPicks, setDraftPicks] = useState<ComposerModelPicks>(() =>
+    !isRemoteTarget && modelPicks?.owner === sessionId ? modelPicks : { owner: sessionId, options: {} });
   const model = useComposerModel({
+    modelPicks: draftPicks, setModelPicks: setDraftPicks,
     target, sessionId, models, defaultModelId, selectedModelId, onSelectedModelChange,
     remoteReady: readiness.state === "ready", selectedSkills, configure: false,
   });
