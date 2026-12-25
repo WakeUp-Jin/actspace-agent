@@ -57,10 +57,6 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     fields(params, ["sessionId", "submissionId", "content", "uploadIds", "fileReferences", "responseAnnotations", "rewind", "agentRunId"]);
     if (typeof params.content !== "string") throw new HostRequestError("Task content must be text");
     const sessionId = stringParam(params, "sessionId", 128), submissionId = stringParam(params, "submissionId", 128);
-    const session = await app.inspectSession?.(sessionId);
-    const selection = session?.modelSelection;
-    await admitAgent(registry, context, session?.ownerAgentId, config.defaultModel !== undefined ||
-      !!(selection && resolvePublishedModel(config.providers, selection.model, selection.connectionId)));
     const agentRunId = params.agentRunId === undefined ? undefined : stringParam(params, "agentRunId", 128);
     let rewind: TaskRewind | undefined;
     if (params.rewind !== undefined) {
@@ -86,6 +82,11 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
         }),
       };
     }
+    // Only a validated, published local edit can supply a model missing from this old session.
+    const session = await app.inspectSession?.(sessionId);
+    const selection = session?.modelSelection;
+    await admitAgent(registry, context, session?.ownerAgentId, rewind?.configuration !== undefined || config.defaultModel !== undefined ||
+      !!(selection && resolvePublishedModel(config.providers, selection.model, selection.connectionId)));
     const ids = params.uploadIds ?? [];
     if (!Array.isArray(ids) || ids.some(id => typeof id !== "string")) throw new HostRequestError("Invalid attachment list");
     const original = { userInput: params.content, uploadIds: ids as string[], fileReferences: params.fileReferences ?? [], responseAnnotations: params.responseAnnotations ?? [] };

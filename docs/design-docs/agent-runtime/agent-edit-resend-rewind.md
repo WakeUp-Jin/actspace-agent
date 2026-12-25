@@ -35,7 +35,7 @@
 
 - `runId`：被编辑那一轮的 run（durable 用户块上的 `runId`）。
 - `expectedThroughSeq` 和 `expectedHistoryGeneration` 取自打开编辑器时同一份快照的 `throughJournalSeq` 和 `historyGeneration`。输入、淡出和失败恢复期间都沿用这两个值。旧客户端未传代次只表示第 0 代。
-- 仅受信的本机桌面在重发时传 `rewind.configuration`，限模型键、Thinking、速度与推理强度。沿用 Host 的模型发布与取值校验，不接收权限、时限或技能。旧请求与远端不带该字段，沿用原流程。本机重发前的 `configure` 只带技能，不能预先改写会话模型。
+- 仅受信的本机桌面在重发时传 `rewind.configuration`，限模型键、Thinking、速度与推理强度。沿用 Host 的模型发布与取值校验，不接收权限、时限或技能。本次选择通过校验后可用于模型准入，即使没有默认模型、旧选择为空或已失效，仍须检查归属与引擎可用性。旧请求与远端不带该字段，沿用原流程。本机重发前的 `configure` 只带技能，不能预先改写会话模型。
 - [Host 任务入口](../../../packages/host/agent-host/src/plugins/tasks.ts)的 `tasks.submit` 接收 `rewind` 和 `agentRunId`。重试时先按 `submissionId` 查找任务。原始内容、引用、批注和上传标识一致时复用既有提交，不再次回退。内容不一致返回 `CONFLICT`。
 - 能读到历史代次时，Host 会在固定上传件前拦截代次不符或序号越界的请求。同一代次内是否新增轮次由应用服务在占住会话后检查，这时上传件可能已固定。
 - Host 准备好内容后，带 `rewind` 的请求调用 `AgentApplication.rewindAndSubmit`，其余调用 `submitTask`。旧服务可能拒绝这两个字段，配对双方应同步更新。

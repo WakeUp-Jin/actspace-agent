@@ -415,6 +415,34 @@ it.each([WITH_MODEL, { ...WITH_MODEL, defaultModel: undefined }])("keeps a delet
   expect(rewindAndSubmit).not.toHaveBeenCalled();
 });
 
+it.each([undefined, { model: "gone/model" }])("admits a validated local edit without a default or usable saved model (%j)", async modelSelection => {
+  const config = { ...WITH_MODEL, defaultModel: undefined };
+  const desktop = { ...context, localDesktop: true, deviceId: "local-desktop" };
+  const registry = new HostMethodRegistry();
+  registry.add("agents.get", 1, async ({ agentId }) => ({ ok: true, value: agentId === "agt_codex" ? { id: agentId, engine: "codex", runnable: false } : null }));
+  let ownerAgentId: string | undefined;
+  const rewindAndSubmit = vi.fn(), submitTask = vi.fn();
+  const rpc = fixtureRpc({ registry, config, state: () => "ready", application: {
+    inspectSession: async () => ({ ownerAgentId, modelSelection }), rewindAndSubmit, submitTask,
+    taskCommand: async () => ({ snapshot: { tasks: [] } }),
+  } } as unknown as HostRpcOptions);
+  const submit = { sessionId: "s", submissionId: "edit", content: "edited" };
+  const position = { runId: "r", expectedThroughSeq: 1 };
+  const edit = (model: string) => ({ ...submit, rewind: { ...position, configuration: { model, thinkingEnabled: false } } });
+  await expect(rpc.dispatch("tasks.submit", submit, desktop)).rejects.toThrow(/NO_MODEL_CONFIGURED/);
+  await expect(rpc.dispatch("tasks.submit", { ...submit, rewind: position }, desktop)).rejects.toThrow(/NO_MODEL_CONFIGURED/);
+  await rpc.dispatch("tasks.submit", edit("p/m"), desktop);
+  expect(rewindAndSubmit).toHaveBeenCalledWith("s", edit("p/m").rewind, "edit", "edited", undefined);
+  await expect(rpc.dispatch("tasks.submit", edit("gone/model"), desktop)).rejects.toThrow(/published/);
+  await expect(rpc.dispatch("tasks.submit", edit("p/m"), context)).rejects.toThrow(/Local desktop required/);
+  ownerAgentId = "agt_deleted";
+  await expect(rpc.dispatch("tasks.submit", edit("p/m"), desktop)).rejects.toThrow(/只读/);
+  ownerAgentId = "agt_codex";
+  await expect(rpc.dispatch("tasks.submit", edit("p/m"), desktop)).rejects.toThrow(/外部引擎不可用/);
+  expect(rewindAndSubmit).toHaveBeenCalledOnce();
+  expect(submitTask).not.toHaveBeenCalled();
+});
+
 it("keeps an independently bound instance usable after clearing the default", async () => {
   const registry = new HostMethodRegistry();
   const config = { ...WITH_MODEL, defaultModel: undefined };
