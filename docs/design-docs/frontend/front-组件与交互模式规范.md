@@ -138,7 +138,7 @@
 1. **选哪个**：一拨就生效的设置用 `Switch`（设置页各行、扩展的启停、模型选项里的 Thinking）。要点「提交」「保存」才生效的选项，或者只影响当前这块界面的勾选，用 `Checkbox`（提交弹层的「包含未暂存的变更」、后台任务输出卡的「跟随最新」）。
 2. **名称**：`Switch` 自己没有文字，`ariaLabel` 必填，写它控制的那件事，和那一行的标题一致，不写「开关」「启用」。`Checkbox` 放进 `<label>`，名称就是那一行的文字；没有可见文字时传 `ariaLabel`。两个都可以放进 `<label>`，点那一行的文字和点控件是一回事。
 3. **键盘**：都能用 Tab 到达。`Switch` 空格和回车都切换；`Checkbox` 只有空格切换，这是原生复选框的行为，回车留给表单提交。
-4. **外观**：`Switch` 是 18×32 的轨道，开启 `toggle-on`、关闭 `toggle-off`，14px 白色滑块；开启靠滑块位置和 `aria-checked` 表达，不只靠颜色。关闭态的轨道色和页面底色很接近（对白底 1.5:1），所以轨道外沿另有一圈 1px 的 `text-subtle` 内描边，让人看得出这里有个开关；`text-subtle` 在八种底色上都 ≥ 3:1（`check:frontend-theme` 校验），真实浏览器里描边对底色的对比度由 `pnpm --filter @actspace/desktop test:control-bounds` 量。开启态没有描边。`Checkbox` 是 14px 的方块，选中是 `action` 底加 `on-action` 的勾，未选是 `surface` 底加 `line-strong` 边。键盘焦点都是 2px `focus-ring` 实线轮廓，离控件 2px；禁用时半透明。
+4. **外观**：`Switch` 是 18×32 的轨道，开启 `toggle-on`、关闭 `toggle-off`，14px 白色滑块；开启靠滑块位置和 `aria-checked` 表达，不只靠颜色。关闭态的轨道色和页面底色很接近（对白底 1.5:1），所以轨道外沿另有一圈 1px 的 `text-subtle` 内描边，让人看得出这里有个开关；`text-subtle` 在八种底色上都 ≥ 3:1（`check:frontend-theme` 校验），真实浏览器里描边对底色的对比度由 `pnpm --filter @actspace/desktop test:control-bounds` 量。开启态没有描边。`Checkbox` 是 14px 的方块，选中是 `action` 底加 `on-action` 的勾，未选是 `surface` 底加 `line-strong` 边。键盘焦点都是 2px `focus-ring` 实线轮廓，离控件 2px；禁用时半透明。`Switch` 的 `readOnly` 用于模型强制开启的 Thinking 等固定值：保持正常对比度，原生禁用，Tab 跳过。
 5. **整块可点的勾选行**（模型能力的勾选 chip、「获取可用模型」对话框里的模型行）本身是 `role="checkbox"` 的按钮，里面的方块用 `Checkbox.tsx` 导出的 `CheckMark`：它只管画，不带交互；`muted` 是「已经选过、不能再改」的灰色样子。
 6. **没有的**：`Checkbox` 只支持受控用法，没有半选状态，现在没有用得到的地方。Markdown 任务列表里的复选框是内容不是控件，样式见 [聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md)。工具栏里「按下去保持选中」的按钮（轨迹页的「时长」）是 `aria-pressed` 的按钮，不是开关。
 

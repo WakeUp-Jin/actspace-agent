@@ -8,7 +8,6 @@ export type ComposerOverlay =
   | { kind: "palette" }
   | { kind: "computer-use" }
   | { kind: "model" }
-  | { kind: "speed" }
   | { kind: "context" }
   | { kind: "stats"; stat: ComposerStat }
   | { kind: "run-target"; field: RunTargetField };

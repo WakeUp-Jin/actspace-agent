@@ -72,7 +72,7 @@ function getComposerPanelClass(surface: ComposerSurface, layout: ComposerLayout,
 }
 
 export const Composer = memo(function Composer({
-  surface = "followup", sessionId, modelHint, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, readOnlyReason, statusRow,
+  surface = "followup", sessionId, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, readOnlyReason, statusRow,
   isStreaming = false, isAborting = false, isCompacting = false, messageQueue, onSend, onAbort, onOpenSideChat, prepareComputerUse,
   models, engine = false, defaultModelId, modelPicks, setModelPicks, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
@@ -354,11 +354,6 @@ export const Composer = memo(function Composer({
         onTogglePalette={() => overlays.toggle({ kind: "palette" })}
         onExitMode={exitMode}
         hideModel={engine}
-        speed={model.speed && {
-          ...model.speed,
-          open: overlays.overlay?.kind === "speed",
-          onOpenChange: (open) => overlays.setOpen({ kind: "speed" }, open),
-        }}
         model={{
           catalog: model.catalog,
           selectedModelId: model.catalogSelectedModelId,
@@ -367,7 +362,6 @@ export const Composer = memo(function Composer({
             overlays.setOpen({ kind: "model" }, false);
           },
           options: model.pickerOptions,
-          hint: modelHint,
           open: overlays.modelOpen,
           onOpenChange: (open) => overlays.setOpen({ kind: "model" }, open),
           triggerLabel: model.displayLabel,

@@ -34,6 +34,10 @@ const REASONING_EFFORT_LABELS: Record<ModelReasoningEffort, string> = {
 };
 
 export function isModelEditable(model: ComposerModelOption): boolean {
+  return Boolean(model.defaultSpeed || model.reasoningMandatory || hasThinkingOptions(model));
+}
+
+function hasThinkingOptions(model: ComposerModelOption): boolean {
   return model.supportsThinkingToggle || model.reasoningEfforts !== undefined;
 }
 
@@ -48,7 +52,7 @@ export function modelDefaultRuntimeOptions(model: ComposerModelOption | undefine
 
 export function currentModelRuntimeOptions(model: ComposerModelOption | undefined, saved?: ComposerModelRuntimeOptions): ComposerModelRuntimeOptions {
   if (!saved) return modelDefaultRuntimeOptions(model);
-  const thinkingEnabled = Boolean(model?.reasoningMandatory || ((model && isModelEditable(model)) && saved.thinkingEnabled));
+  const thinkingEnabled = Boolean(model?.reasoningMandatory || ((model && hasThinkingOptions(model)) && saved.thinkingEnabled));
   return { thinkingEnabled, ...(model?.defaultSpeed && saved.speed ? { speed: saved.speed } : {}), ...(thinkingEnabled && saved.reasoningEffort && modelReasoningEfforts(model).includes(saved.reasoningEffort) ? { reasoningEffort: saved.reasoningEffort } : {}) };
 }
 

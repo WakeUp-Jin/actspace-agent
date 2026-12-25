@@ -4,6 +4,7 @@ import type { ModelSelectionId } from "@actspace/shared";
 import type { CatalogModel, ModelCatalog, ModelCatalogGroup } from "../../target/use-model-catalog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/Popover";
 import { Button } from "../ui/Button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 import { Switch } from "../ui/Switch";
 import {
   currentModelRuntimeOptions,
@@ -55,14 +56,14 @@ const MODEL_OPTIONS_ESTIMATED_HEIGHT_PX = 292;
 export const DROPDOWN_LABEL_CLASS = "dropdown-label px-2 pb-1 pt-1.5 text-act-xxs font-medium text-text-faint";
 const OPTION_SEPARATOR_CLASS = "mx-1 my-1 h-px bg-line";
 const OPTION_TOGGLE_ROW_CLASS =
-  "option-toggle-row flex min-h-[34px] cursor-pointer items-center gap-2 rounded-act-md px-2 py-1.5 text-act-sm text-text-main hover:bg-hover-overlay";
+  "option-toggle-row flex min-h-[34px] items-center gap-2 rounded-act-md px-2 py-1.5 text-act-sm text-text-main";
 const OPTION_TOGGLE_LABEL_CLASS = "flex-1";
 const OPTION_EMPTY_CLASS = "px-2.5 py-2 text-act-sm leading-5 text-text-faint";
 export const OPTION_CHOICE_CLASS =
   "flex min-h-[32px] w-full items-center rounded-act-md border-0 bg-transparent px-2 text-left text-act-sm text-text-main transition-colors duration-(--motion-fast) ease-in-out hover:bg-hover-overlay focus-visible:bg-selected focus-visible:outline-none disabled:cursor-default disabled:text-text-faint disabled:hover:bg-transparent";
 export const OPTION_CHOICE_LABEL_CLASS = "flex-1 capitalize";
 
-/** 本机模型的运行时选项（Thinking、推理强度）；远端模型没有，不显示「编辑」。 */
+/** 本机模型的运行时选项（Fast、Thinking、推理强度）；远端模型没有，不显示「编辑」。 */
 export type ModelPickerOptions = {
   find: (modelId: string) => ComposerModelOption | undefined;
   /** 各模型已保存的选项；没有的按模型默认值显示。 */
@@ -86,8 +87,6 @@ type ModelListProps = {
   onSelect: (modelId: string) => void;
   options?: ModelPickerOptions;
   optionsPanel?: ModelOptionsPanel;
-  /** 列表最上面的一行说明（Space 里：改的是这个 Agent 的模型）。 */
-  hint?: string;
 };
 
 export type ModelPickerMenuProps = ModelListProps & {
@@ -140,7 +139,7 @@ function showModelDetail(group: ModelCatalogGroup, spec: CatalogModel): boolean 
 
 /**
  * 输入框工具行的模型选择：按钮打开一个浮层，里面是搜索、按供应商分组的模型列表，
- * 行上的「编辑」打开贴着这一行的 Options（Thinking、推理强度）。
+ * 行上的「编辑」打开贴着这一行的 Options（Fast、Thinking、推理强度）。
  */
 export function ModelPicker({ open, onOpenChange, triggerLabel, triggerTitle, disabled, ...list }: ModelPickerProps) {
   return (
@@ -159,7 +158,7 @@ export function ModelPicker({ open, onOpenChange, triggerLabel, triggerTitle, di
 // 只在打开时挂载：搜索词、正在编辑的模型这些状态随浮层关闭一起丢掉。
 // 设置页的模型下拉也复用这个菜单，外面自己包 Popover 和触发器。
 export function ModelPickerMenu({
-  catalog, selectedModelId, onSelect, options, optionsPanel, hint, side = "top", align = "start", ariaLabel = "模型", pinned = [],
+  catalog, selectedModelId, onSelect, options, optionsPanel, side = "top", align = "start", ariaLabel = "模型", pinned = [],
 }: ModelPickerMenuProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
@@ -242,7 +241,6 @@ export function ModelPickerMenu({
       }}
     >
       <div className={MODEL_MENU_SCROLL_CLASS} ref={scrollRef} onScroll={() => setEditingModelId(null)}>
-        {hint ? <p className="m-0 px-2.5 pb-1 pt-1.5 text-act-xs leading-5 text-text-faint">{hint}</p> : null}
         <label className={MODEL_SEARCH_WRAP_CLASS}>
           <Search size={14} aria-hidden="true" />
           <input
@@ -376,29 +374,46 @@ function composerOptionsPanel(options: ModelPickerOptions): ModelOptionsPanel {
   };
 }
 
-/** Options 的内容（Thinking、推理强度）：模型按钮浮层里贴行显示。 */
+/** Options 的内容（Fast、Thinking、推理强度）：模型按钮浮层里贴行显示。 */
 function ModelOptionsBody({ spec, options }: { spec: ComposerModelOption; options: ModelPickerOptions }) {
   const current = currentModelRuntimeOptions(spec, options.values[spec.id]);
   const efforts = modelReasoningEfforts(spec);
   return (
     <>
       <div className={DROPDOWN_LABEL_CLASS}>选项</div>
-      {spec.supportsThinkingToggle ? (
+      {spec.supportsThinkingToggle || spec.reasoningMandatory ? (
         // 整行是 label：点「Thinking」几个字和点开关是一回事。
-        <label className={OPTION_TOGGLE_ROW_CLASS}>
+        <label className={cn(OPTION_TOGGLE_ROW_CLASS, !spec.reasoningMandatory && "cursor-pointer hover:bg-hover-overlay")}>
           <span className={OPTION_TOGGLE_LABEL_CLASS}>Thinking</span>
           <Switch
             checked={current.thinkingEnabled}
+            readOnly={spec.reasoningMandatory}
             onChange={(checked) => options.onChange(spec.id, (previous) => ({ ...previous, thinkingEnabled: checked }))}
             ariaLabel={`${spec.id} Thinking`}
           />
         </label>
-      ) : spec.reasoningMandatory ? (
-        <div className="px-2 py-1.5 text-act-sm text-text-muted">此模型始终启用 Thinking。</div>
+      ) : null}
+      {spec.defaultSpeed ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <label className={cn(OPTION_TOGGLE_ROW_CLASS, "cursor-pointer hover:bg-hover-overlay")}>
+              <span className={OPTION_TOGGLE_LABEL_CLASS}>Fast</span>
+              <Switch
+                checked={(current.speed ?? spec.defaultSpeed) === "fast"}
+                onChange={(checked) => {
+                  const speed = checked ? "fast" : "default";
+                  options.onChange(spec.id, (previous) => ({ ...previous, speed: speed === spec.defaultSpeed ? undefined : speed }));
+                }}
+                ariaLabel={`${spec.id} Fast`}
+              />
+            </label>
+          </TooltipTrigger>
+          <TooltipContent>Fast 可能额外收费，以服务商为准。</TooltipContent>
+        </Tooltip>
       ) : null}
       {efforts.length > 0 ? (
         <>
-          {(spec.supportsThinkingToggle || spec.reasoningMandatory) ? (
+          {(spec.defaultSpeed || spec.supportsThinkingToggle || spec.reasoningMandatory) ? (
             <div className={OPTION_SEPARATOR_CLASS} />
           ) : null}
           <div className={DROPDOWN_LABEL_CLASS}>Effort</div>
@@ -426,7 +441,7 @@ function ModelOptionsBody({ spec, options }: { spec: ComposerModelOption; option
             </button>
           ))}
         </>
-      ) : !spec.supportsThinkingToggle && !spec.reasoningMandatory ? (
+      ) : !spec.defaultSpeed && !spec.supportsThinkingToggle && !spec.reasoningMandatory ? (
         <div className={OPTION_EMPTY_CLASS}>暂无其他选项。</div>
       ) : null}
     </>

@@ -108,7 +108,7 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, mo
   };
 
   // 只有用户在这条会话里选了模型、速度或思考强度，才带上模型相关字段：打开、刷新、重开不改会话保存的选择；单独改技能只带技能。
-  const touched = ownPicks.modelId !== undefined || Object.keys(ownPicks.options).length > 0;
+  const touched = ownPicks.modelId !== undefined || ownPicks.options[selectedModelId] !== undefined;
   const configurationKey = JSON.stringify({
     ...(touched ? { model: isRemoteTarget ? catalog.selectedModelId : selectedModelId, ...runtimeOptions } : {}),
     selectedSkillIds: selectedSkills,
@@ -166,11 +166,6 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, mo
     selectedModelId,
     available,
     runtimeOptions,
-    speed: selectedModelSpec?.defaultSpeed ? {
-      defaultSpeed: selectedModelSpec.defaultSpeed,
-      value: runtimeOptions.speed,
-      onChange: (speed: ComposerModelRuntimeOptions["speed"]) => updateModelRuntimeOptions(selectedModelId, previous => ({ ...previous, speed })),
-    } : undefined,
     catalog: catalog.catalog,
     catalogSelectedModelId: catalog.selectedModelId,
     selectModel: isRemoteTarget ? selectRemoteModel : catalog.selectModel,
