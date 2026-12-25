@@ -11,6 +11,7 @@ import type {
   DeepSearchPreviewFields,
   DocumentReadInfo,
   PresentedFile,
+  SpaceToolFields,
   SubagentToolLink,
   TodoUiPreview,
   ToolArtifact,
@@ -256,6 +257,7 @@ export type MessageBlock = {
       content: string;
       artifacts?: ToolArtifact[];
       subagentLink?: SubagentToolLink;
+      space?: SpaceToolFields;
       createdAt: string;
       isError?: boolean;
       status?: "pending" | "running" | "completed" | "failed" | "denied" | "aborted" | "outcome-unknown";

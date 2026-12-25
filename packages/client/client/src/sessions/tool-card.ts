@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve } from "pathe";
-import { COMPUTER_USE_RENDERER_ID, isComputerUseToolPreview, relativePathInside, subagentActivationStatusLabel, type PathRules, type ToolUiPreview } from "@actspace/shared";
+import { COMPUTER_USE_RENDERER_ID, deleteRowText, isComputerUseToolPreview, relativePathInside, scopedTarget, subagentActivationStatusLabel, TOOL_VERBS, toolRowVerb, webSearchRowText, type PathRules, type SpaceToolFields, type ToolUiPreview } from "@actspace/shared";
 import { TOOL_RECOVERY_SUMMARY, type RuntimeJsonValue, type RuntimeToolView, type SubagentKind, type SubagentView } from "@actspace/shared/runtime-v2";
 import { deepSearchPreview } from "./deep-search-preview.js";
 import { documentPreview } from "./document-preview.js";
@@ -52,7 +52,8 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   if (outcome) {
     const reason = TOOL_RECOVERY_SUMMARY[outcome];
     if (localName !== "bash" && localName !== "pwsh" && localName !== "bash_output" && localName !== "bash_kill") {
-      return { kind: "generic", title: `${localName} · ${reason}`, content: "" };
+      const space = spaceFields(localName, args, data);
+      return { kind: "generic", title: `${TOOL_VERBS[localName] ?? localName} · ${reason}`, content: "", ...(space ? { space } : {}) };
     }
     const command = string(args.command) ?? "";
     const source = tool?.origin && `${tool.origin.serverName} · ${tool.origin.tool}`;
@@ -63,21 +64,42 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   const state = tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state;
   const failure = record(data.failure);
   const errorMessage = string(failure.message) ?? tool?.failure?.message;
-  const summary = tool?.summary ?? string(data.summary) ?? (terminal ? "Tool completed" : phase === "streaming" ? "Preparing tool arguments" : phase === "prepared" ? "Preparing tool" : "Running");
+  const summary = tool?.summary ?? string(data.summary) ?? (terminal ? "工具已完成" : phase === "streaming" ? "正在准备参数" : phase === "prepared" ? "正在准备工具" : "正在运行");
   const fileStatus = !terminal ? "running" as const : state === "denied" ? "denied" as const : state && state !== "completed" ? "failed" as const : "completed" as const;
   const output = modelOutputText(data.modelOutput) || toolModelOutputText(tool);
   const failed = terminal && state !== undefined && state !== "completed";
   const resultPreview = terminal && !failed ? outputPreview(output) : undefined;
-  if (localName === "read_file") return { kind: "read", filePath: displayPath(string(args.path) ?? ""), ...(typeof args.offset === "number" || typeof args.limit === "number" ? { range: `${nonNegative(args.offset) || 1}-${(nonNegative(args.offset) || 1) + Math.max(0, nonNegative(args.limit) - 1)}` } : {}), displayText: summary, resultPreview };
+  // 行上的字从参数和结构化结果生成；失败时 displayText 留给展开项里的原始说明。
+  const rowStatus = !failed ? undefined : state === "denied" || state === "aborted" ? state : "failed";
+  const rowText = (text: string) => failed ? summary : text;
+  if (localName === "read_file") {
+    const start = nonNegative(args.offset) || 1;
+    const range = typeof args.offset === "number" || typeof args.limit === "number" ? `${start}-${start + Math.max(0, nonNegative(args.limit) - 1)}` : undefined;
+    return { kind: "read", filePath: displayPath(string(args.path) ?? ""), ...(range ? { range } : {}), displayText: rowText(`读取 ${displayPath(string(args.path) ?? "")}${range ? ` ${range}` : ""}`), resultPreview };
+  }
   if (localName === "read_document") return documentPreview({ path: string(args.path) ?? undefined, displayPath, phase, state, summary, progress: string(data.summary) ?? undefined, output, detail: detailValue(data, "document"), failureCode: string(failure.code) ?? tool?.failure?.code, failureMessage: errorMessage ?? undefined });
   if (localName === "list_directory") {
     // 给模型的列表可能被截断，真实条目数在 detail 里；旧会话没有这一项，才从文本里数。
     const counted = record(detailValue(data, "result")).entryCount;
-    return { kind: "directory_list", path: scope(), entryCount: terminal && !failed ? typeof counted === "number" ? nonNegative(counted) : directoryEntryCount(output) : undefined, displayText: summary, resultPreview };
+    const path = scope();
+    const entryCount = terminal && !failed ? typeof counted === "number" ? nonNegative(counted) : directoryEntryCount(output) : undefined;
+    return { kind: "directory_list", path, entryCount, displayText: rowText(`列出 ${path}${entryCount === undefined ? "" : ` ${entryCount} 项`}`), resultPreview };
   }
-  if (localName === "grep") return { kind: "grep", pattern: string(args.pattern) ?? "", scope: scope(), resultCount: resultCount(summary), displayText: summary, resultPreview };
-  if (localName === "glob") return { kind: "glob", pattern: string(args.pattern) ?? "", scope: scope(), resultCount: resultCount(summary), displayText: summary, resultPreview };
-  if (localName === "web" || localName === "web_search" || localName === "web_fetch") { const open = localName === "web_fetch" || string(args.action) === "open"; return { kind: "web_search", mode: open ? "url" : "query", ...(open ? { url: string(args.url) ?? "" } : { query: string(args.query) ?? "" }), displayText: summary, contentPreview: output.slice(0, 2_000) }; }
+  if (localName === "grep") {
+    const pattern = string(args.pattern) ?? "";
+    const within = scope();
+    return { kind: "grep", pattern, scope: within, resultCount: resultCount(summary), displayText: rowText(`搜索 ${scopedTarget(pattern, within)}`), resultPreview };
+  }
+  if (localName === "glob") {
+    const pattern = string(args.pattern) ?? "";
+    const within = scope();
+    return { kind: "glob", pattern, scope: within, resultCount: resultCount(summary), displayText: rowText(`查找 ${scopedTarget(pattern, within)}`), resultPreview };
+  }
+  if (localName === "web" || localName === "web_search" || localName === "web_fetch") {
+    const open = localName === "web_fetch" || string(args.action) === "open";
+    const target = open ? { mode: "url" as const, url: string(args.url) ?? "" } : { mode: "query" as const, query: string(args.query) ?? "" };
+    return { kind: "web_search", ...target, displayText: webSearchRowText({ ...target, status: rowStatus }), contentPreview: output.slice(0, 2_000) };
+  }
   if (localName === "deep_search") return deepSearchPreview({ tool, data, args, phase });
   if (localName === "write_file" || localName === "edit_file") {
     const result = record(detailValue(data, "result"));
@@ -98,9 +120,13 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
       const description = string(file.description);
       return [{ path: displayPath(path), ...(terminal && !failed ? workspaceOutputMetadata(path, workspaceRoot) : {}), ...(description ? { description } : {}) }];
     });
-    return { kind: "present", files, displayText: summary, status: fileStatus };
+    const names = files.map((file) => file.path.split(/[\\/]/).pop() || file.path).join("、");
+    return { kind: "present", files, displayText: `${toolRowVerb("展示", rowStatus)} ${names}`.trim(), status: fileStatus };
   }
-  if (localName === "delete_file") return { kind: "delete", filePath: displayPath(string(record(detailValue(data, "result")).path) ?? string(args.path) ?? ""), displayText: summary, status: fileStatus };
+  if (localName === "delete_file") {
+    const filePath = displayPath(string(record(detailValue(data, "result")).path) ?? string(args.path) ?? "");
+    return { kind: "delete", filePath, displayText: deleteRowText(filePath, rowStatus), status: fileStatus };
+  }
   // bash_output / bash_kill only exist in history; task_* tools render as generic rows.
   if (localName === "bash" || localName === "pwsh" || localName === "bash_output" || localName === "bash_kill") {
     // Summary is diagnostic detail, never the title of a compact tool row.
@@ -121,9 +147,9 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
     const command = string(args.command) ?? "";
     return { kind: "bash", ...(backgroundTaskId ? { backgroundTaskId, background: true } : {}), status, title: source ?? (localName === "pwsh" ? "PowerShell" : "Bash command"), command, commandPreview: source ?? command, cwd: string(args.cwd) ?? undefined, stdout: failed ? undefined : output, stderr: failed ? output || errorMessage : undefined, reason: detail || undefined, durationMs: tool?.durationMs ?? undefined, intent: string(args.intent) ?? undefined, justification: string(args.justification) ?? undefined, ...(sandboxed === undefined ? {} : { sandboxed }) };
   }
-  if (localName === "inspect_image") return { kind: "media_analysis", mediaName: string(args.artifact_id) ?? "image", mediaKind: "image", displayText: summary };
-  if (localName === "generate_image") { const images = tool?.artifacts.filter((artifact) => artifact.kind === "image").map((artifact) => ({ type: "image" as const, name: artifact.label, path: artifact.artifactId, mimeType: artifact.mimeType })) ?? (Array.isArray(data.artifacts) ? data.artifacts.map(record).filter((artifact) => string(artifact.mediaType)?.startsWith("image/")).map((artifact) => ({ type: "image" as const, name: string(artifact.artifactId) ?? "image", path: string(artifact.artifactId) ?? "", mimeType: string(artifact.mediaType) ?? undefined })) : []); return { kind: "image_generation", status: !terminal ? "running" : failed ? "failed" : images.length > 0 ? "completed" : "partial", promptPreview: string(args.prompt)?.slice(0, 240) ?? "", requestedCount: Math.max(1, nonNegative(args.n) || 1), generatedCount: images.length, size: string(args.size) ?? "1024x1024", displayText: summary, images, ...(errorMessage ? { errorMessage } : {}) }; }
-  if (["todo_read", "todo_write", "actspace.todo/todo_read", "actspace.todo/todo_write"].includes(toolName)) { const value = detailValue(data, "todo"); const todo = record(value); const todos = Array.isArray(todo.todos) ? todo.todos.map((entry) => { const item = record(entry); const status: "pending" | "in_progress" | "completed" = item.status === "in_progress" || item.status === "completed" ? item.status : "pending"; return { id: string(item.id) ?? "todo", content: string(item.content) ?? "", status, ...(typeof item.activeForm === "string" ? { activeForm: item.activeForm } : {}), createdAt: string(item.createdAt) ?? tool?.startedAt ?? new Date(0).toISOString(), updatedAt: string(item.updatedAt) ?? tool?.finishedAt ?? tool?.startedAt ?? new Date(0).toISOString() }; }) : []; return { kind: "todo", todos, totalCount: todos.length, completedCount: todos.filter((item) => item.status === "completed").length, revision: nonNegative(todo.revision), displayText: `${todos.filter((item) => item.status === "completed").length}/${todos.length} completed` }; }
+  if (localName === "inspect_image") return { kind: "media_analysis", mediaName: string(args.artifact_id) ?? "图片", mediaKind: "image", displayText: `${toolRowVerb("查看图片", rowStatus)} ${string(args.artifact_id) ?? ""}`.trim() };
+  if (localName === "generate_image") { const images = tool?.artifacts.filter((artifact) => artifact.kind === "image").map((artifact) => ({ type: "image" as const, name: artifact.label, path: artifact.artifactId, mimeType: artifact.mimeType })) ?? (Array.isArray(data.artifacts) ? data.artifacts.map(record).filter((artifact) => string(artifact.mediaType)?.startsWith("image/")).map((artifact) => ({ type: "image" as const, name: string(artifact.artifactId) ?? "image", path: string(artifact.artifactId) ?? "", mimeType: string(artifact.mediaType) ?? undefined })) : []); return { kind: "image_generation", status: !terminal ? "running" : failed ? "failed" : images.length > 0 ? "completed" : "partial", promptPreview: string(args.prompt)?.slice(0, 240) ?? "", requestedCount: Math.max(1, nonNegative(args.n) || 1), generatedCount: images.length, size: string(args.size) ?? "1024x1024", displayText: `${toolRowVerb("生成图片", rowStatus)} ${string(args.prompt)?.slice(0, 240) ?? ""}`.trim(), images, ...(errorMessage ? { errorMessage } : {}) }; }
+  if (["todo_read", "todo_write", "actspace.todo/todo_read", "actspace.todo/todo_write"].includes(toolName)) { const value = detailValue(data, "todo"); const todo = record(value); const todos = Array.isArray(todo.todos) ? todo.todos.map((entry) => { const item = record(entry); const status: "pending" | "in_progress" | "completed" = item.status === "in_progress" || item.status === "completed" ? item.status : "pending"; return { id: string(item.id) ?? "todo", content: string(item.content) ?? "", status, ...(typeof item.activeForm === "string" ? { activeForm: item.activeForm } : {}), createdAt: string(item.createdAt) ?? tool?.startedAt ?? new Date(0).toISOString(), updatedAt: string(item.updatedAt) ?? tool?.finishedAt ?? tool?.startedAt ?? new Date(0).toISOString() }; }) : []; return { kind: "todo", todos, totalCount: todos.length, completedCount: todos.filter((item) => item.status === "completed").length, revision: nonNegative(todo.revision), displayText: `任务清单 ${todos.filter((item) => item.status === "completed").length}/${todos.length}` }; }
   const spawnKind = SUBAGENT_SPAWN_TOOLS[toolName];
   if (spawnKind && child?.subagent) return subagentPreview(child.subagent, child, sessionId, agentRunId, { summary, output, errorMessage, durationMs: tool?.durationMs ?? 0 });
   // Before `subagent/spawned` (arguments still streaming, or the CLI could not start): a card from the arguments alone.
@@ -138,8 +164,23 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   const titleOnly = SUBAGENT_TITLE_ONLY_TOOLS.has(toolName);
   // Space 工具（派活、看板、发消息…）的结果是给模型看的 JSON，行里只写标题；失败时才带原因。
   const spaceTool = SPACE_TOOL_NAMES.has(localName);
+  const space = spaceFields(localName, args, data);
   const content = spaceTool ? failed ? errorMessage ?? (output || summary) : "" : titleOnly ? errorMessage ?? "" : [toolName === "send_message" ? string(args.message) : undefined, summary, output, errorMessage].filter(Boolean).join("\n\n");
-  return { kind: "generic", title: subagentTitle ?? (localName === "send_file" ? sendFileTitle(args, terminal && !failed ? record(detailValue(data, "result")).size : undefined, describeAgent) : undefined) ?? (spaceTool ? spaceToolTitle(localName, args, terminal && !failed ? record(detailValue(data, "result")) : {}, describeAgent) : undefined) ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}) };
+  return { kind: "generic", title: subagentTitle ?? (localName === "send_file" ? sendFileTitle(args, terminal && !failed ? record(detailValue(data, "result")).size : undefined, describeAgent) : undefined) ?? (spaceTool ? spaceToolTitle(localName, args, terminal && !failed ? record(detailValue(data, "result")) : {}, describeAgent) : undefined) ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}), ...(space ? { space } : {}) };
+}
+
+/** 参数原文要带到界面上的 Space 工具。 */
+const SPACE_TEXT_TOOLS: ReadonlySet<string> = new Set(["report_to_user", "message_agents", "reply_external"]);
+
+/** Space 工具的结构化字段（front-space-消息流收敛.md）；旧会话缺哪项就不带哪项。 */
+function spaceFields(tool: string, args: EventRecord, data: EventRecord): SpaceToolFields | undefined {
+  if (!SPACE_TOOL_NAMES.has(tool)) return undefined;
+  const result = record(detailValue(data, "result"));
+  const text = SPACE_TEXT_TOOLS.has(tool) ? string(args.text) : null;
+  const messageId = tool === "message_agents" ? string(result.messageId) : null;
+  const taskId = tool === "assign_task" ? string(result.taskId) : null;
+  const eventId = tool === "reply_external" ? string(args.eventId) : null;
+  return { tool, ...(text ? { text } : {}), ...(messageId ? { messageId } : {}), ...(taskId ? { taskId } : {}), ...(eventId ? { eventId } : {}) };
 }
 
 /** Subagent tools whose result is only for the model: the row shows just the title. `wait_agent` / `list_agents` appear only in old Sessions. */

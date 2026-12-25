@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as nodePath from "node:path";
 import { dirname, resolve } from "node:path";
-import { shell } from "electron";
+import { nativeImage, shell } from "electron";
 import { fileManagerName } from "../file-manager";
 import {
   isLexicallyInside,
@@ -55,6 +55,31 @@ const TOOL_DEFINITIONS: Record<WorkspaceOpenToolId, AppDefinition> = {
 export type OpenCommandRunner = (args: string[]) => Promise<{ ok: boolean; message?: string }>;
 export type WorkspaceAppIconLoader = (input: { bundlePath: string; iconPath?: string }) => Promise<string | undefined>;
 
+const iconCache = new Map<string, Promise<string | undefined>>();
+
+/**
+ * 应用图标：QuickLook 缩略图给出 .app 的真实图标（`app.getFileIcon` 在 macOS 上按扩展名取，所有应用同一个通用图标）。
+ * 按应用路径缓存，取不到的不缓存，下次打开菜单再试；取不到时 renderer 用线性图标。
+ */
+export const loadNativeAppIcon: WorkspaceAppIconLoader = ({ bundlePath, iconPath }) => {
+  const cached = iconCache.get(bundlePath);
+  if (cached) return cached;
+  const pending = (async () => {
+    for (const path of iconPath ? [bundlePath, iconPath] : [bundlePath]) {
+      try {
+        const image = await nativeImage.createThumbnailFromPath(path, { width: 32, height: 32 });
+        if (!image.isEmpty()) return image.toDataURL();
+      } catch {
+        // 换下一个来源。
+      }
+    }
+    return undefined;
+  })();
+  iconCache.set(bundlePath, pending);
+  void pending.then((icon) => { if (!icon) iconCache.delete(bundlePath); });
+  return pending;
+};
+
 export async function listWorkspaceOpenTools(
   runner: OpenCommandRunner = runOpenCommand,
   loadIcon?: WorkspaceAppIconLoader,
@@ -80,7 +105,7 @@ async function findAppIcon(bundlePath: string, iconFiles: string[]): Promise<str
     try {
       if ((await stat(candidate)).isFile()) return candidate;
     } catch {
-      // The fallback loader can still ask macOS for the bundle's generic file icon.
+      // The icon loader reads the bundle itself first; a missing .icns only drops the fallback source.
     }
   }
   return undefined;

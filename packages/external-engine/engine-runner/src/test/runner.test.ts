@@ -49,6 +49,9 @@ type Setup = {
   engine?: EngineId;
   scenario?: string;
   permission?: EnginePermissionMode;
+  /** 会话里可中途切换的权限模式。 */
+  modes?: ReturnType<typeof modeSwitch>;
+  memberApproval?: boolean;
   signal?: AbortSignal;
   broker?: (request: ApprovalRequest, signal: AbortSignal) => ApprovalDecision | Promise<ApprovalDecision>;
   autoReview?: (callId: string) => { approved: boolean; reason?: string };
@@ -59,6 +62,25 @@ type Setup = {
   session?: EngineSession;
   runId?: string;
 };
+function modeSwitch(initial: EnginePermissionMode) {
+  let mode = initial;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => mode,
+    set: (next: EnginePermissionMode) => { mode = next; for (const listener of listeners) listener(); },
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    listening: () => listeners.size,
+  };
+}
+/** 运行器回给假引擎的审批回答（Claude 是 control_response，Codex 是带请求 id 的结果）。 */
+async function answers(trace: string): Promise<string[]> {
+  return (await readFile(trace, "utf8")).split("\n").filter((line) => /control_response|"decision"/.test(line));
+}
+/** 一直不决定，直到运行器撤销请求。 */
+const waitForCancel = (request: ApprovalRequest, signal: AbortSignal) => new Promise<ApprovalDecision>((resolve) => {
+  signal.addEventListener("abort", () => resolve({ requestId: request.requestId, kind: "deny", code: "aborted", decidedAt: new Date().toISOString() }), { once: true });
+});
+const once = (request: ApprovalRequest): ApprovalDecision => ({ requestId: request.requestId, kind: "once", decidedAt: new Date().toISOString() });
 async function run(setup: Setup = {}) {
   const session = setup.session ?? await newSession();
   process.env.EE_FIXTURE_SCENARIO = setup.scenario ?? "basic";
@@ -71,7 +93,9 @@ async function run(setup: Setup = {}) {
   const result = await runEngineTurn({
     session, engine, agentRunId: setup.runId ?? "run-1", messageId: `msg-${setup.runId ?? "1"}`, content: "hello", wake: false,
     signal: setup.signal ?? new AbortController().signal, cwd: root, agentId: "agt_test",
-    permissionMode: () => setup.permission ?? "default",
+    permissionMode: () => setup.modes?.read() ?? setup.permission ?? "default",
+    ...(setup.modes ? { subscribePermissionMode: setup.modes.subscribe } : {}),
+    ...(setup.memberApproval ? { memberApproval: true } : {}),
     live: (event) => { live.push(event); setup.onLive?.(event); },
     ...(setup.supplements ? { supplements: setup.supplements } : {}),
     ...(setup.entrance ? { entrance: setup.entrance } : {}),
@@ -312,6 +336,111 @@ describe("engine runner", () => {
     expect(starts[0]!.permission).toBe("full-access");
     expect(brokered).toHaveLength(0);
     expect(data<{ status: string }>(events, "tool/result")[0]!.status).toBe("completed");
+  });
+
+  describe.each(["claude-code", "codex"] as const)("permission mode switched during a %s turn", (engine) => {
+    const switchOnTool = (modes: ReturnType<typeof modeSwitch>, next: EnginePermissionMode) => (event: EngineLiveEvent) => { if (event.kind === "tool-started") modes.set(next); };
+
+    it("allows a later request without a prompt after a switch to full access", async () => {
+      const modes = modeSwitch("default");
+      const { starts, brokered, events, trace, result } = await run({ engine, scenario: "approval", modes, onLive: switchOnTool(modes, "full-access"), broker: once });
+      expect(starts[0]!.permission).toBe("ask");
+      expect(brokered).toHaveLength(0);
+      expect(types(events)).not.toContain("permission/asked");
+      expect(data<{ status: string }>(events, "tool/result")[0]!.status).toBe("completed");
+      expect(await answers(trace)).toHaveLength(1);
+      expect(result.reason).toBe("completed");
+    });
+
+    it("asks by the new mode after it got stricter", async () => {
+      const modes = modeSwitch("auto-review");
+      let reviews = 0;
+      const { brokered } = await run({
+        engine, scenario: "approval", modes, onLive: switchOnTool(modes, "default"), broker: once,
+        autoReview: () => { reviews++; return { approved: true }; },
+      });
+      expect(reviews).toBe(0);
+      expect(brokered).toHaveLength(1);
+    });
+
+    it("releases a waiting request on a switch to full access, settles its record and answers once", async () => {
+      const modes = modeSwitch("default");
+      const { events, brokered, trace, result, inspected } = await run({
+        engine, scenario: "approval", modes,
+        broker: (request, signal) => { const waiting = waitForCancel(request, signal); modes.set("full-access"); return waiting; },
+      });
+      expect(brokered).toHaveLength(1);
+      expect(data(events, "permission/decided")).toEqual([expect.objectContaining({ requestId: brokered[0]!.requestId, kind: "deny", code: "aborted", reason: "permission-mode-changed" })]);
+      expect(data<{ status: string }>(events, "tool/result")[0]!.status).toBe("completed");
+      expect(await answers(trace)).toHaveLength(1);
+      expect(modes.listening()).toBe(0);
+      expect(result.reason).toBe("completed");
+      expect(inspected.accessState).toBe("read-write");
+    });
+
+    it("keeps the user's refusal when it arrives together with the switch", async () => {
+      const modes = modeSwitch("default");
+      const { events, trace } = await run({
+        engine, scenario: "approval", modes,
+        broker: (request) => new Promise<ApprovalDecision>((resolve) => setImmediate(() => {
+          resolve({ requestId: request.requestId, kind: "deny", code: "user-denied", decidedAt: new Date().toISOString() });
+          modes.set("full-access");
+        })),
+      });
+      expect(data(events, "permission/decided")).toEqual([expect.objectContaining({ kind: "deny", code: "user-denied" })]);
+      expect(data<{ status: string }>(events, "tool/result")[0]!.status).not.toBe("completed");
+      expect(await answers(trace)).toHaveLength(1);
+    });
+  });
+
+  it("asks again under auto-review when the mode switches to it while a request waits", async () => {
+    const modes = modeSwitch("default");
+    let reviews = 0;
+    const { events, brokered } = await run({
+      scenario: "approval", modes, autoReview: () => { reviews++; return { approved: true }; },
+      broker: (request, signal) => { const waiting = waitForCancel(request, signal); modes.set("auto-review"); return waiting; },
+    });
+    expect(reviews).toBe(1);
+    expect(brokered).toHaveLength(1);
+    expect(data<{ status: string }>(events, "tool/result")[0]!.status).toBe("completed");
+  });
+
+  it("drops a running auto review when the mode switches to full access", async () => {
+    const modes = modeSwitch("auto-review");
+    const { brokered, events, trace } = await run({
+      scenario: "approval", modes, broker: once,
+      autoReview: () => { modes.set("full-access"); return new Promise<{ approved: boolean }>(() => {}) as never; },
+    });
+    expect(brokered).toHaveLength(0);
+    expect(types(events)).not.toContain("permission/asked");
+    expect(data<{ status: string }>(events, "tool/result")[0]!.status).toBe("completed");
+    expect(await answers(trace)).toHaveLength(1);
+  });
+
+  it("leaves a waiting member approval to the user when the mode switches, like ActSpace tools", async () => {
+    const modes = modeSwitch("default");
+    let cancelled = false;
+    const { events } = await run({
+      scenario: "approval", modes, memberApproval: true,
+      broker: (request, signal) => new Promise<ApprovalDecision>((resolve) => {
+        modes.set("full-access");
+        setImmediate(() => { cancelled = signal.aborted; resolve(once(request)); });
+      }),
+    });
+    expect(cancelled).toBe(false);
+    expect(data(events, "permission/decided")).toEqual([expect.objectContaining({ kind: "once" })]);
+  });
+
+  it("does not allow a waiting request when the turn is stopped together with the switch", async () => {
+    const modes = modeSwitch("default");
+    const controller = new AbortController();
+    const { events, result } = await run({
+      scenario: "approval", modes, signal: controller.signal,
+      broker: (request, signal) => { const waiting = waitForCancel(request, signal); modes.set("full-access"); controller.abort("user-stop"); return waiting; },
+    });
+    expect(result.reason).toBe("aborted");
+    expect(data(events, "permission/decided")).toEqual([expect.objectContaining({ kind: "deny", code: "aborted" })]);
+    expect(data<{ status: string }>(events, "tool/result")[0]!.status).not.toBe("completed");
   });
 
   it("interrupts on stop and ends the turn as aborted with every step closed", async () => {

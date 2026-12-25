@@ -80,6 +80,7 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   getSessionLiveOutput: "runtime-v2:fixed-renderer:get-session-live-output",
   interruptSubagent: "runtime-v2:fixed-renderer:interrupt-subagent",
   revealSubagentRecord: "runtime-v2:fixed-renderer:reveal-subagent-record",
+  openSessionAttachment: "runtime-v2:fixed-renderer:open-session-attachment",
   listPendingApprovals: "runtime-v2:fixed-renderer:list-pending-approvals",
   submitApproval: "runtime-v2:fixed-renderer:submit-approval",
   getSettings: "runtime-v2:fixed-renderer:get-settings",

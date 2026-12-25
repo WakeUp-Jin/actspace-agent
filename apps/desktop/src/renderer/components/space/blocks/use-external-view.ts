@@ -1,7 +1,8 @@
 import type { SubscriptionView } from "@actspace/shared";
 import { subscriptionForSource } from "../model/space-selectors";
-import type { ReplyStatus } from "./ReplyRow";
 import { jsonEqual, useSpaceSlice } from "./use-space-slice";
+
+export type ReplyStatus = "sending" | "sent" | "failed";
 
 export type ExternalView = {
   readonly subscription: SubscriptionView | null;

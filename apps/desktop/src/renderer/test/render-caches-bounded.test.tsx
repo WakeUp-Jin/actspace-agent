@@ -115,9 +115,9 @@ it("a running tool line carries an empty shimmer layer, a finished one does not"
   const { container, rerender } = render(<ToolLogLine message={{ ...base, status: "running" }} />);
   const shimmer = container.querySelector(".tool-log-shimmer");
   expect(shimmer).not.toBeNull();
-  expect(shimmer).toHaveAttribute("data-shimmer-text", "Grep x in *.ts");
+  expect(shimmer).toHaveAttribute("data-shimmer-text", "搜索 x · *.ts");
   expect(shimmer).toBeEmptyDOMElement();
-  expect(screen.getByText("Grep x in *.ts")).toHaveClass("tool-log-text-running");
+  expect(screen.getByText("搜索 x · *.ts")).toHaveClass("tool-log-text-running");
   rerender(<ToolLogLine message={{ ...base, status: "completed" }} />);
   expect(container.querySelector(".tool-log-shimmer")).toBeNull();
 });

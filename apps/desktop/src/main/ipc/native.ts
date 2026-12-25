@@ -11,7 +11,8 @@ import { showArtifactContextMenu, showResolvedArtifactContextMenu } from "../art
 import { importComposerImage } from "../composer-attachment-service";
 import type { LocalUpdateService } from "../local-update-service";
 import type { QuickOpenShortcutController } from "../quick-open-shortcut-controller";
-import { listWorkspaceOpenTools, openWorkspaceInTool } from "../workspace-open-service";
+import { listWorkspaceOpenTools, loadNativeAppIcon, openWorkspaceInTool } from "../workspace-open-service";
+import { openSessionAttachment } from "../session-attachment-service";
 import { openInCursor } from "../platform-actions";
 import { listWorkspaceFileApplications, openWorkspaceFile } from "../file-applications-service";
 import { sessionRef } from "../remote-hosts/session-router";
@@ -153,7 +154,8 @@ export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files:
   });
   ipc.handle(contract.workspaces.listFileApplications, input => listWorkspaceFileApplications(input));
   ipc.handle(contract.workspaces.openFile, input => openWorkspaceFile(input, rpc));
-  ipc.handle(contract.workspaces.listOpenTools, () => listWorkspaceOpenTools());
+  ipc.handle(contract.workspaces.listOpenTools, () => listWorkspaceOpenTools(undefined, loadNativeAppIcon));
+  ipc.handle(contract.sessions.openAttachment, input => openSessionAttachment(input, rpc));
   ipc.handle(contract.workspaces.openInTool, async input => {
     const { workspaceRoot, relativePath } = input;
     const { path } = await rpc.request("workspaces.resolvePath", { workspaceRoot, relativePath });

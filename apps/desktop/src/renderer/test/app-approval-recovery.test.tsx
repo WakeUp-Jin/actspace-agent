@@ -122,14 +122,14 @@ for (const decision of ["once", "deny"] as const) {
     f.emit({ type: "agent_run_started" });
     f.emit({ type: "assistant_thinking_delta", delta: "Wait for the user's approval.", messageId: "thought" });
     f.emit({ type: "tool_call_streaming", toolCallId: "live-call", toolName: "bash", preview });
-    await screen.findByText("Thought for 1s");
+    await screen.findByText("思考了 1 秒");
     f.record.events.push({ id: "thought", schemaVersion: 2, sessionId: "reloaded", agentRunId: "live-run", type: "assistant_message", timestamp: new Date().toISOString(), payload: { content: [{ type: "reasoning", text: "Wait for the user's approval." }] } });
     f.setPending([{ requestId: "live-approval", toolName: "bash", summary: "Execute command", reason: justification, command, createdAt: Date.now(), expiresAt: Date.now() + 60_000, recovery: { agentRunId: "live-run", toolCallId: "live-call", preview } }]);
     f.emit({ type: "agent_run_started", recoveredReset: true });
     f.emit({ type: "live_output_baseline", revision: 10, segments: [] });
     f.emit({ type: "tool_approval_required", toolCallId: "live-call", requestId: "live-approval", toolName: "bash", summary: "Execute command", reason: justification });
     const button = await screen.findByRole("button", { name: decision === "once" ? "运行" : "拒绝" });
-    await waitFor(() => expect(screen.getAllByText("Thought for 1s")).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByText("思考了 1 秒")).toHaveLength(1));
     expect(screen.getByText(justification)).toBeInTheDocument();
     expect(screen.getByText(new RegExp(intent))).toBeInTheDocument();
     expect(f.view.container.querySelector(".bash-approval-command")).toHaveTextContent(`$ ${command}`);
@@ -138,13 +138,13 @@ for (const decision of ["once", "deny"] as const) {
     f.emit({ type: "agent_run_started", recoveredReset: true });
     f.emit({ type: "live_output_baseline", revision: 11, segments: [] });
     f.emit({ type: "tool_approval_required", toolCallId: "live-call", requestId: "live-approval", toolName: "bash", summary: "Execute command", reason: justification });
-    await waitFor(() => expect(screen.getAllByText("Thought for 1s")).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByText("思考了 1 秒")).toHaveLength(1));
     expect(f.view.container.querySelector(".bash-approval-command")).toHaveTextContent(`$ ${command}`);
     await userEvent.click(await screen.findByRole("button", { name: button.textContent! }));
     expect(f.decide).toHaveBeenCalledWith({ requestId: "live-approval", decision });
     f.clear(); f.emit({ type: "agent_run_finished" });
     await waitFor(() => expect(screen.queryByLabelText("停止 Agent")).not.toBeInTheDocument());
-    expect(screen.queryByText("Thought for 1s")).not.toBeInTheDocument();
+    expect(screen.queryByText("思考了 1 秒")).not.toBeInTheDocument();
     // A late reset for the finished run cannot resurrect its tool or local timing.
     f.emit({ type: "agent_run_started", recoveredReset: true });
     expect(screen.queryByLabelText("停止 Agent")).not.toBeInTheDocument();
@@ -159,9 +159,9 @@ it("drops an unfinished thinking segment at reset and takes its text from the li
   f.emit({ type: "agent_run_started", recoveredReset: true });
   f.emit({ type: "live_output_baseline", revision: 20, segments: [{ kind: "thinking", messageId: "draft", text: "fresh baseline. " }] });
   const title = await screen.findByText(/fresh baseline/);
-  expect(title).toHaveAttribute("data-shimmer-text", expect.stringContaining("Thinking"));
+  expect(title).toHaveAttribute("data-shimmer-text", expect.stringContaining("思考中"));
   expect(screen.queryByText(/unfinished/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/Thought for/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/思考了/)).not.toBeInTheDocument();
 });
 
 it("does not carry a previous run's completed thinking into a new recovered run", async () => {
@@ -170,11 +170,11 @@ it("does not carry a previous run's completed thinking into a new recovered run"
   f.emit({ type: "agent_run_started" });
   f.emit({ type: "assistant_thinking_delta", delta: "previous thought" });
   f.emit({ type: "assistant_text_delta", delta: "previous answer" });
-  await screen.findByText("Thought for 1s");
+  await screen.findByText("思考了 1 秒");
   f.emit({ type: "agent_run_started", agentRunId: "next-run", recoveredReset: true });
   f.emit({ type: "live_output_baseline", agentRunId: "next-run", revision: 30, segments: [{ kind: "thinking", messageId: "next", text: "next thought. " }] });
-  expect(await screen.findByText(/next thought/)).toHaveAttribute("data-shimmer-text", expect.stringContaining("Thinking"));
-  expect(screen.queryByText("Thought for 1s")).not.toBeInTheDocument();
+  expect(await screen.findByText(/next thought/)).toHaveAttribute("data-shimmer-text", expect.stringContaining("思考中"));
+  expect(screen.queryByText("思考了 1 秒")).not.toBeInTheDocument();
   f.emit({ type: "agent_run_finished", agentRunId: "next-run" });
   await waitFor(() => expect(screen.queryByLabelText("停止 Agent")).not.toBeInTheDocument());
 });

@@ -68,7 +68,7 @@ Space 不是第三种会话。它把几个 Agent 放在一起，每个 Agent 在
 | **全局 Worker Agent** | 在名册里的 Worker Agent。可以进多个 Space，可以单独聊 | — |
 | **局部 Worker Agent** | 只属于一个 Space 或一个会话的 Worker Agent：协调 Agent 在 Space 里新建的，或者普通会话里进化长出来的。不能单独聊，不能进别的 Space。用户点一下可以变成全局的 | `scope` |
 | **库** | Space 交付清单，区分工作区原件和本机收件副本。见[库](front-space-库.md) | `library` |
-| **子智能体** | 任何 Agent 干活时临时开的上下文窗口，用完即关，不进名册。就是[现有的子智能体](../collaboration/agent-subagent-runtime.md) | `subagent` |
+| **子智能体** | Agent 干活时临时开的上下文窗口（Space 的协调 Agent 除外，它只派给成员），用完即关，不进名册。就是[现有的子智能体](../collaboration/agent-subagent-runtime.md) | `subagent` |
 | **工作记录** | 属于某个 Agent 的会话。和会话是同一个东西，在 Space 里这样叫 | `Session`（不改） |
 | **配置文件** | 记录插件选择和覆盖。身份与模型来源另见[Agent 与名册](agent-space-V1-02-Agent与名册.md) | `harness.yml` |
 | **手** | 只把一台服务器上的工具借出来用，那边不跑模型。就是[已有的手](../agent-plugin-runtime/agent-core-seed-and-hand.md) | `hand` |
@@ -88,7 +88,7 @@ Space 不是第三种会话。它把几个 Agent 放在一起，每个 Agent 在
 | A1 | 12-03 | 为什么不叫 Actor | Actor 和 Agent 在计算机领域意思太近，没有必要造一个用户看不懂的新词 | 用户 |
 | A2 | 12-03 | 干活的叫什么 | Worker Agent，和协调 Agent 成对。Cursor Projects 也这么叫 | 用户 |
 | A3 | 12-03 | 一对一聊天时怎么称呼 | 界面直接显示它自己的名字（例如「测试 Agent」），不出现 Worker 这个词 | 建议 |
-| A4 | 12-03 | 子智能体还留不留 | 留，名字不变。它不是名册里的 Agent | 建议 |
+| A4 | 12-03 | 子智能体还留不留 | 留，名字不变。它不是名册里的 Agent。Space 的协调 Agent 不开子智能体，见[协调 Agent 的组成](agent-space-V1-03-Space与协调Agent.md#4-协调-agent-由什么组成) | 建议 |
 
 ### 4.2 Agent 和它的 harness
 

@@ -2,7 +2,7 @@
 
 Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角色分发：
 
-- 协调 Agent：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
+- 协调 Agent：`message_agents`、`add_member`、`report_to_user`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
 - Worker：`message_agents`、`board_read`、`board_update`。
 - `session_history`：只给有非默认所属 Agent 的会话（Space 的 Worker、非 Space 的 Agent 直聊），缺省和 `agt_main` 都没有。普通会话长成 Agent 时，从下一轮开始提供。
 
@@ -19,9 +19,14 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 ## 协调 Agent 加成员和派活
 
-协调 Agent 的系统提示将临时子智能体（`agent`、`agent_fork`）用于派活前的只读检索。需要交付结果的工作通过 `assign_task` 派给 Space 成员。加成员失败时提示协调 Agent 修正参数或向用户报告原因，避免改派给临时子智能体。工具权限保持不变。
+协调 Agent 没有子智能体工具（`agent-factory` 按角色不给它登记子智能体插件的工具，不在本插件里做）。小的查找它自己做，大的调查和需要交付结果的工作通过 `assign_task` 派给 Space 成员。加成员失败时提示协调 Agent 修正参数或向用户报告原因。
 
 `add_member` 拉入全局 Agent 时只填 `agentId`，新建局部成员时填 `name` 和 `guidance`，`description` 可选。空白字符串按未填处理，非空的工作指引保留原有排版。两组参数都有非空值、必填项缺失或字段类型错误时返回 `INVALID_ARGUMENT`，不会调用成员服务。
+
+## 汇报和消息详情
+
+- `report_to_user` 只有参数 `text`（去空白后不能为空），返回 `{ reported: true }`。它不投递消息、不记流水、不叫醒任何人，界面从这次调用的参数里读正文。
+- `message_agents` 的结果详情带 `result.messageId`，等于消息流水条目的 `id`；模型看到的结果不变。
 
 ## 看板和订阅
 

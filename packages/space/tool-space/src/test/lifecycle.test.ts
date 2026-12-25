@@ -4,8 +4,8 @@ import { manifest } from "../manifest.js";
 import { HISTORY_TOOL_NAME, NO_SPACE_TOOLS, SPACE_TOOL_NAMES, spaceToolPlan } from "../gate.js";
 import { apply, inject } from "../plugin.js";
 import { TOOL_SPACE_SERVICE } from "../service-keys.js";
-import { renderSpaceContext } from "../texts.js";
-import { globalAgent, headers, setup } from "./helpers.js";
+import { DRAFTS, renderSpaceContext } from "../texts.js";
+import { globalAgent, headers, output, setup } from "./helpers.js";
 
 describe("Space tools lifecycle and session boundaries", () => {
   it("keeps inject and contributions aligned with its manifest", async () => {
@@ -15,6 +15,20 @@ describe("Space tools lifecycle and session boundaries", () => {
     const f = setup(headers);
     expect(f.assembly.kinds()).toContain("space");
     await f.dispose();
+  });
+  it("tells the coordinator to call members by roster name and to name new members by role", () => {
+    expect(DRAFTS.coordinator).toContain("一律用成员名单里的名字，不用模型名或成员 id 代替");
+    for (const text of [DRAFTS.coordinator, DRAFTS.add_member]) {
+      expect(text).toContain("按角色起");
+      expect(text).toContain("不用任务名或 bug 名");
+    }
+  });
+  it("sends the coordinator to members for investigations and never to subagent tools", () => {
+    expect(DRAFTS.coordinator).not.toMatch(/agent_fork|agent_preset|临时子智能体|改派给子智能体/);
+    expect(DRAFTS.coordinator).toContain("即使用户把执行者叫作“子智能体”");
+    expect(DRAFTS.coordinator).toContain("小的查找自己做");
+    expect(DRAFTS.coordinator).toContain("大的调查派给成员");
+    expect(DRAFTS.coordinator).toContain("别为一次查找就新建成员");
   });
   it("ordinary sessions receive no Space tools, prompt, or supplement in their request", async () => {
     const f = setup(headers);
@@ -48,12 +62,12 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(changed[1].supplements?.[0].text).toContain("Changed");
     await f.dispose();
   });
-  it("rejects Worker add_member and suggest_keep calls with an explicit reason, even through captured executors", async () => {
+  it("rejects Worker add_member, report_to_user and suggest_keep calls with an explicit reason, even through captured executors", async () => {
     const f = setup(headers);
-    for (const name of ["add_member", "suggest_keep"]) {
+    for (const name of ["add_member", "report_to_user", "suggest_keep"]) {
       const result = await f.tools.registry
         .capture(name)
-        .executor.execute({ agentId: "agt_worker" }, { sessionId: "member" } as never);
+        .executor.execute({ agentId: "agt_worker", text: "done" }, { sessionId: "member" } as never);
       expect(result).toMatchObject({
         status: "failed",
         failure: { code: "BOARD_PERMISSION_DENIED", message: expect.stringContaining("只有协调 Agent") },
@@ -61,6 +75,32 @@ describe("Space tools lifecycle and session boundaries", () => {
     }
     expect(f.spaces.addMember).not.toHaveBeenCalled();
     expect(f.spaces.suggestKeep).not.toHaveBeenCalled();
+    await f.dispose();
+  });
+  it("report_to_user only records the call: no delivery, no board write; blank text and archived Spaces are refused", async () => {
+    const f = setup(headers);
+    const result = await f.call("report_to_user", { text: "## 结论\n做完了" }, "lead");
+    expect(result.status).toBe("completed");
+    expect(output(result)).toEqual({ reported: true });
+    expect(f.spaces.deliver).not.toHaveBeenCalled();
+    expect(f.board.tasks).toEqual([]);
+    for (const text of ["", " \n\t"])
+      expect(await f.call("report_to_user", { text }, "lead")).toMatchObject({
+        status: "failed",
+        failure: { code: "INVALID_ARGUMENT" },
+      });
+    f.infos.lead = { ...f.infos.lead!, archived: true };
+    expect(await f.call("report_to_user", { text: "hi" }, "lead")).toMatchObject({
+      status: "failed",
+      failure: { code: "ARCHIVED" },
+    });
+    await f.dispose();
+  });
+  it("puts the delivered messageId in the message_agents result detail without changing what the model reads", async () => {
+    const f = setup(headers);
+    const result = await f.call("message_agents", { to: ["Coder"], text: "hello" }, "lead");
+    expect(output(result)).toEqual({ messageId: "sent" });
+    expect(result).toMatchObject({ detail: [{ label: "result", value: { messageId: "sent" } }] });
     await f.dispose();
   });
   it("routes messages by id or name and validates ambiguous, missing, and ordinary-session calls", async () => {

@@ -220,7 +220,7 @@ function renderMessageRow(
           key={renderKey}
           className={cn(TURN_STATUS_LINE_CLASS, message.tone === "error" ? TURN_STATUS_LINE_ERROR_CLASS : "text-text-faint")}
         >
-          {message.content === "Stopped" ? "已停止" : message.content}
+          {message.content}
         </div>
       );
     case "edit_diff":

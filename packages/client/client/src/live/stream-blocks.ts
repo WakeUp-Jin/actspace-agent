@@ -1,5 +1,5 @@
 // 把流式状态生成为 MessageBlock：live 块的 id / renderKey 规则在这里（14 T1 从 App 迁出）。
-import { hasVisibleText, isComputerUseToolPreview, trimTrailing } from "@actspace/shared";
+import { deleteRowText, hasVisibleText, isComputerUseToolPreview, MODEL_WAIT_TEXT, scopedTarget, TOOL_VERBS } from "@actspace/shared";
 import type { BashStatus, MessageBlock, ToolUiPreview } from "@actspace/shared";
 import type { StreamingState, ToolEntry } from "./run-state.js";
 
@@ -27,20 +27,19 @@ export function getStreamingBashStatus(tool: {
 }
 
 export function getStreamingReadText(preview: Extract<ToolUiPreview, { kind: "read" }>): string {
-  return `Read ${preview.document?.name ?? preview.filePath}${preview.range ? ` ${preview.range}` : ""}`;
+  return `读取 ${preview.document?.name ?? preview.filePath}${preview.range ? ` ${preview.range}` : ""}`;
 }
 
 export function getStreamingSearchText(preview: Extract<ToolUiPreview, { kind: "search" }>): string {
-  const scope = preview.scope ? `${preview.scope} ` : "";
-  return `Searched files ${scope}for ${preview.query}`;
+  return `查找 ${scopedTarget(preview.query, preview.scope)}`;
 }
 
 export function getStreamingGrepText(preview: Extract<ToolUiPreview, { kind: "grep" }>): string {
-  return `Grep ${preview.pattern}${preview.scope ? ` in ${preview.scope}` : ""}`;
+  return `搜索 ${scopedTarget(preview.pattern, preview.scope)}`;
 }
 
 export function getStreamingGlobText(preview: Extract<ToolUiPreview, { kind: "glob" }>): string {
-  return `Glob ${preview.pattern}${preview.scope ? ` in ${preview.scope}` : ""}`;
+  return `查找 ${scopedTarget(preview.pattern, preview.scope)}`;
 }
 
 export function getStreamingWebSearchText(preview: Extract<ToolUiPreview, { kind: "web_search" }>): string {
@@ -60,27 +59,17 @@ export function getStreamingDirectoryText(
   finished?: boolean,
 ): string {
   if (finished && preview.entryCount !== undefined) {
-    return `Listed ${preview.path} (${preview.entryCount} entries)`;
+    return `列出 ${preview.path} ${preview.entryCount} 项`;
   }
 
-  return `Listed ${preview.path}`;
-}
-
-export function displayFileName(path: string): string {
-  const normalized = trimTrailing(path, "\\/");
-  return normalized.split(/[\\/]+/).filter(Boolean).pop() ?? normalized ?? path;
+  return `列出 ${preview.path}`;
 }
 
 export function getStreamingDeleteText(
   preview: Extract<ToolUiPreview, { kind: "delete" }>,
   status: Extract<MessageBlock, { kind: "delete" }>["status"],
 ): string {
-  const fileLabel = displayFileName(preview.filePath || "file...");
-  if (status === "completed") return `Deleted ${fileLabel}`;
-  if (status === "failed") return `Delete ${fileLabel} failed`;
-  if (status === "denied") return `Denied delete ${fileLabel}`;
-  if (status === "pending") return "Delete file requires approval";
-  return `Delete ${fileLabel}`;
+  return status === "pending" ? "等待批准" : deleteRowText(preview.filePath, status);
 }
 
 /**
@@ -125,6 +114,7 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
       content: tool.preview?.kind === "directory_list" ? tool.preview.path : tool.approvalReason ?? "等待审批",
       createdAt: now, status: "pending", approvalRequestId: tool.approvalRequestId,
       approvalReason: tool.approvalReason, approvalScope: tool.approvalScope,
+      ...(tool.preview?.kind === "generic" && tool.preview.space ? { space: tool.preview.space } : {}),
     };
   }
 
@@ -136,13 +126,13 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
       id: blockId,
       status,
       title: tool.approvalPending
-        ? (tool.approvalSummary ?? "Bash command needs approval")
+        ? (tool.approvalSummary ?? "命令需要批准")
         : tool.preview.title,
-      command: tool.preview.command || (tool.finished ? "" : "Waiting for Bash result..."),
+      command: tool.preview.command || (tool.finished ? "" : "正在等待命令结果…"),
       commandPreview: tool.preview.commandPreview || "bash",
       cwd: tool.preview.cwd,
       stdout: tool.finished ? tool.preview.stdout : undefined,
-      stderr: !recovered && tool.isError && !tool.preview.stdout ? (tool.preview.stderr ?? "Tool execution failed") : undefined,
+      stderr: !recovered && tool.isError && !tool.preview.stdout ? (tool.preview.stderr ?? "工具执行失败") : undefined,
       reason: recovered ? tool.preview.reason : tool.approvalReason ?? tool.preview.reason,
       approvalRequestId: tool.approvalRequestId,
       intent: tool.preview.intent,
@@ -416,16 +406,15 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
     id: blockId,
     toolName: tool.toolName,
     artifacts: tool.preview?.kind === "generic" ? tool.preview.artifacts : undefined,
+    ...(tool.preview?.kind === "generic" && tool.preview.space ? { space: tool.preview.space } : {}),
     title: tool.preview?.kind === "generic"
       ? tool.preview.title
-      : tool.finished ? `${tool.toolName}` : `Running ${tool.toolName}...`,
+      : TOOL_VERBS[tool.toolName] ?? tool.toolName,
     content: tool.approvalPending && tool.toolName.startsWith("browser_")
       ? "等待确认浏览器操作"
       : tool.preview?.kind === "generic"
         ? tool.preview.content
-      : tool.finished
-        ? tool.isError ? "Tool execution failed" : "Completed"
-        : "Executing...",
+      : tool.finished && tool.isError ? "工具执行失败" : "",
     createdAt: now,
     isError: tool.terminalStatus === "outcome-unknown" ? false : tool.isError,
     status: tool.terminalStatus === "outcome-unknown" ? undefined : tool.approvalPending
@@ -465,7 +454,7 @@ export function streamingStateToBlocks(state: StreamingState, agentRunId?: strin
       blocks.push({
         kind: "thinking",
         id: agentRunId ? `turn:${agentRunId}:thinking:${index}` : `streaming-thinking-${index}`,
-        title: "Thinking...",
+        title: running ? "思考中" : "思考过程",
         content: seg.text,
         createdAt: now,
         collapsedByDefault: false,
@@ -517,7 +506,7 @@ export function streamingStateToBlocks(state: StreamingState, agentRunId?: strin
     blocks.push({
       kind: "status",
       id: agentRunId ? `turn:${agentRunId}:model-wait` : "model-wait",
-      content: "Operating Space · Expanding",
+      content: MODEL_WAIT_TEXT,
       createdAt: now,
       tone: "muted",
     });

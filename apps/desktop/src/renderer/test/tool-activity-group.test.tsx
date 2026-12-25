@@ -120,7 +120,7 @@ describe("ToolActivityGroup in ConversationView", () => {
       toolTurn[5],
     ];
     const { container } = renderConversation(messages);
-    await userEvent.click(screen.getByRole("button", { name: /Worked for/ }));
+    await userEvent.click(screen.getByRole("button", { name: /工作了/ }));
     const thinking = screen.getByRole("button", { name: "Thought 2s" });
     const row = thinking.closest(".message-flow-item")!;
     expect(row.nextElementSibling?.getAttribute("data-flow-kind")).toBe("process");
@@ -134,7 +134,7 @@ describe("ToolActivityGroup in ConversationView", () => {
     const user = userEvent.setup();
     renderConversation(toolTurn);
 
-    const toggle = screen.getByRole("button", { name: /Worked for/ });
+    const toggle = screen.getByRole("button", { name: /工作了/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
 
     // 最终回复始终在折叠组外，默认可见。
@@ -149,7 +149,7 @@ describe("ToolActivityGroup in ConversationView", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("package.json")).toBeInTheDocument();
     expect(screen.getByText("Thought 2s")).toBeInTheDocument();
-    expect(screen.getByText("Grep ToolActivityGroup")).toBeInTheDocument();
+    expect(screen.getByText("搜索 ToolActivityGroup")).toBeInTheDocument();
   });
 
   it("resets every open tool when the final reply finishes, including failed Bash", async () => {
@@ -167,7 +167,7 @@ describe("ToolActivityGroup in ConversationView", () => {
       <TestConversationView messages={messages} contextSnapshot={null} sessionId="session-1" isStreaming={active} />
     </RightPanelProvider></TooltipProvider>;
     const { rerender } = render(view(true));
-    for (const name of ["Show result for Read package.json", "Grep ToolActivityGroup", "Searched web"]) {
+    for (const name of ["查看结果：读取 package.json", "搜索 ToolActivityGroup", "搜索网页 example"]) {
       await user.click(screen.getByRole("button", { name }));
     }
     expect(screen.getByText("read detail")).toBeVisible();
@@ -175,7 +175,7 @@ describe("ToolActivityGroup in ConversationView", () => {
     expect(screen.getByText("web detail")).toBeVisible();
     expect(screen.getByRole("button", { name: "Thought 2s" })).toHaveAttribute("aria-expanded", "true");
     rerender(view(false));
-    const worked = screen.getByRole("button", { name: /Worked for/ });
+    const worked = screen.getByRole("button", { name: /工作了/ });
     expect(worked).toHaveAttribute("aria-expanded", "false");
     await user.click(worked);
     for (const button of screen.getAllByRole("button").filter((button) => button !== worked && button.hasAttribute("aria-expanded"))) {
@@ -184,7 +184,7 @@ describe("ToolActivityGroup in ConversationView", () => {
     for (const detail of ["read detail", "grep detail", "web detail", "bash detail", "需要继续搜索组件引用。"]) {
       expect(screen.queryByText(detail)).not.toBeInTheDocument();
     }
-    await user.click(screen.getByRole("button", { name: "Grep ToolActivityGroup" }));
+    await user.click(screen.getByRole("button", { name: "搜索 ToolActivityGroup" }));
     rerender(view(false));
     expect(screen.getByText("grep detail")).toBeVisible();
   });
@@ -194,11 +194,11 @@ describe("ToolActivityGroup in ConversationView", () => {
     await act(async () => {});
 
     // 执行中不折叠、不出滚动视口：过程行和最终回复都直接可见。
-    expect(screen.queryByRole("button", { name: /Worked for/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /工作了/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Tool activity" })).not.toBeInTheDocument();
     expect(screen.getByText(replyText("我要调用读取工具看看。"))).toBeInTheDocument();
     expect(screen.getByText("package.json")).toBeInTheDocument();
-    expect(screen.getByText("Grep ToolActivityGroup")).toBeInTheDocument();
+    expect(screen.getByText("搜索 ToolActivityGroup")).toBeInTheDocument();
     expect(screen.getByText(replyText("项目是 monorepo 结构，这是最终结论。"))).toBeInTheDocument();
   });
 
@@ -206,8 +206,8 @@ describe("ToolActivityGroup in ConversationView", () => {
     const failure: MessageBlock = { kind: "error", id: "failure-1", title: "LLM_ERROR", content: "Request snapshot contains a non-JSON value.", createdAt: "2026-06-02T00:00:09.000Z", recoverable: false };
     renderConversation([...toolTurn.slice(0, 5), failure]);
     await act(async () => {});
-    expect(screen.getByRole("button", { name: /Worked for/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("Grep ToolActivityGroup")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /工作了/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("搜索 ToolActivityGroup")).not.toBeInTheDocument();
     expect(screen.getByText("Request snapshot contains a non-JSON value.")).toHaveClass("turn-status-line", "is-error");
     // A failure before any request leaves only the user message and the error.
     renderConversation([{ ...plainTurn[0], id: "user-failed" }, { ...failure, id: "failure-2" }]);
@@ -279,14 +279,14 @@ describe("ToolActivityGroup in ConversationView", () => {
     renderConversation(plainTurn);
     await act(async () => {});
 
-    expect(screen.queryByRole("button", { name: /Worked for/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /工作了/ })).not.toBeInTheDocument();
     expect(screen.getByText("你好，我是 actspace。")).toBeInTheDocument();
   });
 
   it("includes standalone Thinking in Worked", async () => {
     renderConversation(standaloneThinkingTurn);
 
-    await userEvent.click(screen.getByRole("button", { name: /Worked for/ }));
+    await userEvent.click(screen.getByRole("button", { name: /工作了/ }));
     const thinkingToggle = screen.getByRole("button", { name: "Thinking..." });
     expect(thinkingToggle).toBeInTheDocument();
     expect(thinkingToggle).toHaveAttribute("aria-expanded", "false");
@@ -297,9 +297,9 @@ describe("ToolActivityGroup in ConversationView", () => {
   it("groups Thinking and Bash in one Worked", async () => {
     renderConversation(thinkingBeforeBashTurn);
 
-    await userEvent.click(screen.getByRole("button", { name: /Worked for/ }));
+    await userEvent.click(screen.getByRole("button", { name: /工作了/ }));
     expect(screen.getByRole("button", { name: "Thinking..." })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Worked for/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /工作了/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Explored/ })).not.toBeInTheDocument();
   });
 });

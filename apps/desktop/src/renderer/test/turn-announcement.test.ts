@@ -74,7 +74,7 @@ describe("turnEndAnnouncement", () => {
   });
 
   it("reports a stopped run and reads other closing notices as written", () => {
-    const stopped: MessageBlock = { kind: "status", id: "s1", content: "Stopped", createdAt: AT, tone: "muted" };
+    const stopped: MessageBlock = { kind: "status", id: "s1", content: "已停止", createdAt: AT, tone: "muted" };
     expect(turnEndAnnouncement(turn(reply("写到一半"), stopped))).toBe("已停止");
     const notice: MessageBlock = { kind: "status", id: "s2", content: "本轮达到工具调用上限，已停止。发送「继续」可以接着做。", createdAt: AT };
     expect(turnEndAnnouncement(turn(read, notice))).toBe("本轮达到工具调用上限，已停止。发送「继续」可以接着做。");

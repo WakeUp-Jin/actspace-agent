@@ -88,7 +88,7 @@ function dimClass(dim: TurnDim | undefined, leaving: boolean): string {
   return `${TURN_DIM_CLASS} ${leaving ? TURN_LEAVING_CLASS : TURN_DIMMED_CLASS}`;
 }
 
-function TurnPrompt({
+export function TurnPrompt({
   turn,
   editable,
   onOpenAttachmentPreview,

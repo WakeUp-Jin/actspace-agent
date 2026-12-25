@@ -19,7 +19,7 @@ export function turnEndAnnouncement(turn: ConversationTurn | undefined): string 
   if (last?.kind === "error") return `运行失败：${last.content || last.title}`;
   if (last?.kind === "status") {
     if (last.id.endsWith(":model-wait") || last.id === "model-wait") return null;
-    return last.content === "Stopped" ? "已停止" : last.content || null;
+    return last.content || null;
   }
   if (last?.kind === "context_compaction") return last.status === "completed" ? "上下文已压缩" : null;
 

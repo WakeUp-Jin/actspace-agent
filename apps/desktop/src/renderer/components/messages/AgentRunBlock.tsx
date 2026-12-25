@@ -35,7 +35,7 @@ export function AgentRunBlock({
       <button
         className={BUTTON_CLASS}
         type="button"
-        aria-label={`Open SubAgent transcript for ${message.description}`}
+        aria-label={`打开子智能体记录 ${message.description}`}
         title={title}
         onClick={() => onOpen?.(message.transcriptRef?.runId)}
       >

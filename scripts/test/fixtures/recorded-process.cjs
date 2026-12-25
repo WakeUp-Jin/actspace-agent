@@ -2,7 +2,8 @@
 // It allocates steadily, so every stretch of a recording has allocation samples, and ends by itself when told to.
 const kept = [];
 const work = setInterval(() => {
-  kept.push(`${Date.now()}`.padEnd(20_000, "x"));
+  // An array takes its full 20 KB. A padded string would be ropes over a few bytes, too little to be sampled reliably.
+  kept.push(new Array(2_500).fill(Math.random()));
   if (kept.length > 100) kept.length = 0;
 }, 5);
 process.on("message", message => {

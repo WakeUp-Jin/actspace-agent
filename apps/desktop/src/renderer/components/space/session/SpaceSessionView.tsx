@@ -1,18 +1,18 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ComposerAttachment } from "@actspace/shared";
 import { SessionProjectionScope, useOptionalSessionProjection } from "../../../session";
 import { useSessionTranscript } from "../../../session/use-session-transcript";
 import { useSessionLocalState } from "../../../session/session-local-store";
 import { loadEarlier } from "../../../session/session-pages";
 import { sameStringList } from "../../../session/transcript-context";
 import { useSideChatRuntime, type SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
-import { TurnView } from "../../conversation/TurnView";
 import { groupMessagesIntoTurns, userInputHistory } from "../../conversation/turns";
 import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
 import { useTurnEndAnnouncement } from "../../conversation/use-turn-announcement";
 import { ScrollToBottomButton } from "../../ScrollToBottomButton";
 import { Button } from "../../ui/Button";
-import { SpaceEventBlock } from "../blocks/SpaceEventBlock";
-import { TimeDivider } from "../blocks/TimeDivider";
+import { useSpaceMessageFlow } from "../../conversation/display-settings";
+import { useRetryReply } from "../blocks/use-retry-reply";
 import { COORD_TAB, buildEvents, conversationEvents, dispatchMailLinks, tabInfo, type TabKey } from "../model/space-selectors";
 import { EMPTY_NOTICE_INDEX, indexSpaceNotices } from "../model/space-notices";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
@@ -21,16 +21,22 @@ import { SpaceDock, type SpaceDockTranscript } from "./SpaceDock";
 import { MemberHeader, WorktreeLine } from "./MemberHeader";
 import { SpaceBlank } from "./SpaceBlank";
 import { SpaceEmptyMember } from "./SpaceEmptyMember";
+import { SpaceFileScope } from "./SpaceFileScope";
+import { openAttachmentPreview } from "../../conversation/open-attachment-preview";
+import { spaceRightPanel } from "../model/space-right-panel";
 import { BREAKOUT_CLASS, NOTE_CLASS, SCROLL_CLASS, STACK_CLASS } from "./session-styles";
-import { EARLIER_PAGES_PER_CLICK, buildTimeline, earliestShown, joinsPreviousRow } from "./space-timeline";
+import { createOpenStore, OpenStoreContext } from "./open-state";
+import { RunningTail } from "./RunningTail";
+import { StreamItems, type StreamContext } from "./SpaceStream";
+import { EARLIER_PAGES_PER_CLICK, buildStream, buildTurnEntries, EMPTY_STABLE, eventItems, locateEvent, matchSpaceTools, stableMessages, topLevelKey, type TrafficItem, type TurnCache, type ViewItem } from "./space-timeline";
+import { sameList, sameMap, useSameValue } from "./use-same-value";
+import { useBlockTimes } from "./use-block-times";
+import { useSpaceOpeners } from "./use-space-openers";
 import { useTimelineTail } from "./use-timeline-tail";
-
-const noop = () => {};
 
 /**
  * 一个标签的完整对话视图（规范第 6、7、8 节）：同一个 Space 里只给当前标签挂这个组件，
- * 其他标签只读后端推的状态，不各自拉消息。按 tabKey 换 key，切标签时整条重建；
- * 重建时只挂时间线末尾一段（`useTimelineTail`），更早的点「加载更早的」再挂。
+ * 其他标签只读后端推的状态，不各自拉消息。按 tabKey 换 key，切标签时整条重建。
  */
 export const SpaceSessionView = memo(function SpaceSessionView({ spaceId, tabKey }: { spaceId: string; tabKey: TabKey }) {
   const runtime = useSideChatRuntime();
@@ -46,6 +52,15 @@ export const SpaceSessionView = memo(function SpaceSessionView({ spaceId, tabKey
   );
 });
 
+/**
+ * 消息流本体。单独成组件，放在 `SpaceFileScope` 里面：打开文件要用那里换上的运行目标。
+ */
+function SessionStream({ context, items }: { context: Omit<StreamContext, "openers">; items: readonly ViewItem[] }) {
+  const openers = useSpaceOpeners(context.sessionId);
+  const streamContext = useMemo(() => ({ ...context, openers }), [context, openers]);
+  return <StreamItems items={items} context={streamContext} />;
+}
+
 function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: string; tabKey: TabKey; sessionId: string; runtime: SideChatRuntimeValue }) {
   const { localStore, sessionStore, retain, markRead } = runtime;
   const model = useSpaceModel(spaceId);
@@ -56,15 +71,21 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const cell = projection?.sessionId === sessionId ? projection.cell : null;
   const transcript = useSessionTranscript(runtime, sessionId, undefined);
   const { sessionRecord, live } = transcript;
+  // 流式时没落盘的块每帧都是新对象；下面的分轮和条目都按引用认「没变」。
+  const stableRef = useRef(EMPTY_STABLE);
+  const messages = useMemo(() => {
+    stableRef.current = stableMessages(stableRef.current, transcript.messages);
+    return stableRef.current.list;
+  }, [transcript.messages]);
   // Space 里读到的信、结果通知、外部消息（`taskKind: "space"` 通知）由输入行和「任务」卡代替，不在这里再画一遍。
-  const turns = useMemo(() => groupMessagesIntoTurns(transcript.messages, { hideSpaceNotices: true }), [transcript.messages]);
+  const turns = useMemo(() => groupMessagesIntoTurns(messages, { hideSpaceNotices: true }), [messages]);
   useTurnEndAnnouncement(sessionId, live.isStreaming, turns);
   // 「信的原文」索引：每次流式片段都换 messages，但只需要扫新增的那几条。
   const noticeIndexRef = useRef(EMPTY_NOTICE_INDEX);
   const noticeIndex = useMemo(() => {
-    noticeIndexRef.current = indexSpaceNotices(noticeIndexRef.current, transcript.messages);
+    noticeIndexRef.current = indexSpaceNotices(noticeIndexRef.current, messages);
     return noticeIndexRef.current;
-  }, [transcript.messages]);
+  }, [messages]);
   // buildEvents 只读这几块；detail 里的状态变化不影响事件（成员加入除外，它在 members 里）。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只依赖 buildEvents 真正读的那几块，model 整个对象每次推送都换
   const spaceEvents = useMemo(
@@ -75,16 +96,39 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const mailLinks = useMemo(() => dispatchMailLinks(spaceEvents), [spaceEvents]);
   const mailOfTask = useMemo(() => new Map([...mailLinks].map(([mailKey, taskId]) => [taskId, mailKey])), [mailLinks]);
   const events = useMemo(() => conversationEvents(spaceEvents, tabKey, mailLinks), [spaceEvents, tabKey, mailLinks]);
-  const timeline = useMemo(() => buildTimeline(turns, events), [turns, events]);
-  const lastTurnKey = useMemo(() => {
-    for (let index = timeline.length - 1; index >= 0; index -= 1) {
-      const item = timeline[index];
-      if (item?.kind === "turn") return item.key;
-    }
-    return null;
-  }, [timeline]);
-  const tail = useTimelineTail(timeline);
-  const stick = useStickToBottom(timeline);
+  const isCoordinator = tabKey === COORD_TAB;
+  const mode = useSpaceMessageFlow();
+  const { timeOf, startedAt } = useBlockTimes(sessionRecord, live);
+  const lastTurnId = turns.at(-1)?.id ?? null;
+  const turnCache = useRef<TurnCache>(new Map());
+  const entries = useMemo(() => {
+    turnCache.current = buildTurnEntries(turnCache.current, turns, { activeId: live.isStreaming ? lastTurnId : null, coordinator: isCoordinator, timeOf });
+    return turnCache.current;
+  }, [turns, live.isStreaming, lastTurnId, isCoordinator, timeOf]);
+  const tools = useSameValue(useMemo(() => [...entries.values()].flatMap((turn) => turn.tools), [entries]), sameList);
+  // 工具行和 Space 记录的对应：成功的发消息、派活、加成员、回复外部只画 Space 那一行。
+  const members = detail?.members;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 名字只用来核对收件人
+  const matches = useMemo(() => matchSpaceTools(tools, events, tabKey, (key) => (key === COORD_TAB ? "协调 Agent" : members?.find((member) => member.agentId === key)?.name)), [tools, events, tabKey, members]);
+  const sentBodies = useSameValue(matches.texts, sameMap);
+  const flowEvents = useMemo(() => eventItems(events, tabKey, mailOfTask), [events, tabKey, mailOfTask]);
+  const replyStages = model.replyStages;
+  const unsent = useCallback((item: TrafficItem) => {
+    const eventId = item.reply && (item.event.type === "external" || item.event.type === "reply") ? item.event.entry.eventId : undefined;
+    return eventId !== undefined && replyStages.get(eventId)?.stage === "reply-failed";
+  }, [replyStages]);
+  const retryReply = useRetryReply(spaceId);
+  const [openStore] = useState(createOpenStore);
+  const items = useMemo(
+    () => buildStream({ turns: entries, events: flowEvents, replaced: matches.replaced, coordinator: isCoordinator, mode, unsent }),
+    [entries, flowEvents, matches.replaced, isCoordinator, mode, unsent],
+  );
+  // 切到这个标签时只挂流的末尾一段，更早的点「加载更早的」或定位过去才挂（见 use-timeline-tail.ts）。
+  const tail = useTimelineTail(items);
+  const mounted = useMemo(() => (tail.from > 0 ? items.slice(tail.from) : items), [items, tail.from]);
+  // 消息流有新内容时贴底：轮次和事件任一变化。
+  const contentVersion = useMemo(() => ({ entries, flowEvents }), [entries, flowEvents]);
+  const stick = useStickToBottom(contentVersion);
   // 输入区只拿流式时不变的几项（见 SpaceDockTranscript）；用户发过的话每帧重新收一遍，内容一样就沿用上一份。
   const historyRef = useRef<string[]>([]);
   const inputHistory = useMemo(() => {
@@ -114,44 +158,49 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   useEffect(() => { if (unread) markRead(sessionId); }, [unread, markRead, sessionId]);
 
   const highlight = useSpaceView((state) => selectSpaceUi(state, spaceId).highlight);
-  // 只在新的高亮请求（nonce）到来时找一次。
-  // 滚动帧不随 highlight 变化取消：会展开的行（派活行、输入行、发出的信行）命中时会立刻清掉高亮，
-  // 那次清除早于这一帧，如果在 effect 清理里取消，目标在视口外时就滚不过去。只在换了新请求或卸载时取消。
+  // 每个高亮请求（nonce）只找一次，而且要等内容读好：刚打开的标签这时消息流还没画出来。
+  const located = useRef<number | undefined>(undefined);
+  // 滚动帧不随 highlight 变化取消：高亮被清掉早于这一帧时，目标在视口外也要滚过去。只在换了新请求或卸载时取消。
   const scrollFrame = useRef(0);
+  const loading = !sessionRecord && cell?.status !== "error";
+  const settled = !loading && model.messages.status !== "loading" && model.board.status !== "loading";
   // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖 nonce 而不是整个 highlight 对象
   useEffect(() => {
-    if (!highlight || highlight.kind !== "message") return;
+    if (!settled || !highlight || highlight.kind !== "message" || located.current === highlight.nonce) return;
+    // 派活时自动发的信落到派活那一行。目标在收起的行里时先展开，在没挂载的那一段里时先挂上，之后再找它。
     const merged = mailLinks.get(highlight.id);
-    const key = merged === undefined ? highlight.id : `task:${merged}`;
-    const selector = `[data-event-key="${CSS.escape(key)}"]`;
-    // 目标在没挂载的那一段里：先挂上，等它进了 DOM 再滚（最多多等两帧）。
-    let frames = tail.reveal(`event:${key}`) ? 3 : 1;
-    // 目标块已经在 DOM 里（只是收着），找到才停掉贴底：它命中时会展开，内容变高触发贴底跟随，会把下面的平滑滚动顶回底部。
-    if (frames > 1 || stick.scrollRef.current?.querySelector(selector)) stick.release();
+    const found = locateEvent(items, merged === undefined ? highlight.id : `task:${merged}`);
+    if (found) openStore.open(found.open);
+    // 刚挂上的块要等它进了 DOM 再滚：最多多等两帧。
+    let frames = found && tail.reveal(topLevelKey(found)) ? 3 : 1;
+    const selector = `[data-event-key="${CSS.escape(found?.domKey ?? highlight.id)}"]`;
+    // 展开会让内容变高、触发贴底跟随，会把下面的平滑滚动顶回底部：先停掉贴底。
+    if (found) stick.release();
     window.cancelAnimationFrame(scrollFrame.current);
     const seek = () => {
       const target = stick.scrollRef.current?.querySelector(selector);
+      if (!target && --frames > 0) { scrollFrame.current = window.requestAnimationFrame(seek); return; }
+      located.current = highlight.nonce;
       if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
-      else if (--frames > 0) scrollFrame.current = window.requestAnimationFrame(seek);
       else viewActions.clearHighlight(spaceId);
     };
     scrollFrame.current = window.requestAnimationFrame(seek);
-  }, [highlight?.nonce, spaceId]);
+  }, [highlight?.nonce, spaceId, settled]);
   useEffect(() => () => window.cancelAnimationFrame(scrollFrame.current), []);
 
   const hasEarlierTurns = transcript.historyBefore !== null && transcript.historyBefore > 1;
   const hasEarlierEvents = model.nextBefore !== undefined;
   // 一页按事件条数切，工具调用多的一轮要好几页才读得完，中间几页只是给收着的步骤添几行，界面上什么都没多。
-  // 所以点一次一直读到时间线上多出东西为止（最多 EARLIER_PAGES_PER_CLICK 页），读完再挂上。
+  // 所以点一次一直读到流里多出一块为止（最多 EARLIER_PAGES_PER_CLICK 页），读完再挂上。
   const [pagesLoaded, setPagesLoaded] = useState(0);
   const showEarlier = tail.showEarlier;
-  const reading = useRef({ pages: 0, shown: "", stop: false });
-  // 读的这段时间不恢复贴底：读回的一页会让最上面那一轮换 key 重挂，重挂的一轮先按占位高度排版，
-  // 内容一时不够一屏，会被当成「已经在底部」，等它撑开就被滚到底。这个 effect 排在 useStickToBottom 的后面。
+  const reading = useRef({ pages: 0, shown: 0, stop: false });
+  // 读的这段时间不恢复贴底：读回的一页会让最上面那一轮换 key 重挂，内容一时不够一屏，
+  // 会被当成「已经在底部」，等它撑开就被滚到底。这个 effect 排在 useStickToBottom 的后面。
   const holdBottom = useRef(false);
   const release = stick.release;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 内容或挂载起点变了就再按住一次
-  useLayoutEffect(() => { if (holdBottom.current) release(); }, [timeline, tail.from, release]);
+  useLayoutEffect(() => { if (holdBottom.current) release(); }, [contentVersion, tail.from, release]);
   const readEarlier = useCallback(() => {
     const jobs: Promise<unknown>[] = [];
     if (hasEarlierTurns) jobs.push(loadEarlier(sessionStore, sessionId));
@@ -167,7 +216,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   useEffect(() => {
     if (pagesLoaded === 0) return;
     const state = reading.current;
-    if (!state.stop && state.shown === earliestShown(timeline) && state.pages < EARLIER_PAGES_PER_CLICK && (hasEarlierTurns || hasEarlierEvents)) { readEarlier(); return; }
+    if (!state.stop && state.shown === items.length && state.pages < EARLIER_PAGES_PER_CLICK && (hasEarlierTurns || hasEarlierEvents)) { readEarlier(); return; }
     showEarlier();
     holdBottom.current = false;
     setEarlierLoading(false);
@@ -178,81 +227,68 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     setEarlierLoading(true);
     holdBottom.current = true;
     release();
-    reading.current = { pages: 0, shown: earliestShown(timeline), stop: false };
+    reading.current = { pages: 0, shown: items.length, stop: false };
     readEarlier();
-  }, [showEarlier, earlierLoading, release, timeline, readEarlier]);
+  }, [showEarlier, earlierLoading, release, items, readEarlier]);
   const retry = () => { void projection?.bridge?.refreshRelated(sessionId); };
 
-  const loading = !sessionRecord && cell?.status !== "error";
-  const isCoordinator = tabKey === COORD_TAB;
-  const nothingYet = timeline.length === 0 && !live.isStreaming;
+  // 输入框在 `SpaceFileScope` 外面（那里换掉了运行目标），草稿附件的预览直接交给这个标签的右栏。
+  const previewDraftAttachment = useCallback((attachment: ComposerAttachment) => openAttachmentPreview(spaceRightPanel(spaceId, tabKey).getValue().openTab, attachment), [spaceId, tabKey]);
+
+  const nothingYet = turns.length === 0 && flowEvents.length === 0 && !live.isStreaming;
   const spaceFeedFailed = model.messages.status === "error" ? model.messages.message : null;
   const member = info?.member ?? null;
   // 远程成员连不上：读不到过程是预期的，写「连不上」，不写读取失败。
   const offline = member?.remote?.connection !== undefined && member.remote.connection !== "online";
 
+  const receivedBodies = noticeIndex.bodies;
+  const streamContext = useMemo(
+    () => ({ spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, received: receivedBodies, sent: sentBodies, retryReply }),
+    [spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, receivedBodies, sentBodies, retryReply],
+  );
+  // 尾部只看当前标签这个 Agent 自己。
+  const ownStatus = isCoordinator ? detail?.coordinator.status : info?.member?.status;
+  const running = ownStatus === "working" || (live.isStreaming && ownStatus !== "awaiting-decision");
+
   return (
     <section className="flex h-full min-h-0 flex-col bg-surface" aria-label={`${info?.name ?? "对话"}的对话`}>
-      <div className="relative min-h-0 flex-1">
-        <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={stick.onScroll} aria-label="对话消息">
-          <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
-            {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} /></div> : null}
-            {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
-            {tail.from > 0 || hasEarlierTurns || hasEarlierEvents ? (
-              <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
-                {earlierLoading ? "正在加载…" : "加载更早的"}
-              </Button>
-            ) : null}
-            {spaceFeedFailed ? (
-              <p role="alert" className={NOTE_CLASS}>读取失败：{spaceFeedFailed} <Button variant="ghost" size="xs" onClick={() => actions?.retry()}>重试</Button></p>
-            ) : null}
-            {cell?.status === "error" ? (
-              <p role="alert" className={NOTE_CLASS}>读取失败：{offline ? "连不上" : cell.error ?? "未知错误"} <Button variant="ghost" size="xs" onClick={retry}>重试</Button></p>
-            ) : loading ? (
-              <p role="status" className={NOTE_CLASS}>加载中…</p>
-            ) : nothingYet && model.messages.status === "loading" ? (
-              <p role="status" className={NOTE_CLASS}>加载中…</p>
-            ) : nothingYet ? (
-              isCoordinator && detail ? <SpaceBlank spaceId={spaceId} detail={detail} readOnly={archived === true} />
-                : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
-            ) : timeline.slice(tail.from).map((item, offset) => {
-              const index = tail.from + offset;
-              switch (item.kind) {
-                case "divider": return <TimeDivider key={item.key} at={item.at} />;
-                case "event": {
-                  const { event } = item;
-                  const block = (
-                    <SpaceEventBlock
-                      event={event}
-                      spaceId={spaceId}
-                      tabKey={tabKey}
-                      fullText={event.type === "mail" ? noticeIndex.bodies.get(event.entry.id) : undefined}
-                      mailKey={event.type === "dispatch" ? mailOfTask.get(event.task.id) : undefined}
-                    />
-                  );
-                  // 连续派的几条挨在一起：抵掉块之间的间距。
-                  return joinsPreviousRow(timeline[index - 1], item) && isCoordinator ? <div key={item.key} className="-mt-3">{block}</div> : <div key={item.key} className="contents">{block}</div>;
-                }
-                case "turn":
-                  return (
-                    <TurnView
-                      key={item.key}
-                      turn={item.turn}
-                      isActive={live.isStreaming && item.key === lastTurnKey}
-                      isLatest={item.key === lastTurnKey}
-                      sessionId={sessionId}
-                      workspaceRoot={workspaceRoot}
-                      setTurnElement={noop}
-                    />
-                  );
-                default: return null;
-              }
-            })}
+      <SpaceFileScope spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} record={sessionRecord} messages={transcript.messages}>
+        <div className="relative min-h-0 flex-1">
+          <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={stick.onScroll} aria-label="对话消息">
+            <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
+              {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} /></div> : null}
+              {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
+              {tail.from > 0 || hasEarlierTurns || hasEarlierEvents ? (
+                <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
+                  {earlierLoading ? "正在加载…" : "加载更早的"}
+                </Button>
+              ) : null}
+              {spaceFeedFailed ? (
+                <p role="alert" className={NOTE_CLASS}>读取失败：{spaceFeedFailed} <Button variant="ghost" size="xs" onClick={() => actions?.retry()}>重试</Button></p>
+              ) : null}
+              {cell?.status === "error" ? (
+                <p role="alert" className={NOTE_CLASS}>读取失败：{offline ? "连不上" : cell.error ?? "未知错误"} <Button variant="ghost" size="xs" onClick={retry}>重试</Button></p>
+              ) : loading ? (
+                <p role="status" className={NOTE_CLASS}>加载中…</p>
+              ) : nothingYet && model.messages.status === "loading" ? (
+                <p role="status" className={NOTE_CLASS}>加载中…</p>
+              ) : nothingYet ? (
+                isCoordinator && detail ? <SpaceBlank spaceId={spaceId} detail={detail} readOnly={archived === true} />
+                  : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
+              ) : (
+                <OpenStoreContext.Provider value={openStore}>
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <SessionStream context={streamContext} items={mounted} />
+                    {running ? <RunningTail startedAt={startedAt} /> : null}
+                  </div>
+                </OpenStoreContext.Provider>
+              )}
+            </div>
           </div>
+          {stick.awayFromBottom ? <ScrollToBottomButton onClick={stick.scrollToBottom} /> : null}
         </div>
-        {stick.awayFromBottom ? <ScrollToBottomButton onClick={stick.scrollToBottom} /> : null}
-      </div>
-      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={dockTranscript} onSent={stick.scrollToBottom} />
+      </SpaceFileScope>
+      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={dockTranscript} onSent={stick.scrollToBottom} onOpenAttachmentPreview={previewDraftAttachment} />
     </section>
   );
 }

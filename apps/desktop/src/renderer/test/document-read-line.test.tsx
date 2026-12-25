@@ -6,7 +6,7 @@ import { ToolLogLine } from "../components/messages/ToolLogLine";
 
 type ReadBlock = Extract<MessageBlock, { kind: "read" }>;
 const base = { id: "doc", createdAt: "now", kind: "read" as const, filePath: "docs/季度报告.pdf" };
-const row = (overrides: Partial<ReadBlock>): ReadBlock => ({ ...base, displayText: "季度报告.pdf · 2 pages", document: { name: "季度报告.pdf", stats: "2 pages" }, status: "completed", ...overrides });
+const row = (overrides: Partial<ReadBlock>): ReadBlock => ({ ...base, displayText: "读取 季度报告.pdf 2 页", document: { name: "季度报告.pdf", stats: "2 页" }, status: "completed", ...overrides });
 
 describe("read_document row", () => {
   it("keeps the file read approval card with the full path while pending", async () => {
@@ -18,14 +18,14 @@ describe("read_document row", () => {
 
   it("reads Read <name> while running", () => {
     render(<ToolLogLine message={row({ status: "running", displayText: "Read 季度报告.pdf", document: { name: "季度报告.pdf" } })} />);
-    expect(screen.getAllByText("Read 季度报告.pdf")[0]).toBeInTheDocument();
+    expect(screen.getAllByText("读取 季度报告.pdf")[0]).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("shows Read, the name and the stats when completed; the name is not a link", async () => {
     const onOpenFile = vi.fn();
     render(<ToolLogLine message={row({ resultPreview: ["# 第三季度报告", "营收增长"] })} onOpenFile={onOpenFile} />);
-    const toggle = screen.getByRole("button", { name: /Read 季度报告.pdf 2 pages/ });
+    const toggle = screen.getByRole("button", { name: /读取 季度报告.pdf 2 页/ });
     expect(screen.getAllByRole("button")).toHaveLength(1);
     await userEvent.click(toggle);
     expect(screen.getByText("营收增长")).toBeVisible();
@@ -34,7 +34,7 @@ describe("read_document row", () => {
 
   it("puts the warning first, in the warning style, and expands with only a warning", async () => {
     const warning = "第 13 页识别不完整，内容已截断。";
-    const { unmount } = render(<ToolLogLine message={row({ resultPreview: ["line one"], document: { name: "季度报告.pdf", stats: "2 pages", warning } })} />);
+    const { unmount } = render(<ToolLogLine message={row({ resultPreview: ["line one"], document: { name: "季度报告.pdf", stats: "2 页", warning } })} />);
     await userEvent.click(screen.getByRole("button", { name: /季度报告.pdf/ }));
     const items = screen.getAllByRole("listitem");
     expect(items[0]).toHaveTextContent(warning);
@@ -42,14 +42,14 @@ describe("read_document row", () => {
     expect(items[1]).toHaveTextContent("line one");
     unmount();
 
-    render(<ToolLogLine message={row({ document: { name: "季度报告.pdf", stats: "2 pages", warning } })} />);
+    render(<ToolLogLine message={row({ document: { name: "季度报告.pdf", stats: "2 页", warning } })} />);
     await userEvent.click(screen.getByRole("button", { name: /季度报告.pdf/ }));
     expect(screen.getByText(warning)).toHaveClass("is-warning");
   });
 
   it.each(["failed", "denied"] as const)("shows %s at the row tail and the error text when expanded", async (status) => {
     render(<ToolLogLine message={row({ status, displayText: "季度报告.pdf", document: { name: "季度报告.pdf", errorText: "文件设有打开密码，无法解析。去掉密码后再试。" } })} />);
-    const toggle = screen.getByRole("button", { name: new RegExp(`Read 季度报告.pdf ${status}`) });
+    const toggle = screen.getByRole("button", { name: new RegExp(`读取 季度报告.pdf ${status === "failed" ? "失败" : "已拒绝"}`) });
     expect(toggle.closest("article")).toHaveClass("is-error");
     await userEvent.click(toggle);
     expect(screen.getByText("文件设有打开密码，无法解析。去掉密码后再试。")).toBeVisible();
@@ -57,7 +57,7 @@ describe("read_document row", () => {
 
   it("shows aborted at the row tail and cannot expand", () => {
     render(<ToolLogLine message={row({ status: "aborted", displayText: "季度报告.pdf", document: { name: "季度报告.pdf" } })} onExpand={vi.fn()} />);
-    expect(screen.getByText("aborted")).toBeInTheDocument();
+    expect(screen.getByText("已停止")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -70,7 +70,7 @@ describe("read_document row", () => {
   it("keeps a plain read_file row's file name clickable", async () => {
     const onOpenFile = vi.fn();
     render(<ToolLogLine message={{ ...base, filePath: "src/a.ts", displayText: "Read a.ts", status: "completed", resultPreview: ["const a = 1;"] }} onOpenFile={onOpenFile} />);
-    await userEvent.click(screen.getByRole("button", { name: "Read src/a.ts" }));
+    await userEvent.click(screen.getByRole("button", { name: "读取 src/a.ts" }));
     expect(onOpenFile).toHaveBeenCalledOnce();
   });
 });

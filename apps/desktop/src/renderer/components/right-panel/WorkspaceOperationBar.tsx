@@ -77,7 +77,7 @@ export function WorkspaceOperationBar({
         ) : (
           <span className={WORKSPACE_BAR_HINT_CLASS}>工作区文件</span>
         )}
-        {path && !meta?.hostId ? <OpenInAppMenu workspaceRoot={boundRoot} relativePath={path} /> : null}
+        {path && !meta?.hostId && !meta?.unavailable ? <OpenInAppMenu workspaceRoot={boundRoot} relativePath={path} /> : null}
       </div>
       {isStale ? (
         <div className={WORKSPACE_STALE_BAR_CLASS} role="status">

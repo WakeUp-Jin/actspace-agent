@@ -9,7 +9,7 @@ import { MOCK_SPACE_IDS } from "../mock/space-fixture";
 import { setupBridge } from "./helpers/bridge";
 import { makeModel } from "./space-panel-fixtures";
 
-// 切到一个标签时只挂时间线末尾一段；更早的点「加载更早的」再挂，读回的一页也是点了才挂。
+// 切到一个标签时只挂消息流末尾一段；更早的点「加载更早的」再挂，读回的一页也是点了才挂。
 
 const h = vi.hoisted(() => ({
   model: null as unknown as SpaceModel,
@@ -32,7 +32,22 @@ vi.mock("../session/use-session-transcript", () => ({
 }));
 vi.mock("../session/session-pages", () => ({ loadEarlier: () => h.loadEarlier() }));
 vi.mock("../components/space/session/SpaceDock", () => ({ SpaceDock: () => null }));
-vi.mock("../components/conversation/TurnView", () => ({ TurnView: ({ turn }: { turn: { id: string } }) => <article data-turn={turn.id} /> }));
+vi.mock("../components/conversation/TurnView", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../components/conversation/TurnView")>()),
+  TurnPrompt: ({ turn }: { turn: { id: string } }) => <article data-turn={turn.id} />,
+}));
+vi.mock("../components/messages/AssistantReply", () => ({ AssistantReply: ({ message }: { message: { id: string } }) => <p data-reply={message.id} /> }));
+vi.mock("../components/turn-tail/TurnTail", () => ({ TurnTail: () => null }));
+vi.mock("../components/conversation/TurnActions", () => ({ TurnActions: () => null }));
+vi.mock("../components/conversation/display-settings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../components/conversation/display-settings")>()),
+  useSpaceMessageFlow: () => "balanced",
+}));
+vi.mock("../components/space/session/use-space-openers", () => {
+  const openers = { openAttachment: () => undefined, openSubagent: () => undefined, openReadFile: () => undefined, openWorkspaceFile: () => undefined };
+  return { useSpaceOpeners: () => openers };
+});
+vi.mock("../components/space/session/SpaceFileScope", () => ({ SpaceFileScope: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("../components/right-panel/side-chat/side-chat-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../components/right-panel/side-chat/side-chat-runtime")>()),
   useSideChatRuntime: () => ({
@@ -107,10 +122,10 @@ describe("SpaceSessionBody：只挂末尾", () => {
   });
 
   it("keeps reading pages until one brings something to show", async () => {
-    // 窗口从半截切进来：最上面那一轮没有开头。前两页只给它添步骤（每页它的 key 都换），第三页才带来它的开头。
-    const half = (steps: number) => [...Array.from({ length: steps }, (_, index) => ({ kind: "assistant", id: `s${steps - index}`, content: "step", createdAt: new Date(T0).toISOString() })), ...turns(2, 10)] as unknown as MessageBlock[];
+    // 窗口从半截切进来：最上面那一轮没有开头。前两页只给它添步骤（收在同一行里，那一行每页都换 key），第三页才带来它的开头。
+    const half = (steps: number) => [...Array.from({ length: steps }, (_, index) => ({ kind: "bash", id: `s${steps - index}`, command: "ls", status: "completed", createdAt: new Date(T0).toISOString() })), ...turns(2, 10)] as unknown as MessageBlock[];
     const view = await openCoordinator(half(1), 5);
-    expect(mountedTurns(view)).toEqual(["turn-s1", "u10", "u11"]);
+    expect(mountedTurns(view)).toEqual(["u10", "u11"]);
     h.loadEarlier.mockImplementation(async () => { const page = h.loadEarlier.mock.calls.length; h.messages = page < 3 ? half(page + 1) : turns(3, 9); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "加载更早的" })); });
     expect(h.loadEarlier).toHaveBeenCalledTimes(3);

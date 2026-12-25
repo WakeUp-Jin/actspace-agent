@@ -70,7 +70,7 @@ describe("MembersPanel", () => {
   it("组头可折叠", async () => {
     const user = userEvent.setup();
     render(<MembersPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
-    const head = screen.getByRole("button", { name: /工作中\s*1/ });
+    const head = screen.getByRole("button", { name: /运行中\s*1/ });
     expect(head).toHaveAttribute("aria-expanded", "true");
     await user.click(head);
     expect(head).toHaveAttribute("aria-expanded", "false");

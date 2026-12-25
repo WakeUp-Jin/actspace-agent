@@ -37,6 +37,7 @@ import { useTurnEditing } from "./conversation/use-turn-editing";
 import { useTurnEndAnnouncement } from "./conversation/use-turn-announcement";
 import { isQueueEmpty } from "../session/message-queue";
 import { useWorkspaceFileLinks } from "./conversation/use-workspace-file-links";
+import { openAttachmentPreview as openAttachmentPreviewTab } from "./conversation/open-attachment-preview";
 import { useDraftAgentId } from "../session/draft-agent-store";
 import { useAgent } from "./space/model/use-roster";
 import { useSpaceNav } from "./space/nav/space-nav-context";
@@ -213,15 +214,7 @@ export function ConversationView({
   const openedSubagentRuns = useRef(new Set<string>());
   const { openTab } = useRightPanel();
   const openContextTab = useCallback(() => openTab({ id: "context", kind: "context", title: "上下文" }), [openTab]);
-  const openAttachmentPreview = useCallback((attachment: ComposerAttachment) => {
-    if (!attachment.previewUrl) return;
-    openTab({
-      id: `composer-attachment:${attachment.id}`,
-      kind: "image",
-      title: attachment.name,
-      src: attachment.previewUrl,
-    });
-  }, [openTab]);
+  const openAttachmentPreview = useCallback((attachment: ComposerAttachment) => openAttachmentPreviewTab(openTab, attachment), [openTab]);
 
   const openSubagent = useCallback((agentId: string | undefined) => {
     if (sessionId) openTab({ id: "subagents", kind: "subagents", title: "子 Agent", sessionId, ...(agentId ? { focus: { agentId, view: "chat" as const, revision: Date.now() } } : {}) });

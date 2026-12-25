@@ -1,5 +1,6 @@
 import { FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
+import { sessionsApi } from "../../api/sessions";
 import { workspacesApi } from "../../api/workspaces";
 import { canChooseApplication, useFileApplications } from "../turn-tail/useFileApplications";
 import { Button } from "../ui/Button";
@@ -7,7 +8,9 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { ApplicationLabel } from "./ApplicationLabel";
 import { revealFileLabel } from "../../../file-manager";
 
-export type OpenFileFallbackTarget = { workspaceRoot: string; relativePath: string };
+export type OpenFileFallbackTarget =
+  | { kind: "workspace"; workspaceRoot: string; relativePath: string }
+  | { kind: "attachment"; sessionId: string; artifactId: string; name: string };
 
 const VSCODE_URL = "https://code.visualstudio.com/";
 
@@ -34,9 +37,10 @@ function useVsCodeMissing(): boolean {
  * 只在这一刻出现；不在启动时检测软件。
  */
 export function OpenFileFallbackDialog({ target, onClose }: { target: OpenFileFallbackTarget; onClose: () => void }) {
-  const { workspaceRoot, relativePath } = target;
+  // 附件没有工作区路径：关联应用只按文件名的类型查，打开时按 sessionId + artifactId。
+  const relativePath = target.kind === "workspace" ? target.relativePath : target.name;
   const name = relativePath.split(/[\\/]/).pop() || relativePath;
-  const apps = useFileApplications(workspaceRoot, relativePath, canChooseApplication());
+  const apps = useFileApplications(target.kind === "workspace" ? target.workspaceRoot : "@attachment", relativePath, canChooseApplication());
   const vscodeMissing = useVsCodeMissing();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +50,9 @@ export function OpenFileFallbackDialog({ target, onClose }: { target: OpenFileFa
     setPending(true);
     setError(null);
     try {
-      const result = await workspacesApi.openFile({ workspaceRoot, relativePath, ...input });
+      const result = target.kind === "workspace"
+        ? await workspacesApi.openFile({ workspaceRoot: target.workspaceRoot, relativePath, ...input })
+        : await sessionsApi.openAttachment({ sessionId: target.sessionId, artifactId: target.artifactId, ...input });
       if (result.ok) { onClose(); return; }
     } catch {
       // 落到下面的统一提示。

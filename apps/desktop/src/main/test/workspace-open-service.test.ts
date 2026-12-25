@@ -2,11 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { shell } from "electron";
+import { nativeImage, shell } from "electron";
 import type { AppDataRoots } from "../app-paths";
-import { listWorkspaceOpenTools, openWorkspaceInTool as openChecked } from "../workspace-open-service";
+import { listWorkspaceOpenTools, loadNativeAppIcon, openWorkspaceInTool as openChecked } from "../workspace-open-service";
 
-vi.mock("electron", () => ({ shell: { showItemInFolder: vi.fn(), openPath: vi.fn() } }));
+vi.mock("electron", () => ({ shell: { showItemInFolder: vi.fn(), openPath: vi.fn() }, nativeImage: { createThumbnailFromPath: vi.fn() } }));
 
 function openWorkspaceInTool(input: Parameters<typeof openChecked>[0], roots: AppDataRoots, runner: Parameters<typeof openChecked>[3], platform = process.platform) {
   return openChecked(input, roots, join(input.workspaceRoot ?? roots.defaultWorkspaceRoot, input.relativePath ?? ""), runner, platform);
@@ -34,6 +34,16 @@ async function makeRoots(): Promise<AppDataRoots> {
 }
 
 describe("workspace open service", () => {
+  it("reads each app icon once and retries only after a failure", async () => {
+    const thumbnail = vi.mocked(nativeImage.createThumbnailFromPath);
+    thumbnail.mockRejectedValueOnce(new Error("no preview"));
+    expect(await loadNativeAppIcon({ bundlePath: "/Applications/Icon.app" })).toBeUndefined();
+    thumbnail.mockResolvedValue({ isEmpty: () => false, toDataURL: () => "data:image/png;base64,icon" } as never);
+    expect(await loadNativeAppIcon({ bundlePath: "/Applications/Icon.app" })).toBe("data:image/png;base64,icon");
+    expect(await loadNativeAppIcon({ bundlePath: "/Applications/Icon.app" })).toBe("data:image/png;base64,icon");
+    expect(thumbnail).toHaveBeenCalledTimes(2);
+  });
+
   it("returns the macOS tool catalog", async () => {
     const runner = vi.fn(async () => ({ ok: true }));
     const loadIcon = vi.fn(async () => "data:image/png;base64,native");

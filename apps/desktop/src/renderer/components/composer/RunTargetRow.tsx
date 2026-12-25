@@ -7,6 +7,8 @@ import type { Capability, RunTarget } from "../../target/run-target";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
+import { PathText } from "../ui/PathText";
+import { MenuItemPathTooltip } from "../ui/PathTooltip";
 import { RunLocationMenu, RunTargetDot } from "./RunLocationMenu";
 
 export type RunTargetField = "workspace" | "branch" | "runtime";
@@ -177,14 +179,16 @@ function LocalWorkspaceMenu({ open, onOpenChange, local }: { open: boolean; onOp
         {recent.map((workspace) => {
           const selected = workspace.value === local.selectedWorkspaceRoot;
           return (
-            <MenuItem key={workspace.value} role="menuitemradio" aria-checked={selected} textValue={workspace.label} className="py-1" onSelect={() => local.onSelectWorkspace?.(workspace.value)}>
-              <Folder className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />
-              <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                <span className="truncate">{workspace.label}</span>
-                <span className={SECOND_LINE_CLASS}>{workspace.value}</span>
-              </span>
-              {selected ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
-            </MenuItem>
+            <MenuItemPathTooltip key={workspace.value} path={workspace.value} onCloseMenu={() => changeOpen(false)}>
+              <MenuItem role="menuitemradio" aria-checked={selected} textValue={workspace.label} className="py-1" onSelect={() => local.onSelectWorkspace?.(workspace.value)}>
+                <Folder className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />
+                <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                  <span className="truncate">{workspace.label}</span>
+                  <PathText path={workspace.value} className="text-act-xxs text-text-faint" />
+                </span>
+                {selected ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
+              </MenuItem>
+            </MenuItemPathTooltip>
           );
         })}
         <MenuSeparator />

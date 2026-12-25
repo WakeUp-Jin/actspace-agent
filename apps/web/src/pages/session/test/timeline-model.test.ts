@@ -26,7 +26,7 @@ it("labels groups and detail lines in Chinese", () => {
   expect(groupLabel("search", many("grep", 2))).toBe("搜索了 2 次");
   expect(groupLabel("bash", many("bash", 4))).toBe("执行了 4 个命令");
   expect(groupItemLine(block("bash", "a", { command: "ls -la" }))).toEqual({ verb: "", target: "ls -la", mono: true });
-  expect(groupItemLine(block("grep", "g", { pattern: "foo", scope: "src" }))).toEqual({ verb: "搜索", target: "foo（src）", mono: false });
+  expect(groupItemLine(block("grep", "g", { pattern: "foo", scope: "src" }))).toEqual({ verb: "搜索", target: "foo · src", mono: false });
 });
 
 it("splits commands into executed, not executed (denied / expired / notExecuted) and cancelled, live or after a refresh", () => {
@@ -46,7 +46,7 @@ it("splits commands into executed, not executed (denied / expired / notExecuted)
   expect(groupLabel("bash", [ran, denied, cancelled])).toBe("执行了 1 个命令，未执行 1 个，取消 1 个");
   expect(groupLabel("bash", [denied, cancelled])).toBe("未执行 1 个命令，取消 1 个");
   expect(groupItemLine(denied)).toEqual({ verb: "已拒绝", target: "rm x", mono: true });
-  expect(groupItemLine(cancelled).verb).toBe("已取消");
+  expect(groupItemLine(cancelled).verb).toBe("已停止");
   expect(groupItemLine(cancelledBefore).verb).toBe("未执行");
   expect(groupItemLine(expired).verb).toBe("已过期");
   expect(groupItemLine(live).verb).toBe("已拒绝");

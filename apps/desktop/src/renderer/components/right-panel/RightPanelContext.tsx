@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { TurnChanges } from "../turn-tail/turn-tail-data";
 import { latestStashedDocsPath, stashDocsDraft, type StashedDocsDraft } from "./docs/docs-draft-store";
 import { ancestorDirs, type DocsFilter } from "./docs/docs-tree-model";
@@ -23,6 +23,8 @@ export type WorkspaceFileMeta = WorkspaceFileTarget & {
   truncated?: boolean;
   /** 磁盘上已变化，当前内容已过期，等用户显式重新加载。 */
   isStale?: boolean;
+  /** 读不到这个文件（不存在或越界），外部应用同样打不开。 */
+  unavailable?: boolean;
 };
 
 export type RightPanelTab = { id: string } & (
@@ -101,7 +103,7 @@ export type DocsListing = {
   expanded?: boolean;
 };
 
-type RightPanelContextValue = {
+export type RightPanelContextValue = {
   isOpen: boolean;
   tabs: RightPanelTab[];
   activeTabId: string | null;
@@ -146,6 +148,8 @@ type RightPanelContextValue = {
   toggleDir: (relativePath: string) => void;
   docsListing: DocsListing | null;
   setDocsListing: (listing: DocsListing | null) => void;
+  /** 暂存草稿的归属：普通会话是空串，Space 的每个标签各一个，互相取不到。 */
+  draftScope: string;
   /** 递增即让文档面板重新取 Markdown 清单。 */
   docsRefreshKey: number;
   refreshDocs: () => void;
@@ -169,50 +173,92 @@ function createDefaultTabs(): RightPanelTab[] {
   return [];
 }
 
-export function RightPanelProvider({
-  children,
-  initialTabs,
-  initialOpen = false,
-}: {
-  children: ReactNode;
+export type RightPanelStore = {
+  getValue: () => RightPanelContextValue;
+  subscribe: (listener: () => void) => () => void;
+};
+
+type RightPanelState = {
+  isOpen: boolean;
+  tabs: RightPanelTab[];
+  activeTabId: string | null;
+  expandedDirs: ReadonlySet<string>;
+  docsSelectedPath: string | null;
+  docsDoc: DocsDocState | null;
+  docsMode: DocsMode;
+  docsPendingLine: DocsPendingLine | null;
+  docsTreeCollapsed: boolean;
+  docsExpanded: boolean;
+  docsFilter: DocsFilter;
+  docsListing: DocsListing | null;
+  docsRefreshKey: number;
+  docsPendingLeave: { run: () => void } | null;
+};
+
+/**
+ * 一套右栏状态。放在组件外面，是因为 Space 每个标签各记一套（`space/model/space-right-panel.ts`），
+ * 切标签、离开 Space 页时组件都卸载了，草稿和打开的标签不能跟着丢。普通会话只有 Provider 自己建的那一套。
+ */
+export function createRightPanelStore({ initialTabs, initialOpen = false, draftScope = "" }: {
   initialTabs?: RightPanelTab[];
   initialOpen?: boolean;
-}) {
-  const [isOpen, setIsOpen] = useState(initialOpen);
-  const [tabs, setTabs] = useState<RightPanelTab[]>(() => initialTabs ?? createDefaultTabs());
-  const [activeTabId, setActiveTabId] = useState<string | null>(() => (initialTabs ?? createDefaultTabs())[0]?.id ?? null);
-  const [expandedDirs, setExpandedDirs] = useState<ReadonlySet<string>>(() => new Set<string>());
-  const [docsSelectedPath, setDocsSelectedPath] = useState<string | null>(null);
-  const [docsDoc, setDocsDocState] = useState<DocsDocState | null>(null);
-  const docsDocRef = useRef<DocsDocState | null>(null);
-  const [docsMode, setDocsMode] = useState<DocsMode>("preview");
-  const [docsPendingLine, setDocsPendingLine] = useState<DocsPendingLine | null>(null);
-  const pendingLineId = useRef(0);
-  const [docsTreeCollapsed, setDocsTreeCollapsed] = useState(false);
-  const [docsExpanded, setDocsExpanded] = useState(false);
-  const [docsFilter, setDocsFilter] = useState<DocsFilter>("all");
-  const [docsListing, setDocsListing] = useState<DocsListing | null>(null);
-  const [docsRefreshKey, setDocsRefreshKey] = useState(0);
-  const [docsPendingLeave, setDocsPendingLeave] = useState<{ run: () => void } | null>(null);
+  draftScope?: string;
+} = {}): RightPanelStore {
+  const tabs = initialTabs ?? createDefaultTabs();
+  let state: RightPanelState = {
+    isOpen: initialOpen,
+    tabs,
+    activeTabId: tabs[0]?.id ?? null,
+    expandedDirs: new Set<string>(),
+    docsSelectedPath: null,
+    docsDoc: null,
+    docsMode: "preview",
+    docsPendingLine: null,
+    docsTreeCollapsed: false,
+    docsExpanded: false,
+    docsFilter: "all",
+    docsListing: null,
+    docsRefreshKey: 0,
+    docsPendingLeave: null,
+  };
+  const listeners = new Set<() => void>();
+  let snapshot: RightPanelContextValue | null = null;
+  let pendingLineId = 0;
   // known=false 表示还没有任何面板挂载过，此时同步根不算「换根」，不该触发清空。
-  const docsRootRef = useRef<{ known: boolean; root: string | undefined }>({ known: false, root: undefined });
+  let docsRoot: { known: boolean; root: string | undefined } = { known: false, root: undefined };
 
-  const setDocsDoc = useCallback<RightPanelContextValue["setDocsDoc"]>((update) => {
-    // 先在 ref 上算出新值再 set，保证随后的同步读取（离开前的未保存判断）看到最新草稿。
-    const next = typeof update === "function" ? update(docsDocRef.current) : update;
-    docsDocRef.current = next;
-    setDocsDocState(next);
-  }, []);
+  /** 和 `useState` 的 setter 同形；写入立刻可读（离开前的未保存判断要看到最新草稿）。 */
+  const setter = <K extends keyof RightPanelState>(key: K) => (update: RightPanelState[K] | ((current: RightPanelState[K]) => RightPanelState[K])) => {
+    const next = typeof update === "function" ? (update as (current: RightPanelState[K]) => RightPanelState[K])(state[key]) : update;
+    if (Object.is(next, state[key])) return;
+    state = { ...state, [key]: next };
+    snapshot = null;
+    for (const listener of [...listeners]) listener();
+  };
+  const setIsOpen = setter("isOpen");
+  const setTabs = setter("tabs");
+  const setActiveTabId = setter("activeTabId");
+  const setExpandedDirs = setter("expandedDirs");
+  const setDocsSelectedPath = setter("docsSelectedPath");
+  const setDocsDoc = setter("docsDoc");
+  const setDocsMode = setter("docsMode");
+  const setDocsPendingLine = setter("docsPendingLine");
+  const setDocsTreeCollapsed = setter("docsTreeCollapsed");
+  const setDocsExpanded = setter("docsExpanded");
+  const setDocsFilter = setter("docsFilter");
+  const setDocsListing = setter("docsListing");
+  const setDocsRefreshKey = setter("docsRefreshKey");
+  const setDocsPendingLeave = setter("docsPendingLeave");
 
-  const getDocsDoc = useCallback(() => docsDocRef.current, []);
-  const clearDocsPendingLine = useCallback(() => setDocsPendingLine(null), []);
+  const getDocsDoc = () => state.docsDoc;
+  const clearDocsPendingLine = () => setDocsPendingLine(null);
 
-  const selectDocsPath = useCallback((path: string | null, line?: number) => {
-    const current = docsDocRef.current;
+  const selectDocsPath = (path: string | null, line?: number) => {
+    const current = state.docsDoc;
     const requestLine = () => {
       if (path && line !== undefined && Number.isFinite(line) && line >= 1) {
-        pendingLineId.current += 1;
-        setDocsPendingLine({ path, line: Math.trunc(line), id: pendingLineId.current });
+        pendingLineId += 1;
+        setDocsPendingLine({ path, line: Math.trunc(line), id: pendingLineId });
       } else {
         setDocsPendingLine(null);
       }
@@ -240,9 +286,9 @@ export function RightPanelProvider({
       return;
     }
     apply();
-  }, [setDocsDoc]);
+  };
 
-  const openTab = useCallback((tab: RightPanelTab) => {
+  const openTab = (tab: RightPanelTab) => {
     // 「打开并选中」是一次性请求，不存进 Tab，免得 Tab 重放时重复选中。
     const stored: RightPanelTab = tab.kind === "docs" && (tab.select !== undefined || tab.line !== undefined) ? { id: tab.id, kind: "docs", title: tab.title } : tab;
     setTabs((current) => {
@@ -257,9 +303,9 @@ export function RightPanelProvider({
     setActiveTabId(stored.id);
     setIsOpen(true);
     if (tab.kind === "docs" && tab.select !== undefined) selectDocsPath(tab.select, tab.line);
-  }, [selectDocsPath]);
+  };
 
-  const replaceTab = useCallback((tab: RightPanelTab) => {
+  const replaceTab = (tab: RightPanelTab) => {
     setTabs((current) => {
       const index = current.findIndex((item) => item.id === tab.id);
       if (index === -1) return current;
@@ -267,9 +313,9 @@ export function RightPanelProvider({
       next[index] = tab;
       return next;
     });
-  }, []);
+  };
 
-  const markFileTabStale = useCallback((relativePath: string, target?: WorkspaceFileTarget) => {
+  const markFileTabStale = (relativePath: string, target?: WorkspaceFileTarget) => {
     const id = workspaceFileTabId(relativePath, target);
     setTabs((current) => {
       const index = current.findIndex((item) => item.id === id);
@@ -282,9 +328,9 @@ export function RightPanelProvider({
       next[index] = { ...target, isStale: true } as RightPanelTab;
       return next;
     });
-  }, []);
+  };
 
-  const closeTab = useCallback((id: string) => {
+  const closeTab = (id: string) => {
     setTabs((current) => {
       const index = current.findIndex((item) => item.id === id);
       if (index === -1) {
@@ -301,43 +347,43 @@ export function RightPanelProvider({
       });
       return next;
     });
-  }, []);
+  };
 
-  const setActiveTab = useCallback((id: string) => {
+  const setActiveTab = (id: string) => {
     setActiveTabId(id);
     setIsOpen(true);
-  }, []);
+  };
 
-  const openPanel = useCallback(() => setIsOpen(true), []);
-  const closePanel = useCallback(() => setIsOpen(false), []);
-  const togglePanel = useCallback(() => setIsOpen((open) => !open), []);
+  const openPanel = () => setIsOpen(true);
+  const closePanel = () => setIsOpen(false);
+  const togglePanel = () => setIsOpen((open) => !open);
 
-  const toggleDocsTreeCollapsed = useCallback(() => setDocsTreeCollapsed((collapsed) => !collapsed), []);
-  const toggleDocsExpanded = useCallback(() => setDocsExpanded((expanded) => !expanded), []);
+  const toggleDocsTreeCollapsed = () => setDocsTreeCollapsed((collapsed) => !collapsed);
+  const toggleDocsExpanded = () => setDocsExpanded((expanded) => !expanded);
 
-  const toggleDir = useCallback((relativePath: string) => {
+  const toggleDir = (relativePath: string) => {
     setExpandedDirs((current) => {
       const next = new Set(current);
       if (next.has(relativePath)) next.delete(relativePath);
       else next.add(relativePath);
       return next;
     });
-  }, []);
+  };
 
-  const refreshDocs = useCallback(() => setDocsRefreshKey((key) => key + 1), []);
+  const refreshDocs = () => setDocsRefreshKey((key) => key + 1);
 
-  const syncDocsRoot = useCallback((nextRoot: string | undefined) => {
-    const current = docsRootRef.current;
+  const syncDocsRoot = (nextRoot: string | undefined) => {
+    const current = docsRoot;
     if (current.known && current.root === nextRoot) return;
-    docsRootRef.current = { known: true, root: nextRoot };
+    docsRoot = { known: true, root: nextRoot };
     if (!current.known) return;
     // 未保存的草稿不能随换根丢掉：先暂存，切回同一个根时恢复。
-    const leaving = docsDocRef.current;
+    const leaving = state.docsDoc;
     if (current.root && leaving && leaving.status === "ready" && isDocsDocDirty(leaving)) {
-      stashDocsDraft(current.root, leaving.relativePath, { original: leaving.original, draft: leaving.draft, format: leaving.format, mtimeMs: leaving.mtimeMs, size: leaving.size });
+      stashDocsDraft(draftScope + current.root, leaving.relativePath, { original: leaving.original, draft: leaving.draft, format: leaving.format, mtimeMs: leaving.mtimeMs, size: leaving.size });
     }
     // 新根下如果有暂存的草稿，直接重新选中那一篇（读盘后由 use-docs-draft 套回草稿）。
-    const restorePath = nextRoot ? latestStashedDocsPath(nextRoot) : null;
+    const restorePath = nextRoot ? latestStashedDocsPath(draftScope + nextRoot) : null;
     setExpandedDirs(new Set<string>(restorePath ? ancestorDirs(restorePath) : []));
     setDocsSelectedPath(restorePath);
     setDocsDoc(null);
@@ -346,15 +392,15 @@ export function RightPanelProvider({
     setDocsPendingLeave(null);
     setDocsPendingLine(null);
     setDocsRefreshKey((key) => key + 1);
-  }, [setDocsDoc]);
+  };
 
-  const requestDocsLeave = useCallback((run: () => void) => {
-    if (isDocsDocDirty(docsDocRef.current)) setDocsPendingLeave({ run });
+  const requestDocsLeave = (run: () => void) => {
+    if (isDocsDocDirty(state.docsDoc)) setDocsPendingLeave({ run });
     else run();
-  }, []);
-  const clearDocsPendingLeave = useCallback(() => setDocsPendingLeave(null), []);
+  };
+  const clearDocsPendingLeave = () => setDocsPendingLeave(null);
 
-  const requestCloseTab = useCallback((id: string) => {
+  const requestCloseTab = (id: string) => {
     if (id !== "docs") {
       closeTab(id);
       return;
@@ -364,54 +410,13 @@ export function RightPanelProvider({
       setDocsExpanded(false);
       closeTab(id);
     });
-  }, [closeTab, requestDocsLeave, setDocsDoc]);
+  };
 
-  const value = useMemo<RightPanelContextValue>(() => {
-    const active = tabs.find((tab) => tab.id === activeTabId) ?? null;
-    return {
-      isOpen,
-      tabs,
-      activeTabId,
-      activeTab: active,
-      openTab,
-      closeTab,
-      setActiveTab,
-      openPanel,
-      closePanel,
-      togglePanel,
-      markFileTabStale,
-      replaceTab,
-      docsSelectedPath,
-      selectDocsPath,
-      docsPendingLine,
-      clearDocsPendingLine,
-      docsDoc,
-      setDocsDoc,
-      getDocsDoc,
-      docsMode,
-      setDocsMode,
-      docsTreeCollapsed,
-      toggleDocsTreeCollapsed,
-      docsExpanded,
-      toggleDocsExpanded,
-      docsFilter,
-      setDocsFilter,
-      expandedDirs,
-      toggleDir,
-      docsListing,
-      setDocsListing,
-      docsRefreshKey,
-      refreshDocs,
-      syncDocsRoot,
-      requestDocsLeave,
-      docsPendingLeave,
-      clearDocsPendingLeave,
-      requestCloseTab,
-    };
-  }, [
-    isOpen,
-    tabs,
-    activeTabId,
+  const build = (): RightPanelContextValue => ({
+    isOpen: state.isOpen,
+    tabs: state.tabs,
+    activeTabId: state.activeTabId,
+    activeTab: state.tabs.find((tab) => tab.id === state.activeTabId) ?? null,
     openTab,
     closeTab,
     setActiveTab,
@@ -420,32 +425,61 @@ export function RightPanelProvider({
     togglePanel,
     markFileTabStale,
     replaceTab,
-    docsSelectedPath,
+    docsSelectedPath: state.docsSelectedPath,
     selectDocsPath,
-    docsPendingLine,
+    docsPendingLine: state.docsPendingLine,
     clearDocsPendingLine,
-    docsDoc,
+    docsDoc: state.docsDoc,
     setDocsDoc,
     getDocsDoc,
-    docsMode,
-    docsTreeCollapsed,
+    docsMode: state.docsMode,
+    setDocsMode,
+    docsTreeCollapsed: state.docsTreeCollapsed,
     toggleDocsTreeCollapsed,
-    docsExpanded,
+    docsExpanded: state.docsExpanded,
     toggleDocsExpanded,
-    docsFilter,
-    expandedDirs,
+    docsFilter: state.docsFilter,
+    setDocsFilter,
+    expandedDirs: state.expandedDirs,
     toggleDir,
-    docsListing,
-    docsRefreshKey,
+    docsListing: state.docsListing,
+    setDocsListing,
+    docsRefreshKey: state.docsRefreshKey,
     refreshDocs,
     syncDocsRoot,
     requestDocsLeave,
-    docsPendingLeave,
+    docsPendingLeave: state.docsPendingLeave,
     clearDocsPendingLeave,
     requestCloseTab,
-  ]);
+    draftScope,
+  });
 
+  return {
+    getValue: () => (snapshot ??= build()),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}
+
+/** 把一套现成的右栏状态交给下面的组件（它们一律用 `useRightPanel()`）。 */
+export function RightPanelStoreProvider({ store, children }: { store: RightPanelStore; children: ReactNode }) {
+  const value = useSyncExternalStore(store.subscribe, store.getValue, store.getValue);
   return <RightPanelStateContext.Provider value={value}>{children}</RightPanelStateContext.Provider>;
+}
+
+export function RightPanelProvider({
+  children,
+  initialTabs,
+  initialOpen = false,
+}: {
+  children: ReactNode;
+  initialTabs?: RightPanelTab[];
+  initialOpen?: boolean;
+}) {
+  const [store] = useState(() => createRightPanelStore({ initialTabs, initialOpen }));
+  return <RightPanelStoreProvider store={store}>{children}</RightPanelStoreProvider>;
 }
 
 export function useRightPanel(): RightPanelContextValue {

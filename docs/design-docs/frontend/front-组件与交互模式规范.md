@@ -57,6 +57,7 @@
 7. 同一元素既有 Tooltip 又有浮层时，浮层打开期间收起 Tooltip（`open={tooltipOpen && !popoverOpen}`），否则 Esc 先关掉的是 Tooltip。
 8. 作为对话框初始焦点的关闭图标可以不加 Tooltip（避免焦点提示抢走 Esc），但 `aria-label` 必须完整。
 9. 浮层只放名称加数值，不放标题、单位说明、来源、时间、计算式。反例：使用统计的模型与 Token 浮层里带「推理说明」。
+10. 工作目录一类需要看全的绝对路径：单行显示用 `ui/PathText`（放不下时省略中间、末级目录优先保留，读屏和复制拿到完整路径），完整路径用 `ui/PathTooltip` 而不是 `title`。菜单行用 `MenuItemPathTooltip`（悬浮或键盘移到该行 350ms 后出现，放在菜单外侧，不盖住别的行，Esc 仍一次关掉菜单）；菜单触发按钮用 `TriggerPathTooltip`（菜单打开时不显示）。现用于 `WorkDirPicker` 和运行目标行的工作区菜单。
 
 ## 4. 弹层怎么选
 

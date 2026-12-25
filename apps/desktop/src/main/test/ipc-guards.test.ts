@@ -164,6 +164,7 @@ const CASES: Record<string, Case> = {
   "sessions.liveOutput": { spec: contract.sessions.liveOutput, valid: [{ sessionId: "s" }], invalid: [null] },
   "sessions.interruptSubagent": { spec: contract.sessions.interruptSubagent, valid: [{ sessionId: "s", agentId: "a" }], invalid: [{ sessionId: "s" }] },
   "sessions.revealSubagentRecord": { spec: contract.sessions.revealSubagentRecord, valid: [{ sessionId: "s", agentId: "a" }], invalid: [{ agentId: "a" }] },
+  "sessions.openAttachment": { spec: contract.sessions.openAttachment, valid: [{ sessionId: "s", artifactId: "a", action: "open" }, { sessionId: "s", artifactId: "a", action: "open", applicationId: "/Applications/X.app" }, { sessionId: "s", artifactId: "a", action: "reveal" }], invalid: [undefined, { sessionId: "s", action: "open" }, { sessionId: "s", artifactId: "a" }, { sessionId: "s", artifactId: "a", action: "delete" }, { sessionId: "s", artifactId: 1, action: "open" }] },
   "sessions.fork": { spec: contract.sessions.fork, valid: [{ sessionId: "s" }, { sessionId: "s", turnId: "t" }], invalid: [{}, { sessionId: "s", turnId: 1 }] },
   "sessions.pin": { spec: contract.sessions.pin, valid: [{ sessionId: "s", pinned: true }], invalid: [{ sessionId: "s" }, { sessionId: "s", pinned: "yes" }] },
   "sessions.rename": { spec: contract.sessions.rename, valid: [{ sessionId: "s", title: "" }, { sessionId: "s", title: "New" }], invalid: [{ sessionId: "s" }, { sessionId: "s", title: null }] },

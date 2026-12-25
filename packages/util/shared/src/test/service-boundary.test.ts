@@ -16,11 +16,11 @@ it("accepts sparse child facts and rejects malformed or unrelated panel data", (
 });
 
 describe("V1 desktop bridge coverage", () => {
-  it("routes exactly 220 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
+  it("routes exactly 221 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
     const entries: Array<{ key: string; spec: BridgeSpec }> = Object.entries(desktopBridgeContract).flatMap(([domain, members]) =>
       Object.entries(members).map(([member, spec]) => ({ key: `${domain}.${member}`, spec })));
     expect(Object.keys(desktopBridgeContract)).toHaveLength(30);
-    expect(entries).toHaveLength(246);
+    expect(entries).toHaveLength(247);
     expect(Object.keys(routes).sort()).toEqual(entries.map(e => e.key).sort());
     const counts = { invoke: 0, event: 0, send: 0, local: 0 };
     const channels = new Set<string>();
@@ -28,8 +28,8 @@ describe("V1 desktop bridge coverage", () => {
       counts[spec.kind]++;
       if (spec.kind !== "local") channels.add(spec.channel);
     }
-    expect(counts).toEqual({ invoke: 220, event: 20, send: 4, local: 2 });
-    expect(channels.size).toBe(244);
+    expect(counts).toEqual({ invoke: 221, event: 20, send: 4, local: 2 });
+    expect(channels.size).toBe(245);
     expect(Object.keys(routes).filter(key => routes[key as keyof typeof routes].kind === "preload").sort())
       .toEqual(["appearance.setUiZoom", "dialogs.getPathForFile"]);
   });
@@ -174,7 +174,7 @@ describe("V1 Host catalog", () => {
       Object.entries(fields).filter(([, owner]) => owner === "client").map(([field]) => `${namespace}.${field}`));
     expect(client.sort()).toEqual([
       "activity.usage", "general.englishLearning", "general.performanceMonitoring", "general.shortcuts",
-      "general.showTurnCodeChanges", "general.simplifyThinking", "tools.showFileChangeStats",
+      "general.showTurnCodeChanges", "general.simplifyThinking", "general.spaceMessageFlow", "tools.showFileChangeStats",
     ]);
     expect(SETTINGS_OWNERS.general.defaultPermissionMode).toBe("service");
     expect(SETTINGS_OWNERS.models.connections).toBe("service");

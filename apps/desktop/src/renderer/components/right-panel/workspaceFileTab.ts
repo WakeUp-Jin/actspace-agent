@@ -29,6 +29,7 @@ export function tabFromFile(result: WorkspaceReadFileResult, target?: WorkspaceF
     mtimeMs: result.mtimeMs,
     size: result.size,
     isStale: false,
+    unavailable: result.error === "not_found" || result.error === "escapes_root",
   };
 
   if (result.error) {
@@ -43,7 +44,7 @@ export function tabFromFile(result: WorkspaceReadFileResult, target?: WorkspaceF
   }
 }
 
-export function readFailureTab(relativePath: string, title: string, target?: WorkspaceFileTarget, content = "读取文件失败。"): RightPanelTab {
+export function readFailureTab(relativePath: string, title: string, target?: WorkspaceFileTarget, content = "读取文件失败。", unavailable = false): RightPanelTab {
   return {
     id: workspaceFileTabId(relativePath, target),
     workspaceRoot: target?.workspaceRoot,
@@ -52,5 +53,6 @@ export function readFailureTab(relativePath: string, title: string, target?: Wor
     title,
     content,
     relativePath,
+    ...(unavailable ? { unavailable } : {}),
   };
 }

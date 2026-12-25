@@ -56,7 +56,7 @@ call({ method: "tasks.command", params: { sessionId: "s", op: "configure", confi
 call({ method: "recovery.disable", params: { expectedRevision: "r", pluginId: "p" } });
 call({ method: "subscriptions.deleteChannel", params: { channelId: "c", expectedRevision: "r" } });
 call({ method: "settings.updateV4", params: { expectedRevision: "r", namespace: "tools", patch: { customPluginsDisabled: true } } });
-client({ expectedRevision: "r", namespace: "general", patch: { simplifyThinking: true } });
+client({ expectedRevision: "r", namespace: "general", patch: { simplifyThinking: true, spaceMessageFlow: "detailed" } });
 forward({ hostId: "h", method: "agents.get", params: { agentId: "a" } });
 forward({ hostId: "h", method: "sessions.unobserve", params: { subscriptionId: "s", generation: 2 } });
 track({ connectionId: "desktop", subscriptionId: "1", generation: 2 });

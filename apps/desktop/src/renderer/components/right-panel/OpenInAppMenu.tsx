@@ -55,8 +55,9 @@ export function OpenInAppMenu({
       setPreferred(toolId);
       storeOpenTool(toolId);
       setOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "打开失败。");
+    } catch {
+      // 走到这里的是进程间调用的原始错误，不给用户看。
+      setError("打开失败，请稍后重试。");
     } finally {
       setBusy(false);
     }

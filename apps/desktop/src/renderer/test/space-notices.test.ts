@@ -38,9 +38,9 @@ describe("Space 通知的纯函数", () => {
 });
 
 describe("indexSpaceNotices（信的原文索引）", () => {
-  it("只收信（agent）；结果通知和外部消息不收；key 是流水 id", () => {
+  it("只收信（agent）；结果通知不收，外部消息收；key 是流水 id", () => {
     const index = indexSpaceNotices(EMPTY_NOTICE_INDEX, [notice("m1"), notice("m2", { status: "result" }), notice("m3", { status: "external" }), plain("a1")]);
-    expect([...index.bodies.keys()]).toEqual(["m1"]);
+    expect([...index.bodies.keys()]).toEqual(["m1", "m3"]);
     expect(index.bodies.get("m1")).toBe("接口 <定好了> & 可以接了");
   });
 

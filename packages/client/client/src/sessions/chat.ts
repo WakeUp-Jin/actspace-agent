@@ -1,4 +1,5 @@
 import { approvalFileArgs, recoveryOutcome, toolPreview } from "./tool-card.js";
+import { SPACE_TOOL_NAMES } from "./space-tool-title.js";
 import { foldSubagentList, subagentListChildrenWithoutModel } from "./subagent-list.js";
 import {
   type BackgroundNotice,
@@ -279,7 +280,7 @@ function projectSurfaceNode(
     .filter((block) => block.type === "reasoning" && typeof block.text === "string")
     .map((block) => block.text as string)
     .join("");
-  if (hasVisibleText(reasoning)) projected.push({ ...base, id: `${base.id}-thinking`, type: "thinking", payload: { title: "Thinking", content: reasoning, collapsedByDefault: true, model: request?.model, provider: request?.provider } });
+  if (hasVisibleText(reasoning)) projected.push({ ...base, id: `${base.id}-thinking`, type: "thinking", payload: { title: "思考过程", content: reasoning, collapsedByDefault: true, model: request?.model, provider: request?.provider } });
   projected.push({ ...base, type: "assistant_message", payload: { content: contentText(node.content, false), stopReason: "stop", model: request?.model ?? "default", provider: request?.provider ?? "default" } });
 }
 
@@ -324,7 +325,7 @@ export function projectSubagentTranscript(snapshot: RuntimeSessionSnapshot, jour
     if (!segment.text || settled.has(segment.messageId)) continue;
     events.push({ id: `live-${segment.kind}:${segment.messageId}`, sessionId: snapshot.sessionId, agentRunId: pending?.runId ?? "subagent-live", timestamp: now,
       type: segment.kind === "thinking" ? "thinking" : "assistant_message",
-      payload: segment.kind === "thinking" ? { title: "Thinking", content: segment.text, collapsedByDefault: false } : { content: segment.text } } as SessionEvent);
+      payload: segment.kind === "thinking" ? { title: "思考过程", content: segment.text, collapsedByDefault: false } : { content: segment.text } } as SessionEvent);
   }
   const index = buildIndex(snapshot, journal);
   for (const tool of snapshot.tools.filter((tool) => tool.state === "running")) {
@@ -350,6 +351,27 @@ export function latestRequestModel(journal: readonly SessionEventEnvelopeV1[]): 
     if (model) return model;
   }
   return undefined;
+}
+
+/**
+ * 首屏延后加载工具详情时，`tool/call` 只留身份，快照里的参数摘要又只有前 240 字。Space 工具行要用参数原文
+ * （`report_to_user` 按正文显示），从同一页 `assistant/message` 里的调用块补回来。
+ */
+function restoreSpaceArgs(journal: readonly SessionEventEnvelopeV1[], callData: Map<string, EventRecord>): void {
+  for (const event of journal) {
+    if (event.type !== "assistant/message") continue;
+    const content = record(event.data).content;
+    if (!Array.isArray(content)) continue;
+    for (const entry of content) {
+      const block = record(entry);
+      const callId = string(block.callId); const name = string(block.name); const raw = string(block.arguments);
+      if (block.type !== "tool-call" || !callId || !name || !raw || !SPACE_TOOL_NAMES.has(name)) continue;
+      const call = callData.get(callId);
+      if (call?.args !== undefined) continue;
+      try { callData.set(callId, { ...call, name, args: JSON.parse(raw) as RuntimeJsonValue }); }
+      catch { /* 被截断的参数不补，行按旧会话处理。 */ }
+    }
+  }
 }
 
 function buildIndex(snapshot: RuntimeSessionSnapshot, journal: readonly SessionEventEnvelopeV1[]): EventIndex {
@@ -418,6 +440,7 @@ function buildIndex(snapshot: RuntimeSessionSnapshot, journal: readonly SessionE
       if (parentCallId) { const model = string(data.model); childByCall.set(parentCallId, { childSessionId: string(data.childSessionId) ?? "", presetId: string(data.presetId) ?? childByCall.get(parentCallId)?.presetId ?? "unknown", status: string(data.status) ?? "completed", ...(model ? { model } : {}) }); }
     }
   }
+  restoreSpaceArgs(journal, callData);
   const tree = foldSubagentTree(journal);
   for (const view of Object.values(tree.agents)) {
     if (view.legacy) continue;

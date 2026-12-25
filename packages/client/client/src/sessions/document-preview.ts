@@ -1,4 +1,4 @@
-import type { DocumentReadInfo, ToolUiPreview } from "@actspace/shared";
+import { toolRowVerb, type DocumentReadInfo, type ToolUiPreview } from "@actspace/shared";
 import { documentFailureText } from "./tool-failure-text.js";
 
 /** `<name> · 2 pages`, `<name> · 1 page`, `<name> · pages 31-45`, `<name> · pages 7`; the name may itself contain ` · `. */
@@ -37,11 +37,11 @@ export function documentPreview(input: {
     ?? (input.phase === "running" ? nonEmpty(input.progress) : undefined)
     ?? "attachment";
   const document: DocumentReadInfo = { name };
-  if (match?.[2]) document.stats = match[2];
+  if (match?.[2]) document.stats = statsText(match[2]);
   const preview: ReadPreview = {
     kind: "read",
     filePath: input.path ? input.displayPath(input.path) : "",
-    displayText: finished ? input.summary : `Read ${name}`,
+    displayText: `${toolRowVerb("读取", !finished || completed ? undefined : input.state)} ${name}${document.stats ? ` ${document.stats}` : ""}`,
     document,
   };
   if (!finished) return preview;
@@ -54,6 +54,12 @@ export function documentPreview(input: {
   }
   if (input.state !== "aborted") document.errorText = documentFailureText(input.failureCode, input.failureMessage);
   return preview;
+}
+
+/** `2 pages` → 「2 页」，`pages 31-45` → 「第 31-45 页」。 */
+function statsText(stats: string): string {
+  const range = /\d+(?:-\d+)?/.exec(stats)?.[0] ?? "";
+  return stats.startsWith("pages") ? `第 ${range} 页` : `${range} 页`;
 }
 
 /** The port's own cut: last segment of either separator style, control characters replaced, at most 255 characters. */

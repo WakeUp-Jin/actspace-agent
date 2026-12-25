@@ -126,6 +126,9 @@ export function BackgroundTag() {
   return <span className={BACKGROUND_TAG_CLASS}>后台</span>;
 }
 
+/** Space 的消息流里工具行不带「后台」标签和沙箱盾牌。 */
+export const PlainBashRowContext = createContext(false);
+
 /** 点 bash 行的「后台」标签打开右侧「后台任务」并选中这条命令。只有主会话的消息流提供；没有时标签只是文字。 */
 export const BackgroundTaskLinkContext = createContext<((taskId: string) => void) | undefined>(undefined);
 const BACKGROUND_TAG_LINK_CLASS =
@@ -187,7 +190,7 @@ function BashExecutionBlock({
   const script = useScriptCommand(message.command);
   // 内联脚本的命令文本就是整段代码，主行改写成「Python 脚本（N 行）」；脚本文件的命令本身很短，照常显示。
   const target =
-    script?.source !== undefined ? scriptSummary(script) : remoteBashTarget(message) ?? (message.commandPreview || message.command || "Bash command");
+    script?.source !== undefined ? scriptSummary(script) : remoteBashTarget(message) ?? (message.commandPreview || message.command || "Bash 命令");
   const output = [
     !message.notExecuted && message.stdout ? message.stdout.trimEnd() : "",
     !message.notExecuted && message.stderr ? message.stderr.trimEnd() : "",
@@ -198,10 +201,11 @@ function BashExecutionBlock({
   // 前台执行中 / 后台仍在跑：标题走 shimmer 高光，让用户看出命令正在执行
   const isActive = message.status === "running";
   const openBackgroundTask = useContext(BackgroundTaskLinkContext);
+  const plain = useContext(PlainBashRowContext);
   const backgroundTaskId = message.background ? message.backgroundTaskId : undefined;
   // 标签可点时不能嵌在展开按钮里，挪到按钮后面并排。
   const backgroundLink =
-    backgroundTaskId && openBackgroundTask ? (
+    backgroundTaskId && openBackgroundTask && !plain ? (
       <button
         type="button"
         className={cn(BACKGROUND_TAG_CLASS, BACKGROUND_TAG_LINK_CLASS)}
@@ -237,8 +241,8 @@ function BashExecutionBlock({
         {target}
       </span>
       <span className={BASH_RUN_TRAILING_CLASS}>
-        <EnvironmentBadge sandboxed={message.sandboxed} notExecuted={message.notExecuted} status={message.status} />
-        {message.background && !backgroundLink ? <BackgroundTag /> : null}
+        {plain ? null : <EnvironmentBadge sandboxed={message.sandboxed} notExecuted={message.notExecuted} status={message.status} />}
+        {message.background && !backgroundLink && !plain ? <BackgroundTag /> : null}
         {chevron}
       </span>
     </button>
@@ -261,7 +265,7 @@ function BashExecutionBlock({
         >
           <Tooltip>
             <TooltipTrigger asChild>
-              <button className={BASH_OUTPUT_MENU_CLASS} type="button" aria-label="Open Bash output actions">
+              <button className={BASH_OUTPUT_MENU_CLASS} type="button" aria-label="打开命令输出操作">
                 <Ellipsis size={16} aria-hidden="true" />
               </button>
             </TooltipTrigger>
@@ -431,22 +435,22 @@ export function remoteBashTarget(message: Pick<BashMessage, "title" | "commandPr
 function getExecutionSummary(message: BashMessage): string {
   switch (message.status) {
     case "running":
-      return "Running";
+      return "运行";
     // 服务重启后恢复出来的两种状态：没派发不是失败，派发了但没拿到结果要明说未知，都不说「已运行」。
     case "not-started":
       return "未执行";
     case "outcome-unknown":
       return "结果未知";
     case "failed":
-      return "Failed";
+      return "运行失败";
     case "denied":
-      return "Denied";
+      return "已拒绝";
     case "expired":
-      return "Expired";
+      return "已过期";
     case "cancelled":
-      return "Cancelled";
+      return "已停止";
     case "success":
     default:
-      return "Ran";
+      return "运行";
   }
 }

@@ -6,6 +6,8 @@ import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { PathText } from "../../ui/PathText";
+import { MenuItemPathTooltip, TriggerPathTooltip } from "../../ui/PathTooltip";
 import { FormError } from "../roster/FormField";
 
 type WorkDirOption = { readonly label: string; readonly path: string };
@@ -13,7 +15,7 @@ type WorkDirOption = { readonly label: string; readonly path: string };
 const DEFAULT_LABEL = "默认工作区";
 const RECENT_LIMIT = 6;
 const ITEM_ICON_CLASS = "shrink-0 text-text-muted";
-const SECOND_LINE_CLASS = "truncate text-act-xxs text-text-faint";
+const SECOND_LINE_CLASS = "text-act-xxs text-text-faint";
 
 /** 绝对路径：POSIX `/…`，或 Windows 盘符 / UNC。 */
 export function isAbsoluteWorkDir(value: string): boolean {
@@ -105,50 +107,53 @@ export function WorkDirPicker({ value, onChange, disabled = false, id }: {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <Menu open={open} onOpenChange={changeOpen}>
-        <MenuTrigger asChild>
-          <button
-            type="button"
-            id={id}
-            disabled={disabled}
-            aria-label="工作目录"
-            title={path ?? undefined}
-            className={cn(
-              "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-act-md border bg-surface px-2.5 py-1 text-left outline-none transition-colors hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15 disabled:cursor-not-allowed disabled:opacity-55 aria-expanded:border-line-strong",
-              invalid ? "border-warning" : "border-line",
-            )}
-          >
-            {invalid
-              ? <TriangleExclamationPoint className="shrink-0 text-warning" size={14} aria-hidden="true" />
-              : <Folder className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />}
-            <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              {invalid ? (
-                <>
-                  <span className="truncate font-mono text-act-sm text-text-main">{value}</span>
-                  <span className="truncate text-act-xs text-warning">找不到这个文件夹，重新选一个</span>
-                </>
-              ) : (
-                <>
-                  <span className="truncate text-act-sm font-medium text-text-main">{name}</span>
-                  {path ? <span className={cn(SECOND_LINE_CLASS, "font-mono")}>{path}</span> : null}
-                </>
+        <TriggerPathTooltip path={path} menuOpen={open}>
+          <MenuTrigger asChild>
+            <button
+              type="button"
+              id={id}
+              disabled={disabled}
+              aria-label="工作目录"
+              className={cn(
+                "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-act-md border bg-surface px-2.5 py-1 text-left outline-none transition-colors hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15 disabled:cursor-not-allowed disabled:opacity-55 aria-expanded:border-line-strong",
+                invalid ? "border-warning" : "border-line",
               )}
-            </span>
-            <ChevronsUpDown className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />
-          </button>
-        </MenuTrigger>
-        <MenuContent className="w-[var(--radix-dropdown-menu-trigger-width)] max-w-[380px]">
+            >
+              {invalid
+                ? <TriangleExclamationPoint className="shrink-0 text-warning" size={14} aria-hidden="true" />
+                : <Folder className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />}
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                {invalid ? (
+                  <>
+                    <PathText path={value} className="font-mono text-act-sm text-text-main" />
+                    <span className="truncate text-act-xs text-warning">找不到这个文件夹，重新选一个</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="truncate text-act-sm font-medium text-text-main">{name}</span>
+                    {path ? <PathText path={path} className={cn(SECOND_LINE_CLASS, "font-mono")} /> : null}
+                  </>
+                )}
+              </span>
+              <ChevronsUpDown className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />
+            </button>
+          </MenuTrigger>
+        </TriggerPathTooltip>
+        <MenuContent className="w-[var(--radix-dropdown-menu-trigger-width)]">
           <MenuLabel>最近使用</MenuLabel>
           {recent.map((option) => {
             const selected = value === option.path || (value === null && option.path === defaultOption?.path);
             return (
-              <MenuItem key={option.path} role="menuitemradio" aria-checked={selected} textValue={option.label} className="py-1" onSelect={() => choose(option.path)}>
-                <Folder className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />
-                <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                  <span className="truncate">{option.label}</span>
-                  <span className={cn(SECOND_LINE_CLASS, "font-mono")}>{option.path}</span>
-                </span>
-                {selected ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
-              </MenuItem>
+              <MenuItemPathTooltip key={option.path} path={option.path} onCloseMenu={() => changeOpen(false)}>
+                <MenuItem role="menuitemradio" aria-checked={selected} textValue={option.label} className="py-1" onSelect={() => choose(option.path)}>
+                  <Folder className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />
+                  <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                    <span className="truncate">{option.label}</span>
+                    <PathText path={option.path} className={cn(SECOND_LINE_CLASS, "font-mono")} />
+                  </span>
+                  {selected ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
+                </MenuItem>
+              </MenuItemPathTooltip>
             );
           })}
           <MenuSeparator />

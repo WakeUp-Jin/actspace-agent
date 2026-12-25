@@ -42,10 +42,10 @@ function makeEditBlock(
 describe("FileDiffBlock running state", () => {
   it("rounds generation counts, shows saving, then replaces progress with final diff", () => {
     const { rerender } = render(<FileDiffBlock message={makeWriteBlock({ status: "running", generationProgress: { phase: "generating", characters: 2499 } })} />);
-    expect(screen.getByText("Write 夜雨.md · 已生成 2.4 千字符")).toBeInTheDocument();
+    expect(screen.getByText("写入 夜雨.md · 已生成 2.4 千字符")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     rerender(<FileDiffBlock message={makeWriteBlock({ status: "running", generationProgress: { phase: "saving", characters: 2499 } })} />);
-    expect(screen.getByText("Write 夜雨.md · 正在保存")).toBeInTheDocument();
+    expect(screen.getByText("写入 夜雨.md · 正在保存")).toBeInTheDocument();
     rerender(<FileDiffBlock message={makeWriteBlock({ additions: 35, generationProgress: { phase: "saving", characters: 2499 } })} />);
     expect(screen.getByText("+35")).toBeInTheDocument();
     expect(screen.queryByText(/正在保存|已生成/)).toBeNull();
@@ -54,7 +54,7 @@ describe("FileDiffBlock running state", () => {
   it("hides generation amounts when the existing display setting is disabled", async () => {
     setupBridge({ "settings.getV4": async () => ({ settings: { tools: { showFileChangeStats: false } } }) });
     render(<FileDiffBlock message={makeEditBlock({ status: "running", generationProgress: { phase: "generating", characters: 2400 } })} />);
-    expect(await screen.findByText("Edit index.ts · 正在生成")).toBeInTheDocument();
+    expect(await screen.findByText("编辑 index.ts · 正在生成")).toBeInTheDocument();
     expect(screen.queryByText(/字符/)).toBeNull();
   });
 
@@ -71,10 +71,10 @@ describe("FileDiffBlock running state", () => {
       />,
     );
 
-    const runningLine = screen.getByText("Write 夜雨.md · 正在生成");
+    const runningLine = screen.getByText("写入 夜雨.md · 正在生成");
     expect(runningLine).toBeInTheDocument();
     expect(runningLine).toHaveClass("tool-log-text-running");
-    expect(runningLine).toHaveAttribute("data-shimmer-text", "Write 夜雨.md · 正在生成");
+    expect(runningLine).toHaveAttribute("data-shimmer-text", "写入 夜雨.md · 正在生成");
   });
 
   it("falls back to 'file…' label when filePath unknown (dispatched stage)", () => {
@@ -91,7 +91,7 @@ describe("FileDiffBlock running state", () => {
       />,
     );
 
-    expect(screen.getByText(/Write file/)).toBeInTheDocument();
+    expect(screen.getByText(/写入 file/)).toBeInTheDocument();
   });
 
   it("does not render file contents while a write is running", () => {
@@ -108,7 +108,7 @@ describe("FileDiffBlock running state", () => {
       />,
     );
 
-    expect(screen.getByText(/Write 夜雨\.md · 正在生成/)).toBeInTheDocument();
+    expect(screen.getByText(/写入 夜雨\.md · 正在生成/)).toBeInTheDocument();
     expect(screen.queryByText(/半夜醒来/)).toBeNull();
   });
 
@@ -126,7 +126,7 @@ describe("FileDiffBlock running state", () => {
       />,
     );
 
-    expect(screen.getByText("Edit index.ts · 正在生成")).toBeInTheDocument();
+    expect(screen.getByText("编辑 index.ts · 正在生成")).toBeInTheDocument();
     expect(screen.queryByRole("article")).toBeNull();
   });
 });
@@ -140,7 +140,7 @@ describe("FileDiffBlock completed state", () => {
 
   it("shows generation status instead of zero counters while running", () => {
     render(<FileDiffBlock message={makeWriteBlock({ status: "running", additions: 0, deletions: 0, diff: "", collapsedLines: 0 })} />);
-    expect(screen.getByText("Write 夜雨.md · 正在生成")).toBeInTheDocument();
+    expect(screen.getByText("写入 夜雨.md · 正在生成")).toBeInTheDocument();
   });
 
   it("renders +N and -N when both present", () => {
@@ -176,7 +176,7 @@ describe("FileDiffBlock failed / denied states", () => {
       />,
     );
 
-    expect(screen.getByText("Edit index.ts failed")).toBeInTheDocument();
+    expect(screen.getByText("编辑失败 index.ts")).toBeInTheDocument();
     expect(screen.getByText("old_string not found in file.")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -193,7 +193,7 @@ describe("FileDiffBlock failed / denied states", () => {
       />,
     );
 
-    expect(screen.getByText("Denied write 夜雨.md")).toBeInTheDocument();
+    expect(screen.getByText("已拒绝 写入 夜雨.md")).toBeInTheDocument();
   });
 });
 
@@ -228,7 +228,7 @@ describe("FileDiffBlock approval state", () => {
       requestId: "approval-edit-1",
       decision: "once",
     });
-    expect(await screen.findByText("Edit vocab.md")).toBeInTheDocument();
+    expect(await screen.findByText("编辑 vocab.md")).toBeInTheDocument();
   });
 
   it("submits deny when skipping", async () => {
@@ -243,7 +243,7 @@ describe("FileDiffBlock approval state", () => {
       requestId: "approval-edit-1",
       decision: "deny",
     });
-    expect(await screen.findByText("Denied edit vocab.md")).toBeInTheDocument();
+    expect(await screen.findByText("已拒绝 编辑 vocab.md")).toBeInTheDocument();
   });
 
   it("submits only the exact Runtime suggestion id for Session scope", async () => {

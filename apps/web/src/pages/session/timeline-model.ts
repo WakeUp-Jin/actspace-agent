@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@actspace/shared";
+import { formatWorkedDuration, scopedTarget, toolRowVerb, type MessageBlock } from "@actspace/shared";
 import { blockCallId, type TranscriptItem } from "../../sessions/transcript-model";
 
 // 进行中 / 已完成一轮的「过程」怎么摆（前端规范 §6.2）：
@@ -109,24 +109,18 @@ export function groupItemLine(block: MessageBlock): { readonly verb: string; rea
 }
 
 function toolItemLine(block: MessageBlock): { readonly verb: string; readonly target: string; readonly mono: boolean } {
-  const scope = (value?: string) => (value ? `（${value}）` : "");
+  const verb = (name: string) => toolRowVerb(name, "status" in block ? block.status as string | undefined : undefined);
   switch (block.kind) {
-    case "read": return { verb: "读取", target: block.document?.name ?? block.filePath, mono: false };
-    case "grep": return { verb: "搜索", target: `${block.pattern}${scope(block.scope)}`, mono: false };
-    case "glob": return { verb: "查找", target: `${block.pattern}${scope(block.scope)}`, mono: false };
-    case "search": return { verb: "搜索", target: `${block.query}${scope(block.scope)}`, mono: false };
-    case "web_search": return { verb: block.mode === "url" ? "获取" : "搜索", target: block.url ?? block.query ?? block.displayText, mono: false };
-    case "deep_search": return { verb: "深度搜索", target: block.question, mono: false };
-    case "bash": return { verb: isNotExecutedBlock(block) ? NOT_EXECUTED_VERB[block.status] ?? "未执行" : isCancelledBlock(block) ? "已取消" : "", target: block.command || block.title, mono: true };
+    case "read": return { verb: verb("读取"), target: block.document?.name ?? block.filePath, mono: false };
+    case "grep": return { verb: verb("搜索"), target: scopedTarget(block.pattern, block.scope), mono: false };
+    case "glob": return { verb: verb("查找"), target: scopedTarget(block.pattern, block.scope), mono: false };
+    case "search": return { verb: verb("查找"), target: scopedTarget(block.query, block.scope), mono: false };
+    case "web_search": return { verb: verb(block.mode === "url" ? "打开网页" : "搜索网页"), target: block.url ?? block.query ?? "", mono: false };
+    case "deep_search": return { verb: verb("深度搜索"), target: block.question, mono: false };
+    case "bash": return { verb: isNotExecutedBlock(block) ? NOT_EXECUTED_VERB[block.status] ?? "未执行" : isCancelledBlock(block) ? "已停止" : "", target: block.command || (block.title === "Bash command" ? "Bash 命令" : block.title), mono: true };
     default: return { verb: "", target: "", mono: false };
   }
 }
 
-/** 「工作了 2 分 14 秒」；拿不到耗时时是「查看过程」。 */
-export function formatWorkedZh(ms: number | undefined): string {
-  if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return "查看过程";
-  const total = Math.max(1, Math.round(ms / 1000));
-  const minutes = Math.floor(total / 60), seconds = total % 60;
-  if (minutes <= 0) return `工作了 ${seconds} 秒`;
-  return seconds === 0 ? `工作了 ${minutes} 分` : `工作了 ${minutes} 分 ${seconds} 秒`;
-}
+/** 「工作了 2 分 14 秒」；拿不到耗时时是「查看过程」。和桌面端同一套。 */
+export const formatWorkedZh = formatWorkedDuration;

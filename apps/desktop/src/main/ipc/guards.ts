@@ -273,6 +273,11 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.sessions.liveOutput, sessionRef],
   [contract.sessions.interruptSubagent, subagentRef],
   [contract.sessions.revealSubagentRecord, subagentRef],
+  [contract.sessions.openAttachment, input => {
+    if (check(input, { sessionId: "string", artifactId: "string", applicationId: "string?" }, "Invalid session attachment")) return "Invalid session attachment";
+    const action = (input as Record<string, unknown>).action;
+    return action === "open" || action === "reveal" ? null : "Invalid session attachment action";
+  }],
   [contract.sessions.create, (input) => {
     const invalid = optionalShape({ hostId: "string?", workspaceId: "string?", workspaceRoot: "string?", title: "string?", branch: "string?", agentId: "string?" }, "Invalid session creation")(input);
     if (invalid || input === undefined) return invalid;

@@ -1,3 +1,4 @@
+import { MAIN_AGENT_FORM } from "../main-agent-form.js";
 import { describe, expect, it, vi } from "vitest";
 import { AgentScope } from "@actspace/scope";
 import { ContributorRegistry, type PromptContributor } from "@actspace/prompt";
@@ -20,7 +21,7 @@ import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { CONTEXT_TEXTS_SERVICE_ID } from "@actspace/shared";
 import { AGENT_RUNTIME_HOST_PORT, FACTORY_ROSTER_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
-import { apply, composeHostReadablePath, composeSessionReadablePath, createModeContributorActivation, registerMainAgentTools } from "./agent-factory-plugin.js";
+import { apply, composeHostReadablePath, composeSessionReadablePath, createModeContributorActivation, mainAgentFormFor, registerMainAgentTools } from "./agent-factory-plugin.js";
 
 function contributor(scope: AgentScope, id: string): PromptContributor {
   return { id, ownerPluginId: "test", scopeId: scope.identity.scopeId, kind: "prompt-section", layer: "core", order: 0, criticality: "required", resolve: () => ({ value: id }) };
@@ -189,6 +190,21 @@ describe("main Agent tools from run-time members", () => {
     registerMainAgentTools(defineMainAgentForm([{ id: "test.read", version: 1, required: true, toolNames: ["read_file"] }]), scope, fake.runtime);
     expect(names(scope)).toEqual(["read_file"]);
     await scope.dispose();
+  });
+});
+
+describe("main Agent form by Space role", () => {
+  const delegation = ["agent", "agent_claude_code", "agent_codex", "agent_fork", "list_subagent_models", "send_message"];
+  const names = (viewer: Parameters<typeof mainAgentFormFor>[1]) => mainAgentFormFor(MAIN_AGENT_FORM, viewer, true).members.flatMap(member => member.toolNames);
+
+  it("takes every subagent tool, external engines included, from the Space coordinator and keeps the shared task tools", () => {
+    const coordinator = names({ kind: "coordinator", spaceId: "spc_a" });
+    expect(names({ kind: "ordinary" }).filter(name => !coordinator.includes(name)).sort()).toEqual(delegation);
+    expect(coordinator).toEqual(expect.arrayContaining(["task_list", "task_output", "task_stop", "read_file", "bash"]));
+  });
+
+  it("leaves ordinary sessions, members and delegated sessions with the whole form", () => {
+    for (const kind of ["ordinary", "none"] as const) expect(mainAgentFormFor(MAIN_AGENT_FORM, { kind }, true)).toBe(MAIN_AGENT_FORM);
   });
 });
 

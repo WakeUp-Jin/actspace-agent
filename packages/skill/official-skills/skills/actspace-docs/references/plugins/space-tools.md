@@ -37,6 +37,7 @@ Space 里 Agent 用的消息、看板和订阅工具
 
 - `message_agents`
 - `add_member`
+- `report_to_user`
 - `suggest_keep`
 - `board_read`
 - `board_update`

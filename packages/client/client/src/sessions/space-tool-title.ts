@@ -8,7 +8,7 @@ type EventRecord = Readonly<Record<string, RuntimeJsonValue>>;
  */
 export const SPACE_TOOL_NAMES: ReadonlySet<string> = new Set([
   "message_agents", "add_member", "suggest_keep", "board_read", "board_update",
-  "assign_task", "reply_external", "propose_subscription", "send_file", "session_history",
+  "assign_task", "reply_external", "propose_subscription", "send_file", "session_history", "report_to_user",
 ]);
 
 /** 看板任务状态的叫法，和 Space 面板一致。 */
@@ -60,6 +60,7 @@ export function spaceToolTitle(toolName: string, args: EventRecord, result: Even
       return source ? `提议订阅 ${source}` : "提议订阅";
     }
     case "session_history": return "查历史会话";
+    case "report_to_user": return "向用户汇报";
     default: return undefined;
   }
 }

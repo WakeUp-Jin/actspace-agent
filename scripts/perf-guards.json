@@ -465,9 +465,11 @@
     },
     {
       "id": "running-process-rows-bounded",
-      "what": "运行中的一轮只挂最近 10 行过程，更早的已有结果的行收进「更早的 N 步」；挂载的行数不跟着这一轮的工具调用数涨",
+      "what": "运行中的一轮只挂最近 10 行过程，更早的已有结果的行收进「更早的 N 步」；挂载的行数不跟着这一轮的工具调用数涨。普通会话和 Space 消息流「均衡」档的成员标签各有一份实现，用同一条规则",
       "tests": [
-        { "file": "apps/desktop/src/renderer/test/tool-activity-group.test.tsx", "name": "mounts the same number of rows whether the turn has made 40 tool calls or 400" }
+        { "file": "apps/desktop/src/renderer/test/tool-activity-group.test.tsx", "name": "mounts the same number of rows whether the turn has made 40 tool calls or 400" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "挂在界面上的步骤行数不随这一轮的步骤数增长" },
+        { "file": "apps/desktop/src/renderer/test/space-session-flow.test.tsx", "name": "成员还在跑的一轮步骤很多：只挂最近 10 步，更早的点开才挂" }
       ]
     },
     {
@@ -496,10 +498,11 @@
     },
     {
       "id": "space-tab-mounts-tail",
-      "what": "Space 里切到一个标签时只挂时间线末尾一段（倒数 3 轮和它们之间的块），不随标签里攒下的轮数增加；标签开着时新内容追加不重新查找起点",
+      "what": "Space 里切到一个标签时只挂消息流末尾一段（倒数 3 轮和它们之间的块，最多 40 块），不随标签里攒下的轮数增加；标签开着时新内容追加不重新查找起点",
       "tests": [
         { "file": "apps/desktop/src/renderer/test/space-timeline-tail.test.tsx", "name": "mounts the same number of items whether the tab holds 10 turns or 2000" },
         { "file": "apps/desktop/src/renderer/test/space-timeline-tail.test.tsx", "name": "does not search the timeline again while new content is appended" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "打开时挂末尾 3 轮，和流有多长无关；第一块不是时间分隔" },
         { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "mounts only the last turns of a long tab and shows the rest on request without reading" }
       ]
     },
