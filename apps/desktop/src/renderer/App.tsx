@@ -26,13 +26,14 @@ import type { SessionActionsValue } from "./session/session-actions-context";
 import { useSessionDrafts, type ComposerContextValue } from "./components/composer/composer-context";
 import {
   EMPTY_MESSAGE_QUEUE,
-  cancelledMessageDraft,
   isQueueEmpty,
   queuedMessageFromTask,
   takeSteering,
   type SessionMessageQueue,
 } from "./session/message-queue";
-import type { MessageQueueControls } from "./components/composer/MessageQueueTray";
+import { returnMessageToInput } from "./session/return-to-input";
+import { createSerialByKey } from "./session/serial-by-key";
+import { useMessageQueue, type MessageQueueRuntime } from "./components/composer/use-message-queue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_QUICK_OPEN_ACCELERATOR,
@@ -113,7 +114,6 @@ const selectApprovalPending = (state: SessionLocalState) => state.approvalPendin
 const selectFailed = (state: SessionLocalState) => state.failed;
 const selectUnread = (state: SessionLocalState) => state.unread;
 const selectDraft = (state: SessionLocalState) => state.draft ?? null;
-const selectMessageQueue = (state: SessionLocalState) => state.messageQueue;
 const DEFAULT_COMPOSER_STATE: ComposerSessionState = {
   mode: "agent",
   selectedSkills: [],
@@ -261,6 +261,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const evictionCountRef = useRef(new Map<string, number>());
   // 每个会话正在进行的发送数：发送期间不恢复未确认提交，避免把正在发的内容又放回输入框。
   const sendsInFlightRef = useRef(new Map<string, number>());
+  const [serialSend] = useState(createSerialByKey);
   // 已归档 / 移除、但 run 还没结束的会话：run 结束后再释放本地状态（14 T7）。
   const pendingEvictionsRef = useRef(new Set<string>());
   const connectedHostIdsRef = useRef(new Set<string>());
@@ -282,7 +283,6 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   // 当前会话的本地状态直接从 store 选取；切换会话不再需要逐项复制（14 T6）。
   const composerDraftRestore = useSessionLocalState(localStore, selectedSessionId, selectDraft);
-  const messageQueue = useSessionLocalState(localStore, selectedSessionId, selectMessageQueue);
   // durable 历史从 store 的 cell 派生；cell 不放进 App 的作用域，见 useChatSessionRecord。
   // live run 只订阅运行状态（流式每帧都变的 blocks 不进 App）；消息序列由 SessionTranscriptProvider 单独订阅。
   const liveStatus = useLiveRunSelect(liveRuns, selectedSessionId, selectLiveStatus, sameLiveStatus);
@@ -865,44 +865,19 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   /** 首次发送保留结果兼容接口；执行与后续队列均由 Host 调度。 */
   const continueQueue = useCallback(async (sessionId: string, _outcome: SessionRunOutcome) => { await refreshTaskQueue(sessionId); }, [refreshTaskQueue]);
   continueQueueRef.current = continueQueue;
-  const handleSteerQueued = useCallback((id: string) => {
-    const sessionId = activeSessionIdRef.current;
-    const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    const runId = snapshot?.runs.find(run => run.state === "running")?.runId;
-    if (!sessionId || !snapshot || !runId) return;
-    const item = localStore.get(sessionId).messageQueue.items.find(item => item.id === id);
-    if (item) taskQueue.rememberSteer(sessionId, id, item);
-    void taskCommand({ op: "designate", sessionId, taskId: id, runId, revision: snapshot.revision }).catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
-  }, [taskCommand, taskQueue, localStore, reportSessionFailure]);
-  const handleUnsteerQueued = useCallback(async (id: string) => {
-    const sessionId = activeSessionIdRef.current;
-    const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    if (sessionId && snapshot) await taskCommand({ op: "designate", sessionId, taskId: id, runId: null, revision: snapshot.revision })
-      .catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
-  }, [taskCommand, taskQueue, reportSessionFailure]);
-  const handleResumeQueue = useCallback(() => {
-    const sessionId = activeSessionIdRef.current;
-    const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    if (sessionId && snapshot) void taskCommand({ op: "resume", sessionId, revision: snapshot.revision }).catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
-  }, [taskCommand, taskQueue, reportSessionFailure]);
-  const handleEditQueued = useCallback(async (id: string) => {
-    const sessionId = activeSessionIdRef.current;
-    const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    const item = sessionId ? localStore.get(sessionId).messageQueue.items.find(item => item.id === id) : undefined;
-    if (!sessionId || !snapshot || !item) return;
-    const attachments = await Promise.all((item.options.attachments ?? []).map(async attachment => {
-      if (attachment.kind !== "image" || !attachment.remoteArtifact) return attachment;
-      try {
-        const preview = await sessionsApi.readArtifact({ sessionId, artifactPath: attachment.remoteArtifact.artifactId });
-        return { ...attachment, previewUrl: preview.dataUrl };
-      } catch { return attachment; } // Preview failure must not discard the durable attachment.
-    }));
-    const removed = await taskCommand({ op: "cancel", sessionId, taskId: id, revision: snapshot.revision })
-      .catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
-    if (!removed) return;
-    const draft = { id: Date.now(), sessionId, text: item.text, ...item.options, attachments };
-    patchLocal(sessionId, { draft });
-  }, [taskCommand, taskQueue, localStore, patchLocal, reportSessionFailure]);
+  // 队列操作由用户在那个会话的托盘里点出来（主会话或 Space 协调 Agent），失败总是提示在它自己的输入框上方。
+  const messageQueueRuntime = useMemo<MessageQueueRuntime>(() => {
+    const report = (sessionId: string, text: string) => (error: unknown) => {
+      console.error(text, error);
+      setComposerNotice({ sessionId, text });
+    };
+    return {
+      tasks: taskQueue,
+      command: taskCommand,
+      refresh: (sessionId) => { void refreshTaskQueue(sessionId).catch(report(sessionId, QUEUE_REFRESH_FAILED)); },
+      onCommandFailed: (sessionId, error) => report(sessionId, QUEUE_COMMAND_FAILED)(error),
+    };
+  }, [taskQueue, taskCommand, refreshTaskQueue]);
 
   // 15 T12：建会话、configure、提交和 pending 记录在 session gateway 里。
   const sessionGateway = useMemo(() => createSessionGateway({
@@ -915,10 +890,11 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     rememberOptions: (sessionId, submissionId, options, agentRunId) => taskQueue.rememberOptions(sessionId, submissionId, options, agentRunId),
     forgetOptions: (submissionId) => taskQueue.forgetOptions(submissionId),
     notice: (sessionId, text) => setComposerNotice({ sessionId, text }),
-    restoreDraft: (sessionId, draft) => patchLocal(sessionId, { draft }),
+    restoreDraft: (sessionId, { text, attachments, fileReferences, responseAnnotations, error, attachmentIssue, referenceIssue }) =>
+      returnMessageToInput(localStore, sessionId, { text, options: { attachments, fileReferences, responseAnnotations } }, { error, attachmentIssue, referenceIssue }),
     newSubmissionId: () => crypto.randomUUID(),
     now: Date.now,
-  }), [createSessionForInput, taskCommand, taskQueue, patchLocal]);
+  }), [createSessionForInput, taskCommand, taskQueue, localStore]);
 
   /**
    * 乐观 run（agent-edit-resend-rewind.md §5.2、§5.5）：提交前就用申请的 run id 把用户消息挂进消息流，
@@ -941,7 +917,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   }, [sessionStore]);
 
   // 向一个已存在的会话提交（主会话和右栏的侧边对话共用）：pending 记录、configure、提交和队列刷新。
-  const sendToSession = useCallback(async (
+  const deliverToSession = useCallback(async (
     sessionId: string,
     text: string,
     options: ComposerSendOptions,
@@ -951,26 +927,20 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     setFailedForSession(sessionId, false);
     setCompactionFailureForSession(sessionId, null);
     let result: import("@actspace/shared/runtime-v2").TaskSubmissionResult;
-    const inFlight = sendsInFlightRef.current;
-    // 空闲（没有 run、队列为空、没暂停、没有别的发送在途）时这条消息马上开始：直接显示在消息流里，不进托盘。
+    // 空闲（没有 run、队列为空、没暂停；同一会话的发送排着队来，这里没有别的发送在途）时这条消息马上开始：直接显示在消息流里，不进托盘。
     // /compact 是独立操作，不开 Agent run。
     const queued = taskQueue.snapshot(sessionId);
-    const idle = !liveRuns.has(sessionId) && !inFlight.get(sessionId) && !taskOperation(text) &&
+    const idle = !liveRuns.has(sessionId) && !taskOperation(text) &&
       !queued?.paused && !(queued?.tasks.some(task => task.state === "pending" || task.state === "claimed"));
     const agentRunId = idle ? crypto.randomUUID() : undefined;
     const endOptimistic = agentRunId ? startOptimisticRun(sessionId, agentRunId, text, options) : undefined;
-    inFlight.set(sessionId, (inFlight.get(sessionId) ?? 0) + 1);
     try {
       result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, agentRunId ? { agentRunId } : undefined);
     } catch (error) {
       endOptimistic?.();
       recheckSessionOwner(sessionId);
       throw error;
-    } finally {
-      const remaining = (inFlight.get(sessionId) ?? 1) - 1;
-      if (remaining > 0) inFlight.set(sessionId, remaining); else inFlight.delete(sessionId);
     }
-    patchLocal(sessionId, { draft: undefined });
     if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
     // Receipt already proves acceptance; a failed refresh must not restore a sent draft.
     await refreshTaskQueue(sessionId).catch(reportSessionFailure(sessionId, QUEUE_REFRESH_FAILED));
@@ -980,6 +950,20 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       await taskCommand({ op: "resume", sessionId, revision: snapshot.revision });
     }
   }, [sessionGateway, targetChoices, setFailedForSession, setCompactionFailureForSession, taskCommand, taskQueue, refreshTaskQueue, reportSessionFailure, patchLocal, liveRuns, startOptimisticRun, recheckSessionOwner]);
+
+  // 同一会话的发送一条一条来：连着发两条时，后一条等前一条有结果再提交，先后顺序不会乱，
+  // 每会话只有一格的未确认记录也不会被后一条盖掉。
+  const sendToSession = useCallback(async (...args: Parameters<typeof deliverToSession>) => {
+    const [sessionId] = args;
+    const inFlight = sendsInFlightRef.current;
+    inFlight.set(sessionId, (inFlight.get(sessionId) ?? 0) + 1);
+    try {
+      await serialSend(sessionId, () => deliverToSession(...args));
+    } finally {
+      const remaining = (inFlight.get(sessionId) ?? 1) - 1;
+      if (remaining > 0) inFlight.set(sessionId, remaining); else inFlight.delete(sessionId);
+    }
+  }, [serialSend, deliverToSession]);
 
   /**
    * 编辑提问重发（agent-edit-resend-rewind.md §5.2）：被编辑轮及之后先从消息流拿掉，新提问作为乐观 run 显示在原位置，
@@ -1122,10 +1106,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
         return;
       }
       // 还没开始就停了：消息放回输入框（不发给模型，也不留在消息流里）。
-      const local = localStore.get(sessionId);
-      const restored = cancelledMessageDraft({ ...item, options: { ...item.options, attachments: submitted ?? item.options.attachments } },
-        { text: local.composerText, attachments: local.attachments, annotations: local.annotationDraft });
-      patchLocal(sessionId, { draft: { id: Date.now(), sessionId, ...restored } });
+      returnMessageToInput(localStore, sessionId, { text: item.text, options: { ...item.options, attachments: submitted ?? item.options.attachments } });
       return;
     }
 
@@ -1291,21 +1272,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     sessionRecord?.contextState ?? null;
 
   const activeSessionId = selectedSessionId;
-  const steerBlockedReason = isCompacting
-    ? "压缩中不能引导，完成后会自动发送"
-    : activeSessionId && approvalPendingSessionIds.has(activeSessionId) ? "等待审批时不能引导" : null;
-  // 引用稳定，WorkbenchLayout / Composer 不随每次流式刷新重渲染队列托盘（14 T16）。
-  const messageQueueControls = useMemo<MessageQueueControls>(() => ({
-    queue: messageQueue,
-    running: isStreaming,
-    steerBlockedReason,
-    onSteer: handleSteerQueued,
-    onUnsteer: (id) => void handleUnsteerQueued(id),
-    onRemove: (id) => { const snapshot = activeSessionId ? taskQueue.snapshot(activeSessionId) : undefined; if (activeSessionId && snapshot) void taskCommand({ op: "cancel", sessionId: activeSessionId, taskId: id, revision: snapshot.revision }).catch(reportSessionFailure(activeSessionId, QUEUE_COMMAND_FAILED)); },
-    onMoveUp: (id) => { const snapshot = activeSessionId ? taskQueue.snapshot(activeSessionId) : undefined; const index = messageQueue.items.findIndex(item => item.id === id); if (activeSessionId && snapshot && index > 0) void taskCommand({ op: "move", sessionId: activeSessionId, taskId: id, beforeTaskId: messageQueue.items[index - 1].id, revision: snapshot.revision }).catch(reportSessionFailure(activeSessionId, QUEUE_COMMAND_FAILED)); },
-    onEdit: handleEditQueued,
-    onResume: handleResumeQueue,
-  }), [messageQueue, isStreaming, steerBlockedReason, handleSteerQueued, handleUnsteerQueued, activeSessionId, taskQueue, taskCommand, handleEditQueued, handleResumeQueue, reportSessionFailure]);
+  const messageQueueControls = useMessageQueue({ localStore, runtime: messageQueueRuntime, sessionId: activeSessionId, running: isStreaming, isCompacting });
   const composerStateKey = activeSessionId ?? DRAFT_COMPOSER_KEY;
   const storedComposerState = useSessionLocalState(localStore, composerStateKey, selectComposerState) ?? DEFAULT_COMPOSER_STATE;
   const projectedMode = activeSessionId
@@ -1708,7 +1675,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   }, []);
   const sideChat = useShallowStable<SideChatRuntimeValue>({
     sessionStore, liveRuns, localStore, statuses: sessionStatuses, models: usableChatModels, defaultModelId, parentModelId: selectedChatModelId,
-    available: isLocalTarget && !engineerRecord, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
+    available: isLocalTarget && !engineerRecord, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat, queue: messageQueueRuntime,
     setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat, restoreApprovals: restoreSideChatApprovals,
   });
 

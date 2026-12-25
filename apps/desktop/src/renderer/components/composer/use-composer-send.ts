@@ -44,7 +44,7 @@ export type ComposerSendInput = {
   readonly attachments: readonly ComposerAttachment[];
   /** 发送已经开始：清空输入框、附件、回复引用，收起浮层。 */
   readonly clearDraft: () => void;
-  /** 发送失败且还在同一个会话：把文字和附件放回来（App 已经恢复过的不覆盖）。 */
+  /** 发送失败且还在同一个会话：把文字和附件放回来；App 已经放回的（RestoredDraftError）不走这里。 */
   readonly restoreDraft: (text: string, attachments: ComposerAttachment[]) => void;
 };
 
@@ -70,10 +70,10 @@ export function useComposerSend({ sessionId, draftKey, writeDraft, onSend, remot
     let sendResult: void | Promise<void>;
     try { sendResult = onSend(message.trim(), options); } catch (sendError) { sendResult = Promise.reject(sendError); }
     void Promise.resolve(sendResult).then(() => { sentAttachments.forEach(revokeAttachmentPreview); }).catch((sendError: unknown) => {
-      if (draftKey && sendError instanceof RestoredDraftError && sendError.sessionId !== draftKey) return;
+      // App 已经把整条消息（连同错误）合并放回它所属会话的输入框，这里再写会盖掉用户刚打的字。
+      if (sendError instanceof RestoredDraftError) return;
       if (draftKey) writeDraft?.(draftKey, message);
       if (activeDraftKeyRef.current !== draftKey) return;
-      // 兜底：App 已经恢复过草稿（带格式化的错误和附件问题）时，不覆盖它。
       restoreDraft(message, sentAttachments);
       setError(current => current ?? { message: sendError instanceof Error ? sendError.message : "发送失败，草稿已保留" });
     }).finally(() => {
