@@ -17,7 +17,6 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
-| [后台命令很重时界面保持流畅](active/space-background-load-smoothness.md) | 进行中。包 A、B、C 已提 PR；下一步：包 D（卡顿记录） |
 
 ## 已完成的计划在哪
 

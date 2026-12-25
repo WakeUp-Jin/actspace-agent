@@ -30,6 +30,13 @@
 
 没有别的重命令在干活时不看机器负载直接启动。否则用户自己开的程序占满机器时，Agent 的每条重命令都要白等两分钟。
 
+几条规则是边量边定的：
+
+- 「放得下」按上一次的峰值算，不是「还剩 1 个核就放」。试过后一种：一条用 3 个核的命令在跑，第二条马上被放行，6 个满载进程挤 4 个核。
+- 「有重命令正在干活」不能直接看量到的数够不够重。刚启动的命令第一次量出来接近 0，几条互相抢核时每条也不到 2 个核，两种情况都会把下一条放进来。所以刚启动 30 秒内算在干活，之后用着 1 个核以上算在干活。
+- 选「按负载排队」而不是固定串行，是用户定的：机器有余量时不耽误并行。也不通过环境变量给测试工具加并行度提示，成员怎么跑命令不干预。
+- 停成员用 `stopByUser`，成员下一步会看到「用户停了这个后台任务」。只停某一次调用（带 `callId`）时不动后台命令。
+
 ### 实测（4 核 Linux）
 
 先让门量一遍，再同时发起几条同样的命令：
@@ -52,4 +59,4 @@
 - `packages/shell/tool-shell/src/{load-gate.ts,machine-load.ts,node-ports.ts}`、`src/test/{load-gate.test.ts,node-ports.test.ts}`、`README.md`
 - `packages/space/space/src/{members.ts,plugin.ts}`、`src/test/local-member-stop.test.ts`
 - `scripts/perf-guards.json`
-- `docs/design-docs/tool-system/agent-subprocess-runner-guidelines.md`、`docs/design-docs/多智能体协作/`、`docs/exec-plans/`、`docs/releases/feature-release-notes.md`
+- `docs/design-docs/tool-system/agent-subprocess-runner-guidelines.md`、`docs/design-docs/多智能体协作/`、`docs/releases/feature-release-notes.md`

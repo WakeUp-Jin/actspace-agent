@@ -485,6 +485,14 @@
         { "file": "packages/shell/tool-shell/src/test/load-gate.test.ts", "name": "stops measuring once nothing is running or waiting" },
         { "file": "packages/shell/tool-shell/src/test/load-gate.test.ts", "name": "keeps a bounded number of measured command kinds" }
       ]
+    },
+    {
+      "id": "jank-and-call-records-bounded",
+      "what": "资源快照用的两份记录（服务请求耗时、界面卡顿）各写固定大小的环：每次请求、每次卡顿只写一格，不随运行时间增长",
+      "tests": [
+        { "file": "apps/desktop/src/main/test/resource-call-latency.test.ts", "name": "keeps a fixed number of calls however many are made, and says when the count is only the latest part" },
+        { "file": "apps/desktop/src/renderer/test/jank-record.test.ts", "name": "keeps a fixed number of entries however long the app runs" }
+      ]
     }
   ]
 }
