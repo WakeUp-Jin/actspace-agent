@@ -67,7 +67,8 @@ describe("会话行的 Agent 标记", () => {
     setupBridge({}, "space");
     const { container } = render(<><AgentRowMarker agentId="agt_fe" status="running" /><AgentRowMarker agentId="agt_gone" status="idle" /></>);
     await waitFor(() => expect(container.querySelectorAll("[data-agent-avatar]")).toHaveLength(2));
-    expect(container.querySelector('[data-agent-avatar="agt_fe"]')?.className).toContain("space-avatar-working");
+    expect(container.querySelector('[data-agent-avatar="agt_fe"] .space-avatar-ring')).not.toBeNull();
+    expect(container.querySelector('[data-agent-avatar="agt_gone"] .space-avatar-ring')).toBeNull();
     expect(container.querySelector('[data-agent-avatar="agt_gone"] img')?.className).toContain("grayscale");
   });
 });

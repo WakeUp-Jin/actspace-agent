@@ -54,7 +54,7 @@ export const RULES = {
 export const EXCEPTION_LISTS = {
   "scripts/check-core-event-writes.mjs": ["ALLOWED", "SKIP_DIRS"],
   "scripts/check-current-docs.mjs": ["BUILD_ARTIFACTS", "migrationSubjectDocs"],
-  "scripts/check-frontend-design-tokens.mjs": ["LITERAL_ALLOWLIST", "CSS_FONT_SIZE_EXEMPT_FILES", "UI_ONLY_ALLOWLIST"],
+  "scripts/check-frontend-design-tokens.mjs": ["LITERAL_ALLOWLIST", "CSS_FONT_SIZE_EXEMPT_FILES", "UI_ONLY_ALLOWLIST", "LOOP_ANIMATION_ALLOWLIST"],
   "scripts/check-frontend-theme-colors.mjs": ["LITERAL_ALLOWLIST"],
   "scripts/check-harness-event-contracts.mjs": ["DISPATCH_SKIP", "REGISTRATION_SKIP"],
   "scripts/check-home-layout.mjs": ["SKIPPED_DIRECTORIES", "EXEMPT_FILES", "RECORDED_DATA_DIRECTORIES", "USER_DATA_FILES"],

@@ -63,18 +63,18 @@ const ENGINE_FRAME_CLASS = { "claude-code": "items-center justify-center border 
 export function AgentAvatar({ id, avatar, size, local = false, deleted = false, working = false, awaiting = false, off = false, className = "" }: AgentAvatarProps) {
   const engine = deleted ? undefined : engineOfAgentId(id);
   const server = !deleted && hostIdOfServerAgent(id) !== null;
-  const ring = working ? `space-avatar-working ${size <= 18 ? "space-avatar-working-sm" : size >= 40 ? "space-avatar-working-lg" : ""}` : "";
   const shape = local ? ROUND_CLASS[size] : SQUARE_CLASS[size];
   const dashed = local ? "outline outline-1 outline-offset-1 outline-dashed outline-line-strong" : "";
   const gray = deleted || off ? "grayscale opacity-60" : "";
   const dot = size >= 22 ? "size-2" : "size-1.5";
   return (
-    <span className={cn(AVATAR_CLASS, shape, ring, dashed, engine ? ENGINE_FRAME_CLASS[engine] : PLAIN_FILL_CLASS, className)} data-agent-avatar={id} {...(engine ? { "data-engine-logo": engine } : {})} {...(server ? { "data-server-avatar": "" } : {})} aria-hidden="true">
+    <span className={cn(AVATAR_CLASS, shape, dashed, engine ? ENGINE_FRAME_CLASS[engine] : PLAIN_FILL_CLASS, className)} data-agent-avatar={id} {...(engine ? { "data-engine-logo": engine } : {})} {...(server ? { "data-server-avatar": "" } : {})} aria-hidden="true">
       {engine ? (
         <img className={cn(engine === "claude-code" ? "h-[66%] w-[66%]" : "h-full w-full [border-radius:inherit]", gray)} src={ENGINE_LOGO[engine]} alt="" draggable={false} />
       ) : (
         <img className={cn(IMAGE_CLASS, gray)} src={deleted ? ballFor(id) : agentImage(id, avatar)} alt="" draggable={false} />
       )}
+      {working ? <span className={cn("space-avatar-ring", size <= 18 && "space-avatar-ring-sm", size >= 40 && "space-avatar-ring-lg")} /> : null}
       {awaiting ? <span className={cn("absolute -bottom-px -right-px", dot, "rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse")} /> : null}
     </span>
   );

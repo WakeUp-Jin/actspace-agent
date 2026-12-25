@@ -65,6 +65,7 @@
 | 2026-12-22 | 旧别名变量 | `styles/tokens.css` 的别名层（不带 `act` 前缀的 `--font-mono`、`--color-text-muted`、`--radius-md` 这一类）是给存量 CSS 读的，还剩 19 个、一百多处引用，集中在 `markdown-editor.css`、`diff.css`、`markdown.css`、`tool-result.css`、`web-tool.css`、`deep-search.css`。`check:frontend-theme` 只核对 `var(--act-*)` 的引用有没有定义，别名写错名字不会报。Web 端那份 `tokens.css` 不带这一层。 | 按文件把引用换成对应的 `--act-*`，一个别名的最后一处引用换掉后删掉它那一行；不新增别名。全部换完后删掉这一层，并让 `check:frontend-theme` 拦不带 `act` 前缀的 `var()`。 |
 | 2026-12-23 | 拼类名的写法 | 用数组 `.filter(Boolean).join(" ")` 拼类名的有 3 处（`components/Composer.tsx`、`components/sidebar/SessionRow.tsx`、`components/messages/ThinkingBlock.tsx`），和 `cn` 等价。`check:frontend-tokens` 只拦直接写在 `className` 上的模板字符串，先赋给变量再传进去的不拦。 | 改到这三个文件时顺手换成 `cn`。赋给变量的写法多起来的话，让检查按变量名（`…Class`、`…ClassName`）也拦。 |
 | 2026-12-22 | 检查脚本报的行号 | `check:frontend-tokens` 报的行号会比实际的小：`check-frontend-design-tokens.mjs` 的 `stripComments` 删注释时把块注释里的换行、整行注释前面的空行一起删了，前面有几行这样的注释就差几行。所有规则都受影响。 | 删注释时保留换行（换成同样行数的空行），并给行号补一条测试。 |
+| 2026-12-25 | 手机端文字扫光 | `apps/web/src/styles/web.css` 的 `web-shimmer` 循环改 `background-position`，过程行进行中时每一帧都重画。登记在 `scripts/check-frontend-design-tokens.mjs` 的 `LOOP_ANIMATION_ALLOWLIST`。 | 改成桌面端 `.tool-log-shimmer` 的写法（[动画规范](../design-docs/frontend/front-动画规范.md) §3），然后删掉例外。 |
 
 ## Desktop 前端组件遗留
 

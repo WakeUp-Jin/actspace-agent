@@ -7,6 +7,7 @@
 // 图标约束（token 规范 §12）：JSX 里不写 strokeWidth（lucide 统一默认线宽，手绘 SVG 按文件登记）；lucide 导入不用别名和同义图标（LUCIDE_ICON_RENAMES）。
 // 悬停显隐（组件规范 §8）：group-hover…:opacity-100 / :hidden 这类类名，同一个字符串里要有同一个工具类的聚焦变体，没有例外表。
 // 拼类名（token 规范 §11）：className 上不直接写模板字符串，用 cn(...)，没有例外表。
+// 循环动画（动画规范 §2）：infinite 的动画，关键帧里只能动 transform / translate / rotate / scale / opacity；存量例外登记在 LOOP_ANIMATION_ALLOWLIST。
 // 扫描根是一个列表（SCAN_PROFILES）：desktop = apps/desktop/src/renderer，web = apps/web/src（目录不存在时静默跳过）。
 // 每个根读自己的 token 定义；web 的原生 <button> 和上面几种只能写在基础组件里的写法只允许在 apps/web/src/ui/，其余基线为 0，没有字面量例外。
 // 规范见 docs/design-docs/frontend/front-视觉token规范.md 和 front-web-pwa客户端规范.md §1。
@@ -419,6 +420,76 @@ export function checkCssBlocks(relative, source, rules = CSS_BLOCK_RULES) {
   return violations;
 }
 
+// 循环动画的关键帧里能动的属性：浏览器把元素画好一次，之后只搬动那张图。别的属性（背景、渐变角度、阴影、宽高、自定义属性……）每一帧都要重画。
+const LOOP_ANIMATION_PROPERTIES = new Set(["transform", "translate", "rotate", "scale", "opacity", "animation-timing-function"]);
+// Tailwind 自带的关键帧，都只动 transform / opacity。
+const TAILWIND_KEYFRAMES = new Set(["spin", "ping", "pulse", "bounce"]);
+// 存量例外：扫描根 → 关键帧名。只减不增。
+export const LOOP_ANIMATION_ALLOWLIST = new Map([
+  // 手机端过程行的文字扫光还在动 background-position，待改成桌面端 .tool-log-shimmer 的写法（docs/exec-plans/tech-debt-tracker.md）。
+  ["web", ["web-shimmer"]],
+]);
+
+/** 样式里的全部关键帧：名字 → 动到的属性。同名的合并。 */
+export function collectKeyframes(styleSources) {
+  const keyframes = new Map();
+  for (const source of styleSources) {
+    const code = stripComments(source);
+    for (const match of code.matchAll(/@keyframes\s+([\w-]+)\s*\{/g)) {
+      const start = match.index + match[0].length;
+      let depth = 1;
+      let end = start;
+      while (end < code.length && depth > 0) {
+        if (code[end] === "{") depth++;
+        else if (code[end] === "}") depth--;
+        end++;
+      }
+      const properties = keyframes.get(match[1]) ?? new Set();
+      for (const property of code.slice(start, end).matchAll(/(?<=[{;]\s*)([\w-]+)\s*:/g)) properties.add(property[1]);
+      keyframes.set(match[1], properties);
+    }
+  }
+  return keyframes;
+}
+
+/**
+ * 循环动画只能动 transform / opacity 这一类属性。查 CSS 的 animation 声明和组件里的 animate-[…_infinite]。
+ * animation-name、animation-iteration-count 单独写时看不出是不是和别处拼成循环，一律按循环算。
+ * 找不到关键帧的循环动画也报：查不了就等于没查。
+ */
+export function checkLoopAnimations(source, keyframes, allowed = []) {
+  const code = stripComments(source);
+  const violations = [];
+  const report = (index, match, hint) => violations.push({ rule: "loop-animation-repaints", match, line: lineOf(code, index), hint });
+  const checkLayer = (index, words) => {
+    const known = words.filter((word) => keyframes.has(word));
+    if (known.length === 0) {
+      if (!words.some((word) => TAILWIND_KEYFRAMES.has(word))) report(index, words.join(" "), "循环动画找不到对应的 @keyframes，没法检查它动了什么（front-动画规范 §2）");
+      return;
+    }
+    for (const name of known) {
+      if (allowed.includes(name)) continue;
+      const bad = [...keyframes.get(name)].filter((property) => !LOOP_ANIMATION_PROPERTIES.has(property));
+      if (bad.length > 0) report(index, name, `循环动画每一帧都在改 ${bad.join("、")}，浏览器要一直重画；只动 transform / opacity（front-动画规范 §2）`);
+    }
+  };
+  const layers = (value) => value.split(/,(?![^(]*\))/).map((layer) => layer.trim().split(/\s+/));
+  for (const block of code.matchAll(/[^{}]*/g)) {
+    const names = [...block[0].matchAll(/(?<![\w-])animation(-name)?\s*:\s*([^;}"'`]+)/g)];
+    const loopedApart = /(?<![\w-])animation-iteration-count\s*:[^;]*\binfinite\b/.test(block[0]);
+    for (const match of names) {
+      for (const words of layers(match[2])) {
+        if (words[0] === "none" || !(match[1] || loopedApart || words.includes("infinite"))) continue;
+        checkLayer(block.index + match.index, words);
+      }
+    }
+  }
+  for (const match of code.matchAll(/(?<![\w-])animate-\[([^\]]*infinite[^\]]*)\]/g)) {
+    for (const words of layers(match[1].replaceAll("_", " "))) if (words.includes("infinite")) checkLayer(match.index, words);
+  }
+  return violations;
+}
+
 /** 收集样式层定义过的 CSS 变量名。 */
 export function collectDefinedVariables(styleSources) {
   const defined = new Set();
@@ -442,13 +513,13 @@ export function checkTokenReferences(relative, source, defined) {
   return missing;
 }
 
-function collectFiles(directory) {
+function collectFiles(directory, pattern = /\.tsx?$/) {
   const files = [];
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const absolute = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name !== "test") files.push(...collectFiles(absolute));
-    } else if (/\.tsx?$/.test(entry.name)) files.push(absolute);
+      if (entry.name !== "test") files.push(...collectFiles(absolute, pattern));
+    } else if (pattern.test(entry.name)) files.push(absolute);
   }
   return files;
 }
@@ -502,9 +573,17 @@ export function runCheck(
       for (const v of checkCssFontSizes(relative, source)) problems.push(`${relative}:${v.line} ${v.match} — ${v.hint}`);
     }
   }
+  const cssFiles = collectFiles(root, /\.css$/);
+  const keyframes = collectKeyframes(cssFiles.map((file) => fs.readFileSync(file, "utf8")));
+  const loopAllowed = LOOP_ANIMATION_ALLOWLIST.get(profile.name) ?? [];
+  for (const file of cssFiles) {
+    const relative = path.relative(root, file).split(path.sep).join("/");
+    for (const v of checkLoopAnimations(fs.readFileSync(file, "utf8"), keyframes, loopAllowed)) problems.push(`${relative}:${v.line} ${v.match} — ${v.hint}`);
+  }
   for (const file of collectFiles(root)) {
     const relative = path.relative(root, file).split(path.sep).join("/");
     const source = fs.readFileSync(file, "utf8");
+    for (const v of checkLoopAnimations(source, keyframes, loopAllowed)) problems.push(`${relative}:${v.line} ${v.match} — ${v.hint}`);
     for (const v of checkSource(relative, source, profile)) problems.push(`${relative}:${v.line} ${v.match} — ${v.hint}`);
     for (const m of checkTokenReferences(relative, source, defined)) problems.push(`${relative}:${m.line} ${m.match} — 未定义的 token ${m.variable}`);
     for (const v of checkUiOnly(relative, source, profile)) problems.push(`${relative}:${v.line} ${v.match} — ${v.hint}`);
