@@ -4,7 +4,7 @@ import { manifest } from "../manifest.js";
 import { HISTORY_TOOL_NAME, NO_SPACE_TOOLS, SPACE_TOOL_NAMES, spaceToolPlan } from "../gate.js";
 import { apply, inject } from "../plugin.js";
 import { TOOL_SPACE_SERVICE } from "../service-keys.js";
-import { renderSpaceContext } from "../texts.js";
+import { DRAFTS, renderSpaceContext } from "../texts.js";
 import { globalAgent, headers, setup } from "./helpers.js";
 
 describe("Space tools lifecycle and session boundaries", () => {
@@ -15,6 +15,13 @@ describe("Space tools lifecycle and session boundaries", () => {
     const f = setup(headers);
     expect(f.assembly.kinds()).toContain("space");
     await f.dispose();
+  });
+  it("tells the coordinator to call members by roster name and to name new members by role", () => {
+    expect(DRAFTS.coordinator).toContain("一律用成员名单里的名字，不用模型名或成员 id 代替");
+    for (const text of [DRAFTS.coordinator, DRAFTS.add_member]) {
+      expect(text).toContain("按角色起");
+      expect(text).toContain("不用任务名或 bug 名");
+    }
   });
   it("ordinary sessions receive no Space tools, prompt, or supplement in their request", async () => {
     const f = setup(headers);
