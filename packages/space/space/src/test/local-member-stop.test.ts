@@ -1,6 +1,7 @@
 import { MainAgentInbox } from "@actspace/agent";
 import { QUEUE_EVENT, RUN_EVENT, TASK_EVENT } from "@actspace/agent-service";
 import { expect, it, vi } from "vitest";
+import { stopSessionWork } from "../members.js";
 import { sessionFacts } from "../session-state.js";
 import { begin, event, finish, fixture } from "./helpers.js";
 
@@ -67,4 +68,31 @@ it("keeps the claimed id on its own interrupted continuation", async () => {
   await event(f.session, RUN_EVENT, { sessionId, op: "start", runId: "continued", taskId: "next" });
   expect(await f.stop(callId)).toEqual({ callIds: [callId] });
   expect(f.runtime.stopRun).toHaveBeenCalledWith(sessionId, "continued");
+});
+
+it("stops the commands and subagents a session left in the background, after its Run has stopped", async () => {
+  const order: string[] = [];
+  const runtime = {
+    runs: {
+      abort: async (id: string) => { order.push(`abort ${id}`); },
+      service: { waitForIdle: async (id: string) => { order.push(`idle ${id}`); } },
+    },
+    backgroundTasks: {
+      list: (id: string) => id === "member" ? [
+        { taskId: "tests", status: "running" }, { taskId: "old-build", status: "completed" }, { taskId: "reviewer", status: "running" },
+      ] : [{ taskId: "other-session", status: "running" }],
+      stopByUser: async (id: string, taskId: string) => { order.push(`stop ${id}/${taskId}`); },
+    },
+  };
+
+  await stopSessionWork(runtime, "member");
+  expect(order).toEqual(["abort member", "idle member", "stop member/tests", "stop member/reviewer"]);
+});
+
+it("stops a session in a runtime that has no background tasks", async () => {
+  const abort = vi.fn(async () => true);
+  const waitForIdle = vi.fn(async () => undefined);
+  await stopSessionWork({ runs: { abort, service: { waitForIdle } } }, "member");
+  expect(abort).toHaveBeenCalledWith("member");
+  expect(waitForIdle).toHaveBeenCalledWith("member");
 });
