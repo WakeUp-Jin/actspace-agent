@@ -26,7 +26,7 @@ function definition(): ToolDefinition {
         command: { type: "string", minLength: 1, maxLength: 15_000 },
         intent: { type: "string", minLength: 1, maxLength: 120 },
         cwd: { type: "string", minLength: 1, description: "Working directory within the workspace." },
-        blockMs: { type: "integer", minimum: 0, maximum: 600_000, default: 30_000 },
+        blockMs: { type: "integer", minimum: 0, maximum: 600_000, default: 30_000, description: "Milliseconds to wait for the command. If it finishes in time, its output is returned by this call; otherwise it keeps running as a background task and you are notified when it ends. Set it long enough for tests, builds and type checks to finish (up to 600000). Use 0 only for a command that is meant to keep running, such as a dev server." },
         sandbox_permissions: { type: "string", enum: ["require_escalated"], description: "Ask to run this command once outside the sandbox. Requires justification." },
         justification: { type: "string", minLength: 1, maxLength: 200 },
         notifyOnOutput: {
