@@ -30,7 +30,7 @@ const SETTING_TYPES = new Set(["session/title-set", "session/title", "session/pi
  * leftover pending tasks are cancelled, background work that was open at the cut gets the settle
  * (and notification) it received later, and session settings keep their latest value.
  */
-export function resolveRewindCut(sessionId: string, events: readonly SessionEventEnvelopeV1[], registry: EventCodecRegistry, runId: string, inheritedThroughSeq: number): RewindCut {
+export function resolveRewindCut(sessionId: string, events: readonly SessionEventEnvelopeV1[], registry: EventCodecRegistry, runId: string, inheritedThroughSeq: number, preserveModel = false): RewindCut {
   const start = events.find(event => event.type === RUN_EVENT && data(event).op === "start" && data(event).runId === runId && data(event).sessionId === sessionId);
   if (!start) throw new RewindError("REWIND_TURN_NOT_FOUND", "找不到这一轮。");
   const taskId = text(data(start).taskId);
@@ -60,7 +60,8 @@ export function resolveRewindCut(sessionId: string, events: readonly SessionEven
     else if (event.type === "agent/inbox/spliced" && value.operation === "enqueue" && !discarded.has(text(value.messageId)) && openWork.has(`notice:${text(record(value.notice).taskId)}`)) closing.push(copy(event));
     // A revocation tightens permissions the prefix granted; keep it.
     else if (event.type === "permission/grant-revoked" && grants.has(text(value.grantId))) { grants.delete(text(value.grantId)); closing.push(copy(event)); }
-    else if (SETTING_TYPES.has(event.type)) { settings.delete(event.type); settings.set(event.type, event); }
+    // Configured edits retain the previous model until acceptance commits the new choice.
+    else if (SETTING_TYPES.has(event.type) || (preserveModel && event.type === "session/model-set")) { settings.delete(event.type); settings.set(event.type, event); }
   }
   closing.push(...[...settings.values()].sort((a, b) => a.seq - b.seq).map(copy));
   return Object.freeze({

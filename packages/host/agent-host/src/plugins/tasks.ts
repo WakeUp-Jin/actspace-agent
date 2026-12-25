@@ -5,6 +5,7 @@ import { resolveWorkspaceFileReference } from "../node-ports/workspace-file-refe
 import { isDeepStrictEqual } from "node:util";
 import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskConfiguration, type TaskRewind } from "@actspace/shared/runtime-v2";
 import { HostError, HostRequestError, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
+import { trustedDesktop } from "../server.js";
 import type { HostConfig } from "../config.js";
 
 import { defineHostPlugin, fields, isHandSession, workspace, type Params } from "./plugin.js";
@@ -64,8 +65,20 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     let rewind: TaskRewind | undefined;
     if (params.rewind !== undefined) {
       if (!isRecord(params.rewind)) throw new HostRequestError("Invalid rewind");
-      fields(params.rewind, ["runId", "expectedThroughSeq", "expectedHistoryGeneration"]);
+      fields(params.rewind, ["runId", "expectedThroughSeq", "expectedHistoryGeneration", "configuration"]);
+      const requested = params.rewind.configuration;
+      let choice: TaskRewind["configuration"];
+      if (requested !== undefined) {
+        if (!trustedDesktop(context)) throw new HostError("FORBIDDEN", "Local desktop required");
+        if (!isRecord(requested)) throw new HostRequestError("Invalid rewind configuration");
+        fields(requested, ["model", "thinkingEnabled", "speed", "reasoningEffort"]);
+        const checked = configuration(requested, config);
+        if (!checked.model || typeof checked.thinkingEnabled !== "boolean" ||
+            (checked.reasoningEffort !== undefined && typeof checked.reasoningEffort !== "string")) throw new HostRequestError("Invalid rewind model");
+        choice = { ...checked, model: checked.model, thinkingEnabled: checked.thinkingEnabled };
+      }
       rewind = {
+        ...(choice && { configuration: choice }),
         runId: stringParam(params.rewind, "runId", 128),
         expectedThroughSeq: integerParam(params.rewind, "expectedThroughSeq", Number.MAX_SAFE_INTEGER),
         ...(params.rewind.expectedHistoryGeneration === undefined ? {} : {

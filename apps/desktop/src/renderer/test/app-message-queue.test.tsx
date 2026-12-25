@@ -291,7 +291,7 @@ describe("App message queue", () => {
     expect(screen.getAllByText("edited prompt")).toHaveLength(1);
   });
 
-  it.each([true, false])("only adopts edited Fast on the next main composer submission if rewind succeeds (success=%s)", async (success) => {
+  it.each([[true, false], [false, false], [true, true], [false, true]])("only adopts edited Fast on the next main composer submission if rewind succeeds (success=%s, picked=%s)", async (success, picked) => {
     const fixture = setupQueueFixture();
     fixture.seedTurns("queue-a", [["run-1", "first prompt"]]);
     const model = "openrouter:connection/relay/gpt";
@@ -300,7 +300,8 @@ describe("App message queue", () => {
       "models.listUsable": async () => ({ models: [{ key: model, label: "Relay GPT", provider: "openrouter", apiModel: "gpt", thinkingDefault: false, capabilities: { thinkingToggle: false, defaultSpeed: "default" } }] }),
       "sessions.getPage": async ({ sessionId }: { sessionId: string }) => {
         const page = recordProjectionFixture(fixture.records.get(sessionId)!);
-        const speed = configurations().length ? configurations().at(-1)?.speed : "fast";
+        const accepted = fixture.submitTask.mock.calls.find(([task]) => task.rewind)?.[0].rewind;
+        const speed = accepted ? accepted.configuration?.speed : "fast";
         return { ...page, snapshot: { ...page.snapshot, modelSelection: { connectionId: "relay", model, thinkingEnabled: false, speed } } };
       },
     });
@@ -316,11 +317,14 @@ describe("App message queue", () => {
       await userEvent.click(screen.getByRole("button", { name: `编辑 ${model} 选项` }));
       return screen.getByRole("switch", { name: `${model} Fast` });
     }
-    const main = await openFast(await screen.findByRole("button", { name: /Relay GPT/ }));
-    await userEvent.click(main);
-    await userEvent.click(main);
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(configurations().at(-1)?.speed).toBe("fast"));
+    if (picked) {
+      const main = await openFast(await screen.findByRole("button", { name: /Relay GPT/ }));
+      await userEvent.click(main);
+      await userEvent.click(main);
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(configurations().at(-1)?.speed).toBe("fast"));
+    }
+    const before = configurations().length;
     await userEvent.click(await screen.findByText("first prompt"));
     const editor = await screen.findByRole("textbox", { name: "编辑提问内容" });
     const fast = await openFast(editor.closest("[data-conversation-turn-id]")!.querySelector("button.model-button")!);
@@ -331,11 +335,12 @@ describe("App message queue", () => {
     await userEvent.type(editor, "edited prompt{Enter}");
     if (success) {
       await waitFor(() => expect(fixture.pending.has("queue-a")).toBe(true));
-      expect(configurations().at(-1)?.speed).toBeUndefined();
+      expect(fixture.submitTask.mock.calls[0][0].rewind?.configuration).toEqual({ model, thinkingEnabled: false });
       await act(async () => fixture.finish("queue-a", "completed"));
       await screen.findByText("reply to edited prompt");
     } else {
       await screen.findByText("拒绝重发");
+      expect(configurations()).toHaveLength(before);
       await userEvent.click(await screen.findByRole("button", { name: "取消" }));
     }
     await queueText("next prompt");

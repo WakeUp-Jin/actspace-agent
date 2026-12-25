@@ -1,6 +1,6 @@
 import { BUILTIN_ENGINE_AGENT_IDS, DEFAULT_AGENT_ID, sessionAgentOwner } from "@actspace/shared";
 import { fromAgent, recorded, selection, stricter, type ModelPolicy } from "./model-selection.js";
-import { coreEvent, isBackgroundWake, type TaskConfiguration, type TaskRecord, taskOperation } from "@actspace/shared/runtime-v2";
+import { coreEvent, isBackgroundWake, type TaskConfiguration, type SessionModelSelection, type TaskRecord, taskOperation } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
 import { AgentService, type AgentServicePorts, type ExecutionConfiguration, type TaskSnapshot } from "@actspace/agent-service";
 import type { HarnessLease } from "@actspace/boot";
@@ -58,7 +58,7 @@ export class ManagedRuns {
       },
       // The Session's owner Agent decides the Harness (an Agent's harness id is its agentId); no owner means the base. A Harness that cannot load fails the Run with an error naming that Harness.
       harnessId: session => this.#harnessIdOf(session), acquire: (id, signal) => harnesses.acquire(id, signal),
-      captureConfiguration: session => this.#resolve(session),
+      captureConfiguration: (session, rewindModel) => this.#resolve(session, undefined, undefined, rewindModel),
       // A supplement is consumed by the current Run. A queued submission may belong to the next owner.
       readConfiguration: (session, task) => this.#resolve(session, task, task ? undefined : this.#activeRun(session.header.sessionId)?.harness.harnessId),
       onSnapshot: (id, snapshot) => {
@@ -98,7 +98,7 @@ export class ManagedRuns {
     try { return harnessOf((await this.sessions.inspect(sessionId)).ownerAgentId); } catch (error) { if (requireSession) throw error; return BASE_HARNESS_ID; }
   }
 
-  async #resolve(session: SessionHandle, task?: TaskRecord, activeHarnessId?: string): Promise<ExecutionConfiguration> {
+  async #resolve(session: SessionHandle, task?: TaskRecord, activeHarnessId?: string, rewindModel?: SessionModelSelection): Promise<ExecutionConfiguration> {
     const snapshot = this.sessions.snapshot(session);
     const owner = activeHarnessId === BASE_HARNESS_ID ? DEFAULT_AGENT_ID : activeHarnessId ?? snapshot.ownerAgentId ?? DEFAULT_AGENT_ID;
     const agent = await this.policy?.owner(owner);
@@ -122,6 +122,7 @@ export class ManagedRuns {
     const permissionMode = saved.permissionMode ? stricter(current, saved.permissionMode) : current;
     if (agent?.server) throw new Error("远程成员必须通过所属 Space 发起调用。");
     if (agent?.engine) return { ...config, permissionMode };
+    if (rewindModel) return { ...config, ...rewindModel, permissionMode };
     const choice = saved.model ? saved : snapshot.modelSelection ?? fromAgent(agent?.model);
     return { ...config, ...selection(this.policy?.models(), choice, false, this.policy?.usable),
       permissionMode };
@@ -136,6 +137,11 @@ export class ManagedRuns {
     }
     const live = this.sessions.getOpen(sessionId);
     return structuredClone({ ...this.#settings.get(sessionId), ...(live ? this.sessions.snapshot(live).modelSelection : {}) });
+  }
+  resolveRewindModel(configuration: TaskConfiguration): SessionModelSelection {
+    const choice = selection(this.policy?.models(), configuration, true, this.policy?.usable);
+    if (!choice) throw new Error("Invalid model");
+    return choice;
   }
   async configure(sessionId: string, configuration: TaskConfiguration): Promise<void> {
     if (this.#closed) throw new Error("Agent service is closed");

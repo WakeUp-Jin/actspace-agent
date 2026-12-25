@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -34,10 +34,12 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
   const sessions = new RuntimeSessionController({ dataRoot: root, runtimeId: "rewind-test", registry, profileId: "test", manifestDigest: "test", plugins: [] }, store);
   // The claim already wrote the prompt; each Run writes the Turn the Loop would and records the prompts it saw: its "context".
   const contexts: string[][] = [];
+  const models = new Map<string, Parameters<RunFactory["create"]>[0]["configuration"]>();
   let during: ((sessionId: string, turn: number) => Promise<void>) | undefined;
   let turnCount = 0;
-  const factory: RunFactory = { create: async ({ session, runId }) => ({
+  const factory: RunFactory = { create: async ({ session, runId, configuration }) => ({
     execute: async () => {
+      models.set(runId, configuration);
       const turnId = `turn-${++turnCount}`;
       await session.append(core("turn/start", { turnId, agentRunId: runId }));
       contexts.push(session.journal.readEvents().filter(event => event.type === "user/message").map(event => String((event.data as { content: unknown }).content)));
@@ -68,6 +70,7 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     await runs.initialize("main");
     const generation = async () => (await app.readSessionObservation({ sessionId: "main", maxWindowEvents: 1 })).snapshot.historyGeneration;
     expect(await generation()).toBe(0);
+    await runs.configure("main", { model: "relay:gpt", speed: "fast", thinkingEnabled: true });
     await submit(1);
     // Turn 2 starts a background Bash that is still running at the rewind, and spawns a subagent whose Session the rewind retires.
     const bash = longTask("bash-live", "main");
@@ -94,14 +97,19 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     expect(subagentStops).toEqual([]);
 
     // A client that saw an older position conflicts once a newer Turn exists after it.
+    const configuration = { model: "relay:gpt", thinkingEnabled: true, reasoningEffort: "high" as const };
     const stale = before.journal.readEvents().find(event => event.type === "turn/start" && (event.data as { turnId: string }).turnId === "turn-4")!.seq - 1;
-    await expect(app.rewindAndSubmit("main", { runId: run2, expectedThroughSeq: stale }, "edit-stale", "edited")).rejects.toMatchObject({ code: "REWIND_CONFLICT" });
+    await expect(app.rewindAndSubmit("main", { runId: run2, expectedThroughSeq: stale, configuration }, "edit-stale", "edited")).rejects.toMatchObject({ code: "REWIND_CONFLICT" });
     expect(await generation()).toBe(0);
+    expect(sessions.snapshot(before).modelSelection?.speed).toBe("fast");
     expect(runs.service.isHeld("main")).toBe(false);
 
-    const receipt = await app.rewindAndSubmit("main", { runId: run2, expectedThroughSeq: seen }, "edit-2", "prompt 2 edited", "client-run");
+    const receipt = await app.rewindAndSubmit("main", { runId: run2, expectedThroughSeq: seen, configuration }, "edit-2", "prompt 2 edited", "client-run");
     await runs.service.waitForTask("main", receipt.task.taskId);
     const after = sessions.getOpen("main")!;
+    expect(sessions.snapshot(after).modelSelection).toEqual({ ...configuration, connectionId: "relay" });
+    expect(models.get("client-run")).toMatchObject(configuration);
+    expect(models.get("client-run")?.speed).toBeUndefined();
     expect(after).not.toBe(before);
     const messages = after.journal.readEvents().filter(event => event.type === "user/message").map(event => event.data as { content: string; agentRunId: string });
     expect(messages.map(item => item.content)).toEqual(["prompt 1", "prompt 2 edited"]);
@@ -127,18 +135,30 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     expect(notices).toEqual([{ sessionId: "main", cutSeq: (rewound.data as { cutSeq: number }).cutSeq, retireFailures: [] }]);
 
     // A retry with the same submission returns the accepted task instead of rewinding again.
-    const retry = await app.rewindAndSubmit("main", { runId: run2, expectedThroughSeq: seen }, "edit-2", "prompt 2 edited");
+    const priorWrites = after.journal.readEvents().filter(event => event.type === "session/model-set").length;
+    const retry = await app.rewindAndSubmit("main", { runId: run2, expectedThroughSeq: seen, configuration }, "edit-2", "prompt 2 edited");
     expect(retry.task.taskId).toBe(receipt.task.taskId);
+    expect(after.journal.readEvents().filter(event => event.type === "session/model-set")).toHaveLength(priorWrites);
     expect(sessions.getOpen("main")).toBe(after);
     expect(await generation()).toBe(1);
+
+    await runs.service.waitForIdle("main");
+    expect(await sessions.release("main")).toBe(true);
+    const reopened = await sessions.resume("main");
+    expect(sessions.snapshot(reopened).modelSelection).toEqual({ ...configuration, connectionId: "relay" });
+    await runs.initialize("main");
+    const next = await app.submitTask("main", "next", "next prompt", "next-run");
+    await runs.service.waitForTask("main", next.task.taskId);
+    expect(models.get("next-run")).toMatchObject(configuration);
+    expect(models.get("next-run")?.speed).toBeUndefined();
 
     // A Session with queued work refuses to rewind.
     let release!: () => void;
     const blocker = new Promise<void>(resolve => { release = resolve; });
     during = async () => { await blocker; };
     await app.submitTask("main", "sub-6", "prompt 6");
-    const run1 = (after.journal.readEvents().find(event => event.type === "user/message")!.data as { agentRunId: string }).agentRunId;
-    await expect(app.rewindAndSubmit("main", { runId: run1, expectedThroughSeq: after.journal.lastSeq }, "edit-1", "x")).rejects.toMatchObject({ code: "SESSION_BUSY" });
+    const run1 = (reopened.journal.readEvents().find(event => event.type === "user/message")!.data as { agentRunId: string }).agentRunId;
+    await expect(app.rewindAndSubmit("main", { runId: run1, expectedThroughSeq: reopened.journal.lastSeq }, "edit-1", "x")).rejects.toMatchObject({ code: "SESSION_BUSY" });
     release();
     await runs.service.waitForIdle("main");
     during = undefined;
@@ -147,14 +167,14 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     expect((await runs.service.snapshot("main")).historyGeneration).toBe(1);
     // The first Run survived the rewrite. Its id and even the latest seq cannot identify this history.
     for (const expectedHistoryGeneration of [undefined, 0, 2]) {
-      const position = { runId: run1, expectedThroughSeq: after.journal.lastSeq, expectedHistoryGeneration };
+      const position = { runId: run1, expectedThroughSeq: reopened.journal.lastSeq, expectedHistoryGeneration };
       await expect(app.rewindAndSubmit("main", position, "other-window", "obsolete")).rejects.toMatchObject({ code: "REWIND_CONFLICT" });
     }
     expect(await generation()).toBe(1);
     expect(subagentStops).toEqual(["main"]);
     expect(runs.service.isHeld("main")).toBe(false);
     // This cut removes the first rewind marker. Counting surviving markers would reuse generation 1.
-    const earlier = await app.rewindAndSubmit("main", { runId: run1, expectedThroughSeq: after.journal.lastSeq, expectedHistoryGeneration: 1 }, "edit-earlier", "again");
+    const earlier = await app.rewindAndSubmit("main", { runId: run1, expectedThroughSeq: reopened.journal.lastSeq, expectedHistoryGeneration: 1 }, "edit-earlier", "again");
     await runs.service.waitForTask("main", earlier.task.taskId);
     expect(sessions.getOpen("main")!.journal.readEvents().filter(event => event.type === "session/rewound")).toHaveLength(1);
     expect(await generation()).toBe(2);
@@ -164,6 +184,60 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     await background.dispose();
     await runs.dispose();
     await sessions.closeAll();
+    await storage.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("does not start a rewind or leave a new model on disk if the accept batch fails before fsync", async () => {
+  const root = await mkdtemp(join(tmpdir(), "edit-resend-failure-"));
+  const registry = createCoreCodecRegistry(); taskCodecs.forEach(codec => { registry.register(codec); });
+  let armed = false;
+  let failed = false;
+  const storage: JsonlSessionStorage = new JsonlSessionStorage({ dataRoot: root, runtimeId: "rewind-failure", registry, writerHooks: {
+    afterWriteChunk: async operation => {
+      if (!armed || operation !== "append-write") return;
+      const bytes = await readFile(storage.journalPath("main"), "utf8");
+      if (!bytes.includes("failed-edit")) return;
+      failed = bytes.includes("edited-model");
+      throw new Error("simulated write failure");
+    },
+  } });
+  const sessions = new RuntimeSessionController({ dataRoot: root, runtimeId: "rewind-failure", registry, profileId: "test", manifestDigest: "test", plugins: [] }, new SessionStore({ registry }, storage));
+  const started: string[] = [];
+  const factory: RunFactory = { create: async ({ session, runId }) => ({ execute: async () => {
+    started.push(runId);
+    await session.append(core("turn/start", { turnId: runId, agentRunId: runId }));
+    await session.append(core("turn/end", { turnId: runId, status: "completed" }));
+    return { outcome: "completed", value: null };
+  }, dispose: async () => {} }) };
+  const runs = new ManagedRuns(sessions, { acquire: async () => ({ harnessId: "main", generationId: "g1", revision: 1, scope: new AgentScope("run"), context: {}, getService: () => factory, release: async () => {} }) as unknown as HarnessLease });
+  sessions.addReleaseGate({ canRelease: id => runs.canRelease(id), release: id => runs.release(id) });
+  const services = new Map<string, unknown>([["session.runtime", sessions], ["session.journal", { registry }], ["agent.runtime", { runs }]]);
+  const app = new AgentApplication({ get: (id: string) => services.get(id), emit: () => {} } as unknown as CordisContext);
+  try {
+    await sessions.create("main", root, "agent");
+    await runs.initialize("main");
+    const first = await app.submitTask("main", "original", "first", "original-run");
+    await runs.service.waitForTask("main", first.task.taskId);
+    // This setting is in the discarded suffix, not the prefix.
+    await runs.configure("main", { model: "old-model", speed: "fast" });
+    const position = { runId: "original-run", expectedThroughSeq: sessions.getOpen("main")!.journal.lastSeq };
+    armed = true;
+    await expect(app.rewindAndSubmit("main", { ...position, configuration: { model: "edited-model", thinkingEnabled: true } }, "failed-edit", "edited"))
+      .rejects.toMatchObject({ code: "DURABILITY_BLOCKED" });
+    expect(failed).toBe(true);
+    expect(runs.service.isHeld("main")).toBe(false);
+    expect(started).toEqual(["original-run"]);
+    const saved = await storage.inspect("main");
+    expect(saved.integrity).toBe("complete");
+    expect(saved.events.filter(event => event.type === "session/model-set").map(event => event.data)).toEqual([
+      { selection: { model: "old-model", connectionId: "old-model", thinkingEnabled: false, speed: "fast" } },
+    ]);
+    expect(JSON.stringify(saved.events)).not.toContain("failed-edit");
+  } finally {
+    await runs.dispose();
+    await sessions.closeAll().catch(error => { if (!failed) throw error; });
     await storage.close();
     await rm(root, { recursive: true, force: true });
   }

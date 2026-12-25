@@ -2,7 +2,7 @@ import { coreEvent, isBackgroundWake, taskOperation } from "@actspace/shared/run
 import { randomUUID } from "node:crypto";
 import { isSessionError, snapshotSessionJson, type SessionEventCandidateV1 } from "@actspace/session-journal";
 import type { SessionHandle } from "@actspace/session-persistence";
-import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import type { RuntimeJsonValue, SessionModelSelection } from "@actspace/shared/runtime-v2";
 import { TaskError, type TaskSnapshot, type TaskRecord, type TaskReceipt, type HarnessIdentity, type RunOutcome } from "./contracts.js";
 import { TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT, eventCandidate } from "./task-events.js";
 import { canRestart, fields, restartNotice, restartState } from "./restart.js";
@@ -126,7 +126,7 @@ export class TaskLedger {
    * pause nobody asked it to honour. When nothing is running and nothing else waits, accept and resume
    * in one commit. Older queued messages keep the whole queue paused until the user resumes it.
    */
-  submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, options: { readonly resumeWhenIdle?: boolean | "failure"; readonly configuration?: RuntimeJsonValue; readonly onAccepted?: (taskId: string) => void } = {}): Promise<TaskReceipt> {
+  submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, options: { readonly rewindModel?: SessionModelSelection; readonly resumeWhenIdle?: boolean | "failure"; readonly configuration?: RuntimeJsonValue; readonly onAccepted?: (taskId: string) => void } = {}): Promise<TaskReceipt> {
     // Capture before waiting: caller mutation must not change a queued submission.
     const captured = snapshotSessionJson(content);
     return this.#serialize(async () => {
@@ -146,6 +146,7 @@ export class TaskLedger {
         && !snapshot.runs.some(run => run.state === "running") && !snapshot.tasks.some(task => task.state === "claimed");
       await this.#commit([
         eventCandidate(TASK_EVENT, { op: "accept", sessionId: this.session.header.sessionId, taskId, submissionId, content: captured, continuationOf, ...(options.configuration ? { configuration: options.configuration } : {}) }),
+        ...(options.rewindModel ? [coreEvent("session/model-set", { selection: options.rewindModel })] : []),
         ...(resume ? [eventCandidate(QUEUE_EVENT, { op: "resume", sessionId: this.session.header.sessionId })] : []),
       ]);
       // Only a new, durably admitted task can inherit the submitter's ephemeral authority.

@@ -89,8 +89,11 @@ export type SubmitTaskInput = {
   /** The Run id the client already shows this prompt under; the Host starts the task with it. */
   readonly agentRunId?: string;
 };
+export type RewindModelConfiguration = Pick<SessionModelSelection, "model" | "thinkingEnabled" | "speed" | "reasoningEffort">;
 /** The edited Turn and the Journal revision visible when the editor opened. A missing generation means the original history only. */
 export type TaskRewind = {
+  /** Local editor only. Applied together with task acceptance, never before a refusal. */
+  readonly configuration?: RewindModelConfiguration;
   readonly runId: string;
   readonly expectedThroughSeq: number;
   readonly expectedHistoryGeneration?: number;

@@ -159,8 +159,14 @@ it("passes a rewind and the client's Run id to the application and maps rewind r
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "b", content: "edited", rewind: { runId: "run-2", expectedThroughSeq: 40 }, agentRunId: "run-new" }, context);
   expect(rewindAndSubmit).toHaveBeenCalledWith("s", { runId: "run-2", expectedThroughSeq: 40 }, "b", "edited", "run-new");
   const rewind = { runId: "run-1", expectedThroughSeq: 16, expectedHistoryGeneration: 2 };
-  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "fresh", content: "new", rewind }, context);
-  expect(rewindAndSubmit).toHaveBeenCalledWith("s", rewind, "fresh", "new", undefined);
+  const configured = { ...rewind, configuration: { model: "p/m", thinkingEnabled: true, speed: "default" } };
+  const desktop = { ...context, localDesktop: true, deviceId: "local-desktop" };
+  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "remote", content: "new", rewind: configured }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "fresh", content: "new", rewind: configured }, desktop);
+  expect(rewindAndSubmit).toHaveBeenCalledWith("s", configured, "fresh", "new", undefined);
+  for (const invalid of [{ model: "missing" }, { speed: "slow" }, { thinkingEnabled: 1 }, { reasoningEffort: "bad" }, { deadline: 5 }, { selectedSkillIds: [] }, { permissionMode: "full-access" }]) {
+    await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "invalid", content: "x", rewind: { ...rewind, configuration: { ...configured.configuration, ...invalid } } }, desktop)).rejects.toBeInstanceOf(HostRequestError);
+  }
   for (const expectedHistoryGeneration of [-1, 1.2, "1", null, Number.MAX_SAFE_INTEGER + 1]) {
     await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "bad", content: "x", rewind: { ...rewind, expectedHistoryGeneration } }, context)).rejects.toBeInstanceOf(HostRequestError);
   }
