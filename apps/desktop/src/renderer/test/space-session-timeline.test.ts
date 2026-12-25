@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationTurn } from "../components/conversation/turns";
 import type { SpaceEvent } from "../components/space/model/space-selectors";
-import { DIVIDER_GAP_MS, buildTimeline, dividerText, joinsPreviousRow, mergeTimeline, turnTime, withDividers, type TimelineItem } from "../components/space/session/space-timeline";
+import { DIVIDER_GAP_MS, REVEAL_ITEMS, REVEAL_TURNS, TAIL_ITEMS, TAIL_TURNS, buildTimeline, dividerText, earlierStart, joinsPreviousRow, mergeTimeline, mountedFrom, tailStart, turnTime, withDividers, type TimelineItem } from "../components/space/session/space-timeline";
 
 const T0 = Date.parse("2026-12-04T10:00:00.000Z");
 const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
@@ -117,5 +117,47 @@ describe("joinsPreviousRow（连续派活行挨在一起）", () => {
     expect(joinsPreviousRow(d2, j)).toBe(false);
     expect(joinsPreviousRow(j, d1)).toBe(false);
     expect(joinsPreviousRow(d1, t)).toBe(false);
+  });
+});
+
+describe("tailStart / mountedFrom", () => {
+  const turns = (count: number) => Array.from({ length: count }, (_, index) => turn(`t${index}`, index));
+
+  it("轮次不超过末尾那几轮时全部挂载", () => {
+    const timeline = buildTimeline(turns(TAIL_TURNS), [event("e", 1)]);
+    expect(mountedFrom(timeline, tailStart(timeline))).toBe(0);
+    expect(tailStart([])).toBe(0);
+  });
+
+  it("从倒数第 TAIL_TURNS 轮起挂载，它后面的块一起挂", () => {
+    const timeline = buildTimeline(turns(10), [event("early", 2.5), event("late", 8.5)]);
+    const first = tailStart(timeline);
+    expect(timeline[first]?.key).toBe(`turn:t${10 - TAIL_TURNS}`);
+    expect(kinds(timeline.slice(first))).toEqual(["turn:turn:t7", "turn:turn:t8", "event:event:late", "turn:turn:t9"]);
+  });
+
+  it("起点那一项前面有时间分隔时，分隔一起挂；返回的起点不落在分隔上", () => {
+    // 倒数第 3 轮和前一轮隔了一小时：它前面有一条分隔。
+    const timeline = buildTimeline([turn("a", 0), turn("b", 60), turn("c", 61), turn("d", 62)], []);
+    const first = tailStart(timeline);
+    expect(timeline[first]?.key).toBe("turn:b");
+    expect(timeline[mountedFrom(timeline, first)]?.key).toBe("divider:turn:b");
+  });
+
+  it("点一次多挂 REVEAL_TURNS 轮；连着没有轮次时最多 REVEAL_ITEMS 项", () => {
+    const timeline = buildTimeline(turns(30), []);
+    const from = mountedFrom(timeline, tailStart(timeline));
+    expect(from - earlierStart(timeline, from)).toBe(REVEAL_TURNS);
+    expect(earlierStart(timeline, 2)).toBe(0);
+    const events = buildTimeline([turn("only", -1)], Array.from({ length: 200 }, (_, index) => event(`e${index}`, index / 10)));
+    expect(100 - earlierStart(events, 100)).toBe(REVEAL_ITEMS);
+  });
+
+  it("末尾一直没有轮次时最多挂 TAIL_ITEMS 项", () => {
+    const events = Array.from({ length: 200 }, (_, index) => event(`e${index}`, index / 10));
+    const timeline = buildTimeline([turn("only", -1)], events);
+    const from = mountedFrom(timeline, tailStart(timeline));
+    expect(timeline.length - from).toBeLessThanOrEqual(TAIL_ITEMS + 1);
+    expect(timeline.length - from).toBeGreaterThanOrEqual(TAIL_ITEMS);
   });
 });

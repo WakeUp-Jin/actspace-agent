@@ -68,6 +68,61 @@ export function buildTimeline(turns: readonly ConversationTurn[], events: readon
   return withDividers(mergeTimeline(turns, events));
 }
 
+/** 打开一个标签时挂载末尾这么多轮，连同它们之间和之后的块；更早的点「加载更早的」再挂。 */
+export const TAIL_TURNS = 3;
+/** 末尾一直没有轮次时（协调 Agent 标签里连着的派活、通知），最多挂这么多项。 */
+export const TAIL_ITEMS = 40;
+/** 点一次「加载更早的」多挂这么多轮，连同它们之间的块；一轮可能很长（几十步工具调用、一大段回复），一次挂太多会卡一下。 */
+export const REVEAL_TURNS = 5;
+/** 点一次「加载更早的」最多多挂这么多项（连着的派活、通知里没有轮次时按这个数停）。 */
+export const REVEAL_ITEMS = 20;
+/** 点一次「加载更早的」最多连着读这么多页：读回的一页没让时间线多出东西就接着读下一页。 */
+export const EARLIER_PAGES_PER_CLICK = 12;
+
+/**
+ * 点「加载更早的」前后比这个值，变了才算界面上多了东西：时间线多了一项，或者最上面那一轮从半截补到了开头。
+ * 半截的一轮没有开头（用户输入、通知），读回的一页只给它添步骤时，步骤收在折叠里，看不出变化。
+ */
+export function earliestShown(timeline: readonly TimelineItem[]): string {
+  const first = timeline.find((item) => item.kind === "turn");
+  const opening = first?.kind === "turn" ? first.turn.messages[0]?.kind : undefined;
+  const partial = first?.kind === "turn" && first.turn.user === null && first.turn.notice === undefined
+    && opening !== "context_compaction" && opening !== "workspace_preparation";
+  return `${timeline.length}:${partial ? "partial" : "whole"}`;
+}
+
+/**
+ * 打开标签时从哪一项起挂载。返回的那一项不是时间分隔（分隔行跟着它后面那一项走，见 `mountedFrom`）。
+ * 只从末尾往回数，最多看 `TAIL_ITEMS` 项，和时间线多长无关。
+ */
+export function tailStart(timeline: readonly TimelineItem[]): number {
+  const floor = Math.max(0, timeline.length - TAIL_ITEMS);
+  let index = timeline.length;
+  let turns = 0;
+  while (index > floor) {
+    index -= 1;
+    if (timeline[index]?.kind === "turn" && ++turns === TAIL_TURNS) break;
+  }
+  return timeline[index]?.kind === "divider" && index + 1 < timeline.length ? index + 1 : index;
+}
+
+/** 已经挂到 `from` 时，点一次「加载更早的」往前挂到哪一项：往回数到第 `REVEAL_TURNS` 轮，最多 `REVEAL_ITEMS` 项。 */
+export function earlierStart(timeline: readonly TimelineItem[], from: number): number {
+  const floor = Math.max(0, from - REVEAL_ITEMS);
+  let index = from;
+  let turns = 0;
+  while (index > floor) {
+    index -= 1;
+    if (timeline[index]?.kind === "turn" && ++turns === REVEAL_TURNS) break;
+  }
+  return index;
+}
+
+/** 从 `index` 这一项起挂载时实际的起点：它前面紧挨着的时间分隔一起挂。 */
+export function mountedFrom(timeline: readonly TimelineItem[], index: number): number {
+  return index > 0 && timeline[index - 1]?.kind === "divider" ? index - 1 : index;
+}
+
 /** 分隔行上的文字：「今天 09:12」「昨天 09:12」「12月3日 09:12」。 */
 export function dividerText(at: string, now: number = Date.now()): string {
   const time = Date.parse(at);

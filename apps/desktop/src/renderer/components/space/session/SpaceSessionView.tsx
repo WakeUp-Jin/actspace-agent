@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SessionProjectionScope, useOptionalSessionProjection } from "../../../session";
 import { useSessionTranscript } from "../../../session/use-session-transcript";
 import { useSessionLocalState } from "../../../session/session-local-store";
@@ -22,13 +22,15 @@ import { MemberHeader, WorktreeLine } from "./MemberHeader";
 import { SpaceBlank } from "./SpaceBlank";
 import { SpaceEmptyMember } from "./SpaceEmptyMember";
 import { BREAKOUT_CLASS, NOTE_CLASS, SCROLL_CLASS, STACK_CLASS } from "./session-styles";
-import { buildTimeline, joinsPreviousRow } from "./space-timeline";
+import { EARLIER_PAGES_PER_CLICK, buildTimeline, earliestShown, joinsPreviousRow } from "./space-timeline";
+import { useTimelineTail } from "./use-timeline-tail";
 
 const noop = () => {};
 
 /**
  * 一个标签的完整对话视图（规范第 6、7、8 节）：同一个 Space 里只给当前标签挂这个组件，
- * 其他标签只读后端推的状态，不各自拉消息。按 tabKey 换 key，切标签时整条重建。
+ * 其他标签只读后端推的状态，不各自拉消息。按 tabKey 换 key，切标签时整条重建；
+ * 重建时只挂时间线末尾一段（`useTimelineTail`），更早的点「加载更早的」再挂。
  */
 export const SpaceSessionView = memo(function SpaceSessionView({ spaceId, tabKey }: { spaceId: string; tabKey: TabKey }) {
   const runtime = useSideChatRuntime();
@@ -81,6 +83,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     }
     return null;
   }, [timeline]);
+  const tail = useTimelineTail(timeline);
   const stick = useStickToBottom(timeline);
   // 输入区只拿流式时不变的几项（见 SpaceDockTranscript）；用户发过的话每帧重新收一遍，内容一样就沿用上一份。
   const historyRef = useRef<string[]>([]);
@@ -121,27 +124,63 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     const merged = mailLinks.get(highlight.id);
     const key = merged === undefined ? highlight.id : `task:${merged}`;
     const selector = `[data-event-key="${CSS.escape(key)}"]`;
+    // 目标在没挂载的那一段里：先挂上，等它进了 DOM 再滚（最多多等两帧）。
+    let frames = tail.reveal(`event:${key}`) ? 3 : 1;
     // 目标块已经在 DOM 里（只是收着），找到才停掉贴底：它命中时会展开，内容变高触发贴底跟随，会把下面的平滑滚动顶回底部。
-    if (stick.scrollRef.current?.querySelector(selector)) stick.release();
+    if (frames > 1 || stick.scrollRef.current?.querySelector(selector)) stick.release();
     window.cancelAnimationFrame(scrollFrame.current);
-    scrollFrame.current = window.requestAnimationFrame(() => {
+    const seek = () => {
       const target = stick.scrollRef.current?.querySelector(selector);
       if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+      else if (--frames > 0) scrollFrame.current = window.requestAnimationFrame(seek);
       else viewActions.clearHighlight(spaceId);
-    });
+    };
+    scrollFrame.current = window.requestAnimationFrame(seek);
   }, [highlight?.nonce, spaceId]);
   useEffect(() => () => window.cancelAnimationFrame(scrollFrame.current), []);
 
   const hasEarlierTurns = transcript.historyBefore !== null && transcript.historyBefore > 1;
   const hasEarlierEvents = model.nextBefore !== undefined;
-  const requestEarlier = useCallback(() => {
-    if (earlierLoading) return;
-    setEarlierLoading(true);
+  // 一页按事件条数切，工具调用多的一轮要好几页才读得完，中间几页只是给收着的步骤添几行，界面上什么都没多。
+  // 所以点一次一直读到时间线上多出东西为止（最多 EARLIER_PAGES_PER_CLICK 页），读完再挂上。
+  const [pagesLoaded, setPagesLoaded] = useState(0);
+  const showEarlier = tail.showEarlier;
+  const reading = useRef({ pages: 0, shown: "", stop: false });
+  // 读的这段时间不恢复贴底：读回的一页会让最上面那一轮换 key 重挂，重挂的一轮先按占位高度排版，
+  // 内容一时不够一屏，会被当成「已经在底部」，等它撑开就被滚到底。这个 effect 排在 useStickToBottom 的后面。
+  const holdBottom = useRef(false);
+  const release = stick.release;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 内容或挂载起点变了就再按住一次
+  useLayoutEffect(() => { if (holdBottom.current) release(); }, [timeline, tail.from, release]);
+  const readEarlier = useCallback(() => {
     const jobs: Promise<unknown>[] = [];
     if (hasEarlierTurns) jobs.push(loadEarlier(sessionStore, sessionId));
     if (hasEarlierEvents) jobs.push(actions?.loadEarlier() ?? Promise.resolve());
-    void Promise.allSettled(jobs).finally(() => setEarlierLoading(false));
-  }, [earlierLoading, hasEarlierTurns, hasEarlierEvents, sessionStore, sessionId, actions]);
+    reading.current.pages += 1;
+    void Promise.allSettled(jobs).then((results) => {
+      // 读失败、或这一页没并进来（窗口已经换了）：不接着读。
+      reading.current.stop = results.some((result) => result.status === "rejected" || result.value === false);
+      setPagesLoaded((count) => count + 1);
+    });
+  }, [hasEarlierTurns, hasEarlierEvents, sessionStore, sessionId, actions]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在读完一页时跑
+  useEffect(() => {
+    if (pagesLoaded === 0) return;
+    const state = reading.current;
+    if (!state.stop && state.shown === earliestShown(timeline) && state.pages < EARLIER_PAGES_PER_CLICK && (hasEarlierTurns || hasEarlierEvents)) { readEarlier(); return; }
+    showEarlier();
+    holdBottom.current = false;
+    setEarlierLoading(false);
+  }, [pagesLoaded]);
+  const requestEarlier = useCallback(() => {
+    // 已经读到、只是没挂载的先挂上，不用再读。
+    if (showEarlier() || earlierLoading) return;
+    setEarlierLoading(true);
+    holdBottom.current = true;
+    release();
+    reading.current = { pages: 0, shown: earliestShown(timeline), stop: false };
+    readEarlier();
+  }, [showEarlier, earlierLoading, release, timeline, readEarlier]);
   const retry = () => { void projection?.bridge?.refreshRelated(sessionId); };
 
   const loading = !sessionRecord && cell?.status !== "error";
@@ -159,7 +198,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
           <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
             {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} /></div> : null}
             {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
-            {hasEarlierTurns || hasEarlierEvents ? (
+            {tail.from > 0 || hasEarlierTurns || hasEarlierEvents ? (
               <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
                 {earlierLoading ? "正在加载…" : "加载更早的"}
               </Button>
@@ -176,7 +215,8 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
             ) : nothingYet ? (
               isCoordinator && detail ? <SpaceBlank spaceId={spaceId} detail={detail} readOnly={archived === true} />
                 : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
-            ) : timeline.map((item, index) => {
+            ) : timeline.slice(tail.from).map((item, offset) => {
+              const index = tail.from + offset;
               switch (item.kind) {
                 case "divider": return <TimeDivider key={item.key} at={item.at} />;
                 case "event": {
