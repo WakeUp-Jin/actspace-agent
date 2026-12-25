@@ -7,11 +7,14 @@ export function Switch({
   checked,
   onChange,
   disabled = false,
+  readOnly = false,
   ariaLabel,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
+  /** 固定值：保留状态对比度，不响应鼠标或键盘。 */
+  readOnly?: boolean;
   ariaLabel: string;
 }) {
   return (
@@ -20,14 +23,14 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={ariaLabel}
-      disabled={disabled}
+      disabled={disabled || readOnly}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full ring-1 ring-inset transition-[background-color,box-shadow,transform] duration-(--motion-base) active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full ring-1 ring-inset transition-[background-color,box-shadow,transform] duration-(--motion-base) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
         // 关闭态的轨道色很浅，只靠底色看不出这里有个开关：外沿加一圈 text-subtle 的描边（在各种底色上 ≥ 3:1）。
         // 开启态整条是 toggle-on，描边换成透明的而不是去掉，切换时描边跟着底色一起过渡。
         checked ? "bg-toggle-on ring-transparent" : "bg-toggle-off ring-text-subtle",
-        disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+        readOnly ? "cursor-default" : disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer active:scale-[0.96]",
       )}
     >
       <span

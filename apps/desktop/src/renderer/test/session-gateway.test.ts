@@ -41,6 +41,23 @@ it("passes an explicit speed to configure before the first submission", async ()
   expect(value.configure).toHaveBeenCalledWith("s", expect.objectContaining({ speed: "fast", thinkingEnabled: false }));
 });
 
+it("defers model configuration only for local edits and reuses it on acknowledgement retry", async () => {
+  const { value } = deps();
+  const gateway = createSessionGateway(value);
+  const rewind = { runId: "r", expectedThroughSeq: 4 };
+  const model = "openrouter:gpt";
+  const selection = { model, thinkingEnabled: true, speed: "default", reasoningEffort: "high" } as const;
+  const edit = { mode: "agent" as const, selectedSkills: ["one"], ...selection };
+  value.submit.mockResolvedValueOnce({ status: "submission-failed", acknowledgement: "unknown", message: "?" });
+  await gateway.submit("s", "edited", edit, model, { rewind });
+  expect(value.configure).toHaveBeenCalledExactlyOnceWith("s", { selectedSkillIds: ["one"] });
+  expect(value.submit.mock.calls[0][0].rewind).toEqual({ ...rewind, configuration: selection });
+  expect(value.submit.mock.calls[1][0]).toEqual(value.submit.mock.calls[0][0]);
+  await gateway.submit("host:WyJoIiwicyJd", "remote", edit, "host-model", { rewind });
+  expect(value.configure).toHaveBeenLastCalledWith("host:WyJoIiwicyJd", expect.objectContaining({ model: "host-model" }));
+  expect(value.submit.mock.calls[2][0].rewind).toEqual(rewind);
+});
+
 describe("ensureSession", () => {
   it("passes a new local worktree and its base branch to session creation", async () => {
     const { value } = deps();

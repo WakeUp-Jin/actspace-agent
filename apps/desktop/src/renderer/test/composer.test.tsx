@@ -1743,6 +1743,12 @@ it.each([false, true])("sends the configured custom-model default or explicit Au
     await user.hover(within(screen.getByRole("menu", { name: "模型" })).getByText("Relay GPT"));
     await user.click(screen.getByRole("button", { name: `编辑 ${model.key} 选项` }));
     expect(screen.queryByRole("button", { name: "Max" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /Fast/ })).not.toBeInTheDocument();
+    const thinking = screen.getByRole("switch", { name: `${model.key} Thinking` });
+    expect(thinking).toBeDisabled();
+    expect(thinking).not.toHaveClass("opacity-50");
+    await user.click(thinking);
+    expect(thinking).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Auto" }));
   }
   await user.type(screen.getByLabelText("消息输入框"), "test");
@@ -1752,15 +1758,41 @@ it.each([false, true])("sends the configured custom-model default or explicit Au
   expect(options.reasoningEffort).toBe(auto ? undefined : "high");
 });
 
-it("switches Fast in the toolbar without changing the selected reasoning effort", async () => {
+it.each([[true, false], [true, true], [false, false], [false, true]])("scopes Fast-only edits and follows the default on return (initial=%s, reset=%s)", async (initial, reset) => {
+  const user = userEvent.setup();
+  const model: UsableModelView = { ...reasoningModels[1], thinkingDefault: false, capabilities: { input: ["text"], toolUse: "verified", reasoning: false, thinkingToggle: false, defaultSpeed: initial ? "fast" : "default" } };
+  const { onSend } = renderComposer({ models: [reasoningModels[0], model], defaultModelId: reasoningModels[0].key });
+  await user.click(screen.getByRole("button", { name: /deepseek-flash/ }));
+  await user.click(screen.getByRole("button", { name: `编辑 ${model.key} 选项` }));
+  expect(screen.queryByRole("switch", { name: /Thinking/ })).not.toBeInTheDocument();
+  const fast = screen.getByRole("switch", { name: `${model.key} Fast` });
+  expect(fast).toHaveAttribute("aria-checked", String(initial));
+  await user.click(screen.getByText("Fast"));
+  expect(fast).toBeVisible();
+  expect(fast).toHaveAttribute("aria-checked", String(!initial));
+  if (reset) {
+    await user.click(fast);
+    expect(fast).toHaveAttribute("aria-checked", String(initial));
+  }
+  await user.click(within(screen.getByRole("menu", { name: "模型" })).getByText(model.label));
+  await user.type(screen.getByLabelText("消息输入框"), "test");
+  await user.click(screen.getByRole("button", { name: "发送消息" }));
+  const options = onSend.mock.calls.at(-1)![1];
+  expect(options).toMatchObject({ model: model.key, thinkingEnabled: false });
+  expect(options.speed).toBe(reset ? undefined : initial ? "default" : "fast");
+});
+
+it("switches Fast in model options without changing the selected reasoning effort", async () => {
   const user = userEvent.setup();
   const model: UsableModelView = { ...reasoningModels[1], capabilities: { ...reasoningModels[1].capabilities, defaultSpeed: "default", reasoningDefaultEffort: "high" }, thinkingDefault: true };
   const { onSend } = renderComposer({ models: [model], defaultModelId: model.key });
-  await user.click(screen.getByRole("button", { name: "推理速度，默认" }));
-  expect(screen.getByText(/Fast 可能额外收费/)).toBeInTheDocument();
-  await user.click(screen.getByRole("menuitemradio", { name: "Fast" }));
-  const button = screen.getByRole("button", { name: "推理速度，Fast" });
+  expect(screen.queryByRole("button", { name: /推理速度/ })).not.toBeInTheDocument();
+  const button = screen.getByRole("button", { name: /GPT-5 High/ });
   await user.click(button);
+  await user.click(screen.getByRole("button", { name: `编辑 ${model.key} 选项` }));
+  const fast = screen.getByRole("switch", { name: `${model.key} Fast` });
+  expect(fast).not.toBeChecked();
+  await user.click(fast);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(button).toHaveFocus());
   await user.type(screen.getByLabelText("消息输入框"), "test");

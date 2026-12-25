@@ -11,6 +11,7 @@ import { RewindError, resolveRewindCut } from "./rewind-cut.js";
 import type { SessionHandle } from "@actspace/session-persistence";
 import * as nodePath from "node:path";
 import type {
+  SessionModelSelection,
   MainAgentForm,
   RuntimeAgentMode,
   RuntimeJsonValue,
@@ -69,6 +70,7 @@ export type ApplicationRunService = {
   readonly service: import("./service.js").AgentService;
   /** 在一次 Harness 租约内读一个服务；`key` 决定 `inspect` 拿到的类型。 */
   inspectCapability<T, R>(key: ServiceKey<T>, inspect: (service: T | undefined) => R, sessionId?: string): R | Promise<R>;
+  resolveRewindModel(configuration: NonNullable<TaskRewind["configuration"]>): SessionModelSelection;
   configuration(sessionId: string): import("@actspace/shared/runtime-v2").TaskConfiguration;
   configure(sessionId: string, configuration: import("@actspace/shared/runtime-v2").TaskConfiguration): void | Promise<void>;
   initialize(sessionId: string): Promise<void>;
@@ -215,9 +217,9 @@ export class AgentApplication implements AgentApplicationContract {
   }
 
   /** A client that shows the prompt before the Run exists asks for the Run id it already rendered. */
-  async #submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId: string | undefined, onAccepted?: (taskId: string) => void) {
+  async #submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId: string | undefined, onAccepted?: (taskId: string) => void, rewindModel?: SessionModelSelection) {
     const withdraw = agentRunId && this.#runs.requestRunId ? this.#runs.requestRunId(sessionId, submissionId, agentRunId) : undefined;
-    try { return await this.#runs.service.submit(sessionId, submissionId, content, null, onAccepted); }
+    try { return await this.#runs.service.submit(sessionId, submissionId, content, null, onAccepted, rewindModel); }
     catch (error) { withdraw?.(); throw error; }
   }
 
@@ -255,6 +257,7 @@ export class AgentApplication implements AgentApplicationContract {
           (journal.latestEvent("user/message")?.seq ?? -1) > rewind.expectedThroughSeq) {
         throw new RewindError("REWIND_CONFLICT", "这段对话有了新内容。");
       }
+      const rewindModel = rewind.configuration ? this.#runs.resolveRewindModel(rewind.configuration) : undefined;
       // Only background wakes are waiting; they would read notifications the rewind is about to re-home.
       let revision = tasks.revision;
       for (const task of queued) revision = (await service.cancel(sessionId, task.taskId, revision)).revision;
@@ -269,7 +272,7 @@ export class AgentApplication implements AgentApplicationContract {
       const events = session.journal.readEvents();
       const registry = requireService(this.ctx, SESSION_JOURNAL_SERVICE, "Agent application").registry;
       const lineage = session.header.lineage;
-      const cut = resolveRewindCut(sessionId, events, registry, rewind.runId, lineage && lineage.origin !== "delegation" ? lineage.parentBoundarySeq : -1);
+      const cut = resolveRewindCut(sessionId, events, registry, rewind.runId, lineage && lineage.origin !== "delegation" ? lineage.parentBoundarySeq : -1, !!rewindModel);
       const label = `rewind-${new Date().toISOString().replace(/[:.]/g, "-")}`;
       const result = await this.#sessions.rewrite(sessionId, { expectedLastSeq: events.at(-1)?.seq ?? -1, cutSeq: cut.cutSeq, closing: cut.closing, label, retire: cut.droppedChildIds });
       session = result.session;
@@ -287,7 +290,7 @@ export class AgentApplication implements AgentApplicationContract {
         await session.append(coreEvent("session/rewound", { cutSeq: cut.cutSeq, droppedThroughSeq: cut.droppedThroughSeq, runId: rewind.runId, archive: result.archive, rewoundAt: new Date().toISOString() }));
         await session.flush();
       }
-      receipt = await this.#submit(sessionId, submissionId, content, agentRunId, onAccepted);
+      receipt = await this.#submit(sessionId, submissionId, content, agentRunId, onAccepted, rewindModel);
     } finally { release(); }
     const model = this.#runs.configuration(sessionId).model;
     if (!taskOperation(content)) emitNotification(this.ctx, "application/run-preparing", { session, input: { sessionId, content, model }, snapshot: this.#sessions.snapshot(session) });

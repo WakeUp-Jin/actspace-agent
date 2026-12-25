@@ -1018,10 +1018,18 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
       if (remaining > 0) inFlight.set(sessionId, remaining); else inFlight.delete(sessionId);
     }
+    // 重发已提交，主框的旧手选不能再盖过重载后的会话配置。切过会话或期间又手选过则保留新值。
+    if (isLocalSession(sessionId) && options.model && modelPicks.owner === sessionId && (modelPicks.modelId || modelPicks.options[options.model])) {
+      const { model, thinkingEnabled, reasoningEffort, speed } = options;
+      setModelPicks(current => current !== modelPicks ? current : {
+        ...current, modelId: model,
+        options: { ...current.options, [model]: { thinkingEnabled, reasoningEffort, speed } },
+      });
+    }
     // 实时事件可能晚到或丢失：发起回退的窗口自己重载一次（重复的重载由 store 的整体替换标记合并）。
     handleSessionRewound(sessionId);
     if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
-  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound, recheckSessionOwner, readSessionPage, refreshTaskQueue, reportSessionFailure]);
+  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, modelPicks, handleSessionRewound, recheckSessionOwner, readSessionPage, refreshTaskQueue, reportSessionFailure]);
 
   const prepareComputerUse = useCallback(async (options: ComposerSendOptions) => {
     if (runTarget.target.kind !== "local" || runTarget.readiness.state !== "ready" || options.mode !== "agent" || activeSessionIdRef.current !== selectedSessionId) {

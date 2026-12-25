@@ -4,6 +4,7 @@ import type { SubmitTaskInput, TaskConfiguration, TaskRewind, TaskSubmissionFail
 import type { ComposerDraftRestore, ComposerSendOptions } from "../components/Composer";
 import type { NewSessionInput } from "./session-actions-context";
 import type { RunTargetReadiness } from "../target/readiness";
+import { isLocalSession } from "../target/locate-session";
 import type { RunTarget } from "../target/run-target";
 import type { PendingSubmissionRecord } from "./pending-submission";
 
@@ -101,7 +102,12 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
     async submit(sessionId, text, options, model, extra = {}) {
       const submitted = { sessionId, userInput: text, attachments: options.attachments?.map(withoutPreview), fileReferences: options.fileReferences, responseAnnotations: options.responseAnnotations };
       const serialized = JSON.stringify(submitted);
-      const rewinding = extra.rewind !== undefined;
+      // 本机重发的模型随任务接纳一起保存；提前 configure 会让被拒绝的编辑也修改会话。
+      const rewind = extra.rewind && isLocalSession(sessionId) && options.model
+        ? { ...extra.rewind, configuration: { model: options.model, thinkingEnabled: options.thinkingEnabled,
+            ...(options.speed && { speed: options.speed }), ...(options.reasoningEffort && { reasoningEffort: options.reasoningEffort }) } }
+        : extra.rewind;
+      const rewinding = rewind !== undefined;
       const saved = rewinding ? null : deps.pending.read(sessionId);
       // 同样的内容再次发送时复用 submissionId，让 Runtime 去重。
       const submissionId = saved?.content === serialized ? saved.id : deps.newSubmissionId();
@@ -115,7 +121,7 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
         return new RestoredDraftError(message, sessionId);
       };
       try {
-        const selection = options.model === undefined ? {} : { model, thinkingEnabled: options.thinkingEnabled, ...(options.speed ? { speed: options.speed } : {}), reasoningEffort: options.reasoningEffort };
+        const selection = rewind?.configuration || options.model === undefined ? {} : { model, thinkingEnabled: options.thinkingEnabled, ...(options.speed ? { speed: options.speed } : {}), reasoningEffort: options.reasoningEffort };
         const configured = await deps.configure(sessionId, { ...selection, selectedSkillIds: options.selectedSkills });
         if (!configured) throw new Error(CONFIGURE_FAILED);
       } catch (error) {
@@ -125,7 +131,7 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
         throw refuse(message);
       }
       const attempt = async (): Promise<TaskSubmissionResult> => {
-        try { return await deps.submit({ ...submitted, submissionId, ...(extra.agentRunId ? { agentRunId: extra.agentRunId } : {}), ...(extra.rewind ? { rewind: extra.rewind } : {}) }); }
+        try { return await deps.submit({ ...submitted, submissionId, ...(extra.agentRunId ? { agentRunId: extra.agentRunId } : {}), ...(rewind ? { rewind } : {}) }); }
         catch { return { status: "submission-failed", acknowledgement: "unknown", message: UNKNOWN }; }
       };
       let result = await attempt();

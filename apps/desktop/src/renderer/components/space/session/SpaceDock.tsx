@@ -25,9 +25,6 @@ const selectDraft = (state: SessionLocalState) => state.draft ?? null;
 const selectSkills = (state: SessionLocalState) => state.composer?.selectedSkills;
 const NO_SKILLS: string[] = [];
 
-const MODEL_HINT = "改的是这个 Agent 的模型，所有地方都生效。";
-const COORD_MODEL_HINT = "改的是协调 Agent 的模型，来自 Space 设置。";
-
 /**
  * 输入区（规范第 9 节），从上到下：审批托盘、状态胶囊行、输入框、状态行。
  * 已归档：整个输入区换成横幅。模型入口只有输入框右侧那一个，改的是这个 Agent 本身（协调 Agent 改 Space 的协调模型）。
@@ -146,7 +143,6 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
         surface="followup"
         sessionId={sessionId}
         placeholder={placeholder}
-        modelHint={isCoordinator ? COORD_MODEL_HINT : MODEL_HINT}
         contextSnapshot={sessionRecord?.contextSnapshot ?? null}
         contextState={sessionRecord?.contextState ?? null}
         statusNotice={notice}

@@ -69,6 +69,33 @@ describe("editing a prompt in the message flow", () => {
     expect(screen.queryByRole("textbox", { name: "编辑提问内容" })).toBeNull();
   });
 
+  it("discards a Fast edit on cancel and sends it with a resubmitted prompt", async () => {
+    const user = userEvent.setup();
+    const onResendTurn = vi.fn(async (_edit: TurnResend) => undefined);
+    const key = "openrouter:relay/gpt";
+    renderConversation({ messages: turns(1), onResendTurn, defaultModelId: key, models: [{
+      key, label: "Relay GPT", apiModel: "gpt", provider: "openrouter", thinkingDefault: false, contextWindow: 400_000,
+      capabilities: { input: ["text"], toolUse: "verified", reasoning: false, thinkingToggle: false, defaultSpeed: "fast" },
+    }] });
+    async function turnOffFast() {
+      await user.click(screen.getByText("第 1 轮提问"));
+      const editor = screen.getByRole("textbox", { name: "编辑提问内容" }).closest("[data-conversation-turn-id]")!;
+      await user.click(editor.querySelector("button.model-button")!);
+      await user.click(screen.getByRole("button", { name: `编辑 ${key} 选项` }));
+      const fast = screen.getByRole("switch", { name: `${key} Fast` });
+      expect(fast).toBeChecked();
+      await user.click(fast);
+      await user.keyboard("{Escape}");
+    }
+    await turnOffFast();
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(onResendTurn).not.toHaveBeenCalled();
+    await turnOffFast();
+    await user.click(screen.getByRole("button", { name: "发送修改后的提问" }));
+    await waitFor(() => expect(onResendTurn).toHaveBeenCalledOnce());
+    expect(onResendTurn.mock.calls[0][0].options).toMatchObject({ model: key, speed: "default" });
+  });
+
   it("does not enter editing while text is selected", async () => {
     renderConversation({ messages: turns(2), onResendTurn: vi.fn() });
     await act(async () => {});

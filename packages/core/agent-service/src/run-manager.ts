@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getLeasedService, serviceKey } from "@actspace/cordis-adapter";
 import { snapshotSessionJson } from "@actspace/session-journal";
-import { BACKGROUND_WAKE_KIND, isBackgroundWake, type RuntimeJsonValue, type RuntimeAgentMode } from "@actspace/shared/runtime-v2";
+import { BACKGROUND_WAKE_KIND, isBackgroundWake, type RuntimeJsonValue, type RuntimeAgentMode, type SessionModelSelection } from "@actspace/shared/runtime-v2";
 import { TaskError, type HarnessIdentity, type RunOutcome, type TaskRecord, type TaskReceipt } from "./contracts.js";
 import { RunBudget } from "./execution-budget.js";
 import type { TaskLedger } from "./task-ledger.js";
@@ -48,7 +48,7 @@ export type RunManagerOptions = {
   readonly operationForTask?: (task: TaskRecord) => ((signal: AbortSignal) => Promise<RuntimeJsonValue | void>) | undefined;
   readonly runIdForTask?: (task: TaskRecord) => string | undefined;
   readonly acquire: (harnessId: string, signal?: AbortSignal) => RunLease | Promise<RunLease>;
-  readonly captureConfiguration?: () => Promise<ExecutionConfiguration>;
+  readonly captureConfiguration?: (rewindModel?: SessionModelSelection) => Promise<ExecutionConfiguration>;
   readonly readConfiguration: (task?: TaskRecord) => ExecutionConfiguration | Promise<ExecutionConfiguration>;
   /** Undelivered background notifications in the Session Inbox. */
   readonly hasPendingNotifications?: () => boolean;
@@ -91,14 +91,14 @@ export class SessionRunManager {
     return snapshot.queue.length === 0 && !snapshot.runs.some(run => run.state === "running") && !snapshot.tasks.some(task => task.state === "claimed");
   }
 
-  async submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, onAccepted?: (taskId: string) => void): Promise<TaskReceipt> {
+  async submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, onAccepted?: (taskId: string) => void, rewindModel?: SessionModelSelection): Promise<TaskReceipt> {
     this.#assertOpen();
     const userMessage = !isBackgroundWake(content);
     if (userMessage) this.#wakeFailures = 0;
     // A new user message after a stop/failure runs at once; stale queued work keeps the pause.
     const configuration = this.options.captureConfiguration && !this.ledger.submission(submissionId)
-      ? await this.options.captureConfiguration() : undefined;
-    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, onAccepted, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
+      ? await this.options.captureConfiguration(rewindModel) : undefined;
+    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, onAccepted, rewindModel, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
     this.kick();
     return receipt;
   }

@@ -21,13 +21,14 @@ const source = `
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { ModelPicker } from "/src/renderer/components/composer/ModelPicker.tsx";
+import { TooltipProvider } from "/src/renderer/components/ui/Tooltip.tsx";
 import { Switch } from "/src/renderer/components/ui/Switch.tsx";
 import "/src/renderer/styles/index.css";
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get("theme") ?? "light";
 // One model that accepts every reasoning effort: the shortest menu with the tallest Options panel.
 const spec = { id: "fixture:all-efforts", label: "All Efforts", provider: "openrouter", apiModel: "all-efforts",
-  thinkingDefault: true, supportsThinkingToggle: true, reasoningEfforts: null, reasoningMandatory: false };
+  thinkingDefault: true, supportsThinkingToggle: false, reasoningEfforts: null, reasoningMandatory: true, defaultSpeed: "default" };
 const catalog = { source: "local-providers", groups: [{ key: "fixture", label: "Fixture", models: [{ id: spec.id, label: spec.label }] }] };
 function Picker() {
   const [open, setOpen] = React.useState(false);
@@ -45,7 +46,7 @@ function Switches() {
       React.createElement(Switch, { checked: false, ariaLabel: token + " off", onChange: () => {} }),
       React.createElement(Switch, { checked: true, ariaLabel: token + " on", onChange: () => {} }))));
 }
-createRoot(document.getElementById("root")).render(React.createElement(params.get("view") === "switches" ? Switches : Picker));`;
+createRoot(document.getElementById("root")).render(React.createElement(TooltipProvider, null, React.createElement(params.get("view") === "switches" ? Switches : Picker)));`;
 const server = await createServer({
   root: desktop, configFile: resolve(desktop, "vite.config.mts"),
   server: { host: "127.0.0.1", port: 0, strictPort: false },
@@ -129,7 +130,7 @@ try {
         `${scenario}/${width}: Options panel covers the menu although one side has room: ${JSON.stringify(layout)}`);
     }
     // Reachable, not only inside the window: the switch in the panel takes a real click.
-    const toggle = page.locator(".model-options-menu").getByRole("switch");
+    const toggle = page.locator(".model-options-menu").getByRole("switch", { name: /Thinking/ });
     const checked = await toggle.getAttribute("aria-checked");
     await toggle.click();
     await flipped(toggle, "aria-checked", checked, `${scenario}/${width}: Thinking switch did not take the click`);
@@ -139,11 +140,22 @@ try {
 
   // 1b. Shortest menu, tallest panel: top-aligned with the menu it would run past the bottom of the window.
   for (const [width, left] of [[480, 59], [900, 703]]) {
-    const page = await open(`/__control-bounds?left=${left}`, width);
+    const page = await open(`/__control-bounds?left=${left}&theme=${width === 480 ? "dark" : "light"}`, width);
     const layout = await openModelOptions(page);
     assertInsideWindow(`all-efforts/${width}`, layout);
     assert.ok(layout.panel.bottom - layout.panel.top > layout.menu.bottom - layout.menu.top,
       `all-efforts/${width}: fixture must make the panel taller than the menu: ${JSON.stringify(layout)}`);
+    const thinking = page.getByRole("switch", { name: /Thinking/ });
+    assert.ok(await thinking.isDisabled());
+    assert.equal(await thinking.evaluate(el => getComputedStyle(el).opacity), "1");
+    await page.keyboard.press("Tab");
+    const fast = page.getByRole("switch", { name: /Fast/ });
+    assert.ok(await fast.evaluate(el => document.activeElement === el), "Tab skips mandatory Thinking");
+    await page.keyboard.press("Space");
+    await flipped(fast, "aria-checked", "false", "Space turns Fast on");
+    assert.equal(await thinking.getAttribute("aria-checked"), "true");
+    await page.keyboard.press("Enter");
+    await flipped(fast, "aria-checked", "true", "reset follows model speed");
     await page.locator(".model-options-menu").getByRole("button", { name: "Ultra", exact: true }).click();
     console.log(`PASS model options all-efforts/${width}: panel taller than the menu stays inside the window; last effort clickable`);
     await page.context().close();

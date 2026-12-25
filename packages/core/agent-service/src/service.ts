@@ -12,7 +12,7 @@ declare module "@actspace/cordis-adapter" {
 
 import type { SessionHandle } from "@actspace/session-persistence";
 import { isSessionError, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
-import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import type { RuntimeJsonValue, SessionModelSelection } from "@actspace/shared/runtime-v2";
 import { SessionAdmissionError, type SessionAdmissionCheck } from "./admission.js";
 import { TaskError, type TaskReceipt, type TaskSnapshot, type RunRecord, type TaskRecord } from "./contracts.js";
 import { SessionRunManager, type ExecutionConfiguration, type RunLease } from "./run-manager.js";
@@ -26,7 +26,7 @@ export interface AgentServicePorts {
   runIdForTask?(sessionId: string, task: TaskRecord): string | undefined;
   harnessId(session: SessionHandle): string;
   acquire(harnessId: string, signal?: AbortSignal): RunLease | Promise<RunLease>;
-  captureConfiguration?(session: SessionHandle): Promise<ExecutionConfiguration>;
+  captureConfiguration?(session: SessionHandle, rewindModel?: SessionModelSelection): Promise<ExecutionConfiguration>;
   readConfiguration(session: SessionHandle, task?: TaskRecord): ExecutionConfiguration | Promise<ExecutionConfiguration>;
   hasPendingNotifications?(session: SessionHandle): boolean;
   onSnapshot?(sessionId: string, snapshot: TaskSnapshot): void;
@@ -74,11 +74,11 @@ export class AgentService {
       else this.#scheduling.delete(sessionId);
     }
   }
-  submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, onAccepted?: (taskId: string) => void): Promise<TaskReceipt> {
+  submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, onAccepted?: (taskId: string) => void, rewindModel?: SessionModelSelection): Promise<TaskReceipt> {
     return this.#withScheduler(sessionId, async manager => {
       await this.#admit(manager);
       if (this.#draining) throw new Error("HOST_DRAINING");
-      return manager.submit(submissionId, content, continuationOf, onAccepted);
+      return manager.submit(submissionId, content, continuationOf, onAccepted, rewindModel);
     });
   }
   /** Observe a provider-owned Run without taking recovery or scheduling ownership. */
@@ -273,7 +273,7 @@ export class AgentService {
       const ledger = await TaskLedger.open(session);
       if (ledger.snapshot().tasks.length) this.ports.onSnapshot?.(sessionId, ledger.snapshot());
       ledger.subscribe(snapshot => this.ports.onSnapshot?.(sessionId, snapshot));
-      return new SessionRunManager({ ledger, canStart: () => !this.#draining && !this.#held.has(sessionId), operationForTask: task => this.ports.operationForTask?.(session, task), runIdForTask: task => this.ports.runIdForTask?.(sessionId, task), harnessId: () => this.ports.harnessId(session), acquire: (id, signal) => this.ports.acquire(id, signal), ...(this.ports.captureConfiguration ? { captureConfiguration: () => this.ports.captureConfiguration!(session) } : {}), readConfiguration: task => this.ports.readConfiguration(session, task), hasPendingNotifications: () => this.ports.hasPendingNotifications?.(session) ?? false, onFailure: error => this.ports.onFailure?.(sessionId, error) });
+      return new SessionRunManager({ ledger, canStart: () => !this.#draining && !this.#held.has(sessionId), operationForTask: task => this.ports.operationForTask?.(session, task), runIdForTask: task => this.ports.runIdForTask?.(sessionId, task), harnessId: () => this.ports.harnessId(session), acquire: (id, signal) => this.ports.acquire(id, signal), ...(this.ports.captureConfiguration ? { captureConfiguration: (model?: SessionModelSelection) => this.ports.captureConfiguration!(session, model) } : {}), readConfiguration: task => this.ports.readConfiguration(session, task), hasPendingNotifications: () => this.ports.hasPendingNotifications?.(session) ?? false, onFailure: error => this.ports.onFailure?.(sessionId, error) });
     })();
     // Only an unacquired writer lease may be retried by the next request.
     // Recovery and durability failures remain cached to protect accepted writes.

@@ -43,16 +43,45 @@ describe("useComposerModel saved selection", () => {
   it("restores an explicit speed independently of effort and clears it when following the model", async () => {
     const models = [MODELS[0], { ...MODELS[1], capabilities: { ...MODELS[1].capabilities, defaultSpeed: "fast" as const } }];
     const { result, command } = setup(storeWith({ s: { ...LOW, speed: "default" } }), "s", { models });
-    expect(result.current.speed).toMatchObject({ defaultSpeed: "fast", value: "default" });
+    expect(result.current.pickerOptions!.find("kimi:two")?.defaultSpeed).toBe("fast");
+    expect(result.current.pickerOptions!.values["kimi:two"]?.speed).toBe("default");
     expect(command).not.toHaveBeenCalled();
-    act(() => result.current.speed!.onChange("fast"));
+    act(() => result.current.pickerOptions!.onChange("kimi:two", previous => ({ ...previous, speed: "fast" })));
     await flush();
     expect(command).toHaveBeenLastCalledWith(expect.objectContaining({ configuration: expect.objectContaining({ speed: "fast", reasoningEffort: "low" }) }));
-    act(() => result.current.speed!.onChange(undefined));
+    act(() => result.current.pickerOptions!.onChange("kimi:two", previous => ({ ...previous, speed: undefined })));
     await flush();
     expect(command).toHaveBeenLastCalledWith({ sessionId: "s", op: "configure", configuration: { model: "kimi:two", thinkingEnabled: true, reasoningEffort: "low", selectedSkillIds: [] } });
     act(() => result.current.selectModel("kimi:one"));
-    expect(result.current.speed).toBeUndefined();
+    expect(result.current.runtimeOptions.speed).toBeUndefined();
+    expect(result.current.pickerOptions!.find("kimi:one")?.defaultSpeed).toBeUndefined();
+  });
+
+  it("keeps an explicit speed equal to the default and isolates prompt editor changes until submit", async () => {
+    const models = [MODELS[0], { ...MODELS[1], capabilities: { ...MODELS[1].capabilities, defaultSpeed: "fast" as const } }];
+    const store = storeWith({ s: { ...LOW, speed: "fast" } });
+    const main = setup(store, "s", { models });
+    const editor = setup(store, "s", { models, configure: false });
+    expect(editor.result.current.runtimeOptions.speed).toBe("fast");
+    act(() => editor.result.current.pickerOptions!.onChange("kimi:two", previous => ({ ...previous, speed: "default" })));
+    await flush();
+    expect(editor.result.current.runtimeOptions.speed).toBe("default");
+    expect(editor.command).not.toHaveBeenCalled();
+    editor.unmount();
+    expect(main.result.current.runtimeOptions.speed).toBe("fast");
+    expect(main.command).not.toHaveBeenCalled();
+  });
+
+  it("does not configure the active session when editing another model's Fast switch", async () => {
+    const models = MODELS.map(item => ({ ...item, capabilities: { ...item.capabilities, defaultSpeed: "default" as const } }));
+    const { result, command } = setup(storeWith({ s: LOW }), "s", { models });
+    act(() => result.current.pickerOptions!.onChange("kimi:one", previous => ({ ...previous, speed: "fast" })));
+    await flush();
+    expect(command).not.toHaveBeenCalled();
+    expect(result.current.runtimeOptions.speed).toBeUndefined();
+    act(() => result.current.selectModel("kimi:one"));
+    await flush();
+    expect(command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ configuration: expect.objectContaining({ model: "kimi:one", speed: "fast" }) }));
   });
 
   it("shows the saved model and thinking effort and writes nothing on open or refresh", async () => {

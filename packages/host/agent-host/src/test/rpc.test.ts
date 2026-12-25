@@ -159,8 +159,14 @@ it("passes a rewind and the client's Run id to the application and maps rewind r
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "b", content: "edited", rewind: { runId: "run-2", expectedThroughSeq: 40 }, agentRunId: "run-new" }, context);
   expect(rewindAndSubmit).toHaveBeenCalledWith("s", { runId: "run-2", expectedThroughSeq: 40 }, "b", "edited", "run-new");
   const rewind = { runId: "run-1", expectedThroughSeq: 16, expectedHistoryGeneration: 2 };
-  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "fresh", content: "new", rewind }, context);
-  expect(rewindAndSubmit).toHaveBeenCalledWith("s", rewind, "fresh", "new", undefined);
+  const configured = { ...rewind, configuration: { model: "p/m", thinkingEnabled: true, speed: "default" } };
+  const desktop = { ...context, localDesktop: true, deviceId: "local-desktop" };
+  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "remote", content: "new", rewind: configured }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "fresh", content: "new", rewind: configured }, desktop);
+  expect(rewindAndSubmit).toHaveBeenCalledWith("s", configured, "fresh", "new", undefined);
+  for (const invalid of [{ model: "missing" }, { speed: "slow" }, { thinkingEnabled: 1 }, { reasoningEffort: "bad" }, { deadline: 5 }, { selectedSkillIds: [] }, { permissionMode: "full-access" }]) {
+    await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "invalid", content: "x", rewind: { ...rewind, configuration: { ...configured.configuration, ...invalid } } }, desktop)).rejects.toBeInstanceOf(HostRequestError);
+  }
   for (const expectedHistoryGeneration of [-1, 1.2, "1", null, Number.MAX_SAFE_INTEGER + 1]) {
     await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "bad", content: "x", rewind: { ...rewind, expectedHistoryGeneration } }, context)).rejects.toBeInstanceOf(HostRequestError);
   }
@@ -407,6 +413,34 @@ it.each([WITH_MODEL, { ...WITH_MODEL, defaultModel: undefined }])("keeps a delet
   expect(get).toHaveBeenCalledWith({ agentId: "agt_deleted" }, context);
   expect(submitTask).not.toHaveBeenCalled();
   expect(rewindAndSubmit).not.toHaveBeenCalled();
+});
+
+it.each([undefined, { model: "gone/model" }])("admits a validated local edit without a default or usable saved model (%j)", async modelSelection => {
+  const config = { ...WITH_MODEL, defaultModel: undefined };
+  const desktop = { ...context, localDesktop: true, deviceId: "local-desktop" };
+  const registry = new HostMethodRegistry();
+  registry.add("agents.get", 1, async ({ agentId }) => ({ ok: true, value: agentId === "agt_codex" ? { id: agentId, engine: "codex", runnable: false } : null }));
+  let ownerAgentId: string | undefined;
+  const rewindAndSubmit = vi.fn(), submitTask = vi.fn();
+  const rpc = fixtureRpc({ registry, config, state: () => "ready", application: {
+    inspectSession: async () => ({ ownerAgentId, modelSelection }), rewindAndSubmit, submitTask,
+    taskCommand: async () => ({ snapshot: { tasks: [] } }),
+  } } as unknown as HostRpcOptions);
+  const submit = { sessionId: "s", submissionId: "edit", content: "edited" };
+  const position = { runId: "r", expectedThroughSeq: 1 };
+  const edit = (model: string) => ({ ...submit, rewind: { ...position, configuration: { model, thinkingEnabled: false } } });
+  await expect(rpc.dispatch("tasks.submit", submit, desktop)).rejects.toThrow(/NO_MODEL_CONFIGURED/);
+  await expect(rpc.dispatch("tasks.submit", { ...submit, rewind: position }, desktop)).rejects.toThrow(/NO_MODEL_CONFIGURED/);
+  await rpc.dispatch("tasks.submit", edit("p/m"), desktop);
+  expect(rewindAndSubmit).toHaveBeenCalledWith("s", edit("p/m").rewind, "edit", "edited", undefined);
+  await expect(rpc.dispatch("tasks.submit", edit("gone/model"), desktop)).rejects.toThrow(/published/);
+  await expect(rpc.dispatch("tasks.submit", edit("p/m"), context)).rejects.toThrow(/Local desktop required/);
+  ownerAgentId = "agt_deleted";
+  await expect(rpc.dispatch("tasks.submit", edit("p/m"), desktop)).rejects.toThrow(/只读/);
+  ownerAgentId = "agt_codex";
+  await expect(rpc.dispatch("tasks.submit", edit("p/m"), desktop)).rejects.toThrow(/外部引擎不可用/);
+  expect(rewindAndSubmit).toHaveBeenCalledOnce();
+  expect(submitTask).not.toHaveBeenCalled();
 });
 
 it("keeps an independently bound instance usable after clearing the default", async () => {

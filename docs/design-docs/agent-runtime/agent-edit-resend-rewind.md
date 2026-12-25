@@ -31,10 +31,11 @@
 
 ### 3.1 入口
 
-没有单独的 IPC 通道和 Host 方法。`tasks.submit` 的输入有两个可选字段：`rewind`（`{ runId, expectedThroughSeq, expectedHistoryGeneration? }`，从这一轮重来，先回退再接纳这条提问）和 `agentRunId`（希望这条任务开始时使用的 run id，空闲会话的乐观显示用它对上 live run，见 §5.2）。
+没有单独的 IPC 通道和 Host 方法。`tasks.submit` 的输入有两个可选字段：`rewind`（`{ runId, expectedThroughSeq, expectedHistoryGeneration?, configuration? }`，从这一轮重来，先回退再接纳这条提问）和 `agentRunId`（希望这条任务开始时使用的 run id，空闲会话的乐观显示用它对上 live run，见 §5.2）。
 
 - `runId`：被编辑那一轮的 run（durable 用户块上的 `runId`）。
 - `expectedThroughSeq` 和 `expectedHistoryGeneration` 取自打开编辑器时同一份快照的 `throughJournalSeq` 和 `historyGeneration`。输入、淡出和失败恢复期间都沿用这两个值。旧客户端未传代次只表示第 0 代。
+- 仅受信的本机桌面在重发时传 `rewind.configuration`，限模型键、Thinking、速度与推理强度。沿用 Host 的模型发布与取值校验，不接收权限、时限或技能。本次选择通过校验后可用于模型准入，即使没有默认模型、旧选择为空或已失效，仍须检查归属与引擎可用性。旧请求与远端不带该字段，沿用原流程。本机重发前的 `configure` 只带技能，不能预先改写会话模型。
 - [Host 任务入口](../../../packages/host/agent-host/src/plugins/tasks.ts)的 `tasks.submit` 接收 `rewind` 和 `agentRunId`。重试时先按 `submissionId` 查找任务。原始内容、引用、批注和上传标识一致时复用既有提交，不再次回退。内容不一致返回 `CONFLICT`。
 - 能读到历史代次时，Host 会在固定上传件前拦截代次不符或序号越界的请求。同一代次内是否新增轮次由应用服务在占住会话后检查，这时上传件可能已固定。
 - Host 准备好内容后，带 `rewind` 的请求调用 `AgentApplication.rewindAndSubmit`，其余调用 `submitTask`。旧服务可能拒绝这两个字段，配对双方应同步更新。
@@ -45,12 +46,12 @@
 
 1. **占住会话**。`AgentService.hold(sessionId)` 暂停新 Run 的启动，允许调度器处理取消。同一会话的其他回退、普通提交和模式变更受忙碌检查约束。
 2. **检查空闲**。存在运行中的 run、claimed 任务或排队的用户任务时返回 `SESSION_BUSY`。此时保留后台唤醒任务。
-3. **过期检查**。占住会话后重新取当前写入句柄并 `flush`。代次不一致、位置超过当前日志末尾，或最新的 `turn/start`、`user/message` 序号超过编辑起点时，返回 `REWIND_CONFLICT`。读取日志索引，不扫描历史。标题更新和后台结算不算新一轮。检查通过后才取消排队的后台唤醒。
+3. **过期检查**。占住会话后重新取当前写入句柄并 `flush`。代次不一致、位置超过当前日志末尾，或最新的 `turn/start`、`user/message` 序号超过编辑起点时，返回 `REWIND_CONFLICT`。读取日志索引，不扫描历史。标题更新和后台结算不算新一轮。检查通过后解析编辑器选择，确认模型和连接可用后才取消排队的后台唤醒。
 4. **停掉后台工作**。运行中的子 Agent 用 `SubagentManager.stopAll(rootId)` 停掉：中断并等它结算，结算不写收件箱、不唤醒主 Agent，`delivery` 记 `lost`。运行中的后台 Bash 用 `registry.stop(sessionId, taskId, "rewind")`（结果不通知）。等全部结算完。
 5. **算切点**（§3.3），得到前缀、收尾事件和要清理的子会话。
 6. **重写日志**（§3.4），拿到重新打开的会话。
 7. **清缓存**（§3.5），然后用重新打开的会话句柄追加 `session/rewound`。
-8. **接纳新提问**。`runs.service.submit(sessionId, submissionId, content)`，有 `agentRunId` 时登记成这条任务的 run id。然后解除占住，`kick` 让它开始。发 `application/run-preparing`（和 `submitTask` 一样）。
+8. **接纳新提问**。`runs.service.submit(sessionId, submissionId, content)`，有 `agentRunId` 时登记成这条任务的 run id。有 `rewind.configuration` 时，重写阶段先保留截断部分最后一条 `session/model-set`；将新选择与原权限和模式合成受理快照，任务受理事件与新 `session/model-set` 由同一次 ledger 提交写入。重复提交不会二次写入。持久化出错时按原规则阻断调度，JSONL 写入器尝试截回原长度。然后解除占住，`kick` 让它开始。发 `application/run-preparing`（和 `submitTask` 一样）。
 9. 成功后发同进程通知 `application/session-rewound`，包含 `sessionId`、`cutSeq` 和未成功迁移的子会话 ID 列表 `retireFailures`。
 
 任一步失败都要解除占用。过期检查失败时尚未取消后台唤醒或停止工作。进入第 4 步之后，即使切点计算或重写失败，也可能已取消唤醒并停止后台工作，不能承诺会话保持原样。重写以原子替换为界，旧 Journal 尚未替换时可重新打开。
@@ -151,6 +152,7 @@ JSONL 存储的实现：
 组件是 `conversation/TurnPromptEditor.tsx`。
 
 - 一行工具：添加附件（和 Composer 一样的格式与大小限制）、模型选择（和 Composer 共用这个会话的模型设置）、取消、发送。
+- 本机编辑器打开时继承当前会话的手选模型和运行选项（含 Fast），之后只修改编辑器草稿。主输入框的手选仅在重发成功后同步；取消、失败、等待期间切换会话或有更新的手选时不覆盖。
 - 原提问里的文件引用、回复批注照原样带上，可以删，编辑器里不新增 `@` 引用。
 - 回车发送（输入法组字时不发）；Shift+回车换行；Esc 取消；在编辑器外按下鼠标取消，编辑器打开的弹层（模型菜单）里的点击不算外部。
 - 没有正文也没有附件时发送按钮禁用；内容没改也能发（就是重新回答）。
