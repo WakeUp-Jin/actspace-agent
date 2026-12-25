@@ -57,6 +57,8 @@ function Harness() {
 }
 
 const panel = () => screen.getByRole("complementary", { name: "Space 右栏" });
+/** 右栏展开后才挂载，可能晚一拍。 */
+const openedPanel = () => screen.findByRole("complementary", { name: "Space 右栏" });
 const storeOf = (tab: string) => spaceRightPanel(SPACE, tab).getValue();
 const ui = (tab: string) => panelOf(selectSpaceUi(viewStore.getState(), SPACE), tab);
 const originalInnerWidth = window.innerWidth;
@@ -99,7 +101,7 @@ describe("Space 里点文件", () => {
     act(() => viewActions.setPanelOpen(false));
     await openCard(user, MARKDOWN_SHOWCASE_IMAGE_PATH);
     await waitFor(() => expect(viewStore.getState().panelOpen).toBe(true));
-    const tab = await within(panel()).findByRole("tab", { name: "arch.svg" });
+    const tab = await within(await openedPanel()).findByRole("tab", { name: "arch.svg" });
     expect(tab.getAttribute("aria-selected")).toBe("true");
     expect(within(panel()).getByRole("img", { name: MARKDOWN_SHOWCASE_IMAGE_PATH })).toBeInTheDocument();
     expect(screen.getByTestId("ordinary-tabs").textContent).toBe("");
@@ -119,7 +121,7 @@ describe("Space 里点文件", () => {
   it("预览标签按成员标签各记一套", async () => {
     const { user } = await setup(MEMBER);
     await openCard(user, MARKDOWN_SHOWCASE_IMAGE_PATH);
-    await within(panel()).findByRole("tab", { name: "arch.svg" });
+    await within(await openedPanel()).findByRole("tab", { name: "arch.svg" });
     act(() => viewActions.activateTab(SPACE, COORD_TAB));
     await cards();
     expect(within(panel()).queryByRole("tab", { name: "arch.svg" })).toBeNull();
@@ -132,8 +134,8 @@ describe("Space 里点文件", () => {
   it("Markdown 交付卡片：打开「文件」里的文档面板并选中；读的是这个会话的执行根，不是普通会话的工作区", async () => {
     const { user } = await setup(MEMBER);
     await openCard(user, MOCK_DOCS_SHOWCASE_PATH);
-    expect((await within(panel()).findByRole("tab", { name: "文件" })).getAttribute("aria-selected")).toBe("true");
-    expect(await within(panel()).findByRole("tree")).toBeInTheDocument();
+    expect((await within(await openedPanel()).findByRole("tab", { name: "文件" })).getAttribute("aria-selected")).toBe("true");
+    expect(await within(await openedPanel()).findByRole("tree")).toBeInTheDocument();
     expect(storeOf(MEMBER).docsSelectedPath).toBe(MOCK_DOCS_SHOWCASE_PATH);
     await waitFor(() => expect(storeOf(MEMBER).docsDoc).toMatchObject({ relativePath: MOCK_DOCS_SHOWCASE_PATH, status: "ready" }));
     expect(new Set(readFile.mock.calls.map(([params]) => params.workspaceRoot))).toEqual(new Set([MOCK_WORKSPACE_ROOT]));
@@ -153,7 +155,7 @@ describe("Space 里点文件", () => {
     const { user } = await setup();
     act(() => viewActions.setPanelOpen(false));
     await openCard(user, MARKDOWN_SHOWCASE_IMAGE_PATH);
-    expect(await within(panel()).findByRole("img", { name: MARKDOWN_SHOWCASE_IMAGE_PATH })).toBeInTheDocument();
+    expect(await within(await openedPanel()).findByRole("img", { name: MARKDOWN_SHOWCASE_IMAGE_PATH })).toBeInTheDocument();
     expect(viewStore.getState().panelOpen).toBe(true);
   });
 
