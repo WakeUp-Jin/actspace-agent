@@ -61,6 +61,7 @@
 - `generate_image` 通过 Host 产物接口保存图片（默认在 `<dataRoot>/artifacts/`，由元数据记录归属）。返回的图片 URL 通过 HTTPS 和公网地址检查后才下载，生成服务自身的回环地址例外见[图片生成](design-docs/tool-system/agent-image-generation-tool.md)。
 - Host 上传单文件最多 20 MiB。`inspect_image` 按当前会话和产物 ID 读取，每张最多 25 MiB，校验 PNG、JPEG、WebP 的文件签名与 MIME。它不接受工作区路径、远程地址或 data URL。
 - 桌面预览经 `sessions.readArtifact` 调用所属 Host 的 `artifacts.describe` 和 `artifacts.read`。渲染进程不能拼接 `file://` 或传入任意本机绝对路径。
+- 用外部应用打开会话附件（`sessions.openAttachment`）只限本机会话：渲染进程只传会话和产物 ID；主进程经 `artifacts.resolvePath` 定位后，把原件复制到系统临时目录下的独立子目录（文件名清洗、权限 `0600`），只打开副本。
 - 桌面主进程处理右键菜单。本机会话图片由 Host 解析受管路径后再预览和打开，工作区文件另验工作区边界。远端产物只提供显式保存，不覆盖已有文件。
 - **工作区访问入口**：[Host 工作区插件](../packages/workspace/workspace/src/plugin.ts)按操作校验目录。工作区登记和会话执行根是两套信息，隐藏条目仍可能匹配登记记录。`hidden` 不能充当撤销访问。
   - 文件列表、读取、Git 上下文和环境查询通过 [resolveWorkspaceAccess](../packages/workspace/workspace/src/workspace-access.ts) 比较真实路径。先查 registry 和 published，再查本地会话根目录。必须匹配根本身，不能只凭父目录已登记就把子目录当成新根。Review 按来源工作区查找，必要时也能从会话执行目录解析，见[Review](design-docs/core-review-change-sources.md)。

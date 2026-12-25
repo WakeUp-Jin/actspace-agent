@@ -3,6 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import type { ComposerAttachment, MessageBlock } from "@actspace/shared";
 import { ResponseAnnotationPill } from "../composer/ResponseAnnotationPill";
 import { sessionsApi } from "../../api/sessions";
+import { localAttachmentArtifactId } from "../../session/session-attachments";
+import { useOpenSessionAttachment } from "../files/open-file-fallback-context";
+import { PlainButton } from "../ui/PlainButton";
 import { cn } from "../ui/cn";
 
 const USER_MESSAGE_CLASS = "message-row user-message flex flex-col items-stretch animate-[rise-in_260ms_ease_backwards]";
@@ -28,6 +31,8 @@ const USER_IMAGE_ATTACHMENT_CLASS =
   "relative block h-14 w-14 cursor-pointer overflow-hidden rounded-act-md border border-line bg-surface-subtle p-0 shadow-act-thumb transition-[border-color,opacity] duration-(--motion-fast) hover:border-line-strong hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-default disabled:opacity-100";
 const USER_FILE_ATTACHMENT_CLASS =
   "inline-flex h-9 max-w-[240px] items-center gap-2 rounded-act-md border border-line bg-surface-subtle px-2.5 text-act-sm leading-5 font-medium text-text-main";
+// 可点开的文件卡片沿用上面的外观，只补指针和 hover。
+const USER_FILE_BUTTON_CLASS = "cursor-pointer hover:border-line-strong";
 const USER_FILE_NAME_CLASS = "truncate";
 const EMPTY_ATTACHMENTS: readonly ComposerAttachment[] = [];
 function getAttachmentPreviewStyle(attachment: ComposerAttachment): CSSProperties | undefined {
@@ -132,6 +137,8 @@ export function UserMessage({
 }) {
   const attachments = message.attachments ?? EMPTY_ATTACHMENTS;
   const [previewById, setPreviewById] = useState<Record<string, string>>({});
+  const openAttachment = useOpenSessionAttachment();
+  const [openError, setOpenError] = useState<string | null>(null);
   const cardClass = variant === "execution" ? USER_EXECUTION_CARD_CLASS : USER_CARD_CLASS;
   const annotations = message.responseAnnotations ?? [];
   // 只发回复批注时没有文字也没有附件：standalone 不画空卡片，只留批注胶囊。
@@ -189,15 +196,40 @@ export function UserMessage({
                   );
                 }
 
-                return (
-                  <div className={USER_FILE_ATTACHMENT_CLASS} aria-label={`Attached file ${attachment.name}`} key={attachment.id}>
+                const artifactId = localAttachmentArtifactId(sessionId, attachment);
+                const face = (
+                  <>
                     <FileText size={16} aria-hidden="true" />
                     <span className={USER_FILE_NAME_CLASS}>{attachment.name}</span>
-                  </div>
+                  </>
+                );
+                if (!sessionId || !artifactId) {
+                  return (
+                    <div className={USER_FILE_ATTACHMENT_CLASS} aria-label={`Attached file ${attachment.name}`} key={attachment.id}>
+                      {face}
+                    </div>
+                  );
+                }
+                return (
+                  <PlainButton
+                    className={cn(USER_FILE_ATTACHMENT_CLASS, USER_FILE_BUTTON_CLASS)}
+                    aria-label={`Attached file ${attachment.name}`}
+                    title={attachment.name}
+                    key={attachment.id}
+                    onClick={() => {
+                      setOpenError(null);
+                      void openAttachment({ sessionId, artifactId, name: attachment.name }).then((result) => {
+                        if (result.ok === false && result.reason === "error") setOpenError(result.message);
+                      });
+                    }}
+                  >
+                    {face}
+                  </PlainButton>
                 );
               })}
             </div>
           ) : null}
+          {openError ? <p role="alert" className="mt-1.5 mb-0 text-act-xs text-on-danger">{openError}</p> : null}
         </div>
       ) : null}
     </article>

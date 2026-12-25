@@ -23,6 +23,8 @@ export type WorkspaceFileMeta = WorkspaceFileTarget & {
   truncated?: boolean;
   /** 磁盘上已变化，当前内容已过期，等用户显式重新加载。 */
   isStale?: boolean;
+  /** 读不到这个文件（不存在或越界），外部应用同样打不开。 */
+  unavailable?: boolean;
 };
 
 export type RightPanelTab = { id: string } & (

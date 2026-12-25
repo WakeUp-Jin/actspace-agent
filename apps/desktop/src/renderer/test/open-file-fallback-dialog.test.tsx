@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceFileApplication, WorkspaceOpenTool } from "@actspace/shared";
-import { OpenFileFallbackProvider, useOpenWorkspacePath } from "../components/files/open-file-fallback-context";
+import { OpenFileFallbackProvider, useOpenSessionAttachment, useOpenWorkspacePath } from "../components/files/open-file-fallback-context";
 import { clearFileApplicationsCache } from "../components/turn-tail/useFileApplications";
 import { setupBridge } from "./helpers/bridge";
 
@@ -106,5 +106,26 @@ describe("OpenFileFallbackDialog", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Xcode" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("无法用这个应用打开");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+});
+
+describe("OpenFileFallbackDialog for a session attachment", () => {
+  it("retries with the chosen application by session and artifact id", async () => {
+    const openAttachment = vi.fn(async (input: { applicationId?: string }) =>
+      input.applicationId ? { ok: true as const } : { ok: false as const, error: "no_application" as const, message: "" });
+    setupBridge({
+      "sessions.openAttachment": openAttachment,
+      "workspaces.listFileApplications": async () => ({ applications: APPS }),
+      "workspaces.listOpenTools": async () => ({ tools: [] }),
+    });
+    function Card() {
+      const open = useOpenSessionAttachment();
+      return <button type="button" onClick={() => void open({ sessionId: "s", artifactId: "a", name: "data.xyz" })}>点开</button>;
+    }
+    render(<OpenFileFallbackProvider><Card /></OpenFileFallbackProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "点开" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Xcode" }));
+    expect(openAttachment).toHaveBeenLastCalledWith({ sessionId: "s", artifactId: "a", action: "open", applicationId: "/Applications/Xcode.app" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });

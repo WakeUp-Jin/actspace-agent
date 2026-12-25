@@ -193,6 +193,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
       getProjectionSnapshot: async ({ sessionId }) => sessionProjection(requireSession(db, sessionId)),
       getObservation: async ({ sessionId }) => sessionObservation(requireSession(db, sessionId)),
       getPreview: async () => null,
+      openAttachment: async () => ({ ok: true }),
       getSubagents: async () => [],
       liveOutput: async () => ({ runId: null, revision: 0, segments: [] }),
       getSubAgentTranscript: async () => [],

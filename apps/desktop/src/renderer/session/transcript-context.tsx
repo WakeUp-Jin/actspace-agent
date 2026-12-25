@@ -105,6 +105,12 @@ export function useTranscriptSelect<T>(selector: (messages: MessageBlock[]) => T
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+/** 只在事件处理里要读一次消息序列时用：不订阅，序列变化不引起重渲染。 */
+export function useTranscriptReader(): () => MessageBlock[] {
+  const store = useContext(TranscriptContext);
+  return useCallback(() => store?.get() ?? EMPTY_MESSAGES, [store]);
+}
+
 const selectAll = (messages: MessageBlock[]) => messages;
 
 /** 完整消息序列；只有消息区这类真正渲染每条消息的组件才该用。 */

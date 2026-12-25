@@ -96,6 +96,10 @@ Tab 过多时不加可见滚动条，用三层兜底：
 | `.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg` | `readFile` 后打开 `image` Tab |
 | 其他 | `workspaces.openFile({ action: "open" })`，即系统默认应用 / 默认浏览器 |
 
+路由的失败结果：工作区里没有这个文件时提示「文件不存在或已被移动。」；外部打开失败时 main 只回 `invalid_target`，路由再 `statFile` 一次区分原因。
+
+聊天里的文件链接和读文件工具行，在工作区里找不到（或会话没有工作区）时，再看当前已加载的会话消息：文件名与某个用户附件完全相同就打开那个附件（§6.3），同名取最近的一个。工作区里有同名文件时总是打开工作区的。
+
 远端 Host 会话不经过这个路由，用 `hooks/remoteArtifact.ts` 的文本 / 图片预览。无协议的安全相对链接与完成态 Write / Edit 的 `outputRelativePath` 走同一路径；`..`、工作区外绝对路径和外部 URL 不进入该路由。
 
 ### 6.2 打不开时的兜底
@@ -109,9 +113,16 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 
 只在用户点了却打不开的那一刻出现，不在启动时检测软件。调用方拿到 `no_app` 不再提示，只处理 `reason: "error"`。
 
+### 6.3 会话附件
+
+本机会话里，用户消息的文件附件卡片可点，用系统默认应用打开；打不开时弹同一个兜底对话框。图片附件缩略图仍是应用内预览。远端会话、还没落库的刚发出的附件只显示卡片。
+
+- renderer 只传 `sessionId` 和 `artifactId`（`sessions.openAttachment`），不传也拿不到路径。
+- 外部应用打开的是副本，不是制品原件（原件是会话记录，一保存就会改坏）。main 每次在系统临时目录建一个独立子目录，以清洗过的原文件名复制一份，权限 `0600`（不可执行）。兜底对话框里的换应用、在文件管理器中显示也各导出一份。
+
 ## 7. 文件 Tab 的操作栏与外部打开
 
-有相对路径的本地工作区文件 Tab上方有 Workspace 操作栏（`WorkspaceOperationBar`）：左边面包屑 `<workspace 名> › <相对路径>`（根名弱化、文件名主色），右边「在外部应用中打开」菜单（`OpenInAppMenu`），下方按需挂「已变更」提示条。远端预览和会话制品不提供本机文件操作。本地文件已变更时，提示条自带「重新加载」。Markdown 不在这里，「MD 文档」面板有自己的操作栏。
+有相对路径的本地工作区文件 Tab上方有 Workspace 操作栏（`WorkspaceOperationBar`）：左边面包屑 `<workspace 名> › <相对路径>`（根名弱化、文件名主色），右边「在外部应用中打开」菜单（`OpenInAppMenu`），下方按需挂「已变更」提示条。远端预览和会话制品不提供本机文件操作；读不到文件（不存在或越界）的说明 Tab 也不显示外部打开菜单。本地文件已变更时，提示条自带「重新加载」。Markdown 不在这里，「MD 文档」面板有自己的操作栏。
 
 外部打开的目标是**当前文件**，不是 workspace 根；`relativePath` 越界按 `escapes_root` 拒绝。可用应用由 main 探测和打开，renderer 只传稳定的 tool id 和 workspaceRoot / relativePath，不传命令或应用路径。Windows 通过「文件资源管理器」、Linux 通过「文件管理器」定位文件。两个平台均沿用 finder 工具 ID，main 校验路径后调用 `shell.showItemInFolder`，不会执行目标。macOS 的 main 按下表传递参数。
 
@@ -121,7 +132,7 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 | Finder | `open -R <文件>` | `-a Finder <文件>` 会用默认应用运行这个文件，不是定位它 |
 | Terminal / iTerm2 | 文件的**父目录** | 终端只能接目录 |
 
-交互约定：点图标先出菜单、选中应用才真正打开，不做「点图标直接用上次的应用打开」，这一栏图标很小，误触会直接拉起外部程序。选择记在 localStorage，菜单里用「上次」标出。按钮是否出现取决于当前 Tab 是否有可操作的本地路径。浏览器 mock 可模拟菜单交互。顶部 chrome 不再提供 workspace 外部应用入口。
+交互约定：点图标先出菜单、选中应用才真正打开，不做「点图标直接用上次的应用打开」，这一栏图标很小，误触会直接拉起外部程序。选择记在 localStorage，菜单里用「上次」标出。应用图标由 main 从应用包取缩略图（`nativeImage.createThumbnailFromPath`），按应用缓存；取不到时用线性图标。按钮是否出现取决于当前 Tab 是否有可操作的本地路径。浏览器 mock 可模拟菜单交互。顶部 chrome 不再提供 workspace 外部应用入口。
 
 ## 8. 代码视图
 

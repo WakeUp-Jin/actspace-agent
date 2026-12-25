@@ -172,6 +172,9 @@ it("authorizes all published roots and rechecks historical, default and register
     await expect(service.prepare({workspaceId:"other",workspaceRoot})).rejects.toMatchObject({kind:"FORBIDDEN"});
     await methods.get("workspaces.register")({workspaceRoot:second});
     expect(await service.registered(worktree)).toBe(true);
+    await writeFile(join(worktree, "a.md"), "content");
+    expect(await methods.get("workspaces.resolvePath")({ workspaceRoot: worktree, relativePath: "a.md" }, owner("a"))).toEqual({ path: join(worktree, "a.md") });
+    await expect(methods.get("workspaces.resolvePath")({ workspaceRoot: worktree, relativePath: "../../../private" }, owner("a"))).rejects.toMatchObject({ kind: "FORBIDDEN" });
     for (const dir of [workspaceRoot,second]) {
       await rename(dir, dir+"-old");
       await symlink(privateDir, dir, "junction");

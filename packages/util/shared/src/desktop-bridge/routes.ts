@@ -116,6 +116,7 @@ export const desktopBridgeRoutes = Object.freeze({
   "sessions.liveOutput": adapter("sessions.observe", "sessions.output", "sessions.unobserve"),
   "sessions.interruptSubagent": host("sessions.interruptSubagent"),
   "sessions.revealSubagentRecord": split("reveal", "sessions.subagentRecordPath"),
+  "sessions.openAttachment": split("openFile", "artifacts.describe", "artifacts.resolvePath"),
   "sessions.create": adapter("sessions.create", "sessions.page"),
   "sessions.fork": adapter("sessions.fork", "sessions.page"),
   "sessions.openSideChat": host("sessions.openSideChat"),
