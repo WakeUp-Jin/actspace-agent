@@ -80,6 +80,7 @@ export type ComposerProps = ComposerModelControl & {
   isCompacting?: boolean;
   /** 提供时运行中仍可输入：发送进入队列，托盘显示在输入框上方。 */
   messageQueue?: MessageQueueControls;
+  pendingSubmissions?: ReactNode;
   /** 输入框上方的一次性状态提示（由上层负责定时清除）。 */
   statusNotice?: string | null;
   onSend?: (text: string, options: ComposerSendOptions) => void | Promise<void>;

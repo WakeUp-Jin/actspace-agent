@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import type { ComposerMode, ModelSelectionId } from "@actspace/shared";
 import { sendSpaceMember, setSpaceMemberPermission, stopSpaceMember, updateSpace } from "../../../api/spaces";
 import { useOptionalSessionProjection } from "../../../session";
@@ -19,6 +19,8 @@ import { isRemoteMember, recordPermissionReceipt, useEffectivePermission } from 
 import { viewActions } from "../model/view-store";
 import { hasNarrowInput } from "../roster/engine-agent";
 import { notifySpace } from "../toast/space-toast";
+import { enqueueCoordinator } from "../../../session/coordinator-submissions";
+import { CoordinatorSubmissions } from "./CoordinatorSubmissions";
 import { ArchivedBanner } from "./ArchivedBanner";
 import { ServerPlace } from "./ServerMemberHeaderParts";
 import { SpaceStatusRow } from "./SpaceStatusRow";
@@ -64,8 +66,14 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   // 远程成员：输入、停止、改权限都由所属 Space 发起调用（带请求号、留调用记录），不直接对对方那条会话说话。
   const remoteMember = info?.member && isRemoteMember(info.member) ? info.member : null;
   const remoteAgentId = remoteMember?.agentId;
+  const localCoordinator = tabKey === COORD_TAB && isLocalSession(sessionId);
+  const submit = localCoordinator && !archived ? runtime.sendCoordinator : undefined;
+  useEffect(() => {
+    if (submit && draftRestore) localStore.update(sessionId, state => state.draft === draftRestore ? { ...state, draft: undefined } : state);
+  }, [submit, draftRestore, localStore, sessionId]);
   const onSend = useCallback(async (text: string, options: ComposerSendOptions) => {
     onSent();
+    if (submit) return enqueueCoordinator(localStore, sessionId, submit, text, options);
     if (remoteAgentId === undefined) return send(sessionId, text, options);
     try {
       await sendSpaceMember(spaceId, remoteAgentId, text, crypto.randomUUID());
@@ -74,7 +82,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
       notifySpace(message);
       throw error;
     }
-  }, [send, sessionId, onSent, remoteAgentId, spaceId]);
+  }, [send, sessionId, onSent, remoteAgentId, spaceId, submit, localStore]);
   const onAbort = useCallback(() => {
     if (remoteAgentId === undefined) return abort(sessionId);
     void stopSpaceMember(spaceId, remoteAgentId).catch((error: unknown) => notifySpace(error instanceof Error ? error.message : "停止失败，请稍后重试。"));
@@ -107,7 +115,6 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   const notice = runtime.notice?.sessionId === sessionId ? runtime.notice.text : null;
 
   // Space 与主栏共用 App，主栏可能仍选着另一台不可用的 Host。本机协调会话不继承它的模型和发送限制。
-  const localCoordinator = tabKey === COORD_TAB && isLocalSession(sessionId);
   const messageQueue = useMessageQueue(localStore, runtime.queueRuntime, localCoordinator && !archived ? sessionId : null,
     live.isStreaming, isCompacting, true);
   if (!detail || !info) return null;
@@ -150,6 +157,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
     <div className="shrink-0 pb-3 pt-1">
       <DockTray spaceId={spaceId} tabKey={tabKey} />
       <Composer
+        pendingSubmissions={submit && <CoordinatorSubmissions store={localStore} id={sessionId} send={submit} />}
         surface="followup"
         sessionId={sessionId}
         placeholder={placeholder}

@@ -187,3 +187,31 @@ describe("submit", () => {
     expect(value.restoreDraft).toHaveBeenCalledWith("s", expect.objectContaining({ error: "无法更新任务配置，草稿已保留。" }));
   });
 });
+
+it("协调者等待提交超时后保留身份，核对配置失败也不清记录，迟到回执不清新提交", async () => {
+  vi.useFakeTimers();
+  try {
+    const { value } = deps();
+    const gateway = createSessionGateway(value);
+    let resolve!: (result: typeof receipt) => void;
+    const stalled = new Promise<typeof receipt>(done => { resolve = done; });
+    value.submit.mockReturnValue(stalled);
+    const id = "first";
+    const attempt = gateway.submit("s", "A", options, "m", { coordinator: { id }, agentRunId: "run" });
+    const failure = expect(attempt).rejects.toMatchObject({ uncertain: true, agentRunId: "run" });
+    await vi.advanceTimersByTimeAsync(120_000);
+    await failure;
+    expect(value.submit.mock.calls[0]).toEqual(value.submit.mock.calls[1]);
+    expect(value.pending.read("s")).toMatchObject({ id, agentRunId: "run" });
+    value.configure.mockResolvedValueOnce(false);
+    await expect(gateway.submit("s", "A", options, "m", { coordinator: { id, verify: true }, agentRunId: "run" }))
+      .rejects.toMatchObject({ uncertain: true });
+    expect(value.pending.read("s")?.id).toBe(id);
+    const next = gateway.submit("s", "A", options, "m", { coordinator: { id, verify: true }, agentRunId: "run" });
+    value.pending.write("s", { content: "other", draft: { text: "B", sessionId: "s" }, id: "second" });
+    resolve(receipt);
+    await next;
+    expect(value.pending.read("s")?.id).toBe("second");
+    expect(value.restoreDraft).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});

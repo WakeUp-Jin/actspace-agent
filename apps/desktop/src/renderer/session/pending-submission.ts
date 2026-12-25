@@ -1,9 +1,11 @@
+import type { CoordinatorSubmission } from "./coordinator-submissions";
 import type { ComposerDraftRestore } from "../components/Composer";
 
 // 已提交、Runtime 尚未确认的消息（14 S10，02 §6 第 1 条）。本地与远端会话统一存 localStorage，跨重启保留。
 // 记录在提交前写入；确认收到或明确被拒绝后清除；结果未知（unknown）时保留，下次激活会话时恢复为草稿，永不自动重发。
 // main 进程有同名概念 `PendingSubmission`（remote-hosts），含义不同，这里叫 PendingSubmissionRecord。
 
+const COORDINATOR_PREFIX = "actspace:coordinator-submissions:";
 const KEY_PREFIX = "actspace:pending-submission:";
 export const PENDING_SUBMISSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -15,6 +17,7 @@ export type PendingSubmissionRecord = {
   readonly content: string;
   /** submissionId。 */
   readonly id: string;
+  readonly agentRunId?: string;
   readonly draft: PendingSubmissionDraft;
   readonly createdAt: string;
 };
@@ -47,14 +50,42 @@ export function clearPendingSubmission(sessionId: string): void {
   try { localStorage.removeItem(keyFor(sessionId)); } catch { /* storage unavailable */ }
 }
 
+/** 仅限已点发送、尚未收到受理回执的协调者消息。和当前在途请求共用过期策略。 */
+export function saveCoordinatorSubmissions(sessionId: string, items: readonly CoordinatorSubmission[]): boolean {
+  const key = COORDINATOR_PREFIX + sessionId;
+  try {
+    if (items.length) localStorage.setItem(key, JSON.stringify({ sessionId, items, updatedAt: Date.now() }));
+    else localStorage.removeItem(key);
+    return true;
+  } catch { return false; }
+}
+
+export function readCoordinatorSubmissions(sessionId: string, now = Date.now()): CoordinatorSubmission[] {
+  try {
+    const record = JSON.parse(localStorage.getItem(COORDINATOR_PREFIX + sessionId) ?? "null");
+    if (record?.sessionId !== sessionId || !Number.isFinite(record.updatedAt) || now - record.updatedAt > PENDING_SUBMISSION_TTL_MS ||
+        !Array.isArray(record.items)) return [];
+    for (const item of record.items) {
+      if (typeof item?.ticket?.id !== "string" || typeof item.text !== "string" ||
+          !["waiting", "sending", "unknown", "failed"].includes(item.status) ||
+          !Array.isArray(item.options?.selectedSkills) || (item.options.attachments && !Array.isArray(item.options.attachments))) return [];
+    }
+    return record.items;
+  } catch { return []; }
+}
+
 /**
  * 启动时清理：超过 7 天的记录、无法解析的记录删除。
  * 没有 createdAt 的旧格式记录（本计划之前写入）补上当前时间，从现在起算 7 天，不直接丢掉未确认的草稿。
  */
 export function sweepExpiredPendingSubmissions(now = Date.now()): void {
   let keys: string[];
-  try { keys = Object.keys(localStorage).filter((key) => key.startsWith(KEY_PREFIX)); } catch { return; }
+  try { keys = Object.keys(localStorage).filter((key) => key.startsWith(KEY_PREFIX) || key.startsWith(COORDINATOR_PREFIX)); } catch { return; }
   for (const key of keys) {
+    if (key.startsWith(COORDINATOR_PREFIX)) {
+      if (!readCoordinatorSubmissions(key.slice(COORDINATOR_PREFIX.length), now).length) localStorage.removeItem(key);
+      continue;
+    }
     const record = parse(key.slice(KEY_PREFIX.length), localStorage.getItem(key));
     if (!record) { localStorage.removeItem(key); continue; }
     const created = Date.parse(record.createdAt);

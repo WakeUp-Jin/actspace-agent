@@ -55,7 +55,24 @@ export type SessionGateway = {
   submit(sessionId: string, text: string, options: ComposerSendOptions, model: string | undefined, extra?: SubmitExtra): Promise<TaskSubmissionResult>;
 };
 
-export type SubmitExtra = { readonly agentRunId?: string; readonly rewind?: TaskRewind };
+export type SubmitExtra = { readonly agentRunId?: string; readonly rewind?: TaskRewind; readonly coordinator?: CoordinatorTicket };
+
+export type CoordinatorTicket = { id: string; verify?: boolean; agentRunId?: string };
+
+export class CoordinatorFailure extends Error {
+  constructor(message: string, readonly uncertain: boolean, readonly agentRunId?: string) { super(message); }
+}
+
+// 只约束本机协调者的在途等待。超时后不继续发送后项，提交结果未知时仍用原标识核对。
+async function bounded<T>(request: Promise<T>, coordinator?: CoordinatorTicket): Promise<T> {
+  if (!coordinator) return request;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("等待提交超时")), 60_000);
+  });
+  try { return await Promise.race([request, timeout]); }
+  finally { clearTimeout(timer); }
+}
 
 /** 首发可能已经建好会话。告诉提交者草稿归属，避免再写一份到新建页。 */
 export class RestoredDraftError extends Error {
@@ -104,45 +121,53 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
       const rewinding = extra.rewind !== undefined;
       const saved = rewinding ? null : deps.pending.read(sessionId);
       // 同样的内容再次发送时复用 submissionId，让 Runtime 去重。
-      const submissionId = saved?.content === serialized ? saved.id : deps.newSubmissionId();
+      const ticket = rewinding ? undefined : extra.coordinator;
+      const submissionId = ticket?.id ?? (saved?.content === serialized ? saved.id : deps.newSubmissionId());
+      const clear = () => {
+        if (!rewinding && deps.pending.read(sessionId)?.id === submissionId) deps.pending.clear(sessionId);
+      };
       deps.rememberOptions(sessionId, submissionId, options, extra.agentRunId);
-      if (!rewinding) deps.pending.write(sessionId, { content: serialized, id: submissionId, draft: { sessionId, text, attachments: options.attachments?.map(withoutPreview), fileReferences: options.fileReferences, responseAnnotations: options.responseAnnotations } });
-      const refuse = (message: string, issues?: Pick<TaskSubmissionFailure, "attachmentIssue" | "referenceIssue">) => {
+      if (!rewinding) deps.pending.write(sessionId, { content: serialized, id: submissionId, ...(ticket && extra.agentRunId && { agentRunId: extra.agentRunId }), draft: { sessionId, text, attachments: options.attachments?.map(withoutPreview), fileReferences: options.fileReferences, responseAnnotations: options.responseAnnotations } });
+      const refuse = (message: string, issues?: Pick<TaskSubmissionFailure, "attachmentIssue" | "referenceIssue">, uncertain = false) => {
         if (rewinding) return new Error(message);
         const error = issues?.attachmentIssue ? formatChatAttachmentIssue(issues.attachmentIssue)
           : issues?.referenceIssue ? formatComposerReferenceIssue(issues.referenceIssue) : message;
+        if (ticket) return new CoordinatorFailure(error, uncertain, extra.agentRunId);
         deps.restoreDraft(sessionId, { id: deps.now(), sessionId, text, attachments: options.attachments, fileReferences: options.fileReferences, responseAnnotations: options.responseAnnotations, error, ...issues });
         return new RestoredDraftError(message, sessionId);
       };
       try {
         const selection = options.model === undefined ? {} : { model, thinkingEnabled: options.thinkingEnabled, ...(options.speed ? { speed: options.speed } : {}), reasoningEffort: options.reasoningEffort };
-        const configured = await deps.configure(sessionId, { ...selection, selectedSkillIds: options.selectedSkills });
-        if (!configured) throw new Error(CONFIGURE_FAILED);
+        const configured = await bounded(deps.configure(sessionId, { ...selection, selectedSkillIds: options.selectedSkills }), ticket);
+        if (!configured) throw new Error(ticket ? "无法更新任务配置" : CONFIGURE_FAILED);
       } catch (error) {
-        if (!rewinding) deps.pending.clear(sessionId);
+        if (ticket?.verify) throw refuse(UNKNOWN, undefined, true);
+        clear();
         deps.forgetOptions(submissionId);
         const message = error instanceof Error ? error.message : CONFIGURE_FAILED;
         throw refuse(message);
       }
-      const attempt = async (): Promise<TaskSubmissionResult> => {
-        try { return await deps.submit({ ...submitted, submissionId, ...(extra.agentRunId ? { agentRunId: extra.agentRunId } : {}), ...(extra.rewind ? { rewind: extra.rewind } : {}) }); }
-        catch { return { status: "submission-failed", acknowledgement: "unknown", message: UNKNOWN }; }
+      const dispatch = async (): Promise<TaskSubmissionResult> => {
+        try {
+          const request = deps.submit({ ...submitted, submissionId, ...(extra.agentRunId ? { agentRunId: extra.agentRunId } : {}), ...(extra.rewind ? { rewind: extra.rewind } : {}) });
+          return await bounded(request, ticket);
+        } catch { return { status: "submission-failed", acknowledgement: "unknown", message: UNKNOWN }; }
       };
-      let result = await attempt();
+      let result = await dispatch();
       if (failed(result) && result.acknowledgement === "unknown") {
-        deps.notice(sessionId, "提交结果尚未确认，正在用同一标识核对。");
-        result = await attempt();
+        if (!ticket) deps.notice(sessionId, "提交结果尚未确认，正在用同一标识核对。");
+        result = await dispatch();
       }
       if (failed(result)) {
         if (result.acknowledgement === "rejected" || rewinding) {
-          if (!rewinding) deps.pending.clear(sessionId);
+          clear();
           deps.forgetOptions(submissionId);
         }
         const message = result.acknowledgement === "unknown" ? UNKNOWN : result.message;
         const issues = { ...(result.attachmentIssue ? { attachmentIssue: result.attachmentIssue } : {}), ...(result.referenceIssue ? { referenceIssue: result.referenceIssue } : {}) };
-        throw refuse(message, issues);
+        throw refuse(message, issues, result.acknowledgement === "unknown");
       }
-      if (!rewinding) deps.pending.clear(sessionId);
+      clear();
       return result;
     },
   };

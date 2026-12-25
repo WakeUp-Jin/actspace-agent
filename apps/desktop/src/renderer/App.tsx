@@ -395,7 +395,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     const sessionId = selectedSessionId;
     const blocked = (id: string) => {
       const local = localStore.get(id);
-      return Boolean(local.draft || local.composerText?.trim() || local.attachments?.length || sendsInFlightRef.current.get(id));
+      return Boolean(local.coordinatorSubmissions?.length || local.draft || local.composerText?.trim() || local.attachments?.length || sendsInFlightRef.current.get(id));
     };
     if (!sessionId || blocked(sessionId)) return;
     const record = readPendingSubmission(sessionId);
@@ -407,7 +407,10 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
         await refreshTaskQueue(sessionId);
         accepted = taskQueue.snapshot(sessionId)?.tasks.some((task) => task.submissionId === record.id) ?? false;
       } catch (error) { console.error("Failed to check pending submission", error); }
-      if (accepted) { clearPendingSubmission(sessionId); return; }
+      if (accepted) {
+        if (readPendingSubmission(sessionId)?.id === record.id) clearPendingSubmission(sessionId);
+        return;
+      }
       // 等待期间切走了会话、开始了发送、有了输入或草稿、记录变了，就不覆盖。
       if (cancelled || blocked(sessionId) || readPendingSubmission(sessionId)?.id !== record.id) return;
       patchLocal(sessionId, { draft: { ...record.draft, id: Date.now(), error: "上次提交尚未确认，再次发送将核对同一次提交。" } });
@@ -903,6 +906,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     text: string,
     options: ComposerSendOptions,
     resumeAfterAcceptance = false,
+    coordinator?: import("./session/session-gateway").CoordinatorTicket,
   ) => {
     patchLocal(sessionId, { lastSendOptions: options });
     setFailedForSession(sessionId, false);
@@ -914,11 +918,11 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     const queued = taskQueue.snapshot(sessionId);
     const idle = !liveRuns.has(sessionId) && !inFlight.get(sessionId) && !taskOperation(text) &&
       !queued?.paused && !(queued?.tasks.some(task => task.state === "pending" || task.state === "claimed"));
-    const agentRunId = idle ? crypto.randomUUID() : undefined;
-    const endOptimistic = agentRunId ? startOptimisticRun(sessionId, agentRunId, text, options) : undefined;
+    const agentRunId = coordinator?.verify ? coordinator.agentRunId : idle ? crypto.randomUUID() : undefined;
+    const endOptimistic = agentRunId && !coordinator?.verify ? startOptimisticRun(sessionId, agentRunId, text, options) : undefined;
     inFlight.set(sessionId, (inFlight.get(sessionId) ?? 0) + 1);
     try {
-      result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, agentRunId ? { agentRunId } : undefined);
+      result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, { agentRunId, coordinator });
     } catch (error) {
       endOptimistic?.();
       recheckSessionOwner(sessionId);
@@ -927,10 +931,13 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
       if (remaining > 0) inFlight.set(sessionId, remaining); else inFlight.delete(sessionId);
     }
-    patchLocal(sessionId, { draft: undefined });
+    if (!coordinator) patchLocal(sessionId, { draft: undefined });
     if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
     // Receipt already proves acceptance; a failed refresh must not restore a sent draft.
-    await refreshTaskQueue(sessionId).catch(reportSessionFailure(sessionId, QUEUE_REFRESH_FAILED));
+    const refreshed = refreshTaskQueue(sessionId).catch(reportSessionFailure(sessionId, QUEUE_REFRESH_FAILED));
+    // 受理回执足以交给下一条，刷新失败或延迟不能再次投递已接纳的任务。
+    if (coordinator) return;
+    await refreshed;
     const snapshot = taskQueue.snapshot(sessionId);
     const acceptedTaskId = "task" in result ? result.task.taskId : null;
     if (resumeAfterAcceptance && snapshot?.paused && snapshot.tasks.some(task => task.taskId === acceptedTaskId && task.state === "pending")) {
@@ -1642,7 +1649,10 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     const result = await sessionsApi.rename({ sessionId, title });
     if (!result.ok) throw new Error(result.error);
   }, []);
+  const sendCoordinator = useCallback<NonNullable<SideChatRuntimeValue["sendCoordinator"]>>(
+    (id, item) => sendToSession(id, item.text, item.options, false, item.ticket), [sendToSession]);
   const sideChat = useShallowStable<SideChatRuntimeValue>({
+    sendCoordinator,
     sessionStore, liveRuns, localStore, queueRuntime, statuses: sessionStatuses, models: usableChatModels, defaultModelId, parentModelId: selectedChatModelId,
     available: isLocalTarget && !engineerRecord, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
     setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat, restoreApprovals: restoreSideChatApprovals,

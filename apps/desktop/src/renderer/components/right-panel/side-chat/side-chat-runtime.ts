@@ -27,6 +27,7 @@ export type SideChatRuntimeValue = {
   readonly notice: { readonly sessionId: string; readonly text: string } | null;
   readonly open: (parentSessionId: string) => Promise<SideChatOpenResult>;
   readonly list: (parentSessionId: string) => Promise<SessionListItem[]>;
+  readonly sendCoordinator?: import("../../../session/coordinator-submissions").SendCoordinator;
   readonly send: (sessionId: string, text: string, options: ComposerSendOptions) => Promise<void>;
   readonly abort: (sessionId: string) => void;
   readonly setMode: (sessionId: string, mode: ComposerMode) => Promise<void>;

@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import {
   PENDING_SUBMISSION_TTL_MS,
+  readCoordinatorSubmissions,
+  saveCoordinatorSubmissions,
   clearPendingSubmission,
   readPendingSubmission,
   sweepExpiredPendingSubmissions,
@@ -46,4 +48,18 @@ describe("pending submission records", () => {
     expect(localStorage.getItem("unrelated")).toBe("keep");
     localStorage.removeItem("unrelated");
   });
+});
+
+it("按会话清理过期待提交项，不能把另一条会话的消息装进当前窗口", () => {
+  const now = Date.now();
+  const item = { text: "A", options: { mode: "agent" as const, selectedSkills: [] }, ticket: { id: "one" }, status: "waiting" as const };
+  expect(saveCoordinatorSubmissions("s1", [item])).toBe(true);
+  const key = "actspace:coordinator-submissions:";
+  localStorage.setItem(key + "s2", localStorage.getItem(key + "s1")!);
+  expect(readCoordinatorSubmissions("s2")).toEqual([]);
+  sweepExpiredPendingSubmissions(now);
+  expect(localStorage.getItem(key + "s2")).toBeNull();
+  expect(readCoordinatorSubmissions("s1")).toEqual([item]);
+  sweepExpiredPendingSubmissions(now + PENDING_SUBMISSION_TTL_MS + 1000);
+  expect(localStorage.getItem(key + "s1")).toBeNull();
 });

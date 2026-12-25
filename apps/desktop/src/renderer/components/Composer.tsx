@@ -73,7 +73,7 @@ function getComposerPanelClass(surface: ComposerSurface, layout: ComposerLayout,
 
 export const Composer = memo(function Composer({
   surface = "followup", sessionId, modelHint, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, readOnlyReason, statusRow,
-  isStreaming = false, isAborting = false, isCompacting = false, messageQueue, onSend, onAbort, onOpenSideChat, prepareComputerUse,
+  isStreaming = false, isAborting = false, isCompacting = false, messageQueue, pendingSubmissions, onSend, onAbort, onOpenSideChat, prepareComputerUse,
   models, engine = false, defaultModelId, modelPicks, setModelPicks, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
   workspaceOptions = [], selectedWorkspaceRoot, onSelectWorkspace, executionContext,
@@ -560,6 +560,7 @@ export const Composer = memo(function Composer({
           inputEmpty={!message.trim() && attachments.length === 0 && responseAnnotations.length === 0}
         />
       ) : null}
+      {!readOnly && pendingSubmissions}
       {renderPanel()}
       {renderComposerStatusRow()}
     </footer>
