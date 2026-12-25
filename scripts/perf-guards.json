@@ -454,6 +454,14 @@
         { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "loop animations that repaint every frame fail: gradient angle, background, shadow, size" },
         { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "the current renderer passes the check and matches the native button baseline exactly" }
       ]
+    },
+    {
+      "id": "sidebar-refresh-coalesced",
+      "what": "侧栏会话列表每秒最多重读一轮；成员每写一条事件都会来一条通知，读的轮数不跟着通知数涨",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/coalesced-refresh.test.ts", "name": "reads the list twice for a burst of notifications, however many arrive" },
+        { "file": "apps/desktop/src/renderer/test/app-remote-host-refresh.test.tsx", "name": "does not read the session list again for each list change while members keep writing events" }
+      ]
     }
   ]
 }

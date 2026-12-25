@@ -72,6 +72,20 @@ it("refreshes the sidebar on a list change that names no Session, without a cons
   error.mockRestore();
 });
 
+it("does not read the session list again for each list change while members keep writing events", async () => {
+  const f = fixture(true);
+  await waitFor(() => expect(document.querySelector('.session-row [title="revoked"]')).not.toBeNull());
+  await act(async () => {});
+  const before = f.listPage.mock.calls.length;
+  // 每条通知之间让上一轮读完：不合并的话每条都会重读一遍整张列表。
+  for (let index = 0; index < 20; index += 1) {
+    f.listChanged();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+  }
+  await waitFor(() => expect(document.querySelector('.session-row [title="connected"]')).not.toBeNull());
+  expect(f.listPage.mock.calls.length - before).toBeLessThanOrEqual(2);
+});
+
 it("keeps removed Host history remote and offline when refreshing the sidebar", async () => {
   const f = fixture(true);
   await waitFor(() => expect(document.querySelector('.session-row [title="revoked"]')).not.toBeNull());

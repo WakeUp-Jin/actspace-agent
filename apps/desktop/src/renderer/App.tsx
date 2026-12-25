@@ -33,6 +33,7 @@ import {
 } from "./session/message-queue";
 import { returnMessageToInput } from "./session/return-to-input";
 import { createSerialByKey } from "./session/serial-by-key";
+import { createCoalescedRefresh } from "./session/coalesced-refresh";
 import { useMessageQueue, type MessageQueueRuntime } from "./components/composer/use-message-queue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -98,6 +99,8 @@ function sessionReadError(error: unknown, fallback: string): string {
 /** 还没有会话（新建会话页）时 composer 模式与技能的存放键。 */
 const DRAFT_COMPOSER_KEY = "__draft__";
 const EMPTY_EVENTS: SessionEvent[] = [];
+/** 侧栏会话列表两轮重读之间的最小间隔。 */
+const SIDEBAR_REFRESH_MIN_INTERVAL_MS = 1000;
 const QUEUE_REFRESH_FAILED = "队列状态读取失败，请稍后重试。";
 const QUEUE_COMMAND_FAILED = "队列操作没有完成，请重试。";
 /** App 只关心 live run 的运行状态；流式 blocks 每帧都变，不进 App 的订阅（见 SessionTranscriptProvider）。 */
@@ -603,26 +606,15 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
 
   useEffect(() => {
     let disposed = false;
-    // Serialize notifications: an older response must not overwrite a newer Host state.
-    let refreshing = false;
-    let pending = false;
-    const refresh = async () => {
-      pending = true;
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        do {
-          pending = false;
-          const items = await readSidebarSessions();
-          if (disposed) return;
-          setSessions(items);
-        } while (pending && !disposed);
-      } catch (error) { console.error("Failed to refresh session list", error); }
-      finally { refreshing = false; }
-    };
-    const unsubscribe = liveEvents.onMessage("session-title-updated", () => { void refresh(); });
-    const unhosts = hostDirectory.onHostsChanged(() => { void refresh(); });
-    return () => { disposed = true; unsubscribe(); unhosts(); };
+    // 任何会话每写一条事件都会来一条通知，读的却是整张列表：合并成每秒最多一轮，读的轮数不跟着事件数涨。
+    // 一次只读一轮，旧的返回不会盖掉 Host 更新的状态。
+    const refresh = createCoalescedRefresh(async () => {
+      const items = await readSidebarSessions();
+      if (!disposed) setSessions(items);
+    }, SIDEBAR_REFRESH_MIN_INTERVAL_MS, (error) => console.error("Failed to refresh session list", error));
+    const unsubscribe = liveEvents.onMessage("session-title-updated", refresh.request);
+    const unhosts = hostDirectory.onHostsChanged(refresh.request);
+    return () => { disposed = true; refresh.dispose(); unsubscribe(); unhosts(); };
   }, [readSidebarSessions]);
 
   const readSessionPage = useCallback(async (sessionId: string) => {
