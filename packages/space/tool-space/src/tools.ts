@@ -38,6 +38,7 @@ type T = (name: DraftName, variables?: ContextTextVariables) => string;
 type SpaceToolName =
   | "message_agents"
   | "add_member"
+  | "report_to_user"
   | "suggest_keep"
   | "board_read"
   | "board_update"
@@ -145,6 +146,13 @@ export function registerSpaceTools(
       MESSAGE_AGENTS_DEFINITION.inputSchema.properties,
       [...MESSAGE_AGENTS_DEFINITION.inputSchema.required],
       (args, context) => operations.run("message_agents", args, context.sessionId),
+      {
+        // 模型读到的结果不变；消息编号放进结果详情，界面用它和消息流水（`SpaceMessageIndexEntry.id`）对应。
+        present: (result: { readonly messageId: string }) => ({
+          model: result,
+          detail: [{ label: "result", value: { messageId: result.messageId } }],
+        }),
+      },
     ),
     register(
       "add_member",
@@ -173,6 +181,11 @@ export function registerSpaceTools(
         return spaces.addMember(spaceId, input);
       },
     ),
+    // 只在协调 Agent 自己的会话里留下这次调用：界面从参数里读正文，这里不投递、不记流水、不叫醒任何人。
+    register("report_to_user", { text: { type: "string" } }, ["text"], async (args) => {
+      string(args.text, "text", t);
+      return { reported: true };
+    }),
     register("suggest_keep", { agentId: { type: "string" } }, ["agentId"], async (args, { spaceId }) => ({
       suggested: await spaces.suggestKeep(spaceId, string(args.agentId, "agentId", t)),
     })),

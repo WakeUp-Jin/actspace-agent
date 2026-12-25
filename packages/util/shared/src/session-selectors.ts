@@ -1,3 +1,4 @@
+import { RUN_STOPPED_TEXT } from "./tool-words";
 import type {
   AssistantMessagePayload,
   ContextCompactionPayload,
@@ -66,7 +67,7 @@ function withRenderKey(block: MessageBlock, renderKey: string): MessageBlock {
 }
 
 function legacyToolResultBlock(event: SessionEvent, payload: Record<string, unknown>): MessageBlock {
-  const toolName = getOptionalString(payload, "toolName") ?? "Tool";
+  const toolName = getOptionalString(payload, "toolName") ?? "工具";
   const summary = getOptionalString(payload, "summary");
   const output =
     getOptionalString(payload, "truncatedOutput") ??
@@ -324,6 +325,7 @@ function messageBlockFromToolPreview(
         content: preview.content,
         artifacts: preview.artifacts,
         ...(preview.subagentLink ? { subagentLink: preview.subagentLink } : {}),
+        ...(preview.space ? { space: preview.space } : {}),
         createdAt: getDisplayTime(timestamp),
         isError
       };
@@ -527,7 +529,7 @@ export function createMessageBlocks(events: SessionEvent[]): MessageBlock[] {
             kind: "thinking",
             id: event.id,
             renderKey: nextRenderKey(event, "thinking"),
-            title: payload.title ?? "Thinking",
+            title: payload.title ?? "思考过程",
             content: payload.content,
             createdAt: getDisplayTime(event.timestamp),
             collapsedByDefault: payload.collapsedByDefault ?? true
@@ -595,7 +597,7 @@ export function createMessageBlocks(events: SessionEvent[]): MessageBlock[] {
             kind: "status",
             id: event.id,
             renderKey: nextRenderKey(event, "status"),
-            content: "Stopped",
+            content: RUN_STOPPED_TEXT,
             createdAt: getDisplayTime(event.timestamp),
             tone: "muted",
           },

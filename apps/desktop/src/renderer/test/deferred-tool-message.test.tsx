@@ -33,7 +33,7 @@ it.each(["agent", "explore"] as const)("renders deferred %s as a directly usable
   expect(screen.getByText("检查工作区")).toBeVisible();
   expect(screen.queryByText("检查完成")).not.toBeInTheDocument();
   expect(screen.getByText("已完成")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /Open SubAgent transcript/ }));
+  fireEvent.click(screen.getByRole("button", { name: /打开子智能体记录/ }));
   expect(open).toHaveBeenCalledWith("child-session");
   expect(load).not.toHaveBeenCalled();
   expect(screen.queryByText("展开完整工具结果")).not.toBeInTheDocument();
@@ -48,14 +48,14 @@ it("keeps the tool identity visible while loading details on demand and retrying
   const load = vi.fn().mockRejectedValueOnce(new Error("读取失败")).mockResolvedValueOnce([full]);
   getSessionToolDetail.mockImplementation(load);
   render(<>{renderMessage(message)}</>);
-  expect(screen.getByRole("button", { name: "Glob **/*.css in ." })).toBeVisible();
+  expect(screen.getByRole("button", { name: "查找 **/*.css" })).toBeVisible();
   expect(screen.queryByText("展开完整工具结果")).not.toBeInTheDocument();
   expect(load).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Glob **/*.css in ." }));
+  fireEvent.click(screen.getByRole("button", { name: "查找 **/*.css" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("读取失败");
-  expect(screen.getByRole("button", { name: "Glob **/*.css in ." })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Glob **/*.css in ." }));
-  fireEvent.click(screen.getByRole("button", { name: "Glob **/*.css in ." }));
+  expect(screen.getByRole("button", { name: "查找 **/*.css" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "查找 **/*.css" }));
+  fireEvent.click(screen.getByRole("button", { name: "查找 **/*.css" }));
   await waitFor(() => expect(screen.getByText("src/styles/theme.css")).toBeVisible());
   expect(load).toHaveBeenLastCalledWith(deferredToolDetail);
   expect(screen.queryByText("展开完整工具结果")).not.toBeInTheDocument();
@@ -65,7 +65,7 @@ it("expands an existing preview with no explicit status without fetching", () =>
   const load = vi.fn();
   getSessionToolDetail.mockImplementation(load);
   render(<>{renderMessage({ kind: "glob", id: "small", createdAt: "now", pattern: "*.css", scope: ".", resultCount: 1, displayText: "Glob *.css in .", resultPreview: ["main.css"] })}</>);
-  fireEvent.click(screen.getByRole("button", { name: "Glob *.css in ." }));
+  fireEvent.click(screen.getByRole("button", { name: "查找 *.css" }));
   expect(screen.getByText("main.css")).toBeVisible();
   expect(load).not.toHaveBeenCalled();
 });
@@ -75,11 +75,11 @@ it("loads web tool content through its existing toggle and preserves expansion",
   const load = vi.fn().mockResolvedValue([{ ...message, deferredToolDetail: undefined, contentPreview: "Loaded search result" }]);
   getSessionToolDetail.mockImplementation(load);
   render(<>{renderMessage(message)}</>);
-  fireEvent.click(screen.getByRole("button", { name: "Search docs" }));
+  fireEvent.click(screen.getByRole("button", { name: "搜索网页 docs" }));
   expect(await screen.findByText("Loaded search result")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Search docs" })).toHaveAttribute("aria-expanded", "true");
-  fireEvent.click(screen.getByRole("button", { name: "Search docs" }));
-  fireEvent.click(screen.getByRole("button", { name: "Search docs" }));
+  expect(screen.getByRole("button", { name: "搜索网页 docs" })).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(screen.getByRole("button", { name: "搜索网页 docs" }));
+  fireEvent.click(screen.getByRole("button", { name: "搜索网页 docs" }));
   expect(load).toHaveBeenCalledTimes(1);
 });
 
@@ -89,10 +89,10 @@ it("keeps Read file navigation separate from loading its result", async () => {
   const openFile = vi.fn();
   getSessionToolDetail.mockImplementation(load);
   render(<>{renderMessage(message, undefined, undefined, false, openFile)}</>);
-  fireEvent.click(screen.getByRole("button", { name: "Read README.md" }));
+  fireEvent.click(screen.getByRole("button", { name: "读取 README.md" }));
   expect(openFile).toHaveBeenCalledTimes(1);
   expect(load).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Show result for Read README.md" }));
+  fireEvent.click(screen.getByRole("button", { name: "查看结果：读取 README.md" }));
   expect(await screen.findByText("# Read result")).toBeVisible();
 });
 
@@ -101,7 +101,7 @@ it("loads deep search detail on first expansion and keeps it open", async () => 
   const load = vi.fn().mockResolvedValue([{ ...message, deferredToolDetail: undefined, queries: ["COP30 outcomes"], sources: [{ title: "Loaded source", url: "https://example.com/" }] }]);
   getSessionToolDetail.mockImplementation(load);
   render(<>{renderMessage(message)}</>);
-  const toggle = () => screen.getByRole("button", { name: /Deep Search/ });
+  const toggle = () => screen.getByRole("button", { name: /深度搜索/ });
   fireEvent.click(toggle());
   expect(await screen.findByRole("link", { name: "Loaded source" })).toBeVisible();
   expect(toggle()).toHaveAttribute("aria-expanded", "true");
@@ -119,7 +119,7 @@ it("loads a deferred read_document row on first expand, then shows its warning a
   const full: MessageBlock = { ...message, renderKey: undefined, deferredToolDetail: undefined, resultPreview: ["# 第一章"], document: { ...document, warning: "第 13 页识别不完整，内容已截断。" } };
   getSessionToolDetail.mockResolvedValueOnce([full]);
   render(<>{renderMessage(message)}</>);
-  const toggle = screen.getByRole("button", { name: /Read 季度报告.pdf 124 pages/ });
+  const toggle = screen.getByRole("button", { name: /读取 季度报告.pdf 124 pages/ });
   fireEvent.click(toggle);
   await waitFor(() => expect(screen.getByText("# 第一章")).toBeVisible());
   expect(screen.getByText("第 13 页识别不完整，内容已截断。")).toHaveClass("is-warning");

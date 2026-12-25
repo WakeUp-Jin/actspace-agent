@@ -178,7 +178,7 @@ export function UserMessage({
         <div className={cardClass}>
           {message.content ? <UserMessageContent content={message.content} /> : null}
           {attachments.length > 0 ? (
-            <div className={USER_ATTACHMENTS_CLASS} aria-label="Message attachments">
+            <div className={USER_ATTACHMENTS_CLASS} aria-label="消息附件">
               {attachments.map((attachment) => {
                 if (attachment.kind === "image") {
                   const effectiveAttachment = { ...attachment, previewUrl: attachment.previewUrl ?? previewById[attachment.id] };
@@ -186,7 +186,7 @@ export function UserMessage({
                     <button
                       type="button"
                       className={USER_IMAGE_ATTACHMENT_CLASS}
-                      aria-label={`Preview message image ${attachment.name}`}
+                      aria-label={`预览图片 ${attachment.name}`}
                       disabled={!effectiveAttachment.previewUrl || !onOpenAttachmentPreview}
                       key={attachment.id}
                       onClick={() => onOpenAttachmentPreview?.(effectiveAttachment)}
@@ -205,7 +205,7 @@ export function UserMessage({
                 );
                 if (!sessionId || !artifactId) {
                   return (
-                    <div className={USER_FILE_ATTACHMENT_CLASS} aria-label={`Attached file ${attachment.name}`} key={attachment.id}>
+                    <div className={USER_FILE_ATTACHMENT_CLASS} aria-label={`附件 ${attachment.name}`} key={attachment.id}>
                       {face}
                     </div>
                   );
@@ -213,7 +213,7 @@ export function UserMessage({
                 return (
                   <PlainButton
                     className={cn(USER_FILE_ATTACHMENT_CLASS, USER_FILE_BUTTON_CLASS)}
-                    aria-label={`Attached file ${attachment.name}`}
+                    aria-label={`附件 ${attachment.name}`}
                     title={attachment.name}
                     key={attachment.id}
                     onClick={() => {

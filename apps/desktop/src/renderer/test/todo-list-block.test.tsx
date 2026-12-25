@@ -48,14 +48,14 @@ describe("TodoListBlock", () => {
   it("shows a running list expanded with all three statuses", () => {
     render(<TodoListBlock message={todoMessage()} />);
 
-    const toggle = screen.getByRole("button", { name: /1 of 3 To-dos Completed/ });
+    const toggle = screen.getByRole("button", { name: /任务清单 1\/3/ });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Inspect the AgentRun lifecycle")).toBeInTheDocument();
     expect(screen.getByText("Implementing the Todo renderer")).toBeInTheDocument();
     expect(screen.getByText("Run verification")).toBeInTheDocument();
-    const completed = screen.getByRole("listitem", { name: /Completed: Inspect/ });
-    const inProgress = screen.getByRole("listitem", { name: /In progress: Implement/ });
-    const pending = screen.getByRole("listitem", { name: /Pending: Run/ });
+    const completed = screen.getByRole("listitem", { name: /已完成: Inspect/ });
+    const inProgress = screen.getByRole("listitem", { name: /进行中: Implement/ });
+    const pending = screen.getByRole("listitem", { name: /待处理: Run/ });
     expect(completed).toBeInTheDocument();
     expect(inProgress).toBeInTheDocument();
     expect(pending).toBeInTheDocument();
@@ -68,12 +68,12 @@ describe("TodoListBlock", () => {
     const complete = todoMessage({
       todos: todoMessage().todos.map((todo) => ({ ...todo, status: "completed" })),
       completedCount: 3,
-      displayText: "3 of 3 To-dos Completed",
+      displayText: "任务清单 3/3",
       status: "completed",
     });
     render(<TodoListBlock message={complete} />);
 
-    const toggle = screen.getByRole("button", { name: /3 of 3/ });
+    const toggle = screen.getByRole("button", { name: /3\/3/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Run verification")).toBeNull();
     await userEvent.click(toggle);
@@ -89,7 +89,7 @@ describe("TodoListBlock", () => {
       displayText: "0 of 0 To-dos Completed",
     })} />);
 
-    expect(screen.getByText("0 of 0 To-dos Completed")).toBeInTheDocument();
+    expect(screen.getByText("任务清单 0/0")).toBeInTheDocument();
     expect(screen.queryByRole("list")).toBeNull();
   });
 });

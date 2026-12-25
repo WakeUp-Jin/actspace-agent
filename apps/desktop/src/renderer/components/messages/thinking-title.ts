@@ -3,6 +3,8 @@
  * 所以只看正文开头一小段，工作量不随思考长度增长。
  */
 
+import { formatDurationZh } from "@actspace/shared";
+
 /** 只看正文前这么多个字符；开头一句一定落在这里面（宽度上限远小于它）。 */
 const SCAN_LIMIT = 200;
 /** 开头一句的最大显示宽度：中日韩字符算 2，其余算 1。 */
@@ -50,11 +52,7 @@ export function thinkingOpeningClause(content: string): string | null {
   return null;
 }
 
-/** `6s`、`1m 5s`、`2m`；最少 `1s`。 */
+/** 「6 秒」「1 分 5 秒」「2 分」；最少 1 秒。 */
 export function formatThinkingElapsed(ms: number): string {
-  const totalSeconds = Math.max(1, Math.round((Number.isFinite(ms) ? ms : 0) / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  if (minutes <= 0) return `${seconds}s`;
-  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
+  return formatDurationZh(Math.max(1, Math.round((Number.isFinite(ms) ? ms : 0) / 1000)));
 }

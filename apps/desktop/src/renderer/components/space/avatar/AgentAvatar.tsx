@@ -47,7 +47,7 @@ export type AgentAvatarProps = {
   local?: boolean;
   /** 已被删除：灰色占位。 */
   deleted?: boolean;
-  /** 工作中：外圈转动的翡翠绿光环（space.css）。 */
+  /** 运行中：外圈转动的翡翠绿光环（space.css）。 */
   working?: boolean;
   /** 等你决定：右下角黄色脉动小点。 */
   awaiting?: boolean;

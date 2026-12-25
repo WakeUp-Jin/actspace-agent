@@ -148,7 +148,7 @@ describe("default Harness", () => {
     const visible = (mode: import("@actspace/shared/runtime-v2").RuntimeAgentMode) => [...allowedAgentModeTools(mode, definitions)].sort();
     expect(visible("chat")).toEqual(["generate_image", "web"]);
     // The Space tools are registered with the base Harness; each model request drops them for a Session that is not in a Space (tool-space lifecycle test).
-    expect(visible("plan")).toEqual(["add_member", "agent", "agent_fork", "assign_task", "board_read", "board_update", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "message_agents", "propose_subscription", "read_file", "reply_external", "send_file", "send_message", "session_history", "suggest_keep", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
+    expect(visible("plan")).toEqual(["add_member", "agent", "agent_fork", "assign_task", "board_read", "board_update", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "message_agents", "propose_subscription", "read_file", "reply_external", "report_to_user", "send_file", "send_message", "session_history", "suggest_keep", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
     // This fixture has no process grant. Windows must expose neither a fallback Bash nor an unusable PowerShell.
     expect(visible("agent").filter(name => name === "pwsh" || name === "bash")).toEqual(process.platform === "win32" ? [] : ["bash"]);
     expect(visible("agent")).toEqual(expect.arrayContaining(["edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"]));

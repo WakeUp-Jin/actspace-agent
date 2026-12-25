@@ -8,7 +8,7 @@ import { cn } from "../ui/cn";
 type DeepSearchMessage = Extract<MessageBlock, { kind: "deep_search" }>;
 
 /**
- * The `Deep Search` row (front-中间消息区规范.md「工具行」). Running: one shimmering line. Finished: action, question and
+ * The `deep_search` row (front-中间消息区规范.md「工具行」). Running: one shimmering line. Finished: action, question and
  * stats, expanding to queries and numbered sources. Failed or denied: the reason. A deferred history row has no lists
  * yet; its first expansion calls `onExpand` and `DeferredToolMessage` shows the loading state.
  */
@@ -23,7 +23,7 @@ export function DeepSearchBlock({ message, className, onExpand }: { message: Dee
     );
   }
   const failure = getToolFailureLabel(status);
-  const summary = <ToolSummary action="Deep Search" target={message.question} meta={failure ?? message.stats} />;
+  const summary = <ToolSummary action="深度搜索" target={message.question} meta={failure ?? message.stats} />;
   const hasLists = Boolean(message.queries?.length || message.sources?.length || message.failedPages?.length);
   const canExpand = status !== "aborted" && (failure ? Boolean(message.errorText) : hasLists || Boolean(onExpand));
   if (!canExpand) return <div className={cn(getToolLogLineClass(status, className), "tool-result-line")}>{summary}</div>;

@@ -283,6 +283,14 @@
 
   /* Space 工作台（space.css）：星空 / 点阵 / 星尘。浅色换成极淡点阵，深色是星点。 */
   --act-space-star: transparent;
+  /* Space 消息流「详细」里成员的名字色和外部来源的暖色；两套主题里对页面底色的对比度都达标。 */
+  --act-space-member-1: #1d4ed8;
+  --act-space-member-2: #6d28d9;
+  --act-space-member-3: #0f766e;
+  --act-space-member-4: #be185d;
+  --act-space-member-5: #4d7c0f;
+  --act-space-member-6: #0369a1;
+  --act-space-member-external: #8f5d12;
   --act-space-grid-dot: rgba(32, 32, 30, 0.16);
   --act-space-spark: #3b4a9c;
   --act-space-sky-stars-opacity: 0;
@@ -503,6 +511,13 @@
   --act-scrollbar-thumb-near: rgba(255, 255, 255, 0.2);
 
   --act-space-star: #eef1ff;
+  --act-space-member-1: #8ab4f8;
+  --act-space-member-2: #c4a7f5;
+  --act-space-member-3: #5ccfc0;
+  --act-space-member-4: #f49ac1;
+  --act-space-member-5: #a8d06a;
+  --act-space-member-6: #6cc4f0;
+  --act-space-member-external: #e0ac62;
   --act-space-grid-dot: rgba(238, 241, 255, 0.12);
   --act-space-spark: #eef1ff;
   --act-space-sky-stars-opacity: 1;
@@ -658,6 +673,13 @@
     --act-scrollbar-thumb-near: rgba(255, 255, 255, 0.2);
 
     --act-space-star: #eef1ff;
+    --act-space-member-1: #8ab4f8;
+    --act-space-member-2: #c4a7f5;
+    --act-space-member-3: #5ccfc0;
+    --act-space-member-4: #f49ac1;
+    --act-space-member-5: #a8d06a;
+    --act-space-member-6: #6cc4f0;
+    --act-space-member-external: #e0ac62;
     --act-space-grid-dot: rgba(238, 241, 255, 0.12);
     --act-space-spark: #eef1ff;
     --act-space-sky-stars-opacity: 1;

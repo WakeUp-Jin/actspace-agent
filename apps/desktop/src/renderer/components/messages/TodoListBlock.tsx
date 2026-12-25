@@ -27,7 +27,7 @@ export function TodoListBlock({
   const allCompleted = message.totalCount > 0 && message.completedCount === message.totalCount;
   const shouldStartExpanded = message.status === "running" || !allCompleted;
   const [expanded, setExpanded] = useState(shouldStartExpanded);
-  const summaryText = `${message.completedCount} of ${message.totalCount} To-dos Completed`;
+  const summaryText = `任务清单 ${message.completedCount}/${message.totalCount}`;
 
   useEffect(() => {
     if (message.status === "running") setExpanded(true);
@@ -36,7 +36,7 @@ export function TodoListBlock({
   return (
     <section
       className={cn(attached ? ATTACHED_SHELL_CLASS : SHELL_CLASS, className)}
-      aria-label="Agent Todo list"
+      aria-label="任务清单"
       data-status={message.status}
     >
       <button
@@ -52,7 +52,7 @@ export function TodoListBlock({
         )}
         <span className="min-w-0 flex-1 truncate text-act-md leading-5 text-text-muted">{summaryText}</span>
         {message.status === "failed" ? (
-          <CircleExclamationPoint className="shrink-0 text-danger" size={15} aria-label="Todo update failed" />
+          <CircleExclamationPoint className="shrink-0 text-danger" size={15} aria-label="任务清单更新失败" />
         ) : null}
       </button>
       {expanded && message.todos.length > 0 ? (
@@ -97,7 +97,7 @@ function TodoRow({ todo }: { todo: TodoItem }) {
 }
 
 function todoStatusLabel(status: TodoItem["status"]): string {
-  if (status === "completed") return "Completed";
-  if (status === "in_progress") return "In progress";
-  return "Pending";
+  if (status === "completed") return "已完成";
+  if (status === "in_progress") return "进行中";
+  return "待处理";
 }

@@ -11,7 +11,7 @@ export const COORD_TAB = "coordinator";
 export type TabKey = string;
 
 export const STATUS_LABEL: Record<MemberStatus, string> = {
-  "awaiting-decision": "等你决定", error: "出错", working: "工作中", "has-result": "有结果", idle: "空闲", stopped: "已停下", halted: "停住",
+  "awaiting-decision": "等你决定", error: "出错", working: "运行中", "has-result": "有结果", idle: "空闲", stopped: "已停下", halted: "停住",
 };
 /** 成员面板分组顺序（规范 10.3）。 */
 export const GROUP_ORDER: readonly MemberStatus[] = ["awaiting-decision", "error", "working", "has-result", "stopped", "idle", "halted"];
@@ -21,7 +21,6 @@ export const PILL_ORDER: readonly MemberStatus[] = ["error", "working", "has-res
 export const OUTCOME_LABEL: Record<SpaceResultOutcome, string> = {
   done: "做完一轮", failed: "失败", "step-limit": "卡住", "approval-wait": "卡住", stopped: "被你停下", interrupted: "被打断",
 };
-export const OUTCOME_REASON: Partial<Record<SpaceResultOutcome, string>> = { "step-limit": "到步数上限了", "approval-wait": "等你决定" };
 
 export const TASK_STATUS_LABEL: Record<BoardTaskStatus, string> = {
   assigned: "已派", "in-progress": "进行中", done: "做完", blocked: "卡住", cancelled: "取消",
@@ -83,7 +82,7 @@ export function memberLine(member: SpaceMemberView, board: BoardSnapshot | null)
   switch (member.status) {
     case "halted": return "停住了，取回后恢复";
     case "awaiting-decision": return "等你批准一个操作";
-    case "working": return mine.find((task) => task.status === "in-progress")?.title ?? mine.find((task) => task.status === "assigned")?.title ?? "正在工作";
+    case "working": return mine.find((task) => task.status === "in-progress")?.title ?? mine.find((task) => task.status === "assigned")?.title ?? "正在运行";
     case "has-result": return latestDone ? `✓ ${latestDone.title}` : "✓ 做完了一轮";
     case "stopped": return `已停下 · ${member.pendingInbox ?? 0} 封来信等处理`;
     case "error": return "上一轮失败了";
@@ -277,19 +276,11 @@ const MEMBER_TYPES: ReadonlySet<SpaceEvent["type"]> = new Set(["mail", "dispatch
  */
 export function conversationEvents(events: readonly SpaceEvent[], tab: TabKey, links: ReadonlyMap<string, string> = dispatchMailLinks(events)): SpaceEvent[] {
   if (tab === COORD_TAB) {
-    return events.filter((event) => COORD_TYPES.has(event.type) && event.involves.includes(COORD_TAB) && !links.has(event.key)
+    // 看板通知不挂任务，发给全体：谁发的协调 Agent 都画。
+    return events.filter((event) => (event.type === "board" ? event.task === null : COORD_TYPES.has(event.type) && event.involves.includes(COORD_TAB)) && !links.has(event.key)
       && (event.type !== "keep" || event.state === "pending") && (event.type !== "proposal" || event.proposal.status === "pending"));
   }
   return events.filter((event) => MEMBER_TYPES.has(event.type) && event.involves.includes(tab) && !links.has(event.key) && (event.type !== "board" || event.task === null));
-}
-
-/** 往来气泡里的两个人：当前标签在收信人里就是（发信人，标签），否则（发信人，第一个收信人）。 */
-export function bubblePair(entry: SpaceMessageIndexEntry, tabKey: TabKey): readonly [TabKey, TabKey] | null {
-  const from = partyKey(entry.from);
-  if (!from) return null;
-  const to = entry.to.map(partyKey).filter((key): key is TabKey => key !== null && key !== from);
-  const other = to.includes(tabKey) ? tabKey : to[0];
-  return other ? [from, other] : null;
 }
 
 /** 动态面板的行：不含提议和留下卡（它们是对话里的待办，不是「发生的事」）。 */
@@ -304,10 +295,4 @@ export function feedEvents(events: readonly SpaceEvent[], filter: ReadonlySet<Ta
 /** 只认投递时选定的主订阅 id；当前来源唯一也不能证明旧流水的历史归属。 */
 export function subscriptionForSource(subscriptions: readonly SubscriptionView[], _source: string, subscriptionId?: string): SubscriptionView | null {
   return subscriptionId === undefined ? null : subscriptions.find((subscription) => subscription.id === subscriptionId) ?? null;
-}
-
-export function describeNoReply(subscription: SubscriptionView | null, supportsReply: boolean | undefined, sourceName: string): string {
-  if (supportsReply === false) return sourceName === "定时" ? "定时发来的话没有回复" : `${sourceName}没有回复`;
-  if (subscription && !subscription.replyAllowed) return "这条订阅没开「允许回复」";
-  return "还没回复";
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { DocumentReadInfo, MessageBlock } from "@actspace/shared";
+import { deleteRowText, scopedTarget, toolFailureLabel, toolRowVerb, webSearchRowText, type DocumentReadInfo, type MessageBlock } from "@actspace/shared";
 import { ToolLogShimmer } from "./ToolLogShimmer";
 import { PluginEditApprovalCard, PluginEditResultLine, isPluginEditResult } from "./PluginEditApproval";
 import { observeOverflow } from "./overflow-observer";
@@ -159,9 +159,7 @@ export function getToolLogLineClass(status: ToolLogStatus, className?: string) {
 }
 
 export function getToolFailureLabel(status: ToolLogStatus): string | undefined {
-  return status === "failed" || status === "denied" || status === "aborted"
-    ? status
-    : status === "outcome-unknown" ? "结果未知" : undefined;
+  return toolFailureLabel(status);
 }
 
 function getToolLogLineTextClass(status: ToolLogStatus) {
@@ -261,7 +259,7 @@ function ResultPreviewBlock({ displayText, status, resultPreview, warning, class
   return <article className={cn("tool-result-disclosure", getToolFailureLabel(status) && "is-error", className)}>
     <div className="tool-result-header">
       {canOpenFile ? summary : null}
-      <button className="tool-result-toggle" type="button" aria-label={canOpenFile ? `Show result for ${displayText}` : undefined} aria-expanded={expanded} onClick={() => { if (!expanded) onExpand?.(); setExpanded((value) => !value); }}>
+      <button className="tool-result-toggle" type="button" aria-label={canOpenFile ? `查看结果：${displayText}` : undefined} aria-expanded={expanded} onClick={() => { if (!expanded) onExpand?.(); setExpanded((value) => !value); }}>
         {canOpenFile ? null : <span className="tool-result-summary">{summaryContent ?? displayText}</span>}
         {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       </button>
@@ -297,11 +295,11 @@ function SubagentToolLine({ message, className, onOpenSubagent }: { message: Ext
 /** A `read_document` row: the file name is plain text, not a link; the row tail is the page stats or the failure label. */
 function DocumentReadLine({ message, document, className, onExpand }: { message: Extract<MessageBlock, { kind: "read" }>; document: DocumentReadInfo; className?: string; onExpand?: () => void }) {
   const failure = getToolFailureLabel(message.status);
-  const text = message.status === "running" ? `Read ${document.name}` : message.displayText;
+  const text = message.status === "running" ? `读取 ${document.name}` : message.displayText;
   return <ResultPreviewBlock
     onExpand={message.status === "aborted" ? undefined : onExpand}
     displayText={text}
-    summaryContent={<ToolSummary action="Read" target={document.name} meta={failure ?? document.stats} />}
+    summaryContent={<ToolSummary action="读取" target={document.name} meta={failure ?? document.stats} />}
     detail={failure && message.status !== "aborted" ? document.errorText || undefined : undefined}
     status={message.status}
     resultPreview={message.resultPreview}
@@ -327,45 +325,31 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
   if (message.kind === "read" && message.document) return <DocumentReadLine message={message} document={message.document} className={className} onExpand={onExpand} />;
   if (message.kind === "read") {
     const failure = getToolFailureLabel(message.status);
-    const text = `Read ${message.filePath}${message.range ? ` ${message.range}` : ""}`;
-    return <ResultPreviewBlock onExpand={onExpand} displayText={text} summaryContent={<ToolSummary action="Read" target={message.filePath} meta={failure ?? message.range} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} onOpenFile={onOpenFile ? () => onOpenFile(message) : undefined} />;
+    const action = toolRowVerb("读取", message.status);
+    const text = `${action} ${message.filePath}${message.range ? ` ${message.range}` : ""}`;
+    return <ResultPreviewBlock onExpand={onExpand} displayText={text} summaryContent={<ToolSummary action={action} target={message.filePath} meta={message.range} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} onOpenFile={onOpenFile ? () => onOpenFile(message) : undefined} />;
   }
 
   if (message.kind === "search") {
     const failure = getToolFailureLabel(message.status);
-    const text = `Searched files ${message.scope ? `${message.scope} ` : ""}for ${message.query}`;
-    return <ResultPreviewBlock onExpand={onExpand} displayText={text} summaryContent={<ToolSummary action="Searched files" target={`${message.scope ? `${message.scope} ` : ""}for ${message.query}`} meta={failure} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
+    const action = toolRowVerb("查找", message.status);
+    const target = scopedTarget(message.query, message.scope);
+    return <ResultPreviewBlock onExpand={onExpand} displayText={`${action} ${target}`} summaryContent={<ToolSummary action={action} target={target} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
   }
 
-  if (message.kind === "grep") {
+  if (message.kind === "grep" || message.kind === "glob") {
     const failure = getToolFailureLabel(message.status);
-    if (failure || message.resultPreview?.length || onExpand) return <ResultPreviewBlock onExpand={onExpand} displayText={`Grep ${message.pattern}${message.scope ? ` in ${message.scope}` : ""}`} summaryContent={<ToolSummary action="Grep" target={`${message.pattern}${message.scope ? ` in ${message.scope}` : ""}`} meta={failure} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
-    return (
-      <OverflowToolLine
-        className={getToolLogLineClass(message.status, className)}
-        status={message.status}
-        text={message.status && message.status !== "running" && message.status !== "completed" ? message.displayText : `Grep ${message.pattern}${message.scope ? ` in ${message.scope}` : ""}`}
-      />
-    );
-  }
-
-  if (message.kind === "glob") {
-    const failure = getToolFailureLabel(message.status);
-    if (failure || message.resultPreview?.length || onExpand) return <ResultPreviewBlock onExpand={onExpand} displayText={`Glob ${message.pattern}${message.scope ? ` in ${message.scope}` : ""}`} summaryContent={<ToolSummary action="Glob" target={`${message.pattern}${message.scope ? ` in ${message.scope}` : ""}`} meta={failure} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
-    return (
-      <OverflowToolLine
-        className={getToolLogLineClass(message.status, className)}
-        status={message.status}
-        text={message.status && message.status !== "running" && message.status !== "completed" ? message.displayText : `Glob ${message.pattern}${message.scope ? ` in ${message.scope}` : ""}`}
-      />
-    );
+    const action = toolRowVerb(message.kind === "grep" ? "搜索" : "查找", message.status);
+    const target = scopedTarget(message.pattern, message.scope);
+    if (failure || message.resultPreview?.length || onExpand) return <ResultPreviewBlock onExpand={onExpand} displayText={`${action} ${target}`} summaryContent={<ToolSummary action={action} target={target} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
+    return <OverflowToolLine className={getToolLogLineClass(message.status, className)} status={message.status} text={`${action} ${target}`} />;
   }
 
   if (message.kind === "web_search") {
     return (
       <WebToolBlock
         onExpand={onExpand}
-        displayText={message.displayText}
+        displayText={webSearchRowText(message)}
         status={message.status}
         resultUrls={message.resultUrls}
         contentPreview={message.contentPreview}
@@ -375,12 +359,12 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
   }
 
   if (message.kind === "media_analysis") {
-    const lineClassName = getToolLogLineClass(message.status, className);
+    const text = `${toolRowVerb("查看图片", message.status)} ${message.mediaName}`;
     return (
-      <div className={lineClassName}>
-        <span {...getToolLogLineTextProps(message.status, message.displayText)}>
-          {message.displayText}
-          {message.status === "running" ? <ToolLogShimmer text={message.displayText} /> : null}
+      <div className={getToolLogLineClass(message.status, className)}>
+        <span {...getToolLogLineTextProps(message.status, text)}>
+          {text}
+          {message.status === "running" ? <ToolLogShimmer text={text} /> : null}
         </span>
       </div>
     );
@@ -390,11 +374,7 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
     const count = message.status === "running"
       ? message.requestedCount
       : message.generatedCount ?? message.requestedCount;
-    const action = message.status === "running"
-      ? "Generate image"
-      : message.status === "failed"
-        ? "Generate image failed"
-        : "Generated image";
+    const action = toolRowVerb("生成图片", message.status);
     const countLabel = message.status === "partial"
       ? `${count}/${message.requestedCount}`
       : String(count);
@@ -411,9 +391,10 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
 
   if (message.kind === "directory_list") {
     const failure = getToolFailureLabel(message.status);
-    const count = message.entryCount !== undefined ? `(${message.entryCount} entries)` : undefined;
-    const text = `Listed ${message.path}${count ? ` ${count}` : ""}`;
-    return <ResultPreviewBlock onExpand={onExpand} displayText={text} summaryContent={<ToolSummary action="Listed" target={message.path} meta={failure ?? count} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
+    const count = message.entryCount !== undefined ? `${message.entryCount} 项` : undefined;
+    const action = toolRowVerb("列出", message.status);
+    const text = `${action} ${message.path}${count ? ` ${count}` : ""}`;
+    return <ResultPreviewBlock onExpand={onExpand} displayText={text} summaryContent={<ToolSummary action={action} target={message.path} meta={count} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
   }
 
   if (message.kind === "delete") {
@@ -422,15 +403,15 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
       <OverflowToolLine
         className={getToolLogLineClass(status, className)}
         status={status}
-        text={message.displayText}
+        text={deleteRowText(message.filePath, status)}
         title={message.filePath}
       />
     );
   }
 
   if (message.kind === "present") {
-    const names = message.files.map((file) => file.path.split(/[\\/]/).pop() || file.path).join(", ");
-    const action = message.status === "running" ? "Presenting" : message.status === "completed" ? "Presented" : "Present failed";
+    const names = message.files.map((file) => file.path.split(/[\\/]/).pop() || file.path).join("、");
+    const action = toolRowVerb("展示", message.status);
     return (
       <OverflowToolLine
         className={getToolLogLineClass(message.status, className)}

@@ -16,20 +16,33 @@ const RUNNING_FLOW_CLASS = "message-flow flex flex-col";
 const DONE_GROUP_CLASS = "tool-activity-done flex flex-col gap-[9px]";
 const TOGGLE_CLASS =
   "tool-activity-toggle inline-flex w-fit items-center gap-1.5 rounded-act-sm border-0 bg-transparent px-[var(--conversation-text-inset)] py-0.5 text-act-sm font-normal leading-5 text-text-muted transition-colors duration-(--motion-base) ease-in-out hover:text-text-main";
+const QUIET_CHEVRON_CLASS = "opacity-0 group-hover/toggle:opacity-100 group-focus-visible/toggle:opacity-100";
 const DONE_FLOW_CLASS = "message-flow flex flex-col";
 
 export function ToolActivityGroup({
   running,
   durationMs,
+  label,
+  open,
+  onToggle,
+  quietChevron = false,
   children,
 }: {
   running: boolean;
   durationMs?: number;
+  /** 折叠头文字；缺省是「工作了 X」。 */
+  label?: string;
+  /** 展开状态由外面管（Space 消息流要在定位时展开）；缺省自己管。 */
+  open?: boolean;
+  onToggle?: () => void;
+  /** 箭头平时只占位，悬停、聚焦、展开时才出现（Space 消息流）。 */
+  quietChevron?: boolean;
   children: ReactNode;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [own, setOwn] = useState(false);
+  const expanded = open ?? own;
 
-  useEffect(() => { setExpanded(false); }, [running]);
+  useEffect(() => { setOwn(false); }, [running]);
 
   if (running) {
     return <div className={RUNNING_FLOW_CLASS}>{children}</div>;
@@ -38,16 +51,16 @@ export function ToolActivityGroup({
   return (
     <div className={DONE_GROUP_CLASS}>
       <button
-        className={TOGGLE_CLASS}
+        className={quietChevron ? `group/toggle ${TOGGLE_CLASS}` : TOGGLE_CLASS}
         type="button"
         aria-expanded={expanded}
-        onClick={() => setExpanded((value) => !value)}
+        onClick={onToggle ?? (() => setOwn((value) => !value))}
       >
-        <span>{formatWorkedDuration(durationMs)}</span>
+        <span>{label ?? formatWorkedDuration(durationMs)}</span>
         {expanded ? (
           <ChevronDown size={15} aria-hidden="true" />
         ) : (
-          <ChevronRight size={15} aria-hidden="true" />
+          <ChevronRight size={15} aria-hidden="true" {...(quietChevron ? { className: QUIET_CHEVRON_CLASS, "data-quiet-chevron": true } : {})} />
         )}
       </button>
       {expanded ? <div className={DONE_FLOW_CLASS}>{children}</div> : null}

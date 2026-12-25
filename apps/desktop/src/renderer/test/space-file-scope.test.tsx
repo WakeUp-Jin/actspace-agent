@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessageBlock, SessionRecord } from "@actspace/shared";
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
 import { SpaceFileScope } from "../components/space/session/SpaceFileScope";
-import { SpaceTurn } from "../components/space/session/SpaceTurn";
+import { useSpaceOpeners } from "../components/space/session/use-space-openers";
+import { TurnPrompt } from "../components/conversation/TurnView";
 import { COORD_TAB } from "../components/space/model/space-selectors";
 import { previewTabsOf, spaceRightPanel } from "../components/space/model/space-right-panel";
 import { panelOf, selectSpaceUi, viewStore } from "../components/space/model/view-store";
@@ -32,6 +33,11 @@ const messages: MessageBlock[] = [
 function Link({ path }: { path: string }) {
   const { openWorkspaceFile } = useWorkspaceFileLinks();
   return <button type="button" onClick={() => openWorkspaceFile(path)}>点开</button>;
+}
+
+function Prompt({ turn }: { turn: ReturnType<typeof groupMessagesIntoTurns>[number] }) {
+  const openers = useSpaceOpeners("ses-space");
+  return <TurnPrompt turn={turn} editable={false} sessionId="ses-space" onOpenAttachmentPreview={openers.openAttachment} />;
 }
 
 function renderScope(children: React.ReactNode, sessionId = "ses-space", session = record("/space/root")) {
@@ -77,7 +83,7 @@ describe("SpaceFileScope", () => {
   it("点自己发的图片附件：开这个标签的预览标签", async () => {
     bridge();
     const [turn] = groupMessagesIntoTurns(messages);
-    renderScope(<SpaceTurn turn={turn!} isActive={false} isLatest sessionId="ses-space" setTurnElement={() => undefined} />);
+    renderScope(<Prompt turn={turn!} />);
     await userEvent.click(screen.getByRole("button", { name: /shot\.png/ }));
     expect(previewTabsOf(opened())).toEqual([expect.objectContaining({ kind: "image", title: "shot.png" })]);
     expect(panelOf(selectSpaceUi(viewStore.getState(), SPACE), COORD_TAB).active).toBe("preview:composer-attachment:att_2");

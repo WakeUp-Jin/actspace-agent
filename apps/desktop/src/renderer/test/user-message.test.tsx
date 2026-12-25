@@ -236,7 +236,7 @@ describe("UserMessage", () => {
       />,
     );
 
-    const previewButton = screen.getByRole("button", { name: "Preview message image reference.png" });
+    const previewButton = screen.getByRole("button", { name: "预览图片 reference.png" });
     expect(previewButton).toHaveStyle({ backgroundImage: 'url("data:image/png;base64,preview")' });
 
     await user.click(previewButton);
@@ -269,7 +269,7 @@ describe("UserMessage", () => {
       />,
     );
 
-    const previewButton = await screen.findByRole("button", { name: "Preview message image reference.png" });
+    const previewButton = await screen.findByRole("button", { name: "预览图片 reference.png" });
     expect(readSessionArtifact).toHaveBeenCalledWith({ sessionId: "session-1", artifactPath: "attachment-1" });
     expect(previewButton).toHaveStyle({ backgroundImage: 'url("data:image/png;base64,persisted")' });
     expect(previewButton).not.toBeDisabled();

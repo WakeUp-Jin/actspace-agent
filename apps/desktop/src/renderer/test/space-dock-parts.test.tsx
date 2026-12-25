@@ -300,11 +300,11 @@ describe("StatusPills", () => {
     <StatusPills spaceId="spc_1" currentTab={COORD_TAB} awaitingCount={0} trayOpen={false} onToggleTray={vi.fn()} {...props} />,
   );
 
-  it("按出错、工作中、有结果、空闲计数；0、已停下、停住不出", () => {
+  it("按出错、运行中、有结果、空闲计数；0、已停下、停住不出", () => {
     detail = makeDetail("working", [["a", "working"], ["b", "error"], ["c", "stopped"], ["d", "halted"], ["e", "idle"], ["f", "has-result"]]);
     pills();
     const names = screen.getAllByRole("button").map((button) => button.textContent);
-    expect(names).toEqual(["1 出错", "2 工作中", "1 有结果", "1 空闲"]);
+    expect(names).toEqual(["1 出错", "2 运行中", "1 有结果", "1 空闲"]);
   });
 
   it("「等你决定」数量由调用方给，0 不显示，点击开关托盘并带 aria-expanded", async () => {
@@ -332,7 +332,7 @@ describe("StatusPills", () => {
     const user = userEvent.setup();
     pills({ currentTab: "a" });
     act(() => { viewStore.getState(); });
-    await user.click(screen.getByRole("button", { name: /1 工作中/ }));
+    await user.click(screen.getByRole("button", { name: /1 运行中/ }));
     const state = viewStore.getState();
     expect(state.panelOpen).toBe(true);
     expect(panelOf(selectSpaceUi(state, "spc_1"), "a").active).toBe("members");

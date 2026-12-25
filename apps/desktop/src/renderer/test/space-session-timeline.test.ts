@@ -1,121 +1,243 @@
 import { describe, expect, it } from "vitest";
-import type { ConversationTurn } from "../components/conversation/turns";
+import type { BoardTask, MessageBlock, SpaceMessageIndexEntry, SpaceParty } from "@actspace/shared";
+import { groupMessagesIntoTurns } from "../components/conversation/turns";
 import type { SpaceEvent } from "../components/space/model/space-selectors";
-import { DIVIDER_GAP_MS, buildTimeline, dividerText, joinsPreviousRow, mergeTimeline, turnTime, withDividers, type TimelineItem } from "../components/space/session/space-timeline";
+import {
+  DIVIDER_GAP_MS, buildStream, buildTurnEntries, dividerText, eventItems, locateEvent, matchSpaceTools, processSummary,
+  type TrafficItem, type TurnCache, type ViewItem,
+} from "../components/space/session/space-timeline";
 
 const T0 = Date.parse("2026-12-04T10:00:00.000Z");
-const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
-const turn = (id: string, minutes: number | null): ConversationTurn =>
-  ({ id, user: minutes === null ? null : { createdAt: at(minutes) }, messages: [] }) as unknown as ConversationTurn;
-const event = (key: string, minutes: number): SpaceEvent => ({ key, at: at(minutes), involves: [], type: "join", member: {} }) as unknown as SpaceEvent;
-const kinds = (items: readonly TimelineItem[]) => items.map((item) => `${item.kind}:${item.key}`);
+const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
+const COORD: SpaceParty = { kind: "coordinator" };
+const FE: SpaceParty = { kind: "agent", agentId: "fe" };
+const BE: SpaceParty = { kind: "agent", agentId: "be" };
+const NAMES: Record<string, string> = { coordinator: "协调 Agent", fe: "前端", be: "后端" };
 
-describe("turnTime", () => {
-  it("用户消息、通知行、第一条消息，依次取", () => {
-    expect(turnTime(turn("a", 5))).toBe(at(5));
-    expect(turnTime({ id: "b", user: null, notice: { createdAt: "N" }, messages: [{ createdAt: "M" }] } as unknown as ConversationTurn)).toBe("N");
-    expect(turnTime({ id: "c", user: null, messages: [{ createdAt: "M" }] } as unknown as ConversationTurn)).toBe("M");
-    expect(turnTime({ id: "d", user: null, messages: [] } as unknown as ConversationTurn)).toBeUndefined();
+const user = (id: string, s: number): MessageBlock => ({ kind: "user", id, content: "做吧", createdAt: at(s) });
+const say = (id: string, s: number, content = "话"): MessageBlock => ({ kind: "assistant", id, content, createdAt: at(s) });
+const think = (id: string, s: number): MessageBlock => ({ kind: "thinking", id, content: "想", createdAt: at(s) }) as MessageBlock;
+const bash = (id: string, s: number): MessageBlock => ({ kind: "bash", id, command: "ls", status: "completed", createdAt: at(s) }) as unknown as MessageBlock;
+const read = (id: string, s: number): MessageBlock => ({ kind: "read", id, filePath: "a", createdAt: at(s) }) as unknown as MessageBlock;
+const tool = (id: string, s: number, space?: Record<string, string>, extra: Record<string, unknown> = {}): MessageBlock =>
+  ({ kind: "tool", id, title: "工具", content: "", createdAt: at(s), ...(space ? { space } : {}), ...extra }) as unknown as MessageBlock;
+const report = (id: string, s: number, text = "汇报") => tool(id, s, { tool: "report_to_user", text });
+
+const entry = (id: string, s: number, extra: Partial<SpaceMessageIndexEntry> = {}): SpaceMessageIndexEntry =>
+  ({ seq: 1, id, at: at(s), kind: "agent", from: FE, to: [COORD], preview: "内容", ...extra });
+const mail = (id: string, s: number, extra: Partial<SpaceMessageIndexEntry> = {}): SpaceEvent =>
+  ({ key: `msg:${id}`, at: at(s), involves: [], type: "mail", entry: entry(id, s, extra) });
+const out = (id: string, s: number, extra: Partial<SpaceMessageIndexEntry> = {}) => mail(id, s, { from: COORD, to: [FE], ...extra });
+const task = (id: string, s: number, assignee = "fe"): SpaceEvent =>
+  ({ key: `task:${id}`, at: at(s), involves: [], type: "dispatch", task: { id, title: `任务${id}`, assignee } as BoardTask });
+const join = (id: string, s: number): SpaceEvent => ({ key: `join:${id}`, at: at(s), involves: [], type: "join", member: { agentId: id, name: NAMES[id] } as never });
+const keep = (): SpaceEvent => ({ key: "keep:fe", at: "9999-12-31T23:59:59.999Z", involves: [], type: "keep", agentId: "fe", state: "pending" });
+
+type Options = { tab?: string; mode?: "balanced" | "detailed"; active?: boolean; previous?: TurnCache; unsent?: (item: TrafficItem) => boolean };
+function build(messages: MessageBlock[], events: SpaceEvent[] = [], { tab = "coordinator", mode = "balanced", active = false, previous = new Map(), unsent = () => false }: Options = {}) {
+  const turns = groupMessagesIntoTurns(messages, { hideSpaceNotices: true });
+  const entries = buildTurnEntries(previous, turns, { activeId: active ? turns.at(-1)?.id ?? null : null, coordinator: tab === "coordinator", timeOf: (message) => message.createdAt });
+  const tools = [...entries.values()].flatMap((turn) => turn.tools);
+  const matches = matchSpaceTools(tools, events, tab, (key) => NAMES[key]);
+  const items = buildStream({ turns: entries, events: eventItems(events, tab, new Map()), replaced: matches.replaced, coordinator: tab === "coordinator", mode, unsent });
+  return { items, entries, matches };
+}
+
+const shape = (item: ViewItem): string => {
+  if (item.kind === "traffic") return `traffic:${item.key}`;
+  if (item.kind === "report") return `report:${item.message.content}`;
+  if (item.kind === "process" || item.kind === "block") return `${item.kind}:${item.message.id}`;
+  if ("items" in item) return `${item.kind}(${(item.items as readonly ViewItem[]).map(shape).join(",")})`;
+  return item.kind;
+};
+const shapes = (items: readonly ViewItem[]) => items.filter((item) => item.kind !== "divider").map(shape);
+
+describe("按真实时间穿插", () => {
+  it("一轮内按每条的时间切开，信不沉到整轮后面", () => {
+    const { items } = build([user("u", 0), bash("b1", 1), bash("b2", 30), report("r", 40)], [mail("m1", 10)], { mode: "detailed" });
+    expect(shapes(items)).toEqual(["prompt", "process:b1", "traffic:msg:m1", "process:b2", "report:汇报"]);
+  });
+
+  it("外部事件的回复按回复自己的时间单独占一行", () => {
+    const external: SpaceEvent = { key: "msg:x", at: at(1), involves: [], type: "external", entry: entry("x", 1, { kind: "external" }), reply: entry("p", 20, { kind: "reply" }) };
+    expect(shapes(build([], [external, mail("m", 10)]).items)).toEqual(["traffic:msg:x", "traffic:msg:m", "traffic:msg:p"]);
+  });
+
+  it("历史轮次沿用原对象，只重算变化的那轮", () => {
+    const first = [user("u1", 0), report("r1", 1), user("u2", 10), say("a", 11, "在写")];
+    const before = build(first, [], { active: true });
+    const after = build([...first.slice(0, 3), say("a", 11, "正在写")], [], { active: true, previous: before.entries });
+    const [h1, l1] = [...before.entries.values()];
+    const [h2, l2] = [...after.entries.values()];
+    expect(h2).toBe(h1);
+    expect(l2).not.toBe(l1);
   });
 });
 
-describe("mergeTimeline", () => {
-  it("按时间合并轮次和块；同一时刻轮次在块前面", () => {
-    const items = mergeTimeline([turn("t1", 0), turn("t2", 10), turn("t3", 20)], [event("e1", 5), event("e2", 10), event("e3", 30)]);
-    expect(kinds(items)).toEqual(["turn:turn:t1", "event:event:e1", "turn:turn:t2", "event:event:e2", "turn:turn:t3", "event:event:e3"]);
+describe("汇报", () => {
+  it("用过 report_to_user：多次汇报各按时间排，其他文字算过程", () => {
+    const { items } = build([user("u", 0), report("r1", 1, "开始了"), say("a", 2, "旁白"), report("r2", 3, "做完了"), say("b", 4, "收尾")], [], { mode: "detailed" });
+    expect(shapes(items)).toEqual(["prompt", "report:开始了", "process:a", "report:做完了", "process:b", "tail"]);
   });
 
-  it("只有一边时原样输出；都没有是空", () => {
-    expect(kinds(mergeTimeline([turn("t", 0)], []))).toEqual(["turn:turn:t"]);
-    expect(kinds(mergeTimeline([], [event("e", 0)]))).toEqual(["event:event:e"]);
-    expect(mergeTimeline([], [])).toEqual([]);
+  it("汇报完又用普通文字复述的不画，流式时也不闪出来；内容不同的照旧算过程", () => {
+    const head = [user("u", 0), report("r", 1, "已完成：**前端** 交付 `a.png`。\n两人已核对。")];
+    for (const content of ["已完成：**前端**", "已完成：**前端** 交付 `a.png`。 两人已核对。"]) {
+      expect(shapes(build([...head, say("a", 2, content)], [], { active: true, mode: "detailed" }).items)).toEqual(["prompt", expect.stringMatching(/^report:/)]);
+    }
+    const done = build([...head, say("a", 2, "已完成：**前端** 交付 `a.png`。两人已核对。")], [], { mode: "detailed" });
+    expect(done.items.at(-1)).toMatchObject({ kind: "report", last: true, tail: true });
+    expect(shapes(build([...head, say("a", 2, "等两人回报。")], [], { mode: "detailed" }).items)).toContain("process:a");
   });
 
-  it("轮次没有时间时沿用上一轮的时间（正在流式的最后一轮）", () => {
-    const items = mergeTimeline([turn("t1", 0), turn("t2", null)], [event("e1", 5)]);
-    expect(items.find((item) => item.key === "turn:t2")?.at).toBe(at(0));
-    expect(kinds(items)).toEqual(["turn:turn:t1", "turn:turn:t2", "event:event:e1"]);
+  it("没用过时最后一段文字兜底，即使后面还有工具；失败的汇报不算", () => {
+    const failed = tool("f", 2, { tool: "report_to_user", text: "x" }, { isError: true });
+    const { items } = build([user("u", 0), say("a", 1, "前"), failed, say("b", 3, "后"), bash("c", 4)], [], { mode: "detailed" });
+    expect(shapes(items)).toEqual(["prompt", "process:a", "process:f", "report:后", "process:c", "tail"]);
+  });
+
+  it("流式时末尾文字先当正文，后面接了工具就收进过程", () => {
+    expect(shapes(build([user("u", 0), say("a", 1, "先说")], [], { active: true, mode: "detailed" }).items)).toEqual(["prompt", "report:先说"]);
+    expect(shapes(build([user("u", 0), say("a", 1, "先说"), bash("b", 2)], [], { active: true, mode: "detailed" }).items)).toEqual(["prompt", "process:a", "process:b"]);
+  });
+
+  it("后台命令通知和模型等待提示不画；只有标点的文字不画", () => {
+    const notice = { kind: "background_notice", id: "n", taskKind: "bash", taskId: "t", content: "", createdAt: at(2), opensTurn: false } as unknown as MessageBlock;
+    const waiting = { kind: "status", id: "model-wait", content: "正在运行", createdAt: at(3) } as unknown as MessageBlock;
+    expect(shapes(build([user("u", 0), bash("b", 1), notice, say("dot", 2, "."), waiting], [], { mode: "detailed" }).items)).toEqual(["prompt", "process:b"]);
   });
 });
 
-describe("待处理卡的哨兵时间", () => {
-  // 待处理卡的哨兵时间用四位年份的 ISO 串（见 space-selectors.ts）；用 Date 的极限值会以 "+" 开头，字符串比较时排到最前。
-  it("mergeTimeline：待处理卡（远未来时间）排在所有轮次后面", () => {
-    const pending = { ...event("keep:x", 0), at: "9999-12-31T23:59:59.999Z" };
-    expect(kinds(mergeTimeline([turn("t1", 0), turn("t2", 10)], [pending]))).toEqual(["turn:turn:t1", "turn:turn:t2", "event:event:keep:x"]);
+describe("工具行和 Space 记录对应", () => {
+  const sent = tool("s", 10, { tool: "message_agents", text: "开工", messageId: "m1" });
+
+  it("成功的调用由 Space 行代表，全文来自调用；失败的保留工具行", () => {
+    const ok = build([user("u", 0), sent], [out("m1", 9)], { mode: "detailed" });
+    expect(shapes(ok.items)).toEqual(["prompt", "traffic:msg:m1"]);
+    expect(ok.matches.texts.get("m1")).toBe("开工");
+    const failed = tool("s", 10, { tool: "message_agents", text: "开工" }, { status: "failed" });
+    expect(shapes(build([user("u", 0), failed], [out("m1", 9, { preview: "开工" })], { mode: "detailed" }).items)).toEqual(["prompt", "traffic:msg:m1", "process:s"]);
+  });
+
+  it("没有消息编号时按正文、收件人和时间认，一对一，不重复也不丢", () => {
+    const long = "长".repeat(100);
+    const call = (id: string, s: number, title: string) => tool(id, s, { tool: "message_agents", text: long }, { title });
+    const preview = "长".repeat(80);
+    const { items } = build([user("u", 0), call("s1", 5, "发消息给 后端"), call("s2", 6, "发消息给 前端"), call("s3", 7, "发消息给 前端")], [
+      out("m1", 4, { preview, to: [FE] }), out("m2", 5, { preview, to: [BE] }),
+    ], { mode: "detailed" });
+    expect(shapes(items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2", "process:s3"]);
+  });
+
+  it("标题里写的是成员 id、或收件人超过 3 个时同样认得出", () => {
+    const call = (id: string, s: number, title: string, text: string) => tool(id, s, { tool: "message_agents", text }, { title });
+    const many: SpaceParty[] = [FE, BE, { kind: "agent", agentId: "te" }, { kind: "agent", agentId: "doc" }];
+    const { items } = build([user("u", 0), call("s1", 5, "发消息给 fe", "一"), call("s2", 7, "发消息给 fe、be、te 等 4 位", "二")], [
+      out("m1", 4, { preview: "一" }), out("m2", 6, { preview: "二", to: many }),
+    ], { mode: "detailed" });
+    expect(shapes(items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2"]);
+  });
+
+  it("派活、加成员、回复外部；旧会话没有 space 字段时保留工具行", () => {
+    const external: SpaceEvent = { key: "msg:x", at: at(1), involves: [], type: "external", entry: entry("x", 1, { kind: "external" }), reply: entry("p", 8, { kind: "reply", eventId: "e" }) };
+    const calls = [tool("j", 3, { tool: "add_member" }, { title: "添加成员 前端" }), tool("a", 5, { tool: "assign_task", taskId: "T1" }), tool("a2", 7, { tool: "assign_task" }, { title: "派活 任务T2" }), tool("p", 9, { tool: "reply_external", eventId: "e", text: "好的" })];
+    const events = [external, join("fe", 2), task("T1", 4), task("T2", 6)];
+    expect([...build([user("u", 0), ...calls], events).matches.replaced].map((item) => item.message.id).sort()).toEqual(["a", "a2", "j", "p"]);
+    const old = build([user("u", 0), tool("old", 5)], [task("T1", 4)], { mode: "detailed" });
+    expect(shapes(old.items)).toEqual(["prompt", "dispatches(dispatch)", "process:old"]);
   });
 });
 
-describe("withDividers", () => {
-  it("第一块前面一定有分隔；间隔不到 30 分钟不加，满 30 分钟加", () => {
+describe("来往多了收成一行（均衡、协调标签）", () => {
+  const mails = (...seconds: number[]) => seconds.map((s) => mail(`m${s}`, s));
+
+  it("超过 3 条才收；一来一回算两条", () => {
+    expect(shapes(build([user("u", 0), report("r", 9)], mails(1, 2, 3)).items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2", "traffic:msg:m3", "report:汇报"]);
+    const events = [out("o1", 1), mail("i1", 2), out("o2", 3), mail("i2", 4)];
+    expect(shapes(build([user("u", 0), report("r", 9)], events).items)).toEqual(["prompt", "fold(traffic:msg:o1,traffic:msg:i1,traffic:msg:o2,traffic:msg:i2)", "report:汇报"]);
+  });
+
+  it("最后一段还没汇报时留最新 3 条和它们之后的过程；汇报出现后整段收起，键不变", () => {
+    const events = mails(1, 2, 3, 4, 5);
+    const open = build([user("u", 0), bash("b", 6)], events, { active: true });
+    expect(shapes(open.items)).toEqual(["prompt", "fold(traffic:msg:m1,traffic:msg:m2)", "traffic:msg:m3", "traffic:msg:m4", "traffic:msg:m5", "process:b"]);
+    const closed = build([user("u", 0), bash("b", 6), report("r", 7)], events);
+    expect(closed.items.find((item) => item.kind === "fold")?.key).toBe(open.items.find((item) => item.kind === "fold")?.key);
+    expect(shapes(closed.items)[1]).toContain("process:b");
+  });
+
+  it("轮尾不断开一段来往：汇报后面还有过程时，最后一段仍留最新 3 条", () => {
+    const { items } = build([report("r", 0), bash("b", 9)], mails(1, 2, 3, 4, 5));
+    expect(shapes(items)).toEqual(["report:汇报", "fold(traffic:msg:m1,traffic:msg:m2)", "traffic:msg:m3", "traffic:msg:m4", "traffic:msg:m5", "process:b", "tail"]);
+  });
+
+  it("后面只剩待处理的卡仍算没汇报；你说的话、加入、派活会断开", () => {
+    expect(shapes(build([], [...mails(1, 2, 3, 4), keep()]).items)).toEqual(["fold(traffic:msg:m1)", "traffic:msg:m2", "traffic:msg:m3", "traffic:msg:m4", "card"]);
+    for (const breaker of [join("fe", 3), task("T1", 3)]) {
+      expect(build([], [...mails(1, 2), breaker, ...mails(4, 5)]).items.some((item) => item.kind === "fold")).toBe(false);
+    }
+    expect(build([user("u", 3)], mails(1, 2, 4, 5)).items.some((item) => item.kind === "fold")).toBe(false);
+  });
+
+  it("后面停着一个待批准的工具行时仍算没汇报", () => {
+    const pending = tool("p", 9, undefined, { status: "pending" });
+    const { items } = build([user("u", 0), pending], mails(1, 2, 3, 4, 5));
+    expect(shapes(items)).toEqual(["prompt", "fold(traffic:msg:m1,traffic:msg:m2)", "traffic:msg:m3", "traffic:msg:m4", "traffic:msg:m5", "block:p"]);
+  });
+
+  it("摘要带步骤计数和成员；没发出去的单独列出；详细和成员标签不收", () => {
+    const events = mails(1, 2, 3, 4);
+    const messages = [bash("b1", 5), bash("b2", 6), read("f", 7), report("r", 8)];
+    const fold = build(messages, events).items.find((item) => item.kind === "fold");
+    expect(fold).toMatchObject({ summary: { messages: 4, process: "运行 2 条命令，读取 1 个文件", members: ["fe"] } });
+    const unsent = build(messages, events, { unsent: (item) => item.key === "msg:m2" }).items.find((item) => item.kind === "fold");
+    expect(unsent?.kind === "fold" && unsent.unsent.map((item) => item.key)).toEqual(["msg:m2"]);
+    expect(build(messages, events, { mode: "detailed" }).items.some((item) => item.kind === "fold")).toBe(false);
+    expect(build(messages, events, { tab: "fe" }).items.some((item) => item.kind === "fold")).toBe(false);
+  });
+});
+
+describe("过程收起", () => {
+  it("均衡协调：连续几步一行；只有一步直接写；详细平铺", () => {
+    const messages = [user("u", 0), think("t", 1), bash("b", 2), report("r", 3), bash("c", 4), report("r2", 5)];
+    expect(shapes(build(messages).items)).toEqual(["prompt", "process-group(process:t,process:b)", "report:汇报", "process:c", "report:汇报"]);
+    expect(shapes(build(messages, [], { mode: "detailed" }).items)).toEqual(["prompt", "process:t", "process:b", "report:汇报", "process:c", "report:汇报"]);
+    expect(processSummary([think("t", 0)])).toBe("");
+  });
+
+  it("成员：运行中平铺，结束收成一段（中途的来往在里面），回复和任务卡在外面", () => {
+    const messages = [bash("b1", 2), bash("b2", 6), say("a", 8, "回复")];
+    const events = [task("T1", 1), mail("m", 4, { from: COORD, to: [FE] })];
+    expect(shapes(build(messages, events, { tab: "fe", active: true }).items)).toEqual(["task", "process:b1", "traffic:msg:m", "process:b2", "report:回复"]);
+    const done = build(messages, events, { tab: "fe" }).items;
+    expect(shapes(done)).toEqual(["task", "worked(process:b1,traffic:msg:m,process:b2)", "report:回复"]);
+    expect(done.find((item) => item.kind === "worked")).toMatchObject({ durationMs: 6000 });
+  });
+});
+
+describe("时间分隔和定位", () => {
+  it("第一块前面、满 30 分钟处加分隔；待处理卡不参与", () => {
     expect(DIVIDER_GAP_MS).toBe(30 * 60_000);
-    const merged = mergeTimeline([], [event("a", 0), event("b", 29), event("c", 58), event("d", 88)]);
-    expect(kinds(withDividers(merged))).toEqual([
-      "divider:divider:event:a", "event:event:a", "event:event:b", "event:event:c", "divider:divider:event:d", "event:event:d",
-    ]);
+    const { items } = build([], [mail("a", 0), mail("b", 1799), mail("c", 3599), keep()]);
+    expect(items.map((item) => item.kind)).toEqual(["divider", "traffic", "traffic", "divider", "traffic", "card"]);
   });
 
-  it("间隔刚好 30 分钟加分隔", () => {
-    const items = withDividers(mergeTimeline([], [event("a", 0), event("b", 30)]));
-    expect(kinds(items)).toEqual(["divider:divider:event:a", "event:event:a", "divider:divider:event:b", "event:event:b"]);
+  it("定位到收起行里的一条：先展开它；派活信跳到派活行", () => {
+    const { items } = build([report("r", 9)], mails(1, 2, 3, 4));
+    const fold = items.find((item) => item.kind === "fold");
+    expect(locateEvent(items, "msg:m2")).toEqual({ domKey: "msg:m2", open: [fold?.key] });
+    const dispatched = build([], [task("T1", 1)]).items;
+    expect(locateEvent(dispatched, "task:T1")).toEqual({ domKey: "task:T1", open: ["dispatches:task:T1"] });
+    expect(locateEvent(dispatched, "msg:none")).toBeNull();
   });
 
-  it("跨天即使间隔不到 30 分钟也加分隔", () => {
-    const late = (day: number, minute: number) => new Date(2026, 11, day, 23, minute).toISOString();
-    const a = { ...event("a", 0), at: late(4, 50) };
-    const b = { ...event("b", 0), at: new Date(2026, 11, 5, 0, 5).toISOString() };
-    expect(kinds(withDividers(mergeTimeline([], [a, b])))).toEqual(["divider:divider:event:a", "event:event:a", "divider:divider:event:b", "event:event:b"]);
-  });
-
-  it("跳过远未来哨兵时间：不加分隔，也不影响后面的间隔判断", () => {
-    const far = { ...event("keep", 0), at: new Date(Date.UTC(5000, 0, 1)).toISOString() };
-    const items = withDividers([
-      ...mergeTimeline([], [event("a", 0), event("b", 5)]),
-      { kind: "event", key: "event:keep", at: far.at, event: far },
-    ]);
-    expect(kinds(items)).toEqual(["divider:divider:event:a", "event:event:a", "event:event:b", "event:event:keep"]);
-  });
-
-  it("无法解析的时间不加分隔", () => {
-    const bad = { ...event("x", 0), at: "not-a-date" };
-    expect(kinds(withDividers(mergeTimeline([], [bad])))).toEqual(["event:event:x"]);
-  });
-
-  it("buildTimeline = 合并后加分隔", () => {
-    expect(kinds(buildTimeline([turn("t", 0)], [event("e", 45)]))).toEqual([
-      "divider:divider:turn:t", "turn:turn:t", "divider:divider:event:e", "event:event:e",
-    ]);
-  });
-});
-
-describe("dividerText", () => {
-  const now = new Date(2026, 11, 4, 15, 30).getTime();
-  const local = (y: number, m: number, d: number, h: number, min: number) => new Date(y, m - 1, d, h, min).toISOString();
-
-  it("今天 / 昨天 / 更早的日期，时间补零", () => {
-    expect(dividerText(local(2026, 12, 4, 9, 5), now)).toBe("今天 09:05");
-    expect(dividerText(local(2026, 12, 3, 23, 59), now)).toBe("昨天 23:59");
-    expect(dividerText(local(2026, 12, 1, 14, 0), now)).toBe("12月1日 14:00");
-    expect(dividerText(local(2025, 1, 2, 8, 7), now)).toBe("1月2日 08:07");
-  });
-
-  it("无法解析的时间给空串", () => {
+  it("分隔文字：今天、昨天、日期", () => {
+    const now = new Date(2026, 11, 4, 15, 30).getTime();
+    expect(dividerText(new Date(2026, 11, 4, 9, 5).toISOString(), now)).toBe("今天 09:05");
+    expect(dividerText(new Date(2026, 11, 3, 23, 59).toISOString(), now)).toBe("昨天 23:59");
+    expect(dividerText(new Date(2026, 11, 1, 14, 0).toISOString(), now)).toBe("12月1日 14:00");
     expect(dividerText("oops", now)).toBe("");
   });
-});
 
-describe("joinsPreviousRow（连续派活行挨在一起）", () => {
-  const dispatch = (key: string, minutes: number): SpaceEvent => ({ key, at: at(minutes), involves: [], type: "dispatch", task: {} }) as unknown as SpaceEvent;
-  const [d1, d2, j, t] = [
-    ...mergeTimeline([], [dispatch("task:T1", 0), dispatch("task:T2", 1), event("join:a", 2)]),
-    ...mergeTimeline([turn("t1", 5)], []),
-  ] as [TimelineItem, TimelineItem, TimelineItem, TimelineItem];
-
-  it("前一项和这一项都是派活才挨在一起", () => {
-    expect(joinsPreviousRow(d1, d2)).toBe(true);
-    expect(joinsPreviousRow(undefined, d1)).toBe(false);
-    expect(joinsPreviousRow(d2, j)).toBe(false);
-    expect(joinsPreviousRow(j, d1)).toBe(false);
-    expect(joinsPreviousRow(d1, t)).toBe(false);
-  });
+  function mails(...seconds: number[]) { return seconds.map((s) => mail(`m${s}`, s)); }
 });

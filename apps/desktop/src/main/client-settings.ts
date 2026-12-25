@@ -8,7 +8,7 @@ import type { DesktopRpc } from "./service";
 
 function defaults(): ClientSettingsSnapshot {
   return { version: 4, revision: randomUUID(), settings: { version: 4, general: {
-    performanceMonitoring: false, showTurnCodeChanges: true, simplifyThinking: true,
+    performanceMonitoring: false, showTurnCodeChanges: true, simplifyThinking: true, spaceMessageFlow: "balanced",
     englishLearning: { lastSessionId: null },
     shortcuts: { quickOpen: { enabled: true, accelerator: DEFAULT_QUICK_OPEN_ACCELERATOR, target: { kind: "automatic" } } },
   }, tools: { showFileChangeStats: true }, activity: {

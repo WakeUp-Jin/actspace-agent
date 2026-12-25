@@ -3,7 +3,7 @@ import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { ChevronRight } from "lucide-react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { blockCallId, itemBlocks, type TranscriptItem } from "../../sessions/transcript-model";
-import { workedMs, type Turn } from "../../sessions/turn-model";
+import { reportText, workedMs, type Turn } from "../../sessions/turn-model";
 import { Pressable } from "../../ui/Pressable";
 import { cn } from "../../ui/cn";
 import { AssistantText } from "./blocks/AssistantText";
@@ -22,7 +22,7 @@ function BlockView({ block }: { readonly block: MessageBlock }) {
   switch (block.kind) {
     case "user": return <UserBubble block={block} />;
     case "assistant": return <AssistantText content={block.content} />;
-    case "thinking": return <ThinkingRow title={block.title} content={block.content} running={block.status === "running"} />;
+    case "thinking": return <ThinkingRow content={block.content} running={block.status === "running"} />;
     case "edit_diff":
     case "write_diff": return <EditLine block={block} />;
     case "todo": return <TodoCard todos={block.todos} completedCount={block.completedCount} />;
@@ -30,14 +30,18 @@ function BlockView({ block }: { readonly block: MessageBlock }) {
     case "background_notice": return block.taskKind === "agent_message" ? <SubagentLetter block={block} /> : <EventRow block={block} />;
     case "status":
     case "context_compaction": return <EventRow block={block} />;
-    default: return <GenericToolRow block={block} />;
+    default: {
+      const report = reportText(block);
+      return report ? <AssistantText content={report} /> : <GenericToolRow block={block} />;
+    }
   }
 }
 
 // 单行过程（工具行、思考）之间 6px，其余块之间 14px。
 const LINE_KINDS: ReadonlySet<string> = new Set(["assistant", "todo", "error", "status", "context_compaction", "background_notice", "user"]);
-const isLine = (item: TranscriptItem) => item.type === "explore" || !LINE_KINDS.has(item.block.kind);
-const isLetter = (item: TranscriptItem) => item.type === "block" && item.block.kind === "background_notice" && item.block.taskKind === "agent_message";
+const isLine = (item: TranscriptItem) => item.type === "explore" || (!LINE_KINDS.has(item.block.kind) && !reportText(item.block));
+// 来信卡片和汇报正文不收进过程折叠。
+const isKeptOut = (item: TranscriptItem) => item.type === "block" && ((item.block.kind === "background_notice" && item.block.taskKind === "agent_message") || reportText(item.block) !== undefined);
 
 export function ItemView({ item }: { readonly item: TranscriptItem }) {
   if (item.type === "explore") return <ToolGroup group="read" blocks={item.blocks} />;
@@ -69,9 +73,9 @@ export function TurnView({ turn, active, approvalsByCall, renderApproval, settle
   const isPending = (id: string | null): id is string => id !== null && approvalsByCall.has(id) && !settled?.has(id);
   const hasApprovals = turn.process.some(item => itemBlocks(item).some(block => isPending(blockCallId(block))));
   const folded = !active && !hasApprovals && turn.process.length > 0 && turn.reply.length > 0;
-  // 折叠后来信卡片不收进「工作了…」，排在过程后、回复前（与桌面端一致）。
-  const letters = folded ? turn.process.filter(isLetter) : [];
-  const processItems = letters.length ? turn.process.filter(item => !isLetter(item)) : turn.process;
+  // 折叠后来信卡片和汇报正文不收进「工作了…」，排在过程后、回复前（与桌面端一致）。
+  const letters = folded ? turn.process.filter(isKeptOut) : [];
+  const processItems = letters.length ? turn.process.filter(item => !isKeptOut(item)) : turn.process;
   const callIds = useMemo(() => new Set([...approvalsByCall.keys()].filter(id => !settled?.has(id))), [approvalsByCall, settled]);
   const settledAfter = (blocks: readonly MessageBlock[]) => blocks.flatMap(block => { const id = blockCallId(block); return id !== null && settled?.has(id) ? approvalsByCall.get(id) ?? [] : []; }).map(request => <div key={request.requestId}>{renderApproval(request)}</div>);
   const rows = useMemo(() => buildProcessRows(processItems, callIds), [processItems, callIds]);

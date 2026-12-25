@@ -287,7 +287,20 @@ export type ToolUiPreview =
   | BashPreview
   | AgentToolPreview
   | TodoUiPreview
-  | { kind: "generic"; title: string; content: string; artifacts?: ToolArtifact[]; subagentLink?: SubagentToolLink; computerUse?: ComputerUseToolPreview };
+  | { kind: "generic"; title: string; content: string; artifacts?: ToolArtifact[]; subagentLink?: SubagentToolLink; computerUse?: ComputerUseToolPreview; space?: SpaceToolFields };
+
+/**
+ * Space 工具的结构化字段，只有 Space 工具带。旧会话可能缺任意字段。
+ * `text` 是 `report_to_user`、`message_agents`、`reply_external` 的参数原文，不截断。
+ */
+export type SpaceToolFields = { tool: string; text?: string; messageId?: string; taskId?: string; eventId?: string };
+
+const withoutSpaces = (text: string) => text.replace(/\s+/g, "");
+/** 这段普通文字是不是在复述某次 `report_to_user`：忽略空白后等于汇报或是它的开头（流式时逐字长出来，一直不画）。 */
+export function repeatsReport(text: string, reports: readonly string[]): boolean {
+  const said = withoutSpaces(text);
+  return said !== "" && reports.some((report) => withoutSpaces(report).startsWith(said));
+}
 
 /** `send_message` 与停止子智能体的 `task_stop`（老会话 `interrupt_agent`）行：动词加目标子智能体，点目标名打开它（front-子Agent与后台任务规范.md §2.1）。 */
 export type SubagentToolLink = { agentId: string; verb: string; target: string };

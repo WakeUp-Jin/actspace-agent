@@ -165,7 +165,7 @@ it("a coordinator messages a cold Worker; the Worker runs on its own harness and
 const BOARD_WORKER_NOTE = "三条要点已写好";
 const BOARD_NOTICE_TEXT = "README 要点整理完毕，可以查收";
 const PLAIN_MODEL = "test:plain-model";
-const SPACE_TOOL_NAMES_ALL = ["message_agents", "add_member", "suggest_keep", "board_read", "board_update", "assign_task", "reply_external", "propose_subscription", "session_history"];
+const SPACE_TOOL_NAMES_ALL = ["message_agents", "add_member", "report_to_user", "suggest_keep", "board_read", "board_update", "assign_task", "reply_external", "propose_subscription", "session_history"];
 
 type BoardSeen = { sessionId: string | undefined; model: string; tools: string[]; text: string; toolText: string };
 
@@ -284,9 +284,10 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
   expect(workerTools).toContain("session_history");
   expect(workerTools).toEqual(expect.arrayContaining(["message_agents", "board_read", "board_update"]));
   expect(workerTools).not.toContain("assign_task");
+  expect(workerTools).not.toContain("report_to_user");
   // The coordinator uses the default Agent, whose base Harness excludes session_history.
   const coordinatorTools = coordinatorRequests()[0]!.tools;
-  expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "board_read", "board_update", "reply_external", "propose_subscription"]));
+  expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "report_to_user", "board_read", "board_update", "reply_external", "propose_subscription"]));
   expect(coordinatorTools).not.toContain("session_history");
 
   // --- A plain session of the default Agent sees none of the Space tools.

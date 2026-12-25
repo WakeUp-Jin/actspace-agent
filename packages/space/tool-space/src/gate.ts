@@ -12,11 +12,12 @@ export type SpaceToolPlan = {
   readonly prompt: boolean;
 };
 
-/** 各角色的工具名。看板的两个工具两个角色都有（权限由看板服务检查），派活、回复、提议订阅只有协调 Agent。 */
+/** 各角色的工具名。看板的两个工具两个角色都有（权限由看板服务检查），汇报、派活、回复、提议订阅只有协调 Agent。 */
 export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = Object.freeze({
   coordinator: Object.freeze([
     "message_agents",
     "add_member",
+    "report_to_user",
     "suggest_keep",
     "board_read",
     "board_update",
@@ -32,6 +33,7 @@ export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = 
 /** 只有协调 Agent 能用的工具：Worker 直接调用执行器也会被拒绝。 */
 export const COORDINATOR_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "add_member",
+  "report_to_user",
   "suggest_keep",
   "assign_task",
   "reply_external",

@@ -39,8 +39,8 @@ export function spaceNoticeLabel(notice: Pick<BackgroundNoticeBlock, "status" | 
 }
 
 /**
- * 「信的原文」索引：流水 id → 这封信被读到时的原文（去包装、还原转义）。只收信（`status` 是 `agent`）；
- * 结果通知用流水里的预览，外部消息用事件原文预览。
+ * 「信的原文」索引：流水 id → 这封信或外部消息被读到时的原文（去包装、还原转义）。
+ * 结果通知用流水里的预览（原文是发给协调 Agent 的整段模板）。
  */
 export type SpaceNoticeIndex = {
   readonly bodies: ReadonlyMap<string, string>;
@@ -61,11 +61,13 @@ export function indexSpaceNotices(previous: SpaceNoticeIndex, messages: readonly
   let bodies: Map<string, string> | null = null;
   for (let index = from; index < messages.length; index += 1) {
     const message = messages[index];
-    if (!message || !isSpaceNotice(message) || message.status !== "agent") continue;
+    if (!message || !isSpaceNotice(message) || (message.status !== "agent" && message.status !== "external")) continue;
     const id = spaceNoticeMessageId(message);
     if (id === undefined) continue;
     bodies ??= new Map(append ? previous.bodies : []);
-    bodies.set(id, spaceNoticeBody(message));
+    const body = spaceNoticeBody(message);
+    // 外部消息包装里的第一行是给模型看的「这是外部内容」提示，不是对方说的话。
+    bodies.set(id, message.status === "external" ? body.replace(/^[^\n]*\n/, "") : body);
   }
   if (bodies === null && append && previous.scanned === messages.length) return previous;
   return { bodies: bodies ?? (append ? previous.bodies : new Map()), scanned: messages.length, first };

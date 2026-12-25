@@ -28,7 +28,7 @@ describe("BashRunBlock tooltips", () => {
       exitCode: 1,
     });
 
-    await user.hover(screen.getByRole("button", { name: "Open Bash output actions" }));
+    await user.hover(screen.getByRole("button", { name: "打开命令输出操作" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("更多 Bash 输出操作");
   });
 
@@ -42,9 +42,9 @@ describe("BashRunBlock tooltips", () => {
       command: "pnpm test",
     });
 
-    const summary = screen.getByText("Running");
+    const summary = screen.getByText("运行");
     expect(summary).toHaveClass("tool-log-text-running");
-    expect(summary).toHaveAttribute("data-shimmer-text", "Running");
+    expect(summary).toHaveAttribute("data-shimmer-text", "运行");
   });
 
   it("keeps the summary stable while long command previews truncate", () => {
@@ -61,11 +61,11 @@ describe("BashRunBlock tooltips", () => {
       sandboxed: true,
     });
 
-    const summary = screen.getByText("Ran");
+    const summary = screen.getByText("运行");
     const preview = screen.getByText(
       "\"/Users/me/.actspace/plugins/browser-bridge/bin/abb\" doctor",
     );
-    const trailing = screen.getByRole("button", { name: /Ran/ }).querySelector(".bash-run-trailing");
+    const trailing = screen.getByRole("button", { name: /运行/ }).querySelector(".bash-run-trailing");
     const toggle = summary.closest("button");
 
     expect(toggle).toHaveClass("flex", "w-full", "overflow-hidden");
@@ -88,7 +88,7 @@ describe("BashRunBlock tooltips", () => {
       status: "success",
     });
 
-    const summary = screen.getByText("Ran");
+    const summary = screen.getByText("运行");
     expect(summary).not.toHaveClass("tool-log-text-running");
   });
 
@@ -126,11 +126,11 @@ describe("BashRunBlock tooltips", () => {
   });
 
   it.each([
-    ["success", "Ran"],
-    ["failed", "Failed"],
-    ["denied", "Denied"],
-    ["expired", "Expired"],
-    ["cancelled", "Cancelled"],
+    ["success", "运行"],
+    ["failed", "运行失败"],
+    ["denied", "已拒绝"],
+    ["expired", "已过期"],
+    ["cancelled", "已停止"],
   ] as const)(
     "drops the sandbox shield once the command is %s but keeps the environment in details",
     async (status, summary) => {

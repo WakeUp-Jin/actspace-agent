@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@actspace/shared";
+import { deleteRowText, type MessageBlock } from "@actspace/shared";
 import { ApprovalActions, ApprovalCard, ApprovalPath, ApprovalReason, splitApprovalPath, useApprovalDecision } from "./ApprovalParts";
 import { ToolLogLine } from "./ToolLogLine";
 
@@ -16,7 +16,7 @@ export function DeleteFileBlock({ message, className }: { message: DeleteMessage
         message={{
           ...message,
           status: denied ? "denied" : "running",
-          displayText: denied ? `Denied delete ${name}` : `Delete ${name}`,
+          displayText: deleteRowText(name, denied ? "denied" : undefined),
           isError: denied,
           approvalRequestId: undefined,
         }}

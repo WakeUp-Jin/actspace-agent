@@ -18,24 +18,24 @@ const preview = (data: Data, phase: Parameters<typeof toolPreview>[7] = "finishe
 describe("deep_search row projection", () => {
   it("shows just the question while running without progress", () => {
     for (const phase of ["streaming", "prepared", "running"] as const) {
-      expect(preview({}, phase)).toEqual({ kind: "deep_search", question: "COP30 outcomes", displayText: "Deep Search COP30 outcomes" });
+      expect(preview({}, phase)).toEqual({ kind: "deep_search", question: "COP30 outcomes", displayText: "深度搜索 COP30 outcomes" });
     }
   });
 
   it("appends recognised progress while running and ignores other summaries", () => {
-    for (const progress of ["searching 3 queries", "searching 1 query", "reading 2 pages", "reading 1 page", "summarizing"]) {
-      expect(preview({ summary: progress }, "running").displayText).toBe(`Deep Search COP30 outcomes · ${progress}`);
+    for (const [progress, translated] of [["searching 3 queries", "正在搜索 3 个词"], ["searching 1 query", "正在搜索 1 个词"], ["reading 2 pages", "正在读 2 个网页"], ["reading 1 page", "正在读 1 个网页"], ["summarizing", "正在整理"]]) {
+      expect(preview({ summary: progress }, "running").displayText).toBe(`深度搜索 COP30 outcomes · ${translated}`);
     }
-    expect(preview({ summary: "Running" }, "running").displayText).toBe("Deep Search COP30 outcomes");
-    expect(preview({ summary: "searching lots" }, "running").displayText).toBe("Deep Search COP30 outcomes");
+    expect(preview({ summary: "Running" }, "running").displayText).toBe("深度搜索 COP30 outcomes");
+    expect(preview({ summary: "searching lots" }, "running").displayText).toBe("深度搜索 COP30 outcomes");
   });
 
   it("projects a finished row with stats and the detail lists", () => {
     expect(preview({ status: "completed", summary: "2 searches · 2 sources", detail: detail(goodDetail) })).toEqual({
-      kind: "deep_search", question: "COP30 outcomes", displayText: "Deep Search COP30 outcomes", stats: "2 searches · 2 sources",
+      kind: "deep_search", question: "COP30 outcomes", displayText: "深度搜索 COP30 outcomes", stats: "2 次搜索 · 2 个来源",
       queries: goodDetail.queries, sources: goodDetail.sources, failedPages: goodDetail.failedPages,
     });
-    expect(preview({ status: "completed", summary: "1 search · 1 source" }).stats).toBe("1 search · 1 source");
+    expect(preview({ status: "completed", summary: "1 search · 1 source" }).stats).toBe("1 次搜索 · 1 个来源");
     expect(preview({ status: "completed", summary: "Tool completed" }).stats).toBeUndefined();
   });
 
@@ -62,21 +62,21 @@ describe("deep_search row projection", () => {
   });
 
   it("has no stats, lists or error text when aborted", () => {
-    expect(preview({ status: "aborted", summary: "x", failure: { code: "TOOL_ABORTED", message: "Deep search was aborted." } })).toEqual({ kind: "deep_search", question: "COP30 outcomes", displayText: "Deep Search COP30 outcomes" });
+    expect(preview({ status: "aborted", summary: "x", failure: { code: "TOOL_ABORTED", message: "Deep search was aborted." } })).toEqual({ kind: "deep_search", question: "COP30 outcomes", displayText: "深度搜索 COP30 outcomes" });
   });
 
   it("recovers the question and stats for a deferred history row from the args summary", () => {
     const tool = { state: "completed", summary: "6 searches · 11 sources", argsSummary: { text: "question=…", fields: [{ name: "question", value: "Who won?", redacted: false }] }, detail: [], artifacts: [], modelOutput: null, failure: null } as unknown as RuntimeToolView;
     const row = preview({}, "finished", { args: {} }, tool);
-    expect(row).toEqual({ kind: "deep_search", question: "Who won?", displayText: "Deep Search Who won?", stats: "6 searches · 11 sources" });
-    expect(preview({ status: "completed" }, "finished", { args: {} })).toMatchObject({ question: "", displayText: "Deep Search" });
+    expect(row).toEqual({ kind: "deep_search", question: "Who won?", displayText: "深度搜索 Who won?", stats: "6 次搜索 · 11 个来源" });
+    expect(preview({ status: "completed" }, "finished", { args: {} })).toMatchObject({ question: "", displayText: "深度搜索" });
   });
 
   it("truncates a long question in the row text but keeps it whole", () => {
     const long = "长".repeat(300);
     const row = preview({}, "running", { args: { question: long } });
     expect(row).toMatchObject({ question: long });
-    expect(row.displayText).toBe(`Deep Search ${"长".repeat(240)}…`);
+    expect(row.displayText).toBe(`深度搜索 ${"长".repeat(240)}…`);
   });
 
   it("drops malformed detail entries and non-web URLs", () => {

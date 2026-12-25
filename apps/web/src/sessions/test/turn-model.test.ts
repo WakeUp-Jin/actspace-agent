@@ -1,6 +1,6 @@
 import type { MessageBlock } from "@actspace/shared";
 import { buildTranscript } from "../transcript-model";
-import { buildTurns, formatWorked, workedMs } from "../turn-model";
+import { buildTurns, workedMs } from "../turn-model";
 
 const t = (seconds: number) => new Date(Date.UTC(2026, 9, 17, 0, 0, seconds)).toISOString();
 const user = (id: string, s = 0): MessageBlock => ({ kind: "user", id, content: id, createdAt: t(s) });
@@ -47,8 +47,4 @@ it("keeps a notice read inside a running turn in that turn, and lets a wake noti
 it("measures worked time from the first process block to the reply", () => {
   const [turn] = turns([user("u1"), read("r", 1), text("reply", 73)]);
   expect(workedMs(turn)).toBe(72_000);
-  expect(formatWorked(72_000)).toBe("Worked for 1m 12s");
-  expect(formatWorked(60_000)).toBe("Worked for 1m");
-  expect(formatWorked(4_200)).toBe("Worked for 4s");
-  expect(formatWorked(undefined)).toBe("Worked");
 });

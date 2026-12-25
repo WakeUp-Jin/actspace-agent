@@ -8,8 +8,8 @@
 
 - 严格按模型执行顺序展示；一条消息可含多轮思考、工具调用、编辑和最终回复，不得打乱顺序。
 - Thinking、工具行、编辑记录和普通回复共用同一左边缘（`--conversation-text-inset`），没有头像占位缩进；助手回复前不重复展示头像、产品名或模型名。
-- 运行时平铺全部过程；最终回复完全输出后，整个过程统一收进一个 `Worked for Xs`（`ToolActivityGroup`），最终回复留在组外。没有 `Explored` 之类的子分组。
-- 重新展开 Worked 后，Thinking 和每个工具详情都从收起开始（包括失败的 Bash），用户可逐项展开，普通重渲染不覆盖手动选择。
+- 运行时平铺全部过程；最终回复完全输出后，整个过程统一收进「工作了 X」（`ToolActivityGroup`），最终回复留在组外。没有 `Explored` 之类的子分组。
+- 重新展开过程后，Thinking 和每个工具详情都从收起开始（包括失败的 Bash），用户可逐项展开，普通重渲染不覆盖手动选择。
 - 工具行和 Thinking 保持文本流感：纯文本行、不用图标（Web Search 也没有）、不用边框卡片，靠排版和留白分层，像执行日志而不是功能卡片。
 
 ## 排版与间距
@@ -18,7 +18,7 @@
 
 | 对象 | 字号 / 行高 | 字重与颜色 |
 | --- | --- | --- |
-| 工具行、Thinking 标题、`Worked for` | 13px / 20px | 400；动作 muted，目标与元数据 faint；Thinking 标题 faint |
+| 工具行、Thinking 标题、「工作了 X」 | 13px / 20px | 400；动作 muted，目标与元数据 faint；Thinking 标题 faint |
 | 助手回复正文 | 15px / 1.7（`--text-act-base`） | 主文字色，语义强调保留 |
 | 用户消息 | 15px / 1.625 | 400，主文字色；与助手正文同字号 |
 | 展开的思考内容 | 13px / 1.625 | UI 字体，muted，保留原始换行与空行 |
@@ -32,7 +32,7 @@
 | 两条折叠过程行（含 Thinking ↔ Bash / Read / Edit / Write） | 5px（`--flow-process-gap`） |
 | 过程行 ↔ 正文段 | 14px（`--flow-prose-gap`） |
 | 两个独立正文块 | 23px（`--flow-paragraph-gap`），同块内部段落按 Markdown 规则 |
-| 过程结束 → 最终回复 | 18px（`--flow-final-gap`），位于 Worked 之外时只应用一次 |
+| 过程结束 → 最终回复 | 18px（`--flow-final-gap`），位于过程组之外时只应用一次 |
 | 标题 → 展开详情 | 7px；Thinking 内容不包边框卡片 |
 | 展开的 Thinking → 下一过程行 | 5px |
 | 其他展开详情 → 下一过程行 | 13px（详情尾部 8px + 5px，统一由布局表达） |
@@ -71,7 +71,7 @@
 
 - 一行标题（思考时长或状态）+ 展开后的完整内容；不用左侧竖线或卡片边框。
 - 只在思考正文含非空白文字时展示：空 delta、纯空白、只有签名 / 用量的响应不生成可见行；未收到有效正文时保留等待模型提示。签名与 reasoning tokens 是后台记录，隐藏空 Thinking 不删除它们。
-- 运行时按消息默认状态展示，手动选择保留到整个回复结束；回复完成后随 Worked 收起。折叠向右箭头、展开向下箭头。
+- 运行时按消息默认状态展示，手动选择保留到整个回复结束；回复完成后随过程收起。折叠向右箭头、展开向下箭头。
 
 ### 简化思考过程
 
@@ -79,16 +79,16 @@
 
 | 状态 | 标题 | 正文 |
 |---|---|---|
-| 运行中，还没有开头一句 | `Thinking 3s`，带扫光 | 收起 |
-| 运行中，已有开头一句 | `Thinking 6s · 用户希望思考过程不要打扰阅读`，整行带扫光 | 收起 |
-| 本轮内已结束，知道用时 | `Thought for 9s` | 收起 |
-| 已结束，不知道用时（历史回读、重新展开 Worked） | `Thinking` | 收起 |
+| 运行中，还没有开头一句 | `思考中 3 秒`，带扫光 | 收起 |
+| 运行中，已有开头一句 | `思考中 6 秒 · 用户希望思考过程不要打扰阅读`，整行带扫光 | 收起 |
+| 本轮内已结束，知道用时 | `思考了 9 秒` | 收起 |
+| 已结束，不知道用时（历史回读、重新展开过程） | `思考过程` | 收起 |
 
-- **高度固定一行。** 运行中不自动展开正文，不论消息的 `collapsedByDefault` 是什么。点标题仍可展开全文，展开后正文照常流式追加；手动选择保留到整个回复结束，回复完成后随 Worked 收起。
-- **用时。** 从这段思考收到第一个字开始算，每秒更新一次；不满一分钟写 `6s`，超过写 `1m 5s`。结束时的用时是第一个字到最后一个字的间隔，最少记 1 秒。恢复中途的会话时，从恢复那一刻开始算。
+- **高度固定一行。** 运行中不自动展开正文，不论消息的 `collapsedByDefault` 是什么。点标题仍可展开全文，展开后正文照常流式追加；手动选择保留到整个回复结束，回复完成后随过程收起。
+- **用时。** 从这段思考收到第一个字开始算，每秒更新一次；不满一分钟写「6 秒」，超过写「1 分 5 秒」。结束时的用时是第一个字到最后一个字的间隔，最少记 1 秒。恢复中途的会话时，从恢复那一刻开始算。
 - **开头一句。** 取这段思考的第一个分句：从第一个非空白字符开始，到第一个 `，。：；！？`、换行，或后面跟空白 / 收尾 Markdown 标记（`*`、`` ` ``、`_`）的 `, . : ; ! ?` 为止，不含这个标点（`file.ts` 里的点不算）；去掉首尾的 Markdown 标记（`#`、`*`、`-`、`>`、`` ` ``、`_`）。显示宽度最多 36（中日韩字符算 2，其余算 1），超出截断并加 `…`。
 - **开头一句出现后不再变。** 分句的结束标点到达（或已超过宽度上限）时整句一次出现，不逐字打出；之后直到这段思考结束都不变。一轮里隔着工具调用的每段思考是各自的一行，各取各的开头一句。
-- **用时只在本轮内显示。** 用时只存在当前流式状态里，不写入会话：同一 run 网络重连时，已完成思考保留本机测得的用时；未定稿思考仍从恢复底稿开始计时。回复完成后重新展开 Worked、重启应用、历史回读，标题都是 `Thinking`，不从消息完成时间补算用时。
+- **用时只在本轮内显示。** 用时只存在当前流式状态里，不写入会话：同一 run 网络重连时，已完成思考保留本机测得的用时；未定稿思考仍从恢复底稿开始计时。回复完成后重新展开过程、重启应用、历史回读，标题都是「思考过程」，不从消息完成时间补算用时。
 - **箭头。** 收起时箭头占位但隐藏，hover / 聚焦 / 展开时可见，避免标题每秒变化时箭头跟着跳。
 - **减少动态效果。** 取消扫光，用时照常更新。
 - **范围。** 桌面端所有用到 `ThinkingBlock` 的地方（主对话、子 Agent 面板、侧边对话）。Web / 手机端不受这个开关影响。开关切换即时生效：回复还没结束、也没被手动点过的思考行跟着切到对应的默认展开状态，手动点过的保持用户的选择。
@@ -100,31 +100,58 @@
 
 | 类型 | 主行示例 | 展开 / 其他入口 |
 | --- | --- | --- |
-| Read | `Read Demos/README.md 1–8` | 文件文字打开右侧文件；结果 disclosure 独立 |
-| Read（文档） | `Read 季度报告.pdf 2 pages` / `Read 产品手册.pdf pages 31-45` | `read_document` 的行：文件名**不是链接**；展开是正文开头几行，有识别不完整的页时第一项是警示色（`--color-warning`、可换行）的「第 13 页识别不完整，内容已截断。」；失败展开是中文原因 |
-| Listed | `Listed Demos/ 25 entries` | 目录结果 |
-| Edit / Write | `Edit Demos/README.md +1 −1` | 真实 diff 与变动统计 |
-| Bash | `Ran ls -lt Demos/` / `Denied …` / `Failed …` | 见 Bash |
-| Deep Search | `Deep Search 2026 年电动车销量 6 searches · 11 sources` | 原地展开搜索词、编号来源（标题链接 + 站点名）、未能打开的网页；运行中接 ` · searching 3 queries` 这类进度 |
+| Read | `读取 Demos/README.md 1–8` | 文件文字打开右侧文件；结果 disclosure 独立 |
+| Read（文档） | `读取 季度报告.pdf 2 页` / `读取 产品手册.pdf 第 31-45 页` | `read_document` 的行：文件名**不是链接**；展开是正文开头几行，有识别不完整的页时第一项是警示色（`--color-warning`、可换行）的「第 13 页识别不完整，内容已截断。」；失败展开是中文原因 |
+| Listed | `列出 Demos/ 25 项` | 目录结果 |
+| Edit / Write | `编辑 Demos/README.md +1 −1` | 真实 diff 与变动统计 |
+| Bash | `运行 ls -lt Demos/` / `已拒绝 …` / `运行失败 …` | 见 Bash |
+| Deep Search | `深度搜索 2026 年电动车销量 6 次搜索 · 11 个来源` | 原地展开搜索词、编号来源（标题链接 + 站点名）、未能打开的网页；运行中接 ` · 正在搜索 3 个词` 这类进度 |
 
 - 动作与必要状态不参与目标的截断；目标 `min-width: 0` 视觉省略，完整路径 / 命令可键盘访问和展开。展示层截断不得改变实际打开文件的路径。溢出的工具行 hover / 聚焦时用 Tooltip 显示全文，最多 6 行、400 字，超出截断。
-- Space 工具（`message_agents`、`assign_task`、`board_read`、`board_update`、`add_member`、`suggest_keep`、`reply_external`、`propose_subscription`、`send_file`、`session_history`）一行只写动词和关键对象，如「派活 T1 给 Codex：标题」「发消息给 前端、测试」「更新任务 T1 → 做完」「读看板」；参数里的详情、模型读的结果 JSON 不进这一行，失败时才在展开项里给原因。摘要在 `packages/client/client/src/sessions/space-tool-title.ts`。
+- Space 工具（`report_to_user`、`message_agents`、`assign_task`、`board_read`、`board_update`、`add_member`、`suggest_keep`、`reply_external`、`propose_subscription`、`send_file`、`session_history`）一行只写动词和关键对象，如「派活 T1 给 Codex：标题」「发消息给 前端、测试」「更新任务 T1 → 做完」「读看板」；参数里的详情、模型读的结果 JSON 不进这一行，失败时才在展开项里给原因。`report_to_user` 在 Space 里按正文显示，发消息、派活、加成员和回复外部成功时由 Space 行代表，见 [Space 消息流](../多智能体协作/front-space-消息流收敛.md)。摘要在 `packages/client/client/src/sessions/space-tool-title.ts`。
 - 失败时仍保留动作与目标并显示失败终态，诊断放进可展开详情（danger token、长文本换行）；失败 Read 不打开文件，不展示旧成功预览；空目录明确显示 0 项，未获知结果时不伪造计数。
 - 结果通过有界 `resultPreview` 进入通用 `tool-result-*` disclosure；Read 仅对当前 workspace 可确认的相对路径提供打开动作。
 - 点击提示：打开右侧文件或 SubAgent 视图的入口，文字 hover / 聚焦时提高对比度，不加箭头或 Open file 按钮；原地展开的箭头默认占位但隐藏（避免 hover 位移），hover / 聚焦 / 展开时可见；编辑记录和 Thinking 展开态保留箭头。
-- 生成图片（`Generate image`）与 Read 同一单行语法：行内依次是尺寸、数量、prompt 摘要、模型名，超宽单行省略；成功后不在过程区放图片，最终回复完成后由轮尾图片列表展示（见轮尾规范）。
+- 生成图片（`生成图片`）与 Read 同一单行语法：行内依次是尺寸、数量、prompt 摘要、模型名，超宽单行省略；成功后不在过程区放图片，最终回复完成后由轮尾图片列表展示（见轮尾规范）。
 
 ### 操控电脑工具行
 
-- 展开 Worked 后，`computer_use` 每个动作占一行。按动作显示「观察窗口」「点击」「输入文字」「回看截图」等。未投递且因目标应用正在使用、无法隔离、失焦、遮挡或窗口变化而暂停时，标「已暂停」并说明恢复方法。历史记录不推断当前模式。输入已发出但后续截图失败时写「已发送，未能确认结果」。投递结果未知时提示用户先核对窗口，避免误重试。
+- 展开过程后，`computer_use` 每个动作占一行。按动作显示「观察窗口」「点击」「输入文字」「回看截图」等。未投递且因目标应用正在使用、无法隔离、失焦、遮挡或窗口变化而暂停时，标「已暂停」并说明恢复方法。历史记录不推断当前模式。输入已发出但后续截图失败时写「已发送，未能确认结果」。投递结果未知时提示用户先核对窗口，避免误重试。
 - 实时结果和重开会话都经过 `ToolUiPreview` 的 `generic.computerUse` 到工具块 `computerUse`。只采纳经校验的 `actspace.computer-use/frame` 版本 1 元数据。首屏延后工具详情时从快照取元数据。拒绝且无预览时仍用安全的工具名和结果状态，不回显输入、模型原文、诊断或原始参数。
 - 成功行用 `PlainButton` 显示「查看截图 · 22:02:46 #59a1c6」，用采集时间和编号末六位区分同秒截图，回看时补「（历史）」。短编号直接显示「截图 F1」或「历史截图 F1」。点击或 Enter 打开 `Dialog`，以所在会话 ID 和截图制品 ID 按需读取。预览附采集时间和像素尺寸，长编号可在「截图编号」中展开复制。
 - 缺图、损坏或读取失败写「截图已清理或无法读取。」Esc 只关预览并归还焦点。不预取图片，不加入轮尾通用图片，不启动新截图或续期授权。详见[操控电脑约定](../tool-system/agent-computer-use.md)。
 
+### 工具行用词
+
+运行中和完成后用同一个动词，运行中靠扫光区分。
+
+| 工具 | 动词 |
+| --- | --- |
+| `read_file`、`read_document` | 读取 |
+| 查找文件、`glob` | 查找 |
+| `grep` | 搜索 |
+| 目录列表 | 列出 |
+| `edit_file` | 编辑 |
+| `write_file` | 写入 |
+| `delete_file` | 删除 |
+| `bash`、`pwsh` | 运行 |
+| `web_search` 搜索 | 搜索网页 |
+| `web_search` 打开、`web_fetch` | 打开网页 |
+| `deep_search` | 深度搜索 |
+| `inspect_image` | 查看图片 |
+| `generate_image` | 生成图片 |
+| `present` | 展示 |
+| 没有中文名的其他工具 | 工具原名 |
+
+- 终态：失败写「{动词}失败」，拒绝写「已拒绝」，没执行写「未执行」，停止写「已停止」，等审批写「等待批准」。
+- 数量写「2 页」「25 项」「3 个结果」。范围用 `·` 接在目标后面（`搜索 payMethod · src`），不写 in、for。
+- 行上的字由预览的结构化字段生成，不显示 Host 写进会话的英文 `summary`，历史会话因此也显示中文。只有数量没有结构化字段时，可以按固定格式从 `summary` 取数字，取不到就不写数量。没有结构化字段的工具才退回 `summary`。
+- 模型等待提示是「正在运行」。桌面端、侧边对话、子 Agent 面板和手机端用同一套词。
+
 ## Bash
 
 - 展示动作从结构化状态生成，目标优先 `commandPreview`，其次完整 command 的视觉截断，最后回退工具名；不能把原始 summary 加前缀当标题。`intent` 是补充，不替代实际命令。
-- 正常执行态与 Read 同级的轻量行：`Ran ...` / `Running ...` / `Denied ...` / `Failed ...`，行尾展开箭头；展开后只有一个浅色单层容器，直接展示 `$ command`、cwd、exit code、stdout / stderr，不再嵌套边框；长输出容器内滚动。
+- 正常执行态与 Read 同级的轻量行：`运行 ...`（运行中加扫光）/ `已拒绝 ...` / `运行失败 ...`，行尾展开箭头；展开后只有一个浅色单层容器，直接展示 `$ command`、cwd、exit code、stdout / stderr，不再嵌套边框；长输出容器内滚动。
 - 被拒绝显示完整原因，未知原因不假定为审批超时；失败显示真实 stderr 与退出码，不得显示为成功。
 - `notExecuted`（未执行）和后台运行状态在主行可见。执行环境只在运行中用图标显示在主行（沙盒是打勾的盾牌，真实环境是划掉的盾牌），结束后收掉，只在执行详情里写 `# environment:`。缺失 sandboxed 表示未知，不展示「沙盒」；缺失 exitCode / durationMs 不补 0；未执行不显示伪造输出或成功退出码。完整 summary / 错误在详情保留，不用正则猜退出码、环境或审批状态。
 - 状态：`pending` / `running` / `success` / `failed` / `denied` / `expired` / `cancelled`。审批通过后同一条工具调用转为 running / success / failed，不生成割裂的新块。
@@ -134,13 +161,13 @@
 ## Edit / Write File
 
 - 后端工具名 `edit_file` / `write_file`，前端类型 `edit_diff` / `write_diff`，共用 `FileDiffBlock`；与其他工具行同一左边缘、字号和行视觉重量，仅在用户展开时出现 diff 容器（最低层级浅色单层，红绿区分增删）。
-- 单行折叠日志 `Edit index.ts +3 -1 ›` / `Write config.ts +15 ›`：不用图标，只显示文件名，箭头紧贴行尾文本；`+N` 绿、`-N` 红，删除数为 0 不显示 `-0`。
-- 进行中无 chevron：dispatched 显示 `Write file… · 正在生成` + shimmer；参数生成中每秒至多更新一次已生成字符量（≥10 字符才显示 `已生成 N`，由 `showFileChangeStats` 控制）；prepared 后补齐路径并显示「准备保存」；进入执行体后显示「正在保存」；完成后才显示真实 diff 增删。`edit_file` 进行中不展示 content / diff（局部 old / new_string 无法生成有定位的 diff）。
+- 单行折叠日志 `编辑 index.ts +3 -1 ›` / `写入 config.ts +15 ›`：不用图标，只显示文件名，箭头紧贴行尾文本；`+N` 绿、`-N` 红，删除数为 0 不显示 `-0`。
+- 进行中无 chevron：dispatched 显示 `写入文件… · 正在生成` + shimmer；参数生成中每秒至多更新一次已生成字符量（≥10 字符才显示 `已生成 N`，由 `showFileChangeStats` 控制）；prepared 后补齐路径并显示「准备保存」；进入执行体后显示「正在保存」；完成后才显示真实 diff 增删。`edit_file` 进行中不展示 content / diff（局部 old / new_string 无法生成有定位的 diff）。
 
 ## 子 Agent 与其他消息块
 
 - `agent` 块是主消息流里可点击的单行入口（高 34px：头像、任务名、类型、「后台」、状态，不显示模型和最新活动），点击在右侧「子 Agent」面板打开详情，不在主流内展开 transcript；规则见子 Agent 规范。组件只消费 `MessageBlock.kind === "agent"` 字段，不解析 raw args 或磁盘路径。
-- 子智能体来信是来信卡片（`SubagentMessageCard`），头部同 `agent` 单行卡片，正文直接显示；本轮结束后不收进「Worked for」，排在过程组后、最终回复前。
+- 子智能体来信是来信卡片（`SubagentMessageCard`），头部同 `agent` 单行卡片，正文直接显示；本轮结束后不收进「工作了 X」，排在过程组后、最终回复前。
 - Todo、通知、来信、压缩分隔线和错误块独立呈现。分轮时跳过子智能体完成通知，按视图选项隐藏 Space 通知。`agent_message` 由 `SubagentMessageCard` 单独显示。其余通知用 `BackgroundNoticeRow`，包括 Bash、PowerShell、Agent、插件修改、评估和可见的 Space 通知。
 
 ## 运行中态
@@ -149,9 +176,9 @@
 
 - 视觉：底层 `--act-color-text-faint`，扫光中心 `--act-color-text`（中性，不用 operational 绿；绿色只用于运行圆点等离散信号）。扫光限制在文字盒内，不占满整行，不进无障碍树，只在合成层移动（`ToolLogShimmer`）。颜色走主题 token，不写 `#hex`。完成态直接回到 muted，无切换动画。
 - 时序：一轮约 1.1s 自然循环；不为显示 shimmer 人为延长 running，收到 `tool_finished` 立即切完成态；流式 Thinking 仅在它是当前最后一个 segment 时 running，历史回读的 Thinking 默认 completed、不回放动画；`prefers-reduced-motion` 取消扫光，保留 faint 底字。
-- 文案：running 只显示工具名 + 主参数（`Read package.json`、`Grep ToolUiPreview in src`、`Write 秋日随笔.md`），不展示数值统计和折叠箭头；完成后才追加统计、条目数、chevron。
+- 文案：running 只显示工具名 + 主参数（`读取 package.json`、`搜索 ToolUiPreview · src`、`写入 秋日随笔.md`），不展示数值统计和折叠箭头；完成后才追加统计、条目数、chevron。
 - 工具生命周期四阶段：
-  1. `dispatched`：收到首个 `tool-call-delta` 实时事件，emit `tool_call_streaming { isInitial: true }`，preview 字段可为空，用 `Write file…` 等 fallback + shimmer。**只有首帧才在 `state.segments` 追加工具 segment**，后续帧和 `tool_started` 只覆盖 preview，使工具位置严格反映模型首次开始生成它的时机。
+  1. `dispatched`：收到首个 `tool-call-delta` 实时事件，emit `tool_call_streaming { isInitial: true }`，preview 字段可为空，用 `写入文件…` 等 fallback + shimmer。**只有首帧才在 `state.segments` 追加工具 segment**，后续帧和 `tool_started` 只覆盖 preview，使工具位置严格反映模型首次开始生成它的时机。
   2. 参数生成中：Write / Edit 在共享 Client 的 `live/stream-adapter.ts` 增量统计字符量（每秒至多一次 `generationProgress`，不发送正文、不自动展开）；其他工具保持稳定占位。
   3. `executing`：prepared 后一次补齐路径；通过校验与审批、进入执行体后 emit `tool_started`。
   4. `finished`：emit `tool_finished`，清除临时进度，用真实结果与 diff 增删，切换为折叠摘要。

@@ -78,5 +78,6 @@ export * from "./token-estimate";
 
 export * from "./resource-monitor";
 export * from "./space";
+export * from "./tool-words";
 
 export { getApprovalReasonNotes } from "./approval-reasons";

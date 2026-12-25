@@ -7,7 +7,7 @@ import { StatusMark, STATUS_TEXT_CLASS } from "../status/StatusMark";
 import { PlainButton } from "../../ui/PlainButton";
 import { cn } from "../../ui/cn";
 
-// 状态胶囊行（界面规范第 9 节）：第一颗「N 等你决定」开关审批托盘，后面是出错、工作中、有结果、空闲，数量 0 的不显示。
+// 状态胶囊行（界面规范第 9 节）：第一颗「N 等你决定」开关审批托盘，后面是出错、运行中、有结果、空闲，数量 0 的不显示。
 // Space 已归档时整行不显示，由调用方判断。
 // 宽度由外层（SpaceDock，和输入框同宽）给；左右缩进 12px，和输入框下面状态行的 px-3 对齐。
 const WRAP_CLASS = "flex flex-wrap items-center gap-1.5 px-3";

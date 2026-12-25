@@ -829,9 +829,9 @@ describe("App streaming user message", () => {
 
     // The 300ms visibility boundary is covered with a controlled clock in
     // model-waiting-status.test.tsx; userEvent may itself exceed that delay.
-    const initialWaitingText = await screen.findByText("Operating Space · Expanding");
+    const initialWaitingText = await screen.findByText("正在运行");
     expect(initialWaitingText).toHaveClass("tool-log-text-running");
-    expect(initialWaitingText).toHaveAttribute("data-shimmer-text", "Operating Space · Expanding");
+    expect(initialWaitingText).toHaveAttribute("data-shimmer-text", "正在运行");
 
     await act(async () => {
       streamHandler?.({
@@ -845,8 +845,8 @@ describe("App streaming user message", () => {
       });
     });
 
-    expect(screen.queryByRole("button", { name: "Thinking..." })).toBeNull();
-    expect(screen.getByText("Operating Space · Expanding")).toHaveClass("tool-log-text-running");
+    expect(screen.queryByRole("button", { name: "思考中" })).toBeNull();
+    expect(screen.getByText("正在运行")).toHaveClass("tool-log-text-running");
 
     await act(async () => {
       streamHandler?.({
@@ -860,10 +860,10 @@ describe("App streaming user message", () => {
       });
     });
 
-    const runningThinkingTitle = await screen.findByText("Thinking...");
+    const runningThinkingTitle = await screen.findByText("思考中");
     expect(runningThinkingTitle).toHaveClass("tool-log-text-running");
-    expect(runningThinkingTitle).toHaveAttribute("data-shimmer-text", "Thinking...");
-    expect(screen.queryByText("Operating Space · Expanding")).toBeNull();
+    expect(runningThinkingTitle).toHaveAttribute("data-shimmer-text", "思考中");
+    expect(screen.queryByText("正在运行")).toBeNull();
 
     await act(async () => {
       streamHandler?.({
@@ -882,8 +882,8 @@ sessionId,
         },
       });
     });
-    expect(screen.queryByText("Operating Space · Expanding")).toBeNull();
-    expect(screen.getByText("Thinking...")).not.toHaveClass("tool-log-text-running");
+    expect(screen.queryByText("正在运行")).toBeNull();
+    expect(screen.getByText("思考过程")).not.toHaveClass("tool-log-text-running");
 
     await act(async () => {
       streamHandler?.({
@@ -904,7 +904,7 @@ sessionId,
       });
     });
 
-    expect(await screen.findByText("Operating Space · Expanding")).toHaveClass("tool-log-text-running");
+    expect(await screen.findByText("正在运行")).toHaveClass("tool-log-text-running");
 
     await act(async () => {
       streamHandler?.({
@@ -919,7 +919,7 @@ sessionId,
     });
 
     expect(await screen.findByText(replyText("Model response"))).toBeInTheDocument();
-    expect(screen.queryByText("Operating Space · Expanding")).toBeNull();
+    expect(screen.queryByText("正在运行")).toBeNull();
 
     await act(async () => {
       streamHandler?.({
@@ -933,8 +933,8 @@ sessionId,
       });
     });
 
-    expect(screen.getAllByRole("button", { name: "Thinking..." })).toHaveLength(1);
-    expect(screen.getByText("Thinking...")).not.toHaveClass("tool-log-text-running");
+    expect(screen.getAllByRole("button", { name: "思考过程" })).toHaveLength(1);
+    expect(screen.getByText("思考过程")).not.toHaveClass("tool-log-text-running");
     expect(screen.getByText("Inspect the request before using a tool.").textContent).toBe(`${blankDelta}Inspect the request before using a tool.`);
 
     await act(async () => {
@@ -1492,10 +1492,10 @@ sessionId,
     await userEvent.type(composer, "read that file");
     await userEvent.click(screen.getByLabelText("发送消息"));
 
-    if (!finishOnly) expect(await screen.findByText("Read fixture.txt")).toHaveAttribute("data-shimmer-text");
+    if (!finishOnly) expect(await screen.findByText("读取 fixture.txt")).toHaveAttribute("data-shimmer-text");
     expect(screen.queryByText(/\{"path"/)).not.toBeInTheDocument();
     await act(async () => { finishTool(); });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Read fixture.txt" })).not.toHaveAttribute("data-shimmer-text"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "读取 fixture.txt" })).not.toHaveAttribute("data-shimmer-text"));
     expect(screen.queryByText(/已结束\./)).not.toBeInTheDocument();
     await act(async () => {
       if (!lastFinished) throw new Error("Expected a tool result before final text");
@@ -1503,12 +1503,12 @@ sessionId,
       streamHandler?.({ type: "tool_approval_required", sessionId, agentRunId: lastFinished.agentRunId, toolCallId: lastFinished.toolCallId, toolName: "read_file", requestId: "late-approval", summary: "Late", reason: "Late" });
       streamHandler?.(lastFinished);
     });
-    expect(screen.getByRole("button", { name: "Read fixture.txt" })).not.toHaveAttribute("data-shimmer-text");
-    expect(screen.queryByText("Read late.txt")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "读取 fixture.txt" })).not.toHaveAttribute("data-shimmer-text");
+    expect(screen.queryByText("读取 late.txt")).not.toBeInTheDocument();
     await act(async () => { finishText(); });
     expect(await screen.findByText(/body JSON/)).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: /Worked for/ }));
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "Read fixture.txt" })).toHaveLength(1));
+    await userEvent.click(await screen.findByRole("button", { name: /工作了/ }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "读取 fixture.txt" })).toHaveLength(1));
     expect(screen.queryByText(/\{"path"/)).not.toBeInTheDocument();
     adapter.dispose();
   });
@@ -1587,7 +1587,7 @@ sessionId: input.sessionId,
     await userEvent.click(screen.getByLabelText("发送消息"));
 
     for (const filePath of ["first.ts", "second.ts", "third.ts"]) {
-      const runningText = await screen.findByText(`Write ${filePath} · 正在生成`);
+      const runningText = await screen.findByText(`写入 ${filePath} · 正在生成`);
       expect(runningText.closest(".tool-log-line")).toHaveClass("is-running");
     }
 
@@ -1617,16 +1617,16 @@ sessionId,
     };
 
     await finishWrite(1, "first.ts");
-    expect(screen.getByRole("button", { name: /Write first\.ts/ })).toBeInTheDocument();
-    expect(screen.getByText("Write second.ts · 正在生成").closest(".tool-log-line")).toHaveClass("is-running");
-    expect(screen.getByText("Write third.ts · 正在生成").closest(".tool-log-line")).toHaveClass("is-running");
+    expect(screen.getByRole("button", { name: /写入 first\.ts/ })).toBeInTheDocument();
+    expect(screen.getByText("写入 second.ts · 正在生成").closest(".tool-log-line")).toHaveClass("is-running");
+    expect(screen.getByText("写入 third.ts · 正在生成").closest(".tool-log-line")).toHaveClass("is-running");
 
     await finishWrite(2, "second.ts");
-    expect(screen.getByRole("button", { name: /Write second\.ts/ })).toBeInTheDocument();
-    expect(screen.getByText("Write third.ts · 正在生成").closest(".tool-log-line")).toHaveClass("is-running");
+    expect(screen.getByRole("button", { name: /写入 second\.ts/ })).toBeInTheDocument();
+    expect(screen.getByText("写入 third.ts · 正在生成").closest(".tool-log-line")).toHaveClass("is-running");
 
     await finishWrite(3, "third.ts");
-    expect(screen.getByRole("button", { name: /Write third\.ts/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /写入 third\.ts/ })).toBeInTheDocument();
 
     await act(async () => {
       resolveExecution?.({
@@ -1720,10 +1720,10 @@ sessionId,
     await userEvent.type(composer, "implement the feature");
     await userEvent.click(screen.getByLabelText("发送消息"));
 
-    expect(await screen.findByRole("listitem", { name: "In progress: Inspect current behavior" })).toBeInTheDocument();
-    expect(screen.getAllByLabelText("Agent Todo list")).toHaveLength(1);
+    expect(await screen.findByRole("listitem", { name: "进行中: Inspect current behavior" })).toBeInTheDocument();
+    expect(screen.getAllByLabelText("任务清单")).toHaveLength(1);
     const sentUserMessage = screen.getByText("implement the feature").closest(".user-message");
-    const todoBlock = screen.getByLabelText("Agent Todo list");
+    const todoBlock = screen.getByLabelText("任务清单");
     const executionCard = sentUserMessage?.closest(".turn-prompt-card");
     expect(sentUserMessage).not.toBeNull();
     expect(executionCard).not.toBeNull();
@@ -1750,7 +1750,7 @@ sessionId,
       });
     });
 
-    expect(screen.getByRole("listitem", { name: "In progress: Inspect current behavior" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "进行中: Inspect current behavior" })).toBeInTheDocument();
 
     await act(async () => {
       streamHandler?.({
@@ -1789,9 +1789,9 @@ sessionId,
       });
     });
 
-    expect(screen.getAllByLabelText("Agent Todo list")).toHaveLength(1);
-    expect(screen.getByRole("listitem", { name: "Completed: Inspect current behavior" })).toBeInTheDocument();
-    expect(screen.getByRole("listitem", { name: "In progress: Add the regression test" })).toBeInTheDocument();
+    expect(screen.getAllByLabelText("任务清单")).toHaveLength(1);
+    expect(screen.getByRole("listitem", { name: "已完成: Inspect current behavior" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "进行中: Add the regression test" })).toBeInTheDocument();
 
     await act(async () => {
       resolveExecution?.({
@@ -1930,7 +1930,7 @@ sessionId: input.sessionId,
     await userEvent.click(screen.getByLabelText("发送消息"));
 
     // 卡片在对话里；右侧「子 Agent」列表里也有同名的一行。
-    const card = await screen.findByRole("button", { name: /Open SubAgent transcript for Explore renderer flow/ });
+    const card = await screen.findByRole("button", { name: /打开子智能体记录 Explore renderer flow/ });
     // 单行卡片只有标题和状态；此刻在做什么在右侧「子 Agent」列表第二行。
     expect(within(card).getByText("运行中")).toBeTruthy();
     expect(within(card).queryByText("正在读取 · App.tsx")).toBeNull();
@@ -1941,7 +1941,7 @@ sessionId: input.sessionId,
     // 首次点卡片才加载右侧详情模块，Windows 冷启动时可能超过默认的一秒。
     const panel = await screen.findByRole("region", { name: "子 Agent 详情" }, { timeout: 5_000 });
     expect(panel).toBeTruthy();
-    expect(await within(panel).findByText("Read apps/desktop/src/renderer/App.tsx")).toBeTruthy();
+    expect(await within(panel).findByText("读取 apps/desktop/src/renderer/App.tsx")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: /SubAgent transcript: Explore renderer flow/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "审查待处理变更 +7 -2" })).toBeInTheDocument();
 
@@ -2200,7 +2200,7 @@ sessionId: input.sessionId,
       expect(capturedInput?.selectedSkills).toEqual([]);
     });
     const sentImagePreview = await screen.findByRole("button", {
-      name: "Preview message image screenshot.png",
+      name: "预览图片 screenshot.png",
     });
     expect(sentImagePreview).toBeEnabled();
     await userEvent.click(sentImagePreview);
@@ -2290,7 +2290,7 @@ sessionId: input.sessionId,
     await userEvent.type(composer, "search the web");
     await userEvent.click(screen.getByLabelText("发送消息"));
 
-    const webSearchLine = await screen.findByText("Web Search 最新新闻 今天");
+    const webSearchLine = await screen.findByText("搜索网页 最新新闻 今天");
     expect(webSearchLine.closest(".tool-log-line")?.classList.contains("is-running")).toBe(true);
     expect(screen.queryByText("result answer body")).toBeNull();
 
@@ -2391,8 +2391,8 @@ sessionId: input.sessionId,
     await userEvent.type(composer, "inspect files");
     await userEvent.click(screen.getByLabelText("发送消息"));
 
-    expect(await screen.findByText("Grep ToolUiPreview in *.ts")).toBeTruthy();
-    expect(await screen.findByText("Glob src/**/*.ts in packages/agent-core")).toBeTruthy();
+    expect(await screen.findByText("搜索 ToolUiPreview · *.ts")).toBeTruthy();
+    expect(await screen.findByText("查找 src/**/*.ts · packages/agent-core")).toBeTruthy();
     expect(screen.queryByText("Searched files *.ts for ToolUiPreview")).toBeNull();
 
     await act(async () => {
@@ -2652,7 +2652,7 @@ sessionId: input.sessionId,
       requestId: "approval-delete-1",
       decision: "once",
     });
-    expect(await screen.findByText("Delete notes.md")).toBeInTheDocument();
+    expect(await screen.findByText("删除 notes.md")).toBeInTheDocument();
 
     await act(async () => {
       approvalPending = false;
@@ -2680,7 +2680,7 @@ sessionId,
       });
     });
 
-    expect(await screen.findByText("Deleted notes.md")).toBeInTheDocument();
+    expect(await screen.findByText("删除 notes.md")).toBeInTheDocument();
 
     await act(async () => {
       resolveExecution?.({
@@ -2850,7 +2850,7 @@ sessionId: input.sessionId,
 
   it("only renders grep and glob tooltips when the tool line is truncated", async () => {
     const longGrepText =
-      "Grep react|React|useState|useEffect|useCallback|useMemo|useRef|createContext|useContext in /workspace/packages";
+      "搜索 react|React|useState|useEffect|useCallback|useMemo|useRef|createContext|useContext · /workspace/packages";
 
     Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
       configurable: true,
@@ -2879,10 +2879,10 @@ sessionId: input.sessionId,
       />,
     );
 
-    const runningGrepLine = screen.getByText("Grep ToolUiPreview in *.ts");
+    const runningGrepLine = screen.getByText("搜索 ToolUiPreview · *.ts");
     expect(runningGrepLine).toBeTruthy();
     expect(runningGrepLine.classList.contains("tool-log-text-running")).toBe(true);
-    expect(runningGrepLine).toHaveAttribute("data-shimmer-text", "Grep ToolUiPreview in *.ts");
+    expect(runningGrepLine).toHaveAttribute("data-shimmer-text", "搜索 ToolUiPreview · *.ts");
     expect(screen.queryByRole("tooltip")).toBeNull();
 
     Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
@@ -2913,7 +2913,7 @@ sessionId: input.sessionId,
 
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip.textContent).toBe(
-      "Glob react|React|useState|useEffect|useCallback|useMemo|useRef|createContext|useContext in /workspace/packages",
+      "查找 react|React|useState|useEffect|useCallback|useMemo|useRef|createContext|useContext · /workspace/packages",
     );
     expect(tooltip.closest(".tool-log-line")?.classList.contains("is-tooltip-open")).toBe(false);
 
@@ -3202,7 +3202,7 @@ sessionId: input.sessionId,
     await fixture.select('background-a');
     expect(screen.getAllByText('Inspect background tools')).toHaveLength(1);
     // 子智能体卡片还在（单行，只有标题和状态）；它的动态不写在卡片上。
-    expect(screen.getByRole('button', { name: /Open SubAgent transcript for Background child/ })).toHaveTextContent('运行中');
+    expect(screen.getByRole('button', { name: /打开子智能体记录 Background child/ })).toHaveTextContent('运行中');
     expect(screen.queryByText('正在读取 · background files')).not.toBeInTheDocument();
     expect(screen.queryByText('stale tool progress')).not.toBeInTheDocument();
     expect(screen.getByLabelText('停止 Agent')).toBeInTheDocument();

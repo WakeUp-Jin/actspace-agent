@@ -350,10 +350,10 @@ Long pages were split; page numbers here are positions in this output, not the d
 
 投影在 `packages/client/client/src/sessions/deep-search-preview.ts`（失败文字在同目录 `tool-failure-text.ts` 的 `deepSearchFailureText`），流式行在 `packages/client/client/src/live/stream-blocks.ts`；桌面端行是 `apps/desktop/src/renderer/components/messages/DeepSearchBlock.tsx`。`ToolUiPreview.kind` 是 `deep_search`。
 
-- 运行中：`Deep Search <问题>`，有进度消息时接 ` · <消息>`，整行用共享的流光效果。问题超过 240 个字符时截断加 `…`。
-- 完成：动作 `Deep Search`，目标是问题，行尾是 `6 searches · 11 sources` 这样的统计。
+- 运行中：`深度搜索 <问题>`，有进度消息时接对应的中文（「正在搜索 3 个词」「正在读 2 个网页」「正在整理」），整行用共享的流光效果。问题超过 240 个字符时截断加 `…`。
+- 完成：动作 `深度搜索`，目标是问题，行尾是 `6 次搜索 · 11 个来源` 这样的统计。
 - 展开：「搜索词」列表；「引用来源」编号列表，每条是标题（点击用系统浏览器打开）加站点名，没有图标、没有日期；有打不开的网页时多一组「未能打开」。列表只取 `deep-search` 明细块，逐项校验，只放行 `http`、`https` 网址。
-- 失败或拒绝：行尾是 `failed` 或 `denied`，用 danger 色，展开是第 7.6 节的文字。中止：行尾 `aborted`，不能展开。
+- 失败或拒绝：行尾是「失败」或「已拒绝」，用 danger 色，展开是第 7.6 节的文字。中止：行尾「已停止」，不能展开。
 - 结果较大时，历史里的行先只有摘要和参数摘要（每个参数的前 240 个字符），展开时再加载明细。所以折叠状态只用这两样：统计来自摘要，问题来自参数摘要。
 - 手机端（`apps/web`）不做专门的行：并进工具组，显示成「深度搜索 <问题>」一行（`apps/web/src/pages/session/timeline-model.ts` 的 `groupItemLine`），不展开搜索词和来源。
 
@@ -365,10 +365,10 @@ Long pages were split; page numbers here are positions in this output, not the d
 
 复用 `Read` 行，不加行的种类。`read` 这种预览和消息块各有一个可选的 `document` 字段（名字、行尾统计、警示、失败文字）；没有这个字段的 `Read` 行（`read_file`）不受影响。
 
-- 运行中：`Read <文件名>`。完成：行尾是 `2 pages` 或 `pages 31-45`，统计只来自摘要。
+- 运行中：`读取 <文件名>`。完成：行尾是 `2 页` 或 `第 31-45 页`，统计只来自摘要。
 - 行上只显示文件名，不显示路径。名字按顺序取第一个有的：调用参数里路径的最后一段；完成后摘要里统计之前的部分；明细里的文件名；运行中的进度消息；都没有时显示 `attachment`。预览的 `filePath` 是参数 `path` 经工作区相对化的结果，只给等待审批的卡片显示完整路径；读附件时是空字符串。
 - 展开：正文前 8 个非空行，和读普通文件一样；工具加在最前面的说明行和 `--- Page n ---` 不算在内。有识别不完整的页时，第一行用警示色写「第 13 页识别不完整，内容已截断。」（多页时列出页码，超过 5 页写「有 N 页识别不完整，内容已截断。」），这一行可以换行，不截断。
-- 失败或拒绝：行尾 `failed` 或 `denied`，展开是第 8.7 节的文字。中止：行尾 `aborted`，不能展开。
+- 失败或拒绝：行尾「失败」或「已拒绝」，展开是第 8.7 节的文字。中止：行尾「已停止」，不能展开。
 - 文件名不是可点击的链接：应用里没有 PDF 查看器。
 - 工作区外的文件等待审批时，用文件读取审批卡，卡上显示完整路径。
 - 文档的结果通常比较大，历史里的行大多先只有摘要：文件名和行尾统计从摘要里取，不用参数摘要（路径已脱敏成 `[PATH]`）；首次展开时再加载正文和「识别不完整」的提示。

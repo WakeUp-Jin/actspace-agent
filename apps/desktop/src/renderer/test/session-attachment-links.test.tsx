@@ -90,14 +90,14 @@ describe("user message file card", () => {
     const openAttachment = vi.fn(async () => ({ ok: true as const }));
     setupBridge({ "sessions.openAttachment": openAttachment });
     render(<UserMessage message={user("1", "art-1")} sessionId="s" />);
-    await userEvent.click(screen.getByRole("button", { name: `Attached file ${NAME}` }));
+    await userEvent.click(screen.getByRole("button", { name: `附件 ${NAME}` }));
     expect(openAttachment).toHaveBeenCalledWith({ sessionId: "s", artifactId: "art-1", action: "open" });
   });
 
   it("reports a failure", async () => {
     setupBridge({ "sessions.openAttachment": async () => ({ ok: false, error: "invalid_target", message: "gone" }) });
     render(<UserMessage message={user("1", "art-1")} sessionId="s" />);
-    await userEvent.click(screen.getByRole("button", { name: `Attached file ${NAME}` }));
+    await userEvent.click(screen.getByRole("button", { name: `附件 ${NAME}` }));
     expect(await screen.findByRole("alert")).toHaveTextContent("无法打开这个文件。");
   });
 
@@ -105,6 +105,6 @@ describe("user message file card", () => {
     const { encodeSessionLocator } = await import("@actspace/shared/session-locator");
     render(<UserMessage message={user("1", "art-1")} sessionId={encodeSessionLocator({ hostId: "h", sessionId: "s" })} />);
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByLabelText(`Attached file ${NAME}`)).toBeInTheDocument();
+    expect(screen.getByLabelText(`附件 ${NAME}`)).toBeInTheDocument();
   });
 });

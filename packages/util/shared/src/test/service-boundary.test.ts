@@ -174,7 +174,7 @@ describe("V1 Host catalog", () => {
       Object.entries(fields).filter(([, owner]) => owner === "client").map(([field]) => `${namespace}.${field}`));
     expect(client.sort()).toEqual([
       "activity.usage", "general.englishLearning", "general.performanceMonitoring", "general.shortcuts",
-      "general.showTurnCodeChanges", "general.simplifyThinking", "tools.showFileChangeStats",
+      "general.showTurnCodeChanges", "general.simplifyThinking", "general.spaceMessageFlow", "tools.showFileChangeStats",
     ]);
     expect(SETTINGS_OWNERS.general.defaultPermissionMode).toBe("service");
     expect(SETTINGS_OWNERS.models.connections).toBe("service");

@@ -33,7 +33,7 @@ it("labels a stopped command as cancelled, neither executed nor not executed", (
 
 it("shows a file edit as one line with counts and no diff", () => {
   render(<EditLine block={mk("edit_diff", "e", { filePath: "/etc/nginx/nginx.conf", additions: 3, deletions: 1 }) as never} />);
-  expect(screen.getByText("编辑了")).toBeVisible();
+  expect(screen.getByText("编辑")).toBeVisible();
   expect(screen.getByText("nginx.conf")).toBeVisible();
   expect(screen.getByText("+3")).toBeVisible();
   expect(screen.getByText("−1")).toBeVisible();
@@ -53,9 +53,9 @@ it("does not fold a short user message", () => {
   expect(screen.queryByRole("button")).toBeNull();
 });
 
-it("shows 思考 and expands the thinking text on tap", async () => {
-  render(<ThinkingRow title="x" content={"第一行\n第二行"} running={false} />);
-  expect(screen.getByText("思考")).toBeVisible();
+it("shows 思考过程 and expands the thinking text on tap", async () => {
+  render(<ThinkingRow content={"第一行\n第二行"} running={false} />);
+  expect(screen.getByText("思考过程")).toBeVisible();
 });
 
 it("shows an outcome-unknown command as its own class with an error mark, and a not-started one as not executed", async () => {
@@ -69,5 +69,5 @@ it("shows an outcome-unknown command as its own class with an error mark, and a 
 it("never says a non-bash tool with an unknown outcome was done", () => {
   render(<GenericToolRow block={mk("delete", "x", { filePath: "/w/a.txt", status: "outcome-unknown" })} />);
   expect(screen.getByText("结果未知")).toBeVisible();
-  expect(screen.queryByText("删除了")).toBeNull();
+  expect(screen.queryByText("删除")).toBeNull();
 });

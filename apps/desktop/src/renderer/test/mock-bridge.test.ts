@@ -216,11 +216,11 @@ describe("mock bridge", () => {
     expect(user).toMatchObject({ attachments: [{ name: "季度经营报告.pdf", kind: "file" }] });
     const rows = messages.flatMap((message) => message.kind === "read" && message.document ? [message] : []);
     expect(rows.map((row) => [row.document?.name, row.document?.stats ?? row.status])).toEqual([
-      ["季度经营报告.pdf", "2 pages"],
-      ["产品设计手册.pdf", "124 pages"],
-      ["产品设计手册.pdf", "pages 31-45"],
-      ["产品设计手册.pdf", "pages 46-60"],
-      ["扫描合同.pdf", "20 pages"],
+      ["季度经营报告.pdf", "2 页"],
+      ["产品设计手册.pdf", "124 页"],
+      ["产品设计手册.pdf", "第 31-45 页"],
+      ["产品设计手册.pdf", "第 46-60 页"],
+      ["扫描合同.pdf", "20 页"],
       ["加密附件.pdf", "failed"],
       ["全年归档.pdf", "failed"],
     ]);

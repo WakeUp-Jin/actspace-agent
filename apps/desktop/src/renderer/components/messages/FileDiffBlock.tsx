@@ -100,7 +100,7 @@ function FileDiffApprovalCard({
   const canOpenDiff = hasStats && message.diff.trim().length > 0;
 
   if (decision.resolved === "deny") {
-    return <StatusLine className={className} isError text={`Denied ${actionLabel.toLowerCase()} ${message.filePath}`} />;
+    return <StatusLine className={className} isError text={`已拒绝 ${actionLabel} ${message.filePath}`} />;
   }
   if (decision.resolved) {
     return <StatusLine className={className} text={`${actionLabel} ${message.filePath}`} />;
@@ -145,7 +145,7 @@ function FileDiffApprovalCard({
 export function FileDiffBlock({ message, className, onExpand }: { message: FileDiffMessage; className?: string; onExpand?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [showFileChangeStats, setShowFileChangeStats] = useState(true);
-  const actionLabel = message.kind === "write_diff" ? "Write" : "Edit";
+  const actionLabel = message.kind === "write_diff" ? "写入" : "编辑";
   const isRunning = message.status === "running";
   const fileLabel = message.filePath || "file\u2026";
   const changeStats = showFileChangeStats && (message.additions > 0 || message.deletions > 0)
@@ -169,7 +169,7 @@ export function FileDiffBlock({ message, className, onExpand }: { message: FileD
       <StatusLine
         className={className}
         isError
-        text={`Denied ${actionLabel.toLowerCase()} ${fileLabel}`}
+        text={`已拒绝 ${actionLabel} ${fileLabel}`}
       />
     );
   }
@@ -177,7 +177,7 @@ export function FileDiffBlock({ message, className, onExpand }: { message: FileD
   if (message.status === "failed") {
     return (
       <div className={className}>
-        <StatusLine isError text={`${actionLabel} ${fileLabel}${changeStats} failed`} />
+        <StatusLine isError text={`${actionLabel}失败 ${fileLabel}${changeStats}`} />
         {message.errorMessage ? (
           <div className={DIFF_ERROR_DETAIL_CLASS}>{message.errorMessage}</div>
         ) : null}

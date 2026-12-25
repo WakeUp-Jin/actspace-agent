@@ -29,10 +29,10 @@ describe("tool stream presentation preserves behavior", () => {
     const onOpen = vi.fn();
     const message = { ...base, kind: "read" as const, status: "completed" as const, filePath: "docs/very-long-file.md", displayText: "Read docs/very-long-file.md", resultPreview: hasPreview ? ["Full result content"] : undefined };
     render(<ToolLogLine message={message} onOpenFile={onOpen} />);
-    await userEvent.click(screen.getByRole("button", { name: "Read docs/very-long-file.md" }));
+    await userEvent.click(screen.getByRole("button", { name: "读取 docs/very-long-file.md" }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(message);
     if (hasPreview) {
-      const disclosure = screen.getByRole("button", { name: "Show result for Read docs/very-long-file.md" });
+      const disclosure = screen.getByRole("button", { name: "查看结果：读取 docs/very-long-file.md" });
       disclosure.focus();
       await userEvent.keyboard("{Enter}");
       expect(screen.getByText("Full result content")).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe("tool stream presentation preserves behavior", () => {
   it("shows compact Bash commands while retaining old diagnostic titles and output", async () => {
     render(<TooltipProvider><BashRunBlock message={{ ...base, kind: "bash", status: "success", title: "Bash completed in 85ms (exit 0, sandboxed=true).", command: "pwd", stdout: "/work", sandboxed: true, durationMs: 85, exitCode: 0 }} /></TooltipProvider>);
     // 名字由相邻元素拼成，中间有没有空格由布局决定，jsdom 里查不了，写 \s*。
-    const toggle = screen.getByRole("button", { name: /^Ran\s*pwd$/ });
+    const toggle = screen.getByRole("button", { name: /^运行\s*pwd$/ });
     expect(within(toggle).queryByRole("img", { name: "沙盒" })).not.toBeInTheDocument();
     expect(within(toggle).queryByText(/85ms/)).not.toBeInTheDocument();
     await userEvent.click(toggle);
@@ -89,7 +89,7 @@ describe("tool stream presentation preserves behavior", () => {
 
   it("preserves denial details and never invents successful output for unexecuted commands", async () => {
     render(<TooltipProvider><BashRunBlock message={{ ...base, kind: "bash", status: "denied", title: "Bash command", command: "wc -l file", notExecuted: true, reason: "Approval timed out.", stdout: "stale output", exitCode: 0 }} /></TooltipProvider>);
-    await userEvent.click(screen.getByRole("button", { name: /Denied\s*wc -l file/ }));
+    await userEvent.click(screen.getByRole("button", { name: /已拒绝\s*wc -l file/ }));
     expect(screen.getByText(/Approval timed out/)).toBeInTheDocument();
     expect(screen.queryByText(/# exit: 0/)).not.toBeInTheDocument();
     expect(screen.queryByText(/stale output/)).not.toBeInTheDocument();

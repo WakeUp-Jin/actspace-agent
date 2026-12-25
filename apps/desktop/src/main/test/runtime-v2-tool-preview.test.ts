@@ -42,7 +42,7 @@ describe("shared live and durable tool previews", () => {
     const call = { args: { files: [{ path: "draft.docx" }] } };
     expect(toolPreview("present", undefined, { status: "running" }, call, undefined, "s", "r", "running", "/work")).toMatchObject({ kind: "present", files: [{ path: "draft.docx" }] });
     const finished = toolPreview("present", undefined, { status: "completed", summary: "Presented 1 file", detail: [{ label: "present", value: { files: [{ path: "out/report.docx", description: "Report" }] } }] }, call, undefined, "s", "r", "finished", "/work");
-    expect(finished).toEqual({ kind: "present", files: [{ path: "out/report.docx", outputPath: "/work/out/report.docx", outputRelativePath: "out/report.docx", description: "Report" }], displayText: "Presented 1 file", status: "completed" });
+    expect(finished).toEqual({ kind: "present", files: [{ path: "out/report.docx", outputPath: "/work/out/report.docx", outputRelativePath: "out/report.docx", description: "Report" }], displayText: "展示 report.docx", status: "completed" });
   });
   it("only attaches output metadata to presented files inside the workspace", () => {
     const files = [{ path: "../elsewhere/a.txt" }, { path: "..drafts/b.txt" }, { path: "." }];
@@ -54,7 +54,7 @@ describe("shared live and durable tool previews", () => {
         { path: "..drafts/b.txt", outputPath: "/work/..drafts/b.txt", outputRelativePath: "..drafts/b.txt" },
         { path: ".", outputPath: "/work", outputRelativePath: "." },
       ],
-      displayText: "Presented 3 files",
+      displayText: "展示 a.txt、b.txt、.",
       status: "completed",
     });
   });

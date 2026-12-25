@@ -406,7 +406,7 @@ describe("space mock: webhook address and reply retry", () => {
     await expect(retrySubscriptionReply(ids.checkout, "evt_nope")).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(retrySubscriptionReply(ids.checkout, "evt_fs_1")).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("已经发出去") });
     const stages: string[] = [];
-    const stop = observeSpace(ids.checkout, { onSnapshot: () => undefined, onChange: (change) => { if (change.type === "subscription" && change.change.type === "reply") stages.push(change.change.stage); } });
+    const stop = observeSpace(ids.checkout, { onSnapshot: () => undefined, onChange: (change) => { if (change.type === "subscription" && change.change.type === "reply" && change.change.eventId === "evt_fs_1") stages.push(change.change.stage); } });
     await vi.advanceTimersByTimeAsync(0);
     store.failReply(store.require(ids.checkout), "sb1", "evt_fs_1", "网络不通");
     await expect(retrySubscriptionReply(ids.checkout, "evt_fs_1")).resolves.toMatchObject({ state: "pending" });
@@ -459,7 +459,8 @@ describe("space mock: pushes", () => {
     vi.useFakeTimers();
     const handle = setupBridge({}, "space");
     const changes: string[] = [];
-    const stop = observeSpace(ids.checkout, { onSnapshot: () => undefined, onChange: (c) => changes.push(c.type) });
+    // 订阅时会补推一次种子里没发出去的回复（`subscription`），这里只看定时推送。
+    const stop = observeSpace(ids.checkout, { onSnapshot: () => undefined, onChange: (c) => { if (c.type !== "subscription") changes.push(c.type); } });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(changes).toEqual(["message"]);
     stop();

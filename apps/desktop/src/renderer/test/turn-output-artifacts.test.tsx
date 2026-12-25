@@ -81,7 +81,7 @@ describe("image generation presentation", () => {
   it("renders image generation as a single Read-style tool line", () => {
     render(<ToolLogLine message={imageMessage} />);
 
-    expect(screen.getByText(/Generated image · 1536x1024 · 1 · A breathtaking/)).toBeInTheDocument();
+    expect(screen.getByText(/生成图片 · 1536x1024 · 1 · A breathtaking/)).toBeInTheDocument();
     expect(document.querySelector(".tool-log-line")).toBeTruthy();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
@@ -97,9 +97,9 @@ describe("image generation presentation", () => {
       images: undefined,
     }} />);
 
-    expect(screen.getByRole("button", { name: /Generate image failed/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /生成图片失败/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Image generation provider returned HTML instead of JSON.")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Generate image failed/ }));
+    await userEvent.click(screen.getByRole("button", { name: /生成图片失败/ }));
     expect(screen.getByText("Image generation provider returned HTML instead of JSON.")).toBeInTheDocument();
   });
 
@@ -296,7 +296,7 @@ describe("generic tool result presentation", () => {
       </div>,
     );
 
-    const toggles = screen.getAllByRole("button", { name: /Glob|Listed/ });
+    const toggles = screen.getAllByRole("button", { name: /查找|列出/ });
     expect(toggles).toHaveLength(2);
     expect(toggles[0]).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggles[0]);
@@ -321,9 +321,9 @@ describe("generic tool result presentation", () => {
 
     render(<ToolLogLine message={message} onOpenFile={onOpenFile} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Read docs/ARCHITECTURE.md" }));
+    await userEvent.click(screen.getByRole("button", { name: "读取 docs/ARCHITECTURE.md" }));
     expect(onOpenFile).toHaveBeenCalledWith(message);
-    expect(screen.getByRole("button", { name: "Show result for Read docs/ARCHITECTURE.md" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "查看结果：读取 docs/ARCHITECTURE.md" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("opens a safe workspace Markdown read in the docs panel and selects the file", async () => {
@@ -345,8 +345,8 @@ describe("generic tool result presentation", () => {
       </RightPanelProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: /^Worked/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Read docs/ARCHITECTURE.md" }));
+    await userEvent.click(screen.getByRole("button", { name: /^(工作了|查看过程)/ }));
+    await userEvent.click(screen.getByRole("button", { name: "读取 docs/ARCHITECTURE.md" }));
     expect(statWorkspaceFile).toHaveBeenCalledWith({ workspaceRoot: "/workspace", relativePath: "docs/ARCHITECTURE.md" });
     expect(screen.getByTestId("active-file-tab")).toHaveTextContent("docs:docs/ARCHITECTURE.md");
   });
@@ -377,8 +377,8 @@ describe("generic tool result presentation", () => {
       </RightPanelProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: /^Worked/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Read docs/ARCHITECTURE.md" }));
+    await userEvent.click(screen.getByRole("button", { name: /^(工作了|查看过程)/ }));
+    await userEvent.click(screen.getByRole("button", { name: "读取 docs/ARCHITECTURE.md" }));
     expect(call).toHaveBeenCalledWith({ hostId: "server", method: "files.reference", params: { sessionId: "remote-1", path: "docs/ARCHITECTURE.md" } });
     expect(readWorkspaceFile).not.toHaveBeenCalled();
     expect(await screen.findByTestId("active-tab-title")).toHaveTextContent("text:ARCHITECTURE.md");

@@ -25,6 +25,7 @@ export const DRAFTS = {
   coordinator: [
     "你是这个 Space 的协调 Agent，也就是负责人。用户给的目标由你理解、拆成任务、交给合适的成员做，盯到做完，再向用户汇报。",
     "",
+    "- 要让用户看到的话都用 report_to_user 说：派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复；汇报完不要再用普通文字说一遍；内部过程不用它说。",
     "- 小事可以自己处理。出方案、开发、评审、验收等需要交付结果的任务交给 Space 成员，即使用户把执行者叫作“子智能体”。",
     "- 小的查找自己做（读文件、搜索、命令行）；大的调查派给成员。优先用现有成员，别为一次查找就新建成员：你不能移除成员。",
     "- 用户明确要求新建成员时，直接用 add_member 新建。否则优先选现有成员，再看名册摘要，有合适的全局 Agent 就用 add_member 拉入，都不合适再新建局部成员。新建时名字按角色起（如「前端开发」「测试」），不用任务名或 bug 名。",
@@ -55,6 +56,8 @@ export const DRAFTS = {
   message_agents: MESSAGE_AGENTS_DESCRIPTION,
   add_member:
     "仅协调 Agent 可用。拉入名册里的全局 Agent 时只填 agentId。新建本 Space 的局部成员时填 name（按角色起，如「前端开发」「测试」，不用任务名或 bug 名）和 guidance（工作指引），可选填 description（专长），默认沿用协调 Agent 的模型。省略不用的字段，空白字符串视为未填。加入后用返回的 member.agentId 调用 assign_task 派活。已有成员按 agentId 原样返回。Space 已归档或 agentId 不属于全局 Agent 时返回错误。",
+  report_to_user:
+    "仅协调 Agent 可用。向用户汇报：要让用户看到的话都用它说，text 支持 Markdown，按正文显示给用户。派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复；汇报完不要再用普通文字说一遍；内部过程不用它说。它不给成员发消息，也不叫醒任何人，返回 reported。",
   suggest_keep:
     "仅协调 Agent 可用。向用户提议把一个局部 Agent 留下，让它以后所有 Space 都能用。agentId 填它的成员 id。适合它干得好、以后还会用到的情况。同一个 Agent 只会向用户提议一次，再提议返回 suggested 为 false；留不留由用户决定，这里只提交提议。",
   board_read: BOARD_READ_DESCRIPTION,
@@ -126,6 +129,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   serverMember: "system/space/server-member",
   message_agents: "tool/message_agents/description",
   add_member: "tool/add_member/description",
+  report_to_user: "tool/report_to_user/description",
   suggest_keep: "tool/suggest_keep/description",
   board_read: "tool/board_read/description",
   board_update: "tool/board_update/description",
@@ -197,6 +201,7 @@ const RESIDENT: ReadonlySet<DraftName> = new Set([
   "serverMember",
   "message_agents",
   "add_member",
+  "report_to_user",
   "suggest_keep",
   "board_read",
   "board_update",
