@@ -4,7 +4,10 @@ import { sendSpaceMember, setSpaceMemberPermission, stopSpaceMember, updateSpace
 import { useOptionalSessionProjection } from "../../../session";
 import { useSessionLocalState, type SessionLocalState } from "../../../session/session-local-store";
 import type { SessionTranscript } from "../../../session/use-session-transcript";
+import { isLocalSession } from "../../../target/locate-session";
+import { DEFAULT_RUN_TARGET, RunTargetContext } from "../../../target/run-target-context";
 import { Composer, type ComposerSendOptions } from "../../Composer";
+import { useMessageQueue } from "../../composer/use-message-queue";
 import { useSessionDrafts } from "../../composer/composer-context";
 import { userInputHistory } from "../../conversation/turns";
 import type { SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
@@ -103,6 +106,10 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   }, [remoteMember, effective?.version, spaceId]);
   const notice = runtime.notice?.sessionId === sessionId ? runtime.notice.text : null;
 
+  // Space 与主栏共用 App，主栏可能仍选着另一台不可用的 Host。本机协调会话不继承它的模型和发送限制。
+  const localCoordinator = tabKey === COORD_TAB && isLocalSession(sessionId);
+  const messageQueue = useMessageQueue(localStore, runtime.queueRuntime, localCoordinator && !archived ? sessionId : null,
+    live.isStreaming, isCompacting, true);
   if (!detail || !info) return null;
   if (archived) {
     return <div className="shrink-0 pb-3 pt-1"><ArchivedBanner spaceId={spaceId} spaceName={detail.space.name} /></div>;
@@ -139,7 +146,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
     ? detail.members.length > 0 ? "对协调 Agent 说，它会派给合适的人…" : "说一件事，协调 Agent 会从名册里拉人…"
     : `直接对${info.name}说…`;
 
-  return (
+  const dock = (
     <div className="shrink-0 pb-3 pt-1">
       <DockTray spaceId={spaceId} tabKey={tabKey} />
       <Composer
@@ -159,6 +166,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
             onOpenContext={isEngine ? undefined : openContext}
           />
         }
+        messageQueue={localCoordinator ? messageQueue : undefined}
         isStreaming={live.isStreaming}
         isAborting={live.isAborting}
         isCompacting={isCompacting}
@@ -181,4 +189,5 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
       />
     </div>
   );
+  return localCoordinator ? <RunTargetContext.Provider value={DEFAULT_RUN_TARGET}>{dock}</RunTargetContext.Provider> : dock;
 }

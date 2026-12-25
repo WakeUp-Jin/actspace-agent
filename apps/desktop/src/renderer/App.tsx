@@ -32,7 +32,7 @@ import {
   takeSteering,
   type SessionMessageQueue,
 } from "./session/message-queue";
-import type { MessageQueueControls } from "./components/composer/MessageQueueTray";
+import { useMessageQueue } from "./components/composer/use-message-queue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_QUICK_OPEN_ACCELERATOR,
@@ -98,7 +98,6 @@ function sessionReadError(error: unknown, fallback: string): string {
 const DRAFT_COMPOSER_KEY = "__draft__";
 const EMPTY_EVENTS: SessionEvent[] = [];
 const QUEUE_REFRESH_FAILED = "队列状态读取失败，请稍后重试。";
-const QUEUE_COMMAND_FAILED = "队列操作没有完成，请重试。";
 /** App 只关心 live run 的运行状态；流式 blocks 每帧都变，不进 App 的订阅（见 SessionTranscriptProvider）。 */
 type LiveStatus = { readonly isStreaming: boolean; readonly isAborting: boolean; readonly isCompacting: boolean; readonly hasStreamingBlocks: boolean };
 const selectLiveStatus = (view: LiveRunView): LiveStatus => ({
@@ -113,7 +112,6 @@ const selectApprovalPending = (state: SessionLocalState) => state.approvalPendin
 const selectFailed = (state: SessionLocalState) => state.failed;
 const selectUnread = (state: SessionLocalState) => state.unread;
 const selectDraft = (state: SessionLocalState) => state.draft ?? null;
-const selectMessageQueue = (state: SessionLocalState) => state.messageQueue;
 const DEFAULT_COMPOSER_STATE: ComposerSessionState = {
   mode: "agent",
   selectedSkills: [],
@@ -282,7 +280,6 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   // 当前会话的本地状态直接从 store 选取；切换会话不再需要逐项复制（14 T6）。
   const composerDraftRestore = useSessionLocalState(localStore, selectedSessionId, selectDraft);
-  const messageQueue = useSessionLocalState(localStore, selectedSessionId, selectMessageQueue);
   // durable 历史从 store 的 cell 派生；cell 不放进 App 的作用域，见 useChatSessionRecord。
   // live run 只订阅运行状态（流式每帧都变的 blocks 不进 App）；消息序列由 SessionTranscriptProvider 单独订阅。
   const liveStatus = useLiveRunSelect(liveRuns, selectedSessionId, selectLiveStatus, sameLiveStatus);
@@ -371,11 +368,10 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     return true;
   }, [applyTaskSnapshot]);
   useEffect(() => {
-    if (selectedSessionId) void refreshTaskQueue(selectedSessionId).catch(reportSessionFailure(selectedSessionId, QUEUE_REFRESH_FAILED));
     return liveEvents.onMessage("task-queue-updated", ({ event }) => {
       if (event.sessionId) void refreshTaskQueue(event.sessionId).catch(reportSessionFailure(event.sessionId, QUEUE_REFRESH_FAILED));
     });
-  }, [selectedSessionId, refreshTaskQueue, reportSessionFailure]);
+  }, [refreshTaskQueue, reportSessionFailure]);
   // 会话从某一轮重来（agent-edit-resend-rewind.md §5.4）：日志和任务快照的序号都变小了。丢掉旧快照、
   // 本地队列和压缩失败块后重新取；durable 页由 DesktopSessionBridge 整体替换，App 自己的读页也重读一次。
   const handleSessionRewound = useCallback((sessionId: string) => {
@@ -865,45 +861,6 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   /** 首次发送保留结果兼容接口；执行与后续队列均由 Host 调度。 */
   const continueQueue = useCallback(async (sessionId: string, _outcome: SessionRunOutcome) => { await refreshTaskQueue(sessionId); }, [refreshTaskQueue]);
   continueQueueRef.current = continueQueue;
-  const handleSteerQueued = useCallback((id: string) => {
-    const sessionId = activeSessionIdRef.current;
-    const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    const runId = snapshot?.runs.find(run => run.state === "running")?.runId;
-    if (!sessionId || !snapshot || !runId) return;
-    const item = localStore.get(sessionId).messageQueue.items.find(item => item.id === id);
-    if (item) taskQueue.rememberSteer(sessionId, id, item);
-    void taskCommand({ op: "designate", sessionId, taskId: id, runId, revision: snapshot.revision }).catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
-  }, [taskCommand, taskQueue, localStore, reportSessionFailure]);
-  const handleUnsteerQueued = useCallback(async (id: string) => {
-    const sessionId = activeSessionIdRef.current;
-    const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    if (sessionId && snapshot) await taskCommand({ op: "designate", sessionId, taskId: id, runId: null, revision: snapshot.revision })
-      .catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
-  }, [taskCommand, taskQueue, reportSessionFailure]);
-  const handleResumeQueue = useCallback(() => {
-    const sessionId = activeSessionIdRef.current;
-    const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    if (sessionId && snapshot) void taskCommand({ op: "resume", sessionId, revision: snapshot.revision }).catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
-  }, [taskCommand, taskQueue, reportSessionFailure]);
-  const handleEditQueued = useCallback(async (id: string) => {
-    const sessionId = activeSessionIdRef.current;
-    const snapshot = sessionId ? taskQueue.snapshot(sessionId) : undefined;
-    const item = sessionId ? localStore.get(sessionId).messageQueue.items.find(item => item.id === id) : undefined;
-    if (!sessionId || !snapshot || !item) return;
-    const attachments = await Promise.all((item.options.attachments ?? []).map(async attachment => {
-      if (attachment.kind !== "image" || !attachment.remoteArtifact) return attachment;
-      try {
-        const preview = await sessionsApi.readArtifact({ sessionId, artifactPath: attachment.remoteArtifact.artifactId });
-        return { ...attachment, previewUrl: preview.dataUrl };
-      } catch { return attachment; } // Preview failure must not discard the durable attachment.
-    }));
-    const removed = await taskCommand({ op: "cancel", sessionId, taskId: id, revision: snapshot.revision })
-      .catch(reportSessionFailure(sessionId, QUEUE_COMMAND_FAILED));
-    if (!removed) return;
-    const draft = { id: Date.now(), sessionId, text: item.text, ...item.options, attachments };
-    patchLocal(sessionId, { draft });
-  }, [taskCommand, taskQueue, localStore, patchLocal, reportSessionFailure]);
-
   // 15 T12：建会话、configure、提交和 pending 记录在 session gateway 里。
   const sessionGateway = useMemo(() => createSessionGateway({
     createSession: createSessionForInput,
@@ -1283,21 +1240,8 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     sessionRecord?.contextState ?? null;
 
   const activeSessionId = selectedSessionId;
-  const steerBlockedReason = isCompacting
-    ? "压缩中不能引导，完成后会自动发送"
-    : activeSessionId && approvalPendingSessionIds.has(activeSessionId) ? "等待审批时不能引导" : null;
-  // 引用稳定，WorkbenchLayout / Composer 不随每次流式刷新重渲染队列托盘（14 T16）。
-  const messageQueueControls = useMemo<MessageQueueControls>(() => ({
-    queue: messageQueue,
-    running: isStreaming,
-    steerBlockedReason,
-    onSteer: handleSteerQueued,
-    onUnsteer: (id) => void handleUnsteerQueued(id),
-    onRemove: (id) => { const snapshot = activeSessionId ? taskQueue.snapshot(activeSessionId) : undefined; if (activeSessionId && snapshot) void taskCommand({ op: "cancel", sessionId: activeSessionId, taskId: id, revision: snapshot.revision }).catch(reportSessionFailure(activeSessionId, QUEUE_COMMAND_FAILED)); },
-    onMoveUp: (id) => { const snapshot = activeSessionId ? taskQueue.snapshot(activeSessionId) : undefined; const index = messageQueue.items.findIndex(item => item.id === id); if (activeSessionId && snapshot && index > 0) void taskCommand({ op: "move", sessionId: activeSessionId, taskId: id, beforeTaskId: messageQueue.items[index - 1].id, revision: snapshot.revision }).catch(reportSessionFailure(activeSessionId, QUEUE_COMMAND_FAILED)); },
-    onEdit: handleEditQueued,
-    onResume: handleResumeQueue,
-  }), [messageQueue, isStreaming, steerBlockedReason, handleSteerQueued, handleUnsteerQueued, activeSessionId, taskQueue, taskCommand, handleEditQueued, handleResumeQueue, reportSessionFailure]);
+  const queueRuntime = useMemo(() => ({ taskQueue, taskCommand, refreshTaskQueue, onFailure: setComposerNotice }), [taskQueue, taskCommand, refreshTaskQueue]);
+  const messageQueueControls = useMessageQueue(localStore, queueRuntime, activeSessionId, isStreaming, isCompacting);
   const composerStateKey = activeSessionId ?? DRAFT_COMPOSER_KEY;
   const storedComposerState = useSessionLocalState(localStore, composerStateKey, selectComposerState) ?? DEFAULT_COMPOSER_STATE;
   const projectedMode = activeSessionId
@@ -1699,7 +1643,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     if (!result.ok) throw new Error(result.error);
   }, []);
   const sideChat = useShallowStable<SideChatRuntimeValue>({
-    sessionStore, liveRuns, localStore, statuses: sessionStatuses, models: usableChatModels, defaultModelId, parentModelId: selectedChatModelId,
+    sessionStore, liveRuns, localStore, queueRuntime, statuses: sessionStatuses, models: usableChatModels, defaultModelId, parentModelId: selectedChatModelId,
     available: isLocalTarget && !engineerRecord, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
     setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat, restoreApprovals: restoreSideChatApprovals,
   });

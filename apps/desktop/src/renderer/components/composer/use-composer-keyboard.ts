@@ -24,6 +24,7 @@ export type ComposerKeyboardOptions<Result> = {
   readonly modeShortcut: boolean;
   readonly onModeShortcut: () => void;
   readonly slash: ComposerKeyboardSlash<Result>;
+  readonly onEmptyEnter?: () => void;
   readonly onSend: () => void;
 };
 
@@ -33,7 +34,7 @@ export type ComposerKeyboardOptions<Result> = {
  * 输入法组字时（中文 / 日文选候选词）按键都交给输入法：Enter 是上屏、↑↓ 是翻候选、Esc 是取消组字。
  */
 export function useComposerKeyboard<Result>({
-  inputRef, message, setDraftText, inputHistory, modeShortcut, onModeShortcut, slash, onSend,
+  inputRef, message, setDraftText, inputHistory, modeShortcut, onModeShortcut, slash, onSend, onEmptyEnter,
 }: ComposerKeyboardOptions<Result>) {
   const historyIndexRef = useRef<number | null>(null);
 
@@ -100,7 +101,12 @@ export function useComposerKeyboard<Result>({
       slash.select(slash.active);
       return;
     }
+    if (event.defaultPrevented) return;
     event.preventDefault();
+    if (!message && onEmptyEnter && !slash.open && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      onEmptyEnter();
+      return;
+    }
     onSend();
   }
 

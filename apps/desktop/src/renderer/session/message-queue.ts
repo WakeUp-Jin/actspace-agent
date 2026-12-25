@@ -26,6 +26,7 @@ export type QueuedComposerMessage = {
   /** Host Task ID。 */
   id: string;
   kind: "message" | "compact";
+  serviceLetter?: boolean;
   text: string;
   options: Pick<ComposerSendOptions, "attachments" | "fileReferences" | "responseAnnotations">;
 };
@@ -80,7 +81,7 @@ export function queuedMessageFromTask(sessionId: string, task: import("@actspace
   const original = envelope?.kind === "composer-task" ? envelope.original as unknown as import("@actspace/shared/runtime-v2").SubmitTaskInput : null;
   const letter = serviceCallLetter(task.content);
   const text = original?.userInput ?? letter ?? (typeof task.content === "string" ? task.content : "待执行消息");
-  return { id: task.taskId, text, kind: letter === undefined && text.trim() === "/compact" ? "compact" : "message", options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations } };
+  return { id: task.taskId, text, ...(letter === undefined ? {} : { serviceLetter: true }), kind: letter === undefined && text.trim() === "/compact" ? "compact" : "message", options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations } };
 }
 
 /**

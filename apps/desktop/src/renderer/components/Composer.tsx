@@ -207,6 +207,12 @@ export const Composer = memo(function Composer({
       select: selectSlashResult,
     },
     onSend: sendCurrentMessage,
+    onEmptyEnter: messageQueue?.steerOnEmptyEnter ? () => {
+      if (inputLocked || !reachable || isAborting || overlays.overlay || attachments.length || responseAnnotations.length) return;
+      const { running, queue, steerBlockedReason } = messageQueue;
+      const first = queue.items[0];
+      if (running && !steerBlockedReason && !queue.paused && first?.kind === "message") messageQueue.onSteer(first.id);
+    } : undefined,
   });
   const layout = useComposerLayout({
     surface,

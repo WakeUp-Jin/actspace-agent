@@ -14,6 +14,7 @@ export type MessageQueueControls = {
   running: boolean;
   /** 正在压缩 / 等待审批时不能引导，给出原因。 */
   steerBlockedReason: string | null;
+  steerOnEmptyEnter?: boolean;
   onSteer: (id: string) => void;
   onUnsteer: (id: string) => void;
   onRemove: (id: string) => void;
@@ -94,7 +95,7 @@ export function MessageQueueTray({ controls, inputEmpty, blockedReason }: {
           {/* 禁用的按钮收不到悬停事件，外包一层让原因提示仍然可见。 */}
           {steerBlockedReason ? <span className="inline-flex" tabIndex={0}>{button}</span> : button}
         </TooltipTrigger>
-        <TooltipContent>{steerBlockedReason ?? STEER_TIP}</TooltipContent>
+        <TooltipContent>{steerBlockedReason ?? (controls.steerOnEmptyEnter && item === queue.items[0] && !queue.paused ? `${STEER_TIP}。输入框为空时按 Enter 引导第一条` : STEER_TIP)}</TooltipContent>
       </Tooltip>
     );
   };

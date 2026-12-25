@@ -13,6 +13,7 @@ import type { SessionUiStatusKind } from "../../sidebar/session-status";
 export type SideChatRuntimeValue = {
   readonly sessionStore: ClientSessionStore;
   readonly liveRuns: LiveRunStore;
+  readonly queueRuntime?: import("../../composer/use-message-queue").QueueRuntime;
   readonly localStore: SessionLocalStore;
   /** 运行中、未读、待审批等状态（与左侧会话栏同一份），tab 用它显示提示。 */
   readonly statuses: Readonly<Record<string, SessionUiStatusKind>>;
