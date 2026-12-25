@@ -28,6 +28,23 @@ export function useSessionCell<T>(store: ClientSessionStore, sessionId: string |
 
 export type ChatSessionRecordState = { readonly sessionRecord: SessionRecord | null; readonly historyBefore: number | null };
 
+type ProjectedRecord = Pick<ClientSessionCell, "snapshot" | "projectionValues" | "deferredToolCalls"> & { readonly workspaceRoot: string | undefined; readonly sessionRecord: SessionRecord | null };
+/**
+ * 每个事件窗口最近一次投影出的记录。窗口对象不变、其余输入也不变时，重新挂载的组件（切回 Space 标签、重开侧边对话）
+ * 直接用它，不把整个窗口再投影一遍。键是窗口对象，cell 被 evict 或窗口换了之后这一条跟着回收。
+ */
+const projectedByWindow = new WeakMap<object, ProjectedRecord>();
+
+function projectRecord(cell: ClientSessionCell, workspaceRoot: string | undefined): SessionRecord | null {
+  if (cell.window === null) return selectChatSession(cell, workspaceRoot);
+  const known = projectedByWindow.get(cell.window);
+  if (known && known.snapshot === cell.snapshot && known.projectionValues === cell.projectionValues
+    && known.deferredToolCalls === cell.deferredToolCalls && known.workspaceRoot === workspaceRoot) return known.sessionRecord;
+  const sessionRecord = selectChatSession(cell, workspaceRoot);
+  projectedByWindow.set(cell.window, { snapshot: cell.snapshot, projectionValues: cell.projectionValues, deferredToolCalls: cell.deferredToolCalls, workspaceRoot, sessionRecord });
+  return sessionRecord;
+}
+
 const NO_CHAT_RECORD: ChatSessionRecordState = Object.freeze({ sessionRecord: null, historyBefore: null });
 
 /**
@@ -49,7 +66,7 @@ export function useChatSessionRecord(store: ClientSessionStore, sessionId: strin
     const sameInputs = previous !== null && previous.workspaceRoot === workspaceRoot
       && previous.cell.sessionId === cell.sessionId && previous.cell.snapshot === cell.snapshot && previous.cell.window === cell.window
       && previous.cell.projectionValues === cell.projectionValues && previous.cell.deferredToolCalls === cell.deferredToolCalls;
-    const sessionRecord = sameInputs ? previous.state.sessionRecord : selectChatSession(cell, workspaceRoot);
+    const sessionRecord = sameInputs ? previous.state.sessionRecord : projectRecord(cell, workspaceRoot);
     const historyBefore = cell.window?.beforeSeq ?? null;
     const state = previous !== null && previous.state.sessionRecord === sessionRecord && previous.state.historyBefore === historyBefore
       ? previous.state
