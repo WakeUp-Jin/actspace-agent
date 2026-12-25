@@ -11,11 +11,15 @@ export type FixedPanelTab = (typeof FIXED_PANEL_TABS)[number];
 export const SESSION_PANEL_KINDS = ["review", "context", "subagents", "files"] as const;
 export type SessionPanelKind = (typeof SESSION_PANEL_KINDS)[number];
 export type PanelTabId = FixedPanelTab | SessionPanelKind;
+/** 点文件打开的预览标签（图片、文本、某一轮改动）；内容在 `space-right-panel.ts` 的那一套右栏状态里。 */
+export type PreviewPanelId = `preview:${string}`;
+export const previewPanelId = (tabId: string): PreviewPanelId => `preview:${tabId}`;
+export const isPreviewPanelId = (id: string): id is PreviewPanelId => id.startsWith("preview:");
 
 export type TabPanelState = {
   /** 打开着的会话面板（成员、看板、库、动态、统计五个固定标签不在里面）。 */
   readonly sessionTabs: readonly SessionPanelKind[];
-  readonly active: PanelTabId;
+  readonly active: PanelTabId | PreviewPanelId;
   /** 动态的「只看」：tab key 列表，空 = 不过滤。 */
   readonly feedFilter: readonly TabKey[];
 };
@@ -49,6 +53,8 @@ export type SpaceViewState = {
 const initial: SpaceViewState = { spaceId: null, screen: "chat", settingsSection: "basic", settingsTarget: null, panelOpen: true, spaces: {} };
 let state = initial;
 const listeners = new Set<() => void>();
+/** 跟着界面状态一起清掉的东西（每个标签的右栏内容）。 */
+export const viewResetHooks = new Set<() => void>();
 let nonce = 0;
 
 function set(next: SpaceViewState): void {
@@ -64,7 +70,7 @@ export const viewStore = {
     return () => { listeners.delete(listener); };
   },
   /** 测试用。 */
-  reset(): void { state = initial; nonce = 0; for (const listener of listeners) listener(); },
+  reset(): void { state = initial; nonce = 0; for (const hook of viewResetHooks) hook(); for (const listener of listeners) listener(); },
 };
 
 export function useSpaceView<T>(select: (state: SpaceViewState) => T): T {
@@ -138,7 +144,7 @@ export const viewActions = {
   setPanelOpen(open: boolean): void {
     set(state.panelOpen === open ? state : { ...state, panelOpen: open });
   },
-  selectPanelTab(spaceId: string, tab: TabKey, id: PanelTabId): void {
+  selectPanelTab(spaceId: string, tab: TabKey, id: PanelTabId | PreviewPanelId): void {
     set(withSpace(state, spaceId, (ui) => {
       const dotCleared = id === "board" && ui.boardDot ? { ...ui, boardDot: false } : ui;
       return withPanel(dotCleared, tab, (panel) => (panel.active === id ? panel : { ...panel, active: id }));

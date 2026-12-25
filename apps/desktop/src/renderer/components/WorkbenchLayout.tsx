@@ -29,7 +29,7 @@ import { PermissionModeControl } from "./workbench/PermissionModeControl";
 import { LEFT_MAX_WIDTH, LEFT_MIN_WIDTH, MAIN_MIN_WIDTH, RIGHT_MIN_WIDTH, usePanelLayout } from "./workbench/use-panel-layout";
 import { useSessionHistory } from "./workbench/use-session-history";
 import { useNewSessionShortcut } from "./workbench/use-new-session-shortcut";
-import { useSpacePanel } from "./space/use-space-panel";
+import { useSpaceDocsPanel, useSpacePanel } from "./space/use-space-panel";
 import { useSpaceShell } from "./space/use-space-shell";
 import { SpaceNavContext, type ChannelEntry } from "./space/nav/space-nav-context";
 import { PluginFallbackToast } from "./PluginFallbackToast";
@@ -197,6 +197,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const closeCompactSidebar = useCallback(() => setCompactSidebarOpen(false), [setCompactSidebarOpen]);
   const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()), openChannelSettings, openHostSettings });
   const handleSelectView = space.selectView;
+  const spaceDocs = useSpaceDocsPanel(space.spaceId);
 
   const startNewSession = useCallback(() => {
     handleSelectView("chat");
@@ -426,11 +427,11 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   // 有右栏的视图：普通会话，以及 Space 的对话页（设置页、名册没有）。
   const hasRightPanel = view === "chat" || space.hasRightPanel;
   const rightPanelShown = view === "chat" ? isRightPanelOpen : hasRightPanel && spacePanelOpen;
-  const docsTabActive = view === "chat" && activeRightTab?.kind === "docs";
+  const docsTabActive = view === "chat" ? activeRightTab?.kind === "docs" : isSpace && spaceDocs.docsActive;
   const effectiveRightWidth = docsTabActive ? Math.min(Math.max(docsRightWidth, RIGHT_MIN_WIDTH), rightMaxWidth) : rightWidth;
 
   /** 「MD 文档」面板展开到中间栏：SplitView 隐藏中间栏，chrome 的中间标题也要退场。 */
-  const rightExpanded = docsExpanded && activeRightTab?.kind === "docs" && rightPanelShown && !isCompactLayout;
+  const rightExpanded = (isSpace ? spaceDocs.docsExpanded : docsExpanded) && docsTabActive && rightPanelShown && !isCompactLayout;
 
   return (
     <SpaceNavContext.Provider value={space.nav}>

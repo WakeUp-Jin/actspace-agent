@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, type ComponentProps } from "react";
 import type { ComposerMode, ModelSelectionId } from "@actspace/shared";
 import { sendSpaceMember, setSpaceMemberPermission, stopSpaceMember, updateSpace } from "../../../api/spaces";
 import { useOptionalSessionProjection } from "../../../session";
@@ -32,13 +32,14 @@ const NO_SKILLS: string[] = [];
  * 输入区（规范第 9 节），从上到下：审批托盘、状态胶囊行、输入框、状态行。
  * 已归档：整个输入区换成横幅。模型入口只有输入框右侧那一个，改的是这个 Agent 本身（协调 Agent 改 Space 的协调模型）。
  */
-export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onSent }: {
+export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onSent, onOpenAttachmentPreview }: {
   spaceId: string;
   tabKey: TabKey;
   sessionId: string;
   runtime: SideChatRuntimeValue;
   transcript: SessionTranscript;
   onSent: () => void;
+  onOpenAttachmentPreview?: ComponentProps<typeof Composer>["onOpenAttachmentPreview"];
 }) {
   const { localStore, send, abort, setMode, queue } = runtime;
   const model = useSpaceModel(spaceId);
@@ -152,6 +153,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
       <RunTargetContext.Provider value={runTarget}>
       <Composer
         surface="followup"
+        onOpenAttachmentPreview={onOpenAttachmentPreview}
         sessionId={sessionId}
         placeholder={placeholder}
         contextSnapshot={sessionRecord?.contextSnapshot ?? null}

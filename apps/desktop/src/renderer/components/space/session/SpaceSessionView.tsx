@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComposerAttachment } from "@actspace/shared";
 import { SessionProjectionScope, useOptionalSessionProjection } from "../../../session";
 import { useSessionTranscript } from "../../../session/use-session-transcript";
 import { useSessionLocalState } from "../../../session/session-local-store";
 import { loadEarlier } from "../../../session/session-pages";
 import { useSideChatRuntime, type SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
-import { TurnView } from "../../conversation/TurnView";
 import { groupMessagesIntoTurns } from "../../conversation/turns";
 import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
 import { useTurnEndAnnouncement } from "../../conversation/use-turn-announcement";
@@ -20,6 +20,10 @@ import { SpaceDock } from "./SpaceDock";
 import { MemberHeader, WorktreeLine } from "./MemberHeader";
 import { SpaceBlank } from "./SpaceBlank";
 import { SpaceEmptyMember } from "./SpaceEmptyMember";
+import { SpaceFileScope } from "./SpaceFileScope";
+import { SpaceTurn } from "./SpaceTurn";
+import { openAttachmentPreview } from "../../conversation/open-attachment-preview";
+import { spaceRightPanel } from "../model/space-right-panel";
 import { BREAKOUT_CLASS, NOTE_CLASS, SCROLL_CLASS, STACK_CLASS } from "./session-styles";
 import { buildTimeline, joinsPreviousRow } from "./space-timeline";
 
@@ -132,6 +136,9 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   }, [earlierLoading, hasEarlierTurns, hasEarlierEvents, sessionStore, sessionId, actions]);
   const retry = () => { void projection?.bridge?.refreshRelated(sessionId); };
 
+  // 输入框在 `SpaceFileScope` 外面（那里换掉了运行目标），草稿附件的预览直接交给这个标签的右栏。
+  const previewDraftAttachment = useCallback((attachment: ComposerAttachment) => openAttachmentPreview(spaceRightPanel(spaceId, tabKey).getValue().openTab, attachment), [spaceId, tabKey]);
+
   const loading = !sessionRecord && cell?.status !== "error";
   const isCoordinator = tabKey === COORD_TAB;
   const nothingYet = timeline.length === 0 && !live.isStreaming;
@@ -142,65 +149,67 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-surface" aria-label={`${info?.name ?? "对话"}的对话`}>
-      <div className="relative min-h-0 flex-1">
-        <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={stick.onScroll} aria-label="对话消息">
-          <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
-            {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} /></div> : null}
-            {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
-            {hasEarlierTurns || hasEarlierEvents ? (
-              <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
-                {earlierLoading ? "正在加载…" : "加载更早的"}
-              </Button>
-            ) : null}
-            {spaceFeedFailed ? (
-              <p role="alert" className={NOTE_CLASS}>读取失败：{spaceFeedFailed} <Button variant="ghost" size="xs" onClick={() => actions?.retry()}>重试</Button></p>
-            ) : null}
-            {cell?.status === "error" ? (
-              <p role="alert" className={NOTE_CLASS}>读取失败：{offline ? "连不上" : cell.error ?? "未知错误"} <Button variant="ghost" size="xs" onClick={retry}>重试</Button></p>
-            ) : loading ? (
-              <p role="status" className={NOTE_CLASS}>加载中…</p>
-            ) : nothingYet && model.messages.status === "loading" ? (
-              <p role="status" className={NOTE_CLASS}>加载中…</p>
-            ) : nothingYet ? (
-              isCoordinator && detail ? <SpaceBlank spaceId={spaceId} detail={detail} readOnly={archived === true} />
-                : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
-            ) : timeline.map((item, index) => {
-              switch (item.kind) {
-                case "divider": return <TimeDivider key={item.key} at={item.at} />;
-                case "event": {
-                  const { event } = item;
-                  const block = (
-                    <SpaceEventBlock
-                      event={event}
-                      spaceId={spaceId}
-                      tabKey={tabKey}
-                      fullText={event.type === "mail" ? noticeIndex.bodies.get(event.entry.id) : undefined}
-                      mailKey={event.type === "dispatch" ? mailOfTask.get(event.task.id) : undefined}
-                    />
-                  );
-                  // 连续派的几条挨在一起：抵掉块之间的间距。
-                  return joinsPreviousRow(timeline[index - 1], item) && isCoordinator ? <div key={item.key} className="-mt-3">{block}</div> : <div key={item.key} className="contents">{block}</div>;
+      <SpaceFileScope spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} record={sessionRecord} messages={transcript.messages}>
+        <div className="relative min-h-0 flex-1">
+          <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={stick.onScroll} aria-label="对话消息">
+            <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
+              {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} /></div> : null}
+              {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
+              {hasEarlierTurns || hasEarlierEvents ? (
+                <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
+                  {earlierLoading ? "正在加载…" : "加载更早的"}
+                </Button>
+              ) : null}
+              {spaceFeedFailed ? (
+                <p role="alert" className={NOTE_CLASS}>读取失败：{spaceFeedFailed} <Button variant="ghost" size="xs" onClick={() => actions?.retry()}>重试</Button></p>
+              ) : null}
+              {cell?.status === "error" ? (
+                <p role="alert" className={NOTE_CLASS}>读取失败：{offline ? "连不上" : cell.error ?? "未知错误"} <Button variant="ghost" size="xs" onClick={retry}>重试</Button></p>
+              ) : loading ? (
+                <p role="status" className={NOTE_CLASS}>加载中…</p>
+              ) : nothingYet && model.messages.status === "loading" ? (
+                <p role="status" className={NOTE_CLASS}>加载中…</p>
+              ) : nothingYet ? (
+                isCoordinator && detail ? <SpaceBlank spaceId={spaceId} detail={detail} readOnly={archived === true} />
+                  : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
+              ) : timeline.map((item, index) => {
+                switch (item.kind) {
+                  case "divider": return <TimeDivider key={item.key} at={item.at} />;
+                  case "event": {
+                    const { event } = item;
+                    const block = (
+                      <SpaceEventBlock
+                        event={event}
+                        spaceId={spaceId}
+                        tabKey={tabKey}
+                        fullText={event.type === "mail" ? noticeIndex.bodies.get(event.entry.id) : undefined}
+                        mailKey={event.type === "dispatch" ? mailOfTask.get(event.task.id) : undefined}
+                      />
+                    );
+                    // 连续派的几条挨在一起：抵掉块之间的间距。
+                    return joinsPreviousRow(timeline[index - 1], item) && isCoordinator ? <div key={item.key} className="-mt-3">{block}</div> : <div key={item.key} className="contents">{block}</div>;
+                  }
+                  case "turn":
+                    return (
+                      <SpaceTurn
+                        key={item.key}
+                        turn={item.turn}
+                        isActive={live.isStreaming && item.key === lastTurnKey}
+                        isLatest={item.key === lastTurnKey}
+                        sessionId={sessionId}
+                        workspaceRoot={workspaceRoot}
+                        setTurnElement={noop}
+                      />
+                    );
+                  default: return null;
                 }
-                case "turn":
-                  return (
-                    <TurnView
-                      key={item.key}
-                      turn={item.turn}
-                      isActive={live.isStreaming && item.key === lastTurnKey}
-                      isLatest={item.key === lastTurnKey}
-                      sessionId={sessionId}
-                      workspaceRoot={workspaceRoot}
-                      setTurnElement={noop}
-                    />
-                  );
-                default: return null;
-              }
-            })}
+              })}
+            </div>
           </div>
+          {stick.awayFromBottom ? <ScrollToBottomButton onClick={stick.scrollToBottom} /> : null}
         </div>
-        {stick.awayFromBottom ? <ScrollToBottomButton onClick={stick.scrollToBottom} /> : null}
-      </div>
-      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={transcript} onSent={stick.scrollToBottom} />
+      </SpaceFileScope>
+      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={transcript} onSent={stick.scrollToBottom} onOpenAttachmentPreview={previewDraftAttachment} />
     </section>
   );
 }

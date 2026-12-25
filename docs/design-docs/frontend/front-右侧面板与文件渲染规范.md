@@ -24,6 +24,16 @@
 - Tab 行与隐藏标题栏 chrome 同高，Tab 按钮必须高于 `.chrome-center` 拖拽区接收点击；同时给右上角 PanelRight 按钮预留 padding。
 - `<= 600px` 且右侧面板作为全宽覆盖层时，Tab 行左侧避开 macOS 窗口控制与左侧 chrome 入口；中间标题与 Workspace 操作同时退场，不覆盖 Tab 命中区。
 
+### Space 里打开文件
+
+Space 的协调者和成员标签里，点交付卡片、回复里的文件名、读文件行、本轮改动、工具输出图片、图片附件和子 Agent 卡片，都在 Space 右栏打开：
+
+- Markdown 打开「文件」面板（就是文档面板）并选中该文件；图片、文本预览、某一轮改动各开一个可关的预览标签；子 Agent 卡片打开「子 Agent」面板。
+- 按 Space 加成员标签各记一套，预览标签、文档选中项和未保存草稿都不串，也和普通会话的右栏互不相见。右栏收起时自动展开，窄窗口同理。
+- 找文件按当前标签那条会话：它的执行根（工作树成员是它的工作树）、它的附件、本机还是远端。
+- 实现：组件照旧调 `useRightPanel().openTab`。`components/space/session/SpaceFileScope.tsx` 把右栏、运行目标、当前会话换成这个标签的；每个标签的右栏内容在 `components/space/model/space-right-panel.ts`，不在 React 树里，切标签、离开 Space 都不丢。
+- 后台任务、侧边对话在 Space 右栏没有面板，Space 里不打开。
+
 ## 2. 对象启动页
 
 没有打开对象时，右侧显示对象启动页：白底竖排列表，每行「图标 + 名字 + 一句说明」，与右栏其他列表同一套行样式（`RightPanelLauncherList`）；按钮可读名称只是名字，说明挂在 `aria-describedby` 上。入口由当前真实对象决定，顺序固定：
