@@ -92,8 +92,12 @@ export type EngineTurnInput = {
   readonly cwd: string;
   /** 所属 Agent 的 id，写进审批请求。 */
   readonly agentId?: string;
-  /** 一轮开始时读一次。 */
+  /** 会话当前的权限模式（含上限）。启动进程时读一次定引擎的档，之后引擎每次来问再读。 */
   readonly permissionMode: () => EnginePermissionMode;
+  /** 模式变化的通知：正在等的审批按新模式重新处理。 */
+  readonly subscribePermissionMode?: (listener: () => void) => () => void;
+  /** 成员审批（替另一台电脑干活的会话）：模式变了不撤销正在等的请求。 */
+  readonly memberApproval?: boolean;
   readonly prompt?: () => Promise<EnginePrompt | undefined>;
   readonly entrance?: EngineEntrance | undefined;
   readonly supplements?: EngineSupplementPort;

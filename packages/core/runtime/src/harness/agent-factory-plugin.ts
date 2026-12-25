@@ -10,7 +10,7 @@ import type { ContributorRegistry, PromptContributor } from "@actspace/prompt";
 import { PROMPT_HOST_PORT, PROMPT_RUNTIME_SERVICE, type ScriptingFacts } from "@actspace/prompt";
 import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
-import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
+import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort, type EngineTurnInput } from "@actspace/engine-runner";
 import { createEngineDetector, startEngine, type EngineId } from "@actspace/engine-driver";
 import { REMOTE_HAND_SERVICE, type RemoteHandViewer } from "@actspace/tool-remote-hand";
 import { LOCAL_ENTRANCE_SERVICE } from "@actspace/local-entrance";
@@ -339,11 +339,16 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   const ownerOfSession = (session: SessionHandle): string | undefined => { try { return sessions.snapshot(session).ownerAgentId; } catch { return undefined; } };
 
   /** 引擎一轮用到的权限和审批：按会话的权限模式，审批走现有的审批通道，「替我审批」先交自动审批（规范第 11 节）。 */
-  const enginePorts = (session: SessionHandle, budget: Parameters<RunFactory["create"]>[0]["budget"] | undefined, approvalSessionId?: string): { readonly permissionMode: () => EnginePermissionMode; readonly approval: EngineApprovalPort } => {
+  const enginePorts = (session: SessionHandle, budget: Parameters<RunFactory["create"]>[0]["budget"] | undefined, approvalSessionId?: string): Pick<EngineTurnInput, "permissionMode" | "subscribePermissionMode" | "memberApproval"> & { readonly approval: EngineApprovalPort } => {
     const environment = toolEnvironmentFor(session);
     const broker = environment.approvalBroker;
+    // 子会话的权限模式只在派出时抄一次；审批卡在主会话里，中途切换也要读主会话的。
+    const parent = approvalSessionId === undefined ? undefined : sessions.getOpen(approvalSessionId);
+    const permission = parent === undefined ? environment : toolEnvironmentFor(parent);
     return {
-      permissionMode: () => { const mode = typeof environment.permissionMode === "function" ? environment.permissionMode() : environment.permissionMode; return mode === "auto-review" || mode === "full-access" ? mode : "default"; },
+      permissionMode: () => { const mode = typeof permission.permissionMode === "function" ? permission.permissionMode() : permission.permissionMode; return mode === "auto-review" || mode === "full-access" ? mode : "default"; },
+      subscribePermissionMode: permission.subscribePermissionMode,
+      memberApproval: permission.memberApproval,
       approval: {
         ...(broker === undefined ? {} : { broker: async (request, signal) => {
           budget?.waitForApproval(request.requestId);
