@@ -7,7 +7,7 @@ export { sessionScratchDirectory } from "./scratch.js";
 import * as nodePath from "node:path";
 import { delimiter, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
-import { homePath, isLexicallyInside, toolChildEnv } from "@actspace/shared";
+import { AGENT_COMMAND_NICE, homePath, isLexicallyInside, toolChildEnv } from "@actspace/shared";
 import { CONTEXT_TRACE_DETAIL_LABEL, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { canonicalScratchRoot, spawnHostProcess } from "@actspace/sandbox/node-ports";
 import type { HostProcessSpec, SandboxExecution, SandboxRequest, SandboxResult, SandboxService } from "@actspace/sandbox/types";
@@ -154,7 +154,7 @@ async function executeBash(
     // Resolving the sandbox roots can outlive the turn that requested the command.
     if (context.signal.aborted) return failed("TOOL_ABORTED", "Bash was cancelled before process creation.", true);
     const run = !options.sandbox
-      ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env })
+      ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env, nice: AGENT_COMMAND_NICE })
       : options.sandbox.run({ tool: "bash", beforeStart, ...request });
     const sandboxed = !noSandbox;
     const monitor = new OutputMonitor(subscription, options.subscriptionMatchTimeoutMs);

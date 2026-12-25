@@ -26,6 +26,7 @@ macOS 使用 `/bin/zsh -lc`，Linux 使用 `/bin/bash -lc`，见 `packages/shell
 
 - [脚本执行](agent-script-execution.md)第 2.1 节维护 Bash 引号、重定向和命令分类规则。[权限模型](../execution-safety/agent-tool-permission-model.md)第 16 节说明硬拒绝、沙箱与授权复验。
 - 允许转后台的命令默认前台等待 30 秒，超出等待时间转后台，运行上限 30 分钟。子智能体内的命令仅前台执行，默认限时 10 分钟。
+- Bash、PowerShell 的命令和外部引擎进程（Codex、Claude Code）启动后降一档调度优先级（`AGENT_COMMAND_NICE`，nice 10），它们再拉起的进程继承这个值。机器空闲时照样全速；CPU 被占满时 Host 和界面先拿到时间片。优先级在命令真正开始执行前设好，见 `packages/sandbox/sandbox/src/node-ports.ts` 的 `spawnHostProcess` 和 `packages/external-engine/engine-driver/src/process.ts`。
 - 两种后台命令共享每会话 5 个名额。[后台任务](../collaboration/agent-background-tasks.md)统一维护任务查询、日志上限、通知和停止行为。
 - 内存输出预览上限 8,000 字符。较长的前台输出可通过受管产物回读。
 - Bash 终止先发 SIGTERM，500ms 后需要时升级 SIGKILL；平台支持时针对进程组发送。

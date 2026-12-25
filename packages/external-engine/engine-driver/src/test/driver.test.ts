@@ -1,7 +1,7 @@
 import { fixtureCommand, installFixture } from "./fixtures/cli.js";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, realpath } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { getPriority, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -18,6 +18,7 @@ import {
 } from "../index.js";
 import { autoAllowedCommand } from "../codex.js";
 import { WireProcess } from "../process.js";
+import { AGENT_COMMAND_NICE } from "@actspace/shared";
 vi.mock("../process.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../process.js")>();
   // Windows launches Node for both --version and the handshake. The shortened
@@ -322,6 +323,19 @@ it("preserves a split UTF-8 diagnostic sent by a native process", async () => {
     wire.child.stdin.end("continue");
     await wire.exited;
     expect(wire.error("fallback")).toBe("fixture: 模型不可用");
+  } finally {
+    await wire.end();
+  }
+});
+
+it("starts the engine below the Host's priority", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const wire = new WireProcess(process.execPath, ["-e", `console.log(JSON.stringify({ nice: require("node:os").getPriority() }))`],
+    { cwd: process.cwd(), env: process.env }, message => seen.push(message), () => {});
+  try {
+    await wire.exited;
+    // A Host that already runs lower than the value keeps its own.
+    expect(seen).toEqual([{ nice: Math.max(getPriority(), AGENT_COMMAND_NICE) }]);
   } finally {
     await wire.end();
   }

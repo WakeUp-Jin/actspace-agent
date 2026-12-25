@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { getPriority, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AGENT_COMMAND_NICE } from "@actspace/shared";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { HostWritableRoots, type ToolExecutionContext } from "@actspace/tool-runtime";
 import type { ToolBodyResult } from "@actspace/tool-runtime";
@@ -298,6 +299,16 @@ describe("shell-tools ports", () => {
       await expect(readFile(join(root, "should-not-exist"))).rejects.toThrow();
     } finally { await ports.dispose(); }
   });
+  it.each(MODES)("runs the command below the Host's priority ($label)", async (mode) => {
+    const root = await workspace(); const tmpRoot = await workspace();
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: mode.sandbox?.().sandbox });
+    try {
+      const result = await invoke(ports.bash, { command: `"${process.execPath}" -p "'nice=' + require('node:os').getPriority()"`, intent: "read priority", blockMs: launchBudget }, "session", undefined, "", mode.noSandbox);
+      // A Host that already runs lower than the value keeps its own.
+      expect(modelText(result)).toContain(`nice=${Math.max(getPriority(), AGENT_COMMAND_NICE)}`);
+    } finally { await ports.dispose(); }
+  }, commandTestTimeout);
+
   it.each(MODES)("cancels an active foreground process without waiting for blockMs ($label)", async (mode) => {
     const root = await workspace(); const tmpRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: mode.sandbox?.().sandbox });

@@ -81,3 +81,10 @@ export function hostChildEnv(source: ChildEnvSource, extra: Readonly<Record<stri
   }
   return { ...env, ...extra };
 }
+
+/**
+ * Agent 拉起的命令和外部引擎进程的调度优先级（nice 值，也是 `os.constants.priority.PRIORITY_BELOW_NORMAL`）。
+ * 比 Host 和桌面端低一档：机器空闲时照样全速，几个成员同时跑测试、构建把 CPU 占满时，界面和 Host 先拿到时间片。
+ * 子进程继承这个值。不用 19：macOS 和 Windows 的最低档会限磁盘和能效核，命令本身会慢很多。
+ */
+export const AGENT_COMMAND_NICE = 10;
