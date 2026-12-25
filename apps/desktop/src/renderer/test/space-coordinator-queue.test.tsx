@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
 import type { ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -15,8 +16,10 @@ import { setupBridge } from "./helpers/bridge";
 vi.mock("../components/space/session/use-space-agent-model", () => ({ useSpaceAgentModel: () => ({}) }));
 afterEach(() => { cleanup(); resetSpaceStores(); });
 
-async function openDock(overrideSessionId?: string) {
-  const { bridge } = setupBridge({}, "space");
+async function openDock(overrideSessionId?: string, isStreaming = true) {
+  const { bridge } = setupBridge({ "dialogs.selectImages": async () => ({ canceled: false,
+    attachments: [{ id: "img", name: "only.png", kind: "image", path: "/fixture/only.png", mimeType: "image/png" }],
+  }) }, "space");
   const spaceId = MOCK_SPACE_IDS.checkout;
   const result = await bridge.spaces.get(spaceId);
   if (!result.ok || !result.value) throw new Error("缺少 Space");
@@ -32,7 +35,7 @@ async function openDock(overrideSessionId?: string) {
   const queueRuntime = { taskQueue: { snapshot, rememberSteer: vi.fn() }, taskCommand, refreshTaskQueue, onFailure: vi.fn() };
   type Props = ComponentProps<typeof SpaceDock>;
   const runtime = { localStore, send, abort, queueRuntime } as unknown as Props["runtime"];
-  const transcript = { messages: [], live: { isStreaming: true } } as unknown as Props["transcript"];
+  const transcript = { messages: [], live: { isStreaming } } as unknown as Props["transcript"];
   render(<RunTargetContext.Provider value={legacyRunTarget({ runTarget: { kind: "remote", hostId: "other", hostName: "other" }, readiness: { state: "host-unavailable", hostState: "draining" } })}><SpaceDock {...{ spaceId, sessionId, runtime, transcript }} tabKey={COORD_TAB} onSent={vi.fn()} /></RunTargetContext.Provider>);
   const input = await screen.findByPlaceholderText(/对协调 Agent 说/);
   input.focus();
@@ -102,4 +105,35 @@ it("真正的远端会话不能套用本机协调者的运行目标或队列", a
   const { input, refreshTaskQueue } = await openDock(encodeSessionLocator({ hostId: "other", sessionId: "remote" }));
   expect(input).toBeDisabled();
   expect(refreshTaskQueue).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("协调者只附图片时回车只提交一次，不引导队首（运行中 %s）", async running => {
+  const { input, enter, runs, send, taskCommand, sessionId, setQueue } = await openDock(undefined, running);
+  if (running) {
+    runs.push({ state: "running", runId: "coord-run" });
+    setQueue("队首");
+  }
+  await userEvent.click(screen.getByRole("button", { name: "添加 Agent、上下文或工具" }));
+  await userEvent.click(await screen.findByRole("option", { name: /图片/ }));
+  await screen.findByLabelText("已附加的图片 only.png");
+  enter({ isComposing: true });
+  enter({ keyCode: 229 });
+  enter({ shiftKey: true });
+  expect(send).not.toHaveBeenCalled();
+  enter();
+  expect(send).toHaveBeenCalledExactlyOnceWith(sessionId, "", expect.objectContaining({
+    attachments: [expect.objectContaining({ name: "only.png" })],
+  }));
+  enter({ repeat: true });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(taskCommand).not.toHaveBeenCalled();
+  if (running) {
+    enter();
+    expect(taskCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ op: "designate", taskId: "队首" }));
+    expect(send).toHaveBeenCalledTimes(1);
+  }
+  fireEvent.change(input, { target: { value: "下一条" } });
+  enter({ repeat: true });
+  expect(input).toHaveValue("下一条");
+  expect(send).toHaveBeenCalledTimes(1);
 });

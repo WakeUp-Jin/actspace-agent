@@ -1838,6 +1838,21 @@ describe("Composer response annotation pill", () => {
     expect(onResponseAnnotationsChange).toHaveBeenLastCalledWith([]);
   });
 
+  it("sends an annotation-only draft on Enter without steering the queued message", async () => {
+    const onSteer = vi.fn();
+    const { onSend } = renderWithAnnotations({
+      responseAnnotations: [first], onResponseAnnotationsChange: vi.fn(),
+      messageQueue: {
+        queue: { paused: false, steering: [], items: [{ id: "a", text: "A", kind: "message", options: {} }] },
+        running: true, steerOnEmptyEnter: true, steerBlockedReason: null,
+        onSteer, onUnsteer: vi.fn(), onRemove: vi.fn(), onMoveUp: vi.fn(), onEdit: vi.fn(), onResume: vi.fn(),
+      },
+    });
+    await act(async () => { fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" }); });
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("", expect.objectContaining({ responseAnnotations: [first] }));
+    expect(onSteer).not.toHaveBeenCalled();
+  });
+
   it("shows the limit notice next to the pill", () => {
     renderWithAnnotations({ responseAnnotations: [first], onResponseAnnotationsChange: vi.fn(), responseAnnotationNotice: "最多引用 20 段回复" });
     expect(screen.getByRole("status")).toHaveTextContent("最多引用 20 段回复");

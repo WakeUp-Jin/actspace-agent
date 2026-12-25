@@ -33,12 +33,18 @@ export type SessionLocalState = {
   /** 不在当前会话时跑完了一轮，还没打开看过；只在本窗口内存里，侧栏显示绿点。 */
   unread: boolean;
   messageQueue: SessionMessageQueue;
+  /** 已从 Host 队列撤回、等待手动取回的草稿，不参与提交和重试。 */
+  coordinatorEdits?: readonly ComposerDraftRestore[];
   coordinatorSaveFailed?: boolean;
   coordinatorSubmissions?: readonly import("./coordinator-submissions").CoordinatorSubmission[];
   /** 页请求 / 审批请求的版本号：响应回来时与它比较，旧响应丢弃。 */
   pageVersion: number;
   approvalVersion: number;
 };
+
+export function hasComposerDraft(state: SessionLocalState): boolean {
+  return Boolean(state.draft || state.composerText || state.attachments?.length || state.annotationDraft?.length);
+}
 
 export const DEFAULT_SESSION_LOCAL_STATE: SessionLocalState = Object.freeze({
   approvalPending: false,
@@ -64,6 +70,7 @@ export interface SessionLocalStore {
 function releaseAttachmentPreviews(state: SessionLocalState | undefined): void {
   revokeAttachmentPreviews(state?.attachments);
   revokeAttachmentPreviews(state?.draft?.attachments);
+  for (const draft of state?.coordinatorEdits ?? []) revokeAttachmentPreviews(draft.attachments);
 }
 
 export function createSessionLocalStore(): SessionLocalStore {

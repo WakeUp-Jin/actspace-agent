@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { TaskCommand } from "@actspace/shared/runtime-v2";
 import { sessionsApi } from "../../api/sessions";
-import { useSessionLocalState, type SessionLocalStore } from "../../session/session-local-store";
+import { hasComposerDraft, useSessionLocalState, type SessionLocalStore } from "../../session/session-local-store";
 import type { TaskQueueStore } from "../../session/task-queue";
 import type { MessageQueueControls } from "./MessageQueueTray";
 
@@ -84,7 +84,10 @@ export function useMessageQueue(localStore: SessionLocalStore, runtime: QueueRun
         }));
         if (!await execute({ op: "cancel", sessionId, taskId: id, revision: current.revision })) return;
         const draft = { id: Date.now(), sessionId, text: item.text, ...item.options, attachments };
-        localStore.update(sessionId, state => ({ ...state, draft }));
+        // 读图和撤回期间仍可输入。回执只检查原会话，不能覆盖用户刚写的内容。
+        localStore.update(sessionId, state => coordinator && hasComposerDraft(state)
+          ? { ...state, coordinatorEdits: [...(state.coordinatorEdits ?? []), draft] }
+          : { ...state, draft });
       },
     } satisfies MessageQueueControls;
   }, [runtime, sessionId, projected, running, compacting, approvalPending, coordinator, localStore]);

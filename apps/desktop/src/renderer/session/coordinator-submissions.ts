@@ -1,7 +1,7 @@
 import type { ComposerSendOptions } from "../components/Composer";
 import { readCoordinatorSubmissions, readPendingSubmission, saveCoordinatorSubmissions } from "./pending-submission";
 import { CoordinatorFailure, type CoordinatorTicket } from "./session-gateway";
-import type { SessionLocalStore } from "./session-local-store";
+import { hasComposerDraft, type SessionLocalStore } from "./session-local-store";
 
 export type CoordinatorSubmission = {
   ticket: CoordinatorTicket;
@@ -73,10 +73,11 @@ export function resumeCoordinator(store: SessionLocalStore, id: string, send: Se
 }
 
 export function removeCoordinatorItem(store: SessionLocalStore, id: string, item: CoordinatorSubmission, edit: boolean) {
-  const { coordinatorSubmissions: items, composerText, attachments, annotationDraft } = store.get(id);
+  const current = store.get(id);
+  const items = current.coordinatorSubmissions;
   if (!items?.includes(item) || item.status === "sending" || item.status === "unknown") return;
   if (edit) {
-    if (composerText || attachments?.length || annotationDraft?.length) return;
+    if (hasComposerDraft(current)) return;
     const { attachments: files, fileReferences, responseAnnotations } = item.options;
     store.update(id, state => ({ ...state, draft: { sessionId: id, id: Date.now(), text: item.text, attachments: files, fileReferences, responseAnnotations } }));
   }

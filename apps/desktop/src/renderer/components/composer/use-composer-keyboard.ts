@@ -103,7 +103,8 @@ export function useComposerKeyboard<Result>({
     }
     if (event.defaultPrevented) return;
     event.preventDefault();
-    if (!message && onEmptyEnter && !slash.open && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (event.repeat) return;
+    if (!message && onEmptyEnter && !slash.open && !event.metaKey && !event.ctrlKey && !event.altKey) {
       onEmptyEnter();
       return;
     }

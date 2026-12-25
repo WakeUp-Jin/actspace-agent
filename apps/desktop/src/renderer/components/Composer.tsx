@@ -151,6 +151,7 @@ export const Composer = memo(function Composer({
     configure: !readOnly,
     engine,
   });
+  const hasContent = Boolean(message.trim() || attachments.length || responseAnnotations.length);
   const sender = useComposerSend({
     sessionId,
     draftKey,
@@ -161,7 +162,7 @@ export const Composer = memo(function Composer({
       return question === null ? onSend(text, options) : openSideChat!(question, options);
     }),
     remote: isRemoteTarget,
-    ready: Boolean(message.trim() || attachments.length > 0 || responseAnnotations.length > 0) && model.available && readiness.state === "ready",
+    ready: hasContent && model.available && readiness.state === "ready",
     text: message,
     attachments,
     clearDraft: () => {
@@ -207,8 +208,8 @@ export const Composer = memo(function Composer({
       select: selectSlashResult,
     },
     onSend: sendCurrentMessage,
-    onEmptyEnter: messageQueue?.steerOnEmptyEnter ? () => {
-      if (inputLocked || !reachable || isAborting || overlays.overlay || attachments.length || responseAnnotations.length) return;
+    onEmptyEnter: messageQueue?.steerOnEmptyEnter && !hasContent ? () => {
+      if (inputLocked || !reachable || isAborting || overlays.overlay) return;
       const { running, queue, steerBlockedReason } = messageQueue;
       const first = queue.items[0];
       if (running && !steerBlockedReason && !queue.paused && first?.kind === "message") messageQueue.onSteer(first.id);
@@ -557,7 +558,7 @@ export const Composer = memo(function Composer({
         <MessageQueueTray
           controls={messageQueue}
           blockedReason={reachable ? undefined : targetNotReady?.reason}
-          inputEmpty={!message.trim() && attachments.length === 0 && responseAnnotations.length === 0}
+          inputEmpty={!hasContent}
         />
       ) : null}
       {!readOnly && pendingSubmissions}
