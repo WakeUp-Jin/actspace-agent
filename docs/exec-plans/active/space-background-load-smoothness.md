@@ -1,0 +1,66 @@
+# 后台命令很重时界面保持流畅
+
+## 目标
+
+Space 成员同时跑测试、构建这类重命令时，ActSpace 的输入、滚动、切换成员标签仍然跟手；成员的重命令不会把整机内存挤满。成员跑什么命令、怎么跑不受干预。
+
+## 范围
+
+- 包含：成员命令的启动优先级、bash 工具的两句引导、侧栏会话列表的刷新频率、Space 对话视图的挂载范围和切换、重命令按负载排队、资源面板的卡顿记录。
+- 不包含：改写或拦截成员的命令；通过环境变量限制测试工具的并行度（用户 2026-12-25 明确不要）；限制 Space 的成员数。
+
+## 背景
+
+- 相关文档：[性能与内存约定](../../coding-standards/perf-memory-conventions.md)、[性能待办](../perf-backlog.md)、[资源监控规范](../../design-docs/frontend/front-资源监控规范.md)、[新功能开发清单](../../design-docs/frontend/front-新功能开发清单.md)。
+- 现象（2026-12-25，10 核 16 GB 的 macOS）：3 到 4 个成员工作时，成员的 node 子进程合计约 409% CPU、2.33 GB，界面开始卡。同时段安装版日志里有 9 次「Too many pending requests」。
+- 已量到的（开发版、模拟成员、外部压满 CPU）：打字和滚动基本不变；切换成员标签 p95 从约 70 毫秒升到约 200 毫秒；成员工作时对话区 3654 个节点，结束后 1145 个；整机每分钟换出约 1.4 GB，出现过一次约 700 毫秒的卡帧。
+- 相关代码路径：
+  - 启动命令：`packages/sandbox/sandbox/src/node-ports.ts` 的 `spawnHostProcess`（bash、PowerShell 都经它），`packages/external-engine/engine-driver/src/process.ts` 的 `WireProcess`（Codex、Claude Code 成员）。
+  - bash 工具：`packages/shell/tool-shell/src/`。
+  - 侧栏刷新：Host 的 `packages/host/agent-host/src/bootstrap.ts`（每条会话事件发一次 `sessions-changed`），渲染端 `apps/desktop/src/renderer/App.tsx`（收到就整表重读，没有间隔）。
+  - Space 对话：`apps/desktop/src/renderer/components/space/session/`、`components/messages/ToolActivityGroup.tsx`、`components/conversation/use-mounted-turns.ts`。
+  - 资源面板：`apps/desktop/src/main/resource-monitor/`、`apps/desktop/src/renderer/components/settings/resources/`。
+- 已知约束：macOS 没有按进程组限制 CPU 或内存的机制，能用的只有调度优先级和「晚一点启动」。开发机是 Linux，macOS 上的效果要用户在真机上确认。
+
+## 风险
+
+- 降优先级后成员的命令在机器被占满时变慢。缓解：只降一档（nice 10），空闲时不受影响；不用 macOS 的后台档（会被限到能效核、限磁盘）。
+- 排队让成员的重命令晚启动。缓解：有最长等待时间，到点照常启动；轻命令不排队；排队原因写进工具结果。
+- 只挂末尾一段后，按元素找对话内容的代码（点信件跳到派活行）可能找不到目标。缓解：跳转前先把目标挂上，补对应测试。
+
+## 工作包
+
+一个执行者按顺序做，每个包一个 PR，后一个 PR 叠在前一个上。
+
+| 包 | 做什么 | 能改的目录 | 依赖 | 写法 | 验证命令 |
+|---|---|---|---|---|---|
+| A 后台让路 | 成员命令和外部引擎进程降一档优先级启动；`blockMs` 加说明，转后台后的提示不再鼓励叠命令；渲染端侧栏刷新合并、加最小间隔 | `packages/util/shared`、`packages/sandbox/sandbox`、`packages/shell/tool-shell`、`packages/shell/tool-pwsh`、`packages/external-engine/engine-driver`、`apps/desktop/src/renderer`（只限侧栏刷新） | 无 | 分工 | 各包的 `pnpm --filter <包> test`，`pnpm check:hot-path-reads` |
+| B Space 对话视图 | 切成员标签不整段重建、不重读已在内存里的会话；对话只挂末尾一段；运行中的工具记录只挂最近几行；流式时输入区不整棵重渲染 | `apps/desktop/src/renderer/components/space`、`components/messages`、`components/conversation` | A | 分工 | `pnpm --filter @actspace/desktop test`，前端验收按 `docs/FRONTEND_VERIFICATION.md` |
+| C 按负载排队 | 新的重命令启动前看成员命令实际占的 CPU 和内存，超预算就排队；重命令按同类命令上次的实测开销认定；停成员、归档 Space 时清掉后台命令 | `packages/shell/tool-shell`、`packages/background-tasks`、`packages/space` | A | 分工 | 各包测试，`pnpm check:scale-tests` |
+| D 卡顿记录 | 资源面板记下界面的长任务和 Host 的事件循环延迟，「复制快照」带上 | `apps/desktop/src/main/resource-monitor`、`apps/desktop/src/renderer/components/settings/resources`、`packages/util/shared` | 无 | 分工 | 桌面端测试 |
+
+## 验证方式
+
+- 命令：每个包改动范围内的测试，提 PR 前跑 `pnpm lint`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:perf-guards`、`pnpm check:docs`。
+- 计数守卫：A 的侧栏刷新（一阵事件只读一次列表）、B 的挂载数量（不随对话长度和工具调用数增长）各留一条守卫并登记到 `scripts/perf-guards.json`。
+- 实机：用户在 macOS 上装上后，让几个成员同时跑测试，卡的时候点资源面板的「复制快照」。
+
+## 进度记录
+
+- [x] 2026-12-25：方案和三个选择经用户确认。
+- [x] 2026-12-25：A 后台让路。macOS 上的效果没有量过，等用户真机确认。
+- [ ] B Space 对话视图。
+- [ ] C 按负载排队。
+- [ ] D 卡顿记录。
+
+## 决策记录
+
+- 2026-12-25：bash 的限制选「按负载排队」，不做固定串行。机器有余量时不耽误并行，没余量时自动变成串行。
+- 2026-12-25：不加并行度提示。用户要求成员怎么跑命令完全不干预。
+- 2026-12-25：降优先级用 `os.setPriority`，不用 macOS 的 `taskpolicy`。三个平台一套写法，子进程继承；在 4 核 Linux 上开 8 个满载进程，前台一段固定计算从 59 毫秒变成 131 毫秒，后台降到 nice 10 后回到 59 毫秒。
+- 2026-12-25：侧栏刷新只在渲染端合并（每秒最多读一轮），Host 照旧每条事件发一次 `sessions-changed`。通知本身很小，贵的是整表重读；Web 端已经在自己那侧合并，Host 端再合并会让两个客户端的延迟叠加。
+- 2026-12-25：卡顿记录从 A 拆成独立的 D。它和让路的三项改动互不依赖，单独一个 PR 好审。
+
+## 执行模式
+
+交互模式。用户确认方案后由云端 Agent 连续执行，不派子智能体。
