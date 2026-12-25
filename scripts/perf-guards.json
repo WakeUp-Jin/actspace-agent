@@ -493,6 +493,25 @@
         { "file": "apps/desktop/src/main/test/resource-call-latency.test.ts", "name": "keeps a fixed number of calls however many are made, and says when the count is only the latest part" },
         { "file": "apps/desktop/src/renderer/test/jank-record.test.ts", "name": "keeps a fixed number of entries however long the app runs" }
       ]
+    },
+    {
+      "id": "space-tab-mounts-tail",
+      "what": "Space 里切到一个标签时只挂时间线末尾一段（倒数 3 轮和它们之间的块），不随标签里攒下的轮数增加；标签开着时新内容追加不重新查找起点",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/space-timeline-tail.test.tsx", "name": "mounts the same number of items whether the tab holds 10 turns or 2000" },
+        { "file": "apps/desktop/src/renderer/test/space-timeline-tail.test.tsx", "name": "does not search the timeline again while new content is appended" },
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "mounts only the last turns of a long tab and shows the rest on request without reading" }
+      ]
+    },
+    {
+      "id": "session-reread-keeps-references",
+      "what": "重读一个会话（切回 Space 标签、重新订阅后的补读）读回的内容和内存里一样时，cell 里的快照、事件窗口、投影值不换对象，也不通知订阅者；对话不重新投影、不重渲染。重新挂载的组件沿用这个事件窗口上次投影出的记录，不把整个窗口再投影一遍",
+      "tests": [
+        { "file": "packages/client/client/src/test/session-store-reread.test.ts", "name": "publishes nothing however many times an unchanged Session is read again" },
+        { "file": "packages/client/client/src/test/session-store-reread.test.ts", "name": "keeps the published objects when the read arrives behind live updates" },
+        { "file": "apps/desktop/src/renderer/test/session-reopen-render.test.tsx", "name": "does not build the conversation again when the read brings nothing new" },
+        { "file": "apps/desktop/src/renderer/test/session-reopen-render.test.tsx", "name": "uses the conversation built before the tab was closed" }
+      ]
     }
   ]
 }
