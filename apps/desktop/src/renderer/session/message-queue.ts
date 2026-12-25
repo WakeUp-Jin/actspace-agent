@@ -26,6 +26,8 @@ export type QueuedComposerMessage = {
   /** Host Task ID。 */
   id: string;
   kind: "message" | "compact";
+  /** 服务调用投递的信（Space 成员来信等），不是用户在这里发的。 */
+  serviceLetter?: boolean;
   text: string;
   options: Pick<ComposerSendOptions, "attachments" | "fileReferences" | "responseAnnotations">;
 };
@@ -48,6 +50,13 @@ export function takeSteering(queue: SessionMessageQueue, id: string): { queue: S
   const item = queue.steering.find((candidate) => candidate.id === id);
   if (!item) return { queue };
   return { queue: { ...queue, steering: queue.steering.filter((candidate) => candidate !== item) }, item };
+}
+
+/** 去掉成员来信：信由 Space 投递，用户不能在协调 Agent 的托盘里删改或引导它。 */
+export function withoutServiceLetters(queue: SessionMessageQueue): SessionMessageQueue {
+  const own = (item: QueuedComposerMessage) => !item.serviceLetter;
+  if (queue.items.every(own) && queue.steering.every(own)) return queue;
+  return { ...queue, items: queue.items.filter(own), steering: queue.steering.filter(own) };
 }
 
 /** `starting`：空闲发送时正在开始的那条任务，它已作为乐观消息显示在消息流里，不进托盘。 */
@@ -80,7 +89,7 @@ export function queuedMessageFromTask(sessionId: string, task: import("@actspace
   const original = envelope?.kind === "composer-task" ? envelope.original as unknown as import("@actspace/shared/runtime-v2").SubmitTaskInput : null;
   const letter = serviceCallLetter(task.content);
   const text = original?.userInput ?? letter ?? (typeof task.content === "string" ? task.content : "待执行消息");
-  return { id: task.taskId, text, kind: letter === undefined && text.trim() === "/compact" ? "compact" : "message", options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations } };
+  return { id: task.taskId, text, ...(letter === undefined ? {} : { serviceLetter: true }), kind: letter === undefined && text.trim() === "/compact" ? "compact" : "message", options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations } };
 }
 
 /**
@@ -88,14 +97,14 @@ export function queuedMessageFromTask(sessionId: string, task: import("@actspace
  * 输入框里已经又打了字、加了附件或批注时不覆盖：被取消的消息在前，新内容接在后面。
  */
 export function cancelledMessageDraft(
-  item: QueuedComposerMessage,
+  item: Pick<QueuedComposerMessage, "text" | "options">,
   current: { readonly text?: string; readonly attachments?: readonly ComposerAttachment[]; readonly annotations?: readonly ResponseAnnotationReference[] },
 ): Pick<ComposerSendOptions, "attachments" | "fileReferences" | "responseAnnotations"> & { text: string } {
   const typed = current.text?.trim() ? current.text : "";
   const attachments = mergeById([...(item.options.attachments ?? []), ...(current.attachments ?? [])], attachment => attachment.id);
   const responseAnnotations = mergeById([...(item.options.responseAnnotations ?? []), ...(current.annotations ?? [])], annotation => annotation.annotationId);
   return {
-    text: typed ? `${item.text}\n\n${typed}` : item.text,
+    text: item.text && typed ? `${item.text}\n\n${typed}` : item.text || typed,
     ...(attachments.length ? { attachments } : {}),
     ...(item.options.fileReferences?.length ? { fileReferences: item.options.fileReferences } : {}),
     ...(responseAnnotations.length ? { responseAnnotations } : {}),

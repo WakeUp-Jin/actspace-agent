@@ -151,6 +151,7 @@ export const Composer = memo(function Composer({
     configure: !readOnly,
     engine,
   });
+  const hasContent = Boolean(message.trim()) || attachments.length > 0 || responseAnnotations.length > 0;
   const sender = useComposerSend({
     sessionId,
     draftKey,
@@ -161,7 +162,7 @@ export const Composer = memo(function Composer({
       return question === null ? onSend(text, options) : openSideChat!(question, options);
     }),
     remote: isRemoteTarget,
-    ready: Boolean(message.trim() || attachments.length > 0 || responseAnnotations.length > 0) && model.available && readiness.state === "ready",
+    ready: hasContent && model.available && readiness.state === "ready",
     text: message,
     attachments,
     clearDraft: () => {
@@ -207,6 +208,7 @@ export const Composer = memo(function Composer({
       select: selectSlashResult,
     },
     onSend: sendCurrentMessage,
+    onEmptyEnter: messageQueue?.steerOnEmptyEnter && !hasContent ? steerFirstQueued : undefined,
   });
   const layout = useComposerLayout({
     surface,
@@ -287,6 +289,13 @@ export const Composer = memo(function Composer({
   function sendCurrentMessage() {
     if (inputLocked) return;
     sender.send(createSendOptions(true));
+  }
+
+  function steerFirstQueued() {
+    if (!messageQueue || inputLocked || isAborting || !reachable || overlays.overlay !== null) return;
+    const { queue, running, steerBlockedReason } = messageQueue;
+    const first = queue.items[0];
+    if (running && !queue.paused && steerBlockedReason === null && first?.kind === "message") messageQueue.onSteer(first.id);
   }
 
   function requestComputerUse() {
@@ -545,7 +554,7 @@ export const Composer = memo(function Composer({
         <MessageQueueTray
           controls={messageQueue}
           blockedReason={reachable ? undefined : targetNotReady?.reason}
-          inputEmpty={!message.trim() && attachments.length === 0 && responseAnnotations.length === 0}
+          inputEmpty={!hasContent}
         />
       ) : null}
       {renderPanel()}

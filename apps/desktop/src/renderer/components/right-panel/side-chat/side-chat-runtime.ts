@@ -4,6 +4,7 @@ import type { ComposerMode, ModelSelectionId, SessionListItem, SideChatOpenResul
 import type { LiveRunStore } from "../../../session/live-runs/live-run-store";
 import type { SessionLocalStore } from "../../../session/session-local-store";
 import type { ComposerSendOptions } from "../../Composer";
+import type { MessageQueueRuntime } from "../../composer/use-message-queue";
 import type { SessionUiStatusKind } from "../../sidebar/session-status";
 
 /**
@@ -28,6 +29,8 @@ export type SideChatRuntimeValue = {
   readonly list: (parentSessionId: string) => Promise<SessionListItem[]>;
   readonly send: (sessionId: string, text: string, options: ComposerSendOptions) => Promise<void>;
   readonly abort: (sessionId: string) => void;
+  /** 运行中排队追问；Space 协调 Agent 的输入框用。 */
+  readonly queue: MessageQueueRuntime;
   readonly setMode: (sessionId: string, mode: ComposerMode) => Promise<void>;
   readonly markRead: (sessionId: string) => void;
   /** 把第一条问题写成会话标题：分叉时标题是从主会话复制的，收起后列表要靠它认出这条对话。 */

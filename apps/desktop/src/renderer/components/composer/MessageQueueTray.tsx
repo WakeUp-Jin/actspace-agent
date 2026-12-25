@@ -14,6 +14,8 @@ export type MessageQueueControls = {
   running: boolean;
   /** 正在压缩 / 等待审批时不能引导，给出原因。 */
   steerBlockedReason: string | null;
+  /** 输入框为空时按 Enter 引导排在最前的一条。 */
+  steerOnEmptyEnter?: boolean;
   onSteer: (id: string) => void;
   onUnsteer: (id: string) => void;
   onRemove: (id: string) => void;

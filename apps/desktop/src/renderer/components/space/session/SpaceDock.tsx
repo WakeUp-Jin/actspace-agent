@@ -1,10 +1,13 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import type { ComposerMode, ModelSelectionId } from "@actspace/shared";
 import { sendSpaceMember, setSpaceMemberPermission, stopSpaceMember, updateSpace } from "../../../api/spaces";
 import { useOptionalSessionProjection } from "../../../session";
 import { useSessionLocalState, type SessionLocalState } from "../../../session/session-local-store";
 import type { SessionTranscript } from "../../../session/use-session-transcript";
+import { isLocalSession } from "../../../target/locate-session";
+import { DEFAULT_RUN_TARGET, RunTargetContext, useRunTargetContext } from "../../../target/run-target-context";
 import { Composer, type ComposerSendOptions } from "../../Composer";
+import { useMessageQueue } from "../../composer/use-message-queue";
 import { useSessionDrafts } from "../../composer/composer-context";
 import { userInputHistory } from "../../conversation/turns";
 import type { SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
@@ -37,7 +40,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   transcript: SessionTranscript;
   onSent: () => void;
 }) {
-  const { localStore, send, abort, setMode } = runtime;
+  const { localStore, send, abort, setMode, queue } = runtime;
   const model = useSpaceModel(spaceId);
   const detail = model.detail;
   const info = detail ? tabInfo(detail, tabKey) : null;
@@ -78,6 +81,13 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
     viewActions.setPanelOpen(true);
     viewActions.openSessionPanel(spaceId, tabKey, "context");
   }, [spaceId, tabKey]);
+  // 本机的协调 Agent 运行中仍可追问：消息进它自己会话的队列。
+  const queueSessionId = tabKey === COORD_TAB && !archived && isLocalSession(sessionId) ? sessionId : null;
+  useEffect(() => { if (queueSessionId) queue.refresh(queueSessionId); }, [queue, queueSessionId]);
+  const messageQueue = useMessageQueue({ localStore, runtime: queue, sessionId: queueSessionId, running: live.isStreaming, isCompacting, coordinator: true });
+  // 主栏可能正选着一台连不上的服务器。本机会话的输入框不受它限制。
+  const mainRunTarget = useRunTargetContext();
+  const runTarget = isLocalSession(sessionId) ? DEFAULT_RUN_TARGET : mainRunTarget;
   const agentModel = useSpaceAgentModel(spaceId, tabKey);
   // 外部引擎成员和服务器成员：没有模型切换，状态行只留本机和权限。
   const isEngine = hasNarrowInput(info?.agentId);
@@ -139,6 +149,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   return (
     <div className="shrink-0 pb-3 pt-1">
       <DockTray spaceId={spaceId} tabKey={tabKey} />
+      <RunTargetContext.Provider value={runTarget}>
       <Composer
         surface="followup"
         sessionId={sessionId}
@@ -155,6 +166,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
             onOpenContext={isEngine ? undefined : openContext}
           />
         }
+        messageQueue={queueSessionId ? messageQueue : undefined}
         isStreaming={live.isStreaming}
         isAborting={live.isAborting}
         isCompacting={isCompacting}
@@ -175,6 +187,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
         inputHistory={inputHistory}
         onExpandContext={isEngine ? undefined : openContext}
       />
+      </RunTargetContext.Provider>
     </div>
   );
 }

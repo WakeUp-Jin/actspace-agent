@@ -40,7 +40,7 @@ async function openDock(spaceId: string, tabKey = COORD_TAB) {
     sessionId, cell: { snapshot: { permissionMode: "default" } }, bridge: { refreshRelated },
   });
   type Props = ComponentProps<typeof SpaceDock>;
-  const runtime = { localStore: createSessionLocalStore() } as Props["runtime"];
+  const runtime = { localStore: createSessionLocalStore(), queue: { tasks: { snapshot: () => undefined }, refresh: vi.fn() } } as unknown as Props["runtime"];
   const transcript = { messages: [], live: {} } as unknown as Props["transcript"];
   render(<SpaceDock {...{ spaceId, tabKey, sessionId, runtime, transcript }} onSent={vi.fn()} />);
   return { user: userEvent.setup(), name, sessionId, update, setSession, setMember, refreshRelated };
