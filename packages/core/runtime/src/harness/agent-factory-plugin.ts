@@ -94,6 +94,19 @@ export function composeSessionReadablePath(
 }
 
 const REMOTE_HAND_PLUGIN_ID = "actspace.tool-remote-hand";
+/** The plugins whose tools start or message subagents. */
+const SUBAGENT_PLUGIN_IDS: ReadonlySet<string> = new Set(["actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code"]);
+
+/**
+ * The part of the form a main Session gets for its Space role. The coordinator has no subagent tools (it dispatches to
+ * Space members); leaving them out of its scope removes them from the model's tool list and refuses calls by name.
+ * Background task tools are a different plugin and stay.
+ */
+export function mainAgentFormFor(form: AgentForm, viewer: RemoteHandViewer, remoteHandVisible: boolean): AgentForm {
+  const members = form.members.filter(member =>
+    (remoteHandVisible || member.id !== REMOTE_HAND_PLUGIN_ID) && (viewer.kind !== "coordinator" || !SUBAGENT_PLUGIN_IDS.has(member.id)));
+  return members.length === form.members.length ? form : { ...form, members };
+}
 
 export type MainToolVisibility = {
   readonly visible: (definition: { readonly name: string; readonly pluginId: string }) => boolean;
@@ -220,11 +233,9 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     return info.role === "coordinator" ? { kind: "coordinator", spaceId: info.spaceId } : { kind: "none" };
   };
   const registerMainTools = (scope: AgentScope, session: SessionHandle, child = false) => {
-    const visible = !child && getService(ctx, REMOTE_HAND_SERVICE)?.visibleTo(handViewerOf(session));
-    const form = visible ? host.agentForm : {
-      ...host.agentForm, members: host.agentForm.members.filter(member => member.id !== REMOTE_HAND_PLUGIN_ID),
-    };
-    registerMainAgentTools(form, scope, tools);
+    const viewer = handViewerOf(session);
+    const remoteHandVisible = !child && getService(ctx, REMOTE_HAND_SERVICE)?.visibleTo(viewer) === true;
+    registerMainAgentTools(mainAgentFormFor(host.agentForm!, viewer, remoteHandVisible), scope, tools);
   };
 
   /**

@@ -14,6 +14,8 @@
 
 ## 工具
 
+Space 的协调 Agent 没有本节和「外部子智能体」里的工具，它把工作派给 Space 成员，见[协调 Agent 的组成](../多智能体协作/agent-space-V1-03-Space与协调Agent.md#4-协调-agent-由什么组成)。
+
 主会话在 `plan` 和 `agent` 模式下有四个子智能体工具，`chat` 模式没有。工具由 Harness 插件 `actspace.subagent-tools`（包 `@actspace/tool-subagent`）注册，只做转发；调度在 Host 侧的 `SubagentManager`（插件 `actspace.subagent`，Host 端口 `actspace.host.subagents`）。四个工具都声明 `declared-safe`，同一步里的多个调用并行。
 
 | 工具 | 作用 |

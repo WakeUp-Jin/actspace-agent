@@ -23,6 +23,13 @@ describe("Space tools lifecycle and session boundaries", () => {
       expect(text).toContain("不用任务名或 bug 名");
     }
   });
+  it("sends the coordinator to members for investigations and never to subagent tools", () => {
+    expect(DRAFTS.coordinator).not.toMatch(/agent_fork|agent_preset|临时子智能体|改派给子智能体/);
+    expect(DRAFTS.coordinator).toContain("即使用户把执行者叫作“子智能体”");
+    expect(DRAFTS.coordinator).toContain("小的查找自己做");
+    expect(DRAFTS.coordinator).toContain("大的调查派给成员");
+    expect(DRAFTS.coordinator).toContain("别为一次查找就新建成员");
+  });
   it("ordinary sessions receive no Space tools, prompt, or supplement in their request", async () => {
     const f = setup(headers);
     expect(f.service.planFor("plain")).toBe(NO_SPACE_TOOLS);

@@ -19,7 +19,7 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 ## 协调 Agent 加成员和派活
 
-协调 Agent 的系统提示将临时子智能体（`agent`、`agent_fork`）用于派活前的只读检索。需要交付结果的工作通过 `assign_task` 派给 Space 成员。加成员失败时提示协调 Agent 修正参数或向用户报告原因，避免改派给临时子智能体。工具权限保持不变。
+协调 Agent 没有子智能体工具（`agent-factory` 按角色不给它登记子智能体插件的工具，不在本插件里做）。小的查找它自己做，大的调查和需要交付结果的工作通过 `assign_task` 派给 Space 成员。加成员失败时提示协调 Agent 修正参数或向用户报告原因。
 
 `add_member` 拉入全局 Agent 时只填 `agentId`，新建局部成员时填 `name` 和 `guidance`，`description` 可选。空白字符串按未填处理，非空的工作指引保留原有排版。两组参数都有非空值、必填项缺失或字段类型错误时返回 `INVALID_ARGUMENT`，不会调用成员服务。
 

@@ -251,7 +251,7 @@ describe("BackgroundTaskRegistry", () => {
     const [item] = first.inbox().pending();
     expect(item.notice).toMatchObject({ taskId: "a-4", kind: "subagent", status: "lost" });
     expect(String(item.content)).toContain("<transcript>/t/a-4.md</transcript>");
-    expect(String(item.content)).toContain("start a new subagent if the work still needs doing");
+    expect(String(item.content)).toContain("redo the work if it is still needed");
   });
 
   it("stops running tasks on dispose and leaves them for restart reconciliation", async () => {

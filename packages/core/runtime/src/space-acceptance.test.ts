@@ -895,3 +895,33 @@ it("RosterService.detail(id).config shows an Agent's enabled packages and own co
   });
   expect((await roster.detail(agent.id))!.config).toEqual({ bundles: [], contextFiles: ["rules.md"] });
 }, 60_000);
+
+it("the coordinator has no subagent tools and is refused when it calls one by name; members and plain sessions keep them", async () => {
+  const { dataRoot, workspace } = await fixtureRoot("actspace-space-acc-subagents-");
+  const seen: Seen[] = [];
+  booted = await boot(dataRoot, workspace, adapterOf((_request, { text, call, toolResults }) =>
+    toolResults === 0 ? call("agent", { description: "查一下", prompt: "查一下" }, "spawn-1") : text("好"), seen));
+  const { sessions, roster, spaces, view, app } = handles(booted.context);
+  const member = await roster.create({ name: "测试", description: "测试", model: { model: WORKER_MODEL, thinking: null } });
+  const detail = await spaces.create({ name: "无子智能体", memberAgentIds: [member.id], coordinatorModel: { model: COORDINATOR_MODEL, thinking: null } });
+  const coordinator = detail.space.coordinator.sessionId;
+  const worker = detail.space.members[0]!.sessionId;
+  const plain = await app.createMainSession(undefined, workspace);
+  await view.runs.configure(plain.sessionId, { ...view.runs.configuration(plain.sessionId), model: PLAIN_MODEL });
+  for (const [sessionId, id] of [[coordinator, "c-1"], [worker, "w-1"], [plain.sessionId, "p-1"]] as const) {
+    await app.submitTask(sessionId, id, "开始");
+    await view.runs.service.waitForIdle(sessionId);
+  }
+  const toolsOf = (sessionId: string) => seen.find(item => item.sessionId === sessionId)!.tools;
+  const subagent = ["agent", "agent_fork", "list_subagent_models", "send_message"];
+  for (const name of subagent) {
+    expect(toolsOf(coordinator), name).not.toContain(name);
+    expect(toolsOf(worker), name).toContain(name);
+    expect(toolsOf(plain.sessionId), name).toContain(name);
+  }
+  expect(toolsOf(coordinator)).toEqual(expect.arrayContaining(["task_list", "task_output", "task_stop", "read_file", "bash", "assign_task"]));
+  const events = (await sessions.store.inspect(coordinator)).events;
+  expect(events.filter(event => event.type === "subagent/spawned")).toEqual([]);
+  const result = events.find(event => event.type === "tool/result");
+  expect(result?.data).toMatchObject({ name: "agent", status: "denied" });
+}, 120_000);
