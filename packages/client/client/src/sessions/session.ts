@@ -27,6 +27,24 @@ function pendingTransactionFor(window: RuntimeEventWindow): PendingTransaction {
   return pending;
 }
 
+/** Same JSON content. Shared references return at once, so comparing a merge against what it was merged from costs one pass over the list. */
+function sameContent(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  if (Array.isArray(left)) {
+    const other = right as readonly unknown[];
+    if (left.length !== other.length) return false;
+    for (let index = 0; index < left.length; index++) if (!sameContent(left[index], other[index])) return false;
+    return true;
+  }
+  const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) if (!Object.hasOwn(b, key) || !sameContent(a[key], b[key])) return false;
+  return true;
+}
+
 export type ClientSessionListener = (cell: ClientSessionCell, overlay: ClientLiveOverlay | null) => void;
 
 /** Framework-neutral Session-bound projection store. */
@@ -140,6 +158,11 @@ export class ClientSessionStore {
 
   isResetting(sessionId: string): boolean { return this.#resetting.has(sessionId); }
 
+  /**
+   * Merge one read of a Session. A read at or behind the revision the cell already holds usually brings nothing new
+   * (reopening a tab, a resync while live events kept the cell current): the published snapshot, window and values then
+   * keep their references, and when no field of the cell changed nothing is published at all.
+   */
   applyEnvelope(envelope: RuntimeDesktopSessionProjection, requestGeneration?: number): boolean {
     const cell = this.#cell(envelope.sessionId);
     if (requestGeneration !== undefined && requestGeneration !== cell.requestGeneration) return false;
@@ -175,16 +198,25 @@ export class ClientSessionStore {
       const earliest = incoming.fromSeq < priorWindow.fromSeq ? incoming : priorWindow;
       window = { ...earliest, events: [...bySeq.values()].sort((a, b) => a.seq - b.seq), throughJournalSeq: Math.max(incoming.throughJournalSeq, priorWindow.throughJournalSeq) };
     }
+    // Only a read that does not advance the cell can be a repeat of what it holds.
+    const settled = older || sameRevision;
+    if (settled && sameContent(priorWindow, window)) window = priorWindow!;
+    const overlayBefore = this.#overlays.get(envelope.sessionId);
+    const emitPending = this.#pendingEmits.has(envelope.sessionId);
     this.batch(() => {
       const active = new Set(envelope.activeMessageIds);
       const messages = new Map(cell.snapshot?.messages.map(message => [message.messageId, message]));
       for (const message of envelope.snapshot.messages) if (!older || !messages.has(message.messageId)) messages.set(message.messageId, message);
       const tools = new Map(cell.snapshot?.tools.map(tool => [tool.callId, tool]));
       for (const tool of envelope.snapshot.tools) if (!older || !tools.has(tool.callId)) tools.set(tool.callId, tool);
-      const snapshot = { ...(older ? cell.snapshot : envelope.snapshot), messages: [...messages.values()].filter(message => older || active.has(message.messageId)), tools: [...tools.values()] };
+      const merged = { ...(older ? cell.snapshot : envelope.snapshot), messages: [...messages.values()].filter(message => older || active.has(message.messageId)), tools: [...tools.values()] };
+      const snapshot = settled && sameContent(cell.snapshot, merged) ? cell.snapshot! : merged;
       this.applySnapshot(snapshot, { requestGeneration });
       const current = this.#cell(envelope.sessionId);
-      this.#cells.set(envelope.sessionId, Object.freeze({ ...current, window, watermarks: envelope.watermarks ?? current.watermarks, deferredToolCalls: [...new Set([...cell.deferredToolCalls, ...envelope.deferredToolCalls])] }));
+      const deferred = [...new Set([...cell.deferredToolCalls, ...envelope.deferredToolCalls])];
+      const watermarks = envelope.watermarks ?? current.watermarks;
+      this.#cells.set(envelope.sessionId, Object.freeze({ ...current, window, watermarks: sameContent(current.watermarks, watermarks) ? current.watermarks : watermarks,
+        deferredToolCalls: deferred.length === cell.deferredToolCalls.length ? cell.deferredToolCalls : deferred }));
       if (!older) {
         const values: Record<string, RuntimeJsonValue> = {};
         const revisions: Record<string, number> = {};
@@ -195,9 +227,16 @@ export class ClientSessionStore {
           values[key] = newer ? current.projectionValues[key] : value;
           revisions[key] = newer ? currentRevision : envelope.throughJournalSeq;
         }
-        this.#cells.set(envelope.sessionId, Object.freeze({ ...this.#cell(envelope.sessionId), projectionValues: Object.freeze(values), projectionRevisions: Object.freeze(revisions) }));
+        this.#cells.set(envelope.sessionId, Object.freeze({ ...this.#cell(envelope.sessionId),
+          projectionValues: sameContent(current.projectionValues, values) ? current.projectionValues : Object.freeze(values),
+          projectionRevisions: sameContent(current.projectionRevisions, revisions) ? current.projectionRevisions : Object.freeze(revisions) }));
       }
-      this.#emit(envelope.sessionId);
+      const next = this.#cell(envelope.sessionId);
+      const unchanged = this.#overlays.get(envelope.sessionId) === overlayBefore
+        && (Object.keys(next) as (keyof ClientSessionCell)[]).every(key => next[key] === cell[key]);
+      if (!unchanged) { this.#emit(envelope.sessionId); return; }
+      this.#cells.set(envelope.sessionId, cell);
+      if (!emitPending) this.#pendingEmits.delete(envelope.sessionId);
     });
     return true;
   }
