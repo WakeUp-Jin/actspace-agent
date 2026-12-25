@@ -1,5 +1,6 @@
 import { DesktopService, DesktopRpc, serviceInspectPort } from "./service";
 import { ClientSettings } from "./client-settings";
+import { CallLatencyLog } from "./resource-monitor/call-latency";
 import { ResourceMonitorController } from "./resource-monitor/monitor-controller";
 import { DesktopSpeechPlayback } from "./speech-playback";
 import { resolveDesktopPythonRuntime } from "./python-runtime/python-runtime-service";
@@ -168,7 +169,9 @@ async function createMainWindow(): Promise<BrowserWindow> {
 async function bootRuntime(roots: AppDataRoots, theme: StartupTheme) {
   const packaged = app.isPackaged && !process.env.ACTSPACE_DEV_APP_ID;
   const resources = { packaged, resourcesPath: process.resourcesPath, repoRoot: join(__dirname, "../../../.."), env: process.env };
+  const hostCalls = new CallLatencyLog();
   service = new DesktopService({
+    onCall: (method, durationMs, ok) => hostCalls.record(method, Date.now(), durationMs, ok),
     entry: packaged ? join(process.resourcesPath, "app", "service", "dist", "cli.js") : join(__dirname, "../../../cli/dist/cli.js"),
     home: roots.dataRoot, desktopRoot: roots.desktopRoot, version: app.getVersion(),
     windowsSandboxPath: process.platform === "win32" && process.arch === "x64"
@@ -214,6 +217,7 @@ async function bootRuntime(roots: AppDataRoots, theme: StartupTheme) {
     devServerUrl: DEV_SERVER_URL,
     distRoot: join(__dirname, "..", "..", "dist"),
     log: (message, details) => void logMain(message, details),
+    hostCalls,
   });
   // Let Windows show a loading state while the local Host loads its plugins.
   // getBootstrapState waits for this same attempt before the renderer mounts.

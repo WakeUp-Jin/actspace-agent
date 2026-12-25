@@ -2,6 +2,7 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Copy } from "lucide-react";
 import { RESOURCE_HISTORY_LENGTH, type ResourceGroup, type ResourceHistoryPoint, type ResourceSample } from "@actspace/shared";
 import { resourceMonitorApi } from "../../../api/resource-monitor";
+import { jankSnapshotText } from "../../../jank-record";
 import { Button } from "../../ui/Button";
 import { PlainButton } from "../../ui/PlainButton";
 import { cn } from "../../ui/cn";
@@ -76,7 +77,8 @@ function CopySnapshotButton({ disabled }: { disabled: boolean }) {
     setError(null);
     try {
       const text = await resourceMonitorApi.copySnapshot();
-      await navigator.clipboard.writeText(text);
+      // 界面线程的卡顿只有这个页面自己知道，接在主进程给的读数后面。
+      await navigator.clipboard.writeText(text + jankSnapshotText());
       notify("已复制快照");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "复制失败");

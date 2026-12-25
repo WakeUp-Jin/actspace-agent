@@ -148,7 +148,7 @@ describe("ResourceUsageSection", () => {
   });
 
   it("copies the snapshot text from main", async () => {
-    const writeText = vi.fn(async () => undefined);
+    const writeText = vi.fn(async (_text: string) => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const watch = vi.fn(async () => ({ history: [], latest: null }));
     const handle = setupBridge({
@@ -163,7 +163,11 @@ describe("ResourceUsageSection", () => {
     act(() => handle.emit("resourceSample", { sample: sample(), point: { at: 2_000, cpuPercent: 42, rssKiB: 1, mainThreadDelayMs: 1 } }));
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
     await userEvent.click(button);
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("ActSpace 资源快照"));
+    // 主进程给的读数后面接上这个页面自己的卡顿记录。
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const copied = writeText.mock.calls[0]![0] as string;
+    expect(copied.startsWith("ActSpace 资源快照")).toBe(true);
+    expect(copied).toContain("界面卡顿（最近 2 分钟）");
   });
 
   it("shows a dash for agent processes when the platform has no ps", async () => {
