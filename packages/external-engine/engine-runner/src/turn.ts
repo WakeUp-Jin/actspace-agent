@@ -257,7 +257,8 @@ export async function runEngineTurn(input: EngineTurnInput): Promise<EngineTurnR
       if (input.entrance.cliBinDir) env.PATH = `${input.entrance.cliBinDir}${delimiter}${process.env.PATH ?? ""}`;
     }
     const previous = engineSessionOf(session);
-    const permission = input.permissionMode();
+    // 启动参数（引擎的沙箱档位）按这时的模式定，中途切换不重启进程。
+    const launchMode = input.permissionMode();
     if (signal.aborted) return await finish({ outcome: "aborted" });
     try {
       proc = await driver.start(input.engine, {
@@ -266,7 +267,7 @@ export async function runEngineTurn(input: EngineTurnInput): Promise<EngineTurnR
         ...(input.engineModel?.model ? { model: input.engineModel.model } : {}),
         ...(input.engineModel?.effort ? { effort: input.engineModel.effort } : {}),
         ...(prompt?.system ? { appendSystemPrompt: prompt.system } : {}),
-        permission: permission === "full-access" ? "full-access" : "ask",
+        permission: launchMode === "full-access" ? "full-access" : "ask",
         ...(Object.keys(env).length > 0 ? { env } : {}),
         ...(prompt?.commands ? { autoAllowCommandPrefixes: ["actspace"] } : {}),
         ...(availability.command ? { command: availability.command } : {}),
@@ -288,14 +289,22 @@ export async function runEngineTurn(input: EngineTurnInput): Promise<EngineTurnR
         if (current.flushed) await session.append(callEvent(current, call));
       }
       await flushAssistant();
-      if (permission === "full-access") { await active.respond(event.requestId, "allow").catch(noop); return; }
-      const outcome = await askApproval({
-        session, port: input.approval, callId: call.callId, toolName: call.toolName, summary: call.summary, args: call.args, agentRunId,
-        ...(input.agentId ? { agentId: input.agentId } : {}), ...(model ? { model } : {}), workspaceRoot: input.cwd,
-        mode: permission === "auto-review" ? "auto-review" : "default", signal,
-      });
-      current.approvals.set(call.callId, { mode: outcome.mode, ...(outcome.reason ? { reason: outcome.reason } : {}), denied: !outcome.allow });
-      await active.respond(event.requestId, outcome.allow ? "allow" : "deny").catch(noop);
+      // 每次来问都按当时的权限模式处理；定下来之前模式又变了就按新模式重来。
+      for (;;) {
+        const permission = input.permissionMode();
+        if (permission === "full-access") { await active.respond(event.requestId, signal.aborted ? "deny" : "allow").catch(noop); return; }
+        const outcome = await askApproval({
+          session, port: input.approval, callId: call.callId, toolName: call.toolName, summary: call.summary, args: call.args, agentRunId,
+          ...(input.agentId ? { agentId: input.agentId } : {}), ...(model ? { model } : {}), workspaceRoot: input.cwd,
+          mode: permission, signal, modeChanged: () => input.permissionMode() !== permission,
+          ...(input.subscribePermissionMode ? { subscribePermissionMode: input.subscribePermissionMode } : {}),
+          ...(input.memberApproval ? { memberApproval: true } : {}),
+        });
+        if (outcome === "mode-changed") continue;
+        current.approvals.set(call.callId, { mode: outcome.mode, ...(outcome.reason ? { reason: outcome.reason } : {}), denied: !outcome.allow });
+        await active.respond(event.requestId, outcome.allow ? "allow" : "deny").catch(noop);
+        return;
+      }
     };
 
     const onEvent = async (event: EngineEvent): Promise<void> => {

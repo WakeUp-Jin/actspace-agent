@@ -79,7 +79,7 @@ function ThinkingTitleText({ text, running, className }: { text: string; running
 }
 
 /**
- * 简化样式的标题：`Thinking 6s · 开头一句`（运行中）、`Thought for 9s`（本轮内已结束）、`Thinking`（不知道用时）。
+ * 简化样式的标题：「思考中 6 秒 · 开头一句」（运行中）、「思考了 9 秒」（本轮内已结束）、「思考过程」（不知道用时）。
  * 单独成组件，每秒的计时只让这一行重渲染。
  */
 function SimplifiedThinkingTitle({ message, running }: { message: ThinkingMessage; running: boolean }) {
@@ -98,9 +98,9 @@ function SimplifiedThinkingTitle({ message, running }: { message: ThinkingMessag
     // 开头一句取到后固定，不再随正文变化。
     clause.current ??= thinkingOpeningClause(message.content);
     const elapsed = formatThinkingElapsed(now - (message.startedAtMs ?? mountedAt.current));
-    text = clause.current ? `Thinking ${elapsed} · ${clause.current}` : `Thinking ${elapsed}`;
+    text = clause.current ? `思考中 ${elapsed} · ${clause.current}` : `思考中 ${elapsed}`;
   } else {
-    text = message.durationMs === undefined ? "Thinking" : `Thought for ${formatThinkingElapsed(message.durationMs)}`;
+    text = message.durationMs === undefined ? "思考过程" : `思考了 ${formatThinkingElapsed(message.durationMs)}`;
   }
   return <ThinkingTitleText text={text} running={running} className="min-w-0 truncate tabular-nums" />;
 }

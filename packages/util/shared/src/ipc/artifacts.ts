@@ -39,3 +39,11 @@ export type ArtifactContextMenuResult = {
   shown: boolean;
   error?: "invalid_target" | "not_found" | "not_a_file";
 };
+
+/** 用外部应用打开本机会话的附件（main 导出临时副本后打开）；renderer 不传也拿不到路径。 */
+export type SessionAttachmentOpenInput = {
+  sessionId: string;
+  artifactId: string;
+  action: "open" | "reveal";
+  applicationId?: string;
+};

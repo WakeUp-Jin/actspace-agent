@@ -62,7 +62,7 @@ describe("AgentRunBlock", () => {
     expect(screen.queryByText("Found the relevant renderer components.")).not.toBeInTheDocument();
     expect(screen.queryByText("Explored 1 files · 2 tools · 4s · 900 tokens")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Open SubAgent transcript/ }));
+    await user.click(screen.getByRole("button", { name: /打开子智能体记录/ }));
 
     expect(onOpen).toHaveBeenCalledWith("run-1");
   });
@@ -89,7 +89,7 @@ describe("AgentRunBlock", () => {
 
   it("puts a failure's reason in the hover title and marks the status", () => {
     render(<AgentRunBlock message={makeAgentBlock({ status: "failed", error: "达到 300 步执行上限" })} />);
-    expect(screen.getByRole("button", { name: /Open SubAgent transcript/ })).toHaveAttribute("title", "Inspect Agent block\n达到 300 步执行上限");
+    expect(screen.getByRole("button", { name: /打开子智能体记录/ })).toHaveAttribute("title", "Inspect Agent block\n达到 300 步执行上限");
     expect(screen.getByText("失败")).toHaveClass("text-danger");
     expect(screen.queryByText("达到 300 步执行上限")).not.toBeInTheDocument();
   });
@@ -107,7 +107,7 @@ describe("AgentRunBlock", () => {
     expect(screen.getByText("通用")).toBeInTheDocument();
     expect(screen.getByText("后台")).toBeInTheDocument();
     rerender(<AgentRunBlock message={makeAgentBlock({ agentKind: undefined, subagentKind: "codex", transcriptRef: undefined })} onOpen={onOpen} />);
-    await user.click(screen.getByRole("button", { name: /Open SubAgent transcript/ }));
+    await user.click(screen.getByRole("button", { name: /打开子智能体记录/ }));
     expect(onOpen).toHaveBeenCalledWith(undefined);
   });
 });

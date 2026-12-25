@@ -138,6 +138,7 @@ const members = {
     interruptSubagent: invoke<{ sessionId: string; agentId: string }, { ok: boolean; message: string }>(CH.interruptSubagent),
     /** 外部子智能体详情的「在 Finder 中显示」：服务查父会话记录并校验路径。同机客户端负责显示，renderer 不传路径。 */
     revealSubagentRecord: invoke<{ sessionId: string; agentId: string }, { ok: boolean }>(CH.revealSubagentRecord),
+    openAttachment: invoke<S.SessionAttachmentOpenInput, S.WorkspaceOpenFileResult>(CH.openSessionAttachment),
     /** 原始投影；`apps/desktop/src/renderer/api/sessions.ts` 负责 `projectChatWindow`。 */
     create: invokeWithDefault<S.SessionCreateInput, RV2.RuntimeDesktopSessionProjection>(CH.createSession, {}),
     /** 原始投影；`apps/desktop/src/renderer/api/sessions.ts` 负责 `projectChatWindow`。 */

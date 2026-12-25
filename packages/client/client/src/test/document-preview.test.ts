@@ -22,7 +22,7 @@ describe("read_document name", () => {
 
   it("then the summary, then the detail file name, then the running progress, then attachment", () => {
     expect(preview(done("报告 · 第一版.pdf · 2 pages", { detail: docDetail({ fileName: "detail.pdf" }) }), "finished", { artifact_id: "art-1" }).document)
-      .toMatchObject({ name: "报告 · 第一版.pdf", stats: "2 pages" });
+      .toMatchObject({ name: "报告 · 第一版.pdf", stats: "2 页" });
     expect(preview({ status: "failed", summary: "sealed.pdf", detail: docDetail({ fileName: "sealed.pdf" }), failure: { code: "DOCUMENT_PASSWORD_PROTECTED", message: "x" } }, "finished", { artifact_id: "art-1" }).document?.name).toBe("sealed.pdf");
     expect(preview({ summary: "upload.docx" }, "running", { artifact_id: "art-1" }).document?.name).toBe("upload.docx");
     expect(preview({ summary: "upload.docx" }, "prepared", { artifact_id: "art-1" }).document?.name).toBe("attachment");
@@ -32,25 +32,25 @@ describe("read_document name", () => {
 
 describe("read_document while running", () => {
   it("reads Read <last segment> with a path", () => {
-    expect(preview({}, "streaming")).toMatchObject({ displayText: "Read 季度报告.pdf", filePath: "docs/季度报告.pdf" });
-    expect(preview({ summary: "季度报告.pdf" }, "running").displayText).toBe("Read 季度报告.pdf");
+    expect(preview({}, "streaming")).toMatchObject({ displayText: "读取 季度报告.pdf", filePath: "docs/季度报告.pdf" });
+    expect(preview({ summary: "季度报告.pdf" }, "running").displayText).toBe("读取 季度报告.pdf");
   });
 
   it("reads Read attachment until the progress message names the attachment", () => {
-    expect(preview({}, "running", { artifact_id: "art-1" }).displayText).toBe("Read attachment");
-    expect(preview({ summary: "季度报告.pdf" }, "running", { artifact_id: "art-1" }).displayText).toBe("Read 季度报告.pdf");
+    expect(preview({}, "running", { artifact_id: "art-1" }).displayText).toBe("读取 attachment");
+    expect(preview({ summary: "季度报告.pdf" }, "running", { artifact_id: "art-1" }).displayText).toBe("读取 季度报告.pdf");
   });
 });
 
 describe("read_document when completed", () => {
   it.each([
-    ["r.pdf · 2 pages", "2 pages"],
-    ["r.pdf · 1 page", "1 page"],
-    ["r.pdf · pages 31-45", "pages 31-45"],
-    ["r.pdf · pages 7", "pages 7"],
+    ["r.pdf · 2 pages", "2 页"],
+    ["r.pdf · 1 page", "1 页"],
+    ["r.pdf · pages 31-45", "第 31-45 页"],
+    ["r.pdf · pages 7", "第 7 页"],
   ])("splits %s into stats", (summary, stats) => {
     const row = preview(done(summary), "finished", { artifact_id: "a" });
-    expect(row).toMatchObject({ displayText: summary, document: { name: "r.pdf", stats } });
+    expect(row).toMatchObject({ displayText: `读取 r.pdf ${stats}`, document: { name: "r.pdf", stats } });
   });
 
   it("has no stats when the summary does not match", () => {
@@ -134,7 +134,7 @@ describe("read_document paths and history", () => {
   it("recovers name and stats for a deferred row from the summary, not the redacted args summary", () => {
     const tool = { state: "completed", summary: "季度报告.pdf · 124 pages", argsSummary: { text: "path=[PATH]", fields: [{ name: "path", value: "[PATH]", redacted: true }] }, detail: [], artifacts: [], modelOutput: null, failure: null } as unknown as RuntimeToolView;
     const row = preview({}, "finished", {}, tool);
-    expect(row).toEqual({ kind: "read", filePath: "", displayText: "季度报告.pdf · 124 pages", document: { name: "季度报告.pdf", stats: "124 pages" } });
+    expect(row).toEqual({ kind: "read", filePath: "", displayText: "读取 季度报告.pdf 124 页", document: { name: "季度报告.pdf", stats: "124 页" } });
   });
 
   it("keeps document through the live and persisted projections", () => {
@@ -144,11 +144,11 @@ describe("read_document paths and history", () => {
       id: "result", type: "tool_result", schemaVersion: 2, sessionId: "session", agentRunId: "run", timestamp: "now",
       payload: { toolName: "read_document", ok: true, summary: "季度报告.pdf · 2 pages", uiPreview: finished },
     }]);
-    expect(live).toMatchObject({ kind: "read", document: { name: "季度报告.pdf", stats: "2 pages" }, resultPreview: ["hello"], status: "completed" });
-    expect(persisted).toMatchObject({ kind: "read", document: { name: "季度报告.pdf", stats: "2 pages" }, resultPreview: ["hello"] });
+    expect(live).toMatchObject({ kind: "read", document: { name: "季度报告.pdf", stats: "2 页" }, resultPreview: ["hello"], status: "completed" });
+    expect(persisted).toMatchObject({ kind: "read", document: { name: "季度报告.pdf", stats: "2 页" }, resultPreview: ["hello"] });
 
     const running = toolEntryToBlock("call", { toolName: "read_document", preview: preview({}, "running", { artifact_id: "a" }), finished: false }, "now", "run");
-    expect(running).toMatchObject({ kind: "read", displayText: "Read attachment", status: "running" });
+    expect(running).toMatchObject({ kind: "read", displayText: "读取 attachment", status: "running" });
   });
 
   it("leaves read_file rows without document", () => {
@@ -156,6 +156,6 @@ describe("read_document paths and history", () => {
     expect(row).not.toHaveProperty("document");
     const live = toolEntryToBlock("call", { toolName: "read_file", preview: row, finished: false }, "now", "run");
     expect(live).not.toHaveProperty("document");
-    expect(live).toMatchObject({ displayText: "Read a.ts" });
+    expect(live).toMatchObject({ displayText: "读取 a.ts" });
   });
 });

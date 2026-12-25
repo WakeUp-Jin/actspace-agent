@@ -45,9 +45,9 @@ describe("simplified thinking (setting on)", () => {
     await renderBlock(thinking());
 
     expect(document.querySelector(".thinking-content")).toBeNull();
-    expect(toggle()).toHaveAccessibleName("Thinking 1s");
+    expect(toggle()).toHaveAccessibleName("思考中 1 秒");
     await act(async () => { vi.advanceTimersByTime(5000); });
-    expect(toggle()).toHaveAccessibleName("Thinking 5s");
+    expect(toggle()).toHaveAccessibleName("思考中 5 秒");
   });
 
   it("shows the opening clause once it is complete and never changes it", async () => {
@@ -55,13 +55,13 @@ describe("simplified thinking (setting on)", () => {
     vi.setSystemTime(START + 3000);
     await withSetting(true);
     const view = await renderBlock(thinking());
-    expect(toggle()).toHaveAccessibleName("Thinking 3s");
+    expect(toggle()).toHaveAccessibleName("思考中 3 秒");
 
     view.rerender(<ThinkingBlock message={thinking({ content: `${FIRST}。现在的问题是正文一边流式输出` })} />);
-    expect(toggle()).toHaveAccessibleName(`Thinking 3s · ${FIRST}`);
+    expect(toggle()).toHaveAccessibleName(`思考中 3 秒 · ${FIRST}`);
 
     view.rerender(<ThinkingBlock message={thinking({ content: `${FIRST}。现在的问题是正文一边流式输出。\n\n先看 ThinkingBlock，再决定。` })} />);
-    expect(toggle()).toHaveAccessibleName(`Thinking 3s · ${FIRST}`);
+    expect(toggle()).toHaveAccessibleName(`思考中 3 秒 · ${FIRST}`);
   });
 
   it("opens on click, keeps the choice across rerenders, and collapses when the reply completes", async () => {
@@ -80,11 +80,11 @@ describe("simplified thinking (setting on)", () => {
   it("titles a finished thought by its duration, or plainly when unknown", async () => {
     await withSetting(true);
     const view = await renderBlock(thinking({ status: "completed", durationMs: 9000, content: "done" }));
-    expect(toggle()).toHaveAccessibleName("Thought for 9s");
+    expect(toggle()).toHaveAccessibleName("思考了 9 秒");
     expect(document.querySelector(".tool-log-shimmer")).toBeNull();
 
     view.rerender(<ThinkingBlock message={{ kind: "thinking", id: "t-2", title: "Thinking", content: "done", createdAt: "2026-11-11T12:00:00.000Z", collapsedByDefault: true }} />);
-    expect(toggle()).toHaveAccessibleName("Thinking");
+    expect(toggle()).toHaveAccessibleName("思考过程");
   });
 });
 
@@ -122,7 +122,7 @@ describe("thinkingOpeningClause", () => {
 });
 
 describe("formatThinkingElapsed", () => {
-  it.each([[0, "1s"], [400, "1s"], [6000, "6s"], [65_000, "1m 5s"], [120_000, "2m"]])("formats %i ms as %s", (ms, text) => {
+  it.each([[0, "1 秒"], [400, "1 秒"], [6000, "6 秒"], [65_000, "1 分 5 秒"], [120_000, "2 分"]])("formats %i ms as %s", (ms, text) => {
     expect(formatThinkingElapsed(ms)).toBe(text);
   });
 });
@@ -142,8 +142,8 @@ describe("simplified thinking in the conversation", () => {
     });
     await act(async () => {});
     expect(screen.queryByText(`${FIRST}。很长很长的推理正文`)).toBeNull();
-    expect(screen.getByRole("button", { name: `Thinking 3s · ${FIRST}` })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Read ThinkingBlock.tsx" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `思考中 3 秒 · ${FIRST}` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "读取 ThinkingBlock.tsx" })).toBeInTheDocument();
   });
 });
 
@@ -158,5 +158,18 @@ describe("conversation display settings", () => {
     expect(screen.getByText("思考进行时只显示状态和用时，不展开正文。点击标题仍可查看全文。")).toBeInTheDocument();
     await act(async () => { fireEvent.click(row); });
     expect(onUpdateNamespace).toHaveBeenCalledWith({ namespace: "general", patch: { simplifyThinking: false } });
+  });
+});
+
+describe("Space message flow setting", () => {
+  it("writes general.spaceMessageFlow from a two-way segmented control, default 均衡, without description", async () => {
+    const onUpdateNamespace = vi.fn(async () => null);
+    const settingsV4 = { version: 4, revision: "r", settings: { general: {} } } as unknown as SettingsV4Snapshot;
+    render(<ConversationDisplaySection {...({ settingsV4, onUpdateNamespace } as unknown as SectionProps)} />);
+
+    expect(screen.getByText("Space 消息流")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "均衡" })).toBeChecked();
+    await act(async () => { fireEvent.click(screen.getByRole("radio", { name: "详细" })); });
+    expect(onUpdateNamespace).toHaveBeenCalledWith({ namespace: "general", patch: { spaceMessageFlow: "detailed" } });
   });
 });

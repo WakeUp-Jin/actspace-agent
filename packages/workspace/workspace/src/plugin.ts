@@ -99,8 +99,14 @@ export function createWorkspaceService(methods: Registry, options: WorkspaceOpti
     on("workspaces.resolvePath", { ...optional, "workspaceId?": "s", "relativePath?": "s" }, async (p) => {
       if ("workspaceId" in p && Object.keys(p).length !== 1) throw new HostRequestError("Ambiguous workspace");
       const selected = await resolveRegisteredWorkspaceSelection(registryOptions, p);
-      if (!selected.ok) throw new HostError("FORBIDDEN", selected.error);
-      const base = await realpath(selected.workspaceRoot);
+      // 会话自己的目录（如 worktree）不在登记表里，和读文件用同一条规则。
+      const allowed = selected.ok
+        ? selected.workspaceRoot
+        : "workspaceRoot" in p && p.workspaceRoot
+          ? await resolveWorkspaceAccess({ workspaceRoot: p.workspaceRoot }, workspaceAccess).catch(() => null)
+          : null;
+      if (!allowed) throw new HostError("FORBIDDEN", selected.ok ? "Workspace is not available" : selected.error);
+      const base = await realpath(allowed);
       const path = await realpath(resolve(base, "relativePath" in p ? (p.relativePath ?? ".") : "."));
       if (path !== base && !isPathInside(base, path)) throw new HostError("FORBIDDEN", "Outside workspace");
       return { path };

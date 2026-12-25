@@ -3,13 +3,14 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { isAbsoluteWorkDir, WorkDirPicker } from "../components/space/dialogs/WorkDirPicker";
+import { TooltipProvider } from "../components/ui/Tooltip";
 import { setupBridge } from "./helpers/bridge";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function Harness({ initial, onChange }: { initial: string | null; onChange?: (next: string | null) => void }) {
   const [value, setValue] = useState<string | null>(initial);
-  return <WorkDirPicker value={value} onChange={(next) => { setValue(next); onChange?.(next); }} />;
+  return <TooltipProvider><WorkDirPicker value={value} onChange={(next) => { setValue(next); onChange?.(next); }} /></TooltipProvider>;
 }
 
 describe("isAbsoluteWorkDir", () => {

@@ -143,14 +143,14 @@ describe("chat projection identity", () => {
     expect(live).toMatchObject(expected);
     expect(live.kind === "bash" && live.stderr).toBeUndefined();
     const other = projectChatSession({ ...recovered, tools: recovered.tools.map(tool => ({ ...tool, name: "write_file" })) }, journal, "/w");
-    expect(other.messageBlocks[0]).toMatchObject({ kind: "tool", title: `write_file · ${summary}`, content: "", isError: false });
+    expect(other.messageBlocks[0]).toMatchObject({ kind: "tool", title: `写入 · ${summary}`, content: "", isError: false });
   });
 
   it("keeps an explicit unknown tool result out of the live failure presentation", () => {
     const status = "outcome-unknown";
     const preview = toolPreview("read_file", undefined, { status, summary: "Tool outcome is unknown." }, undefined, undefined, "s", "run");
     const block = toolEntryToBlock("c", { toolName: "read_file", preview, finished: true, isError: true, terminalStatus: status }, "t");
-    expect(block).toMatchObject({ kind: "tool", title: "read_file · 已开始，结果未知", isError: false });
+    expect(block).toMatchObject({ kind: "tool", title: "读取 · 已开始，结果未知", isError: false });
   });
 
   it("never shows journaled chunks of old Sessions, including orphans a crash left behind", () => {

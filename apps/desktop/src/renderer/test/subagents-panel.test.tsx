@@ -149,7 +149,7 @@ it("folds a finished agent's tool work into Worked for, like the main conversati
   panel();
   fireEvent.click(await screen.findByRole("button", { name: /^first/ }));
   await screen.findByText("Found three.");
-  const toggle = screen.getByRole("button", { name: /^Worked for/ });
+  const toggle = screen.getByRole("button", { name: /^工作了/ });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
 });
 

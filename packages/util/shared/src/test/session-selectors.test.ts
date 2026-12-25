@@ -349,7 +349,7 @@ describe("session selectors", () => {
         id: "thinking-readable",
         renderKey: "turn:turn-thinking:thinking:0",
         runId: "turn-thinking",
-        title: "Thinking",
+        title: "思考过程",
         content: "I should inspect the workspace.",
         createdAt: "2026-07-28T04:10:00.000Z",
         collapsedByDefault: true,
@@ -478,7 +478,7 @@ describe("session selectors", () => {
     expect("sourceSeq" in blocks[1]).toBe(false);
   });
 
-  it("restores an aborted turn as a persisted Stopped status", () => {
+  it("restores an aborted turn as a persisted 已停止 status", () => {
     const blocks = createMessageBlocks([{
       id: "evt-aborted",
       sessionId: "session-aborted",
@@ -494,7 +494,7 @@ describe("session selectors", () => {
       id: "evt-aborted",
       renderKey: "turn:turn-aborted:status:0",
       runId: "turn-aborted",
-      content: "Stopped",
+      content: "已停止",
       createdAt: "2026-07-17T07:00:00.000Z",
       tone: "muted",
     }]);

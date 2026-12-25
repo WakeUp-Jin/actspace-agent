@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@actspace/shared";
+import { repeatsReport, type MessageBlock } from "@actspace/shared";
 import { itemBlocks, type TranscriptItem } from "./transcript-model";
 
 // 时间线按轮次拆分（规则对齐桌面端 renderer/components/conversation/turns.ts）：
@@ -20,6 +20,14 @@ const isKind = (item: TranscriptItem, kinds: ReadonlySet<string>) => item.type =
 const TAIL_KINDS: ReadonlySet<string> = new Set(["error", "status"]);
 const ASSISTANT: ReadonlySet<string> = new Set(["assistant"]);
 const SEPARATE: ReadonlySet<string> = new Set(["context_compaction", "workspace_preparation", "background_notice"]);
+
+/** 成功的 `report_to_user` 调用按正文显示它的 `text`；执行中、失败和没带原文的旧会话仍是工具行。 */
+export function reportText(block: MessageBlock): string | undefined {
+  if (block.kind !== "tool" || block.space?.tool !== "report_to_user" || block.isError) return undefined;
+  return block.status === undefined || block.status === "completed" ? block.space.text : undefined;
+}
+
+const isReport = (item: TranscriptItem) => item.type === "block" && reportText(item.block) !== undefined;
 
 export function buildTurns(items: readonly TranscriptItem[]): Turn[] {
   const raw: { key: string; user: UserBlock | null; items: TranscriptItem[] }[] = [];
@@ -53,9 +61,11 @@ export function buildTurns(items: readonly TranscriptItem[]): Turn[] {
     // 插件修改的结果行入队就显示，常出现在最终回复之后：和错误一样放轮尾，不把回复挤进过程。
     const isTail = (item: TranscriptItem) => isKind(item, TAIL_KINDS) || (item.type === "block" && item.block.kind === "background_notice" && item.block.taskKind === "plugin-edit");
     const tail = list.filter(isTail);
-    const rest = list.filter(item => !isTail(item));
+    const reports = list.flatMap(itemBlocks).flatMap(block => reportText(block) ?? []);
+    // 汇报完又用普通文字复述一遍的，不再画第二次。
+    const rest = list.filter(item => !isTail(item) && !(item.type === "block" && item.block.kind === "assistant" && repeatsReport(item.block.content, reports)));
     let split = rest.length;
-    while (split > 0 && isKind(rest[split - 1], ASSISTANT)) split -= 1;
+    while (split > 0 && (isKind(rest[split - 1], ASSISTANT) || isReport(rest[split - 1]))) split -= 1;
     return { key, user, process: rest.slice(0, split), reply: rest.slice(split), tail };
   });
 }
@@ -68,15 +78,6 @@ export function workedMs(turn: Turn): number | undefined {
   const endBlock = turn.reply.length ? itemBlocks(turn.reply[0])[0] : blocks[blocks.length - 1];
   const end = endBlock ? Date.parse(endBlock.createdAt) : Number.NaN;
   return Number.isFinite(start) && Number.isFinite(end) ? end - start : undefined;
-}
-
-/** 「Worked for 1m 12s」，和桌面端 formatWorkedDuration 一致。 */
-export function formatWorked(ms: number | undefined): string {
-  if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return "Worked";
-  const total = Math.max(1, Math.round(ms / 1000));
-  const minutes = Math.floor(total / 60), seconds = total % 60;
-  if (minutes <= 0) return `Worked for ${seconds}s`;
-  return seconds === 0 ? `Worked for ${minutes}m` : `Worked for ${minutes}m ${seconds}s`;
 }
 
 export const replyAssistants = (turn: Turn): AssistantBlock[] => turn.reply.flatMap(itemBlocks).filter((block): block is AssistantBlock => block.kind === "assistant");

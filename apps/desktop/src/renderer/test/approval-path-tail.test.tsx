@@ -70,7 +70,7 @@ describe("删除行内文字只写文件名，完整路径放 title", () => {
     const { findByText } = await mount({ kind: "delete", id: "d2", createdAt: "t", filePath: "/tmp/workspace/notes.md", displayText: "", status: "pending", approvalRequestId: "mock-approval-1" } as unknown as MessageBlock);
     const { default: userEvent } = await import("@testing-library/user-event");
     await userEvent.setup().click(screen.getByRole("button", { name: "删除" }));
-    const line = await findByText("Delete notes.md");
+    const line = await findByText("删除 notes.md");
     expect(line).toHaveAttribute("title", "/tmp/workspace/notes.md");
   });
 });

@@ -289,7 +289,7 @@ describe("SubagentManager", () => {
     expect(tree.agents[syncId]).toMatchObject({ status: "closed", activations: [{ settle: { status: "lost", delivery: "lost" } }] });
     expect(pendingTexts(second.root)).toEqual([[
       "<task_notification>", `<task_id>${background}</task_id>`, "<kind>agent</kind>", "<description>review auth</description>", "<status>lost</status>",
-      `<summary>Subagent ${background} (review auth) was interrupted because the app exited. Its transcript shows how far it got; start a new subagent if the work still needs doing.</summary>`,
+      `<summary>Subagent ${background} (review auth) was interrupted because the app exited. Its transcript shows how far it got; redo the work if it is still needed.</summary>`,
       `<transcript>/data/sessions/${background}/transcript.md</transcript>`, "</task_notification>",
     ].join("\n")]);
     await second.backgroundTasks.reconcile(second.root);

@@ -6,7 +6,7 @@
  * - `fixtures/surface-derived/old-format.jsonl`：run7 父会话（工具调用、4 次子 Agent 通知的 Inbox claim），
  *   末尾用改前的写入方补了一段崩溃恢复（tool/recovery-outcome）和一次压缩替换（surface/replaced）。
  *   生成脚本 `make-fixture.mjs`，只在改前的代码（0e0070a3）上跑。
- * - `fixtures/surface-derived/expected.json`：旧格式的五种结果，仅更新未派发的 golden-call 对应的聊天事件和消息块。
+ * - `fixtures/surface-derived/expected.json`：旧格式的五种结果，仅更新过未派发的 golden-call 对应的聊天事件和消息块，以及工具行、思考标题的中文文案。
  *
  * 测试里把旧格式按规范 §4.2 转成新格式，用现在的代码读一遍，与 expected 深度相等。
  */
@@ -62,7 +62,7 @@ it("derives the same conversation, model request, transcript, estimate and chat 
     activity: { turnCount: 0, completedTurnCount: 0, stepCount: 0, activeTurnId: null, activeStepId: null, compactionCount: 0, activeCompactionId: null, lastCompactionSummary: null, timing: { llmMs: 0, ttftMs: 0, ttftSteps: 0, decodeMs: 0, decodeTokens: 0 } }, lineage: null } as unknown as RuntimeSessionSnapshot;
   const chat = projectChatSession(snapshot, journal.events, "/w");
   expect(events.find(event => event.type === "tool/recovery-outcome")?.data).toMatchObject({ callId: "golden-call", outcome: "not-started" });
-  expect(chat.messageBlocks).toContainEqual(expect.objectContaining({ kind: "tool", title: "read_file · 未执行", isError: false }));
+  expect(chat.messageBlocks).toContainEqual(expect.objectContaining({ kind: "tool", title: "读取 · 未执行", isError: false }));
   expect(JSON.parse(JSON.stringify(chat.events))).toEqual(expected.chatEvents);
   expect(JSON.parse(JSON.stringify(chat.messageBlocks))).toEqual(expected.chatBlocks);
 });

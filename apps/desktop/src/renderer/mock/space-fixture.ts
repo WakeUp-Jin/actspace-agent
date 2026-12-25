@@ -22,6 +22,7 @@ import { decodeSessionLocator } from "@actspace/shared/session-locator";
 import type { MockClock } from "./clock";
 import { seedHand, MOCK_HAND_TOOLS } from "./hands-fixture";
 import { appendMockMessage, type MockRawEvent, type MockSession } from "./mock-db";
+import { flowWriter } from "./space-flow-fixture";
 import { lastRunId, seedSession } from "./scenarios/seed";
 import { mockSpaceStoreOf, remoteStatus, type MockSpace, type MockSpaceStore } from "./space-store";
 
@@ -214,7 +215,8 @@ function seedCheckout(clock: MockClock, store: MockSpaceStore): MockSpace {
     task("T1", "拆出支付方式选择模块", "agt_fe", "in-progress", 120, "把 PaymentPicker 拆成独立模块，对外只暴露 value 和 onChange。", "引用改到一半，正在补类型。"),
     task("T2", "补支付方式模块的单测", "agt_te", "blocked", 68, "覆盖选择、禁用和切换三种情况。", "测试库连不上。"),
     task("T3", "写迁移说明", "agt_doc", "done", 52, "给其他团队看的，说明旧接口怎么换。", "迁移说明已写入库。"),
-    task("T4", "订单接口加 payMethod 字段", "agt_be", "in-progress", 100, "字段可空，旧客户端不受影响。", "接口层改好了，等批准迁移命令。"),
+    // 和 T1、T5 挨着派的：消息流里合成一组「派活给 前端 Agent、后端 Agent」。
+    { ...task("T4", "订单接口加 payMethod 字段", "agt_be", "in-progress", 100, "字段可空，旧客户端不受影响。", "接口层改好了，等批准迁移命令。"), createdAt: ago(124.5) },
     task("T5", "更新结算页埋点", "agt_fe", "assigned", 119, "模块拆完之后再做。"),
   ];
   for (const item of tasks) {
@@ -257,6 +259,20 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
   message(store, space, 59, { kind: "external", from: external("webhook", "发布回调"), to: [coordinator], preview: "deploy.finished · staging-2 · 成功", eventId: "evt_hook_1", subscriptionId: "sb5" });
   const beMail = message(store, space, 57, { kind: "agent", from: agent("agt_be", "后端 Agent"), to: [coordinator], preview: "接口层改好了。要在 staging-2 建索引，等你批准迁移命令。" });
 
+  // 这条回复没发出去（`failedReplies`）：消息流里露在外面，带「重发」
+  message(store, space, 58.5, { kind: "reply", from: coordinator, to: [external("email", "wang@shop.example")], preview: "已经记下了，小屏的遮挡这周修。", eventId: "evt_mail_1" });
+  store.failedReplies.set("evt_mail_1", "SMTP 连接超时");
+  // 最后一段来往：后面还没有汇报
+  const member = (agentId: string, name: string) => agent(agentId, name);
+  const everyone = [member("agt_fe", "前端 Agent"), member("agt_te", "测试 Agent"), member("agt_be", "后端 Agent"), member("agt_doc", "文档整理"), member("agt_rv", "审查 Agent"), member("agt_ui", "界面 Agent"), ...(engineMember() ? [member("agt_claude-code", "Claude")] : [])];
+  const toAll = message(store, space, 28, { kind: "agent", from: coordinator, to: everyone, preview: "今天 18:00 前把手上的改动提交到各自分支。" });
+  message(store, space, 26, { kind: "result", from: member("agt_rv", "审查 Agent"), to: [coordinator], preview: "看过前端的 diff，onChange 的类型要收窄。", outcome: "done" });
+  const toFour = message(store, space, 24, { kind: "agent", from: coordinator, to: everyone.slice(0, 4), preview: "迁移说明更新了，动接口前先看一眼。" });
+  const teMail = message(store, space, 22, { kind: "agent", from: member("agt_te", "测试 Agent"), to: [coordinator], preview: "测试库恢复了，开始重跑支付方式的用例。" });
+  const uiMail = message(store, space, 20, { kind: "agent", from: member("agt_ui", "界面 Agent"), to: [coordinator], preview: "小屏上 Apple Pay 按钮的遮挡能复现。" });
+  const feLong = "模块拆完了，引用改了 7 处，类型检查通过。\n\n还有两件事要你定：\n\n1. `Checkout.tsx` 里旧的 `onSelect` 要不要保留一版兼容\n2. 埋点（T5）等你确认字段名";
+  const feMail = message(store, space, 18, { kind: "agent", from: member("agt_fe", "前端 Agent"), to: [coordinator], preview: feLong.slice(0, 80) });
+
   // 成员状态：每一种都有
   store.setStatus(space, fe, "working");
   store.setStatus(space, te, "error");
@@ -267,23 +283,74 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
   store.setStatus(space, ui, "stopped", { pendingInbox: 2 });
 
   // 会话内容：每条一轮对话，后端那条停在一个待批准的命令上
-  const turn = (sessionId: string, title: string, userText: string, reply: string | null) => {
+  const turn = (sessionId: string, title: string, userText: string | null, reply: string | null) => {
     const session = db.sessions.get(sessionId);
     if (!session) return undefined;
     session.title = title;
     const runId = db.nextId("space-run");
-    appendMockMessage(db, session, "user", userText, runId);
+    if (userText !== null) appendMockMessage(db, session, "user", userText, runId);
     if (reply !== null) appendMockMessage(db, session, "assistant", reply, runId);
     return { session, runId };
   };
-  turn(coordinatorSession, "结算页改版 · 协调", "结算页要改版：把支付方式选择拆成独立模块，补上测试，再写一份迁移说明。", "先看一下名册。前端 Agent 做页面拆分，测试 Agent 补测试，后端 Agent 管接口。名册里没有管文档的，我新建一个文档整理，只在这个 Space 里用。");
-  turn(fe, "前端 Agent", "T1 · 拆出支付方式选择模块。", "模块拆出来了，正在改引用。");
-  turn(te, "测试 Agent", "T2 · 补支付方式模块的单测。", "测试库连不上（ECONNREFUSED 5432），用例跑不起来。");
-  turn(doc, "文档整理", "T3 · 写迁移说明。", "迁移说明写好了，放在库里 migration-notes.md。");
+  // 协调 Agent（同一轮末尾还停着一个待批准的写文件）：一轮里汇报两次，中间的过程和来往按时间穿插
+  const coordinatorRecord = db.sessions.get(coordinatorSession);
+  let coordinatorRunId: string | undefined;
+  if (coordinatorRecord) {
+    coordinatorRecord.title = "结算页改版 · 协调";
+    // 早一点的一轮没用汇报工具：最后一段文字当汇报。
+    const earlier = flowWriter(db, coordinatorRecord);
+    earlier.user(137, "动手前先看看支付方式的代码在哪。");
+    earlier.bash(136.5, "rg -l PaymentPicker src");
+    earlier.read(136, "src/checkout/PaymentPicker.tsx");
+    earlier.say(135.5, "都在 `PaymentPicker.tsx` 里，结算页直接引用它，拆出来改动不大。");
+    const run = flowWriter(db, coordinatorRecord);
+    coordinatorRunId = run.runId;
+    run.user(128, "结算页要改版：把支付方式选择拆成独立模块，补上测试，再写一份迁移说明。");
+    run.say(127, "先看一下名册。前端 Agent 做页面拆分，测试 Agent 补测试，后端 Agent 管接口。名册里没有管文档的，我新建一个文档整理，只在这个 Space 里用。");
+    run.bash(126.5, "ls src/checkout");
+    run.read(126, "src/checkout/Checkout.tsx");
+    run.add(125.2, "agt_doc");
+    run.assign(125, "T1", "agt_fe", "拆出支付方式选择模块");
+    run.assign(124.5, "T4", "agt_be", "订单接口加 payMethod 字段");
+    run.assign(124, "T5", "agt_fe", "更新结算页埋点");
+    run.report(123, "分好工了：**前端 Agent** 拆支付方式模块，**后端 Agent** 改订单接口，测试和迁移说明随后跟上。");
+    run.send(92, nudgeBe, "从接口层的 payMethod 字段开始改，迁移先放一放。");
+    run.send(76, nudgeDoc, "接着写迁移说明，从「接口变化」那一节开始。", false);
+    run.bash(74, "git log --oneline -5");
+    run.send(73.5, nudgeFe, "继续拆，先别动样式。");
+    run.assign(73, "T2", "agt_te", "补支付方式模块的单测");
+    run.report(70, "进度：接口字段在改，单测因为测试库连不上卡住了。迁移命令要在 staging-2 上跑，到时需要你批准。");
+    run.reply(63, "evt_fs_1", "今天下午能出预览，测试还在补。");
+    run.reply(61, "evt_gh_1", "收到，已经让前端 Agent 改了。");
+    run.reply(58.5, "evt_mail_1", "已经记下了，小屏的遮挡这周修。");
+    run.assign(57, "T3", "agt_doc", "写迁移说明");
+    run.send(28, toAll, "今天 18:00 前把手上的改动提交到各自分支。");
+    run.send(24, toFour, "迁移说明更新了，动接口前先看一眼。");
+    run.bash(17, "git status --short");
+  }
+  // 前端 Agent：第一轮由派活叫醒，中途给别的成员发了消息；第二轮是你直接对它说的话
+  const feRecord = db.sessions.get(fe);
+  if (feRecord) {
+    feRecord.title = "前端 Agent";
+    const first = flowWriter(db, feRecord);
+    first.read(122, "src/checkout/PaymentPicker.tsx");
+    first.bash(115, "pnpm tsc --noEmit");
+    first.send(105, feToTe, "模块接口定了：只有 value 和 onChange。可以照这个写用例了。");
+    first.send(103, feToTeDoc, "按钮文案统一叫「选择支付方式」，别再用「付款方式」。");
+    first.edit(100, "src/checkout/pay-method/index.tsx");
+    first.say(98, "模块拆出来了，正在改引用。");
+    const second = flowWriter(db, feRecord);
+    second.user(45, "拆完之后顺手看一下还有没有旧引用。");
+    second.bash(43, "rg PaymentPicker src");
+    second.edit(41, "src/checkout/Checkout.tsx");
+    second.say(39, "旧引用清掉了。");
+  }
+  // 成员的派活轮次没有用户消息：开头由「任务」卡代替。
+  turn(te, "测试 Agent", null, "测试库连不上（ECONNREFUSED 5432），用例跑不起来。");
+  turn(doc, "文档整理", null, "迁移说明写好了，放在库里 migration-notes.md。");
   // 三条排队，覆盖托盘的几种样子：后端 Agent 两条（命令带原因 = 两行；写文件没有原因 = 一行，点红按钮后一起消失），
   // 协调 Agent 一条（写工作区外的文件，一行）。
-  const pending = turn(be, "后端 Agent", "T4 · 订单接口加 payMethod 字段。", null);
-  const pendingCoordinator = turn(coordinatorSession, "结算页改版 · 协调", "把发布说明放到共享目录。", null);
+  const pending = turn(be, "后端 Agent", null, "接口层改好了，建索引的迁移等你批准。");
   const request = (sessionId: string, runId: string, id: string, minutesAgo: number, fields: Partial<PendingApprovalInfo> & Pick<PendingApprovalInfo, "summary" | "reason">, preview: ToolUiPreview): PendingApprovalInfo => ({
     requestId: id, toolName: preview.kind === "bash" ? "bash" : "write", riskLevel: "high", createdAt: Date.now() - minutesAgo * 60_000, expiresAt: Date.now() + 24 * 60 * 60_000,
     recovery: { agentRunId: runId, toolCallId: `${id}-call`, preview }, ...fields,
@@ -297,9 +364,9 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
         { kind: "write", status: "pending", filePath: "docs/migrations/2026-12-05-pay-method.md", additions: 12, deletions: 0, diff: "", collapsedLines: 0 }),
     ]);
   }
-  if (pendingCoordinator) {
+  if (coordinatorRunId) {
     db.pendingApprovals.set(coordinatorSession, [
-      request(coordinatorSession, pendingCoordinator.runId, "mock-space-approval-3", 6, { summary: "写发布说明", reason: "" },
+      request(coordinatorSession, coordinatorRunId, "mock-space-approval-3", 6, { summary: "写发布说明", reason: "" },
         { kind: "write", status: "pending", filePath: "/Users/mock/shared/release-notes/checkout-2026-12.md", additions: 40, deletions: 0, diff: "", collapsedLines: 0 }),
     ]);
   }
@@ -310,6 +377,9 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
   asCoordinator(docDone, "文档整理", "文档整理 做完了一轮。\n它这一轮最后的回复：\n迁移说明写好了，放在库里 migration-notes.md。\n它名下还没做完的任务：无");
   asCoordinator(feishuIn, "张三", "结算页什么时候能上线？");
   asCoordinator(beMail, "后端 Agent", "接口层改好了。要在 staging-2 建索引，等你批准迁移命令。");
+  asCoordinator(teMail, "测试 Agent", "测试库恢复了，开始重跑支付方式的用例。");
+  asCoordinator(uiMail, "界面 Agent", "小屏上 Apple Pay 按钮的遮挡能复现。");
+  asCoordinator(feMail, "前端 Agent", feLong);
   const toMember = (sessionId: string, entry: SpaceMessageIndexEntry, fromName: string, role: "coordinator" | "member", full: string) => readNotice(db, sessionById(sessionId), entry, fromName, role, full);
   toMember(fe, dispatchFe, "协调 Agent", "coordinator", "T1 · 拆出支付方式选择模块。把 PaymentPicker 拆成独立模块，对外只暴露 value 和 onChange。");
   toMember(fe, nudgeFe, "协调 Agent", "coordinator", "继续拆，先别动样式。");
@@ -510,6 +580,16 @@ function seedRelease(clock: MockClock, store: MockSpaceStore): MockSpace {
     hostId: MOCK_SERVER_HOSTS.ev2, joinedMinutesAgo: 80, session: { title: "发布验收", user: "跑一遍发布前的验收，结果写进库里。", reply: "验收脚本跑完了，报告在 reports/acceptance-1210.md。" },
   });
   addRemoteMember(clock, store, space, { hostId: MOCK_SERVER_HOSTS.ev, joinedMinutesAgo: 80, mode: "hand" });
+  // 协调 Agent 正在运行：最后一行是「正在运行」。
+  const coordinator = space.record.coordinator.sessionId;
+  const coordinatorRecord = clock.db.sessions.get(coordinator);
+  if (coordinatorRecord) {
+    const run = flowWriter(clock.db, coordinatorRecord);
+    run.user(3, "发布前在服务器上跑一遍验收。");
+    run.read(2, "reports/acceptance-1210.md");
+    run.bash(1, "git log --oneline -3");
+  }
+  store.setStatus(space, coordinator, "working");
   space.library = [{ ...delivered(space.record.workDir ?? "/Users/mock/code/release-check", "reports/acceptance-1210.md", 25, { agentId: MOCK_REMOTE_IDS.ev2, name: "EV2" }, ev2.key ?? ""), from: { hostId: MOCK_SERVER_HOSTS.ev2 } }];
   return space;
 }

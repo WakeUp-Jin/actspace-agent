@@ -123,7 +123,7 @@ describe("ArchiveSpaceDialog", () => {
     expect(await screen.findByText(archiveRunningText(2))).toBeInTheDocument();
     const list = await screen.findByRole("list", { name: "会停下的 Agent" });
     expect(list).toHaveTextContent("后端");
-    expect(list).toHaveTextContent("工作中");
+    expect(list).toHaveTextContent("运行中");
     expect(list).toHaveTextContent("前端");
     expect(list).toHaveTextContent("等你决定");
     expect(list).not.toHaveTextContent("设计");

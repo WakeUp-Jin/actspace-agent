@@ -183,7 +183,7 @@ describe("ConversationView tooltips", () => {
     expect(screen.getByText("Long reasoning content")).toBeVisible();
     rerender(view(false, replying));
     expect(screen.queryByText("Long reasoning content", { selector: "pre" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Worked for/ }));
+    fireEvent.click(screen.getByRole("button", { name: /工作了/ }));
     expect(screen.getByRole("button", { name: "Thinking..." })).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(screen.getByRole("button", { name: "Thinking..." }));
     expect(screen.getByText("Long reasoning content", { selector: "pre" })).toBeVisible();
@@ -479,13 +479,13 @@ it("shows and resumes accepted tasks even before the first conversation turn exi
 it("does not present a fragment's usage as a complete turn total", async () => {
   const thinking: MessageBlock = { kind: "thinking", id: "partial-work", title: "Thinking...", content: "Visible fragment", createdAt: messages[0].createdAt, collapsedByDefault: true, status: "completed" };
   const view = renderConversation([thinking, messages[1]]);
-  expect(screen.getByRole("button", { name: "Worked" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: /Worked for/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "查看过程" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /工作了/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /用量 33.4K tok/ })).not.toBeInTheDocument();
   expect(screen.getByText(messages[1].kind === "assistant" ? messages[1].content : "")).toBeVisible();
   view.unmount();
   renderConversation([messages[0], thinking, messages[1]]);
   await act(async () => {});
-  expect(screen.getByRole("button", { name: /Worked for 1s/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /工作了 1 秒/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /用量 33.4K tok/ })).toBeVisible();
 });

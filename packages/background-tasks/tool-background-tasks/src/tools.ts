@@ -27,7 +27,7 @@ export function registerBackgroundTaskTools(runtime: ToolRuntimeContract, tasks:
       const text = [`${activeOnly ? "active_background_tasks" : "background_tasks"}: ${list.length}`, ...list.map(task => `\n${describe(task)}`)].join("\n");
       return completed(`${list.length} background task${list.length === 1 ? "" : "s"}`, text);
     }),
-    register("task_output", `Read a non-blocking snapshot of a background task. For shell commands: the last 32KB of output and the output file path (use read_file for the full log); pass since with the previous next_offset to read only new output. For a subagent: the tail of its transcript; you rarely need this, since you are notified when it finishes and send_message gives it more information. ${NO_POLLING}`, {
+    register("task_output", `Read a non-blocking snapshot of a background task. For shell commands: the last 32KB of output and the output file path (use read_file for the full log); pass since with the previous next_offset to read only new output. For a subagent: the tail of its transcript; you rarely need this, since you are notified when it finishes. ${NO_POLLING}`, {
       taskId: TASK_ID,
       since: { type: "integer", minimum: 0, description: "Shell commands only: byte offset in the log to read from." },
     }, ["taskId"], "read-only", async (args, context) => {

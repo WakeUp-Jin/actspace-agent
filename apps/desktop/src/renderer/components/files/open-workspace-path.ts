@@ -17,11 +17,16 @@ export type OpenWorkspacePathResult =
   | { ok: true }
   /** 系统里没有任何应用能打开这个文件：调用方弹兜底对话框，不再另外提示。 */
   | { ok: false; reason: "no_app"; relativePath: string }
-  | { ok: false; reason: "error"; message: string };
+  /** `notFound`：工作区里没有这个文件，调用方可以换别的来源。 */
+  | { ok: false; reason: "error"; message: string; notFound?: true };
 
-const OPEN_ERROR_TEXT = "无法打开这个文件。";
+export const OPEN_ERROR_TEXT = "无法打开这个文件。";
 
-function externalFailure(result: WorkspaceOpenFileResult, relativePath: string): OpenWorkspacePathResult {
+function readFailure(error: "not_found" | "escapes_root" | "not_a_file"): OpenWorkspacePathResult {
+  return { ok: false, reason: "error", message: READ_ERROR_TEXT[error], ...(error === "not_found" ? { notFound: true as const } : {}) };
+}
+
+export function externalFailure(result: WorkspaceOpenFileResult, relativePath: string): OpenWorkspacePathResult {
   if (result.ok) return { ok: true };
   if (result.error === "no_application") return { ok: false, reason: "no_app", relativePath };
   return { ok: false, reason: "error", message: OPEN_ERROR_TEXT };
@@ -41,20 +46,26 @@ export type OpenWorkspacePath = (input: OpenWorkspacePathInput) => Promise<OpenW
 export async function openWorkspacePath({ workspaceRoot, relativePath, line, openTab }: OpenWorkspacePathInput): Promise<OpenWorkspacePathResult> {
   try {
     if (classifyWorkspaceFile(relativePath) === "external") {
-      return externalFailure(await workspacesApi.openFile({ workspaceRoot, relativePath, action: "open" }), relativePath);
+      const opened = await workspacesApi.openFile({ workspaceRoot, relativePath, action: "open" });
+      // main 对「不存在」和「越界」都只回 invalid_target，失败后再查一次原因。
+      if (!opened.ok && opened.error === "invalid_target") {
+        const { error } = await workspacesApi.statFile({ workspaceRoot, relativePath });
+        if (error) return readFailure(error);
+      }
+      return externalFailure(opened, relativePath);
     }
     if (classifyWorkspaceFile(relativePath) === "markdown") {
       // 只确认文件还在：正文由文档面板自己读（读取、草稿、新鲜度都归它管）。
       const stat = await workspacesApi.statFile({ workspaceRoot, relativePath });
       if (stat.error === "not_found" || stat.error === "escapes_root" || stat.error === "not_a_file") {
-        return { ok: false, reason: "error", message: READ_ERROR_TEXT[stat.error] };
+        return readFailure(stat.error);
       }
       openTab({ id: "docs", kind: "docs", title: "MD 文档", select: stat.relativePath || relativePath, ...(line !== undefined ? { line } : {}) });
       return { ok: true };
     }
     const result = await workspacesApi.readFile({ workspaceRoot, relativePath });
     if (result.error === "not_found" || result.error === "escapes_root") {
-      return { ok: false, reason: "error", message: READ_ERROR_TEXT[result.error] };
+      return readFailure(result.error);
     }
     openTab(tabFromFile(result, { workspaceRoot }));
     return { ok: true };

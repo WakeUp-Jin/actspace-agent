@@ -189,7 +189,7 @@ describe("announcement when a turn ends", () => {
   it("reports a stopped run and a failed run instead of reading the partial reply", async () => {
     const stopped = await play(
       { isStreaming: true, messages: [ask, reply("因为")] },
-      { isStreaming: false, messages: [ask, reply("因为"), { kind: "status", id: "s1", content: "Stopped", createdAt: AT, tone: "muted" }] },
+      { isStreaming: false, messages: [ask, reply("因为"), { kind: "status", id: "s1", content: "已停止", createdAt: AT, tone: "muted" }] },
     );
     expect(announcer().textContent).toBe("已停止");
     stopped.unmount();

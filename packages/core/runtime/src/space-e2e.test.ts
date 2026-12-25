@@ -165,7 +165,7 @@ it("a coordinator messages a cold Worker; the Worker runs on its own harness and
 const BOARD_WORKER_NOTE = "三条要点已写好";
 const BOARD_NOTICE_TEXT = "README 要点整理完毕，可以查收";
 const PLAIN_MODEL = "test:plain-model";
-const SPACE_TOOL_NAMES_ALL = ["message_agents", "add_member", "suggest_keep", "board_read", "board_update", "assign_task", "reply_external", "propose_subscription", "session_history"];
+const SPACE_TOOL_NAMES_ALL = ["message_agents", "add_member", "report_to_user", "suggest_keep", "board_read", "board_update", "assign_task", "reply_external", "propose_subscription", "session_history"];
 
 type BoardSeen = { sessionId: string | undefined; model: string; tools: string[]; text: string; toolText: string };
 
@@ -284,9 +284,10 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
   expect(workerTools).toContain("session_history");
   expect(workerTools).toEqual(expect.arrayContaining(["message_agents", "board_read", "board_update"]));
   expect(workerTools).not.toContain("assign_task");
+  expect(workerTools).not.toContain("report_to_user");
   // The coordinator uses the default Agent, whose base Harness excludes session_history.
   const coordinatorTools = coordinatorRequests()[0]!.tools;
-  expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "board_read", "board_update", "reply_external", "propose_subscription"]));
+  expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "report_to_user", "board_read", "board_update", "reply_external", "propose_subscription"]));
   expect(coordinatorTools).not.toContain("session_history");
 
   // --- A plain session of the default Agent sees none of the Space tools.
@@ -302,7 +303,7 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
   }
 }, 90_000);
 
-it("looks up facts with explore, accepts blank add_member fields for both modes and assigns the work to a Space member", async () => {
+it("looks up facts itself, accepts blank add_member fields for both modes and assigns the work to a Space member", async () => {
   await booted?.shutdown();
   booted = undefined;
   resetRuntimeProcessGuardForTest();
@@ -314,7 +315,7 @@ it("looks up facts with explore, accepts blank add_member fields for both modes 
   await writeFile(join(workspace, "menu.md"), fact);
   const requests: LlmAdapterDispatchInput["request"][] = [];
   const actions = [
-    call("agent", { agent_preset: "explore", description: "查菜单规范", prompt: "读取 menu.md，返回原文" }, "lookup"),
+    call("read_file", { path: "menu.md" }, "lookup"),
     call("add_member", { agentId: "", name: "设计师", description: "交互设计", guidance: "只提交设计方案" }, "create"),
     call("add_member", { agentId: "agt_main", name: "", description: "", guidance: "" }, "invite"),
     call("assign_task", { to: "设计师", title: "设计菜单", detail: `${fact}。提交菜单草图，等审核` }, "assign"),
@@ -326,15 +327,8 @@ it("looks up facts with explore, accepts blank add_member fields for both modes 
       // Coordinator and Worker share a model. Use their distinct tool sets to script each role.
       const names = request.tools.map(tool => tool.name);
       const results = request.messages.filter(message => message.role === "tool");
-      if (names.includes("add_member")) {
-        yield actions[results.length] ?? text("收到。");
-      } else if (names.includes("board_update")) {
-        yield text("草图已提交。");
-      } else if (names.includes("read_file") && !results.length) {
-        yield call("read_file", { path: "menu.md" }, "read-menu");
-      } else {
-        yield text(JSON.stringify(results).includes(fact) ? fact : "未找到规范");
-      }
+      if (names.includes("add_member")) yield actions[results.length] ?? text("收到。");
+      else yield text("草图已提交。");
     })(),
   });
   const context = booted.context;
@@ -347,11 +341,14 @@ it("looks up facts with explore, accepts blank add_member fields for both modes 
   await view.runs.service.waitForIdle(lead);
 
   const coordinator = requests.filter(request => request.sessionId === lead);
-  expect(coordinator[0]!.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["agent", "agent_fork", "add_member", "assign_task"]));
+  const coordinatorTools = coordinator[0]!.tools.map(tool => tool.name);
+  expect(coordinatorTools).toEqual(expect.arrayContaining(["read_file", "add_member", "assign_task"]));
+  expect(coordinatorTools).not.toContain("agent");
+  expect(coordinatorTools).not.toContain("agent_fork");
   expect(JSON.stringify(coordinator[1]!.messages.filter(message => message.role === "tool"))).toContain(fact);
   const system = JSON.stringify(coordinator[0]!.messages.filter(message => message.role === "system"));
-  expect(system).toContain("只读检索");
-  expect(system).toContain("不要改派给子智能体");
+  expect(system).toContain("小的查找自己做");
+  expect(system).not.toContain("agent_fork");
   const members = (await spaces.get(space.id))!.members;
   expect(members).toHaveLength(2);
   expect(members).toContainEqual(expect.objectContaining({ agentId: "agt_main", addedBy: "coordinator", local: false }));
@@ -367,5 +364,5 @@ it("looks up facts with explore, accepts blank add_member fields for both modes 
   expect(worker.model).toBe(COORDINATOR_MODEL);
   expect(JSON.stringify(worker.messages)).toContain("提交菜单草图，等审核");
   expect(JSON.stringify(worker.messages)).toContain(fact);
-  expect(JSON.stringify(worker.messages)).not.toContain("不要改派给子智能体");
+  expect(JSON.stringify(worker.messages)).not.toContain("别为一次查找就新建成员");
 }, 90_000);

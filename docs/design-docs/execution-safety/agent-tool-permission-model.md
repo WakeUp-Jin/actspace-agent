@@ -224,6 +224,7 @@ Host 在 `actspace.host-writable-roots` 登记工作区外的可写目录。文�
 - 服务端 `updateSessionPermissionMode` 从 `full-access` 切到 `default` 时还会撤销工作区外的文件授权，跳过命令前缀。CLI 显式覆盖模式直接写模式事件，不经过上述撤销流程。
 - checkpoint 后及执行体调用前再次检查模式：只有模式变严（`full-access > auto-review > default`）才让已放行的调用失效（`PERMISSION_STATE_CHANGED`）；变宽时照常执行，比如审批托盘「完全权限」先 once 允许、再把会话切到完全权限。已开始执行的命令不因模式切换被追溯取消；
 - 普通审批等待期间，模式通知由 Session projection 接入 Tool Runtime，订阅仅存活于审批等待；原来的请求按 requestId 取消并记录 `deny/aborted`（reason 为 `permission-mode-changed`）。已返回的拒绝或过期优先。成员审批有独立的等待逻辑，不能套用这条取消规则。
+- 外部引擎的审批不经过 Tool Runtime，由引擎运行器沿用同样的撤销与重新评估语义，见[外部引擎 Agent](../多智能体协作/agent-space-外部引擎Agent.md)第 11 节。
 - CLI resume 只有在用户显式传入 `--permission-mode` 时才覆盖已恢复模式。
 
 ## 13. 审批协议

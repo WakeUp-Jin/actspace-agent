@@ -125,7 +125,7 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
     expect(tools(2)).toContain("probe_tool");
     expect(tools(3)).not.toContain("probe_tool");
     // The Space tools are registered with the base Harness, but a Session outside any Space never gets them in a model request.
-    expect(seen.flatMap(item => item.tools).filter(name => ["message_agents", "add_member", "suggest_keep"].includes(name))).toEqual([]);
+    expect(seen.flatMap(item => item.tools).filter(name => ["message_agents", "add_member", "report_to_user", "suggest_keep"].includes(name))).toEqual([]);
     const results = (await sessions.inspectEvents("agent")).filter(e => e.type === "tool/result").map(e => e.data as { status: string; summary: string });
     expect(results).toHaveLength(3);
     expect(results[0]).toMatchObject({ status: "denied", summary: expect.stringContaining("not visible in this Agent scope") });

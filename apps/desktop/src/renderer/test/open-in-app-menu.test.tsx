@@ -66,6 +66,14 @@ describe("OpenInAppMenu", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("does not show the raw IPC error", async () => {
+    openInTool.mockRejectedValue(new Error("Error invoking remote method 'x': HostError: workspaceRoot is not registered"));
+    const { trigger, user } = setup();
+    await user.click(trigger);
+    await user.click(await screen.findByRole("menuitem", { name: "VS Code" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("打开失败，请稍后重试。");
+  });
+
   it("opens from the keyboard, closes on Escape and returns focus to the trigger", async () => {
     const { trigger, user } = setup();
     act(() => trigger.focus());

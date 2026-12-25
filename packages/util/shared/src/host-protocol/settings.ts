@@ -12,6 +12,7 @@ export const SETTINGS_OWNERS = {
     performanceMonitoring: "client",
     showTurnCodeChanges: "client",
     simplifyThinking: "client",
+    spaceMessageFlow: "client",
     defaultPermissionMode: "service",
     englishLearning: "client", // Only the last selection. The live target belongs to the plugin.
     personalization: "service",

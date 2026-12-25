@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BoardTask, SpaceMessageIndexEntry, SubscriptionProposal } from "@actspace/shared";
 import {
   COORD_TAB, GROUP_ORDER, buildEvents, conversationEvents, feedEvents, groupMembers, partyKey, pillCounts, resolveParty,
-  tabDot, tabInfo, tabKeyOfSession, bubblePair, dispatchMailLinks, type SpaceEvent,
+  tabDot, tabInfo, tabKeyOfSession, dispatchMailLinks, type SpaceEvent,
 } from "../components/space/model/space-selectors";
 import { COORD, USER, agent, iso, makeDetail, makeEntry, makeMember, makeModel, makeNotice, makeTask, ready } from "./space-panel-fixtures";
 
@@ -17,7 +17,7 @@ describe("groupMembers 状态分组顺序", () => {
     makeMember("wait", { status: "awaiting-decision" }),
   ];
 
-  it("等你决定、出错、工作中、有结果、已停下、空闲、停住", () => {
+  it("等你决定、出错、运行中、有结果、已停下、空闲、停住", () => {
     expect(groupMembers(all).map((group) => group.status)).toEqual([
       "awaiting-decision", "error", "working", "has-result", "stopped", "idle", "halted",
     ]);
@@ -356,6 +356,11 @@ describe("conversationEvents 过滤规则（消息流收敛）", () => {
     expect(events.some((event) => event.type === "remind")).toBe(true);
   });
 
+  it("协调 Agent 标签：看板通知谁发的都画；挂任务的更新不画", () => {
+    const coord = conversationEvents(events, COORD_TAB);
+    expect(coord.filter((event) => event.type === "board").map((event) => event.key)).toEqual(["notice:N1"]);
+  });
+
   it("协调 Agent 标签：「留下」只画待处理的", () => {
     const withKept = buildEvents(makeModel({ detail, messages: ready([]), everSuggestedKeep: ["fe", "be"], board }));
     const states = (tab: string) => conversationEvents(withKept, tab).filter((event) => event.type === "keep").map((event) => (event.type === "keep" ? event.state : ""));
@@ -373,14 +378,5 @@ describe("conversationEvents 过滤规则（消息流收敛）", () => {
   it("成员标签：看板通知（没有任务的 board 事件）照旧画", () => {
     const board2 = buildEvents(makeModel({ detail, messages: ready([]), board }));
     expect(conversationEvents(board2, "fe").some((event) => event.type === "board" && event.task === null)).toBe(true);
-  });
-});
-
-describe("bubblePair", () => {
-  it("当前标签在收信人里就是（发信人，标签）；否则（发信人，第一个收信人）；外部发信没有", () => {
-    const mail = makeEntry({ kind: "agent", from: COORD, to: [agent("fe"), agent("be")] });
-    expect(bubblePair(mail, "be")).toEqual([COORD_TAB, "be"]);
-    expect(bubblePair(mail, COORD_TAB)).toEqual([COORD_TAB, "fe"]);
-    expect(bubblePair(makeEntry({ kind: "external", from: { kind: "external", source: "feishu" }, to: [COORD] }), COORD_TAB)).toBeNull();
   });
 });

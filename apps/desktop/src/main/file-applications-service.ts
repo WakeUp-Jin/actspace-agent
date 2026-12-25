@@ -159,6 +159,15 @@ export async function openWorkspaceFile(
 ): Promise<WorkspaceOpenFileResult> {
   const path = await resolveTarget(input, roots);
   if (!path) return { ok: false, error: "invalid_target", message: "File was not found in the workspace." };
+  return openResolvedFile(path, input, deps);
+}
+
+/** 对一个 main 已经确认存在、确认可以交给外部应用的本机路径执行打开或显示。 */
+export async function openResolvedFile(
+  path: string,
+  input: Pick<WorkspaceOpenFileInput, "action" | "applicationId">,
+  deps: FileApplicationsDeps = {},
+): Promise<WorkspaceOpenFileResult> {
   try {
     if (input.action === "reveal") {
       (deps.showItemInFolder ?? shell.showItemInFolder)(path);
@@ -167,7 +176,7 @@ export async function openWorkspaceFile(
     if (!input.applicationId) {
       const error = await (deps.openPath ?? shell.openPath)(path);
       // 实测（2026-11-01，macOS）：没有关联应用的扩展名会让 shell.openPath 返回 "Failed to open path"，
-      // 系统不会自己弹框；目标已由 resolveTarget 确认存在，所以这个错误串按“没有可用应用”处理。
+      // 系统不会自己弹框；目标已由调用方确认存在，所以这个错误串按“没有可用应用”处理。
       return error ? { ok: false, error: "no_application", message: error } : { ok: true };
     }
     // 应用 id 来自 renderer，只接受当前仍关联到这个文件的应用（含去重前的全部副本）。

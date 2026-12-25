@@ -57,7 +57,7 @@ space: { spaceId, role: "coordinator" | "worker" }
 
 | 角色 | 这个插件做什么 |
 | --- | --- |
-| 协调 Agent（`role: coordinator`） | 加一段系统提示（见下）；提供全部 Space 工具 |
+| 协调 Agent（`role: coordinator`） | 加一段系统提示（见下）；提供全部 Space 工具；没有子智能体工具 |
 | Worker Agent（`role: worker`） | 加一小段系统提示（你在一个 Space 里、怎么发消息、怎么更新自己的任务）；只提供成员该有的工具 |
 | 不在 Space 里的会话 | 不提供 Space 工具。`session_history` 单独按[会话归属](agent-space-V1-02-Agent与名册.md)提供 |
 
@@ -66,9 +66,12 @@ space: { spaceId, role: "coordinator" | "worker" }
 **协调 Agent 的系统提示写什么：**
 
 - 你是这个 Space 的负责人：理解目标，拆成任务，派给合适的成员，盯到做完，向用户汇报（B1）。
-- 小事可以自己处理。派活前可以用临时子智能体（`agent`、`agent_fork`）做只读检索。出方案、开发、评审、验收等需要交付结果的任务交给 Space 成员（A14）。
-- 用户明确要求新建成员时，直接新建。其他情况先选现有成员，再从名册里拉入合适的全局 Agent，都不合适才新建局部成员（B5、B6）。
-- 加成员失败时按报错修正参数，避免原样重试。仍然失败就向用户说明原因，不改派给临时子智能体。
+- 小事可以自己处理。出方案、开发、评审、验收等需要交付结果的任务交给 Space 成员（A14）。用户把执行者叫作子智能体时，也交给 Space 成员。
+- 小的查找自己做（读文件、搜索、命令行），大的调查派给成员。优先用现有成员，不为一次查找新建成员（它没有移除成员的工具）。
+- 用户明确要求新建成员时，直接新建。其他情况先选现有成员，再从名册里拉入合适的全局 Agent，都不合适才新建局部成员（B5、B6）。新建时名字按角色起（如「前端开发」「测试」），不用任务名或 bug 名。
+- 加成员失败时按报错修正参数，避免原样重试。仍然失败就向用户说明原因。
+- 要让用户看到的话都用 `report_to_user` 说：开始时说怎么分的，有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复一遍。
+- 向用户提到成员时一律用成员名单里的名字，不用模型名或成员 id 代替。
 - 每件派出去的活都用 `assign_task` 记在看板上，把检索结果和交付要求写进任务详情（K6）。
 
 A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读限制。实际能用的工具由启用项、角色和执行方权限共同决定。模型可能亲自处理，见[留意事项](agent-space-后续需要留意的事情.md) L24。
@@ -84,11 +87,16 @@ A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读
 | `board_update` | 所有成员 | Worker Agent 改自己那条任务的状态，协调 Agent 能改任何一条（含改派和取消）；所有人都能发通知；撤回通知时 Worker Agent 只能撤自己发的，协调 Agent 能撤任何一条 | V1-05 |
 | `assign_task` | 协调 Agent | 派活：在看板上记一条任务，并给对方发消息 | V1-05 |
 | `add_member` | 协调 Agent | 从名册拉一个 Worker Agent，或者新建一个局部的 | 第 5 节 |
+| `report_to_user` | 协调 Agent | 向用户汇报。`text` 按正文显示给用户，它说的其他话在界面上算过程。见下 | [消息流](front-space-消息流收敛.md) |
 | `suggest_keep` | 协调 Agent | 向用户提议留下某个局部 Worker Agent | 第 6 节 |
 | `reply_external`、`propose_subscription` | 协调 Agent | 回复外部来的事件、提议加一条订阅。也由这个插件注册 | V1-06 |
 | `send_file` | 协调 Agent、服务器 Worker | 协调 Agent 发给开启的服务器成员，服务器 Worker 发回电脑。本机 Worker 不提供 | [跨服务发文件](../架构优化/服务边界-V2-04-Space成员和审批.md#54-发文件) |
 
-名字要避开现有的 `send_message`：那是给子智能体用的，只能在父子之间发。Space 里的 Agent 仍然可以开子智能体，两个工具会同时存在。
+**`report_to_user`** 只有一个参数 `text`（Markdown，不能为空）。它不发消息、不进流水、不叫醒任何人，只在协调 Agent 自己的会话里留下这次调用，返回 `reported: true`。它没有外部副作用，Plan 模式也能用。协调 Agent 忘了用时，界面把这一轮最后一段文字当作汇报。
+
+名字要避开现有的 `send_message`：那是给子智能体用的，只能在父子之间发。Space 的 Worker Agent 仍然可以开子智能体，两个工具会同时存在。
+
+**协调 Agent 没有子智能体工具。** `agent`、`agent_fork`、`send_message`、`list_subagent_models` 和插件提供的 `agent_codex`、`agent_claude_code` 都不在它的工具清单里，按名字调用也会被拒绝。它和成员共同的后台任务工具 `task_list`、`task_output`、`task_stop` 保留。`agent-factory` 建主 Agent 时按 Space 角色去掉这三个子智能体插件的成员；Worker Agent、普通会话和子会话不受影响。
 
 **每个成员每一轮都能看到的 Space 信息**，由这个插件放进输入里：
 

@@ -109,7 +109,7 @@ export type SpaceRecord = {
 
 /**
  * 成员状态，由后端算好再推给界面（接口与界面清单第 4 节）。
- * awaiting-decision 等你决定（有待处理的审批）；error 出错（上一轮失败）；working 工作中；has-result 有结果（做完了，用户还没看）；
+ * awaiting-decision 等你决定（有待处理的审批）；error 出错（上一轮失败）；working 运行中；has-result 有结果（做完了，用户还没看）；
  * idle 空闲；stopped 已停下（用户按过停止，信箱里可能有没处理的来信）；halted 停住（所在的 Space 已归档）。
  */
 export type MemberStatus = "awaiting-decision" | "error" | "working" | "has-result" | "idle" | "stopped" | "halted";

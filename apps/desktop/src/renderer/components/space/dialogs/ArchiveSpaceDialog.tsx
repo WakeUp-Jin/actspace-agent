@@ -18,7 +18,7 @@ const RUNNING: readonly MemberStatus[] = ["working", "awaiting-decision"];
 
 export const ARCHIVE_IDLE_TEXT = "归档后变成只读，放进「设置 › 归档」，之后能在那里取回。";
 export const archiveRunningText = (count: number): string =>
-  `现在有 ${count} 个 Agent 正在工作或等你决定，归档会让它们停下。归档后变成只读，之后能取回。`;
+  `现在有 ${count} 个 Agent 正在运行或等你决定，归档会让它们停下。归档后变成只读，之后能取回。`;
 
 function ArchiveBody({ spaceId, running }: { spaceId: string; running: number }) {
   const model = useSpaceModel(spaceId);

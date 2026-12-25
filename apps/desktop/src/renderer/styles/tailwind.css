@@ -47,6 +47,13 @@
   --color-action-hover: var(--act-color-action-hover);
   --color-on-action: var(--act-color-on-action);
   --color-operational: var(--act-color-operational);
+  --color-space-member-1: var(--act-space-member-1);
+  --color-space-member-2: var(--act-space-member-2);
+  --color-space-member-3: var(--act-space-member-3);
+  --color-space-member-4: var(--act-space-member-4);
+  --color-space-member-5: var(--act-space-member-5);
+  --color-space-member-6: var(--act-space-member-6);
+  --color-space-member-external: var(--act-space-member-external);
   --color-operational-hover: var(--act-color-operational-hover);
   --color-operational-soft: var(--act-color-operational-soft);
   --color-on-operational: var(--act-color-on-operational);

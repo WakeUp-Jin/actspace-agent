@@ -47,7 +47,7 @@ describe("DeleteFileBlock", () => {
       requestId: "approval-delete-1",
       decision: "once",
     });
-    expect(await screen.findByText("Delete notes.md")).toBeInTheDocument();
+    expect(await screen.findByText("删除 notes.md")).toBeInTheDocument();
   });
 
   it("submits deny when skipping delete", async () => {
@@ -62,7 +62,7 @@ describe("DeleteFileBlock", () => {
       requestId: "approval-delete-1",
       decision: "deny",
     });
-    expect(await screen.findByText("Denied delete notes.md")).toBeInTheDocument();
+    expect(await screen.findByText("已拒绝 删除 notes.md")).toBeInTheDocument();
   });
 
   it("keeps the approval block open when the bridge rejects the decision", async () => {
@@ -81,7 +81,7 @@ describe("DeleteFileBlock", () => {
       expect(screen.getByRole("button", { name: "删除" })).toBeEnabled();
     });
     expect(screen.getByRole("article")).toHaveClass("approval");
-    expect(screen.queryByText("Delete notes.md")).toBeNull();
+    expect(screen.queryByText("删除 notes.md")).toBeNull();
   });
 });
 
@@ -89,6 +89,6 @@ describe("ToolLogLine delete state", () => {
   it("renders completed delete as a lightweight tool line", () => {
     render(<ToolLogLine message={makeDeleteBlock({ status: "completed", displayText: "Deleted notes.md" })} />);
 
-    expect(screen.getByText("Deleted notes.md")).toBeInTheDocument();
+    expect(screen.getByText("删除 notes.md")).toBeInTheDocument();
   });
 });

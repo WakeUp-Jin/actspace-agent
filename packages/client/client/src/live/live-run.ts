@@ -1,4 +1,4 @@
-import type { MessageBlock, RuntimeStreamEvent } from "@actspace/shared";
+import { deleteRowText, type MessageBlock, type RuntimeStreamEvent } from "@actspace/shared";
 import type { SessionRunState } from "./run-state.js";
 import { createCompactionBlock, streamingStateToBlocks } from "./stream-blocks.js";
 import { appendOrMergeSegment, dropTrailingStreamSegments, hasFinishedAllActiveTools, upsertCompactionSegment, upsertStreamingTool, upsertWorkspacePreparationSegment } from "./stream-state.js";
@@ -356,7 +356,7 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
           if (tool.preview?.kind === "delete") {
             tool.preview = {
               ...tool.preview,
-              displayText: "Delete file requires approval",
+              displayText: "等待批准",
               status: "pending",
               approvalRequestId: event.requestId,
             };
@@ -374,7 +374,7 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
             tool.isError = true;
             tool.preview = {
               ...tool.preview,
-              displayText: `Denied delete ${tool.preview.filePath || "file..."}`,
+              displayText: deleteRowText(tool.preview.filePath, "denied"),
               status: "denied",
             };
           }
@@ -384,7 +384,7 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
             tool.preview = {
               ...tool.preview,
               status: "denied",
-              title: "Bash command denied",
+              title: "Bash command",
               sandboxed: undefined,
               notExecuted: true,
             };

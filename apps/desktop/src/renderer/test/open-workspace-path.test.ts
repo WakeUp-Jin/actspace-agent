@@ -83,7 +83,7 @@ describe("openWorkspacePath", () => {
   it("returns the read error text for a missing Markdown file instead of opening the docs panel", async () => {
     install({ stat: async () => ({ relativePath: "gone.md", size: 0, mtimeMs: 0, error: "not_found" }) });
     const openTab = vi.fn();
-    expect(await openWorkspacePath({ workspaceRoot: "/ws", relativePath: "gone.md", openTab })).toEqual({ ok: false, reason: "error", message: "文件不存在或已被移动。" });
+    expect(await openWorkspacePath({ workspaceRoot: "/ws", relativePath: "gone.md", openTab })).toEqual({ ok: false, reason: "error", message: "文件不存在或已被移动。", notFound: true });
     expect(openTab).not.toHaveBeenCalled();
   });
 });

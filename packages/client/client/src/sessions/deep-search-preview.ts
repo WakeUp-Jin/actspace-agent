@@ -20,10 +20,10 @@ export function deepSearchPreview(input: {
 }): DeepSearchPreviewFields {
   const { tool, data, args, phase } = input;
   const question = text(args.question) ?? tool?.argsSummary?.fields.find(field => field.name === "question" && !field.redacted)?.value ?? "";
-  const head = question ? `Deep Search ${clip(question, MAX_QUESTION_DISPLAY, "…")}` : "Deep Search";
+  const head = question ? `深度搜索 ${clip(question, MAX_QUESTION_DISPLAY, "…")}` : "深度搜索";
   if (phase !== "finished") {
     const progress = phase === "running" ? text(data.summary) : null;
-    return { kind: "deep_search", question, displayText: progress && PROGRESS.test(progress) ? `${head} · ${progress}` : head };
+    return { kind: "deep_search", question, displayText: progress && PROGRESS.test(progress) ? `${head} · ${progressText(progress)}` : head };
   }
   const state = text(data.status) ?? tool?.state;
   const failure = isRecord(data.failure) ? data.failure : undefined;
@@ -34,7 +34,7 @@ export function deepSearchPreview(input: {
     return row;
   }
   const summary = tool?.summary ?? text(data.summary);
-  if (summary && STATS.test(summary)) row.stats = summary;
+  if (summary && STATS.test(summary)) row.stats = statsText(summary);
   const detail = detailValue(data, "deep-search");
   if (!isRecord(detail)) return row;
   if (Array.isArray(detail.queries)) row.queries = detail.queries.flatMap(item => typeof item === "string" && item ? [clip(item, LIMITS.queryChars)] : []).slice(0, LIMITS.queries);
@@ -55,6 +55,18 @@ export function deepSearchPreview(input: {
     }).slice(0, LIMITS.failedPages);
   }
   return row;
+}
+
+/** Host 写的进度和统计是固定英文格式，行上只取其中的数字。 */
+function progressText(progress: string): string {
+  const count = /\d+/.exec(progress)?.[0];
+  if (progress.startsWith("searching")) return `正在搜索 ${count} 个词`;
+  return progress.startsWith("reading") ? `正在读 ${count} 个网页` : "正在整理";
+}
+
+function statsText(stats: string): string {
+  const [searches, sources] = stats.match(/\d+/g) ?? [];
+  return `${searches} 次搜索 · ${sources} 个来源`;
 }
 
 function webUrl(value: RuntimeJsonValue | undefined): string | null {

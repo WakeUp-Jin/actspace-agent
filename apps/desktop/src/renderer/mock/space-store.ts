@@ -105,7 +105,20 @@ export class MockSpaceStore {
   }
   isObserved(spaceId: string): boolean { return this.#watch.spaces.has(spaceId); }
   setWatch(kind: "agents" | "list", on: boolean): void { this.#watch[kind] = on; }
-  observe(spaceId: string, on: boolean): void { if (on) this.#watch.spaces.add(spaceId); else this.#watch.spaces.delete(spaceId); }
+  observe(spaceId: string, on: boolean): void {
+    if (!on) { this.#watch.spaces.delete(spaceId); return; }
+    this.#watch.spaces.add(spaceId);
+    // 发送状态只走推送：订阅时把还没发出去的回复补推一次，一打开就能看到。
+    if (this.failedReplies.size > 0) this.clock.schedule(() => this.replayFailedReplies(spaceId), 0);
+  }
+  replayFailedReplies(spaceId: string): void {
+    const space = this.spaces.get(spaceId);
+    for (const entry of space?.messages ?? []) {
+      const error = entry.kind === "external" && entry.eventId ? this.failedReplies.get(entry.eventId) : undefined;
+      if (error === undefined || !entry.eventId || !entry.subscriptionId) continue;
+      this.pushSpace(spaceId, { type: "subscription", change: { type: "reply", subscriptionId: entry.subscriptionId, eventId: entry.eventId, stage: "reply-failed", error } });
+    }
+  }
   /** 模拟 Host 重启：让所有订阅者重新读现状。 */
   resync(): void {
     if (this.#watch.agents) this.clock.emit("agentsChanged", { type: "resync" });
@@ -416,7 +429,7 @@ export class MockSpaceStore {
         this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
       }
       const waiting = this.clock.db.pendingApprovals.get(sessionKey)?.length ?? 0;
-      // 这条处理掉之后没有别的在等，成员回到「工作中」。
+      // 这条处理掉之后没有别的在等，成员回到「运行中」。
       if (waiting === 0 && space.states.get(this.stateKeyOf(member))?.status === "awaiting-decision") this.setStatus(space, this.stateKeyOf(member), "working");
       this.refreshAwaiting(space);
       return { binding: member.binding, sessionId: member.address.sessionId, callId: `call-${requestId}`, approvalId: requestId, requestId, decision, permissionMode, version };

@@ -35,7 +35,7 @@
 - 预览不能替代执行参数，持久化事件和运行日志各自遵循脱敏规则。
 - 网络 URL 和搜索 query 本身通常是任务语义，可以保留完整参数。
 - 如果某个字段可能很长，优先由组件做视觉截断，不改变原始事实字段。
-- 展示文案使用产品动作词：`Read`、`Grep`、`Glob`、`Listed`、`Searched`、`Fetched`、`Edit`、`Write`、`Ran`。
+- 展示文案使用产品动作词：读取、搜索、查找、列出、搜索网页、打开网页、编辑、写入、运行，词表见[中间消息区规范](../frontend/front-中间消息区规范.md#工具行用词)。
 - 工具名到展示语义的映射集中在 Client preview builder；renderer 通过 `ToolUiPreview.kind` 消费。未知插件可用 generic fallback，不能承诺所有工具名都有专用卡片。
 - 运行中的视觉、文案、四个生命周期阶段和事件契约见[中间消息区规范 - 运行中态](../frontend/front-中间消息区规范.md#运行中态)。`tool_finished` 是单个工具调用的完成事实，renderer 按 `toolCallId` 立即切换终态，不等同批的其他工具，也不为动画延长 running。
 - **子智能体更新**由 Client 把活动投影到父工具预览，仍用 `tool_call_streaming` 更新同一条目。`subagent_event` 只为兼容读取保留，桥不保证发它。历史通过工具事实和子会话引用重建。
@@ -48,7 +48,7 @@
 
 ToolRuntime 并行 body 结束后立即提交结果；OrderedToolCommitQueue 保留调用顺序，后发先完成的结果仍等待前序提交，不等整批 body 完成。Renderer 收到单个 finished 立即收尾，也允许 finished 直接创建工具条目，迟到的参数、进度和审批不能回退终态。
 
-Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和明确的终态标记（failed/denied/aborted），错误诊断放在可展开详情中，不能替代工具身份；使用 danger 主题 token，长诊断允许换行。失败的 Read 不打开文件，失败详情不复用之前的成功预览。Bash 保留 denied/cancelled，Write/Edit/Delete 使用已有 failed/denied 组件并保留错误说明。
+Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和明确的终态标记（失败、已拒绝、已停止），错误诊断放在可展开详情中，不能替代工具身份；使用 danger 主题 token，长诊断允许换行。失败的 Read 不打开文件，失败详情不复用之前的成功预览。Bash 保留 denied/cancelled，Write/Edit/Delete 使用已有 failed/denied 组件并保留错误说明。
 
 服务恢复时按 `tool/recovery-outcome.outcome` 区分 `not-started`（未执行）和 `outcome-unknown`（已开始，结果未知）。Bash 和 PowerShell 保留命令和独立状态，未执行时带 `notExecuted: true`。其他工具用通用行显示工具名和中文结论。恢复事务提交后客户端重新取已提交快照，不根据断线、过期的审批或模型侧提示推断结果。
 
@@ -58,8 +58,8 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 
 - `ToolUiPreview.kind`: `read`
 - `ToolUiPreview.filePath`: workspace 内相对路径，例如 `src/package.json`；越界保留绝对路径
-- 展示：`Read package.json`
-- 带行范围时展示：`Read package.json 1-80`
+- 展示：`读取 package.json`
+- 带行范围时展示：`读取 package.json 1-80`
 - 组件可折叠长路径，但不把 Client 已保留的定位信息改成仅 basename。
 
 ### `read_document`
@@ -70,7 +70,7 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 
 - `ToolUiPreview.kind`: `directory_list`
 - `ToolUiPreview.path`: workspace 内相对路径，例如 `apps/desktop`
-- 展示：`Listed desktop`
+- 展示：`列出 desktop`
 - 根目录可以展示 workspace 或 repo 名。
 - 组件可折叠长路径，但不把 Client 已保留的定位信息改成仅 basename。
 - 完整的 `(empty directory)` 输出是空目录哨兵，摘要计数为 0；真实同名文件有 `[file]` 前缀，仍计为一项。没有输出或失败时计数保持未知，不能用诊断行数虚构结果数。实时与历史投影复用此语义。
@@ -80,14 +80,14 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 - `ToolUiPreview.kind`: `grep`
 - `ToolUiPreview.pattern`: 正则 pattern。
 - `ToolUiPreview.scope`: 搜索范围（目录或 include glob）。
-- 展示示例：`Grep ToolUiPreview in src/**/*.ts`。
+- 展示示例：`搜索 ToolUiPreview · src/**/*.ts`。
 
 ### `glob`
 
 - `ToolUiPreview.kind`: `glob`
 - `ToolUiPreview.pattern`: glob pattern。
 - `ToolUiPreview.scope`: 搜索根目录。
-- 展示示例：`Glob **/*.ts in packages/core/runtime`。
+- 展示示例：`查找 **/*.ts · packages/core/runtime`。
 
 ### `edit_file`
 
@@ -122,8 +122,8 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 - `ToolUiPreview.filePath`: workspace 内相对路径，例如 `notes.md`。
 - `ToolUiPreview.status`: `pending` / `running` / `completed` / `failed` / `denied`。
 - 权限语义：默认 `ask`，即使目标在 workspace 内也必须用户确认；只允许一次性 `Delete`，不提供 `allow_similar`。
-- 流式阶段只展示轻量工具行 `Delete notes.md` + shimmer；审批 pending 阶段切换为独立 `DeleteFileBlock`，展示目标文件、reason、`Skip` 和 `Delete`。
-- 审批通过后同一条工具消息回到 running，完成后展示 `Deleted notes.md`；拒绝后展示 `Denied delete notes.md`。
+- 流式阶段只展示轻量工具行 `删除 notes.md` + shimmer；审批 pending 阶段切换为独立 `DeleteFileBlock`，展示目标文件、reason、`Skip` 和 `Delete`。
+- 审批通过后同一条工具消息回到 running，完成后展示 `删除 notes.md`；拒绝后展示 `已拒绝 删除 notes.md`。
 - session 恢复只恢复最终事实态（completed / failed / denied）；pending 审批依赖运行态 pending approval 事件恢复，不从历史里猜测。
 - 展示路径遵守 workspace 相对路径规则；完整参数保留在 Journal `tool/call.data.args`。
 
@@ -131,7 +131,7 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 
 - `ToolUiPreview.kind`: `bash`
 - 折叠态使用 `commandPreview`。
-- 展示：`Running pnpm test`、`Ran pnpm test`、`Denied rm -rf ...`。
+- 展示：`运行 pnpm test`（运行中加扫光）、`已拒绝 rm -rf ...`。
 - 完整 `command` 只在展开态展示。
 - 执行环境只在运行中用图标显示在主行（沙盒是打勾的盾牌，真实环境是划掉的盾牌）；完成后主行不显示，只在详情里写 `# environment: 沙盒` 或 `真实环境`。pending 审批显示计划环境。这些可选字段只有明确事实来源时才使用；Client builder 不从 summary 重建 sandboxed/exitCode，缺失时不推测。
 - 主行只呈现状态动作和命令，耗时、退出码和完整错误保留在详情。Client 按命令类型生成 Bash 或 PowerShell 标题，不从 summary 反解析元数据。未执行时不展示遗留输出或成功退出码。
@@ -143,7 +143,7 @@ Read/List/Grep/Glob/Search 等轻量组件在失败时保留动作、目标和�
 - `ToolUiPreview.kind`: `web_search`
 - 支持两种模式：`query`（关键词搜索）和 `url`（读取网页）。
 - `ToolUiPreview.mode`: `query` 或 `url`。
-- 行文案直接用工具的 summary（`displayText`），例如 `Web search completed for <q>`、`Fetched <url> locally`；客户端不另加前缀。
+- 行文案由 `query` 和 `url` 生成：`搜索网页 <q>`、`打开网页 <url>`，不用工具的英文 summary。
 - 不在工具日志行里展示搜索结果正文、来源摘要或页面摘要；完整输出保留在 `tool/result.data.modelOutput` 与输出引用中；Client 的 `contentPreview` 只是有界展示摘要，不是另一份事实源。
 
 ### `deep_search`

@@ -11,13 +11,12 @@ import {
 } from "lucide-react";
 import type { SessionListItem } from "@actspace/shared";
 import type { ContextState } from "@actspace/shared";
-import { CodeRenderView } from "./right-panel/CodeRenderView";
+import { PreviewTabBody } from "./right-panel/PreviewTabBody";
 import { ContextPanel } from "./right-panel/context/ContextPanel";
 import { DocsLeaveDialog } from "./right-panel/docs/DocsLeaveDialog";
 import { DocsPanel } from "./right-panel/docs/DocsPanel";
 import { editedMarkdownPaths } from "./right-panel/docs/docs-tree-model";
 import { ReviewRenderView } from "./right-panel/ReviewRenderView";
-import { TurnReviewView } from "./turn-tail/TurnReviewView";
 import { RightPanelTabStrip } from "./right-panel/RightPanelTabStrip";
 import { RightPanelLauncherList, type RightPanelLauncherItem } from "./right-panel/RightPanelLauncherList";
 import { SideChatView } from "./right-panel/side-chat/SideChatView";
@@ -208,19 +207,11 @@ function RightPanelBody({
     );
   }
 
-  if (tab.kind === "turnReview") return <TurnReviewView tab={tab} />;
-
   if (tab.kind === "docs") {
     return <DocsPanel workspaceRoot={workspaceRoot} revalidateKey={fileRevalidateKey} editedPaths={editedPaths} />;
   }
 
-  if (tab.kind === "image") {
-    return <ImageRenderView src={tab.src} relativePath={tab.relativePath} />;
-  }
-
-  if (tab.kind === "text") {
-    return <CodeRenderView content={tab.content} />;
-  }
+  if (tab.kind === "image" || tab.kind === "text" || tab.kind === "turnReview") return <PreviewTabBody tab={tab} />;
 
   return <ContextPanel key={sessionId ?? "none"} sessionId={sessionId ?? null} contextState={contextState} contextRevision={contextRevision} workspaceRoot={workspaceRoot} />;
 }
@@ -336,11 +327,3 @@ function useCollapsedSideChats(sessionId: string | null, tabs: readonly RightPan
     .filter(({ item }) => !open.has(item.id));
 }
 
-// 路径在文件操作栏里，图片视图不再自带 path 工具条，避免相邻两行重复同一路径。
-function ImageRenderView({ src, relativePath }: { src: string; relativePath?: string }) {
-  return (
-    <div className="grid min-h-0 flex-1 place-items-center overflow-auto bg-surface-subtle p-4">
-      <img src={src} alt={relativePath ?? "预览图片"} className="max-h-full max-w-full object-contain" />
-    </div>
-  );
-}

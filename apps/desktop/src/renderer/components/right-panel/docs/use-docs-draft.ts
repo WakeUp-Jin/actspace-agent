@@ -106,7 +106,7 @@ export function useDocsDraft({
   editedPaths: ReadonlySet<string>;
   enabled?: boolean;
 }) {
-  const { docsSelectedPath, docsDoc, setDocsDoc, getDocsDoc } = useRightPanel();
+  const { docsSelectedPath, docsDoc, setDocsDoc, getDocsDoc, draftScope } = useRightPanel();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -124,14 +124,14 @@ export function useDocsDraft({
       }
       if (live.current.path !== relativePath || live.current.root !== root) return;
       // 换根前暂存的未保存草稿：套回去并带上未保存圆点；磁盘上的文件变过就同时提示已变化。不自动写盘。
-      const stashed = next.status === "ready" && !next.truncated ? takeDocsDraft(root, relativePath) : null;
+      const stashed = next.status === "ready" && !next.truncated ? takeDocsDraft(draftScope + root, relativePath) : null;
       if (stashed) {
         const changed = stashed.mtimeMs !== next.mtimeMs || stashed.size !== next.size;
         next = { ...next, original: stashed.original, draft: stashed.draft, format: stashed.format, isStale: changed };
       }
       setDocsDoc(next);
     },
-    [setDocsDoc],
+    [setDocsDoc, draftScope],
   );
 
   // 选中路径变化 → 读盘。面板重新挂载时，context 里已有同一篇就直接复用（保住草稿），新鲜度交给下面的重校验。

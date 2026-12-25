@@ -22,9 +22,9 @@ describe("DeepSearchBlock", () => {
 
   it("shows action, question and stats when finished, and expands queries and numbered sources", () => {
     render(<DeepSearchBlock message={done} />);
-    const toggle = screen.getByRole("button", { name: /Deep Search/ });
+    const toggle = screen.getByRole("button", { name: /深度搜索/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(toggle).toHaveTextContent("Deep Search");
+    expect(toggle).toHaveTextContent("深度搜索");
     expect(toggle).toHaveTextContent("COP30 outcomes");
     expect(toggle).toHaveTextContent("2 searches · 2 sources");
     expect(screen.queryByText("搜索词")).not.toBeInTheDocument();
@@ -45,7 +45,7 @@ describe("DeepSearchBlock", () => {
 
   it("expands from the keyboard", () => {
     render(<DeepSearchBlock message={done} />);
-    const toggle = screen.getByRole("button", { name: /Deep Search/ });
+    const toggle = screen.getByRole("button", { name: /深度搜索/ });
     toggle.focus();
     fireEvent.keyDown(toggle, { key: "Enter" });
     fireEvent.click(toggle); // native buttons turn Enter/Space into click
@@ -54,7 +54,7 @@ describe("DeepSearchBlock", () => {
 
   it("lists pages that could not be opened", () => {
     render(<DeepSearchBlock message={{ ...done, failedPages: [{ url: "https://down.example/page", code: "http_404" }] }} />);
-    fireEvent.click(screen.getByRole("button", { name: /Deep Search/ }));
+    fireEvent.click(screen.getByRole("button", { name: /深度搜索/ }));
     expect(screen.getByText("未能打开")).toBeVisible();
     expect(screen.getByText("https://down.example/page")).toBeVisible();
     expect(screen.getByText("http_404")).toBeVisible();
@@ -62,8 +62,8 @@ describe("DeepSearchBlock", () => {
 
   it.each(["failed", "denied"] as const)("shows %s at the row end and the reason when expanded", (status) => {
     render(<DeepSearchBlock message={{ ...base, status, errorText: "DeepSeek 账户余额不足，深度搜索没有执行。" }} />);
-    const toggle = screen.getByRole("button", { name: /Deep Search/ });
-    expect(toggle).toHaveTextContent(status);
+    const toggle = screen.getByRole("button", { name: /深度搜索/ });
+    expect(toggle).toHaveTextContent(status === "failed" ? "失败" : "已拒绝");
     expect(toggle.closest(".is-error")).not.toBeNull();
     fireEvent.click(toggle);
     expect(screen.getByText("DeepSeek 账户余额不足，深度搜索没有执行。")).toBeVisible();
@@ -71,14 +71,14 @@ describe("DeepSearchBlock", () => {
 
   it("shows aborted without expansion", () => {
     render(<DeepSearchBlock message={{ ...base, status: "aborted" }} />);
-    expect(screen.getByText("aborted")).toBeVisible();
+    expect(screen.getByText("已停止")).toBeVisible();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("can expand a deferred row without detail and asks to load once", () => {
     const onExpand = vi.fn();
     render(<DeepSearchBlock message={{ ...base, status: "completed", stats: "6 searches · 11 sources" }} onExpand={onExpand} />);
-    const toggle = screen.getByRole("button", { name: /Deep Search/ });
+    const toggle = screen.getByRole("button", { name: /深度搜索/ });
     fireEvent.click(toggle);
     fireEvent.click(toggle);
     fireEvent.click(toggle);
@@ -93,6 +93,6 @@ describe("DeepSearchBlock", () => {
 
   it("is dispatched by renderMessage", () => {
     render(<>{renderMessage(done)}</>);
-    expect(screen.getByRole("button", { name: /Deep Search/ })).toHaveTextContent("2 searches · 2 sources");
+    expect(screen.getByRole("button", { name: /深度搜索/ })).toHaveTextContent("2 searches · 2 sources");
   });
 });

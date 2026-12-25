@@ -59,7 +59,7 @@ it("keeps a mid-turn letter in place while running and lifts it out of Worked on
   const { rerender, container } = render(view(true, turn.messages));
   expect(screen.getByRole("button", { name: "打开子智能体 复核提交顺序" })).toBeInTheDocument();
   rerender(view(false, [...turn.messages]));
-  const worked = screen.getByRole("button", { name: /Worked/ });
+  const worked = screen.getByRole("button", { name: /工作了|查看过程/ });
   expect(worked).toHaveAttribute("aria-expanded", "false");
   // 折叠的过程组外面仍能看到来信，且在最终回复之前。
   const card = screen.getByRole("button", { name: "打开子智能体 复核提交顺序" });
