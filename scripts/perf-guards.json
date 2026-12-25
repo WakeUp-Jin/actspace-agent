@@ -462,6 +462,20 @@
         { "file": "apps/desktop/src/renderer/test/coalesced-refresh.test.ts", "name": "reads the list twice for a burst of notifications, however many arrive" },
         { "file": "apps/desktop/src/renderer/test/app-remote-host-refresh.test.tsx", "name": "does not read the session list again for each list change while members keep writing events" }
       ]
+    },
+    {
+      "id": "running-process-rows-bounded",
+      "what": "运行中的一轮只挂最近 10 行过程，更早的已有结果的行收进「更早的 N 步」；挂载的行数不跟着这一轮的工具调用数涨",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/tool-activity-group.test.tsx", "name": "mounts the same number of rows whether the turn has made 40 tool calls or 400" }
+      ]
+    },
+    {
+      "id": "space-dock-not-per-frame",
+      "what": "Space 里成员输出时，输入区（审批托盘、状态行、输入框）不跟着每一帧重渲染：只订阅会话快照里的模式和权限，用户发过的话内容不变就沿用同一个数组",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/space-dock-render-count.test.tsx", "name": "does not render the input area again for each streamed frame" }
+      ]
     }
   ]
 }

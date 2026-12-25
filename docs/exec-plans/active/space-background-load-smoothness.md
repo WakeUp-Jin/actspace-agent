@@ -35,7 +35,7 @@ Space 成员同时跑测试、构建这类重命令时，ActSpace 的输入、�
 | 包 | 做什么 | 能改的目录 | 依赖 | 写法 | 验证命令 |
 |---|---|---|---|---|---|
 | A 后台让路 | 成员命令和外部引擎进程降一档优先级启动；`blockMs` 加说明，转后台后的提示不再鼓励叠命令；渲染端侧栏刷新合并、加最小间隔 | `packages/util/shared`、`packages/sandbox/sandbox`、`packages/shell/tool-shell`、`packages/shell/tool-pwsh`、`packages/external-engine/engine-driver`、`apps/desktop/src/renderer`（只限侧栏刷新） | 无 | 分工 | 各包的 `pnpm --filter <包> test`，`pnpm check:hot-path-reads` |
-| B Space 对话视图 | 切成员标签不整段重建、不重读已在内存里的会话；对话只挂末尾一段；运行中的工具记录只挂最近几行；流式时输入区不整棵重渲染 | `apps/desktop/src/renderer/components/space`、`components/messages`、`components/conversation` | A | 分工 | `pnpm --filter @actspace/desktop test`，前端验收按 `docs/FRONTEND_VERIFICATION.md` |
+| B Space 对话视图 | 运行中的过程只挂最近几行；流式时输入区不跟着每帧重渲染（切标签不重读、只挂末尾一段没做，见决策记录） | `apps/desktop/src/renderer/components/space`、`components/messages`、`components/conversation` | A | 分工 | `pnpm --filter @actspace/desktop test`，前端验收按 `docs/FRONTEND_VERIFICATION.md` |
 | C 按负载排队 | 新的重命令启动前看成员命令实际占的 CPU 和内存，超预算就排队；重命令按同类命令上次的实测开销认定；停成员、归档 Space 时清掉后台命令 | `packages/shell/tool-shell`、`packages/background-tasks`、`packages/space` | A | 分工 | 各包测试，`pnpm check:scale-tests` |
 | D 卡顿记录 | 资源面板记下界面的长任务和 Host 的事件循环延迟，「复制快照」带上 | `apps/desktop/src/main/resource-monitor`、`apps/desktop/src/renderer/components/settings/resources`、`packages/util/shared` | 无 | 分工 | 桌面端测试 |
 
@@ -49,7 +49,7 @@ Space 成员同时跑测试、构建这类重命令时，ActSpace 的输入、�
 
 - [x] 2026-12-25：方案和三个选择经用户确认。
 - [x] 2026-12-25：A 后台让路。macOS 上的效果没有量过，等用户真机确认。
-- [ ] B Space 对话视图。
+- [x] 2026-12-25：B Space 对话视图（运行中的过程行限量、输入区不随帧重渲染）。
 - [ ] C 按负载排队。
 - [ ] D 卡顿记录。
 
@@ -60,6 +60,9 @@ Space 成员同时跑测试、构建这类重命令时，ActSpace 的输入、�
 - 2026-12-25：降优先级用 `os.setPriority`，不用 macOS 的 `taskpolicy`。三个平台一套写法，子进程继承；在 4 核 Linux 上开 8 个满载进程，前台一段固定计算从 59 毫秒变成 131 毫秒，后台降到 nice 10 后回到 59 毫秒。
 - 2026-12-25：侧栏刷新只在渲染端合并（每秒最多读一轮），Host 照旧每条事件发一次 `sessions-changed`。通知本身很小，贵的是整表重读；Web 端已经在自己那侧合并，Host 端再合并会让两个客户端的延迟叠加。
 - 2026-12-25：卡顿记录从 A 拆成独立的 D。它和让路的三项改动互不依赖，单独一个 PR 好审。
+- 2026-12-25：B 只做了两项。成员工作时对话区节点数是结束后的三倍，多出来的都是运行中那一轮平铺的过程行，所以先限量；输入区每帧重渲染是数出来的（30 帧 30 次）。另外两项没做：
+  - 切标签不重读：现在每次切标签都会向 Host 整份重读一次会话（`SessionProjectionScope` → `bridge.watch`），读回来即使没有新内容也会换掉 cell、触发一次整段重渲染。要省掉它得改 `@actspace/client` 的 `applyEnvelope`（同一版本的读回结果不换引用），Web 端也走这段，没有真机数据支撑前不动。
+  - 只挂末尾一段：Host 一页只给 20 轮，成员会话一次派活是一轮，实际攒不到很多轮。仍记在[性能待办](../perf-backlog.md) L4。
 
 ## 执行模式
 
