@@ -121,6 +121,15 @@ export function hasToolLikeItem(messages: MessageBlock[]): boolean {
   return messages.some((message) => WORK_TOOL_LIKE_KINDS.has(message.kind));
 }
 
+/**
+ * 从头数起，已经有结果的消息有几条：数到第一条等审批或还在跑的为止。
+ * 运行中的过程只收起这一段（`ToolActivityGroup`），要用户处理、还在变的行一直留在外面。
+ */
+export function settledPrefixLength(messages: readonly MessageBlock[]): number {
+  const first = messages.findIndex((message) => "status" in message && (message.status === "pending" || message.status === "running"));
+  return first < 0 ? messages.length : first;
+}
+
 /** 放在轮次末尾的消息：运行失败的错误、插件修改的结果行。 */
 function isTurnTail(message: MessageBlock): boolean {
   return message.kind === "error" || (message.kind === "background_notice" && message.taskKind === "plugin-edit");
