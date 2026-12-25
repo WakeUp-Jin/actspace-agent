@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { TooltipProvider } from "../components/ui/Tooltip";
 import { RunTargetRow, type RunTargetField, type RunTargetRowProps } from "../components/composer/RunTargetRow";
 import { describeReadiness } from "../target/readiness";
 import { capabilitiesOf, type RunTarget } from "../target/run-target";
@@ -46,7 +47,7 @@ function renderRow(overrides: Partial<Omit<RunTargetRowProps, "openField" | "onO
       />
     );
   }
-  render(<Harness />);
+  render(<TooltipProvider><Harness /></TooltipProvider>);
   return calls;
 }
 
@@ -67,6 +68,19 @@ describe("RunTargetRow", () => {
     await user.click(screen.getByRole("button", { name: "选择分支" }));
     await user.click(screen.getByRole("menuitemradio", { name: "dev" }));
     expect(calls.onSelectBranch).toHaveBeenCalledWith("dev");
+  });
+
+  it("shows the full path of a recent workspace on hover and on keyboard focus", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    await user.click(screen.getByRole("button", { name: "选择工作区" }));
+    await user.hover(screen.getByRole("menuitemradio", { name: /^wiki/ }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("/work/wiki");
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("menuitemradio", { name: /^actspace/ })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("/work/actspace"));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
   it("creates a workspace folder inside the menu without the menu stealing keys", async () => {
