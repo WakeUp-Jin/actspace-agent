@@ -36,7 +36,7 @@ Space 成员同时跑测试、构建这类重命令时，ActSpace 的输入、�
 |---|---|---|---|---|---|
 | A 后台让路 | 成员命令和外部引擎进程降一档优先级启动；`blockMs` 加说明，转后台后的提示不再鼓励叠命令；渲染端侧栏刷新合并、加最小间隔 | `packages/util/shared`、`packages/sandbox/sandbox`、`packages/shell/tool-shell`、`packages/shell/tool-pwsh`、`packages/external-engine/engine-driver`、`apps/desktop/src/renderer`（只限侧栏刷新） | 无 | 分工 | 各包的 `pnpm --filter <包> test`，`pnpm check:hot-path-reads` |
 | B Space 对话视图 | 运行中的过程只挂最近几行；流式时输入区不跟着每帧重渲染（切标签不重读、只挂末尾一段没做，见决策记录） | `apps/desktop/src/renderer/components/space`、`components/messages`、`components/conversation` | A | 分工 | `pnpm --filter @actspace/desktop test`，前端验收按 `docs/FRONTEND_VERIFICATION.md` |
-| C 按负载排队 | 新的重命令启动前看成员命令实际占的 CPU 和内存，超预算就排队；重命令按同类命令上次的实测开销认定；停成员、归档 Space 时清掉后台命令 | `packages/shell/tool-shell`、`packages/background-tasks`、`packages/space` | A | 分工 | 各包测试，`pnpm check:scale-tests` |
+| C 按负载排队 | 重命令启动前看机器放不放得下，放不下就排队；重命令按同类命令上次的实测开销认定；停成员、归档 Space 时清掉后台命令 | `packages/shell/tool-shell`、`packages/space` | A | 分工 | 各包测试，`pnpm check:scale-tests` |
 | D 卡顿记录 | 资源面板记下界面的长任务和 Host 的事件循环延迟，「复制快照」带上 | `apps/desktop/src/main/resource-monitor`、`apps/desktop/src/renderer/components/settings/resources`、`packages/util/shared` | 无 | 分工 | 桌面端测试 |
 
 ## 验证方式
@@ -50,7 +50,7 @@ Space 成员同时跑测试、构建这类重命令时，ActSpace 的输入、�
 - [x] 2026-12-25：方案和三个选择经用户确认。
 - [x] 2026-12-25：A 后台让路。macOS 上的效果没有量过，等用户真机确认。
 - [x] 2026-12-25：B Space 对话视图（运行中的过程行限量、输入区不随帧重渲染）。
-- [ ] C 按负载排队。
+- [x] 2026-12-25：C 按负载排队，停成员和归档时清后台命令。macOS 上 `vm_stat` 读数和排队的实际效果没有量过。
 - [ ] D 卡顿记录。
 
 ## 决策记录
@@ -63,6 +63,12 @@ Space 成员同时跑测试、构建这类重命令时，ActSpace 的输入、�
 - 2026-12-25：B 只做了两项。成员工作时对话区节点数是结束后的三倍，多出来的都是运行中那一轮平铺的过程行，所以先限量；输入区每帧重渲染是数出来的（30 帧 30 次）。另外两项没做：
   - 切标签不重读：现在每次切标签都会向 Host 整份重读一次会话（`SessionProjectionScope` → `bridge.watch`），读回来即使没有新内容也会换掉 cell、触发一次整段重渲染。要省掉它得改 `@actspace/client` 的 `applyEnvelope`（同一版本的读回结果不换引用），Web 端也走这段，没有真机数据支撑前不动。
   - 只挂末尾一段：Host 一页只给 20 轮，成员会话一次派活是一轮，实际攒不到很多轮。仍记在[性能待办](../perf-backlog.md) L4。
+- 2026-12-25：C 的几条规则是边量边定的。
+  - 「放得下」按上一次的峰值算，不是「还剩 1 个核就放」。在 4 核机器上试过后一种：一条用 3 个核的命令在跑，第二条马上被放行，6 个满载进程挤 4 个核。现在的结果是 3 核的命令一条一条跑，1 核的四条一起跑。
+  - 「有重命令正在干活」不能直接看量到的数够不够重：刚启动的命令第一次量出来接近 0，几条互相抢核时每条也不到 2 个核，两种情况都会把下一条放进来。所以刚启动 30 秒内算在干活，之后用着 1 个核以上算在干活。
+  - 没有别的重命令在干活时直接启动、不看机器负载。用户自己开的程序把机器占满时，不能让 Agent 的每条重命令都等满 120 秒；macOS 的可用内存读数这次也没法在真机上核对，这条规则让读数偏小时最多退化成串行。
+  - 排队的提示只写进工具结果给模型看，界面上排队中的命令和正在跑的命令看起来一样。渲染端现在没有读 `tool-progress` 的地方，要显示得另做。
+  - 停成员用 `stopByUser`，成员下一步会看到「用户停了这个后台任务」。只停某一次调用（带 `callId`）时不动后台命令。
 
 ## 执行模式
 

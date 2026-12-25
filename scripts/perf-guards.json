@@ -476,6 +476,15 @@
       "tests": [
         { "file": "apps/desktop/src/renderer/test/space-dock-render-count.test.tsx", "name": "does not render the input area again for each streamed frame" }
       ]
+    },
+    {
+      "id": "bash-load-gate-bounded",
+      "what": "重命令排队的那个门：每 3 秒只跑一次 ps，不随在跑的命令数增加；没有命令在跑或排队时不留定时器；记下的命令类别最多 200 个",
+      "tests": [
+        { "file": "packages/shell/tool-shell/src/test/load-gate.test.ts", "name": "measures once per interval however many commands are running" },
+        { "file": "packages/shell/tool-shell/src/test/load-gate.test.ts", "name": "stops measuring once nothing is running or waiting" },
+        { "file": "packages/shell/tool-shell/src/test/load-gate.test.ts", "name": "keeps a bounded number of measured command kinds" }
+      ]
     }
   ]
 }
