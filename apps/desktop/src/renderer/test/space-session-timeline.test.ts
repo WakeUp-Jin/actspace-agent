@@ -223,7 +223,7 @@ describe("过程收起", () => {
     expect(shapes(build(messages, events, { tab: "fe", active: true }).items)).toEqual(["task", "process:b1", "traffic:msg:m", "process:b2", "report:回复"]);
     const done = build(messages, events, { tab: "fe" }).items;
     expect(shapes(done)).toEqual(["task", "worked(process:b1,traffic:msg:m,process:b2)", "report:回复"]);
-    expect(done.find((item) => item.kind === "worked")).toMatchObject({ durationMs: 6000 });
+    expect(done.find((item) => item.kind === "worked")).toMatchObject({ durationMs: 6000, steps: 2 });
   });
 });
 

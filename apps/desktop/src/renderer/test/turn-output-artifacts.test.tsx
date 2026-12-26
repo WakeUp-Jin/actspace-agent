@@ -345,7 +345,7 @@ describe("generic tool result presentation", () => {
       </RightPanelProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: /^(工作了|查看过程)/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^过程/ }));
     await userEvent.click(screen.getByRole("button", { name: "读取 docs/ARCHITECTURE.md" }));
     expect(statWorkspaceFile).toHaveBeenCalledWith({ workspaceRoot: "/workspace", relativePath: "docs/ARCHITECTURE.md" });
     expect(screen.getByTestId("active-file-tab")).toHaveTextContent("docs:docs/ARCHITECTURE.md");
@@ -377,7 +377,7 @@ describe("generic tool result presentation", () => {
       </RightPanelProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: /^(工作了|查看过程)/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^过程/ }));
     await userEvent.click(screen.getByRole("button", { name: "读取 docs/ARCHITECTURE.md" }));
     expect(call).toHaveBeenCalledWith({ hostId: "server", method: "files.reference", params: { sessionId: "remote-1", path: "docs/ARCHITECTURE.md" } });
     expect(readWorkspaceFile).not.toHaveBeenCalled();

@@ -8,7 +8,7 @@
 
 - 严格按模型执行顺序展示；一条消息可含多轮思考、工具调用、编辑和最终回复，不得打乱顺序。
 - Thinking、工具行、编辑记录和普通回复共用同一左边缘（`--conversation-text-inset`），没有头像占位缩进；助手回复前不重复展示头像、产品名或模型名。
-- 运行时平铺过程；最终回复完全输出后，整个过程统一收进「工作了 X」（`ToolActivityGroup`），最终回复留在组外。没有 `Explored` 之类的子分组。
+- 运行时平铺过程；最终回复完全输出后，整个过程统一收进「过程 · N 步 · X」（`ToolActivityGroup`），最终回复留在组外。N 是工具调用次数，思考、文字和任务清单不算；没有工具调用或拿不到耗时，那一段不写；只读到半截的一轮只写「过程」。没有 `Explored` 之类的子分组。
 - 运行中的过程全部按顺序平铺，步骤再多也不收起、不限量，Space 成员标签同样。开销靠不重画压住：每来一段输出或一个新步骤，只重画内容变了的行（主会话是 `render-message.tsx` 的 `MessageFlowItem`，Space 是 `SpaceStream.tsx` 的 `MessageRow`）。没落盘的消息块每次都是新对象，所以比内容，不比引用。
 - 重新展开过程后，Thinking 和每个工具详情都从收起开始（包括失败的 Bash），用户可逐项展开，普通重渲染不覆盖手动选择。
 - 工具行和 Thinking 保持文本流感：纯文本行、不用图标（Web Search 也没有）、不用边框卡片，靠排版和留白分层，像执行日志而不是功能卡片。
@@ -19,7 +19,7 @@
 
 | 对象 | 字号 / 行高 | 字重与颜色 |
 | --- | --- | --- |
-| 工具行、Thinking 标题、「工作了 X」 | 13px / 20px | 400；动作 muted，目标与元数据 faint；Thinking 标题 faint |
+| 工具行、Thinking 标题、「过程 · N 步 · X」 | 13px / 20px | 400；动作 muted，目标与元数据 faint；Thinking 标题 faint |
 | 助手回复正文 | 15px / 1.7（`--text-act-base`） | 主文字色，语义强调保留 |
 | 用户消息 | 15px / 1.625 | 400，主文字色；与助手正文同字号 |
 | 展开的思考内容 | 13px / 1.625 | UI 字体，muted，保留原始换行与空行 |
@@ -172,7 +172,7 @@
 ## 子 Agent 与其他消息块
 
 - `agent` 块是主消息流里可点击的单行入口（高 34px：头像、任务名、类型、「后台」、状态，不显示模型和最新活动），点击在右侧「子 Agent」面板打开详情，不在主流内展开 transcript；规则见子 Agent 规范。组件只消费 `MessageBlock.kind === "agent"` 字段，不解析 raw args 或磁盘路径。
-- 子智能体来信是来信卡片（`SubagentMessageCard`），头部同 `agent` 单行卡片，正文直接显示；本轮结束后不收进「工作了 X」，排在过程组后、最终回复前。
+- 子智能体来信是来信卡片（`SubagentMessageCard`），头部同 `agent` 单行卡片，正文直接显示；本轮结束后不收进「过程 · N 步 · X」，排在过程组后、最终回复前。
 - Todo、通知、来信、压缩分隔线和错误块独立呈现。分轮时跳过子智能体完成通知，按视图选项隐藏 Space 通知。`agent_message` 由 `SubagentMessageCard` 单独显示。其余通知用 `BackgroundNoticeRow`，包括 Bash、PowerShell、Agent、插件修改、评估和可见的 Space 通知。
 
 ## 运行中态

@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@actspace/shared";
+import { STEP_KINDS, type MessageBlock } from "@actspace/shared";
 import { sliceWholeChars } from "@actspace/shared/runtime-v2";
 import type { ConversationTurnNavigationItem } from "../ConversationTurnRail";
 
@@ -21,23 +21,6 @@ export type ConversationTurn = {
 export function isSubagentCompletionNotice(message: BackgroundNoticeBlock): boolean {
   return message.taskKind === "subagent";
 }
-
-const TOOL_LOG_MESSAGE_KINDS = new Set<MessageBlock["kind"]>([
-  "read",
-  "search",
-  "grep",
-  "glob",
-  "web_search",
-  "deep_search",
-  "media_analysis",
-  "image_generation",
-  "directory_list",
-  "delete",
-  "present",
-  "agent",
-  "tool",
-]);
-const DIFF_MESSAGE_KINDS = new Set<MessageBlock["kind"]>(["edit_diff", "write_diff"]);
 
 /** Space 通知（信、结果通知、外部消息被收信会话读到）：Space 的标签里由消息流里的行代替，不再画成这一轮的开头。 */
 export function isSpaceNotice(message: MessageBlock): message is BackgroundNoticeBlock {
@@ -109,16 +92,9 @@ export function groupMessagesIntoTurns(messages: MessageBlock[], options: GroupT
   return turns;
 }
 
-// 工具活动组：哪些消息算「过程行」（thinking + 工具 + diff），有它才把过程聚合成活动组。
-const WORK_TOOL_LIKE_KINDS = new Set<MessageBlock["kind"]>([
-  ...TOOL_LOG_MESSAGE_KINDS,
-  ...DIFF_MESSAGE_KINDS,
-  "thinking",
-  "bash",
-]);
-
+/** 有思考或工具调用，才把过程聚合成活动组。 */
 export function hasToolLikeItem(messages: MessageBlock[]): boolean {
-  return messages.some((message) => WORK_TOOL_LIKE_KINDS.has(message.kind));
+  return messages.some((message) => message.kind === "thinking" || STEP_KINDS.has(message.kind));
 }
 
 /** 放在轮次末尾的消息：运行失败的错误、插件修改的结果行。 */

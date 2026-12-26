@@ -1,15 +1,15 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { formatWorkedDuration } from "./workedDuration";
+import { formatProcessLabel } from "@actspace/shared";
 
 /**
  * 工具活动组：把一个 turn 内连续的 thinking / 工具 / 工具间旁白 content 聚合展示。
  *
  * - running：全部过程行按顺序平铺，不收起、不限量，也不做固定高度滚动视口。
- * - done：塌缩成单行 `Worked for Xs`，默认折叠，点击展开完整过程。最终回复由父组件渲染在折叠块外。
+ * - done：塌缩成单行 「过程 · N 步 · X」，默认折叠，点击展开完整过程。最终回复由父组件渲染在折叠块外。
  *
- * 折叠交互与子 Agent transcript panel 同源，共用 `formatWorkedDuration` 文案。
+ * 折叠交互与子 Agent transcript panel 同源，共用 `formatProcessLabel` 文案。
  */
 
 const RUNNING_FLOW_CLASS = "message-flow flex flex-col";
@@ -35,6 +35,7 @@ function FoldToggle({ expanded, onToggle, quiet = false, children }: { expanded:
 export function ToolActivityGroup({
   running,
   durationMs,
+  steps,
   label,
   open,
   onToggle,
@@ -43,7 +44,9 @@ export function ToolActivityGroup({
 }: {
   running: boolean;
   durationMs?: number;
-  /** 折叠头文字；缺省是「工作了 X」。 */
+  /** 工具调用次数；只读到半轮时不给。 */
+  steps?: number;
+  /** 折叠头文字；缺省是「过程 · N 步 · X」。 */
   label?: string;
   /** 展开状态由外面管（Space 消息流要在定位时展开）；缺省自己管。 */
   open?: boolean;
@@ -61,7 +64,7 @@ export function ToolActivityGroup({
 
   return (
     <div className={DONE_GROUP_CLASS}>
-      <FoldToggle expanded={expanded} quiet={quietChevron} onToggle={onToggle ?? (() => setOwn((value) => !value))}>{label ?? formatWorkedDuration(durationMs)}</FoldToggle>
+      <FoldToggle expanded={expanded} quiet={quietChevron} onToggle={onToggle ?? (() => setOwn((value) => !value))}>{label ?? formatProcessLabel(steps, durationMs)}</FoldToggle>
       {expanded ? <div className={DONE_FLOW_CLASS}>{children}</div> : null}
     </div>
   );

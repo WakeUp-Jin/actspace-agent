@@ -22,7 +22,7 @@ it("shows a successful report as body text instead of a tool line", () => {
 
 it("keeps the report outside the folded process", () => {
   view([user, report(), read, reply]);
-  expect(screen.getByRole("button", { name: /查看过程|工作了/ })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: /^过程/ })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByText("首页已经改好了。")).toBeVisible();
 });
 

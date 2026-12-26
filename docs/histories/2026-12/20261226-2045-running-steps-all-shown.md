@@ -8,16 +8,19 @@
 
 ### 📥 User Query
 
+> 「工作了 X」不喜欢，换一个称呼；按推荐的「过程 · 23 步 · 1 分 20 秒」来。
+>
 > 工具执行的链路只显示那么几行，其他的缩到里面去，不喜欢这个折叠。平铺步骤的只有正在跑的这一轮，最终回复出来之后它依旧会收起来。
 
 ### 🛠 Changes Overview
 
-**Scope:** `apps/desktop` renderer、`scripts/perf-guards.json`、`docs`
+**Scope:** `apps/desktop` renderer、`apps/web`、`packages/util/shared`、`scripts/perf-guards.json`、`docs`
 
 **Key Actions:**
 
 - **去掉「更早的 N 步」**：主会话、侧边对话、子 Agent 面板和 Space 成员标签，运行中的步骤全部按顺序平铺。结束后收成一行不变。
 - **没变的行不重画**：`renderMessageList` 的每一行单独成组件，按内容比。没落盘的块每来一段输出都会重新生成一遍，`createdAt` 也跟着变，比引用没有用。比较函数 `sameShallow` 从 `space-timeline.ts` 挪到 `conversation/same-shallow.ts` 共用。
+- **收起行改名**（用户选定）：「工作了 X」改为「过程 · N 步 · X」。步数只数工具调用，思考、文字、任务清单不算；只读到半截的一轮写不出完整步数，只显示「过程」。文案和数法在 `@actspace/shared` 的 `formatProcessLabel`、`countSteps`，桌面端、Space、手机端共用。
 - **守卫替换（放宽，用户已同意）**：`running-process-rows-bounded` 换成 `running-process-rows-not-redrawn`。
 
 ### 🧠 Design Intent (Why)

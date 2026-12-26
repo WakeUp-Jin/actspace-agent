@@ -1,6 +1,6 @@
 // Space 消息流的纯函数（front-space-消息流收敛.md）：把每一轮拆成条目，按真实时间和 Space 事件穿插，
 // 再按两档收起。不碰 store，不依赖 React。
-import { SPACE_MESSAGE_PREVIEW_CHARS, hasReadableText, repeatsReport, type MessageBlock, type SpaceMessageFlow, type SpaceParty } from "@actspace/shared";
+import { SPACE_MESSAGE_PREVIEW_CHARS, countSteps, hasReadableText, repeatsReport, type MessageBlock, type SpaceMessageFlow, type SpaceParty } from "@actspace/shared";
 import { sameShallow } from "../../conversation/same-shallow";
 import { hasToolLikeItem, workDurationMs, type AssistantMessageBlock, type ConversationTurn } from "../../conversation/turns";
 import { COORD_TAB, partyKey, type SpaceEvent, type TabKey } from "../model/space-selectors";
@@ -59,7 +59,7 @@ export type ViewItem =
   | (Base & { readonly kind: "dispatches"; readonly items: readonly DispatchItem[] })
   | (Base & { readonly kind: "joins"; readonly items: readonly JoinItem[] })
   | (Base & { readonly kind: "process-group"; readonly items: readonly ProcessItem[]; readonly label: string })
-  | (Base & { readonly kind: "worked"; readonly items: readonly FlatItem[]; readonly durationMs: number | undefined })
+  | (Base & { readonly kind: "worked"; readonly items: readonly FlatItem[]; readonly durationMs: number | undefined; readonly steps: number })
   | (Base & { readonly kind: "fold"; readonly items: readonly FlatItem[]; readonly summary: FoldSummary; readonly unsent: readonly TrafficItem[] });
 
 // ---------- 一轮拆成条目 ----------
@@ -545,7 +545,7 @@ function groupProcess(items: readonly Folded[]): Folded[] {
   return result;
 }
 
-/** 「均衡」的成员标签：结束了的一轮，第一步到最后一步之间收成「工作了 X」。 */
+/** 「均衡」的成员标签：结束了的一轮，第一步到最后一步之间收成「过程 · N 步 · X」。 */
 function collapseWorked(items: readonly FlatItem[], turns: TurnCache): Folded[] {
   const ranges = new Map<string, { first: number; last: number }>();
   items.forEach((item, index) => {
@@ -563,7 +563,7 @@ function collapseWorked(items: readonly FlatItem[], turns: TurnCache): Folded[] 
     if (!range || !hasToolLikeItem(process)) { result.push(items[index] as FlatItem); continue; }
     const first = items[index] as ProcessItem;
     const reply = items.slice(range.last + 1).find((item): item is ReportItem => item.kind === "report" && item.turnId === first.turnId);
-    result.push({ kind: "worked", key: `worked:${first.turnId}`, at: first.at, items: slice, durationMs: workDurationMs(process, reply ? [reply.message] : []) });
+    result.push({ kind: "worked", key: `worked:${first.turnId}`, at: first.at, items: slice, steps: countSteps(process), durationMs: workDurationMs(process, reply ? [reply.message] : []) });
     index = range.last;
   }
   return result;

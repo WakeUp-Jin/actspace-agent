@@ -85,7 +85,7 @@ function Report({ item, context }: { item: Extract<FlatItem, { kind: "report" }>
   );
 }
 
-/** 过程收起行：「均衡」里连续的几步，或成员一轮结束后的「工作了 X」。 */
+/** 过程收起行：「均衡」里连续的几步，或成员一轮结束后的「过程 · N 步 · X」。 */
 function Group({ item, context }: { item: Extract<ViewItem, { kind: "process-group" | "worked" }>; context: StreamContext }) {
   const [open, toggle] = useOpen(item.key);
   return (
@@ -94,7 +94,7 @@ function Group({ item, context }: { item: Extract<ViewItem, { kind: "process-gro
       quietChevron
       open={open}
       onToggle={toggle}
-      {...(item.kind === "worked" ? { durationMs: item.durationMs } : { label: item.label || undefined })}
+      {...(item.kind === "worked" ? { durationMs: item.durationMs, steps: item.steps } : { label: item.label || undefined })}
     >
       {open ? <StreamItems items={item.items} context={context} /> : null}
     </ToolActivityGroup>
