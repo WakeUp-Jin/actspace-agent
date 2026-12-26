@@ -40,7 +40,7 @@ Context 不是新的存储格式：对话直接用 Session 的 Surface 视图，
 
 **同一会话只有以下六种变化允许改写系统提示词或工具清单。** 其余请求的内容和顺序必须逐字节一致，包括工具说明、参数结构和模型事实。
 
-1. `AGENTS.md` 或 `CLAUDE.md` 规则文件变化。
+1. `AGENTS.md` 或 `CLAUDE.md` 规则文件变化，包括会话所在 Space 的指令（`spaces/<spaceId>/AGENTS.md`）被用户改了。
 2. Skill 目录或正文文件变化。仅改变本轮选择不算。
 3. 切换模式。
 4. 安装、启停插件或修改插件设置。插件变更生效后（含自写插件和原地启用工具），下一步就使用更新后的工具清单。`disabledTools`、搜索来源和[深度搜索与文档解析](../tool-system/agent-deep-search-and-document-parsing.md#5-对模型可见的机制)开关也在同一 Turn 的下一步生效。英语学习目标从下一个 Turn 生效。`web_search`、`generate_image`、`deep_search` 和 `read_document` 按开关、模式和作用域列出，调用时才检查当前凭据。
@@ -73,7 +73,7 @@ Agent Loop 在每个 Step 开始时根据当前注册、开关和作用域生成
 | `system` | `context-system` | 0 | 基本系统提示段 | 见表下 |
 | `runtime` | `context-runtime` | 10 | 模型事实与 `runtime-state` 尾部补充 | 见表下 |
 | `background-tasks` | `context-background-tasks` | 15 | 一条后台任务清单补充；只给主 Agent | 每个 Turn 一次 |
-| `rules` | `context-rules` | 20 | 用户规则、工作区规则 | 见表下 |
+| `rules` | `context-rules` | 20 | 用户规则、Space 指令、工作区规则 | 见表下 |
 | `skills` | `context-skills` | 30 | 系统提示词里的目录、随用户消息追加的已选正文 | 见表下 |
 | `conversation` | `context-conversation` | 40 | 对话 | 对话版本号变化 |
 | `tools` | `context-tools` | 50 | 工具清单 | 工具定义变化 |
@@ -94,7 +94,8 @@ Agent Loop 在每个 Step 开始时根据当前注册、开关和作用域生成
 规则与 Skill 的加载边界：
 
 - Agent 和 Plan 模式读两条规则链，全局在前、项目在后：全局链是 `<主目录>/AGENTS.md` 和 `~/.agents/AGENTS.md`；项目链从工作区所在 git 根读到工作区目录，每层读 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md`，内容相同的只留一份，每条链合计最多 64 KB，超出后后面的文件不读；提示放在 `RuntimePromptSource.notices`，目前界面上没有展示位置，看不到。不读 `~/.claude/CLAUDE.md`。每个文件是一个独立的上下文来源。具体规则见[目录布局设计](../core-directory-layout.md)第 5 节。不在读文件或编辑文件之后再去发现更深层目录的规则，那属于[渐进式披露](agent-progressive-disclosure.md)。
-- Chat 模式只带全局链，不带项目规则、Skill、工作区事实和脚本说明。
+- 会话属于某个 Space 时（本机的协调 Agent 和本机成员），全局链之后、项目链之前多一条规则 `host/space-instructions`：这个 Space 的指令，文件是 `<主目录>/spaces/<spaceId>/AGENTS.md`。它和别的规则文件是同一种上下文：同一个来源（`context-rules`）、同样的段结构和 `provenance.path`，所以轨迹和上下文面板不用为它另做展示。内容不从磁盘读：Host 的 prompt port 收到会话 id，向 Space 服务要内存里的那份，再用 `withSpaceInstructions` 插进规则列表；空内容或和别的规则重复时不加。服务器成员和外部引擎成员没有这条规则，它们的指令随 Space 信息发过去，见 [Space 与协调 Agent](../多智能体协作/agent-space-V1-03-Space与协调Agent.md) 第 2.1 节。
+- Chat 模式只带全局链和 Space 指令，不带项目规则、Skill、工作区事实和脚本说明。
 - 每个新 Turn 重新读一次，不监听文件。Turn 中途改了规则，下一个 Turn 生效。
 
 ## 补充与临时插槽
