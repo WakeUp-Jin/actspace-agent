@@ -4,6 +4,7 @@ import { Select } from "../../ui/Select";
 import { SettingTag, SettingsInput } from "../SettingsPrimitives";
 import { CommandBlock } from "./CommandBlock";
 import { ConnectedResult } from "./ConnectedResult";
+import { HostField } from "./host-form";
 import { HostPairingProgress } from "./HostPairingProgress";
 import { RouteSegment } from "./RouteSegment";
 import { useAddServer } from "./use-add-server";
@@ -38,9 +39,11 @@ export type AddServerPanelProps = {
   onCreateSession?: (hostId: string) => void;
 };
 
-const STEP_LABEL_CLASS = "mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-action text-act-xs font-semibold text-on-action";
-const LABEL_CLASS = "block space-y-1.5 text-act-sm text-text-main";
-const ROUTE_LABEL_CLASS = "block text-act-sm font-medium text-text-main";
+// 步骤列宽 8px、间距 12px，和服务器行里「状态点 + 名字」的缩进一样，两组的文字落在同一条竖线上。
+const STEP_CLASS = "grid grid-cols-[8px_minmax(0,1fr)] gap-3 py-4";
+const STEP_NUMBER_CLASS = "text-act-sm leading-snug tabular-nums text-text-faint";
+const STEP_TITLE_CLASS = "text-act-sm font-medium leading-snug text-text-main";
+const ERROR_CLASS = "max-w-[62ch] text-act-xs leading-relaxed text-on-danger";
 
 /** 添加服务器：①在本机仓库目录运行部署命令，②粘贴连接码。设计见 front-设置页规范 §9。 */
 export function AddServerPanel({
@@ -59,31 +62,29 @@ export function AddServerPanel({
 
   return (
     <div className="divide-y divide-line/60">
-      <div className="grid grid-cols-[22px_minmax(0,1fr)] gap-3 py-4">
-        <span className={STEP_LABEL_CLASS}>1</span>
+      <div className={STEP_CLASS}>
+        <span aria-hidden="true" className={STEP_NUMBER_CLASS}>1</span>
         <div className="min-w-0 space-y-3">
-          <h4 className="text-act-sm font-semibold text-text-main">在本机仓库目录运行</h4>
+          <h4 className={STEP_TITLE_CLASS}>在本机仓库目录运行</h4>
           {add.deployOptions.length > 0 ? (
-            <label className={LABEL_CLASS}>
-              <span>服务器</span>
+            <HostField label="服务器">
               <Select
-                ariaLabel="服务器" className="w-full max-w-72" value={add.deployHost} onValueChange={add.setDeployHost}
+                ariaLabel="服务器" variant="quiet" className="-ml-2 max-w-full" value={add.deployHost} onValueChange={add.setDeployHost}
                 options={add.deployOptions.map((entry) => ({ value: entry.alias, label: sshHostOptionLabel(entry) }))}
               />
-            </label>
+            </HostField>
           ) : (
-            <label className={LABEL_CLASS}>
-              <span>SSH 主机</span>
+            <HostField input label="SSH 主机">
               <SettingsInput width="md" mono autoComplete="off" autoCapitalize="off" value={add.deployHost} onChange={(event) => add.setDeployHost(event.target.value)} />
-            </label>
+            </HostField>
           )}
           <CommandBlock command={deployCommand(add.deployHost)} />
         </div>
       </div>
-      <form className="grid grid-cols-[22px_minmax(0,1fr)] gap-3 py-4" onSubmit={(event) => { event.preventDefault(); add.submit(); }}>
-        <span className={STEP_LABEL_CLASS}>2</span>
+      <form className={STEP_CLASS} onSubmit={(event) => { event.preventDefault(); add.submit(); }}>
+        <span aria-hidden="true" className={STEP_NUMBER_CLASS}>2</span>
         <div className="min-w-0 space-y-3">
-          <h4 className="text-act-sm font-semibold text-text-main">粘贴连接码</h4>
+          <h4 className={STEP_TITLE_CLASS}>粘贴连接码</h4>
           {!added ? (
             <>
               <div className="space-y-1.5">
@@ -100,11 +101,11 @@ export function AddServerPanel({
                   ) : null}
                 </div>
                 {add.bad ? (
-                  <p role="alert" className="text-act-xs text-on-danger">连接码无效，请粘贴服务器上打印的以 actspace:// 或 actspace+ssh:// 开头的整行。</p>
+                  <p role="alert" className={ERROR_CLASS}>连接码无效，请粘贴服务器上打印的以 actspace:// 或 actspace+ssh:// 开头的整行。</p>
                 ) : info ? (
                   <div className="flex flex-wrap items-center gap-1.5 text-act-xs" aria-label="解析结果">
                     <span className="text-text-faint">{info.kind === "ssh" ? "SSH 主机" : "地址"}</span>
-                    <span className={add.needOverride ? "font-mono font-medium text-warning" : "font-mono font-medium text-text-main"}>
+                    <span className={add.needOverride ? "font-mono text-warning" : "font-mono text-text-main"}>
                       {info.kind === "ssh" ? `${info.alias}:${info.port}` : info.address}
                     </span>
                     {add.needOverride ? <SettingTag tone="warn">内网</SettingTag> : null}
@@ -113,40 +114,44 @@ export function AddServerPanel({
               </div>
 
               {showRoute ? (
-                <div className="space-y-2">
-                  <span className={ROUTE_LABEL_CLASS}>连接方式</span>
-                  <RouteSegment
-                    route={add.route} onChange={add.setRoute} disabled={busy}
-                    directDisabled={info!.kind === "ssh"}
-                    directTag={routePortLabel(info!.port)}
-                    sshTag={routeSshLabel(add.route === "ssh", add.sshAlias)}
-                  />
-                  {add.route === "ssh" ? (
-                    <Select
-                      ariaLabel="SSH 主机" disabled={busy} className="w-full max-w-72" value={add.sshAlias} onValueChange={add.setSshAlias}
-                      options={sshHostSelectOptions(sshHosts, add.sshAlias).map((entry) => ({ value: entry.alias, label: sshHostOptionLabel(entry) }))}
+                <div className="space-y-1">
+                  <HostField label="连接方式">
+                    <RouteSegment
+                      route={add.route} onChange={add.setRoute} disabled={busy}
+                      directDisabled={info!.kind === "ssh"}
+                      directTag={routePortLabel(info!.port)}
+                      sshTag={routeSshLabel(add.route === "ssh", add.sshAlias)}
                     />
+                  </HostField>
+                  {add.route === "ssh" ? (
+                    <HostField label="SSH 主机">
+                      <Select
+                        ariaLabel="SSH 主机" variant="quiet" disabled={busy} className="-ml-2 max-w-full" value={add.sshAlias} onValueChange={add.setSshAlias}
+                        options={sshHostSelectOptions(sshHosts, add.sshAlias).map((entry) => ({ value: entry.alias, label: sshHostOptionLabel(entry) }))}
+                      />
+                    </HostField>
                   ) : null}
                 </div>
               ) : null}
 
               {add.needOverride ? (
-                <label className={LABEL_CLASS}>
-                  <span>公网地址</span>
-                  <SettingsInput
-                    width="full" mono autoComplete="off" autoCapitalize="off" disabled={busy}
-                    placeholder={info && info.kind === "direct" ? info.host : ""} value={add.override}
-                    invalid={!add.overrideOk} onChange={(event) => add.setOverride(event.target.value)}
-                  />
-                  {!add.overrideOk ? <p role="alert" className="text-act-xs text-on-danger">只填主机，不带端口和路径。</p> : null}
-                </label>
+                <div className="space-y-1">
+                  <HostField input label="公网地址">
+                    <SettingsInput
+                      width="full" mono autoComplete="off" autoCapitalize="off" disabled={busy}
+                      placeholder={info && info.kind === "direct" ? info.host : ""} value={add.override}
+                      invalid={!add.overrideOk} onChange={(event) => add.setOverride(event.target.value)}
+                    />
+                  </HostField>
+                  {!add.overrideOk ? <p role="alert" className={ERROR_CLASS}>只填主机，不带端口和路径。</p> : null}
+                </div>
               ) : null}
 
               {progress ? <HostPairingProgress progress={progressForDisplay!} tickMs={add.pairing.tickMs} /> : null}
 
               {portFail ? (
                 <>
-                  <p role="alert" className="rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-on-danger">{portFailMessage(add.directAddress)}</p>
+                  <p role="alert" className={ERROR_CLASS}>{portFailMessage(add.directAddress)}</p>
                   <div className="flex items-center gap-2">
                     <Button variant="secondary" onClick={add.cancelFail}>取消</Button>
                     <Button variant="primary" onClick={add.submit}>重试</Button>
@@ -156,9 +161,9 @@ export function AddServerPanel({
 
               {expiredOrUsed ? (
                 <>
-                  <p role="alert" className="rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-on-danger">{EXPIRED_OR_USED_CODE_MESSAGE}</p>
+                  <p role="alert" className={ERROR_CLASS}>{EXPIRED_OR_USED_CODE_MESSAGE}</p>
                   <div className="space-y-1.5">
-                    <span className={ROUTE_LABEL_CLASS}>在服务器上运行</span>
+                    <span className="block text-act-xs text-text-faint">在服务器上运行</span>
                     <CommandBlock command={PAIR_AGAIN_COMMAND} />
                   </div>
                   <div className="flex items-center gap-2">
@@ -186,7 +191,7 @@ export function AddServerPanel({
               onCreateSession={() => onCreateSession(added.hostId)}
             />
           )}
-          {shownError ? <p role="alert" className="text-act-sm text-on-danger">{shownError}</p> : null}
+          {shownError ? <p role="alert" className={ERROR_CLASS}>{shownError}</p> : null}
           {added ? <div className="flex items-center gap-2"><Button variant="primary" onClick={onDone}>完成</Button></div> : null}
         </div>
       </form>

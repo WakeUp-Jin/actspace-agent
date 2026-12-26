@@ -73,7 +73,7 @@ export function HostConnectionsSettings({ onCreateHostSession, expandHostId = nu
         {!showAdd ? (
           <PlainButton
             onClick={() => setAdding(true)}
-            className="flex min-h-10 w-full items-center gap-2 text-act-sm text-text-muted transition-colors hover:text-text-main"
+            className="flex min-h-10 w-full items-center gap-2 text-act-xs text-text-faint transition-colors duration-(--motion-fast) hover:text-text-main"
           >
             <Plus size={14} aria-hidden="true" />
             添加服务器
@@ -83,7 +83,7 @@ export function HostConnectionsSettings({ onCreateHostSession, expandHostId = nu
       {showAdd ? (
         <SettingGroup
           title="添加服务器"
-          action={hosts.length > 0 ? <Button variant="ghost" onClick={() => setAdding(false)}>收起</Button> : null}
+          action={hosts.length > 0 ? <Button variant="ghost" className="-mr-2" onClick={() => setAdding(false)}>收起</Button> : null}
         >
           <AddServerPanel
             sshHosts={sshHosts}

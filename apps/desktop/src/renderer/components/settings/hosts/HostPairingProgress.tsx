@@ -21,7 +21,7 @@ export function HostPairingProgress({ progress, tickMs }: { progress: Progress; 
   const waiting = progress.state === "running";
   return (
     <div className="space-y-3">
-      <ol aria-label="连接步骤" className="space-y-2 text-act-sm">
+      <ol aria-label="连接步骤" className="max-w-72 space-y-2 text-act-sm">
         {steps.map((step, index) => {
           const done = index < current || progress.state === "completed";
           const running = index === current && waiting;
@@ -38,8 +38,8 @@ export function HostPairingProgress({ progress, tickMs }: { progress: Progress; 
           );
         })}
       </ol>
-      {waiting && (progress.elapsedMs[current] ?? 0) + tickMs >= 8000 ? <p role="status" className="rounded-act-md bg-warning-soft px-3 py-2 text-act-sm text-on-warning">{steps[current]!.hint}</p> : null}
-      {error ? <p role={progress.state === "failed" ? "alert" : "status"} className={cn("rounded-act-md px-3 py-2 text-act-sm", progress.state === "failed" ? "bg-danger-soft text-on-danger" : "bg-surface-subtle text-text-muted")}>{error}</p> : null}
+      {waiting && (progress.elapsedMs[current] ?? 0) + tickMs >= 8000 ? <p role="status" className="max-w-[62ch] text-act-xs leading-relaxed text-warning">{steps[current]!.hint}</p> : null}
+      {error ? <p role={progress.state === "failed" ? "alert" : "status"} className={cn("max-w-[62ch] text-act-xs leading-relaxed", progress.state === "failed" ? "text-on-danger" : "text-text-muted")}>{error}</p> : null}
     </div>
   );
 }
