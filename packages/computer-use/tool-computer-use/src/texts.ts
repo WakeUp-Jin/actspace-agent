@@ -15,5 +15,8 @@ export const TEXTS = [
   { id: "message/computer-use/background", text: "Background control requires an isolated target while the user works in another app. Wait for the user to resume, then request a fresh screenshot. Never activate the target or change modes.", variables: [], resident: false, owner },
   { id: "message/computer-use/limit", text: "The screenshot exceeds the image limit. Ask the user to reduce the window size.", variables: [], resident: false, owner },
   { id: "message/computer-use/observe", text: "Do not repeat the input. Take a fresh screenshot before deciding what to do.", variables: [], resident: false, owner },
+  { id: "message/computer-use/restart", text: "The running app differs from the installed version. Ask the user to save work, quit and reopen that app. Never quit it yourself.", variables: [], resident: false, owner },
+  { id: "message/computer-use/missing", text: "No unique installed app matched. Ask the user to confirm the exact name or open the intended app.", variables: [], resident: false, owner },
+  { id: "message/computer-use/window", text: "No visible window appeared. Ask the user to restore one window on the current desktop and switch back to ActSpace before retrying. Do not repeat the launch.", variables: [], resident: false, owner },
   { id: "message/computer-use/stop", text: "Stop. Do not use another tool to bypass this restriction.", variables: [], resident: false, owner },
 ] as const satisfies readonly ContextTextRegistration[];

@@ -25,6 +25,9 @@ function adviceId(code: ComputerUseErrorCode, delivery: ComputerUseDelivery) {
     case "vision_required": return "message/computer-use/vision";
     case "frame_unavailable": return "message/computer-use/unavailable";
     case "invalid_action": return "message/computer-use/invalid";
+    case "application_changed": return "message/computer-use/restart";
+    case "application_not_found": return "message/computer-use/missing";
+    case "window_unavailable": return "message/computer-use/window";
     case "image_limit": return "message/computer-use/limit";
     case "target_in_use": case "background_unavailable": return "message/computer-use/background";
     case "out_of_bounds": case "stale_frame": case "capture_failed": case "input_failed":

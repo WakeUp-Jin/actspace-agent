@@ -8,7 +8,7 @@ export type ComputerUsePermissionsInput = { readonly request?: ComputerUseSystem
 export type ComputerUseResetApplicationsInput = Readonly<Record<string, never>>;
 export type ComputerUseApplicationRequestInput = ComputerUseSessionInput & { readonly requestId: string };
 export type ComputerUseDecideApplicationInput = ComputerUseApplicationRequestInput & {
-  readonly decision: "always" | "choose" | "deny";
+  readonly decision: "always" | "choose" | "open" | "deny";
   readonly windowIndex?: number;
 };
 
@@ -57,8 +57,9 @@ export function isComputerUseApplicationRequestInput(value: unknown): value is C
 
 export function isComputerUseDecideApplicationInput(value: unknown): value is ComputerUseDecideApplicationInput {
   if (!hasRequest(value) || !("decision" in value) || !Object.hasOwn(value, "decision")) return false;
-  if (value.decision !== "always" && value.decision !== "choose" && value.decision !== "deny") return false;
+  if (value.decision !== "always" && value.decision !== "choose" && value.decision !== "open" && value.decision !== "deny") return false;
   if (!("windowIndex" in value)) return Object.keys(value).length === 3;
+  if (value.decision === "open") return false;
   const index = value.windowIndex;
   return Object.hasOwn(value, "windowIndex") && Object.keys(value).length === 4 &&
     typeof index === "number" && Number.isInteger(index) && index >= 0 && index < 32;

@@ -549,3 +549,28 @@ it("never opens a picker or uses foreground when a direct bind fails", async () 
     expect(helper.requests.map(request => request.op)).toEqual(["bind"]);
   }
 });
+
+it("distinguishes an installed target with no window and a running app that must restart", async () => {
+  const helper = new Helper();
+  const pending = provider.resolveApplication!("Mole", signal);
+  const application = { id: applicationId, name: "Mole", windows: [], needsOpen: true };
+  helper.reply({ id: 1, application });
+  await expect(pending).resolves.toEqual(application);
+  const chrome = new Helper();
+  const read = provider.resolveApplication!("Chrome", signal);
+  chrome.reply({ id: 1, code: "application_changed", delivery: "not_sent" });
+  await expect(read).rejects.toMatchObject({ code: "application_changed" });
+});
+
+it("binds open replies to the approved identity and requires real windows", async () => {
+  for (const result of ["changed", "empty", "ok"]) {
+    const helper = new Helper();
+    const pending = provider.openApplication!("Mole", applicationId, signal);
+    expect(helper.requests).toEqual([{ id: 1, op: "open", application: "Mole", applicationId }]);
+    const app = { id: result === "changed" ? "9".repeat(64) : applicationId, name: "Mole",
+      ...(result === "empty" ? { needsOpen: true, windows: [] } : { windows: [{ id: windowId, title: "Mole" }] }) };
+    helper.reply({ id: 1, application: app });
+    if (result === "ok") await expect(pending).resolves.toEqual(app);
+    else await expect(pending).rejects.toMatchObject({ code: "target_lost" });
+  }
+});
