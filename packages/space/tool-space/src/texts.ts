@@ -71,7 +71,9 @@ export const DRAFTS = {
   send_file: SEND_FILE_TO_SERVER_DESCRIPTION,
   session_history: HISTORY_TOOL_DESCRIPTION,
   context:
-    "当前 Space：{{name}}\n说明：{{instructions}}\n你在这里是：{{self}}\n成员（id: 名字 · 擅长什么）：\n{{members}}{{workspace}}",
+    "当前 Space：{{name}}\n{{instructions}}你在这里是：{{self}}\n成员（id: 名字 · 擅长什么）：\n{{members}}{{workspace}}",
+  /** The Space's AGENTS.md, for members whose system prompt does not carry it as a rule (server members, external engines). */
+  instructions: "Space 指令（所有成员都要遵守）：\n{{text}}\n",
   /** Only a Worker in its own git worktree sees this line (the second and later Workers of a git-repo Space). */
   worktree:
     "\n工作目录：你在独立的 git 工作树 {{path}} 里工作，分支 {{branch}}（基于 {{baseBranch}}）。同一个 Space 的其他成员各有自己的工作树，互不影响；你的改动只在这个分支上，要让别人用到，得提交并合并回去。",
@@ -139,6 +141,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   send_file: "tool/send_file/description",
   session_history: "tool/session_history/description",
   context: "message/space/context",
+  instructions: "message/space/instructions",
   worktree: "message/space/worktree",
   taskAssigned: "message/space/task-assigned",
   boardNotices: "message/space/board-notices",
@@ -177,6 +180,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
 });
 const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Object.freeze({
   context: ["name", "instructions", "self", "members", "workspace"],
+  instructions: ["text"],
   worktree: ["path", "branch", "baseBranch"],
   taskAssigned: ["id", "title", "detail"],
   boardNotices: ["count", "lines"],
@@ -238,7 +242,7 @@ export function renderSpaceContext(info: SpaceSessionContext, getText?: ContextT
     "context",
     {
       name: info.spaceName,
-      instructions: info.instructions,
+      instructions: info.instructions.trim() ? resolveText("instructions", { text: info.instructions.trim() }, getText) : "",
       self:
         info.role === "coordinator"
           ? resolveText("coordinatorLabel", {}, getText)

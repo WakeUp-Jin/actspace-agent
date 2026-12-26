@@ -79,7 +79,8 @@ export function createSpaceSource(
       if (!plan.active || plan.visitor || !info) return;
       if (version !== info.version) {
         version = info.version;
-        text = renderSpaceContext(info, getText);
+        // These sessions get the Space instructions as a rule in the system prompt (`host/space-instructions`), not here.
+        text = renderSpaceContext({ ...info, instructions: "" }, getText);
       }
       const id = `space-${info.role}`;
       const supplements = [
