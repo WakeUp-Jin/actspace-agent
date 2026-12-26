@@ -1,7 +1,8 @@
 // Space 消息流的纯函数（front-space-消息流收敛.md）：把每一轮拆成条目，按真实时间和 Space 事件穿插，
 // 再按两档收起。不碰 store，不依赖 React。
-import { SPACE_MESSAGE_PREVIEW_CHARS, hasReadableText, repeatsReport, type MessageBlock, type SpaceMessageFlow, type SpaceParty } from "@actspace/shared";
-import { foldedRowCount, hasToolLikeItem, workDurationMs, type AssistantMessageBlock, type ConversationTurn } from "../../conversation/turns";
+import { SPACE_MESSAGE_PREVIEW_CHARS, countSteps, hasReadableText, repeatsReport, type MessageBlock, type SpaceMessageFlow, type SpaceParty } from "@actspace/shared";
+import { sameShallow } from "../../conversation/same-shallow";
+import { hasToolLikeItem, workDurationMs, type AssistantMessageBlock, type ConversationTurn } from "../../conversation/turns";
 import { COORD_TAB, partyKey, type SpaceEvent, type TabKey } from "../model/space-selectors";
 
 /** 隔了这么久没有新内容，就在下一块前面放一条时间分隔。 */
@@ -58,9 +59,7 @@ export type ViewItem =
   | (Base & { readonly kind: "dispatches"; readonly items: readonly DispatchItem[] })
   | (Base & { readonly kind: "joins"; readonly items: readonly JoinItem[] })
   | (Base & { readonly kind: "process-group"; readonly items: readonly ProcessItem[]; readonly label: string })
-  | (Base & { readonly kind: "worked"; readonly items: readonly FlatItem[]; readonly durationMs: number | undefined })
-  /** 还在跑的一轮里更早的、已经有结果的步骤；`count` 是其中的步骤数。 */
-  | (Base & { readonly kind: "earlier"; readonly items: readonly FlatItem[]; readonly count: number })
+  | (Base & { readonly kind: "worked"; readonly items: readonly FlatItem[]; readonly durationMs: number | undefined; readonly steps: number })
   | (Base & { readonly kind: "fold"; readonly items: readonly FlatItem[]; readonly summary: FoldSummary; readonly unsent: readonly TrafficItem[] });
 
 // ---------- 一轮拆成条目 ----------
@@ -187,17 +186,6 @@ export type TurnCache = ReadonlyMap<string, TurnEntries>;
 // ---------- 流式时沿用没变的对象 ----------
 
 /** 两个平铺对象的内容是否一样；嵌套值通常是同一个引用，不是时按序列化比。 */
-function sameShallow(a: object, b: object, skip?: string): boolean {
-  if (a === b) return true;
-  const keys = Object.keys(a).filter((key) => key !== skip);
-  if (keys.length !== Object.keys(b).filter((key) => key !== skip).length) return false;
-  return keys.every((key) => {
-    const x = (a as Record<string, unknown>)[key];
-    const y = (b as Record<string, unknown>)[key];
-    return Object.is(x, y) || (typeof x === "object" && typeof y === "object" && JSON.stringify(x) === JSON.stringify(y));
-  });
-}
-
 export type StableMessages = {
   readonly list: MessageBlock[];
   /** 这一帧还没落盘的块，下一帧拿来比。 */
@@ -557,7 +545,7 @@ function groupProcess(items: readonly Folded[]): Folded[] {
   return result;
 }
 
-/** 「均衡」的成员标签：结束了的一轮，第一步到最后一步之间收成「工作了 X」。 */
+/** 「均衡」的成员标签：结束了的一轮，第一步到最后一步之间收成「过程 · N 步 · X」。 */
 function collapseWorked(items: readonly FlatItem[], turns: TurnCache): Folded[] {
   const ranges = new Map<string, { first: number; last: number }>();
   items.forEach((item, index) => {
@@ -575,49 +563,10 @@ function collapseWorked(items: readonly FlatItem[], turns: TurnCache): Folded[] 
     if (!range || !hasToolLikeItem(process)) { result.push(items[index] as FlatItem); continue; }
     const first = items[index] as ProcessItem;
     const reply = items.slice(range.last + 1).find((item): item is ReportItem => item.kind === "report" && item.turnId === first.turnId);
-    result.push({ kind: "worked", key: `worked:${first.turnId}`, at: first.at, items: slice, durationMs: workDurationMs(process, reply ? [reply.message] : []) });
+    result.push({ kind: "worked", key: `worked:${first.turnId}`, at: first.at, items: slice, steps: countSteps(process), durationMs: workDurationMs(process, reply ? [reply.message] : []) });
     index = range.last;
   }
   return result;
-}
-
-const isUnsettled = (item: Folded): boolean =>
-  (item.kind === "process" || item.kind === "block") && "status" in item.message && (item.message.status === "pending" || item.message.status === "running");
-
-/**
- * 「均衡」的成员标签：还在跑的一轮步骤很多时，只平铺最近几步，更早的、已经有结果的收成「更早的 N 步」，点开才挂上。
- * 规则和普通会话一样（`foldedRowCount`）：等审批、还在跑的那一步和它后面的都不收。只从末尾往回找这一轮，和流有多长无关。
- */
-function foldRunning(items: readonly Folded[], turns: TurnCache): readonly Folded[] {
-  let start = items.length;
-  let turnId: string | undefined;
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index] as Folded;
-    if (!("turnId" in item)) continue;
-    if (turnId === undefined) {
-      if (!turns.get(item.turnId)?.active) return items;
-      turnId = item.turnId;
-    } else if (item.turnId !== turnId) break;
-    if (item.kind === "process") start = index;
-  }
-  if (turnId === undefined || start === items.length) return items;
-  let total = 0;
-  let waiting = false;
-  // 第 n 个已经有结果的步骤之后的位置。
-  const ends: number[] = [];
-  for (let index = start; index < items.length; index += 1) {
-    const item = items[index] as Folded;
-    if (!("turnId" in item) || item.turnId !== turnId) continue;
-    waiting ||= isUnsettled(item);
-    if (item.kind !== "process") continue;
-    total += 1;
-    if (!waiting) ends.push(index + 1);
-  }
-  const count = foldedRowCount(total, ends.length);
-  if (count === 0) return items;
-  const end = ends[count - 1] as number;
-  const first = items[start] as ProcessItem;
-  return [...items.slice(0, start), { kind: "earlier", key: `earlier:${turnId}`, at: first.at, items: items.slice(start, end) as FlatItem[], count }, ...items.slice(end)];
 }
 
 /** 连续派的几件合成一组，连续加入的合成一行。 */
@@ -668,7 +617,7 @@ export function buildStream(input: {
   const flat = mergeFlat(input.turns, input.events, input.replaced);
   const collapsed: readonly Folded[] = input.mode === "detailed"
     ? flat
-    : input.coordinator ? groupProcess(foldTraffic(flat.filter((item) => item.kind !== "process" || !item.closing), input.unsent)) : foldRunning(collapseWorked(flat, input.turns), input.turns);
+    : input.coordinator ? groupProcess(foldTraffic(flat.filter((item) => item.kind !== "process" || !item.closing), input.unsent)) : collapseWorked(flat, input.turns);
   return withDividers(groupRows(collapsed));
 }
 
@@ -682,7 +631,7 @@ export function locateEvent(items: readonly ViewItem[], eventKey: string): { rea
       return row ? { domKey: row.key, open: [item.key] } : null;
     }
     if (item.kind === "joins") return item.items.some((entry) => entry.key === eventKey) ? { domKey: item.key, open: [] } : null;
-    if (item.kind === "fold" || item.kind === "worked" || item.kind === "earlier") {
+    if (item.kind === "fold" || item.kind === "worked") {
       for (const child of item.items) {
         const found = inside(child);
         if (found) return { domKey: found.domKey, open: [item.key, ...found.open] };
@@ -720,7 +669,7 @@ export const EARLIER_PAGES_PER_REQUEST = 12;
 /** 这一块属于哪一轮。Space 事件、时间分隔、跨轮的收起行不属于任何一轮。 */
 function turnOf(item: ViewItem): string | undefined {
   if ("turnId" in item) return item.turnId;
-  if (item.kind !== "worked" && item.kind !== "earlier" && item.kind !== "process-group") return undefined;
+  if (item.kind !== "worked" && item.kind !== "process-group") return undefined;
   const first = item.items[0];
   return first && "turnId" in first ? first.turnId : undefined;
 }

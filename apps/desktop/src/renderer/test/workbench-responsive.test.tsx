@@ -193,7 +193,7 @@ describe("WorkbenchLayout narrow window behavior", () => {
     expect(container.querySelector(".turn-body")).toHaveClass("min-w-0");
     expect(container.querySelector(".composer-zone")).toHaveClass("min-w-0");
 
-    await user.click(screen.getByRole("button", { name: "查看过程" }));
+    await user.click(screen.getByRole("button", { name: /^过程/ }));
     expect(screen.getByRole("button", { name: "运行" })).toBeInTheDocument();
   });
 

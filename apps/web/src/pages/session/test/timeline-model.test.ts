@@ -1,6 +1,6 @@
-import type { MessageBlock } from "@actspace/shared";
+import { countSteps, formatProcessLabel, type MessageBlock } from "@actspace/shared";
 import type { TranscriptItem } from "../../../sessions/transcript-model";
-import { buildProcessRows, formatWorkedZh, groupItemLine, groupLabel, isFailedBlock } from "../timeline-model";
+import { buildProcessRows, groupItemLine, groupLabel, isFailedBlock } from "../timeline-model";
 
 const block = (kind: string, id: string, extra: Record<string, unknown> = {}) => ({ kind, id, renderKey: `turn:r:tool:${id}`, createdAt: "2026-12-03T00:00:00.000Z", status: "completed", ...extra }) as unknown as MessageBlock;
 const item = (b: MessageBlock): TranscriptItem => ({ type: "block", key: b.id, block: b });
@@ -80,9 +80,10 @@ it("keeps not-started as not executed and outcome-unknown as its own class, neve
 });
 
 it("formats the worked time", () => {
-  expect(formatWorkedZh(134_000)).toBe("工作了 2 分 14 秒");
-  expect(formatWorkedZh(120_000)).toBe("工作了 2 分");
-  expect(formatWorkedZh(9_000)).toBe("工作了 9 秒");
-  expect(formatWorkedZh(undefined)).toBe("查看过程");
-  expect(formatWorkedZh(0)).toBe("查看过程");
+  expect(formatProcessLabel(23, 134_000)).toBe("过程 · 23 步 · 2 分 14 秒");
+  expect(formatProcessLabel(1, 120_000)).toBe("过程 · 1 步 · 2 分");
+  expect(formatProcessLabel(0, 9_000)).toBe("过程 · 9 秒");
+  expect(formatProcessLabel(3, undefined)).toBe("过程 · 3 步");
+  expect(formatProcessLabel(undefined, 0)).toBe("过程");
+  expect(countSteps((["thinking", "assistant", "todo", "bash", "read", "edit_diff", "agent"] as const).map(kind => ({ kind }) as MessageBlock))).toBe(4);
 });

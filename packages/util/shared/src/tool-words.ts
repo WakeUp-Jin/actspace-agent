@@ -2,6 +2,7 @@
  * 消息流工具行的中文用词（front-中间消息区规范.md「工具行用词」）。桌面端、侧边对话、子 Agent 面板和手机端共用。
  * 行上的字由预览的结构化字段生成；这里只管动词、终态写法和几种固定拼法。
  */
+import type { MessageBlock } from "./session/message-block";
 
 /** 模型还没有首个输出时的等待提示。 */
 export const MODEL_WAIT_TEXT = "正在运行";
@@ -72,8 +73,20 @@ export function formatDurationZh(totalSeconds: number): string {
   return seconds === 0 ? `${minutes} 分` : `${minutes} 分 ${seconds} 秒`;
 }
 
-/** 过程折叠头：「工作了 2 分 14 秒」；拿不到耗时时是「查看过程」。 */
-export function formatWorkedDuration(durationMs: number | undefined): string {
-  if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs <= 0) return "查看过程";
-  return `工作了 ${formatDurationZh(Math.max(1, Math.round(durationMs / 1000)))}`;
+/** 算一步的消息：每次工具调用一步。思考、文字和任务清单不算。 */
+export const STEP_KINDS: ReadonlySet<MessageBlock["kind"]> = new Set<MessageBlock["kind"]>([
+  "read", "search", "grep", "glob", "web_search", "deep_search", "media_analysis", "image_generation", "directory_list",
+  "delete", "present", "agent", "tool", "bash", "edit_diff", "write_diff",
+]);
+
+export function countSteps(messages: readonly MessageBlock[]): number {
+  return messages.reduce((count, message) => count + (STEP_KINDS.has(message.kind) ? 1 : 0), 0);
+}
+
+/** 过程折叠头：「过程 · 23 步 · 1 分 20 秒」；没有步骤、拿不到耗时的那一段不写，都没有就是「过程」。桌面端和手机端同一套。 */
+export function formatProcessLabel(steps: number | undefined, durationMs: number | undefined): string {
+  const parts = ["过程"];
+  if (steps) parts.push(`${steps} 步`);
+  if (durationMs !== undefined && Number.isFinite(durationMs) && durationMs > 0) parts.push(formatDurationZh(Math.max(1, Math.round(durationMs / 1000))));
+  return parts.join(" · ");
 }

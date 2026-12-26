@@ -223,43 +223,17 @@ describe("过程收起", () => {
     expect(shapes(build(messages, events, { tab: "fe", active: true }).items)).toEqual(["task", "process:b1", "traffic:msg:m", "process:b2", "report:回复"]);
     const done = build(messages, events, { tab: "fe" }).items;
     expect(shapes(done)).toEqual(["task", "worked(process:b1,traffic:msg:m,process:b2)", "report:回复"]);
-    expect(done.find((item) => item.kind === "worked")).toMatchObject({ durationMs: 6000 });
+    expect(done.find((item) => item.kind === "worked")).toMatchObject({ durationMs: 6000, steps: 2 });
   });
 });
 
-describe("还在跑的一轮步骤限量", () => {
-  const running = (id: string, s: number): MessageBlock => ({ kind: "bash", id, command: "ls", status: "running", createdAt: at(s) }) as unknown as MessageBlock;
-  const steps = (count: number) => Array.from({ length: count }, (_, index) => bash(`b${index}`, index + 1));
-  const member = (messages: MessageBlock[], events: SpaceEvent[] = [], mode: "balanced" | "detailed" = "balanced") =>
-    build(messages, events, { tab: "fe", active: true, mode }).items.filter((item) => item.kind !== "divider");
-
-  it("成员均衡：步骤多时更早的收成一行，最近 10 步平铺；15 步以内不收", () => {
-    const items = member([user("u", 0), ...steps(40)]);
-    expect(items.map((item) => item.kind)).toEqual(["prompt", "earlier", ...Array.from({ length: 10 }, () => "process")]);
-    expect(items[1]).toMatchObject({ kind: "earlier", count: 30, key: expect.stringMatching(/^earlier:/) });
-    expect(member([user("u", 0), ...steps(14)]).some((item) => item.kind === "earlier")).toBe(false);
-  });
-
-  it("挂在界面上的步骤行数不随这一轮的步骤数增长", () => {
-    const flat = [200, 2000].map((count) => member([user("u", 0), ...steps(count)]).filter((item) => item.kind === "process").length);
-    expect(flat).toEqual([10, 10]);
-  });
-
-  it("还在跑的那一步和它后面的不收；中途的来往跟着收进去", () => {
-    const messages = [user("u", 0), ...steps(12), running("wait", 13), ...Array.from({ length: 12 }, (_, index) => bash(`c${index}`, 20 + index))];
-    const items = member(messages, [mail("m", 3.5, { from: COORD, to: [FE] })]);
-    const earlier = items.find((item) => item.kind === "earlier");
-    expect(earlier).toMatchObject({ count: 12 });
-    expect(shape(earlier as ViewItem)).toContain("traffic:msg:m");
-    expect(shapes(items).slice(2, 4)).toEqual(["process:wait", "process:c0"]);
-    expect(locateEvent(items, "msg:m")).toEqual({ domKey: "msg:m", open: [earlier?.key] });
-  });
-
-  it("详细、协调标签、已经结束的一轮不走这条", () => {
-    const messages = [user("u", 0), ...steps(40)];
-    expect(member(messages, [], "detailed").some((item) => item.kind === "earlier")).toBe(false);
-    expect(build(messages, [], { active: true }).items.some((item) => item.kind === "earlier")).toBe(false);
-    expect(build(messages, [], { tab: "fe" }).items.some((item) => item.kind === "earlier")).toBe(false);
+describe("还在跑的一轮", () => {
+  it("成员均衡：步骤再多也全部平铺，不收起", () => {
+    const messages = [user("u", 0), ...Array.from({ length: 200 }, (_, index) => bash(`b${index}`, index + 1))];
+    const items = build(messages, [mail("m", 3.5, { from: COORD, to: [FE] })], { tab: "fe", active: true }).items.filter((item) => item.kind !== "divider");
+    expect(items.filter((item) => item.kind === "process")).toHaveLength(200);
+    expect(new Set(items.map((item) => item.kind))).toEqual(new Set(["prompt", "process", "traffic"]));
+    expect(locateEvent(items, "msg:m")).toEqual({ domKey: "msg:m", open: [] });
   });
 });
 
