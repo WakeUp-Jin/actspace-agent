@@ -2,6 +2,7 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "../../ui/Button";
 import { Select, type SelectOption } from "../../ui/Select";
 import { ROUTE_DEFAULT, ROUTE_GONE, routeHint, routeTitle } from "./channel-copy";
+import { SETTING_ROWS_CLASS } from "../SettingsPrimitives";
 import type { RouteItem } from "./channel-form-model";
 
 /** 可选项现在的状态：`waiting` 还没取（写提示），`loading` 取的路上，`error` 取失败（写原因），`ready` 取到了。 */
@@ -37,15 +38,15 @@ export function ChannelRoutes({ label, list, items, routes, spaceOptions, onChan
           </Button>
         ) : null}
       </div>
-      <div className="divide-y divide-line/60 overflow-hidden rounded-act-md border border-line bg-surface">
-        {list.status === "waiting" ? <p className="px-3 py-3 text-act-xs leading-relaxed text-text-muted">{list.text}</p> : null}
-        {list.status === "loading" && items.length === 0 ? <p role="status" className="px-3 py-3 text-act-xs text-text-faint">加载中…</p> : null}
-        {list.status === "error" ? <p role="alert" className="px-3 py-3 text-act-xs leading-relaxed text-on-danger">{list.message}</p> : null}
-        {list.status === "ready" && items.length === 0 ? <p className="px-3 py-3 text-act-xs text-text-muted">没有可以指定的{label}。</p> : null}
+      <div className={SETTING_ROWS_CLASS}>
+        {list.status === "waiting" ? <p className="py-3 text-act-xs leading-relaxed text-text-muted">{list.text}</p> : null}
+        {list.status === "loading" && items.length === 0 ? <p role="status" className="py-3 text-act-xs text-text-faint">加载中…</p> : null}
+        {list.status === "error" ? <p role="alert" className="py-3 text-act-xs leading-relaxed text-on-danger">{list.message}</p> : null}
+        {list.status === "ready" && items.length === 0 ? <p className="py-3 text-act-xs text-text-muted">没有可以指定的{label}。</p> : null}
         {items.map((item) => (
-          <div key={item.key} className="flex items-center gap-2.5 px-3 py-2 max-[600px]:flex-col max-[600px]:items-start">
+          <div key={item.key} className="flex min-h-10 items-center gap-2.5 py-1.5">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-act-sm font-medium text-text-main" title={item.label}>{item.label}</p>
+              <p className="truncate text-act-sm text-text-main" title={item.label}>{item.label}</p>
               {item.gone ? <p className="text-act-xs text-text-faint">{ROUTE_GONE}</p> : null}
             </div>
             <Select
@@ -53,7 +54,9 @@ export function ChannelRoutes({ label, list, items, routes, spaceOptions, onChan
               onValueChange={(next) => onChange(item.key, next)}
               options={options}
               ariaLabel={`${item.label} 送到`}
-              className="w-[210px] shrink-0 max-[600px]:w-full"
+              variant="quiet"
+              align="end"
+              className="-mr-2 max-w-52 shrink-0"
             />
           </div>
         ))}

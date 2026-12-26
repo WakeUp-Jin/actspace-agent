@@ -582,6 +582,8 @@ export const SettingsInput = forwardRef<
           : "h-[30px] bg-surface px-2.5 hover:border-line-strong disabled:opacity-55 disabled:hover:border-line",
         invalid ? "border-danger aria-invalid:focus-visible:border-danger aria-invalid:focus-visible:ring-danger/15" : quiet ? "border-transparent" : "border-line",
         numeric && "text-right tabular-nums",
+        // 数字框的上下箭头即使不显示也占着右边的位置，行尾的数字会和别的行对不齐。
+        numeric && quiet && "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
         mono && "font-mono text-act-xs",
         INPUT_WIDTH[width],
         className,

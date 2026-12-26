@@ -66,7 +66,7 @@ export function SearchSettings({
 
   return (
     <>
-      {writeError ? <p role="alert">{writeError}</p> : null}
+      {writeError ? <p role="alert" className="text-act-xs leading-relaxed text-on-danger">{writeError}</p> : null}
       <SettingGroup>
         <SettingRow
           title="允许联网搜索"
