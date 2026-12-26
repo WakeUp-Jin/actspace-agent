@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
-import type { ComposerAttachment, MessageBlock } from "@actspace/shared";
+import { countSteps, type ComposerAttachment, type MessageBlock } from "@actspace/shared";
 import { ResponseAnnotationPill } from "../composer/ResponseAnnotationPill";
 import { ErrorBoundary, RenderFailure } from "../ui/ErrorBoundary";
 import { BackgroundNoticeRow } from "../messages/BackgroundNoticeRow";
@@ -9,11 +9,11 @@ import { HeadingOffsetContext } from "../messages/markdown/contexts";
 import { ReplyStreamingContext, WritingReplyContext } from "../messages/reply-streaming-context";
 import { ToolActivityGroup } from "../messages/ToolActivityGroup";
 import { USER_ANNOTATIONS_ONLY_ROW_CLASS, USER_ANNOTATIONS_ROW_CLASS, UserMessage } from "../messages/UserMessage";
-import { listedMessages, renderMessageList, type SubagentOpenHandler, type ReadMessageBlock } from "./render-message";
+import { renderMessageList, type SubagentOpenHandler, type ReadMessageBlock } from "./render-message";
 import { TurnTail } from "../turn-tail/TurnTail";
 import { settleEntryAnimations, skipEntryAnimations } from "./entry-animation";
 import { TurnActions } from "./TurnActions";
-import { finalAssistantMessages, getLatestTodoMessage, hasToolLikeItem, liftSubagentMessages, settledPrefixLength, splitTurnMessages, userMessageHasBody, workDurationMs, type ConversationTurn } from "./turns";
+import { finalAssistantMessages, getLatestTodoMessage, hasToolLikeItem, liftSubagentMessages, splitTurnMessages, userMessageHasBody, workDurationMs, type ConversationTurn } from "./turns";
 import { TurnPromptEditor } from "./TurnPromptEditor";
 import { useTurnEdit } from "./turn-edit-context";
 import { cn } from "../ui/cn";
@@ -76,7 +76,7 @@ function renderProcessContent(
       key="work"
       running={isActive}
       durationMs={completeTurn ? workDurationMs(processItems, finalReply) : undefined}
-      settledRows={isActive ? settledPrefixLength(listedMessages(processItems)) : 0}
+      steps={completeTurn ? countSteps(processItems) : undefined}
     >
       {renderMessageList(processItems, onOpenSubagent, replyCompleted, onOpenReadFile, onOpenWorkspaceFile)}
     </ToolActivityGroup>,
@@ -157,7 +157,7 @@ export function TurnPrompt({
 }
 
 /**
- * 渲染一个 turn 的正文：含工具时把过程聚合进 ToolActivityGroup（执行中平铺 / 完成后 Worked for 折叠），
+ * 渲染一个 turn 的正文：含工具时把过程聚合进 ToolActivityGroup（执行中平铺 / 完成后收成「过程 · N 步 · X」），
  * 最终回复始终留在折叠组外正常渲染；没有工具时回退到原来的平铺渲染。
  */
 function renderTurnBody(

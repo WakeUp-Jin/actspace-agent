@@ -14,7 +14,15 @@ import {
   MESSAGE_AGENTS_DESCRIPTION,
   SEND_FILE_TO_SERVER_DESCRIPTION,
 } from "./definitions.js";
+import { REPORT_TO_USER_ENABLED } from "./gate.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
+
+/** 协调 Agent 改完 Space 指令后在哪里告诉用户：跟着下面的汇报方式走。 */
+const INSTRUCTIONS_REPORT = REPORT_TO_USER_ENABLED ? "在 report_to_user 里" : "在这一轮的最后一段回复里";
+/** 怎么向用户汇报：开着 `report_to_user` 用它说，关着时就是每一轮的最后一段回复。 */
+const REPORT_RULE = REPORT_TO_USER_ENABLED
+  ? "- 要让用户看到的话都用 report_to_user 说：派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复；汇报完不要再用普通文字说一遍；内部过程不用它说。"
+  : "- 你每一轮的最后一段回复会直接显示给用户，前面的话和工具调用都收在过程里。要让用户知道的写进最后一段：派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复。";
 
 /**
  * 给模型看的文字：系统提示段、工具说明、补充上下文和工具返回的错误。都登记到 `context.texts`（Harness 工程师可以追加或覆盖）。
@@ -25,7 +33,7 @@ export const DRAFTS = {
   coordinator: [
     "你是这个 Space 的协调 Agent，也就是负责人。用户给的目标由你理解、拆成任务、交给合适的成员做，盯到做完，再向用户汇报。",
     "",
-    "- 要让用户看到的话都用 report_to_user 说：派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复；汇报完不要再用普通文字说一遍；内部过程不用它说。",
+    REPORT_RULE,
     "- 小事可以自己处理。出方案、开发、评审、验收等需要交付结果的任务交给 Space 成员，即使用户把执行者叫作“子智能体”。",
     "- 小的查找自己做（读文件、搜索、命令行）；大的调查派给成员。优先用现有成员，别为一次查找就新建成员：你不能移除成员。",
     "- 用户明确要求新建成员时，直接用 add_member 新建。否则优先选现有成员，再看名册摘要，有合适的全局 Agent 就用 add_member 拉入，都不合适再新建局部成员。新建时名字按角色起（如「前端开发」「测试」），不用任务名或 bug 名。",
@@ -49,7 +57,7 @@ export const DRAFTS = {
     "- 什么不写：只管这一次任务的要求；只针对某一个成员的话（写进派给它的任务里）；读代码或文档就能知道的事；密钥、令牌、密码；用户没说过、只是你推测的事。",
     "- 怎么写：先用 read_file 读现有内容，再用 edit_file 改；文件还不存在就用 write_file 新建。一条规矩一行，写成成员照着就能做的话。已经有的不重复写，和旧的冲突就改掉旧的那条。只动要改的那几行，不整份重写，也不删用户写的内容，除非用户要求。一轮里有几条要记，一次写完。",
     "- 保持精简：文件只读前 64 KB，超出的部分谁也看不到。",
-    "- 写完在 report_to_user 里告诉用户记了什么。新内容从下一轮起对所有成员生效，不用另外通知成员。",
+    `- 写完${INSTRUCTIONS_REPORT}告诉用户记了什么。新内容从下一轮起对所有成员生效，不用另外通知成员。`,
   ].join("\n"),
   serverMember:
     "你运行在服务器上，看不到电脑上的文件。要把服务器上的文件交给电脑，用 send_file；协调 Agent 会把电脑上的文件发到你的工作区里。",
@@ -232,7 +240,7 @@ const RESIDENT: ReadonlySet<DraftName> = new Set([
 export function textId(name: DraftName): string {
   return IDS[name];
 }
-export const TEXTS = (Object.keys(DRAFTS) as DraftName[]).map((name) => ({
+export const TEXTS = (Object.keys(DRAFTS) as DraftName[]).filter((name) => name !== "report_to_user" || REPORT_TO_USER_ENABLED).map((name) => ({
   id: textId(name),
   text: DRAFTS[name],
   variables: VARIABLES[name] ?? [],

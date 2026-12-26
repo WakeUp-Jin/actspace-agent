@@ -35,10 +35,9 @@ function createSpaceRightPanel(spaceId: string, tabKey: TabKey): RightPanelStore
         viewActions.openSessionPanel(spaceId, tabKey, "subagents");
         break;
       case "context":
-      case "review":
-        viewActions.openSessionPanel(spaceId, tabKey, tab.kind);
+        viewActions.openSessionPanel(spaceId, tabKey, "context");
         break;
-      // 后台任务、侧边对话在 Space 右栏没有对应的面板。
+      // 改动、后台任务、侧边对话在 Space 右栏没有对应的面板。
       default:
         return;
     }

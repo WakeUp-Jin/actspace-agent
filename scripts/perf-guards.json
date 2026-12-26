@@ -464,12 +464,11 @@
       ]
     },
     {
-      "id": "running-process-rows-bounded",
-      "what": "运行中的一轮只挂最近 10 行过程，更早的已有结果的行收进「更早的 N 步」；挂载的行数不跟着这一轮的工具调用数涨。普通会话和 Space 消息流「均衡」档的成员标签各有一份实现，用同一条规则",
+      "id": "running-process-rows-not-redrawn",
+      "what": "运行中的一轮全部平铺步骤，每来一段输出或一个新步骤只画变了的行，已有的行不重画，和这一轮有多少步无关。普通会话按消息内容比（没落盘的块每次都是新对象，render-message.tsx 的 MessageFlowItem），Space 消息流按条目比（SpaceStream.tsx 的 MessageRow）",
       "tests": [
-        { "file": "apps/desktop/src/renderer/test/tool-activity-group.test.tsx", "name": "mounts the same number of rows whether the turn has made 40 tool calls or 400" },
-        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "挂在界面上的步骤行数不随这一轮的步骤数增长" },
-        { "file": "apps/desktop/src/renderer/test/space-session-flow.test.tsx", "name": "成员还在跑的一轮步骤很多：只挂最近 10 步，更早的点开才挂" }
+        { "file": "apps/desktop/src/renderer/test/process-row-render-count.test.tsx", "name": "a running turn draws only the rows that changed, however many steps it already has" },
+        { "file": "apps/desktop/src/renderer/test/space-session-flow.test.tsx", "name": "成员还在跑的一轮步骤很多：全部平铺，再来新的步骤时已有的行不重画" }
       ]
     },
     {

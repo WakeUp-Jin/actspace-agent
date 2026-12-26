@@ -22,7 +22,8 @@ vi.mock("electron", () => ({
   shell: { openPath: vi.fn(), showItemInFolder: vi.fn() },
 }));
 
-import { dedupeMacApplications, listWorkspaceFileApplications, openWorkspaceFile, parseMacApplications } from "../file-applications-service";
+import { dedupeMacApplications, listOpenWithChoices, listWorkspaceFileApplications, openWorkspaceFile, parseMacApplications } from "../file-applications-service";
+import { FileOpenerStore } from "../file-openers";
 
 const created: string[] = [];
 
@@ -90,5 +91,51 @@ describe("file applications service", () => {
     expect(await openWorkspaceFile({ ...input, action: "reveal" }, fixture(roots), deps)).toEqual({ ok: true });
     expect(showItemInFolder).toHaveBeenCalledWith(file);
     expect(await openWorkspaceFile({ ...input, relativePath: "missing.docx", action: "reveal" }, fixture(roots), deps)).toMatchObject({ ok: false, error: "invalid_target" });
+  });
+});
+
+describe("打开方式记忆", () => {
+  async function setup() {
+    const roots = await makeRoots();
+    const file = await realpath(join(roots.workspaceRoot, "out", "report.docx"));
+    let registered = handlers;
+    const run = vi.fn(async (command: string, _args: string[]) => command.endsWith("osascript") ? JSON.stringify(registered) : "");
+    const openPath = vi.fn(async () => "");
+    const changes = vi.fn();
+    const openers = new FileOpenerStore(roots.desktopRoot, changes);
+    const deps = { platform: "darwin" as const, run, openPath, openers };
+    const open = (applicationId?: string) => openWorkspaceFile(
+      { workspaceRoot: roots.workspaceRoot, relativePath: "out/report.docx", action: "open", applicationId }, fixture(roots), deps);
+    return { roots, file, run, openPath, changes, openers, deps, open, unregister: () => { registered = handlers.slice(2); } };
+  }
+
+  it("选过的应用按扩展名记住，重新读盘后仍然生效", async () => {
+    const t = await setup();
+    await t.open("/Applications/Word.app");
+    expect(t.changes).toHaveBeenCalledWith({ docx: { id: "/Applications/Word.app", name: "Microsoft Word" } });
+    t.run.mockClear();
+    const reloaded = { ...t.deps, openers: new FileOpenerStore(t.roots.desktopRoot) };
+    await openWorkspaceFile({ workspaceRoot: t.roots.workspaceRoot, relativePath: "out/report.docx", action: "open" }, fixture(t.roots), reloaded);
+    expect(t.run).toHaveBeenLastCalledWith("/usr/bin/open", ["-a", "/Applications/Word.app", t.file]);
+    expect(t.openPath).not.toHaveBeenCalled();
+    expect((await listOpenWithChoices("/x/OTHER.DOCX", reloaded)).filter((app) => app.current).map((app) => app.name)).toEqual(["Microsoft Word"]);
+  });
+
+  it("选系统默认应用清掉记忆", async () => {
+    const t = await setup();
+    await t.open("/Applications/Word.app");
+    await t.open("/System/Applications/Pages.app");
+    expect(await t.openers.list()).toEqual({});
+    await t.open();
+    expect(t.openPath).toHaveBeenCalledWith(t.file);
+  });
+
+  it("记住的应用不再关联时退回系统默认，记忆保留", async () => {
+    const t = await setup();
+    await t.open("/Applications/Word.app");
+    t.unregister();
+    expect(await t.open()).toEqual({ ok: true });
+    expect(t.openPath).toHaveBeenCalledWith(t.file);
+    expect(Object.keys(await t.openers.list())).toEqual(["docx"]);
   });
 });

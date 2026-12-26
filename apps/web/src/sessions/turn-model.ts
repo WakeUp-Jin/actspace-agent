@@ -19,6 +19,7 @@ export type Turn = {
 const isKind = (item: TranscriptItem, kinds: ReadonlySet<string>) => item.type === "block" && kinds.has(item.block.kind);
 const TAIL_KINDS: ReadonlySet<string> = new Set(["error", "status"]);
 const ASSISTANT: ReadonlySet<string> = new Set(["assistant"]);
+const SPOKEN: ReadonlySet<string> = new Set(["assistant", "thinking"]);
 const SEPARATE: ReadonlySet<string> = new Set(["context_compaction", "workspace_preparation", "background_notice"]);
 
 /** 成功的 `report_to_user` 调用按正文显示它的 `text`；执行中、失败和没带原文的旧会话仍是工具行。 */
@@ -27,6 +28,7 @@ export function reportText(block: MessageBlock): string | undefined {
   return block.status === undefined || block.status === "completed" ? block.space.text : undefined;
 }
 
+const isSpoken = (item: TranscriptItem) => isKind(item, SPOKEN);
 const isReport = (item: TranscriptItem) => item.type === "block" && reportText(item.block) !== undefined;
 
 export function buildTurns(items: readonly TranscriptItem[]): Turn[] {
@@ -64,6 +66,10 @@ export function buildTurns(items: readonly TranscriptItem[]): Turn[] {
     const reports = list.flatMap(itemBlocks).flatMap(block => reportText(block) ?? []);
     // 汇报完又用普通文字复述一遍的，不再画第二次。
     const rest = list.filter(item => !isTail(item) && !(item.type === "block" && item.block.kind === "assistant" && repeatsReport(item.block.content, reports)));
+    // 汇报之后只剩收尾的话（「我已把结果汇报给用户」）也不画；后面又动了工具就照旧。
+    let end = rest.length;
+    while (end > 0 && isSpoken(rest[end - 1])) end -= 1;
+    if (end > 0 && isReport(rest[end - 1])) rest.length = end;
     let split = rest.length;
     while (split > 0 && (isKind(rest[split - 1], ASSISTANT) || isReport(rest[split - 1]))) split -= 1;
     return { key, user, process: rest.slice(0, split), reply: rest.slice(split), tail };

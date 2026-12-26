@@ -38,7 +38,7 @@ export const StatusPills = memo(function StatusPills({ spaceId, currentTab, awai
   const detail = useSpaceModel(spaceId).detail;
   const counts = useMemo(() => (detail ? pillCounts(detail) : []), [detail]);
   const openMembers = useCallback(() => {
-    viewActions.selectPanelTab(spaceId, currentTab, "members");
+    viewActions.openSpacePanel(spaceId, currentTab, "members");
     viewActions.setPanelOpen(true);
   }, [spaceId, currentTab]);
   if (awaitingCount <= 0 && counts.length === 0) return null;

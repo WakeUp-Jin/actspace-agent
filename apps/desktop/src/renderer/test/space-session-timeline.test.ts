@@ -91,6 +91,15 @@ describe("汇报", () => {
     expect(shapes(build([...head, say("a", 2, "等两人回报。")], [], { mode: "detailed" }).items)).toContain("process:a");
   });
 
+  it("均衡里汇报完的收尾话和思考不画，后面又动了工具就照旧；详细照画", () => {
+    const head = [user("u", 0), report("r", 1)];
+    const closing = [...head, think("t", 2), say("a", 3, "我已把结果汇报给用户。")];
+    for (const active of [true, false]) expect(shapes(build(closing, [], { active }).items).filter((item) => item !== "tail")).toEqual(["prompt", "report:汇报"]);
+    expect(shapes(build(closing, [], { mode: "detailed" }).items)).toEqual(expect.arrayContaining(["process:t", "process:a"]));
+    expect(shapes(build([...closing, bash("b", 4)]).items)).toContain("process-group(process:t,process:a,process:b)");
+    expect(shapes(build([user("u", 0), say("a", 1, "没用汇报工具")]).items)).toEqual(["prompt", "report:没用汇报工具"]);
+  });
+
   it("没用过时最后一段文字兜底，即使后面还有工具；失败的汇报不算", () => {
     const failed = tool("f", 2, { tool: "report_to_user", text: "x" }, { isError: true });
     const { items } = build([user("u", 0), say("a", 1, "前"), failed, say("b", 3, "后"), bash("c", 4)], [], { mode: "detailed" });
@@ -152,8 +161,10 @@ describe("工具行和 Space 记录对应", () => {
 describe("来往多了收成一行（均衡、协调标签）", () => {
   const mails = (...seconds: number[]) => seconds.map((s) => mail(`m${s}`, s));
 
-  it("超过 3 条才收；一来一回算两条", () => {
-    expect(shapes(build([user("u", 0), report("r", 9)], mails(1, 2, 3)).items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2", "traffic:msg:m3", "report:汇报"]);
+  it("汇报完的一段超过 2 条就收，还没汇报的超过 3 条才收；一来一回算两条", () => {
+    expect(shapes(build([user("u", 0), report("r", 9)], mails(1, 2)).items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2", "report:汇报"]);
+    expect(shapes(build([user("u", 0), report("r", 9)], mails(1, 2, 3)).items)).toEqual(["prompt", "fold(traffic:msg:m1,traffic:msg:m2,traffic:msg:m3)", "report:汇报"]);
+    expect(shapes(build([user("u", 0), bash("b", 9)], mails(1, 2, 3), { active: true }).items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2", "traffic:msg:m3", "process:b"]);
     const events = [out("o1", 1), mail("i1", 2), out("o2", 3), mail("i2", 4)];
     expect(shapes(build([user("u", 0), report("r", 9)], events).items)).toEqual(["prompt", "fold(traffic:msg:o1,traffic:msg:i1,traffic:msg:o2,traffic:msg:i2)", "report:汇报"]);
   });
@@ -212,43 +223,17 @@ describe("过程收起", () => {
     expect(shapes(build(messages, events, { tab: "fe", active: true }).items)).toEqual(["task", "process:b1", "traffic:msg:m", "process:b2", "report:回复"]);
     const done = build(messages, events, { tab: "fe" }).items;
     expect(shapes(done)).toEqual(["task", "worked(process:b1,traffic:msg:m,process:b2)", "report:回复"]);
-    expect(done.find((item) => item.kind === "worked")).toMatchObject({ durationMs: 6000 });
+    expect(done.find((item) => item.kind === "worked")).toMatchObject({ durationMs: 6000, steps: 2 });
   });
 });
 
-describe("还在跑的一轮步骤限量", () => {
-  const running = (id: string, s: number): MessageBlock => ({ kind: "bash", id, command: "ls", status: "running", createdAt: at(s) }) as unknown as MessageBlock;
-  const steps = (count: number) => Array.from({ length: count }, (_, index) => bash(`b${index}`, index + 1));
-  const member = (messages: MessageBlock[], events: SpaceEvent[] = [], mode: "balanced" | "detailed" = "balanced") =>
-    build(messages, events, { tab: "fe", active: true, mode }).items.filter((item) => item.kind !== "divider");
-
-  it("成员均衡：步骤多时更早的收成一行，最近 10 步平铺；15 步以内不收", () => {
-    const items = member([user("u", 0), ...steps(40)]);
-    expect(items.map((item) => item.kind)).toEqual(["prompt", "earlier", ...Array.from({ length: 10 }, () => "process")]);
-    expect(items[1]).toMatchObject({ kind: "earlier", count: 30, key: expect.stringMatching(/^earlier:/) });
-    expect(member([user("u", 0), ...steps(14)]).some((item) => item.kind === "earlier")).toBe(false);
-  });
-
-  it("挂在界面上的步骤行数不随这一轮的步骤数增长", () => {
-    const flat = [200, 2000].map((count) => member([user("u", 0), ...steps(count)]).filter((item) => item.kind === "process").length);
-    expect(flat).toEqual([10, 10]);
-  });
-
-  it("还在跑的那一步和它后面的不收；中途的来往跟着收进去", () => {
-    const messages = [user("u", 0), ...steps(12), running("wait", 13), ...Array.from({ length: 12 }, (_, index) => bash(`c${index}`, 20 + index))];
-    const items = member(messages, [mail("m", 3.5, { from: COORD, to: [FE] })]);
-    const earlier = items.find((item) => item.kind === "earlier");
-    expect(earlier).toMatchObject({ count: 12 });
-    expect(shape(earlier as ViewItem)).toContain("traffic:msg:m");
-    expect(shapes(items).slice(2, 4)).toEqual(["process:wait", "process:c0"]);
-    expect(locateEvent(items, "msg:m")).toEqual({ domKey: "msg:m", open: [earlier?.key] });
-  });
-
-  it("详细、协调标签、已经结束的一轮不走这条", () => {
-    const messages = [user("u", 0), ...steps(40)];
-    expect(member(messages, [], "detailed").some((item) => item.kind === "earlier")).toBe(false);
-    expect(build(messages, [], { active: true }).items.some((item) => item.kind === "earlier")).toBe(false);
-    expect(build(messages, [], { tab: "fe" }).items.some((item) => item.kind === "earlier")).toBe(false);
+describe("还在跑的一轮", () => {
+  it("成员均衡：步骤再多也全部平铺，不收起", () => {
+    const messages = [user("u", 0), ...Array.from({ length: 200 }, (_, index) => bash(`b${index}`, index + 1))];
+    const items = build(messages, [mail("m", 3.5, { from: COORD, to: [FE] })], { tab: "fe", active: true }).items.filter((item) => item.kind !== "divider");
+    expect(items.filter((item) => item.kind === "process")).toHaveLength(200);
+    expect(new Set(items.map((item) => item.kind))).toEqual(new Set(["prompt", "process", "traffic"]));
+    expect(locateEvent(items, "msg:m")).toEqual({ domKey: "msg:m", open: [] });
   });
 });
 

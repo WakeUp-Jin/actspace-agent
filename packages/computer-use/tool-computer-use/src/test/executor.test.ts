@@ -157,3 +157,17 @@ it("reports uncertain delivery without leaking provider diagnostics or retrying"
   expect(provider.captures).toHaveLength(1);
   await ctx.fiber.dispose();
 });
+
+it.each([
+  ["application_changed", "quit and reopen"],
+  ["application_not_found", "exact name"],
+  ["window_unavailable", "restore one window"],
+] as const)("gives actionable recovery advice for %s without sending input", async (code, advice) => {
+  const { state, run, provider, ctx } = await fixture();
+  state.denied = code;
+  const result = await run({ action: "screenshot" });
+  expect(text(result)).toContain(advice);
+  expect(preview(result)).toMatchObject({ code, delivery: "not_sent" });
+  expect(provider.inputs).toEqual([]);
+  await ctx.fiber.dispose();
+});

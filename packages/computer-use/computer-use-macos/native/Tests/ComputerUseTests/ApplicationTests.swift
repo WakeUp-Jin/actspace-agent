@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Security
 import Testing
 @testable import ActSpaceComputerUse
 
@@ -67,13 +68,13 @@ struct ApplicationTests {
             #expect(try ApplicationCandidate.unique(.exact(query), in: [app, other]).pid == app.pid)
         }
         for query in ["", "Example", " Editor", "example.*", "org.example"] {
-            #expect(throws: Failure.lost) { try ApplicationCandidate.unique(.exact(query), in: [app, other]) }
+            #expect(throws: Failure.missing) { try ApplicationCandidate.unique(.exact(query), in: [app, other]) }
         }
         let duplicate = ApplicationCandidate(pid: 73, name: app.name, bundle: "org.impersonator")
         #expect(throws: Failure.lost) { try ApplicationCandidate.unique(.exact(app.name), in: [app, duplicate]) }
         for bundle in ["com.actspace.desktop", "com.actspace.desktop.dev.w123", "COM.ACTSPACE.DESKTOP"] {
             let own = ApplicationCandidate(pid: 74, name: "ActSpace", bundle: bundle)
-            #expect(throws: Failure.lost) { try ApplicationCandidate.unique(.exact(own.name), in: [own]) }
+            #expect(throws: Failure.missing) { try ApplicationCandidate.unique(.exact(own.name), in: [own]) }
         }
     }
 
@@ -139,5 +140,32 @@ struct ApplicationTests {
         #expect(Set(json.keys) == ["id", "application"])
         #expect(Set(application.keys) == ["id", "name", "windows"])
         #expect(Set(windows[0].keys) == ["title", "id"])
+    }
+}
+
+extension ApplicationTests {
+    @Test func selectionRejectsLaunchAuthorizationInsteadOfOpeningPicker() throws {
+        let data = Data(#"{"id":1,"op":"select","mode":"background","applicationId":"injected"}"#.utf8)
+        let request = try JSONDecoder().decode(Request.self, from: data)
+        #expect(throws: Failure.invalid) { try request.selectionMode() }
+    }
+}
+
+extension ApplicationTests {
+    @Test func changedSignatureIsDistinctFromUntrustedCode() throws {
+        #expect(throws: Failure.changed) { try ApplicationSignature.checkStatus(errSecCSStaticCodeChanged) }
+        #expect(try !ApplicationSignature.checkStatus(errSecCSUnsigned))
+        #expect(try ApplicationSignature.checkStatus(errSecSuccess))
+    }
+
+    @Test @MainActor func signedApplicationDiscoveryDoesNotLaunchOrAcceptPaths() throws {
+        for query in ["/Applications/Finder.app", "../Calculator", "file:Calculator", "https://example.com", ".."] {
+            #expect(throws: Failure.missing) { try InstalledApplication.find(query) }
+        }
+        let app = try InstalledApplication.find("Calculator")
+        #expect(app.bundle == "com.apple.calculator")
+        #expect(app.choice.needsOpen == true)
+        #expect(app.choice.windows.isEmpty)
+        #expect(app.choice.id.count == 64)
     }
 }

@@ -45,11 +45,10 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("右栏「指令」", () => {
-  it("是第六个固定标签，不能关；点开显示 AGENTS.md 的内容，没改时「保存」灰着", async () => {
+  it("默认是第六个标签；点开显示 AGENTS.md 的内容，没改时「保存」灰着", async () => {
     const user = userEvent.setup();
     render(<SpaceRightPanel spaceId={SPACE_ID} />);
     expect(screen.getAllByRole("tab").slice(0, 6).map((tab) => tab.textContent)).toEqual(["成员", "看板", "库", "动态", "统计", "指令"]);
-    expect(screen.queryByRole("button", { name: /关闭 ?指令/ })).toBeNull();
     await user.click(screen.getByRole("tab", { name: "指令" }));
     expect(selectSpaceUi(viewStore.getState(), SPACE_ID).panels[COORD_TAB]?.active).toBe("instructions");
     await waitFor(() => expect(document.querySelector(".cm-editor")).not.toBeNull());
@@ -221,6 +220,21 @@ describe("右栏「指令」", () => {
     const { editor } = await open();
     expect(getDocument(editor)).toBe("");
     expect(editor.dom.querySelector(".cm-placeholder")?.textContent).toBe("所有成员都要遵守的规矩。在对话里让协调 Agent 记下来，或直接在这里写");
+  });
+});
+
+describe("关掉「指令」标签", () => {
+  it("和别的 Space 面板一样能关；没保存的草稿留着，从名字菜单打开回来接着改", async () => {
+    const user = userEvent.setup();
+    const { editor } = await open();
+    await typeSynced(editor, "草稿");
+    await user.click(screen.getByRole("button", { name: "关闭 指令" }));
+    expect(screen.queryByRole("tab", { name: "指令" })).toBeNull();
+    act(() => viewActions.showInstructions(SPACE_ID));
+    expect(screen.getByRole("tab", { name: "指令" }).getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(document.querySelector(".cm-editor")).not.toBeNull());
+    expect(getDocument(findEditorView())).toBe("# 规矩\n\n- 用中文回复\n草稿");
+    expect(unsavedDot()).not.toBeNull();
   });
 });
 

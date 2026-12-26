@@ -100,6 +100,7 @@ export interface ComputerUseTarget {
 
 /** The Host keeps native identities private. A new request must resolve live windows again. */
 export type ComputerUseApplication = {
+  readonly needsOpen?: true;
   readonly id: string;
   readonly name: string;
   readonly windows: readonly { readonly id: string; readonly title: string }[];
@@ -108,6 +109,7 @@ export type ComputerUseBinding = { readonly applicationId: string; readonly wind
 
 export interface ComputerUseProvider {
   permissions?(request?: import("@actspace/shared").ComputerUseSystemPermission): Promise<import("@actspace/shared").ComputerUseSystemPermissions>;
+  openApplication?(application: string, applicationId: string, signal: AbortSignal): Promise<ComputerUseApplication>;
   resolveApplication?(application: string, signal: AbortSignal): Promise<ComputerUseApplication>;
   /** Acquire the same exclusive desktop lock across Host installations before opening the system picker. */
   select(input: {

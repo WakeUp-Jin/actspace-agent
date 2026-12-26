@@ -12,8 +12,8 @@
 
 ## 应用审批与绑定
 
-1. `resolveApplication` 按已运行普通应用的本地化名称或 Bundle ID 完整匹配，忽略大小写，排除 ActSpace 自身。没有唯一匹配或没有可用窗口时返回 `target_lost`。查找不占控制锁，不截图。只返回目标应用名称、其屏幕上可共享的普通窗口标题和 Host 内部标识。名称和标题分别最多 128、256 个 UTF-16 码元，移除控制字符。标题只用于本机选择。超过 32 个候选窗口时拒绝，避免把不完整的列表当作全部窗口。
-2. [签名校验](native/Sources/ActSpaceComputerUse/ApplicationIdentity.swift) 通过 Security 框架校验运行中进程的 [Apple 签名锚点](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)、签名标识、签名团队和可执行文件真实路径。Apple 自有签名可无团队号。身份摘要由签名标识、签发方和真实路径共同生成，更新时只要这三者不变即可沿用应用授权。未签名、临时签名或无法核实身份时返回 `unsupported`。窗口标识另外绑定应用身份、进程号、内核记录的启动时间和窗口号，应用重新启动后旧窗口标识失效。
+1. `resolveApplication` 按已运行普通应用的本地化名称或 Bundle ID 完整匹配，忽略大小写，排除 ActSpace 自身。无可见窗口时返回带 `needsOpen` 的候选。没有运行中的匹配时，在常用 Applications 目录按应用文件名或通过系统按 Bundle ID 查询唯一已签名的 .app。没有唯一安装目标时返回 `application_not_found`。本机确认后 `openApplication` 重新核实身份，以不请求激活的配置打开一次并有限次检查窗口。若应用仍自行置前，用户须返回桌面端确认。仍无可见窗口时返回 `window_unavailable`，由用户手动恢复。查找不占控制锁，不截图。只返回目标应用名称、其屏幕上可共享的普通窗口标题和 Host 内部标识。名称和标题分别最多 128、256 个 UTF-16 码元，移除控制字符。标题只用于本机选择。超过 32 个候选窗口时拒绝，避免把不完整的列表当作全部窗口。
+2. [签名校验](native/Sources/ActSpaceComputerUse/ApplicationIdentity.swift) 通过 Security 框架校验运行中进程的 [Apple 签名锚点](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)、签名标识、签名团队和可执行文件真实路径。Apple 自有签名可无团队号。身份摘要由签名标识、签发方和真实路径共同生成，更新时只要这三者不变即可沿用应用授权。运行进程与磁盘代码不一致时返回 `application_changed`。未签名、临时签名或无法核实身份时返回 `unsupported`。窗口标识另外绑定应用身份、进程号、内核记录的启动时间和窗口号，应用重新启动后旧窗口标识失效。
 3. Host 取得授权并确定单个窗口后调用 `select({ target, mode: "background", … })`。原生 `bind` 指令在持锁和注册急停后复查系统权限、身份、进程代次与当前窗口，构造 [单窗口过滤器](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/init(desktopindependentwindow:))。过滤器内容或回执与指定目标不符时拒绝，不启动系统选择器，不改用前台。直接绑定的状态标题只显示核实过的应用名称。运行中每秒、截图前后和输入各步都重查权限，撤销后结束控制，并尝试沿原路径释放已按下的键或鼠标。
 4. 只有用户主动发起、不含 `target` 的 `select` 才打开 macOS 单窗选择器。该路径允许用户明确指定前台，授权仅限本次。取消或选择不明确时没有可操作帧。
 

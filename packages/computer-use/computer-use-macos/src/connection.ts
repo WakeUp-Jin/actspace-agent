@@ -8,7 +8,7 @@ import {
 } from "@actspace/computer-use";
 
 export type Reply = Record<string, unknown>;
-type Operation = "permissions" | "resolve" | "bind" | "select" | "capture" | "send";
+type Operation = "permissions" | "resolve" | "open" | "bind" | "select" | "capture" | "send";
 
 const events: readonly ComputerUseProviderEvent[] = [
   "target_lost",
@@ -27,6 +27,9 @@ const failures: readonly ComputerUseErrorCode[] = [
   ...events,
   "cancelled",
   "unsupported",
+  "application_changed",
+  "application_not_found",
+  "window_unavailable",
   "busy",
   "paused",
   "invalid_geometry",

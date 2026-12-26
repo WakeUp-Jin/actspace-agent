@@ -14,6 +14,8 @@ export type ComputerUseApplicationRequest = {
   readonly purpose: string;
   readonly windows: readonly string[];
   readonly alreadyAllowed: boolean;
+  readonly needsOpen?: true;
+  readonly afterOpen?: true;
 };
 
 export type ComputerUseMode = "background" | "foreground";
@@ -39,7 +41,7 @@ export function isComputerUsePauseReason(code: unknown): code is typeof pauseRea
 const codes = [
   "unsupported", "disabled", "forbidden", "vision_required", "busy", "screen_denied",
   "input_denied", "cancelled", "emergency_stop", "not_selected", ...pauseReasons,
-  "target_lost", "invalid_action", "out_of_bounds",
+  "application_changed", "application_not_found", "window_unavailable", "target_lost", "invalid_action", "out_of_bounds",
   "stale_frame", "timeout", "disconnected", "capture_failed", "input_failed", "frame_unavailable",
   "image_limit",
 ] as const;

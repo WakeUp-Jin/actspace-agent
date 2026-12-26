@@ -20,7 +20,7 @@ const SPLIT_VIEW_CLASS = "relative grid h-screen overflow-hidden";
 const SPLIT_VIEW_RESIZING_CLASS = "cursor-col-resize select-none";
 const SPLIT_VIEW_PANE_CLASS = "min-h-0 min-w-0 overflow-hidden";
 const SPLIT_SEPARATOR_CLASS =
-  "group absolute bottom-0 top-0 z-(--act-z-pane) grid w-[14px] -translate-x-1/2 cursor-col-resize touch-none place-items-center focus-visible:outline-offset-[-2px]";
+  "group absolute bottom-0 top-0 z-(--act-z-pane) grid w-[14px] -translate-x-1/2 cursor-col-resize touch-none place-items-center outline-none";
 const SPLIT_SEPARATOR_LINE_BASE_CLASS =
   "h-full w-px bg-line transition-colors duration-(--motion-base) ease-in-out group-hover:bg-line-strong group-active:bg-focus-ring group-focus-visible:bg-focus-ring";
 const SPLIT_SEPARATOR_LINE_RESIZING_CLASS =
@@ -145,7 +145,8 @@ export function SplitView({
     }
 
     event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
+    // 聚焦是为了点完能直接按方向键；鼠标点的不显示键盘焦点样式（TS 的 DOM 类型还没有 focusVisible）。
+    event.currentTarget.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragState({
       pointerId: event.pointerId,

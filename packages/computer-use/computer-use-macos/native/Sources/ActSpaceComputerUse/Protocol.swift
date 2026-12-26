@@ -7,6 +7,9 @@ enum ControlMode: String, Codable {
 
 enum Failure: String, Error, Codable {
     case cancelled, busy, disconnected, timeout, paused, occluded, unsupported
+    case changed = "application_changed"
+    case missing = "application_not_found"
+    case noWindow = "window_unavailable"
     case focus = "focus_lost"
     case unavailable = "background_unavailable"
     case inUse = "target_in_use"
@@ -58,10 +61,11 @@ struct Request: Decodable {
     let visualCursor: Bool?
     let request: Permission?
     let application: String?
+    let applicationId: String?
     let target: ApplicationTarget?
 
     func selectionMode() throws -> ControlMode {
-        guard let mode, request == nil, application == nil,
+        guard let mode, request == nil, application == nil, applicationId == nil,
               (op == "select" && target == nil) ||
               (op == "bind" && target != nil && mode == .background)
         else { throw Failure.invalid }

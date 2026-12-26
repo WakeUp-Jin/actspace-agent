@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@actspace/shared";
+import { countSteps, formatProcessLabel, type MessageBlock } from "@actspace/shared";
 import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { ChevronRight } from "lucide-react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
@@ -16,7 +16,7 @@ import { ThinkingRow } from "./blocks/ThinkingRow";
 import { TodoCard } from "./blocks/TodoCard";
 import { ToolGroup } from "./blocks/ToolGroup";
 import { UserBubble } from "./blocks/UserBubble";
-import { buildProcessRows, formatWorkedZh, groupOf } from "./timeline-model";
+import { buildProcessRows, groupOf } from "./timeline-model";
 
 function BlockView({ block }: { readonly block: MessageBlock }) {
   switch (block.kind) {
@@ -66,14 +66,14 @@ type TurnViewProps = {
   readonly trailing?: ReactNode;
 };
 
-/** 一轮：用户消息 →（完成后折叠成「工作了 2 分 14 秒 ›」的）过程 → 回复 → 错误 / 状态。 */
+/** 一轮：用户消息 →（完成后折叠成「过程 · 23 步 · 2 分 14 秒 ›」的）过程 → 回复 → 错误 / 状态。 */
 export function TurnView({ turn, active, approvalsByCall, renderApproval, settledCallIds, trailing }: TurnViewProps) {
   const [open, setOpen] = useState(false);
   const settled = settledCallIds;
   const isPending = (id: string | null): id is string => id !== null && approvalsByCall.has(id) && !settled?.has(id);
   const hasApprovals = turn.process.some(item => itemBlocks(item).some(block => isPending(blockCallId(block))));
   const folded = !active && !hasApprovals && turn.process.length > 0 && turn.reply.length > 0;
-  // 折叠后来信卡片和汇报正文不收进「工作了…」，排在过程后、回复前（与桌面端一致）。
+  // 折叠后来信卡片和汇报正文不收进「过程」，排在过程后、回复前（与桌面端一致）。
   const letters = folded ? turn.process.filter(isKeptOut) : [];
   const processItems = letters.length ? turn.process.filter(item => !isKeptOut(item)) : turn.process;
   const callIds = useMemo(() => new Set([...approvalsByCall.keys()].filter(id => !settled?.has(id))), [approvalsByCall, settled]);
@@ -90,7 +90,7 @@ export function TurnView({ turn, active, approvalsByCall, renderApproval, settle
       {folded ? (
         <div className="tl-proc">
           <Pressable className="tl flex rounded-act-xs active:bg-transparent" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-            <span className="tl-verb">{formatWorkedZh(workedMs(turn))}</span>
+            <span className="tl-verb">{formatProcessLabel(countSteps(processItems.flatMap(itemBlocks)), workedMs(turn))}</span>
             <ChevronRight size={14} aria-hidden className={cn("transition-transform duration-(--motion-fast)", open && "rotate-90")} />
           </Pressable>
           {open ? <div className="timeline mt-2">{process}</div> : null}

@@ -1,11 +1,12 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { COORD_TAB } from "../components/space/model/space-selectors";
-import { panelOf, selectSpaceUi, viewActions, viewStore } from "../components/space/model/view-store";
+import { SPACE_PANELS, SPACE_PANELS_STORAGE_KEY, activePanelOf, panelOf, selectSpaceUi, viewActions, viewStore } from "../components/space/model/view-store";
 
 const S = "spc_a";
 const ui = (spaceId = S) => selectSpaceUi(viewStore.getState(), spaceId);
 
-beforeEach(() => viewStore.reset());
+beforeEach(() => { localStorage.clear(); viewStore.reset(); });
 
 describe("panelOf 返回稳定引用", () => {
   it("没记过的标签每次拿到同一个默认对象（useSyncExternalStore 的选择器会返回它，不稳定会死循环）", () => {
@@ -101,14 +102,67 @@ describe("每个 (space, tab) 一套右栏状态", () => {
   });
 
   it("openSessionPanel 重复不加；closeSessionPanel 关掉当前的回到最后一个，没有了回「成员」", () => {
-    viewActions.openSessionPanel(S, "fe", "review");
+    viewActions.openSessionPanel(S, "fe", "files");
     viewActions.openSessionPanel(S, "fe", "context");
-    viewActions.openSessionPanel(S, "fe", "review");
-    expect(panelOf(ui(), "fe").sessionTabs).toEqual(["review", "context"]);
-    viewActions.closeSessionPanel(S, "fe", "review");
+    viewActions.openSessionPanel(S, "fe", "files");
+    expect(panelOf(ui(), "fe").sessionTabs).toEqual(["files", "context"]);
+    viewActions.closeSessionPanel(S, "fe", "files");
     expect(panelOf(ui(), "fe")).toMatchObject({ sessionTabs: ["context"], active: "context" });
     viewActions.closeSessionPanel(S, "fe", "context");
     expect(panelOf(ui(), "fe")).toMatchObject({ sessionTabs: [], active: "members" });
+  });
+});
+
+describe("Space 面板的开关：所有 Space 共用，记在本机", () => {
+  const active = (tab = COORD_TAB, space = S) => activePanelOf(viewStore.getState(), ui(space), tab);
+
+  it("关掉的在别的标签、别的 Space 也不显示，选中它的换成第一个开着的；重开窗口仍记得", () => {
+    viewActions.selectPanelTab(S, "fe", "stats");
+    viewActions.closeSpacePanel("stats");
+    viewActions.closeSpacePanel("members");
+    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity", "instructions"]);
+    expect(active("fe")).toBe("board");
+    expect(active(COORD_TAB, "spc_other")).toBe("board");
+    viewStore.reset();
+    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity", "instructions"]);
+  });
+
+  it("重新打开加到最后；全部关掉没有当前面板；坏的存储值回到默认", () => {
+    viewActions.closeSpacePanel("members");
+    viewActions.openSpacePanel(S, COORD_TAB, "members");
+    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity", "stats", "instructions", "members"]);
+    expect(active()).toBe("members");
+    for (const id of SPACE_PANELS) viewActions.closeSpacePanel(id);
+    expect(active()).toBeNull();
+    viewStore.reset();
+    expect(viewStore.getState().spacePanels).toEqual([]);
+    localStorage.setItem(SPACE_PANELS_STORAGE_KEY, "{bad");
+    viewStore.reset();
+    expect(viewStore.getState().spacePanels).toEqual(SPACE_PANELS);
+  });
+
+  it("加「指令」面板之前存下的那份里没有它：补在最后，原来关掉的照旧关着；之后关掉它就记住", () => {
+    localStorage.setItem("actspace.space.panels.v1", JSON.stringify(["board", "members"]));
+    viewStore.reset();
+    expect(viewStore.getState().spacePanels).toEqual(["board", "members", "instructions"]);
+    viewActions.closeSpacePanel("instructions");
+    viewStore.reset();
+    expect(viewStore.getState().spacePanels).toEqual(["board", "members"]);
+  });
+
+  it("名字菜单的「指令」：关掉过也重新打开并切过去", () => {
+    viewActions.closeSpacePanel("instructions");
+    viewActions.setPanelOpen(false);
+    viewActions.showInstructions(S);
+    expect(viewStore.getState()).toMatchObject({ panelOpen: true, spacePanels: ["members", "board", "library", "activity", "stats", "instructions"] });
+    expect(active()).toBe("instructions");
+  });
+
+  it("关掉看板后从动态跳过去，会重新打开", () => {
+    viewActions.closeSpacePanel("board");
+    viewActions.showOnBoard(S, { kind: "task", id: "T1" });
+    expect(viewStore.getState().spacePanels).toContain("board");
+    expect(active()).toBe("board");
   });
 });
 

@@ -21,7 +21,7 @@
 - **文件成了唯一来源**（`storage.ts`、`service.ts`）：Space 服务新增 `syncInstructions(spaceId)`，有界读取 `AGENTS.md`（最多 64 KB），内容变了就换掉内存里那份并发 `space-changed`。调用点：本机会话每个 Turn 解析规则之前（`boot.ts`）、这个 Space 任何一条会话的 Turn 停下来时（`sessionChanged`）、`spaces.get`、给服务器成员发消息之前（`#send`）、给外部引擎拼提示之前（`engine-runner` 的 `prompt.ts`）。同一个 Space 的并发读取合成一次。
 - **界面保存不盖掉别人刚写的**（`service.ts` 的 `update`）：改指令前先重读，文件已经不是调用方手上那份就抛 `CONFLICT`；读和保存并发时以保存为准（`instructionWrites` 计数）。
 - **文件超过 64 KB**：只取前 64 KB 里完整的行（一行都放不下时退到完整字符），`SpaceRecord.instructionsOversize` 标记；这时 `update` 拒绝改指令。
-- **协调 Agent 的系统提示多一段**（`texts.ts` 的 `coordinatorInstructions`，`context.ts`）：文件路径、什么时候写、什么不写、怎么写、写完在 `report_to_user` 里说。路径来自 `SpaceSessionContext.instructionsPath`（只有本机会话有，发给服务器成员前去掉）。成员没有这一段。
+- **协调 Agent 的系统提示多一段**（`texts.ts` 的 `coordinatorInstructions`，`context.ts`）：文件路径、什么时候写、什么不写、怎么写、写完告诉用户记了什么。合进 main 后 `report_to_user` 已经关掉（#284），这句跟着 `REPORT_TO_USER_ENABLED` 走：关着时写的是「在这一轮的最后一段回复里」。路径来自 `SpaceSessionContext.instructionsPath`（只有本机会话有，发给服务器成员前去掉）。成员没有这一段。
 - **这一个文件对协调 Agent 免工作区范围审批**（`agent-factory-plugin.ts` 的 `coordinatorInstructionsPath`）：只放行读写，不放行删除；成员、子智能体、已归档的 Space 不放行；按真实路径比较。
 - **新建 Space 弹窗去掉「指令」**（`NewSpaceDialog.tsx`）。
 - **「指令」面板**（`InstructionsPanel.tsx`、`instruction-drafts.ts`）：草稿记下它照着改的那一份（`base`）。指令变了而没在改，跟着变；有草稿就出提示条「指令已被更新，你的改动还没保存。」，带「载入最新」「保留我的」。文件超限时只读并提示。空编辑器的占位改成「所有成员都要遵守的规矩。在对话里让协调 Agent 记下来，或直接在这里写」。

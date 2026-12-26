@@ -11,6 +11,7 @@ struct ApplicationChoice: Encodable {
     }
     let id, name: String
     let windows: [Item]
+    var needsOpen: Bool? = nil
 }
 
 // Only bounded local labels leave the helper. Never truncate a query before matching it.
@@ -59,6 +60,7 @@ struct ApplicationCandidate {
                 return target.windowId.hasPrefix(ProcessGeneration.prefix(target.applicationId, pid: app.pid))
             }
         }
+        if case .exact = search, matches.isEmpty { throw Failure.missing }
         guard matches.count == 1, let app = matches.first else { throw Failure.lost }
         guard !app.bundle.isEmpty else { throw Failure.unsupported }
         return app
@@ -91,11 +93,45 @@ enum ApplicationResolver {
 
     static func resolve(_ query: String) async throws -> ApplicationChoice {
         guard !query.isEmpty, localLabel(query, limit: 128) == query else { throw Failure.invalid }
-        let match = try await lookup(.exact(query))
+        try SystemPermissions().requireBoth()
+        let match: Match
+        do {
+            match = try await lookup(.exact(query))
+        } catch Failure.missing {
+            return try InstalledApplication.find(query).choice
+        }
         let name = try match.instance.app.displayName()
         return ApplicationChoice(id: match.instance.id, name: name, windows: match.windows.map {
             .init(id: $0.token, title: localLabel($0.item.title ?? "", limit: 256))
-        })
+        }, needsOpen: match.windows.isEmpty ? true : nil)
+    }
+
+    static func open(_ query: String, expected: String) async throws -> ApplicationChoice {
+        let proposal = try await resolve(query)
+        guard proposal.id == expected else { throw Failure.lost }
+        if !proposal.windows.isEmpty { return proposal }
+        let installed = try InstalledApplication.find(query)
+        guard installed.choice.id == expected else { throw Failure.lost }
+        try Task.checkCancellation()
+        try SystemPermissions().requireBoth()
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.addsToRecentItems = false
+        config.promptsUserIfNeeded = false
+        let app: NSRunningApplication
+        do {
+            app = try await NSWorkspace.shared.openApplication(at: installed.url, configuration: config)
+        } catch { throw Failure.noWindow }
+        // Reopen is sent once. Only poll window metadata, never replay a launch or an input.
+        for attempt in 0..<6 {
+            try await Task.sleep(nanoseconds: attempt == 0 ? 250_000_000 : 1_000_000_000)
+            guard !app.isTerminated else { throw Failure.lost }
+            if app.activationPolicy != .regular { continue }
+            let current = try await resolve(installed.bundle)
+            guard current.id == expected else { throw Failure.lost }
+            if !current.windows.isEmpty { return current }
+        }
+        throw Failure.noWindow
     }
 
     static func bind(_ target: ApplicationTarget) async throws -> (SCContentFilter, ApplicationInstance) {
@@ -105,7 +141,7 @@ enum ApplicationResolver {
         return (SCContentFilter(desktopIndependentWindow: item), match.instance)
     }
 
-    // Only at proposal and bind time. Linear in running apps and visible windows;
+    // Proposal, bounded reopen checks and binding only. Linear in running apps and visible windows;
     // verify just the matching process and never read another window's title.
     private static func lookup(_ search: ApplicationCandidate.Search) async throws -> Match {
         try SystemPermissions().requireBoth()
@@ -142,7 +178,6 @@ enum ApplicationResolver {
             guard matches.count < 32 else { throw Failure.unavailable }
             matches.append((token, item))
         }
-        guard !matches.isEmpty else { throw Failure.lost }
         return Match(instance: instance, windows: matches)
     }
 }

@@ -20,6 +20,7 @@ vi.mock("../api/subscriptions", async (importOriginal) => ({ ...(await importOri
 const fe = makeMember("fe", { name: "前端" });
 
 beforeEach(() => {
+  window.localStorage.clear();
   viewStore.reset();
   h.model = makeModel({ detail: makeDetail([fe]) });
   h.stats.mockReset();
@@ -38,10 +39,24 @@ describe("SpaceRightPanel", () => {
     errors.mockRestore();
   });
 
-  it("固定标签没有关闭按钮；点「看板」切过去", async () => {
+  it("关掉当前标签切到相邻的；全部关掉显示启动页，从启动页加回来", async () => {
     const user = userEvent.setup();
     render(<SpaceRightPanel spaceId={SPACE_ID} />);
-    expect(screen.queryByRole("button", { name: /关闭 动态|关闭动态|关闭 统计|关闭统计/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "关闭 成员" }));
+    expect(screen.queryByRole("tab", { name: "成员" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "看板" }).getAttribute("aria-selected")).toBe("true");
+    // 从后往前关，中途不切到别的面板。
+    for (const name of ["指令", "统计", "动态", "库", "看板"]) await user.click(screen.getByRole("button", { name: `关闭 ${name}` }));
+    const launcher = screen.getByRole("navigation", { name: "右侧面板对象" });
+    expect(within(launcher).getAllByRole("button").map((button) => button.textContent)).toEqual(["成员", "看板", "库", "动态", "统计", "指令", "上下文"]);
+    await user.click(within(launcher).getByRole("button", { name: "看板" }));
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["看板"]);
+    expect(screen.getByRole("tab", { name: "看板" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("点「看板」切过去", async () => {
+    const user = userEvent.setup();
+    render(<SpaceRightPanel spaceId={SPACE_ID} />);
     await user.click(screen.getByRole("tab", { name: /看板/ }));
     expect(selectSpaceUi(viewStore.getState(), SPACE_ID).panels[COORD_TAB]?.active).toBe("board");
   });
@@ -64,7 +79,7 @@ describe("SpaceRightPanel", () => {
     expect(selectSpaceUi(viewStore.getState(), SPACE_ID).boardDot).toBe(false);
   });
 
-  it("「统计」是第五个固定标签，不是默认标签；点开显示统计，已归档的 Space 一样能看", async () => {
+  it("「统计」排第五，不是默认选中的标签；点开显示统计，已归档的 Space 一样能看", async () => {
     const user = userEvent.setup();
     h.model = makeModel({ detail: makeDetail([fe], "archived") });
     render(<SpaceRightPanel spaceId={SPACE_ID} />);

@@ -287,7 +287,8 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
   expect(workerTools).not.toContain("report_to_user");
   // The coordinator uses the default Agent, whose base Harness excludes session_history.
   const coordinatorTools = coordinatorRequests()[0]!.tools;
-  expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "report_to_user", "board_read", "board_update", "reply_external", "propose_subscription"]));
+  expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "board_read", "board_update", "reply_external", "propose_subscription"]));
+  expect(coordinatorTools).not.toContain("report_to_user");
   expect(coordinatorTools).not.toContain("session_history");
 
   // --- A plain session of the default Agent sees none of the Space tools.
@@ -428,9 +429,9 @@ it("lets the coordinator keep the Space instructions with its ordinary file tool
 
   // Turn 1: the user states a lasting rule; the coordinator creates the file.
   const first = "- 回复一律用中文\n";
-  script.push(call("write_file", { path: file, content: first }, "write-rule"), call("report_to_user", { text: "记下了：回复一律用中文。" }, "report"), text("好的。"));
+  script.push(call("write_file", { path: file, content: first }, "write-rule"), text("记下了：回复一律用中文。"));
   const one = await turn("rules-1", "以后这个 Space 里回复一律用中文");
-  expect(one).toHaveLength(3);
+  expect(one).toHaveLength(2);
   // Its prompt says where the file is and that it keeps it; the file tools are the ordinary ones.
   expect(systemOf(one[0]!)).toContain(JSON.stringify(`由你维护：${file}`).slice(1, -1));
   expect(one[0]!.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["read_file", "edit_file", "write_file"]));

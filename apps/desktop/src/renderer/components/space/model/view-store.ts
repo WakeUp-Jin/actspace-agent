@@ -6,19 +6,22 @@ import { COORD_TAB, type TabKey } from "./space-selectors";
  * 每个标签各自的右栏状态、跳转后的高亮、看板蓝点。后端的数据在 space-store 里，这里不放。
  */
 
-export const FIXED_PANEL_TABS = ["members", "board", "library", "activity", "stats", "instructions"] as const;
-export type FixedPanelTab = (typeof FIXED_PANEL_TABS)[number];
-export const SESSION_PANEL_KINDS = ["review", "context", "subagents", "files"] as const;
-export type SessionPanelKind = (typeof SESSION_PANEL_KINDS)[number];
-export type PanelTabId = FixedPanelTab | SessionPanelKind;
+/** Space 自己的面板，默认全部打开。开着哪些由用户决定，所有 Space 共用一份，记在本机。 */
+export const SPACE_PANELS = ["members", "board", "library", "activity", "stats", "instructions"] as const;
+export type SpacePanel = (typeof SPACE_PANELS)[number];
+/** 跟着当前标签那条会话走的面板。「子 Agent」「文件」只由对话里的卡片和文件名打开。 */
+export type SessionPanelKind = "context" | "subagents" | "files";
+export type PanelTabId = SpacePanel | SessionPanelKind;
+export const isSpacePanel = (id: string): id is SpacePanel => (SPACE_PANELS as readonly string[]).includes(id);
 /** 点文件打开的预览标签（图片、文本、某一轮改动）；内容在 `space-right-panel.ts` 的那一套右栏状态里。 */
 export type PreviewPanelId = `preview:${string}`;
 export const previewPanelId = (tabId: string): PreviewPanelId => `preview:${tabId}`;
 export const isPreviewPanelId = (id: string): id is PreviewPanelId => id.startsWith("preview:");
 
 export type TabPanelState = {
-  /** 打开着的会话面板（成员、看板、库、动态、统计、指令六个固定标签不在里面）。 */
+  /** 打开着的会话面板；Space 自己的面板在 `SpaceViewState.spacePanels`。 */
   readonly sessionTabs: readonly SessionPanelKind[];
+  /** 最后选中的面板，可能已经被关掉；实际显示哪个用 `activePanelOf`。 */
   readonly active: PanelTabId | PreviewPanelId;
   /** 动态的「只看」：tab key 列表，空 = 不过滤。 */
   readonly feedFilter: readonly TabKey[];
@@ -47,11 +50,38 @@ export type SpaceViewState = {
   readonly settingsSection: SettingsSection;
   readonly settingsTarget: SettingsTarget;
   readonly panelOpen: boolean;
+  /** 右栏里开着的 Space 面板，按显示顺序。 */
+  readonly spacePanels: readonly SpacePanel[];
   readonly spaces: Readonly<Record<string, SpaceUi>>;
 };
 
-const initial: SpaceViewState = { spaceId: null, screen: "chat", settingsSection: "basic", settingsTarget: null, panelOpen: true, spaces: {} };
-let state = initial;
+export const SPACE_PANELS_STORAGE_KEY = "actspace.space.panels.v2";
+/** v1 存的时候还没有「指令」面板：它不在里面不表示用户关过它。 */
+const SPACE_PANELS_STORAGE_KEY_V1 = "actspace.space.panels.v1";
+
+function loadSpacePanels(): readonly SpacePanel[] {
+  try {
+    const read = (key: string): readonly SpacePanel[] | null => {
+      const stored: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+      return Array.isArray(stored) ? [...new Set(stored.filter(isSpacePanel))] : null;
+    };
+    const old = read(SPACE_PANELS_STORAGE_KEY_V1);
+    return read(SPACE_PANELS_STORAGE_KEY) ?? (old ? [...old.filter((id) => id !== "instructions"), "instructions"] : SPACE_PANELS);
+  } catch {
+    return SPACE_PANELS;
+  }
+}
+
+function saveSpacePanels(panels: readonly SpacePanel[]): void {
+  try {
+    window.localStorage.setItem(SPACE_PANELS_STORAGE_KEY, JSON.stringify(panels));
+  } catch {
+    // 存不下时只在这次打开里有效。
+  }
+}
+
+const initial: SpaceViewState = { spaceId: null, screen: "chat", settingsSection: "basic", settingsTarget: null, panelOpen: true, spacePanels: SPACE_PANELS, spaces: {} };
+let state: SpaceViewState = { ...initial, spacePanels: loadSpacePanels() };
 const listeners = new Set<() => void>();
 /** 跟着界面状态一起清掉的东西（每个标签的右栏内容）。 */
 export const viewResetHooks = new Set<() => void>();
@@ -59,6 +89,7 @@ let nonce = 0;
 
 function set(next: SpaceViewState): void {
   if (next === state) return;
+  if (next.spacePanels !== state.spacePanels) saveSpacePanels(next.spacePanels);
   state = next;
   for (const listener of listeners) listener();
 }
@@ -70,7 +101,7 @@ export const viewStore = {
     return () => { listeners.delete(listener); };
   },
   /** 测试用。 */
-  reset(): void { state = initial; nonce = 0; for (const hook of viewResetHooks) hook(); for (const listener of listeners) listener(); },
+  reset(): void { state = { ...initial, spacePanels: loadSpacePanels() }; nonce = 0; for (const hook of viewResetHooks) hook(); for (const listener of listeners) listener(); },
 };
 
 export function useSpaceView<T>(select: (state: SpaceViewState) => T): T {
@@ -98,6 +129,16 @@ export function panelOf(ui: SpaceUi, tab: TabKey): TabPanelState {
   if (!fresh) { fresh = freshPanel(tab === COORD_TAB ? [] : [tab]); defaultPanels.set(tab, fresh); }
   return fresh;
 }
+
+/** 一个标签的右栏现在显示哪个面板：选中的已经关掉时换成第一个开着的，全关了是 null（启动页）。 */
+export function activePanelOf(s: SpaceViewState, ui: SpaceUi, tab: TabKey): PanelTabId | PreviewPanelId | null {
+  const { active, sessionTabs } = panelOf(ui, tab);
+  if (!isSpacePanel(active) || s.spacePanels.includes(active)) return active;
+  return s.spacePanels[0] ?? sessionTabs.at(-1) ?? null;
+}
+
+const withSpacePanel = (s: SpaceViewState, id: SpacePanel): SpaceViewState =>
+  s.spacePanels.includes(id) ? s : { ...s, spacePanels: [...s.spacePanels, id] };
 
 function withPanel(ui: SpaceUi, tab: TabKey, update: (panel: TabPanelState) => TabPanelState): SpaceUi {
   const current = panelOf(ui, tab);
@@ -141,9 +182,9 @@ export const viewActions = {
   closeOtherTabs(spaceId: string, keep: TabKey): void {
     set(withSpace(state, spaceId, (ui) => ({ ...ui, openTabs: ui.openTabs.filter((key) => key === keep), activeTab: ui.activeTab === COORD_TAB || ui.activeTab === keep ? ui.activeTab : keep })));
   },
-  /** 名字菜单的「指令」：展开右栏，当前标签的右栏切到「指令」。 */
+  /** 名字菜单的「指令」：展开右栏，当前标签的右栏切到「指令」（关掉过就加回来）。 */
   showInstructions(spaceId: string): void {
-    set(withSpace({ ...state, screen: "chat", panelOpen: true }, spaceId, (ui) => withPanel(ui, ui.activeTab, (panel) => (panel.active === "instructions" ? panel : { ...panel, active: "instructions" }))));
+    set(withSpace({ ...withSpacePanel(state, "instructions"), screen: "chat", panelOpen: true }, spaceId, (ui) => withPanel(ui, ui.activeTab, (panel) => (panel.active === "instructions" ? panel : { ...panel, active: "instructions" }))));
   },
   setPanelOpen(open: boolean): void {
     set(state.panelOpen === open ? state : { ...state, panelOpen: open });
@@ -153,6 +194,14 @@ export const viewActions = {
       const dotCleared = id === "board" && ui.boardDot ? { ...ui, boardDot: false } : ui;
       return withPanel(dotCleared, tab, (panel) => (panel.active === id ? panel : { ...panel, active: id }));
     }));
+  },
+  /** 打开并切到一个 Space 面板；关掉过的加回到最后。 */
+  openSpacePanel(spaceId: string, tab: TabKey, id: SpacePanel): void {
+    set(withSpacePanel(state, id));
+    viewActions.selectPanelTab(spaceId, tab, id);
+  },
+  closeSpacePanel(id: SpacePanel): void {
+    if (state.spacePanels.includes(id)) set({ ...state, spacePanels: state.spacePanels.filter((item) => item !== id) });
   },
   openSessionPanel(spaceId: string, tab: TabKey, kind: SessionPanelKind): void {
     set(withSpace(state, spaceId, (ui) => withPanel(ui, tab, (panel) => ({
@@ -171,7 +220,7 @@ export const viewActions = {
   },
   /** 从动态行、派活卡、任务号、看板通知条跳到看板并高亮一条（高亮 1.8 秒后由组件自己淡掉）。 */
   showOnBoard(spaceId: string, target: { kind: "task" | "notice"; id: string }): void {
-    set(withSpace({ ...state, panelOpen: true }, spaceId, (ui) => {
+    set(withSpace({ ...withSpacePanel(state, "board"), panelOpen: true }, spaceId, (ui) => {
       const tab = ui.activeTab;
       return withPanel({ ...ui, boardDot: false, highlight: { ...target, nonce: ++nonce } }, tab, (panel) => ({ ...panel, active: "board" }));
     }));
@@ -185,7 +234,7 @@ export const viewActions = {
   /** 看板有新变化：当前标签的右栏不在看板上时亮蓝点。 */
   markBoardChanged(spaceId: string): void {
     set(withSpace(state, spaceId, (ui) => {
-      const showingBoard = state.panelOpen && panelOf(ui, ui.activeTab).active === "board";
+      const showingBoard = state.panelOpen && activePanelOf(state, ui, ui.activeTab) === "board";
       return showingBoard || ui.boardDot ? ui : { ...ui, boardDot: true };
     }));
   },

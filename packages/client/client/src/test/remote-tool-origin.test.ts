@@ -93,7 +93,7 @@ describe("remote tool rows in a live run", () => {
     const denied = view({ state: "denied", origin });
     expect(toolPreview("ubuntu-dev__bash", denied, { status: "failed" }, call, undefined, "s", "r", "finished", undefined)).toMatchObject({ kind: "bash", status: "denied" });
     const generic = toolPreview("ubuntu-dev__task_list", view({ origin: { serverId: "host-1", serverName: "Ubuntu Dev", tool: "task_list" }, state: "completed" }), {}, {}, undefined, "s", "r", "finished", undefined);
-    expect(generic).toMatchObject({ kind: "generic", title: "task_list" });
+    expect(generic).toMatchObject({ kind: "generic", title: "查看后台任务", content: "" });
   });
 });
 

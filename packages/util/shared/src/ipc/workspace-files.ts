@@ -113,10 +113,13 @@ export type WorkspaceFileApplicationsResult = {
   error?: "invalid_target" | "query_failed";
 };
 
+/** 扩展名（小写、不带点）→ 记住的应用。 */
+export type FileOpeners = Readonly<Record<string, { id: string; name: string }>>;
+
 export type WorkspaceOpenFileInput = {
   workspaceRoot?: string;
   relativePath: string;
-  /** open：用 applicationId 指定的应用打开，不传则用系统默认应用；reveal：在 Finder / 文件夹中显示。 */
+  /** open：用 applicationId 指定的应用打开（并按扩展名记住），不传则用记住的应用，没有记忆用系统默认；reveal：在 Finder / 文件夹中显示。 */
   action: "open" | "reveal";
   applicationId?: string;
 };

@@ -85,8 +85,8 @@ function Report({ item, context }: { item: Extract<FlatItem, { kind: "report" }>
   );
 }
 
-/** 过程收起行：「均衡」里连续的几步、成员一轮结束后的「工作了 X」，或还在跑的一轮里「更早的 N 步」。 */
-function Group({ item, context }: { item: Extract<ViewItem, { kind: "process-group" | "worked" | "earlier" }>; context: StreamContext }) {
+/** 过程收起行：「均衡」里连续的几步，或成员一轮结束后的「过程 · N 步 · X」。 */
+function Group({ item, context }: { item: Extract<ViewItem, { kind: "process-group" | "worked" }>; context: StreamContext }) {
   const [open, toggle] = useOpen(item.key);
   return (
     <ToolActivityGroup
@@ -94,7 +94,7 @@ function Group({ item, context }: { item: Extract<ViewItem, { kind: "process-gro
       quietChevron
       open={open}
       onToggle={toggle}
-      {...(item.kind === "worked" ? { durationMs: item.durationMs } : { label: item.kind === "earlier" ? `更早的 ${item.count} 步` : item.label || undefined })}
+      {...(item.kind === "worked" ? { durationMs: item.durationMs, steps: item.steps } : { label: item.label || undefined })}
     >
       {open ? <StreamItems items={item.items} context={context} /> : null}
     </ToolActivityGroup>
@@ -137,7 +137,6 @@ function renderItem(item: Exclude<Item, MessageItem>, context: StreamContext): R
     case "dispatch": return <DispatchGroup groupKey={`dispatches:${item.key}`} items={[item]} spaceId={spaceId} detailed={mode === "detailed"} />;
     case "join": return <JoinLine lineKey={item.key} items={[item]} spaceId={spaceId} />;
     case "process-group":
-    case "earlier":
     case "worked": return <Group item={item} context={context} />;
     case "fold":
       return (

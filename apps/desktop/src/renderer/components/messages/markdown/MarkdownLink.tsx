@@ -1,4 +1,6 @@
 import { useContext, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import { fileMenuHandler } from "../../files/file-context-menu";
+import { useFileOpener } from "../../files/file-openers";
 import { workspaceFileTitle } from "../../files/workspace-file-kind";
 import { classifyLinkTarget, resolveWorkspacePath } from "../../markdown-common/paths";
 import { FootnoteNumbersContext, IdPrefixContext } from "./contexts";
@@ -36,6 +38,8 @@ export function MarkdownLink({ href, children, node: _node, ...rest }: LinkProps
   const prefix = useContext(IdPrefixContext);
   const footnoteNumbers = useContext(FootnoteNumbersContext);
   const target = href ? classifyLinkTarget(href) : ({ kind: "blocked" } as const);
+  const localPath = target.kind === "local" ? resolveWorkspacePath(target.path, { workspaceRoot }) : null;
+  const appName = useFileOpener(localPath ?? "")?.name;
   const describedBy = rest["aria-describedby"]?.split(/\s+/).map((id) => (id === "footnote-label" ? `${prefix}footnote-label` : id)).join(" ");
 
   if (target.kind === "anchor" && href) {
@@ -46,14 +50,15 @@ export function MarkdownLink({ href, children, node: _node, ...rest }: LinkProps
     return <a {...rest} href={target.url} target="_blank" rel="noreferrer noopener">{children}</a>;
   }
   if (target.kind === "local") {
-    const path = resolveWorkspacePath(target.path, { workspaceRoot });
+    const path = localPath;
     if (path && openPath) {
       return (
         <a
           {...rest}
           href={href}
           className="md-link-file"
-          title={workspaceFileTitle(path, target.line, Boolean(workspaceRoot))}
+          title={workspaceFileTitle(path, target.line, Boolean(workspaceRoot), appName)}
+          onContextMenu={fileMenuHandler(workspaceRoot, path)}
           onClick={(event) => {
             event.preventDefault();
             if (target.line) openPath(path, target.line);
