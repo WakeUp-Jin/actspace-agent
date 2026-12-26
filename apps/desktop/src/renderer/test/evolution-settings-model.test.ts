@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EvaluationEnvironmentStatus, EvaluationProviderStatus } from "@actspace/shared";
-import { cardAction, cardFoot, connectInput, connectProblem, connectReady, harborRow, parseDataset, proxyProblem } from "../components/settings/evolution/evolution-settings-model";
+import { environmentAction, environmentFoot, connectInput, connectProblem, connectReady, harborRow, parseDataset, proxyProblem } from "../components/settings/evolution/evolution-settings-model";
 
 const none: EvaluationProviderStatus = { connected: false };
 const ready: EvaluationProviderStatus = { connected: true, label: "ak-F…0000" };
@@ -33,35 +33,35 @@ describe("proxyProblem", () => {
   });
 });
 
-describe("cardFoot", () => {
+describe("environmentFoot", () => {
   it("本机 Docker：还没拿到状态、已就绪、没运行", () => {
-    expect(cardFoot("local", null)).toEqual({ kind: "text", text: "正在检查…", tone: "muted" });
-    expect(cardFoot("local", status())).toEqual({ kind: "text", text: "已就绪", tone: "muted" });
-    expect(cardFoot("local", status({ local: { ok: false, detail: "Docker 没有运行" } }))).toEqual({ kind: "text", text: "Docker 没有运行", tone: "danger", action: "recheck" });
-    expect(cardFoot("local", status({ local: { ok: false, detail: "没有安装 Docker" } }))).toMatchObject({ text: "没有安装 Docker", action: "recheck" });
+    expect(environmentFoot("local", null)).toEqual({ kind: "text", text: "正在检查…", tone: "muted" });
+    expect(environmentFoot("local", status())).toEqual({ kind: "text", text: "已就绪", tone: "muted" });
+    expect(environmentFoot("local", status({ local: { ok: false, detail: "Docker 没有运行" } }))).toEqual({ kind: "text", text: "Docker 没有运行", tone: "danger", action: "recheck" });
+    expect(environmentFoot("local", status({ local: { ok: false, detail: "没有安装 Docker" } }))).toMatchObject({ text: "没有安装 Docker", action: "recheck" });
   });
 
   it("云端：没连接是「连接」（Harbor 没装好时不可用），连好是遮盖过的 Key 加管理", () => {
-    expect(cardFoot("modal", null)).toEqual({ kind: "connect", disabled: true });
-    expect(cardFoot("modal", status())).toEqual({ kind: "connect", disabled: false });
+    expect(environmentFoot("modal", null)).toEqual({ kind: "connect", disabled: true });
+    expect(environmentFoot("modal", status())).toEqual({ kind: "connect", disabled: false });
     for (const state of ["missing", "installing", "outdated", "failed", "unavailable"] as const) {
-      expect(cardFoot("daytona", status({ harbor: { state } }))).toEqual({ kind: "connect", disabled: true });
+      expect(environmentFoot("daytona", status({ harbor: { state } }))).toEqual({ kind: "connect", disabled: true });
     }
-    expect(cardFoot("modal", status({ modal: ready }))).toEqual({ kind: "text", text: "ak-F…0000", tone: "muted", mono: true, action: "manage" });
-    expect(cardFoot("modal", status({ harbor: { state: "missing" }, modal: ready }))).toMatchObject({ action: "manage" });
+    expect(environmentFoot("modal", status({ modal: ready }))).toEqual({ kind: "text", text: "ak-F…0000", tone: "muted", mono: true, action: "manage" });
+    expect(environmentFoot("modal", status({ harbor: { state: "missing" }, modal: ready }))).toMatchObject({ action: "manage" });
   });
 });
 
-describe("cardAction", () => {
+describe("environmentAction", () => {
   it("本机和已连接的云端选中；没连接的云端 Harbor 装好才打开弹窗，否则不响应", () => {
-    expect(cardAction("local", null)).toBe("select");
-    expect(cardAction("local", status({ local: { ok: false, detail: "Docker 没有运行" } }))).toBe("select");
-    expect(cardAction("modal", status())).toBe("open-dialog");
-    expect(cardAction("modal", null)).toBe("none");
-    expect(cardAction("modal", status({ harbor: { state: "missing" } }))).toBe("none");
-    expect(cardAction("daytona", status({ harbor: { state: "installing" } }))).toBe("none");
-    expect(cardAction("modal", status({ modal: ready }))).toBe("select");
-    expect(cardAction("daytona", status({ harbor: { state: "failed" }, daytona: { connected: true, label: "x" } }))).toBe("select");
+    expect(environmentAction("local", null)).toBe("select");
+    expect(environmentAction("local", status({ local: { ok: false, detail: "Docker 没有运行" } }))).toBe("select");
+    expect(environmentAction("modal", status())).toBe("open-dialog");
+    expect(environmentAction("modal", null)).toBe("none");
+    expect(environmentAction("modal", status({ harbor: { state: "missing" } }))).toBe("none");
+    expect(environmentAction("daytona", status({ harbor: { state: "installing" } }))).toBe("none");
+    expect(environmentAction("modal", status({ modal: ready }))).toBe("select");
+    expect(environmentAction("daytona", status({ harbor: { state: "failed" }, daytona: { connected: true, label: "x" } }))).toBe("select");
   });
 });
 
