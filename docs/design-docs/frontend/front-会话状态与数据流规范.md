@@ -44,6 +44,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 - **读最新页**：`readSessionPage` 读页 → 比较页请求版本号 → `applyEnvelope`。只有 store 里还没有这个会话的 cell 时才显示加载中。
 - **早期历史**：`loadEarlier(store, sessionId)` 按 cell 窗口的 `beforeSeq` 读上一页，交给 `applyEnvelope` 前插。同一会话同时只有一个请求；页回来时窗口的 `beforeSeq` 已经变了（cell 被 evict，或窗口被一页不相邻的新页替换）就丢弃该页。读取失败时抛出，由调用方显示错误。
 - **合并规则由 store 决定**：相邻的页按 seq 合并；不相邻的最新页替换整个窗口，早期页需要重新加载；修订号更旧的快照不覆盖新的。renderer 不手工拼接 events，不从 id 字符串解析 seq，也不为每页重算 `createMessageBlocks`。
+- **重读不换对象**：读回的页没有比 cell 新（修订号相同或更旧），合并后的内容又和 cell 里的一样时，`applyEnvelope` 沿用 cell 里的 `snapshot`、`window`、`projectionValues`、`deferredToolCalls` 这几个对象；cell 的其他字段也没变就不通知订阅者。切回一个 Space 标签、重新订阅之后的补读都是这种读法，读回来对话不重新投影、不重渲染。内容有一处不同（包括服务没推进修订号就改了的字段）照常替换。比较是逐字段比内容，不靠修订号推断。重新挂载的组件（切回 Space 标签、重开侧边对话）沿用这个事件窗口上次投影出的记录：`useChatSessionRecord` 按窗口对象记着最近一次投影，窗口、快照、投影值、延迟详情和工作区根目录都没变就直接用，不把整个窗口再投影一遍。守卫 `session-reread-keeps-references`。
 - 页请求和审批请求的版本号由 App 全局递增（`requestVersionRef`），`SessionLocalStore` 只记每个会话最近一次发出的号。不能改回按会话从 0 计数：evict 之后会话的计数会重来，在途的旧响应可能和新请求撞号。
 - 新建、分叉会话：`sessionsApi.create` / `fork` 返回的 projection 直接 `applyEnvelope` 进 store。
 - 从助手回复分叉：回复块带 `turnId`（来自 durable 事件，live 块没有），回复「…」菜单调用 `onForkSession(sessionId, turnId)`，`sessionsApi.fork({ sessionId, turnId })` 由 Host 用 `resolveTurnBoundary`（`@actspace/side-chat`）解析成该轮结束（含 run finish）的 Journal 边界；整会话分叉仍按当前末尾。该轮仍在运行（回复所在轮 `isActive`）或没有 turnId 时菜单项禁用，提示「请等待当前轮次结束后再分叉」。新会话标题 = 原标题 + 「（分叉）」，已带后缀不重复追加。分叉不继承可执行状态（队列由 `projectTasks` 按 sessionId 过滤，新会话为空）。

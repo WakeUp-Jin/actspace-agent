@@ -1,5 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { setPriority } from "node:os";
 import { createInterface } from "node:readline";
+import { AGENT_COMMAND_NICE } from "@actspace/shared";
 import type { EngineEvent, EngineId, EngineProcess, EngineStartOptions } from "./types.js";
 
 export function record<T extends object = Record<string, unknown>>(value: unknown): T {
@@ -77,6 +79,10 @@ export class WireProcess {
     onExit: (error: string) => void,
   ) {
     this.child = spawn(command, args, { ...opts, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    // The engine starts its own shell commands; they inherit this, so they yield to the Host and the desktop like Bash does.
+    if (this.child.pid !== undefined) {
+      try { setPriority(this.child.pid, AGENT_COMMAND_NICE); } catch { /* Already gone, or the Host runs lower than this: keep what it has. */ }
+    }
     this.child.stderr.setEncoding("utf8").on("data", (text: string) => {
       if (this.#stderr.length < 8192) this.#stderr += text.slice(0, 8192 - this.#stderr.length);
     });

@@ -26,6 +26,13 @@ macOS 使用 `/bin/zsh -lc`，Linux 使用 `/bin/bash -lc`，见 `packages/shell
 
 - [脚本执行](agent-script-execution.md)第 2.1 节维护 Bash 引号、重定向和命令分类规则。[权限模型](../execution-safety/agent-tool-permission-model.md)第 16 节说明硬拒绝、沙箱与授权复验。
 - 允许转后台的命令默认前台等待 30 秒，超出等待时间转后台，运行上限 30 分钟。子智能体内的命令仅前台执行，默认限时 10 分钟。
+- Bash、PowerShell 的命令和外部引擎进程（Codex、Claude Code）启动后降一档调度优先级（`AGENT_COMMAND_NICE`，nice 10），它们再拉起的进程继承这个值。机器空闲时照样全速；CPU 被占满时 Host 和界面先拿到时间片。优先级在命令真正开始执行前设好，见 `packages/sandbox/sandbox/src/node-ports.ts` 的 `spawnHostProcess` 和 `packages/external-engine/engine-driver/src/process.ts`。
+- Bash 的重命令按负载排队（`packages/shell/tool-shell/src/load-gate.ts`），整个 Host 进程共用一条队，不分会话和 Space：
+  - 重不重不看命令文本。命令跑着的时候每 3 秒用 `ps` 量一次它整棵进程树的 CPU 和内存，按「命令类别」（去掉开头的 `cd … &&` 和环境变量赋值后的前四个词）记下峰值。峰值到过 2 个核或 1 GiB 的类别算重。没量过的、量出来不重的命令直接启动。
+  - 一条重命令要启动时，如果没有别的重命令正在干活（刚启动 30 秒内，或现在用着 1 个核以上），直接启动，不看机器多忙。
+  - 有别的重命令正在干活时，空闲的核和可用内存都放得下它上一次的用量（内存另留 1 GiB 和总内存十分之一里大的那个）才启动，否则排队，先到先走。最多等 120 秒，到点照常启动。
+  - 排队时调用被取消，返回 `TOOL_ABORTED`，命令不启动。等过 1 秒以上的，结果里加一句 `Waited Ns before starting`，模型不会把等待当成命令慢。
+  - 记录只在内存里，Host 重启后重新量。Windows 没有 `ps`，PowerShell 命令不排队。macOS 的可用内存读 `vm_stat`（`os.freemem()` 在 macOS 上只算空闲页）。
 - 两种后台命令共享每会话 5 个名额。[后台任务](../collaboration/agent-background-tasks.md)统一维护任务查询、日志上限、通知和停止行为。
 - 内存输出预览上限 8,000 字符。较长的前台输出可通过受管产物回读。
 - Bash 终止先发 SIGTERM，500ms 后需要时升级 SIGKILL；平台支持时针对进程组发送。

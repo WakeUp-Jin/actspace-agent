@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { getPriority, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AGENT_COMMAND_NICE } from "@actspace/shared";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { HostWritableRoots, type ToolExecutionContext } from "@actspace/tool-runtime";
 import type { ToolBodyResult } from "@actspace/tool-runtime";
@@ -298,6 +299,16 @@ describe("shell-tools ports", () => {
       await expect(readFile(join(root, "should-not-exist"))).rejects.toThrow();
     } finally { await ports.dispose(); }
   });
+  it.each(MODES)("runs the command below the Host's priority ($label)", async (mode) => {
+    const root = await workspace(); const tmpRoot = await workspace();
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: mode.sandbox?.().sandbox });
+    try {
+      const result = await invoke(ports.bash, { command: `"${process.execPath}" -p "'nice=' + require('node:os').getPriority()"`, intent: "read priority", blockMs: launchBudget }, "session", undefined, "", mode.noSandbox);
+      // A Host that already runs lower than the value keeps its own.
+      expect(modelText(result)).toContain(`nice=${Math.max(getPriority(), AGENT_COMMAND_NICE)}`);
+    } finally { await ports.dispose(); }
+  }, commandTestTimeout);
+
   it.each(MODES)("cancels an active foreground process without waiting for blockMs ($label)", async (mode) => {
     const root = await workspace(); const tmpRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: mode.sandbox?.().sandbox });
@@ -626,6 +637,97 @@ it("stops background processes on Host close and retains session scratch", async
 }, commandTestTimeout);
 
 // The backend runs commands unchanged: these verify manager/consumer wiring, not OS isolation.
+describe("heavy command queue", () => {
+  /** A gate that records what Bash tells it and admits after `waitedMs`, or when `open` is called. */
+  function recordingGate(waitedMs = 0, held = false) {
+    const events: string[] = [];
+    const pids: number[] = [];
+    let open = () => {};
+    const opened = held ? new Promise<void>((resolve) => { open = resolve; }) : Promise.resolve();
+    const gate = {
+      admit: async (command: string, signal?: AbortSignal) => {
+        events.push(`admit ${command}`);
+        await Promise.race([opened, new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }))]);
+        return {
+          waitedMs,
+          started: (pid: number) => { pids.push(pid); events.push("started"); return () => { events.push("ended"); }; },
+          abandoned: () => { events.push("abandoned"); },
+        };
+      },
+    };
+    return { gate, events, pids, open: () => open() };
+  }
+  async function ports(gate: ReturnType<typeof recordingGate>["gate"], tracked = true) {
+    const root = await workspace();
+    const host = fakeHost().host;
+    const background = tracked ? { ...host, trackProcess: async () => async () => {} } as BackgroundTaskHost : host;
+    return createNodeBashToolPorts({ workspaceRoot: root, tmpRoot: root, dataRoot: root, background, loadGate: gate });
+  }
+
+  it("reports the command's own process to the gate and tells it when the command ends", async () => {
+    const { gate, events, pids } = recordingGate();
+    const bash = await ports(gate);
+    try {
+      const result = await invoke(bash.bash, { command: "printf $$", blockMs: 5_000 });
+      expect(result.status, result.summary).toBe("completed");
+      expect(events).toEqual(["admit printf $$", "started", "ended"]);
+      // The gate measures this pid's process tree, so it has to be the shell that ran the command.
+      // Git Bash on Windows prints its own MSYS pid for `$$`, which is not the Windows pid; the queue is off there anyway.
+      expect(pids).toHaveLength(1);
+      if (process.platform !== "win32") expect(modelText(result)).toContain(`\n\n${pids[0]}`);
+      expect(modelText(result)).not.toContain("before starting");
+    } finally { await bash.dispose(); }
+  }, commandTestTimeout);
+
+  it("tells the model how long the command waited in the queue", async () => {
+    const { gate } = recordingGate(42_300);
+    const bash = await ports(gate);
+    try {
+      const finished = await invoke(bash.bash, { command: "printf done", blockMs: 5_000 });
+      expect(modelText(finished)).toContain("Waited 42s before starting: other heavy commands were using the machine.");
+      const background = await invoke(bash.bash, { command: "sleep 30", blockMs: 0 });
+      expect(modelText(background)).toContain("running in the background");
+      expect(modelText(background)).toContain("Waited 42s before starting");
+    } finally { await bash.dispose(); }
+  }, commandTestTimeout);
+
+  it("does not start the command when the call is cancelled while it waits", async () => {
+    const { gate, events } = recordingGate(0, true);
+    const bash = await ports(gate);
+    const root = await workspace();
+    const marker = join(root, "ran");
+    const controller = new AbortController();
+    try {
+      const pending = bash.bash!({ command: `touch '${marker}'`, blockMs: 5_000 }, { ...context(), signal: controller.signal });
+      await vi.waitFor(() => expect(events).toEqual([`admit touch '${marker}'`]));
+      controller.abort();
+      expect(await pending).toMatchObject({ status: "failed", failure: { code: "TOOL_ABORTED", message: "Bash was cancelled while waiting to start." } });
+      expect(existsSync(marker)).toBe(false);
+    } finally { await bash.dispose(); }
+  }, commandTestTimeout);
+
+  it("does not start a waiting command after the tools are unloaded", async () => {
+    const { gate, events } = recordingGate(0, true);
+    const bash = await ports(gate);
+    const marker = join(await workspace(), "ran");
+    const pending = invoke(bash.bash, { command: `touch '${marker}'`, blockMs: 5_000 });
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+
+    await bash.dispose();
+    expect(await pending).toMatchObject({ status: "failed", failure: { code: "TOOL_ABORTED" } });
+    expect(existsSync(marker)).toBe(false);
+  }, commandTestTimeout);
+
+  it("gives the place back when the process cannot be followed", async () => {
+    const { gate, events } = recordingGate();
+    const bash = await ports(gate, false);
+    try {
+      expect(await invoke(bash.bash, { command: "printf plain", blockMs: 5_000 })).toMatchObject({ status: "completed" });
+      expect(events).toEqual(["admit printf plain", "abandoned"]);
+    } finally { await bash.dispose(); }
+  }, commandTestTimeout);
+});
+
 describe("Linux guard result propagation", () => {
   function linuxSandbox() {
     const sandbox = createSandboxService({ host: { ...createNodeSandboxHostPort(), platform: "linux" } });

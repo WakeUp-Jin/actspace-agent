@@ -4,6 +4,8 @@
 
 转后台的命令（`blockMs` 到时或 `blockMs=0`）登记到 Host 服务 `actspace.host.background-tasks`：进程仍归本包持有（卸载 Harness 会结束进程），完成通知、`notifyOnOutput` 匹配通知、`task_output` / `task_stop` 查询都由 Host 登记表负责，见 [后台任务](../../../docs/design-docs/collaboration/agent-background-tasks.md)。`notifyOnOutput` 的正则在单独的线程里匹配（`node-ports.ts` 的 `LineMatcher`），一批输出行 5 秒内没匹配完就停掉这条订阅并通知模型。
 
+重命令按负载排队：`load-gate.ts` 是判断逻辑（不碰时间、进程和系统调用，测试用假的机器驱动），`machine-load.ts` 用 `ps`、`os.cpus()`、`vm_stat` 量真机，并提供整个 Host 进程共用的那一个门 `sharedLoadGate()`。`node-ports.ts` 在沙箱准备好之后、创建进程之前调 `admit`，进程号从登记回调（`beforeStart`）拿。规则见[子进程执行约定](../../../docs/design-docs/tool-system/agent-subprocess-runner-guidelines.md)。
+
 公开入口：`.`、`./manifest`、`./plugin`。
 
 进程实现在本包 `node-ports.ts`，随 Harness 产物打包；Host 只通过可选的能力授予 `actspace.host.process`（`@actspace/tool-runtime` 的 `ProcessHostGrant`）给根目录、强制结束钩子和随包 Python（`python`，类型 `BundledPythonGrant`：版本、shim 目录、核心/扩展包清单、扩展层 site-packages 查找），没有授予时 `bash` 注册但报告能力不可用。沙箱（`sandbox`）仍是可选服务。

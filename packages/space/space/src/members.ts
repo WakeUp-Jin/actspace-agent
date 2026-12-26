@@ -33,6 +33,26 @@ type Mail = {
   wake: Parameters<SpaceRuntimePort["wakeSession"]>[1];
 };
 
+type StoppableRuntime = {
+  readonly runs: { abort(sessionId: string): Promise<unknown>; readonly service: { waitForIdle(sessionId: string): Promise<unknown> } };
+  readonly backgroundTasks?: {
+    list(sessionId: string): readonly { readonly taskId: string; readonly status: string }[];
+    stopByUser(sessionId: string, taskId: string): Promise<unknown>;
+  };
+};
+/**
+ * Stops everything one session has going: its Run, then the commands and subagents it left running in the background.
+ * Aborting the Run alone leaves those alive, and in a stopped or archived Space nothing would ever collect them.
+ */
+export async function stopSessionWork(runtime: StoppableRuntime, sessionId: string): Promise<void> {
+  await runtime.runs.abort(sessionId);
+  await runtime.runs.service.waitForIdle(sessionId);
+  const tasks = runtime.backgroundTasks;
+  if (!tasks) return;
+  // After the Run is idle: a command it was still waiting on can no longer move to the background.
+  await Promise.all(tasks.list(sessionId).filter(task => task.status === "running").map(task => tasks.stopByUser(sessionId, task.taskId)));
+}
+
 export async function stopLocalMember(runtime: SpaceRuntimePort, sid: string, callId?: string): Promise<string[]> {
   if (callId === undefined) {
     await runtime.stop(sid);

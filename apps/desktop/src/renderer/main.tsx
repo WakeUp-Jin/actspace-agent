@@ -12,10 +12,12 @@ import { LiveAnnouncerProvider } from "./components/ui/LiveAnnouncer";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { remoteSessionPrefs } from "./target/remote-session-prefs";
 import { migrateLegacyRemoteModels, newSessionModels } from "./target/use-model-catalog";
+import { startJankRecord } from "./jank-record";
 import { reportUncaughtErrors } from "./uncaught-errors";
 import "./styles/index.css";
 
 reportUncaughtErrors();
+startJankRecord();
 
 if (hasPreloadBridge()) {
   document.documentElement.classList.add("is-electron");

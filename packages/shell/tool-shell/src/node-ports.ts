@@ -7,7 +7,7 @@ export { sessionScratchDirectory } from "./scratch.js";
 import * as nodePath from "node:path";
 import { delimiter, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
-import { homePath, isLexicallyInside, toolChildEnv } from "@actspace/shared";
+import { AGENT_COMMAND_NICE, homePath, isLexicallyInside, toolChildEnv } from "@actspace/shared";
 import { CONTEXT_TRACE_DETAIL_LABEL, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { canonicalScratchRoot, spawnHostProcess } from "@actspace/sandbox/node-ports";
 import type { HostProcessSpec, SandboxExecution, SandboxRequest, SandboxResult, SandboxService } from "@actspace/sandbox/types";
@@ -16,6 +16,8 @@ import type { HostWritableRoots, ToolBodyResult, ToolExecutionContext } from "@a
 import { redactToolText } from "@actspace/tool-runtime";
 import type { BashPythonRuntime, ToolPorts } from "./plugin.js";
 import { SessionBashLogs } from "./bash-log.js";
+import type { Admission, LoadGate } from "./load-gate.js";
+import { sharedLoadGate } from "./machine-load.js";
 
 const INLINE_OUTPUT_CHARS = 8_000;
 const OUTPUT_DISK_CAP_CHARS = 5 * 1024 * 1024;
@@ -70,6 +72,8 @@ type BashOptions = {
   readonly subscriptionMatchTimeoutMs?: number;
   /** The Python the app ships, when it does; absent in development without `pnpm python-runtime:prepare`. */
   readonly python?: BashPythonRuntime;
+  /** Tests only: the queue heavy commands wait in. Production shares one per Host process. */
+  readonly loadGate?: Pick<LoadGate, "admit">;
   /** Whose `scripts/<sessionId>/` a Session's commands use; a forked subagent uses its parent's. Defaults to its own. */
   readonly scratchOwner?: (sessionId: string) => string;
 };
@@ -145,20 +149,37 @@ async function executeBash(
     await registry.pruneLogs(context.sessionId, log.path);
     if (context.signal.aborted) return failed("TOOL_ABORTED", "Bash was cancelled before process creation.", true);
     const argv = [shell, "-lc", command];
-    const beforeStart = options.background?.trackProcess
-      ? (pid: number) => options.background!.trackProcess!(context.sessionId, log.id, pid) : undefined;
     const request = noSandbox
       ? { purpose: "tool" as const, isolation: "none" as const, argv, cwd: realCwd, env, scratchDir: sessionScratch }
       : await sandboxedRequest(argv, realCwd, workspace, sessionScratch, env, edits);
     if (edits.some(edit => edit.revoked.aborted)) return failed("WORKSPACE_BOUNDARY_DENIED", "Plugin edit closed.", false);
     // Resolving the sandbox roots can outlive the turn that requested the command.
     if (context.signal.aborted) return failed("TOOL_ABORTED", "Bash was cancelled before process creation.", true);
-    const run = !options.sandbox
-      ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env })
-      : options.sandbox.run({ tool: "bash", beforeStart, ...request });
+    // A command measured as heavy last time waits here while the machine has no room for it. See load-gate.ts.
+    let admission: Admission;
+    try { admission = await (options.loadGate ?? sharedLoadGate()).admit(command, AbortSignal.any([context.signal, registry.closing])); }
+    catch { return failed("TOOL_ABORTED", "Bash was cancelled while waiting to start.", true); }
+    let finished: (() => void) | undefined;
+    const track = options.background?.trackProcess;
+    // The pid is only known through the process gate. Without one the command runs unmeasured.
+    const beforeStart = track ? async (pid: number) => {
+      const clean = await track(context.sessionId, log.id, pid);
+      finished = admission.started(pid);
+      return clean;
+    } : undefined;
+    let run: SandboxExecution;
+    try {
+      run = !options.sandbox
+        ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env, nice: AGENT_COMMAND_NICE })
+        : options.sandbox.run({ tool: "bash", beforeStart, ...request });
+    } catch (error) {
+      admission.abandoned();
+      throw error;
+    }
     const sandboxed = !noSandbox;
     const monitor = new OutputMonitor(subscription, options.subscriptionMatchTimeoutMs);
     const processHandle = new ProcessHandle(run, log.path, monitor.handleChunk);
+    void processHandle.wait.then(() => { if (finished) finished(); else admission.abandoned(); });
     registry.own(processHandle);
     const revoke = () => processHandle.forceTerminate();
     const grants = noSandbox ? edits.filter(edit => within(edit.worktree, realCwd) || within(edit.repo, realCwd)) : edits;
@@ -180,7 +201,7 @@ async function executeBash(
         boundary.promise,
       ]);
       // Cancellation can race the foreground deadline. Never register a dying command as a new task.
-      if (completedInTime || processHandle.settled || context.signal.aborted) { monitor.dispose(); return await foreground(command, realCwd, await processHandle.wait, processHandle.outputPath, context); }
+      if (completedInTime || processHandle.settled || context.signal.aborted) { monitor.dispose(); return queuedNote(await foreground(command, realCwd, await processHandle.wait, processHandle.outputPath, context), admission.waitedMs); }
       if (foregroundOnly) {
         processHandle.kill();
         await processHandle.wait;
@@ -189,7 +210,7 @@ async function executeBash(
       }
       const task = await registry.register({ taskId: log.id, sessionId: context.sessionId, callId: context.callId, command, intent: stringArg(args, "intent") || undefined, cwd: realCwd, outputPath: log.path, process: processHandle, sandboxed, monitor, subscription, reportProgress: context.reportProgress });
       keepLog = true;
-      return backgrounded(task, blockMs === 0 ? "explicit" : "block_timeout", options.getText);
+      return queuedNote(backgrounded(task, blockMs === 0 ? "explicit" : "block_timeout", options.getText), admission.waitedMs);
     } finally {
       boundary.cancel();
       context.signal.removeEventListener("abort", abort);
@@ -375,6 +396,10 @@ class BashTaskRegistry {
       .catch((error: unknown) => console.warn("[shell-tools] bash-log prune failed", error));
   }
 
+  /** Aborted when the registry is disposed: a command still waiting to start must not start afterwards. */
+  readonly #closing = new AbortController();
+  get closing(): AbortSignal { return this.#closing.signal; }
+
   own(process: ProcessHandle): void {
     this.#processes.add(process);
     void process.wait.then(() => this.#processes.delete(process));
@@ -426,6 +451,7 @@ class BashTaskRegistry {
   running(sessionId: string): number { return [...this.#tasks.values()].filter((task) => task.sessionId === sessionId && task.status === "running").length; }
 
   async dispose(): Promise<void> {
+    this.#closing.abort();
     const owned = [...this.#processes];
     for (const process of owned) process.kill();
     for (const task of this.#tasks.values()) this.#kill(task);
@@ -529,6 +555,19 @@ function backgrounded(task: BashTask, reason: "explicit" | "block_timeout" | "al
   const summary = `Bash task ${task.taskId} is running in the background (${reason}).`;
   const next = resolveText("message/tool-result/shell-background-started", {}, getText);
   return { ...completed(`${summary}\noutput_path: ${task.outputPath}\n${next}`, summary), detail: [{ label: "background-task", value: { taskId: task.taskId, status: "running" } }, environmentDetail(task.sandboxed), traceDetail(task)] };
+}
+
+/** Tells the model its command waited in the load queue, so a long call is not read as a slow command. */
+function queuedNote(result: ToolBodyResult, waitedMs: number): ToolBodyResult {
+  if (waitedMs < 1_000) return result;
+  const note = `Waited ${Math.round(waitedMs / 1_000)}s before starting: other heavy commands were using the machine.`;
+  let noted = false;
+  const modelOutput = result.modelOutput.map(block => {
+    if (noted || block.type !== "text") return block;
+    noted = true;
+    return { ...block, text: `${block.text}\n${note}` };
+  });
+  return { ...result, modelOutput };
 }
 
 /** Registers the log as an active context path (`actspace.context.trace`, read by context-disclosure). */

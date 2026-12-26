@@ -1,11 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import type { ComposerAttachment } from "@actspace/shared";
 import { SessionProjectionScope, useOptionalSessionProjection } from "../../../session";
 import { useSessionTranscript } from "../../../session/use-session-transcript";
 import { useSessionLocalState } from "../../../session/session-local-store";
 import { loadEarlier } from "../../../session/session-pages";
+import { sameStringList } from "../../../session/transcript-context";
 import { useSideChatRuntime, type SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
-import { groupMessagesIntoTurns } from "../../conversation/turns";
+import { groupMessagesIntoTurns, userInputHistory } from "../../conversation/turns";
 import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
 import { useTurnEndAnnouncement } from "../../conversation/use-turn-announcement";
 import { ScrollToBottomButton } from "../../ScrollToBottomButton";
@@ -16,7 +18,7 @@ import { COORD_TAB, buildEvents, conversationEvents, dispatchMailLinks, tabInfo,
 import { EMPTY_NOTICE_INDEX, indexSpaceNotices } from "../model/space-notices";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import { selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
-import { SpaceDock } from "./SpaceDock";
+import { SpaceDock, type SpaceDockTranscript } from "./SpaceDock";
 import { MemberHeader, WorktreeLine } from "./MemberHeader";
 import { SpaceBlank } from "./SpaceBlank";
 import { SpaceEmptyMember } from "./SpaceEmptyMember";
@@ -27,10 +29,12 @@ import { BREAKOUT_CLASS, NOTE_CLASS, SCROLL_CLASS, STACK_CLASS } from "./session
 import { createOpenStore, OpenStoreContext } from "./open-state";
 import { RunningTail } from "./RunningTail";
 import { StreamItems, type StreamContext } from "./SpaceStream";
-import { buildStream, buildTurnEntries, EMPTY_STABLE, eventItems, locateEvent, matchSpaceTools, stableMessages, type TrafficItem, type TurnCache } from "./space-timeline";
+import { buildStream, buildTurnEntries, EMPTY_STABLE, eventItems, locateEvent, matchSpaceTools, stableMessages, topLevelKey, type TrafficItem, type TurnCache, type ViewItem } from "./space-timeline";
 import { sameList, sameMap, useSameValue } from "./use-same-value";
 import { useBlockTimes } from "./use-block-times";
+import { useEarlierOnScroll } from "./use-earlier-on-scroll";
 import { useSpaceOpeners } from "./use-space-openers";
+import { useTimelineTail } from "./use-timeline-tail";
 
 /**
  * 一个标签的完整对话视图（规范第 6、7、8 节）：同一个 Space 里只给当前标签挂这个组件，
@@ -53,25 +57,8 @@ export const SpaceSessionView = memo(function SpaceSessionView({ spaceId, tabKey
 /**
  * 消息流本体。单独成组件，放在 `SpaceFileScope` 里面：打开文件要用那里换上的运行目标。
  */
-function SessionStream({ context, turns, events, mailKeys, replaced, unsent, onLocate }: {
-  context: Omit<StreamContext, "openers">;
-  turns: TurnCache;
-  events: ReturnType<typeof eventItems>;
-  mailKeys: ReadonlyMap<string, string>;
-  replaced: ReturnType<typeof matchSpaceTools>["replaced"];
-  unsent: (item: TrafficItem) => boolean;
-  onLocate: (locate: (eventKey: string) => ReturnType<typeof locateEvent>) => void;
-}) {
+function SessionStream({ context, items }: { context: Omit<StreamContext, "openers">; items: readonly ViewItem[] }) {
   const openers = useSpaceOpeners(context.sessionId);
-  const coordinator = context.tabKey === COORD_TAB;
-  const items = useMemo(
-    () => buildStream({ turns, events, replaced, coordinator, mode: context.mode, unsent }),
-    [turns, events, replaced, coordinator, context.mode, unsent],
-  );
-  onLocate((eventKey) => {
-    const merged = mailKeys.get(eventKey);
-    return locateEvent(items, merged === undefined ? eventKey : `task:${merged}`);
-  });
   const streamContext = useMemo(() => ({ ...context, openers }), [context, openers]);
   return <StreamItems items={items} context={streamContext} />;
 }
@@ -134,12 +121,29 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   }, [replyStages]);
   const retryReply = useRetryReply(spaceId);
   const [openStore] = useState(createOpenStore);
+  const items = useMemo(
+    () => buildStream({ turns: entries, events: flowEvents, replaced: matches.replaced, coordinator: isCoordinator, mode, unsent }),
+    [entries, flowEvents, matches.replaced, isCoordinator, mode, unsent],
+  );
+  // 切到这个标签时只挂流的末尾一段，更早的往上滚或定位过去才挂（见 use-timeline-tail.ts）。
+  const tail = useTimelineTail(items);
+  const mounted = useMemo(() => (tail.from > 0 ? items.slice(tail.from) : items), [items, tail.from]);
   // 消息流有新内容时贴底：轮次和事件任一变化。
   const contentVersion = useMemo(() => ({ entries, flowEvents }), [entries, flowEvents]);
   const stick = useStickToBottom(contentVersion);
+  // 输入区只拿流式时不变的几项（见 SpaceDockTranscript）；用户发过的话每帧重新收一遍，内容一样就沿用上一份。
+  const historyRef = useRef<string[]>([]);
+  const inputHistory = useMemo(() => {
+    const next = userInputHistory(transcript.messages);
+    if (!sameStringList(historyRef.current, next)) historyRef.current = next;
+    return historyRef.current;
+  }, [transcript.messages]);
+  const dockTranscript = useMemo<SpaceDockTranscript>(
+    () => ({ sessionRecord, isStreaming: live.isStreaming, isAborting: live.isAborting, isCompacting: transcript.isCompacting, inputHistory }),
+    [sessionRecord, live.isStreaming, live.isAborting, transcript.isCompacting, inputHistory],
+  );
   const workspaceRoot = sessionRecord?.meta.workspaceRoot;
   const archived = detail?.space.state === "archived";
-  const [earlierLoading, setEarlierLoading] = useState(false);
 
   useEffect(() => retain(sessionId), [retain, sessionId]);
   // 页面挂载、刷新、重连（连接状态变化）、或这个会话刚进入「等你决定」时，按会话取回仍在等的审批：
@@ -159,39 +163,48 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const located = useRef<number | undefined>(undefined);
   // 滚动帧不随 highlight 变化取消：高亮被清掉早于这一帧时，目标在视口外也要滚过去。只在换了新请求或卸载时取消。
   const scrollFrame = useRef(0);
-  const locate = useRef<(eventKey: string) => ReturnType<typeof locateEvent>>(() => null);
-  const onLocate = useCallback((next: (eventKey: string) => ReturnType<typeof locateEvent>) => { locate.current = next; }, []);
   const loading = !sessionRecord && cell?.status !== "error";
   const settled = !loading && model.messages.status !== "loading" && model.board.status !== "loading";
   // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖 nonce 而不是整个 highlight 对象
   useEffect(() => {
     if (!settled || !highlight || highlight.kind !== "message" || located.current === highlight.nonce) return;
-    // 目标在收起的行里时先展开，下一帧再找它。
-    const found = locate.current(highlight.id);
+    // 派活时自动发的信落到派活那一行。目标在收起的行里时先展开，在没挂载的那一段里时先挂上，之后再找它。
+    const merged = mailLinks.get(highlight.id);
+    const found = locateEvent(items, merged === undefined ? highlight.id : `task:${merged}`);
     if (found) openStore.open(found.open);
+    // 刚挂上的块要等它进了 DOM 再滚：最多多等两帧。
+    let frames = found && tail.reveal(topLevelKey(found)) ? 3 : 1;
     const selector = `[data-event-key="${CSS.escape(found?.domKey ?? highlight.id)}"]`;
     // 展开会让内容变高、触发贴底跟随，会把下面的平滑滚动顶回底部：先停掉贴底。
     if (found) stick.release();
     window.cancelAnimationFrame(scrollFrame.current);
-    scrollFrame.current = window.requestAnimationFrame(() => {
-      located.current = highlight.nonce;
+    const seek = () => {
       const target = stick.scrollRef.current?.querySelector(selector);
+      if (!target && --frames > 0) { scrollFrame.current = window.requestAnimationFrame(seek); return; }
+      located.current = highlight.nonce;
       if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
       else viewActions.clearHighlight(spaceId);
-    });
+    };
+    scrollFrame.current = window.requestAnimationFrame(seek);
   }, [highlight?.nonce, spaceId, settled]);
   useEffect(() => () => window.cancelAnimationFrame(scrollFrame.current), []);
 
   const hasEarlierTurns = transcript.historyBefore !== null && transcript.historyBefore > 1;
   const hasEarlierEvents = model.nextBefore !== undefined;
-  const requestEarlier = useCallback(() => {
-    if (earlierLoading) return;
-    setEarlierLoading(true);
-    const jobs: Promise<unknown>[] = [];
+  // 读上一页：会话的一页和 Space 事件的一页一起读。哪一边读失败、或读回来没并进去，都算没读到。
+  const readPage = useCallback(async () => {
+    const jobs: Promise<boolean>[] = [];
     if (hasEarlierTurns) jobs.push(loadEarlier(sessionStore, sessionId));
-    if (hasEarlierEvents) jobs.push(actions?.loadEarlier() ?? Promise.resolve());
-    void Promise.allSettled(jobs).finally(() => setEarlierLoading(false));
-  }, [earlierLoading, hasEarlierTurns, hasEarlierEvents, sessionStore, sessionId, actions]);
+    if (hasEarlierEvents) jobs.push(actions?.loadEarlier() ?? Promise.resolve(false));
+    const results = await Promise.allSettled(jobs);
+    return results.length > 0 && results.every((result) => result.status === "fulfilled" && result.value);
+  }, [hasEarlierTurns, hasEarlierEvents, sessionStore, sessionId, actions]);
+  const streamRef = useRef<HTMLDivElement | null>(null);
+  // 往上滚到接近顶部时接上更早的内容（见 use-earlier-on-scroll.ts）。
+  const earlier = useEarlierOnScroll({
+    scrollRef: stick.scrollRef, streamRef, shown: items.length, from: tail.from, showEarlier: tail.showEarlier,
+    hasEarlier: hasEarlierTurns || hasEarlierEvents, readPage, onScroll: stick.onScroll,
+  });
   const retry = () => { void projection?.bridge?.refreshRelated(sessionId); };
 
   // 输入框在 `SpaceFileScope` 外面（那里换掉了运行目标），草稿附件的预览直接交给这个标签的右栏。
@@ -216,14 +229,17 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     <section className="flex h-full min-h-0 flex-col bg-surface" aria-label={`${info?.name ?? "对话"}的对话`}>
       <SpaceFileScope spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} record={sessionRecord} messages={transcript.messages}>
         <div className="relative min-h-0 flex-1">
-          <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={stick.onScroll} aria-label="对话消息">
+          <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={earlier.onScroll} onWheel={earlier.onWheel} onKeyDown={earlier.onKeyDown} aria-label="对话消息">
             <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
               {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} /></div> : null}
               {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
-              {hasEarlierTurns || hasEarlierEvents ? (
-                <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
-                  {earlierLoading ? "正在加载…" : "加载更早的"}
-                </Button>
+              {earlier.failed ? (
+                <p role="alert" className={NOTE_CLASS}>更早的消息读取失败 <Button variant="ghost" size="xs" onClick={earlier.retry}>重试</Button></p>
+              ) : tail.from > 0 || hasEarlierTurns || hasEarlierEvents ? (
+                // 前面还有内容时这一行一直占着位置：读的时候才出现的话，停在顶部的内容会被它顶一下。
+                <p role={earlier.loading ? "status" : undefined} className="m-0 flex h-4 items-center justify-center gap-1.5 text-act-xs leading-4 text-text-faint">
+                  {earlier.loading ? <><LoaderCircle className="animate-spin" size={12} aria-hidden="true" />正在加载更早消息…</> : null}
+                </p>
               ) : null}
               {spaceFeedFailed ? (
                 <p role="alert" className={NOTE_CLASS}>读取失败：{spaceFeedFailed} <Button variant="ghost" size="xs" onClick={() => actions?.retry()}>重试</Button></p>
@@ -239,8 +255,8 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
                   : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
               ) : (
                 <OpenStoreContext.Provider value={openStore}>
-                  <div className="flex min-w-0 flex-col gap-2">
-                    <SessionStream context={streamContext} turns={entries} events={flowEvents} mailKeys={mailLinks} replaced={matches.replaced} unsent={unsent} onLocate={onLocate} />
+                  <div ref={streamRef} className="flex min-w-0 flex-col gap-2">
+                    <SessionStream context={streamContext} items={mounted} />
                     {running ? <RunningTail startedAt={startedAt} /> : null}
                   </div>
                 </OpenStoreContext.Provider>
@@ -250,7 +266,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
           {stick.awayFromBottom ? <ScrollToBottomButton onClick={stick.scrollToBottom} /> : null}
         </div>
       </SpaceFileScope>
-      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={transcript} onSent={stick.scrollToBottom} onOpenAttachmentPreview={previewDraftAttachment} />
+      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={dockTranscript} onSent={stick.scrollToBottom} onOpenAttachmentPreview={previewDraftAttachment} />
     </section>
   );
 }

@@ -284,6 +284,14 @@ function ModelWaitingStatus({ content }: { content: string }) {
   );
 }
 
+/**
+ * `renderMessageList` 实际画出来的消息。
+ * Preserve message/usage data, but do not give empty or punctuation-only assistant text (a lone「.」between tool calls) a prose gap.
+ */
+export function listedMessages(messages: MessageBlock[]): MessageBlock[] {
+  return messages.filter((message) => message.kind !== "assistant" || hasReadableText(message.content));
+}
+
 export function renderMessageList(
   messages: MessageBlock[],
   onOpenSubagent?: SubagentOpenHandler,
@@ -291,9 +299,7 @@ export function renderMessageList(
   onOpenReadFile?: (message: ReadMessageBlock) => void,
   onOpenWorkspaceFile?: (path: string, line?: number) => void,
 ) {
-  // Preserve message/usage data, but do not give empty or punctuation-only assistant text (a lone「.」between tool calls) a prose gap.
-  return messages
-    .filter((message) => message.kind !== "assistant" || hasReadableText(message.content))
+  return listedMessages(messages)
     .map((message) => (
       <div
         key={message.renderKey ?? message.id}

@@ -1,7 +1,7 @@
 // Space 消息流的纯函数（front-space-消息流收敛.md）：把每一轮拆成条目，按真实时间和 Space 事件穿插，
 // 再按两档收起。不碰 store，不依赖 React。
 import { SPACE_MESSAGE_PREVIEW_CHARS, hasReadableText, repeatsReport, type MessageBlock, type SpaceMessageFlow, type SpaceParty } from "@actspace/shared";
-import { hasToolLikeItem, workDurationMs, type AssistantMessageBlock, type ConversationTurn } from "../../conversation/turns";
+import { foldedRowCount, hasToolLikeItem, workDurationMs, type AssistantMessageBlock, type ConversationTurn } from "../../conversation/turns";
 import { COORD_TAB, partyKey, type SpaceEvent, type TabKey } from "../model/space-selectors";
 
 /** 隔了这么久没有新内容，就在下一块前面放一条时间分隔。 */
@@ -57,6 +57,8 @@ export type ViewItem =
   | (Base & { readonly kind: "joins"; readonly items: readonly JoinItem[] })
   | (Base & { readonly kind: "process-group"; readonly items: readonly ProcessItem[]; readonly label: string })
   | (Base & { readonly kind: "worked"; readonly items: readonly FlatItem[]; readonly durationMs: number | undefined })
+  /** 还在跑的一轮里更早的、已经有结果的步骤；`count` 是其中的步骤数。 */
+  | (Base & { readonly kind: "earlier"; readonly items: readonly FlatItem[]; readonly count: number })
   | (Base & { readonly kind: "fold"; readonly items: readonly FlatItem[]; readonly summary: FoldSummary; readonly unsent: readonly TrafficItem[] });
 
 // ---------- 一轮拆成条目 ----------
@@ -183,21 +185,63 @@ export type StableMessages = {
   readonly list: MessageBlock[];
   /** 这一帧还没落盘的块，下一帧拿来比。 */
   readonly live: ReadonlyMap<string, MessageBlock>;
+  /** 上一次的输入，和 `list` 一一对应。 */
+  readonly source: readonly MessageBlock[];
 };
-export const EMPTY_STABLE: StableMessages = { list: [], live: new Map() };
+export const EMPTY_STABLE: StableMessages = { list: [], live: new Map(), source: [] };
 
-/** 流式时还没落盘的块每一帧都是新对象（`createdAt` 也跟着变）：内容没变的沿用上一帧的那个。 */
+/** 上一次结果里落盘的块：事件 id → 块（同一个 id 出现两次的不认），key → 用着它的事件 id。 */
+function settledBlocks(list: readonly MessageBlock[]) {
+  const byId = new Map<string, MessageBlock | null>();
+  const owner = new Map<string, string>();
+  for (const block of list) {
+    if (block.sourceSeq === undefined || block.renderKey === undefined) continue;
+    byId.set(block.id, byId.has(block.id) ? null : block);
+    owner.set(block.renderKey, block.id);
+  }
+  return { byId, owner };
+}
+
+/**
+ * 让块在两次渲染之间保持同一个对象、同一个 key。
+ *
+ * - 流式时还没落盘的块每一帧都是新对象（`createdAt` 也跟着变）：内容没变的沿用上一帧的那个。
+ * - 落盘的块，回复和思考的 `renderKey` 是「这一轮里第几段」，从已加载的窗口开头数。最前面的一轮只读到后半截时，
+ *   往前补一页，这一轮已经画着的每一段序号都往后挪，key 跟着变，回复整段卸掉重挂、Markdown 重新解析一遍。
+ *   所以一个事件第一次出现时用的 key 一直用下去；新补进来的块如果和它撞了 key，新块换一个。
+ *   只在窗口开头变了（补了页）的那一次才按事件 id 查，平时每个块只比一次引用。
+ */
 export function stableMessages(previous: StableMessages, messages: readonly MessageBlock[]): StableMessages {
   const live = new Map<string, MessageBlock>();
-  const list = messages.map((message) => {
-    if (message.sourceSeq !== undefined) return message;
+  const prepended = previous.source.length > 0 && messages[0] !== previous.source[0];
+  let settled: ReturnType<typeof settledBlocks> | undefined;
+  const list = messages.map((message, index) => {
+    if (message.sourceSeq !== undefined) {
+      const was = previous.source[index];
+      if (message === was) return previous.list[index] as MessageBlock;
+      if (message.renderKey === undefined) return message;
+      if (!prepended) {
+        // 同一个位置、同一个事件，只是对象换了（比如用量挪到了后一段回复上）：上次给它留的 key 接着用。
+        const kept = previous.list[index];
+        return was?.sourceSeq !== undefined && was.id === message.id && kept?.renderKey !== undefined && kept.renderKey !== message.renderKey
+          ? { ...message, renderKey: kept.renderKey } : message;
+      }
+      settled ??= settledBlocks(previous.list);
+      const before = settled.byId.get(message.id);
+      if (before) {
+        if (before.renderKey === message.renderKey) return message;
+        return sameShallow(before, message, "renderKey") ? before : { ...message, renderKey: before.renderKey };
+      }
+      const taken = settled.owner.get(message.renderKey);
+      return taken !== undefined && taken !== message.id ? { ...message, renderKey: `${message.renderKey}@${message.id}` } : message;
+    }
     const key = message.renderKey ?? message.id;
     const before = previous.live.get(key);
     const kept = before && sameShallow(before, message, "createdAt") ? before : message;
     live.set(key, kept);
     return kept;
   });
-  return { list, live };
+  return { list, live, source: messages };
 }
 
 const todoOf = (turn: ConversationTurn) => turn.messages.findLast((message) => message.kind === "todo");
@@ -520,6 +564,45 @@ function collapseWorked(items: readonly FlatItem[], turns: TurnCache): Folded[] 
   return result;
 }
 
+const isUnsettled = (item: Folded): boolean =>
+  (item.kind === "process" || item.kind === "block") && "status" in item.message && (item.message.status === "pending" || item.message.status === "running");
+
+/**
+ * 「均衡」的成员标签：还在跑的一轮步骤很多时，只平铺最近几步，更早的、已经有结果的收成「更早的 N 步」，点开才挂上。
+ * 规则和普通会话一样（`foldedRowCount`）：等审批、还在跑的那一步和它后面的都不收。只从末尾往回找这一轮，和流有多长无关。
+ */
+function foldRunning(items: readonly Folded[], turns: TurnCache): readonly Folded[] {
+  let start = items.length;
+  let turnId: string | undefined;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index] as Folded;
+    if (!("turnId" in item)) continue;
+    if (turnId === undefined) {
+      if (!turns.get(item.turnId)?.active) return items;
+      turnId = item.turnId;
+    } else if (item.turnId !== turnId) break;
+    if (item.kind === "process") start = index;
+  }
+  if (turnId === undefined || start === items.length) return items;
+  let total = 0;
+  let waiting = false;
+  // 第 n 个已经有结果的步骤之后的位置。
+  const ends: number[] = [];
+  for (let index = start; index < items.length; index += 1) {
+    const item = items[index] as Folded;
+    if (!("turnId" in item) || item.turnId !== turnId) continue;
+    waiting ||= isUnsettled(item);
+    if (item.kind !== "process") continue;
+    total += 1;
+    if (!waiting) ends.push(index + 1);
+  }
+  const count = foldedRowCount(total, ends.length);
+  if (count === 0) return items;
+  const end = ends[count - 1] as number;
+  const first = items[start] as ProcessItem;
+  return [...items.slice(0, start), { kind: "earlier", key: `earlier:${turnId}`, at: first.at, items: items.slice(start, end) as FlatItem[], count }, ...items.slice(end)];
+}
+
 /** 连续派的几件合成一组，连续加入的合成一行。 */
 function groupRows(items: readonly Folded[]): ViewItem[] {
   const result: ViewItem[] = [];
@@ -568,7 +651,7 @@ export function buildStream(input: {
   const flat = mergeFlat(input.turns, input.events, input.replaced);
   const collapsed: readonly Folded[] = input.mode === "detailed"
     ? flat
-    : input.coordinator ? groupProcess(foldTraffic(flat, input.unsent)) : collapseWorked(flat, input.turns);
+    : input.coordinator ? groupProcess(foldTraffic(flat, input.unsent)) : foldRunning(collapseWorked(flat, input.turns), input.turns);
   return withDividers(groupRows(collapsed));
 }
 
@@ -582,7 +665,7 @@ export function locateEvent(items: readonly ViewItem[], eventKey: string): { rea
       return row ? { domKey: row.key, open: [item.key] } : null;
     }
     if (item.kind === "joins") return item.items.some((entry) => entry.key === eventKey) ? { domKey: item.key, open: [] } : null;
-    if (item.kind === "fold" || item.kind === "worked") {
+    if (item.kind === "fold" || item.kind === "worked" || item.kind === "earlier") {
       for (const child of item.items) {
         const found = inside(child);
         if (found) return { domKey: found.domKey, open: [item.key, ...found.open] };
@@ -597,6 +680,78 @@ export function locateEvent(items: readonly ViewItem[], eventKey: string): { rea
     if (found) return found;
   }
   return null;
+}
+
+// ---------- 只挂末尾一段 ----------
+
+/** 打开一个标签时最多挂末尾这么多轮，连同它们之间和之后的块；更早的往上滚到接近顶部时再挂。 */
+export const TAIL_TURNS = 3;
+/** 打开标签时最多挂这么多块：「详细」档一轮就有几十块，连着的来往里也可能一轮都没有。 */
+export const TAIL_ITEMS = 40;
+/** 往上滚一次最多多挂这么多轮。 */
+export const REVEAL_TURNS = 5;
+/** 往上滚一次最多多挂这么多块。 */
+export const REVEAL_ITEMS = 40;
+/**
+ * 一次挂上的汇报文字到了这么多字，就不再往前多挂一轮（至少挂一轮）。
+ * 挂一段汇报的开销主要是解析它的 Markdown，和字数成正比：几段很长的汇报一起挂会卡一下，这么多字也够填满一屏。
+ */
+export const MOUNT_CHARS = 2000;
+/** 往上滚一次最多连着读这么多页：读回的一页没有带来可挂的块就接着读下一页。内容不满一屏时自己往前补的页数也是这个上限。 */
+export const EARLIER_PAGES_PER_REQUEST = 12;
+
+/** 这一块属于哪一轮。Space 事件、时间分隔、跨轮的收起行不属于任何一轮。 */
+function turnOf(item: ViewItem): string | undefined {
+  if ("turnId" in item) return item.turnId;
+  if (item.kind !== "worked" && item.kind !== "earlier" && item.kind !== "process-group") return undefined;
+  const first = item.items[0];
+  return first && "turnId" in first ? first.turnId : undefined;
+}
+
+/** 挂上这一块要解析多少字的 Markdown：只有汇报算，收起的行里面不挂。 */
+const mountChars = (item: ViewItem): number => (item.kind === "report" ? item.message.content.length : 0);
+
+/**
+ * 从 `from` 往回数，数满 `turns` 轮、`limit` 块，或者汇报文字满了 `MOUNT_CHARS`（至少一轮）就停；返回要挂的第一块。
+ * 只在轮和轮之间停。只看数到的这一段，和流有多长无关。
+ */
+function stepBack(items: readonly ViewItem[], from: number, turns: number, limit: number): number {
+  const floor = Math.max(0, from - limit);
+  const seen: string[] = [];
+  let chars = 0;
+  let index = from;
+  while (index > floor) {
+    const item = items[index - 1] as ViewItem;
+    const turn = turnOf(item);
+    if (turn !== undefined && !seen.includes(turn)) {
+      if (seen.length === turns || (seen.length > 0 && chars >= MOUNT_CHARS)) break;
+      seen.push(turn);
+    }
+    chars += mountChars(item);
+    index -= 1;
+  }
+  return index;
+}
+
+/** 打开标签时从哪一块起挂载。返回的那一块不是时间分隔（分隔行跟着它后面那一块走，见 `mountedFrom`）。 */
+export function tailStart(items: readonly ViewItem[]): number {
+  const index = stepBack(items, items.length, TAIL_TURNS, TAIL_ITEMS);
+  return items[index]?.kind === "divider" && index + 1 < items.length ? index + 1 : index;
+}
+
+/** 已经挂到 `from` 时，再往前挂一段，挂到哪一块。 */
+export function earlierStart(items: readonly ViewItem[], from: number): number {
+  return stepBack(items, from, REVEAL_TURNS, REVEAL_ITEMS);
+}
+
+/** 从 `index` 这一块起挂载时实际的起点：它前面紧挨着的时间分隔一起挂。 */
+export function mountedFrom(items: readonly ViewItem[], index: number): number {
+  return index > 0 && items[index - 1]?.kind === "divider" ? index - 1 : index;
+}
+
+/** 某个事件落在顶层的哪一块里（`locateEvent` 的结果）：收起的块是最外层那一个，否则是它自己。 */
+export function topLevelKey(found: { readonly domKey: string; readonly open: readonly string[] }): string {
+  return found.open[0] ?? found.domKey;
 }
 
 function sameDay(a: number, b: number): boolean {

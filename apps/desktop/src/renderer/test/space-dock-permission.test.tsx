@@ -13,7 +13,11 @@ import { overrideBridge, setupBridge } from "./helpers/bridge";
 
 // 保留 Space 的真实订阅、权限菜单和确认框。只渲染输入框的状态行。
 const projection = vi.hoisted(() => vi.fn());
-vi.mock("../session", () => ({ useOptionalSessionProjection: projection }));
+vi.mock("../session", () => ({
+  useOptionalSessionProjection: projection,
+  useOptionalProjectionTarget: () => projection(),
+  useProjectionSelect: (selector: (cell: unknown, overlay: null) => unknown) => selector(projection()?.cell ?? null, null),
+}));
 vi.mock("../components/Composer", () => ({ Composer: ({ statusRow }: { statusRow: ReactNode }) => statusRow }));
 vi.mock("../components/space/session/use-space-agent-model", () => ({ useSpaceAgentModel: () => ({}) }));
 
@@ -41,7 +45,7 @@ async function openDock(spaceId: string, tabKey = COORD_TAB) {
   });
   type Props = ComponentProps<typeof SpaceDock>;
   const runtime = { localStore: createSessionLocalStore(), queue: { tasks: { snapshot: () => undefined }, refresh: vi.fn() } } as unknown as Props["runtime"];
-  const transcript = { messages: [], live: {} } as unknown as Props["transcript"];
+  const transcript: Props["transcript"] = { sessionRecord: null, isStreaming: false, isAborting: false, isCompacting: false, inputHistory: [] };
   render(<SpaceDock {...{ spaceId, tabKey, sessionId, runtime, transcript }} onSent={vi.fn()} />);
   return { user: userEvent.setup(), name, sessionId, update, setSession, setMember, refreshRelated };
 }

@@ -3,7 +3,8 @@ import type { BoardTask, MessageBlock, SpaceMessageIndexEntry, SpaceParty } from
 import { groupMessagesIntoTurns } from "../components/conversation/turns";
 import type { SpaceEvent } from "../components/space/model/space-selectors";
 import {
-  DIVIDER_GAP_MS, buildStream, buildTurnEntries, dividerText, eventItems, locateEvent, matchSpaceTools, processSummary,
+  DIVIDER_GAP_MS, EMPTY_STABLE, MOUNT_CHARS, REVEAL_ITEMS, REVEAL_TURNS, TAIL_ITEMS, TAIL_TURNS, buildStream, buildTurnEntries, dividerText, earlierStart, eventItems, locateEvent,
+  matchSpaceTools, mountedFrom, processSummary, stableMessages, tailStart, topLevelKey,
   type TrafficItem, type TurnCache, type ViewItem,
 } from "../components/space/session/space-timeline";
 
@@ -215,6 +216,117 @@ describe("过程收起", () => {
   });
 });
 
+describe("还在跑的一轮步骤限量", () => {
+  const running = (id: string, s: number): MessageBlock => ({ kind: "bash", id, command: "ls", status: "running", createdAt: at(s) }) as unknown as MessageBlock;
+  const steps = (count: number) => Array.from({ length: count }, (_, index) => bash(`b${index}`, index + 1));
+  const member = (messages: MessageBlock[], events: SpaceEvent[] = [], mode: "balanced" | "detailed" = "balanced") =>
+    build(messages, events, { tab: "fe", active: true, mode }).items.filter((item) => item.kind !== "divider");
+
+  it("成员均衡：步骤多时更早的收成一行，最近 10 步平铺；15 步以内不收", () => {
+    const items = member([user("u", 0), ...steps(40)]);
+    expect(items.map((item) => item.kind)).toEqual(["prompt", "earlier", ...Array.from({ length: 10 }, () => "process")]);
+    expect(items[1]).toMatchObject({ kind: "earlier", count: 30, key: expect.stringMatching(/^earlier:/) });
+    expect(member([user("u", 0), ...steps(14)]).some((item) => item.kind === "earlier")).toBe(false);
+  });
+
+  it("挂在界面上的步骤行数不随这一轮的步骤数增长", () => {
+    const flat = [200, 2000].map((count) => member([user("u", 0), ...steps(count)]).filter((item) => item.kind === "process").length);
+    expect(flat).toEqual([10, 10]);
+  });
+
+  it("还在跑的那一步和它后面的不收；中途的来往跟着收进去", () => {
+    const messages = [user("u", 0), ...steps(12), running("wait", 13), ...Array.from({ length: 12 }, (_, index) => bash(`c${index}`, 20 + index))];
+    const items = member(messages, [mail("m", 3.5, { from: COORD, to: [FE] })]);
+    const earlier = items.find((item) => item.kind === "earlier");
+    expect(earlier).toMatchObject({ count: 12 });
+    expect(shape(earlier as ViewItem)).toContain("traffic:msg:m");
+    expect(shapes(items).slice(2, 4)).toEqual(["process:wait", "process:c0"]);
+    expect(locateEvent(items, "msg:m")).toEqual({ domKey: "msg:m", open: [earlier?.key] });
+  });
+
+  it("详细、协调标签、已经结束的一轮不走这条", () => {
+    const messages = [user("u", 0), ...steps(40)];
+    expect(member(messages, [], "detailed").some((item) => item.kind === "earlier")).toBe(false);
+    expect(build(messages, [], { active: true }).items.some((item) => item.kind === "earlier")).toBe(false);
+    expect(build(messages, [], { tab: "fe" }).items.some((item) => item.kind === "earlier")).toBe(false);
+  });
+});
+
+describe("只挂末尾一段", () => {
+  /** 成员标签「详细」档：每轮一句话、一步、一句回复，后面跟一封信。 */
+  const rounds = (count: number, stepsEach = 1, reply = "回复") => {
+    const messages: MessageBlock[] = [];
+    const events: SpaceEvent[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const base = index * 100;
+      messages.push(user(`u${index}`, base));
+      for (let step = 0; step < stepsEach; step += 1) messages.push(bash(`b${index}-${step}`, base + 1 + step));
+      messages.push(say(`a${index}`, base + 50, reply));
+      events.push(mail(`m${index}`, base + 60, { from: COORD, to: [FE] }));
+    }
+    return build(messages, events, { tab: "fe", mode: "detailed" }).items;
+  };
+  const turnsIn = (items: readonly ViewItem[]) => new Set(items.flatMap((item) => ("turnId" in item ? [item.turnId] : []))).size;
+
+  it("打开时挂末尾 3 轮，和流有多长无关；第一块不是时间分隔", () => {
+    const sizes = [10, 400].map((count) => {
+      const items = rounds(count);
+      const from = tailStart(items);
+      expect(items[from]?.kind).not.toBe("divider");
+      expect(turnsIn(items.slice(from))).toBe(TAIL_TURNS);
+      return items.length - from;
+    });
+    expect(sizes[0]).toBe(sizes[1]);
+  });
+
+  it("一轮就有很多块时按块数封顶", () => {
+    const items = rounds(4, 60);
+    expect(items.length - tailStart(items)).toBeLessThanOrEqual(TAIL_ITEMS);
+  });
+
+  it("流很短时全部挂上；空的流返回 0", () => {
+    expect(tailStart(rounds(2))).toBeLessThanOrEqual(1);
+    expect(tailStart([])).toBe(0);
+  });
+
+  it("汇报很长时少挂几轮：文字满了 MOUNT_CHARS 就不再往前多挂一轮，至少挂一轮", () => {
+    // 挂一段汇报要解析它的 Markdown，开销和字数成正比。
+    const long = rounds(10, 1, "字".repeat(MOUNT_CHARS));
+    const from = tailStart(long);
+    expect(turnsIn(long.slice(from))).toBe(1);
+    expect(turnsIn(long.slice(earlierStart(long, from), from))).toBe(1);
+    // 每轮半满：两轮凑满。
+    const half = rounds(10, 1, "字".repeat(MOUNT_CHARS / 2));
+    const start = tailStart(half);
+    expect(turnsIn(half.slice(start))).toBe(2);
+    expect(turnsIn(half.slice(earlierStart(half, start), start))).toBe(2);
+  });
+
+  it("往上滚一次往前多挂 5 轮，最多 40 块；到头为止", () => {
+    const items = rounds(30);
+    const from = tailStart(items);
+    const next = earlierStart(items, from);
+    expect(turnsIn(items.slice(next, from))).toBe(REVEAL_TURNS);
+    expect(from - next).toBeLessThanOrEqual(REVEAL_ITEMS);
+    const long = rounds(6, 60);
+    const start = tailStart(long);
+    expect(start - earlierStart(long, start)).toBe(REVEAL_ITEMS);
+    expect(earlierStart(items, 2)).toBe(0);
+  });
+
+  it("起点前面紧挨着的时间分隔一起挂", () => {
+    const items = rounds(3);
+    expect(items[0]?.kind).toBe("divider");
+    expect(mountedFrom(items, 1)).toBe(0);
+    expect(mountedFrom(items, 3)).toBe(3);
+  });
+
+  it("收起行里的事件定位到最外层那一块", () => {
+    expect(topLevelKey({ domKey: "msg:a", open: ["fold:1", "inner"] })).toBe("fold:1");
+    expect(topLevelKey({ domKey: "msg:a", open: [] })).toBe("msg:a");
+  });
+});
+
 describe("时间分隔和定位", () => {
   it("第一块前面、满 30 分钟处加分隔；待处理卡不参与", () => {
     expect(DIVIDER_GAP_MS).toBe(30 * 60_000);
@@ -240,4 +352,48 @@ describe("时间分隔和定位", () => {
   });
 
   function mails(...seconds: number[]) { return seconds.map((s) => mail(`m${s}`, s)); }
+});
+
+describe("块在两次渲染之间保持同一个 key", () => {
+  // 落盘的回复、思考的 renderKey 是「这一轮里第几段」，从已加载的窗口开头数：往前补一页，已经画着的那几段序号都往后挪。
+  const settled = (id: string, seq: number, index: number, content = "话"): MessageBlock =>
+    ({ kind: "assistant", id, renderKey: `turn:r1:assistant:${index}`, sourceSeq: seq, content, createdAt: at(seq) }) as MessageBlock;
+  const keys = (list: readonly MessageBlock[]) => list.map((message) => message.renderKey);
+
+  it("往前补一页后，已经在的块 key 不变、对象不变；新补进来的块撞了 key 就换一个", () => {
+    const first = stableMessages(EMPTY_STABLE, [settled("e5", 5, 0, "回复"), settled("e7", 7, 1, "结尾")]);
+    expect(keys(first.list)).toEqual(["turn:r1:assistant:0", "turn:r1:assistant:1"]);
+    // 补进这一轮更早的两段：原来的两段现在是第 2、3 段。
+    const second = stableMessages(first, [settled("e1", 1, 0), settled("e3", 3, 1), settled("e5", 5, 2, "回复"), settled("e7", 7, 3, "结尾")]);
+    expect(keys(second.list)).toEqual(["turn:r1:assistant:0@e1", "turn:r1:assistant:1@e3", "turn:r1:assistant:0", "turn:r1:assistant:1"]);
+    expect(second.list[2]).toBe(first.list[0]);
+    expect(second.list[3]).toBe(first.list[1]);
+    expect(new Set(keys(second.list)).size).toBe(4);
+    // 再补一页：四段都保持上一次的 key。
+    const third = stableMessages(second, [settled("e0", 0, 0), settled("e1", 1, 1), settled("e3", 3, 2), settled("e5", 5, 3, "回复"), settled("e7", 7, 4, "结尾")]);
+    expect(keys(third.list).slice(1)).toEqual(keys(second.list));
+    expect(new Set(keys(third.list)).size).toBe(5);
+    expect(third.list.slice(1)).toEqual(second.list);
+    expect(third.list[3]).toBe(first.list[0]);
+  });
+
+  it("同一个位置的块换了对象（内容变了）：留给它的 key 接着用", () => {
+    const first = stableMessages(EMPTY_STABLE, [settled("e5", 5, 0)]);
+    const second = stableMessages(first, [settled("e1", 1, 0), settled("e5", 5, 1)]);
+    const e1 = second.source[0] as MessageBlock;
+    const third = stableMessages(second, [e1, settled("e5", 5, 1, "改过的话")]);
+    expect(keys(third.list)).toEqual(["turn:r1:assistant:0@e1", "turn:r1:assistant:0"]);
+    expect((third.list[1] as { content: string }).content).toBe("改过的话");
+  });
+
+  it("窗口开头没变时不按 id 查：输入没变的块原样返回，只比引用", () => {
+    const blocks = Array.from({ length: 2000 }, (_, index) => settled(`e${index}`, index, index));
+    const first = stableMessages(EMPTY_STABLE, blocks);
+    let reads = 0;
+    const watched = blocks.map((block) => new Proxy(block, { get(target, key, receiver) { reads += 1; return Reflect.get(target, key, receiver); } }));
+    const second = stableMessages({ ...first, source: watched }, watched);
+    // 每个块只读一次 `sourceSeq`，不读 id、不读 key。
+    expect(reads).toBe(watched.length);
+    expect(second.list).toEqual(first.list);
+  });
 });

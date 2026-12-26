@@ -9,6 +9,7 @@ import { HostClient } from "@actspace/client/host";
 import { HOST_METHODS, HOST_LIMITS, isHostForwardMethod, isRecord, type DesktopHostStart, type DesktopHostStartupResult,
   type HostEvent, type HostHello, type HostMethod, type HostParams, type HostResult } from "@actspace/shared/host-protocol";
 import type { HostCallHandler, LocalServiceNotice } from "@actspace/shared/desktop-bridge";
+import { timedCall } from "./resource-monitor/call-latency";
 
 type Listening = Extract<DesktopHostStartupResult, { kind: "listening" }>;
 type Instance = { child: ChildProcess; done: Promise<void>; ready?: Listening; token: string; restarting?: boolean };
@@ -20,6 +21,8 @@ type Options = {
   onDisconnected(): void; onFailure(message: string): void;
   retryBusyLauncher?(): Promise<boolean>;
   onLocalServiceNotice?(value: LocalServiceNotice): void;
+  /** Every finished call and how long it took. Called on each request: must stay constant work. */
+  onCall?(method: string, durationMs: number, ok: boolean): void;
 };
 export interface Transport {
   call(method: HostMethod, params: Readonly<Record<string, unknown>>, targetHostId?: string): Promise<unknown>;
@@ -128,7 +131,9 @@ export class DesktopService implements Transport {
   async call(method: HostMethod, params: Readonly<Record<string, unknown>>, targetHostId?: string) {
     if (!this.client) throw new Error(this.failure);
     const instance = this.instance;
-    const result = await this.client.call(method, params, undefined, targetHostId ? { targetHostId } : undefined);
+    // A call relayed to another machine also waits on the network; keep the two apart in the record.
+    const result = await timedCall(this.options.onCall, targetHostId ? `${method}（远程）` : method,
+      this.client.call(method, params, undefined, targetHostId ? { targetHostId } : undefined));
     if (method === "host.restart" && instance && this.instance === instance &&
         result && typeof result === "object" && "accepted" in result && result.accepted === true) {
       instance.restarting = true;

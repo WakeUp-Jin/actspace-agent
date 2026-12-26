@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useMemo, type ComponentProps } from "react";
-import type { ComposerMode, ModelSelectionId } from "@actspace/shared";
+import { memo, useCallback, useEffect, useMemo, type ComponentProps } from "react";
+import type { ComposerMode, ModelSelectionId, SessionRecord } from "@actspace/shared";
 import { sendSpaceMember, setSpaceMemberPermission, stopSpaceMember, updateSpace } from "../../../api/spaces";
-import { useOptionalSessionProjection } from "../../../session";
+import type { ClientSessionCell } from "@actspace/client/sessions";
+import { useOptionalProjectionTarget, useProjectionSelect } from "../../../session";
 import { useSessionLocalState, type SessionLocalState } from "../../../session/session-local-store";
-import type { SessionTranscript } from "../../../session/use-session-transcript";
 import { isLocalSession } from "../../../target/locate-session";
 import { DEFAULT_RUN_TARGET, RunTargetContext, useRunTargetContext } from "../../../target/run-target-context";
 import { Composer, type ComposerSendOptions } from "../../Composer";
 import { useMessageQueue } from "../../composer/use-message-queue";
 import { useSessionDrafts } from "../../composer/composer-context";
-import { userInputHistory } from "../../conversation/turns";
 import type { SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
 import { PermissionModeControl, type PermissionSave } from "../../workbench/PermissionModeControl";
 import { DockTray } from "../dock/DockTray";
@@ -28,16 +27,35 @@ const selectDraft = (state: SessionLocalState) => state.draft ?? null;
 const selectSkills = (state: SessionLocalState) => state.composer?.selectedSkills;
 const NO_SKILLS: string[] = [];
 
+/** 输入区从会话快照里读的两项。会话每来一条实时事件 cell 都会换，这两项很少变：只订阅它们，输入区不跟着每条事件重渲染。 */
+type DockSnapshot = Pick<NonNullable<ClientSessionCell["snapshot"]>, "agentMode" | "permissionMode">;
+const selectDockSnapshot = (cell: ClientSessionCell | null): DockSnapshot | null =>
+  cell?.snapshot ? { agentMode: cell.snapshot.agentMode, permissionMode: cell.snapshot.permissionMode } : null;
+const sameDockSnapshot = (left: DockSnapshot | null, right: DockSnapshot | null): boolean =>
+  left === right || (left !== null && right !== null && left.agentMode === right.agentMode && left.permissionMode === right.permissionMode);
+
+/**
+ * 输入区从对话里要的东西。流式输出时消息每帧都换，这几项不换：输入区不跟着每一帧重渲染。
+ */
+export type SpaceDockTranscript = {
+  readonly sessionRecord: SessionRecord | null;
+  readonly isStreaming: boolean;
+  readonly isAborting: boolean;
+  readonly isCompacting: boolean;
+  /** 用户发过的话，按上下键翻。内容没变时要是同一个数组。 */
+  readonly inputHistory: string[];
+};
+
 /**
  * 输入区（规范第 9 节），从上到下：审批托盘、状态胶囊行、输入框、状态行。
  * 已归档：整个输入区换成横幅。模型入口只有输入框右侧那一个，改的是这个 Agent 本身（协调 Agent 改 Space 的协调模型）。
  */
-export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onSent, onOpenAttachmentPreview }: {
+export const SpaceDock = memo(function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onSent, onOpenAttachmentPreview }: {
   spaceId: string;
   tabKey: TabKey;
   sessionId: string;
   runtime: SideChatRuntimeValue;
-  transcript: SessionTranscript;
+  transcript: SpaceDockTranscript;
   onSent: () => void;
   onOpenAttachmentPreview?: ComponentProps<typeof Composer>["onOpenAttachmentPreview"];
 }) {
@@ -46,11 +64,10 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   const detail = model.detail;
   const info = detail ? tabInfo(detail, tabKey) : null;
   const archived = detail?.space.state === "archived";
-  const projection = useOptionalSessionProjection();
-  const snapshot = projection?.sessionId === sessionId ? projection.cell?.snapshot ?? null : null;
-  const { sessionRecord, live, isCompacting, messages } = transcript;
+  const bridge = useOptionalProjectionTarget()?.bridge ?? null;
+  const snapshot = useProjectionSelect(selectDockSnapshot, sameDockSnapshot, sessionId);
+  const { sessionRecord, isStreaming, isAborting, isCompacting, inputHistory } = transcript;
   const mode: ComposerMode = snapshot?.agentMode ?? sessionRecord?.meta.agentMode ?? "agent";
-  const inputHistory = useMemo(() => userInputHistory(messages), [messages]);
   const workspaceRoot = sessionRecord?.meta.workspaceRoot;
 
   const drafts = useSessionDrafts(localStore, sessionId);
@@ -85,7 +102,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   // 本机的协调 Agent 运行中仍可追问：消息进它自己会话的队列。
   const queueSessionId = tabKey === COORD_TAB && !archived && isLocalSession(sessionId) ? sessionId : null;
   useEffect(() => { if (queueSessionId) queue.refresh(queueSessionId); }, [queue, queueSessionId]);
-  const messageQueue = useMessageQueue({ localStore, runtime: queue, sessionId: queueSessionId, running: live.isStreaming, isCompacting, coordinator: true });
+  const messageQueue = useMessageQueue({ localStore, runtime: queue, sessionId: queueSessionId, running: isStreaming, isCompacting, coordinator: true });
   // 主栏可能正选着一台连不上的服务器。本机会话的输入框不受它限制。
   const mainRunTarget = useRunTargetContext();
   const runTarget = isLocalSession(sessionId) ? DEFAULT_RUN_TARGET : mainRunTarget;
@@ -139,7 +156,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
       disabled={false}
       {...(savePermission ? { save: savePermission } : {})}
       settledKey={`${remoteMember?.remote?.connection ?? ""}:${remoteMember?.remote?.version ?? ""}`}
-      onChanged={async () => { await projection?.bridge?.refreshRelated(sessionId); }}
+      onChanged={async () => { await bridge?.refreshRelated(sessionId); }}
     />
   ) : null;
 
@@ -169,11 +186,11 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
           />
         }
         messageQueue={queueSessionId ? messageQueue : undefined}
-        isStreaming={live.isStreaming}
-        isAborting={live.isAborting}
+        isStreaming={isStreaming}
+        isAborting={isAborting}
         isCompacting={isCompacting}
         onSend={onSend}
-        onAbort={live.isStreaming ? onAbort : undefined}
+        onAbort={isStreaming ? onAbort : undefined}
         models={runtime.models}
         engine={isEngine}
         defaultModelId={runtime.defaultModelId}
@@ -192,4 +209,4 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
       </RunTargetContext.Provider>
     </div>
   );
-}
+});

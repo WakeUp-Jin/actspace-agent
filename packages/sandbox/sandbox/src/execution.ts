@@ -1,3 +1,4 @@
+import { AGENT_COMMAND_NICE } from "@actspace/shared";
 import { snapshotGuardedPaths, restoreGuardedPaths } from "./guard.js";
 import { resolvePolicy, type SandboxTemplate } from "./policy.js";
 import type { BackendRegistry } from "./select.js";
@@ -85,7 +86,7 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
       catch (error) { return finish({ status: "prepare_failed", reasons: [`Guard snapshot failed: ${message(error)}`] }); }
     }
     if (stopReason) return finish({ status: stopReason, exitCode: null, signal: null, residual: false });
-    try { child = input.host.spawn(input.request.beforeStart ? { ...spec, beforeStart: input.request.beforeStart } : spec); }
+    try { child = input.host.spawn({ ...spec, nice: AGENT_COMMAND_NICE, ...(input.request.beforeStart ? { beforeStart: input.request.beforeStart } : {}) }); }
     catch (error) { return finish({ status: "prepare_failed", reasons: [`spawn failed: ${message(error)}`] }); }
     child.onOutput(chunk => { for (const listener of listeners) listener(chunk); });
     const timeout = policy.timeoutMs === undefined ? undefined : setTimeout(() => stop("timed_out"), policy.timeoutMs);

@@ -13,6 +13,7 @@ import { desktopPath, RESOURCE_MONITOR_CHANNELS, type ResourceFloatLayout, type 
 import { createIpcRegistrar, type IpcRegistrar } from "../ipc/registry";
 import { attachNavigationGuards, createAppUrlMatcher } from "../window-security";
 import { FLOAT_HEIGHT_COLLAPSED, FLOAT_WIDTH_COLLAPSED, FLOAT_WIDTH_EXPANDED, readFloatWindowState, resolveFloatPosition, writeFloatWindowState } from "./float-bounds";
+import type { CallLatencyLog } from "./call-latency";
 import { ResourceCollector } from "./resource-collector";
 import { formatResourceSnapshot, parseFootprint } from "./snapshot-text";
 
@@ -32,6 +33,8 @@ export interface ResourceMonitorOptions {
   /** 打包后的 `dist` 目录；悬浮窗页面在 `dist/monitor/index.html`（来自 `apps/desktop/public/monitor/`）。 */
   readonly distRoot: string;
   readonly log: (message: string, details?: Record<string, unknown>) => void;
+  /** 发给本机服务的请求耗时，写进「复制快照」。 */
+  readonly hostCalls?: CallLatencyLog;
 }
 
 const FLOAT_MAX_HEIGHT = 640;
@@ -299,6 +302,6 @@ export class ResourceMonitorController {
       const pids = sample.groups.filter(group => group.id !== "agent").flatMap(group => group.processes.map(row => row.pid)).filter(pid => pid > 0);
       footprint = await runFootprint([...new Set(pids)]).then(parseFootprint, (error: unknown) => error instanceof Error ? error : new Error(String(error)));
     }
-    return formatResourceSnapshot({ sample, platform: `${process.platform} ${process.arch}`, cores: cpus().length, appVersion: app.getVersion(), footprint });
+    return formatResourceSnapshot({ sample, platform: `${process.platform} ${process.arch}`, cores: cpus().length, appVersion: app.getVersion(), footprint, hostCalls: this.options.hostCalls?.summary(Date.now()) });
   }
 }

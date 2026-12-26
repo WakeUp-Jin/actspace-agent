@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { homedir, release } from "node:os";
+import { homedir, release, setPriority } from "node:os";
 import { basename, dirname, isAbsolute, join, toNamespacedPath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
@@ -113,6 +113,10 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   const cwd = !group && spec.cwd.length >= 260 ? toNamespacedPath(spec.cwd) : spec.cwd;
   const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: group, windowsHide: true });
   child.stdin.on("error", () => { /* The child was stopped while waiting. */ });
+  // Set before the gate releases the command, so every process it starts inherits the value.
+  if (spec.nice !== undefined && child.pid !== undefined) {
+    try { setPriority(child.pid, spec.nice); } catch { /* Already gone, or the Host runs lower than this: keep what it has. */ }
+  }
   const listeners = new Set<(chunk: OutputChunk) => void>();
   const forward = (stream: OutputChunk["stream"]) => {
     const decoder = new StringDecoder("utf8");

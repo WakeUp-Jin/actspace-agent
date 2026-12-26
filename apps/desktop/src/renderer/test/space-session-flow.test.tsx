@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceMessageIndexEntry } from "@actspace/shared";
 import type { SpaceModel } from "../components/space/model/space-store";
@@ -59,6 +59,7 @@ vi.mock("../components/space/session/use-space-openers", () => {
   return { useSpaceOpeners: () => openers };
 });
 vi.mock("../components/space/session/SpaceDock", () => ({ SpaceDock: () => null }));
+vi.mock("../components/space/session/MemberHeader", () => ({ MemberHeader: () => null, WorktreeLine: () => null }));
 vi.mock("../components/space/session/SpaceFileScope", () => ({ SpaceFileScope: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("../components/right-panel/side-chat/side-chat-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../components/right-panel/side-chat/side-chat-runtime")>()),
@@ -142,6 +143,26 @@ describe("定位", () => {
     expect(scroll).toHaveBeenCalledTimes(1);
   });
 
+  it("目标在没挂载的那一段：先挂上再滚过去", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    h.mode = "detailed";
+    setup("idle", "idle");
+    h.model = makeModel({ detail: makeDetail([makeMember("fe", { joinedAt: "9999-01-01T00:00:00.000Z" })]), messages: h.model.messages });
+    // 信在最前面，后面 8 轮对话：打开时只挂末尾 3 轮。
+    const later = new Date(Date.now() + 60_000).toISOString();
+    show({ messages: Array.from({ length: 8 }, (_, index) => [{ kind: "user", id: `u${index}`, content: "问", createdAt: later }, { kind: "assistant", id: `a${index}`, content: `答 ${index}`, createdAt: later }]).flat() });
+    view();
+    expect(document.body).not.toHaveTextContent("答 0");
+    expect(document.querySelector('[data-event-key="msg:m1"]')).toBeNull();
+    act(() => viewActions.highlightMessage(SPACE_ID, "msg:m1"));
+    await frame();
+    await frame();
+    expect(document.querySelector('[data-event-key="msg:m1"]')).not.toBeNull();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(document.body).toHaveTextContent("答 0");
+  });
+
   it("读好了还是找不到：清掉高亮", async () => {
     setup("idle", "idle");
     view();
@@ -186,5 +207,25 @@ describe("流式", () => {
     for (const key of ["prompt:u1", "tool:t_old", "reply:旧的回复", "prompt:u2", "tool:t_done", "reply:写完的汇", "tool:t_next"]) {
       expect([key, h.renders.get(key)]).toEqual([key, before.get(key)]);
     }
+  });
+
+  it("成员还在跑的一轮步骤很多：只挂最近 10 步，更早的点开才挂", () => {
+    setup("idle", "working");
+    const steps = (count: number) => Array.from({ length: count }, (_, index) => tool(`s${index}`, at(11 + index)));
+    const running = (count: number) => {
+      const blocks = [{ kind: "user", id: "u2", content: "第二问", createdAt: at(10), runId: "run_2" }, ...steps(count)];
+      return { live: { isStreaming: true, isAborting: false, runId: "run_2", blocks }, messages: blocks };
+    };
+    show(running(40));
+    render(<SpaceSessionView spaceId={SPACE_ID} tabKey="fe" />);
+    const mounted = () => [...h.renders.keys()].filter((key) => key.startsWith("tool:s"));
+    expect(mounted()).toEqual(Array.from({ length: 10 }, (_, index) => `tool:s${30 + index}`));
+    // 再来 200 步，挂着的还是 10 步。
+    h.renders.clear();
+    act(() => show(running(240)));
+    expect(mounted().every((key) => Number(key.slice(6)) >= 230)).toBe(true);
+    h.renders.clear();
+    fireEvent.click(screen.getByRole("button", { name: "更早的 230 步" }));
+    expect(mounted()).toHaveLength(230);
   });
 });

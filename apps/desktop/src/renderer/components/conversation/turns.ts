@@ -121,6 +121,31 @@ export function hasToolLikeItem(messages: MessageBlock[]): boolean {
   return messages.some((message) => WORK_TOOL_LIKE_KINDS.has(message.kind));
 }
 
+/**
+ * 从头数起，已经有结果的消息有几条：数到第一条等审批或还在跑的为止。
+ * 运行中的过程只收起这一段（`ToolActivityGroup`），要用户处理、还在变的行一直留在外面。
+ */
+export function settledPrefixLength(messages: readonly MessageBlock[]): number {
+  const first = messages.findIndex((message) => "status" in message && (message.status === "pending" || message.status === "running"));
+  return first < 0 ? messages.length : first;
+}
+
+/** 运行中一直挂着的最近几行。 */
+export const RUNNING_TAIL_ROWS = 10;
+/** 至少能收起这么多行才收：只多出一两行时不为它多画一行开关。 */
+export const MIN_FOLDED_ROWS = 5;
+
+/**
+ * 运行中收起几行。一个成员一轮里调几十上百次工具很常见，全部平铺的话，挂载这一轮的耗时和之后每一帧的样式、
+ * 布局都跟着行数涨；几个成员同时在跑、机器被占满时，切到这样的标签会明显卡一下。
+ *
+ * `settled` 是从头数起已经有结果的行数：等审批、还在跑的行不收，它们要一直看得见。
+ */
+export function foldedRowCount(total: number, settled: number): number {
+  const count = Math.min(settled, total - RUNNING_TAIL_ROWS);
+  return count >= MIN_FOLDED_ROWS ? count : 0;
+}
+
 /** 放在轮次末尾的消息：运行失败的错误、插件修改的结果行。 */
 function isTurnTail(message: MessageBlock): boolean {
   return message.kind === "error" || (message.kind === "background_notice" && message.taskKind === "plugin-edit");

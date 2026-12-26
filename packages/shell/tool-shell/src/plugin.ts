@@ -168,6 +168,8 @@ function escalation(args: Readonly<Record<string, RuntimeJsonValue>>): "none" | 
   const justified = typeof args.justification === "string" && args.justification.trim() !== "";
   return requested && justified ? "requested" : requested || "justification" in args ? "invalid" : "none";
 }
+/** `blockMs` had no description; models sent tests to the background with 0 or 1 and started the next run on top. */
+const BLOCK_MS_DESCRIPTION = "Milliseconds to wait for the command. If it finishes in time, its output is returned by this call; otherwise it keeps running as a background task and you are notified when it ends. Set it long enough for tests, builds and type checks to finish (up to 600000). Use 0 only for a command that is meant to keep running, such as a dev server.";
 type DefinitionEntry = { readonly localName: ToolName; readonly definition: ToolDefinition };
 const SHELL = ["process"] as const;
 export function bashDefinitions(platform: NodeJS.Platform, status?: SandboxStatus): readonly DefinitionEntry[] {
@@ -189,7 +191,7 @@ export function bashDefinitions(platform: NodeJS.Platform, status?: SandboxStatu
       + ". Do not request it up front.";
   return Object.freeze([
     definition("bash", ["agent"], "Run one non-interactive command in the workspace or a plugin repository or worktree registered to this session. Large output returns a bounded head plus a full output file reference. Read the resolved output path with read_file offset/limit or grep; do not rerun the command with head to recover output. Use dedicated file and search tools instead of shell equivalents. " + isolation, SHELL, "exclusive", objectSchema({
-      command: stringSchema("Shell command."), cwd: stringSchema("Working directory."), blockMs: { type: "integer", minimum: 0, maximum: 600_000, default: 30_000 }, intent: { type: "string", minLength: 1, maxLength: 120 },
+      command: stringSchema("Shell command."), cwd: stringSchema("Working directory."), blockMs: { type: "integer", minimum: 0, maximum: 600_000, default: 30_000, description: BLOCK_MS_DESCRIPTION }, intent: { type: "string", minLength: 1, maxLength: 120 },
       notifyOnOutput: { type: "object", properties: { pattern: stringSchema("Regular expression matched against output lines."), reason: { type: "string", minLength: 1, maxLength: 80 }, debounceMs: { type: "integer", minimum: 5_000, default: 5_000 } }, required: ["pattern", "reason"], additionalProperties: false },
       sandbox_permissions: { type: "string", enum: ["require_escalated"], description: escalationHint },
       justification: { type: "string", minLength: 1, maxLength: 200, description: "One sentence shown to the user on the approval card: why this command must run outside the sandbox. Only with sandbox_permissions." },

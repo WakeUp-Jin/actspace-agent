@@ -36,7 +36,7 @@ async function openDock(overrideSessionId?: string) {
   const queue = { tasks: { snapshot: () => ({ revision: 8, runs }), rememberSteer: vi.fn() }, command: vi.fn(async () => true), refresh: vi.fn(), onCommandFailed: vi.fn() };
   type Props = ComponentProps<typeof SpaceDock>;
   const runtime = { localStore, send, abort: vi.fn(), queue } as unknown as Props["runtime"];
-  const transcript = { messages: [], live: { isStreaming: true } } as unknown as Props["transcript"];
+  const transcript: Props["transcript"] = { sessionRecord: null, isStreaming: true, isAborting: false, isCompacting: false, inputHistory: [] };
   // 主栏正选着一台连不上的服务器。
   const mainTarget = legacyRunTarget({ runTarget: { kind: "remote", hostId: "other", hostName: "other" }, readiness: { state: "host-unavailable", hostState: "draining" } });
   render(<RunTargetContext.Provider value={mainTarget}><SpaceDock {...{ spaceId, sessionId, runtime, transcript }} tabKey={COORD_TAB} onSent={vi.fn()} /></RunTargetContext.Provider>);

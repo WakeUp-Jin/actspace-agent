@@ -26,6 +26,7 @@ import { CONNECTIONS } from "@actspace/connections/service-keys";
 import { SPACE_SERVICE } from "./service-keys.js";
 import { TEXTS } from "./texts.js";
 import { memberTools, type MemberFilePort } from "./member-tools.js";
+import { stopSessionWork } from "./members.js";
 import { SpaceManager } from "./service.js";
 import type { SpaceRuntimePort } from "./ports.js";
 
@@ -86,10 +87,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
       wakePendingSessions: (ids, options) => runs.service.wakePendingSessions(ids, options),
       hold: (id) => runs.service.hold(id),
       stopRun: (id, runId) => runs.service.stop(id, runId),
-      stop: async (id) => {
-        await runs.abort(id);
-        await runs.service.waitForIdle(id);
-      },
+      stop: (id) => stopSessionWork(requireService(ctx, APPLICATION_AGENT_RUNTIME_VIEW, "Space operation"), id),
       archive: async (id) => {
         const session = sessions.getOpen(id) ?? (await sessions.resume(id));
         await session.append(coreEvent("session/archived-set", { archived: true }));

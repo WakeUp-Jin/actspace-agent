@@ -454,6 +454,80 @@
         { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "loop animations that repaint every frame fail: gradient angle, background, shadow, size" },
         { "file": "scripts/test/frontend-design-tokens.test.mjs", "name": "the current renderer passes the check and matches the native button baseline exactly" }
       ]
+    },
+    {
+      "id": "sidebar-refresh-coalesced",
+      "what": "侧栏会话列表每秒最多重读一轮；成员每写一条事件都会来一条通知，读的轮数不跟着通知数涨",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/coalesced-refresh.test.ts", "name": "reads the list twice for a burst of notifications, however many arrive" },
+        { "file": "apps/desktop/src/renderer/test/app-remote-host-refresh.test.tsx", "name": "does not read the session list again for each list change while members keep writing events" }
+      ]
+    },
+    {
+      "id": "running-process-rows-bounded",
+      "what": "运行中的一轮只挂最近 10 行过程，更早的已有结果的行收进「更早的 N 步」；挂载的行数不跟着这一轮的工具调用数涨。普通会话和 Space 消息流「均衡」档的成员标签各有一份实现，用同一条规则",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/tool-activity-group.test.tsx", "name": "mounts the same number of rows whether the turn has made 40 tool calls or 400" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "挂在界面上的步骤行数不随这一轮的步骤数增长" },
+        { "file": "apps/desktop/src/renderer/test/space-session-flow.test.tsx", "name": "成员还在跑的一轮步骤很多：只挂最近 10 步，更早的点开才挂" }
+      ]
+    },
+    {
+      "id": "space-dock-not-per-frame",
+      "what": "Space 里成员输出时，输入区（审批托盘、状态行、输入框）不跟着每一帧重渲染：只订阅会话快照里的模式和权限，用户发过的话内容不变就沿用同一个数组",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/space-dock-render-count.test.tsx", "name": "does not render the input area again for each streamed frame" }
+      ]
+    },
+    {
+      "id": "bash-load-gate-bounded",
+      "what": "重命令排队的那个门：每 3 秒只跑一次 ps，不随在跑的命令数增加；没有命令在跑或排队时不留定时器；记下的命令类别最多 200 个",
+      "tests": [
+        { "file": "packages/shell/tool-shell/src/test/load-gate.test.ts", "name": "measures once per interval however many commands are running" },
+        { "file": "packages/shell/tool-shell/src/test/load-gate.test.ts", "name": "stops measuring once nothing is running or waiting" },
+        { "file": "packages/shell/tool-shell/src/test/load-gate.test.ts", "name": "keeps a bounded number of measured command kinds" }
+      ]
+    },
+    {
+      "id": "jank-and-call-records-bounded",
+      "what": "资源快照用的两份记录（服务请求耗时、界面卡顿）各写固定大小的环：每次请求、每次卡顿只写一格，不随运行时间增长",
+      "tests": [
+        { "file": "apps/desktop/src/main/test/resource-call-latency.test.ts", "name": "keeps a fixed number of calls however many are made, and says when the count is only the latest part" },
+        { "file": "apps/desktop/src/renderer/test/jank-record.test.ts", "name": "keeps a fixed number of entries however long the app runs" }
+      ]
+    },
+    {
+      "id": "space-tab-mounts-tail",
+      "what": "Space 里切到一个标签时只挂消息流末尾一段（倒数 3 轮和它们之间的块，最多 40 块），不随标签里攒下的轮数增加；标签开着时新内容追加不重新查找起点；汇报文字很长时少挂几轮（一次挂上的汇报满 2000 字就不再往前多挂一轮）。打开标签时内容够一屏就不向服务读更早的页，用户往上滚才读，一次最多连读 12 页；不够一屏才自己往前补，一个标签最多补 12 页",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/space-timeline-tail.test.tsx", "name": "mounts the same number of items whether the tab holds 10 turns or 2000" },
+        { "file": "apps/desktop/src/renderer/test/space-timeline-tail.test.tsx", "name": "does not search the timeline again while new content is appended" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "打开时挂末尾 3 轮，和流有多长无关；第一块不是时间分隔" },
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "mounts only the last turns of a long tab and shows the rest on request without reading" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "汇报很长时少挂几轮：文字满了 MOUNT_CHARS 就不再往前多挂一轮，至少挂一轮" },
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "reads nothing when the tab opens with content that fills the view" },
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "stops filling a short tab after a bounded number of pages" },
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "stops after a bounded number of pages" }
+      ]
+    },
+    {
+      "id": "space-earlier-page-keeps-mounted",
+      "what": "Space 消息流往前补一页更早的内容时，已经挂着的回复不重建（不重新解析 Markdown）：块的 key 在两次渲染之间保持不变，即使它在这一轮里的序号因为前面多了内容而变了；窗口开头没变（只是末尾追加）时不按 id 查，只比引用",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "does not rebuild a reply that is already shown when an earlier page moves its place in the turn" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "往前补一页后，已经在的块 key 不变、对象不变；新补进来的块撞了 key 就换一个" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "窗口开头没变时不按 id 查：输入没变的块原样返回，只比引用" }
+      ]
+    },
+    {
+      "id": "session-reread-keeps-references",
+      "what": "重读一个会话（切回 Space 标签、重新订阅后的补读）读回的内容和内存里一样时，cell 里的快照、事件窗口、投影值不换对象，也不通知订阅者；对话不重新投影、不重渲染。重新挂载的组件沿用这个事件窗口上次投影出的记录，不把整个窗口再投影一遍",
+      "tests": [
+        { "file": "packages/client/client/src/test/session-store-reread.test.ts", "name": "publishes nothing however many times an unchanged Session is read again" },
+        { "file": "packages/client/client/src/test/session-store-reread.test.ts", "name": "keeps the published objects when the read arrives behind live updates" },
+        { "file": "apps/desktop/src/renderer/test/session-reopen-render.test.tsx", "name": "does not build the conversation again when the read brings nothing new" },
+        { "file": "apps/desktop/src/renderer/test/session-reopen-render.test.tsx", "name": "uses the conversation built before the tab was closed" }
+      ]
     }
   ]
 }
