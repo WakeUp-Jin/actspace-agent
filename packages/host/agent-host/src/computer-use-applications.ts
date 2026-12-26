@@ -90,14 +90,37 @@ export class ApplicationApprovals {
       broker.decideApplication(sessionId, requestId, "deny");
       return;
     }
-    if (decision !== (view.alreadyAllowed ? "choose" : "always") ||
+    if (decision !== (view.needsOpen ? "open" : view.alreadyAllowed ? "choose" : "always") ||
         (view.windows.length ? windowIndex === undefined || !Number.isInteger(windowIndex) || windowIndex < 0 ||
           windowIndex >= view.windows.length : windowIndex !== undefined)) throw new HostRequestError("Invalid application decision");
     broker.decideApplication(sessionId, requestId, "once");
     question.choice = windowIndex ?? 0;
   }
 
-  async authorize(call: HostInvocation, connectionId: string, app: ComputerUseApplication, purpose: string, signal: AbortSignal): Promise<Access> {
+  // Opening is a separate, one-shot, desktop-only decision. It never creates a grant.
+  async confirmOpen(call: HostInvocation, connectionId: string, app: ComputerUseApplication, purpose: string, signal: AbortSignal) {
+    if (!validId(app.id) || !app.name.trim() || app.windows.length || !app.needsOpen)
+      throw new ComputerUseProviderError("target_lost");
+    const question: Question = { sessionId: call.sessionId, connectionId, requestId: "",
+      preview: { name: app.name, purpose, windows: [], alreadyAllowed: false, needsOpen: true } };
+    const mode = call.mode();
+    try {
+      const result = await call.review({
+        mode, signal, manualOnly: true, reason: "打开应用或恢复窗口。此操作不会授予操控权限。",
+        onRequest: id => {
+          if (signal.aborted) throw new ComputerUseProviderError("cancelled");
+          question.requestId = id;
+          this.#question = question;
+        },
+      });
+      if (signal.aborted || mode !== call.mode()) throw new ComputerUseProviderError("cancelled");
+      if (result !== "manual" || question.choice !== 0) throw new ComputerUseProviderError("forbidden");
+    } finally {
+      if (this.#question === question) this.#question = undefined;
+    }
+  }
+
+  async authorize(call: HostInvocation, connectionId: string, app: ComputerUseApplication, purpose: string, signal: AbortSignal, afterOpen = false): Promise<Access> {
     if (!validId(app.id) || !app.name.trim() || app.windows.length < 1 || app.windows.length > 32 ||
         new Set(app.windows.map(w => w.id)).size !== app.windows.length) throw new ComputerUseProviderError("target_lost");
     const saved = await this.grants.has(app.id);
@@ -106,14 +129,14 @@ export class ApplicationApprovals {
     while (!signal.aborted) {
       const mode = call.mode();
       const alreadyAllowed = saved || mode === "full-access";
-      if (alreadyAllowed && !multi) return { binding: bind(0), access: saved ? "saved" : "full-access", remember: false };
+      if (alreadyAllowed && !multi && !afterOpen) return { binding: bind(0), access: saved ? "saved" : "full-access", remember: false };
       const windows = multi ? app.windows.map((win, i) => win.title.trim() || `未命名窗口 ${i + 1}`) : [];
       const question: Question = { sessionId: call.sessionId, connectionId, requestId: "",
-        preview: { name: app.name, purpose, windows, alreadyAllowed } };
+        preview: { name: app.name, purpose, windows, alreadyAllowed, ...(afterOpen ? { afterOpen: true as const } : {}) } };
       try {
         const result = await call.review({
-          mode, signal, manualOnly: multi,
-          reason: alreadyAllowed ? "请选择要操作的窗口。" : "允许 Agent 在后台截图、点击和输入。仅本人选择始终允许才会记住应用。",
+          mode, signal, manualOnly: multi || afterOpen,
+          reason: afterOpen ? "应用已打开，请回到 ActSpace 确认后台操控。" : alreadyAllowed ? "请选择要操作的窗口。" : "允许 Agent 在后台截图、点击和输入。仅本人选择始终允许才会记住应用。",
           onRequest: id => {
             if (signal.aborted) throw new ComputerUseProviderError("cancelled");
             question.requestId = id;

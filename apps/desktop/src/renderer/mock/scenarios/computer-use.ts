@@ -97,6 +97,15 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
       clock.emit("agentStream", { type: "agent_run_finished", sessionId, agentRunId, resultEventIds: [message.id] });
     }
   }
+  function ask(current: NonNullable<typeof call>) {
+    const { sessionId, agentRunId, toolCallId, requestId, details } = current;
+    const pending = { requestId, toolName: "computer_use", summary: "操控电脑", reason: details.purpose };
+    const preview = { kind: "generic", title: "操控电脑", content: "" } as const;
+    db.pendingApprovals.set(sessionId, [{
+      ...pending, createdAt: Date.now(), expiresAt: Date.now() + 3_600_000, recovery: { agentRunId, toolCallId, preview },
+    }]);
+    clock.emit("agentStream", { type: "tool_approval_required", sessionId, agentRunId, toolCallId, preview, ...pending });
+  }
   function begin(sessionId: string, agentRunId: string, submissionId: string, userInput: string) {
     const calendar = userInput.includes("日历");
     const name = calendar ? "日历" : "备忘录";
@@ -105,7 +114,7 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
     const alreadyAllowed = granted.has(name) || requireSession(db, sessionId).permissionMode === "full-access";
     const requestId = db.nextId("approval");
     const toolCallId = db.nextId("call");
-    call = { sessionId, agentRunId, toolCallId, requestId, details: { name, purpose, windows, alreadyAllowed } };
+    call = { sessionId, agentRunId, toolCallId, requestId, details: { name, purpose, windows, alreadyAllowed, ...(approval === "open" && !alreadyAllowed ? { needsOpen: true } : {}) } };
     const revision = (db.tasks.get(sessionId)?.revision ?? 0) + 1;
     const task: TaskRecord = {
       taskId: submissionId, submissionId, content: userInput, acceptedSeq: revision,
@@ -120,12 +129,7 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
     if (alreadyAllowed && !windows.length) {
       bind(call);
     } else {
-      const pending = { requestId, toolName: "computer_use", summary: "操控电脑", reason: purpose };
-      const preview = { kind: "generic", title: "操控电脑", content: "" } as const;
-      db.pendingApprovals.set(sessionId, [{
-        ...pending, createdAt: Date.now(), expiresAt: Date.now() + 3_600_000, recovery: { agentRunId, toolCallId, preview },
-      }]);
-      clock.emit("agentStream", { type: "tool_approval_required", sessionId, agentRunId, toolCallId, preview, ...pending });
+      ask(call);
     }
     return { task, revision, durableSeq: null };
   }
@@ -189,7 +193,7 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
         const details = await clock.bridge.computerUse.applicationRequest({ sessionId, requestId });
         if (!details || !call || call.requestId !== requestId || owner) throw new Error("Request expired");
         const needsWindow = decision !== "deny" && details.windows.length > 0;
-        if ((decision !== "deny" && decision !== (details.alreadyAllowed ? "choose" : "always")) ||
+        if ((decision !== "deny" && decision !== (details.needsOpen ? "open" : details.alreadyAllowed ? "choose" : "always")) ||
           (needsWindow ? windowIndex === undefined || !Number.isInteger(windowIndex) || !details.windows[windowIndex] : windowIndex !== undefined)) {
           throw new Error("Invalid choice");
         }
@@ -197,7 +201,10 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
         const { toolCallId, agentRunId } = call;
         clock.emit("agentStream", { type: "tool_approval_resolved", sessionId, agentRunId, toolCallId, requestId, decision: decision === "deny" ? "deny" : "once" });
         if (decision === "deny") finish("deny");
-        else {
+        else if (decision === "open") {
+          call = { ...call, requestId: db.nextId("approval"), details: { name: details.name, purpose: details.purpose, windows: [], alreadyAllowed: false, afterOpen: true } };
+          ask(call);
+        } else {
           if (decision === "always") granted.add(details.name);
           bind(call);
         }

@@ -191,6 +191,15 @@ describe("操控电脑 · 模拟会话", () => {
     } finally { window.history.replaceState(null, "", url); }
   }
 
+  it("replaces the open request with a fresh control decision on the same call", async () => {
+    const user = userEvent.setup();
+    scenario("open");
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "打开应用" }, { timeout: 10_000 }));
+    await user.click(await screen.findByRole("button", { name: "始终允许" }));
+    expect(await screen.findByRole("region", { name: "操控电脑" }, { timeout: 2600 })).toHaveTextContent(/后台.*操控中.*备忘录/);
+  });
+
   it("restores the actual approval in App and lets the user pause, resume and stop the auto-bound target", async () => {
     const user = userEvent.setup();
     scenario("first");
@@ -260,4 +269,14 @@ describe("操控电脑 · 模拟会话", () => {
     await bridge.tasks.submit({ ...session, submissionId: "default", userInput: "备忘录" });
     expect(await bridge.approvals.listPending(session)).toHaveLength(1);
   });
+});
+
+it("requests opening separately without granting capture or persistent access", async () => {
+  const decide = vi.fn(async () => ({ ok: true }));
+  setupBridge({ "computerUse.applicationRequest": async () => ({ ...application, needsOpen: true }), "computerUse.decideApplication": decide });
+  render(pending());
+  const open = await screen.findByRole("button", { name: "打开应用" });
+  expect(screen.queryByText("始终允许")).toBeNull();
+  await userEvent.click(open);
+  expect(decide).toHaveBeenCalledExactlyOnceWith({ ...request, decision: "open" });
 });

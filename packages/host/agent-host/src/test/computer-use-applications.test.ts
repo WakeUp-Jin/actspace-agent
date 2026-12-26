@@ -265,3 +265,55 @@ it("does not bind a new target from a stale approval after the old window closes
     expect(await f.grants.has(calendar)).toBe(false);
   });
 });
+
+it.each(["allow", "deny", "substitute", "stop", "ineligible"])("separates opening a window from capture approval: %s", async scenario => {
+  const f = await setup();
+  const app = { id: notes, name: "Notes", windows: [], needsOpen: true as const };
+  f.provider.resolveApplication.mockResolvedValueOnce(app);
+  const openApplication = vi.fn(async () => ({
+    id: scenario === "substitute" ? calendar : notes, name: "Notes", windows: [primary],
+  }));
+  Object.assign(f.provider, { openApplication });
+  await f.turn(async capture => {
+    const call = capture("Notes");
+    const q = await f.pending();
+    expect(f.host.preview(f.context, q.sessionId, q.requestId)).toMatchObject({ needsOpen: true, windows: [] });
+    expect(openApplication).not.toHaveBeenCalled();
+    expect(() => f.host.decide(f.context, { ...q, decision: "always" }, f.broker)).toThrow();
+    if (scenario === "ineligible") f.policy.allowed = false;
+    if (scenario === "stop") await f.host.control("stop", f.context, q.sessionId, async () => "vision");
+    else f.host.decide(f.context, { ...q, decision: scenario === "deny" ? "deny" : "open" }, f.broker);
+    if (scenario === "allow") {
+      const next = await f.pending();
+      expect(next.requestId).not.toBe(q.requestId);
+      expect(await f.grants.has(notes)).toBe(false);
+      expect(f.select).not.toHaveBeenCalled();
+      f.host.decide(f.context, { ...next, decision: "always" }, f.broker);
+      expect(await call).toBe("captured");
+    } else {
+      expect(await call).not.toBe("captured");
+      expect(f.select).not.toHaveBeenCalled();
+      expect(await f.grants.has(notes)).toBe(false);
+    }
+    expect(openApplication).toHaveBeenCalledTimes(["allow", "substitute"].includes(scenario) ? 1 : 0);
+  });
+});
+
+it.each(["default", "auto-review", "full-access"] as const)("requires a handoff after reopening even with previous access in %s", async mode => {
+  const f = await setup();
+  f.setMode(mode);
+  if (mode !== "full-access") await f.grants.remember(notes);
+  f.provider.resolveApplication.mockResolvedValueOnce({ id: notes, name: "Notes", windows: [], needsOpen: true });
+  Object.assign(f.provider, { openApplication: async () => ({ id: notes, name: "Notes", windows: [primary] }) });
+  await f.turn(async capture => {
+    const call = capture("Notes");
+    f.host.decide(f.context, { ...await f.pending(), decision: "open" }, f.broker);
+    const q = await f.pending();
+    expect(f.host.preview(f.context, q.sessionId, q.requestId)).toMatchObject({ afterOpen: true, alreadyAllowed: true });
+    expect(f.provider.captures).toHaveLength(0);
+    f.host.decide(f.context, { ...q, decision: "choose" }, f.broker);
+    expect(await call).toBe("captured");
+    expect(f.autoReview).not.toHaveBeenCalled();
+  });
+  expect(await f.grants.has(notes)).toBe(mode !== "full-access");
+});

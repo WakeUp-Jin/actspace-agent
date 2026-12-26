@@ -12,12 +12,13 @@ import { ApprovalCard } from "./ApprovalParts";
 type Decision = ComputerUseDecideApplicationInput["decision"];
 type Request = ComputerUseApplicationRequest | "loading" | "failed" | "expired" | "sent";
 
-// A single target has no titles. A choice-only request always has 2–32 candidates.
+// Only a multi-window choice exposes titles. Opening and returning to the desktop are separate decisions.
 function available(details: ComputerUseApplicationRequest | null): details is ComputerUseApplicationRequest {
   if (!details || typeof details.name !== "string" || !details.name.trim() || typeof details.purpose !== "string" ||
       !details.purpose.trim() || typeof details.alreadyAllowed !== "boolean" || !Array.isArray(details.windows)) return false;
   const { windows } = details;
-  return windows.length === 0 ? !details.alreadyAllowed :
+  if (details.needsOpen !== undefined) return details.needsOpen === true && !details.afterOpen && !details.alreadyAllowed && windows.length === 0;
+  return windows.length === 0 ? !details.alreadyAllowed || details.afterOpen === true :
     windows.length >= 2 && windows.length <= 32 && windows.every(label => typeof label === "string" && label.trim());
 }
 
@@ -63,9 +64,14 @@ function ApplicationRequest({ sessionId, requestId, className }: ComputerUseAppl
     </div>;
   }
 
-  const { name, purpose, windows, alreadyAllowed } = request;
+  const { name, purpose, windows, alreadyAllowed, needsOpen } = request;
   const multiple = windows.length > 1;
   const chooseFirst = multiple && !selected;
+  const app = <bdi>{name}</bdi>;
+  const question = needsOpen ? <>「{app}」没有可见窗口，要打开应用吗？</>
+    : !alreadyAllowed ? <>允许 Agent 操控「{app}」吗？</>
+    : multiple ? <>要操控「{app}」的哪个窗口？</>
+    : <>已打开「{app}」，继续后台操控吗？</>;
   async function decide(decision: Decision) {
     if (submitting || (decision !== "deny" && chooseFirst)) return;
     setSubmitting(decision);
@@ -94,22 +100,22 @@ function ApplicationRequest({ sessionId, requestId, className }: ComputerUseAppl
       footerMeta={<>
         <Shield size={14} aria-hidden="true" className="shrink-0" />
         <span className="max-w-lg whitespace-normal text-act-xs leading-normal">
-          {alreadyAllowed ? null : "允许后，本机所有会话和工作区均可操控此应用。"}
-          截图随会话保存在本机，用于推理的截图会发给当前模型服务。
+          {needsOpen ? "打开后请切回 ActSpace 继续。此操作不会新增操控权限。" : <>
+            {alreadyAllowed ? null : "允许后，本机所有会话和工作区均可操控此应用。"}
+            截图随会话保存在本机，用于推理的截图会发给当前模型服务。
+          </>}
         </span>
       </>}
       actions={<>
         <Button variant="ghost" size="xs" shape="pill" disabled={!!submitting} busy={submitting === "deny"} onClick={() => void decide("deny")}>拒绝</Button>
         <Button variant="accent" size="xs" shape="pill" disabled={!!submitting || chooseFirst} busy={!!submitting && submitting !== "deny"}
-          onClick={() => void decide(alreadyAllowed ? "choose" : "always")}>
-          {alreadyAllowed ? "继续" : "始终允许"}
+          onClick={() => void decide(needsOpen ? "open" : alreadyAllowed ? "choose" : "always")}>
+          {needsOpen ? "打开应用" : alreadyAllowed ? "继续" : "始终允许"}
         </Button>
       </>}
     >
       <div className="grid min-w-0 gap-1 px-3 pt-3 pb-1 text-act-md leading-relaxed [overflow-wrap:anywhere]">
-        <p className="font-semibold text-text-main">
-          {alreadyAllowed ? <>要操控「<bdi>{name}</bdi>」的哪个窗口？</> : <>允许 Agent 操控「<bdi>{name}</bdi>」吗？</>}
-        </p>
+        <p className="font-semibold text-text-main">{question}</p>
         <p className="text-text-muted" dir="auto">{purpose}</p>
         {multiple ? (
           <div className="mt-1 grid min-w-0 gap-1">
