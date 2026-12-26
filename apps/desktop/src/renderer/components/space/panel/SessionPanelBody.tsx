@@ -4,7 +4,6 @@ import { SubagentsPanel } from "../../lazy-pages";
 import { editedMarkdownPaths } from "../../right-panel/docs/docs-tree-model";
 import { DocsPanel } from "../../right-panel/docs/DocsPanel";
 import { ContextPanel } from "../../right-panel/context/ContextPanel";
-import { ReviewRenderView } from "../../right-panel/ReviewRenderView";
 import { useSideChatRuntime } from "../../right-panel/side-chat/side-chat-runtime";
 import { useRightPanel } from "../../right-panel/RightPanelContext";
 import { localExecutionRoot } from "../../../target/run-target";
@@ -29,7 +28,6 @@ function Body({ kind, sessionId, sessionStore }: { kind: SessionPanelKind; sessi
   const { tabs } = useRightPanel();
   const subagents = tabs.find((tab) => tab.kind === "subagents");
   switch (kind) {
-    case "review": return <ReviewRenderView key={sessionId} workspaceRoot={workspaceRoot} sessionId={sessionId} />;
     case "context": return <ContextPanel key={sessionId} sessionId={sessionId} contextState={sessionRecord?.contextState ?? null} workspaceRoot={workspaceRoot} />;
     case "subagents": return <Suspense fallback={null}><SubagentsPanel key={sessionId} sessionId={sessionId} focus={subagents?.kind === "subagents" && subagents.sessionId === sessionId ? subagents.focus : undefined} /></Suspense>;
     // 会话记录还没读到时不知道根在哪：先挂上会被当成换根，把刚选中的那篇清掉。
