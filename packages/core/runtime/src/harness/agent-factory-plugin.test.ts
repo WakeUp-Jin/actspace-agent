@@ -2,10 +2,10 @@ import { MAIN_AGENT_FORM } from "../main-agent-form.js";
 import { describe, expect, it, vi } from "vitest";
 import { AgentScope } from "@actspace/scope";
 import { ContributorRegistry, type PromptContributor } from "@actspace/prompt";
-import { HostReadableFiles } from "@actspace/tool-runtime";
+import { HostReadableFiles, canonicalizeFileResource, evaluateGlobalBoundary } from "@actspace/tool-runtime";
 import { defineMainAgentForm } from "@actspace/agent";
 import type { ToolRuntimeContract } from "@actspace/tool-runtime";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_REGISTRY_SERVICE } from "@actspace/agent";
@@ -21,7 +21,7 @@ import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { CONTEXT_TEXTS_SERVICE_ID } from "@actspace/shared";
 import { AGENT_RUNTIME_HOST_PORT, FACTORY_ROSTER_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
-import { apply, composeHostReadablePath, composeSessionReadablePath, createModeContributorActivation, mainAgentFormFor, registerMainAgentTools } from "./agent-factory-plugin.js";
+import { apply, composeHostReadablePath, composeSessionReadablePath, coordinatorInstructionsPath, createModeContributorActivation, mainAgentFormFor, registerMainAgentTools } from "./agent-factory-plugin.js";
 
 function contributor(scope: AgentScope, id: string): PromptContributor {
   return { id, ownerPluginId: "test", scopeId: scope.identity.scopeId, kind: "prompt-section", layer: "core", order: 0, criticality: "required", resolve: () => ({ value: id }) };
@@ -130,6 +130,84 @@ describe("host-readable paths of an Agent's Session", () => {
     const readable = readableFor(roster)(child);
     expect(readable(transcript("a2"))).toBe(true);
     expect(readable(transcript("b1"))).toBe(false);
+  });
+});
+
+describe("the coordinator's own Space instructions file", () => {
+  const session = (sessionId: string, lineage: unknown = null) => ({ header: { sessionId, lineage } }) as never;
+  async function space() {
+    const root = await mkdtemp(join(tmpdir(), "space-rule-"));
+    const home = join(root, "home", "spaces", "spc_a"), workspace = join(root, "work");
+    await mkdir(home, { recursive: true });
+    await mkdir(workspace);
+    const path = join(home, "AGENTS.md");
+    const contexts: Record<string, { role: "coordinator" | "worker"; archived: boolean; instructionsPath?: string }> = {
+      lead: { role: "coordinator", archived: false, instructionsPath: path },
+      member: { role: "worker", archived: false, instructionsPath: path },
+    };
+    const check = (id: string, lineage?: unknown) => coordinatorInstructionsPath(session(id, lineage), sessionId => contexts[sessionId]);
+    /** What the permission engine decides for a file tool call of this session, in the default mode. */
+    const decide = async (id: string, file: string, access: "read" | "write" | "delete") =>
+      evaluateGlobalBoundary("default", workspace, [await canonicalizeFileResource(file, access, workspace)], undefined, check(id)).kind;
+    return { root, home, path, contexts, check, decide, close: () => rm(root, { recursive: true, force: true }) };
+  }
+
+  it("lets the coordinator read and write that one file without a scope approval, before and after it exists", async () => {
+    const f = await space();
+    try {
+      // Not there yet: write_file creates it.
+      expect(await f.decide("lead", f.path, "write")).toBe("pass");
+      await writeFile(f.path, "- Reply in English\n");
+      expect(await f.decide("lead", f.path, "read")).toBe("pass");
+      expect(await f.decide("lead", f.path, "write")).toBe("pass");
+    } finally { await f.close(); }
+  });
+
+  it("still asks for a delete, for every other file of the Space directory, and for another Space's file", async () => {
+    const f = await space();
+    try {
+      await writeFile(f.path, "rules");
+      await writeFile(join(f.home, "space.json"), "{}");
+      expect(await f.decide("lead", f.path, "delete")).toBe("ask");
+      expect(await f.decide("lead", join(f.home, "space.json"), "read")).toBe("ask");
+      expect(await f.decide("lead", join(f.home, "space.json"), "write")).toBe("ask");
+      expect(await f.decide("lead", join(f.home, "notes.md"), "write")).toBe("ask");
+      const other = join(f.root, "home", "spaces", "spc_b");
+      await mkdir(other);
+      expect(await f.decide("lead", join(other, "AGENTS.md"), "write")).toBe("ask");
+    } finally { await f.close(); }
+  });
+
+  it("asks members, child sessions, sessions outside a Space, and the coordinator of an archived Space", async () => {
+    const f = await space();
+    try {
+      await writeFile(f.path, "rules");
+      for (const access of ["read", "write"] as const) {
+        expect(await f.decide("member", f.path, access)).toBe("ask");
+        expect(await f.decide("plain", f.path, access)).toBe("ask");
+      }
+      const canonical = (await canonicalizeFileResource(f.path, "write", f.root)).canonicalPath;
+      expect(f.check("lead")(canonical, "write")).toBe(true);
+      expect(f.check("lead", { origin: "delegation", parentSessionId: "lead" })(canonical, "write")).toBe(false);
+      expect(f.check("lead", { origin: "fork", parentSessionId: "lead" })(canonical, "write")).toBe(false);
+      f.contexts.lead = { ...f.contexts.lead, archived: true };
+      expect(await f.decide("lead", f.path, "write")).toBe("ask");
+      // Another Host's context carries no path.
+      f.contexts.lead = { role: "coordinator", archived: false };
+      expect(await f.decide("lead", f.path, "write")).toBe("ask");
+    } finally { await f.close(); }
+  });
+
+  it.skipIf(process.platform === "win32")("never follows a link put in place of the file", async () => {
+    const f = await space();
+    try {
+      const target = join(f.root, "elsewhere.md");
+      await writeFile(target, "secret");
+      await symlink(target, f.path);
+      // Reading resolves the link first, so the real file is outside the exception; writing through a link is refused outright.
+      expect(await f.decide("lead", f.path, "read")).toBe("ask");
+      await expect(f.decide("lead", f.path, "write")).rejects.toMatchObject({ failure: { code: "SYMLINK_TARGET_DENIED" } });
+    } finally { await f.close(); }
   });
 });
 

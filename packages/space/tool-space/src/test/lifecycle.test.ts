@@ -239,6 +239,34 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(text).toContain("actspace/wt-1");
     expect(text).toContain("main");
   });
+  it("tells only the coordinator where the Space instructions file is and when to write to it", async () => {
+    const f = setup(headers),
+      path = "/home/u/.actspace/spaces/spc_a/AGENTS.md";
+    type Section = { id: string; order: number; content: string; entry?: unknown };
+    const sections = (writes: Awaited<ReturnType<typeof f.render>>) => (writes[1].system as { sections: Section[] }).sections;
+    // A context without the path (the file is on another computer) adds nothing.
+    expect(sections(await f.render("lead")).map((section) => section.id)).toEqual(["space-coordinator"]);
+    f.infos.lead = { ...f.infos.lead, instructionsPath: path };
+    f.infos.member = { ...f.infos.member, instructionsPath: path };
+    const lead = await f.render("lead");
+    expect(sections(lead).map((section) => section.id)).toEqual(["space-coordinator", "space-coordinator-instructions"]);
+    const section = sections(lead)[1];
+    expect(section.order).toBeGreaterThan(sections(lead)[0].order);
+    expect(section.entry).toEqual({ id: "system/space/coordinator-instructions", variables: { path } });
+    expect(section.content).toContain(`由你维护：${path}`);
+    // The ordinary file tools do the writing; there is no tool of its own for it.
+    for (const tool of ["read_file", "edit_file", "write_file", "report_to_user"]) expect(section.content).toContain(tool);
+    expect(f.service.planFor("lead").tools.filter((name) => /instruction/i.test(name))).toEqual([]);
+    for (const rule of ["用户明确要你记下来", "即使没说要记", "只管这一次任务的要求", "密钥、令牌、密码", "不整份重写", "下一轮起对所有成员生效"])
+      expect(section.content).toContain(rule);
+    const worker = await f.render("member");
+    expect(sections(worker).map((item) => item.id)).toEqual(["space-worker"]);
+    expect(JSON.stringify(worker[1].system)).not.toContain(path);
+    // What the file says is not part of this section: editing it leaves the coordinator's own sections as they were.
+    f.infos.lead = { ...f.infos.lead, version: 2, instructions: "Changed" };
+    expect((await f.render("lead"))[1].system).toEqual(lead[1].system);
+    await f.dispose();
+  });
   it("writes the Space instructions into the text for members that get no rule section, and no line when there are none", () => {
     const base: SpaceSessionContext = {
       spaceId: "spc_1",

@@ -41,6 +41,16 @@ export const DRAFTS = {
     "只有你能回复外部：用 reply_external，成员没有这个工具，需要回复时让他们把意思告诉你。想让定时或 Webhook 的事件送进来时，用 propose_subscription 向用户提议，用户同意并补全后才生效；飞书、邮件、GitHub 是用户在「设置 › 渠道」里接入的，要用就请用户去那里接入，并选好送到这个 Space，不要提议。",
     "成员发来的消息放在 <agent_message> 里，role 标明是谁发的。",
   ].join("\n"),
+  /** The coordinator only: it keeps the Space's AGENTS.md with its ordinary file tools. `path` is that file on this computer. */
+  coordinatorInstructions: [
+    "Space 指令是这个 Space 的长期规矩，你和每个成员每一轮都会读到。它是一个 Markdown 文件，由你维护：{{path}}",
+    "",
+    "- 什么时候写：用户明确要你记下来（比如“写进 Space 指令”“以后都这样做”）；或者用户在对话里定下了对整个 Space 长期有效的规矩或工作流程，比如回复用什么语言、分支和提交怎么约定、改完要跑什么检查、固定的交付步骤，即使没说要记。",
+    "- 什么不写：只管这一次任务的要求；只针对某一个成员的话（写进派给它的任务里）；读代码或文档就能知道的事；密钥、令牌、密码；用户没说过、只是你推测的事。",
+    "- 怎么写：先用 read_file 读现有内容，再用 edit_file 改；文件还不存在就用 write_file 新建。一条规矩一行，写成成员照着就能做的话。已经有的不重复写，和旧的冲突就改掉旧的那条。只动要改的那几行，不整份重写，也不删用户写的内容，除非用户要求。一轮里有几条要记，一次写完。",
+    "- 保持精简：文件只读前 64 KB，超出的部分谁也看不到。",
+    "- 写完在 report_to_user 里告诉用户记了什么。新内容从下一轮起对所有成员生效，不用另外通知成员。",
+  ].join("\n"),
   serverMember:
     "你运行在服务器上，看不到电脑上的文件。要把服务器上的文件交给电脑，用 send_file；协调 Agent 会把电脑上的文件发到你的工作区里。",
   worker: [
@@ -127,6 +137,7 @@ export type DraftName = keyof typeof DRAFTS;
 const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   commandManual: "system/space/actspace-command-manual",
   coordinator: "system/space/coordinator",
+  coordinatorInstructions: "system/space/coordinator-instructions",
   worker: "system/space/worker",
   serverMember: "system/space/server-member",
   message_agents: "tool/message_agents/description",
@@ -179,6 +190,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   engineUnavailable: "message/space/error/engine-unavailable",
 });
 const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Object.freeze({
+  coordinatorInstructions: ["path"],
   context: ["name", "instructions", "self", "members", "workspace"],
   instructions: ["text"],
   worktree: ["path", "branch", "baseBranch"],
@@ -201,6 +213,7 @@ const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Objec
 /** The system sections and tool descriptions are resident; everything else is a message, a supplement or an error. */
 const RESIDENT: ReadonlySet<DraftName> = new Set([
   "coordinator",
+  "coordinatorInstructions",
   "worker",
   "serverMember",
   "message_agents",
