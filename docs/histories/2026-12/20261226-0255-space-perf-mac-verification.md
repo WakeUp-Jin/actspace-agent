@@ -52,10 +52,10 @@ Apple M5（10 核、16 GB），macOS 26.3，Electron 开发构建，提交 `bd86
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- **待定**：要不要给协调 Agent 加停成员的工具、本机成员的停止按钮要不要连后台命令一起停。两件都是产品行为，等用户定。
+- **已定，不加**：问过用户要不要给协调 Agent 加停成员的工具、本机成员的停止按钮要不要连后台命令一起停。用户的决定是都不加：协调 Agent 要成员停下就发消息告诉它，成员自己停自己的后台命令，协调 Agent 不该管这个。这条写进了 `docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md`。
 - **未验证**：`bd86b4c4f` 之后的提交（按字数少挂、补一页不重建回复、不满一屏时自己往前补）没有在 Mac 上看过。
 - **未验证**：物理触控板的惯性滚动和顶部回弹；生产构建。
 
 ### 📁 Files Modified
 
-- `docs/exec-plans/tech-debt-tracker.md`、`docs/releases/feature-release-notes.md`
+- `docs/exec-plans/tech-debt-tracker.md`、`docs/releases/feature-release-notes.md`、`docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md`
