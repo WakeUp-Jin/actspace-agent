@@ -106,18 +106,19 @@ describe("useEarlierOnScroll", () => {
     dom.scroller.scrollTop = 0;
     let finish: (ok: boolean) => void = () => undefined;
     let mounted = false;
-    const hook = open(dom, () => mounted, () => new Promise<boolean>((resolve) => { finish = resolve; }));
+    // 挂上的那一下前面多出 500 高的内容。
+    const showEarlier = () => { if (mounted) dom.grow(500); return mounted; };
+    const hook = open(dom, showEarlier, () => new Promise<boolean>((resolve) => { finish = resolve; }));
     act(() => { hook.result.current.onWheel(wheelUp); });
     // 读回的一页让最前面少了一行：下面的内容上移 28。已经在最顶上，这一下补不了。
     dom.grow(-28);
     hook.rerender({ shown: 39, from: 29 });
     expect(dom.scroller.scrollTop).toBe(0);
-    // 读完，前面挂上了 500 高的内容：连同欠着的 28 一起补上，屏幕上的内容回到最初的位置。
+    // 读完挂上：连同欠着的 28 一起补上，屏幕上的内容回到最初的位置。
     mounted = true;
     await act(async () => { finish(true); });
-    dom.grow(500);
-    hook.rerender({ shown: 44, from: 25 });
     expect(dom.scroller.scrollTop).toBe(472);
+    expect(hook.result.current.loading).toBe(false);
   });
 
   it("leaves the position alone when there was nothing to mount", async () => {

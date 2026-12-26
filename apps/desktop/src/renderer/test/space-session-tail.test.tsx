@@ -87,7 +87,13 @@ async function openCoordinator(messages: MessageBlock[], historyBefore: number |
 
 const mountedTurns = (view: ReturnType<typeof render>) => Array.from(view.container.querySelectorAll("[data-turn]")).map((node) => node.getAttribute("data-turn"));
 
-afterEach(() => { cleanup(); h.loadEarlier.mockReset(); h.loadEarlier.mockImplementation(async () => true); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); h.loadEarlier.mockReset(); h.loadEarlier.mockImplementation(async () => true); });
+
+/** jsdom 不排版：给滚动容器一个视口高度和内容高度。 */
+function layout(viewport: number, content: () => number) {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(viewport);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(content);
+}
 
 /** 已经停在顶部时再往上滚一下。 */
 const wheelUp = () => act(async () => { fireEvent.wheel(screen.getByLabelText("对话消息"), { deltaY: -120 }); });
@@ -123,11 +129,53 @@ describe("SpaceSessionBody：只挂末尾", () => {
     expect(mountedTurns(view)).toHaveLength(TAIL_TURNS + REVEAL_TURNS);
   });
 
-  it("reads nothing when the tab is opened, however short it is", async () => {
-    const view = await openCoordinator(turns(2, 10), 5);
-    expect(mountedTurns(view)).toEqual(["u10", "u11"]);
+  it("reads nothing when the tab opens with content that fills the view", async () => {
+    layout(600, () => 2000);
+    const view = await openCoordinator(turns(60), 5);
     await act(async () => { await Promise.resolve(); });
+    expect(mountedTurns(view)).toHaveLength(TAIL_TURNS);
     expect(h.loadEarlier).not.toHaveBeenCalled();
+  });
+
+  it("fills a tab that is shorter than the view: first with what is loaded, then from earlier pages, and stops once it scrolls", async () => {
+    // 没有滚动条就没有往上滚这个动作：自己往前补。每轮 100 高，视口 600。
+    let view: ReturnType<typeof render> | null = null;
+    layout(600, () => (view ? mountedTurns(view).length * 100 : 0));
+    h.loadEarlier.mockImplementation(async () => { const pages = h.loadEarlier.mock.calls.length; h.messages = turns(5 + pages, 7 - pages); return true; });
+    view = await openCoordinator(turns(5, 7), 5);
+    await act(async () => { await Promise.resolve(); });
+    // 已经读到的 5 轮先全挂上，还不够，再读：每页带来一轮，读到第 7 轮出现滚动条为止。
+    expect(mountedTurns(view)).toHaveLength(7);
+    expect(h.loadEarlier).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops filling a short tab after a bounded number of pages", async () => {
+    // 一页 100 条事件，有的标签读很多页也凑不满一屏。
+    layout(600, () => 100);
+    await openCoordinator(turns(2, 10), 5);
+    await act(async () => { await Promise.resolve(); });
+    expect(h.loadEarlier).toHaveBeenCalledTimes(EARLIER_PAGES_PER_REQUEST);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not rebuild a reply that is already shown when an earlier page moves its place in the turn", async () => {
+    // 最上面的一轮只读到后半截：回复是「这一轮第 0 段」。补一页后它成了第 1 段，renderKey 跟着变；挂着的那个节点不能换。
+    const reply = (index: number) => ({ kind: "assistant", id: "e5", renderKey: `turn:r1:assistant:${index}`, sourceSeq: 5, content: "half answer", createdAt: new Date(T0).toISOString() });
+    const view = await openCoordinator([reply(0), ...turns(2, 10)] as unknown as MessageBlock[], 5);
+    const shown = view.container.querySelector('[data-reply="e5"]');
+    expect(shown).not.toBeNull();
+    h.loadEarlier.mockImplementationOnce(async () => {
+      h.messages = [
+        { kind: "assistant", id: "e2", renderKey: "turn:r1:assistant:0", sourceSeq: 2, content: "earlier words", createdAt: new Date(T0).toISOString() },
+        { kind: "bash", id: "s3", sourceSeq: 3, command: "ls", status: "completed", createdAt: new Date(T0).toISOString() },
+        reply(1), ...turns(2, 10),
+      ];
+      return true;
+    });
+    await wheelUp();
+    expect(h.loadEarlier).toHaveBeenCalledTimes(1);
+    expect(view.container.querySelector('[data-reply="e5"]')).toBe(shown);
   });
 
   it("reads an earlier page once everything loaded is shown, then shows that page", async () => {
