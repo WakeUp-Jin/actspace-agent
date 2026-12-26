@@ -78,14 +78,14 @@ export type SpaceCoordinator = {
   readonly model: AgentModelRef | null;
 };
 
-/** `space.json` 的内容。 */
+/** `space.json` 的内容；`instructions` 的正文存在同目录的 `AGENTS.md` 里。 */
 export type SpaceRecord = {
   readonly schemaVersion: 1;
   /** `spc_` 开头的随机 id。 */
   readonly id: string;
   readonly name: string;
   readonly avatar: number;
-  /** 说明：给所有成员看的一段话，写目标和规矩。 */
+  /** Space 指令（Markdown）：所有成员都要遵守的目标和规矩。存成 `<Space 目录>/AGENTS.md`，最多 64 KB。 */
   readonly instructions: string;
   /** 工作目录；不填用默认工作区。第一版只有一个。 */
   readonly workDir?: string;
@@ -160,7 +160,7 @@ export type SpaceSummary = {
   readonly archivedAt?: string;
 };
 
-/** Space 列表的变化（左栏分区用）：新增、更新（改名、说明、归档、取回、等你决定数变化等）、删除。先用 `list()` 取现状，再收变化。 */
+/** Space 列表的变化（左栏分区用）：新增、更新（改名、指令、归档、取回、等你决定数变化等）、删除。先用 `list()` 取现状，再收变化。 */
 export type SpaceListChange =
   | { readonly type: "added"; readonly summary: SpaceSummary }
   | { readonly type: "updated"; readonly summary: SpaceSummary }
@@ -247,7 +247,7 @@ export type SpaceChange =
   /** 协调 Agent 提议留下某个局部 Worker Agent。 */
   | { readonly type: "keep-suggested"; readonly agentId: string };
 
-/** 一条会话（Worker 或协调 Agent）每次请求前能看到的 Space 信息（V1-03 第 4 节）。`version` 在名字、说明、成员名单变化时加一，没变就不重复放进输入。 */
+/** 一条会话（Worker 或协调 Agent）每次请求前能看到的 Space 信息（V1-03 第 4 节）。`version` 在名字、指令、成员名单变化时加一，没变就不重复放进输入。 */
 export type SpaceSessionContext = {
   readonly spaceId: string;
   readonly spaceName: string;

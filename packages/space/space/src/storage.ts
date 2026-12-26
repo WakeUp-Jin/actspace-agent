@@ -57,17 +57,33 @@ export function freezeSpace(input: StoredSpace): StoredSpace {
     ...(input.removedMembers ? { removedMembers: Object.freeze(input.removedMembers.map((r) => Object.freeze({ ...r }))) } : {}),
   });
 }
-export async function writeSpace(dataRoot: string, record: StoredSpace): Promise<void> {
-  const path = homePath(dataRoot, "spaces", record.id, "space.json");
+/** The Space's instructions are a rule file of their own, next to `space.json`. Sized like the other rule chains. */
+export const SPACE_INSTRUCTIONS_LIMIT_BYTES = 64 * 1024;
+export function spaceInstructionsPath(dataRoot: string, spaceId: string): string {
+  return homePath(dataRoot, "spaces", spaceId, "AGENTS.md");
+}
+export function assertInstructionsInput(text: string | undefined): void {
+  if (text !== undefined && Buffer.byteLength(text) > SPACE_INSTRUCTIONS_LIMIT_BYTES)
+    throw new SpaceServiceError("INVALID_ARGUMENT", `Space 指令不能超过 ${SPACE_INSTRUCTIONS_LIMIT_BYTES / 1024} KB。`);
+}
+async function writeAtomic(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    await writeFile(temporary, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+    await writeFile(temporary, text, { mode: 0o600 });
     await rename(temporary, path);
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
   }
+}
+/** Cleared instructions leave an empty file: a missing one means the text is still in an old `space.json`. */
+export function writeInstructions(dataRoot: string, spaceId: string, text: string): Promise<void> {
+  return writeAtomic(spaceInstructionsPath(dataRoot, spaceId), text);
+}
+/** `space.json` keeps an empty `instructions` (builds before AGENTS.md refuse a record without the string); the text is in AGENTS.md. */
+export function writeSpace(dataRoot: string, record: StoredSpace): Promise<void> {
+  return writeAtomic(homePath(dataRoot, "spaces", record.id, "space.json"), `${JSON.stringify({ ...record, instructions: "" }, null, 2)}\n`);
 }
 /**
  * Per Space: the last finished Run of each session that the user has already looked at (`viewed.json`). "Has a result" is derived
@@ -125,7 +141,15 @@ export async function loadSpaces(dataRoot: string): Promise<readonly StoredSpace
     const record = JSON.parse(text) as StoredSpace;
     if (record.id !== entry.name)
       throw new SpaceServiceError("INVALID_ARGUMENT", `Space directory differs from record: ${entry.name}`);
-    records.push(freezeSpace(record));
+    const instructions = await readFile(spaceInstructionsPath(dataRoot, entry.name), "utf8").catch(
+      (e: NodeJS.ErrnoException) => {
+        if (e.code === "ENOENT") return null;
+        throw e;
+      },
+    );
+    // A Space saved before AGENTS.md kept the text in space.json: move it into the file once.
+    if (instructions === null && record.instructions) await writeInstructions(dataRoot, entry.name, record.instructions);
+    records.push(freezeSpace(instructions === null ? record : { ...record, instructions }));
   }
   return records;
 }

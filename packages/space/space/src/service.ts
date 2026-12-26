@@ -52,11 +52,13 @@ import { sendMemberFile } from "./member-tools.js";
 import { SpaceDeliveries } from "./deliveries.js";
 import { sessionFacts, type FinishedRun, type SessionFacts } from "./session-state.js";
 import {
+  assertInstructionsInput,
   assertSpaceId,
   assertWorkDirInput,
   freezeSpace,
   loadSpaces,
   loadViewed,
+  writeInstructions,
   writeSpace,
   writeViewed,
   type StoredSpace,
@@ -229,6 +231,7 @@ export class SpaceManager implements SpaceService {
     const agents: AgentRecord[] = [];
     for (const agentId of new Set(input.memberAgentIds ?? [])) agents.push(await this.#globalAgent(agentId));
     if (!input.name?.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", "Space name is required.");
+    assertInstructionsInput(input.instructions);
     const workDir = this.#workDir(input.workDir);
     // Validate before creating any sessions. A failed operation retires the sessions it already made.
     const draft = freezeSpace({
@@ -281,6 +284,7 @@ export class SpaceManager implements SpaceService {
       }
       const record = freezeSpace({ ...draft, coordinator: { ...draft.coordinator, sessionId: coordinator }, members });
       await writeSpace(this.options.dataRoot, record);
+      if (record.instructions) await writeInstructions(this.options.dataRoot, id, record.instructions);
       log = new SpaceMessages(this.options.dataRoot, id, this.options.getText, this.options.textsForSession);
       await log.open();
       deliveries = this.#deliveries(id);
@@ -310,6 +314,7 @@ export class SpaceManager implements SpaceService {
       // memberPermission is not a plain field: it also switches every session, so it never falls into `...fields`.
       const { coordinatorModel, workDir: requestedDir, memberPermission, ...fields } = patch;
       const workDir = requestedDir === undefined ? undefined : this.#workDir(requestedDir);
+      assertInstructionsInput(fields.instructions);
       if (memberPermission !== undefined && !PERMISSION_MODES.includes(memberPermission))
         throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid member permission: ${String(memberPermission)}`);
       // Persist each confirmed change, but do not publish a new Space default if
@@ -345,6 +350,8 @@ export class SpaceManager implements SpaceService {
           (id) => !record.members.some((m) => m.sessionId === id && m.worktree),
         ))
           await this.options.runtime().workspace(sessionId, workDir);
+      if (record.instructions !== state.record.instructions)
+        await writeInstructions(this.options.dataRoot, id, record.instructions);
       await this.#save(state, record);
       if (coordinatorModel !== undefined) {
         const runtime = this.options.runtime();
