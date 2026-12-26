@@ -85,7 +85,9 @@ Harbor 进程本身失败时重试整次一次，仍失败返回「未评估」�
 
 每种容器架构用哪个包由评估插件决定（`resources.ts` 的 `evaluationArchives`），写进任务配置里适配器的 `archives` 参数；适配器在容器里查到架构后按它取，没有这个架构的包就在安装依赖之前报「缺少 Linux <架构> 的命令行包」。找包时，目录下直接放着的那一份优先，没有再找 `linux-<架构>/`。共用的那一份优先，是因为 Windows 和 Linux 的发布包是压缩包，把新版本解压到旧版本的目录上时，旧版本按架构分目录的包还留在原处。
 
-在 Linux 运行 `pnpm package:agent-cli --linux-portable` 会先拒绝含本机二进制的生产依赖，再把同一份 JS 包输出给两种架构的 Node。桌面发布工作流先准备这两个包；本地 macOS 打包需先准备这些文件，或设置 `ACTSPACE_EVALUATION_CLI_ROOT`。打桌面安装包时（`scripts/package-evaluation-resources.mjs`）两个目录的包都要在、内容要相同，只拷一份进安装包；不相同就报错，要重新运行上面的命令。CLI 包自身不带 Node，适配器按容器架构安装 Node。
+在 Linux 或 macOS 运行 `pnpm package:agent-cli --linux-portable` 会拒绝含本机二进制的生产依赖，再把同一份 JS 包输出给两种架构。macOS 还会拒绝声明了系统、CPU 或 libc 限制的依赖。CLI 包自身不带 Node，适配器按容器架构安装 Node。
+
+正式发布流程在 Linux 生成两份包。macOS 本地更新和手动打包时，默认目录缺包就从当前源码在临时目录生成，打包退出时清理。指定 `ACTSPACE_EVALUATION_CLI_ROOT` 时只读该目录。桌面构建前检查两份包非空、内容相同且包含启动脚本和 CLI 入口，安装包只带一份。
 
 `pnpm --filter @actspace/harness-evaluation test` 使用假 Harbor 进程和假 `uv`（`ACTSPACE_UV_PATH` 指向一个脚本）验证判定、基线、重试、超时、取消、安装和环境分支；真实运行另行验证 Docker、模型和题目。
 

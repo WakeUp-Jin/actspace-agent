@@ -230,8 +230,9 @@ pnpm package:desktop
 pnpm package:desktop:dmg
 ```
 
-- `scripts/release-package.sh` 先构建 desktop workspace，再分别部署桌面端和独立 Host 的生产依赖（优先离线，失败时清理各自的目标目录并联网重试一次），然后用本平台的 Electron runtime 组装 portable 归档。脚本会重建根目录 `dist/`，要保留的东西先备份。
-- 本地打包需要 Linux x64、arm64 两份评估 CLI。Windows 和 macOS 先在 Linux 上运行 `pnpm package:agent-cli --linux-portable`，把产物目录放到 `artifacts/agent-cli-managed`，或用 `ACTSPACE_EVALUATION_CLI_ROOT` 指向它。两种架构的内容必须相同，安装包里只放一份。
+- `scripts/release-package.sh` 先检查评估 CLI，检查通过后构建 desktop workspace，再分别部署桌面端和独立 Host 的生产依赖（优先离线，失败时清理各自的目标目录并联网重试一次），然后用本平台的 Electron runtime 组装 portable 归档。脚本会重建根目录 `dist/`，要保留的东西先备份。
+- 桌面打包先检查 `artifacts/agent-cli-managed/linux-{arm64,x64}/actspace-agent.tar.gz`。缺少任一份时，macOS 本地更新和手动打包会从当前源码在临时目录生成两份，退出时清理。Linux 默认补到原目录。Windows 需提前把两份包放好。指定 `ACTSPACE_EVALUATION_CLI_ROOT` 时只读该目录，不自动补包。
+- 两份包必须非空、内容一致，且归档中能找到启动脚本和 CLI 入口。检查失败会在清理 `dist/` 和构建桌面端前停止。要重新生成，运行 `pnpm package:agent-cli --linux-portable`（Linux 或 macOS）。正式发布仍使用 Linux 工作流生成的包，安装包只放一份。
 - Windows 可直接从 PowerShell 运行 `pnpm check:repo`、`pnpm run ci` 和 `pnpm package:desktop`，前提是装了 Git for Windows 且终端能找到 `git.exe`（脚本经 `scripts/run-bash.mjs` 调用）。pnpm 保留了 `ci` 命令，执行仓库脚本要写 `run`。
 - Windows ZIP 在独立服务的 `bin` 下带 `rg.exe` 和上游许可证，按 [ripgrep 清单](../scripts/agent-cli/ripgrep-version.json)校验。Windows 的浏览器组件把 `go-winio` 和 `x/sys` 的许可证纳入哈希清单。真实浏览器验收见[助手手册](../browser-bridge/README.md)。
 - macOS 上没有 Developer ID 证书时脚本默认不签名，并移除外层 app 继承自 Electron runtime 的签名，避免改了资源后留下失效签名。这只适合本地构建和开发验证；首次打开时系统可能提示无法验证开发者。自用可以设 `ACTSPACE_MAC_ADHOC_SIGN=true` 生成临时签名，它不提供开发者身份背书。

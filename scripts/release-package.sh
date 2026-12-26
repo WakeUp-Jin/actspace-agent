@@ -84,17 +84,28 @@ fi
 generated_at="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 git_sha="${RELEASE_SHA:-${GITHUB_SHA:-$(git -C "${repo_root}" rev-parse HEAD 2>/dev/null || echo unknown)}}"
 
+desktop_build=build
+phase "check evaluation resources"
+evaluation_cli_root="${ACTSPACE_EVALUATION_CLI_ROOT:-${repo_root}/artifacts/agent-cli-managed}"
+# 外部提供的目录只读。macOS 本地更新在临时目录生成，避免下次更新复用旧源码打出的包。
+if [[ -z "${ACTSPACE_EVALUATION_CLI_ROOT:-}" && ( "${platform}" == "darwin" || "${platform}" == "linux" ) &&
+      ( ! -f "${evaluation_cli_root}/linux-arm64/actspace-agent.tar.gz" || ! -f "${evaluation_cli_root}/linux-x64/actspace-agent.tar.gz" ) ]]; then
+  if [[ "${platform}" == "darwin" ]]; then
+    evaluation_cli_root="$(mktemp -d "${TMPDIR:-/tmp}/actspace-evaluation.XXXXXXXX")"
+    trap 'rm -rf "${evaluation_cli_root}"' EXIT
+  fi
+  phase "build portable evaluation CLI"
+  pnpm package:agent-cli --out-dir "${evaluation_cli_root}/linux-${artifact_arch}" --linux-portable
+  # package:agent-cli 已在本次打包中构建了 CLI 和全部传递依赖。
+  desktop_build=build:after-cli
+fi
+node "${repo_root}/scripts/package-evaluation-resources.mjs" --check "${evaluation_cli_root}"
+
 rm -rf "${dist_dir}"
 mkdir -p "${artifact_root}"
 
-# Linux 命令行与桌面平台无关：在 Linux 预先打好。两个架构的包内容相同，随应用发布其中一份。
-evaluation_cli_root="${ACTSPACE_EVALUATION_CLI_ROOT:-${repo_root}/artifacts/agent-cli-managed}"
-if [[ "${platform}" == "linux" && ( ! -f "${evaluation_cli_root}/linux-arm64/actspace-agent.tar.gz" || ! -f "${evaluation_cli_root}/linux-x64/actspace-agent.tar.gz" ) ]]; then
-  pnpm package:agent-cli --out-dir "${evaluation_cli_root}/linux-${artifact_arch}" --linux-portable
-fi
-
 phase "build desktop"
-pnpm --filter @actspace/desktop build
+pnpm --filter @actspace/desktop "${desktop_build}"
 phase "deploy production dependencies"
 deploy_production_package() {
   local package="$1" destination="$2"
