@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const deployOptions = process.argv.includes("--npm-release") ? ["--config.node-linker=hoisted"] : [];
-const target = `${process.platform}-${process.arch}`;
 const portableLinux = process.argv.includes("--linux-portable");
-if (portableLinux && process.platform !== "linux") throw new Error("--linux-portable 必须在 Linux 上运行");
+if (portableLinux && !["linux", "darwin"].includes(process.platform)) throw new Error("--linux-portable 需要 Linux 或 macOS");
+const target = `${portableLinux ? "linux" : process.platform}-${process.arch}`;
 const requestedArtifactRoot = resolve(readOption("--out-dir") ?? join(repoRoot, "artifacts", "agent-cli-managed", target));
 await mkdir(requestedArtifactRoot, { recursive: true });
 const artifactRoot = await realpath(requestedArtifactRoot);
@@ -61,7 +61,9 @@ if (portableLinux) {
     if (/\.(node|so|dylib|exe)$/.test(file) || ["7f454c46", "feedfacf", "cffaedfe", "feedface", "cefaedfe", "cafebabe"].includes(magic) || bytes.subarray(0, 2).toString() === "MZ") throw new Error(`Linux 可移植包不能包含本机二进制：${file}`);
   }
 }
-run("tar", ["-czf", archive, "-C", artifactRoot, "actspace-agent"]);
+// macOS 的 tar 默认会给 Linux 容器带入 AppleDouble 元数据。
+const tarOptions = portableLinux && process.platform === "darwin" ? ["--no-mac-metadata", "--no-xattrs"] : [];
+run("tar", [...tarOptions, "-czf", archive, "-C", artifactRoot, "actspace-agent"]);
 if (portableLinux) {
   for (const arch of ["arm64", "x64"]) {
     const destination = join(dirname(artifactRoot), `linux-${arch}`);
@@ -80,6 +82,8 @@ async function dependencyInventory(root) {
   for (const path of manifests) {
     const value = JSON.parse(await readFile(path, "utf8"));
     if (typeof value.name !== "string" || typeof value.version !== "string") continue;
+    if (portableLinux && process.platform === "darwin" && (value.os || value.cpu || value.libc))
+      throw new Error(`依赖 ${value.name} 限制了运行平台，请在 Linux 上生成评估命令行包`);
     const key = `${value.name}@${value.version}`;
     const source = path.slice(root.length + 1);
     const current = packages.get(key);
@@ -134,7 +138,7 @@ async function regularFiles(root) {
     visited.add(canonical);
     for (const entry of await readdir(path, { withFileTypes: true })) await visit(join(path, entry.name));
   }
-  try { await visit(root); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+  try { await visit(root); } catch (error) { if (portableLinux || error?.code !== "ENOENT") throw error; }
   return output;
 }
 
