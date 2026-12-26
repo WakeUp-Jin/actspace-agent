@@ -60,11 +60,13 @@ describe("NewSpaceDialog", () => {
     await user.type(screen.getByRole("textbox", { name: /名字/ }), "  官网改版 ");
     expect(submit).toBeEnabled();
     expect(screen.getByRole("button", { name: "工作目录" })).toHaveTextContent("默认工作区");
+    // 指令不在这里写：建好后让协调 Agent 记，或在右栏「指令」里写。
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
     await user.click(await screen.findByRole("button", { name: "前端" }));
     await user.click(submit);
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith("spc_1"));
-    expect(create).toHaveBeenCalledWith({ name: "官网改版", instructions: "", avatar: 1, memberAgentIds: ["agt_b"] });
+    expect(create).toHaveBeenCalledWith({ name: "官网改版", avatar: 1, memberAgentIds: ["agt_b"] });
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(toastBox()).toHaveTextContent("建好了「官网改版」");
   });

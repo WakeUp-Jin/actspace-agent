@@ -53,7 +53,7 @@
 | [子 Agent 与 Explore](src/content/docs/subagents.md) | `packages/subagent/subagent/src/preset.ts`、`docs/design-docs/collaboration/agent-subagent-runtime.md` |
 | [英语辅助学习](src/content/docs/english-learning.md) | `docs/design-docs/agent-plugin-runtime/agent-english-learning.md` |
 | [Agent 名册](src/content/docs/agent-roster.md) | `docs/design-docs/多智能体协作/agent-space-V1-02-Agent与名册.md`、`docs/design-docs/多智能体协作/agent-space-外部引擎Agent.md`、`docs/releases/feature-release-notes.md`（2026-12-04、12-12、12-13） |
-| [Space](src/content/docs/space.md) | `docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md`、`docs/design-docs/多智能体协作/agent-space-V1-06-订阅.md`、`docs/design-docs/多智能体协作/agent-space-V1-07-渠道.md`、`docs/releases/feature-release-notes.md`（2026-12-04、12-05、12-12、12-13） |
+| [Space](src/content/docs/space.md) | `docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md`、`docs/design-docs/多智能体协作/agent-space-V1-06-订阅.md`、`docs/design-docs/多智能体协作/agent-space-V1-07-渠道.md`、`docs/releases/feature-release-notes.md`（2026-12-04、12-05、12-12、12-13、12-26） |
 | [Harness 自进化](src/content/docs/harness-evolution.md) | `docs/design-docs/自进化的方案设计/`、`docs/releases/feature-release-notes.md`（2026-12-02、12-04、12-16、12-17） |
 | [服务器上的 Agent 与「手」](src/content/docs/servers-and-hands.md) | `docs/design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md`、`docs/design-docs/多智能体协作/agent-space-服务器Agent.md`、`docs/releases/feature-release-notes.md`（2026-12-02、12-03、12-05、12-12） |
 | [设置与本地数据](src/content/docs/settings-and-data.md) | `apps/desktop/src/renderer/components/settings/SettingsNav.tsx`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx`、`README.md`、`docs/design-docs/core-directory-layout.md` |

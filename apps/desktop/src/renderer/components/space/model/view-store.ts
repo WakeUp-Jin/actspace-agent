@@ -7,7 +7,7 @@ import { COORD_TAB, type TabKey } from "./space-selectors";
  */
 
 /** Space 自己的面板，默认全部打开。开着哪些由用户决定，所有 Space 共用一份，记在本机。 */
-export const SPACE_PANELS = ["members", "board", "library", "activity", "stats"] as const;
+export const SPACE_PANELS = ["members", "board", "library", "activity", "stats", "instructions"] as const;
 export type SpacePanel = (typeof SPACE_PANELS)[number];
 /** 跟着当前标签那条会话走的面板。「子 Agent」「文件」只由对话里的卡片和文件名打开。 */
 export type SessionPanelKind = "context" | "subagents" | "files";
@@ -55,12 +55,18 @@ export type SpaceViewState = {
   readonly spaces: Readonly<Record<string, SpaceUi>>;
 };
 
-export const SPACE_PANELS_STORAGE_KEY = "actspace.space.panels.v1";
+export const SPACE_PANELS_STORAGE_KEY = "actspace.space.panels.v2";
+/** v1 存的时候还没有「指令」面板：它不在里面不表示用户关过它。 */
+const SPACE_PANELS_STORAGE_KEY_V1 = "actspace.space.panels.v1";
 
 function loadSpacePanels(): readonly SpacePanel[] {
   try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(SPACE_PANELS_STORAGE_KEY) ?? "null");
-    return Array.isArray(stored) ? [...new Set(stored.filter(isSpacePanel))] : SPACE_PANELS;
+    const read = (key: string): readonly SpacePanel[] | null => {
+      const stored: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+      return Array.isArray(stored) ? [...new Set(stored.filter(isSpacePanel))] : null;
+    };
+    const old = read(SPACE_PANELS_STORAGE_KEY_V1);
+    return read(SPACE_PANELS_STORAGE_KEY) ?? (old ? [...old.filter((id) => id !== "instructions"), "instructions"] : SPACE_PANELS);
   } catch {
     return SPACE_PANELS;
   }
@@ -175,6 +181,10 @@ export const viewActions = {
   },
   closeOtherTabs(spaceId: string, keep: TabKey): void {
     set(withSpace(state, spaceId, (ui) => ({ ...ui, openTabs: ui.openTabs.filter((key) => key === keep), activeTab: ui.activeTab === COORD_TAB || ui.activeTab === keep ? ui.activeTab : keep })));
+  },
+  /** 名字菜单的「指令」：展开右栏，当前标签的右栏切到「指令」（关掉过就加回来）。 */
+  showInstructions(spaceId: string): void {
+    set(withSpace({ ...withSpacePanel(state, "instructions"), screen: "chat", panelOpen: true }, spaceId, (ui) => withPanel(ui, ui.activeTab, (panel) => (panel.active === "instructions" ? panel : { ...panel, active: "instructions" }))));
   },
   setPanelOpen(open: boolean): void {
     set(state.panelOpen === open ? state : { ...state, panelOpen: open });

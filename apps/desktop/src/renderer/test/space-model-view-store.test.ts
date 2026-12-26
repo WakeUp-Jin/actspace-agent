@@ -120,17 +120,17 @@ describe("Space 面板的开关：所有 Space 共用，记在本机", () => {
     viewActions.selectPanelTab(S, "fe", "stats");
     viewActions.closeSpacePanel("stats");
     viewActions.closeSpacePanel("members");
-    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity"]);
+    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity", "instructions"]);
     expect(active("fe")).toBe("board");
     expect(active(COORD_TAB, "spc_other")).toBe("board");
     viewStore.reset();
-    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity"]);
+    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity", "instructions"]);
   });
 
   it("重新打开加到最后；全部关掉没有当前面板；坏的存储值回到默认", () => {
     viewActions.closeSpacePanel("members");
     viewActions.openSpacePanel(S, COORD_TAB, "members");
-    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity", "stats", "members"]);
+    expect(viewStore.getState().spacePanels).toEqual(["board", "library", "activity", "stats", "instructions", "members"]);
     expect(active()).toBe("members");
     for (const id of SPACE_PANELS) viewActions.closeSpacePanel(id);
     expect(active()).toBeNull();
@@ -139,6 +139,23 @@ describe("Space 面板的开关：所有 Space 共用，记在本机", () => {
     localStorage.setItem(SPACE_PANELS_STORAGE_KEY, "{bad");
     viewStore.reset();
     expect(viewStore.getState().spacePanels).toEqual(SPACE_PANELS);
+  });
+
+  it("加「指令」面板之前存下的那份里没有它：补在最后，原来关掉的照旧关着；之后关掉它就记住", () => {
+    localStorage.setItem("actspace.space.panels.v1", JSON.stringify(["board", "members"]));
+    viewStore.reset();
+    expect(viewStore.getState().spacePanels).toEqual(["board", "members", "instructions"]);
+    viewActions.closeSpacePanel("instructions");
+    viewStore.reset();
+    expect(viewStore.getState().spacePanels).toEqual(["board", "members"]);
+  });
+
+  it("名字菜单的「指令」：关掉过也重新打开并切过去", () => {
+    viewActions.closeSpacePanel("instructions");
+    viewActions.setPanelOpen(false);
+    viewActions.showInstructions(S);
+    expect(viewStore.getState()).toMatchObject({ panelOpen: true, spacePanels: ["members", "board", "library", "activity", "stats", "instructions"] });
+    expect(active()).toBe("instructions");
   });
 
   it("关掉看板后从动态跳过去，会重新打开", () => {

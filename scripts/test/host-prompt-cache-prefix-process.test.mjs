@@ -188,11 +188,13 @@ test('Host prefix stays stable across steps, Turns, DeepSeek disconnect/reconnec
   for (const { role, sessionId, turn } of sessions) {
     await client.call('sessions.update', { sessionId, patch: { title: 'Updated ' + role } });
     await client.call('tasks.command', { sessionId, op: 'configure', configuration: { selectedSkillIds: [skill] } });
-    const { requests } = await turn(host, client, 'selected Skill');
-    for (const { body } of requests) {
+    // Space instructions are a rule file of that Space: its sessions get a new system prompt once, the others keep theirs.
+    const { requests } = await turn(host, client, 'selected Skill', role === 'coordinator' ? ['system'] : []);
+    for (const { body, system } of requests) {
       const text = userTextOf(body);
       assert.equal(text.split('PREFIX_SKILL_BODY').length - 1, 1, role);
-      if (role === 'coordinator') assert.match(text, /PREFIX_SPACE_UPDATE/);
+      assert.doesNotMatch(text, /PREFIX_SPACE_UPDATE/, role);
+      assert.equal(system.split('PREFIX_SPACE_UPDATE').length - 1, role === 'coordinator' ? 1 : 0, role);
     }
     await client.call('tasks.command', { sessionId, op: 'configure', configuration: { selectedSkillIds: [] } });
   }

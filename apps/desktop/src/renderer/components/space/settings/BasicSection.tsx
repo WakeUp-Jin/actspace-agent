@@ -7,7 +7,7 @@ import { SegmentedControl } from "../../settings/SettingsPrimitives";
 import { permissionModeLabel } from "../../workbench/PermissionModeControl";
 import { AgentModelSelect } from "../dialogs/AgentModelSelect";
 import { WorkDirPicker } from "../dialogs/WorkDirPicker";
-import { FieldInput, FieldTextarea, FormError, FormField } from "../roster/FormField";
+import { FieldInput, FormError, FormField } from "../roster/FormField";
 import { notifySpace } from "../toast/space-toast";
 import { SectionHead } from "./SectionHead";
 import { useBlurSave } from "./use-blur-save";
@@ -26,10 +26,6 @@ export function BasicSection({ detail }: { detail: SpaceDetail }) {
     save: (next) => updateSpace(spaceId, { name: next }),
     normalize: (text) => text.trim(),
     validate: (next) => (next === "" ? "名字不能空" : null),
-  });
-  const instructions = useBlurSave({
-    saved: space.instructions,
-    save: (next) => updateSpace(spaceId, { instructions: next }),
   });
 
   const [workDirError, setWorkDirError] = useState<string | null>(null);
@@ -89,10 +85,6 @@ export function BasicSection({ detail }: { detail: SpaceDetail }) {
         <FormField label="成员权限" hint="新加的成员照这里来；改了它，所有成员和协调 Agent 一起改。">
           <div><SegmentedControl value={permission} options={MEMBER_PERMISSION_OPTIONS} onChange={changePermission} ariaLabel="成员权限" /></div>
           <FormError message={permissionError} />
-        </FormField>
-        <FormField label="说明" htmlFor="space-set-instructions">
-          <FieldTextarea id="space-set-instructions" rows={8} value={instructions.value} placeholder="例如：改价格表结构前，先问我。" onChange={(event) => instructions.onChange(event.target.value)} onBlur={instructions.onBlur} />
-          <FormError message={instructions.error} />
         </FormField>
       </div>
     </section>

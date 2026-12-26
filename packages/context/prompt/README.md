@@ -6,8 +6,8 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `plugin.ts` | `prompt.runtime`（`SystemPromptService`）：按 Session/Turn 缓存规则与 Skill 的加载结果，同轮多请求复用；收到该 Session 的 `turn/end` 后释放，缺失结束通知时以 256 项先进先出兜底；转交 Host 的 `selectSystem`；Host 端口 `actspace.host.prompt` 的类型 |
-| `host-context.ts` | 读规则文件的两条链（全局：`<dataRoot>/AGENTS.md`、`~/.agents/AGENTS.md`；项目：从 git 根到工作区，每层 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md`，内容相同只留一份，每条链 64 KB）、发现 Skill（`prepareRuntimePromptSource`、`prepareUserPromptSource`）；每个规则文件的来源标识 |
+| `plugin.ts` | `prompt.runtime`（`SystemPromptService`）：按 Session/Turn 缓存规则与 Skill 的加载结果，同轮多请求复用；加载时把会话 id 传给 Host（`resolveSource(workspaceRoot, sessionId)`、`resolveUserSource(sessionId)`），Host 据此加上属于这条会话的规则；收到该 Session 的 `turn/end` 后释放，缺失结束通知时以 256 项先进先出兜底；转交 Host 的 `selectSystem`；Host 端口 `actspace.host.prompt` 的类型 |
+| `host-context.ts` | 读规则文件的两条链（全局：`<dataRoot>/AGENTS.md`、`~/.agents/AGENTS.md`；项目：从 git 根到工作区，每层 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md`，内容相同只留一份，每条链 64 KB）、把 Space 指令插到两条链之间（`withSpaceInstructions`，id `host/space-instructions`，不读盘，内容由 Host 给）、发现 Skill（`prepareRuntimePromptSource`、`prepareUserPromptSource`）；每个规则文件的来源标识 |
 | `core-contributors.ts` | 内置提示段和模型事实的正文与取舍（Agent / Chat、是否带脚本说明）。改措辞只改这里 |
 | `skills/contributor.ts` | 输出本轮启用的 Skill 目录和显式选中的正文。不可用的选项通过 `UnavailableContextSelectionError` 指明失效标识 |
 | `context-source-support.ts` | `./source-support`：来源包用它把 contributor 转成 Context 内容（`contribute`、`promptSourceKey`、`runtimeInfo`、`SourceFactory`） |

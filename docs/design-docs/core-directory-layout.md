@@ -49,7 +49,7 @@
 ├── agents/<agentId>/      名册里的 Agent：agent.json（身份和模型）；配置在 harness/repo/agents/<agentId>/（Space V1）
 ├── peer-roster/           每台服务的离线名册展示信息（实例编号、名字、头像）
 ├── peer-calls.sqlite      跨服务调用的待发记录、投递进度和收据，纳入完整备份
-├── spaces/<spaceId>/      每个 Space 一个目录：space.json、board.jsonl、messages.jsonl、subscriptions.json、events.jsonl、deliveries.jsonl、received/ 等（删除 Space 会移除收件副本）
+├── spaces/<spaceId>/      每个 Space 一个目录：space.json、AGENTS.md（Space 指令，见第 5 节）、board.jsonl、messages.jsonl、subscriptions.json、events.jsonl、deliveries.jsonl、received/ 等（删除 Space 会移除收件副本）
 ├── plugins/               插件自带的程序
 ├── runtime/python-ext/    Python 扩展层
 ├── runtime/harbor/        评估用的 Harbor：按依赖清单摘要分目录的 Python 环境，加 uv 下载的 Python（python/）；设置「自进化」里点「安装」才有
@@ -126,7 +126,7 @@ Runtime 各包的参数仍然叫 `dataRoot`，含义是「这个 Runtime 持久�
 
 ## 5. 规则文件
 
-规则分两条链，全局在前，项目在后。
+规则分两条链，全局在前，项目在后；会话属于某个 Space 时，两条链之间再加一份 Space 指令。
 
 **全局链**，只读 `AGENTS.md`：
 
@@ -134,6 +134,12 @@ Runtime 各包的参数仍然叫 `dataRoot`，含义是「这个 Runtime 持久�
 2. `~/.agents/AGENTS.md`
 
 不读 `~/.claude/CLAUDE.md`。它常常是写给 Claude Code 的话，对别的 Agent 是噪音。
+
+**Space 指令**，只给属于某个 Space 的会话（本机的协调 Agent 和本机成员）：
+
+- `<主目录>/spaces/<spaceId>/AGENTS.md`
+
+它排在全局链之后、项目链之前，不算进任何一条链的 64 KB（自己的上限也是 64 KB：界面保存时就拦下；直接改文件超了，只取前 64 KB 里完整的行）。内容为空，或去掉首尾空白后和另一份规则完全相同，就不加。文件由 Space 服务读，每个 Turn 解析规则之前重读一次，所以协调 Agent 或用户直接改它，下一个 Turn 就生效，不用重启。这个 Space 的协调 Agent 读写这一个文件不用工作区范围审批。做法见 [Space 与协调 Agent](多智能体协作/agent-space-V1-03-Space与协调Agent.md) 第 2.1 节。
 
 **项目链**，从离工作区最近的含 `.git` 的上级目录开始，一层一层读到工作区目录。工作区不在任何 git 仓库里时，只读工作区目录这一层。每一层按这个顺序读：
 

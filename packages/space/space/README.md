@@ -3,6 +3,7 @@
 Host 全局的 `space.service`。`SpaceManager` 实现共享包的 SpaceService：Space 和成员的原子持久化、消息流水、跨会话信箱投递、结果通知、归档/取回/删除，以及按会话的补充上下文。
 
 - `ready()` 只加载 Space 记录和追加存储；不依赖 agent.runtime。
+- Space 指令（`SpaceRecord.instructions`）的正文存在 `<Space 目录>/AGENTS.md`，`space.json` 里这个字段固定写空字符串。`ready()` 读文件，之后以内存为准；`create` / `update` 改了才写文件，上限 64 KB。旧版本留在 `space.json` 里的正文在加载时搬进文件。`spaceInstructionsPath(dataRoot, spaceId)` 给出这个路径，启动层用它给规则标来源。规则见 [Space 与协调 Agent](../../../docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md) 第 2.1 节。
 - Host 挂载 agent.runtime 后调用一次 `start()`，核对停用、角色和归档待办。运行时发现的本机续跑候选交给 `recoverMember`。
 - 取回 Space 时，空信箱不会唤醒新一轮。恢复投递后，仍显示「停住」的本机会话按当前事实重新计算状态并推送给已打开的面板，保留未读结果。
 - 会话和调度经 `SpaceRuntimePort`，插件在调用处取现有 AgentApplication/AgentService，不把 agent.runtime 注入装载依赖。

@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialo
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { useRoster } from "../model/use-roster";
 import { useSpaceList } from "../model/use-space-list";
-import { FieldInput, FieldTextarea, FormError, FormField } from "../roster/FormField";
+import { FieldInput, FormError, FormField } from "../roster/FormField";
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { notifySpace } from "../toast/space-toast";
 import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
@@ -51,7 +51,6 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
 }) {
   const spaces = useSpaceList();
   const [name, setName] = useState("");
-  const [instructions, setInstructions] = useState("");
   const [workDir, setWorkDir] = useState<string | null>(null);
   const [crew, setCrew] = useState<readonly string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +66,6 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
     try {
       const detail = await createSpace({
         name: trimmedName,
-        instructions: instructions.trim(),
         ...(workDir !== null ? { workDir } : {}),
         avatar: nextSpaceAvatar(spaces.spaces.length),
         memberAgentIds: crew,
@@ -87,9 +85,6 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
       <FormField label="名字" required htmlFor="new-space-name">
         <FieldInput id="new-space-name" autoFocus value={name} placeholder="例如：官网改版" disabled={pending} onChange={(event) => setName(event.target.value)} />
       </FormField>
-      <FormField label="说明" htmlFor="new-space-instructions">
-        <FieldTextarea id="new-space-instructions" rows={2} value={instructions} placeholder="给所有成员看的一段话" disabled={pending} onChange={(event) => setInstructions(event.target.value)} />
-      </FormField>
       <FormField label="工作目录" htmlFor="new-space-workdir">
         <WorkDirPicker id="new-space-workdir" value={workDir} onChange={setWorkDir} disabled={pending} />
       </FormField>
@@ -105,7 +100,7 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
   );
 }
 
-/** 新建 Space（规范第 4 节）：名字必填、说明、工作目录、成员多选。建好后 toast 并通知 `onCreated`。 */
+/** 新建 Space（规范第 4 节）：名字必填、工作目录、成员多选。Space 指令建好后在对话里让协调 Agent 记，或在右栏「指令」里写。 */
 export function NewSpaceDialog({ open, onOpenChange, onCreated }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;

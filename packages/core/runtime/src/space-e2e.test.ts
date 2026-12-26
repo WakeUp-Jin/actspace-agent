@@ -336,7 +336,8 @@ it("looks up facts itself, accepts blank add_member fields for both modes and as
   const spaces = getService(context, SPACE_SERVICE)!;
   const view = getService(context, APPLICATION_AGENT_RUNTIME_VIEW)!;
   const model = { model: COORDINATOR_MODEL, thinking: null };
-  const { space } = await spaces.create({ name: "成员派单", workDir: workspace, coordinatorModel: model });
+  const rule = "SPACE_RULE：交付物一律放在 out/ 目录";
+  const { space } = await spaces.create({ name: "成员派单", workDir: workspace, coordinatorModel: model, instructions: rule });
   const lead = space.coordinator.sessionId;
   await new AgentApplication(context, "space-e2e").submitTask(lead, "members-1", "查菜单规范，新建设计师出草图等我审核，再拉入名册里的 ActSpace");
   await view.runs.service.waitForIdle(lead);
@@ -350,6 +351,11 @@ it("looks up facts itself, accepts blank add_member fields for both modes and as
   const system = JSON.stringify(coordinator[0]!.messages.filter(message => message.role === "system"));
   expect(system).toContain("小的查找自己做");
   expect(system).not.toContain("agent_fork");
+  // The Space's AGENTS.md is a rule in the system prompt, once; the Space supplement does not repeat it.
+  const count = (request: LlmAdapterDispatchInput["request"]) => JSON.stringify(request.messages).split(rule).length - 1;
+  expect(await readFile(homePath(dataRoot, "spaces", space.id, "AGENTS.md"), "utf8")).toBe(rule);
+  expect(system).toContain(rule);
+  for (const request of coordinator) expect(count(request)).toBe(1);
   const members = (await spaces.get(space.id))!.members;
   expect(members).toHaveLength(2);
   expect(members).toContainEqual(expect.objectContaining({ agentId: "agt_main", addedBy: "coordinator", local: false }));
@@ -366,4 +372,91 @@ it("looks up facts itself, accepts blank add_member fields for both modes and as
   expect(JSON.stringify(worker.messages)).toContain("提交菜单草图，等审核");
   expect(JSON.stringify(worker.messages)).toContain(fact);
   expect(JSON.stringify(worker.messages)).not.toContain("别为一次查找就新建成员");
+  // A member the coordinator created a moment ago follows the same instructions.
+  expect(JSON.stringify(worker.messages.filter(message => message.role === "system"))).toContain(rule);
+  expect(count(worker)).toBe(1);
+
+  // An edit takes effect on the next Turn of every session, and the old text is gone from the prompt.
+  const next = "SPACE_RULE：交付物改放 dist/ 目录";
+  await spaces.update(space.id, { instructions: next });
+  const before = requests.length;
+  await new AgentApplication(context, "space-e2e").submitTask(lead, "members-2", "继续");
+  await view.runs.service.waitForIdle(lead);
+  const later = requests.slice(before).filter(request => request.sessionId === lead);
+  expect(later.length).toBeGreaterThan(0);
+  for (const request of later) {
+    const prompt = JSON.stringify(request.messages.filter(message => message.role === "system"));
+    expect(prompt).toContain(next);
+    expect(prompt).not.toContain(rule);
+  }
+}, 90_000);
+
+it("lets the coordinator keep the Space instructions with its ordinary file tools: no approval, and the next Turn follows them", async () => {
+  await booted?.shutdown();
+  booted = undefined;
+  resetRuntimeProcessGuardForTest();
+  const dataRoot = await mkdtemp(join(tmpdir(), "actspace-space-rules-"));
+  cleanup.push(dataRoot);
+  const workspace = join(dataRoot, "workspace");
+  await mkdir(workspace, { recursive: true });
+  const requests: LlmAdapterDispatchInput["request"][] = [];
+  const script: ReturnType<typeof call | typeof text>[] = [];
+  booted = await boot(dataRoot, workspace, {
+    adapterVersion: "space-e2e-rules",
+    dispatch: async ({ request }) => (async function* () {
+      // Only the coordinator has add_member; anything else (a title request) gets plain text.
+      if (!request.tools.some(tool => tool.name === "add_member")) { yield text("标题"); return; }
+      requests.push(request);
+      yield script.shift() ?? text("好的。");
+    })(),
+  });
+  const context = booted.context;
+  const spaces = getService(context, SPACE_SERVICE)!;
+  const view = getService(context, APPLICATION_AGENT_RUNTIME_VIEW)!;
+  const { space } = await spaces.create({ name: "指令", workDir: workspace, coordinatorModel: { model: COORDINATOR_MODEL, thinking: null } });
+  // Default mode: anything outside the workspace that is not exempt would wait for the user, and nobody answers here.
+  await spaces.update(space.id, { memberPermission: "default" });
+  const lead = space.coordinator.sessionId;
+  const file = homePath(dataRoot, "spaces", space.id, "AGENTS.md");
+  const systemOf = (request: LlmAdapterDispatchInput["request"]) => JSON.stringify(request.messages.filter(message => message.role === "system"));
+  const turn = async (id: string, input: string) => {
+    const before = requests.length;
+    await new AgentApplication(context, "space-e2e").submitTask(lead, id, input);
+    await view.runs.service.waitForIdle(lead);
+    return requests.slice(before);
+  };
+  await expect(readFile(file, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+
+  // Turn 1: the user states a lasting rule; the coordinator creates the file.
+  const first = "- 回复一律用中文\n";
+  script.push(call("write_file", { path: file, content: first }, "write-rule"), text("记下了：回复一律用中文。"));
+  const one = await turn("rules-1", "以后这个 Space 里回复一律用中文");
+  expect(one).toHaveLength(2);
+  // Its prompt says where the file is and that it keeps it; the file tools are the ordinary ones.
+  expect(systemOf(one[0]!)).toContain(JSON.stringify(`由你维护：${file}`).slice(1, -1));
+  expect(one[0]!.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["read_file", "edit_file", "write_file"]));
+  expect(one[0]!.tools.map(tool => tool.name).filter(name => /instruction/i.test(name))).toEqual([]);
+  expect(await readFile(file, "utf8")).toBe(first);
+  // The Turn ran on the prompt it started with; the file is read again when it stops, so the UI shows it.
+  for (const request of one) expect(systemOf(request)).not.toContain("回复一律用中文");
+  await until(() => spaces.sessionContext(lead)?.instructions === first, "the instructions written by the coordinator");
+
+  // Turn 2 follows the new rule from its first request, and adds a second one with read_file + edit_file.
+  script.push(call("read_file", { path: file }, "read-rule"), call("edit_file", { path: file, old_string: "- 回复一律用中文\n", new_string: "- 回复一律用中文\n- 改完要跑 pnpm test\n" }, "edit-rule"), text("好的。"));
+  const two = await turn("rules-2", "改完代码都要跑 pnpm test，也记下来");
+  expect(two).toHaveLength(3);
+  for (const request of two) {
+    expect(systemOf(request)).toContain("回复一律用中文");
+    expect(systemOf(request)).not.toContain("改完要跑 pnpm test");
+  }
+  expect(JSON.stringify(two[1]!.messages.filter(message => message.role === "tool").at(-1))).toContain("回复一律用中文");
+  expect(await readFile(file, "utf8")).toBe("- 回复一律用中文\n- 改完要跑 pnpm test\n");
+
+  // Turn 3 has both, with no restart and no save from the UI.
+  const three = await turn("rules-3", "继续");
+  expect(three.length).toBeGreaterThan(0);
+  for (const request of three) expect(systemOf(request)).toContain("改完要跑 pnpm test");
+  expect((await spaces.get(space.id))!.space.instructions).toBe("- 回复一律用中文\n- 改完要跑 pnpm test\n");
+  // space.json never holds the text.
+  expect(JSON.parse(await readFile(homePath(dataRoot, "spaces", space.id, "space.json"), "utf8")).instructions).toBe("");
 }, 90_000);

@@ -17,6 +17,8 @@ import {
 import { REPORT_TO_USER_ENABLED } from "./gate.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
 
+/** 协调 Agent 改完 Space 指令后在哪里告诉用户：跟着下面的汇报方式走。 */
+const INSTRUCTIONS_REPORT = REPORT_TO_USER_ENABLED ? "在 report_to_user 里" : "在这一轮的最后一段回复里";
 /** 怎么向用户汇报：开着 `report_to_user` 用它说，关着时就是每一轮的最后一段回复。 */
 const REPORT_RULE = REPORT_TO_USER_ENABLED
   ? "- 要让用户看到的话都用 report_to_user 说：派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复；汇报完不要再用普通文字说一遍；内部过程不用它说。"
@@ -47,10 +49,20 @@ export const DRAFTS = {
     "只有你能回复外部：用 reply_external，成员没有这个工具，需要回复时让他们把意思告诉你。想让定时或 Webhook 的事件送进来时，用 propose_subscription 向用户提议，用户同意并补全后才生效；飞书、邮件、GitHub 是用户在「设置 › 渠道」里接入的，要用就请用户去那里接入，并选好送到这个 Space，不要提议。",
     "成员发来的消息放在 <agent_message> 里，role 标明是谁发的。",
   ].join("\n"),
+  /** The coordinator only: it keeps the Space's AGENTS.md with its ordinary file tools. `path` is that file on this computer. */
+  coordinatorInstructions: [
+    "Space 指令是这个 Space 的长期规矩，你和每个成员每一轮都会读到。它是一个 Markdown 文件，由你维护：{{path}}",
+    "",
+    "- 什么时候写：用户明确要你记下来（比如“写进 Space 指令”“以后都这样做”）；或者用户在对话里定下了对整个 Space 长期有效的规矩或工作流程，比如回复用什么语言、分支和提交怎么约定、改完要跑什么检查、固定的交付步骤，即使没说要记。",
+    "- 什么不写：只管这一次任务的要求；只针对某一个成员的话（写进派给它的任务里）；读代码或文档就能知道的事；密钥、令牌、密码；用户没说过、只是你推测的事。",
+    "- 怎么写：先用 read_file 读现有内容，再用 edit_file 改；文件还不存在就用 write_file 新建。一条规矩一行，写成成员照着就能做的话。已经有的不重复写，和旧的冲突就改掉旧的那条。只动要改的那几行，不整份重写，也不删用户写的内容，除非用户要求。一轮里有几条要记，一次写完。",
+    "- 保持精简：文件只读前 64 KB，超出的部分谁也看不到。",
+    `- 写完${INSTRUCTIONS_REPORT}告诉用户记了什么。新内容从下一轮起对所有成员生效，不用另外通知成员。`,
+  ].join("\n"),
   serverMember:
     "你运行在服务器上，看不到电脑上的文件。要把服务器上的文件交给电脑，用 send_file；协调 Agent 会把电脑上的文件发到你的工作区里。",
   worker: [
-    "你是这个 Space 的一名成员，不是负责人。Space 的名字、说明和成员名单在对话里。",
+    "你是这个 Space 的一名成员，不是负责人。Space 的名字和成员名单在对话里。",
     "",
     "- 协调 Agent 派给你的任务带编号（T1、T2……），也记在看板上。开始做就用 board_update 把它的 status 改成 in-progress（进行中）；做完改成 done（做完），note 写一句结果；做不下去改成 blocked（卡住），note 写原因。你只能改派给自己的任务，只能改 status 和 note。",
     "- 你每做完一轮，系统会自动把结果通知协调 Agent，不用另外汇报。",
@@ -77,7 +89,9 @@ export const DRAFTS = {
   send_file: SEND_FILE_TO_SERVER_DESCRIPTION,
   session_history: HISTORY_TOOL_DESCRIPTION,
   context:
-    "当前 Space：{{name}}\n说明：{{instructions}}\n你在这里是：{{self}}\n成员（id: 名字 · 擅长什么）：\n{{members}}{{workspace}}",
+    "当前 Space：{{name}}\n{{instructions}}你在这里是：{{self}}\n成员（id: 名字 · 擅长什么）：\n{{members}}{{workspace}}",
+  /** The Space's AGENTS.md, for members whose system prompt does not carry it as a rule (server members, external engines). */
+  instructions: "Space 指令（所有成员都要遵守）：\n{{text}}\n",
   /** Only a Worker in its own git worktree sees this line (the second and later Workers of a git-repo Space). */
   worktree:
     "\n工作目录：你在独立的 git 工作树 {{path}} 里工作，分支 {{branch}}（基于 {{baseBranch}}）。同一个 Space 的其他成员各有自己的工作树，互不影响；你的改动只在这个分支上，要让别人用到，得提交并合并回去。",
@@ -131,6 +145,7 @@ export type DraftName = keyof typeof DRAFTS;
 const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   commandManual: "system/space/actspace-command-manual",
   coordinator: "system/space/coordinator",
+  coordinatorInstructions: "system/space/coordinator-instructions",
   worker: "system/space/worker",
   serverMember: "system/space/server-member",
   message_agents: "tool/message_agents/description",
@@ -145,6 +160,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   send_file: "tool/send_file/description",
   session_history: "tool/session_history/description",
   context: "message/space/context",
+  instructions: "message/space/instructions",
   worktree: "message/space/worktree",
   taskAssigned: "message/space/task-assigned",
   boardNotices: "message/space/board-notices",
@@ -182,7 +198,9 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   engineUnavailable: "message/space/error/engine-unavailable",
 });
 const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Object.freeze({
+  coordinatorInstructions: ["path"],
   context: ["name", "instructions", "self", "members", "workspace"],
+  instructions: ["text"],
   worktree: ["path", "branch", "baseBranch"],
   taskAssigned: ["id", "title", "detail"],
   boardNotices: ["count", "lines"],
@@ -203,6 +221,7 @@ const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Objec
 /** The system sections and tool descriptions are resident; everything else is a message, a supplement or an error. */
 const RESIDENT: ReadonlySet<DraftName> = new Set([
   "coordinator",
+  "coordinatorInstructions",
   "worker",
   "serverMember",
   "message_agents",
@@ -244,7 +263,7 @@ export function renderSpaceContext(info: SpaceSessionContext, getText?: ContextT
     "context",
     {
       name: info.spaceName,
-      instructions: info.instructions,
+      instructions: info.instructions.trim() ? resolveText("instructions", { text: info.instructions.trim() }, getText) : "",
       self:
         info.role === "coordinator"
           ? resolveText("coordinatorLabel", {}, getText)

@@ -193,7 +193,7 @@ const engineMember = (): boolean => typeof window !== "undefined" && new URLSear
 function seedCheckout(clock: MockClock, store: MockSpaceStore): MockSpace {
   const space = createSpace(store, {
     id: MOCK_SPACE_IDS.checkout, name: "结算页改版", avatar: 2, workDir: "/Users/mock/code/checkout-web", createdMinutesAgo: 140,
-    instructions: "改价格表结构前，先在协调 Agent 里确认。\n代码改动要带对应的单测。\n对外回复保持简短，不承诺具体日期。",
+    instructions: "# 协作约定\n\n- 改价格表结构前，先在协调 Agent 里确认。\n- 代码改动要带对应的单测。\n- 对外回复保持简短，不承诺具体日期。\n",
     members: [
       { agentId: "agt_fe", joinedMinutesAgo: 125 },
       { agentId: "agt_te", joinedMinutesAgo: 125, worktree: { path: "~/.actspace/worktrees/te/checkout-web", branch: "space/te-checkout", baseBranch: "main" } },

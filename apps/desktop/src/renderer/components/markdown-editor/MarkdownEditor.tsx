@@ -54,12 +54,14 @@ export interface MarkdownEditorProps {
   revealLine?: { line: number; id: number } | null;
   /** `revealLine` 处理完后调用，由调用方清掉请求。 */
   onRevealed?: () => void;
+  /** 文档为空时显示的一句提示。只在挂载时读取。 */
+  placeholder?: string;
   onChange: (doc: string) => void;
   onSave: () => void;
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(function MarkdownEditor(
-  { value, docPath, workspaceRoot, mode, readOnly = false, replaceKey, revealLine, onRevealed, onChange, onSave },
+  { value, docPath, workspaceRoot, mode, readOnly = false, replaceKey, revealLine, onRevealed, placeholder, onChange, onSave },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -67,8 +69,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const { host, previewDialog } = useMarkdownEditorHost({ docPath, workspaceRoot });
 
   // 回调、初始值只在创建 view 时读一次，之后经 ref 取最新，不需要为了换闭包重建 view。
-  const latest = useRef({ value, mode, readOnly, host, onChange, onSave, onRevealed });
-  latest.current = { value, mode, readOnly, host, onChange, onSave, onRevealed };
+  const latest = useRef({ value, mode, readOnly, host, placeholder, onChange, onSave, onRevealed });
+  latest.current = { value, mode, readOnly, host, placeholder, onChange, onSave, onRevealed };
 
   const outline = useRef<{ listeners: Set<(items: OutlineItem[]) => void>; last: OutlineItem[] }>({ listeners: new Set(), last: [] });
   const notifyOutline = () => {
@@ -95,6 +97,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       mode: initial.mode,
       readOnly: initial.readOnly,
       host: initial.host,
+      placeholder: initial.placeholder,
       onChange: (doc) => {
         if (!alive) return;
         latest.current.onChange(doc);
