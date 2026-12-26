@@ -35,7 +35,6 @@
 - **页面报错进日志**：主进程把主窗口页面 error 级的控制台输出和渲染进程退出写进主进程日志（`main/renderer-error-log.ts`），页面不经 IPC 上报。写之前去掉 `sk-` / `key-` / `token-` 开头的密钥、Bearer 令牌、网址里的用户名和密码，并截断、限量（数字见[稳定性](RELIABILITY.md)「本地排障入口」）。其他形式的密钥认不出来，正文还可能带出错内容的片段和本机路径：renderer 里不要把密钥、令牌、整段用户内容打进 `console.error`，日志外发前按需脱敏。
 - 新增或替换连接时，按上文的客户端边界核对[连接表单](../apps/desktop/src/renderer/components/settings/models/ConnectionSetupPage.tsx)。检查保存成功和退出表单后是否清掉草稿，确保后续读取不会回显已存 Key。
 - 本地更新只通过 main 进程 IPC 暴露结构化操作：选择源码目录、读取状态、启动更新，renderer 不传 shell 命令。main 先验证所选目录是 `name: "actspace"` 的仓库且带打包脚本，并确认自己运行的是 `Actspace.app` 而不是 `node_modules` 下的 Electron 开发 runtime，才写入 helper 脚本。helper 在桌面端目录的 `tmp/local-update/`；main 只在 helper 报告可以替换之后才退出 app。替换前验证新 `.app` 的 bundle 元数据、主可执行文件和签名，替换后打不开就尝试恢复旧版本。
-- Browser Bridge 的源码扩展也不让 renderer 传路径：「选择源码扩展」由 main 弹系统目录对话框，把选中的目录解析成真实路径，确认里面是 ActSpace 自己的 Chrome 扩展（名称、manifest v3、由 `key` 算出的扩展 ID）之后才保存；「从源码编译」不带参数，只编译保存下来的那个目录，编译前重新校验一遍，并要求 `build.sh` 是目录内的普通文件，不能是符号链接。
 
 ## 本机桌面操控
 
@@ -56,7 +55,7 @@
 - Session 数据在 `<dataRoot>/sessions/<sessionId>/journal.jsonl`；`<dataRoot>` 是主目录，默认 `~/.actspace/`，CLI 与 Electron 共用。不读旧位置（含 `~/Library/Application Support/ActSpace/sessions-v2/`），也没有迁移代码，旧数据原位保留、不删除；位置规则见[目录布局设计](design-docs/core-directory-layout.md)。
 - 本地更新源码目录路径存储在桌面端目录的 `local-update.json`，不存密钥；该路径可暴露用户本机目录结构，日志或截图外发前应按需脱敏。
 - Agent 文件工具的工作区由 `ACTSPACE_WORKSPACE_ROOT` 或当前仓库根目录确定，不使用主目录或桌面端目录作为代码文件读取目录，避免把应用数据目录和用户工作区混淆。
-- **子进程环境**：服务不把任何凭据写进 `process.env`（搜索 Key 由工具端口在每次调用时从设置插件读取）。子进程 env 由 `@actspace/shared` 的两个构造函数决定：`toolChildEnv` 继承用户 env 但剥离名字像凭据的变量（`API_KEY` / `ACCESS_KEY` / `PRIVATE_KEY` / `SECRET` / `TOKEN` / `PASSWORD` / `PASSWD` / `CREDENTIAL` / `DATABASE_URL`，以及以 `_PWD`、`_DSN` 结尾的），和值里有 `scheme://user:password@host` 这种带账号密码地址的变量（比如 `REDIS_URL`、带凭据的 `PIP_INDEX_URL`），用于 bash、`rg`、Browser Bridge 编译和本地更新脚本这类需要用户工具链的进程。代理变量（`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`）即使带账号密码也保留：剥掉以后，必须走代理才能上网的机器上命令全部连不出去；`hostChildEnv` 只放行 `PATH` / `HOME` / 代理 / locale 等基础白名单，用于 main 自己拼参数的 git 与 ssh。这是「不把 ActSpace 保管的 Key 交给子进程」的保证，不是对用户 shell 里自带变量的穷举过滤。
+- **子进程环境**：服务不把任何凭据写进 `process.env`（搜索 Key 由工具端口在每次调用时从设置插件读取）。子进程 env 由 `@actspace/shared` 的两个构造函数决定：`toolChildEnv` 继承用户 env 但剥离名字像凭据的变量（`API_KEY` / `ACCESS_KEY` / `PRIVATE_KEY` / `SECRET` / `TOKEN` / `PASSWORD` / `PASSWD` / `CREDENTIAL` / `DATABASE_URL`，以及以 `_PWD`、`_DSN` 结尾的），和值里有 `scheme://user:password@host` 这种带账号密码地址的变量（比如 `REDIS_URL`、带凭据的 `PIP_INDEX_URL`），用于 bash、`rg`和本地更新脚本这类需要用户工具链的进程。代理变量（`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`）即使带账号密码也保留：剥掉以后，必须走代理才能上网的机器上命令全部连不出去；`hostChildEnv` 只放行 `PATH` / `HOME` / 代理 / locale 等基础白名单，用于 main 自己拼参数的 git 与 ssh。这是「不把 ActSpace 保管的 Key 交给子进程」的保证，不是对用户 shell 里自带变量的穷举过滤。
 - Bash 大输出和工具 artifact 由 Tool Runtime 按 Session-owned artifact policy 管理，不写进 workspace；落盘和回收边界以[工具 ABI](design-docs/agent-plugin-runtime/agent-spec-tool-runtime-abi.md) 为准。
 - `generate_image` 通过 Host 产物接口保存图片（默认在 `<dataRoot>/artifacts/`，由元数据记录归属）。返回的图片 URL 通过 HTTPS 和公网地址检查后才下载，生成服务自身的回环地址例外见[图片生成](design-docs/tool-system/agent-image-generation-tool.md)。
 - Host 上传单文件最多 20 MiB。`inspect_image` 按当前会话和产物 ID 读取，每张最多 25 MiB，校验 PNG、JPEG、WebP 的文件签名与 MIME。它不接受工作区路径、远程地址或 data URL。

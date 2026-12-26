@@ -19,7 +19,6 @@ import { cn } from "../ui/cn";
 export type ApprovalChoice = "once" | "session" | "deny";
 
 const APPROVAL_FRAME_CLASS = "approval message-row w-full max-w-[var(--conversation-block-max-width)]";
-const APPROVAL_TRAY_CLASS = "approval-tray rounded-act-lg bg-surface-subtle";
 const APPROVAL_CARD_CLASS = "approval-card rounded-act-lg border border-line bg-surface shadow-act-xs";
 const APPROVAL_CARD_HEAD_CLASS = "approval-card-head flex min-h-[30px] min-w-0 items-center gap-1.5 px-3 pt-2.5 text-act-md leading-5";
 const APPROVAL_CARD_HEAD_DIVIDED_CLASS = "border-b border-line pb-2";
@@ -31,7 +30,6 @@ const APPROVAL_INLINE_TARGET_CLASS = "approval-target flex w-min min-w-0 grow it
 const APPROVAL_INLINE_META_CLASS = "flex min-w-0 max-w-full";
 const APPROVAL_CARD_FOOTER_CLASS = "approval-card-footer flex min-h-10 flex-wrap items-center gap-1.5 py-2 pr-2 pl-3";
 const APPROVAL_CARD_FOOTER_META_CLASS = "approval-card-meta mr-auto flex min-w-0 items-center gap-1.5 truncate text-act-sm leading-5 text-text-faint";
-const APPROVAL_NOTE_CLASS = "approval-note px-3 pt-1.5 pb-2 text-act-sm leading-normal text-text-faint";
 const APPROVAL_ICON_CLASS = "grid size-4 flex-none place-items-center text-text-faint";
 const APPROVAL_VERB_CLASS = "flex-none text-text-muted";
 const APPROVAL_TARGET_CLASS = "approval-target flex min-w-0 items-center gap-1.5 text-text-faint";
@@ -288,7 +286,7 @@ export function ApprovalActions({
 
 /**
  * 审批卡：标题一句话（动作 muted + 目标 faint）、可选内容、底部按钮。
- * divided 给有内容块的卡片（Bash 命令）在标题下加分隔线；note 是垫在卡片下方的一句说明（目前只有浏览器用）。
+ * divided 给有内容块的卡片（Bash 命令）在标题下加分隔线。
  */
 export function ApprovalCard({
   icon,
@@ -298,7 +296,6 @@ export function ApprovalCard({
   divided = false,
   footerMeta,
   actions,
-  note,
   inline = false,
   serverName,
   serverTool,
@@ -312,7 +309,6 @@ export function ApprovalCard({
   divided?: boolean;
   footerMeta?: ReactNode;
   actions: ReactNode;
-  note?: ReactNode;
   /** 一行卡：按钮在头行右侧，不要底栏（`footerMeta` 不显示）；`meta` 是 target 后面单独的一项，窄时整体换行。 */
   inline?: boolean;
   /** 远端工具的服务器名：显示在标题行末尾的小标签；本机审批不传。 */
@@ -351,7 +347,7 @@ export function ApprovalCard({
   );
   return (
     <article aria-label="等待确认" className={cn(APPROVAL_FRAME_CLASS, className)}>
-      {note ? <div className={APPROVAL_TRAY_CLASS}>{card}<p className={APPROVAL_NOTE_CLASS}>{note}</p></div> : card}
+      {card}
     </article>
   );
 }

@@ -11,7 +11,7 @@
 | `pnpm exec biome lint --write <path>` | 应用安全自动修复；加 `--unsafe` 才会删未使用 import 之类 | 修自己改动的文件 |
 | `pnpm format` | 只格式化相对 `main` 改过的文件 | 可选；格式化不进 CI |
 
-Biome 读取 `.gitignore`。扫描 `apps/`、`packages/`、`scripts/`、`browser-bridge/`，排除 `test-fixtures/`、`generated/`、HTML 和 Astro 模板。完整配置见 [biome.jsonc](../../biome.jsonc)。
+Biome 读取 `.gitignore`。扫描 `apps/`、`packages/`、`scripts/`，排除 `test-fixtures/`、`generated/`、HTML 和 Astro 模板。完整配置见 [biome.jsonc](../../biome.jsonc)。
 
 ## 规则分层
 

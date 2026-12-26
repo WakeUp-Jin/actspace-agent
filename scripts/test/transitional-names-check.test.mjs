@@ -181,7 +181,7 @@ const SCOPE_FILES = {
   "apps/b/scripts/benchmark.mjs": BAD,
   "scripts/tool.mjs": BAD,
   "scripts/test/fixtures/cli.mjs": BAD,
-  "browser-bridge/test-fixtures/acceptance/client.cjs": BAD,
+  "apps/c/test-fixtures/acceptance/client.cjs": BAD,
   "packages/a/src/clean.ts": "export type Json = RuntimeJsonValue;\n",
   "scripts/check-transitional-names.mjs": BAD,
   "scripts/test/transitional-names-check.test.mjs": BAD,
@@ -204,7 +204,7 @@ const SCANNED = [
   "apps/b/scripts/benchmark.mjs",
   "apps/b/src/preload.js",
   "apps/b/src/widget.jsx",
-  "browser-bridge/test-fixtures/acceptance/client.cjs",
+  "apps/c/test-fixtures/acceptance/client.cjs",
   "packages/a/loader.d.cts",
   "packages/a/src/fixtures/sample.ts",
   "packages/a/src/loader.cts",
@@ -303,14 +303,14 @@ test("--write refuses a missing path, a path outside the repository and the repo
 });
 
 test("--write leaves listed names in their file and the check agrees with the result", (t) => {
-  const allowed = [{ file: "browser-bridge/smoke.cjs", name: "APPROVED_BY_RUNTIME_V2", count: 1, reason: "测试文本" }];
+  const allowed = [{ file: "scripts/smoke.cjs", name: "APPROVED_BY_RUNTIME_V2", count: 1, reason: "测试文本" }];
   const root = tempRepo(t, {
-    "browser-bridge/smoke.cjs": 'const { loadRuntimeV2 } = require("./client.cjs");\nfill("APPROVED_BY_RUNTIME_V2");\n',
-    "browser-bridge/other.cjs": 'fill("APPROVED_BY_RUNTIME_V2");\n',
+    "scripts/smoke.cjs": 'const { loadRuntimeV2 } = require("./client.cjs");\nfill("APPROVED_BY_RUNTIME_V2");\n',
+    "scripts/other.cjs": 'fill("APPROVED_BY_RUNTIME_V2");\n',
   });
-  assert.deepEqual(runWrite(root, allowed), ["browser-bridge/other.cjs", "browser-bridge/smoke.cjs"]);
-  assert.equal(fs.readFileSync(path.join(root, "browser-bridge/smoke.cjs"), "utf8"), 'const { loadRuntimeModule } = require("./client.cjs");\nfill("APPROVED_BY_RUNTIME_V2");\n');
-  assert.equal(fs.readFileSync(path.join(root, "browser-bridge/other.cjs"), "utf8"), 'fill("APPROVED_BY_RUNTIME");\n');
+  assert.deepEqual(runWrite(root, allowed), ["scripts/other.cjs", "scripts/smoke.cjs"]);
+  assert.equal(fs.readFileSync(path.join(root, "scripts/smoke.cjs"), "utf8"), 'const { loadRuntimeModule } = require("./client.cjs");\nfill("APPROVED_BY_RUNTIME_V2");\n');
+  assert.equal(fs.readFileSync(path.join(root, "scripts/other.cjs"), "utf8"), 'fill("APPROVED_BY_RUNTIME");\n');
   assert.deepEqual(runCheck(root, allowed), { files: 2, errors: [] });
 });
 

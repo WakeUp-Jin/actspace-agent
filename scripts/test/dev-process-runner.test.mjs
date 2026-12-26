@@ -56,7 +56,6 @@ if (args.includes("build:electron")) {
       for (const name of ["desktop-dev.mjs", "dev-process-runner.mjs"]) {
         await copyFile(resolve(testRoot, "..", name), resolve(scripts, name));
       }
-      await writeFile(resolve(scripts, "package-browser-components.mjs"), "process.exit(0);");
       await writeFile(resolve(root, "node"), `#!${process.execPath}\nprocess.exit(0);\n`);
       await Promise.all(["pnpm", "node"].map((name) => chmod(resolve(root, name), 0o755)));
       const cli = spawn(process.execPath, [resolve(scripts, "desktop-dev.mjs"), "--log"], {

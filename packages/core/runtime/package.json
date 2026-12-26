@@ -90,7 +90,6 @@
     "@actspace/tool-runtime": "workspace:*",
     "@actspace/approval": "workspace:*",
     "@actspace/tool-todo": "workspace:*",
-    "@actspace/tool-browser": "workspace:*",
     "@actspace/subagent": "workspace:*",
     "@actspace/tool-subagent": "workspace:*",
     "@actspace/headless": "workspace:*",

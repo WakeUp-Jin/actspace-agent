@@ -12,12 +12,8 @@ import { createRuntimeHostServices } from "../startup/host-services.js";
 
 const BASE_CAPABILITIES = ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const;
 
-/**
- * Boot the checked-in tree and report the Harness's tool names. `browser-tools` needs the Host capability and an
- * enabled switch; a Host that passes no switches keeps every default-off plugin off.
- */
 async function bootToolNames(capabilities: readonly string[], disabledPlugins?: readonly string[]): Promise<readonly string[]> {
-  const root = await mkdtemp(join(tmpdir(), "browser-capability-"));
+  const root = await mkdtemp(join(tmpdir(), "optional-capability-"));
   const host = { hostKind: "cli-run" as const, capabilityCeiling: capabilities as typeof BASE_CAPABILITIES, runtimeContract: "actspace.runtime.v2" as const, invocationId: "test" };
   const composition = createProfileComposition(RUNTIME_PROFILE_IDS.headless, host);
   const env = { workspaceRoot: root, hostCapabilities: new Set<string>(capabilities), capabilitySet: { ids: capabilities, has: () => true, get: <T>() => ({}) as T }, createArtifact: async () => { throw new Error("unused"); } };
@@ -29,7 +25,6 @@ async function bootToolNames(capabilities: readonly string[], disabledPlugins?: 
       hostServices: createRuntimeHostServices({ descriptor: host, dataRoot: root, workspaceRoot: root, toolEnvironment: env, services: {
         ...ports,
         "actspace.host.tools.computer-use": { check: () => "forbidden" },
-        "actspace.host.tools.browser": { ready: true, command: async () => { throw new Error("unused"); } },
         "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "test", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async () => { throw new Error("No model calls in this test."); } } }] },
       } }),
       cordis: { configPath: runtimeCordisConfigPath(), admission: await inspectCordisAdmission() },
@@ -48,8 +43,8 @@ async function bootToolNames(capabilities: readonly string[], disabledPlugins?: 
 describe("Host capability rule for optional Harness entries", () => {
   it("lists only optional entries whose manifest requires a missing capability", () => {
     // The external subagents need `process`.
-    expect(harnessEntriesMissingHostCapabilities(["filesystem.read"])).toEqual(["deep-search", "document", "browser-tools", "computer-use", "subagent-codex", "subagent-claude-code"]);
-    expect(harnessEntriesMissingHostCapabilities([...BASE_CAPABILITIES, "browser", "computer-use"])).toEqual([]);
+    expect(harnessEntriesMissingHostCapabilities(["filesystem.read"])).toEqual(["deep-search", "document", "computer-use", "subagent-codex", "subagent-claude-code"]);
+    expect(harnessEntriesMissingHostCapabilities([...BASE_CAPABILITIES, "computer-use"])).toEqual([]);
   });
 
   it("needs both a Host grant and an enabled plugin for computer_use", async () => {
@@ -59,17 +54,8 @@ describe("Host capability rule for optional Harness entries", () => {
     expect(await bootToolNames(capabilities, [])).toContain("computer_use");
   }, 30_000);
 
-  it("does not load browser-tools when the Host has no browser capability", async () => {
-    expect(await bootToolNames(BASE_CAPABILITIES)).not.toContain("browser_help");
-  }, 15_000);
-
-  it("loads browser-tools when the Host has the browser capability and the switch is on", async () => {
-    expect(await bootToolNames([...BASE_CAPABILITIES, "browser"], [])).toContain("browser_help");
-    // No switches at all: default-off plugins stay off.
-    expect(await bootToolNames([...BASE_CAPABILITIES, "browser"])).not.toContain("browser_help");
-  }, 15_000);
-
-  it("keeps browser-tools out when the plugin switch is off, even with the browser capability", async () => {
-    expect(await bootToolNames([...BASE_CAPABILITIES, "browser"], ["browser-tools"])).not.toContain("browser_help");
+  it("does not expose browser tools even if a legacy host advertises browser access", async () => {
+    const tools = await bootToolNames([...BASE_CAPABILITIES, "browser"], []);
+    expect(tools.filter(name => name.startsWith("browser_"))).toEqual([]);
   }, 15_000);
 });

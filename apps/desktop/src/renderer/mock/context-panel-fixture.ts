@@ -26,7 +26,6 @@ const MODIFIED_TOOLS: Record<string, ContextPanelEntry["modifiedBy"]> = {
 const TOOLS: [string, string, number][] = [
   ["bash", "内置", 1480], ["edit_file", "内置", 1210], ["read_file", "内置", 820], ["write_file", "内置", 640], ["grep", "内置", 760], ["glob", "内置", 420],
   ["web_fetch", "内置", 530], ["web_search", "内置", 470], ["agent", "内置", 1340], ["todo_write", "内置", 690],
-  ["browser_navigate", "browser", 380], ["browser_click", "browser", 360], ["browser_snapshot", "browser", 410], ["browser_type", "browser", 350],
   ["github_create_pr", "mcp:github", 520], ["github_list_issues", "mcp:github", 480], ["github_get_file", "mcp:github", 440],
   ["linear_search", "mcp:linear", 390], ["linear_update_issue", "mcp:linear", 450],
   ["imagegen", "插件:imagegen", 610],

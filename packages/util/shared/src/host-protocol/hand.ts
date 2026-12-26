@@ -14,7 +14,6 @@ export type HostPlatform = { readonly os: string; readonly arch: string };
 export type HostDescribeCapabilities = {
   readonly terminal: boolean;
   readonly gitReview: boolean;
-  readonly browser: boolean;
   /** 这台服务器会回应 `hand.*`。 */
   readonly hand?: boolean;
   /** 这台服务器会回应 `sessions.panel`。 */

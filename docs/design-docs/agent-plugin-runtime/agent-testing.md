@@ -1,6 +1,6 @@
 # Agent v2 测试策略
 
-v2 测试分层和最低覆盖契约。自动化通过不替代真实 Provider、Electron、Browser 或签名制品验收。
+v2 测试分层和最低覆盖契约。自动化通过不替代真实 Provider、Electron 或签名制品验收。
 
 ## 目标
 
@@ -80,7 +80,6 @@ Desktop 和 CLI 分别验证：
 
 - 真实 DeepSeek / Kimi / OpenRouter request 和 resume；
 - Electron 主窗口、preload、IPC、reload、quit 和隔离的主目录与桌面端目录（显式设置 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR`）；
-- Chrome Extension、Native Messaging、Bridge socket 与只读 Browser action；
 - macOS DMG、签名、公证、安装和首次启动；
 - 固定 renderer 的浅色 / 深色、长会话、滚动和关键交互。
 
@@ -94,7 +93,7 @@ Desktop 和 CLI 分别验证：
 - 启动真实 Host 进程的用例，配置里 `listen.port` 写 0，让 Host 自己挑端口，实际端口从 `scripts/test/fixtures/host-start.mjs` 的 `waitForHostStart` 返回值里读。不要先绑一个随机端口、放掉、再把端口号写进配置：Host 几秒后才监听，这中间端口可能被别的进程占走，启动时报 `listen EADDRINUSE`；
 - 每条用例开始前（`beforeEach` 之前），Vitest 会把所有 mock 的调用记录清掉，实现和返回值不动（Vitest 5 起 `clearMocks` 默认打开）。`beforeAll` 里、模块加载时、上一条用例里发生的调用，在用例里查不到：要断言它们，就在发生的地方把次数记进变量（`packages/core/runtime/src/harness/default-harness.test.ts` 的 `fetchesWhileStarting`）。反过来，用例里 `toHaveBeenCalledTimes` 数到的只有这一条用例和它的 `beforeEach` 里的调用，不用先手动 `mockClear()`；
 - secret canary 必须覆盖 Session、日志、diagnostics、stdout、error 和 Projection；
-- Browser、network、filesystem 和 shell 使用明确 fake port，测试名称要说明不是实机；
+- network、filesystem 和 shell 使用明确 fake port，测试名称要说明不是实机；
 - 负向 fixture 与正向 package 同等重要，用于证明 verifier 能真正拒绝错误结构。
 
 ## 目录约定
@@ -173,7 +172,6 @@ Vitest 把转译结果缓存在仓库根目录的 `node_modules/.vitest-cache`�
 pnpm package:agent-cli
 pnpm test:agent-cli:package
 pnpm package:desktop
-pnpm check:browser
 ```
 
 Windows 开发环境要先备好两样：

@@ -4,7 +4,7 @@ import type { SETTINGS_HOST } from "@actspace/settings";
 import type { STATS_HOST_VIEW, STATS_METHODS_VIEW, STATS_READ_MODEL_SERVICE, STATS_SESSIONS_VIEW } from "@actspace/stats-read-model";
 import type { ServiceOf } from "@actspace/cordis-adapter";
 import type { LOOP_CHECKPOINT_VIEW } from "@actspace/agent-loop";
-import type { AGENT_SESSION_ADMISSION_VIEW, APPLICATION_AGENT_RUNTIME_VIEW, APPLICATION_BROWSER_TOOLS_VIEW, APPLICATION_CONTEXT_ENGINE_VIEW, APPLICATION_SESSIONS_VIEW } from "@actspace/agent-service";
+import type { AGENT_SESSION_ADMISSION_VIEW, APPLICATION_AGENT_RUNTIME_VIEW, APPLICATION_CONTEXT_ENGINE_VIEW, APPLICATION_SESSIONS_VIEW } from "@actspace/agent-service";
 import type { DISCLOSURE_HOST_VIEW } from "@actspace/context-disclosure";
 import type { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import type { ENGLISH_LEARNING_SESSIONS_VIEW } from "@actspace/english-learning";
@@ -26,7 +26,6 @@ import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_DELIVERY_VIEW, TOOL_SPACE_ROSTER
 import type { SPACE_REMOTE_SESSIONS_VIEW } from "@actspace/tool-space-remote";
 import type { SESSION_TRANSCRIPT_SERVICE, TRANSCRIPT_HOST_VIEW, TRANSCRIPT_ROSTER_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
 import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
-import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
 import type { PWSH_SESSION_HOST_VIEW } from "@actspace/tool-pwsh";
 import type { SHELL_SESSION_HOST_VIEW } from "@actspace/tool-shell";
 import type { COMPUTER_USE_SESSIONS_VIEW } from "@actspace/tool-computer-use/plugin";
@@ -101,7 +100,6 @@ export type ServiceViewConformance = {
   readonly transcriptStorage: Covers<ServiceOf<typeof SESSION_STORAGE_SERVICE>, ServiceOf<typeof TRANSCRIPT_STORAGE_VIEW>>;
   readonly evaluationStorage: Covers<ServiceOf<typeof SESSION_STORAGE_SERVICE>, ServiceOf<typeof EVALUATION_STORAGE_VIEW>>;
   readonly loopCheckpoint: Covers<ServiceOf<typeof SESSION_CHECKPOINT_SERVICE>, ServiceOf<typeof LOOP_CHECKPOINT_VIEW>>;
-  readonly applicationBrowserTools: Covers<ServiceOf<typeof BROWSER_TOOLS_SERVICE>, ServiceOf<typeof APPLICATION_BROWSER_TOOLS_VIEW>>;
   readonly applicationContextEngine: Covers<ServiceOf<typeof CONTEXT_ENGINE_SERVICE>, ServiceOf<typeof APPLICATION_CONTEXT_ENGINE_VIEW>>;
   readonly toolSpaceSpace: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof TOOL_SPACE_SPACE_VIEW>>;
   readonly toolSpaceDelivery: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof TOOL_SPACE_DELIVERY_VIEW>>;

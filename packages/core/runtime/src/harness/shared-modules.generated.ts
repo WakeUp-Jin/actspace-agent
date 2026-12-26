@@ -116,8 +116,6 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/subscription", from: "@actspace/im-email" },
   { specifier: "@actspace/subscription/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-background-tasks/manifest", from: "@actspace/runtime" },
-  { specifier: "@actspace/tool-browser", from: "@actspace/workspace" },
-  { specifier: "@actspace/tool-browser/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-computer-use/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-deep-search/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-document/manifest", from: "@actspace/runtime" },

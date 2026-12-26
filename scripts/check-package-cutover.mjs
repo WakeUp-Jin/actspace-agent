@@ -98,7 +98,7 @@ async function scanFile(path) {
     if (source.includes("@actspace/agent-runtime")) findings.monolith.push(label);
     // A module specifier cannot span prose whitespace or backtick delimiters.
     if (/packages\/agent-runtime\/src\//.test(source) || /@actspace\/[^"'`\s]+\/src\//.test(source)) findings.deepImports.push(label);
-    if (referencesWorkspacePlugins(source, path) && !source.includes("browser-bridge") && !bundlePluginFiles.has(label) && !pluginReferenceFiles.has(label)) findings.genericPlugins.push(label);
+    if (referencesWorkspacePlugins(source, path) && !bundlePluginFiles.has(label) && !pluginReferenceFiles.has(label)) findings.genericPlugins.push(label);
     // Tests may use retired names as plain fixture data (for example "/eval" as a sandbox path).
     const isTest = /(?:^|[\\/])test[\\/]/.test(label) || /\.test\.[cm]?[jt]sx?$/.test(label);
     // "/eval" is the retired top-level sandbox mount; a nested segment such as `harness/evolution/eval` is a different directory.

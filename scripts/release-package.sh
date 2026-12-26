@@ -158,8 +158,6 @@ node "${repo_root}/scripts/evaluation/fetch-uv.mjs" --target "${uv_target}" --ou
 
 phase "check provider proxy package"
 node "${repo_root}/scripts/check-provider-proxy-package.mjs" "${deploy_dir}/service"
-phase "build browser components"
-node "${repo_root}/scripts/package-browser-components.mjs" "${deploy_dir}/browser-components"
 # The tool sandbox only uses this bundled nono (never one on PATH); without it macOS falls back to Seatbelt and
 # Linux bash needs approval, so a missing or unverified binary fails the package.
 if [[ "${platform}" == "darwin" ]]; then
@@ -287,7 +285,6 @@ case "${platform}" in
       codesign --remove-signature "${packaged_app}" 2>/dev/null || true
     fi
     node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}"
-    node "${repo_root}/scripts/verify-browser-components.mjs" "${packaged_app}/Contents/Resources/app/browser-components"
     # Unsigned and ad-hoc packages keep the upstream Developer ID signature on nono.
     codesign --verify --strict --verbose=2 "${packaged_computer_use}"
     codesign --verify --strict --verbose=2 "${packaged_nono}"
@@ -365,7 +362,6 @@ case "${platform}" in
     mkdir -p "${artifact_root}/resources"
     cp -R "${deploy_dir}" "${artifact_root}/resources/app"
     node "${repo_root}/scripts/verify-service-package.mjs" "${artifact_root}/resources/app/service"
-    node "${repo_root}/scripts/verify-browser-components.mjs" "${artifact_root}/resources/app/browser-components"
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${artifact_root}/resources/app/${python_runtime_relative}"
     # Windows packages can be built on a machine that cannot run the binary, so only check that it is there.
     [[ -f "${artifact_root}/resources/app/${uv_relative}" ]] \

@@ -138,7 +138,12 @@ export function resolveComposition(input: ResolveCompositionInput): ResolveCompo
       return;
     }
     const target = "disable" in op ? op.disable : op.config.target;
-    if (!harnessIds.has(target) && !hostIds.has(target)) { unknownTarget(file, "disable" in op ? "disable" : "config", target); return; }
+    if (!harnessIds.has(target) && !hostIds.has(target)) {
+      // Previous versions documented this opt-out in harness.yml. Its intent is already satisfied.
+      if ("disable" in op && target === "browser-tools") return;
+      unknownTarget(file, "disable" in op ? "disable" : "config", target);
+      return;
+    }
     // perf-allow: once per plugin edit submit, a plugin's own config block.
     const operation = (): PatchOperation => "disable" in op ? { id: opId, kind: "disable", target } : { id: opId, kind: "replace-config", target, config: structuredClone(op.config.config) as never };
     if (harnessIds.has(target)) harnessOps.push(operation());

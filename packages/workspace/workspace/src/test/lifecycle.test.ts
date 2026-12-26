@@ -85,9 +85,6 @@ it("mounts each local domain once, checks paths before registering and unloads e
   const dataRoot = join(folder, "data"),
     workspaceRoot = join(dataRoot, "workspace"),
     project = join(folder, "project");
-  const { BrowserBridgeService } = await import("@actspace/tool-browser");
-  const browser = new BrowserBridgeService({dataRoot});
-  const readiness = vi.spyOn(browser,"setRuntimeReady");
   const ready = new Set<() => void>();
   const methods = new Map<string, Parameters<import("@actspace/host-methods").Registry["add"]>[2]>();
   const registry: import("@actspace/host-methods").Registry = {
@@ -114,21 +111,20 @@ it("mounts each local domain once, checks paths before registering and unloads e
     root.context.provide?.("actspace.host.workspace", {
       roots: { dataRoot, workspaceRoot, defaultWorkspaceRoot: workspaceRoot },
       listSessions: async () => [],
-      local: { homeDir: folder, browser },
+      local: { homeDir: folder },
     });
     await root.mount("workspace-test", ({ context }) => {
       apply(context!);
     });
     const names = HOST_METHODS.filter(
       (name) =>
-        /^(workspaces|review|browserBridge|engines|skills|pythonRuntime|plugins)\./.test(name) &&
+        /^(workspaces|review|engines|skills|pythonRuntime|plugins)\./.test(name) &&
         name !== "plugins.list",
     );
     expect([...methods.keys()].sort()).toEqual([...names].sort());
+    expect([...methods.keys()].some(name => name.startsWith("browserBridge."))).toBe(false);
     const run = (name: string, params = {}) => methods.get(name)!(params, owner("a"));
-    expect(readiness).not.toHaveBeenCalled();
     for (const notify of ready) notify();
-    expect(readiness).toHaveBeenLastCalledWith(true);
     expect(await run("pythonRuntime.getStatus")).toBeDefined();
     await expect(run("plugins.setBundleEnabled",{bundle:"notes",enabled:true,expectedRevision:"0"}))
       .resolves.toMatchObject({application:"rejected"});
@@ -148,7 +144,6 @@ it("mounts each local domain once, checks paths before registering and unloads e
     await root.dispose();
     await rm(folder, { recursive: true, force: true });
   }
-  expect(readiness).toHaveBeenLastCalledWith(false);
   expect(ready.size).toBe(0);
   expect(methods.size).toBe(0);
 });

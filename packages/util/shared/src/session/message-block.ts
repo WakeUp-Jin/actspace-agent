@@ -263,7 +263,6 @@ export type MessageBlock = {
       status?: "pending" | "running" | "completed" | "failed" | "denied" | "aborted" | "outcome-unknown";
       approvalRequestId?: string;
       approvalReason?: string;
-      approvalScope?: "browser_session";
     }
   | {
       kind: "context_compaction";

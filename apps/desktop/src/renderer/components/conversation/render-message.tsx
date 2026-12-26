@@ -7,7 +7,6 @@ import { AgentRunBlock } from "../messages/AgentRunBlock";
 import { AssistantReply } from "../messages/AssistantReply";
 import { BackgroundNoticeRow } from "../messages/BackgroundNoticeRow";
 import { BashRunBlock } from "../messages/BashRunBlock";
-import { BrowserApprovalBlock } from "../messages/BrowserApprovalBlock";
 import { CompactCommandBlock } from "../messages/CompactCommandBlock";
 import { DeepSearchBlock } from "../messages/DeepSearchBlock";
 import { DeleteFileBlock } from "../messages/DeleteFileBlock";
@@ -190,9 +189,6 @@ function renderMessageRow(
     case "tool":
       if (message.kind === "delete" && message.status === "pending") {
         return <DeleteFileBlock key={renderKey} message={message} className={className} />;
-      }
-      if (message.kind === "tool" && message.toolName?.startsWith("browser_") && message.status === "pending") {
-        return <BrowserApprovalBlock key={renderKey} message={message} className={className} />;
       }
       return (
         <ToolLogLine

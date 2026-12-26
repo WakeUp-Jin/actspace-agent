@@ -2,7 +2,6 @@ import type { DesktopBridge } from "@actspace/shared/desktop-bridge";
 import { refuseNewSessionAgent, type SessionListPage, type SessionListPageInput } from "@actspace/shared";
 import type { PluginEditReview, TaskReceipt, TaskSnapshot } from "@actspace/shared/runtime-v2";
 import {
-  mockBrowserBridgeStatus,
   mockEnglishLearningState,
   mockLocalUpdateState,
   mockUsableModels,
@@ -287,7 +286,6 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
     },
     modelConnections: createModelConnectionsMock(),
     englishLearning: { getState: async () => mockEnglishLearningState() },
-    browserBridge: { getStatus: async () => mockBrowserBridgeStatus() },
     plugins: {
       list: async () => mockPluginList(db.settingsV4.settings),
       getBundles: async () => bundles.get(db.settingsV4.settings),

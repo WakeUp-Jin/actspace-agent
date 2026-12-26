@@ -17,7 +17,7 @@
 |---|---|---|
 | `base-checks.yml` | `pull_request`（**不带路径过滤**）、`push: main`、手动 | `repository-checks`（`scripts/ci.sh` + markdownlint）。每个 PR 都会产生这个 check，是 `main` ruleset 的 required status check。 |
 | `guard-data.yml` | 每个 PR（**不带路径过滤**），加、去标签时也触发 | `guard-data`（「守卫数据检查」）：把 PR 合并后的守卫数据、检查脚本里的例外名单、检查入口和 `perf-allow` 注释和目标分支比，有放宽就失败并列出放宽了什么；维护者加上 `允许放宽守卫` 标签后通过。见[守卫数据检查](#守卫数据检查)。 |
-| `ci.yml` | 每个 PR、涉及工程输入的 main push、手动 | `changes` 判断改动，PR 改桌面版本时预检双语说明。Linux 保留 lint、类型、脚本、包、桌面、桌面端浏览器回归、官网与 Browser Bridge 全量检查。`build` 由三端并行构建并运行原生回归，`ci-gate` 汇总。 |
+| `ci.yml` | 每个 PR、涉及工程输入的 main push、手动 | `changes` 判断改动，PR 改桌面版本时预检双语说明。Linux 保留 lint、类型、脚本、包、桌面、桌面端浏览器回归和官网检查。`build` 由三端并行构建并运行原生回归，`ci-gate` 汇总。 |
 | `ci-rerun.yml` | 每次 `ci.yml` 的运行结束（`workflow_run`）、手动 | 「CI 自动重跑」：CI 失败的原因只有「作业没分到 runner」时重跑失败的作业，同一次运行最多重跑 3 次。CI 成功或被取消时不起 runner。手动运行只判断、不重跑。见[没分到 runner 时自动重跑](#没分到-runner-时自动重跑)。 |
 | `agent-cli-binaries.yml` | `pull_request` 改到 CLI / packages / 打包脚本或它跑的测试时、手动 | 在 CLI 支持的最低 Node 大版本上跑 `managed-esm`（构建并校验 managed package）和 `process-tests`（CLI 进程级测试，跑 workspace 里的 `apps/cli/dist/cli.js`，不读打出来的包）。 |
 | `supply-chain-security.yml` | `pull_request` 改到依赖清单 / lockfile / patches 时（`docs/**` 下的原型 `package.json` 不算）、每周一定时、手动 | 依赖变更审查（仅 PR）、OSV 扫描。 |
@@ -47,7 +47,7 @@
 - `CI 汇总`（`ci.yml` 的 `ci-gate`）汇集全部工程 job。失败或取消会阻止通过。代码改动还要求三端都返回成功回执。普通文档 PR 可按 `changes` 跳过工程 job。先让检查在 PR 上出现，再由获授权的维护者在 **Settings › Rules › Rulesets › main › Require status checks to pass** 中同时要求上述两项。用临时 PR 验证单端断言失败时无法合并，修复后转绿。仅改工作流无法修改远端规则。
 - `守卫数据检查`（`guard-data.yml` 的 `guard-data`）：几秒跑完（不装依赖）。设为必需之前，它失败只是 PR 上的一个红叉，不挡合并。
 
-`lint-typecheck`、`test-*`、`browser-regression`、`visual-a11y`、`build`、`site`、`browser-bridge` 这些 job 自己不要设为必需：纯文档 PR 会跳过它们。分片 job 的 check 名还带片号（`包测试 (1/2)`、`桌面端测试 (2/3)`），改片数就改了名字，也不适合登记成必需检查。GitHub 把 job 级 `if` 跳过的必需 check 当作通过，但把「工作流因为 `paths` / `paths-ignore` 根本没触发」的必需 check 一直显示为 Expected 并卡住合并，所以 CodeQL、`agent-cli-binaries.yml`、`supply-chain-security.yml` 这类仍带工作流级路径过滤的 job 也不能设为必需。
+`lint-typecheck`、`test-*`、`browser-regression`、`visual-a11y`、`build`、`site` 这些 job 自己不要设为必需：纯文档 PR 会跳过它们。分片 job 的 check 名还带片号（`包测试 (1/2)`、`桌面端测试 (2/3)`），改片数就改了名字，也不适合登记成必需检查。GitHub 把 job 级 `if` 跳过的必需 check 当作通过，但把「工作流因为 `paths` / `paths-ignore` 根本没触发」的必需 check 一直显示为 Expected 并卡住合并，所以 CodeQL、`agent-cli-binaries.yml`、`supply-chain-security.yml` 这类仍带工作流级路径过滤的 job 也不能设为必需。
 
 ### 没分到 runner 时自动重跑
 
@@ -101,8 +101,8 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=WakeUp-Jin/actspace-agent RUN_
 两处的规则要一起改。`paths` 按顺序求值、后面的覆盖前面的，分三段（`case` 取第一个匹配的分支，所以顺序反过来写）：
 
 1. `'**'` 先全选。
-2. 按路径排除以下文件和目录。`docs/**`、各目录的 `README.md`、仓库根的 `*.md`、`.agents/**/*.md`、`apps/site/*.md`、`browser-bridge/docs/**`、`browser-bridge/skill/SKILL.md`、issue 与 PR 模板。
-3. 为以下四个输入恢复工程检查。`docs/roadmap.md` 和 `docs/releases/feature-release-notes.md`（官网的开发计划页和更新日志页）、`docs/design-docs/browser/agent-browser-use-command-surface.md`（`pnpm check:browser`）、`docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md`（`pnpm run gen:contract-matrix --check`）。
+2. 按路径排除以下文件和目录。`docs/**`、各目录的 `README.md`、仓库根的 `*.md`、`.agents/**/*.md`、`apps/site/*.md`、issue 与 PR 模板。
+3. 为以下三个输入恢复工程检查。`docs/roadmap.md` 和 `docs/releases/feature-release-notes.md`（官网的开发计划页和更新日志页）、`docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md`（`pnpm run gen:contract-matrix --check`）。
 
 **评估测试有两项遗漏。** [评估包测试](../packages/harness-evolution/harness-evaluation/src/test/docs.test.ts)直接读取[Harbor 版本对比](design-docs/自进化的方案设计/V2-02-评估-用Harbor对比两个版本.md)和[评估框架](design-docs/自进化的方案设计/评估-V2-框架.md)。只改这两篇时，路径过滤会跳过包测试。改动后在本地运行 `pnpm test packages/harness-evolution/harness-evaluation/src/test/docs.test.ts`。
 
@@ -160,7 +160,7 @@ PR 比较合并结果与目标分支的完整差异。只要差异仍含触发�
 
 ### Dependabot
 
-`.github/dependabot.yml` 每周一开一批更新 PR：npm 按「开发依赖的 minor/patch」「运行时依赖的 minor/patch」各合成一个 PR，运行时依赖的 major 单独开 PR 逐个评估，上限 5 个；GitHub Actions 与 Go module 各合成一个 PR。
+`.github/dependabot.yml` 每周一开一批更新 PR：npm 按「开发依赖的 minor/patch」「运行时依赖的 minor/patch」各合成一个 PR，运行时依赖的 major 单独开 PR 逐个评估，上限 5 个；GitHub Actions 合成一个 PR。
 
 - 「开发依赖」指整个工作区里只写在 `devDependencies` 的包。除了工具链，还有桌面端渲染端的库：它们由 Vite 打进页面、随应用发布，只是不装进安装包的 `node_modules`。所以这一组的 PR 里也有随应用发布的更新。
 - Dependabot 对固定到 SHA 的 action 会同时更新 SHA 和版本注释，不会破坏 `check-action-pinning.sh`。
@@ -203,7 +203,6 @@ PR 比较合并结果与目标分支的完整差异。只要差异仍含触发�
 - **`visual-a11y`**（「桌面端截图比对与可访问性」）：逐像素比，浏览器和字体都不能跟着镜像变，所以用开发依赖里带的字体和 `playwright-core` 配套的那一版 Chromium。`playwright-core` 在 `apps/desktop/package.json` 里写精确版本，升级会换浏览器，基线多半要重出（`test:visual --update`，和升级放在同一个 PR）。失败时差异图传成 artifact `visual-diff`；没改界面却有几个像素差一两级，要查原因，不要靠重跑带过。
 - **`build`**：Linux、macOS、Windows 并行构建 desktop、CLI 与 Web，随后都跑 Shell、沙箱和原生回归（见「两层回归」）。只在一个平台上跑的用例也在这个 job 里跑。新写了只在某个平台上跑的用例，要把它所在的包或文件加进这个平台的步骤，否则 `pnpm check:test-suite` 会报它在 CI 里没有跑到。
 - **`site`**：只跑 `build:site`，用 Netlify 的 `/` base path 验证生产构建。CI 里的 `https://example.com` 不是官网地址。官网的 `astro check` 在 `pnpm typecheck` 里，单元测试在 `test-packages` 第 1 片里。
-- **`browser-bridge`**：`pnpm check:browser`、`go test` 和 Windows、macOS 交叉编译。和 Go 缓存有关的三步不要改，原因写在 `ci.yml` 的注释里：缓存 key 比 `build` 和 `release.yml` 多算一个 `browser-bridge/go.work`，把 `GOCACHE` 写进 `GITHUB_ENV`，以及刷新缓存条目的修改时间。
 
 ### 其他约定
 
@@ -234,7 +233,7 @@ pnpm package:desktop:dmg
 - 桌面打包先检查 `artifacts/agent-cli-managed/linux-{arm64,x64}/actspace-agent.tar.gz`。缺少任一份时，macOS 本地更新和手动打包会从当前源码在临时目录生成两份，退出时清理。Linux 默认补到原目录。Windows 需提前把两份包放好。指定 `ACTSPACE_EVALUATION_CLI_ROOT` 时只读该目录，不自动补包。
 - 两份包必须非空、内容一致，且归档中能找到启动脚本和 CLI 入口。检查失败会在清理 `dist/` 和构建桌面端前停止。要重新生成，运行 `pnpm package:agent-cli --linux-portable`（Linux 或 macOS）。正式发布仍使用 Linux 工作流生成的包，安装包只放一份。
 - Windows 可直接从 PowerShell 运行 `pnpm check:repo`、`pnpm run ci` 和 `pnpm package:desktop`，前提是装了 Git for Windows 且终端能找到 `git.exe`（脚本经 `scripts/run-bash.mjs` 调用）。pnpm 保留了 `ci` 命令，执行仓库脚本要写 `run`。
-- Windows ZIP 在独立服务的 `bin` 下带 `rg.exe` 和上游许可证，按 [ripgrep 清单](../scripts/agent-cli/ripgrep-version.json)校验。Windows 的浏览器组件把 `go-winio` 和 `x/sys` 的许可证纳入哈希清单。真实浏览器验收见[助手手册](../browser-bridge/README.md)。
+- Windows ZIP 在独立服务的 `bin` 下带 `rg.exe` 和上游许可证，按 [ripgrep 清单](../scripts/agent-cli/ripgrep-version.json)校验。
 - macOS 上没有 Developer ID 证书时脚本默认不签名，并移除外层 app 继承自 Electron runtime 的签名，避免改了资源后留下失效签名。这只适合本地构建和开发验证；首次打开时系统可能提示无法验证开发者。自用可以设 `ACTSPACE_MAC_ADHOC_SIGN=true` 生成临时签名，它不提供开发者身份背书。
 - macOS 产物的外层 bundle 是 `ActSpace.app`，主可执行文件是 `Contents/MacOS/ActSpace`，`Info.plist` 的 `CFBundleExecutable` 同步。
 - 设置页「更新 → 本地更新」只服务本地自用：用户选本机源码目录，应用在那里跑 `pnpm install --frozen-lockfile --prefer-offline` 和 `pnpm package:desktop:dmg`，构建默认用临时签名，但不覆盖用户显式给的签名配置。helper 在退出旧 app 前验证新 `.app` 的 bundle 元数据、主可执行文件和签名，替换失败时尝试恢复旧版本。它不拉远程代码、不比版本，不是正式的自动更新。updater 按进程路径解析真实的 `.app` 安装目标，拒绝 `node_modules/electron/dist/Electron.app` 这类开发 runtime；不要只用 `app.isPackaged` 判断是不是本地安装。
@@ -295,13 +294,6 @@ SITE_URL=https://wakeup-jin.github.io SITE_BASE=/actspace-agent pnpm build:site
 - **Windows 隔离**：Windows CI 设 `ACTSPACE_TEST_APPCONTAINER=1`，包测试和原生回归都必须成功启动 AppContainer，Windows ZIP 也必须通过同样的原生验收。两种后端都满足所需能力时优先选 MXC，随后另测 AppContainer；两者都不可用时验证沙箱外审批。在支持 PSEC 的设备上另设 `ACTSPACE_TEST_WINDOWS_SANDBOX=1`，强制要求 MXC 可用且真的执行，AppContainer 成功代替不了这项检查。GitHub 托管的 Windows runner 不支持 PSEC，它的结果也不代表 Windows 10 实机结果。
 - **真实 Electron**：三端构建任务都设 `ACTSPACE_TEST_DESKTOP=1`，用同一套用例启动真实 Electron，查到输入框可用、预加载桥就绪、会话查询成功、没接住的页面异常写进了 `desktop-v2.log`、退出后没有残留进程。Linux 上再启动一次，核对主进程到输入框可用时加载的代码没有超过 `scripts/startup-budget.json` 的 `desktopMain`（规则见[性能与内存约定](coding-standards/perf-memory-conventions.md)第 10 条）；发布流程校验 Linux 安装包时跑同一套用例。从源码跑时再带着调试端口启动两次，检查[内存采样工具](tools/heap-monitor/README.md)连着主进程和本机服务进程时 app 照常退出；打包后的 app 不给服务进程开调试端口，校验安装包时不跑这两条。
 - **Linux 显示环境**：`scripts/ci-linux-desktop.sh` 用 `xvfb-run -a`。在限制非特权用户命名空间的 Ubuntu runner 上，脚本给本次测试的 Electron 加载 AppArmor 规则，允许 Chromium 创建沙箱，退出时卸载。日志只保留测试名、失败环节、平台和复现命令，不上传测试数据目录。
-
-### Browser Bridge 实例回归
-
-Linux 的 `browser-bridge` job 跑协议和 CLI 测试，并交叉编译 Windows、macOS 二进制。`go build` 不编译测试文件。要复现 Windows 原生用例，在 Windows 的 `browser-bridge/` 目录运行 `go test ./apps/cli/...`，覆盖 Chrome 注册逻辑、命名管道、文件权限和共享冲突。注册测试使用临时清单和模拟注册表。
-
-- Windows 上，检查或打开实例记录遇到共享冲突、原子替换遇到共享冲突或拒绝访问时，最多重试 5 次，累计等待 155 毫秒。替换失败保留原记录。
-- CLI 在私有记录里保存 PID 和可取得的进程启动标识。端点消失或连接失败后，只有确认进程已退出或 PID 已复用，并复读确认记录未变，才删除该实例的 JSON。暂时无法连接、缺少 PID 或无法确认进程状态时保留记录。Windows、macOS 和 Linux 都会比较可用的启动标识。
 
 ### 合并后自动发布
 

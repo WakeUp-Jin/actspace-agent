@@ -27,7 +27,7 @@ Host capability ceiling
 
 ### 1. 权限属于统一 Tool Runtime
 
-具体工具负责声明参数、只读性、能力需求和特有硬约束；统一 Tool Runtime 负责验证、policy、approval、并发、checkpoint、执行与取消。不能让 Bash、文件、网络和 Browser 各自实现互不兼容的审批状态机。
+具体工具负责声明参数、只读性、能力需求和特有硬约束；统一 Tool Runtime 负责验证、policy、approval、并发、checkpoint、执行与取消。不能让 Bash、文件和网络 各自实现互不兼容的审批状态机。
 
 ### 2. 验证先于审批，审批先于副作用
 
@@ -92,9 +92,6 @@ Bash 是高风险 Host capability，除通用原则外还需要：
 
 命令复用必须重新核对参数、目录和目标。前缀匹配与自动判断的适用边界见[工具权限模型](agent-tool-permission-model.md)第 16 节及文末。
 
-## Browser Bridge 特别规则
-
-Browser Bridge 是顶层 Host capability，不是普通 workspace plugin 目录。Browser Tools 插件只能通过 Host adapter 请求受限浏览器能力，不能直接持有 Native Messaging、Chrome profile 或扩展安装权限。真实 Chrome/Extension 验收是独立外部门禁，静态协议检查通过不等于浏览器已经可用。
 
 ## 新权限能力的计划要求
 

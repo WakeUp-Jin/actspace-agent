@@ -38,7 +38,7 @@ v2 明确不支持：
 - 依靠 Cordis isolate 执行恶意或半可信代码；
 - 把任意外部二进制声明成另一种 Cordis 插件入口。
 
-Browser Bridge 等外部进程是由受信任的同进程 Provider 管理的 Host capability 资源。其进程、socket、文件和关闭责任归该 Provider 的 activation Effect，不形成第二套插件种类。
+操控电脑的原生助手等外部进程是由受信任的同进程 Provider 管理的 Host capability 资源。其进程、socket、文件和关闭责任归该 Provider 的 activation Effect，不形成第二套插件种类。
 
 ## 4. Static Manifest、Codec 与 Behavior 分离
 
@@ -116,7 +116,7 @@ v2 至少有五类稳定身份：
 
 ## 9. Host Capability Ceiling
 
-Host 在 Boot 时提供 capability ceiling，Composition 的最后一步只能减少 ActSpace 领域 API 授予的能力，不能增加能力。插件和 Patch 均不能通过 ActSpace 配置或注入 handle 获得 Host 未提供的网络、文件写入、浏览器、TTY、审批交互、credential、renderer 或进程能力。
+Host 在 Boot 时提供 capability ceiling，Composition 的最后一步只能减少 ActSpace 领域 API 授予的能力，不能增加能力。插件和 Patch 均不能通过 ActSpace 配置或注入 handle 获得 Host 未提供的网络、文件写入、TTY、审批交互、credential、renderer 或进程能力。
 
 该 ceiling 是受信任插件的 admission 与 capability-handle 契约，不是对同进程恶意代码的 OS 安全边界。同进程插件仍可能直接调用 Node API；如果未来要抵御这类行为，必须另行引入进程隔离、系统权限和不可信代码协议，不能扩大本文的安全声明。
 

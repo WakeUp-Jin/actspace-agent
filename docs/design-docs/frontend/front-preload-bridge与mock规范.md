@@ -19,7 +19,7 @@ main 自己只处理要用 Electron 的成员（窗口、对话框、系统打�
 | `apps/desktop/src/main/ipc/direct.ts`、`apps/desktop/src/main/remote-hosts/` | 按路由表转发：`registerDirect` 是一对一转发的成员，`remote-hosts/desktop-adapter.ts` 及同目录文件是要翻译、要订阅或要拆两半的成员 |
 | `apps/desktop/src/main/ipc/guards.ts` | `IPC_INPUT_GUARDS`：channel → 入参 guard，覆盖契约里的每个 invoke；注册器按 channel 自动套用，查不到就拒绝注册 |
 | `apps/desktop/src/renderer/api/bridge.ts` | renderer 访问 bridge 的唯一入口：`getBridge()`、`hasPreloadBridge()`、`installBridge()`、`domainApi()` |
-| `apps/desktop/src/renderer/api/<域>.ts` | 每个域一个转发对象，如 `sessionsApi`、`hostsApi`、`eventsApi`（文件名用短横线：`quick-open.ts`、`english-learning.ts`、`browser-bridge.ts`） |
+| `apps/desktop/src/renderer/api/<域>.ts` | 每个域一个转发对象，如 `sessionsApi`、`hostsApi`、`eventsApi`（文件名用短横线：`quick-open.ts`、`english-learning.ts`） |
 | `apps/desktop/src/renderer/api/sessions.ts` | 另含会话投影：`createSession`、`forkSession`、`getSession`、`getSessionToolDetail` 在 renderer 里把原始 projection 转成 UI 形状 |
 | `apps/desktop/src/renderer/mock/` | 浏览器开发模式与测试用的完整 mock bridge |
 | `apps/desktop/src/renderer/test/helpers/bridge.ts` | 测试打桩：`setupBridge`、`overrideBridge`、`resetBridge` |

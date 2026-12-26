@@ -111,7 +111,7 @@ async function scanSkills(root: string, source: string, scope: "project" | "user
 
 async function readSkill(path: string, source: string, scope: "project" | "user" | "official"): Promise<SkillCandidate | null> {
   const text = await readFile(path, "utf8");
-  const header = readSkillHeader(text, path);
+  const header = readSkillHeader(text, path, source);
   if (!header || !(await stat(path)).isFile()) return null;
   const { id, name, description } = header;
   return { id, name, description, source, location: path, directory: dirname(path), scope };

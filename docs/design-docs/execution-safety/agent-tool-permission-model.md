@@ -25,7 +25,7 @@
 
 - project、跨 Session 或用户级持久 Grant；
 - 任意 Bash pattern、动态 allowlist 或跨会话永久授权；
-- Browser 与 Network Grant；
+- Network Grant；
 - 不可信第三方插件沙箱；
 - 任意 shell pipeline、redirection、expansion 的安全 AST 分类。
 

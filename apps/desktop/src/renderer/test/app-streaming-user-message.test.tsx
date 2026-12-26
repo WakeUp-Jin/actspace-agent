@@ -2699,99 +2699,6 @@ sessionId,
     });
   });
 
-  it("renders browser session approval from the runtime stream and submits allow", async () => {
-    const sessionId = "session-browser-approval";
-    const record = createEmptySessionRecord(sessionId);
-    const sessions: SessionListItem[] = [
-      {
-        id: sessionId,
-        title: "Browser approval session",
-        updatedAt: record.meta.updatedAt,
-        agentRunCount: 0,
-        workspaceRoot: "/tmp/workspace",
-      },
-    ];
-
-    let streamHandler: ((event: RuntimeStreamEvent) => void) | null = null;
-    let resolveExecution: ((value: FixtureRunResult) => void) | null =
-      null;
-    const submitApproval = vi.fn(async () => ({ ok: true }));
-
-    setupBridge(taskHostFixture({
-      "app.getBootstrapState": async () => bootstrapState,
-      "sessions.list": async () => sessions,
-      getRecord: async () => record,
-      "sessions.create": projectRecord(async () => record),
-      "tasks.abort": async () => true,
-      "approvals.submit": submitApproval,
-      "sessions.pin": async () => ({ ok: true }),
-      "approvals.listPending": async () => [],
-      ...settingsApiStub,
-      "events.agentStream": (callback) => {
-        streamHandler = callback;
-        return () => {
-          if (streamHandler === callback) streamHandler = null;
-        };
-      },
-      execute: (input: FixtureRunInput) =>
-        new Promise((resolve) => {
-          streamHandler?.({ type: "agent_run_started", sessionId: input.sessionId, agentRunId: input.agentRunId });
-          streamHandler?.({
-            type: "tool_started",
-            turnId: "turn-stream",
-            llmCallId: "llm-call-stream",
-sessionId: input.sessionId,
-            agentRunId: input.agentRunId,
-            toolCallId: "tool-browser-1",
-            toolName: "browser_tabs",
-            argsPreview: '{"action":"list"}',
-          });
-          streamHandler?.({
-            type: "tool_approval_required",
-            sessionId: input.sessionId,
-            agentRunId: input.agentRunId,
-            toolCallId: "tool-browser-1",
-            toolName: "browser_tabs",
-            requestId: "approval-browser-1",
-            summary: "允许当前会话使用浏览器",
-            reason: "Browser tools require session authorization.",
-            approvalScope: "browser_session",
-          });
-          resolveExecution = resolve;
-        }),
-    }));
-
-    renderApp();
-
-    const composer = await screen.findByLabelText("消息输入框");
-    await userEvent.type(composer, "看看浏览器标签页");
-    await userEvent.click(screen.getByLabelText("发送消息"));
-
-    expect(await screen.findByText("确认浏览器操作")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "允许这次" }));
-
-    expect(submitApproval).toHaveBeenCalledWith({
-      requestId: "approval-browser-1",
-      decision: "once",
-    });
-
-    await act(async () => {
-      resolveExecution?.({
-        sessionId,
-        agentRunId: "turn-browser-approval-finished",
-        status: "completed",
-        events: [],
-        contextSnapshot: {
-          totalTokens: 0,
-          maxTokens: 200_000,
-          percentUsed: 0,
-          buckets: [],
-        },
-        contextState: null,
-      });
-    });
-  });
-
   it("marks the active sidebar session as failed when a turn fails", async () => {
     const sessionId = "session-failed";
     const record = createEmptySessionRecord(sessionId);
@@ -3289,12 +3196,12 @@ sessionId: input.sessionId,
     overrideBridge({ "approvals.listPending": vi.fn(() => new Promise<[]>(resolve => { resolveApproval = resolve; })) });
     await fixture.select('background-a');
     await act(async () => {
-      fixture.event('background-a', { type: 'tool_started', toolCallId: 'approval-tool', toolName: 'browser_tabs' });
-      fixture.event('background-a', { type: 'tool_approval_required', toolCallId: 'approval-tool', toolName: 'browser_tabs', requestId: 'approval-a', summary: 'Approval required', reason: 'Browser session', approvalScope: 'browser_session' });
+      fixture.event('background-a', { type: 'tool_started', toolCallId: 'approval-tool', toolName: 'bash', preview: { kind: 'bash', status: 'running', title: 'Command', command: 'echo approval-race', commandPreview: 'echo approval-race' } });
+      fixture.event('background-a', { type: 'tool_approval_required', toolCallId: 'approval-tool', toolName: 'bash', requestId: 'approval-a', summary: 'Approval required', reason: 'Bash command', command: 'echo approval-race', executionEnvironment: 'sandbox' });
       resolveApproval([]);
     });
     expect(within(document.querySelector('[data-session-id="background-a"]') as HTMLElement).getByLabelText('会话状态： 等待审批')).toBeInTheDocument();
-    expect(screen.getByText('确认浏览器操作')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '沙盒' })).toBeInTheDocument();
   });
 
   it('keeps a running session resident while more than five other histories are viewed', async () => {

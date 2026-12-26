@@ -15,7 +15,6 @@ export type ToolEntry = {
   approvalRequestId?: string;
   approvalReason?: string;
   approvalSummary?: string;
-  approvalScope?: "browser_session";
   /** 正在流式生成参数时所属的模型请求（`tool_call_streaming.llmCallId`）。 */
   llmCallId?: string;
   transcriptEvents?: SessionEvent[];

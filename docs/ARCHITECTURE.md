@@ -16,7 +16,6 @@
 - `packages/harness-evolution/harness-control`：Harness 选择、Patch 准备、启用、恢复与回退，见[包说明](../packages/harness-evolution/harness-control/README.md)。
 - `packages/session/`：存储契约、JSONL 实现和 Session 业务语义各一个包，见[存储规范](design-docs/agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)。
 - `packages/util/shared`：IPC 契约、会话 schema 和跨进程共享类型。桌面 IPC 契约在 `src/ipc/`，只允许 `apps/*`、`packages/client/*`、`packages/host/*` 引用，见 [util 包地图](../packages/util/README.md)。
-- `browser-bridge`：Browser Use 的 Go CLI、Chrome 扩展和协议层，见 [Browser Use 入口](design-docs/browser/agent-browser-use-index.md)。
 - `scripts/`：正式自动化入口；人工诊断脚本在 `scripts/diagnostics/`，可复建的验收环境在 `scripts/acceptance/`。
 - `docs/`：仓库知识库，总导航见 [docs/README.md](README.md)。
 - `artifacts/`：Git 忽略的可再生成制品（CLI 包、矩阵 JSON、图片、Rust 输出）。不使用根 `output/` 或 `target/`。
@@ -49,9 +48,6 @@
 - `apps/promo-video`
   - 自成一体：合成和渲染不读取、不导入仓库里其他目录的文件，不依赖任何 `@actspace/*` 包、Runtime 或用户数据。唯一往外看的是手动运行的[统计脚本](../apps/promo-video/scripts/origin-stats.mjs)，它读 git 历史和 `docs/histories/`。
   - 成片和配乐不入库；配乐的授权和署名要求见它的 README。
-- `browser-bridge`
-  - 独立 Go 模块，不参与 pnpm workspace，不依赖 TS 编译产物。
-  - 通过 Host capability 与 Tool Runtime 通信。
 
 默认依赖方向：
 
@@ -59,7 +55,6 @@
 desktop / web -> Host protocol -> agent-host (CLI host) -> agent-service
 CLI run -> headless -> agent-service
 agent-service -> domain packages -> shared
-runtime --(Host capability)--> browser-bridge
 ```
 
 ## 当前已确认的实现方向

@@ -144,12 +144,11 @@ class ReleaseCITest < Minitest::Test
 
   def test_push_filters
     paths = ci_paths
-    %w[README.md CHANGELOG.md docs/中文/说明.md .agents/a/b.md browser-bridge/docs/intro.md
+    %w[README.md CHANGELOG.md docs/中文/说明.md .agents/a/b.md
        apps/site/a.md .github/ISSUE_TEMPLATE/bug.yml packages/a/README.md].each do |path|
       assert skipped_by_ci?(paths, path), path
     end
     %w[docs/roadmap.md docs/releases/feature-release-notes.md .github/workflows/ci.yml
-       docs/design-docs/browser/agent-browser-use-command-surface.md
        docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md
        packages/a/file.md apps/site/sub/a.md apps/site/a.js .env].each do |path|
       refute skipped_by_ci?(paths, path), path

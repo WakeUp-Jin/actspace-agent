@@ -21,15 +21,11 @@ on:
       - '!*.md'
       - '!.agents/**/*.md'
       - '!apps/site/*.md'
-      - '!browser-bridge/docs/**'
-      - '!browser-bridge/skill/SKILL.md'
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/PULL_REQUEST_TEMPLATE.md'
       # 官网的开发计划页和更新日志页
       - 'docs/roadmap.md'
       - 'docs/releases/feature-release-notes.md'
-      # pnpm check:browser
-      - 'docs/design-docs/browser/agent-browser-use-command-surface.md'
       # pnpm run gen:contract-matrix --check
       - 'docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md'
   workflow_dispatch:
@@ -87,10 +83,9 @@ jobs:
           while IFS= read -r -d '' file; do
             case "${file}" in
               docs/roadmap.md | docs/releases/feature-release-notes.md) relevant=true ;;
-              docs/design-docs/browser/agent-browser-use-command-surface.md) relevant=true ;;
               docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md) relevant=true ;;
               docs/* | README.md | */README.md) relevant=false ;;
-              .agents/*.md | browser-bridge/docs/* | browser-bridge/skill/SKILL.md) relevant=false ;;
+              .agents/*.md) relevant=false ;;
               .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE.md) relevant=false ;;
               apps/site/*/*) relevant=true ;;
               apps/site/*.md) relevant=false ;;
@@ -318,16 +313,6 @@ jobs:
 
       # Linux 在 main 上（和手动触发时）换成下面三步：打包脚本的第一步就是 pnpm build 里的 desktop 构建，
       # 之后再补 CLI 和 Web。构建的内容和 PR 上一样，只是 desktop 不用构建两遍。
-      # Linux 打包脚本会 go build 浏览器桥 CLI，Windows 直接运行含注册表与命名管道的原生测试。
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: runner.os == 'Windows' || (runner.os == 'Linux' && github.event_name != 'pull_request')
-        with:
-          go-version-file: browser-bridge/apps/cli/go.mod
-          cache-dependency-path: |
-            browser-bridge/apps/cli/go.mod
-            browser-bridge/apps/cli/go.sum
-            browser-bridge/packages/protocol/go.mod
-
       # 验证打包脚本还能跑通，不上传产物；正式产物由 release.yml 负责。
       - name: Package desktop (smoke)
         if: runner.os == 'Linux' && github.event_name != 'pull_request'
@@ -360,15 +345,6 @@ jobs:
       - name: Windows command previews and approval recovery
         if: runner.os == 'Windows'
         run: pnpm --filter @actspace/desktop test hand-presentation remote-host-approval run-git --maxWorkers 2 --testTimeout 25000
-
-      - name: Windows Browser Bridge Go tests
-        if: runner.os == 'Windows'
-        working-directory: browser-bridge
-        run: go test ./apps/cli/...
-
-      - name: Windows browser helper replacement
-        if: runner.os == 'Windows'
-        run: pnpm --filter @actspace/tool-browser test replace-executable
 
       - name: Windows Host, Space and background tasks
         if: runner.os == 'Windows'
@@ -498,66 +474,6 @@ jobs:
           SITE_BASE: /
         run: pnpm build:site
 
-  browser-bridge:
-    name: Browser Bridge
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-
-      # 缓存 key 只在第一次没命中时保存一次，之后不再更新。这里比「构建」和 release.yml 多算一个 go.work，
-      # 让这个 job 有自己的 key：它要缓存的是 go test 和两个交叉编译目标的产物，那两处只编本机的 CLI，
-      # 共用一个 key 时谁先存谁占住，另一边每次都从头编。
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: browser-bridge/apps/cli/go.mod
-          cache-dependency-path: |
-            browser-bridge/go.work
-            browser-bridge/apps/cli/go.mod
-            browser-bridge/apps/cli/go.sum
-            browser-bridge/packages/protocol/go.mod
-
-      # 这个 job 里有两处自己起 go 的地方：check-browser-command-registry.mjs 的 go run，和 apps/cli 测试里
-      # ensureDevHostWrapper 的 go build。环境里没有 GOCACHE 时它们都把编译产物放进临时目录，等于绕开上面恢复的缓存
-      # 把 CLI 从头再编一遍。这里把 go 的默认缓存位置写进环境，让它们和 go test、交叉编译共用同一份。
-      - name: Point nested Go builds at the restored cache
-        run: echo "GOCACHE=$(go env GOCACHE)" >> "$GITHUB_ENV"
-
-      # 恢复出来的缓存文件带着保存那天的修改时间，而 go 每次构建结束时会删掉 5 天没用过的缓存条目。
-      # 缓存存下 5 天之后，这个 job 的第一条 go 命令一跑完，go test 和交叉编译要用的条目就被删掉了，等于白恢复。
-      # 这里把条目的时间刷新成现在。只跑一条 go 命令的 job（「构建」、release.yml）不受影响。
-      - name: Keep restored Go cache entries from being trimmed
-        run: |
-          if [ -d "$GOCACHE" ]; then find "$GOCACHE" -exec touch {} +; fi
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Browser Bridge contract checks
-        run: pnpm check:browser
-
-      - name: Browser Bridge Go tests
-        working-directory: browser-bridge
-        run: go test ./packages/protocol/... ./apps/cli/...
-
-      # release.yml 会在 macOS / Windows runner 上 go build 这个 CLI；这里提前交叉编译，
-      # 省得 Unix-only 的 syscall 用法要等到发布流水线才暴露。
-      - name: Browser Bridge cross-compile
-        working-directory: browser-bridge/apps/cli
-        run: |
-          GOOS=windows GOARCH=amd64 go build -o /dev/null .
-          GOOS=darwin GOARCH=arm64 go build -o /dev/null .
-
   # 汇总 job：每个 PR 都会运行并报告一次结果，是 ci.yml 里唯一适合设为 required status check 的 job。
   # 纯文档可跳过工程 job。代码变更额外检查三端回执，任何失败或取消均拒绝。
   # 用 always() 而不是 !cancelled()：运行被取消时这个 job 也要跑并失败，否则 skipped 会被 ruleset 当成通过。
@@ -573,7 +489,6 @@ jobs:
       - visual-a11y
       - build
       - site
-      - browser-bridge
     if: always()
     runs-on: ubuntu-latest
     steps:

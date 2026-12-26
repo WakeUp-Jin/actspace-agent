@@ -39,7 +39,7 @@ ActSpace 是一个开源的桌面 Agent 应用。Agent 在你的电脑上读代�
 
 已上线的能力（都有文档和真实界面截图）：
 
-- 基础：读取与检索、编辑与 Review、Bash、审批策略、Skills、子 Agent、模型与推理、Browser Use。
+- 基础：读取与检索、编辑与 Review、Bash、审批策略、Skills、子 Agent、模型与推理、操控电脑。
 - Harness 自进化：发现 → 修改 → 评估 → 你决定。
 - Agent 名册：每个 Agent 有名字、模型和配置；Claude Code、Codex 和服务器上的 Agent 也能进名册。
 - Space：几个 Agent 进同一个 Space，协调 Agent 拆任务、派活、盯到做完；飞书、GitHub PR、邮件、定时、Webhook 的事件可以送进 Space。

@@ -12,7 +12,7 @@ Session 新建、恢复、fork 时打开存储与任务投影，实际执行时�
 
 默认 Loop、Prompt、工具注册、执行 LLM、compaction 都由 Harness 提供。Host 保留 Session writer/codec/projection、配置和凭据解析、工具底层能力、Agent registry，以及用于标题等辅助操作的 LLM。产物怎样构建见[插件组装与 Agent 启动](agent-spec-dsh-plugin-assembly-and-agent-startup.md)。
 
-Host 提供共享投影服务，Todo 的投影条目和工具定义按[工具插件边界](agent-tool-plugin-boundaries.md)装配。Browser 连接由 Host 释放，单个 Harness 的清理只注销工具。子 Run 沿调用方作用域取得同一代的独立租约，创建自己的策略作用域，父权限上限、工作区和取消通过显式输入传入。子会话记录接纳、领取、Harness 身份和终态。
+Host 提供共享投影服务，Todo 的投影条目和工具定义按[工具插件边界](agent-tool-plugin-boundaries.md)装配。子 Run 沿调用方作用域取得同一代的独立租约，创建自己的策略作用域，父权限上限、工作区和取消通过显式输入传入。子会话记录接纳、领取、Harness 身份和终态。
 
 ## 内容队列与实时配置
 
