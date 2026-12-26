@@ -56,7 +56,6 @@
   "components/settings/dialogs/ImageGenerationSettingsDialog.tsx": 2,
   "components/settings/dialogs/LocalUpdateProgressDialog.tsx": 1,
   "components/settings/models/FetchModelsDialog.tsx": 1,
-  "components/settings/models/model-fields.tsx": 2,
   "components/settings/models/PurposePicker.tsx": 2,
   "components/settings/sections/AppearanceSection.tsx": 2,
   "components/settings/SettingsNav.tsx": 2,

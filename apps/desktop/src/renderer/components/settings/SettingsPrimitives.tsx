@@ -118,11 +118,13 @@ export function SectionShell({
 
 function GroupHeader({
   title,
+  count,
   description,
   right,
   headingLevel,
 }: {
   title?: string;
+  count?: number;
   description?: ReactNode;
   right?: ReactNode;
   headingLevel: 3 | 4;
@@ -131,7 +133,12 @@ function GroupHeader({
   return (
     <header className="flex min-h-7 items-center justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-0.5">
-        {title ? <GroupHeading level={headingLevel}>{title}</GroupHeading> : null}
+        {title ? (
+          <div className="flex items-baseline gap-2">
+            <GroupHeading level={headingLevel}>{title}</GroupHeading>
+            {count !== undefined ? <span className="text-act-xs tabular-nums text-text-subtle">{count}</span> : null}
+          </div>
+        ) : null}
         {description ? <p className="max-w-[58ch] pb-1 text-act-xs leading-relaxed text-text-faint">{description}</p> : null}
       </div>
       {right ? <div className="flex shrink-0 items-center gap-1.5">{right}</div> : null}
@@ -148,6 +155,7 @@ export const SETTING_ROWS_CLASS = "border-y border-line/60 [:where(&>*+*)]:borde
  */
 export function SettingGroup({
   title,
+  count,
   description,
   meta,
   action,
@@ -157,6 +165,8 @@ export function SettingGroup({
   children,
 }: {
   title?: string;
+  /** 标题后面的数量，例如「模型 4」。 */
+  count?: number;
   description?: ReactNode;
   /** 分组右上角的计数等短信息，例如「6 / 6 已启用」。 */
   meta?: ReactNode;
@@ -170,7 +180,7 @@ export function SettingGroup({
   const right = action ?? (meta ? <span className="whitespace-nowrap text-act-xs text-text-faint">{meta}</span> : null);
   return (
     <section id={id} className="flex min-w-0 flex-col gap-1 scroll-mt-8">
-      <GroupHeader title={title} description={description} right={right} headingLevel={headingLevel} />
+      <GroupHeader title={title} count={count} description={description} right={right} headingLevel={headingLevel} />
       <div className={plain ? "contents" : SETTING_ROWS_CLASS}>
         {children}
       </div>
@@ -249,11 +259,11 @@ export function SettingRow({
 /**
  * 整行可点的行：右侧是当前值和箭头。展开型传 expanded，箭头旋转 90°。
  * 悬停底色画在伪元素上，比行左右各宽出 8px：行本身没有内边距，底色贴着文字会显得挤，而分隔线要和别的行对齐。
+ * ROW_HOVER_CLASS 只画这块底色，什么时候显示由用的地方加（hover:before:opacity-100）。
  */
-const LINK_ROW_CLASS =
-  "relative isolate flex w-full items-center gap-4 text-left focus-visible:outline-none disabled:cursor-not-allowed " +
-  "before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-act-sm before:bg-hover-overlay before:opacity-0 before:transition-opacity before:duration-(--motion-fast) " +
-  "enabled:hover:before:opacity-100 focus-visible:before:opacity-100";
+export const ROW_HOVER_CLASS =
+  "relative isolate before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-act-sm before:bg-hover-overlay before:opacity-0 before:transition-opacity before:duration-(--motion-fast)";
+const LINK_ROW_CLASS = `${ROW_HOVER_CLASS} flex w-full items-center gap-4 text-left focus-visible:outline-none disabled:cursor-not-allowed enabled:hover:before:opacity-100 focus-visible:before:opacity-100`;
 
 export function SettingLinkRow({
   title,
@@ -546,7 +556,7 @@ export function SegmentedControl<T extends string>({
 
 /* ---------------------------------------------------------------- 按钮与输入 */
 
-const INPUT_WIDTH = { sm: "w-[120px]", md: "w-[220px]", full: "w-full" } as const;
+const INPUT_WIDTH = { xs: "w-20", sm: "w-[120px]", md: "w-[220px]", full: "w-full" } as const;
 
 export const SettingsInput = forwardRef<
   HTMLInputElement,

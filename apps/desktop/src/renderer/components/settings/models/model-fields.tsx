@@ -1,53 +1,65 @@
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { Check } from "lucide-react";
-import { THINKING_LEVELS, type ConnectionModelView, type EffectiveModel, type ModelOverrides, type ModelRates, type ThinkingLevel } from "@actspace/shared";
+import type { ConnectionModelView } from "@actspace/shared";
+import { Button } from "../../ui/Button";
 import { cn } from "../../ui/cn";
-import { CheckMark } from "../../ui/Checkbox";
-import { Select } from "../../ui/Select";
+import { PlainButton } from "../../ui/PlainButton";
 import { ProviderLogo } from "../ProviderLogo";
 import { SettingsInput } from "../SettingsPrimitives";
-import {
-  LEVEL_LABELS,
-  canRestore,
-  canSeeImages,
-  familyLogo,
-  formatMultiplier,
-  formatRateInput,
-  formatTokenInput,
-  levelName,
-  parseRate,
-  parseTokens,
-  toggleLevel,
-} from "./model-view";
+import { familyLogo } from "./model-view";
 
-/** 设置 › 模型里反复出现的小件：字段行、家族 mark、带单位的输入框、「已保存」、勾选 chip、模型字段网格。 */
+/** 设置 › 模型里反复出现的小件：表单行、属性行、家族 mark、失焦提交的输入框、「已保存」、选项 pill。 */
 
-/** 左标签 + 右控件的一行，放在 SettingGroup 里。 */
+/** 连接表单的一行：左边 112px 的标签，右边是值。窄屏下标签缩成小字放到值上面。 */
 export function FieldRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-[52px] items-center gap-3 px-4 py-2 max-[600px]:flex-wrap max-[600px]:gap-1.5">
-      <div className="w-[72px] shrink-0 text-act-xs text-text-muted max-[600px]:w-full">{label}</div>
-      <div className="relative flex min-w-0 flex-1 items-center gap-2 max-[600px]:w-full max-[600px]:flex-wrap">{children}</div>
+    <div className="flex min-h-11 items-center gap-3 py-1.5 max-[600px]:flex-col max-[600px]:items-stretch max-[600px]:gap-0.5 max-[600px]:py-2">
+      <div className="w-28 shrink-0 text-act-sm text-text-main max-[600px]:w-full max-[600px]:text-act-xs max-[600px]:text-text-faint">{label}</div>
+      <div className="relative flex min-h-7 min-w-0 flex-1 items-center gap-2">{children}</div>
     </div>
   );
 }
 
-/** 没有标识的厂商用首字母占位，不借用别家的 Logo。 */
+/**
+ * 模型展开后的一行属性：左边 96px 的小标签，右边是值。用户改过、目录里又有原值时，值后面给「已修改 · 恢复」。
+ * top：值有两行（价格）时标签贴顶对齐。
+ */
+export function Prop({ label, note, top = false, onRestore, children }: { label: string; note?: ReactNode; top?: boolean; onRestore?: () => void; children: ReactNode }) {
+  return (
+    <div className={cn("flex min-h-8 gap-3 max-[600px]:flex-col max-[600px]:items-stretch max-[600px]:gap-1 max-[600px]:py-1.5", top ? "items-start py-1.5" : "items-center")}>
+      <div className={cn("w-24 shrink-0 text-act-xs leading-snug text-text-faint max-[600px]:w-full", top && "pt-0.5")}>
+        {label}
+        {note ? <span className="block text-act-xxs text-text-subtle max-[600px]:ml-1.5 max-[600px]:inline">{note}</span> : null}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
+        {children}
+        {onRestore ? (
+          <span className="ml-1 flex items-center gap-0.5">
+            <span className="text-act-xxs text-text-subtle">已修改</span>
+            <Button variant="ghost" size="xs" aria-label={`恢复${label}`} onClick={onRestore}>恢复</Button>
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** 模型行开头的家族 mark，16px，不带底色。没有标识的厂商用首字母占位，不借用别家的 Logo。 */
 export function FamilyMark({ model }: { model: Pick<ConnectionModelView, "apiModel" | "effective"> }) {
   const key = familyLogo(model);
-  if (key) return <ProviderLogo logoKey={key} size="xs" />;
+  if (key) return <ProviderLogo logoKey={key} size="mark" />;
   const letter = model.apiModel.replace(/^[^/]+\//, "").slice(0, 1).toUpperCase();
   return (
-    <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-act-sm bg-surface-subtle text-act-xxs font-semibold text-text-muted">
+    <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center rounded-act-xs bg-surface-subtle text-act-3xs font-semibold text-text-faint">
       {letter}
     </span>
   );
 }
 
-/** 输入框里短暂出现的「已保存」。每次保存换一个 key 重新播放。 */
-export function SavedMark({ offset = "right-2.5" }: { offset?: string }) {
+/** 短暂出现的「已保存」。每次保存换一个 key 重新播放。inline：跟在文字后面，不盖在输入框里。 */
+export function SavedMark({ offset = "right-2.5", inline = false }: { offset?: string; inline?: boolean }) {
   return (
-    <span className={cn("pointer-events-none absolute inset-y-0 flex items-center gap-1 text-act-xs text-operational animate-[settings-saved-fade_1.8s_forwards] motion-reduce:animate-none", offset)}>
+    <span className={cn("pointer-events-none flex items-center gap-1 whitespace-nowrap text-act-xs text-operational animate-[settings-saved-fade_1.8s_forwards] motion-reduce:animate-none", !inline && "absolute inset-y-0", !inline && offset)}>
       <Check size={12} aria-hidden="true" />
       已保存
     </span>
@@ -72,222 +84,24 @@ export function CommitInput({ value, onCommit, ...rest }: Omit<ComponentProps<ty
   );
 }
 
-/** 输入框里贴着边的单位：右边是「tokens」「入」「出」，左边是「官方价 ×」。 */
-export function UnitBox({ unit, side = "right", className, children }: { unit: string; side?: "left" | "right"; className?: string; children: ReactNode }) {
+/**
+ * 选项 pill：选中的有底色和加粗，没选中的只是灰字。
+ * role="checkbox" 是可以多选的开关（思考档位、Fast）；不传 role 时是一组里只选一个的按钮（上下文长度预设），用 aria-pressed 表达。
+ */
+export function Pill({ checked, role, disabled = false, onClick, children }: { checked: boolean; role?: "checkbox"; disabled?: boolean; onClick?: () => void; children: ReactNode }) {
   return (
-    <span className={cn("relative min-w-0 flex-1", className)}>
-      {children}
-      <span aria-hidden="true" className={cn("pointer-events-none absolute inset-y-0 flex items-center text-act-xxs text-text-faint", side === "left" ? "left-2.5" : "right-2.5")}>{unit}</span>
-    </span>
-  );
-}
-
-const UNIT_PAD: Record<string, string> = { tokens: "pr-[52px]" };
-const unitPad = (unit: string) => UNIT_PAD[unit] ?? "pr-7";
-
-function UnitInput({ unit, ...rest }: ComponentProps<typeof CommitInput> & { unit: string }) {
-  return (
-    <UnitBox unit={unit}>
-      <CommitInput width="full" {...rest} className={cn("tabular-nums", unitPad(unit))} />
-    </UnitBox>
-  );
-}
-
-/** 勾选 chip：思考档位、输入类型。 */
-export function Chip({ checked, disabled = false, onToggle, children }: { checked: boolean; disabled?: boolean; onToggle?: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={checked}
+    <PlainButton
+      role={role}
+      {...(role ? { "aria-checked": checked } : { "aria-pressed": checked })}
       disabled={disabled}
-      onClick={onToggle}
+      onClick={onClick}
       className={cn(
-        "inline-flex h-[30px] items-center gap-1.5 rounded-act-md border border-line px-2.5 text-act-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30",
-        checked ? "text-text-main" : "text-text-muted",
-        disabled ? "cursor-default opacity-70" : "hover:bg-hover-overlay",
+        "inline-flex h-6 items-center rounded-act-sm px-2 text-act-xs transition-colors duration-(--motion-fast)",
+        checked ? "bg-selected font-medium text-text-main" : "text-text-faint",
+        disabled ? "cursor-default" : !checked && "hover:bg-hover-overlay hover:text-text-main",
       )}
     >
-      <CheckMark checked={checked} />
       {children}
-    </button>
-  );
-}
-
-/* ---------------------------------------------------------------- 模型字段网格 */
-
-export type FieldKey = "label" | "contextWindow" | "maxOutput" | "thinking" | "input" | "rates";
-export type FieldsChange = <K extends keyof ModelOverrides>(field: K, value: ModelOverrides[K] | undefined) => void;
-
-/**
- * 模型的字段：平时三项（上下文、默认思考、价格），「显示更多」再给名称、最大输出、缓存价、思考档位、输入类型。
- * 每个字段改完就交给 onChange；值从 effective 读，保存后跟着新的有效值刷新。卡片和手动添加共用。
- */
-export function ModelFields({ effective, more, relay, hideLabel = false, onChange }: { effective: EffectiveModel; relay: boolean; more: boolean; hideLabel?: boolean; onChange: FieldsChange }) {
-  const { thinking, speed } = effective;
-  const restore = (field: FieldKey) => canRestore(effective, field) ? () => onChange(field, undefined) : undefined;
-  const scaled = effective.ratesScaled && effective.multiplier !== 1 ? `· 已 ×${formatMultiplier(effective.multiplier)}` : null;
-  const tokens = (field: "contextWindow" | "maxOutput") => (text: string) => {
-    const value = parseTokens(text);
-    if (value === undefined) return false;
-    onChange(field, value ?? undefined);
-  };
-  const commitCache = (field: "cacheRead" | "cacheWrite") => (text: string) => {
-    const value = parseRate(text);
-    if (value === undefined || !effective.rates) return false;
-    onChange("rates", { ...effective.rates, [field]: value });
-  };
-
-  return (
-    <>
-      <div className="grid grid-cols-3 gap-3 max-[600px]:grid-cols-1">
-        <Field label="上下文" onRestore={restore("contextWindow")}>
-          <UnitInput unit="tokens" value={formatTokenInput(effective.contextWindow)} placeholder="例如 128K" aria-label="上下文" onCommit={tokens("contextWindow")} />
-        </Field>
-        <Field label="默认思考" onRestore={restore("thinking")}>
-          <DefaultThinking effective={effective} onChange={(level) => thinking && onChange("thinking", { levels: thinking.levels, default: level })} />
-        </Field>
-        <Field label="价格 · 每百万 token" extra={scaled} onRestore={restore("rates")}>
-          <RatePair rates={effective.rates} onCommit={(rates) => onChange("rates", rates ?? undefined)} />
-        </Field>
-      </div>
-      {speed?.fast ? (
-        <div className="mt-3 grid grid-cols-3 items-end gap-3 max-[600px]:grid-cols-1">
-          <Field label="默认速度">
-            <Select
-              ariaLabel="默认速度"
-              className="w-full"
-              value={speed.default}
-              options={[{ value: "default", label: "默认" }, { value: "fast", label: "Fast" }]}
-              onValueChange={(value) => onChange("defaultSpeed", value === "fast" ? "fast" : undefined)}
-            />
-          </Field>
-          <p className="col-span-2 text-act-xs leading-relaxed text-text-faint max-[600px]:col-span-1">
-            Fast 可能额外收费。是否加速和实际费用以服务商为准。
-          </p>
-        </div>
-      ) : null}
-      {more ? (
-        <div className="mt-3 grid grid-cols-3 gap-3 max-[600px]:grid-cols-1">
-          {hideLabel ? null : (
-            <Field label="显示名称" onRestore={restore("label")}>
-              <CommitInput width="full" value={effective.label} aria-label="显示名称" onCommit={(text) => onChange("label", text.trim() || undefined)} />
-            </Field>
-          )}
-          <Field label="最大输出" onRestore={restore("maxOutput")}>
-            <UnitInput unit="tokens" value={formatTokenInput(effective.maxOutput)} placeholder="例如 32K" aria-label="最大输出" onCommit={tokens("maxOutput")} />
-          </Field>
-          <Field label="缓存价格 · 每百万 token">
-            <span className="flex gap-1.5">
-              <UnitInput unit="读" value={formatRateInput(effective.rates?.cacheRead)} placeholder="—" disabled={!effective.rates} aria-label="缓存读价格" onCommit={commitCache("cacheRead")} />
-              <UnitInput unit="写" value={formatRateInput(effective.rates?.cacheWrite)} placeholder="—" disabled={!effective.rates} aria-label="缓存写价格" onCommit={commitCache("cacheWrite")} />
-            </span>
-          </Field>
-          <Field label="思考档位" wide>
-            <span role="group" aria-label="思考档位" className="flex flex-wrap gap-1.5">
-              {THINKING_LEVELS.map((level) => (
-                <Chip key={level} checked={Boolean(thinking?.levels.includes(level))} onToggle={() => onChange("thinking", toggleLevel(thinking, level))}>{LEVEL_LABELS[level]}</Chip>
-              ))}
-            </span>
-          </Field>
-          {speed && (relay || speed.fast || speed.source === "user") ? (
-            <Field label="速度档位" wide onRestore={speed.source === "user" ? () => onChange("fast", undefined) : undefined}>
-              <span role="group" aria-label="速度档位" className="flex flex-wrap gap-1.5">
-                <Chip checked disabled>默认</Chip>
-                <Chip checked={speed.fast} onToggle={() => onChange("fast", !speed.fast)}>Fast</Chip>
-              </span>
-            </Field>
-          ) : null}
-          <Field label="输入类型" wide>
-            <span role="group" aria-label="输入类型" className="flex flex-wrap gap-1.5">
-              <Chip checked disabled>文本</Chip>
-              <Chip checked={canSeeImages(effective)} onToggle={() => onChange("input", canSeeImages(effective) ? ["text"] : ["text", "image"])}>图片</Chip>
-            </span>
-          </Field>
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-/** 字段标题；用户改过、目录里又有原值时，标题后面给「已修改 · 恢复」。 */
-function Field({ label, extra, wide = false, onRestore, children }: { label: string; extra?: ReactNode; wide?: boolean; onRestore?: () => void; children: ReactNode }) {
-  return (
-    <div className={cn("flex min-w-0 flex-col gap-1.5", wide && "col-span-full")}>
-      <div className="flex min-h-4 items-center gap-1.5 text-act-xs text-text-faint">
-        <span>{label}</span>
-        {extra ? <span>{extra}</span> : null}
-        {onRestore ? (
-          <>
-            <span className="text-act-xxs text-info">已修改</span>
-            <button type="button" onClick={onRestore} className="ml-auto text-act-xxs text-text-faint underline underline-offset-2 hover:text-text-main">恢复</button>
-          </>
-        ) : null}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function DefaultThinking({ effective, onChange }: { effective: EffectiveModel; onChange: (level: ThinkingLevel) => void }) {
-  const levels = effective.thinking?.levels ?? null;
-  if (!levels || levels.length === 0) {
-    return <Select value="" options={[]} onValueChange={() => undefined} disabled ariaLabel="默认思考" placeholder={levels ? "不支持思考" : "未设置档位"} className="w-full" />;
-  }
-  return (
-    <Select
-      value={effective.thinking?.default ?? ""}
-      options={levels.map((level) => ({ value: level, label: levelName(levels, level) }))}
-      onValueChange={(next) => onChange(next as ThinkingLevel)}
-      ariaLabel="默认思考"
-      className="w-full"
-    />
-  );
-}
-
-/**
- * 输入 / 输出价格一起提交：两格都填了才保存，两格都清空就回到目录价。只填了一格时先留着，另一格标红。
- * 显示的是已经乘过倍率的价格；手填的就是实际价格。
- */
-function RatePair({ rates, onCommit }: { rates: ModelRates | null; onCommit: (rates: ModelRates | null) => void }) {
-  const initialInput = formatRateInput(rates?.input);
-  const initialOutput = formatRateInput(rates?.output);
-  const initial = { input: initialInput, output: initialOutput };
-  const [text, setText] = useState(initial);
-  useEffect(() => setText({ input: initialInput, output: initialOutput }), [initialInput, initialOutput]);
-  const commit = () => {
-    if (text.input === initial.input && text.output === initial.output) return;
-    const input = parseRate(text.input);
-    const output = parseRate(text.output);
-    if (input === undefined || output === undefined) return setText(initial);
-    if (input === null && output === null) return onCommit(null);
-    if (input === null || output === null) return;
-    onCommit({ input, output, cacheRead: rates?.cacheRead ?? null, cacheWrite: rates?.cacheWrite ?? null });
-  };
-  const half = Boolean(text.input.trim()) !== Boolean(text.output.trim());
-  const box = (field: "input" | "output", unit: string, label: string) => (
-    <UnitBox unit={unit}>
-      <SettingsInput
-        width="full"
-        value={text[field]}
-        placeholder="$"
-        inputMode="decimal"
-        aria-label={label}
-        invalid={half && !text[field].trim()}
-        className={cn("tabular-nums", unitPad(unit))}
-        onChange={(event) => setText((current) => ({ ...current, [field]: event.target.value }))}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-          if (event.key === "Escape") { event.stopPropagation(); setText(initial); }
-        }}
-      />
-    </UnitBox>
-  );
-  return (
-    <span className="flex gap-1.5">
-      {box("input", "入", "输入价格")}
-      {box("output", "出", "输出价格")}
-    </span>
+    </PlainButton>
   );
 }

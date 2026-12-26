@@ -4,7 +4,10 @@ import {
   PURPOSES,
   canRestore,
   formatTokenInput,
-  modelMeta,
+  modelNote,
+  modelRowSummary,
+  contextPreset,
+  knownCatalogModels,
   parseTokens,
   familyLogo,
   formatMultiplier,
@@ -119,10 +122,36 @@ describe("model-view", () => {
 
   it("notes only models that nothing knows about", () => {
     expect(unknownNote(effective())).toBeNull();
-    expect(unknownNote(UNKNOWN)).toBe("不在模型目录中");
-    expect(unknownNote({ ...UNKNOWN, catalog: { apiModel: "deepseek-chat", name: "DeepSeek V3", exact: false } })).toBe("像是 DeepSeek V3 的日期版本");
+    expect(unknownNote(UNKNOWN)).toBe("目录里没有");
+    expect(unknownNote({ ...UNKNOWN, catalog: { apiModel: "deepseek-chat", name: "DeepSeek V3", exact: false } })).toBe("像是 DeepSeek V3");
     // 服务商给了上下文就不算未知。
     expect(unknownNote({ ...UNKNOWN, sources: { ...UNKNOWN.sources, contextWindow: "provider" } })).toBeNull();
+  });
+
+  it("notes which catalog model a row was filled from", () => {
+    expect(modelNote(effective())).toBeNull();
+    expect(modelNote(effective({ aliased: true }))).toBe("按 Claude Sonnet 4.5 填");
+    expect(modelNote(UNKNOWN)).toBe("目录里没有");
+  });
+
+  it("maps a context window onto the preset it displays as", () => {
+    expect(contextPreset(200_000)).toBe(200_000);
+    // 131072 显示成 128K，和 128000 算同一档。
+    expect(contextPreset(131_072)).toBe(128_000);
+    expect(contextPreset(400_000)).toBeNull();
+    expect(contextPreset(null)).toBeNull();
+  });
+
+  it("lists catalog-known models once, sorted by name", () => {
+    const sonnet = model("a/sonnet");
+    const haiku = model("b/haiku", { effective: effective({ catalog: { apiModel: "claude-haiku-4-5", name: "Claude Haiku 4.5", exact: true } }) });
+    const aliased = model("b/dated", { effective: effective({ aliased: true }) });
+    const near = model("b/near", { effective: { ...UNKNOWN, catalog: { apiModel: "deepseek-chat", name: "DeepSeek V3", exact: false } } });
+    const unknown = model("b/new", { effective: UNKNOWN });
+    expect(knownCatalogModels([connection("a", [sonnet]), connection("b", [haiku, aliased, near, unknown])])).toEqual([
+      { apiModel: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
+      { apiModel: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
+    ]);
   });
 
   it("treats catalog, aliased and provider-sized models as well known", () => {
@@ -211,9 +240,10 @@ describe("model-view", () => {
     expect(parseTokens("0")).toBeUndefined();
   });
 
-  it("summarises a collapsed card and knows when a field can be restored", () => {
-    expect(modelMeta(effective({ contextWindow: 256_000, thinking: { levels: ["off", "low", "high"], default: "high" }, input: ["text", "image"] }))).toBe("256K · 思考高 · 看图");
-    expect(modelMeta(effective({ contextWindow: null, thinking: { levels: ["off", "high"], default: "off" }, input: ["text"] }))).toBe("思考关");
+  it("summarises a narrow model row and knows when a field can be restored", () => {
+    expect(modelRowSummary(effective({ contextWindow: 256_000 }))).toBe("256K · 入 $3 · 出 $15");
+    expect(modelRowSummary(effective({ contextWindow: null, rates: null }))).toBe("");
+    expect(modelRowSummary(effective({ rates: null }))).toBe("200K");
     const edited = effective({ sources: { label: "catalog", contextWindow: "user", maxOutput: "catalog", input: "catalog", thinking: "catalog", rates: "catalog" } });
     expect(canRestore(edited, "contextWindow")).toBe(true);
     expect(canRestore(edited, "rates")).toBe(false);
