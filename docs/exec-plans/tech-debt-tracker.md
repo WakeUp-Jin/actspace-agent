@@ -49,6 +49,7 @@
 | 2026-12-23 | 凭据轮换 | [请求准备](../design-docs/agent-plugin-runtime/agent-llm-core-pi.md)后重试复用已绑定的 Key。轮换或撤销对已准备的请求无法保证立即生效。 | 确认撤销与轮换的生效边界，覆盖准备后变更、重试和连接失效，防止回退到无关连接。 |
 | 2026-12-23 | 图片检查 | [图片检查](../design-docs/tool-system/agent-image-inspection-tool.md)在 Host 上使用默认聊天路由，有端口时先读制品再准备请求。设置里另有看图用途。 | 确认可用性检查时机和选模约定，覆盖两类绑定不同、没有凭据及重试时配置变化。 |
 | 2026-12-23 | 图片生成 | [生图要求](../design-docs/tool-system/agent-image-generation-tool.md)以用户明确意图为前提。工具校验证明不了用户意图，普通子智能体也可能继承这个工具。 | 确认意图校验放在哪一层、子智能体该不该继承。分开核对工具可见、请求发出和实际费用。 |
+| 2026-12-26 | 参照已知模型填 | [连接详情](../../apps/desktop/src/renderer/components/settings/models/ConnectionDetailPage.tsx)给目录里没有的模型填上下文和价格时，只能参照各连接里已经有的目录模型。界面层读不到整份[模型目录](../design-docs/model-context/agent-model-catalog-and-usage-cost.md)。 | 确认要不要给界面层加一个读目录的接口，让用户能从整份目录里挑；定下来之前保持现状。 |
 
 ## 前端设计 token 遗留
 

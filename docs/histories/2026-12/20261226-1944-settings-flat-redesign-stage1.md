@@ -26,7 +26,7 @@
 
 原来每个分组是一个带描边的圆角盒子，模型卡片又是盒子里的盒子，展开后还有「显示更多」一层，页面上到处是框。对标 Claude Code 和 Cursor：分组只靠小标题和细线，带描边的只剩按钮和正在输入的输入框。模型改成表以后，上下文和价格不用展开就能比；自定义模型最常缺的是上下文长度，所以把它放在属性第一行并给常用值。
 
-整件事只开一个 PR、一个功能一个 commit，是用户的要求。计划在 `docs/exec-plans/active/settings-flat-redesign.md`，其余页面（工具、搜索、Agent 服务器、自进化、外观、渠道、归档、资源占用、更新、统计）在同一个分支上接着做。
+整件事只开一个 PR、一个功能一个 commit，是用户的要求。其余页面（工具、搜索、Agent 服务器、自进化、外观、渠道、归档、资源占用、更新、统计）在同一个分支上接着做。
 
 ### Unverified & Leftovers（未验证与遗留）
 
@@ -37,8 +37,8 @@
   - 本机有 4 个 renderer 测试文件因为 `@actspace/session-journal` 等工作区包没构建而加载失败，和这次改动无关，没有处理。
   - `test:a11y` 里 `settings` 场景通过；`long-session-480` 两个场景在这台 macOS 上报 `scrollable-region-focusable` 超基线，`main` 上同样如此，和这次改动无关。
 - **遗留**：
-  - 「参照已知模型填」只能列出各连接里已经有的目录模型，因为 renderer 没有读整份目录的接口。要列全得加一个接口，记在执行计划的决策记录里，等后面几个阶段一起定。
-  - 其余设置页还没按新样子逐页过，目前只是跟着基础件变了外观，见执行计划的 F–I。
+  - 「参照已知模型填」只能列出各连接里已经有的目录模型，因为 renderer 没有读整份目录的接口。要列全得加一个接口，后来登记到了技术债表。
+  - 其余设置页还没按新样子逐页过，目前只是跟着基础件变了外观，第二阶段处理。
 
 ### 📁 Files Modified
 
@@ -52,5 +52,5 @@
 - `apps/desktop/src/renderer/test/model-settings.test.tsx`、`model-view.test.ts`、`settings-page.test.tsx`
 - `docs/design-docs/frontend/front-设置页规范.md`、`front-组件与交互模式规范.md`、`front-视觉token规范.md`、`front-聊天输入框规范.md`
 - `docs/design-docs/execution-safety/agent-tool-permission-model.md`、`docs/design-docs/collaboration/agent-subagent-runtime.md`
-- `docs/exec-plans/active/settings-flat-redesign.md`、`docs/exec-plans/README.md`
+- `docs/exec-plans/README.md`（执行计划做完后已删除）
 - `scripts/native-button-baseline.json`、`scripts/spacing-literal-baseline.json`
