@@ -672,7 +672,9 @@ describe("heavy command queue", () => {
       expect(result.status, result.summary).toBe("completed");
       expect(events).toEqual(["admit printf $$", "started", "ended"]);
       // The gate measures this pid's process tree, so it has to be the shell that ran the command.
-      expect(modelText(result)).toContain(`\n\n${pids[0]}`);
+      // Git Bash on Windows prints its own MSYS pid for `$$`, which is not the Windows pid; the queue is off there anyway.
+      expect(pids).toHaveLength(1);
+      if (process.platform !== "win32") expect(modelText(result)).toContain(`\n\n${pids[0]}`);
       expect(modelText(result)).not.toContain("before starting");
     } finally { await bash.dispose(); }
   }, commandTestTimeout);
