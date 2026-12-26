@@ -60,8 +60,9 @@ export function sortLevels(levels: Iterable<ThinkingLevel>): ThinkingLevel[] {
 
 export function formatTokens(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1))}M`;
-  return `${Math.round(value / 1000)}K`;
+  // 目录里常见 131072、163840 这类 1024 的整数倍，和展开区的输入框（formatTokenInput）一样写成 128K、160K，表里和展开区才是同一个数。
+  if (value >= 1_000_000) return `${Number((value / (value % 1_048_576 === 0 ? 1_048_576 : 1_000_000)).toFixed(1))}M`;
+  return `${Math.round(value / (value % 1024 === 0 && value % 1000 !== 0 ? 1024 : 1000))}K`;
 }
 
 export function formatPrice(value: number | null | undefined): string {

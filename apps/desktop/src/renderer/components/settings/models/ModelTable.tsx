@@ -66,8 +66,8 @@ export function ModelRow({ model, relay, open, flash, known, onToggle, onSave, o
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
             <FamilyMark model={model} />
-            <span className="whitespace-nowrap text-act-sm text-text-main max-[600px]:min-w-0 max-[600px]:truncate">{effective.label}</span>
-            {effective.label !== model.apiModel ? <span title={model.apiModel} className="min-w-0 truncate font-mono text-act-xxs text-text-subtle max-[600px]:hidden">{model.apiModel}</span> : null}
+            <span title={effective.label} className="min-w-0 truncate text-act-sm text-text-main">{effective.label}</span>
+            {effective.label !== model.apiModel ? <span title={model.apiModel} className="min-w-0 shrink-[999] truncate font-mono text-act-xxs text-text-subtle max-[600px]:hidden">{model.apiModel}</span> : null}
             {note ? <span className="shrink-0 whitespace-nowrap text-act-xxs text-text-faint">{note}</span> : null}
           </div>
           {summary ? <div className="hidden pl-6 text-act-xs tabular-nums text-text-faint max-[600px]:block">{summary}</div> : null}

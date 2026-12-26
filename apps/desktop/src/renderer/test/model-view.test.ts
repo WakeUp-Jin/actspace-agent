@@ -102,6 +102,10 @@ describe("model-view", () => {
     expect(formatTokens(200_000)).toBe("200K");
     expect(formatTokens(1_000_000)).toBe("1M");
     expect(formatTokens(1_048_576)).toBe("1M");
+    // 1024 的整数倍和展开区输入框写成同一个数。
+    expect(formatTokens(131_072)).toBe(formatTokenInput(131_072));
+    expect(formatTokens(163_840)).toBe("160K");
+    expect(formatTokens(163_000)).toBe("163K");
     expect(formatTokens(null)).toBe("—");
     expect(formatPrice(0.3)).toBe("$0.3");
     expect(formatPrice(null)).toBe("—");
