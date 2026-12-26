@@ -8,6 +8,7 @@ import type {
   WorkspaceOpenFileResult,
 } from "@actspace/shared";
 import type { DesktopRpc } from "./service";
+import type { FileOpenerStore } from "./file-openers";
 import { basename, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -61,6 +62,8 @@ export type FileApplicationsDeps = {
   run?: (file: string, args: string[]) => Promise<string>;
   openPath?: (path: string) => Promise<string>;
   showItemInFolder?: (path: string) => void;
+  /** 「打开方式」记忆；不传则不读不记。 */
+  openers?: FileOpenerStore;
 };
 
 type MacApplication = WorkspaceFileApplication & { bundle: string | null; version: string | null };
@@ -135,6 +138,12 @@ function compareVersions(left: string | null, right: string | null): number {
   return 0;
 }
 
+/** 先按路径找记住的应用；同一应用换了副本（自动更新等）时按显示名认。 */
+function findRemembered<T extends { id: string; name: string }>(apps: readonly T[], remembered: { id: string; name: string } | undefined): T | undefined {
+  if (!remembered) return undefined;
+  return apps.find((app) => app.id === remembered.id) ?? apps.find((app) => app.name === remembered.name);
+}
+
 export async function listWorkspaceFileApplications(
   input: WorkspaceFileApplicationsInput,
   deps: FileApplicationsDeps = {},
@@ -150,6 +159,14 @@ export async function listWorkspaceFileApplications(
   } catch {
     return { applications: [], error: "query_failed" };
   }
+}
+
+/** 文件菜单「打开方式」用：关联应用（去重、带图标），`current` 是单击时会用的那个。非 macOS 返回空。 */
+export async function listOpenWithChoices(path: string, deps: FileApplicationsDeps = {}): Promise<Array<WorkspaceFileApplication & { current: boolean }>> {
+  if ((deps.platform ?? process.platform) !== "darwin") return [];
+  const apps = dedupeMacApplications(await queryMacApplications(path, true, deps));
+  const current = findRemembered(apps, await deps.openers?.get(path)) ?? apps.find((app) => app.default);
+  return apps.map((app) => ({ ...app, current: app === current }));
 }
 
 export async function openWorkspaceFile(
@@ -173,19 +190,27 @@ export async function openResolvedFile(
       (deps.showItemInFolder ?? shell.showItemInFolder)(path);
       return { ok: true };
     }
+    const mac = (deps.platform ?? process.platform) === "darwin";
     if (!input.applicationId) {
+      const remembered = mac ? await deps.openers?.get(path) : undefined;
+      // 记住的应用不再关联这个文件时退回系统默认。
+      const app = remembered ? findRemembered(await queryMacApplications(path, false, deps), remembered) : undefined;
+      if (app) {
+        await (deps.run ?? runCommand)("/usr/bin/open", ["-a", app.id, path]);
+        return { ok: true };
+      }
       const error = await (deps.openPath ?? shell.openPath)(path);
       // 实测（2026-11-01，macOS）：没有关联应用的扩展名会让 shell.openPath 返回 "Failed to open path"，
       // 系统不会自己弹框；目标已由调用方确认存在，所以这个错误串按“没有可用应用”处理。
       return error ? { ok: false, error: "no_application", message: error } : { ok: true };
     }
     // 应用 id 来自 renderer，只接受当前仍关联到这个文件的应用（含去重前的全部副本）。
-    if ((deps.platform ?? process.platform) !== "darwin") return { ok: false, error: "not_registered", message: "Choosing an application is only available on macOS." };
-    const registered = await queryMacApplications(path, false, deps);
-    if (!registered.some((app) => app.id === input.applicationId)) {
-      return { ok: false, error: "not_registered", message: "Application is not registered for this file." };
-    }
-    await (deps.run ?? runCommand)("/usr/bin/open", ["-a", input.applicationId, path]);
+    if (!mac) return { ok: false, error: "not_registered", message: "Choosing an application is only available on macOS." };
+    const chosen = (await queryMacApplications(path, false, deps)).find((app) => app.id === input.applicationId);
+    if (!chosen) return { ok: false, error: "not_registered", message: "Application is not registered for this file." };
+    await (deps.run ?? runCommand)("/usr/bin/open", ["-a", chosen.id, path]);
+    // 记不住不影响这次打开。
+    await deps.openers?.remember(path, chosen.default ? null : chosen).catch((error) => console.error("[file-openers] save failed", error));
     return { ok: true };
   } catch (error) {
     return { ok: false, error: "open_failed", message: error instanceof Error ? error.message.slice(0, 500) : String(error) };

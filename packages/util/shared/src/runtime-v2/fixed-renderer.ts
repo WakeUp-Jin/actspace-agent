@@ -22,6 +22,8 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   statWorkspaceFile: "runtime-v2:fixed-renderer:stat-workspace-file",
   writeWorkspaceMarkdownFile: "runtime-v2:fixed-renderer:write-workspace-markdown-file",
   listWorkspaceFileApplications: "runtime-v2:fixed-renderer:list-workspace-file-applications",
+  listFileOpeners: "runtime-v2:fixed-renderer:list-file-openers",
+  fileOpenersChanged: "runtime-v2:fixed-renderer:file-openers-changed",
   openWorkspaceFile: "runtime-v2:fixed-renderer:open-workspace-file",
   readSessionArtifact: "runtime-v2:fixed-renderer:read-session-artifact",
   showArtifactContextMenu: "runtime-v2:fixed-renderer:show-artifact-context-menu",

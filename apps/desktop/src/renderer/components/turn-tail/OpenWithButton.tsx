@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 /**
  * 交付卡右侧的「用应用打开」分体按钮：左半边用首选应用打开，右半边的下拉列出全部关联应用，最后一项是「显示文件位置」。
  * 移植自 DeepSeek Harness `ui-open-in-app/client/OpenTargetButton.tsx`。
- * 首选应用 = 系统默认，没有默认标记时取列表第一个；一个关联应用都没有时，主按钮改为「显示文件位置」。
+ * 首选应用 = 记住的打开方式，其次系统默认，没有默认标记时取列表第一个；一个关联应用都没有时，主按钮改为「显示文件位置」。
  * 只有 macOS 能列出关联应用；其他平台主按钮用系统默认应用打开。
  */
 
@@ -19,8 +19,10 @@ const SPLIT_CLASS = "inline-flex h-6 flex-none items-stretch overflow-hidden rou
 const HALF_CLASS =
   "inline-flex items-center justify-center border-0 bg-transparent text-act-xxs leading-4 whitespace-nowrap enabled:hover:bg-hover-overlay focus-visible:bg-hover-overlay focus-visible:outline-none disabled:cursor-default";
 
-export function OpenWithButton({ applications, failed, loading, pending, chooseApplication, onAction, onRefresh }: {
+export function OpenWithButton({ applications, rememberedApp, failed, loading, pending, chooseApplication, onAction, onRefresh }: {
   applications: readonly WorkspaceFileApplication[];
+  /** 这个扩展名记住的应用。 */
+  rememberedApp?: { id: string; name: string };
   failed: boolean;
   loading: boolean;
   /** 上一次操作还没返回，两半都暂停点击。 */
@@ -31,7 +33,9 @@ export function OpenWithButton({ applications, failed, loading, pending, chooseA
   onRefresh: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const preferred = applications.find((app) => app.default) ?? applications[0];
+  // 同一应用换了副本时路径对不上，按显示名认。
+  const remembered = rememberedApp && (applications.find((app) => app.id === rememberedApp.id) ?? applications.find((app) => app.name === rememberedApp.name));
+  const preferred = remembered ?? applications.find((app) => app.default) ?? applications[0];
   const disabled = pending || (chooseApplication && loading);
   const revealDefault = chooseApplication && !preferred && !loading;
   const primaryLabel = !chooseApplication ? "用默认应用打开" : preferred ? `用 ${preferred.name} 打开` : "显示文件位置";
@@ -39,7 +43,7 @@ export function OpenWithButton({ applications, failed, loading, pending, chooseA
   function primary() {
     if (revealDefault) onAction({ kind: "reveal" });
     // 系统默认标记是尽力而为；没有标记时直接打开按钮上写的那个应用，不让系统再挑一次。
-    else if (preferred && !preferred.default) onAction({ kind: "application", id: preferred.id });
+    else if (preferred && !preferred.default && !remembered) onAction({ kind: "application", id: preferred.id });
     else onAction({ kind: "default" });
   }
 

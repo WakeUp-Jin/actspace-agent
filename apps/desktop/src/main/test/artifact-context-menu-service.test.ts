@@ -92,8 +92,8 @@ describe("artifact context menu service", () => {
       size: 6,
     });
 
-    expect(imageLabels).toContain("Copy image");
-    expect(fileMenu.map((item) => item.label)).toContain("Copy file contents");
+    expect(imageLabels).toContain("复制图片");
+    expect(fileMenu.map((item) => item.label)).toContain("复制文件内容");
     const label = process.platform === "darwin" ? "在 Finder 中显示" : process.platform === "win32" ? "在文件资源管理器中显示" : "在文件管理器中显示";
     const reveal = fileMenu.find((item) => item.label === label);
     expect(reveal).toBeDefined();
