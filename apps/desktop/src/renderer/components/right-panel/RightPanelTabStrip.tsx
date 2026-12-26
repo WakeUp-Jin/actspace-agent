@@ -140,7 +140,7 @@ export function RightPanelTabStrip({
               key={tab.id}
               ref={isActive ? activeRef : undefined}
               data-tab-id={tab.id}
-              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS, tab.floatingClose && "relative pl-3.5 pr-4")}
+              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS, tab.floatingClose && "relative pl-2.5 pr-3")}
             >
               {tab.icon ? <span className="-mr-1 inline-flex shrink-0 items-center text-text-faint">{tab.icon}</span> : null}
               <button
