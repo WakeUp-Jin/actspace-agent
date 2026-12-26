@@ -131,6 +131,7 @@ Tool Runtime PermissionEngine <--- Session Permission Projection
 Host 在 `actspace.host-writable-roots` 登记工作区外的可写目录。文件工具按真实路径和访问类型查询，写入和删除 `.git` 仍然硬拒绝。
 
 - 脚本临时目录按会话授权，仅当前会话的 `tmp/scripts/<sessionId>/` 及其内部真实路径可免范围审批读写，删除仍询问。`agent_fork` 委派共用父目录，普通委派独立。见[脚本执行](../tool-system/agent-script-execution.md)。
+- Space 的协调 Agent 读写它自己 Space 的指令文件（`spaces/<spaceId>/AGENTS.md`）免范围审批，删除仍询问。只认这一个文件的真实路径，不含 Space 目录里别的文件；成员、子智能体、已归档的 Space 不放行。见 [Space 与协调 Agent](../多智能体协作/agent-space-V1-03-Space与协调Agent.md) 第 2.1 节。
 - `plugin-manager` 用 `HostWritableRoots.add(worktree, { sessionId, allowDelete: true, pluginRepo: repo })` 登记一次改动。文件工具可读写、删除该 worktree 的文件。`pluginRepo` 只供 Bash 使用，不向文件工具开放仓库写入。
 - Bash 用当前会话编号查 `pluginEdits(sessionId)`。登记的仓库和 worktree 可以作为工作目录，命令照常审批。授权前缀限定在对应的真实根目录。执行前重新核对登记，别的会话不能借用。
 - 评估期间保留登记。上线、拒绝、放弃时 `remove(worktree)`，终止带有该授权的命令。最后一个登记撤销后，该会话不能再以插件仓库为工作目录。

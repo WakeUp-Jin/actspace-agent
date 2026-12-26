@@ -94,7 +94,7 @@ Agent Loop 在每个 Step 开始时根据当前注册、开关和作用域生成
 规则与 Skill 的加载边界：
 
 - Agent 和 Plan 模式读两条规则链，全局在前、项目在后：全局链是 `<主目录>/AGENTS.md` 和 `~/.agents/AGENTS.md`；项目链从工作区所在 git 根读到工作区目录，每层读 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md`，内容相同的只留一份，每条链合计最多 64 KB，超出后后面的文件不读；提示放在 `RuntimePromptSource.notices`，目前界面上没有展示位置，看不到。不读 `~/.claude/CLAUDE.md`。每个文件是一个独立的上下文来源。具体规则见[目录布局设计](../core-directory-layout.md)第 5 节。不在读文件或编辑文件之后再去发现更深层目录的规则，那属于[渐进式披露](agent-progressive-disclosure.md)。
-- 会话属于某个 Space 时（本机的协调 Agent 和本机成员），全局链之后、项目链之前多一条规则 `host/space-instructions`：这个 Space 的指令，文件是 `<主目录>/spaces/<spaceId>/AGENTS.md`。它和别的规则文件是同一种上下文：同一个来源（`context-rules`）、同样的段结构和 `provenance.path`，所以轨迹和上下文面板不用为它另做展示。内容不从磁盘读：Host 的 prompt port 收到会话 id，向 Space 服务要内存里的那份，再用 `withSpaceInstructions` 插进规则列表；空内容或和别的规则重复时不加。服务器成员和外部引擎成员没有这条规则，它们的指令随 Space 信息发过去，见 [Space 与协调 Agent](../多智能体协作/agent-space-V1-03-Space与协调Agent.md) 第 2.1 节。
+- 会话属于某个 Space 时（本机的协调 Agent 和本机成员），全局链之后、项目链之前多一条规则 `host/space-instructions`：这个 Space 的指令，文件是 `<主目录>/spaces/<spaceId>/AGENTS.md`。它和别的规则文件是同一种上下文：同一个来源（`context-rules`）、同样的段结构和 `provenance.path`，所以轨迹和上下文面板不用为它另做展示。Host 的 prompt port 收到会话 id，先让 Space 服务重读这个文件（有界读取，读不出来时这一轮和别的规则文件读不出来一样报错），再取内容，用 `withSpaceInstructions` 插进规则列表；空内容或和别的规则重复时不加。服务器成员和外部引擎成员没有这条规则，它们的指令随 Space 信息发过去，见 [Space 与协调 Agent](../多智能体协作/agent-space-V1-03-Space与协调Agent.md) 第 2.1 节。
 - Chat 模式只带全局链和 Space 指令，不带项目规则、Skill、工作区事实和脚本说明。
 - 每个新 Turn 重新读一次，不监听文件。Turn 中途改了规则，下一个 Turn 生效。
 
