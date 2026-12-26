@@ -57,6 +57,12 @@ export function ModelRow({ model, relay, open, flash, known, onToggle, onSave, o
   const panelId = `model-row-${model.key}`;
   const change: FieldsChange = (field, value) => onSave(withOverride(model.overrides, field, value));
   const suggestion = effective.catalog && !effective.catalog.exact ? effective.catalog : null;
+  // 相近的目录模型就是它本身的另一个版本，名字跟着目录走；参照的是另一个模型，只借上下文、价格和能力，名字留着自己的。
+  const refer = (apiModel: string) => onSave({ ...withOverride(model.overrides, "canonical", apiModel), label: effective.label });
+  const unrefer = () => {
+    const next = withOverride(model.overrides, "canonical", undefined);
+    onSave(next?.label === model.apiModel ? withOverride(next, "label", undefined) : next);
+  };
   const summary = modelRowSummary(effective);
 
   return (
@@ -97,14 +103,14 @@ export function ModelRow({ model, relay, open, flash, known, onToggle, onSave, o
               </span>
               {suggestion
                 ? <Button size="xs" onClick={() => change("canonical", suggestion.apiModel)}>按 {suggestion.name} 填</Button>
-                : <ReferenceMenu known={known} onPick={(apiModel) => change("canonical", apiModel)} />}
+                : <ReferenceMenu known={known} onPick={refer} />}
             </div>
           ) : null}
-          <ModelProps relay={relay} effective={effective} onChange={change} />
+          <ModelProps relay={relay} effective={effective} apiModel={model.apiModel} onChange={change} />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Button variant="danger" size="xs" aria-label={`移除 ${effective.label}`} onClick={onRemove}>移除模型</Button>
             {effective.aliased && effective.catalog ? (
-              <Button variant="ghost" size="xs" onClick={() => change("canonical", undefined)}>不按 {effective.catalog.name} 填</Button>
+              <Button variant="ghost" size="xs" onClick={unrefer}>不按 {effective.catalog.name} 填</Button>
             ) : null}
           </div>
         </div>

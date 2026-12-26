@@ -272,6 +272,20 @@ describe("设置 › 模型", () => {
     expect(await screen.findByRole("button", { name: "不按 Claude Sonnet 4.5 填" })).toBeInTheDocument();
   });
 
+  it("参照已知模型填：借上下文和价格，名字留着自己的；不按它填时一并还原", async () => {
+    await openConnection(/^Claude 中转/);
+    await userEvent.click(screen.getByRole("button", { name: "展开 qwen3-coder-plus" }));
+    expect(screen.getByText(/目录里没有这个模型/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "参照已知模型填" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Claude Haiku 4.5" }));
+    await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("qwen3-coder-plus"), overrides: { canonical: "claude-haiku-4-5", label: "qwen3-coder-plus" } }));
+    expect(await screen.findByRole("button", { name: "收起 qwen3-coder-plus" })).toBeInTheDocument();
+    expect(screen.getByText("按 Claude Haiku 4.5 填")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "恢复显示名称" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "不按 Claude Haiku 4.5 填" }));
+    await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("qwen3-coder-plus"), overrides: null }));
+  });
+
   it("移除模型：展开后才有移除；原位给撤销，撤销后不调用移除；关掉撤销条才真正移除", async () => {
     await openConnection(/^Claude 中转/);
     expect(screen.queryByRole("button", { name: "移除 Claude Sonnet 4.5" })).not.toBeInTheDocument();

@@ -26,9 +26,16 @@ export type FieldsChange = <K extends keyof ModelOverrides>(field: K, value: Mod
  * 一个模型的全部属性，一行一项：上下文长度、显示名称、最大输出、思考、速度、图片输入、价格。
  * 每项改完就交给 onChange；值从 effective 读，保存后跟着新的有效值刷新。模型行展开和「添加模型 ID」共用。
  */
-export function ModelProps({ effective, relay, hideLabel = false, onChange }: { effective: EffectiveModel; relay: boolean; hideLabel?: boolean; onChange: FieldsChange }) {
+export function ModelProps({ effective, relay, apiModel, hideLabel = false, onChange }: {
+  effective: EffectiveModel;
+  relay: boolean;
+  /** 模型自己的 id。显示名称就是它时不算「已修改」。 */
+  apiModel?: string;
+  hideLabel?: boolean;
+  onChange: FieldsChange;
+}) {
   const { thinking, speed } = effective;
-  const restore = (field: FieldKey) => canRestore(effective, field) ? () => onChange(field, undefined) : undefined;
+  const restore = (field: FieldKey) => canRestore(effective, field) && !(field === "label" && effective.label === apiModel) ? () => onChange(field, undefined) : undefined;
   const scaled = effective.ratesScaled && effective.multiplier !== 1 ? `已 ×${formatMultiplier(effective.multiplier)}` : "";
   const images = canSeeImages(effective);
 

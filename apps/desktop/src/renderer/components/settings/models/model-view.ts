@@ -266,8 +266,16 @@ const FAMILY_LOGOS: readonly [RegExp, ProviderLogoKey][] = [
   [/^(mistral|codestral|devstral)/, "mistral"],
 ];
 
-/** 模型家族 mark：按目录 id（没有就按原始 id）前缀认，认不出返回 null。 */
+/**
+ * 模型家族 mark：先按模型自己的 id 前缀认，认不出再按目录 id，都认不出返回 null。
+ * 自己的 id 优先：参照另一个模型填属性时（qwen 参照 DeepSeek），mark 还是它自己家的。
+ */
 export function familyLogo(model: { apiModel: string; effective: EffectiveModel }): ProviderLogoKey | null {
-  const id = (model.effective.catalog?.exact ? model.effective.catalog.apiModel : model.apiModel).split("/").pop()!.toLowerCase();
-  return FAMILY_LOGOS.find(([pattern]) => pattern.test(id))?.[1] ?? null;
+  const ids = [model.apiModel, ...(model.effective.catalog?.exact ? [model.effective.catalog.apiModel] : [])];
+  for (const raw of ids) {
+    const id = raw.split("/").pop()!.toLowerCase();
+    const logo = FAMILY_LOGOS.find(([pattern]) => pattern.test(id))?.[1];
+    if (logo) return logo;
+  }
+  return null;
 }

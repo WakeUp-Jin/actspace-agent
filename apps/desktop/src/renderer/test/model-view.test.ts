@@ -259,5 +259,7 @@ describe("model-view", () => {
     expect(familyLogo({ apiModel: "openrouter/deepseek/deepseek-chat", effective: UNKNOWN })).toBe("deepseek");
     expect(familyLogo({ apiModel: "gpt-5", effective: UNKNOWN })).toBe("openai");
     expect(familyLogo({ apiModel: "llama-3", effective: UNKNOWN })).toBeNull();
+    // 参照另一家的模型填属性，mark 还是自己家的。
+    expect(familyLogo({ apiModel: "qwen-local-7b", effective: effective() })).toBe("alibaba");
   });
 });
