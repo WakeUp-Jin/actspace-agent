@@ -11,5 +11,5 @@ catalog:
   # 要和 vitest 写同一个版本：它对 vitest 的 peer 依赖是写死的版本号。
   "@vitest/coverage-v8": ^5.1.2
   typescript: ^5.8.3
-  vite: ^7.3.7
+  vite: ^8.4.5
   vitest: ^5.1.2
