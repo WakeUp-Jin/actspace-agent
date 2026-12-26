@@ -10,6 +10,8 @@ export const DIVIDER_GAP_MS = 30 * 60_000;
 const FAR_FUTURE_MS = Date.UTC(3000, 0, 1);
 /** 一段里的来往超过这么多条才收成一行；最后一段还没汇报时留最新的这么多条。 */
 export const FOLD_KEEP = 3;
+/** 已经汇报完的一段，来往超过这么多条就收成一行。 */
+export const FOLD_OVER = 2;
 /** 旧会话或详情延后加载时没有编号，按时间认 Space 记录的最大差距。 */
 const MATCH_WINDOW_MS = 60_000;
 
@@ -21,7 +23,7 @@ type Base = { readonly key: string; readonly at: string };
 type InTurn = Base & { readonly turnId: string };
 
 export type PromptItem = InTurn & { readonly kind: "prompt"; readonly turn: ConversationTurn };
-export type ProcessItem = InTurn & { readonly kind: "process"; readonly message: MessageBlock; readonly active: boolean };
+export type ProcessItem = InTurn & { readonly kind: "process"; readonly message: MessageBlock; readonly active: boolean; /** 汇报完的收尾话，「均衡」不画。 */ readonly closing?: true };
 export type ReportItem = InTurn & {
   readonly kind: "report";
   readonly message: AssistantMessageBlock;
@@ -104,6 +106,20 @@ function fallbackReports(messages: readonly MessageBlock[], coordinator: boolean
   return found;
 }
 
+const isSpoken = (message: MessageBlock): boolean => message.kind === "assistant" || message.kind === "thinking";
+
+/** 最后一次 `report_to_user` 之后只剩文字和思考时，收尾的话从第几条开始；没汇报过、或后面又动了工具，返回 Infinity。 */
+function closingFrom(messages: readonly MessageBlock[]): number {
+  let index = messages.length - 1;
+  while (index >= 0) {
+    const message = messages[index] as MessageBlock;
+    if (isReportCall(message)) return index + 1;
+    if (!isSpoken(message) && !isHidden(message) && message.kind !== "error" && message.kind !== "background_notice") return Infinity;
+    index -= 1;
+  }
+  return Infinity;
+}
+
 type TurnOptions = { readonly active: boolean; readonly coordinator: boolean; readonly timeOf: (message: MessageBlock) => string; readonly after: string };
 
 export function turnEntries(turn: ConversationTurn, { active, coordinator, timeOf, after }: TurnOptions): TurnEntries {
@@ -123,10 +139,11 @@ export function turnEntries(turn: ConversationTurn, { active, coordinator, timeO
   const reported = reports.length > 0;
   const fallback = reported ? new Set<MessageBlock>() : fallbackReports(turn.messages, coordinator, active);
   const lastMessage = turn.messages.at(-1);
+  const closing = closingFrom(turn.messages);
   // 汇报来自工具结果，本身没有用量和分叉点：沿用这一轮模型回复的。
   const model = turn.messages.findLast((message): message is AssistantMessageBlock => message.kind === "assistant");
   const origin = { ...(model?.turnId ? { turnId: model.turnId } : {}), ...(model?.usage ? { usage: model.usage } : {}) };
-  for (const message of turn.messages) {
+  for (const [index, message] of turn.messages.entries()) {
     // 有提问的轮次，待办清单挂在提问卡片下面。
     if (isHidden(message) || (message.kind === "todo" && turn.user)) continue;
     // 汇报完又用普通文字复述一遍的，不再画第二次。
@@ -141,7 +158,7 @@ export function turnEntries(turn: ConversationTurn, { active, coordinator, timeO
     } else if (isStandalone(message)) {
       items.push({ ...base, kind: "block", message, active });
     } else {
-      const item: ProcessItem = { ...base, kind: "process", message, active };
+      const item: ProcessItem = { ...base, kind: "process", message, active, ...(index >= closing && isSpoken(message) ? { closing: true as const } : {}) };
       items.push(item);
       if (message.kind === "tool" && message.space) tools.push(item);
     }
@@ -480,8 +497,8 @@ const isWaiting = (item: FlatItem): boolean =>
 type Folded = FlatItem | ViewItem;
 
 /**
- * 「均衡」的协调 Agent 标签：两段汇报之间的来往超过 3 条，整段收成一行。汇报、你说的话、成员加入、派活、待处理的卡
- * 和单独占位的块会断开。最后一段还没有汇报时，最新 3 条来往和它们之后的过程留在外面。
+ * 「均衡」的协调 Agent 标签：两段汇报之间的来往超过 2 条，整段收成一行。汇报、你说的话、成员加入、派活、待处理的卡
+ * 和单独占位的块会断开。最后一段还没有汇报时，超过 3 条才收，最新 3 条来往和它们之后的过程留在外面。
  */
 function foldTraffic(items: readonly FlatItem[], unsent: (item: TrafficItem) => boolean): Folded[] {
   const result: Folded[] = [];
@@ -490,7 +507,7 @@ function foldTraffic(items: readonly FlatItem[], unsent: (item: TrafficItem) => 
   let tails: FlatItem[] = [];
   const close = (open: boolean) => {
     const traffic = segment.reduce((count, item) => count + (item.kind === "traffic" ? 1 : 0), 0);
-    if (traffic <= FOLD_KEEP) result.push(...segment);
+    if (traffic <= (open ? FOLD_KEEP : FOLD_OVER)) result.push(...segment);
     else if (!open) result.push(foldOf(segment, unsent));
     else {
       let cut = segment.length;
@@ -651,7 +668,7 @@ export function buildStream(input: {
   const flat = mergeFlat(input.turns, input.events, input.replaced);
   const collapsed: readonly Folded[] = input.mode === "detailed"
     ? flat
-    : input.coordinator ? groupProcess(foldTraffic(flat, input.unsent)) : foldRunning(collapseWorked(flat, input.turns), input.turns);
+    : input.coordinator ? groupProcess(foldTraffic(flat.filter((item) => item.kind !== "process" || !item.closing), input.unsent)) : foldRunning(collapseWorked(flat, input.turns), input.turns);
   return withDividers(groupRows(collapsed));
 }
 

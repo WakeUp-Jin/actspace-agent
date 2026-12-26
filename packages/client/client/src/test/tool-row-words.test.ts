@@ -45,6 +45,15 @@ describe("history rows stay Chinese when the stored summary is English", () => {
   });
 });
 
+describe("background task tools", () => {
+  it.each([["task_output", "查看后台输出"], ["task_list", "查看后台任务"], ["task_stop", "停止后台任务"]])("%s shows only a Chinese title; a failure keeps its reason", (name, title) => {
+    const call = { args: { taskId: "bash_1" } };
+    const body = { summary: "Background task running", modelOutput: [{ type: "text", text: "task_id: bash_1" }] };
+    expect(toolPreview(name, undefined, { status: "completed", ...body }, call, undefined, "s", "run")).toMatchObject({ kind: "generic", title, content: "" });
+    expect(toolPreview(name, undefined, { status: "failed", summary: "Task not found", failure: { message: "Task not found" } }, call, undefined, "s", "run")).toMatchObject({ title, content: "Task not found" });
+  });
+});
+
 describe("space fields", () => {
   const cases = [
     ["report_to_user", { text: LONG }, [], { tool: "report_to_user", text: LONG }],

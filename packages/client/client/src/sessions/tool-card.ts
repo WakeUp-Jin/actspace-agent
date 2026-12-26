@@ -127,7 +127,7 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
     const filePath = displayPath(string(record(detailValue(data, "result")).path) ?? string(args.path) ?? "");
     return { kind: "delete", filePath, displayText: deleteRowText(filePath, rowStatus), status: fileStatus };
   }
-  // bash_output / bash_kill only exist in history; task_* tools render as generic rows.
+  // bash_output / bash_kill only exist in history; task_* tools render as title-only generic rows.
   if (localName === "bash" || localName === "pwsh" || localName === "bash_output" || localName === "bash_kill") {
     // Summary is diagnostic detail, never the title of a compact tool row.
     // Missing environment/exit facts stay unknown; do not parse them from prose.
@@ -165,9 +165,13 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   // Space 工具（派活、看板、发消息…）的结果是给模型看的 JSON，行里只写标题；失败时才带原因。
   const spaceTool = SPACE_TOOL_NAMES.has(localName);
   const space = spaceFields(localName, args, data);
-  const content = spaceTool ? failed ? errorMessage ?? (output || summary) : "" : titleOnly ? errorMessage ?? "" : [toolName === "send_message" ? string(args.message) : undefined, summary, output, errorMessage].filter(Boolean).join("\n\n");
-  return { kind: "generic", title: subagentTitle ?? (localName === "send_file" ? sendFileTitle(args, terminal && !failed ? record(detailValue(data, "result")).size : undefined, describeAgent) : undefined) ?? (spaceTool ? spaceToolTitle(localName, args, terminal && !failed ? record(detailValue(data, "result")) : {}, describeAgent) : undefined) ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}), ...(space ? { space } : {}) };
+  // 后台任务工具的结果是给模型看的英文快照，同样只写标题。
+  const taskTool = BACKGROUND_TASK_TOOLS.has(localName);
+  const content = spaceTool || (taskTool && !subagentTitle) ? failed ? errorMessage ?? (output || summary) : "" : titleOnly ? errorMessage ?? "" : [toolName === "send_message" ? string(args.message) : undefined, summary, output, errorMessage].filter(Boolean).join("\n\n");
+  return { kind: "generic", title: subagentTitle ?? (localName === "send_file" ? sendFileTitle(args, terminal && !failed ? record(detailValue(data, "result")).size : undefined, describeAgent) : undefined) ?? (spaceTool ? spaceToolTitle(localName, args, terminal && !failed ? record(detailValue(data, "result")) : {}, describeAgent) : undefined) ?? (taskTool ? TOOL_VERBS[localName] : undefined) ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}), ...(space ? { space } : {}) };
 }
+
+const BACKGROUND_TASK_TOOLS: ReadonlySet<string> = new Set(["task_list", "task_output", "task_stop"]);
 
 /** 参数原文要带到界面上的 Space 工具。 */
 const SPACE_TEXT_TOOLS: ReadonlySet<string> = new Set(["report_to_user", "message_agents", "reply_external"]);
@@ -191,7 +195,7 @@ const SUBAGENT_SPAWN_TOOLS: Readonly<Record<string, SubagentKind>> = Object.free
 
 function firstLine(value: string | null): string | null { return value?.split(/\r?\n/).find((line) => line.trim())?.trim() || null; }
 
-/** `task_stop` on a subagent (its task id is the agent id) reads like the old stop row; on a Bash task it stays generic. */
+/** `task_stop` on a subagent (its task id is the agent id) reads like the old stop row; on a Bash task it is 「停止后台任务」. */
 function stoppedAgent(toolName: string, args: EventRecord, describe: ((agentId: string) => string | undefined) | undefined): string | null {
   const taskId = toolName === "task_stop" ? string(args.taskId) : null;
   return taskId && describe?.(taskId) !== undefined ? taskId : null;
