@@ -29,6 +29,7 @@
 - **合并旧的「说明」**：删掉名字菜单的说明弹窗（`SpaceInstructionsDialog.tsx`）和设置页「基本」里的说明文本框；名字菜单的「指令」改成展开右栏并切到这个标签；新建弹窗的字段改名「指令」。
 - **前缀进程测试改了一处预期**（`scripts/test/host-prompt-cache-prefix-process.test.mjs`，登记在 `perf-guards.json`）：原来断言「改 Space 说明后协调 Agent 的系统提示词不变、新内容在用户消息里」。现在改 Space 指令等于改一份规则文件，断言变成：协调 Agent 的系统提示词在下一个 Turn 的第一个请求变一次、之后稳定，新内容只在系统提示词里出现一次、不在用户消息里；另外两条不属于这个 Space 的会话前缀不变。其余步骤（归档、取回、重启）照旧要求逐字节一致。
 - **发布记录**：`feature-release-notes.md` 12-26 加「新功能」一条。
+- **上下文面板的规则行**（`ContextEntryList.tsx`，在真实窗口里看到问题后改的）：Space 右栏宽度下，规则行原来显示成「actspace.context-rules AGENT…」，看不出是哪一份。现在 Space 指令行首写「Space 指令」，路径用浅色跟在后面；规则行不再显示来源 chip（所有规则都是同一个来源）。别的分类不变。
 - **轨迹**（`context-sections.ts`）：给 `host/space-instructions` 补了没有路径时的标题。有路径时和别的规则一样显示路径。
 
 ### 🧠 Design Intent (Why)
@@ -47,7 +48,9 @@
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- **未验证**：没有在真实 Electron 窗口和真实模型下走过。界面在浏览器 renderer 的 `?mock=space&pushes=off` 里看过（预览、源码、改动、保存、空状态、深色、1024 宽、名字菜单入口）；后端靠 `packages/core/runtime/src/space-e2e.test.ts`（真实 Host 启动，模型是脚本）。建议在 Electron 里：建一个 Space 写几条指令，让协调 Agent 派活，看成员是否照做，轨迹里是否有一行「规则 · …/spaces/<id>/AGENTS.md · 已加载」；改指令后再发一句，看是否变成「已更新」。服务器成员和外部引擎成员拿到的文字只有单测。
+- **已在真实 Electron 窗口里验过**（macOS VM，`pnpm dev:log`，单独的 `ACTSPACE_HOME`，界面经 Chrome 调试端口操作，截屏是系统截屏）：新建 Space 时写指令、右栏「指令」的预览和源码、未保存圆点、「还原」、⌘S 和「保存」、提示「指令已保存」、名字菜单「指令」、深色、空指令的占位文字、已归档只读；协调 Agent 和本机成员的出站请求里系统提示词带着指令，改后下一轮是新内容，没有指令的 Space 和普通会话不带；上下文面板「规则」里有这一项，展开是正文；退出重启后内容还在，手改的 `AGENTS.md` 重启后生效，把正文放回 `space.json` 并删掉文件后启动会重新生成文件；Journal 里改过一次指令的会话有两条 `request/system-prompt`。
+- **未验证**：模型是本机的假模型服务（OpenAI 兼容接口，只回报系统提示词里有没有 Space 指令），所以「真实模型会不会照着做」没有验。协调 Agent 用 `message_agents` 派活的路径没有在窗口里走（直接在成员标签里对成员说话验的）。服务器成员和外部引擎成员拿到的文字只有单测。
+- **未验证**：轨迹视图。Space 里现在没有打开轨迹的入口（上下文面板的「在轨迹中打开」在 Space 里点了没有反应，这次没有动），这一行的显示只有 `trajectory-context-sections.test.ts`。
 - **未验证**：本机（macOS VM）跑 `pnpm test:changed` 时有两条和这次改动无关的失败：`@actspace/context-background-tasks` 的 `source.test.ts` 断言里写死了 UTC 日期，VM 时区是 -07:00（`TZ=UTC` 下通过）；`@actspace/sandbox` 的 `process-priority.test.ts` 在并行负载下偶发一次，单跑通过。都没有改。
 - **未验证**：右栏多了一个标签，`test:visual` 的截图基线只认 Linux x64，本机（macOS）跑不了，由 CI 比对；目前的截图场景都不开 Space 右栏，预计不受影响。
 - **遗留**：官网截图 `home/space-team.png`（首页和文档 Space 在用）里右栏还是五个标签。这张图要在 Linux 上按固定字体别名拍，这次没有重拍，已记进 `apps/site/SCREENSHOTS.md` 的建议重拍列表。
@@ -93,6 +96,8 @@
 - `apps/desktop/src/renderer/components/markdown-editor/core/layer-bridge.ts`
 - `apps/desktop/src/renderer/styles/markdown-editor.css`
 - `apps/desktop/src/renderer/trajectory/context-sections.ts`
+- `apps/desktop/src/renderer/components/right-panel/context/ContextEntryList.tsx`
+- `apps/desktop/src/renderer/test/context-entry-list-rules.test.tsx`
 - `apps/desktop/src/renderer/mock/space-handlers.ts`
 - `apps/desktop/src/renderer/mock/space-fixture.ts`
 - `apps/desktop/src/renderer/test/space-instructions-panel.test.tsx`
