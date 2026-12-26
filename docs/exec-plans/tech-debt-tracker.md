@@ -41,7 +41,7 @@
 | 2026-12-23 | 估算来源 | [模型目录](../design-docs/model-context/agent-model-catalog-and-usage-cost.md)可跨商选同名价格。手动添加会预填近似项，与原定的同商、同区和主动确认要求有出入。 | 确认跨商选价和近似项的默认行为，覆盖同名、日期变体、区域和中转场景。 |
 | 2026-12-23 | 统计悬浮卡 | [明细](../../apps/desktop/src/renderer/components/usage/usage-stats-model.ts)把 CNY 快照的原始单价和估算分项直接标成美元，合计已折算。缺快照的历史费用也可能被标作服务商返回。 | 用 CNY 快照和缺来源的历史非零记录核对单价、分项、合计与来源，统一币种和来源提示。 |
 | 2026-12-23 | 移除模型后的默认项 | [设置合并](../../packages/llm/llm-service/src/model-settings.ts)能把其他连接上首个已启用的模型写成默认项，未做完整可用性检查，撤销提示却让用户重新选择。 | 确认自动改选是否符合预期，统一[用途规则](../design-docs/model-context/agent-multi-provider-llm.md)、界面提示与测试。覆盖删除、撤销和无可用模型。 |
-| 2026-12-23 | 连接详情 | [连接页](../../apps/desktop/src/renderer/components/settings/models/ConnectionDetailPage.tsx)以管理 Key 状态字段控制显隐，部分沿用 OpenRouter 兼容标识的模板也可能出现该行。Anthropic 未设缓存时下拉框显示 5 分钟，聊天请求可用 1 小时。 | 核对余额能力、缓存默认值、显式设置和实际请求，在界面区分跟随模式与固定时长。 |
+| 2026-12-23 | 连接详情 | [连接页](../../apps/desktop/src/renderer/components/settings/models/ConnectionDetailPage.tsx)里，Anthropic 未设缓存时下拉框显示 5 分钟，聊天请求可用 1 小时。 | 核对缓存默认值、显式设置和实际请求，在界面区分跟随模式与固定时长。 |
 | 2026-12-23 | 切换到容量未知的模型 | [上下文估算](../../packages/util/shared/src/context-estimate.ts)可能沿用上一模型的窗口，与当前模型事实和[面板](../design-docs/frontend/front-Context面板规范.md)显示有差异。 | 复查已知到未知的切换、恢复和压缩阈值，明确历史窗口能否沿用。 |
 | 2026-12-23 | 轻量任务 | [用途选择](../design-docs/model-context/agent-multi-provider-llm.md)不检查 Key。`utility` 无法解析时跟随服务默认项，可能把标题或摘要送至和当前主会话不同的服务商。 | 确认候选约束、回退目标和提示。用不同连接分别绑定会话、服务默认与轻量任务，验证停用、删除和缺凭据。 |
 | 2026-12-23 | 历史计量 | [统计读取](../../packages/util/shared/src/usage-cost.ts)会将有限负数截为零。Host 的 `configured` 价格快照也不区分手填、目录和服务商有效价。 | 覆盖无效历史费用、缺币种和可信零值。确认需要保留的价格来源和降级提示，不回写旧 Journal。 |
