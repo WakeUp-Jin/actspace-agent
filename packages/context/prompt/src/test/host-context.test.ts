@@ -9,7 +9,7 @@ import { createSelectedSkillContributor } from "../skills/contributor.js";
 import { AgentScope } from "@actspace/scope";
 import { RequestAssembler } from "../assembler.js";
 import { createCoreContributors } from "../core-contributors.js";
-import { RULE_CHAIN_BYTE_LIMIT, prepareRuntimePromptSource, prepareUserPromptSource } from "../host-context.js";
+import { RULE_CHAIN_BYTE_LIMIT, emptyRuntimePromptSource, isInstructionId, prepareRuntimePromptSource, prepareUserPromptSource, withSpaceInstructions } from "../host-context.js";
 import { ContributorRegistry } from "../registry.js";
 
 const roots: string[] = [];
@@ -73,6 +73,7 @@ describe("runtime Prompt sources", () => {
       instructions: [
         { id: "host/user-instructions", title: "User instructions", path: "/data/AGENTS.md", content: "USER_RULE", contentDigest: "user-digest" },
         { id: "host/shared-user-instructions", title: "Shared user instructions", path: "/home/.agents/AGENTS.md", content: "SHARED_RULE", contentDigest: "shared-digest" },
+        { id: "host/space-instructions", title: "Space instructions", path: "/data/spaces/spc_1/AGENTS.md", content: "SPACE_RULE", contentDigest: "space-digest" },
         { id: "host/workspace-instructions", title: "Workspace instructions", path: "/workspace/AGENTS.md", content: "WORKSPACE_RULE", contentDigest: "workspace-digest" },
         { id: "host/project-instructions/CLAUDE.md", title: "Project instructions: CLAUDE.md", path: "/workspace/CLAUDE.md", content: "PROJECT_RULE", contentDigest: "project-digest" },
       ],
@@ -83,12 +84,43 @@ describe("runtime Prompt sources", () => {
     const snapshot = await assembler.assemble({ sessionId: "session", turnId: "turn", stepId: "step", scope, surface: [{ role: "user", content: "hello" }], hostFacts: { agentRunId: "run" }, selectedSkillIds: ["review"] }, [], {}, "composition", "host");
     expect(snapshot.renderedSystemPrompt).toContain("USER_RULE");
     expect(snapshot.renderedSystemPrompt).toContain("SHARED_RULE");
+    // A Chat member of a Space still follows that Space's instructions: they do not depend on a workspace.
+    expect(snapshot.renderedSystemPrompt).toContain("SPACE_RULE");
     expect(snapshot.renderedSystemPrompt).not.toContain("WORKSPACE_RULE");
     expect(snapshot.renderedSystemPrompt).not.toContain("PROJECT_RULE");
     expect(snapshot.renderedSystemPrompt).not.toContain("SKILL_BODY");
     expect(snapshot.renderedSystemPrompt).not.toContain("/workspace");
     expect(snapshot.renderedSystemPrompt).not.toContain("dynamic");
     await scope.dispose();
+  });
+});
+
+describe("Space instructions", () => {
+  const rule = (id: string, content: string) => ({ id, title: id, path: `/${id}`, content, contentDigest: id });
+  const source = (...instructions: ReturnType<typeof rule>[]) => ({ ...emptyRuntimePromptSource(), instructions });
+  const space = { path: "/data/spaces/spc_1/AGENTS.md", content: "SPACE_RULE\n" };
+
+  it("sits after the global chain and before the project chain, as a rule with the Space file's path", () => {
+    const before = source(rule("host/user-instructions", "USER"), rule("host/shared-user-instructions", "SHARED"), rule("host/workspace-instructions", "WORK"), rule("host/project-instructions/CLAUDE.md", "PROJECT"));
+    const after = withSpaceInstructions(before, space);
+    expect(after.instructions.map(item => item.id)).toEqual(["host/user-instructions", "host/shared-user-instructions", "host/space-instructions", "host/workspace-instructions", "host/project-instructions/CLAUDE.md"]);
+    expect(after.instructions[2]).toMatchObject({ path: space.path, content: space.content, contentDigest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(isInstructionId("host/space-instructions")).toBe(true);
+    expect(after.skills).toBe(before.skills);
+    expect(withSpaceInstructions(source(), space).instructions.map(item => item.id)).toEqual(["host/space-instructions"]);
+  });
+
+  it("adds nothing for a session outside a Space, for blank text, or for text another rule already carries", () => {
+    const before = source(rule("host/user-instructions", "USER"), rule("host/workspace-instructions", "SPACE_RULE"));
+    expect(withSpaceInstructions(before, undefined)).toBe(before);
+    expect(withSpaceInstructions(before, { ...space, content: " \n" })).toBe(before);
+    expect(withSpaceInstructions(before, space)).toBe(before);
+  });
+
+  it("gives the same digest for the same text and a new one when the text changes", () => {
+    const digestOf = (content: string) => withSpaceInstructions(source(), { ...space, content }).instructions[0]!.contentDigest;
+    expect(digestOf("one")).toBe(digestOf("one"));
+    expect(digestOf("one")).not.toBe(digestOf("two"));
   });
 });
 

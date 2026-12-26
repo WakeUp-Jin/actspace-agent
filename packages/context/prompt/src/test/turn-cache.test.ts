@@ -121,6 +121,19 @@ describe("prompt turn cache ownership", () => {
     } finally { await f.ctx.fiber.dispose(); }
   });
 
+  it("tells the Host which session asks, so it can add the rules that belong to that session", async () => {
+    const ctx = new CordisContextClass();
+    const resolveSource = vi.fn((_root: string, _sessionId?: string) => emptyRuntimePromptSource());
+    const resolveUserSource = vi.fn((_sessionId?: string) => emptyRuntimePromptSource());
+    const prompt = new SystemPromptService(ctx, emptyRuntimePromptSource(), { workspaceRoot: "/work", resolveSource, resolveUserSource });
+    try {
+      await prompt.resolveForTurn("/work", "turn", false, "member");
+      await prompt.resolveForTurn("/work", "turn", true, "talker");
+      expect(resolveSource.mock.calls).toEqual([["/work", "member"]]);
+      expect(resolveUserSource.mock.calls).toEqual([["talker"]]);
+    } finally { await ctx.fiber.dispose(); }
+  });
+
   it("retains the 256-entry fallback when terminal notifications never arrive", async () => {
     const f = fixture();
     try {
