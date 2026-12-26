@@ -642,15 +642,20 @@ export function locateEvent(items: readonly ViewItem[], eventKey: string): { rea
 
 // ---------- 只挂末尾一段 ----------
 
-/** 打开一个标签时挂末尾这么多轮，连同它们之间和之后的块；更早的往上滚到接近顶部时再挂。 */
+/** 打开一个标签时最多挂末尾这么多轮，连同它们之间和之后的块；更早的往上滚到接近顶部时再挂。 */
 export const TAIL_TURNS = 3;
 /** 打开标签时最多挂这么多块：「详细」档一轮就有几十块，连着的来往里也可能一轮都没有。 */
 export const TAIL_ITEMS = 40;
-/** 往上滚一次多挂这么多轮；一轮可能很长（一大段汇报），一次挂太多会卡一下。 */
+/** 往上滚一次最多多挂这么多轮。 */
 export const REVEAL_TURNS = 5;
 /** 往上滚一次最多多挂这么多块。 */
 export const REVEAL_ITEMS = 40;
-/** 往上滚一次最多连着读这么多页：读回的一页没让流多出一块就接着读下一页。 */
+/**
+ * 一次挂上的汇报文字到了这么多字，就不再往前多挂一轮（至少挂一轮）。
+ * 挂一段汇报的开销主要是解析它的 Markdown，和字数成正比：几段很长的汇报一起挂会卡一下，这么多字也够填满一屏。
+ */
+export const MOUNT_CHARS = 2000;
+/** 往上滚一次最多连着读这么多页：读回的一页没有带来可挂的块就接着读下一页。内容不满一屏时自己往前补的页数也是这个上限。 */
 export const EARLIER_PAGES_PER_REQUEST = 12;
 
 /** 这一块属于哪一轮。Space 事件、时间分隔、跨轮的收起行不属于任何一轮。 */
@@ -661,15 +666,22 @@ function turnOf(item: ViewItem): string | undefined {
   return first && "turnId" in first ? first.turnId : undefined;
 }
 
-/** 从 `from` 往回数，数满 `turns` 轮或 `limit` 块就停；返回要挂的第一块。只看数到的这一段，和流有多长无关。 */
+/** 挂上这一块要解析多少字的 Markdown：只有汇报算，收起的行里面不挂。 */
+const mountChars = (item: ViewItem): number => (item.kind === "report" ? item.message.content.length : 0);
+
+/**
+ * 从 `from` 往回数，数满 `turns` 轮、`limit` 块，或者汇报文字满了 `MOUNT_CHARS`（至少一轮）就停；返回要挂的第一块。
+ * 只在轮和轮之间停。只看数到的这一段，和流有多长无关。
+ */
 function stepBack(items: readonly ViewItem[], from: number, turns: number, limit: number): number {
   const floor = Math.max(0, from - limit);
   const seen: string[] = [];
   let index = from;
   while (index > floor) {
-    const turn = turnOf(items[index - 1] as ViewItem);
+    const item = items[index - 1] as ViewItem;
+    const turn = turnOf(item);
     if (turn !== undefined && !seen.includes(turn)) {
-      if (seen.length === turns) break;
+      if (seen.length === turns || (seen.length > 0 && chars >= MOUNT_CHARS)) break;
       seen.push(turn);
     }
     index -= 1;
@@ -707,8 +719,10 @@ export function dividerText(at: string, now: number = Date.now()): string {
   const time = Date.parse(at);
   if (!Number.isFinite(time)) return "";
   const date = new Date(time);
+  let chars = 0;
   const clock = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
   if (sameDay(time, now)) return `今天 ${clock}`;
   if (sameDay(time, now - 86_400_000)) return `昨天 ${clock}`;
   return `${date.getMonth() + 1}月${date.getDate()}日 ${clock}`;
 }
+    chars += mountChars(item);

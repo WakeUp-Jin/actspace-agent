@@ -3,8 +3,8 @@ import type { BoardTask, MessageBlock, SpaceMessageIndexEntry, SpaceParty } from
 import { groupMessagesIntoTurns } from "../components/conversation/turns";
 import type { SpaceEvent } from "../components/space/model/space-selectors";
 import {
-  DIVIDER_GAP_MS, REVEAL_ITEMS, REVEAL_TURNS, TAIL_ITEMS, TAIL_TURNS, buildStream, buildTurnEntries, dividerText, earlierStart, eventItems, locateEvent,
-  matchSpaceTools, mountedFrom, processSummary, tailStart, topLevelKey,
+  DIVIDER_GAP_MS, EMPTY_STABLE, MOUNT_CHARS, REVEAL_ITEMS, REVEAL_TURNS, TAIL_ITEMS, TAIL_TURNS, buildStream, buildTurnEntries, dividerText, earlierStart, eventItems, locateEvent,
+  matchSpaceTools, mountedFrom, processSummary, stableMessages, tailStart, topLevelKey,
   type TrafficItem, type TurnCache, type ViewItem,
 } from "../components/space/session/space-timeline";
 
@@ -254,14 +254,14 @@ describe("还在跑的一轮步骤限量", () => {
 
 describe("只挂末尾一段", () => {
   /** 成员标签「详细」档：每轮一句话、一步、一句回复，后面跟一封信。 */
-  const rounds = (count: number, stepsEach = 1) => {
+  const rounds = (count: number, stepsEach = 1, reply = "回复") => {
     const messages: MessageBlock[] = [];
     const events: SpaceEvent[] = [];
     for (let index = 0; index < count; index += 1) {
       const base = index * 100;
       messages.push(user(`u${index}`, base));
       for (let step = 0; step < stepsEach; step += 1) messages.push(bash(`b${index}-${step}`, base + 1 + step));
-      messages.push(say(`a${index}`, base + 50, "回复"));
+      messages.push(say(`a${index}`, base + 50, reply));
       events.push(mail(`m${index}`, base + 60, { from: COORD, to: [FE] }));
     }
     return build(messages, events, { tab: "fe", mode: "detailed" }).items;
@@ -289,7 +289,20 @@ describe("只挂末尾一段", () => {
     expect(tailStart([])).toBe(0);
   });
 
-  it("点一次往前多挂 5 轮，最多 40 块；到头为止", () => {
+  it("汇报很长时少挂几轮：文字满了 MOUNT_CHARS 就不再往前多挂一轮，至少挂一轮", () => {
+    // 挂一段汇报要解析它的 Markdown，开销和字数成正比。
+    const long = rounds(10, 1, "字".repeat(MOUNT_CHARS));
+    const from = tailStart(long);
+    expect(turnsIn(long.slice(from))).toBe(1);
+    expect(turnsIn(long.slice(earlierStart(long, from), from))).toBe(1);
+    // 每轮半满：两轮凑满。
+    const half = rounds(10, 1, "字".repeat(MOUNT_CHARS / 2));
+    const start = tailStart(half);
+    expect(turnsIn(half.slice(start))).toBe(2);
+    expect(turnsIn(half.slice(earlierStart(half, start), start))).toBe(2);
+  });
+
+  it("往上滚一次往前多挂 5 轮，最多 40 块；到头为止", () => {
     const items = rounds(30);
     const from = tailStart(items);
     const next = earlierStart(items, from);
