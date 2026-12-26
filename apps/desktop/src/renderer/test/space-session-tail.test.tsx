@@ -3,24 +3,24 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MessageBlock, SpaceDetail } from "@actspace/shared";
 import { COORD_TAB } from "../components/space/model/space-selectors";
 import type { SpaceModel } from "../components/space/model/space-store";
-import { EARLIER_PAGES_PER_CLICK, REVEAL_TURNS, TAIL_TURNS } from "../components/space/session/space-timeline";
+import { EARLIER_PAGES_PER_REQUEST, REVEAL_TURNS, TAIL_TURNS } from "../components/space/session/space-timeline";
 import { SpaceSessionView } from "../components/space/session/SpaceSessionView";
 import { MOCK_SPACE_IDS } from "../mock/space-fixture";
 import { setupBridge } from "./helpers/bridge";
 import { makeModel } from "./space-panel-fixtures";
 
-// 切到一个标签时只挂消息流末尾一段；更早的点「加载更早的」再挂，读回的一页也是点了才挂。
+// 切到一个标签时只挂消息流末尾一段；更早的往上滚到接近顶部时接上，先挂已经读到的，再读上一页。
 
 const h = vi.hoisted(() => ({
   model: null as unknown as SpaceModel,
   key: "",
   messages: [] as unknown[],
   historyBefore: null as number | null,
-  loadEarlier: vi.fn(async () => undefined),
+  loadEarlier: vi.fn(async (): Promise<boolean> => true),
 }));
 vi.mock("../components/space/model/space-store-registry", () => ({
   useSpaceModel: () => h.model,
-  useSpaceStoreActions: () => ({ retry: vi.fn(), loadEarlier: vi.fn(async () => undefined) }),
+  useSpaceStoreActions: () => ({ retry: vi.fn(), loadEarlier: vi.fn(async () => true) }),
 }));
 vi.mock("../session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../session")>()),
@@ -87,36 +87,57 @@ async function openCoordinator(messages: MessageBlock[], historyBefore: number |
 
 const mountedTurns = (view: ReturnType<typeof render>) => Array.from(view.container.querySelectorAll("[data-turn]")).map((node) => node.getAttribute("data-turn"));
 
-afterEach(() => { cleanup(); h.loadEarlier.mockReset(); h.loadEarlier.mockImplementation(async () => undefined); });
+afterEach(() => { cleanup(); h.loadEarlier.mockReset(); h.loadEarlier.mockImplementation(async () => true); });
+
+/** 已经停在顶部时再往上滚一下。 */
+const wheelUp = () => act(async () => { fireEvent.wheel(screen.getByLabelText("对话消息"), { deltaY: -120 }); });
+/** 滚到离顶部 `top` 像素的位置。 */
+const scrollTo = (top: number) => act(async () => {
+  const scroller = screen.getByLabelText("对话消息");
+  scroller.scrollTop = top;
+  fireEvent.scroll(scroller);
+});
 
 describe("SpaceSessionBody：只挂末尾", () => {
   it("mounts only the last turns of a long tab and shows the rest on request without reading", async () => {
     const view = await openCoordinator(turns(60));
     expect(mountedTurns(view)).toEqual(Array.from({ length: TAIL_TURNS }, (_, index) => `u${60 - TAIL_TURNS + index}`));
-    fireEvent.click(screen.getByRole("button", { name: "加载更早的" }));
-    expect(mountedTurns(view).length).toBeGreaterThan(TAIL_TURNS);
+    await wheelUp();
+    expect(mountedTurns(view)).toHaveLength(TAIL_TURNS + REVEAL_TURNS);
     expect(mountedTurns(view).at(-1)).toBe("u59");
-    expect(h.loadEarlier).not.toHaveBeenCalled();
-    for (let round = 0; round < 20 && screen.queryByRole("button", { name: "加载更早的" }); round++) fireEvent.click(screen.getByRole("button", { name: "加载更早的" }));
+    for (let round = 0; round < 20; round++) await wheelUp();
     expect(mountedTurns(view)).toHaveLength(60);
-    expect(screen.queryByRole("button", { name: "加载更早的" })).toBeNull();
+    expect(h.loadEarlier).not.toHaveBeenCalled();
+    // 没有「加载更早的」按钮：往上滚就接上。
+    expect(screen.queryByRole("button", { name: /更早/ })).toBeNull();
   });
 
-  it("shows everything and no button when the tab is short", async () => {
-    const view = await openCoordinator(turns(TAIL_TURNS));
+  it("shows earlier turns when the view is scrolled up near the top, not when it is scrolled down or far from the top", async () => {
+    const view = await openCoordinator(turns(60));
+    await scrollTo(900);
+    await scrollTo(600);
     expect(mountedTurns(view)).toHaveLength(TAIL_TURNS);
-    expect(screen.queryByRole("button", { name: "加载更早的" })).toBeNull();
+    await scrollTo(100);
+    expect(mountedTurns(view)).toHaveLength(TAIL_TURNS + REVEAL_TURNS);
+    await scrollTo(200);
+    expect(mountedTurns(view)).toHaveLength(TAIL_TURNS + REVEAL_TURNS);
+  });
+
+  it("reads nothing when the tab is opened, however short it is", async () => {
+    const view = await openCoordinator(turns(2, 10), 5);
+    expect(mountedTurns(view)).toEqual(["u10", "u11"]);
+    await act(async () => { await Promise.resolve(); });
+    expect(h.loadEarlier).not.toHaveBeenCalled();
   });
 
   it("reads an earlier page once everything loaded is shown, then shows that page", async () => {
     const view = await openCoordinator(turns(2, 10), 5);
-    expect(mountedTurns(view)).toEqual(["u10", "u11"]);
-    h.loadEarlier.mockImplementationOnce(async () => { h.messages = turns(12, 0); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "加载更早的" })); });
+    h.loadEarlier.mockImplementationOnce(async () => { h.messages = turns(12, 0); return true; });
+    await wheelUp();
     expect(h.loadEarlier).toHaveBeenCalledTimes(1);
-    // 读回 10 轮，这一下只挂离得最近的几轮，其余接着点。
+    // 读回 10 轮，这一下只挂离得最近的几轮，其余接着滚。
     expect(mountedTurns(view)).toEqual(Array.from({ length: REVEAL_TURNS + 2 }, (_, index) => `u${10 - REVEAL_TURNS + index}`));
-    fireEvent.click(screen.getByRole("button", { name: "加载更早的" }));
+    await wheelUp();
     expect(h.loadEarlier).toHaveBeenCalledTimes(1);
     expect(mountedTurns(view)).toHaveLength(12);
   });
@@ -126,22 +147,35 @@ describe("SpaceSessionBody：只挂末尾", () => {
     const half = (steps: number) => [...Array.from({ length: steps }, (_, index) => ({ kind: "bash", id: `s${steps - index}`, command: "ls", status: "completed", createdAt: new Date(T0).toISOString() })), ...turns(2, 10)] as unknown as MessageBlock[];
     const view = await openCoordinator(half(1), 5);
     expect(mountedTurns(view)).toEqual(["u10", "u11"]);
-    h.loadEarlier.mockImplementation(async () => { const page = h.loadEarlier.mock.calls.length; h.messages = page < 3 ? half(page + 1) : turns(3, 9); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "加载更早的" })); });
+    h.loadEarlier.mockImplementation(async () => { const page = h.loadEarlier.mock.calls.length; h.messages = page < 3 ? half(page + 1) : turns(3, 9); return true; });
+    await wheelUp();
     expect(h.loadEarlier).toHaveBeenCalledTimes(3);
     expect(mountedTurns(view)).toEqual(["u9", "u10", "u11"]);
-    expect(screen.getByRole("button", { name: "加载更早的" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("stops after a bounded number of pages, and at once when a read fails", async () => {
+  it("stops after a bounded number of pages", async () => {
     await openCoordinator(turns(2, 10), 5);
-    h.loadEarlier.mockImplementation(async () => undefined);
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "加载更早的" })); });
-    expect(h.loadEarlier).toHaveBeenCalledTimes(EARLIER_PAGES_PER_CLICK);
-    h.loadEarlier.mockClear();
+    h.loadEarlier.mockImplementation(async () => true);
+    await wheelUp();
+    expect(h.loadEarlier).toHaveBeenCalledTimes(EARLIER_PAGES_PER_REQUEST);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("stops at once when a read fails, and reads again only when asked to retry", async () => {
+    const view = await openCoordinator(turns(2, 10), 5);
     h.loadEarlier.mockImplementation(async () => { throw new Error("offline"); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "加载更早的" })); });
+    await wheelUp();
     expect(h.loadEarlier).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "加载更早的" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("alert")).toHaveTextContent("更早的消息读取失败");
+    // 接着滚不再读：否则每个滚动事件都重读一次。
+    await wheelUp();
+    await wheelUp();
+    expect(h.loadEarlier).toHaveBeenCalledTimes(1);
+    h.loadEarlier.mockImplementation(async () => { h.messages = turns(4, 8); return true; });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "重试" })); });
+    expect(h.loadEarlier).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mountedTurns(view)).toEqual(["u8", "u9", "u10", "u11"]);
   });
 });

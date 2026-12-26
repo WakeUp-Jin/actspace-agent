@@ -153,14 +153,14 @@ describe("定位", () => {
     const later = new Date(Date.now() + 60_000).toISOString();
     show({ messages: Array.from({ length: 8 }, (_, index) => [{ kind: "user", id: `u${index}`, content: "问", createdAt: later }, { kind: "assistant", id: `a${index}`, content: `答 ${index}`, createdAt: later }]).flat() });
     view();
-    expect(screen.getByRole("button", { name: "加载更早的" })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("答 0");
     expect(document.querySelector('[data-event-key="msg:m1"]')).toBeNull();
     act(() => viewActions.highlightMessage(SPACE_ID, "msg:m1"));
     await frame();
     await frame();
     expect(document.querySelector('[data-event-key="msg:m1"]')).not.toBeNull();
     expect(scroll).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "加载更早的" })).toBeNull();
+    expect(document.body).toHaveTextContent("答 0");
   });
 
   it("读好了还是找不到：清掉高亮", async () => {

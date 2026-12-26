@@ -3,7 +3,7 @@ import { earlierStart, mountedFrom, tailStart, type ViewItem } from "./space-tim
 
 /**
  * 消息流挂载哪一段：打开标签时只挂末尾（`tailStart`），之后新来的内容接着挂在后面；
- * 更早的要点「加载更早的」或定位到某一块才挂上。组件按标签换 key 重建，所以每次切回来都从末尾开始。
+ * 更早的要往上滚到接近顶部（`use-earlier-on-scroll.ts`）或定位到某一块才挂上。组件按标签换 key 重建，所以每次切回来都从末尾开始。
  *
  * 记的是第一块的 key，不是下标：前面补进更早的一页时下标会变，key 不变。
  * 每次渲染先看上次的下标还对不对，对就不找；只有前插历史之后才从头找一遍。

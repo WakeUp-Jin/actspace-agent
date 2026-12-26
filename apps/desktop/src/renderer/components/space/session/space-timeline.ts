@@ -642,16 +642,16 @@ export function locateEvent(items: readonly ViewItem[], eventKey: string): { rea
 
 // ---------- 只挂末尾一段 ----------
 
-/** 打开一个标签时挂末尾这么多轮，连同它们之间和之后的块；更早的点「加载更早的」再挂。 */
+/** 打开一个标签时挂末尾这么多轮，连同它们之间和之后的块；更早的往上滚到接近顶部时再挂。 */
 export const TAIL_TURNS = 3;
 /** 打开标签时最多挂这么多块：「详细」档一轮就有几十块，连着的来往里也可能一轮都没有。 */
 export const TAIL_ITEMS = 40;
-/** 点一次「加载更早的」多挂这么多轮；一轮可能很长（一大段汇报），一次挂太多会卡一下。 */
+/** 往上滚一次多挂这么多轮；一轮可能很长（一大段汇报），一次挂太多会卡一下。 */
 export const REVEAL_TURNS = 5;
-/** 点一次「加载更早的」最多多挂这么多块。 */
+/** 往上滚一次最多多挂这么多块。 */
 export const REVEAL_ITEMS = 40;
-/** 点一次「加载更早的」最多连着读这么多页：读回的一页没让流多出一块就接着读下一页。 */
-export const EARLIER_PAGES_PER_CLICK = 12;
+/** 往上滚一次最多连着读这么多页：读回的一页没让流多出一块就接着读下一页。 */
+export const EARLIER_PAGES_PER_REQUEST = 12;
 
 /** 这一块属于哪一轮。Space 事件、时间分隔、跨轮的收起行不属于任何一轮。 */
 function turnOf(item: ViewItem): string | undefined {
@@ -683,7 +683,7 @@ export function tailStart(items: readonly ViewItem[]): number {
   return items[index]?.kind === "divider" && index + 1 < items.length ? index + 1 : index;
 }
 
-/** 已经挂到 `from` 时，点一次「加载更早的」往前挂到哪一块。 */
+/** 已经挂到 `from` 时，再往前挂一段，挂到哪一块。 */
 export function earlierStart(items: readonly ViewItem[], from: number): number {
   return stepBack(items, from, REVEAL_TURNS, REVEAL_ITEMS);
 }

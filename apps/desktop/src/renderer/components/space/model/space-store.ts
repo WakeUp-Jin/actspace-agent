@@ -141,7 +141,8 @@ export type SpaceStore = {
   onLive(listener: (event: SpaceLiveEvent) => void): () => void;
   /** 全部重读（读取失败后的「重试」）。 */
   retry(): void;
-  loadEarlier(): Promise<void>;
+  /** 读更早的一页流水。并进来了返回 true；没有更早的、正在读、读失败返回 false。 */
+  loadEarlier(): Promise<boolean>;
   reloadBoard(): void;
   reloadLibrary(): void;
   reloadSubscriptions(): void;
@@ -366,7 +367,7 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
       start();
     },
     async loadEarlier() {
-      if (model.earlierLoading || model.nextBefore === undefined || model.messages.status !== "ready") return;
+      if (model.earlierLoading || model.nextBefore === undefined || model.messages.status !== "ready") return false;
       const before = model.nextBefore;
       patchModel((m) => ({ ...m, earlierLoading: true }));
       try {
@@ -375,8 +376,10 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
           ...m, earlierLoading: false, nextBefore: page.nextBefore,
           messages: m.messages.status === "ready" ? { status: "ready", value: prependPage(m.messages.value, page.entries) } : m.messages,
         }));
+        return true;
       } catch {
         patchModel((m) => ({ ...m, earlierLoading: false }));
+        return false;
       }
     },
     reloadBoard: () => loadBoard(),

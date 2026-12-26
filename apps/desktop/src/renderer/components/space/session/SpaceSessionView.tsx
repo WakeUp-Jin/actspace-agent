@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import type { ComposerAttachment } from "@actspace/shared";
 import { SessionProjectionScope, useOptionalSessionProjection } from "../../../session";
 import { useSessionTranscript } from "../../../session/use-session-transcript";
@@ -28,9 +29,10 @@ import { BREAKOUT_CLASS, NOTE_CLASS, SCROLL_CLASS, STACK_CLASS } from "./session
 import { createOpenStore, OpenStoreContext } from "./open-state";
 import { RunningTail } from "./RunningTail";
 import { StreamItems, type StreamContext } from "./SpaceStream";
-import { EARLIER_PAGES_PER_CLICK, buildStream, buildTurnEntries, EMPTY_STABLE, eventItems, locateEvent, matchSpaceTools, stableMessages, topLevelKey, type TrafficItem, type TurnCache, type ViewItem } from "./space-timeline";
+import { buildStream, buildTurnEntries, EMPTY_STABLE, eventItems, locateEvent, matchSpaceTools, stableMessages, topLevelKey, type TrafficItem, type TurnCache, type ViewItem } from "./space-timeline";
 import { sameList, sameMap, useSameValue } from "./use-same-value";
 import { useBlockTimes } from "./use-block-times";
+import { useEarlierOnScroll } from "./use-earlier-on-scroll";
 import { useSpaceOpeners } from "./use-space-openers";
 import { useTimelineTail } from "./use-timeline-tail";
 
@@ -123,7 +125,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     () => buildStream({ turns: entries, events: flowEvents, replaced: matches.replaced, coordinator: isCoordinator, mode, unsent }),
     [entries, flowEvents, matches.replaced, isCoordinator, mode, unsent],
   );
-  // 切到这个标签时只挂流的末尾一段，更早的点「加载更早的」或定位过去才挂（见 use-timeline-tail.ts）。
+  // 切到这个标签时只挂流的末尾一段，更早的往上滚或定位过去才挂（见 use-timeline-tail.ts）。
   const tail = useTimelineTail(items);
   const mounted = useMemo(() => (tail.from > 0 ? items.slice(tail.from) : items), [items, tail.from]);
   // 消息流有新内容时贴底：轮次和事件任一变化。
@@ -142,7 +144,6 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   );
   const workspaceRoot = sessionRecord?.meta.workspaceRoot;
   const archived = detail?.space.state === "archived";
-  const [earlierLoading, setEarlierLoading] = useState(false);
 
   useEffect(() => retain(sessionId), [retain, sessionId]);
   // 页面挂载、刷新、重连（连接状态变化）、或这个会话刚进入「等你决定」时，按会话取回仍在等的审批：
@@ -190,46 +191,20 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
 
   const hasEarlierTurns = transcript.historyBefore !== null && transcript.historyBefore > 1;
   const hasEarlierEvents = model.nextBefore !== undefined;
-  // 一页按事件条数切，工具调用多的一轮要好几页才读得完，中间几页只是给收着的步骤添几行，界面上什么都没多。
-  // 所以点一次一直读到流里多出一块为止（最多 EARLIER_PAGES_PER_CLICK 页），读完再挂上。
-  const [pagesLoaded, setPagesLoaded] = useState(0);
-  const showEarlier = tail.showEarlier;
-  const reading = useRef({ pages: 0, shown: 0, stop: false });
-  // 读的这段时间不恢复贴底：读回的一页会让最上面那一轮换 key 重挂，内容一时不够一屏，
-  // 会被当成「已经在底部」，等它撑开就被滚到底。这个 effect 排在 useStickToBottom 的后面。
-  const holdBottom = useRef(false);
-  const release = stick.release;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 内容或挂载起点变了就再按住一次
-  useLayoutEffect(() => { if (holdBottom.current) release(); }, [contentVersion, tail.from, release]);
-  const readEarlier = useCallback(() => {
-    const jobs: Promise<unknown>[] = [];
+  // 读上一页：会话的一页和 Space 事件的一页一起读。哪一边读失败、或读回来没并进去，都算没读到。
+  const readPage = useCallback(async () => {
+    const jobs: Promise<boolean>[] = [];
     if (hasEarlierTurns) jobs.push(loadEarlier(sessionStore, sessionId));
-    if (hasEarlierEvents) jobs.push(actions?.loadEarlier() ?? Promise.resolve());
-    reading.current.pages += 1;
-    void Promise.allSettled(jobs).then((results) => {
-      // 读失败、或这一页没并进来（窗口已经换了）：不接着读。
-      reading.current.stop = results.some((result) => result.status === "rejected" || result.value === false);
-      setPagesLoaded((count) => count + 1);
-    });
+    if (hasEarlierEvents) jobs.push(actions?.loadEarlier() ?? Promise.resolve(false));
+    const results = await Promise.allSettled(jobs);
+    return results.length > 0 && results.every((result) => result.status === "fulfilled" && result.value);
   }, [hasEarlierTurns, hasEarlierEvents, sessionStore, sessionId, actions]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在读完一页时跑
-  useEffect(() => {
-    if (pagesLoaded === 0) return;
-    const state = reading.current;
-    if (!state.stop && state.shown === items.length && state.pages < EARLIER_PAGES_PER_CLICK && (hasEarlierTurns || hasEarlierEvents)) { readEarlier(); return; }
-    showEarlier();
-    holdBottom.current = false;
-    setEarlierLoading(false);
-  }, [pagesLoaded]);
-  const requestEarlier = useCallback(() => {
-    // 已经读到、只是没挂载的先挂上，不用再读。
-    if (showEarlier() || earlierLoading) return;
-    setEarlierLoading(true);
-    holdBottom.current = true;
-    release();
-    reading.current = { pages: 0, shown: items.length, stop: false };
-    readEarlier();
-  }, [showEarlier, earlierLoading, release, items, readEarlier]);
+  const streamRef = useRef<HTMLDivElement | null>(null);
+  // 往上滚到接近顶部时接上更早的内容（见 use-earlier-on-scroll.ts）。
+  const earlier = useEarlierOnScroll({
+    scrollRef: stick.scrollRef, streamRef, shown: items.length, from: tail.from, showEarlier: tail.showEarlier,
+    hasEarlier: hasEarlierTurns || hasEarlierEvents, readPage, onScroll: stick.onScroll,
+  });
   const retry = () => { void projection?.bridge?.refreshRelated(sessionId); };
 
   // 输入框在 `SpaceFileScope` 外面（那里换掉了运行目标），草稿附件的预览直接交给这个标签的右栏。
@@ -254,14 +229,17 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     <section className="flex h-full min-h-0 flex-col bg-surface" aria-label={`${info?.name ?? "对话"}的对话`}>
       <SpaceFileScope spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} record={sessionRecord} messages={transcript.messages}>
         <div className="relative min-h-0 flex-1">
-          <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={stick.onScroll} aria-label="对话消息">
+          <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={earlier.onScroll} onWheel={earlier.onWheel} onKeyDown={earlier.onKeyDown} aria-label="对话消息">
             <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
               {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} /></div> : null}
               {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
-              {tail.from > 0 || hasEarlierTurns || hasEarlierEvents ? (
-                <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
-                  {earlierLoading ? "正在加载…" : "加载更早的"}
-                </Button>
+              {earlier.failed ? (
+                <p role="alert" className={NOTE_CLASS}>更早的消息读取失败 <Button variant="ghost" size="xs" onClick={earlier.retry}>重试</Button></p>
+              ) : tail.from > 0 || hasEarlierTurns || hasEarlierEvents ? (
+                // 前面还有内容时这一行一直占着位置：读的时候才出现的话，停在顶部的内容会被它顶一下。
+                <p role={earlier.loading ? "status" : undefined} className="m-0 flex h-4 items-center justify-center gap-1.5 text-act-xs leading-4 text-text-faint">
+                  {earlier.loading ? <><LoaderCircle className="animate-spin" size={12} aria-hidden="true" />正在加载更早消息…</> : null}
+                </p>
               ) : null}
               {spaceFeedFailed ? (
                 <p role="alert" className={NOTE_CLASS}>读取失败：{spaceFeedFailed} <Button variant="ghost" size="xs" onClick={() => actions?.retry()}>重试</Button></p>
@@ -277,7 +255,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
                   : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
               ) : (
                 <OpenStoreContext.Provider value={openStore}>
-                  <div className="flex min-w-0 flex-col gap-2">
+                  <div ref={streamRef} className="flex min-w-0 flex-col gap-2">
                     <SessionStream context={streamContext} items={mounted} />
                     {running ? <RunningTail startedAt={startedAt} /> : null}
                   </div>

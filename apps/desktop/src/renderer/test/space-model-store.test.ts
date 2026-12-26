@@ -447,13 +447,13 @@ describe("loadEarlier 翻页", () => {
     h.handlers().onSnapshot(makeDetail([]));
     await flush();
     expect(h.store.getState().nextBefore).toBe(recent[0]!.seq);
-    await h.store.loadEarlier();
+    expect(await h.store.loadEarlier()).toBe(true);
     expect(messages).toHaveBeenLastCalledWith("spc_test", { before: recent[0]!.seq, limit: MESSAGE_PAGE_SIZE });
     const state = h.store.getState();
     expect(state.earlierLoading).toBe(false);
     expect(state.nextBefore).toBeUndefined();
     expect(state.messages.status === "ready" && state.messages.value.map((e) => e.id)).toEqual(["old1", "old0", ...recent.map((e) => e.id)]);
-    await h.store.loadEarlier();
+    expect(await h.store.loadEarlier()).toBe(false);
     expect(messages).toHaveBeenCalledTimes(2);
   });
 
@@ -471,7 +471,7 @@ describe("loadEarlier 翻页", () => {
     await h.store.loadEarlier();
     expect(messages).toHaveBeenCalledTimes(2);
     page.reject(new Error("x"));
-    await first;
+    expect(await first).toBe(false);
     expect(h.store.getState().earlierLoading).toBe(false);
     expect(h.store.getState().nextBefore).toBe(5);
     const value = h.store.getState().messages;
