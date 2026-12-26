@@ -109,6 +109,7 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   updateModelPurposes: "runtime-v2:fixed-renderer:update-model-purposes",
   getConnectionBalance: "runtime-v2:fixed-renderer:get-connection-balance",
   computerUsePermissions: "runtime-v2:fixed-renderer:computer-use-permissions",
+  computerUseResetSystemPermissions: "runtime-v2:fixed-renderer:computer-use-reset-system-permissions",
   computerUseResetApplications: "runtime-v2:fixed-renderer:computer-use-reset-applications",
   computerUseApplicationRequest: "runtime-v2:fixed-renderer:computer-use-application-request",
   computerUseDecideApplication: "runtime-v2:fixed-renderer:computer-use-decide-application",

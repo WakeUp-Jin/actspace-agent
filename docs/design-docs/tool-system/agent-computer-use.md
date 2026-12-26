@@ -60,6 +60,12 @@ Runtime 通过插件清单装配，沿用 [Tool Runtime](../agent-plugin-runtime
 
 构建入口、包职责和原生测试见[操控电脑包说明](../../../packages/computer-use/README.md)。
 
+### macOS 更新后恢复系统权限
+
+系统权限以原生进程本次检查为准。对于临时签名的 ActSpace 安装包，桌面主进程在桌面临时目录的 `computer-use-grants` 下按权限记住上次检查通过时的签名摘要。记录缺失时仅给条件提示，永远不根据记录授予或撤销权限。更新、启动或返回窗口只被动检查。
+
+用户确认「重置并授权」后，`computerUse.resetSystemPermissions` 仅在 Electron 主进程执行。主进程复核安装包身份，逐项向本机 Host 重查。对仍未获准的项，使用 [macOS 定向重置](https://developer.apple.com/documentation/xcode/resetting-access-to-protected-resources-in-macos) 清除 `com.actspace.desktop` 的 `PostEvent`（投递输入）或 `ScreenCapture`（屏幕录制）。不接收任意服务名、应用标识或远端目标，不清除完整辅助功能权限或其他应用的记录。正式签名包、开发环境和无法确认身份的程序均不开启重置入口。重置后仍通过原来的单项申请和原生复查流程。
+
 ## 最近截图与历史回看
 
 图片按会话 Artifact 规则保存。Journal 记录引用与有界的操作事实。只在 Context 构造模型视图时选择图片，不改写历史记录。摘要保留动作、结果、帧号和回看方法，省去输入原文、文件路径和图像字节。每次从最近 12 个候选里按需校验，缺图或损坏的帧不占有效名额。候选耗尽时可以少发，避免追溯全部历史。

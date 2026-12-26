@@ -28,6 +28,10 @@ const CASES: Record<string, Case> = {
     valid: [{}, { request: "accessibility" }, { request: "screenRecording" }],
     invalid: [null, [], { request: null }, { request: "all" }, { hostId: "h" }, { request: "screenRecording", sessionId: "s" }],
   },
+  "computerUse.resetSystemPermissions": {
+    spec: contract.computerUse.resetSystemPermissions, valid: ["accessibility", "screenRecording", "both"],
+    invalid: [null, undefined, "All", "PostEvent", ["both"], { hostId: "peer" }, { bundleId: "com.example", service: "All" }],
+  },
   "computerUse.resetApplications": {
     spec: contract.computerUse.resetApplications, valid: [{}],
     invalid: [null, undefined, [], { sessionId: "s" }, { hostId: "h" }, { application: "Notes" }],

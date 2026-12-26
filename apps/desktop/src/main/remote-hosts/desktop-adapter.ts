@@ -54,7 +54,7 @@ export function registerFixedRendererIpc(options: Options) {
   const unsubscribe = settings.subscribeV4Changes(value => send(RUNTIME_FIXED_RENDERER_CHANNELS.settingsChangedV4, value));
   let agents = false, list = false, restart = false, hostSubscription = "", connection = 0;
   const spaces = new Set<string>();
-  registerDirect(ipc, rpc, cache);
+  registerDirect(ipc, rpc, cache, roots.desktopRoot);
   registerSessions(ipc, rpc, cache);
   async function relaunch() {
     const hello = options.hello();

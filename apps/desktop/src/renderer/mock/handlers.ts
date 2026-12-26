@@ -73,6 +73,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
     ...createSpaceMock(clock),
     computerUse: {
       permissions: createComputerUsePermissions(new URLSearchParams("permissions=none")),
+      resetSystemPermissions: async () => ({ reset: [], failed: [] }),
       resetApplications: async () => ({ ok: true }),
       applicationRequest: async () => null,
       decideApplication: async () => { throw new Error("No pending computer use request"); },
