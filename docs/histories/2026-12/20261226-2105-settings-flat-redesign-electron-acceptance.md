@@ -37,7 +37,7 @@
 - **未验证**：
   - 模型页只接了本机的假中转，没有用真实服务商的 Key 走过连通、余额和 OpenRouter 的管理 Key；管理 Key 的修复靠 `model-connections.test.ts` 的新用例。
   - 这台机器上没有可配对的 Agent 服务器、没有 Docker 和 Harbor、没有渠道凭据：真实配对和 SSH 隧道、评估环境的「已连接」状态、渠道保存后的列表，都只看到了空状态和表单。
-  - 视觉基线只认 Linux x64，这次改了滚动条留位和三栏间距，`settings` 场景的基线等 CI 比过再换。
+- **视觉基线**：内容区两侧留滚动条位置后，CI 上 `settings` 浅色差 39 个像素、深色差 81 个，颜色最多差 2 级（满 255），都在开关和分段控件的右边缘，肉眼看不出。看过差异图后用 CI 的 `visual-diff` 产物换掉这两张。同一次 CI 里 `turn-deliverables` 两张也不一样，那是 `main` 上把收起行改成「过程 · N 步」后没换基线，`main` 自己的 CI 同样失败，这里没有动。
 - **遗留**：
   - 窗口 `<= 820px` 时顶部的导航横条会露出一条横向滚动条（接鼠标时）。这是原来就有的行为，这次没有动。
   - 第二阶段记的「窄屏下服务器行副行换行时分隔点留在行尾」仍在。
@@ -48,5 +48,6 @@
 - `apps/desktop/src/renderer/components/settings/models/ModelTable.tsx`、`ModelProps.tsx`、`FetchModelsDialog.tsx`、`model-view.ts`
 - `apps/desktop/src/renderer/components/settings/SettingsPage.tsx`、`resources/ResourceUsageSection.tsx`
 - `apps/desktop/src/renderer/test/model-settings.test.tsx`、`model-view.test.ts`
+- `apps/desktop/scripts/visual-baseline/settings-light.png`、`settings-dark.png`
 - `docs/design-docs/frontend/front-设置页规范.md`、`front-资源监控规范.md`
 - `docs/exec-plans/tech-debt-tracker.md`、`docs/releases/feature-release-notes.md`
