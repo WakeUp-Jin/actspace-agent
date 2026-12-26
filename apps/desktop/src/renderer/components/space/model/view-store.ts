@@ -6,7 +6,7 @@ import { COORD_TAB, type TabKey } from "./space-selectors";
  * 每个标签各自的右栏状态、跳转后的高亮、看板蓝点。后端的数据在 space-store 里，这里不放。
  */
 
-export const FIXED_PANEL_TABS = ["members", "board", "library", "activity", "stats"] as const;
+export const FIXED_PANEL_TABS = ["members", "board", "library", "activity", "stats", "instructions"] as const;
 export type FixedPanelTab = (typeof FIXED_PANEL_TABS)[number];
 export const SESSION_PANEL_KINDS = ["review", "context", "subagents", "files"] as const;
 export type SessionPanelKind = (typeof SESSION_PANEL_KINDS)[number];
@@ -17,7 +17,7 @@ export const previewPanelId = (tabId: string): PreviewPanelId => `preview:${tabI
 export const isPreviewPanelId = (id: string): id is PreviewPanelId => id.startsWith("preview:");
 
 export type TabPanelState = {
-  /** 打开着的会话面板（成员、看板、库、动态、统计五个固定标签不在里面）。 */
+  /** 打开着的会话面板（成员、看板、库、动态、统计、指令六个固定标签不在里面）。 */
   readonly sessionTabs: readonly SessionPanelKind[];
   readonly active: PanelTabId | PreviewPanelId;
   /** 动态的「只看」：tab key 列表，空 = 不过滤。 */
@@ -140,6 +140,10 @@ export const viewActions = {
   },
   closeOtherTabs(spaceId: string, keep: TabKey): void {
     set(withSpace(state, spaceId, (ui) => ({ ...ui, openTabs: ui.openTabs.filter((key) => key === keep), activeTab: ui.activeTab === COORD_TAB || ui.activeTab === keep ? ui.activeTab : keep })));
+  },
+  /** 名字菜单的「指令」：展开右栏，当前标签的右栏切到「指令」。 */
+  showInstructions(spaceId: string): void {
+    set(withSpace({ ...state, screen: "chat", panelOpen: true }, spaceId, (ui) => withPanel(ui, ui.activeTab, (panel) => (panel.active === "instructions" ? panel : { ...panel, active: "instructions" }))));
   },
   setPanelOpen(open: boolean): void {
     set(state.panelOpen === open ? state : { ...state, panelOpen: open });

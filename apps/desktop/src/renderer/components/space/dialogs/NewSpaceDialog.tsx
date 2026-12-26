@@ -87,8 +87,8 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
       <FormField label="名字" required htmlFor="new-space-name">
         <FieldInput id="new-space-name" autoFocus value={name} placeholder="例如：官网改版" disabled={pending} onChange={(event) => setName(event.target.value)} />
       </FormField>
-      <FormField label="说明" htmlFor="new-space-instructions">
-        <FieldTextarea id="new-space-instructions" rows={2} value={instructions} placeholder="给所有成员看的一段话" disabled={pending} onChange={(event) => setInstructions(event.target.value)} />
+      <FormField label="指令" htmlFor="new-space-instructions">
+        <FieldTextarea id="new-space-instructions" rows={2} value={instructions} placeholder="所有成员都要遵守的规矩" disabled={pending} onChange={(event) => setInstructions(event.target.value)} />
       </FormField>
       <FormField label="工作目录" htmlFor="new-space-workdir">
         <WorkDirPicker id="new-space-workdir" value={workDir} onChange={setWorkDir} disabled={pending} />
@@ -105,7 +105,7 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
   );
 }
 
-/** 新建 Space（规范第 4 节）：名字必填、说明、工作目录、成员多选。建好后 toast 并通知 `onCreated`。 */
+/** 新建 Space（规范第 4 节）：名字必填、指令、工作目录、成员多选。建好后 toast 并通知 `onCreated`。 */
 export function NewSpaceDialog({ open, onOpenChange, onCreated }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;

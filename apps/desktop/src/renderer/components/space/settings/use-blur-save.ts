@@ -3,7 +3,7 @@ import { describeFailure } from "../../../hooks/use-async-load";
 import { notifySpace } from "../toast/space-toast";
 
 /**
- * 设置页的「失焦自动保存」（规范第 11 节）：名字、工作目录、说明共用。
+ * 设置页的「失焦自动保存」（规范第 11 节）：名字、工作目录共用。
  * - 值没变（按保存的值比）不发请求；
  * - `validate` 返回文字：toast 这段文字并把输入还原成已保存的值；
  * - 保存失败：`error` 是后端的中文原因，输入保留，由字段下面写成红字；

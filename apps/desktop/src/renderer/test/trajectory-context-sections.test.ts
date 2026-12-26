@@ -27,6 +27,24 @@ it('projects initial, changed and removed context from adjacent prompt records w
   expect(rows[2]?.inputDetail).toBe('');
 });
 
+it('lists the Space instructions as a rule, titled by the Space file and updated when the user edits them', () => {
+  const space = { id: 'host/space-instructions', owner: 'actspace.context-rules', order: 2020, content: { title: 'Space instructions', content: '交付物放 out/' }, provenance: { path: '/data/spaces/spc_1/AGENTS.md', contentDigest: 'one' } };
+  const view = buildTrajectorySnapshot(snapshot([
+    ['turn/start', { turnId: 't' }],
+    prompt('r1', [base, space, rule]), context('r1'),
+    prompt('r2', [base, { ...space, content: { ...space.content, content: '交付物放 dist/' }, provenance: { ...space.provenance, contentDigest: 'two' } }, rule]), context('r2'),
+    prompt('r3', [base, { ...space, provenance: {} }, rule]), context('r3'),
+  ]));
+  const rows = view.records.filter(row => row.kind === 'context' && row.id.includes('host/space-instructions'));
+  expect(rows.map(row => row.summary)).toEqual([
+    '规则 · /data/spaces/spc_1/AGENTS.md · 已加载',
+    '规则 · /data/spaces/spc_1/AGENTS.md · 已更新',
+    '规则 · Space 指令（AGENTS.md） · 已更新',
+  ]);
+  expect(rows[1]).toMatchObject({ messageSource: { form: 'instructions', placement: 'system' } });
+  expect(rows[1]?.inputDetail).toContain('交付物放 dist/');
+});
+
 it('keeps skill catalog distinct from loaded skills', () => {
   const skill = { id: 'core/selected-skills', owner: 'actspace.context-skills', order: 30, content: 'loaded' };
   const catalog = { id: 'core/skills-catalog', owner: 'actspace.context-skills', order: 0, content: [{ id: 'test', name: 'Test', description: 'catalog only' }] };

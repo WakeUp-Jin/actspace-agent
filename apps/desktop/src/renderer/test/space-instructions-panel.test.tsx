@@ -1,0 +1,160 @@
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpaceDetail } from "@actspace/shared";
+import { getDocument } from "../components/markdown-editor/core";
+import type { SpaceModel } from "../components/space/model/space-store";
+import { COORD_TAB } from "../components/space/model/space-selectors";
+import { selectSpaceUi, viewActions, viewStore } from "../components/space/model/view-store";
+import { SpaceRightPanel } from "../components/space/SpaceRightPanel";
+import { findEditorView, polyfillLayout, pressKey, typeSynced } from "./markdown-editor-helpers";
+import { SPACE_ID, makeDetail, makeModel } from "./space-panel-fixtures";
+
+const h = vi.hoisted(() => ({ model: null as unknown as SpaceModel, actions: { retry: vi.fn() }, update: vi.fn(), notify: vi.fn() }));
+vi.mock("../components/space/model/space-store-registry", () => ({
+  useSpaceModel: () => h.model,
+  useSpaceStoreActions: () => h.actions,
+}));
+vi.mock("../api/spaces", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api/spaces")>()), updateSpace: h.update }));
+vi.mock("../api/subscriptions", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api/subscriptions")>()), listSubscriptionSources: vi.fn(async () => []) }));
+vi.mock("../components/space/toast/space-toast", () => ({ notifySpace: h.notify }));
+
+function withInstructions(instructions: string, state: "active" | "archived" = "active"): SpaceModel {
+  const detail = makeDetail([], state);
+  return makeModel({ detail: { ...detail, space: { ...detail.space, instructions } } as SpaceDetail });
+}
+
+/** 打开右栏的「指令」，等懒加载的编辑器出来。 */
+async function open() {
+  const view = render(<SpaceRightPanel spaceId={SPACE_ID} />);
+  act(() => viewActions.selectPanelTab(SPACE_ID, COORD_TAB, "instructions"));
+  await waitFor(() => expect(document.querySelector(".cm-editor")).not.toBeNull());
+  return { ...view, editor: findEditorView() };
+}
+const saveButton = () => screen.getByRole("button", { name: "保存" });
+const unsavedDot = () => screen.queryByRole("img", { name: "有未保存的改动" });
+
+beforeEach(() => {
+  polyfillLayout();
+  viewStore.reset();
+  h.model = withInstructions("# 规矩\n\n- 用中文回复\n");
+  h.update.mockReset();
+  h.update.mockImplementation(async (_id: string, patch: { instructions: string }) => ({ ...h.model.detail!.space, instructions: patch.instructions }));
+  h.notify.mockReset();
+});
+afterEach(() => cleanup());
+
+describe("右栏「指令」", () => {
+  it("是第六个固定标签，不能关；点开显示 AGENTS.md 的内容，没改时「保存」灰着", async () => {
+    const user = userEvent.setup();
+    render(<SpaceRightPanel spaceId={SPACE_ID} />);
+    expect(screen.getAllByRole("tab").slice(0, 6).map((tab) => tab.textContent)).toEqual(["成员", "看板", "库", "动态", "统计", "指令"]);
+    expect(screen.queryByRole("button", { name: /关闭 ?指令/ })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "指令" }));
+    expect(selectSpaceUi(viewStore.getState(), SPACE_ID).panels[COORD_TAB]?.active).toBe("instructions");
+    await waitFor(() => expect(document.querySelector(".cm-editor")).not.toBeNull());
+    expect(screen.getByText("AGENTS.md")).toBeInTheDocument();
+    expect(getDocument(findEditorView())).toBe("# 规矩\n\n- 用中文回复\n");
+    expect(saveButton()).toBeDisabled();
+    expect(unsavedDot()).toBeNull();
+    expect(screen.queryByRole("button", { name: "还原" })).toBeNull();
+  });
+
+  it("改了出现未保存圆点；点「保存」按原样写回（不裁空白），提示已保存", async () => {
+    const user = userEvent.setup();
+    const { editor } = await open();
+    await typeSynced(editor, "- 交付物放 out/\n\n");
+    expect(unsavedDot()).not.toBeNull();
+    await user.click(saveButton());
+    await waitFor(() => expect(h.update).toHaveBeenCalledWith(SPACE_ID, { instructions: "# 规矩\n\n- 用中文回复\n- 交付物放 out/\n\n" }));
+    await waitFor(() => expect(unsavedDot()).toBeNull());
+    expect(h.notify).toHaveBeenCalledWith("指令已保存");
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("在编辑器里按 ⌘S 保存；没改动时按了不请求", async () => {
+    const { editor } = await open();
+    act(() => { pressKey(editor, { key: "s", ctrlKey: true }); });
+    expect(h.update).not.toHaveBeenCalled();
+    await typeSynced(editor, "补一句");
+    act(() => { pressKey(editor, { key: "s", ctrlKey: true }); });
+    await waitFor(() => expect(h.update).toHaveBeenCalledTimes(1));
+    expect(h.update.mock.calls[0]![1]).toEqual({ instructions: "# 规矩\n\n- 用中文回复\n补一句" });
+  });
+
+  it("保存失败：写出后端的原因，草稿和圆点都留着", async () => {
+    h.update.mockRejectedValueOnce(new Error("Space 指令不能超过 64 KB。"));
+    const user = userEvent.setup();
+    const { editor } = await open();
+    await typeSynced(editor, "很长的一段");
+    await user.click(saveButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Space 指令不能超过 64 KB。");
+    expect(getDocument(editor)).toContain("很长的一段");
+    expect(unsavedDot()).not.toBeNull();
+    expect(h.notify).not.toHaveBeenCalled();
+  });
+
+  it("没保存就切到别的标签，回来草稿还在；「还原」回到已保存的内容", async () => {
+    const user = userEvent.setup();
+    const { editor } = await open();
+    await typeSynced(editor, "草稿");
+    await user.click(screen.getByRole("tab", { name: "成员" }));
+    expect(document.querySelector(".cm-editor")).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "指令" }));
+    await waitFor(() => expect(document.querySelector(".cm-editor")).not.toBeNull());
+    expect(getDocument(findEditorView())).toBe("# 规矩\n\n- 用中文回复\n草稿");
+    expect(unsavedDot()).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "还原" }));
+    expect(getDocument(findEditorView())).toBe("# 规矩\n\n- 用中文回复\n");
+    expect(unsavedDot()).toBeNull();
+    expect(h.update).not.toHaveBeenCalled();
+  });
+
+  it("别处改了指令：没在改就跟着变；正在改的草稿留着", async () => {
+    const { editor, rerender } = await open();
+    h.model = withInstructions("别处改的");
+    rerender(<SpaceRightPanel spaceId={SPACE_ID} />);
+    await waitFor(() => expect(getDocument(editor)).toBe("别处改的"));
+    expect(unsavedDot()).toBeNull();
+    await typeSynced(editor, "，我接着写");
+    h.model = withInstructions("别处又改了");
+    rerender(<SpaceRightPanel spaceId={SPACE_ID} />);
+    expect(getDocument(editor)).toBe("别处改的，我接着写");
+    expect(unsavedDot()).not.toBeNull();
+  });
+
+  it("已归档：只读，没有「保存」；没写过指令时显示「暂无指令」", async () => {
+    h.model = withInstructions("归档前的规矩", "archived");
+    const { editor, unmount } = await open();
+    expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+    expect(editor.state.readOnly).toBe(true);
+    unmount();
+    viewStore.reset();
+    h.model = withInstructions("", "archived");
+    render(<SpaceRightPanel spaceId={SPACE_ID} />);
+    act(() => viewActions.selectPanelTab(SPACE_ID, COORD_TAB, "instructions"));
+    expect(screen.getByText("暂无指令")).toBeInTheDocument();
+    expect(document.querySelector(".cm-editor")).toBeNull();
+  });
+
+  it("还没写指令：编辑器是空的，带一句占位提示", async () => {
+    h.model = withInstructions("");
+    const { editor } = await open();
+    expect(getDocument(editor)).toBe("");
+    expect(editor.dom.querySelector(".cm-placeholder")?.textContent).toBe("所有成员都要遵守的规矩，支持 Markdown");
+  });
+});
+
+describe("名字菜单的「指令」", () => {
+  it("展开右栏并把当前标签的右栏切到「指令」", () => {
+    viewActions.openSpace(SPACE_ID, "fe");
+    viewActions.setPanelOpen(false);
+    viewActions.openSettings("basic");
+    viewActions.showInstructions(SPACE_ID);
+    const state = viewStore.getState();
+    expect(state.panelOpen).toBe(true);
+    expect(state.screen).toBe("chat");
+    expect(selectSpaceUi(state, SPACE_ID).panels.fe?.active).toBe("instructions");
+    expect(selectSpaceUi(state, SPACE_ID).panels[COORD_TAB]).toBeUndefined();
+  });
+});

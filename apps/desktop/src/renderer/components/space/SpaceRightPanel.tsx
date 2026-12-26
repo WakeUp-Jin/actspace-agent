@@ -18,6 +18,7 @@ import { useSpaceModel } from "./model/space-store-registry";
 import { FIXED_PANEL_TABS, SESSION_PANEL_KINDS, isPreviewPanelId, panelOf, previewPanelId, selectSpaceUi, useSpaceView, viewActions, type PanelTabId, type PreviewPanelId, type SessionPanelKind } from "./model/view-store";
 import { ActivityPanel } from "./panel/ActivityPanel";
 import { BoardPanel } from "./panel/BoardPanel";
+import { InstructionsPanel } from "./panel/InstructionsPanel";
 import { LibraryPanel } from "./panel/LibraryPanel";
 import { MembersPanel } from "./panel/MembersPanel";
 import { StatsPanel } from "./panel/StatsPanel";
@@ -33,7 +34,7 @@ const SCROLL_CLASS = "min-h-0 flex-1 overflow-y-auto px-2.5 pb-[18px] pt-2.5";
 const isSessionKind = (id: PanelTabId | PreviewPanelId): id is SessionPanelKind => (SESSION_PANEL_KINDS as readonly string[]).includes(id);
 
 /**
- * Space 的右栏（规范第 10 节）：外壳复用现有右栏的标签栏和启动页。五个固定标签（成员、看板、库、动态、统计）不能关；
+ * Space 的右栏（规范第 10 节）：外壳复用现有右栏的标签栏和启动页。六个固定标签（成员、看板、库、动态、统计、指令）不能关；
  * 会话面板（Review、上下文、子 Agent、文件）可关闭、跟着当前标签的会话走；全部关光时显示四宫格启动页。
  * 每个 Space 的每个标签各记一套（view-store 里按 Space 加标签存）。
  */
@@ -74,6 +75,8 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   else if (active === "members") body = <div className={SCROLL_CLASS}><MembersPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "library") body = <div className={SCROLL_CLASS}><LibraryPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "stats") body = <div className={SCROLL_CLASS}><StatsPanel spaceId={spaceId} tabKey={tabKey} /></div>;
+  // 指令是一个撑满面板的编辑器，自己滚动。
+  else if (active === "instructions") body = <InstructionsPanel spaceId={spaceId} tabKey={tabKey} />;
   else if (isSessionKind(active) && sessionId) body = <SessionPanelBody kind={active} sessionId={sessionId} />;
   // 远程成员第一次调用之前没有会话，没有过程可看；不为打开面板建会话。
   else if (isSessionKind(active) && info && sessionId === null) body = <PanelEmptyText>暂无对话过程</PanelEmptyText>;

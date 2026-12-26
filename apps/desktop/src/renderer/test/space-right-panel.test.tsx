@@ -38,7 +38,7 @@ describe("SpaceRightPanel", () => {
     errors.mockRestore();
   });
 
-  it("五个固定标签没有关闭按钮；点「看板」切过去", async () => {
+  it("固定标签没有关闭按钮；点「看板」切过去", async () => {
     const user = userEvent.setup();
     render(<SpaceRightPanel spaceId={SPACE_ID} />);
     expect(screen.queryByRole("button", { name: /关闭 动态|关闭动态|关闭 统计|关闭统计/ })).toBeNull();

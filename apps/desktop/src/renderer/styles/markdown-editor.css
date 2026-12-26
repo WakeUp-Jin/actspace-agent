@@ -26,6 +26,7 @@
 .md-editor.cm-md-preview .cm-content { max-width: 760px; margin: 0 auto; }
 .md-editor .cm-line { padding: 2px var(--md-pad-x); }
 .md-editor .cm-cursor { border-left: 2px solid var(--act-color-text); }
+.md-editor .cm-placeholder { color: var(--act-color-text-faint); }
 .md-editor .cm-selectionBackground,
 .md-editor.cm-focused .cm-selectionBackground { background: var(--act-color-selection) !important; }
 /* 代码行、表格行里的 widget 缓冲节点会撑出多余空隙 */
