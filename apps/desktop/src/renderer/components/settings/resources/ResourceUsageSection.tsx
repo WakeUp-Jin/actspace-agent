@@ -120,7 +120,8 @@ function Tile({ label, value, tone, axisLeft, axisRight, children }: {
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0 pb-2.5 pt-3">
+    // 三栏并排时，栏和分隔线之间要留空；最外侧两边贴齐页面的内容列。
+    <div className="min-w-0 px-4 pb-2.5 pt-3 first:pl-0 last:pr-0 max-[720px]:px-0">
       <div className="truncate text-act-xs text-text-faint">{label}</div>
       <div className={cn("mt-0.5 text-act-xl font-semibold leading-tight tracking-tight tabular-nums text-text-main", toneClass(tone))}>{value}</div>
       {children}
