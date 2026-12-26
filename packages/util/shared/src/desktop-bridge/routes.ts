@@ -243,6 +243,7 @@ export const desktopBridgeRoutes = Object.freeze({
   "englishLearning.stopSpeech": split("stopAudio", "englishLearning.stopSpeech", "englishLearning.finishSpeech"),
   "englishLearning.previewSpeech": split("playAudio", "englishLearning.previewSpeech", "englishLearning.readSpeech", "englishLearning.finishSpeech"),
   "computerUse.permissions": host("computerUse.permissions"),
+  "computerUse.resetSystemPermissions": electron,
   "computerUse.resetApplications": host("computerUse.resetApplications"),
   "computerUse.applicationRequest": host("computerUse.applicationRequest"),
   "computerUse.decideApplication": host("computerUse.decideApplication"),

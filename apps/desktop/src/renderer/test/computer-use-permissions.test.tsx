@@ -170,3 +170,62 @@ it("confirms a local reset even when the plugin is off, handles errors and keeps
   expect(reset.mock.calls).toEqual([[{}], [{}]]);
   expect(permissions).not.toHaveBeenCalled();
 });
+
+it("confirms recovery after a signature change, resets only missing access and re-requests it", async () => {
+  const user = userEvent.setup();
+  const permissions = vi.fn().mockResolvedValue({ ...none, screenRecording: true, recovery: "changed" });
+  const reset = vi.fn().mockResolvedValue({ reset: ["accessibility"], failed: [] });
+  setupBridge({ "computerUse.permissions": permissions, "computerUse.resetSystemPermissions": reset }, "computer-use");
+  render(<PluginsSection query="操控电脑" />);
+  expect(await screen.findByText("更新后需重新授权")).toBeVisible();
+  const trigger = screen.getByRole("button", { name: "重置并授权" });
+  await user.click(trigger);
+  const modal = await screen.findByRole("alertdialog");
+  expect(modal).toHaveTextContent("辅助功能");
+  expect(modal).not.toHaveTextContent("屏幕录制");
+  await user.keyboard("{Escape}");
+  expect(reset).not.toHaveBeenCalled();
+  await user.click(trigger);
+  permissions.mockResolvedValue(both);
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "重置并授权" }));
+  expect(reset.mock.calls).toEqual([["accessibility"]]);
+  expect(permissions).toHaveBeenLastCalledWith({ request: "accessibility" });
+  expect(screen.getAllByText("已允许")).toHaveLength(2);
+  expect(screen.queryByText("更新后需重新授权")).not.toBeInTheDocument();
+});
+
+it("offers recovery without claiming a signature change on legacy installs and retries only failures", async () => {
+  const user = userEvent.setup();
+  const permissions = vi.fn().mockResolvedValue({ ...none, recovery: "adhoc" });
+  const reset = vi.fn().mockResolvedValueOnce({ reset: ["accessibility"], failed: ["screenRecording"] })
+    .mockResolvedValueOnce({ reset: ["screenRecording"], failed: [] });
+  setupBridge({ "computerUse.permissions": permissions, "computerUse.resetSystemPermissions": reset }, "computer-use");
+  render(<PluginsSection query="操控电脑" />);
+  expect(await screen.findByText("系统开关已打开却无法使用？")).toBeVisible();
+  expect(screen.queryByText("更新后需重新授权")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "重置并授权" }));
+  const modal = within(await screen.findByRole("alertdialog"));
+  await user.click(modal.getByRole("button", { name: "重置并授权" }));
+  expect(await modal.findByRole("alert")).toHaveTextContent("辅助功能已重置。屏幕录制重置失败");
+  expect(permissions.mock.calls).toEqual([[{}], [{}]]);
+  await user.click(modal.getByRole("button", { name: "重置并授权" }));
+  expect(reset.mock.calls).toEqual([["both"], ["screenRecording"]]);
+  expect(permissions).toHaveBeenLastCalledWith({ request: "screenRecording" });
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.queryByText("已允许")).not.toBeInTheDocument();
+  expect(grantButtons()).toHaveLength(2);
+});
+
+it("keeps reset errors private and leaves the dialog open", async () => {
+  const user = userEvent.setup();
+  const permissions = vi.fn().mockResolvedValue({ ...none, recovery: "changed" });
+  const reset = vi.fn().mockRejectedValue(new Error("private path"));
+  setupBridge({ "computerUse.permissions": permissions, "computerUse.resetSystemPermissions": reset }, "computer-use");
+  render(<PluginsSection query="操控电脑" />);
+  await user.click(await screen.findByRole("button", { name: "重置并授权" }));
+  const modal = within(await screen.findByRole("alertdialog"));
+  await user.click(modal.getByRole("button", { name: "重置并授权" }));
+  expect(await modal.findByRole("alert")).toHaveTextContent("无法重置系统权限");
+  expect(document.body.textContent).not.toContain("private path");
+  expect(permissions.mock.calls).toEqual([[{}]]);
+});

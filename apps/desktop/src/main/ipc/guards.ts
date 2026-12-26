@@ -175,6 +175,8 @@ const routesRecord = (value: unknown): boolean => isRecord(value) && Object.valu
 
 const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> = [
   [contract.computerUse.permissions, input => isComputerUsePermissionsInput(input) ? null : "Invalid local computer use permissions"],
+  [contract.computerUse.resetSystemPermissions, input =>
+    input === "accessibility" || input === "screenRecording" || input === "both" ? null : "Invalid local computer use reset scope"],
   [contract.computerUse.resetApplications, input => isComputerUseResetApplicationsInput(input) ? null : "Invalid local computer use reset"],
   [contract.computerUse.applicationRequest, computerUseApplicationRequest],
   [contract.computerUse.decideApplication, computerUseDecideApplication],

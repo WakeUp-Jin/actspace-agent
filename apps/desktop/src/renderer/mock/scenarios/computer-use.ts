@@ -180,6 +180,11 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
     },
     computerUse: {
       permissions,
+      resetSystemPermissions: async scope => {
+        const access = await permissions({});
+        const keys = ["accessibility", "screenRecording"] as const;
+        return { reset: keys.filter(key => (scope === "both" || scope === key) && !access[key]), failed: [] };
+      },
       resetApplications: async () => {
         granted.clear();
         finish("abort");
