@@ -287,7 +287,8 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
   expect(workerTools).not.toContain("report_to_user");
   // The coordinator uses the default Agent, whose base Harness excludes session_history.
   const coordinatorTools = coordinatorRequests()[0]!.tools;
-  expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "report_to_user", "board_read", "board_update", "reply_external", "propose_subscription"]));
+  expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "board_read", "board_update", "reply_external", "propose_subscription"]));
+  expect(coordinatorTools).not.toContain("report_to_user");
   expect(coordinatorTools).not.toContain("session_history");
 
   // --- A plain session of the default Agent sees none of the Space tools.

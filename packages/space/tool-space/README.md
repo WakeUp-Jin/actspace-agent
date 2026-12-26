@@ -2,7 +2,7 @@
 
 Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角色分发：
 
-- 协调 Agent：`message_agents`、`add_member`、`report_to_user`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
+- 协调 Agent：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
 - Worker：`message_agents`、`board_read`、`board_update`。
 - `session_history`：只给有非默认所属 Agent 的会话（Space 的 Worker、非 Space 的 Agent 直聊），缺省和 `agt_main` 都没有。普通会话长成 Agent 时，从下一轮开始提供。
 
@@ -25,7 +25,7 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 ## 汇报和消息详情
 
-- `report_to_user` 只有参数 `text`（去空白后不能为空），返回 `{ reported: true }`。它不投递消息、不记流水、不叫醒任何人，界面从这次调用的参数里读正文。
+- `report_to_user` 现在关着（`gate.ts` 的 `REPORT_TO_USER_ENABLED`）：不注册、不进清单，提示词改为让协调 Agent 把汇报写进每一轮的最后一段回复。打开后，它只有参数 `text`（去空白后不能为空），返回 `{ reported: true }`。它不投递消息、不记流水、不叫醒任何人，界面从这次调用的参数里读正文。
 - `message_agents` 的结果详情带 `result.messageId`，等于消息流水条目的 `id`；模型看到的结果不变。
 
 ## 看板和订阅

@@ -106,8 +106,8 @@ describe("on a server Host (the Host gives tool-space-remote its port)", () => {
   it("registers one copy of each tool regardless of the return port", async () => {
     const f = setup(headers, { serverHost: true, owners: { lead: "agt_lead", member: "agt_worker", plain: "agt_chat" } });
     const names = f.tools.registry.listDefinitions().map(d => d.name);
-    expect(new Set(names).size).toBe(11);
-    expect(names).toHaveLength(11);
+    expect(new Set(names).size).toBe(10);
+    expect(names).toHaveLength(10);
     await f.dispose();
   });
 

@@ -1,4 +1,5 @@
 import { defineBuiltinPluginManifest } from "@actspace/cordis-adapter";
+import { REPORT_TO_USER_ENABLED } from "./gate.js";
 
 export const TOOL_SPACE_PLUGIN_ID = "actspace.space-tools" as const;
 
@@ -30,7 +31,7 @@ export const manifest = defineBuiltinPluginManifest({
     tools: [
       "message_agents",
       "add_member",
-      "report_to_user",
+      ...(REPORT_TO_USER_ENABLED ? ["report_to_user"] : []),
       "suggest_keep",
       "board_read",
       "board_update",

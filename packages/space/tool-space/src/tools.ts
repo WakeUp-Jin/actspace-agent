@@ -27,7 +27,7 @@ import {
   MESSAGE_AGENTS_DEFINITION,
   SEND_FILE_TO_SERVER_DEFINITION,
 } from "./definitions.js";
-import { COORDINATOR_ONLY_TOOLS, HISTORY_TOOL_NAME } from "./gate.js";
+import { COORDINATOR_ONLY_TOOLS, HISTORY_TOOL_NAME, REPORT_TO_USER_ENABLED } from "./gate.js";
 import type { EngineAvailabilityService, TOOL_SPACE_TRANSCRIPT_VIEW, ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
 import { resolveText, type DraftName } from "./texts.js";
@@ -182,10 +182,10 @@ export function registerSpaceTools(
       },
     ),
     // 只在协调 Agent 自己的会话里留下这次调用：界面从参数里读正文，这里不投递、不记流水、不叫醒任何人。
-    register("report_to_user", { text: { type: "string" } }, ["text"], async (args) => {
+    ...(REPORT_TO_USER_ENABLED ? [register("report_to_user", { text: { type: "string" } }, ["text"], async (args) => {
       string(args.text, "text", t);
       return { reported: true };
-    }),
+    })] : []),
     register("suggest_keep", { agentId: { type: "string" } }, ["agentId"], async (args, { spaceId }) => ({
       suggested: await spaces.suggestKeep(spaceId, string(args.agentId, "agentId", t)),
     })),
