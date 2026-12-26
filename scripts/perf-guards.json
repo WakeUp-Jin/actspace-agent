@@ -498,14 +498,25 @@
     },
     {
       "id": "space-tab-mounts-tail",
-      "what": "Space 里切到一个标签时只挂消息流末尾一段（倒数 3 轮和它们之间的块，最多 40 块），不随标签里攒下的轮数增加；标签开着时新内容追加不重新查找起点；打开标签不向服务读更早的页，用户往上滚才读，一次最多连读 12 页",
+      "what": "Space 里切到一个标签时只挂消息流末尾一段（倒数 3 轮和它们之间的块，最多 40 块），不随标签里攒下的轮数增加；标签开着时新内容追加不重新查找起点；汇报文字很长时少挂几轮（一次挂上的汇报满 2000 字就不再往前多挂一轮）。打开标签时内容够一屏就不向服务读更早的页，用户往上滚才读，一次最多连读 12 页；不够一屏才自己往前补，一个标签最多补 12 页",
       "tests": [
         { "file": "apps/desktop/src/renderer/test/space-timeline-tail.test.tsx", "name": "mounts the same number of items whether the tab holds 10 turns or 2000" },
         { "file": "apps/desktop/src/renderer/test/space-timeline-tail.test.tsx", "name": "does not search the timeline again while new content is appended" },
         { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "打开时挂末尾 3 轮，和流有多长无关；第一块不是时间分隔" },
         { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "mounts only the last turns of a long tab and shows the rest on request without reading" },
-        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "reads nothing when the tab is opened, however short it is" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "汇报很长时少挂几轮：文字满了 MOUNT_CHARS 就不再往前多挂一轮，至少挂一轮" },
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "reads nothing when the tab opens with content that fills the view" },
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "stops filling a short tab after a bounded number of pages" },
         { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "stops after a bounded number of pages" }
+      ]
+    },
+    {
+      "id": "space-earlier-page-keeps-mounted",
+      "what": "Space 消息流往前补一页更早的内容时，已经挂着的回复不重建（不重新解析 Markdown）：块的 key 在两次渲染之间保持不变，即使它在这一轮里的序号因为前面多了内容而变了；窗口开头没变（只是末尾追加）时不按 id 查，只比引用",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "does not rebuild a reply that is already shown when an earlier page moves its place in the turn" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "往前补一页后，已经在的块 key 不变、对象不变；新补进来的块撞了 key 就换一个" },
+        { "file": "apps/desktop/src/renderer/test/space-session-timeline.test.ts", "name": "窗口开头没变时不按 id 查：输入没变的块原样返回，只比引用" }
       ]
     },
     {
