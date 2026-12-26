@@ -6,7 +6,7 @@ allowBuilds:
   esbuild: true
 # 工具链版本只在这里改；各包 package.json 写 `catalog:`，由 scripts/check-package-boundaries.mjs 守住。
 catalog:
-  "@types/node": ^24.0.3
+  "@types/node": ^26.6.12
   "@vitejs/plugin-react": ^4.5.2
   # 要和 vitest 写同一个版本：它对 vitest 的 peer 依赖是写死的版本号。
   "@vitest/coverage-v8": ^5.1.2
