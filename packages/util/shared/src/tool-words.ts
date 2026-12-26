@@ -26,6 +26,9 @@ export const TOOL_VERBS: Readonly<Record<string, string>> = Object.freeze({
   deep_search: "深度搜索",
   inspect_image: "查看图片",
   generate_image: "生成图片",
+  task_list: "查看后台任务",
+  task_output: "查看后台输出",
+  task_stop: "停止后台任务",
 });
 
 /** 「失败」「已拒绝」「已停止」「结果未知」；其余状态没有标记。 */

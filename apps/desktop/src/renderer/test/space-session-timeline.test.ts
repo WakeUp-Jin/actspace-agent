@@ -91,6 +91,15 @@ describe("汇报", () => {
     expect(shapes(build([...head, say("a", 2, "等两人回报。")], [], { mode: "detailed" }).items)).toContain("process:a");
   });
 
+  it("均衡里汇报完的收尾话和思考不画，后面又动了工具就照旧；详细照画", () => {
+    const head = [user("u", 0), report("r", 1)];
+    const closing = [...head, think("t", 2), say("a", 3, "我已把结果汇报给用户。")];
+    for (const active of [true, false]) expect(shapes(build(closing, [], { active }).items).filter((item) => item !== "tail")).toEqual(["prompt", "report:汇报"]);
+    expect(shapes(build(closing, [], { mode: "detailed" }).items)).toEqual(expect.arrayContaining(["process:t", "process:a"]));
+    expect(shapes(build([...closing, bash("b", 4)]).items)).toContain("process-group(process:t,process:a,process:b)");
+    expect(shapes(build([user("u", 0), say("a", 1, "没用汇报工具")]).items)).toEqual(["prompt", "report:没用汇报工具"]);
+  });
+
   it("没用过时最后一段文字兜底，即使后面还有工具；失败的汇报不算", () => {
     const failed = tool("f", 2, { tool: "report_to_user", text: "x" }, { isError: true });
     const { items } = build([user("u", 0), say("a", 1, "前"), failed, say("b", 3, "后"), bash("c", 4)], [], { mode: "detailed" });
@@ -152,8 +161,10 @@ describe("工具行和 Space 记录对应", () => {
 describe("来往多了收成一行（均衡、协调标签）", () => {
   const mails = (...seconds: number[]) => seconds.map((s) => mail(`m${s}`, s));
 
-  it("超过 3 条才收；一来一回算两条", () => {
-    expect(shapes(build([user("u", 0), report("r", 9)], mails(1, 2, 3)).items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2", "traffic:msg:m3", "report:汇报"]);
+  it("汇报完的一段超过 2 条就收，还没汇报的超过 3 条才收；一来一回算两条", () => {
+    expect(shapes(build([user("u", 0), report("r", 9)], mails(1, 2)).items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2", "report:汇报"]);
+    expect(shapes(build([user("u", 0), report("r", 9)], mails(1, 2, 3)).items)).toEqual(["prompt", "fold(traffic:msg:m1,traffic:msg:m2,traffic:msg:m3)", "report:汇报"]);
+    expect(shapes(build([user("u", 0), bash("b", 9)], mails(1, 2, 3), { active: true }).items)).toEqual(["prompt", "traffic:msg:m1", "traffic:msg:m2", "traffic:msg:m3", "process:b"]);
     const events = [out("o1", 1), mail("i1", 2), out("o2", 3), mail("i2", 4)];
     expect(shapes(build([user("u", 0), report("r", 9)], events).items)).toEqual(["prompt", "fold(traffic:msg:o1,traffic:msg:i1,traffic:msg:o2,traffic:msg:i2)", "report:汇报"]);
   });

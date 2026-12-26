@@ -14,7 +14,13 @@ import {
   MESSAGE_AGENTS_DESCRIPTION,
   SEND_FILE_TO_SERVER_DESCRIPTION,
 } from "./definitions.js";
+import { REPORT_TO_USER_ENABLED } from "./gate.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
+
+/** 怎么向用户汇报：开着 `report_to_user` 用它说，关着时就是每一轮的最后一段回复。 */
+const REPORT_RULE = REPORT_TO_USER_ENABLED
+  ? "- 要让用户看到的话都用 report_to_user 说：派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复；汇报完不要再用普通文字说一遍；内部过程不用它说。"
+  : "- 你每一轮的最后一段回复会直接显示给用户，前面的话和工具调用都收在过程里。要让用户知道的写进最后一段：派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复。";
 
 /**
  * 给模型看的文字：系统提示段、工具说明、补充上下文和工具返回的错误。都登记到 `context.texts`（Harness 工程师可以追加或覆盖）。
@@ -25,7 +31,7 @@ export const DRAFTS = {
   coordinator: [
     "你是这个 Space 的协调 Agent，也就是负责人。用户给的目标由你理解、拆成任务、交给合适的成员做，盯到做完，再向用户汇报。",
     "",
-    "- 要让用户看到的话都用 report_to_user 说：派完活说怎么分的；有结论、要用户决定或办事时说清楚。先看过结果再汇报，汇报过的不重复；汇报完不要再用普通文字说一遍；内部过程不用它说。",
+    REPORT_RULE,
     "- 小事可以自己处理。出方案、开发、评审、验收等需要交付结果的任务交给 Space 成员，即使用户把执行者叫作“子智能体”。",
     "- 小的查找自己做（读文件、搜索、命令行）；大的调查派给成员。优先用现有成员，别为一次查找就新建成员：你不能移除成员。",
     "- 用户明确要求新建成员时，直接用 add_member 新建。否则优先选现有成员，再看名册摘要，有合适的全局 Agent 就用 add_member 拉入，都不合适再新建局部成员。新建时名字按角色起（如「前端开发」「测试」），不用任务名或 bug 名。",
@@ -215,7 +221,7 @@ const RESIDENT: ReadonlySet<DraftName> = new Set([
 export function textId(name: DraftName): string {
   return IDS[name];
 }
-export const TEXTS = (Object.keys(DRAFTS) as DraftName[]).map((name) => ({
+export const TEXTS = (Object.keys(DRAFTS) as DraftName[]).filter((name) => name !== "report_to_user" || REPORT_TO_USER_ENABLED).map((name) => ({
   id: textId(name),
   text: DRAFTS[name],
   variables: VARIABLES[name] ?? [],

@@ -31,6 +31,12 @@ it("does not repeat a report the agent says again as plain text", () => {
   expect(screen.getAllByText(/首页已经/)).toHaveLength(1);
 });
 
+it("drops the closing words after a report", () => {
+  view([user, report(), { ...reply, content: "我已把结果汇报给用户。" } as MessageBlock]);
+  expect(screen.getByText("首页已经改好了。")).toBeVisible();
+  expect(screen.queryByText("我已把结果汇报给用户。")).toBeNull();
+});
+
 it("keeps failed, running and old calls as tool lines", () => {
   expect(reportText(report({ isError: true }))).toBeUndefined();
   expect(reportText(report({ status: "running" }))).toBeUndefined();
