@@ -1,4 +1,6 @@
 import { useContext, type ComponentPropsWithoutRef, type KeyboardEvent } from "react";
+import { fileMenuHandler } from "../../files/file-context-menu";
+import { useFileOpener } from "../../files/file-openers";
 import { workspaceFileTitle } from "../../files/workspace-file-kind";
 import { isAbsolutePath, resolveWorkspacePath } from "../../markdown-common/paths";
 import { MarkdownHostContext } from "./host";
@@ -13,6 +15,7 @@ type InlineCodeProps = ComponentPropsWithoutRef<"code"> & { node?: unknown; "dat
 export function InlineCode({ node: _node, children, "data-path": rawPath, "data-line": lineText, ...props }: InlineCodeProps) {
   const { openPath, workspaceRoot } = useContext(MarkdownHostContext);
   const path = rawPath && isAbsolutePath(rawPath) ? resolveWorkspacePath(rawPath, { workspaceRoot }) : rawPath;
+  const appName = useFileOpener(path ?? "")?.name;
   if (!path || !openPath) return <code {...props}>{children}</code>;
   const line = lineText ? Number(lineText) : undefined;
   const open = () => (line ? openPath(path, line) : openPath(path));
@@ -22,7 +25,7 @@ export function InlineCode({ node: _node, children, "data-path": rawPath, "data-
     open();
   };
   return (
-    <code {...props} className="md-path" role="button" tabIndex={0} title={workspaceFileTitle(path, line, Boolean(workspaceRoot))} onClick={open} onKeyDown={onKeyDown}>
+    <code {...props} className="md-path" role="button" tabIndex={0} title={workspaceFileTitle(path, line, Boolean(workspaceRoot), appName)} onClick={open} onContextMenu={fileMenuHandler(workspaceRoot, path)} onKeyDown={onKeyDown}>
       {withFileIcon(children)}
     </code>
   );

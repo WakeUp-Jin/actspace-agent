@@ -14,6 +14,7 @@ import { listWorkspaceOpenTools, loadNativeAppIcon, openWorkspaceInTool } from "
 import { openSessionAttachment } from "../session-attachment-service";
 import { openInCursor } from "../platform-actions";
 import { listWorkspaceFileApplications, openWorkspaceFile } from "../file-applications-service";
+import { FileOpenerStore } from "../file-openers";
 import { sessionRef } from "../remote-hosts/session-router";
 import type { RemoteArtifacts } from "../remote-hosts/artifacts";
 import type { DesktopRpc } from "../service";
@@ -28,6 +29,8 @@ export type NativeOptions = {
 };
 export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files: RemoteArtifacts) {
   const { rpc, settings, getMainWindow } = options;
+  const openers = new FileOpenerStore(options.roots.desktopRoot, value =>
+    getMainWindow()?.webContents.send(RUNTIME_FIXED_RENDERER_CHANNELS.fileOpenersChanged, value));
   let pendingQuickOpen = false;
   ipc.handle(contract.quickOpen.consume, () => {
     if (!pendingQuickOpen) return null;
@@ -131,9 +134,10 @@ export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files:
     catch { return { ok: false as const, error: "open_failed" as const }; }
   });
   ipc.handle(contract.workspaces.listFileApplications, input => listWorkspaceFileApplications(input));
-  ipc.handle(contract.workspaces.openFile, input => openWorkspaceFile(input, rpc));
+  ipc.handle(contract.workspaces.openFile, input => openWorkspaceFile(input, rpc, { openers }));
+  ipc.handle(contract.workspaces.listFileOpeners, () => openers.list());
   ipc.handle(contract.workspaces.listOpenTools, () => listWorkspaceOpenTools(undefined, loadNativeAppIcon));
-  ipc.handle(contract.sessions.openAttachment, input => openSessionAttachment(input, rpc));
+  ipc.handle(contract.sessions.openAttachment, input => openSessionAttachment(input, rpc, { openers }));
   ipc.handle(contract.workspaces.openInTool, async input => {
     const { workspaceRoot, relativePath } = input;
     const { path } = await rpc.request("workspaces.resolvePath", { workspaceRoot, relativePath });
@@ -141,7 +145,7 @@ export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files:
   });
   ipc.handle(contract.workspaces.writeMarkdownFile, input => saveMarkdown(rpc, input));
   ipc.handle(contract.dialogs.showArtifactContextMenu, async input => {
-    if (input.kind === "workspace_file") return showArtifactContextMenu(input, rpc, getMainWindow());
+    if (input.kind === "workspace_file") return showArtifactContextMenu(input, rpc, getMainWindow(), { openers });
     const ref = sessionRef(input.sessionId), artifactId = input.artifactPath;
     if (ref.hostId) return files.menu(ref, artifactId);
     const { path } = await rpc.request("artifacts.resolvePath", { sessionId: ref.sessionId, artifactId });

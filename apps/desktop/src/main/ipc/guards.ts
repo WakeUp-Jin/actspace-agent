@@ -324,6 +324,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.workspaces.readFile, shape({ workspaceRoot: "string?", relativePath: "string" }, "Invalid workspace file")],
   [contract.workspaces.statFile, shape({ workspaceRoot: "string?", relativePath: "string" }, "Invalid workspace file")],
   [contract.workspaces.listFileApplications, shape({ workspaceRoot: "string?", relativePath: "string" }, "Invalid workspace file")],
+  [contract.workspaces.listFileOpeners, NO_INPUT],
   [contract.workspaces.openFile, input => {
     if (check(input, { workspaceRoot: "string?", relativePath: "string", applicationId: "string?" }, "Invalid workspace file")) return "Invalid workspace file";
     const action = (input as Record<string, unknown>).action;

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
+import type { MouseEvent, ReactNode } from "react";
+import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { deleteRowText, scopedTarget, toolFailureLabel, toolRowVerb, webSearchRowText, type DocumentReadInfo, type MessageBlock } from "@actspace/shared";
 import { ToolLogShimmer } from "./ToolLogShimmer";
@@ -24,6 +24,8 @@ import {
   TOOL_LOG_LINE_TEXT_RUNNING_CLASS,
 } from "./toolLogStyles";
 import { cn } from "../ui/cn";
+import { fileMenuHandler } from "../files/file-context-menu";
+import { MarkdownHostContext } from "./markdown/host";
 
 const ComputerUseLine = lazy(() => import("./ComputerUseLine"));
 
@@ -232,7 +234,7 @@ export function ToolSummary({ action, target, meta }: { action: string; target: 
   return <span className="tool-summary-parts"><span className="tool-summary-action">{action}</span>{" "}<span className="tool-summary-target" title={target}>{target}</span>{meta ? <> <span className="tool-summary-meta">{meta}</span></> : null}</span>;
 }
 
-function ResultPreviewBlock({ displayText, status, resultPreview, warning, className, onOpenFile, detail, summaryContent, onExpand }: {
+function ResultPreviewBlock({ displayText, status, resultPreview, warning, className, onOpenFile, onFileMenu, detail, summaryContent, onExpand }: {
   displayText: string;
   status: ToolLogStatus;
   resultPreview?: string[];
@@ -240,6 +242,7 @@ function ResultPreviewBlock({ displayText, status, resultPreview, warning, class
   warning?: string;
   className?: string;
   onOpenFile?: () => void;
+  onFileMenu?: (event: MouseEvent) => void;
   detail?: string;
   summaryContent?: ReactNode;
   onExpand?: () => void;
@@ -247,7 +250,7 @@ function ResultPreviewBlock({ displayText, status, resultPreview, warning, class
   const [expanded, setExpanded] = useState(false);
   const canOpenFile = onOpenFile && (status === "completed" || status === undefined);
   const summary = canOpenFile ? (
-    <button className="tool-file-link" type="button" onClick={onOpenFile}>{summaryContent ?? displayText}</button>
+    <button className="tool-file-link" type="button" onClick={onOpenFile} onContextMenu={onFileMenu}>{summaryContent ?? displayText}</button>
   ) : <span {...getToolLogLineTextProps(status, displayText)}>{status === "running" ? <>{displayText}<ToolLogShimmer text={displayText} /></> : summaryContent ?? displayText}</span>;
   const detailItems = status === "completed" || status === undefined
     ? resultPreview?.length ? resultPreview : detail ? [detail] : []
@@ -309,6 +312,7 @@ function DocumentReadLine({ message, document, className, onExpand }: { message:
 }
 
 export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSubagent }: { onExpand?: () => void; message: ToolLogMessage; className?: string; onOpenFile?: (message: Extract<MessageBlock, { kind: "read" }>) => void; onOpenSubagent?: (agentId: string) => void }) {
+  const { workspaceRoot } = useContext(MarkdownHostContext);
   if (message.kind === "tool" && (message.toolName === "computer_use" || (message.status !== "pending" && message.computerUse))) {
     return <Suspense fallback={<div className={getToolLogLineClass(undefined, className)}>操控电脑</div>}>
       <ComputerUseLine message={message} className={className} />
@@ -327,7 +331,7 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
     const failure = getToolFailureLabel(message.status);
     const action = toolRowVerb("读取", message.status);
     const text = `${action} ${message.filePath}${message.range ? ` ${message.range}` : ""}`;
-    return <ResultPreviewBlock onExpand={onExpand} displayText={text} summaryContent={<ToolSummary action={action} target={message.filePath} meta={message.range} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} onOpenFile={onOpenFile ? () => onOpenFile(message) : undefined} />;
+    return <ResultPreviewBlock onExpand={onExpand} displayText={text} summaryContent={<ToolSummary action={action} target={message.filePath} meta={message.range} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} onOpenFile={onOpenFile ? () => onOpenFile(message) : undefined} onFileMenu={fileMenuHandler(workspaceRoot, message.filePath)} />;
   }
 
   if (message.kind === "search") {
