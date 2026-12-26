@@ -8,6 +8,10 @@ export type ComputerUseActionName = typeof actions[number];
 export type ComputerUseSystemPermission = "accessibility" | "screenRecording";
 export type ComputerUseSystemPermissions = Readonly<Record<ComputerUseSystemPermission, boolean>>;
 
+export type DesktopComputerUsePermissions = ComputerUseSystemPermissions & { readonly recovery?: "changed" | "adhoc" };
+export type ComputerUseResetScope = ComputerUseSystemPermission | "both";
+export type ComputerUseResetResult = { reset: ComputerUseSystemPermission[]; failed: ComputerUseSystemPermission[] };
+
 /** Returned only to the desktop that initiated this run. No target identifiers on the wire. */
 export type ComputerUseApplicationRequest = {
   readonly name: string;
