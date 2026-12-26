@@ -77,6 +77,7 @@
 | `context-detail.png` / `docs/context-detail.png` | 格式测试会话；文档已改用 `docs/context-panel.png`，这张不再被引用 |
 | `review-workspace.png` | 侧栏仍是旧版（New Agent / Lab / Kairos）；首页已不用 |
 | `context-and-approval.png` | 画面里露出本机路径或私人会话名 |
+| `home/space-team.png` | 2026-12-26 Space 右栏多了第六个标签「指令」，图里还是五个；首页和文档 Space 在用，拍法见上文 2026-12-19 一节 |
 
 ## 当前进度（2026-09-19）
 
