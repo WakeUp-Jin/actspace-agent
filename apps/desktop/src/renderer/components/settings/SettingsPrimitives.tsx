@@ -293,7 +293,7 @@ export function SettingLinkRow({
       aria-controls={controlsId}
       className={cn(LINK_ROW_CLASS, rowPadding({ tight }))}
     >
-      {leading ? <span className={cn("shrink-0", disabled && "opacity-45")}>{leading}</span> : null}
+      {leading ? <span className={cn("-mr-1 shrink-0", disabled && "opacity-45")}>{leading}</span> : null}
       <span className={cn("block min-w-0 flex-1", disabled && "opacity-45")}>
         <RowLabel title={title} description={description} monoDescription={monoDescription} />
       </span>

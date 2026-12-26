@@ -149,8 +149,19 @@ export function canSeeImages(effective: EffectiveModel): boolean {
   return effective.input.includes("image");
 }
 
-export function pendingCount(connection: ConnectionView): number {
-  return connection.models.filter((model) => unknownNote(model.effective) !== null).length;
+/** 连接列表行上的提醒：有几个模型不知道上下文长度。不知道就没法判断何时自动压缩。 */
+export function missingContextCount(connection: ConnectionView): number {
+  return connection.models.filter((model) => model.effective.contextWindow === null).length;
+}
+
+/** 地址里的主机名（带非默认端口）；不是合法 URL 时原样返回。 */
+export function hostOf(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }
 
 /** 价格后面的「×倍率」：只有参考价乘了倍率才显示。 */

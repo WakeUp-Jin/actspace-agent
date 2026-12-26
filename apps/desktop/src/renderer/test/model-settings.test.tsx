@@ -30,7 +30,7 @@ function renderModels() {
       <SettingsPage onBack={() => {}} initialSection="model" />
     </TooltipProvider>,
   );
-  return screen.findByRole("heading", { name: "模型连接", level: 3 });
+  return screen.findByRole("heading", { name: "默认模型", level: 3 });
 }
 
 async function openConnection(name: RegExp) {
@@ -95,13 +95,14 @@ describe("设置 › 模型", () => {
     expect(await screen.findByRole("group", { name: "Claude 中转（2）" })).toBeInTheDocument();
   });
 
-  it("列表页显示用途和连接，中转标出待补充的模型", async () => {
+  it("列表页显示默认模型和连接，中转标出缺上下文的模型", async () => {
     await renderModels();
     expect(screen.getByRole("button", { name: "会话默认模型" })).toHaveTextContent("Claude Sonnet 4.5");
     expect(screen.getByRole("button", { name: "自动审批模型" })).toHaveTextContent("跟随会话默认");
     const relay = screen.getByRole("button", { name: /^Claude 中转/ });
     expect(relay).toHaveTextContent("4 个模型");
-    expect(relay).toHaveTextContent("2 个待补充");
+    expect(relay).toHaveTextContent("relay.example.com");
+    expect(relay).toHaveTextContent("2 个缺上下文");
     expect(screen.getByRole("button", { name: /^OpenRouter/ })).toHaveTextContent("未测试");
   });
 
@@ -334,7 +335,7 @@ describe("设置 › 模型", () => {
     expect(api.remove).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith({ connectionId: RELAY }));
-    expect(await screen.findByRole("heading", { name: "模型连接", level: 3 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "默认模型", level: 3 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^我的中转/ })).not.toBeInTheDocument();
   });
 

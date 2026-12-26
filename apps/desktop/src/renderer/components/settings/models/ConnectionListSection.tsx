@@ -4,7 +4,7 @@ import { distinctGroupLabels } from "../../../model-option-groups";
 import { Button } from "../../ui/Button";
 import { ProviderLogo } from "../ProviderLogo";
 import { SettingGroup, SettingLinkRow, SettingTag, StatusDot, type StatusTone } from "../SettingsPrimitives";
-import { pendingCount } from "./model-view";
+import { hostOf, missingContextCount } from "./model-view";
 import { useModelsPage } from "./ModelsPage";
 
 export function connectionStatus(connection: ConnectionView): { tone: StatusTone; label: string } {
@@ -18,35 +18,36 @@ export function ConnectionLogo({ connection, size }: { connection: ConnectionVie
   return <ProviderLogo logoKey={findProviderTemplate(connection.templateId)?.logoKey ?? "generic"} size={size} />;
 }
 
+/** 连接列表：一行一个连接，行尾依次是缺上下文的提醒、模型数、连接状态。点进去是连接详情。 */
 export function ConnectionListSection({ connections }: { connections: readonly ConnectionView[] }) {
   const { go } = useModelsPage();
   const rows = distinctGroupLabels(connections.map(connection => ({ key: connection.connectionId, label: connection.label, connection })));
   return (
     <SettingGroup
-      title="模型连接"
+      title="连接"
       headingLevel={3}
       action={(
-        <Button variant="primary" onClick={() => go({ name: "catalog" })}>
+        <Button onClick={() => go({ name: "catalog" })}>
           <Plus size={14} aria-hidden="true" />
           添加连接
         </Button>
       )}
     >
       {connections.length === 0 ? (
-        <div className="px-4 py-4 text-act-sm text-text-muted">还没有连接。</div>
+        <div className="py-4 text-act-sm text-text-faint">还没有连接。</div>
       ) : rows.map(({ label, connection }) => {
-        const pending = pendingCount(connection);
+        const missing = missingContextCount(connection);
         const status = connectionStatus(connection);
         return (
           <SettingLinkRow
             key={connection.connectionId}
             leading={<ConnectionLogo connection={connection} size="sm" />}
             title={<>{label}{connection.relay ? <SettingTag>中转</SettingTag> : null}</>}
-            description={PROTOCOL_LABELS[connection.protocol]}
-            value={<span className="tabular-nums">{connection.models.length} 个模型</span>}
+            description={hostOf(connection.baseUrl) || PROTOCOL_LABELS[connection.protocol]}
             trailing={(
               <>
-                {pending > 0 ? <span className="whitespace-nowrap text-act-xs text-warning">{pending} 个待补充</span> : null}
+                {missing > 0 ? <span className="mr-2 whitespace-nowrap text-act-xs tabular-nums text-warning max-[600px]:hidden">{missing} 个缺上下文</span> : null}
+                <span className="mr-2 whitespace-nowrap text-act-xs tabular-nums text-text-muted">{connection.models.length} 个模型</span>
                 <StatusDot tone={status.tone}>{status.label}</StatusDot>
               </>
             )}

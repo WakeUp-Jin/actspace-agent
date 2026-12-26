@@ -9,18 +9,10 @@ import {
 } from "@actspace/shared";
 import { ProviderLogo } from "../ProviderLogo";
 import { PageHeader, SettingGroup, SettingLinkRow, SettingTag } from "../SettingsPrimitives";
+import { hostOf } from "./model-view";
 import { useModelsPage } from "./ModelsPage";
 
 const GROUPS: readonly ProviderTemplateGroup[] = ["official", "aggregator", "custom"];
-
-function hostOf(url: string | undefined): string {
-  if (!url) return "";
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
 
 /** 添加连接第一步：选服务商。同一个服务商可以加多次（比如两把 Key），已添加的只做标记。 */
 export function TemplateCatalogPage() {

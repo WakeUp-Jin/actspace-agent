@@ -14,7 +14,8 @@ import {
   levelName,
   parsePositive,
   parseRate,
-  pendingCount,
+  hostOf,
+  missingContextCount,
   pickerGroups,
   purposeLevelLabel,
   purposeSummary,
@@ -183,8 +184,16 @@ describe("model-view", () => {
     expect(purposeSummary(connections, { model: "gone" as ModelKey, thinking: null })).toMatchObject({ missing: true });
   });
 
-  it("counts unknown models as pending", () => {
-    expect(pendingCount(connection("a", [model("a/known"), model("a/new", { effective: UNKNOWN })]))).toBe(1);
+  it("counts models without a context window", () => {
+    expect(missingContextCount(connection("a", [model("a/known"), model("a/new", { effective: UNKNOWN })]))).toBe(1);
+    expect(missingContextCount(connection("a", [model("a/filled", { effective: { ...UNKNOWN, contextWindow: 128_000 } })]))).toBe(0);
+  });
+
+  it("reads the host out of a base url", () => {
+    expect(hostOf("https://relay.example.com/v1")).toBe("relay.example.com");
+    expect(hostOf("http://127.0.0.1:8080")).toBe("127.0.0.1:8080");
+    expect(hostOf("not a url")).toBe("not a url");
+    expect(hostOf(null)).toBe("");
   });
 
   it("formats and parses token counts for inputs", () => {
