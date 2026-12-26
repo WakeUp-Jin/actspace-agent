@@ -201,6 +201,7 @@ export function setup(
       };
   const spaces = {
     sessionContext: (id: string) => infos[id],
+    syncInstructions: vi.fn(async () => undefined),
     deliver: vi.fn(async (): Promise<{ messageId: string }> => ({ messageId: "sent" })) as ReturnType<typeof vi.fn>,
     addMember: vi.fn(async () => ({ added: true })),
     suggestKeep: vi.fn(async () => true),

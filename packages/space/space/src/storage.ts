@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
 import { homePath, serverAgentAddress, SpaceServiceError, type SpaceRecord } from "@actspace/shared";
 import { validBinding } from "@actspace/shared/host-protocol";
@@ -81,9 +81,57 @@ async function writeAtomic(path: string, text: string): Promise<void> {
 export function writeInstructions(dataRoot: string, spaceId: string, text: string): Promise<void> {
   return writeAtomic(spaceInstructionsPath(dataRoot, spaceId), text);
 }
-/** `space.json` keeps an empty `instructions` (builds before AGENTS.md refuse a record without the string); the text is in AGENTS.md. */
+export type InstructionsFile = {
+  readonly text: string;
+  /** The file is larger than the limit and `text` is only its beginning. */
+  readonly oversize: boolean;
+};
+/**
+ * Reads at most the limit, whatever the file grew to: an Agent or the user edits this file directly, so its size is
+ * not checked on the way in. A longer file is cut at the last whole line that fits. `null`: there is no file.
+ */
+export async function readInstructions(dataRoot: string, spaceId: string): Promise<InstructionsFile | null> {
+  let handle;
+  try {
+    handle = await open(spaceInstructionsPath(dataRoot, spaceId), "r");
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) return null;
+    const buffer = Buffer.alloc(SPACE_INSTRUCTIONS_LIMIT_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    const oversize = length > SPACE_INSTRUCTIONS_LIMIT_BYTES;
+    if (!oversize) return { text: buffer.toString("utf8", 0, length), oversize };
+    let end = buffer.lastIndexOf(0x0a, SPACE_INSTRUCTIONS_LIMIT_BYTES - 1) + 1;
+    if (end === 0) {
+      // One line longer than the limit: back up to the start of a character so the cut leaves no broken one.
+      end = SPACE_INSTRUCTIONS_LIMIT_BYTES;
+      while (end > 0 && (buffer[end]! & 0xc0) === 0x80) end--;
+    }
+    return { text: buffer.toString("utf8", 0, end), oversize };
+  } finally {
+    await handle.close();
+  }
+}
+function isMissing(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+/**
+ * `space.json` keeps an empty `instructions` (builds before AGENTS.md refuse a record without the string); the text is
+ * in AGENTS.md, and whether that file is over the limit is read from the file each time, never stored.
+ */
 export function writeSpace(dataRoot: string, record: StoredSpace): Promise<void> {
-  return writeAtomic(homePath(dataRoot, "spaces", record.id, "space.json"), `${JSON.stringify({ ...record, instructions: "" }, null, 2)}\n`);
+  const { instructionsOversize: _, ...stored } = record;
+  return writeAtomic(homePath(dataRoot, "spaces", record.id, "space.json"), `${JSON.stringify({ ...stored, instructions: "" }, null, 2)}\n`);
 }
 /**
  * Per Space: the last finished Run of each session that the user has already looked at (`viewed.json`). "Has a result" is derived
@@ -141,15 +189,20 @@ export async function loadSpaces(dataRoot: string): Promise<readonly StoredSpace
     const record = JSON.parse(text) as StoredSpace;
     if (record.id !== entry.name)
       throw new SpaceServiceError("INVALID_ARGUMENT", `Space directory differs from record: ${entry.name}`);
-    const instructions = await readFile(spaceInstructionsPath(dataRoot, entry.name), "utf8").catch(
-      (e: NodeJS.ErrnoException) => {
-        if (e.code === "ENOENT") return null;
-        throw e;
-      },
-    );
+    let file = await readInstructions(dataRoot, entry.name);
     // A Space saved before AGENTS.md kept the text in space.json: move it into the file once.
-    if (instructions === null && record.instructions) await writeInstructions(dataRoot, entry.name, record.instructions);
-    records.push(freezeSpace(instructions === null ? record : { ...record, instructions }));
+    if (file === null && record.instructions) {
+      await writeInstructions(dataRoot, entry.name, record.instructions);
+      file = { text: record.instructions, oversize: false };
+      // Empty the old copy too: the file may be deleted later, and that must not bring this text back.
+      await writeSpace(dataRoot, record);
+    }
+    records.push(freezeSpace(withInstructions(record, file)));
   }
   return records;
+}
+/** The record as the service holds it: the text of the file, and the oversize mark only while the file is over the limit. */
+export function withInstructions(record: StoredSpace, file: Pick<InstructionsFile, "text" | "oversize"> | null): StoredSpace {
+  const { instructionsOversize: _, ...rest } = record;
+  return { ...rest, instructions: file?.text ?? "", ...(file?.oversize ? { instructionsOversize: true as const } : {}) };
 }

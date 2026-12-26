@@ -58,6 +58,10 @@ import {
   freezeSpace,
   loadSpaces,
   loadViewed,
+  readInstructions,
+  SPACE_INSTRUCTIONS_LIMIT_BYTES,
+  spaceInstructionsPath,
+  withInstructions,
   writeInstructions,
   writeSpace,
   writeViewed,
@@ -96,6 +100,10 @@ type State = {
   version: number;
   readonly viewed: Map<string, string>;
   readonly results: Map<string, string>;
+  /** Counts the saves of AGENTS.md made here, so a read of the file that started before one is dropped. */
+  instructionWrites: number;
+  /** The read of AGENTS.md in flight: sessions that start a Turn together share it. */
+  instructionSync?: Promise<boolean>;
 };
 export class SpaceManager implements SpaceService {
   readonly #states = new Map<string, State>();
@@ -170,7 +178,7 @@ export class SpaceManager implements SpaceService {
       const deliveries = this.#deliveries(record.id);
       await deliveries.open();
       const state: State = { record, log, deliveries, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id),
-        results: await loadViewed(this.options.dataRoot, record.id, "results.json") };
+        results: await loadViewed(this.options.dataRoot, record.id, "results.json"), instructionWrites: 0 };
       for (const id of this.#sessionIds(record)) {
         const run = state.results.get(id);
         if (record.state === "archived") this.#memberStates.set(id, { status: "halted" });
@@ -215,8 +223,33 @@ export class SpaceManager implements SpaceService {
   async get(id: string): Promise<SpaceDetail | null> {
     await this.ready();
     assertSpaceId(id);
+    // Opening a Space shows the file as it is now, also after the user edited it by hand.
+    await this.syncInstructions(id).catch((error) => this.options.onError?.(error));
     const state = this.#states.get(id);
     return state ? this.#detail(state) : null;
+  }
+  /**
+   * AGENTS.md is the source: the coordinator and the user edit the file itself. One bounded read (at most 64 KB)
+   * per call, whatever the session length; memory, the session contexts and the UI change only when the text did.
+   */
+  async syncInstructions(id: string): Promise<void> {
+    await this.ready();
+    const state = this.#states.get(id);
+    if (!state || this.#closed) return;
+    await (state.instructionSync ??= this.#readInstructions(state).finally(() => { state.instructionSync = undefined; }));
+  }
+  /** Returns whether the file differed from what the service held. */
+  async #readInstructions(state: State): Promise<boolean> {
+    const writes = state.instructionWrites;
+    const file = await readInstructions(this.options.dataRoot, state.record.id);
+    // Deleted meanwhile, or saved from here after this read began: that save is newer than what was read.
+    if (this.#states.get(state.record.id) !== state || writes !== state.instructionWrites) return false;
+    const text = file?.text ?? "", oversize = file?.oversize === true;
+    if (text === state.record.instructions && oversize === (state.record.instructionsOversize === true)) return false;
+    state.record = freezeSpace(withInstructions(state.record, file));
+    this.#refresh(state);
+    this.#emit(state.record.id, { type: "space-changed", space: state.record });
+    return true;
   }
   #workDir(input?: string | null): string {
     const root = input ?? this.options.defaultWorkDir;
@@ -289,7 +322,7 @@ export class SpaceManager implements SpaceService {
       await log.open();
       deliveries = this.#deliveries(id);
       await deliveries.open();
-      const state: State = { record, log, deliveries, version: 0, viewed: new Map(), results: new Map() };
+      const state: State = { record, log, deliveries, version: 0, viewed: new Map(), results: new Map(), instructionWrites: 0 };
       this.#states.set(id, state);
       this.#refresh(state);
       this.#emit(id, { type: "space-changed", space: record });
@@ -312,9 +345,17 @@ export class SpaceManager implements SpaceService {
     return this.#mutate(id, async (state) => {
       this.#active(state);
       // memberPermission is not a plain field: it also switches every session, so it never falls into `...fields`.
-      const { coordinatorModel, workDir: requestedDir, memberPermission, ...fields } = patch;
+      const { coordinatorModel, workDir: requestedDir, memberPermission, instructions, ...fields } = patch;
       const workDir = requestedDir === undefined ? undefined : this.#workDir(requestedDir);
-      assertInstructionsInput(fields.instructions);
+      assertInstructionsInput(instructions);
+      const rewrite = instructions !== undefined && instructions !== state.record.instructions;
+      if (rewrite) {
+        // The text being replaced must be the one the file holds now: the coordinator or the user may have edited the
+        // file since the caller last saw it. The newer text is loaded and shown; saving again then replaces it knowingly.
+        if (await this.#readInstructions(state)) throw new SpaceServiceError("CONFLICT", "指令刚被改过，还没保存。请看过新内容后再保存。");
+        if (state.record.instructionsOversize)
+          throw new SpaceServiceError("INVALID_ARGUMENT", `指令文件超过 ${SPACE_INSTRUCTIONS_LIMIT_BYTES / 1024} KB，还没保存。请先直接删减文件。`);
+      }
       if (memberPermission !== undefined && !PERMISSION_MODES.includes(memberPermission))
         throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid member permission: ${String(memberPermission)}`);
       // Persist each confirmed change, but do not publish a new Space default if
@@ -350,8 +391,11 @@ export class SpaceManager implements SpaceService {
           (id) => !record.members.some((m) => m.sessionId === id && m.worktree),
         ))
           await this.options.runtime().workspace(sessionId, workDir);
-      if (record.instructions !== state.record.instructions)
-        await writeInstructions(this.options.dataRoot, id, record.instructions);
+      if (rewrite) {
+        state.instructionWrites++;
+        await writeInstructions(this.options.dataRoot, id, instructions);
+        state.record = freezeSpace(withInstructions(state.record, { text: instructions, oversize: false }));
+      }
       await this.#save(state, record);
       if (coordinatorModel !== undefined) {
         const runtime = this.options.runtime();
@@ -915,6 +959,9 @@ export class SpaceManager implements SpaceService {
     }
     const old = this.#memberStates.get(id);
     this.#memberStates.set(id, status);
+    // A Turn that just stopped may have edited AGENTS.md: the panel shows it now, not when the next Turn starts.
+    if (old?.status === "working" && status.status !== "working")
+      void this.syncInstructions(ref.spaceId).catch((error) => this.options.onError?.(error));
     this.#approvalCounts.set(id, status.status === "halted" ? 0 : facts.approvals.size);
     this.#emitSummary(state, "updated", false);
     if (old?.status !== status.status || old?.pendingInbox !== status.pendingInbox)
@@ -1126,6 +1173,7 @@ export class SpaceManager implements SpaceService {
           spaceId: record.id,
           spaceName: record.name,
           instructions: record.instructions,
+          instructionsPath: spaceInstructionsPath(this.options.dataRoot, record.id),
           role: agentId ? "worker" : "coordinator",
           archived: record.state === "archived",
           ...(agentId && record.members.find((m) => m.agentId === agentId)?.worktree
@@ -1143,7 +1191,12 @@ export class SpaceManager implements SpaceService {
   }
   async #save(state: State, record: StoredSpace): Promise<void> {
     await writeSpace(this.options.dataRoot, record);
-    state.record = record;
+    // `record` was built from an earlier copy, and the file may have been read again since: the text stays what the file last said.
+    const { instructions, instructionsOversize } = state.record;
+    state.record = record.instructions === instructions && record.instructionsOversize === instructionsOversize
+      ? record
+      : freezeSpace(withInstructions(record, { text: instructions, oversize: instructionsOversize === true }));
+    record = state.record;
     this.#refresh(state);
     this.#emit(record.id, { type: "space-changed", space: record });
     this.#emitSummary(state, "updated");
@@ -1305,7 +1358,9 @@ export class SpaceManager implements SpaceService {
     const member = state?.record.members.find(m => isDeepStrictEqual(m.binding, binding));
     const context = state && this.#contexts.get(state.record.coordinator.sessionId);
     if (!member || !isRemote(member) || this.#removed(member) || !context || context.archived) return;
-    return { ...context, role: "worker", self: { agentId: member.agentId,
+    // The file is on this computer; a server member gets the text, not the path.
+    const { instructionsPath: _, ...shared } = context;
+    return { ...shared, role: "worker", self: { agentId: member.agentId,
       name: this.#agents.get(member.agentId)?.name ?? member.displayName ?? member.agentId } };
   }
   #member(state: State, agentId: string) {
@@ -1314,8 +1369,10 @@ export class SpaceManager implements SpaceService {
     if (!member || !this.#agents.has(agentId) || (isRemote(member) && this.#removed(member))) throw new SpaceServiceError("NOT_MEMBER", this.#t("recipientNotMember"));
     return member;
   }
-  #send(state: State, member: RemoteSpaceMember, text: string, sender: string, id: string) {
+  async #send(state: State, member: RemoteSpaceMember, text: string, sender: string, id: string) {
     this.#member(state, member.agentId);
+    // A server member's Turn starts on another Host: what it gets is the file as it is when the message leaves.
+    await this.syncInstructions(state.record.id);
     const callId = createHash("sha256").update(JSON.stringify([member.binding.memberId, id])).digest("hex");
     const space = this.remoteContext(member.binding);
     if (!space) throw new SpaceServiceError("NOT_MEMBER", this.#t("recipientNotMember"));

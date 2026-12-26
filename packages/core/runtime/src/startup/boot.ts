@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PermissionMode, RuntimeHostDescriptor, RuntimeBootManifest, RuntimeStateView, RuntimeDiagnosticsSnapshot, RuntimeShutdownResult } from "@actspace/shared/runtime-v2";
 import type { AgentLoopLiveEvent } from "@actspace/agent-loop";
-import { PromptExtensionRegistry, emptyRuntimePromptSource, withSpaceInstructions, type PromptHostPort, type RuntimePromptSource } from "@actspace/prompt";
+import { PromptExtensionRegistry, SPACE_INSTRUCTION_ID, emptyRuntimePromptSource, withSpaceInstructions, type PromptHostPort, type RuntimePromptSource } from "@actspace/prompt";
 import { DiagnosticsCollector } from "../projection/diagnostics.js";
 import type { RendererAllowlist } from "../projection/tool-dto.js";
 import type { DiagnosticInput } from "../projection/diagnostics.js";
@@ -179,17 +179,27 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     resolveSource: async (workspaceRoot: string) => typeof options.promptSource === "function" ? options.promptSource(workspaceRoot) : options.promptSource ?? emptyRuntimePromptSource(),
   });
   const hostPromptPort = originalPromptPort as PromptHostPort;
-  // A session in a Space also follows that Space's AGENTS.md. The Space service holds the text in memory, so a Turn reads no file for it.
-  const spaceInstructions = (sessionId: string | undefined) => {
-    const info = sessionId === undefined ? undefined : getService(runtimeContext, SPACE_SERVICE)?.sessionContext(sessionId);
-    return info && { path: spaceInstructionsPath(options.dataRoot, info.spaceId), content: info.instructions };
+  // A session in a Space also follows that Space's AGENTS.md. The coordinator and the user edit that file directly, so the
+  // Space service reads it again (one bounded read) before each Turn's rules are put together, like the other rule files.
+  const withSpaceRule = async (source: RuntimePromptSource, sessionId: string | undefined): Promise<RuntimePromptSource> => {
+    const spaces = sessionId === undefined ? undefined : getService(runtimeContext, SPACE_SERVICE);
+    const spaceId = sessionId === undefined ? undefined : spaces?.sessionContext(sessionId)?.spaceId;
+    if (!spaces || sessionId === undefined || spaceId === undefined) return source;
+    try {
+      await spaces.syncInstructions(spaceId);
+    } catch (error) {
+      // Same as a project rule file that exists but cannot be read: the Turn fails and says which file.
+      return Object.freeze({ ...source, warnings: Object.freeze([...source.warnings, `${SPACE_INSTRUCTION_ID}: ${error instanceof Error ? error.message : String(error)}`]) });
+    }
+    const info = spaces.sessionContext(sessionId);
+    return withSpaceInstructions(source, info && { path: info.instructionsPath ?? spaceInstructionsPath(options.dataRoot, info.spaceId), content: info.instructions });
   };
   const { resolveSource, resolveUserSource } = hostPromptPort;
   const promptPort = Object.freeze({
     ...hostPromptPort,
     extensions: hostPromptPort.extensions ?? new PromptExtensionRegistry(),
-    ...(resolveSource ? { resolveSource: async (workspaceRoot: string, sessionId?: string) => withSpaceInstructions(await resolveSource(workspaceRoot, sessionId), spaceInstructions(sessionId)) } : {}),
-    ...(resolveUserSource ? { resolveUserSource: async (sessionId?: string) => withSpaceInstructions(await resolveUserSource(sessionId), spaceInstructions(sessionId)) } : {}),
+    ...(resolveSource ? { resolveSource: async (workspaceRoot: string, sessionId?: string) => withSpaceRule(await resolveSource(workspaceRoot, sessionId), sessionId) } : {}),
+    ...(resolveUserSource ? { resolveUserSource: async (sessionId?: string) => withSpaceRule(await resolveUserSource(sessionId), sessionId) } : {}),
   } satisfies PromptHostPort);
   // Host-owned recorder: it outlives every Harness mount, so switching versions keeps its counts. ACTSPACE_HARNESS_STATS=0 creates nothing.
   const harnessStats = options.harnessStats !== false && harnessStatsEnabled() ? new HarnessStats({ dataRoot: options.dataRoot }) : undefined;

@@ -85,8 +85,13 @@ export type SpaceRecord = {
   readonly id: string;
   readonly name: string;
   readonly avatar: number;
-  /** Space 指令（Markdown）：所有成员都要遵守的目标和规矩。存成 `<Space 目录>/AGENTS.md`，最多 64 KB。 */
+  /**
+   * Space 指令（Markdown）：所有成员都要遵守的目标和规矩。正文就是 `<Space 目录>/AGENTS.md`，这里是服务读到的那份。
+   * 文件可以被协调 Agent 或用户直接改，服务在每轮开始前重读；最多用 64 KB。
+   */
   readonly instructions: string;
+  /** 文件超过 64 KB：`instructions` 只有开头能放下的整行。不写进 `space.json`，每次读文件时重新判断。 */
+  readonly instructionsOversize?: true;
   /** 工作目录；不填用默认工作区。第一版只有一个。 */
   readonly workDir?: string;
   readonly coordinator: SpaceCoordinator;
@@ -252,6 +257,8 @@ export type SpaceSessionContext = {
   readonly spaceId: string;
   readonly spaceName: string;
   readonly instructions: string;
+  /** Space 指令文件在本机的绝对路径。只有本机会话有；发给服务器成员的那份不带。 */
+  readonly instructionsPath?: string;
   readonly role: SpaceRole;
   readonly archived: boolean;
   /** 这条会话自己；协调 Agent 没有 agentId。 */
@@ -297,6 +304,11 @@ export interface SpaceService {
   markViewed(spaceId: string, viewId: string): void;
   /** 一条会话每次请求前要看的 Space 信息。只读内存，不读文件；不在任何 Space 里返回 undefined。 */
   sessionContext(sessionId: string): SpaceSessionContext | undefined;
+  /**
+   * 重读这个 Space 的指令文件（最多 64 KB），和内存里的不一样就换掉并通知界面。
+   * 每轮开始前调一次：协调 Agent 或用户直接改了文件，下一轮所有成员就用新的。Space 不存在时什么都不做。
+   */
+  syncInstructions(spaceId: string): Promise<void>;
   /** 开始接收一个 Space 的实时事件（界面的 `spaces.observe`）；返回取消函数（`spaces.unobserve`）。 */
   observe(spaceId: string, listener: (change: SpaceChange) => void): Unsubscribe;
   /** 接收所有 Space 的列表变化（界面的左栏分区）；返回取消函数。 */

@@ -24,7 +24,7 @@ export const TOOL_SPACE_SESSIONS_VIEW = serviceView<{
 }>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const TOOL_SPACE_SPACE_VIEW =
   serviceView<
-    Pick<SpaceService, "sessionContext" | "deliver" | "addMember" | "suggestKeep"> & {
+    Pick<SpaceService, "sessionContext" | "syncInstructions" | "deliver" | "addMember" | "suggestKeep"> & {
       /** 成员是手时抛 `SERVER_IS_HAND`（派活前检查）。 */
       assertCanReceive(spaceId: string, agentId: string): void;
       /** 这个 Space 里开着的服务器成员（读内存）；执行 `send_file` 时检查。 */
