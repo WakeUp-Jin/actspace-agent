@@ -46,7 +46,7 @@ export async function parseSkill(path: string, source: string): Promise<SkillRec
 }
 
 export function parseSkillText(text: string, path: string, source: string): SkillRecord | null {
-  const header = readSkillHeader(text, path);
+  const header = readSkillHeader(text, path, source);
   if (!header) return null;
   const { id, name, description, body, base } = header;
   return Object.freeze({

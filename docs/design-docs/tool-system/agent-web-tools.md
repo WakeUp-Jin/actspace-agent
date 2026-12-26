@@ -32,7 +32,7 @@
 - 主动取消返回不可重试的 `WEB_SEARCH_CANCELLED` 或 `WEB_FETCH_CANCELLED`，停止尝试后续来源。读取中途断线返回可重试的 `WEB_FETCH_FAILED`，超出正文上限返回 `WEB_FETCH_TOO_LARGE`。未读的错误响应与超限正文会取消读取。
 - 每个 Host 端口实例持有 15 分钟、最多 32 项的缓存；dispose 清理缓存。
 
-此能力不运行页面 JavaScript。需要浏览器状态的页面应使用 Browser capability。
+此能力不运行页面 JavaScript。需要登录或运行脚本才能显示的内容可能无法读取。
 
 ## web_search
 

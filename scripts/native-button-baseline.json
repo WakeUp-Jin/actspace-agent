@@ -12,7 +12,6 @@
   "components/conversation/TurnUsagePill.tsx": 1,
   "components/ConversationTurnRail.tsx": 1,
   "components/ConversationView.tsx": 3,
-  "components/extensions/BrowserConnectPanel.tsx": 2,
   "components/extensions/EnglishLearningCapability.tsx": 4,
   "components/extensions/ExtensionsPage.tsx": 2,
   "components/extensions/PluginsSection.tsx": 1,

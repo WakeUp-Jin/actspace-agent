@@ -6,7 +6,6 @@ import {
   DEFAULT_SPEECH_SETTINGS,
   type AppSettings,
   type BootstrapState,
-  type BrowserBridgeStatus,
   type EnglishLearningState,
   type LocalUpdateState,
   type ModelDefinition,
@@ -141,10 +140,6 @@ export function mockEnglishLearningState(): EnglishLearningState {
     notice: null,
     error: null,
   };
-}
-
-export function mockBrowserBridgeStatus(): BrowserBridgeStatus {
-  return { installed: false, abbPath: `${MOCK_DATA_ROOT}/plugins/browser-bridge`, runState: "not_installed", doctorChecks: [] };
 }
 
 /** 设置 › 模型的浏览器预览数据；阶段 C 补全连接和模型。 */

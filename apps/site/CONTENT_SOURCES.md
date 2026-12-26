@@ -46,7 +46,6 @@
 | [Bash 与后台任务](src/content/docs/bash.md) | `packages/shell/tool-shell/src/node-ports.ts`、`docs/design-docs/execution-safety/README.md` |
 | [权限与审批](src/content/docs/tools-and-approvals.md) | `docs/design-docs/execution-safety/README.md`、`docs/design-docs/frontend/front-聊天输入框规范.md` |
 | [联网搜索与网页读取](src/content/docs/web-tools.md) | `docs/design-docs/tool-system/agent-web-tools.md`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx` |
-| [Browser Use](src/content/docs/browser.md) | `browser-bridge/README.md`、`browser-bridge/skill/SKILL.md`、`docs/design-docs/browser/agent-browser-use-index.md` |
 | [图片理解与生成](src/content/docs/images.md) | `docs/design-docs/tool-system/agent-image-inspection-tool.md`、`docs/design-docs/tool-system/agent-image-generation-tool.md`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx` |
 | [文件预览](src/content/docs/file-preview.md) | `docs/design-docs/frontend/front-右侧面板与文件渲染规范.md` |
 | [代码审阅与 Git 操作](src/content/docs/review.md) | `docs/design-docs/core-review-change-sources.md` |

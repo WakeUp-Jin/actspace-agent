@@ -223,9 +223,6 @@
       "path": "./../../background-tasks/tool-background-tasks/tsconfig.build.json"
     },
     {
-      "path": "./../../browser/tool-browser/tsconfig.build.json"
-    },
-    {
       "path": "./../../computer-use/tool-computer-use/tsconfig.build.json"
     },
     {

@@ -18,6 +18,24 @@ it("derives missing skill ids from Windows directories and preserves the origina
   expect(bom?.fileDigest).not.toBe(plain?.fileDigest);
 });
 
+it("ignores only the retired managed diagnostic Skill in the ActSpace home", async () => {
+  const root = await mkdtemp(join(tmpdir(), "retired-skill-"));
+  const opts = { workspaceRoot: root, dataRoot: join(root, "data"), homeDir: join(root, "home"), disabled: [] };
+  const dir = join(opts.dataRoot, "skills", "browser-bridge");
+  const file = join(dir, "SKILL.md");
+  const text = "---\nname: browser-bridge\ndescription: Use only to diagnose or repair Browser Bridge when the standard browser_* tools report that the native host, socket, or Chrome extension is unavailable.\n---\n";
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(file, text);
+    expect((await discoverSkills(opts)).get("browser-bridge")).toBeUndefined();
+    expect((await listFixedRendererSkills(opts)).items.some(item => item.id === "browser-bridge")).toBe(false);
+    expect(parseSkillText(text, file, ".agents/skills")?.id).toBe("browser-bridge");
+    await writeFile(file, "---\nname: browser-bridge\ndescription: Custom\n---\n");
+    expect((await discoverSkills(opts)).get("browser-bridge")?.description).toBe("Custom");
+    expect((await listFixedRendererSkills(opts)).items.some(item => item.id === "browser-bridge")).toBe(true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 for (const filename of ["SKILL.md", "skill.md"]) {
   it.skipIf(filename !== "SKILL.md" && process.platform !== "win32")(`installs, lists and disables a UTF-8 BOM ${filename} consistently`, async () => {
     const root = await mkdtemp(join(tmpdir(), "技能 目录 "));

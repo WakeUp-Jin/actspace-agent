@@ -8,11 +8,9 @@ Tool Runtime 只拥有注册、参数验证、权限准入、prepared execution�
 
 主 Agent 按 `listRegisteredDefinitions()` 绑定插件归属并校验完整性。每一步由 `ToolRegistry.listDefinitions()` 过滤工具。Host 通过可选端口 `actspace.host.tool-policy` 查询内存中的 `tools.disabledTools`，禁用项从下一步起隐藏，按名调用也由 `capture()` 返回 `TOOL_NOT_FOUND`。重新开启无需重建 Run。旧设置名 `edit_file_diff` 同时禁用 `edit_file`。
 
-`browser` 禁用所有 `browser_*` 工具。浏览器权限检查逐项检查单条和 `browser_run` 批量命令，拒绝已禁用的工具类别及 `browser_capability_download`、`browser_capability_file_upload`、`browser_capability_clipboard_write` 对应的动作，完全访问模式也遵守这些开关。
-
 `deep_search`、`read_document` 在没有对应 Host 端口时不注册。它们和 `web_search`、`generate_image` 通过端口的 `available()` 提供额外的可见性判断（`ToolExecutorRegistration.visible`），返回假或抛错时从模型列表隐藏。列清单时不检查凭据，执行时读取最新连接。详见 [DeepSeek 深度搜索与文档解析工具](../tool-system/agent-deep-search-and-document-parsing.md)第 5 节。
 
-每个工具包有哪些工具、依赖哪些 Host 端口，看包的 manifest 和[包地图](../../../packages/README.md)，这里不维护清单。`computer_use` 仅供本机 Desktop 明确开启的主 Agent 使用，见[操控电脑](../tool-system/agent-computer-use.md)。`browser-tools` 保留原有 Browser Bridge Host 边界。
+每个工具包有哪些工具、依赖哪些 Host 端口，看包的 manifest 和[包地图](../../../packages/README.md)，这里不维护清单。`computer_use` 仅供本机 Desktop 明确开启的主 Agent 使用，见[操控电脑](../tool-system/agent-computer-use.md)。
 
 文件工具之间不复用注册、permission audience 或 Host factory；小型路径校验 helper 保存在各自包内，均复用 Tool Runtime 的 canonical resource 契约。
 
@@ -56,4 +54,4 @@ Host 和 codec 变更需受控重启。有租约的 Harness 不可卸载，符�
 
 ## 后续边界
 
-当前唯一主形态具有 Chat / Plan / Agent 三种模式；工具集合通过形态贡献、模式白名单和委派上限收窄，详见[形态与模式](../agent-runtime/agent-forms-and-modes.md)。真实 Provider、Chrome、Electron packaged lifecycle、签名和公证需要各自的外部验收，自动化测试不代表这些门禁通过。
+当前唯一主形态具有 Chat / Plan / Agent 三种模式；工具集合通过形态贡献、模式白名单和委派上限收窄，详见[形态与模式](../agent-runtime/agent-forms-and-modes.md)。真实 Provider、Electron packaged lifecycle、签名和公证需要各自的外部验收，自动化测试不代表这些门禁通过。

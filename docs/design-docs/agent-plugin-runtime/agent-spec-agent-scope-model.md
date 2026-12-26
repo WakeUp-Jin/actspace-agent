@@ -50,7 +50,7 @@ runtime
 
 ### 2.3 Scope 不等于安全边界
 
-Scope 只约束同进程受信任插件的注册可见性、事件路由、资源所有权和 Agent subject 关联。文件、网络、credential、sandbox、Host capability 和跨进程权限仍由 Host ceiling、Tool Runtime、Approval 和 Browser Bridge 负责。把 `AgentScope` 传给一个插件，不表示该插件自动获得或失去任意 Cordis Service。继承只对明确采用 Scope-aware API 的注册表、事件 carrier 和 Effect ownership 生效，进程全局变量和未声明的 Host capability 不随 parent Scope 复制。
+Scope 只约束同进程受信任插件的注册可见性、事件路由、资源所有权和 Agent subject 关联。文件、网络、credential、sandbox、Host capability 和跨进程权限仍由 Host ceiling、Tool Runtime 和 Approval 负责。把 `AgentScope` 传给一个插件，不表示该插件自动获得或失去任意 Cordis Service。继承只对明确采用 Scope-aware API 的注册表、事件 carrier 和 Effect ownership 生效，进程全局变量和未声明的 Host capability 不随 parent Scope 复制。
 
 ### 2.4 Agent subject 和 Scope carrier 必须成对出现
 

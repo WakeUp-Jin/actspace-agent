@@ -3,7 +3,6 @@ import { attachmentDialogFilters } from "../runtime-v2/attachment-dialog-filters
 import { randomUUID } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
 import { dialog, nativeImage, shell, type BrowserWindow, type OpenDialogOptions, type OpenDialogReturnValue } from "electron";
-import { spawn } from "node:child_process";
 import type { AppDataRoots } from "../app-paths";
 import { type IpcRegistrar } from "../ipc/registry";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
@@ -47,21 +46,6 @@ export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files:
     if (mode === "light" || mode === "dark" || mode === "system") options.theme.set(mode);
   });
 
-  ipc.handle(contract.browserBridge.selectSourceExtension, async () => {
-    const result = await showOpenDialog(options.getMainWindow(), { title: "选择 actspace 源码目录（需包含 browser-bridge/）", properties: ["openDirectory"] });
-    if (result.canceled || !result.filePaths[0]) return { ok: true as const, canceled: true };
-    return rpc.request("browserBridge.selectSourceExtension", { path: result.filePaths[0] });
-  });
-  ipc.handle(contract.browserBridge.openExtensions, async () => {
-    if (process.platform === "darwin") {
-      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
-        const child = spawn("open", ["-a", "Google Chrome", "chrome://extensions"], { stdio: "ignore" });
-        child.once("error", (error) => resolve({ ok: false, error: error.message }));
-        child.once("exit", (code) => resolve(code === 0 ? { ok: true } : { ok: false, error: "Chrome 扩展页未能打开。" }));
-      });
-    }
-    return { ok: false as const, error: "请在 Chrome 地址栏打开 chrome://extensions。" };
-  });
   let pickedParentDirectory: string | null = null;
   ipc.handle(contract.dialogs.selectFiles, async (input = {}) => {
     const result = await showOpenDialog(options.getMainWindow(), {
@@ -141,12 +125,6 @@ export function registerNative(ipc: IpcRegistrar, options: NativeOptions, files:
   });
   ipc.handle(contract.updates.start, () => options.localUpdate.start());
 
-
-  ipc.handle(contract.browserBridge.revealExtensionDirectory, async () => {
-    const { path } = await rpc.request("browserBridge.extensionDirectory", {});
-    shell.showItemInFolder(path);
-    return { ok: true as const };
-  });
   ipc.handle(contract.workspaces.openInIde, async input => {
     const { path } = await rpc.request("workspaces.resolvePath", input);
     try { await openInCursor(path); return { ok: true as const }; }

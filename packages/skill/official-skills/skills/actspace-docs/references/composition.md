@@ -33,7 +33,7 @@ overrides:          # profile 自己的覆盖，最后应用
 ```yaml
 - insert: { id: weather-tools, plugin: ./plugins/weather-tools }
 - replace: { target: filesystem-read, plugin: ./plugins/my-fs-read }
-- disable: browser-tools
+- disable: subagent-codex
 - config: { target: weather-tools, config: { unit: celsius } }
 ```
 

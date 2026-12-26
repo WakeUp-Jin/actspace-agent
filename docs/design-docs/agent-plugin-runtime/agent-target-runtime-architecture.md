@@ -55,7 +55,6 @@ CLI 在单次命令 finally 中等待 Profile shutdown；Desktop 退出还需协
 
 - renderer 只通过稳定 DTO 与 IPC 消费应用事实，不运行插件前端代码。
 - Host ceiling 是受信任同进程插件的准入与能力契约，不是 OS 沙箱。
-- Browser Bridge 是顶层 Host capability，不进入通用 TypeScript 插件目录。
 
 验证分层见 [Agent 测试策略](agent-testing.md)。
 

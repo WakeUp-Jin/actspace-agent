@@ -259,8 +259,8 @@ describe("SettingsPage", () => {
       "quickOpen.updateShortcut": updateQuickOpenShortcut,
       "appearance.setUiZoom": setUiZoom,
       "appearance.setNativeTheme": setNativeTheme,
-      // 浏览器工具组与语音设置跟随插件是否已加载。
-      "plugins.list": async () => extensionPlugins({ "browser-tools": { loaded: true, enabled: true }, "english-learning": { loaded: true, enabled: true } }),
+      // 语音设置跟随插件是否已加载。
+      "plugins.list": async () => extensionPlugins({ "english-learning": { loaded: true, enabled: true } }),
     });
   });
 
@@ -669,24 +669,14 @@ describe("SettingsPage", () => {
     });
   });
 
-  it("groups browser tools behind one master switch and collapsed advanced settings", async () => {
-    const updateSettingsV4 = stubToolsV4();
+  it("omits the retired browser tool group", async () => {
+    stubToolsV4();
     renderSettingsPage();
     await screen.findByRole("heading", { name: "通用", level: 2 });
 
     await userEvent.click(screen.getByRole("button", { name: "工具" }));
-    expect(screen.getByRole("switch", { name: "浏览器" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("switch", { name: "浏览器" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "截图与鼠标键盘操作" })).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "浏览器高级设置" }));
-    expect(screen.getByRole("switch", { name: "截图与鼠标键盘操作" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "允许上传本地文件" })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("switch", { name: "浏览器" }));
-    await waitFor(() => {
-      expect(updateSettingsV4).toHaveBeenCalledWith(expect.objectContaining({ namespace: "tools", patch: { disabledTools: ["browser"] } }));
-    });
-    expect(screen.getByRole("switch", { name: "截图与鼠标键盘操作" })).toBeDisabled();
   });
 
   it("editing 主 Agent 系统提示词 saves it through the prompt file", async () => {
@@ -751,7 +741,7 @@ describe("SettingsPage", () => {
     expect(within(main).queryByRole("heading", { name: "语音播放" })).not.toBeInTheDocument();
     await assertHeadingContract("模型", "模型", ["用途", "模型连接"]);
     await assertHeadingContract("搜索与网页读取", "搜索与网页读取", ["搜索通道", "网页读取"]);
-    await assertHeadingContract("工具", "工具", ["媒体", "代码库", "终端", "浏览器", "显示"]);
+    await assertHeadingContract("工具", "工具", ["媒体", "代码库", "终端", "显示"]);
     await assertHeadingContract("外观", "外观", ["主题", "强调色", "字体与字号", "精灵"]);
     expect(within(main).queryByRole("heading", { name: "工具总览" })).not.toBeInTheDocument();
     expect(within(main).queryByRole("heading", { name: "联网搜索" })).not.toBeInTheDocument();

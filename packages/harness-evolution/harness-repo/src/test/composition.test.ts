@@ -100,6 +100,12 @@ describe("resolveComposition + checkComposition", () => {
     expect(!resolved.ok && resolved.failures[0]?.judgement).toContain("replace");
   });
 
+  it("accepts an obsolete browser opt-out without relaxing other target checks", () => {
+    expect(check(new Map(), profile([], [{ disable: "browser-tools" }])).resolved.ok).toBe(true);
+    expect(check(new Map(), profile([], [{ disable: "unknown-tools" }])).resolved.ok).toBe(false);
+    expect(check(new Map(), profile([], [{ config: { target: "browser-tools", config: {} } }])).resolved.ok).toBe(false);
+  });
+
   it("names the missing service and every plugin depending on it when tools-runtime is disabled", () => {
     const { checked } = check(new Map(), profile([], [{ disable: "tools-runtime" }]));
     expect(checked?.ok).toBe(false);

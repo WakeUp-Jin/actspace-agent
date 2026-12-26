@@ -170,18 +170,6 @@
     "usage": "图片理解与生成：生成图片步骤之后",
     "status": "text-only"
   },
-  "browser-ready.png": {
-    "number": 29,
-    "instruction": "Browser Bridge 设置中的连接状态与安装入口，或实际 doctor 就绪输出",
-    "usage": "Browser Use：连接检查步骤之后",
-    "status": "text-only"
-  },
-  "browser-task.png": {
-    "number": 30,
-    "instruction": "在公开示例网页完成一次真实读取；保留浏览器工具记录和返回结果",
-    "usage": "Browser Use：首个任务之后；外部浏览器与应用可分两张",
-    "status": "missing"
-  },
   "web-search-settings.png": {
     "number": 31,
     "instruction": "设置 → 工具，展示联网开关与配置状态，密钥遮罩",

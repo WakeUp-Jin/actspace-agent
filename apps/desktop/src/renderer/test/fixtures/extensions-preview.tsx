@@ -2,7 +2,7 @@
 import { createRoot } from "react-dom/client";
 import { ExtensionsPage } from "../../components/extensions/ExtensionsPage";
 import { TooltipProvider } from "../../components/ui/Tooltip";
-import { extensionsSettings, extensionSkills, extensionBrowserStatus } from "./extensionsFixture";
+import { extensionsSettings, extensionSkills } from "./extensionsFixture";
 import "../../styles/index.css";
 import { setupBridge } from "../helpers/bridge";
 
@@ -13,7 +13,6 @@ setupBridge({
   "settings.get": async () => settings,
   "settings.update": async (input) => { settings = { ...settings, skills: { ...settings.skills, ...input.skills } }; return settings; },
   "skills.list": async () => ({ items: extensionSkills, warnings: [] }),
-  "browserBridge.getStatus": async () => extensionBrowserStatus,
   "skills.install": async () => ({ ok: false, error: "预览不会安装文件。" }),
   "skills.uninstall": async () => ({ ok: false, error: "预览不会删除文件。" }),
 });

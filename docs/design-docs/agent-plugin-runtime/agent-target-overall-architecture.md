@@ -37,7 +37,6 @@ flowchart TD
 | Harness 领域 | Loop、Prompt、Context、LLM、Tools、Compaction、Subagent | 对应独立 package |
 | Session | 接纳、持久化、checkpoint、投影 | `packages/session/` 及 Runtime Session controller |
 | 固定 renderer | 展示 DTO，提交意图，不执行插件代码 | `apps/desktop/src/renderer/` |
-| Browser Bridge | 外部 Go/Chrome Host capability | `browser-bridge/` |
 
 依赖方向为 `Runtime → agent-host`；Host bootstrap 通过注入 `bootRuntime` 获取窄端口，不能反向 import Runtime。Node 端口直接从 `@actspace/agent-host/node-ports` 消费，CLI 不保留空转发层。
 

@@ -90,10 +90,10 @@ export class ToolRegistry {
     }
   }
 
-  /** At most two in-memory lookups per tool, independent of Session length. */
+  /** At most one in-memory lookup per tool, independent of Session length. */
   isDisabled(name: string): boolean {
     if (!this.policy) return false;
-    return this.policy.isDisabled(name) || (name.startsWith("browser_") && this.policy.isDisabled("browser"));
+    return this.policy.isDisabled(name);
   }
 
   capture(name: string): CapturedToolRegistration {

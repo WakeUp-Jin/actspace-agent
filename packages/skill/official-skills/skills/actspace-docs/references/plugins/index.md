@@ -57,7 +57,6 @@
 | [`image-inspection`](image-inspection.md) | 看图片 | 让 Agent 看懂图片内容；工具：`inspect_image` | `tools.image-inspection` | 下一步生效 |
 | [`document`](document.md) | 读文档 | 读取 PDF、Word 和 PPT 里的文字；工具：`read_document` | `tools.document` | 下一步生效 |
 | [`todo-tools`](todo-tools.md) | 待办 | 拆分任务并跟踪进度；工具：`todo_read`、`todo_write` | `tools.todo` | 下一步生效 |
-| [`browser-tools`](browser-tools.md) | 操控浏览器 | 通过 Chrome 扩展操作网页；工具：`browser_cua`、`browser_dom`、`browser_locator`、`browser_navigation`、`browser_tabs`、`browser_user`、`browser_wait`、`browser_io`、`browser_debug`、`browser_help`、`browser_run` | `tools.browser` | 下一步生效 |
 | [`computer-use`](computer-use.md) | 操控电脑 | 让 Agent 在后台截图和操控获准的 Mac 应用窗口；工具：`computer_use` | `tools.computer-use` | 下一步生效 |
 | [`background-tasks`](background-tasks.md) | 后台任务 | 查看和停止后台运行的命令与子智能体；工具：`task_list`、`task_output`、`task_stop` | `tools.background-tasks` | 下一步生效 |
 | [`subagent-tools`](subagent-tools.md) | 子智能体 | 把任务交给子智能体，用一个临时的上下文窗口完成；工具：`agent`、`agent_fork`、`send_message`、`list_subagent_models` | `tools.subagents` | 下一步生效 |
@@ -75,7 +74,7 @@
 | [`actspace-runtime`](actspace-runtime.md) | 运行时底座 | 启动 ActSpace、装配插件、管理生命周期 | `actspace.runtime` | 重启应用后生效 |
 | [`settings`](settings.md) | 服务设置 | 管理连接、密钥和服务偏好 | `settings.service` | 重启应用后生效 |
 | [`connections`](connections.md) | 服务连接 | 配对、远端会话、Space 成员和手 | `connections.service`、`actspace.host.tools.remote-hand` | 重启应用后生效 |
-| [`workspace`](workspace.md) | 工作区和代码审查 | 工作目录、文件、Git 分支与差异 | `workspace.service`、`actspace.host.tools.browser` | 重启应用后生效 |
+| [`workspace`](workspace.md) | 工作区和代码审查 | 工作目录、文件、Git 分支与差异 | `workspace.service` | 重启应用后生效 |
 | [`session-journal`](session-journal.md) | 会话日志 | 把会话里发生的事按类型记成日志 | `session.journal` | 重启应用后生效 |
 | [`session-persistence`](session-persistence.md) | 会话持久化 | 读写会话日志的统一接口 | `session.store` | 重启应用后生效 |
 | [`session-jsonl`](session-jsonl.md) | 会话文件存储 | 把会话保存为本机的 JSONL 文件 | `session.storage` | 重启应用后生效 |

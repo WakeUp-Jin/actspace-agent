@@ -191,14 +191,6 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
 
   ipc.handle(contract.englishLearning.getState, () => rpc.request(routes["englishLearning.getState"].method, {}));
 
-  ipc.handle(contract.browserBridge.getStatus, () => rpc.request(routes["browserBridge.getStatus"].method, {}));
-  ipc.handle(contract.browserBridge.connect, () => rpc.request(routes["browserBridge.connect"].method, {}));
-  ipc.handle(contract.browserBridge.switchToBundledExtension, () => rpc.request(routes["browserBridge.switchToBundledExtension"].method, {}));
-  ipc.handle(contract.browserBridge.prepareUpdate, () => rpc.request(routes["browserBridge.prepareUpdate"].method, {}));
-  ipc.handle(contract.browserBridge.disconnect, () => rpc.request(routes["browserBridge.disconnect"].method, {}));
-  ipc.handle(contract.browserBridge.selectInstance, input => rpc.request(routes["browserBridge.selectInstance"].method, { instanceId: input }));
-  ipc.handle(contract.browserBridge.installFromRepo, () => rpc.request(routes["browserBridge.installFromRepo"].method, {}));
-  ipc.handle(contract.browserBridge.installNativeHost, () => rpc.request(routes["browserBridge.installNativeHost"].method, {}));
 
   ipc.handle(contract.plugins.list, () => rpc.request(routes["plugins.list"].method, {}));
   ipc.handle(contract.plugins.getBundles, () => rpc.request(routes["plugins.getBundles"].method, {}));

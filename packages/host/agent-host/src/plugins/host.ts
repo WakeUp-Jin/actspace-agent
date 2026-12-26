@@ -14,7 +14,7 @@ export const hostPlugin = defineHostPlugin("host", ({ add, options, registry }) 
       role: config.defaultModel === undefined ? "hand" : "agent",
       hostName: options.hostName ?? config.hostName ?? hostname(),
       platform: { os: process.platform, arch: process.arch },
-      capabilities: { terminal: false, gitReview: !!registry.capabilities()["review.getSnapshot"], browser: !!registry.capabilities()["browserBridge.getStatus"], ...(options.hand ? { hand: true } : {}), panels: true },
+      capabilities: { terminal: false, gitReview: !!registry.capabilities()["review.getSnapshot"], ...(options.hand ? { hand: true } : {}), panels: true },
     };
     return described;
   });

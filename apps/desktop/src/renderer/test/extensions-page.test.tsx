@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ExtensionsPage } from "../components/extensions/ExtensionsPage";
-import { extensionsSettings, extensionSkills, extensionBrowserStatus, extensionPlugins } from "./fixtures/extensionsFixture";
-import { overrideBridge, setupBridge } from "./helpers/bridge";
+import { extensionsSettings, extensionSkills, extensionPlugins } from "./fixtures/extensionsFixture";
+import { setupBridge } from "./helpers/bridge";
 
 describe("ExtensionsPage", () => {
   const updateSettings = vi.fn();
@@ -21,8 +21,7 @@ describe("ExtensionsPage", () => {
     setupBridge({
       "settings.get": vi.fn(async () => extensionsSettings()), "settings.update": updateSettings,
       "skills.list": listSkills, "skills.install": installSkill, "skills.uninstall": uninstallSkill,
-      "browserBridge.getStatus": vi.fn(async () => extensionBrowserStatus),
-      "plugins.list": vi.fn(async () => extensionPlugins({ "browser-tools": { loaded: true, enabled: true } })),
+      "plugins.list": vi.fn(async () => extensionPlugins()),
     });
   });
 
@@ -30,24 +29,11 @@ describe("ExtensionsPage", () => {
     vi.restoreAllMocks();
   });
 
-  it("reveals the extension directory in Explorer on Windows", async () => {
-    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
-    const reveal = vi.fn(async () => ({ ok: true }));
-    overrideBridge({
-      "browserBridge.getStatus": async () => ({ ...extensionBrowserStatus, enabled: true, runState: "extension_offline" }),
-      "browserBridge.revealExtensionDirectory": reveal,
-    });
-    render(<ExtensionsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "在文件资源管理器中显示" }));
-    expect(reveal).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows Chrome connection without requiring a source path and navigates tabs with the keyboard", async () => {
+  it("searches plugins and navigates tabs with the keyboard", async () => {
     const user = userEvent.setup();
     render(<ExtensionsPage />);
     expect(await screen.findByRole("heading", { name: "会话插件" })).toBeVisible();
-    expect(await screen.findByText("已连接，可以在对话中使用 Chrome")).toBeVisible();
-    expect(screen.queryByText("源码路径")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "操控浏览器" })).not.toBeInTheDocument();
     await user.type(screen.getByRole("searchbox"), "missing");
     expect(screen.getByText("没有找到匹配的插件。")).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "插件" }));

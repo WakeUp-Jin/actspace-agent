@@ -50,7 +50,7 @@
 ├── peer-roster/           每台服务的离线名册展示信息（实例编号、名字、头像）
 ├── peer-calls.sqlite      跨服务调用的待发记录、投递进度和收据，纳入完整备份
 ├── spaces/<spaceId>/      每个 Space 一个目录：space.json、board.jsonl、messages.jsonl、subscriptions.json、events.jsonl、deliveries.jsonl、received/ 等（删除 Space 会移除收件副本）
-├── plugins/               插件自带的程序（浏览器桥）
+├── plugins/               插件自带的程序
 ├── runtime/python-ext/    Python 扩展层
 ├── runtime/harbor/        评估用的 Harbor：按依赖清单摘要分目录的 Python 环境，加 uv 下载的 Python（python/）；设置「自进化」里点「安装」才有
 ├── cache/                 可以整个删掉、会自动重建的数据（用量数据库、模型目录增量 model-catalog.json、会话列表摘要 session-summaries.json）

@@ -25,10 +25,9 @@
 
 - renderer 不执行工具，不持有 Node capability；
 - Plugin manifest 声明 required / optional Host capability；
-- Host 只注入已允许的 filesystem、shell、network、artifact、browser 和 credential port；
+- Host 只注入已允许的 filesystem、shell、network、artifact 和 credential port；
 - concrete plugin 不能自行从全局环境发现额外能力；
 - artifact 必须绑定 Session / call owner，并在读取时校验路径、大小和 digest；
-- Browser Bridge 属于 Host capability，不因 Browser Tools package 激活而自动视为可用。
 
 ## 没有做的
 

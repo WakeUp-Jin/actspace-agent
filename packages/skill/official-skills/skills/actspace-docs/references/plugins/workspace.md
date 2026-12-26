@@ -21,7 +21,6 @@
 ## 提供的服务
 
 - `workspace.service`
-- `actspace.host.tools.browser`
 
 ## 依赖的服务
 

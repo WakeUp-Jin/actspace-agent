@@ -38,7 +38,6 @@
 - LLM request、retry、usage 与错误必须落到稳定 Journal event；原始 Authorization、Cookie、provider header 和未经脱敏的错误正文不得进入 Journal、Projection 或日志。
 - 工具执行必须遵守[工具 ABI](design-docs/agent-plugin-runtime/agent-spec-tool-runtime-abi.md)。按定义、策略和审批结果决定是否继续，工具体执行前必须通过持久化检查点。副作用不确定时不能猜测成功或自动重试。普通取消可能记为 `aborted`，显式标记结果未知的取消才走 `outcome-unknown`，恢复时还要核对派发记录与外部结果。
 - 工具大输出和二进制内容进入 Session-owned artifact；Journal 和 renderer 只持久化结构化摘要与 artifact reference。
-- Browser Bridge 是独立 Host capability。静态构建通过不代表真实 Chrome 可用；扩展、Native Messaging、socket 和只读操作必须作为单独的实机门禁。
 
 ## Projection 与可观测性
 
@@ -76,7 +75,6 @@
 
 - 真实 DeepSeek、Kimi 或 OpenRouter 的 request / resume。
 - 真实 Electron 的 reload、quit、flush，以及隔离的主目录与桌面端目录（`ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR`）。
-- Chrome Extension、Native Messaging 与 Browser Bridge。
 - macOS DMG、签名、公证和安装后启动。
 - 用户对固定 renderer 关键页面的人工验收。
 
