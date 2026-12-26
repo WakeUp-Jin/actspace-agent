@@ -5,7 +5,7 @@ import { harnessEvolutionApi } from "../../../api/harness-evolution";
 import { friendlyError } from "../../harness-evolution/evolution-model";
 import { Button } from "../../ui/Button";
 import { cn } from "../../ui/cn";
-import { SettingLinkRow, SettingRow, SettingsInput, useSettingsSaveNotice } from "../SettingsPrimitives";
+import { SETTING_ROWS_CLASS, SettingLinkRow, SettingRow, SettingsInput, useSettingsSaveNotice } from "../SettingsPrimitives";
 import { harborRow, proxyProblem, type HarborRow } from "./evolution-settings-model";
 
 const ACTION_LABEL: Record<NonNullable<HarborRow["action"]>, string> = { install: "安装", update: "更新", reinstall: "重新安装" };
@@ -66,10 +66,10 @@ export function HarborGroup({
   );
 
   return (
-    <div className="divide-y divide-line/60 overflow-hidden rounded-act-group border border-line bg-surface">
+    <div className={SETTING_ROWS_CLASS}>
       <div>
         <SettingRow title="Harbor" control={control} />
-        {error ? <p role="alert" className="px-4 pb-2.5 text-act-xs leading-relaxed text-on-danger [overflow-wrap:anywhere]">{error}</p> : null}
+        {error ? <p role="alert" className="pb-2.5 text-act-xs leading-relaxed text-on-danger [overflow-wrap:anywhere]">{error}</p> : null}
       </div>
       <SettingLinkRow title="高级设置" expanded={advanced} controlsId="harbor-advanced" onClick={() => setAdvanced((open) => !open)} />
       {advanced ? (

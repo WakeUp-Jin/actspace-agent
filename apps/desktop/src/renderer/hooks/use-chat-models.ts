@@ -5,7 +5,7 @@ import { modelsApi } from "../api/models";
 import { settingsApi } from "../api/settings";
 import { chatModelDefaults } from "../model-selection";
 
-/** 与「模型 › 用途」读取同一份绑定。旧 settings.get 无法表示连接级模型编号。 */
+/** 与「模型 › 默认模型」读取同一份绑定。旧 settings.get 无法表示连接级模型编号。 */
 export function useChatModels() {
   const [catalog, setCatalog] = useState<{ defaultModelId?: ModelSelectionId; models: UsableModelView[]; rawModels: UsableModelView[] }>({
     models: [], rawModels: [],

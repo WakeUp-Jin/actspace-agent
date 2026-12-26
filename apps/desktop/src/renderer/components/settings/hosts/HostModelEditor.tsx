@@ -26,7 +26,7 @@ export function failureText(failure: HostModelFailure | undefined, manual: boole
 }
 
 /**
- * 服务器行下面展开的编辑区：选来源 → 三步进度 → 失败或移除确认。
+ * 服务器行下面展开的编辑区：选来源 → 三步进度 → 失败或移除确认。没有底色和描边，缩进到服务器名的位置。
  * 草稿放在这里，「返回修改」回来时填的内容还在。
  */
 export function HostModelEditor({ host, view, change }: { host: HostConnection; view: RemoteHandView | undefined; change: HostModelChange }) {
@@ -48,20 +48,20 @@ export function HostModelEditor({ host, view, change }: { host: HostConnection; 
   const source = draft && sources ? draftToSource(draft, sources) : null;
 
   return (
-    <div className="mx-4 mb-3 space-y-3 rounded-act-md bg-surface-subtle p-3" role="region" aria-label={`${host.name} 的模型`}>
+    <div className="space-y-3 pb-3 pl-5" role="region" aria-label={`${host.name} 的模型`}>
       {phase === "edit" && sources && draft ? (
         <>
           <HostModelSourcePicker sources={sources} draft={draft} disabled={false} onDraft={setDraft} />
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" disabled={source === null} onClick={() => { void change.apply(source); }}>{hasModel ? "更换" : "应用"}</Button>
             <Button variant="secondary" onClick={change.close}>取消</Button>
-            {hasModel ? <Button variant="ghost" className="ml-auto" onClick={change.askRemove}>移除模型</Button> : null}
+            {hasModel ? <Button variant="ghost" className="-mr-2 ml-auto" onClick={change.askRemove}>移除模型</Button> : null}
           </div>
         </>
       ) : null}
       {phase === "confirmRemove" ? (
         <>
-          <p role="alert" className="rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-on-danger">移除{modelName ? ` ${modelName}` : "默认模型"}，{host.name} 回到「手」。只清除默认绑定，模型连接和凭据保留。</p>
+          <p role="alert" className="text-act-xs leading-relaxed text-on-danger">移除{modelName ? ` ${modelName}` : "默认模型"}，{host.name} 回到「手」。只清除默认绑定，模型连接和凭据保留。</p>
           <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={change.cancelRemove}>取消</Button>
             <Button variant="danger-solid" onClick={() => { void change.apply(null); }}>移除</Button>
@@ -71,7 +71,7 @@ export function HostModelEditor({ host, view, change }: { host: HostConnection; 
       {phase === "applying" || phase === "failed" || phase === "manual" ? (
         <>
           <HostModelSteps progress={progress} tickMs={change.tickMs} />
-          {phase !== "applying" ? <p role={phase === "failed" ? "alert" : "status"} className={cn("rounded-act-md px-3 py-2 text-act-sm", phase === "failed" ? "bg-danger-soft text-on-danger" : "bg-surface text-text-muted")}>{failureText(failure, phase === "manual")}</p> : null}
+          {phase !== "applying" ? <p role={phase === "failed" ? "alert" : "status"} className={cn("text-act-xs leading-relaxed", phase === "failed" ? "text-on-danger" : "text-text-muted")}>{failureText(failure, phase === "manual")}</p> : null}
           {phase === "failed" ? (
             <div className="flex items-center gap-2">
               {failure?.code === "not-reconnected" ? <Button variant="primary" onClick={() => { void change.reconnect(); }}>重新连接</Button> : null}

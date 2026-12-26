@@ -240,7 +240,7 @@ export class ModelConnectionsService {
           next.resolvedAuth = input.probe.resolvedAuth;
         }
       }
-      const managementKey = input.managementKey === undefined || !(current.providerId === "openrouter") ? undefined : input.managementKey;
+      const managementKey = input.managementKey === undefined || template.balance !== "openrouter" ? undefined : input.managementKey;
       await this.settings.applyModelsChange((models) => {
         const patch: SettingsV4ModelsPatch = { connections: { [current.connectionId]: next } };
         // 协议变了：这个连接下自定义模型的协议跟着变。
@@ -394,7 +394,8 @@ export class ModelConnectionsService {
       proxy: connection.proxy,
       ...(connectionProtocol(connection, template) === "anthropic-messages" ? { promptCacheMode: resolvePromptCacheMode("anthropic-messages", connection.promptCacheMode) } : {}),
       balance: Boolean(template.balance),
-      ...(connection.providerId === "openrouter" ? { hasManagementKey: this.settings.hasManagementKey(connection.connectionId) } : {}),
+      // 没有专属 provider 的模板（中转、多数官方连接）内部也记成 openrouter，管理 Key 只看模板是不是 OpenRouter。
+      ...(template.balance === "openrouter" ? { hasManagementKey: this.settings.hasManagementKey(connection.connectionId) } : {}),
       models,
     };
   }

@@ -35,6 +35,7 @@ export function SessionDefaultsSection({ settingsV4, onUpdateNamespace }: Sectio
         description="只影响之后新建的会话。已有会话在输入框下方单独切换。"
         control={(
           <SettingsSelect
+            quiet
             value={current}
             options={OPTIONS}
             ariaLabel="新会话默认权限"

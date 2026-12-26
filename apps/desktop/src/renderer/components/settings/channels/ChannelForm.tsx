@@ -215,7 +215,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
             高级设置
           </PlainButton>
           {advancedOpen ? (
-            <div id={`${idPrefix}-advanced`} className="flex flex-col gap-5 border-l-2 border-line pl-4">
+            <div id={`${idPrefix}-advanced`} className="flex flex-col gap-5">
               {route ? (
                 <ChannelRoutes
                   label={route.label}

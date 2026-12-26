@@ -128,10 +128,11 @@ export function SettingsPage({
           onSelect={navigate}
           onBack={onBack}
         />
+        {/* 两侧都留出滚动条的位置：长页和短页之间切换，内容列不会横向跳。 */}
         <main
           ref={mainRef}
           aria-label="设置内容"
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-app-bg"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-app-bg [scrollbar-gutter:stable_both-edges]"
         >
           {settings ? (
             // 一页渲染出错时，左侧导航和「返回应用」照常可用；换一页就重新渲染。

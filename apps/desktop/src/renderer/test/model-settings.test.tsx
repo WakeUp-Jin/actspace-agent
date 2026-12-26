@@ -30,7 +30,7 @@ function renderModels() {
       <SettingsPage onBack={() => {}} initialSection="model" />
     </TooltipProvider>,
   );
-  return screen.findByRole("heading", { name: "模型连接", level: 3 });
+  return screen.findByRole("heading", { name: "默认模型", level: 3 });
 }
 
 async function openConnection(name: RegExp) {
@@ -42,7 +42,7 @@ async function openConnection(name: RegExp) {
 describe("设置 › 模型", () => {
   it("refreshes an open detail page on catalog updates and ignores late reads", async () => {
     await openConnection(/^Claude 中转/);
-    expect(screen.getByText("不在模型目录中")).toBeInTheDocument();
+    expect(screen.getByText("目录里没有")).toBeInTheDocument();
     const stale = await api.list();
     const fresh = structuredClone(stale);
     const models = fresh.connections.find(row => row.connectionId === RELAY)!.models;
@@ -55,7 +55,7 @@ describe("设置 › 模型", () => {
     act(refresh);
     expect(await screen.findByText("New catalog model")).toBeInTheDocument();
     await act(async () => release(stale));
-    expect(screen.queryByText("不在模型目录中")).toBeNull();
+    expect(screen.queryByText("目录里没有")).toBeNull();
   });
 
   it("lists OpenCode Go under 聚合平台, described by its site", async () => {
@@ -95,13 +95,14 @@ describe("设置 › 模型", () => {
     expect(await screen.findByRole("group", { name: "Claude 中转（2）" })).toBeInTheDocument();
   });
 
-  it("列表页显示用途和连接，中转标出待补充的模型", async () => {
+  it("列表页显示默认模型和连接，中转标出缺上下文的模型", async () => {
     await renderModels();
     expect(screen.getByRole("button", { name: "会话默认模型" })).toHaveTextContent("Claude Sonnet 4.5");
     expect(screen.getByRole("button", { name: "自动审批模型" })).toHaveTextContent("跟随会话默认");
     const relay = screen.getByRole("button", { name: /^Claude 中转/ });
     expect(relay).toHaveTextContent("4 个模型");
-    expect(relay).toHaveTextContent("2 个待补充");
+    expect(relay).toHaveTextContent("relay.example.com");
+    expect(relay).toHaveTextContent("2 个缺上下文");
     expect(screen.getByRole("button", { name: /^OpenRouter/ })).toHaveTextContent("未测试");
   });
 
@@ -189,7 +190,7 @@ describe("设置 › 模型", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("模型 ID"), "gpt-5");
     expect(await screen.findByText(/认出来了：GPT-5/)).toBeInTheDocument();
-    expect(screen.getByLabelText("上下文")).toHaveValue("400K");
+    expect(screen.getByLabelText("自定义上下文长度")).toHaveValue("400K");
     await userEvent.click(screen.getByRole("button", { name: "添加" }));
     await waitFor(() => expect(api.addModels).toHaveBeenCalledWith({ connectionId: "custom:relay-2", models: [{ apiModel: "gpt-5" }] }));
     expect(await screen.findByRole("button", { name: "展开 GPT-5" })).toBeInTheDocument();
@@ -198,7 +199,7 @@ describe("设置 › 模型", () => {
   it("手动添加时换模型不会沿用另一个模型的 Fast 选择", async () => {
     await api.update({ connectionId: RELAY, protocol: "openai-responses" });
     await openConnection(/^Claude 中转/);
-    await userEvent.click(screen.getByRole("button", { name: "手动添加" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加模型 ID" }));
     const id = screen.getByLabelText("模型 ID");
     await userEvent.type(id, "gpt-6.3-astra");
     await userEvent.click(await screen.findByRole("combobox", { name: "默认速度" }));
@@ -213,7 +214,7 @@ describe("设置 › 模型", () => {
     await api.update({ connectionId: RELAY, protocol: "openai-responses" });
     await openConnection(/^Claude 中转/);
     await userEvent.click(screen.getByRole("button", { name: "展开 qwen3-coder-plus" }));
-    if (!screen.queryByRole("group", { name: "速度档位" })) await userEvent.click(screen.getByRole("button", { name: "显示更多" }));
+    expect(screen.getByRole("group", { name: "速度档位" })).toBeInTheDocument();
     const fast = () => screen.getByRole("checkbox", { name: "Fast" });
     expect(screen.queryByRole("combobox", { name: "默认速度" })).toBeNull();
     await userEvent.click(fast());
@@ -231,7 +232,7 @@ describe("设置 › 模型", () => {
 
   it("手动添加：变体按最接近的目录模型填，重复的不能加", async () => {
     await openConnection(/^Claude 中转/);
-    await userEvent.click(screen.getByRole("button", { name: "手动添加" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加模型 ID" }));
     await userEvent.type(screen.getByLabelText("模型 ID"), "claude-sonnet-4-5");
     expect(await screen.findByText("这个模型已经在列表里了。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "添加" })).toBeDisabled();
@@ -243,27 +244,52 @@ describe("设置 › 模型", () => {
     await waitFor(() => expect(api.addModels).toHaveBeenCalledWith({ connectionId: RELAY, models: [{ apiModel: "claude-haiku-4-5-20251001", overrides: { canonical: "claude-haiku-4-5" } }] }));
   });
 
-  it("模型卡片：失焦保存字段，改过的可以恢复；认不出的给提示，可以按相近模型填", async () => {
+  it("模型行：点预设或失焦就保存，改过的可以恢复；目录里没有的给提示，可以按相近模型填", async () => {
     await openConnection(/^Claude 中转/);
     await userEvent.click(screen.getByRole("button", { name: "展开 Claude Sonnet 4.5" }));
-    const context = screen.getByLabelText("上下文");
+    const presets = screen.getByRole("group", { name: "上下文长度" });
+    expect(within(presets).getByRole("button", { name: "200K" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByLabelText("自定义上下文长度")).not.toBeInTheDocument();
+    // 点「自定义」出现输入框，带着当前值并拿到焦点。
+    await userEvent.click(within(presets).getByRole("button", { name: "自定义" }));
+    const context = screen.getByLabelText("自定义上下文长度");
     expect(context).toHaveValue("200K");
+    expect(context).toHaveFocus();
     await userEvent.clear(context);
     await userEvent.type(context, "180K{Enter}");
     await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("claude-sonnet-4-5"), overrides: { contextWindow: 180_000 } }));
-    await userEvent.click(await screen.findByRole("button", { name: "恢复" }));
+    await userEvent.click(await screen.findByRole("button", { name: "恢复上下文长度" }));
     await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("claude-sonnet-4-5"), overrides: null }));
+    // 点预设直接保存。
+    await userEvent.click(within(screen.getByRole("group", { name: "上下文长度" })).getByRole("button", { name: "1M" }));
+    await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("claude-sonnet-4-5"), overrides: { contextWindow: 1_000_000 } }));
     await userEvent.click(screen.getByRole("button", { name: "收起 Claude Sonnet 4.5" }));
 
     await userEvent.click(screen.getByRole("button", { name: "展开 claude-sonnet-4-5-20250929" }));
-    expect(screen.getByText(/没认出来/)).toBeInTheDocument();
+    expect(screen.getByText(/像是 Claude Sonnet 4\.5 的日期版本/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "按 Claude Sonnet 4.5 填" }));
     await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("claude-sonnet-4-5-20250929"), overrides: { canonical: "claude-sonnet-4-5" } }));
     expect(await screen.findByRole("button", { name: "不按 Claude Sonnet 4.5 填" })).toBeInTheDocument();
   });
 
-  it("移除模型：原位给撤销，撤销后不调用移除；关掉撤销条才真正移除", async () => {
+  it("参照已知模型填：借上下文和价格，名字留着自己的；不按它填时一并还原", async () => {
     await openConnection(/^Claude 中转/);
+    await userEvent.click(screen.getByRole("button", { name: "展开 qwen3-coder-plus" }));
+    expect(screen.getByText(/目录里没有这个模型/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "参照已知模型填" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Claude Haiku 4.5" }));
+    await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("qwen3-coder-plus"), overrides: { canonical: "claude-haiku-4-5", label: "qwen3-coder-plus" } }));
+    expect(await screen.findByRole("button", { name: "收起 qwen3-coder-plus" })).toBeInTheDocument();
+    expect(screen.getByText("按 Claude Haiku 4.5 填")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "恢复显示名称" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "不按 Claude Haiku 4.5 填" }));
+    await waitFor(() => expect(api.updateModel).toHaveBeenLastCalledWith({ key: relayKey("qwen3-coder-plus"), overrides: null }));
+  });
+
+  it("移除模型：展开后才有移除；原位给撤销，撤销后不调用移除；关掉撤销条才真正移除", async () => {
+    await openConnection(/^Claude 中转/);
+    expect(screen.queryByRole("button", { name: "移除 Claude Sonnet 4.5" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "展开 Claude Sonnet 4.5" }));
     await userEvent.click(screen.getByRole("button", { name: "移除 Claude Sonnet 4.5" }));
     const undoBar = () => screen.getByText(/^已移除/).closest("[role=status]") as HTMLElement;
     expect(undoBar()).toHaveTextContent("已移除 Claude Sonnet 4.5，「会话默认」需要重新选一个模型。");
@@ -272,6 +298,7 @@ describe("设置 › 模型", () => {
     expect(screen.getByRole("button", { name: "展开 Claude Sonnet 4.5" })).toBeInTheDocument();
     expect(api.removeModel).not.toHaveBeenCalled();
 
+    await userEvent.click(screen.getByRole("button", { name: "展开 qwen3-coder-plus" }));
     await userEvent.click(screen.getByRole("button", { name: "移除 qwen3-coder-plus" }));
     await userEvent.click(within(undoBar()).getByRole("button", { name: "关闭" }));
     await waitFor(() => expect(api.removeModel).toHaveBeenCalledWith({ key: relayKey("qwen3-coder-plus") }));
@@ -334,7 +361,7 @@ describe("设置 › 模型", () => {
     expect(api.remove).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith({ connectionId: RELAY }));
-    expect(await screen.findByRole("heading", { name: "模型连接", level: 3 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "默认模型", level: 3 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^我的中转/ })).not.toBeInTheDocument();
   });
 

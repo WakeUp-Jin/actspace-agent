@@ -316,7 +316,7 @@ Web 的 `ApprovalCard.tsx` 仅针对命令前缀提供会话授权选项，文�
 
 `auto-review` 沿用默认文件范围和硬拒绝规则。`approval.auto-review` 服务（`packages/approval/auto-review`）对符合条件的请求发起一次无工具判断。Runtime 在 30 秒内得到明确允许后，仍复验模式、资源和取消状态。未允许、插件缺失、格式错误、超限或超时都进入普通审批路径。没有人工通道时返回 `APPROVAL_REQUIRED`。自动批准只对本次有效。
 
-桌面入口在「设置 › 模型 › 用途 › 自动审批」。Host 的 `auto-review` 路由先按 `autoReview` 绑定解析，未命中回退到 `defaultChat`，不按当前轮临时选模。
+桌面入口在「设置 › 模型 › 默认模型 › 自动审批」。Host 的 `auto-review` 路由先按 `autoReview` 绑定解析，未命中回退到 `defaultChat`，不按当前轮临时选模。
 
 - 固定提示在 `packages/approval/auto-review/src/prompt.ts`。上下文取用户和助手的消息文本、近期 24 条调用或状态、当前动作、资源、工作区及执行限制。普通工具结果正文和推理不发送。普通调用参数可能原样提供，操控电脑的文本字段遮盖，远端「手」使用出借端预览。
 - 用户和助手消息序列化合计上限 64,000 字符，总输入上限 96,000 字符。超限放弃自动判断。

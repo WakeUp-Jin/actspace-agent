@@ -60,8 +60,9 @@ export function sortLevels(levels: Iterable<ThinkingLevel>): ThinkingLevel[] {
 
 export function formatTokens(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1))}M`;
-  return `${Math.round(value / 1000)}K`;
+  // 目录里常见 131072、163840 这类 1024 的整数倍，和展开区的输入框（formatTokenInput）一样写成 128K、160K，表里和展开区才是同一个数。
+  if (value >= 1_000_000) return `${Number((value / (value % 1_048_576 === 0 ? 1_048_576 : 1_000_000)).toFixed(1))}M`;
+  return `${Math.round(value / (value % 1024 === 0 && value % 1000 !== 0 ? 1024 : 1000))}K`;
 }
 
 export function formatPrice(value: number | null | undefined): string {
@@ -114,18 +115,22 @@ export function parseRate(text: string): number | null | undefined {
   return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-/** 收起时行尾的摘要：「256K · 思考高 · 看图」。什么都不知道的模型没有摘要。 */
-export function modelMeta(effective: EffectiveModel): string {
+/** 窄屏下模型行第二行的摘要：「200K · 入 $1.8 · 出 $9」。表格的三列数字放不下时用它。都不知道时为空。 */
+export function modelRowSummary(effective: EffectiveModel): string {
   const parts: string[] = [];
   if (effective.contextWindow) parts.push(formatTokens(effective.contextWindow));
-  const thinking = effective.thinking;
-  const kind = thinkingKind(thinking);
-  if (kind === "toggle") parts.push(thinking!.default === "off" ? "思考关" : "思考开");
-  else if (kind === "levels" || kind === "mandatory") parts.push(thinking!.default === "off" ? "思考关" : `思考${LEVEL_LABELS[thinking!.default ?? "medium"]}`);
-  else if (kind === "always") parts.push("始终思考");
-  if (effective.speed?.default === "fast") parts.push("Fast");
-  if (canSeeImages(effective)) parts.push("看图");
+  if (effective.rates) parts.push(`入 ${formatPrice(effective.rates.input)}`, `出 ${formatPrice(effective.rates.output)}`);
   return parts.join(" · ");
+}
+
+/** 上下文长度的常用几档，展开的模型里直接点选。 */
+export const CONTEXT_PRESETS: readonly number[] = [32_000, 128_000, 200_000, 1_000_000];
+
+/** 当前上下文长度落在哪一档；按显示出来的写法比（131072 和 128000 都写成 128K，算同一档）。不在预设里或未知时为 null。 */
+export function contextPreset(value: number | null): number | null {
+  if (value === null) return null;
+  const text = formatTokenInput(value);
+  return CONTEXT_PRESETS.find((preset) => formatTokenInput(preset) === text) ?? null;
 }
 
 /** 字段旁的「已修改 · 恢复」：只有目录认得的模型才有可恢复的值。 */
@@ -134,10 +139,30 @@ export function canRestore(effective: EffectiveModel, field: keyof EffectiveMode
   return field === "label" || Boolean(effective.catalog?.exact) || effective.aliased;
 }
 
-/** 名字后面那句灰黄小字：什么都不知道的模型才有。 */
+/** 什么都不知道的模型（上下文和思考都没有来源）才有的一句说明。 */
 export function unknownNote(effective: EffectiveModel): string | null {
   if (effective.sources.contextWindow !== "unknown" || effective.sources.thinking !== "unknown") return null;
-  return effective.catalog && !effective.catalog.exact ? `像是 ${effective.catalog.name} 的日期版本` : "不在模型目录中";
+  return effective.catalog && !effective.catalog.exact ? `像是 ${effective.catalog.name}` : "目录里没有";
+}
+
+/** 模型行名字后面的灰色小字：按哪个目录模型填的，或者目录里没有。目录直接认得的模型不写。 */
+export function modelNote(effective: EffectiveModel): string | null {
+  if (effective.aliased && effective.catalog) return `按 ${effective.catalog.name} 填`;
+  return unknownNote(effective);
+}
+
+export type KnownModel = { apiModel: string; name: string };
+
+/** 用户已有连接里目录认得的模型，按名称排序去重。「参照已知模型填」从这里挑。 */
+export function knownCatalogModels(connections: readonly ConnectionView[]): KnownModel[] {
+  const byId = new Map<string, KnownModel>();
+  for (const connection of connections) {
+    for (const model of connection.models) {
+      const catalog = model.effective.catalog;
+      if (catalog && (catalog.exact || model.effective.aliased) && !byId.has(catalog.apiModel)) byId.set(catalog.apiModel, { apiModel: catalog.apiModel, name: catalog.name });
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** 展开区只给三项关键信息的模型：目录或服务商给齐了上下文。其余要展开完整字段让用户补。 */
@@ -149,8 +174,19 @@ export function canSeeImages(effective: EffectiveModel): boolean {
   return effective.input.includes("image");
 }
 
-export function pendingCount(connection: ConnectionView): number {
-  return connection.models.filter((model) => unknownNote(model.effective) !== null).length;
+/** 连接列表行上的提醒：有几个模型不知道上下文长度。不知道就没法判断何时自动压缩。 */
+export function missingContextCount(connection: ConnectionView): number {
+  return connection.models.filter((model) => model.effective.contextWindow === null).length;
+}
+
+/** 地址里的主机名（带非默认端口）；不是合法 URL 时原样返回。 */
+export function hostOf(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }
 
 /** 价格后面的「×倍率」：只有参考价乘了倍率才显示。 */
@@ -230,8 +266,16 @@ const FAMILY_LOGOS: readonly [RegExp, ProviderLogoKey][] = [
   [/^(mistral|codestral|devstral)/, "mistral"],
 ];
 
-/** 模型家族 mark：按目录 id（没有就按原始 id）前缀认，认不出返回 null。 */
+/**
+ * 模型家族 mark：先按模型自己的 id 前缀认，认不出再按目录 id，都认不出返回 null。
+ * 自己的 id 优先：参照另一个模型填属性时（qwen 参照 DeepSeek），mark 还是它自己家的。
+ */
 export function familyLogo(model: { apiModel: string; effective: EffectiveModel }): ProviderLogoKey | null {
-  const id = (model.effective.catalog?.exact ? model.effective.catalog.apiModel : model.apiModel).split("/").pop()!.toLowerCase();
-  return FAMILY_LOGOS.find(([pattern]) => pattern.test(id))?.[1] ?? null;
+  const ids = [model.apiModel, ...(model.effective.catalog?.exact ? [model.effective.catalog.apiModel] : [])];
+  for (const raw of ids) {
+    const id = raw.split("/").pop()!.toLowerCase();
+    const logo = FAMILY_LOGOS.find(([pattern]) => pattern.test(id))?.[1];
+    if (logo) return logo;
+  }
+  return null;
 }

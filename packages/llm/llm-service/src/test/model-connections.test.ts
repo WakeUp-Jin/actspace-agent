@@ -88,3 +88,28 @@ it("keeps a relay model's Fast preference across a restart and drops it on reset
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("offers a management key only on OpenRouter connections, not on relays stored under the same provider id", async () => {
+  const root = await mkdtemp(join(tmpdir(), "model-management-key-"));
+  const store = await ServiceSettings.open(root, async () => {});
+  const network = new ProviderNetworkService({ directFetch: async () => { throw new Error("No probe needed"); } });
+  const service = () => new ModelConnectionsService(store, network, store.revision);
+  try {
+    const relay = await service().create({ templateId: "custom", apiKey: "fixture-only", protocol: "openai-completions", baseUrl: "https://fixture.invalid/v1", models: [] });
+    const openrouter = await service().create({ templateId: "openrouter", apiKey: "fixture-only", models: [] });
+    if (!relay.ok || !openrouter.ok) throw new Error("missing connection");
+    const view = (id: string | undefined) => service().list().connections.find(c => c.connectionId === id)!;
+    expect(store.current.models.connections[relay.connectionId!].providerId).toBe("openrouter");
+    expect(view(relay.connectionId)).not.toHaveProperty("hasManagementKey");
+    expect(view(openrouter.connectionId).hasManagementKey).toBe(false);
+
+    await service().update({ connectionId: relay.connectionId!, managementKey: "fixture-management" });
+    await service().update({ connectionId: openrouter.connectionId!, managementKey: "fixture-management" });
+    expect(service().settings.hasManagementKey(relay.connectionId!)).toBe(false);
+    expect(view(openrouter.connectionId).hasManagementKey).toBe(true);
+  } finally {
+    await network.dispose();
+    await store.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});

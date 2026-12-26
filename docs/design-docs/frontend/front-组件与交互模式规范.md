@@ -67,7 +67,7 @@
 |---|---|---|
 | 一列可执行动作或选项，不含输入框 | `Menu`（`MenuItem` / `MenuCheckboxItem` / `MenuRadioItem` / `MenuSub`） | 保留右侧勾选外观的单选：`MenuItem` 加 `role="menuitemradio"` 与 `aria-checked` |
 | 右键 | `ContextMenu` | 与 Menu 同构，另支持 Shift+F10 |
-| 从一组值里选一个，触发器显示当前值 | `Select` | 替代原生 `<select>` 和自绘下拉 |
+| 从一组值里选一个，触发器显示当前值 | `Select` | 替代原生 `<select>` 和自绘下拉。`variant="quiet"` 是没有描边的触发器，给设置行行尾用，配 `align="end"` 让菜单和触发器右边对齐 |
 | 浮层里有输入框、按钮、成段说明，或不是一列选项 | `Popover` | 触发器是 `IconButton`（自带 Tooltip）时用 `PopoverAnchor` 定位，开关由 `onClick` 控制，`onInteractOutside` 排除按钮本身 |
 | 悬停预览 | `HoverCard` | 卡片里有可操作按钮的，标成 dialog 并登记在检查脚本 `UI_ONLY_ALLOWLIST` |
 | 用户处理完才能回到背景的流程（表单、确认、全屏预览） | `Dialog` | 背景不可交互，Tab 不出对话框；只是「点开看一眼」用 Popover |
@@ -95,8 +95,8 @@
 
 ## 6. 设置页的行、分组与对齐
 
-1. 分组用 `SettingGroup`：`surface` + 1px `line` + 10px 圆角，无阴影，组内行 `divide-line/60`；分组之间间距 36px（`PageShell` 内 `gap-9`），页面宽度默认 736px、宽页 928px；无容器的分组标题加内容用 `SectionShell`。
-2. 行用 `SettingRow`：左边标题（13px 中粗），右边控件，最小高 52px（`tight` 44px）；窄于 600px 时控件换到标题下。控件靠右对齐，一页里同类控件宽度一致。
+1. 分组用 `SettingGroup`：一行 12px 的小标题加一组行，没有底色、描边和圆角，组的上下和行之间是 1px `line/60` 的细线（`SETTING_ROWS_CLASS`）；分组之间间距 32px（`PageShell` 内 `gap-8`），页面宽度默认 760px、宽页 928px。组里不再套带描边或底色的盒子。
+2. 行用 `SettingRow`：左边标题（13px 常规字重），右边控件，最小高 48px（`tight` 40px）；窄于 600px 时控件仍在行尾，放不下才换到标题下。控件靠右对齐；行尾的下拉、多选、输入框用 `quiet`（平时是一段文字，悬停出浅底色），步进器同样没有描边。
 3. 从属设置（父开关控制的行）与同组其他行左对齐，不缩进；父开关关闭时整行变灰、控件禁用。反例：设置子行向右缩进一级。
 4. 页面只有一个 `h2`；分组标题 `h3`，分组内小节 `h4`；Dialog 的标题可以是 `h2`，但不能成为页面第二个大标题。
 5. 路径、ID、Endpoint 等机器值整行等宽，并提供复制或展开；行内保留的数据或警示文字完整显示、允许换行，不默认单行省略。

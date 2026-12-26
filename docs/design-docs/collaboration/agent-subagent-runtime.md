@@ -151,7 +151,7 @@ CLI 启动失败（没装、没登录、进程退出、启动超时）直接返�
 
 ## 界面
 
-对话卡片、右侧「子 Agent」面板和「后台任务」面板见 [front-子Agent与后台任务规范](../frontend/front-子Agent与后台任务规范.md)；「子智能体默认模型」见 [front-设置页规范](../frontend/front-设置页规范.md)的「模型 › 用途」与「子 Agent」。两个外部插件在插件页只有开关。
+对话卡片、右侧「子 Agent」面板和「后台任务」面板见 [front-子Agent与后台任务规范](../frontend/front-子Agent与后台任务规范.md)；「子智能体默认模型」见 [front-设置页规范](../frontend/front-设置页规范.md)的「模型 › 默认模型」与「子 Agent」。两个外部插件在插件页只有开关。
 
 ## 排除的方案
 

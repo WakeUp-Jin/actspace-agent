@@ -51,7 +51,7 @@ export function ModelsError() {
   const { controller } = useModelsPage();
   if (!controller.error) return null;
   return (
-    <div role="alert" className="flex items-center gap-2.5 rounded-act-md bg-danger-soft px-3 py-2 text-act-xs text-on-danger">
+    <div role="alert" className="flex items-center gap-2 text-act-xs leading-relaxed text-on-danger">
       <span className="min-w-0 flex-1">{controller.error}</span>
       <Button variant="ghost" size="xs" onClick={() => controller.setError(null)}>知道了</Button>
     </div>
