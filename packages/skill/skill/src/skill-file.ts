@@ -30,7 +30,7 @@ export async function visitSkillFiles(root: string, visit: (path: string) => Pro
   await walk(root, 0);
 }
 
-export function readSkillHeader(text: string, path: string) {
+export function readSkillHeader(text: string, path: string, source: string) {
   const match = text.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
   if (match === null) return null;
   const fields = new Map<string, string>();
@@ -43,5 +43,8 @@ export function readSkillHeader(text: string, path: string) {
   const name = fields.get("name") ?? id;
   const description = fields.get("description") ?? "";
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || description.length === 0 || description.length > 1024) return null;
+  // Older desktop builds installed this diagnostic Skill automatically. Leave user files in place.
+  if (source === "actspace-home" && id === "browser-bridge" && path.split(/[\\/]/).at(-2) === id &&
+      description === "Use only to diagnose or repair Browser Bridge when the standard browser_* tools report that the native host, socket, or Chrome extension is unavailable.") return null;
   return { id, name, description, body: match[2], base: fields.get("base") };
 }

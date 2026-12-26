@@ -23,11 +23,11 @@
 
 ## Windows 桌面体验
 
-- **实机没验的**：桌面「允许」按钮（单次允许是测试客户端点的）、真实外部引擎账号、Chrome 扩展授权、休眠恢复、多屏。有文件符号链接权限的 Windows 环境还要跑工作区的 4 项文件链接用例。已验范围见 `docs/histories/2026-12/20261214-2208-windows-compatibility.md`。
+- **实机没验的**：桌面「允许」按钮（单次允许是测试客户端点的）、真实外部引擎账号、休眠恢复、多屏。有文件符号链接权限的 Windows 环境还要跑工作区的 4 项文件链接用例。已验范围见 `docs/histories/2026-12/20261214-2208-windows-compatibility.md`。
 - **和 macOS 的差别**：只能用默认应用和资源管理器打开文件，没有关联应用列表。便携 ZIP 未签名，靠手动更新。空配置首窗和 Host 就绪是两个指标，高负载下要分别记录。
 - **PowerShell 探测的耗时只在 runner 上量过**：就绪和退出时间是在 GitHub 的 Windows runner 上对比的（`docs/histories/2026-12/20261221-1621-pwsh-probe-windows-measure.md`、`docs/histories/2026-12/20261221-2132-pwsh-probe-cancel.md`），那些机器的实时扫描关着。实时扫描开着的真机没量，桌面端的退出时间没量。每次启动的 4 次 PowerShell 见[性能待办](perf-backlog.md)「启动」S12。
 - **沙箱后端的探测不能取消**：`appcontainer.exe --probe` 最多 15 秒，`wxc-exec.exe --probe` 5 秒，nono 两次各 3 秒，seatbelt 3 秒。探测还在跑时退出 Host，要等它结束或超时。Windows 上带沙箱组件时，前两个在 Host 就绪后马上在后台开始。
-- **改名盖掉旧文件会被拒绝**：写临时文件再改名的地方，目标文件正被别的句柄开着时改名报 `EPERM` / `EBUSY`，这一次写入失败（原理见[学习文档](../learnings/2026-07/atomic-json-registry-write-transactions.md)第 5 节）。用 `@actspace/shared` 的 `replaceFileWithRetry` 短暂重试的有五处：自进化状态、工作区配置、工作区文档、写文件工具、Markdown 会话记录。同样写法、没有重试的约 27 处（按 `rename(` 搜，去掉改目录名的和目标一定不存在的），分布在 `append-store`、`roster`、`space`、`tool-browser`、`im/subscription`、`agent-service`、`harness-repo`、`harness-evaluation`、`plugin-manager`、`boot`、`agent-host`、`settings`、`session-persistence-jsonl` 和桌面端主进程。没有逐处判断哪些会在写的同时被读到（同一个进程里自己的一次读也算），有些失败时也不清理临时文件。要做的：逐处看读和写会不会重叠，会的换成 `replaceFileWithRetry`；再考虑收成一个公共的原子写函数。
+- **改名盖掉旧文件会被拒绝**：写临时文件再改名的地方，目标文件正被别的句柄开着时改名报 `EPERM` / `EBUSY`，这一次写入失败（原理见[学习文档](../learnings/2026-07/atomic-json-registry-write-transactions.md)第 5 节）。用 `@actspace/shared` 的 `replaceFileWithRetry` 短暂重试的有五处：自进化状态、工作区配置、工作区文档、写文件工具、Markdown 会话记录。同样写法、没有重试的约 27 处（按 `rename(` 搜，去掉改目录名的和目标一定不存在的），分布在 `append-store`、`roster`、`space`、`im/subscription`、`agent-service`、`harness-repo`、`harness-evaluation`、`plugin-manager`、`boot`、`agent-host`、`settings`、`session-persistence-jsonl` 和桌面端主进程。没有逐处判断哪些会在写的同时被读到（同一个进程里自己的一次读也算），有些失败时也不清理临时文件。要做的：逐处看读和写会不会重叠，会的换成 `replaceFileWithRetry`；再考虑收成一个公共的原子写函数。
 
 ## Agent 存储遗留
 
@@ -210,14 +210,6 @@ CI、发布和构建上没处理的事项：
 | 2026-11-05 | 远程底稿回放测试 | 桌面远程适配器（`remote-hosts/desktop-adapter.ts`）的底稿回放、web 的 `session-observer.ts` 没有自动化测试。 | 给两处各补一条「运行中切走再切回，未定稿文字补回、不重复」的测试。 |
 | 2026-12-12 | Web / PWA 多连接 | `apps/web` 会同时连上保存的每个服务，把各处的审批合在一起。服务边界这一轮保留这个行为。 | 按[服务边界决定 28、46](../design-docs/架构优化/03-服务与客户端边界设计.md)改成只连选中的一个服务。经它看其他服务，核对审批的来源和去重。 |
 
-## Browser Use 遗留
-
-浏览器是默认不加载的可选插件。工程实现已合入，没补完的是 macOS + Google Chrome 上的实机验收：
-
-| 日期 | 区域 | 债务描述 | 后续动作 |
-|---|---|---|---|
-| 2026-11-01 | Chrome 扩展连接 / 实机验收 | 没覆盖或只覆盖一部分的验收点：A02 随包安装、A03 Chrome 引导、A05 晚加载与忙碌 Runtime、A06 再次启动、A09 授权（只验了批准、拒绝）、A10 停止与断线（只验了等待中停止）、A11 分层恢复、A12 主动断开、A13 更新回滚、A14 高级开发入口、A15 主题与窄窗口、A16 制品与隐私。 | 把 Browser Use 恢复成默认能力之前重新立项补验。原计划和各验收点的定义用 `git show d0ca51c7:docs/exec-plans/completed/20260928-chrome-connect-experience.md` 查看。 |
-
 ## 子智能体与后台任务遗留
 
 | 日期 | 区域 | 债务描述 | 后续动作 |
@@ -357,7 +349,7 @@ CI、发布和构建上没处理的事项：
 | 手机端 V2 | iPhone Safari 真机的配对、流式回复、两种审批、添加到主屏幕后重开、横竖屏和软键盘，步骤见 `docs/todo.md`「手机端 V2 的真机验收」。 |
 | Space | 真实飞书、邮件（具体邮箱的登录和真实投递）、GitHub 来源各用测试账号实跑一次；自进化非空数据；Webhook 实际投递；Space 标签下右栏的 Review、子 Agent、文件等面板（只验了「上下文」）；多套 Harness 同时加载的启动耗时和内存占用、各运行环境的空闲卸载时序。 |
 | 服务边界 V1–V3 | 真实验收只用了 DeepSeek 和 ad-hoc 签名的包。没验：`actspace space present`（只有外部引擎成员有命令交付入口）；Developer ID 加固包的签名、公证和恢复；完整应用的服务启动耗时；本机回环 WebSocket 的耗时；Linux、Windows 上取进程启动时间；审批预览的截断（真实运行没触发）；加密直连（公网直连用的是明文 `ws`）；网页端「结果未知」的真实样本；出借端独立策略直接拒绝；多设备同时答复；真实断电；跨机时钟偏差和 6 小时保留期。 |
-| Desktop 安全收口 | 打包版与 dev 下打开 DevTools 看 CSP 有没有违规（mermaid、代码高亮、KaTeX、图片附件预览、文档面板编辑、统计页、mermaid 下载 PNG）；Browser Bridge「选择源码扩展」的目录对话框和校验；Agent bash 里 `env` 看不到搜索 Key；远程主机凭据重启后还在。升级 Electron 时把 CSP 走查并进去一起做。 |
+| Desktop 安全收口 | 打包版与 dev 下打开 DevTools 看 CSP 有没有违规（mermaid、代码高亮、KaTeX、图片附件预览、文档面板编辑、统计页、mermaid 下载 PNG）；Agent bash 里 `env` 看不到搜索 Key；远程主机凭据重启后还在。升级 Electron 时把 CSP 走查并进去一起做。 |
 | Electron 45 | 只在 Linux 的 `xvfb` 下用 CDP 验过启动和 preload 桥。没验：macOS 真实桌面上的窗口、审批弹层、保存再读回 API key、图片和文件的三种复制粘贴。 |
 | 深色主题启动不闪、原生控件跟随深色、渲染出错的兜底 | 只在 Linux 的 Xvfb 下用 Electron 验过，系统深色是用 `--force-dark-mode` 模拟的。没验：macOS、Windows 上深色主题的启动；系统真的切成深色、应用选「跟随系统」时的启动；macOS 上「界面出错了」那一页顶部能不能拖动窗口。已知：Linux 下窗口刚出现时还有 2–4 帧纯色浅灰，不是页面画的；等页面画好再显示窗口（`show: false` 加 `ready-to-show`）试过，没有采用。 |
 | 会话每一轮、主栏、侧栏、Web 端的渲染出错兜底 | 每一轮的提问和回复那两层只在 Chrome 加 mock 数据下验过。Web 端的整页兜底没在手机浏览器和装成 PWA 之后验。macOS、Windows 都没验。 |
@@ -398,7 +390,7 @@ CI、发布和构建上没处理的事项：
 | 2026-12-19 | 官网 / 手机端文档 | 官网没有手机网页端的使用文档。 | 写一篇手机网页端的使用文档（配对、看进展、审批），截图按 `apps/site/SCREENSHOTS.md` 里手机那张的办法拍。 |
 | 2026-12-20 | 官网 / 首页的遗留 | ① 首页「要用的都有」里「用量」一张（[用量截图](../../apps/site/src/assets/screenshots/docs/usage.png)）是文档页现成的，不是示例数据拍的，界面比其他截图旧。② 1180px 以下首屏舞台改纵向，插件排在窗口下面，首屏里看不到插件。③ 博客草稿 `why-a-self-improving-harness.md`（`draft: true`）是 Agent 按首页的主张扩写的，封面借用了别的文章的图。④ 首屏舞台右下角的「内置插件还有 60 多个」是按插件目录的条数手写进 `PluginStage.astro` 的（`CATALOG_SIZE`），目录增减不会自动跟着变。⑤ 手机那张截图的拍图脚本（假模型服务、配对和发消息）没有进仓库，只在 `SCREENSHOTS.md` 里写了步骤。⑥ 「Harness 自进化的流程」的夜色变晨色用 `@property` 给颜色做过渡，Safari 16.4、Firefox 128 以前的版本会直接换色；没有脚本时它停在早上等批准的画面，前面五个阶段看不到。⑦ 首屏舞台里的窗口照桌面端界面的颜色画，最浅的一档灰字（`plugin-stage.css` 的 `--app-faint`，`#a3a19b`）对比度只有 2.6:1，和真实产品一致。⑧ 结尾那条「最新更新」的标题每次发版都变，长短不定；各节文字没有逐句润色过。 | ① 用桌面端浏览器演示模式重拍，参数记进 `apps/site/SCREENSHOTS.md`。② 看要不要把插件挪到窗口上面或收成一行。③ 作者读过、改成自己的话、配好封面后去掉 `draft`。④ 目录条数变化超过十个时改一下，或改成构建时读 `plugin-catalog.ts`。⑤ 下次要重拍时把脚本收进 `apps/site/scripts/`。⑥ 要处理就在 `noscript` 里把六张画面按时间顺序摊开。⑦ 跟桌面端的 `text-faint` 一起调，见「文字对比度：检查脚本看不到的三类」。⑧ 上线前各过一遍。 |
 | 2026-12-21 | 官网 / 没在真实浏览器上看过的 | 首页、文档搜索、博客目录、更新日志折叠、长代码块折叠只在 Linux 的无头 Chrome 上验过，没在 Safari、Firefox、真实手机和读屏软件上试过；长代码块「页内查找时自动展开」没有按 Ctrl/⌘F 试过。首页的动效（「Harness 自进化的流程」自己循环播、页签切换、区块进场）没在慢机器上看过会不会掉帧；那一夜靠「鼠标在面板上动过才暂停」区分有意停留，触控板、触控笔和手指上的手感只能在真机上看；一圈约 24 秒、早上停 6 秒是估的。 | 上线前各过一遍，重点看那一夜的暂停和继续（iOS Safari、安卓 Chrome 各一台）和手机上的页签栏；节奏不对就改 `home-overnight.ts` 开头的几个常量。 |
-| 2026-12-21 | 官网 / 内页的遗留 | ① 文档「Browser Use」缺一张网页任务的截图（`SCREENSHOTS.md` 编号 30）：桌面端浏览器演示模式里没有对应场景，要接真实的 Chrome 扩展跑一次才能拍。② 首页更新条的最新标题常有几个字不在标题字体子集里（走分片，显示正常，多几个请求）。 | ① 接上扩展跑一次公开网页的读取任务后拍，参数记进 `apps/site/SCREENSHOTS.md`。② 发布记录更新后跑 `pnpm --filter @actspace/site build && pnpm --filter @actspace/site fonts`。 |
+| 2026-12-21 | 官网 / 内页的遗留 | 首页更新条的最新标题常有几个字不在标题字体子集里（走分片，显示正常，多几个请求）。 | 发布记录更新后跑 `pnpm --filter @actspace/site build && pnpm --filter @actspace/site fonts`。 |
 | 2026-12-23 | 源码注释 / 规范章节号 | 渲染端源码注释里引用两份 Markdown 规范的章节号多数对不上：`markdown-editor/core/` 下的 `mermaid.ts`、`inline*.ts`、`keymap.ts`、`outline.ts`，`messages/markdown/` 下的 `smooth-text.ts`、`sanitize-schema`、`lazy-plugins`，`mock/docs-fixture.ts`。 | 改到这些文件时把注释改成按节名引用。 |
 | 2026-12-23 | 设计文档 / 数据格式兼容口径 | [边界决策](../design-docs/架构优化/03-服务与客户端边界设计.md)第 2.3 节只写了事实：服务独立时没有迁移桌面端保存过的配对凭证和第 1 版密钥。「今后改数据格式要不要做兼容」没有成文的规则。 | 由用户定。定了以后写进边界决策和[存储设计](../design-docs/core-data-storage-design.md)。 |
 | 2026-12-23 | 文档清理 / 没有逐行核对的范围 | 2026-12-23 的文档清理里，这张表各行「是否已解决」只抽查了约 40 处源码符号，没有逐行核对；`scripts/acceptance/desktop-layout.mjs` 的说明改成用 desktop 自带的 `playwright-core`（`NODE_PATH=apps/desktop/node_modules`），只验证了模块解析，脚本没有在带 Chrome 的机器上跑过。 | 处理到某一行时先对源码确认它还成立；布局脚本下次手动验收时跑一遍。 |

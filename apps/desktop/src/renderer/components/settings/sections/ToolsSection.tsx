@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DEFAULT_IMAGE_GENERATION_BASE_URL, DEFAULT_IMAGE_GENERATION_MODEL, type ModelConnectionsView, type SettingsV4NamespacePatch } from "@actspace/shared";
-import { BROWSER_TOOL_GROUP, BROWSER_TOOL_ITEMS, PRIMARY_TOOL_ITEMS } from "../tool-catalog";
+import { TOOL_ITEMS } from "../tool-catalog";
 import { useToolToggle } from "../useToolToggle";
 import { Switch } from "../../ui/Switch";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { SettingGroup, SettingLinkRow, SettingSubhead, InlineWarning, useSettingsSaveNotice, SettingRow } from "../SettingsPrimitives";
+import { SettingGroup, InlineWarning, useSettingsSaveNotice, SettingRow } from "../SettingsPrimitives";
 import type { SectionProps } from "./shared";
 import { usePluginLoaded } from "../../../hooks/usePluginLoaded";
 import { hasDeepseekKey } from "../deepseek-key";
@@ -78,9 +78,6 @@ export function ToolsSection({
   const tools = useToolToggle({ settings, settingsV4, onUpdate, onUpdateNamespace });
   const bashAlwaysAsk = settingsV4?.settings.tools.bash.alwaysAsk ?? settings.agent.bashAlwaysAsk;
   const showFileChangeStats = settingsV4?.settings.tools.showFileChangeStats !== false;
-  const [browserDetailsOpen, setBrowserDetailsOpen] = useState(false);
-  // 操控浏览器插件本次启动没加载时，整个浏览器工具组都不显示。
-  const browserPluginLoaded = usePluginLoaded("browser-tools") === true;
   // 英语学习插件本次启动没加载时，不显示语音播放。
   const englishLearningLoaded = usePluginLoaded("english-learning") === true;
   const visionLabel = useVisionModelLabel();
@@ -91,10 +88,7 @@ export function ToolsSection({
   const windows = /^Win/i.test(navigator.platform);
   const bashApprovalLabel = "执行前确认";
   const bashEnabled = tools.isEnabled("bash");
-  const browserEnabled = tools.isEnabled(BROWSER_TOOL_GROUP) && tools.isEnabled("browser_help");
-  const browserExecutionTools = BROWSER_TOOL_ITEMS.filter((tool) => tool.kind !== "capability");
-  const browserCapabilities = BROWSER_TOOL_ITEMS.filter((tool) => tool.kind === "capability");
-  const codeTools = PRIMARY_TOOL_ITEMS.filter((tool) => ["read_file", "grep", "glob", "list_directory", "edit_file_diff", "write_file"].includes(tool.name));
+  const codeTools = TOOL_ITEMS.filter((tool) => ["read_file", "grep", "glob", "list_directory", "edit_file_diff", "write_file"].includes(tool.name));
   const enabledCodeTools = codeTools.filter((tool) => tools.isEnabled(tool.name)).length;
   const documentEnabled = settingsV4?.settings.tools.deepseekDocumentEnabled === true;
 
@@ -109,22 +103,14 @@ export function ToolsSection({
     }
   };
 
-  const toggleBrowserGroup = (enabled: boolean) => {
-    tools.setToolEnabled(enabled ? [BROWSER_TOOL_GROUP, "browser_help"] : [BROWSER_TOOL_GROUP], enabled);
-  };
-
-  const renderToolRow = (tool: (typeof PRIMARY_TOOL_ITEMS)[number], options: { disabled?: boolean; description?: ReactNode } = {}) => (
+  const renderToolRow = (tool: (typeof TOOL_ITEMS)[number]) => (
     <SettingRow
       key={tool.name}
       tight
-      disabled={options.disabled}
       title={tool.label}
-      description={options.description ?? tool.description}
-      control={<Switch checked={tools.isEnabled(tool.name)} disabled={options.disabled} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
+      control={<Switch checked={tools.isEnabled(tool.name)} onChange={(next) => tools.setToolEnabled(tool.name, next)} ariaLabel={tool.label} />}
     />
   );
-
-  const renderBrowserItem = (tool: (typeof BROWSER_TOOL_ITEMS)[number]) => renderToolRow(tool, { disabled: !browserEnabled });
 
   return (
     <>
@@ -195,11 +181,11 @@ export function ToolsSection({
       <EnginePathSettings />
 
       <SettingGroup title="代码库" headingLevel={3} meta={`${enabledCodeTools} / ${codeTools.length} 已启用`}>
-        {codeTools.map((tool) => renderToolRow(tool))}
+        {codeTools.map(renderToolRow)}
       </SettingGroup>
 
       <SettingGroup title="终端" headingLevel={3}>
-        {PRIMARY_TOOL_ITEMS.filter((tool) => tool.name === (windows ? "pwsh" : "bash")).map((tool) => (
+        {TOOL_ITEMS.filter((tool) => tool.name === (windows ? "pwsh" : "bash")).map((tool) => (
           <SettingRow
             key={tool.name}
             title={tool.label}
@@ -219,29 +205,6 @@ export function ToolsSection({
           }
         />}
       </SettingGroup>
-
-      {browserPluginLoaded ? <SettingGroup title="浏览器" headingLevel={3}>
-        <SettingRow
-          title="浏览器工具"
-          control={<Switch checked={browserEnabled} onChange={toggleBrowserGroup} ariaLabel="浏览器" />}
-        />
-        <SettingLinkRow
-          disabled={!browserEnabled}
-          title="高级设置"
-          ariaLabel="浏览器高级设置"
-          expanded={browserDetailsOpen}
-          controlsId="browser-tool-details"
-          onClick={() => setBrowserDetailsOpen((open) => !open)}
-        />
-        {browserDetailsOpen ? (
-          <div id="browser-tool-details" className="divide-y divide-line/60">
-            <SettingSubhead>执行工具</SettingSubhead>
-            {browserExecutionTools.map(renderBrowserItem)}
-            <SettingSubhead>敏感能力</SettingSubhead>
-            {browserCapabilities.map(renderBrowserItem)}
-          </div>
-        ) : null}
-      </SettingGroup> : null}
 
       {navigator.platform.startsWith("Mac") ? <ComputerUseGrants /> : null}
 

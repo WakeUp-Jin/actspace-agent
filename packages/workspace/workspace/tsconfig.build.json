@@ -26,9 +26,6 @@
     },
     {
       "path": "./../../skill/skill/tsconfig.build.json"
-    },
-    {
-      "path": "./../../browser/tool-browser/tsconfig.build.json"
     }
   ]
 }

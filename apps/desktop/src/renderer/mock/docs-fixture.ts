@@ -35,7 +35,6 @@ export const MOCK_DOCS_FILES: readonly string[] = [
   "docs/design-docs/frontend/front-文档面板规范.md",
   "docs/exec-plans/active/20260926-frontend-ui-components-foundation.md",
   "packages/skill/official-skills/plugin-dev/SKILL.md",
-  "packages/browser-tools/README.md",
 ];
 
 const README_BODY = [

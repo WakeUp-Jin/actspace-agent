@@ -14,7 +14,7 @@ export function attachRestoredApproval(state: StreamingState, pending: PendingAp
   upsertStreamingTool(state, recovery.toolCallId, pending.toolName, recovery.preview);
   Object.assign(state.activeTools.get(recovery.toolCallId)!, {
     approvalPending: true, approvalRequestId: pending.requestId, approvalReason: pending.reason,
-    approvalSummary: pending.summary, approvalScope: recovery.approvalScope,
+    approvalSummary: pending.summary,
     ...(pending.origin && recovery.preview.kind !== "bash" ? { origin: pending.origin } : {}),
   });
 }
@@ -27,7 +27,7 @@ export function carryPendingApprovals(from: StreamingState, to: StreamingState, 
     const { origin } = tool as typeof tool & Carried;
     Object.assign(to.activeTools.get(toolCallId)!, {
       approvalPending: true, approvalRequestId: tool.approvalRequestId, approvalReason: tool.approvalReason,
-      approvalSummary: tool.approvalSummary, approvalScope: tool.approvalScope,
+      approvalSummary: tool.approvalSummary,
       ...(origin ? { origin } : {}),
     });
   }

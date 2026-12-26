@@ -6,10 +6,9 @@
 
 1. `vendor/` 不进入 ActSpace v2。Cordis 使用精确锁定的 DSH 发布包；只有未来明确维护 fork 时才允许引入 `vendor/`。
 2. 不建立承载所有源码的顶层 `harness/` 或 `plugins/` 总目录。插件是 Runtime ABI 中的身份、manifest、behavior entry、codec entry 和生命周期，不是文件夹名称。
-3. `packages/` 是两级结构 `packages/<能力>/<包>`，目录名即包名去掉 `@actspace/`。具体能力插件按领域放置，例如 `packages/fs/tool-fs-read`、`packages/browser/tool-browser`。
+3. `packages/` 是两级结构 `packages/<能力>/<包>`，目录名即包名去掉 `@actspace/`。具体能力插件按领域放置，例如 `packages/fs/tool-fs-read`、`packages/computer-use/tool-computer-use`。
 4. 每个可装载、可替换或可独立验证的领域包都有自己的 package boundary 和 Cordis Plugin Entry。Session、LLM、Prompt、Agent Loop 不是“插件之外的特殊代码”，而是默认 Profile 中的核心语义插件。
-5. Browser Bridge 是独立的 Go + Chrome Extension Host capability，顶层目录使用 `browser-bridge/`。它不是同进程 TypeScript 插件，也不是安全沙箱。
-6. 可运行、打包或部署的产品入口统一进入 `apps/desktop`、`apps/cli`、`apps/web`、`apps/site`。`packages/` 只保留可复用库、领域包、Plugin ABI package 和共享契约，不得反向依赖 `apps/`。
+5. 可运行、打包或部署的产品入口统一进入 `apps/desktop`、`apps/cli`、`apps/web`、`apps/site`。`packages/` 只保留可复用库、领域包、Plugin ABI package 和共享契约，不得反向依赖 `apps/`。
 
 目录分组与运行时插件身份是两套正交分类。“一切皆插件”指核心语义和具体能力都通过统一生命周期进入 Runtime，不要求源码都位于 `plugins/` 目录。
 
@@ -46,8 +45,7 @@ packages/<domain>/<package>/
 
 - `packages/session/session-journal` 是 required core plugin；
 - `packages/llm/llm-pi-ai` 是由调用方构造适配器的库，列在 `PLUGIN_PACKAGES_OUTSIDE_DEFAULT`，默认组合不加载它的插件入口。
-- `packages/browser/tool-browser` 是 optional capability plugin；
-- `browser-bridge/` 是由 Browser Tools Provider 管理的外部 Host capability，不是第二套 Loader。
+- `packages/computer-use/tool-computer-use` 是 optional capability plugin。
 
 新增插件的步骤见[包地图](../../../packages/README.md)第 4 节。
 
@@ -68,7 +66,6 @@ flowchart LR
     R --> CORE["core / session / llm / context / prompt / tools / subagent"]
     CORE --> PLUG["domain plugin packages"]
     PLUG --> CAP["Host capability ceiling"]
-    CAP --> BB["browser-bridge"]
     D --> SH["packages/util/shared + packages/client/client"]
 ```
 
@@ -80,7 +77,6 @@ flowchart LR
 - `agent-host` 和 `headless` 消费 `agent-service` 与领域包的公开 exports。Electron 主进程负责启动本机服务、转发请求和提供客户端能力。
 - `apps/` 可以消费公开 package exports；任何 `packages/` manifest 都不得依赖应用 package，应用之间也不通过 sibling `src/` 耦合。包之间同样只走公开 exports，不通过相对路径读取另一个包的 `src/`。
 - `client` 只消费固定 Projection DTO；后端插件不携带 React、CSS、HTML 或 renderer JavaScript，也不能向前端注入代码。产品界面里的“扩展”不等同于后端 Plugin ABI。`frontend.required` 的处理见[插件 Runtime ABI](agent-spec-plugin-runtime-abi.md)第 10 节。
-- `browser-bridge` 不进入 pnpm 的 TypeScript Agent package 图；它通过 Host capability 和协议适配接入。
 
 ## 6. 包版本与插件版本
 

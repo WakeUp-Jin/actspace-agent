@@ -222,26 +222,6 @@ if (archive && win) {
     assert.equal(resolveNodeHostWindowsSandboxPath({}, root, cliDirectory),
       join(desktop, "sandbox-components/win32-x64/wxc-exec.exe"));
   });
-
-  test("native: installed browser helper launches from its Windows executable path", async t => {
-    const { home, env, cwd } = await fixture(t);
-    const bridge = join(dirname(runtime.resolve("@actspace/tool-browser")), "browser-bridge-service.js");
-    const { BrowserBridgeService } = await import(pathToFileURL(bridge).href);
-    const service = new BrowserBridgeService({ dataRoot: home });
-    t.after(() => service.dispose());
-    const installed = await service.installFromFile(join(desktop, "browser-components/bin/abb"));
-    assert.ok(installed.ok, installed.error);
-    assert.match(installed.abbPath, /\.exe$/i);
-    const { stdout } = await exec(installed.abbPath, ["help"], { env, cwd, windowsHide: true, timeout: 10000 });
-    assert.match(stdout, /Agent Browser Bridge/);
-  });
-
-  test("native: bundled browser host verifies Windows pipes, selection and reconnect without Chrome", { timeout: 120000 }, async t => {
-    const { cwd, home } = await fixture(t);
-    const { verifyNativeBrowser } = await import("./fixtures/native-browser.mjs");
-    await verifyNativeBrowser({ cwd, home, bundledRoot: join(desktop, "browser-components"),
-      packageDir: dirname(runtime.resolve("@actspace/tool-browser")) });
-  });
 }
 
 // Exercise the same discovery logic and the same backend that the packaged Host loads.

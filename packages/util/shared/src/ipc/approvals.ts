@@ -36,7 +36,6 @@ export type PendingApprovalInfo = {
     agentRunId: string;
     toolCallId: string;
     preview: ToolUiPreview;
-    approvalScope?: "browser_session";
   };
   toolName: string;
   summary: string;

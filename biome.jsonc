@@ -12,7 +12,6 @@
       "apps/**",
       "packages/**",
       "scripts/**",
-      "browser-bridge/**",
       "!**/test-fixtures",
       "!**/generated",
       "!**/*.html",

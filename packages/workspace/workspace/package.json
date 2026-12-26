@@ -35,7 +35,6 @@
     "@actspace/shared": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/host-methods": "workspace:*",
-    "@actspace/tool-browser": "workspace:*",
     "@actspace/skill": "workspace:*",
     "@actspace/python-runtime": "workspace:*",
     "@actspace/engine-driver": "workspace:*",

@@ -1,20 +1,11 @@
 import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
-import { join } from "node:path";
 import { homedir } from "node:os";
 import {
   ACTSPACE_SERVICE_IDS,
-  containNotification,
   getService,
-  provideService,
   serviceKey,
   type CordisContext,
 } from "@actspace/cordis-adapter";
-import {
-  registerBrowserMethods,
-  BrowserBridgeService,
-  createNodeBrowserCapability,
-  BROWSER_TOOLS_HOST_PORT,
-} from "@actspace/tool-browser";
 import { registerSkillMethods } from "@actspace/skill";
 import { registerBundleMethods, type BundleOptions, type PluginBundleInspector } from "@actspace/harness-control";
 import { registerEngineMethods } from "@actspace/engine-driver";
@@ -25,7 +16,6 @@ import type { WorkspaceOptions } from "./plugin.js";
 
 type Edits = PluginBundleInspector & { setBundleEnabled: NonNullable<BundleOptions["setBundleEnabled"]> };
 export type LocalServices = {
-  browser?: BrowserBridgeService;
   python?: PythonRuntimeService;
   skills?: Parameters<typeof registerSkillMethods>[1]["packageSkills"];
   homeDir?: string;
@@ -47,11 +37,6 @@ export function installLocalServices(
   }>("actspace.host.settings"));
   const resourcesPath =
     "resourcesPath" in process && typeof process.resourcesPath === "string" ? process.resourcesPath : "";
-  const bundledRoot =
-    resourcesPath && !process.env.ACTSPACE_DEV_APP_ID
-      ? join(resourcesPath, "app", "browser-components")
-      : join(process.cwd(), "dist", "browser-components");
-  const browser = local?.browser ?? new BrowserBridgeService({ dataRoot, bundledRoot });
   const python =
     local?.python ??
     new PythonRuntimeService({
@@ -63,46 +48,7 @@ export function installLocalServices(
       }),
       dataRoot,
     });
-  let ready = false;
-  const capability = createNodeBrowserCapability({
-    ready: true,
-    get socketPath() {
-      return browser.socketPath;
-    },
-    prepareTurn: async () => {
-      if (ready) await browser.getStatus();
-    },
-    isAllowed: () => ready && browser.isBrowserAllowed(),
-  });
-  browser.setBrowserDisposer(async () => capability.dispose?.());
-  browser.setTurnTerminator(async (s, t) => capability.endTurn?.(s, t));
-  provideService(ctx, BROWSER_TOOLS_HOST_PORT, capability);
-  // Journal termination covers completion, cancellation and failure. A fork may
-  // replay a parent's turn id, so only release the transport of the owning session.
-  const offTurn = ctx.on?.("session/event", containNotification(ctx, function (
-    this: { sessionId?: string } | undefined,
-    event: { type: string; data?: { turnId?: string } },
-  ) {
-    if (event.type === "turn/end" && this?.sessionId && event.data?.turnId) {
-      return browser.endTurn(this.sessionId, event.data.turnId);
-    }
-  }));
-  const markReady = () => { ready = true; browser.setRuntimeReady(true); };
-  const offReady = registry.onProfileReady?.(markReady);
-  if (!offReady) markReady();
-  ctx.effect?.(
-    () => async () => {
-      offReady?.();
-      if (typeof offTurn === "function") offTurn();
-      if (ready) browser.setRuntimeReady(false);
-      ready = false;
-      browser.dispose();
-      await capability.dispose?.();
-      await python.settle();
-    },
-    "local-services",
-  );
-  ctx.effect?.(() => registerBrowserMethods(registry, browser), "browser.methods");
+  ctx.effect?.(() => () => python.settle(), "local-services");
   ctx.effect?.(() => registerPythonMethods(registry, python), "python.methods");
   const runtime = () =>
     getService(

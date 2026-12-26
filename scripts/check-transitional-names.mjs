@@ -12,7 +12,7 @@
 //   - 说的是旧数据和迁移的 `legacy*`（`migrateLegacyRemoteModels`、`legacyCallArgs` 等）；
 //   - `LegacyProxyWireEngine`：LLM 设计里的 legacy transport，指采用 pi-ai 之前的那条 wire，只在列明的路线上保留，
 //     名字和设计一致（docs/design-docs/agent-plugin-runtime/agent-llm-core-pi.md 第 7 节）。
-// 扫描 apps/、packages/、scripts/、browser-bridge/ 下的 TypeScript 和 JavaScript 源码，含测试，不含构建产物。
+// 扫描 apps/、packages/、scripts/ 下的 TypeScript 和 JavaScript 源码，含测试，不含构建产物。
 // 只按文本找「整个标识符」，不区分代码、注释和字符串：注释和字符串里写旧名字也会报。
 // 确实要保留的记在下面的 ALLOWED 里，按「文件、名字、处数」记，每条写明理由；处数多了少了都失败。
 // 文档不在这里查：`pnpm check:docs`（check-current-docs.mjs）用同一个模式查设计文档和当前事实文档，讲历史的那一行除外。
@@ -25,7 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ROOTS = ["apps", "packages", "scripts", "browser-bridge"];
+const ROOTS = ["apps", "packages", "scripts"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "dist-electron", "build", "out", "coverage", "release"]);
 /** 这几个文件要把旧名字写出来：这份脚本、它的用例、文档检查的用例。整份不查，`--write` 也不改。 */
 const EXEMPT_FILES = new Set([
@@ -56,14 +56,7 @@ export const RENAMES = new Map([
   ["DesktopLegacyLlmAdapter", "DesktopLlmAdapter"],
 ]);
 
-export const ALLOWED = [
-  {
-    file: "browser-bridge/test-fixtures/acceptance/agent-approval-smoke.cjs",
-    name: "APPROVED_BY_RUNTIME_V2",
-    count: 3,
-    reason: "验收脚本填进页面输入框、再从页面读回来比对的一段文本，不是标识符。",
-  },
-];
+export const ALLOWED = [];
 
 const WORD = "[A-Za-z0-9_$]";
 /** 匹配一个完整的旧名字。带 `g` 标志，只用在 `matchAll` 和 `replace` 里。文档检查（check-current-docs.mjs）也用它。 */

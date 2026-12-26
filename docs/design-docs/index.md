@@ -21,7 +21,6 @@
 | `上下文管理引擎设计/` | 请求前怎样组装上下文，何时披露、压缩 | [专题入口](上下文管理引擎设计/README.md) |
 | `tool-system/` | Skill、Web / 图片工具、工具输出引用、工具预览契约、受控子进程、脚本执行、操控电脑 | 见下面「没有专题入口的目录」 |
 | `execution-safety/` | Tool Runtime、权限模式、审批、Grant、Bash 硬防线、沙箱 | [README](execution-safety/README.md) |
-| `browser/` | Browser Bridge、ActSpace 集成与 canonical command | [入口](browser/agent-browser-use-index.md) |
 | `collaboration/` | 子智能体、后台任务、侧边对话 | 见下面「没有专题入口的目录」 |
 | `自进化的方案设计/` | 修改、审批、验证与上线 | [专题入口](自进化的方案设计/README.md) |
 | `架构优化/` | 插件划分、服务与客户端、跨服务调用、借用工具 | [专题入口](架构优化/README.md) |
@@ -75,10 +74,8 @@
 - [后台任务](collaboration/agent-background-tasks.md)：任务登记表、`task_*` 工具和通知。
 - [侧边对话](collaboration/side-chat-design.md)：侧边对话是什么、模块边界和被排除的方案。
 
-`browser/`：[入口](browser/agent-browser-use-index.md) → [集成设计](browser/agent-browser-use-integration-design.md)（含协议与安装）→ [命令面](browser/agent-browser-use-command-surface.md)。
-
 ## 阅读路线
 
-- Agent Runtime：[总体架构](agent-plugin-runtime/agent-target-overall-architecture.md) → [Runtime 文档导航](agent-plugin-runtime/README.md) → [Task / Run 生命周期](agent-plugin-runtime/agent-task-run-lifecycle.md)；涉及 Journal 观测读[观测模型](agent-runtime/agent-observability-trace-model.md)；再按任务进入模型、工具、执行安全、Browser 或协作专题。
+- Agent Runtime：[总体架构](agent-plugin-runtime/agent-target-overall-architecture.md) → [Runtime 文档导航](agent-plugin-runtime/README.md) → [Task / Run 生命周期](agent-plugin-runtime/agent-task-run-lifecycle.md)；涉及 Journal 观测读[观测模型](agent-runtime/agent-observability-trace-model.md)；再按任务进入模型、工具、执行安全或协作专题。
 - 测试怎么跑、怎么保证真的在跑：[测试策略](agent-plugin-runtime/agent-testing.md)。
 - 官网与公开内容：[CONTENT_SOURCES](../../apps/site/CONTENT_SOURCES.md) → [发布记录维护](../releases/README.md)。

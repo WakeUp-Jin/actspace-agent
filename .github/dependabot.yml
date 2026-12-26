@@ -46,17 +46,3 @@ updates:
       actions:
         patterns:
           - "*"
-
-  - package-ecosystem: gomod
-    directories:
-      - /browser-bridge/apps/cli
-      - /browser-bridge/packages/protocol
-    schedule:
-      interval: weekly
-      day: monday
-      time: "09:00"
-      timezone: Asia/Shanghai
-    groups:
-      go:
-        patterns:
-          - "*"

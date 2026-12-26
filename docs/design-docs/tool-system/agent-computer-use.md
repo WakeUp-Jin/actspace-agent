@@ -13,7 +13,7 @@
 | `@actspace/tool-computer-use` | 会话插件，注册一个 `computer_use` 工具，校验动作、接入审批、返回工具结果和截图引用 | 消费 Host 能力端口，不启动原生进程，不另建 Agent Loop |
 | Desktop 与本机 Host | 用户选窗、授权、活动状态、停止、历史预览。Host 持有真实目标，桌面只消费公开契约 | 模型能申请应用，不能指定系统窗口 ID 或签发授权。远端、子 Agent、借用工具和非交互任务不能取得控制权 |
 
-Runtime 通过插件清单装配，沿用 [Tool Runtime](../agent-plugin-runtime/agent-spec-tool-runtime-abi.md)、[工具权限](../execution-safety/agent-tool-permission-model.md) 和 [工具图片](agent-tool-output-references.md) 通路。新增平台实现同一 Provider。`computer_use` 不使用剪贴板、批量脚本、独立定位模型或 Browser Bridge，不允许跨窗口接管，不改变其他工具的权限。
+Runtime 通过插件清单装配，沿用 [Tool Runtime](../agent-plugin-runtime/agent-spec-tool-runtime-abi.md)、[工具权限](../execution-safety/agent-tool-permission-model.md) 和 [工具图片](agent-tool-output-references.md) 通路。新增平台实现同一 Provider。`computer_use` 不使用剪贴板、批量脚本、独立定位模型，不允许跨窗口接管，不改变其他工具的权限。
 
 ## 授权与模式
 
@@ -73,6 +73,6 @@ Runtime 通过插件清单装配，沿用 [Tool Runtime](../agent-plugin-runtime
 
 只有最新一帧可能仍有输入资格，且必须通过实时校验。停止操控会撤销实时授权，保留用户已同意保存的会话历史。回看不激活窗口、不启动截图、不更新最新帧、不续期授权。
 
-预算仅作用于本功能的截图。Context 通过通用的工具结果元数据或扩展点应用策略，模型适配器只处理已选择的图片。普通附件和 Browser Use 图片不受这项预算影响。按增量维护可重建的帧索引，限制每页条数与查找工作量。工具调用、请求和界面更新不能每次重读全会话。超出模型图片或请求上限时明确报告限制，禁止静默改用另一个模型。
+预算仅作用于本功能的截图。Context 通过通用的工具结果元数据或扩展点应用策略，模型适配器只处理已选择的图片。普通附件和其他工具图片不受这项预算影响。按增量维护可重建的帧索引，限制每页条数与查找工作量。工具调用、请求和界面更新不能每次重读全会话。超出模型图片或请求上限时明确报告限制，禁止静默改用另一个模型。
 
 验收步骤见[单窗口验收清单](../../../scripts/acceptance/computer-use/verification.md)。

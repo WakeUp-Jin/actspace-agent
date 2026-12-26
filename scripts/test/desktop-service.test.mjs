@@ -270,7 +270,7 @@ test("desktop records the selected connection when two relays offer the same mod
   assert.deepEqual(selections.map(({ data }) => [data.selection.model, data.selection.connectionId]), expected);
 });
 
-test("desktop exposes browser tools to the Agent after opt-in and restart", { timeout: 90000 }, async t => {
+test("desktop ignores legacy browser opt-in in both the plugin catalog and Agent tools", { timeout: 90000 }, async t => {
   const { startAgentProvider } = await import("./fixtures/agent-provider.mjs");
   const { promise, resolve: received } = Promise.withResolvers();
   const provider = await startAgentProvider({ onRequest(_entry, body) {
@@ -283,17 +283,13 @@ test("desktop exposes browser tools to the Agent after opt-in and restart", { ti
     try {
       await settings.commit(settings.revision, ["tools"], draft => { draft.settings.tools.plugins = { "browser-tools": true }; });
     } finally { await settings.dispose(); }
-    env.ABB_SUPPORT_DIR = join(home, "browser");
-    env.ABB_CHROME_MANIFEST_PATH = join(home, "standalone.json");
   } });
   const client = await authenticated(t, service, "ready");
   const catalog = (await client.call("recovery.status")).plugins;
-  assert.equal(catalog.find(row => row.id === "browser-tools")?.loaded, true);
+  assert.equal(catalog.some(row => row.id === "browser-tools"), false);
   const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
   await client.call("tasks.submit", { sessionId, submissionId: "tools", content: "desktop tool inventory" });
-  const names = await promise;
-  assert.ok(names.includes("browser_help") && names.includes("browser_tabs"), JSON.stringify(names));
-  assert.equal(new Set(names).size, 11);
+  assert.deepEqual(await promise, []);
   service.child.disconnect();
   assert.equal((await service.exited)[0], 0, service.logs());
 });

@@ -76,7 +76,7 @@ async function startDefaultLoop() {
     "session.journal": { registry },
     "session.projection": { registerContributor: () => () => {} },
     "actspace.host.session": { dataRoot: directory, runtimeId: "test" },
-    "actspace.host.agent": { installation: runtimeInstallation(), disabledHarnessEntries: ["browser-tools"], onSandboxStatus: reportSandbox, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
+    "actspace.host.agent": { installation: runtimeInstallation(), disabledHarnessEntries: [], onSandboxStatus: reportSandbox, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
     "actspace.host.prompt": { workspaceRoot: directory, resolveSource: async () => emptyRuntimePromptSource() },
     "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "default", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async (input: { signal?: AbortSignal }) => (async function* () {
       if (controls.holdRequest) {
@@ -301,7 +301,7 @@ it("derives the main Agent form from the catalog entries that declare tools", ()
   const members = new Map(MAIN_AGENT_FORM.members.map(member => [member.id, member]));
   expect([...members.keys()]).toEqual([
     "actspace.filesystem-read", "actspace.filesystem-search", "actspace.filesystem-write", "actspace.web-tools", "actspace.deep-search", "actspace.tool-remote-hand", "actspace.image-generation",
-    "actspace.shell-tools", "actspace.pwsh-tools", "actspace.image-inspection", "actspace.document", "actspace.todo", "actspace.browser-tools", "actspace.computer-use", "actspace.background-tasks",
+    "actspace.shell-tools", "actspace.pwsh-tools", "actspace.image-inspection", "actspace.document", "actspace.todo", "actspace.computer-use", "actspace.background-tasks",
     "actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code", "actspace.stats-query", "actspace.plugin-manager",
     // The Space tools are registered in the base Harness; each request filters them out for a Session that is not in a Space (tool-space test).
     "actspace.space-tools",
@@ -309,7 +309,6 @@ it("derives the main Agent form from the catalog entries that declare tools", ()
     "actspace.tool-space-remote",
   ]);
   expect(members.get("actspace.filesystem-read")).toMatchObject({ version: 2, required: true, toolNames: ["read_file", "list_directory", "present"] });
-  expect(members.get("actspace.browser-tools")?.required).toBe(false);
   expect(members.get("actspace.subagent-codex")).toMatchObject({ version: 1, required: false, toolNames: ["agent_codex"] });
   expect(members.get("actspace.stats-query")).toMatchObject({ version: 1, required: true, toolNames: ["harness_stats"] });
   expect(members.get("actspace.plugin-manager")).toMatchObject({ required: true, toolNames: ["harness_inspect", "plugin_edit_start", "plugin_edit_copy", "plugin_edit_submit", "plugin_edit_discard"] });
@@ -347,7 +346,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
   try {
     const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"] });
     const toolPlugins = harnessToolPluginEntries();
-    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "pwsh-tools", "image-inspection", "document", "todo-tools", "browser-tools", "computer-use", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "space-remote"]);
+    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "pwsh-tools", "image-inspection", "document", "todo-tools", "computer-use", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "space-remote"]);
     expect(request.artifacts.size).toBe(toolPlugins.length + 1);
     expect(request.composition.manifests.map(manifest => manifest.pluginId)).toEqual([DEFAULT_HARNESS_KERNEL_ID, ...toolPlugins.map(entry => entry.manifest.pluginId)]);
     // The kernel keeps the loop, context and tools runtime; it no longer carries any tool plugin.
@@ -430,9 +429,9 @@ it("puts the Host's plugin settings over each manifest's config defaults", async
   const { prepareDefaultHarnessArtifact } = await import("./default-harness.js");
   const artifactRoot = await mkdtemp(join(tmpdir(), "actspace-entry-config-"));
   try {
-    const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"], entryConfig: { "browser-tools": { disposeHost: true } } });
+    const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"], entryConfig: { "context-files": { bundles: ["example"] } } });
     const config = (id: string) => request.composition.entries.find(entry => entry.entryId === id)?.config;
-    expect(config("browser-tools")).toEqual({ disposeHost: true });
+    expect(config("context-files")).toEqual({ bundles: ["example"] });
     expect(config("subagent-codex")).toEqual({});
     expect(config("subagent-claude-code")).toEqual({});
     expect(config("shell-tools")).toEqual({});

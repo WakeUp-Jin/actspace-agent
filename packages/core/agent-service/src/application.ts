@@ -104,7 +104,6 @@ type AgentRuntimeService = { readonly runs: ApplicationRunService; readonly suba
 /** Application 用到的服务，各取自己读的那一面。提供方的类型在上层包里，由 `@actspace/runtime` 的 service-views 核对。 */
 export const APPLICATION_SESSIONS_VIEW = serviceView<ApplicationSessionService>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const APPLICATION_AGENT_RUNTIME_VIEW = serviceView<AgentRuntimeService>(ACTSPACE_SERVICE_IDS.agentRuntime);
-export const APPLICATION_BROWSER_TOOLS_VIEW = serviceView<{ readonly available?: boolean; readonly registrations?: readonly unknown[]; readonly definitions?: readonly unknown[] }>(ACTSPACE_SERVICE_IDS.browserTools);
 export const APPLICATION_CONTEXT_ENGINE_VIEW = serviceView<{
   readonly instances?: { evict(sessionId: string, scope?: string): boolean };
   readonly getProjection?: (id: string, scope?: string, basis?: "current-context" | "request") => ManagedContextProjection | undefined;
@@ -120,7 +119,6 @@ export interface MemberApprovalJournal {
 
 export type AgentApplicationContract = {
   readonly applyMemberApproval: (record: MemberApprovalJournal) => Promise<void>;
-  readonly browserAvailable: () => Promise<boolean>;
   readonly taskCommand: (input: import("@actspace/shared/runtime-v2").TaskCommand) => Promise<import("@actspace/shared/runtime-v2").TaskCommandResult>;
   readonly submitTask: (sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string, onAccepted?: (taskId: string) => void) => Promise<import("@actspace/shared/runtime-v2").TaskReceipt>;
   /** Drop the edited Turn and everything after it, then accept `content` in its place (agent-edit-resend-rewind.md §3.2). */
@@ -200,10 +198,6 @@ export class AgentApplication implements AgentApplicationContract {
     this.#backgroundTasks = agentRuntime.backgroundTasks;
   }
 
-  async browserAvailable(): Promise<boolean> {
-    // No sessionId on purpose: browser availability is a Host-level fact, read through the base Harness (`main`), not one Agent's.
-    return this.#runs.inspectCapability(APPLICATION_BROWSER_TOOLS_VIEW, browser => browser?.available === true && (browser.registrations?.length ?? 0) > 0 && browser.registrations?.length === browser.definitions?.length);
-  }
   async submitTask(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string, onAccepted?: (taskId: string) => void) {
     this.#modeWriter.assertAvailable(sessionId);
     const session = await this.#sessions.resume(sessionId);

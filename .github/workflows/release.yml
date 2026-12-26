@@ -42,12 +42,6 @@ on:
       - 'scripts/package-agent-cli.mjs'
       - 'scripts/package-evaluation-resources.mjs'
       - 'packages/harness-evolution/harness-evaluation/**'
-      - 'scripts/package-browser-components.mjs'
-      - 'scripts/verify-browser-components.mjs'
-      - 'scripts/test/fixtures/native-browser.mjs'
-      - 'browser-bridge/apps/cli/**'
-      - 'browser-bridge/go.work'
-      - 'packages/browser/tool-browser/**'
       - 'scripts/check-provider-proxy-package.mjs'
       - 'scripts/sandbox/**'
       - 'scripts/evaluation/**'
@@ -234,16 +228,6 @@ jobs:
         with:
           node-version: 22
           cache: ${{ matrix.platform == 'linux' && 'pnpm' || '' }}
-
-      # release-package.sh 会 go build 浏览器桥 CLI；runner 预装的 Go 可能低于 go.mod 要求。
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: browser-bridge/apps/cli/go.mod
-          cache: ${{ matrix.platform == 'linux' || github.event_name == 'pull_request' }}
-          cache-dependency-path: |
-            browser-bridge/apps/cli/go.mod
-            browser-bridge/apps/cli/go.sum
-            browser-bridge/packages/protocol/go.mod
 
       - name: 安装依赖
         run: pnpm install --frozen-lockfile

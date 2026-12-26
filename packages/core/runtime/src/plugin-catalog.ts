@@ -3,7 +3,6 @@ import type { PluginManifest } from "@actspace/cordis-adapter";
 import { manifest as approvalManifest } from "@actspace/approval/manifest";
 import { manifest as autoReviewManifest } from "@actspace/auto-review/manifest";
 import { manifest as backgroundTasksToolManifest } from "@actspace/tool-background-tasks/manifest";
-import { manifest as browserToolsManifest } from "@actspace/tool-browser/manifest";
 import { manifest as computerUseManifest } from "@actspace/tool-computer-use/manifest";
 import { manifest as compactionManifest } from "@actspace/context-compaction/manifest";
 import { manifest as contextBackgroundTasksManifest } from "@actspace/context-background-tasks/manifest";
@@ -191,7 +190,6 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "image-inspection", manifest: imageInspectionManifest, module: "@actspace/tool-image-inspection/plugin", loaders: harness, directory: "image", admitOnHost: true },
   { id: "document", manifest: documentManifest, module: "@actspace/tool-document/plugin", loaders: harness, directory: "document", admitOnHost: true },
   { id: "todo-tools", manifest: todoToolsManifest, module: "@actspace/tool-todo/plugin", loaders: harness, codec: "@actspace/tool-todo/codec", directory: "todo", admitOnHost: true },
-  { id: "browser-tools", manifest: browserToolsManifest, module: "@actspace/tool-browser/plugin", loaders: harness, directory: "browser" },
   { id: "computer-use", manifest: computerUseManifest, module: "@actspace/tool-computer-use/plugin", loaders: harness, directory: "computer-use", handExcluded: true },
   { id: "background-tasks", manifest: backgroundTasksToolManifest, module: "@actspace/tool-background-tasks/plugin", loaders: harness, directory: "background-tasks" },
   { id: "subagent-tools", manifest: subagentToolsManifest, module: "@actspace/tool-subagent/plugin", loaders: harness, directory: "subagent", handExcluded: true },
@@ -262,7 +260,7 @@ export function handExcludedToolNames(catalog: readonly PluginCatalogEntry[] = P
  * with todo records would not read). Passing `disabledPlugins` replaces the off-by-default list, so the seed carries those too.
  */
 export const SEED_DISABLED_HARNESS_ENTRIES: readonly string[] = Object.freeze([
-  "todo-tools", "deep-search", "image-generation", "image-inspection", "document", "browser-tools", "computer-use", "subagent-codex", "subagent-claude-code", "sandbox-seatbelt", "stats-query",
+  "todo-tools", "deep-search", "image-generation", "image-inspection", "document", "computer-use", "subagent-codex", "subagent-claude-code", "sandbox-seatbelt", "stats-query",
   // 行为类的行已经搬进 harness（每套 harness 一份）；它们在 CLI Host 上无事可做，种子照旧不装。
   "todo-projection", "side-chat", "harness-engineer-prompt",
 ]);

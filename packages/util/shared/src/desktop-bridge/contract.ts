@@ -320,21 +320,6 @@ const members = {
     stopSpeech: invoke<void, S.EnglishLearningState>(ENGLISH_LEARNING_CHANNELS.stop),
     previewSpeech: invoke<void, S.EnglishLearningState>(ENGLISH_LEARNING_CHANNELS.preview),
   },
-  browserBridge: {
-    getStatus: invoke<void, S.BrowserBridgeStatus>(CH.getBrowserBridgeStatus),
-    connect: invoke<void, S.BrowserBridgeInstallResult>(CH.connectBrowserBridge),
-    /** main 弹系统目录对话框并校验；renderer 不传路径。 */
-    selectSourceExtension: invoke<void, S.BrowserBridgeActionResult>(CH.selectBrowserSourceExtension),
-    switchToBundledExtension: invoke<void, S.BrowserBridgeActionResult>(CH.useBundledBrowserExtension),
-    prepareUpdate: invoke<void, S.BrowserBridgeInstallResult>(CH.prepareBrowserBridgeUpdate),
-    disconnect: invoke<void, S.BrowserBridgeActionResult>(CH.disconnectBrowserBridge),
-    selectInstance: invoke<string, S.BrowserBridgeActionResult>(CH.selectBrowserBridgeInstance),
-    openExtensions: invoke<void, S.BrowserBridgeActionResult>(CH.openBrowserExtensions),
-    revealExtensionDirectory: invoke<void, S.BrowserBridgeActionResult>(CH.revealBrowserExtensionDirectory),
-    /** 只编译 main 已保存并校验过的源码目录。 */
-    installFromRepo: invoke<void, S.BrowserBridgeInstallResult>(CH.installBrowserBridgeFromRepo),
-    installNativeHost: invoke<void, S.BrowserBridgeActionResult>(CH.installBrowserBridgeNativeHost),
-  },
   computerUse: {
     permissions: invoke<S.ComputerUsePermissionsInput, S.ComputerUseSystemPermissions>(CH.computerUsePermissions),
     resetApplications: invoke<S.ComputerUseResetApplicationsInput, { ok: true }>(CH.computerUseResetApplications),

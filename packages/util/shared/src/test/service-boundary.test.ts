@@ -16,11 +16,11 @@ it("accepts sparse child facts and rejects malformed or unrelated panel data", (
 });
 
 describe("V1 desktop bridge coverage", () => {
-  it("routes exactly 221 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
+  it("routes exactly 210 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
     const entries: Array<{ key: string; spec: BridgeSpec }> = Object.entries(desktopBridgeContract).flatMap(([domain, members]) =>
       Object.entries(members).map(([member, spec]) => ({ key: `${domain}.${member}`, spec })));
-    expect(Object.keys(desktopBridgeContract)).toHaveLength(30);
-    expect(entries).toHaveLength(247);
+    expect(Object.keys(desktopBridgeContract)).toHaveLength(29);
+    expect(entries).toHaveLength(236);
     expect(Object.keys(routes).sort()).toEqual(entries.map(e => e.key).sort());
     const counts = { invoke: 0, event: 0, send: 0, local: 0 };
     const channels = new Set<string>();
@@ -28,8 +28,8 @@ describe("V1 desktop bridge coverage", () => {
       counts[spec.kind]++;
       if (spec.kind !== "local") channels.add(spec.channel);
     }
-    expect(counts).toEqual({ invoke: 221, event: 20, send: 4, local: 2 });
-    expect(channels.size).toBe(245);
+    expect(counts).toEqual({ invoke: 210, event: 20, send: 4, local: 2 });
+    expect(channels.size).toBe(234);
     expect(Object.keys(routes).filter(key => routes[key as keyof typeof routes].kind === "preload").sort())
       .toEqual(["appearance.setUiZoom", "dialogs.getPathForFile"]);
   });
@@ -58,10 +58,8 @@ describe("V1 desktop bridge coverage", () => {
 
   it("keeps native choices and playback on the client and file access on the service", () => {
     expect(routes["skills.install"]).toEqual({ kind: "split", client: "chooseDirectory", methods: ["skills.install"] });
-    expect(routes["browserBridge.selectSourceExtension"].client).toBe("chooseDirectory");
     expect(routes["workspaces.openFile"].methods).toEqual(["workspaces.resolvePath"]);
     expect(routes["workspaces.listOpenTools"].kind).toBe("electron");
-    expect(routes["browserBridge.openExtensions"].kind).toBe("electron");
     expect(routes["plugins.setBundleEnabled"].methods).toEqual(["plugins.setBundleEnabled", "recovery.disable"]);
     expect(routes["app.relaunch"]).toEqual({ kind: "split", client: "restartService", methods: ["host.restart"] });
     expect(routes["app.getLocalServiceNotice"].kind).toBe("electron");
@@ -107,7 +105,7 @@ describe("V1 Host catalog", () => {
   it("derives unique recognized method names from the typed specs", () => {
     expect(HOST_PROTOCOL).toBe("actspace-host/2");
     expect(HOST_METHODS).toEqual(Object.keys(specs));
-    expect(new Set(HOST_METHODS).size).toBe(228);
+    expect(new Set(HOST_METHODS).size).toBe(218);
     expect(HOST_METHODS.filter(method => method.startsWith("hand."))).toEqual([
       "hand.tools", "hand.evaluate", "hand.call", "hand.readOutput", "hand.cancel", "hand.result",
     ]);
@@ -115,7 +113,7 @@ describe("V1 Host catalog", () => {
       const envelope = { jsonrpc: "2.0", id: 1, method, params: {} };
       expect(parseHostRequest(envelope)).toEqual(envelope);
     }
-    for (const method of ["desk.pending", "desk.reply", "files.place", "host.setModel", "hosts.setModel", "toString", "__proto__", "unknown.method"]) {
+    for (const method of ["browserBridge.getStatus", "browserBridge.connect", "desk.pending", "desk.reply", "files.place", "host.setModel", "hosts.setModel", "toString", "__proto__", "unknown.method"]) {
       expect(isHostMethod(method)).toBe(false);
       expect(() => parseHostRequest({ jsonrpc: "2.0", id: 1, method })).toThrowError(expect.objectContaining({ code: -32601 }));
     }

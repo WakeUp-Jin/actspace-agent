@@ -11,8 +11,6 @@ on:
       - 'pnpm-workspace.yaml'
       - '.npmrc'
       - 'patches/**'
-      - 'browser-bridge/**/go.mod'
-      - 'browser-bridge/**/go.sum'
       - '.github/dependency-review-config.yml'
       - '.github/workflows/supply-chain-security.yml'
   schedule:

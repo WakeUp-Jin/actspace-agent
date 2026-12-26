@@ -17,11 +17,11 @@ kind: "package-map"
   | --- | --- | --- |
   | 接口（定义一项能力的约定） | `<能力>` | `sandbox`、`approval`、`background-tasks` |
   | 实现（某个接口的具体后端） | `<能力>-<实现>` | `sandbox-seatbelt`、`session-persistence-jsonl`、`llm-pi-ai` |
-  | 模型工具（给模型调用的工具） | `tool-<名>` | `tool-fs-read`、`tool-shell`、`tool-browser` |
+  | 模型工具（给模型调用的工具） | `tool-<名>` | `tool-fs-read`、`tool-shell`、`tool-computer-use` |
   | 其他 | 直接说它是什么 | `agent-loop`、`context-disclosure` |
 
 - **归属规则。** `context/` 只管「东西怎么进入模型的上下文」，东西本身住在自己的能力目录里：后台命令的登记在 `background-tasks/`，把它的状态告诉模型的 `context-background-tasks` 在 `context/`；子智能体在 `subagent/`，后台子智能体和后台命令一起由 `context-background-tasks` 告诉模型；Skill 的发现与注册在 `skill/`，把 Skill 目录告诉模型的 `context-skills` 在 `context/`；上下文压缩改的是上下文本身，所以 `context-compaction` 留在 `context/`。
-- **插件分两类。** 全局插件在 ActSpace 启动时由 Host 加载一份；会话插件在每个会话的 Harness 里各加载一份。底座（会话存储、Agent 注册表、运行时）也是全局插件，只是不能关。操控电脑（`computer-use`）、操控浏览器（`browser-tools`）、英语学习（`english-learning`）等可选插件默认关闭，在 扩展 › 插件 里开启，重启后生效。
+- **插件分两类。** 全局插件在 ActSpace 启动时由 Host 加载一份；会话插件在每个会话的 Harness 里各加载一份。底座（会话存储、Agent 注册表、运行时）也是全局插件，只是不能关。操控电脑（`computer-use`）、英语学习（`english-learning`）等可选插件默认关闭，在 扩展 › 插件 里开启，重启后生效。
 - **加载清单只有一份。** `core/runtime/src/plugin-catalog.ts` 的 `PLUGIN_CATALOG`：每个插件一行（Entry id、manifest、加载入口 `module`、`loaders`、可选 `codec`）。`core/runtime/cordis.yml`（Host 加载表）、默认 Harness 条目和打包输入都从它生成或计算，不要手改，也不要另列加载表。每个插件的中文名称、说明、默认开关写在它自己的 manifest `display` 里。
 - **库和「不在默认组合」。** 不在清单里的包是库：被别的包引用，自己不作为插件加载。带 `src/plugin.ts` 却不在默认组合里的包，登记在同文件的 `PLUGIN_PACKAGES_OUTSIDE_DEFAULT`，并写明原因。
 
@@ -56,7 +56,6 @@ kind: "package-map"
 | [`hand/`](hand/README.md) | 手：两个服务通过同一条连接借用工具，出借端直接执行；借用方只有一个固定的 `remote_hand` 工具 | 2 | 全局、会话 |
 | [`stats/`](stats/README.md) | 统计读取：用量、Harness 统计和上下文历史的读取模型，以及 Agent 查询工具 | 1 | 全局、会话 |
 | [`computer-use/`](computer-use/README.md) | 操控电脑，按 Mac 应用审批，每次只操控一个窗口，默认后台操作（插件默认关） | 3 | 会话、库 |
-| [`browser/`](browser/README.md) | 操控浏览器的工具（默认关） | 1 | 会话 |
 | [`english-learning/`](english-learning/README.md) | 英语学习（默认关） | 1 | 全局 |
 | [`skill/`](skill/README.md) | Skill 的发现、注册和官方 Skill | 2 | 库 |
 | [`space/`](space/README.md) | 多智能体协作，包含 Agent 名册、Space 成员管理、协调 Agent 派活和共享看板 | 4 | 全局、会话 |
@@ -129,7 +128,5 @@ pnpm test:package-readmes # README 检查脚本自己的测试
 类别和默认的核对读源码里的插件清单（`packages/core/runtime/src/plugin-catalog.ts` 和它导入的各包 `src/manifest.ts`），不用装依赖，也不用构建。清单和 manifest 只能导入三类文件：相对路径的文件、Node 内置模块、别的包在 `package.json` 的 `exports` 里导出的包根或子路径。导入进来的文件会被执行，它自己的导入也要守这几条；哪一层导入了 npm 包，这项检查就失败。清单读不出来算失败，不跳过。manifest 要用别的包里的常量时，从那个包导出的子路径拿，比从包根拿读得少。读法见 `scripts/plugin-catalog-source.mjs`。
 
 ## 6. 其他
-
-Browser Bridge（Go 程序和 Chrome 扩展）位于仓库根目录 `browser-bridge/`，是 Host capability，不属于 TS 插件装载树。
 
 实际的包、插件与服务清单见[生成矩阵](../docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md)；全仓目录入口见[架构总览](../docs/ARCHITECTURE.md)。

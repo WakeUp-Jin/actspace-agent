@@ -54,16 +54,16 @@ describe("BashRunBlock tooltips", () => {
       createdAt: "2026-07-09T00:00:00.000Z",
       title: "Bash command",
       status: "success",
-      command: "\"/Users/me/.actspace/plugins/browser-bridge/bin/abb\" doctor --json",
+      command: "\"/Users/me/.actspace/tools/sample/bin/helper\" doctor --json",
       commandPreview:
-        "\"/Users/me/.actspace/plugins/browser-bridge/bin/abb\" doctor",
+        "\"/Users/me/.actspace/tools/sample/bin/helper\" doctor",
       exitCode: 0,
       sandboxed: true,
     });
 
     const summary = screen.getByText("运行");
     const preview = screen.getByText(
-      "\"/Users/me/.actspace/plugins/browser-bridge/bin/abb\" doctor",
+      "\"/Users/me/.actspace/tools/sample/bin/helper\" doctor",
     );
     const trailing = screen.getByRole("button", { name: /运行/ }).querySelector(".bash-run-trailing");
     const toggle = summary.closest("button");

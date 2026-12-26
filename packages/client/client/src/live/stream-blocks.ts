@@ -113,7 +113,7 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
       title: tool.approvalSummary ?? tool.toolName,
       content: tool.preview?.kind === "directory_list" ? tool.preview.path : tool.approvalReason ?? "等待审批",
       createdAt: now, status: "pending", approvalRequestId: tool.approvalRequestId,
-      approvalReason: tool.approvalReason, approvalScope: tool.approvalScope,
+      approvalReason: tool.approvalReason,
       ...(tool.preview?.kind === "generic" && tool.preview.space ? { space: tool.preview.space } : {}),
     };
   }
@@ -410,10 +410,8 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
     title: tool.preview?.kind === "generic"
       ? tool.preview.title
       : TOOL_VERBS[tool.toolName] ?? tool.toolName,
-    content: tool.approvalPending && tool.toolName.startsWith("browser_")
-      ? "等待确认浏览器操作"
-      : tool.preview?.kind === "generic"
-        ? tool.preview.content
+    content: tool.preview?.kind === "generic"
+      ? tool.preview.content
       : tool.finished && tool.isError ? "工具执行失败" : "",
     createdAt: now,
     isError: tool.terminalStatus === "outcome-unknown" ? false : tool.isError,
@@ -424,7 +422,6 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
         : "running",
     approvalRequestId: tool.approvalRequestId,
     approvalReason: tool.approvalReason,
-    approvalScope: tool.approvalScope,
   };
 }
 

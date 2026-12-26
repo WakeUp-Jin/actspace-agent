@@ -342,7 +342,6 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
           tool.approvalRequestId = event.requestId;
           tool.approvalReason = event.reason;
           tool.approvalSummary = event.summary;
-          tool.approvalScope = event.approvalScope;
           if (tool.preview?.kind === "bash") {
             tool.preview = {
               ...tool.preview,

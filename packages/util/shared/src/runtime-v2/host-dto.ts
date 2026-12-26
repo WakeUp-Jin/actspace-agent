@@ -11,7 +11,6 @@ export type RuntimeHostCapability =
   | "filesystem.read"
   | "filesystem.write"
   | "network"
-  | "browser"
   | "computer-use"
   | "tty"
   | "approval"

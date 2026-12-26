@@ -92,7 +92,6 @@ async function connect(fixture, provider) {
   const config = join(dataRoot, 'host.json');
   const env = {
     ...process.env, HOME: root, USERPROFILE: root, ACTSPACE_HOME: dataRoot, ACTSPACE_DESKTOP_DATA_DIR: join(root, 'app'),
-    ABB_SUPPORT_DIR: join(dataRoot, 'browser'), ABB_CHROME_MANIFEST_PATH: join(dataRoot, 'standalone.json'),
   };
   if (!fixture.hosts.length) {
     await writeFile(config, JSON.stringify({
@@ -204,12 +203,12 @@ test('Host prefix stays stable across steps, Turns, DeepSeek disconnect/reconnec
   [host, client] = await connect(fixture, provider);
   for (const { turn } of sessions) await turn(host, client, 'restarted');
 
-  await settings(client, 'settings.updateV4', { namespace: 'tools', patch: { plugins: { 'browser-tools': true } } });
+  await settings(client, 'settings.updateV4', { namespace: 'tools', patch: { disabledTools: ['read_document'] } });
   await host.stop();
   [host, client] = await connect(fixture, provider);
-  const browser = await sessions[0].turn(host, client, 'browser plugin enabled', ['tools']);
-  assert.ok(browser.requests[0].tools.includes('browser_help'));
-  await sessions[0].turn(host, client, 'browser plugin still enabled');
+  const disabled = await sessions[0].turn(host, client, 'document tool disabled', ['tools']);
+  assert.ok(!disabled.requests[0].tools.includes('read_document'));
+  await sessions[0].turn(host, client, 'document tool still disabled');
   await host.stop();
 });
 

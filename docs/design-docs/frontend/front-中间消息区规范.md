@@ -198,7 +198,7 @@
 
 共享部件在 `components/messages/ApprovalParts.tsx` 的 `ApprovalCard` / `ApprovalActions`。
 
-- 所有审批共用一张卡片（`bg-surface` + `border-line` + `shadow-act-xs` 圆角）。卡片上下不加文字行，「等待确认」只写在容器 `aria-label`，卡片出现时给读屏软件念一句（见「读屏结构」）。头行「可选图标 · 动词（muted）· 目标（faint）」，按钮在行尾。Bash、操控电脑的按钮放在内容下方底栏。不用彩色边框、彩色托盘或 `Reason:` 行，危险程度只由主按钮颜色表达。需要补充说明时才在卡外垫 `bg-surface-subtle` 托盘（目前只有浏览器操作）。
+- 所有审批共用一张卡片（`bg-surface` + `border-line` + `shadow-act-xs` 圆角）。卡片上下不加文字行，「等待确认」只写在容器 `aria-label`，卡片出现时给读屏软件念一句（见「读屏结构」）。头行「可选图标 · 动词（muted）· 目标（faint）」，按钮在行尾。Bash、操控电脑的按钮放在内容下方底栏。不用彩色边框、彩色托盘或 `Reason:` 行，危险程度只由主按钮颜色表达。
 
 | 工具 | 动词 | 目标 | 主按钮 |
 | --- | --- | --- | --- |
@@ -209,7 +209,6 @@
 | delete | 删除 | 路径 | 删除（danger-solid） |
 | bash | intent（缺省「Bash 命令」） | 命令名摘要（如 `git, tail`） | 运行 |
 | computer_use | 操控电脑 | 后台操控 | 始终允许 / 继续 |
-| browser | 确认浏览器操作 | 本次工具标题 | 允许这次 |
 
 - 路径：目录淡色、过长时中段折叠为 `…`，文件名优先保留，`title` 为完整路径。编辑 / 写入默认不展示 diff；`+N -M` 后跟淡色箭头，整组是一个按钮，点开在卡内展开 diff（`aria-expanded`）。
 - Bash 审批：头行终端图标 + intent + 命令名摘要，下一条分割线；主体是带简单着色的 `$ command`（`shell-highlight.ts`，取 `.act-code-hl` 主题变量），过长在卡内滚动；脚本命令的摘要改写为「运行 Python 脚本（N 行）」/「运行 JavaScript 脚本 pack.mjs」，内联正文在 `$` 行下方用 `ScriptSourceBlock` 代码块展示（折叠规则同执行详情），脚本文件形式多一行 `# script: 文件名`；底部左侧显示执行环境（沙盒 / 真实环境），cwd 只在不是工作区根目录时跟在后面，右侧「拒绝」「运行」。

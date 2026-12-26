@@ -923,23 +923,23 @@ describe("production Agent scope admission", () => {
 
 
 describe("registration visibility", () => {
-  it("blocks disabled names and the browser group until re-enabled without re-registration", async () => {
-    const disabled = new Set(["read", "browser"]);
+  it("blocks disabled names until re-enabled without re-registration", async () => {
+    const disabled = new Set(["read", "write"]);
     const registry = new ToolRegistry(undefined, { isDisabled: name => disabled.has(name) });
     const runtime = new ToolRuntime({ registry });
     const execute = vi.fn(async () => success());
-    for (const name of ["read", "browser_help", "browser_cua", "browser_run", "other"]) {
+    for (const name of ["read", "write", "other"]) {
       runtime.register({ definition: definition({ name }), executor: { execute } });
     }
     const names = () => registry.listDefinitions().map(item => item.name);
     expect(names()).toEqual(["other"]);
-    expect(() => registry.capture("browser_run")).toThrow(/not active/);
+    expect(() => registry.capture("write")).toThrow(/not active/);
     await expect(runtime.executeBatch([call("blocked")], environment([]))).rejects.toMatchObject({ failure: { code: "TOOL_NOT_FOUND" } });
     expect(execute).not.toHaveBeenCalled();
     disabled.clear();
-    disabled.add("browser_cua");
-    expect(names()).toEqual(["browser_help", "browser_run", "other", "read"]);
-    expect(() => registry.capture("browser_cua")).toThrow(/not active/);
+    disabled.add("other");
+    expect(names()).toEqual(["read", "write"]);
+    expect(() => registry.capture("other")).toThrow(/not active/);
     expect((await runtime.executeBatch([call("restored")], environment([])))[0]?.status).toBe("completed");
     expect(execute).toHaveBeenCalledOnce();
   });
