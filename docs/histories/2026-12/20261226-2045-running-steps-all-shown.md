@@ -49,3 +49,7 @@
 - `apps/desktop/src/renderer/components/space/session/{SpaceStream.tsx,space-timeline.ts}`
 - `apps/desktop/src/renderer/test/{process-row-render-count,tool-activity-group,space-session-flow}.test.tsx`、`space-session-timeline.test.ts`
 - `scripts/perf-guards.json`
+
+## 合并后补：截图基线
+
+收起行改名后，`turn-deliverables` 浅色、深色两张截图基线没有一起更新，PR #285 合并时「桌面端截图比对」是红的。看过 CI 的差异图，变的只有「查看过程」→「过程 · 2 步」这一行，用 CI 画的图更新了这两张基线。
