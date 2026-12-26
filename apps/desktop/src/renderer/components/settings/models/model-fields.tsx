@@ -50,7 +50,7 @@ export function FamilyMark({ model }: { model: Pick<ConnectionModelView, "apiMod
   if (key) return <ProviderLogo logoKey={key} size="mark" />;
   const letter = model.apiModel.replace(/^[^/]+\//, "").slice(0, 1).toUpperCase();
   return (
-    <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center rounded-act-xs bg-surface-subtle text-act-3xs font-semibold text-text-faint">
+    <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center rounded-act-xs bg-surface-subtle text-act-xxs font-medium text-text-faint">
       {letter}
     </span>
   );

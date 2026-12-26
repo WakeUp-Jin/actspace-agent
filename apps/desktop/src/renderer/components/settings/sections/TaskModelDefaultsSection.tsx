@@ -76,8 +76,8 @@ export function TaskModelDefaultsSection({
   return (
     <SettingGroup title="模型与生成" headingLevel={3}>
       <SettingLinkRow
-        title="用途模型"
-        ariaLabel="前往模型设置用途模型"
+        title="默认模型"
+        ariaLabel="前往模型设置默认模型"
         disabled={!onNavigate}
         onClick={() => onNavigate?.("model")}
       />
