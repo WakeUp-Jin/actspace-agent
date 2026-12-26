@@ -9,6 +9,9 @@ export function createComputerUsePermissions(params: URLSearchParams): DesktopBr
   };
   return async ({ request }) => {
     if (request) permissions[request] = true;
+    if (granted === "updated" && (!permissions.accessibility || !permissions.screenRecording)) {
+      return { ...permissions, recovery: "changed" };
+    }
     return { ...permissions };
   };
 }

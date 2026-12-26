@@ -4,12 +4,19 @@ import type { DesktopRpc } from "../service";
 import { sessionRef } from "../remote-hosts/session-router";
 import { missingSession } from "../remote-hosts/sessions";
 import type { RemoteSessionCache } from "../remote-hosts/session-cache";
+import { createPermissionRecovery } from "../computer-use-recovery";
 
-export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: RemoteSessionCache) {
+export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: RemoteSessionCache, desktopRoot: string) {
   const revision = async () => (await rpc.request("settings.getV4", {})).revision;
 
   // The local Desktop owns system and application grants. Never resolve a remote route here.
-  ipc.handle(contract.computerUse.permissions, input => rpc.request(routes["computerUse.permissions"].method, input));
+  const recovery = createPermissionRecovery({
+    desktopRoot, platform: process.platform, executable: process.execPath,
+    check: () => rpc.request(routes["computerUse.permissions"].method, {}),
+  });
+  ipc.handle(contract.computerUse.permissions, async input =>
+    recovery.describe(await rpc.request(routes["computerUse.permissions"].method, input)));
+  ipc.handle(contract.computerUse.resetSystemPermissions, scope => recovery.reset(scope));
   ipc.handle(contract.computerUse.resetApplications, input => rpc.request(routes["computerUse.resetApplications"].method, input));
   ipc.handle(contract.computerUse.applicationRequest, input => rpc.request(routes["computerUse.applicationRequest"].method, input));
   ipc.handle(contract.computerUse.decideApplication, input => rpc.request(routes["computerUse.decideApplication"].method, input));

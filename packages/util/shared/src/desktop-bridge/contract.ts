@@ -322,7 +322,8 @@ const members = {
     previewSpeech: invoke<void, S.EnglishLearningState>(ENGLISH_LEARNING_CHANNELS.preview),
   },
   computerUse: {
-    permissions: invoke<S.ComputerUsePermissionsInput, S.ComputerUseSystemPermissions>(CH.computerUsePermissions),
+    permissions: invoke<S.ComputerUsePermissionsInput, S.DesktopComputerUsePermissions>(CH.computerUsePermissions),
+    resetSystemPermissions: invoke<S.ComputerUseResetScope, S.ComputerUseResetResult>(CH.computerUseResetSystemPermissions),
     resetApplications: invoke<S.ComputerUseResetApplicationsInput, { ok: true }>(CH.computerUseResetApplications),
     applicationRequest: invoke<S.ComputerUseApplicationRequestInput, S.ComputerUseApplicationRequest | null>(CH.computerUseApplicationRequest),
     decideApplication: invoke<S.ComputerUseDecideApplicationInput, { ok: true }>(CH.computerUseDecideApplication),
