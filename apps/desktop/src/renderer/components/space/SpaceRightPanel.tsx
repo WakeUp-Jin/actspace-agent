@@ -13,9 +13,8 @@ import { useRunTargetContext } from "../../target/run-target-context";
 import { ErrorBoundary, RenderFailure } from "../ui/ErrorBoundary";
 import { previewTabsOf, spaceRightPanel, type PreviewTab } from "./model/space-right-panel";
 import { tabInfo, type TabKey } from "./model/space-selectors";
-import { hasNarrowInput } from "./roster/engine-agent";
 import { useSpaceModel } from "./model/space-store-registry";
-import { FIXED_PANEL_TABS, SESSION_PANEL_KINDS, isPreviewPanelId, panelOf, previewPanelId, selectSpaceUi, useSpaceView, viewActions, type PanelTabId, type PreviewPanelId, type SessionPanelKind } from "./model/view-store";
+import { activePanelOf, isPreviewPanelId, isSpacePanel, panelOf, previewPanelId, selectSpaceUi, useSpaceView, viewActions, type PanelTabId, type SessionPanelKind } from "./model/view-store";
 import { ActivityPanel } from "./panel/ActivityPanel";
 import { BoardPanel } from "./panel/BoardPanel";
 import { LibraryPanel } from "./panel/LibraryPanel";
@@ -23,24 +22,24 @@ import { MembersPanel } from "./panel/MembersPanel";
 import { StatsPanel } from "./panel/StatsPanel";
 import { PanelEmptyText } from "./panel/panel-gate";
 import { PanelKindIcon } from "./panel/panel-kind-icons";
-import { PANEL_LABEL } from "./panel/panel-meta";
+import { PANEL_LABEL, addablePanels, openAddablePanel } from "./panel/panel-meta";
 import { SessionPanelBody } from "./panel/SessionPanelBody";
 import { SpaceFileScope } from "./session/SpaceFileScope";
 
 const RIGHT_PANEL_CLASS = "flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-line bg-surface";
 const SCROLL_CLASS = "min-h-0 flex-1 overflow-y-auto px-2.5 pb-[18px] pt-2.5";
 
-const isSessionKind = (id: PanelTabId | PreviewPanelId): id is SessionPanelKind => (SESSION_PANEL_KINDS as readonly string[]).includes(id);
-
 /**
- * Space 的右栏（规范第 10 节）：外壳复用现有右栏的标签栏和启动页。五个固定标签（成员、看板、库、动态、统计）不能关；
- * 会话面板（Review、上下文、子 Agent、文件）可关闭、跟着当前标签的会话走；全部关光时显示四宫格启动页。
- * 每个 Space 的每个标签各记一套（view-store 里按 Space 加标签存）。
+ * Space 的右栏（规范第 10 节）：外壳复用现有右栏的标签栏和启动页，有哪些面板由 Space 自己定。
+ * 成员、看板、库、动态、统计默认打开，关了哪些所有 Space 共用；会话面板（上下文、子 Agent、文件）和预览
+ * 跟着当前标签的会话走，每个 Space 的每个标签各记一套。标签都能关，全部关光时显示启动页。
  */
 export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   const runtime = useSideChatRuntime();
   const tabKey = useSpaceView((state) => selectSpaceUi(state, spaceId).activeTab);
   const panel = useSpaceView((state) => panelOf(selectSpaceUi(state, spaceId), selectSpaceUi(state, spaceId).activeTab));
+  const active = useSpaceView((state) => activePanelOf(state, selectSpaceUi(state, spaceId), selectSpaceUi(state, spaceId).activeTab));
+  const spacePanels = useSpaceView((state) => state.spacePanels);
   const boardDot = useSpaceView((state) => selectSpaceUi(state, spaceId).boardDot);
   const detail = useSpaceModel(spaceId).detail;
   const info = detail ? tabInfo(detail, tabKey) : null;
@@ -50,23 +49,23 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   const previews = useMemo(() => previewTabsOf(opened.tabs), [opened.tabs]);
 
   const items = useMemo<RightPanelTabStripItem[]>(() => [
-    ...FIXED_PANEL_TABS.map((id): RightPanelTabStripItem => ({
-      id, title: PANEL_LABEL[id], label: PANEL_LABEL[id], fixed: true,
+    ...spacePanels.map((id): RightPanelTabStripItem => ({
+      id, title: PANEL_LABEL[id], label: PANEL_LABEL[id], floatingClose: true,
       ...(id === "board" && boardDot ? { badge: <span role="img" aria-label="看板有新变化" title="看板有新变化" className="size-1.5 rounded-act-pill bg-info" /> } : {}),
     })),
     ...panel.sessionTabs.map((id): RightPanelTabStripItem => ({ id, title: PANEL_LABEL[id], label: PANEL_LABEL[id] })),
     ...previews.map((tab): RightPanelTabStripItem => ({ id: previewPanelId(tab.id), title: tab.title, label: tab.title })),
-  ], [boardDot, panel.sessionTabs, previews]);
+  ], [boardDot, spacePanels, panel.sessionTabs, previews]);
 
-  const launcher: RightPanelLauncherItem[] = SESSION_PANEL_KINDS.filter((kind) => !(kind === "context" && hasNarrowInput(tabKey))).map((kind) => ({
+  const launcher: RightPanelLauncherItem[] = addablePanels(tabKey).map((kind) => ({
     id: kind,
     label: PANEL_LABEL[kind],
     icon: <PanelKindIcon kind={kind} />,
-    onClick: () => viewActions.openSessionPanel(spaceId, tabKey, kind),
+    onClick: () => openAddablePanel(spaceId, tabKey, kind),
   }));
 
-  const active = panel.active;
-  const preview = isPreviewPanelId(active) ? previews.find((tab) => previewPanelId(tab.id) === active) : undefined;
+  const preview = active && isPreviewPanelId(active) ? previews.find((tab) => previewPanelId(tab.id) === active) : undefined;
+  const sessionKind = active === "context" || active === "subagents" || active === "files" ? active : null;
   let body;
   if (preview && sessionId) body = <SpacePreview tab={preview} />;
   else if (active === "activity") body = <div className={SCROLL_CLASS}><ActivityPanel spaceId={spaceId} tabKey={tabKey} /></div>;
@@ -74,9 +73,9 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   else if (active === "members") body = <div className={SCROLL_CLASS}><MembersPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "library") body = <div className={SCROLL_CLASS}><LibraryPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "stats") body = <div className={SCROLL_CLASS}><StatsPanel spaceId={spaceId} tabKey={tabKey} /></div>;
-  else if (isSessionKind(active) && sessionId) body = <SessionPanelBody kind={active} sessionId={sessionId} />;
+  else if (sessionKind && sessionId) body = <SessionPanelBody kind={sessionKind} sessionId={sessionId} />;
   // 远程成员第一次调用之前没有会话，没有过程可看；不为打开面板建会话。
-  else if (isSessionKind(active) && info && sessionId === null) body = <PanelEmptyText>暂无对话过程</PanelEmptyText>;
+  else if (sessionKind && info && sessionId === null) body = <PanelEmptyText>暂无对话过程</PanelEmptyText>;
   else body = <RightPanelLauncherList label="右侧面板对象" items={launcher} />;
 
   const select = (id: string) => {
@@ -86,7 +85,13 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   const close = (id: string) => {
     if (isPreviewPanelId(id)) opened.requestCloseTab(id.slice(previewPanelId("").length));
     else if (id === "files") opened.requestCloseTab("docs");
-    else if (isSessionKind(id as PanelTabId)) viewActions.closeSessionPanel(spaceId, tabKey, id as SessionPanelKind);
+    else if (isSpacePanel(id)) {
+      const index = items.findIndex((item) => item.id === id);
+      const neighbor = items[index + 1] ?? items[index - 1];
+      if (id === active && neighbor) select(neighbor.id);
+      viewActions.closeSpacePanel(id);
+    }
+    else viewActions.closeSessionPanel(spaceId, tabKey, id as SessionPanelKind);
   };
   // 一个标签的内容渲染出错时，标签条和对话区照常可用。
   const content = (

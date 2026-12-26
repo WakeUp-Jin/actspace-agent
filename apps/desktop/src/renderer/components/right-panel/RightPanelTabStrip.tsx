@@ -28,8 +28,8 @@ export type RightPanelTabStripItem = {
   icon?: ReactNode;
   /** 关闭按钮的动词，默认「关闭」（侧边对话是「收起」）。 */
   closeVerb?: string;
-  /** 固定标签（Space 的动态 / 看板 / 成员 / 库）：不能关，没有关闭按钮。 */
-  fixed?: boolean;
+  /** 关闭按钮不占宽度，悬停时浮在标签右端：给默认就开着好几个、名字很短的标签用（Space 的面板）。 */
+  floatingClose?: boolean;
   /** 标签文字右边的小标记（看板的蓝点）。 */
   badge?: ReactNode;
 };
@@ -51,6 +51,7 @@ const RIGHT_TAB_LABEL_CLASS =
   "h-full max-w-[160px] overflow-hidden text-ellipsis whitespace-nowrap border-0 bg-transparent text-[inherit] text-[color:inherit] [cursor:pointer] [-webkit-app-region:no-drag]";
 const RIGHT_TAB_CLOSE_CLASS =
   "inline-flex h-4 w-4 items-center justify-center rounded-act-sm border-0 bg-transparent text-text-faint opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100 hover:text-text-main hover:bg-line [cursor:pointer] [-webkit-app-region:no-drag]";
+const RIGHT_TAB_FLOATING_CLOSE_CLASS = "absolute right-0.5 top-1/2 -translate-y-1/2";
 const RIGHT_TAB_OVERFLOW_CLASS =
   "ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-act-sm border-0 bg-transparent text-text-faint hover:bg-line hover:text-text-main [pointer-events:auto] [-webkit-app-region:no-drag] [cursor:pointer]";
 const RIGHT_TAB_MENU_CLASS =
@@ -139,7 +140,7 @@ export function RightPanelTabStrip({
               key={tab.id}
               ref={isActive ? activeRef : undefined}
               data-tab-id={tab.id}
-              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS)}
+              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS, tab.floatingClose && "relative pl-3.5 pr-4")}
             >
               {tab.icon ? <span className="-mr-1 inline-flex shrink-0 items-center text-text-faint">{tab.icon}</span> : null}
               <button
@@ -153,22 +154,20 @@ export function RightPanelTabStrip({
                 {tabLabel}
               </button>
               {tab.badge ? <span className="-ml-1.5 inline-flex shrink-0 items-center">{tab.badge}</span> : null}
-              {tab.fixed ? <span className="-mr-1" aria-hidden="true" /> : (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      className={cn(RIGHT_TAB_CLOSE_CLASS, isClosing && "opacity-100")}
-                      type="button"
-                      aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
-                      disabled={isClosing}
-                      onClick={() => onClose(tab.id)}
-                    >
-                      {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>{tab.closeHint ?? (isClosing ? "正在关闭…" : `${tab.closeVerb ?? "关闭"} ${tab.title}`)}</TooltipContent>
-                </Tooltip>
-              )}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    className={cn(RIGHT_TAB_CLOSE_CLASS, tab.floatingClose && RIGHT_TAB_FLOATING_CLOSE_CLASS, isClosing && "opacity-100")}
+                    type="button"
+                    aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
+                    disabled={isClosing}
+                    onClick={() => onClose(tab.id)}
+                  >
+                    {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{tab.closeHint ?? (isClosing ? "正在关闭…" : `${tab.closeVerb ?? "关闭"} ${tab.title}`)}</TooltipContent>
+              </Tooltip>
             </span>
           );
         })}
@@ -215,20 +214,18 @@ export function RightPanelTabStrip({
                       {tabLabel}
                     </span>
                     {tab.badge ? <span className="inline-flex shrink-0 items-center">{tab.badge}</span> : null}
-                    {tab.fixed ? null : (
-                      <button
-                        type="button"
-                        className={RIGHT_TAB_MENU_CLOSE_CLASS}
-                        aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
-                        disabled={isClosing}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onClose(tab.id);
-                        }}
-                      >
-                        {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" /> : <X size={12} />}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className={RIGHT_TAB_MENU_CLOSE_CLASS}
+                      aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
+                      disabled={isClosing}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onClose(tab.id);
+                      }}
+                    >
+                      {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" /> : <X size={12} />}
+                    </button>
                   </div>
                 );
               })}

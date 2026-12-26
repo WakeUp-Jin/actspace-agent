@@ -1,14 +1,13 @@
-import { Activity, BookOpen, ChartColumn, Eye, FolderTree, GitBranch, LayoutList, MessageSquare, Users, type LucideIcon } from "lucide-react";
+import { Activity, BookOpen, ChartColumn, Eye, FolderTree, LayoutList, MessageSquare, Users, type LucideIcon } from "lucide-react";
 import type { PanelTabId } from "../model/view-store";
 
-// 右栏标签种类的图标：和普通会话右栏对得上的种类（子 Agent、Review、上下文）用同一个图标。
+// 右栏标签种类的图标：和普通会话右栏对得上的种类（子 Agent、上下文）用同一个图标。
 const ICONS: Record<PanelTabId, LucideIcon> = {
   activity: Activity,
   board: LayoutList,
   members: Users,
   library: BookOpen,
   stats: ChartColumn,
-  review: GitBranch,
   context: Eye,
   subagents: MessageSquare,
   files: FolderTree,
