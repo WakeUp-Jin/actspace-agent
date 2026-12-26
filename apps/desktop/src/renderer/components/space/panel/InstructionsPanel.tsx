@@ -18,11 +18,14 @@ import { gatePanel, PanelEmptyText } from "./panel-gate";
 const FILE_NAME = "AGENTS.md";
 const HEADER_CLASS = "flex h-10 shrink-0 items-center gap-1.5 border-b border-line pl-3 pr-2";
 const STATE_CLASS = "flex min-h-0 flex-1 items-center justify-center text-text-faint";
+const NOTE_CLASS = "flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-warning-soft px-3 py-1.5 text-act-xxs text-on-warning";
 
 type Draft = {
-  /** 后端现在存着的内容。 */
+  /** 指令文件现在的内容。 */
   readonly saved: string;
   readonly text: string;
+  /** 草稿是照着哪一份改的。和 `saved` 不一样：草稿还没保存，指令已经被协调 Agent 或别处改了。 */
+  readonly base: string;
   /** 变了就把 `text` 整份写进编辑器（别处改了指令、点了「还原」）。 */
   readonly replaceKey: number;
 };
@@ -30,6 +33,7 @@ type Draft = {
 /**
  * 右栏「指令」（规范第 10 节）：这个 Space 里所有成员都要遵守的指令，一份 Markdown。
  * 和「文件」面板用同一个编辑器：预览、源码两种模式都能直接改，⌘S 或「保存」写回；已归档只读。
+ * 协调 Agent 也会直接改这个文件：没在改就跟着变，有没保存的草稿就提示，由用户选用哪一份。
  */
 export function InstructionsPanel({ spaceId, tabKey }: { spaceId: string; tabKey: TabKey }) {
   const model = useSpaceModel(spaceId);
@@ -43,28 +47,36 @@ export function InstructionsPanel({ spaceId, tabKey }: { spaceId: string; tabKey
 
 function InstructionsEditor({ space, tabKey }: { space: SpaceRecord; tabKey: TabKey }) {
   const spaceId = space.id;
-  const readOnly = space.state === "archived";
-  const [draft, setDraft] = useState<Draft>(() => ({
-    saved: space.instructions,
-    text: readOnly ? space.instructions : instructionDrafts.get(spaceId) ?? space.instructions,
-    replaceKey: 0,
-  }));
+  // 文件超过上限时这里只有开头一部分，保存会丢掉后面的，所以不让改。
+  const oversize = space.instructionsOversize === true;
+  const readOnly = space.state === "archived" || oversize;
+  const [draft, setDraft] = useState<Draft>(() => {
+    const kept = readOnly ? undefined : instructionDrafts.get(spaceId);
+    return { saved: space.instructions, text: kept?.text ?? space.instructions, base: kept?.base ?? space.instructions, replaceKey: 0 };
+  });
   const [mode, setMode] = useState<PreviewMode>("preview");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = !readOnly && draft.text !== draft.saved;
+  const changedUnder = dirty && draft.base !== draft.saved;
 
-  // 别处改了指令：没在改就跟着变；正在改的草稿留着，保存时以草稿为准。
+  // 指令被改了（协调 Agent、另一个窗口）：没在改，或者变得只读了，就跟着变；正在改的草稿留着，`base` 不动，于是出提示。
   useEffect(() => {
     setDraft((current) => {
-      if (current.saved === space.instructions) return current;
-      return current.text === current.saved
-        ? { saved: space.instructions, text: space.instructions, replaceKey: current.replaceKey + 1 }
-        : { ...current, saved: space.instructions };
+      const next = space.instructions;
+      if (readOnly || current.text === current.saved) {
+        if (current.saved === next && current.text === next) return current;
+        return { saved: next, text: next, base: next, replaceKey: current.replaceKey + (current.text === next ? 0 : 1) };
+      }
+      if (current.saved === next) return current;
+      // 草稿正好和新内容一样（自己刚保存的那份回来了）：不算被别处改过。
+      return current.text === next ? { ...current, saved: next, base: next } : { ...current, saved: next };
     });
-  }, [space.instructions]);
+  }, [space.instructions, readOnly]);
 
-  useEffect(() => { instructionDrafts.keep(spaceId, dirty ? draft.text : null); }, [spaceId, dirty, draft.text]);
+  useEffect(() => {
+    instructionDrafts.keep(spaceId, dirty ? { text: draft.text, base: draft.base } : null);
+  }, [spaceId, dirty, draft.text, draft.base]);
 
   const latest = useRef({ draft, dirty, saving });
   latest.current = { draft, dirty, saving };
@@ -76,7 +88,7 @@ function InstructionsEditor({ space, tabKey }: { space: SpaceRecord; tabKey: Tab
     setError(null);
     try {
       const record = await updateSpace(spaceId, { instructions: text });
-      setDraft((current) => ({ ...current, saved: record.instructions }));
+      setDraft((current) => ({ ...current, saved: record.instructions, base: record.instructions }));
       notifySpace("指令已保存");
     } catch (failure) {
       setError(describeFailure(failure, "没保存成功，请稍后重试。"));
@@ -88,7 +100,11 @@ function InstructionsEditor({ space, tabKey }: { space: SpaceRecord; tabKey: Tab
   const onChange = useCallback((text: string) => setDraft((current) => (current.text === text ? current : { ...current, text })), []);
   const revert = () => {
     setError(null);
-    setDraft((current) => ({ ...current, text: current.saved, replaceKey: current.replaceKey + 1 }));
+    setDraft((current) => ({ ...current, text: current.saved, base: current.saved, replaceKey: current.replaceKey + 1 }));
+  };
+  const keepMine = () => {
+    setError(null);
+    setDraft((current) => ({ ...current, base: current.saved }));
   };
 
   return (
@@ -105,7 +121,18 @@ function InstructionsEditor({ space, tabKey }: { space: SpaceRecord; tabKey: Tab
           </>
         )}
       </div>
-      {error ? <div className="shrink-0 border-b border-line bg-danger-soft px-3 py-1.5 text-act-xxs text-on-danger" role="alert">{error}</div> : null}
+      {oversize ? (
+        <div className={NOTE_CLASS} role="status">文件超过 64 KB，只有这里显示的部分生效。请让协调 Agent 精简，或直接改文件。</div>
+      ) : changedUnder ? (
+        // 这时保存会被后端拒绝一次（文件比草稿新），所以红字不再重复，只留这一条。
+        <div className={NOTE_CLASS} role="status">
+          <span className="min-w-0 flex-1">指令已被更新，你的改动还没保存。</span>
+          <Button variant="ghost" size="xs" disabled={saving} onClick={revert}>载入最新</Button>
+          <Button variant="ghost" size="xs" disabled={saving} onClick={keepMine}>保留我的</Button>
+        </div>
+      ) : error ? (
+        <div className="shrink-0 border-b border-line bg-danger-soft px-3 py-1.5 text-act-xxs text-on-danger" role="alert">{error}</div>
+      ) : null}
       {readOnly && draft.text.trim() === "" ? (
         <PanelEmptyText>暂无指令</PanelEmptyText>
       ) : (
@@ -118,7 +145,7 @@ function InstructionsEditor({ space, tabKey }: { space: SpaceRecord; tabKey: Tab
               mode={mode}
               readOnly={readOnly}
               replaceKey={draft.replaceKey}
-              placeholder="所有成员都要遵守的规矩，支持 Markdown"
+              placeholder="所有成员都要遵守的规矩。在对话里让协调 Agent 记下来，或直接在这里写"
               onChange={onChange}
               onSave={() => void save()}
             />
