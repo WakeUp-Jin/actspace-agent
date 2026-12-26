@@ -18,7 +18,7 @@ import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
-import { SELECT_TRIGGER_CLASS, Select, type SelectOption } from "../ui/Select";
+import { SELECT_QUIET_TRIGGER_CLASS, SELECT_TRIGGER_CLASS, Select, type SelectOption } from "../ui/Select";
 
 /**
  * 设置页通用展示原子组件。样式所有权：这些组件只负责"长什么样"，
@@ -42,9 +42,9 @@ export function PageShell({
   children: ReactNode;
 }) {
   return (
-    <div className={cn("mx-auto w-full px-12 pb-24 pt-9 max-[600px]:px-4 max-[600px]:pb-16 max-[600px]:pt-6", width === "wide" ? "max-w-[928px]" : "max-w-[736px]")}>
+    <div className={cn("mx-auto w-full px-12 pb-20 pt-10 max-[600px]:px-4 max-[600px]:pb-12 max-[600px]:pt-6", width === "wide" ? "max-w-[928px]" : "max-w-[760px]")}>
       {title ? <PageHeader title={title} /> : null}
-      <div className={cn("flex min-w-0 flex-col gap-9 max-[600px]:gap-7", title && "mt-9 max-[600px]:mt-6")}>{children}</div>
+      <div className={cn("flex min-w-0 flex-col gap-8 max-[600px]:gap-7", title && "mt-8 max-[600px]:mt-6")}>{children}</div>
     </div>
   );
 }
@@ -73,17 +73,17 @@ export function PageHeader({
 }) {
   return (
     <header className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
         {onBack ? (
           <BackIconButton backLabel={backLabel} onClick={onBack} />
         ) : null}
-        {leading ? <span className="shrink-0 [&>*]:h-10 [&>*]:w-10">{leading}</span> : null}
-        <div className="flex min-w-0 flex-col gap-1">
+        {leading ? <span className="shrink-0">{leading}</span> : null}
+        <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h2 className="min-w-0 truncate text-act-xl font-semibold leading-tight tracking-tight text-text-main">{title}</h2>
             {tag}
           </div>
-          {description ? <div className="flex max-w-[62ch] flex-wrap items-center gap-1 text-act-sm leading-relaxed text-text-muted">{description}</div> : null}
+          {description ? <div className="flex max-w-[62ch] flex-wrap items-center gap-1.5 text-act-xs leading-relaxed text-text-faint">{description}</div> : null}
         </div>
       </div>
       {children}
@@ -92,7 +92,7 @@ export function PageHeader({
 }
 
 function GroupHeading({ level, children }: { level: 3 | 4; children: ReactNode }) {
-  const className = "text-act-sm font-semibold text-text-main";
+  const className = "text-act-xs font-medium text-text-faint";
   return level === 3 ? <h3 className={className}>{children}</h3> : <h4 className={className}>{children}</h4>;
 }
 
@@ -109,7 +109,7 @@ export function SectionShell({
   children: ReactNode;
 }) {
   return (
-    <section className="flex min-w-0 w-full flex-col gap-2.5">
+    <section className="flex min-w-0 w-full flex-col gap-1">
       <GroupHeader title={title} right={action} headingLevel={headingLevel} />
       {children}
     </section>
@@ -129,19 +129,22 @@ function GroupHeader({
 }) {
   if (!title && !description && !right) return null;
   return (
-    <header className="flex items-end justify-between gap-4 px-0.5 max-[600px]:flex-col max-[600px]:items-start max-[600px]:gap-2">
+    <header className="flex min-h-7 items-center justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-0.5">
         {title ? <GroupHeading level={headingLevel}>{title}</GroupHeading> : null}
-        {description ? <p className="max-w-[58ch] text-act-xs leading-relaxed text-text-muted">{description}</p> : null}
+        {description ? <p className="max-w-[58ch] pb-1 text-act-xs leading-relaxed text-text-faint">{description}</p> : null}
       </div>
       {right ? <div className="flex shrink-0 items-center gap-1.5">{right}</div> : null}
     </header>
   );
 }
 
+/** 分组里的行用发丝线隔开，上下各收一条线。分隔线用 :where 写，优先级为零：行下的编辑区可以用 border-t-0 去掉自己头上那条。 */
+export const SETTING_ROWS_CLASS = "border-y border-line/60 [:where(&>*+*)]:border-t [:where(&>*+*)]:border-line/60";
+
 /**
- * 内嵌分组：白底 + 1px 边框 + 10px 圆角，组内行用浅分隔线。
- * plain：不画分组自己的框，行直接贴在调用方给的容器里（由调用方给容器）。
+ * 分组：一个小标签 + 几行设置，没有外框和底色，行之间用发丝线隔开。
+ * plain：不画线，内容怎么排由调用方决定。
  */
 export function SettingGroup({
   title,
@@ -166,9 +169,9 @@ export function SettingGroup({
 }) {
   const right = action ?? (meta ? <span className="whitespace-nowrap text-act-xs text-text-faint">{meta}</span> : null);
   return (
-    <section id={id} className="flex min-w-0 flex-col gap-2.5 scroll-mt-8">
+    <section id={id} className="flex min-w-0 flex-col gap-1 scroll-mt-8">
       <GroupHeader title={title} description={description} right={right} headingLevel={headingLevel} />
-      <div className={plain ? "contents" : "divide-y divide-line/60 overflow-hidden rounded-act-group border border-line bg-surface"}>
+      <div className={plain ? "contents" : SETTING_ROWS_CLASS}>
         {children}
       </div>
     </section>
@@ -178,10 +181,7 @@ export function SettingGroup({
 /* ---------------------------------------------------------------- 行 */
 
 function rowPadding({ tight }: { tight?: boolean }) {
-  return cn(
-    "px-4",
-    tight ? "min-h-[44px] py-2" : "min-h-[52px] py-2.5",
-  );
+  return tight ? "min-h-10 py-1.5" : "min-h-12 py-2";
 }
 
 function RowLabel({
@@ -195,9 +195,9 @@ function RowLabel({
 }) {
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 text-act-sm font-medium leading-snug text-text-main">{title}</div>
+      <div className="flex flex-wrap items-center gap-2 text-act-sm leading-snug text-text-main">{title}</div>
       {description ? (
-        <div className={monoDescription ? "mt-0.5 break-all font-mono text-act-xs leading-relaxed text-text-faint" : "mt-0.5 text-act-xs leading-relaxed text-text-muted"}>
+        <div className={monoDescription ? "mt-0.5 break-all font-mono text-act-xs leading-relaxed text-text-faint" : "mt-0.5 text-act-xs leading-relaxed text-text-faint"}>
           {description}
         </div>
       ) : null}
@@ -229,23 +229,32 @@ export function SettingRow({
     <div
       aria-disabled={disabled || undefined}
       className={cn(
-        "flex justify-between gap-6 max-[600px]:flex-col max-[600px]:items-start max-[600px]:gap-2.5",
+        // 窄屏下控件留在行尾；标题至少占四成宽，控件放不下时才整块换到标题下面。
+        "flex justify-between gap-6 max-[600px]:flex-wrap max-[600px]:gap-x-3 max-[600px]:gap-y-2",
         rowPadding({ tight }),
         align === "start" ? "items-start" : "items-center",
       )}
     >
       {leading ? <div className={cn("shrink-0 max-[600px]:hidden", disabled && "opacity-45")}>{leading}</div> : null}
-      <div className={cn("min-w-0 flex-1", disabled && "opacity-45")}>
+      <div className={cn("min-w-0 flex-1 max-[600px]:min-w-[40%]", disabled && "opacity-45")}>
         <RowLabel title={title} description={description} monoDescription={monoDescription} />
       </div>
       {control ? (
-        <div className={cn("flex shrink-0 items-center gap-2 max-[600px]:w-full max-[600px]:flex-wrap", disabled && "opacity-45")}>{control}</div>
+        <div className={cn("flex shrink-0 items-center gap-2 max-[600px]:max-w-full max-[600px]:flex-wrap", disabled && "opacity-45")}>{control}</div>
       ) : null}
     </div>
   );
 }
 
-/** 整行可点的行：右侧是当前值和箭头。展开型传 expanded，箭头旋转 90°。 */
+/**
+ * 整行可点的行：右侧是当前值和箭头。展开型传 expanded，箭头旋转 90°。
+ * 悬停底色画在伪元素上，比行左右各宽出 8px：行本身没有内边距，底色贴着文字会显得挤，而分隔线要和别的行对齐。
+ */
+const LINK_ROW_CLASS =
+  "relative isolate flex w-full items-center gap-4 text-left focus-visible:outline-none disabled:cursor-not-allowed " +
+  "before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-act-sm before:bg-hover-overlay before:opacity-0 before:transition-opacity before:duration-(--motion-fast) " +
+  "enabled:hover:before:opacity-100 focus-visible:before:opacity-100";
+
 export function SettingLinkRow({
   title,
   description,
@@ -282,10 +291,7 @@ export function SettingLinkRow({
       aria-label={ariaLabel}
       aria-expanded={expanded}
       aria-controls={controlsId}
-      className={cn(
-        "flex w-full items-center gap-4 text-left transition-colors duration-(--motion-fast) hover:bg-hover-overlay focus-visible:bg-hover-overlay focus-visible:outline-none disabled:cursor-not-allowed disabled:hover:bg-transparent",
-        rowPadding({ tight }),
-      )}
+      className={cn(LINK_ROW_CLASS, rowPadding({ tight }))}
     >
       {leading ? <span className={cn("shrink-0", disabled && "opacity-45")}>{leading}</span> : null}
       <span className={cn("block min-w-0 flex-1", disabled && "opacity-45")}>
@@ -293,7 +299,7 @@ export function SettingLinkRow({
       </span>
       <span className={cn("flex min-w-0 shrink items-center gap-2", disabled && "opacity-45")}>
         {value !== undefined && value !== null ? (
-          <span className="min-w-0 max-w-[240px] truncate text-act-sm text-text-muted">{value}</span>
+          <span className="min-w-0 max-w-[240px] truncate text-act-sm text-text-faint">{value}</span>
         ) : null}
         {trailing}
         <ChevronRight
@@ -308,13 +314,13 @@ export function SettingLinkRow({
 
 export function SettingSubhead({ children }: { children: ReactNode }) {
   return (
-    <div className="bg-surface-subtle px-4 pb-1.5 pt-2.5 text-act-xxs font-medium text-text-faint">
+    <div className="pb-1.5 pt-3 text-act-xxs font-medium text-text-subtle">
       {children}
     </div>
   );
 }
 
-/** 行下方的编辑区：内容 + 左侧提示 / 右侧「取消 / 保存」。Esc 取消。 */
+/** 行下方的编辑区：内容 + 左侧提示 / 右侧「取消 / 保存」。Esc 取消。和上面那一行之间不画线，读起来是同一项。 */
 export function SettingEditor({
   id,
   returnFocusId,
@@ -375,7 +381,7 @@ export function SettingEditor({
     if (!saving) onCancel();
   };
   return (
-    <div ref={editorRef} id={id} className="bg-surface-subtle px-4 pb-3.5 pt-3" onKeyDown={onKeyDown}>
+    <div ref={editorRef} id={id} className="border-t-0 pb-4 pt-1" onKeyDown={onKeyDown}>
       {children}
       <div className="mt-2.5 flex items-center justify-between gap-3 max-[600px]:flex-col max-[600px]:items-start">
         {error ? (
@@ -464,10 +470,10 @@ export function SettingTag({ tone = "neutral", children }: { tone?: "neutral" | 
   return (
     <span
       className={cn(
-        "inline-flex h-[18px] shrink-0 items-center rounded-act-xs border px-1.5 text-act-xxs font-medium leading-none",
-        tone === "warn" ? "border-transparent bg-warning-soft text-warning"
-          : tone === "ok" ? "border-transparent bg-operational-soft text-operational"
-            : "border-line/60 bg-surface-subtle text-text-muted",
+        "inline-flex h-[18px] shrink-0 items-center rounded-act-xs px-1.5 text-act-xxs leading-none",
+        tone === "warn" ? "bg-warning-soft font-medium text-warning"
+          : tone === "ok" ? "bg-operational-soft font-medium text-operational"
+            : "bg-surface-subtle text-text-faint",
       )}
     >
       {children}
@@ -512,7 +518,7 @@ export function SegmentedControl<T extends string>({
     event.currentTarget.querySelector<HTMLButtonElement>(`[data-value="${next.value}"]`)?.focus();
   };
   return (
-    <div role={tabs ? "tablist" : "radiogroup"} aria-label={ariaLabel} onKeyDown={onKeyDown} className={cn("inline-flex max-w-full rounded-act-sm border border-line bg-surface-subtle p-0.5", !tabs && "max-[600px]:w-full")}>
+    <div role={tabs ? "tablist" : "radiogroup"} aria-label={ariaLabel} onKeyDown={onKeyDown} className="inline-flex max-w-full rounded-act-sm bg-surface-subtle p-0.5">
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -526,7 +532,6 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             className={cn(
               "whitespace-nowrap rounded-act-xs font-medium transition-colors duration-(--motion-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30",
-              !tabs && "max-[600px]:min-w-0 max-[600px]:flex-1",
               size === "sm" ? "h-6 px-2.5 text-act-xs" : "h-7 px-3 text-act-sm",
               selected ? "bg-surface text-text-main shadow-act-thumb" : "text-text-muted hover:text-text-main",
             )}
@@ -545,18 +550,27 @@ const INPUT_WIDTH = { sm: "w-[120px]", md: "w-[220px]", full: "w-full" } as cons
 
 export const SettingsInput = forwardRef<
   HTMLInputElement,
-  Omit<InputHTMLAttributes<HTMLInputElement>, "width"> & { width?: keyof typeof INPUT_WIDTH; numeric?: boolean; mono?: boolean; invalid?: boolean }
->(function SettingsInput({ width = "md", numeric = false, mono = false, invalid = false, className, ...rest }, ref) {
+  Omit<InputHTMLAttributes<HTMLInputElement>, "width"> & {
+    width?: keyof typeof INPUT_WIDTH;
+    numeric?: boolean;
+    mono?: boolean;
+    invalid?: boolean;
+    /** 表单里成组的字段：平时像一行文字，悬停有底色，聚焦才出现输入框。左边缘和文字对齐（框向左探出 8px）。 */
+    quiet?: boolean;
+  }
+>(function SettingsInput({ width = "md", numeric = false, mono = false, invalid = false, quiet = false, className, ...rest }, ref) {
   return (
     <input
       ref={ref}
       aria-invalid={invalid || undefined}
       spellCheck={false}
       className={cn(
-        "h-[30px] min-w-0 rounded-act-sm border bg-surface px-2.5 text-act-sm text-text-main outline-none transition-colors placeholder:text-text-faint",
-        "hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15",
-        "disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-line max-[600px]:w-full",
-        invalid ? "border-danger aria-invalid:focus-visible:border-danger aria-invalid:focus-visible:ring-danger/15" : "border-line",
+        "min-w-0 rounded-act-sm border text-act-sm text-text-main outline-none transition-colors placeholder:text-text-faint",
+        "focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15 disabled:cursor-not-allowed",
+        quiet
+          ? "-mx-2 h-7 px-2 enabled:hover:bg-hover-overlay focus-visible:bg-surface enabled:focus-visible:hover:bg-surface disabled:text-text-muted"
+          : "h-[30px] bg-surface px-2.5 hover:border-line-strong disabled:opacity-55 disabled:hover:border-line",
+        invalid ? "border-danger aria-invalid:focus-visible:border-danger aria-invalid:focus-visible:ring-danger/15" : quiet ? "border-transparent" : "border-line",
         numeric && "text-right tabular-nums",
         mono && "font-mono text-act-xs",
         INPUT_WIDTH[width],
@@ -569,7 +583,7 @@ export const SettingsInput = forwardRef<
 
 /* ---------------------------------------------------------------- 浮层菜单 */
 
-// 下拉和菜单都挂到 body，不会被 SettingGroup 的 overflow-hidden 裁切；定位、键盘、Esc、外部点击交给 ui 原语。
+// 下拉和菜单都挂到 body；定位、键盘、Esc、外部点击交给 ui 原语。
 
 export type { SelectOption };
 
@@ -582,6 +596,7 @@ export function SettingsSelect({
   ariaLabel,
   size = "default",
   placeholder,
+  quiet = false,
 }: {
   value: string;
   options: SelectOption[];
@@ -590,6 +605,8 @@ export function SettingsSelect({
   ariaLabel: string;
   size?: "default" | "sm";
   placeholder?: string;
+  /** 设置行行尾用：平时只有当前值和箭头，宽度跟着文字走，右边缘和行对齐。筛选条、表单里不传。 */
+  quiet?: boolean;
 }) {
   return (
     <Select
@@ -599,7 +616,9 @@ export function SettingsSelect({
       disabled={disabled}
       ariaLabel={ariaLabel}
       placeholder={placeholder}
-      className={cn(size === "sm" ? "min-w-30" : "min-w-[216px]", "max-w-[300px] max-[600px]:w-full")}
+      variant={quiet ? "quiet" : "box"}
+      align={quiet ? "end" : "start"}
+      className={quiet ? "-mr-2 max-w-[300px]" : cn(size === "sm" ? "min-w-30" : "min-w-[216px]", "max-w-[300px] max-[600px]:w-full")}
     />
   );
 }
@@ -615,6 +634,7 @@ export function MultiSelect({
   disabled = false,
   ariaLabel,
   placeholder = "未选择",
+  quiet = false,
 }: {
   values: string[];
   options: SelectOption[];
@@ -622,6 +642,8 @@ export function MultiSelect({
   disabled?: boolean;
   ariaLabel: string;
   placeholder?: string;
+  /** 同 SettingsSelect：设置行行尾用的安静样子。 */
+  quiet?: boolean;
 }) {
   const selectedLabels = options.filter((o) => values.includes(o.value)).map((o) => o.label);
   const toggle = (value: string) => {
@@ -635,7 +657,7 @@ export function MultiSelect({
           type="button"
           aria-label={ariaLabel}
           disabled={disabled}
-          className={cn(SELECT_TRIGGER_CLASS, "group min-w-[216px] max-w-[260px] max-[600px]:w-full")}
+          className={quiet ? cn(SELECT_QUIET_TRIGGER_CLASS, "group -mr-2 max-w-[260px]") : cn(SELECT_TRIGGER_CLASS, "group min-w-[216px] max-w-[260px] max-[600px]:w-full")}
         >
           <span className={cn("truncate", selectedLabels.length === 0 && "text-text-subtle")}>
             {selectedLabels.length === 0 ? placeholder : selectedLabels.join("、")}
@@ -731,7 +753,7 @@ export function Stepper({
   const atMax = disabled || value >= max - 1e-9;
   const display = format ? format(value) : String(value);
   const canReset = !disabled && defaultValue !== undefined && Math.abs(value - defaultValue) > 1e-9;
-  const stepButton = "grid h-full w-7 place-items-center text-text-faint transition-colors hover:text-text-main aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:text-text-faint";
+  const stepButton = "grid h-full w-7 place-items-center rounded-act-sm text-text-faint transition-colors hover:bg-hover-overlay hover:text-text-main aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-faint";
 
   return (
     <div className="inline-flex items-center gap-1.5">
@@ -745,7 +767,7 @@ export function Stepper({
           <RotateCcw size={13} aria-hidden="true" />
         </IconButton>
       ) : null}
-      <div role="group" aria-label={ariaLabel} className={cn("inline-flex h-[30px] items-center rounded-act-sm border border-line bg-surface", disabled && "opacity-55")}>
+      <div role="group" aria-label={ariaLabel} className={cn("-mr-2 inline-flex h-7 items-center", disabled && "opacity-55")}>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -756,14 +778,14 @@ export function Stepper({
                 if (atMin) return;
                 onChange(roundToStep(value - step));
               }}
-              className={cn(stepButton, "rounded-l-act-sm")}
+              className={stepButton}
             >
               <Minus size={14} aria-hidden="true" />
             </button>
           </TooltipTrigger>
           <TooltipContent>减小 {ariaLabel}</TooltipContent>
         </Tooltip>
-        <span className="min-w-[52px] text-center text-act-sm font-medium tabular-nums text-text-main">{display}</span>
+        <span className="min-w-11 text-center text-act-sm tabular-nums text-text-main">{display}</span>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -774,7 +796,7 @@ export function Stepper({
                 if (atMax) return;
                 onChange(roundToStep(value + step));
               }}
-              className={cn(stepButton, "rounded-r-act-sm")}
+              className={stepButton}
             >
               <Plus size={14} aria-hidden="true" />
             </button>

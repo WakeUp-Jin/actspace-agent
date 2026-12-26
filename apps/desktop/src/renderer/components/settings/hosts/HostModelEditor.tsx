@@ -48,7 +48,7 @@ export function HostModelEditor({ host, view, change }: { host: HostConnection; 
   const source = draft && sources ? draftToSource(draft, sources) : null;
 
   return (
-    <div className="mx-4 mb-3 space-y-3 rounded-act-md bg-surface-subtle p-3" role="region" aria-label={`${host.name} 的模型`}>
+    <div className="mb-3 space-y-3 rounded-act-md bg-surface-subtle p-3" role="region" aria-label={`${host.name} 的模型`}>
       {phase === "edit" && sources && draft ? (
         <>
           <HostModelSourcePicker sources={sources} draft={draft} disabled={false} onDraft={setDraft} />

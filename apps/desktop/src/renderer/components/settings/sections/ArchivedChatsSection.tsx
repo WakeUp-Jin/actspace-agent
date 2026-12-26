@@ -70,10 +70,10 @@ export function ArchivedChatsSection({
         ) : error ? (
           <div className="px-3.5 py-4 text-act-sm text-on-danger">{error}</div>
         ) : sessions.length === 0 ? (
-          <div className="px-4 py-8 text-center text-act-sm text-text-faint">暂无归档会话</div>
+          <div className="py-8 text-center text-act-sm text-text-faint">暂无归档会话</div>
         ) : (
           sessions.map((session) => (
-            <div key={session.id} className="flex min-h-[52px] items-center justify-between gap-4 px-4 py-2.5">
+            <div key={session.id} className="flex min-h-12 items-center justify-between gap-4 py-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-act-sm font-medium text-text-main">{session.title}</div>
                 <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-act-xs text-text-muted">

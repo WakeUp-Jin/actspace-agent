@@ -33,9 +33,9 @@ export function ResourceUsageSection({ settingsV4, onUpdateNamespace }: SectionP
     <>
       <FloatToggle enabled={settingsV4?.settings.general.performanceMonitoring === true} disabled={!settingsV4} onUpdateNamespace={onUpdateNamespace} />
       <SettingGroup title="当前占用" action={<CopySnapshotButton disabled={!watch.latest} />}>
-        {watch.error ? <p role="alert" className="px-4 py-3 text-act-sm text-on-danger">{watch.error}</p> : null}
+        {watch.error ? <p role="alert" className="py-3 text-act-sm text-on-danger">{watch.error}</p> : null}
         <MetricTiles history={watch.history} latest={watch.latest} />
-        <div className="px-4 pb-2 pt-1">
+        <div className="pb-2 pt-1">
           {watch.latest ? <ProcessTable sample={watch.latest} /> : <p className="py-3 text-act-sm text-text-faint">正在读取…</p>}
         </div>
       </SettingGroup>
@@ -63,7 +63,7 @@ function FloatToggle({ enabled, disabled, onUpdateNamespace }: { enabled: boolea
         title="显示悬浮窗"
         control={<Switch checked={enabled} disabled={disabled || saving} onChange={next => void change(next)} ariaLabel="显示悬浮窗" />}
       />
-      {error ? <p role="alert" className="px-4 py-3 text-act-xs text-on-danger">{error}</p> : null}
+      {error ? <p role="alert" className="py-3 text-act-xs text-on-danger">{error}</p> : null}
     </SettingGroup>
   );
 }
@@ -120,7 +120,7 @@ function Tile({ label, value, tone, axisLeft, axisRight, children }: {
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0 px-4 pb-2.5 pt-3">
+    <div className="min-w-0 pb-2.5 pt-3">
       <div className="truncate text-act-xs text-text-faint">{label}</div>
       <div className={cn("mt-0.5 text-act-xl font-semibold leading-tight tracking-tight tabular-nums text-text-main", toneClass(tone))}>{value}</div>
       {children}

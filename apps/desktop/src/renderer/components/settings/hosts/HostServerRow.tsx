@@ -103,7 +103,7 @@ export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, 
   const showTools = connected && role === "hand" && view !== undefined && open && view.toolsState === "ready" && view.tools.length > 0;
   return (
     <div role="listitem" aria-label={host.name} ref={rowRef}>
-      <div className={cn("flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5", !connected && "[&_[data-dim]]:opacity-60")}>
+      <div className={cn("flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 py-2", !connected && "[&_[data-dim]]:opacity-60")}>
         <RunTargetDot tone={restarting ? "pending" : hostStateTone(host.state)} />
         <div className="min-w-0 flex-1 basis-48">
           <div data-dim className="flex min-w-0 items-center gap-2 text-act-sm font-medium leading-snug text-text-main">
@@ -131,9 +131,9 @@ export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, 
         </div>
       </div>
       {change.open && view ? <HostModelEditor host={host} view={view} change={change} /> : null}
-      {host.error && !restarting ? <p className="px-4 pb-2.5 text-act-xs text-on-danger" role="status">{connectionError(host.error)}</p> : null}
+      {host.error && !restarting ? <p className="pb-2.5 text-act-xs text-on-danger" role="status">{connectionError(host.error)}</p> : null}
       {confirmingRemove ? (
-        <div role="alert" className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-text-main">
+        <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-text-main">
           <span>移除 <b className="font-semibold text-on-danger">{host.name}</b></span>
           <div className="flex shrink-0 items-center gap-1.5">
             <Button variant="secondary" size="xs" onClick={() => setConfirmingRemove(false)}>取消</Button>

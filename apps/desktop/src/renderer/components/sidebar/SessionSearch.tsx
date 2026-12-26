@@ -12,7 +12,7 @@ export function SessionSearch({ onSelect, buttonLabel = "搜索本机会话", di
   return <section aria-label={buttonLabel} className="min-w-0">
     <Button variant="ghost" size="md" disabled={disabled} aria-expanded={open} onClick={() => setOpen(value => !value)} className="w-full justify-start"><Search size={14} /><span>{buttonLabel}</span></Button>
     {open && !disabled ? <div className="flex flex-col gap-2 px-2 pb-2">
-      <SettingsInput autoFocus aria-label="搜索会话标题和片段" placeholder="标题或消息片段" maxLength={300} value={search} onChange={event => setSearch(event.target.value)} />
+      <SettingsInput autoFocus className="max-[600px]:w-full" aria-label="搜索会话标题和片段" placeholder="标题或消息片段" maxLength={300} value={search} onChange={event => setSearch(event.target.value)} />
       {loading ? <p role="status" className="text-act-xs text-text-muted">正在搜索会话…</p> : null}
       {error ? <p role="alert" className="text-act-xs text-warning">{error}</p> : null}
       {page?.readModel?.status === "fallback" ? <p role="status" className="text-act-xs text-text-muted">查询索引暂不可用，已从会话文件读取</p> : null}

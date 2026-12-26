@@ -93,6 +93,7 @@ export function TaskModelDefaultsSection({
             step="0.1"
             width="sm"
             numeric
+            quiet
             invalid={Boolean(fieldError.temperature)}
             value={draft.temperature}
             placeholder="模型默认"
@@ -115,6 +116,7 @@ export function TaskModelDefaultsSection({
             step="1"
             width="sm"
             numeric
+            quiet
             invalid={Boolean(fieldError.maxOutputTokens)}
             value={draft.maxOutputTokens}
             placeholder="模型默认"

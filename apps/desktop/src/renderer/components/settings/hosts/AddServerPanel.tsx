@@ -59,7 +59,7 @@ export function AddServerPanel({
 
   return (
     <div className="divide-y divide-line/60">
-      <div className="grid grid-cols-[22px_minmax(0,1fr)] gap-3 px-4 py-4">
+      <div className="grid grid-cols-[22px_minmax(0,1fr)] gap-3 py-4">
         <span className={STEP_LABEL_CLASS}>1</span>
         <div className="min-w-0 space-y-3">
           <h4 className="text-act-sm font-semibold text-text-main">在本机仓库目录运行</h4>
@@ -80,7 +80,7 @@ export function AddServerPanel({
           <CommandBlock command={deployCommand(add.deployHost)} />
         </div>
       </div>
-      <form className="grid grid-cols-[22px_minmax(0,1fr)] gap-3 px-4 py-4" onSubmit={(event) => { event.preventDefault(); add.submit(); }}>
+      <form className="grid grid-cols-[22px_minmax(0,1fr)] gap-3 py-4" onSubmit={(event) => { event.preventDefault(); add.submit(); }}>
         <span className={STEP_LABEL_CLASS}>2</span>
         <div className="min-w-0 space-y-3">
           <h4 className="text-act-sm font-semibold text-text-main">粘贴连接码</h4>

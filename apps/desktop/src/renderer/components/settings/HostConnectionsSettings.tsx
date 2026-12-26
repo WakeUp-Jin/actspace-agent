@@ -4,7 +4,6 @@ import type { SshHostEntry } from "@actspace/shared";
 import { hostsApi } from "../../api/hosts";
 import { hostDirectory, useHostDirectory } from "../../target/host-directory";
 import { handDirectory, useHandViews } from "../../target/hand-directory";
-import { cn } from "../ui/cn";
 import { PlainButton } from "../ui/PlainButton";
 import { Button } from "../ui/Button";
 import { PageShell, SettingGroup } from "./SettingsPrimitives";
@@ -69,12 +68,12 @@ export function HostConnectionsSettings({ onCreateHostSession, expandHostId = nu
             />
           ))}
         </div>
-        {error ? <p role="alert" className="px-4 py-2.5 text-act-sm text-on-danger">{error}</p> : null}
-        {!showAdd && listError ? <p role="alert" className="px-4 py-2.5 text-act-sm text-on-danger">{connectionError(listError)}</p> : null}
+        {error ? <p role="alert" className="py-2.5 text-act-sm text-on-danger">{error}</p> : null}
+        {!showAdd && listError ? <p role="alert" className="py-2.5 text-act-sm text-on-danger">{connectionError(listError)}</p> : null}
         {!showAdd ? (
           <PlainButton
             onClick={() => setAdding(true)}
-            className={cn("flex min-h-11 w-full items-center gap-2 px-4 text-act-sm text-text-muted transition-colors hover:bg-hover-overlay hover:text-text-main")}
+            className="flex min-h-10 w-full items-center gap-2 text-act-sm text-text-muted transition-colors hover:text-text-main"
           >
             <Plus size={14} aria-hidden="true" />
             添加服务器
