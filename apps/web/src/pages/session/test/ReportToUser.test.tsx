@@ -22,13 +22,19 @@ it("shows a successful report as body text instead of a tool line", () => {
 
 it("keeps the report outside the folded process", () => {
   view([user, report(), read, reply]);
-  expect(screen.getByRole("button", { name: /查看过程|工作了/ })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: /^过程/ })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByText("首页已经改好了。")).toBeVisible();
 });
 
 it("does not repeat a report the agent says again as plain text", () => {
   view([user, report(), { ...reply, content: "首页已经\n改好了。" } as MessageBlock]);
   expect(screen.getAllByText(/首页已经/)).toHaveLength(1);
+});
+
+it("drops the closing words after a report", () => {
+  view([user, report(), { ...reply, content: "我已把结果汇报给用户。" } as MessageBlock]);
+  expect(screen.getByText("首页已经改好了。")).toBeVisible();
+  expect(screen.queryByText("我已把结果汇报给用户。")).toBeNull();
 });
 
 it("keeps failed, running and old calls as tool lines", () => {

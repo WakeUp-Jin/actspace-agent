@@ -4,7 +4,7 @@ import { manifest } from "../manifest.js";
 import { HISTORY_TOOL_NAME, NO_SPACE_TOOLS, SPACE_TOOL_NAMES, spaceToolPlan } from "../gate.js";
 import { apply, inject } from "../plugin.js";
 import { TOOL_SPACE_SERVICE } from "../service-keys.js";
-import { DRAFTS, renderSpaceContext } from "../texts.js";
+import { DRAFTS, TEXTS, renderSpaceContext } from "../texts.js";
 import { globalAgent, headers, output, setup } from "./helpers.js";
 
 describe("Space tools lifecycle and session boundaries", () => {
@@ -62,9 +62,9 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(changed[1].supplements?.[0].text).toContain("Changed");
     await f.dispose();
   });
-  it("rejects Worker add_member, report_to_user and suggest_keep calls with an explicit reason, even through captured executors", async () => {
+  it("rejects Worker add_member and suggest_keep calls with an explicit reason, even through captured executors", async () => {
     const f = setup(headers);
-    for (const name of ["add_member", "report_to_user", "suggest_keep"]) {
+    for (const name of ["add_member", "suggest_keep"]) {
       const result = await f.tools.registry
         .capture(name)
         .executor.execute({ agentId: "agt_worker", text: "done" }, { sessionId: "member" } as never);
@@ -77,23 +77,13 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(f.spaces.suggestKeep).not.toHaveBeenCalled();
     await f.dispose();
   });
-  it("report_to_user only records the call: no delivery, no board write; blank text and archived Spaces are refused", async () => {
+  it("report_to_user is switched off: not registered, not offered, and the coordinator is told its last reply is the report", async () => {
     const f = setup(headers);
-    const result = await f.call("report_to_user", { text: "## 结论\n做完了" }, "lead");
-    expect(result.status).toBe("completed");
-    expect(output(result)).toEqual({ reported: true });
-    expect(f.spaces.deliver).not.toHaveBeenCalled();
-    expect(f.board.tasks).toEqual([]);
-    for (const text of ["", " \n\t"])
-      expect(await f.call("report_to_user", { text }, "lead")).toMatchObject({
-        status: "failed",
-        failure: { code: "INVALID_ARGUMENT" },
-      });
-    f.infos.lead = { ...f.infos.lead!, archived: true };
-    expect(await f.call("report_to_user", { text: "hi" }, "lead")).toMatchObject({
-      status: "failed",
-      failure: { code: "ARCHIVED" },
-    });
+    expect(manifest.contributions.tools).not.toContain("report_to_user");
+    expect(f.tools.registry.listDefinitions().map((tool) => tool.name)).not.toContain("report_to_user");
+    expect(TEXTS.map((text) => text.id)).not.toContain("tool/report_to_user/description");
+    expect(DRAFTS.coordinator).not.toContain("report_to_user");
+    expect(DRAFTS.coordinator).toContain("最后一段回复会直接显示给用户");
     await f.dispose();
   });
   it("puts the delivered messageId in the message_agents result detail without changing what the model reads", async () => {

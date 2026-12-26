@@ -6,6 +6,7 @@ import { fileExtension, FileTypeIcon } from "../files/FileTypeIcon";
 import { useOpenWorkspacePath } from "../files/open-file-fallback-context";
 import { useRightPanel } from "../right-panel/RightPanelContext";
 import { openTurnFile, showTurnFileMenu } from "./open-turn-file";
+import { useFileOpener } from "../files/file-openers";
 import { OpenWithButton, type OpenWithOperation } from "./OpenWithButton";
 import { TURN_CARD_TILE_CLASS } from "./TurnChangesCard";
 import { basename, type TurnPresentedFile } from "./turn-tail-data";
@@ -83,6 +84,7 @@ function PresentedFileCard({ file, sessionId, workspaceRoot }: {
   const native = !isRemote && Boolean(workspaceRoot);
   const chooseApplication = canChooseApplication();
   const apps = useFileApplications(workspaceRoot, file.path, native && chooseApplication);
+  const rememberedApp = useFileOpener(file.path);
   const [phase, setPhase] = useState<Phase | null>(null);
   const [fading, setFading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -174,6 +176,7 @@ function PresentedFileCard({ file, sessionId, workspaceRoot }: {
           <div className="pointer-events-auto inline-flex flex-none">
             <OpenWithButton
               applications={apps.applications}
+              rememberedApp={rememberedApp}
               failed={apps.failed}
               loading={apps.loading}
               pending={pending}

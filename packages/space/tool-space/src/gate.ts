@@ -12,12 +12,18 @@ export type SpaceToolPlan = {
   readonly prompt: boolean;
 };
 
+/**
+ * 要不要给协调 Agent 用 `report_to_user`。2026-12-26 起先关掉：汇报就是它每一轮的最后一段回复。
+ * 关着时不注册、不进清单，提示词也不提；实现和界面对旧会话的显示都留着。改成 true 就恢复，之后要重新生成 actspace-docs。
+ */
+export const REPORT_TO_USER_ENABLED: boolean = false;
+
 /** 各角色的工具名。看板的两个工具两个角色都有（权限由看板服务检查），汇报、派活、回复、提议订阅只有协调 Agent。 */
 export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = Object.freeze({
   coordinator: Object.freeze([
     "message_agents",
     "add_member",
-    "report_to_user",
+    ...(REPORT_TO_USER_ENABLED ? ["report_to_user"] : []),
     "suggest_keep",
     "board_read",
     "board_update",

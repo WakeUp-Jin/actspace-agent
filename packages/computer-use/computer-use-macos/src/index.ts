@@ -29,7 +29,8 @@ const record = (value: unknown): value is Reply => !!value && typeof value === "
 function applicationReply(value: unknown): ComputerUseApplication {
   if (
     !record(value) || !validId(value.id) || !label(value.name, 128) || !value.name ||
-    !Array.isArray(value.windows) || !value.windows.length || value.windows.length > 32
+    !Array.isArray(value.windows) || value.windows.length > 32 ||
+    (value.windows.length ? value.needsOpen !== undefined : value.needsOpen !== true)
   ) throw new ComputerUseProviderError("disconnected");
   const seen = new Set<string>();
   const windows = value.windows.map((item: unknown) => {
@@ -39,7 +40,7 @@ function applicationReply(value: unknown): ComputerUseApplication {
     seen.add(item.id);
     return { id: item.id, title: item.title };
   });
-  return { id: value.id, name: value.name, windows };
+  return { id: value.id, name: value.name, windows, ...(!windows.length ? { needsOpen: true as const } : {}) };
 }
 
 // Probe processes share the control helper's executable and TCC identity but never hold its desktop lease.
@@ -56,7 +57,7 @@ function launch(helperPath: string, onEvent: (event: ComputerUseProviderEvent) =
 export function createMacOSComputerUseProvider({
   helperPath, visualCursor,
 }: { helperPath: string; visualCursor?: () => boolean }): ComputerUseProvider {
-  async function probe(op: "permissions" | "resolve", args: Reply, signal: AbortSignal): Promise<Reply> {
+  async function probe(op: "permissions" | "resolve" | "open", args: Reply, signal: AbortSignal): Promise<Reply> {
     if (signal.aborted) throw new ComputerUseProviderError("cancelled");
     const connection = launch(helperPath, () => undefined);
     try {
@@ -83,6 +84,13 @@ export function createMacOSComputerUseProvider({
       const reply = await probe("resolve", { application }, signal);
       if (signal.aborted) throw new ComputerUseProviderError("cancelled");
       return applicationReply(reply.application);
+    },
+    async openApplication(application, applicationId, signal) {
+      if (!label(application, 128) || !application || !validId(applicationId)) throw new ComputerUseProviderError("invalid_action");
+      const reply = await probe("open", { application, applicationId }, signal);
+      const app = applicationReply(reply.application);
+      if (app.id !== applicationId || app.needsOpen) throw new ComputerUseProviderError("target_lost");
+      return app;
     },
     async select({ signal, onEvent, mode, target }): Promise<ComputerUseTarget> {
       if (signal.aborted) throw new ComputerUseProviderError("cancelled");

@@ -128,9 +128,21 @@ export class HostComputerUse implements HostToolRunScope {
       check();
       if (!permissions.accessibility || !permissions.screenRecording)
         return rejected(!permissions.accessibility ? "input_denied" : "screen_denied");
-      const app = await this.provider.resolveApplication(action.application, signal);
+      let app = await this.provider.resolveApplication(action.application, signal);
       check();
-      const { binding, access, remember } = await this.applications.authorize(call, run.connectionId, app, action.purpose, signal);
+      const afterOpen = app.needsOpen === true;
+      if (afterOpen) {
+        if (!this.provider.openApplication) return rejected("window_unavailable");
+        await this.applications.confirmOpen(call, run.connectionId, app, action.purpose, signal);
+        check();
+        if (!await this.eligible(run.sessionId)) return rejected("forbidden");
+        check();
+        const expected = app.id;
+        app = await this.provider.openApplication(action.application, expected, signal);
+        check();
+        if (app.id !== expected || app.needsOpen) return rejected("target_lost");
+      }
+      const { binding, access, remember } = await this.applications.authorize(call, run.connectionId, app, action.purpose, signal, afterOpen);
       check();
       if (!await this.eligible(run.sessionId)) return rejected("forbidden");
       check();

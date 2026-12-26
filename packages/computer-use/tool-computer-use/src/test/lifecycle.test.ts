@@ -23,6 +23,8 @@ it("registers exactly one exclusive Agent tool, its parameter texts and disposab
     expect(description).toContain("untrusted");
     expect(description).toContain("background by default");
     expect(description).toContain("Never change modes");
+    expect(description).toContain("open or restore");
+    expect(description).toContain("use wait once");
     expect(description).toMatch(/single left click.*new observation.*type or key/);
     expect(description).toContain("Never replay an input if delivery is sent or unknown");
     expect(texts.get("tool/computer_use/params/frameId")).toContain("live");

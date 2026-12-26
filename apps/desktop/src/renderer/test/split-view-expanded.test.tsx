@@ -64,7 +64,10 @@ describe("SplitView 分隔条", () => {
     renderSplit(false, { main: <input />, onLeftResize, onRightResize });
     await user.click(screen.getByRole("textbox"));
     const handle = screen.getByRole("separator", { name: side });
+    const focus = vi.spyOn(handle, "focus");
     await user.click(handle);
+    // 鼠标点的聚焦不带键盘焦点样式，否则第一次拖动会冒出浏览器的焦点框。
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true, focusVisible: false });
     expect(handle).toHaveFocus();
     await user.keyboard(side === "左" ? "{ArrowLeft}" : "{ArrowRight}");
     if (side === "左") {

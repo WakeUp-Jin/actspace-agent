@@ -97,6 +97,7 @@ const members = {
     statFile: invoke<S.WorkspaceStatFileInput, S.WorkspaceStatFileResult>(CH.statWorkspaceFile),
     writeMarkdownFile: invoke<S.WorkspaceWriteMarkdownFileInput, S.WorkspaceWriteMarkdownFileResult>(CH.writeWorkspaceMarkdownFile),
     listFileApplications: invoke<S.WorkspaceFileApplicationsInput, S.WorkspaceFileApplicationsResult>(CH.listWorkspaceFileApplications),
+    listFileOpeners: invoke<void, S.FileOpeners>(CH.listFileOpeners),
     openFile: invoke<S.WorkspaceOpenFileInput, S.WorkspaceOpenFileResult>(CH.openWorkspaceFile),
     getEnvironment: invoke<S.WorkspaceEnvironmentGetInput, S.WorkspaceEnvironmentSnapshot>(CH.getWorkspaceEnvironment),
     createBranch: invoke<S.WorkspaceGitCreateBranchInput, S.WorkspaceGitMutationResult>(CH.createWorkspaceBranch),
@@ -392,6 +393,7 @@ const members = {
     spaceChanged: event<S.SpacePush>(CH.spaceChanged),
     settingsChanged: event<S.SettingsV4ChangedNotification>(CH.settingsChangedV4),
     quickOpenRequested: event<void>(CH.quickOpenRequested),
+    fileOpenersChanged: event<S.FileOpeners>(CH.fileOpenersChanged),
     localServiceNoticeChanged: event<LocalServiceNotice>(CH.localServiceNoticeChanged),
     englishLearningStateChanged: event<S.EnglishLearningState>(ENGLISH_LEARNING_CHANNELS.stateChanged),
     /** 主进程开始优雅退出；main 不带 payload 时按正常退出处理。 */

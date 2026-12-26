@@ -334,7 +334,7 @@ describe("成员加入、看板通知、收起行", () => {
     expect(document.querySelector("[data-quiet-chevron]")).toHaveClass("opacity-0", "group-hover/fold:opacity-100");
   });
 
-  it("来往超过 3 条收成一行：头像叠和条数；点开按时间平铺；没发出去的收着时也露在下面", async () => {
+  it("来往多了收成一行：头像叠和条数；点开按时间平铺；没发出去的收着时也露在下面", async () => {
     const user = userEvent.setup();
     setModel({ replyStages: new Map([["evt_1", { stage: "reply-failed", error: "超时" }]]) });
     const later = externalEvent(replyEntry());

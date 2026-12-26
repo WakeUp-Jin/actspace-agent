@@ -1,4 +1,6 @@
 import type { MessageBlock } from "@actspace/shared";
+import { fileMenuHandler } from "../files/file-context-menu";
+import { MarkdownHostContext } from "./markdown/host";
 import { detectScriptCommand, elideScriptSource, type ScriptCommand } from "@actspace/shared/runtime-v2";
 import { ChevronDown, ChevronRight, Ellipsis, ShieldCheck, ShieldOff, SquareTerminal } from "lucide-react";
 import { createContext, useContext, useMemo, useState } from "react";
@@ -94,6 +96,7 @@ function useScriptCommand(command: string): ScriptCommand | undefined {
 /** 脚本文件名：工作区内的相对路径可点开到右侧面板；`$ACTSPACE_SCRATCH` 下的临时脚本只显示名字。 */
 function ScriptFileName({ path, onOpenWorkspaceFile }: { path: string; onOpenWorkspaceFile?: OpenWorkspaceFile }) {
   const name = scriptFileName(path);
+  const { workspaceRoot } = useContext(MarkdownHostContext);
   const openable =
     onOpenWorkspaceFile !== undefined &&
     !path.startsWith("$") &&
@@ -112,6 +115,7 @@ function ScriptFileName({ path, onOpenWorkspaceFile }: { path: string; onOpenWor
       className={SCRIPT_FILE_LINK_CLASS}
       title={`在右侧面板打开 ${path}`}
       onClick={() => onOpenWorkspaceFile(path)}
+      onContextMenu={fileMenuHandler(workspaceRoot, path)}
     >
       {name}
     </PlainButton>

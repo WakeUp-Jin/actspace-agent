@@ -150,7 +150,7 @@ describe("subagent cards from subagent/* events", () => {
         envelope(10 + index * 2, "tool/call", { agentRunId: "run-1", callId: `call-${name}`, name, args: {} }),
         envelope(11 + index * 2, "tool/result", { agentRunId: "run-1", callId: `call-${name}`, name, status: "completed", summary: `${name} completed` }),
       ]),
-      // task_stop 停一个子智能体（task id 就是 agent id）读作「停止 ‹描述›」；停 Bash 时是普通行。
+      // task_stop 停一个子智能体（task id 就是 agent id）读作「停止 ‹描述›」；停 Bash 时是「停止后台任务」。
       envelope(16, "tool/call", { agentRunId: "run-1", callId: "call-task-stop", name: "task_stop", args: { taskId: "sa-1" } }),
       envelope(17, "tool/result", { agentRunId: "run-1", callId: "call-task-stop", name: "task_stop", status: "completed", summary: "Background task stopped" }),
       envelope(18, "tool/call", { agentRunId: "run-1", callId: "call-bash-stop", name: "task_stop", args: { taskId: "bash_1" } }),
@@ -159,7 +159,7 @@ describe("subagent cards from subagent/* events", () => {
     const callIds = events.flatMap(event => event.type === "tool/call" ? [String((event.data as { callId: string }).callId)] : []);
     const titles = projectChatSession(snapshot(callIds), events, "/w").events
       .flatMap(event => event.type === "tool_result" && event.payload.uiPreview?.kind === "generic" ? [event.payload.uiPreview] : []);
-    expect(titles.map(preview => preview.title)).toEqual(["发消息给 Map the repo", "停止 Map the repo", "等待子智能体", "查看子智能体", "查看可选模型", "停止 Map the repo", "task_stop"]);
+    expect(titles.map(preview => preview.title)).toEqual(["发消息给 Map the repo", "停止 Map the repo", "等待子智能体", "查看子智能体", "查看可选模型", "停止 Map the repo", "停止后台任务"]);
     expect(titles[0].content).toContain("Also check docs");
     expect(titles[0].subagentLink).toEqual({ agentId: "sa-1", verb: "发消息给", target: "Map the repo" });
     expect(titles[1].subagentLink).toEqual({ agentId: "sa-1", verb: "停止", target: "Map the repo" });

@@ -117,10 +117,16 @@ final class Session {
             shutdown()
             return
         }
-        if message.op == "resolve", let application = message.application {
+        if ["resolve", "open"].contains(message.op), let application = message.application {
             operation = Task {
                 do {
-                    let choice = try await ApplicationResolver.resolve(application)
+                    let choice: ApplicationChoice
+                    if message.op == "open" {
+                        guard let expected = message.applicationId else { throw Failure.invalid }
+                        choice = try await ApplicationResolver.open(application, expected: expected)
+                    } else {
+                        choice = try await ApplicationResolver.resolve(application)
+                    }
                     finish(Response(id: message.id, application: choice))
                     shutdown()
                 } catch {

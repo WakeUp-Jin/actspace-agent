@@ -1507,7 +1507,7 @@ sessionId,
     expect(screen.queryByText("读取 late.txt")).not.toBeInTheDocument();
     await act(async () => { finishText(); });
     expect(await screen.findByText(/body JSON/)).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: /工作了/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^过程/ }));
     await waitFor(() => expect(screen.getAllByRole("button", { name: "读取 fixture.txt" })).toHaveLength(1));
     expect(screen.queryByText(/\{"path"/)).not.toBeInTheDocument();
     adapter.dispose();

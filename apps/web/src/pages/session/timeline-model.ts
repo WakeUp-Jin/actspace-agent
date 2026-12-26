@@ -1,4 +1,4 @@
-import { formatWorkedDuration, scopedTarget, toolRowVerb, type MessageBlock } from "@actspace/shared";
+import { scopedTarget, toolRowVerb, type MessageBlock } from "@actspace/shared";
 import { blockCallId, type TranscriptItem } from "../../sessions/transcript-model";
 
 // 进行中 / 已完成一轮的「过程」怎么摆（前端规范 §6.2）：
@@ -121,6 +121,3 @@ function toolItemLine(block: MessageBlock): { readonly verb: string; readonly ta
     default: return { verb: "", target: "", mono: false };
   }
 }
-
-/** 「工作了 2 分 14 秒」；拿不到耗时时是「查看过程」。和桌面端同一套。 */
-export const formatWorkedZh = formatWorkedDuration;

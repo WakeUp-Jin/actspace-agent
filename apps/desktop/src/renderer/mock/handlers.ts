@@ -172,6 +172,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
           { id: "/System/Applications/TextEdit.app", name: "TextEdit", default: false },
         ],
       }),
+      listFileOpeners: async () => ({}),
       openFile: async () => ({ ok: true }),
       listOpenTools: async () => ({ tools: [] }),
       openInIde: async () => ({ ok: false, error: "open_failed" }),

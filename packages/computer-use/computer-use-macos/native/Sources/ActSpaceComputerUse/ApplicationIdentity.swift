@@ -22,18 +22,34 @@ struct ApplicationSignature {
         guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess, let guest
         else { throw Failure.lost }
 
-        func satisfies(_ expression: String) -> Bool {
+        var code: SecStaticCode?
+        guard SecCodeCopyStaticCode(guest, [], &code) == errSecSuccess, let code else { throw Failure.unsupported }
+        return try verified(code) { SecCodeCheckValidity(guest, [], $0) }
+    }
+
+    static func installed(at url: URL) throws -> Self {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess,
+              let code else { throw Failure.unsupported }
+        return try verified(code) { SecStaticCodeCheckValidity(code, [], $0) }
+    }
+
+    static func checkStatus(_ status: OSStatus) throws -> Bool {
+        if status == errSecCSStaticCodeChanged { throw Failure.changed }
+        return status == errSecSuccess
+    }
+
+    private static func verified(_ code: SecStaticCode, check: (SecRequirement) -> OSStatus) throws -> Self {
+        func satisfies(_ expression: String) throws -> Bool {
             var requirement: SecRequirement?
             guard SecRequirementCreateWithString(expression as CFString, [], &requirement) == errSecSuccess,
                   let requirement else { return false }
-            return SecCodeCheckValidity(guest, [], requirement) == errSecSuccess
+            return try checkStatus(check(requirement))
         }
 
-        var code: SecStaticCode?
         var information: CFDictionary?
         let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
-        guard satisfies("anchor apple generic"),
-              SecCodeCopyStaticCode(guest, [], &code) == errSecSuccess, let code,
+        guard try satisfies("anchor apple generic"),
               SecCodeCopySigningInformation(code, flags, &information) == errSecSuccess,
               let info = information as? [String: Any],
               let identifier = info[kSecCodeInfoIdentifier as String] as? String, !identifier.isEmpty,
@@ -43,7 +59,7 @@ struct ApplicationSignature {
         if let team = info[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty {
             signer = "team-" + team
         } else {
-            guard satisfies("anchor apple") else { throw Failure.unsupported }
+            guard try satisfies("anchor apple") else { throw Failure.unsupported }
             signer = "apple"
         }
         return Self(identifier: identifier, signer: signer, executable: executable.resolvingSymlinksInPath())
