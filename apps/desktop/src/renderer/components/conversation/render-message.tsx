@@ -1,6 +1,6 @@
 import { hasReadableText, type MessageBlock } from "@actspace/shared";
 import { Check, GitBranch, LoaderCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { getSessionToolDetail } from "../../api/sessions";
 import { blockOrigin } from "../../session/tool-origin";
 import { AgentRunBlock } from "../messages/AgentRunBlock";
@@ -21,6 +21,7 @@ import { ToolLogShimmer } from "../messages/ToolLogShimmer";
 import { getToolLogRunningTextAttrs, TOOL_LOG_LINE_TEXT_RUNNING_CLASS } from "../messages/toolLogStyles";
 import { UserMessage } from "../messages/UserMessage";
 import { cn } from "../ui/cn";
+import { sameShallow } from "./same-shallow";
 
 export type ReadMessageBlock = Extract<MessageBlock, { kind: "read" }>;
 /** 打开右侧「子 Agent」并选中这个子智能体（对话卡片、通知行、`send_message` / 停止子智能体的 `task_stop` 行共用）；没有 id 时只打开列表。 */
@@ -281,12 +282,35 @@ function ModelWaitingStatus({ content }: { content: string }) {
 }
 
 /**
- * `renderMessageList` 实际画出来的消息。
  * Preserve message/usage data, but do not give empty or punctuation-only assistant text (a lone「.」between tool calls) a prose gap.
  */
-export function listedMessages(messages: MessageBlock[]): MessageBlock[] {
+function listedMessages(messages: MessageBlock[]): MessageBlock[] {
   return messages.filter((message) => message.kind !== "assistant" || hasReadableText(message.content));
 }
+
+type MessageFlowItemProps = {
+  message: MessageBlock;
+  onOpenSubagent: SubagentOpenHandler | undefined;
+  replyCompleted: boolean;
+  onOpenReadFile: ((message: ReadMessageBlock) => void) | undefined;
+  onOpenWorkspaceFile: ((path: string, line?: number) => void) | undefined;
+};
+
+/**
+ * 一行消息。还在跑的一轮全部平铺，内容没变的行不重画。
+ * 比的是内容而不是对象：没落盘的块每来一段输出都会重新生成一遍，`createdAt` 也跟着变（`streamingStateToBlocks`）。
+ */
+const MessageFlowItem = memo(function MessageFlowItem({ message, onOpenSubagent, replyCompleted, onOpenReadFile, onOpenWorkspaceFile }: MessageFlowItemProps) {
+  return (
+    <div className="message-flow-item" data-flow-kind={messageFlowKind(message)}>
+      {renderMessage(message, undefined, onOpenSubagent, replyCompleted, onOpenReadFile, onOpenWorkspaceFile)}
+    </div>
+  );
+}, (previous, next) => previous.replyCompleted === next.replyCompleted
+  && previous.onOpenSubagent === next.onOpenSubagent
+  && previous.onOpenReadFile === next.onOpenReadFile
+  && previous.onOpenWorkspaceFile === next.onOpenWorkspaceFile
+  && sameShallow(previous.message, next.message, "createdAt"));
 
 export function renderMessageList(
   messages: MessageBlock[],
@@ -297,12 +321,13 @@ export function renderMessageList(
 ) {
   return listedMessages(messages)
     .map((message) => (
-      <div
+      <MessageFlowItem
         key={message.renderKey ?? message.id}
-        className="message-flow-item"
-        data-flow-kind={messageFlowKind(message)}
-      >
-        {renderMessage(message, undefined, onOpenSubagent, replyCompleted, onOpenReadFile, onOpenWorkspaceFile)}
-      </div>
+        message={message}
+        onOpenSubagent={onOpenSubagent}
+        replyCompleted={replyCompleted}
+        onOpenReadFile={onOpenReadFile}
+        onOpenWorkspaceFile={onOpenWorkspaceFile}
+      />
     ));
 }

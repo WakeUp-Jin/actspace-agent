@@ -9,11 +9,11 @@ import { HeadingOffsetContext } from "../messages/markdown/contexts";
 import { ReplyStreamingContext, WritingReplyContext } from "../messages/reply-streaming-context";
 import { ToolActivityGroup } from "../messages/ToolActivityGroup";
 import { USER_ANNOTATIONS_ONLY_ROW_CLASS, USER_ANNOTATIONS_ROW_CLASS, UserMessage } from "../messages/UserMessage";
-import { listedMessages, renderMessageList, type SubagentOpenHandler, type ReadMessageBlock } from "./render-message";
+import { renderMessageList, type SubagentOpenHandler, type ReadMessageBlock } from "./render-message";
 import { TurnTail } from "../turn-tail/TurnTail";
 import { settleEntryAnimations, skipEntryAnimations } from "./entry-animation";
 import { TurnActions } from "./TurnActions";
-import { finalAssistantMessages, getLatestTodoMessage, hasToolLikeItem, liftSubagentMessages, settledPrefixLength, splitTurnMessages, userMessageHasBody, workDurationMs, type ConversationTurn } from "./turns";
+import { finalAssistantMessages, getLatestTodoMessage, hasToolLikeItem, liftSubagentMessages, splitTurnMessages, userMessageHasBody, workDurationMs, type ConversationTurn } from "./turns";
 import { TurnPromptEditor } from "./TurnPromptEditor";
 import { useTurnEdit } from "./turn-edit-context";
 import { cn } from "../ui/cn";
@@ -76,7 +76,6 @@ function renderProcessContent(
       key="work"
       running={isActive}
       durationMs={completeTurn ? workDurationMs(processItems, finalReply) : undefined}
-      settledRows={isActive ? settledPrefixLength(listedMessages(processItems)) : 0}
     >
       {renderMessageList(processItems, onOpenSubagent, replyCompleted, onOpenReadFile, onOpenWorkspaceFile)}
     </ToolActivityGroup>,

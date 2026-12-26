@@ -6,8 +6,6 @@ import { TestConversationView } from "./helpers/workbench";
 import { RightPanelProvider } from "../components/right-panel/RightPanelContext";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { replyText } from "./helpers/reply-text";
-import { foldedRowCount, MIN_FOLDED_ROWS, RUNNING_TAIL_ROWS } from "../components/messages/ToolActivityGroup";
-import { settledPrefixLength } from "../components/conversation/turns";
 
 // 这里验证的是「简化思考过程」关闭时的思考行（标题 `Thinking...`、运行中展开）；开启时见 thinking-compact.test.tsx。
 vi.mock("../components/conversation/display-settings", async (importOriginal) => ({
@@ -222,56 +220,18 @@ describe("ToolActivityGroup in ConversationView", () => {
     const running = (count: number, patch: (index: number) => MessageBlock = read) => [toolTurn[0], ...Array.from({ length: count }, (_, index) => patch(index))];
     const rows = (container: HTMLElement) => container.querySelectorAll(".message-flow-item").length;
 
-    it("mounts the same number of rows whether the turn has made 40 tool calls or 400", async () => {
-      for (const count of [40, 400]) {
-        const { container, unmount } = renderConversation(running(count), true);
+    it("lays out every row in order without folding, and folds them all once the turn ends", async () => {
+      for (const count of [16, 120]) {
+        const { container, unmount } = renderConversation(running(count, (index) => read(index, index === 3 ? "pending" : "completed")), true);
         await act(async () => {});
-        expect(rows(container)).toBe(RUNNING_TAIL_ROWS);
-        expect(screen.getByRole("button", { name: `更早的 ${count - RUNNING_TAIL_ROWS} 步` })).toHaveAttribute("aria-expanded", "false");
-        // 最近的几行在，最早的不在。
-        expect(container).toHaveTextContent(`file-${count - 1}.ts`);
-        expect(container).not.toHaveTextContent("file-0.ts");
+        expect(Array.from(container.querySelectorAll(".message-flow-item"), (row) => /file-\d+/.exec(row.textContent ?? "")?.[0])).toEqual(Array.from({ length: count }, (_, index) => `file-${index}`));
+        expect(screen.queryByRole("button", { name: /^(更早的|工作了|查看过程)/ })).not.toBeInTheDocument();
         unmount();
       }
-    });
-
-    it("mounts the earlier rows when the fold is opened, and folds them again", async () => {
-      const user = userEvent.setup();
-      const { container } = renderConversation(running(40), true);
+      const { container } = renderConversation([...running(120), toolTurn.at(-1) as MessageBlock]);
       await act(async () => {});
-      const toggle = screen.getByRole("button", { name: "更早的 30 步" });
-      await user.click(toggle);
-      expect(toggle).toHaveAttribute("aria-expanded", "true");
-      expect(rows(container)).toBe(40);
-      expect(container).toHaveTextContent("file-0.ts");
-      await user.click(toggle);
-      expect(rows(container)).toBe(RUNNING_TAIL_ROWS);
-    });
-
-    it("keeps a row that is still running or waiting for approval outside the fold, with everything after it", async () => {
-      for (const status of ["running", "pending"] as const) {
-        const { container, unmount } = renderConversation(running(40, (index) => read(index, index === 8 ? status : "completed")), true);
-        await act(async () => {});
-        expect(screen.getByRole("button", { name: "更早的 8 步" })).toBeInTheDocument();
-        expect(rows(container)).toBe(32);
-        expect(container).toHaveTextContent("file-8.ts");
-        unmount();
-      }
-    });
-
-    it("shows every row while there are only a few more than the tail", async () => {
-      const { container } = renderConversation(running(RUNNING_TAIL_ROWS + MIN_FOLDED_ROWS - 1), true);
-      await act(async () => {});
-      expect(rows(container)).toBe(RUNNING_TAIL_ROWS + MIN_FOLDED_ROWS - 1);
-      expect(screen.queryByRole("button", { name: /^更早的/ })).not.toBeInTheDocument();
-    });
-
-    it("counts only from the first unsettled row", () => {
-      expect(foldedRowCount(40, 40)).toBe(30);
-      expect(foldedRowCount(40, 3)).toBe(0);
-      expect(foldedRowCount(12, 12)).toBe(0);
-      expect(settledPrefixLength([read(0), read(1), read(2, "pending"), read(3)])).toBe(2);
-      expect(settledPrefixLength([read(0), toolTurn[1], read(1)])).toBe(3);
+      expect(screen.getByRole("button", { name: /^(工作了|查看过程)/ })).toHaveAttribute("aria-expanded", "false");
+      expect(rows(container)).toBe(1);
     });
   });
 

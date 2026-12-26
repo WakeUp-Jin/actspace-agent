@@ -209,23 +209,20 @@ describe("流式", () => {
     }
   });
 
-  it("成员还在跑的一轮步骤很多：只挂最近 10 步，更早的点开才挂", () => {
+  it("成员还在跑的一轮步骤很多：全部平铺，再来新的步骤时已有的行不重画", () => {
     setup("idle", "working");
-    const steps = (count: number) => Array.from({ length: count }, (_, index) => tool(`s${index}`, at(11 + index)));
+    const steps = Array.from({ length: 240 }, (_, index) => tool(`s${index}`, at(11 + index)));
     const running = (count: number) => {
-      const blocks = [{ kind: "user", id: "u2", content: "第二问", createdAt: at(10), runId: "run_2" }, ...steps(count)];
+      const blocks = [{ kind: "user", id: "u2", content: "第二问", createdAt: at(10), runId: "run_2" }, ...steps.slice(0, count)];
       return { live: { isStreaming: true, isAborting: false, runId: "run_2", blocks }, messages: blocks };
     };
     show(running(40));
     render(<SpaceSessionView spaceId={SPACE_ID} tabKey="fe" />);
-    const mounted = () => [...h.renders.keys()].filter((key) => key.startsWith("tool:s"));
-    expect(mounted()).toEqual(Array.from({ length: 10 }, (_, index) => `tool:s${30 + index}`));
-    // 再来 200 步，挂着的还是 10 步。
+    const drawn = () => [...h.renders.keys()].filter((key) => key.startsWith("tool:s"));
+    expect(drawn()).toEqual(Array.from({ length: 40 }, (_, index) => `tool:s${index}`));
+    expect(screen.queryByRole("button", { name: /^更早的/ })).not.toBeInTheDocument();
     h.renders.clear();
     act(() => show(running(240)));
-    expect(mounted().every((key) => Number(key.slice(6)) >= 230)).toBe(true);
-    h.renders.clear();
-    fireEvent.click(screen.getByRole("button", { name: "更早的 230 步" }));
-    expect(mounted()).toHaveLength(230);
+    expect(drawn()).toEqual(Array.from({ length: 200 }, (_, index) => `tool:s${40 + index}`));
   });
 });
