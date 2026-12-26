@@ -16,8 +16,9 @@ export type PromptHostPort = {
   readonly extensions?: PromptExtensionRegistry;
   readonly selectSystem?: (request: ContextRequest) => string | undefined;
   readonly workspaceRoot: string;
-  readonly resolveSource?: (workspaceRoot: string) => RuntimePromptSource | Promise<RuntimePromptSource>;
-  readonly resolveUserSource?: () => RuntimePromptSource | Promise<RuntimePromptSource>;
+  /** `sessionId` is the session whose Turn asks; a Host uses it for rules that belong to the session, not the workspace. */
+  readonly resolveSource?: (workspaceRoot: string, sessionId?: string) => RuntimePromptSource | Promise<RuntimePromptSource>;
+  readonly resolveUserSource?: (sessionId?: string) => RuntimePromptSource | Promise<RuntimePromptSource>;
   readonly disabledSkillIds?: () => readonly string[];
 };
 export const PROMPT_HOST_PORT = serviceKey<PromptHostPort>(PROMPT_HOST_PORT_ID);
@@ -27,7 +28,7 @@ export type PromptRuntimeService = {
   /** Session-owned turns release on turn/end; callers without a Session use the 256-entry fallback. */
   readonly resolveForTurn: (workspaceRoot: string, turnId: string, chat: boolean, sessionId?: string) => Promise<RuntimePromptSource>;
   readonly source: RuntimePromptSource;
-  readonly resolveSource: (workspaceRoot: string) => Promise<RuntimePromptSource>;
+  readonly resolveSource: (workspaceRoot: string, sessionId?: string) => Promise<RuntimePromptSource>;
   readonly createCoreContributors: typeof createCoreContributors;
 };
 export const PROMPT_RUNTIME_SERVICE = bindServiceType<PromptRuntimeService>(ACTSPACE_SERVICE_DEFINITIONS.systemPrompt);
@@ -38,7 +39,7 @@ export class SystemPromptService extends Service implements PromptRuntimeService
   readonly selectSystem?: (request: ContextRequest) => string | undefined;
   readonly resolveForTurn: (workspaceRoot: string, turnId: string, chat: boolean, sessionId?: string) => Promise<RuntimePromptSource>;
   readonly source: RuntimePromptSource;
-  readonly resolveSource: (workspaceRoot: string) => Promise<RuntimePromptSource>;
+  readonly resolveSource: (workspaceRoot: string, sessionId?: string) => Promise<RuntimePromptSource>;
   readonly createCoreContributors = createCoreContributors;
   private userTexts?: UserContextTexts;
   private disposed = false;
@@ -53,13 +54,13 @@ export class SystemPromptService extends Service implements PromptRuntimeService
     this.userTexts = userTexts;
     this.source = source;
     this.selectSystem = host.selectSystem;
-    this.resolveSource = async workspaceRoot => await host.resolveSource?.(workspaceRoot) ?? emptyRuntimePromptSource();
+    this.resolveSource = async (workspaceRoot, sessionId) => await host.resolveSource?.(workspaceRoot, sessionId) ?? emptyRuntimePromptSource();
     this.resolveForTurn = (workspaceRoot, turnId, chat, sessionId) => {
       const key = `${sessionId ?? ""}\0${workspaceRoot}\0${turnId}\0${chat}`;
       let entry = this.cache.get(key);
       if (!entry) {
         const disabled = chat ? undefined : host.disabledSkillIds?.();
-        const pending = Promise.resolve(chat ? host.resolveUserSource?.() ?? emptyRuntimePromptSource() : this.resolveSource(workspaceRoot)).then(source => {
+        const pending = Promise.resolve(chat ? host.resolveUserSource?.(sessionId) ?? emptyRuntimePromptSource() : this.resolveSource(workspaceRoot, sessionId)).then(source => {
           if (source.warnings.length) throw new Error(`Context rules source failed: ${source.warnings.join("; ")}`);
           return source;
         });

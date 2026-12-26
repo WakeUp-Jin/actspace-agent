@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PermissionMode, RuntimeHostDescriptor, RuntimeBootManifest, RuntimeStateView, RuntimeDiagnosticsSnapshot, RuntimeShutdownResult } from "@actspace/shared/runtime-v2";
 import type { AgentLoopLiveEvent } from "@actspace/agent-loop";
-import { PromptExtensionRegistry, emptyRuntimePromptSource, type RuntimePromptSource } from "@actspace/prompt";
+import { PromptExtensionRegistry, SPACE_INSTRUCTION_ID, emptyRuntimePromptSource, withSpaceInstructions, type PromptHostPort, type RuntimePromptSource } from "@actspace/prompt";
 import { DiagnosticsCollector } from "../projection/diagnostics.js";
 import type { RendererAllowlist } from "../projection/tool-dto.js";
 import type { DiagnosticInput } from "../projection/diagnostics.js";
@@ -32,7 +32,7 @@ import { HEADLESS_HOST_PORT_ID } from "@actspace/headless";
 import { SUBSCRIPTION_HOST_PORT } from "@actspace/subscription";
 import { CONNECTIONS } from "@actspace/connections/service-keys";
 import { HOST_APPLICATION_SERVICE, type HostApprovalBroker } from "@actspace/agent-host";
-import { SPACE_SERVICE } from "@actspace/space";
+import { SPACE_SERVICE, spaceInstructionsPath } from "@actspace/space";
 import { BACKGROUND_TASK_HOST_SERVICE, createBackgroundTaskHost } from "@actspace/background-tasks";
 import { createNodeSandboxHostPort, SANDBOX_HOST_PORT_ID } from "@actspace/sandbox";
 import { EMPTY_MODELS_HOST_PORT, MODELS_HOST_PORT_ID, WORKTREE_HOST_PORT_ID, type HostWorktreePort } from "@actspace/shared";
@@ -178,7 +178,29 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     workspaceRoot: options.toolEnvironment.workspaceRoot,
     resolveSource: async (workspaceRoot: string) => typeof options.promptSource === "function" ? options.promptSource(workspaceRoot) : options.promptSource ?? emptyRuntimePromptSource(),
   });
-  const promptPort = Object.freeze({ ...(originalPromptPort as import("@actspace/prompt").PromptHostPort), extensions: (originalPromptPort as import("@actspace/prompt").PromptHostPort).extensions ?? new PromptExtensionRegistry() });
+  const hostPromptPort = originalPromptPort as PromptHostPort;
+  // A session in a Space also follows that Space's AGENTS.md. The coordinator and the user edit that file directly, so the
+  // Space service reads it again (one bounded read) before each Turn's rules are put together, like the other rule files.
+  const withSpaceRule = async (source: RuntimePromptSource, sessionId: string | undefined): Promise<RuntimePromptSource> => {
+    const spaces = sessionId === undefined ? undefined : getService(runtimeContext, SPACE_SERVICE);
+    const spaceId = sessionId === undefined ? undefined : spaces?.sessionContext(sessionId)?.spaceId;
+    if (!spaces || sessionId === undefined || spaceId === undefined) return source;
+    try {
+      await spaces.syncInstructions(spaceId);
+    } catch (error) {
+      // Same as a project rule file that exists but cannot be read: the Turn fails and says which file.
+      return Object.freeze({ ...source, warnings: Object.freeze([...source.warnings, `${SPACE_INSTRUCTION_ID}: ${error instanceof Error ? error.message : String(error)}`]) });
+    }
+    const info = spaces.sessionContext(sessionId);
+    return withSpaceInstructions(source, info && { path: info.instructionsPath ?? spaceInstructionsPath(options.dataRoot, info.spaceId), content: info.instructions });
+  };
+  const { resolveSource, resolveUserSource } = hostPromptPort;
+  const promptPort = Object.freeze({
+    ...hostPromptPort,
+    extensions: hostPromptPort.extensions ?? new PromptExtensionRegistry(),
+    ...(resolveSource ? { resolveSource: async (workspaceRoot: string, sessionId?: string) => withSpaceRule(await resolveSource(workspaceRoot, sessionId), sessionId) } : {}),
+    ...(resolveUserSource ? { resolveUserSource: async (sessionId?: string) => withSpaceRule(await resolveUserSource(sessionId), sessionId) } : {}),
+  } satisfies PromptHostPort);
   // Host-owned recorder: it outlives every Harness mount, so switching versions keeps its counts. ACTSPACE_HARNESS_STATS=0 creates nothing.
   const harnessStats = options.harnessStats !== false && harnessStatsEnabled() ? new HarnessStats({ dataRoot: options.dataRoot }) : undefined;
   // Directories the plugin edit flow opens to the Agent; each Harness generation copies them into its file access checks.

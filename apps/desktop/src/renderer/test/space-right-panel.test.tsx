@@ -46,9 +46,9 @@ describe("SpaceRightPanel", () => {
     expect(screen.queryByRole("tab", { name: "成员" })).toBeNull();
     expect(screen.getByRole("tab", { name: "看板" }).getAttribute("aria-selected")).toBe("true");
     // 从后往前关，中途不切到别的面板。
-    for (const name of ["统计", "动态", "库", "看板"]) await user.click(screen.getByRole("button", { name: `关闭 ${name}` }));
+    for (const name of ["指令", "统计", "动态", "库", "看板"]) await user.click(screen.getByRole("button", { name: `关闭 ${name}` }));
     const launcher = screen.getByRole("navigation", { name: "右侧面板对象" });
-    expect(within(launcher).getAllByRole("button").map((button) => button.textContent)).toEqual(["成员", "看板", "库", "动态", "统计", "上下文"]);
+    expect(within(launcher).getAllByRole("button").map((button) => button.textContent)).toEqual(["成员", "看板", "库", "动态", "统计", "指令", "上下文"]);
     await user.click(within(launcher).getByRole("button", { name: "看板" }));
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["看板"]);
     expect(screen.getByRole("tab", { name: "看板" }).getAttribute("aria-selected")).toBe("true");

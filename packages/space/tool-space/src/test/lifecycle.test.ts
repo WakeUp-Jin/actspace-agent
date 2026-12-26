@@ -48,7 +48,9 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(worker[0].tools?.map((t) => t.name).sort()).toEqual(["board_read", "board_update", "message_agents"]);
     expect(lead[0].tools?.map(t => t.name).sort()).toEqual([...SPACE_TOOL_NAMES.coordinator].sort());
     expect(JSON.stringify(worker[1].system)).toContain("你是这个 Space 的一名成员");
-    expect(worker[1].supplements?.[0].text).toContain("Be careful");
+    // The Space instructions reach these sessions as a rule in the system prompt, so the supplement leaves them out.
+    expect(worker[1].supplements?.[0].text).toContain("当前 Space：");
+    expect(worker[1].supplements?.[0].text).not.toContain("Be careful");
     // Nobody has posted a notice yet: no board supplement at all.
     expect(worker[1].supplements).toHaveLength(1);
     f.infos.lead = { ...f.infos.lead, version: 2, instructions: "Changed", archived: true };
@@ -59,7 +61,7 @@ describe("Space tools lifecycle and session boundaries", () => {
     const restored = await f.render("lead");
     expect(restored[0].tools).toEqual(lead[0].tools);
     expect(restored[1].system).toEqual(lead[1].system);
-    expect(changed[1].supplements?.[0].text).toContain("Changed");
+    expect(changed[1].supplements?.[0].text).not.toContain("Changed");
     await f.dispose();
   });
   it("rejects Worker add_member and suggest_keep calls with an explicit reason, even through captured executors", async () => {
@@ -226,5 +228,55 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(text).toContain("/wt/1");
     expect(text).toContain("actspace/wt-1");
     expect(text).toContain("main");
+  });
+  it("tells only the coordinator where the Space instructions file is and when to write to it", async () => {
+    const f = setup(headers),
+      path = "/home/u/.actspace/spaces/spc_a/AGENTS.md";
+    type Section = { id: string; order: number; content: string; entry?: unknown };
+    const sections = (writes: Awaited<ReturnType<typeof f.render>>) => (writes[1].system as { sections: Section[] }).sections;
+    // A context without the path (the file is on another computer) adds nothing.
+    expect(sections(await f.render("lead")).map((section) => section.id)).toEqual(["space-coordinator"]);
+    f.infos.lead = { ...f.infos.lead, instructionsPath: path };
+    f.infos.member = { ...f.infos.member, instructionsPath: path };
+    const lead = await f.render("lead");
+    expect(sections(lead).map((section) => section.id)).toEqual(["space-coordinator", "space-coordinator-instructions"]);
+    const section = sections(lead)[1];
+    expect(section.order).toBeGreaterThan(sections(lead)[0].order);
+    expect(section.entry).toEqual({ id: "system/space/coordinator-instructions", variables: { path } });
+    expect(section.content).toContain(`由你维护：${path}`);
+    // The ordinary file tools do the writing; there is no tool of its own for it.
+    for (const tool of ["read_file", "edit_file", "write_file"]) expect(section.content).toContain(tool);
+    // report_to_user is switched off, so the coordinator says what it wrote in its last reply.
+    expect(section.content).toContain("写完在这一轮的最后一段回复里告诉用户记了什么");
+    expect(section.content).not.toContain("report_to_user");
+    expect(f.service.planFor("lead").tools.filter((name) => /instruction/i.test(name))).toEqual([]);
+    for (const rule of ["用户明确要你记下来", "即使没说要记", "只管这一次任务的要求", "密钥、令牌、密码", "不整份重写", "下一轮起对所有成员生效"])
+      expect(section.content).toContain(rule);
+    const worker = await f.render("member");
+    expect(sections(worker).map((item) => item.id)).toEqual(["space-worker"]);
+    expect(JSON.stringify(worker[1].system)).not.toContain(path);
+    // What the file says is not part of this section: editing it leaves the coordinator's own sections as they were.
+    f.infos.lead = { ...f.infos.lead, version: 2, instructions: "Changed" };
+    expect((await f.render("lead"))[1].system).toEqual(lead[1].system);
+    await f.dispose();
+  });
+  it("writes the Space instructions into the text for members that get no rule section, and no line when there are none", () => {
+    const base: SpaceSessionContext = {
+      spaceId: "spc_1",
+      spaceName: "Build",
+      instructions: "\n# 规矩\n- 用中文回复\n",
+      role: "worker",
+      archived: false,
+      self: { agentId: "agt_1", name: "Coder" },
+      members: [],
+      version: 1,
+    };
+    expect(renderSpaceContext(base)).toBe(
+      "当前 Space：Build\nSpace 指令（所有成员都要遵守）：\n# 规矩\n- 用中文回复\n你在这里是：成员 Coder（agt_1）\n成员（id: 名字 · 擅长什么）：\n",
+    );
+    for (const instructions of ["", "  \n"])
+      expect(renderSpaceContext({ ...base, instructions })).toBe(
+        "当前 Space：Build\n你在这里是：成员 Coder（agt_1）\n成员（id: 名字 · 擅长什么）：\n",
+      );
   });
 });

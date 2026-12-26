@@ -7,7 +7,7 @@
 | 能力 | 入口 |
 | --- | --- |
 | 把 `message_agents`、`board_read`、`board_update` 和 `send_file` 转成 `member.message`、`board.read`、`board.update` 和 `file.send` 请求 | `tools.ts` |
-| 核对当前任务、来访 Worker 和 Space 编号。系统段只含固定角色、行为和文件传输规则。当前任务的 Space 名称、说明、成员列表和自身信息写入 `space-info` 补充，看板通知写入 `space-board` 补充 | `context.ts`、`gate.ts` |
+| 核对当前任务、来访 Worker 和 Space 编号。系统段只含固定角色、行为和文件传输规则。当前任务的 Space 名称、指令、成员列表和自身信息写入 `space-info` 补充，看板通知写入 `space-board` 补充 | `context.ts`、`gate.ts` |
 | 声明 Host 端口 `actspace.host.space-remote` 的 `online`、`call`、`snapshot` 和运行会话视图 | `port.ts` |
 
 ## 规则

@@ -73,7 +73,7 @@ describe("外部引擎成员的右栏「+」菜单", () => {
     viewActions.openTab("spc_x", "agt_codex");
     const { unmount } = render(<SpaceObjectMenu spaceId="spc_x" />);
     await user.click(screen.getByRole("button", { name: "新建右侧面板对象" }));
-    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["成员", "看板", "库", "动态", "统计"]);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["成员", "看板", "库", "动态", "统计", "指令"]);
     expect(screen.queryByRole("menuitem", { name: "上下文" })).toBeNull();
     unmount();
     viewActions.openTab("spc_x", "agt_fe");

@@ -22,7 +22,7 @@ kind: "package-group"
 | --- | --- | --- |
 | `roster` | `<主目录>/agents/<agentId>/agent.json`；会话到 Agent 的对照表只在内存，启动时从会话摘要建 | `space`（建局部 Agent、成员）、`plugin-manager`（长新 Agent）、`harness-engineer`、Host RPC `sessions.create`、`session-transcript`（读自己的记录） |
 | `space-board` | `<主目录>/spaces/<spaceId>/board.jsonl`（只追加） | `space`（结果通知里列未完成任务）、`tool-space` 的看板工具和通知补充 |
-| `space` | `<主目录>/spaces/<spaceId>/space.json`、`messages.jsonl`（只存预览和索引）、`library/`；订阅相关的文件由 `subscription` 写在同一目录下 | `tool-space` 的消息和成员工具、`subscription`（`deliver` 外部事件）、`agent-service` 的只读准入视图、`core/runtime` 启动层（调 `start()`） |
+| `space` | `<主目录>/spaces/<spaceId>/space.json`、`AGENTS.md`（Space 指令）、`messages.jsonl`（只存预览和索引）、`library/`；订阅相关的文件由 `subscription` 写在同一目录下 | `tool-space` 的消息和成员工具、`subscription`（`deliver` 外部事件）、`agent-service` 的只读准入视图、`core/runtime` 启动层（调 `start()`） |
 | `tool-space` | 不存数据 | 每个 harness 的工具注册表和上下文来源，每次请求按会话的 `space` 文件头和角色过滤 |
 
 ## 包之间怎么连

@@ -32,6 +32,7 @@ export const cssLayerBridge = EditorView.theme({
   "& .cm-line": { padding: REVERT },
   "& .cm-line.md-tr": { display: REVERT },
   "& .cm-cursor": { borderLeft: REVERT },
+  "& .cm-placeholder": { color: REVERT },
   // 只在样式文件给了值的地方回退：别处回退会落到 Tailwind preflight 的 `img { display: block }`（缓冲节点是 img），行内元素会各占一行
   "& .md-code-line .cm-widgetBuffer, & .md-tr .cm-widgetBuffer": { display: REVERT },
   "& .cm-gutters": { background: REVERT, color: REVERT, border: REVERT },

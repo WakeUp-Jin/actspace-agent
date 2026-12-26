@@ -1,4 +1,4 @@
-import type { ContextSource } from "@actspace/context-engine";
+import type { ContextSource, SystemSection } from "@actspace/context-engine";
 import type { AgentRecord, ContextTextGetter, RosterService, SpaceBoardService, SpaceService } from "@actspace/shared";
 import type { ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
@@ -79,7 +79,8 @@ export function createSpaceSource(
       if (!plan.active || plan.visitor || !info) return;
       if (version !== info.version) {
         version = info.version;
-        text = renderSpaceContext(info, getText);
+        // These sessions get the Space instructions as a rule in the system prompt (`host/space-instructions`), not here.
+        text = renderSpaceContext({ ...info, instructions: "" }, getText);
       }
       const id = `space-${info.role}`;
       const supplements = [
@@ -128,21 +129,21 @@ export function createSpaceSource(
           afterEventSeq: -1,
         });
       }
-      write({
-        system: {
-          sections: [
-            {
-              id,
-              owner: TOOL_SPACE_PLUGIN_ID,
-              order: 4900,
-              content: resolveText(info.role, {}, getText),
-              entry: { id: textId(info.role) },
-            },
-          ],
-          modelFacts: [],
-        },
-        supplements,
-      });
+      const sections: SystemSection[] = [
+        { id, owner: TOOL_SPACE_PLUGIN_ID, order: 4900, content: resolveText(info.role, {}, getText), entry: { id: textId(info.role) } },
+      ];
+      // The path holds only the Space id, so this section is the same on every request of the session.
+      if (info.role === "coordinator" && info.instructionsPath !== undefined) {
+        const variables = { path: info.instructionsPath };
+        sections.push({
+          id: "space-coordinator-instructions",
+          owner: TOOL_SPACE_PLUGIN_ID,
+          order: 4901,
+          content: resolveText("coordinatorInstructions", variables, getText),
+          entry: { id: textId("coordinatorInstructions"), variables },
+        });
+      }
+      write({ system: { sections, modelFacts: [] }, supplements });
     },
   };
 }

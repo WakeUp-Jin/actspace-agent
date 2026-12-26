@@ -5,7 +5,7 @@ import { selectSpaceUi, useSpaceView } from "../model/view-store";
 import { PanelKindIcon } from "./panel-kind-icons";
 import { PANEL_LABEL, addablePanels, openAddablePanel } from "./panel-meta";
 
-/** Space 右栏 chrome 右侧的「+」：打开成员、看板、库、动态、统计或上下文，已经开着的就切过去。 */
+/** Space 右栏 chrome 右侧的「+」：打开成员、看板、库、动态、统计、指令或上下文，已经开着的就切过去。 */
 export function SpaceObjectMenu({ spaceId }: { spaceId: string }) {
   const tab = useSpaceView((state) => selectSpaceUi(state, spaceId).activeTab) ?? COORD_TAB;
   return (

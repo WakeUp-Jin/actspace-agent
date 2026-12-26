@@ -3,7 +3,7 @@ import { actspaceCommandManual, renderBoardNotices, renderSpaceContext, workerRo
 import type { EnginePrompt } from "./types.js";
 
 export type EnginePromptPorts = {
-  readonly spaces: Pick<SpaceService, "sessionContext">;
+  readonly spaces: Pick<SpaceService, "sessionContext" | "syncInstructions">;
   readonly board: Pick<SpaceBoardService, "read" | "noticeDigest">;
   readonly getText?: ContextTextGetter;
   /** 由调用方（插件）持有，见 `createEnginePromptState`。 */
@@ -40,6 +40,9 @@ function text(getText: ContextTextGetter | undefined, id: string, fallback: () =
  * 看板通知放在输入前面，内容变了才给。单独聊和插件形式不走这里（`commands: false`）。
  */
 export async function buildEnginePrompt(sessionId: string, ports: EnginePromptPorts): Promise<EnginePrompt> {
+  // 引擎不走本机的规则链：Space 指令随这段提示给它，所以这里先重读一次指令文件（最多 64 KB）。
+  const spaceId = ports.spaces.sessionContext(sessionId)?.spaceId;
+  if (spaceId !== undefined) await ports.spaces.syncInstructions(spaceId);
   const info = ports.spaces.sessionContext(sessionId);
   if (info === undefined || info.archived) return { commands: false };
   const system = [

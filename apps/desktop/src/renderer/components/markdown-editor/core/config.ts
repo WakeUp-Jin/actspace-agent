@@ -8,7 +8,7 @@
  */
 import { history } from "@codemirror/commands";
 import { Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
-import { drawSelection, EditorView, lineNumbers } from "@codemirror/view";
+import { drawSelection, EditorView, lineNumbers, placeholder } from "@codemirror/view";
 import { search } from "@codemirror/search";
 import { callbacksFacet, changeNotifier, externalReplace, type EditorCallbacks } from "./callbacks";
 import { hostFacet, hostOf } from "./context";
@@ -33,6 +33,8 @@ export interface EditorOptions extends EditorCallbacks {
   host?: MarkdownEditorHost | null;
   /** 行号；不传就跟随模式（源码显示，预览不显示，D11）。 */
   lineNumbers?: boolean;
+  /** 文档为空时显示的一句提示；创建时定下，之后不变。 */
+  placeholder?: string;
 }
 
 const modeCompartment = new Compartment();
@@ -88,6 +90,7 @@ export function createExtensions(options: EditorOptions): Extension {
     readOnlyCompartment.of(readOnlyExtensions(options.readOnly ?? false)),
     hostCompartment.of(hostExtensions(options.host)),
     callbacksCompartment.of(callbacksFacet.of({ onChange: options.onChange, onSave: options.onSave })),
+    options.placeholder ? placeholder(options.placeholder) : [],
   ];
 }
 

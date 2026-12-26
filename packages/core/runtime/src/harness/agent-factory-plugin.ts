@@ -1,7 +1,8 @@
+import { realpathSync } from "node:fs";
 import * as nodePath from "node:path";
 import { stricter } from "./model-selection.js";
 import { serviceKey } from "@actspace/cordis-adapter";
-import { sessionAgentOwner, isLexicallyInside, BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { sessionAgentOwner, isLexicallyInside, BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService, type SpaceSessionContext } from "@actspace/shared";
 import { AUTO_REVIEW_SERVICE } from "@actspace/auto-review";
 import { reviewSessionAction } from "./review-session-action.js";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -93,6 +94,29 @@ export function composeSessionReadablePath(
   };
 }
 
+/**
+ * The coordinator keeps its Space's AGENTS.md up to date (its prompt gives it the path), and that file is outside the
+ * workspace: reading and writing this one file need no scope approval. Only the coordinator's own session of a Space
+ * that is not archived; never a delete, never another file of the Space directory, never a member or a child session.
+ */
+export function coordinatorInstructionsPath(
+  session: Pick<SessionHandle, "header">,
+  contextOf: (sessionId: string) => Pick<SpaceSessionContext, "role" | "archived" | "instructionsPath"> | undefined,
+): (canonicalPath: string, access: "read" | "write" | "delete") => boolean {
+  let known: { readonly path: string; readonly canonical: string } | undefined;
+  return (canonicalPath, access) => {
+    if (access === "delete" || session.header.lineage) return false;
+    const info = contextOf(session.header.sessionId);
+    if (info?.role !== "coordinator" || info.archived || info.instructionsPath === undefined) return false;
+    if (known?.path !== info.instructionsPath) {
+      // The file may not exist yet; the Space directory does. A link in place of the file never matches: file tools resolve it first.
+      try { known = { path: info.instructionsPath, canonical: nodePath.join(realpathSync(nodePath.dirname(info.instructionsPath)), nodePath.basename(info.instructionsPath)) }; }
+      catch { return false; }
+    }
+    return canonicalPath === known.canonical;
+  };
+}
+
 const REMOTE_HAND_PLUGIN_ID = "actspace.tool-remote-hand";
 /** The plugins whose tools start or message subagents. */
 const SUBAGENT_PLUGIN_IDS: ReadonlySet<string> = new Set(["actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code"]);
@@ -181,9 +205,11 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   const writableFor = (session: SessionHandle) => {
     const { sessionId, lineage } = session.header;
     const owner = lineage?.origin === "delegation" ? lineage.parentSessionId : sessionId;
+    const isSpaceInstructions = coordinatorInstructionsPath(session, id => getService(ctx, TOOL_SPACE_SPACE_VIEW)?.sessionContext(id));
     return (canonicalPath: string, access: "read" | "write" | "delete") =>
       getService(ctx, HOST_WRITABLE_ROOTS_SERVICE)?.has(canonicalPath, access, owner) === true ||
-      isSessionScriptPath(getService(ctx, PROCESS_HOST_PORT)?.scratch, sessionId, canonicalPath, access);
+      isSessionScriptPath(getService(ctx, PROCESS_HOST_PORT)?.scratch, sessionId, canonicalPath, access) ||
+      isSpaceInstructions(canonicalPath, access);
   };
   const limits = new WeakMap<SessionHandle, import("@actspace/shared/runtime-v2").PermissionMode>();
   const toolEnvironmentFor = (session: import("@actspace/session-persistence").SessionHandle) => {

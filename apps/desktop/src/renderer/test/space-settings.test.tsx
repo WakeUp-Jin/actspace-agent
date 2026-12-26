@@ -250,14 +250,12 @@ describe("基本：失焦自动保存", () => {
     expect(mocks.notifySpace).not.toHaveBeenCalledWith("已保存");
   });
 
-  it("说明按原样保存（不裁空白）", async () => {
+  it("基本里没有指令：它在右栏「指令」里改（按原样保存的用例在 space-instructions-panel.test.tsx）", async () => {
     const user = userEvent.setup();
     render(<BasicSection detail={detail} />);
-    const box = screen.getByLabelText("说明");
-    await user.clear(box);
-    await user.type(box, "第一行{Enter}第二行");
-    await user.tab();
-    await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { instructions: "第一行\n第二行" }));
+    await user.click(screen.getByLabelText("名字"));
+    expect(screen.queryByLabelText("说明")).toBeNull();
+    expect(screen.queryByLabelText("指令")).toBeNull();
   });
 });
 

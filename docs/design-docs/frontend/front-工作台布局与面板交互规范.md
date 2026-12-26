@@ -9,7 +9,7 @@
 - 左侧会话栏只有 `expanded / hidden` 两态，没有 icon rail。隐藏态不占宽度，由窗口 chrome 左上角按钮重开。
 - macOS 隐藏系统标题栏，左栏为系统窗口按钮留出空间。Windows 和 Linux 使用原生标题栏与窗口按钮，默认收起菜单栏。工作台左上操作组从距左边 16px 开始，macOS 保留 86px 避让原生窗口按钮。首窗尺寸与最小尺寸均受主屏可用工作区限制，避免缩放后操作区落到屏幕外。
 - SplitView 自研（`components/SplitView.tsx`），工作台面板语义不直接绑定通用 splitter 依赖。底座负责宽度、拖拽、最小宽度、折叠恢复、窗口变化后的校正；工作台层（`WorkbenchLayout.tsx`、`workbench/use-panel-layout.ts`）负责左 expanded/hidden、紧凑覆盖层、右 open/closed 和各区内容。
-- Space 标签（见[多智能体协作界面规范](../多智能体协作/front-space-V1-界面规范.md)）用同一套分栏：右栏是 Space 自己的五个面板加会话面板，窄窗口沿用下面的 880px 阈值（并排放不下才变覆盖层），没有单独的 1180 / 900 断点；Space 设置页、名册页整页替换中栏，不显示右栏。
+- Space 标签（见[多智能体协作界面规范](../多智能体协作/front-space-V1-界面规范.md)）用同一套分栏：右栏是 Space 自己的六个面板加会话面板，窄窗口沿用下面的 880px 阈值（并排放不下才变覆盖层），没有单独的 1180 / 900 断点；Space 设置页、名册页整页替换中栏，不显示右栏。
 - 面板边界只由 SplitView 画一条 1px 中性线，pane 自身不重复加边框；14px 拖拽热区透明，hover / active 只改细线对比度，分隔条要有 hover、active、focus-visible 和 separator 语义。
 
 ## 宽度

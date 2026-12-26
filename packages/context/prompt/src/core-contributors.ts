@@ -3,7 +3,7 @@ import type { AgentDescriptor } from "@actspace/agent";
 import type { SkillCatalog } from "@actspace/skill";
 import { createSelectedSkillContributor, createSkillCatalogContributor } from "./skills/contributor.js";
 import type { PromptContributor } from "./contributor.js";
-import { isGlobalInstructionId, type RuntimeInstructionSource } from "./host-context.js";
+import { isChatInstructionId, isGlobalInstructionId, type RuntimeInstructionSource } from "./host-context.js";
 
 export type CoreContributorOptions = {
   readonly scopeId: string;
@@ -56,7 +56,7 @@ export function createCoreContributors(options: CoreContributorOptions): readonl
       resolve: (input) => ({ value: scriptingFacts(scripting, input.sessionId), provenance: { contributorId: "host/scripting-facts", ownerPluginId: "@actspace/core", layer: "host", order: 15 } }),
     } satisfies PromptContributor));
   }
-  const instructions = chat ? options.instructions.filter((instruction) => isGlobalInstructionId(instruction.id)) : options.instructions;
+  const instructions = chat ? options.instructions.filter((instruction) => isChatInstructionId(instruction.id)) : options.instructions;
   for (const [index, instruction] of instructions.entries()) {
     contributors.push(Object.freeze({
       id: instruction.id,

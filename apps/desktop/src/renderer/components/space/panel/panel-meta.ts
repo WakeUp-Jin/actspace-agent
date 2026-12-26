@@ -4,7 +4,7 @@ import { hasNarrowInput } from "../roster/engine-agent";
 
 /** 右栏标签的名字。 */
 export const PANEL_LABEL: Record<PanelTabId, string> = {
-  members: "成员", board: "看板", library: "库", activity: "动态", stats: "统计",
+  members: "成员", board: "看板", library: "库", activity: "动态", stats: "统计", instructions: "指令",
   context: "上下文", subagents: "子 Agent", files: "文件",
 };
 

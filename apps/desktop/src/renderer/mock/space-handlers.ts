@@ -329,7 +329,7 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
         return store.replaceRecord(space, {
           ...(patch.memberPermission !== undefined ? { memberPermission: patch.memberPermission } : {}),
           ...(patch.name !== undefined ? { name: requireName(patch.name, "Space") } : {}),
-          ...(patch.instructions !== undefined ? { instructions: patch.instructions.trim() } : {}),
+          ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
           ...(patch.workDir !== undefined ? { workDir: patch.workDir ?? undefined } : {}),
           ...(patch.avatar !== undefined ? { avatar: patch.avatar } : {}),
           ...(patch.coordinatorModel !== undefined ? { coordinator: { ...space.record.coordinator, model: patch.coordinatorModel } } : {}),

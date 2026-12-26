@@ -38,7 +38,7 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 ## 上下文
 
-工具注册表由整套 Harness 共享。`context.source.space` 按每个请求过滤工具和补充：普通会话没有 Space 工具；系统段按角色输出，Space 名字/说明/成员列表用 version 缓存。
+工具注册表由整套 Harness 共享。`context.source.space` 按每个请求过滤工具和补充：普通会话没有 Space 工具；系统段按角色输出，Space 名字/成员列表用 version 缓存。Space 指令不在这条补充里：本机会话的由 `core/runtime` 启动层作为规则放进系统提示词；`renderSpaceContext` 拿到非空的 `instructions` 时才写出「Space 指令」一段，给服务器成员（`tool-space-remote`）和外部引擎（`engine-runner`）用。
 
 看板通知作为补充（id `space-board`）经同一个来源送进对话：同一 Space 在每个来源实例里只读一次看板文件，之后只比内存里的通知版本号。通知集合没变，文字完全相同，引擎不重复写；变了才追加新版本；压缩后引擎重挂最新一版。对话只带最新 20 条未撤回的通知，更早的用 `board_read` 查。通知全部撤回时输出一句「没有有效的通知」，而不是什么都不留。任务变化不改变通知版本号。
 

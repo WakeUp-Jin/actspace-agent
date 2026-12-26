@@ -39,6 +39,8 @@ export type PrepareRuntimePromptSourceOptions = {
 export const USER_INSTRUCTION_ID = "host/user-instructions";
 /** `<homeDir>/.agents/AGENTS.md`, the global file other Agent tools read too. */
 export const SHARED_USER_INSTRUCTION_ID = "host/shared-user-instructions";
+/** `<dataRoot>/spaces/<spaceId>/AGENTS.md`: what every member of that Space follows. Only sessions of that Space carry it. */
+export const SPACE_INSTRUCTION_ID = "host/space-instructions";
 /** `<workspaceRoot>/AGENTS.md`. Kept as it was. */
 export const WORKSPACE_INSTRUCTION_ID = "host/workspace-instructions";
 /** Every other project-chain file: the prefix plus its `/`-separated path relative to where the chain starts. */
@@ -49,7 +51,9 @@ export const RULE_CHAIN_BYTE_LIMIT = 64 * 1024;
 export const PROJECT_RULE_FILE_NAMES = Object.freeze(["AGENTS.md", "CLAUDE.md", "AGENTS.local.md", "CLAUDE.local.md"]);
 
 export function isGlobalInstructionId(id: string): boolean { return id === USER_INSTRUCTION_ID || id === SHARED_USER_INSTRUCTION_ID; }
-export function isInstructionId(id: string): boolean { return isGlobalInstructionId(id) || id === WORKSPACE_INSTRUCTION_ID || id.startsWith(PROJECT_INSTRUCTION_ID_PREFIX); }
+/** Chat sessions keep the rules that do not depend on a workspace: the global chain and the Space's own file. */
+export function isChatInstructionId(id: string): boolean { return isGlobalInstructionId(id) || id === SPACE_INSTRUCTION_ID; }
+export function isInstructionId(id: string): boolean { return isChatInstructionId(id) || id === WORKSPACE_INSTRUCTION_ID || id.startsWith(PROJECT_INSTRUCTION_ID_PREFIX); }
 
 type RuleCandidate = { readonly id: string; readonly title: string; readonly path: string };
 type ChainResult = { readonly instructions: readonly RuntimeInstructionSource[]; readonly defaults: readonly RuntimeInstructionSource[]; readonly warnings: readonly string[]; readonly notices: readonly string[] };
@@ -81,6 +85,22 @@ export async function prepareRuntimePromptSource(options: PrepareRuntimePromptSo
 export async function prepareUserPromptSource(dataRoot: string, homeDir: string = homedir()): Promise<RuntimePromptSource> {
   const chain = await readRuleChain(globalCandidates(dataRoot, homeDir));
   return Object.freeze({ instructions: chain.instructions, globalInstructions: chain.defaults, loadGlobalSkills: () => discoverSkills({ workspaceRoot: "/", roots: [], dataRoot, homeDir }), skills: new SkillCatalog(), warnings: chain.warnings, notices: chain.notices });
+}
+
+export type SpaceInstructions = { readonly path: string; readonly content: string };
+
+/**
+ * Puts a Space's instructions after the global chain and before the project chain. The Host already holds the text
+ * in memory (the Space service owns the file), so this reads nothing. Blank text, or text another rule already
+ * carries, adds no section.
+ */
+export function withSpaceInstructions(source: RuntimePromptSource, space: SpaceInstructions | undefined): RuntimePromptSource {
+  const text = space?.content.trim();
+  if (!space || !text || source.instructions.some(item => item.content.trim() === text)) return source;
+  const rule = Object.freeze({ id: SPACE_INSTRUCTION_ID, title: "Space instructions", path: space.path, content: space.content, contentDigest: digest(space.content) });
+  const global = source.instructions.filter(item => isGlobalInstructionId(item.id));
+  const project = source.instructions.filter(item => !isGlobalInstructionId(item.id));
+  return Object.freeze({ ...source, instructions: Object.freeze([...global, rule, ...project]) });
 }
 
 export function emptyRuntimePromptSource(): RuntimePromptSource {
