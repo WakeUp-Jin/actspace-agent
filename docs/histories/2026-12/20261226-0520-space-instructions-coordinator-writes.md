@@ -25,6 +25,7 @@
 - **这一个文件对协调 Agent 免工作区范围审批**（`agent-factory-plugin.ts` 的 `coordinatorInstructionsPath`）：只放行读写，不放行删除；成员、子智能体、已归档的 Space 不放行；按真实路径比较。
 - **新建 Space 弹窗去掉「指令」**（`NewSpaceDialog.tsx`）。
 - **「指令」面板**（`InstructionsPanel.tsx`、`instruction-drafts.ts`）：草稿记下它照着改的那一份（`base`）。指令变了而没在改，跟着变；有草稿就出提示条「指令已被更新，你的改动还没保存。」，带「载入最新」「保留我的」。文件超限时只读并提示。空编辑器的占位改成「所有成员都要遵守的规矩。在对话里让协调 Agent 记下来，或直接在这里写」。
+- **合进 main 后跟着改的**：main 把 Space 右栏改成了「面板可关可加、记在本机」（#281）。「指令」成了第六个 Space 面板：默认打开，能关，从「+」菜单或名字菜单的「指令」加回来（`view-store.ts` 的 `SPACE_PANELS`、`showInstructions`）。存面板列表的键升到 `actspace.space.panels.v2`：v1 那份存的时候还没有「指令」，读到时在末尾补上一次，原来关掉的面板照旧关着。六个标签在默认右栏宽度（390px）下放不下、第一个会被挤进溢出菜单，所以 Space 面板标签的左右内边距从 14/16px 收到 10/12px（`RightPanelTabStrip.tsx`）。
 - **文档**：界面规范第 4 节、第 10.6 节；`agent-space-V1-03` 第 2.1 节；概念决策新增 B18；目录布局第 5 节；上下文引擎规范；权限模型的可写目录一节；官网 Space 文档；发布记录 12-26 那一条改写。
 
 ### 🧠 Design Intent (Why)
@@ -43,10 +44,11 @@
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- **已在真实 Electron 窗口里验过**（macOS VM，`pnpm dev:log`，单独的 `ACTSPACE_HOME`，界面经 Chrome 调试端口操作）：新建弹窗只有名字、工作目录、成员；空的「指令」面板显示新占位；协调 Agent 用 `write_file` 新建、之后用 `read_file` + `edit_file` 追加，都没有审批卡，消息流里是普通的文件修改记录；那一轮停下后右栏自动出现新内容；直接问成员，它的系统提示词里有刚记的两条；面板里留着草稿时协调 Agent 再写一条，出提示条，点「载入最新」后是三条；对照步骤里让协调 Agent 写同一个 Space 目录下的 `notes.md`，照旧出审批卡。
+- **已在真实 Electron 窗口里验过**（合进 main 之后重跑的一遍；macOS VM，`pnpm dev:log`，单独的 `ACTSPACE_HOME`，界面经 Chrome 调试端口操作）：新建弹窗只有名字、工作目录、成员；空的「指令」面板显示新占位；协调 Agent 用 `write_file` 新建、之后用 `read_file` + `edit_file` 追加，都没有审批卡，消息流里是普通的文件修改记录；那一轮停下后右栏自动出现新内容；直接问成员，它的系统提示词里有刚记的两条；面板里留着草稿时协调 Agent 再写一条，出提示条，点「载入最新」后是三条；对照步骤里让协调 Agent 写同一个 Space 目录下的 `notes.md`，照旧出审批卡；关掉「指令」标签后从名字菜单的「指令」加回来；390px 宽的右栏里六个标签都在，没有溢出菜单。
 - **未验证：真实模型会不会在合适的时候记。** 验收用的是本机假模型：只有用户消息里出现「写进 Space 指令：……」时才按固定脚本调工具。「用户没明说、但定下了长期规矩时主动记」「不把一次性的要求记进去」「去重、不整份重写」这些全靠提示词，没有用真实模型试过，也没有评测。
 - **未验证**：「保留我的」之后保存、文件超过 64 KB 的只读提示、带着草稿切走再回来的提示，只有 renderer 单测，没有在窗口里走。服务器成员和外部引擎成员拿到新内容只有单测。
 - **未验证**：深色主题下的提示条。用的是已有的 `bg-warning-soft` / `text-on-warning`，`check:frontend-theme` 通过，没有截图看。
+- **需要维护者看一眼**：Space 面板标签的内边距是 #281 刚调过的，这次为了放下第六个又收了 4px。悬停时的关闭按钮离文字更近了（没有压住字）。
 - **遗留**：直接改文件（不经协调 Agent、不经界面）后，右栏要等下一次有成员干活或重新打开这个 Space 才会变，没有文件监听。
 - **遗留**：成员在完全访问权限下仍然能改这个文件（见上面的设计取舍）。
 - **遗留**：官网截图 `home/space-team.png` 还是上一篇 history 里记的旧图。
@@ -73,6 +75,13 @@
 - `apps/desktop/src/renderer/components/space/model/instruction-drafts.ts`
 - `apps/desktop/src/renderer/test/space-instructions-panel.test.tsx`
 - `apps/desktop/src/renderer/test/space-dialogs.test.tsx`
+- `apps/desktop/src/renderer/components/space/model/view-store.ts`
+- `apps/desktop/src/renderer/components/space/SpaceRightPanel.tsx`
+- `apps/desktop/src/renderer/components/space/panel/panel-meta.ts`、`panel-kind-icons.tsx`、`SpaceObjectMenu.tsx`
+- `apps/desktop/src/renderer/components/right-panel/RightPanelTabStrip.tsx`
+- `apps/desktop/src/renderer/test/space-model-view-store.test.ts`、`space-right-panel.test.tsx`、`composer-engine.test.tsx`
+- `docs/design-docs/frontend/front-右侧面板与文件渲染规范.md`、`front-工作台布局与面板交互规范.md`
+- `docs/design-docs/多智能体协作/front-space-统计.md`
 - `docs/design-docs/多智能体协作/front-space-V1-界面规范.md`
 - `docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md`
 - `docs/design-docs/多智能体协作/agent-space-概念决策.md`
