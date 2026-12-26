@@ -185,21 +185,63 @@ export type StableMessages = {
   readonly list: MessageBlock[];
   /** 这一帧还没落盘的块，下一帧拿来比。 */
   readonly live: ReadonlyMap<string, MessageBlock>;
+  /** 上一次的输入，和 `list` 一一对应。 */
+  readonly source: readonly MessageBlock[];
 };
-export const EMPTY_STABLE: StableMessages = { list: [], live: new Map() };
+export const EMPTY_STABLE: StableMessages = { list: [], live: new Map(), source: [] };
 
-/** 流式时还没落盘的块每一帧都是新对象（`createdAt` 也跟着变）：内容没变的沿用上一帧的那个。 */
+/** 上一次结果里落盘的块：事件 id → 块（同一个 id 出现两次的不认），key → 用着它的事件 id。 */
+function settledBlocks(list: readonly MessageBlock[]) {
+  const byId = new Map<string, MessageBlock | null>();
+  const owner = new Map<string, string>();
+  for (const block of list) {
+    if (block.sourceSeq === undefined || block.renderKey === undefined) continue;
+    byId.set(block.id, byId.has(block.id) ? null : block);
+    owner.set(block.renderKey, block.id);
+  }
+  return { byId, owner };
+}
+
+/**
+ * 让块在两次渲染之间保持同一个对象、同一个 key。
+ *
+ * - 流式时还没落盘的块每一帧都是新对象（`createdAt` 也跟着变）：内容没变的沿用上一帧的那个。
+ * - 落盘的块，回复和思考的 `renderKey` 是「这一轮里第几段」，从已加载的窗口开头数。最前面的一轮只读到后半截时，
+ *   往前补一页，这一轮已经画着的每一段序号都往后挪，key 跟着变，回复整段卸掉重挂、Markdown 重新解析一遍。
+ *   所以一个事件第一次出现时用的 key 一直用下去；新补进来的块如果和它撞了 key，新块换一个。
+ *   只在窗口开头变了（补了页）的那一次才按事件 id 查，平时每个块只比一次引用。
+ */
 export function stableMessages(previous: StableMessages, messages: readonly MessageBlock[]): StableMessages {
   const live = new Map<string, MessageBlock>();
-  const list = messages.map((message) => {
-    if (message.sourceSeq !== undefined) return message;
+  const prepended = previous.source.length > 0 && messages[0] !== previous.source[0];
+  let settled: ReturnType<typeof settledBlocks> | undefined;
+  const list = messages.map((message, index) => {
+    if (message.sourceSeq !== undefined) {
+      const was = previous.source[index];
+      if (message === was) return previous.list[index] as MessageBlock;
+      if (message.renderKey === undefined) return message;
+      if (!prepended) {
+        // 同一个位置、同一个事件，只是对象换了（比如用量挪到了后一段回复上）：上次给它留的 key 接着用。
+        const kept = previous.list[index];
+        return was?.sourceSeq !== undefined && was.id === message.id && kept?.renderKey !== undefined && kept.renderKey !== message.renderKey
+          ? { ...message, renderKey: kept.renderKey } : message;
+      }
+      settled ??= settledBlocks(previous.list);
+      const before = settled.byId.get(message.id);
+      if (before) {
+        if (before.renderKey === message.renderKey) return message;
+        return sameShallow(before, message, "renderKey") ? before : { ...message, renderKey: before.renderKey };
+      }
+      const taken = settled.owner.get(message.renderKey);
+      return taken !== undefined && taken !== message.id ? { ...message, renderKey: `${message.renderKey}@${message.id}` } : message;
+    }
     const key = message.renderKey ?? message.id;
     const before = previous.live.get(key);
     const kept = before && sameShallow(before, message, "createdAt") ? before : message;
     live.set(key, kept);
     return kept;
   });
-  return { list, live };
+  return { list, live, source: messages };
 }
 
 const todoOf = (turn: ConversationTurn) => turn.messages.findLast((message) => message.kind === "todo");
@@ -676,6 +718,7 @@ const mountChars = (item: ViewItem): number => (item.kind === "report" ? item.me
 function stepBack(items: readonly ViewItem[], from: number, turns: number, limit: number): number {
   const floor = Math.max(0, from - limit);
   const seen: string[] = [];
+  let chars = 0;
   let index = from;
   while (index > floor) {
     const item = items[index - 1] as ViewItem;
@@ -684,6 +727,7 @@ function stepBack(items: readonly ViewItem[], from: number, turns: number, limit
       if (seen.length === turns || (seen.length > 0 && chars >= MOUNT_CHARS)) break;
       seen.push(turn);
     }
+    chars += mountChars(item);
     index -= 1;
   }
   return index;
@@ -719,10 +763,8 @@ export function dividerText(at: string, now: number = Date.now()): string {
   const time = Date.parse(at);
   if (!Number.isFinite(time)) return "";
   const date = new Date(time);
-  let chars = 0;
   const clock = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
   if (sameDay(time, now)) return `今天 ${clock}`;
   if (sameDay(time, now - 86_400_000)) return `昨天 ${clock}`;
   return `${date.getMonth() + 1}月${date.getDate()}日 ${clock}`;
 }
-    chars += mountChars(item);

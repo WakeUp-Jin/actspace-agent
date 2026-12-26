@@ -353,3 +353,47 @@ describe("时间分隔和定位", () => {
 
   function mails(...seconds: number[]) { return seconds.map((s) => mail(`m${s}`, s)); }
 });
+
+describe("块在两次渲染之间保持同一个 key", () => {
+  // 落盘的回复、思考的 renderKey 是「这一轮里第几段」，从已加载的窗口开头数：往前补一页，已经画着的那几段序号都往后挪。
+  const settled = (id: string, seq: number, index: number, content = "话"): MessageBlock =>
+    ({ kind: "assistant", id, renderKey: `turn:r1:assistant:${index}`, sourceSeq: seq, content, createdAt: at(seq) }) as MessageBlock;
+  const keys = (list: readonly MessageBlock[]) => list.map((message) => message.renderKey);
+
+  it("往前补一页后，已经在的块 key 不变、对象不变；新补进来的块撞了 key 就换一个", () => {
+    const first = stableMessages(EMPTY_STABLE, [settled("e5", 5, 0, "回复"), settled("e7", 7, 1, "结尾")]);
+    expect(keys(first.list)).toEqual(["turn:r1:assistant:0", "turn:r1:assistant:1"]);
+    // 补进这一轮更早的两段：原来的两段现在是第 2、3 段。
+    const second = stableMessages(first, [settled("e1", 1, 0), settled("e3", 3, 1), settled("e5", 5, 2, "回复"), settled("e7", 7, 3, "结尾")]);
+    expect(keys(second.list)).toEqual(["turn:r1:assistant:0@e1", "turn:r1:assistant:1@e3", "turn:r1:assistant:0", "turn:r1:assistant:1"]);
+    expect(second.list[2]).toBe(first.list[0]);
+    expect(second.list[3]).toBe(first.list[1]);
+    expect(new Set(keys(second.list)).size).toBe(4);
+    // 再补一页：四段都保持上一次的 key。
+    const third = stableMessages(second, [settled("e0", 0, 0), settled("e1", 1, 1), settled("e3", 3, 2), settled("e5", 5, 3, "回复"), settled("e7", 7, 4, "结尾")]);
+    expect(keys(third.list).slice(1)).toEqual(keys(second.list));
+    expect(new Set(keys(third.list)).size).toBe(5);
+    expect(third.list.slice(1)).toEqual(second.list);
+    expect(third.list[3]).toBe(first.list[0]);
+  });
+
+  it("同一个位置的块换了对象（内容变了）：留给它的 key 接着用", () => {
+    const first = stableMessages(EMPTY_STABLE, [settled("e5", 5, 0)]);
+    const second = stableMessages(first, [settled("e1", 1, 0), settled("e5", 5, 1)]);
+    const e1 = second.source[0] as MessageBlock;
+    const third = stableMessages(second, [e1, settled("e5", 5, 1, "改过的话")]);
+    expect(keys(third.list)).toEqual(["turn:r1:assistant:0@e1", "turn:r1:assistant:0"]);
+    expect((third.list[1] as { content: string }).content).toBe("改过的话");
+  });
+
+  it("窗口开头没变时不按 id 查：输入没变的块原样返回，只比引用", () => {
+    const blocks = Array.from({ length: 2000 }, (_, index) => settled(`e${index}`, index, index));
+    const first = stableMessages(EMPTY_STABLE, blocks);
+    let reads = 0;
+    const watched = blocks.map((block) => new Proxy(block, { get(target, key, receiver) { reads += 1; return Reflect.get(target, key, receiver); } }));
+    const second = stableMessages({ ...first, source: watched }, watched);
+    // 每个块只读一次 `sourceSeq`，不读 id、不读 key。
+    expect(reads).toBe(watched.length);
+    expect(second.list).toEqual(first.list);
+  });
+});
