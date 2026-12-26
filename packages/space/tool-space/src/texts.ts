@@ -44,7 +44,7 @@ export const DRAFTS = {
   serverMember:
     "你运行在服务器上，看不到电脑上的文件。要把服务器上的文件交给电脑，用 send_file；协调 Agent 会把电脑上的文件发到你的工作区里。",
   worker: [
-    "你是这个 Space 的一名成员，不是负责人。Space 的名字、说明和成员名单在对话里。",
+    "你是这个 Space 的一名成员，不是负责人。Space 的名字和成员名单在对话里。",
     "",
     "- 协调 Agent 派给你的任务带编号（T1、T2……），也记在看板上。开始做就用 board_update 把它的 status 改成 in-progress（进行中）；做完改成 done（做完），note 写一句结果；做不下去改成 blocked（卡住），note 写原因。你只能改派给自己的任务，只能改 status 和 note。",
     "- 你每做完一轮，系统会自动把结果通知协调 Agent，不用另外汇报。",
