@@ -31,7 +31,7 @@ export function ArchivedSpacesSection() {
       {archived.map((space) => {
         const restoring = restoringId === space.id;
         return (
-          <div key={space.id} className="flex min-h-[52px] items-center justify-between gap-4 px-4 py-2.5" data-space-id={space.id}>
+          <div key={space.id} className="flex min-h-12 items-center justify-between gap-4 py-2" data-space-id={space.id}>
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <SpaceAvatar avatar={space.avatar} size={22} />
               <div className="min-w-0 flex-1">

@@ -316,19 +316,7 @@ svg {
   }
 }
 
-/* 撤销移除、刚添加的模型卡片：描边亮一下再退回。 */
-@keyframes settings-card-flash {
-  from {
-    border-color: var(--act-color-operational);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--act-color-operational) 24%, transparent);
-  }
-
-  to {
-    box-shadow: 0 0 0 3px transparent;
-  }
-}
-
-/* 从别的页跳过来定位到的设置行：底色亮一下再退回。 */
+/* 从别的页跳过来定位到的设置行、撤销移除或刚添加的模型行：底色亮一下再退回。 */
 @keyframes settings-row-flash {
   0%, 40% {
     background: color-mix(in srgb, var(--act-color-operational) 12%, transparent);

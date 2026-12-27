@@ -7,7 +7,7 @@ import type {
   EvolutionDatasetSource,
 } from "@actspace/shared";
 
-/** 设置 › 自进化 里「评估环境」的纯逻辑：每家的固定信息、卡片底部显示什么、点卡片做什么、连接表单变成入参。不碰 React。 */
+/** 设置 › 自进化 里「评估环境」的纯逻辑：每家的固定信息、每行右边显示什么、点一行做什么、连接表单变成入参。不碰 React。 */
 
 export type EvaluationFieldId = "tokenId" | "tokenSecret" | "apiKey" | "apiUrl";
 
@@ -55,12 +55,12 @@ export const ENVIRONMENT_NAME: Readonly<Record<EvaluationPlace, string>> = {
 
 export const ENVIRONMENT_ORDER: readonly EvaluationPlace[] = ["local", "modal", "daytona"];
 
-/** 卡片底部：一段文字（可带红色）加可选的一个按钮。 */
-export type CardFoot =
+/** 一行的右边：一段文字（可带红色）加可选的一个按钮。 */
+export type EnvironmentFoot =
   | { readonly kind: "text"; readonly text: string; readonly tone: "muted" | "danger"; readonly mono?: boolean; readonly action?: "recheck" | "manage" }
   | { readonly kind: "connect"; readonly disabled: boolean };
 
-export function cardFoot(place: EvaluationPlace, status: EvaluationEnvironmentStatus | null): CardFoot {
+export function environmentFoot(place: EvaluationPlace, status: EvaluationEnvironmentStatus | null): EnvironmentFoot {
   if (place === "local") {
     if (!status) return { kind: "text", text: "正在检查…", tone: "muted" };
     if (status.local.ok) return { kind: "text", text: "已就绪", tone: "muted" };
@@ -71,8 +71,8 @@ export function cardFoot(place: EvaluationPlace, status: EvaluationEnvironmentSt
   return { kind: "text", text: provider.label ?? "", tone: "muted", mono: true, action: "manage" };
 }
 
-/** 点卡片：本机、已连接的云端直接选中；没连接的云端 Harbor 装好了才打开连接弹窗，否则不响应。 */
-export function cardAction(place: EvaluationPlace, status: EvaluationEnvironmentStatus | null): "select" | "open-dialog" | "none" {
+/** 点一行：本机、已连接的云端直接选中；没连接的云端 Harbor 装好了才打开连接弹窗，否则不响应。 */
+export function environmentAction(place: EvaluationPlace, status: EvaluationEnvironmentStatus | null): "select" | "open-dialog" | "none" {
   if (place === "local") return "select";
   if (status?.[place].connected) return "select";
   return status?.harbor.state === "installed" ? "open-dialog" : "none";

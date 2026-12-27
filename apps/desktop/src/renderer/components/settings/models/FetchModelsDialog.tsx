@@ -32,6 +32,7 @@ export function FetchModelsDialog({ label, probe, onClose, onAdd, returnFocus }:
   const allOn = pickable.length > 0 && pickable.every((model) => picked.has(model.apiModel));
   const count = picked.size;
   const total = probe.models.length;
+  const allAdded = total > 0 && probe.models.every((model) => model.added);
 
   const toggle = (apiModel: string) => setPicked((current) => {
     const next = new Set(current);
@@ -94,8 +95,8 @@ export function FetchModelsDialog({ label, probe, onClose, onAdd, returnFocus }:
               >
                 <CheckMark checked={on} muted={model.added} />
                 <FamilyMark model={model} />
-                <span className={cn("whitespace-nowrap text-act-sm font-medium", model.added ? "text-text-faint" : "text-text-main")}>{model.effective.label}</span>
-                {model.effective.label !== model.apiModel ? <span className="min-w-0 truncate font-mono text-act-xxs text-text-faint">{model.apiModel}</span> : null}
+                <span title={model.effective.label} className={cn("min-w-0 truncate text-act-sm", model.added ? "text-text-faint" : "text-text-main")}>{model.effective.label}</span>
+                {model.effective.label !== model.apiModel ? <span className="min-w-0 shrink-[999] truncate font-mono text-act-xxs text-text-faint">{model.apiModel}</span> : null}
                 <span className="flex-1" />
                 {model.added
                   ? <span className="whitespace-nowrap text-act-xxs text-text-faint">已添加</span>
@@ -107,7 +108,7 @@ export function FetchModelsDialog({ label, probe, onClose, onAdd, returnFocus }:
           )}
         </div>
         <div className="flex items-center gap-2 border-t border-line/60 px-5 py-3">
-          <span className="flex-1 text-act-xs text-text-faint">{count > 0 ? `已选 ${count} 个` : "还没选"}</span>
+          <span className="flex-1 text-act-xs text-text-faint">{count > 0 ? `已选 ${count} 个` : allAdded ? "列表里的模型都已添加" : "还没选"}</span>
           <Button variant="ghost" onClick={onClose}>取消</Button>
           <Button variant="primary" busy={busy} disabled={count === 0 || busy} onClick={() => void add()}>{count > 0 ? `添加 ${count} 个` : "添加所选"}</Button>
         </div>

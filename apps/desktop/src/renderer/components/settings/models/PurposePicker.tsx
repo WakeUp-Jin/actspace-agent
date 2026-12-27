@@ -87,17 +87,17 @@ export function PurposePicker({
           type="button"
           aria-label={`${purpose.label}模型`}
           className={cn(
-            "inline-flex h-7 max-w-[320px] items-center gap-1.5 whitespace-nowrap rounded-act-md pl-2.5 pr-2 text-act-sm transition-colors hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30 data-[state=open]:bg-hover-overlay max-[600px]:max-w-full",
+            "-mr-2 inline-flex h-7 max-w-[320px] items-center gap-1.5 whitespace-nowrap rounded-act-sm px-2 text-act-sm transition-colors hover:bg-hover-overlay focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring data-[state=open]:bg-hover-overlay max-[600px]:max-w-[56vw]",
             summary?.missing ? "text-on-danger" : "text-text-main",
           )}
         >
           {summary ? (
             <>
               <span className="min-w-0 truncate">{summary.label}</span>
-              {summary.level && !purpose.noThinking ? <span className="text-text-muted">· {summary.level}</span> : null}
+              {summary.level && !purpose.noThinking ? <span className="text-text-faint">· {summary.level}</span> : null}
             </>
           ) : <span className="text-text-faint">{followLabel}</span>}
-          <ChevronDown size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />
+          <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-text-subtle" />
         </button>
       </PopoverTrigger>
       {open ? (

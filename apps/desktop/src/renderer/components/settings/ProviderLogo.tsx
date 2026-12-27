@@ -34,15 +34,17 @@ const MARKS: Partial<Record<ProviderLogoKey, { src: string; monochrome?: boolean
   opencode: { src: opencode, monochrome: true },
 };
 
-/** size：md 36px（默认）、sm 32px、xs 24px（模型行的家族 mark）。 */
-export function ProviderLogo({ provider, logoKey, compact = false, size }: { provider?: LlmProviderId; logoKey?: ProviderLogoKey; compact?: boolean; size?: "xs" | "sm" | "md" }) {
+/** size：md 36px（默认）、sm 32px、xs 24px；mark 是 16px 不带底色的家族标识，放在模型表的行首。 */
+export function ProviderLogo({ provider, logoKey, compact = false, size }: { provider?: LlmProviderId; logoKey?: ProviderLogoKey; compact?: boolean; size?: "mark" | "xs" | "sm" | "md" }) {
   const key = logoKey ?? PROVIDER_DEFINITIONS.find((item) => item.id === provider)?.logoKey ?? "generic";
   const mark = MARKS[key];
   const resolved = size ?? (compact ? "sm" : "md");
-  const box = resolved === "xs" ? "h-6 w-6 rounded-act-sm" : resolved === "sm" ? "h-8 w-8 rounded-act-md" : "h-9 w-9 rounded-act-md";
-  const glyph = resolved === "xs" ? "h-3.5 w-3.5" : "h-5 w-5";
+  const box = resolved === "mark" ? "h-4 w-4"
+    : resolved === "xs" ? "h-6 w-6 rounded-act-sm bg-surface-subtle"
+      : resolved === "sm" ? "h-8 w-8 rounded-act-md bg-surface-subtle" : "h-9 w-9 rounded-act-md bg-surface-subtle";
+  const glyph = resolved === "mark" || resolved === "xs" ? "h-3.5 w-3.5" : "h-5 w-5";
   return (
-    <span data-provider-logo={mark ? key : "generic"} className={cn("grid shrink-0 place-items-center bg-surface-subtle", box)} aria-hidden="true">
+    <span data-provider-logo={mark ? key : "generic"} className={cn("grid shrink-0 place-items-center", box)} aria-hidden="true">
       {mark ? mark.monochrome ? (
         <span className={cn("block", glyph, "bg-text-main")} style={{ maskImage: `url("${mark.src}")`, WebkitMaskImage: `url("${mark.src}")`, maskSize: "contain", maskRepeat: "no-repeat", maskPosition: "center" }} />
       ) : <img src={mark.src} alt="" className={glyph} /> : (

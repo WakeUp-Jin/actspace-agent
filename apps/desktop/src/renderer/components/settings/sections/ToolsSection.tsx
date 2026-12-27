@@ -49,7 +49,7 @@ function ComputerUseGrants() {
   );
 }
 
-/** 图片分析行的说明：「模型 › 用途 › 看图」当前的模型；没单独选时是跟随会话默认。 */
+/** 图片分析行的说明：「模型 › 默认模型 › 看图」当前的模型；没单独选时是跟随会话默认。 */
 function useVisionModelLabel(): string | null {
   const [view, setView] = useState<ModelConnectionsView | null>(null);
   useEffect(() => {

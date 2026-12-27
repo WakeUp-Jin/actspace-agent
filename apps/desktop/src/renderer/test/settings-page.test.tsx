@@ -704,8 +704,8 @@ describe("SettingsPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "模型" }));
     expect(await screen.findByRole("heading", { name: "模型", level: 2 })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "用途", level: 3 })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "模型连接", level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "默认模型", level: 3 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "连接", level: 3 })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "联网搜索", level: 3 })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: /^DeepSeek/ }));
     expect(await screen.findByRole("button", { name: "删除" })).toBeInTheDocument();
@@ -719,7 +719,7 @@ describe("SettingsPage", () => {
     expect(screen.getByText("智谱 Web Search")).toBeInTheDocument();
     // 通用页不再选模型，只留去「模型」的入口。
     await userEvent.click(screen.getByRole("button", { name: "通用" }));
-    await userEvent.click(await screen.findByRole("button", { name: "前往模型设置用途模型" }));
+    await userEvent.click(await screen.findByRole("button", { name: "前往模型设置默认模型" }));
     expect(await screen.findByRole("heading", { name: "模型", level: 2 })).toBeInTheDocument();
   });
   it("keeps one page h2 and uses h3 for settings groups", async () => {
@@ -739,7 +739,7 @@ describe("SettingsPage", () => {
     await assertHeadingContract("通用", "通用", ["个人偏好", "Agent 指令", "模型与生成", "快捷键"]);
     expect(within(main).queryByRole("heading", { name: "媒体" })).not.toBeInTheDocument();
     expect(within(main).queryByRole("heading", { name: "语音播放" })).not.toBeInTheDocument();
-    await assertHeadingContract("模型", "模型", ["用途", "模型连接"]);
+    await assertHeadingContract("模型", "模型", ["默认模型", "连接"]);
     await assertHeadingContract("搜索与网页读取", "搜索与网页读取", ["搜索通道", "网页读取"]);
     await assertHeadingContract("工具", "工具", ["媒体", "代码库", "终端", "显示"]);
     await assertHeadingContract("外观", "外观", ["主题", "强调色", "字体与字号", "精灵"]);

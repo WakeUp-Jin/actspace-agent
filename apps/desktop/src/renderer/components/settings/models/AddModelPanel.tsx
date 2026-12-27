@@ -3,16 +3,14 @@ import { Check } from "lucide-react";
 import type { ConnectionModelInput, ModelOverrides, ModelPreviewResult } from "@actspace/shared";
 import { modelConnectionsApi } from "../../../api/model-connections";
 import { Button } from "../../ui/Button";
-import { cn } from "../../ui/cn";
 import { SettingsInput } from "../SettingsPrimitives";
-import { ModelFields, type FieldsChange } from "./model-fields";
-import { CARD_FRAME, MoreToggle } from "./ModelCard";
+import { ModelProps, type FieldsChange } from "./ModelProps";
 import { withOverride } from "./model-view";
 
 /**
- * 手动添加：一张草稿卡片。填模型 ID（显示名称可选），边输入边预览：
+ * 按 ID 添加模型：在模型表最后一行就地展开。填模型 ID（显示名称可选），边输入边预览：
  * 目录里能精确认出的直接填好；只是变体的按最接近的目录模型填（自动沿用，不对可以改）；认不出的留空让用户填。
- * 字段和模型卡片是同一套，改动只留在草稿里，点「添加」才写进连接。回车添加，Esc 取消。
+ * 属性和展开的模型行是同一套，改动只留在草稿里，点「添加」才写进连接。回车添加，Esc 取消。
  */
 export function AddModelPanel({ connectionId, relay, onAdd, onCancel }: { connectionId: string; relay: boolean; onAdd: (model: ConnectionModelInput) => Promise<boolean>; onCancel: () => void }) {
   const [apiModel, setApiModel] = useState("");
@@ -21,7 +19,6 @@ export function AddModelPanel({ connectionId, relay, onAdd, onCancel }: { connec
   // 用户点了「不是它」：这个 ID 不再自动沿用相近的目录模型。
   const [noAlias, setNoAlias] = useState(false);
   const [preview, setPreview] = useState<ModelPreviewResult | null>(null);
-  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const id = apiModel.trim();
@@ -82,26 +79,24 @@ export function AddModelPanel({ connectionId, relay, onAdd, onCancel }: { connec
       );
     } else if (effective.catalog?.exact) {
       fill = <p className="flex items-center gap-1.5 text-operational"><Check size={13} aria-hidden="true" />认出来了：{effective.catalog.name}</p>;
-    } else fill = <p>没认出来：填上上下文和价格，用量和费用才算得准</p>;
+    } else fill = <p>目录里没有这个模型。上下文长度决定何时自动压缩，建议填上。</p>;
   }
 
   return (
-    <div className={cn(CARD_FRAME, "border-line-strong")} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
-      <div className="flex gap-1.5 max-[600px]:flex-col">
-        <SettingsInput width="full" mono autoFocus value={apiModel} onChange={(event) => changeId(event.target.value)} onKeyDown={enter} placeholder="模型 ID" aria-label="模型 ID" className="h-[34px] flex-[1.4]" />
-        <SettingsInput width="full" value={label} onChange={(event) => setLabel(event.target.value)} onKeyDown={enter} placeholder="显示名称（可选）" aria-label="显示名称" className="h-[34px] flex-1" />
+    <div className="py-3" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
+      <div className="flex gap-2 max-[600px]:flex-col">
+        <SettingsInput width="full" mono autoFocus value={apiModel} onChange={(event) => changeId(event.target.value)} onKeyDown={enter} placeholder="模型 ID" aria-label="模型 ID" className="flex-[1.4]" />
+        <SettingsInput width="full" value={label} onChange={(event) => setLabel(event.target.value)} onKeyDown={enter} placeholder="显示名称（可选）" aria-label="显示名称" className="flex-1" />
       </div>
-      {fill ? <div className="px-1 pt-2 text-act-xs text-text-faint">{fill}</div> : null}
+      {fill ? <div className="pt-2 text-act-xs text-text-faint">{fill}</div> : null}
       {ready && effective ? (
-        <div className="px-1.5 pt-2.5">
-          <ModelFields relay={relay} effective={effective} more={more} hideLabel onChange={change} />
+        <div className="pt-2">
+          <ModelProps relay={relay} effective={effective} hideLabel onChange={change} />
         </div>
       ) : null}
-      <div className="mt-2.5 flex items-center gap-2 px-1.5 pb-0.5">
-        {ready ? <MoreToggle more={more} onClick={() => setMore((value) => !value)} /> : null}
-        <span className="flex-1" />
-        <Button variant="ghost" size="xs" onClick={onCancel}>取消</Button>
-        <Button variant="primary" size="xs" busy={busy} disabled={!ready || busy} onClick={() => void submit()}>添加</Button>
+      <div className="mt-2 flex items-center justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>取消</Button>
+        <Button variant="primary" busy={busy} disabled={!ready || busy} onClick={() => void submit()}>添加</Button>
       </div>
     </div>
   );

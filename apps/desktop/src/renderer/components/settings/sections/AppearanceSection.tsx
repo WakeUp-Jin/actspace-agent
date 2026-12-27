@@ -185,7 +185,7 @@ export function AppearanceSection() {
           title="界面字体"
           control={
             <SettingsSelect
-              size="sm"
+              quiet
               value={prefs.uiFontId}
               options={UI_FONT_OPTIONS}
               onChange={(value) => update({ uiFontId: value as UiFontId })}
@@ -212,7 +212,7 @@ export function AppearanceSection() {
           title="代码字体"
           control={
             <SettingsSelect
-              size="sm"
+              quiet
               value={prefs.codeFontId}
               options={CODE_FONT_OPTIONS}
               onChange={(value) => update({ codeFontId: value as CodeFontId })}
@@ -235,7 +235,7 @@ export function AppearanceSection() {
             />
           }
         />
-        <div aria-label="字体预览" className="px-4 py-4">
+        <div aria-label="字体预览" className="py-4">
           <p className="leading-relaxed text-text-main" style={{ fontSize: prefs.uiFontSize }}>
             让想法清晰呈现。The quick brown fox jumps over the lazy dog. 0123456789
           </p>

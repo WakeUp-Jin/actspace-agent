@@ -96,7 +96,7 @@ describe("Agent 服务器列表", () => {
     expect(within(row("ubuntu-dev")).queryByRole("button", { name: "重新连接" })).not.toBeInTheDocument();
   });
 
-  it("移除先弹一条红色确认条（取消 / 移除），确认后才走 hosts.remove", async () => {
+  it("移除先在行下出一行确认（取消 / 移除），确认后才走 hosts.remove", async () => {
     const user = userEvent.setup();
     const remove = vi.fn(async () => undefined);
     await renderPage({ "hosts.remove": remove });
@@ -152,7 +152,8 @@ describe("添加服务器", () => {
     expect(connect).toBeEnabled();
     await user.click(connect);
     // mock 的 addByCode 把它当手加进来：结果行写主机名、角色和工具数，列表里也多一行。
-    const resultHeading = await screen.findByText("已连接");
+    // 列表里已连接的服务器副行也写「已连接」，这里只要「添加服务器」表单里的那一个。
+    const resultHeading = (await screen.findAllByText("已连接")).find((node) => node.closest("form"))!;
     const result = within(resultHeading.closest("div")!.parentElement!);
     expect(result.getByText("192.168.1.20")).toBeInTheDocument();
     expect(result.getByText("手")).toBeInTheDocument();

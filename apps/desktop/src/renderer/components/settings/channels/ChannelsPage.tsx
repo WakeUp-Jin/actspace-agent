@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Info } from "lucide-react";
 import type { ChannelView, SourceDefinition, SpaceSummary } from "@actspace/shared";
 import { listChannels, listSubscriptionSources } from "../../../api/subscriptions";
 import { useAsyncLoad } from "../../../hooks/use-async-load";
@@ -153,10 +152,7 @@ export function ChannelsPage({ entry, onEntryHandled }: { entry?: ChannelEntry |
               ));
             })}
           </SettingGroup>
-          <p className="flex items-start gap-2 rounded-act-md bg-surface-subtle px-3 py-2.5 text-act-xs leading-relaxed text-text-muted">
-            <Info size={14} aria-hidden="true" className="mt-px shrink-0 text-text-faint" />
-            <span>定时和 Webhook 是某个 Space 自己的事，在那个 Space 的「设置 › 订阅」里建。</span>
-          </p>
+          <p className="text-act-xs leading-relaxed text-text-faint">定时和 Webhook 是某个 Space 自己的事，在那个 Space 的「设置 › 订阅」里建。</p>
         </>
       ) : null}
     </PageShell>

@@ -14,7 +14,7 @@ export function HostModelSteps({ progress, tickMs }: { progress: HostModelProgre
   const running = progress.state === "running";
   const stopped = progress.state === "failed" || progress.state === "manual";
   return (
-    <ol aria-label="修改步骤" className="space-y-2 text-act-sm">
+    <ol aria-label="修改步骤" className="max-w-72 space-y-2 text-act-sm">
       {STEPS.map((step, index) => {
         const done = index < current || progress.state === "completed";
         const active = index === current && running;

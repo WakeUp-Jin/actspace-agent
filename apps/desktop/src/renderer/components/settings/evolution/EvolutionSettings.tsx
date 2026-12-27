@@ -4,12 +4,12 @@ import { Button } from "../../ui/Button";
 import { Switch } from "../../ui/Switch";
 import { SettingGroup, SettingRow, SettingsInput } from "../SettingsPrimitives";
 import { DatasetGroup } from "./DatasetGroup";
-import { EnvironmentCards } from "./EnvironmentCards";
+import { EnvironmentRows } from "./EnvironmentRows";
 import { EnvironmentKeyDialog } from "./EnvironmentKeyDialog";
 import { HarborGroup } from "./HarborGroup";
 import { useEvolutionSettings } from "./use-evolution-settings";
 
-/** 设置 › 自进化：定时运行、评估环境、评估（V2-03 §3.7）。 */
+/** 设置 › 自进化：定时运行、评估环境、评估、数据集（V2-03 §3.7）。 */
 export function EvolutionSettings() {
   const state = useEvolutionSettings();
   const { settings, status, loadError, saveError } = state;
@@ -19,7 +19,7 @@ export function EvolutionSettings() {
 
   if (loadError) {
     return (
-      <div role="alert" className="flex items-center gap-3 text-act-sm text-danger">
+      <div role="alert" className="flex items-center gap-3 text-act-sm text-on-danger">
         <span>{loadError}</span>
         <Button variant="secondary" size="xs" onClick={state.load}>重试</Button>
       </div>
@@ -30,7 +30,7 @@ export function EvolutionSettings() {
   const timeValue = time && time.source === settings.schedule.time ? time.value : settings.schedule.time;
   return (
     <>
-      {saveError ? <p role="alert" className="text-act-xs text-danger">{saveError}</p> : null}
+      {saveError ? <p role="alert" className="text-act-xs leading-relaxed text-on-danger">{saveError}</p> : null}
       <SettingGroup title="定时运行" headingLevel={3}>
         <SettingRow
           title="每天自动运行"
@@ -42,6 +42,7 @@ export function EvolutionSettings() {
           control={
             <SettingsInput
               type="time"
+              quiet
               width="sm"
               aria-label="运行时间"
               disabled={!settings.schedule.enabled}
@@ -55,17 +56,18 @@ export function EvolutionSettings() {
         />
       </SettingGroup>
 
-      <section className="flex min-w-0 flex-col gap-2.5">
-        <h3 className="px-0.5 text-act-sm font-semibold text-text-main">评估环境</h3>
-        <HarborGroup status={status} onStatus={state.applyStatus} />
-        <EnvironmentCards
-          place={settings.evaluation.place}
-          status={status}
-          onSelect={(place) => void state.update({ evaluation: { place } })}
-          onOpenDialog={(provider, node) => { trigger.current = node; setDialog(provider); }}
-          onRecheck={() => void state.refreshStatus()}
-        />
-      </section>
+      <SettingGroup title="评估环境" headingLevel={3} plain>
+        <div className="flex min-w-0 flex-col gap-4">
+          <HarborGroup status={status} onStatus={state.applyStatus} />
+          <EnvironmentRows
+            place={settings.evaluation.place}
+            status={status}
+            onSelect={(place) => void state.update({ evaluation: { place } })}
+            onOpenDialog={(provider, node) => { trigger.current = node; setDialog(provider); }}
+            onRecheck={() => void state.refreshStatus()}
+          />
+        </div>
+      </SettingGroup>
 
       <DatasetGroup evaluation={settings.evaluation} onUpdate={state.update} />
 

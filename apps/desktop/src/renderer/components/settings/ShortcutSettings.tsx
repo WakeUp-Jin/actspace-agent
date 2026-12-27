@@ -195,6 +195,7 @@ export function ShortcutSettings({
           title="打开目标"
           control={
             <SettingsSelect
+              quiet
               value={choosingSession ? "session" : targetKind}
               options={targetOptions}
               disabled={dependentDisabled || saving}
@@ -214,6 +215,7 @@ export function ShortcutSettings({
             title="默认工作区"
             control={
               <SettingsSelect
+                quiet
                 value={selectedWorkspaceId}
                 options={projectOptions.some((option) => option.value === selectedWorkspaceId)
                   ? projectOptions

@@ -66,7 +66,7 @@ describe("设置 › 自进化", () => {
     expect(spies.setSettings).toHaveBeenLastCalledWith({ evaluation: { trialsPerTask: 3 } });
   });
 
-  it("三张卡片是单选组：点本机 Docker 选中本机；点没连接的 Modal 不保存，打开连接弹窗", async () => {
+  it("三行是单选组：点本机 Docker 选中本机；点没连接的 Modal 不保存，打开连接弹窗", async () => {
     const spies = install({ connected: "daytona" });
     const u = user();
     await renderSettings();
@@ -85,7 +85,7 @@ describe("设置 › 自进化", () => {
     expect(await screen.findByRole("dialog", { name: "Modal" })).toBeInTheDocument();
   });
 
-  it("方向键只移动焦点：不选中、不弹窗，三张卡片绕一圈", async () => {
+  it("方向键只移动焦点：不选中、不弹窗，三行绕一圈", async () => {
     const spies = install();
     const u = user();
     await renderSettings();
@@ -105,7 +105,7 @@ describe("设置 › 自进化", () => {
     expect(spies.setSettings).not.toHaveBeenCalled();
   });
 
-  it("焦点在没连接的 Modal 卡片上按 Enter：打开连接弹窗", async () => {
+  it("焦点在没连接的 Modal 那一行上按 Enter：打开连接弹窗", async () => {
     install();
     const u = user();
     await renderSettings();
@@ -157,7 +157,7 @@ describe("设置 › 自进化", () => {
     expect(spies.setSettings).not.toHaveBeenCalled();
   });
 
-  it("Harbor 没装：行上有「安装」按钮；没连接的云端「连接」不可用，点卡片不开弹窗", async () => {
+  it("Harbor 没装：行上有「安装」按钮；没连接的云端「连接」不可用，点那一行不开弹窗", async () => {
     install({ harbor: "none" });
     const u = user();
     await renderSettings();
@@ -257,7 +257,7 @@ describe("设置 › 自进化", () => {
     expect(screen.getByRole("button", { name: "安装" })).toBeEnabled();
   });
 
-  it("连接 Modal：提交后直接验证，没有安装那一步；成功后弹窗关掉，卡片显示遮盖过的 Key 并被选中", async () => {
+  it("连接 Modal：提交后直接验证，没有安装那一步；成功后弹窗关掉，那一行显示遮盖过的 Key 并被选中", async () => {
     const spies = install();
     const u = user();
     await renderSettings();
@@ -302,7 +302,7 @@ describe("设置 › 自进化", () => {
     expect(screen.getByRole("radio", { name: "本机 Docker", hidden: true })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("已连接的 Daytona：弹窗里有「断开服务」，点两次才断开，卡片回到「连接」", async () => {
+  it("已连接的 Daytona：弹窗里有「断开服务」，点两次才断开，那一行回到「连接」", async () => {
     const spies = install({ connected: "daytona" });
     const u = user();
     await renderSettings();
@@ -327,6 +327,7 @@ describe("设置 › 自进化", () => {
     expect(screen.getAllByRole("button", { name: /^移除数据集/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "移除数据集 每个 Agent 自己的题" })).toBeNull();
 
+    await u.click(screen.getByRole("button", { name: "添加数据集" }));
     await u.type(screen.getByLabelText("数据集名字或本机目录"), "/data/my-tasks");
     await u.click(screen.getByRole("button", { name: "添加" }));
     expect(spies.setSettings).toHaveBeenLastCalledWith({ evaluation: { datasets: [{ kind: "registry", name: "terminal-bench-sample@2.0" }, { kind: "directory", path: "/data/my-tasks" }] } });

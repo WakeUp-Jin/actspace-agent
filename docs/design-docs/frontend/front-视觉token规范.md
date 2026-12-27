@@ -156,7 +156,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 
 - 4px 网格，用 Tailwind 间距刻度（`p-0.5` = 2px、`p-1` = 4px、`p-1.5` = 6px、`p-2` = 8px），不写 `p-[7px]`、`gap-[3px]`、`mt-[13px]` 这类零散值；margin / padding / gap / space / inset 的 `-[Npx]` 任意值按文件计数，不得超过 `scripts/spacing-literal-baseline.json` 的基线（desktop 与 web 各一组）。
 - 存量任意值只减不增。改到相关文件时优先收进相邻刻度（例如 7→6 或 8），在 Electron 复查，再跑 `node scripts/check-frontend-design-tokens.mjs --update-spacing-baseline` 收紧。像素对齐等例外如果会放宽守卫，先征得用户同意，PR 说明范围和原因，由用户本人加 `允许放宽守卫` 标签。详见[仓库守卫规则](../../REPO_COLLAB_GUIDE.md)。
-- 列表行高：侧栏 32–40px；设置行最小 52px（紧凑 44px）；表格行约 36px。
+- 列表行高：侧栏 32–40px；设置行最小 48px（紧凑 40px）；表格行约 36px。
 - 图标按钮视觉可以小，点击区接近 32px；尺寸只用 `IconButton` 的档位。
 - 设置内容列保持阅读宽度，大窗口不横向铺满；中间消息区保护行长（`--conversation-content-width` 880px）和 Composer 宽度。
 - 分组靠间距和 surface 层级，不靠堆卡片；不要把所有容器都做成大圆角卡片。
@@ -168,7 +168,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 | `rounded-act-xs` | 4px | 行内标签、小控件 |
 | `rounded-act-sm` | 6px | 侧栏选中行、紧凑行、按钮、tooltip |
 | `rounded-act-md` | 8px | 输入框、菜单面板、分段控件 |
-| `rounded-act-group` | 10px | 设置等页面的内嵌分组、数据卡 |
+| `rounded-act-group` | 10px | 页面里的内嵌分组、数据卡（设置页的分组已不画容器） |
 | `rounded-act-lg` | 12px | Dialog、Sheet、popover、用户消息卡、Review 卡片 |
 | `rounded-act-xl` | 18px | 只给 Composer 堆叠态与大头像，不给 dialog、popover |
 | `rounded-act-pill` | 999px | 状态点、胶囊 |
@@ -178,7 +178,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 ## 8. 边框、阴影
 
 - 分栏、输入框、列表分组用 1px hairline；主工作台常驻卡片（用户消息卡、消息块）只靠 surface + hairline，不加阴影。
-- 设置分组 = `surface` + 1px `line` + 10px 圆角，无阴影，组内行用 `divide-line/60`；分组标题行不单独换底色。
+- 设置分组没有底色、描边和圆角：一行小标题，组的上下和行之间是 1px `line/60`；分组标题行不单独换底色。
 - 只有浮起的东西用阴影，全部来自 `tokens.css`（浅色暖色基底，深色换纯黑低透明度）：
 
 | 类 | 用途 |
