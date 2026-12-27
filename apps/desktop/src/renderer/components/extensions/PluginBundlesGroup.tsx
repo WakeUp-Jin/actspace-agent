@@ -11,6 +11,7 @@ import { ChevronRight } from "lucide-react";
 import type { PluginBundleItem, PluginBundlesState } from "@actspace/shared";
 import { pluginsApi } from "../../api/plugins";
 import { settingsApi } from "../../api/settings";
+import { SettingGroup } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { Switch } from "../ui/Switch";
@@ -60,7 +61,8 @@ const STATUS_CLASS: Record<PluginBundleItem["status"], string> = {
 const CHIP = "whitespace-nowrap rounded-full px-2 py-px text-act-xxs";
 
 function Banner({ tone, children }: { tone: "warning" | "danger"; children: React.ReactNode }) {
-  return <div className={cn("flex flex-col gap-1.5 px-3.5 py-3", tone === "danger" ? "bg-danger-soft text-on-danger" : "bg-warning-soft text-on-warning")}>{children}</div>;
+  // 等待类只染文字；加载失败要一眼看到，保留浅底，左右各宽出 8px，文字仍和别的行对齐。
+  return <div className={cn("flex flex-col gap-1.5 py-3", tone === "danger" ? "-mx-2 rounded-act-sm bg-danger-soft px-2 text-on-danger" : "text-on-warning")}>{children}</div>;
 }
 
 function RestartBanner({ pending }: { pending: NonNullable<PluginBundlesState["pendingRestart"]> }) {
@@ -133,9 +135,9 @@ function BundleRow({ bundle, state, outcome, pending, titleOf, replaces, onToggl
   const tools = bundle.plugins.flatMap((plugin) => plugin.tools);
   return (
     <div className={allOff ? "opacity-60" : undefined} data-bundle={bundle.name}>
-      <div className="flex items-center gap-3.5 px-3.5 py-3">
+      <div className="flex min-h-12 items-center gap-3.5 py-2">
         <div className="min-w-0 flex-1">
-          <div className="text-act-sm font-medium text-text-main">{bundle.name}</div>
+          <div className="text-act-sm text-text-main">{bundle.name}</div>
           <div className="mt-px flex flex-wrap items-center gap-x-2 gap-y-1 text-act-xs text-text-faint">
             {bundle.plugins.map((plugin) => <span key={`${plugin.side}/${plugin.folder}`} className="font-mono">{plugin.folder}</span>)}
             {tools.map((tool) => <span key={tool} className={cn(CHIP, "bg-surface-subtle font-mono text-text-muted")}>{tool}</span>)}
@@ -149,7 +151,7 @@ function BundleRow({ bundle, state, outcome, pending, titleOf, replaces, onToggl
         <Switch checked={bundle.enabled} disabled={pending || allOff} onChange={(next) => onToggle(bundle, next)} ariaLabel={bundle.name} />
       </div>
       {outcome?.kind === "failed" ? (
-        <div role="alert" className="mx-3.5 mb-3 flex flex-col gap-1 text-act-xs text-on-danger">
+        <div role="alert" className="mb-3 flex flex-col gap-1 text-act-xs text-on-danger">
           {outcome.failures.map((failure, index) => (
             <p key={index}>{failure.message}{failure.judgement ? `（${failure.judgement}）` : ""}</p>
           ))}
@@ -205,18 +207,18 @@ export function PluginBundlesGroup({ resource, query = "", titleOf }: { resource
   if (needle !== "" && bundles.length === 0 && !error) return null;
 
   const body = error ? (
-    <div role="alert" className="flex items-center gap-3 px-3.5 py-3 text-act-sm text-text-faint">
+    <div role="alert" className="flex items-center gap-3 py-3 text-act-sm text-text-faint">
       {error}
       <Button size="xs" onClick={() => void reload()}>重试</Button>
     </div>
   ) : state === null ? (
-    <p role="status" className="px-3.5 py-3 text-act-sm text-text-faint">加载自写插件包中…</p>
+    <p role="status" className="py-3 text-act-sm text-text-faint">加载自写插件包中…</p>
   ) : (
     <>
       {state.pendingIdle ? <IdleBanner pending={state.pendingIdle} users={state.harnessUsers} /> : null}
       {state.pendingRestart ? <RestartBanner pending={state.pendingRestart} /> : null}
       {shouldShowFallback(state) ? <FallbackBanner state={state} /> : null}
-      {state.bundles.length === 0 ? <p className="px-3.5 py-3 text-act-sm text-text-faint">暂无自写插件包</p> : bundles.map((bundle) => (
+      {state.bundles.length === 0 ? <p className="py-3 text-act-sm text-text-faint">暂无自写插件包</p> : bundles.map((bundle) => (
         <BundleRow
           key={bundle.name}
           bundle={bundle}
@@ -229,10 +231,10 @@ export function PluginBundlesGroup({ resource, query = "", titleOf }: { resource
         />
       ))}
       {state.bundles.length > 0 && needle === "" ? (
-        <div className="px-3.5 py-3">
-          <div className="flex items-center gap-3.5">
+        <div className="py-2">
+          <div className="flex min-h-8 items-center gap-3.5">
             <div className="min-w-0 flex-1">
-              <div className="text-act-sm font-medium text-text-main">停用全部自写插件</div>
+              <div className="text-act-sm text-text-main">停用全部自写插件</div>
               <p className="mt-px text-act-xs text-text-faint">打开后只加载内置插件，重启后生效。自写插件包的文件不会被删除。</p>
             </div>
             {state.customDisabled !== state.customDisabledAtStart ? <span className={cn(CHIP, "bg-warning-soft text-on-warning")}>{TIMING_TEXT.restart}</span> : null}
@@ -246,12 +248,8 @@ export function PluginBundlesGroup({ resource, query = "", titleOf }: { resource
   );
 
   return (
-    <section id="plugin-bundles" aria-label="自写插件包" className="flex flex-col gap-2">
-      <div className="flex items-baseline gap-2.5 px-1">
-        <h2 className="text-act-md font-semibold text-text-main">自写插件包</h2>
-        <span className="text-act-xs text-text-faint">{state?.bundles.length ?? 0}</span>
-      </div>
-      <div className="divide-y divide-line overflow-hidden rounded-act-lg border border-line bg-surface">{body}</div>
-    </section>
+    <SettingGroup id="plugin-bundles" title="自写插件包" ariaLabel="自写插件包" count={state?.bundles.length ?? 0} headingLevel={3}>
+      {body}
+    </SettingGroup>
   );
 }

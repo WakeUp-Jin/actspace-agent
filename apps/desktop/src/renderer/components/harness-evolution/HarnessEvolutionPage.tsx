@@ -123,14 +123,14 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
 
   return (
     <main key="list" ref={listRef} aria-label="Harness 自进化内容" className="h-full min-h-0 min-w-0 overflow-y-auto bg-app-bg text-text-main">
-      <div className="mx-auto w-full max-w-[856px] px-12 pb-24 pt-9 max-[600px]:px-4 max-[600px]:pb-16 max-[600px]:pt-6">
+      <div className="mx-auto w-full max-w-[760px] px-12 pb-24 pt-9 max-[600px]:px-4 max-[600px]:pb-16 max-[600px]:pt-6">
         <header>
           <div className="flex items-center gap-3">
             {inHistory ? <BackIconButton backLabel="Harness 自进化" onClick={() => setView("todo")} /> : null}
             <h1 className="min-w-0 flex-1 truncate text-act-xl font-semibold tracking-tight text-text-main">{inHistory ? "自进化历史" : "Harness 自进化"}</h1>
             <div className="flex shrink-0 items-center gap-1">
               {inHistory ? null : (
-                <Button variant="ghost" shape="pill" disabled={!available} onClick={() => setView("history")}>历史</Button>
+                <Button variant="ghost" disabled={!available} onClick={() => setView("history")}>历史</Button>
               )}
               <Menu>
                 <MenuTrigger asChild>
@@ -153,9 +153,6 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
               </Menu>
             </div>
           </div>
-          {!inHistory && feed.phase === "ready" ? (
-            <p className="mt-1.5 text-act-sm text-text-muted tabular-nums">{feed.overview.pendingReviewCount} 条等你决定</p>
-          ) : null}
         </header>
 
         <EvolutionAgentFilter state={choices.state} value={agentFilter} onChange={setAgentFilter} onRetry={choices.reload} />
@@ -180,6 +177,7 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initi
             {rows.length > 0 ? (
               <EvolutionPending
                 rows={rows}
+                count={feed.overview.pendingReviewCount}
                 onOpen={openDetail}
                 onApprove={(edit) => decide(edit, "approve")}
                 onUndo={queue.undo}

@@ -8,7 +8,7 @@ import { NameBox, ReasonBox } from "./evolution-ui";
 import type { DetailInputMode } from "./EvolutionPending";
 import { cn } from "../ui/cn";
 
-const COLUMN_CLASS = "mx-auto w-full max-w-[856px] px-12 max-[600px]:px-4";
+const COLUMN_CLASS = "mx-auto w-full max-w-[760px] px-12 max-[600px]:px-4";
 
 /**
  * 一条待审核修改的详情整页（V2-03 §3.3）：顶栏（左边「‹ Harness 自进化」返回，右边「拒绝」「批准」，不随内容滚动）、
@@ -70,10 +70,10 @@ export function EvolutionDetailPage({
           <div className="min-w-0 flex-1" />
           {mode === null ? (
             <div className="flex shrink-0 items-center gap-1">
-              <Button ref={rejectButton} variant="ghost" shape="pill" aria-label={`拒绝 ${edit.title}`} onClick={() => setMode("reject")}>拒绝</Button>
+              <Button ref={rejectButton} variant="ghost" aria-label={`拒绝 ${edit.title}`} onClick={() => setMode("reject")}>拒绝</Button>
               {creates
-                ? <Button ref={approveButton} variant="primary" shape="pill" aria-label={`批准并起名 ${edit.title}`} onClick={() => setMode("name")}>批准并起名</Button>
-                : <Button ref={approveButton} variant="primary" shape="pill" aria-label={`批准 ${edit.title}`} onClick={() => onApprove()}>批准</Button>}
+                ? <Button ref={approveButton} variant="primary" aria-label={`批准并起名 ${edit.title}`} onClick={() => setMode("name")}>批准并起名</Button>
+                : <Button ref={approveButton} variant="primary" aria-label={`批准 ${edit.title}`} onClick={() => onApprove()}>批准</Button>}
             </div>
           ) : null}
         </div>

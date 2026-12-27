@@ -50,9 +50,9 @@ export function EvolutionHistory({
             {day.entries.map((entry) => {
               const source = historySource(entry, resolveSessionTitle);
               return (
-                <div key={`${entry.id}-${entry.at}`} className="flex items-center gap-3 px-4 py-3">
+                <div key={`${entry.id}-${entry.at}`} className="flex min-h-12 items-center gap-3 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <div title={entry.title} className="truncate text-act-md text-text-main">{entry.title}</div>
+                    <div title={entry.title} className="truncate text-act-sm text-text-main">{entry.title}</div>
                     <div className="mt-px flex flex-wrap items-center gap-x-2 gap-y-0.5 text-act-xs text-text-faint">
                       <span>
                         <span>{source.before}</span>

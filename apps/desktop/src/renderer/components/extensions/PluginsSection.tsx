@@ -12,7 +12,7 @@ import type { PluginBuiltinMark, PluginListItem, SettingsV4Tools } from "@actspa
 import { ComputerUsePermissions } from "./ComputerUsePermissions";
 import { EnglishLearningCapability } from "./EnglishLearningCapability";
 import { PythonRuntimePanel } from "./PythonRuntimePanel";
-import { SectionShell } from "../settings/SettingsPrimitives";
+import { ROW_HOVER_CLASS, SettingGroup } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
 import { ErrorBoundary, RenderFailure } from "../ui/ErrorBoundary";
 import { Switch } from "../ui/Switch";
@@ -24,8 +24,8 @@ import { RestartAppButton } from "./RestartAppButton";
 import { cn } from "../ui/cn";
 
 const GROUPS = [
-  { scope: "global", title: "全局插件", description: "ActSpace 启动时加载，所有会话共用。" },
-  { scope: "session", title: "会话插件", description: "每个会话里加载一份，决定 Agent 能做什么。" },
+  { scope: "global", title: "全局插件" },
+  { scope: "session", title: "会话插件" },
 ] as const;
 
 const CURSOR_LABEL = "显示操作光标";
@@ -41,13 +41,13 @@ function CursorSetting({ checked, pending, saveFailed, onChange, retry }: {
   retry: () => void;
 }) {
   if (checked === null) return (
-    <div role="alert" className="flex items-center gap-2 px-3.5 pb-3 text-act-xs text-on-danger">
+    <div role="alert" className="flex items-center gap-2 pb-2.5 text-act-xs text-on-danger">
       读取操作光标设置失败。
       <Button size="xs" onClick={retry}>重试</Button>
     </div>
   );
   return (
-    <div className="flex items-center gap-3.5 px-3.5 pb-3">
+    <div className="flex items-center gap-3.5 pb-2.5">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <span className="text-act-sm text-text-main">{CURSOR_LABEL}</span>
         <span className="rounded-act-pill bg-surface-subtle px-2 py-0.5 text-act-xxs text-text-muted">下次选窗生效</span>
@@ -73,9 +73,9 @@ function PluginRow({ item, mark, pending, onToggle, onConfigureSpeech, children 
   const showDetail = (item.canDisable && item.loaded && item.enabled && item.id === "english-learning") || item.id === "shell-tools";
   return (
     <div>
-      <div className="flex items-center gap-3.5 px-3.5 py-[11px]">
+      <div className="flex min-h-12 items-center gap-3.5 py-2">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-act-sm font-medium text-text-main">
+          <div className="flex items-center gap-2 text-act-sm text-text-main">
             <span>{item.title}</span>
             <span className="rounded-full bg-surface-subtle px-2 py-px font-mono text-act-xxs font-normal text-text-muted">{item.directory}/</span>
           </div>
@@ -101,12 +101,12 @@ function PluginRow({ item, mark, pending, onToggle, onConfigureSpeech, children 
       {children}
       {computerUse && !unsupported && item.enabled ? (
         <ErrorBoundary area="computer-use-permissions"
-          fallback={({ error, retry }) => <RenderFailure error={error} message="系统权限显示出错了" className="mx-3.5 mb-3" onRetry={retry} />}>
+          fallback={({ error, retry }) => <RenderFailure error={error} message="系统权限显示出错了" className="mb-3" onRetry={retry} />}>
           <ComputerUsePermissions />
         </ErrorBoundary>
       ) : null}
       {showDetail ? (
-        <div className="mx-3.5 mb-3">
+        <div className="pb-2.5">
           {item.id === "english-learning" ? <EnglishLearningCapability onConfigure={onConfigureSpeech} />
             : item.id === "shell-tools" ? <PythonRuntimePanel /> : null}
         </div>
@@ -181,8 +181,7 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
       || (item.id === "computer-use" && "macos 系统权限 辅助功能 屏幕录制 授权".includes(needle)));
 
   return (
-    <SectionShell>
-      <p className="text-act-xs text-text-faint">插件 · {visible.length}</p>
+    <div className="flex min-w-0 flex-col gap-3">
       {saveError === "plugin" ? <p role="alert" className="text-act-xs text-on-danger">保存失败，请重试。开关状态未更改。</p> : null}
       {error ? (
         <div role="alert" className="flex items-center gap-3 py-8 text-act-sm text-text-faint">
@@ -194,7 +193,7 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
       ) : visible.length === 0 && !(bundles.state?.bundles ?? []).some((bundle) => bundle.name.toLowerCase().includes(needle)) ? (
         <p className="py-10 text-center text-act-sm text-text-faint">没有找到匹配的插件。</p>
       ) : (
-        <div className="flex flex-col gap-[26px]">
+        <div className="flex flex-col gap-8">
           <PluginBundlesGroup resource={bundles} query={query} titleOf={titleOf} />
           {GROUPS.map((group) => {
             const list = visible.filter((item) => item.scope === group.scope);
@@ -211,33 +210,26 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
               </PluginRow>
             );
             return (
-              <section key={group.scope} aria-label={group.title} className="flex flex-col gap-2">
-                <div className="flex items-baseline gap-2.5 px-1">
-                  <h2 className="text-act-md font-semibold text-text-main">{group.title}</h2>
-                  <span className="text-act-xs text-text-faint">{list.length}</span>
-                </div>
-                <p className="mx-1 -mt-1 text-act-xs text-text-faint">{group.description}</p>
-                <div className="divide-y divide-line overflow-hidden rounded-act-lg border border-line bg-surface">
-                  {optional.map(renderRow)}
-                  {builtin.length > 0 ? (
-                    // 整行铺满的折叠行，Button 是固定高度的居中文字按钮，不适用；基线里登记 1 个原生 button。
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      onClick={() => setOpen((current) => ({ ...current, [group.scope]: !expanded }))}
-                      className="flex w-full items-center gap-2 px-3.5 py-[11px] text-left text-act-sm text-text-muted transition-colors hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                    >
-                      <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 transition-transform", expanded && "rotate-90")} />
-                      内置插件 {builtin.length} 个，不能关闭
-                    </button>
-                  ) : null}
-                  {expanded ? builtin.map(renderRow) : null}
-                </div>
-              </section>
+              <SettingGroup key={group.scope} title={group.title} ariaLabel={group.title} count={list.length} headingLevel={3}>
+                {optional.map(renderRow)}
+                {builtin.length > 0 ? (
+                  // 整行铺满的折叠行，Button 是固定高度的居中文字按钮，不适用；基线里登记 1 个原生 button。
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => setOpen((current) => ({ ...current, [group.scope]: !expanded }))}
+                    className={cn(ROW_HOVER_CLASS, "flex min-h-12 w-full items-center gap-2 text-left text-act-sm text-text-muted enabled:hover:before:opacity-100 focus-visible:outline-none focus-visible:before:opacity-100")}
+                  >
+                    <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 transition-transform", expanded && "rotate-90")} />
+                    内置插件 {builtin.length} 个，不能关闭
+                  </button>
+                ) : null}
+                {expanded ? builtin.map(renderRow) : null}
+              </SettingGroup>
             );
           })}
         </div>
       )}
-    </SectionShell>
+    </div>
   );
 }

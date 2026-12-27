@@ -39,7 +39,8 @@ describe("ExtensionsPage", () => {
     await user.click(screen.getByRole("tab", { name: "插件" }));
     await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(screen.getByRole("tab", { name: "MCP" })).toHaveFocus();
-    expect(screen.getByRole("heading", { name: "MCP 暂未接入" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "MCP 服务" })).toBeVisible();
+    expect(screen.getByText("MCP 暂未接入")).toBeVisible();
     expect(screen.getByRole("searchbox")).toBeDisabled();
   });
 

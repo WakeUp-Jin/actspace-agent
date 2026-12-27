@@ -3,7 +3,6 @@
     "components/composer/ComposerAttachments.tsx": 2,
     "components/composer/ModelPicker.tsx": 5,
     "components/ContextPopup.tsx": 1,
-    "components/extensions/PluginsSection.tsx": 3,
     "components/messages/AgentRunBlock.tsx": 1,
     "components/messages/BashRunBlock.tsx": 6,
     "components/messages/FileDiffBlock.tsx": 2,

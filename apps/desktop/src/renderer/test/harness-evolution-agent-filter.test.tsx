@@ -39,7 +39,7 @@ describe("Harness 自进化 · 哪个 Agent", () => {
     expect(within(group).getByRole("radio", { name: /全部/ })).toHaveAttribute("aria-checked", "true");
     expect(within(group).getByRole("radio", { name: /底座/ })).toBeInTheDocument();
     expect(await within(group).findByRole("radio", { name: /前端 Agent/ })).toBeInTheDocument();
-    expect(screen.getByText("3 条等你决定")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "等你决定" })).getByText("3")).toBeInTheDocument();
     expect(screen.queryByText(/每条修改只改一个 Agent/)).toBeNull();
   });
 
@@ -52,7 +52,7 @@ describe("Harness 自进化 · 哪个 Agent", () => {
     await advance(0);
     expect(within(list).getByText("前端：组件文件名统一小写")).toBeInTheDocument();
     expect(within(list).queryByText("底座：压缩前先提醒")).toBeNull();
-    expect(screen.getByText("1 条等你决定")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "等你决定" })).getByText("1")).toBeInTheDocument();
   });
 
   it("筛到没有待审核的 Agent：写「这个 Agent 没有等你决定的修改。」", async () => {

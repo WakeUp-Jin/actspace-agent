@@ -16,7 +16,7 @@ export function EvolutionProcessing({ edits, onChanged }: { edits: readonly Evol
   if (edits.length === 0) return null;
   return (
     <section aria-label="处理中的修改" className="mt-6">
-      <div className="px-1">
+      <div>
         <DisclosureButton expanded={open} onClick={() => setOpen((value) => !value)}>还有 {edits.length} 个在处理中</DisclosureButton>
       </div>
       {open ? (
@@ -56,10 +56,10 @@ function ProcessingRow({ edit, onChanged }: { edit: EvolutionEditSummary; onChan
   };
 
   return (
-    <div className="px-4 py-3">
+    <div className="py-2.5">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <div title={edit.title} className="truncate text-act-md text-text-main">{edit.title}</div>
+          <div title={edit.title} className="truncate text-act-sm text-text-main">{edit.title}</div>
           <EvolutionMeta edit={edit} />
           {note ? <div className="mt-1 text-act-xs leading-normal text-text-muted">{note}</div> : null}
           {error && error !== note ? <div role="alert" className="mt-1 text-act-xs text-danger">{error}</div> : null}
@@ -68,10 +68,10 @@ function ProcessingRow({ edit, onChanged }: { edit: EvolutionEditSummary; onChan
           {status.tone === "running" ? <RunningText text={status.text} /> : status.text}
         </span>
         {edit.status === "failed" ? (
-          <Button variant="secondary" shape="pill" busy={busy} disabled={busy} aria-label={`重试 ${edit.title}`} onClick={() => void run(() => harnessEvolutionApi.retry(edit.id), "重试失败。")}>重试</Button>
+          <Button variant="secondary" busy={busy} disabled={busy} aria-label={`重试 ${edit.title}`} onClick={() => void run(() => harnessEvolutionApi.retry(edit.id), "重试失败。")}>重试</Button>
         ) : null}
         {edit.status === "needs-update" || edit.status === "failed" ? (
-          <Button variant="ghost" shape="pill" disabled={busy || rejecting} aria-label={`拒绝 ${edit.title}`} onClick={() => setRejecting(true)}>拒绝</Button>
+          <Button variant="ghost" disabled={busy || rejecting} aria-label={`拒绝 ${edit.title}`} onClick={() => setRejecting(true)}>拒绝</Button>
         ) : null}
       </div>
       {rejecting ? <ReasonBox title={edit.title} onCancel={() => setRejecting(false)} onSubmit={reject} /> : null}

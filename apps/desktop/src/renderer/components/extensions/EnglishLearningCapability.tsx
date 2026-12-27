@@ -81,16 +81,16 @@ export function EnglishLearningCapability({ onConfigure }: { onConfigure?: () =>
   };
 
   return (
-    <section aria-label="英语辅助学习" className="overflow-hidden rounded-act-lg bg-surface-subtle">
-      <div className="flex items-center gap-3 px-4 py-4">
+    <section aria-label="英语辅助学习" className="border-t border-line/60">
+      <div className="flex items-center gap-3 py-3">
         <button type="button" aria-expanded={expanded} aria-controls="english-learning-details" onClick={() => setExpanded(!expanded)} className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-act-md bg-surface text-text-muted"><BookOpen size={19} /></span>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-act-md bg-surface-subtle text-text-muted"><BookOpen size={19} /></span>
           <span className="min-w-0 flex-1"><span className="block text-act-sm font-medium text-text-main">英语辅助学习</span><span className="mt-0.5 block text-act-xs text-text-faint">让选定会话按英文、中文对照回答，并朗读英文。</span></span>
           <ChevronDown size={15} className={cn("shrink-0 text-text-faint", !expanded && "-rotate-90")} />
         </button>
         <Switch ariaLabel="开启英语辅助学习" checked={state?.enabled ?? false} disabled={!state || !selected || busy} onChange={(enabled) => { setExpanded(true); void change(enabled); }} />
       </div>
-      {(expanded || error) && <div id="english-learning-details" className="flex flex-col gap-4 border-t border-line px-4 py-4">
+      {(expanded || error) && <div id="english-learning-details" className="flex flex-col gap-4 border-t border-line/60 pt-4 pb-2">
         <div className="flex flex-col gap-2 text-act-xs text-text-muted"><span>目标会话</span>
           <Select ariaLabel="英语学习目标会话" value={selected} disabled={busy || !state} onValueChange={(next) => void change(state?.enabled ?? false, next)} className="w-full min-w-0"
             options={options} />

@@ -46,19 +46,19 @@ export function PythonRuntimePanel() {
 
   if (error && status === null) {
     return (
-      <div role="alert" className="flex items-center gap-3 rounded-act-md border border-line bg-surface px-3.5 py-3 text-act-xs text-text-faint">
+      <div role="alert" className="flex items-center gap-3 border-t border-line/60 py-3 text-act-xs text-text-faint">
         {error}
         <Button size="xs" onClick={() => void refresh()}>重试</Button>
       </div>
     );
   }
-  if (status === null) return <p role="status" className="px-3.5 py-3 text-act-xs text-text-faint">读取脚本运行时…</p>;
+  if (status === null) return <p role="status" className="py-3 text-act-xs text-text-faint">读取脚本运行时…</p>;
 
   const { runtime, extension } = status;
   return (
-    <section aria-label="脚本运行时" className="grid gap-3 rounded-act-md border border-line bg-surface px-3.5 py-3.5">
+    <section aria-label="脚本运行时" className="grid gap-3 border-t border-line/60 py-3">
       <div>
-        <p className="text-act-sm font-semibold text-text-main">{runtime ? `脚本运行时 · Python ${runtime.version}` : "脚本运行时 · 未随包"}</p>
+        <p className="text-act-sm text-text-main">{runtime ? `脚本运行时 · Python ${runtime.version}` : "脚本运行时 · 未随包"}</p>
         <p className="mt-1 text-act-xs leading-relaxed text-text-faint">
           {runtime
             ? "Agent 在命令行里用 actspace-python 运行脚本，随包自带 Office / PDF 处理库，不依赖本机 Python。"
@@ -71,7 +71,7 @@ export function PythonRuntimePanel() {
             <p>核心包：{runtime.corePackages.join("、")}</p>
             <p className="break-all font-mono">{runtime.root}</p>
           </div>
-          <div className="grid gap-2 rounded-act-md bg-surface-subtle p-3">
+          <div className="grid gap-2 border-t border-line/60 pt-3">
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-act-sm font-medium text-text-main">数据扩展</p>

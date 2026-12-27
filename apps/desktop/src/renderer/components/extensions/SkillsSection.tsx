@@ -5,9 +5,9 @@
  * 另支持从目录安装（复制到主目录的 skills）与卸载（仅从应用安装的）。
  */
 import { useCallback, useEffect, useState } from "react";
-import { CircleExclamationPoint, FolderDown, Trash } from "lucide-react";
+import { CircleExclamationPoint, FolderDown } from "lucide-react";
 import type { AppSettings, SettingsUpdateInput, SkillCatalogItem } from "@actspace/shared";
-import { SectionShell, SettingGroup } from "../settings/SettingsPrimitives";
+import { SettingGroup } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
 import { Switch } from "../ui/Switch";
 import { skillsApi } from "../../api/skills";
@@ -109,20 +109,8 @@ export function SkillsSection({
   const visible = discovered.filter((item) => `${item.name} ${item.description}`.toLowerCase().includes(needle));
 
   return (
-    <SectionShell>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-act-xs text-text-faint">
-          Skills · {visible.length}
-          {items.length > discovered.length ? `（另有 ${items.length - discovered.length} 个同名被遮蔽）` : ""}
-        </span>
-        <div className="flex gap-2">
-          <Button variant="secondary" disabled={loading} onClick={() => { setMessage(null); void refresh(); }}>刷新</Button>
-          <Button variant="secondary" onClick={() => void install()}>
-            <FolderDown size={14} className="mr-1.5" />
-            安装 Skill
-          </Button>
-        </div>
-      </div>
+    <div className="flex min-w-0 flex-col gap-3">
+      {items.length > discovered.length ? <p className="text-act-xs text-text-faint">另有 {items.length - discovered.length} 个同名被遮蔽</p> : null}
 
       {message ? (
         <p role={message.ok ? "status" : "alert"} className={cn("break-words text-act-xs", message.ok ? "text-on-success" : "text-on-danger")}>
@@ -132,21 +120,30 @@ export function SkillsSection({
 
       <SettingGroup
         title="可用 Skills"
-        description="启用后，主 Agent 可在后续对话中使用。"
+        headingLevel={3}
+        count={loading ? undefined : visible.length}
+        action={
+          <>
+            <Button variant="ghost" disabled={loading} onClick={() => { setMessage(null); void refresh(); }}>刷新</Button>
+            <Button variant="secondary" onClick={() => void install()}>
+              <FolderDown size={14} />
+              安装 Skill
+            </Button>
+          </>
+        }
       >
         {loading ? (
-          <div className="px-4 py-6 text-center text-act-sm text-text-faint">加载 Skill 列表中…</div>
+          <div className="py-6 text-center text-act-sm text-text-faint">加载 Skill 列表中…</div>
         ) : visible.length === 0 ? (
-          <div className="px-4 py-8 text-center text-act-sm text-text-faint">
+          <div className="py-8 text-center text-act-sm text-text-faint">
             {needle ? "没有找到匹配的 Skill。" : "尚未发现任何 Skill，可从本机目录安装。"}
           </div>
         ) : (
           visible.map((item) => (
-            <div key={item.directory} className="flex flex-col gap-2 px-3.5 py-3">
-              <div className="flex items-start justify-between gap-4">
+            <div key={item.directory} className="flex items-center justify-between gap-4 py-2.5">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-act-sm font-medium text-text-main">{item.name}</span>
+                    <span className="text-act-sm text-text-main">{item.name}</span>
                     <span className="inline-flex items-center rounded-full bg-surface-subtle px-2 py-0.5 text-act-xxs font-medium text-text-faint">
                       {item.scope === "project" ? "项目" : item.scope === "official" ? "官方" : "用户"} · {sourceLabel(item.source)}
                     </span>
@@ -162,32 +159,21 @@ export function SkillsSection({
                   {item.warning ? <p className="mt-1 text-act-xs text-on-danger">{item.warning}</p> : null}
                   <details className="mt-1 text-act-xxs text-text-faint"><summary className="w-fit cursor-pointer hover:text-text-main">来源路径</summary><p className="mt-1 break-all">{item.directory}</p></details>
                 </div>
+              <div className="flex shrink-0 items-center gap-3">
                 {item.removable ? (
-                  <button
-                    type="button"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-act-md text-text-faint transition hover:bg-danger-soft hover:text-on-danger"
-                    aria-label={`卸载 Skill ${item.name}`}
-                    onClick={() => void uninstall(item)}
-                  >
-                    <Trash size={14} />
-                  </button>
+                  <Button variant="ghost" aria-label={`卸载 Skill ${item.name}`} onClick={() => void uninstall(item)}>卸载</Button>
                 ) : null}
-              </div>
-              <div className="flex items-center gap-6">
-                <label className="flex items-center gap-2 text-act-xs text-text-muted">
-                  <Switch
-                    checked={!settings.skills.disabled.includes(item.id ?? item.name) && !settings.skills.disabled.includes(item.name)}
-                    disabled={saving}
-                    onChange={(next) => void toggleAgent(item.id ?? item.name, next, item.name)}
-                    ariaLabel={`主 Agent 使用 ${item.name}`}
-                  />
-                  主 Agent
-                </label>
+                <Switch
+                  checked={!settings.skills.disabled.includes(item.id ?? item.name) && !settings.skills.disabled.includes(item.name)}
+                  disabled={saving}
+                  onChange={(next) => void toggleAgent(item.id ?? item.name, next, item.name)}
+                  ariaLabel={`主 Agent 使用 ${item.name}`}
+                />
               </div>
             </div>
           ))
         )}
       </SettingGroup>
-    </SectionShell>
+    </div>
   );
 }

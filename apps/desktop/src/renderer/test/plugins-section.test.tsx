@@ -42,7 +42,6 @@ describe("PluginsSection", () => {
     const global = await screen.findByRole("region", { name: "全局插件" });
     const session = screen.getByRole("region", { name: "会话插件" });
     expect(within(global).getByRole("heading", { name: "全局插件" })).toBeVisible();
-    expect(screen.getByText("插件 · 6")).toBeVisible();
     expect(within(global).getByRole("switch", { name: "英语学习" })).toHaveAttribute("aria-checked", "false");
     expect(within(session).getByRole("switch", { name: "示例插件" })).toHaveAttribute("aria-checked", "false");
     const globalFold = within(global).getByRole("button", { name: "内置插件 2 个，不能关闭" });
@@ -111,7 +110,6 @@ describe("PluginsSection", () => {
     expect(within(session).getByText("命令行")).toBeVisible();
     expect(within(session).queryByText("规则")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "全局插件" })).not.toBeInTheDocument();
-    expect(screen.getByText("插件 · 1")).toBeVisible();
 
     rerender(<PluginsSection query="context" />);
     expect(within(await screen.findByRole("region", { name: "会话插件" })).getByText("规则")).toBeVisible();

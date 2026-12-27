@@ -61,7 +61,7 @@ export function EvolutionAgentFilter({ state, value, onChange, onRetry }: {
     );
   }
   return (
-    <div role="radiogroup" aria-label="哪个 Agent" className="mt-4 flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label="哪个 Agent" className="mt-6 inline-flex max-w-full flex-wrap self-start rounded-act-sm bg-surface-subtle p-0.5">
       {chips.map((chip) => {
         const active = chip.value === value;
         return (
@@ -72,15 +72,15 @@ export function EvolutionAgentFilter({ state, value, onChange, onRetry }: {
             title={chip.note}
             onClick={() => onChange(chip.value)}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-act-pill border px-2.5 text-act-sm transition-colors",
-              active ? "border-text-main bg-surface text-text-main" : "border-line bg-surface text-text-muted hover:border-line-strong hover:text-text-main",
+              "inline-flex h-7 items-center gap-1.5 rounded-act-xs px-3 text-act-sm font-medium transition-colors duration-(--motion-fast)",
+              active ? "bg-surface text-text-main shadow-act-thumb" : "text-text-muted hover:text-text-main",
             )}
           >
             {chip.value === FILTER_BASE ? <Box size={13} aria-hidden="true" /> : null}
             {chip.agent ? <AgentAvatar id={chip.agent.id} avatar={chip.agent.avatar} size={16} local={chip.agent.scope !== "global"} /> : null}
             <span className="max-w-[160px] truncate">{chip.label}</span>
             {chip.note ? <span className="text-act-xxs text-text-faint">{chip.note}</span> : null}
-            {chip.count > 0 ? <span className="min-w-4 rounded-act-pill bg-warning-soft px-1 text-center text-act-xxs leading-4 text-on-warning tabular-nums" aria-label={`${chip.count} 条等你决定`}>{chip.count}</span> : null}
+            {chip.count > 0 ? <span className="text-act-xs font-normal text-text-subtle tabular-nums" aria-label={`${chip.count} 条等你决定`}>{chip.count}</span> : null}
           </PlainButton>
         );
       })}

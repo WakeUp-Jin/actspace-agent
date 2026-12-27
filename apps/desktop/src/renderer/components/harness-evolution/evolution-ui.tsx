@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { EVOLUTION_DECISION_REASON_MAX_CHARS } from "@actspace/shared";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
-import { SettingsInput } from "../settings/SettingsPrimitives";
+import { SETTING_ROWS_CLASS, SettingsInput } from "../settings/SettingsPrimitives";
 import { cn } from "../ui/cn";
 import { ToolLogShimmer } from "../messages/ToolLogShimmer";
 import { getToolLogRunningTextAttrs, TOOL_LOG_LINE_TEXT_RUNNING_CLASS } from "../messages/toolLogStyles";
@@ -49,11 +49,11 @@ export function DisclosureButton({ expanded, onClick, children, variant = "quiet
 
 /** 一组带细线分隔的行，和设置页的分组同一个外观。 */
 export function RowGroup({ children, className, ...rest }: { children: ReactNode; className?: string } & React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("divide-y divide-line/60 overflow-hidden rounded-act-group border border-line bg-surface", className)} {...rest}>{children}</div>;
+  return <div className={cn(SETTING_ROWS_CLASS, className)} {...rest}>{children}</div>;
 }
 
 export function GroupLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("mb-2 mt-7 px-1 text-act-xs font-medium text-text-faint", className)}>{children}</div>;
+  return <div className={cn("mb-1 mt-8 text-act-xs font-medium text-text-faint", className)}>{children}</div>;
 }
 
 export const TONE_TEXT_CLASS = {
@@ -100,8 +100,8 @@ export function ReasonBox({ title, onCancel, onSubmit, className }: { title: str
         onChange={(event) => setReason(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      <Button variant="ghost" shape="pill" onClick={onCancel}>取消</Button>
-      <Button variant="primary" shape="pill" onClick={submit}>拒绝</Button>
+      <Button variant="ghost" onClick={onCancel}>取消</Button>
+      <Button variant="primary" onClick={submit}>拒绝</Button>
     </div>
   );
 }
@@ -130,8 +130,8 @@ export function NameBox({ defaultName, onCancel, onSubmit, className }: { defaul
         onChange={(event) => setName(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      <Button variant="ghost" shape="pill" onClick={onCancel}>取消</Button>
-      <Button variant="primary" shape="pill" disabled={!trimmed} onClick={submit}>批准</Button>
+      <Button variant="ghost" onClick={onCancel}>取消</Button>
+      <Button variant="primary" disabled={!trimmed} onClick={submit}>批准</Button>
     </div>
   );
 }
