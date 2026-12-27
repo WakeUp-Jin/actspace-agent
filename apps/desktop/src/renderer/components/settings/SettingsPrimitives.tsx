@@ -162,6 +162,7 @@ export function SettingGroup({
   headingLevel = 4,
   id,
   plain = false,
+  ariaLabel,
   children,
 }: {
   title?: string;
@@ -175,11 +176,13 @@ export function SettingGroup({
   headingLevel?: 3 | 4;
   id?: string;
   plain?: boolean;
+  /** 需要让分组成为有名字的区域（region）时传。 */
+  ariaLabel?: string;
   children: ReactNode;
 }) {
   const right = action ?? (meta ? <span className="whitespace-nowrap text-act-xs text-text-faint">{meta}</span> : null);
   return (
-    <section id={id} className="flex min-w-0 flex-col gap-1 scroll-mt-8">
+    <section id={id} aria-label={ariaLabel} className="flex min-w-0 flex-col gap-1 scroll-mt-8">
       <GroupHeader title={title} count={count} description={description} right={right} headingLevel={headingLevel} />
       <div className={plain ? "contents" : SETTING_ROWS_CLASS}>
         {children}

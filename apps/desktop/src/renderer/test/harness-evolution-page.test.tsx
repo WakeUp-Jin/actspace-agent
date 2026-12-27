@@ -668,7 +668,6 @@ describe("V3：上下文自进化", () => {
     expect(within(card).getByText("system/core/identity")).toBeInTheDocument();
     expect(within(card).getByText(/的覆盖已停用：你改过自己的 AGENTS\.md/)).toBeInTheDocument();
     expect(within(card).getByText("· team-rules")).toBeInTheDocument();
-    expect(within(card).getByText("下次运行时，Harness 工程师会处理这些提醒。")).toBeInTheDocument();
   });
 
   it("没有提醒时只有常驻用量行；净减少不画进度条", async () => {
@@ -677,7 +676,6 @@ describe("V3：上下文自进化", () => {
     const card = screen.getByRole("region", { name: "Harness 工程师" });
     expect(within(card).getByText("净减少 320 字符")).toBeInTheDocument();
     expect(within(card).queryByRole("img")).toBeNull();
-    expect(within(card).queryByText("下次运行时，Harness 工程师会处理这些提醒。")).toBeNull();
   });
 
   it("旧 Host 没有常驻和提醒字段时，运行卡片不多出这两行", async () => {

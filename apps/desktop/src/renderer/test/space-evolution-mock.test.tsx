@@ -17,7 +17,7 @@ describe("?mock=space 的 Harness 自进化页", () => {
     render(<HarnessEvolutionPage />);
     const list = await screen.findByRole("list", { name: "待审核的修改" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(4);
-    expect(screen.getByText("4 条等你决定")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "等你决定" })).getByText("4")).toBeInTheDocument();
     expect(screen.queryByText(/读取失败|does not implement/)).toBeNull();
   });
 
@@ -30,12 +30,12 @@ describe("?mock=space 的 Harness 自进化页", () => {
     await advance(0);
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(within(list).getByText("读文件找不到路径时，提示相近的文件名")).toBeInTheDocument();
-    expect(screen.getByText("1 条等你决定")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "等你决定" })).getByText("1")).toBeInTheDocument();
     await u.click(screen.getByRole("radio", { name: /底座/ }));
     await advance(0);
     list = await screen.findByRole("list", { name: "待审核的修改" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getByText("2 条等你决定")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "等你决定" })).getByText("2")).toBeInTheDocument();
   });
 
   it("历史页能看到记录，并按 Agent 筛选", async () => {

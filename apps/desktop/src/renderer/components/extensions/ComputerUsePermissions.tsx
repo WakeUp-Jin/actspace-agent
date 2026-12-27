@@ -79,9 +79,9 @@ export function ComputerUsePermissions() {
   };
 
   return (
-    <div className="mx-3.5 mb-3">
+    <div className="-mb-px pt-3">
       <SettingGroup title="macOS 系统权限" headingLevel={3}>
-        {!permissions && !error ? <p role="status" className="px-4 py-3 text-act-xs text-text-muted">正在读取系统权限…</p> : null}
+        {!permissions && !error ? <p role="status" className="py-3 text-act-xs text-text-muted">正在读取系统权限…</p> : null}
         {permissions ? PERMISSIONS.map(({ key, title, pane, description }) => (
           <SettingRow
             key={key}
@@ -89,7 +89,7 @@ export function ComputerUsePermissions() {
             description={lastRequest === key && !requesting && !permissions[key] ?
               <span role="status">请在系统设置 › 隐私与安全性 › {pane} 中允许访问。如系统提示重启，请重启后再检查。</span> : description}
             control={permissions[key] ? <span className="text-act-xs text-operational">已允许</span> : (
-              <Button shape="pill" aria-label={`为${title}去授权`} disabled={!!requesting} busy={requesting === key}
+              <Button aria-label={`为${title}去授权`} disabled={!!requesting} busy={requesting === key}
                 onClick={() => void refresh(key)}>去授权</Button>
             )}
           />
@@ -105,12 +105,12 @@ export function ComputerUsePermissions() {
           />
         ) : null}
         {awaitingGrant.length ? (
-          <p role="status" className="px-4 py-3 text-act-xs text-text-muted">
+          <p role="status" className="py-3 text-act-xs text-text-muted">
             {names(awaitingGrant)}已重置，请逐项允许访问。若系统仍显示旧开关，请移除 ActSpace 后重新添加。
           </p>
         ) : null}
         {error ? (
-          <div role="alert" className="flex items-center justify-between gap-2 px-4 py-2 text-act-xs text-on-danger">
+          <div role="alert" className="flex items-center justify-between gap-2 py-2 text-act-xs text-on-danger">
             {error}
             <Button size="xs" disabled={!!requesting} onClick={() => void refresh()}>重试</Button>
           </div>
