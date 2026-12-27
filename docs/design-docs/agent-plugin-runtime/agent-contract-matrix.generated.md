@@ -313,7 +313,7 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | @actspace/background-tasks | domain | active | . | @actspace/agent<br>@actspace/cordis-adapter<br>@actspace/session-persistence<br>@actspace/shared | packages/background-tasks/background-tasks/package.json#package.json | composition/admission-contract |
 | @actspace/boot | domain | active | . | @actspace/bundle<br>@actspace/composition<br>@actspace/cordis-adapter<br>@actspace/diagnostics<br>@actspace/scope<br>@actspace/shared | packages/composition/boot/package.json#package.json | composition/admission-contract |
 | @actspace/bundle | domain | active | . | @actspace/cordis-adapter | packages/composition/bundle/package.json#package.json | composition/admission-contract |
-| @actspace/client | domain | active | .<br>./host<br>./live<br>./sessions | @actspace/shared<br>pathe | packages/client/client/package.json#package.json | composition/admission-contract |
+| @actspace/client | domain | active | .<br>./desktop-main<br>./host<br>./live<br>./sessions | @actspace/shared<br>pathe | packages/client/client/package.json#package.json | composition/admission-contract |
 | @actspace/composition | domain | active | . | @actspace/bundle<br>@actspace/cordis-adapter | packages/composition/composition/package.json#package.json | composition/admission-contract |
 | @actspace/computer-use | domain | active | .<br>./testing | @actspace/shared | packages/computer-use/computer-use/package.json#package.json | composition/admission-contract |
 | @actspace/computer-use-macos | domain | active | . | @actspace/computer-use | packages/computer-use/computer-use-macos/package.json#package.json | composition/admission-contract |
