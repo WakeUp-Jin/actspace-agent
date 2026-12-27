@@ -4,6 +4,8 @@
 
 桌面和 Web 的列表从 `@actspace/client/sessions` 导入 `createSessionClock`，每个页面共享一个分钟计时器。列表只订阅显示的时间文字或当前日期，页面隐藏或最后一行卸载时停止计时。页面可见性由调用方提供，无需 React 依赖。
 
+桌面主进程从 `@actspace/client/desktop-main` 导入需要的会话和实时处理函数。新增主进程用的函数时，在 `src/desktop-main.ts` 具名导出，并更新 `scripts/test/desktop-runtime.test.mjs` 的导出清单。开发和发布都用 `build:desktop` 生成 `desktop-main.cjs` 和独立的 `host.cjs`。会话和实时处理共用一份工具预览实现，渲染端和 Web 继续使用 `sessions`、`live` 的 ESM 入口。
+
 HostClient 在接收会话快照时检查 `historyGeneration`，直连和转发执行相同校验。代次缺失或无效时返回 `INCOMPATIBLE_PROTOCOL`，不推进观察位置。历史代次与订阅代次独立，字段位置见 [共享契约](../../util/shared/README.md#会话历史代次)。
 
 `ClientSessionStore` 仅合并同代的消息页。漏收回退通知后也会整体采用更高代次，忽略之后到达的旧代次响应。

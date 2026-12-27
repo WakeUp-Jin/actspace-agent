@@ -11,7 +11,7 @@ kind: "package-group"
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
-| `client` | 库 | 库 | — | 四个入口：`.`（总入口）、`./sessions`（会话快照、聊天、轨迹、工具卡片、用量聚合）、`./live`（实时运行状态与流式块）、`./host`（远程 Host 客户端） |
+| `client` | 库 | 库 | — | 五个入口：`.`（总入口）、`./sessions`（会话快照、聊天、轨迹、工具卡片、用量聚合）、`./live`（实时运行状态与流式块）、`./host`（远程 Host 客户端）、`./desktop-main`（桌面主进程共用的会话和流式处理） |
 
 ## 包之间怎么连
 
@@ -21,7 +21,7 @@ kind: "package-group"
 
 ## 入口与测试
 
-- `client/src/sessions/index.ts`、`live/index.ts`、`host/index.ts`。包 README 见 [client](client/README.md)。
+- `client/src/sessions/index.ts`、`live/index.ts`、`host/index.ts`、`desktop-main.ts`。包 README 见 [client](client/README.md)。
 - 测试在 `client/src/test/` 和 `client/src/host/client.test.ts`：`pnpm --filter @actspace/client test`。
 
 ## 怎么扩展
