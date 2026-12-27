@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,7 +21,10 @@ if (digests[0] !== digests[1]) throw new Error("Linux arm64 和 x64 的评估命
 const archive = join(source, "linux-x64/actspace-agent.tar.gz");
 if (checkOnly) {
   // 两份字节相同，只需检查一次压缩包和入口文件。
-  execFileSync("tar", ["-tzf", archive, "actspace-agent/bin/actspace-agent", "actspace-agent/dist/cli.js"], { stdio: ["ignore", "ignore", "inherit"] });
+  // Git Bash 的 tar 会把绝对路径中的 Windows 盘符当作远程主机。
+  execFileSync("tar", ["-tzf", basename(archive), "actspace-agent/bin/actspace-agent", "actspace-agent/dist/cli.js"], {
+    cwd: dirname(archive), stdio: ["ignore", "ignore", "inherit"],
+  });
   process.exit(0);
 }
 const deploy = resolve(process.argv[2]);
