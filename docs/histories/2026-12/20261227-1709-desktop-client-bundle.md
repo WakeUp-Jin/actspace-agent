@@ -25,3 +25,10 @@
 - `packages/client/client/package.json`、`apps/desktop/package.json`
 - `apps/desktop/src/main/remote-hosts/`、`apps/desktop/src/main/runtime-v2/`
 - `scripts/check-desktop-runtime.mjs`、`scripts/test/desktop-runtime.test.mjs`
+
+### #290 后续 CI 修复
+
+- 用户同意一并修复供应链检查、Windows 发布打包和 macOS 进程优先级测试。锁文件将飞书 SDK 和 wait-on 的间接依赖 axios 更新到 1.22.0。冻结安装、飞书包 23 项测试和本地 HTTP 等待检查通过。
+- `scripts/package-evaluation-resources.mjs` 在归档目录中用文件名校验入口，避免 Git Bash 的 tar 把盘符当作远程主机。两项预检测试在旧实现失败，修复后 8 项全部通过。
+- `packages/sandbox/sandbox/src/node-ports.ts` 在 macOS 的启动回执写入后，用 nice 在同一 PID 执行命令，避免父进程在等待 shell 启动期间设置其优先级。每次启动只取一次 Host 优先级，工作量与会话长度无关。其他平台和不需要回执的命令保持原流程。
+- 旧实现偶发的 -10 在本机未复现。新增测试先验证旧实现过早设置优先级，再验证回执时机、PID 和最终值。macOS 本机 sandbox 79 项通过、4 项 Windows 专用测试未运行。Node 22 并发启动 540 次均在命令内读到 nice 10。实际 Windows 发布和 macOS runner 的结果以 PR 检查为准。

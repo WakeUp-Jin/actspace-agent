@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { homedir, release, setPriority } from "node:os";
+import { getPriority, homedir, release, setPriority } from "node:os";
 import { basename, dirname, isAbsolute, join, toNamespacedPath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
@@ -106,15 +106,19 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   const job = jobPath && isAbsolute(spec.command) && (gate || /[\\/]bash\.exe$/i.test(spec.command))
     && isExecutableFile(jobPath) ? jobPath : undefined;
   const command = job ?? (!gate ? spec.command : group ? "/bin/sh" : process.execPath);
+  // On macOS, set nice in the gated process just before exec, independent of when
+  // the waiting shell starts. nice takes a relative increment. Never raise priority.
+  const increment = gate && process.platform === "darwin" && spec.nice !== undefined
+    ? Math.max(0, spec.nice - getPriority()) : undefined;
   const args = job ? [spec.command, ...spec.args] : !gate ? [...spec.args] : group
-    ? ["-c", 'read -r ready && [ "$ready" = go ] && exec "$@" </dev/null', "launch", spec.command, ...spec.args]
+    ? ["-c", 'read -r ready && [ "$ready" = go ] && exec "$@" </dev/null', "launch",
+      ...(increment ? ["/usr/bin/nice", "-n", String(increment), "--"] : []), spec.command, ...spec.args]
     : ["-e", windowsLauncher, "--", spec.command, ...spec.args];
   const env = gate && !group && process.versions.electron ? { ...spec.env, ELECTRON_RUN_AS_NODE: "1" } : spec.env;
   const cwd = !group && spec.cwd.length >= 260 ? toNamespacedPath(spec.cwd) : spec.cwd;
   const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: group, windowsHide: true });
   child.stdin.on("error", () => { /* The child was stopped while waiting. */ });
-  // Set before the gate releases the command, so every process it starts inherits the value.
-  if (spec.nice !== undefined && child.pid !== undefined) {
+  if (increment === undefined && spec.nice !== undefined && child.pid !== undefined) {
     try { setPriority(child.pid, spec.nice); } catch { /* Already gone, or the Host runs lower than this: keep what it has. */ }
   }
   const listeners = new Set<(chunk: OutputChunk) => void>();

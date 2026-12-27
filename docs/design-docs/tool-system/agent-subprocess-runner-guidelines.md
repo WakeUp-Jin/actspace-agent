@@ -26,7 +26,7 @@ macOS 使用 `/bin/zsh -lc`，Linux 使用 `/bin/bash -lc`，见 `packages/shell
 
 - [脚本执行](agent-script-execution.md)第 2.1 节维护 Bash 引号、重定向和命令分类规则。[权限模型](../execution-safety/agent-tool-permission-model.md)第 16 节说明硬拒绝、沙箱与授权复验。
 - 允许转后台的命令默认前台等待 30 秒，超出等待时间转后台，运行上限 30 分钟。子智能体内的命令仅前台执行，默认限时 10 分钟。
-- Bash、PowerShell 的命令和外部引擎进程（Codex、Claude Code）启动后降一档调度优先级（`AGENT_COMMAND_NICE`，nice 10），它们再拉起的进程继承这个值。机器空闲时照样全速；CPU 被占满时 Host 和界面先拿到时间片。优先级在命令真正开始执行前设好，见 `packages/sandbox/sandbox/src/node-ports.ts` 的 `spawnHostProcess` 和 `packages/external-engine/engine-driver/src/process.ts`。
+- Bash、PowerShell 的命令和外部引擎进程（Codex、Claude Code）启动后降一档调度优先级（`AGENT_COMMAND_NICE`，nice 10），它们再拉起的进程继承这个值。机器空闲时照样全速；CPU 被占满时 Host 和界面先拿到时间片。macOS 上需要启动回执的命令由等待进程收到回执后执行 `/usr/bin/nice`，只补足与目标 nice 值的差额，保留原 PID 和进程组。优先级设置见 `packages/sandbox/sandbox/src/node-ports.ts` 的 `spawnHostProcess` 和 `packages/external-engine/engine-driver/src/process.ts`。
 - Bash 的重命令按负载排队（`packages/shell/tool-shell/src/load-gate.ts`），整个 Host 进程共用一条队，不分会话和 Space：
   - 重不重不看命令文本。命令跑着的时候每 3 秒用 `ps` 量一次它整棵进程树的 CPU 和内存，按「命令类别」（去掉开头的 `cd … &&` 和环境变量赋值后的前四个词）记下峰值。峰值到过 2 个核或 1 GiB 的类别算重。没量过的、量出来不重的命令直接启动。
   - 一条重命令要启动时，如果没有别的重命令正在干活（刚启动 30 秒内，或现在用着 1 个核以上），直接启动，不看机器多忙。

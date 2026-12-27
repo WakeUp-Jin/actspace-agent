@@ -25,3 +25,20 @@ it.each([true, false])("starts a command, and what it starts, below the Host's p
 it("leaves a command without a priority at the Host's", async () => {
   expect(await priorities({ gated: false })).toBe(`${getPriority()} ${getPriority()}`);
 });
+
+it.runIf(process.platform === "darwin")("applies nice after the receipt without replacing the recorded PID", async () => {
+  let receiptPriority: number | undefined;
+  const child = spawnHostProcess({
+    command: process.execPath, args: ["-p", "process.pid + ' ' + require('node:os').getPriority()"],
+    cwd: process.cwd(), env: process.env, nice: AGENT_COMMAND_NICE,
+    beforeStart: async pid => {
+      receiptPriority = getPriority(pid);
+      return async () => {};
+    },
+  });
+  let output = "";
+  child.onOutput(chunk => { output += chunk.text; });
+  expect((await child.exited).exitCode).toBe(0);
+  expect(receiptPriority).toBe(getPriority());
+  expect(output.trim()).toBe(`${child.pid} ${Math.max(getPriority(), AGENT_COMMAND_NICE)}`);
+});
