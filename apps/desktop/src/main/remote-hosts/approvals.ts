@@ -1,4 +1,4 @@
-import { approvalFileArgs, toolPreview } from "@actspace/client/sessions";
+import { approvalFileArgs, toolPreview } from "@actspace/client/desktop-main";
 import type { ApprovalDecideInput, PendingApprovalInfo } from "@actspace/shared";
 import { isRecord, type HostApprovalsEvent, type SessionRef } from "@actspace/shared/host-protocol";
 import { RUNTIME_FIXED_RENDERER_CHANNELS, type ApprovalRequest, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";

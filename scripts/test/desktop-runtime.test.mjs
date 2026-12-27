@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -18,6 +19,35 @@ function fixture(t) {
   write("src/preload/index.ts", 'import { contextBridge } from "electron";');
   return { root, write };
 }
+
+test("desktop main takes session and live helpers from a single client bundle", t => {
+  const { root, write } = fixture(t);
+  write("package.json", JSON.stringify({ dependencies: { "@actspace/client": "1" } }));
+  write("src/main/index.ts", `
+    import type { Session } from "@actspace/client/sessions";
+    import { HostClient } from "@actspace/client/host";
+    export { toolPreview, FixedRendererStreamAdapter } from "@actspace/client/desktop-main";
+  `);
+  checkDesktopRuntime(root);
+  write("src/main/extra.ts", `
+    import { toolPreview } from "@actspace/client/sessions";
+    export { SubagentActivity } from "@actspace/client/live";
+  `);
+  assert.throws(() => checkDesktopRuntime(root), error => {
+    for (const id of ["@actspace/client/sessions", "@actspace/client/live"]) assert.ok(error.message.includes(id), error.message);
+    return true;
+  });
+});
+
+test("the built desktop client bundles only the main process helpers", () => {
+  const desktop = createRequire(new URL("../../apps/desktop/package.json", import.meta.url));
+  const entry = "@actspace/client/desktop-main";
+  assert.ok(desktop.resolve(entry).endsWith(".cjs"));
+  assert.deepEqual(Object.keys(desktop(entry)).sort(), [
+    "FixedRendererStreamAdapter", "SubagentActivity", "approvalFileArgs", "createSubagentListState",
+    "projectSubagentTranscript", "subagentListItems", "toolPreview",
+  ]);
+});
 
 test("both desktop entry areas reject development-only and undeclared runtime requests", t => {
   const { root, write } = fixture(t);

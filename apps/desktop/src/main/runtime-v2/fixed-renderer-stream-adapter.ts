@@ -1,1 +1,1 @@
-export { FixedRendererStreamAdapter } from "@actspace/client/live";
+export { FixedRendererStreamAdapter } from "@actspace/client/desktop-main";

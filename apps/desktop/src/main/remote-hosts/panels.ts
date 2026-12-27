@@ -1,4 +1,4 @@
-import { createSubagentListState, projectSubagentTranscript, subagentListItems } from "@actspace/client/sessions";
+import { createSubagentListState, projectSubagentTranscript, subagentListItems } from "@actspace/client/desktop-main";
 import type { SessionEvent, SubagentListItem } from "@actspace/shared";
 import type { DesktopRpc } from "../service";
 import { SubagentActivityBoard } from "../runtime-v2/subagent-activity";

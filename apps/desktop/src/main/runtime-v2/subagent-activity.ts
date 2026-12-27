@@ -1,5 +1,4 @@
-// 实现已迁到 @actspace/client/live，Web 端共用。
-import { SubagentActivity } from "@actspace/client/live";
+import { SubagentActivity } from "@actspace/client/desktop-main";
 import type { AgentLiveEvent } from "@actspace/shared/runtime-v2";
 export { SubagentActivity };
 

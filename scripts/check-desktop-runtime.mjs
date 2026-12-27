@@ -42,6 +42,10 @@ export function checkDesktopRuntime(desktop, deployment) {
         if (isBuiltin(id) || id === "electron") continue;
         const name = id.split("/").slice(0, id.startsWith("@") ? 2 : 1).join("/");
         loaded.add(name);
+        // Bundling live and sessions separately duplicates tool previews in the main process.
+        if (area === "main" && name === "@actspace/client" && id !== "@actspace/client/host" && id !== "@actspace/client/desktop-main") {
+          failures.push(`${label}: ${id} (use @actspace/client/desktop-main for session and live helpers)`);
+        }
         if (!id.startsWith(".") && !Object.hasOwn(manifest.dependencies ?? {}, name)) {
           const reason = Object.hasOwn(manifest.devDependencies ?? {}, name) ? "devDependencies only" : "undeclared";
           failures.push(`${label}: ${id} (${reason} in desktop package.json)`);

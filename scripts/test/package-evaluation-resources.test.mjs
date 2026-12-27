@@ -69,8 +69,18 @@ async function preflight(t, { custom = false, archives = {}, fail = false, prebu
   for (const file of ["release-package.sh", "package-evaluation-resources.mjs"])
     await copyFile(join(repoRoot, "scripts", file), join(root, "scripts", file));
   await writeArchives(source, archives);
+  // Simulate Git Bash tar's rejection of drive-qualified archives on POSIX CI too.
+  await writeFile(join(root, "scripts/tar"), `#!/bin/sh
+if [ "$1" = -tzf ] && [ "$2" != actspace-agent.tar.gz ]; then
+  echo "expected the archive basename, got $2" >&2
+  exit 1
+fi
+exec "$REAL_TAR" "$@"
+`, { mode: 0o755 });
   const { bash, env } = posixShell();
   const result = spawnSync(bash, ["-c", `
+    export REAL_TAR="$(command -v tar)"
+    export PATH="$PWD/scripts:$PATH"
     uname() { if [[ "$1" == -s ]]; then echo Darwin; else echo arm64; fi; }
     make_archives() {
       local base="$1"

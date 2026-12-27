@@ -28,6 +28,7 @@
   - 通过本机回环连接访问独立服务，Electron 主进程不装配 Runtime。
   - 生产依赖里没有 `@actspace/agent-host`：主进程核对数据目录由谁持有只用 `@actspace/host-lock`。`dependencies` 连同各包的依赖都会装进安装包，装哪些包由 `scripts/test/desktop-runtime.test.mjs` 里的名单钉住。
   - 生产依赖里有 `@actspace/engine-driver`：Host 协议不读写 Claude Code、Codex 的执行路径，主进程自己查当前路径、检查用户选的文件。驱动在第一次用到时才加载，启动时不加载。
+  - 主进程从 `@actspace/client/desktop-main` 取会话和实时处理函数，让两者共用一份工具预览代码。Host 通信仍走 `@actspace/client/host`。
   - renderer 不能直接访问文件系统。
   - 通过包名消费其他包（`@actspace/shared`、`@actspace/client` 的公开入口），不相对引用别的包的 `src/`，这样主进程的编译输出才稳定。
 - `apps/cli`
