@@ -8,7 +8,7 @@ import {
 } from "@actspace/computer-use";
 
 export type Reply = Record<string, unknown>;
-type Operation = "permissions" | "resolve" | "open" | "bind" | "select" | "capture" | "send";
+type Operation = "permissions" | "resolve" | "open" | "bind" | "select" | "capture" | "send" | "feedback" | "present" | "prepareDirect" | "direct";
 
 const events: readonly ComputerUseProviderEvent[] = [
   "target_lost",
@@ -17,6 +17,7 @@ const events: readonly ComputerUseProviderEvent[] = [
   "occluded",
   "background_unavailable",
   "target_in_use",
+  "paused",
   "emergency_stop",
   "timeout",
   "disconnected",
@@ -31,10 +32,10 @@ const failures: readonly ComputerUseErrorCode[] = [
   "application_not_found",
   "window_unavailable",
   "busy",
-  "paused",
   "invalid_geometry",
   "out_of_bounds",
   "stale_frame",
+  "input_focus_required",
   "invalid_action",
   "capture_failed",
   "image_limit",
@@ -63,6 +64,7 @@ export class Connection {
   constructor(
     private readonly child: ChildProcessWithoutNullStreams,
     private readonly onEvent: (event: ComputerUseProviderEvent) => void,
+    private readonly onResume?: () => void,
   ) {
     this.#closed = new Promise((resolve) => {
       child.once("close", () => {
@@ -88,7 +90,7 @@ export class Connection {
       let timer = setTimeout(() => this.#fail("timeout"), timeout);
       const cancel = () => {
         if (this.#closing) return;
-        if ((op !== "capture" && op !== "send") || !isComputerUsePauseReason(signal.reason)) {
+        if (!["capture", "send", "feedback", "present", "prepareDirect", "direct"].includes(op) || !isComputerUsePauseReason(signal.reason)) {
           void this.close();
           return;
         }
@@ -113,8 +115,12 @@ export class Connection {
   }
 
   // One-way, outside the request sequence. Never consumes the pending input's reply.
-  hideCursor(): void {
-    if (!this.#closing) this.child.stdin.write('{"op":"hideCursor","id":0}\n');
+  hideCursor(hold = false): void {
+    if (!this.#closing) this.child.stdin.write(hold ? '{"op":"hold","id":0}\n' : '{"op":"hideCursor","id":0}\n');
+  }
+
+  resume(): void {
+    if (!this.#closing) this.child.stdin.write('{"op":"resume","id":0}\n');
   }
 
   // Decode each bounded line once. Chunks can split a UTF-8 title or a large base64 PNG.
@@ -142,6 +148,10 @@ export class Connection {
   }
 
   #handle(reply: Reply): void {
+    if (reply.resume === true && Object.keys(reply).length === 1 && this.onResume) {
+      this.onResume();
+      return;
+    }
     if ("event" in reply) {
       const event = events.find((code) => code === reply.event);
       if (!event) return this.#fail("disconnected");
@@ -164,7 +174,8 @@ export class Connection {
     if (pending.op === "send" && delivery !== "sent") return this.#fail("disconnected");
     this.#endRequest();
     if (pending.signal.aborted) {
-      pending.reject(new ComputerUseProviderError("paused", pending.op === "send" ? "sent" : "not_sent"));
+      const sent = pending.op === "send" || (pending.op === "direct" && delivery !== "not_sent");
+      pending.reject(new ComputerUseProviderError("paused", sent ? "sent" : "not_sent"));
       return;
     }
     pending.resolve(reply);
@@ -186,7 +197,7 @@ export class Connection {
       this.#closing = true;
       const pending = this.#pending;
       this.#endRequest();
-      const delivery: ComputerUseDelivery = pending?.op === "send" ? "unknown" : "not_sent";
+      const delivery: ComputerUseDelivery = pending?.op === "send" || pending?.op === "direct" ? "unknown" : "not_sent";
       pending?.reject(new ComputerUseProviderError(reason, delivery));
       this.#parts = [];
       this.child.stdin.end();

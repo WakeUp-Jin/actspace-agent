@@ -64,6 +64,7 @@ export class ApplicationGrants {
 type Question = {
   sessionId: string; connectionId: string; requestId: string;
   preview: ComputerUseApplicationRequest; choice?: number;
+  directChoice?: "direct-once" | "guide" | "deny";
 };
 export type ApplicationAccess = "saved" | "full-access" | "auto-review";
 type Access = { binding: ComputerUseBinding; remember: boolean; access: ApplicationAccess };
@@ -77,7 +78,7 @@ export class ApplicationApprovals {
   preview(connectionId: string, sessionId: string, requestId: string) {
     const q = this.#question;
     return q && q.sessionId === sessionId && q.connectionId === connectionId && q.requestId === requestId &&
-      q.choice === undefined ? q.preview : null;
+      q.choice === undefined && !q.directChoice ? q.preview : null;
   }
 
   decide(connectionId: string, input: ComputerUseDecideApplicationInput, broker: HostApprovalBroker) {
@@ -85,28 +86,59 @@ export class ApplicationApprovals {
     const question = this.#question;
     const view = this.preview(connectionId, sessionId, requestId);
     if (!question || !view) throw new HostError("CONFLICT", "Application request is no longer available");
+    if (view.direct) {
+      if (windowIndex !== undefined || (decision !== "deny" && decision !== "direct-once" &&
+          !(decision === "guide" && view.direct.canGuide))) throw new HostRequestError("Invalid system input decision");
+      broker.decideApplication(sessionId, requestId, decision === "deny" ? "deny" : "once");
+      question.directChoice = decision;
+      return;
+    }
     if (decision === "deny") {
       if (windowIndex !== undefined) throw new HostRequestError("Unexpected window");
       broker.decideApplication(sessionId, requestId, "deny");
       return;
     }
-    if (decision !== (view.needsOpen ? "open" : view.alreadyAllowed ? "choose" : "always") ||
+    if (decision !== (view.alreadyAllowed ? "choose" : "always") ||
         (view.windows.length ? windowIndex === undefined || !Number.isInteger(windowIndex) || windowIndex < 0 ||
           windowIndex >= view.windows.length : windowIndex !== undefined)) throw new HostRequestError("Invalid application decision");
     broker.decideApplication(sessionId, requestId, "once");
     question.choice = windowIndex ?? 0;
   }
 
-  // Opening is a separate, one-shot, desktop-only decision. It never creates a grant.
+  async confirmDirect(call: HostInvocation, connectionId: string, name: string, purpose: string,
+    direct: NonNullable<ComputerUseApplicationRequest["direct"]>, withdraw: AbortSignal) {
+    const mode = call.mode();
+    const question: Question = { sessionId: call.sessionId, connectionId, requestId: "",
+      preview: { name, purpose, windows: [], alreadyAllowed: true, direct } };
+    try {
+      const result = await call.review({
+        mode, signal: call.signal, withdraw, manualOnly: true, reason: "仅本次操作可临时使用系统鼠标或键盘。",
+        onRequest: id => {
+          if (withdraw.aborted || call.signal.aborted) throw new ComputerUseProviderError("cancelled");
+          question.requestId = id;
+          this.#question = question;
+        },
+      });
+      if (result !== "manual" || mode !== call.mode() || withdraw.aborted || call.signal.aborted) return "deny" as const;
+      return question.directChoice ?? "deny";
+    } finally {
+      if (this.#question === question) this.#question = undefined;
+    }
+  }
+
+  // Only a new explicit approval carries an identity forward. Persist it after binding.
   async confirmOpen(call: HostInvocation, connectionId: string, app: ComputerUseApplication, purpose: string, signal: AbortSignal) {
     if (!validId(app.id) || !app.name.trim() || app.windows.length || !app.needsOpen)
       throw new ComputerUseProviderError("target_lost");
+    if (await this.grants.has(app.id)) return { access: "saved" } as const;
+    if (signal.aborted) throw new ComputerUseProviderError("cancelled");
+    if (call.mode() === "full-access") return { access: "full-access" } as const;
     const question: Question = { sessionId: call.sessionId, connectionId, requestId: "",
-      preview: { name: app.name, purpose, windows: [], alreadyAllowed: false, needsOpen: true } };
+      preview: { name: app.name, purpose, windows: [], alreadyAllowed: false, needsOpen: true, openAndControl: true } };
     const mode = call.mode();
     try {
       const result = await call.review({
-        mode, signal, manualOnly: true, reason: "打开应用或恢复窗口。此操作不会授予操控权限。",
+        mode, signal, manualOnly: true, reason: "始终允许 Agent 打开或恢复此应用、截取窗口画面并操控。",
         onRequest: id => {
           if (signal.aborted) throw new ComputerUseProviderError("cancelled");
           question.requestId = id;
@@ -115,28 +147,31 @@ export class ApplicationApprovals {
       });
       if (signal.aborted || mode !== call.mode()) throw new ComputerUseProviderError("cancelled");
       if (result !== "manual" || question.choice !== 0) throw new ComputerUseProviderError("forbidden");
+      return { access: "saved", approvedId: app.id } as const;
     } finally {
       if (this.#question === question) this.#question = undefined;
     }
   }
 
-  async authorize(call: HostInvocation, connectionId: string, app: ComputerUseApplication, purpose: string, signal: AbortSignal, afterOpen = false): Promise<Access> {
+  async authorize(call: HostInvocation, connectionId: string, app: ComputerUseApplication, purpose: string, signal: AbortSignal, approvedId?: string): Promise<Access> {
     if (!validId(app.id) || !app.name.trim() || app.windows.length < 1 || app.windows.length > 32 ||
         new Set(app.windows.map(w => w.id)).size !== app.windows.length) throw new ComputerUseProviderError("target_lost");
-    const saved = await this.grants.has(app.id);
+    if (approvedId !== undefined && approvedId !== app.id) throw new ComputerUseProviderError("target_lost");
+    const fresh = approvedId === app.id;
+    const saved = fresh || await this.grants.has(app.id);
     const multi = app.windows.length > 1;
     const bind = (index: number) => ({ applicationId: app.id, windowId: app.windows[index]!.id });
     while (!signal.aborted) {
       const mode = call.mode();
       const alreadyAllowed = saved || mode === "full-access";
-      if (alreadyAllowed && !multi && !afterOpen) return { binding: bind(0), access: saved ? "saved" : "full-access", remember: false };
+      if (alreadyAllowed && !multi) return { binding: bind(0), access: saved ? "saved" : "full-access", remember: fresh };
       const windows = multi ? app.windows.map((win, i) => win.title.trim() || `未命名窗口 ${i + 1}`) : [];
       const question: Question = { sessionId: call.sessionId, connectionId, requestId: "",
-        preview: { name: app.name, purpose, windows, alreadyAllowed, ...(afterOpen ? { afterOpen: true as const } : {}) } };
+        preview: { name: app.name, purpose, windows, alreadyAllowed } };
       try {
         const result = await call.review({
-          mode, signal, manualOnly: multi || afterOpen,
-          reason: afterOpen ? "应用已打开，请回到 ActSpace 确认后台操控。" : alreadyAllowed ? "请选择要操作的窗口。" : "允许 Agent 在后台截图、点击和输入。仅本人选择始终允许才会记住应用。",
+          mode, signal, manualOnly: multi,
+          reason: alreadyAllowed ? "请选择要操作的窗口。" : "允许 Agent 在后台截图、点击和输入。仅本人选择始终允许才会记住应用。",
           onRequest: id => {
             if (signal.aborted) throw new ComputerUseProviderError("cancelled");
             question.requestId = id;
@@ -148,7 +183,7 @@ export class ApplicationApprovals {
         if (result === "mode-changed" || mode !== call.mode()) continue;
         if (result === "auto" && !multi && mode === "auto-review") return { binding: bind(0), remember: false, access: "auto-review" };
         if (result !== "manual" || question.choice === undefined) throw new ComputerUseProviderError("forbidden");
-        return { binding: bind(question.choice), remember: !alreadyAllowed, access: alreadyAllowed && !saved ? "full-access" : "saved" };
+        return { binding: bind(question.choice), remember: fresh || !alreadyAllowed, access: alreadyAllowed && !saved ? "full-access" : "saved" };
       } finally {
         if (this.#question === question) this.#question = undefined;
       }

@@ -56,10 +56,16 @@ it("keeps permission reads passive and accepts only the two explicit request nam
 it("accepts only pending request references and bounded row choices, never native identifiers", () => {
   const request = { sessionId: "s", requestId: "r" };
   expect(isComputerUseApplicationRequestInput(request)).toBe(true);
-  for (const decision of ["always", "deny", "choose", "open"]) {
+  for (const decision of ["always", "deny", "choose"]) {
     expect(isComputerUseDecideApplicationInput({ ...request, decision })).toBe(true);
     expect(isComputerUseApplicationRequestInput({ ...request, decision })).toBe(false);
   }
+  for (const decision of ["direct-once", "guide"]) {
+    expect(isComputerUseDecideApplicationInput({ ...request, decision })).toBe(true);
+    expect(isComputerUseDecideApplicationInput({ ...request, decision, windowIndex: 0 })).toBe(false);
+    expect(isComputerUseDecideApplicationInput({ ...request, decision, action: "click" })).toBe(false);
+  }
+  expect(isComputerUseDecideApplicationInput({ ...request, decision: "open" })).toBe(false);
   const choice = { ...request, decision: "choose" };
   expect(isComputerUseDecideApplicationInput({ ...request, decision: "open", windowIndex: 0 })).toBe(false);
   for (const windowIndex of [0, 31]) expect(isComputerUseDecideApplicationInput({ ...choice, windowIndex })).toBe(true);

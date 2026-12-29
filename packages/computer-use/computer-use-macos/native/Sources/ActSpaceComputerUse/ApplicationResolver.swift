@@ -106,16 +106,17 @@ enum ApplicationResolver {
         }, needsOpen: match.windows.isEmpty ? true : nil)
     }
 
-    static func open(_ query: String, expected: String) async throws -> ApplicationChoice {
+    static func open(_ query: String, expected: String, bringToFront: Bool) async throws -> ApplicationChoice {
         let proposal = try await resolve(query)
         guard proposal.id == expected else { throw Failure.lost }
-        if !proposal.windows.isEmpty { return proposal }
+        if !proposal.windows.isEmpty && !bringToFront { return proposal }
         let installed = try InstalledApplication.find(query)
         guard installed.choice.id == expected else { throw Failure.lost }
         try Task.checkCancellation()
         try SystemPermissions().requireBoth()
         let config = NSWorkspace.OpenConfiguration()
-        config.activates = false
+        // This is the only activation request on the cold/reopen path.
+        config.activates = bringToFront
         config.addsToRecentItems = false
         config.promptsUserIfNeeded = false
         let app: NSRunningApplication

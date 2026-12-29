@@ -195,26 +195,19 @@ describe("操控电脑 · 本机主会话", () => {
     expect(dialog).toHaveTextContent("当前模型服务");
     expect(dialog).toHaveTextContent("⌃⌥Esc");
     expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
-    const background = within(dialog).getByRole("radio", { name: "后台操控" });
-    expect(background).toBeChecked();
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
     const guidance = within(dialog).getByRole("status");
-    expect(guidance).toHaveTextContent("所选应用留在后台");
     expect(guidance).toHaveTextContent("可以继续使用其他应用");
-    expect(guidance).toHaveTextContent("部分应用会忽略后台输入");
-    expect(guidance).toHaveTextContent("无法单独操作所选窗口时，Agent 会暂停");
-    await user.tab({ shift: true });
-    expect(background).toHaveFocus();
-    await user.keyboard("{ArrowRight}");
-    expect(within(dialog).getByRole("radio", { name: "前台操控" })).toBeChecked();
-    expect(dialog).toHaveTextContent("占用鼠标和键盘");
-    expect(guidance).not.toHaveTextContent(/后台输入|继续使用其他应用|留在后台/);
+    expect(guidance).toHaveTextContent("操作冲突时，Agent 会暂停");
+    expect(guidance).toHaveTextContent("鼠标和键盘前会单独询问");
+    expect(dialog).not.toHaveTextContent(/留在后台|切回|前台操控/);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.getByLabelText("消息输入框")).toHaveFocus());
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(prepareComputerUse).not.toHaveBeenCalled();
     expect(select).not.toHaveBeenCalled();
     await choose(user);
-    expect(await screen.findByRole("radio", { name: "后台操控" })).toBeChecked();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("独立操控");
   });
 
   it("creates a real session for the initial Composer, transfers the draft and sends to that same id", async () => {
@@ -237,7 +230,7 @@ describe("操控电脑 · 本机主会话", () => {
     expect(select).toHaveBeenCalledOnce();
     const { sessionId } = select.mock.calls[0][0];
     expect(select).toHaveBeenCalledWith({ sessionId, mode: "background" });
-    expect(screen.getByText("后台")).toBeVisible();
+    expect(screen.getByText("独立")).toBeVisible();
     expect(screen.queryByText(/切回|置前/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("消息输入框")).toHaveValue("看看窗口 A");
     expect(submit).not.toHaveBeenCalled();
@@ -247,26 +240,26 @@ describe("操控电脑 · 本机主会话", () => {
     expect(create).toHaveBeenCalledOnce();
   });
 
-  it("locks the explicit mode while preparing the session and never reuses it after cancelling the picker", async () => {
+  it("locks independent selection during session preparation and cancellation", async () => {
     const user = userEvent.setup();
     const pending = Promise.withResolvers<string>();
     const select = vi.fn(async () => ({ status: "idle", reason: "cancelled" }));
     setupBridge({ "computerUse.select": select }, "computer-use");
     render(composer({ prepareComputerUse: () => pending.promise }));
     await choose(user);
-    await user.click(await screen.findByRole("radio", { name: "前台操控" }));
+    expect(within(await screen.findByRole("alertdialog")).queryByRole("radio")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "选择并授权" }));
-    expect(screen.getByRole("radio", { name: "后台操控" })).toBeDisabled();
-    expect(screen.getByRole("radio", { name: "前台操控" })).toBeChecked();
+    expect(screen.getByRole("button", { name: /准备会话/ })).toBeDisabled();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("alertdialog")).toBeVisible();
     expect(select).not.toHaveBeenCalled();
     await act(async () => pending.resolve("s1"));
-    expect(select).toHaveBeenCalledExactlyOnceWith({ sessionId: "s1", mode: "foreground" });
+    expect(select).toHaveBeenCalledExactlyOnceWith({ sessionId: "s1", mode: "background" });
     await waitFor(() => expect(screen.getByLabelText("消息输入框")).toHaveFocus());
     expect(screen.queryByRole("region", { name: "操控电脑" })).not.toBeInTheDocument();
     await choose(user);
-    expect(await screen.findByRole("radio", { name: "后台操控" })).toBeChecked();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("独立操控");
   });
 
   it("keeps Stop but offers no mode or resume for a host that cannot confirm its mode", async () => {
@@ -275,8 +268,8 @@ describe("操控电脑 · 本机主会话", () => {
     setupBridge({ "computerUse.getState": async () => ({ status: "paused", title, reason: "focus_lost" }), "computerUse.stop": stopRequest }, "computer-use");
     render(composer());
     expect(await screen.findByRole("alert")).toHaveTextContent(/无法确认操控状态.*⌃⌥Esc/);
-    expect(screen.queryByRole("button", { name: "恢复" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/后台|前台|切回|置前/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "继续" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/独立|后台|前台|切回|置前/)).not.toBeInTheDocument();
     await user.click(stop());
     expect(stopRequest).toHaveBeenCalledExactlyOnceWith({ sessionId: "s1" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -292,7 +285,7 @@ describe("操控电脑 · 本机主会话", () => {
     await user.click(await screen.findByRole("button", { name: "暂停" }));
     const strip = screen.getByRole("region", { name: "操控电脑" });
     expect(strip).toHaveTextContent(/状态未知.*⌃⌥Esc/);
-    expect(strip).not.toHaveTextContent(/后台|前台|切回|置前|暂停|恢复/);
+    expect(strip).not.toHaveTextContent(/独立|后台|前台|切回|置前|暂停|恢复/);
     expect(stop()).toBeEnabled();
     await user.click(stop());
     expect(strip).not.toBeInTheDocument();
@@ -324,7 +317,7 @@ describe("操控电脑 · 本机主会话", () => {
     const { rerender } = render(composer());
     await confirm(user);
     const strip = await screen.findByRole("region", { name: "操控电脑" });
-    expect(strip).toHaveTextContent("后台");
+    expect(strip).toHaveTextContent("独立");
     expect(strip).toHaveTextContent("等待观察");
     expect(strip).toHaveTextContent("发送消息后");
     expect(strip).not.toHaveTextContent(/切回|置前|15 秒/);
@@ -334,27 +327,23 @@ describe("操控电脑 · 本机主会话", () => {
     rerender(composer({ isStreaming: true }));
     expect(strip).not.toHaveTextContent(/发送消息后|切回|置前|15 秒/);
     await user.click(screen.getByRole("button", { name: "暂停" }));
-    expect(strip).toHaveTextContent(/后台.*已暂停/);
+    expect(strip).toHaveTextContent(/独立.*已暂停/);
     expect(stop()).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "恢复" }));
-    expect(strip).toHaveTextContent(/后台.*等待观察/);
+    await user.click(screen.getByRole("button", { name: "继续" }));
+    expect(strip).toHaveTextContent(/独立.*等待观察/);
     expect(strip).not.toHaveTextContent(/切回|置前|15 秒/);
     expect(await screen.findByText("操控中", {}, { timeout: 2500 })).toBeVisible();
-    expect(strip).toHaveTextContent("后台");
+    expect(strip).toHaveTextContent("独立");
     await user.click(stop());
     expect(await bridge.computerUse.getState({ sessionId: "s1" })).toEqual({ status: "idle" });
     expect(screen.queryByTitle(/窗口 A/)).not.toBeInTheDocument();
   });
 
-  it("hands off only after explicit foreground selection, then resets the next grant to background", async () => {
+  it("can restore and stop a legacy foreground grant without offering new foreground grants", async () => {
     const user = userEvent.setup();
     const bridge = setupBridge({}, "computer-use");
+    await bridge.bridge.computerUse.select({ sessionId: "s1", mode: "foreground" });
     const { rerender } = render(composer());
-    await user.click(plus());
-    await user.type(screen.getByRole("combobox"), "Computer Use");
-    await user.keyboard("{Enter}");
-    await user.click(await screen.findByRole("radio", { name: "前台操控" }));
-    await user.click(screen.getByRole("button", { name: "选择并授权" }));
     expect(await screen.findByText("等待切回")).toBeVisible();
     expect(screen.getByText("前台")).toBeVisible();
     expect(await bridge.bridge.computerUse.getState({ sessionId: "s1" })).toMatchObject({ mode: "foreground" });
@@ -365,7 +354,7 @@ describe("操控电脑 · 本机主会话", () => {
     expect(screen.getByText(/请在 15 秒内切回目标窗口，等待重新观察/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "暂停" }));
     expect(await screen.findByText("已暂停")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "恢复" }));
+    await user.click(screen.getByRole("button", { name: "继续" }));
     expect(await screen.findByText("等待切回")).toBeVisible();
     expect(screen.getByText("前台")).toBeVisible();
     expect(await screen.findByText("操控中", {}, { timeout: 2500 })).toBeVisible();
@@ -374,19 +363,19 @@ describe("操控电脑 · 本机主会话", () => {
     expect(screen.queryByTitle(/窗口 A/)).not.toBeInTheDocument();
     rerender(composer());
     await choose(user);
-    expect(await screen.findByRole("radio", { name: "后台操控" })).toBeChecked();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("独立操控");
   });
 
   it("explains how to restore focus before Agent keyboard input resumes", async () => {
     setupBridge({ "computerUse.getState": async () => ({ status: "paused", mode: "foreground", title, reason: "focus_lost" }) }, "computer-use");
     render(composer());
     expect(await screen.findByText(/最小化同一应用的其他窗口.*恢复后.*Agent.*单击目标输入框/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "恢复" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "继续" })).toBeEnabled();
     expect(stop()).toBeEnabled();
   });
 
   it.each([
-    ["target_in_use", "所选应用需留在后台，请切换到其他应用后再恢复"],
+    ["target_in_use", "你和 Agent 同时操作了窗口。点「继续」后，Agent 会重新观察"],
     ["background_unavailable", "无法安全地只操作所选窗口。请检查弹窗和其他窗口后再恢复"],
     ["focus_lost", "焦点"], ["occluded", "遮挡"],
   ] as const)(
@@ -400,14 +389,14 @@ describe("操控电脑 · 本机主会话", () => {
       }, "computer-use");
       render(composer());
       const strip = await screen.findByRole("region", { name: "操控电脑" });
-      expect(strip).toHaveTextContent(/后台.*已暂停/);
+      expect(strip).toHaveTextContent(/独立.*已暂停/);
       expect(strip).toHaveTextContent(text);
       expect(strip).not.toHaveTextContent(/前台|切回|置前|15 秒/);
       expect(screen.getByTitle(title)).toBeVisible();
       expect(stop()).toBeEnabled();
-      await user.click(screen.getByRole("button", { name: "恢复" }));
+      await user.click(screen.getByRole("button", { name: "继续" }));
       expect(resume).toHaveBeenCalledExactlyOnceWith({ sessionId: "s1" });
-      expect(strip).toHaveTextContent(/后台.*等待观察/);
+      expect(strip).toHaveTextContent(/独立.*等待观察/);
       expect(strip).not.toHaveTextContent(/前台|切回|置前|15 秒/);
       expect(select).not.toHaveBeenCalled();
     },
@@ -416,7 +405,7 @@ describe("操控电脑 · 本机主会话", () => {
   it.each([
     ["screen_denied", "屏幕与系统音频录制"], ["input_denied", "辅助功能"],
     ["busy", "另一会话或服务"], ["vision_required", "支持图片和工具"],
-    ["target_in_use", "所选应用需留在后台，请切换到其他应用后重新选择"], ["background_unavailable", "检查弹窗和其他窗口后重新选择"],
+    ["target_in_use", "已结束本次操控，请重新选择窗口"], ["background_unavailable", "检查弹窗和其他窗口后重新选择"],
   ] as const)(
     "gives an actionable %s recovery path", async (reason, text) => {
       const user = userEvent.setup();

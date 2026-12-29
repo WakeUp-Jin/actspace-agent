@@ -104,6 +104,18 @@ describe("操控电脑 · 工具行", () => {
     },
   );
 
+  it("distinguishes hidden feedback from a pause requiring manual resume", async () => {
+    render(line({ action: "click", delivery: "not_sent", code: "feedback_unavailable" }, "failed"));
+    expect(await screen.findByText(/遮挡/)).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/已暂停|继续|授权|置前|恢复/);
+  });
+
+  it("explains missing click evidence without implying a pause or another authorization", async () => {
+    render(line({ action: "type", delivery: "not_sent", code: "input_focus_required" }, "failed"));
+    expect(await screen.findByText(/未发送按键/)).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/已暂停|重新授权|辅助功能/);
+  });
+
   it("distinguishes observation, input, pause, sent and unknown outcomes without raw content", async () => {
     const { rerender } = render(line({ action: "screenshot", delivery: "not_sent" }, "running"));
     expect((await screen.findAllByText("观察窗口")).length).toBeGreaterThan(0);

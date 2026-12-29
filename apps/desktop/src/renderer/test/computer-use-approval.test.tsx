@@ -29,6 +29,35 @@ function pending({ sessionId = "s1", requestId = "r1", remote = false, harnessRu
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("操控电脑 · 应用确认", () => {
+  it.each([["允许这一次", "direct-once"], ["只指给我看", "guide"], ["拒绝", "deny"]] as const)(
+    "answers %s for the pending action only, without a window or durable grant", async (label, decision) => {
+      const decide = vi.fn(async () => ({ ok: true }));
+      setupBridge({
+        "computerUse.applicationRequest": async () => ({ ...application, alreadyAllowed: true, direct: { action: "click", canGuide: true } }),
+        "computerUse.decideApplication": decide,
+      });
+      render(pending());
+      const card = await screen.findByRole("article", { name: "等待确认" });
+      expect(card).toHaveTextContent(/系统鼠标.*备忘录.*点击/);
+      expect(card).toHaveTextContent(/切到.*仅.*这一次/);
+      expect(card).not.toHaveTextContent(/始终允许|private|所有会话/);
+      await userEvent.click(within(card).getByRole("button", { name: label }));
+      expect(decide).toHaveBeenCalledExactlyOnceWith({ ...request, decision });
+    },
+  );
+
+  it("offers no pointer guidance for keyboard access and rejects malformed combinations", async () => {
+    const read = vi.fn().mockResolvedValueOnce({ ...application, alreadyAllowed: true, direct: { action: "type", canGuide: false } })
+      .mockResolvedValueOnce({ ...application, alreadyAllowed: true, direct: { action: "type", canGuide: true } });
+    setupBridge({ "computerUse.applicationRequest": read });
+    const view = render(pending());
+    expect(await screen.findByRole("article")).toHaveTextContent(/系统键盘.*备忘录.*输入/);
+    expect(screen.queryByText("只指给我看")).toBeNull();
+    view.rerender(pending({ requestId: "other" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("已失效");
+    expect(screen.queryByText("允许这一次")).toBeNull();
+  });
+
   it("shows only trusted details, discloses scope and sends a dedicated decision once", async () => {
     const read = vi.fn(async () => application);
     const decide = vi.fn(() => new Promise(() => {}));
@@ -191,13 +220,13 @@ describe("操控电脑 · 模拟会话", () => {
     } finally { window.history.replaceState(null, "", url); }
   }
 
-  it("replaces the open request with a fresh control decision on the same call", async () => {
+  it("opens and binds on one explicit decision", async () => {
     const user = userEvent.setup();
     scenario("open");
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "打开应用" }, { timeout: 10_000 }));
-    await user.click(await screen.findByRole("button", { name: "始终允许" }));
-    expect(await screen.findByRole("region", { name: "操控电脑" }, { timeout: 2600 })).toHaveTextContent(/后台.*操控中.*备忘录/);
+    await user.click(await screen.findByRole("button", { name: "始终允许并打开" }, { timeout: 10_000 }));
+    expect(screen.queryByRole("button", { name: "始终允许" })).toBeNull();
+    expect(await screen.findByRole("region", { name: "操控电脑" }, { timeout: 2600 })).toHaveTextContent(/独立.*操控中.*备忘录/);
   });
 
   it("restores the actual approval in App and lets the user pause, resume and stop the auto-bound target", async () => {
@@ -207,11 +236,11 @@ describe("操控电脑 · 模拟会话", () => {
     // 审批卡在 React.lazy 的 ComputerUseLine 里：这里等的还有整个 App 的第一次渲染和它的冷转译，CI 上会超过默认的 1 秒。
     await user.click(await screen.findByRole("button", { name: "始终允许" }, { timeout: 10_000 }));
     const strip = await screen.findByRole("region", { name: "操控电脑" }, { timeout: 2600 });
-    expect(strip).toHaveTextContent(/后台.*操控中.*备忘录/);
+    expect(strip).toHaveTextContent(/独立.*操控中.*备忘录/);
     expect(screen.queryByRole("button", { name: "始终允许" })).toBeNull();
     await user.click(within(strip).getByRole("button", { name: "暂停" }));
     expect(strip).toHaveTextContent("已暂停");
-    await user.click(within(strip).getByRole("button", { name: "恢复" }));
+    await user.click(within(strip).getByRole("button", { name: "继续" }));
     expect(strip).toHaveTextContent("等待观察");
     await user.click(within(strip).getByRole("button", { name: "停止操控电脑" }));
     expect(await screen.findByText("已停止操控。")).toBeVisible();
@@ -271,12 +300,46 @@ describe("操控电脑 · 模拟会话", () => {
   });
 });
 
-it("requests opening separately without granting capture or persistent access", async () => {
+it("discloses persistent control before requesting an open and grant", async () => {
   const decide = vi.fn(async () => ({ ok: true }));
-  setupBridge({ "computerUse.applicationRequest": async () => ({ ...application, needsOpen: true }), "computerUse.decideApplication": decide });
+  setupBridge({ "computerUse.applicationRequest": async () => ({ ...application, needsOpen: true, openAndControl: true }), "computerUse.decideApplication": decide });
   render(pending());
-  const open = await screen.findByRole("button", { name: "打开应用" });
-  expect(screen.queryByText("始终允许")).toBeNull();
+  const open = await screen.findByRole("button", { name: "始终允许并打开" });
+  expect(document.body.textContent).toMatch(/所有会话和工作区.*打开并操控.*重置授权/);
   await userEvent.click(open);
-  expect(decide).toHaveBeenCalledExactlyOnceWith({ ...request, decision: "open" });
+  expect(decide).toHaveBeenCalledExactlyOnceWith({ ...request, decision: "always" });
 });
+
+it("uses only the old Host's one-shot open for KuGou, even after a failed submission and reload", async () => {
+  const details = { ...application, name: "酷狗音乐", needsOpen: true as const };
+  const read = vi.fn().mockResolvedValueOnce({ ...details, openAndControl: true }).mockResolvedValue(details);
+  const decide = vi.fn().mockRejectedValueOnce(new Error("Invalid application decision")).mockResolvedValue({ ok: true });
+  setupBridge({ "computerUse.applicationRequest": read, "computerUse.decideApplication": decide });
+  render(pending());
+  await userEvent.click(await screen.findByRole("button", { name: "始终允许并打开" }));
+  await userEvent.click(await screen.findByRole("button", { name: "重试" }));
+  const open = await screen.findByRole("button", { name: "打开应用" });
+  expect(document.body.textContent).toMatch(/酷狗音乐/);
+  expect(document.body.textContent).not.toMatch(/始终允许|所有会话/);
+  expect(decide).toHaveBeenCalledTimes(1);
+  await userEvent.click(open);
+  expect(decide.mock.calls).toEqual([[{ ...request, decision: "always" }], [{ ...request, decision: "open" }]]);
+});
+
+it("can continue a previously authorized single window after a legacy open", async () => {
+  const decide = vi.fn(async () => ({ ok: true }));
+  setupBridge({ "computerUse.applicationRequest": async () => ({ ...application, afterOpen: true, alreadyAllowed: true }),
+    "computerUse.decideApplication": decide });
+  render(pending());
+  await userEvent.click(await screen.findByRole("button", { name: "继续" }));
+  expect(decide).toHaveBeenCalledExactlyOnceWith({ ...request, decision: "choose" });
+});
+
+it.each([{ openAndControl: true }, { needsOpen: true, afterOpen: true }, { needsOpen: true, openAndControl: "yes" }])(
+  "never grants control from inconsistent opening details %j", async flags => {
+    setupBridge({ "computerUse.applicationRequest": vi.fn().mockResolvedValue({ ...application, ...flags }) });
+    render(pending());
+    expect(await screen.findByRole("alert")).toHaveTextContent("失效");
+    expect(screen.queryByRole("button")).toBeNull();
+  },
+);

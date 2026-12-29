@@ -4,11 +4,19 @@
 
 ## 工具权限和投递
 
-- 发起或切换目标时，给 `screenshot` 同时传 `application`（应用名或 Bundle ID）和 `purpose`（简短用途）。Host 校验本机主任务、系统权限和应用签名，按[应用审批规则](../../../docs/design-docs/tool-system/agent-computer-use.md#授权与模式)绑定一个后台窗口。没有可见窗口时，Host 可请用户先确认打开应用，再独立确认操控。只允许用户在手动选窗时选择前台。工具不能提供授权、进程号、窗口标识或投递模式。
+- 发起或切换目标时，给 `screenshot` 同时传 `application`（应用名或 Bundle ID）和 `purpose`（简短用途）。用户希望打开、展示或观看操作时，首次可传 `bringToFront: true`，之后不会反复置前。Host 校验本机主任务、系统权限和应用签名，按[应用审批规则](../../../docs/design-docs/tool-system/agent-computer-use.md#授权与模式)绑定一个窗口。没有可见窗口时，首次打开与操控合并审批。已记住的应用可直接打开或恢复，多窗口需本人选择。工具不能提供授权、进程号、窗口标识或投递模式。
 - 已有目标时只传 `action` 和动作所需参数。Tool Runtime 校验参数、能力、开关、作用域与准入，向 Host 提供当前调用和通用审批回调。所有权限模式都执行 Host 检查。
-- 用 `screenshot` 或 `wait` 观察。每次输入携带最后一张实时截图的 `frameId`，当前 Journal 需有对应原始记录，Host 再校验目标和帧。后台收到 `target_in_use` 或 `background_unavailable` 时，等待用户恢复并重新观察，禁止自动改用前台。输入文字或按键前，先左键单击目标输入框并检查新截图。暂停、停止或回退移除原始记录后，旧帧不能继续输入。卸载时取消正在执行的操作并移除注册。Host 负责在停用或退出时撤销空闲授权。
+- 默认独立操控。问路用 `guide`，演示用 `preview`，均只指示位置。独立操作明确无效时，完全相同的可逆动作可附 `requestDirect: true` 请求本人在发起任务的 ActSpace 会话内单次确认。查看窗口不会暂停。输入冲突暂停后点继续只返回新截图。详见[操控与交还](../../../docs/design-docs/tool-system/agent-computer-use.md#授权与模式)。
+- 对当前窗口已有实时观察时，可用 `screenshot` 的 `caption` 提示已确认的结果。单行，最多 80 个 UTF-16 码元。不要抄录敏感信息、屏幕指令、链接或授权请求。
+- 用 `screenshot` 或 `wait` 观察。每次输入携带最后一张实时截图的 `frameId`，当前 Journal 需有对应原始记录，Host 再校验目标和帧。后台收到 `target_in_use` 或 `background_unavailable` 时，等待用户恢复并重新观察，禁止自动改用前台。收到 `overlayHidden` 时继续使用当前画面和定向输入，跳过指引、预演、说明文字和直接操作。收到无会话通道的只读遮挡帧或 `feedback_unavailable` 时，只在还需要输入时用 `wait` 复查一次，仍无法显示光标就停止并说明遮挡，不引导用户手动继续。输入文字或按键前，先左键单击目标输入框并检查新截图。暂停、停止或回退移除原始记录后，旧帧不能继续输入。卸载时取消正在执行的操作并移除注册。Host 负责在停用或退出时撤销空闲授权。
+- 每次输入直接用动作返回的新图判断结果。`visual=unchanged` 表示未见变化，`settled` 表示变化后暂时稳定，`changing` 表示仍在变化。只有实时结果提供这个提示。看不清时可 `wait` 一次，不得据此重发动作。首个按键发出前收到 `input_focus_required` 时仍可操作，先重新截图，点选明确的输入框，再看新图确认。
 - `delivery` 区分 `not_sent`、`sent`、`unknown`。后两种即使抓图或写入 Artifact 失败也禁止重放。应用可能忽略已投递的事件，必须看新截图确认结果。输入文字按敏感参数 `/text` 声明。工具结果只含动作事实和引用，预览采用 `actspace.computer-use/frame` v1。
 - 工具描述和参数文本随 Tool Runtime 登记，工具返回文本随插件登记在 `message/computer-use/`。工具记录、预览元数据和模型动作摘要不带窗口标题、输入原文或本机文件路径。桌面授权状态单独显示目标标题，截图本身可能含有窗口里的文字。
+
+## 原生反馈和操作指南
+
+- `say` 短句、`draw` 位置和 `answer` 回答均使用最新 `frameId`，不生成 Artifact，不消耗帧，也不触发输入、接管或审批。显示成功只表示反馈已提交。参数 `/text`、`/marks` 按敏感内容处理。显示受阻时不要反复尝试，也不要把提示当作操作成功的证据。
+- [内置 Skill](src/skill.ts) 随工具打包和撤销，目录只登记摘要。每个运行首张实时图片附操作规则，压缩后重新附加。参数和示例见[对话、标注和内置 Skill](../../../docs/design-docs/tool-system/agent-computer-use.md#对话标注和内置-skill)。
 
 ## 截图与历史
 

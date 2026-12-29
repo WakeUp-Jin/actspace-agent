@@ -34,9 +34,11 @@ export function createSelectedSkillContributor(catalog: SkillCatalog, scopeId: s
         const skill = catalog.get(id);
         const label = /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? `Skill「${id}」` : "Skill";
         if (skill === undefined) throw new UnavailableContextSelectionError(label);
-        const content = await readFile(skill.path, "utf8").catch(cause => {
-          throw new UnavailableContextSelectionError(label, { cause });
-        });
+        const content = skill.source.startsWith("builtin:") && skill.fileText !== undefined
+          ? skill.fileText
+          : await readFile(skill.path, "utf8").catch(cause => {
+            throw new UnavailableContextSelectionError(label, { cause });
+          });
         sections.push({ id: skill.id, source: skill.source, digest: skill.contentDigest, content: content.slice(0, 64 * 1024) });
       }
       return { value: sections.length ? sections : null };

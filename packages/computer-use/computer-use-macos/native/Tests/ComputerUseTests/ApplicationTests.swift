@@ -46,12 +46,17 @@ struct ApplicationTests {
         }
     }
 
-    @Test func bindingRequiresAnExactTargetAndCanNeverOpenThePickerOrTakeForeground() throws {
+    @Test func bindingRequiresExactTargetAndPresentationNeverEnablesGlobalInput() throws {
         func request(_ json: String) throws -> Request { try JSONDecoder().decode(Request.self, from: Data(json.utf8)) }
         let target = #""target":{"applicationId":"a","windowId":"w"}"#
         #expect(try request(#"{"id":1,"op":"bind","mode":"background",\#(target)}"#).selectionMode() == .background)
         #expect(try request(#"{"id":1,"op":"select","mode":"foreground"}"#).selectionMode() == .foreground)
+        let visible = try request(#"{"id":1,"op":"bind","mode":"background","bringToFront":true,"sessionFeedback":true,\#(target)}"#)
+        #expect(try visible.selectionMode() == .background)
+        #expect(visible.bringToFront == true && visible.sessionFeedback == true)
         for json in [
+            #"{"id":1,"op":"select","mode":"background","bringToFront":true}"#,
+            #"{"id":1,"op":"select","mode":"foreground","sessionFeedback":true}"#,
             #"{"id":1,"op":"bind","mode":"background"}"#,
             #"{"id":1,"op":"select","mode":"background",\#(target)}"#,
             #"{"id":1,"op":"bind","mode":"foreground",\#(target)}"#,
@@ -156,6 +161,32 @@ extension ApplicationTests {
         #expect(throws: Failure.changed) { try ApplicationSignature.checkStatus(errSecCSStaticCodeChanged) }
         #expect(try !ApplicationSignature.checkStatus(errSecCSUnsigned))
         #expect(try ApplicationSignature.checkStatus(errSecSuccess))
+    }
+
+    @Test func updateWhileRunningCanPreserveVerifiedIdentityButOtherErrorsCannot() throws {
+        // Simulate Chrome's specific validation error. Both the new on-disk signature and
+        // the process requirement are evaluated by macOS, without Chrome, TCC or a window.
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { child.terminate(); child.waitUntilExit() }
+        let pid = child.processIdentifier
+        let original = try ApplicationSignature.verified(pid: pid)
+        for failure in [errSecCSUnsigned, errSecCSReqFailed, errSecCSInfoPlistFailed] {
+            #expect(throws: Failure.unsupported) { try ApplicationSignature.verified(pid: pid) { _, _ in failure } }
+        }
+        let updated = try ApplicationSignature.verified(pid: pid) { _, _ in errSecCSStaticCodeChanged }
+        let other = try ApplicationSignature.installed(at: URL(fileURLWithPath: "/bin/ls"))
+        let otherTeam = ApplicationSignature(identifier: original.identifier, signer: "team-OTHER12345", executable: original.executable)
+        #expect(!other.matchesRunningProcess(pid))
+        #expect(!otherTeam.matchesRunningProcess(pid))
+        #expect(!updated.matchesRunningProcess(0))
+        let id = try original.applicationId(bundle: original.identifier, executableURL: child.executableURL)
+        #expect(try updated.applicationId(bundle: original.identifier, executableURL: child.executableURL) == id)
+        #expect(throws: Failure.unsupported) {
+            try updated.applicationId(bundle: original.identifier, executableURL: URL(fileURLWithPath: "/bin/ls"))
+        }
     }
 
     @Test @MainActor func signedApplicationDiscoveryDoesNotLaunchOrAcceptPaths() throws {

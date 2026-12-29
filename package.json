@@ -34,6 +34,8 @@
     "build:web": "pnpm --filter @actspace/client... build && pnpm --filter @actspace/web build",
     "build:site": "pnpm --filter @actspace/site build",
     "test": "node scripts/run-tests.mjs",
+    "test:computer-use": "node scripts/run-bash.mjs ./scripts/acceptance/computer-use/regression.sh",
+    "test:computer-use:live": "node scripts/run-bash.mjs ./scripts/acceptance/computer-use/live.sh",
     "test:changed": "node scripts/run-tests.mjs --changed",
     "test:coverage": "node scripts/run-tests.mjs --coverage",
     "test:scripts": "pnpm check:home-layout && pnpm check:renderer-bridge && pnpm check:harness-events && pnpm check:ipc-channels && pnpm check:hot-path-reads && pnpm check:scale-tests && pnpm check:path-containment && pnpm check:service-access && pnpm check:plugin-identity && pnpm check:core-events && pnpm check:transitional-names && pnpm check:test-suite && pnpm check:perf-guards && pnpm check:packages && node scripts/run-script-tests.mjs",

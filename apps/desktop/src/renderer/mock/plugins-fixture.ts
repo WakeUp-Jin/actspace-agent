@@ -51,7 +51,7 @@ const SESSION: readonly Row[] = [
   ["todo-tools", "待办", "拆分任务并跟踪进度", "todo"],
   ["subagent-tools", "子 Agent", "把任务交给子 Agent 去做", "subagent"],
   ["plugin-manager", "插件开发", "帮 Agent 编写和安装插件", "harness-evolution"],
-  ["computer-use", "操控电脑", "让 Agent 在后台截图和操控获准的 Mac 应用窗口", "computer-use"],
+  ["computer-use", "操控电脑", "让 Agent 独立操控获准的 Mac 应用窗口", "computer-use"],
   ["subagent-codex", "Codex 子智能体", "用本机 Codex 跑子任务，用它自己的权限，不经审批和沙箱", "subagent"],
   ["subagent-claude-code", "Claude Code", "用本机 Claude Code 跑子任务，用它自己的权限，不经审批和沙箱", "subagent"],
 ];

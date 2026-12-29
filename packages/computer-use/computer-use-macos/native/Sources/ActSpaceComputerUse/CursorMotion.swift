@@ -55,7 +55,7 @@ struct CursorMotion {
         control = CGPoint(x: min(geometry.width, max(0, origin.x + dx * 0.5 - dy * bend)),
                           y: min(geometry.height, max(0, origin.y + dy * 0.5 + dx * bend)))
         if case .drag = effect { duration = 0 }
-        else { duration = reduced || distance < 2 ? 0 : min(0.22, 0.085 + distance / 4600) }
+        else { duration = reduced || distance < 2 ? 0 : min(0.4, 0.14 + distance / 3000) }
     }
 
     func position(at time: TimeInterval) -> CGPoint {

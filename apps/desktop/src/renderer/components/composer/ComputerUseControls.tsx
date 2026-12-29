@@ -1,7 +1,6 @@
-import type { ComputerUseMode, ComputerUseState } from "@actspace/shared";
-import { useState, type RefObject } from "react";
+import type { ComputerUseState } from "@actspace/shared";
+import type { RefObject } from "react";
 import { computerUseReasons } from "../computer-use-reasons";
-import { SegmentedControl } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -16,13 +15,11 @@ type Props = {
   streaming: boolean;
 };
 
-// The choice belongs to this confirmation only. Cancel, Stop and a new grant all reset it.
 function GrantDialog({ control, close, prepare, returnFocus }: Props) {
-  const [mode, setMode] = useState<ComputerUseMode>("background");
   return (
     <ConfirmDialog
       title="允许本会话操控所选窗口？"
-      description="Agent 可截取所选窗口的画面并操作鼠标和键盘。截图随会话保存在本机，可回看。用于推理的截图会发给当前模型服务。可在输入框上方停止，或按 ⌃⌥Esc 紧急停止。"
+      description="Agent 可截取并独立操控所选窗口。截图随会话保存在本机，可回看。用于推理的截图会发给当前模型服务。可在输入框上方停止，或按 ⌃⌥Esc 紧急停止。"
       confirmLabel="选择并授权"
       pendingLabel="准备会话…"
       returnFocus={returnFocus}
@@ -31,22 +28,14 @@ function GrantDialog({ control, close, prepare, returnFocus }: Props) {
         try {
           const sessionId = await prepare();
           close();
-          void control.command("select", sessionId, mode);
+          void control.command("select", sessionId, "background");
         } catch {
           return "无法准备会话，请检查工作区和模型后重试。";
         }
       }}
     >
-      <SegmentedControl<ComputerUseMode>
-        ariaLabel="操控方式"
-        value={mode}
-        options={[{ value: "background", label: "后台操控" }, { value: "foreground", label: "前台操控" }]}
-        onChange={setMode}
-      />
       <p role="status" className="mt-2 text-act-sm leading-normal text-text-main">
-        {mode === "background"
-          ? "请让所选应用留在后台，你可以继续使用其他应用。部分应用会忽略后台输入。无法单独操作所选窗口时，Agent 会暂停。"
-          : "需要将所选窗口保持在最前。Agent 操作时会占用鼠标和键盘。"}
+        你可以继续使用其他应用，也可以点开目标窗口查看。操作冲突时，Agent 会暂停。临时使用你的鼠标和键盘前会单独询问。
       </p>
     </ConfirmDialog>
   );
@@ -59,13 +48,16 @@ function stateDetail(state: ComputerUseState | undefined, streaming: boolean, re
     }
     return streaming ? null : "发送消息后，Agent 才能观察所选窗口。";
   }
+  if (state?.status === "paused" && state.mode === "background" && state.reason === "occluded") {
+    return "请移开遮挡，让目标窗口保持可见，再点「继续」。";
+  }
   if (state?.status === "paused" && state.mode === "foreground") {
     if (state.reason === "focus_lost") return "请将目标窗口置前，尽量最小化同一应用的其他窗口。恢复后，Agent 需先单击目标输入框再输入。";
     if (state.reason === "occluded") return "请移开遮挡，将目标窗口置前。";
   }
   const reason = state && "reason" in state ? state.reason : undefined;
   if (state?.status !== "paused" && reason === "background_unavailable") return "无法安全地只操作所选窗口，请检查弹窗和其他窗口后重新选择。";
-  if (state?.status !== "paused" && reason === "target_in_use") return "所选应用需留在后台，请切换到其他应用后重新选择窗口。";
+  if (state?.status !== "paused" && reason === "target_in_use") return "已结束本次操控，请重新选择窗口。";
   if (reason && reason !== "cancelled") return computerUseReasons[reason];
   if (state?.status === "busy") return computerUseReasons.busy;
   return state?.status === "unavailable" ? "操控电脑不可用，请检查插件和系统权限。" : null;
@@ -89,13 +81,13 @@ export default function ComputerUseControls(props: Props) {
       {monitoring ? (
         <div className="flex min-w-0 items-center gap-2">
           <span role="status" className="flex shrink-0 items-center gap-1 whitespace-nowrap font-medium">
-            {target && !uncertain ? <span className="text-text-main">{target.mode === "background" ? "后台" : "前台"}</span> : null}
+            {target && !uncertain ? <span className="text-text-main">{target.mode === "background" ? "独立" : "前台"}</span> : null}
             <span className={uncertain || paused ? "text-on-warning" : state?.status === "active" && !pending ? "text-operational" : "text-text-main"}>{status}</span>
           </span>
           <bdi className="min-w-0 flex-1 truncate text-text-muted" title={target?.title}>{target?.title || (target ? "—" : null)}</bdi>
           {target && !uncertain ? (
             <Button size="xs" variant="ghost" disabled={!!pending} onClick={() => void command(paused ? "resume" : "pause")}>
-              {paused ? "恢复" : "暂停"}
+              {paused ? "继续" : "暂停"}
             </Button>
           ) : null}
           <Button size="xs" variant="danger" aria-label="停止操控电脑" aria-keyshortcuts="Control+Alt+Escape" disabled={pending === "stop"} onClick={() => void command("stop")}>

@@ -4,7 +4,7 @@
 
 <!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
 
-让 Agent 在后台截图和操控获准的 Mac 应用窗口
+让 Agent 独立操控获准的 Mac 应用窗口
 
 | 项 | 值 |
 | --- | --- |

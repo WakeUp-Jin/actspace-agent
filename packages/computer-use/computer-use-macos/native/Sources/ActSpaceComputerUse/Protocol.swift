@@ -24,6 +24,7 @@ enum Failure: String, Error, Codable {
     case limit = "image_limit"
     case send = "input_failed"
     case stale = "stale_frame"
+    case focusRequired = "input_focus_required"
     case stop = "emergency_stop"
 }
 
@@ -54,11 +55,18 @@ struct Geometry: Codable, Equatable {
 struct Request: Decodable {
     let id: Int
     let op: String
+    let ticket: String?
+    let choice: String?
     let mode: ControlMode?
     let expected: Geometry?
     let waitForForegroundMs: Int?
     let action: Input?
     let visualCursor: Bool?
+    let bringToFront: Bool?
+    let sessionFeedback: Bool?
+    let caption: String?
+    let feedback: OverlayFeedback?
+    let activity: String?
     let request: Permission?
     let application: String?
     let applicationId: String?
@@ -66,7 +74,8 @@ struct Request: Decodable {
 
     func selectionMode() throws -> ControlMode {
         guard let mode, request == nil, application == nil, applicationId == nil,
-              (op == "select" && target == nil) ||
+              (sessionFeedback == nil || mode == .background),
+              (op == "select" && target == nil && bringToFront == nil) ||
               (op == "bind" && target != nil && mode == .background)
         else { throw Failure.invalid }
         return mode
@@ -76,6 +85,13 @@ struct Request: Decodable {
 struct Response: Encodable {
     var id: Int?
     var event: Failure?
+    var interactive: Bool?
+    var overlayFeedback: Bool?
+    var sessionApproval: Bool?
+    var ticket: String?
+    var canGuide: Bool?
+    var resume: Bool?
+    var guided: Bool?
     var code: Failure?
     var delivery: Delivery?
     var identity: String?
@@ -86,6 +102,9 @@ struct Response: Encodable {
     var width: Int?
     var height: Int?
     var png: String?
+    var visual: VisualChange?
+    var occluded: Bool?
+    var overlayHidden: Bool?
     var accessibility: Bool?
     var screenRecording: Bool?
     var application: ApplicationChoice?

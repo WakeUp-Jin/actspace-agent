@@ -2,7 +2,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { sameGeometry } from "./actions.js";
 import { ComputerUseController, type ComputerUseControllerOptions } from "./controller.js";
 import {
-  ComputerUseProviderError, type ComputerUseGeometry, type ComputerUseImage, type ComputerUseInput,
+  ComputerUseProviderError, type ComputerUseFeedback, type ComputerUseGeometry, type ComputerUseImage, type ComputerUseInput,
   type ComputerUseProvider, type ComputerUseProviderEvent, type ComputerUseTarget,
 } from "./types.js";
 
@@ -37,10 +37,12 @@ export class FakeComputerUseProvider implements ComputerUseProvider {
   image = fakeComputerUseImage();
   /** Unspecified means the target has the focus state appropriate for the requested mode. */
   foreground?: boolean;
+  interacting = false;
   backgroundAvailable = true;
   occluded = false;
   selections = 0;
   releases = 0;
+  readonly feedbacks: ComputerUseFeedback[] = [];
   readonly captures: number[] = [];
   readonly inputs: ComputerUseInput[] = [];
   beforeSelect?: (signal: AbortSignal) => Promise<void>;
@@ -75,13 +77,14 @@ export class FakeComputerUseProvider implements ComputerUseProvider {
         if (this.foreground === false) reject("focus_lost");
         if (this.occluded) reject("occluded");
       } else {
-        if (this.foreground) reject("target_in_use");
+        if (this.interacting) reject("target_in_use");
         if (!this.backgroundAvailable) reject("background_unavailable");
       }
       if (expected && !sameGeometry(expected, this.geometry)) reject("geometry_changed");
     };
     return {
       title: this.title, identity, mode, close,
+      feedback: async ({ signal, expected, feedback }) => { check(signal, expected); this.feedbacks.push(feedback); },
       capture: async ({ signal, expected, waitForForegroundMs }) => {
         await this.beforeCapture?.(signal);
         check(signal, expected);
@@ -100,7 +103,7 @@ export class FakeComputerUseProvider implements ComputerUseProvider {
 export function createFakeComputerUse(options: Partial<ComputerUseControllerOptions> & { provider?: FakeComputerUseProvider } = {}) {
   const provider = options.provider ?? new FakeComputerUseProvider();
   const controller = new ComputerUseController({
-    provider, authorize: options.authorize ?? (() => undefined), verifyArtifact: options.verifyArtifact ?? (async () => false),
+    provider, sessionFeedback: options.sessionFeedback, reviewDirect: options.reviewDirect, authorize: options.authorize ?? (() => undefined), verifyArtifact: options.verifyArtifact ?? (async () => false),
   });
   return { provider, controller, port: controller.port };
 }

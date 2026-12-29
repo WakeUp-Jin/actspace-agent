@@ -69,6 +69,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("preserves read-only captures and rejects malformed visibility flags", async () => {
+  const helper = new Helper();
+  const { target } = await helper.select(provider, "background");
+  const first = target.capture({ signal, waitForForegroundMs: 0 });
+  helper.reply({ id: 2, ...frame, occluded: true });
+  expect(await first).toMatchObject({ occluded: true, bytes: image.bytes });
+  const malformed = target.capture({ signal, waitForForegroundMs: 0 });
+  helper.reply({ id: 3, ...frame, occluded: "true" });
+  await expect(malformed).rejects.toMatchObject({ code: "capture_failed" });
+  await target.close();
+});
+
 it("starts lazily with no credentials, retains UTF8 titles and handles split/coalesced lines", async () => {
   const helper = new Helper();
   expect(runtime.spawn).not.toHaveBeenCalled();
@@ -573,4 +585,145 @@ it("binds open replies to the approved identity and requires real windows", asyn
     if (result === "ok") await expect(pending).resolves.toEqual(app);
     else await expect(pending).rejects.toMatchObject({ code: "target_lost" });
   }
+});
+
+it("sends short captions only with an existing window observation, never as input", async () => {
+  const helper = new Helper();
+  const { target } = await helper.select(provider, "background");
+  const next = { signal, waitForForegroundMs: 0, expected: geometry };
+  for (const caption of ["", "x\ny", "x".repeat(81), "\u202Emenu"]) {
+    await expect(target.capture({ ...next, caption })).rejects.toMatchObject({ code: "invalid_action" });
+  }
+  const pending = target.capture({ ...next, caption: "已开始播放" });
+  expect(helper.requests[1]).toEqual({ id: 2, op: "capture", waitForForegroundMs: 0, expected: geometry, caption: "已开始播放" });
+  helper.reply({ id: 2, ...frame });
+  await pending;
+  await target.close();
+});
+
+it("accepts only the bounded native visual feedback states", async () => {
+  const helper = new Helper();
+  const { target } = await helper.select(provider, "background");
+  for (const [index, visual] of ["unchanged", "settled", "changing", "private window"].entries()) {
+    const result = target.capture({ expected: geometry, signal, waitForForegroundMs: 0 });
+    helper.reply({ id: index + 2, ...frame, visual });
+    if (index === 3) await expect(result).rejects.toMatchObject({ code: "capture_failed" });
+    else expect(await result).toMatchObject({ visual });
+  }
+  await target.close();
+});
+
+it("does not trigger approval on an older interactive control bar", async () => {
+  const helper = new Helper();
+  const selected = provider.select({ mode: "background", signal, onEvent: vi.fn() });
+  helper.reply({ id: 1, title: "Test", identity: "grant-a", mode: "background", interactive: true });
+  const target = await selected;
+  expect(target.present).toBeDefined();
+  expect(target.feedback).toBeUndefined();
+  expect(target.prepareDirect).toBeUndefined();
+  await target.close();
+});
+
+it("negotiates control-bar commands, keeps visual-only operations separate and consumes one direct decision", async () => {
+  const helper = new Helper();
+  const onEvent = vi.fn(), onResume = vi.fn();
+  const selected = provider.select({ mode: "background", signal, onEvent, onResume });
+  helper.reply({ id: 1, title: "Test", identity: "grant-a", mode: "background", interactive: true, sessionApproval: true });
+  const window = await selected;
+  const point = { x: 1, y: 1 };
+  const display = window.present!({ kind: "guide", expected: geometry, point, signal });
+  expect(helper.requests.at(-1)).toMatchObject({ op: "present", action: { action: "guide", ...point } });
+  helper.reply({ id: 2, delivery: "not_sent" });
+  await display;
+  helper.reply({ event: "target_in_use" });
+  helper.reply({ resume: true });
+  expect(onEvent).toHaveBeenCalledWith("target_in_use");
+  expect(onResume).toHaveBeenCalledOnce();
+  window.suspend!("target_in_use");
+  expect(helper.requests.at(-1)).toEqual({ op: "hold", id: 0 });
+  window.suspend!("geometry_changed");
+  expect(helper.requests.at(-1)).toEqual({ op: "hideCursor", id: 0 });
+  window.resume!();
+  expect(helper.requests.at(-1)).toEqual({ op: "resume", id: 0 });
+  const prepare = window.prepareDirect!({ ...send, action: { action: "click", ...point } });
+  expect(helper.requests.at(-1)).toMatchObject({ op: "prepareDirect", action: { action: "click", ...point } });
+  helper.reply({ id: 3, delivery: "not_sent", ticket: "single", canGuide: true });
+  const pending = await prepare;
+  const guided = pending.commit("guide");
+  expect(helper.requests.at(-1)).toMatchObject({ op: "direct", ticket: "single", choice: "guide" });
+  helper.reply({ id: 4, delivery: "not_sent", guided: true });
+  await guided;
+  await expect(pending.commit("direct-once")).rejects.toMatchObject({ code: "forbidden" });
+  await window.close();
+  const old = await new Helper().select(provider, "background");
+  expect(old.target.prepareDirect).toBeUndefined();
+  expect(old.target.present).toBeUndefined();
+  await old.target.close();
+});
+
+it("parks the actual helper protocol until local resume, then captures without replaying an uncertain click", async () => {
+  const helper = new Helper();
+  const controller = new ComputerUseController({ provider, authorize: () => undefined, verifyArtifact: async () => false });
+  const selected = controller.select("s");
+  helper.reply({ id: 1, identity: frame.identity, title: "Test", mode: "background", interactive: true });
+  await selected;
+  const caller = { signal, sessionId: "s", agentRunId: "run", callId: "call" };
+  const initial = controller.port.execute(caller, { action: "screenshot", activity: "search_music" });
+  expect(helper.requests.at(-1)).toMatchObject({ op: "capture", activity: "search_music" });
+  helper.reply({ id: 2, ...frame });
+  const image = await initial;
+  if (!image.ok) throw new Error(image.code);
+  const pending = controller.port.execute(caller, { action: "click", frameId: image.frame.frameId, x: 15, y: 7 });
+  helper.reply({ event: "target_in_use" });
+  expect(helper.requests.slice(-2)).toEqual([{ op: "cancel", id: 3 }, { op: "hold", id: 0 }]);
+  helper.reply({ id: 3, code: "paused", delivery: "unknown" });
+  helper.reply({ resume: true });
+  await vi.waitFor(() => expect(helper.requests.at(-1)).toEqual({ op: "capture", id: 4, waitForForegroundMs: 0 }));
+  helper.reply({ id: 4, ...frame });
+  expect(await pending).toMatchObject({ ok: true, delivery: "not_sent", interrupted: "unknown" });
+  expect(helper.requests.map(r => r.op)).toEqual(["select", "capture", "send", "cancel", "hold", "resume", "capture"]);
+  await controller.dispose();
+});
+
+it("separates initial presentation, independent input and verified session feedback", async () => {
+  const helper = new Helper();
+  const read = provider.select({ ...bindOptions, bringToFront: true, sessionFeedback: true });
+  expect(helper.requests).toEqual([{ op: "bind", id: 1, mode: "background", visualCursor: true, target: bound,
+    bringToFront: true, sessionFeedback: true }]);
+  helper.reply({ id: 1, title: "App", mode: "background", identity: frame.identity, target: bound, interactive: true });
+  const target = await read;
+  const first = target.capture({ signal, waitForForegroundMs: 0 });
+  helper.reply({ id: 2, ...frame, overlayHidden: true });
+  expect(await first).toMatchObject({ overlayHidden: true });
+  const malformed = target.capture({ signal, waitForForegroundMs: 0 });
+  helper.reply({ id: 3, ...frame, overlayHidden: true, occluded: true });
+  await expect(malformed).rejects.toMatchObject({ code: "capture_failed" });
+  await target.close();
+});
+
+it("rejects a hidden presentation without an owning desktop and a foreground hint on a picker", async () => {
+  await expect(provider.select({ signal, onEvent: vi.fn(), mode: "background", bringToFront: true }))
+    .rejects.toMatchObject({ code: "invalid_action" });
+  const helper = new Helper();
+  const { target } = await helper.select(provider, "background");
+  const first = target.capture({ signal, waitForForegroundMs: 0 });
+  helper.reply({ id: 2, ...frame, overlayHidden: true });
+  await expect(first).rejects.toMatchObject({ code: "capture_failed" });
+  await target.close();
+});
+
+it("only uses the negotiated display channel and rejects any indication of input", async () => {
+  const helper = new Helper();
+  const selected = provider.select({ mode: "background", signal, onEvent: vi.fn() });
+  helper.reply({ id: 1, title: "Lab", identity: "grant", mode: "background", interactive: true, overlayFeedback: true });
+  const window = await selected;
+  const feedback = { action: "say" as const, frameId: "fresh", text: "查看明细" };
+  const display = window.feedback!({ expected: geometry, feedback, signal });
+  expect(helper.requests.at(-1)).toMatchObject({ op: "feedback", expected: geometry, feedback });
+  helper.reply({ id: 2, delivery: "not_sent" });
+  await display;
+  const failed = window.feedback!({ expected: geometry, feedback, signal });
+  helper.reply({ id: 3, delivery: "sent" });
+  await expect(failed).rejects.toMatchObject({ code: "disconnected" });
+  await window.close();
 });

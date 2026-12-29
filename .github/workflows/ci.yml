@@ -399,6 +399,10 @@ jobs:
         if: runner.os == 'macOS'
         run: node --test scripts/test/electron-runtime-integrity.test.mjs
 
+      - name: Computer Use native and Electron regression
+        if: runner.os == 'macOS'
+        run: pnpm test:computer-use --built
+
       - id: verified
         shell: bash
         run: echo "$RUNNER_OS=passed" >> "$GITHUB_OUTPUT"

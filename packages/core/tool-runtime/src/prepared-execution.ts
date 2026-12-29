@@ -74,6 +74,8 @@ export type HostResourceReview = {
   readonly mode: PermissionMode;
   readonly reason: string;
   readonly manualOnly: boolean;
+  /** Withdraw this pending question without cancelling the enclosing tool on a user handoff. */
+  readonly withdraw?: AbortSignal;
   readonly signal: AbortSignal;
   onRequest(id: string): void;
 };
@@ -476,14 +478,14 @@ export class PreparedToolExecution {
   async #reviewResource(input: HostResourceReview) {
     this.#checkToolScope();
     if (this.#permissionMode() !== input.mode) return "mode-changed" as const;
-    if (input.signal.aborted || this.#controller.signal.aborted) return "deny" as const;
+    if (input.signal.aborted || input.withdraw?.aborted || this.#controller.signal.aborted) return "deny" as const;
     const abort = () => this.#controller.abort("host-resource-released");
     input.signal.addEventListener("abort", abort, { once: true });
     try {
       const decision = await this.#requestApproval(input.mode,
         [{ code: "host-resource", message: input.reason, risk: "high", reusable: false }], [], undefined, input);
       if (decision === "mode-changed") return decision;
-      if ("code" in decision || input.signal.aborted || this.#controller.signal.aborted) return "deny" as const;
+      if ("code" in decision || input.signal.aborted || input.withdraw?.aborted || this.#controller.signal.aborted) return "deny" as const;
       this.#checkToolScope();
       return this.#approvalMode === "auto" ? "auto" as const : "manual" as const;
     } finally {
@@ -575,7 +577,8 @@ export class PreparedToolExecution {
         ...(typeof bash.intent === "string" ? { handIntent: bash.intent } : {}),
       } : request;
       resource?.onRequest(request.requestId);
-      const response = this.environment.approvalBroker.requestApproval(pending, requestController.signal).then(decision => { settled = true; return decision; });
+      const response = this.environment.approvalBroker.requestApproval(pending, resource?.withdraw
+        ? AbortSignal.any([requestController.signal, resource.withdraw]) : requestController.signal).then(decision => { settled = true; return decision; });
       changed(); // Covers changes while recording the request or registering the listener.
       // The executor checks expiry at commit. A second timer could otherwise record
       // a conflicting timeout while the accepted decision is being flushed.

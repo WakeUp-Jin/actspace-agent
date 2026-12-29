@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   COMPUTER_USE_PLUGIN_ID, COMPUTER_USE_TOOL, ComputerUseController, ComputerUseProviderError, isComputerUseAction,
@@ -41,8 +42,8 @@ export class HostComputerUse implements HostToolRunScope {
   readonly #controller: ComputerUseController;
   readonly #invocation = new AsyncLocalStorage<HostInvocation>();
   readonly port: ComputerUseHostPort;
-  #pending?: { run: Run; cancel: AbortController };
-  #automatic?: { run: Run; access: ApplicationAccess };
+  #pending?: { run: Run; cancel: AbortController; withdrawal?: AbortSignal };
+  #automatic?: { run: Run; access: ApplicationAccess; application: string; applicationId: string; purpose: string };
   #owner?: Owner;
   #checking?: { action: "select" | "resume"; cancel: AbortController };
   #disposed = false;
@@ -51,7 +52,32 @@ export class HostComputerUse implements HostToolRunScope {
     private readonly enabled: () => boolean, private readonly vision: (model: string) => boolean,
     private readonly applications?: ApplicationApprovals, private readonly eligible: (sessionId: string) => Promise<boolean> = async () => false) {
     this.#controller = new ComputerUseController({
-      provider,
+      // Only trusted desktop connections can own this controller. Their status/stop
+      // controls survive occlusion, and #watch releases the lease on disconnect.
+      provider, sessionFeedback: true,
+      reviewDirect: async (caller, action, title, canGuide, signal) => {
+        const run = this.#run.getStore(), call = this.#call(caller);
+        if (!run || !call || !this.applications || this.#pending || run.stopped || this.#denial(run.sessionId) ||
+            this.#owner?.sessionId !== run.sessionId || this.#owner.connectionId !== run.connectionId ||
+            !("requestDirect" in action) || !action.requestDirect || action.action === "move" ||
+            !isDeepStrictEqual(action, call.args)) return "deny";
+        // Keep the bound window controllable while only the originating desktop answers.
+        const cancel = new AbortController();
+        const withdrawal = AbortSignal.any([signal, call.signal, cancel.signal, AbortSignal.timeout(30_000)]);
+        const pending = { run, cancel, withdrawal };
+        this.#pending = pending;
+        try {
+          const choice = await this.applications.confirmDirect(call, run.connectionId, title,
+            this.#automatic?.purpose ?? "Agent 请求暂时使用你的鼠标或键盘。", { action: action.action, canGuide }, withdrawal);
+          if (withdrawal.aborted || this.#pending !== pending || run.stopped || this.#denial(run.sessionId)) return "deny";
+          return choice;
+        } catch {
+          // A failed review cannot leave a native operation awaiting a decision.
+          return "deny";
+        } finally {
+          if (this.#pending === pending) this.#pending = undefined;
+        }
+      },
       onEmergencyStop: sessionId => this.#stopRun(sessionId),
       authorize: (caller, action) => {
         const run = this.#run.getStore();
@@ -70,6 +96,7 @@ export class HostComputerUse implements HostToolRunScope {
     const live = this.#controller.port;
     this.port = Object.freeze<ComputerUseHostPort>({
       ...live,
+      feedback: (caller, action) => this.#pending ? Promise.resolve("busy" as const) : live.feedback!(caller, action),
       execute: (caller, action) => action.action === "screenshot" && action.application !== undefined
         ? this.#bindApplication(caller, action)
         : this.#pending ? Promise.resolve(rejected("busy")) : live.execute(caller, action),
@@ -98,7 +125,8 @@ export class HostComputerUse implements HostToolRunScope {
     const call = this.#call(caller), run = this.#run.getStore();
     if (!run || !call || action.action !== "screenshot" || !isComputerUseAction(action) ||
         !action.application || !action.purpose || !isComputerUseAction(call.args) ||
-        call.args.action !== "screenshot" || call.args.application !== action.application || call.args.purpose !== action.purpose)
+        call.args.action !== "screenshot" || call.args.application !== action.application || call.args.purpose !== action.purpose ||
+        call.args.bringToFront !== action.bringToFront)
       return rejected("forbidden");
     if (!this.applications || !this.provider.resolveApplication || !this.provider.permissions) return rejected("unsupported");
     if (this.#checking || this.#pending) return rejected("busy");
@@ -109,9 +137,22 @@ export class HostComputerUse implements HostToolRunScope {
     }
     if (this.#automatic && this.#automatic.run !== run) return rejected("busy");
     if (this.#automatic) {
+      // A repeated app name must not open another picker or replace a target
+      // while control is being handed back. Only reobserve the bound window.
+      if (this.#controller.hasHandoff(run.sessionId)) {
+        if (this.#automatic.application !== action.application) return rejected("paused");
+        return this.#controller.port.execute(caller, { action: "screenshot" });
+      }
       const state = this.#controller.getState(run.sessionId);
       if (state.status === "paused") return rejected("paused");
       if (state.status !== "waiting" && state.status !== "active") return rejected("target_lost");
+      // Recheck the bound window, even if a different window of the same
+      // application became visible in the meantime. No new picker or launch.
+      if (this.#automatic.application === action.application) {
+        return this.#controller.port.execute(caller, {
+          action: "screenshot", ...(action.activity ? { activity: action.activity } : {}),
+        });
+      }
     }
     const cancel = new AbortController();
     const signal = AbortSignal.any([caller.signal, call.signal, cancel.signal]);
@@ -130,19 +171,30 @@ export class HostComputerUse implements HostToolRunScope {
         return rejected(!permissions.accessibility ? "input_denied" : "screen_denied");
       let app = await this.provider.resolveApplication(action.application, signal);
       check();
-      const afterOpen = app.needsOpen === true;
-      if (afterOpen) {
+      // Names and bundle identifiers may resolve to the same signed application.
+      // Keep observing the original binding even when the model uses an alias.
+      if (this.#automatic?.applicationId === app.id) {
+        this.#pending = undefined;
+        return this.#controller.port.execute(caller, {
+          action: "screenshot", ...(action.activity ? { activity: action.activity } : {}),
+        });
+      }
+      let approvedId: string | undefined;
+      const openingWindow = app.needsOpen;
+      if (app.needsOpen) {
         if (!this.provider.openApplication) return rejected("window_unavailable");
-        await this.applications.confirmOpen(call, run.connectionId, app, action.purpose, signal);
+        const opening = await this.applications.confirmOpen(call, run.connectionId, app, action.purpose, signal);
         check();
         if (!await this.eligible(run.sessionId)) return rejected("forbidden");
         check();
+        if (!modePermits(opening.access, call)) return rejected("forbidden");
+        if ("approvedId" in opening) approvedId = opening.approvedId;
         const expected = app.id;
-        app = await this.provider.openApplication(action.application, expected, signal);
+        app = await this.provider.openApplication(action.application, expected, signal, action.bringToFront);
         check();
         if (app.id !== expected || app.needsOpen) return rejected("target_lost");
       }
-      const { binding, access, remember } = await this.applications.authorize(call, run.connectionId, app, action.purpose, signal, afterOpen);
+      const { binding, access, remember } = await this.applications.authorize(call, run.connectionId, app, action.purpose, signal, approvedId);
       check();
       if (!await this.eligible(run.sessionId)) return rejected("forbidden");
       check();
@@ -157,8 +209,8 @@ export class HostComputerUse implements HostToolRunScope {
       }
       check();
       this.#owner = run;
-      this.#automatic = { run, access };
-      const state = await this.#controller.select(run.sessionId, "background", binding);
+      this.#automatic = { run, access, application: action.application, applicationId: binding.applicationId, purpose: action.purpose };
+      const state = await this.#controller.select(run.sessionId, "background", binding, !openingWindow && action.bringToFront);
       check();
       if (state.status !== "waiting" && state.status !== "paused") {
         const reason = "reason" in state ? state.reason : undefined;
@@ -168,7 +220,9 @@ export class HostComputerUse implements HostToolRunScope {
       if (remember) await this.applications.grants.remember(app.id);
       check();
       this.#pending = undefined;
-      return await this.#controller.port.execute(caller, { action: "screenshot" });
+      return await this.#controller.port.execute(caller, {
+        action: "screenshot", ...(action.activity ? { activity: action.activity } : {}),
+      });
     } catch (err) {
       const code = ComputerUseProviderError.from(err)?.code ?? "forbidden";
       if (code === "forbidden" || code === "cancelled") run.stopped = true;
@@ -180,7 +234,7 @@ export class HostComputerUse implements HostToolRunScope {
   };
 
   preview(context: HostRequestContext, sessionId: string, requestId: string) {
-    if (!trustedDesktop(context) || !this.#pending || this.#pending.cancel.signal.aborted || !this.enabled()) return null;
+    if (!trustedDesktop(context) || !this.#pending || this.#pending.cancel.signal.aborted || this.#pending.withdrawal?.aborted || !this.enabled()) return null;
     return this.applications?.preview(context.connectionId, sessionId, requestId) ?? null;
   }
 
@@ -287,7 +341,7 @@ export class HostComputerUse implements HostToolRunScope {
     this.#watch(context);
     if (!this.#connections.has(context.connectionId)) return { status: "unavailable", reason: "disconnected" };
     const pending = this.#pending;
-    if (pending) {
+    if (pending && !pending.withdrawal) {
       if (pending.run.sessionId !== sessionId || pending.run.connectionId !== context.connectionId) return { status: "busy", reason: "busy" };
       // Before approval there is no window or emergency shortcut. The approval
       // card is the only prompt, and cancelling the turn cancels this request.

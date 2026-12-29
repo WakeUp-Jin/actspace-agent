@@ -39,8 +39,10 @@ const CASES: Record<string, Case> = {
   "computerUse.applicationRequest": { spec: contract.computerUse.applicationRequest, valid: [applicationRequest], invalid: invalidRequests },
   "computerUse.decideApplication": {
     spec: contract.computerUse.decideApplication,
-    valid: [{ ...applicationRequest, decision: "always" }, { ...applicationRequest, decision: "deny" }, { ...applicationRequest, decision: "choose", windowIndex: 0 }],
+    valid: [{ ...applicationRequest, decision: "always" }, { ...applicationRequest, decision: "deny" },
+      { ...applicationRequest, decision: "open" }, { ...applicationRequest, decision: "choose", windowIndex: 0 }],
     invalid: [...invalidRequests.map(request => ({ ...request, decision: "always" })), applicationRequest,
+      { ...applicationRequest, decision: "open", windowIndex: 0 }, { ...applicationRequest, decision: "open", hostId: "remote" },
       { ...applicationRequest, decision: "approve" }, { ...applicationRequest, decision: "choose", windowIndex: 32 }],
   },
   "computerUse.getState": { spec: contract.computerUse.getState, ...computerUse },

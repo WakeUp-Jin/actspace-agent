@@ -12,13 +12,20 @@ import { ApprovalCard } from "./ApprovalParts";
 type Decision = ComputerUseDecideApplicationInput["decision"];
 type Request = ComputerUseApplicationRequest | "loading" | "failed" | "expired" | "sent";
 
-// Only a multi-window choice exposes titles. Opening and returning to the desktop are separate decisions.
+const actionLabels = { click: "点击", drag: "拖动", scroll: "滚动", type: "输入文字", key: "按键" } as const;
+
+// Only a multi-window choice exposes titles.
 function available(details: ComputerUseApplicationRequest | null): details is ComputerUseApplicationRequest {
   if (!details || typeof details.name !== "string" || !details.name.trim() || typeof details.purpose !== "string" ||
       !details.purpose.trim() || typeof details.alreadyAllowed !== "boolean" || !Array.isArray(details.windows)) return false;
-  const { windows } = details;
-  if (details.needsOpen !== undefined) return details.needsOpen === true && !details.afterOpen && !details.alreadyAllowed && windows.length === 0;
-  return windows.length === 0 ? !details.alreadyAllowed || details.afterOpen === true :
+  const { windows, needsOpen, openAndControl, afterOpen, direct } = details;
+  if (direct !== undefined) return !!direct && typeof direct.action === "string" && Object.hasOwn(actionLabels, direct.action) &&
+    typeof direct.canGuide === "boolean" && (!direct.canGuide || direct.action === "click") &&
+    details.alreadyAllowed && !windows.length && needsOpen === undefined && openAndControl === undefined && afterOpen === undefined;
+  if (openAndControl !== undefined && (openAndControl !== true || needsOpen !== true)) return false;
+  if (afterOpen !== undefined && (afterOpen !== true || needsOpen !== undefined)) return false;
+  if (needsOpen !== undefined) return needsOpen === true && !details.alreadyAllowed && windows.length === 0;
+  return windows.length === 0 ? !details.alreadyAllowed || afterOpen === true :
     windows.length >= 2 && windows.length <= 32 && windows.every(label => typeof label === "string" && label.trim());
 }
 
@@ -64,14 +71,18 @@ function ApplicationRequest({ sessionId, requestId, className }: ComputerUseAppl
     </div>;
   }
 
-  const { name, purpose, windows, alreadyAllowed, needsOpen } = request;
+  const { name, purpose, windows, alreadyAllowed, needsOpen, openAndControl, direct } = request;
+  const openOnly = needsOpen && !openAndControl;
   const multiple = windows.length > 1;
   const chooseFirst = multiple && !selected;
   const app = <bdi>{name}</bdi>;
-  const question = needsOpen ? <>「{app}」没有可见窗口，要打开应用吗？</>
+  const device = direct?.action === "type" || direct?.action === "key" ? "系统键盘" : "系统鼠标";
+  const question = direct ? <>允许 Agent 使用{device}在「{app}」中{actionLabels[direct.action]}吗？</>
+    : openOnly ? <>要打开「{app}」吗？</>
+    : openAndControl ? <>允许 Agent 打开并操控「{app}」吗？</>
     : !alreadyAllowed ? <>允许 Agent 操控「{app}」吗？</>
     : multiple ? <>要操控「{app}」的哪个窗口？</>
-    : <>已打开「{app}」，继续后台操控吗？</>;
+    : <>已打开「{app}」，继续独立操控吗？</>;
   async function decide(decision: Decision) {
     if (submitting || (decision !== "deny" && chooseFirst)) return;
     setSubmitting(decision);
@@ -96,21 +107,23 @@ function ApplicationRequest({ sessionId, requestId, className }: ComputerUseAppl
       divided
       icon={<Monitor size={14} />}
       verb="操控电脑"
-      target={<span className="text-act-xs">后台操控</span>}
+      target={<span className="text-act-xs">{direct ? "单次直接操控" : "独立操控"}</span>}
       footerMeta={<>
         <Shield size={14} aria-hidden="true" className="shrink-0" />
         <span className="max-w-lg whitespace-normal text-act-xs leading-normal">
-          {needsOpen ? "打开后请切回 ActSpace 继续。此操作不会新增操控权限。" : <>
-            {alreadyAllowed ? null : "允许后，本机所有会话和工作区均可操控此应用。"}
+          {direct ? "可能会切到目标应用。仅允许这一次操作，移动鼠标或按键即可中止。" : openOnly ? "这次只打开应用。请回到 ActSpace 确认是否允许操控。" : <>
+            {alreadyAllowed ? null : "允许后，本机所有会话和工作区均可打开并操控此应用，直到你重置授权。"}
             截图随会话保存在本机，用于推理的截图会发给当前模型服务。
           </>}
         </span>
       </>}
       actions={<>
         <Button variant="ghost" size="xs" shape="pill" disabled={!!submitting} busy={submitting === "deny"} onClick={() => void decide("deny")}>拒绝</Button>
-        <Button variant="accent" size="xs" shape="pill" disabled={!!submitting || chooseFirst} busy={!!submitting && submitting !== "deny"}
-          onClick={() => void decide(needsOpen ? "open" : alreadyAllowed ? "choose" : "always")}>
-          {needsOpen ? "打开应用" : alreadyAllowed ? "继续" : "始终允许"}
+        {direct?.canGuide ? <Button variant="tonal" size="xs" shape="pill" disabled={!!submitting} busy={submitting === "guide"}
+          onClick={() => void decide("guide")}>只指给我看</Button> : null}
+        <Button variant="accent" size="xs" shape="pill" disabled={!!submitting || chooseFirst} busy={!!submitting && submitting !== "deny" && submitting !== "guide"}
+          onClick={() => void decide(direct ? "direct-once" : openOnly ? "open" : alreadyAllowed ? "choose" : "always")}>
+          {direct ? "允许这一次" : openOnly ? "打开应用" : openAndControl ? "始终允许并打开" : alreadyAllowed ? "继续" : "始终允许"}
         </Button>
       </>}
     >

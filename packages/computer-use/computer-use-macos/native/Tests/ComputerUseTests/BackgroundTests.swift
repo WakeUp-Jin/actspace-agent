@@ -9,8 +9,8 @@ struct BackgroundTests {
     var target: Window { Window(id: 18, pid: 19, layer: 0, rect: rect, alpha: 1) }
     var other: Window { Window(id: 22, pid: 23, layer: 0, rect: rect, alpha: 1) }
 
-    private func check(_ windows: [Window], front: pid_t? = 23, active: Bool = false) throws -> Geometry {
-        try identity.checkBackground(front: front, active: active, windows: windows, expected: Geometry(rect))
+    private func check(_ windows: [Window]) throws -> Geometry {
+        try identity.checkBackground(windows: windows, expected: Geometry(rect))
     }
 
     @Test func selectionModeCannotBeInvented() throws {
@@ -96,11 +96,18 @@ struct BackgroundTests {
         #expect(!unrelated)
     }
 
-    @Test func targetTakeoverAmbiguityAndLossStopBeforePosting() throws {
-        #expect(throws: Failure.inUse) { try check([target], front: identity.pid) }
-        #expect(throws: Failure.inUse) { try check([target], active: true) }
-        #expect(throws: Failure.unavailable) { try check([target], front: nil) }
-        #expect(throws: Failure.unavailable) { try check([target], front: 0) }
+    @Test func restoredOrActivatedAppCanStillBeObservedIndependently() throws {
+        // Both orders occur when a reopened app activates. Neither implies interaction.
+        #expect(try check([target, other]).rect == rect)
+        #expect(try check([other, target]).rect == rect)
+        #expect(try check([target]).rect == rect)
+    }
+
+    @Test func targetAmbiguityAndLossStopBeforePosting() throws {
+        for bad in [WindowIdentity(id: 0, pid: identity.pid), WindowIdentity(id: 18, pid: 0)] {
+            let item = Window(id: bad.id, pid: bad.pid, layer: 0, rect: rect, alpha: 1)
+            #expect(throws: Failure.unavailable) { try bad.checkBackground(windows: [item], expected: nil) }
+        }
         #expect(throws: Failure.unavailable) { try check([]) }
         #expect(throws: Failure.lost) { try check([Window(id: 18, pid: 99, layer: 0, rect: rect, alpha: 1)]) }
         #expect(throws: Failure.unavailable) { try check([Window(id: 18, pid: 19, layer: 4, rect: rect, alpha: 1)]) }
@@ -117,7 +124,7 @@ struct BackgroundTests {
         }
     }
 
-    @MainActor @Test func anyNewCoverageClearsTheTrailAndBlocksQueuedPresentation() throws {
+    @MainActor @Test func partialCoveragePreservesTheTrailAndFullCoverageCancelsPresentation() throws {
         let geometry = try Geometry(rect)
         var scheduled: [@MainActor () -> Void] = []
         let overlay = try #require(CursorOverlay(geometry: geometry, enabled: true, backgroundWindow: identity) {
@@ -126,17 +133,20 @@ struct BackgroundTests {
         let move = Step.move(CGPoint(x: rect.midX, y: rect.midY))
         overlay.posted(move, held: false)
         #expect(scheduled.isEmpty)
-        overlay.review([target, other])
+        overlay.review([target, other], displays: [rect])
         overlay.posted(move, held: false)
         #expect(scheduled.count == 1)
         #expect(overlay.motion != nil)
         let corner = Window(id: 90, pid: other.pid, layer: 0, rect: rect.offsetBy(dx: 599, dy: 499), alpha: 1)
-        overlay.review([corner, target])
+        #expect(overlay.review([corner, target], displays: [rect]))
+        #expect(overlay.motion != nil)
+        #expect(!overlay.review([other, target], displays: [rect]))
         #expect(overlay.motion == nil)
         overlay.posted(move, held: false)
-        scheduled.removeFirst()()
+        let queued = try #require(scheduled.first)
+        queued()
         #expect(overlay.motion == nil && overlay.windowID == nil)
-        overlay.review([target])
+        overlay.review([target], displays: [rect])
         overlay.posted(move, held: false)
         #expect(overlay.motion?.duration == 0)
         overlay.review([])
@@ -152,7 +162,7 @@ struct BackgroundTests {
         let windows = [other, badge, target]
         let focus = WindowFocus(visible: { windows })
         func validate(_ candidate: Window) throws -> Geometry {
-            try identity.checkBackground(front: 23, active: false, windows: [other, candidate, target],
+            try identity.checkBackground(windows: [other, candidate, target],
                                          expected: nil, isBadge: focus.isSharingBadge)
         }
         focus.beginSelection { [18, 27] }
@@ -188,7 +198,7 @@ struct BackgroundTests {
         let geometry = try Geometry(rect)
         let click = Input(action: "click", x: -500, y: 128)
         func denied() throws {
-            #expect(throws: Failure.unavailable) { try focus.requireClick(in: geometry) }
+            #expect(throws: Failure.focusRequired) { try focus.requireClick(in: geometry) }
         }
         try denied()
         for invalid in [Input(action: "click", x: -500, y: -69),
@@ -217,5 +227,14 @@ struct BackgroundTests {
         focus.didSend(click, in: geometry)
         focus.reset()
         try denied()
+    }
+}
+
+private extension WindowIdentity {
+    func canShowFeedback(windows: [Window], geometry: Geometry, panel: CGWindowID?,
+                         isDockSurface: (Window) -> Bool = { _ in false },
+                         isBadge: (Window, Window) -> Bool = { _, _ in false }) -> Bool {
+        feedbackArea(windows: windows, geometry: geometry, panel: panel, screens: [geometry.rect],
+                     isDockSurface: { window, _ in isDockSurface(window) }, isBadge: isBadge) != nil
     }
 }

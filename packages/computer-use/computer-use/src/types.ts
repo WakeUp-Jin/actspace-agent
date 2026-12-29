@@ -12,7 +12,7 @@ export const COMPUTER_USE_CAPABILITY = "computer-use";
 export const COMPUTER_USE_TOOL = "computer_use";
 export const COMPUTER_USE_LIMITS = Object.freeze({
   images: 3, pageSize: 20, maxPageSize: 50, imageBytes: 5 * 1024 * 1024, imageEdge: 4096,
-  textLength: 2000, scrollPixels: 2000, waitMs: 5000, handoffMs: 15_000,
+  captionLength: 80, textLength: 2000, scrollPixels: 2000, waitMs: 5000, handoffMs: 15_000,
 });
 export const COMPUTER_USE_KEYS = Object.freeze([
   "Enter", "Tab", "Escape", "Backspace", "Delete", "Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
@@ -32,12 +32,32 @@ export type ComputerUseInput =
   | { readonly action: "type"; readonly text: string }
   | { readonly action: "key"; readonly key: ComputerUseKey };
 
-export type ComputerUseLiveAction =
-  | { readonly action: "screenshot"; readonly application?: string; readonly purpose?: string }
-  | { readonly action: "wait"; readonly ms: number }
-  | (ComputerUseInput & { readonly frameId: string });
+export const COMPUTER_USE_ACTIVITIES = ["search", "search_music", "navigate", "read", "playback"] as const;
+export type ComputerUseActivity = typeof COMPUTER_USE_ACTIVITIES[number];
 
-export type ComputerUseAction = ComputerUseLiveAction
+export type ComputerUseLiveAction =
+  | { readonly action: "screenshot"; readonly application?: string; readonly bringToFront?: boolean; readonly purpose?: string; readonly caption?: string; readonly activity?: ComputerUseActivity }
+  | { readonly action: "wait"; readonly ms: number }
+  | ({ readonly action: "guide"; readonly frameId: string } & ComputerUsePoint)
+  | ({ readonly action: "preview"; readonly frameId: string } & ComputerUsePoint)
+  | (ComputerUseInput & { readonly frameId: string; readonly requestDirect?: true });
+
+export type ComputerUseMark = ComputerUsePoint & {
+  readonly kind: "circle" | "box" | "arrow" | "step" | "label" | "hint";
+  readonly x2?: number;
+  readonly y2?: number;
+  readonly number?: number;
+  readonly label?: string;
+};
+
+/** Pure presentation. Never a capture, input, guide or direct approval. */
+export type ComputerUseFeedback = { readonly frameId: string } & (
+  | { readonly action: "say"; readonly text: string; readonly x?: number; readonly y?: number }
+  | { readonly action: "answer"; readonly text: string; readonly marks?: readonly ComputerUseMark[] }
+  | { readonly action: "draw"; readonly marks: readonly ComputerUseMark[] }
+);
+
+export type ComputerUseAction = ComputerUseLiveAction | ComputerUseFeedback
   | { readonly action: "list_frames"; readonly cursor?: string; readonly limit?: number }
   | { readonly action: "recall_frame"; readonly frameId: string };
 
@@ -48,7 +68,15 @@ export type ComputerUseImage = {
   readonly bytes: Uint8Array;
 };
 
+/** Local image sampling hint for the current action only. Never confirms delivery or success. */
+export type ComputerUseVisualChange = "unchanged" | "settled" | "changing";
+
 export type ComputerUseCapture = ComputerUseImage & {
+  /** Desktop session controls remain available while the target overlay is hidden. */
+  readonly overlayHidden?: true;
+  /** No independent feedback channel. Observation only. */
+  readonly occluded?: true;
+  readonly visual?: ComputerUseVisualChange;
   /** Private, lifetime-specific window identity. Must be unchanged since selection. */
   readonly identity: string;
   readonly geometry: ComputerUseGeometry;
@@ -58,7 +86,7 @@ export type ComputerUseCapture = ComputerUseImage & {
 
 export type ComputerUseProviderEvent =
   | "focus_lost" | "occluded" | "geometry_changed" | "target_lost" | "emergency_stop"
-  | "background_unavailable" | "target_in_use"
+  | "background_unavailable" | "target_in_use" | "paused"
   | "screen_denied" | "input_denied" | "timeout" | "disconnected";
 
 /** Throw only a safe code. A send() failure without explicit delivery is treated as unknown. */
@@ -81,9 +109,12 @@ export interface ComputerUseTarget {
   /** The mode acknowledged by the provider, fixed until close(). */
   readonly mode: ComputerUseMode;
   /** Foreground handoff is allowed only for the first observation and explicit user resume. */
+  /** After a send, the provider waits for a bounded visual observation before returning. */
   capture(input: {
     readonly signal: AbortSignal;
     readonly waitForForegroundMs: number;
+    readonly caption?: string;
+    readonly activity?: ComputerUseActivity;
     readonly expected?: ComputerUseGeometry;
   }): Promise<ComputerUseCapture>;
   /** Verify identity, geometry and safe delivery in the selected mode immediately before dispatch. */
@@ -92,8 +123,18 @@ export interface ComputerUseTarget {
     readonly expected: ComputerUseGeometry;
     readonly action: ComputerUseInput;
   }): Promise<void>;
+  /** These operations never use the independent input path, including with older helpers. */
+  feedback?(input: { signal: AbortSignal; expected: ComputerUseGeometry; feedback: ComputerUseFeedback }): Promise<void>;
+  present?(input: { signal: AbortSignal; expected: ComputerUseGeometry; kind: "guide" | "preview"; point: ComputerUsePoint }): Promise<void>;
+  /** Preparing an action must never dispatch it. Only a fresh Host decision can commit. */
+  prepareDirect?(input: Parameters<ComputerUseTarget["send"]>[0]): Promise<{
+    readonly canGuide: boolean;
+    commit(choice: "direct-once" | "guide"): Promise<void>;
+  }>;
+  /** Only helpers with an interactive control bar can park a tool call during takeover. */
+  resume?(): void;
   /** Best-effort pause notification, including when no operation is pending. Retains the grant. */
-  suspend?(): void;
+  suspend?(reason?: ComputerUseErrorCode): void;
   /** Independent of any pending operation. Release held inputs and the cross-process lock before resolving. */
   close(): Promise<void>;
 }
@@ -109,18 +150,25 @@ export type ComputerUseBinding = { readonly applicationId: string; readonly wind
 
 export interface ComputerUseProvider {
   permissions?(request?: import("@actspace/shared").ComputerUseSystemPermission): Promise<import("@actspace/shared").ComputerUseSystemPermissions>;
-  openApplication?(application: string, applicationId: string, signal: AbortSignal): Promise<ComputerUseApplication>;
+  openApplication?(application: string, applicationId: string, signal: AbortSignal, bringToFront?: boolean): Promise<ComputerUseApplication>;
   resolveApplication?(application: string, signal: AbortSignal): Promise<ComputerUseApplication>;
   /** Acquire the same exclusive desktop lock across Host installations before opening the system picker. */
   select(input: {
     readonly target?: ComputerUseBinding;
+    readonly bringToFront?: true;
+    /** Granted only by the owning local desktop. Never accepted from a tool call. */
+    readonly sessionFeedback?: true;
     readonly mode: ComputerUseMode;
     readonly signal: AbortSignal;
     readonly onEvent: (event: ComputerUseProviderEvent) => void;
+    readonly onResume?: () => void;
   }): Promise<ComputerUseTarget>;
 }
 
 export type ComputerUseFrame = ComputerUseImage & {
+  readonly overlayHidden?: true;
+  readonly occluded?: true;
+  readonly visual?: ComputerUseVisualChange;
   readonly frameId: string;
   readonly capturedAt: string;
 };
@@ -140,7 +188,7 @@ export type ComputerUseFrameRecord = Pick<ComputerUseFrame, "frameId" | "capture
 };
 
 export type ComputerUseResult =
-  | { readonly ok: true; readonly delivery: "sent" | "not_sent"; readonly frame: ComputerUseFrame }
+  | { readonly ok: true; readonly delivery: "sent" | "not_sent"; readonly frame: ComputerUseFrame; readonly interrupted?: ComputerUseDelivery; readonly refreshed?: true; readonly guided?: true }
   | { readonly ok: false; readonly delivery: ComputerUseDelivery; readonly code: ComputerUseErrorCode; readonly retryable: boolean };
 
 /** Supplied by Tool Runtime, never by model arguments. Host resolves the active local run itself. */
@@ -155,6 +203,7 @@ export type ComputerUseCaller = {
 export interface ComputerUseHostPort {
   /** Includes current model capability and policy, independent of live window selection. */
   check(caller: ComputerUseCaller, action: ComputerUseActionName): ComputerUseErrorCode | undefined;
+  feedback?(caller: ComputerUseCaller, feedback: ComputerUseFeedback): Promise<ComputerUseErrorCode | undefined>;
   execute(caller: ComputerUseCaller, action: ComputerUseLiveAction): Promise<ComputerUseResult>;
   /** Verify the original call's artifact ownership and integrity after looking up a visible journal fact. */
   verifyArtifact(caller: ComputerUseCaller, record: ComputerUseFrameRecord): Promise<boolean>;

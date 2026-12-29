@@ -42,6 +42,7 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
   const run = lastRunId(session);
   const rows: ComputerUseToolPreview[] = [
     { action: "screenshot", delivery: "not_sent", frame },
+    { action: "click", delivery: "not_sent", code: "feedback_unavailable" },
     { action: "click", delivery: "sent", frame: { ...frame, frameId: "F2", artifactId: "removed" } },
     { action: "type", delivery: "not_sent", code: "target_in_use" },
     { action: "key", delivery: "unknown", code: "input_failed" },
@@ -111,10 +112,13 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
     const name = calendar ? "日历" : "备忘录";
     const purpose = calendar ? "查看周三的设计走查安排。" : "在项目周报里添加「已核对」标记。";
     const windows = !calendar && (approval === "multi" || approval === "allowed") ? ["项目周报 · 设计组", "项目周报 · 开发组"] : [];
-    const alreadyAllowed = granted.has(name) || requireSession(db, sessionId).permissionMode === "full-access";
+    const direct = approval === "direct" || approval === "keyboard";
+    const alreadyAllowed = direct || granted.has(name) || requireSession(db, sessionId).permissionMode === "full-access";
     const requestId = db.nextId("approval");
     const toolCallId = db.nextId("call");
-    call = { sessionId, agentRunId, toolCallId, requestId, details: { name, purpose, windows, alreadyAllowed, ...(approval === "open" && !alreadyAllowed ? { needsOpen: true } : {}) } };
+    call = { sessionId, agentRunId, toolCallId, requestId, details: { name, purpose, windows, alreadyAllowed,
+      ...(direct ? { direct: { action: approval === "direct" ? "click" as const : "type" as const, canGuide: approval === "direct" } } : {}),
+      ...(approval === "open" && !alreadyAllowed ? { needsOpen: true, openAndControl: true } : {}) } };
     const revision = (db.tasks.get(sessionId)?.revision ?? 0) + 1;
     const task: TaskRecord = {
       taskId: submissionId, submissionId, content: userInput, acceptedSeq: revision,
@@ -126,7 +130,7 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
         harness: { harnessId: "mock", generationId: "mock", revision: 1 } }],
     });
     clock.emit("agentStream", { type: "agent_run_started", sessionId, agentRunId });
-    if (alreadyAllowed && !windows.length) {
+    if (alreadyAllowed && !direct && !windows.length) {
       bind(call);
     } else {
       ask(call);
@@ -198,7 +202,9 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
         const details = await clock.bridge.computerUse.applicationRequest({ sessionId, requestId });
         if (!details || !call || call.requestId !== requestId || owner) throw new Error("Request expired");
         const needsWindow = decision !== "deny" && details.windows.length > 0;
-        if ((decision !== "deny" && decision !== (details.needsOpen ? "open" : details.alreadyAllowed ? "choose" : "always")) ||
+        const approved = details.direct ? decision === "direct-once" || (decision === "guide" && details.direct.canGuide)
+          : decision === (details.alreadyAllowed ? "choose" : "always");
+        if ((decision !== "deny" && !approved) ||
           (needsWindow ? windowIndex === undefined || !Number.isInteger(windowIndex) || !details.windows[windowIndex] : windowIndex !== undefined)) {
           throw new Error("Invalid choice");
         }
@@ -206,10 +212,7 @@ export function computerUseScenario(clock: MockClock): MockHandlers {
         const { toolCallId, agentRunId } = call;
         clock.emit("agentStream", { type: "tool_approval_resolved", sessionId, agentRunId, toolCallId, requestId, decision: decision === "deny" ? "deny" : "once" });
         if (decision === "deny") finish("deny");
-        else if (decision === "open") {
-          call = { ...call, requestId: db.nextId("approval"), details: { name: details.name, purpose: details.purpose, windows: [], alreadyAllowed: false, afterOpen: true } };
-          ask(call);
-        } else {
+        else {
           if (decision === "always") granted.add(details.name);
           bind(call);
         }

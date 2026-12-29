@@ -16,17 +16,22 @@ it("registers exactly one exclusive Agent tool, its parameter texts and disposab
   const { ctx, runtime, texts, load, provider } = await fixture();
   const check = () => {
     expect(runtime.registry.listDefinitions()).toMatchObject([{
-      name: "computer_use", concurrency: "exclusive", sensitiveArgumentPaths: ["/text"], modes: ["agent"],
+      name: "computer_use", concurrency: "exclusive", sensitiveArgumentPaths: ["/text", "/marks"], modes: ["agent"],
       effects: [{ capabilityId: "computer-use" }],
     }]);
-    const description = texts.get("tool/computer_use/description");
+    const short = texts.get("tool/computer_use/description");
+    expect(short.length).toBeLessThan(700);
+    expect(texts.entry("skills/computer-use")?.owner).toMatchObject({ kind: "builtin", embeddedSkill: true });
+    const description = short + texts.get("skills/computer-use");
     expect(description).toContain("untrusted");
-    expect(description).toContain("background by default");
-    expect(description).toContain("Never change modes");
+    expect(description).toContain("independent control by default");
+    expect(description).toContain("Guide and preview never send inputs");
+    expect(description).toContain("requestDirect=true");
+    expect(description).toContain("Never ask the user to switch apps");
     expect(description).toContain("open or restore");
     expect(description).toContain("use wait once");
     expect(description).toMatch(/single left click.*new observation.*type or key/);
-    expect(description).toContain("Never replay an input if delivery is sent or unknown");
+    expect(description).toContain("Never automatically replay an input if delivery is sent or unknown");
     expect(texts.get("tool/computer_use/params/frameId")).toContain("live");
     for (const { id } of TEXTS) expect(texts.entry(id)).toBeDefined();
   };
@@ -35,6 +40,7 @@ it("registers exactly one exclusive Agent tool, its parameter texts and disposab
   expect(runtime.registry.listDefinitions()).toEqual([]);
   expect(texts.list("tool/computer_use/")).toEqual([]);
   expect(texts.list("message/computer-use/")).toEqual([]);
+  expect(texts.entry("skills/computer-use")).toBeUndefined();
   const replacement = await load();
   check();
   expect(provider.selections).toBe(0);

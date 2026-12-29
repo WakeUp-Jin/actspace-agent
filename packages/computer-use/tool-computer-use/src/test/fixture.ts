@@ -19,6 +19,8 @@ export async function fixture(withHost = true) {
   const files = new Map<string, { bytes: Uint8Array; owner: ToolArtifactOwner }>();
   const verified: ComputerUseFrameRecord[] = [];
   const { provider, controller, port } = createFakeComputerUse({
+    sessionFeedback: true,
+    reviewDirect: async () => "guide",
     authorize: () => state.denied,
     verifyArtifact: async (caller, record) => {
       verified.push(record);

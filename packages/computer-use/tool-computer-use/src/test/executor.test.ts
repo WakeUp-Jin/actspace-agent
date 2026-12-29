@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ComputerUseProviderError } from "@actspace/computer-use";
 import { COMPUTER_USE_RENDERER_ID } from "@actspace/shared";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
@@ -65,6 +65,51 @@ it.each(["default", "auto-review", "full-access"] as const)("enforces Host, scop
   expect(() => runtime.registry.capture("computer_use")).toThrow();
   await controller.dispose();
   await ctx.fiber.dispose();
+});
+
+it("returns the covered window image with bounded observation advice, never a fictitious resume control", async () => {
+  const { controller, run, provider, ctx } = await fixture();
+  try {
+    await controller.select("s");
+    const normal = provider.image;
+    const covered = { ...normal, occluded: true as const };
+    provider.image = covered;
+    const first = await run({ action: "screenshot" });
+    expect(first.artifacts).toHaveLength(1);
+    expect(text(first)).toMatch(/read-only.*wait once/i);
+    const input = await run({ action: "click", x: 8, y: 9, frameId: preview(first).frame!.frameId });
+    expect(input.failure?.code).toBe("feedback_unavailable");
+    expect(text(first) + text(input)).not.toMatch(/resume|permission settings|paused/i);
+    expect(provider.inputs).toHaveLength(0);
+    const stillCovered = await run({ action: "wait", ms: 100 });
+    expect(text(stillCovered)).toMatch(/read-only.*stop/i);
+    expect(text(stillCovered)).not.toMatch(/wait once|resume/i);
+    provider.image = normal;
+    const fresh = await run({ action: "wait", ms: 100 });
+    expect(preview(fresh).frame!.frameId).not.toEqual(preview(first).frame!.frameId);
+    expect(text(fresh)).not.toContain("read-only");
+  } finally {
+    await controller.dispose();
+    await ctx.fiber.dispose();
+  }
+});
+
+it("stops after one recheck when an older helper reports occlusion without a frame", async () => {
+  const { controller, run, provider, ctx } = await fixture();
+  try {
+    await controller.select("s");
+    provider.beforeCapture = vi.fn().mockRejectedValue(new ComputerUseProviderError("occluded", "not_sent"));
+    const first = await run({ action: "screenshot" });
+    expect(text(first)).toMatch(/read-only.*wait once/i);
+    const recheck = await run({ action: "wait", ms: 100 });
+    expect(recheck.failure).toMatchObject({ code: "feedback_unavailable", retryable: false });
+    expect(text(recheck)).toMatch(/read-only.*stop/i);
+    expect(text(recheck)).not.toMatch(/wait once|resume|paused/i);
+    expect(provider.inputs).toEqual([]);
+  } finally {
+    await controller.dispose();
+    await ctx.fiber.dispose();
+  }
 });
 
 it.each(["background_unavailable", "target_in_use"] as const)("explains %s without suggesting activation, replay or a change of mode", async code => {
@@ -144,6 +189,21 @@ it("requires a fresh observation after explicit resume and does not replay after
   await ctx.fiber.dispose();
 });
 
+it.each(["not_sent", "unknown", "sent"] as const)("ends an emergency-stopped run without asking for reauthorization (%s)", async delivery => {
+  const { controller, run, provider, ctx } = await fixture();
+  await controller.select("s");
+  const frameId = preview(await run({ action: "screenshot" })).frame!.frameId;
+  provider.beforeSend = async () => { throw new ComputerUseProviderError("emergency_stop", delivery); };
+  const result = await run({ action: "click", x: 2, y: 1, frameId });
+  expect(preview(result)).toMatchObject({ code: "emergency_stop", delivery });
+  expect(result.failure?.retryable).toBe(false);
+  expect(text(result)).toContain("Do not replay");
+  expect(text(result)).toContain("Do not request another screenshot");
+  expect(text(result)).not.toContain("restores access");
+  expect(provider.captures).toHaveLength(1);
+  await ctx.fiber.dispose();
+});
+
 it("reports uncertain delivery without leaking provider diagnostics or retrying", async () => {
   const { controller, run, provider, ctx } = await fixture();
   await controller.select("s");
@@ -170,4 +230,131 @@ it.each([
   expect(preview(result)).toMatchObject({ code, delivery: "not_sent" });
   expect(provider.inputs).toEqual([]);
   await ctx.fiber.dispose();
+});
+
+it("requires a current live observation before showing a caption and keeps it out of image history", async () => {
+  const { controller, run, provider, ctx } = await fixture();
+  await controller.select("s");
+  const caption = "已开始播放";
+  expect((await run({ action: "screenshot", caption })).failure?.code).toBe("stale_frame");
+  await run({ action: "screenshot" });
+  for (const extra of [{ caption: "one\ntwo" }, { caption, application: "Other", purpose: "Switch" }]) {
+    expect((await run({ action: "screenshot", ...extra })).status).not.toBe("completed");
+  }
+  const result = await run({ action: "screenshot", caption });
+  expect(result.status).toBe("completed");
+  expect(JSON.stringify(result.modelOutput)).not.toContain(caption);
+  expect(provider.inputs).toHaveLength(0);
+  expect(provider.captures).toHaveLength(2);
+  await controller.dispose();
+  await ctx.fiber.dispose();
+});
+
+it("guides a continuous visual sequence without replaying input or keeping live hints in history", async () => {
+  const { controller, provider, run, ctx, files } = await fixture();
+  await controller.select("s");
+  let current = preview(await run({ action: "screenshot" })).frame!.frameId;
+  const actions = [
+    { action: "click", x: 1, y: 20 }, { action: "type", text: "示例K9" }, { action: "key", key: "Enter" },
+  ] as const;
+  for (const [index, action] of actions.entries()) {
+    const visual = (["unchanged", "settled", "changing"] as const)[index];
+    Object.assign(provider.image, { visual });
+    const result = await run({ ...action, frameId: current });
+    expect(text(result)).toContain("visual=" + visual);
+    expect(text(result)).toContain("Verify the effect");
+    const next = preview(result).frame!.frameId;
+    expect(next).not.toBe(current);
+    expect((await run({ ...action, frameId: current })).failure?.code).toBe("stale_frame");
+    expect(text(await run({ action: "recall_frame", frameId: next }))).not.toContain("visual=");
+    current = next;
+  }
+  expect(provider.inputs).toHaveLength(3);
+  expect(files.size).toBe(4);
+  await controller.dispose();
+  await ctx.fiber.dispose();
+});
+
+it("recovers missing background focus by fresh observation and a deliberate click without a new grant", async () => {
+  const { controller, provider, run, ctx } = await fixture();
+  await controller.select("s");
+  const first = preview(await run({ action: "screenshot" })).frame!.frameId;
+  provider.beforeSend = async () => { throw new ComputerUseProviderError("input_focus_required", "not_sent"); };
+  const action = { action: "type", text: "K9中", frameId: first };
+  const refusal = await run(action);
+  expect(refusal.failure?.code).toBe("input_focus_required");
+  expect(text(refusal)).toMatch(/fresh screenshot.*single left click/);
+  expect(controller.getState("s").status).toBe("active");
+  expect(provider.inputs).toHaveLength(0);
+  provider.beforeSend = undefined;
+  expect((await run(action)).failure?.code).toBe("stale_frame");
+  const frameId = preview(await run({ action: "screenshot" })).frame!.frameId;
+  const focused = preview(await run({ action: "click", x: 130, y: 132, frameId })).frame!.frameId;
+  expect((await run({ ...action, frameId: focused })).status).toBe("completed");
+  expect(provider.selections).toBe(1);
+  expect(provider.inputs.map(item => item.action)).toEqual(["click", "type"]);
+  await controller.dispose();
+  await ctx.fiber.dispose();
+});
+
+it("keeps demonstrations, guidance and resumed screenshots distinct from input in the tool journal", async () => {
+  const { provider, controller, run, ctx } = await fixture();
+  const select = provider.select.bind(provider);
+  const present = vi.fn(async () => {});
+  vi.spyOn(provider, "select").mockImplementation(async options => ({
+    ...await select(options), present, resume: vi.fn(), prepareDirect: async () => ({ canGuide: true, commit: async () => {} }),
+  }));
+  await controller.select("s");
+  try {
+    let frameId = preview(await run({ action: "screenshot", activity: "search_music" })).frame!.frameId;
+    for (const action of ["preview", "guide"]) {
+      const result = await run({ action, x: 10, y: 30, frameId });
+      expect(preview(result)).toMatchObject({ action, delivery: "not_sent" });
+      frameId = preview(result).frame!.frameId;
+    }
+    expect(present).toHaveBeenCalledTimes(2);
+    expect(provider.inputs).toEqual([]);
+    const click = { action: "click", x: 12, y: 30 };
+    await run({ ...click, frameId });
+    frameId = preview(await run({ action: "wait", ms: 1 })).frame!.frameId;
+    const guide = await run({ ...click, frameId, requestDirect: true });
+    expect(preview(guide)).toMatchObject({ action: "guide", delivery: "not_sent" });
+    expect(text(guide)).toContain("user chose guidance");
+    provider.emit("target_in_use");
+    controller.resume("s");
+    const fresh = await run({ ...click, frameId: preview(guide).frame!.frameId });
+    expect(preview(fresh)).toMatchObject({ action: "screenshot", delivery: "not_sent" });
+    expect(text(fresh)).toContain("User resumed");
+    expect(provider.inputs).toHaveLength(1);
+    expect(text(await run({ action: "list_frames" }))).toContain("preview");
+  } finally {
+    await controller.dispose();
+    await ctx.fiber.dispose();
+  }
+});
+
+it("reports usable independent input and explains a fresh frame without inventing a pause", async () => {
+  const { controller, provider, run, ctx } = await fixture();
+  try {
+    await controller.select("s");
+    const hidden = { ...provider.image, overlayHidden: true as const };
+    provider.image = hidden;
+    const initial = await run({ action: "screenshot" });
+    expect(text(initial)).toContain("Independent input is available");
+    expect(text(initial)).not.toContain("read-only");
+    const label = await run({ action: "screenshot", caption: "进度" });
+    expect(label.failure?.code).toBe("feedback_unavailable");
+    expect(text(label)).not.toContain("read-only");
+    expect(text(label)).toContain("requires a visible overlay");
+    const frameId = preview(initial).frame!.frameId;
+    provider.beforeSend = vi.fn().mockRejectedValueOnce(new ComputerUseProviderError("stale_frame", "not_sent"));
+    const fresh = await run({ action: "click", frameId, x: 4, y: 4 });
+    expect(text(fresh)).toContain("Replan");
+    expect(text(fresh)).not.toContain("User resumed");
+    expect(preview(fresh).frame!.frameId).not.toBe(frameId);
+    expect(provider.inputs).toEqual([]);
+  } finally {
+    await controller.dispose();
+    await ctx.fiber.dispose();
+  }
 });
