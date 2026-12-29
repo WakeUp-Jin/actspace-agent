@@ -13,5 +13,13 @@ export function packageSkills(texts: ContextTextsView): SkillCatalog {
       if (skill && `skills/${skill.id}` === item.entryId) catalog.add(skill);
     }
   }
+  for (const { id, owner } of texts.list("skills/")) {
+    if (owner.kind !== "builtin" || !owner.embeddedSkill) continue;
+    const entry = texts.entry(id);
+    if (!entry) continue;
+    const source = "builtin:" + owner.pluginId;
+    const skill = parseSkillText(entry.defaultText, source + "/" + id + "/SKILL.md", source);
+    if (skill && "skills/" + skill.id === id) catalog.add(skill);
+  }
   return catalog;
 }

@@ -3,11 +3,13 @@ title: "Skills"
 description: "将可复用的工作方法放入项目，让 Agent 按需读取和执行。"
 group: "extensions"
 order: 1
-updatedAt: 2026-09-19
+updatedAt: 2026-12-29
 draft: false
 ---
 
-Skill 是一个包含 `SKILL.md` 的目录，用来保存任务说明、参考材料和脚本。适合复用团队约定、报告格式或重复操作流程。
+Skill 用来保存任务说明、参考材料和脚本，适合复用团队约定、报告格式或重复操作流程。自己写的 Skill 放在包含 `SKILL.md` 的目录里。
+
+有些插件也自带 Skill。例如，启用[操控电脑](../computer-use/)后，Agent 收到第一张实时截图时会自动读取操作指南，不需要你另行安装。
 
 ## 创建一个项目 Skill
 

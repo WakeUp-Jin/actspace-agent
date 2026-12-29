@@ -1,7 +1,7 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
 import { isHostForwardMethod, isRecord, isSpacePanelInput, type SpacePanelMethod } from "@actspace/shared/host-protocol";
 import {
-  isComputerUseApplicationRequestInput, isComputerUseDecideApplicationInput, isComputerUsePermissionsInput,
+  isComputerUseApplicationRequestInput, isComputerUseDesktopDecision, isComputerUsePermissionsInput,
   isComputerUseResetApplicationsInput, isComputerUseSelectInput, isComputerUseSessionInput, SERVER_AGENT_ID_PREFIX, serverAgentAddress,
 } from "@actspace/shared";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluationHarborInstallProblem, evaluationProviderConnectProblem, evaluationProviderProblem, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, MODEL_SPEEDS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
@@ -82,7 +82,7 @@ const computerUseSelect: IpcGuard = input =>
 const computerUseApplicationRequest: IpcGuard = input =>
   isComputerUseApplicationRequestInput(input) ? null : "Invalid local computer use request";
 const computerUseDecideApplication: IpcGuard = input =>
-  isComputerUseDecideApplicationInput(input) ? null : "Invalid local computer use decision";
+  isComputerUseDesktopDecision(input) ? null : "Invalid local computer use decision";
 const projectionInput = shape({ sessionId: "string", beforeSeq: optional(integer(0)), afterSeq: optional(integer(0)), includeToolDetails: "boolean?", maxWindowEvents: optional(integer(1)), maxWindowBytes: optional(integer(1)) }, "Invalid session projection query");
 const backgroundTask = shape({ sessionId: "string", taskId: "string" }, "Invalid background task");
 const subagentRef = shape({ sessionId: "string", agentId: "string" }, "Invalid subagent reference");

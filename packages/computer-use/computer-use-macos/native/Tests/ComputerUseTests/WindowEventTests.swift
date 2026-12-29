@@ -126,3 +126,31 @@ struct WindowEventTests {
            drain: { _ in Issue.record("The last release has already drained") })
     }
 }
+
+extension WindowEventTests {
+    @Test func backgroundLowercaseAndDigitsUseTheirPhysicalKeys() throws {
+        let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        let base = try Input(action: "type", text: letters.lowercased()).steps(mode: .background)
+        let shifted = try Input(action: "type", text: letters).steps(mode: .background)
+        #expect(base.map(\.held) == shifted.map(\.held))
+        let digits = (0...9).map(String.init).joined()
+        let numbers = try Input(action: "type", text: digits).steps(mode: .background)
+        let keys = [kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+                    kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        #expect(numbers.map(\.held) == keys.map { .key(CGKeyCode($0)) })
+    }
+
+    @Test func backgroundTextCarriesMatchingVirtualKeysForCodeDrivenControls() throws {
+        let window = try destination
+        let steps = try Input(action: "type", text: "kK9 .中🌲").steps(mode: .background)
+        let codes = [kVK_ANSI_K, kVK_ANSI_K, kVK_ANSI_9, kVK_Space, kVK_ANSI_Period, 0, 0]
+        #expect(steps.count == codes.count)
+        for (step, code) in zip(steps, codes) {
+            let down = try window.event(for: step)
+            let up = try window.up(#require(step.held))
+            #expect(down.getIntegerValueField(.keyboardEventKeycode) == Int64(code))
+            #expect(up.getIntegerValueField(.keyboardEventKeycode) == Int64(code))
+            #expect(down.flags.isEmpty && up.flags.isEmpty)
+        }
+    }
+}

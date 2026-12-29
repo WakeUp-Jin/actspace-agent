@@ -9,17 +9,20 @@ final class CursorCanvas {
     let wheel = CAShapeLayer()
     private let trail = CAGradientLayer()
     private let stroke = CAShapeLayer()
+    private let outline = CALayer()
+    static let fadeOutDuration: TimeInterval = 0.15
+
+    private static func lavender(_ alpha: CGFloat) -> CGColor {
+        CGColor(srgbRed: 179/255, green: 148/255, blue: 245/255, alpha: alpha)
+    }
 
     init(size: CGSize, scale: CGFloat) {
         root.frame = CGRect(origin: .zero, size: size)
         root.masksToBounds = true
         // Both purple accents from the desktop palette. The target may use either theme.
         let violet = CGColor(srgbRed: 120/255, green: 73/255, blue: 209/255, alpha: 1)
-        func lavender(_ alpha: CGFloat) -> CGColor {
-            CGColor(srgbRed: 179/255, green: 148/255, blue: 245/255, alpha: alpha)
-        }
         let white = CGColor(gray: 1, alpha: 1)
-        trail.colors = [violet, lavender(0.75), lavender(0)]
+        trail.colors = [violet, Self.lavender(0.75), Self.lavender(0)]
         trail.locations = [0, 0.44, 1]
         trail.anchorPoint = .zero
         trail.mask = stroke
@@ -73,12 +76,61 @@ final class CursorCanvas {
         wheel.shadowOffset = .zero
     }
 
+    // Static inward bands avoid blurring a window-sized texture or drawing on every cursor tick.
+    func installOutline(squareCorners: Bool) {
+        let bounds = root.bounds
+        let shortSide = min(bounds.width, bounds.height)
+        guard shortSide >= 16, outline.superlayer == nil else { return }
+        let radius: CGFloat = squareCorners ? 0 : min(14, shortSide / 2)
+        outline.name = "windowOutline"
+        outline.frame = bounds
+        outline.contentsScale = pointer.contentsScale
+        outline.cornerRadius = radius
+        outline.borderWidth = 1.5
+        let outlineColor = CGColor(srgbRed: 151/255, green: 104/255, blue: 239/255, alpha: 0.82)
+        outline.borderColor = outlineColor
+        for (i, alpha) in [0.20, 0.14, 0.09, 0.06, 0.03, 0.01].enumerated() {
+            let inset = outline.borderWidth + CGFloat(i)
+            let band = CALayer()
+            band.frame = bounds.insetBy(dx: inset, dy: inset)
+            band.contentsScale = outline.contentsScale
+            band.cornerRadius = max(0, radius - inset)
+            band.borderWidth = 1
+            band.borderColor = outlineColor.copy(alpha: alpha)
+            outline.addSublayer(band)
+        }
+        root.insertSublayer(outline, at: 0)
+    }
+
+    func fadeOutline(entering: Bool, reduced: Bool) {
+        guard outline.superlayer != nil else { return }
+        let opacity: Float = entering ? 1 : 0
+        let start: Float = entering ? 0 : (outline.presentation()?.opacity ?? outline.opacity)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if !entering {
+            for layer in root.sublayers ?? [] where layer !== outline { layer.isHidden = true }
+        }
+        outline.opacity = opacity
+        if reduced {
+            outline.removeAnimation(forKey: "opacity")
+        } else {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = start
+            fade.toValue = opacity
+            fade.duration = entering ? 0.2 : Self.fadeOutDuration
+            fade.timingFunction = CAMediaTimingFunction(name: entering ? .easeOut : .easeIn)
+            outline.add(fade, forKey: "opacity")
+        }
+        CATransaction.commit()
+    }
+
     // All work is bounded by the fixed layer count. No geometry query or input on a display tick.
-    func draw(_ motion: CursorMotion, at time: TimeInterval) {
+    func draw(_ motion: CursorMotion, at time: TimeInterval, persistent: Bool = false) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        root.opacity = motion.opacity(at: time)
+        root.opacity = persistent ? 1 : motion.opacity(at: time)
         let point = motion.position(at: time)
         let age = time - motion.start - motion.duration
         drawTrail(motion.trail(at: time), age: age)

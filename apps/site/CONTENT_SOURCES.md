@@ -46,14 +46,15 @@
 | [Bash 与后台任务](src/content/docs/bash.md) | `packages/shell/tool-shell/src/node-ports.ts`、`docs/design-docs/execution-safety/README.md` |
 | [权限与审批](src/content/docs/tools-and-approvals.md) | `docs/design-docs/execution-safety/README.md`、`docs/design-docs/frontend/front-聊天输入框规范.md` |
 | [联网搜索与网页读取](src/content/docs/web-tools.md) | `docs/design-docs/tool-system/agent-web-tools.md`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx` |
+| [操控电脑](src/content/docs/computer-use.md) | `docs/design-docs/tool-system/agent-computer-use.md`、`apps/desktop/src/renderer/components/messages/ComputerUseApproval.tsx`、`apps/desktop/src/renderer/components/extensions/ComputerUsePermissions.tsx`、`packages/computer-use/computer-use-macos/native/Cursor.md` |
 | [图片理解与生成](src/content/docs/images.md) | `docs/design-docs/tool-system/agent-image-inspection-tool.md`、`docs/design-docs/tool-system/agent-image-generation-tool.md`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx` |
-| [文件预览](src/content/docs/file-preview.md) | `docs/design-docs/frontend/front-右侧面板与文件渲染规范.md` |
+| [文件预览](src/content/docs/file-preview.md) | `docs/design-docs/frontend/front-右侧面板与文件渲染规范.md`、`docs/design-docs/frontend/front-打开方式记忆规范.md`、`docs/histories/2026-12/20261225-1300-open-attachment-files.md` |
 | [代码审阅与 Git 操作](src/content/docs/review.md) | `docs/design-docs/core-review-change-sources.md` |
 | [Skills](src/content/docs/skills.md) | `docs/design-docs/tool-system/agent-skill-loading.md`、`docs/design-docs/core-directory-layout.md` |
 | [子 Agent 与 Explore](src/content/docs/subagents.md) | `packages/subagent/subagent/src/preset.ts`、`docs/design-docs/collaboration/agent-subagent-runtime.md` |
 | [英语辅助学习](src/content/docs/english-learning.md) | `docs/design-docs/agent-plugin-runtime/agent-english-learning.md` |
 | [Agent 名册](src/content/docs/agent-roster.md) | `docs/design-docs/多智能体协作/agent-space-V1-02-Agent与名册.md`、`docs/design-docs/多智能体协作/agent-space-外部引擎Agent.md`、`docs/releases/feature-release-notes.md`（2026-12-04、12-12、12-13） |
-| [Space](src/content/docs/space.md) | `docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md`、`docs/design-docs/多智能体协作/agent-space-V1-06-订阅.md`、`docs/design-docs/多智能体协作/agent-space-V1-07-渠道.md`、`docs/releases/feature-release-notes.md`（2026-12-04、12-05、12-12、12-13、12-26） |
+| [Space](src/content/docs/space.md) | `docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md`、`docs/design-docs/多智能体协作/agent-space-V1-06-订阅.md`、`docs/design-docs/多智能体协作/agent-space-V1-07-渠道.md`、`docs/design-docs/多智能体协作/front-space-消息流收敛.md`、`docs/releases/feature-release-notes.md`（2026-12-04、12-05、12-12、12-13、12-25、12-26） |
 | [Harness 自进化](src/content/docs/harness-evolution.md) | `docs/design-docs/自进化的方案设计/`、`docs/releases/feature-release-notes.md`（2026-12-02、12-04、12-16、12-17） |
 | [服务器上的 Agent 与「手」](src/content/docs/servers-and-hands.md) | `docs/design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md`、`docs/design-docs/多智能体协作/agent-space-服务器Agent.md`、`docs/releases/feature-release-notes.md`（2026-12-02、12-03、12-05、12-12） |
 | [设置与本地数据](src/content/docs/settings-and-data.md) | `apps/desktop/src/renderer/components/settings/SettingsNav.tsx`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx`、`README.md`、`docs/design-docs/core-directory-layout.md` |

@@ -1,7 +1,7 @@
 /** Wire-safe facts. Native handles, frame credentials, pixels and typed text never belong here. */
 const actions = [
   "screenshot", "wait", "click", "move", "scroll", "drag",
-  "type", "key", "list_frames", "recall_frame",
+  "type", "key", "guide", "preview", "say", "answer", "draw", "list_frames", "recall_frame",
 ] as const;
 export type ComputerUseActionName = typeof actions[number];
 
@@ -19,7 +19,11 @@ export type ComputerUseApplicationRequest = {
   readonly windows: readonly string[];
   readonly alreadyAllowed: boolean;
   readonly needsOpen?: true;
+  /** An unmarked needsOpen is an older Host's launch-only request. */
+  readonly openAndControl?: true;
   readonly afterOpen?: true;
+  /** Informational only. The Host retains the exact input and window. */
+  readonly direct?: { readonly action: "click" | "drag" | "scroll" | "key" | "type"; readonly canGuide: boolean };
 };
 
 export type ComputerUseMode = "background" | "foreground";
@@ -46,8 +50,8 @@ const codes = [
   "unsupported", "disabled", "forbidden", "vision_required", "busy", "screen_denied",
   "input_denied", "cancelled", "emergency_stop", "not_selected", ...pauseReasons,
   "application_changed", "application_not_found", "window_unavailable", "target_lost", "invalid_action", "out_of_bounds",
-  "stale_frame", "timeout", "disconnected", "capture_failed", "input_failed", "frame_unavailable",
-  "image_limit",
+  "stale_frame", "input_focus_required", "timeout", "disconnected", "capture_failed", "input_failed", "frame_unavailable",
+  "image_limit", "feedback_unavailable",
 ] as const;
 export type ComputerUseErrorCode = typeof codes[number];
 

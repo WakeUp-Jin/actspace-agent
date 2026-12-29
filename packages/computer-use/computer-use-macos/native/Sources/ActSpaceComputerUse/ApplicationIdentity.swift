@@ -2,6 +2,7 @@ import CoreGraphics
 import CryptoKit
 import Darwin
 import Foundation
+import LightweightCodeRequirements
 import Security
 
 private func digest(_ parts: String...) -> String {
@@ -16,7 +17,9 @@ struct ApplicationSignature {
     let signer: String
     let executable: URL
 
-    static func verified(pid: pid_t) throws -> Self {
+    static func verified(pid: pid_t, validate: (SecCode, SecRequirement) -> OSStatus = {
+        SecCodeCheckValidity($0, [], $1)
+    }) throws -> Self {
         var guest: SecCode?
         let attributes = [kSecGuestAttributePid: pid] as CFDictionary
         guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess, let guest
@@ -24,7 +27,54 @@ struct ApplicationSignature {
 
         var code: SecStaticCode?
         guard SecCodeCopyStaticCode(guest, [], &code) == errSecSuccess, let code else { throw Failure.unsupported }
-        return try verified(code) { SecCodeCheckValidity(guest, [], $0) }
+        do {
+            return try verified(code) { validate(guest, $0) }
+        } catch Failure.changed {
+            // An updater may have replaced the bundle under a still-running process.
+            // Only on this specific error, independently validate disk and kernel identities.
+            var path: CFURL?
+            guard SecCodeCopyPath(code, [], &path) == errSecSuccess, let path,
+                  let installed = try? installed(at: path as URL),
+                  installed.matchesRunningProcess(pid) else { throw Failure.changed }
+            return installed
+        }
+    }
+
+    // Called only during proposal/bind. The resolver also requires a stable process
+    // generation and matches the canonical executable and bundle before issuing a token.
+    func matchesRunningProcess(_ pid: pid_t) -> Bool {
+        var name = mach_port_name_t()
+        guard pid > 0, task_name_for_pid(mach_task_self_, pid, &name) == KERN_SUCCESS else { return false }
+        defer { mach_port_deallocate(mach_task_self_, name) }
+        var token = audit_token_t()
+        let words = MemoryLayout<audit_token_t>.size / MemoryLayout<integer_t>.size
+        var count = mach_msg_type_number_t(words)
+        let status = withUnsafeMutablePointer(to: &token) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: words) {
+                task_info(name, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count)
+            }
+        }
+        guard status == KERN_SUCCESS, count == words, let task = SecTaskCreateWithAuditToken(nil, token)
+        else { return false }
+        do {
+            let requirement: ProcessCodeRequirement
+            if signer == "apple" {
+                requirement = try .allOf {
+                    SigningIdentifier(identifier)
+                    ProcessCodeSigningFlags.isSuperset(of: [.isDynamicallyValid, .isSigned])
+                    ValidationCategory(.platform)
+                }
+            } else {
+                guard signer.hasPrefix("team-"), signer.count > 5 else { return false }
+                requirement = try .allOf {
+                    SigningIdentifier(identifier)
+                    TeamIdentifier(String(signer.dropFirst(5)))
+                    ProcessCodeSigningFlags.isSuperset(of: [.isDynamicallyValid, .isSigned])
+                    ValidationCategory.in(.developerID, .appStore)
+                }
+            }
+            return try SecTaskValidateForRequirement(task: task, requirement: requirement)
+        } catch { return false }
     }
 
     static func installed(at url: URL) throws -> Self {

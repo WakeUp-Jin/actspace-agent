@@ -38,7 +38,8 @@ export class UserContextTexts {
     }
     for (const [id, entry] of this.#defaults) if (!next.has(id) && (!id.startsWith("skills/") || source.skillsLoaded || source.skills.list().length)) { entry.remove(); this.#defaults.delete(id); }
     const addsRule = (id: string) => this.texts.entry(`system/${id}`)?.contributions.some(item => item.active) && this.texts.get(`system/${id}`).length;
-    if (!this.texts.snapshot().bundles.some(bundle => bundle.skills?.length) && !(source.globalInstructions ?? []).some(rule => !source.instructions.some(item => item.id === rule.id) && addsRule(rule.id))) return remember(source);
+    if (!this.texts.snapshot().bundles.some(bundle => bundle.skills?.length) &&
+        !this.texts.list("skills/").some(item => item.owner.kind === "builtin" && item.owner.embeddedSkill) && !(source.globalInstructions ?? []).some(rule => !source.instructions.some(item => item.id === rule.id) && addsRule(rule.id))) return remember(source);
     const packages = packageSkills(this.texts);
     const skills = new SkillCatalog(source.skills.list().filter(skill => skill.source.startsWith(".")));
     for (const skill of packages.list()) skills.add(skill);

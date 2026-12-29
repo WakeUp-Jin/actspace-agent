@@ -201,7 +201,7 @@ PR 比较合并结果与目标分支的完整差异。只要差异仍含触发�
 - **临时目录检查**：`test-process`、`test-packages`、`test-desktop` 的 Test 步骤都经 `node scripts/run-with-clean-tmp.mjs <命令>` 跑。它建一个空目录设成 `TMPDIR`，命令成功后目录里还剩东西就让步骤失败（以点开头的文件和 Node 的 `node-compile-cache` 不算，命令本身失败时不检查）。测试建的临时目录要自己删，规则见[测试策略](design-docs/agent-plugin-runtime/agent-testing.md)的「Fixture 规则」。`build` 在三个系统上跑的测试和本地的 `pnpm test` 没有经过它，要在本地查就把命令同样包一层。
 - **`browser-regression`**（「桌面端浏览器回归」）：jsdom 不做布局也不算颜色，滚动位移、弹层出没出视口、可点区域、对比度只有真实浏览器量得出来。脚本用 `playwright-core` 打开 runner 镜像预装的 Chrome。Chrome 跟着镜像更新：脚本和被测代码都没改而结果变了，先看 `Report Chrome version` 这一步打印的版本号。各脚本查什么见[前端验证约定](FRONTEND_VERIFICATION.md)。
 - **`visual-a11y`**（「桌面端截图比对与可访问性」）：逐像素比，浏览器和字体都不能跟着镜像变，所以用开发依赖里带的字体和 `playwright-core` 配套的那一版 Chromium。`playwright-core` 在 `apps/desktop/package.json` 里写精确版本，升级会换浏览器，基线多半要重出（`test:visual --update`，和升级放在同一个 PR）。失败时差异图传成 artifact `visual-diff`；没改界面却有几个像素差一两级，要查原因，不要靠重跑带过。
-- **`build`**：Linux、macOS、Windows 并行构建 desktop、CLI 与 Web，随后都跑 Shell、沙箱和原生回归（见「两层回归」）。只在一个平台上跑的用例也在这个 job 里跑。新写了只在某个平台上跑的用例，要把它所在的包或文件加进这个平台的步骤，否则 `pnpm check:test-suite` 会报它在 CI 里没有跑到。
+- **`build`**：Linux、macOS、Windows 并行构建 desktop、CLI 与 Web，随后都跑 Shell、沙箱和原生回归（见「两层回归」）。macOS 构建后运行 `pnpm test:computer-use --built`，覆盖 Swift、TypeScript 和隔离 Electron 审批。需系统授权的[原生窗口验收](../scripts/acceptance/computer-use/README.md#自动回归)在本机单独执行。只在一个平台上跑的用例也在这个 job 里跑。新写了只在某个平台上跑的用例，要把它所在的包或文件加进这个平台的步骤，否则 `pnpm check:test-suite` 会报它在 CI 里没有跑到。
 - **`site`**：只跑 `build:site`，用 Netlify 的 `/` base path 验证生产构建。CI 里的 `https://example.com` 不是官网地址。官网的 `astro check` 在 `pnpm typecheck` 里，单元测试在 `test-packages` 第 1 片里。
 
 ### 其他约定

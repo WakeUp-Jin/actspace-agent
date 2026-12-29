@@ -178,6 +178,17 @@ struct InputTests {
         #expect(ups == [.mouse(point, false, 1), .mouse(point, false, 1), .mouse(point, false, 2), .mouse(point, true, 1)])
     }
 
+    @Test func backgroundClickMovesIntoTheTargetBeforePressing() throws {
+        let point = CGPoint(x: -100, y: 55)
+        let action = Input(action: "click", x: point.x, y: point.y)
+        let steps = try action.steps(mode: .background)
+        #expect(steps.count == 2)
+        #expect(steps[0].point == point)
+        #expect(steps[1].point == point)
+        if case .move = steps[0] {} else { Issue.record("background click must hover first") }
+        if case .press(point, false, 1) = steps[1] {} else { Issue.record("background click must press once") }
+    }
+
     @Test func unicodePunctuationAndShortcuts() async throws {
         let text = String(repeating: "a", count: 19) + "🌲中文！"
         var chunks: [String] = []

@@ -38,23 +38,27 @@ async function setup(reopen?: string) {
   });
   const select = vi.spyOn(provider, "select");
   const grants = new ApplicationGrants(root);
+  const eligible = vi.fn(async () => policy.allowed);
   const host = new HostComputerUse(provider, new NodeArtifactStore(root), () => true, () => true,
-    new ApplicationApprovals(grants), async () => policy.allowed);
+    new ApplicationApprovals(grants), eligible);
   const broker = new HostApprovalBroker();
   const runtime = new ToolRuntime();
+  let frameId = "";
   runtime.register({
     definition: {
       abiVersion: 2, pluginId: "actspace.computer-use", name: "computer_use", definitionVersion: 2, description: "Fixture",
       inputSchema: { type: "object", additionalProperties: false, required: ["action"], properties: {
-        action: { type: "string" }, application: { type: "string" }, purpose: { type: "string" },
+        x: { type: "number" }, y: { type: "number" }, frameId: { type: "string" }, requestDirect: { type: "boolean" },
+        action: { type: "string" }, application: { type: "string" }, bringToFront: { type: "boolean" }, purpose: { type: "string" },
       } },
       effects: [{ capabilityId: "computer-use", mode: "use", resourceScope: null }],
       modes: ["agent"], concurrency: "exclusive", sensitiveArgumentPaths: [], resultSchemaVersion: 1,
     },
     permission: { extractResources: () => [], evaluate: () => ({ kind: "allow" }) },
     executor: { async execute(args, caller) {
-      if (!isComputerUseAction(args) || args.action !== "screenshot") throw new Error("Invalid fixture");
+      if (!isComputerUseAction(args) || (args.action !== "screenshot" && args.action !== "click")) throw new Error("Invalid fixture");
       const result = await host.port.execute(caller, args);
+      if (result.ok) frameId = result.frame.frameId;
       return { status: "completed", summary: result.ok ? "captured" : result.code, modelOutput: [{ type: "text", text: "fixture" }] };
     } },
   });
@@ -72,17 +76,18 @@ async function setup(reopen?: string) {
       async recordPermission(type, data) { events.push({ type, data }); } },
   };
   let counter = 0;
-  const turn = async (execute: (capture: (app?: string) => Promise<string>) => Promise<void>, sessionId = "one") => {
+  const turn = async (execute: (capture: (app?: string, bringToFront?: boolean) => Promise<string>, click: (direct?: boolean) => Promise<string>) => Promise<void>, sessionId = "one") => {
     const run = { sessionId, agentRunId: "run", taskId: "task", signal: new AbortController().signal, main: true };
     host.admit(context, sessionId)!(run.taskId);
     await host.scope.run(run, async () => {
       host.scope.request({ ...run, mode: "agent", routeId: "default", model: "vision" });
-      await execute(async app => {
-        const args = { action: "screenshot", ...(app ? { application: app, purpose: "整理待办" } : {}) };
+      const invoke = async (args: Record<string, string | boolean | number>) => {
         const [result] = await runtime.executeBatch([{ ...run, callId: "call" + ++counter, turnId: "t", stepId: "step",
           name: "computer_use", arguments: args }], env);
         return result!.summary;
-      });
+      };
+      await execute((app, bringToFront) => invoke({ action: "screenshot", ...(bringToFront ? { bringToFront } : {}), ...(app ? { application: app, purpose: "整理待办" } : {}) }),
+        direct => invoke({ action: "click", x: 8, y: 9, frameId, ...(direct ? { requestDirect: true } : {}) }));
     });
   };
   async function pending() {
@@ -90,7 +95,7 @@ async function setup(reopen?: string) {
     const { sessionId, requestId } = broker.list()[0]!;
     return { sessionId, requestId };
   }
-  return { root, policy, permissions, provider, select, context, grants, host, broker, autoReview, events, turn, pending,
+  return { root, policy, eligible, permissions, provider, select, context, grants, host, broker, autoReview, events, turn, pending,
     setMode(mode: PermissionMode) { policy.mode = mode; for (const notify of changes) notify(); } };
 }
 
@@ -266,7 +271,7 @@ it("does not bind a new target from a stale approval after the old window closes
   });
 });
 
-it.each(["allow", "deny", "substitute", "stop", "ineligible"])("separates opening a window from capture approval: %s", async scenario => {
+it.each(["allow", "deny", "substitute", "stop", "ineligible"])("combines opening and persistent control, remembering only after verified binding: %s", async scenario => {
   const f = await setup();
   const app = { id: notes, name: "Notes", windows: [], needsOpen: true as const };
   f.provider.resolveApplication.mockResolvedValueOnce(app);
@@ -277,19 +282,17 @@ it.each(["allow", "deny", "substitute", "stop", "ineligible"])("separates openin
   await f.turn(async capture => {
     const call = capture("Notes");
     const q = await f.pending();
-    expect(f.host.preview(f.context, q.sessionId, q.requestId)).toMatchObject({ needsOpen: true, windows: [] });
+    expect(f.host.preview(f.context, q.sessionId, q.requestId)).toMatchObject({ needsOpen: true, openAndControl: true, windows: [] });
+    expect(() => f.host.decide(f.context, { ...q, decision: "open" }, f.broker)).toThrow();
     expect(openApplication).not.toHaveBeenCalled();
-    expect(() => f.host.decide(f.context, { ...q, decision: "always" }, f.broker)).toThrow();
+    expect(() => f.host.decide(f.context, { ...q, decision: "choose" }, f.broker)).toThrow();
     if (scenario === "ineligible") f.policy.allowed = false;
     if (scenario === "stop") await f.host.control("stop", f.context, q.sessionId, async () => "vision");
-    else f.host.decide(f.context, { ...q, decision: scenario === "deny" ? "deny" : "open" }, f.broker);
+    else f.host.decide(f.context, { ...q, decision: scenario === "deny" ? "deny" : "always" }, f.broker);
     if (scenario === "allow") {
-      const next = await f.pending();
-      expect(next.requestId).not.toBe(q.requestId);
-      expect(await f.grants.has(notes)).toBe(false);
-      expect(f.select).not.toHaveBeenCalled();
-      f.host.decide(f.context, { ...next, decision: "always" }, f.broker);
       expect(await call).toBe("captured");
+      expect(f.broker.list()).toHaveLength(0);
+      expect(await f.grants.has(notes)).toBe(true);
     } else {
       expect(await call).not.toBe("captured");
       expect(f.select).not.toHaveBeenCalled();
@@ -299,21 +302,239 @@ it.each(["allow", "deny", "substitute", "stop", "ineligible"])("separates openin
   });
 });
 
-it.each(["default", "auto-review", "full-access"] as const)("requires a handoff after reopening even with previous access in %s", async mode => {
+it.each(["default", "auto-review", "full-access"] as const)("reopens without a prompt with previous access in %s", async mode => {
   const f = await setup();
   f.setMode(mode);
   if (mode !== "full-access") await f.grants.remember(notes);
   f.provider.resolveApplication.mockResolvedValueOnce({ id: notes, name: "Notes", windows: [], needsOpen: true });
   Object.assign(f.provider, { openApplication: async () => ({ id: notes, name: "Notes", windows: [primary] }) });
   await f.turn(async capture => {
-    const call = capture("Notes");
-    f.host.decide(f.context, { ...await f.pending(), decision: "open" }, f.broker);
-    const q = await f.pending();
-    expect(f.host.preview(f.context, q.sessionId, q.requestId)).toMatchObject({ afterOpen: true, alreadyAllowed: true });
-    expect(f.provider.captures).toHaveLength(0);
-    f.host.decide(f.context, { ...q, decision: "choose" }, f.broker);
-    expect(await call).toBe("captured");
+    expect(await capture("Notes")).toBe("captured");
+    expect(f.broker.list()).toHaveLength(0);
+    expect(f.provider.captures).toHaveLength(1);
     expect(f.autoReview).not.toHaveBeenCalled();
   });
   expect(await f.grants.has(notes)).toBe(mode !== "full-access");
+});
+
+it("only asks for the window after a combined approval and reuses the grant on a cold restart", async () => {
+  const f = await setup();
+  const closed = { id: notes, name: "Notes", windows: [], needsOpen: true as const };
+  f.provider.resolveApplication.mockResolvedValueOnce(closed);
+  Object.assign(f.provider, { openApplication: async () => ({ id: notes, name: "Notes", windows: [primary, secondary] }) });
+  await f.turn(async capture => {
+    const result = capture("Notes");
+    f.host.decide(f.context, { ...await f.pending(), decision: "always" }, f.broker);
+    const q = await f.pending();
+    expect(f.host.preview(f.context, q.sessionId, q.requestId)).toMatchObject({ alreadyAllowed: true });
+    expect(await f.grants.has(notes)).toBe(false);
+    f.host.decide(f.context, { ...q, decision: "choose", windowIndex: 1 }, f.broker);
+    expect(await result).toBe("captured");
+    expect(await f.grants.has(notes)).toBe(true);
+  });
+  const next = await setup(f.root);
+  next.provider.resolveApplication.mockResolvedValueOnce(closed);
+  Object.assign(next.provider, { openApplication: async () => ({ id: notes, name: "Notes", windows: [primary] }) });
+  await next.turn(async capture => {
+    expect(await capture("Notes")).toBe("captured");
+    expect(next.events).toHaveLength(0);
+  }, "second");
+});
+
+it("does not launch on a stale full-access decision", async () => {
+  const f = await setup();
+  f.setMode("full-access");
+  f.provider.resolveApplication.mockResolvedValueOnce({ id: notes, name: "Notes", windows: [], needsOpen: true });
+  const openApplication = vi.fn();
+  Object.assign(f.provider, { openApplication });
+  f.eligible.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+    f.setMode("default");
+    return true;
+  });
+  await f.turn(async capture => {
+    expect(await capture("Notes")).not.toBe("captured");
+  });
+  expect(openApplication).not.toHaveBeenCalled();
+  expect(await f.grants.has(notes)).toBe(false);
+});
+
+it("reobserves the same window when the first capture is covered and the model repeats the app name", async () => {
+  const f = await setup();
+  await f.grants.remember(calendar);
+  f.provider.beforeCapture = vi.fn().mockRejectedValueOnce(new ComputerUseProviderError("occluded", "not_sent"));
+  await f.turn(async capture => {
+    const first = await capture("酷狗音乐");
+    const second = await capture("酷狗音乐");
+    expect([first, second]).toEqual(["feedback_unavailable", "captured"]);
+    expect(f.provider.resolveApplication).toHaveBeenCalledOnce();
+    expect(f.select).toHaveBeenCalledOnce();
+    expect(f.provider.inputs).toEqual([]);
+    expect(f.broker.list()).toEqual([]);
+  });
+  expect(f.provider.releases).toBe(1);
+});
+
+it("retains a covered first observation past the next named capture and releases it at turn end", async () => {
+  const f = await setup();
+  await f.grants.remember(calendar);
+  const normal = f.provider.image;
+  const covered = { ...normal, occluded: true as const };
+  f.provider.image = covered;
+  await f.turn(async capture => {
+    expect(await capture("酷狗音乐")).toBe("captured");
+    f.provider.image = normal;
+    expect(await capture("酷狗音乐")).toBe("captured");
+    expect(f.select).toHaveBeenCalledOnce();
+    expect(f.provider.captures).toEqual([0, 0]);
+    expect(f.provider.inputs).toHaveLength(0);
+    expect(f.provider.releases).toBe(0);
+  });
+  expect(f.provider.releases).toBe(1);
+  expect(await f.host.control("getState", f.context, "one", async () => "vision")).toMatchObject({ status: "idle" });
+});
+
+it("keeps the approved window when the model repeats the app name across a takeover", async () => {
+  const f = await setup();
+  await f.grants.remember(notes);
+  let resume!: () => void;
+  f.select.mockImplementation(async options => {
+    resume = options.onResume!;
+    const target = await FakeComputerUseProvider.prototype.select.call(f.provider, options);
+    return { ...target, resume: vi.fn() };
+  });
+  await f.turn(async capture => {
+    expect(await capture("Notes")).toBe("captured");
+    f.provider.emit("target_in_use");
+    expect(await capture("Calendar")).toBe("paused");
+    const waiting = capture("Notes");
+    resume();
+    expect(await waiting).toBe("captured");
+    expect(f.provider.captures).toEqual([0, 0]);
+    expect(f.provider.resolveApplication).toHaveBeenCalledOnce();
+    expect(f.select).toHaveBeenCalledOnce();
+    expect(f.broker.list()).toHaveLength(0);
+  });
+});
+
+async function directFixture() {
+  const f = await setup();
+  const select = FakeComputerUseProvider.prototype.select.bind(f.provider);
+  const commit = vi.fn(async (_choice: "guide" | "direct-once") => {});
+  f.select.mockImplementation(async options => ({
+    ...await select(options), title: "Notes", resume() {}, prepareDirect: async () => ({ canGuide: true, commit }),
+  }));
+  f.policy.mode = "full-access";
+  return { ...f, commit };
+}
+
+it.each(["direct-once", "guide", "deny"] as const)("routes %s to the initiating desktop, including full access", async decision => {
+  const f = await directFixture();
+  await f.turn(async (capture, click) => {
+    expect(await capture("Notes")).toBe("captured");
+    expect(await click()).toBe("captured");
+    const result = click(true);
+    const q = await f.pending();
+    expect(f.host.preview(f.context, q.sessionId, q.requestId)).toMatchObject({
+      name: "Notes", purpose: "整理待办", direct: { action: "click", canGuide: true }, windows: [],
+    });
+    expect(f.commit).not.toHaveBeenCalled();
+    expect(() => f.broker.decide(q.sessionId, q.requestId, "once")).toThrow();
+    const answer = { ...q, decision };
+    expect(() => f.host.decide({ ...f.context, connectionId: "other" }, answer, f.broker)).toThrow();
+    expect(() => f.host.decide(f.context, { ...answer, decision: "always" }, f.broker)).toThrow();
+    expect(() => f.host.decide(f.context, { ...answer, decision: "choose" }, f.broker)).toThrow();
+    expect(() => f.host.decide(f.context, { ...answer, windowIndex: 0 }, f.broker)).toThrow();
+    f.host.decide(f.context, answer, f.broker);
+    expect(() => f.host.decide(f.context, answer, f.broker)).toThrow();
+    if (decision === "deny") {
+      expect(await result).not.toBe("captured");
+      expect(f.commit).not.toHaveBeenCalled();
+    } else {
+      expect(await result).toBe("captured");
+      expect(f.commit).toHaveBeenCalledExactlyOnceWith(decision);
+      expect(await click(true)).toBe("forbidden");
+    }
+    expect(f.provider.inputs).toHaveLength(1);
+    expect(await f.grants.has(notes)).toBe(false);
+  });
+});
+
+it.each(["stop", "pause", "policy"] as const)("withdraws pending system input on %s and ignores late approvals", async change => {
+  const f = await directFixture();
+  await f.grants.remember(notes);
+  f.policy.mode = "auto-review";
+  await f.turn(async (capture, click) => {
+    await capture("Notes");
+    await click();
+    const result = click(true);
+    const q = await f.pending();
+    if (change === "policy") f.setMode("default");
+    else await f.host.control(change, f.context, q.sessionId, async () => "vision");
+    await vi.waitFor(() => expect(f.broker.list()).toHaveLength(0));
+    expect(() => f.host.decide(f.context, { ...q, decision: "direct-once" }, f.broker)).toThrow();
+    if (change === "pause") {
+      expect(await f.host.control("getState", f.context, q.sessionId, async () => "vision")).toMatchObject({ status: "paused" });
+      await f.host.control("resume", f.context, q.sessionId, async () => "vision");
+      expect(await result).toBe("captured");
+    } else await result;
+    expect(f.commit).not.toHaveBeenCalled();
+    expect(f.autoReview).not.toHaveBeenCalled();
+  });
+});
+
+it("expires the direct question after 30 seconds, without falling back to a persistent app grant", async () => {
+  const f = await directFixture();
+  const expired = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const timers = vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => ms === 30_000 ? expired.signal : timeout(ms));
+  try {
+    await f.turn(async (capture, click) => {
+      await capture("Notes");
+      await click();
+      const result = click(true);
+      const q = await f.pending();
+      expect(timers).toHaveBeenCalledWith(30_000);
+      expired.abort();
+      expect(f.host.preview(f.context, q.sessionId, q.requestId)).toBeNull();
+      expect(() => f.host.decide(f.context, { ...q, decision: "direct-once" }, f.broker)).toThrow();
+      expect(await result).toBe("cancelled");
+      expect(f.broker.list()).toHaveLength(0);
+      expect(f.commit).not.toHaveBeenCalled();
+      expect(await f.grants.has(notes)).toBe(false);
+    });
+  } finally { timers.mockRestore(); }
+});
+
+it("presents a named window once and reuses the independent binding after switching away", async () => {
+  const f = await setup();
+  await f.grants.remember(notes);
+  await f.turn(async capture => {
+    expect(await capture("Notes", true)).toBe("captured");
+    expect(await capture("Notes", true)).toBe("captured");
+    expect(await capture("Notes")).toBe("captured");
+    expect(f.select).toHaveBeenCalledOnce();
+    expect(f.select).toHaveBeenCalledWith(expect.objectContaining({
+      bringToFront: true, sessionFeedback: true, mode: "background",
+    }));
+    expect(f.provider.resolveApplication).toHaveBeenCalledOnce();
+    f.provider.resolveApplication.mockResolvedValueOnce({ id: notes, name: "Notes", windows: [secondary, primary] });
+    expect(await capture("com.apple.Notes", true)).toBe("captured");
+    expect(f.select).toHaveBeenCalledOnce();
+    expect(f.provider.inputs).toHaveLength(0);
+  });
+});
+
+it("uses the presentation hint only for opening if the app needs a window", async () => {
+  const f = await setup();
+  await f.grants.remember(notes);
+  f.provider.resolveApplication.mockResolvedValueOnce({ id: notes, name: "Notes", windows: [], needsOpen: true });
+  const openApplication = vi.fn(async () => ({ id: notes, name: "Notes", windows: [primary] }));
+  Object.assign(f.provider, { openApplication });
+  await f.turn(async capture => {
+    expect(await capture("Notes", true)).toBe("captured");
+    expect(await capture("Notes", true)).toBe("captured");
+    expect(openApplication).toHaveBeenCalledOnce();
+    expect(openApplication).toHaveBeenCalledWith("Notes", notes, expect.any(AbortSignal), true);
+    expect(f.select.mock.calls[0]?.[0].bringToFront).toBeUndefined();
+  });
 });

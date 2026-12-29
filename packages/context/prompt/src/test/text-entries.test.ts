@@ -8,6 +8,7 @@ import { ContextTextRegistry } from "../../../context-texts/src/registry.js";
 import { contextTextDigest } from "../../../context-texts/src/files.js";
 import { registerCoreTexts, createCoreContributors } from "../core-contributors.js";
 import { prepareRuntimePromptSource } from "../host-context.js";
+import { createSelectedSkillContributor } from "../skills/contributor.js";
 import { UserContextTexts } from "../user-texts.js";
 const paths: string[] = [];
 afterEach(async () => { await Promise.all(paths.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -69,4 +70,19 @@ it("uses bundle Skills over global Skills, retains project priority, stops user 
   expect((await user.resolve(source)).skills.get("review")!.description).toBe("Global");
   expect((await new UserContextTexts(new ContextTextRegistry()).resolve(source)).skills.get("review")!.description).toBe("Global");
   user.dispose();
+});
+
+it("lists and selects a disposable plugin Skill without relying on separately installed files", async () => {
+  const texts = new ContextTextRegistry(), owner = new UserContextTexts(texts);
+  const source = { skills: new SkillCatalog(), instructions: [], warnings: [] };
+  const text = "---\nname: computer-use\ndescription: Control a window\n---\nOperate visually.";
+  const remove = texts.register({ id: "skills/computer-use", text, resident: true, variables: [],
+    owner: { kind: "builtin", pluginId: "actspace.computer-use", embeddedSkill: true } });
+  const { skills } = await owner.resolve(source);
+  expect(skills.list()).toMatchObject([{ id: "computer-use", description: "Control a window" }]);
+  const chosen = createSelectedSkillContributor(skills, "s", ["computer-use"]);
+  expect((await chosen.resolve({} as never)).value).toMatchObject([{ content: text }]);
+  remove();
+  expect((await owner.resolve(source)).skills.list()).toEqual([]);
+  owner.dispose();
 });

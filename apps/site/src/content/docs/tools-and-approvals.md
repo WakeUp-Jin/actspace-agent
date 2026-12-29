@@ -3,7 +3,7 @@ title: "权限与审批"
 description: "理解工具为什么等待确认，以及允许、拒绝和停止分别会发生什么。"
 group: "tools-execution"
 order: 3
-updatedAt: 2026-12-13
+updatedAt: 2026-12-29
 draft: false
 ---
 
@@ -20,6 +20,8 @@ draft: false
 3. 允许本次调用，或拒绝并告诉 Agent 需要怎样调整。
 
 批准作用于对应的工具调用。当前机制不提供跨会话永久生效的“允许同类命令”清单；历史博客中讨论的 allowList 属于当时的设计研究。
+
+[操控电脑](../computer-use/)可以按应用记住你在本机给出的授权。临时使用系统鼠标或键盘仍要单独询问，只允许当前这一步。
 
 ![Bash 审批卡片：命令、执行环境图标，以及拒绝、本会话允许、运行三个操作（示例数据）](../../assets/screenshots/docs/tool-approval.png)
 

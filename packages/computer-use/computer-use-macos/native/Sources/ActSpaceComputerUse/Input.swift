@@ -2,8 +2,8 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
-struct Input: Decodable {
-    struct Point: Decodable {
+struct Input: Decodable, Hashable {
+    struct Point: Decodable, Hashable {
         let x, y: Double
         var location: CGPoint { CGPoint(x: x, y: y) }
     }
@@ -28,6 +28,31 @@ struct Input: Decodable {
         "Command+Shift+Z": (kVK_ANSI_Z, [.maskCommand, .maskShift]),
     ]
 
+    // Some custom controls inspect keyCode instead of the explicit Unicode
+    // payload. Match printable ANSI keys on both down and up, without pressing
+    // global modifiers or changing the user's input source.
+    private static let textKeys: [Unicode.Scalar: CGKeyCode] = {
+        let codes = [
+            kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G,
+            kVK_ANSI_H, kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L, kVK_ANSI_M, kVK_ANSI_N,
+            kVK_ANSI_O, kVK_ANSI_P, kVK_ANSI_Q, kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U,
+            kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X, kVK_ANSI_Y, kVK_ANSI_Z,
+            kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+            kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9,
+            kVK_Space, kVK_ANSI_Period, kVK_ANSI_Comma, kVK_ANSI_Minus, kVK_ANSI_Equal,
+            kVK_ANSI_Slash, kVK_ANSI_Semicolon, kVK_ANSI_Quote, kVK_ANSI_LeftBracket,
+            kVK_ANSI_RightBracket, kVK_ANSI_Backslash, kVK_ANSI_Grave,
+        ]
+        var keys: [Unicode.Scalar: CGKeyCode] = [:]
+        let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        let plain = letters.lowercased() + (0...9).map(String.init).joined() + #" .,-=/;'[]\`"#
+        let shifted = letters + #")!@#$%^&*( ><_+?:"{}|~"#
+        for row in [plain, shifted] {
+            for (scalar, code) in zip(row.unicodeScalars, codes) { keys[scalar] = CGKeyCode(code) }
+        }
+        return keys
+    }()
+
     func steps(mode: ControlMode = .foreground) throws -> [Step] {
         switch action {
         case "move", "click", "scroll":
@@ -43,7 +68,11 @@ struct Input: Decodable {
             let times = count ?? 1
             guard button == nil || button == "left" || right, times == 1 || (times == 2 && !right)
             else { throw Failure.invalid }
-            return (1...times).map { .press(point, right, $0) }
+            let presses = (1...times).map { Step.press(point, right, $0) }
+            // Custom controls often establish their hit target from a move
+            // event before accepting a background click. The move is still
+            // window-addressed and never moves the user's hardware pointer.
+            return mode == .background ? [.move(point)] + presses : presses
         case "drag":
             guard let from = from?.location, let to = to?.location else { throw Failure.invalid }
             // Inactive views can lose a small drag handle between coalesced
@@ -66,7 +95,7 @@ struct Input: Decodable {
             // Some inactive editors ignore multi-character keyDown events.
             // One Unicode scalar per event keeps surrogate pairs together.
             if mode == .background {
-                return text.unicodeScalars.map { .key(0, [], Array($0.utf16)) }
+                return text.unicodeScalars.map { .key(Self.textKeys[$0] ?? 0, [], Array($0.utf16)) }
             }
             // Do not change the pasteboard. Keep UTF-16 sequences intact at CoreGraphics' 20-unit limit.
             var result: [Step] = []
@@ -134,6 +163,7 @@ final class DispatchInput {
 
     func run(_ input: Input, expected: Geometry, mode: ControlMode = .foreground, verify: (Bool) throws -> Void,
              hitTest: (CGPoint) throws -> Void, post: (Step) throws -> Void,
+             approach: (CGPoint) async throws -> Void = { _ in },
              didPost: (Step, Bool) -> Void = { _, _ in }) async throws {
         guard !releaseFailed else { throw Failure.disconnected }
         let steps = try input.steps(mode: mode)
@@ -150,6 +180,8 @@ final class DispatchInput {
                 try hitTest(point)
             }
         }
+        // Only visual movement. No event or held button until the next verification.
+        if let point = steps.first?.point { try await approach(point) }
         for (index, step) in steps.enumerated() {
             if index > 0 {
                 let delay: UInt64 = dragging ? dragDelay : input.action == "click" ? 60 : keyDelay

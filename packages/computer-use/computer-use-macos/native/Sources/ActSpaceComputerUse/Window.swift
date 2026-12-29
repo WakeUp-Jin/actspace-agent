@@ -60,7 +60,8 @@ struct WindowIdentity {
     // Linear in current visible windows. Fixed probe count per intersection. Pointer
     // delivery separately checks every actual point, including every drag step.
     func check(front: pid_t?, windows: [Window], screens: [CGRect], expected: Geometry?,
-               keyboard: Bool, cursor: CGWindowID? = nil, keyboardControl: CGWindowID? = nil,
+               keyboard: Bool, singleAction: Bool = false,
+               cursor: CGWindowID? = nil, keyboardControl: CGWindowID? = nil,
                hit: (CGPoint, CGWindowID) -> CGWindowID? = { _, _ in nil }) throws -> Geometry {
         guard let index = windows.firstIndex(where: { $0.id == id }) else { throw Failure.focus }
         let target = windows[index]
@@ -89,6 +90,10 @@ struct WindowIdentity {
             }
             guard offset < index else { continue }
             let overlap = other.rect.intersection(target.rect)
+            // With explicit one-action consent a separate application's
+            // non-overlapping window cannot receive this pointer gesture.
+            // Keep active PID, sibling, overlap and per-point checks intact.
+            if singleAction && !keyboard && overlap.isEmpty { continue }
             if other.layer == 0 { throw overlap.isEmpty ? Failure.focus : Failure.occluded }
             guard !overlap.isEmpty else { continue }
             // WindowServer bounds include transparent surfaces. Check the visible
@@ -113,6 +118,34 @@ struct LiveWindow {
     var cursor: () -> CursorOverlay? = { nil }
     var focus: WindowFocus? = nil
     var generation: ProcessGeneration?
+    var controls: ControlBar?
+    var sessionFeedback = false
+
+    // A one-shot presentation request. The input route remains window-scoped.
+    // Check both the approved process generation and single-window isolation first.
+    func bringToFront() async throws {
+        guard mode == .background else { throw Failure.invalid }
+        _ = try checkForObservation(nil)
+        try Task.checkCancellation()
+        try await activateOnce()
+        _ = try checkForObservation(nil)
+    }
+
+    var isFront: Bool {
+        application.isActive && NSWorkspace.shared.frontmostApplication == application
+    }
+
+    func activateOnce() async throws {
+        if isFront { return }
+        guard exists(), application.activate(options: []) else { throw Failure.focus }
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(900))
+        while !isFront && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        try Task.checkCancellation()
+        guard exists() else { throw Failure.lost }
+        guard isFront else { throw Failure.focus }
+    }
 
     private func owner(_ id: CGWindowID) -> pid_t? {
         let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
@@ -130,6 +163,16 @@ struct LiveWindow {
     }
 
     func check(_ expected: Geometry?, keyboard: Bool = false) throws -> Geometry {
+        try validate(expected, keyboard: keyboard, requireFeedback: true)
+    }
+
+    // Single-window capture still verifies the owner, generation, isolation,
+    // permissions and geometry. Only background presentation can be deferred.
+    func checkForObservation(_ expected: Geometry?) throws -> Geometry {
+        try validate(expected, keyboard: false, requireFeedback: false)
+    }
+
+    private func validate(_ expected: Geometry?, keyboard: Bool, requireFeedback: Bool) throws -> Geometry {
         try SystemPermissions().requireBoth()
         guard sameProcess else { throw Failure.lost }
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
@@ -139,12 +182,14 @@ struct LiveWindow {
         do { windows = try Window.visible() }
         catch { throw mode == .background ? Failure.unavailable : Failure.focus }
         if !windows.contains(where: { $0.id == identity.id }), !exists() { throw Failure.lost }
-        let front = NSWorkspace.shared.frontmostApplication
         if mode == .background {
-            cursor()?.review(windows)
             let geometry = try identity.checkBackground(
-                front: front?.processIdentifier, active: application.isActive, windows: windows,
+                windows: windows,
                 expected: expected, isBadge: { focus?.isSharingBadge($0, of: $1) == true })
+            if let overlay = cursor(), overlay.windowID == nil || !overlay.review(windows) {
+                overlay.controls?.detach()
+                if requireFeedback { throw Failure.occluded }
+            }
             // The only same-process sibling that survived validation is the picker badge.
             backgroundFocus.excludeControl(windows.first(where: { $0.pid == identity.pid && $0.id != identity.id })?.rect)
             if keyboard { try backgroundFocus.requireClick(in: geometry) }
@@ -155,9 +200,16 @@ struct LiveWindow {
             CGRect(x: screen.frame.minX, y: mainHeight - screen.frame.maxY,
                    width: screen.frame.width, height: screen.frame.height)
         }
+        let front = NSWorkspace.shared.frontmostApplication
         guard application == front, application.isActive else { throw Failure.focus }
-        return try identity.check(front: front?.processIdentifier, windows: windows, screens: screens,
-                                  expected: expected, keyboard: keyboard, cursor: cursor()?.windowID,
+        // The direct route can be requested with cursor animation disabled.
+        // Exclude only the helper's own bar from the window-order check.
+        // Actual hit testing must still reject any point under its buttons.
+        let controlID = controls?.visibleID ?? cursor()?.controlID
+        let list = windows.filter { $0.pid != getpid() || $0.id != controlID }
+        return try identity.check(front: front?.processIdentifier, windows: list, screens: screens,
+                                  expected: expected, keyboard: keyboard, singleAction: controls != nil,
+                                  cursor: cursor()?.windowID,
                                   keyboardControl: focus?.control(for: identity, windows: windows,
                                                                   expected: expected, hit: hit),
                                   hit: hit)
@@ -170,6 +222,8 @@ struct LiveWindow {
         }
     }
 
+    func receivesPointer(at point: CGPoint) -> Bool { hit(point, below: 0) == identity.id }
+
     func hitTest(_ point: CGPoint) throws {
         // DispatchInput validates bounds and rechecks the destination for each
         // event. A global hit test would identify the user's covering window.
@@ -177,14 +231,28 @@ struct LiveWindow {
         else { try backgroundFocus.checkPoint(point) }
     }
 
+    static func systemInputAvailable(held: Bool,
+                                     flags: CGEventFlags = CGEventSource.flagsState(.hidSystemState),
+                                     pressed: (CGMouseButton) -> Bool = {
+                                         CGEventSource.buttonState(.hidSystemState, button: $0)
+                                     }) -> Bool {
+        let keys: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn]
+        guard flags.intersection(keys).isEmpty else { return false }
+        return held || ![CGMouseButton.left, .right, .center].contains(where: pressed)
+    }
+
     func verifyForInput(_ geometry: Geometry, keyboard: Bool, held: Bool) throws {
-        if mode == .foreground {
-            let keys: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn]
-            guard CGEventSource.flagsState(.hidSystemState).intersection(keys).isEmpty else { throw Failure.focus }
-            if !held && [CGMouseButton.left, .right, .center].contains(where: {
-                CGEventSource.buttonState(.hidSystemState, button: $0)
-            }) { throw Failure.focus }
+        if mode == .foreground && !Self.systemInputAvailable(held: held) { throw Failure.focus }
+        let strict = mode != .background || !sessionFeedback
+        _ = try validate(geometry, keyboard: keyboard, requireFeedback: strict)
+    }
+
+    func approachForInput(_ point: CGPoint) async throws {
+        do { try await cursor()?.approach(point) }
+        catch Failure.occluded where mode == .background && sessionFeedback {
+            // The desktop still owns status and stop. Dispatch revalidates the
+            // target and point after this animation, including on every drag step.
+            cursor()?.controls?.detach()
         }
-        _ = try check(geometry, keyboard: keyboard)
     }
 }

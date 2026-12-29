@@ -28,6 +28,64 @@ struct CursorRenderTests {
         }
     }
 
+    @Test func attachedWindowHasOneSubtleInsideOutlineBehindThePointer() throws {
+        let content = NSView(frame: canvas.root.bounds)
+        canvas.attach(to: content)
+        let outline = try #require(canvas.root.sublayers?.first)
+        #expect(outline.name == "windowOutline")
+        #expect(outline.frame == content.bounds)
+        #expect(outline.borderWidth == 1.5)
+        #expect(outline.borderColor == CGColor(srgbRed: 151/255, green: 104/255, blue: 239/255, alpha: 0.82))
+        let glow = try #require(outline.sublayers)
+        let opacities: [CGFloat] = [0.20, 0.14, 0.09, 0.06, 0.03, 0.01]
+        #expect(glow.count == opacities.count)
+        for (band, opacity) in zip(glow, opacities) {
+            #expect(band.borderWidth == 1)
+            #expect(band.borderColor == CGColor(srgbRed: 151/255, green: 104/255, blue: 239/255, alpha: opacity))
+        }
+        let context = try bitmap(padding: 10)
+        canvas.root.render(in: context)
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        func alpha(_ x: Int, _ y: Int) -> UInt8 { pixels[(10 + y) * context.bytesPerRow + 4 * (10 + x) + 3] }
+        for (x, y) in [(1, 160), (598, 160), (300, 1), (300, 318)] {
+            #expect((208...210).contains(alpha(x, y)))
+        }
+        let falloff = [1, 4, 8, 12, 16].map { alpha($0, 160) }
+        #expect(zip(falloff, falloff.dropFirst()).allSatisfy { $0 > $1 })
+        #expect(alpha(0, 0) == 0 && alpha(16, 160) == 0 && alpha(300, 160) == 0)
+        context.clear(content.bounds)
+        #expect(try alphaPixels(in: context) == 0)
+    }
+
+    @Test func outlineFadesOnceAndRemainsWhileThePointerIsIdle() throws {
+        let view = NSView(frame: canvas.root.bounds)
+        canvas.attach(to: view)
+        canvas.fadeOutline(entering: true, reduced: false)
+        let outline = try #require(canvas.root.sublayers?.first)
+        let fade = try #require(outline.animation(forKey: "opacity") as? CABasicAnimation)
+        #expect(fade.duration == 0.2 && fade.repeatCount == 0 && !fade.autoreverses)
+        #expect((fade.fromValue as? NSNumber)?.floatValue == 0)
+        let motion = try #require(CursorMotion(previous: nil, step: .move(CGPoint(x: -180, y: -40)), held: false,
+                                              geometry: window, now: 0, reduced: false))
+        canvas.draw(motion, at: 10, persistent: true)
+        #expect(outline.opacity == 1 && !outline.isHidden && canvas.root.opacity == 1)
+        canvas.fadeOutline(entering: false, reduced: false)
+        #expect(outline.opacity == 0 && outline.animation(forKey: "opacity")?.duration == 0.15)
+        #expect(canvas.pointer.isHidden)
+    }
+
+    @Test func outlineHonorsReducedMotionAndDoesNotStackOnRepeatedSetup() throws {
+        let surface = CursorCanvas(size: CGSize(width: 160, height: 90), scale: 1)
+        surface.installOutline(squareCorners: true)
+        surface.installOutline(squareCorners: true)
+        surface.fadeOutline(entering: true, reduced: true)
+        let outlines = surface.root.sublayers?.filter { $0.name == "windowOutline" } ?? []
+        #expect(outlines.count == 1)
+        let outline = try #require(outlines.first)
+        #expect(outline.opacity == 1 && outline.animationKeys() == nil)
+        #expect(outline.cornerRadius == 0 && outline.borderWidth == 1.5 && outline.contentsScale == 1)
+    }
+
     @Test func appKitClipsCornerRipplesAfterLayout() throws {
         let content = NSView(frame: canvas.root.bounds)
         canvas.attach(to: content)
@@ -72,6 +130,7 @@ struct CursorRenderTests {
         let trail = try #require(canvas.root.sublayers?.compactMap { $0 as? CAGradientLayer }.first)
         let colors = try #require(trail.colors as? [CGColor])
         #expect(!trail.isHidden && colors.first == violet && colors.last?.alpha == 0)
+        #expect(colors.dropFirst().first == CGColor(srgbRed: 179/255, green: 148/255, blue: 245/255, alpha: 0.75))
         #expect(zip(colors, colors.dropFirst()).allSatisfy { $0.alpha > $1.alpha })
         let tip = CGPoint(x: trail.frame.minX + trail.startPoint.x * trail.frame.width,
                           y: trail.frame.minY + trail.startPoint.y * trail.frame.height)

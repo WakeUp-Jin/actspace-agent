@@ -87,7 +87,7 @@ export function ComputerUsePermissions() {
             key={key}
             title={title}
             description={lastRequest === key && !requesting && !permissions[key] ?
-              <span role="status">请在系统设置 › 隐私与安全性 › {pane} 中允许访问。如系统提示重启，请重启后再检查。</span> : description}
+              <span role="status">请在系统设置 › 隐私与安全性 › {pane} 中允许访问。列表里没有 ActSpace 时，从引导窗把应用拖入列表。如系统提示重启，请重启后再检查。</span> : description}
             control={permissions[key] ? <span className="text-act-xs text-operational">已允许</span> : (
               <Button aria-label={`为${title}去授权`} disabled={!!requesting} busy={requesting === key}
                 onClick={() => void refresh(key)}>去授权</Button>

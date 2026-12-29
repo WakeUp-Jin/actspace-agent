@@ -59,3 +59,12 @@ it("only allows a bounded app proposal and purpose together on screenshot", () =
     { mode: "foreground" }, { windowId: 1 }, { approved: true }, { action: "click", x: 1, y: 1, frameId: "f" },
   ]) expect(isComputerUseAction({ ...proposal, ...patch })).toBe(false);
 });
+
+it("allows only a boolean presentation hint on a named screenshot, never a fallback grant", () => {
+  const request = { action: "screenshot", application: "QQ", purpose: "显示窗口" };
+  for (const bringToFront of [false, true]) expect(isComputerUseAction({ ...request, bringToFront })).toBe(true);
+  for (const bringToFront of ["true", 1, null]) expect(isComputerUseAction({ ...request, bringToFront })).toBe(false);
+  expect(isComputerUseAction({ ...request, sessionFeedback: true })).toBe(false);
+  expect(isComputerUseAction({ action: "screenshot", bringToFront: true })).toBe(false);
+  expect(isComputerUseAction({ action: "click", frameId: "a", x: 2, y: 1, bringToFront: true })).toBe(false);
+});

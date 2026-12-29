@@ -14,6 +14,23 @@ struct WindowTests {
                            keyboard: keyboard)
     }
 
+    @Test func singleDirectPointerStillRequiresActiveTargetAndUncoveredHit() throws {
+        func direct(_ other: Window, front: pid_t = 19, keyboard: Bool = false) throws -> Geometry {
+            try identity.check(front: front, windows: [other, target], screens: [screen], expected: Geometry(rect),
+                               keyboard: keyboard, singleAction: true)
+        }
+        let side = rect.offsetBy(dx: -800, dy: 0)
+        let other = Window(id: 77, pid: 24, layer: 0, rect: side, alpha: 1)
+        _ = try direct(other)
+        #expect(throws: Failure.focus) { try validate([other, target]) }
+        #expect(throws: Failure.focus) { try direct(other, front: other.pid) }
+        #expect(throws: Failure.focus) { try direct(other, keyboard: true) }
+        #expect(throws: Failure.focus) { try direct(Window(id: 77, pid: 19, layer: 0, rect: side, alpha: 1)) }
+        let overlap = Window(id: 77, pid: 24, layer: 0, rect: rect.offsetBy(dx: -599, dy: 0), alpha: 1)
+        #expect(throws: Failure.occluded) { try direct(overlap) }
+        #expect(throws: Failure.occluded) { try identity.hitTest(rect.origin) { _, _ in other.id } }
+    }
+
     @Test func testSingleWindowSupportsNegativeOriginsAndOpenUpperBounds() throws {
         let geometry = try validate([target], keyboard: true)
         #expect(geometry.contains(CGPoint(x: -800, y: -100)))

@@ -12,7 +12,8 @@ import { ToolLogShimmer } from "./ToolLogShimmer";
 
 const ACTIONS: Record<ComputerUseActionName, string> = {
   screenshot: "观察窗口", wait: "等待并观察", click: "点击", move: "移动指针", scroll: "滚动", drag: "拖动",
-  type: "输入文字", key: "按键", list_frames: "列出历史截图", recall_frame: "回看截图",
+  type: "输入文字", key: "按键", guide: "指引位置", preview: "预演操作",
+  say: "显示气泡", answer: "展示回答", draw: "标注位置", list_frames: "列出历史截图", recall_frame: "回看截图",
 };
 
 type Frame = NonNullable<ComputerUseToolPreview["frame"]>;

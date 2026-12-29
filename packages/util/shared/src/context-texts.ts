@@ -8,7 +8,7 @@ export type ContextTextGetter = (id: string, variables?: ContextTextVariables) =
 
 /** Missing global rule files are registered with an empty default and `exists: false`. */
 export type ContextTextOwner =
-  | { readonly kind: "builtin"; readonly pluginId: string }
+  | { readonly kind: "builtin"; readonly pluginId: string; readonly embeddedSkill?: true }
   | { readonly kind: "bundle"; readonly bundle: string }
   | { readonly kind: "user-file"; readonly path: string; readonly exists: boolean };
 

@@ -1,3 +1,4 @@
+import { skillBody, skillDescription, skillMarkdown } from "./skill.js";
 import {
   ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, getService, provideService,
   requireService, serviceKey, serviceView, type CordisContext,
@@ -29,11 +30,15 @@ export function apply(ctx: CordisContext): void {
   const texts = requireService(ctx, textsService, "computer-use");
   if (!ctx.effect) throw new Error("Computer Use requires a disposable Harness.");
   for (const text of TEXTS) ctx.effect(() => texts.register(text));
+  ctx.effect(() => texts.register({
+    id: "skills/computer-use", text: skillMarkdown, variables: [], resident: true, residentText: skillDescription,
+    owner: { kind: "builtin", pluginId: definition.pluginId, embeddedSkill: true },
+  }));
   const lifetime = new AbortController();
   const registration = runtime.register({
     definition,
     executor: computerUseExecutor({
-      host, signal: lifetime.signal, getText: (id, variables) => texts.get(id, variables),
+      host, skill: skillBody, signal: lifetime.signal, getText: (id, variables) => texts.get(id, variables),
       journal: id => sessions.getOpen(id)?.journal,
     }),
     permission: {
