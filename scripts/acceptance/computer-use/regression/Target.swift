@@ -55,7 +55,7 @@ final class TestEditor: NSTextView {
 
     static func run(secondary: Bool = false) {
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(secondary ? .regular : .accessory)
         let view = TestEditor(frame: CGRect(x: 0, y: 0, width: secondary ? 360 : 480, height: 240))
         view.isRichText = false
         view.font = .systemFont(ofSize: 28)
@@ -63,7 +63,9 @@ final class TestEditor: NSTextView {
         view.backgroundColor = .systemTeal
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
-        window.title = "ActSpace · 隔离测试"
+        // The second isolated process also stands in for a freshly opened permission page.
+        window.title = secondary ? "录屏与系统录音" : "ActSpace · 隔离测试"
+        if secondary { view.string = "ActSpace · 隔离测试（模拟授权）" }
         window.setFrameTopLeftPoint(NSPoint(x: 64, y: NSScreen.screens[0].visibleFrame.maxY - 60))
         window.orderFrontRegardless()
         if !secondary { view.report() }

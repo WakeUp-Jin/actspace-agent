@@ -11,13 +11,6 @@ enum Permission: String, Decodable {
         }
     }
 
-    func request() {
-        switch self {
-        case .accessibility: _ = CGRequestPostEventAccess()
-        case .screenRecording: _ = CGRequestScreenCaptureAccess()
-        }
-    }
-
     var privacyPane: URL? {
         let pane = self == .accessibility ? "Accessibility" : "ScreenCapture"
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")
@@ -27,19 +20,23 @@ enum Permission: String, Decodable {
 struct SystemPermissions {
     let accessibility, screenRecording: Bool
 
-    // Check the capabilities used for event delivery and capture in this very process.
-    // An explicit settings action may request only one capability. Always re-read the result.
-    init(request: Permission? = nil, check: (Permission) -> Bool = { $0.granted },
-         prompt: (Permission) -> Void = { $0.request() },
-         open: (URL) -> Void = { _ = NSWorkspace.shared.open($0) }) {
-        let missing = request.flatMap { check($0) ? nil : $0 }
-        if let missing { prompt(missing) }
+    init(check: (Permission) -> Bool = { $0.granted }) {
         accessibility = check(.accessibility)
         screenRecording = check(.screenRecording)
-        // After an earlier denial the system may not prompt again. The desktop
-        // also gives manual directions if this best-effort link is unavailable.
-        if let missing, !(missing == .accessibility ? accessibility : screenRecording),
-           let pane = missing.privacyPane { open(pane) }
+    }
+
+    subscript(permission: Permission) -> Bool {
+        permission == .accessibility ? accessibility : screenRecording
+    }
+
+    // One explicit navigation, never a CGRequest dialog as well as System Settings.
+    @MainActor
+    static func resolve(_ request: Permission?, read: () -> SystemPermissions = { SystemPermissions() },
+                        present: (Permission, URL) async -> Void = { await PermissionGuide.present($0, pane: $1) }) async -> SystemPermissions {
+        let state = read()
+        guard let request, !state[request], let pane = request.privacyPane, !Task.isCancelled else { return state }
+        await present(request, pane)
+        return read()
     }
 
     func requireBoth() throws {

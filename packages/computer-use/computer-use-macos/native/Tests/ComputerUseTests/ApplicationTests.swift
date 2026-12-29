@@ -9,14 +9,12 @@ struct ApplicationTests {
     private let generation = ProcessGeneration(pid: 70, seconds: 1_200, microseconds: 100)
     private let id = String(repeating: "a", count: 64)
 
-    @Test func preflightNeverPromptsAndExplicitRequestReadsBackOnlyEffectiveAccess() throws {
+    @MainActor @Test func preflightNeverPromptsAndExplicitRequestReadsBackOnlyEffectiveAccess() async throws {
         for input in [false, true] {
             for screen in [false, true] {
-                var requests: [Permission] = []
-                let state = SystemPermissions(check: { $0 == .accessibility ? input : screen },
-                                              prompt: { requests.append($0) },
-                                              open: { _ in Issue.record("Passive check must not open settings") })
-                #expect(requests.isEmpty)
+                let state = await SystemPermissions.resolve(nil, read: {
+                    SystemPermissions(check: { $0 == .accessibility ? input : screen })
+                }, present: { _, _ in Issue.record("Passive check must not open settings") })
                 #expect(state.accessibility == input)
                 #expect(state.screenRecording == screen)
                 if !screen { #expect(throws: Failure.screen) { try state.requireBoth() } }
@@ -25,24 +23,41 @@ struct ApplicationTests {
             }
         }
         for permission in [Permission.accessibility, .screenRecording] {
-            var requests: [Permission] = []
             var opened: [URL] = []
-            let denied = SystemPermissions(request: permission, check: { _ in false }, prompt: { requests.append($0) },
-                                           open: { opened.append($0) })
+            let denied = await SystemPermissions.resolve(permission, read: { SystemPermissions(check: { _ in false }) },
+                                                          present: { _, pane in opened.append(pane) })
             #expect(!denied.accessibility && !denied.screenRecording)
-            #expect(requests == [permission])
             let expected = permission == .accessibility ? "Privacy_Accessibility" : "Privacy_ScreenCapture"
             #expect(opened.map(\.query) == [expected])
-            requests.removeAll()
-            opened.removeAll()
-            let granted = SystemPermissions(request: permission, check: { requests.contains($0) },
-                                            prompt: { requests.append($0) }, open: { opened.append($0) })
+            var effective: Permission?
+            let read = { SystemPermissions(check: { $0 == effective }) }
+            let granted = await SystemPermissions.resolve(permission, read: read, present: { request, _ in effective = request })
             #expect(granted.accessibility == (permission == .accessibility))
             #expect(granted.screenRecording == (permission == .screenRecording))
-            _ = SystemPermissions(request: permission, check: { _ in true }, prompt: { requests.append($0) },
-                                  open: { opened.append($0) })
-            #expect(requests == [permission])
-            #expect(opened.isEmpty)
+            let repeatRequest = await SystemPermissions.resolve(permission, read: read, present: { _, _ in
+                Issue.record("Already granted: no guide or Settings")
+            })
+            #expect(repeatRequest[permission])
+        }
+    }
+
+    @Test func onlyReturnFromTheNewlyOpenedPermissionPageAfterGrant() {
+        for permission in [Permission.accessibility, .screenRecording] {
+            let title = permission == .screenRecording ? "录屏与系统录音" : "辅助功能"
+            for opened in [false, true] {
+                var page = PermissionPage(permission: permission, openedNewSettings: opened)
+                #expect(!page.canReturn(granted: true, settingsActive: true, windows: [10], title: title))
+                let followed = page.follow(10)
+                let switched = page.follow(11)
+                #expect(followed && !switched)
+                #expect(page.canReturn(granted: true, settingsActive: true, windows: [10], title: title) == opened)
+                #expect(!page.canReturn(granted: false, settingsActive: true, windows: [10], title: title))
+                #expect(!page.canReturn(granted: true, settingsActive: false, windows: [10], title: title))
+                #expect(!page.canReturn(granted: true, settingsActive: true, windows: [11], title: title))
+                #expect(!page.canReturn(granted: true, settingsActive: true, windows: [10, 11], title: title))
+                #expect(!page.canReturn(granted: true, settingsActive: true, windows: [10], title: nil))
+                #expect(!page.canReturn(granted: true, settingsActive: true, windows: [10], title: "隐私与安全性"))
+            }
         }
     }
 
