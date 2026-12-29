@@ -8,6 +8,7 @@
 | 性能与内存 | [性能与内存约定](coding-standards/perf-memory-conventions.md)、[性能待办](exec-plans/perf-backlog.md)、[内存采样工具](tools/heap-monitor/README.md) |
 | 理解当前架构 | [架构总览](ARCHITECTURE.md)、[v2 总体架构](design-docs/agent-plugin-runtime/agent-target-overall-architecture.md)、[packages 地图](../packages/README.md) |
 | 做前端 | [前端规范入口](design-docs/frontend/README.md)：先读[新功能开发清单](design-docs/frontend/front-新功能开发清单.md)，再读[视觉 token](design-docs/frontend/front-视觉token规范.md)、[文案与状态表达](design-docs/frontend/front-文案与状态表达规范.md)、[组件与交互模式](design-docs/frontend/front-组件与交互模式规范.md)；验收见[前端验证](FRONTEND_VERIFICATION.md) |
+| 修改或验收 Computer Use（操控电脑） | [用户指南](../apps/site/src/content/docs/computer-use.md)、[专项验收规范](COMPUTER_USE_VERIFICATION.md)（两轮必跑测试、测试窗口和证据）、[单窗口操控设计](design-docs/tool-system/agent-computer-use.md) |
 | 查后端设计与契约 | [设计索引](design-docs/index.md) |
 | 继续已有工作 | [执行计划](exec-plans/README.md)、[等用户亲手做的事](todo.md)、[技术债](exec-plans/tech-debt-tracker.md)、[性能待办](exec-plans/perf-backlog.md)、[夜间模式执行记录](exec-runs/README.md) |
 | 查验证、稳定性与安全 | [Agent 测试](design-docs/agent-plugin-runtime/agent-testing.md)、[稳定性](RELIABILITY.md)、[安全](SECURITY.md)、[CI/CD 与供应链](CICD.md) |
