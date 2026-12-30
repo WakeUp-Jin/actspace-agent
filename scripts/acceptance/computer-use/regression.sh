@@ -9,6 +9,14 @@ if [[ "${1:-}" != --built ]]; then
   pnpm build:deps
   pnpm --filter @actspace/desktop build:electron
 fi
+# The native tests substitute the Settings presenter. Guard the real binary
+# against bringing a second macOS permission prompt back into that path.
+imports="$(nm -u dist/computer-use/ActSpaceComputerUse)"
+if grep -Eq '_CGRequest(PostEvent|ScreenCapture)Access$' <<< "$imports"; then
+  echo 'Computer Use must open the privacy pane without also requesting a system dialog.' >&2
+  exit 1
+fi
+echo 'PASS native helper has no additional system permission prompts'
 pnpm --filter './packages/computer-use/*' --no-bail test
 pnpm --filter @actspace/shared --filter @actspace/agent-host test computer-use
 pnpm --filter @actspace/desktop test computer-use ipc-guards

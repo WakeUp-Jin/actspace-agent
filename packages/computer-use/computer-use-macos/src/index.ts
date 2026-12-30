@@ -9,6 +9,8 @@ import {
   type ComputerUseGeometry,
   type ComputerUseProvider,
   type ComputerUseProviderEvent,
+  type ComputerUseSystemPermission,
+  type ComputerUseSystemPermissions,
   type ComputerUseTarget,
   validateComputerUseMapping,
 } from "@actspace/computer-use";
@@ -68,16 +70,55 @@ export function createMacOSComputerUseProvider({
       await connection.close();
     }
   }
+
+  let guide: {
+    request: ComputerUseSystemPermission;
+    result: Promise<ComputerUseSystemPermissions>;
+    finish: (status: ComputerUseSystemPermissions) => void;
+  } | undefined;
+
+  async function readPermissions(request: ComputerUseSystemPermission | undefined, signal: AbortSignal) {
+    const { accessibility, screenRecording } = await probe("permissions", { request }, signal);
+    if (typeof accessibility !== "boolean" || typeof screenRecording !== "boolean") {
+      throw new ComputerUseProviderError("disconnected");
+    }
+    return { accessibility, screenRecording };
+  }
+
   return {
     async permissions(request) {
       if (request !== undefined && request !== "accessibility" && request !== "screenRecording") {
         throw new ComputerUseProviderError("invalid_action");
       }
-      const { accessibility, screenRecording } = await probe("permissions", { request }, new AbortController().signal);
-      if (typeof accessibility !== "boolean" || typeof screenRecording !== "boolean") {
-        throw new ComputerUseProviderError("disconnected");
+      const controller = new AbortController();
+      if (!request) {
+        // A focus check uses a fresh process. Its grant can retire an older
+        // guide even if that process still sees the previous permission state.
+        const pending = guide;
+        const status = await readPermissions(undefined, controller.signal);
+        if (pending && pending === guide && status[pending.request]) pending.finish(status);
+        return status;
       }
-      return { accessibility, screenRecording };
+      if (guide) {
+        if (guide.request !== request) throw new ComputerUseProviderError("busy");
+        return guide.result;
+      }
+      let verified: ComputerUseSystemPermissions | undefined;
+      const result = readPermissions(request, controller.signal).then(
+        status => verified ?? status,
+        error => {
+          if (verified) return verified;
+          throw error;
+        },
+      ).finally(() => { guide = undefined; });
+      guide = {
+        request, result,
+        finish(status) {
+          verified = status;
+          controller.abort();
+        },
+      };
+      return result;
     },
     async resolveApplication(application, signal) {
       if (!label(application, 128) || !application) throw new ComputerUseProviderError("invalid_action");
