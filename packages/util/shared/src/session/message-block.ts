@@ -3,7 +3,7 @@
 import type { FileReference, ResponseAnnotationReference } from "../composer-content";
 import type { ComputerUseToolPreview } from "../computer-use";
 import type { ComposerAttachment } from "./attachments";
-import type { BackgroundNotice, SessionEvent, TurnUsageSummary } from "./events";
+import type { AssistantReply, BackgroundNotice, SessionEvent, TurnUsageSummary } from "./events";
 import type { EventId, SessionId } from "./primitives";
 import type {
   AgentToolPreview,
@@ -47,6 +47,8 @@ export type MessageBlock = {
       createdAt: string;
       model?: string;
       provider?: string;
+      /** 这次模型输出如何结束。同一轮可以有多次完整回复，未定稿或旧记录可能缺省。 */
+      stopReason?: AssistantReply["stopReason"];
       /** 本轮所有 LLM call 的用量合计，只挂在最终可见回复上。 */
       usage?: TurnUsageSummary;
     }

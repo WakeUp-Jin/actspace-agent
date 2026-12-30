@@ -76,6 +76,34 @@ describe("按真实时间穿插", () => {
 });
 
 describe("汇报", () => {
+  it("协调 Agent 读到来信后继续用工具，同一轮里已经写完的回复仍在折叠外", () => {
+    const answer = { ...say("a", 5, "分工方案"), stopReason: "stop" as const };
+    const head = [user("u", 0), read("file", 1), answer];
+    const events = [mail("1", 2), out("2", 3), mail("3", 4), mail("4", 6), mail("5", 7), mail("6", 8)];
+    const start = build(head, events.slice(0, 3), { active: true });
+    const more = [...head, { ...say("aside", 9, "更新看板"), stopReason: "toolUse" as const }, tool("t", 10)];
+    const running = build(more, events, { active: true, previous: start.entries });
+    const done = [...more, { ...say("b", 11, "任务已暂停"), stopReason: "stop" as const }];
+    const settled = build(done, events, { previous: running.entries });
+    for (const state of [start, running, settled, build(done, events), build(done, events, { mode: "detailed" })]) {
+      expect(shapes(state.items)).toContain("report:分工方案");
+      expect(state.items.filter(item => item.kind === "report" && item.message.id === "a")).toHaveLength(1);
+    }
+    expect(start.items.at(-1)).toMatchObject({ kind: "report", writing: false });
+    expect(shapes(settled.items)).toEqual([
+      "prompt", "fold(process:file,traffic:msg:1,traffic:msg:2,traffic:msg:3)", "report:分工方案",
+      "fold(traffic:msg:4,traffic:msg:5,traffic:msg:6,process:aside,process:t)", "report:任务已暂停",
+    ]);
+    expect(settled.items.filter(item => item.kind === "report")).toMatchObject([{ last: false, tail: false }, { last: true, tail: true }]);
+    expect(shapes(build(done, [], { tab: "fe", mode: "detailed" }).items)).toContain("process:a");
+    expect(shapes(build([report("r", 1), answer, tool("t", 10)], [], { mode: "detailed" }).items)).toContain("process:a");
+  });
+
+  it("同轮末尾只有工具旁白时不把它提成汇报", () => {
+    const aside = { ...say("aside", 1), stopReason: "toolUse" as const };
+    expect(shapes(build([aside, tool("t", 2)], [], { mode: "detailed" }).items)).toEqual(["process:aside", "process:t"]);
+  });
+
   it("用过 report_to_user：多次汇报各按时间排，其他文字算过程", () => {
     const { items } = build([user("u", 0), report("r1", 1, "开始了"), say("a", 2, "旁白"), report("r2", 3, "做完了"), say("b", 4, "收尾")], [], { mode: "detailed" });
     expect(shapes(items)).toEqual(["prompt", "report:开始了", "process:a", "report:做完了", "process:b", "tail"]);

@@ -76,7 +76,8 @@ export type BackgroundNotice = {
   opensTurn?: boolean;
 };
 
-export type AssistantMessagePayload = AssistantReply;
+/** 流式底稿和旧会话不一定有结束原因。 */
+export type AssistantMessagePayload = Omit<AssistantReply, "stopReason"> & { stopReason?: AssistantReply["stopReason"] };
 
 export type ThinkingPayload = {
   title?: string;

@@ -463,11 +463,14 @@ export function streamingStateToBlocks(state: StreamingState, agentRunId?: strin
       });
     } else if (seg.type === "text") {
       const index = textIdx++;
+      // 通知在下一步开始时才被读到。紧挨着来信的正文已经说完，工具前的旁白后面则是工具块。
+      const next = state.segments[segmentIndex + 1];
       blocks.push({
         kind: "assistant",
         id: agentRunId ? `turn:${agentRunId}:assistant:${index}` : `streaming-assistant-${index}`,
         content: seg.text,
         createdAt: now,
+        ...(next?.type === "background_notice" && next.block.opensTurn === false ? { stopReason: "stop" as const } : {}),
       });
     } else if (seg.type === "tool") {
       const tool = state.activeTools.get(seg.toolCallId);

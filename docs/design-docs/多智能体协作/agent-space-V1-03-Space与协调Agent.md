@@ -120,7 +120,7 @@ A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读
 | `reply_external`、`propose_subscription` | 协调 Agent | 回复外部来的事件、提议加一条订阅。也由这个插件注册 | V1-06 |
 | `send_file` | 协调 Agent、服务器 Worker | 协调 Agent 发给开启的服务器成员，服务器 Worker 发回电脑。本机 Worker 不提供 | [跨服务发文件](../架构优化/服务边界-V2-04-Space成员和审批.md#54-发文件) |
 
-**`report_to_user` 先关掉**（2026-12-26 定）：模型调用完它还要再说一句话才结束这一轮，多一次请求，也多一句没用的话。现在协调 Agent 每一轮的最后一段回复就是汇报。代码留着，开关是 `tool-space` 的 `REPORT_TO_USER_ENABLED`，要不要再开以后定。打开时的行为：它只有一个参数 `text`（Markdown，不能为空）。它不发消息、不进流水、不叫醒任何人，只在协调 Agent 自己的会话里留下这次调用，返回 `reported: true`。它没有外部副作用，Plan 模式也能用。协调 Agent 忘了用时，界面把这一轮最后一段文字当作汇报。
+**`report_to_user` 先关掉**（2026-12-26 定）：模型调用完它还要再说一句话才结束这一轮，多一次请求，也多一句没用的话。现在桌面端把协调 Agent 每次正常结束的回复都当作汇报，同一轮可以有多次。代码留着，开关是 `tool-space` 的 `REPORT_TO_USER_ENABLED`，要不要再开以后定。打开时的行为：它只有一个参数 `text`（Markdown，不能为空）。它不发消息、不进流水、不叫醒任何人，只在协调 Agent 自己的会话里留下这次调用，返回 `reported: true`。它没有外部副作用，Plan 模式也能用。没调用时，桌面端按[消息流的汇报规则](front-space-消息流收敛.md#61-汇报)显示。
 
 名字要避开现有的 `send_message`：那是给子智能体用的，只能在父子之间发。Space 的 Worker Agent 仍然可以开子智能体，两个工具会同时存在。
 
