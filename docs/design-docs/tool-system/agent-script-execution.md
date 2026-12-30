@@ -82,7 +82,7 @@ Host 为每个会话提供 `<主目录>/tmp/scripts/<sessionId>/`。同一主目
 
 ### 2.5 指导层：提示词小节与官方 Skill
 
-提示词小节是 `packages/context/prompt/src/core-contributors.ts` 的 `coreScripting()`，控制在十行内。
+提示词小节是 `packages/context/prompt/src/core-contributors.ts` 的 `coreScripting()`，控制在十行内。Bash 下，`write_file` 使用当前会话 `host/scripting-facts.scratchDirectory` 的绝对路径，执行脚本时给同一路径加单引号。命令检查会拒绝变量展开，官方 Skill 的 Bash 示例也不使用变量。PowerShell 仍用 `$env:ACTSPACE_SCRATCH` 访问沙箱中的临时目录。
 
 官方 Skill 在 `packages/skill/official-skills/skills/`：`office-docx`、`office-xlsx`、`office-pptx`、`pdf`、`data-analysis`。前四个改编自 anthropics 的同名 Skill（Apache 2.0），各目录带 `LICENSE.txt`，根 `NOTICE` 登记来源；新增或更新移植内容时两处都要跟着改。只移植 SKILL.md 的指导并改成用 `actspace-python` 和随包库，依赖 LibreOffice 或 Node 库的上游脚本不移植。Skill 自带的脚本只执行、不复制进工作区。发现和正文读取见 [Skill 加载](agent-skill-loading.md)。
 

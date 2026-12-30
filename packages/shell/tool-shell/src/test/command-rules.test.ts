@@ -10,6 +10,7 @@ describe("Bash hard rejections", () => {
   it.each([
     "printf ok",
     "python3 scripts/run.py --input data.csv",
+    "actspace-python '/tmp/session scripts/run.py'",
     "python3 -m json.tool data.json",
     "python3 -c 'print(1 + 1)'",
     'python3 -c "print(1 + 1)"',
@@ -45,6 +46,7 @@ describe("Bash hard rejections", () => {
     ["$(id)", "substitution"],
     ["echo `id`", "substitution"],
     ["echo $HOME", "substitution"],
+    ['actspace-python "$ACTSPACE_SCRATCH/run.py"', "scratchDirectory"],
     ['python3 -c "print(\'$x\')"', "single quotes"],
     ["echo \"`id`\"", "substitution"],
     ["(cd src && pnpm test)", "subshells"],

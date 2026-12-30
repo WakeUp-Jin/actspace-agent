@@ -130,23 +130,21 @@ function coreOutputChoice(): string {
  * which interpreter to use. Package names live in the model fact, not here.
  */
 function coreScripting(bundledPython: boolean, powerShell = false): string {
-  if (powerShell) {
-    return coreScripting(bundledPython)
-      .replace("Running scripts (Bash):", "Running scripts on Windows: use pwsh with PowerShell syntax. Use relative paths in the workspace. In AppContainer, network access, Git metadata and host-installed tools may be unavailable. Only successful runs copy back new or modified files."
-        + (bundledPython ? " In AppContainer, invoke actspace-python explicitly to use a read-only copy of the bundled core runtime. The optional data extension is unavailable there." : ""))
-      .replaceAll("$ACTSPACE_SCRATCH", "$env:ACTSPACE_SCRATCH")
-      .replaceAll("python3", "python")
-      .replace("Bash returns at most 8000 characters.", "Command output is limited.");
-  }
-  const interpreter = bundledPython ? "actspace-python" : "python3";
+  const interpreter = bundledPython ? "actspace-python" : powerShell ? "python" : "python3";
   return [
-    "Running scripts (Bash):",
-    `- One-off logic: \`${interpreter} -c '...'\` with the source in single quotes (the same for \`node -e\`). Scripts you will rerun, hand to the user, or that exceed about 20 lines: write the file into $ACTSPACE_SCRATCH with write_file, then run it.`,
-    "- $ACTSPACE_SCRATCH is this Session's temporary directory; it is cleaned up automatically, so write deliverables (converted files, charts, reports) into the workspace instead.",
-    "- Bash returns at most 8000 characters. For larger results write to a file and read_file / grep it; print summaries, not whole tables.",
+    powerShell
+      ? "Running scripts on Windows: use pwsh with PowerShell syntax. Use relative paths in the workspace. In AppContainer, network access, Git metadata and host-installed tools may be unavailable. Only successful runs copy back new or modified files."
+        + (bundledPython ? " In AppContainer, invoke actspace-python explicitly to use a read-only copy of the bundled core runtime. The optional data extension is unavailable there." : "")
+      : "Running scripts (Bash):",
+    `- One-off logic: \`${interpreter} -c '...'\` with the source in single quotes (the same for \`node -e\`). For reusable scripts or more than about 20 lines, use write_file in this Session's scratchDirectory, then run the file.`,
+    powerShell
+      ? "- In PowerShell commands use $env:ACTSPACE_SCRATCH for the session directory."
+      : "- Use the literal absolute path from host/scripting-facts.scratchDirectory for write_file and the same path in single quotes when running the script. Shell variable and command expansion are rejected.",
+    "- The temporary directory is cleaned up automatically. Save deliverables, including scripts the user requested, in the workspace.",
+    (powerShell ? "- Command output is limited." : "- Bash returns at most 8000 characters.") + " For larger results write to a file and read_file / grep it; print summaries, not whole tables.",
     bundledPython
       ? "- actspace-python is ActSpace's own interpreter with the Office / PDF libraries listed in the runtime facts. Do not pip install into it or search for a system Python for ActSpace work. When the task is the user's own Python project, use that project's interpreter or venv."
-      : "- This build has no bundled Python; use the system python3 and tell the user when a library is missing instead of installing packages without asking.",
+      : `- This build has no bundled Python; use the system ${interpreter} and tell the user when a library is missing instead of installing packages without asking.`,
     "- Office and PDF files: when read_document is in your tool list, use it to read text from PDF, Word and PowerPoint files (it also reads scans); otherwise, and for spreadsheets, convert with markitdown when the data extension is installed or read with python-docx / openpyxl / pypdf. To see a page's layout render it with pypdfium2 and inspect_image. Data analysis needs the data extension (numpy, pandas); when it is not installed, say so and point the user to 设置 › 扩展 › 插件 › 命令行.",
   ].join("\n");
 }

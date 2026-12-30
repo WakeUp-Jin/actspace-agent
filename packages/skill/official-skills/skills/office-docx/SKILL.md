@@ -16,7 +16,7 @@ license: Complete terms in LICENSE.txt
 | **编辑**已有文档 | 能用 `python-docx` 就用它（段落、表格、图片、样式）；要动修订 / 批注 / 它不支持的结构时，`zipfile` 解包 → 改 `word/document.xml` → 重新打包 |
 | **读取**内容 | 工具列表里有 `read_document` 时先用它（老格式 `.doc` / `.ppt` 也能读）；否则装了数据扩展就 `actspace-python -m markitdown file.docx`（Markdown，含表格）；否则 `python-docx` 逐段落 / 表格读 |
 
-脚本写到 `$ACTSPACE_SCRATCH`，交付物写进工作区。
+脚本写到当前会话的 `scratchDirectory`，交付物写进工作区。Bash 命令中用单引号包住实际绝对路径。
 
 ## 用 python-docx 新建——要点
 
@@ -35,7 +35,7 @@ license: Complete terms in LICENSE.txt
 
 - 先 `Document(path)` 看 `paragraphs` / `tables` / `sections`，找到目标再改；改 `run.text` 保留格式，改 `paragraph.text` 会把整段合并成一个无格式 run。
 - Word 会把一句话拆成多个 `<w:r>`（拼写标记、修订 id），所以「可见的词」可能不是连续字符串。查找替换先把相邻、格式相同的 run 合并，再替换。
-- 走 XML 路线时：`zipfile` 解包到 `$ACTSPACE_SCRATCH/unpacked/`；**不要**格式化 / 美化 XML；改完用 `zipfile.ZipFile(out, "w", ZIP_DEFLATED)` 从目录内写回，`[Content_Types].xml` 必须是第一个条目。
+- 走 XML 路线时：`zipfile` 解包到会话临时目录的 `unpacked/`；**不要**格式化 / 美化 XML；改完用 `zipfile.ZipFile(out, "w", ZIP_DEFLATED)` 从目录内写回，`[Content_Types].xml` 必须是第一个条目。
 - 外部来的文档不可信：解包时忽略绝对路径和含 `..` 的条目。
 - **修订（track changes）**：插入用 `<w:ins w:id w:author w:date>` 包住 run，删除用 `<w:del>` 且文字标签是 `<w:delText>`；段落标记的删除放在 `<w:pPr><w:rPr><w:del/></w:rPr></w:pPr>`，表示并入下一段。接受全部修订 = 去掉 `<w:del>` 整段、把 `<w:ins>` 解包。
 - **批注**需要 `comments.xml` + `commentRangeStart/End` + `commentReference` 三处配合，还要登记 relationship 与 content type；用 `lxml` 按上述顺序写，不要手拼字符串。

@@ -3,7 +3,7 @@ title: "Space：几个 Agent 一起做一件事"
 description: "一个协调 Agent 带几个成员 Agent 做同一件事。你只和协调 Agent 说要什么，它拆任务、派活、盯到做完。"
 group: "agents-space"
 order: 2
-updatedAt: 2026-12-29
+updatedAt: 2026-12-30
 draft: false
 ---
 
@@ -91,6 +91,10 @@ Claude Code 和 Codex 成员在一轮中途切换权限，后续审批会使用�
 
 已连接的服务器会出现在名册里，可以把它加入 Space。在成员设置里，可以让服务器上的 Agent 独立执行任务，或者切换成「手」，只把工具借给协调 Agent。见[服务器上的 Agent 与「手」](../servers-and-hands/)。
 
-## 归档和删除
+## 复制 Space ID、归档和删除
+
+在桌面端左栏右键点击 Space，选择「复制 Space ID」。剪贴板里只有这个空间的 ID。需要排查历史对话时，把 ID 和出错的大致时间一起提供给能访问这台设备上相关记录的人。
+
+同一个右键菜单里也可以选择「归档…」。确认前可以取消。已归档的空间可以在「设置 › 归档」中取回。
 
 Space 名菜单里有设置、订阅、指令、归档和删除。归档后的 Space 只读，可以取回。

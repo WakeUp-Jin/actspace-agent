@@ -9,7 +9,8 @@ it("ships scripting skills that target the bundled interpreter and never pip ins
     expect(frontmatter, id).toContain(`name: ${id}`);
     expect(frontmatter, id).toMatch(/^description: ".+"$/m);
     expect(skill, id).toContain("actspace-python");
-    expect(skill, id).toContain("$ACTSPACE_SCRATCH");
+    expect(skill, id).toContain("scratchDirectory");
+    expect(skill, id).not.toContain("$ACTSPACE_SCRATCH");
     expect(skill, id).not.toMatch(/^\s*pip install/m);
   }
 });
@@ -75,4 +76,10 @@ it("actspace-docs never mentions the V1 plugin_manager tool", async () => {
 it("distinguishes a failed load from an interrupted activation after merge in the recovery reference", async () => {
   const text = await readFile(join(actspaceDocsRoot, "references", "recovery.md"), "utf8");
   expect(text).toMatch(/合并前加载失败，`main` 不变[\s\S]*main 已合并[\s\S]*apply-failed[\s\S]*同名修改再次申请[\s\S]*pending-idle[\s\S]*restart-required/);
+});
+
+it("routes a Space ID to the local session map", async () => {
+  expect(await readFile(join(actspaceDocsRoot, "SKILL.md"), "utf8")).toContain("Space ID");
+  const locate = await readFile(join(actspaceDocsRoot, "references", "locate.md"), "utf8");
+  for (const field of ["space.json", "coordinator.sessionId", "members", "removedMembers", "journal.jsonl", "transcript.md"]) expect(locate).toContain(field);
 });

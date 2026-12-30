@@ -8,7 +8,7 @@ license: Complete terms in LICENSE.txt
 
 改编自 anthropics/skills 的 `pdf`（Apache 2.0）。解释器是随包的 `actspace-python`，自带 `pypdf`、`pdfplumber`（含 `pdfminer.six`、`pypdfium2`）和 `Pillow`；**没有** poppler（`pdftotext` / `pdftoppm` / `pdfimages`）、qpdf、pdftk、reportlab、tesseract。缺的能力下面都给了替代路线。
 
-脚本写到 `$ACTSPACE_SCRATCH`，交付物写进工作区。读 PDF 的脚本路径：`scripts/pdf_to_images.py`（相对本 Skill 目录）。
+脚本写到当前会话的 `scratchDirectory`，交付物写进工作区。Bash 命令中用单引号包住实际绝对路径。读 PDF 的脚本路径：`scripts/pdf_to_images.py`（相对本 Skill 目录）。
 
 ## 速查
 
@@ -84,8 +84,10 @@ with pdfplumber.open("document.pdf") as pdf:
 
 ## 看版面 / 扫描件
 
+把下例中的 `<scratchDirectory>` 替换为本次运行时提供的实际绝对路径。
+
 ```bash
-actspace-python scripts/pdf_to_images.py input.pdf "$ACTSPACE_SCRATCH/pages" --first 1 --last 3
+actspace-python scripts/pdf_to_images.py input.pdf '<scratchDirectory>/pages' --first 1 --last 3
 ```
 
 生成 `page_N.png`（200 dpi，长边缩到 1000px），然后用 `inspect_image` 看。扫描件没有文本层（`extract_text()` 为空）时，有 `read_document` 就先用它读文字；没有时走这条路，需要大量 OCR 时如实告诉用户本机没有 OCR 引擎。要看版面仍然渲染成图。

@@ -150,6 +150,7 @@ Agent Loop 在每个 Step 开始时根据当前注册、开关和作用域生成
 
 - 系统提示词 = 各段按序号拼接 + 模型事实。
 - 消息逐条转换，补充按锚点插入。保留角色和工具批次关系，文本产物转成[可读路径](../tool-system/agent-tool-output-references.md)。思考签名的可重放范围见[LLM Core Pi](../agent-plugin-runtime/agent-llm-core-pi.md)第 15 节。
+- **用户图片**：Agent 模式在现有转换过程中按附件 ID 去重，最多为最近 10 张用户图片向 Host 查询本会话的原件。校验通过后，在图片前附一条供脚本读取的路径说明。查询失败或媒体类型不符时只给出不可用提示。未查询的图片和没有本地路径的有效图片仍按原方式发送。Chat、Plan 和工具图片不追加原件路径。
 - **受管截图**：[工具图片筛选](../../../packages/context/context-engine/src/tool-images.ts)仅针对 `imageHistory`。每条可见工具流从同会话最近 12 条捕获候选与本 Step 的显式回看中，匹配当前有效对话里仍存在的记录。回看解析成功先占一个名额。再从新到旧扫描近期截图，重复帧只显示一次，但仍占近期名额，不再向前补足。读取失败的帧不占名额。`computer_use` 最多 3 张。解析失败给文字，未选中的截图略去。普通图片不套用这条上限。摘要请求另见[压缩输入](agent-context-compaction.md)。
 - 工具 = `content.tools`（说明文字已经过文本应用步骤）。
 

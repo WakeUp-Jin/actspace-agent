@@ -83,7 +83,7 @@
 | 层 | 普通文件 | 图片 |
 |---|---|---|
 | Journal / Surface | 带 MIME 的 artifact 引用 | 带 MIME 的 artifact 引用 |
-| LLM logical request / snapshot | 元信息、可读路径与检索提示 | `image` block，只有 artifactId、mimeType、alt |
+| LLM logical request / snapshot | 元信息、可读路径与检索提示 | `image` block 只有 artifactId、mimeType、alt。Agent 的[用户图片](../上下文管理引擎设计/agent-context-engine.md#从-context-到-llminput)可另附原件路径文本 |
 | Provider wire | 有界文本，不自动读全文 | 此时才读取字节并编码为协议要求的图片内容 |
 
 `artifact` 是存储引用，不是媒体类型。Core 只有在 MIME 是 `image/*` 时才生成逻辑 image block。Provider 的支持格式、文件签名和请求体上限仍由图片适配器校验。

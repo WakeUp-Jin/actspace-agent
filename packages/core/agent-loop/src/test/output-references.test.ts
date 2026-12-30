@@ -40,3 +40,30 @@ it("keeps a missing historical output reference explicit without failing the nex
   expect(JSON.stringify(requests[1])).toContain("Full output file is unavailable");
   expect(JSON.stringify(requests[1])).toContain("saved head");
 });
+
+it("pairs user images with their session-bound originals in Agent requests only", async () => {
+  const requests: (readonly LlmMessage[])[] = [];
+  const artifact = { artifactId: "upload", mediaType: "image/png" };
+  await runToolStreamFixture({
+    mode: "agent",
+    content: [{ type: "artifact", artifact, label: "screen.png" }],
+    resolveArtifact: async (sessionId, id) => ({ path: "/managed/" + sessionId + "/" + id + "/content", mediaType: "image/png" }),
+    onMessages: messages => requests.push(messages),
+  });
+  const user = requests[0].find(message => message.role === "user")!;
+  expect(user.content).toContainEqual(expect.objectContaining({ type: "image", artifactId: "upload" }));
+  expect(user.content).toContainEqual(expect.objectContaining({ type: "text", text: expect.stringMatching(/\/managed\/.+\/upload\/content/) }));
+});
+
+it.each(["chat", "plan"] as const)("keeps %s image inputs free of host paths", async mode => {
+  const requests: (readonly LlmMessage[])[] = [];
+  let reads = 0;
+  await runToolStreamFixture({
+    mode, terminalOnly: true,
+    content: [{ type: "artifact", artifact: { artifactId: "upload", mediaType: "image/png" } }],
+    resolveArtifact: async () => { reads++; return { path: "/managed/private", mediaType: "image/png" }; },
+    onMessages: messages => requests.push(messages),
+  });
+  expect(reads).toBe(0);
+  expect(requests[0].find(message => message.role === "user")?.content).toEqual([{ type: "image", artifactId: "upload", mimeType: "image/png" }]);
+});
