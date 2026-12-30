@@ -28,6 +28,7 @@ describe("Space texts the model sees", () => {
     expect(texts[3]).toContain("等用户批准");
     expect(texts[5]).toContain("应用退出");
     expect(texts[5]).toContain("自动续跑");
+    expect(texts[5]).toContain("无需在本轮等待");
     expect(texts[5]).not.toMatch(/message_agents|不会自动重跑/);
   });
 

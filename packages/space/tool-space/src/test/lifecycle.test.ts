@@ -30,6 +30,26 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(DRAFTS.coordinator).toContain("大的调查派给成员");
     expect(DRAFTS.coordinator).toContain("别为一次查找就新建成员");
   });
+  it("asks the coordinator to finish after dispatching all ready work and resume on notice", async () => {
+    const f = setup(headers);
+    try {
+      const [{ tools }, prompt] = await f.render("lead");
+      const system = JSON.stringify(prompt.system);
+      expect(system).toContain("互不依赖的任务在同一轮派完");
+      expect(system).toContain("收到前置任务的合格结果后再派");
+      expect(system).toContain("立即结束本轮");
+      expect(system).toContain("不要接手成员的调查、开发或验收");
+      expect(system).not.toContain("盯到做完");
+      expect(tools?.find(tool => tool.name === "assign_task")).toMatchObject({
+        description: expect.stringContaining("只表示派发成功"),
+      });
+      expect(tools?.find(tool => tool.name === "message_agents")).toMatchObject({
+        description: expect.stringContaining("无需等待回复"),
+      });
+    } finally {
+      await f.dispose();
+    }
+  });
   it("ordinary sessions receive no Space tools, prompt, or supplement in their request", async () => {
     const f = setup(headers);
     expect(f.service.planFor("plain")).toBe(NO_SPACE_TOOLS);

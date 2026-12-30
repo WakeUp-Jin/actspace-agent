@@ -25,7 +25,7 @@ export type SpaceToolDefinition = {
 };
 
 export const MESSAGE_AGENTS_DESCRIPTION =
-  "给当前 Space 的一个或几个成员发消息，发完就继续做自己的事，不等回复；对方的回复会作为新消息到你这里。to 是数组，每项填成员 id、名字（名字唯一时），或者 coordinator（协调 Agent）。text 写要说的话：对方看不到你的对话，背景和希望对方做什么都要写清楚。对方正在做事时，消息插在它两步之间；对方空闲时会被叫醒。Space 已归档、收信人不在这个 Space 里或者消息没送到时返回错误。协调 Agent 要派任务请用 assign_task，它会同时在看板上记一条。";
+  "给当前 Space 的一个或几个成员发消息，发完无需等待回复。对方的回复会作为新消息到你这里。to 是数组，每项填成员 id、名字（名字唯一时），或者 coordinator（协调 Agent）。text 写要说的话：对方看不到你的对话，背景和希望对方做什么都要写清楚。对方正在做事时，消息插在它两步之间；对方空闲时会被叫醒。Space 已归档、收信人不在这个 Space 里或者消息没送到时返回错误。协调 Agent 要派任务请用 assign_task，它会同时在看板上记一条。";
 export const BOARD_READ_DESCRIPTION =
   "读当前 Space 的共享看板：任务（编号、标题、详情、负责人、状态、最近进展）和通知。想知道谁在做什么、做到哪了、有哪些通知时用，只读，不会叫醒任何人。section 填 tasks、notices 或 all（默认 all）；assignee（成员 id 或名字）和 status 用来过滤任务，status 取 assigned（已派）、in-progress（进行中）、done（做完）、blocked（卡住）、cancelled（已取消）；includeWithdrawn 填 true 时通知里也包含已撤回的。对话里只带最新 20 条有效通知，更早的用它读。";
 export const BOARD_UPDATE_DESCRIPTION =
