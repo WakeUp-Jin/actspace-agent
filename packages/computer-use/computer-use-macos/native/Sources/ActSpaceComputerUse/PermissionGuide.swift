@@ -90,15 +90,58 @@ private final class DraggableApplication: NSView, NSDraggingSource {
     }
 }
 
+/// Never dismiss someone else's Settings window. The same window ID survives
+/// navigation, so a PID and geometry alone cannot identify the permission page.
+struct PermissionPage {
+    let permission: Permission
+    let openedNewSettings: Bool
+    private(set) var windowID: CGWindowID?
+
+    mutating func follow(_ id: CGWindowID) -> Bool {
+        guard windowID == nil || windowID == id else { return false }
+        windowID = id
+        return true
+    }
+
+    private func matches(_ title: String) -> Bool {
+        switch permission {
+        case .accessibility:
+            return ["辅助功能", "輔助使用", "Accessibility"].contains(title)
+        case .screenRecording:
+            return ["录屏与系统录音", "屏幕与系统音频录制", "屏幕录制", "螢幕與系統音訊錄製", "螢幕錄製",
+                    "Screen & System Audio Recording", "Screen Recording"].contains(title)
+        }
+    }
+
+    func canReturn(granted: Bool, settingsActive: Bool, windows: [CGWindowID], title: String?) -> Bool {
+        guard granted, openedNewSettings, settingsActive, let windowID, windows == [windowID],
+              let title, matches(title) else { return false }
+        return true
+    }
+}
+
 /// A bounded, user-initiated probe. A successful drop does not grant access.
 @MainActor
 final class PermissionGuide: NSObject {
+    private static let settingsID = "com.apple.systempreferences"
     private let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 354, height: 130),
                                 styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
     private let row: DraggableApplication
     private let tip = NSTextField(wrappingLabelWithString: "")
     private var dismissed = false
-    private var settingsID: CGWindowID?
+
+    static func present(_ permission: Permission, pane: URL) async {
+        let owner = PermissionOwner.current()
+        let previous = NSWorkspace.shared.frontmostApplication
+        let isNew = NSRunningApplication.runningApplications(withBundleIdentifier: settingsID).isEmpty
+        guard !permission.granted, !Task.isCancelled,
+              let settings = try? await NSWorkspace.shared.open(pane, configuration: .init()),
+              settings.bundleIdentifier == settingsID, let owner, !Task.isCancelled else { return }
+        let guide = PermissionGuide(url: owner, permission: permission)
+        let page = PermissionPage(permission: permission, openedNewSettings: isNew)
+        let desktop = previous?.bundleURL?.resolvingSymlinksInPath() == owner.resolvingSymlinksInPath() ? previous : nil
+        await guide.run(page, settings: settings, returnTo: desktop, granted: { permission.granted })
+    }
 
     init(url: URL, permission: Permission) {
         row = DraggableApplication(url: url)
@@ -150,32 +193,62 @@ final class PermissionGuide: NSObject {
         return CGRect(origin: CGPoint(x: x, y: y), size: size).integral
     }
 
-    private func followSettings() -> Bool {
-        guard let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first,
-              let windows = try? Window.visible() else { return false }
-        let candidates = windows.filter {
-            $0.pid == settings.processIdentifier && $0.layer == 0 && $0.alpha > 0 &&
-                (settingsID == nil || settingsID == $0.id)
-        }
-        guard let window = candidates.max(by: { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }) else { return false }
+    private func followSettings(_ window: Window) {
         let rect = CGRect(x: window.rect.minX, y: CGDisplayBounds(CGMainDisplayID()).height - window.rect.maxY,
                           width: window.rect.width, height: window.rect.height)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) })
-                ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) }) else { return false }
-        settingsID = window.id
+                ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) }) else { return }
         let frame = Self.placement(size: panel.frame.size, settings: rect, screen: screen.visibleFrame)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         if !panel.isVisible { panel.order(.above, relativeTo: Int(window.id)) }
-        return true
     }
 
-    func run(_ permission: Permission) async throws {
+    var isVisible: Bool { panel.isVisible }
+
+    // Only inspect the linked app's normal windows. A sheet or a second
+    // window must prevent hiding the whole application.
+    private func windows(of settings: NSRunningApplication) -> [(window: Window, title: String?)] {
+        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                              kCGNullWindowID) as? [[String: Any]] ?? []
+        return rows.compactMap { info in
+            guard info[kCGWindowOwnerPID as String] as? pid_t == settings.processIdentifier,
+                  let item = try? Window(info), item.layer == 0, item.alpha > 0 else { return nil }
+            return (item, info[kCGWindowName as String] as? String)
+        }
+    }
+
+    func run(_ initial: PermissionPage, settings: NSRunningApplication, returnTo desktop: NSRunningApplication?,
+             granted: () -> Bool) async {
         defer { panel.close() }
-        for attempt in 0..<90 {
-            try Task.checkCancellation()
-            if dismissed || permission.granted { return }
-            if !row.dragging, !followSettings(), settingsID != nil || attempt >= 4 { return }
-            try await Task.sleep(for: .seconds(1))
+        var page = initial
+        let start = ContinuousClock.now
+        while ContinuousClock.now - start < .seconds(90) {
+            guard !Task.isCancelled, !dismissed, !settings.isTerminated else { return }
+            let effective = granted()
+            if effective { panel.orderOut(nil) }
+            if !row.dragging && settings.isActive {
+                let candidates = windows(of: settings)
+                if let main = candidates.max(by: { $0.window.rect.width * $0.window.rect.height <
+                                                    $1.window.rect.width * $1.window.rect.height }) {
+                    guard page.follow(main.window.id) else { return }
+                    if effective {
+                        guard page.canReturn(granted: effective, settingsActive: settings.isActive,
+                                             windows: candidates.map { $0.window.id }, title: main.title),
+                              !Task.isCancelled, let desktop, !desktop.isTerminated else { return }
+                        // Hiding can complete asynchronously even when hide() reports false.
+                        // Request both changes once, without forcing activation or retrying later.
+                        settings.hide()
+                        desktop.activate(options: [])
+                        return
+                    }
+                    followSettings(main.window)
+                } else if page.windowID != nil { return }
+            } else if page.windowID != nil && !row.dragging {
+                // Do not cover another app or bring Settings back after switching away.
+                return
+            }
+            if effective || (page.windowID == nil && ContinuousClock.now - start >= .seconds(4)) { return }
+            try? await Task.sleep(for: .milliseconds(400))
         }
     }
 }

@@ -476,6 +476,61 @@ it("checks and explicitly requests just one permission on separate short-lived c
   await target.close();
 });
 
+it("shares one guide across repeated requests while passive checks stay independent", async () => {
+  const guide = new Helper();
+  const first = provider.permissions!("screenRecording");
+  const repeated = provider.permissions!("screenRecording");
+  await expect(provider.permissions!("accessibility")).rejects.toMatchObject({ code: "busy" });
+  expect(runtime.spawn).toHaveBeenCalledTimes(1);
+  expect(guide.requests).toEqual([{ id: 1, op: "permissions", request: "screenRecording" }]);
+  const other = new Helper();
+  const check = provider.permissions!();
+  expect(other.requests).toEqual([{ id: 1, op: "permissions" }]);
+  other.reply({ id: 1, accessibility: false, screenRecording: false });
+  await expect(check).resolves.toMatchObject({ screenRecording: false });
+  guide.reply({ id: 1, accessibility: false, screenRecording: true });
+  await expect(first).resolves.toEqual({ accessibility: false, screenRecording: true });
+  await expect(repeated).resolves.toEqual({ accessibility: false, screenRecording: true });
+  const next = new Helper();
+  const result = provider.permissions!("accessibility");
+  expect(next.requests[0]).toMatchObject({ request: "accessibility" });
+  next.reply({ id: 1, accessibility: true, screenRecording: true });
+  await expect(result).resolves.toMatchObject({ accessibility: true });
+});
+
+it("a fresh grant closes the stale helper without another request or a cached grant", async () => {
+  const guide = new Helper();
+  const pending = provider.permissions!("screenRecording");
+  const fresh = new Helper();
+  const focus = provider.permissions!();
+  fresh.reply({ id: 1, accessibility: false, screenRecording: true });
+  const expected = { accessibility: false, screenRecording: true };
+  await expect(focus).resolves.toEqual(expected);
+  await expect(pending).resolves.toEqual(expected);
+  expect(guide.stdin.writableEnded).toBe(true);
+  expect(guide.requests).toHaveLength(1);
+  const revoked = new Helper();
+  const reading = provider.permissions!();
+  revoked.reply({ id: 1, accessibility: false, screenRecording: false });
+  await expect(reading).resolves.toMatchObject({ screenRecording: false });
+});
+
+it("a late focus response cannot dismiss another guide after an error", async () => {
+  const guide = new Helper();
+  const failed = provider.permissions!("accessibility");
+  const old = new Helper();
+  const delayed = provider.permissions!();
+  guide.reply({ id: 1, error: "disconnected" });
+  await expect(failed).rejects.toMatchObject({ code: "disconnected" });
+  const replacement = new Helper();
+  const next = provider.permissions!("accessibility");
+  old.reply({ id: 1, accessibility: true, screenRecording: false });
+  await delayed;
+  expect(replacement.stdin.writableEnded).toBe(false);
+  replacement.reply({ id: 1, accessibility: false, screenRecording: false });
+  await expect(next).resolves.toMatchObject({ accessibility: false });
+});
+
 it("fails closed on invalid permission input or a partial preflight reply", async () => {
   await expect(provider.permissions!("all" as never)).rejects.toMatchObject({ code: "invalid_action" });
   expect(runtime.spawn).not.toHaveBeenCalled();

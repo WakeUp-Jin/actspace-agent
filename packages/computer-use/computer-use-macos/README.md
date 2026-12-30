@@ -5,7 +5,7 @@
 ## 系统条件和用户控制
 
 - 仅此功能要求 macOS 15.2 或更高版本。系统选择器自 macOS 14 提供，[SCContentFilter.includedWindows](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/includedwindows) 从 15.2 起才可校验返回的窗口身份。旧系统和其他平台返回 `unsupported`，不影响应用其余功能。
-- 两种绑定方式都要先有「辅助功能」和「屏幕与系统音频录制」权限。`permissions()` 用 [CGPreflightPostEventAccess](https://developer.apple.com/documentation/coregraphics/cgpreflightposteventaccess()) 与 [CGPreflightScreenCaptureAccess](https://developer.apple.com/documentation/coregraphics/cgpreflightscreencaptureaccess()) 检查本进程能否投递事件和捕获画面。它不申请权限，不占用控制锁。仅用户明确点击申请时传入 `accessibility` 或 `screenRecording`，调用对应的 `CGRequest…Access` 并重查两项。若仍未获准，尝试打开对应的系统设置页面。能确认当前桌面应用包时，原生引导窗跟随系统设置，最多 90 秒。可拖入该应用或右键在 Finder 中显示。每秒重查，拖放本身不改变授权状态。若跳转失败，从「系统设置 › 隐私与安全性」进入上述对应项目，按 macOS 显示的应用名称允许，必要时按系统提示重新启动，再检查状态。
+- 两种绑定方式都要先有「辅助功能」和「屏幕与系统音频录制」权限。`permissions()` 用 [CGPreflightPostEventAccess](https://developer.apple.com/documentation/coregraphics/cgpreflightposteventaccess()) 与 [CGPreflightScreenCaptureAccess](https://developer.apple.com/documentation/coregraphics/cgpreflightscreencaptureaccess()) 检查本进程能否投递事件和捕获画面。它不申请权限，不占用控制锁。仅点「去授权」时传入 `accessibility` 或 `screenRecording`。已生效时直接返回。否则只打开对应的系统设置页面，不再同时调用 `CGRequest…Access`。能确认当前桌面应用包时，贴边引导提供拖拽和在 Finder 中显示的入口，最长 90 秒，每 400 毫秒被动复查。拖放本身不改变授权状态。只有从当前 ActSpace 新启动系统设置且前台唯一窗口仍是对应权限页，生效后才隐藏系统设置并返回 ActSpace。若跳转失败，从「系统设置 › 隐私与安全性」进入上述对应项目，按 macOS 显示的应用名称允许，必要时按系统提示重新启动，再检查状态。
 - **Control + Option + Esc** 全局急停由 helper 的 Carbon 事件处理器直接接收。注册失败拒绝选窗。用户还可在 ActSpace 暂停或停止。停止后本轮不能重新取得操控权。应用授权可在新任务复用，手动选窗只对当前绑定有效。
 - 独立操控时，想看到光标可让目标至少部分可见。其他同进程窗口可能影响隔离，请尽量最小化。无需切换到其他应用。
 - 暂停后检查原因，排除干扰再点「恢复」。让 Agent 重新观察、左键单击目标输入框并核对新截图，再输入文字或按键。若应用不响应，先检查实际画面。切换方式须先停止并重新授权。

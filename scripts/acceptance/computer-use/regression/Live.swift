@@ -77,6 +77,7 @@ struct LiveRegression {
         let cover = NSPanel(contentRect: CGRect(x: panel.frame.maxX - 110, y: panel.frame.maxY - 165, width: 96, height: 100),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         cover.hidesOnDeactivate = false
+        cover.animationBehavior = .none
         cover.isReleasedWhenClosed = false
         cover.ignoresMouseEvents = true
         cover.order(.above, relativeTo: card.windowNumber)
@@ -87,6 +88,7 @@ struct LiveRegression {
         try check(overlay.answer == nil && !card.isVisible && overlay.hasAnnotations && content.subviews.contains { $0 is SpeechBubble },
                   "follow-up points locally and dismisses the card")
         let coverID = cover.windowNumber
+        try check(try Window.visible().contains(where: { $0.id == coverID }), "temporary pointer cover was visible")
         cover.orderOut(nil)
         CATransaction.flush()
         for _ in 0..<10 {
@@ -542,11 +544,35 @@ struct LiveRegression {
         try await switchToDriver()
         try await independent.bringToFront()
         try check(independent.isFront && independent.mode == .background, "one-shot presentation keeps independent input")
+        try await verifyPermissionGuide(target, expectReturn: false)
         try await switchToDriver()
         _ = try await independent.observeFrame(filter: filter, geometry: rect)
         try check(!independent.isFront && NSEvent.mouseLocation == initialPointer, "observation after switching away never raises target")
         try check(try state() == "clicks=1 hit=true page=2 keys=3 exact=true", "activation sends no input")
         try await verifyOutlineSwitch(from: overlay)
+    }
+
+    // Exercise the production panel against our own window, without touching TCC.
+    private static func verifyPermissionGuide(_ target: NSRunningApplication, expectReturn: Bool) async throws {
+        let guide = PermissionGuide(url: Bundle.main.bundleURL, permission: .screenRecording)
+        let page = PermissionPage(permission: .screenRecording, openedNewSettings: true)
+        var sawGuide = false
+        var probes = 0
+        await guide.run(page, settings: target, returnTo: .current) {
+            probes += 1
+            if guide.isVisible { sawGuide = true }
+            return sawGuide || probes >= 6
+        }
+        try check(sawGuide && probes >= 2, "native permission guide followed the isolated window before simulated grant")
+        try check(!guide.isVisible, "grant closed the native guide")
+        try await Task.sleep(for: .milliseconds(500))
+        if expectReturn {
+            try check(!guide.isVisible && target.isHidden && NSRunningApplication.current.isActive,
+                      "grant on the isolated permission page hides its window and returns focus to the driver")
+        } else {
+            try check(!guide.isVisible && !target.isHidden && target.isActive,
+                      "grant on an unrelated page keeps its window and focus")
+        }
     }
 
     // Never launch, capture, bind, or send input to a real browser.
@@ -635,5 +661,20 @@ extension LiveRegression {
         let expected = rect.panelFrame(mainHeight: CGDisplayBounds(CGMainDisplayID()).height)
         try check(active.frame == expected && active.frame.size != previous.frame.size && !previous.isVisible,
                   "only the second target has a matching outline")
+        second.hide()
+        guard let fixture = NSRunningApplication(processIdentifier: child.processIdentifier) else { throw Failure.lost }
+        // The macOS application switcher needs a normal app to return to.
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let origin = NSWindow(contentRect: CGRect(x: 96, y: 96, width: 350, height: 140),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        origin.title = "ActSpace · 隔离返回测试"
+        origin.makeKeyAndOrderFront(nil)
+        defer { origin.orderOut(nil) }
+        app.activate(ignoringOtherApps: true)
+        for _ in 0..<25 where !app.isActive { try await Task.sleep(for: .milliseconds(40)) }
+        try check(app.isActive, "permission request starts in the isolated caller")
+        fixture.activate(options: [])
+        try await verifyPermissionGuide(fixture, expectReturn: true)
     }
 }

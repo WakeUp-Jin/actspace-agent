@@ -235,15 +235,9 @@ final class Session {
     private func start(_ message: Request) {
         // Probes are single-use and independent of the hot key, release monitor and lease.
         if message.op == "permissions" {
-            let state = SystemPermissions(request: message.request)
-            if let permission = message.request, !permission.granted, let url = PermissionOwner.current() {
-                operation = Task {
-                    let guide = PermissionGuide(url: url, permission: permission)
-                    try? await guide.run(permission)
-                    self.finishPermissions(message.id, SystemPermissions())
-                }
-            } else {
-                finishPermissions(message.id, state)
+            operation = Task {
+                let state = await SystemPermissions.resolve(message.request)
+                self.finishPermissions(message.id, state)
             }
             return
         }
