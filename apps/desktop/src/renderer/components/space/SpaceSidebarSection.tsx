@@ -1,8 +1,12 @@
-import { memo, useCallback, useMemo, useRef } from "react";
+import { memo, Suspense, useState, useCallback, useMemo, useRef } from "react";
 import type { SpaceSummary } from "@actspace/shared";
-import { Plus } from "lucide-react";
+import { Archive, Hash, Plus } from "lucide-react";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui/ContextMenu";
+import { ArchiveSpaceDialog } from "../lazy-pages";
+import { notifySpace } from "./toast/space-toast";
 import { IconButton } from "../ui/IconButton";
 import { Tooltip, TooltipTrigger } from "../ui/Tooltip";
+import { openContextMenuFromKeyboard } from "../sidebar/SessionContextMenu";
 import { RowTooltipContent } from "../sidebar/RowTooltipContent";
 import { NAV_SECTION_ACTIONS_CLASS, NAV_SECTION_CLASS, NAV_SECTION_TITLE_CLASS, SIDEBAR_BUTTON_RESET_CLASS } from "../sidebar/styles";
 import { SpaceAvatar } from "./avatar/AgentAvatar";
@@ -24,24 +28,50 @@ const WAIT_BADGE_CLASS = "min-w-4 rounded-act-pill bg-warning-soft px-1 text-cen
 const TAG_CLASS = "text-act-xxs leading-4 font-medium text-text-faint";
 const NOTE_CLASS = "px-2 py-1.5 text-act-xs leading-4 text-text-faint";
 
-const SpaceRow = memo(function SpaceRow({ space, active, onEnter }: { space: SpaceSummary; active: boolean; onEnter: (spaceId: string) => void }) {
+async function copySpaceId(id: string) {
+  try {
+    await navigator.clipboard.writeText(id);
+    notifySpace("已复制 Space ID");
+  } catch {
+    notifySpace("复制失败，请重试。");
+  }
+}
+
+const SpaceRow = memo(function SpaceRow({ space, active, onEnter, onArchive }: {
+  space: SpaceSummary; active: boolean; onEnter: (spaceId: string) => void; onArchive: (space: SpaceSummary) => void;
+}) {
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   return (
-    <Tooltip delayDuration={350}>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          className={cn(ROW_CLASS, "text-text-muted")}
-          aria-current={active ? "page" : undefined}
-          data-space-id={space.id}
-          onClick={() => onEnter(space.id)}
-        >
-          <SpaceAvatar avatar={space.avatar} size={18} />
-          <span className={NAME_CLASS}>{space.name}</span>
-          <SpaceBadge space={space} />
-        </button>
-      </TooltipTrigger>
-      <RowTooltipContent title={space.name} detail={space.workDir ?? "默认工作区"} />
-    </Tooltip>
+    <ContextMenu onOpenChange={setMenuOpen}>
+      <Tooltip delayDuration={350} open={tooltipOpen && !menuOpen} onOpenChange={(open) => setTooltipOpen(open && !menuOpen)}>
+        <TooltipTrigger asChild>
+          <ContextMenuTrigger asChild>
+            <button
+              type="button"
+              className={cn(ROW_CLASS, "text-text-muted")}
+              aria-current={active ? "page" : undefined}
+              data-space-id={space.id}
+              onKeyDown={(event) => openContextMenuFromKeyboard(event, event.currentTarget)}
+              onClick={() => onEnter(space.id)}
+            >
+              <SpaceAvatar avatar={space.avatar} size={18} />
+              <span className={NAME_CLASS}>{space.name}</span>
+              <SpaceBadge space={space} />
+            </button>
+          </ContextMenuTrigger>
+        </TooltipTrigger>
+        <RowTooltipContent title={space.name} detail={space.workDir ?? "默认工作区"} />
+      </Tooltip>
+      <ContextMenuContent>
+        <ContextMenuItem onSelect={() => void copySpaceId(space.id)}>
+          <Hash size={14} aria-hidden="true" />复制 Space ID
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => onArchive(space)}>
+          <Archive size={14} aria-hidden="true" />归档…
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 });
 
@@ -62,6 +92,7 @@ export const SpaceSidebarSection = memo(function SpaceSidebarSection({
   onEnterSpace: (spaceId: string) => void;
   onNewSpace: () => void;
 }) {
+  const [archive, setArchive] = useState<SpaceSummary | null>(null);
   const list = useSpaceList();
   const { spaces: all } = list;
   const sorted = useMemo(() => sortSpaces(all), [all]);
@@ -89,9 +120,15 @@ export const SpaceSidebarSection = memo(function SpaceSidebarSection({
       ) : null}
       {live.length > 0 ? (
         <div className="flex min-w-0 flex-col gap-px">
-          {live.map((space) => <SpaceRow key={space.id} space={space} active={space.id === activeSpaceId} onEnter={enter} />)}
+          {live.map((space) => <SpaceRow key={space.id} space={space} active={space.id === activeSpaceId} onEnter={enter} onArchive={setArchive} />)}
         </div>
       ) : null}
+      {archive && (
+        <Suspense fallback={null}>
+          <ArchiveSpaceDialog open spaceId={archive.id} spaceName={archive.name} leaveOnArchive={activeSpaceId === archive.id}
+            onOpenChange={(open) => { if (!open) setArchive(null); }} />
+        </Suspense>
+      )}
     </section>
   );
 });

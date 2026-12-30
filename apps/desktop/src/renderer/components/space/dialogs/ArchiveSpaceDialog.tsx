@@ -39,7 +39,8 @@ function ArchiveBody({ spaceId, running }: { spaceId: string; running: number })
 }
 
 /** 归档确认（规范第 12 节）：先取预览；加载中按钮置灰；预览读不到写原因，仍可取消。 */
-export function ArchiveSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
+export function ArchiveSpaceDialog({ open, onOpenChange, spaceId, spaceName, leaveOnArchive = true }: {
+  leaveOnArchive?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   spaceId: string;
@@ -56,7 +57,7 @@ export function ArchiveSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
     setError(null);
     try {
       await archiveSpace(spaceId);
-      afterSpaceArchived(nav, spaceId);
+      if (leaveOnArchive) afterSpaceArchived(nav, spaceId);
       notifySpace(`已归档「${spaceName}」，在「设置 › 归档」里`);
       setPending(false);
       onOpenChange(false);

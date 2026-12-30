@@ -6,6 +6,8 @@ import type { SpaceListState } from "../components/space/model/space-list-store"
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { SpaceSidebarSection } from "../components/space/SpaceSidebarSection";
 import { viewStore } from "../components/space/model/view-store";
+import { setupBridge } from "./helpers/bridge";
+import { SpaceToastHost, clearSpaceToast } from "../components/space/toast/space-toast";
 
 let listState: SpaceListState & { retry: () => void };
 vi.mock("../components/space/model/use-space-list", () => ({ useSpaceList: () => listState }));
@@ -22,13 +24,14 @@ function renderSection(activeSpaceId: string | null = null) {
   const view = render(
     <TooltipProvider delayDuration={0}>
       <SpaceSidebarSection activeSpaceId={activeSpaceId} onEnterSpace={onEnterSpace} onNewSpace={onNewSpace} />
+      <SpaceToastHost />
     </TooltipProvider>,
   );
   return { onEnterSpace, onNewSpace, ...view };
 }
 
 beforeEach(() => { act(() => viewStore.reset()); retry.mockClear(); });
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); clearSpaceToast(); vi.restoreAllMocks(); });
 
 describe("SpaceSidebarSection 悬停提示", () => {
   it("悬停显示 Space 名和完整工作目录，Esc 关闭", async () => {
@@ -120,5 +123,49 @@ describe("SpaceSidebarSection 加载、失败、空", () => {
     expect(screen.queryByText("加载中…")).not.toBeInTheDocument();
     expect(screen.queryByText("已归档")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+});
+
+describe("Space 行右键", () => {
+  it("只复制右键目标的原始 Space ID，不进入该空间", async () => {
+    ready([space("spc_a"), space("spc_b")]);
+    const user = userEvent.setup();
+    const { onEnterSpace } = renderSection("spc_a");
+    await user.pointer({ target: screen.getByRole("button", { name: /名字-spc_b/ }), keys: "[MouseRight]" });
+    await user.click(await screen.findByRole("menuitem", { name: "复制 Space ID" }));
+    expect(await navigator.clipboard.readText()).toBe("spc_b");
+    expect(onEnterSpace).not.toHaveBeenCalled();
+  });
+
+  it("键盘打开后 Esc 关菜单，归档可取消", async () => {
+    const archive = vi.fn();
+    setupBridge({ "spaces.previewArchive": () => ({ ok: true, value: { runningMembers: 0 } }), "spaces.archive": archive });
+    ready([space("spc_b")]);
+    const user = userEvent.setup();
+    renderSection();
+    await user.tab();
+    await user.tab();
+    const row = screen.getByRole("button", { name: /名字-spc_b/ });
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    expect(await screen.findByRole("menuitem", { name: "复制 Space ID" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(row).toHaveFocus();
+    await user.pointer({ target: row, keys: "[MouseRight]" });
+    await user.click(await screen.findByRole("menuitem", { name: "归档…" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("名字-spc_b");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(archive).not.toHaveBeenCalled();
+  });
+
+  it("剪贴板写入失败时通知用户", async () => {
+    ready([space("spc_b")]);
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+    renderSection();
+    await user.pointer({ target: screen.getByRole("button", { name: /名字-spc_b/ }), keys: "[MouseRight]" });
+    await user.click(await screen.findByRole("menuitem", { name: "复制 Space ID" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("复制失败");
+    write.mockRestore();
   });
 });

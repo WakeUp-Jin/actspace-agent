@@ -388,6 +388,7 @@ export class AgentLoop {
     // 只记本次上下文实际选中的受管工具图片。普通附件和工具图片不经过带归属记录的解析。
     let selectedImages: Set<string> | undefined;
     const configuration: ContextEngineOptions = {
+      includeUserImagePaths: runtime.mode === "agent",
       resolve: input => ({
         request: input,
         content: { system: { sections: [], modelFacts: [] }, conversation: this.options.session.journal.surface, supplements: [], tools: candidate.tools as unknown as readonly LlmToolDefinition[] },

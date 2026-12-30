@@ -80,6 +80,7 @@ Desktop 组件拆分、操作反馈与会话状态上的问题：
 
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
+| 2026-12-30 | 长会话代码块键盘访问 | 桌面端可访问性检查在 480 像素宽的长会话亮暗主题下各报 20 个代码块滚动区域无法聚焦。改动前的 a69f0ae8f 也可复现。 | 检查有横向溢出的代码块能否用键盘聚焦和滚动，修复后重跑 `pnpm --filter @actspace/desktop test:a11y`。 |
 | 2026-12-23 | 工作区 Git 操作 | [工作区服务](../../packages/workspace/workspace/src/workspace-environment-service.ts)在子目录预检及暂存，提交命令没有路径限制。在隔离仓库用 `git commit --dry-run` 核对，勾选和不勾选「包含未暂存的变更」时，预览均包含其他目录已暂存的文件。 | 确认预期提交范围。按[环境与 Git](../design-docs/frontend/front-environment-and-git-actions.md)补验仅有会话读权限的工作树、失败提示和推送目标预检。 |
 | 2026-12-23 | 工作树创建失败 | [回滚保护](../design-docs/frontend/front-workspace-git-worktree-context.md)要求保留既有目录和用户内容。[准备服务](../../packages/workspace/workspace/src/workspace-git-context-service.ts)在分配前查重，失败后强制清理前缺少二次归属和内容检查。 | 在隔离仓库覆盖并发占用目录、分支冲突、创建后用户已写入等情况。无法证明归属和安全时保留现场。 |
 | 2026-12-23 | MCP 占位页 | `ExtensionsPage.tsx` 仍有未提供功能的 MCP 页，与[入口规范](../design-docs/frontend/front-文案与状态表达规范.md)冲突。 | 确认隐藏入口或接入可用功能，验收键盘导航和直达入口。 |

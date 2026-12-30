@@ -16,8 +16,8 @@ ActSpace 自写 Skill。解释器是随包的 `actspace-python`；`pandas` 和 `
 ## 工作方式
 
 1. **先看结构再算。** `df.shape`、`df.dtypes`、`df.head()`、`df.isna().sum()`，把这些摘要写进回复；不要把整张表 print 出来（Bash 输出上限 8000 字符）。
-2. **脚本写到 `$ACTSPACE_SCRATCH`**，超过 20 行或要反复跑的分析都写文件再 `actspace-python "$ACTSPACE_SCRATCH/analyze.py"`；一两行的探索用 `actspace-python -c '...'`。
-3. **结果落文件再读**：聚合结果 `to_csv` / `to_markdown` 到 `$ACTSPACE_SCRATCH` 或工作区，再用 `read_file` 看，不要靠滚屏输出。
+2. **脚本写到当前会话的 `scratchDirectory`**。超过 20 行或要反复跑的分析先写文件，再用 `actspace-python` 运行。Bash 命令用单引号包住脚本的实际绝对路径。一两行的探索用 `actspace-python -c '...'`。
+3. **结果落文件再读**：聚合结果 `to_csv` / `to_markdown` 到会话临时目录或工作区，再用 `read_file` 看，不要靠滚屏输出。
 4. **交付物进工作区**：整理后的 CSV / XLSX / Markdown 报告放用户的工作区目录；中间文件留在 scratch，会话结束会自动清理。
 5. **把假设写进结论**：日期格式、单位、缺失值怎么处理、去重键是什么。数字四舍五入到合理位数，并说明样本量。
 

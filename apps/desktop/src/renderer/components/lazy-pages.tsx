@@ -18,5 +18,6 @@ export const SpaceObjectMenu = lazy(() => import("./space/panel/SpaceObjectMenu"
 export const SpaceTabBar = lazy(() => import("./space/tabs/SpaceTabBar").then((module) => ({ default: module.SpaceTabBar })));
 export const SpaceSettingsCrumb = lazy(() => import("./space/settings/SpaceSettingsCrumb").then((module) => ({ default: module.SpaceSettingsCrumb })));
 export const SpaceNameMenu = lazy(() => import("./space/tabs/SpaceNameMenu").then((module) => ({ default: module.SpaceNameMenu })));
+export const ArchiveSpaceDialog = lazy(() => import("./space/dialogs/ArchiveSpaceDialog").then((module) => ({ default: module.ArchiveSpaceDialog })));
 export const NewSpaceDialog = lazy(() => import("./space/dialogs/NewSpaceDialog").then((module) => ({ default: module.NewSpaceDialog })));
 export const RosterPage = lazy(() => import("./space/roster/RosterPage").then((module) => ({ default: module.RosterPage })));

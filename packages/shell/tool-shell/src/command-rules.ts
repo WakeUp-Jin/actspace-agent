@@ -18,7 +18,7 @@ const DELETE_COMMANDS = new Set(["rm", "rmdir"]);
 const SHELL_GLOB_RE = /[*?\[]/;
 const DEVICE_TARGETS = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
 
-const SUBSTITUTION_REASON = "Command uses variable or command substitution ($, `) that cannot be safely classified. Put inline script source in single quotes, or write the script to a file and run the file.";
+const SUBSTITUTION_REASON = "Command uses variable or command substitution ($, `) that cannot be safely classified. Put inline script source in single quotes. For temporary scripts, use the literal absolute path from scratchDirectory instead of a shell variable.";
 const GROUPING_REASON = "Command uses subshells, brace groups, or process substitution that cannot be safely classified. Run one pipeline at a time, or write the script to a file and run the file.";
 const HEREDOC_REASON = "Quote the heredoc delimiter (<<'EOF') so the body is not expanded, or write the script to a file and run the file.";
 const REDIRECT_REASON = "Redirection targets must stay inside the workspace or the temp directory.";

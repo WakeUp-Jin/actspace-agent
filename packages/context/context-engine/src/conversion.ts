@@ -5,9 +5,23 @@ import type { LlmMessage, LlmContentBlock } from "@actspace/llm-service";
 import type { ArtifactResolver } from "./types.js";
 import type { ToolImageSelection } from "./tool-images.js";
 
-export async function convertMessages(values: readonly RuntimeJsonValue[], sessionId: string, resolveArtifact?: ArtifactResolver, texts?: import("@actspace/shared").ContextTextsService, images?: ToolImageSelection): Promise<readonly LlmMessage[]> {
+// Bound additional Host lookups to one full batch of recent user uploads, even on failure.
+// Collect in the existing conversion pass. Older pictures retain their normal visual input.
+const MAX_USER_IMAGE_PATHS = 10;
+type ImageOriginal = { mediaType: string; path?: string };
+
+type ConversionOptions = {
+  resolveArtifact?: ArtifactResolver;
+  texts?: import("@actspace/shared").ContextTextsService;
+  images?: ToolImageSelection;
+  includeUserImagePaths?: boolean;
+};
+
+export async function convertMessages(values: readonly RuntimeJsonValue[], sessionId: string, options: ConversionOptions = {}): Promise<readonly LlmMessage[]> {
+    const { resolveArtifact, texts, images, includeUserImagePaths } = options;
     const getText = texts ? (id: string, variables?: import("@actspace/shared").ContextTextVariables) => texts.get(id, variables) : undefined;
     const paths = new Map<string, string>();
+    const originals = new Map<string, ImageOriginal>();
     for (const value of values) {
       if (!isRecord(value) || !Array.isArray(value.content)) continue;
       for (const block of value.content) {
@@ -17,7 +31,16 @@ export async function convertMessages(values: readonly RuntimeJsonValue[], sessi
           continue;
         }
         const { artifactId, mediaType } = block.artifact;
-        if (typeof artifactId !== "string" || typeof mediaType !== "string" || mediaType.startsWith("image/") || paths.has(artifactId)) continue;
+        if (typeof artifactId !== "string" || typeof mediaType !== "string") continue;
+        if (mediaType.startsWith("image/")) {
+          if (includeUserImagePaths && resolveArtifact && value.role === "user") {
+            originals.delete(artifactId);
+            originals.set(artifactId, { mediaType });
+            if (originals.size > MAX_USER_IMAGE_PATHS) originals.delete(originals.keys().next().value!);
+          }
+          continue;
+        }
+        if (paths.has(artifactId)) continue;
         if (resolveArtifact) {
           try {
             const file = await resolveArtifact(sessionId, artifactId);
@@ -29,8 +52,16 @@ export async function convertMessages(values: readonly RuntimeJsonValue[], sessi
         }
       }
     }
+    if (resolveArtifact) {
+      for (const [id, original] of originals) {
+        try {
+          const file = await resolveArtifact(sessionId, id);
+          if (file.mediaType === original.mediaType) original.path = file.path;
+        } catch { /* Missing or unauthorized. Never send an unverified path or request the missing bytes. */ }
+      }
+    }
     await images?.select(resolveArtifact);
-    const messages = values.map((value) => toMessage(value, paths, getText, images));
+    const messages = values.map((value) => toMessage(value, paths, originals, getText, images));
     const repaired: LlmMessage[] = [];
     for (let index = 0; index < messages.length; index++) {
       const message = messages[index];
@@ -59,14 +90,14 @@ export function surfaceMessage(node: import("@actspace/session-journal").Session
   if (node.kind === "assistant") return { role: "assistant", content: node.content };
   return { role: "tool", callId: node.callId, content: node.content, isError: node.isError };
 }
-function toMessage(value: RuntimeJsonValue, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter, images?: ToolImageSelection): LlmMessage {
+function toMessage(value: RuntimeJsonValue, paths: ReadonlyMap<string, string>, originals: ReadonlyMap<string, ImageOriginal>, getText?: import("@actspace/shared").ContextTextGetter, images?: ToolImageSelection): LlmMessage {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     const record = value as Readonly<Record<string, RuntimeJsonValue>>;
-    if (record.role === "user" || record.role === "assistant" || record.role === "tool") return { role: record.role, content: toLlmContent(record.content, paths, getText, record.role === "tool" ? images : undefined), ...(record.role === "tool" && typeof record.callId === "string" ? { callId: record.callId } : {}) };
+    if (record.role === "user" || record.role === "assistant" || record.role === "tool") return { role: record.role, content: toLlmContent(record.content, paths, getText, record.role === "tool" ? images : undefined, record.role === "user" ? originals : undefined), ...(record.role === "tool" && typeof record.callId === "string" ? { callId: record.callId } : {}) };
   }
   return { role: "user", content: typeof value === "string" ? value : JSON.stringify(value) ?? "null" };
 }
-function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter, images?: ToolImageSelection): string | readonly LlmContentBlock[] {
+function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter, images?: ToolImageSelection, originals?: ReadonlyMap<string, ImageOriginal>): string | readonly LlmContentBlock[] {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return JSON.stringify(value ?? null) ?? "null";
   // 同一条消息里的文件引用合并成一段，出现在第一个 file-reference 块的位置。
@@ -97,7 +128,17 @@ function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<st
       }
       const { artifactId, mediaType } = block.artifact;
       if (typeof artifactId === "string" && typeof mediaType === "string") {
-        if (mediaType.startsWith("image/")) return [{ type: "image", artifactId, mimeType: mediaType, ...(typeof block.label === "string" ? { alt: block.label } : {}) }];
+        if (mediaType.startsWith("image/")) {
+          const image = { type: "image" as const, artifactId, mimeType: mediaType, ...(typeof block.label === "string" ? { alt: block.label } : {}) };
+          const original = originals?.get(artifactId);
+          if (!original || original.path === "") return [image];
+          const name = JSON.stringify(image.alt ?? artifactId);
+          if (!original.path || original.mediaType !== mediaType) {
+            return [{ type: "text", text: resolveText("message/conversion/user-image-unavailable", { name }, getText) }];
+          }
+          const text = resolveText("message/conversion/user-image-path", { name, artifactId, path: JSON.stringify(original.path) }, getText);
+          return [{ type: "text", text }, image];
+        }
         if (typeof block.text === "string") {
           const label = typeof block.label === "string" ? block.label : "File";
           return [{ type: "text", text: `<attached_file name=${JSON.stringify(label)} media_type=${JSON.stringify(mediaType)}>\n${block.text}\n</attached_file>` }];

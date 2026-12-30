@@ -338,6 +338,7 @@ Long pages were split; page numbers here are positions in this output, not the d
 ### 8.8 附件
 
 - 服务把带文件名标签的产物引用（artifact 块）写进会话。组装请求时，[上下文引擎](../../../packages/context/context-engine/src/conversion.ts)把非图片附件渲染成一行「文件名（媒体类型，artifactId）」加读取路径的说明；Host 解析不出路径时只说明这是文件引用。`read_document` 用 `artifact_id` 在本会话中读取。
+- Agent 模式另为[近期用户图片](../上下文管理引擎设计/agent-context-engine.md#从-context-到-llminput)附上经本会话校验的原件路径，脚本可以直接读取图片。
 - `read_document` 的参数说明和桌面端重新编辑提问的解析（`turn-prompt-draft.ts`）仍按 `Attached file: <名称> (<id>)` 这种文本行写，和上面的渲染不一致，见[技术债](../../exec-plans/tech-debt-tracker.md)。
 - 附件上传上限为 20 MiB。按路径读取的文档上限为 100 MiB。
 - 本机和远端上传都可保留文件名，缺失时回退为 `attachment`。Host 上传按图片签名识别 PNG、JPEG、WebP，其余按 `application/octet-stream` 保存。解析工具另验文档格式。

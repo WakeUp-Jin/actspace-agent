@@ -41,7 +41,9 @@ describe("scripting guidance", () => {
     const section = (await resolveById({ scripting }, "core/scripting")) as string;
     expect(section.split("\n").length).toBeLessThanOrEqual(10);
     expect(section).toContain("actspace-python -c '...'");
-    expect(section).toContain("write the file into $ACTSPACE_SCRATCH");
+    expect(section).toContain("scratchDirectory");
+    expect(section).toContain("literal absolute path");
+    expect(section).not.toContain("$ACTSPACE_SCRATCH");
     expect(section).toContain("cleaned up automatically");
     expect(section).toContain("at most 8000 characters");
     expect(section).toContain("Do not pip install");

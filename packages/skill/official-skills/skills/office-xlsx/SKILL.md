@@ -16,7 +16,7 @@ license: Complete terms in LICENSE.txt
 | **快速看一眼** | `actspace-python -m markitdown file.xlsx`（每个 sheet 一个 `##`，没有单元格坐标，别据此规划编辑） |
 | **读模型**（公式和值都要） | `load_workbook` 两遍——见要点 |
 
-脚本写到 `$ACTSPACE_SCRATCH`，交付物写进工作区。
+脚本写到当前会话的 `scratchDirectory`，交付物写进工作区。Bash 命令中用单引号包住实际绝对路径。
 
 ## 每个产出都要满足
 

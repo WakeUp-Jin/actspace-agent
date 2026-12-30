@@ -1,6 +1,6 @@
 # 找仓库、文档和源码副本
 
-什么时候读：要读写插件的源码、要读内置插件或内部包的源码、要查类型声明，但不知道文件在哪。
+什么时候读：拿到 Space ID 要定位会话，或要读写插件的源码、要读内置插件或内部包的源码、要查类型声明，但不知道文件在哪。
 
 ## 先问 Host
 
@@ -16,6 +16,15 @@
 | `types` | 类型声明，提交时的类型检查用它 | 只读 |
 
 不带参数调用 `harness_inspect` 返回概览，里面也有文档位置。
+
+## 按 Space ID 找本机会话
+
+桌面端左栏右键空间，选「复制 Space ID」。确认 ID 符合 `^spc_[A-Za-z0-9_-]{1,120}$`。只查用户指定的空间和相关会话。
+
+1. 确认运行该 Space 的 Host 主目录。默认是 `~/.actspace`，开发版通常是 `~/.actspace-dev`，自定义目录以该 Host 的配置为准。使用默认 Harness 布局时，主目录是上表 `paths.home` 的父目录。不要用工作区目录代替主目录。
+2. 读取主目录下的 `spaces/<Space ID>/space.json`，核对 `id` 和 `name`。`coordinator.sessionId` 对应协调 Agent，`members[]` 里用 `agentId` 对应本机成员的 `sessionId`。已移出的成员查 `removedMembers[]` 的快照。远程成员的完整记录在执行端。
+3. 在同一主目录的 `sessions/<sessionId>/` 下，先按时间、命令或回复片段定位 `transcript.md`，再查 `journal.jsonl`。用 `data.callId` 配对 `tool/call` 和 `tool/result`，核对状态、错误和后续重试。空间目录里的 `messages.jsonl` 只记录通信索引和预览。
+4. 缺文件或无权限就说明缺哪一项。排查时只读，引用必要的脱敏片段，不转发整份日志，也不重跑历史命令。
 
 ## 仓库里有什么
 
