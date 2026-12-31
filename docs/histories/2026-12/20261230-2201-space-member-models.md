@@ -23,6 +23,8 @@ Codex 主会话，GPT-6，使用本地工作区与隔离的无界面 Host。
 
 先复现两处子智能体参数丢失、权限过滤和成员工具缺失。相关包及运行时定向测试合计 688 项通过，覆盖角色隔离、档位校验、目录越界、忙碌与工作树冲突、指引保护、失败恢复和下一次模型请求。并跑超时的 Harness 仓库及 Space 包分别按原配置独立重跑通过。
 
+PR 检查发现服务器联合加载测试仍要求 10 个工具。在干净副本复现后，改为精确比对包含 `update_member` 的 11 个工具名，保留远端成员可见范围的断言。`@actspace/tool-space-remote` 的 19 项测试全部通过。
+
 ### Unverified & Leftovers（未验证与遗留）
 
 使用隔离数据和脚本模型适配器，未连接真实模型服务、未做 Electron 界面验收，未运行全仓测试。当前在 macOS 上，Harness 仓库两项 Windows 专用测试未运行。
@@ -33,5 +35,6 @@ Codex 主会话，GPT-6，使用本地工作区与隔离的无界面 Host。
 
 - `packages/core/runtime/src/harness/agent-factory-plugin.ts`、`packages/core/runtime/src/space-acceptance.test.ts`
 - `packages/subagent/subagent/src/tools.ts`、`packages/subagent/subagent/src/manager.ts`
+- `packages/server-agent/tool-space-remote/src/test/seed-coexistence.test.ts`
 - `packages/space/tool-space/src/tools.ts`、`packages/space/space/src/member-edit.ts`、`packages/space/roster/src/service.ts`
 - `packages/harness-evolution/harness-repo/src/agent-config.ts`、`packages/context/context-engine/src/apply-texts.ts`
