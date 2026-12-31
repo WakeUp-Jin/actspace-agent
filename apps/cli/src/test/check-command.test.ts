@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ServiceSettings, withOfflineSettings } from "@actspace/agent-host";
-import { agentProfileFile, copyBuiltin, readEdit, runGit, startEdit, type EditFailure } from "@actspace/harness-repo";
+import { agentProfileFile, copyBuiltin, harnessPaths, MAIN_BRANCH, readEdit, runGit, startEdit, type EditFailure } from "@actspace/harness-repo";
 import { toolChildEnv } from "@actspace/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { main } from "../cli";
@@ -17,6 +17,10 @@ beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "actspace check ")));
   data = join(root, "data");
   await mkdir(join(root, "scratch"));
+  // 首次提交前关闭临时仓库的自动维护，避免后台 Git 在两次只读快照之间创建或删除 maintenance.lock。
+  const { repo } = harnessPaths(data);
+  await runGit(root, ["init", "-b", MAIN_BRANCH, repo]);
+  await runGit(repo, ["config", "--local", "maintenance.auto", "false"]);
   vi.stubEnv("ACTSPACE_PLUGIN_CHECK", undefined);
   vi.stubEnv("ACTSPACE_PLUGIN_CHECK_NODE", undefined);
   const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
