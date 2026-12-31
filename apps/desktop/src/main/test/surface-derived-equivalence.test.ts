@@ -6,7 +6,7 @@
  * - `fixtures/surface-derived/old-format.jsonl`：run7 父会话（工具调用、4 次子 Agent 通知的 Inbox claim），
  *   末尾用改前的写入方补了一段崩溃恢复（tool/recovery-outcome）和一次压缩替换（surface/replaced）。
  *   生成脚本 `make-fixture.mjs`，只在改前的代码（0e0070a3）上跑。
- * - `fixtures/surface-derived/expected.json`：旧格式的五种结果，仅更新过未派发的 golden-call 对应的聊天事件和消息块，以及工具行、思考标题的中文文案。
+ * - `fixtures/surface-derived/expected.json`：旧格式的五种结果，聊天投影按原始 finishReason 区分工具调用与正常回复，另含未派发的 golden-call 和工具行、思考标题的文案调整。
  *
  * 测试里把旧格式按规范 §4.2 转成新格式，用现在的代码读一遍，与 expected 深度相等。
  */

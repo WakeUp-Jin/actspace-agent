@@ -428,9 +428,11 @@ describe("session selectors", () => {
 
     expect(blocks).toHaveLength(2);
     expect(blocks[0]).not.toHaveProperty("usage");
+    expect(blocks[0]).toMatchObject({ kind: "assistant", stopReason: "toolUse" });
     expect(blocks[1]).toMatchObject({
       kind: "assistant",
       id: "assistant-final",
+      stopReason: "stop",
       usage: {
         totalTokens: 300,
         costUsd: 1.1,

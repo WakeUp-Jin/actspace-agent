@@ -3,6 +3,7 @@ import { SPACE_TOOL_NAMES } from "./space-tool-title.js";
 import { foldSubagentList, subagentListChildrenWithoutModel } from "./subagent-list.js";
 import {
   type BackgroundNotice,
+  type AssistantReply,
   createMessageBlocks,
   contextEstimateState,
   contextEstimateUsage,
@@ -119,16 +120,11 @@ export function projectChatEvents(
       }
       if (string(data.operation) === "claim" && messageId !== null && shownAtEnqueue.has(messageId)) continue;
     }
-    if (event.type === "user/message" || (event.type === "agent/inbox/spliced" && string(data.operation) === "claim")) {
+    if (event.type === "user/message" || event.type === "assistant/message" ||
+      (event.type === "agent/inbox/spliced" && string(data.operation) === "claim")) {
       const node = appendNode(event);
       if (node === null || !activeSurface.showsMessage(node.messageId, event.seq)) continue;
-      projectSurfaceNode(projected, node, { ...base, id: eventId(event) }, index, string(data.source) ?? undefined, backgroundNotice(data.notice, data.opensTurn === true));
-      continue;
-    }
-    if (event.type === "assistant/message") {
-      const node = appendNode(event);
-      if (node === null || !activeSurface.showsMessage(node.messageId, event.seq)) continue;
-      projectSurfaceNode(projected, node, { ...base, id: eventId(event) }, index);
+      projectSurfaceNode(projected, node, { ...base, id: eventId(event) }, index, data);
       continue;
     }
     if (event.type === "tool/call") {
@@ -253,15 +249,29 @@ export function projectChatEvents(
 
 type SurfaceProjectionBase = Omit<SessionEvent, "type" | "payload"> & { readonly id: string };
 
+/** 没有结束原因的旧消息不推断为正常结束。调用块优先，防止把工具前的旁白当成完整回复。 */
+function replyStopReason(reason: RuntimeJsonValue | undefined, blocks: readonly EventRecord[]): AssistantReply["stopReason"] | undefined {
+  if (blocks.some(block => block.type === "tool-call")) return "toolUse";
+  switch (reason) {
+    case "stop": case "completed": return "stop";
+    case "tool": case "tool-calls": case "tool-use": case "tool_calls": case "toolUse": return "toolUse";
+    case "length": case "max-tokens": return "length";
+    case "failed": case "error": return "error";
+    case "aborted": return "aborted";
+    default: return undefined;
+  }
+}
+
 function projectSurfaceNode(
   projected: SessionEvent[],
   node: SessionSurfaceNodeV1,
   base: SurfaceProjectionBase,
   index: EventIndex,
-  source?: string,
-  notice?: BackgroundNotice,
+  data: EventRecord,
 ): void {
   if (node.kind === "user") {
+    const source = string(data.source) ?? undefined;
+    const notice = backgroundNotice(data.notice, data.opensTurn === true);
     const fileReferences = readFileReferenceBlocks(node.content);
     const responseAnnotations = readResponseExcerptBlocks(node.content);
     projected.push({ ...base, type: "user_message", payload: {
@@ -276,12 +286,14 @@ function projectSurfaceNode(
   }
   if (node.kind !== "assistant") return;
   const request = base.llmCallId === undefined ? undefined : index.requestById.get(base.llmCallId);
-  const reasoning = contentBlocks(node.content)
+  const blocks = contentBlocks(node.content);
+  const stopReason = replyStopReason(data.finishReason, blocks);
+  const reasoning = blocks
     .filter((block) => block.type === "reasoning" && typeof block.text === "string")
     .map((block) => block.text as string)
     .join("");
   if (hasVisibleText(reasoning)) projected.push({ ...base, id: `${base.id}-thinking`, type: "thinking", payload: { title: "思考过程", content: reasoning, collapsedByDefault: true, model: request?.model, provider: request?.provider } });
-  projected.push({ ...base, type: "assistant_message", payload: { content: contentText(node.content, false), stopReason: "stop", model: request?.model ?? "default", provider: request?.provider ?? "default" } });
+  projected.push({ ...base, type: "assistant_message", payload: { content: contentText(node.content, false), ...(stopReason ? { stopReason } : {}), model: request?.model ?? "default", provider: request?.provider ?? "default" } });
 }
 
 /**

@@ -93,15 +93,25 @@ export type TurnEntries = {
 };
 
 /**
- * 没用过 `report_to_user` 的轮次拿什么当汇报：协调 Agent 取这一轮最后一段文字（还在跑时它后面接了工具就收进过程）；
- * 成员和普通会话一样，取末尾的回复。
+ * 协调 Agent 写完一次回复后可能在同一轮读到来信并继续工作。每次正常结束的回复都保留在过程外。
+ * 流式和旧消息仍用末尾文字兜底。成员和普通会话一样，只取末尾的回复。
  */
 function fallbackReports(messages: readonly MessageBlock[], coordinator: boolean, active: boolean): ReadonlySet<MessageBlock> {
-  const rest = messages.filter((message) => !isHidden(message) && message.kind !== "error" && !(message.kind === "background_notice" && message.taskKind === "plugin-edit"));
-  let end = rest.length - 1;
-  if (coordinator && !active) while (end >= 0 && rest[end]?.kind !== "assistant") end -= 1;
   const found = new Set<MessageBlock>();
-  for (let index = end; index >= 0 && rest[index]?.kind === "assistant"; index -= 1) found.add(rest[index] as MessageBlock);
+  let seekingLast = coordinator && !active;
+  let inTail = true;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!message || isHidden(message) || message.kind === "error" || (message.kind === "background_notice" && message.taskKind === "plugin-edit")) continue;
+    if (message.kind !== "assistant") {
+      if (!seekingLast) inTail = false;
+      if (!coordinator) break;
+      continue;
+    }
+    seekingLast = false;
+    if (coordinator && message.stopReason === "toolUse") inTail = false;
+    if (inTail || (coordinator && message.stopReason === "stop")) found.add(message);
+  }
   return found;
 }
 
@@ -153,7 +163,7 @@ export function turnEntries(turn: ConversationTurn, { active, coordinator, timeO
       ? { kind: "assistant", id: message.id, renderKey: key, content: message.space?.text ?? "", createdAt: message.createdAt, ...(message.runId ? { runId: message.runId } : {}), ...origin }
       : message.kind === "assistant" && fallback.has(message) ? message : null;
     if (report) {
-      items.push({ ...base, kind: "report", message: report, turn, active, writing: active && message === lastMessage, last: false, tail: false });
+      items.push({ ...base, kind: "report", message: report, turn, active, writing: active && message === lastMessage && report.stopReason !== "stop", last: false, tail: false });
     } else if (isStandalone(message)) {
       items.push({ ...base, kind: "block", message, active });
     } else {

@@ -21,6 +21,36 @@ function envelope(seq: number, type: string, data: SessionEventEnvelopeV1["data"
   return { recordKind: "event", seq, type, eventVersion: 1, criticality: "required", time: "2026-10-06T00:00:00.000Z", source: { ownerPluginId: "@actspace/core" }, data, surface, provenance: { sourceEventSeqs: [], contributorIds: [], runtimeSelectionSeq: null } };
 }
 
+describe("assistant reply boundaries", () => {
+  it("keeps completed replies distinct from tool narration and incomplete messages on replay", () => {
+    const reasons = ["stop", "completed", "tool-calls", "max-tokens", "aborted", "failed", undefined, "stop"];
+    const journal = reasons.map((reason, i) => envelope(i + 1, "assistant/message", {
+      messageId: "a" + i, turnId: "t", ...(reason ? { finishReason: reason } : {}),
+      content: [{ type: "text", text: "message " + i }, ...(i === 7 ? [{ type: "tool-call", name: "read_file", callId: "c", arguments: "{}" }] : [])],
+    }, { kind: "append" }));
+    const record = projectChatSession(snapshot(reasons.map((_, i) => "a" + i)), journal, "/w");
+    expect(record.messageBlocks.map(block => block.kind === "assistant" && block.stopReason))
+      .toEqual(["stop", "stop", "toolUse", "length", "aborted", "error", undefined, "toolUse"]);
+  });
+
+  it("marks the preceding live reply when the next step claims an in-turn notice", () => {
+    const ids = { sessionId: "s", agentRunId: "run", turnId: "turn" };
+    const adapter = new FixedRendererStreamAdapter(() => undefined, 0);
+    const store = createLiveRunStore();
+    store.start({ ...ids, state: createEmptyStreamingState(), userBlock: null, aborting: false });
+    adapter.subscribe(event => store.applyStreamEvent(event, () => undefined));
+    adapter.accept({ ...ids, kind: "assistant-delta", messageId: "a", requestId: "r1", message: "方案" });
+    expect(store.view("s").blocks[0]).not.toHaveProperty("stopReason");
+    adapter.accept({ ...ids, kind: "inbox-claimed", messageId: "m", source: "agent_message",
+      notice: { taskId: "space:m", kind: "space", title: "来信", status: "agent" } });
+    adapter.accept({ ...ids, kind: "assistant-delta", messageId: "b", requestId: "r2", message: "后续" });
+    const blocks = store.view("s").blocks;
+    expect(blocks.map(block => block.kind)).toEqual(["assistant", "background_notice", "assistant"]);
+    expect(blocks[0]).toMatchObject({ kind: "assistant", stopReason: "stop" });
+    expect(blocks[2]).not.toHaveProperty("stopReason");
+  });
+});
+
 describe("computer_use projection", () => {
   const ids = { sessionId: "s", agentRunId: "run", turnId: "turn", stepId: "step", requestId: "req", callId: "call", name: "computer_use" };
   const frame = { frameId: "F1", artifactId: "opaque_image", width: 600, height: 320, capturedAt: "2026-10-06T00:00:00Z", historical: true };

@@ -516,6 +516,7 @@ export function createMessageBlocks(events: SessionEvent[]): MessageBlock[] {
             createdAt: getDisplayTime(event.timestamp),
             model: payload.model,
             provider: payload.provider,
+            ...(payload.stopReason ? { stopReason: payload.stopReason } : {}),
             ...(usage ? { usage } : {}),
           }
         ];
