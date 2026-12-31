@@ -9,6 +9,7 @@ export interface SpaceRuntimePort {
   create(workDir: string, ownership: SessionOwnershipInput, worktree?: SessionWorktreeContext): Promise<string>;
   open(sessionId: string): Promise<SessionHandle>;
   prepare(session: SessionHandle, model: AgentModelRef | null): Promise<void> | void;
+  clearModelOverride(session: SessionHandle): Promise<(() => Promise<void>) | undefined>;
   wakeSession(sessionId: string, options: WakeSessionOptions): Promise<void>;
   wakePendingSessions(ids: Iterable<string>, options: WakeSessionOptions): Promise<void>;
   hold(sessionId: string): () => void;

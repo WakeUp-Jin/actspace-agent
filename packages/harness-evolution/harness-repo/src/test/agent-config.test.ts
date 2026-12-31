@@ -2,13 +2,27 @@ import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { homePath } from "@actspace/shared";
-import { createAgentConfig, removeAgentConfig, withMainRepoWrite } from "../agent-config.js";
+import { createAgentConfig, readAgentGuidance, updateAgentGuidance, removeAgentConfig, withMainRepoWrite } from "../agent-config.js";
 import { runGit } from "../git.js";
 import { ensureRepo, headOf } from "../repo.js";
 import { parseContextTextFile } from "@actspace/context-texts";
 import { cleanTempDirs, tempDir } from "./fixtures.js";
 
 afterEach(cleanTempDirs);
+
+it("uses committed guidance and preserves dirty and later edits", async () => {
+  const root = await tempDir();
+  const { repo } = await ensureRepo(root);
+  await createAgentConfig(root, "agt_test", "one");
+  const undo = await updateAgentGuidance(root, "agt_test", "two");
+  await updateAgentGuidance(root, "agt_test", "three");
+  await expect(undo()).rejects.toThrow("已被其他操作修改");
+  const file = join(repo, "agents/agt_test/context/system.md");
+  await writeFile(file, "draft");
+  await expect(updateAgentGuidance(root, "agt_test", "overwrite")).rejects.toThrow("未提交");
+  expect(await readFile(file, "utf8")).toBe("draft");
+  expect(await readAgentGuidance(root, "agt_test")).toBe("three");
+});
 
 it("serializes concurrent lifecycle commits and leaves unrelated staged/unstaged changes intact", async () => {
   const dataRoot = await tempDir();

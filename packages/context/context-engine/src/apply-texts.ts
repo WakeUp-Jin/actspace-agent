@@ -25,6 +25,8 @@ export function applyContextTexts(context: Context, texts?: ContextTextsView): C
   let order = Math.max(5999, ...sections.map(section => section.order)) + 1;
   for (const bundle of [...texts.snapshot().bundles].sort((a, b) => a.order - b.order)) {
     const id = `system/bundle/${bundle.name}`;
+    // A local Worker can already have a newer committed instruction than its loaded bundle.
+    if (id === "system/bundle/agent-context" && sections.some(section => section.id === id && section.owner === "actspace.space-tools")) continue;
     const detail = texts.entry(id);
     if (!detail?.finalText) continue;
     sections.push({ id, owner: "actspace.context-system", order: order++, content: texts.get(id), provenance: { contextTexts: [{ bundle: bundle.name, mode: "append" }] } });

@@ -896,7 +896,7 @@ it("RosterService.detail(id).config shows an Agent's enabled packages and own co
   expect((await roster.detail(agent.id))!.config).toEqual({ bundles: [], contextFiles: ["rules.md"] });
 }, 60_000);
 
-it("the coordinator has no subagent tools and is refused when it calls one by name; members and plain sessions keep them", async () => {
+it("the coordinator can list models but has no delegation tools and is refused when it calls one by name; members and plain sessions keep them", async () => {
   const { dataRoot, workspace } = await fixtureRoot("actspace-space-acc-subagents-");
   const seen: Seen[] = [];
   booted = await boot(dataRoot, workspace, adapterOf((_request, { text, call, toolResults }) =>
@@ -913,7 +913,8 @@ it("the coordinator has no subagent tools and is refused when it calls one by na
     await view.runs.service.waitForIdle(sessionId);
   }
   const toolsOf = (sessionId: string) => seen.find(item => item.sessionId === sessionId)!.tools;
-  const subagent = ["agent", "agent_fork", "list_subagent_models", "send_message"];
+  for (const id of [coordinator, worker, plain.sessionId]) expect(toolsOf(id)).toContain("list_subagent_models");
+  const subagent = ["agent", "agent_fork", "send_message"];
   for (const name of subagent) {
     expect(toolsOf(coordinator), name).not.toContain(name);
     expect(toolsOf(worker), name).toContain(name);
@@ -925,3 +926,52 @@ it("the coordinator has no subagent tools and is refused when it calls one by na
   const result = events.find(event => event.type === "tool/result");
   expect(result?.data).toMatchObject({ name: "agent", status: "denied" });
 }, 120_000);
+
+it("lists models, creates and reconfigures a Space member, then uses the new model for its next task", async () => {
+  const { dataRoot, workspace } = await fixtureRoot("actspace-member-edit-");
+  const seen: Seen[] = [];
+  const requests: LlmAdapterDispatchInput["request"][] = [];
+  let target: string | undefined;
+  let step = 0;
+  const script: Script = (request, { text, call }) => {
+    if (!request.tools.some(tool => tool.name === "add_member")) {
+      requests.push(request);
+      return text("收到");
+    }
+    if (step++ === 0) return call("list_subagent_models", {}, "list");
+    if (step === 2) return call("add_member", { name: "Dev", guidance: "GUIDE_BEFORE", model: WORKER_MODEL,
+      reasoning_effort: "high", workDir: "app" }, "create");
+    if (target && step === 4) return call("update_member", { agentId: target, name: "Review",
+      guidance: "GUIDE_AFTER", model: PLAIN_MODEL, reasoning_effort: "max", workDir: "." }, "edit");
+    return text("好");
+  };
+  await mkdir(join(workspace, "app"));
+  booted = await boot(dataRoot, workspace, adapterOf(script, seen), { services: { "actspace.host.models": {
+    listUsableModels: () => [WORKER_MODEL, PLAIN_MODEL].map(key => ({
+      key, label: key, reasoningEfforts: ["high", "max"], thinkingDefault: true,
+    })), subagentDefaultModel: () => null,
+  } } });
+  const { roster, spaces, view, app } = handles(booted.context);
+  const { space } = await spaces.create({ name: "Team", workDir: workspace, coordinatorModel: { model: COORDINATOR_MODEL, thinking: null } });
+  const submit = async (id: string, key: string) => {
+    await app.submitTask(id, key, key);
+    await view.runs.service.waitForIdle(id);
+  };
+  await submit(space.coordinator.sessionId, "create");
+  expect(seen.some(item => item.toolText.includes("efforts: high, max"))).toBe(true);
+  expect(seen.some(item => item.toolText.includes("Default subagent model"))).toBe(false);
+  const worker = (await spaces.get(space.id))!.members[0]!;
+  expect(worker).toBeDefined();
+  target = worker.agentId;
+  expect((await roster.get(target))?.model).toMatchObject({ model: WORKER_MODEL, thinking: "high" });
+  expect(await spaces.workerGuidance(worker.sessionId)).toBe("GUIDE_BEFORE");
+  await view.runs.configure(worker.sessionId, { model: COORDINATOR_MODEL });
+  await submit(space.coordinator.sessionId, "edit");
+  expect(await roster.get(target)).toMatchObject({ name: "Review", model: { model: PLAIN_MODEL, thinking: "max" } });
+  expect(seen.at(-1)?.text).toContain("test:plain-model · max");
+  await submit(worker.sessionId, "verify");
+  const request = requests.find(item => item.sessionId === worker.sessionId);
+  expect(request).toMatchObject({ model: PLAIN_MODEL, options: { reasoningEffort: "max" } });
+  expect(JSON.stringify(request).includes("GUIDE_AFTER")).toBe(true);
+  expect(JSON.stringify(request).includes("GUIDE_BEFORE")).toBe(false);
+}, 60_000);

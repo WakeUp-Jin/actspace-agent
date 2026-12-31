@@ -38,6 +38,7 @@ type T = (name: DraftName, variables?: ContextTextVariables) => string;
 type SpaceToolName =
   | "message_agents"
   | "add_member"
+  | "update_member"
   | "report_to_user"
   | "suggest_keep"
   | "board_read"
@@ -51,7 +52,7 @@ type ToolContext = { readonly deliveryId?: string; readonly sessionId: string; r
 
 /** What the tools reach. Optional capabilities are read when called, so a Host without them still loads the plugin. */
 export type SpaceToolPorts = {
-  readonly spaces: Pick<SpaceService, "deliver" | "sessionContext" | "addMember" | "suggestKeep"> & {
+  readonly spaces: Pick<SpaceService, "deliver" | "sessionContext" | "addMember" | "updateMember" | "suggestKeep"> & {
     readonly openServerMembers?: (spaceId: string) => ReadonlyArray<unknown>;
     readonly assertCanReceive?: (spaceId: string, agentId: string) => void;
     readonly sendFileToServer?: (input: {
@@ -140,6 +141,10 @@ export function registerSpaceTools(
       },
     });
 
+  const memberFields = {
+    agentId: { type: "string" }, name: { type: "string" }, description: { type: "string" },
+    guidance: { type: "string" }, model: { type: "string" }, reasoning_effort: { type: "string" }, workDir: { type: "string" },
+  };
   return [
     register(
       "message_agents",
@@ -156,12 +161,7 @@ export function registerSpaceTools(
     ),
     register(
       "add_member",
-      {
-        agentId: { type: "string" },
-        name: { type: "string" },
-        description: { type: "string" },
-        guidance: { type: "string" },
-      },
+      memberFields,
       [],
       async (args, { spaceId }) => {
         const input = memberInput(args, t);
@@ -181,6 +181,13 @@ export function registerSpaceTools(
         return spaces.addMember(spaceId, input);
       },
     ),
+    register("update_member", memberFields, ["agentId"], (args, { spaceId }) =>
+      spaces.updateMember(spaceId, string(args.agentId, "agentId", t).trim(), {
+        ...memberOptions(args, t),
+        ...(args.name !== undefined ? { name: string(args.name, "name", t).trim() } : {}),
+        ...(args.description !== undefined ? { description: rawString(args.description, "description", t).trim() } : {}),
+        ...(args.guidance !== undefined ? { guidance: string(args.guidance, "guidance", t) } : {}),
+      })),
     // 只在协调 Agent 自己的会话里留下这次调用：界面从参数里读正文，这里不投递、不记流水、不叫醒任何人。
     ...(REPORT_TO_USER_ENABLED ? [register("report_to_user", { text: { type: "string" } }, ["text"], async (args) => {
       string(args.text, "text", t);
@@ -499,18 +506,25 @@ function noticeView(notice: BoardNotice, info: SpaceSessionContext) {
   };
 }
 /** Models may fill unused fields with blanks. Preserve the formatting of nonblank guidance. */
+function memberOptions(args: Args, t: T) {
+  const field = (key: string) => args[key] === undefined ? "" : rawString(args[key], key, t).trim();
+  const model = field("model"), reasoningEffort = field("reasoning_effort"), workDir = field("workDir");
+  return { ...(model ? { model } : {}), ...(reasoningEffort ? { reasoningEffort } : {}), ...(workDir ? { workDir } : {}) };
+}
+
 function memberInput(args: Args, t: T): AddMemberInput {
   const field = (key: string) => (args[key] === undefined ? "" : rawString(args[key], key, t));
   const agentId = field("agentId").trim();
   const name = field("name").trim();
   const description = field("description").trim();
   const guidance = field("guidance");
-  const hasCreateFields = Boolean(name || description || guidance.trim());
+  const options = memberOptions(args, t);
+  const hasCreateFields = Boolean(name || description || guidance.trim() || Object.keys(options).length);
   if (Boolean(agentId) === hasCreateFields) throw new SpaceServiceError("INVALID_ARGUMENT", t("addMemberMode"));
   if (agentId) return { addedBy: "coordinator", agentId };
   return {
     addedBy: "coordinator",
-    create: { name: string(name, "name", t), description, guidance: string(guidance, "guidance", t) },
+    create: { ...options, name: string(name, "name", t), description, guidance: string(guidance, "guidance", t) },
   };
 }
 function string(value: RuntimeJsonValue | undefined, key: string, t: T): string {

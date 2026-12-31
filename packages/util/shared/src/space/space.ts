@@ -196,7 +196,13 @@ export type SpacePatch = {
 export type NewLocalAgentInput = Pick<AgentCreateInput, "name" | "description" | "avatar"> & {
   readonly guidance: string;
   /** 不给就和协调 Agent 用同一个。 */
-  readonly model?: AgentModelRef | null;
+  readonly model?: AgentModelRef | string | null;
+  readonly reasoningEffort?: string;
+  readonly workDir?: string;
+};
+
+export type UpdateMemberInput = Partial<Pick<NewLocalAgentInput, "name" | "description" | "guidance" | "reasoningEffort" | "workDir">> & {
+  readonly model?: string;
 };
 
 export type AddMemberInput =
@@ -263,7 +269,7 @@ export type SpaceSessionContext = {
   readonly archived: boolean;
   /** 这条会话自己；协调 Agent 没有 agentId。 */
   readonly self: { readonly agentId?: string; readonly name: string };
-  readonly members: readonly { readonly agentId: string; readonly name: string; readonly description: string; readonly local: boolean }[];
+  readonly members: readonly { readonly agentId: string; readonly name: string; readonly description: string; readonly local: boolean; readonly model?: AgentModelRef | null }[];
   /** The Worker's own git worktree, when it has one; tool-space tells the model about it. */
   readonly worktree?: SpaceMemberWorktree;
   readonly version: number;
@@ -282,6 +288,7 @@ export interface SpaceService {
   get(spaceId: string): Promise<SpaceDetail | null>;
   create(input: SpaceCreateInput): Promise<SpaceDetail>;
   update(spaceId: string, patch: SpacePatch): Promise<SpaceRecord>;
+  updateMember(spaceId: string, agentId: string, patch: UpdateMemberInput): Promise<{ agent: AgentRecord; workDir: string }>;
   addMember(spaceId: string, input: AddMemberInput): Promise<AddMemberResult>;
   removeMember(spaceId: string, agentId: string): Promise<void>;
   previewArchive(spaceId: string): Promise<SpaceArchivePreview>;

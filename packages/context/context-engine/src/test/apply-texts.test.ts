@@ -61,6 +61,17 @@ it("two Harnesses with different context files each send their own text; the Hos
   expect(await system(harnesses.get("agt_worker")!)).not.toContain("Main extra");
   expect(await system(host)).toContain("Main extra");
 });
+it("uses the current Space guidance once when the loaded agent bundle still has an older copy", () => {
+  const texts = setup();
+  const id = "system/bundle/agent-context";
+  texts.registerBundles([{ name: "agent-context", order: 0, files: [
+    { entryId: id, path: "context/system.md", mode: "append", text: "Old" },
+  ] }]);
+  const ctx = fixture();
+  const system = { ...ctx.content.system, sections: [{ id, owner: "actspace.space-tools", order: 6000, content: "New" }] };
+  const result = applyContextTexts({ ...ctx, content: { ...ctx.content, system } }, texts);
+  expect(result.content.system.sections.map(section => section.content)).toEqual(["New"]);
+});
 it("replaces only rule bodies, keeps wrappers and unknown sections, removes empty sections and appends bundle system text last", () => {
   const texts = setup();
   texts.registerBundles([{ name: "bundle", order: 0, files: [

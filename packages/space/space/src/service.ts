@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { createAgentConfig } from "@actspace/harness-repo";
+import { editLocalMember, memberDirectory, memberModel } from "./member-edit.js";
+import { createAgentConfig, onMainAdvance, readAgentGuidance } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
 import { isDeepStrictEqual } from "node:util";
 import type { createConnections } from "@actspace/connections";
@@ -14,6 +15,8 @@ import {
   SpaceServiceError,
   type ContextTextGetter,
   type AddMemberInput,
+  type UpdateMemberInput,
+  type UsableModelSummary,
   type AgentRecord,
   type RosterService,
   type SpaceBoardService,
@@ -74,6 +77,7 @@ export interface SpaceOptions {
   readonly roster: RosterService;
   readonly board: SpaceBoardService;
   readonly runtime: () => SpaceRuntimePort;
+  readonly models?: () => readonly UsableModelSummary[];
   /** 创建时未选目录或重置目录时，使用 Host 的默认工作区。 */
   readonly defaultWorkDir?: string;
   readonly subscriptions?: () =>
@@ -132,11 +136,14 @@ export class SpaceManager implements SpaceService {
   readonly #waitingKey = new Map<string, string>();
   readonly #approvalNotified = new Map<string, string>();
   readonly #ready: Promise<void>;
+  readonly #guidance = new Map<string, Promise<string | undefined>>();
+  readonly #removeGuidanceWatch: () => void;
   readonly #removeRoster: () => void;
   #started?: Promise<void>;
   #closed = false;
   #detach?: () => void;
   constructor(private readonly options: SpaceOptions) {
+    this.#removeGuidanceWatch = onMainAdvance(options.dataRoot, () => this.#guidance.clear());
     this.#ready = this.#load();
     this.#removeRoster = options.roster.observe((change) => {
       if (change.type === "removed") {
@@ -404,19 +411,29 @@ export class SpaceManager implements SpaceService {
       return state.record;
     });
   }
+  updateMember(id: string, agentId: string, patch: UpdateMemberInput) {
+    return this.#mutate(id, async state => {
+      this.#active(state);
+      const member = state.record.members.find(m => m.agentId === agentId && m.location === "local");
+      if (!member) throw new SpaceServiceError("NOT_MEMBER", "这个 Space 里没有该本机成员。");
+      return editLocalMember(this.options, id, this.#workDir(state.record.workDir), member, patch);
+    });
+  }
   addMember(id: string, input: AddMemberInput) {
     return this.#mutate(id, async (state) => {
       this.#active(state);
       let agent: AgentRecord;
       if ("create" in input && typeof input.create.guidance !== "string")
         throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("guidanceRequired"));
+      const directory = "create" in input && input.create.workDir !== undefined
+        ? await memberDirectory(this.#workDir(state.record.workDir), input.create.workDir) : undefined;
       if ("agentId" in input) agent = await this.#globalAgent(input.agentId);
       else
         agent = await this.options.roster.create({
           name: input.create.name,
           description: input.create.description,
           avatar: input.create.avatar,
-          model: input.create.model ?? state.record.coordinator.model,
+          model: await memberModel(this.options, input.create, state.record.coordinator.model),
           scope: { space: id },
           origin: "coordinator",
         });
@@ -437,9 +454,9 @@ export class SpaceManager implements SpaceService {
         }
         const worker = await this.#createWorker(
           id,
-          this.#workDir(state.record.workDir),
+          directory ?? this.#workDir(state.record.workDir),
           agent.id,
-          state.record.members.filter((m) => m.location === "local").length === 0,
+          directory !== undefined || !state.record.members.some(m => m.location === "local"),
           state.record.memberPermission ?? DEFAULT_MEMBER_PERMISSION,
         );
         sessionId = worker.sessionId;
@@ -846,6 +863,22 @@ export class SpaceManager implements SpaceService {
       };
     return { ok: true };
   }
+  /** One committed blob per active local member on first use after a Harness change. */
+  workerGuidance(sessionId: string): Promise<string | undefined> {
+    const context = this.#contexts.get(sessionId);
+    const agent = context?.self.agentId && this.#agents.get(context.self.agentId);
+    if (!agent || agent.scope === "global" || !("space" in agent.scope) || agent.scope.space !== context?.spaceId)
+      return Promise.resolve(undefined);
+    let pending = this.#guidance.get(agent.id);
+    if (!pending) {
+      pending = readAgentGuidance(this.options.dataRoot, agent.id).catch(error => {
+        this.options.onError?.(error);
+        return undefined;
+      });
+      this.#guidance.set(agent.id, pending);
+    }
+    return pending;
+  }
   sessionContext(id: string): SpaceSessionContext | undefined {
     return this.#contexts.get(id);
   }
@@ -1047,7 +1080,7 @@ export class SpaceManager implements SpaceService {
     );
   }
   /**
-   * Create a Worker session. The first Worker of a Space uses the Space directory; the second and later ones of a git-repo
+   * Create a Worker session. An explicit directory is used as-is. Otherwise the first Worker of a Space uses the Space directory; the second and later ones of a git-repo
    * directory each get their own worktree, so several Agents never edit one checkout at once. No Host capability, a
    * directory that is not a repository, or a git refusal all fall back to the shared directory with one log line.
    */
@@ -1055,7 +1088,7 @@ export class SpaceManager implements SpaceService {
     spaceId: string,
     workDir: string,
     agentId: string,
-    first: boolean,
+    useProvidedDirectory: boolean,
     permission: PermissionMode,
   ): Promise<{ sessionId: string; worktree?: SpaceMemberWorktree; undo: () => Promise<void> }> {
     const ownership = { agentId, space: { spaceId, role: "worker" as const } };
@@ -1073,7 +1106,7 @@ export class SpaceManager implements SpaceService {
       }
       return sessionId;
     };
-    if (first) return { sessionId: await create(workDir), undo: nothing };
+    if (useProvidedDirectory) return { sessionId: await create(workDir), undo: nothing };
     const port = this.options.worktrees?.();
     if (!port) {
       this.options.onNote?.(
@@ -1183,7 +1216,8 @@ export class SpaceManager implements SpaceService {
             ...(agentId ? { agentId } : {}),
             name: agentId ? (this.#agents.get(agentId)?.name ?? agentId) : "协调 Agent",
           }),
-          members,
+          members: agentId ? members : Object.freeze(members.map(m => m.local
+            ? Object.freeze({ ...m, model: this.#agents.get(m.agentId)?.model ?? null }) : m)),
           version: state.version,
         }),
       );
@@ -1761,6 +1795,8 @@ export class SpaceManager implements SpaceService {
     this.#closed = true;
     this.#detach?.();
     this.#removeRoster();
+    this.#removeGuidanceWatch();
+    this.#guidance.clear();
     await this.ready();
     for (const id of this.#timers.keys()) this.#clearTimer(id);
     await Promise.allSettled(this.#queues.values());

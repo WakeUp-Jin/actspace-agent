@@ -272,13 +272,13 @@ describe("main Agent tools from run-time members", () => {
 });
 
 describe("main Agent form by Space role", () => {
-  const delegation = ["agent", "agent_claude_code", "agent_codex", "agent_fork", "list_subagent_models", "send_message"];
+  const delegation = ["agent", "agent_claude_code", "agent_codex", "agent_fork", "send_message"];
   const names = (viewer: Parameters<typeof mainAgentFormFor>[1]) => mainAgentFormFor(MAIN_AGENT_FORM, viewer, true).members.flatMap(member => member.toolNames);
 
-  it("takes every subagent tool, external engines included, from the Space coordinator and keeps the shared task tools", () => {
+  it("keeps the model list and shared task tools but removes all delegation tools", () => {
     const coordinator = names({ kind: "coordinator", spaceId: "spc_a" });
     expect(names({ kind: "ordinary" }).filter(name => !coordinator.includes(name)).sort()).toEqual(delegation);
-    expect(coordinator).toEqual(expect.arrayContaining(["task_list", "task_output", "task_stop", "read_file", "bash"]));
+    expect(coordinator).toEqual(expect.arrayContaining(["list_subagent_models", "task_list", "task_output", "task_stop", "read_file", "bash"]));
   });
 
   it("leaves ordinary sessions, members and delegated sessions with the whole form", () => {

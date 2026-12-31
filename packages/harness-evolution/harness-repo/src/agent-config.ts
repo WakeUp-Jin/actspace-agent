@@ -1,4 +1,4 @@
-import { recordMainHead, verifyMain, withMainRepoWrite } from "./main-head.js";
+import { recordedMainHead, recordMainHead, verifyMain, withMainRepoWrite } from "./main-head.js";
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homePath, type AgentRecord, type SpaceRecord } from "@actspace/shared";
@@ -25,6 +25,41 @@ export function createAgentConfig(dataRoot: string, agentId: string, guidance: s
     await writeFile(join(repo, files[1]!), guidanceText(guidance), { flag: "wx", mode: 0o600 });
     await commitPaths(dataRoot, repo, files, `新增 Agent 配置：${agentId}`);
   });
+}
+
+/** Read the committed instructions, never an unreviewed working copy. */
+export async function readAgentGuidance(dataRoot: string, agentId: string): Promise<string | undefined> {
+  assertWorkerId(agentId);
+  const head = await recordedMainHead(dataRoot);
+  if (!/^[a-f0-9]{40,64}$/.test(head)) return;
+  const { stdout } = await runGit(harnessPaths(dataRoot).repo,
+    ["cat-file", "blob", `${head}:${agentDir(agentId)}/context/system.md`], { okCodes: [128] });
+  if (!stdout) return;
+  const file = parseContextTextFile(stdout);
+  if (file.mode === "append") return file.text;
+}
+
+/** Replace only a clean, tracked Worker guidance file. Undo refuses to overwrite a later edit. */
+export function updateAgentGuidance(dataRoot: string, agentId: string, guidance: string) {
+  assertWorkerId(agentId);
+  const path = `${agentDir(agentId)}/context/system.md`;
+  const replace = (next: string, expected?: string) => withMainRepoWrite(dataRoot, async () => {
+    const { repo } = harnessPaths(dataRoot);
+    await verifyMain(dataRoot, false);
+    if (!await regularPath(repo, path) || (await runGit(repo, ["status", "--porcelain", "--", path])).stdout)
+      throw new Error("工作指引不存在或有未提交的修改。");
+    await runGit(repo, ["ls-files", "--error-unmatch", "--", path]);
+    const file = join(repo, path);
+    const prior = await readFile(file, "utf8");
+    if (expected !== undefined && prior !== expected) throw new Error("工作指引已被其他操作修改。");
+    if (prior !== next) {
+      await writeFile(file, next);
+      await commitPaths(dataRoot, repo, [path], `更新 Agent 工作指引：${agentId}`);
+    }
+    return prior;
+  });
+  const next = guidanceText(guidance);
+  return replace(next).then(prior => async () => { await replace(prior, next); });
 }
 
 /** Deleting an identity also commits its configuration deletion; other paths and index entries stay intact. */

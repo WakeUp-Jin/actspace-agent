@@ -23,7 +23,7 @@ describe("Space tools lifecycle and session boundaries", () => {
       expect(text).toContain("不用任务名或 bug 名");
     }
   });
-  it("sends the coordinator to members for investigations and never to subagent tools", () => {
+  it("sends the coordinator to members for investigations and never to subagent delegation tools", () => {
     expect(DRAFTS.coordinator).not.toMatch(/agent_fork|agent_preset|临时子智能体|改派给子智能体/);
     expect(DRAFTS.coordinator).toContain("即使用户把执行者叫作“子智能体”");
     expect(DRAFTS.coordinator).toContain("小的查找自己做");
@@ -84,9 +84,9 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(changed[1].supplements?.[0].text).not.toContain("Changed");
     await f.dispose();
   });
-  it("rejects Worker add_member and suggest_keep calls with an explicit reason, even through captured executors", async () => {
+  it("rejects Worker member management calls with an explicit reason, even through captured executors", async () => {
     const f = setup(headers);
-    for (const name of ["add_member", "suggest_keep"]) {
+    for (const name of ["add_member", "update_member", "suggest_keep"]) {
       const result = await f.tools.registry
         .capture(name)
         .executor.execute({ agentId: "agt_worker", text: "done" }, { sessionId: "member" } as never);
@@ -97,6 +97,17 @@ describe("Space tools lifecycle and session boundaries", () => {
     }
     expect(f.spaces.addMember).not.toHaveBeenCalled();
     expect(f.spaces.suggestKeep).not.toHaveBeenCalled();
+    await f.dispose();
+  });
+  it("passes member settings and preserves omitted fields on edits", async () => {
+    const f = setup(headers);
+    const options = { model: "test:one", reasoning_effort: "high", workDir: "app" };
+    expect(await f.call("add_member", { name: "Dev", guidance: "Build", ...options }, "lead")).toMatchObject({ status: "completed" });
+    expect(f.spaces.addMember).toHaveBeenCalledWith("spc_a", { addedBy: "coordinator", create: {
+      name: "Dev", description: "", guidance: "Build", model: "test:one", reasoningEffort: "high", workDir: "app",
+    } });
+    expect(await f.call("update_member", { agentId: "agt_worker", description: "" }, "lead")).toMatchObject({ status: "completed" });
+    expect(f.spaces.updateMember).toHaveBeenCalledWith("spc_a", "agt_worker", { description: "" });
     await f.dispose();
   });
   it("report_to_user is switched off: not registered, not offered, and the coordinator is told its last reply is the report", async () => {
@@ -192,6 +203,7 @@ describe("Space tools lifecycle and session boundaries", () => {
     { agentId: "agt_test", name: "Tester", guidance: "Test carefully" },
     { agentId: "agt_test", guidance: "Test carefully" },
     { agentId: "agt_test", description: "Tester" },
+    { agentId: "agt_main", model: "test:one" },
     { agentId: 123, name: "Tester", guidance: "Test carefully" },
   ])("rejects incomplete or conflicting add_member arguments without adding a member: %j", async (args) => {
     const f = setup(headers);

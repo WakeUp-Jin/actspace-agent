@@ -81,7 +81,7 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}, c
   };
   return { session: session as unknown as SessionHandle, events, reads, raw: session };
 }
-export async function fixture(options: Partial<Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board" | "defaultWorkDir" | "connections">> = {}) {
+export async function fixture(options: Partial<Pick<SpaceOptions, "models" | "subscriptions" | "worktrees" | "onNote" | "board" | "defaultWorkDir" | "connections">> = {}) {
   const root = await mkdtemp(join(tmpdir(), "space-e-"));
   cleanup.push(() => rm(root, { force: true, recursive: true }));
   // Like the roster plugin: promote asks the live Space service about the Agent's Space.
@@ -109,6 +109,7 @@ export async function fixture(options: Partial<Pick<SpaceOptions, "subscriptions
       if (cold.delete(id)) opened.push(id);
       return handles.get(id)!.session;
     }),
+    clearModelOverride: vi.fn(async () => undefined),
     prepare: vi.fn((session, model) => {
       models.set(session.header.sessionId, model);
     }),

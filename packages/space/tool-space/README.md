@@ -2,7 +2,7 @@
 
 Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角色分发：
 
-- 协调 Agent：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
+- 协调 Agent：`message_agents`、`add_member`、`update_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
 - Worker：`message_agents`、`board_read`、`board_update`。
 - `session_history`：只给有非默认所属 Agent 的会话（Space 的 Worker、非 Space 的 Agent 直聊），缺省和 `agt_main` 都没有。普通会话长成 Agent 时，从下一轮开始提供。
 
@@ -19,11 +19,13 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 ## 协调 Agent 加成员和派活
 
-协调 Agent 没有子智能体工具（`agent-factory` 按角色不给它登记子智能体插件的工具，不在本插件里做）。小的查找它自己做，大的调查和需要交付结果的工作通过 `assign_task` 派给 Space 成员。加成员失败时提示协调 Agent 修正参数或向用户报告原因。
+协调 Agent 复用子智能体插件的 `list_subagent_models` 查看可用模型键和推理档位。`agent-factory` 仍然禁止它直接创建或联系子智能体。小的查找它自己做，大的调查和需要交付结果的工作通过 `assign_task` 派给 Space 成员。加成员失败时提示协调 Agent 修正参数或向用户报告原因。
 
 协调 Agent 的提示词要求它在同一轮派完当前能开工的任务，说明分工后结束本轮。成员独立工作，用户可以继续与协调 Agent 对话。收到结果通知后，协调 Agent 核对交付，再安排依赖这份结果的任务。比如修复后再派验收，派验收时写清改动位置和验收标准。
 
-`add_member` 拉入全局 Agent 时只填 `agentId`，新建局部成员时填 `name` 和 `guidance`，`description` 可选。空白字符串按未填处理，非空的工作指引保留原有排版。两组参数都有非空值、必填项缺失或字段类型错误时返回 `INVALID_ARGUMENT`，不会调用成员服务。
+`add_member` 拉入全局 Agent 时只填 `agentId`，新建局部成员时填 `name` 和 `guidance`，`description`、`model`、`reasoning_effort` 和 `workDir` 可选。空白字符串按未填处理，非空的工作指引保留原有排版。两组参数都有非空值、必填项缺失或字段类型错误时返回 `INVALID_ARGUMENT`，不会调用成员服务。
+
+`update_member` 接受 `agentId` 和要改的字段。可改名字、专长、工作指引、模型、推理档位或工作目录。工具只修改当前 Space 的本机局部成员。目录范围、工作树限制、模型生效时机和指引写入方式见[协调 Agent 规范](../../../docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md)。
 
 ## 汇报和消息详情
 

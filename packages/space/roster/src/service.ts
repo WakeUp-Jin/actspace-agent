@@ -133,12 +133,23 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
     });
   }
 
-  async update(agentId: string, patch: AgentPatch, revision?: string): Promise<AgentRecord> {
+  updateLocal(agentId: string, spaceId: string, patch: Pick<AgentPatch, "name" | "description" | "model">, apply: () => Promise<void>) {
+    return this.#update(agentId, patch, undefined, { spaceId, apply });
+  }
+
+  update(agentId: string, patch: AgentPatch, revision?: string) {
+    return this.#update(agentId, patch, revision);
+  }
+
+  async #update(agentId: string, patch: AgentPatch, revision?: string,
+    local?: { spaceId: string; apply: () => Promise<void> }): Promise<AgentRecord> {
     const snapshot = { ...patch,
       ...(patch.model ? { model: { ...patch.model } } : {}),
       ...(patch.engineModel && typeof patch.engineModel === "object" && !Array.isArray(patch.engineModel) ? { engineModel: { ...patch.engineModel } } : {}) };
     const prepare = () => {
       const prior = this.#require(agentId);
+      if (local && (prior.scope === "global" || !("space" in prior.scope) || prior.scope.space !== local.spaceId))
+        throw new SpaceServiceError("INVALID_ARGUMENT", "只能修改本 Space 的局部成员。");
       if (prior.origin === "server") assertMutable(prior);
       this.#check(snapshot.model);
       if (agentId === DEFAULT_AGENT_ID && snapshot.engineModel !== undefined) assertMutable(prior);
@@ -159,6 +170,7 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
     }
     return this.#mutate(async () => {
       const next = prepare(); // Merge with the latest record after waiting.
+      await local?.apply();
       await writeAgent(this.options.dataRoot, next);
       this.#agents.set(agentId, next);
       const result = this.#view(next);

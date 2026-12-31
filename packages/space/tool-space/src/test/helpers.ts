@@ -203,6 +203,7 @@ export function setup(
     sessionContext: (id: string) => infos[id],
     syncInstructions: vi.fn(async () => undefined),
     deliver: vi.fn(async (): Promise<{ messageId: string }> => ({ messageId: "sent" })) as ReturnType<typeof vi.fn>,
+    updateMember: vi.fn(async () => ({ updated: true })),
     addMember: vi.fn(async () => ({ added: true })),
     suggestKeep: vi.fn(async () => true),
     openServerMembers: vi.fn(() => options.serverMembers ?? []),

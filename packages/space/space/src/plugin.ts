@@ -11,7 +11,7 @@ import {
   ACTSPACE_SERVICE_IDS,
   type CordisContext,
 } from "@actspace/cordis-adapter";
-import { ROSTER_SERVICE } from "@actspace/roster";
+import { ROSTER_MODELS_VIEW, ROSTER_SERVICE } from "@actspace/roster";
 import { SPACE_BOARD_SERVICE } from "@actspace/space-board";
 import {
   homePath,
@@ -83,6 +83,16 @@ export async function apply(ctx: CordisContext): Promise<void> {
             : {}),
         });
       },
+      clearModelOverride: async session => {
+        const prior = sessions.snapshot(session).modelSelection;
+        if (!prior) return;
+        const set = async (selection: typeof prior | null) => {
+          await session.append(coreEvent("session/model-set", { selection }));
+          await session.flush();
+        };
+        await set(null);
+        return () => set(prior);
+      },
       wakeSession: (id, options) => runs.service.wakeSession(id, options),
       wakePendingSessions: (ids, options) => runs.service.wakePendingSessions(ids, options),
       hold: (id) => runs.service.hold(id),
@@ -108,6 +118,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
     board,
     runtime,
     defaultWorkDir: host.workspaceRoot,
+    models: () => getService(ctx, ROSTER_MODELS_VIEW)?.listUsableModels() ?? [],
     getText: (id, variables) => texts.get(id, variables),
     textsForSession: sessionId => requireService(ctx, SPACE_TEXTS_RUNTIME_VIEW, "Space delivery").contextTextsForSession(sessionId),
     subscriptions: () => getService(ctx, SPACE_SUBSCRIPTION_VIEW),

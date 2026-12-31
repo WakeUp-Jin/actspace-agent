@@ -323,7 +323,9 @@ export class SubagentManager implements SubagentHostPort {
     const models = port.listUsableModels();
     const setting = port.subagentDefaultModel();
     const parent = this.options.parentConfiguration(caller.rootId).model;
-    const lines = [setting && models.some(model => model.key === setting)
+    const lines = [caller.root.header.space?.role === "coordinator"
+      ? "New Space members inherit the coordinator model unless specified."
+      : setting && models.some(model => model.key === setting)
       ? `Default subagent model: ${setting}`
       : `Default subagent model: follows your current model${parent ? ` (${parent})` : ""}`];
     for (const model of models) {
