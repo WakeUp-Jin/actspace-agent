@@ -31,6 +31,7 @@ export const manifest = defineBuiltinPluginManifest({
     tools: [
       "message_agents",
       "add_member",
+      "update_member",
       ...(REPORT_TO_USER_ENABLED ? ["report_to_user"] : []),
       "suggest_keep",
       "board_read",

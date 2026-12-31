@@ -46,7 +46,7 @@ export function watchRoster(roster: Pick<RosterService, "list" | "observe">): Ro
  */
 export function createSpaceSource(
   service: ToolSpaceService,
-  spaces: Pick<SpaceService, "sessionContext">,
+  spaces: Pick<SpaceService, "sessionContext"> & { workerGuidance?(sessionId: string): Promise<string | undefined> },
   board: Pick<SpaceBoardService, "read" | "noticeDigest">,
   roster: Pick<RosterWatch, "version" | "agents">,
   getText?: ContextTextGetter,
@@ -132,6 +132,10 @@ export function createSpaceSource(
       const sections: SystemSection[] = [
         { id, owner: TOOL_SPACE_PLUGIN_ID, order: 4900, content: resolveText(info.role, {}, getText), entry: { id: textId(info.role) } },
       ];
+      if (info.role === "worker") {
+        const guidance = await spaces.workerGuidance?.(context.request.sessionId);
+        if (guidance) sections.push({ id: "system/bundle/agent-context", owner: TOOL_SPACE_PLUGIN_ID, order: 6000, content: guidance });
+      }
       // The path holds only the Space id, so this section is the same on every request of the session.
       if (info.role === "coordinator" && info.instructionsPath !== undefined) {
         const variables = { path: info.instructionsPath };

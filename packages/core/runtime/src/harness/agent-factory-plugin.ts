@@ -118,18 +118,19 @@ export function coordinatorInstructionsPath(
 }
 
 const REMOTE_HAND_PLUGIN_ID = "actspace.tool-remote-hand";
-/** The plugins whose tools start or message subagents. */
-const SUBAGENT_PLUGIN_IDS: ReadonlySet<string> = new Set(["actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code"]);
-
-/**
- * The part of the form a main Session gets for its Space role. The coordinator has no subagent tools (it dispatches to
- * Space members); leaving them out of its scope removes them from the model's tool list and refuses calls by name.
- * Background task tools are a different plugin and stay.
- */
+/** Coordinators dispatch only to Space members. Keep the shared read-only model picker. */
 export function mainAgentFormFor(form: AgentForm, viewer: RemoteHandViewer, remoteHandVisible: boolean): AgentForm {
-  const members = form.members.filter(member =>
-    (remoteHandVisible || member.id !== REMOTE_HAND_PLUGIN_ID) && (viewer.kind !== "coordinator" || !SUBAGENT_PLUGIN_IDS.has(member.id)));
-  return members.length === form.members.length ? form : { ...form, members };
+  const members = form.members.flatMap(member => {
+    if (!remoteHandVisible && member.id === REMOTE_HAND_PLUGIN_ID) return [];
+    if (viewer.kind === "coordinator") {
+      if (member.id === "actspace.subagent-codex" || member.id === "actspace.subagent-claude-code") return [];
+      if (member.id === "actspace.subagent-tools")
+        return [{ ...member, toolNames: member.toolNames.filter(name => name === "list_subagent_models") }];
+    }
+    return [member];
+  });
+  if (members.length === form.members.length && members.every((item, i) => item === form.members[i])) return form;
+  return { ...form, members };
 }
 
 export type MainToolVisibility = {

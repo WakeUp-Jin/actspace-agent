@@ -23,6 +23,7 @@ export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = 
   coordinator: Object.freeze([
     "message_agents",
     "add_member",
+    "update_member",
     ...(REPORT_TO_USER_ENABLED ? ["report_to_user"] : []),
     "suggest_keep",
     "board_read",
@@ -39,6 +40,7 @@ export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = 
 /** 只有协调 Agent 能用的工具：Worker 直接调用执行器也会被拒绝。 */
 export const COORDINATOR_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "add_member",
+  "update_member",
   "report_to_user",
   "suggest_keep",
   "assign_task",

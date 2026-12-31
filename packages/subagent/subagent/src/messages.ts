@@ -64,7 +64,7 @@ export const SEND_MESSAGE_DESCRIPTION = [
 ].join("\n");
 export const SEND_MESSAGE_PARAMETERS = Object.freeze({ agent_id: "The recipient: the agent id of a running subagent you started, or your parent's id." });
 
-export const LIST_SUBAGENT_MODELS_DESCRIPTION = "List the models a subagent can use, with their reasoning efforts. Call it before choosing a model or reasoning effort for agent or agent_fork.";
+export const LIST_SUBAGENT_MODELS_DESCRIPTION = "List usable models and reasoning efforts for subagents and local Space members. Space members inherit the coordinator model on creation unless specified.";
 
 type StartedText = { readonly agentId: string; readonly description: string; readonly transcriptPath: string; readonly forked?: boolean; readonly external?: string; readonly logMissing?: boolean };
 

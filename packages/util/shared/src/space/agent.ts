@@ -193,6 +193,9 @@ export interface RosterService {
   detail(agentId: string): Promise<AgentDetail | null>;
   create(input: AgentCreateInput): Promise<AgentRecord>;
   update(agentId: string, patch: AgentPatch): Promise<AgentRecord>;
+  /** 在名册写队列中核对局部归属，避免更新中途被提升成全局成员。 */
+  updateLocal(agentId: string, spaceId: string, patch: Pick<AgentPatch, "name" | "description" | "model">,
+    apply: () => Promise<void>): Promise<AgentRecord>;
   /** 「留下」：scope 改成 global，记 `promotedAt`；`name` 给用户确认名字时改。 */
   promote(agentId: string, options?: { readonly name?: string }): Promise<AgentRecord>;
   /** 删除前的影响预览：在哪些 Space、名下几条会话。不存在抛 NOT_FOUND。 */

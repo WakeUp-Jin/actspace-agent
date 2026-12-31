@@ -26,6 +26,14 @@ function port(result?: (index: number) => HostWorktreeCreateResult) {
 }
 
 describe("Space Worker worktree isolation", () => {
+  it("rejects moving a local member out of a managed worktree", async () => {
+    const worktrees = port();
+    const f = await fixture({ worktrees: () => worktrees });
+    const { agent } = await f.service.addMember(f.detail.space.id, { addedBy: "coordinator", create: { name: "Dev", guidance: "Build" } });
+    await expect(f.service.updateMember(f.detail.space.id, agent.id, { workDir: "/work" })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.runtime.workspace).not.toHaveBeenCalled();
+  });
+
   it("gives the first Worker the Space directory and the second and later ones their own worktree; the coordinator keeps the directory", async () => {
     const worktrees = port();
     const f = await fixture({ worktrees: () => worktrees });

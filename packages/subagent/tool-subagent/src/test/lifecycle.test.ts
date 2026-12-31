@@ -21,6 +21,13 @@ function setup() {
 }
 
 describe("subagent tools plugin lifecycle", () => {
+  it.each(["agent", "agent_fork"])("forwards the requested model and effort from %s", async name => {
+    const { run, calls, cleanup } = setup();
+    await run(name, { description: "review", prompt: "Review", model: "conn/deep", reasoning_effort: "high" });
+    expect(calls[0]).toMatchObject({ input: { model: "conn/deep", reasoningEffort: "high" } });
+    await cleanup();
+  });
+
   it("declares the Entry and the injects it consumes", () => {
     const behavior = manifest.behaviors[0];
     expect(behavior.entryId).toBe("subagent-tools");

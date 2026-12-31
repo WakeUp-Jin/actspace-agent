@@ -74,7 +74,7 @@ space: { spaceId, role: "coordinator" | "worker" }
 - 有这个字段的会话不出现在普通的会话列表里，只在 Space 里显示。
 - 协调 Agent 和首位本地 Worker 使用 Space 的 `workDir`。其他本地 Worker 可能使用自己的工作树。
 - 一个 Worker Agent 在一个 Space 里只有一条（A23），太长了走现有的压缩。它进别的 Space，是另一条新的（A21）；可以同时在几个 Space 里干活（A22）。
-- **工作目录共享**。创建后续本机 Worker 时才尝试创建工作树，按成员次序判断，无需等待成员实际写文件。远程成员不计入本地次序。Host 缺端口、不是 Git 仓库或创建失败时仍共用原目录。验收隔离要核对成员的 `worktree` 和实际运行目录。
+- **工作目录共享**。没有显式指定成员目录时，创建后续本机 Worker 才尝试创建工作树，按成员次序判断，无需等待成员实际写文件。远程成员不计入本地次序。Host 缺端口、不是 Git 仓库或创建失败时仍共用原目录。验收隔离要核对成员的 `worktree` 和实际运行目录。
 
 ## 4. 协调 Agent 由什么组成
 
@@ -84,7 +84,7 @@ space: { spaceId, role: "coordinator" | "worker" }
 
 | 角色 | 这个插件做什么 |
 | --- | --- |
-| 协调 Agent（`role: coordinator`） | 加一段系统提示（见下）；提供全部 Space 工具；没有子智能体工具 |
+| 协调 Agent（`role: coordinator`） | 提供协调角色提示、全部 Space 工具和模型列表，禁用子智能体委派 |
 | Worker Agent（`role: worker`） | 加一小段系统提示（你在一个 Space 里、怎么发消息、怎么更新自己的任务）；只提供成员该有的工具 |
 | 不在 Space 里的会话 | 不提供 Space 工具。`session_history` 单独按[会话归属](agent-space-V1-02-Agent与名册.md)提供 |
 
@@ -115,6 +115,8 @@ A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读
 | `board_update` | 所有成员 | Worker Agent 改自己那条任务的状态，协调 Agent 能改任何一条（含改派和取消）；所有人都能发通知；撤回通知时 Worker Agent 只能撤自己发的，协调 Agent 能撤任何一条 | V1-05 |
 | `assign_task` | 协调 Agent | 派活：在看板上记一条任务，并给对方发消息 | V1-05 |
 | `add_member` | 协调 Agent | 从名册拉一个 Worker Agent，或者新建一个局部的 | 第 5 节 |
+| `update_member` | 协调 Agent | 按成员 ID 修改本 Space 的局部成员 | 第 5 节 |
+| `list_subagent_models` | 协调 Agent 和普通主会话等 | 查询可用模型和推理档位 | 子智能体插件 |
 | `report_to_user`（关着） | 协调 Agent | 向用户汇报。`text` 按正文显示给用户，它说的其他话在界面上算过程。见下 | [消息流](front-space-消息流收敛.md) |
 | `suggest_keep` | 协调 Agent | 向用户提议留下某个局部 Worker Agent | 第 6 节 |
 | `reply_external`、`propose_subscription` | 协调 Agent | 回复外部来的事件、提议加一条订阅。也由这个插件注册 | V1-06 |
@@ -124,7 +126,7 @@ A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读
 
 名字要避开现有的 `send_message`：那是给子智能体用的，只能在父子之间发。Space 的 Worker Agent 仍然可以开子智能体，两个工具会同时存在。
 
-**协调 Agent 没有子智能体工具。** `agent`、`agent_fork`、`send_message`、`list_subagent_models` 和插件提供的 `agent_codex`、`agent_claude_code` 都不在它的工具清单里，按名字调用也会被拒绝。它和成员共同的后台任务工具 `task_list`、`task_output`、`task_stop` 保留。`agent-factory` 建主 Agent 时按 Space 角色去掉这三个子智能体插件的成员；Worker Agent、普通会话和子会话不受影响。
+**协调 Agent 可以查模型，委派工作走 Space 成员。** `agent-factory` 为协调 Agent 保留子智能体插件里的 `list_subagent_models`，显示当前可用的模型键和推理档位。`agent`、`agent_fork`、`send_message`、`agent_codex` 和 `agent_claude_code` 仍然不可见，按名字调用也会被拒绝。公共后台任务工具和其他会话的工具不受影响。
 
 **协调 Agent 没有停成员的工具，也不打算加**（2026-12-26 定）。成员的运行和它留在后台的命令归成员自己管：协调 Agent 要成员停下时用 `message_agents` 告诉它，成员用自己的 `task_stop` 停。连后台命令一起停的入口只有用户这边的归档 Space、移除成员和远端成员的停止按钮（`spaces.stopMember`）。
 
@@ -145,7 +147,7 @@ A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读
 | --- | --- | --- |
 | 用户 | 新建 Space 时选，或者之后在成员面板里加 | 从名册拉一个全局 Worker Agent |
 | 协调 Agent | `add_member`，只填名册中的 `agentId` | 同上 |
-| 协调 Agent | `add_member`，填写名字 `name` 和工作指引 `guidance`，可选填专长 `description` | 新建一个局部 Worker Agent（`scope: space:<id>`），直接加入 |
+| 协调 Agent | `add_member`，填写名字 `name` 和工作指引 `guidance`，可选填 `description`、`model`、`reasoning_effort` 和 `workDir` | 新建一个局部 Worker Agent（`scope: space:<id>`），直接加入 |
 
 `add_member` 将空字符串和只有空白字符的字段视为未填。两种方式都没填、同时填了有效的 `agentId` 和任一新建字段、或新建时缺少必填项，都会返回参数错误。
 
@@ -158,6 +160,12 @@ A14 用提示词表达优先派活的偏好，没有给协调 Agent 增加只读
 - 模型默认和协调 Agent 用同一个，用户可以在成员面板里改。
 
 协调 Agent 新建成员不需要用户批准：新成员只是一份空配置加一段提示词，它之后做任何需要批准的操作，照常要批准。
+
+**修改局部成员**。协调 Agent 调用 `update_member`，填写 `agentId` 和至少一个需要修改的字段。只允许当前未归档 Space 的本机局部成员。已提升为全局的成员、外部引擎和服务器成员不接受修改。保留成员 ID、会话和任务历史。
+
+- `name` 和 `description` 更新名册，描述可清空。`guidance` 完整替换工作指引，保留其他配置。服务通过 Harness 仓库的写锁提交指引，有本地未提交修改时拒绝覆盖。成员请求只注入一份已提交的指引。
+- `model` 填查询返回的模型键，`reasoning_effort` 填该模型支持的档位。可单独改档位。换到不同模型时未填档位则使用新模型默认值。协调 Agent 的成员名单显示局部成员的名册配置。修改模型或档位会清除该成员会话的旧模型覆盖，后续新任务按名册选择模型。已开始的执行和已保存的任务配置保持原样。
+- `workDir` 可以是绝对路径或相对 Space 工作目录的路径，解析符号链接后也必须在该目录内且已存在。创建时指定目录会直接使用它，省略则沿用原来的共享目录或自动工作树逻辑。成员正在工作、有待处理任务、等待审批或绑定独立工作树时不能换目录。后来整体修改 Space 目录时，仍按原规则切换所有未绑定工作树的本地会话。
 
 **移出成员**（用户在成员面板里做）：
 
