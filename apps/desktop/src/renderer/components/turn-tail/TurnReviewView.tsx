@@ -25,7 +25,7 @@ function Counts({ additions, deletions }: { additions: number; deletions: number
 }
 
 export function TurnReviewView({ tab }: { tab: Extract<RightPanelTab, { kind: "turnReview" }> }) {
-  const { openTab } = useRightPanel();
+  const { openTab, beginFileOpen } = useRightPanel();
   const openPath = useOpenWorkspacePath();
   const files = tab.changes.files;
   const [index, setIndex] = useState(tab.index);
@@ -37,9 +37,11 @@ export function TurnReviewView({ tab }: { tab: Extract<RightPanelTab, { kind: "t
   const file = files[index] ?? files[0];
   if (!file) return <p className="m-0 p-4 text-act-sm text-text-muted">这轮没有可显示的改动。</p>;
 
-  async function openWholeFile() {
+  async function openWholeFile(keep: boolean) {
+    const open = beginFileOpen ? beginFileOpen(file.path, keep) : openTab;
+    if (!open) return;
     setError(null);
-    setError(await openTurnFile({ sessionId: tab.sessionId, workspaceRoot: tab.workspaceRoot, relativePath: file.path, openTab, openPath }));
+    setError(await openTurnFile({ sessionId: tab.sessionId, workspaceRoot: tab.workspaceRoot, relativePath: file.path, openTab: open, openPath }));
   }
 
   return (
@@ -81,7 +83,7 @@ export function TurnReviewView({ tab }: { tab: Extract<RightPanelTab, { kind: "t
             <TextWrap size={15} />
           </IconButton>
           {file.deleted ? null : (
-            <IconButton label={`打开 ${file.path}`} tooltip="打开整个文件" tooltipSide="bottom" onClick={() => void openWholeFile()} data-review-tool="open-file">
+            <IconButton label={`打开 ${file.path}`} tooltip="打开整个文件" tooltipSide="bottom" onClick={(event) => void openWholeFile(event.detail === 2)} data-review-tool="open-file">
               <FileSearch size={15} />
             </IconButton>
           )}

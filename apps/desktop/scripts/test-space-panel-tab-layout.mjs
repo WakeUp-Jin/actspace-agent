@@ -62,20 +62,20 @@ function readLayout() {
     range.selectNodeContents(element);
     return range.getBoundingClientRect();
   };
-  const strip = document.querySelector('[role="tablist"][aria-label="右侧面板标签"]');
+  const strip = document.querySelector('[role="group"][aria-label="面板操作"]');
   const stripStyle = getComputedStyle(strip);
   const stripPaddingLeft = Number.parseFloat(stripStyle.paddingLeft) || 0;
   const stripPaddingRight = Number.parseFloat(stripStyle.paddingRight) || 0;
   const stripContentWidth = strip.clientWidth - stripPaddingLeft - stripPaddingRight;
-  const scroller = strip.firstElementChild;
+  const scroller = strip.querySelector("[data-tab-scroller]");
   const scrollerRect = scroller.getBoundingClientRect();
   const overflow = strip.querySelector('button[aria-label="所有标签页"]');
-  const plus = document.querySelector('button[aria-label="新建右侧面板对象"]');
+  const plus = document.querySelector('button[aria-label="添加面板"]');
   const fold = document.querySelector('button[aria-label="关闭面板"]');
   const visibleWidth = (left, right) => round(Math.max(0, Math.min(right, scrollerRect.right) - Math.max(left, scrollerRect.left)));
   const tabs = [...strip.querySelectorAll("[data-tab-id]")].map((group) => {
     const tab = group.querySelector('[role="tab"]');
-    const close = group.querySelector('button[aria-label^="关闭"]');
+    const close = group.querySelector('button[aria-label^="隐藏 "]');
     const badge = group.querySelector('[role="img"]');
     const groupStyle = getComputedStyle(group);
     const closeStyle = getComputedStyle(close);
@@ -302,9 +302,9 @@ async function hitTargets(page, id) {
   return page.evaluate((id) => {
     const group = document.querySelector(`[data-tab-id="${id}"]`);
     const tab = group.querySelector('[role="tab"]');
-    const close = group.querySelector('button[aria-label^="关闭"]');
+    const close = group.querySelector('button[aria-label^="隐藏 "]');
     const badge = group.querySelector('[role="img"]');
-    const scrollerBox = document.querySelector('[role="tablist"][aria-label="右侧面板标签"]').firstElementChild.getBoundingClientRect();
+    const scrollerBox = document.querySelector('[role="group"][aria-label="面板操作"]').querySelector("[data-tab-scroller]").getBoundingClientRect();
     const tabBox = tab.getBoundingClientRect();
     const closeBox = close.getBoundingClientRect();
     const badgeBox = badge?.getBoundingClientRect() ?? null;
@@ -356,7 +356,8 @@ async function openSpace(browser, port, width, theme, badge = true) {
   await page.goto(`http://127.0.0.1:${port}/?mock=space&pushes=off`, { timeout: 60000 });
   await page.getByRole("button", { name: "关闭插件提示" }).click({ timeout: 1500 }).catch(() => {});
   await page.getByRole("button", { name: /^结算页改版/ }).first().click();
-  const strip = page.getByRole("tablist", { name: "右侧面板标签" });
+  const strip = page.getByRole("group", { name: "面板操作" });
+  await strip.getByRole("tablist", { name: "右侧面板标签" }).waitFor({ state: "attached" });
   await strip.getByRole("tab", { name: "成员" }).waitFor();
   if (badge) {
     // Trigger the real view-store action so 看板 shows its existing status dot without fabricating data.
@@ -379,12 +380,12 @@ async function openSpace(browser, port, width, theme, badge = true) {
 async function waitForHover(page, id) {
   await page.waitForFunction((id) => {
     const group = document.querySelector(`[data-tab-id="${id}"]`);
-    return group?.matches(":hover") && getComputedStyle(group.querySelector('button[aria-label^="关闭"]')).opacity === "1";
+    return group?.matches(":hover") && getComputedStyle(group.querySelector('button[aria-label^="隐藏 "]')).opacity === "1";
   }, id);
 }
 
 async function waitForNoHover(page) {
-  await page.waitForFunction(() => [...document.querySelectorAll('[role="tablist"][aria-label="右侧面板标签"] button[aria-label^="关闭"]')]
+  await page.waitForFunction(() => [...document.querySelectorAll('[role="group"][aria-label="面板操作"] button[aria-label^="隐藏 "]')]
     .every((close) => getComputedStyle(close).opacity === "0"));
 }
 
@@ -398,7 +399,7 @@ async function focusTabWithKeyboard(page, strip, label) {
     return active?.getAttribute("role") === "tab" && active.textContent === label && active.matches(":focus-visible");
   }, label);
   const id = ID_BY_LABEL[label];
-  await page.waitForFunction((id) => getComputedStyle(document.querySelector(`[data-tab-id="${id}"] button[aria-label^="关闭"]`)).opacity === "1", id);
+  await page.waitForFunction((id) => getComputedStyle(document.querySelector(`[data-tab-id="${id}"] button[aria-label^="隐藏 "]`)).opacity === "1", id);
 }
 
 async function verifyFullCase(browser, port, width, theme, badge, metrics, fixed) {
@@ -452,9 +453,9 @@ async function verifyFullCase(browser, port, width, theme, badge, metrics, fixed
       await page.keyboard.press("Tab");
       await page.waitForFunction((name) => {
         const active = document.activeElement;
-        return active?.tagName === "BUTTON" && active.getAttribute("aria-label") === `关闭 ${name}` && active.matches(":focus-visible");
+        return active?.tagName === "BUTTON" && active.getAttribute("aria-label") === `隐藏 ${name}` && active.matches(":focus-visible");
       }, name);
-      await page.waitForFunction((id) => getComputedStyle(document.querySelector(`[data-tab-id="${id}"] button[aria-label^="关闭"]`)).opacity === "1", id);
+      await page.waitForFunction((id) => getComputedStyle(document.querySelector(`[data-tab-id="${id}"] button[aria-label^="隐藏 "]`)).opacity === "1", id);
       const focusedClose = await page.evaluate(readLayout);
       assertStable(rest, focusedClose, `${label}/focus ${name} close`);
       assertNoOverlap(focusedClose, `${label}/focus ${name} close`, expectation);
@@ -471,14 +472,14 @@ async function verifyFullCase(browser, port, width, theme, badge, metrics, fixed
     assert.equal(clicked.activeTabId, "stats", `${label}/click label: did not select 统计`);
     await strip.getByRole("tab", { name: "指令" }).hover();
     await waitForHover(page, "instructions");
-    await strip.getByRole("button", { name: "关闭 指令" }).click();
+    await strip.getByRole("button", { name: "隐藏 指令" }).click();
     await strip.getByRole("tab", { name: "指令" }).waitFor({ state: "detached" });
     clicked = await page.evaluate(readLayout);
     assert.equal(clicked.tabs.length, 5, `${label}/close unselected: tab count`);
     assert.equal(clicked.activeTabId, "stats", `${label}/close unselected: active tab changed`);
     await strip.getByRole("tab", { name: "统计" }).hover();
     await waitForHover(page, "stats");
-    await strip.getByRole("button", { name: "关闭 统计" }).click();
+    await strip.getByRole("button", { name: "隐藏 统计" }).click();
     await strip.getByRole("tab", { name: "统计" }).waitFor({ state: "detached" });
     clicked = await page.evaluate(readLayout);
     assert.equal(clicked.tabs.length, 4, `${label}/close selected: tab count`);
@@ -513,7 +514,7 @@ async function inspectPoint(page, point) {
     const el = document.elementFromPoint(x, y);
     const member = document.querySelector('[data-tab-id="members"]');
     const tab = member?.querySelector('[role="tab"]');
-    const close = member?.querySelector('button[aria-label^="关闭"]');
+    const close = member?.querySelector('button[aria-label^="隐藏 "]');
     const hit = (parent) => Boolean(el && parent && (parent === el || parent.contains(el)));
     return {
       tag: el?.tagName ?? null,
@@ -550,7 +551,7 @@ async function verifyCoordinateAndScrollClip(browser, port, theme) {
     await page.waitForFunction(() => document.querySelector('[data-tab-id="activity"] [role="tab"]')?.getAttribute("aria-selected") === "true");
     await page.mouse.move(1, 1);
     await waitForNoHover(page);
-    const scroller = page.locator('[role="tablist"][aria-label="右侧面板标签"] > div').first();
+    const scroller = page.locator('[role="group"][aria-label="面板操作"] > [data-tab-scroller]');
     const memberTitleRight = member.text.right - rest.scroller.left + rest.scroller.scrollLeft;
     const memberCloseLeft = member.close.left - rest.scroller.left + rest.scroller.scrollLeft;
     const scrollCases = [
@@ -595,7 +596,7 @@ async function verifyCoordinateAndScrollClip(browser, port, theme) {
       assert.equal(after.tabs.length, 6, `${label}/${name}: clicking clipped-title point must not close 成员`);
       assert.equal(after.activeTabId, "activity", `${label}/${name}: clicking clipped-title point must not change active tab`);
       await page.evaluate(() => {
-        document.querySelector('[data-tab-id="members"] button[aria-label^="关闭"]').click();
+        document.querySelector('[data-tab-id="members"] button[aria-label^="隐藏 "]').click();
       });
       await page.waitForTimeout(120);
       after = await page.evaluate(readLayout);
@@ -615,11 +616,11 @@ async function verifyCoordinateAndScrollClip(browser, port, theme) {
     await waitForNoHover(page);
     await strip.getByRole("tab", { name: "动态" }).hover();
     await waitForHover(page, "activity");
-    await strip.getByRole("button", { name: "关闭 动态" }).click();
+    await strip.getByRole("button", { name: "隐藏 动态" }).click();
     await strip.getByRole("tab", { name: "动态" }).waitFor({ state: "detached" });
     after = await page.evaluate(readLayout);
     assert.equal(after.tabs.length, 5, `${label}: active close entry should still close 动态`);
-    assert.equal(after.activeTabId, "stats", `${label}: closing active 动态 should select its neighbor`);
+    assert.equal(after.activeTabId, "members", `${label}: hiding active 动态 should restore the previously visited 成员`);
     assert.deepEqual(errors, [], `${label}: page errors`);
     console.log(`PASS ${label}: rest coordinate switches 成员 without closing; partial/fully-clipped orphan close hidden and inert; active close reachable`);
   } finally {
@@ -640,8 +641,8 @@ async function verifyKeyboardClosePath(browser, port, width, theme) {
       await page.waitForTimeout(70);
       const focused = await page.evaluate(() => {
         const el = document.activeElement;
-        const strip = document.querySelector('[role="tablist"][aria-label="右侧面板标签"]');
-        const scroller = strip?.firstElementChild;
+        const strip = document.querySelector('[role="group"][aria-label="面板操作"]');
+        const scroller = strip?.querySelector("[data-tab-scroller]");
         const rect = el?.getBoundingClientRect();
         const scrollerRect = scroller?.getBoundingClientRect();
         return {
@@ -654,12 +655,12 @@ async function verifyKeyboardClosePath(browser, port, width, theme) {
           scrollLeft: scroller?.scrollLeft ?? null,
         };
       });
-      if (focused.label === "关闭 指令" && focused.inStrip && !focused.inMenu) {
+      if (focused.label === "隐藏 指令" && focused.inStrip && !focused.inMenu) {
         reached = { press, ...focused };
         break;
       }
     }
-    assert.ok(reached, `${label}: main tab strip should reach 「关闭 指令」 by repeated Tab`);
+    assert.ok(reached, `${label}: main tab strip should reach 「隐藏 指令」 by repeated Tab`);
     assert.ok(reached.press <= 8, `${label}: close 指令 unreachable quickly (${reached.press} presses)`);
     assert.equal(reached.visible, true, `${label}: focused close 指令 should be fully visible`);
     assert.equal(reached.focusVisible, true, `${label}: focused close 指令 should be focus-visible`);
@@ -681,11 +682,11 @@ async function readKeyboardFocus(page) {
   return page.evaluate(() => {
     const round = (value) => Math.round(value * 100) / 100;
     const el = document.activeElement;
-    const strip = document.querySelector('[role="tablist"][aria-label="右侧面板标签"]');
-    const scroller = strip?.firstElementChild;
+    const strip = document.querySelector('[role="group"][aria-label="面板操作"]');
+    const scroller = strip?.querySelector("[data-tab-scroller]");
     const scrollerRect = scroller?.getBoundingClientRect();
     const group = el?.closest?.("[data-tab-id]");
-    const close = group?.querySelector('button[aria-label^="关闭"]');
+    const close = group?.querySelector('button[aria-label^="隐藏 "]');
     const rect = el?.getBoundingClientRect();
     const groupRect = group?.getBoundingClientRect();
     const closeRect = close?.getBoundingClientRect();
@@ -730,7 +731,7 @@ async function verifyKeyboardFocusScroll(browser, port, width, theme) {
 
     // Tab 1: 动态 close button.
     await page.keyboard.press("Tab");
-    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭 动态");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "隐藏 动态");
     await page.waitForTimeout(220);
     const tab1 = await readKeyboardFocus(page);
     assert.equal(tab1.close.opacity, "1", `${label}/Tab1: close 动态 opacity`);
@@ -765,10 +766,10 @@ async function verifyKeyboardFocusScroll(browser, port, width, theme) {
 
     // Tab 3: 统计 close button remains visible, reachable and focus-visible.
     await page.keyboard.press("Tab");
-    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭 统计" && document.activeElement?.matches(":focus-visible"));
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "隐藏 统计" && document.activeElement?.matches(":focus-visible"));
     await page.waitForTimeout(220);
     const tab3 = await readKeyboardFocus(page);
-    assert.equal(tab3.ariaLabel, "关闭 统计", `${label}/Tab3: expected close 统计`);
+    assert.equal(tab3.ariaLabel, "隐藏 统计", `${label}/Tab3: expected close 统计`);
     assert.equal(tab3.focusVisible, true, `${label}/Tab3: close focus-visible`);
     assert.notEqual(tab3.outlineStyle, "none", `${label}/Tab3: close outline missing`);
     assert.equal(tab3.visible, true, `${label}/Tab3: close clipped`);
@@ -786,7 +787,7 @@ async function verifyKeyboardFocusScroll(browser, port, width, theme) {
     assert.equal(reverseStats.activeTabId, "activity", `${label}/Shift+Tab: selection changed`);
 
     for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
-    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭 指令");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "隐藏 指令");
     let reverseMember = null;
     let reachedMember = false;
     for (let i = 0; i < 14; i++) {
@@ -830,23 +831,24 @@ async function verifyOrdinaryRightPanel(browser, port) {
     await page.goto(`http://127.0.0.1:${port}/?mock=long-session`, { timeout: 60000 });
     await page.getByRole("button", { name: "关闭插件提示" }).click({ timeout: 1500 }).catch(() => {});
     await page.getByRole("button", { name: "打开面板" }).click();
-    const strip = page.getByRole("tablist", { name: "右侧面板" });
+    const strip = page.getByRole("group", { name: "面板操作" });
     await strip.waitFor({ timeout: 15000 });
-    await page.getByRole("navigation", { name: "右侧面板对象" }).getByRole("button", { name: "上下文", exact: true }).click();
+    await page.getByRole("navigation", { name: "可添加的面板" }).getByRole("button", { name: "上下文", exact: true }).click();
+    await strip.getByRole("tablist", { name: "右侧面板" }).waitFor({ state: "attached" });
     await strip.getByRole("tab", { name: "上下文" }).waitFor({ timeout: 8000 });
-    await page.getByRole("button", { name: "新建右侧面板对象" }).click();
+    await page.getByRole("button", { name: "添加面板" }).click();
     await page.getByRole("menuitem", { name: "MD 文档" }).click();
     await strip.getByRole("tab", { name: "MD 文档" }).waitFor({ timeout: 8000 });
     await page.mouse.move(1, 1);
-    await page.waitForFunction(() => [...document.querySelectorAll('[role="tablist"][aria-label="右侧面板"] button[aria-label^="关闭"]')].every((close) => getComputedStyle(close).opacity === "0"));
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="group"][aria-label="面板操作"] button[aria-label^="关闭"]')].every((close) => getComputedStyle(close).opacity === "0"));
     const readOrdinary = () => page.evaluate(() => {
       const round = (value) => Math.round(value * 100) / 100;
       const rect = (element) => {
         const box = element.getBoundingClientRect();
         return { left: round(box.left), right: round(box.right), top: round(box.top), bottom: round(box.bottom), width: round(box.width), height: round(box.height) };
       };
-      const strip = document.querySelector('[role="tablist"][aria-label="右侧面板"]');
-      const scroller = strip.firstElementChild;
+      const strip = document.querySelector('[role="group"][aria-label="面板操作"]');
+      const scroller = strip.querySelector("[data-tab-scroller]");
       const scrollerRect = scroller.getBoundingClientRect();
       const tabs = [...strip.querySelectorAll("[data-tab-id]")].map((group) => {
         const tab = group.querySelector('[role="tab"]');
@@ -879,7 +881,7 @@ async function verifyOrdinaryRightPanel(browser, port) {
       assert.ok(!tab.className.includes("pr-6"), `ordinary right panel / ${tab.label}: floating layout leaked into ordinary tabs`);
     }
     await strip.getByRole("tab", { name: "上下文" }).hover();
-    await page.waitForFunction(() => [...document.querySelectorAll('[role="tablist"][aria-label="右侧面板"] button[aria-label^="关闭"]')].some((close) => getComputedStyle(close).opacity === "1"));
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="group"][aria-label="面板操作"] button[aria-label^="关闭"]')].some((close) => getComputedStyle(close).opacity === "1"));
     const hovered = await readOrdinary();
     assert.deepEqual(hovered.tabs.map((tab) => tab.group), rest.tabs.map((tab) => tab.group), "ordinary right panel: hover moved tabs");
     assert.ok(hovered.tabs.some((tab) => tab.closeOpacity === "1"), "ordinary right panel: hover did not reveal close");

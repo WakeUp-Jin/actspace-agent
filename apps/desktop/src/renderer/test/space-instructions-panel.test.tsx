@@ -223,15 +223,16 @@ describe("右栏「指令」", () => {
   });
 });
 
-describe("关掉「指令」标签", () => {
-  it("和别的 Space 面板一样能关；没保存的草稿留着，从名字菜单打开回来接着改", async () => {
+describe("隐藏「指令」标签", () => {
+  it("隐藏时保留没保存的草稿，从名字菜单临时打开回来接着改", async () => {
     const user = userEvent.setup();
     const { editor } = await open();
     await typeSynced(editor, "草稿");
-    await user.click(screen.getByRole("button", { name: "关闭 指令" }));
+    await user.click(screen.getByRole("button", { name: "隐藏 指令" }));
     expect(screen.queryByRole("tab", { name: "指令" })).toBeNull();
     act(() => viewActions.showInstructions(SPACE_ID));
     expect(screen.getByRole("tab", { name: "指令" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "关闭 指令" })).toBeInTheDocument();
     await waitFor(() => expect(document.querySelector(".cm-editor")).not.toBeNull());
     expect(getDocument(findEditorView())).toBe("# 规矩\n\n- 用中文回复\n草稿");
     expect(unsavedDot()).not.toBeNull();

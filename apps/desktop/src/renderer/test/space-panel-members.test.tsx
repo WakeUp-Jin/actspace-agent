@@ -1,10 +1,11 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceModel } from "../components/space/model/space-store";
 import { COORD_TAB } from "../components/space/model/space-selectors";
 import { selectSpaceUi, viewStore } from "../components/space/model/view-store";
 import { MembersPanel } from "../components/space/panel/MembersPanel";
+import { StatusPills } from "../components/space/dock/StatusPills";
 import { SPACE_ID, makeDetail, makeMember, makeModel, makeTask } from "./space-panel-fixtures";
 
 const h = vi.hoisted(() => ({ model: null as unknown as SpaceModel, actions: { retry: vi.fn() }, renders: new Map<string, number>() }));
@@ -76,6 +77,54 @@ describe("MembersPanel", () => {
     expect(head).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("重复点状态时只展开并定位对应组，高亮跟着最新一次点击并自动消退", () => {
+    vi.useFakeTimers();
+    try {
+      render(<>
+        <StatusPills spaceId={SPACE_ID} currentTab={COORD_TAB} awaitingCount={0} trayOpen={false} onToggleTray={vi.fn()} />
+        <MembersPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />
+      </>);
+      const working = screen.getByRole("button", { name: /^运行中\s*1$/ });
+      const result = screen.getByRole("button", { name: /^有结果\s*1$/ });
+      const scroll = vi.spyOn(working, "scrollIntoView").mockImplementation(() => {
+        expect(working).toHaveAttribute("aria-expanded", "true");
+      });
+      fireEvent.click(working);
+      fireEvent.click(result);
+      fireEvent.click(screen.getByRole("button", { name: "1 运行中" }));
+      expect(working).toHaveAttribute("aria-expanded", "true");
+      expect(result).toHaveAttribute("aria-expanded", "false");
+      expect(working).toHaveClass("bg-info-soft");
+      act(() => vi.advanceTimersByTime(1000));
+      fireEvent.click(screen.getByText("1 运行中"));
+      expect(scroll).toHaveBeenCalledTimes(2);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(working).toHaveClass("bg-info-soft");
+      fireEvent.click(screen.getByText("1 有结果"));
+      expect(working).not.toHaveClass("bg-info-soft");
+      expect(result).toHaveAttribute("aria-expanded", "true");
+      expect(result).toHaveClass("bg-info-soft");
+      act(() => vi.advanceTimersByTime(1800));
+      expect(result).not.toHaveClass("bg-info-soft");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("浮层里设置成员保留面板，点成员行看会话收起面板", async () => {
+    const user = userEvent.setup();
+    render(<MembersPanel spaceId={SPACE_ID} tabKey={COORD_TAB} compact />);
+    const row = document.querySelector<HTMLElement>("[data-row='fe']")!;
+    await user.click(within(row).getByRole("button", { name: "设置" }));
+    expect(viewStore.getState().panelOpen).toBe(true);
+    expect(selectSpaceUi(viewStore.getState(), SPACE_ID).activeTab).toBe(COORD_TAB);
+    cleanup();
+    render(<MembersPanel spaceId={SPACE_ID} tabKey={COORD_TAB} compact />);
+    await user.click(screen.getByText("前端"));
+    expect(selectSpaceUi(viewStore.getState(), SPACE_ID).activeTab).toBe("fe");
+    expect(viewStore.getState().panelOpen).toBe(false);
+  });
+
   it("点行打开它的标签；键盘回车也行", async () => {
     const user = userEvent.setup();
     render(<MembersPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
@@ -84,6 +133,7 @@ describe("MembersPanel", () => {
     document.querySelector<HTMLElement>("[data-row='be']")?.focus();
     await user.keyboard("{Enter}");
     expect(selectSpaceUi(viewStore.getState(), SPACE_ID).activeTab).toBe("be");
+    expect(viewStore.getState().panelOpen).toBe(true);
   });
 
   it("悬停的齿轮和 × 分别开设置、移出，不触发打开标签", async () => {

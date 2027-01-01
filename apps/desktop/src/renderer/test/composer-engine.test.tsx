@@ -68,17 +68,23 @@ describe("外部引擎成员的右栏「+」菜单", () => {
   it("没有「上下文」；普通成员和协调 Agent 还有", async () => {
     const { default: userEvent } = await import("@testing-library/user-event");
     const { SpaceObjectMenu } = await import("../components/space/panel/SpaceObjectMenu");
-    const { viewActions } = await import("../components/space/model/view-store");
+    const { viewActions, SPACE_PANELS } = await import("../components/space/model/view-store");
     const user = userEvent.setup();
     viewActions.openTab("spc_x", "agt_codex");
     const { unmount } = render(<SpaceObjectMenu spaceId="spc_x" />);
-    await user.click(screen.getByRole("button", { name: "新建右侧面板对象" }));
+    const trigger = screen.getByRole("button", { name: "添加面板" });
+    expect(trigger).toHaveAttribute("aria-disabled", "true");
+    act(() => {
+      for (const panel of SPACE_PANELS) viewActions.closeSpacePanel("spc_x", panel);
+    });
+    await user.click(trigger);
     expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["成员", "看板", "库", "动态", "统计", "指令"]);
     expect(screen.queryByRole("menuitem", { name: "上下文" })).toBeNull();
     unmount();
+    for (const panel of SPACE_PANELS) viewActions.openSpacePanel("spc_x", "agt_codex", panel);
     viewActions.openTab("spc_x", "agt_fe");
     render(<SpaceObjectMenu spaceId="spc_x" />);
-    await user.click(screen.getByRole("button", { name: "新建右侧面板对象" }));
+    await user.click(screen.getByRole("button", { name: "添加面板" }));
     expect(await screen.findByRole("menuitem", { name: "上下文" })).toBeInTheDocument();
     act(() => viewActions.forgetSpace("spc_x"));
   });

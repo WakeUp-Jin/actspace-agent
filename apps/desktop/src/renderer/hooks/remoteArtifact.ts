@@ -11,8 +11,8 @@ export async function openRemoteFile(sessionId: string, path: string, openTab: (
   const preview = await hostsApi.preview(input);
   // No local relativePath metadata: freshness and local workspace APIs do not apply.
   const id = `remote-file:${sessionId}:${artifact.id}`;
-  if (preview.text !== undefined) openTab({ id, kind: "text", title: preview.name, content: preview.text });
-  else if (preview.dataUrl) openTab({ id, kind: "image", title: preview.name, src: preview.dataUrl });
+  if (preview.text !== undefined) openTab({ id, kind: "text", title: preview.name, displayPath: path, content: preview.text });
+  else if (preview.dataUrl) openTab({ id, kind: "image", title: preview.name, displayPath: path, src: preview.dataUrl });
   else await hostsApi.download(input);
   return true;
 }

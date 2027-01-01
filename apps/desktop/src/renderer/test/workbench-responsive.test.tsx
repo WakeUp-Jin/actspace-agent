@@ -204,9 +204,42 @@ describe("WorkbenchLayout narrow window behavior", () => {
     await user.click(screen.getByRole("button", { name: "打开面板" }));
 
     expect(screen.getByTestId("compact-right-panel-overlay")).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "右侧面板对象" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "可添加的面板" })).toBeInTheDocument();
     expect(screen.getByLabelText("消息输入框")).toBeInTheDocument();
 
+    const addPanel = screen.getByRole("button", { name: "添加面板" });
+    await user.click(addPanel);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(addPanel).toHaveFocus());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(screen.getByTestId("compact-right-panel-overlay")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("compact-right-panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("dismisses the tab list before dismissing the right overlay on Escape", async () => {
+    const user = userEvent.setup();
+    render(
+      <RightPanelProvider initialOpen initialTabs={[
+        { id: "one", kind: "image", title: "one.png", src: "data:image/png;base64,AA==" },
+        { id: "two", kind: "image", title: "two.png", src: "data:image/png;base64,AA==" },
+      ]}>
+        <TestWorkbenchLayout sessions={responsiveSessions} activeSessionId="session-responsive" title="Responsive layout" messages={[]} contextSnapshot={null} />
+      </RightPanelProvider>,
+    );
+    const second = screen.getByRole("tab", { name: "two.png" });
+    const scroller = second.closest("[data-tab-id]")!.parentElement!;
+    Object.defineProperties(scroller, { clientWidth: { value: 100 }, scrollWidth: { value: 200 } });
+    await user.click(second);
+    const trigger = screen.getByRole("button", { name: "所有标签页" });
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("compact-right-panel-overlay")).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("compact-right-panel-overlay")).not.toBeInTheDocument();
   });
@@ -251,7 +284,7 @@ describe("WorkbenchLayout narrow window behavior", () => {
     await user.click(screen.getByRole("button", { name: "打开面板" }));
 
     expect(screen.queryByTestId("compact-right-panel-overlay")).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "右侧面板对象" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "可添加的面板" })).toBeInTheDocument();
     expect(screen.getByRole("separator", { name: "调整预览面板宽度" })).toBeInTheDocument();
   });
 

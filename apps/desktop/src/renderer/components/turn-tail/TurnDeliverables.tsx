@@ -78,7 +78,7 @@ function PresentedFileCard({ file, sessionId, workspaceRoot }: {
   sessionId: string | null;
   workspaceRoot?: string | null;
 }) {
-  const { openTab } = useRightPanel();
+  const { openTab, beginFileOpen } = useRightPanel();
   const openPath = useOpenWorkspacePath();
   const isRemote = useRunTargetContext().target.kind === "remote";
   const native = !isRemote && Boolean(workspaceRoot);
@@ -126,9 +126,11 @@ function PresentedFileCard({ file, sessionId, workspaceRoot }: {
     }
   }
 
-  async function preview() {
+  async function preview(keep: boolean) {
+    const open = beginFileOpen ? beginFileOpen(file.path, keep) : openTab;
+    if (!open) return;
     setPhase(null);
-    setPreviewError(await openTurnFile({ sessionId, workspaceRoot, relativePath: file.path, openTab, openPath }));
+    setPreviewError(await openTurnFile({ sessionId, workspaceRoot, relativePath: file.path, openTab: open, openPath }));
   }
 
   async function showMenu() {
@@ -146,7 +148,7 @@ function PresentedFileCard({ file, sessionId, workspaceRoot }: {
         className="absolute inset-0 z-1 w-full cursor-pointer rounded-act-lg border-0 bg-transparent p-0 focus-visible:shadow-[inset_0_0_0_2px_var(--act-color-focus-ring)] focus-visible:outline-none"
         title={file.absolutePath ?? file.path}
         aria-label={`打开 ${file.path}`}
-        onClick={() => void preview()}
+        onClick={(event) => void preview(event.detail === 2)}
         onContextMenu={(event) => {
           event.preventDefault();
           void showMenu();

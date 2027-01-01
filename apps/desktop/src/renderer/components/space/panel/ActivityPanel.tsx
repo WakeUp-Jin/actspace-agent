@@ -14,7 +14,6 @@ import { panelOf, selectSpaceUi, useSpaceView, viewActions } from "../model/view
 import { cn } from "../../ui/cn";
 
 const NO_KEYS: ReadonlySet<TabKey> = new Set();
-const NARROW_PANEL_MAX_WIDTH = 900;
 
 /** 筛选行：「只看」加一排头像（协调 Agent 和全部成员），可多选切换；等你决定的头像带黄点。 */
 const FilterChips = memo(function FilterChips({ detail, filter, onToggle }: { detail: SpaceDetail; filter: readonly TabKey[]; onToggle: (key: TabKey) => void }) {
@@ -55,10 +54,10 @@ const FilterChips = memo(function FilterChips({ detail, filter, onToggle }: { de
   );
 });
 
-export type ActivityPanelProps = { spaceId: string; tabKey: TabKey };
+export type ActivityPanelProps = { spaceId: string; tabKey: TabKey; compact?: boolean };
 
 /** 右栏「动态」（规范 10.1）：消息、结果、看板、外面来的话、新成员，按时间排；点一行跳到对应位置。 */
-export function ActivityPanel({ spaceId, tabKey }: ActivityPanelProps) {
+export function ActivityPanel({ spaceId, tabKey, compact = false }: ActivityPanelProps) {
   const model = useSpaceModel(spaceId);
   const actions = useSpaceStoreActions(spaceId);
   const ui = useSpaceView((state) => selectSpaceUi(state, spaceId));
@@ -94,15 +93,14 @@ export function ActivityPanel({ spaceId, tabKey }: ActivityPanelProps) {
   const open = useCallback((event: SpaceEvent) => {
     const current = latestDetail.current;
     if (!current) return;
-    if (typeof window !== "undefined" && window.innerWidth <= NARROW_PANEL_MAX_WIDTH) viewActions.setPanelOpen(false);
     const click = feedClick(event, current);
     if (click.kind === "board") {
       viewActions.showOnBoard(spaceId, click.target);
     } else {
-      viewActions.openTab(spaceId, click.tab);
+      viewActions.openTab(spaceId, click.tab, { closePanel: compact });
       viewActions.highlightMessage(spaceId, click.messageKey);
     }
-  }, [spaceId]);
+  }, [spaceId, compact]);
 
   const retry = useCallback(() => actions?.retry(), [actions]);
   const gate = gatePanel(model, [model.messages, model.board], retry);

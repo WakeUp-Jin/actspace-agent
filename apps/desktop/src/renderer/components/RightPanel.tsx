@@ -136,7 +136,7 @@ function RightPanelTabs({ developmentEnabled, agentPanelsEnabled, sessionId }: {
   return (
     <RightPanelTabStrip
       label="右侧面板"
-      emptyTitle="对象"
+      emptyTitle="面板"
       activeId={activeTabId}
       items={tabs.map((tab) => ({
         id: tab.id,
@@ -145,7 +145,7 @@ function RightPanelTabs({ developmentEnabled, agentPanelsEnabled, sessionId }: {
         ...(tab.kind === "sideChat" ? { icon: <SideChatTabIcon status={sideChat?.statuses[tab.sessionId]} />, closeVerb: "收起" } : {}),
       }))}
       onSelect={setActiveTab}
-      onClose={requestCloseTab}
+      onClose={(id) => requestCloseTab(id, tabs.map((tab) => tab.id))}
     />
   );
 }
@@ -264,7 +264,7 @@ function RightPanelLauncher({
   }
   return (
     <RightPanelLauncherList
-      label="右侧面板对象"
+      label="可添加的面板"
       items={items}
       groups={[{
         id: "side-chats",

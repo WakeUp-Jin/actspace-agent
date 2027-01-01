@@ -30,7 +30,7 @@ export function useWorkspaceFileLinks() {
   const { target, selectedWorkspaceRoot } = useRunTargetContext();
   const workspaceRoot = localExecutionRoot(target, selectedWorkspaceRoot)?.trim();
   const isRemoteTarget = target.kind === "remote";
-  const { openTab } = useRightPanel();
+  const { openTab, beginFileOpen } = useRightPanel();
   const openPath = useOpenWorkspacePath();
   const openAttachment = useOpenSessionAttachment();
   const readMessages = useTranscriptReader();
@@ -40,15 +40,18 @@ export function useWorkspaceFileLinks() {
     return () => { owner.current += 1; };
   }, [sessionId, workspaceRoot, target.kind === "remote" ? target.hostId : target.kind]);
   /** `line`（1 起始）只在本机打开 Markdown 时生效：「文档」面板滚到该行；其他文件、远端会话忽略。 */
-  const openReadFile = useCallback(async (message: ReadMessageBlock, line?: number) => {
+  const openReadFile = useCallback(async (message: ReadMessageBlock, line?: number, keep = false) => {
+    const relativePath = message.filePath.trim();
+    const open = beginFileOpen ? beginFileOpen(relativePath, keep) : openTab;
+    if (!open) return;
     const requestOwner = owner.current;
     const openIfCurrent = (tab: Parameters<typeof openTab>[0]) => {
-      if (requestOwner === owner.current) openTab(tab);
+      if (requestOwner === owner.current) open(tab);
+      else if (beginFileOpen) open(tab, true);
     };
-    const relativePath = message.filePath.trim();
     if (isRemoteTarget && sessionId) {
       try { await openRemoteFile(sessionId, relativePath, openIfCurrent); }
-      catch { openIfCurrent({ id: `remote-error:${sessionId}:${relativePath}`, kind: "text", title: relativePath.split("/").at(-1) || "远端文件", content: "远端文件读取失败，请确认连接后重试。" }); }
+      catch { openIfCurrent({ id: `remote-error:${sessionId}:${relativePath}`, kind: "text", title: relativePath.split("/").at(-1) || "远端文件", displayPath: relativePath, content: "远端文件读取失败，请确认连接后重试。" }); }
       return;
     }
     if (!isSafeWorkspaceRelativePath(relativePath)) return;
@@ -68,15 +71,15 @@ export function useWorkspaceFileLinks() {
       const message = notFound ? READ_ERROR_TEXT.not_found : result.message;
       openIfCurrent(readFailureTab(relativePath, relativePath.split(/[\\/]/).pop() || relativePath, { workspaceRoot }, message, notFound || !workspaceRoot));
     }
-  }, [isRemoteTarget, sessionId, openTab, openPath, openAttachment, readMessages, workspaceRoot]);
-  const openWorkspaceFile = useCallback((path: string, line?: number) => {
+  }, [isRemoteTarget, sessionId, openTab, beginFileOpen, openPath, openAttachment, readMessages, workspaceRoot]);
+  const openWorkspaceFile = useCallback((path: string, line?: number, keep = false) => {
     const normalizedPath = path.replace(/^file:\/\//i, "").replace(/\\/g, "/");
     const root = workspaceRoot?.replace(/\\/g, "/").replace(/\/+$/, "");
     const relativePath = normalizedPath.startsWith(`${root ?? ""}/`)
       ? normalizedPath.slice((root ?? "").length + 1)
       : normalizedPath;
     if (!isSafeWorkspaceRelativePath(relativePath)) return;
-    void openReadFile({ filePath: relativePath } as ReadMessageBlock, line);
+    void openReadFile({ filePath: relativePath } as ReadMessageBlock, line, keep);
   }, [openReadFile, workspaceRoot]);
   return { openReadFile, openWorkspaceFile, workspaceRoot: isRemoteTarget ? undefined : workspaceRoot || undefined };
 }

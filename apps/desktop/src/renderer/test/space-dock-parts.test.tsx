@@ -6,7 +6,7 @@ import { ApprovalTray } from "../components/space/dock/ApprovalTray";
 import { StatusPills } from "../components/space/dock/StatusPills";
 import { ApprovalPartialError, awaitingElsewhere, FULL_ACCESS_FAILED_MESSAGE, useApprovalQueue, type ApprovalItem } from "../components/space/dock/use-approval-queue";
 import { COORD_TAB } from "../components/space/model/space-selectors";
-import { panelOf, selectSpaceUi, viewStore } from "../components/space/model/view-store";
+import { panelOf, selectSpaceUi, viewActions, viewStore } from "../components/space/model/view-store";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { setupBridge } from "./helpers/bridge";
 
@@ -304,7 +304,7 @@ describe("StatusPills", () => {
     detail = makeDetail("working", [["a", "working"], ["b", "error"], ["c", "stopped"], ["d", "halted"], ["e", "idle"], ["f", "has-result"]]);
     pills();
     const names = screen.getAllByRole("button").map((button) => button.textContent);
-    expect(names).toEqual(["1 出错", "2 运行中", "1 有结果", "1 空闲"]);
+    expect(names).toEqual(["1 出错", "1 运行中", "1 有结果", "1 空闲"]);
   });
 
   it("运行绿点常亮，只有待审批黄点低频闪烁", () => {
@@ -334,18 +334,23 @@ describe("StatusPills", () => {
   it("成员里有人等你决定时，这颗不进 pillCounts 那几颗", () => {
     detail = makeDetail("idle", [["a", "awaiting-decision"]]);
     pills({ awaitingCount: 0 });
-    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["1 空闲"]);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
   it("点其他胶囊打开当前标签的右栏「成员」并确保右栏打开", async () => {
     detail = makeDetail("idle", [["a", "working"]]);
     const user = userEvent.setup();
+    viewActions.openSpace("spc_1", "a");
+    viewActions.closeSpacePanel("spc_1", "members");
+    viewActions.setPanelOpen(false);
     pills({ currentTab: "a" });
-    act(() => { viewStore.getState(); });
     await user.click(screen.getByRole("button", { name: /1 运行中/ }));
     const state = viewStore.getState();
     expect(state.panelOpen).toBe(true);
-    expect(panelOf(selectSpaceUi(state, "spc_1"), "a").active).toBe("members");
+    const ui = selectSpaceUi(state, "spc_1");
+    expect(panelOf(ui, "a")).toMatchObject({ active: "members", temporary: ["members"] });
+    expect(panelOf(ui, COORD_TAB).temporary).toEqual([]);
+    expect(ui.layout.visible).not.toContain("members");
   });
 
   it("没有任何胶囊时整行不渲染", () => {

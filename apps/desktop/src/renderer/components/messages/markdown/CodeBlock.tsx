@@ -1,6 +1,7 @@
 import { Check, Copy, FileText, TextWrap } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { loadAppearance } from "../../../appearance/storage";
+import { fileClick } from "../../files/file-click";
 import { fileMenuHandler } from "../../files/file-context-menu";
 import { useFileOpener } from "../../files/file-openers";
 import { workspaceFileTitle } from "../../files/workspace-file-kind";
@@ -58,7 +59,7 @@ function CodeTitle({ title }: { title: string }) {
   const appName = useFileOpener(path || "")?.name;
   if (hit && path && openPath) {
     return (
-      <PlainButton className="md-code-title is-path" title={`${workspaceFileTitle(path, hit.line, Boolean(workspaceRoot), appName)} ${title}`} onContextMenu={fileMenuHandler(workspaceRoot, path)} onClick={() => (hit.line ? openPath(path, hit.line) : openPath(path))}>
+      <PlainButton className="md-code-title is-path" title={`${workspaceFileTitle(path, hit.line, Boolean(workspaceRoot), appName)} ${title}`} onContextMenu={fileMenuHandler(workspaceRoot, path)} onClick={fileClick(openPath, path, hit.line)}>
         <FileText size={12} aria-hidden="true" />
         <span>{title}</span>
       </PlainButton>

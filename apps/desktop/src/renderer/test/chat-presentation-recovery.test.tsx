@@ -103,7 +103,7 @@ describe("Chat presentation and attachment recovery", () => {
     expect(screen.queryByRole("tab", { name: "MD 文档" })).toBeNull();
     expect(screen.getByRole("button", { name: "上下文" })).toBeVisible();
     for (const name of ["MD 文档", "改动", "子 Agent"]) expect(screen.queryByRole("button", { name })).toBeNull();
-    await user.click(screen.getByLabelText("新建右侧面板对象"));
+    await user.click(screen.getByLabelText("添加面板"));
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["上下文"]);
     view.rerender(content(true));
     expect(screen.getByRole("tab", { name: "MD 文档" })).toBeVisible();
