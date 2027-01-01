@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -998,5 +1000,61 @@ describe("WindowChromeBar", () => {
     expect(bar?.querySelector(".chrome-left")).not.toBeNull();
     expect(bar?.querySelector(".chrome-center")).not.toBeNull();
     expect(bar?.querySelector(".chrome-right")).not.toBeNull();
+  });
+
+  describe("title width cap", () => {
+    const readStyle = (file: string) => readFileSync(join(__dirname, "..", "styles", file), "utf8");
+    // 取第一个以 selector 开头的规则块；jsdom 不算布局，标题的截断与让位由 electron.css 的这些声明锁住。
+    const ruleBody = (css: string, selector: string) => {
+      const start = css.indexOf(selector);
+      if (start < 0) throw new Error(`missing CSS rule: ${selector}`);
+      const open = css.indexOf("{", start);
+      const close = css.indexOf("}", open);
+      return css.slice(open + 1, close);
+    };
+
+    it("caps the display width of long titles and ellipsizes them on one line", () => {
+      const electronCss = readStyle("electron.css");
+      const tokensCss = readStyle("tokens.css");
+      expect(tokensCss).toMatch(/--window-chrome-title-max-width:\s*420px;/);
+      const title = ruleBody(electronCss, ".chrome-title");
+      expect(title).toMatch(/max-width:\s*min\(100%,\s*var\(--window-chrome-title-max-width\)\)/);
+      expect(title).toMatch(/min-width:\s*0/);
+      expect(title).toMatch(/overflow:\s*hidden/);
+      expect(title).toMatch(/text-overflow:\s*ellipsis/);
+      expect(title).toMatch(/white-space:\s*nowrap/);
+      const heading = ruleBody(electronCss, ".chrome-title-heading");
+      expect(heading).toMatch(/max-width:\s*min\(100%,\s*var\(--window-chrome-title-max-width\)\)/);
+    });
+
+    it("leaves short titles at their natural width instead of stretching them", () => {
+      const electronCss = readStyle("electron.css");
+      for (const selector of [".chrome-title", ".chrome-title-heading"]) {
+        const body = ruleBody(electronCss, selector);
+        expect(body).not.toMatch(/(^|[;{\s])width\s*:/);
+        expect(body).not.toMatch(/(^|[;{\s])flex(?:-grow)?\s*:/);
+      }
+    });
+
+    it("lets the title shrink so center and right buttons stay visible in narrow windows", () => {
+      const electronCss = readStyle("electron.css");
+      expect(ruleBody(electronCss, ".chrome-center-title")).toMatch(/min-width:\s*0/);
+      expect(ruleBody(electronCss, ".chrome-center-title")).toMatch(/flex:\s*1 1 auto/);
+      expect(ruleBody(electronCss, ".chrome-center-actions")).toMatch(/flex:\s*0 0 auto/);
+      expect(ruleBody(electronCss, ".chrome-right-actions")).toMatch(/flex:\s*0 0 auto/);
+    });
+
+    it("renders long titles inside the center title slot while right-side buttons stay outside it", () => {
+      const longTitle = "排查 Desktop 前端重构遗留问题：长标题应该省略，不应该一直延伸到右侧按钮";
+      const { container } = renderChromeBar({ title: longTitle, rightOpen: true });
+      const heading = screen.getByRole("heading", { level: 1, name: longTitle });
+      expect(heading).toHaveClass("chrome-title");
+      expect(heading).toHaveAttribute("title", longTitle);
+      const slot = container.querySelector(".chrome-center-title");
+      expect(slot).toContainElement(heading);
+      const rightToggle = screen.getByRole("button", { name: "关闭面板" });
+      expect(slot).not.toContainElement(rightToggle);
+      expect(container.querySelector(".chrome-right-actions")).toContainElement(rightToggle);
+    });
   });
 });
