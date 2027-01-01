@@ -29,7 +29,7 @@ export type TabPanelState = {
   readonly active: PanelId;
   /** 这个 Space 的这个成员上次离开的面板排在最前面，不随常用面板设置落盘。 */
   readonly recent: readonly PanelId[];
-  /** 动态的「只看」：tab key 列表，空 = 不过滤。 */
+  /** 动态的成员筛选。空为全部，单人看相关动态，双人看直接往来。 */
   readonly feedFilter: readonly TabKey[];
 };
 
