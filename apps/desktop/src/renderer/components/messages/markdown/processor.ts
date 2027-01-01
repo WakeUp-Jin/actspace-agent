@@ -8,6 +8,7 @@ import remarkRehype from "remark-rehype";
 import { unified, type PluggableList, type Processor } from "unified";
 import { visit } from "unist-util-visit";
 import { VFile } from "vfile";
+import { LruCache } from "../../../lru-cache";
 import { isWindowsDriveLink } from "../../markdown-common/paths";
 import type { HastNode } from "./hast-types";
 import type { BlockPipeline } from "./pipeline";
@@ -48,13 +49,30 @@ function processorFor(pipeline: BlockPipeline): FrozenProcessor {
   return processor;
 }
 
-/** 与 `<Markdown remarkPlugins rehypePlugins remarkRehypeOptions components>{source}</Markdown>` 的输出相同。 */
-export function renderMarkdown(source: string, pipeline: BlockPipeline, components: Components): ReactElement {
+// 只保留变换后的普通语法树，不保留 React 元素、组件或工作区回调。至少计 256，至多 256 块。
+// HTML、数学、脚注有懒加载插件或每条回复独立的 id，流式尾块每次都变，都不共享。
+const trees = new LruCache<Parameters<typeof toJsxRuntime>[0]>(65536);
+
+function parseBlock(source: string, pipeline: BlockPipeline) {
+  const share = pipeline.ordinaryBlock && source.length <= 4096 && !source.includes("[^") && !/[<$]/.test(source);
+  const cached = share && trees.get(source);
+  if (cached) return cached;
   const processor = processorFor(pipeline);
   const file = new VFile();
   file.value = source;
   const tree = processor.runSync(processor.parse(file), file);
-  visit(tree, transform as never);
+  let nodes = 0;
+  visit(tree, ((node: HastNode, index: number | undefined, parent: HastNode | undefined) => {
+    nodes++;
+    return transform(node, index, parent);
+  }) as never);
+  if (share) trees.set(source, tree, Math.max(256, source.length + 48 * nodes));
+  return tree;
+}
+
+/** 与 `<Markdown remarkPlugins rehypePlugins remarkRehypeOptions components>{source}</Markdown>` 的输出相同。 */
+export function renderMarkdown(source: string, pipeline: BlockPipeline, components: Components): ReactElement {
+  const tree = parseBlock(source, pipeline);
   // react-markdown 的 Components 与 hast-util-to-jsx-runtime 的同形，只是写法不同（它内部也这样直接传过去）。
   return toJsxRuntime(tree, { Fragment, components: components as Partial<JsxComponents>, ignoreInvalidStyle: true, jsx, jsxs, passKeys: true, passNode: true }) as ReactElement;
 }

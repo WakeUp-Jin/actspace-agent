@@ -152,6 +152,12 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
         db.workspaces = { ...db.workspaces, items: db.workspaces.items.map((item) => (item === workspace ? { ...item, hidden } : item)) };
         return { ok: true };
       },
+      getEnvironment: async ({ workspaceRoot }) => ({
+        workspaceRoot: workspaceRoot ?? db.bootstrap.workspaceRoot,
+        workspaceLabel: "工作区",
+        locationKind: "this_mac",
+        git: { available: true, repository: false, detached: false, hasHead: false, branches: [], remotes: [] },
+      }),
       getGitContext: async ({ workspaceRoot }) => ({ status: "not_repository", workspaceRoot: workspaceRoot ?? db.bootstrap.workspaceRoot, branches: [] }),
       createFolder: async ({ parentRoot, name }) => {
         const now = new Date().toISOString();
@@ -178,10 +184,6 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
       listOpenTools: async () => ({ tools: [] }),
       openInIde: async () => ({ ok: false, error: "open_failed" }),
       openInTool: async ({ workspaceRoot, toolId }) => ({ ok: false, workspaceRoot: workspaceRoot ?? db.bootstrap.workspaceRoot, toolId, error: "unsupported_platform" }),
-    },
-    review: {
-      getSnapshot: async () => ({ ok: false, code: "not_a_repository", message: "浏览器 mock 模式没有 Git 仓库。" }),
-      refreshSnapshot: async () => ({ ok: false, code: "not_a_repository", message: "浏览器 mock 模式没有 Git 仓库。" }),
     },
     sessions: {
       listPage: (input = {}) => listPage(clock, input),

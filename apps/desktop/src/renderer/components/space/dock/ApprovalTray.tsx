@@ -15,7 +15,7 @@ import { ApprovalPartialError, DECIDE_FAILED_MESSAGE, type ApprovalDecision, typ
 // 宽度由外层 SpaceDock 给（和输入框同宽）。
 const TRAY_CLASS =
   "flex w-full items-center gap-2.5 rounded-act-lg border border-warning/25 bg-warning-soft py-2.5 pr-3 pl-3";
-const DOT_CLASS = "absolute -right-px -bottom-px size-2 rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse";
+const DOT_CLASS = "absolute -right-px -bottom-px size-2 rounded-act-pill border border-surface bg-warning indicator-blink";
 
 export type ApprovalTrayProps = {
   items: readonly ApprovalItem[];

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientSessionStore } from "@actspace/client/sessions";
-import { RightPanelProvider, useRightPanel } from "../components/right-panel/RightPanelContext";
+import { createRightPanelStore, RightPanelProvider, useRightPanel } from "../components/right-panel/RightPanelContext";
 import { SideChatRuntimeContext, type SideChatRuntimeValue } from "../components/right-panel/side-chat/side-chat-runtime";
 import { COORD_TAB } from "../components/space/model/space-selectors";
 import { previewTabsOf, spaceRightPanel } from "../components/space/model/space-right-panel";
@@ -13,7 +13,7 @@ import { createLiveRunStore } from "../session/live-runs/live-run-store";
 import { createSessionLocalStore } from "../session/session-local-store";
 import { createTaskQueueStore } from "../session/task-queue";
 import { MARKDOWN_SHOWCASE_IMAGE_PATH } from "../mock/markdown-fixture";
-import { mockReadMarkdown, MOCK_DOCS_SHOWCASE_PATH } from "../mock/docs-fixture";
+import { mockReadMarkdown, mockStatMarkdown, MOCK_DOCS_SHOWCASE_PATH } from "../mock/docs-fixture";
 import { MOCK_WORKSPACE_ROOT } from "../mock/fixtures";
 import { MOCK_SPACE_IDS } from "../mock/space-fixture";
 import { SessionProjectionProvider } from "../session";
@@ -96,6 +96,108 @@ afterEach(() => {
 });
 
 describe("Space 里点文件", () => {
+  it.each(["看板", "收起", "离开 Space"] as const)("交付卡还在读取时选择「%s」，迟到的图片不改变右栏", async (action) => {
+    const { user } = await setup();
+    const pending = Promise.withResolvers<void>();
+    readFile.mockImplementationOnce(async ({ relativePath }) => {
+      await pending.promise;
+      return mockReadMarkdown(relativePath);
+    });
+    await openCard(user, MARKDOWN_SHOWCASE_IMAGE_PATH);
+    expect(readFile).toHaveBeenCalledTimes(1);
+    if (action === "看板") await user.click(within(panel()).getByRole("tab", { name: "看板" }));
+    else if (action === "收起") act(() => viewActions.setPanelOpen(false));
+    else await user.click(screen.getByRole("button", { name: /Agent 名册/ }));
+
+    await act(async () => { pending.resolve(); await pending.promise; });
+    expect(viewStore.getState().panelOpen).toBe(action !== "收起");
+    expect(ui(COORD_TAB).active).toBe(action === "看板" ? "board" : "members");
+    expect(previewTabsOf(storeOf(COORD_TAB).tabs)).toHaveLength(0);
+  });
+
+  it("常用面板、会话面板和预览按访问顺序回退，跳过后台已关闭的预览", () => {
+    const { openTab, requestCloseTab, keepPreview } = storeOf(MEMBER);
+    viewActions.selectPanelTab(SPACE, MEMBER, "board");
+    openTab({ id: "a", kind: "image", title: "a", src: "" });
+    keepPreview("a");
+    openTab({ id: "b", kind: "image", title: "b", src: "" });
+    keepPreview("b");
+    openTab({ id: "context", kind: "context", title: "上下文" });
+    openTab({ id: "c", kind: "image", title: "c", src: "" });
+    requestCloseTab("b");
+    expect(ui(MEMBER).active).toBe("preview:c");
+    requestCloseTab("c");
+    expect(ui(MEMBER).active).toBe("context");
+    viewActions.closeSessionPanel(SPACE, MEMBER, "context");
+    expect(ui(MEMBER).active).toBe("preview:a");
+    requestCloseTab("a");
+    expect(ui(MEMBER).active).toBe("board");
+  });
+
+  it("单击交替看图片和只读文本，关闭后仍回到看板", () => {
+    const { openTab, requestCloseTab } = storeOf(MEMBER);
+    viewActions.selectPanelTab(SPACE, MEMBER, "board");
+    openTab({ id: "a", kind: "image", title: "a", src: "" });
+    openTab({ id: "b", kind: "text", title: "b", content: "" });
+    openTab({ id: "c", kind: "image", title: "c", src: "" });
+    expect(previewTabsOf(storeOf(MEMBER).tabs).map((tab) => tab.id)).toEqual(["c"]);
+    expect(storeOf(MEMBER).temporaryPreviewId).toBe("c");
+    requestCloseTab("c");
+    expect(storeOf(MEMBER).temporaryPreviewId).toBeNull();
+    expect(ui(MEMBER).active).toBe("board");
+  });
+
+  it("保留时通知订阅者一次，重开已保留项不丢失后台预览，改动标签不被替换", () => {
+    const store = spaceRightPanel(SPACE, MEMBER);
+    const { openTab, keepPreview, requestCloseTab } = store.getValue();
+    const a = { id: "a", kind: "image" as const, title: "a", src: "" };
+    openTab(a);
+    const snapshot = store.getValue();
+    const listener = vi.fn();
+    const unsubscribe = store.subscribe(listener);
+    keepPreview("a");
+    keepPreview("a");
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.getValue()).not.toBe(snapshot);
+    expect(store.getValue()).toBe(store.getValue());
+    unsubscribe();
+    openTab({ id: "b", kind: "text", title: "b", content: "" });
+    openTab({ id: "review", kind: "turnReview", title: "本轮改动", changes: { files: [], additions: 0, deletions: 0 }, index: 0, revision: 1, sessionId: null });
+    openTab({ ...a, src: "updated" });
+    expect(store.getValue().temporaryPreviewId).toBe("b");
+    openTab({ id: "c", kind: "image", title: "c", src: "" });
+    expect(previewTabsOf(store.getValue().tabs).map((tab) => tab.id)).toEqual(["a", "c", "review"]);
+    expect(store.getValue().tabs[0]).toEqual({ ...a, src: "updated" });
+    requestCloseTab("c");
+    expect(ui(MEMBER).active).toBe("preview:a");
+  });
+
+  it("同一文件在不同 Space 和成员之间独立保留", () => {
+    const a = { id: "a", kind: "image" as const, title: "a", src: "" };
+    const b = { ...a, id: "b" };
+    const stores = [spaceRightPanel(SPACE, MEMBER), spaceRightPanel(SPACE, COORD_TAB), spaceRightPanel("other", MEMBER)];
+    for (const store of stores) store.getValue().openTab(a);
+    storeOf(MEMBER).keepPreview("a");
+    for (const store of stores) store.getValue().openTab(b);
+    expect(stores.map((store) => store.getValue().tabs.map((tab) => tab.id))).toEqual([["a", "b"], ["b"], ["b"]]);
+  });
+
+  it("双击交付卡保留，单击其他文件不会替换它", async () => {
+    const { user } = await setup(MEMBER);
+    await user.dblClick((await cards())[0]);
+    await waitFor(() => expect(previewTabsOf(storeOf(MEMBER).tabs)).toHaveLength(1));
+    expect(storeOf(MEMBER).temporaryPreviewId).toBeNull();
+    expect(readFile).toHaveBeenCalledTimes(1);
+    act(() => storeOf(MEMBER).openTab({ id: "next", kind: "text", title: "next", content: "" }));
+    expect(within(panel()).getByRole("tab", { name: "arch.svg" })).toBeInTheDocument();
+    expect(storeOf(MEMBER).temporaryPreviewId).toBe("next");
+  });
+
+  it("Space 交付卡示例图的文件信息与预览一致，不会一打开就报告磁盘变化", () => {
+    const { size, mtimeMs } = mockReadMarkdown(MARKDOWN_SHOWCASE_IMAGE_PATH);
+    expect(mockStatMarkdown(MARKDOWN_SHOWCASE_IMAGE_PATH)).toEqual({ relativePath: MARKDOWN_SHOWCASE_IMAGE_PATH, size, mtimeMs });
+  });
+
   it("图片交付卡片：收起的右栏展开，开一个可关的预览标签，普通会话右栏没有它", async () => {
     const { user } = await setup();
     act(() => viewActions.setPanelOpen(false));
@@ -109,6 +211,15 @@ describe("Space 里点文件", () => {
     await user.click(within(panel()).getByRole("button", { name: /关闭.*arch\.svg/ }));
     expect(within(panel()).queryByRole("tab", { name: "arch.svg" })).toBeNull();
     expect(ui(COORD_TAB).active).toBe("members");
+  });
+
+  it("普通会话逐个打开图片和文本，保留各自的标签", () => {
+    const ordinary = createRightPanelStore();
+    ordinary.getValue().openTab({ id: "a", title: "a", kind: "image", src: "" });
+    ordinary.getValue().openTab({ id: "b", title: "b", kind: "text", content: "" });
+    expect(ordinary.getValue().tabs.map((tab) => tab.id)).toEqual(["a", "b"]);
+    ordinary.getValue().requestCloseTab("b");
+    expect(ordinary.getValue().activeTabId).toBe("a");
   });
 
   it("普通会话打开的标签不出现在 Space 里", async () => {
@@ -165,6 +276,11 @@ describe("Space 里点文件", () => {
     await waitFor(() => expect(storeOf(MEMBER).docsDoc?.status).toBe("ready"));
     act(() => storeOf(MEMBER).setDocsDoc((doc) => doc && { ...doc, draft: "# 改过的内容" }));
 
+    await openCard(user, MARKDOWN_SHOWCASE_IMAGE_PATH);
+    await waitFor(() => expect(previewTabsOf(storeOf(MEMBER).tabs)).toHaveLength(1));
+    act(() => storeOf(MEMBER).openTab({ id: "other", kind: "text", title: "other", content: "" }));
+    await user.click(within(panel()).getByRole("tab", { name: "文件" }));
+    expect(storeOf(MEMBER).docsDoc?.draft).toBe("# 改过的内容");
     act(() => viewActions.activateTab(SPACE, COORD_TAB));
     await cards();
     act(() => viewActions.activateTab(SPACE, MEMBER));
@@ -174,6 +290,7 @@ describe("Space 里点文件", () => {
     await user.click(within(panel()).getByRole("button", { name: /关闭.*文件/ }));
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: /取消|继续编辑/ }));
+    expect(ui(MEMBER).active).toBe("files");
     expect(ui(MEMBER).sessionTabs).toContain("files");
     expect(storeOf(MEMBER).docsDoc?.draft).toBe("# 改过的内容");
   });

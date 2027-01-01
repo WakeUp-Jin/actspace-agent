@@ -24,6 +24,7 @@ const highlightTransform = rehypeHighlight({ detect: false, languages: LANGUAGE_
 function rehypeSharedHighlight() { return highlightTransform; }
 
 export type BlockPipeline = {
+  readonly ordinaryBlock: boolean;
   remarkPlugins: PluginList;
   rehypePlugins: PluginList;
   remarkRehypeOptions: Options["remarkRehypeOptions"];
@@ -50,6 +51,7 @@ export function createPipelineCache(prefix: string) {
       if (!pipeline) {
         const { math, html } = plugins;
         pipeline = {
+          ordinaryBlock: kind === "block" && !tail && !math && !html,
           remarkPlugins: [remarkGfm, ...(math?.MATH_REMARK_PLUGINS ?? []), remarkCallouts, remarkCodeMeta, remarkBreaks] as PluginList,
           rehypePlugins: [
             ...(kind === "footnotes" ? [rehypeKeepFootnoteSection] : []),

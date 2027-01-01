@@ -44,7 +44,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 - **读最新页**：`readSessionPage` 读页 → 比较页请求版本号 → `applyEnvelope`。只有 store 里还没有这个会话的 cell 时才显示加载中。
 - **早期历史**：`loadEarlier(store, sessionId)` 按 cell 窗口的 `beforeSeq` 读上一页，交给 `applyEnvelope` 前插。同一会话同时只有一个请求；页回来时窗口的 `beforeSeq` 已经变了（cell 被 evict，或窗口被一页不相邻的新页替换）就丢弃该页。读取失败时抛出，由调用方显示错误。
 - **合并规则由 store 决定**：相邻的页按 seq 合并；不相邻的最新页替换整个窗口，早期页需要重新加载；修订号更旧的快照不覆盖新的。renderer 不手工拼接 events，不从 id 字符串解析 seq，也不为每页重算 `createMessageBlocks`。
-- **重读不换对象**：读回的页没有比 cell 新（修订号相同或更旧），合并后的内容又和 cell 里的一样时，`applyEnvelope` 沿用 cell 里的 `snapshot`、`window`、`projectionValues`、`deferredToolCalls` 这几个对象；cell 的其他字段也没变就不通知订阅者。切回一个 Space 标签、重新订阅之后的补读都是这种读法，读回来对话不重新投影、不重渲染。内容有一处不同（包括服务没推进修订号就改了的字段）照常替换。比较是逐字段比内容，不靠修订号推断。重新挂载的组件（切回 Space 标签、重开侧边对话）沿用这个事件窗口上次投影出的记录：`useChatSessionRecord` 按窗口对象记着最近一次投影，窗口、快照、投影值、延迟详情和工作区根目录都没变就直接用，不把整个窗口再投影一遍。守卫 `session-reread-keeps-references`。
+- **重读不换对象**：读回的页没有比 cell 新（修订号相同或更旧），合并后的内容又和 cell 里的一样时，`applyEnvelope` 沿用 cell 里的 `snapshot`、`window`、`projectionValues`、`deferredToolCalls` 这几个对象；cell 的其他字段也没变就不通知订阅者。切回一个 Space 标签、重新订阅之后的补读都是这种读法，读回来对话不重新投影、不重渲染。内容有一处不同（包括服务没推进修订号就改了的字段）照常替换。重新读取相同修订的末页时，只逐字段核对这一页与窗口末尾。消息、工具顺序和活跃消息都吻合时直接比较快照内容，省去重新建索引。不能只靠修订号推断。重新挂载的组件（切回 Space 标签、重开侧边对话）沿用这个事件窗口上次投影出的记录：`useChatSessionRecord` 按窗口对象记着最近一次投影，窗口、快照、投影值、延迟详情和工作区根目录都没变就直接用，不把整个窗口再投影一遍。守卫 `session-reread-keeps-references`。
 - 页请求和审批请求的版本号由 App 全局递增（`requestVersionRef`），`SessionLocalStore` 只记每个会话最近一次发出的号。不能改回按会话从 0 计数：evict 之后会话的计数会重来，在途的旧响应可能和新请求撞号。
 - 新建、分叉会话：`sessionsApi.create` / `fork` 返回的 projection 直接 `applyEnvelope` 进 store。
 - 从助手回复分叉：回复块带 `turnId`（来自 durable 事件，live 块没有），回复「…」菜单调用 `onForkSession(sessionId, turnId)`，`sessionsApi.fork({ sessionId, turnId })` 由 Host 用 `resolveTurnBoundary`（`@actspace/side-chat`）解析成该轮结束（含 run finish）的 Journal 边界；整会话分叉仍按当前末尾。该轮仍在运行（回复所在轮 `isActive`）或没有 turnId 时菜单项禁用，提示「请等待当前轮次结束后再分叉」。新会话标题 = 原标题 + 「（分叉）」，已带后缀不重复追加。分叉不继承可执行状态（队列由 `projectTasks` 按 sessionId 过滤，新会话为空）。
@@ -62,6 +62,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 流式输出时每个 delta 都会来事件，每秒可达上百个。渲染成本 = 渲染次数 × 渲染范围 × 每次解析量，三项都要压住：
 
 - **流式文字不逐片写日志**。正文和思考增量走实时通道。主请求定稿写 `assistant/message`，进入重试的尝试由 `llm/retry` 结算。退避中取消只收束步骤，没有下一次请求。详见[流式输出](../agent-plugin-runtime/agent-spec-live-assistant-stream.md)。
+- **区分状态和正文**。桌面端通过一次 `sessions.setObserved` 上报两份集合。`observed` 包括选中、已挂载和仍在运行的会话，`streaming` 只包含可见窗口正在查看的会话（普通对话、Space 当前标签、侧边对话、轨迹）。失焦仍可阅读，窗口隐藏或文档展开遮住对话时清空后一份集合。后台首次收到本轮正文或思考、或重连时已有底稿，主进程用 `sessions.pauseOutput` 让支持的 Host 暂停这份订阅本轮自己的文字。旧服务在底稿末尾确认游标，主进程过滤仍收到的文字。审批、工具、队列和结束事件照常送达。运行中漏过正文的会话重新可见时按既有订阅恢复流程重新取底稿，运行结束后读定稿。旧订阅的迟到帧和旧运行对象发起的底稿请求不能覆盖新底稿。父会话转发的子 Agent 活动仍走原通道。
 - **主进程先合并**：正文 / 思考增量只走 `agentStream` 一条通道，主进程给每个订阅中的会话建一个 `FixedRendererStreamAdapter`（实现在 `@actspace/client/live`，Web 端共用），以 33ms（`apps/desktop/src/main/remote-hosts/observations.ts`）合并同一条消息的连续增量。`sessionLiveEvent` 不转发 `assistant-delta` / `reasoning-delta`，只转发 `run-state` 与 journal 事件，逐条直接发送。任何 journal 事件（工具、`assistant/message`、run 边界、审批）发送前先冲掉积压的增量帧，定稿消息不会越过它之前的片段。
 - **按帧合并通知**：`R/session/frame-batch.ts` 的 `scheduleFrame` 是渲染进程共用的帧调度器。`LiveRunStore`（`createLiveRunStore(limit, { scheduleNotify })`）对 `assistant_text_delta`、`assistant_thinking_delta`、`tool_call_streaming` 只登记、下一帧统一通知；Session bridge 收到的 journal 事件都是结构性的，直接应用。
 - **结构性事件立即生效**：run 开始 / 结束、工具结果、`assistant/message` 等不排队，顺序不变。新增高频事件类型时才往 LiveRunStore 的延迟集合里加，结构性事件不能加。

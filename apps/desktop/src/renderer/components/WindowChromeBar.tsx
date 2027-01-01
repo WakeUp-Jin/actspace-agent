@@ -51,7 +51,7 @@ export type WindowChromeBarProps = {
   /** Chat / Trajectory 主视图切换，仅在会话页显示。 */
   sessionView?: SessionMainView;
   onToggleSessionView?: () => void;
-  /** 渲染在右侧折叠按钮左侧的额外控件（如「+ 新建对象」菜单）。 */
+  /** 渲染在右侧折叠按钮左侧的额外控件（如「+ 添加面板」菜单）。 */
   rightLeading?: ReactNode;
   /** 替换中间栏的标题区（如 Space 的标签栏）。里面的可点元素要自己声明 no-drag。 */
   center?: ReactNode;

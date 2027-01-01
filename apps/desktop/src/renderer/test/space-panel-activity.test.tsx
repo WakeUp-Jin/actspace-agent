@@ -145,8 +145,12 @@ describe("ActivityPanel", () => {
 
   it("点看板类的行：切到看板并高亮任务和通知", async () => {
     const user = userEvent.setup();
-    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} compact />);
+    const changes: boolean[] = [];
+    const unsubscribe = viewStore.subscribe(() => changes.push(viewStore.getState().panelOpen));
     await user.click(screen.getByText("登录页"));
+    unsubscribe();
+    expect(changes).not.toContain(false);
     let ui = selectSpaceUi(viewStore.getState(), SPACE_ID);
     expect(panelOf(ui, COORD_TAB).active).toBe("board");
     expect(ui.highlight).toMatchObject({ kind: "task", id: "T1" });
@@ -155,17 +159,24 @@ describe("ActivityPanel", () => {
     expect(ui.highlight).toMatchObject({ kind: "notice", id: "N1" });
   });
 
-  it("点信：打开对应标签并高亮那封信；窄窗口先收起右栏", async () => {
+  it("浮层下点信打开对应标签并高亮那封信，收起右栏", async () => {
     const user = userEvent.setup();
-    vi.stubGlobal("innerWidth", 800);
+    vi.stubGlobal("innerWidth", 1100);
     viewActions.setPanelOpen(true);
-    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} compact />);
     await user.click(screen.getByText("去做登录页"));
     const ui = selectSpaceUi(viewStore.getState(), SPACE_ID);
     expect(ui.activeTab).toBe(COORD_TAB);
     expect(ui.highlight?.kind).toBe("message");
     expect(ui.highlight?.id).toMatch(/^msg:/);
     expect(viewStore.getState().panelOpen).toBe(false);
+  });
+
+  it("并排布局点信保留右栏，即便窗口宽度在 880 到 900 之间", async () => {
+    vi.stubGlobal("innerWidth", 890);
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    await userEvent.setup().click(screen.getByText("去做登录页"));
+    expect(viewStore.getState().panelOpen).toBe(true);
   });
 
   it("只有本次实时到的行播入场动画", () => {

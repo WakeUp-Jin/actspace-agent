@@ -106,10 +106,10 @@
 ### 左侧 marker（唯一状态点）
 
 - 普通会话包括没有 `ownerAgentId` 的旧会话，以及归属本机或远端默认 Agent（`DEFAULT_AGENT_ID`）的会话。行首使用状态点，隐藏 Agent 头像和名称，保留会话标题、主机名和离线提示。按实例编号判断，远端编号用 `serverAgentAddress` 解析，不依赖显示名或新建入口。
-- 非默认 Agent 的会话用该 Agent 的 16px 头像承载状态。运行中头像外圈转动 operational 光环，待审批右下角显示 warning 呼吸点，失败、跑完未看在右下角叠一个对应颜色的小点。标题后紧跟 Agent 名（11px faint，最多占 34%，和工作区名同一种写法）。Agent 已被删除时头像换灰色小球，名字写「已删除的 Agent」。Agent 还没读到时 marker 是同尺寸的空位，不跳动。
+- 非默认 Agent 的会话用该 Agent 的 16px 头像承载状态。运行中头像外圈转动 operational 光环，待审批时右下角的黄点低频闪烁（warning），失败、跑完未看在右下角叠一个对应颜色的小点。标题后紧跟 Agent 名（11px faint，最多占 34%，和工作区名同一种写法）。Agent 已被删除时头像换灰色小球，名字写「已删除的 Agent」。Agent 还没读到时 marker 是同尺寸的空位，不跳动。
 
 - marker 列只有一个可点击的状态按钮，点击圆点或头像看状态名称和说明（状态表达的全局规则见 [front-文案与状态表达规范.md](front-文案与状态表达规范.md)，侧栏圆点是窄空间例外，悬停给文字）。
-- 空闲不显示；运行中 operational 色转圈圆环；待审批 warning 色呼吸点；失败 danger 色点；跑完未看（`unread`，「已完成」）success 色点。
+- 空闲不显示；运行中 operational 色转圈圆环；待审批黄点低频闪烁（warning）；失败 danger 色点；跑完未看（`unread`，「已完成」）success 色点。
 - 「跑完未看」由 renderer 在后台会话 `agent_run_finished` 时记下，打开即清除，只存内存、重启不保留；当前会话不显示。已归档的行不显示状态；Pin 不覆盖状态点。
 
 ### 行内操作

@@ -100,8 +100,10 @@ export function registerFixedRendererIpc(options: Options) {
   ipc.handle(contract.sessions.getSubAgentTranscript, input => panels.transcript(sessionRef(input.transcriptRef.sessionId).hostId, input.transcriptRef.runId));
   ipc.handle(contract.sessions.liveOutput, input => observations.liveOutput(input.sessionId));
   ipc.handle(contract.sessions.readArtifact, input => files.preview(sessionRef(input.sessionId), input.artifactPath));
-  ipc.on(contract.sessions.setObserved, ids => {
-    if (Array.isArray(ids) && ids.every(id => typeof id === "string" && !!id)) observations.select(ids);
+  ipc.on(contract.sessions.setObserved, input => {
+    const validIds = (ids: unknown): ids is string[] => Array.isArray(ids) && ids.every(id => typeof id === "string" && !!id);
+    if (!isRecord(input)) return;
+    if (validIds(input.observed) && validIds(input.streaming)) observations.select(input.observed, input.streaming);
   });
   ipc.handle(contract.approvals.listPending, input => approvals.list(input?.sessionId));
   ipc.handle(contract.approvals.submit, input => approvals.decide(input));
@@ -296,7 +298,6 @@ export function registerFixedRendererIpc(options: Options) {
         return send(RUNTIME_FIXED_RENDERER_CHANNELS.agentsChanged, value.payload);
       case "spacesChanged": if (list) send(RUNTIME_FIXED_RENDERER_CHANNELS.spacesChanged, value.payload); return;
       case "spaceChanged": if (spaces.has(value.payload.spaceId)) send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, value.payload); return;
-      case "reviewChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.reviewChanged, value.payload);
       case "harnessEvolutionChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.harnessEvolutionChanged, value.payload);
       case "englishLearningStateChanged":
         // Settings and target changes can stop playback without a renderer stop request.

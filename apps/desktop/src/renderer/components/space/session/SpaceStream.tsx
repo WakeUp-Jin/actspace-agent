@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from "react";
 import type { SpaceMessageFlow } from "@actspace/shared";
+import { useTailMessage, type TranscriptTail } from "../../../session/live-runs/transcript-tail";
 import { renderMessageList } from "../../conversation/render-message";
 import { TurnActions } from "../../conversation/TurnActions";
 import { TurnPrompt } from "../../conversation/TurnView";
@@ -27,6 +28,7 @@ import type { useSpaceOpeners } from "./use-space-openers";
 
 export type StreamContext = {
   readonly spaceId: string;
+  readonly liveTail?: TranscriptTail | undefined;
   readonly tabKey: TabKey;
   readonly sessionId: string;
   readonly workspaceRoot: string | undefined;
@@ -46,13 +48,15 @@ type MessageItem = Extract<FlatItem, { kind: "process" | "block" }>;
 /** 一条过程行或单独的块。按消息比，没变的行在流式时不重画。 */
 const MessageRow = memo(function MessageRow({ item, context }: { item: MessageItem; context: StreamContext }) {
   const { openSubagent, openReadFile, openWorkspaceFile } = context.openers;
-  const shimmer = useStepShimmer(item.active && "status" in item.message && item.message.status === "running" ? item.key : null);
+  const message = useTailMessage(item.message, context.liveTail);
+  const shimmer = useStepShimmer(item.active && "status" in message && message.status === "running" ? item.key : null);
   return (
     <ToolShimmerMode.Provider value={shimmer}>
-      {renderMessageList([item.message], openSubagent, !item.active, openReadFile, openWorkspaceFile)}
+      {renderMessageList([message], openSubagent, !item.active, openReadFile, openWorkspaceFile)}
     </ToolShimmerMode.Provider>
   );
-}, (previous, next) => previous.context.openers === next.context.openers && previous.item === next.item);
+}, (previous, next) => previous.context.openers === next.context.openers && previous.item === next.item
+  && (previous.context.liveTail === next.context.liveTail || (previous.context.liveTail?.message !== previous.item.message && next.context.liveTail?.message !== next.item.message)));
 
 /** 一串挨着的过程行和单独的块：放在同一个 `message-flow` 里，行距和普通会话一样。 */
 function MessageRun({ items, context }: { items: readonly MessageItem[]; context: StreamContext }) {
@@ -69,13 +73,14 @@ const EARLIER_REPORT_CLASS = "-mb-1.5 [&_.turn-actions]:mt-0 [&_.turn-actions]:m
 
 function Report({ item, context }: { item: Extract<FlatItem, { kind: "report" }>; context: StreamContext }) {
   const { openSubagent, openReadFile, openWorkspaceFile } = context.openers;
+  const message = useTailMessage(item.message, context.liveTail);
   const latest = item.last && item.turnId === context.lastTurnId;
   return (
     <div className={cn("group/assistant-turn min-w-0 pt-2", latest ? "pb-1" : EARLIER_REPORT_CLASS)} data-report>
       <ReplyStreamingContext.Provider value={item.active}>
         <WritingReplyContext.Provider value={item.writing ? item.message.id : null}>
           <div className="message-flow flex min-w-0 flex-col">
-            {renderMessageList([item.message], openSubagent, false, openReadFile, openWorkspaceFile)}
+            {renderMessageList([message], openSubagent, false, openReadFile, openWorkspaceFile)}
           </div>
         </WritingReplyContext.Provider>
       </ReplyStreamingContext.Provider>
@@ -86,7 +91,7 @@ function Report({ item, context }: { item: Extract<FlatItem, { kind: "report" }>
         revealAlways={latest}
         turnActive={item.active}
         sessionId={context.sessionId}
-        assistantMessages={[item.message]}
+        assistantMessages={[message]}
       />
     </div>
   );
@@ -186,12 +191,15 @@ const StreamEntry = memo(function StreamEntry({ item, context }: { item: Exclude
 }, (previous, next) => previous.context === next.context && sameItem(previous.item, next.item));
 
 const Run = memo(MessageRun, (previous, next) => previous.context.openers === next.context.openers
+  && previous.context.liveTail === next.context.liveTail
   && previous.items.length === next.items.length && previous.items.every((item, index) => item === next.items[index]));
 
-export function StreamItems({ items, context }: { items: readonly Item[]; context: StreamContext }) {
+export function StreamItems({ items, context, trimKey }: { items: readonly Item[]; context: StreamContext; trimKey?: string }) {
   const nodes: ReactNode[] = [];
   for (let index = 0; index < items.length;) {
     const item = items[index] as Item;
+    // 连续过程行共用一个容器。边界在容器中间时本次不回收，以免重挂整组。
+    if (trimKey !== undefined && item.key === trimKey) nodes.push(<span key="trim-marker" data-space-trim={trimKey} hidden />);
     if (!isMessageItem(item)) {
       nodes.push(<StreamEntry key={item.key} item={item} context={context} />);
       index += 1;

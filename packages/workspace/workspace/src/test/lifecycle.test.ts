@@ -9,7 +9,7 @@ import { HOST_LIMITS } from "@actspace/shared/host-protocol";
 import { Transfers, readTextChunk } from "../transfers.js";
 const digest = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const owner = (connectionId: string) => ({ connectionId, deviceId: "d", onClose: vi.fn(), afterReply: vi.fn() });
-it("registers the workspace and review methods together and rejects unregistered roots", async () => {
+it("registers the workspace methods together and rejects unregistered roots", async () => {
   const dataRoot = await mkdtemp(join(tmpdir(), "workspace-"));
   const workspaceRoot = join(dataRoot, "workspace");
   const remove = vi.fn(),
@@ -20,7 +20,8 @@ it("registers the workspace and review methods together and rejects unregistered
   );
   try {
     expect(manifest.behaviors[0].entryId).toBe("workspace");
-    expect(add).toHaveBeenCalledTimes(26);
+    expect(add).toHaveBeenCalledTimes(20);
+    expect(add.mock.calls.flat()).not.toContainEqual(expect.stringMatching(/^review\./));
     expect(await service.registered(workspaceRoot)).toBe(true);
     expect(await service.registered(dataRoot)).toBe(false);
     await expect(service.prepare({ workspaceRoot: dataRoot })).rejects.toMatchObject({ kind: "FORBIDDEN" });
@@ -31,7 +32,7 @@ it("registers the workspace and review methods together and rejects unregistered
     service.dispose();
     await rm(dataRoot, { recursive: true, force: true });
   }
-  expect(remove).toHaveBeenCalledTimes(26);
+  expect(remove).toHaveBeenCalledTimes(20);
 });
 it("checks the whole file, then commits six verified chunks atomically for one connection only", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "markdown-"));
@@ -118,7 +119,7 @@ it("mounts each local domain once, checks paths before registering and unloads e
     });
     const names = HOST_METHODS.filter(
       (name) =>
-        /^(workspaces|review|engines|skills|pythonRuntime|plugins)\./.test(name) &&
+        /^(workspaces|engines|skills|pythonRuntime|plugins)\./.test(name) &&
         name !== "plugins.list",
     );
     expect([...methods.keys()].sort()).toEqual([...names].sort());
@@ -179,10 +180,8 @@ it("authorizes all published roots and rechecks historical, default and register
       const root = {workspaceRoot:path}, file = {...root,relativePath:"a.md"};
       for (const [name,input] of [
         ["readFile",file],["readTextChunk",{...file,offset:0,length:1}],["writeMarkdownFile",{...file,content:"new"}],
-        ["getGitContext",root],["createBranch",{...root,branchName:"temp"}],["resolvePath",file],
+        ["getGitContext",root],["getEnvironment",root],["createBranch",{...root,branchName:"temp"}],["resolvePath",file],
       ]) await expect(methods.get("workspaces."+name)(input,owner("a"))).rejects.toMatchObject({kind:"FORBIDDEN"});
-      expect(await methods.get("review.listBranches")(root)).toMatchObject({ok:false,code:"invalid_workspace"});
-      expect(await methods.get("review.getFileContents")({...root,snapshotId:"s",expectedGeneration:0,fileIds:[]})).toMatchObject({ok:false,code:"invalid_workspace"});
       await expect(service.prepare(root)).rejects.toMatchObject({kind:"FORBIDDEN"});
     }
     await expect(readFile(join(privateDir,"a.md"))).rejects.toMatchObject({code:"ENOENT"});

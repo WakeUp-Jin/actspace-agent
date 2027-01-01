@@ -184,14 +184,6 @@
 
 /* 输入框 */
 .app .dock { flex: none; padding: 6px 22px 10px; }
-.app .chips { display: flex; gap: 6px; margin-bottom: 7px; }
-.app .chips span { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 10px; border: 1px solid var(--app-line-strong); border-radius: 999px; font-size: 11.5px; }
-.app .chips .dots { width: 24px; padding: 0; }
-.app .chips .stat { display: inline-flex; gap: 4px; margin-left: 6px; font-weight: 500; }
-.app .chips .stat:empty { display: none; }
-.app .chips .stat u, .app .chips .stat s { text-decoration: none; }
-.app .chips .stat u { color: var(--app-add); }
-.app .chips .stat s { color: var(--app-del); }
 
 .app .composer { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 6px 0 12px; border: 1px solid var(--app-line); border-radius: 999px; background: #fff; box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.14); }
 .app .composer .ph { flex: 1; overflow: hidden; color: var(--app-faint); white-space: nowrap; text-overflow: ellipsis; }

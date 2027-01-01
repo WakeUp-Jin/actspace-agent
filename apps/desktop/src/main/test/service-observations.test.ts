@@ -219,3 +219,133 @@ it("delivers a single approval when both topics publish and ignores an old snaps
   for (const value of [offer, offer, settled, settled, offer]) approvals.publish("", value);
   expect(send.mock.calls.map(([, event]) => event.type)).toEqual(["tool_approval_required", "tool_approval_resolved"]);
 });
+
+it("keeps background status but skips text and thinking, then restores one fresh baseline", async () => {
+  const next = { ...position, subscriptionId: "back", snapshot: { ...snapshot, tasks: { runs: [{ runId: "run", state: "running" }] } } };
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot }).mockResolvedValueOnce(null).mockResolvedValueOnce(next);
+  const { watches, send, approvals } = fixture(call, "s");
+  try {
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
+    watches.select(["s"], []);
+    for (let i = 0; i < 100; i++) {
+      watches.accept({ ...event, cursor: 11 + i, value: { kind: "live", event: {
+        ...progress, kind: i % 2 ? "assistant-delta" : "reasoning-delta", message: "chunk", liveRevision: i + 1,
+      } } });
+    }
+    watches.accept({ ...event, cursor: 111, value: { kind: "approvals", requests: [] } });
+    expect(approvals).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalledWith(channels.agentStream, expect.anything());
+    watches.select(["s"], ["s"]);
+    watches.select(["s"], ["s"]);
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledTimes(3));
+    expect(call.mock.calls.map(([m]) => m)).toEqual(["sessions.observe", "sessions.unobserve", "sessions.observe"]);
+    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ type: "agent_run_started", recoveredReset: true }));
+    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ type: "live_output_baseline" }));
+    watches.accept({ ...event, cursor: 112, value: { kind: "live", event: { ...progress, kind: "assistant-delta", message: "stale" } } });
+    watches.accept({ ...event, subscriptionId: "back", value: { kind: "live", event: { ...progress, kind: "assistant-delta", message: "fresh" } } });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ delta: "fresh" })));
+    expect(send).not.toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ delta: "stale" }));
+  } finally { watches.offline(); }
+});
+
+it("delivers background completion without resubscribing when the run ends", async () => {
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot });
+  const { watches, send, approvals } = fixture(call, "s");
+  try {
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
+    watches.select(["s"], []);
+    watches.accept({ ...event, value: { kind: "live", event: { ...progress, kind: "assistant-delta", message: "away" } } });
+    watches.accept({ ...event, cursor: 12, value: { kind: "live", event: { ...progress, kind: "run-state", message: "completed" } } });
+    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ type: "agent_run_finished" }));
+    expect(send).not.toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ delta: "away" }));
+    watches.select(["s"], ["s"]);
+    expect(call).toHaveBeenCalledOnce();
+  } finally { watches.offline(); }
+});
+
+it("does not page hidden output, then delivers the complete snapshot before new text on return", async () => {
+  const active = { ...snapshot, canPauseOutput: true, tasks: { runs: [{ runId: "run", state: "running" }] }, output: { runId: "run", revision: 10 } };
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: active }).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...position, snapshot: active, subscriptionId: "visible" })
+    .mockResolvedValueOnce({ runId: "run", revision: 10, next: 10, chunks: [{ kind: "assistant-delta", revision: 10, messageId: "m", text: "完整底稿" }] });
+  const { watches, send, approvals } = fixture(call, "s");
+  try {
+    watches.select(["s"], []);
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
+    expect((await watches.liveOutput("s")).segments).toEqual([]);
+    expect(call.mock.calls.map(([m]) => m)).toEqual(["sessions.observe", "sessions.pauseOutput"]);
+    expect(call).toHaveBeenLastCalledWith("sessions.pauseOutput", { sessionId: "s", runId: "run", subscriptionId: "sub", generation: 3 });
+    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ type: "live_output_baseline", segments: [] }));
+    send.mockClear();
+    watches.select(["s"], ["s"]);
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({
+      type: "live_output_baseline", revision: 10, segments: [expect.objectContaining({ text: "完整底稿" })],
+    }));
+    watches.accept({ ...event, subscriptionId: "visible", value: { kind: "live", event: { ...progress, kind: "assistant-delta", message: "新文字", liveRevision: 11 } } });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ delta: "新文字", liveRevision: 11 })));
+    expect(call.mock.calls.map(([m]) => m)).toEqual(["sessions.observe", "sessions.pauseOutput", "sessions.unobserve", "sessions.observe", "sessions.output"]);
+  } finally { watches.offline(); }
+});
+
+it("suppresses the last coalesced frame when hidden before the timer fires", async () => {
+  const { watches, send, approvals } = fixture(vi.fn().mockResolvedValue({ ...position, snapshot }), "s");
+  try {
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
+    watches.accept({ ...event, value: { kind: "live", event: { ...progress, kind: "assistant-delta", message: "queued" } } });
+    watches.select(["s"], []);
+    watches.accept({ ...event, cursor: 12 });
+    expect(send).toHaveBeenCalledWith(channels.sessionLiveEvent, expect.objectContaining({ event: expect.objectContaining({ kind: "tool-progress" }) }));
+    expect(send).not.toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ delta: "queued" }));
+  } finally { watches.offline(); }
+});
+
+it.each(["host", "proxy"])("acknowledges a legacy hidden baseline at its final cursor with an old %s", async kind => {
+  const active = { ...snapshot, canPauseOutput: kind === "proxy", tasks: { runs: [{ runId: "run", state: "running" }] }, output: { runId: "run", revision: 2000 } };
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: active });
+  if (kind === "proxy") call.mockRejectedValueOnce(new Error("Missing capability"));
+  call.mockResolvedValueOnce({ runId: "run", next: 2000, chunks: [] });
+  const { watches, approvals } = fixture(call);
+  try {
+    watches.select([id], []);
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
+    expect(call).toHaveBeenLastCalledWith("sessions.output", { sessionId: "s", runId: "run", afterRevision: 2000 }, "h");
+    expect(call.mock.calls.map(([m]) => m)).toEqual(kind === "proxy"
+      ? ["sessions.observe", "sessions.pauseOutput", "sessions.output"] : ["sessions.observe", "sessions.output"]);
+  } finally { watches.offline(); }
+});
+
+it("requests one upstream pause per background run, preserving completion and the next visible run", async () => {
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: { ...snapshot, canPauseOutput: true } }).mockResolvedValue(null);
+  const { watches, approvals, send } = fixture(call);
+  try {
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
+    watches.select([id], []);
+    for (let cursor = 11; cursor <= 20; cursor++) {
+      watches.accept({ ...event, cursor, value: { kind: "live", event: { ...progress, kind: "assistant-delta", message: "away" } } });
+    }
+    expect(call).toHaveBeenLastCalledWith("sessions.pauseOutput", { sessionId: "s", subscriptionId: "sub", generation: 3, runId: "run" }, "h");
+    watches.accept({ ...event, cursor: 21, value: { kind: "live", event: { ...progress, kind: "run-state", message: "completed" } } });
+    watches.select([id], [id]);
+    expect(call).toHaveBeenCalledTimes(2);
+    watches.accept({ ...event, cursor: 22, value: { kind: "live", event: { ...progress, agentRunId: "next", kind: "assistant-delta", message: "fresh" } } });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ delta: "fresh" })));
+  } finally { watches.offline(); }
+});
+
+it("releases the barrier when switching away between two baseline pages", async () => {
+  const page = Promise.withResolvers();
+  const active = { ...snapshot, canPauseOutput: true, tasks: { runs: [{ runId: "run", state: "running" }] }, output: { runId: "run", revision: 50 } };
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: active }).mockReturnValueOnce(page.promise).mockResolvedValue(null);
+  const { watches, approvals, send } = fixture(call, "s");
+  try {
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(2));
+    watches.select(["s"], []);
+    await watches.liveOutput("s");
+    watches.accept({ ...event, value: { kind: "approvals", requests: [] } });
+    page.resolve({ runId: "run", next: 4, chunks: [{ revision: 4, text: "partial" }] });
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledTimes(2));
+    expect(call.mock.calls.map(([m]) => m)).toEqual(["sessions.observe", "sessions.output", "sessions.pauseOutput"]);
+    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ type: "live_output_baseline", segments: [] }));
+  } finally { watches.offline(); }
+});

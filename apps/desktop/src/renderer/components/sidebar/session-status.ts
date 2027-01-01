@@ -19,7 +19,7 @@ export const SESSION_STATUS_META: Record<SessionUiStatusKind, SessionStatusMeta>
   waiting_approval: {
     label: "等待审批",
     detail: "工具调用已暂停，等待审批。",
-    dotClass: "size-1.5 rounded-full animate-[session-status-pulse_1500ms_ease-in-out_infinite] bg-warning",
+    dotClass: "size-1.5 rounded-full bg-warning indicator-blink",
     rowClass: "is-waiting-approval",
   },
   failed: {

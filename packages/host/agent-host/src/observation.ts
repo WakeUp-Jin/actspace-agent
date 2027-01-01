@@ -3,6 +3,7 @@ import {
   HostError,
   type HostNotification,
   type HostObservation,
+  type HostParams,
   type HostTopicEvent,
   type SessionTopicEvent,
 } from "@actspace/shared/host-protocol";
@@ -24,15 +25,22 @@ type Subscription = {
   bytes: number;
   overflow: boolean;
   baseline?: Output;
+  pausedRun?: string;
   timer?: ReturnType<typeof setTimeout>;
 };
 type Value = HostNotification["value"];
+
+function ownText(value: Value, topic: string, run: string) {
+  return value.kind === "live" && value.event.sessionId === topic && value.event.agentRunId === run &&
+    (value.event.kind === "assistant-delta" || value.event.kind === "reasoning-delta");
+}
 
 /** One bounded queue per observation. Work per delta depends on current subscribers, never journal length. */
 export class HostObservations {
   #cursor = 0;
   #generation = 0;
   readonly #subscriptions = new Map<string, Subscription>();
+  readonly #topics = new Map<string, Set<Subscription>>();
   readonly #connections = new Map<string, Set<string>>();
   readonly #offline = new Set<(deviceId: string) => void>();
   constructor(
@@ -66,8 +74,10 @@ export class HostObservations {
   }
   #publish(topic: string, value: Value, matches?: (s: Subscription) => boolean) {
     const cursor = ++this.#cursor;
-    for (const s of this.#subscriptions.values()) {
-      if (s.topic !== topic || (matches && !matches(s)) || s.overflow) continue;
+    const subscribers = this.#topics.get(topic);
+    if (!subscribers) return;
+    for (const s of subscribers) {
+      if ((matches && !matches(s)) || s.overflow || (s.pausedRun && ownText(value, topic, s.pausedRun))) continue;
       s.revision = cursor;
       const event = this.#event(s, value, cursor);
       if (s.replied && !s.baseline) s.send(event);
@@ -95,12 +105,25 @@ export class HostObservations {
       s.bytes = 0;
     }
   }
+  /** 仅跳过指定订阅本轮的文字，底稿仍由运行维护。审批和结束事件无需等待后台分页。 */
+  pauseOutput(target: HostParams<"sessions.pauseOutput">, context: HostRequestContext) {
+    const s = this.#subscriptions.get(target.subscriptionId);
+    if (!s || s.connectionId !== context.connectionId || s.generation !== target.generation || s.topic !== target.sessionId)
+      throw new HostError("FORBIDDEN", "Unknown subscription generation");
+    if (s.baseline && s.baseline.runId !== target.runId) throw new HostError("CONFLICT", "Output run changed", true);
+    s.pausedRun = target.runId;
+    if (!s.baseline) return;
+    context.afterReply(() => {
+      s.buffer = s.buffer.filter(event => !ownText(event.value, s.topic, target.runId));
+      delete s.baseline;
+      this.#flush(s);
+    });
+  }
   /** A page is visible only after the JSON-RPC reply. Other connections advance independently. */
   outputSent(sessionId: string, page: LiveOutputPage, context: HostRequestContext) {
-    const waiting = [...this.#subscriptions.values()].filter(
+    const waiting = [...(this.#topics.get(sessionId) ?? [])].filter(
       (s) =>
         s.connectionId === context.connectionId &&
-        s.topic === sessionId &&
         s.baseline?.runId === page.runId &&
         // Revisions are global. An empty final page can end on another session's revision.
         (page.next >= s.baseline.revision || (!page.chunks.length && page.revision >= s.baseline.revision)),
@@ -135,6 +158,9 @@ export class HostObservations {
       bytes: 0,
     };
     this.#subscriptions.set(id, s);
+    const subscribers = this.#topics.get(topic);
+    if (subscribers) subscribers.add(s);
+    else this.#topics.set(topic, new Set([s]));
     const ids = this.#connections.get(connectionId);
     if (ids) ids.add(id);
     else {
@@ -177,12 +203,17 @@ export class HostObservations {
     }
   }
   hasSubscribers(topic: string, deviceId?: string): boolean {
-    for (const s of this.#subscriptions.values())
-      if (s.topic === topic && (!deviceId || s.deviceId === deviceId)) return true;
+    const subscribers = this.#topics.get(topic);
+    if (!subscribers) return false;
+    if (!deviceId) return true;
+    for (const s of subscribers) if (s.deviceId === deviceId) return true;
     return false;
   }
   #remove(s: Subscription) {
     if (!this.#subscriptions.delete(s.id)) return;
+    const subscribers = this.#topics.get(s.topic);
+    subscribers?.delete(s);
+    if (!subscribers?.size) this.#topics.delete(s.topic);
     this.#connections.get(s.connectionId)?.delete(s.id);
     clearTimeout(s.timer);
     s.buffer.length = 0;

@@ -88,9 +88,6 @@ const backgroundTask = shape({ sessionId: "string", taskId: "string" }, "Invalid
 const subagentRef = shape({ sessionId: "string", agentId: "string" }, "Invalid subagent reference");
 const workspaceRootOnly = optionalShape({ workspaceRoot: "string?" }, "Invalid workspace");
 const gitMutation = (fields: Fields) => shape({ workspaceRoot: "string?", ...fields }, "Invalid workspace Git operation");
-const reviewWorkspace: Fields = { workspaceId: "string?", workspaceRoot: "string?", sessionId: "string?" };
-const reviewSnapshotRef: Fields = { ...reviewWorkspace, snapshotId: "string", expectedGeneration: integer(0) };
-const reviewSelection = nested({ kind: oneOf(["uncommitted", "unstaged", "staged", "commit", "branch"]), sha: "string?", branch: "string?" });
 const connectionIdInput = shape({ connectionId: "string" }, "Invalid model connection");
 const connectionDraft: Fields = { templateId: "string", apiKey: "string", label: "string?", protocol: optional(oneOf(["openai-completions", "openai-responses", "anthropic-messages"])), baseUrl: "string?", proxy: "record?" };
 const connectionModels = listOf(nested({ apiModel: "string", providerFacts: "record?", overrides: "record?" }));
@@ -346,13 +343,6 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.workspaces.push, gitMutation({ remote: "string?" })],
   [contract.workspaces.commitAndPush, gitMutation({ message: "string?", includeUnstagedChanges: "boolean?", branchName: "string?", remote: "string?" })],
   [contract.workspaces.openInTool, shape({ workspaceRoot: "string?", toolId: oneOf(["vscode", "cursor", "finder", "terminal", "iterm2"]), relativePath: "string?" }, "Invalid workspace open request")],
-  // Review
-  [contract.review.getSnapshot, shape({ ...reviewWorkspace, selection: reviewSelection, options: "record?" }, "Invalid review query")],
-  [contract.review.refreshSnapshot, shape({ ...reviewWorkspace, selection: reviewSelection, options: "record?" }, "Invalid review query")],
-  [contract.review.getFileDiffs, shape({ ...reviewSnapshotRef, requests: listOf(nested({ fileId: "string", contextLines: optional(integer(0)) })) }, "Invalid review diff query")],
-  [contract.review.getFileContents, shape({ ...reviewSnapshotRef, fileIds: "string[]" }, "Invalid review contents query")],
-  [contract.review.listBranches, shape(reviewWorkspace, "Invalid review workspace")],
-  [contract.review.listCommits, shape(reviewWorkspace, "Invalid review workspace")],
   // 设置写入
   [contract.settings.update, shape({}, "Invalid settings update")],
   [contract.settings.updateV4, shape({

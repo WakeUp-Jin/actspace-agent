@@ -1,10 +1,10 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useSessionActions } from "../../session/session-actions-context";
 import type { SidebarView } from "../Sidebar";
 import { NewSpaceDialog, RosterPage, SpaceNameMenu, SpaceObjectMenu, SpaceRightPanel, SpaceSettingsCrumb, SpaceTabBar, SpaceWorkbench } from "../lazy-pages";
 import { firstActiveSpace } from "./model/space-list-store";
 import { useSpaceList } from "./model/use-space-list";
-import { useSpaceView, viewActions } from "./model/view-store";
+import { useSpaceView, viewActions, viewStore } from "./model/view-store";
 import { SpaceToastHost } from "./toast/space-toast";
 import type { ChannelEntry, SpaceNav } from "./nav/space-nav-context";
 
@@ -49,6 +49,7 @@ export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, set
 }): SpaceShell {
   const { onNewSession, onSelectSession } = useSessionActions();
   const isSpace = view === "space";
+  useLayoutEffect(() => isSpace ? viewStore.leaveWorkbench : undefined, [isSpace]);
   const storeSpaceId = useSpaceView((state) => state.spaceId);
   const screen = useSpaceView((state) => state.screen);
   const panelOpen = useSpaceView((state) => state.panelOpen);
@@ -62,11 +63,11 @@ export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, set
   latest.current = { isCompactLayout, onNavigated, onNewSession, onSelectSession, setPanelOpen, onOpenChannelSettings, onOpenHostSettings };
 
   const openSpace = useCallback((spaceId: string, agentId?: string) => {
+    // 浮层先收起，避免进入 Space 时挡住会话或把未展示的看板标成已读。
+    if (latest.current.isCompactLayout) latest.current.setPanelOpen(false);
     viewActions.openSpace(spaceId, agentId);
     setView("space");
     latest.current.onNavigated();
-    // 窄窗口里右栏是浮层，进 Space 时先收起，免得一进来就盖住对话。
-    if (latest.current.isCompactLayout) latest.current.setPanelOpen(false);
   }, [setView]);
   const openRoster = useCallback((agentId?: string) => {
     setRosterAgentId(agentId ?? null);
@@ -132,7 +133,7 @@ export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, set
   const inChat = isSpace && spaceId !== null && screen === "chat";
   const inSettings = isSpace && spaceId !== null && screen === "settings";
   const hasRightPanel = inChat;
-  const rightPanel = spaceId ? <Suspense fallback={null}><SpaceRightPanel spaceId={spaceId} /></Suspense> : null;
+  const rightPanel = spaceId ? <Suspense fallback={null}><SpaceRightPanel spaceId={spaceId} compact={isCompactLayout} /></Suspense> : null;
   const chromeTitle = view === "roster" ? "Agent 名册" : isSpace ? (screen === "settings" ? "Space 设置" : "Space") : null;
 
   const overlays = (

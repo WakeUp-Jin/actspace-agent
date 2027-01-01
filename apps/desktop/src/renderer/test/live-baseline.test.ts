@@ -47,3 +47,15 @@ describe("attachLiveBaseline", () => {
     expect(assistantText(runs)).toEqual([]);
   });
 });
+
+it("ignores an old baseline read that resolves after resetting the same run on return", async () => {
+  const runs = recovered();
+  const old = Promise.withResolvers<{ runId: string; revision: number; segments: [] }>();
+  const pending = attachLiveBaseline(runs, "s", "run", () => old.promise);
+  runs.start({ sessionId: "s", agentRunId: "run", recovered: true, state: createEmptyStreamingState(), userBlock: null, aborting: false });
+  old.resolve({ runId: "run", revision: 2, segments: [] });
+  await pending;
+  runs.applyStreamEvent({ type: "live_output_baseline", sessionId: "s", agentRunId: "run", revision: 10,
+    segments: [{ kind: "text", messageId: "m", text: "当前底稿" }] }, () => undefined);
+  expect(assistantText(runs)).toEqual(["当前底稿"]);
+});

@@ -16,7 +16,7 @@ async function openObjectMenu(runTarget: RunTarget | undefined, composerMode: "a
     </RightPanelProvider>,
   );
   await user.click(screen.getAllByRole("button", { name: /右侧|面板/ }).at(-1)!);
-  await user.click(await screen.findByRole("button", { name: "新建右侧面板对象" }));
+  await user.click(await screen.findByRole("button", { name: "添加面板" }));
 }
 
 describe("right panel + menu entries by run target", () => {

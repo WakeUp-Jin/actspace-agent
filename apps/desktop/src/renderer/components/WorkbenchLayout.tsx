@@ -8,6 +8,7 @@ import { sameStringList, useTranscriptSelect } from "../session/transcript-conte
 import { useSessionActions } from "../session/session-actions-context";
 import { useComposerContext } from "./composer/composer-context";
 import { ConversationView } from "./ConversationView";
+import { SpaceShimmerPaused } from "./messages/ToolLogShimmer";
 import { RightPanel } from "./RightPanel";
 import { useRightPanel } from "./right-panel/RightPanelContext";
 import { useAgentEditSignals } from "./right-panel/useFileFreshness";
@@ -17,7 +18,6 @@ import { SplitView } from "./SplitView";
 import { WindowChromeBar } from "./WindowChromeBar";
 import type { SessionMainView } from "./SessionViewToggle";
 import { WorkspaceChromeControls } from "./workspace/WorkspaceChromeControls";
-import type { ComposerReviewSummary } from "./Composer";
 import { useRunTargetContext } from "../target/run-target-context";
 import type { SessionPreviewResolver } from "./SessionHoverPreview";
 import { useOptionalProjectionTarget, useProjectionSelect } from "../session";
@@ -51,8 +51,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   onArchivedSessionsChange,
   workspaces,
   getSessionPreview,
-  reviewSummary,
-  onReviewChanged,
 }: {
   sessions: SessionListItem[];
   busySessionIds?: Set<string>;
@@ -61,22 +59,18 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   onArchivedSessionsChange?: () => void;
   workspaces?: WorkspaceEntry[];
   getSessionPreview?: SessionPreviewResolver;
-  reviewSummary?: ComposerReviewSummary | null;
-  onReviewChanged?: () => void;
 }) {
   const { sessionId: activeSessionId, title, contextSnapshot, contextState, isStreaming, isSessionReady, composerFocusRequestId, onSend } = useActiveSession();
   const { composerMode, selectedModelId, defaultModelId, selectedSkills } = useComposerContext();
   const { onSelectSession, onNewSession } = useSessionActions();
   const { target, capabilities, selectedWorkspaceRoot } = useRunTargetContext();
   const executionRoot = localExecutionRoot(target, selectedWorkspaceRoot);
-  const reviewEnabled = capabilities.review.enabled;
   const workspacePanelsEnabled = capabilities.workspacePanels.enabled;
   const agentPanelsEnabled = capabilities.agentPanels.enabled;
   const {
     isOpen: isRightPanelOpen,
     openPanel: openRightPanel,
     closePanel: closeRightPanel,
-    openTab,
     activeTab: activeRightTab,
     docsExpanded,
   } = useRightPanel();
@@ -121,7 +115,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState<string | null>(null);
   const { canGoBack, canGoForward, navigateSessionHistory } = useSessionHistory(activeSessionId, onSelectSession);
-  const reviewTabRefreshCounterRef = useRef(0);
 
   useEffect(() => {
     setSessionMainView(activeSessionId ? sessionViewByIdRef.current.get(activeSessionId) ?? "chat" : "chat");
@@ -157,20 +150,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     if (activeSessionId) sessionViewByIdRef.current.set(activeSessionId, "trajectory");
   }, [activeSessionId]);
 
-  const openReviewTab = useCallback(() => {
-    if (!reviewEnabled) return;
-    const refreshKey = ++reviewTabRefreshCounterRef.current;
-    openTab({
-      id: `review:${executionRoot ?? ""}`,
-      kind: "review",
-      title: "改动",
-      workspaceRoot: executionRoot,
-      scope: "uncommitted",
-      refreshKey,
-    });
-    onReviewChanged?.();
-  }, [reviewEnabled, onReviewChanged, openTab, executionRoot]);
-
   const openHostSettings = useCallback((hostId?: string) => {
     setHostEntry(hostId ?? null);
     setSettingsSection("hosts");
@@ -198,6 +177,24 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()), openChannelSettings, openHostSettings });
   const handleSelectView = space.selectView;
   const spaceDocs = useSpaceDocsPanel(space.spaceId);
+
+  // 有右栏的视图：普通会话，以及 Space 的对话页（设置页、名册没有）。
+  const hasRightPanel = view === "chat" || space.hasRightPanel;
+  const rightPanelShown = view === "chat" ? isRightPanelOpen : hasRightPanel && spacePanelOpen;
+  const docsTabActive = view === "chat" ? activeRightTab?.kind === "docs" : isSpace && spaceDocs.docsActive;
+  const effectiveRightWidth = docsTabActive ? Math.min(Math.max(docsRightWidth, RIGHT_MIN_WIDTH), rightMaxWidth) : rightWidth;
+
+  /** 「MD 文档」面板展开到中间栏：SplitView 隐藏中间栏，chrome 的中间标题也要退场。 */
+  const rightExpanded = (isSpace ? spaceDocs.docsExpanded : docsExpanded) && docsTabActive && rightPanelShown && !isCompactLayout;
+
+  useEffect(() => {
+    if (!projectionBridge) return;
+    // 两个并排可见的窗口都能阅读，不能用失焦来判断隐藏。
+    const update = () => projectionBridge.setVisibility(!document.hidden && !rightExpanded, view === "chat");
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [projectionBridge, view, rightExpanded]);
 
   const startNewSession = useCallback(() => {
     handleSelectView("chat");
@@ -294,7 +291,9 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
 
   let mainContent;
   if (space.mainContent) {
-    mainContent = space.mainContent;
+    // 展开的文档或窄窗抽屉会盖住会话，文字框仍可能与视口相交。
+    const covered = rightExpanded || (isCompactLayout && (compactSidebarOpen || rightPanelShown));
+    mainContent = <SpaceShimmerPaused.Provider value={covered}>{space.mainContent}</SpaceShimmerPaused.Provider>;
   } else if (view === "extensions") {
     mainContent = (
       <div className="h-full min-h-0 pt-[var(--window-chrome-strip-height)]">
@@ -319,8 +318,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         durableSurfaceMessageCount={projectionView && projectionView.surfaceMessageCount > 0 ? projectionView.surfaceMessageCount : undefined}
         composerPhase={projectionView?.composerPhase}
         isSessionReady={effectiveIsSessionReady}
-        reviewSummary={composerMode === "chat" || !reviewEnabled ? null : reviewSummary}
-        onOpenReview={composerMode === "chat" || !reviewEnabled ? undefined : openReviewTab}
         activeView={sessionMainView}
         permissionControl={permissionControl}
         focusRequest={returnFocusRequest}
@@ -419,19 +416,9 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
       workspaceRoot={executionRoot}
       fileRevalidateKey={fileRevalidateKey}
       agentEditedPaths={agentEditedPaths}
-      onOpenReview={openReviewTab}
       onSendToAgent={sendToAgent}
     />
   );
-
-  // 有右栏的视图：普通会话，以及 Space 的对话页（设置页、名册没有）。
-  const hasRightPanel = view === "chat" || space.hasRightPanel;
-  const rightPanelShown = view === "chat" ? isRightPanelOpen : hasRightPanel && spacePanelOpen;
-  const docsTabActive = view === "chat" ? activeRightTab?.kind === "docs" : isSpace && spaceDocs.docsActive;
-  const effectiveRightWidth = docsTabActive ? Math.min(Math.max(docsRightWidth, RIGHT_MIN_WIDTH), rightMaxWidth) : rightWidth;
-
-  /** 「MD 文档」面板展开到中间栏：SplitView 隐藏中间栏，chrome 的中间标题也要退场。 */
-  const rightExpanded = (isSpace ? spaceDocs.docsExpanded : docsExpanded) && docsTabActive && rightPanelShown && !isCompactLayout;
 
   return (
     <SpaceNavContext.Provider value={space.nav}>
@@ -460,7 +447,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         onToggleSessionView={view === "chat" ? toggleSessionMainView : undefined}
         center={space.chromeCenter}
         centerTrailing={isSpace ? space.chromeCenterTrailing : view === "chat" ? <>
-          {reviewEnabled && composerMode !== "chat" && executionRoot ? <WorkspaceChromeControls workspaceRoot={executionRoot} title={title} reviewSummary={reviewSummary} onOpenReview={openReviewTab} onWorkspaceChanged={onReviewChanged} /> : null}
+          {workspacePanelsEnabled && composerMode !== "chat" && executionRoot ? <WorkspaceChromeControls workspaceRoot={executionRoot} title={title} /> : null}
         </> : undefined}
         rightLeading={
           view === "chat" ? (
@@ -470,7 +457,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
                   developmentEnabled={composerMode !== "chat" && workspacePanelsEnabled}
                   agentPanelsEnabled={composerMode !== "chat" && agentPanelsEnabled}
                   sessionId={activeSessionId}
-                  onOpenReview={openReviewTab}
                 />
               ) : null}
             </>

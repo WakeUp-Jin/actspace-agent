@@ -40,7 +40,7 @@ const sessionEvents = {
 } as const;
 const upload = ["uploads.begin", "uploads.status", "uploads.write", "uploads.finish", "uploads.abort"] as const;
 const artifact = ["artifacts.describe", "artifacts.read"] as const;
-const observe = ["sessions.observe", "sessions.unobserve", "sessions.output"] as const;
+const observe = ["sessions.observe", "sessions.unobserve", "sessions.output", "sessions.pauseOutput"] as const;
 
 /**
  * Every key names one renderer member. host = same-name invoke (see HOST_METHOD_SPECS
@@ -96,12 +96,6 @@ export const desktopBridgeRoutes = Object.freeze({
   "workspaces.commitAndPush": host("workspaces.commitAndPush"),
   "workspaces.listOpenTools": electron,
   "workspaces.openInTool": split("openTool", "workspaces.resolvePath"),
-  "review.getSnapshot": host("review.getSnapshot"),
-  "review.refreshSnapshot": host("review.refreshSnapshot"),
-  "review.getFileDiffs": host("review.getFileDiffs"),
-  "review.getFileContents": host("review.getFileContents"),
-  "review.listBranches": host("review.listBranches"),
-  "review.listCommits": host("review.listCommits"),
 
   "sessions.listPage": adapter("sessions.browse"),
   "sessions.list": adapter("sessions.list"),
@@ -283,7 +277,6 @@ export const desktopBridgeRoutes = Object.freeze({
 
   "events.agentStream": sessionEvents,
   "events.sessionLive": sessionEvents,
-  "events.reviewChanged": hostEvent("reviewChanged"),
   "events.harnessEvolutionChanged": hostEvent("harnessEvolutionChanged"),
   "events.agentsChanged": hostEvent("agentsChanged"),
   "events.spacesChanged": hostEvent("spacesChanged"),

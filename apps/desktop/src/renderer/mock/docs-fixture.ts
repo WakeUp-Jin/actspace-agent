@@ -319,6 +319,10 @@ export function mockReadMarkdown(relativePath: string): WorkspaceReadFileResult 
 }
 
 export function mockStatMarkdown(relativePath: string): WorkspaceStatFileResult {
+  if (relativePath === MARKDOWN_SHOWCASE_IMAGE_PATH) {
+    const { size, mtimeMs } = mockReadMarkdown(relativePath);
+    return { relativePath, size, mtimeMs };
+  }
   const doc = ensure(relativePath);
   if (!doc) return { relativePath, size: 0, mtimeMs: 0, error: "not_found" };
   return { relativePath, size: byteLength(doc.content), mtimeMs: doc.mtimeMs };

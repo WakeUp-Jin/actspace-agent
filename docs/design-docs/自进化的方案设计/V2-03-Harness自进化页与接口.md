@@ -295,7 +295,7 @@ Daytona 的话同理，名字换掉。
 ```
 
 - Host 没有启动时，页面显示「Harness 还没有启动」，不提供离线读取。
-- 推送：服务发 `harnessEvolutionChanged` 事件，主进程转给渲染层（和 `reviewChanged` 同一种做法）。页面和左侧入口的数量收到通知后重新拉 `overview()` 和 `listEdits()`。
+- 推送：服务发 `harnessEvolutionChanged` 事件，主进程转给渲染层。页面和左侧入口的数量收到通知后重新拉 `overview()` 和 `listEdits()`。
 - 远程 Host 不接。
 
 ### 4.2 打开轨迹

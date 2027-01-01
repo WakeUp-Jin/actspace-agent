@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState, type ComponentPropsWithoutRef } from "react";
+import { fileClick } from "../../files/file-click";
 import { classifyLinkTarget, resolveWorkspacePath } from "../../markdown-common/paths";
 import { LruCache } from "../../../lru-cache";
 import { PlainButton } from "../../ui/PlainButton";
@@ -72,7 +73,7 @@ export function MarkdownImage({ src = "", alt = "", node: _node }: ComponentProp
   if (!path) return <Placeholder label={label} note={target.kind === "local" ? "找不到文件" : "不支持的地址"} />;
   if (!loadImage) {
     return openPath
-      ? <PlainButton className="md-img-note is-link" title={`在 ActSpace 中打开 ${path}`} onClick={() => openPath(path)}>图片：{label}</PlainButton>
+      ? <PlainButton className="md-img-note is-link" title={`在 ActSpace 中打开 ${path}`} onClick={fileClick(openPath, path)}>图片：{label}</PlainButton>
       : <Placeholder label={label} note="无法预览" />;
   }
   if (state?.path !== path) return <Placeholder label={label} note="读取中" />;

@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@actspace/shared";
+import { fileClick, type OpenFileLink } from "../files/file-click";
 import { fileMenuHandler } from "../files/file-context-menu";
 import { MarkdownHostContext } from "./markdown/host";
 import { detectScriptCommand, elideScriptSource, type ScriptCommand } from "@actspace/shared/runtime-v2";
@@ -61,8 +62,6 @@ const SHELL_TOKEN_CLASS: Record<ShellTokenKind, string | undefined> = {
   text: undefined,
 };
 
-type OpenWorkspaceFile = (path: string, line?: number) => void;
-
 export function BashRunBlock({
   message,
   replyCompleted = false,
@@ -72,7 +71,7 @@ export function BashRunBlock({
   message: BashMessage;
   replyCompleted?: boolean;
   onExpand?: () => void;
-  onOpenWorkspaceFile?: OpenWorkspaceFile;
+  onOpenWorkspaceFile?: OpenFileLink;
 }) {
   if (message.status === "pending") {
     return <BashApprovalBlock message={message} onOpenWorkspaceFile={onOpenWorkspaceFile} />;
@@ -94,7 +93,7 @@ function useScriptCommand(command: string): ScriptCommand | undefined {
 }
 
 /** 脚本文件名：工作区内的相对路径可点开到右侧面板；`$ACTSPACE_SCRATCH` 下的临时脚本只显示名字。 */
-function ScriptFileName({ path, onOpenWorkspaceFile }: { path: string; onOpenWorkspaceFile?: OpenWorkspaceFile }) {
+function ScriptFileName({ path, onOpenWorkspaceFile }: { path: string; onOpenWorkspaceFile?: OpenFileLink }) {
   const name = scriptFileName(path);
   const { workspaceRoot } = useContext(MarkdownHostContext);
   const openable =
@@ -114,7 +113,7 @@ function ScriptFileName({ path, onOpenWorkspaceFile }: { path: string; onOpenWor
     <PlainButton
       className={SCRIPT_FILE_LINK_CLASS}
       title={`在右侧面板打开 ${path}`}
-      onClick={() => onOpenWorkspaceFile(path)}
+      onClick={fileClick(onOpenWorkspaceFile, path)}
       onContextMenu={fileMenuHandler(workspaceRoot, path)}
     >
       {name}
@@ -186,7 +185,7 @@ function BashExecutionBlock({
   message: BashMessage;
   replyCompleted?: boolean;
   onExpand?: () => void;
-  onOpenWorkspaceFile?: OpenWorkspaceFile;
+  onOpenWorkspaceFile?: OpenFileLink;
 }) {
   const [expanded, setExpanded] = useState(!replyCompleted && message.status === "failed");
   const chevron = expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />;
@@ -327,7 +326,7 @@ function BashApprovalBlock({
   onOpenWorkspaceFile,
 }: {
   message: BashMessage;
-  onOpenWorkspaceFile?: OpenWorkspaceFile;
+  onOpenWorkspaceFile?: OpenFileLink;
 }) {
   const decision = useApprovalDecision(message.approvalRequestId);
   const suggestion = useCommandPrefixGrantSuggestion(message.approvalRequestId);

@@ -11,6 +11,7 @@ type WorkspaceGitSwitchBranchInput = HostParams<"workspaces.switchBranch">;
 import { realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
+import { readChangeSummary } from "./git/change-summary.js";
 import type { AppDataRoots } from "./app-paths.js";
 import { isGitRunSuccess, runGitCommand, type GitRunResult, type GitRunner } from "./git/run-git.js";
 
@@ -67,6 +68,7 @@ export async function getWorkspaceEnvironment(
       branches: git.branches,
       detached: git.detached,
       hasHead: git.hasHead,
+      changes: git.repository ? await readChangeSummary(workspace.workspaceRoot, git.hasHead, runner) : undefined,
       upstream: git.upstream,
       remotes: git.remotes,
     },

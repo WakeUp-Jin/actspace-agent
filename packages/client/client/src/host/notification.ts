@@ -146,7 +146,6 @@ function direct(v: unknown): boolean {
       Number.isSafeInteger(p.size) && Number.isFinite(p.expiresAt);
     case "agentsChanged": return agentsChanged(p);
     case "spacesChanged": case "spaceChanged": return spaceChanged(p, v.kind === "spaceChanged");
-    case "reviewChanged": return isRecord(p) && strings(p, "workspaceId") && Number.isSafeInteger(p.generation) && p.reason === "refresh";
     case "harnessEvolutionChanged": return isRecord(p) && (p.kind === "run" || p.kind === "edit" || p.kind === "settings");
     case "englishLearningStateChanged": return isRecord(p) && typeof p.enabled === "boolean" && Number.isSafeInteger(p.revision) &&
       oneOf(p.promptStatus, "off", "active") && oneOf(p.speechStatus, "idle", "unconfigured", "unsupported", "synthesizing", "playing", "error") &&

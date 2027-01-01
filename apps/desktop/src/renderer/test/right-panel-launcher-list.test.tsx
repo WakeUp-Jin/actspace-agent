@@ -10,20 +10,20 @@ describe("RightPanelLauncherList", () => {
     const onOpen = vi.fn();
     render(
       <RightPanelLauncherList
-        label="右侧面板对象"
-        caption="选一个对象打开"
+        label="可添加的面板"
+        caption="选择面板"
         items={[
           { id: "files", label: "文件", description: "浏览工作目录", icon: <FolderTree size={15} />, onClick: onOpen },
-          { id: "review", label: "Review", description: "这次的改动", icon: <FolderTree size={15} />, disabled: true },
+          { id: "docs", label: "MD 文档", description: "工作区里的 Markdown", icon: <FolderTree size={15} />, disabled: true },
         ]}
       />,
     );
 
-    expect(screen.getByRole("navigation", { name: "右侧面板对象" })).toBeInTheDocument();
-    expect(screen.getByText("选一个对象打开")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "可添加的面板" })).toBeInTheDocument();
+    expect(screen.getByText("选择面板")).toBeInTheDocument();
     const files = screen.getByRole("button", { name: "文件" });
     expect(files).toHaveAccessibleDescription("浏览工作目录");
-    expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "MD 文档" })).toBeDisabled();
 
     await user.click(files);
     expect(onOpen).toHaveBeenCalledTimes(1);

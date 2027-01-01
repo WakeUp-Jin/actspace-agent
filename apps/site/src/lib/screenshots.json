@@ -23,10 +23,10 @@
     "usage": "工具执行展示；文件读写、首次任务",
     "status": "ready"
   },
-  "review-diff.png": {
+  "turn-changes.png": {
     "number": 4,
-    "instruction": "Review 未提交范围中的文件列表与新增行差异",
-    "usage": "Review 展示；审阅、首次任务",
+    "instruction": "第 2 轮改动卡和对应文件的行级差异（mock=turn-deliverables）",
+    "usage": "本轮改动、首次任务",
     "status": "ready"
   },
   "skill-invocation.png": {

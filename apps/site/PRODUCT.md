@@ -39,7 +39,7 @@ ActSpace 是一个开源的桌面 Agent 应用。Agent 在你的电脑上读代�
 
 已上线的能力（都有文档和真实界面截图）：
 
-- 基础：读取与检索、编辑与 Review、Bash、审批策略、Skills、子 Agent、模型与推理、操控电脑。
+- 基础：读取与检索、编辑与 本轮改动、Bash、审批策略、Skills、子 Agent、模型与推理、操控电脑。
 - Harness 自进化：发现 → 修改 → 评估 → 你决定。
 - Agent 名册：每个 Agent 有名字、模型和配置；Claude Code、Codex 和服务器上的 Agent 也能进名册。
 - Space：几个 Agent 进同一个 Space，协调 Agent 拆任务、派活、盯到做完；飞书、GitHub PR、邮件、定时、Webhook 的事件可以送进 Space。
@@ -60,7 +60,7 @@ ActSpace 是一个开源的桌面 Agent 应用。Agent 在你的电脑上读代�
 
 ## Evidence on Hand
 
-- 真实界面截图：`src/assets/screenshots/home/`（Agent 名册、Space、服务器与手、上下文面板、执行轨迹、审批）和 `src/assets/screenshots/docs/`（读写文件、Review、Skills、子 Agent、模型、用量），拍法见 `SCREENSHOTS.md`。
+- 真实界面截图：`src/assets/screenshots/home/`（Agent 名册、Space、服务器与手、上下文面板、执行轨迹、审批）和 `src/assets/screenshots/docs/`（读写文件、本轮改动、Skills、子 Agent、模型、用量），拍法见 `SCREENSHOTS.md`。
 - 首屏的插件舞台和「Harness 自进化的流程」的那块面板是按真实界面画的演示，数据是示例。
 - 更新日志和开发计划是真实的：`docs/releases/`、`docs/roadmap.md`。
 - 没有、也不能编的东西：用户数量、客户名单、评测分数、用户评价、价格。

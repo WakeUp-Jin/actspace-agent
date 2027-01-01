@@ -2,7 +2,7 @@ import { taskHostFixture, type FixtureRunInput } from "../src/renderer/test/task
 import { recordProjectionFixture } from "../src/renderer/test/projection-fixture";
 import React from "react";
 import { createRoot } from "react-dom/client";
-import type { AgentRunResult, AppSettings, BootstrapState, ReviewGetSnapshotResult, RuntimeStreamEvent, SessionEvent, SessionRecord } from "@actspace/shared";
+import type { AgentRunResult, AppSettings, BootstrapState, RuntimeStreamEvent, SessionEvent, SessionRecord } from "@actspace/shared";
 import { createMessageBlocks } from "@actspace/shared";
 import { App } from "../src/renderer/App";
 import { TooltipProvider } from "../src/renderer/components/ui/Tooltip";
@@ -50,7 +50,6 @@ const settingsApiStub = {
   setProviderKey: async () => ({ ok: true }),
   clearProviderKey: async () => ({ ok: true }),
   testProviderConnection: async () => ({ ok: true, message: "连接成功" }),
-  getReviewSnapshot: async () => createReviewChanges(0, 0),
   listWorkspaceMarkdownFiles: async () => ({ ok: true as const, files: [], truncated: false, source: "walk" as const }),
   readWorkspaceFile: async () => ({ relativePath: "", renderKind: "text" as const, size: 0, mtimeMs: 0, content: "" }),
   archiveSession: async () => ({ ok: true }),
@@ -63,43 +62,6 @@ const settingsApiStub = {
   setNativeTheme: () => {},
   onShuttingDown: () => () => {},
 };
-
-function createReviewChanges(additions: number, deletions: number): ReviewGetSnapshotResult {
-  const hasChanges = additions + deletions > 0;
-  return {
-    ok: true,
-    snapshot: {
-      id: `review-${additions}-${deletions}`,
-      generation: 1,
-      workspaceId: "ws_source",
-      workspaceRoot: "/tmp/workspace",
-      repoRoot: "/tmp/workspace",
-      selection: { kind: "uncommitted" },
-      baseline: { kind: "git-ref", label: "HEAD" },
-      target: { label: "Working tree" },
-      status: hasChanges ? "ready" : "empty",
-      files: hasChanges ? [
-        {
-          id: "src/example.ts",
-          path: "src/example.ts",
-          status: "modified",
-          additions,
-          deletions,
-          binary: false,
-          renderKind: "text",
-          source: "workingTree",
-          diffLoadStatus: "idle",
-          fingerprint: "example-fingerprint",
-        },
-      ] : [],
-      totals: { files: hasChanges ? 1 : 0, additions, deletions, changedLines: additions + deletions, estimatedChangedBytes: 0 },
-      capabilities: { canLoadFullFile: true },
-      loadPolicy: { mode: "all-files" },
-      queryOptions: { ignoreWhitespaceChanges: false },
-      generatedAt: new Date().toISOString(),
-    },
-  };
-}
 
 // Explicit UI fixture: no provider, filesystem tools, or production session writes.
 const records = new Map(["a", "b"].map(id => [id, {

@@ -33,9 +33,17 @@ export const sessionsPlugin = defineHostPlugin("sessions", ({ add, options, regi
       const tasks = (await app.taskCommand({ sessionId, op: "snapshot" })).snapshot;
       return {
         observation: checkedPage(await app.readSessionObservation({ sessionId, maxWindowEvents: 100, maxWindowBytes: 262144 })),
-        tasks, approvals: approvals.list(sessionId), output: options.output.describe(sessionId),
+        tasks, approvals: approvals.list(sessionId), output: options.output.describe(sessionId), canPauseOutput: true,
       };
     }, context, { output: snapshot => snapshot.output, release: options.retainSession?.(sessionId) });
+  });
+  add("sessions.pauseOutput", async (params, context) => {
+    fields(params, ["sessionId", "subscriptionId", "generation", "runId"]);
+    observations.pauseOutput({
+      sessionId: stringParam(params, "sessionId", 128), subscriptionId: stringParam(params, "subscriptionId", 128),
+      generation: integerParam(params, "generation", Number.MAX_SAFE_INTEGER), runId: stringParam(params, "runId", 128),
+    }, context);
+    return null;
   });
   add("sessions.unobserve", async (params, context) => {
     fields(params, ["subscriptionId"]); observations.unobserve(stringParam(params, "subscriptionId", 128), context.connectionId); return null;

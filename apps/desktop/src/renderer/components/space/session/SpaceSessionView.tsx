@@ -36,6 +36,7 @@ import { sameList, sameMap, useSameValue } from "./use-same-value";
 import { useBlockTimes } from "./use-block-times";
 import { useEarlierOnScroll } from "./use-earlier-on-scroll";
 import { useSpaceOpeners } from "./use-space-openers";
+import { useTrimAtBottom } from "./use-trim-at-bottom";
 import { useTimelineTail } from "./use-timeline-tail";
 
 /**
@@ -59,10 +60,10 @@ export const SpaceSessionView = memo(function SpaceSessionView({ spaceId, tabKey
 /**
  * 消息流本体。单独成组件，放在 `SpaceFileScope` 里面：打开文件要用那里换上的运行目标。
  */
-function SessionStream({ context, items }: { context: Omit<StreamContext, "openers">; items: readonly ViewItem[] }) {
+function SessionStream({ context, items, trimKey }: { context: Omit<StreamContext, "openers">; items: readonly ViewItem[]; trimKey?: string }) {
   const openers = useSpaceOpeners(context.sessionId);
   const streamContext = useMemo(() => ({ ...context, openers }), [context, openers]);
-  return <StreamItems items={items} context={streamContext} />;
+  return <StreamItems items={items} context={streamContext} trimKey={trimKey} />;
 }
 
 function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: string; tabKey: TabKey; sessionId: string; runtime: SideChatRuntimeValue }) {
@@ -73,9 +74,9 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const info = detail ? tabInfo(detail, tabKey) : null;
   const projection = useOptionalSessionProjection();
   const cell = projection?.sessionId === sessionId ? projection.cell : null;
-  const transcript = useSessionTranscript(runtime, sessionId, undefined);
+  const transcript = useSessionTranscript(runtime, sessionId, undefined, "separate-tail");
   const { sessionRecord, live } = transcript;
-  // 流式时没落盘的块每帧都是新对象；下面的分轮和条目都按引用认「没变」。
+  // 只有消息结构或可见性改变时重新分轮。同一段内的文字追加由末行订阅。
   const stableRef = useRef(EMPTY_STABLE);
   const messages = useMemo(() => {
     stableRef.current = stableMessages(stableRef.current, transcript.messages);
@@ -84,7 +85,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   // Space 里读到的信、结果通知、外部消息（`taskKind: "space"` 通知）由输入行和「任务」卡代替，不在这里再画一遍。
   const turns = useMemo(() => groupMessagesIntoTurns(messages, { hideSpaceNotices: true }), [messages]);
   useTurnEndAnnouncement(sessionId, live.isStreaming, turns);
-  // 「信的原文」索引：每次流式片段都换 messages，但只需要扫新增的那几条。
+  // 「信的原文」索引只扫新增的消息。
   const noticeIndexRef = useRef(EMPTY_NOTICE_INDEX);
   const noticeIndex = useMemo(() => {
     noticeIndexRef.current = indexSpaceNotices(noticeIndexRef.current, messages);
@@ -133,7 +134,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   // 消息流有新内容时贴底：轮次和事件任一变化。
   const contentVersion = useMemo(() => ({ entries, flowEvents }), [entries, flowEvents]);
   const stick = useStickToBottom(contentVersion);
-  // 输入区只拿流式时不变的几项（见 SpaceDockTranscript）；用户发过的话每帧重新收一遍，内容一样就沿用上一份。
+  // 新增工具、回复等结构时，沿用未变化的用户输入历史。
   const historyRef = useRef<string[]>([]);
   const inputHistory = useMemo(() => {
     const next = userInputHistory(transcript.messages);
@@ -208,10 +209,15 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     scrollRef: stick.scrollRef, streamRef, shown: items.length, from: tail.from, showEarlier: tail.showEarlier,
     hasEarlier: hasEarlierTurns || hasEarlierEvents, readPage, onScroll: stick.onScroll,
   });
+  useTrimAtBottom(stick.scrollRef, streamRef, earlier.loading || stick.awayFromBottom || highlight ? undefined : tail.trimKey, tail.trim);
   const retry = () => { void projection?.bridge?.refreshRelated(sessionId); };
 
   // 输入框在 `SpaceFileScope` 外面（那里换掉了运行目标），草稿附件的预览直接交给这个标签的右栏。
-  const previewDraftAttachment = useCallback((attachment: ComposerAttachment) => openAttachmentPreview(spaceRightPanel(spaceId, tabKey).getValue().openTab, attachment), [spaceId, tabKey]);
+  const previewDraftAttachment = useCallback((attachment: ComposerAttachment, keep = false) => {
+    const { beginFileOpen } = spaceRightPanel(spaceId, tabKey).getValue();
+    const open = beginFileOpen(`composer-attachment:${attachment.id}`, keep);
+    if (open) openAttachmentPreview(open, attachment);
+  }, [spaceId, tabKey]);
 
   const nothingYet = turns.length === 0 && flowEvents.length === 0 && !live.isStreaming;
   const spaceFeedFailed = model.messages.status === "error" ? model.messages.message : null;
@@ -220,9 +226,17 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const offline = member?.remote?.connection !== undefined && member.remote.connection !== "online";
 
   const receivedBodies = noticeIndex.bodies;
+  const message = messages.at(-1);
+  const last = live.blocks.at(-1);
+  const liveTail = useMemo(() => {
+    // 恢复时同一轮的落盘块可能占用了原来的 key，合并层会给新块加 :live。
+    if (!live.tailGroup || !message || !last || message.sourceSeq !== undefined || message.kind !== last.kind
+      || (message.id !== last.id && message.id !== last.id + ":live")) return undefined;
+    return { store: runtime.liveRuns, sessionId, group: live.tailGroup, message };
+  }, [message, last, live.tailGroup, runtime.liveRuns, sessionId]);
   const streamContext = useMemo(
-    () => ({ spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, received: receivedBodies, sent: sentBodies, retryReply }),
-    [spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, receivedBodies, sentBodies, retryReply],
+    () => ({ spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, received: receivedBodies, sent: sentBodies, retryReply, liveTail }),
+    [spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, receivedBodies, sentBodies, retryReply, liveTail],
   );
   const current = lastTurnId ? entries.get(lastTurnId) : undefined;
   const running = (ownStatus === "working" || live.isStreaming) && !awaitingDecision && !live.isAborting && !current?.pendingDecision;
@@ -262,7 +276,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
                 <OpenStoreContext.Provider value={openStore}>
                   <div ref={streamRef} className="flex min-w-0 flex-col gap-2">
                     <CurrentActivity.Provider value={activity}>
-                      <SessionStream context={streamContext} items={mounted} />
+                      <SessionStream context={streamContext} items={mounted} trimKey={tail.trimKey} />
                     </CurrentActivity.Provider>
                     {isCoordinator && live.isStreaming && !archived && isLocalSession(sessionId) ? (
                       <CoordinatorSteers sessionId={sessionId} localStore={localStore} runtime={runtime.queue} onOpenAttachmentPreview={previewDraftAttachment} />

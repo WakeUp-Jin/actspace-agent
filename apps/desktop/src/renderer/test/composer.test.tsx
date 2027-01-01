@@ -292,19 +292,8 @@ describe("Composer follow-up bar", () => {
     expect(onSend.mock.calls[1]?.[1].attachments).toBeUndefined();
   });
 
-  it("renders the follow-up shell with review preview and status row", () => {
-    renderComposer({
-      reviewSummary: {
-        status: "changes",
-        additions: 4253,
-        deletions: 5,
-      },
-    });
-
-    const reviewButton = screen.getByRole("button", { name: /审查待处理变更/ });
-    expect(screen.queryByRole("button", { name: "更多审查操作" })).not.toBeInTheDocument();
-    expect(reviewButton).toHaveTextContent("Review+4253-5");
-    expect(reviewButton).toHaveClass("rounded-act-pill", "enabled:hover:bg-surface-subtle", "enabled:hover:border-line-strong");
+  it("renders the follow-up shell and status row", () => {
+    renderComposer();
     expect(screen.getByPlaceholderText("继续追问…")).toBeInTheDocument();
     expect(screen.queryByText("main")).not.toBeInTheDocument();
     expect(screen.getByText("本机")).toBeInTheDocument();
@@ -359,7 +348,7 @@ describe("Composer follow-up bar", () => {
     expect(screen.getByRole("button", { name: "上下文用量 0%" })).toBeInTheDocument();
   });
 
-  it("hides the review action when no review summary is available", () => {
+  it("does not mount a Git review action", () => {
     renderComposer();
 
     expect(screen.queryByRole("button", { name: /Review/ })).not.toBeInTheDocument();
@@ -884,13 +873,12 @@ describe("Composer follow-up bar", () => {
     expect(screen.queryByRole("option", { name: /^side:/ })).not.toBeInTheDocument();
   });
 
-  it("opens Context and Review from slash functions and binds a filtered Skill", async () => {
+  it("opens Context from slash functions and binds a filtered Skill", async () => {
     const user = userEvent.setup();
     const onExpandContext = vi.fn();
-    const onOpenReview = vi.fn();
     const onSelectedSkillsChange = vi.fn();
     setupBridge({ "skills.list": vi.fn(async () => ({ items: [createSkill()], warnings: [] })) });
-    renderComposer({ onExpandContext, onOpenReview, onSelectedSkillsChange });
+    renderComposer({ onExpandContext, onSelectedSkillsChange });
     const input = screen.getByLabelText("消息输入框");
 
     await user.type(input, "/status");
@@ -898,8 +886,8 @@ describe("Composer follow-up bar", () => {
     expect(onExpandContext).toHaveBeenCalledTimes(1);
 
     await user.type(input, "/review");
-    await user.keyboard("{Enter}");
-    expect(onOpenReview).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("option", { name: /review/i })).toBeNull();
+    await user.clear(input);
 
     await user.type(input, "/polished");
     const skillOption = await screen.findByRole("option", { name: /frontend-design/i });
@@ -2050,7 +2038,7 @@ describe("Composer on a remote run target", () => {
   });
 
   it("hides the review strip", () => {
-    renderRemote({ reviewSummary: { status: "changes", additions: 1, deletions: 1 } });
+    renderRemote({});
     expect(screen.queryByLabelText("待处理的审查操作")).not.toBeInTheDocument();
   });
 

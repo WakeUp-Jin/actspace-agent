@@ -4,9 +4,9 @@ import { STATUS_LABEL } from "../model/space-selectors";
 
 /** 成员状态的点（规范第 17 节）：形状和颜色由状态决定，后端算好状态，这里只负责画。 */
 const MARK_CLASS: Record<MemberStatus, string> = {
-  "awaiting-decision": "rounded-act-pill bg-warning motion-safe:animate-pulse",
+  "awaiting-decision": "rounded-act-pill bg-warning indicator-blink",
   error: "rounded-act-pill bg-danger",
-  working: "rounded-act-pill bg-operational motion-safe:animate-pulse",
+  working: "rounded-act-pill bg-operational",
   "has-result": "rounded-act-pill border-[1.5px] border-operational",
   idle: "rounded-act-pill bg-text-faint opacity-55",
   stopped: "rounded-act-xs border-[1.5px] border-text-faint",

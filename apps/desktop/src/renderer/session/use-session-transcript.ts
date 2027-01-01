@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import type { MessageBlock, SessionEvent, SessionRecord } from "@actspace/shared";
 import type { ClientSessionStore } from "@actspace/client/sessions";
 import { useChatSessionRecord } from "./session-store";
-import { useLiveRunView, type LiveRunStore, type LiveRunView } from "./live-runs/live-run-store";
+import { selectTranscriptStructure } from "./live-runs/transcript-tail";
+import { useLiveRunSelect, type LiveRunStore, type LiveRunView } from "./live-runs/live-run-store";
 import { useSessionLocalState, type SessionLocalState, type SessionLocalStore } from "./session-local-store";
 import type { CompactionBlock } from "@actspace/client/live";
 import { mergeTranscript } from "./transcript";
@@ -46,9 +47,11 @@ export function useSessionTranscript(
   stores: { readonly sessionStore: ClientSessionStore; readonly liveRuns: LiveRunStore; readonly localStore: SessionLocalStore },
   sessionId: string | null,
   workspaceRoot: string | undefined,
+  mode: "full" | "separate-tail" = "full",
 ): SessionTranscript {
-  const live = useLiveRunView(stores.liveRuns, sessionId);
   const { sessionRecord, historyBefore } = useChatSessionRecord(stores.sessionStore, sessionId, workspaceRoot);
+  const select = useMemo(() => mode === "separate-tail" ? selectTranscriptStructure(sessionRecord) : (view: LiveRunView) => view, [mode, sessionRecord]);
+  const live = useLiveRunSelect(stores.liveRuns, sessionId, select);
   const compactionFailure = useSessionLocalState(stores.localStore, sessionId, selectCompactionFailure);
   const rewindFromSeq = useSessionLocalState(stores.localStore, sessionId, selectRewindFromSeq);
   const messages = useMergedMessages(sessionRecord, live, compactionFailure, rewindFromSeq, stores.sessionStore);

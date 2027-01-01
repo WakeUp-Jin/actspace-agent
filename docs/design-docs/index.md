@@ -33,7 +33,6 @@
 - [目录布局](core-directory-layout.md)：主目录与桌面端目录的分工、环境变量、规则文件、Skill 来源和开发版隔离。
 - [存储与可观测性边界](core-storage-and-observability.md)：Session、artifact、缓存在主目录里的物理布局，设置与凭据，Journal 与 Projection 边界，日志和可观测性边界。
 - [数据存储结构与职责](core-data-storage-design.md)：Session 数据包是唯一事实源；接纳与落盘、按用途读取、SQLite 查询读模型。
-- [Review 设计规范](core-review-change-sources.md)：Git-first 只读 Review 的范围、结构化 diff、刷新时机和大 Diff 加载。
 - 官网按[内容来源](../../apps/site/CONTENT_SOURCES.md)和[现行设计](../../apps/site/DESIGN.md)维护。
 
 ## 没有专题入口的目录

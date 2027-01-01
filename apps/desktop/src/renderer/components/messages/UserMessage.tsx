@@ -131,7 +131,7 @@ export function UserMessage({
   sessionId,
 }: {
   message: Extract<MessageBlock, { kind: "user" }>;
-  onOpenAttachmentPreview?: (attachment: ComposerAttachment) => void;
+  onOpenAttachmentPreview?: (attachment: ComposerAttachment, keep?: boolean) => void;
   variant?: "standalone" | "execution";
   sessionId?: string | null;
 }) {
@@ -189,7 +189,7 @@ export function UserMessage({
                       aria-label={`预览图片 ${attachment.name}`}
                       disabled={!effectiveAttachment.previewUrl || !onOpenAttachmentPreview}
                       key={attachment.id}
-                      onClick={() => onOpenAttachmentPreview?.(effectiveAttachment)}
+                      onClick={(event) => event.detail === 2 ? onOpenAttachmentPreview?.(effectiveAttachment, true) : onOpenAttachmentPreview?.(effectiveAttachment)}
                       style={getAttachmentPreviewStyle(effectiveAttachment)}
                       title={attachment.name}
                     />

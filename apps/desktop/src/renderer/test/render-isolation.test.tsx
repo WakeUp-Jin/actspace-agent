@@ -70,7 +70,6 @@ function mount() {
     "approvals.listPending": async () => [],
     "tasks.command": async ({ sessionId }: { sessionId: string }) => ({ snapshot: { sessionId, revision: 1, paused: false, tasks: [], queue: [], runs: [] } }),
     "events.agentStream": (callback: (event: RuntimeStreamEvent) => void) => { stream.add(callback); return () => { stream.delete(callback); }; },
-    "review.getSnapshot": async () => ({ ok: false, code: "not_available", message: "No changes" }),
   } as never);
   return {
     getPage,
@@ -88,7 +87,7 @@ async function measure(openRightPanel: boolean, foreground = true) {
   // jsdom 宽度为 0 时是紧凑布局，左栏和右栏互斥，分两次测。
   if (openRightPanel) {
     await user.click(screen.getByTitle("打开右侧面板"));
-    await waitFor(() => expect(screen.getAllByLabelText("右侧面板").length).toBeGreaterThan(0));
+    expect(await screen.findByRole("group", { name: "面板操作" })).toBeInTheDocument();
   }
 
   await act(async () => { bridge.stream({ type: "agent_run_started", sessionId: "s-1", agentRunId: "run-live" } as RuntimeStreamEvent); });

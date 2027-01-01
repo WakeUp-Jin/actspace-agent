@@ -80,13 +80,16 @@ export function TurnOutputArtifacts({
   sessionId: string | null;
 }) {
   const outputs = useMemo(() => collectTurnOutputArtifacts(messages), [messages]);
-  const { openTab } = useRightPanel();
+  const { openTab, beginFileOpen } = useRightPanel();
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (outputs.length === 0) return null;
 
-  async function openArtifact(artifact: TurnOutputImage) {
+  async function openArtifact(artifact: TurnOutputImage, keep: boolean) {
+    if (loadingId === artifact.id && !keep) return;
+    const open = beginFileOpen ? beginFileOpen(artifact.id, keep) : openTab;
+    if (!open) return;
     setLoadingId(artifact.id);
     setError(null);
     try {
@@ -102,7 +105,7 @@ export function TurnOutputArtifacts({
         setError(artifactReadError(result.error));
         return;
       }
-      openTab({
+      open({
         id: `session-artifact:${sessionId}:${result.relativePath}`,
         kind: "image",
         // The session-artifact IPC intentionally returns an opaque storage path;
@@ -144,12 +147,13 @@ export function TurnOutputArtifacts({
               <button
                 type="button"
                 className={ARTIFACT_ROW_CLASS}
-                onClick={() => void openArtifact(artifact)}
+                onClick={(event) => void openArtifact(artifact, event.detail === 2)}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   void showContextMenu(artifact);
                 }}
-                disabled={loadingId === artifact.id}
+                disabled={!beginFileOpen && loadingId === artifact.id}
+                aria-busy={loadingId === artifact.id}
                 aria-label={`打开 ${artifact.name}`}
               >
                 <span className="grid h-5 w-5 shrink-0 place-items-center text-text-faint" aria-hidden="true">

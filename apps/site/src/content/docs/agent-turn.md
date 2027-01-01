@@ -3,7 +3,7 @@ title: "一次 Agent 执行"
 description: "从输入到模型请求、工具执行和日志，理解一次任务如何推进。"
 group: "settings-development"
 order: 4
-updatedAt: 2026-12-29
+updatedAt: 2027-01-01
 draft: false
 ---
 
@@ -33,7 +33,7 @@ Session Journal 保存可恢复的运行事实，界面据此呈现消息、工�
 
 点会话标题旁的「查看执行轨迹」，输入、模型和工具调用按轮次排在一条时间线上：可以按时长、轮次或调用筛选，搜索执行记录，每次工具调用的参数和返回并排列出；报错、重试、你按下的停止和上下文压缩也按发生顺序留在原处。点「返回对话」继续原任务。
 
-用户需要检查任务时，可以看工具详情、[上下文](../context/)和[审阅](../review/)。开发者继续追踪实现，可从仓库的 `docs/ARCHITECTURE.md` 和 Agent Run 分层文档进入。
+用户需要检查任务时，可以看工具详情、[上下文](../context/)和[本轮改动](../review/)。开发者继续追踪实现，可从仓库的 `docs/ARCHITECTURE.md` 和 Agent Run 分层文档进入。
 
 ![执行轨迹：顶部时间线，下面按轮次列出消息、工具调用与结果](../../assets/screenshots/docs/trajectory-inspector.png)
 

@@ -20,26 +20,27 @@ describe("observed Session report", () => {
     store.select("first");
     bridge.setRunningSessions(["first"]);
     store.select("other");
-    expect(setObservedSessions).toHaveBeenLastCalledWith(["first", "other"]);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed: ["first", "other"], streaming: ["other"] });
     const unwatch = bridge.watch("third");
     const calls = setObservedSessions.mock.calls.length;
     bridge.setRunningSessions(["third", "first"]);
     unwatch();
     store.beginRequest("other");
-    expect(setObservedSessions).toHaveBeenCalledTimes(calls);
+    expect(setObservedSessions).toHaveBeenCalledTimes(calls + 1);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed: ["first", "other", "third"], streaming: ["other"] });
     bridge.setRunningSessions([]);
-    expect(setObservedSessions).toHaveBeenLastCalledWith(["other"]);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed: ["other"], streaming: ["other"] });
     bridge.dispose();
   });
 
   it("reports the selected and watched Sessions as one replaced set, only when it changes", () => {
     const { bridge, store, setObservedSessions } = bridgeFixture();
     bridge.start();
-    expect(setObservedSessions).toHaveBeenLastCalledWith([]);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed: [], streaming: [] });
     store.select("b");
-    expect(setObservedSessions).toHaveBeenLastCalledWith(["b"]);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed: ["b"], streaming: ["b"] });
     const stopA = bridge.watch("a");
-    expect(setObservedSessions).toHaveBeenLastCalledWith(["a", "b"]);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed: ["a", "b"], streaming: ["a", "b"] });
     const calls = setObservedSessions.mock.calls.length;
     // 同一选中会话的 cell 变化不重复上报。
     store.beginRequest("b");
@@ -48,7 +49,7 @@ describe("observed Session report", () => {
     stopAgain();
     expect(setObservedSessions).toHaveBeenCalledTimes(calls);
     stopA();
-    expect(setObservedSessions).toHaveBeenLastCalledWith(["b"]);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed: ["b"], streaming: ["b"] });
     bridge.dispose();
   });
 
@@ -62,7 +63,24 @@ describe("observed Session report", () => {
     store.select("y");
     expect(setObservedSessions).toHaveBeenCalledTimes(calls);
     bridge.start();
-    expect(setObservedSessions).toHaveBeenLastCalledWith(["y"]);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed: ["y"], streaming: ["y"] });
+    bridge.dispose();
+  });
+
+  it("streams visible panes only and pauses a hidden window without dropping status", () => {
+    const { bridge, store, setObservedSessions } = bridgeFixture();
+    bridge.start();
+    store.select("chat");
+    bridge.setVisibility(true, false);
+    bridge.watch("member");
+    bridge.watch("side");
+    bridge.setRunningSessions(["background"]);
+    const observed = ["background", "chat", "member", "side"];
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed, streaming: ["member", "side"] });
+    bridge.setVisibility(false, false);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed, streaming: [] });
+    bridge.setVisibility(true, true);
+    expect(setObservedSessions).toHaveBeenLastCalledWith({ observed, streaming: ["chat", "member", "side"] });
     bridge.dispose();
   });
 

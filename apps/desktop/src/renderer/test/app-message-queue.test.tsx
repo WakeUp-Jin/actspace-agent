@@ -124,7 +124,6 @@ function setupQueueFixture() {
     "sessions.create": projectRecord(async () => records.get("queue-a")),
     "tasks.abort": abort,
     "approvals.listPending": async () => [],
-    "review.getSnapshot": async () => ({ ok: false, reason: "not_git_repository" }),
     "appearance.setUiZoom": () => {},
     "appearance.setNativeTheme": () => {},
     "events.shuttingDown": () => () => {},
@@ -701,7 +700,7 @@ describe("App message queue", () => {
     await act(async () => fixture.event("queue-a", {
       type: "agent_run_started", parentSessionId: "queue-a", sessionId: "queue-b", agentRunId: "child",
     }));
-    expect(observed).toHaveBeenLastCalledWith(["queue-a"]);
+    expect(observed).toHaveBeenLastCalledWith({ observed: ["queue-a"], streaming: ["queue-a"] });
   });
 
   it("auto-sends a background session queue after its run completes", async () => {
@@ -713,14 +712,14 @@ describe("App message queue", () => {
     await queueText("background follow-up");
     await selectSession("queue-b", "Queue B");
     expect(tray()).toBeNull();
-    expect(observed).toHaveBeenLastCalledWith(["queue-a", "queue-b"]);
+    expect(observed).toHaveBeenLastCalledWith({ observed: ["queue-a", "queue-b"], streaming: ["queue-b"] });
 
     await act(async () => fixture.finish("queue-a", "completed"));
     await waitFor(() => expect(fixture.sentTexts()).toEqual(["first question", "background follow-up"]));
     expect(fixture.startExecution.mock.calls[1][0].sessionId).toBe("queue-a");
-    expect(observed).toHaveBeenLastCalledWith(["queue-a", "queue-b"]);
+    expect(observed).toHaveBeenLastCalledWith({ observed: ["queue-a", "queue-b"], streaming: ["queue-b"] });
     await act(async () => fixture.finish("queue-a", "completed"));
-    await waitFor(() => expect(observed).toHaveBeenLastCalledWith(["queue-b"]));
+    await waitFor(() => expect(observed).toHaveBeenLastCalledWith({ observed: ["queue-b"], streaming: ["queue-b"] }));
   });
 
   it("queues /compact as a command without steering", async () => {

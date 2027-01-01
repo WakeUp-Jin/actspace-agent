@@ -16,11 +16,12 @@ it("accepts sparse child facts and rejects malformed or unrelated panel data", (
 });
 
 describe("V1 desktop bridge coverage", () => {
-  it("routes exactly 212 invokes, 21 events, 4 sends and 2 preload members without channel aliases", () => {
+  it("routes exactly 206 invokes, 20 events, 4 sends and 2 preload members without channel aliases", () => {
     const entries: Array<{ key: string; spec: BridgeSpec }> = Object.entries(desktopBridgeContract).flatMap(([domain, members]) =>
       Object.entries(members).map(([member, spec]) => ({ key: `${domain}.${member}`, spec })));
-    expect(Object.keys(desktopBridgeContract)).toHaveLength(29);
-    expect(entries).toHaveLength(239);
+    expect(Object.keys(desktopBridgeContract)).toHaveLength(28);
+    expect(desktopBridgeContract).not.toHaveProperty("review");
+    expect(entries).toHaveLength(232);
     expect(Object.keys(routes).sort()).toEqual(entries.map(e => e.key).sort());
     const counts = { invoke: 0, event: 0, send: 0, local: 0 };
     const channels = new Set<string>();
@@ -28,8 +29,8 @@ describe("V1 desktop bridge coverage", () => {
       counts[spec.kind]++;
       if (spec.kind !== "local") channels.add(spec.channel);
     }
-    expect(counts).toEqual({ invoke: 212, event: 21, send: 4, local: 2 });
-    expect(channels.size).toBe(237);
+    expect(counts).toEqual({ invoke: 206, event: 20, send: 4, local: 2 });
+    expect(channels.size).toBe(230);
     expect(Object.keys(routes).filter(key => routes[key as keyof typeof routes].kind === "preload").sort())
       .toEqual(["appearance.setUiZoom", "dialogs.getPathForFile"]);
   });
@@ -47,7 +48,7 @@ describe("V1 desktop bridge coverage", () => {
     }
     expect(routes["tasks.abort"].methods).toEqual(["tasks.command"]);
     expect(routes["approvals.submit"].methods).toEqual(["approvals.decide"]);
-    expect(routes["sessions.setObserved"].methods).toEqual(["sessions.observe", "sessions.unobserve", "sessions.output"]);
+    expect(routes["sessions.setObserved"].methods).toEqual(["sessions.observe", "sessions.unobserve", "sessions.output", "sessions.pauseOutput"]);
     expect(routes["hosts.setModel"].methods).toEqual(["modelConnections.applyRemote"]);
     expect(routes["sessions.getSubAgentTranscript"].methods).toEqual(["sessions.page"]);
     expect(routes["sessions.readContextEntry"].kind).toBe("host");
@@ -84,7 +85,7 @@ describe("V1 desktop bridge coverage", () => {
     expect(Math.ceil(HOST_LIMITS.chunkBytes / 3) * 4).toBeLessThan(HOST_LIMITS.frameBytes);
   });
 
-  it("maps the 13 host topic events, 2 session feeds and 6 native events separately", () => {
+  it("maps the 12 host topic events, 2 session feeds and 6 native events separately", () => {
     const host: string[] = [], session: string[] = [], native: string[] = [];
     for (const [key, route] of Object.entries(routes)) {
       if (!key.startsWith("events.")) continue;
@@ -96,7 +97,8 @@ describe("V1 desktop bridge coverage", () => {
         expect(route.events).toEqual(["live", "tasks", "projection", "approvals", "session-changed", "resync-required"]);
       } else if (route.kind === "electron") native.push(key);
     }
-    expect(host).toHaveLength(13);
+    expect(host).toHaveLength(12);
+    expect(host).not.toContain("reviewChanged");
     expect(host.sort()).toEqual([...HOST_BRIDGE_EVENTS].sort());
     expect(session.sort()).toEqual(["events.agentStream", "events.sessionLive"]);
     expect(native.sort()).toEqual(["events.fileOpenersChanged", "events.localServiceNoticeChanged", "events.quickOpenRequested", "events.resourceFloatState", "events.resourceSample", "events.shuttingDown"]);
@@ -107,7 +109,8 @@ describe("V1 Host catalog", () => {
   it("derives unique recognized method names from the typed specs", () => {
     expect(HOST_PROTOCOL).toBe("actspace-host/2");
     expect(HOST_METHODS).toEqual(Object.keys(specs));
-    expect(new Set(HOST_METHODS).size).toBe(218);
+    expect(new Set(HOST_METHODS).size).toBe(213);
+    expect(HOST_METHODS.some(method => method.startsWith("review."))).toBe(false);
     expect(HOST_METHODS.filter(method => method.startsWith("hand."))).toEqual([
       "hand.tools", "hand.evaluate", "hand.call", "hand.readOutput", "hand.cancel", "hand.result",
     ]);

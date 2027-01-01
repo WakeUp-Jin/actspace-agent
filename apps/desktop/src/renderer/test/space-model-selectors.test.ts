@@ -41,12 +41,13 @@ describe("groupMembers 状态分组顺序", () => {
 });
 
 describe("pillCounts / tabDot", () => {
-  it("协调 Agent 也算进胶囊；已停下、停住、等你决定不出胶囊；0 不显示", () => {
+  it("胶囊人数与成员组一致，协调 Agent、已停下、停住、等你决定不计入，0 不显示", () => {
     const detail = makeDetail(
       [makeMember("a", { status: "working" }), makeMember("b", { status: "stopped" }), makeMember("c", { status: "halted" }), makeMember("d", { status: "awaiting-decision" })],
       "active", "working",
     );
-    expect(pillCounts(detail)).toEqual([{ status: "working", count: 2 }]);
+    expect(pillCounts(detail)).toEqual([{ status: "working", count: 1 }]);
+    expect(pillCounts(makeDetail([], "active", "error"))).toEqual([]);
   });
 
   it("标签上的点只认等你决定 / 出错 / 有结果", () => {

@@ -28,7 +28,7 @@ export type StatusPillsProps = {
 const MemberPill = memo(function MemberPill({ status, count, onOpen }: { status: MemberStatus; count: number; onOpen: (status: MemberStatus) => void }) {
   return (
     <PlainButton type="button" className={cn(PILL_CLASS, PILL_IDLE_CLASS)} onClick={() => onOpen(status)}>
-      <span className={STATUS_TEXT_CLASS[status]}><StatusMark status={status} /></span>
+      <span aria-hidden="true" className={STATUS_TEXT_CLASS[status]}><StatusMark status={status} /></span>
       <span>{count} {STATUS_LABEL[status]}</span>
     </PlainButton>
   );
@@ -37,9 +37,8 @@ const MemberPill = memo(function MemberPill({ status, count, onOpen }: { status:
 export const StatusPills = memo(function StatusPills({ spaceId, currentTab, awaitingCount, trayOpen, onToggleTray }: StatusPillsProps) {
   const detail = useSpaceModel(spaceId).detail;
   const counts = useMemo(() => (detail ? pillCounts(detail) : []), [detail]);
-  const openMembers = useCallback(() => {
-    viewActions.openSpacePanel(spaceId, currentTab, "members");
-    viewActions.setPanelOpen(true);
+  const openMembers = useCallback((status: MemberStatus) => {
+    viewActions.showMemberGroup(spaceId, currentTab, status);
   }, [spaceId, currentTab]);
   if (awaitingCount <= 0 && counts.length === 0) return null;
   return (

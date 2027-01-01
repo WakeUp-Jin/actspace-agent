@@ -16,8 +16,6 @@ type ConversationComposerSlotProps = Pick<
   | "focusRequestId"
   | "onOpenAttachmentPreview"
   | "onExpandContext"
-  | "reviewSummary"
-  | "onOpenReview"
   | "permissionControl"
   | "responseAnnotations"
   | "onResponseAnnotationsChange"

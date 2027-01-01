@@ -5,7 +5,6 @@ export type ComposerSlashFunctionId =
   | "agent"
   | "compact"
   | "status"
-  | "review"
   | "side";
 
 export type ComposerSlashFunction = {
@@ -45,13 +44,6 @@ export const COMPOSER_SLASH_FUNCTIONS: readonly ComposerSlashFunction[] = [
     label: "上下文状态",
     description: "查看上下文用量与注入内容。",
     searchAliases: "Context status Show context usage and injected inputs.",
-  },
-  {
-    id: "review",
-    command: "/review",
-    label: "审查变更",
-    description: "打开当前工作区的变更。",
-    searchAliases: "Review changes Open the current workspace changes.",
   },
   {
     id: "side",

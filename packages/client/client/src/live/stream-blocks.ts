@@ -467,6 +467,7 @@ export function streamingStateToBlocks(state: StreamingState, agentRunId?: strin
       const next = state.segments[segmentIndex + 1];
       blocks.push({
         kind: "assistant",
+        ...(seg.baselineLength ? { baselineLength: seg.baselineLength } : {}),
         id: agentRunId ? `turn:${agentRunId}:assistant:${index}` : `streaming-assistant-${index}`,
         content: seg.text,
         createdAt: now,

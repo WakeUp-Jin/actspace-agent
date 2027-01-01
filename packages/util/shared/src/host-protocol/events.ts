@@ -43,7 +43,9 @@ export type SessionObserveSnapshot = {
   readonly observation: HostSessionPage;
   readonly tasks: TaskSnapshot;
   readonly approvals: readonly ApprovalRequest[];
-  /** Replay sessions.output through this revision before releasing buffered deltas. */
+  /** 后台可只暂停当前订阅、本轮的正文与思考。恢复时重新观察，拿新底稿。 */
+  readonly canPauseOutput?: true;
+  /** Replay sessions.output through this revision or pause this run before releasing buffered events. */
   readonly output: { readonly runId: string; readonly revision: number } | null;
 };
 
@@ -76,7 +78,7 @@ export type SessionTopicEvent =
   | HostResyncEvent;
 
 export const HOST_BRIDGE_EVENTS = [
-  "agentsChanged", "spacesChanged", "spaceChanged", "settingsChanged", "reviewChanged",
+  "agentsChanged", "spacesChanged", "spaceChanged", "settingsChanged",
   "harnessEvolutionChanged", "englishLearningStateChanged", "hostsChanged", "hostPairingProgress",
   "hostModelProgress", "hostHandsChanged", "hostEvent", "hostUploadProgress",
 ] as const satisfies readonly (keyof DesktopBridgeContract["events"])[];

@@ -347,7 +347,6 @@ export function initializeHeroStage() {
     panelBtn.classList.remove('on');
     send.classList.remove('stop', 'ready', 'press');
     ph.classList.remove('typing');
-    h('review-stat').innerHTML = '';
     h('sum').hidden = true;
     const sesTime = h('ses-time'); sesTime.textContent = '刚刚'; sesTime.classList.remove('pending');
     ph.textContent = '继续追问…';
@@ -512,7 +511,6 @@ export function initializeHeroStage() {
       ph.textContent = '继续追问…';
       h('ses-spin').hidden = true;
       h('ses-time').hidden = false;
-      if (on('edit')) h('review-stat').innerHTML = '<u>+31</u> <s>-3</s>';
       h('sum-tok').textContent = on('sub') ? '28.2K' : '51.0K';
       h('sum').hidden = false;
     });

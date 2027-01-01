@@ -21,6 +21,7 @@ const environment: WorkspaceEnvironmentSnapshot = {
     ],
     detached: false,
     hasHead: true,
+    changes: { hasChanges: true, additions: 5, deletions: 1 },
     remotes: ["origin"],
   },
 };
@@ -99,9 +100,6 @@ function renderControls(overrides: Partial<Parameters<typeof WorkspaceChromeCont
       <WorkspaceChromeControls
         workspaceRoot="/tmp/workspace"
         title="Environment controls"
-        reviewSummary={{ status: "changes", additions: 5, deletions: 1 }}
-        onOpenReview={vi.fn()}
-        onWorkspaceChanged={vi.fn()}
         {...overrides}
       />
     </TranscriptStoreProvider>,
@@ -119,10 +117,12 @@ describe("WorkspaceChromeControls", () => {
   });
 
   it("requests fresh change counts on each open and never describes a failed snapshot as clean", async () => {
-    installBridge();
     const user = userEvent.setup();
-    const refresh = vi.fn();
-    renderControls({ onWorkspaceChanged: refresh, reviewSummary: { status: "failed" } });
+    const refresh = vi.fn(async () => environment).mockResolvedValueOnce({
+      ...environment, git: { ...environment.git, changes: undefined },
+    });
+    installBridge({ "workspaces.getEnvironment": refresh });
+    renderControls();
     const toggle = screen.getByRole("button", { name: "查看工作区环境" });
     expect(refresh).not.toHaveBeenCalled();
     await user.click(toggle);
@@ -133,6 +133,8 @@ describe("WorkspaceChromeControls", () => {
     expect(refresh).toHaveBeenCalledOnce();
     await user.click(toggle);
     expect(refresh).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("+5")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^变更/ })).toBeNull();
   });
 
   it("opens the Environment popover with worktree, branch, changes, and deduplicated sources", async () => {
@@ -270,25 +272,39 @@ describe("WorkspaceChromeControls", () => {
     expect(within(menu).getByRole("menuitem", { name: "创建并切换到新分支…" })).toBeInTheDocument();
   });
 
+  it("preserves partial counts for new files in the popover and commit dialog", async () => {
+    installBridge({
+      "workspaces.getEnvironment": async () => ({
+        ...environment,
+        git: { ...environment.git, changes: { hasChanges: true, partial: true, additions: 2, deletions: 0 } },
+      }),
+    });
+    const user = userEvent.setup();
+    renderControls();
+    await user.click(screen.getByRole("button", { name: "查看工作区环境" }));
+    expect(await screen.findByText("部分统计")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "提交或推送" }));
+    const dialog = await screen.findByRole("dialog", { name: "提交或推送" });
+    expect(within(dialog).getByText("部分统计")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "提交" })).toBeEnabled();
+  });
+
   it("distinguishes a missing Git executable from a clean repository", async () => {
     const bridge = installBridge({
       "workspaces.getEnvironment": vi.fn(async () => ({
         ...environment,
         locationKind: "this_mac" as const,
-        git: { ...environment.git, available: false, repository: false, branch: undefined, branches: [], hasHead: false },
+        git: { ...environment.git, available: false, repository: false, changes: undefined, branch: undefined, branches: [], hasHead: false },
       })),
     });
     const user = userEvent.setup();
-    const onOpenReview = vi.fn();
-    renderControls({ reviewSummary: null, onOpenReview });
+    renderControls();
     await user.click(screen.getByRole("button", { name: "查看工作区环境" }));
-    const changes = await screen.findByRole("button", { name: /变更.*本机没有可用的 Git/ });
     expect(screen.queryByText("无变更")).not.toBeInTheDocument();
+    expect(await screen.findByText("本机没有可用的 Git")).toBeVisible();
     expect(screen.queryByRole("button", { name: "创建分支" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "提交或推送" })).not.toBeInTheDocument();
     expect(screen.getByText("本机")).toBeInTheDocument();
-    await user.click(changes);
-    expect(onOpenReview).toHaveBeenCalledOnce();
     expect(bridge["workspaces.createBranch"]).not.toHaveBeenCalled();
   });
 

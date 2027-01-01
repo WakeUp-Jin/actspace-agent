@@ -57,9 +57,25 @@ it("opens a side chat from the right panel, answers there, and keeps it out of t
   expect(document.querySelectorAll("[data-session-id]")).toHaveLength(2);
   // 第一条问题存成了会话标题：收起后列表里认得出它。
   await waitFor(() => expect(sideChats.at(-1)?.title).toBe("插件之间能共享状态吗？"));
-  await user.click(within(screen.getByRole("tablist", { name: "右侧面板" })).getByRole("button", { name: /^收起 / }));
+  await user.click(within(screen.getByRole("group", { name: "面板操作" })).getByRole("button", { name: /^收起 / }));
   const collapsed2 = await screen.findByRole("region", { name: "本会话的侧边对话 · 已收起" });
   expect(await within(collapsed2).findByRole("button", { name: "插件之间能共享状态吗？" })).toBeInTheDocument();
+});
+
+it("keeps the first side chat open when creating another from the add menu", async () => {
+  const user = userEvent.setup();
+  setupBridge({}, "side-chat");
+  render(<App />);
+  await openMainSessionPanel(user);
+
+  await user.click(await screen.findByRole("button", { name: "侧边对话" }));
+  const strip = within(await screen.findByRole("group", { name: "面板操作" }));
+  const first = await strip.findByRole("tab", { selected: true });
+  await user.click(screen.getByRole("button", { name: "添加面板" }));
+  await user.click(await screen.findByRole("menuitem", { name: "新建侧边对话" }));
+  await waitFor(() => expect(strip.getAllByRole("tab")).toHaveLength(2));
+  expect(strip.getByRole("tab", { selected: false })).toBe(first);
+  expect(strip.getByRole("tab", { selected: true })).toBeInTheDocument();
 });
 
 it("hides a main session's side chats after switching sessions and reopens collapsed ones", async () => {
@@ -78,7 +94,7 @@ it("hides a main session's side chats after switching sessions and reopens colla
   await clickSession(user, MAIN_TITLE);
   expect(await screen.findByRole("region", { name: /^侧边对话：/ })).toBeInTheDocument();
 
-  await user.click(within(screen.getByRole("tablist", { name: "右侧面板" })).getByRole("button", { name: /^收起 侧边对话/ }));
+  await user.click(within(screen.getByRole("group", { name: "面板操作" })).getByRole("button", { name: /^收起 侧边对话/ }));
   const collapsed = await screen.findByRole("region", { name: "本会话的侧边对话 · 已收起" });
   expect(within(collapsed).getAllByRole("button")).toHaveLength(3);
   await user.click(within(collapsed).getByRole("button", { name: "ctx.plugin 和 ctx.inject 的区别" }));

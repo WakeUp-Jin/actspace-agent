@@ -190,13 +190,6 @@ const CASES: Record<string, Case> = {
   "workspaces.push": { spec: contract.workspaces.push, valid: [{}, { remote: "origin" }], invalid: [{ remote: ["origin"] }] },
   "workspaces.commitAndPush": { spec: contract.workspaces.commitAndPush, valid: [{ message: "m", remote: "origin" }], invalid: [{ message: "m", remote: 1 }] },
   "workspaces.openInTool": { spec: contract.workspaces.openInTool, valid: [{ toolId: "finder" }, { workspaceRoot: "/w", toolId: "vscode", relativePath: "src" }], invalid: [{}, { toolId: "notepad" }, { toolId: "finder", relativePath: 1 }] },
-  // Review
-  "review.getSnapshot": { spec: contract.review.getSnapshot, valid: [{ selection: { kind: "uncommitted" } }, { workspaceRoot: "/w", sessionId: "s", selection: { kind: "commit", sha: "abc" }, options: { ignoreWhitespaceChanges: true } }], invalid: [undefined, {}, { selection: { kind: "everything" } }, { selection: { kind: "branch", branch: 1 } }] },
-  "review.refreshSnapshot": { spec: contract.review.refreshSnapshot, valid: [{ workspaceId: "w", selection: { kind: "staged" } }], invalid: [{ selection: "staged" }] },
-  "review.getFileDiffs": { spec: contract.review.getFileDiffs, valid: [{ snapshotId: "n", expectedGeneration: 1, requests: [] }, { snapshotId: "n", expectedGeneration: 0, requests: [{ fileId: "f", contextLines: 3 }] }], invalid: [{ snapshotId: "n", requests: [] }, { snapshotId: "n", expectedGeneration: 1, requests: [{ contextLines: 3 }] }, { snapshotId: "n", expectedGeneration: 1, requests: [{ fileId: "f", contextLines: -1 }] }] },
-  "review.getFileContents": { spec: contract.review.getFileContents, valid: [{ snapshotId: "n", expectedGeneration: 1, fileIds: ["f"] }], invalid: [{ snapshotId: "n", expectedGeneration: 1 }, { snapshotId: "n", expectedGeneration: 1, fileIds: "f" }] },
-  "review.listBranches": { spec: contract.review.listBranches, valid: [{}, { workspaceRoot: "/w" }], invalid: [undefined, { workspaceRoot: 1 }] },
-  "review.listCommits": { spec: contract.review.listCommits, valid: [{ sessionId: "s" }], invalid: [null, { sessionId: 1 }] },
   // 设置与模型
   "settings.updateImageGeneration": { spec: contract.settings.updateImageGeneration, valid: [{ baseUrl: "https://x", model: "m" }, { apiKey: "k", baseUrl: "https://x", model: "m" }], invalid: [undefined, { model: "m" }, { apiKey: 1, baseUrl: "https://x", model: "m" }] },
   "quickOpen.updateShortcut": { spec: contract.quickOpen.updateShortcut, valid: [{}, { enabled: true }, { accelerator: "Cmd+K", target: { kind: "automatic" } }, { target: { kind: "session", sessionId: "s" } }], invalid: [undefined, { enabled: "yes" }, { target: { kind: "file" } }, { accelerator: "Cmd+K", extra: true }] },

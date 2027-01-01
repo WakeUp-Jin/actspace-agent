@@ -40,9 +40,9 @@ describe("composer slash commands", () => {
       "agent",
       "compact",
       "status",
-      "review",
       "side",
     ]);
+    expect(filterComposerSlashFunctions("review")).toEqual([]);
     expect(filterComposerSlashFunctions("pla").map((item) => item.id)).toEqual(["plan", "agent"]);
     expect(filterComposerSlashFunctions("CONTEXT").map((item) => item.id)).toEqual(["compact", "status"]);
     expect(filterComposerSlashFunctions("上下文").map((item) => item.id)).toEqual(["compact", "status"]);
