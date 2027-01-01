@@ -4,11 +4,13 @@
 
 - **Agent ID**: `actspace.main` 子成员（前端开发）
 - **Base Model**: `deepseek-flash`
-- **Runtime**: ActSpace Agent（Space 成员任务 T38）
+- **Runtime**: ActSpace Agent（Space 成员任务 T38，T43 返工）
 
 ### 📥 User Query
 
 > 修复 Space 右侧面板标签文字紧贴关闭叉号的问题：选中/未选中标签在悬停和键盘聚焦时，文字与关闭按钮之间保留明确空隙，不缩小点击区域、不覆盖文字或状态点。用户截图约 576×110，「动态」选中，悬停「统计」时灰底关闭 × 紧贴「计」。
+>
+> T43 返工要求：避免窄栏误关隐藏标签，恢复 390px 六标签完整可见。320px 标题完全裁出时不能留下可见或可点击的孤立关闭按钮，透明态不能误关，活跃标签/关闭入口仍可达；390px 带「看板」蓝点时仍完整显示六个标签、不新增溢出菜单；兼顾 530px 悬停「统计」文字与 × 的 6px 间距、16px 点击区域、悬停不挤动邻居、键盘焦点和点击切换/关闭不串触，保留其他右栏共享用法。
 
 ### 🛠 Changes Overview
 
@@ -16,20 +18,22 @@
 
 **Key Actions:**
 
-- **修复模板（`RightPanelTabStrip.tsx`）**：Space 面板的 `floatingClose` 标签把右侧留白从 `pr-3`（12px）改为 `pr-6`（24px）。关闭按钮仍绝对定位在 `right-0.5`，保持 16×16 点击区域；标签按钮保持 30px 高和原文字宽度。文字与关闭按钮之间留 6px，带「看板」蓝点的标签蓝点与关闭按钮之间也留 6px，悬停/键盘聚焦/离开不改变标签宽度或邻居位置。
-- **浏览器回归（新增 `apps/desktop/scripts/test-space-panel-tab-layout.mjs`）**：在真实 Chrome 中打开 `?mock=space&pushes=off`，进入「结算页改版」Space，用真实 view-store 动作显示看板蓝点；覆盖 320/390/480/530/640px 面板宽度和浅深主题，检查选中/未选中/两字/一字/带蓝点标签在静止、鼠标悬停、键盘聚焦标签与关闭按钮时的文字空隙、蓝点空隙、16×16 关闭按钮和 30px 标签高度、标签/邻居几何不变、命中测试、标签点击切换与关闭点击分离，以及右侧「+」/折叠按钮与窄面板溢出下拉不重叠。脚本已接入 `package.json` 和 CI「桌面端浏览器回归」。
-- **文档同步**：更新右侧面板规范第 1 节的关闭按钮留白与 450px 溢出阈值说明；`FRONTEND_VERIFICATION.md` 登记新回归与六个浏览器脚本；`feature-release-notes.md` 在当天原有条目标题和全部条目基础上，仅追加一条问题修复。
+- **修复模板（`RightPanelTabStrip.tsx`）**：Space 的 `floatingClose` 标签保留常规留白 `pl-2.5 pr-6`、关闭按钮 `right-0.5`、文字/蓝点距关闭按钮 6px；标签条加 `@container`，可用宽度不足 390px（约面板宽 473px 以下）切紧凑布局 `pl-0.5 pr-5`、关闭按钮 `right-0`，文字/蓝点距关闭按钮 4px。紧凑标签宽度回到原基线（两字 48、单字 35、带蓝点看板 58），390px 六个标签和蓝点完整显示且无溢出菜单；473px 起恢复常规留白。标签按钮 30px 高、关闭按钮 16×16，悬停/键盘聚焦/离开不改变标签或邻居位置；非 `floatingClose` 的普通右栏标签不走紧凑或浮层样式。
+- **裁剪标题的关闭按钮防护**：用 `isFloatingLabelClipped` 比较标签标题按钮与滚动区可见边界的矩形；布局变化、ResizeObserver 和滚动时 `syncClipped` 更新被裁切的标签集合。标题只要没有完整落在可视区内（完全裁出或只剩几像素），关闭按钮即不显示、不接收指针事件，点击处理里再用实时矩形二次拦截；键盘聚焦到关闭按钮时先把整项滚入可见区再同步状态，活跃标签与主标签条 Tab 路径仍可达。滚动回可见位置后关闭入口恢复。
+- **浏览器回归（`apps/desktop/scripts/test-space-panel-tab-layout.mjs`）**：真实 Chrome + `?mock=space&pushes=off`，覆盖 320/386/387/388/390/472/473/530/640px、浅深主题、看板蓝点有无，检查紧凑/常规 padding、4/6px 间距、16×16 关闭按钮、溢出阈值、悬停与键盘稳定、点击分离、右侧「+」/折叠按钮不重叠；新增 320 同坐标真实点击、主动横滚到 `scrollLeft=24/30` 时标题仅余 4px/0px、裁剪关闭按钮 pointer-events/悬停/鼠标与程序化点击均不误关、滚回恢复、活跃关闭可达；保留 320/390 主条连续 Tab 到「关闭 指令」并 Enter 仅关指令；另验证普通会话右栏非 floating 标签保持原样。
+- **文档同步**：更新右侧面板规范第 1 节（紧凑/常规阈值、4/6px 间距、390px 完整可见、裁剪标题关闭防护）；`FRONTEND_VERIFICATION.md` 更新新回归覆盖说明；`feature-release-notes.md` 保留当天原有标题和全部条目，仅修正本修复条目加入 390px 完整显示与裁剪防误关结果；纠正 `ci.yml` 过期「五个脚本」注释为六个。
 
 ### 🧠 Design Intent (Why)
 
-`floatingClose` 标签原本右留白只有 12px，但 16px 宽的关闭按钮从右侧 2px 处开始浮在标签上，导致关闭按钮左边界覆盖文字最后 6px；带 6px 蓝点的「看板」标签中蓝点整颗被关闭按钮盖住，顶部层级又让关闭按钮抢占点击命中。关闭按钮必须保持 16×16 且不改变悬停布局，因此只能在标签右侧常驻预留关闭按钮 + 空隙的尺寸；24px 右留白（2px 右距 + 16px 按钮 + 6px 空隙）用现有 spacing token `pr-6` 实现，且不会造成悬停/聚焦抖动。默认 390px 面板因此放不下六个标签，改由已有的右侧溢出下拉兜底；约 450px 起六个标签全部可见。
+- 初版统一 `pr-6` 让每个两字标签宽 60px、六标签内容宽从 305px 增到 377px：390px 默认面板放不下，出现溢出菜单并让「统计」裁半、「指令」消失；320px 自动滚动后首标签标题全部裁出、透明 × 仍可命中导致误关。直接加宽不能同时满足 390px 完整可见，因此在容器可用宽度不足时改用紧凑留白，把标签宽度压回原基线同时保住 16×16 关闭按钮和至少 4px 空隙；530px 等宽栏保持 6px 空隙。
+- 仅靠紧凑布局仍不能防止手动横向滚动时出现“标题只剩几像素、16px 关闭叉完整可见”的孤立按钮，所以关闭按钮的可交互与显隐必须依赖标题在滚动区内的实时可见性；键盘焦点先滚入整项可以同时保证鼠标不误关与键盘关闭入口可达。已有 320 溢出菜单内键盘关闭缺陷属于原有问题，本次按要求不扩修。
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- **已验证**：新增浏览器回归在旧实现上失败于 `320/light/rest/成员: text is -6px from close (expected ≥ 4px)`；修复后 320/390/480/530/640px × 浅深主题 10 组全部通过（文字与蓝点空隙 6px、16×16 关闭按钮、30px 标签、悬停/键盘/点击分离与溢出/右侧控件均通过）。修复前后截图和测量结果保存在忽略目录 `tmp/bug5/before/`、`tmp/bug5/after/`。
-- **工程检查**：定向 Vitest（`right-panel-tab-strip`、`space-right-panel`）7 项通过；`pnpm test:changed` 16 个单元通过（desktop 396 个文件、4480 项通过，另有既有的 2 个文件 / 7 项跳过和 4 项 expected fail；脚本测试 181 项通过；首次运行因本工作树未构建 `dist-electron` 失败，补跑 `build:electron` 后通过）；Desktop typecheck、`pnpm lint`、`check:frontend-tokens`、`check:frontend-theme`、`check:renderer-bridge`、`check:hot-path-reads`、`check:scale-tests`、`check:guard-data`、`npm run ci`、`check:docs`、`check-notes` 通过；site `test` 59 项、`check`、`build`、`fonts:check` 通过（fonts:check 仅提示既有子集缺 20 个字，按现有分片回退，不阻塞）。
-- **未验证**：只在浏览器 renderer 的 `?mock=space` 场景验证，未在真实 Electron 窗口目视验收；本地 Chrome 为 macOS，CI 的 Linux Chrome 尚未实际运行新脚本。`test:visual` 在本机（darwin arm64）因只认 Linux x64 基线而拒绝比对；Space 右栏不在现有视觉基线和 axe 的静态场景列表中，未运行 `test:a11y`，也没有修改任何视觉基线或 a11y 基线。
-- **遗留**：无。
+- **已验证**：新增回归先在 `1e61ee48a` 上复现失败——320 紧凑 padding 仍是 10px、320 活动动态 `scrollLeft=38` 而非 0、390 带蓝点仍溢出（`377/281`）、390 无蓝点溢出（`367/281`）、386/387/388/472/473 临界宽度不符；返工后 37 组全部 PASS。实测：390px 带蓝点 `overflow=false`、`307/307` 六标签+蓝点完整、`scrollLeft=0`；390 无蓝点无溢出；387/388/472/473 临界符合预期；530px `pl=10/pR=24`、文字与蓝点间距 6px；320px 静止 `scrollLeft=0`，同坐标命中「成员」标签并只切换不关闭；主动横滚 24/30 时成员标题可见 4/0px、关闭叉几何可见 16px 但 `pointer-events:none`、悬停 opacity=0、鼠标与程序化点击均不关闭，滚回后恢复；320/390 浅深色 Tab 5 次到「关闭 指令」并 Enter 仅关闭指令；普通右栏保持 `pr=6px`、关闭按钮 static、间距 10px。修复前后新截图与量测在忽略目录 `tmp/bug5-rework/before/`、`tmp/bug5-rework/after/`（另保留原 `tmp/bug5/`、`tmp/t41/` 证据）。
+- **工程检查**：定向 Vitest（`right-panel-tab-strip`、`space-right-panel`）7 项通过；`pnpm test:changed` 16 个单元通过（desktop 396 个文件 4480 项通过，2 个文件 / 7 项既有跳过，4 项 expected fail；脚本测试 181 项通过）；Desktop typecheck、`pnpm lint`、`check:frontend-tokens`、`check:frontend-theme`、`check:renderer-bridge`、`check:hot-path-reads`、`check:scale-tests`、`check:guard-data`、`npm run ci`、`check:current-docs`、`check:docs`、`check-notes` 通过；site `test` 59 项、`check`、`build`、`fonts:check` 通过（fonts:check 仅提示既有子集缺 20 个字）。
+- **未验证**：只在浏览器 renderer 的 `?mock=space` / `?mock=long-session` 场景验证，未在真实 Electron 窗口目视验收；本地为 macOS Chrome，CI 的 Linux Chrome 尚未实际运行更新后的脚本；未重跑 `test:visual`（Space 右栏不在现有静态视觉基线场景中，基线未改）和 `test:a11y`；既有 320 溢出菜单内嵌关闭按钮的键盘缺陷未修（原问题，非本次引入）。
+- **遗留**：无（320 溢出菜单键盘关闭问题按协调要求另开处理）。
 
 ### 📁 Files Modified
 
