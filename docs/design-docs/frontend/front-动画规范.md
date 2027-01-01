@@ -69,7 +69,7 @@ background: conic-gradient(from var(--angle), …);
 mask 要放在不动的外层。放到转的那一层上，露出来的边会跟着转，方形头像的环就歪了。现成的例子是 `styles/space.css` 的 `.space-avatar-ring`。
 
 - **普通加载圈**：`animate-spin`，不自己写。
-- **文字扫光**：移动一个窗口，里面的高亮文字反向移动，见 `styles/base.css` 的 `.tool-log-shimmer`。不动 `background-position`。
+- **文字扫光**：移动一个窗口，里面的高亮文字反向移动，见 `styles/base.css` 的 `.tool-log-shimmer`。不动 `background-position`。Space 两层都用 `2s steps(48)`，每秒 24 格。用 `IntersectionObserver` 观察静止的底字，离屏或窗口隐藏时移除两层动画，重新可见时对齐文档时间轴。
 - **呼吸点**：`opacity`、`scale`，或 `animate-pulse`。
 - **发光变强变弱**：把阴影画在单独一层上，只动那一层的 `opacity`。
 

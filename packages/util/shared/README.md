@@ -65,7 +65,7 @@
 
 1. `HostForwardParams<M>` 绑定 `hostId`、目标方法和具名参数。`HostForwardResult<P>` 根据实际参数 P 推导目标结果。入口向目标发送同一个方法，带 `forwarded: true`，不能再指定目标。用 `isHostForwardMethod` 拒绝递归转发、认证、连接管理和内部回调。
 2. 每条订阅按连接、入口订阅编号和代次独立管理。入口快照、增量及内层转发事件的 `epoch` 都用客户端握手值。只有 `sourceHostId`、`sourceEpoch` 相同，才能比较原始 `cursor`，允许跳号。直连时来源就是入口。转发撤订同时带上代次。传输层解析前用 `unknown`。校验通过后，`HostEvent` 和 `HostNotification` 都要求完整来源、代次和类型化载荷。
-3. `sessions.setObserved` 按集合差逐条订阅和撤订。先缓冲增量，再发快照和 `sessions.output` 分页基线，随后放行新增量。任一段重连后换代，丢掉旧代的快照和增量。溢出只让对应订阅重新同步。客户端生成渲染序号，桌面每 33 毫秒合并文字。审批在快照和 `approvals` 里，工具进度走 `live` 下的 `tool-progress`。
+3. `sessions.setObserved` 按观察集合的差逐条订阅和撤订，同次上报需要流式正文的可见会话。观察快照带 `canPauseOutput` 时，后台可调用 `sessions.pauseOutput` 暂停指定订阅代次、本轮自己的文字，状态照常下发。错过正文的会话恢复可见时重新取得运行底稿。先缓冲增量，再发快照和 `sessions.output` 分页基线，随后放行新增量。任一段重连后换代，丢掉旧代的快照和增量。溢出只让对应订阅重新同步。客户端生成渲染序号，桌面每 33 毫秒合并文字。审批在快照和 `approvals` 里，工具进度走 `live` 下的 `tool-progress`。
 4. 输入框导入图片先在本地预览，有会话编号后用 `uploads.*` 上传。普通上传单文件最多 20 MiB。会话图片的 `artifactPath` 是制品编号，最多 25 MiB，走 `artifacts.describe/read`，每块最多 256 KiB。大 JSON 响应用 `payloads.read`。
 5. 试听和普通朗读共用队列。服务合成，`previewSpeech` 返回队列状态。仅向所属连接发送 `speechReady`，客户端按编号、偏移和长度调用 `englishLearning.readSpeech`，核对分块与整段摘要后播放。用 `finishSpeech` 回报播放、停止或失败。停止同时终止本地播放和服务队列。完成、过期或断连时释放音频。
 

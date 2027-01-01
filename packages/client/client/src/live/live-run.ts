@@ -20,6 +20,10 @@ export type LiveRunView = {
   readonly runId: string | null;
   /** 渲染进程重载后重新挂上的 run（见 transcript.ts 的 LiveTranscript.recovered）。 */
   readonly recovered: boolean;
+  /** 只有同一条可见正文或思考的纯追加才沿用这个引用，供按行订阅的界面区分结构变化。 */
+  readonly tailGroup?: object;
+  /** 只读取这一行时，省去复制本轮全部块引用。 */
+  readonly tailBlock?: Extract<MessageBlock, { kind: "assistant" | "thinking" }>;
 };
 
 export type StreamEvent = RuntimeStreamEvent;
@@ -75,12 +79,14 @@ const DEFERRABLE_STREAM_EVENTS: ReadonlySet<StreamEvent["type"]> = new Set(["ass
 export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: LiveRunStoreOptions = {}): LiveRunStore {
   const runs = new Map<string, SessionRunState>();
   const views = new Map<string, LiveRunView>();
+  // 每个运行最多保留当前连续段的第一份视图。换段、非文字事件、显式刷新或结束就释放。
+  const tailGroups = new Map<string, LiveRunView & { tailBlock: NonNullable<LiveRunView["tailBlock"]> }>();
   const terminal = createBoundedSet(terminalLimit);
   const listeners = new Set<() => void>();
   let busy = new Set<string>();
   let notifyScheduled = false;
   const notify = () => { notifyScheduled = false; for (const listener of [...listeners]) listener(); };
-  const refresh = (sessionId: string) => { views.delete(sessionId); notify(); };
+  const refresh = (sessionId: string) => { tailGroups.delete(sessionId); views.delete(sessionId); notify(); };
   const refreshSoon = (sessionId: string) => {
     views.delete(sessionId);
     if (!options.scheduleNotify) { notify(); return; }
@@ -100,6 +106,25 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
     if (cached) return cached;
     const run = runs.get(sessionId);
     if (!run) return IDLE_VIEW;
+    const segment = run.state.segments.at(-1);
+    const first = tailGroups.get(sessionId);
+    if (first && (segment?.type === "text" || segment?.type === "thinking")) {
+      // 同一段只变正文，不能就地改旧快照。整轮读取者按需复制一次引用，末行订阅只读 tailBlock。
+      const tailBlock = { ...first.tailBlock, content: segment.text };
+      let all: MessageBlock[] | undefined;
+      const next: LiveRunView = {
+        ...first, tailBlock,
+        get blocks() {
+          if (!all) {
+            all = first.blocks.slice();
+            all[all.length - 1] = tailBlock;
+          }
+          return all;
+        },
+      };
+      views.set(sessionId, next);
+      return next;
+    }
     let blocks = streamingStateToBlocks(run.state, run.agentRunId);
     if (run.completedThinking?.length) {
       // 只处理当前 run 的已观察段与底稿块，沿用视图缓存；不读取会话历史。
@@ -113,7 +138,15 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
       }
       blocks = [...run.completedThinking, ...blocks];
     }
-    const next: LiveRunView = { blocks: run.userBlock ? [run.userBlock, ...blocks] : blocks, isStreaming: true, isAborting: run.aborting, runId: run.agentRunId, recovered: run.recovered === true };
+    const last = blocks.at(-1);
+    let next: LiveRunView = { blocks: run.userBlock ? [run.userBlock, ...blocks] : blocks, isStreaming: true,
+      isAborting: run.aborting, runId: run.agentRunId, recovered: run.recovered === true };
+    if ((segment?.type === "text" && last?.kind === "assistant")
+      || (segment?.type === "thinking" && last?.kind === "thinking" && last.status === "running" && !run.completedThinking?.length)) {
+      const firstView = { ...next, tailGroup: {}, tailBlock: last };
+      tailGroups.set(sessionId, firstView);
+      next = firstView;
+    }
     views.set(sessionId, next);
     return next;
   };
@@ -130,6 +163,7 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
       if (event.liveRevision !== undefined && event.liveRevision <= run.liveCut) return;
     }
     const state = run.state;
+    const previousTail = state.segments.at(-1);
 
     switch (event.type) {
       case "agent_run_started":
@@ -141,6 +175,8 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
         for (const segment of event.segments) {
           if (!segment.text) continue;
           appendOrMergeSegment(state.segments, segment.kind, segment.text, { messageId: segment.messageId, ...(segment.requestId === undefined ? {} : { llmCallId: segment.requestId }) });
+          const last = state.segments.at(-1);
+          if (last?.type === "text") last.baselineLength = last.text.length;
           if (segment.text.trim().length > 0) state.waitingForModel = false;
         }
         run.liveCut = event.revision;
@@ -413,8 +449,11 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
         break;
     }
 
-    if (DEFERRABLE_STREAM_EVENTS.has(event.type)) refreshSoon(event.sessionId);
-    else refresh(event.sessionId);
+    if (DEFERRABLE_STREAM_EVENTS.has(event.type)) {
+      if ((event.type !== "assistant_text_delta" && event.type !== "assistant_thinking_delta")
+        || state.segments.at(-1) !== previousTail) tailGroups.delete(event.sessionId);
+      refreshSoon(event.sessionId);
+    } else refresh(event.sessionId);
   }
 
   return {

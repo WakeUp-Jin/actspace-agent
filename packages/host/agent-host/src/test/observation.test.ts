@@ -40,3 +40,36 @@ it("waits for the output page independently and drops queued events on unobserve
   hub.unobserve(two.subscriptionId,"b"); b.reply(); expect(b.sent).toEqual([]);
   hub.publish("s",value); expect(a.sent).toHaveLength(2); hub.dispose();
 });
+
+it("pauses only one subscription's own run, releasing its queued approvals without reading output", async () => {
+  const hub = new HostObservations("epoch", "host"), a = observer("desktop"), b = observer("phone");
+  const output = () => ({ runId: "r", revision: 2 });
+  const view = await hub.observe("s", async () => 1, a.context, { output });
+  await hub.observe("s", async () => 1, b.context);
+  a.reply(); b.reply();
+  const delta = (sessionId = "s", agentRunId = "r", kind = "assistant-delta") =>
+    hub.publish("s", { kind: "live", event: { sessionId, agentRunId, kind, message: "a" } });
+  delta();
+  const approval = { kind: "approvals", sessionId: "s", requests: [] } as const;
+  hub.publish("s", approval);
+  const target = { ...view, sessionId: "s", runId: "r" };
+  expect(() => hub.pauseOutput(target, b.context)).toThrow();
+  expect(() => hub.pauseOutput({ ...target, generation: view.generation + 1 }, a.context)).toThrow();
+  hub.pauseOutput(target, a.context);
+  expect(a.sent).toHaveLength(0);
+  a.reply();
+  expect(a.sent).toMatchObject([{ value: approval }]);
+  for (let i = 0; i < 5000; i++) delta("s", "r", i % 2 ? "reasoning-delta" : "assistant-delta");
+  expect(a.sent).toHaveLength(1);
+  expect(b.sent).toHaveLength(5002);
+  delta("child");
+  hub.publish("s", { kind: "live", event: { kind: "run-state", sessionId: "s", agentRunId: "r", message: "completed" } });
+  delta("s", "next");
+  expect(a.sent.slice(1)).toMatchObject([
+    { value: { event: { sessionId: "child" } } }, { value: { event: { message: "completed" } } },
+    { value: { event: { agentRunId: "next" } } },
+  ]);
+  a.close(); b.close();
+  expect(hub.hasSubscribers("s")).toBe(false);
+  hub.dispose();
+});

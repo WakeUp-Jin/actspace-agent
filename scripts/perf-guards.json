@@ -524,8 +524,64 @@
       "tests": [
         { "file": "packages/client/client/src/test/session-store-reread.test.ts", "name": "publishes nothing however many times an unchanged Session is read again" },
         { "file": "packages/client/client/src/test/session-store-reread.test.ts", "name": "keeps the published objects when the read arrives behind live updates" },
+        { "file": "packages/client/client/src/test/session-store-reread.test.ts", "name": "reuses a matching tail without indexing earlier events" },
         { "file": "apps/desktop/src/renderer/test/session-reopen-render.test.tsx", "name": "does not build the conversation again when the read brings nothing new" },
         { "file": "apps/desktop/src/renderer/test/session-reopen-render.test.tsx", "name": "uses the conversation built before the tab was closed" }
+      ]
+    },
+    {
+      "id": "desktop-visible-session-output",
+      "what": "桌面端只向可见会话推送正文与思考增量，保留运行状态，切回时仅恢复一次底稿",
+      "tests": [
+        { "file": "packages/host/agent-host/src/test/observation.test.ts", "name": "pauses only one subscription's own run" },
+        { "file": "packages/connections/connections/src/test/lifecycle.test.ts", "name": "maps output pause to one upstream generation" },
+        { "file": "packages/util/shared/src/runtime-v2/test/live-output.test.ts", "name": "pages across gaps from other sessions" },
+        { "file": "apps/desktop/src/main/test/service-observations.test.ts", "name": "acknowledges a legacy hidden baseline" },
+        { "file": "apps/desktop/src/main/test/service-observations.test.ts", "name": "requests one upstream pause per background run" },
+        { "file": "apps/desktop/src/main/test/service-observations.test.ts", "name": "keeps background status but skips text and thinking" },
+        { "file": "apps/desktop/src/renderer/test/session-observed-report.test.ts", "name": "streams visible panes only" }
+      ]
+    },
+    {
+      "id": "desktop-smooth-text-rate",
+      "what": "Markdown 平滑输出每秒更新约 30 次，隐藏窗口时清空显示积压",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-stream.test.tsx", "name": "120Hz 屏幕上持续追加" },
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-stream.test.tsx", "name": "隐藏窗口时清掉平滑输出积压" }
+      ]
+    },
+    {
+      "id": "space-stream-tail-subscription",
+      "what": "Space 追加同一段可见文字只通知末行，不再遍历历史分轮、合并时间线或收集输入",
+      "tests": [
+        { "file": "packages/client/client/src/test/live-tail.test.ts", "name": "reuses previous steps during text and thinking" },
+        { "file": "apps/desktop/src/renderer/test/space-live-tail.scale.test.ts", "name": "条事件后追加文字不再查工具或重建消息结构" },
+        { "file": "apps/desktop/src/renderer/test/space-stream-tail.test.tsx", "name": "不重复分轮、排时间线或读输入历史" }
+      ]
+    },
+    {
+      "id": "space-shimmer-visibility",
+      "what": "Space 当前步骤的双层扫光每秒走 24 格，离屏或窗口隐藏时停止，恢复时共用文档时间轴",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/space-shimmer.test.tsx", "name": "Space 扫光两层每两秒同步走 48 步" },
+        { "file": "apps/desktop/src/renderer/test/space-shimmer.test.tsx", "name": "工作台面板遮住 Space 时只留底字" },
+        { "file": "apps/desktop/src/renderer/test/space-shimmer.test.tsx", "name": "只观察 Space 当前步骤的静态文字框" }
+      ]
+    },
+    {
+      "id": "space-bottom-trim",
+      "what": "Space 标签长期打开时，停在底部才收回视口外的旧行，往上翻能恢复原文",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "trims old rows at rest at the bottom" },
+        { "file": "apps/desktop/src/renderer/test/space-session-tail.test.tsx", "name": "does not trim while reading" }
+      ]
+    },
+    {
+      "id": "markdown-ordinary-tree-cache",
+      "what": "切回时沿用普通 Markdown 块的解析树，缓存有上限，脚注标识隔离",
+      "tests": [
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-split-cache.test.tsx", "name": "相同正文重新挂载不再解析" },
+        { "file": "apps/desktop/src/renderer/test/chat-markdown-split-cache.test.tsx", "name": "重复正文的脚注仍指向各自的回复" }
       ]
     }
   ]

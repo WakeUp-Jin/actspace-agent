@@ -42,6 +42,8 @@ export type MessageBlock = {
     }
   | {
       kind: "assistant";
+      /** 当前底稿里已经生成的前缀长度。切回时直接显示，后面的增量再平滑放出。 */
+      baselineLength?: number;
       id: EventId;
       content: string;
       createdAt: string;

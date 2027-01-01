@@ -27,6 +27,13 @@ function pendingTransactionFor(window: RuntimeEventWindow): PendingTransaction {
   return pending;
 }
 
+/** 切回时通常只读最后一页。逐条核对这页，修订号相同也可能有内容变化。 */
+function matchesTail(previous: RuntimeEventWindow, incoming: RuntimeEventWindow) {
+  const offset = previous.events.length - incoming.events.length;
+  if (offset < 0 || incoming.fromSeq < previous.fromSeq || incoming.throughJournalSeq !== previous.throughJournalSeq) return false;
+  return incoming.events.every((event, i) => sameContent(previous.events[offset + i], event));
+}
+
 /** Same JSON content. Shared references return at once, so comparing a merge against what it was merged from costs one pass over the list. */
 function sameContent(left: unknown, right: unknown): boolean {
   if (left === right) return true;
@@ -192,7 +199,9 @@ export class ClientSessionStore {
     const priorWindow = cell.window;
     const incoming = envelope.window;
     let window = incoming;
-    if (priorWindow && incoming.fromSeq <= priorWindow.throughJournalSeq + 1 && incoming.throughJournalSeq >= priorWindow.fromSeq - 1) {
+    if (sameRevision && priorWindow && matchesTail(priorWindow, incoming)) {
+      window = priorWindow;
+    } else if (priorWindow && incoming.fromSeq <= priorWindow.throughJournalSeq + 1 && incoming.throughJournalSeq >= priorWindow.fromSeq - 1) {
       const bySeq = new Map(priorWindow.events.map(event => [event.seq, event]));
       for (const event of incoming.events) if (!older || !bySeq.has(event.seq)) bySeq.set(event.seq, event);
       const earliest = incoming.fromSeq < priorWindow.fromSeq ? incoming : priorWindow;
@@ -204,12 +213,20 @@ export class ClientSessionStore {
     const overlayBefore = this.#overlays.get(envelope.sessionId);
     const emitPending = this.#pendingEmits.has(envelope.sessionId);
     this.batch(() => {
-      const active = new Set(envelope.activeMessageIds);
-      const messages = new Map(cell.snapshot?.messages.map(message => [message.messageId, message]));
-      for (const message of envelope.snapshot.messages) if (!older || !messages.has(message.messageId)) messages.set(message.messageId, message);
-      const tools = new Map(cell.snapshot?.tools.map(tool => [tool.callId, tool]));
-      for (const tool of envelope.snapshot.tools) if (!older || !tools.has(tool.callId)) tools.set(tool.callId, tool);
-      const merged = { ...(older ? cell.snapshot : envelope.snapshot), messages: [...messages.values()].filter(message => older || active.has(message.messageId)), tools: [...tools.values()] };
+      const prior = cell.snapshot, incomingSnapshot = envelope.snapshot;
+      // 完整重读时，顺序和活跃消息都相同就可以直接比较新快照，不建两张索引。
+      const aligned = sameRevision && prior && prior.messages.length === incomingSnapshot.messages.length && prior.tools.length === incomingSnapshot.tools.length &&
+        incomingSnapshot.messages.every((m, i) => m.messageId === prior.messages[i]!.messageId && m.messageId === envelope.activeMessageIds[i]) &&
+        incomingSnapshot.tools.every((t, i) => t.callId === prior.tools[i]!.callId);
+      let merged = incomingSnapshot;
+      if (!aligned) {
+        const active = new Set(envelope.activeMessageIds);
+        const messages = new Map(prior?.messages.map(message => [message.messageId, message]));
+        for (const message of incomingSnapshot.messages) if (!older || !messages.has(message.messageId)) messages.set(message.messageId, message);
+        const tools = new Map(prior?.tools.map(tool => [tool.callId, tool]));
+        for (const tool of incomingSnapshot.tools) if (!older || !tools.has(tool.callId)) tools.set(tool.callId, tool);
+        merged = { ...(older ? prior! : incomingSnapshot), messages: [...messages.values()].filter(message => older || active.has(message.messageId)), tools: [...tools.values()] };
+      }
       const snapshot = settled && sameContent(cell.snapshot, merged) ? cell.snapshot! : merged;
       this.applySnapshot(snapshot, { requestGeneration });
       const current = this.#cell(envelope.sessionId);

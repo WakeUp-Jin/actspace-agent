@@ -227,3 +227,63 @@ describe("SpaceSessionBody：只挂末尾", () => {
     expect(mountedTurns(view)).toEqual(["u8", "u9", "u10", "u11"]);
   });
 });
+
+describe("Space 长时间停在同一个标签", () => {
+  async function longTab() {
+    layout(600, () => 9000);
+    const view = await openCoordinator(turns(3));
+    const scroller = screen.getByLabelText("对话消息");
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return { top: this === scroller ? 0 : -3000, bottom: this === scroller ? 600 : -2900 } as DOMRect;
+    });
+    h.messages = turns(83);
+    await scrollTo(4000);
+    await scrollTo(8400);
+    return view;
+  }
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(800); });
+  afterEach(() => { vi.useRealTimers(); window.getSelection()?.removeAllRanges(); });
+
+  it("trims old rows at rest at the bottom and restores them on upward scroll without a read", async () => {
+    vi.useFakeTimers();
+    const view = await longTab();
+    const last = view.container.querySelector('[data-turn="u82"]');
+    expect(mountedTurns(view)).toHaveLength(83);
+    await settle();
+    const kept = mountedTurns(view);
+    expect(kept.length).toBeLessThanOrEqual(21);
+    expect(kept.length).toBeGreaterThanOrEqual(TAIL_TURNS);
+    expect(view.container.querySelector('[data-turn="u82"]')).toBe(last);
+    await scrollTo(50);
+    expect(mountedTurns(view)).toHaveLength(kept.length + REVEAL_TURNS);
+    expect(h.loadEarlier).not.toHaveBeenCalled();
+  });
+
+  it("does not trim while reading, selecting text, focusing a message or when the boundary is visible", async () => {
+    vi.useFakeTimers();
+    const view = await longTab();
+    await scrollTo(4000);
+    await settle();
+    expect(mountedTurns(view)).toHaveLength(83);
+    const node = view.container.querySelector<HTMLElement>('[data-turn="u1"]')!;
+    node.tabIndex = 0;
+    node.focus();
+    await scrollTo(8400);
+    await settle();
+    expect(mountedTurns(view)).toHaveLength(83);
+    node.blur();
+    const range = document.createRange();
+    range.selectNode(node);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    expect(window.getSelection()?.isCollapsed).toBe(false);
+    await scrollTo(8400);
+    await settle();
+    expect(mountedTurns(view)).toHaveLength(83);
+    window.getSelection()!.removeAllRanges();
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue({ top: 0, bottom: 600 } as DOMRect);
+    await scrollTo(8400);
+    await settle();
+    expect(mountedTurns(view)).toHaveLength(83);
+  });
+});

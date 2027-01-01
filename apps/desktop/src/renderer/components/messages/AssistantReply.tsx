@@ -27,7 +27,7 @@ export const AssistantReply = memo(function AssistantReply({ message, onOpenWork
     <article className={ASSISTANT_REPLY_CLASS} data-assistant-message-id={message.id}>
       <div className={ASSISTANT_CONTENT_CLASS}>
         <div ref={rootRef} data-annotation-root>
-          <MarkdownProse content={message.content} writing={writing} onOpenWorkspaceFile={onOpenWorkspaceFile} />
+          <MarkdownProse content={message.content} baselineLength={message.baselineLength} writing={writing} onOpenWorkspaceFile={onOpenWorkspaceFile} />
         </div>
         {marks.length > 0 ? <ResponseAnnotationMarkers rootRef={rootRef} marks={marks} /> : null}
       </div>

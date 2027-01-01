@@ -226,6 +226,20 @@ export class Forwarding {
     if (this.#closed || link === undefined) throw new HostError("NOT_FOUND", "Host is offline");
     const stop = pairedRelease(method);
     if (stop && !this.remote.supports(hostId, stop)) throw new HostError("MISSING_CAPABILITY", "缺少撤订能力 " + stop);
+    if (method === "sessions.pauseOutput") {
+      if (!check(params, { sessionId: "s", subscriptionId: "s", generation: "n", runId: "s" }))
+        throw new HostRequestError("Invalid output subscription");
+      const r = this.#routes.get(localKey(owner, String(params.subscriptionId)));
+      if (!r || r.host !== hostId || r.link !== link || r.generation !== params.generation || r.sessionId !== params.sessionId)
+        throw new HostError("FORBIDDEN", "Unknown subscription generation");
+      await this.remote.call(hostId, method, { ...params, subscriptionId: r.source.subscriptionId, generation: r.source.generation });
+      c.afterReply(() => {
+        if (r.baseline?.runId !== params.runId) return;
+        r.baseline = undefined;
+        this.#flush(r);
+      });
+      return null;
+    }
     if (method === "host.unobserve" || method === "sessions.unobserve") {
       if (!check(params, { subscriptionId: "s", generation: "n" })) throw new HostRequestError("Invalid subscription");
       const local = localKey(owner, String(params.subscriptionId));

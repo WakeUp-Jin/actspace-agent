@@ -49,7 +49,7 @@ export type AgentAvatarProps = {
   deleted?: boolean;
   /** 运行中：外圈转动的翡翠绿光环（space.css）。 */
   working?: boolean;
-  /** 等你决定：右下角黄色脉动小点。 */
+  /** 等你决定：右下角低频闪烁的黄点。 */
   awaiting?: boolean;
   /** 不可用（本机没装这个引擎）：灰掉。 */
   off?: boolean;
@@ -75,7 +75,7 @@ export function AgentAvatar({ id, avatar, size, local = false, deleted = false, 
         <img className={cn(IMAGE_CLASS, gray)} src={deleted ? ballFor(id) : agentImage(id, avatar)} alt="" draggable={false} />
       )}
       {working ? <span className={cn("space-avatar-ring", size <= 18 && "space-avatar-ring-sm", size >= 40 && "space-avatar-ring-lg")} /> : null}
-      {awaiting ? <span className={cn("absolute -bottom-px -right-px", dot, "rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse")} /> : null}
+      {awaiting ? <span className={cn("absolute -bottom-px -right-px", dot, "rounded-act-pill border border-surface bg-warning indicator-blink")} /> : null}
     </span>
   );
 }

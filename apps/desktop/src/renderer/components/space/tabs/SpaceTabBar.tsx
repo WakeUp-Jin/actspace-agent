@@ -28,7 +28,7 @@ const FADE_CLASS = {
 export function TabDotMark({ dot, status }: { dot: TabDot; status: MemberStatus }) {
   const label = STATUS_LABEL[status];
   switch (dot) {
-    case "awaiting": return <span role="img" aria-label={label} title={label} className="size-1.5 shrink-0 rounded-act-pill bg-warning motion-safe:animate-pulse" />;
+    case "awaiting": return <span role="img" aria-label={label} title={label} className="size-1.5 shrink-0 rounded-act-pill bg-warning indicator-blink" />;
     case "error": return <span role="img" aria-label={label} title={label} className="size-1.5 shrink-0 rounded-act-pill bg-danger" />;
     case "result": return <span role="img" aria-label={label} title={label} className="space-pop size-1.5 shrink-0 rounded-act-pill bg-info" />;
   }

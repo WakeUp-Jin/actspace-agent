@@ -78,7 +78,7 @@ it("takes the task snapshot before the observed page, so the page is read from t
   expect(order).toEqual(["tasks", "page"]);
   expect(snapshot).toEqual({
     observation: { snapshot: { historyGeneration: 0 }, input: { sessionId: "s", maxWindowEvents: 100, maxWindowBytes: 262144 } },
-    tasks: { tasks: [{ sessionId: "s", op: "snapshot" }] }, approvals: ["approval"], output: { runId: "run", revision: 0 },
+    tasks: { tasks: [{ sessionId: "s", op: "snapshot" }] }, approvals: ["approval"], output: { runId: "run", revision: 0 }, canPauseOutput: true,
   });
   rpc.dispose();
 });
@@ -464,4 +464,32 @@ it("refuses an unverified built-in engine even with a default", async () => {
     application: { inspectSession: async () => ({ ownerAgentId: "agt_codex" }) } } as unknown as HostRpcOptions);
   await expect(rpc.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_codex" }, context)).rejects.toThrow(/外部引擎不可用/);
   await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "id", content: "work" }, context)).rejects.toThrow(/外部引擎不可用/);
+});
+
+it("releases hidden approvals through the session RPC without reading text or affecting a visible observer", async () => {
+  const hub = new HostObservations("epoch", "host");
+  const rpc = fixtureRpc({
+    state: () => "ready", config: WITH_MODEL, observations: hub,
+    approvals: { list: () => [] }, output: { describe: () => ({ runId: "r", revision: 20 }) },
+    application: {
+      taskCommand: async () => ({ snapshot: { tasks: [] } }),
+      readSessionObservation: async () => ({ snapshot: { historyGeneration: 0 } }),
+    },
+  } as unknown as HostRpcOptions);
+  const after: Array<() => void> = [];
+  const notify = vi.fn();
+  const client = { ...context, notify, afterReply: (f: () => void) => after.push(f) };
+  try {
+    const view = await rpc.dispatch("sessions.observe", { sessionId: "s" }, client);
+    await rpc.dispatch("sessions.observe", { sessionId: "s" }, client);
+    for (const reply of after.splice(0)) reply();
+    hub.publish("s", { kind: "approvals", sessionId: "s", requests: [] });
+    const target = { sessionId: "s", subscriptionId: view.subscriptionId, generation: view.generation, runId: "r" };
+    await expect(rpc.dispatch("sessions.pauseOutput", { ...target, extra: true }, client)).rejects.toThrow();
+    await expect(rpc.dispatch("sessions.pauseOutput", target, client)).resolves.toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+    for (const reply of after.splice(0)) reply();
+    expect(notify).toHaveBeenCalledOnce();
+    expect(notify).toHaveBeenCalledWith("host.event", expect.objectContaining({ subscriptionId: view.subscriptionId, value: expect.objectContaining({ kind: "approvals" }) }));
+  } finally { rpc.dispose(); hub.dispose(); }
 });

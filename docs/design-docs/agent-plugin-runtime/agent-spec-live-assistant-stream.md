@@ -43,6 +43,7 @@
 - 内容：按 `messageId` 分组的正文与思考文本（`kind` + 累积文本），外加当前 `runId` 和单调递增的 `revision`（每接受一个片段加一）。
 - 清理：某个 `messageId` 的 `assistant/message`（任何 `finishReason`）写入日志后删掉这一组；运行结束时整份删除。底稿只覆盖未定稿的输出，已定稿的内容一律从日志读。
 - 发给界面的实时片段帧带上它包含的最后一个 `revision`。
+- 后台订阅收到带 `canPauseOutput` 的快照后，可用 `sessions.pauseOutput` 暂停这个连接、会话、订阅代次和运行对应的正文与思考，保留工具、子任务、审批和终态。服务仍维护实时底稿。请求回复后，本地和配对转发层都放行等待底稿的状态事件。桌面端切回未完成的运行时换代重新观察。旧版服务从快照末尾请求一次 `sessions.output`，确认已越过底稿，避免后续事件一直排队。
 - 取底稿：桌面主进程订阅会话（`sessions.observe`）时拿到快照里的 `output.revision`，再按页读 `sessions.output`，读到这个 revision 为止（`apps/desktop/src/main/remote-hosts/observations.ts` 的 `readBaseline`）。订阅完成之前到达的事件先缓存，底稿发给界面之后再放出，重复的帧由界面按 `revision` 丢掉。
 - 界面侧的「恢复运行」（渲染进程重载、窗口重开、远程会话重新观察）：
   - 先缓存这个运行的实时片段；
@@ -60,7 +61,7 @@
   - 每段带产生它的请求 `requestId`，轨迹按它把文字放进占位行（§6）。
   - 过长的单个增量按 8192 字拆成多片，每片一个 revision。
 - 桌面通过 `sessions.liveOutput({ sessionId })` 读取底稿。本机与远端会话都能取。已有观察可复用，否则[观察端](../../../apps/desktop/src/main/remote-hosts/observations.ts)临时发起 `sessions.observe` 并在读取后释放。没有当前输出时返回 `null`。界面用 `live_output_baseline` 恢复同一运行的文字。
-- 远程协议：`sessions.output` 的参数是 `afterRevision`，返回 revision 大于它的片段（每页最多四片）和 `next`。页按 revision 定位，两页之间有消息定稿也不会错位。桌面端、Web 端与远程 Host 要同版本。
+- 远程协议：`sessions.output` 的参数是 `afterRevision`，返回 revision 大于它的片段（每页最多四片）和 `next`。页按单调递增的 revision 二分定位，两页之间有消息定稿也不会错位。桌面端、Web 端与远程 Host 要同版本。
 - 恢复运行的界面合并：消息定稿后，日志里出现同一运行、同样内容的块，实时块就不再显示（`transcript.ts` 的 `recoveredLiveBlocks`，与 Web 端一致）。
 - 桌面同 run 远端重连 reset 时，`LiveRunStore` 另保留本机已经完成的思考及计时；与 durable / 底稿匹配时去重。仅装饰当前 run，不写 Journal、不跨 run、不根据消息完成时间推算历史用时。待审批工具的真实输入来自 indexed `sessions.tool` / `tool/call.args`，不在未定稿文本底稿里恢复。
 - 桌面观察端创建 `FixedRendererStreamAdapter` 时传入 33 ms 合并间隔。这里控制发往界面的频率，日志不会因此新增分片事件。

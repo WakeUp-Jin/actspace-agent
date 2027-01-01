@@ -37,7 +37,7 @@ export const PartyAvatar = memo(function PartyAvatar({ party, spaceAvatar, size,
       return (
         <span className={cn("relative inline-flex shrink-0", className)}>
           <SpaceAvatar avatar={spaceAvatar} size={size} />
-          {awaiting ? <span className="absolute -bottom-px -right-px size-1.5 rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse" /> : null}
+          {awaiting ? <span className="absolute -bottom-px -right-px size-1.5 rounded-act-pill border border-surface bg-warning indicator-blink" /> : null}
         </span>
       );
     case "agent":

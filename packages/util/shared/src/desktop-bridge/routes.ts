@@ -40,7 +40,7 @@ const sessionEvents = {
 } as const;
 const upload = ["uploads.begin", "uploads.status", "uploads.write", "uploads.finish", "uploads.abort"] as const;
 const artifact = ["artifacts.describe", "artifacts.read"] as const;
-const observe = ["sessions.observe", "sessions.unobserve", "sessions.output"] as const;
+const observe = ["sessions.observe", "sessions.unobserve", "sessions.output", "sessions.pauseOutput"] as const;
 
 /**
  * Every key names one renderer member. host = same-name invoke (see HOST_METHOD_SPECS
