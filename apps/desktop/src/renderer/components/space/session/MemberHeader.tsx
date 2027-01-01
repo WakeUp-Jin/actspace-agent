@@ -32,7 +32,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member, sessio
   const [keepOpen, setKeepOpen] = useState(false);
   const spaceWorkDir = model.detail?.space.workDir;
   const knownMemberWorkDir = member.worktree?.path || member.workDir;
-  const fallbackWorkDir = sessionWorkspaceResolved ? spaceWorkDir || "默认工作区" : spaceWorkDir ? undefined : "默认工作区";
+  const fallbackWorkDir = sessionWorkspaceResolved ? spaceWorkDir || "默认工作区" : undefined;
   const workDir = sessionWorkspaceRoot || knownMemberWorkDir || fallbackWorkDir;
   const engine = engineOfAgent(agent) ?? engineOfAgentId(member.agentId);
   const server = member.location === "server";
