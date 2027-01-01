@@ -132,11 +132,30 @@ describe("StatsPanel", () => {
     expect(screen.getByText("今天建")).toBeInTheDocument();
   });
 
-  it("已归档的 Space：时间行写建立和归档日期", async () => {
-    h.stats.mockResolvedValue(makeStats({ createdAt: new Date(2026, 11, 4, 8).toISOString(), archivedAt: new Date(2026, 11, 5, 8).toISOString() }));
-    h.model = makeModel({ detail: makeDetail([], "archived") });
-    renderPanel();
-    expect(await screen.findByText("12月4日建 · 12月5日归档")).toBeInTheDocument();
+  it("已归档的 Space：时间行写建立和归档日期，当年省略年份", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 6, 12));
+      h.stats.mockResolvedValue(makeStats({ createdAt: new Date(2026, 11, 4, 8).toISOString(), archivedAt: new Date(2026, 11, 5, 8).toISOString() }));
+      h.model = makeModel({ detail: makeDetail([], "archived") });
+      renderPanel();
+      expect(await screen.findByText("12月4日建 · 12月5日归档")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("已归档的 Space：往年的日期带年份", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2027, 0, 1, 12));
+      h.stats.mockResolvedValue(makeStats({ createdAt: new Date(2026, 11, 4, 8).toISOString(), archivedAt: new Date(2026, 11, 5, 8).toISOString() }));
+      h.model = makeModel({ detail: makeDetail([], "archived") });
+      renderPanel();
+      expect(await screen.findByText("2026年12月4日建 · 2026年12月5日归档")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("读失败：写「没读到统计」加「重试」，详情可展开；重试读到后画出内容", async () => {

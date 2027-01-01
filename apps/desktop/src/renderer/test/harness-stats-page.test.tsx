@@ -216,14 +216,33 @@ describe("Harness 统计页", () => {
   });
 
   it("明细 5 个 tab：默认排序与点表头切换", async () => {
-    install();
+    // 压缩记录用固定的跨年数据：时间列只显示 MM-DD HH:mm，不能靠显示文本判断年份先后。
+    const at = (year: number, month: number, day: number, hour: number, minute: number) => new Date(year, month - 1, day, hour, minute).toISOString();
+    const compaction = (id: string, time: string) => ({ id, time, trigger: "auto" as const, ok: true, failureCode: null, beforeTokens: 180_000, afterTokens: 30_000, durationMs: 30_000, rereads: 0 });
+    install((result) => result.data.kind === "disclosure"
+      ? {
+          ...result,
+          data: {
+            kind: "disclosure",
+            value: {
+              ...result.data.value,
+              records: [
+                compaction("dec31-morning", at(2026, 12, 31, 8, 5)),
+                compaction("jan01", at(2027, 1, 1, 10, 15)),
+                compaction("dec30-evening", at(2026, 12, 30, 19, 45)),
+                compaction("dec31-night", at(2026, 12, 31, 23, 30)),
+              ],
+            },
+          },
+        }
+      : result);
     await ready();
     const cases: ReadonlyArray<readonly [RegExp, string, string, string]> = [
       [/^工具/, "工具明细", "调用", "bash"],
       [/^插件/, "插件明细", "占上下文", "filesystem-read"],
       [/^上下文来源/, "上下文来源明细", "平均大小", "工具结果"],
       [/^Skills/, "Skills 明细", "读 SKILL.md", "baoyu-design"],
-      [/^压缩记录/, "压缩记录", "时间", "11-"],
+      [/^压缩记录/, "压缩记录", "时间", "01-01 10:15"],
     ];
     for (const [tab, name, column, first] of cases) {
       await userEvent.click(detailTab(tab));
@@ -231,10 +250,15 @@ describe("Harness 统计页", () => {
       expect(header(table, column)).toHaveAttribute("aria-sort", "descending");
       if (name !== "压缩记录") expect(firstCell(table)).toBe(first);
     }
-    // 压缩记录默认时间倒序：第一行是最近的一次。
+    // 压缩记录默认时间倒序：跨年后 01-01 仍排在 12-31 前面。
     const records = screen.getByRole("table", { name: "压缩记录" });
-    const times = within(records).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0].textContent ?? "");
-    expect([...times].sort().reverse()).toEqual(times);
+    const times = () => within(records).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0].textContent ?? "");
+    expect(firstCell(records)).toBe("01-01 10:15");
+    expect(times()).toEqual(["01-01 10:15", "12-31 23:30", "12-31 08:05", "12-30 19:45"]);
+    const timeHeader = header(records, "时间");
+    await userEvent.click(within(timeHeader).getByRole("button"));
+    expect(timeHeader).toHaveAttribute("aria-sort", "ascending");
+    expect(times()).toEqual(["12-30 19:45", "12-31 08:05", "12-31 23:30", "01-01 10:15"]);
 
     await userEvent.click(detailTab(/^工具/));
     const tools = screen.getByRole("table", { name: "工具明细" });
