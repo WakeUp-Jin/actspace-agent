@@ -105,7 +105,7 @@ describe("Space 里点文件", () => {
     });
     await openCard(user, MARKDOWN_SHOWCASE_IMAGE_PATH);
     expect(readFile).toHaveBeenCalledTimes(1);
-    if (action === "看板") await user.click(within(panel()).getByRole("tab", { name: "看板" }));
+    if (action === "看板") await user.click(within(await openedPanel()).getByRole("tab", { name: "看板" }));
     else if (action === "收起") act(() => viewActions.setPanelOpen(false));
     else await user.click(screen.getByRole("button", { name: /Agent 名册/ }));
 

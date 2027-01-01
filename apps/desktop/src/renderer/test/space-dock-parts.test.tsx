@@ -308,9 +308,10 @@ describe("StatusPills", () => {
   });
 
   it("运行绿点常亮，只有待审批黄点低频闪烁", () => {
-    detail = makeDetail("working", [["a", "awaiting-decision"]]);
+    detail = makeDetail("working", [["a", "awaiting-decision"], ["b", "working"]]);
     pills({ awaitingCount: 1 });
-    const running = screen.getByRole("img", { name: "运行中" });
+    // 胶囊只数成员；成员胶囊里的点对读屏隐藏（文字已经写了状态），所以按隐藏的也找。
+    const running = screen.getByRole("img", { name: "运行中", hidden: true });
     expect(running).toHaveClass("bg-operational");
     expect(running).not.toHaveClass("motion-safe:animate-pulse");
     expect(running).not.toHaveClass("indicator-blink");
