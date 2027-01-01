@@ -187,6 +187,90 @@ describe("turn tail", () => {
   });
 });
 
+describe("turn tail card icons", () => {
+  const RATIO_MIN = 0.6;
+  const RATIO_MAX = 0.72;
+
+  /** Tailwind 的 `size-N` 刻度按 4px 一格算外框边长，和图标 svg 的 width 比出相对比例。 */
+  function tileMetrics(tile: HTMLElement) {
+    const svg = tile.querySelector("svg");
+    if (!svg) throw new Error("卡头里没有图标");
+    const sizeClass = tile.className.split(/\s+/).find((name) => /^size-\d+(?:\.\d+)?$/.test(name));
+    if (!sizeClass) throw new Error(`图标外框没有 size-* 尺寸类：${tile.className}`);
+    const tilePx = Number(sizeClass.slice("size-".length)) * 4;
+    const iconPx = Number(svg.getAttribute("width"));
+    return { tilePx, iconPx, ratio: iconPx / tilePx, viewBox: svg.getAttribute("viewBox") ?? "", className: tile.className };
+  }
+
+  function changesTile(button: HTMLElement): HTMLElement {
+    const tile = button.querySelector<HTMLElement>(":scope > span");
+    if (!tile) throw new Error("改动卡卡头没有图标外框");
+    return tile;
+  }
+
+  function deliverableTile(button: HTMLElement): HTMLElement {
+    const tile = button.closest<HTMLElement>("[data-presented-file]")?.querySelector<HTMLElement>(":scope > span");
+    if (!tile) throw new Error("交付卡没有图标外框");
+    return tile;
+  }
+
+  it("keeps the header icon large enough inside the 40px tile on both cards", async () => {
+    bridge();
+    await renderTurn(turn(editMessage, presentMessage));
+
+    // 单文件改动卡是 code 方形图标（app.ts），交付卡是传统文档字形（report.md）。
+    const changes = tileMetrics(changesTile(screen.getByRole("button", { name: "查看 src/app.ts 的改动" })));
+    const deliverable = tileMetrics(deliverableTile(screen.getByRole("button", { name: "打开 docs/report.md" })));
+
+    expect(changes.tilePx).toBe(40);
+    expect(deliverable.tilePx).toBe(40);
+    for (const icon of [changes, deliverable]) {
+      expect(icon.ratio, `图标 ${icon.iconPx}px 相对外框 ${icon.tilePx}px 偏小`).toBeGreaterThanOrEqual(RATIO_MIN);
+      expect(icon.ratio).toBeLessThanOrEqual(RATIO_MAX);
+      // 视觉居中靠外框的 grid place-items-center。
+      expect(icon.className).toContain("place-items-center");
+    }
+    // 两张卡共用一个比例；code 方形图标和传统文档字形按实际画出来的大小也要接近。
+    expect(deliverable.ratio).toBeCloseTo(changes.ratio, 5);
+    expect(changes.viewBox).toBe("0 0 20 20");
+    expect(deliverable.viewBox).toBe("0 0 28 28");
+    const codeArtworkRatio = changes.ratio * (18 / 20);
+    expect(Math.abs(codeArtworkRatio - deliverable.ratio)).toBeLessThanOrEqual(0.1);
+  });
+
+  it("uses the same proportion for the multi-file code icon and mixed deliverables", async () => {
+    bridge();
+    const secondEdit: typeof editMessage = {
+      ...editMessage,
+      id: "edit-2",
+      filePath: "util.ts",
+      outputPath: "/workspace/src/util.ts",
+      outputRelativePath: "src/util.ts",
+    };
+    const files = [
+      { path: "docs/report.md", outputPath: "/workspace/docs/report.md", outputRelativePath: "docs/report.md" },
+      { path: "docs/chart.json", outputPath: "/workspace/docs/chart.json", outputRelativePath: "docs/chart.json" },
+    ];
+    await renderTurn(turn(editMessage, secondEdit, { ...presentMessage, files }));
+
+    // 多文件卡头用 kind="code" 的传统字形；交付卡里混着 markdown 字形和 code 方形图标。
+    const multi = tileMetrics(changesTile(screen.getByRole("button", { name: "在侧边栏查看本轮改动" })));
+    const markdown = tileMetrics(deliverableTile(screen.getByRole("button", { name: "打开 docs/report.md" })));
+    const code = tileMetrics(deliverableTile(screen.getByRole("button", { name: "打开 docs/chart.json" })));
+
+    expect(multi.viewBox).toBe("0 0 28 28");
+    expect(markdown.viewBox).toBe("0 0 28 28");
+    expect(code.viewBox).toBe("0 0 20 20");
+    for (const icon of [multi, markdown, code]) {
+      expect(icon.ratio, `图标 ${icon.iconPx}px 相对外框 ${icon.tilePx}px 偏小`).toBeGreaterThanOrEqual(RATIO_MIN);
+      expect(icon.ratio).toBeLessThanOrEqual(RATIO_MAX);
+    }
+    expect(multi.ratio).toBeCloseTo(markdown.ratio, 5);
+    expect(code.ratio).toBeCloseTo(markdown.ratio, 5);
+    expect(Math.abs(code.ratio * (18 / 20) - markdown.ratio)).toBeLessThanOrEqual(0.1);
+  });
+});
+
 describe("turn review tab", () => {
   const second: Extract<MessageBlock, { kind: "edit_diff" }> = {
     ...editMessage, id: "edit-2", filePath: "util.ts", outputPath: "/workspace/src/util.ts", outputRelativePath: "src/util.ts",

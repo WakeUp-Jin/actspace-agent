@@ -21,6 +21,8 @@ const HEADER_CLASS =
   "group/header flex h-15 w-full min-w-0 items-center gap-2.5 border-0 bg-[var(--act-color-turn-card-fill)] px-2.5 py-2 text-left text-text-main transition-colors duration-(--motion-fast) hover:bg-[var(--act-color-turn-card-hover)] focus-visible:bg-[var(--act-color-turn-card-hover)] focus-visible:shadow-[inset_0_0_0_2px_var(--act-color-focus-ring)] focus-visible:outline-none";
 export const TURN_CARD_TILE_CLASS =
   "grid size-10 flex-none place-items-center rounded-act-group border-[0.5px] border-line bg-[var(--act-color-turn-card-tile)]";
+// 40px 外框里放 26px 图标（约 2/3）：code 方形图标自带的 18×18 底色画出来是 23.4px，传统文档字形高 26px、宽 23px，两类图标四周都留 7–8.5px。
+export const TURN_CARD_ICON_SIZE = 26;
 const ROW_CLASS =
   "flex min-h-6 w-full min-w-0 items-center justify-between gap-2.5 border-0 bg-transparent py-[7px] pr-[18px] pl-3.5 text-left text-text-faint hover:bg-hover-overlay focus-visible:bg-hover-overlay focus-visible:shadow-[inset_0_0_0_2px_var(--act-color-focus-ring)] focus-visible:outline-none pointer-coarse:min-h-11";
 const TOGGLE_CLASS =
@@ -64,7 +66,7 @@ export function TurnChangesCard({ changes, onOpenReview, onFileContextMenu }: {
       onContextMenu={contextMenu(singleFile)}
     >
       <span className={TURN_CARD_TILE_CLASS}>
-        {singleFile ? <FileTypeIcon path={singleFile.path} size={20} /> : <FileTypeIcon kind="code" size={20} />}
+        {singleFile ? <FileTypeIcon path={singleFile.path} size={TURN_CARD_ICON_SIZE} /> : <FileTypeIcon kind="code" size={TURN_CARD_ICON_SIZE} />}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-act-sm leading-5 font-medium">

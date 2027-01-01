@@ -8,7 +8,7 @@ import { useRightPanel } from "../right-panel/RightPanelContext";
 import { openTurnFile, showTurnFileMenu } from "./open-turn-file";
 import { useFileOpener } from "../files/file-openers";
 import { OpenWithButton, type OpenWithOperation } from "./OpenWithButton";
-import { TURN_CARD_TILE_CLASS } from "./TurnChangesCard";
+import { TURN_CARD_ICON_SIZE, TURN_CARD_TILE_CLASS } from "./TurnChangesCard";
 import { basename, type TurnPresentedFile } from "./turn-tail-data";
 import { canChooseApplication, useFileApplications } from "./useFileApplications";
 import { cn } from "../ui/cn";
@@ -153,7 +153,7 @@ function PresentedFileCard({ file, sessionId, workspaceRoot }: {
         }}
       />
       <span className={cn("pointer-events-none relative z-2", TURN_CARD_TILE_CLASS)}>
-        <FileTypeIcon path={file.path} size={20} />
+        <FileTypeIcon path={file.path} size={TURN_CARD_ICON_SIZE} />
       </span>
       <div className="pointer-events-none relative z-2 flex min-w-0 flex-1 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
