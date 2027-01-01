@@ -31,12 +31,20 @@ Space 成员「前端开发（DeepSeek B）」，在从 main 拉出的修复分�
   - 传统文档字形着墨范围 17.7×20→23.01×26px，左右留白 11.15→8.49px、上下 10→7px，占外框高度 65%。
   - 改动前后卡片截图像素尺寸完全一致，卡头高度、卡片宽高、文件名与增删行数排版未变。
   - 为实测黄色 JS 单文件卡，临时把 mock 第三轮改成编辑 `src/app.js`；截图和量测完成后已还原，未提交该 mock 改动。截图与逐项数字在任务记录里给出的临时目录。
-- 截图基线 `apps/desktop/scripts/visual-baseline/turn-deliverables-{light,dark}.png` 会因图标变大而变化，需要 PR CI 的 `visual-diff` artifact 收回。
+- 截图基线 `apps/desktop/scripts/visual-baseline/turn-deliverables-{light,dark}.png` 会因图标变大而变化，已按 PR #300 的 CI `visual-diff` 产物更新，见下节。
+
+### CI 视觉基线更新（PR #300）
+
+- CI run `53090893571`、job `164401983943` 的 Linux x64 视觉比对在 `turn-deliverables` 场景的浅 / 深两张图上分别报 1855 / 1857 个像素差异（颜色最多差 232 / 199 级）。用仓库的 `visual-compare.mjs` 复算 artifact 的 actual 与仓库基线得到同样的数字；artifact 里的 expected 与更新前的仓库基线逐字节一致（浅色 sha256 `7faba0c4b3bc5a2820a353ba06e37edc16e638f5efdedbbb24135d5b64e22a38`，深色 `561e8a7f12703eb45a0fa07fe7789c457b7c085ce1ec3a6af0903c11ab70cb64`），来源与当前分支一致。
+- 逐像素差异只有两类，均由卡头图标 20→26px 引起，没有文字、边框、外框或布局变化：
+  - 4 个完整可见的卡片图标（浅色 1719 / 深色 1723 个像素）：交付卡 `chart.json` x[365,390] y[101,126]、`slides.pptx` x[794,817] y[101,126]、改动卡 `report.md` x[366,389] y[422,447]、交付卡 `report.md` x[366,389] y[493,518]。
+  - 顶部「当前轮提问」渐隐遮罩下透出的第一行两张交付卡图标像素（浅色 136 / 深色 134 个）：y[46,51]、x[366,389] 与 x[794,817]，最大只差 2 级；位置正好等于放大后两个图标的着墨横向范围，是遮罩顶部渐隐（接近不透明）把下方图标变化削弱成 1–2 级色差。
+- 只把该次 CI 的 actual PNG 换进 `apps/desktop/scripts/visual-baseline/turn-deliverables-{light,dark}.png`：替换后 sha256 浅色 `9ae513b8d337e183ac675c601dd7f835d0e7ce835b70cc2362da1ac318a9b120`、深色 `8469f51e28ae6e720edefc59614fa451e204b2cb52099d2559028a233e95a466`，与 artifact actual 完全一致；未改阈值、脚本、mock 或其它基线。
 
 ### Unverified & Leftovers（未验证与遗留）
 
 - **未验证**：没有在 Electron 真实窗口里看实际渲染，只验证了浏览器 renderer mock；图标变化对真实桌面窗口观感的影响需要 Electron 或用户截图确认。
-- **未验证**：未跑 `pnpm test:visual`（macOS 不支持逐像素比对，基线只认 Linux x64）；需要在 PR 上让 CI 比对后用 artifact 更新 `turn-deliverables` 浅 / 深两张基线。
+- **验证方式**：macOS 本地不能跑逐像素比对（基线只认 Linux x64），`turn-deliverables` 浅 / 深两张基线已用 PR #300 CI 的 `visual-diff` actual PNG 更新，待 CI 重跑确认通过。
 - **遗留**：按任务要求没有改 `docs/releases/feature-release-notes.md`，用户可见的结果待协调 Agent 合并时补入。
 - **遗留**：`pnpm test:changed` 中与本次无关的 2 条日期敏感用例和 2 个缺 `dist-electron` 构建产物的脚本用例未修。
 
@@ -45,3 +53,5 @@ Space 成员「前端开发（DeepSeek B）」，在从 main 拉出的修复分�
 - `apps/desktop/src/renderer/components/turn-tail/TurnChangesCard.tsx`
 - `apps/desktop/src/renderer/components/turn-tail/TurnDeliverables.tsx`
 - `apps/desktop/src/renderer/test/turn-tail.test.tsx`
+- `apps/desktop/scripts/visual-baseline/turn-deliverables-light.png`
+- `apps/desktop/scripts/visual-baseline/turn-deliverables-dark.png`
