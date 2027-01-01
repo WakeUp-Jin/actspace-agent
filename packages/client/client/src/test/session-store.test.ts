@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ClientSessionStore } from "../sessions/session.js";
+import { selectChatSession } from "../sessions/selectors.js";
 import type { RuntimeLiveEvent, RuntimeSessionSnapshot } from "@actspace/shared/runtime-v2";
 
 function snapshot(sessionId: string, throughJournalSeq: number): RuntimeSessionSnapshot {
@@ -77,6 +78,35 @@ describe("ClientSessionStore", () => {
       expect(store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: seq, event, values: selection === undefined ? {} : { modelSelection: selection } })).toBe(true);
       expect(store.get("s").snapshot?.modelSelection).toEqual(selection === undefined ? low : selection);
     }
+  });
+
+  it("updates snapshot workspaceRoot from a committed workspace-set delta, preserving unrelated and stale updates", () => {
+    const store = new ClientSessionStore();
+    const base = envelope("s", 0, null);
+    const oldRoot = "/Users/example/old-root";
+    const newRoot = "/Users/example/项目 资料/checkout-web";
+    store.applyEnvelope({ ...base, snapshot: { ...base.snapshot, workspaceRoot: oldRoot }, values: { workspaceRoot: oldRoot } });
+    const workspaceEvent = (seq: number, workspaceRoot: string) => ({ ...journalEvent(seq), type: "session/workspace-set", data: { workspaceRoot } });
+
+    expect(store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: 1, event: workspaceEvent(1, newRoot), values: { workspaceRoot: newRoot } })).toBe(true);
+    expect(store.get("s").projectionValues.workspaceRoot).toBe(newRoot);
+    expect(store.get("s").snapshot?.workspaceRoot).toBe(newRoot);
+    expect(selectChatSession(store.get("s"))?.meta.workspaceRoot).toBe(newRoot);
+
+    expect(store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: 2, event: journalEvent(2), values: {} })).toBe(true);
+    expect(store.get("s").snapshot?.workspaceRoot).toBe(newRoot);
+    expect(selectChatSession(store.get("s"))?.meta.workspaceRoot).toBe(newRoot);
+
+    // A duplicate / behind-cursor update is accepted as idempotent but must not overwrite the newer root.
+    expect(store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: 1, event: workspaceEvent(1, "/Users/example/stale-root"), values: { workspaceRoot: "/Users/example/stale-root" } })).toBe(true);
+    expect(store.get("s").snapshot?.workspaceRoot).toBe(newRoot);
+    expect(store.get("s").projectionValues.workspaceRoot).toBe(newRoot);
+    expect(selectChatSession(store.get("s"))?.meta.workspaceRoot).toBe(newRoot);
+
+    // A gapped update is rejected and leaves the committed root untouched.
+    expect(store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: 4, event: workspaceEvent(4, "/Users/example/gap-root"), values: { workspaceRoot: "/Users/example/gap-root" } })).toBe(false);
+    expect(store.get("s").snapshot?.workspaceRoot).toBe(newRoot);
+    expect(selectChatSession(store.get("s"))?.meta.workspaceRoot).toBe(newRoot);
   });
 
   it("replaces a rewound Session wholesale on the next envelope, ignoring stale reads and Journal updates in between", () => {

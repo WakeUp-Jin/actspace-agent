@@ -250,7 +250,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
         <div className="relative min-h-0 flex-1">
           <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={earlier.onScroll} onWheel={earlier.onWheel} onKeyDown={earlier.onKeyDown} aria-label="对话消息">
             <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
-              {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} sessionWorkspaceRoot={workspaceRoot} /></div> : null}
+              {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} sessionWorkspaceRoot={workspaceRoot} sessionWorkspaceResolved={sessionRecord !== undefined} /></div> : null}
               {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
               {earlier.failed ? (
                 <p role="alert" className={NOTE_CLASS}>更早的消息读取失败 <Button variant="ghost" size="xs" onClick={earlier.retry}>重试</Button></p>

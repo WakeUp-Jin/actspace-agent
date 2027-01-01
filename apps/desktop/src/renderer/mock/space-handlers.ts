@@ -16,7 +16,7 @@ import {
   type SubscriptionPatch,
   type SubscriptionView,
 } from "@actspace/shared";
-import type { MockClock } from "./clock";
+import { emitSessionResync, type MockClock } from "./clock";
 import type { MockHandlers } from "./handlers";
 import { mockCall, mockSpaceStoreOf, MOCK_SOURCE_DEFINITIONS, type MockSpace, type MockSpaceStore } from "./space-store";
 
@@ -326,15 +326,19 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
         if (patch.memberPermission !== undefined) {
           for (const sessionId of store.sessionIdsOf(space)) store.applySessionPermission(sessionId, patch.memberPermission);
         }
+        const resyncedSessions: string[] = [];
         if (patch.workDir !== undefined) {
           const root = patch.workDir ?? store.clock.db.bootstrap.workspaceRoot;
           const localIds = [space.record.coordinator.sessionId, ...space.record.members.filter((member) => member.location === "local" && !member.worktree).map((member) => member.sessionId)];
           for (const sessionId of localIds) {
             const session = store.clock.db.sessions.get(sessionId);
-            if (session) session.workspaceRoot = root;
+            if (session && session.workspaceRoot !== root) {
+              session.workspaceRoot = root;
+              resyncedSessions.push(sessionId);
+            }
           }
         }
-        return store.replaceRecord(space, {
+        const record = store.replaceRecord(space, {
           ...(patch.memberPermission !== undefined ? { memberPermission: patch.memberPermission } : {}),
           ...(patch.name !== undefined ? { name: requireName(patch.name, "Space") } : {}),
           ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
@@ -342,6 +346,8 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
           ...(patch.avatar !== undefined ? { avatar: patch.avatar } : {}),
           ...(patch.coordinatorModel !== undefined ? { coordinator: { ...space.record.coordinator, model: patch.coordinatorModel } } : {}),
         });
+        for (const sessionId of resyncedSessions) emitSessionResync(store.clock, sessionId);
+        return record;
       }),
       addMember: async ({ spaceId, agentId }) => mockCall(() => {
         const space = store.activeSpace(spaceId);

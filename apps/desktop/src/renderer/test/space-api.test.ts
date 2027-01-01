@@ -198,6 +198,28 @@ describe("space mock: 成员权限", () => {
     expect(record.memberPermission).toBe("default");
     for (const sessionId of [detail.space.coordinator.sessionId, ...detail.members.map((member) => member.sessionId)]) expect(await modeOf(handle, sessionId)).toBe("default");
   });
+
+  it("updateSpace({ workDir }) 同步本地共享会话并发出可观察的会话刷新，工作树成员保持原目录", async () => {
+    const handle = setupBridge({}, "space");
+    const detail = (await getSpace(ids.checkout))!;
+    const localIds = [detail.space.coordinator.sessionId, ...detail.members.filter((member) => member.location === "local" && !member.worktree).map((member) => member.sessionId)];
+    const worktreeIds = detail.members.filter((member) => member.worktree).map((member) => member.sessionId);
+    const worktreeRoots = new Map(worktreeIds.map((sessionId) => [sessionId, handle.db.sessions.get(sessionId)?.workspaceRoot]));
+    const live: Array<{ event?: { kind?: string; sessionId?: string } }> = [];
+    const stop = handle.bridge.events.sessionLive((envelope) => live.push(envelope as never));
+    try {
+      const root = "/Users/example/checkout-shared-root";
+      const record = await updateSpace(ids.checkout, { workDir: root });
+      expect(record.workDir).toBe(root);
+      for (const sessionId of localIds) expect(handle.db.sessions.get(sessionId)?.workspaceRoot).toBe(root);
+      for (const sessionId of worktreeIds) expect(handle.db.sessions.get(sessionId)?.workspaceRoot).toBe(worktreeRoots.get(sessionId));
+      const resynced = new Set(live.map((item) => item.event).filter((event) => event?.kind === "resync-required").map((event) => event?.sessionId));
+      expect(resynced).toEqual(new Set(localIds));
+      for (const sessionId of worktreeIds) expect(resynced.has(sessionId)).toBe(false);
+    } finally {
+      stop();
+    }
+  });
 });
 
 describe("space mock: ?mock=space data", () => {
