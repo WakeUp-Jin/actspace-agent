@@ -17,7 +17,7 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
-| [Space 任务树第一步](active/space-task-tree-stage1.md) | 进行中。步骤 1、2 已完成。下一步：步骤 3，结果通知 |
+| [Space 任务树第一步](active/space-task-tree-stage1.md) | 进行中。步骤 1–3 已完成。下一步：步骤 4，界面 |
 
 ## 已完成的计划在哪
 

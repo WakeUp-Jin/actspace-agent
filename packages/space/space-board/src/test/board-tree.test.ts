@@ -434,11 +434,34 @@ describe("reading part of the board", () => {
     expect(await board.openWorkOf(SPACE, alice.agentId)).toEqual({
       tasks: [expect.objectContaining({ id: "T4" })],
       groups: [{ id: "T2", title: "后端", done: 1, total: 2, planned: 0 }],
+      lastDone: expect.objectContaining({ id: "T3" }),
     });
     await board.planTasks(SPACE, lead, { parent: "T5", tasks: [{ title: "注册页" }] });
     expect((await board.openWorkOf(SPACE, bob.agentId)).groups).toEqual([
       { id: "T5", title: "前端", done: 0, total: 2, planned: 1 },
     ]);
+  });
+
+  it("the task a member finished last keeps its group in view after nothing of theirs is open, also after a restart", async () => {
+    const dataRoot = await root();
+    const board = open(dataRoot);
+    await board.planTasks(SPACE, lead, { tasks: PLAN });
+    await board.assignTask(SPACE, lead, "T3", alice.agentId);
+    await board.assignTask(SPACE, lead, "T6", alice.agentId);
+    expect((await board.openWorkOf(SPACE, alice.agentId)).lastDone).toBeUndefined();
+    await board.updateTask(SPACE, alice, "T3", { status: "done" });
+    await board.updateTask(SPACE, alice, "T6", { status: "done" });
+    const work = { tasks: [], groups: [{ id: "T5", title: "前端", done: 1, total: 1, planned: 0 }], lastDone: expect.objectContaining({ id: "T6" }) };
+    expect(await board.openWorkOf(SPACE, alice.agentId)).toEqual(work);
+    await board.dispose();
+    const again = open(dataRoot);
+    expect(await again.openWorkOf(SPACE, alice.agentId)).toEqual(work);
+    // Reopened, handed to someone else or cancelled: it is no longer "the one they finished", and no earlier one is dug up.
+    await again.updateTask(SPACE, lead, "T6", { status: "in-progress" });
+    expect((await again.openWorkOf(SPACE, alice.agentId)).lastDone).toBeUndefined();
+    await again.updateTask(SPACE, alice, "T6", { status: "done" });
+    await again.updateTask(SPACE, lead, "T6", { status: "planned" });
+    expect(await again.openWorkOf(SPACE, alice.agentId)).toEqual({ tasks: [], groups: [] });
   });
 });
 

@@ -1,4 +1,5 @@
 import type {
+  BoardTask,
   ContextTextGetter,
   ContextTextRegistration,
   ContextTextVariables,
@@ -32,6 +33,10 @@ export const SPACE_TEXTS = {
   resultFailure: "\n失败原因：{{failure}}",
   resultTruncated: "\n回复已截断，完整记录在：{{path}}",
   resultNoTasks: "无",
+  // 任务在别的任务下面时，带上那条上级现在的进度；上级下面还有没派人的任务，单独提醒一行。
+  resultTaskGroup: "（{{group}} {{done}}/{{total}}）",
+  resultLastDone: "\n它最近做完的任务：{{task}}",
+  resultGroupPlanned: "\n{{group}} 下面还有 {{count}} 条任务没有派给任何人，要做就用 assign_task 派出去。",
   // 只读会话：用户往已归档的 Space、或不再是成员的会话里发消息时看到的拒绝。
   admissionArchived: "Space「{{name}}」已归档，这条工作记录只能看。恢复这个 Space 后才能继续发消息。",
   admissionGone: "这条会话所属的 Space 已经删除，这条工作记录只能看。",
@@ -79,6 +84,9 @@ const IDS: Readonly<Record<SpaceTextName, string>> = Object.freeze({
   resultFailure: "message/space/result/failure",
   resultTruncated: "message/space/result/truncated",
   resultNoTasks: "message/space/result/no-tasks",
+  resultTaskGroup: "message/space/result/task-group",
+  resultLastDone: "message/space/result/last-done",
+  resultGroupPlanned: "message/space/result/group-planned",
   admissionArchived: "message/space/admission/archived",
   admissionGone: "message/space/admission/gone",
   admissionNotMember: "message/space/admission/not-member",
@@ -117,6 +125,9 @@ const VARIABLES: Readonly<Partial<Record<SpaceTextName, readonly string[]>>> = O
   resultInterrupted: ["name", "reply", "tasks", "details"],
   resultFailure: ["failure"],
   resultTruncated: ["path"],
+  resultTaskGroup: ["group", "done", "total"],
+  resultLastDone: ["task"],
+  resultGroupPlanned: ["group", "count"],
   admissionArchived: ["name"],
   admissionNotMember: ["name", "role"],
   deliveryFailed: ["sessionId"],
@@ -178,12 +189,28 @@ export function resultText(notice: SpaceResultNotice, getText?: ContextTextGette
   const truncated = notice.truncated
     ? spaceText("resultTruncated", { path: notice.transcriptPath ?? notice.sessionId }, getText)
     : "";
+  const groups = new Map((notice.taskGroups ?? []).map((group) => [group.id, group]));
+  const line = (task: BoardTask): string => {
+    const group = task.parent === undefined ? undefined : groups.get(task.parent);
+    const progress = group
+      ? spaceText("resultTaskGroup", { group: `${group.id} ${group.title}`, done: group.done, total: group.total }, getText)
+      : "";
+    return `${task.id}: ${task.title}${progress}`;
+  };
+  // 最近做完的那条只在它有上级时才提：提它是为了带出上级的进度，第一层的任务没有这个可说。
+  const done = notice.lastDoneTask;
+  const lastDone =
+    done?.parent !== undefined && groups.has(done.parent) ? spaceText("resultLastDone", { task: line(done) }, getText) : "";
+  const planned = [...groups.values()]
+    .filter((group) => group.planned > 0)
+    .map((group) => spaceText("resultGroupPlanned", { group: `${group.id} ${group.title}`, count: group.planned }, getText))
+    .join("");
   return spaceText(
     RESULT_TEXT[notice.outcome],
     {
       name: notice.agentName,
       reply: notice.lastReply,
-      tasks: notice.openTasks.map((t) => `${t.id}: ${t.title}`).join("；") || spaceText("resultNoTasks", {}, getText),
+      tasks: `${notice.openTasks.map(line).join("；") || spaceText("resultNoTasks", {}, getText)}${lastDone}${planned}`,
       details: `${failure}${truncated}`,
     },
     getText,

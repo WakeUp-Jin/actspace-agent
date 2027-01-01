@@ -1,4 +1,4 @@
-import type { BoardTask } from "./board";
+import type { BoardGroupRef, BoardTask } from "./board";
 import type { ExternalEvent } from "./subscription";
 
 /** Space 里的消息（V1-04）。正文只存在收信会话的信箱日志里；`messages.jsonl` 只记一份给界面用的索引。 */
@@ -30,6 +30,10 @@ export type SpaceResultNotice = {
   readonly transcriptPath?: string;
   /** 它名下还没做完的任务，从看板读。 */
   readonly openTasks: readonly BoardTask[];
+  /** 它最近一次做完的任务。没有，或者那条任务后来被重新打开、取消、换人，就不带。 */
+  readonly lastDoneTask?: BoardTask;
+  /** `openTasks` 和 `lastDoneTask` 的直接上级现在的进度；任务都在第一层时不带。 */
+  readonly taskGroups?: readonly BoardGroupRef[];
 };
 
 /** `messages.jsonl` 的一行：给界面画「谁给谁发了什么」，不存正文。 */

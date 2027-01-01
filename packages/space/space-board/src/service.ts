@@ -758,8 +758,9 @@ export class BoardManager implements SpaceBoardService {
   async openWorkOf(spaceId: string, agentId: string): Promise<BoardOpenWork> {
     const board = await this.#board(spaceId);
     const tasks = board.index.openOf(agentId);
+    const lastDone = board.index.lastDoneOf(agentId);
     const groups = new Map<string, BoardGroupRef>();
-    for (const task of tasks) {
+    for (const task of lastDone ? [...tasks, lastDone] : tasks) {
       if (task.parent === undefined || groups.has(task.parent)) continue;
       const parent = board.tasks.get(task.parent);
       const rollup = board.index.rollupOf(task.parent);
@@ -775,7 +776,11 @@ export class BoardManager implements SpaceBoardService {
         }),
       );
     }
-    return Object.freeze({ tasks: Object.freeze(tasks), groups: Object.freeze([...groups.values()]) });
+    return Object.freeze({
+      tasks: Object.freeze(tasks),
+      groups: Object.freeze([...groups.values()]),
+      ...(lastDone ? { lastDone } : {}),
+    });
   }
 
   /** 索引到现在碰过多少条任务（见 `TaskIndex.work`）。只给规模用例用：比较小看板和大看板上同一个操作的这个数。 */

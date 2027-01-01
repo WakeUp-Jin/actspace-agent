@@ -26,6 +26,7 @@ import {
   type SpaceSummary,
   type SubscriptionProposal,
   type SpaceDeliverRequest,
+  type SpaceResultNotice,
   type SpaceDetail,
   type SpaceMemberState,
   type SpacePatch,
@@ -1035,19 +1036,27 @@ export class SpaceManager implements SpaceService {
     });
     this.#approvalNotified.set(id, requestId);
   }
+  /** 结果通知里关于看板的那一段：成员名下没做完的任务、最近做完的一条，和它们的上级现在的进度。 */
+  async #workOf(spaceId: string, agentId: string): Promise<Pick<SpaceResultNotice, "openTasks" | "lastDoneTask" | "taskGroups">> {
+    try {
+      const work = await this.options.board.openWorkOf(spaceId, agentId);
+      return {
+        openTasks: work.tasks,
+        ...(work.lastDone ? { lastDoneTask: work.lastDone } : {}),
+        ...(work.groups.length ? { taskGroups: work.groups } : {}),
+      };
+    } catch (error) {
+      if (!(error instanceof SpaceServiceError) || error.code !== "NOT_IMPLEMENTED") throw error;
+      return { openTasks: [] };
+    }
+  }
   async #notify(id: string, run: FinishedRun): Promise<void> {
     if (!run.wake) return;
     const ref = this.#bySession.get(id),
       state = ref && this.#states.get(ref.spaceId),
       member = state?.record.members.find((m) => m.sessionId === id);
     if (!state || !member || state.record.state === "archived") return;
-    let openTasks;
-    try {
-      openTasks = (await this.options.board.openWorkOf(state.record.id, member.agentId)).tasks;
-    } catch (error) {
-      if (!(error instanceof SpaceServiceError) || error.code !== "NOT_IMPLEMENTED") throw error;
-      openTasks = [];
-    }
+    const work = await this.#workOf(state.record.id, member.agentId);
     const fullReply = run.reply,
       lastReply = fullReply.slice(0, 2000);
     await this.#deliver(
@@ -1065,7 +1074,7 @@ export class SpaceManager implements SpaceService {
             ? { transcriptPath: this.options.runtime().transcriptPath?.(id) ?? id }
             : {}),
           ...(run.failure ? { failure: run.failure } : {}),
-          openTasks,
+          ...work,
         },
       },
       `result_${createHash("sha256")
@@ -1362,16 +1371,13 @@ export class SpaceManager implements SpaceService {
       if (!member || !isRemote(member) || record.state !== "active" || recipient !== record.coordinator.sessionId) return;
       const result = row.receipt?.result;
       const agentName = this.#agents.get(member.agentId)?.name ?? member.displayName ?? member.agentId;
-      const openTasks = await this.options.board.openWorkOf(record.id, member.agentId).then(work => work.tasks, e => {
-        if (e instanceof SpaceServiceError && e.code === "NOT_IMPLEMENTED") return [];
-        throw e;
-      });
+      const work = await this.#workOf(record.id, member.agentId);
       if (approvalId && !this.#calls().status(binding).approvalIds.includes(approvalId)) return;
       const request: SpaceDeliverRequest = result?.outcome === "cancelled" ?
         { kind: "agent", spaceId: record.id, from: { kind: "agent", agentId: member.agentId, name: agentName },
           to: [{ kind: "coordinator" }], text: agentName + " 已切成手，取消尚未开始的调用 " + callId } :
         { kind: "result", spaceId: record.id, notice: {
-          agentId: member.agentId, agentName, sessionId: binding.memberId, openTasks,
+          agentId: member.agentId, agentName, sessionId: binding.memberId, ...work,
           outcome: !result ? "approval-wait" : result.outcome === "completed" ? "done" : result.outcome,
           lastReply: result?.reply ?? "", truncated: !!result?.truncated, failure: result?.error,
           transcriptPath: result?.address?.sessionId,
