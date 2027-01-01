@@ -23,7 +23,7 @@ export function makeStats(over: Partial<SpaceStats> = {}): SpaceStats {
     },
     board: {
       total: 12,
-      byStatus: { assigned: 0, "in-progress": 2, done: 8, blocked: 1, cancelled: 1 },
+      byStatus: { planned: 0, assigned: 0, "in-progress": 2, done: 8, blocked: 1, cancelled: 1 },
       averageDoneMs: 42 * 60_000,
       members: [
         { agentId: "fe", name: "前端", avatar: 1, removed: false, done: 5, inProgress: 1 },
@@ -49,7 +49,7 @@ export function makeEmptyStats(): SpaceStats {
     totals: { usage: zero, busyMs: 0, runs: 0, failedRuns: 0 },
     agents: [{ role: "coordinator", name: "协调 Agent", removed: false, usage: zero, busyMs: 0, runs: 0, failedRuns: 0, subagents: 0 }],
     messages: { coordinatorToMembers: 0, membersToCoordinator: 0, membersResults: 0, externalToCoordinator: 0, externalBySource: [], coordinatorToExternal: 0 },
-    board: { total: 0, byStatus: { assigned: 0, "in-progress": 0, done: 0, blocked: 0, cancelled: 0 }, members: [] },
+    board: { total: 0, byStatus: { planned: 0, assigned: 0, "in-progress": 0, done: 0, blocked: 0, cancelled: 0 }, members: [] },
     tools: { calls: 0, failed: 0, approvalWaitMs: 0, top: [] },
     models: [],
   });

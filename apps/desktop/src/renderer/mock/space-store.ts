@@ -339,6 +339,14 @@ export class MockSpaceStore {
         return doneAt ? { ...change.task, doneAt } : change.task;
       });
     }
+    else if (change.type === "tasks-planned") space.board.tasks.push(...change.tasks.map((task) => ({ ...task, planSeq: seq })));
+    else if (change.type === "tasks-cancelled") {
+      const ids = new Set(change.taskIds);
+      space.board.tasks = space.board.tasks.map((task) => !ids.has(task.id) ? task : {
+        ...task, status: "cancelled" as const, updatedAt: at,
+        ...(task.id === change.taskId && change.note !== undefined ? { note: change.note } : {}),
+      });
+    }
     else if (change.type === "notice-added") space.board.notices.push(change.notice);
     else space.board.notices = space.board.notices.map((notice) => (notice.id === change.noticeId ? change.notice : notice));
     this.pushSpace(space.record.id, { type: "board-changed", change });

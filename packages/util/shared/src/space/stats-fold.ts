@@ -1,4 +1,4 @@
-import { BOARD_TASK_STATUSES, summarizeBoardTasks, type BoardTask } from "./board";
+import { BOARD_TASK_STATUSES, buildBoardTree, summarizeBoardTasks, type BoardTask } from "./board";
 import type { SpaceMessageIndexEntry } from "./message";
 import type { SpaceDetail } from "./space";
 import type {
@@ -141,12 +141,15 @@ export function assembleSpaceStats(input: {
     { usage: ZERO_USAGE, busyMs: 0, runs: 0, failedRuns: 0 },
   );
 
-  const summary = summarizeBoardTasks(tasks);
+  // 只数叶子：分组的状态是从子任务算的，再数一遍就重了。
+  const tree = buildBoardTree(tasks);
+  const summary = summarizeBoardTasks(tasks, tree);
   const names = new Map<string, { name: string; avatar?: number; removed: boolean }>();
   for (const m of detail.members) names.set(m.agentId, { name: m.name, avatar: m.avatar, removed: false });
   for (const r of removed) if (!names.has(r.agentId)) names.set(r.agentId, { name: r.name, avatar: r.avatar, removed: true });
   const perAssignee = new Map<string, { done: number; inProgress: number }>();
   for (const task of tasks) {
+    if (task.assignee === undefined || !tree.counted(task.id)) continue;
     const entry = perAssignee.get(task.assignee) ?? { done: 0, inProgress: 0 };
     if (task.status === "done") entry.done += 1;
     else if (task.status === "in-progress") entry.inProgress += 1;

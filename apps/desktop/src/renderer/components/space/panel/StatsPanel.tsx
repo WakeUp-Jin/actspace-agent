@@ -20,6 +20,7 @@ const SEGMENT_CLASS: Record<BoardTaskStatus, string> = {
   done: "bg-operational",
   "in-progress": "bg-info",
   assigned: "bg-text-faint/60",
+  planned: "bg-text-faint/30",
   blocked: "bg-warning",
   cancelled: "bg-line-strong",
 };

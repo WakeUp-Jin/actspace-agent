@@ -85,7 +85,7 @@ describe("assembleSpaceStats", () => {
     const stats = assembleSpaceStats({ detail: detail([]), usage: { spaceId: "spc_1", sessions: [], models: [], tools: { calls: 0, failed: 0, approvalWaitMs: 0, top: [] } }, messages, tasks: [] });
     expect(stats.totals).toEqual({ usage: expect.objectContaining({ requestCount: 0, costUsd: 0 }), busyMs: 0, runs: 0, failedRuns: 0 });
     expect(stats.agents).toHaveLength(1);
-    expect(stats.board).toEqual({ total: 0, byStatus: { assigned: 0, "in-progress": 0, done: 0, blocked: 0, cancelled: 0 }, members: [] });
+    expect(stats.board).toEqual({ total: 0, byStatus: { planned: 0, assigned: 0, "in-progress": 0, done: 0, blocked: 0, cancelled: 0 }, members: [] });
   });
 
   it("board: counts by status, average to first done, per-member done / in-progress with removed members last", () => {
@@ -101,11 +101,25 @@ describe("assembleSpaceStats", () => {
       ],
     });
     expect(stats.board.total).toBe(4);
-    expect(stats.board.byStatus).toEqual({ assigned: 0, "in-progress": 1, done: 2, blocked: 1, cancelled: 0 });
+    expect(stats.board.byStatus).toEqual({ planned: 0, assigned: 0, "in-progress": 1, done: 2, blocked: 1, cancelled: 0 });
     expect(stats.board.averageDoneMs).toBe(20 * 60_000);
     expect(stats.board.members).toEqual([
       { agentId: "agt_a", name: "前端", avatar: 3, removed: false, done: 1, inProgress: 1 },
       { agentId: "agt_old", name: "旧成员", avatar: 1, removed: true, done: 1, inProgress: 0 },
     ]);
+  });
+
+  it("board on a tree: groups and tasks nobody holds are not counted for any member", () => {
+    const at = "2026-12-06T08:00:00.000Z";
+    const planned = (id: string, parent?: string): BoardTask => ({ id, title: id, detail: "", status: "planned", createdAt: at, updatedAt: at, ...(parent ? { parent } : {}) });
+    const stats = assembleSpaceStats({
+      detail: detail([member("agt_a", "s_a", "前端")]),
+      usage: { spaceId: "spc_1", sessions: [], models: [], tools: { calls: 0, failed: 0, approvalWaitMs: 0, top: [] } },
+      messages,
+      tasks: [planned("T1"), task("T2", "agt_a", "done", { parent: "T1" }), task("T3", "agt_a", "in-progress", { parent: "T1" }), planned("T4", "T1")],
+    });
+    expect(stats.board.total).toBe(3);
+    expect(stats.board.byStatus).toEqual({ planned: 1, assigned: 0, "in-progress": 1, done: 1, blocked: 0, cancelled: 0 });
+    expect(stats.board.members).toEqual([{ agentId: "agt_a", name: "前端", avatar: 3, removed: false, done: 1, inProgress: 1 }]);
   });
 });

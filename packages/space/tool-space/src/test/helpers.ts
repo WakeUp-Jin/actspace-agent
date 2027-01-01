@@ -149,8 +149,19 @@ export function fakeBoard() {
       bump(true);
       return notices[index]!;
     }),
-    openTasksOf: async (_spaceId, agentId) =>
-      tasks.filter((t) => t.assignee === agentId && BOARD_OPEN_TASK_STATUSES.includes(t.status)),
+    query: async () => {
+      throw new SpaceServiceError("NOT_IMPLEMENTED", "The fake board has no query.");
+    },
+    planTasks: async () => {
+      throw new SpaceServiceError("NOT_IMPLEMENTED", "The fake board has no planTasks.");
+    },
+    assignTask: async () => {
+      throw new SpaceServiceError("NOT_IMPLEMENTED", "The fake board has no assignTask.");
+    },
+    openWorkOf: async (_spaceId, agentId) => ({
+      tasks: tasks.filter((t) => t.assignee === agentId && BOARD_OPEN_TASK_STATUSES.includes(t.status)),
+      groups: [],
+    }),
     noticeDigest: () => {
       calls.digest += 1;
       return digest;

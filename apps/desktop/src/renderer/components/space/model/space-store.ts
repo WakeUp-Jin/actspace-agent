@@ -105,6 +105,17 @@ export function applyBoardChange(board: BoardSnapshot, change: BoardChange): Boa
     case "task-added":
     case "task-updated":
       return { ...board, version: change.seq, tasks: upsertById(board.tasks, change.task) };
+    case "tasks-planned":
+      return { ...board, version: change.seq, tasks: [...board.tasks, ...change.tasks] };
+    case "tasks-cancelled": {
+      // 和看板服务折叠这一行的方式一样：列出的都取消，备注只写在被取消的那一条上。
+      const ids = new Set(change.taskIds);
+      const tasks = board.tasks.map((task) => !ids.has(task.id) ? task : {
+        ...task, status: "cancelled" as const, updatedAt: change.at,
+        ...(task.id === change.taskId && change.note !== undefined ? { note: change.note } : {}),
+      });
+      return { ...board, version: change.seq, tasks };
+    }
     case "notice-added":
     case "notice-withdrawn":
       return { ...board, version: change.seq, notices: upsertById(board.notices, change.notice) };

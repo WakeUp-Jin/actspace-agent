@@ -1,9 +1,10 @@
-import { CircleCheck, CircleDashed, CircleX, Hourglass } from "lucide-react";
+import { Circle, CircleCheck, CircleDashed, CircleX, Hourglass } from "lucide-react";
 import type { BoardTaskStatus } from "@actspace/shared";
 import { cn } from "../../ui/cn";
 import { TASK_STATUS_LABEL } from "../model/space-selectors";
 
 const TONE_CLASS: Record<BoardTaskStatus, string> = {
+  planned: "text-text-faint",
   assigned: "text-text-faint",
   "in-progress": "text-operational",
   done: "text-operational",
@@ -21,11 +22,12 @@ function HalfCircle() {
   );
 }
 
-/** 任务状态图标（规范 10.2）：已派虚线圈、进行中半圆填充、做完勾圈、卡住沙漏、取消叉圈。 */
+/** 任务状态图标（规范 10.2）：待派点线圈、已派虚线圈、进行中半圆填充、做完勾圈、卡住沙漏、取消叉圈。 */
 export function TaskStatusIcon({ status }: { status: BoardTaskStatus }) {
   const label = TASK_STATUS_LABEL[status];
   return (
     <span role="img" aria-label={label} title={label} className={cn("inline-grid place-items-center", TONE_CLASS[status])}>
+      {status === "planned" ? <Circle size={16} strokeDasharray="0.5 4.2" /> : null}
       {status === "assigned" ? <CircleDashed size={16} /> : null}
       {status === "in-progress" ? <HalfCircle /> : null}
       {status === "done" ? <CircleCheck size={16} /> : null}

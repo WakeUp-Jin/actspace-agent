@@ -222,7 +222,7 @@ function seedCheckout(clock: MockClock, store: MockSpaceStore): MockSpace {
   for (const item of tasks) {
     store.boardChange(space, { type: "task-added", task: { ...item, status: "assigned", note: undefined, updatedAt: item.createdAt } }, COORDINATOR, item.createdAt);
     if (item.status !== "assigned") {
-      store.boardChange(space, { type: "task-updated", taskId: item.id, patch: { status: item.status, ...(item.note ? { note: item.note } : {}) }, task: item }, worker(item.assignee), item.updatedAt);
+      store.boardChange(space, { type: "task-updated", taskId: item.id, patch: { status: item.status, ...(item.note ? { note: item.note } : {}) }, task: item }, item.assignee ? worker(item.assignee) : COORDINATOR, item.updatedAt);
     }
   }
   const notice = (id: string, author: BoardActor, text: string, minutesAgo: number, withdrawn = false) => {

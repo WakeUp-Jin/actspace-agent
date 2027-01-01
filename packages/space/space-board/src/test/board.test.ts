@@ -290,13 +290,13 @@ describe("board storage and state", () => {
     await board.updateTask(SPACE, alice, "T3", { status: "in-progress" });
     await board.updateTask(SPACE, alice, "T4", { status: "done" });
     await board.updateTask(SPACE, lead, "T5", { status: "cancelled" });
-    expect((await board.openTasksOf(SPACE, alice.agentId)).map((task) => `${task.id}:${task.status}`)).toEqual([
+    expect((await board.openWorkOf(SPACE, alice.agentId)).tasks.map((task) => `${task.id}:${task.status}`)).toEqual([
       "T1:assigned",
       "T3:in-progress",
     ]);
     await board.updateTask(SPACE, alice, "T1", { status: "blocked", note: "waiting" });
-    expect((await board.openTasksOf(SPACE, alice.agentId)).map((task) => task.id)).toEqual(["T1", "T3"]);
-    expect(await board.openTasksOf(SPACE, "agt_nobody")).toEqual([]);
+    expect((await board.openWorkOf(SPACE, alice.agentId)).tasks.map((task) => task.id)).toEqual(["T1", "T3"]);
+    expect(await board.openWorkOf(SPACE, "agt_nobody")).toEqual({ tasks: [], groups: [] });
   });
 
   it("forget closes the board and rejects later use; a new service sees the file untouched", async () => {
@@ -315,7 +315,7 @@ describe("board storage and state", () => {
     await board.addTask("spc_b", lead, { title: "b", detail: "", assignee: alice.agentId });
     expect((await board.read("spc_a")).tasks.map((task) => task.title)).toEqual(["a"]);
     expect((await board.read("spc_b")).tasks.map((task) => task.title)).toEqual(["b"]);
-    expect((await board.openTasksOf("spc_a", alice.agentId)).map((task) => task.title)).toEqual(["a"]);
+    expect((await board.openWorkOf("spc_a", alice.agentId)).tasks.map((task) => task.title)).toEqual(["a"]);
   });
 });
 

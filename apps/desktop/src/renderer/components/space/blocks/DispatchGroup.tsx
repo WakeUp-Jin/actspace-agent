@@ -16,7 +16,7 @@ import { jsonEqual, useSpaceSlice } from "./use-space-slice";
 const DispatchTask = memo(function DispatchTask({ item, spaceId }: { item: DispatchItem; spaceId: string }) {
   const lit = useEventHighlight(spaceId, item.mailKey ? [item.key, item.mailKey] : item.key);
   const task = useCurrentTask(spaceId, item.event.task);
-  const assignee = useSpaceSlice(spaceId, (model) => (model.detail ? resolveParty(model.detail, { kind: "agent", agentId: task.assignee }) : null), jsonEqual);
+  const assignee = useSpaceSlice(spaceId, (model) => (model.detail ? resolveParty(model.detail, { kind: "agent", agentId: task.assignee ?? item.event.task.assignee }) : null), jsonEqual);
   const name = assignee && "name" in assignee ? assignee.name : "已删除的 Agent";
   return (
     <EventShell eventKey={item.key} lit={lit} label="派活" className="col-span-full grid grid-cols-subgrid">

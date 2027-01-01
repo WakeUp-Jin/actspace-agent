@@ -1043,7 +1043,7 @@ export class SpaceManager implements SpaceService {
     if (!state || !member || state.record.state === "archived") return;
     let openTasks;
     try {
-      openTasks = await this.options.board.openTasksOf(state.record.id, member.agentId);
+      openTasks = (await this.options.board.openWorkOf(state.record.id, member.agentId)).tasks;
     } catch (error) {
       if (!(error instanceof SpaceServiceError) || error.code !== "NOT_IMPLEMENTED") throw error;
       openTasks = [];
@@ -1362,7 +1362,7 @@ export class SpaceManager implements SpaceService {
       if (!member || !isRemote(member) || record.state !== "active" || recipient !== record.coordinator.sessionId) return;
       const result = row.receipt?.result;
       const agentName = this.#agents.get(member.agentId)?.name ?? member.displayName ?? member.agentId;
-      const openTasks = await this.options.board.openTasksOf(record.id, member.agentId).catch(e => {
+      const openTasks = await this.options.board.openWorkOf(record.id, member.agentId).then(work => work.tasks, e => {
         if (e instanceof SpaceServiceError && e.code === "NOT_IMPLEMENTED") return [];
         throw e;
       });
