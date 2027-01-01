@@ -25,8 +25,10 @@ export function taskAttachments(sessionId: string, envelope: TaskContentEnvelope
 export type QueuedComposerMessage = {
   /** Host Task ID。 */
   id: string;
-  /** Ctrl+Enter 的提交标识；显示位置由它区分，实际状态只认 Host。 */
-  inlineSubmissionId?: string;
+  /** 幂等标识不随发送方式改变：普通发送也可以在回执未知后改用 Ctrl+Enter。 */
+  submissionId: string;
+  /** 仅决定未读时在聊天流还是托盘显示，不参与任务指定和领取。 */
+  inline?: boolean;
   kind: "message" | "compact";
   /** 服务调用投递的信（Space 成员来信等），不是用户在这里发的。 */
   serviceLetter?: boolean;
@@ -97,8 +99,8 @@ export function queuedMessageFromTask(sessionId: string, task: import("@actspace
   const letter = serviceCallLetter(task.content);
   const text = original?.userInput ?? letter ?? (typeof task.content === "string" ? task.content : "待执行消息");
   return {
-    id: task.taskId, text,
-    ...(letter === undefined && isInlineSubmission(task.submissionId) ? { inlineSubmissionId: task.submissionId } : {}),
+    id: task.taskId, submissionId: task.submissionId, text,
+    ...(letter === undefined && isInlineSubmission(task.submissionId) ? { inline: true } : {}),
     ...(letter === undefined ? {} : { serviceLetter: true }),
     kind: letter === undefined && text.trim() === "/compact" ? "compact" : "message",
     options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations },

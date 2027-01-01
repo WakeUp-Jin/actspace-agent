@@ -25,7 +25,7 @@ describe("message queue tray position", () => {
     const { container } = renderWithQueue({
       paused: false,
       steering: [],
-      items: [{ id: "a", kind: "message", text: "把测试也补上", options: {} }],
+      items: [{ id: "a", submissionId: "sub-a", kind: "message", text: "把测试也补上", options: {} }],
     });
     const tray = screen.getByRole("region", { name: "消息队列" });
     const panel = container.querySelector(".composer-panel") as HTMLElement;

@@ -468,7 +468,7 @@ it("hides the trajectory composer without losing the draft and keeps Stop availa
 it("shows and resumes accepted tasks even before the first conversation turn exists", async () => {
   const resume = vi.fn();
   render(<TooltipProvider><RightPanelProvider><TestConversationView messages={[]} contextSnapshot={null} sessionId="recovered" isSessionReady
-    messageQueue={{ queue: { paused: true, steering: [], items: [{ id: "pending", kind: "message", text: "Accepted before startup failure", options: {} }] }, running: false, steerBlockedReason: null,
+    messageQueue={{ queue: { paused: true, steering: [], items: [{ id: "pending", submissionId: "sub-pending", kind: "message", text: "Accepted before startup failure", options: {} }] }, running: false, steerBlockedReason: null,
       onSteer: vi.fn(), onUnsteer: vi.fn(), onRemove: vi.fn(), onMoveUp: vi.fn(), onEdit: vi.fn(), onResume: resume }}
   /></RightPanelProvider></TooltipProvider>);
   expect(screen.getByText("Accepted before startup failure")).toBeInTheDocument();

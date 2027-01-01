@@ -1,7 +1,7 @@
 import { isBackgroundWake, isOlderTaskSnapshot, taskOperation, wasRunRemovedByRewind, type SubmitTaskInput, type TaskContentEnvelope, type TaskRecord, type TaskSnapshot } from "@actspace/shared/runtime-v2";
 import type { ComposerSendOptions } from "../components/Composer";
 import type { SessionLocalState } from "./session-local-store";
-import { isInlineSubmission, projectTaskQueue, serviceCallLetter, taskAttachments, type QueuedComposerMessage } from "./message-queue";
+import { projectTaskQueue, serviceCallLetter, taskAttachments, type QueuedComposerMessage } from "./message-queue";
 import type { LiveRunStore } from "./live-runs/live-run-store";
 import { createCompactionBlock, createEmptyStreamingState, upsertCompactionSegment } from "@actspace/client/live";
 
@@ -15,7 +15,7 @@ export interface TaskQueueStore {
    * 乐观 run 用这个 id 先显示用户消息，托盘不再把这条任务当排队消息（agent-edit-resend-rewind.md §5.5）。
    */
   rememberOptions(sessionId: string, submissionId: string, options: ComposerSendOptions, agentRunId?: string): void;
-  options(submissionId: string): ComposerSendOptions | undefined;
+  options(submissionId: string, sessionId?: string): ComposerSendOptions | undefined;
   /** 为这条提交申请的 run id。 */
   requestedRun(submissionId: string): string | undefined;
   forgetOptions(submissionId: string): void;
@@ -40,7 +40,10 @@ export function createTaskQueueStore(): TaskQueueStore {
   return {
     snapshot: (sessionId) => snapshots.get(sessionId),
     rememberOptions(sessionId, submissionId, options, agentRunId) { submitted.set(submissionId, { sessionId, options, ...(agentRunId ? { agentRunId } : {}) }); },
-    options: (submissionId) => submitted.get(submissionId)?.options,
+    options(submissionId, sessionId) {
+      const entry = submitted.get(submissionId);
+      return sessionId === undefined || entry?.sessionId === sessionId ? entry?.options : undefined;
+    },
     requestedRun: (submissionId) => submitted.get(submissionId)?.agentRunId,
     forgetOptions(submissionId) { submitted.delete(submissionId); },
     rememberSteer(sessionId, messageId, item, runId) { steers.set(key(sessionId, messageId), { sessionId, item, runId }); },
@@ -48,7 +51,7 @@ export function createTaskQueueStore(): TaskQueueStore {
       const id = key(sessionId, messageId);
       const entry = steers.get(id);
       if (!entry || entry.consumed || (runId && entry.runId && runId !== entry.runId)) return;
-      if (runId && entry.item.inlineSubmissionId) entry.consumed = true;
+      if (runId) entry.consumed = true;
       else steers.delete(id);
       return entry.item;
     },
@@ -56,7 +59,7 @@ export function createTaskQueueStore(): TaskQueueStore {
     reconcileSteer(sessionId, task) {
       const id = key(sessionId, task.taskId);
       const entry = steers.get(id);
-      if (!entry?.item.inlineSubmissionId || entry.item.inlineSubmissionId !== task.submissionId) return;
+      if (!entry || entry.item.submissionId !== task.submissionId) return;
       if (task.state === "claimed" && task.runId !== entry.runId) return;
       steers.delete(id);
       if (!entry.consumed && task.state === "claimed") return entry.item;
@@ -113,14 +116,14 @@ export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLo
     const priorTask = previous?.tasks[index];
     const before = priorTask?.taskId === task.taskId ? priorTask : previous?.tasks.find(item => item.taskId === task.taskId);
     if (task.state === "pending") {
-      if (!task.targetRunId && before?.targetRunId && isInlineSubmission(task.submissionId)) tasks.takeSteer(task.taskId, snapshot.sessionId);
+      if (!task.targetRunId && before?.targetRunId) tasks.takeSteer(task.taskId, snapshot.sessionId);
       continue;
     }
     if (task.state === "claimed") {
       if (before?.state === "pending" && running && existing?.agentRunId === running.runId && task.runId === running.runId &&
-          task.taskId !== running.taskId && isInlineSubmission(task.submissionId)) claims.set(task.taskId, task);
+          task.taskId !== running.taskId) claims.set(task.taskId, task);
     } else if (before?.state !== task.state) {
-      if (isInlineSubmission(task.submissionId)) tasks.reconcileSteer(snapshot.sessionId, task);
+      if (before) tasks.reconcileSteer(snapshot.sessionId, task);
       settled.push(task);
     }
   }
@@ -144,11 +147,12 @@ export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLo
   for (const task of settled) tasks.forgetOptions(task.submissionId);
   let reread: Promise<unknown> | void = settled.length ? refreshSession(snapshot.sessionId) : undefined;
   const queue = projectTaskQueue(snapshot, task => starting(task) || tasks.consumed(snapshot.sessionId, task.taskId));
-  // 刷新时从 Host 恢复指定的补充正文；撤回或未读回队则释放。
+  // 未读时两种引导的展示位置不同，领取后却是同一批用户消息。统一缓存，不包括 Space 来信。
   for (const item of queue.steering) {
-    if (!item.inlineSubmissionId || !running) continue;
+    if (item.serviceLetter || item.kind !== "message" || !running) continue;
+    if (tasks.options(item.submissionId, snapshot.sessionId)?.steerRunId === running.runId) item.inline = true;
     tasks.rememberSteer(snapshot.sessionId, item.id, item, running.runId);
-    finishSending?.(snapshot.sessionId, item.inlineSubmissionId);
+    if (item.inline) finishSending?.(snapshot.sessionId, item.submissionId);
   }
   patchLocal(snapshot.sessionId, { messageQueue: queue });
   const operation = snapshot.tasks.find(task => task.state === "claimed" && task.runId === null && taskOperation(task.content));

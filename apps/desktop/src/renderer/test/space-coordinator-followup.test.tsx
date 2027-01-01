@@ -277,6 +277,41 @@ it("未知回执原样重试：沿用旧提交标识，等待指定时只有聊�
   expect(screen.getAllByText("未确认草稿")).toHaveLength(1);
 });
 
+it("普通 Enter 两次 unknown，改按 Ctrl+Enter 沿用原 UUID 只指定回执任务，未读时不在托盘重复", async () => {
+  const { input, holdDesignation, submit, command, sendText, sessionId, claim, receive } = await openApp(["原队首"]);
+  const unknown = { status: "submission-failed", acknowledgement: "unknown", message: "断开" };
+  submit.mockResolvedValueOnce(unknown).mockResolvedValueOnce(unknown);
+  sendText("未确认的普通消息");
+  await waitFor(() => expect(input).toHaveValue("未确认的普通消息"));
+  const gate = holdDesignation();
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(command).toHaveBeenCalledWith({ op: "designate", sessionId, taskId: "task-1", runId: "run-1", revision: 2 }));
+  await gate.held();
+  const ids = submit.mock.calls.map(([value]) => value.submissionId);
+  expect(ids).toHaveLength(3);
+  expect(new Set(ids).size).toBe(1);
+  expect(ids[0]).not.toMatch(/^desktop-steer-/);
+  const flow = within(screen.getByLabelText("对话消息"));
+  const tray = screen.getByRole("region", { name: "消息队列" });
+  const assertUnique = () => {
+    expect(flow.getAllByText("未确认的普通消息")).toHaveLength(1);
+    expect(tray).toHaveTextContent("原队首");
+    expect(tray).not.toHaveTextContent("未确认的普通消息");
+  };
+  assertUnique();
+  expect(flow.getByText("发送中")).toBeVisible();
+  await gate.release();
+  assertUnique();
+  expect(flow.getByText("已发送 · 等待 Agent 读取")).toBeVisible();
+  expect(flow.getByRole("button", { name: "撤回" })).toBeEnabled();
+  await claim();
+  assertUnique();
+  expect(flow.queryByText("已发送 · 等待 Agent 读取")).toBeNull();
+  await receive("task-1");
+  assertUnique();
+  expect(command.mock.calls.filter(([value]) => value.op === "designate")).toHaveLength(1);
+});
+
 it("Ctrl+Enter 在 configure 期间运行结束，恢复草稿而非发到下一轮", async () => {
   const { input, submit, command, sessionId } = await openApp();
   const original = command.getMockImplementation()!;
