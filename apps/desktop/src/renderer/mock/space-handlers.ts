@@ -309,7 +309,7 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
           if (agent.scope !== "global") throw new SpaceServiceError("NOT_GLOBAL", `${agent.name} 是局部 Agent，不能直接拉进新 Space。`);
         }
         const id = store.nextId("spc");
-        const coordinator = store.newSession(id, "coordinator", undefined, `${name} · 协调`);
+        const coordinator = store.newSession(id, "coordinator", undefined, `${name} · 协调`, input.workDir);
         const space = store.emptySpace({
           schemaVersion: 1, id, name, avatar: input.avatar ?? 1, instructions: input.instructions?.trim() ?? "",
           ...(input.workDir ? { workDir: input.workDir } : {}),
@@ -325,6 +325,14 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
         // 统一权限：改所有成员和协调 Agent 的会话（包括单独改过的）。
         if (patch.memberPermission !== undefined) {
           for (const sessionId of store.sessionIdsOf(space)) store.applySessionPermission(sessionId, patch.memberPermission);
+        }
+        if (patch.workDir !== undefined) {
+          const root = patch.workDir ?? store.clock.db.bootstrap.workspaceRoot;
+          const localIds = [space.record.coordinator.sessionId, ...space.record.members.filter((member) => member.location === "local" && !member.worktree).map((member) => member.sessionId)];
+          for (const sessionId of localIds) {
+            const session = store.clock.db.sessions.get(sessionId);
+            if (session) session.workspaceRoot = root;
+          }
         }
         return store.replaceRecord(space, {
           ...(patch.memberPermission !== undefined ? { memberPermission: patch.memberPermission } : {}),

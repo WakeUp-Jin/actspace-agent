@@ -259,8 +259,8 @@ export class MockSpaceStore {
 
   // ---------- 写：Space、成员、会话 ----------
 
-  newSession(spaceId: string, role: "coordinator" | "worker", agentId: string | undefined, title: string): MockSession {
-    const session = createMockSession(this.clock.db, { id: this.nextId(`ses_${spaceId}`), title });
+  newSession(spaceId: string, role: "coordinator" | "worker", agentId: string | undefined, title: string, workspaceRoot?: string): MockSession {
+    const session = createMockSession(this.clock.db, { id: this.nextId(`ses_${spaceId}`), title, ...(workspaceRoot ? { workspaceRoot } : {}) });
     session.space = { spaceId, role };
     if (agentId) session.ownerAgentId = agentId;
     // Space 里的会话照 Space 的统一权限建（缺字段按「替我审批」），和真实服务一致。
@@ -383,7 +383,7 @@ export class MockSpaceStore {
       this.pushList({ type: "updated", summary: this.summary(space) });
       return { member, agent, created: false };
     }
-    const session = this.newSession(space.record.id, "worker", agentId, agent.name);
+    const session = this.newSession(space.record.id, "worker", agentId, agent.name, space.record.workDir);
     const member: SpaceMember = { agentId, sessionId: session.id, addedBy, location: "local", joinedAt: iso() };
     space.record = { ...space.record, members: [...space.record.members, member] };
     space.states.set(session.id, { status: "idle" });

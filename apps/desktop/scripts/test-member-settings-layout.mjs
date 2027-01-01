@@ -1,9 +1,12 @@
 /**
- * Real Chromium layout regression for the member settings config summary; no IPC, application data, or Provider.
+ * Real Chromium layout regression for the member surfaces; no IPC, application data, or Provider.
  * jsdom does no layout, so wrapping and overflow can only be measured here:
- *  - the two labels stay on one line and the two values start at the same x;
- *  - a long unbroken context file or bundle name wraps inside its value column instead of widening the dialog;
- *  - a wrapped bundle chip grows with its text (no clipped or overlapping lines) and single-line chips keep 20px height.
+ *  - member settings: the two labels stay on one line and the two values start at the same x; a long unbroken context
+ *    file or bundle name wraps inside its value column instead of widening the dialog; a wrapped bundle chip grows
+ *    with its text and single-line chips keep 20px height;
+ *  - member header: the full working directory is rendered without truncation or horizontal overflow. The label stays
+ *    on one line, the path wraps naturally (including long unbroken segments and Windows paths), continuation lines
+ *    align with the path start, and short/default/server-without-directory layouts do not gain extra rows.
  */
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
@@ -13,6 +16,46 @@ import { createServer } from "vite";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const entry = "/__member-settings-layout.js";
+const headerEntry = "/__member-header-layout.js";
+const headerSource = `
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { MemberHeader } from "/src/renderer/components/space/session/MemberHeader.tsx";
+import { TooltipProvider } from "/src/renderer/components/ui/Tooltip.tsx";
+import { createMockBridge } from "/src/renderer/mock/create-mock-bridge.ts";
+import { installBridge } from "/src/renderer/api/bridge.ts";
+import { MOCK_REMOTE_IDS } from "/src/renderer/mock/space-fixture.ts";
+import "/src/renderer/styles/index.css";
+const params = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = params.get("theme") ?? "light";
+const server = params.get("mode") === "server";
+const spaceWorkDir = params.get("spaceWorkDir") || undefined;
+const sessionWorkspaceRoot = params.get("sessionWorkspaceRoot") || undefined;
+const workDir = params.get("workDir") || undefined;
+const agentId = server ? MOCK_REMOTE_IDS.ev2 : "agt_fe";
+const member = {
+  agentId, sessionId: server ? "" : "ses_fixture", addedBy: "coordinator", location: server ? "server" : "local",
+  joinedAt: "2026-12-01T00:00:00.000Z", name: server ? "EV2" : "前端 Agent", description: "负责会员端和工作台页面",
+  avatar: 1, local: !server, status: "idle", ...(server ? { remote: { connection: "online", pending: 0, queued: 0, running: 0, approval: 0, approvalIds: [], version: 1, stale: false } } : {}),
+  ...(workDir ? { workDir } : {}),
+};
+const detail = {
+  space: { schemaVersion: 1, id: "spc_checkout", name: "结算页改版", avatar: 2, instructions: "", ...(spaceWorkDir ? { workDir: spaceWorkDir } : {}), coordinator: { sessionId: "ses_coord", model: null }, members: [member], state: "active", createdAt: "2026-12-01T00:00:00.000Z" },
+  coordinator: { sessionId: "ses_coord", model: null, status: "idle" },
+  members: [member],
+};
+const handle = createMockBridge({
+  scenario: "space",
+  handlers: { spaces: { get: async () => ({ ok: true, value: detail }), observe: async () => ({ ok: true, value: detail }) } },
+});
+installBridge(handle.bridge);
+function Fixture() {
+  return React.createElement(TooltipProvider, null,
+    React.createElement("div", { style: { minHeight: "100vh", background: "var(--act-color-surface)" } },
+      React.createElement("div", { style: { width: "100%", maxWidth: "880px", margin: "0 auto" } },
+        React.createElement(MemberHeader, { spaceId: "spc_checkout", member, sessionWorkspaceRoot }))));
+}
+createRoot(document.getElementById("root")).render(React.createElement(Fixture));`;
 const source = `
 import React from "react";
 import { createRoot } from "react-dom/client";
@@ -41,13 +84,15 @@ const server = await createServer({
   server: { host: "127.0.0.1", port: 0, strictPort: false },
   plugins: [{
     name: "member-settings-layout-fixture",
-    resolveId(id) { if (id === entry) return entry; },
-    load(id) { if (id === entry) return source; },
+    resolveId(id) { if (id === entry) return entry; if (id === headerEntry) return headerEntry; },
+    load(id) { if (id === entry) return source; if (id === headerEntry) return headerSource; },
     configureServer(vite) {
       vite.middlewares.use(async (req, res, next) => {
-        if (req.url.split("?")[0] !== "/__member-settings-layout") return next();
+        const route = req.url.split("?")[0];
+        const script = route === "/__member-settings-layout" ? entry : route === "/__member-header-layout" ? headerEntry : null;
+        if (!script) return next();
         try {
-          const html = await vite.transformIndexHtml(req.url, `<div id="root"></div><script type="module" src="${entry}"></script>`);
+          const html = await vite.transformIndexHtml(req.url, `<div id="root"></div><script type="module" src="${script}"></script>`);
           res.setHeader("Content-Type", "text/html"); res.end(html);
         } catch (error) { next(error); }
       });
@@ -151,6 +196,128 @@ function assertLayout(label, layout, item) {
   }
 }
 
+const headerCases = [
+  { name: "local-short", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionWorkspaceRoot: "/tmp/app", expected: "/tmp/app", lines: 1 },
+  { name: "local-default", mode: "local", expected: "默认工作区", lines: 1 },
+  { name: "local-inherit-long", mode: "local", spaceWorkDir: "/Users/example/Desktop/code-project/side-project/actspace-agent/packages/space/space/src/test/fixtures/checkout-web", sessionWorkspaceRoot: "/Users/example/Desktop/code-project/side-project/actspace-agent/packages/space/space/src/test/fixtures/checkout-web", expected: "/Users/example/Desktop/code-project/side-project/actspace-agent/packages/space/space/src/test/fixtures/checkout-web", wrappedAt: [600, 480, 360], ownLineAt: [360] },
+  { name: "local-different-tail", mode: "local", spaceWorkDir: "/Users/example/projects/alpha", sessionWorkspaceRoot: "/Users/example/projects/alpha-web/packages/checkout-web/src/components/payment", expected: "/Users/example/projects/alpha-web/packages/checkout-web/src/components/payment", wrappedAt: [600, 480, 360], ownLineAt: [360] },
+  { name: "local-chinese-spaces", mode: "local", spaceWorkDir: "/Users/example/项目 资料/结算页 改版", sessionWorkspaceRoot: "/Users/example/项目 资料/结算页 改版/验收 报告/最终交付目录", expected: "/Users/example/项目 资料/结算页 改版/验收 报告/最终交付目录", wrappedAt: [480, 360], ownLineAt: [360] },
+  { name: "local-continuous", mode: "local", spaceWorkDir: "/Users/example/projects/alpha", sessionWorkspaceRoot: "/Users/example/projects/" + "continuous_directory_name_".repeat(10) + "final-directory", expected: "/Users/example/projects/" + "continuous_directory_name_".repeat(10) + "final-directory", wrappedAt: [600, 480, 360], ownLineAt: [360] },
+  { name: "local-windows", mode: "local", spaceWorkDir: "C:\\Users\\example\\projects\\alpha", sessionWorkspaceRoot: "C:\\Users\\example\\projects\\alpha\\packages\\checkout\\src\\components\\payment\\final-directory", expected: "C:\\Users\\example\\projects\\alpha\\packages\\checkout\\src\\components\\payment\\final-directory", wrappedAt: [600, 480, 360], ownLineAt: [360] },
+  { name: "server-long", mode: "server", spaceWorkDir: "/Users/example/projects/alpha", workDir: "/srv/ev2/workspaces/space-demo/packages/checkout-web/src/components/payment/final-directory", expected: "/srv/ev2/workspaces/space-demo/packages/checkout-web/src/components/payment/final-directory", wrappedAt: [600, 480, 360] },
+  { name: "server-none", mode: "server", spaceWorkDir: "/Users/example/projects/alpha", expected: null },
+];
+
+function readMemberHeaderLayout() {
+  const rectOf = (el) => {
+    const rect = el.getBoundingClientRect();
+    return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
+  };
+  const lineBoxes = (el) => {
+    const node = el.firstChild;
+    const text = el.textContent ?? "";
+    if (!node || node.nodeType !== Node.TEXT_NODE) return [];
+    const lines = [];
+    for (let index = 0; index < text.length; index += 1) {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      const rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) continue;
+      const current = lines.at(-1);
+      if (!current || Math.abs(rect.top - current.top) > 1.5) {
+        lines.push({ text: text[index], left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
+      } else {
+        current.text += text[index];
+        current.left = Math.min(current.left, rect.left);
+        current.right = Math.max(current.right, rect.right);
+        current.top = Math.min(current.top, rect.top);
+        current.bottom = Math.max(current.bottom, rect.bottom);
+      }
+    }
+    return lines;
+  };
+  const header = document.querySelector('header[aria-label$="的信息"]');
+  const meta = header?.querySelector("[data-member-workdir]") ?? null;
+  const path = meta?.querySelector("[data-member-workdir-path]") ?? null;
+  const label = meta?.querySelector("[data-member-workdir-label]") ?? null;
+  const icon = meta?.querySelector("svg") ?? null;
+  const paragraph = meta?.parentElement ?? header?.querySelector("p") ?? null;
+  const model = paragraph ? [...paragraph.children].find((child) => child !== meta && (child.textContent ?? "").trim().startsWith("模型 ·")) ?? null : null;
+  const rangeText = path ? (() => { const range = document.createRange(); range.selectNodeContents(path); return range.toString(); })() : null;
+  return {
+    viewport: { width: innerWidth, height: innerHeight },
+    document: { clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth },
+    header: header ? { ...rectOf(header), clientWidth: header.clientWidth, scrollWidth: header.scrollWidth, clientHeight: header.clientHeight, scrollHeight: header.scrollHeight } : null,
+    meta: meta ? { ...rectOf(meta), clientWidth: meta.clientWidth, scrollWidth: meta.scrollWidth, clientHeight: meta.clientHeight, scrollHeight: meta.scrollHeight } : null,
+    path: path ? { text: path.textContent, rangeText, rect: rectOf(path), clientWidth: path.clientWidth, scrollWidth: path.scrollWidth, clientHeight: path.clientHeight, scrollHeight: path.scrollHeight, lines: lineBoxes(path) } : null,
+    label: label ? { text: label.textContent, rect: rectOf(label), lines: lineBoxes(label) } : null,
+    icon: icon ? rectOf(icon) : null,
+    model: model ? rectOf(model) : null,
+    actions: header ? [...header.querySelectorAll("button")].map((button) => ({ label: button.getAttribute("aria-label") ?? (button.textContent ?? "").trim(), disabled: button.disabled, rect: rectOf(button) })) : [],
+  };
+}
+
+const intersects = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+
+function assertMemberHeaderLayout(label, layout, item, width) {
+  assert.ok(layout.header, `${label}: missing member header`);
+  assert.ok(layout.header.scrollWidth <= layout.header.clientWidth + 1, `${label}: header overflows horizontally: ${JSON.stringify(layout.header)}`);
+  assert.ok(layout.document.scrollWidth <= layout.document.clientWidth + 1, `${label}: page overflows horizontally: ${JSON.stringify(layout.document)}`);
+  assert.ok(layout.header.scrollHeight <= layout.header.clientHeight + 1, `${label}: header content is clipped vertically: ${JSON.stringify(layout.header)}`);
+  const expectedActions = item.mode === "server" ? 1 : 2;
+  assert.equal(layout.actions.length, expectedActions, `${label}: unexpected actions: ${JSON.stringify(layout.actions)}`);
+  for (const action of layout.actions) {
+    assert.equal(action.disabled, false, `${label}: action disabled: ${JSON.stringify(action)}`);
+    assert.ok(action.rect.left >= layout.header.left && action.rect.right <= layout.header.right + 0.5 && action.rect.top >= layout.header.top - 0.5 && action.rect.bottom <= layout.header.bottom + 0.5, `${label}: action escapes header: ${JSON.stringify(action)}`);
+  }
+  if (item.expected === null) {
+    assert.equal(layout.meta, null, `${label}: server member without workDir should not show a workdir row`);
+    return;
+  }
+  assert.ok(layout.meta && layout.path && layout.label && layout.icon, `${label}: missing workdir parts: ${JSON.stringify(layout)}`);
+  assert.equal(layout.path.text, item.expected, `${label}: workdir text changed`);
+  assert.equal(layout.path.rangeText, item.expected, `${label}: selected workdir text changed`);
+  assert.equal(layout.path.lines.map((line) => line.text).join(""), item.expected, `${label}: workdir characters were clipped`);
+  assert.ok(layout.path.scrollWidth <= layout.path.clientWidth, `${label}: path scrolls horizontally: ${JSON.stringify(layout.path)}`);
+  assert.ok(layout.path.scrollHeight <= layout.path.clientHeight + 1, `${label}: path clips vertically: ${JSON.stringify(layout.path)}`);
+  assert.ok(layout.path.clientWidth > 0, `${label}: path has no width`);
+  assert.ok(layout.label.lines.length === 1, `${label}: workdir label wrapped: ${JSON.stringify(layout.label)}`);
+  const labelLine = layout.label.lines[0];
+  assert.ok(layout.icon.top >= labelLine.top - 1 && layout.icon.bottom <= labelLine.bottom + 1, `${label}: icon leaves workdir label line: ${JSON.stringify({ icon: layout.icon, label: layout.label })}`);
+  assert.ok(Math.abs((layout.icon.top + layout.icon.bottom) / 2 - (labelLine.top + labelLine.bottom) / 2) <= 2, `${label}: icon is not aligned with workdir label: ${JSON.stringify({ icon: layout.icon, label: layout.label })}`);
+  assert.ok(layout.icon.right <= layout.label.rect.left - 3, `${label}: icon overlaps workdir label: ${JSON.stringify({ icon: layout.icon, label: layout.label })}`);
+  assert.ok(layout.path.lines.length >= 1, `${label}: path has no visible characters`);
+  const firstLine = layout.path.lines[0];
+  const lastLine = layout.path.lines.at(-1);
+  for (const line of layout.path.lines) {
+    assert.ok(line.left >= layout.meta.left - 0.5 && line.right <= layout.meta.right + 0.5, `${label}: path line escapes workdir box: ${JSON.stringify({ line, meta: layout.meta })}`);
+    assert.ok(line.top >= layout.meta.top - 0.5 && line.bottom <= layout.meta.bottom + 1, `${label}: path line escapes workdir height: ${JSON.stringify({ line, meta: layout.meta })}`);
+  }
+  assert.ok(lastLine.text.endsWith(item.expected.at(-1)), `${label}: last path segment is not visible: ${JSON.stringify(layout.path.lines)}`);
+  assert.ok(lastLine.right <= layout.meta.right + 0.5, `${label}: last path character is clipped: ${JSON.stringify(layout.path.lines)}`);
+  for (const line of layout.path.lines.slice(1)) {
+    assert.ok(Math.abs(line.left - firstLine.left) <= 1, `${label}: continuation line not aligned with path start: ${JSON.stringify(layout.path.lines)}`);
+  }
+  const ownLine = item.ownLineAt?.includes(width) ?? false;
+  if (ownLine) {
+    assert.ok(firstLine.top >= layout.label.lines[0].bottom - 1, `${label}: path should naturally take its own line: ${JSON.stringify({ label: layout.label, lines: layout.path.lines })}`);
+  } else {
+    assert.ok(Math.abs(firstLine.top - layout.label.lines[0].top) <= 2, `${label}: path first line not aligned with workdir label: ${JSON.stringify({ label: layout.label, line: firstLine })}`);
+  }
+  if (item.lines === 1) {
+    assert.equal(layout.path.lines.length, 1, `${label}: short/default workdir should stay one line: ${JSON.stringify(layout.path.lines)}`);
+    assert.ok(layout.meta.height <= 20.5, `${label}: short/default workdir gained an extra row: ${JSON.stringify(layout.meta)}`);
+  }
+  if (item.wrappedAt?.includes(width)) assert.ok(layout.path.lines.length > 1, `${label}: long workdir did not wrap: ${JSON.stringify(layout.path.lines)}`);
+  for (const action of layout.actions) assert.ok(!intersects(layout.meta, action.rect), `${label}: workdir overlaps action ${action.label}: ${JSON.stringify({ meta: layout.meta, action })}`);
+  if (layout.model) {
+    assert.ok(!intersects(layout.meta, layout.model), `${label}: workdir overlaps model row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
+    assert.ok(layout.model.left >= layout.header.left && layout.model.right <= layout.header.right + 0.5, `${label}: model row escapes header: ${JSON.stringify(layout.model)}`);
+  }
+  console.log(`${label}: lines=${layout.path.lines.length}, path=${Math.round(layout.path.rect.width)}x${Math.round(layout.path.rect.height)}, header=${Math.round(layout.header.height)}, pathLefts=${layout.path.lines.map((line) => Math.round(line.left)).join("/")}`);
+}
+
 let browser;
 try {
   await server.listen();
@@ -164,6 +331,38 @@ try {
     const label = `${item.name}/${width}/${theme}`;
     assertLayout(label, layout, item);
     console.log(`PASS ${label}: dialog ${Math.round(layout.dialog.width)}px, overflow ${layout.dialog.scrollWidth - layout.dialog.clientWidth}px, labels 1 line, values at ${layout.cells.map((cell) => Math.round(cell.rect.left * 100) / 100).join("/")}`);
+    await page.close();
+  }
+  for (const theme of ["light", "dark"]) for (const item of headerCases) for (const width of [600, 480, 1200, 360]) {
+    if (width === 360 && !item.wrappedAt?.includes(360)) continue;
+    const page = await browser.newPage({ viewport: { width, height: 700 } });
+    const params = new URLSearchParams({ theme, mode: item.mode ?? "local", pushes: "off" });
+    if (item.spaceWorkDir) params.set("spaceWorkDir", item.spaceWorkDir);
+    if (item.sessionWorkspaceRoot) params.set("sessionWorkspaceRoot", item.sessionWorkspaceRoot);
+    if (item.workDir) params.set("workDir", item.workDir);
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__member-header-layout?${params}`);
+    await page.waitForFunction((expected) => {
+      const header = document.querySelector('header[aria-label$="的信息"]');
+      if (!header) return false;
+      if (expected === null) return !header.querySelector("[data-member-workdir]") && header.textContent?.includes("模型 ·");
+      const path = header.querySelector('[data-member-workdir-path]');
+      return path?.textContent === expected;
+    }, item.expected, { timeout: 15000 });
+    const layout = await page.evaluate(readMemberHeaderLayout);
+    const label = `member-header/${item.name}/${width}/${theme}`;
+    assertMemberHeaderLayout(label, layout, item, width);
+    if (width === 600 && theme === "light") {
+      await page.getByRole("button", { name: "设置", exact: true }).click();
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      if (item.mode !== "server") {
+        await page.getByRole("button", { name: "留下", exact: true }).click();
+        await page.getByRole("dialog", { name: "留下它" }).waitFor();
+        await page.getByRole("button", { name: "再想想", exact: true }).click();
+        await page.getByRole("dialog").waitFor({ state: "detached" });
+      }
+    }
     await page.close();
   }
 } finally {

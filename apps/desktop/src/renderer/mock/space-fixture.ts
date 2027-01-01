@@ -113,7 +113,7 @@ type SpaceSeed = {
 
 /** 建一个 Space 的记录和每个成员的会话（每个 Agent 一条连续的工作记录，带 `space` 和 `ownerAgentId`）。 */
 function createSpace(store: MockSpaceStore, seed: SpaceSeed): MockSpace {
-  const coordinatorSession = store.newSession(seed.id, "coordinator", undefined, `${seed.name} · 协调`);
+  const coordinatorSession = store.newSession(seed.id, "coordinator", undefined, `${seed.name} · 协调`, seed.workDir);
   const space = store.emptySpace({
     schemaVersion: 1, id: seed.id, name: seed.name, avatar: seed.avatar, instructions: seed.instructions, workDir: seed.workDir,
     coordinator: { sessionId: coordinatorSession.id, model: null }, members: [], state: "active", createdAt: ago(seed.createdMinutesAgo),
@@ -121,7 +121,7 @@ function createSpace(store: MockSpaceStore, seed: SpaceSeed): MockSpace {
   space.states.set(coordinatorSession.id, { status: "idle" });
   const members: SpaceMember[] = seed.members.map((item) => {
     const agentRecord = store.requireAgent(item.agentId);
-    const session = store.newSession(seed.id, "worker", item.agentId, agentRecord.name);
+    const session = store.newSession(seed.id, "worker", item.agentId, agentRecord.name, item.worktree?.path ?? seed.workDir);
     space.states.set(session.id, { status: "idle" });
     return {
       agentId: item.agentId, sessionId: session.id, addedBy: item.addedBy ?? "coordinator",

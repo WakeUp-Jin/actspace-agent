@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { Folder, GitBranch, Plus, Settings } from "lucide-react";
+import { GitBranch, Plus, Settings } from "lucide-react";
 import type { SpaceMemberView } from "@actspace/shared";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
@@ -15,6 +15,7 @@ import { engineModelText, engineOfAgent, engineOfAgentId } from "../roster/engin
 import { modelLabelOf } from "../roster/agent-model-options";
 import { STATUS_TEXT_CLASS, StatusMark } from "../status/StatusMark";
 import { ServerMemberAvatar, ServerMemberMeta } from "./ServerMemberHeaderParts";
+import { WorkDirMeta } from "./WorkDirMeta";
 import { useSessionModels } from "./use-session-models";
 import { cn } from "../../ui/cn";
 
@@ -22,14 +23,15 @@ const META_CLASS = "inline-flex min-w-0 items-center gap-1.5";
 const TAG_CLASS = "inline-flex h-5 items-center rounded-act-xs bg-surface-subtle px-1.5 text-act-xs text-text-muted";
 
 /** 成员对话的头部（规范第 8 节）：头像、名字、状态胶囊、局部标签、说明、工作目录 · 模型；右侧「设置」和「+ 留下」。 */
-export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { spaceId: string; member: SpaceMemberView }) {
+export const MemberHeader = memo(function MemberHeader({ spaceId, member, sessionWorkspaceRoot }: { spaceId: string; member: SpaceMemberView; sessionWorkspaceRoot?: string }) {
   const model = useSpaceModel(spaceId);
   const archived = model.detail?.space.state === "archived";
   const { agent } = useAgent(member.agentId);
   const models = useSessionModels();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keepOpen, setKeepOpen] = useState(false);
-  const workDir = model.detail?.space.workDir || "默认工作区";
+  const spaceWorkDir = model.detail?.space.workDir;
+  const workDir = spaceWorkDir ? sessionWorkspaceRoot || member.workDir || spaceWorkDir : member.workDir || "默认工作区";
   const engine = engineOfAgent(agent) ?? engineOfAgentId(member.agentId);
   const server = member.location === "server";
   return (
@@ -54,10 +56,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
         <p className="m-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-act-xs text-text-faint">
           {server ? <ServerMemberMeta member={member} /> : (
             <>
-              <span className={META_CLASS} title={workDir}>
-                <Folder size={12} aria-hidden="true" />
-                <span className="truncate">工作目录 · <b className="font-medium text-text-muted">{workDir}</b></span>
-              </span>
+              <WorkDirMeta workDir={workDir} />
               <span className={META_CLASS}>
                 模型 · <b className="font-medium text-text-muted">{engine ? engineModelText(agent?.engineModel) : agent ? modelLabelOf(agent.model, models) : "…"}</b>
               </span>
