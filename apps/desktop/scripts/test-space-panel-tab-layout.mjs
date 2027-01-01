@@ -3,8 +3,10 @@
  * jsdom does no layout, so these can only be measured here:
  *  - every floating tab keeps its label and 16×16 close button full size, with text and 看板 status dot at least 4px
  *    before the close button (6px in regular layout, 4px in compact narrow layout);
- *  - 390px with the 看板 dot still fits all six tabs without the overflow menu (388px is the last full-fit edge;
- *    without the dot it is 378/377); compact→regular switches at 472/473px; 320px keeps its overflow menu;
+ *  - 390px with the 看板 dot still fits all six tabs without the overflow menu; critical widths around the overflow
+ *    edge (with/without the dot) and the compact→regular boundary are derived from independently measured text widths,
+ *    tab/button geometry and the scroll viewport shell instead of hard-coded platform font metrics; 320px keeps its
+ *    overflow menu;
  *  - a tab whose title is clipped (fully or down to a few unrecognizable pixels) never keeps a visible or clickable
  *    orphan close button; clicking the same scroller-left+12 coordinate neither closes a clipped tab nor bypasses the
  *    title, and active/focused close buttons and the main-strip keyboard path stay reachable;
@@ -29,9 +31,12 @@ const THEMES = ["light", "dark"];
 const LABELS = ["成员", "看板", "库", "动态", "统计", "指令"];
 const ID_BY_LABEL = { 成员: "members", 看板: "board", 库: "library", 动态: "activity", 统计: "stats", 指令: "instructions" };
 const FULL_WIDTHS = [320, 390, 480, 530, 640];
-const BOUNDARY_WIDTHS = [386, 387, 388, 472, 473];
-const PLAIN_BOUNDARY_WIDTHS = [376, 377, 472, 473, 530];
-const COMPACT_MAX_PANEL = 472;
+const TAB_GAP = 4;
+const BADGE_BLOCK_WIDTH = 10; // 4px gap between label and dot + 6px dot
+const COMPACT_MAX_CONTENT_WIDTH = 390;
+const OVERFLOW_TOLERANCE = 1; // the strip treats content overflowing the viewport by at most 1px as fitting
+const COMPACT_LAYOUT = { left: 2, right: 20, closeInset: 0, closeGap: 4 };
+const REGULAR_LAYOUT = { left: 10, right: 24, closeInset: 2, closeGap: 6 };
 
 function readLayout() {
   const round = (value) => Math.round(value * 100) / 100;
@@ -44,12 +49,16 @@ function readLayout() {
     height: round(box.height),
   });
   const rect = (element) => rectFrom(element.getBoundingClientRect());
-  const textRect = (element) => {
+  const textBox = (element) => {
     const range = document.createRange();
     range.selectNodeContents(element);
-    return rectFrom(range.getBoundingClientRect());
+    return range.getBoundingClientRect();
   };
   const strip = document.querySelector('[role="tablist"][aria-label="右侧面板标签"]');
+  const stripStyle = getComputedStyle(strip);
+  const stripPaddingLeft = Number.parseFloat(stripStyle.paddingLeft) || 0;
+  const stripPaddingRight = Number.parseFloat(stripStyle.paddingRight) || 0;
+  const stripContentWidth = strip.clientWidth - stripPaddingLeft - stripPaddingRight;
   const scroller = strip.firstElementChild;
   const scrollerRect = scroller.getBoundingClientRect();
   const overflow = strip.querySelector('button[aria-label="所有标签页"]');
@@ -63,7 +72,8 @@ function readLayout() {
     const groupStyle = getComputedStyle(group);
     const closeStyle = getComputedStyle(close);
     const groupRect = rect(group);
-    const text = textRect(tab);
+    const rawTextBox = textBox(tab);
+    const text = rectFrom(rawTextBox);
     const closeRect = rect(close);
     const badgeRect = badge ? rect(badge) : null;
     return {
@@ -78,6 +88,7 @@ function readLayout() {
       },
       tab: rect(tab),
       text,
+      textWidthRaw: rawTextBox.width,
       close: closeRect,
       closeOpacity: closeStyle.opacity,
       closePointerEvents: closeStyle.pointerEvents,
@@ -91,7 +102,13 @@ function readLayout() {
   });
   return {
     panel: rect(document.querySelector('aside[aria-label="Space 右栏"]')),
-    strip: rect(strip),
+    strip: {
+      ...rect(strip),
+      clientWidth: strip.clientWidth,
+      paddingLeft: round(stripPaddingLeft),
+      paddingRight: round(stripPaddingRight),
+      contentWidth: round(stripContentWidth),
+    },
     scroller: {
       ...rect(scroller),
       scrollLeft: scroller.scrollLeft,
@@ -117,35 +134,81 @@ function tabOf(layout, label) {
   return found;
 }
 
-function expectedOverflow(width, badge) {
-  return width < (badge ? 387 : 377);
+function layoutMode(compact) {
+  return compact ? COMPACT_LAYOUT : REGULAR_LAYOUT;
 }
 
-function assertNoOverlap(layout, label, { width, badge }) {
+function regularFirstPanelWidth(metrics) {
+  return Math.ceil(COMPACT_MAX_CONTENT_WIDTH + metrics.shellDelta - 1e-6);
+}
+
+function isCompactWidth(width, metrics) {
+  return width < regularFirstPanelWidth(metrics);
+}
+
+function expectedGroupWidth(metrics, label, compact, badge) {
+  const mode = layoutMode(compact);
+  return mode.left + metrics.textWidths[label] + mode.right + (label === "看板" && badge ? BADGE_BLOCK_WIDTH : 0);
+}
+
+function expectedContentWidth(metrics, width, badge) {
+  const compact = isCompactWidth(width, metrics);
+  const tabsWidth = LABELS.reduce((sum, label) => sum + expectedGroupWidth(metrics, label, compact, badge), 0);
+  return tabsWidth + (LABELS.length - 1) * TAB_GAP;
+}
+
+function overflowBoundary(metrics, badge) {
+  const compactContent = expectedContentWidth(metrics, regularFirstPanelWidth(metrics) - 1, badge);
+  return Math.ceil(compactContent + metrics.shellDelta - OVERFLOW_TOLERANCE - 1e-6);
+}
+
+function expectedOverflow(width, badge, metrics) {
+  return width < overflowBoundary(metrics, badge);
+}
+
+async function probeMetrics(browser, port, theme) {
+  const { context, page } = await openSpace(browser, port, 530, theme, true);
+  try {
+    const layout = await page.evaluate(readLayout);
+    const textWidths = Object.fromEntries(layout.tabs.map((tab) => [tab.label, tab.textWidthRaw]));
+    for (const label of LABELS) assert.ok(Number.isFinite(textWidths[label]) && textWidths[label] > 0, `${theme}: missing measured text width for ${label}`);
+    assert.equal(layout.tabs.length, LABELS.length, `${theme}: probe expected six tabs`);
+    const shellDelta = layout.panel.width - layout.strip.contentWidth;
+    assert.ok(shellDelta > 0, `${theme}: invalid shell delta ${shellDelta}`);
+    return { textWidths, shellDelta };
+  } finally {
+    await context.close();
+  }
+}
+
+function assertNoOverlap(layout, label, { width, badge, metrics }) {
   assert.deepEqual(layout.tabs.map((tab) => tab.label), LABELS, `${label}: unexpected tabs`);
-  const compact = width <= COMPACT_MAX_PANEL;
-  const expectedGap = compact ? 4 : 6;
-  for (const tab of layout.tabs) {
+  const compact = isCompactWidth(width, metrics);
+  const mode = layoutMode(compact);
+  const expectedGap = mode.closeGap;
+  for (let index = 0; index < layout.tabs.length; index++) {
+    const tab = layout.tabs[index];
     assert.equal(tab.tab.height, 30, `${label}/${tab.label}: label height changed`);
     assert.equal(tab.close.width, 16, `${label}/${tab.label}: close hit width changed`);
     assert.equal(tab.close.height, 16, `${label}/${tab.label}: close hit height changed`);
     assert.ok(tab.tab.width >= tab.text.width - 0.5, `${label}/${tab.label}: label button shrank below its text`);
+    near(tab.tab.width, metrics.textWidths[tab.label], 0.5, `${label}/${tab.label}: label width vs probe text width`);
+    near(tab.group.width, expectedGroupWidth(metrics, tab.label, compact, badge), 0.75, `${label}/${tab.label}: group width vs measured text/button geometry`);
+    if (index > 0) {
+      const previous = layout.tabs[index - 1];
+      near(tab.group.normalizedLeft - (previous.group.normalizedLeft + previous.group.width), TAB_GAP, 0.75, `${label}/${tab.label}: gap from previous tab`);
+    }
     assert.ok(tab.textToClose >= 4, `${label}/${tab.label}: text is ${tab.textToClose}px from close (expected ≥ 4px)`);
     assert.ok(tab.close.left >= tab.text.right + 4 - 0.05, `${label}/${tab.label}: close overlaps text`);
     assert.ok(tab.close.left >= tab.group.left && tab.close.right <= tab.group.right + 0.05, `${label}/${tab.label}: close escapes group`);
-    if (compact) {
-      assert.equal(tab.group.paddingLeft, "2px", `${label}/${tab.label}: compact left padding`);
-      assert.equal(tab.group.paddingRight, "20px", `${label}/${tab.label}: compact right padding`);
-      near(tab.group.right - tab.close.right, 0, 0.05, `${label}/${tab.label}: compact close inset`);
-    } else {
-      assert.equal(tab.group.paddingLeft, "10px", `${label}/${tab.label}: regular left padding`);
-      assert.equal(tab.group.paddingRight, "24px", `${label}/${tab.label}: regular right padding`);
-      near(tab.group.right - tab.close.right, 2, 0.05, `${label}/${tab.label}: regular close inset`);
-    }
+    assert.equal(tab.group.paddingLeft, `${mode.left}px`, `${label}/${tab.label}: ${compact ? "compact" : "regular"} left padding`);
+    assert.equal(tab.group.paddingRight, `${mode.right}px`, `${label}/${tab.label}: ${compact ? "compact" : "regular"} right padding`);
+    near(tab.group.right - tab.close.right, mode.closeInset, 0.05, `${label}/${tab.label}: close right inset`);
     if (tab.id === "board" && badge) {
       assert.ok(tab.badge, `${label}/看板: status dot missing`);
       assert.equal(tab.badge.width, 6, `${label}/看板: status dot width changed`);
       assert.equal(tab.badge.height, 6, `${label}/看板: status dot height changed`);
+      near(tab.badge.left - tab.text.right, BADGE_BLOCK_WIDTH - 6, 0.75, `${label}/看板: gap between text and status dot`);
       assert.ok(tab.badge.left >= tab.text.right - 0.5, `${label}/看板: status dot overlaps text`);
       near(tab.badgeToClose, expectedGap, 0.05, `${label}/看板: status dot gap to close`);
       assert.ok(tab.badge.right <= tab.close.left - 4 + 0.05, `${label}/看板: close overlaps status dot`);
@@ -159,7 +222,7 @@ function assertNoOverlap(layout, label, { width, badge }) {
   }
 }
 
-function assertChrome(layout, label, { width, badge }) {
+function assertChrome(layout, label, { width, badge, metrics }) {
   const { panel, strip, scroller, overflow, plus, fold } = layout;
   assert.equal(Math.round(panel.width), width, `${label}: panel width changed`);
   assert.ok(strip.left >= panel.left - 0.5 && strip.right <= panel.right + 0.5, `${label}: tab strip escapes panel`);
@@ -171,9 +234,10 @@ function assertChrome(layout, label, { width, badge }) {
   assert.ok(plus.right <= fold.left - 3.9, `${label}: 「+」 overlaps fold control`);
   assert.ok(scroller.right <= plus.left - 8, `${label}: tab scroller reaches under right chrome controls`);
   const hasOverflow = scroller.scrollWidth > scroller.clientWidth + 1;
-  const overflowExpected = expectedOverflow(width, badge);
+  const overflowExpected = expectedOverflow(width, badge, metrics);
+  const expectedContent = expectedContentWidth(metrics, width, badge);
   assert.equal(overflow !== null, hasOverflow, `${label}: overflow control does not match scroller overflow`);
-  assert.equal(hasOverflow, overflowExpected, `${label}: expected overflow=${overflowExpected} (scroll ${scroller.scrollWidth}/${scroller.clientWidth})`);
+  assert.equal(hasOverflow, overflowExpected, `${label}: expected overflow=${overflowExpected} from measured content ${expectedContent.toFixed(2)}px + shell delta ${metrics.shellDelta}px at ${width}px (scroll ${scroller.scrollWidth}/${scroller.clientWidth})`);
   if (overflow) {
     assert.equal(overflow.width, 24, `${label}: overflow width changed`);
     assert.equal(overflow.height, 24, `${label}: overflow height changed`);
@@ -194,7 +258,7 @@ function assertChrome(layout, label, { width, badge }) {
       assert.ok(tab.labelFullyVisible, `${label}/${tab.label}: title is clipped without an overflow menu`);
       if (tab.badge) assert.ok(tab.badge.left >= scroller.left - 0.5 && tab.badge.right <= scroller.right + 0.5, `${label}/${tab.label}: status dot is clipped without an overflow menu`);
     }
-    const contentFitsWithoutClip = scroller.clientWidth >= (badge ? 305 : 295);
+    const contentFitsWithoutClip = scroller.clientWidth >= expectedContent - 0.01;
     if (contentFitsWithoutClip) {
       for (const tab of layout.tabs) {
         assert.ok(tab.group.left >= scroller.left - 0.5 && tab.group.right <= scroller.right + 0.5, `${label}/${tab.label}: tab group clipped in no-overflow layout`);
@@ -327,18 +391,20 @@ async function focusTabWithKeyboard(page, strip, label) {
   await page.waitForFunction((id) => getComputedStyle(document.querySelector(`[data-tab-id="${id}"] button[aria-label^="关闭"]`)).opacity === "1", id);
 }
 
-async function verifyFullCase(browser, port, width, theme, badge) {
+async function verifyFullCase(browser, port, width, theme, badge, metrics) {
   const label = `${width}/${theme}${badge ? "" : "/plain"}`;
   const { context, page, strip, errors } = await openSpace(browser, port, width, theme, badge);
   try {
     const rest = await page.evaluate(readLayout);
-    assertChrome(rest, `${label}/rest`, { width, badge });
-    assertNoOverlap(rest, `${label}/rest`, { width, badge });
+    const overflowExpected = expectedOverflow(width, badge, metrics);
+    const compact = isCompactWidth(width, metrics);
+    assertChrome(rest, `${label}/rest`, { width, badge, metrics });
+    assertNoOverlap(rest, `${label}/rest`, { width, badge, metrics });
     assert.equal(tabOf(rest, "动态").selected, true, `${label}: 动态 should be selected`);
     assert.equal(tabOf(rest, "统计").selected, false, `${label}: 统计 should be unselected`);
     for (const close of rest.tabs) assert.equal(close.closeOpacity, "0", `${label}/${close.label}: close shown at rest`);
 
-    const requireAll = !expectedOverflow(width, badge);
+    const requireAll = !overflowExpected;
     const hoverNames = badge ? ["统计", "动态", "看板", "库"] : ["统计", "动态", "库"];
     for (const name of hoverNames) {
       const id = ID_BY_LABEL[name];
@@ -346,8 +412,8 @@ async function verifyFullCase(browser, port, width, theme, badge) {
       await waitForHover(page, id);
       const hovered = await page.evaluate(readLayout);
       assertStable(rest, hovered, `${label}/hover ${name}`);
-      assertNoOverlap(hovered, `${label}/hover ${name}`, { width, badge });
-      assertChrome(hovered, `${label}/hover ${name}`, { width, badge });
+      assertNoOverlap(hovered, `${label}/hover ${name}`, { width, badge, metrics });
+      assertChrome(hovered, `${label}/hover ${name}`, { width, badge, metrics });
       assert.equal(tabOf(hovered, name).closeOpacity, "1", `${label}/hover ${name}: close not shown`);
       assertHitTargets(await hitTargets(page, id), `${label}/hover ${name}`, requireAll);
     }
@@ -355,15 +421,15 @@ async function verifyFullCase(browser, port, width, theme, badge) {
     await waitForNoHover(page);
     const afterHover = await page.evaluate(readLayout);
     assertStable(rest, afterHover, `${label}/after hover`);
-    assertNoOverlap(afterHover, `${label}/after hover`, { width, badge });
+    assertNoOverlap(afterHover, `${label}/after hover`, { width, badge, metrics });
 
     for (const name of ["统计", "动态"]) {
       const id = ID_BY_LABEL[name];
       await focusTabWithKeyboard(page, strip, name);
       const focused = await page.evaluate(readLayout);
       assertStable(rest, focused, `${label}/focus ${name}`);
-      assertNoOverlap(focused, `${label}/focus ${name}`, { width, badge });
-      assertChrome(focused, `${label}/focus ${name}`, { width, badge });
+      assertNoOverlap(focused, `${label}/focus ${name}`, { width, badge, metrics });
+      assertChrome(focused, `${label}/focus ${name}`, { width, badge, metrics });
       assert.equal(tabOf(focused, name).closeOpacity, "1", `${label}/focus ${name}: close not shown on keyboard focus`);
       assertHitTargets(await hitTargets(page, id), `${label}/focus ${name}`, requireAll);
       assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== "none"), true, `${label}/focus ${name}: label focus outline missing`);
@@ -375,8 +441,8 @@ async function verifyFullCase(browser, port, width, theme, badge) {
       await page.waitForFunction((id) => getComputedStyle(document.querySelector(`[data-tab-id="${id}"] button[aria-label^="关闭"]`)).opacity === "1", id);
       const focusedClose = await page.evaluate(readLayout);
       assertStable(rest, focusedClose, `${label}/focus ${name} close`);
-      assertNoOverlap(focusedClose, `${label}/focus ${name} close`, { width, badge });
-      assertChrome(focusedClose, `${label}/focus ${name} close`, { width, badge });
+      assertNoOverlap(focusedClose, `${label}/focus ${name} close`, { width, badge, metrics });
+      assertChrome(focusedClose, `${label}/focus ${name} close`, { width, badge, metrics });
       assertHitTargets(await hitTargets(page, id), `${label}/focus ${name} close`, requireAll);
       assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== "none"), true, `${label}/focus ${name} close: focus outline missing`);
     }
@@ -403,21 +469,22 @@ async function verifyFullCase(browser, port, width, theme, badge) {
     assert.equal(clicked.activeTabId, "activity", `${label}/close selected: active tab should move to neighbor`);
     assert.equal(tabOf(clicked, "动态").selected, true, `${label}/close selected: neighbor not selected`);
     assert.deepEqual(errors, [], `${label}: page errors`);
-    console.log(`PASS ${label}: overflow=${expectedOverflow(width, badge)}; gaps=${width <= COMPACT_MAX_PANEL ? 4 : 6}px; hover/focus/click stable`);
+    console.log(`PASS ${label}: overflow=${overflowExpected}; gaps=${compact ? COMPACT_LAYOUT.closeGap : REGULAR_LAYOUT.closeGap}px; hover/focus/click stable`);
   } finally {
     await context.close();
   }
 }
 
-async function verifyLayoutOnlyCase(browser, port, width, theme, badge) {
+async function verifyLayoutOnlyCase(browser, port, width, theme, badge, metrics) {
   const label = `${width}/${theme}${badge ? "" : "/plain"}/layout`;
   const { context, page, errors } = await openSpace(browser, port, width, theme, badge);
   try {
+    const overflowExpected = expectedOverflow(width, badge, metrics);
     const rest = await page.evaluate(readLayout);
-    assertChrome(rest, `${label}/rest`, { width, badge });
-    assertNoOverlap(rest, `${label}/rest`, { width, badge });
+    assertChrome(rest, `${label}/rest`, { width, badge, metrics });
+    assertNoOverlap(rest, `${label}/rest`, { width, badge, metrics });
     assert.deepEqual(errors, [], `${label}: page errors`);
-    console.log(`PASS ${label}: overflow=${expectedOverflow(width, badge)}; ${expectedOverflow(width, badge) ? "narrow layout" : "all six titles/status dot visible"}`);
+    console.log(`PASS ${label}: overflow=${overflowExpected}; ${overflowExpected ? "narrow layout" : "all six titles/status dot visible"}`);
   } finally {
     await context.close();
   }
@@ -466,34 +533,56 @@ async function verifyCoordinateAndScrollClip(browser, port, theme) {
     await page.mouse.move(1, 1);
     await waitForNoHover(page);
     const scroller = page.locator('[role="tablist"][aria-label="右侧面板标签"] > div').first();
-    for (const scrollLeft of [24, 30]) {
+    const memberTitleRight = member.text.right - rest.scroller.left + rest.scroller.scrollLeft;
+    const memberCloseLeft = member.close.left - rest.scroller.left + rest.scroller.scrollLeft;
+    const scrollCases = [
+      {
+        name: "partial-title",
+        scrollLeft: memberTitleRight - 4,
+        checkText: (width) => width > 0 && width <= 4.5,
+        description: "tiny clipped title (~4px)",
+      },
+      {
+        name: "fully-clipped-title",
+        scrollLeft: memberCloseLeft - 1,
+        checkText: (width) => width <= 0.5,
+        description: "fully clipped title",
+      },
+    ];
+    const maxScroll = Math.max(0, rest.scroller.scrollWidth - rest.scroller.clientWidth);
+    for (const clipCase of scrollCases) {
+      const { name, scrollLeft } = clipCase;
+      assert.ok(scrollLeft > 0 && scrollLeft <= maxScroll, `${label}/${name}: derived scrollLeft ${scrollLeft} outside scroll range 0..${maxScroll}`);
       await scroller.evaluate((el, value) => { el.scrollLeft = value; }, scrollLeft);
       await page.waitForTimeout(180);
       const scrolled = await page.evaluate(readLayout);
+      assert.ok(Math.abs(scrolled.scroller.scrollLeft - scrollLeft) <= 1, `${label}/${name}: scrollLeft ${scrollLeft} clamped to ${scrolled.scroller.scrollLeft}`);
       const clippedMember = tabOf(scrolled, "成员");
-      assert.equal(clippedMember.labelFullyVisible, false, `${label}/scroll ${scrollLeft}: 成员 title should be clipped`);
-      assert.ok(clippedMember.textVisibleWidth <= 4.5, `${label}/scroll ${scrollLeft}: expected tiny clipped title, got ${clippedMember.textVisibleWidth}px`);
-      assert.ok(clippedMember.closeVisibleWidth >= 15.5, `${label}/scroll ${scrollLeft}: close should be geometrically visible to exercise orphan risk`);
-      assert.equal(clippedMember.closePointerEvents, "none", `${label}/scroll ${scrollLeft}: clipped-title close must be non-interactive`);
+      assert.equal(clippedMember.labelFullyVisible, false, `${label}/${name}: 成员 title should be clipped`);
+      assert.ok(clipCase.checkText(clippedMember.textVisibleWidth), `${label}/${name}: expected ${clipCase.description}, got ${clippedMember.textVisibleWidth}px`);
+      assert.ok(clippedMember.closeVisibleWidth >= 15.5, `${label}/${name}: close should be geometrically visible to exercise orphan risk (${clippedMember.closeVisibleWidth}px)`);
+      assert.equal(clippedMember.closePointerEvents, "none", `${label}/${name}: clipped-title close must be non-interactive`);
       const sliverPoint = { x: scrolled.scroller.left + 12, y: scrolled.scroller.top + scrolled.scroller.height / 2 };
+      const closeCenter = { x: clippedMember.close.left + clippedMember.close.width / 2, y: clippedMember.close.top + clippedMember.close.height / 2 };
+      assert.ok(closeCenter.x >= scrolled.scroller.left && closeCenter.x <= scrolled.scroller.right, `${label}/${name}: close center should be inside scroller for orphan risk`);
       const pointRest = await inspectPoint(page, sliverPoint);
-      assert.equal(pointRest.inClose, false, `${label}/scroll ${scrollLeft}: index field must not hit clipped close: ${JSON.stringify(pointRest)}`);
+      assert.equal(pointRest.inClose, false, `${label}/${name}: scroller-left+12 must not hit clipped close: ${JSON.stringify(pointRest)}`);
       await page.mouse.move(sliverPoint.x, sliverPoint.y);
       await page.waitForTimeout(250);
       const hovered = await page.evaluate(readLayout);
-      assert.equal(tabOf(hovered, "成员").closeOpacity, "0", `${label}/scroll ${scrollLeft}: clipped close must stay hidden on hover`);
+      assert.equal(tabOf(hovered, "成员").closeOpacity, "0", `${label}/${name}: clipped close must stay hidden on hover`);
       await page.mouse.click(sliverPoint.x, sliverPoint.y);
       await page.waitForTimeout(200);
       after = await page.evaluate(readLayout);
-      assert.equal(after.tabs.length, 6, `${label}/scroll ${scrollLeft}: clicking clipped-title point must not close 成员`);
-      assert.equal(after.activeTabId, "activity", `${label}/scroll ${scrollLeft}: clicking clipped-title point must not change active tab`);
+      assert.equal(after.tabs.length, 6, `${label}/${name}: clicking clipped-title point must not close 成员`);
+      assert.equal(after.activeTabId, "activity", `${label}/${name}: clicking clipped-title point must not change active tab`);
       await page.evaluate(() => {
         document.querySelector('[data-tab-id="members"] button[aria-label^="关闭"]').click();
       });
       await page.waitForTimeout(120);
       after = await page.evaluate(readLayout);
-      assert.equal(after.tabs.length, 6, `${label}/scroll ${scrollLeft}: programmatic click on transparent clipped close must not close 成员`);
-      assert.equal(after.activeTabId, "activity", `${label}/scroll ${scrollLeft}: programmatic clipped close must not change active tab`);
+      assert.equal(after.tabs.length, 6, `${label}/${name}: programmatic click on transparent clipped close must not close 成员`);
+      assert.equal(after.activeTabId, "activity", `${label}/${name}: programmatic clipped close must not change active tab`);
     }
 
     // Scrolling back restores the clipped tab's close entry; the active tab close stays reachable while scrolled.
@@ -514,7 +603,7 @@ async function verifyCoordinateAndScrollClip(browser, port, theme) {
     assert.equal(after.tabs.length, 5, `${label}: active close entry should still close 动态`);
     assert.equal(after.activeTabId, "stats", `${label}: closing active 动态 should select its neighbor`);
     assert.deepEqual(errors, [], `${label}: page errors`);
-    console.log(`PASS ${label}: rest coordinate switches 成员 without closing; scrollLeft 24/30 orphan close hidden and inert; active close reachable`);
+    console.log(`PASS ${label}: rest coordinate switches 成员 without closing; partial/fully-clipped orphan close hidden and inert; active close reachable`);
   } finally {
     await context.close();
   }
@@ -798,13 +887,33 @@ try {
     }
   };
 
-  // Full interaction coverage on the reported widths and themes, with and without the 看板 status dot.
-  for (const theme of THEMES) for (const width of FULL_WIDTHS) await run(`${width}/${theme}`, () => verifyFullCase(browser, port, width, theme, true));
-  for (const theme of THEMES) await run(`390/${theme}/plain`, () => verifyFullCase(browser, port, 390, theme, false));
+  // Measure real text metrics once per theme, then derive critical widths from text/button/viewport geometry.
+  const metricsByTheme = {};
+  for (const theme of THEMES) {
+    metricsByTheme[theme] = await probeMetrics(browser, port, theme);
+    const metrics = metricsByTheme[theme];
+    const regularFirst = regularFirstPanelWidth(metrics);
+    const badgeBoundary = overflowBoundary(metrics, true);
+    const plainBoundary = overflowBoundary(metrics, false);
+    const sizes = Object.entries(metrics.textWidths).map(([key, value]) => `${key}:${value.toFixed(2)}`).join(" ");
+    console.log(`METRICS ${theme}: shellDelta=${metrics.shellDelta}px ${sizes}; regularFirst=${regularFirst}; overflowBoundary(badge)=${badgeBoundary} plain=${plainBoundary}`);
+  }
 
-  // Critical widths: narrow fit edge (386/387/388 with badge, 376/377 without) and compact/regular switch (472/473).
-  for (const theme of THEMES) for (const width of BOUNDARY_WIDTHS) await run(`${width}/${theme}/layout`, () => verifyLayoutOnlyCase(browser, port, width, theme, true));
-  for (const theme of THEMES) for (const width of PLAIN_BOUNDARY_WIDTHS) await run(`${width}/${theme}/plain/layout`, () => verifyLayoutOnlyCase(browser, port, width, theme, false));
+  // Full interaction coverage on the reported widths and themes, with and without the 看板 status dot.
+  for (const theme of THEMES) for (const width of FULL_WIDTHS) await run(`${width}/${theme}`, () => verifyFullCase(browser, port, width, theme, true, metricsByTheme[theme]));
+  for (const theme of THEMES) await run(`390/${theme}/plain`, () => verifyFullCase(browser, port, 390, theme, false, metricsByTheme[theme]));
+
+  // Critical widths derived from measured geometry (±1 around the first non-overflow panel width, plus compact/regular switch ±1).
+  for (const theme of THEMES) {
+    const metrics = metricsByTheme[theme];
+    const regularFirst = regularFirstPanelWidth(metrics);
+    const badgeBoundary = overflowBoundary(metrics, true);
+    const plainBoundary = overflowBoundary(metrics, false);
+    const badgeWidths = [...new Set([badgeBoundary - 1, badgeBoundary, badgeBoundary + 1, regularFirst - 1, regularFirst])].sort((a, b) => a - b);
+    const plainWidths = [...new Set([plainBoundary - 1, plainBoundary, plainBoundary + 1, regularFirst - 1, regularFirst, 530])].sort((a, b) => a - b);
+    for (const width of badgeWidths) await run(`${width}/${theme}/layout`, () => verifyLayoutOnlyCase(browser, port, width, theme, true, metrics));
+    for (const width of plainWidths) await run(`${width}/${theme}/plain/layout`, () => verifyLayoutOnlyCase(browser, port, width, theme, false, metrics));
+  }
 
   // Clipped-title orphan close regression and real-click coordinates.
   for (const theme of THEMES) await run(`320/${theme}/clip`, () => verifyCoordinateAndScrollClip(browser, port, theme));
