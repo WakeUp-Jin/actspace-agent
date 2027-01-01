@@ -48,12 +48,6 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
   ipc.handle(contract.workspaces.push, input => rpc.request(routes["workspaces.push"].method, input));
   ipc.handle(contract.workspaces.commitAndPush, input => rpc.request(routes["workspaces.commitAndPush"].method, input));
 
-  ipc.handle(contract.review.getSnapshot, input => rpc.request(routes["review.getSnapshot"].method, input));
-  ipc.handle(contract.review.refreshSnapshot, input => rpc.request(routes["review.refreshSnapshot"].method, input));
-  ipc.handle(contract.review.getFileDiffs, input => rpc.request(routes["review.getFileDiffs"].method, input));
-  ipc.handle(contract.review.getFileContents, input => rpc.request(routes["review.getFileContents"].method, input));
-  ipc.handle(contract.review.listBranches, input => rpc.request(routes["review.listBranches"].method, input));
-  ipc.handle(contract.review.listCommits, input => rpc.request(routes["review.listCommits"].method, input));
 
   ipc.handle(contract.sessions.getPreview, async input => {
     const { hostId, sessionId } = sessionRef(input.sessionId);

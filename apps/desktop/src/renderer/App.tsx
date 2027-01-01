@@ -62,7 +62,6 @@ import type {
   WorkspaceListResult,
 } from "@actspace/shared";
 import { WorkbenchLayout } from "./components/WorkbenchLayout";
-import { useReviewSummary } from "./components/review/use-review-summary";
 import { AppProviders } from "./app/providers";
 import { clearPendingSubmission, readPendingSubmission, sweepExpiredPendingSubmissions, writePendingSubmission } from "./session/pending-submission";
 import { createSessionGateway } from "./session/session-gateway";
@@ -431,13 +430,6 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     const timer = window.setTimeout(() => setComposerNotice(null), 3000);
     return () => window.clearTimeout(timer);
   }, [composerNotice]);
-
-  const { reviewSummary, refreshReviewSummary } = useReviewSummary({
-    workspaceRoot: engineerRecord ? null : normalizeWorkspaceRoot(
-      sessionRecord?.meta.worktree?.workspaceRoot ?? selectedWorkspaceRoot ?? sessionRecord?.meta.workspaceRoot ?? fallbackWorkspaceRoot,
-    ),
-    sessionId: engineerRecord ? null : sessionRecord?.meta.id ?? null,
-  });
 
   const refreshPendingApprovalStatuses = useCallback(async (sessionIds: string[]) => {
     const uniqueSessionIds = [...new Set(sessionIds.filter(Boolean))];
@@ -808,13 +800,12 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
         void readSidebarSessions().then(setSessions).catch(console.error);
         void readSessionPage(event.sessionId).finally(() => {
           if (!liveRuns.end(event.sessionId, run)) return;
-          if (activeSessionIdRef.current === event.sessionId) void refreshReviewSummary();
           if (event.parentSessionId) return;
           void continueQueueRef.current(event.sessionId, event.type === "agent_run_finished" ? "completed" : event.type === "agent_run_aborted" ? "aborted" : "failed");
         });
       }
     });
-  }, [liveRuns, handleStreamEvent, refreshPendingApprovalStatuses, setApprovalPendingForSession, setFailedForSession, readSessionPage, refreshReviewSummary, localStore, patchLocal, setLocalFlag, setCompactionFailureForSession, readSidebarSessions, refreshTaskQueue]);
+  }, [liveRuns, handleStreamEvent, refreshPendingApprovalStatuses, setApprovalPendingForSession, setFailedForSession, readSessionPage, localStore, patchLocal, setLocalFlag, setCompactionFailureForSession, readSidebarSessions, refreshTaskQueue]);
 
   const createSessionForInput = useCallback(async (input: NewSessionInput = {}, keepDraft = false): Promise<SessionRecord | null> => {
     const selectionRequest = messageRequestRef.current;
@@ -1593,10 +1584,6 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     return sessionsApi.getPreview({ sessionId: session.id });
   }, []);
 
-  const handleReviewChanged = useCallback(() => {
-    void refreshReviewSummary();
-  }, [refreshReviewSummary]);
-
   const retryList = useCallback(() => setListRetry(n => n + 1), []);
   const retryMessages = useCallback(() => { if (activeSessionIdRef.current) void readSessionPage(activeSessionIdRef.current); }, [readSessionPage]);
   // Context value 用 useShallowStable 而不是 useMemo：工厂闭包会把 messages、contextState 等放进 App 的渲染作用域，
@@ -1683,8 +1670,6 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
           onArchivedSessionsChange={handleArchivedSessionsChange}
           workspaces={visibleWorkspaces}
           getSessionPreview={getSessionPreview}
-          reviewSummary={reviewSummary}
-          onReviewChanged={handleReviewChanged}
         />
       </SessionTranscriptProvider>
       </LiveRunsProvider>

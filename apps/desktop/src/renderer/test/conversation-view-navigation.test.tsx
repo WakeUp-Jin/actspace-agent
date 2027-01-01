@@ -124,11 +124,10 @@ describe("ConversationView composer slots", () => {
     expect(input).toHaveValue("第 1 轮提问");
   });
 
-  it("shows the review summary in the followup composer and opens Review from it", async () => {
-    const onOpenReview = vi.fn();
-    renderConversation({ messages: turnMessages(1), reviewSummary: { status: "changes", additions: 3, deletions: 1 }, onOpenReview });
-    await userEvent.setup().click(screen.getByRole("button", { name: "审查待处理变更 +3 -1" }));
-    expect(onOpenReview).toHaveBeenCalledOnce();
+  it("keeps the followup composer free of Git review actions", async () => {
+    renderConversation({ messages: turnMessages(1) });
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /审查待处理变更/ })).toBeNull();
   });
 
   it("passes the permission control to the followup composer's status row", async () => {

@@ -90,12 +90,12 @@ describe("外部引擎会话的斜杠菜单和「+」面板", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("textbox"));
     await user.keyboard("/");
-    return screen.findAllByRole("option");
+    return screen.queryAllByRole("option");
   }
 
-  it("引擎会话只剩 /review；普通会话还有压缩、状态、换模式", async () => {
+  it("引擎会话只列出 Skills；普通会话还有压缩、状态、换模式", async () => {
     const engineOptions = (await slashOptions(true)).map((option) => option.textContent ?? "");
-    expect(engineOptions.some((text) => text.startsWith("review"))).toBe(true);
+    expect(engineOptions.some((text) => text.startsWith("review"))).toBe(false);
     for (const gone of ["compact", "status", "plan", "agent", "side"]) expect(engineOptions.some((text) => text.includes(gone))).toBe(false);
     cleanup();
     const normalOptions = (await slashOptions(false)).map((option) => option.textContent ?? "");

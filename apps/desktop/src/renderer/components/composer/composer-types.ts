@@ -17,7 +17,6 @@ import type {
   WorkspaceGitContext,
 } from "@actspace/shared";
 import type { MessageQueueControls } from "./MessageQueueTray";
-import type { ReviewStripSummary } from "./ReviewStrip";
 
 // 09 T30：Composer 对外的类型。Composer.tsx 原样 re-export，调用方和测试仍从 "components/Composer" 导入。
 
@@ -66,7 +65,6 @@ export type ComposerDraftReader = (draftKey: string) => string;
 export type ComposerDraftWriter = (draftKey: string, text: string) => void;
 export type ComposerAttachmentDraftReader = (draftKey: string) => ComposerAttachment[];
 export type ComposerAttachmentDraftWriter = (draftKey: string, attachments: ComposerAttachment[]) => void;
-export type ComposerReviewSummary = ReviewStripSummary;
 
 export type ComposerSurface = "followup" | "initial";
 
@@ -116,8 +114,6 @@ export type ComposerProps = ComposerModelControl & {
   focusRequestId?: number;
   /** 新建页运行目标行最前面的内容（Agent 选择器）；只在 surface 为 initial 时显示。 */
   initialLeading?: ReactNode;
-  reviewSummary?: ComposerReviewSummary | null;
-  onOpenReview?: () => void;
   models?: UsableModelView[];
   /** 外部引擎会话（Claude Code、Codex）：模型和思考由 CLI 自己管，输入框不显示模型切换，状态行只留工作目录和权限。 */
   engine?: boolean;

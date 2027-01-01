@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useState, type RefObject } from "react";
-import { Asterisk, BookOpen, Bot, ChartPie, Check, GitBranch, GitFork, ListTodo, LoaderCircle, type LucideIcon } from "lucide-react";
+import { Asterisk, BookOpen, Bot, ChartPie, Check, GitFork, ListTodo, LoaderCircle, type LucideIcon } from "lucide-react";
 import type { ComposerMode, SkillCatalogItem } from "@actspace/shared";
 import {
   composerSlashFunctionOptionId,
@@ -32,15 +32,11 @@ const SLASH_SKILL_DESCRIPTION_CLASS = SLASH_FUNCTION_DESCRIPTION_CLASS;
 const SLASH_STATUS_CLASS = "px-2 py-4 text-act-sm text-text-faint";
 const SLASH_EMPTY_CLASS = "px-3 py-7 text-center text-act-sm text-text-faint";
 
-/** 外部引擎会话里还有用的斜杠功能：/review 打开改动；其余在引擎那边没有对应物。 */
-const ENGINE_SLASH_FUNCTIONS: ReadonlySet<ComposerSlashFunctionId> = new Set(["review"]);
-
 const SLASH_FUNCTION_ICONS: Record<ComposerSlashFunctionId, LucideIcon> = {
   plan: ListTodo,
   agent: Bot,
   compact: Asterisk,
   status: ChartPie,
-  review: GitBranch,
   side: GitFork,
 };
 
@@ -57,7 +53,6 @@ export type SlashFunctionHandlers = {
   /** 不能压缩时（运行中锁定、模型不可用、没有发送回调）不传。 */
   readonly compact?: () => void;
   readonly openContext?: () => void;
-  readonly openReview?: () => void;
 };
 
 /** 执行一条斜杠功能；返回 false 表示这次没执行（/compact 不可用），菜单保持打开。 */
@@ -73,9 +68,6 @@ export function runSlashFunction(id: ComposerSlashFunctionId, handlers: SlashFun
       return true;
     case "status":
       handlers.openContext?.();
-      return true;
-    case "review":
-      handlers.openReview?.();
       return true;
     case "side":
       // 不在这里执行：Composer 把输入框换成 `/side `，等用户接着写问题再发。
@@ -97,7 +89,7 @@ export type SlashMenuOptions = {
   readonly isStreaming: boolean;
   /** 能开侧边对话时才列出 /side（主会话、本机、非 Chat）。 */
   readonly allowSideChat: boolean;
-  /** 外部引擎会话（设计规范第 14 节）：压缩、上下文、换模式、侧边对话都不作用，只留 /review 和 Skills。 */
+  /** 外部引擎会话（设计规范第 14 节）：压缩、上下文、换模式、侧边对话都不作用，只留 Skills。 */
   readonly engine?: boolean;
   readonly skills: readonly SkillCatalogItem[];
   /** 点在 Composer 外面（浮层除外）关菜单。 */
@@ -122,11 +114,10 @@ export function useSlashMenu({ message, inputLocked, isChatForm, isStreaming, al
 
   const query = inputLocked ? null : parseComposerSlashQuery(message);
   const open = query !== null && !dismissed;
-  const functions = query === null ? [] : filterComposerSlashFunctions(query)
+  const functions = query === null || engine ? [] : filterComposerSlashFunctions(query)
     .filter((item) => !isChatForm || ["compact", "status"].includes(item.id))
     .filter((item) => !isStreaming || (item.id !== "plan" && item.id !== "agent"))
-    .filter((item) => allowSideChat || item.id !== "side")
-    .filter((item) => !engine || ENGINE_SLASH_FUNCTIONS.has(item.id));
+    .filter((item) => allowSideChat || item.id !== "side");
   const matchedSkills = query === null || isChatForm ? [] : filterComposerSlashSkills([...skills], query);
   const results: ComposerSlashResult[] = [
     ...functions.map((item): ComposerSlashResult => ({ kind: "function", item })),

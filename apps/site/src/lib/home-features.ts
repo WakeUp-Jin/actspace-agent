@@ -121,7 +121,7 @@ export const featureViews: FeatureView[] = [
 ];
 
 /** 没有配图的基础功能：页签下面一句话里点几个名字，不逐个做链接，后面跟一条到文档首页的链接。 */
-export const moreBasics = ['审批', '读写文件', 'Bash', 'Review', 'Skills'] as const;
+export const moreBasics = ['审批', '读写文件', 'Bash', '本轮改动', 'Skills'] as const;
 
 // 「方向」：开发计划页顶部的三张方向卡，状态以用户确认为准。id 是首页上对应区块的锚点；
 // done / next 须与 docs/roadmap.md 的条目对得上，next 没有对应的未完成条目时不写。

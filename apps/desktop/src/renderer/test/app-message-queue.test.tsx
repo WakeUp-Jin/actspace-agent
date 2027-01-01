@@ -124,7 +124,6 @@ function setupQueueFixture() {
     "sessions.create": projectRecord(async () => records.get("queue-a")),
     "tasks.abort": abort,
     "approvals.listPending": async () => [],
-    "review.getSnapshot": async () => ({ ok: false, reason: "not_git_repository" }),
     "appearance.setUiZoom": () => {},
     "appearance.setNativeTheme": () => {},
     "events.shuttingDown": () => () => {},

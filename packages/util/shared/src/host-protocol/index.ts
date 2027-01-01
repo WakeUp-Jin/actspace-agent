@@ -245,12 +245,6 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "workspaces.commit": bridge(write),
   "workspaces.push": bridge(write),
   "workspaces.commitAndPush": bridge(write),
-  "review.getSnapshot": bridge(read),
-  "review.refreshSnapshot": bridge(write),
-  "review.getFileDiffs": bridge(read),
-  "review.getFileContents": bridge(read),
-  "review.listBranches": bridge(read),
-  "review.listCommits": bridge(read),
 
   "usage.getStatus": bridge(read),
   "usage.cancel": bridge(write),

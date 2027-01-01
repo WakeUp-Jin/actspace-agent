@@ -80,7 +80,7 @@
 
 | 规则 | 详见 | 检查 |
 | --- | --- | --- |
-| 工作区文件、Review 和 Git 请求经 Host 校验路径和能力，renderer 不自行拼路径授权 | [工作区访问入口](../../SECURITY.md) | 评审 |
+| 工作区文件和 Git 请求经 Host 校验路径和能力，renderer 不自行拼路径授权 | [工作区访问入口](../../SECURITY.md) | 评审 |
 | 打开外部链接一律经 `M/platform-actions.ts` 的 `openExternalSafely`（只放行 `https:`、`http:`、`mailto:`）；不新开窗口，不让主窗口导航到外部页面 | [SECURITY](../../SECURITY.md)「外部打开白名单」「导航防护」 | 评审 |
 | 新注册的 IPC 走 `createIpcRegistrar`，自动做 sender 校验 | [SECURITY](../../SECURITY.md)「IPC sender 校验 fail-closed」 | `pnpm check:ipc-channels` |
 | 已保存的 Key 不回传 Renderer，只读 `hasApiKey`、连接状态和脱敏错误。用户在表单新输入的值仅用于本次设置 | [SECURITY](../../SECURITY.md)「密钥与环境变量管理」 | 评审 |

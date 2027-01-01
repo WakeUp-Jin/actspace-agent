@@ -42,13 +42,13 @@ function renderPanel(workspaceRoot?: string) {
 }
 
 describe("RightPanel 对象与文件标签", () => {
-  it("启动页提供「文档」和「改动」入口，点「文档」打开文档面板标签", async () => {
+  it("启动页保留「文档」并移除独立「改动」入口，点「文档」打开文档面板标签", async () => {
     const user = userEvent.setup();
     renderPanel();
 
     expect(screen.getByText("对象")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^文件/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /^改动/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^改动/ })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /^MD 文档/ }));
     expect(screen.getByRole("tab", { name: "MD 文档" })).toHaveAttribute("aria-selected", "true");

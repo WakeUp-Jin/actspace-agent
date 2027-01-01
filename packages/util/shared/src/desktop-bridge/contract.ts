@@ -108,14 +108,6 @@ const members = {
     listOpenTools: invoke<void, S.WorkspaceOpenToolsResult>(CH.listWorkspaceOpenTools),
     openInTool: invoke<S.WorkspaceOpenInput, S.WorkspaceOpenResult>(CH.openWorkspaceInTool),
   },
-  review: {
-    getSnapshot: invoke<S.ReviewGetSnapshotInput, S.ReviewGetSnapshotResult>(CH.getReviewSnapshot),
-    refreshSnapshot: invoke<S.ReviewGetSnapshotInput, S.ReviewGetSnapshotResult>(CH.refreshReviewSnapshot),
-    getFileDiffs: invoke<S.ReviewGetFileDiffsInput, S.ReviewGetFileDiffsResult>(CH.getReviewFileDiffs),
-    getFileContents: invoke<S.ReviewGetFileContentsInput, S.ReviewGetFileContentsResult>(CH.getReviewFileContents),
-    listBranches: invoke<S.ReviewWorkspaceInput, S.ReviewListBranchesResult>(CH.listReviewBranches),
-    listCommits: invoke<S.ReviewWorkspaceInput, S.ReviewListCommitsResult>(CH.listReviewCommits),
-  },
   sessions: {
     listPage: invokeWithDefault<S.SessionListPageInput, S.SessionListPage>(CH.listSessionPage, {}),
     list: invokeWithDefault<S.SessionListInput, S.SessionListItem[]>(CH.listSessions, {}),
@@ -383,7 +375,6 @@ const members = {
   events: {
     agentStream: event<S.RuntimeStreamEvent>(CH.agentStream),
     sessionLive: event<RV2.RuntimeDesktopLiveEnvelope>(CH.sessionLiveEvent),
-    reviewChanged: event<S.ReviewChangeNotification>(CH.reviewChanged),
     /** 自进化的状态变了：运行开始和结束、修改的状态变化、设置变化。页面收到后重新拉数据。 */
     harnessEvolutionChanged: event<S.HarnessEvolutionChange>(CH.harnessEvolutionChanged),
     /** 名册变化，或要求重读（Host 重启后）；先 `agents.watch(true)`。 */

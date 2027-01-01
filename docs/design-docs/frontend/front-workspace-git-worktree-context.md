@@ -81,9 +81,9 @@
 - `useRunTarget({ sessionId, sessionWorkspacePath, locked, local })` 得出 `target`、`capabilities`、`readiness`、`choices`，App 经 `RunTargetContext` 交给 WorkbenchLayout、ConversationView、Composer。已有会话的目标由会话决定（`locked`）；新建页的 Host 和远端工作区是 hook 内的本地选择，换 Host 时远端工作区回到该 Host 第一个。
 - `capabilitiesOf(target, { gitStatus })`（`run-target.ts`）是唯一能力表，每项 `{ enabled, reason? }`，禁用时 `reason` 说明原因。组件按能力显示或禁用入口，不自己判断本机还是远端。
 - 本机：新建工作树要 Git ready（没有首次提交时「需要先创建提交」）；切分支要仓库有分支；其余能力都可用，附件只收图片。
-- 远端：新建工作树、切分支、本机文件打开、依赖本机路径的面板（文档、改动）、Review 都不可用（「远端机器暂不支持」）；打开文件改为经 Host 下载；子 Agent 和后台任务面板可用但只读（数据来自 Host 的 `sessions.panel`，停止、读输出、子 Agent 轨迹、在文件管理器中显示这些入口不显示）；附件收图片和文件。
+- 远端：新建工作树、切分支、本机文件打开、依赖本机路径的文档面板 都不可用（「远端机器暂不支持」）；打开文件改为经 Host 下载；子 Agent 和后台任务面板可用但只读（数据来自 Host 的 `sessions.panel`，停止、读输出、子 Agent 轨迹、在文件管理器中显示这些入口不显示）；附件收图片和文件。
 - 损坏的 key：全部不可用（「会话标识损坏」），附件都不收。
-- 本机的 `harnessRun` 指 Harness 工程师的运行记录，没有项目执行根：工作树、切分支、本机文件打开、工作区面板和 Review 均不可用。
+- 本机的 `harnessRun` 指 Harness 工程师的运行记录，没有项目执行根：工作树、切分支、本机文件打开、工作区面板 均不可用。
 - 附件还要按[输入框](front-聊天输入框规范.md)区分模式与文档解析能力。上下文面板使用[专用接口](front-Context面板规范.md)。
 
 ### readiness
@@ -118,7 +118,7 @@ Host 协议不返回会话的 `workspaceId`，renderer 在本地记录（`remote
 
 ## 安全与可靠性
 
-- Renderer 不直接运行命令或访问文件。Git 和文件访问由 Host 校验并执行，Review 由专用 Worker 查询。工作树可读与 Git 写权限分开，详见[环境与 Git 操作](front-environment-and-git-actions.md)。
+- Renderer 不直接运行命令或访问文件。Git 和文件访问由 Host 校验并执行。工作树可读与 Git 写权限分开，详见[环境与 Git 操作](front-environment-and-git-actions.md)。
 - Workspace 和 worktree 路径解析为绝对路径并验证目录边界与 repository identity；自动分支校验合法 ref name；禁止覆盖现有 path、branch 或已注册 worktree。
 - 日志和 UI 错误不含无关 Git stderr、环境变量或凭据，只返回脱敏且可恢复的信息。worktree 创建是显式用户选择触发的本机文件系统写操作，发送前 UI 必须清楚显示「新建工作树」状态。
 

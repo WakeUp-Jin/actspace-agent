@@ -20,7 +20,7 @@ function composer(props: Partial<Parameters<typeof Composer>[0]> = {}) {
 describe("Chat presentation and attachment recovery", () => {
   it.each(["initial", "followup"] as const)("hides developer controls on %s and keeps Chat controls", (surface) => {
     const onModeChange = vi.fn();
-    render(composer({ surface, onModeChange, reviewSummary: { status: "changes", additions: 1, deletions: 2 }, executionContext: { runLocation: "worktree", selectedBranch: "main", gitContext: null } }));
+    render(composer({ surface, onModeChange, executionContext: { runLocation: "worktree", selectedBranch: "main", gitContext: null } }));
     expect(screen.queryByLabelText("初始工作区与运行位置选择")).toBeNull();
     expect(screen.queryByLabelText("待处理的审查操作")).toBeNull();
     expect(screen.queryByText("main")).toBeNull();
@@ -98,14 +98,14 @@ describe("Chat presentation and attachment recovery", () => {
   });
   it("hides both panel entry points and existing developer tabs, preserving them for Agent", async () => {
     const user = userEvent.setup();
-    const content = (developmentEnabled: boolean) => <TooltipProvider><RightPanelProvider initialTabs={[{ id: "review", kind: "review", title: "Review", scope: "uncommitted" }]}><RightPanel developmentEnabled={developmentEnabled} /><RightPanelObjectMenu sessionId="chat" developmentEnabled={developmentEnabled} /></RightPanelProvider></TooltipProvider>;
+    const content = (developmentEnabled: boolean) => <TooltipProvider><RightPanelProvider initialTabs={[{ id: "docs", kind: "docs", title: "MD 文档" }]}><RightPanel developmentEnabled={developmentEnabled} /><RightPanelObjectMenu sessionId="chat" developmentEnabled={developmentEnabled} /></RightPanelProvider></TooltipProvider>;
     const view = render(content(false));
-    expect(screen.queryByRole("tab", { name: "Review" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "MD 文档" })).toBeNull();
     expect(screen.getByRole("button", { name: "上下文" })).toBeVisible();
     for (const name of ["MD 文档", "改动", "子 Agent"]) expect(screen.queryByRole("button", { name })).toBeNull();
     await user.click(screen.getByLabelText("新建右侧面板对象"));
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["上下文"]);
     view.rerender(content(true));
-    expect(screen.getByRole("tab", { name: "Review" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "MD 文档" })).toBeVisible();
   });
 });

@@ -169,7 +169,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 | `rounded-act-sm` | 6px | 侧栏选中行、紧凑行、按钮、tooltip |
 | `rounded-act-md` | 8px | 输入框、菜单面板、分段控件 |
 | `rounded-act-group` | 10px | 页面里的内嵌分组、数据卡（设置页的分组已不画容器） |
-| `rounded-act-lg` | 12px | Dialog、Sheet、popover、用户消息卡、Review 卡片 |
+| `rounded-act-lg` | 12px | Dialog、Sheet、popover、用户消息卡 |
 | `rounded-act-xl` | 18px | 只给 Composer 堆叠态与大头像，不给 dialog、popover |
 | `rounded-act-pill` | 999px | 状态点、胶囊 |
 
@@ -201,7 +201,7 @@ AI 回复正文的行高 1.7 只写在 `markdown.css`，代码块 1.6。中文�
 | `drawer` | 50 | 窄窗口侧栏 / 右面板抽屉（低于标题栏） |
 | `chrome` | 60 | 窗口标题栏 |
 | `dropdown` | 80 | 组件内 absolute / fixed 菜单 |
-| `overlay` | 100 | 工作区内的全屏遮罩（Review） |
+| `overlay` | 100 | 工作区内的全屏遮罩 |
 | `modal` | 150 | dialog、Sheet |
 | `popover` | 200 | tooltip、hover card、portal 到 body 的菜单 |
 | `system` | 1000 | 关机遮罩 |

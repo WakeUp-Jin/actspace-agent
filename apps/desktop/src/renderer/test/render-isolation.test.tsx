@@ -70,7 +70,6 @@ function mount() {
     "approvals.listPending": async () => [],
     "tasks.command": async ({ sessionId }: { sessionId: string }) => ({ snapshot: { sessionId, revision: 1, paused: false, tasks: [], queue: [], runs: [] } }),
     "events.agentStream": (callback: (event: RuntimeStreamEvent) => void) => { stream.add(callback); return () => { stream.delete(callback); }; },
-    "review.getSnapshot": async () => ({ ok: false, code: "not_available", message: "No changes" }),
   } as never);
   return {
     getPage,

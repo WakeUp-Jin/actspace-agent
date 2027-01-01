@@ -4,7 +4,6 @@ import { Suspense, memo, useContext, useEffect, useMemo, useState } from "react"
 import {
   BookOpen,
   Eye,
-  GitBranch,
   GitFork,
   Layers,
   MessageSquare,
@@ -16,7 +15,6 @@ import { ContextPanel } from "./right-panel/context/ContextPanel";
 import { DocsLeaveDialog } from "./right-panel/docs/DocsLeaveDialog";
 import { DocsPanel } from "./right-panel/docs/DocsPanel";
 import { editedMarkdownPaths } from "./right-panel/docs/docs-tree-model";
-import { ReviewRenderView } from "./right-panel/ReviewRenderView";
 import { RightPanelTabStrip } from "./right-panel/RightPanelTabStrip";
 import { RightPanelLauncherList, type RightPanelLauncherItem } from "./right-panel/RightPanelLauncherList";
 import { SideChatView } from "./right-panel/side-chat/SideChatView";
@@ -49,7 +47,6 @@ export const RightPanel = memo(function RightPanel({
   workspaceRoot,
   fileRevalidateKey,
   agentEditedPaths,
-  onOpenReview,
   onSendToAgent,
 }: {
   developmentEnabled?: boolean;
@@ -63,7 +60,6 @@ export const RightPanel = memo(function RightPanel({
   fileRevalidateKey?: number;
   /** 当前会话里 Agent 写过 / 改过的文件路径（绝对或工作区相对），「MD 文档」面板据此标绿点。 */
   agentEditedPaths?: readonly string[];
-  onOpenReview?: () => void;
   onSendToAgent?: (text: string) => void;
 }) {
   const { activeTab } = useRightPanel();
@@ -99,7 +95,6 @@ export const RightPanel = memo(function RightPanel({
             workspaceRoot={workspaceRoot}
             fileRevalidateKey={fileRevalidateKey}
             editedPaths={editedPaths}
-            onOpenReview={onOpenReview}
             onSendToAgent={onSendToAgent}
           />
         </ErrorBoundary>
@@ -121,7 +116,7 @@ function SideChatTabIcon({ status }: { status: SessionUiStatusKind | undefined }
 }
 
 function isDevelopmentTab(tab: RightPanelTab): boolean {
-  return isWorkspaceFileTab(tab) || ["docs", "review", "turnReview"].includes(tab.kind);
+  return isWorkspaceFileTab(tab) || ["docs", "turnReview"].includes(tab.kind);
 }
 
 function isAgentTab(tab: RightPanelTab): boolean {
@@ -165,7 +160,6 @@ function RightPanelBody({
   workspaceRoot,
   fileRevalidateKey,
   editedPaths,
-  onOpenReview,
   onSendToAgent,
 }: {
   developmentEnabled: boolean;
@@ -177,7 +171,6 @@ function RightPanelBody({
   workspaceRoot?: string;
   fileRevalidateKey?: number;
   editedPaths: ReadonlySet<string>;
-  onOpenReview?: () => void;
   onSendToAgent?: (text: string) => void;
 }) {
   if (!tab) {
@@ -186,7 +179,6 @@ function RightPanelBody({
         developmentEnabled={developmentEnabled}
         agentPanelsEnabled={agentPanelsEnabled}
         sessionId={sessionId ?? null}
-        onOpenReview={onOpenReview}
       />
     );
   }
@@ -196,16 +188,6 @@ function RightPanelBody({
   if (tab.kind === "subagents") return <Suspense fallback={null}><SubagentsPanel key={sessionId ?? "none"} sessionId={sessionId ?? null} focus={tab.sessionId === sessionId ? tab.focus : undefined} /></Suspense>;
 
   if (tab.kind === "backgroundTasks") return <BackgroundTasksPanel key={sessionId ?? "none"} sessionId={sessionId ?? null} focus={tab.sessionId === sessionId ? tab.focus : undefined} />;
-
-  if (tab.kind === "review") {
-    return (
-      <ReviewRenderView
-        workspaceRoot={tab.workspaceRoot ?? workspaceRoot}
-        sessionId={sessionId}
-        refreshKey={tab.refreshKey}
-      />
-    );
-  }
 
   if (tab.kind === "docs") {
     return <DocsPanel workspaceRoot={workspaceRoot} revalidateKey={fileRevalidateKey} editedPaths={editedPaths} />;
@@ -220,12 +202,10 @@ function RightPanelLauncher({
   developmentEnabled,
   agentPanelsEnabled,
   sessionId,
-  onOpenReview,
 }: {
   developmentEnabled: boolean;
   agentPanelsEnabled: boolean;
   sessionId: string | null;
-  onOpenReview?: () => void;
 }) {
   const { openTab, tabs } = useRightPanel();
   const sideChat = useOpenSideChat(sessionId);
@@ -270,14 +250,6 @@ function RightPanelLauncher({
         description: "工作区里的 Markdown，可预览和编辑",
         icon: <BookOpen size={15} />,
         onClick: () => openTab({ id: "docs", kind: "docs", title: "MD 文档" }),
-      },
-      {
-        id: "review",
-        label: "改动",
-        description: "这次的改动",
-        icon: <GitBranch size={15} />,
-        disabled: !onOpenReview,
-        onClick: onOpenReview,
       },
     );
   }

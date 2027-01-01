@@ -17,7 +17,6 @@ import { SlashMenu, runSlashFunction, useSlashMenu, type ComposerSlashResult } f
 import { parseSideChatCommand } from "./composer-slash-commands";
 import { useComposerSkills } from "./composer/use-composer-skills";
 import { ComposerToolbar } from "./composer/ComposerToolbar";
-import { ReviewStrip } from "./composer/ReviewStrip";
 import { useComposerModel } from "./composer/use-composer-model";
 import { composerSendOptions, useComposerSend } from "./composer/use-composer-send";
 import { ComposerNotices, ComposerSendErrorAlert } from "./composer/ComposerNotices";
@@ -35,7 +34,6 @@ export type {
   ComposerDraftWriter,
   ComposerExecutionContext,
   ComposerProps,
-  ComposerReviewSummary,
   ComposerSendOptions,
   ComposerSurface,
   ComposerWorkspaceOption,
@@ -78,7 +76,7 @@ export const Composer = memo(function Composer({
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
   workspaceOptions = [], selectedWorkspaceRoot, onSelectWorkspace, executionContext,
   draftKey, readDraft, writeDraft, readAttachmentDraft, writeAttachmentDraft, draftRestore, inputHistory = [], focusRequestId = 0, initialLeading,
-  onOpenAttachmentPreview, onExpandContext, reviewSummary, onOpenReview,
+  onOpenAttachmentPreview, onExpandContext,
   responseAnnotations = EMPTY_RESPONSE_ANNOTATIONS, onResponseAnnotationsChange, responseAnnotationNotice,
 }: ComposerProps) {
   const isChatForm = mode === "chat";
@@ -281,7 +279,6 @@ export const Composer = memo(function Composer({
       selectMode,
       compact: onSend && !inputLocked && model.available ? () => onSend("/compact", createSendOptions(false)) : undefined,
       openContext: engine ? undefined : onExpandContext,
-      openReview: onOpenReview,
     })) return;
     slash.finish();
   }
@@ -460,11 +457,6 @@ export const Composer = memo(function Composer({
     );
   }
 
-  function renderReviewActionsStrip() {
-    if (!capabilities.review.enabled || isChatForm || !reviewSummary || reviewSummary.status === "empty") return null;
-    return <ReviewStrip summary={reviewSummary} onOpenReview={onOpenReview} />;
-  }
-
   function renderComposerStatusRow() {
     if (surface !== "followup") return null;
     if (statusRow !== undefined) return statusRow;
@@ -532,7 +524,6 @@ export const Composer = memo(function Composer({
           }
         />
       ) : null}
-      {!readOnly && renderReviewActionsStrip()}
       {!readOnly && renderInitialContextRow()}
       {prepareComputerUse && (computer.view || overlays.overlay?.kind === "computer-use") ? (
         <ErrorBoundary area="操控电脑" resetKey={sessionId} fallback={({ error, retry }) => <RenderFailure message="无法显示操控状态，可按 ⌃⌥Esc 紧急停止。" error={error} onRetry={retry} />}>

@@ -34,7 +34,7 @@
 | --- | --- |
 | [ActSpace 是什么](src/content/docs/what-is-actspace.md) | `README.md`、`docs/README.md`、`docs/ARCHITECTURE.md` |
 | [快速开始](src/content/docs/getting-started.md) | `README.md`、`package.json`、`apps/site/package.json` |
-| [完成第一个任务](src/content/docs/first-task.md) | `docs/design-docs/frontend/front-聊天输入框规范.md`、`docs/design-docs/core-review-change-sources.md`、`docs/design-docs/execution-safety/README.md` |
+| [完成第一个任务](src/content/docs/first-task.md) | `docs/design-docs/frontend/front-聊天输入框规范.md`、`docs/design-docs/frontend/front-轮尾与导航规范.md`、`docs/design-docs/frontend/front-environment-and-git-actions.md`、`docs/design-docs/execution-safety/README.md` |
 | [工作区与 Git Worktree](src/content/docs/workspaces.md) | `docs/design-docs/frontend/front-workspace-git-worktree-context.md`、`docs/design-docs/frontend/front-左侧会话栏规范.md` |
 | [会话管理与分支](src/content/docs/sessions.md) | `docs/design-docs/frontend/front-左侧会话栏规范.md` |
 | [模式与输入](src/content/docs/modes-and-input.md) | `docs/design-docs/frontend/front-聊天输入框规范.md`、`apps/desktop/src/renderer/components/Composer.tsx` |
@@ -49,7 +49,7 @@
 | [操控电脑](src/content/docs/computer-use.md) | `docs/design-docs/tool-system/agent-computer-use.md`、`apps/desktop/src/renderer/components/messages/ComputerUseApproval.tsx`、`apps/desktop/src/renderer/components/extensions/ComputerUsePermissions.tsx`、`packages/computer-use/computer-use-macos/native/Cursor.md` |
 | [图片理解与生成](src/content/docs/images.md) | `docs/design-docs/tool-system/agent-image-inspection-tool.md`、`docs/design-docs/tool-system/agent-image-generation-tool.md`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx` |
 | [文件预览](src/content/docs/file-preview.md) | `docs/design-docs/frontend/front-右侧面板与文件渲染规范.md`、`docs/design-docs/frontend/front-打开方式记忆规范.md`、`docs/histories/2026-12/20261225-1300-open-attachment-files.md` |
-| [代码审阅与 Git 操作](src/content/docs/review.md) | `docs/design-docs/core-review-change-sources.md` |
+| [查看改动与 Git 操作](src/content/docs/review.md) | `docs/design-docs/frontend/front-轮尾与导航规范.md`、`docs/design-docs/frontend/front-environment-and-git-actions.md` |
 | [Skills](src/content/docs/skills.md) | `docs/design-docs/tool-system/agent-skill-loading.md`、`docs/design-docs/core-directory-layout.md` |
 | [子 Agent 与 Explore](src/content/docs/subagents.md) | `packages/subagent/subagent/src/preset.ts`、`docs/design-docs/collaboration/agent-subagent-runtime.md` |
 | [英语辅助学习](src/content/docs/english-learning.md) | `docs/design-docs/agent-plugin-runtime/agent-english-learning.md` |

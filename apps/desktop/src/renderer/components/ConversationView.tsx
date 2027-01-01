@@ -9,7 +9,6 @@ import { ResponseSelectionMenu } from "./messages/ResponseSelectionMenu";
 import { ResponseAnnotationCommentPopover } from "./messages/ResponseAnnotationCommentPopover";
 import { ResponseAnnotationHighlights } from "./messages/ResponseAnnotationHighlights";
 import { useResponseAnnotationState } from "./messages/useResponseAnnotationState";
-import type { ComposerReviewSummary } from "./Composer";
 import type { ConversationTurnNavigationItem } from "./ConversationTurnRail";
 import { ScrollToBottomButton } from "./ScrollToBottomButton";
 import { useRightPanel } from "./right-panel/RightPanelContext";
@@ -74,8 +73,6 @@ export function ConversationView({
   durableSurfaceMessageCount,
   composerPhase,
   isSessionReady = true,
-  reviewSummary,
-  onOpenReview,
   activeView = "chat",
   permissionControl,
   focusRequest = 0,
@@ -88,8 +85,6 @@ export function ConversationView({
   /** Session-owned phase from ClientSessionStore; local message length is only a fallback for isolated tests. */
   composerPhase?: "blank" | "engaging" | "active";
   isSessionReady?: boolean;
-  reviewSummary?: ComposerReviewSummary | null;
-  onOpenReview?: () => void;
   activeView?: SessionMainView;
   permissionControl?: ReactNode;
   /** 返回整页设置后，通过已有 Composer 聚焦通道恢复键盘入口。 */
@@ -164,7 +159,7 @@ export function ConversationView({
   }, [messages]);
   // 输入历史只在用户消息变化时换新：输入框外壳靠它保持稳定，不随流式每帧重渲染。
   const inputHistory = useTranscriptSelect(userInputHistory, sameStringList);
-  // Review 标签的「第 N 轮」：只有历史从头加载全了，已加载的用户轮次序号才是真实轮次。
+  // 本轮改动标签的「第 N 轮」：只有历史从头加载全了，已加载的用户轮次序号才是真实轮次。
   const turnNumbers = useMemo(() => {
     if (browse?.hasEarlier) return null;
     const numbers = new Map<string, number>();
@@ -357,8 +352,6 @@ export function ConversationView({
               surface={isInitialComposer ? "initial" : "followup"}
               initialLeading={isInitialComposer && !sessionId ? <NewSessionAgentChip /> : undefined}
               {...composerSlotProps}
-              reviewSummary={isInitialComposer ? undefined : reviewSummary}
-              onOpenReview={isInitialComposer ? undefined : onOpenReview}
             />
           </div>
         </div>

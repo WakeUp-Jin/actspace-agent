@@ -2,7 +2,7 @@
 
 ActSpace 的浏览器 / PWA 客户端：手机和电脑浏览器通过 WebSocket 连接多台 ActSpace Host（`@actspace/agent-host`），查看会话、实时看回复、审批工具调用、发送消息。设计规范见 [front-web-pwa客户端规范](../../docs/design-docs/frontend/front-web-pwa客户端规范.md)。
 
-- 窄屏（< 1024px）单栏，宽屏两栏；不含 desktop 独有功能（终端、Git 审阅、浏览器）。
+- 窄屏（< 1024px）单栏，宽屏两栏；不含 desktop 独有功能（本地 Git 操作、浏览器）。
 - 每台服务器独立配对、连接和恢复；连接码或手填地址指定 Host，WebSocket 走 `/rpc`。
 - 凭据（配对后得到的 token）保存在本浏览器的 `localStorage`，在服务器上执行 `host revoke` 即可失效。
 

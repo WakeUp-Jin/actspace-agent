@@ -70,12 +70,6 @@ chrome bar 既是视觉遮罩也是点击劫持源，所以所有作为 `SplitVi
 
 - 承担 Markdown 预览、图片预览、会话级 diff；HTML 和其他文件交给系统默认应用。Tab 与内容渲染见 [front-右侧面板与文件渲染规范.md](front-右侧面板与文件渲染规范.md)。
 
-### 「改动」（Review）
-
-- Composer、Environment 或右侧对象菜单打开 Review 时，以稳定的 workspace Review 对象去重并激活右侧 Tab。它是普通对象 Tab，不替换 `SplitView.main`，不隐藏左栏，不改聊天滚动、Composer 草稿和长期布局偏好。
-- 顶部先经过右侧 Tab 行的 chrome 安全高度；内部工具栏是 `no-drag` 点击区。
-- Review 内部的布局、宽度阈值、范围和选项见 [Review 变更来源](../core-review-change-sources.md)。切分支、提交和推送见[环境与 Git 操作](front-environment-and-git-actions.md)。
-
 ## 扩展页
 
 `extensions` 是独立主区视图，入口在侧栏主操作区（顺序见[左侧会话栏规范](front-左侧会话栏规范.md)）。它复用 WindowChromeBar 与 SplitView，主区预留 `--window-chrome-strip-height`，保持会话侧栏可用，隐藏右侧对象区、右栏开关和会话历史前后按钮；返回聊天后恢复已有右栏状态；窄窗选择扩展入口自动关闭侧栏覆盖层。设置页继续整页接管，不塞进三栏。页内规则见[扩展页规范](front-扩展页规范.md)。
