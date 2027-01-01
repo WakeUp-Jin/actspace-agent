@@ -152,7 +152,7 @@ describe("task queue store", () => {
     expect(tasks.snapshot("s1")?.revision).toBe(3);
     tasks.rememberOptions("s1", "sub-1", { mode: "agent", selectedSkills: [] } as never);
     tasks.rememberOptions("s2", "sub-2", { mode: "agent", selectedSkills: [] } as never);
-    tasks.rememberSteer("s1", "m-1", { id: "m-1", text: "x" } as never);
+    tasks.rememberSteer("s1", "m-1", { id: "m-1", text: "x" } as never, "run-1");
     tasks.evict("s1");
     expect(tasks.snapshot("s1")).toBeUndefined();
     expect(tasks.options("sub-1")).toBeUndefined();

@@ -738,7 +738,12 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const handleStreamEvent = useCallback((event: StreamEvent) => liveRuns.applyStreamEvent(event, (sessionId, messageId) => {
     const item = taskQueue.takeSteer(messageId, sessionId, event.agentRunId);
     if (item?.inlineSubmissionId) finishSendingSteer(localStore, sessionId, item.inlineSubmissionId);
-    updateMessageQueue(sessionId, (queue) => takeSteering(queue, messageId).queue);
+    updateMessageQueue(sessionId, queue => {
+      const next = takeSteering(queue, messageId).queue;
+      // 撤回再引导时，领取事件可能比 designate 的响应早：托盘里仍是普通排队行。
+      if (item?.inlineSubmissionId && next === queue) return { ...queue, items: queue.items.filter(row => row.id !== messageId) };
+      return next;
+    });
     return item;
   }), [liveRuns, taskQueue, updateMessageQueue, localStore]);
 
@@ -923,7 +928,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     text: string,
     { steerRunId, ...options }: ComposerSendOptions,
     resumeAfterAcceptance: boolean,
-    inlineSubmissionId?: string,
+    inline?: ReturnType<typeof startSendingSteer>,
   ) => {
     // 快捷键可能在同一会话前一条消息之后等待过，不能因此偷偷开下一轮。
     if (steerRunId && !canStillSteer(localStore, liveRuns, sessionId, steerRunId)) {
@@ -944,8 +949,8 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     const endOptimistic = agentRunId ? startOptimisticRun(sessionId, agentRunId, text, options) : undefined;
     try {
       result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model,
-        inlineSubmissionId && steerRunId ? {
-          inlineSubmissionId,
+        inline && steerRunId ? {
+          inlineSubmissionId: inline.inlineSubmissionId, onReuseSubmission: inline.onReuseSubmission,
           canSubmit: () => canStillSteer(localStore, liveRuns, sessionId, steerRunId) &&
             Boolean(taskQueue.snapshot(sessionId)?.runs.some(run => run.state === "running" && run.runId === steerRunId)),
         } : agentRunId ? { agentRunId } : undefined);
@@ -972,14 +977,14 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   // 同一会话的发送一条一条来：连着发两条时，后一条等前一条有结果再提交，先后顺序不会乱，
   // 每会话只有一格的未确认记录也不会被后一条盖掉。
   const sendToSession = useCallback(async (sessionId: string, text: string, options: ComposerSendOptions, resume = false) => {
-    const inlineId = options.steerRunId ? startSendingSteer(localStore, sessionId, text, options) : undefined;
-    if (inlineId && activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
+    const inline = options.steerRunId ? startSendingSteer(localStore, sessionId, text, options) : undefined;
+    if (inline && activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
     const inFlight = sendsInFlightRef.current;
     inFlight.set(sessionId, (inFlight.get(sessionId) ?? 0) + 1);
     try {
-      await serialSend(sessionId, () => deliverToSession(sessionId, text, options, resume, inlineId));
+      await serialSend(sessionId, () => deliverToSession(sessionId, text, options, resume, inline));
     } finally {
-      if (inlineId) finishSendingSteer(localStore, sessionId, inlineId);
+      inline?.finish();
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
       if (remaining > 0) inFlight.set(sessionId, remaining); else inFlight.delete(sessionId);
     }

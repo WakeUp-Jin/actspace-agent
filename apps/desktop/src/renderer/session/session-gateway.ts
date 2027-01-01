@@ -62,7 +62,9 @@ export type SubmitExtra = {
   readonly agentRunId?: string;
   readonly rewind?: TaskRewind;
   readonly inlineSubmissionId?: string;
-  /** 配置回包本身也会更新运行和审批状态。首次提交前再核实一次。 */
+  /** 串行发送轮到这条时才知道是否复用未确认的提交。先对齐气泡，再发任何请求。 */
+  readonly onReuseSubmission?: (submissionId: string) => void;
+  /** 配置回包和提交期间运行都可能变化，每次提交前都要核实。 */
   readonly canSubmit?: () => boolean;
 };
 
@@ -119,6 +121,7 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
       const saved = rewinding ? null : deps.pending.read(sessionId);
       // 同样的内容再次发送时复用 submissionId，让 Runtime 去重。
       const submissionId = saved?.content === serialized ? saved.id : extra.inlineSubmissionId ?? deps.newSubmissionId();
+      if (extra.inlineSubmissionId && submissionId !== extra.inlineSubmissionId) extra.onReuseSubmission?.(submissionId);
       deps.rememberOptions(sessionId, submissionId, options, extra.agentRunId);
       if (!rewinding) deps.pending.write(sessionId, { content: serialized, id: submissionId, draft: { sessionId, text, attachments: options.attachments?.map(withoutPreview), fileReferences: options.fileReferences, responseAnnotations: options.responseAnnotations } });
       const refuse = (message: string, issues?: Pick<TaskSubmissionFailure, "attachmentIssue" | "referenceIssue">) => {
@@ -146,7 +149,8 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
       let result = await attempt();
       if (failed(result) && result.acknowledgement === "unknown") {
         deps.notice(sessionId, "提交结果尚未确认，正在用同一标识核对。");
-        result = await attempt();
+        // 未知可能表示从未接纳。原运行失效后再 submit 会凭空多开一轮，只允许下面的只读核对。
+        if (!extra.canSubmit || extra.canSubmit()) result = await attempt();
       }
       if (extra.inlineSubmissionId && (failed(result) ? result.acknowledgement === "unknown" : result.task.submissionId !== submissionId)) {
         result = await deps.findAccepted?.(sessionId, submissionId) ?? { status: "submission-failed", acknowledgement: "unknown", message: UNKNOWN };

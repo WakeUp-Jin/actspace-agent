@@ -60,6 +60,55 @@ describe("Ctrl+Enter 快照和实时领取", () => {
     expect(splitInlineSteers(returned).inlineSteers).toBeUndefined();
   });
 
+  it.each([0, 1, 2])("撤回 B 后引导，领取顺序是 B→A，不是接纳顺序；先到的实时事件数 %i", count => {
+    const tasks = createTaskQueueStore();
+    const runs = createLiveRunStore();
+    const effects = { tasks, runs, patchLocal: vi.fn(), notice: vi.fn(), refreshSession: vi.fn() };
+    const accepted = [supplemental("a"), supplemental("b")];
+    const projected = { ...snapshot(6, accepted), queue: ["b", "a"] };
+    applyTaskSnapshot(projected, effects); // 相当于刷新后从 Host 恢复的第一份快照
+    const order = ["b", "a"];
+    const receive = (messageId: string) => runs.applyStreamEvent({ type: "user_message_steered", sessionId: "s", agentRunId: "run", turnId: "turn", messageId },
+      (id, key) => tasks.takeSteer(key, id, "run"));
+    order.slice(0, count).forEach(receive);
+    const claimed = snapshot(7, accepted.map(task => ({ ...task, state: "claimed", runId: "run", targetRunId: null })));
+    applyTaskSnapshot(claimed, effects);
+    const visible = () => runs.view("s").blocks.filter(b => b.kind === "user").map(b => b.id);
+    const expected = order.map(id => `turn:run:steer:${id}`);
+    expect(visible()).toEqual(expected);
+    applyTaskSnapshot(projected, effects); // 晚到的旧指定回包
+    order.forEach(receive);
+    expect(visible()).toEqual(expected);
+    expect(effects.patchLocal.mock.calls.at(-1)![1].messageQueue.steering).toHaveLength(0);
+  });
+
+  it("领取后冷启动：没有领取前队列时等历史，不能根据任务接纳顺序捏造用户块", () => {
+    const tasks = createTaskQueueStore();
+    const runs = createLiveRunStore();
+    const accepted = [supplemental("a"), supplemental("b")];
+    const claimed = snapshot(7, accepted.map(task => ({ ...task, state: "claimed", runId: "run", targetRunId: null })));
+    applyTaskSnapshot(claimed, { tasks, runs, patchLocal: vi.fn(), notice: vi.fn(), refreshSession: vi.fn() });
+    const live = runs.view("s");
+    expect(live.blocks.filter(block => block.kind === "user")).toHaveLength(0);
+    const blocks: MessageBlock[] = ["B", "A"].map((content, i) => ({
+      kind: "user", id: `v2-${i + 8}`, runId: "run", renderKey: `turn:run:user:${i}`, sourceSeq: i + 8, content, createdAt: "now",
+    }));
+    const merged = mergeTranscript({ blocks, events: [] }, live, { compactionFailure: undefined, isStreaming: true });
+    expect(merged.filter(block => block.kind === "user")).toEqual(blocks);
+  });
+
+  it("错误运行或错误提交的领取不能先把真正的补充从缓存删掉", () => {
+    const tasks = createTaskQueueStore();
+    const task = supplemental("a");
+    const item = projectTaskQueue(snapshot(1, [task])).steering[0];
+    tasks.rememberSteer("s", item.id, item, "run");
+    const claimed = { ...task, state: "claimed" as const, targetRunId: null, runId: "run" };
+    expect(tasks.reconcileSteer("s", { ...claimed, runId: "other" })).toBeUndefined();
+    expect(tasks.reconcileSteer("s", { ...claimed, submissionId: "other" })).toBeUndefined();
+    expect(tasks.reconcileSteer("s", claimed)).toBe(item);
+    expect(tasks.takeSteer(item.id, "s", "run")).toBeUndefined();
+  });
+
   it("同一个任务号在不同会话或运行不能串用领取正文", () => {
     const tasks = createTaskQueueStore();
     const item = projectTaskQueue(snapshot(1, [supplemental("duplicate")])).steering[0];

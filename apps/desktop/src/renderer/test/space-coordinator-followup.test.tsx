@@ -149,7 +149,7 @@ async function openApp(queued: string[] = []) {
   let tasks = queued.map((text, index) => pendingTask(text, text, index + 1));
   let revision = 1;
   const snapshot = (id: string): TaskSnapshot => id === sessionId
-    ? { sessionId: id, revision, paused: false, tasks, queue: tasks.map(task => task.taskId), runs: [{ runId: "run-1", taskId: "earlier", configuration: {}, harness: { harnessId: "main", generationId: "g", revision: 1 }, state: "running", result: null }] }
+    ? { sessionId: id, revision, paused: false, tasks, queue: tasks.filter(task => task.state === "pending").map(task => task.taskId), runs: [{ runId: "run-1", taskId: "earlier", configuration: {}, harness: { harnessId: "main", generationId: "g", revision: 1 }, state: "running", result: null }] }
     : { sessionId: id, revision: 1, paused: false, tasks: [], queue: [], runs: [] };
   const beforeCancel = vi.fn(async () => {});
   const command = vi.fn(async (input: TaskCommand) => {
@@ -168,7 +168,7 @@ async function openApp(queued: string[] = []) {
     return { task, revision, durableSeq: revision };
   };
   const submit = vi.fn(async (input: SubmitTaskInput): Promise<unknown> => accept(input));
-  const { bridge } = setupBridge({ "tasks.command": command, "tasks.submit": submit }, "space");
+  const { bridge, emit } = setupBridge({ "tasks.command": command, "tasks.submit": submit }, "space");
   const space = await bridge.spaces.get(MOCK_SPACE_IDS.site);
   if (!space.ok || !space.value) throw new Error("缺少 Space");
   sessionId = tabInfo(space.value, COORD_TAB)?.sessionId ?? "";
@@ -177,7 +177,28 @@ async function openApp(queued: string[] = []) {
   const input = await screen.findByPlaceholderText(/说一件事/);
   await screen.findByRole("button", { name: "停止 Agent" });
   const sendText = (text: string) => { fireEvent.change(input, { target: { value: text } }); fireEvent.keyDown(input, { key: "Enter" }); };
-  return { input, sendText, submit, accept, beforeCancel, sessionId, command, texts: () => submit.mock.calls.map(([value]) => value.userInput) };
+  const holdDesignation = () => {
+    const original = command.getMockImplementation()!;
+    let release: (() => void) | undefined;
+    command.mockImplementation(async value => {
+      const response = await original(value);
+      if (value.op === "designate" && value.runId) await new Promise<void>(resolve => { release = resolve; });
+      return response;
+    });
+    return {
+      held: () => waitFor(() => expect(release).toBeDefined()),
+      release: () => act(async () => { release!(); }),
+    };
+  };
+  const claim = () => act(async () => {
+    tasks = tasks.map(task => task.targetRunId ? { ...task, state: "claimed", runId: task.targetRunId, targetRunId: null } : task);
+    revision++;
+    emit("sessionLive", { event: { kind: "journal-update", message: "task-queue-updated", sessionId } } as never);
+  });
+  const receive = (messageId: string) => act(async () => {
+    emit("agentStream", { sessionId, type: "user_message_steered", turnId: "turn", agentRunId: "run-1", messageId });
+  });
+  return { input, sendText, submit, accept, beforeCancel, sessionId, command, holdDesignation, claim, receive, texts: () => submit.mock.calls.map(([value]) => value.userInput) };
 }
 
 it("Ctrl+Enter 只引导刚提交的任务，聊天流显示未读状态，撤回后回队首", async () => {
@@ -202,6 +223,58 @@ it("Ctrl+Enter 只引导刚提交的任务，聊天流显示未读状态，撤�
   await waitFor(() => expect(tray).toHaveTextContent(/补充要求.*原队首/));
   expect(screen.queryByText("已发送 · 等待 Agent 读取")).toBeNull();
   expect(submit).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])("撤回再手动引导：领取早于指定回包，正文交接一次，先到的是实时事件：%s", async liveFirst => {
+  const { input, holdDesignation, claim, receive, submit } = await openApp(["普通旧项"]);
+  fireEvent.change(input, { target: { value: "补充X" } });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  await userEvent.click(await screen.findByRole("button", { name: "撤回" }));
+  const tray = screen.getByRole("region", { name: "消息队列" });
+  expect(tray).toHaveTextContent(/补充X.*普通旧项/);
+  const gate = holdDesignation();
+  await userEvent.click(within(tray).getAllByRole("button", { name: "↳ 引导" })[0]);
+  await gate.held();
+  const assertDelivered = () => {
+    expect(within(screen.getByLabelText("对话消息")).queryAllByText("补充X")).toHaveLength(1);
+    expect(screen.queryByText("已发送 · 等待 Agent 读取")).toBeNull();
+    expect(tray).not.toHaveTextContent("补充X");
+    expect(tray).toHaveTextContent("普通旧项");
+  };
+  if (liveFirst) {
+    await receive("task-1");
+    assertDelivered();
+    await gate.release();
+    assertDelivered();
+    await claim();
+  } else {
+    await claim();
+    assertDelivered();
+    await gate.release();
+  }
+  assertDelivered();
+  await receive("task-1");
+  assertDelivered();
+  expect(submit).toHaveBeenCalledTimes(1);
+});
+
+it("未知回执原样重试：沿用旧提交标识，等待指定时只有聊天气泡，没有可操作的排队副本", async () => {
+  const { input, holdDesignation, submit } = await openApp();
+  const unknown = { status: "submission-failed", acknowledgement: "unknown", message: "断开" };
+  submit.mockResolvedValueOnce(unknown).mockResolvedValueOnce(unknown);
+  fireEvent.change(input, { target: { value: "未确认草稿" } });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(input).toHaveValue("未确认草稿"));
+  const gate = holdDesignation();
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  await gate.held();
+  expect(submit).toHaveBeenCalledTimes(3);
+  expect(new Set(submit.mock.calls.map(([value]) => value.submissionId)).size).toBe(1);
+  expect(within(screen.getByLabelText("对话消息")).getByText("未确认草稿")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "消息队列" })).toBeNull();
+  await gate.release();
+  expect(screen.getByText("已发送 · 等待 Agent 读取")).toBeVisible();
+  expect(screen.getAllByText("未确认草稿")).toHaveLength(1);
 });
 
 it("Ctrl+Enter 在 configure 期间运行结束，恢复草稿而非发到下一轮", async () => {
