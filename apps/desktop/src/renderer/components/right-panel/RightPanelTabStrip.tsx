@@ -111,6 +111,12 @@ export function RightPanelTabStrip({
     clippedKeyRef.current = key;
     setClippedIds(next);
   }, []);
+  const revealFloatingTabOnKeyboardFocus = (button: HTMLButtonElement, floatingClose?: boolean) => {
+    if (!floatingClose || !button.matches(":focus-visible")) return;
+    const group = button.closest<HTMLElement>("[data-tab-id]");
+    group?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    syncClipped();
+  };
 
   // 新侧聊标题和角标会异步改变宽度，溢出按钮出现时还会再挤窄一次。
   // 同时观察可视区和标签宽度，把关闭按钮也滚入可见区。
@@ -179,6 +185,7 @@ export function RightPanelTabStrip({
                 aria-selected={isActive}
                 title={tabLabel}
                 onClick={() => onSelect(tab.id)}
+                onFocus={(event) => revealFloatingTabOnKeyboardFocus(event.currentTarget, tab.floatingClose)}
               >
                 {tabLabel}
               </button>
@@ -206,12 +213,7 @@ export function RightPanelTabStrip({
                       }
                       onClose(tab.id);
                     }}
-                    onFocus={(event) => {
-                      if (!tab.floatingClose || !event.currentTarget.matches(":focus-visible")) return;
-                      const group = event.currentTarget.closest<HTMLElement>("[data-tab-id]");
-                      group?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
-                      syncClipped();
-                    }}
+                    onFocus={(event) => revealFloatingTabOnKeyboardFocus(event.currentTarget, tab.floatingClose)}
                   >
                     {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
                   </button>

@@ -8,8 +8,10 @@
  *  - a tab whose title is clipped (fully or down to a few unrecognizable pixels) never keeps a visible or clickable
  *    orphan close button; clicking the same scroller-left+12 coordinate neither closes a clipped tab nor bypasses the
  *    title, and active/focused close buttons and the main-strip keyboard path stay reachable;
- *  - hover/keyboard/click never move tabs or neighbors and never cross-trigger switch vs close; right-side 「+」 / fold
- *    controls and the existing overflow control never overlap; ordinary non-floating right-panel tabs are unchanged.
+ *  - hover/keyboard/click never move tabs or neighbors and never cross-trigger switch vs close; real Tab / Shift+Tab
+ *    navigation scrolls the whole focused floating tab into view before its close button is reached (320/390 light+dark);
+ *    right-side 「+」 / fold controls and the existing overflow control never overlap; ordinary non-floating right-panel
+ *    tabs are unchanged.
  */
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
@@ -26,7 +28,7 @@ const server = await createServer({
 const THEMES = ["light", "dark"];
 const LABELS = ["成员", "看板", "库", "动态", "统计", "指令"];
 const ID_BY_LABEL = { 成员: "members", 看板: "board", 库: "library", 动态: "activity", 统计: "stats", 指令: "instructions" };
-const FULL_WIDTHS = [320, 390, 530, 640];
+const FULL_WIDTHS = [320, 390, 480, 530, 640];
 const BOUNDARY_WIDTHS = [386, 387, 388, 472, 473];
 const PLAIN_BOUNDARY_WIDTHS = [376, 377, 472, 473, 530];
 const COMPACT_MAX_PANEL = 472;
@@ -568,6 +570,146 @@ async function verifyKeyboardClosePath(browser, port, width, theme) {
   }
 }
 
+async function readKeyboardFocus(page) {
+  return page.evaluate(() => {
+    const round = (value) => Math.round(value * 100) / 100;
+    const el = document.activeElement;
+    const strip = document.querySelector('[role="tablist"][aria-label="右侧面板标签"]');
+    const scroller = strip?.firstElementChild;
+    const scrollerRect = scroller?.getBoundingClientRect();
+    const group = el?.closest?.("[data-tab-id]");
+    const close = group?.querySelector('button[aria-label^="关闭"]');
+    const rect = el?.getBoundingClientRect();
+    const groupRect = group?.getBoundingClientRect();
+    const closeRect = close?.getBoundingClientRect();
+    const style = el ? getComputedStyle(el) : null;
+    const within = (box) => Boolean(box && scrollerRect)
+      && box.left >= scrollerRect.left - 0.5 && box.right <= scrollerRect.right + 0.5;
+    const hitClose = close && closeRect
+      ? document.elementFromPoint(closeRect.left + closeRect.width / 2, closeRect.top + closeRect.height / 2)
+      : null;
+    return {
+      tag: el?.tagName ?? null,
+      role: el?.getAttribute("role") ?? null,
+      text: (el?.textContent ?? "").trim(),
+      ariaLabel: el?.getAttribute("aria-label") ?? null,
+      focusVisible: el?.matches?.(":focus-visible") ?? false,
+      outlineStyle: style?.outlineStyle ?? null,
+      visible: within(rect),
+      groupVisible: within(groupRect),
+      scrollLeft: scroller?.scrollLeft ?? null,
+      activeTabId: strip?.querySelector('[role="tab"][aria-selected="true"]')?.closest("[data-tab-id]")?.dataset.tabId ?? null,
+      close: close && closeRect ? {
+        width: round(closeRect.width),
+        height: round(closeRect.height),
+        visible: within(closeRect),
+        opacity: getComputedStyle(close).opacity,
+        pointerEvents: getComputedStyle(close).pointerEvents,
+        hit: Boolean(hitClose && (close === hitClose || close.contains(hitClose))),
+      } : null,
+    };
+  });
+}
+
+async function verifyKeyboardFocusScroll(browser, port, width, theme) {
+  const label = `${width}/${theme}/focus-scroll`;
+  const { context, page, strip, errors } = await openSpace(browser, port, width, theme, true);
+  try {
+    // Reproduce the reported path with a real mouse click on 动态, then real Tab presses (no hover/locator pre-scroll).
+    const dynamicBox = await strip.getByRole("tab", { name: "动态" }).boundingBox();
+    await page.mouse.click(dynamicBox.x + dynamicBox.width / 2, dynamicBox.y + dynamicBox.height / 2);
+    await page.waitForFunction(() => document.activeElement?.textContent === "动态");
+    await page.waitForTimeout(80);
+
+    // Tab 1: 动态 close button.
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭 动态");
+    await page.waitForTimeout(220);
+    const tab1 = await readKeyboardFocus(page);
+    assert.equal(tab1.close.opacity, "1", `${label}/Tab1: close 动态 opacity`);
+    assert.equal(tab1.focusVisible, true, `${label}/Tab1: close 动态 focus-visible`);
+    assert.notEqual(tab1.outlineStyle, "none", `${label}/Tab1: close 动态 outline missing`);
+    assert.equal(tab1.visible, true, `${label}/Tab1: close 动态 clipped`);
+    assert.equal(tab1.close.hit, true, `${label}/Tab1: close 动态 hit target`);
+    assert.equal(tab1.activeTabId, "activity", `${label}/Tab1: Tab changed active tab`);
+
+    // Tab 2: 统计 label — must scroll the whole item in and reveal both title/focus ring and its 16px close button.
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => {
+      const active = document.activeElement;
+      const stats = document.querySelector('[data-tab-id="stats"] [role="tab"]');
+      return active === stats && active?.matches(":focus-visible");
+    });
+    await page.waitForTimeout(220);
+    const tab2 = await readKeyboardFocus(page);
+    assert.equal(tab2.role, "tab", `${label}/Tab2: expected tab label`);
+    assert.equal(tab2.text, "统计", `${label}/Tab2: expected 统计 label`);
+    assert.equal(tab2.focusVisible, true, `${label}/Tab2: label focus-visible`);
+    assert.notEqual(tab2.outlineStyle, "none", `${label}/Tab2: label outline missing`);
+    assert.equal(tab2.visible, true, `${label}/Tab2: label clipped after Tab focus (scrollLeft ${tab2.scrollLeft})`);
+    assert.equal(tab2.groupVisible, true, `${label}/Tab2: whole tab group should be scrolled into view`);
+    assert.equal(tab2.close.width, 16, `${label}/Tab2: close width`);
+    assert.equal(tab2.close.height, 16, `${label}/Tab2: close height`);
+    assert.equal(tab2.close.visible, true, `${label}/Tab2: close not visible beside focused label`);
+    assert.equal(tab2.close.opacity, "1", `${label}/Tab2: close not shown beside focused label`);
+    assert.equal(tab2.close.pointerEvents, "auto", `${label}/Tab2: close not clickable beside focused label`);
+    assert.equal(tab2.close.hit, true, `${label}/Tab2: close center hit`);
+    assert.equal(tab2.activeTabId, "activity", `${label}/Tab2: Tab changed active tab`);
+
+    // Tab 3: 统计 close button remains visible, reachable and focus-visible.
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭 统计" && document.activeElement?.matches(":focus-visible"));
+    await page.waitForTimeout(220);
+    const tab3 = await readKeyboardFocus(page);
+    assert.equal(tab3.ariaLabel, "关闭 统计", `${label}/Tab3: expected close 统计`);
+    assert.equal(tab3.focusVisible, true, `${label}/Tab3: close focus-visible`);
+    assert.notEqual(tab3.outlineStyle, "none", `${label}/Tab3: close outline missing`);
+    assert.equal(tab3.visible, true, `${label}/Tab3: close clipped`);
+    assert.equal(tab3.close.opacity, "1", `${label}/Tab3: close opacity`);
+    assert.equal(tab3.close.hit, true, `${label}/Tab3: close center hit`);
+    assert.equal(tab3.activeTabId, "activity", `${label}/Tab3: Tab changed active tab`);
+
+    // Shift+Tab back to 统计 label, then move to the far end and Shift+Tab in reverse to a clipped earlier title.
+    await page.keyboard.press("Shift+Tab");
+    await page.waitForFunction(() => document.activeElement === document.querySelector('[data-tab-id="stats"] [role="tab"]') && document.activeElement?.matches(":focus-visible"));
+    const reverseStats = await readKeyboardFocus(page);
+    assert.equal(reverseStats.visible, true, `${label}/Shift+Tab: 统计 label clipped`);
+    assert.equal(reverseStats.close.visible, true, `${label}/Shift+Tab: 统计 close hidden`);
+    assert.equal(reverseStats.close.opacity, "1", `${label}/Shift+Tab: 统计 close hidden`);
+    assert.equal(reverseStats.activeTabId, "activity", `${label}/Shift+Tab: selection changed`);
+
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭 指令");
+    let reverseMember = null;
+    let reachedMember = false;
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press("Shift+Tab");
+      await page.waitForTimeout(50);
+      const focus = await readKeyboardFocus(page);
+      if (focus.role === "tab" && focus.text === "成员") {
+        reachedMember = true;
+        break;
+      }
+    }
+    assert.ok(reachedMember, `${label}/Shift+Tab: could not reach 成员 title in reverse`);
+    await page.waitForTimeout(220);
+    reverseMember = await readKeyboardFocus(page);
+    assert.equal(reverseMember.focusVisible, true, `${label}/Shift+Tab: 成员 label focus-visible`);
+    assert.notEqual(reverseMember.outlineStyle, "none", `${label}/Shift+Tab: 成员 outline missing`);
+    assert.equal(reverseMember.visible, true, `${label}/Shift+Tab: 成员 label clipped in reverse (scrollLeft ${reverseMember.scrollLeft})`);
+    assert.equal(reverseMember.groupVisible, true, `${label}/Shift+Tab: 成员 group clipped in reverse`);
+    assert.equal(reverseMember.close.width, 16, `${label}/Shift+Tab: 成员 close width`);
+    assert.equal(reverseMember.close.visible, true, `${label}/Shift+Tab: 成员 close clipped in reverse`);
+    assert.equal(reverseMember.close.opacity, "1", `${label}/Shift+Tab: 成员 close hidden in reverse`);
+    assert.equal(reverseMember.close.pointerEvents, "auto", `${label}/Shift+Tab: 成员 close disabled in reverse`);
+    assert.equal(reverseMember.activeTabId, "activity", `${label}/Shift+Tab: selection changed in reverse`);
+    assert.deepEqual(errors, [], `${label}: page errors`);
+    console.log(`PASS ${label}: Tabs 1-3 keep title/focus and 16px close visible; Shift+Tab restores 统计 and scrolls 成员 in`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function verifyOrdinaryRightPanel(browser, port) {
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1, locale: "zh-CN", colorScheme: "light" });
   await context.addInitScript(() => {
@@ -668,6 +810,8 @@ try {
   for (const theme of THEMES) await run(`320/${theme}/clip`, () => verifyCoordinateAndScrollClip(browser, port, theme));
   // Main-strip keyboard close path stays reachable.
   for (const theme of THEMES) for (const width of [320, 390]) await run(`${width}/${theme}/keyboard-close`, () => verifyKeyboardClosePath(browser, port, width, theme));
+  // Real Tab / Shift+Tab focus scrolling for floating tabs (including the 320px 4px-visible 统计 case).
+  for (const theme of THEMES) for (const width of [320, 390]) await run(`${width}/${theme}/focus-scroll`, () => verifyKeyboardFocusScroll(browser, port, width, theme));
   // Shared component side effects on the ordinary non-floating right panel.
   await run("ordinary-right-panel", () => verifyOrdinaryRightPanel(browser, port));
 } finally {

@@ -43,7 +43,7 @@
 #### 组件级回归与预览页
 
 - 组件预览页在 `apps/desktop/src/renderer/test/fixtures/*-preview.html`（开发服务器直接打开，`?theme=dark` 切深色），只调用组件，不走 IPC；它们是代表场景，不能签收产品入口。
-- 真实 Chromium 布局回归：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）、`test:member-settings-layout`（成员设置弹窗配置区，长文件名和长插件名必须在值列里折行、不撑出弹窗，标签单行且两行的值对齐，折行后的 chip 随文字变高）、`test:space-panel-tab-layout`（Space 右栏标签：320/386/387/388/390/472/473/530/640px 与浅深主题、看板蓝点有无下，390px 六标签完整可见且无溢出菜单，紧凑/常规布局文字和蓝点距 16×16 关闭按钮 4/6px，裁剪标题不残留可点关闭叉，悬停/键盘/点击与右侧「+」/折叠按钮稳定；另查普通右栏不受影响）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
+- 真实 Chromium 布局回归：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）、`test:member-settings-layout`（成员设置弹窗配置区，长文件名和长插件名必须在值列里折行、不撑出弹窗，标签单行且两行的值对齐，折行后的 chip 随文字变高）、`test:space-panel-tab-layout`（Space 右栏标签：320/386/387/388/390/472/473/480/530/640px 与浅深主题、看板蓝点有无下，390px 六标签完整可见且无溢出菜单，紧凑/常规布局文字和蓝点距 16×16 关闭按钮 4/6px，裁剪标题不残留可点关闭叉，真实 Tab/Shift+Tab 聚焦浮动标签文字或关闭按钮时先滚入整项，悬停/键盘/点击与右侧「+」/折叠按钮稳定；另查普通右栏不受影响）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
 - 长会话滚动回归：`pnpm --filter @actspace/desktop test:conversation-scroll`，在 `?mock=long-session` 里查滚动位移、入场动画有没有残留、滚动锚定、分批挂回与收回、贴底跟随、选中文字时不收回、切会话回来逐帧贴底。
 - 小控件的边界回归：`pnpm --filter @actspace/desktop test:control-bounds`，查模型菜单 Options 面板不出窗口、侧栏工作区行折叠按钮和会话行的可点区域、`Switch` 关闭态描边的对比度。
 
