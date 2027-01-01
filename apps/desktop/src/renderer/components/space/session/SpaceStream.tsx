@@ -3,6 +3,7 @@ import type { SpaceMessageFlow } from "@actspace/shared";
 import { renderMessageList } from "../../conversation/render-message";
 import { TurnActions } from "../../conversation/TurnActions";
 import { TurnPrompt } from "../../conversation/TurnView";
+import { ToolShimmerMode } from "../../messages/ToolLogShimmer";
 import { PlainBashRowContext } from "../../messages/BashRunBlock";
 import { ReplyStreamingContext, WritingReplyContext } from "../../messages/reply-streaming-context";
 import { ToolActivityGroup } from "../../messages/ToolActivityGroup";
@@ -19,6 +20,7 @@ import { TaskCard } from "../blocks/TaskCard";
 import { TimeDivider } from "../blocks/TimeDivider";
 import { TrafficRow } from "../blocks/TrafficRow";
 import { COORD_TAB, type TabKey } from "../model/space-selectors";
+import { ActivitySummary, useStepShimmer } from "./RunningTail";
 import { useOpen } from "./open-state";
 import type { FlatItem, TrafficItem, ViewItem } from "./space-timeline";
 import type { useSpaceOpeners } from "./use-space-openers";
@@ -44,7 +46,12 @@ type MessageItem = Extract<FlatItem, { kind: "process" | "block" }>;
 /** 一条过程行或单独的块。按消息比，没变的行在流式时不重画。 */
 const MessageRow = memo(function MessageRow({ item, context }: { item: MessageItem; context: StreamContext }) {
   const { openSubagent, openReadFile, openWorkspaceFile } = context.openers;
-  return renderMessageList([item.message], openSubagent, !item.active, openReadFile, openWorkspaceFile);
+  const shimmer = useStepShimmer(item.active && "status" in item.message && item.message.status === "running" ? item.key : null);
+  return (
+    <ToolShimmerMode.Provider value={shimmer}>
+      {renderMessageList([item.message], openSubagent, !item.active, openReadFile, openWorkspaceFile)}
+    </ToolShimmerMode.Provider>
+  );
 }, (previous, next) => previous.context.openers === next.context.openers && previous.item === next.item);
 
 /** 一串挨着的过程行和单独的块：放在同一个 `message-flow` 里，行距和普通会话一样。 */
@@ -88,13 +95,17 @@ function Report({ item, context }: { item: Extract<FlatItem, { kind: "report" }>
 /** 过程收起行：「均衡」里连续的几步，或成员一轮结束后的「过程 · N 步 · X」。 */
 function Group({ item, context }: { item: Extract<ViewItem, { kind: "process-group" | "worked" }>; context: StreamContext }) {
   const [open, toggle] = useOpen(item.key);
+  const label = item.kind === "process-group" ? item.label || "过程" : undefined;
+  const summary = !open && label && item.items[0]?.kind === "process" && item.items[0].active
+    ? <ActivitySummary items={item.items} text={label} />
+    : label;
   return (
     <ToolActivityGroup
       running={false}
       quietChevron
       open={open}
       onToggle={toggle}
-      {...(item.kind === "worked" ? { durationMs: item.durationMs, steps: item.steps } : { label: item.label || undefined })}
+      {...(item.kind === "worked" ? { durationMs: item.durationMs, steps: item.steps } : { label: summary })}
     >
       {open ? <StreamItems items={item.items} context={context} /> : null}
     </ToolActivityGroup>
@@ -142,6 +153,7 @@ function renderItem(item: Exclude<Item, MessageItem>, context: StreamContext): R
       return (
         <FoldLine
           foldKey={item.key}
+          items={item.items}
           summary={item.summary}
           spaceId={spaceId}
           unsent={item.unsent.length > 0 ? <div className="flex flex-col gap-2">{item.unsent.map(traffic)}</div> : null}

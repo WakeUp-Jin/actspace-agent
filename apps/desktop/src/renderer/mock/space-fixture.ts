@@ -580,7 +580,7 @@ function seedRelease(clock: MockClock, store: MockSpaceStore): MockSpace {
     hostId: MOCK_SERVER_HOSTS.ev2, joinedMinutesAgo: 80, session: { title: "发布验收", user: "跑一遍发布前的验收，结果写进库里。", reply: "验收脚本跑完了，报告在 reports/acceptance-1210.md。" },
   });
   addRemoteMember(clock, store, space, { hostId: MOCK_SERVER_HOSTS.ev, joinedMinutesAgo: 80, mode: "hand" });
-  // 协调 Agent 正在运行：最后一行是「正在运行」。
+  // 协调 Agent 等待模型，末尾显示「思考中…」。
   const coordinator = space.record.coordinator.sessionId;
   const coordinatorRecord = clock.db.sessions.get(coordinator);
   if (coordinatorRecord) {

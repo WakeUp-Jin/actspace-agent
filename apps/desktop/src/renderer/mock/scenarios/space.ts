@@ -1,7 +1,9 @@
 import type { MockClock } from "../clock";
 import type { MockHandlers } from "../handlers";
 import { seedSpaceDeliverables } from "../space-deliverables-fixture";
-import { seedSpaceDemo } from "../space-fixture";
+import { requireSession, sessionProjection } from "../mock-db";
+import { flowWriter } from "../space-flow-fixture";
+import { MOCK_SPACE_IDS, seedSpaceDemo } from "../space-fixture";
 import { spaceEvolutionHandlers } from "../space-evolution-fixture";
 
 /**
@@ -19,5 +21,41 @@ export function spaceScenario(clock: MockClock): MockHandlers {
   const search = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const store = seedSpaceDemo(clock, { pushes: search.get("pushes") !== "off", unknownCost: search.get("unknownCost") === "on" });
   if (search.get("deliverables") === "on") seedSpaceDeliverables(clock.db, store);
-  return { harnessEvolution: spaceEvolutionHandlers() as MockHandlers["harnessEvolution"] };
+  const handlers = { harnessEvolution: spaceEvolutionHandlers() as MockHandlers["harnessEvolution"] };
+  const activity = search.get("activity");
+  const sessionId = store.spaces.get(MOCK_SPACE_IDS.release)?.record.coordinator.sessionId;
+  if (!sessionId || (activity !== "search" && activity !== "read" && activity !== "command")) return handlers;
+
+  // 只在打开「发布验收」后启动，停在指定步骤，方便反复展开和收起。
+  const run = flowWriter(clock.db, requireSession(clock.db, sessionId));
+  run.user(0, "检查标题组件的测试。");
+  let started = false;
+  return {
+    ...handlers,
+    sessions: {
+      getProjectionSnapshot: async (request) => {
+        if (request.sessionId === sessionId && !started) {
+          started = true;
+          clock.schedule(() => playActivity(clock, sessionId, run.runId, activity), 300);
+        }
+        return sessionProjection(requireSession(clock.db, request.sessionId));
+      },
+    },
+  };
+}
+
+function playActivity(clock: MockClock, sessionId: string, agentRunId: string, activity: "search" | "read" | "command") {
+  const base = { sessionId, agentRunId, turnId: `${agentRunId}:turn`, llmCallId: `${agentRunId}:call` };
+  clock.emit("agentStream", { type: "agent_run_started", sessionId, agentRunId });
+  const steps = [
+    { name: "grep", preview: { kind: "grep", pattern: "标题组件", displayText: "搜索 标题组件" } },
+    { name: "read_file", preview: { kind: "read", filePath: "TitleBar.tsx", displayText: "读取 TitleBar.tsx" } },
+    { name: "bash", preview: { kind: "bash", command: "pnpm test", commandPreview: "pnpm test", title: "运行测试", status: "running" } },
+  ] as const;
+  for (const { name, preview } of steps) {
+    const tool = { ...base, toolCallId: `${agentRunId}:${name}`, toolName: name, preview };
+    clock.emit("agentStream", { type: "tool_started", ...tool, argsPreview: JSON.stringify(preview) });
+    if (name === "bash" || activity === "search" || (name === "read_file" && activity === "read")) break;
+    clock.emit("agentStream", { type: "tool_finished", ...tool, resultEventId: `${tool.toolCallId}:result`, isError: false });
+  }
 }

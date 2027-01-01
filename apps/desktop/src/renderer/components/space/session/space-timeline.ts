@@ -77,7 +77,7 @@ function isStandalone(message: MessageBlock): boolean {
   return "status" in message && message.status === "pending";
 }
 
-/** 后台命令的通知在 Space 里不单独画；模型等待提示由尾部的「正在运行」代替。 */
+/** 后台命令的通知在 Space 里不单独画；模型等待提示由尾部的「思考中…」代替。 */
 function isHidden(message: MessageBlock): boolean {
   if (message.kind === "status") return message.id === "model-wait" || message.id.endsWith(":model-wait");
   if (message.kind === "background_notice") return message.taskKind === "bash" || message.taskKind === "pwsh";
@@ -88,6 +88,9 @@ export type TurnEntries = {
   readonly turn: ConversationTurn;
   readonly active: boolean;
   readonly items: readonly TurnItem[];
+  /** 最后一个仍在运行的步骤，或正在写的正文在 items 中的位置。-1 表示等待模型。 */
+  readonly activityIndex: number;
+  readonly pendingDecision: boolean;
   /** 这一轮里可能由 Space 行代替的工具条目。 */
   readonly tools: readonly ProcessItem[];
 };
@@ -152,6 +155,8 @@ export function turnEntries(turn: ConversationTurn, { active, coordinator, timeO
   // 汇报来自工具结果，本身没有用量和分叉点：沿用这一轮模型回复的。
   const model = turn.messages.findLast((message): message is AssistantMessageBlock => message.kind === "assistant");
   const origin = { ...(model?.turnId ? { turnId: model.turnId } : {}), ...(model?.usage ? { usage: model.usage } : {}) };
+  let activityIndex = -1;
+  let pendingDecision = false;
   for (const [index, message] of turn.messages.entries()) {
     // 有提问的轮次，待办清单挂在提问卡片下面。
     if (isHidden(message) || (message.kind === "todo" && turn.user)) continue;
@@ -162,12 +167,20 @@ export function turnEntries(turn: ConversationTurn, { active, coordinator, timeO
     const report: AssistantMessageBlock | null = isReportCall(message)
       ? { kind: "assistant", id: message.id, renderKey: key, content: message.space?.text ?? "", createdAt: message.createdAt, ...(message.runId ? { runId: message.runId } : {}), ...origin }
       : message.kind === "assistant" && fallback.has(message) ? message : null;
+    const writing = active && message === lastMessage && message.kind === "assistant" && message.stopReason !== "stop";
+    if (writing) activityIndex = items.length;
     if (report) {
       items.push({ ...base, kind: "report", message: report, turn, active, writing: active && message === lastMessage && report.stopReason !== "stop", last: false, tail: false });
     } else if (isStandalone(message)) {
+      if (active && "status" in message && message.status === "pending") pendingDecision = true;
       items.push({ ...base, kind: "block", message, active });
     } else {
       const item: ProcessItem = { ...base, kind: "process", message, active, ...(index >= closing && isSpoken(message) ? { closing: true as const } : {}) };
+      // 并行时只选最后一个前台动作。派发卡和后台任务有自己的状态。
+      if (active && "status" in message && message.status === "running" && message.kind !== "agent"
+        && !(message.kind === "bash" && message.background) && !(message.kind === "tool" && message.subagentLink)) {
+        activityIndex = items.length;
+      }
       items.push(item);
       if (message.kind === "tool" && message.space) tools.push(item);
     }
@@ -183,7 +196,7 @@ export function turnEntries(turn: ConversationTurn, { active, coordinator, timeO
       break;
     }
   }
-  return { turn, active, items, tools };
+  return { turn, active, items, tools, activityIndex, pendingDecision };
 }
 
 function sameTurn(before: ConversationTurn, after: ConversationTurn): boolean {

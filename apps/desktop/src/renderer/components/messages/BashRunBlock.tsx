@@ -18,7 +18,7 @@ import {
 } from "./ApprovalParts";
 import { ScriptSourceBlock, scriptFileName, scriptSummary } from "./ScriptSourceBlock";
 import { getShellCommandHeads, type ShellTokenKind, tokenizeShellCommand } from "./shell-highlight";
-import { ToolLogShimmer } from "./ToolLogShimmer";
+import { ToolLogShimmer, ToolShimmerMode } from "./ToolLogShimmer";
 import { getToolLogRunningTextAttrs, TOOL_LOG_LINE_TEXT_RUNNING_CLASS } from "./toolLogStyles";
 
 type BashMessage = Extract<MessageBlock, { kind: "bash" }>;
@@ -206,6 +206,9 @@ function BashExecutionBlock({
   const isActive = message.status === "running";
   const openBackgroundTask = useContext(BackgroundTaskLinkContext);
   const plain = useContext(PlainBashRowContext);
+  const continuous = useContext(ToolShimmerMode) === "continuous";
+  const label = continuous ? `正在运行 ${target}` : summary;
+  const commandTitle = script?.source !== undefined ? message.command : target;
   const backgroundTaskId = message.background ? message.backgroundTaskId : undefined;
   // 标签可点时不能嵌在展开按钮里，挪到按钮后面并排。
   const backgroundLink =
@@ -232,18 +235,17 @@ function BashExecutionBlock({
     >
       {isActive ? (
         <span
-          className={cn(BASH_RUN_SUMMARY_CLASS, TOOL_LOG_LINE_TEXT_RUNNING_CLASS)}
-          {...getToolLogRunningTextAttrs(summary)}
+          className={cn(continuous ? "min-w-0 truncate" : BASH_RUN_SUMMARY_CLASS, TOOL_LOG_LINE_TEXT_RUNNING_CLASS)}
+          title={continuous ? commandTitle : undefined}
+          {...getToolLogRunningTextAttrs(label)}
         >
-          {summary}
-          <ToolLogShimmer text={summary} />
+          {label}
+          <ToolLogShimmer text={label} />
         </span>
       ) : (
         <span className={BASH_RUN_SUMMARY_CLASS}>{summary}</span>
       )}
-      <span className={BASH_COMMAND_PREVIEW_CLASS} title={script?.source !== undefined ? message.command : target}>
-        {target}
-      </span>
+      {continuous && isActive ? null : <span className={BASH_COMMAND_PREVIEW_CLASS} title={commandTitle}>{target}</span>}
       <span className={BASH_RUN_TRAILING_CLASS}>
         {plain ? null : <EnvironmentBadge sandboxed={message.sandboxed} notExecuted={message.notExecuted} status={message.status} />}
         {message.background && !backgroundLink && !plain ? <BackgroundTag /> : null}

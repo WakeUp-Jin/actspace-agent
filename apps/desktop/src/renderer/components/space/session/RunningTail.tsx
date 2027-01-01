@@ -1,27 +1,40 @@
-import { memo, useEffect, useState } from "react";
-import { formatDurationZh } from "@actspace/shared";
-import { ToolLogShimmer } from "../../messages/ToolLogShimmer";
-import { getToolLogRunningTextAttrs, TOOL_LOG_LINE_TEXT_RUNNING_CLASS } from "../../messages/toolLogStyles";
+import { createContext, useContext } from "react";
+import { ToolLogShimmer, ToolShimmerMode } from "../../messages/ToolLogShimmer";
+import { TOOL_LOG_LINE_TEXT_RUNNING_CLASS } from "../../messages/toolLogStyles";
+import { cn } from "../../ui/cn";
+import type { FlatItem } from "./space-timeline";
 
-const TEXT = "正在运行";
+// 只有运行中的行和收起的摘要需要知道当前动作，切换动作不重画历史消息。
+export const CurrentActivity = createContext<string | null>(null);
 
-/** 当前标签的 Agent 自己在运行时的最后一行：「正在运行」和这次运行的用时（front-space-消息流收敛.md 6.3）。 */
-export const RunningTail = memo(function RunningTail({ startedAt }: { startedAt: string | undefined }) {
-  const [mounted] = useState(() => Date.now());
-  const [now, setNow] = useState(mounted);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const parsed = startedAt ? Date.parse(startedAt) : Number.NaN;
-  const seconds = Math.max(0, Math.floor((now - (Number.isFinite(parsed) ? parsed : mounted)) / 1000));
+const Inactive = createContext<string | null>(null);
+
+// 已完成的行不订阅活动变化。保留同一个 Provider，命令从运行切到完成时不会丢掉展开状态。
+export function useStepShimmer(runningKey: string | null) {
+  const current = useContext(runningKey ? CurrentActivity : Inactive);
+  return current && current === runningKey ? "continuous" : "off";
+}
+
+function ActivityText({ text }: { text: string }) {
   return (
-    <div className="flex items-center gap-2 px-[var(--conversation-text-inset)] text-act-sm leading-5 text-text-faint" role="status" data-running-tail>
-      <span className={TOOL_LOG_LINE_TEXT_RUNNING_CLASS} {...getToolLogRunningTextAttrs(TEXT)}>
-        {TEXT}
-        <ToolLogShimmer text={TEXT} />
+    <ToolShimmerMode.Provider value="continuous">
+      <span className={cn(TOOL_LOG_LINE_TEXT_RUNNING_CLASS, "truncate align-bottom")}>
+        {text}
+        <ToolLogShimmer text={text} />
       </span>
-      <span className="tabular-nums" aria-hidden="true">{formatDurationZh(seconds)}</span>
+    </ToolShimmerMode.Provider>
+  );
+}
+
+export function ActivitySummary({ items, text }: { items: readonly FlatItem[]; text: string }) {
+  const current = useContext(CurrentActivity);
+  return current && items.some((item) => item.key === current) ? <ActivityText text={text} /> : text;
+}
+
+export function RunningTail() {
+  return (
+    <div className="flex items-center px-[var(--conversation-text-inset)] text-act-sm leading-5 text-text-faint" role="status" data-running-tail>
+      <ActivityText text="思考中…" />
     </div>
   );
-});
+}

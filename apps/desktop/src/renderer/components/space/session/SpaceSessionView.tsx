@@ -27,7 +27,7 @@ import { openAttachmentPreview } from "../../conversation/open-attachment-previe
 import { spaceRightPanel } from "../model/space-right-panel";
 import { BREAKOUT_CLASS, NOTE_CLASS, SCROLL_CLASS, STACK_CLASS } from "./session-styles";
 import { createOpenStore, OpenStoreContext } from "./open-state";
-import { RunningTail } from "./RunningTail";
+import { CurrentActivity, RunningTail } from "./RunningTail";
 import { StreamItems, type StreamContext } from "./SpaceStream";
 import { buildStream, buildTurnEntries, EMPTY_STABLE, eventItems, locateEvent, matchSpaceTools, stableMessages, topLevelKey, type TrafficItem, type TurnCache, type ViewItem } from "./space-timeline";
 import { sameList, sameMap, useSameValue } from "./use-same-value";
@@ -100,7 +100,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const events = useMemo(() => conversationEvents(spaceEvents, tabKey, mailLinks), [spaceEvents, tabKey, mailLinks]);
   const isCoordinator = tabKey === COORD_TAB;
   const mode = useSpaceMessageFlow();
-  const { timeOf, startedAt } = useBlockTimes(sessionRecord, live);
+  const timeOf = useBlockTimes(sessionRecord, live);
   const lastTurnId = turns.at(-1)?.id ?? null;
   const turnCache = useRef<TurnCache>(new Map());
   const entries = useMemo(() => {
@@ -149,7 +149,8 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   // 页面挂载、刷新、重连（连接状态变化）、或这个会话刚进入「等你决定」时，按会话取回仍在等的审批：
   // 否则只剩持久化的「运行中」，看不到可以答复的卡。取回的卡来自 Host 当前的待答列表，答过的不会回来。
   const restoreApprovals = runtime.restoreApprovals;
-  const awaitingDecision = (tabKey === COORD_TAB ? detail?.coordinator.status : info?.member?.status) === "awaiting-decision";
+  const ownStatus = isCoordinator ? detail?.coordinator.status : info?.member?.status;
+  const awaitingDecision = ownStatus === "awaiting-decision";
   const memberConnection = info?.member?.remote?.connection;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在这几个条件变化时取回
   useEffect(() => {
@@ -221,9 +222,11 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     () => ({ spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, received: receivedBodies, sent: sentBodies, retryReply }),
     [spaceId, tabKey, sessionId, workspaceRoot, mode, lastTurnId, receivedBodies, sentBodies, retryReply],
   );
-  // 尾部只看当前标签这个 Agent 自己。
-  const ownStatus = isCoordinator ? detail?.coordinator.status : info?.member?.status;
-  const running = ownStatus === "working" || (live.isStreaming && ownStatus !== "awaiting-decision");
+  const current = lastTurnId ? entries.get(lastTurnId) : undefined;
+  const running = (ownStatus === "working" || live.isStreaming) && !awaitingDecision && !live.isAborting && !current?.pendingDecision;
+  const step = current?.items[current.activityIndex];
+  const hidden = step?.kind === "process" && (matches.replaced.has(step) || (isCoordinator && mode === "balanced" && step.closing));
+  const activity = running && !hidden ? step?.key ?? null : null;
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-surface" aria-label={`${info?.name ?? "对话"}的对话`}>
@@ -256,8 +259,10 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
               ) : (
                 <OpenStoreContext.Provider value={openStore}>
                   <div ref={streamRef} className="flex min-w-0 flex-col gap-2">
-                    <SessionStream context={streamContext} items={mounted} />
-                    {running ? <RunningTail startedAt={startedAt} /> : null}
+                    <CurrentActivity.Provider value={activity}>
+                      <SessionStream context={streamContext} items={mounted} />
+                    </CurrentActivity.Provider>
+                    {running && !activity ? <RunningTail /> : null}
                   </div>
                 </OpenStoreContext.Provider>
               )}
