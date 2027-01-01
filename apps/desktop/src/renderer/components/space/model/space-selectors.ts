@@ -305,11 +305,21 @@ export function conversationEvents(events: readonly SpaceEvent[], tab: TabKey, l
   return events.filter((event) => MEMBER_TYPES.has(event.type) && event.involves.includes(tab) && !links.has(event.key) && (event.type !== "board" || event.task === null));
 }
 
-/** 动态面板的行：不含提议和留下卡（它们是对话里的待办，不是「发生的事」）。 */
-export function feedEvents(events: readonly SpaceEvent[], filter: ReadonlySet<TabKey>): SpaceEvent[] {
-  const all = events.filter((event) => event.type !== "keep" && event.type !== "proposal");
-  if (filter.size === 0) return all;
-  return all.filter((event) => event.involves.some((key) => filter.has(key)));
+/** 两人之间有明确方向的记录。加入、全员通知和审批提醒即使恰好涉及两人也不是双方往来。 */
+function isDirectExchange(event: SpaceEvent): boolean {
+  if (event.type === "dispatch" || (event.type === "board" && event.task)) return true;
+  return (event.type === "mail" || event.type === "result") && event.entry.to.length === 1;
+}
+
+/** 只反转动态的副本，对话仍使用 buildEvents 的升序。 */
+export function feedEvents(events: readonly SpaceEvent[], filter: ReadonlySet<TabKey>, oldest?: string): SpaceEvent[] {
+  return events.filter((event) => {
+    if (oldest && event.at < oldest && !("entry" in event)) return false;
+    if (event.type === "keep" || event.type === "proposal") return false;
+    if (!filter.size) return true;
+    if (filter.size === 1) return event.involves.some((key) => filter.has(key));
+    return isDirectExchange(event) && event.involves.length === 2 && event.involves.every((key) => filter.has(key));
+  }).reverse();
 }
 
 // ---------- 提议摘要、订阅查找 ----------

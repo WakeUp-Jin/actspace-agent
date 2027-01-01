@@ -76,7 +76,7 @@ export function SpaceRightPanel({ spaceId, compact = false }: { spaceId: string;
   const sessionKind = active === "context" || active === "subagents" || active === "files" ? active : null;
   let body;
   if (preview && sessionId) body = <SpacePreview tab={preview} />;
-  else if (active === "activity") body = <div className={SCROLL_CLASS}><ActivityPanel spaceId={spaceId} tabKey={tabKey} compact={compact} /></div>;
+  else if (active === "activity") body = <ActivityPanel key={`${spaceId}:${tabKey}`} spaceId={spaceId} tabKey={tabKey} compact={compact} />;
   else if (active === "board") body = <div className={SCROLL_CLASS}><BoardPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "members") body = <div className={SCROLL_CLASS}><MembersPanel spaceId={spaceId} tabKey={tabKey} compact={compact} /></div>;
   else if (active === "library") body = <div className={SCROLL_CLASS}><LibraryPanel spaceId={spaceId} tabKey={tabKey} /></div>;

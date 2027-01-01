@@ -51,6 +51,33 @@ describe("buildEvents / feedEvents", () => {
   });
   const events = buildEvents(model);
 
+  it("动态逆序，不改变对话共享的升序事件，同一时间的顺序稳定", () => {
+    const ordered = events.map((event) => event.key);
+    const feed = feedEvents(events, new Set());
+    expect(feed.map((event) => event.key)).toEqual([...ordered].reverse());
+    expect(events.map((event) => event.key)).toEqual(ordered);
+    expect(feedEvents(events, new Set())).toEqual(feed);
+  });
+
+  it("选两人只看直接往来，保留双向的派活和进展，排除加入、通知和面向用户的提醒", () => {
+    const pair = feedEvents(events, new Set(["fe", COORD_TAB]));
+    expect(pair.map((event) => event.type).sort()).toEqual(["board", "dispatch", "mail", "result"]);
+    expect(feedEvents(events, new Set([COORD_TAB, "be"]))).toEqual([]);
+    expect(feedEvents(events, new Set(["fe", "be"]))).toEqual([]);
+  });
+
+  it("同一人收发和群发都命中，双人排除含第三位收件人或外部收件人的消息", () => {
+    const entries = [
+      makeEntry({ kind: "agent", from: agent("be"), to: [agent("fe")] }),
+      makeEntry({ kind: "agent", from: agent("fe"), to: [agent("be")] }),
+      makeEntry({ kind: "agent", from: agent("fe"), to: [agent("be"), agent("qa")] }),
+      makeEntry({ kind: "agent", from: agent("fe"), to: [agent("be"), USER] }),
+    ];
+    const timeline = buildEvents(makeModel({ detail, messages: ready(entries) }));
+    expect(feedEvents(timeline, new Set(["be"])).filter((e) => e.type === "mail")).toHaveLength(4);
+    expect(feedEvents(timeline, new Set(["fe", "be"])).map((e) => e.key)).toEqual(entries.slice(0, 2).reverse().map((entry) => `msg:${entry.id}`));
+  });
+
   it("合并消息、看板、加入，按类型分好", () => {
     const types = events.map((e) => e.type);
     expect(types.filter((t) => t === "mail")).toHaveLength(1);
@@ -117,6 +144,7 @@ describe("feed 小函数", () => {
     expect(filterNames([COORD_TAB, "fe", "ghost"], detail)).toBe("协调 Agent、前端、已删除的 Agent");
     expect(toggleFilterKey(["a"], "b")).toEqual(["a", "b"]);
     expect(toggleFilterKey(["a", "b"], "a")).toEqual(["b"]);
+    expect(toggleFilterKey(["a", "b"], "c")).toEqual(["c"]);
   });
 
   it("沿用没变的事件对象", () => {

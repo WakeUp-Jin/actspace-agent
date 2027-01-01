@@ -122,15 +122,27 @@ export function feedClick(event: SpaceEvent, detail: SpaceDetail): FeedClick {
   return { kind: "tab", tab, messageKey: event.key };
 }
 
-/** 「只看和 {名} 有关的」里的名字；已不在的 Agent 写「已删除的 Agent」。 */
+/** 当前筛选的完整名字；已不在的 Agent 写「已删除的 Agent」。 */
 export function filterNames(filter: readonly TabKey[], detail: SpaceDetail): string {
   return filter
     .map((key) => partyName(resolveParty(detail, key === COORD_TAB ? COORDINATOR : { kind: "agent", agentId: key })))
     .join("、");
 }
 
-export const toggleFilterKey = (filter: readonly TabKey[], key: TabKey): TabKey[] =>
-  filter.includes(key) ? filter.filter((item) => item !== key) : [...filter, key];
+export function toggleFilterKey(filter: readonly TabKey[], key: TabKey): TabKey[] {
+  if (filter.includes(key)) return filter.filter((item) => item !== key);
+  return filter.length >= 2 ? [key] : [...filter, key];
+}
+
+const NO_STAGES: ReadonlyMap<string, ReplyStage> = new Map();
+
+/** 搜索范围与动态行一致，只在输入关键词后匹配，按完整参与者名字查找。 */
+export function matchesFeedQuery(event: SpaceEvent, detail: SpaceDetail, query: string): boolean {
+  const line = feedLine(event, NO_STAGES);
+  if (!line) return false;
+  const names = [line.from, ...(line.toAll ? [] : line.to)].map((party) => partyName(resolveParty(detail, party)));
+  return [line.text, line.taskId, line.tag?.label, line.toAll ? "全部" : "", ...names].some((text) => text?.toLowerCase().includes(query));
+}
 
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
