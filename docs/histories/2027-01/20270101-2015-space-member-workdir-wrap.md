@@ -260,3 +260,22 @@
 - `docs/FRONTEND_VERIFICATION.md`
 - `docs/releases/feature-release-notes.md`
 - `docs/histories/2027-01/20270101-2015-space-member-workdir-wrap.md`
+
+## [2027-01-01 23:43] | 修复 PR #311 的双空格路径换行回归测试
+
+### 用户诉求
+
+修复 PR #311 的 CI 失败，交由用户合并。
+
+### 原因与改动
+
+Linux Chrome 在 600px 窗口下把原双空格路径排成一行，文字宽约 281px，触发了要求多行的断言。复用分支工作区中已准备的修复，给样例补两级目录，并检查预期路径确实含有连续空格。保留原来的换行宽度、末级目录、选区和剪贴板断言。产品代码和 CI 配置均未改动。
+
+### 验证与未覆盖
+
+本机 Chrome 的 `test:member-settings-layout` 通过。双空格路径在浅色和深色主题下均为 600px 两行、480px 四行、360px 六行，1200px 保持一行。行数仅记录本机结果。Linux 实际排版由 PR 的浏览器回归检查验证，本次未另跑原生 Electron 验收。
+
+### 涉及文件
+
+- `apps/desktop/scripts/test-member-settings-layout.mjs`
+- `docs/FRONTEND_VERIFICATION.md`
