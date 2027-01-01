@@ -212,3 +212,51 @@
 - `docs/FRONTEND_VERIFICATION.md`
 - `docs/releases/feature-release-notes.md`
 - `docs/histories/2027-01/20270101-2015-space-member-workdir-wrap.md`
+
+## [2027-01-01 22:55] | T69 返工：用首选宽度替代强制最小宽度，修正极窄局部溢出与短值多占行
+
+### 🤖 Execution Context
+
+- **Agent ID**: `actspace.main` 子成员（前端开发）
+- **Base Model**: `deepseek-flash`
+- **Runtime**: ActSpace Agent（Space 成员任务 T69，#311 返工）
+
+### 📥 User Query
+
+> T67/T68 证实 T66 的强制 `min-w-24` 引入两项回归：① 实际 `?mock=space` 的 `agt_doc`（含留下/设置）在 336 CSS px（480 DIP 放大等效）整行可用宽 77px、340/354 为 81/95px 时，96px 最小宽导致 meta/row 局部横溢 19/15/1px；② 短值 `/tmp/app`、默认文案、`/srv/app` 在 480/491 等宽度被 96px 撑宽 meta，模型行被挤到下一行（页头 +21px），产品 400 短路径也被迫另起行。要求 96px 只做长路径换行首选宽度，整行时按可用宽度收缩，短值不预占 96px；优先简单 CSS 内在尺寸方案，不按 JS 量宽/字符数分支；保留 360 Linux 字宽 43.34 原场景、95/97px 边界、复制/前后缀/末级目录与按钮行为，先补失败回归，覆盖含滚动槽等效窄容器与短值模型同行，更新文档/history 后本地追加提交。
+
+### 🛠 Changes Overview
+
+**Scope:** `apps/desktop`（`WorkDirMeta`、真实 Chrome 布局回归、单测类名契约）、`docs`
+
+**Key Actions:**
+
+- **首选宽度与整行收缩（`WorkDirMeta.tsx`）**：路径 `<b>` 由 `min-w-24 flex-1` 改为 `min-w-16 max-w-full grow shrink basis-[calc-size(auto,min(size,96px))]`。`flex-basis` 取内容宽度与 96px 的较小值作为首选宽度：长路径在同行剩余空间不足 96px 时换到下一行，并在独占行内按可用宽度收缩；短路径/默认文案按内容（最低保持旧 64px）排布，不再预占 96px；`max-w-full` 防止极窄行溢出。
+- **回归补强（`test-member-settings-layout.mjs`）**：
+  - 固定矩阵新增 `meta`/`row` 局部无横溢校验；`local-short`、`local-default` 在 480/600/1200 断言模型行仍与工作目录同行（按矩形垂直重叠与相对位置判断，不硬编码行高）。
+  - 新增含 `scrollbar-gutter: stable` 等效容器场景：336/340/354px 长路径校验局部 meta/row/path/文字边界、独占行且按整行宽收缩、无按钮/模型遮挡、复制准确；491px 短路径与默认文案、400px 短路径校验与标签/模型同行及无局部溢出。
+  - 既有 360 Linux 字宽模拟、95/97px 独立边界、完整文本/Selection/剪贴板与末级目录断言全部保留。
+- **单测与文档**：`space-member-header.test.tsx` 类名断言更新为 `min-w-16`/`max-w-full` 等新契约；同步 `front-space-V1-界面规范.md`、`FRONTEND_VERIFICATION.md`、`feature-release-notes.md`。
+
+### 🧠 Design Intent (Why)
+
+- T66 把 96px 放进 `min-width` 后，换行阈值与最小布局宽度被绑在一起：短路径被撑到 96px 挤掉模型，极窄行（可用 77px）又无法收缩而局部越界。改用 `flex-basis: calc-size(auto, min(size, 96px))` 把 96px 仅作为长路径的弹性首选宽度，`min-width` 回到旧的 64px 并允许收缩；换行仍由独立同行可用空间与 96px 判定，短路径内容不足 96px 时按内容宽度参与布局，避免无谓多占一行。
+- 未使用 JS 量宽、字符数分支或平台特判；全部断言基于真实 DOM 矩形与独立几何，不硬编码字体行高。
+
+### Unverified & Leftovers（未验证与遗留）
+
+- **红测**：`tmp/t69/t69-red-layout.log` 在 01509fe4c 上失败于 `local-short/480/light` 模型被挤到下一行；`tmp/t69/t69-red-gutter.log` 失败于 `gutter-long-336/light` meta 局部横溢（scrollWidth 114 / clientWidth 95，即 19px）；`tmp/t69/t69-negative-truncate-style.log` 旧截断负对照仍失败于 `path scrolls horizontally`。
+- **修复后浏览器**：`logs/t69-layout.log` 默认字体完整布局矩阵 PASS（含 95/97 边界、gutter 336/340/354 长路径与 491/400 短值/默认）；`tmp/t69/t69-linux-sim.log` 模拟 Linux 字宽（43.34px）浅深色完整矩阵 PASS；`tmp/t69/t69-product.log` / `tmp/t69/t69-product.json` 实际 `?mock=space` 实测 336/340/354 meta/row 局部溢出 0、路径宽=行宽（77/81/95）、无越界/遮挡，491/495/500/505 短 `/srv/app` 页头 99.39、模型 y=114 同行，400 短路径保持同行，复制一致。
+- **工程检查**：`space-member-header` 等 4 文件 70 项单测通过（`logs/t69-related-tests.log`）；`lint`、`typecheck`、`check:guard-data`、`check:docs`、`check:current-docs`、`check-notes`、`npm run ci` 通过（`logs/t69-*.log`）；`pnpm test:changed` 19/19 通过，3 分 17 秒（`logs/t69-test-changed.log`）。
+- **限制**：真实 Linux CI / Electron / 真实 Linux 剪贴板复制未在本机重跑；`calc-size()` 依赖 Chromium 129+（本仓库 Electron 45 与本次 Chrome 验证通过，其他非 Chromium 浏览器未测）；独立复验待验收执行。
+- **遗留**：无阻塞性遗留。极窄 336/340px 下末级 `checkout-web` 因整行仅 77/81px 仍按字符断行（物理宽度不足），354px 起可完整保留；既有断言与 360/480/600/1200 场景均未弱化。
+
+### 📁 Files Modified
+
+- `apps/desktop/src/renderer/components/space/session/WorkDirMeta.tsx`
+- `apps/desktop/scripts/test-member-settings-layout.mjs`
+- `apps/desktop/src/renderer/test/space-member-header.test.tsx`
+- `docs/design-docs/多智能体协作/front-space-V1-界面规范.md`
+- `docs/FRONTEND_VERIFICATION.md`
+- `docs/releases/feature-release-notes.md`
+- `docs/histories/2027-01/20270101-2015-space-member-workdir-wrap.md`

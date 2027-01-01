@@ -132,7 +132,7 @@ describe("成员头部的完整工作目录", () => {
     await act(async () => {});
 
     const path = await findWorkDir("/Users/example/projects/alpha-web/packages/checkout");
-    expect(path).toHaveClass("min-w-24", "flex-1", "font-medium", "text-text-muted", "[overflow-wrap:anywhere]");
+    expect(path).toHaveClass("min-w-16", "max-w-full", "font-medium", "text-text-muted", "[overflow-wrap:anywhere]");
     const meta = path.closest("[data-member-workdir]");
     expect(meta).not.toBeNull();
     expect(meta).not.toHaveClass("truncate");
@@ -310,7 +310,7 @@ describe("成员头部的完整工作目录", () => {
     view.rerender(<MemberHeader spaceId={SPACE_ID} member={withDir} />);
     await act(async () => {});
     await findWorkDir(serverWorkDir);
-    expect(workDirPath()).toHaveClass("min-w-24", "flex-1", "font-medium", "text-text-muted", "[overflow-wrap:anywhere]");
+    expect(workDirPath()).toHaveClass("min-w-16", "max-w-full", "font-medium", "text-text-muted", "[overflow-wrap:anywhere]");
     expect(screen.getByText("工作目录 ·")).toHaveClass("shrink-0", "whitespace-nowrap");
   });
 });

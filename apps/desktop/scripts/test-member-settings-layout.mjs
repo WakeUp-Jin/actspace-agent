@@ -36,6 +36,7 @@ const sessionWorkspaceRoot = params.get("sessionWorkspaceRoot") || undefined;
 const workDir = params.get("workDir") || undefined;
 const worktreePath = params.get("worktree") || undefined;
 const sessionWorkspaceResolved = params.get("sessionResolved") !== "false";
+const gutter = params.get("gutter") === "1";
 const agentId = server ? MOCK_REMOTE_IDS.ev2 : "agt_fe";
 const member = {
   agentId, sessionId: server ? "" : "ses_fixture", addedBy: "coordinator", location: server ? "server" : "local",
@@ -57,7 +58,7 @@ installBridge(handle.bridge);
 function Fixture() {
   return React.createElement(TooltipProvider, null,
     React.createElement("div", { style: { minHeight: "100vh", background: "var(--act-color-surface)" } },
-      React.createElement("div", { style: { width: "100%", maxWidth: "880px", margin: "0 auto" } },
+      React.createElement("div", { style: { width: "100%", maxWidth: "880px", margin: "0 auto", maxHeight: gutter ? "100vh" : undefined, overflowY: gutter ? "auto" : undefined, scrollbarGutter: gutter ? "stable" : undefined } },
         React.createElement(MemberHeader, { spaceId: "spc_checkout", member, sessionWorkspaceRoot, sessionWorkspaceResolved }))));
 }
 createRoot(document.getElementById("root")).render(React.createElement(Fixture));`;
@@ -203,8 +204,8 @@ function assertLayout(label, layout, item) {
 
 const basePath = "/Users/example/Desktop/code-project/side-project/actspace-agent/packages/space/space/src/test";
 const headerCases = [
-  { name: "local-short", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionWorkspaceRoot: "/tmp/app", expected: "/tmp/app", lines: 1 },
-  { name: "local-default", mode: "local", expected: "默认工作区", lines: 1 },
+  { name: "local-short", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionWorkspaceRoot: "/tmp/app", expected: "/tmp/app", lines: 1, modelSameLineAt: [480, 600, 1200] },
+  { name: "local-default", mode: "local", expected: "默认工作区", lines: 1, modelSameLineAt: [480, 600, 1200] },
   { name: "local-session-root-no-space", mode: "local", sessionWorkspaceRoot: "/Users/example/independent", expected: "/Users/example/independent", lines: 1 },
   { name: "local-worktree-loading", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", worktree: "~/.actspace/worktrees/te/checkout-web", sessionResolved: false, expected: "~/.actspace/worktrees/te/checkout-web", wrappedAt: [480] },
   { name: "local-loading-no-shared-root", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionResolved: false, expected: null, hiddenPath: "/Users/example/projects/shared-alpha" },
@@ -297,6 +298,7 @@ function readMemberHeaderLayout() {
     document: { clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth },
     header: header ? { ...rectOf(header), text: header.textContent ?? "", clientWidth: header.clientWidth, scrollWidth: header.scrollWidth, clientHeight: header.clientHeight, scrollHeight: header.scrollHeight } : null,
     meta: meta ? { ...rectOf(meta), clientWidth: meta.clientWidth, scrollWidth: meta.scrollWidth, clientHeight: meta.clientHeight, scrollHeight: meta.scrollHeight } : null,
+    row: labelRow ? { ...rectOf(labelRow), clientWidth: labelRow.clientWidth, scrollWidth: labelRow.scrollWidth } : null,
     path: path ? { text: path.textContent, rangeText, selectionText, rect: rectOf(path), clientWidth: path.clientWidth, scrollWidth: path.scrollWidth, clientHeight: path.clientHeight, scrollHeight: path.scrollHeight, lines: lineBoxes(path) } : null,
     label: label ? { text: label.textContent, rect: rectOf(label), lines: label.lines ?? lineBoxes(label) } : null,
     inline,
@@ -382,6 +384,8 @@ function assertMemberHeaderLayout(label, layout, item, width) {
     return;
   }
   assert.ok(layout.meta && layout.path && layout.label && layout.icon, `${label}: missing workdir parts: ${JSON.stringify(layout)}`);
+  assert.ok(layout.meta.scrollWidth <= layout.meta.clientWidth + 0.5, `${label}: workdir meta overflows horizontally: ${JSON.stringify(layout.meta)}`);
+  if (layout.row) assert.ok(layout.row.scrollWidth <= layout.row.clientWidth + 0.5, `${label}: workdir row overflows horizontally: ${JSON.stringify(layout.row)}`);
   assert.equal(layout.path.text, item.expected, `${label}: workdir text changed`);
   assert.equal(layout.path.rangeText, item.expected, `${label}: selected workdir text changed`);
   assert.equal(layout.path.selectionText, item.expected, `${label}: real selection text changed: ${JSON.stringify(layout.path.selectionText)}`);
@@ -432,7 +436,13 @@ function assertMemberHeaderLayout(label, layout, item, width) {
     assert.ok(!intersects(layout.meta, layout.model), `${label}: workdir overlaps model row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
     assert.ok(layout.model.left >= layout.header.left && layout.model.right <= layout.header.right + 0.5, `${label}: model row escapes header: ${JSON.stringify(layout.model)}`);
   }
-  console.log(`${label}: lines=${layout.path.lines.length}, path=${Math.round(layout.path.rect.width)}x${Math.round(layout.path.rect.height)}, header=${Math.round(layout.header.height)}, pathLefts=${layout.path.lines.map((line) => Math.round(line.left)).join("/")}`);
+  if (item.modelSameLineAt?.includes(width)) {
+    assert.ok(layout.model, `${label}: model row missing`);
+    const modelSharesMetaRow = layout.model.top < layout.meta.bottom - 0.5 && layout.model.bottom > layout.meta.top + 0.5;
+    assert.ok(modelSharesMetaRow, `${label}: model wrapped away from workdir row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
+    assert.ok(layout.model.left >= layout.meta.right - 0.5, `${label}: model not placed after workdir row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
+  }
+  console.log(`${label}: lines=${layout.path.lines.length}, path=${Math.round(layout.path.rect.width)}x${Math.round(layout.path.rect.height)}, header=${Math.round(layout.header.height)}, meta=${Math.round(layout.meta.width)}, pathLefts=${layout.path.lines.map((line) => Math.round(line.left)).join("/")}`);
 }
 
 let browser;
@@ -509,6 +519,73 @@ try {
       assert.equal(copyText, boundaryPath, `${label}: copied workdir text changed: ${JSON.stringify(copyText)}`);
       console.log(`${label}: available=${layout.inline.available.toFixed(2)}px min=${MIN_PATH_WIDTH}px ${ownLine ? "own-line" : "same-line"} lines=${layout.path.lines.length}`);
     }
+    await page.close();
+  }
+  // Product-equivalent scrollbar-gutter and narrow containers: check local meta/row/path/text bounds,
+  // and ensure short/default paths stay beside the model instead of reserving the 96px long-path threshold.
+  const gutterPath = `${basePath}/fixtures/checkout-web`;
+  const gutterCases = [
+    { name: "gutter-long-336", width: 336, path: gutterPath, expected: gutterPath, long: true, keepLastSegment: false },
+    { name: "gutter-long-340", width: 340, path: gutterPath, expected: gutterPath, long: true, keepLastSegment: false },
+    { name: "gutter-long-354", width: 354, path: gutterPath, expected: gutterPath, long: true, keepLastSegment: true },
+    { name: "gutter-short-491", width: 491, path: "/srv/app", expected: "/srv/app", modelSameLine: true },
+    { name: "gutter-short-400", width: 400, path: "/srv/app", expected: "/srv/app", sameLineWithLabel: true },
+    { name: "gutter-default-491", width: 491, path: undefined, expected: "默认工作区", modelSameLine: true },
+  ];
+  for (const theme of ["light", "dark"]) for (const item of gutterCases) {
+    const page = await browser.newPage({ viewport: { width: item.width, height: 700 } });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const params = new URLSearchParams({ theme, mode: "local", pushes: "off", gutter: "1" });
+    if (item.path !== undefined) {
+      params.set("spaceWorkDir", item.path);
+      params.set("sessionWorkspaceRoot", item.path);
+    }
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__member-header-layout?${params}`);
+    await page.waitForFunction((expected) => {
+      const header = document.querySelector('header[aria-label$="的信息"]');
+      const path = header?.querySelector("[data-member-workdir-path]");
+      return Boolean(header && path && path.textContent === expected);
+    }, item.expected, { timeout: 15000 });
+    const layout = await page.evaluate(readMemberHeaderLayout);
+    const label = `member-header-gutter/${item.name}/${theme}`;
+    assert.ok(layout.header && layout.meta && layout.row && layout.path && layout.label && layout.inline, `${label}: missing parts: ${JSON.stringify(layout)}`);
+    assert.ok(layout.header.scrollWidth <= layout.header.clientWidth + 1, `${label}: header overflows horizontally: ${JSON.stringify(layout.header)}`);
+    assert.ok(layout.document.scrollWidth <= layout.document.clientWidth + 1, `${label}: page overflows horizontally: ${JSON.stringify(layout.document)}`);
+    assert.ok(layout.meta.scrollWidth <= layout.meta.clientWidth + 0.5, `${label}: workdir meta overflows locally: ${JSON.stringify({ meta: layout.meta, headerWidth: layout.header.width })}`);
+    assert.ok(layout.row.scrollWidth <= layout.row.clientWidth + 0.5, `${label}: workdir row overflows locally: ${JSON.stringify({ row: layout.row, headerWidth: layout.header.width })}`);
+    assert.equal(layout.path.text, item.expected, `${label}: workdir text changed`);
+    assert.equal(layout.path.rangeText, item.expected, `${label}: selected workdir text changed`);
+    assert.equal(layout.path.selectionText, item.expected, `${label}: real selection text changed: ${JSON.stringify(layout.path.selectionText)}`);
+    assert.equal(layout.path.lines.map((line) => line.text).join(""), item.expected, `${label}: workdir characters were clipped`);
+    assert.ok(layout.path.scrollWidth <= layout.path.clientWidth, `${label}: path scrolls horizontally: ${JSON.stringify(layout.path)}`);
+    assert.ok(layout.path.scrollHeight <= layout.path.clientHeight + 1, `${label}: path clips vertically: ${JSON.stringify(layout.path)}`);
+    assert.ok(layout.path.rect.left >= layout.meta.left - 0.5 && layout.path.rect.right <= layout.meta.right + 0.5, `${label}: path box escapes workdir meta: ${JSON.stringify({ path: layout.path.rect, meta: layout.meta })}`);
+    for (const line of layout.path.lines) {
+      assert.ok(line.left >= layout.meta.left - 0.5 && line.right <= layout.meta.right + 0.5, `${label}: path text escapes workdir meta: ${JSON.stringify({ line, meta: layout.meta })}`);
+      assert.ok(line.right <= layout.header.right + 0.5, `${label}: path text escapes header: ${JSON.stringify({ line, header: layout.header })}`);
+    }
+    const labelLine = layout.label.lines[0];
+    const firstLine = layout.path.lines[0];
+    if (item.long) {
+      assert.ok(layout.inline.available < MIN_PATH_WIDTH, `${label}: expected available < ${MIN_PATH_WIDTH}px, got ${layout.inline.available}px`);
+      assert.ok(firstLine.top >= labelLine.bottom - 1, `${label}: long path should take its own line when available ${layout.inline.available}px < ${MIN_PATH_WIDTH}px: ${JSON.stringify(layout.path.lines)}`);
+      assert.ok(layout.path.rect.width <= layout.row.width + 0.5, `${label}: own-line path exceeds row width: ${JSON.stringify({ path: layout.path.rect, row: layout.row })}`);
+      const tail = item.keepLastSegment ? "checkout-web" : "web";
+      assert.ok(layout.path.lines.at(-1).text.endsWith(tail), `${label}: final directory tail missing: ${JSON.stringify(layout.path.lines)}`);
+    } else if (item.sameLineWithLabel) {
+      assert.ok(Math.abs(firstLine.top - labelLine.top) <= 2, `${label}: short path should share label line: ${JSON.stringify({ label: layout.label, line: firstLine })}`);
+    }
+    if (item.modelSameLine) {
+      assert.ok(layout.model, `${label}: model row missing`);
+      const modelSharesMetaRow = layout.model.top < layout.meta.bottom - 0.5 && layout.model.bottom > layout.meta.top + 0.5;
+      assert.ok(modelSharesMetaRow, `${label}: model wrapped away from workdir row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
+      assert.ok(layout.model.left >= layout.meta.right - 0.5, `${label}: model not placed after workdir row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
+    }
+    for (const action of layout.actions) assert.ok(!intersects(layout.meta, action.rect), `${label}: workdir overlaps action ${action.label}: ${JSON.stringify({ meta: layout.meta, action })}`);
+    if (layout.model) assert.ok(!intersects(layout.meta, layout.model), `${label}: workdir overlaps model row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
+    const copyText = await copySelectedPath(page);
+    assert.equal(copyText, item.expected, `${label}: copied workdir text changed: ${JSON.stringify(copyText)}`);
+    console.log(`${label}: header=${layout.header.width}x${Math.round(layout.header.height)}, meta=${layout.meta.width}, row=${layout.row.width}, available=${layout.inline.available.toFixed(2)}, path=${layout.path.rect.width}x${layout.path.rect.height}, lines=${layout.path.lines.length}`);
     await page.close();
   }
 } finally {
