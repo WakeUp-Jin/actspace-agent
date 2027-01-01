@@ -304,6 +304,14 @@ describe("派活", () => {
     expect(card.querySelector("[data-task-detail]")).toHaveClass("text-text-faint");
     await user.click(within(card).getByRole("button"));
     expect(viewStore.getState().spaces[SPACE]?.highlight).toMatchObject({ kind: "task", id: "T1" });
+    expect(card.querySelector("[data-task-path]")).toBeNull();
+  });
+
+  it("任务在别的任务下面：「任务」卡多一行各级上级", () => {
+    const group = (id: string, title: string, parent?: string): BoardTask => ({ id, title, detail: "", status: "planned", createdAt: AT, updatedAt: AT, ...(parent ? { parent } : {}) });
+    setModel({ tasks: [group("T7", "登录改造"), group("T8", "后端", "T7"), { ...task("T1", "agt_b", "assigned"), parent: "T8" }] });
+    block(dispatch(), { tab: "agt_b" });
+    expect(document.querySelector("[data-event-key='task:T1'] [data-task-path]")).toHaveTextContent("T7 登录改造 › T8 后端");
   });
 });
 

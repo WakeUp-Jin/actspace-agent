@@ -111,6 +111,7 @@ export const BOARD_LEGEND: readonly { readonly status: BoardTaskStatus; readonly
   { status: "done", label: "完成" },
   { status: "in-progress", label: "在做" },
   { status: "assigned", label: "待开始" },
+  { status: "planned", label: "待派" },
   { status: "blocked", label: "卡住" },
   { status: "cancelled", label: "取消" },
 ];

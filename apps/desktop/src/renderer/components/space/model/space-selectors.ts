@@ -3,6 +3,7 @@ import type {
   BoardSnapshot, BoardTask, BoardTaskStatus, MemberStatus, SpaceDetail, SpaceMemberView, SpaceMessageIndexEntry, SpaceParty,
   SpaceResultOutcome, SubscriptionProposal, SubscriptionView,
 } from "@actspace/shared";
+import { boardTreeOf } from "./board-tree";
 import { memberSessionKey } from "./remote-member";
 import type { SpaceModel } from "./space-store";
 
@@ -77,7 +78,8 @@ export function pillCounts(detail: SpaceDetail): { status: MemberStatus; count: 
 // ---------- 成员一句话（规范 10.3 / 21） ----------
 
 export function memberLine(member: SpaceMemberView, board: BoardSnapshot | null): string {
-  const mine = board?.tasks.filter((task) => task.assignee === member.agentId) ?? [];
+  // 从树里按成员取，不为每个成员把整块看板过一遍。
+  const mine = board ? boardTreeOf(board.tasks).tasksOf(member.agentId) : [];
   const latestDone = [...mine].filter((task) => task.status === "done").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   switch (member.status) {
     case "halted": return "停住了，取回后恢复";
@@ -144,6 +146,8 @@ export type SpaceEvent =
   | (Base & { readonly type: "reply"; readonly entry: SpaceMessageIndexEntry })
   | (Base & { readonly type: "dispatch"; readonly task: AssignedTask })
   | (Base & { readonly type: "board"; readonly text: string; readonly task: AssignedTask | null })
+  /** 协调 Agent 一次记下的一批任务（`board_plan`）：动态里算一行。`taskId` 是这一批的第一条，点这一行时看板定位到它。 */
+  | (Base & { readonly type: "plan"; readonly count: number; readonly taskId: string })
   | (Base & { readonly type: "join"; readonly member: SpaceMemberView })
   | (Base & { readonly type: "keep"; readonly agentId: string; readonly state: KeepState })
   | (Base & { readonly type: "proposal"; readonly proposal: SubscriptionProposal });
@@ -183,14 +187,24 @@ export function buildEvents(model: SpaceModel): SpaceEvent[] {
   }
 
   if (model.board.status === "ready") {
+    const plans = new Map<number, { first: BoardTask; count: number }>();
     for (const task of model.board.value.tasks) {
+      if (task.planSeq !== undefined) {
+        const plan = plans.get(task.planSeq);
+        if (plan) plan.count += 1;
+        else plans.set(task.planSeq, { first: task, count: 1 });
+      }
       // 还没派人的任务（待派、分组）不是谁的事件。
       if (!isAssigned(task)) continue;
-      events.push({ key: `task:${task.id}`, at: task.createdAt, involves: [COORD_TAB, task.assignee], type: "dispatch", task });
+      // 计划好之后才派的、换过人的，派活的时间是派给现在这个人的时间。
+      events.push({ key: `task:${task.id}`, at: task.assignedAt ?? task.createdAt, involves: [COORD_TAB, task.assignee], type: "dispatch", task });
       if (task.updatedAt !== task.createdAt && task.status !== "assigned") {
         const note = task.note ? `：${task.note}` : "";
         events.push({ key: `task-update:${task.id}`, at: task.updatedAt, involves: [COORD_TAB, task.assignee], type: "board", text: `${task.id} ${TASK_STATUS_LABEL[task.status]}${note}`, task });
       }
+    }
+    for (const [seq, plan] of plans) {
+      events.push({ key: `plan:${seq}`, at: plan.first.createdAt, involves: [COORD_TAB], type: "plan", count: plan.count, taskId: plan.first.id });
     }
     for (const notice of model.board.value.notices) {
       const author = notice.author.kind === "coordinator" ? COORD_TAB : notice.author.agentId;
@@ -233,7 +247,7 @@ export const LEGACY_DISPATCH_MAIL_WINDOW_MS = 5_000;
 
 /**
  * 哪些信是派活时自动发的（设计规范 4.5）：信的事件 key → 任务号。
- * 新流水看 `entry.taskId`（任务要在看板里才算，否则这封信没有可合并的派活行，照常当一封信）；
+ * 新流水看 `entry.taskId`（任务要在看板里、收信人是它现在的负责人才算，否则这封信没有可合并的派活行，照常当一封信）；
  * 旧流水没有这个字段：协调 Agent 发的、收信人只有这条任务的负责人、时间在任务创建之后 5 秒内的最早一封没被认领的信。
  * 每条任务最多认领一封。工作量和事件数成正比，只在事件列表变化时算一次。
  */
@@ -251,7 +265,9 @@ export function dispatchMailLinks(events: readonly SpaceEvent[]): ReadonlyMap<st
   for (const mail of mails) {
     const taskId = mail.entry.taskId;
     if (taskId !== undefined) {
-      if (tasks.has(taskId)) { links.set(mail.key, taskId); claimed.add(taskId); }
+      // 任务换过人之后，发给前一个负责人的那封信不并进派活行：派活行现在是给新负责人的。
+      const assignee = tasks.get(taskId)?.assignee;
+      if (assignee !== undefined && mail.entry.to.some((party) => party.kind === "agent" && party.agentId === assignee)) { links.set(mail.key, taskId); claimed.add(taskId); }
     } else if (mail.entry.from.kind === "coordinator" && mail.entry.to.length === 1 && mail.entry.to[0]?.kind === "agent") {
       legacy.push(mail);
     }

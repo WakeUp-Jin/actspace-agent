@@ -225,6 +225,33 @@ function seedCheckout(clock: MockClock, store: MockSpaceStore): MockSpace {
       store.boardChange(space, { type: "task-updated", taskId: item.id, patch: { status: item.status, ...(item.note ? { note: item.note } : {}) }, task: item }, item.assignee ? worker(item.assignee) : COORDINATOR, item.updatedAt);
     }
   }
+  // 一棵任务树：协调 Agent 用 board_plan 一次记下一批（都是待派），再把其中几条派出去。
+  const planned = (id: string, title: string, parent?: string, detail = ""): BoardTask => ({
+    id, title, detail, ...(parent ? { parent } : {}), status: "planned", createdAt: ago(28), updatedAt: ago(28),
+  });
+  store.boardChange(space, { type: "tasks-planned", tasks: [
+    planned("T6", "结算页二期", undefined, "优惠券和发票两块，做完一起回归。"),
+    planned("T7", "优惠券", "T6"),
+    planned("T8", "优惠券选择弹层", "T7", "从结算页底部弹出，最多显示 5 张可用的券。"),
+    planned("T9", "优惠券接口", "T7", "按用户和订单金额返回可用的券。"),
+    planned("T10", "优惠券单测", "T7"),
+    planned("T11", "过期券的提示文案", "T7", "过期、没到使用时间、金额不够三种情况各一句。"),
+    planned("T12", "发票", "T6"),
+    planned("T13", "发票抬头表单", "T12"),
+    planned("T14", "发票接口", "T12"),
+    planned("T15", "二期回归测试", "T6"),
+  ] }, COORDINATOR, ago(28));
+  const change = (id: string, by: BoardActor, minutesAgo: number, patch: { assignee?: string; status: BoardTaskStatus; note?: string }) => {
+    const before = space.board.tasks.find((item) => item.id === id);
+    if (!before) return;
+    const at = ago(minutesAgo);
+    store.boardChange(space, { type: "task-updated", taskId: id, patch, task: { ...before, ...patch, updatedAt: at, ...(patch.assignee ? { assignedAt: at } : {}) } }, by, at);
+  };
+  change("T8", COORDINATOR, 26, { assignee: "agt_ui", status: "assigned" });
+  change("T9", COORDINATOR, 26, { assignee: "agt_be", status: "assigned" });
+  change("T11", COORDINATOR, 25, { assignee: "agt_doc", status: "assigned" });
+  change("T8", worker("agt_ui"), 18, { status: "in-progress", note: "列表画好了，正在接选中之后的回调。" });
+  change("T11", worker("agt_doc"), 12, { status: "done", note: "三句文案写进 copy.md 了。" });
   const notice = (id: string, author: BoardActor, text: string, minutesAgo: number, withdrawn = false) => {
     const created = { id, text, author, createdAt: ago(minutesAgo) };
     store.boardChange(space, { type: "notice-added", notice: created }, author, created.createdAt);

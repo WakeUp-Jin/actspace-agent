@@ -281,6 +281,40 @@ describe("conversationEvents / feedEvents", () => {
   });
 });
 
+describe("buildEvents：任务树", () => {
+  const detail = makeDetail([makeMember("fe"), makeMember("be")]);
+  const planned = (id: string, parent?: string, over: Partial<BoardTask> = {}): BoardTask => {
+    const { assignee: _assignee, ...task } = makeTask(id, "", { status: "planned", planSeq: 4, createdAt: iso(50), updatedAt: iso(50), ...(parent ? { parent } : {}), ...over });
+    return over.assignee ? { ...task, assignee: over.assignee } : task;
+  };
+  const tasks = [
+    planned("T1"),
+    planned("T2", "T1", { assignee: "fe", status: "in-progress", assignedAt: iso(40), updatedAt: iso(20), note: "做了一半" }),
+    planned("T3", "T1"),
+    planned("T4", undefined, { planSeq: 9, createdAt: iso(10), updatedAt: iso(10) }),
+    makeTask("T5", "be", { createdAt: iso(45), updatedAt: iso(45) }),
+  ];
+  const events = buildEvents(makeModel({ detail, board: { spaceId: "s", version: 9, notices: [], tasks } }));
+
+  it("一次计划记下的一批任务算一行，带条数和第一条的编号；各批分开", () => {
+    expect(events.filter((event) => event.type === "plan")).toEqual([
+      { key: "plan:4", at: iso(50), involves: [COORD_TAB], type: "plan", count: 3, taskId: "T1" },
+      { key: "plan:9", at: iso(10), involves: [COORD_TAB], type: "plan", count: 1, taskId: "T4" },
+    ]);
+  });
+
+  it("没派人的任务不出派活行；计划之后才派的，派活行排在派出去的时间", () => {
+    expect(events.filter((event) => event.type === "dispatch").map((event) => [event.key, event.at])).toEqual([["task:T5", iso(45)], ["task:T2", iso(40)]]);
+    expect(events.filter((event) => event.type === "board").map((event) => event.key)).toEqual(["task-update:T2"]);
+  });
+
+  it("计划那一行只在动态里，协调 Agent 和成员的对话里都不画", () => {
+    expect(feedEvents(events, new Set()).some((event) => event.type === "plan")).toBe(true);
+    expect(conversationEvents(events, COORD_TAB).some((event) => event.type === "plan")).toBe(false);
+    expect(conversationEvents(events, "fe").some((event) => event.type === "plan")).toBe(false);
+  });
+});
+
 describe("dispatchMailLinks / 派活自动发的信", () => {
   const detail = makeDetail([makeMember("fe"), makeMember("be")]);
   const eventsOf = (messages: SpaceMessageIndexEntry[], tasks: BoardTask[]) =>
@@ -319,6 +353,13 @@ describe("dispatchMailLinks / 派活自动发的信", () => {
     const tagged = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], at: at(3_000), taskId: "T1" });
     const links = dispatchMailLinks(eventsOf([first, tagged], [makeTask("T1", "fe")]));
     expect([...links.keys()]).toEqual([mailKey(tagged)]);
+  });
+
+  it("任务换过人：发给现在负责人的那封并进派活行，发给前一个人的照常当一封信", () => {
+    const first = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], taskId: "T1" });
+    const second = makeEntry({ kind: "agent", from: COORD, to: [agent("be")], taskId: "T1" });
+    const links = dispatchMailLinks(eventsOf([first, second], [makeTask("T1", "be", { assignedAt: iso(30) })]));
+    expect([...links.entries()]).toEqual([[mailKey(second), "T1"]]);
   });
 
   it("没有任务或没有信时是空", () => {

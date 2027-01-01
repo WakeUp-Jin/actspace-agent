@@ -84,6 +84,10 @@ describe("buildEvents / feedEvents", () => {
     expect(feedLine(events.find((e) => e.type === "reply")!, new Map())?.reply).toEqual({ state: "sent" });
     expect(feedLine(events.find((e) => e.type === "reply")!, new Map([["lost", { stage: "reply-pending" as const }]]))?.reply).toEqual({ state: "pending" });
     expect(feedLine(events.find((e) => e.type === "reply")!, new Map([["lost", { stage: "reply-failed" as const, error: "断了" }]]))?.reply).toEqual({ state: "failed", error: "断了" });
+    // 一批计划：只有协调 Agent，没有收信人；点它去看板上这一批的第一条。
+    const plan: SpaceEvent = { key: "plan:4", at: iso(1), involves: [COORD_TAB], type: "plan", count: 7, taskId: "T3" };
+    expect(feedLine(plan, new Map())).toEqual({ from: { kind: "coordinator" }, to: [], text: "计划了 7 条任务", tag: null });
+    expect(feedClick(plan, detail)).toEqual({ kind: "board", target: { kind: "task", id: "T3" } });
     const notice = feedLine(events.find((e) => e.type === "board" && !e.task)!, new Map())!;
     expect(notice.text).toBe("发了通知：通知 N1");
     expect(notice.to).toHaveLength(3);

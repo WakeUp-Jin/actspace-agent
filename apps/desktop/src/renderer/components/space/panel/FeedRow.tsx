@@ -59,6 +59,8 @@ export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, st
   const to = line.to.map((party) => resolveParty(detail, party, sourceLabel));
   const shown = to.slice(0, MAX_TO);
   const full = line.toAll ? `${partyName(from)} → 全部` : routeText(from, to);
+  // 没有收信人的行（协调 Agent 记了一批任务）：只画发信人，不画箭头。
+  const alone = !line.toAll && to.length === 0;
   const goesBoard = feedClick(event, detail).kind === "board";
   const previewMuted = line.solo || (event.type === "external" && (!event.entry.preview.trim() || event.entry.preview === "（早期记录，没有保存内容预览）"));
   return (
@@ -76,12 +78,12 @@ export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, st
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="min-w-0 truncate text-act-xxs leading-4 text-text-muted">
             {shortName(from)}
-            <span className="mx-0.5 text-text-faint">→</span>
+            {alone ? null : <span className="mx-0.5 text-text-faint">→</span>}
             {line.toAll ? "全部" : to.map(shortName).join("、")}
           </span>
           <span className="flex h-[18px] min-w-0 items-center gap-1">
             <PartyAvatar party={from} spaceAvatar={detail.space.avatar} size={18} awaiting={awaitingOf(detail, from)} />
-            <ArrowRight size={12} className="shrink-0 text-text-faint" aria-hidden="true" />
+            {alone ? null : <ArrowRight size={12} className="shrink-0 text-text-faint" aria-hidden="true" />}
             {line.toAll ? (
               <AllTile size={18} />
             ) : (

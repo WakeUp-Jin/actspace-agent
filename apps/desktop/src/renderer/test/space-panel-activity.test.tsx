@@ -59,6 +59,21 @@ describe("ActivityPanel", () => {
     expect(screen.getByText("（早期记录，没有保存内容预览）")).toHaveClass("text-text-faint");
   });
 
+  it("协调 Agent 计划了一批任务：一行，只有它自己没有箭头，点它去看板上这一批的第一条", async () => {
+    const planned = (id: string, parent?: string) => {
+      const { assignee: _assignee, ...task } = makeTask(id, "", { status: "planned", planSeq: 2, ...(parent ? { parent } : {}) });
+      return task;
+    };
+    h.model = withData({ messages: ready([]), board: ready({ spaceId: SPACE_ID, version: 2, tasks: [planned("T1"), planned("T2", "T1"), planned("T3", "T1")], notices: [] }) });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    const row = document.querySelector("[data-feed-row='plan:2']") as HTMLElement;
+    expect(row).toHaveTextContent("计划了 3 条任务");
+    expect(row).not.toHaveTextContent("→");
+    expect(rows()).toHaveLength(3); // 这一行，加两个成员加入
+    await userEvent.setup().click(row);
+    expect(selectSpaceUi(viewStore.getState(), SPACE_ID).highlight).toMatchObject({ kind: "task", id: "T1" });
+  });
+
   it("消息或看板在加载中：一行灰字，不显示空状态", () => {
     h.model = withData({ messages: { status: "loading" } });
     render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);

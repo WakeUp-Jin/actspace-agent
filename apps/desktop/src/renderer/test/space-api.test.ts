@@ -223,7 +223,13 @@ describe("space mock: ?mock=space data", () => {
   it("has the board, message flow of every kind, library, subscriptions, channels and a proposal", async () => {
     setupBridge({}, "space");
     const board = await getSpaceBoard(ids.checkout);
-    expect(board.tasks.map((t) => [t.id, t.status])).toEqual([["T1", "in-progress"], ["T2", "blocked"], ["T3", "done"], ["T4", "in-progress"], ["T5", "assigned"]]);
+    expect(board.tasks.slice(0, 5).map((t) => [t.id, t.status])).toEqual([["T1", "in-progress"], ["T2", "blocked"], ["T3", "done"], ["T4", "in-progress"], ["T5", "assigned"]]);
+    // 一棵任务树：一次计划记下十条，派出去三条，其余待派。
+    expect(board.tasks.slice(5).map((t) => [t.id, t.parent ?? "", t.status, t.assignee ?? ""])).toEqual([
+      ["T6", "", "planned", ""], ["T7", "T6", "planned", ""], ["T8", "T7", "in-progress", "agt_ui"], ["T9", "T7", "assigned", "agt_be"], ["T10", "T7", "planned", ""],
+      ["T11", "T7", "done", "agt_doc"], ["T12", "T6", "planned", ""], ["T13", "T12", "planned", ""], ["T14", "T12", "planned", ""], ["T15", "T6", "planned", ""],
+    ]);
+    expect(new Set(board.tasks.slice(5).map((t) => t.planSeq)).size).toBe(1);
     expect(board.notices.map((n) => n.id).sort()).toEqual(["N1", "N2", "N3", "N4"]);
     expect(board.notices.find((n) => n.id === "N3")?.withdrawnAt).toBeTruthy();
     const page = await listSpaceMessages(ids.checkout);
@@ -316,7 +322,7 @@ describe("space mock: ?mock=space data", () => {
     expect(detail?.spaces.map((s) => s.spaceId).sort()).toEqual([ids.checkout, ids.legacy].sort());
     expect(detail?.recentSessions.length).toBeGreaterThan(0);
     await deleteAgent("agt_te");
-    expect((await getSpaceBoard(ids.checkout)).tasks).toHaveLength(5);
+    expect((await getSpaceBoard(ids.checkout)).tasks).toHaveLength(15);
     const after = await createSpace({ name: "x" });
     expect(after.members).toEqual([]);
   });
