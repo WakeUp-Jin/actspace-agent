@@ -76,7 +76,7 @@ export type SessionTopicEvent =
   | HostResyncEvent;
 
 export const HOST_BRIDGE_EVENTS = [
-  "agentsChanged", "spacesChanged", "spaceChanged", "settingsChanged", "reviewChanged",
+  "agentsChanged", "spacesChanged", "spaceChanged", "settingsChanged",
   "harnessEvolutionChanged", "englishLearningStateChanged", "hostsChanged", "hostPairingProgress",
   "hostModelProgress", "hostHandsChanged", "hostEvent", "hostUploadProgress",
 ] as const satisfies readonly (keyof DesktopBridgeContract["events"])[];

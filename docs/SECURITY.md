@@ -64,7 +64,7 @@
 - 用外部应用打开会话附件（`sessions.openAttachment`）只限本机会话：渲染进程只传会话和产物 ID；主进程经 `artifacts.resolvePath` 定位后，把原件复制到系统临时目录下的独立子目录（文件名清洗、权限 `0600`），只打开副本。
 - 桌面主进程处理右键菜单。本机会话图片由 Host 解析受管路径后再预览和打开，工作区文件另验工作区边界。远端产物只提供显式保存，不覆盖已有文件。
 - **工作区访问入口**：[Host 工作区插件](../packages/workspace/workspace/src/plugin.ts)按操作校验目录。工作区登记和会话执行根是两套信息，隐藏条目仍可能匹配登记记录。`hidden` 不能充当撤销访问。
-  - 文件列表、读取、Git 上下文和环境查询通过 [resolveWorkspaceAccess](../packages/workspace/workspace/src/workspace-access.ts) 比较真实路径。先查 registry 和 published，再查本地会话根目录。必须匹配根本身，不能只凭父目录已登记就把子目录当成新根。Review 按来源工作区查找，必要时也能从会话执行目录解析，见[Review](design-docs/core-review-change-sources.md)。
+  - 文件列表、读取、Git 上下文和环境查询通过 [resolveWorkspaceAccess](../packages/workspace/workspace/src/workspace-access.ts) 比较真实路径。先查 registry 和 published，再查本地会话根目录。必须匹配根本身，不能只凭父目录已登记就把子目录当成新根。
   - 准备会话的来源工作区、`workspaces.resolvePath` 和分支、提交、推送等 Git 写操作须能在 registry 或 published 中解析。仅凭会话执行目录不能获得这些操作的权限。侧栏打开 IDE 由 Host 按 ID 解析，桌面 Main 再启动 Cursor。
   - 桌面新建目录时 Main 先匹配上次系统选择器选中的父目录，成功后清除本次选择。服务还会对父目录执行工作区访问检查。真实路径和应用数据目录隔离见[目录策略](../packages/workspace/workspace/src/workspace-policy.ts)。
   - root 内的路径用上面的共享实现判断包含（合法文件名 `..foo` 不算越界），再对目标或其最近的已存在祖先做 realpath，确认仍在 root 内；指向 root 外的 symlink 返回 `escapes_root`，也不会泄露外部路径是否存在。
@@ -123,7 +123,7 @@ git grep -n -I -E '(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[0-9A-Za-z]{36}|g
 - 远端会话从目标服务发布的模型中选择。桌面还可以向已配对的目标提交远程模型配置，见[远程模型设置](design-docs/agent-plugin-runtime/agent-seed-deploy-and-remote-model.md)。模型凭据和路由由目标 Host 保管。远端任务的工具与文件访问发生于 Host，本机路径不能直接用作远端附件引用。
 - 手动运行固定监听回环；服务器安装后默认的 `ws://IP:4317/rpc` 是明文，要限制允许来源和网络访问范围，配置 TLS 或走 SSH 隧道，`pair` 检测到公网地址会提示。配对码一次使用、十分钟失效，输错 5 次作废；服务端只保存配对码和设备令牌的 hash；连别的服务拿到的令牌存在发起方自己的 `secrets.json`（`remote` 前缀）。设备撤销关闭连接，不取消已接纳任务。
 - 每个 RPC、订阅发送、结果页和下载块都重新检查设备有效性。Origin 精确允许列表是浏览器入口约束，不能代替设备认证。协议版本和稳定 Host 身份在发送恢复令牌前核验。
-- 数据归属使用 `{hostId, sessionId}`；远端数据不进入本机终端、Git Review 或本机路径操作。结果访问验证会话所有权，工作区结果先做普通文件与 realpath 边界检查，再保存不可变快照。下载使用用户显式位置且不自动覆盖。
+- 数据归属使用 `{hostId, sessionId}`；远端数据不进入本机 Git 操作或本机路径操作。结果访问验证会话所有权，工作区结果先做普通文件与 realpath 边界检查，再保存不可变快照。下载使用用户显式位置且不自动覆盖。
 - 上传在确认前保存偏移和完成摘要，任务接纳前持久化绑定。断线无法证明任务失败或取消，查证时复用同一 `submissionId`。备份要包括上传目录和待核对清单，见[存储设计](design-docs/core-data-storage-design.md)第 2 节。
 - 大响应使用有界分页。CLI 通过受保护的本地管理目录访问服务。另有[控制 RPC](../packages/host/agent-host/src/control.ts)用于重启、恢复和设备管理等操作。[直接连接](../packages/host/agent-host/src/bootstrap.ts)经认证后按方法校验，指定跨服务目标的请求另受转发清单限制。配对时要核实设备信任范围，不能将管理权限理解为仅限本地命令行。
 - 远端会话窗口缓存、待确认正文和附件路径会留在客户端。断开连接、移除本地记录和在 Host 撤销设备是不同操作，移除连接不会删除 Host 会话。需要终止设备授权时，在服务端撤销并核对设备列表。

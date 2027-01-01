@@ -30,8 +30,6 @@ export type RunTargetCapabilities = {
   readonly agentPanels: Capability;
   /** 面板里要本机运行时才能做的操作：停止子 Agent / 后台命令、读后台输出、子 Agent 轨迹、在 Finder 中显示记录。Host 没有对应方法。 */
   readonly agentPanelControls: Capability;
-  /** Review 面板、改动摘要条、工作区标题栏控件。 */
-  readonly review: Capability;
   /** 本机 Agent 只收图片；远端会话的附件经 Host 上传，图片和文件都收。Chat 形态另由 Composer 放开文件。 */
   readonly attachments: { readonly images: boolean; readonly files: boolean };
 };
@@ -54,7 +52,6 @@ export function capabilitiesOf(target: RunTarget, env: { readonly gitStatus?: Wo
       workspacePanels: workspace,
       agentPanels: enabled,
       agentPanelControls: enabled,
-      review: workspace,
       attachments: { images: true, files: false },
     };
   }
@@ -66,7 +63,6 @@ export function capabilitiesOf(target: RunTarget, env: { readonly gitStatus?: Wo
     workspacePanels: off(reason),
     agentPanels: target.kind === "remote" ? enabled : off(reason),
     agentPanelControls: off(reason),
-    review: off(reason),
     attachments: target.kind === "remote" ? { images: true, files: true } : { images: false, files: false },
   };
 }

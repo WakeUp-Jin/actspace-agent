@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AppDataRoots } from "../app-paths.js";
-import type { GitRunner } from "../git/run-git.js";
+import { runGitCommand, type GitRunner } from "../git/run-git.js";
 import {
   commitAndPushWorkspaceChanges,
   commitWorkspaceChanges,
@@ -75,6 +75,74 @@ describe("workspace environment service", () => {
     expect(snapshot.locationKind).toBe("this_mac");
     expect(snapshot.git).toMatchObject({ repository: true, branch: "main", detached: false, hasHead: false });
     expect(snapshot.git.branches).toEqual([{ name: "main", current: true }]);
+  });
+
+  it("counts new files before the first commit and skips ignored files", async () => {
+    if (!gitAvailable) return;
+    const roots = await makeRoots();
+    await initRepo(roots);
+    const changes = async () => (await getWorkspaceEnvironment({}, roots)).git.changes;
+    expect(await changes()).toEqual({ hasChanges: false, additions: 0, deletions: 0 });
+    await writeFile(join(roots.workspaceRoot, ".gitignore"), "*.log\n");
+    await git(roots.workspaceRoot, ["add", ".gitignore"]);
+    await writeFile(join(roots.workspaceRoot, "debug.log"), "hidden\n");
+    await writeFile(join(roots.workspaceRoot, "new.txt"), "one\ntwo");
+    expect(await changes()).toEqual({ hasChanges: true, additions: 3, deletions: 0 });
+    await commitAll(roots);
+    expect(await changes()).toEqual({ hasChanges: false, additions: 0, deletions: 0 });
+    await writeFile(join(roots.workspaceRoot, "binary"), Buffer.from([0, 1]));
+    expect(await changes()).toEqual({ hasChanges: true, additions: 0, deletions: 0 });
+  });
+
+  it("scopes net staged, unstaged and new lines to the selected folder", async () => {
+    if (!gitAvailable) return;
+    const roots = await makeRoots();
+    await initRepo(roots);
+    const workspaceRoot = join(roots.workspaceRoot, "nested");
+    await mkdir(workspaceRoot);
+    const path = join(workspaceRoot, "tracked");
+    await writeFile(path, "old\n");
+    await commitAll(roots);
+    await writeFile(path, "staged\n");
+    await git(workspaceRoot, ["add", "tracked"]);
+    await writeFile(path, "staged\nunstaged\n");
+    await writeFile(join(workspaceRoot, "new"), "new");
+    await writeFile(join(roots.workspaceRoot, "outside"), "outside");
+    const snapshot = await getWorkspaceEnvironment({ workspaceRoot }, roots);
+    expect(snapshot.git.changes).toEqual({ hasChanges: true, additions: 3, deletions: 1 });
+    const failed = await getWorkspaceEnvironment({ workspaceRoot }, roots, async (args, options) => {
+      const result = await runGitCommand(args, options);
+      return args[0] === "diff" ? { ...result, truncated: true } : result;
+    });
+    expect(failed.git.repository).toBe(true);
+    expect(failed.git.changes).toBeUndefined();
+  });
+
+  it("recognizes a staged edit even if the working copy matches HEAD", async () => {
+    if (!gitAvailable) return;
+    const roots = await makeRoots();
+    await initRepo(roots);
+    const path = join(roots.workspaceRoot, "file");
+    await writeFile(path, "original");
+    await commitAll(roots);
+    await writeFile(path, "staged");
+    await git(roots.workspaceRoot, ["add", "file"]);
+    await writeFile(path, "original");
+    expect((await getWorkspaceEnvironment({}, roots)).git.changes)
+      .toEqual({ hasChanges: true, additions: 0, deletions: 0 });
+  });
+
+  it("counts renames once and marks oversized untracked files as partial", async () => {
+    if (!gitAvailable) return;
+    const roots = await makeRoots();
+    await initRepo(roots);
+    await writeFile(join(roots.workspaceRoot, "before"), "same\n");
+    await commitAll(roots);
+    await git(roots.workspaceRoot, ["mv", "before", "after"]);
+    await writeFile(join(roots.workspaceRoot, "large"), Buffer.alloc(2 * 1024 * 1024 + 1));
+    await writeFile(join(roots.workspaceRoot, "small"), "one\n");
+    expect((await getWorkspaceEnvironment({}, roots)).git.changes)
+      .toEqual({ hasChanges: true, partial: true, additions: 1, deletions: 0 });
   });
 
   it("reports linked Git worktrees", async () => {

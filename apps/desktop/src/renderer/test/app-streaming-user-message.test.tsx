@@ -8,7 +8,7 @@ import { recordProjectionFixture } from "./projection-fixture";
 import { projectChatSession } from "@actspace/client/sessions";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AppSettings, BootstrapState,  ReviewGetSnapshotResult,  RuntimeStreamEvent, SessionEvent, SessionListItem, SessionRecord, WorkspaceListResult } from "@actspace/shared";
+import type { AppSettings, BootstrapState, RuntimeStreamEvent, SessionEvent, SessionListItem, SessionRecord, WorkspaceListResult } from "@actspace/shared";
 import { createMessageBlocks } from "@actspace/shared";
 import { App } from "../App";
 import { ToolLogLine } from "../components/messages/ToolLogLine";
@@ -63,8 +63,6 @@ const settingsApiStub = {
   "settings.update": async () => defaultSettings,
   "providers.setKey": async () => ({ ok: true }),
   "providers.clearKey": async () => ({ ok: true }),
-  "review.getSnapshot": async () => createReviewChanges(0, 0),
-  "review.refreshSnapshot": async () => createReviewChanges(0, 0),
   "workspaces.listMarkdownFiles": async () => ({ ok: true as const, files: [], truncated: false, source: "walk" as const }),
   "workspaces.readFile": async () => ({ relativePath: "", renderKind: "text" as const, size: 0, mtimeMs: 0, content: "" }),
   "sessions.archive": async () => ({ ok: true }),
@@ -128,43 +126,6 @@ function createEmptySessionRecord(sessionId: string): SessionRecord {
     messageBlocks: [],
     contextSnapshot: null,
     contextState: null,
-  };
-}
-
-function createReviewChanges(additions: number, deletions: number): ReviewGetSnapshotResult {
-  const hasChanges = additions + deletions > 0;
-  return {
-    ok: true,
-    snapshot: {
-      id: `review-${additions}-${deletions}`,
-      generation: 1,
-      workspaceId: "ws_source",
-      workspaceRoot: "/tmp/workspace",
-      repoRoot: "/tmp/workspace",
-      selection: { kind: "uncommitted" },
-      baseline: { kind: "git-ref", label: "HEAD" },
-      target: { label: "Working tree" },
-      status: hasChanges ? "ready" : "empty",
-      files: hasChanges ? [
-        {
-          id: "src/example.ts",
-          path: "src/example.ts",
-          status: "modified",
-          additions,
-          deletions,
-          binary: false,
-          renderKind: "text",
-          source: "workingTree",
-          diffLoadStatus: "idle",
-          fingerprint: "example-fingerprint",
-        },
-      ] : [],
-      totals: { files: hasChanges ? 1 : 0, additions, deletions, changedLines: additions + deletions, estimatedChangedBytes: 0 },
-      capabilities: { canLoadFullFile: true },
-      loadPolicy: { mode: "all-files" },
-      queryOptions: { ignoreWhitespaceChanges: false },
-      generatedAt: new Date().toISOString(),
-    },
   };
 }
 
@@ -410,14 +371,14 @@ describe("App streaming user message", () => {
     expect(listPending).not.toHaveBeenCalledWith({ sessionId: "session-removed" });
   });
 
-  it("refreshes the composer review summary from workspace review state", async () => {
-    const sessionId = "session-review-summary";
+  it("does not read workspace change counts on session load or run completion", async () => {
+    const sessionId = "session-environment-idle";
     const record = createEmptySessionRecord(sessionId);
     record.meta.workspaceRoot = "/tmp/workspace";
     record.messageBlocks = [
       {
         kind: "assistant",
-        id: "assistant-review-summary",
+        id: "assistant-environment-idle",
         content: "Ready to continue.",
         createdAt: record.meta.createdAt,
       },
@@ -425,19 +386,15 @@ describe("App streaming user message", () => {
     const sessions: SessionListItem[] = [
       {
         id: sessionId,
-        title: "Review summary",
+        title: "Environment idle",
         updatedAt: record.meta.updatedAt,
         agentRunCount: 0,
         workspaceRoot: "/tmp/workspace",
       },
     ];
-    let reviewAdditions = 7;
-    let reviewDeletions = 2;
     let resolveExecution: ((value: FixtureRunResult) => void) | null =
       null;
-    // 缓存读取故意一直返回旧数字：只有强制刷新（refreshSnapshot）才会读到最新值。
-    const getReviewSnapshot = vi.fn(async () => createReviewChanges(7, 2));
-    const refreshReviewSnapshot = vi.fn(async () => createReviewChanges(reviewAdditions, reviewDeletions));
+    const getEnvironment = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
       writable: true,
@@ -455,8 +412,7 @@ describe("App streaming user message", () => {
       "sessions.pin": async () => ({ ok: true }),
       "approvals.listPending": async () => [],
       ...settingsApiStub,
-      "review.getSnapshot": getReviewSnapshot,
-      "review.refreshSnapshot": refreshReviewSnapshot,
+      "workspaces.getEnvironment": getEnvironment,
       "events.agentStream": () => () => {},
       execute: () =>
         new Promise((resolve) => {
@@ -466,25 +422,15 @@ describe("App streaming user message", () => {
 
     renderApp();
 
-    expect(await screen.findByRole("button", { name: "审查待处理变更 +7 -2" })).toHaveTextContent("Review+7-2");
-    await waitFor(() => {
-      expect(refreshReviewSnapshot).toHaveBeenCalledWith({
-        workspaceRoot: "/tmp/workspace",
-        sessionId,
-        selection: { kind: "uncommitted" },
-      });
-    });
-
     const composer = await screen.findByLabelText("消息输入框");
+    expect(getEnvironment).not.toHaveBeenCalled();
     await userEvent.type(composer, "update files");
     await userEvent.click(screen.getByLabelText("发送消息"));
 
-    reviewAdditions = 10;
-    reviewDeletions = 1;
     await act(async () => {
       resolveExecution?.({
         sessionId,
-        agentRunId: "turn-review-summary-finished",
+        agentRunId: "turn-environment-idle-finished",
         status: "completed",
         events: [],
         contextSnapshot: {
@@ -497,9 +443,8 @@ describe("App streaming user message", () => {
       });
     });
 
-    expect(await screen.findByRole("button", { name: "审查待处理变更 +10 -1" })).toHaveTextContent("Review+10-1");
-    // 本轮结束强制刷新：读的是 refreshSnapshot，不是缓存。
-    expect(refreshReviewSnapshot.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(resolveExecution).toBeDefined();
+    expect(getEnvironment).not.toHaveBeenCalled();
   });
 
   it("wires the current session hover preview through the App bridge", async () => {
@@ -1835,7 +1780,6 @@ sessionId,
         arguments: { path: "apps/desktop/src/renderer/App.tsx" },
       },
     };
-    const getReviewSnapshot = vi.fn(async () => createReviewChanges(7, 2));
 
     let streamHandler: ((event: RuntimeStreamEvent) => void) | null = null;
     let resolveExecution: ((value: FixtureRunResult) => void) | null =
@@ -1854,8 +1798,6 @@ sessionId,
       "sessions.getSubagents": async () => [{ agentId: "run-1", kind: "local", preset: "explore", description: "Explore renderer flow", status: "running", activationCount: 1, background: false, createdAt: "2026-06-03T10:00:00.000Z", activeSince: "2026-06-03T10:00:00.000Z", transcriptPath: "/tmp/run-1.md" }],
       "sessions.getSubAgentTranscript": async () => [{ ...transcriptEvent, type: "tool_result", payload: { toolCallId: "tool-read-app", status: "running", uiPreview: { kind: "read", filePath: "apps/desktop/src/renderer/App.tsx", displayText: "Read apps/desktop/src/renderer/App.tsx" } } }],
       ...settingsApiStub,
-      "review.getSnapshot": getReviewSnapshot,
-      "review.refreshSnapshot": getReviewSnapshot,
       "events.agentStream": (callback) => {
         streamHandler = callback;
         return () => {
@@ -1934,7 +1876,6 @@ sessionId: input.sessionId,
     // 单行卡片只有标题和状态；此刻在做什么在右侧「子 Agent」列表第二行。
     expect(within(card).getByText("运行中")).toBeTruthy();
     expect(within(card).queryByText("正在读取 · App.tsx")).toBeNull();
-    expect(await screen.findByRole("button", { name: "审查待处理变更 +7 -2" })).toBeInTheDocument();
 
     await userEvent.click(card);
 
@@ -1943,7 +1884,6 @@ sessionId: input.sessionId,
     expect(panel).toBeTruthy();
     expect(await within(panel).findByText("读取 apps/desktop/src/renderer/App.tsx")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: /SubAgent transcript: Explore renderer flow/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "审查待处理变更 +7 -2" })).toBeInTheDocument();
 
     await act(async () => {
       resolveExecution?.({

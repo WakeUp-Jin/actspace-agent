@@ -23,7 +23,6 @@ import type {
   WorkspaceEnvironmentSnapshot,
   WorkspaceGitMutationResult,
 } from "@actspace/shared";
-import type { ComposerReviewSummary } from "../Composer";
 import { useTranscriptSelect } from "../../session/transcript-context";
 import { jsonEqual } from "../../json-equal";
 import { formatAccelerator } from "../../shortcuts";
@@ -107,18 +106,30 @@ function collectSources(workspaceRoot: string, messages: MessageBlock[]): Source
   return [...sources.values()];
 }
 
+function ChangeSummary({ environment }: { environment: WorkspaceEnvironmentSnapshot | null }) {
+  const git = environment?.git;
+  const changes = git?.changes;
+  if (changes?.hasChanges) {
+    return (
+      <span className="flex items-center gap-1 font-medium">
+        {changes.partial ? <span className="text-act-xs text-text-muted">部分统计</span> : null}
+        <span className="text-success">+{changes.additions}</span>
+        <span className="text-danger">-{changes.deletions}</span>
+      </span>
+    );
+  }
+  const label = git?.available === false ? "本机没有可用的 Git"
+    : git?.repository === false ? "非 Git 仓库"
+    : changes ? "无变更" : "读取变更失败";
+  return <span className="text-act-xs text-text-muted">{label}</span>;
+}
+
 export function WorkspaceChromeControls({
   workspaceRoot,
   title,
-  reviewSummary,
-  onOpenReview,
-  onWorkspaceChanged,
 }: {
   workspaceRoot: string;
   title: string;
-  reviewSummary?: ComposerReviewSummary | null;
-  onOpenReview: () => void;
-  onWorkspaceChanged?: () => void;
 }) {
   const [environmentOpen, setEnvironmentOpen] = useState(false);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
@@ -181,7 +192,6 @@ export function WorkspaceChromeControls({
       if (closeMutationDialog) closeDialog();
       await loadEnvironment();
       window.dispatchEvent(new CustomEvent("actspace:workspace-git-changed", { detail: { workspaceRoot } }));
-      onWorkspaceChanged?.();
       return true;
     }
     const prefix = result.commitCreated && result.commitHash ? `已创建提交 ${result.commitHash}。` : "";
@@ -191,7 +201,6 @@ export function WorkspaceChromeControls({
     if (closeMutationDialog) closeDialog();
     await loadEnvironment();
     window.dispatchEvent(new CustomEvent("actspace:workspace-git-changed", { detail: { workspaceRoot } }));
-    onWorkspaceChanged?.();
     return false;
   };
 
@@ -224,8 +233,7 @@ export function WorkspaceChromeControls({
     }
   };
 
-  const hasChanges = reviewSummary?.status === "changes" || reviewSummary?.status === "partial";
-  const canOpenGitPanel = Boolean(environment?.git.repository && !busy);
+  const canOpenGitPanel = Boolean(environment?.git.repository && !loadingEnvironment && !busy);
 
   return (
     <div className="flex items-center gap-1 [-webkit-app-region:no-drag]">
@@ -237,9 +245,6 @@ export function WorkspaceChromeControls({
           setEnvironmentOpen(next);
           if (next) {
             setFeedback(null);
-            // Environment reads branch metadata. Change counts have a separate
-            // Review snapshot which may predate edits made outside the app.
-            onWorkspaceChanged?.();
             void loadEnvironment();
           }
         }}
@@ -260,20 +265,11 @@ export function WorkspaceChromeControls({
               <span>工作区环境</span>
               {loadingEnvironment ? <LoaderCircle size={13} className="animate-spin" aria-label="正在加载工作区环境" /> : null}
             </div>
-            <button type="button" className={ROW_CLASS} onClick={() => { onOpenReview(); setEnvironmentOpen(false); }}>
+            <div className="flex min-h-8 items-center gap-2 px-2.5 text-act-sm text-text-main">
               <GitCommitHorizontal size={15} aria-hidden="true" />
               <span className="min-w-0 flex-1">变更</span>
-              {environment?.git.available === false ? (
-                <span className="text-act-xs text-text-faint">本机没有可用的 Git</span>
-              ) : loadingEnvironment || reviewSummary?.status === "loading" ? <LoaderCircle size={13} className="animate-spin text-text-faint" aria-hidden="true" /> : reviewSummary?.status === "failed" ? (
-                <span className="text-act-xs text-text-faint">读取变更失败</span>
-              ) : hasChanges ? (
-                <span className="flex items-center gap-1 font-medium">
-                  <span className="text-success">+{reviewSummary?.additions ?? 0}</span>
-                  <span className="text-danger">-{reviewSummary?.deletions ?? 0}</span>
-                </span>
-              ) : <span className="text-act-xs text-text-faint">无变更</span>}
-            </button>
+              {loadingEnvironment ? null : <ChangeSummary environment={environment} />}
+            </div>
             <div className={ROW_CLASS} title={environment?.workspaceRoot ?? workspaceRoot}>
               <Laptop size={15} aria-hidden="true" />
               <span className="min-w-0 flex-1">{environment?.locationKind === "worktree" ? "工作树" : "本机"}</span>
@@ -368,9 +364,6 @@ export function WorkspaceChromeControls({
           state={dialog}
           title={title}
           environment={environment}
-          additions={reviewSummary?.additions ?? 0}
-          deletions={reviewSummary?.deletions ?? 0}
-          hasChanges={hasChanges}
           busy={busy}
           returnFocus={environmentToggleRef}
           onClose={closeDialog}
@@ -491,9 +484,6 @@ function GitActionDialog({
   state,
   title,
   environment,
-  additions,
-  deletions,
-  hasChanges,
   busy,
   onClose,
   onCreateBranch,
@@ -504,9 +494,6 @@ function GitActionDialog({
   state: Exclude<GitDialogState, null>;
   title: string;
   environment: WorkspaceEnvironmentSnapshot | null;
-  additions: number;
-  deletions: number;
-  hasChanges: boolean;
   busy: boolean;
   onClose: () => void;
   onCreateBranch: (branchName: string) => Promise<void>;
@@ -527,7 +514,7 @@ function GitActionDialog({
     includeUnstagedChanges,
     branchName: useNewBranch ? branchName.trim() || undefined : undefined,
   };
-  const canCommit = hasChanges && (!useNewBranch || Boolean(branchName.trim())) && !busy;
+  const canCommit = Boolean(environment?.git.changes?.hasChanges) && (!useNewBranch || Boolean(branchName.trim())) && !busy;
   const canPush = Boolean(currentBranch && !useNewBranch && !busy);
 
   return (
@@ -614,10 +601,7 @@ function GitActionDialog({
                   </div>
                 ) : null}
               </div>
-              <div className="flex items-center gap-1 text-act-sm font-medium">
-                <span className="text-success">+{additions}</span>
-                <span className="text-danger">-{deletions}</span>
-              </div>
+              <ChangeSummary environment={environment} />
             </div>
 
             <div className="grid gap-3 px-4 py-3">

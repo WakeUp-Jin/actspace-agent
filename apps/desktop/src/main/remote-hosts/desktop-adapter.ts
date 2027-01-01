@@ -296,7 +296,6 @@ export function registerFixedRendererIpc(options: Options) {
         return send(RUNTIME_FIXED_RENDERER_CHANNELS.agentsChanged, value.payload);
       case "spacesChanged": if (list) send(RUNTIME_FIXED_RENDERER_CHANNELS.spacesChanged, value.payload); return;
       case "spaceChanged": if (spaces.has(value.payload.spaceId)) send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, value.payload); return;
-      case "reviewChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.reviewChanged, value.payload);
       case "harnessEvolutionChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.harnessEvolutionChanged, value.payload);
       case "englishLearningStateChanged":
         // Settings and target changes can stop playback without a renderer stop request.

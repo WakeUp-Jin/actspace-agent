@@ -56,6 +56,8 @@ export type WorkspaceEnvironmentSnapshot = {
     branches: GitBranchItem[];
     detached: boolean;
     hasHead: boolean;
+    /** 仅打开环境菜单时读取。缺失表示无法判断，不能按干净工作树处理。 */
+    changes?: { hasChanges: boolean; additions: number; deletions: number; partial?: boolean };
     upstream?: string;
     remotes: string[];
   };

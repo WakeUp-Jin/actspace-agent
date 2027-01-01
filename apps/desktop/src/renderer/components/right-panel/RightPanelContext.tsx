@@ -38,7 +38,6 @@ export type RightPanelTab = { id: string } & (
   // 「文档」面板：只有一个 Tab（id 固定为 `docs`）。select 是「打开并选中这篇」的一次性请求，openTab 消费后不会存进 Tab；
   // line（1 起始）随 select 一起，文档读完后滚到该行并选中整行，只对 Markdown 有意义。
   | { kind: "docs"; title: string; select?: string; line?: number }
-  | { kind: "review"; title: string; workspaceRoot?: string; scope: "uncommitted"; refreshKey?: number }
   // 某一轮的改动快照（轮尾改动卡点开）；index 是要选中的文件，revision 每次点击递增，让同一 Tab 重新跳到该文件。
   | { kind: "turnReview"; title: string; changes: TurnChanges; index: number; revision: number; sessionId: string | null; workspaceRoot?: string }
   // 侧边对话：只在它的主会话下显示。继承轮数等打开时才知道的事实随 tab 带着，重新打开时由会话窗口推算。

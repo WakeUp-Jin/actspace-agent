@@ -3,7 +3,7 @@ title: "ActSpace 是什么"
 description: "ActSpace 是一个开源的桌面 Agent 应用：Agent 在你的电脑上替你干活，并按你的项目改进自己。"
 group: "getting-started"
 order: 1
-updatedAt: 2026-12-19
+updatedAt: 2027-01-01
 draft: false
 ---
 
@@ -31,7 +31,7 @@ ActSpace 是一个开源的桌面 Agent 应用。选定本地目录、连接模�
 | 选择目录、隔离代码改动、继续之前的任务 | [工作区与 Worktree](../workspaces/)、[会话管理](../sessions/) |
 | 切换模型、了解上下文和费用 | [模型选择](../model-selection/)、[上下文与压缩](../context/)、[使用统计](../usage/) |
 | 读写文件、运行测试、收集网络资料 | [文件工具](../files-and-search/)、[Bash](../bash/)、[联网工具](../web-tools/) |
-| 审阅变更、预览文件 | [代码审阅](../review/)、[文件预览](../file-preview/) |
+| 审阅变更、预览文件 | [查看改动](../review/)、[文件预览](../file-preview/) |
 | 复用工作流程、委派研究、练习英语 | [Skills](../skills/)、[子智能体](../subagents/)、[英语辅助学习](../english-learning/) |
 | 让 Agent 改进自己的工具和提示词 | [Harness 自进化](../harness-evolution/)、[让 Agent 新增工具](../harness-tools/) |
 | 管理有名字的 Agent，让几个 Agent 一起做一件事 | [Agent 名册](../agent-roster/)、[Space](../space/) |

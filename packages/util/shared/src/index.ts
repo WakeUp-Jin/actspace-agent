@@ -4,7 +4,6 @@ export * from "./session-list";
 export * from "./usage-statistics";
 export * from "./chat-attachments";
 export * from "./composer-content";
-export * from "./review";
 export {
   PROVIDER_IDS,
   PROVIDER_REGISTRY,

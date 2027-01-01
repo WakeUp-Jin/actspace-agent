@@ -25,7 +25,6 @@ const UI_PRIMITIVES_DIR = "components/ui/";
 export const LITERAL_ALLOWLIST = new Map([
   // 1–3px 的细进度条、时间轴刻度和指示点：圆角跟随元素厚度，不属于组件圆角档位。
   ["components/trajectory/TrajectoryTimeline.tsx", ["rounded-[1px]"]],
-  ["components/review/ReviewDiffCanvas.tsx", ["rounded-[2px]"]],
   ["components/ContextPopup.tsx", ["rounded-[3px]"]],
   ["components/workspace/workspaceOpenTool.tsx", ["rounded-[3px]"]],
   // 手绘 SVG 的线宽：轨迹 kind 图标对标 DSH 的 16px viewBox / 1px 线；文件类型和品牌 glyph 有自己的几何；环形图不是图标。

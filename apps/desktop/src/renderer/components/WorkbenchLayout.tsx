@@ -17,7 +17,6 @@ import { SplitView } from "./SplitView";
 import { WindowChromeBar } from "./WindowChromeBar";
 import type { SessionMainView } from "./SessionViewToggle";
 import { WorkspaceChromeControls } from "./workspace/WorkspaceChromeControls";
-import type { ComposerReviewSummary } from "./Composer";
 import { useRunTargetContext } from "../target/run-target-context";
 import type { SessionPreviewResolver } from "./SessionHoverPreview";
 import { useOptionalProjectionTarget, useProjectionSelect } from "../session";
@@ -51,8 +50,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   onArchivedSessionsChange,
   workspaces,
   getSessionPreview,
-  reviewSummary,
-  onReviewChanged,
 }: {
   sessions: SessionListItem[];
   busySessionIds?: Set<string>;
@@ -61,22 +58,18 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   onArchivedSessionsChange?: () => void;
   workspaces?: WorkspaceEntry[];
   getSessionPreview?: SessionPreviewResolver;
-  reviewSummary?: ComposerReviewSummary | null;
-  onReviewChanged?: () => void;
 }) {
   const { sessionId: activeSessionId, title, contextSnapshot, contextState, isStreaming, isSessionReady, composerFocusRequestId, onSend } = useActiveSession();
   const { composerMode, selectedModelId, defaultModelId, selectedSkills } = useComposerContext();
   const { onSelectSession, onNewSession } = useSessionActions();
   const { target, capabilities, selectedWorkspaceRoot } = useRunTargetContext();
   const executionRoot = localExecutionRoot(target, selectedWorkspaceRoot);
-  const reviewEnabled = capabilities.review.enabled;
   const workspacePanelsEnabled = capabilities.workspacePanels.enabled;
   const agentPanelsEnabled = capabilities.agentPanels.enabled;
   const {
     isOpen: isRightPanelOpen,
     openPanel: openRightPanel,
     closePanel: closeRightPanel,
-    openTab,
     activeTab: activeRightTab,
     docsExpanded,
   } = useRightPanel();
@@ -121,7 +114,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState<string | null>(null);
   const { canGoBack, canGoForward, navigateSessionHistory } = useSessionHistory(activeSessionId, onSelectSession);
-  const reviewTabRefreshCounterRef = useRef(0);
 
   useEffect(() => {
     setSessionMainView(activeSessionId ? sessionViewByIdRef.current.get(activeSessionId) ?? "chat" : "chat");
@@ -156,20 +148,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     setSessionMainView("trajectory");
     if (activeSessionId) sessionViewByIdRef.current.set(activeSessionId, "trajectory");
   }, [activeSessionId]);
-
-  const openReviewTab = useCallback(() => {
-    if (!reviewEnabled) return;
-    const refreshKey = ++reviewTabRefreshCounterRef.current;
-    openTab({
-      id: `review:${executionRoot ?? ""}`,
-      kind: "review",
-      title: "改动",
-      workspaceRoot: executionRoot,
-      scope: "uncommitted",
-      refreshKey,
-    });
-    onReviewChanged?.();
-  }, [reviewEnabled, onReviewChanged, openTab, executionRoot]);
 
   const openHostSettings = useCallback((hostId?: string) => {
     setHostEntry(hostId ?? null);
@@ -319,8 +297,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         durableSurfaceMessageCount={projectionView && projectionView.surfaceMessageCount > 0 ? projectionView.surfaceMessageCount : undefined}
         composerPhase={projectionView?.composerPhase}
         isSessionReady={effectiveIsSessionReady}
-        reviewSummary={composerMode === "chat" || !reviewEnabled ? null : reviewSummary}
-        onOpenReview={composerMode === "chat" || !reviewEnabled ? undefined : openReviewTab}
         activeView={sessionMainView}
         permissionControl={permissionControl}
         focusRequest={returnFocusRequest}
@@ -419,7 +395,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
       workspaceRoot={executionRoot}
       fileRevalidateKey={fileRevalidateKey}
       agentEditedPaths={agentEditedPaths}
-      onOpenReview={openReviewTab}
       onSendToAgent={sendToAgent}
     />
   );
@@ -460,7 +435,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         onToggleSessionView={view === "chat" ? toggleSessionMainView : undefined}
         center={space.chromeCenter}
         centerTrailing={isSpace ? space.chromeCenterTrailing : view === "chat" ? <>
-          {reviewEnabled && composerMode !== "chat" && executionRoot ? <WorkspaceChromeControls workspaceRoot={executionRoot} title={title} reviewSummary={reviewSummary} onOpenReview={openReviewTab} onWorkspaceChanged={onReviewChanged} /> : null}
+          {workspacePanelsEnabled && composerMode !== "chat" && executionRoot ? <WorkspaceChromeControls workspaceRoot={executionRoot} title={title} /> : null}
         </> : undefined}
         rightLeading={
           view === "chat" ? (
@@ -470,7 +445,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
                   developmentEnabled={composerMode !== "chat" && workspacePanelsEnabled}
                   agentPanelsEnabled={composerMode !== "chat" && agentPanelsEnabled}
                   sessionId={activeSessionId}
-                  onOpenReview={openReviewTab}
                 />
               ) : null}
             </>

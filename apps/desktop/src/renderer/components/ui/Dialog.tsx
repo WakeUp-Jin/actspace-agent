@@ -5,7 +5,7 @@ import { OpenerCapture } from "./OpenerCapture";
 
 // 模态对话框的唯一实现。行为全部来自 Radix：portal 到 body、Tab 不出对话框、Esc 只关最上层、
 // 关闭后焦点回到打开前的位置（有 DialogTrigger 时回到触发器）、背景不可交互也不滚动。
-// 外观沿用迁移前的两套：float（设置、确认框）和 raised（Review、本地更新这类卡片），不新造样式。
+// 外观沿用迁移前的两套：float（设置、确认框）和 raised（本地更新这类卡片），不新造样式。
 // 只负责外框；标题、正文、按钮的排版由调用方决定，DialogHeader / DialogFooter 只是常用的排版。
 
 export type DialogSize = "sm" | "md" | "lg" | "xl" | "full";

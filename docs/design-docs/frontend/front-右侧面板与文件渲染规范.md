@@ -7,7 +7,6 @@
 | 上下文 | [Context 面板规范](front-Context面板规范.md) |
 | 子 Agent / 后台任务 / 侧边对话 | [子 Agent、后台任务与侧边对话规范](front-子Agent与后台任务规范.md) |
 | 文档（工作区 Markdown 的树、预览、编辑、新鲜度） | [文档面板规范](front-文档面板规范.md)、[Markdown 编辑与渲染规范](front-Markdown编辑与渲染规范.md) |
-| 改动（Review） | [Review 变更来源](../core-review-change-sources.md) |
 
 右侧开关、宽度边界和中间聊天区保护规则见[工作台布局与面板交互规范](front-工作台布局与面板交互规范.md)。Space 标签里右栏是另一套外壳：有自己的一组面板「成员」「看板」「库」「动态」「统计」「指令」（默认打开，能关能加），再加这里的会话面板（上下文、子 Agent、文件），会话面板跟着当前标签的会话走，规则见[多智能体协作界面规范第 10 节](../多智能体协作/front-space-V1-界面规范.md#10-右栏)。全局的文案、状态表达、token 与组件规则见前端必读规范，这里不重复。
 
@@ -32,7 +31,7 @@ Space 的协调者和成员标签里，点交付卡片、回复里的文件名�
 - 按 Space 加成员标签各记一套，预览标签、文档选中项和未保存草稿都不串，也和普通会话的右栏互不相见。右栏收起时自动展开，窄窗口同理。
 - 找文件按当前标签那条会话：它的执行根（工作树成员是它的工作树）、它的附件、本机还是远端。
 - 实现：组件照旧调 `useRightPanel().openTab`。`components/space/session/SpaceFileScope.tsx` 把右栏、运行目标、当前会话换成这个标签的；每个标签的右栏内容在 `components/space/model/space-right-panel.ts`，不在 React 树里，切标签、离开 Space 都不丢。
-- 改动（Review）、后台任务、侧边对话在 Space 右栏没有面板，Space 里不打开。
+- 后台任务、侧边对话在 Space 右栏没有面板，Space 里不打开。
 
 ## 2. 对象启动页
 
@@ -44,7 +43,6 @@ Space 的协调者和成员标签里，点交付卡片、回复里的文件名�
 | 子 Agent | 这次对话派出的子智能体，每个做完一件事就结束 | 打开 / 聚焦 `subagents` | `agentPanelsEnabled` 开启，无会话时禁用 |
 | 后台任务 | 在后台跑的命令 | 打开 / 聚焦 `background-tasks` | `agentPanelsEnabled` 开启，无会话时禁用 |
 | MD 文档 | 工作区里的 Markdown，可预览和编辑 | 打开 / 聚焦 `docs` | 开发类 |
-| 改动 | 这次的改动 | 复用 Composer 的 Review 打开逻辑 | 开发类，需要 Review 能力 |
 | 上下文 | 上下文用了多少 | 打开 / 聚焦 `context` | 未使用外部引擎 |
 
 - 列表下方是分组「本会话的侧边对话 · 已收起」（没有就不显示）。
@@ -72,15 +70,13 @@ Tab 过多时不加可见滚动条，用三层兜底：
 | `image` | 图片渲染 | `file:<相对路径>`（带 host / workspace 时用带命名空间的形式，`workspaceFileTabId`） |
 | `text` | 读取失败等说明文字，用 `CodeRenderView` 显示 | 同上 |
 | 远端文件预览 | `text` 或 `image`，不带本地 `relativePath` | `remote-file:<sessionId>:<artifactId>` |
-| `review` | 「改动」：只查看改动，不含暂存、还原、已查看、复制 apply、创建 PR | `review:<执行根目录>`，同一 workspace 去重 |
 | `turnReview` | 轮尾改动卡点开的某一轮改动快照 | `turn-review:<sessionId>:<turnId>` |
 | `context` | 上下文面板，标题「上下文」 | `context` |
 | `subagents` / `backgroundTasks` / `sideChat` | 见子 Agent 与后台任务规范 | `subagents` / `background-tasks` / `side-chat:<sessionId>` |
 
 ## 5. 「+」新建对象菜单
 
-- 「+」在 chrome-right 的 PanelRight 折叠按钮左侧。菜单顺序与上表一致。远端会话可以单独开放子 Agent、后台任务，隐藏依赖本机开发环境的 MD 文档和改动。外部引擎隐藏侧边对话和上下文。
-- 「改动」初始范围是未提交改动。持久化的是显示偏好。范围、加载和快照失效见[Review 变更来源](../core-review-change-sources.md)。
+- 「+」在 chrome-right 的 PanelRight 折叠按钮左侧。菜单顺序与上表一致。远端会话可以单独开放子 Agent、后台任务，隐藏依赖本机开发环境的 MD 文档。外部引擎隐藏侧边对话和上下文。
 - 「+」仅在右侧面板打开时显示：它的语义是「往面板里加对象」，面板关着时没有意义；面板关闭时 chrome-right 只保留 PanelRight 按钮。
 - 菜单与折叠按钮同属 chrome-right，`-webkit-app-region: no-drag`。
 
@@ -93,8 +89,6 @@ Tab 过多时不加可见滚动条，用三层兜底：
 | `.md` / `.markdown` | 在「MD 文档」面板里读写 |
 | `.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg` | 应用内图片预览，超过 5MB 提示过大 |
 | 其他所有文件（含 HTML、代码、CSV、PDF） | 交给系统默认应用；Host 的 `readWorkspaceFile` 只返回 stat（`renderKind: "external"`），不读内容 |
-
-`review` / `diff` 进入完整 Review 工作台，不在单条消息里替代局部 diff。
 
 ### 6.1 打开路由
 
@@ -191,11 +185,8 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 
 ## 11. 边界
 
-- 「改动」依赖 Git。找不到 Git 时显示「本机没有可用的 Git。」，目录不属于仓库时显示「当前目录不是 Git 仓库。」。
 - 不做：通用工作区文件树、新建 / 删除 / 重命名、快速打开、多 root、PDF 预览；写入只限「MD 文档」面板里的 Markdown 保存。
 
-## 12. Review / Diff 展示边界
+## 12. 改动展示边界
 
-- 聊天区保留单次工具调用或编辑动作的局部 diff；Review 工作台负责跨文件、跨 scope 的完整审阅。
-- Composer、Environment 和右侧对象菜单都可以打开 Review，入口去重到同一 workspace Review 实例；完整 Review 直接渲染在右侧对象面板，聊天主区和 Composer 保持可用。
-- Review 内部的布局、范围、折行和滚动规则见 [Review 变更来源](../core-review-change-sources.md)。
+- 聊天区保留工具调用的局部 diff。从[本轮改动](front-轮尾与导航规范.md)打开对应轮次的快照。未提交的总行数见[顶部工作区环境](front-environment-and-git-actions.md)。

@@ -1,4 +1,4 @@
-import { BookOpen, Eye, GitBranch, GitFork, Layers, MessageSquare, Plus } from "lucide-react";
+import { BookOpen, Eye, GitFork, Layers, MessageSquare, Plus } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
 import { useSessionNarrowInput } from "../space/model/use-session-engine";
 import { useRightPanel } from "./RightPanelContext";
@@ -9,7 +9,6 @@ import { useOpenSideChat } from "./side-chat/use-open-side-chat";
  *
  * 放在右侧折叠按钮左侧，点开后可往右侧面板加对象：
  * - MD 文档：打开「MD 文档」面板（工作区里的 Markdown，树 + 正文，可预览和编辑）。
- * - 改动：打开当前 workspace 的 Git Review。
  * - Context：完整只读上下文视图。
  * - 侧边对话：从当前会话分出一条新对话（本机运行目标才有）。
  * - 子 Agent、后台任务：本机和远端（完整 Agent）会话都有，需要有会话。
@@ -19,13 +18,11 @@ export function RightPanelObjectMenu({
   sessionId,
   developmentEnabled = true,
   agentPanelsEnabled = false,
-  onOpenReview,
 }: {
   sessionId: string | null;
   developmentEnabled?: boolean;
   /** 子 Agent、后台任务两项；读运行目标的 `agentPanels`。 */
   agentPanelsEnabled?: boolean;
-  onOpenReview?: () => void;
 }) {
   const { openTab } = useRightPanel();
   const sideChat = useOpenSideChat(sessionId);
@@ -61,18 +58,10 @@ export function RightPanelObjectMenu({
             </>
           ) : null}
           {developmentEnabled ? (
-            <>
-              <MenuItem onSelect={() => openTab({ id: "docs", kind: "docs", title: "MD 文档" })}>
-                <BookOpen size={15} />
-                MD 文档
-              </MenuItem>
-              {onOpenReview ? (
-                <MenuItem onSelect={onOpenReview}>
-                  <GitBranch size={15} />
-                  改动
-                </MenuItem>
-              ) : null}
-            </>
+            <MenuItem onSelect={() => openTab({ id: "docs", kind: "docs", title: "MD 文档" })}>
+              <BookOpen size={15} />
+              MD 文档
+            </MenuItem>
           ) : null}
           {engine ? null : (
             <MenuItem onSelect={() => openTab({ id: "context", kind: "context", title: "上下文" })}>
