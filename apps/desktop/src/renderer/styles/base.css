@@ -215,6 +215,31 @@ svg {
   animation: tool-log-shimmer-text 1.1s ease-in-out infinite;
 }
 
+/* 两段首尾相接的遮罩让高光从右侧离开时已在左侧进入。文字反向等距移动，字形保持原位。 */
+@keyframes continuous-shimmer-window {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes continuous-shimmer-text {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tool-log-shimmer-continuous {
+    width: 200%;
+    mask-image: linear-gradient(90deg, transparent, rgb(0 0 0 / 4%) 14%, black 50%, rgb(0 0 0 / 4%) 86%, transparent);
+    mask-size: 50% 100%;
+    animation: continuous-shimmer-window 2s linear infinite;
+  }
+
+  .tool-log-shimmer-continuous::after {
+    width: 50%;
+    animation: continuous-shimmer-text 2s linear infinite;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tool-log-shimmer {
     display: none;

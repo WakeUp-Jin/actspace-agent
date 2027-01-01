@@ -22,7 +22,7 @@ const DONE_FLOW_CLASS = "message-flow flex flex-col";
 function FoldToggle({ expanded, onToggle, quiet = false, children }: { expanded: boolean; onToggle: () => void; quiet?: boolean; children: ReactNode }) {
   return (
     <button className={quiet ? `group/toggle ${TOGGLE_CLASS}` : TOGGLE_CLASS} type="button" aria-expanded={expanded} onClick={onToggle}>
-      <span>{children}</span>
+      <span className={quiet ? "min-w-0" : undefined}>{children}</span>
       {expanded ? (
         <ChevronDown size={15} aria-hidden="true" />
       ) : (
@@ -47,7 +47,7 @@ export function ToolActivityGroup({
   /** 工具调用次数；只读到半轮时不给。 */
   steps?: number;
   /** 折叠头文字；缺省是「过程 · N 步 · X」。 */
-  label?: string;
+  label?: ReactNode;
   /** 展开状态由外面管（Space 消息流要在定位时展开）；缺省自己管。 */
   open?: boolean;
   onToggle?: () => void;

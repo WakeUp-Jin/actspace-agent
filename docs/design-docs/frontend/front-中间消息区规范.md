@@ -124,7 +124,7 @@
 
 ### 工具行用词
 
-运行中和完成后用同一个动词，运行中靠扫光区分。
+运行中和完成后用同一个动词，运行中靠扫光区分。桌面端 Space 的当前动作和等待文案见 [Space 消息流 §6.3](../多智能体协作/front-space-消息流收敛.md#63-运行反馈)。
 
 | 工具 | 动词 |
 | --- | --- |
@@ -180,7 +180,7 @@
 所有工具行（含 Read、Grep、Glob、Web Search、目录、Bash、Edit / Write、图片分析与生成）running 时用统一的 text shimmer，不加额外图标或动效层。流式 Thinking 标题和等待模型的文案复用同一视觉，避免链路在工具之外静默。
 
 - 视觉：底层 `--act-color-text-faint`，扫光中心 `--act-color-text`（中性，不用 operational 绿；绿色只用于运行圆点等离散信号）。扫光限制在文字盒内，不占满整行，不进无障碍树，只在合成层移动（`ToolLogShimmer`）。颜色走主题 token，不写 `#hex`。完成态直接回到 muted，无切换动画。
-- 时序：一轮约 1.1s 自然循环；不为显示 shimmer 人为延长 running，收到 `tool_finished` 立即切完成态；流式 Thinking 仅在它是当前最后一个 segment 时 running，历史回读的 Thinking 默认 completed、不回放动画；`prefers-reduced-motion` 取消扫光，保留 faint 底字。
+- 时序：一轮约 1.1s 自然循环（桌面端 Space 的当前动作和摘要共用 2s 线性循环）；不为显示 shimmer 人为延长 running，收到 `tool_finished` 立即切完成态；流式 Thinking 仅在它是当前最后一个 segment 时 running，历史回读的 Thinking 默认 completed、不回放动画；`prefers-reduced-motion` 取消扫光，保留 faint 底字。
 - 文案：running 只显示工具名 + 主参数（`读取 package.json`、`搜索 ToolUiPreview · src`、`写入 秋日随笔.md`），不展示数值统计和折叠箭头；完成后才追加统计、条目数、chevron。
 - 工具生命周期四阶段：
   1. `dispatched`：收到首个 `tool-call-delta` 实时事件，emit `tool_call_streaming { isInitial: true }`，preview 字段可为空，用 `写入文件…` 等 fallback + shimmer。**只有首帧才在 `state.segments` 追加工具 segment**，后续帧和 `tool_started` 只覆盖 preview，使工具位置严格反映模型首次开始生成它的时机。

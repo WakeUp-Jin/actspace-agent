@@ -2,7 +2,7 @@ import type { MouseEvent, ReactNode } from "react";
 import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { deleteRowText, scopedTarget, toolFailureLabel, toolRowVerb, webSearchRowText, type DocumentReadInfo, type MessageBlock } from "@actspace/shared";
-import { ToolLogShimmer } from "./ToolLogShimmer";
+import { ToolLogShimmer, ToolShimmerMode } from "./ToolLogShimmer";
 import { PluginEditApprovalCard, PluginEditResultLine, isPluginEditResult } from "./PluginEditApproval";
 import { observeOverflow } from "./overflow-observer";
 import {
@@ -312,6 +312,7 @@ function DocumentReadLine({ message, document, className, onExpand }: { message:
 }
 
 export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSubagent }: { onExpand?: () => void; message: ToolLogMessage; className?: string; onOpenFile?: (message: Extract<MessageBlock, { kind: "read" }>) => void; onOpenSubagent?: (agentId: string) => void }) {
+  const prefix = useContext(ToolShimmerMode) === "continuous" ? "正在" : "";
   const { workspaceRoot } = useContext(MarkdownHostContext);
   if (message.kind === "tool" && (message.toolName === "computer_use" || (message.status !== "pending" && message.computerUse))) {
     return <Suspense fallback={<div className={getToolLogLineClass(undefined, className)}>操控电脑</div>}>
@@ -329,21 +330,21 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
   if (message.kind === "read" && message.document) return <DocumentReadLine message={message} document={message.document} className={className} onExpand={onExpand} />;
   if (message.kind === "read") {
     const failure = getToolFailureLabel(message.status);
-    const action = toolRowVerb("读取", message.status);
+    const action = prefix + toolRowVerb("读取", message.status);
     const text = `${action} ${message.filePath}${message.range ? ` ${message.range}` : ""}`;
     return <ResultPreviewBlock onExpand={onExpand} displayText={text} summaryContent={<ToolSummary action={action} target={message.filePath} meta={message.range} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} onOpenFile={onOpenFile ? () => onOpenFile(message) : undefined} onFileMenu={fileMenuHandler(workspaceRoot, message.filePath)} />;
   }
 
   if (message.kind === "search") {
     const failure = getToolFailureLabel(message.status);
-    const action = toolRowVerb("查找", message.status);
+    const action = prefix + toolRowVerb("查找", message.status);
     const target = scopedTarget(message.query, message.scope);
     return <ResultPreviewBlock onExpand={onExpand} displayText={`${action} ${target}`} summaryContent={<ToolSummary action={action} target={target} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
   }
 
   if (message.kind === "grep" || message.kind === "glob") {
     const failure = getToolFailureLabel(message.status);
-    const action = toolRowVerb(message.kind === "grep" ? "搜索" : "查找", message.status);
+    const action = prefix + toolRowVerb(message.kind === "grep" ? "搜索" : "查找", message.status);
     const target = scopedTarget(message.pattern, message.scope);
     if (failure || message.resultPreview?.length || onExpand) return <ResultPreviewBlock onExpand={onExpand} displayText={`${action} ${target}`} summaryContent={<ToolSummary action={action} target={target} />} detail={failure ? message.displayText : undefined} status={message.status} resultPreview={message.resultPreview} className={className} />;
     return <OverflowToolLine className={getToolLogLineClass(message.status, className)} status={message.status} text={`${action} ${target}`} />;

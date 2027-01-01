@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceMessageIndexEntry } from "@actspace/shared";
 import type { SpaceModel } from "../components/space/model/space-store";
@@ -7,7 +7,7 @@ import { viewActions, viewStore } from "../components/space/model/view-store";
 import { SpaceSessionView } from "../components/space/session/SpaceSessionView";
 import { agent, COORD, makeDetail, makeEntry, makeMember, makeModel, ready, SPACE_ID } from "./space-panel-fixtures";
 
-// 会话视图整条数据链：尾部「正在运行」只看当前标签自己；定位要等内容读好、收起的先展开；流式时历史不重画。
+// 会话视图整条数据链：运行反馈只看当前标签自己；定位要等内容读好、收起的先展开；流式时历史不重画。
 
 type Transcript = { sessionRecord: unknown; live: { isStreaming: boolean; isAborting: boolean; runId: string | null; blocks: unknown[] }; messages: unknown[] };
 const h = vi.hoisted(() => ({
@@ -47,9 +47,15 @@ vi.mock("../components/conversation/TurnActions", () => ({ TurnActions: () => nu
 vi.mock("../components/messages/AssistantReply", () => ({
   AssistantReply: ({ message }: { message: { content: string } }) => { counted(`reply:${message.content.slice(0, 4)}`); return <p>{message.content}</p>; },
 }));
-vi.mock("../components/messages/ToolLogLine", () => ({
-  ToolLogLine: ({ message }: { message: { id: string } }) => { counted(`tool:${message.id}`); return <p>{message.id}</p>; },
-}));
+vi.mock("../components/messages/ToolLogLine", async (importOriginal) => {
+  const { ToolLogLine } = await importOriginal<typeof import("../components/messages/ToolLogLine")>();
+  return {
+    ToolLogLine: (props: React.ComponentProps<typeof ToolLogLine>) => {
+      counted(`tool:${props.message.id}`);
+      return <ToolLogLine {...props} />;
+    },
+  };
+});
 vi.mock("../components/conversation/TurnView", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../components/conversation/TurnView")>()),
   TurnPrompt: ({ turn }: { turn: { id: string } }) => { counted(`prompt:${turn.id}`); return <p>{turn.id}</p>; },
@@ -74,7 +80,7 @@ vi.mock("../components/right-panel/side-chat/side-chat-runtime", async (importOr
 const mail = (id: string): SpaceMessageIndexEntry => makeEntry({ id, kind: "agent", from: agent("fe"), to: [COORD], preview: `内容 ${id}` });
 const view = () => render(<SpaceSessionView spaceId={SPACE_ID} tabKey={COORD_TAB} />);
 
-function setup(coordinator: "idle" | "working", member: "idle" | "working", messages: readonly SpaceMessageIndexEntry[] = [mail("m1")]) {
+function setup(coordinator: "idle" | "working" | "awaiting-decision", member: "idle" | "working", messages: readonly SpaceMessageIndexEntry[] = [mail("m1")]) {
   const detail = makeDetail([makeMember("fe", { status: member })], "active", coordinator);
   h.model = makeModel({ detail, messages: ready(messages) });
 }
@@ -95,11 +101,78 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe("尾部「正在运行」", () => {
+describe("运行反馈", () => {
+  const user = { kind: "user", id: "u", content: "修复标题" };
+  const search = { kind: "grep", id: "g", pattern: "标题", status: "running" };
+  const read = { kind: "read", id: "r", filePath: "TitleBar.tsx", status: "running" };
+  const stream = (...steps: object[]) => {
+    const blocks = [user, ...steps].map((step) => ({ createdAt: "2026-12-20T02:00:00.000Z", runId: "run", ...step }));
+    act(() => show({ live: { ...idle, isStreaming: true, runId: "run", blocks }, messages: blocks }));
+  };
+  const sweeps = () => Array.from(document.querySelectorAll(".tool-log-shimmer"), (node) => node.getAttribute("data-shimmer-text"));
+
+  it("单行搜索、折叠摘要和展开后的当前步骤之间交接扫光", () => {
+    setup("working", "idle", []);
+    stream(search);
+    view();
+    expect(sweeps()).toEqual(["正在搜索 标题"]);
+    stream(search, read);
+    expect(sweeps()).toEqual(["读取 1 个文件，搜索 1 次"]);
+    const toggle = screen.getByRole("button", { name: /读取 1 个文件/ });
+    fireEvent.click(toggle);
+    expect(sweeps()).toEqual(["正在读取 TitleBar.tsx"]);
+    fireEvent.click(toggle);
+    expect(sweeps()).toEqual(["读取 1 个文件，搜索 1 次"]);
+  });
+
+  it("命令整行扫光，等待时回到思考中，正文输出和停止时不扫光", () => {
+    setup("working", "idle", []);
+    const bash = { kind: "bash", id: "b", status: "running", command: "pnpm test" };
+    stream(bash);
+    view();
+    expect(sweeps()).toEqual(["正在运行 pnpm test"]);
+    fireEvent.click(screen.getByRole("button", { name: /pnpm test/ }));
+    stream({ ...bash, status: "success" }, { kind: "status", id: "run:model-wait", content: "等待" });
+    expect(sweeps()).toEqual(["思考中…"]);
+    expect(screen.getByRole("button", { name: /pnpm test/ })).toHaveAttribute("aria-expanded", "true");
+    stream({ kind: "assistant", id: "a", content: "已修复" });
+    expect(sweeps()).toEqual([]);
+    stream(read);
+    act(() => show({ ...h.transcript, live: { ...h.transcript.live, isAborting: true } }));
+    expect(sweeps()).toEqual([]);
+  });
+
+  it("标签在等审批时，即使还收到运行中的步骤，也不扫光", () => {
+    setup("awaiting-decision", "idle", []);
+    stream(read);
+    view();
+    expect(sweeps()).toEqual([]);
+  });
+
+  it("详细模式只扫最后一个前台步骤，完成后回到尚未结束的搜索", () => {
+    h.mode = "detailed";
+    setup("working", "idle", []);
+    stream(search, read);
+    view();
+    expect(sweeps()).toEqual(["正在读取 TitleBar.tsx"]);
+    stream(search, { ...read, status: "completed" });
+    expect(sweeps()).toEqual(["正在搜索 标题"]);
+  });
+
+  it("均衡模式隐藏汇报后的收尾文字时，等待提示仍然可见", () => {
+    setup("working", "idle", []);
+    stream(
+      { kind: "tool", id: "report", toolName: "report_to_user", title: "汇报", content: "", status: "completed", space: { tool: "report_to_user", text: "已修改样式" } },
+      { kind: "assistant", id: "closing", content: "我再检查一遍。" },
+    );
+    view();
+    expect(sweeps()).toEqual(["思考中…"]);
+  });
+
   it("当前标签的 Agent 在运行时显示", () => {
     setup("working", "idle");
     view();
-    expect(document.querySelector("[data-running-tail]")).toHaveTextContent("正在运行");
+    expect(document.querySelector("[data-running-tail]")).toHaveTextContent(/^思考中…$/);
   });
 
   it("协调 Agent 停下后，别的成员在跑也不显示", () => {
