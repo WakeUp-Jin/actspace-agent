@@ -50,6 +50,7 @@
 - `apps/desktop/src/renderer/mock/space-handlers.ts`
 - `apps/desktop/src/renderer/test/space-member-header.test.tsx`（新增）
 - `apps/desktop/src/renderer/test/space-file-preview.test.tsx`
+- `apps/desktop/src/renderer/test/space-member-header.test.tsx`
 - `apps/desktop/scripts/test-member-settings-layout.mjs`
 - `docs/design-docs/多智能体协作/front-space-V1-界面规范.md`
 - `docs/FRONTEND_VERIFICATION.md`
@@ -161,6 +162,51 @@
 - `apps/desktop/src/renderer/components/space/session/SpaceSessionView.tsx`
 - `apps/desktop/src/renderer/components/space/session/MemberHeader.tsx`
 - `apps/desktop/src/renderer/test/space-member-header.test.tsx`
+- `apps/desktop/scripts/test-member-settings-layout.mjs`
+- `docs/design-docs/多智能体协作/front-space-V1-界面规范.md`
+- `docs/FRONTEND_VERIFICATION.md`
+- `docs/releases/feature-release-notes.md`
+- `docs/histories/2027-01/20270101-2015-space-member-workdir-wrap.md`
+
+## [2027-01-01 22:32] | T66 返工：修复 #311 Linux 360px 成员目录换行临界布局
+
+### 🤖 Execution Context
+
+- **Agent ID**: `actspace.main` 子成员（前端开发）
+- **Base Model**: `deepseek-flash`
+- **Runtime**: ActSpace Agent（Space 成员任务 T66，Bug 6 / #311 Linux 返工）
+
+### 📥 User Query
+
+> #311 CI run 53147927283 job 164580355308 仅桌面浏览器 Member settings layout 失败，首个失败 `local-inherit-long/360/light`（`test-member-settings-layout.mjs:347`，标签实宽 43.34375，`path should naturally take its own line`）。先读完整失败几何，检查 `WorkDirMeta` 布局和现行规范；用隔离真实 Chrome 模拟相近字体宽度复现，分清产品回归还是测试假设；检查后续所有矩阵，保持固定 360/480/600/1200 场景与完整路径/复制、对齐、末段、长连续段、按钮无遮挡断言不弱化。若规范要求 360 独占行，修最小布局；若由实际可用空间触发，按独立可用空间、设计最小宽度验证并补临界两侧，不能仅按被测结果反推、不删断言或按平台豁免；验证负对照能抓原始截断，复跑默认/窄字体与相关检查，更新文档/history，并在本地追加提交后线性变基到已 fetch 的主线 `a76def408`（原 3 提交整合树预期 `c0878b298`）。
+
+### 🛠 Changes Overview
+
+**Scope:** `apps/desktop`（WorkDirMeta、真实 Chrome 布局回归）、`docs`
+
+**Key Actions:**
+
+- **路径列设计最小宽度（`WorkDirMeta.tsx`）**：路径 `<b>` 从 `min-w-0 flex-1 min-w-16`（64px）改为 `min-w-24 flex-1`（96px，6rem）。当图标与单行「工作目录 ·」之外的同排剩余空间不足 96px 时，整条路径自然换到下一行并使用整行宽度；96px 足以容纳典型末级目录段（如 `checkout-web` 约 83px），避免在字体度量临界点被挤成 65px 窄列并拆分末级目录。注释补充该设计最小宽度说明。
+- **单测类名契约（`space-member-header.test.tsx`）**：路径最小宽度断言从 `min-w-0` 更新为 `min-w-24` 并保留 `flex-1`/字体/可断行断言，不弱化。
+- **布局回归临界断言（`test-member-settings-layout.mjs`）**：`readMemberHeaderLayout` 增加独立几何 `inline = { width, gap, labelWidth, available: rowWidth - labelWidth - gap }`；新增 `setHeaderInlineAvailable` 仅按独立标签宽/间距/目标剩余空间设置容器宽度，新增 `assertMemberHeaderBoundary` 在 `MIN_PATH_WIDTH = 96` 两侧（95px 独占行且占满行宽、97px 与标签同行且取剩余宽）校验完整文本、Selection、隔离剪贴板、末段完整、无横溢/裁切/按钮遮挡；覆盖浅深主题。旧 DOM 合成标签补 `lines` 回退，保证原始截断负对照可跑到真实文本/裁切断言。
+- **文档同步**：`front-space-V1-界面规范.md` 第 8 节补充「路径列最小宽度 96px，同行剩余空间不足 96px 时整条路径另起一行」；`FRONTEND_VERIFICATION.md` 补充临界两侧（95/97px）说明；`feature-release-notes.md` 补充窗口很窄时整条路径另起一行的用户可见描述。
+
+### 🧠 Design Intent (Why)
+
+- 360px 下同一布局在 macOS 与 Linux Chrome 的差异来自字体度量、按钮宽度带来的可用宽度临界：本机标签 54.94px、行宽 112px 时剩余 51.06px < 64px，路径独自换行；Linux 标签 43.34px、行宽 115px 时剩余 65.66px ≥ 64px，路径与标签同行并被压成 65px，`checkout-web` 被拆成 `checkout-`/`web`。这是产品布局在 360px 窄窗随字体度量退化的真实回归，而非仅测试假设。
+- 选择 96px 作为设计最小路径列宽：按可读性/常见末级目录段独立确定，不取失败时的 65.66px 反推；并用独立可用空间构造 95/97px 临界两侧验证，而不是放宽 360px `ownLineAt` 或按平台豁免。负对照用带 `truncate` 的路径验证回归会失败于 `path scrolls horizontally`（原始截断被抓住），修后默认字体与窄字体模拟均通过。
+
+### Unverified & Leftovers（未验证与遗留）
+
+- **红测/对照**：`logs/bug6-ci-53147927283.log` 保留原 #311 失败；隔离真实 Chrome 在修复前以窄标签宽度/列宽模拟复现 `local-inherit-long/360/light` 共享行与末段拆分，完整矩阵 16 项失败（8 个本地长路径场景 × 浅深主题，`tmp/t66/t66-sim-before.log`）；旧 DOM 基线截断负对照失败（`tmp/t66/t66-negative-truncate.log`），带 `truncate` 负对照准确失败于 `path scrolls horizontally`（`tmp/t66/t66-negative-truncate-style.log`）。
+- **修复后验证**：真实 Chrome 默认字体布局回归 PASS（含 95/97px 边界，`tmp/t66/t66-layout-after.log`）；窄字体模拟完整矩阵 0 失败且边界 PASS（`tmp/t66/t66-sim-after2.log`）；窄字体 360px 路径独占行、`checkout-web` 完整（`tmp/t66/t66-probe-cisim-after.log`）。
+- **重放与最终检查**：本地追加提交后线性重放到主线 `a76def408`；原 3 提交在重放后的整合树与 `git merge-tree` 预检一致（`c0878b298`）。重放后最终布局回归 PASS（`logs/t66-final-layout.log`）、5 文件 104 项相关单测 PASS（`logs/t66-final-related-tests.log`），`lint`、`typecheck`、`check:guard-data`、`check:docs`、`check:current-docs`、`check-notes`、`npm run ci` 通过，`pnpm test:changed` 19/19 通过（3 分 12 秒，`logs/t66-test-changed.log`）。
+- **限制**：未在真实 Linux CI 上重跑（本机以真实 Chrome 模拟窄字体度量复现，最终由 #311 CI 验证）；未做真实 Electron 目视或 Linux `Control+C` 复制实测。
+- **遗留**：无阻塞性遗留。96px 为布局设计最小宽度，不是响应式断点；真实字体若有更宽末级目录仍由既有 `overflow-wrap:anywhere` 兜底。
+
+### 📁 Files Modified
+
+- `apps/desktop/src/renderer/components/space/session/WorkDirMeta.tsx`
 - `apps/desktop/scripts/test-member-settings-layout.mjs`
 - `docs/design-docs/多智能体协作/front-space-V1-界面规范.md`
 - `docs/FRONTEND_VERIFICATION.md`
