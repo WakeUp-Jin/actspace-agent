@@ -82,7 +82,7 @@
 - [x] 步骤 1：数据和存储。`shared`、`space-board` 的用例和 `pnpm typecheck`、`pnpm test:changed` 通过（`@actspace/context-background-tasks` 有一条用例在非东八区的机器上失败，和这次改动无关）。
 - [x] 步骤 2：工具和提示词。`tool-space`、`actspace-cli`、`client`、`tool-space-remote`、`space-board`、`space`、`runtime` 的用例和 `pnpm typecheck` 通过。
 - [x] 步骤 3：结果通知。`space-board`、`space` 的用例和 `pnpm --filter @actspace/runtime test -- space` 通过。
-- [ ] 步骤 4：界面。
+- [x] 步骤 4：界面。`@actspace/desktop` 的 `typecheck`、`test`（398 个文件）和 `pnpm check:frontend-tokens`、`check:frontend-theme`、`check:renderer-bridge`、`check:hot-path-reads`、`check:scale-tests` 通过；浏览器 mock（`?mock=space&pushes=off`）看过浅色、深色和 480px 宽的看板、动态里的计划行、统计。没在 Electron 里跑。
 - [ ] 步骤 5：文档和收尾。
 
 ## 决策记录
@@ -113,3 +113,5 @@
 ## 收尾
 
 按[计划指南](../../PLANS_GUIDE.md)「计划完成时」收尾：长期规则写进 V1-05 和设计稿，未验证项和遗留写进 history 和 PR 描述，界面快照的性能项进[性能任务表](../perf-backlog.md)，然后删除本计划和[索引](../README.md)登记。
+- 2027-01-01（步骤 4）：看板默认只看没做完的，做完和取消的任务用右上角的开关放出来；「N 件卡住」是个按钮，点了只看卡住的。默认展开第一层里没做完的分组，再往下要自己点开。一层超过 50 条时滚到底自动再放 50 条，不放「更多」按钮（用户定过：Space 的流水里不要这类按钮）。
+- 2027-01-01（步骤 4）：展开的分组在自己那一行下面显示具体要求（最多三行），不做成第二个展开箭头。任务换过人时，对话里只有最后一次 `assign_task` 画成派活行，之前那次留成普通的工具行，之前那封信留成普通的信。一批计划在动态里是一行，对话里不画（对话里已经有 `board_plan` 那一行工具调用）。统计的图例多一项「待派」，只数叶子任务。

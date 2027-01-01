@@ -181,6 +181,9 @@ describe("工具行和 Space 记录对应", () => {
     const calls = [tool("j", 3, { tool: "add_member" }, { title: "添加成员 前端" }), tool("a", 5, { tool: "assign_task", taskId: "T1" }), tool("a2", 7, { tool: "assign_task" }, { title: "派活 任务T2" }), tool("p", 9, { tool: "reply_external", eventId: "e", text: "好的" })];
     const events = [external, join("fe", 2), task("T1", 4), task("T2", 6)];
     expect([...build([user("u", 0), ...calls], events).matches.replaced].map((item) => item.message.id).sort()).toEqual(["a", "a2", "j", "p"]);
+    // 同一条任务派过两次（换人）：派活行只有现在这一条，由后一次调用认，前一次保留工具行。
+    const twice = build([user("u", 0), tool("first", 3, { tool: "assign_task", taskId: "T1" }), tool("second", 9, { tool: "assign_task", taskId: "T1" })], [task("T1", 8, "be")]);
+    expect([...twice.matches.replaced].map((item) => item.message.id)).toEqual(["second"]);
     const old = build([user("u", 0), tool("old", 5)], [task("T1", 4)], { mode: "detailed" });
     expect(shapes(old.items)).toEqual(["prompt", "dispatches(dispatch)", "process:old"]);
   });

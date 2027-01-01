@@ -372,6 +372,12 @@ export function matchSpaceTools(tools: readonly ProcessItem[], events: readonly 
     replaced.add(item);
     if (text !== undefined) texts.set(id, text);
   };
+  // 同一条任务派过几次（先派给一个人，后来换人）：派活行只有一条，是现在这一次的，由最后一次调用认；前面几次保留工具行。
+  const lastAssign = new Map<string, ProcessItem>();
+  for (const item of tools) {
+    const space = (item.message as ToolBlock).space;
+    if (space?.tool === "assign_task" && space.taskId && !isFailedTool(item.message as ToolBlock)) lastAssign.set(space.taskId, item);
+  }
   // 有编号的先认，免得按时间认的把它们的记录占走。
   const rest: ProcessItem[] = [];
   for (const item of tools) {
@@ -379,7 +385,9 @@ export function matchSpaceTools(tools: readonly ProcessItem[], events: readonly 
     const space = message.space;
     if (!space || isFailedTool(message)) continue;
     if (space.tool === "message_agents" && space.messageId && mailById.has(space.messageId)) claim(item, space.messageId, space.text);
-    else if (space.tool === "assign_task" && space.taskId && tasks.has(space.taskId)) claim(item, `task:${space.taskId}`);
+    else if (space.tool === "assign_task" && space.taskId && tasks.has(space.taskId)) {
+      if (lastAssign.get(space.taskId) === item) claim(item, `task:${space.taskId}`);
+    }
     else if (space.tool === "reply_external" && space.eventId) {
       const id = replies.get(space.eventId);
       if (id !== undefined && !claimed.has(id)) claim(item, id, space.text);

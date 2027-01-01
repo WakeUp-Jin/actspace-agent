@@ -70,6 +70,8 @@ export function feedLine(event: SpaceEvent, stages: ReadonlyMap<string, ReplySta
       const [author = COORD_TAB, ...rest] = event.involves;
       return { from: keyParty(author), to: rest.filter((key) => key !== author).map(keyParty), text: event.text, tag: { label: "通知", tone: "muted" }, toAll: true };
     }
+    case "plan":
+      return { from: COORDINATOR, to: [], text: `计划了 ${event.count} 条任务`, tag: null };
     case "join":
       return {
         from: COORDINATOR, to: [keyParty(event.member.agentId)], tag: null, solo: true,
@@ -109,6 +111,7 @@ export type FeedClick =
 /** 点一行去哪（规范 10.1）：看板类切到看板并高亮；其他切到对应标签（协调 Agent 优先，否则第一个还在的成员）。 */
 export function feedClick(event: SpaceEvent, detail: SpaceDetail): FeedClick {
   if (event.type === "dispatch") return { kind: "board", target: { kind: "task", id: event.task.id } };
+  if (event.type === "plan") return { kind: "board", target: { kind: "task", id: event.taskId } };
   if (event.type === "board") {
     return event.task
       ? { kind: "board", target: { kind: "task", id: event.task.id } }

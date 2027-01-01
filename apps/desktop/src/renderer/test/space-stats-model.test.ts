@@ -80,6 +80,7 @@ describe("看板任务", () => {
     expect(boardSegments(makeEmptyStats().board)).toEqual([]);
     const withAssigned = makeStats().board;
     expect(boardSegments({ ...withAssigned, byStatus: { ...withAssigned.byStatus, assigned: 3 } }).map((item) => item.label)).toEqual(["完成", "在做", "待开始", "卡住", "取消"]);
+    expect(boardSegments({ ...withAssigned, byStatus: { ...withAssigned.byStatus, assigned: 3, planned: 4 } }).map((item) => `${item.label} ${item.count}`)).toContain("待派 4");
   });
 
   it("标题右边：N 件 · 平均 {时长}做完；还没有做完的只写 N 件；没有任务不写", () => {
