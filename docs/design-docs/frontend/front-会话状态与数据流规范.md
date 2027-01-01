@@ -123,6 +123,8 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
 
 ## 6. live run 与任务队列
 
+`Ctrl+Enter` 的补充（[发送队列](front-聊天输入框规范.md#发送队列)）在提交前暂存到对应会话的 `sendingSteers`，不新开乐观运行。桌面端生成的 `submissionId` 以 `desktop-steer-` 加随机 UUID 区分显示来源；它不是接纳或读取的证据。收到回执后按会话、提交标识、任务标识和按键时的运行核对，再用最新修订号指定。只有 Host 快照中已指定的 pending 消息可撤回。领取快照与实时事件按任务标识交接，恢复运行时通过用户块的 `sourceSeq` 找回 `user/message` 的 `messageId` 对齐历史和实时块，不按正文去重。
+
 - `LiveRunStore`：
   - `start / end(sessionId, expected?)` 同时维护 busy 集合。`end` 只卸下仍是自己的 run。
   - `view(sessionId)` 合成 `LiveRunView`（`blocks`、`isStreaming`、`isAborting`、`runId`、`recovered`），按会话缓存，`refresh` 时失效。App 用 `useLiveRunSelect` 选运行状态，`SessionTranscriptProvider` 用 `useLiveRunView` 订阅完整视图。就地修改 run 后必须 `refresh`，否则视图不更新。

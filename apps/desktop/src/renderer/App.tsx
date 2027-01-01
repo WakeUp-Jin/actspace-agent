@@ -65,7 +65,8 @@ import { WorkbenchLayout } from "./components/WorkbenchLayout";
 import { useReviewSummary } from "./components/review/use-review-summary";
 import { AppProviders } from "./app/providers";
 import { clearPendingSubmission, readPendingSubmission, sweepExpiredPendingSubmissions, writePendingSubmission } from "./session/pending-submission";
-import { createSessionGateway } from "./session/session-gateway";
+import { createSessionGateway, RestoredDraftError } from "./session/session-gateway";
+import { canStillSteer, designateAcceptedSteer, finishSendingSteer, startSendingSteer } from "./session/inline-steer";
 import { draftAgentStore, useDraftAgentId } from "./session/draft-agent-store";
 import { ClientSessionStore, selectChatSession, projectChatWindow } from "@actspace/client/sessions";
 import { getSession, sessionsApi } from "./api/sessions";
@@ -354,7 +355,8 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     notice: (sessionId, text) => setComposerNotice({ sessionId, text }),
     refreshSession: (sessionId) => { void refreshSessionRef.current(sessionId).catch(console.error); },
     attachLiveBaseline: (sessionId, agentRunId) => { void attachLiveBaseline(liveRuns, sessionId, agentRunId); },
-  }), [taskQueue, liveRuns, patchLocal]);
+    finishSending: (sessionId, submissionId) => finishSendingSteer(localStore, sessionId, submissionId),
+  }), [taskQueue, liveRuns, patchLocal, localStore]);
   // 14 S9：影响界面的后台请求失败时，在当前会话的输入框上方提示（3 秒后消失），同时打到控制台。
   // 只提示当前会话，避免后台会话的失败顶掉当前会话的提示。
   const reportSessionFailure = useCallback((sessionId: string, text: string) => (error: unknown) => {
@@ -734,10 +736,11 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
 
   // 流式事件归并进 live run（规则在 live-run-store.ts）；steer 的正文取自任务队列缓存。
   const handleStreamEvent = useCallback((event: StreamEvent) => liveRuns.applyStreamEvent(event, (sessionId, messageId) => {
-    const item = taskQueue.takeSteer(messageId);
+    const item = taskQueue.takeSteer(messageId, sessionId, event.agentRunId);
+    if (item?.inlineSubmissionId) finishSendingSteer(localStore, sessionId, item.inlineSubmissionId);
     updateMessageQueue(sessionId, (queue) => takeSteering(queue, messageId).queue);
     return item;
-  }), [liveRuns, taskQueue, updateMessageQueue]);
+  }), [liveRuns, taskQueue, updateMessageQueue, localStore]);
 
   useEffect(() => {
     return eventsApi.agentStream((event) => {
@@ -878,6 +881,12 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     recordRemoteSession: (sessionId, prefs) => remoteSessionPrefs.set(sessionId, prefs),
     configure: async (sessionId, configuration) => Boolean(await taskCommand({ sessionId, op: "configure", configuration })),
     submit: (input) => tasksApi.submit(input),
+    findAccepted: async (sessionId, submissionId) => {
+      await refreshTaskQueue(sessionId).catch(reportSessionFailure(sessionId, QUEUE_REFRESH_FAILED));
+      const snapshot = taskQueue.snapshot(sessionId);
+      const task = snapshot?.tasks.find(candidate => candidate.submissionId === submissionId);
+      return task && snapshot ? { task, revision: snapshot.revision, durableSeq: null } : undefined;
+    },
     pending: { read: readPendingSubmission, write: writePendingSubmission, clear: clearPendingSubmission },
     rememberOptions: (sessionId, submissionId, options, agentRunId) => taskQueue.rememberOptions(sessionId, submissionId, options, agentRunId),
     forgetOptions: (submissionId) => taskQueue.forgetOptions(submissionId),
@@ -886,7 +895,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
       returnMessageToInput(localStore, sessionId, { text, options: { attachments, fileReferences, responseAnnotations } }, { error, attachmentIssue, referenceIssue }),
     newSubmissionId: () => crypto.randomUUID(),
     now: Date.now,
-  }), [createSessionForInput, taskCommand, taskQueue, localStore]);
+  }), [createSessionForInput, taskCommand, taskQueue, localStore, refreshTaskQueue, reportSessionFailure]);
 
   /**
    * 乐观 run（agent-edit-resend-rewind.md §5.2、§5.5）：提交前就用申请的 run id 把用户消息挂进消息流，
@@ -912,9 +921,16 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const deliverToSession = useCallback(async (
     sessionId: string,
     text: string,
-    options: ComposerSendOptions,
-    resumeAfterAcceptance = false,
+    { steerRunId, ...options }: ComposerSendOptions,
+    resumeAfterAcceptance: boolean,
+    inlineSubmissionId?: string,
   ) => {
+    // 快捷键可能在同一会话前一条消息之后等待过，不能因此偷偷开下一轮。
+    if (steerRunId && !canStillSteer(localStore, liveRuns, sessionId, steerRunId)) {
+      const error = "当前运行已变化，无法引导。草稿已保留。";
+      returnMessageToInput(localStore, sessionId, { text, options }, { error });
+      throw new RestoredDraftError(error, sessionId);
+    }
     patchLocal(sessionId, { lastSendOptions: options });
     setFailedForSession(sessionId, false);
     setCompactionFailureForSession(sessionId, null);
@@ -927,35 +943,47 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     const agentRunId = idle ? crypto.randomUUID() : undefined;
     const endOptimistic = agentRunId ? startOptimisticRun(sessionId, agentRunId, text, options) : undefined;
     try {
-      result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, agentRunId ? { agentRunId } : undefined);
+      result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model,
+        inlineSubmissionId && steerRunId ? {
+          inlineSubmissionId,
+          canSubmit: () => canStillSteer(localStore, liveRuns, sessionId, steerRunId) &&
+            Boolean(taskQueue.snapshot(sessionId)?.runs.some(run => run.state === "running" && run.runId === steerRunId)),
+        } : agentRunId ? { agentRunId } : undefined);
     } catch (error) {
       endOptimistic?.();
       recheckSessionOwner(sessionId);
       throw error;
     }
-    if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
+    if (!steerRunId && activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
     // Receipt already proves acceptance; a failed refresh must not restore a sent draft.
     await refreshTaskQueue(sessionId).catch(reportSessionFailure(sessionId, QUEUE_REFRESH_FAILED));
+    if (steerRunId && "task" in result) {
+      await designateAcceptedSteer(messageQueueRuntime, sessionId, steerRunId, result,
+        canStillSteer(localStore, liveRuns, sessionId, steerRunId), text => setComposerNotice({ sessionId, text }));
+      return;
+    }
     const snapshot = taskQueue.snapshot(sessionId);
     const acceptedTaskId = "task" in result ? result.task.taskId : null;
     if (resumeAfterAcceptance && snapshot?.paused && snapshot.tasks.some(task => task.taskId === acceptedTaskId && task.state === "pending")) {
       await taskCommand({ op: "resume", sessionId, revision: snapshot.revision });
     }
-  }, [sessionGateway, targetChoices, setFailedForSession, setCompactionFailureForSession, taskCommand, taskQueue, refreshTaskQueue, reportSessionFailure, patchLocal, liveRuns, startOptimisticRun, recheckSessionOwner]);
+  }, [sessionGateway, targetChoices, setFailedForSession, setCompactionFailureForSession, taskCommand, taskQueue, refreshTaskQueue, reportSessionFailure, patchLocal, liveRuns, startOptimisticRun, recheckSessionOwner, messageQueueRuntime, localStore]);
 
   // 同一会话的发送一条一条来：连着发两条时，后一条等前一条有结果再提交，先后顺序不会乱，
   // 每会话只有一格的未确认记录也不会被后一条盖掉。
-  const sendToSession = useCallback(async (...args: Parameters<typeof deliverToSession>) => {
-    const [sessionId] = args;
+  const sendToSession = useCallback(async (sessionId: string, text: string, options: ComposerSendOptions, resume = false) => {
+    const inlineId = options.steerRunId ? startSendingSteer(localStore, sessionId, text, options) : undefined;
+    if (inlineId && activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
     const inFlight = sendsInFlightRef.current;
     inFlight.set(sessionId, (inFlight.get(sessionId) ?? 0) + 1);
     try {
-      await serialSend(sessionId, () => deliverToSession(...args));
+      await serialSend(sessionId, () => deliverToSession(sessionId, text, options, resume, inlineId));
     } finally {
+      if (inlineId) finishSendingSteer(localStore, sessionId, inlineId);
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
       if (remaining > 0) inFlight.set(sessionId, remaining); else inFlight.delete(sessionId);
     }
-  }, [serialSend, deliverToSession]);
+  }, [serialSend, deliverToSession, localStore]);
 
   /**
    * 编辑提问重发（agent-edit-resend-rewind.md §5.2）：被编辑轮及之后先从消息流拿掉，新提问作为乐观 run 显示在原位置，
@@ -1674,7 +1702,7 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   return (
     <AppProviders sessionStore={sessionStore} browse={browse} localStore={localStore} activeSession={activeSession} composer={composer} sessionActions={sessionActions} runTarget={runTargetValue} sideChat={sideChat}>
       <LiveRunsProvider store={liveRuns}>
-      <SessionTranscriptProvider liveRuns={liveRuns} localStore={localStore} sessionId={selectedSessionId} sessionRecord={sessionRecord}>
+      <SessionTranscriptProvider sessionStore={sessionStore} liveRuns={liveRuns} localStore={localStore} sessionId={selectedSessionId} sessionRecord={sessionRecord}>
         <WorkbenchLayout
           sessions={visibleSessions}
           busySessionIds={busySessionIds}

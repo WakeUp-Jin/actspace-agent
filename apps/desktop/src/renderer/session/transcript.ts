@@ -7,7 +7,28 @@ export type DurableTranscript = {
   /** cell 投影出的块（`SessionRecord.messageBlocks`）；为空时退回用 events 现算。 */
   readonly blocks: readonly MessageBlock[] | undefined;
   readonly events: readonly SessionEvent[];
+  /** 恢复运行时，投影里的 user:序号 与实时 steer:任务号 通过原始 user/message 的 seq 对齐。 */
+  readonly journal?: readonly import("@actspace/shared/runtime-v2").SessionEventEnvelopeV1[];
 };
+
+function steeredKey(journal: NonNullable<DurableTranscript["journal"]>, seq: number, runId: string): string | undefined {
+  // 窗口可能有缺口。只对恢复运行的用户块按序号二分，不重新遍历会话。
+  let left = 0;
+  let right = journal.length - 1;
+  while (left <= right) {
+    const mid = (left + right) >>> 1;
+    const event = journal[mid];
+    if (event.seq < seq) left = mid + 1;
+    else if (event.seq > seq) right = mid - 1;
+    else {
+      const data = event.data;
+      if (event.type === "user/message" && data && typeof data === "object" && "agentRunId" in data &&
+          data.agentRunId === runId && typeof data.messageId === "string") return `turn:${runId}:steer:${data.messageId}`;
+      return undefined;
+    }
+  }
+  return undefined;
+}
 
 export type LiveTranscript = {
   readonly blocks: readonly MessageBlock[];
@@ -69,11 +90,21 @@ function liveHasUserBody(live: LiveTranscript, runId: string): boolean {
 export function mergeTranscript(durable: DurableTranscript, live: LiveTranscript, local: LocalTranscript): MessageBlock[] {
   const persisted = beforeRewind(durableTranscript(durable, live), local.rewindFromSeq);
   // 恢复时 durable 的 user 消息和任务快照生成的占位 user 块可能同时存在：按身份去重，保留 durable 的（带元数据）。
-  const durableUserKeys = new Set(persisted.filter((block) => block.kind === "user").map((block) => block.renderKey ?? block.id));
-  // 同一轮已有落盘的用户块、live 这边却没有正文：丢掉空的 live 用户块，按身份去重只留一份。
-  const durableUserRuns = new Set(persisted.filter((block) => block.kind === "user" && block.runId).map((block) => block.runId));
+  const durableUserKeys = new Set<string>();
+  const durableUserRuns = new Set<string>();
+  for (const block of persisted) {
+    if (block.kind !== "user") continue;
+    durableUserKeys.add(block.renderKey ?? block.id);
+    if (block.runId) durableUserRuns.add(block.runId);
+    if (live.recovered && durable.journal && block.runId && block.runId === live.runId && block.sourceSeq !== undefined) {
+      const key = steeredKey(durable.journal, block.sourceSeq, block.runId);
+      if (key) durableUserKeys.add(key);
+    }
+  }
+  // 空的占位块不重复显示；只发附件或批注不是空消息。
   const visibleLive = live.blocks.filter((block) => block.kind !== "user"
-    || (!durableUserKeys.has(block.renderKey ?? block.id) && !(block.content.trim().length === 0 && block.runId && durableUserRuns.has(block.runId))));
+    || (!durableUserKeys.has(block.renderKey ?? block.id) && !(block.content.trim().length === 0 && !block.attachments?.length &&
+      !block.responseAnnotations?.length && !block.fileReferences?.length && block.runId && durableUserRuns.has(block.runId))));
   const withLive = live.recovered && visibleLive.length > 0
     ? recoveredLiveBlocks(persisted, visibleLive, live.runId)
     : visibleLive.length === 0 ? persisted : [...persisted, ...visibleLive];

@@ -30,6 +30,8 @@ export type SessionGatewayDeps = {
   recordRemoteSession(sessionId: string, prefs: { readonly workspaceId?: string; readonly modelId?: string }): void;
   configure(sessionId: string, configuration: TaskConfiguration): Promise<boolean>;
   submit(input: SubmitTaskInput): Promise<TaskSubmissionResult>;
+  /** 回执不明时只查快照；同一提交已在 Host 上就不能再把草稿放回。 */
+  findAccepted?(sessionId: string, submissionId: string): Promise<import("@actspace/shared/runtime-v2").TaskReceipt | undefined>;
   pending: {
     read(sessionId: string): PendingSubmissionRecord | null;
     write(sessionId: string, record: Omit<PendingSubmissionRecord, "createdAt">): void;
@@ -56,7 +58,13 @@ export type SessionGateway = {
   submit(sessionId: string, text: string, options: ComposerSendOptions, model: string | undefined, extra?: SubmitExtra): Promise<TaskSubmissionResult>;
 };
 
-export type SubmitExtra = { readonly agentRunId?: string; readonly rewind?: TaskRewind };
+export type SubmitExtra = {
+  readonly agentRunId?: string;
+  readonly rewind?: TaskRewind;
+  readonly inlineSubmissionId?: string;
+  /** 配置回包本身也会更新运行和审批状态。首次提交前再核实一次。 */
+  readonly canSubmit?: () => boolean;
+};
 
 /** 首发可能已经建好会话。告诉提交者草稿归属，避免再写一份到新建页。 */
 export class RestoredDraftError extends Error {
@@ -110,7 +118,7 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
       const rewinding = rewind !== undefined;
       const saved = rewinding ? null : deps.pending.read(sessionId);
       // 同样的内容再次发送时复用 submissionId，让 Runtime 去重。
-      const submissionId = saved?.content === serialized ? saved.id : deps.newSubmissionId();
+      const submissionId = saved?.content === serialized ? saved.id : extra.inlineSubmissionId ?? deps.newSubmissionId();
       deps.rememberOptions(sessionId, submissionId, options, extra.agentRunId);
       if (!rewinding) deps.pending.write(sessionId, { content: serialized, id: submissionId, draft: { sessionId, text, attachments: options.attachments?.map(withoutPreview), fileReferences: options.fileReferences, responseAnnotations: options.responseAnnotations } });
       const refuse = (message: string, issues?: Pick<TaskSubmissionFailure, "attachmentIssue" | "referenceIssue">) => {
@@ -124,8 +132,9 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
         const selection = rewind?.configuration || options.model === undefined ? {} : { model, thinkingEnabled: options.thinkingEnabled, ...(options.speed ? { speed: options.speed } : {}), reasoningEffort: options.reasoningEffort };
         const configured = await deps.configure(sessionId, { ...selection, selectedSkillIds: options.selectedSkills });
         if (!configured) throw new Error(CONFIGURE_FAILED);
+        if (extra.canSubmit && !extra.canSubmit()) throw new Error("当前运行已变化，无法引导。草稿已保留。");
       } catch (error) {
-        if (!rewinding) deps.pending.clear(sessionId);
+        if (!rewinding && saved?.id !== submissionId) deps.pending.clear(sessionId);
         deps.forgetOptions(submissionId);
         const message = error instanceof Error ? error.message : CONFIGURE_FAILED;
         throw refuse(message);
@@ -138,6 +147,9 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
       if (failed(result) && result.acknowledgement === "unknown") {
         deps.notice(sessionId, "提交结果尚未确认，正在用同一标识核对。");
         result = await attempt();
+      }
+      if (extra.inlineSubmissionId && (failed(result) ? result.acknowledgement === "unknown" : result.task.submissionId !== submissionId)) {
+        result = await deps.findAccepted?.(sessionId, submissionId) ?? { status: "submission-failed", acknowledgement: "unknown", message: UNKNOWN };
       }
       if (failed(result)) {
         if (result.acknowledgement === "rejected" || rewinding) {

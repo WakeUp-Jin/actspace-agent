@@ -30,6 +30,7 @@ import { ConversationComposerSlot } from "./conversation/ConversationComposerSlo
 import { useConversationScroll } from "./conversation/use-conversation-scroll";
 import { TurnNavigator } from "./conversation/TurnNavigator";
 import { TurnView } from "./conversation/TurnView";
+import { InlineSteers } from "./conversation/InlineSteers";
 import { PinnedTurnPrompt } from "./conversation/PinnedTurnPrompt";
 import { createTurnNavigationItems, groupMessagesIntoTurns, userInputHistory } from "./conversation/turns";
 import { TurnEditContext } from "./conversation/turn-edit-context";
@@ -112,7 +113,7 @@ export function ConversationView({
   const placeholderAgent = ownerLookup.agent ?? null;
   // 名册确认这条会话的 Agent 已被删除：会话保留为只读，不能发送也不能编辑重发；读取中和读取失败不算已删除。
   const ownerDeleted = Boolean(sessionId && ownerAgentId) && ownerLookup.status === "missing";
-  const { target, selectedWorkspaceRoot } = useRunTargetContext();
+  const { target, selectedWorkspaceRoot, readiness } = useRunTargetContext();
   const engineerRecord = projectionView?.harnessEngineer || (target.kind === "local" && target.harnessRun);
   const readOnlyReason = engineerRecord ? HARNESS_ENGINEER_READ_ONLY : ownerDeleted ? DELETED_AGENT_READ_ONLY : undefined;
   // 外部引擎会话（Claude Code、Codex）：输入框不放模型切换，没有编辑重发。
@@ -322,6 +323,9 @@ export function ConversationView({
                       />
                     );
                   })}
+                  {sessionId && messageQueue?.inlineSteers ? (
+                    <InlineSteers sessionId={sessionId} controls={messageQueue} onOpenAttachmentPreview={openAttachmentPreview} disabled={Boolean(readOnlyReason) || readiness.state !== "ready"} />
+                  ) : null}
                   {sessionId ? <GrownAgentCard sessionId={sessionId} onOpenRoster={openRoster} /> : null}
                   <div ref={bottomAnchorRef} aria-hidden="true" />
                 </div>

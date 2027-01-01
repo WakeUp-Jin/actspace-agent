@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import type { TaskCommand } from "@actspace/shared/runtime-v2";
 import { sessionsApi } from "../../api/sessions";
 import { withoutServiceLetters } from "../../session/message-queue";
+import { splitInlineSteers } from "../../session/inline-steer";
 import { returnMessageToInput } from "../../session/return-to-input";
 import { useSessionLocalState, type SessionLocalState, type SessionLocalStore } from "../../session/session-local-store";
 import type { TaskQueueStore } from "../../session/task-queue";
@@ -34,13 +35,15 @@ export function useMessageQueue({ localStore, runtime, sessionId, running, isCom
   readonly coordinator?: boolean;
 }): MessageQueueControls {
   const projected = useSessionLocalState(localStore, sessionId, selectQueue);
+  const sending = useSessionLocalState(localStore, sessionId, state => state.sendingSteers);
   const approvalPending = useSessionLocalState(localStore, sessionId, selectApprovalPending);
   const steeringRef = useRef(new Set<string>());
   const steerBlockedReason = isCompacting ? "压缩中不能引导，完成后会自动发送" : approvalPending ? "等待审批时不能引导" : null;
 
   return useMemo(() => {
-    const queue = coordinator ? withoutServiceLetters(projected) : projected;
+    const { queue, inlineSteers } = splitInlineSteers(coordinator ? withoutServiceLetters(projected) : projected, sending);
     const { tasks } = runtime;
+    const currentRunId = () => sessionId ? tasks.snapshot(sessionId)?.runs.find(candidate => candidate.state === "running")?.runId : undefined;
     const run = (build: (sessionId: string, revision: number) => TaskCommand | null): Promise<boolean> => {
       const snapshot = sessionId ? tasks.snapshot(sessionId) : undefined;
       const command = sessionId && snapshot ? build(sessionId, snapshot.revision) : null;
@@ -52,12 +55,14 @@ export function useMessageQueue({ localStore, runtime, sessionId, running, isCom
     };
     return {
       queue,
+      currentRunId,
+      inlineSteers,
       running,
       steerBlockedReason,
       steerOnEmptyEnter: coordinator,
       onSteer(id) {
         const item = queue.items.find(candidate => candidate.id === id);
-        const runId = sessionId ? tasks.snapshot(sessionId)?.runs.find(candidate => candidate.state === "running")?.runId : undefined;
+        const runId = currentRunId();
         // 上一次引导还没有结果时不重复发：连按 Enter 会带着旧修订号被拒。
         if (!sessionId || !item || !runId || steeringRef.current.has(id)) return;
         steeringRef.current.add(id);
@@ -88,5 +93,5 @@ export function useMessageQueue({ localStore, runtime, sessionId, running, isCom
         }
       },
     };
-  }, [projected, coordinator, runtime, sessionId, running, steerBlockedReason, localStore]);
+  }, [projected, sending, coordinator, runtime, sessionId, running, steerBlockedReason, localStore]);
 }

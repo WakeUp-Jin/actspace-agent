@@ -208,6 +208,7 @@ export const Composer = memo(function Composer({
       select: selectSlashResult,
     },
     onSend: sendCurrentMessage,
+    onCtrlEnter: isStreaming && hasContent && messageQueue ? steerCurrentMessage : undefined,
     onEmptyEnter: messageQueue?.steerOnEmptyEnter && !hasContent ? steerFirstQueued : undefined,
   });
   const layout = useComposerLayout({
@@ -289,6 +290,22 @@ export const Composer = memo(function Composer({
   function sendCurrentMessage() {
     if (inputLocked) return;
     sender.send(createSendOptions(true));
+  }
+
+  function steerCurrentMessage() {
+    if (!messageQueue || inputLocked || !sender.canSend || overlays.overlay !== null) return;
+    if (message.trim() === "/compact" || (openSideChat && parseSideChatCommand(message.trim()) !== null)) {
+      sendCurrentMessage();
+      return;
+    }
+    const runId = messageQueue.currentRunId?.();
+    const blocked = isAborting ? "正在停止，不能引导。" : isCompacting ? "压缩中不能引导，请稍后再试。"
+      : messageQueue.queue.paused ? "队列已暂停，不能引导。" : messageQueue.steerBlockedReason;
+    if (blocked || !runId) {
+      sender.setError({ message: blocked ?? "当前运行暂时不能引导，请稍后再试。" });
+      return;
+    }
+    sender.send({ ...createSendOptions(true), steerRunId: runId });
   }
 
   function steerFirstQueued() {

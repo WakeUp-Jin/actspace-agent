@@ -23,7 +23,7 @@ afterEach(() => { cleanup(); resetSpaceStores(); viewStore.reset(); localStorage
 const pendingTask = (id: string, content: TaskRecord["content"], acceptedSeq = 1): TaskRecord =>
   ({ taskId: id, submissionId: id, acceptedSeq, state: "pending", runId: null, targetRunId: null, continuationOf: null, content });
 
-async function openDock(overrideSessionId?: string) {
+async function openDock(overrideSessionId?: string, flags: { isStreaming?: boolean; isCompacting?: boolean; isAborting?: boolean } = {}) {
   const { bridge } = setupBridge({}, "space");
   const spaceId = MOCK_SPACE_IDS.checkout;
   const result = await bridge.spaces.get(spaceId);
@@ -36,7 +36,7 @@ async function openDock(overrideSessionId?: string) {
   const queue = { tasks: { snapshot: () => ({ revision: 8, runs }), rememberSteer: vi.fn() }, command: vi.fn(async () => true), refresh: vi.fn(), onCommandFailed: vi.fn() };
   type Props = ComponentProps<typeof SpaceDock>;
   const runtime = { localStore, send, abort: vi.fn(), queue } as unknown as Props["runtime"];
-  const transcript: Props["transcript"] = { sessionRecord: null, isStreaming: true, isAborting: false, isCompacting: false, inputHistory: [] };
+  const transcript: Props["transcript"] = { sessionRecord: null, isStreaming: true, isAborting: false, isCompacting: false, inputHistory: [], ...flags };
   // 主栏正选着一台连不上的服务器。
   const mainTarget = legacyRunTarget({ runTarget: { kind: "remote", hostId: "other", hostName: "other" }, readiness: { state: "host-unavailable", hostState: "draining" } });
   render(<RunTargetContext.Provider value={mainTarget}><SpaceDock {...{ spaceId, sessionId, runtime, transcript }} tabKey={COORD_TAB} onSent={vi.fn()} /></RunTargetContext.Provider>);
@@ -76,6 +76,41 @@ it("空输入框按一次 Enter 引导第一条；有内容、组字、长按、
   enter();
   expect(send).toHaveBeenCalledTimes(1);
   expect(queue.command).toHaveBeenCalledTimes(1);
+});
+
+it("Ctrl+Enter 不促发队首或打断输入法，等待审批和暂停时不丢草稿", async () => {
+  const { input, enter, send, queue, runs, patch, setQueue } = await openDock();
+  runs.push({ state: "running", runId: "run-1" });
+  setQueue("保留队首");
+  enter({ ctrlKey: true });
+  fireEvent.change(input, { target: { value: "待发送" } });
+  for (const flags of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }, { shiftKey: true }]) enter({ ctrlKey: true, ...flags });
+  expect(send).not.toHaveBeenCalled();
+  patch({ approvalPending: true });
+  enter({ ctrlKey: true });
+  expect(screen.getByText("等待审批时不能引导")).toBeVisible();
+  patch({ approvalPending: false, messageQueue: { items: [], steering: [], paused: true } });
+  enter({ ctrlKey: true });
+  expect(input).toHaveValue("待发送");
+  expect(send).not.toHaveBeenCalled();
+  expect(queue.command).not.toHaveBeenCalled();
+});
+
+it.each([{ isCompacting: true }, { isAborting: true }, {}])("按下 Ctrl+Enter 时不可引导，不偷偷排队：%j", async flags => {
+  const { input, enter, send, runs } = await openDock(undefined, flags);
+  if (Object.keys(flags).length) runs.push({ state: "running", runId: "run-1" });
+  fireEvent.change(input, { target: { value: "先保留" } });
+  enter({ ctrlKey: true });
+  expect(input).toHaveValue("先保留");
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByText(/不能引导/)).toBeVisible();
+});
+
+it("空闲时 Ctrl+Enter 仍走普通发送", async () => {
+  const { input, enter, send, sessionId } = await openDock(undefined, { isStreaming: false });
+  fireEvent.change(input, { target: { value: "普通发送" } });
+  enter({ ctrlKey: true });
+  expect(send).toHaveBeenCalledExactlyOnceWith(sessionId, "普通发送", expect.not.objectContaining({ steerRunId: expect.anything() }));
 });
 
 it("引导失败会报告，之后可以再试", async () => {
@@ -119,10 +154,16 @@ async function openApp(queued: string[] = []) {
   const beforeCancel = vi.fn(async () => {});
   const command = vi.fn(async (input: TaskCommand) => {
     if (input.op === "cancel") { await beforeCancel(); tasks = tasks.filter(task => task.taskId !== input.taskId); revision += 1; }
+    if (input.op === "designate") {
+      if (input.revision !== revision) throw new Error("旧修订号");
+      tasks = tasks.map(task => task.taskId === input.taskId ? { ...task, targetRunId: input.runId } : task);
+      if (!input.runId) tasks = [...tasks.filter(task => task.taskId === input.taskId), ...tasks.filter(task => task.taskId !== input.taskId)];
+      revision += 1;
+    }
     return { snapshot: snapshot(input.sessionId) };
   });
   const accept = (input: SubmitTaskInput) => {
-    const task = pendingTask(input.submissionId, { kind: "composer-task", original: { userInput: input.userInput }, prepared: input.userInput }, 10 + revision);
+    const task = { ...pendingTask(`task-${revision}`, { kind: "composer-task", original: { userInput: input.userInput }, prepared: input.userInput }, 10 + revision), submissionId: input.submissionId };
     tasks = [...tasks, task]; revision += 1;
     return { task, revision, durableSeq: revision };
   };
@@ -136,8 +177,71 @@ async function openApp(queued: string[] = []) {
   const input = await screen.findByPlaceholderText(/说一件事/);
   await screen.findByRole("button", { name: "停止 Agent" });
   const sendText = (text: string) => { fireEvent.change(input, { target: { value: text } }); fireEvent.keyDown(input, { key: "Enter" }); };
-  return { input, sendText, submit, accept, beforeCancel, texts: () => submit.mock.calls.map(([value]) => value.userInput) };
+  return { input, sendText, submit, accept, beforeCancel, sessionId, command, texts: () => submit.mock.calls.map(([value]) => value.userInput) };
 }
+
+it("Ctrl+Enter 只引导刚提交的任务，聊天流显示未读状态，撤回后回队首", async () => {
+  const { input, submit, command, sessionId, accept } = await openApp(["原队首"]);
+  let finish!: () => void;
+  submit.mockImplementationOnce(value => new Promise(resolve => { finish = () => resolve(accept(value)); }));
+  fireEvent.change(input, { target: { value: "补充要求" } });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect(input).toHaveValue("");
+  expect(screen.getByText("发送中")).toBeVisible();
+  expect(screen.getByText("补充要求")).toBeVisible();
+  expect(screen.queryByText(/已发送 · 等待 Agent 读取/)).toBeNull();
+  await act(async () => { finish(); });
+  await waitFor(() => expect(command).toHaveBeenCalledWith({ op: "designate", sessionId, taskId: "task-1", runId: "run-1", revision: 2 }));
+  expect(await screen.findByText("已发送 · 等待 Agent 读取")).toBeVisible();
+  const tray = screen.getByRole("region", { name: "消息队列" });
+  expect(tray).toHaveTextContent("原队首");
+  expect(tray).not.toHaveTextContent("补充要求");
+  expect(screen.getAllByText("补充要求")).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: /撤回/ }));
+  await waitFor(() => expect(tray).toHaveTextContent(/补充要求.*原队首/));
+  expect(screen.queryByText("已发送 · 等待 Agent 读取")).toBeNull();
+  expect(submit).toHaveBeenCalledTimes(1);
+});
+
+it("Ctrl+Enter 在 configure 期间运行结束，恢复草稿而非发到下一轮", async () => {
+  const { input, submit, command, sessionId } = await openApp();
+  const original = command.getMockImplementation()!;
+  command.mockImplementation(value => value.op === "configure"
+    ? Promise.resolve({ snapshot: { sessionId, revision: 10, paused: false, queue: [], tasks: [], runs: [] } })
+    : original(value));
+  fireEvent.change(input, { target: { value: "只给本轮" } });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(input).toHaveValue("只给本轮"));
+  expect(screen.getByText(/当前运行已变化/)).toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("Ctrl+Enter 回执两次未知：用相同提交标识查到已接收的这一条，不多投一份", async () => {
+  const { input, submit, command, accept } = await openApp(["保留队首"]);
+  const unknown = { status: "submission-failed", acknowledgement: "unknown", message: "断开" };
+  submit.mockImplementationOnce(async value => { accept(value); return unknown; }).mockResolvedValueOnce(unknown);
+  fireEvent.change(input, { target: { value: "等确认" } });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  expect(await screen.findByText("已发送 · 等待 Agent 读取")).toBeVisible();
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(submit.mock.calls[0][0].submissionId).toBe(submit.mock.calls[1][0].submissionId);
+  expect(command.mock.calls.filter(([value]) => value.op === "designate")).toEqual([[expect.objectContaining({ taskId: "task-1", runId: "run-1" })]]);
+  expect(screen.getAllByText("等确认")).toHaveLength(1);
+  expect(input).toHaveValue("");
+});
+
+it.each(["unknown", "rejected"])("Ctrl+Enter 没有接收证据时撤掉气泡并恢复草稿：%s", async acknowledgement => {
+  const { input, submit, command } = await openApp();
+  submit.mockResolvedValue({ status: "submission-failed", acknowledgement, message: "提交被拒" });
+  fireEvent.change(input, { target: { value: "留在输入框" } });
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(input).toHaveValue("留在输入框"));
+  expect(screen.queryByText("发送中")).toBeNull();
+  expect(screen.queryByText("已发送 · 等待 Agent 读取")).toBeNull();
+  expect(command.mock.calls.some(([value]) => value.op === "designate")).toBe(false);
+  expect(submit).toHaveBeenCalledTimes(acknowledgement === "unknown" ? 2 : 1);
+});
 
 it("连着发两条：后一条等前一条有结果再提交，被拒的那条放回输入框且不盖掉新打的字", async () => {
   const { input, sendText, submit, texts } = await openApp();

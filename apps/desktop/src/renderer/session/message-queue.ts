@@ -25,6 +25,8 @@ export function taskAttachments(sessionId: string, envelope: TaskContentEnvelope
 export type QueuedComposerMessage = {
   /** Host Task ID。 */
   id: string;
+  /** Ctrl+Enter 的提交标识；显示位置由它区分，实际状态只认 Host。 */
+  inlineSubmissionId?: string;
   kind: "message" | "compact";
   /** 服务调用投递的信（Space 成员来信等），不是用户在这里发的。 */
   serviceLetter?: boolean;
@@ -83,13 +85,24 @@ export function serviceCallLetter(content: unknown): string | undefined {
   return typeof envelope.prepared === "string" ? envelope.prepared : undefined;
 }
 
+// Host 只用 submissionId 去重；前缀只供桌面端在刷新后识别这次提交的显示位置。
+const INLINE_PREFIX = "desktop-steer-";
+export const newInlineSubmissionId = () => INLINE_PREFIX + crypto.randomUUID();
+export const isInlineSubmission = (id: string) => id.startsWith(INLINE_PREFIX);
+
 /** 一条用户任务提交时的正文、附件、引用和批注；排队托盘和「取消后放回输入框」共用。 */
 export function queuedMessageFromTask(sessionId: string, task: import("@actspace/shared/runtime-v2").TaskRecord): QueuedComposerMessage {
   const envelope = task.content as import("@actspace/shared/runtime-v2").TaskContentEnvelope;
   const original = envelope?.kind === "composer-task" ? envelope.original as unknown as import("@actspace/shared/runtime-v2").SubmitTaskInput : null;
   const letter = serviceCallLetter(task.content);
   const text = original?.userInput ?? letter ?? (typeof task.content === "string" ? task.content : "待执行消息");
-  return { id: task.taskId, text, ...(letter === undefined ? {} : { serviceLetter: true }), kind: letter === undefined && text.trim() === "/compact" ? "compact" : "message", options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations } };
+  return {
+    id: task.taskId, text,
+    ...(letter === undefined && isInlineSubmission(task.submissionId) ? { inlineSubmissionId: task.submissionId } : {}),
+    ...(letter === undefined ? {} : { serviceLetter: true }),
+    kind: letter === undefined && text.trim() === "/compact" ? "compact" : "message",
+    options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations },
+  };
 }
 
 /**

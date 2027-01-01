@@ -22,6 +22,8 @@ import type { ReviewStripSummary } from "./ReviewStrip";
 // 09 T30：Composer 对外的类型。Composer.tsx 原样 re-export，调用方和测试仍从 "components/Composer" 导入。
 
 export type ComposerSendOptions = {
+  /** 仅本次 Ctrl+Enter：锁定按键时的运行，不作为任务配置发给 Host。 */
+  steerRunId?: string;
   mode: ComposerMode;
   selectedSkills: string[];
   attachments?: ComposerAttachment[];

@@ -22,7 +22,7 @@ export type SessionTranscript = {
 };
 
 /** durable 记录、live run 和本地块合并成完整消息序列（规则见 transcript.ts）。引用随输入变化，输入不变则不变。 */
-export function useMergedMessages(sessionRecord: SessionRecord | null, live: LiveRunView, compactionFailure: CompactionBlock | null, rewindFromSeq?: number): MessageBlock[] {
+export function useMergedMessages(sessionRecord: SessionRecord | null, live: LiveRunView, compactionFailure: CompactionBlock | null, rewindFromSeq?: number, sessionStore?: ClientSessionStore): MessageBlock[] {
   const persistedEvents = sessionRecord?.events ?? EMPTY_EVENTS;
   const { blocks, runId, recovered, isStreaming } = live;
   // 远端工具块的 origin 只在持久化块上挂一次（输入不变就不重算），不进每帧的合并。
@@ -30,11 +30,12 @@ export function useMergedMessages(sessionRecord: SessionRecord | null, live: Liv
     () => sessionRecord?.messageBlocks ? tagToolOrigins(persistedEvents, sessionRecord.messageBlocks) : undefined,
     [sessionRecord?.messageBlocks, persistedEvents],
   );
+  const journal = recovered && sessionRecord ? sessionStore?.peek(sessionRecord.meta.id)?.window?.events : undefined;
   return useMemo<MessageBlock[]>(() => mergeTranscript(
-    { blocks: durableBlocks, events: persistedEvents },
+    { blocks: durableBlocks, events: persistedEvents, journal },
     { blocks, runId, recovered },
     { compactionFailure: compactionFailure ?? undefined, isStreaming, rewindFromSeq },
-  ), [durableBlocks, persistedEvents, blocks, runId, recovered, compactionFailure, isStreaming, rewindFromSeq]);
+  ), [durableBlocks, persistedEvents, journal, blocks, runId, recovered, compactionFailure, isStreaming, rewindFromSeq]);
 }
 
 /**
@@ -50,7 +51,7 @@ export function useSessionTranscript(
   const { sessionRecord, historyBefore } = useChatSessionRecord(stores.sessionStore, sessionId, workspaceRoot);
   const compactionFailure = useSessionLocalState(stores.localStore, sessionId, selectCompactionFailure);
   const rewindFromSeq = useSessionLocalState(stores.localStore, sessionId, selectRewindFromSeq);
-  const messages = useMergedMessages(sessionRecord, live, compactionFailure, rewindFromSeq);
+  const messages = useMergedMessages(sessionRecord, live, compactionFailure, rewindFromSeq, stores.sessionStore);
   const isCompacting = live.blocks.some((block) => block.kind === "context_compaction" && block.status === "running");
   return { sessionRecord, historyBefore, live, messages, isCompacting };
 }

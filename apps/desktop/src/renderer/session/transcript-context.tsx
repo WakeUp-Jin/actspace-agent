@@ -61,12 +61,14 @@ export function TranscriptStoreProvider({ store, children }: { readonly store: T
  * `sessionRecord` 由 App 提供（引用稳定，chunk 不会让它变）。
  */
 export function SessionTranscriptProvider({
+  sessionStore,
   liveRuns,
   localStore,
   sessionId,
   sessionRecord,
   children,
 }: {
+  readonly sessionStore: import("@actspace/client/sessions").ClientSessionStore;
   readonly liveRuns: LiveRunStore;
   readonly localStore: SessionLocalStore;
   readonly sessionId: string | null;
@@ -79,7 +81,7 @@ export function SessionTranscriptProvider({
   const live = useLiveRunView(liveRuns, sessionId);
   const compactionFailure = useSessionLocalState(localStore, sessionId, selectCompactionFailure);
   const rewindFromSeq = useSessionLocalState(localStore, sessionId, selectRewindFromSeq);
-  const messages = useMergedMessages(sessionRecord, live, compactionFailure, rewindFromSeq);
+  const messages = useMergedMessages(sessionRecord, live, compactionFailure, rewindFromSeq, sessionStore);
   store.setSilently(messages);
   useLayoutEffect(() => { store.notify(); });
   return <TranscriptContext.Provider value={store}>{children}</TranscriptContext.Provider>;

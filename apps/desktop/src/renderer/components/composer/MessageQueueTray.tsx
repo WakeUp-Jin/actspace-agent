@@ -10,6 +10,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 /** 上层（App）持有队列；托盘只负责展示和转发操作。 */
 export type MessageQueueControls = {
   queue: SessionMessageQueue;
+  /** 仅在快捷键触发时读取，避免把提交改派给后续回合。 */
+  currentRunId?: () => string | undefined;
+  /** 聊天流里的 Ctrl+Enter 补充，不在托盘里重复显示。 */
+  inlineSteers?: readonly import("../../session/inline-steer").InlineSteer[];
   /** 当前会话有运行中的回合：显示「引导」。 */
   running: boolean;
   /** 正在压缩 / 等待审批时不能引导，给出原因。 */
