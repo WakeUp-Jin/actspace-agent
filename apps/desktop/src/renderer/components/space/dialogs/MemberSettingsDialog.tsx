@@ -19,7 +19,7 @@ import { notifySpace } from "../toast/space-toast";
 import { AgentModelSelect } from "./AgentModelSelect";
 import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
 
-const CHIP_CLASS = "inline-flex h-5 items-center rounded-act-xs bg-surface-subtle px-2 text-act-xs text-text-muted";
+const CHIP_CLASS = "inline-flex min-h-5 min-w-0 max-w-full items-center rounded-act-xs bg-surface-subtle px-2 py-0.5 text-act-xs leading-4 break-all text-text-muted";
 
 function sameModel(a: AgentModelRef | null, b: AgentModelRef | null): boolean {
   if (a === null || b === null) return a === b;
@@ -65,7 +65,7 @@ function ConfigSummary({ config }: { config: AgentDetail["config"] }) {
       </span>
       <span className="whitespace-nowrap text-text-faint">context 文件</span>
       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {config.contextFiles.length > 0 ? config.contextFiles.map((name) => <code key={name} className="rounded-act-xs bg-surface px-1.5 text-act-xs text-text-main">{name}</code>) : <span className="text-text-faint">没有</span>}
+        {config.contextFiles.length > 0 ? config.contextFiles.map((name) => <code key={name} className="min-w-0 max-w-full break-all rounded-act-xs bg-surface px-1.5 text-act-xs text-text-main">{name}</code>) : <span className="text-text-faint">没有</span>}
       </span>
     </div>
   );
