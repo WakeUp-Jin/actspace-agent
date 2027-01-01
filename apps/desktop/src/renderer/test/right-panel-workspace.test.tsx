@@ -41,12 +41,13 @@ function renderPanel(workspaceRoot?: string) {
   );
 }
 
-describe("RightPanel 对象与文件标签", () => {
+describe("RightPanel 面板与文件标签", () => {
   it("启动页保留「文档」并移除独立「改动」入口，点「文档」打开文档面板标签", async () => {
     const user = userEvent.setup();
     renderPanel();
 
-    expect(screen.getByText("对象")).toBeInTheDocument();
+    expect(screen.getByText("面板")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "可添加的面板" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^文件/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^改动/ })).toBeNull();
 
@@ -67,7 +68,7 @@ describe("RightPanel 对象与文件标签", () => {
     expect(screen.queryByRole("button", { name: /文件树$/ })).toBeNull();
   });
 
-  it("在 tab 栏点对象 Tab 打开它自己的整面板视图", async () => {
+  it("点面板标签打开对应的整面板视图", async () => {
     const user = userEvent.setup();
     renderPanel("/ws");
 

@@ -211,7 +211,11 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const retry = () => { void projection?.bridge?.refreshRelated(sessionId); };
 
   // 输入框在 `SpaceFileScope` 外面（那里换掉了运行目标），草稿附件的预览直接交给这个标签的右栏。
-  const previewDraftAttachment = useCallback((attachment: ComposerAttachment) => openAttachmentPreview(spaceRightPanel(spaceId, tabKey).getValue().openTab, attachment), [spaceId, tabKey]);
+  const previewDraftAttachment = useCallback((attachment: ComposerAttachment, keep = false) => {
+    const { beginFileOpen } = spaceRightPanel(spaceId, tabKey).getValue();
+    const open = beginFileOpen(`composer-attachment:${attachment.id}`, keep);
+    if (open) openAttachmentPreview(open, attachment);
+  }, [spaceId, tabKey]);
 
   const nothingYet = turns.length === 0 && flowEvents.length === 0 && !live.isStreaming;
   const spaceFeedFailed = model.messages.status === "error" ? model.messages.message : null;

@@ -1,4 +1,5 @@
 import { useContext, type ComponentPropsWithoutRef, type KeyboardEvent } from "react";
+import { fileClick } from "../../files/file-click";
 import { fileMenuHandler } from "../../files/file-context-menu";
 import { useFileOpener } from "../../files/file-openers";
 import { workspaceFileTitle } from "../../files/workspace-file-kind";
@@ -18,7 +19,7 @@ export function InlineCode({ node: _node, children, "data-path": rawPath, "data-
   const appName = useFileOpener(path ?? "")?.name;
   if (!path || !openPath) return <code {...props}>{children}</code>;
   const line = lineText ? Number(lineText) : undefined;
-  const open = () => (line ? openPath(path, line) : openPath(path));
+  const open = fileClick(openPath, path, line);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();

@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 import type { TurnChanges } from "../turn-tail/turn-tail-data";
 import { latestStashedDocsPath, stashDocsDraft, type StashedDocsDraft } from "./docs/docs-draft-store";
 import { ancestorDirs, type DocsFilter } from "./docs/docs-tree-model";
+import { rememberPanel } from "./panel-history";
 
 /**
  * 右侧面板的 Tab 模型。`id` 同时是去重 key：用稳定 id（如 `context`、`docs`、
@@ -15,6 +16,8 @@ export type WorkspaceFileTarget = { workspaceRoot?: string; hostId?: string };
 
 export type WorkspaceFileMeta = WorkspaceFileTarget & {
   relativePath?: string;
+  /** 仅供显示的远端路径。不能据此调用本机文件接口。 */
+  displayPath?: string;
   /** 读取时的 mtime（epoch 毫秒），用于与磁盘现值比对。 */
   mtimeMs?: number;
   /** 读取时的文件字节数（磁盘完整大小，不因截断变小）。 */
@@ -108,6 +111,8 @@ export type RightPanelContextValue = {
   activeTabId: string | null;
   activeTab: RightPanelTab | null;
   openTab: (tab: RightPanelTab) => void;
+  /** Space 文件在读取前登记请求。双击复用首次读取，返回 null 代表不用再读。来源卸载后只能在后台保留。 */
+  beginFileOpen?: (source: string, keep: boolean) => ((tab: RightPanelTab, backgroundOnly?: boolean) => void) | null;
   closeTab: (id: string) => void;
   setActiveTab: (id: string) => void;
   openPanel: () => void;
@@ -161,21 +166,19 @@ export type RightPanelContextValue = {
   requestDocsLeave: (run: () => void) => void;
   docsPendingLeave: { run: () => void } | null;
   clearDocsPendingLeave: () => void;
-  /** 关闭 Tab 的入口：关闭「文档」且有草稿时先问用户。 */
-  requestCloseTab: (id: string) => void;
+  /** 关闭「文档」且有草稿时先问用户。回退时只选当前会话能显示的面板。 */
+  requestCloseTab: (id: string, visibleIds?: readonly string[]) => void;
 };
 
 const RightPanelStateContext = createContext<RightPanelContextValue | null>(null);
-
-/** 默认不打开对象：右侧面板先展示对象启动页，由用户选择要查看的内容。 */
-function createDefaultTabs(): RightPanelTab[] {
-  return [];
-}
 
 export type RightPanelStore = {
   getValue: () => RightPanelContextValue;
   subscribe: (listener: () => void) => () => void;
 };
+
+type PreviewOptions = { replaceId?: string; background?: boolean };
+type FilePreview = Extract<RightPanelTab, { kind: "image" | "text" }>;
 
 type RightPanelState = {
   isOpen: boolean;
@@ -202,8 +205,9 @@ export function createRightPanelStore({ initialTabs, initialOpen = false, draftS
   initialTabs?: RightPanelTab[];
   initialOpen?: boolean;
   draftScope?: string;
-} = {}): RightPanelStore {
-  const tabs = initialTabs ?? createDefaultTabs();
+} = {}): RightPanelStore & { putPreview: (tab: FilePreview, options?: PreviewOptions) => void } {
+  const tabs = initialTabs ?? [];
+  let recent: readonly string[] = [];
   let state: RightPanelState = {
     isOpen: initialOpen,
     tabs,
@@ -287,11 +291,17 @@ export function createRightPanelStore({ initialTabs, initialOpen = false, draftS
     apply();
   };
 
-  const openTab = (tab: RightPanelTab) => {
+  const setActiveTab = (id: string) => {
+    if (id !== state.activeTabId) recent = rememberPanel(recent, state.activeTabId);
+    setActiveTabId(id);
+    setIsOpen(true);
+  };
+
+  const putTab = (tab: RightPanelTab, { replaceId, background }: PreviewOptions = {}) => {
     // 「打开并选中」是一次性请求，不存进 Tab，免得 Tab 重放时重复选中。
     const stored: RightPanelTab = tab.kind === "docs" && (tab.select !== undefined || tab.line !== undefined) ? { id: tab.id, kind: "docs", title: tab.title } : tab;
     setTabs((current) => {
-      const existingIndex = current.findIndex((item) => item.id === stored.id);
+      const existingIndex = current.findIndex((item) => item.id === (replaceId ?? stored.id));
       if (existingIndex === -1) {
         return [...current, stored];
       }
@@ -299,10 +309,13 @@ export function createRightPanelStore({ initialTabs, initialOpen = false, draftS
       next[existingIndex] = stored;
       return next;
     });
-    setActiveTabId(stored.id);
-    setIsOpen(true);
+    if (background) return;
+    setActiveTab(stored.id);
+    if (replaceId) recent = recent.filter((id) => id !== replaceId);
     if (tab.kind === "docs" && tab.select !== undefined) selectDocsPath(tab.select, tab.line);
   };
+
+  const openTab = (tab: RightPanelTab) => putTab(tab);
 
   const replaceTab = (tab: RightPanelTab) => {
     setTabs((current) => {
@@ -329,28 +342,18 @@ export function createRightPanelStore({ initialTabs, initialOpen = false, draftS
     });
   };
 
-  const closeTab = (id: string) => {
-    setTabs((current) => {
-      const index = current.findIndex((item) => item.id === id);
-      if (index === -1) {
-        return current;
-      }
-      const next = current.filter((item) => item.id !== id);
-      setActiveTabId((activeId) => {
-        if (activeId !== id) {
-          return activeId;
-        }
-        // 关掉当前 tab 后，激活右邻；没有则激活左邻；都没有则 null。
-        const fallback = next[index] ?? next[index - 1] ?? null;
-        return fallback ? fallback.id : null;
-      });
-      return next;
-    });
-  };
-
-  const setActiveTab = (id: string) => {
-    setActiveTabId(id);
-    setIsOpen(true);
+  const closeTab = (id: string, visibleIds?: readonly string[]) => {
+    const next = state.tabs.filter((tab) => tab.id !== id);
+    if (next.length === state.tabs.length) return;
+    recent = recent.filter((item) => item !== id);
+    if (state.activeTabId === id) {
+      const visible = new Set(visibleIds ?? state.tabs.map((tab) => tab.id));
+      const candidates = state.tabs.filter((tab) => tab.id === id || visible.has(tab.id));
+      const index = candidates.findIndex((tab) => tab.id === id);
+      const previous = recent.find((item) => visible.has(item));
+      setActiveTabId(previous ?? candidates[index + 1]?.id ?? candidates[index - 1]?.id ?? null);
+    }
+    setTabs(next);
   };
 
   const openPanel = () => setIsOpen(true);
@@ -399,15 +402,15 @@ export function createRightPanelStore({ initialTabs, initialOpen = false, draftS
   };
   const clearDocsPendingLeave = () => setDocsPendingLeave(null);
 
-  const requestCloseTab = (id: string) => {
+  const requestCloseTab = (id: string, visibleIds?: readonly string[]) => {
     if (id !== "docs") {
-      closeTab(id);
+      closeTab(id, visibleIds);
       return;
     }
     requestDocsLeave(() => {
       setDocsDoc(null);
       setDocsExpanded(false);
-      closeTab(id);
+      closeTab(id, visibleIds);
     });
   };
 
@@ -454,6 +457,7 @@ export function createRightPanelStore({ initialTabs, initialOpen = false, draftS
   });
 
   return {
+    putPreview: putTab,
     getValue: () => (snapshot ??= build()),
     subscribe(listener) {
       listeners.add(listener);

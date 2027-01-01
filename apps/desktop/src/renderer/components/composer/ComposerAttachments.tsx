@@ -261,7 +261,7 @@ export type ComposerAttachmentsProps = {
   selectedSkills: readonly string[];
   /** 发送错误指向的附件：它的卡片用 aria-describedby 关联到错误提示。 */
   issueAttachmentId?: string;
-  onPreview?: (attachment: ComposerAttachment) => void;
+  onPreview?: (attachment: ComposerAttachment, keep?: boolean) => void;
   onRemove: (attachmentId: string) => void;
   onRemoveSkill: (skill: string) => void;
 };
@@ -285,7 +285,7 @@ export function ComposerAttachments({ attachments, selectedSkills, issueAttachme
                 type="button"
                 aria-label={`预览附加图片 ${attachment.name}`}
                 disabled={!attachment.previewUrl || !onPreview}
-                onClick={() => onPreview?.(attachment)}
+                onClick={(event) => event.detail === 2 ? onPreview?.(attachment, true) : onPreview?.(attachment)}
                 style={getAttachmentPreviewStyle(attachment)}
                 title={attachment.name}
               />

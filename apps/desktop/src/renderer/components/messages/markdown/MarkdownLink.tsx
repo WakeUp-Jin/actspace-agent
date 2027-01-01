@@ -1,4 +1,5 @@
 import { useContext, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import { fileClick } from "../../files/file-click";
 import { fileMenuHandler } from "../../files/file-context-menu";
 import { useFileOpener } from "../../files/file-openers";
 import { workspaceFileTitle } from "../../files/workspace-file-kind";
@@ -52,6 +53,7 @@ export function MarkdownLink({ href, children, node: _node, ...rest }: LinkProps
   if (target.kind === "local") {
     const path = localPath;
     if (path && openPath) {
+      const open = fileClick(openPath, path, target.line);
       return (
         <a
           {...rest}
@@ -61,8 +63,7 @@ export function MarkdownLink({ href, children, node: _node, ...rest }: LinkProps
           onContextMenu={fileMenuHandler(workspaceRoot, path)}
           onClick={(event) => {
             event.preventDefault();
-            if (target.line) openPath(path, target.line);
-            else openPath(path);
+            open(event);
           }}
         >
           {withFileIcon(children)}

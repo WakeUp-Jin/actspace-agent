@@ -1,6 +1,6 @@
 # 子 Agent、后台任务与侧边对话规范
 
-右侧面板里三类「会话派生出来的对象」：子 Agent 面板、后台任务面板、侧边对话。面板外壳、Tab 与对象启动页见[右侧面板与文件渲染规范](front-右侧面板与文件渲染规范.md)；全局的文案、状态表达、token 与组件规则见前端必读规范，这里只写这三类面板自己的规则。运行时语义见[子智能体运行时](../collaboration/agent-subagent-runtime.md)、[后台任务](../collaboration/agent-background-tasks.md)、[侧边对话设计](../collaboration/side-chat-design.md)。
+右侧面板里三类「会话派生出来的对象」：子 Agent 面板、后台任务面板、侧边对话。面板外壳、Tab 与面板启动页见[右侧面板与文件渲染规范](front-右侧面板与文件渲染规范.md)；全局的文案、状态表达、token 与组件规则见前端必读规范，这里只写这三类面板自己的规则。运行时语义见[子智能体运行时](../collaboration/agent-subagent-runtime.md)、[后台任务](../collaboration/agent-background-tasks.md)、[侧边对话设计](../collaboration/side-chat-design.md)。
 
 代码：`apps/desktop/src/renderer/components/right-panel/{SubagentsPanel,BackgroundTasksPanel}.tsx`、`right-panel/side-chat/`；状态文字与头像在 `components/messages/AgentIdentity.tsx`。
 
@@ -12,11 +12,11 @@ Space 里的成员对话和协调 Agent 对话复用侧边对话的运行时（`
 
 | 面板 | Tab | 入口 |
 |---|---|---|
-| 子 Agent | id `subagents`，标题「子 Agent」，按当前会话隔离 | 对象启动页、对话里的子 Agent 卡片与通知行、轨迹详情的「查看轨迹」；本机与远端会话均有「+」菜单 |
-| 后台任务 | id `background-tasks`，标题「后台任务」 | 对象启动页、消息里命令行的「后台」标签；本机与远端会话均有「+」菜单，远端另有命令通知行展开后的「打开后台任务」 |
-| 侧边对话 | id `side-chat:<sessionId>`，每条一个 Tab | 对象启动页、「+」菜单、`/side` |
+| 子 Agent | id `subagents`，标题「子 Agent」，按当前会话隔离 | 面板启动页、对话里的子 Agent 卡片与通知行、轨迹详情的「查看轨迹」；本机与远端会话均有「+」菜单 |
+| 后台任务 | id `background-tasks`，标题「后台任务」 | 面板启动页、消息里命令行的「后台」标签；本机与远端会话均有「+」菜单，远端另有命令通知行展开后的「打开后台任务」 |
+| 侧边对话 | id `side-chat:<sessionId>`，每条一个 Tab | 面板启动页、「+」菜单、`/side` |
 
-- 启动页的「子 Agent」「后台任务」入口读 `agentPanels`，没有会话时禁用。本机与远端会话的「+」菜单都按 `agentPanels` 显示这两项，按当前 `sessionId` 打开；聊天模式（`composerMode === "chat"`）不显示。「文档」「改动」读 `workspacePanels`，远端会话不显示。
+- 启动页的「子 Agent」「后台任务」入口读 `agentPanels`，没有会话时禁用。本机与远端会话的「+」菜单都按 `agentPanels` 显示其中尚未打开的项，按当前 `sessionId` 打开；聊天模式（`composerMode === "chat"`）不显示。「文档」「改动」读 `workspacePanels`，远端会话不显示。
 - **数据链路**：本机和远端会话的子 Agent 列表、后台任务都经 Host 的 `sessions.panel` 取，桌面主进程缓存面板，收到变更时失效，运行中另有 5 秒兜底重读。Renderer 的列表刷新不等于每次发起 Host 请求。子会话页的读取至少间隔 1 秒。Host 的 `childFacts` 提供模型、Token 和运行中动态，不提供来信摘要（§2.2）。
 - 远端 `agentPanelControls` 关闭：子 Agent 无停止按钮，详情只看对话；后台任务只读命令、环境、时间和状态，无输出卡和停止操作。
 - 带定位的打开（`focus`）：子 Agent 用 `agentId + view（对话 / 轨迹）`，后台任务用 `taskId`；`revision` 每次点击递增，让已打开的 Tab 再次定位。列表还没到时先显示「正在加载…」，到了再选中；找不到时回到列表并说明（「找不到这个子智能体。」「找不到这条后台命令。应用重启前启动的命令不会出现在这里。」）。
@@ -127,7 +127,7 @@ Space 里的成员对话和协调 Agent 对话复用侧边对话的运行时（`
 
 ### 5.1 入口
 
-- 对象启动页入口「侧边对话」，说明「另起一条线问，带上目前为止的上下文」；「+」菜单里「侧边对话」排第一。启动页另有分组「本会话的侧边对话 · 已收起」，列出本主会话下当前没有打开 Tab 的侧边对话（`sessions.listSideChats`），每项带「N 分钟前更新」等相对时间；点击重新打开为 Tab，不新建会话。
+- 面板启动页入口「侧边对话」，说明「另起一条线问，带上目前为止的上下文」；「+」菜单里「新建侧边对话」排第一，已有侧边对话时也能再开一条。启动页另有分组「本会话的侧边对话 · 已收起」，列出本主会话下当前没有打开 Tab 的侧边对话（`sessions.listSideChats`），每项带「N 分钟前更新」等相对时间；点击重新打开为 Tab，不新建会话。
 - 只有本机运行目标显示；远端目标隐藏入口。
 - 打开失败时错误显示在主 Composer 的 notice：「主会话还没有完成的一轮，暂时不能开侧边对话。」「侧边对话里不能再开侧边对话。」「主会话暂时不能分出侧边对话，请稍后再试。」「侧边对话没有打开，请重试。」
 

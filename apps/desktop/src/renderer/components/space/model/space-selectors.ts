@@ -70,8 +70,8 @@ export function groupMembers(members: readonly SpaceMemberView[]): MemberGroup[]
 
 /** 状态胶囊（第 9 节）：等你决定的数由审批托盘数据给（不含当前成员）；其余每种状态按成员数，0 不显示。 */
 export function pillCounts(detail: SpaceDetail): { status: MemberStatus; count: number }[] {
-  const all = [{ status: detail.coordinator.status }, ...detail.members];
-  return PILL_ORDER.map((status) => ({ status, count: all.filter((item) => item.status === status).length })).filter((pill) => pill.count > 0);
+  // 协调 Agent 有自己的固定标签，不在右栏成员组里。
+  return PILL_ORDER.map((status) => ({ status, count: detail.members.filter((item) => item.status === status).length })).filter((pill) => pill.count > 0);
 }
 
 // ---------- 成员一句话（规范 10.3 / 21） ----------

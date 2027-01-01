@@ -1,12 +1,12 @@
 # Context 面板规范
 
-右侧面板的 Context Tab：回答「现在占了多少、由哪些条目组成、是怎么变成这样的」，会话原文跳转到轨迹阅读，摘要只给短预览，系统、工具、规则和 Skills 在有权限和可用内容时支持分段读全文。面板外壳、Tab 与对象启动页见[右侧面板与文件渲染规范](front-右侧面板与文件渲染规范.md)。全局的文案、状态表达、token 与组件规则见前端必读规范，这里只写 Context 面板自己的规则。
+右侧面板的 Context Tab：回答「现在占了多少、由哪些条目组成、是怎么变成这样的」，会话原文跳转到轨迹阅读，摘要只给短预览，系统、工具、规则和 Skills 在有权限和可用内容时支持分段读全文。面板外壳、Tab 与面板启动页见[右侧面板与文件渲染规范](front-右侧面板与文件渲染规范.md)。全局的文案、状态表达、token 与组件规则见前端必读规范，这里只写 Context 面板自己的规则。
 
 代码：`apps/desktop/src/renderer/components/right-panel/context/`；类型真源 `packages/util/shared/src/context-panel.ts`；服务端实现 `packages/host/agent-host/src/plugins/context-panel-service.ts`。
 
 ## 1. 入口
 
-Composer 上下文弹层的「查看完整上下文」、对象启动页的「上下文」、右侧「+」菜单的「上下文」，三者打开或聚焦同一个 id 为 `context`、标题为「上下文」的 Tab。
+Composer 上下文弹层的「查看完整上下文」、面板启动页的「上下文」、右侧「+」菜单的「上下文」共用 id 为 `context` 的标签。打开后「+」菜单不再列出它，仍可从 Composer 直接切回。
 
 弹层与面板共用[数字格式](../../../apps/desktop/src/renderer/context-format.ts)。估算量带 `≈`，千以下取整，K / M 最多一位小数并去掉末尾的零。例如 76,430 显示为 `≈76.4K`，1,000,000 显示为 `≈1M`。占比通常四舍五入到整数，非零且小于 1% 时写 `<1%`，分母无效写 `—`。分类行显示占已用比例。压缩次数取自投影的 `activity.compactionCount`。
 
