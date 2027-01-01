@@ -65,4 +65,20 @@ describe("成员设置弹窗的配置摘要", () => {
     expect(cells[1]).toHaveTextContent("没有");
     expect(cells[3]).toHaveTextContent("没有");
   });
+
+  it("值列里的长文件名和长插件名能收缩并断行；chip 不再写死高度", async () => {
+    const longFile = `${"a".repeat(45)}.md`;
+    const longBundle = "b".repeat(55);
+    const long: AgentDetail = { ...detail, config: { bundles: [longBundle], contextFiles: [longFile] } };
+    setupBridge({ "agents.detail": (() => Promise.resolve({ ok: true, value: long })) as never }, "space");
+    render(<MemberSettingsDialog open onOpenChange={() => undefined} member={member} />);
+    expect(await screen.findByText(longFile)).toBeInTheDocument();
+
+    // 子项要能在值列里收缩（min-w-0）并有断词机会（break-all），否则长名字会撑出弹窗（浏览器布局回归在
+    // test:member-settings-layout 里量真实宽度）。
+    expect(screen.getByText(longFile)).toHaveClass("min-w-0", "max-w-full", "break-all");
+    const chip = screen.getByText(longBundle);
+    expect(chip).toHaveClass("min-w-0", "max-w-full", "break-all", "min-h-5", "py-0.5", "leading-4");
+    expect(chip).not.toHaveClass("h-5");
+  });
 });
