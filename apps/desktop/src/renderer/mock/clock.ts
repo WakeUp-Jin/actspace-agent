@@ -22,3 +22,11 @@ export function emitLiveMessage(clock: MockClock, sessionId: string, message: st
     event: { kind: "runtime-live", schemaVersion: 1, runtimeInstanceId: "mock-runtime", liveSeq: ++liveSeq, throughJournalSeq: -1, sessionId, message },
   });
 }
+
+/** 通知会话观察者重新读取投影：mock 更新没有真实 journal 增量时用来保持界面同步。 */
+export function emitSessionResync(clock: MockClock, sessionId: string, message = "session-workspace-changed"): void {
+  clock.emit("sessionLive", {
+    emittedAt: new Date().toISOString(),
+    event: { kind: "resync-required", schemaVersion: 1, runtimeInstanceId: "mock-runtime", liveSeq: ++liveSeq, throughJournalSeq: -1, sessionId, message, reason: "runtime-changed" },
+  });
+}

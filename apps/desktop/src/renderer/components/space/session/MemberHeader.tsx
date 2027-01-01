@@ -23,7 +23,7 @@ const META_CLASS = "inline-flex min-w-0 items-center gap-1.5";
 const TAG_CLASS = "inline-flex h-5 items-center rounded-act-xs bg-surface-subtle px-1.5 text-act-xs text-text-muted";
 
 /** 成员对话的头部（规范第 8 节）：头像、名字、状态胶囊、局部标签、说明、工作目录 · 模型；右侧「设置」和「+ 留下」。 */
-export const MemberHeader = memo(function MemberHeader({ spaceId, member, sessionWorkspaceRoot }: { spaceId: string; member: SpaceMemberView; sessionWorkspaceRoot?: string }) {
+export const MemberHeader = memo(function MemberHeader({ spaceId, member, sessionWorkspaceRoot, sessionWorkspaceResolved = true }: { spaceId: string; member: SpaceMemberView; sessionWorkspaceRoot?: string; sessionWorkspaceResolved?: boolean }) {
   const model = useSpaceModel(spaceId);
   const archived = model.detail?.space.state === "archived";
   const { agent } = useAgent(member.agentId);
@@ -31,7 +31,9 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member, sessio
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keepOpen, setKeepOpen] = useState(false);
   const spaceWorkDir = model.detail?.space.workDir;
-  const workDir = spaceWorkDir ? sessionWorkspaceRoot || member.workDir || spaceWorkDir : member.workDir || "默认工作区";
+  const knownMemberWorkDir = member.worktree?.path || member.workDir;
+  const fallbackWorkDir = sessionWorkspaceResolved ? spaceWorkDir || "默认工作区" : spaceWorkDir ? undefined : "默认工作区";
+  const workDir = sessionWorkspaceRoot || knownMemberWorkDir || fallbackWorkDir;
   const engine = engineOfAgent(agent) ?? engineOfAgentId(member.agentId);
   const server = member.location === "server";
   return (
@@ -56,7 +58,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member, sessio
         <p className="m-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-act-xs text-text-faint">
           {server ? <ServerMemberMeta member={member} /> : (
             <>
-              <WorkDirMeta workDir={workDir} />
+              {workDir ? <WorkDirMeta workDir={workDir} /> : null}
               <span className={META_CLASS}>
                 模型 · <b className="font-medium text-text-muted">{engine ? engineModelText(agent?.engineModel) : agent ? modelLabelOf(agent.model, models) : "…"}</b>
               </span>

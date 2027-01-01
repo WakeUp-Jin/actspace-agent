@@ -276,6 +276,7 @@ export class ClientSessionStore {
     const updatedAt = advancesSessionActivity(event.type) ? event.time : snapshot.updatedAt;
     const nextSnapshot = { ...snapshot, throughJournalSeq: event.seq, updatedAt, messages, tools,
       metadata: (values.metadata ?? snapshot.metadata) as RuntimeSessionSnapshot["metadata"],
+      workspaceRoot: (update.values.workspaceRoot !== undefined ? update.values.workspaceRoot : snapshot.workspaceRoot) as RuntimeSessionSnapshot["workspaceRoot"],
       ...(update.values.modelSelection === undefined ? {} : { modelSelection: update.values.modelSelection as RuntimeSessionSnapshot["modelSelection"] }),
       todos: (values.todos ?? snapshot.todos) as RuntimeSessionSnapshot["todos"],
       usage: (values.providerUsage ?? snapshot.usage) as RuntimeSessionSnapshot["usage"],

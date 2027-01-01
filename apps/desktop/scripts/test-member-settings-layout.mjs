@@ -32,12 +32,15 @@ const server = params.get("mode") === "server";
 const spaceWorkDir = params.get("spaceWorkDir") || undefined;
 const sessionWorkspaceRoot = params.get("sessionWorkspaceRoot") || undefined;
 const workDir = params.get("workDir") || undefined;
+const worktreePath = params.get("worktree") || undefined;
+const sessionWorkspaceResolved = params.get("sessionResolved") !== "false";
 const agentId = server ? MOCK_REMOTE_IDS.ev2 : "agt_fe";
 const member = {
   agentId, sessionId: server ? "" : "ses_fixture", addedBy: "coordinator", location: server ? "server" : "local",
   joinedAt: "2026-12-01T00:00:00.000Z", name: server ? "EV2" : "前端 Agent", description: "负责会员端和工作台页面",
   avatar: 1, local: !server, status: "idle", ...(server ? { remote: { connection: "online", pending: 0, queued: 0, running: 0, approval: 0, approvalIds: [], version: 1, stale: false } } : {}),
   ...(workDir ? { workDir } : {}),
+  ...(worktreePath ? { worktree: { path: worktreePath, branch: "space/test", baseBranch: "main" } } : {}),
 };
 const detail = {
   space: { schemaVersion: 1, id: "spc_checkout", name: "结算页改版", avatar: 2, instructions: "", ...(spaceWorkDir ? { workDir: spaceWorkDir } : {}), coordinator: { sessionId: "ses_coord", model: null }, members: [member], state: "active", createdAt: "2026-12-01T00:00:00.000Z" },
@@ -53,7 +56,7 @@ function Fixture() {
   return React.createElement(TooltipProvider, null,
     React.createElement("div", { style: { minHeight: "100vh", background: "var(--act-color-surface)" } },
       React.createElement("div", { style: { width: "100%", maxWidth: "880px", margin: "0 auto" } },
-        React.createElement(MemberHeader, { spaceId: "spc_checkout", member, sessionWorkspaceRoot }))));
+        React.createElement(MemberHeader, { spaceId: "spc_checkout", member, sessionWorkspaceRoot, sessionWorkspaceResolved }))));
 }
 createRoot(document.getElementById("root")).render(React.createElement(Fixture));`;
 const source = `
@@ -196,15 +199,22 @@ function assertLayout(label, layout, item) {
   }
 }
 
+const basePath = "/Users/example/Desktop/code-project/side-project/actspace-agent/packages/space/space/src/test";
 const headerCases = [
   { name: "local-short", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionWorkspaceRoot: "/tmp/app", expected: "/tmp/app", lines: 1 },
   { name: "local-default", mode: "local", expected: "默认工作区", lines: 1 },
-  { name: "local-inherit-long", mode: "local", spaceWorkDir: "/Users/example/Desktop/code-project/side-project/actspace-agent/packages/space/space/src/test/fixtures/checkout-web", sessionWorkspaceRoot: "/Users/example/Desktop/code-project/side-project/actspace-agent/packages/space/space/src/test/fixtures/checkout-web", expected: "/Users/example/Desktop/code-project/side-project/actspace-agent/packages/space/space/src/test/fixtures/checkout-web", wrappedAt: [600, 480, 360], ownLineAt: [360] },
-  { name: "local-different-tail", mode: "local", spaceWorkDir: "/Users/example/projects/alpha", sessionWorkspaceRoot: "/Users/example/projects/alpha-web/packages/checkout-web/src/components/payment", expected: "/Users/example/projects/alpha-web/packages/checkout-web/src/components/payment", wrappedAt: [600, 480, 360], ownLineAt: [360] },
-  { name: "local-chinese-spaces", mode: "local", spaceWorkDir: "/Users/example/项目 资料/结算页 改版", sessionWorkspaceRoot: "/Users/example/项目 资料/结算页 改版/验收 报告/最终交付目录", expected: "/Users/example/项目 资料/结算页 改版/验收 报告/最终交付目录", wrappedAt: [480, 360], ownLineAt: [360] },
+  { name: "local-session-root-no-space", mode: "local", sessionWorkspaceRoot: "/Users/example/independent", expected: "/Users/example/independent", lines: 1 },
+  { name: "local-worktree-loading", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", worktree: "~/.actspace/worktrees/te/checkout-web", sessionResolved: false, expected: "~/.actspace/worktrees/te/checkout-web", wrappedAt: [480] },
+  { name: "local-loading-no-shared-root", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionResolved: false, expected: null, hiddenPath: "/Users/example/projects/shared-alpha" },
+  { name: "local-inherit-long", mode: "local", spaceWorkDir: `${basePath}/fixtures/checkout-web`, sessionWorkspaceRoot: `${basePath}/fixtures/checkout-web`, expected: `${basePath}/fixtures/checkout-web`, wrappedAt: [600, 480, 360], ownLineAt: [360], keepLastSegment: true, directoryBreaks: true },
+  { name: "local-different-tail", mode: "local", spaceWorkDir: "/Users/example/projects/alpha", sessionWorkspaceRoot: "/Users/example/projects/alpha-web/packages/checkout-web/src/components/payment", expected: "/Users/example/projects/alpha-web/packages/checkout-web/src/components/payment", wrappedAt: [600, 480, 360], ownLineAt: [360], keepLastSegment: true, directoryBreaks: true },
+  { name: "local-chinese-spaces", mode: "local", spaceWorkDir: "/Users/example/项目 资料/结算页 改版", sessionWorkspaceRoot: "/Users/example/项目 资料/结算页 改版/验收 报告/最终交付目录", expected: "/Users/example/项目 资料/结算页 改版/验收 报告/最终交付目录", wrappedAt: [480, 360], ownLineAt: [360], keepLastSegment: true },
+  { name: "local-double-space", mode: "local", spaceWorkDir: "/Users/example/项目 资料/结算页 改版", sessionWorkspaceRoot: "/Users/example/项目 资料/结算页  改版/验收 报告/最终交付目录", expected: "/Users/example/项目 资料/结算页  改版/验收 报告/最终交付目录", wrappedAt: [600, 480, 360], ownLineAt: [360], keepLastSegment: true },
   { name: "local-continuous", mode: "local", spaceWorkDir: "/Users/example/projects/alpha", sessionWorkspaceRoot: "/Users/example/projects/" + "continuous_directory_name_".repeat(10) + "final-directory", expected: "/Users/example/projects/" + "continuous_directory_name_".repeat(10) + "final-directory", wrappedAt: [600, 480, 360], ownLineAt: [360] },
-  { name: "local-windows", mode: "local", spaceWorkDir: "C:\\Users\\example\\projects\\alpha", sessionWorkspaceRoot: "C:\\Users\\example\\projects\\alpha\\packages\\checkout\\src\\components\\payment\\final-directory", expected: "C:\\Users\\example\\projects\\alpha\\packages\\checkout\\src\\components\\payment\\final-directory", wrappedAt: [600, 480, 360], ownLineAt: [360] },
-  { name: "server-long", mode: "server", spaceWorkDir: "/Users/example/projects/alpha", workDir: "/srv/ev2/workspaces/space-demo/packages/checkout-web/src/components/payment/final-directory", expected: "/srv/ev2/workspaces/space-demo/packages/checkout-web/src/components/payment/final-directory", wrappedAt: [600, 480, 360] },
+  { name: "local-windows", mode: "local", spaceWorkDir: "C:\\Users\\example\\projects\\alpha", sessionWorkspaceRoot: "C:\\Users\\example\\projects\\alpha\\packages\\checkout\\src\\components\\payment\\final-directory", expected: "C:\\Users\\example\\projects\\alpha\\packages\\checkout\\src\\components\\payment\\final-directory", wrappedAt: [600, 480, 360], ownLineAt: [360], keepLastSegment: true, directoryBreaks: true },
+  { name: "local-segment-fixtures1", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionWorkspaceRoot: `${basePath}/fixtures1/checkout-web`, expected: `${basePath}/fixtures1/checkout-web`, wrappedAt: [600, 480, 360], ownLineAt: [360], keepLastSegment: true, directoryBreaks: true },
+  { name: "local-segment-workspaces", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionWorkspaceRoot: `${basePath}/fixtures/workspaces/checkout-web`, expected: `${basePath}/fixtures/workspaces/checkout-web`, wrappedAt: [600, 480, 360], ownLineAt: [360], keepLastSegment: true, directoryBreaks: true },
+  { name: "server-long", mode: "server", spaceWorkDir: "/Users/example/projects/alpha", workDir: "/srv/ev2/workspaces/space-demo/packages/checkout-web/src/components/payment/final-directory", expected: "/srv/ev2/workspaces/space-demo/packages/checkout-web/src/components/payment/final-directory", wrappedAt: [600, 480, 360], keepLastSegment: true, directoryBreaks: true },
   { name: "server-none", mode: "server", spaceWorkDir: "/Users/example/projects/alpha", expected: null },
 ];
 
@@ -214,43 +224,64 @@ function readMemberHeaderLayout() {
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
   };
   const lineBoxes = (el) => {
-    const node = el.firstChild;
-    const text = el.textContent ?? "";
-    if (!node || node.nodeType !== Node.TEXT_NODE) return [];
     const lines = [];
-    for (let index = 0; index < text.length; index += 1) {
-      const range = document.createRange();
-      range.setStart(node, index);
-      range.setEnd(node, index + 1);
-      const rect = range.getBoundingClientRect();
-      if (!rect.width && !rect.height) continue;
-      const current = lines.at(-1);
-      if (!current || Math.abs(rect.top - current.top) > 1.5) {
-        lines.push({ text: text[index], left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
-      } else {
-        current.text += text[index];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      for (let index = 0; index < node.data.length; index += 1) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const rect = range.getBoundingClientRect();
+        if (!rect.width && !rect.height) continue;
+        let current = lines.find((line) => Math.abs(rect.top - line.top) <= 1.5);
+        if (!current) {
+          current = { text: "", left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+          lines.push(current);
+        }
+        current.text += node.data[index];
         current.left = Math.min(current.left, rect.left);
         current.right = Math.max(current.right, rect.right);
         current.top = Math.min(current.top, rect.top);
         current.bottom = Math.max(current.bottom, rect.bottom);
       }
     }
-    return lines;
+    return lines.sort((a, b) => a.top - b.top);
   };
   const header = document.querySelector('header[aria-label$="的信息"]');
-  const meta = header?.querySelector("[data-member-workdir]") ?? null;
-  const path = meta?.querySelector("[data-member-workdir-path]") ?? null;
-  const label = meta?.querySelector("[data-member-workdir-label]") ?? null;
+  const meta = header?.querySelector("[data-member-workdir]") ?? header?.querySelector("p > span[title]") ?? null;
+  const path = meta?.querySelector("[data-member-workdir-path]") ?? meta?.querySelector("b") ?? null;
+  let label = meta?.querySelector("[data-member-workdir-label]") ?? null;
+  if (!label && meta) {
+    const truncate = meta.querySelector("span.truncate");
+    const node = truncate?.firstChild?.nodeType === Node.TEXT_NODE ? truncate.firstChild : null;
+    if (node?.textContent?.trim()) {
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, node.textContent.length);
+      const rect = range.getBoundingClientRect();
+      label = { textContent: node.textContent.trim(), getBoundingClientRect: () => rect };
+    }
+  }
   const icon = meta?.querySelector("svg") ?? null;
-  const paragraph = meta?.parentElement ?? header?.querySelector("p") ?? null;
+  const paragraph = meta?.parentElement ?? [...(header?.querySelectorAll("p") ?? [])].find((node) => (node.textContent ?? "").includes("模型 ·")) ?? null;
   const model = paragraph ? [...paragraph.children].find((child) => child !== meta && (child.textContent ?? "").trim().startsWith("模型 ·")) ?? null : null;
   const rangeText = path ? (() => { const range = document.createRange(); range.selectNodeContents(path); return range.toString(); })() : null;
+  let selectionText = null;
+  if (path) {
+    const range = document.createRange();
+    range.selectNodeContents(path);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    selectionText = selection?.toString() ?? null;
+  }
   return {
     viewport: { width: innerWidth, height: innerHeight },
     document: { clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth },
-    header: header ? { ...rectOf(header), clientWidth: header.clientWidth, scrollWidth: header.scrollWidth, clientHeight: header.clientHeight, scrollHeight: header.scrollHeight } : null,
+    header: header ? { ...rectOf(header), text: header.textContent ?? "", clientWidth: header.clientWidth, scrollWidth: header.scrollWidth, clientHeight: header.clientHeight, scrollHeight: header.scrollHeight } : null,
     meta: meta ? { ...rectOf(meta), clientWidth: meta.clientWidth, scrollWidth: meta.scrollWidth, clientHeight: meta.clientHeight, scrollHeight: meta.scrollHeight } : null,
-    path: path ? { text: path.textContent, rangeText, rect: rectOf(path), clientWidth: path.clientWidth, scrollWidth: path.scrollWidth, clientHeight: path.clientHeight, scrollHeight: path.scrollHeight, lines: lineBoxes(path) } : null,
+    path: path ? { text: path.textContent, rangeText, selectionText, rect: rectOf(path), clientWidth: path.clientWidth, scrollWidth: path.scrollWidth, clientHeight: path.clientHeight, scrollHeight: path.scrollHeight, lines: lineBoxes(path) } : null,
     label: label ? { text: label.textContent, rect: rectOf(label), lines: lineBoxes(label) } : null,
     icon: icon ? rectOf(icon) : null,
     model: model ? rectOf(model) : null,
@@ -259,6 +290,13 @@ function readMemberHeaderLayout() {
 }
 
 const intersects = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+
+async function copySelectedPath(page) {
+  // Headless Chrome keeps its clipboard inside the isolated browser process, not the user's pasteboard.
+  await page.evaluate(() => navigator.clipboard.writeText("__member_workdir_copy_sentinel__"));
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+C" : "Control+C");
+  return page.evaluate(() => navigator.clipboard.readText());
+}
 
 function assertMemberHeaderLayout(label, layout, item, width) {
   assert.ok(layout.header, `${label}: missing member header`);
@@ -272,12 +310,15 @@ function assertMemberHeaderLayout(label, layout, item, width) {
     assert.ok(action.rect.left >= layout.header.left && action.rect.right <= layout.header.right + 0.5 && action.rect.top >= layout.header.top - 0.5 && action.rect.bottom <= layout.header.bottom + 0.5, `${label}: action escapes header: ${JSON.stringify(action)}`);
   }
   if (item.expected === null) {
-    assert.equal(layout.meta, null, `${label}: server member without workDir should not show a workdir row`);
+    assert.equal(layout.meta, null, `${label}: unexpected workdir row: ${JSON.stringify(layout.meta)}`);
+    assert.ok(layout.model, `${label}: model row missing when workdir is hidden`);
+    if (item.hiddenPath) assert.ok(!(layout.header?.text ?? "").includes(item.hiddenPath), `${label}: shared Space root was shown before the session resolved`);
     return;
   }
   assert.ok(layout.meta && layout.path && layout.label && layout.icon, `${label}: missing workdir parts: ${JSON.stringify(layout)}`);
   assert.equal(layout.path.text, item.expected, `${label}: workdir text changed`);
   assert.equal(layout.path.rangeText, item.expected, `${label}: selected workdir text changed`);
+  assert.equal(layout.path.selectionText, item.expected, `${label}: real selection text changed: ${JSON.stringify(layout.path.selectionText)}`);
   assert.equal(layout.path.lines.map((line) => line.text).join(""), item.expected, `${label}: workdir characters were clipped`);
   assert.ok(layout.path.scrollWidth <= layout.path.clientWidth, `${label}: path scrolls horizontally: ${JSON.stringify(layout.path)}`);
   assert.ok(layout.path.scrollHeight <= layout.path.clientHeight + 1, `${label}: path clips vertically: ${JSON.stringify(layout.path)}`);
@@ -310,6 +351,16 @@ function assertMemberHeaderLayout(label, layout, item, width) {
     assert.ok(layout.meta.height <= 20.5, `${label}: short/default workdir gained an extra row: ${JSON.stringify(layout.meta)}`);
   }
   if (item.wrappedAt?.includes(width)) assert.ok(layout.path.lines.length > 1, `${label}: long workdir did not wrap: ${JSON.stringify(layout.path.lines)}`);
+  if (item.keepLastSegment) {
+    const slash = Math.max(item.expected.lastIndexOf("/"), item.expected.lastIndexOf("\\"));
+    const lastSegment = slash >= 0 ? item.expected.slice(slash + 1) : item.expected;
+    assert.ok(lastLine.text.endsWith(lastSegment), `${label}: final directory segment was split across lines: ${JSON.stringify(layout.path.lines)}`);
+  }
+  if (item.directoryBreaks) {
+    for (const line of layout.path.lines.slice(0, -1)) {
+      assert.ok(/[\\/]$/.test(line.text), `${label}: line broke inside a directory segment: ${JSON.stringify(layout.path.lines)}`);
+    }
+  }
   for (const action of layout.actions) assert.ok(!intersects(layout.meta, action.rect), `${label}: workdir overlaps action ${action.label}: ${JSON.stringify({ meta: layout.meta, action })}`);
   if (layout.model) {
     assert.ok(!intersects(layout.meta, layout.model), `${label}: workdir overlaps model row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
@@ -336,21 +387,27 @@ try {
   for (const theme of ["light", "dark"]) for (const item of headerCases) for (const width of [600, 480, 1200, 360]) {
     if (width === 360 && !item.wrappedAt?.includes(360)) continue;
     const page = await browser.newPage({ viewport: { width, height: 700 } });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const params = new URLSearchParams({ theme, mode: item.mode ?? "local", pushes: "off" });
     if (item.spaceWorkDir) params.set("spaceWorkDir", item.spaceWorkDir);
     if (item.sessionWorkspaceRoot) params.set("sessionWorkspaceRoot", item.sessionWorkspaceRoot);
     if (item.workDir) params.set("workDir", item.workDir);
+    if (item.worktree) params.set("worktree", item.worktree);
+    if (item.sessionResolved === false) params.set("sessionResolved", "false");
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__member-header-layout?${params}`);
     await page.waitForFunction((expected) => {
       const header = document.querySelector('header[aria-label$="的信息"]');
-      if (!header) return false;
-      if (expected === null) return !header.querySelector("[data-member-workdir]") && header.textContent?.includes("模型 ·");
-      const path = header.querySelector('[data-member-workdir-path]');
-      return path?.textContent === expected;
+      if (!header || !header.textContent?.includes("模型 ·")) return false;
+      if (expected === null) return true;
+      return Boolean(header.querySelector("[data-member-workdir-path], p b"));
     }, item.expected, { timeout: 15000 });
     const layout = await page.evaluate(readMemberHeaderLayout);
     const label = `member-header/${item.name}/${width}/${theme}`;
     assertMemberHeaderLayout(label, layout, item, width);
+    if (item.expected !== null) {
+      const copyText = await copySelectedPath(page);
+      assert.equal(copyText, item.expected, `${label}: copied workdir text changed: ${JSON.stringify(copyText)}`);
+    }
     if (width === 600 && theme === "light") {
       await page.getByRole("button", { name: "设置", exact: true }).click();
       await page.getByRole("dialog").waitFor();

@@ -252,6 +252,25 @@ describe("Space 里点文件", () => {
     expect(screen.getByTestId("ordinary-tabs").textContent).toBe("");
   });
 
+  it("成员会话根与 Space 目录不同时，文件预览和成员头部都用该成员自己的根", async () => {
+    const customRoot = "/Users/mock/code/personal-worktree";
+    readFile.mockClear();
+    const handle = setupBridge({ "workspaces.readFile": readFile }, "space");
+    const memberSession = [...handle.db.sessions.values()].find((session) => session.space?.spaceId === SPACE && session.ownerAgentId === MEMBER);
+    expect(memberSession).toBeDefined();
+    memberSession!.workspaceRoot = customRoot;
+    const user = userEvent.setup();
+    render(<Harness />);
+    const section = await screen.findByRole("region", { name: "Space" });
+    await user.click(await within(section).findByRole("button", { name: /结算页改版/ }));
+    act(() => viewActions.openTab(SPACE, MEMBER));
+    await cards();
+    await waitFor(() => expect(document.querySelector("[data-member-workdir-path]")?.textContent).toBe(customRoot));
+    await openCard(user, MOCK_DOCS_SHOWCASE_PATH);
+    await waitFor(() => expect(storeOf(MEMBER).docsDoc).toMatchObject({ relativePath: MOCK_DOCS_SHOWCASE_PATH, status: "ready" }));
+    expect(new Set(readFile.mock.calls.map(([params]) => params.workspaceRoot))).toEqual(new Set([customRoot]));
+  });
+
   it("回复里的文件名也走这个标签的右栏", async () => {
     const { user } = await setup(MEMBER);
     await user.click(await screen.findByRole("link", { name: MOCK_DOCS_SHOWCASE_PATH }).catch(() => screen.getByRole("button", { name: MOCK_DOCS_SHOWCASE_PATH })));
