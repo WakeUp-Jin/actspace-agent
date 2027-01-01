@@ -12,6 +12,7 @@ import { SPACE_ID, makeDetail, makeMember, makeModel } from "./space-panel-fixtu
 const h = vi.hoisted(() => ({
   model: null as unknown as SpaceModel,
   transcripts: new Map<string, unknown>(),
+  projection: null as unknown,
   listeners: new Set<() => void>(),
 }));
 
@@ -23,7 +24,7 @@ vi.mock("../components/space/model/space-store-registry", () => ({
 vi.mock("../session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../session")>()),
   SessionProjectionScope: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  useOptionalSessionProjection: () => null,
+  useOptionalSessionProjection: () => h.projection,
 }));
 vi.mock("../session/use-session-transcript", async () => {
   const { useSyncExternalStore } = await import("react");
@@ -35,7 +36,7 @@ vi.mock("../session/use-session-transcript", async () => {
       );
       if (!value) {
         return {
-          sessionRecord: undefined,
+          sessionRecord: null,
           live: { isStreaming: false, isAborting: false, runId: null, blocks: [] },
           messages: [],
           historyBefore: null,
@@ -117,6 +118,7 @@ function setSpace(workDir: string | undefined, members: readonly SpaceMemberView
 beforeEach(() => {
   setupBridge({}, "space");
   h.transcripts.clear();
+  h.projection = null;
   h.listeners.clear();
   act(() => viewStore.reset());
 });
@@ -222,15 +224,49 @@ describe("成员头部的完整工作目录", () => {
   it("会话未就绪且无明确成员目录时不把 Space 公共根当成实际目录；加载后显示真实独立根", async () => {
     const local = makeMember("agt_fe", { name: "前端 Agent", sessionId: "ses_fe", location: "local" });
     setSpace("/Users/example/projects/shared", [local]);
-    render(<SpaceSessionView spaceId={SPACE_ID} tabKey="agt_fe" />);
+    const view = render(<SpaceSessionView spaceId={SPACE_ID} tabKey="agt_fe" />);
     await act(async () => {});
     expect(workDirPath()).toBeNull();
     expect(screen.queryByText("工作目录 ·")).toBeNull();
     expect(document.querySelector("header p")?.textContent).toContain("模型 · 默认模型");
 
+    view.unmount();
+    h.projection = { sessionId: "ses_fe", cell: { status: "error", error: "读取失败" } };
+    render(<SpaceSessionView spaceId={SPACE_ID} tabKey="agt_fe" />);
+    await act(async () => {});
+    expect(workDirPath()).toBeNull();
+    expect(screen.queryByText("工作目录 ·")).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("读取失败");
+    h.projection = null;
+
     h.transcripts.set("ses_fe", transcript("/Users/example/projects/independent"));
     act(() => { for (const listener of h.listeners) listener(); });
     await findWorkDir("/Users/example/projects/independent");
+  });
+
+  it("加载或错误态无明确成员目录且 Space 无 workDir 时不提前显示默认工作区；就绪确认无根才回退", async () => {
+    const local = makeMember("agt_fe", { name: "前端 Agent", sessionId: "ses_fe", location: "local" });
+    setSpace(undefined, [local]);
+    const view = render(<SpaceSessionView spaceId={SPACE_ID} tabKey="agt_fe" />);
+    await act(async () => {});
+    expect(workDirPath()).toBeNull();
+    expect(screen.queryByText("工作目录 ·")).toBeNull();
+    expect(screen.queryByText("默认工作区")).toBeNull();
+    expect(document.querySelector("header p")?.textContent).toContain("模型 · 默认模型");
+
+    view.unmount();
+    h.projection = { sessionId: "ses_fe", cell: { status: "error", error: "读取失败" } };
+    render(<SpaceSessionView spaceId={SPACE_ID} tabKey="agt_fe" />);
+    await act(async () => {});
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("读取失败");
+    expect(workDirPath()).toBeNull();
+    expect(screen.queryByText("默认工作区")).toBeNull();
+    expect(screen.queryByText("工作目录 ·")).toBeNull();
+    h.projection = null;
+
+    h.transcripts.set("ses_fe", transcript(""));
+    act(() => { for (const listener of h.listeners) listener(); });
+    await findWorkDir("默认工作区");
   });
 
   it("真实 ClientSessionStore 的 workspace-set 增量立即驱动成员头部新根", async () => {

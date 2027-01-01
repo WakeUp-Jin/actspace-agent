@@ -206,6 +206,7 @@ const headerCases = [
   { name: "local-session-root-no-space", mode: "local", sessionWorkspaceRoot: "/Users/example/independent", expected: "/Users/example/independent", lines: 1 },
   { name: "local-worktree-loading", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", worktree: "~/.actspace/worktrees/te/checkout-web", sessionResolved: false, expected: "~/.actspace/worktrees/te/checkout-web", wrappedAt: [480] },
   { name: "local-loading-no-shared-root", mode: "local", spaceWorkDir: "/Users/example/projects/shared-alpha", sessionResolved: false, expected: null, hiddenPath: "/Users/example/projects/shared-alpha" },
+  { name: "local-loading-no-space-root", mode: "local", sessionResolved: false, expected: null, hiddenPaths: ["默认工作区", "工作目录"] },
   { name: "local-inherit-long", mode: "local", spaceWorkDir: `${basePath}/fixtures/checkout-web`, sessionWorkspaceRoot: `${basePath}/fixtures/checkout-web`, expected: `${basePath}/fixtures/checkout-web`, wrappedAt: [600, 480, 360], ownLineAt: [360], keepLastSegment: true, directoryBreaks: true },
   { name: "local-different-tail", mode: "local", spaceWorkDir: "/Users/example/projects/alpha", sessionWorkspaceRoot: "/Users/example/projects/alpha-web/packages/checkout-web/src/components/payment", expected: "/Users/example/projects/alpha-web/packages/checkout-web/src/components/payment", wrappedAt: [600, 480, 360], ownLineAt: [360], keepLastSegment: true, directoryBreaks: true },
   { name: "local-chinese-spaces", mode: "local", spaceWorkDir: "/Users/example/项目 资料/结算页 改版", sessionWorkspaceRoot: "/Users/example/项目 资料/结算页 改版/验收 报告/最终交付目录", expected: "/Users/example/项目 资料/结算页 改版/验收 报告/最终交付目录", wrappedAt: [480, 360], ownLineAt: [360], keepLastSegment: true },
@@ -313,6 +314,7 @@ function assertMemberHeaderLayout(label, layout, item, width) {
     assert.equal(layout.meta, null, `${label}: unexpected workdir row: ${JSON.stringify(layout.meta)}`);
     assert.ok(layout.model, `${label}: model row missing when workdir is hidden`);
     if (item.hiddenPath) assert.ok(!(layout.header?.text ?? "").includes(item.hiddenPath), `${label}: shared Space root was shown before the session resolved`);
+    for (const hidden of item.hiddenPaths ?? []) assert.ok(!(layout.header?.text ?? "").includes(hidden), `${label}: ${hidden} was shown before the session resolved`);
     return;
   }
   assert.ok(layout.meta && layout.path && layout.label && layout.icon, `${label}: missing workdir parts: ${JSON.stringify(layout)}`);

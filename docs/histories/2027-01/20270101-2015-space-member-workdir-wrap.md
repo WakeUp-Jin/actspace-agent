@@ -114,3 +114,55 @@
 - `docs/FRONTEND_VERIFICATION.md`
 - `docs/releases/feature-release-notes.md`
 - `docs/histories/2027-01/20270101-2015-space-member-workdir-wrap.md`
+
+## [2027-01-01 21:26] | T61 返工：按真实 null 判断会话就绪，未解析时隐藏工作目录
+
+### 🤖 Execution Context
+
+- **Agent ID**: `actspace.main` 子成员（前端开发）
+- **Base Model**: `deepseek-flash`
+- **Runtime**: ActSpace Agent（Space 成员任务 T61，Bug 6 返工）
+
+### 📥 User Query
+
+> T60 复验确认只剩冷加载空窗：`sessionRecord` 真实类型为 `SessionRecord | null`，未缓存时 `useSessionTranscript` 返回 `null`，`SpaceSessionView` 却用 `sessionRecord !== undefined` 误判已就绪，导致无 `worktree`、无 `member.workDir` 的成员在 1.5s 延迟加载期间先显示 Space 公共根（T59 实测 250ms 显示 `/Users/mock/code/checkout-web`，MutationObserver 约 1524ms）。同时 `MemberHeader` 在未解析/错误且 Space 无 `workDir` 时仍提前显示「默认工作区」。要求：按真实契约修复就绪判断；未就绪或错误且无明确成员目录时即使 Space 无 `workDir` 也隐藏工作目录，不提前显示「默认工作区」，仅会话已就绪且无真实根/成员目录时才回退 Space 目录或「默认工作区」，有 `worktree.path` 时仍直接显示；补单元与真实 Chrome 回归并保留原始证据；不改后端、权限、协议或无关界面。
+
+### 🛠 Changes Overview
+
+**Scope:** `apps/desktop`（成员头部、回归）、`docs`
+
+**Key Actions:**
+
+- **真实就绪判断（`SpaceSessionView.tsx`）**：`MemberHeader` 的 `sessionWorkspaceResolved` 从 `sessionRecord !== undefined` 改为 `sessionRecord !== null`，与 `use-session-transcript.ts` 的 `SessionRecord | null` 及 `NO_CHAT_RECORD` 返回 `null` 的真实契约一致；加载中、读取失败均视为未解析。
+- **未解析目录隐藏（`MemberHeader.tsx`）**：本地成员回退改为 `sessionWorkspaceResolved ? spaceWorkDir || "默认工作区" : undefined`。未就绪/错误时只有当前会话根、`member.worktree.path` 或明确 `member.workDir` 会显示；没有明确成员目录时整行隐藏（模型、设置、留下等仍显示），不再把 Space 公共根当成实际路径，也不提前显示「默认工作区」。会话已经就绪且无真实根/成员目录时，才回退 Space `workDir` 或「默认工作区」；服务器成员分支未改动。
+- **回归测试（`space-member-header.test.tsx`）**：测试夹具改用真实 `sessionRecord: null`；新增 `h.projection` 模拟错误态；扩展原加载测试覆盖加载→错误→就绪恢复，并新增「加载或错误无明确成员目录且 Space 无 `workDir` 不显示默认工作区，就绪确认无根才回退」用例。
+- **真实 Chrome 布局回归（`test-member-settings-layout.mjs`）**：新增 `local-loading-no-space-root` 场景，未解析且 Space 无 `workDir` 时断言工作目录行为 `null`、头部文本不含「默认工作区」和「工作目录」。
+- **真实页面冷加载回归（`tmp/bug6/t61-cold-doc.mjs` / `t61-cold-doc.json`）**：在 `?mock=space&pushes=off` 下用真实 mock 数据和 MutationObserver 覆盖：Space 有/无 `workDir` 的 1.5s 延迟加载、有/无 Space `workDir` 的读取失败错误态、`agt_te`/`agt_be` 工作树成员加载、加载中切换成员、真实 `session/workspace-set` 增量与 mock `spaces.update` 后再次切换；所有场景全延迟段无公共根或「默认工作区」闪现。原始 T59 证据保持只读未覆盖。
+- **文档同步**：`front-space-V1-界面规范.md` 第 8 节明确未就绪/失败无明确成员目录时隐藏且不提前显示「默认工作区」；`FRONTEND_VERIFICATION.md` 补充布局回归覆盖；`feature-release-notes.md` 补充用户可见行为。
+
+### 🧠 Design Intent (Why)
+
+- `useSessionTranscript` 未缓存时返回 `sessionRecord: null`，而早期代码把它与 `undefined` 混用；用真实 null 哨兵判断后，加载/错误态不再错误触发 Space 目录回退。
+- 会话未解析时，Space 的 `workDir` 只是公共目录，不是该成员的执行目录；对没有 `worktree.path` 或明确 `member.workDir` 的成员隐藏工作目录行比显示公共路径或默认值更准确。对工作树成员仍保留立即可见的 `worktree.path`。
+- 测试同时覆盖纯 UI 与真实 Store/renderer 路径；错误态测试通过重新挂载（组件为 `memo`，相同 props 的 `rerender` 不会绕过浅比较）真实进入 `cell.status === "error"` 分支。
+
+### Unverified & Leftovers（未验证与遗留）
+
+- **红测**：`tmp/bug6/t61-red-unit.log` 2 failed / 8 passed（加载态显示公共根与默认工作区）；`tmp/bug6/t61-red-browser.log` `local-loading-no-space-root/600/light` 失败（unexpected workdir row）。T59 原始冷加载证据 `logs/t59-cold-doc.log`、`tmp/t59/t59-cold-doc.json` 与截图保留。
+- **定向验证**：`space-member-header.test.tsx` 10/10 passed（`tmp/bug6/t61-green-unit.log`）；布局回归 20 设置 + 96 成员头部用例 PASS（`tmp/bug6/t61-browser-layout.log`）；真实页面冷加载/切换/更新全部检查通过（`tmp/bug6/t61-cold-doc.log`、`tmp/bug6/t61-cold-doc.json`，11 张截图 `tmp/bug6/t61-*.png`）。
+- **工程检查**：typecheck、lint、`check:guard-data`、frontend tokens/theme/renderer-bridge、hot-path/scale/perf、packages、`npm run ci`、`check:docs`/`check:current-docs`/release notes 检查通过，日志 `tmp/bug6/t61-*.log`。
+- **`pnpm test:changed`**：18/19 通过（`tmp/bug6/t61-test-changed.log`），Desktop 403 文件 / 4584 项通过，仅剩基线 `829fa464a` 既有无关失败 `space-dock-parts.test.tsx:313`「运行绿点常亮，只有待审批黄点低频闪烁」（未混修）。
+- **全仓 `pnpm test`**：10 分 49 秒，共 122 包、4 包失败（`tmp/bug6/t61-full-test.log`）：`@actspace/desktop` 仍仅剩基线既有 `space-dock-parts.test.tsx:313`（403 文件 / 4584 项通过，1 failed，4 expected fail，7 skipped）；`@actspace/engine-driver` 外部引擎 15 秒超时（单独复跑 59 passed / 6 skipped 通过，`tmp/bug6/t61-rerun-engine-driver.log`）；`@actspace/harness-repo` `evolution-history.test.ts` 两次 5000ms 超时（单独复跑 184 passed / 1 failed / 2 skipped，仍有一项超时，`tmp/bug6/t61-rerun-harness-repo.log`）；`@actspace/local-entrance` `lifecycle.test.ts` 2 项因临时目录路径为 `/tmp/actspace-…` 而期望工作区临时目录而失败（单独复跑同样失败，`tmp/bug6/t61-rerun-local-entrance.log`）。后三者均为本次未改动的包，失败为环境/超时现象，与 T61 改动无关。
+- **未验证**：未在真实 Electron 窗口或真实后端 Space 成员会话中目视验收；Linux 复制按键（`Control+C`）未在 Linux 实测；独立验收由验收成员另行执行。
+- **遗留**：无阻塞性遗留。`SpaceDetail` 本机成员仍不含 `workDir`（本轮不改后端），未知独立目录成员加载中或失败时工作目录行隐藏，快照成功后显示真实根。
+
+### 📁 Files Modified
+
+- `apps/desktop/src/renderer/components/space/session/SpaceSessionView.tsx`
+- `apps/desktop/src/renderer/components/space/session/MemberHeader.tsx`
+- `apps/desktop/src/renderer/test/space-member-header.test.tsx`
+- `apps/desktop/scripts/test-member-settings-layout.mjs`
+- `docs/design-docs/多智能体协作/front-space-V1-界面规范.md`
+- `docs/FRONTEND_VERIFICATION.md`
+- `docs/releases/feature-release-notes.md`
+- `docs/histories/2027-01/20270101-2015-space-member-workdir-wrap.md`
