@@ -35,7 +35,7 @@
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/subscription": "workspace:*",
-    "@larksuiteoapi/node-sdk": "^1.77.0"
+    "@larksuiteoapi/node-sdk": "^1.78.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
