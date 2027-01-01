@@ -17,6 +17,8 @@ import { createServer } from "vite";
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const entry = "/__member-settings-layout.js";
 const headerEntry = "/__member-header-layout.js";
+/** Member workdir path column design minimum, matching WorkDirMeta min-w-24 (6rem). */
+const MIN_PATH_WIDTH = 96;
 const headerSource = `
 import React from "react";
 import { createRoot } from "react-dom/client";
@@ -261,7 +263,8 @@ function readMemberHeaderLayout() {
       range.setStart(node, 0);
       range.setEnd(node, node.textContent.length);
       const rect = range.getBoundingClientRect();
-      label = { textContent: node.textContent.trim(), getBoundingClientRect: () => rect };
+      const lines = [...range.getClientRects()].filter((item) => item.width > 0 || item.height > 0).map((item) => ({ text: node.textContent.trim(), left: item.left, right: item.right, top: item.top, bottom: item.bottom }));
+      label = { textContent: node.textContent.trim(), getBoundingClientRect: () => rect, lines };
     }
   }
   const icon = meta?.querySelector("svg") ?? null;
@@ -277,13 +280,26 @@ function readMemberHeaderLayout() {
     selection?.addRange(range);
     selectionText = selection?.toString() ?? null;
   }
+  const labelRow = label?.parentElement ?? null;
+  const labelRect = label ? rectOf(label) : null;
+  const rowRect = labelRow ? rectOf(labelRow) : null;
+  const rawGap = labelRow ? Number.parseFloat(getComputedStyle(labelRow).columnGap) : NaN;
+  const gap = Number.isFinite(rawGap) ? rawGap : 0;
+  const inline = labelRect && rowRect ? {
+    width: rowRect.width,
+    gap,
+    labelWidth: labelRect.width,
+    // Independent free space for the path beside the one-line label, before considering the path itself.
+    available: rowRect.width - labelRect.width - gap,
+  } : null;
   return {
     viewport: { width: innerWidth, height: innerHeight },
     document: { clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth },
     header: header ? { ...rectOf(header), text: header.textContent ?? "", clientWidth: header.clientWidth, scrollWidth: header.scrollWidth, clientHeight: header.clientHeight, scrollHeight: header.scrollHeight } : null,
     meta: meta ? { ...rectOf(meta), clientWidth: meta.clientWidth, scrollWidth: meta.scrollWidth, clientHeight: meta.clientHeight, scrollHeight: meta.scrollHeight } : null,
     path: path ? { text: path.textContent, rangeText, selectionText, rect: rectOf(path), clientWidth: path.clientWidth, scrollWidth: path.scrollWidth, clientHeight: path.clientHeight, scrollHeight: path.scrollHeight, lines: lineBoxes(path) } : null,
-    label: label ? { text: label.textContent, rect: rectOf(label), lines: lineBoxes(label) } : null,
+    label: label ? { text: label.textContent, rect: rectOf(label), lines: label.lines ?? lineBoxes(label) } : null,
+    inline,
     icon: icon ? rectOf(icon) : null,
     model: model ? rectOf(model) : null,
     actions: header ? [...header.querySelectorAll("button")].map((button) => ({ label: button.getAttribute("aria-label") ?? (button.textContent ?? "").trim(), disabled: button.disabled, rect: rectOf(button) })) : [],
@@ -297,6 +313,54 @@ async function copySelectedPath(page) {
   await page.evaluate(() => navigator.clipboard.writeText("__member_workdir_copy_sentinel__"));
   await page.keyboard.press(process.platform === "darwin" ? "Meta+C" : "Control+C");
   return page.evaluate(() => navigator.clipboard.readText());
+}
+
+/** Set the header wrapper width from independent geometry (label width + gap + target free space), not from the path result. */
+async function setHeaderInlineAvailable(page, targetAvailable) {
+  await page.evaluate((target) => {
+    const header = document.querySelector('header[aria-label$="的信息"]');
+    const label = header?.querySelector("[data-member-workdir-label]");
+    const row = label?.parentElement;
+    const wrapper = header?.parentElement;
+    if (!label || !row || !wrapper) throw new Error("boundary: workdir label row or wrapper missing");
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+    const rowWidth = row.getBoundingClientRect().width;
+    const labelWidth = label.getBoundingClientRect().width;
+    const wrapperWidth = wrapper.getBoundingClientRect().width;
+    const targetRowWidth = labelWidth + gap + target;
+    wrapper.style.width = `${wrapperWidth + (targetRowWidth - rowWidth)}px`;
+  }, targetAvailable);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+function assertMemberHeaderBoundary(label, layout, expected, targetAvailable, ownLine) {
+  assert.ok(layout.header && layout.meta && layout.path && layout.label && layout.inline, `${label}: missing workdir boundary parts: ${JSON.stringify(layout)}`);
+  assert.ok(layout.header.scrollWidth <= layout.header.clientWidth + 1, `${label}: header overflows horizontally: ${JSON.stringify(layout.header)}`);
+  assert.ok(layout.document.scrollWidth <= layout.document.clientWidth + 1, `${label}: page overflows horizontally: ${JSON.stringify(layout.document)}`);
+  assert.ok(Math.abs(layout.inline.available - targetAvailable) <= 0.5, `${label}: independent inline space was not ${targetAvailable}px: ${JSON.stringify(layout.inline)}`);
+  assert.equal(layout.path.text, expected, `${label}: workdir text changed`);
+  assert.equal(layout.path.rangeText, expected, `${label}: selected workdir text changed`);
+  assert.equal(layout.path.selectionText, expected, `${label}: real selection text changed: ${JSON.stringify(layout.path.selectionText)}`);
+  assert.equal(layout.path.lines.map((line) => line.text).join(""), expected, `${label}: workdir characters were clipped`);
+  assert.ok(layout.path.scrollWidth <= layout.path.clientWidth, `${label}: path scrolls horizontally: ${JSON.stringify(layout.path)}`);
+  assert.ok(layout.path.scrollHeight <= layout.path.clientHeight + 1, `${label}: path clips vertically: ${JSON.stringify(layout.path)}`);
+  for (const line of layout.path.lines) {
+    assert.ok(line.left >= layout.meta.left - 0.5 && line.right <= layout.meta.right + 0.5, `${label}: path line escapes workdir box: ${JSON.stringify({ line, meta: layout.meta })}`);
+    assert.ok(line.top >= layout.meta.top - 0.5 && line.bottom <= layout.meta.bottom + 1, `${label}: path line escapes workdir height: ${JSON.stringify({ line, meta: layout.meta })}`);
+  }
+  const labelLine = layout.label.lines[0];
+  const firstLine = layout.path.lines[0];
+  const lastLine = layout.path.lines.at(-1);
+  assert.ok(lastLine.text.endsWith("checkout-web"), `${label}: final directory segment was split across lines: ${JSON.stringify(layout.path.lines)}`);
+  if (ownLine) {
+    assert.ok(firstLine.top >= labelLine.bottom - 1, `${label}: path should take its own line when available ${layout.inline.available}px < ${MIN_PATH_WIDTH}px: ${JSON.stringify({ label: layout.label, lines: layout.path.lines })}`);
+    assert.ok(Math.abs(layout.path.rect.width - layout.inline.width) <= 0.5, `${label}: own-line path should use the full row width: ${JSON.stringify({ path: layout.path.rect, inline: layout.inline })}`);
+  } else {
+    assert.ok(Math.abs(firstLine.top - labelLine.top) <= 2, `${label}: path should share the label line when available ${layout.inline.available}px >= ${MIN_PATH_WIDTH}px: ${JSON.stringify({ label: layout.label, line: firstLine })}`);
+    assert.ok(Math.abs(layout.path.rect.width - targetAvailable) <= 0.5, `${label}: inline path should take the remaining width: ${JSON.stringify({ path: layout.path.rect, targetAvailable })}`);
+  }
+  for (const action of layout.actions) assert.ok(!intersects(layout.meta, action.rect), `${label}: workdir overlaps action ${action.label}: ${JSON.stringify({ meta: layout.meta, action })}`);
+  if (layout.model) assert.ok(!intersects(layout.meta, layout.model), `${label}: workdir overlaps model row: ${JSON.stringify({ meta: layout.meta, model: layout.model })}`);
 }
 
 function assertMemberHeaderLayout(label, layout, item, width) {
@@ -421,6 +485,29 @@ try {
         await page.getByRole("button", { name: "再想想", exact: true }).click();
         await page.getByRole("dialog").waitFor({ state: "detached" });
       }
+    }
+    await page.close();
+  }
+  // Boundary around the path column's design minimum: expected line placement derives from independent inline
+  // space (row width - one-line label width - gap) and MIN_PATH_WIDTH, not from the path's measured outcome.
+  const boundaryPath = `${basePath}/fixtures/checkout-web`;
+  for (const theme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width: 480, height: 700 } });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const params = new URLSearchParams({ theme, mode: "local", pushes: "off", spaceWorkDir: boundaryPath, sessionWorkspaceRoot: boundaryPath });
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__member-header-layout?${params}`);
+    await page.waitForFunction((expected) => {
+      const header = document.querySelector('header[aria-label$="的信息"]');
+      return Boolean(header?.textContent?.includes("模型 ·") && header.querySelector("[data-member-workdir-path]")?.textContent === expected);
+    }, boundaryPath, { timeout: 15000 });
+    for (const [side, target, ownLine] of [["below", MIN_PATH_WIDTH - 1, true], ["above", MIN_PATH_WIDTH + 1, false]]) {
+      const label = `member-header-boundary/${theme}/${side}`;
+      await setHeaderInlineAvailable(page, target);
+      const layout = await page.evaluate(readMemberHeaderLayout);
+      assertMemberHeaderBoundary(label, layout, boundaryPath, target, ownLine);
+      const copyText = await copySelectedPath(page);
+      assert.equal(copyText, boundaryPath, `${label}: copied workdir text changed: ${JSON.stringify(copyText)}`);
+      console.log(`${label}: available=${layout.inline.available.toFixed(2)}px min=${MIN_PATH_WIDTH}px ${ownLine ? "own-line" : "same-line"} lines=${layout.path.lines.length}`);
     }
     await page.close();
   }
