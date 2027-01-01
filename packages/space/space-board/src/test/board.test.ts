@@ -127,6 +127,18 @@ describe("board permission table (V1-05 section 3)", () => {
     expect(await rejection(board.withdrawNotice(SPACE, lead, "N1"))).toMatchObject({ code: "CONFLICT" });
   });
 
+  it("notices() answers the notices alone, the same ones a full read carries", async () => {
+    const board = open(await root());
+    await board.addTask(SPACE, lead, { title: "Build", detail: "d", assignee: alice.agentId });
+    expect(await board.notices(SPACE)).toEqual([]);
+    await board.postNotice(SPACE, lead, "one");
+    await board.postNotice(SPACE, alice, "two");
+    await board.withdrawNotice(SPACE, lead, "N1");
+    const notices = await board.notices(SPACE);
+    expect(notices.map(notice => [notice.id, notice.withdrawnAt !== undefined])).toEqual([["N1", true], ["N2", false]]);
+    expect(notices).toEqual((await board.read(SPACE)).notices);
+  });
+
   it("answers missing tasks, empty patches and bad input with what to do", async () => {
     const board = open(await root());
     await board.addTask(SPACE, lead, { title: "Build", detail: "d", assignee: alice.agentId });

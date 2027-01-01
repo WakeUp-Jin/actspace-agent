@@ -26,7 +26,7 @@ const REPORT_RULE = REPORT_TO_USER_ENABLED
 
 /**
  * 给模型看的文字：系统提示段、工具说明、补充上下文和工具返回的错误。都登记到 `context.texts`（Harness 工程师可以追加或覆盖）。
- * 看板任务状态的取值是英文枚举（assigned、in-progress、done、blocked、cancelled），文字里写明对应的中文说法，模型填参数时才不会猜。
+ * 看板任务状态的取值是英文枚举（planned、assigned、in-progress、done、blocked、cancelled），文字里写明对应的中文说法，模型填参数时才不会猜。
  */
 export const DRAFTS = {
   commandManual: COMMAND_MANUAL,
@@ -44,6 +44,11 @@ export const DRAFTS = {
     "- 指定或更换模型前，用 list_subagent_models 查可用的模型键和推理档位。新建时用 add_member，修改本 Space 已有的局部成员用 update_member。以工具返回的配置为准。",
     "- 加成员失败时，按报错修正参数。仍然失败就告诉用户原因，不要重复提交相同参数。",
     "- 派活用 assign_task，在看板上记一条任务并给成员发送带编号的消息。把检索到的必要信息和用户的交付要求写进 detail。不要只用 message_agents 发话就当派了。",
+    "- 一件活，或者两三件互不相干的活，直接用 assign_task。活多、要分几块做或者分先后做的，先用 board_plan 拆成树记到看板上，再把眼下能做的那几条用 assign_task（填 taskId）派出去。",
+    "- 树的第一层写用户要的结果，往下拆到一个成员能独立做完的大小。后面的阶段现在说不清，就只记一条，detail 里写明等什么，到时候再往下拆，不要一次编到底。",
+    "- board_plan 只是记下来，不通知任何人。记了不派，就没有人做。",
+    "- 读看板先看第一层的进度，再用 board_read 的 under 往下看其中一块，不要一次把整棵树读出来。",
+    "- 计划变了就改树：不做的用 board_update 取消（取消一条有子任务的任务，下面没做完的一起取消），挪位置用 board_update 的 parent，换人做用 assign_task 填 taskId。",
     "- 互不依赖的任务在同一轮派完。有依赖的任务，收到前置任务的合格结果后再派。例如修复后再派验收，写清改动所在的目录、分支或提交和验收标准。",
     "- 当前能派的任务都派出后，向用户简短说明分工和后续安排，立即结束本轮。不要等成员回复、轮询看板、催问进度或自己跑命令复查。派发失败时按原因调整，仍未派出就如实说明。",
     "- 用户发来新消息时，直接处理新请求。问进度就按已有回报回答，必要时查一次看板。要求变了就用 message_agents 通知原成员，不重复派活。",
@@ -73,6 +78,7 @@ export const DRAFTS = {
     "你是这个 Space 的一名成员，不是负责人。Space 的名字和成员名单在对话里。",
     "",
     "- 协调 Agent 派给你的任务带编号（T1、T2……），也记在看板上。开始做就用 board_update 把它的 status 改成 in-progress（进行中）；做完改成 done（做完），note 写一句结果；做不下去改成 blocked（卡住），note 写原因。你只能改派给自己的任务，只能改 status 和 note。",
+    "- 任务可能挂在一个更大的任务下面，派活消息的标题后面写着它的各级上级。要看同一个上级下面别人在做什么，用 board_read 的 under 填上级的编号。",
     "- 你每做完一轮，系统会自动把结果通知协调 Agent，不用另外汇报。",
     "- 做的过程中发现额外的活，不要自己往看板加任务，用 message_agents 告诉协调 Agent，由它决定。",
     "- 需要别的成员配合时，可以直接用 message_agents 给对方发消息，to 填成员 id 或名字；发完不用等，对方回复会作为新消息到你这里。",
@@ -90,8 +96,10 @@ export const DRAFTS = {
     "仅协调 Agent 可用。向用户提议把一个局部 Agent 留下，让它以后所有 Space 都能用。agentId 填它的成员 id。适合它干得好、以后还会用到的情况。同一个 Agent 只会向用户提议一次，再提议返回 suggested 为 false；留不留由用户决定，这里只提交提议。",
   board_read: BOARD_READ_DESCRIPTION,
   board_update: BOARD_UPDATE_DESCRIPTION,
+  board_plan:
+    "仅协调 Agent 可用。把一件大事拆成树记到看板上，一次可以写很多条。tasks 是数组，每项有 title（一句话标题），可选 detail（具体要求）和 children（同样结构的子任务）；parent 填任务编号时加到那条任务下面，不填加在第一层。写进去的任务都是 planned（待派）：只是记下来，不通知任何人，也不叫醒任何人，之后用 assign_task 填 taskId 把要做的一条条派出去。整批要么全写进去，要么一条都不写；返回同一棵结构，带上每条的编号。一次最多 200 条，树最多 6 层。不能加到做完、取消或者已经派给成员的任务下面。",
   assign_task:
-    "仅协调 Agent 可用。给成员派活：to 填成员 id 或名字，title 是一句话标题，detail 写具体要求（做什么、做到什么程度、在哪里做）；对方看不到你的对话，detail 要写得单独能看懂。一次调用会在看板上记一条任务（状态 assigned），并给对方发一条带任务编号的消息：对方正忙就插在它两步之间，空闲就被叫醒。送达后返回任务和消息编号，只表示派发成功。消息没送到时任务会被取消并返回错误。对方每做完一轮，结果会自动通知你，无需等待或查询。只想说话、不需要记任务时用 message_agents。",
+    "仅协调 Agent 可用。给成员派活，to 填成员 id 或名字。两种用法。派看板上已有的任务：填 taskId，可以是 board_plan 记下的待派任务，也可以是已经派给别人的任务（改派给 to）。新建一条并派出去：填 title（一句话标题）和 detail（具体要求：做什么、做到什么程度、在哪里做），可选 parent（挂到哪条任务下面）。对方看不到你的对话，detail 要写得单独能看懂。派出后任务的状态是 assigned，对方收到一条带任务编号的消息：正忙就插在它两步之间，空闲就被叫醒。送达后返回任务和消息编号，只表示派发成功。消息没送到时返回错误：新建的任务会被取消，已有的任务恢复成派之前的样子。有子任务的任务不能派，派它下面的任务。要派很多条时，在同一步里调用多次。对方每做完一轮，结果会自动通知你，无需等待或查询。只想说话、不需要记任务时用 message_agents。",
   reply_external:
     "仅协调 Agent 可用。回复订阅进来的外部事件，也就是对话里 <external_event> 的那一条：eventId 填它的 event 属性，text 是要回给对方的话，会原样发到外部，所以要写给外部的人看，不是给用户的汇报。只有订阅里打开了「允许回复」、这种来源又支持回复时才行，否则返回错误。返回发送状态：sent 已发出，pending 正在发（失败会自动重试），failed 重试后仍没发出去，这时你会收到一条通知。同一个事件重复回复同样的话不会重发。",
   propose_subscription:
@@ -107,7 +115,9 @@ export const DRAFTS = {
     "\n工作目录：你在独立的 git 工作树 {{path}} 里工作，分支 {{branch}}（基于 {{baseBranch}}）。同一个 Space 的其他成员各有自己的工作树，互不影响；你的改动只在这个分支上，要让别人用到，得提交并合并回去。",
   /** The message a Worker receives for an assigned task (the Space service wraps it as an agent message). */
   taskAssigned:
-    "任务 {{id}}：{{title}}\n\n{{detail}}\n\n开始做时用 board_update（op 填 update_task，taskId 填 {{id}}）把 status 改成 in-progress；做完改成 done，note 写一句结果；做不下去改成 blocked，note 写原因。",
+    "任务 {{id}}：{{title}}{{path}}\n\n{{detail}}\n\n开始做时用 board_update（op 填 update_task，taskId 填 {{id}}）把 status 改成 in-progress；做完改成 done，note 写一句结果；做不下去改成 blocked，note 写原因。",
+  /** 派活消息标题后面的各级上级，比如「（T1 登录改造 › T4 后端）」；任务在第一层时没有这一段。 */
+  taskPath: "（{{path}}）",
   /** Supplement: the notices that are in force now. Replayed whole whenever the set changes. */
   boardNotices: "看板上当前有效的通知（最新 {{count}} 条，更早的用 board_read 查看；通知不会叫醒任何人）：\n{{lines}}",
   boardNoticesEmpty: "看板上现在没有有效的通知，之前的都已撤回。",
@@ -134,6 +144,16 @@ export const DRAFTS = {
   descriptionRequired: "新建成员要写 description：一句话写清它负责什么、不负责什么，之后按它派活。",
   sectionInvalid: "section 只能是 tasks、notices 或 all。",
   opInvalid: "op 只能是 update_task、post_notice 或 withdraw_notice。",
+  boardReadMode:
+    "taskId、under、status / assignee 是三种读法，一次只能用一种：taskId 读一条任务，under 读一条任务下面的子任务，status 和 assignee 在整棵树里找。",
+  argInteger: "{{key}} 必须是整数。",
+  assigneeMoved: "board_update 不能改负责人。改派用 assign_task：taskId 填这条任务，to 填新的成员，对方会收到任务消息。",
+  assignMode:
+    "assign_task 要二选一。派看板上已有的任务只填 to 和 taskId。新建并派出去请留空 taskId，填 to、title 和 detail，parent 可选。",
+  planTasksArray: "tasks 必须是数组，每项有 title，可选 detail 和 children。",
+  deliveryReverted: "{{name}} 没有收到任务 {{id}}，所以它已恢复成派之前的样子：{{reason}}",
+  deliveryRevertFailed:
+    "任务 {{id}} 已经记成派给 {{name}}，但对方没有收到（{{reason}}），恢复它也失败了（{{also}}）。请用 board_update 把 {{id}} 的 status 改成 planned，再重新派。",
   statusInvalid: "status 只能是 {{statuses}} 之一。",
   recipientUnknown: "找不到收信人「{{name}}」，或者有几个成员同名。请改用成员 id（见对话里的成员名单）。",
   argEmpty: "{{key}} 必须是非空的字符串。",
@@ -166,6 +186,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   suggest_keep: "tool/suggest_keep/description",
   board_read: "tool/board_read/description",
   board_update: "tool/board_update/description",
+  board_plan: "tool/board_plan/description",
   assign_task: "tool/assign_task/description",
   reply_external: "tool/reply_external/description",
   propose_subscription: "tool/propose_subscription/description",
@@ -175,6 +196,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   instructions: "message/space/instructions",
   worktree: "message/space/worktree",
   taskAssigned: "message/space/task-assigned",
+  taskPath: "message/space/task-path",
   boardNotices: "message/space/board-notices",
   boardNoticesEmpty: "message/space/board-notices-empty",
   rosterSummary: "message/space/roster-summary",
@@ -194,6 +216,13 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   descriptionRequired: "message/space/error/description-required",
   sectionInvalid: "message/space/error/section-invalid",
   opInvalid: "message/space/error/op-invalid",
+  boardReadMode: "message/space/error/board-read-mode",
+  argInteger: "message/space/error/arg-integer",
+  assigneeMoved: "message/space/error/assignee-moved",
+  assignMode: "message/space/error/assign-mode",
+  planTasksArray: "message/space/error/plan-tasks-array",
+  deliveryReverted: "message/space/error/delivery-reverted",
+  deliveryRevertFailed: "message/space/error/delivery-revert-failed",
   statusInvalid: "message/space/error/status-invalid",
   recipientUnknown: "message/space/error/recipient-unknown",
   argEmpty: "message/space/error/arg-empty",
@@ -215,7 +244,11 @@ const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Objec
   context: ["name", "instructions", "self", "members", "workspace"],
   instructions: ["text"],
   worktree: ["path", "branch", "baseBranch"],
-  taskAssigned: ["id", "title", "detail"],
+  taskAssigned: ["id", "title", "path", "detail"],
+  taskPath: ["path"],
+  argInteger: ["key"],
+  deliveryReverted: ["name", "id", "reason"],
+  deliveryRevertFailed: ["id", "name", "reason", "also"],
   boardNotices: ["count", "lines"],
   rosterSummary: ["lines", "more"],
   rosterMore: ["count"],
@@ -244,6 +277,7 @@ const RESIDENT: ReadonlySet<DraftName> = new Set([
   "suggest_keep",
   "board_read",
   "board_update",
+  "board_plan",
   "assign_task",
   "reply_external",
   "propose_subscription",
@@ -353,6 +387,7 @@ export function renderRosterSummary(
 /** The Worker role uses the same source as native Space sessions. */
 export function workerRoleTextForCommands(): string {
   return DRAFTS.worker
+    .replace("board_read 的 under", "actspace space board --under")
     .replaceAll("board_update", "actspace space board update-task")
     .replace("actspace space board update-task 发通知", "actspace space board post-notice 发通知")
     .replaceAll("message_agents", "actspace space message")

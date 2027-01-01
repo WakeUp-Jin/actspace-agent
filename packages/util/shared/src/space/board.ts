@@ -324,6 +324,8 @@ export interface SpaceBoardService {
   read(spaceId: string): Promise<BoardSnapshot>;
   /** 有界地读任务。`children` 和 `task` 只碰要返回的那几条和它们的同级，`search` 把全部任务过一遍。 */
   query(spaceId: string, query: BoardQuery): Promise<BoardQueryResult>;
+  /** 全部通知，含撤回了的，按发布顺序。只读内存，不带任务。 */
+  notices(spaceId: string): Promise<readonly BoardNotice[]>;
   addTask(spaceId: string, actor: BoardActor, input: BoardTaskInput): Promise<BoardTask>;
   /** 一次写一批待派的任务，整批要么全写进去要么一条都不写。不给任何人发消息。 */
   planTasks(spaceId: string, actor: BoardActor, input: BoardPlanInput): Promise<BoardPlanResult>;

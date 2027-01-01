@@ -74,7 +74,7 @@ describe("space-tools and space-remote loaded together on a server Host", () => 
     for (const name of FOUR) expect(names.filter(item => item === name), name).toHaveLength(1);
     expect(names.sort()).toEqual([
       ...FOUR, "session_history", "add_member", "update_member", "suggest_keep",
-      "assign_task", "reply_external", "propose_subscription",
+      "board_plan", "assign_task", "reply_external", "propose_subscription",
     ].sort());
     await harness.dispose();
   });

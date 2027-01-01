@@ -36,6 +36,7 @@ export const manifest = defineBuiltinPluginManifest({
       "suggest_keep",
       "board_read",
       "board_update",
+      "board_plan",
       "assign_task",
       "reply_external",
       "propose_subscription",

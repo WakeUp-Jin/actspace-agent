@@ -165,7 +165,7 @@ it("a coordinator messages a cold Worker; the Worker runs on its own harness and
 const BOARD_WORKER_NOTE = "三条要点已写好";
 const BOARD_NOTICE_TEXT = "README 要点整理完毕，可以查收";
 const PLAIN_MODEL = "test:plain-model";
-const SPACE_TOOL_NAMES_ALL = ["message_agents", "add_member", "update_member", "report_to_user", "suggest_keep", "board_read", "board_update", "assign_task", "reply_external", "propose_subscription", "session_history"];
+const SPACE_TOOL_NAMES_ALL = ["message_agents", "add_member", "update_member", "report_to_user", "suggest_keep", "board_read", "board_update", "board_plan", "assign_task", "reply_external", "propose_subscription", "session_history"];
 
 type BoardSeen = { sessionId: string | undefined; model: string; tools: string[]; text: string; toolText: string };
 

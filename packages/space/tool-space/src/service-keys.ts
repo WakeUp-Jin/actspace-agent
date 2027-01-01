@@ -46,7 +46,20 @@ export const TOOL_SPACE_DELIVERY_VIEW = serviceView<{
 }>(SPACE_SERVICE_ID);
 export const TOOL_SPACE_BOARD_VIEW =
   serviceView<
-    Pick<SpaceBoardService, "read" | "noticeDigest" | "addTask" | "updateTask" | "postNotice" | "withdrawNotice">
+    Pick<
+      SpaceBoardService,
+      | "read"
+      | "query"
+      | "notices"
+      | "openWorkOf"
+      | "noticeDigest"
+      | "addTask"
+      | "planTasks"
+      | "assignTask"
+      | "updateTask"
+      | "postNotice"
+      | "withdrawNotice"
+    >
   >(SPACE_BOARD_SERVICE_ID);
 /**
  * `ownerOf` 只查内存里的对照表：每次请求前判断要不要给 `session_history` 都会用到。

@@ -22,7 +22,7 @@ export function registerSpaceEntrance(entrance: LocalEntranceService, spaces: Pa
     },
   };
   const allowed: Record<keyof typeof methods, string[]> = {
-    "space.message": ["to", "text"], "space.board.read": ["section", "assignee", "status", "includeWithdrawn"],
+    "space.message": ["to", "text"], "space.board.read": ["section", "under", "depth", "taskId", "assignee", "status", "limit", "cursor", "includeWithdrawn"],
     "space.board.update-task": ["taskId", "status", "note"], "space.board.post-notice": ["text"],
     "space.board.withdraw-notice": ["noticeId"], "space.present": ["path", "description"],
   };

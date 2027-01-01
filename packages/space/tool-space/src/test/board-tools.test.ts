@@ -27,7 +27,7 @@ describe("assign_task", () => {
       messageId: "sent",
     });
     // 对话里的一行「派活 T1 给 Coder：…」从结果详情读任务编号和负责人名字。
-    expect(result.detail).toEqual([{ label: "result", value: { taskId: "T1", assignee: "Coder" } }]);
+    expect(result.detail).toEqual([{ label: "result", value: { taskId: "T1", title: "Build it", assignee: "Coder" } }]);
     expect(f.board.tasks).toMatchObject([{ id: "T1", assignee: "agt_worker", status: "assigned" }]);
     expect(f.spaces.deliver).toHaveBeenCalledTimes(1);
     const request = f.spaces.deliver.mock.calls[0]![0] as { from: unknown; to: unknown; text: string };
@@ -81,6 +81,7 @@ describe("assign_task", () => {
 describe("coordinator-only tools refuse a Worker even through a captured executor", () => {
   it.each([
     ["assign_task", { to: "agt_worker", title: "x", detail: "y" }],
+    ["board_plan", { tasks: [{ title: "x" }] }],
     ["reply_external", { eventId: "e1", text: "hi" }],
     ["propose_subscription", { source: "feishu", reason: "r" }],
   ])("%s", async (name, args) => {
@@ -126,27 +127,30 @@ describe("board_update and board_read", () => {
     await f.dispose();
   });
 
-  it("lets the coordinator change any task, reassign by name, and cancel", async () => {
+  it("lets the coordinator change any task and cancel it; reassigning goes through assign_task", async () => {
     const f = setup(headers, { members });
     await f.call("assign_task", { to: "agt_worker", title: "Mine", detail: "d" }, "lead");
-    const moved = await f.call(
+    const changed = await f.call(
       "board_update",
-      { op: "update_task", taskId: "T1", assignee: "Tester", status: "cancelled", note: "not needed" },
+      { op: "update_task", taskId: "T1", title: "Ours", status: "cancelled", note: "not needed" },
       "lead",
     );
-    expect(output(moved)).toMatchObject({
-      assignee: { id: "agt_other", name: "Tester" },
+    expect(output(changed)).toMatchObject({
+      assignee: { id: "agt_worker", name: "Coder" },
+      title: "Ours",
       status: "cancelled",
       note: "not needed",
     });
     expect(f.board.service.updateTask).toHaveBeenLastCalledWith("spc_a", { kind: "coordinator" }, "T1", {
-      assignee: "agt_other",
+      title: "Ours",
       status: "cancelled",
       note: "not needed",
     });
-    expect(
-      (await f.call("board_update", { op: "update_task", taskId: "T1", assignee: "Nobody" }, "lead")).failure?.code,
-    ).toBe("NOT_MEMBER");
+    // A silent reassignment would leave the new member unaware of the task.
+    const reassign = await f.call("board_update", { op: "update_task", taskId: "T1", assignee: "Tester" }, "lead");
+    expect(reassign).toMatchObject({ status: "failed", failure: { code: "INVALID_ARGUMENT" } });
+    expect(reassign.failure!.message).toContain("assign_task");
+    expect(f.board.tasks[0]).toMatchObject({ assignee: "agt_worker" });
     await f.dispose();
   });
 
