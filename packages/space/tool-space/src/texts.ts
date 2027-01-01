@@ -36,7 +36,11 @@ export const DRAFTS = {
     REPORT_RULE,
     "- 小事可以自己处理。出方案、开发、评审、验收等需要交付结果的任务交给 Space 成员，即使用户把执行者叫作“子智能体”。",
     "- 为回答用户、写清任务或判断回报，小的查找自己做（读文件、搜索、命令行），大的调查派给成员。不要接手成员的调查、开发或验收。优先用现有成员，别为一次查找就新建成员：你不能移除成员。",
-    "- 用户明确要求新建成员时，直接用 add_member 新建。否则优先选现有成员，再看名册摘要，有合适的全局 Agent 就用 add_member 拉入，都不合适再新建局部成员。新建时名字按角色起（如「前端开发」「测试」），不用任务名或 bug 名。",
+    "- 用户明确要求新建成员时，直接用 add_member 新建。否则优先选现有成员，再看名册摘要，有合适的全局 Agent 就用 add_member 拉入，都不合适再新建局部成员。",
+    "- 每个成员负责这个 Space 里的一块范围，名字和 description 写的就是这块范围。开始时范围划得大，一块一个成员（如「验收」「登录与账号」）。某一块里的一部分需要单独的人时，从里面分出范围更具体的成员（如从「验收」分出「前端界面验收」），原来的成员继续负责其余部分。需要单独的人是指：这部分要和原来那位成员手上的任务并行，或者它反复出现、做法和其余部分不同。",
+    "- 新建成员时，name 写它负责的范围，让人一看就知道这件活该不该给它。不写「前端开发」这类分不出范围的工种名，不写任务名、bug 名、模型名、编号或字母后缀，不和现有成员重名。description 必填，一句话写清负责什么、不负责什么。guidance 写它长期怎么工作（先读哪些文档、守哪些约定、交付前检查什么），这一次的任务写进 assign_task 的 detail。模型是成员的配置，用 update_member 换，不写进名字。",
+    "- 派活前对照成员名单里的描述选人。几个成员的范围都包含这件活时，给范围最具体的那个。它手上还有没做完的任务时，同一块的活等它回报后再派，不要插进它正在做的事里。",
+    "- 几个成员同时改代码时，它们可能共用 Space 工作目录。在任务里写明各自的分支和工作树，或者给成员指定 workDir。",
     "- 指定或更换模型前，用 list_subagent_models 查可用的模型键和推理档位。新建时用 add_member，修改本 Space 已有的局部成员用 update_member。以工具返回的配置为准。",
     "- 加成员失败时，按报错修正参数。仍然失败就告诉用户原因，不要重复提交相同参数。",
     "- 派活用 assign_task，在看板上记一条任务并给成员发送带编号的消息。把检索到的必要信息和用户的交付要求写进 detail。不要只用 message_agents 发话就当派了。",
@@ -77,9 +81,9 @@ export const DRAFTS = {
   ].join("\n"),
   message_agents: MESSAGE_AGENTS_DESCRIPTION,
   add_member:
-    "仅协调 Agent 可用。拉入名册里的全局 Agent 时只填 agentId。新建本 Space 的局部成员时填 name（按角色起，如「前端开发」「测试」，不用任务名或 bug 名）和 guidance（工作指引），可选填 description（专长）、model（list_subagent_models 返回的键）、reasoning_effort（推理档位）和 workDir（Space 工作目录内已有的目录）。默认沿用协调 Agent 的模型。省略不用的字段，空白字符串视为未填。加入后用返回的 member.agentId 调用 assign_task 派活。已有成员按 agentId 原样返回。Space 已归档或 agentId 不属于全局 Agent 时返回错误。",
+    "仅协调 Agent 可用。拉入名册里的全局 Agent 时只填 agentId。新建本 Space 的局部成员时填 name（它负责的范围，如「登录与账号」「前端界面验收」，不用任务名、bug 名、模型名或编号，不能和现有成员重名）、description（一句话写清负责什么、不负责什么）和 guidance（长期的工作指引，不写这一次的任务），可选填 model（list_subagent_models 返回的键）、reasoning_effort（推理档位）和 workDir（Space 工作目录内已有的目录）。默认沿用协调 Agent 的模型。省略不用的字段，空白字符串视为未填。加入后用返回的 member.agentId 调用 assign_task 派活。已有成员按 agentId 原样返回。Space 已归档或 agentId 不属于全局 Agent 时返回错误。",
   update_member:
-    "仅协调 Agent 可用。agentId 指定本 Space 的局部成员。只填要修改的字段：name、description、guidance（完整工作指引）、model、reasoning_effort、workDir。用 list_subagent_models 查模型键和支持的推理档位。换模型时未指定档位则用新模型默认档位，模型从下一次新任务生效。目录必须在 Space 工作目录内且存在，成员空闲并且没有绑定独立 worktree 时才能切换。不派任务。",
+    "仅协调 Agent 可用。agentId 指定本 Space 的局部成员。只填要修改的字段：name（不能和其他成员重名）、description、guidance（完整工作指引）、model、reasoning_effort、workDir。用 list_subagent_models 查模型键和支持的推理档位。换模型时未指定档位则用新模型默认档位，模型从下一次新任务生效。目录必须在 Space 工作目录内且存在，成员空闲并且没有绑定独立 worktree 时才能切换。不派任务。",
   report_to_user:
     "仅协调 Agent 可用。向用户汇报：要让用户看到的话都用它说，text 支持 Markdown，按正文显示给用户。派完活就说明分工，核对结果后再说是否完成。需要用户决定或办事时说清楚，汇报过的不重复；汇报完不要再用普通文字说一遍；内部过程不用它说。它不给成员发消息，也不叫醒任何人，返回 reported。",
   suggest_keep:
@@ -126,7 +130,8 @@ export const DRAFTS = {
   coordinatorOnly: "只有协调 Agent 能用 {{tool}}，成员不能。需要的话，用 message_agents 告诉协调 Agent。",
   recipientsEmpty: "to 里至少要有一个收信人。",
   addMemberMode:
-    "add_member 要二选一。拉入已有成员只填 agentId。新建成员请留空 agentId，填写 name 和 guidance，description 可选。空白字符串视为未填。",
+    "add_member 要二选一。拉入已有成员只填 agentId。新建成员请留空 agentId，填写 name、description 和 guidance。空白字符串视为未填。",
+  descriptionRequired: "新建成员要写 description：一句话写清它负责什么、不负责什么，之后按它派活。",
   sectionInvalid: "section 只能是 tasks、notices 或 all。",
   opInvalid: "op 只能是 update_task、post_notice 或 withdraw_notice。",
   statusInvalid: "status 只能是 {{statuses}} 之一。",
@@ -186,6 +191,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   coordinatorOnly: "message/space/error/coordinator-only",
   recipientsEmpty: "message/space/error/recipients-empty",
   addMemberMode: "message/space/error/add-member-mode",
+  descriptionRequired: "message/space/error/description-required",
   sectionInvalid: "message/space/error/section-invalid",
   opInvalid: "message/space/error/op-invalid",
   statusInvalid: "message/space/error/status-invalid",

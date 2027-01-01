@@ -416,6 +416,7 @@ export class SpaceManager implements SpaceService {
       this.#active(state);
       const member = state.record.members.find(m => m.agentId === agentId && m.location === "local");
       if (!member) throw new SpaceServiceError("NOT_MEMBER", "这个 Space 里没有该本机成员。");
+      if (patch.name !== undefined) this.#nameFree(state, patch.name, agentId);
       return editLocalMember(this.options, id, this.#workDir(state.record.workDir), member, patch);
     });
   }
@@ -425,6 +426,7 @@ export class SpaceManager implements SpaceService {
       let agent: AgentRecord;
       if ("create" in input && typeof input.create.guidance !== "string")
         throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("guidanceRequired"));
+      if ("create" in input) this.#nameFree(state, input.create.name);
       const directory = "create" in input && input.create.workDir !== undefined
         ? await memberDirectory(this.#workDir(state.record.workDir), input.create.workDir) : undefined;
       if ("agentId" in input) agent = await this.#globalAgent(input.agentId);
@@ -482,6 +484,14 @@ export class SpaceManager implements SpaceService {
         throw error;
       }
     });
+  }
+  /** The coordinator and the user tell members apart by name: a new or renamed local member may not take one already in use here. */
+  #nameFree(state: State, name: string, self?: string): void {
+    const key = name.trim().toLowerCase();
+    const taken = state.record.members.some(
+      (m) => m.agentId !== self && (this.#agents.get(m.agentId)?.name ?? m.displayName ?? "").trim().toLowerCase() === key,
+    );
+    if (taken) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("memberNameTaken", { name: name.trim() }));
   }
   async removeMember(id: string, agentId: string): Promise<void> {
     const member = await this.#mutate(id, async (state) => {

@@ -522,10 +522,9 @@ function memberInput(args: Args, t: T): AddMemberInput {
   const hasCreateFields = Boolean(name || description || guidance.trim() || Object.keys(options).length);
   if (Boolean(agentId) === hasCreateFields) throw new SpaceServiceError("INVALID_ARGUMENT", t("addMemberMode"));
   if (agentId) return { addedBy: "coordinator", agentId };
-  return {
-    addedBy: "coordinator",
-    create: { ...options, name: string(name, "name", t), description, guidance: string(guidance, "guidance", t) },
-  };
+  const create = { ...options, name: string(name, "name", t), description, guidance: string(guidance, "guidance", t) };
+  if (!description) throw new SpaceServiceError("INVALID_ARGUMENT", t("descriptionRequired"));
+  return { addedBy: "coordinator", create };
 }
 function string(value: RuntimeJsonValue | undefined, key: string, t: T): string {
   if (typeof value !== "string" || !value.trim())

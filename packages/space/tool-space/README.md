@@ -23,9 +23,9 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 协调 Agent 的提示词要求它在同一轮派完当前能开工的任务，说明分工后结束本轮。成员独立工作，用户可以继续与协调 Agent 对话。收到结果通知后，协调 Agent 核对交付，再安排依赖这份结果的任务。比如修复后再派验收，派验收时写清改动位置和验收标准。
 
-`add_member` 拉入全局 Agent 时只填 `agentId`，新建局部成员时填 `name` 和 `guidance`，`description`、`model`、`reasoning_effort` 和 `workDir` 可选。空白字符串按未填处理，非空的工作指引保留原有排版。两组参数都有非空值、必填项缺失或字段类型错误时返回 `INVALID_ARGUMENT`，不会调用成员服务。
+`add_member` 拉入全局 Agent 时只填 `agentId`，新建局部成员时填 `name`、`description` 和 `guidance`，`model`、`reasoning_effort` 和 `workDir` 可选。名字写成员负责的范围，描述写负责什么、不负责什么；描述为空返回 `descriptionRequired`，和本 Space 其他成员重名由 Space 服务返回 `memberNameTaken`。空白字符串按未填处理，非空的工作指引保留原有排版。两组参数都有非空值、必填项缺失或字段类型错误时返回 `INVALID_ARGUMENT`，不会调用成员服务。
 
-`update_member` 接受 `agentId` 和要改的字段。可改名字、专长、工作指引、模型、推理档位或工作目录。工具只修改当前 Space 的本机局部成员。目录范围、工作树限制、模型生效时机和指引写入方式见[协调 Agent 规范](../../../docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md)。
+`update_member` 接受 `agentId` 和要改的字段。可改名字、描述、工作指引、模型、推理档位或工作目录，名字不能和其他成员相同。工具只修改当前 Space 的本机局部成员。目录范围、工作树限制、模型生效时机和指引写入方式见[协调 Agent 规范](../../../docs/design-docs/多智能体协作/agent-space-V1-03-Space与协调Agent.md)。
 
 ## 汇报和消息详情
 
