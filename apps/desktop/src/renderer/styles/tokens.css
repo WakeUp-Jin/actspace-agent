@@ -311,6 +311,8 @@
   --compact-right-panel-width: min(100vw, 640px);
   --settings-window-inset: 0px;
   --window-chrome-collapsed-right-width: 34px;
+  /* 顶部会话标题的显示上限：和标题悬停预览卡同宽，超出省略；窄窗再随中间列收缩。 */
+  --window-chrome-title-max-width: 420px;
 
   --conversation-inline-padding: 32px;
   --conversation-content-width: 880px;
