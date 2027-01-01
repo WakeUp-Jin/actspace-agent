@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceMessageIndexEntry } from "@actspace/shared";
 import type { SpaceModel } from "../components/space/model/space-store";
 import { COORD_TAB } from "../components/space/model/space-selectors";
+import { createSessionLocalStore } from "../session/session-local-store";
+import { createTaskQueueStore } from "../session/task-queue";
 import { viewActions, viewStore } from "../components/space/model/view-store";
 import { SpaceSessionView } from "../components/space/session/SpaceSessionView";
 import { agent, COORD, makeDetail, makeEntry, makeMember, makeModel, ready, SPACE_ID } from "./space-panel-fixtures";
@@ -70,7 +72,8 @@ vi.mock("../components/space/session/SpaceFileScope", () => ({ SpaceFileScope: (
 vi.mock("../components/right-panel/side-chat/side-chat-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../components/right-panel/side-chat/side-chat-runtime")>()),
   useSideChatRuntime: () => ({
-    localStore: { get: () => ({}), update: vi.fn(), subscribe: () => () => undefined },
+    localStore: createSessionLocalStore(),
+    queue: { tasks: createTaskQueueStore(), command: vi.fn(), refresh: vi.fn(), onCommandFailed: vi.fn() },
     sessionStore: {},
     retain: () => () => undefined,
     markRead: vi.fn(),

@@ -4,11 +4,13 @@ import type { ComposerAttachment } from "@actspace/shared";
 import { SessionProjectionScope, useOptionalSessionProjection } from "../../../session";
 import { useSessionTranscript } from "../../../session/use-session-transcript";
 import { useSessionLocalState } from "../../../session/session-local-store";
+import { isLocalSession } from "../../../target/locate-session";
 import { loadEarlier } from "../../../session/session-pages";
 import { sameStringList } from "../../../session/transcript-context";
 import { useSideChatRuntime, type SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
 import { groupMessagesIntoTurns, userInputHistory } from "../../conversation/turns";
 import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
+import { CoordinatorSteers } from "../../conversation/InlineSteers";
 import { useTurnEndAnnouncement } from "../../conversation/use-turn-announcement";
 import { ScrollToBottomButton } from "../../ScrollToBottomButton";
 import { Button } from "../../ui/Button";
@@ -262,6 +264,9 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
                     <CurrentActivity.Provider value={activity}>
                       <SessionStream context={streamContext} items={mounted} />
                     </CurrentActivity.Provider>
+                    {isCoordinator && live.isStreaming && !archived && isLocalSession(sessionId) ? (
+                      <CoordinatorSteers sessionId={sessionId} localStore={localStore} runtime={runtime.queue} onOpenAttachmentPreview={previewDraftAttachment} />
+                    ) : null}
                     {running && !activity ? <RunningTail /> : null}
                   </div>
                 </OpenStoreContext.Provider>

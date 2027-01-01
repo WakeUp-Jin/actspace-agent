@@ -25,6 +25,8 @@ export type ComposerKeyboardOptions<Result> = {
   readonly onModeShortcut: () => void;
   readonly slash: ComposerKeyboardSlash<Result>;
   readonly onSend: () => void;
+  /** 仅运行中且有可发送内容时接管单独的 Ctrl+Enter。 */
+  readonly onCtrlEnter?: () => void;
   /** 输入框没有任何内容时单按一次 Enter；不给时照常走 `onSend`。 */
   readonly onEmptyEnter?: () => void;
 };
@@ -35,7 +37,7 @@ export type ComposerKeyboardOptions<Result> = {
  * 输入法组字时（中文 / 日文选候选词）按键都交给输入法：Enter 是上屏、↑↓ 是翻候选、Esc 是取消组字。
  */
 export function useComposerKeyboard<Result>({
-  inputRef, message, setDraftText, inputHistory, modeShortcut, onModeShortcut, slash, onSend, onEmptyEnter,
+  inputRef, message, setDraftText, inputHistory, modeShortcut, onModeShortcut, slash, onSend, onCtrlEnter, onEmptyEnter,
 }: ComposerKeyboardOptions<Result>) {
   const historyIndexRef = useRef<number | null>(null);
 
@@ -106,6 +108,10 @@ export function useComposerKeyboard<Result>({
     if (onEmptyEnter) {
       // 按住不放的重复按键、带修饰键的 Enter 不算；没有内容，也没有可发送的。
       if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) onEmptyEnter();
+      return;
+    }
+    if (onCtrlEnter && event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (!event.repeat) onCtrlEnter();
       return;
     }
     onSend();

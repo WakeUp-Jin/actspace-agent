@@ -156,7 +156,7 @@ describe("task queue store", () => {
     tasks.evict("s1");
     expect(tasks.snapshot("s1")).toBeUndefined();
     expect(tasks.options("sub-1")).toBeUndefined();
-    expect(tasks.takeSteer("m-1")).toBeUndefined();
+    expect(tasks.takeSteer("m-1", "s1")).toBeUndefined();
     expect(tasks.options("sub-2")).toBeDefined();
   });
 

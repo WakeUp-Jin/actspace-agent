@@ -1,7 +1,7 @@
 import { isBackgroundWake, isOlderTaskSnapshot, taskOperation, wasRunRemovedByRewind, type SubmitTaskInput, type TaskContentEnvelope, type TaskRecord, type TaskSnapshot } from "@actspace/shared/runtime-v2";
 import type { ComposerSendOptions } from "../components/Composer";
 import type { SessionLocalState } from "./session-local-store";
-import { projectTaskQueue, serviceCallLetter, taskAttachments, type QueuedComposerMessage } from "./message-queue";
+import { isInlineSubmission, projectTaskQueue, serviceCallLetter, taskAttachments, type QueuedComposerMessage } from "./message-queue";
 import type { LiveRunStore } from "./live-runs/live-run-store";
 import { createCompactionBlock, createEmptyStreamingState, upsertCompactionSegment } from "@actspace/client/live";
 
@@ -20,8 +20,11 @@ export interface TaskQueueStore {
   requestedRun(submissionId: string): string | undefined;
   forgetOptions(submissionId: string): void;
   /** 引导的正文：loop 读到后用它在当前回合里显示用户消息。 */
-  rememberSteer(sessionId: string, messageId: string, item: QueuedComposerMessage): void;
-  takeSteer(messageId: string): QueuedComposerMessage | undefined;
+  rememberSteer(sessionId: string, messageId: string, item: QueuedComposerMessage, runId?: string): void;
+  takeSteer(messageId: string, sessionId: string, runId?: string): QueuedComposerMessage | undefined;
+  /** 实时领取可能先于指定命令的回包到达；旧快照不能重新显示已领取的补充。 */
+  consumed(sessionId: string, taskId: string): boolean;
+  reconcileSteer(sessionId: string, task: TaskRecord): QueuedComposerMessage | undefined;
   evict(sessionId: string): void;
   /** 会话回退后任务快照的修订号变小：丢掉旧快照，下一份快照直接接受；提交的本地选项保留。 */
   forgetSnapshot(sessionId: string): void;
@@ -32,18 +35,30 @@ export interface TaskQueueStore {
 export function createTaskQueueStore(): TaskQueueStore {
   const snapshots = new Map<string, TaskSnapshot>();
   const submitted = new Map<string, { sessionId: string; options: ComposerSendOptions; agentRunId?: string }>();
-  const steers = new Map<string, { sessionId: string; item: QueuedComposerMessage }>();
+  const steers = new Map<string, { sessionId: string; item: QueuedComposerMessage; runId?: string; consumed?: boolean }>();
+  const key = (sessionId: string, taskId: string) => JSON.stringify([sessionId, taskId]);
   return {
     snapshot: (sessionId) => snapshots.get(sessionId),
     rememberOptions(sessionId, submissionId, options, agentRunId) { submitted.set(submissionId, { sessionId, options, ...(agentRunId ? { agentRunId } : {}) }); },
     options: (submissionId) => submitted.get(submissionId)?.options,
     requestedRun: (submissionId) => submitted.get(submissionId)?.agentRunId,
     forgetOptions(submissionId) { submitted.delete(submissionId); },
-    rememberSteer(sessionId, messageId, item) { steers.set(messageId, { sessionId, item }); },
-    takeSteer(messageId) {
-      const entry = steers.get(messageId);
-      steers.delete(messageId);
-      return entry?.item;
+    rememberSteer(sessionId, messageId, item, runId) { steers.set(key(sessionId, messageId), { sessionId, item, runId }); },
+    takeSteer(messageId, sessionId, runId) {
+      const id = key(sessionId, messageId);
+      const entry = steers.get(id);
+      if (!entry || entry.consumed || (runId && entry.runId && runId !== entry.runId)) return;
+      if (runId && entry.item.inlineSubmissionId) entry.consumed = true;
+      else steers.delete(id);
+      return entry.item;
+    },
+    consumed(sessionId, taskId) { return steers.get(key(sessionId, taskId))?.consumed === true; },
+    reconcileSteer(sessionId, task) {
+      const id = key(sessionId, task.taskId);
+      const entry = steers.get(id);
+      if (!entry?.item.inlineSubmissionId) return;
+      steers.delete(id);
+      if (!entry.consumed && task.state === "claimed" && task.runId === entry.runId && task.submissionId === entry.item.inlineSubmissionId) return entry.item;
     },
     evict(sessionId) {
       snapshots.delete(sessionId);
@@ -69,10 +84,11 @@ export type TaskSnapshotEffects = {
   readonly refreshSession: (sessionId: string) => Promise<unknown> | void;
   /** 重新挂上运行中的 run 后，取它的实时底稿（见 live-runs/live-baseline.ts）。 */
   readonly attachLiveBaseline?: (sessionId: string, agentRunId: string) => void;
+  readonly finishSending?: (sessionId: string, submissionId: string) => void;
 };
 
 /** 应用 Host 的任务快照：更新队列、结算本地选项，并按运行中的 run / 压缩任务挂上或卸下 live run。 */
-export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLocal, notice, refreshSession, attachLiveBaseline }: TaskSnapshotEffects): void {
+export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLocal, notice, refreshSession, attachLiveBaseline, finishSending }: TaskSnapshotEffects): void {
   const prior = tasks.snapshot(snapshot.sessionId);
   const accepted = tasks.accept(snapshot);
   if (!accepted) return;
@@ -88,12 +104,40 @@ export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLo
   const starting = (task: TaskRecord) => existing !== undefined && tasks.requestedRun(task.submissionId) === existing.agentRunId;
   // 先认出乐观 run 的任务，再释放结算任务的本地选项（申请的 run id 也在里面）。
   const optimistic = existing && !existing.operationTaskId ? snapshot.tasks.find(starting) : undefined;
-  const settled = snapshot.tasks.filter(task => !["pending", "claimed"].includes(task.state) && previous?.tasks.find(item => item.taskId === task.taskId)?.state !== task.state);
+  const settled: TaskRecord[] = [];
+  const running = snapshot.runs.find(run => run.state === "running" && !runs.isTerminal(run.runId));
+  let addedClaim = false;
+  for (const [index, task] of snapshot.tasks.entries()) {
+    // 正常快照按接纳顺序追加。按 id 核实，避免每条未领取消息再扫上一份任务表。
+    const priorTask = previous?.tasks[index];
+    const before = priorTask?.taskId === task.taskId ? priorTask : previous?.tasks.find(item => item.taskId === task.taskId);
+    if (task.state === "pending") {
+      if (!task.targetRunId && before?.targetRunId && isInlineSubmission(task.submissionId)) tasks.takeSteer(task.taskId, snapshot.sessionId);
+      continue;
+    }
+    // 领取快照和实时 user_message_steered 谁先到谁接管，另一路不再插入。冷启动时没有缓存，直接用历史。
+    const item = isInlineSubmission(task.submissionId) ? tasks.reconcileSteer(snapshot.sessionId, task) : undefined;
+    if (item) finishSending?.(snapshot.sessionId, task.submissionId);
+    if (item && existing && running && task.runId === existing.agentRunId && task.runId === running.runId && task.taskId !== running.taskId) {
+      existing.state.segments.push({ type: "user_message", block: {
+        kind: "user", id: `turn:${task.runId}:steer:${task.taskId}`, runId: task.runId,
+        content: item.text, createdAt: new Date().toISOString(), ...item.options,
+      } });
+      addedClaim = true;
+    }
+    if (task.state !== "claimed" && before?.state !== task.state) settled.push(task);
+  }
+  if (addedClaim) runs.refresh(snapshot.sessionId);
   for (const task of settled) tasks.forgetOptions(task.submissionId);
   let reread: Promise<unknown> | void = settled.length ? refreshSession(snapshot.sessionId) : undefined;
-  const queue = projectTaskQueue(snapshot, starting);
+  const queue = projectTaskQueue(snapshot, task => starting(task) || tasks.consumed(snapshot.sessionId, task.taskId));
+  // 刷新时从 Host 恢复指定的补充正文；撤回或未读回队则释放。
+  for (const item of queue.steering) {
+    if (!item.inlineSubmissionId || !running) continue;
+    tasks.rememberSteer(snapshot.sessionId, item.id, item, running.runId);
+    finishSending?.(snapshot.sessionId, item.inlineSubmissionId);
+  }
   patchLocal(snapshot.sessionId, { messageQueue: queue });
-  const running = snapshot.runs.find(run => run.state === "running" && !runs.isTerminal(run.runId));
   const operation = snapshot.tasks.find(task => task.state === "claimed" && task.runId === null && taskOperation(task.content));
   // Initial hydration must not replay notices from historical operations.
   for (const task of settled.filter(task => previous && taskOperation(task.content))) {

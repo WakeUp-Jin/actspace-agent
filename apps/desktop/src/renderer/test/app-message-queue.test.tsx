@@ -569,6 +569,51 @@ describe("App message queue", () => {
     });
   });
 
+  it("Ctrl+Enter keeps identical messages distinct through navigation, claim and withdrawal", async () => {
+    const fixture = setupQueueFixture();
+    renderApp();
+    await startFirstRun(fixture);
+    await queueText("ordinary");
+    const input = screen.getByLabelText("消息输入框");
+    for (let i = 0; i < 2; i++) {
+      fireEvent.change(input, { target: { value: "same supplement" } });
+      fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    }
+    await waitFor(() => expect(screen.getAllByText("已发送 · 等待 Agent 读取")).toHaveLength(2));
+    const [first, second] = fixture.designateSupplement.mock.calls.map(([command]) => command.taskId);
+    expect(first).not.toEqual(second);
+    expect(tray()).toHaveTextContent("ordinary");
+    expect(tray()).not.toHaveTextContent("same supplement");
+    await selectSession("queue-b", "Queue B");
+    expect(screen.queryByText("same supplement")).toBeNull();
+    await act(async () => fixture.event("queue-a", { type: "user_message_steered", messageId: first }));
+    await selectSession("queue-a", "Queue A");
+    const log = screen.getByLabelText("会话消息");
+    await waitFor(() => expect(within(log).getAllByText("same supplement")).toHaveLength(2));
+    expect(within(log).getAllByText("已发送 · 等待 Agent 读取")).toHaveLength(1);
+    await userEvent.click(within(log).getByRole("button", { name: "撤回" }));
+    expect(fixture.clearDesignation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId: second, runId: null }));
+    await waitFor(() => expect(within(log).getAllByText("same supplement")).toHaveLength(1));
+    expect(tray()).toHaveTextContent("same supplement");
+    expect(fixture.startExecution).toHaveBeenCalledTimes(1);
+    expect(fixture.abort).not.toHaveBeenCalled();
+  });
+
+  it("keeps the accepted task queued on Ctrl+Enter designation rejection without resubmitting", async () => {
+    const fixture = setupQueueFixture();
+    fixture.designateSupplement.mockResolvedValueOnce(false);
+    renderApp();
+    await startFirstRun(fixture);
+    await userEvent.type(screen.getByLabelText("消息输入框"), "not claimed");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(await screen.findByText("队列状态已变化，请根据最新状态重试。")).toBeVisible();
+    expect(tray()).toHaveTextContent("not claimed");
+    expect(screen.queryByText("已发送 · 等待 Agent 读取")).toBeNull();
+    expect(screen.getByLabelText("消息输入框")).toHaveValue("");
+    expect(fixture.submitTask).toHaveBeenCalledTimes(2);
+    expect(fixture.startExecution).toHaveBeenCalledOnce();
+  });
+
   it("steers a queued message into the running turn and shows it where it was read", async () => {
     const fixture = setupQueueFixture();
     renderApp();
