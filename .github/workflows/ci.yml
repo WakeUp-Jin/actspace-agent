@@ -237,7 +237,7 @@ jobs:
         run: node scripts/run-with-clean-tmp.mjs pnpm --filter @actspace/desktop exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # jsdom 不做布局也不算颜色，滚动位移、弹层是否出界、文字是否被裁、可点区域多大、描边看不看得清只有真实浏览器能量出来。
-  # 五个脚本各自起一个 Vite 开发服务器，用 playwright-core 驱动 runner 镜像预装的 Chrome（channel: chrome），
+  # 六个脚本各自起一个 Vite 开发服务器，用 playwright-core 驱动 runner 镜像预装的 Chrome（channel: chrome），
   # 不下载 Playwright 自带的浏览器。Chrome 跟着镜像更新，和 Electron 内置的 Chromium 不是同一个版本。
   browser-regression:
     name: 桌面端浏览器回归

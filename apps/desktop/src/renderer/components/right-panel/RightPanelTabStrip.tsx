@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, LoaderCircle, X } from "lucide-react";
 import { cn } from "../ui/cn";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
@@ -37,7 +37,7 @@ export type RightPanelTabStripItem = {
 // 右侧预留两个 chrome 控件（+ 新建对象 / 折叠面板）的宽度，tab 永远不会滑到按钮下方造成重叠。
 // 覆盖层右对齐，左边只让出与窗口导航重叠的宽度。
 const RIGHT_TABS_CLASS =
-  "relative z-[calc(var(--act-z-chrome)+1)] flex min-h-[var(--window-chrome-strip-height)] shrink-0 items-center border-b border-line py-0 pl-2.5 pr-[calc(2*var(--window-chrome-control-size)+28px)] [pointer-events:none] max-[880px]:pl-[max(10px,calc(var(--window-chrome-collapsed-left-width)+var(--compact-right-panel-width)-100vw))]";
+  "@container relative z-[calc(var(--act-z-chrome)+1)] flex min-h-[var(--window-chrome-strip-height)] shrink-0 items-center border-b border-line py-0 pl-2.5 pr-[calc(2*var(--window-chrome-control-size)+28px)] [pointer-events:none] max-[880px]:pl-[max(10px,calc(var(--window-chrome-collapsed-left-width)+var(--compact-right-panel-width)-100vw))]";
 // 横向滚动条隐藏（scrollbar-none 见 electron.css）；溢出靠下拉而非可见滚动条。
 const RIGHT_TAB_SCROLL_CLASS =
   "scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [pointer-events:auto]";
@@ -50,8 +50,10 @@ const RIGHT_TAB_ACTIVE_CLASS = "bg-surface-subtle font-medium text-text-main";
 const RIGHT_TAB_LABEL_CLASS =
   "h-full max-w-[160px] overflow-hidden text-ellipsis whitespace-nowrap border-0 bg-transparent text-[inherit] text-[color:inherit] [cursor:pointer] [-webkit-app-region:no-drag]";
 const RIGHT_TAB_CLOSE_CLASS =
-  "inline-flex h-4 w-4 items-center justify-center rounded-act-sm border-0 bg-transparent text-text-faint opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100 hover:text-text-main hover:bg-line [cursor:pointer] [-webkit-app-region:no-drag]";
-const RIGHT_TAB_FLOATING_CLOSE_CLASS = "absolute right-0.5 top-1/2 -translate-y-1/2";
+  "inline-flex h-4 w-4 items-center justify-center rounded-act-sm border-0 bg-transparent text-text-faint opacity-0 transition-opacity hover:text-text-main hover:bg-line [cursor:pointer] [-webkit-app-region:no-drag]";
+const RIGHT_TAB_CLOSE_REVEAL_CLASS = "group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100";
+const RIGHT_TAB_FLOATING_GROUP_CLASS = "relative pl-2.5 pr-6 @max-[390px]:pl-0.5 @max-[390px]:pr-5";
+const RIGHT_TAB_FLOATING_CLOSE_CLASS = "absolute right-0.5 top-1/2 -translate-y-1/2 @max-[390px]:right-0";
 const RIGHT_TAB_OVERFLOW_CLASS =
   "ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-act-sm border-0 bg-transparent text-text-faint hover:bg-line hover:text-text-main [pointer-events:auto] [-webkit-app-region:no-drag] [cursor:pointer]";
 const RIGHT_TAB_MENU_CLASS =
@@ -62,6 +64,15 @@ const RIGHT_TAB_MENU_ITEM_ACTIVE_CLASS = "bg-selected font-semibold text-text-ma
 const RIGHT_TAB_MENU_LABEL_CLASS = "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap";
 const RIGHT_TAB_MENU_CLOSE_CLASS =
   "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-act-sm border-0 bg-transparent text-text-faint hover:bg-line hover:text-text-main [cursor:pointer]";
+
+/** 浮层关闭按钮只对能完整读到标题的标签生效：标题被横向滚动裁掉时不能留下孤立或透明的关闭入口。 */
+function isFloatingLabelClipped(group: HTMLElement, scroller: HTMLElement): boolean {
+  const label = group.querySelector<HTMLElement>('[role="tab"]');
+  if (!label) return false;
+  const clip = scroller.getBoundingClientRect();
+  const rect = label.getBoundingClientRect();
+  return rect.left < clip.left - 0.5 || rect.right > clip.right + 0.5;
+}
 
 export function RightPanelTabStrip({
   label,
@@ -85,6 +96,21 @@ export function RightPanelTabStrip({
   const tabOrder = items.map((item) => item.id).join("\0");
   const [overflow, setOverflow] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [clippedIds, setClippedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const clippedKeyRef = useRef("");
+  const syncClipped = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const next = new Set<string>();
+    for (const group of Array.from(el.querySelectorAll<HTMLElement>('[data-floating-close="true"]'))) {
+      const id = group.dataset.tabId;
+      if (id && isFloatingLabelClipped(group, el)) next.add(id);
+    }
+    const key = [...next].join("\0");
+    if (key === clippedKeyRef.current) return;
+    clippedKeyRef.current = key;
+    setClippedIds(next);
+  }, []);
 
   // 新侧聊标题和角标会异步改变宽度，溢出按钮出现时还会再挤窄一次。
   // 同时观察可视区和标签宽度，把关闭按钮也滚入可见区。
@@ -97,6 +123,7 @@ export function RightPanelTabStrip({
       setOverflow(next);
       if (!next) setMenuOpen(false);
       activeRef.current?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+      syncClipped();
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -104,7 +131,7 @@ export function RightPanelTabStrip({
     observer.observe(el);
     for (const child of Array.from(el.children)) observer.observe(child);
     return () => observer.disconnect();
-  }, [activeId, tabOrder]);
+  }, [activeId, tabOrder, syncClipped]);
 
   // 溢出下拉的外点 / Esc 关闭。
   useEffect(() => {
@@ -127,20 +154,22 @@ export function RightPanelTabStrip({
 
   return (
     <div className={RIGHT_TABS_CLASS} role="tablist" aria-label={label}>
-      <div ref={scrollRef} className={RIGHT_TAB_SCROLL_CLASS}>
+      <div ref={scrollRef} className={RIGHT_TAB_SCROLL_CLASS} onScroll={syncClipped}>
         {items.length === 0 ? (
           <span className={RIGHT_PANEL_EMPTY_TITLE_CLASS}>{emptyTitle}</span>
         ) : null}
         {items.map((tab) => {
           const isActive = tab.id === activeId;
           const isClosing = tab.closing === true;
+          const floatingClipped = tab.floatingClose === true && clippedIds.has(tab.id);
           const tabLabel = tab.label;
           return (
             <span
               key={tab.id}
               ref={isActive ? activeRef : undefined}
               data-tab-id={tab.id}
-              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS, tab.floatingClose && "relative pl-2.5 pr-6")}
+              data-floating-close={tab.floatingClose ? "true" : undefined}
+              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS, tab.floatingClose && RIGHT_TAB_FLOATING_GROUP_CLASS)}
             >
               {tab.icon ? <span className="-mr-1 inline-flex shrink-0 items-center text-text-faint">{tab.icon}</span> : null}
               <button
@@ -157,11 +186,32 @@ export function RightPanelTabStrip({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
-                    className={cn(RIGHT_TAB_CLOSE_CLASS, tab.floatingClose && RIGHT_TAB_FLOATING_CLOSE_CLASS, isClosing && "opacity-100")}
+                    className={cn(
+                      RIGHT_TAB_CLOSE_CLASS,
+                      !floatingClipped && RIGHT_TAB_CLOSE_REVEAL_CLASS,
+                      tab.floatingClose && RIGHT_TAB_FLOATING_CLOSE_CLASS,
+                      isClosing && !floatingClipped && "opacity-100",
+                      floatingClipped && "pointer-events-none",
+                    )}
                     type="button"
                     aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
                     disabled={isClosing}
-                    onClick={() => onClose(tab.id)}
+                    onClick={(event) => {
+                      if (tab.floatingClose) {
+                        const group = event.currentTarget.closest<HTMLElement>("[data-tab-id]");
+                        if (group && scrollRef.current && isFloatingLabelClipped(group, scrollRef.current)) {
+                          syncClipped();
+                          return;
+                        }
+                      }
+                      onClose(tab.id);
+                    }}
+                    onFocus={(event) => {
+                      if (!tab.floatingClose || !event.currentTarget.matches(":focus-visible")) return;
+                      const group = event.currentTarget.closest<HTMLElement>("[data-tab-id]");
+                      group?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+                      syncClipped();
+                    }}
                   >
                     {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
                   </button>
