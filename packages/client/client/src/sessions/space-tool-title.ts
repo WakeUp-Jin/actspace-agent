@@ -7,17 +7,17 @@ type EventRecord = Readonly<Record<string, RuntimeJsonValue>>;
  * 这些工具的参数里有很长的 `detail` / `text`，结果是给模型看的 JSON，都不进这一行。
  */
 export const SPACE_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "message_agents", "add_member", "suggest_keep", "board_read", "board_update",
+  "message_agents", "add_member", "suggest_keep", "board_read", "board_update", "board_plan",
   "assign_task", "reply_external", "propose_subscription", "send_file", "session_history", "report_to_user",
 ]);
 
 /** 看板任务状态的叫法，和 Space 面板一致。 */
-const TASK_STATUS_LABEL: Readonly<Record<string, string>> = { assigned: "已派", "in-progress": "进行中", done: "做完", blocked: "卡住", cancelled: "取消" };
+const TASK_STATUS_LABEL: Readonly<Record<string, string>> = { planned: "待派", assigned: "已派", "in-progress": "进行中", done: "做完", blocked: "卡住", cancelled: "取消" };
 
 const MAX_PARTS = 3;
 const MAX_TITLE_CHARS = 60;
 
-/** `result` 是 `assign_task` 的结果详情（任务编号、负责人名字），还在执行或老会话没有。 */
+/** `result` 是结果详情：`assign_task` 的任务编号、标题、负责人名字，`board_plan` 的条数。还在执行或老会话没有。 */
 export function spaceToolTitle(toolName: string, args: EventRecord, result: EventRecord, describe: ((agentId: string) => string | undefined) | undefined): string | undefined {
   const who = (value: RuntimeJsonValue | undefined) => { const id = text(value); return id === undefined ? undefined : describe?.(id) ?? id; };
   switch (toolName) {
@@ -29,7 +29,8 @@ export function spaceToolTitle(toolName: string, args: EventRecord, result: Even
     case "assign_task": {
       const taskId = text(result.taskId);
       const assignee = text(result.assignee) ?? who(args.to);
-      const title = short(text(args.title));
+      // 派看板上已有的任务时参数里没有标题，从结果里读。
+      const title = short(text(args.title) ?? text(result.title));
       return `${taskId ? `派活 ${taskId}${assignee ? " 给 " : ""}` : `派活${assignee ? "给 " : ""}`}${assignee ?? ""}${title ? `：${title}` : ""}`;
     }
     case "add_member": {
@@ -42,7 +43,16 @@ export function spaceToolTitle(toolName: string, args: EventRecord, result: Even
       const agent = who(args.agentId);
       return agent ? `建议留下 ${agent}` : "建议留下成员";
     }
+    case "board_plan": {
+      const count = typeof result.count === "number" ? result.count : undefined;
+      const parent = text(result.parent) ?? text(args.parent);
+      return `${parent ? `在 ${parent} 下` : ""}计划${count === undefined ? "任务" : ` ${count} 条任务`}`;
+    }
     case "board_read": {
+      const taskId = text(args.taskId);
+      if (taskId) return `读任务 ${taskId}`;
+      const under = text(args.under);
+      if (under) return `读看板 ${under} 下的任务`;
       const section = text(args.section);
       return section === "tasks" ? "读看板任务" : section === "notices" ? "读看板通知" : "读看板";
     }
@@ -52,6 +62,7 @@ export function spaceToolTitle(toolName: string, args: EventRecord, result: Even
       if (op === "post_notice") return "发看板通知";
       if (op === "withdraw_notice") return `撤回通知${text(args.noticeId) ? ` ${text(args.noticeId)}` : ""}`;
       const status = TASK_STATUS_LABEL[text(args.status) ?? ""];
+      if (!status && typeof args.parent === "string") return `挪动任务${taskId ? ` ${taskId}` : ""}`;
       return `更新任务${taskId ? ` ${taskId}` : ""}${status ? ` → ${status}` : ""}`;
     }
     case "reply_external": return "回复外部消息";

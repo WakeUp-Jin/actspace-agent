@@ -5,9 +5,12 @@ import {
   type AddMemberInput,
   type BoardActor,
   type BoardNotice,
+  type BoardPlanNode,
   type BoardTask,
   type BoardTaskPatch,
+  type BoardTaskRef,
   type BoardTaskStatus,
+  type BoardTaskView,
   type ContextTextGetter,
   type ContextTextVariables,
   type SpaceBoardService,
@@ -22,6 +25,7 @@ import type { ServiceOf } from "@actspace/cordis-adapter";
 import { AGENT_HISTORY_TOOL, createAgentHistoryExecutor } from "@actspace/session-transcript/query";
 import type { ToolBodyResult, ToolRuntimeContract } from "@actspace/tool-runtime";
 import {
+  BOARD_PLAN_SCHEMA,
   BOARD_READ_DEFINITION,
   BOARD_UPDATE_DEFINITION,
   MESSAGE_AGENTS_DEFINITION,
@@ -43,6 +47,7 @@ type SpaceToolName =
   | "suggest_keep"
   | "board_read"
   | "board_update"
+  | "board_plan"
   | "assign_task"
   | "reply_external"
   | "propose_subscription"
@@ -63,7 +68,10 @@ export type SpaceToolPorts = {
       readonly description?: string;
     }) => Promise<{ readonly path: string; readonly size?: number }>;
   };
-  readonly board: Pick<SpaceBoardService, "read" | "addTask" | "updateTask" | "postNotice" | "withdrawNotice">;
+  readonly board: Pick<
+    SpaceBoardService,
+    "query" | "notices" | "openWorkOf" | "addTask" | "planTasks" | "assignTask" | "updateTask" | "postNotice" | "withdrawNotice"
+  >;
   readonly subscription: () => Pick<SubscriptionService, "replyExternal" | "propose"> | undefined;
   readonly transcript: () => ServiceOf<typeof TOOL_SPACE_TRANSCRIPT_VIEW> | undefined;
   /** In-memory lookup from the roster; the history tool exists only for sessions that belong to an Agent. */
@@ -210,57 +218,134 @@ export function registerSpaceTools(
       (args, context) => operations.run("board_update", args, context.sessionId),
     ),
     register(
-      "assign_task",
-      { to: { type: "string" }, title: { type: "string" }, detail: { type: "string" } },
-      ["to", "title", "detail"],
-      async (args, { info, spaceId }) => {
-        const member = memberOf(info, string(args.to, "to", t), t);
-        spaces.assertCanReceive?.(spaceId, member.agentId);
-        const task = await board.addTask(
+      "board_plan",
+      BOARD_PLAN_SCHEMA.properties,
+      [...BOARD_PLAN_SCHEMA.required],
+      async (args, { spaceId }) => {
+        if (!Array.isArray(args.tasks)) throw new SpaceServiceError("INVALID_ARGUMENT", t("planTasksArray"));
+        const parent = blank(args.parent) ? undefined : string(args.parent, "parent", t).trim();
+        // 每条任务的形状由看板检查，错了它会说清楚是哪里不对。
+        return board.planTasks(
           spaceId,
           { kind: "coordinator" },
-          {
-            title: string(args.title, "title", t),
-            detail: rawString(args.detail, "detail", t),
-            assignee: member.agentId,
-          },
+          { ...(parent === undefined ? {} : { parent }), tasks: args.tasks as unknown as readonly BoardPlanNode[] },
         );
+      },
+      {
+        // 模型读到带编号的整棵结构；对话里的一行「计划了 7 条任务」从条数读。
+        present: (result: { readonly count: number; readonly parent?: string }) => ({
+          model: result,
+          detail: [
+            { label: "result", value: { count: result.count, ...(result.parent === undefined ? {} : { parent: result.parent }) } },
+          ],
+        }),
+      },
+    ),
+    register(
+      "assign_task",
+      {
+        to: { type: "string" },
+        taskId: { type: "string" },
+        title: { type: "string" },
+        detail: { type: "string" },
+        parent: { type: "string" },
+      },
+      ["to"],
+      async (args, { info, spaceId }) => {
+        const member = memberOf(info, string(args.to, "to", t), t);
+        const existing = !blank(args.taskId);
+        if (existing ? !blank(args.title) || !blank(args.detail) || !blank(args.parent) : blank(args.title))
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("assignMode"));
+        spaces.assertCanReceive?.(spaceId, member.agentId);
+        const coordinator: BoardActor = { kind: "coordinator" };
+        const assigned = existing
+          ? await board.assignTask(spaceId, coordinator, string(args.taskId, "taskId", t).trim(), member.agentId)
+          : {
+              previous: undefined,
+              task: await board.addTask(spaceId, coordinator, {
+                title: string(args.title, "title", t),
+                detail: rawString(args.detail, "detail", t),
+                assignee: member.agentId,
+                ...(blank(args.parent) ? {} : { parent: string(args.parent, "parent", t).trim() }),
+              }),
+            };
+        const { task, previous } = assigned;
         try {
+          const view = (await board.query(spaceId, { kind: "task", taskId: task.id })).tasks[0]!;
           const receipt = await spaces.deliver({
             kind: "agent",
             spaceId,
             from: { kind: "coordinator" },
             to: [{ kind: "agent", agentId: member.agentId, name: member.name }],
-            text: t("taskAssigned", { id: task.id, title: task.title, detail: task.detail }),
+            text: t("taskAssigned", {
+              id: task.id,
+              title: task.title,
+              path: view.path?.length ? t("taskPath", { path: pathText(view.path) }) : "",
+              detail: task.detail,
+            }),
             taskId: task.id,
           });
-          return { task: taskView(task, info), messageId: receipt.messageId };
+          return { task: taskView(view, info), messageId: receipt.messageId };
         } catch (error) {
-          // The task must not stay on the board when the member never heard about it (V1-05 section 4).
+          // The board must not say a member has a task it never heard about (V1-05 section 4):
+          // a new task is cancelled, an existing one goes back to how it was before this call.
           const reason = error instanceof Error ? error.message : String(error);
-          try {
-            await board.updateTask(spaceId, { kind: "coordinator" }, task.id, {
-              status: "cancelled",
-              note: t("deliveryCancelNote", { name: member.name, reason }).slice(0, 500),
-            });
-          } catch (cancelError) {
-            const also = cancelError instanceof Error ? cancelError.message : String(cancelError);
-            throw new SpaceServiceError(
+          const fail = (name: "deliveryCancelFailed" | "deliveryRevertFailed", undoError: unknown) =>
+            new SpaceServiceError(
               "DELIVERY_FAILED",
-              t("deliveryCancelFailed", { id: task.id, name: member.name, reason, also }),
+              t(name, {
+                id: task.id,
+                name: member.name,
+                reason,
+                also: undoError instanceof Error ? undoError.message : String(undoError),
+              }),
               { cause: error },
             );
+          if (!previous) {
+            try {
+              await board.updateTask(spaceId, coordinator, task.id, {
+                status: "cancelled",
+                note: t("deliveryCancelNote", { name: member.name, reason }).slice(0, 500),
+              });
+            } catch (cancelError) {
+              throw fail("deliveryCancelFailed", cancelError);
+            }
+            throw new SpaceServiceError("DELIVERY_FAILED", t("deliveryCancelled", { name: member.name, reason }), {
+              cause: error,
+            });
           }
-          throw new SpaceServiceError("DELIVERY_FAILED", t("deliveryCancelled", { name: member.name, reason }), {
-            cause: error,
-          });
+          try {
+            if (previous !== task)
+              await board.updateTask(
+                spaceId,
+                coordinator,
+                task.id,
+                previous.assignee === undefined
+                  ? { status: "planned" }
+                  : { assignee: previous.assignee, status: previous.status },
+              );
+          } catch (revertError) {
+            throw fail("deliveryRevertFailed", revertError);
+          }
+          throw new SpaceServiceError(
+            "DELIVERY_FAILED",
+            t("deliveryReverted", { name: member.name, id: task.id, reason }),
+            { cause: error },
+          );
         }
       },
       {
-        // 模型读到完整结果；任务编号和负责人名字放进结果详情，对话里的一行「派活 T1 给 Codex：…」从 `result` 读。
-        present: (result: { readonly task: { readonly id: string; readonly assignee: { readonly name: string } } }) => ({
+        // 模型读到完整结果；任务编号、标题和负责人名字放进结果详情，对话里的一行「派活 T1 给 Codex：…」从 `result` 读。
+        present: (result: {
+          readonly task: { readonly id: string; readonly title: string; readonly assignee?: { readonly name: string } };
+        }) => ({
           model: result,
-          detail: [{ label: "result", value: { taskId: result.task.id, assignee: result.task.assignee.name } }],
+          detail: [
+            {
+              label: "result",
+              value: { taskId: result.task.id, title: result.task.title, assignee: result.task.assignee?.name ?? "" },
+            },
+          ],
         }),
       },
     ),
@@ -358,35 +443,58 @@ export function createSpaceOperations(ports: { spaces: Pick<SpaceToolPorts["spac
           text: string(args.text, "text", t),
         });
       },
-    board_read: async (args, { info, spaceId }) => {
-        const section = args.section === undefined ? "all" : string(args.section, "section", t);
-        if (!["tasks", "notices", "all"].includes(section))
-          throw new SpaceServiceError("INVALID_ARGUMENT", t("sectionInvalid"));
+    board_read: async (args, context) => {
+        const { info, spaceId } = context;
         const status = args.status === undefined ? undefined : taskStatus(args.status, t);
         const assignee =
           args.assignee === undefined ? undefined : memberOf(info, string(args.assignee, "assignee", t), t).agentId;
-        const snapshot = await board.read(spaceId);
-        return {
-          version: snapshot.version,
-          ...(section !== "notices"
-            ? {
-                tasks: snapshot.tasks
-                  .filter(
-                    (task) =>
-                      (assignee === undefined || task.assignee === assignee) &&
-                      (status === undefined || task.status === status),
-                  )
-                  .map((task) => taskView(task, info)),
-              }
-            : {}),
-          ...(section !== "tasks"
-            ? {
-                notices: snapshot.notices
-                  .filter((notice) => args.includeWithdrawn === true || !notice.withdrawnAt)
-                  .map((notice) => noticeView(notice, info)),
-              }
-            : {}),
+        const taskId = blank(args.taskId) ? undefined : string(args.taskId, "taskId", t).trim();
+        const under = blank(args.under) ? undefined : string(args.under, "under", t).trim();
+        const search = status !== undefined || assignee !== undefined;
+        if (Number(taskId !== undefined) + Number(under !== undefined) + Number(search) > 1)
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("boardReadMode"));
+        const whole = taskId === undefined && under === undefined && !search;
+        // 不指定 section 时：不带参数的读法给任务和通知，指定了读哪一块任务的只给任务。
+        const section = args.section === undefined ? (whole ? "all" : "tasks") : string(args.section, "section", t);
+        if (!["tasks", "notices", "all"].includes(section))
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("sectionInvalid"));
+        const page = {
+          ...(args.limit === undefined ? {} : { limit: integer(args.limit, "limit", t) }),
+          ...(blank(args.cursor) ? {} : { cursor: string(args.cursor, "cursor", t) }),
         };
+        const result: Record<string, unknown> = {};
+        if (section !== "notices") {
+          const depth = args.depth === undefined ? 1 : integer(args.depth, "depth", t);
+          const listed = await board.query(
+            spaceId,
+            search
+              ? { kind: "search", ...(status ? { status } : {}), ...(assignee ? { assignee } : {}), ...page }
+              : { kind: "children", ...((taskId ?? under) === undefined ? {} : { under: taskId ?? under }), depth: taskId ? 1 : depth, ...page },
+          );
+          result.version = listed.version;
+          result.summary = listed.summary;
+          if (taskId !== undefined)
+            result.task = taskView((await board.query(spaceId, { kind: "task", taskId })).tasks[0]!, info);
+          result.tasks = listed.tasks.map((view) => taskRow(view, info, depth > 1));
+          if (listed.nextCursor !== undefined) result.nextCursor = listed.nextCursor;
+          if (whole && info.role === "worker" && info.self.agentId !== undefined) {
+            // 走按成员建的索引，不把整块看板过一遍。
+            const mine = await board.openWorkOf(spaceId, info.self.agentId);
+            result.mine = await Promise.all(
+              mine.tasks.map(async (task) =>
+                taskRow((await board.query(spaceId, { kind: "task", taskId: task.id })).tasks[0]!, info, false),
+              ),
+            );
+          }
+        }
+        if (section !== "tasks") {
+          const notices = await board.notices(spaceId);
+          if (result.version === undefined) result.version = (await board.query(spaceId, { kind: "children", limit: 1 })).version;
+          result.notices = notices
+            .filter((notice) => args.includeWithdrawn === true || !notice.withdrawnAt)
+            .map((notice) => noticeView(notice, info));
+        }
+        return result;
       },
     board_update: async (args, context) => {
         const actor = actorOf(context),
@@ -394,17 +502,19 @@ export function createSpaceOperations(ports: { spaces: Pick<SpaceToolPorts["spac
         switch (args.op) {
           case "update_task": {
             const patch: { -readonly [K in keyof BoardTaskPatch]: BoardTaskPatch[K] } = {};
+            // 改派要让新的人收到任务消息，所以协调 Agent 只能走 assign_task。成员填了的话原样交给看板，由它说明成员能改什么。
+            if (args.assignee !== undefined) {
+              if (actor.kind === "coordinator") throw new SpaceServiceError("INVALID_ARGUMENT", t("assigneeMoved"));
+              patch.assignee = rawString(args.assignee, "assignee", t);
+            }
             if (args.status !== undefined) patch.status = taskStatus(args.status, t);
             if (args.note !== undefined) patch.note = rawString(args.note, "note", t);
             if (args.title !== undefined) patch.title = rawString(args.title, "title", t);
             if (args.detail !== undefined) patch.detail = rawString(args.detail, "detail", t);
-            // Only the coordinator's reassignment is resolved to a member; a Worker's is passed on so the board explains the refusal.
-            if (args.assignee !== undefined)
-              patch.assignee =
-                actor.kind === "coordinator"
-                  ? memberOf(info, string(args.assignee, "assignee", t), t).agentId
-                  : rawString(args.assignee, "assignee", t);
-            return taskView(await board.updateTask(spaceId, actor, string(args.taskId, "taskId", t), patch), info);
+            // 空字符串是挪到第一层。
+            if (args.parent !== undefined) patch.parent = rawString(args.parent, "parent", t).trim() || null;
+            const updated = await board.updateTask(spaceId, actor, string(args.taskId, "taskId", t), patch);
+            return taskView((await board.query(spaceId, { kind: "task", taskId: updated.id })).tasks[0]!, info);
           }
           case "post_notice":
             return noticeView(await board.postNotice(spaceId, actor, string(args.text, "text", t)), info);
@@ -480,16 +590,46 @@ function taskStatus(value: RuntimeJsonValue | undefined, t: T): BoardTaskStatus 
     throw new SpaceServiceError("INVALID_ARGUMENT", t("statusInvalid", { statuses: BOARD_TASK_STATUSES.join("、") }));
   return status;
 }
-function taskView(task: BoardTask, info: SpaceSessionContext) {
+const memberRef = (agentId: string, info: SpaceSessionContext) => ({
+  id: agentId,
+  name: info.members.find((m) => m.agentId === agentId)?.name ?? agentId,
+});
+/** 各级上级写成一行：`T1 登录改造 › T4 后端`。 */
+const pathText = (path: readonly BoardTaskRef[]): string => path.map((ref) => `${ref.id} ${ref.title}`).join(" › ");
+/** 分组才有：做完、总数、卡住。 */
+const progressOf = (view: BoardTaskView) =>
+  view.rollup ? { progress: { done: view.rollup.done, total: view.rollup.total, blocked: view.rollup.blocked } } : {};
+
+/** 一条任务的全部内容。`status` 是显示用的状态：分组的是从子任务算的。 */
+function taskView(view: BoardTaskView, info: SpaceSessionContext) {
+  const task: BoardTask = view.task;
   return {
     id: task.id,
     title: task.title,
     detail: task.detail,
-    assignee: { id: task.assignee, name: info.members.find((m) => m.agentId === task.assignee)?.name ?? task.assignee },
-    status: task.status,
+    ...(task.assignee === undefined ? {} : { assignee: memberRef(task.assignee, info) }),
+    status: view.status,
     ...(task.note === undefined ? {} : { note: task.note }),
+    ...(view.path?.length ? { path: pathText(view.path) } : {}),
+    ...progressOf(view),
+    ...(view.children > 0 ? { children: view.children } : {}),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
+  };
+}
+/** 列表里的一条：不带具体要求和时间。`parent` 只在一次读了几层时带，用来认出谁在谁下面。 */
+function taskRow(view: BoardTaskView, info: SpaceSessionContext, withParent: boolean) {
+  const task = view.task;
+  return {
+    id: task.id,
+    title: task.title,
+    status: view.status,
+    ...(task.assignee === undefined ? {} : { assignee: memberRef(task.assignee, info) }),
+    ...(task.note === undefined ? {} : { note: task.note }),
+    ...(withParent && task.parent !== undefined ? { parent: task.parent } : {}),
+    ...(view.path?.length ? { path: pathText(view.path) } : {}),
+    ...progressOf(view),
+    ...(view.children > 0 ? { children: view.children } : {}),
   };
 }
 function noticeView(notice: BoardNotice, info: SpaceSessionContext) {
@@ -531,6 +671,16 @@ function string(value: RuntimeJsonValue | undefined, key: string, t: T): string 
   if (typeof value !== "string" || !value.trim())
     throw new SpaceServiceError("INVALID_ARGUMENT", t("argEmpty", { key }));
   return value;
+}
+/** 没填，或者只填了空白（模型有时会把用不到的字段填成空字符串）。 */
+const blank = (value: RuntimeJsonValue | undefined): boolean =>
+  value === undefined || value === null || (typeof value === "string" && !value.trim());
+function integer(value: RuntimeJsonValue | undefined, key: string, t: T): number {
+  // 命令行传进来的是字符串。
+  const number = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isInteger(number))
+    throw new SpaceServiceError("INVALID_ARGUMENT", t("argInteger", { key }));
+  return number;
 }
 /** A string that may be empty (a note or detail). */
 function rawString(value: RuntimeJsonValue | undefined, key: string, t: T): string {

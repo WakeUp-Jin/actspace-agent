@@ -49,6 +49,7 @@ export function createBoardSkeleton(): SpaceBoardService {
     {
       read: "async",
       query: "async",
+      notices: "async",
       addTask: "async",
       planTasks: "async",
       assignTask: "async",
@@ -113,6 +114,7 @@ class SpaceBoard {
   nextNotice = 1;
   digest: BoardNoticeDigest = EMPTY_DIGEST;
   snapshot: BoardSnapshot | undefined;
+  noticeList: readonly BoardNotice[] | undefined;
   queue: Promise<unknown> = Promise.resolve();
   readonly log: AppendOnlyJsonl<BoardRecord>;
   constructor(
@@ -243,6 +245,7 @@ class SpaceBoard {
           this.noticeOrder[index] = notice;
         }
         this.notices.set(notice.id, notice);
+        this.noticeList = undefined;
         this.noticeVersion = seq;
         const active = this.noticeOrder.filter((item) => !item.withdrawnAt).slice(-BOARD_DIGEST_MAX_NOTICES);
         this.digest = Object.freeze({
@@ -407,6 +410,11 @@ export class BoardManager implements SpaceBoardService {
       notices: Object.freeze([...board.noticeOrder]),
     });
     return board.snapshot;
+  }
+
+  async notices(spaceId: string): Promise<readonly BoardNotice[]> {
+    const board = await this.#board(spaceId);
+    return (board.noticeList ??= Object.freeze([...board.noticeOrder]));
   }
 
   #view(board: SpaceBoard, task: BoardTask, extra: Pick<BoardTaskView, "depth" | "path"> = {}): BoardTaskView {

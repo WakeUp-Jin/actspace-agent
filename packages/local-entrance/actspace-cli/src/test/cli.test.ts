@@ -35,6 +35,9 @@ it("sends every command's exact method/params and supports stdin", async () => {
     [["space", "message", "--to", "coordinator", "--to", "Coder", "hello"], "space.message", { to: ["coordinator", "Coder"], text: "hello" }],
     [["space", "message", "--to", "coordinator"], "space.message", { to: ["coordinator"], text: "from stdin\n" }, "from stdin\n"],
     [["space", "board", "--section", "tasks", "--assignee", "Coder", "--status", "assigned"], "space.board.read", { section: "tasks", assignee: "Coder", status: "assigned" }],
+    [["space", "board", "--under", "T1", "--depth", "2", "--limit", "20", "--cursor", "20"], "space.board.read", { under: "T1", depth: 2, limit: 20, cursor: "20" }],
+    [["space", "board", "--task", "T4"], "space.board.read", { taskId: "T4" }],
+    [["space", "board", "--status", "planned"], "space.board.read", { status: "planned" }],
     [["space", "board", "update-task", "T1", "--status", "done", "--note", "ready"], "space.board.update-task", { taskId: "T1", status: "done", note: "ready" }],
     [["space", "board", "post-notice", "-"], "space.board.post-notice", { text: "notice" }, "notice"],
     [["space", "board", "withdraw-notice", "N1"], "space.board.withdraw-notice", { noticeId: "N1" }],
@@ -66,7 +69,7 @@ it("returns error/usage/connection codes 1/2/3 and local version code 0", async 
   const f = await fakeEntrance();
   f.setResponse({ id: 1, ok: false, error: { code: "MEMBER_ONLY", message: "成员身份" } });
   expect(await run(["space", "board"], { ACTSPACE_ENTRANCE: f.address })).toEqual({ code: 1, stdout: "", stderr: "MEMBER_ONLY: 成员身份\n" });
-  for (const args of [["space", "message"], ["space", "board", "update-task"], ["space", "present"], ["space", "board", "--section", "bad"], ["space", "board", "--bad", "x"], ["space", "present", "a", "b"]]) {
+  for (const args of [["space", "message"], ["space", "board", "update-task"], ["space", "present"], ["space", "board", "--section", "bad"], ["space", "board", "--bad", "x"], ["space", "board", "--depth", "two"], ["space", "board", "--limit", "0"], ["space", "board", "update-task", "T1", "--status", "planned"], ["space", "present", "a", "b"]]) {
     const result = await run(args, {});
     expect(result.code).toBe(2); expect(result.stderr).toContain("actspace");
   }

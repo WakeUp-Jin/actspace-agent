@@ -2,7 +2,7 @@
 
 Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角色分发：
 
-- 协调 Agent：`message_agents`、`add_member`、`update_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
+- 协调 Agent：`message_agents`、`add_member`、`update_member`、`suggest_keep`、`board_read`、`board_update`、`board_plan`、`assign_task`、`reply_external`、`propose_subscription`。
 - Worker：`message_agents`、`board_read`、`board_update`。
 - `session_history`：只给有非默认所属 Agent 的会话（Space 的 Worker、非 Space 的 Agent 直聊），缺省和 `agt_main` 都没有。普通会话长成 Agent 时，从下一轮开始提供。
 
@@ -34,8 +34,18 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 ## 看板和订阅
 
-- `board_update` 的 `op` 为 `update_task` / `post_notice` / `withdraw_notice`；操作者由会话推出，权限表在 `@actspace/space-board`，工具只把拒绝原因原样转给模型。
-- `assign_task` 先在看板建任务，再投递一封带任务编号的消息；投递失败就把任务置为 `cancelled` 并让工具报错，取消也失败时报错里写明任务编号。
+看板上的任务是一棵树，规则（谁能改什么、层数和条数上限、有子任务的任务怎么算状态）都在 `@actspace/space-board`，工具只把拒绝原因原样转给模型。
+
+- `board_plan` 只有协调 Agent 能用：一次把一棵任务树记到看板上（`parent` 不填就放在第一层，`tasks` 每一项是 `title`、可选的 `detail` 和 `tasks`）。记下来的任务都是待派，不通知任何成员；整批要么全记上，要么一条不记。
+- `assign_task` 有两种用法，一次只能用一种：填 `taskId` 派看板上已有的任务（待派的，或者要换人的），填 `title` + `detail`（可带 `parent`）新建一条并派出去。两种都是先改看板，再投递一封带任务编号的消息；任务在别的任务下面时，消息里带上各级上级的编号和标题。投递失败时，新建的任务置为 `cancelled`，已有的任务改回派之前的样子（原来待派的回到待派，原来有人的还给原来的人），工具报错；撤不回去时报错里写明任务编号。
+- `board_read` 每次只返回看板的一部分，不把整块看板读出来：
+  - 不带参数：第一层的任务、整块看板各状态的任务数（`summary`）、通知；成员还会得到自己名下没做完的任务（`mine`）。
+  - `under`（可带 `depth`，1 到 3）：一条任务下面的子任务。
+  - `taskId`：一条任务的全部内容（`task`，带 `detail` 和各级上级），`tasks` 是它的直接子任务。
+  - `assignee`、`status`：在整棵树里找。
+  - 这三种读法一次只能用一种。列表里的任务不带 `detail`；一次最多 `limit` 条（默认 50，最多 200），还有更多时返回 `nextCursor`。
+- `board_update` 的 `op` 为 `update_task` / `post_notice` / `withdraw_notice`；操作者由会话推出。`update_task` 的 `parent` 把任务挪到另一条任务下面（空字符串是挪回第一层）；协调 Agent 把状态改成 `planned` 是把任务收回待派。换人不在这里，走 `assign_task` 填 `taskId`，这样新负责人会收到消息。
+- `actspace space board` 读的是同一个 `board_read`，参数是 `--under`、`--depth`、`--task`、`--assignee`、`--status`、`--limit`、`--cursor`、`--section`。
 - `reply_external`、`propose_subscription` 经订阅模块；该服务在调用处按需获取，Host 没有时返回明确错误，不影响装载。
 - `propose_subscription` 只能提议定时和 Webhook；飞书、邮件、GitHub 是用户在「设置 › 渠道」里接入的，订阅模块拒绝这类提议，说明和系统提示都写明让用户去那里接入并选好送到这个 Space。
 - `session_history` 经 `session.transcript`，同样在调用处获取。

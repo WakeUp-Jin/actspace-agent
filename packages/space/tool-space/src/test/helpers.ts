@@ -3,6 +3,7 @@ import { ACTSPACE_SERVICE_IDS } from "@actspace/cordis-adapter";
 import {
   BOARD_OPEN_TASK_STATUSES,
   BoardPermissionError,
+  buildBoardTree,
   CONTEXT_TEXTS_SERVICE_ID,
   ROSTER_SERVICE_ID,
   SPACE_BOARD_SERVICE_ID,
@@ -13,7 +14,12 @@ import {
   type BoardChange,
   type BoardNotice,
   type BoardNoticeDigest,
+  type BoardPlanNode,
+  type BoardPlannedNode,
+  type BoardQuery,
+  type BoardQueryResult,
   type BoardSnapshot,
+  type BoardTaskView,
   type AgentRecord,
   type BoardTask,
   type RosterChange,
@@ -82,8 +88,9 @@ export function fakeRoster(initial: AgentRecord[] = []) {
 export type Header = { readonly space?: SessionSpaceRef };
 
 /**
- * A small in-memory board that follows the same rules as the real one (`@actspace/space-board` tests the permission table;
- * tool-space does not depend on that package, because it runs inside a Harness). It counts digest and read calls.
+ * A small in-memory board that follows the same rules as the real one (`@actspace/space-board` tests the permission table
+ * and the tree rules; tool-space does not depend on that package, because it runs inside a Harness). The tree is rebuilt
+ * from the task list on every call with the shared `buildBoardTree`. It counts digest, read and query calls.
  */
 export function fakeBoard() {
   const tasks: BoardTask[] = [],
@@ -91,7 +98,7 @@ export function fakeBoard() {
   let version = 0,
     noticeVersion = 0,
     digest: BoardNoticeDigest = { version: 0, notices: [], text: "" };
-  const calls = { read: 0, digest: 0, rebuilt: 0 };
+  const calls = { read: 0, query: 0, digest: 0, rebuilt: 0 };
   const listeners = new Set<(change: BoardChange) => void>();
   const bump = (notice: boolean) => {
     version += 1;
@@ -104,35 +111,140 @@ export function fakeBoard() {
   };
   const same = (a: BoardActor, b: BoardActor) =>
     a.kind === "coordinator" ? b.kind === "coordinator" : b.kind === "worker" && a.agentId === b.agentId;
+  const now = () => `t${version + 1}`;
+  const viewOf = (tree: ReturnType<typeof buildBoardTree>, task: BoardTask, extra: Partial<BoardTaskView> = {}): BoardTaskView => {
+    const rollup = tree.rollupOf(task.id);
+    return { task, status: tree.statusOf(task.id)!, ...(rollup ? { rollup } : {}), children: tree.childrenOf(task.id).length, ...extra };
+  };
+  const pathOf = (tree: ReturnType<typeof buildBoardTree>, id: string) =>
+    tree.pathOf(id).map((task) => ({ id: task.id, title: task.title }));
+  const finished = (status: BoardTask["status"]) => status === "done" || status === "cancelled";
+  const put = (task: BoardTask) => {
+    const index = tasks.findIndex((t) => t.id === task.id);
+    if (index < 0) tasks.push(task);
+    else tasks[index] = task;
+  };
+  const parentOf = (id: string): BoardTask => {
+    const parent = tasks.find((t) => t.id === id);
+    if (!parent) throw new SpaceServiceError("NOT_FOUND", `Board task ${id} does not exist.`);
+    if (parent.status !== "planned") throw new SpaceServiceError("CONFLICT", `Task ${id} cannot take tasks below it.`);
+    return parent;
+  };
   const service: SpaceBoardService = {
     read: vi.fn(async (spaceId: string): Promise<BoardSnapshot> => {
       calls.read += 1;
       return { spaceId, version, tasks: [...tasks], notices: [...notices] };
     }),
+    query: vi.fn(async (_spaceId: string, query: BoardQuery): Promise<BoardQueryResult> => {
+      calls.query += 1;
+      const tree = buildBoardTree(tasks);
+      const done = (list: BoardTaskView[], nextCursor?: string): BoardQueryResult => ({
+        version,
+        summary: tree.summary,
+        tasks: list,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      });
+      if (query.kind === "task") {
+        const task = tree.byId.get(query.taskId);
+        if (!task) throw new SpaceServiceError("NOT_FOUND", `Board task ${query.taskId} does not exist.`);
+        return done([viewOf(tree, task, { path: pathOf(tree, task.id) })]);
+      }
+      const all: BoardTaskView[] = [];
+      if (query.kind === "children") {
+        if (query.under !== undefined && !tree.byId.has(query.under))
+          throw new SpaceServiceError("NOT_FOUND", `Board task ${query.under} does not exist.`);
+        const walk = (list: readonly BoardTask[], level: number) => {
+          const order = [...list.filter((t) => !finished(tree.statusOf(t.id)!)), ...list.filter((t) => finished(tree.statusOf(t.id)!))];
+          for (const task of order) {
+            all.push(viewOf(tree, task, { depth: level }));
+            if (level < (query.depth ?? 1)) walk(tree.childrenOf(task.id), level + 1);
+          }
+        };
+        walk(query.under === undefined ? tree.roots : tree.childrenOf(query.under), 1);
+      } else
+        for (const task of tasks) {
+          if (query.assignee !== undefined && task.assignee !== query.assignee) continue;
+          if (query.status !== undefined && (task.status !== query.status || tree.isGroup(task.id))) continue;
+          all.push(viewOf(tree, task, { path: pathOf(tree, task.id) }));
+        }
+      const offset = Number(query.cursor ?? 0),
+        limit = query.limit ?? 50;
+      return done(all.slice(offset, offset + limit), all.length > offset + limit ? String(offset + limit) : undefined);
+    }),
+    notices: vi.fn(async () => [...notices]),
     addTask: vi.fn(async (_spaceId, actor, input) => {
       if (actor.kind !== "coordinator")
         throw new BoardPermissionError("add-task", "Only the coordinator can add tasks to the board.");
-      const task: BoardTask = {
-        id: `T${tasks.length + 1}`,
-        ...input,
-        status: "assigned",
-        createdAt: "t",
-        updatedAt: "t",
-      };
+      if (input.parent !== undefined) parentOf(input.parent);
+      const task: BoardTask = { id: `T${tasks.length + 1}`, ...input, status: "assigned", createdAt: now(), updatedAt: now() };
       tasks.push(task);
       bump(false);
       return task;
     }),
+    planTasks: vi.fn(async (_spaceId, actor, input) => {
+      if (actor.kind !== "coordinator")
+        throw new BoardPermissionError("plan-tasks", "Only the coordinator can plan tasks on the board.");
+      if (input.parent !== undefined) parentOf(input.parent);
+      const planned: BoardTask[] = [];
+      const build = (nodes: readonly BoardPlanNode[], parent: string | undefined): BoardPlannedNode[] =>
+        nodes.map((node) => {
+          if (typeof node.title !== "string" || !node.title.trim())
+            throw new SpaceServiceError("INVALID_ARGUMENT", "title must be a non-empty string.");
+          const id = `T${tasks.length + planned.length + 1}`;
+          planned.push({ id, title: node.title, detail: node.detail ?? "", ...(parent ? { parent } : {}), status: "planned", createdAt: now(), updatedAt: now() });
+          const children = node.children?.length ? build(node.children, id) : undefined;
+          return { id, title: node.title, ...(children ? { children } : {}) };
+        });
+      const nested = build(input.tasks, input.parent);
+      tasks.push(...planned);
+      bump(false);
+      return { ...(input.parent ? { parent: input.parent } : {}), count: planned.length, tasks: nested };
+    }),
+    assignTask: vi.fn(async (_spaceId, actor, taskId, assignee) => {
+      if (actor.kind !== "coordinator")
+        throw new BoardPermissionError("assign-task", "Only the coordinator can assign tasks.");
+      const previous = tasks.find((t) => t.id === taskId);
+      if (!previous) throw new SpaceServiceError("NOT_FOUND", `Board task ${taskId} does not exist.`);
+      if (tasks.some((t) => t.parent === taskId)) throw new SpaceServiceError("CONFLICT", `Task ${taskId} has tasks below it.`);
+      if (finished(previous.status)) throw new SpaceServiceError("CONFLICT", `Task ${taskId} is ${previous.status}.`);
+      if (previous.assignee === assignee) return { task: previous, previous };
+      const task: BoardTask = { ...previous, assignee, status: "assigned", updatedAt: now() };
+      put(task);
+      bump(false);
+      return { task, previous };
+    }),
     updateTask: vi.fn(async (_spaceId, actor, taskId, patch) => {
       const index = tasks.findIndex((t) => t.id === taskId);
       if (index < 0) throw new SpaceServiceError("NOT_FOUND", `Board task ${taskId} does not exist.`);
-      if (actor.kind === "worker" && tasks[index]!.assignee !== actor.agentId)
-        throw new BoardPermissionError("update-task", `Task ${taskId} is assigned to ${tasks[index]!.assignee}.`);
-      if (actor.kind === "worker" && (patch.title ?? patch.detail ?? patch.assignee) !== undefined)
+      const current = tasks[index]!;
+      if (actor.kind === "worker" && current.assignee !== actor.agentId)
+        throw new BoardPermissionError("update-task", `Task ${taskId} is assigned to ${current.assignee}.`);
+      if (actor.kind === "worker" && (patch.title ?? patch.detail ?? patch.assignee ?? patch.parent) !== undefined)
         throw new BoardPermissionError("update-task", "A Worker Agent can only change a task's status and note.");
-      tasks[index] = { ...tasks[index]!, ...patch, updatedAt: "t2" };
+      const next: Record<string, unknown> = { ...current, updatedAt: "t2" };
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === undefined) continue;
+        if (value === null) delete next[key];
+        else next[key] = value;
+      }
+      if (next.status === "planned") delete next.assignee;
+      if (typeof patch.parent === "string") parentOf(patch.parent);
+      const group = tasks.some((t) => t.parent === taskId);
+      if (group && next.status !== "planned" && next.status !== "cancelled")
+        throw new SpaceServiceError("CONFLICT", `Task ${taskId} has tasks below it; its status is derived.`);
+      put(next as BoardTask);
+      if (group && next.status === "cancelled") {
+        // Like the real board: everything unfinished below goes with it.
+        const cancel = (parent: string) => {
+          for (const child of tasks.filter((t) => t.parent === parent)) {
+            if (!finished(child.status)) put({ ...child, status: "cancelled", updatedAt: now() });
+            cancel(child.id);
+          }
+        };
+        cancel(taskId);
+      }
       bump(false);
-      return tasks[index]!;
+      return next as BoardTask;
     }),
     postNotice: vi.fn(async (_spaceId, actor, text) => {
       const notice: BoardNotice = { id: `N${notices.length + 1}`, text, author: actor, createdAt: "t" };
@@ -149,15 +261,6 @@ export function fakeBoard() {
       bump(true);
       return notices[index]!;
     }),
-    query: async () => {
-      throw new SpaceServiceError("NOT_IMPLEMENTED", "The fake board has no query.");
-    },
-    planTasks: async () => {
-      throw new SpaceServiceError("NOT_IMPLEMENTED", "The fake board has no planTasks.");
-    },
-    assignTask: async () => {
-      throw new SpaceServiceError("NOT_IMPLEMENTED", "The fake board has no assignTask.");
-    },
     openWorkOf: async (_spaceId, agentId) => ({
       tasks: tasks.filter((t) => t.assignee === agentId && BOARD_OPEN_TASK_STATUSES.includes(t.status)),
       groups: [],

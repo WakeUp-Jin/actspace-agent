@@ -60,6 +60,18 @@ describe("Space tool rows", () => {
     expect(row("board_update", { op: "withdraw_notice", noticeId: "N1" }).title).toBe("撤回通知 N1");
   });
 
+  it("the task tree: planning, reading one part, moving, taking back, handing out a planned task", () => {
+    expect(row("board_plan", { tasks: [{ title: "后端", detail: LONG_DETAIL }] }, { result: { count: 7 } }).title).toBe("计划 7 条任务");
+    expect(row("board_plan", { parent: "T5", tasks: [] }, { result: { count: 2, parent: "T5" } }).title).toBe("在 T5 下计划 2 条任务");
+    expect(row("board_plan", { tasks: [] }, { phase: "running" }).title).toBe("计划任务");
+    expect(row("board_read", { under: "T4", depth: 2 }).title).toBe("读看板 T4 下的任务");
+    expect(row("board_read", { taskId: "T6" }).title).toBe("读任务 T6");
+    expect(row("board_update", { op: "update_task", taskId: "T6", parent: "T5" }).title).toBe("挪动任务 T6");
+    expect(row("board_update", { op: "update_task", taskId: "T6", status: "planned" }).title).toBe("更新任务 T6 → 待派");
+    // 派看板上已有的任务：参数里没有标题，从结果里读。
+    expect(row("assign_task", { to: "Codex", taskId: "T6" }, { result: { taskId: "T6", title: "刷新令牌接口", assignee: "Codex" } }).title).toBe("派活 T6 给 Codex：刷新令牌接口");
+  });
+
   it("reply_external / propose_subscription / session_history", () => {
     expect(row("reply_external", { eventId: "e1", text: "x" }).title).toBe("回复外部消息");
     expect(row("propose_subscription", { source: "github", name: "仓库动态", reason: "x" }).title).toBe("提议订阅 仓库动态");

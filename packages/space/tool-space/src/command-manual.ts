@@ -9,9 +9,17 @@ actspace space message --to <成员> [--to <成员>…] [<正文>]
 例：actspace space message --to coordinator "已完成，请检查报告"
 例：cat report.md | actspace space message --to coordinator -
 
-actspace space board [--section tasks|notices|all] [--assignee <成员>] [--status <状态>]
-默认 all。输出 version、tasks 和/或 notices。状态：assigned、in-progress、done、blocked、cancelled。
-例：actspace space board --section tasks --assignee Coder --status assigned
+actspace space board [--under <任务编号> [--depth 1-3]] [--task <任务编号>] [--assignee <成员>] [--status <状态>] [--limit <条数>] [--cursor <游标>] [--section tasks|notices|all]
+任务是一棵树：任务下面可以有子任务，有子任务的任务带 progress（做完、总数、卡住），它的状态是从下面的任务算出来的。
+不带参数：输出第一层的任务（tasks）、整块看板各状态的任务数（summary）、你名下没做完的任务（mine）和通知（notices）。
+--under 读一条任务下面的子任务，--depth 是往下几层（默认 1）。--task 读一条任务的全部内容，包括具体要求（detail）和各级上级（path）。
+--assignee、--status 在整棵树里找任务。这三种读法一次只用一种。列表里的任务不带 detail。
+一次最多 --limit 条（默认 50，最多 200）；还有更多时输出 nextCursor，用 --cursor 读下一页。
+状态：planned（待派）、assigned、in-progress、done、blocked、cancelled。
+例：actspace space board
+例：actspace space board --under T4
+例：actspace space board --task T6
+例：actspace space board --assignee Coder --status assigned
 
 actspace space board update-task <任务编号> [--status <状态>] [--note <进展>]
 只能改分给自己的任务，只能改状态和进展。输出更新后的任务。

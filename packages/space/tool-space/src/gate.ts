@@ -18,7 +18,7 @@ export type SpaceToolPlan = {
  */
 export const REPORT_TO_USER_ENABLED: boolean = false;
 
-/** 各角色的工具名。看板的两个工具两个角色都有（权限由看板服务检查），汇报、派活、回复、提议订阅只有协调 Agent。 */
+/** 各角色的工具名。看板的读和改两个角色都有（权限由看板服务检查），汇报、计划、派活、回复、提议订阅只有协调 Agent。 */
 export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = Object.freeze({
   coordinator: Object.freeze([
     "message_agents",
@@ -28,6 +28,7 @@ export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = 
     "suggest_keep",
     "board_read",
     "board_update",
+    "board_plan",
     "assign_task",
     "reply_external",
     "propose_subscription",
@@ -43,6 +44,7 @@ export const COORDINATOR_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "update_member",
   "report_to_user",
   "suggest_keep",
+  "board_plan",
   "assign_task",
   "reply_external",
   "propose_subscription",
