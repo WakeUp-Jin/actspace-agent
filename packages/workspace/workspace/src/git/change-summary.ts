@@ -49,20 +49,22 @@ export async function readChangeSummary(cwd: string, hasHead: boolean, run: GitR
     try {
       const path = resolve(root, name);
       if (!isPathInside(root, path)) return undefined;
-      const info = await lstat(path);
-      if (!info.isFile() || info.size > remaining || !isPathInside(root, await realpath(path))) {
-        partial = true;
-        continue;
-      }
-      if (!info.size) continue;
-      remaining -= info.size;
+      // Open once. Count only the regular file held by this handle, after checking
+      // that its current directory entry still resolves inside the worktree.
       const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
-        const current = await file.stat();
-        if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size) {
+        const info = await file.stat();
+        if (!info.isFile() || info.size > remaining || !isPathInside(root, await realpath(path))) {
           partial = true;
           continue;
         }
+        const entry = await lstat(path);
+        if (!entry.isFile() || entry.dev !== info.dev || entry.ino !== info.ino || entry.size !== info.size) {
+          partial = true;
+          continue;
+        }
+        if (!info.size) continue;
+        remaining -= info.size;
         const buffer = Buffer.alloc(info.size);
         const { bytesRead } = await file.read(buffer);
         if (bytesRead !== info.size) partial = true;

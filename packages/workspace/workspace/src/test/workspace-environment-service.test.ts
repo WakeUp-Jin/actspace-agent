@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -130,6 +130,18 @@ describe("workspace environment service", () => {
     await writeFile(path, "original");
     expect((await getWorkspaceEnvironment({}, roots)).git.changes)
       .toEqual({ hasChanges: true, additions: 0, deletions: 0 });
+  });
+
+  it.skipIf(process.platform === "win32")("skips untracked symlinks and still counts regular files", async () => {
+    if (!gitAvailable) return;
+    const roots = await makeRoots();
+    await initRepo(roots);
+    const target = join((await makeRoots()).workspaceRoot, "outside");
+    await writeFile(target, "not counted\n");
+    await symlink(target, join(roots.workspaceRoot, "link"));
+    await writeFile(join(roots.workspaceRoot, "regular"), "one\ntwo");
+    expect((await getWorkspaceEnvironment({}, roots)).git.changes)
+      .toEqual({ hasChanges: true, partial: true, additions: 2, deletions: 0 });
   });
 
   it("counts renames once and marks oversized untracked files as partial", async () => {
