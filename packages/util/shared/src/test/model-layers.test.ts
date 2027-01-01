@@ -155,6 +155,12 @@ describe("model speed", () => {
     expect(resolveEffectiveModel({ ...base, providerFacts, overrides }).speed).toEqual({ fast: true, default: "fast", source: "user" });
     expect(resolveEffectiveModel({ ...base, protocol: "anthropic-messages", overrides }).speed).toBeUndefined();
   });
+  it.each(["fast", "priority"])("recognizes %s as Fast support without enabling it by default", tier => {
+    const protocol = "openai-responses";
+    const providerFacts = normalizeProviderModelFacts({ supported_service_tiers: ["default", tier] }, protocol);
+    expect(resolveEffectiveModel({ ...base, protocol, apiModel: "relay-alias", providerFacts }).speed)
+      .toEqual({ fast: true, default: "default", source: "provider" });
+  });
   it("allows unknown relay aliases, ignores bad settings and never infers speed from effort", () => {
     const relay = { ...base, apiModel: "local-name", protocol: "openai-responses" as const };
     expect(sanitizeModelOverrides({ fast: 1, defaultSpeed: "other" })).toEqual({});

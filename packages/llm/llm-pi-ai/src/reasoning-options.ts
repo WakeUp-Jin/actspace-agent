@@ -1,5 +1,8 @@
 import type { LlmRequestOptions } from "@actspace/llm-service";
 
+// OpenAI accepts both spellings. Relays such as Krill require "priority" for Fast.
+export const OPENAI_FAST_TIER = "priority";
+
 /** Provider wire fields shared by direct and proxy transports. */
 export function reasoningPayload(route: string, provider: string, options: LlmRequestOptions): Record<string, unknown> {
   if (options.reasoning === undefined && options.reasoningEffort === undefined) return {};

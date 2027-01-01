@@ -51,7 +51,8 @@ pi-ai 的事件在 Adapter 内转换为统一的 `LlmStreamEvent`（文本、推
 - Host 的任务输入校验档位枚举。具体模型和协议的支持程度需单独验证，不能假定不支持的档位都会在本地被拒。推理开关、显式档位与自动模式的请求体差异见第 17.4 节。
 - pi-ai 明确传入 `maxTokens` 时使用该选项，否则最多取 32,768，若模型事实给出更低上限则取低值。
 - 会话的 `speed` 缺省时跟随模型，`default` 明确取消加速请求，`fast` 请求加速。Host 在 prepare 时按当前连接与模型的能力解析，重试复用已准备的选项。请求钩子改投其他模型或路由时改用新目标的默认值。
-- 只有有效速度为 Fast 时，pi-ai 和代理传输才在 OpenAI Chat Completions / Responses 的请求体写入 `service_tier: "fast"`。其他情况省略，保留服务商原有默认行为。思考开关和推理强度不受影响。
+- 只有有效速度为 Fast 时，pi-ai 和代理传输才在 OpenAI Chat Completions / Responses 的请求体写入 `service_tier: "priority"`。其他情况省略，保留服务商原有默认行为。思考开关和推理强度不受影响。
+- 界面和会话配置仍使用 `fast`。部分中转按协议区分是否接受加速请求。例如 [Krill 的 Pi 教程](https://www.krill-code.com/app/tutorial?channel=Openai+%E5%AE%98%E6%B8%A0&client=pi) 使用 OpenAI Responses 和 `priority`。已有的 Krill Chat Completions 连接需手动切换为 Responses。实际档位以服务端回包或请求日志为准。
 - SDK 内部 retry 关闭，避免一次 ActSpace dispatch 对应多个不可见 wire attempt。
 - request-scoped `AbortSignal` 始终传到 pi-ai。
 - Anthropic 缓存参数见第 16 节。

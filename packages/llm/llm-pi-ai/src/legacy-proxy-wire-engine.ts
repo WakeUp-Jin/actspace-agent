@@ -2,7 +2,7 @@ import { prepareImageMessages } from "./image-messages.js";
 import { validateDeepSeekImage, validateDeepSeekImageMessages, validateDeepSeekPayload } from "./deepseek-images.js";
 import { catalogProviderForEndpoint, type ModelPricingSnapshot } from "@actspace/shared";
 import { calculateUsageCost } from "@actspace/llm-service";
-import { reasoningPayload } from "./reasoning-options.js";
+import { OPENAI_FAST_TIER, reasoningPayload } from "./reasoning-options.js";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { LlmAdapterDispatchInput } from "@actspace/llm-service";
 import { providerCodeFromUnknown, retryAfterMsFromUnknown, type LlmFailure, type LlmFailureKind } from "@actspace/llm-service";
@@ -93,7 +93,7 @@ async function* completionsStream(client: SdkClient, input: LlmAdapterDispatchIn
       messages: await toOpenAiMessages(input.request.messages, input.request.sessionId, checkedReader, deepseek, deepseek && options.deepSeekFiles ? async (sessionId, artifactId, artifact) => options.deepSeekFiles!.resolve({ apiKey: input.credential.apiKey ?? "", baseUrl: input.credential.baseUrl ?? options.baseUrl ?? "", sessionId, artifactId, bytes: artifact.data, mimeType: artifact.mimeType as "image/png" | "image/jpeg" | "image/gif" | "image/webp", signal: input.signal, fetchImpl: fetch }) : undefined),
       stream: true,
       ...reasoningPayload(options.route, options.providerId, input.request.options),
-      ...(input.request.options.speed === "fast" ? { service_tier: "fast" } : {}),
+      ...(input.request.options.speed === "fast" ? { service_tier: OPENAI_FAST_TIER } : {}),
       stream_options: { include_usage: true },
       ...(input.request.options.temperature === undefined ? {} : { temperature: input.request.options.temperature }),
       ...(input.request.options.maxTokens === undefined ? {} : { max_tokens: input.request.options.maxTokens }),
@@ -137,7 +137,7 @@ async function* responsesStream(client: SdkClient, input: LlmAdapterDispatchInpu
       input: converted.input,
       stream: true,
       ...reasoningPayload(options.route, options.providerId, input.request.options),
-      ...(input.request.options.speed === "fast" ? { service_tier: "fast" } : {}),
+      ...(input.request.options.speed === "fast" ? { service_tier: OPENAI_FAST_TIER } : {}),
       store: false,
       include: ["reasoning.encrypted_content"],
       ...(converted.instructions ? { instructions: converted.instructions } : {}),
