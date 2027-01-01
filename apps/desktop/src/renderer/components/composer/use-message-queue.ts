@@ -66,7 +66,7 @@ export function useMessageQueue({ localStore, runtime, sessionId, running, isCom
         // 上一次引导还没有结果时不重复发：连按 Enter 会带着旧修订号被拒。
         if (!sessionId || !item || !runId || steeringRef.current.has(id)) return;
         steeringRef.current.add(id);
-        tasks.rememberSteer(sessionId, id, item);
+        tasks.rememberSteer(sessionId, id, item, runId);
         void run((target, revision) => ({ op: "designate", sessionId: target, taskId: id, runId, revision }))
           .finally(() => steeringRef.current.delete(id));
       },

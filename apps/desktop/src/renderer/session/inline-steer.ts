@@ -10,10 +10,19 @@ export type InlineSteer = Pick<QueuedComposerMessage, "text" | "options"> & {
   readonly taskId?: string;
 };
 
-export function startSendingSteer(store: SessionLocalStore, sessionId: string, text: string, options: InlineSteer["options"]): string {
-  const submissionId = newInlineSubmissionId();
+export function startSendingSteer(store: SessionLocalStore, sessionId: string, text: string, options: InlineSteer["options"]) {
+  let submissionId = newInlineSubmissionId();
   store.update(sessionId, state => ({ ...state, sendingSteers: [...(state.sendingSteers ?? []), { submissionId, text, options }] }));
-  return submissionId;
+  return {
+    inlineSubmissionId: submissionId,
+    onReuseSubmission(actualId: string) {
+      store.update(sessionId, state => !state.sendingSteers ? state : {
+        ...state, sendingSteers: state.sendingSteers.map(item => item.submissionId === submissionId ? { ...item, submissionId: actualId } : item),
+      });
+      submissionId = actualId;
+    },
+    finish() { finishSendingSteer(store, sessionId, submissionId); },
+  };
 }
 
 export function finishSendingSteer(store: SessionLocalStore, sessionId: string, submissionId: string) {

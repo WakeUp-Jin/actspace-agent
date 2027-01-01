@@ -35,6 +35,29 @@ function deps(patch: Partial<SessionGatewayDeps> = {}) {
   return { value, store };
 }
 
+it.each([true, false])("运行失效后 unknown 只能核对原 ID，不能重投，快照已接纳：%s", async accepted => {
+  const id = "desktop-steer-one";
+  let running = true;
+  const findAccepted = vi.fn(async () => accepted ? { task: { taskId: "t1", submissionId: id }, revision: 2, durableSeq: 2 } as never : undefined);
+  const { value, store } = deps({ findAccepted });
+  value.submit.mockImplementation(async () => {
+    running = false;
+    return { status: "submission-failed", acknowledgement: "unknown", message: "断开" };
+  });
+  const result = createSessionGateway(value).submit("s", "只给本轮", options, "m", { inlineSubmissionId: id, canSubmit: () => running });
+  if (accepted) {
+    await expect(result).resolves.toMatchObject({ task: { submissionId: id } });
+    expect(value.restoreDraft).not.toHaveBeenCalled();
+    expect(store.has("s")).toBe(false);
+  } else {
+    await expect(result).rejects.toThrow(/未确认/);
+    expect(value.restoreDraft).toHaveBeenCalledWith("s", expect.objectContaining({ text: "只给本轮", attachments: options.attachments }));
+    expect(store.get("s")?.id).toBe(id);
+  }
+  expect(value.submit).toHaveBeenCalledTimes(1);
+  expect(findAccepted).toHaveBeenCalledExactlyOnceWith("s", id);
+});
+
 it("passes an explicit speed to configure before the first submission", async () => {
   const { value } = deps();
   await createSessionGateway(value).submit("s", "hello", { mode: "agent", selectedSkills: [], model: "openrouter:gpt-6.3-astra", thinkingEnabled: false, speed: "fast" }, "openrouter:gpt-6.3-astra");

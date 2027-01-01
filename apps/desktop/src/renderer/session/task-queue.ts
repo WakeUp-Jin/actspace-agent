@@ -20,7 +20,7 @@ export interface TaskQueueStore {
   requestedRun(submissionId: string): string | undefined;
   forgetOptions(submissionId: string): void;
   /** 引导的正文：loop 读到后用它在当前回合里显示用户消息。 */
-  rememberSteer(sessionId: string, messageId: string, item: QueuedComposerMessage, runId?: string): void;
+  rememberSteer(sessionId: string, messageId: string, item: QueuedComposerMessage, runId: string): void;
   takeSteer(messageId: string, sessionId: string, runId?: string): QueuedComposerMessage | undefined;
   /** 实时领取可能先于指定命令的回包到达；旧快照不能重新显示已领取的补充。 */
   consumed(sessionId: string, taskId: string): boolean;
@@ -35,7 +35,7 @@ export interface TaskQueueStore {
 export function createTaskQueueStore(): TaskQueueStore {
   const snapshots = new Map<string, TaskSnapshot>();
   const submitted = new Map<string, { sessionId: string; options: ComposerSendOptions; agentRunId?: string }>();
-  const steers = new Map<string, { sessionId: string; item: QueuedComposerMessage; runId?: string; consumed?: boolean }>();
+  const steers = new Map<string, { sessionId: string; item: QueuedComposerMessage; runId: string; consumed?: boolean }>();
   const key = (sessionId: string, taskId: string) => JSON.stringify([sessionId, taskId]);
   return {
     snapshot: (sessionId) => snapshots.get(sessionId),
@@ -56,9 +56,10 @@ export function createTaskQueueStore(): TaskQueueStore {
     reconcileSteer(sessionId, task) {
       const id = key(sessionId, task.taskId);
       const entry = steers.get(id);
-      if (!entry?.item.inlineSubmissionId) return;
+      if (!entry?.item.inlineSubmissionId || entry.item.inlineSubmissionId !== task.submissionId) return;
+      if (task.state === "claimed" && task.runId !== entry.runId) return;
       steers.delete(id);
-      if (!entry.consumed && task.state === "claimed" && task.runId === entry.runId && task.submissionId === entry.item.inlineSubmissionId) return entry.item;
+      if (!entry.consumed && task.state === "claimed") return entry.item;
     },
     evict(sessionId) {
       snapshots.delete(sessionId);
@@ -106,7 +107,7 @@ export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLo
   const optimistic = existing && !existing.operationTaskId ? snapshot.tasks.find(starting) : undefined;
   const settled: TaskRecord[] = [];
   const running = snapshot.runs.find(run => run.state === "running" && !runs.isTerminal(run.runId));
-  let addedClaim = false;
+  const claims = new Map<string, TaskRecord>();
   for (const [index, task] of snapshot.tasks.entries()) {
     // 正常快照按接纳顺序追加。按 id 核实，避免每条未领取消息再扫上一份任务表。
     const priorTask = previous?.tasks[index];
@@ -115,19 +116,31 @@ export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLo
       if (!task.targetRunId && before?.targetRunId && isInlineSubmission(task.submissionId)) tasks.takeSteer(task.taskId, snapshot.sessionId);
       continue;
     }
-    // 领取快照和实时 user_message_steered 谁先到谁接管，另一路不再插入。冷启动时没有缓存，直接用历史。
-    const item = isInlineSubmission(task.submissionId) ? tasks.reconcileSteer(snapshot.sessionId, task) : undefined;
-    if (item) finishSending?.(snapshot.sessionId, task.submissionId);
-    if (item && existing && running && task.runId === existing.agentRunId && task.runId === running.runId && task.taskId !== running.taskId) {
+    if (task.state === "claimed") {
+      if (before?.state === "pending" && running && existing?.agentRunId === running.runId && task.runId === running.runId &&
+          task.taskId !== running.taskId && isInlineSubmission(task.submissionId)) claims.set(task.taskId, task);
+    } else if (before?.state !== task.state) {
+      if (isInlineSubmission(task.submissionId)) tasks.reconcileSteer(snapshot.sessionId, task);
+      settled.push(task);
+    }
+  }
+  // claimSupplement 按领取前的 queue 取出整批，不按 tasks 的接纳顺序。冷启动没有上一份队列时由历史接管。
+  if (claims.size && previous && existing) {
+    let added = false;
+    for (const id of previous.queue) {
+      const task = claims.get(id);
+      if (!task) continue;
+      const item = tasks.reconcileSteer(snapshot.sessionId, task);
+      if (!item) continue; // 实时领取已经插过，或这条不属于当前运行
+      finishSending?.(snapshot.sessionId, task.submissionId);
       existing.state.segments.push({ type: "user_message", block: {
-        kind: "user", id: `turn:${task.runId}:steer:${task.taskId}`, runId: task.runId,
+        kind: "user", id: `turn:${existing.agentRunId}:steer:${id}`, runId: existing.agentRunId,
         content: item.text, createdAt: new Date().toISOString(), ...item.options,
       } });
-      addedClaim = true;
+      added = true;
     }
-    if (task.state !== "claimed" && before?.state !== task.state) settled.push(task);
+    if (added) runs.refresh(snapshot.sessionId);
   }
-  if (addedClaim) runs.refresh(snapshot.sessionId);
   for (const task of settled) tasks.forgetOptions(task.submissionId);
   let reread: Promise<unknown> | void = settled.length ? refreshSession(snapshot.sessionId) : undefined;
   const queue = projectTaskQueue(snapshot, task => starting(task) || tasks.consumed(snapshot.sessionId, task.taskId));
