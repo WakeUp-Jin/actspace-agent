@@ -48,7 +48,7 @@ describe("V1 desktop bridge coverage", () => {
     }
     expect(routes["tasks.abort"].methods).toEqual(["tasks.command"]);
     expect(routes["approvals.submit"].methods).toEqual(["approvals.decide"]);
-    expect(routes["sessions.setObserved"].methods).toEqual(["sessions.observe", "sessions.unobserve", "sessions.output"]);
+    expect(routes["sessions.setObserved"].methods).toEqual(["sessions.observe", "sessions.unobserve", "sessions.output", "sessions.pauseOutput"]);
     expect(routes["hosts.setModel"].methods).toEqual(["modelConnections.applyRemote"]);
     expect(routes["sessions.getSubAgentTranscript"].methods).toEqual(["sessions.page"]);
     expect(routes["sessions.readContextEntry"].kind).toBe("host");
@@ -109,7 +109,7 @@ describe("V1 Host catalog", () => {
   it("derives unique recognized method names from the typed specs", () => {
     expect(HOST_PROTOCOL).toBe("actspace-host/2");
     expect(HOST_METHODS).toEqual(Object.keys(specs));
-    expect(new Set(HOST_METHODS).size).toBe(212);
+    expect(new Set(HOST_METHODS).size).toBe(213);
     expect(HOST_METHODS.some(method => method.startsWith("review."))).toBe(false);
     expect(HOST_METHODS.filter(method => method.startsWith("hand."))).toEqual([
       "hand.tools", "hand.evaluate", "hand.call", "hand.readOutput", "hand.cancel", "hand.result",

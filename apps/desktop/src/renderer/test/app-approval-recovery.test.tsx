@@ -266,3 +266,17 @@ describe("pending approval across a same-run observation reset", () => {
     expect(screen.queryByRole("button", { name: "拒绝" })).not.toBeInTheDocument();
   });
 });
+
+it("shows a restored answer at once even when React batches the same-run reset and snapshot", async () => {
+  const f = fixture(true);
+  await screen.findByLabelText("停止 Agent");
+  f.emit({ type: "agent_run_started" });
+  f.emit({ type: "assistant_text_delta", delta: "原文", messageId: "draft" });
+  await screen.findByText("原文");
+  const text = "原文" + "后台生成的回复".repeat(20);
+  await act(async () => {
+    f.emit({ type: "agent_run_started", recoveredReset: true });
+    f.emit({ type: "live_output_baseline", revision: 20, segments: [{ kind: "text", messageId: "draft", text }] });
+  });
+  expect(document.body).toHaveTextContent(text);
+});

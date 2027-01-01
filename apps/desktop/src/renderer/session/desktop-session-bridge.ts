@@ -1,3 +1,4 @@
+import type { DesktopBridge } from "@actspace/shared/desktop-bridge";
 import { ClientSessionStore } from "@actspace/client/sessions";
 import type { RuntimeDesktopSessionProjection, RuntimeLiveEvent, RuntimeSessionSnapshot, RuntimeSessionProjectionInput, RuntimeSessionObservation } from "@actspace/shared/runtime-v2";
 
@@ -5,17 +6,17 @@ export type DesktopSessionTransport = {
   readonly inspectSession: (input: RuntimeSessionProjectionInput) => Promise<RuntimeDesktopSessionProjection>;
   readonly observeSession?: (input: RuntimeSessionProjectionInput) => Promise<RuntimeSessionObservation>;
   readonly subscribeLive: (listener: (event: RuntimeLiveEvent) => void) => () => void;
-  readonly reportObserved?: (sessionIds: readonly string[]) => void;
+  readonly reportObserved?: DesktopBridge["sessions"]["setObserved"];
 };
 export type DesktopSessionApi = {
   readonly getSessionProjectionSnapshot: DesktopSessionTransport["inspectSession"];
   readonly onSessionLiveEvent: (listener: (envelope: { readonly event: RuntimeLiveEvent }) => void) => () => void;
   readonly getSessionObservation?: (input: RuntimeSessionProjectionInput) => Promise<RuntimeSessionObservation>;
   /**
-   * 告诉主进程当前选中、运行和订阅的会话全集（变化时整体替换），主进程据此保留实时事件。
+   * 状态保留所有选中、运行和订阅的会话，正文只推送正在查看的会话。
    * 不传则不上报，主进程只按 LRU 回收。
    */
-  readonly setObservedSessions?: (sessionIds: readonly string[]) => void;
+  readonly setObservedSessions?: DesktopBridge["sessions"]["setObserved"];
 };
 export type DesktopSessionBridgeOptions = {
   /** refresh 失败后的重试间隔；用完仍失败就停下，错误留在 cell 的 `status/error` 上。 */
@@ -43,6 +44,8 @@ export class DesktopSessionBridge {
   readonly #retryTimers = new Map<ReturnType<typeof setTimeout>, () => void>();
   readonly #retryDelaysMs: readonly number[];
   #unsubscribeStore: (() => void) | undefined;
+  #panesVisible = true;
+  #chatVisible = true;
   #reportedObserved: string | null = null;
   constructor(private readonly transport: DesktopSessionTransport, readonly store = new ClientSessionStore(), options: DesktopSessionBridgeOptions = {}) {
     this.#retryDelaysMs = options.retryDelaysMs ?? REFRESH_RETRY_DELAYS_MS;
@@ -52,18 +55,25 @@ export class DesktopSessionBridge {
     this.#running = ids;
     this.#reportObserved();
   }
+  setVisibility(panesVisible: boolean, chatVisible: boolean): void {
+    this.#panesVisible = panesVisible;
+    this.#chatVisible = chatVisible;
+    this.#reportObserved();
+  }
   /** 选中、运行和订阅的会话合并上报。dispose 不上报，避免重建 bridge 时短暂清空。 */
   #reportObserved(): void {
     const report = this.transport.reportObserved;
     if (report === undefined || this.#disposed) return;
-    const ids = new Set(this.#watched.keys());
+    const visible = new Set(this.#watched.keys());
+    const ids = new Set(visible);
     for (const id of this.#running) ids.add(id);
     if (this.store.selectedSessionId !== null) ids.add(this.store.selectedSessionId);
-    const sorted = [...ids].sort();
-    const key = sorted.join("\n");
+    if (this.#chatVisible && this.store.selectedSessionId !== null) visible.add(this.store.selectedSessionId);
+    const next = { observed: [...ids].sort(), streaming: this.#panesVisible ? [...visible].sort() : [] };
+    const key = JSON.stringify(next);
     if (key === this.#reportedObserved) return;
     this.#reportedObserved = key;
-    try { report(sorted); } catch (error) { console.error("Reporting observed Sessions failed", error); }
+    try { report(next); } catch (error) { console.error("Reporting observed Sessions failed", error); }
   }
   start(): void {
     this.#disposed = false;

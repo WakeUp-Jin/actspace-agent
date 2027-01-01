@@ -224,7 +224,6 @@
     height: 6px;
     border-radius: 50%;
     background: var(--act-color-link);
-    animation: md-pulse 1s ease-in-out infinite;
   }
   & .md-code-body { display: flex; min-width: 0; }
   & .md-code pre.markdown-code-block {
@@ -304,7 +303,7 @@
   & .katex-display { margin: 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; }
   & .katex-error { color: var(--act-color-danger) !important; font-family: var(--font-mono); }
 
-  /* ---------- 流式：新块淡入、末尾渐显、呼吸圆点光标 ---------- */
+  /* ---------- 流式：新块淡入、末尾渐显、圆点光标 ---------- */
   /*
    * fill mode 写 backwards，不写 both / forwards（pnpm check:frontend-tokens 会查）：那样流式期间每个块播完后还各占一个合成层，
    * 里面的文字是灰度抗锯齿，流式结束的那一下整条回复的字一起换成次像素抗锯齿。
@@ -322,24 +321,17 @@
     background: var(--act-color-text-muted);
     pointer-events: none;
     vertical-align: 0.05em;
-    animation: md-pulse 1.1s ease-in-out infinite;
   }
-}
-
-@keyframes md-pulse {
-  0%, 100% { opacity: 0.35; transform: scale(0.75); }
-  50% { opacity: 1; transform: scale(1); }
 }
 
 @keyframes md-enter-fade {
   from { opacity: 0; }
 }
 
-/* 减少动态效果：取消淡入和呼吸；末尾渐显是静态透明度，照常保留 */
+/* 减少动态效果时取消淡入，保留末尾的静态透明度。 */
 @media (prefers-reduced-motion: reduce) {
   .markdown-prose {
     &[data-streaming="true"] > * { animation: none; }
-    & .md-caret, & .md-code-live i { animation: none; }
   }
 }
 

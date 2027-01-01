@@ -2,8 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 /**
  * 平滑输出（规范 §7.3）：网络上的 token 是一批一批到的（一次几十个字、间隔几百毫秒），
- * 这里按帧把积压的文字匀速放出来——每帧放出“剩余积压 ÷ 12”个字符，向上取整，至少 1 个，积压越多放得越快，
- * 大约 200ms 内追平。
+ * 按 60 Hz 的步长释放积压的文字，每次渲染最多前进两步，刷新上限约 30 Hz。
  */
 
 /**
@@ -66,17 +65,23 @@ export function nextCut(target: string, shown: number, complete = false): number
  * - 不在流式中，或内容不是在末尾追加（变短、被改写）：直接显示全部。
  * 首次挂载时已有的内容整段直接显示。
  */
-export function useSmoothText(target: string, streaming: boolean): { text: string; backlog: boolean } {
+export function useSmoothText(target: string, streaming: boolean, baselineLength = 0): { text: string; backlog: boolean } {
   const [length, setLength] = useState(target.length);
   const shown = useRef(target.length);
   const previous = useRef(target);
+  const lastPaint = useRef<number | undefined>(undefined);
 
   useLayoutEffect(() => {
     const before = previous.current;
     previous.current = target;
+    // 同一条回复可能复用组件。底稿已在后台生成，只平滑显示底稿之后的新文字。
+    if (baselineLength > shown.current) {
+      shown.current = Math.min(target.length, baselineLength);
+      setLength(shown.current);
+    }
     const draining = shown.current < before.length;
     const appended = target.length >= before.length && target.startsWith(before);
-    if (!appended || (!streaming && !draining) || shown.current >= target.length) {
+    if (document.hidden || !appended || (!streaming && !draining) || shown.current >= target.length) {
       if (shown.current !== target.length) {
         shown.current = target.length;
         setLength(target.length);
@@ -84,17 +89,37 @@ export function useSmoothText(target: string, streaming: boolean): { text: strin
       return;
     }
     let frame = 0;
-    const step = () => {
-      const next = nextCut(target, shown.current, !streaming);
+    const step = (now: number) => {
+      const last = lastPaint.current;
+      // 新片段会重启 effect，不能因此重置刷新预算。给显示器时间戳留出半毫秒舍入余量。
+      if (last !== undefined && now - last < 1000 / 30 - 0.5) {
+        frame = requestAnimationFrame(step);
+        return;
+      }
+      let next = nextCut(target, shown.current, !streaming);
+      if (last !== undefined && next > shown.current && next < target.length) {
+        next = nextCut(target, next, !streaming);
+      }
       // 没有进展：在等一行没写完的围栏，停下来，等下一批文字到达（或流式结束）时 effect 重新开始。
       if (next <= shown.current) return;
+      lastPaint.current = now;
       shown.current = next;
       setLength(next);
       if (next < target.length) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [target, streaming]);
+    const finishOnHide = () => {
+      if (!document.hidden) return;
+      cancelAnimationFrame(frame);
+      shown.current = target.length;
+      setLength(target.length);
+    };
+    document.addEventListener("visibilitychange", finishOnHide);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", finishOnHide);
+    };
+  }, [target, streaming, baselineLength]);
 
   const backlog = length < target.length;
   return { text: backlog ? target.slice(0, length) : target, backlog };

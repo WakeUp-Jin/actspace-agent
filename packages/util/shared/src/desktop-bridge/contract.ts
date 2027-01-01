@@ -150,7 +150,7 @@ const members = {
      * 渲染进程当前选中/订阅的会话 id 全集（每次变化整体替换）。主进程按差集订阅和撤订。
      * 服务决定何时释放空闲会话。
      */
-    setObserved: send<readonly string[]>(CH.setObservedSessions),
+    setObserved: send<{ readonly observed: readonly string[]; readonly streaming: readonly string[] }>(CH.setObservedSessions),
     /** 当前 Context 与异步历史摘要，支持条件读取和有界明细。 */
     describeContextPanel: invoke<S.DescribeContextPanelInput, S.ContextPanelResponse | null>(CH.describeContextPanel),
     listContextPaths: invoke<S.ContextPathsInput, S.ContextPathsPage>(CH.listContextPaths),

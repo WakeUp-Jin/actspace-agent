@@ -100,8 +100,10 @@ export function registerFixedRendererIpc(options: Options) {
   ipc.handle(contract.sessions.getSubAgentTranscript, input => panels.transcript(sessionRef(input.transcriptRef.sessionId).hostId, input.transcriptRef.runId));
   ipc.handle(contract.sessions.liveOutput, input => observations.liveOutput(input.sessionId));
   ipc.handle(contract.sessions.readArtifact, input => files.preview(sessionRef(input.sessionId), input.artifactPath));
-  ipc.on(contract.sessions.setObserved, ids => {
-    if (Array.isArray(ids) && ids.every(id => typeof id === "string" && !!id)) observations.select(ids);
+  ipc.on(contract.sessions.setObserved, input => {
+    const validIds = (ids: unknown): ids is string[] => Array.isArray(ids) && ids.every(id => typeof id === "string" && !!id);
+    if (!isRecord(input)) return;
+    if (validIds(input.observed) && validIds(input.streaming)) observations.select(input.observed, input.streaming);
   });
   ipc.handle(contract.approvals.listPending, input => approvals.list(input?.sessionId));
   ipc.handle(contract.approvals.submit, input => approvals.decide(input));

@@ -620,3 +620,21 @@ it("retries a failed release even after downstream disconnect and leaves another
     expect(f.publish).toHaveBeenCalledOnce();
   } finally { await f.forwarding.dispose(); vi.useRealTimers(); }
 });
+
+it("maps output pause to one upstream generation and releases its baseline after reply", async () => {
+  const f = setup(), a = caller("desktop"), b = caller("phone");
+  const view = await f.forwarding.call(observe, a.context);
+  await f.forwarding.call(observe, b.context);
+  a.reply(); b.reply();
+  f.emit(1); f.emit(2);
+  const params = { subscriptionId: view.subscriptionId, generation: view.generation, sessionId: "s", runId: "r" };
+  const pause = { hostId: "server", method: "sessions.pauseOutput", params };
+  await expect(f.forwarding.call(pause, b.context)).rejects.toThrow();
+  await expect(f.forwarding.call({ ...pause, params: { ...params, sessionId: "other" } }, a.context)).rejects.toThrow();
+  await f.forwarding.call(pause, a.context);
+  expect(f.call).toHaveBeenLastCalledWith("server", "sessions.pauseOutput", { ...params, subscriptionId: "1", generation: 1 });
+  expect(f.publish).not.toHaveBeenCalled();
+  a.reply();
+  expect(f.publish).toHaveBeenCalledOnce();
+  await f.forwarding.dispose();
+});

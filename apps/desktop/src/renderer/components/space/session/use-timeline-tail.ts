@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from "react";
-import { earlierStart, mountedFrom, tailStart, type ViewItem } from "./space-timeline";
+import { TAIL_ITEMS, earlierStart, mountedFrom, tailStart, type ViewItem } from "./space-timeline";
 
 /**
- * 消息流挂载哪一段：打开标签时只挂末尾（`tailStart`），之后新来的内容接着挂在后面；
+ * 消息流挂载哪一段：打开标签时只挂末尾（`tailStart`），新内容接在后面，贴底停稳后收回远处的内容；
  * 更早的要往上滚到接近顶部（`use-earlier-on-scroll.ts`）或定位到某一块才挂上。组件按标签换 key 重建，所以每次切回来都从末尾开始。
  *
  * 记的是第一块的 key，不是下标：前面补进更早的一页时下标会变，key 不变。
@@ -30,7 +30,7 @@ export function useTimelineTail(timeline: readonly ViewItem[]) {
   count.current = timeline.length - first;
   const from = mountedFrom(timeline, first);
 
-  // 下面的回调经 ref 读最新一次渲染的结果，自己保持不变：流式时 `timeline` 每批文字都是新数组。
+  // 下面的回调经 ref 读最新一次渲染的结果，自己保持不变：时间线重排时引用会变。
   const latest = useRef({ timeline, first, from });
   latest.current = { timeline, first, from };
 
@@ -53,5 +53,16 @@ export function useTimelineTail(timeline: readonly ViewItem[]) {
     return false;
   }, [revealFrom]);
 
-  return { from, showEarlier, reveal };
+  // 至少多出半页才回收，避免每来一个块就移动边界。只在顶层块之间截断，不拆连续的过程行。
+  const cut = timeline.length - TAIL_ITEMS;
+  const trimKey = cut - from >= TAIL_ITEMS / 2 ? timeline[cut]?.key : undefined;
+  const trim = useCallback((key: string) => {
+    const now = latest.current;
+    const index = now.timeline.length - TAIL_ITEMS;
+    if (index - now.from < TAIL_ITEMS / 2 || now.timeline[index]?.key !== key) return;
+    hint.current = index;
+    setFirstKey(key);
+  }, []);
+
+  return { from, showEarlier, reveal, trimKey, trim };
 }

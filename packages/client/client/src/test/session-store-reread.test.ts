@@ -121,3 +121,24 @@ describe("reading a Session again", () => {
     expect(published).toHaveBeenCalledTimes(1);
   });
 });
+
+it("reuses a matching tail without indexing earlier events and still accepts same-revision edits", () => {
+  const { store, published } = loaded(2000);
+  const cell = store.get("s");
+  const latest = read(2000);
+  const tail = { ...latest, window: { ...latest.window, events: latest.window.events.slice(-5), fromSeq: 1996, beforeSeq: 1995 } } as Envelope;
+  const spy = vi.spyOn(cell.window!.events, "map");
+  try {
+    expect(store.applyEnvelope(tail)).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+    expect(published).not.toHaveBeenCalled();
+    expect(store.get("s")).toBe(cell);
+  } finally { spy.mockRestore(); }
+  const changed = { ...tail, window: { ...tail.window, events: [
+    ...tail.window.events.slice(0, -1), { ...journalEvent(2000), data: { text: "edited" } },
+  ] }, activeMessageIds: tail.activeMessageIds.slice(1) } as Envelope;
+  expect(store.applyEnvelope(changed)).toBe(true);
+  expect(store.get("s").window?.events.at(-1)?.data).toEqual({ text: "edited" });
+  expect(store.get("s").snapshot?.messages).toHaveLength(2000);
+  expect(published).toHaveBeenCalledOnce();
+});

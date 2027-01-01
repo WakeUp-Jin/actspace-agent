@@ -50,3 +50,35 @@ describe("写完的回复的分块缓存", () => {
     expect(splitParseSpy).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("切回会话时复用普通块的解析树", () => {
+  it("相同正文重新挂载不再解析，最近的普通块有总量上限", async () => {
+    const { processorCreations } = await import("../components/messages/markdown/processor");
+    const content = "## 复用普通段落\n\n这是一个 **稳定的** 段落。";
+    const first = render(<MarkdownProse content={content} />);
+    const html = first.container.innerHTML;
+    first.unmount();
+    const count = processorCreations();
+    const second = render(<MarkdownProse content={content} />);
+    expect(second.container.innerHTML).toBe(html);
+    expect(processorCreations()).toBe(count);
+    second.unmount();
+    const flood = render(<MarkdownProse content={Array.from({ length: 300 }, (_, i) => "不同的普通段落 " + i).join("\n\n")} />);
+    flood.unmount();
+    const before = processorCreations();
+    render(<MarkdownProse content={content} />);
+    expect(processorCreations()).toBeGreaterThan(before);
+  });
+
+  it("重复正文的脚注仍指向各自的回复", () => {
+    const content = "一条脚注[^x]\n\n[^x]: 说明";
+    const view = render(<><MarkdownProse content={content} /><MarkdownProse content={content} /></>);
+    const ids = Array.from(view.container.querySelectorAll(".markdown-prose")).map(reply => {
+      const href = reply.querySelector("sup a")?.getAttribute("href");
+      expect(href).toBeTruthy();
+      expect(Array.from(reply.querySelectorAll("li")).some(item => "#" + item.id === href)).toBe(true);
+      return href;
+    });
+    expect(new Set(ids).size).toBe(2);
+  });
+});

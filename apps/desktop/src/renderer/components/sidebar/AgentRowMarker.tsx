@@ -7,7 +7,7 @@ export const DELETED_AGENT_NAME = "已删除的 Agent";
 
 /**
  * 属于某个 Agent 的会话行，行首的头像（16px，占原来状态点的位置）。
- * 运行中外圈转光环，等待审批右下角黄色脉动点；失败、未读在右下角画小点，空闲什么都不加。
+ * 运行中外圈转光环，等待审批右下角黄点低频闪烁；失败、未读在右下角画小点，空闲什么都不加。
  * Agent 已被删：灰色占位头像。读取中或读取失败（不知道在不在）：不画头像，保持这一格的宽度，避免行抖动。
  */
 export function AgentRowMarker({ agentId, status }: { agentId: string; status: SessionUiStatusKind }) {

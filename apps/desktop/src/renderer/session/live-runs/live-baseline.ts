@@ -12,10 +12,12 @@ const readFromHost: ReadLiveOutput = (sessionId) => sessionsApi.liveOutput({ ses
  * 读取失败时给一个空底稿，缓存的增量照常显示，不让 run 一直等。
  */
 export async function attachLiveBaseline(runs: LiveRunStore, sessionId: string, agentRunId: string, read: ReadLiveOutput = readFromHost): Promise<void> {
+  const initial = runs.get(sessionId);
   let baseline: LiveOutputBaseline | null;
   try { baseline = await read(sessionId); }
   catch (error) { console.error("Failed to read the live output baseline", error); baseline = { runId: null, revision: 0, segments: [] }; }
-  if (baseline === null) return;
+  // 同一轮切走又切回时 runId 没变，但新订阅已替换运行对象，旧请求不能抢占新底稿。
+  if (baseline === null || runs.get(sessionId) !== initial) return;
   runs.applyStreamEvent({
     type: "live_output_baseline", sessionId, agentRunId, revision: baseline.revision,
     segments: baseline.runId === agentRunId ? baseline.segments : [],

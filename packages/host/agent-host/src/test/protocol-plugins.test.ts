@@ -32,12 +32,12 @@ it("publishes only explicitly mounted global plugins and validates both registra
   remove();
   expect(dispatcher.capabilities()).toEqual({});
   const rpc = createHostRpc(options({}, { registry,  artifacts:{}, hand:{}, resolveArtifact:vi.fn() }));
-  expect(Object.keys(rpc.capabilities())).toHaveLength(48);
+  expect(Object.keys(rpc.capabilities())).toHaveLength(49);
   const core = [
     "host.describe", "host.observe", "host.unobserve", "approvals.list", "approvals.decide",
     ...["archiveMany","browse","create","describeContextPanel","fork","getPreview","interruptSubagent",
       "list","listContextEntries","listContextPaths","listSideChats","observe","openSideChat","output",
-      "page","panel","readContextEntry","revokeGrant","setWorkspace","subagentRecordPath","tool","unobserve","update"].map(x => "sessions."+x),
+      "page","panel","pauseOutput","readContextEntry","revokeGrant","setWorkspace","subagentRecordPath","tool","unobserve","update"].map(x => "sessions."+x),
     ...["command","lookup","readBackgroundOutput","stopBackground","submit"].map(x => "tasks."+x),
     ...["abort","begin","finish","status","write"].map(x => "uploads."+x),
   ];

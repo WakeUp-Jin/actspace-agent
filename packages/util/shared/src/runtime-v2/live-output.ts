@@ -72,7 +72,15 @@ export class LiveOutputBuffer {
   page(sessionId: string, runId: string, afterRevision: number): LiveOutputPage | null {
     const state = this.#sessions.get(sessionId);
     if (!state || state.runId !== runId) return null;
-    const chunks = state.pieces.filter((piece) => piece.revision > afterRevision).slice(0, PAGE_PIECES);
+    // 跨会话交错、消息定稿后 revision 会跳号，顺序仍然单调。每页只复制要发送的片段。
+    const { pieces } = state;
+    let start = 0, end = pieces.length;
+    while (start < end) {
+      const middle = Math.floor((start + end) / 2);
+      if (pieces[middle]!.revision <= afterRevision) start = middle + 1;
+      else end = middle;
+    }
+    const chunks = pieces.slice(start, start + PAGE_PIECES);
     return { runId, revision: this.#revision, next: chunks.at(-1)?.revision ?? afterRevision, chunks };
   }
 }

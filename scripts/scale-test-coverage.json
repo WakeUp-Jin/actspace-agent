@@ -1,6 +1,11 @@
 {
   "entries": [
     {
+      "path": "连续正文和思考增量复用本轮工具步骤",
+      "source": "packages/client/client/src/live/live-run.ts",
+      "tests": ["apps/desktop/src/renderer/test/space-live-tail.scale.test.ts"]
+    },
+    {
       "path": "工具截图索引随事件增量更新",
       "source": "packages/session/session-journal/src/tool-images.ts",
       "tests": ["packages/context/context-engine/src/test/tool-images.scale.test.ts"]

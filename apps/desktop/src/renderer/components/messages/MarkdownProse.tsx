@@ -60,7 +60,7 @@ function shouldAdvance(parsed: ParseState, visible: string, now: number, caughtU
   return now - parsed.at >= PARSE_INTERVAL_MS;
 }
 
-type MarkdownProseProps = { content: string; writing?: boolean; onOpenWorkspaceFile?: (path: string, line?: number) => void };
+type MarkdownProseProps = { content: string; baselineLength?: number; writing?: boolean; onOpenWorkspaceFile?: (path: string, line?: number) => void };
 
 /** 所在轮还在流式时，出错的回复不随正文变化重试：每来一段字就把整条回复从头解析一遍，开销跟着回复长度涨。 */
 const STREAMING = Symbol("streaming");
@@ -92,7 +92,7 @@ function MarkdownSource({ content }: { content: string }) {
   );
 }
 
-function RenderedMarkdown({ content, writing, onOpenWorkspaceFile }: MarkdownProseProps) {
+function RenderedMarkdown({ content, baselineLength, writing, onOpenWorkspaceFile }: MarkdownProseProps) {
   const id = useId();
   const prefix = useMemo(() => `user-content-${id.replace(/:/g, "")}-`, [id]);
   const pipelines = useMemo(() => createPipelineCache(prefix), [prefix]);
@@ -103,7 +103,7 @@ function RenderedMarkdown({ content, writing, onOpenWorkspaceFile }: MarkdownPro
   // 末尾渐显和光标只给正在写的回复：一轮里已经写完、后面接着工具的回复不带（规范 §7.1）。
   const turnStreaming = useContext(ReplyStreamingContext);
   const replyWriting = turnStreaming && (writing ?? true);
-  const smooth = useSmoothText(content, replyWriting);
+  const smooth = useSmoothText(content, replyWriting, baselineLength);
   const streaming = turnStreaming || smooth.backlog;
   const tail = replyWriting || smooth.backlog;
 

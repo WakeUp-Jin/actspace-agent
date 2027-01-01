@@ -75,7 +75,7 @@ export function StreamTailSlot({ "data-pre": pre, "data-filled": filled, "data-r
   return (
     <span className="md-tail-raw">
       {fadePieces(head, 0)}
-      <span className="md-caret" aria-hidden="true" />
+      <span className="md-caret indicator-blink" aria-hidden="true" />
       {trail || null}
     </span>
   );

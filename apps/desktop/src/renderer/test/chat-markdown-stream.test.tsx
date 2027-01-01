@@ -343,8 +343,9 @@ describe("MarkdownProse 流式效果", () => {
     expect(container.querySelector(".markdown-prose")).toHaveAttribute("data-streaming", "true");
   });
 
-  it("光标是空元素，不改变可见文字", () => {
+  it("光标低频闪烁，不改变可见文字", () => {
     const { container } = render(stream("一些文字", true));
+    expect(container.querySelector(".md-caret")).toHaveClass("indicator-blink");
     expect(container.querySelector(".md-caret")?.textContent).toBe("");
     expect(container.textContent).toBe("一些文字");
   });
@@ -377,6 +378,51 @@ describe("MarkdownProse 流式效果", () => {
     const { container } = render(stream("```ts\nconst a = 1;\nconst b = 2;\n", true));
     expect(container.querySelector(".md-caret")).toBeNull();
     expect(container.querySelector(".md-code-live")?.textContent).toBe("写入中 · 2 行");
+    expect(container.querySelector(".md-code-live i")).not.toHaveClass("indicator-blink");
     expect(container.querySelector(".md-code-btn")).toBeNull();
   });
+});
+
+it("120Hz 屏幕上持续追加也不超过约 30 次平滑更新每秒", () => {
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { frames.set(++id, fn); return id; });
+  vi.stubGlobal("cancelAnimationFrame", (key: number) => frames.delete(key));
+  try {
+    const { result, rerender } = renderHook((text: string) => useSmoothText(text, true), { initialProps: "" });
+    let changes = 0;
+    for (let i = 0; i < 120; i++) {
+      const before = result.current.text;
+      if (i % 4 === 0) rerender("a".repeat(100 + i));
+      act(() => {
+        const batch = [...frames.values()];
+        frames.clear();
+        for (const frame of batch) frame(i * 1000 / 120);
+      });
+      if (result.current.text !== before) changes++;
+    }
+    expect(changes).toBeGreaterThan(24);
+    expect(changes).toBeLessThanOrEqual(30);
+    expect(result.current.text.length).toBeGreaterThan(175);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("隐藏窗口时清掉平滑输出积压，恢复后不从原进度重播", () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const cancel = vi.fn();
+  vi.stubGlobal("requestAnimationFrame", () => 41);
+  vi.stubGlobal("cancelAnimationFrame", cancel);
+  try {
+    const { result, rerender } = renderHook((text: string) => useSmoothText(text, true), { initialProps: "开头" });
+    rerender("开头接着写");
+    expect(result.current.backlog).toBe(true);
+    hidden.mockReturnValue(true);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(cancel).toHaveBeenCalledWith(41);
+    expect(result.current).toEqual({ text: "开头接着写", backlog: false });
+    rerender("开头接着写完整");
+    hidden.mockReturnValue(false);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(result.current).toEqual({ text: "开头接着写完整", backlog: false });
+  } finally { hidden.mockRestore(); vi.unstubAllGlobals(); }
 });

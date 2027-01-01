@@ -227,16 +227,17 @@ svg {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Space 的遮罩和文字同步每秒走 24 格，避免高刷新率屏幕上每帧都合成。 */
   .tool-log-shimmer-continuous {
     width: 200%;
     mask-image: linear-gradient(90deg, transparent, rgb(0 0 0 / 4%) 14%, black 50%, rgb(0 0 0 / 4%) 86%, transparent);
     mask-size: 50% 100%;
-    animation: continuous-shimmer-window 2s linear infinite;
+    animation: continuous-shimmer-window 2s steps(48) infinite;
   }
 
   .tool-log-shimmer-continuous::after {
     width: 50%;
-    animation: continuous-shimmer-text 2s linear infinite;
+    animation: continuous-shimmer-text 2s steps(48) infinite;
   }
 }
 
@@ -352,15 +353,14 @@ svg {
   }
 }
 
-@keyframes session-status-pulse {
-  0%, 100% {
-    transform: scale(0.85);
-    opacity: 0.7;
-  }
+/* 审批黄点和正文光标每 800ms 切换一次明暗，较暗时仍能看见。 */
+@keyframes indicator-blink {
+  50% { opacity: 0.42; }
+}
 
-  50% {
-    transform: scale(1.05);
-    opacity: 1;
+@media (prefers-reduced-motion: no-preference) {
+  .indicator-blink {
+    animation: indicator-blink 1.6s steps(1) infinite;
   }
 }
 

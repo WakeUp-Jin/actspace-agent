@@ -8,6 +8,7 @@ import { sameStringList, useTranscriptSelect } from "../session/transcript-conte
 import { useSessionActions } from "../session/session-actions-context";
 import { useComposerContext } from "./composer/composer-context";
 import { ConversationView } from "./ConversationView";
+import { SpaceShimmerPaused } from "./messages/ToolLogShimmer";
 import { RightPanel } from "./RightPanel";
 import { useRightPanel } from "./right-panel/RightPanelContext";
 import { useAgentEditSignals } from "./right-panel/useFileFreshness";
@@ -177,6 +178,24 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const handleSelectView = space.selectView;
   const spaceDocs = useSpaceDocsPanel(space.spaceId);
 
+  // 有右栏的视图：普通会话，以及 Space 的对话页（设置页、名册没有）。
+  const hasRightPanel = view === "chat" || space.hasRightPanel;
+  const rightPanelShown = view === "chat" ? isRightPanelOpen : hasRightPanel && spacePanelOpen;
+  const docsTabActive = view === "chat" ? activeRightTab?.kind === "docs" : isSpace && spaceDocs.docsActive;
+  const effectiveRightWidth = docsTabActive ? Math.min(Math.max(docsRightWidth, RIGHT_MIN_WIDTH), rightMaxWidth) : rightWidth;
+
+  /** 「MD 文档」面板展开到中间栏：SplitView 隐藏中间栏，chrome 的中间标题也要退场。 */
+  const rightExpanded = (isSpace ? spaceDocs.docsExpanded : docsExpanded) && docsTabActive && rightPanelShown && !isCompactLayout;
+
+  useEffect(() => {
+    if (!projectionBridge) return;
+    // 两个并排可见的窗口都能阅读，不能用失焦来判断隐藏。
+    const update = () => projectionBridge.setVisibility(!document.hidden && !rightExpanded, view === "chat");
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [projectionBridge, view, rightExpanded]);
+
   const startNewSession = useCallback(() => {
     handleSelectView("chat");
     setSessionMainView("chat");
@@ -272,7 +291,9 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
 
   let mainContent;
   if (space.mainContent) {
-    mainContent = space.mainContent;
+    // 展开的文档或窄窗抽屉会盖住会话，文字框仍可能与视口相交。
+    const covered = rightExpanded || (isCompactLayout && (compactSidebarOpen || rightPanelShown));
+    mainContent = <SpaceShimmerPaused.Provider value={covered}>{space.mainContent}</SpaceShimmerPaused.Provider>;
   } else if (view === "extensions") {
     mainContent = (
       <div className="h-full min-h-0 pt-[var(--window-chrome-strip-height)]">
@@ -398,15 +419,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
       onSendToAgent={sendToAgent}
     />
   );
-
-  // 有右栏的视图：普通会话，以及 Space 的对话页（设置页、名册没有）。
-  const hasRightPanel = view === "chat" || space.hasRightPanel;
-  const rightPanelShown = view === "chat" ? isRightPanelOpen : hasRightPanel && spacePanelOpen;
-  const docsTabActive = view === "chat" ? activeRightTab?.kind === "docs" : isSpace && spaceDocs.docsActive;
-  const effectiveRightWidth = docsTabActive ? Math.min(Math.max(docsRightWidth, RIGHT_MIN_WIDTH), rightMaxWidth) : rightWidth;
-
-  /** 「MD 文档」面板展开到中间栏：SplitView 隐藏中间栏，chrome 的中间标题也要退场。 */
-  const rightExpanded = (isSpace ? spaceDocs.docsExpanded : docsExpanded) && docsTabActive && rightPanelShown && !isCompactLayout;
 
   return (
     <SpaceNavContext.Provider value={space.nav}>

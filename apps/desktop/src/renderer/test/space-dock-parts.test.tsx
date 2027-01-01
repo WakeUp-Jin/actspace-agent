@@ -307,6 +307,16 @@ describe("StatusPills", () => {
     expect(names).toEqual(["1 出错", "2 运行中", "1 有结果", "1 空闲"]);
   });
 
+  it("运行绿点常亮，只有待审批黄点低频闪烁", () => {
+    detail = makeDetail("working", [["a", "awaiting-decision"]]);
+    pills({ awaitingCount: 1 });
+    const running = screen.getByRole("img", { name: "运行中" });
+    expect(running).toHaveClass("bg-operational");
+    expect(running).not.toHaveClass("motion-safe:animate-pulse");
+    expect(running).not.toHaveClass("indicator-blink");
+    expect(screen.getByRole("img", { name: "等你决定" })).toHaveClass("bg-warning", "indicator-blink");
+  });
+
   it("「等你决定」数量由调用方给，0 不显示，点击开关托盘并带 aria-expanded", async () => {
     detail = makeDetail("idle", [["a", "idle"]]);
     const user = userEvent.setup();
