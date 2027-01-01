@@ -30,20 +30,30 @@ try {
   assert.ok(start.gap <= 1, "session should open at the bottom");
   assert.equal(await turns.count(), MOUNTED_TURNS, "a long session should open with only its last turns mounted");
   let previous = start;
-  for (const direction of [-1, 1]) {
-    for (let step = 0; step < 48; step++) {
-      await page.mouse.wheel(0, direction * 50);
-      const current = await measure();
-      const moved = previous.gap - current.gap;
-      assert.ok(Math.abs(moved - direction * 50) <= 2, `50px wheel moved content by ${moved}px`);
-      previous = current;
-    }
-    if (direction < 0) {
-      assert.notEqual(previous.height, start.height, "must exercise first layout of offscreen turns");
-      await toBottom.waitFor();
-    }
-  }
+  // The first layout of offscreen turns rounds fractional heights. Leave one extra
+  // notch so all 48 return steps have room to travel the full 50px before clamping.
+  const notch = 50, steps = 48;
+  const wheelStep = async (direction, step) => {
+    const delta = direction * notch;
+    await page.mouse.wheel(0, delta);
+    const current = await measure();
+    const moved = previous.gap - current.gap;
+    assert.ok(Math.abs(moved - delta) <= 2, `${delta}px wheel #${step} moved content by ${moved}px (gap ${previous.gap} -> ${current.gap})`);
+    previous = current;
+  };
+  for (let step = 1; step <= steps; step++) await wheelStep(-1, step);
+  assert.notEqual(previous.height, start.height, "must exercise first layout of offscreen turns");
+  assert.ok(Math.abs(previous.gap - steps * notch) <= 4, `outbound scroll left a gap of ${previous.gap}px`);
+  await toBottom.waitFor();
+  await wheelStep(-1, steps + 1);
+  for (let step = 1; step <= steps; step++) await wheelStep(1, step);
+  const remaining = previous.gap;
+  assert.ok(Math.abs(remaining - notch) <= 4, `expected one notch left, got ${remaining}px`);
+  await page.mouse.wheel(0, notch);
+  previous = await measure();
+  assert.equal(previous.gap, Math.max(0, remaining - notch), `last wheel should stop at the bottom or travel exactly ${notch}px (gap ${remaining} -> ${previous.gap})`);
   assert.ok(previous.gap <= 4, `round trip left a gap of ${previous.gap}px`);
+  console.log(`Scroll round trip: last ${notch}px wheel, gap ${remaining} -> ${previous.gap}px`);
   await page.mouse.wheel(0, -800);
   await toBottom.click();
   assert.ok((await measure()).gap <= 1, "explicit jump should restore bottom follow");
