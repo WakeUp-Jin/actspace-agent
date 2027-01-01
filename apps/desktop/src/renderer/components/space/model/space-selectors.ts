@@ -23,7 +23,7 @@ export const OUTCOME_LABEL: Record<SpaceResultOutcome, string> = {
 };
 
 export const TASK_STATUS_LABEL: Record<BoardTaskStatus, string> = {
-  assigned: "已派", "in-progress": "进行中", done: "做完", blocked: "卡住", cancelled: "取消",
+  planned: "待派", assigned: "已派", "in-progress": "进行中", done: "做完", blocked: "卡住", cancelled: "取消",
 };
 
 // ---------- 成员与标签 ----------
@@ -132,14 +132,18 @@ export const partyKey = (party: SpaceParty): TabKey | null => (party.kind === "c
 export type KeepState = "pending" | "kept" | "dismissed";
 
 type Base = { readonly key: string; readonly at: string; readonly involves: readonly TabKey[] };
+/** 派给了人的任务。 */
+export type AssignedTask = BoardTask & { readonly assignee: string };
+const isAssigned = (task: BoardTask): task is AssignedTask => task.assignee !== undefined;
+
 export type SpaceEvent =
   | (Base & { readonly type: "mail"; readonly entry: SpaceMessageIndexEntry })
   | (Base & { readonly type: "result"; readonly entry: SpaceMessageIndexEntry })
   | (Base & { readonly type: "remind"; readonly entry: SpaceMessageIndexEntry })
   | (Base & { readonly type: "external"; readonly entry: SpaceMessageIndexEntry; readonly reply: SpaceMessageIndexEntry | null })
   | (Base & { readonly type: "reply"; readonly entry: SpaceMessageIndexEntry })
-  | (Base & { readonly type: "dispatch"; readonly task: BoardTask })
-  | (Base & { readonly type: "board"; readonly text: string; readonly task: BoardTask | null })
+  | (Base & { readonly type: "dispatch"; readonly task: AssignedTask })
+  | (Base & { readonly type: "board"; readonly text: string; readonly task: AssignedTask | null })
   | (Base & { readonly type: "join"; readonly member: SpaceMemberView })
   | (Base & { readonly type: "keep"; readonly agentId: string; readonly state: KeepState })
   | (Base & { readonly type: "proposal"; readonly proposal: SubscriptionProposal });
@@ -180,6 +184,8 @@ export function buildEvents(model: SpaceModel): SpaceEvent[] {
 
   if (model.board.status === "ready") {
     for (const task of model.board.value.tasks) {
+      // 还没派人的任务（待派、分组）不是谁的事件。
+      if (!isAssigned(task)) continue;
       events.push({ key: `task:${task.id}`, at: task.createdAt, involves: [COORD_TAB, task.assignee], type: "dispatch", task });
       if (task.updatedAt !== task.createdAt && task.status !== "assigned") {
         const note = task.note ? `：${task.note}` : "";

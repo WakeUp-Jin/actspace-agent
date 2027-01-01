@@ -23,7 +23,7 @@ const actorParty = (actor: BoardActor) => (actor.kind === "coordinator" ? ({ kin
 type RowCommon = { detail: SpaceDetail; lit: boolean };
 
 const TaskRow = /* @__PURE__ */ memo(function TaskRow({ task, detail, lit, open, onToggle }: RowCommon & { task: BoardTask; open: boolean; onToggle: (id: string) => void }) {
-  const assignee = resolveParty(detail, { kind: "agent", agentId: task.assignee });
+  const assignee = resolveParty(detail, { kind: "agent", agentId: task.assignee ?? "" });
   const name = partyName(assignee);
   const cancelled = task.status === "cancelled";
   return (

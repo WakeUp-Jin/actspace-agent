@@ -92,7 +92,7 @@ const B: SpaceParty = { kind: "agent", agentId: "agt_b" };
 const entry = (id: string, extra: Partial<SpaceMessageIndexEntry> = {}): SpaceMessageIndexEntry => ({
   seq: Number(id.replace(/\D/g, "")) || 1, id, at: AT, kind: "agent", from: A, to: [B], preview: "接口定好了，你可以接了。", ...extra,
 });
-const task = (id: string, assignee: string, status: BoardTask["status"]): BoardTask => ({ id, title: `任务${id}`, detail: "", assignee, status, createdAt: AT, updatedAt: AT });
+const task = (id: string, assignee: string, status: BoardTask["status"]): BoardTask & { assignee: string } => ({ id, title: `任务${id}`, detail: "", assignee, status, createdAt: AT, updatedAt: AT });
 
 const mailEvent = (e = entry("m1")): SpaceEvent => ({ key: `msg:${e.id}`, at: e.at, involves: ["agt_a", "agt_b"], type: "mail", entry: e });
 const resultEvent = (outcome: SpaceResultOutcome, from: SpaceParty = A): SpaceEvent => ({

@@ -30,7 +30,7 @@ const mail = (id: string, s: number, extra: Partial<SpaceMessageIndexEntry> = {}
   ({ key: `msg:${id}`, at: at(s), involves: [], type: "mail", entry: entry(id, s, extra) });
 const out = (id: string, s: number, extra: Partial<SpaceMessageIndexEntry> = {}) => mail(id, s, { from: COORD, to: [FE], ...extra });
 const task = (id: string, s: number, assignee = "fe"): SpaceEvent =>
-  ({ key: `task:${id}`, at: at(s), involves: [], type: "dispatch", task: { id, title: `任务${id}`, assignee } as BoardTask });
+  ({ key: `task:${id}`, at: at(s), involves: [], type: "dispatch", task: { id, title: `任务${id}`, assignee } as BoardTask & { assignee: string } });
 const join = (id: string, s: number): SpaceEvent => ({ key: `join:${id}`, at: at(s), involves: [], type: "join", member: { agentId: id, name: NAMES[id] } as never });
 const keep = (): SpaceEvent => ({ key: "keep:fe", at: "9999-12-31T23:59:59.999Z", involves: [], type: "keep", agentId: "fe", state: "pending" });
 
