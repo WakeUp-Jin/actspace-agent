@@ -34,6 +34,8 @@ export class TaskIndex {
   readonly #live = new Map<string, number>();
   /** 成员 → 名下还没做完的任务编号。 */
   readonly #open = new Map<string, Set<string>>();
+  /** 成员 → 他最近一次改成做完的任务编号。 */
+  readonly #lastDone = new Map<string, string>();
   /** 写进去的状态是待派、已派、进行中、卡住的任务有几条（含分组）。 */
   unfinished = 0;
   /** 碰过多少条任务。只给规模用例数：它比较小看板和大看板上同一个操作的这个数，不量时间。 */
@@ -109,9 +111,21 @@ export class TaskIndex {
     return [...ids].map((id) => this.tasks.get(id)!).sort((a, b) => boardTaskNumber(a.id) - boardTaskNumber(b.id));
   }
 
+  /**
+   * 这个成员最近一次做完的任务。那条任务后来被重新打开、取消或者换了人，就没有：
+   * 不往前找更早做完的，那样要把他做过的任务都过一遍。
+   */
+  lastDoneOf(agentId: string): BoardTask | undefined {
+    const id = this.#lastDone.get(agentId);
+    const task = id === undefined ? undefined : this.tasks.get(id);
+    return task?.status === "done" && task.assignee === agentId ? task : undefined;
+  }
+
   /** 放进一条新任务，或者换掉一条已有的（状态、负责人、上级都可能变）。 */
   put(next: BoardTask): void {
     const prev = this.tasks.get(next.id);
+    if (next.status === "done" && next.assignee !== undefined && (prev?.status !== "done" || prev.assignee !== next.assignee))
+      this.#lastDone.set(next.assignee, next.id);
     const before = prev ? this.#contribution(prev) : EMPTY_BOARD_ROLLUP;
     const wasLive = prev !== undefined && prev.status !== "cancelled";
     if (prev) {

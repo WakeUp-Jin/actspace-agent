@@ -265,9 +265,17 @@ export const BOARD_QUERY_DEFAULT_LIMIT = 50;
 export const BOARD_QUERY_MAX_LIMIT = 200;
 export const BOARD_QUERY_MAX_DEPTH = 3;
 
-/** 一个成员名下还没做完的任务，和这些任务的直接上级分组（去重，按任务顺序）。结果通知里用。 */
+/** 一条有子任务的任务现在的进度：下面做完几条、一共几条（不数取消的）、还有几条没派人。 */
 export type BoardGroupRef = BoardTaskRef & { readonly done: number; readonly total: number; readonly planned: number };
-export type BoardOpenWork = { readonly tasks: readonly BoardTask[]; readonly groups: readonly BoardGroupRef[] };
+/**
+ * 一个成员手上的活，结果通知里用：名下还没做完的任务（`tasks`）、他最近一次做完的任务（`lastDone`，
+ * 那条任务后来被重新打开、取消或换人就没有），和这些任务的直接上级现在的进度（`groups`，去重，按任务顺序）。
+ */
+export type BoardOpenWork = {
+  readonly tasks: readonly BoardTask[];
+  readonly groups: readonly BoardGroupRef[];
+  readonly lastDone?: BoardTask;
+};
 
 /**
  * 一次变化的本体：加任务、改任务、一批计划、取消一个分组、发通知、撤回通知。也是推给界面的内容。
