@@ -58,15 +58,15 @@ function EngineModelFields({ engine, value, onChange, disabled }: {
 
 function ConfigSummary({ config }: { config: AgentDetail["config"] }) {
   return (
-    <div className="flex flex-col gap-2 rounded-act-md border border-line bg-surface-subtle p-2.5 text-act-xs text-text-muted">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-16 shrink-0 text-text-faint">插件包</span>
+    <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-1.5 gap-y-2 rounded-act-md border border-line bg-surface-subtle p-2.5 text-act-xs text-text-muted">
+      <span className="whitespace-nowrap text-text-faint">插件包</span>
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
         {config.bundles.length > 0 ? config.bundles.map((name) => <span key={name} className={CHIP_CLASS}>{name}</span>) : <span className="text-text-faint">没有</span>}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-16 shrink-0 text-text-faint">context 文件</span>
+      </span>
+      <span className="whitespace-nowrap text-text-faint">context 文件</span>
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
         {config.contextFiles.length > 0 ? config.contextFiles.map((name) => <code key={name} className="rounded-act-xs bg-surface px-1.5 text-act-xs text-text-main">{name}</code>) : <span className="text-text-faint">没有</span>}
-      </div>
+      </span>
     </div>
   );
 }
