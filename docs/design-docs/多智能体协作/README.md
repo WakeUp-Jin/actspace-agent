@@ -11,8 +11,8 @@
 | [Space V1-02 Agent 与名册](agent-space-V1-02-Agent与名册.md) | Agent 记录、每个 Agent 自己的配置、会话归属、自进化只改自己、局部和全局、Harness 工程师按 Agent |
 | [Space V1-03 Space 与协调 Agent](agent-space-V1-03-Space与协调Agent.md) | Space 的记录和会话、协调 Agent 的组成、成员怎么进来、「留下」、归档和删除 |
 | [Space V1-04 消息](agent-space-V1-04-消息.md) | 本地信箱与远程调用、群发恢复、唤醒与暂停、结果通知和消息流水 |
-| [Space V1-05 共享看板](agent-space-V1-05-共享看板.md) | 任务和通知、谁能写、派活、通知怎么带给干活的 Agent |
-| [Space 任务树](agent-space-任务树.md) | 设计稿，还没有实现：看板任务改成树、子树负责人、认领留的位置，分三步 |
+| [Space V1-05 共享看板](agent-space-V1-05-共享看板.md) | 任务树和通知、谁能写、计划和派活、读看板、通知怎么带给干活的 Agent |
+| [Space 任务树](agent-space-任务树.md) | 看板任务为什么改成树，分三步：只派不领的树（已实现，现行规范在 V1-05）、子树负责人、认领（后两步是设计稿） |
 | [Space V1-06 订阅](agent-space-V1-06-订阅.md) | 订阅模块、五种来源（飞书、定时、GitHub 的 PR、邮件、通用 webhook）、回复、密钥 |
 | [Space V1-07 渠道](agent-space-V1-07-渠道.md) | 飞书、邮件、GitHub 在全局设置「渠道」接入一次，选默认 Space，按群 / 按仓库指定；托管订阅、分流、接入页 |
 | [外部引擎 Agent：Claude Code 与 Codex](agent-space-外部引擎Agent.md) | 本机 Claude Code、Codex 作为名册里两个固定 Agent：驱动、工作记录、`actspace` 命令和本机入口、权限和审批。Windows 没实机验过 |

@@ -274,7 +274,7 @@ E1–E5、E11、E15、E16、E18–E24 是用户提出或改过的，其余是用
 | 命令 | 对应的工具 |
 | --- | --- |
 | `actspace space message --to <成员> [--to <成员>…] <正文>` | `message_agents` |
-| `actspace space board [--section tasks\|notices\|all] [--assignee <成员>] [--status <状态>]` | `board_read` |
+| `actspace space board [--section tasks\|notices\|all] [--under <任务编号>] [--depth <1-3>] [--task <任务编号>] [--assignee <成员>] [--status <状态>] [--limit <条数>] [--cursor <下一页>]` | `board_read` |
 | `actspace space board update-task <任务编号> [--status …] [--note …]` | `board_update` 的 `update_task` |
 | `actspace space board post-notice <正文>`、`withdraw-notice <通知编号>` | `board_update` 的另两种操作 |
 | `actspace space present <文件> [--description …]` | `present` |
