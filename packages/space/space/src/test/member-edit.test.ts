@@ -54,6 +54,20 @@ it("rejects invalid models, efforts, escaped paths, global and foreign members a
   expect((await f.roster.get(agent.id))?.model?.model).toBe("test:one");
 });
 
+it("refuses a new or renamed local member whose name another member of the Space already has", async () => {
+  const f = await setup();
+  const { agent } = await f.service.addMember(f.id, { addedBy: "coordinator", create });
+  await expect(f.service.addMember(f.id, { addedBy: "coordinator", create: { ...create, name: " dev " } }))
+    .rejects.toMatchObject({ code: "INVALID_ARGUMENT", message: expect.stringContaining("已经有成员叫「dev」") });
+  expect((await f.service.get(f.id))?.members).toHaveLength(1);
+  const other = await f.service.addMember(f.id, { addedBy: "coordinator", create: { ...create, name: "Dev UI" } });
+  await expect(f.service.updateMember(f.id, other.agent.id, { name: "Dev" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  expect((await f.roster.get(other.agent.id))?.name).toBe("Dev UI");
+  // Keeping its own name while changing something else is not a clash.
+  await f.service.updateMember(f.id, agent.id, { name: "Dev", description: "App" });
+  expect(await f.roster.get(agent.id)).toMatchObject({ name: "Dev", description: "App" });
+});
+
 it("rolls back a combined edit and refuses edits after promotion or archive", async () => {
   const f = await setup();
   const { agent, member } = await f.service.addMember(f.id, { addedBy: "coordinator", create });

@@ -16,12 +16,31 @@ describe("Space tools lifecycle and session boundaries", () => {
     expect(f.assembly.kinds()).toContain("space");
     await f.dispose();
   });
-  it("tells the coordinator to call members by roster name and to name new members by role", () => {
+  it("tells the coordinator to call members by roster name and to name new members by the scope they own", () => {
     expect(DRAFTS.coordinator).toContain("一律用成员名单里的名字，不用模型名或成员 id 代替");
-    for (const text of [DRAFTS.coordinator, DRAFTS.add_member]) {
-      expect(text).toContain("按角色起");
-      expect(text).toContain("不用任务名或 bug 名");
-    }
+    for (const rule of [
+      "name 写它负责的范围",
+      "不写「前端开发」这类分不出范围的工种名",
+      "不写任务名、bug 名、模型名、编号或字母后缀",
+      "不和现有成员重名",
+      "description 必填",
+      "这一次的任务写进 assign_task 的 detail",
+    ])
+      expect(DRAFTS.coordinator).toContain(rule);
+    expect(DRAFTS.add_member).toContain("它负责的范围");
+    expect(DRAFTS.add_member).toContain("不用任务名、bug 名、模型名或编号");
+    expect(DRAFTS.add_member).not.toContain("可选填 description");
+  });
+  it("tells the coordinator to split a narrower member out of a broad one and to hand work to the most specific scope", () => {
+    for (const rule of [
+      "开始时范围划得大",
+      "从里面分出范围更具体的成员",
+      "原来的成员继续负责其余部分",
+      "给范围最具体的那个",
+      "同一块的活等它回报后再派",
+      "可能共用 Space 工作目录",
+    ])
+      expect(DRAFTS.coordinator).toContain(rule);
   });
   it("sends the coordinator to members for investigations and never to subagent delegation tools", () => {
     expect(DRAFTS.coordinator).not.toMatch(/agent_fork|agent_preset|临时子智能体|改派给子智能体/);
@@ -102,9 +121,9 @@ describe("Space tools lifecycle and session boundaries", () => {
   it("passes member settings and preserves omitted fields on edits", async () => {
     const f = setup(headers);
     const options = { model: "test:one", reasoning_effort: "high", workDir: "app" };
-    expect(await f.call("add_member", { name: "Dev", guidance: "Build", ...options }, "lead")).toMatchObject({ status: "completed" });
+    expect(await f.call("add_member", { name: "Dev", description: "App", guidance: "Build", ...options }, "lead")).toMatchObject({ status: "completed" });
     expect(f.spaces.addMember).toHaveBeenCalledWith("spc_a", { addedBy: "coordinator", create: {
-      name: "Dev", description: "", guidance: "Build", model: "test:one", reasoningEffort: "high", workDir: "app",
+      name: "Dev", description: "App", guidance: "Build", model: "test:one", reasoningEffort: "high", workDir: "app",
     } });
     expect(await f.call("update_member", { agentId: "agt_worker", description: "" }, "lead")).toMatchObject({ status: "completed" });
     expect(f.spaces.updateMember).toHaveBeenCalledWith("spc_a", "agt_worker", { description: "" });
@@ -152,12 +171,12 @@ describe("Space tools lifecycle and session boundaries", () => {
       (
         await f.tools.registry
           .capture("add_member")
-          .executor.execute({ name: "Tester", guidance: "Test carefully" }, { sessionId: "lead" } as never)
+          .executor.execute({ name: "Tester", description: "Menus", guidance: "Test carefully" }, { sessionId: "lead" } as never)
       ).status,
     ).toBe("completed");
     expect(f.spaces.addMember).toHaveBeenCalledWith("spc_a", {
       addedBy: "coordinator",
-      create: { name: "Tester", description: "", guidance: "Test carefully" },
+      create: { name: "Tester", description: "Menus", guidance: "Test carefully" },
     });
     expect(
       (
@@ -178,12 +197,12 @@ describe("Space tools lifecycle and session boundaries", () => {
       input: { agentId: "agt_main" },
     },
     {
-      args: { agentId: "  ", name: "Tester", description: "  ", guidance: "Test the menu" },
-      input: { create: { name: "Tester", description: "", guidance: "Test the menu" } },
+      args: { agentId: "  ", name: "Tester", description: " Menus ", guidance: "Test the menu" },
+      input: { create: { name: "Tester", description: "Menus", guidance: "Test the menu" } },
     },
     {
-      args: { name: " Tester ", guidance: "Read the spec\n  - Check the menu\n" },
-      input: { create: { name: "Tester", description: "", guidance: "Read the spec\n  - Check the menu\n" } },
+      args: { name: " Tester ", description: "Menus", guidance: "Read the spec\n  - Check the menu\n" },
+      input: { create: { name: "Tester", description: "Menus", guidance: "Read the spec\n  - Check the menu\n" } },
     },
     {
       args: { agentId: " agt_test ", name: " ", description: "\n", guidance: "\t" },
@@ -198,8 +217,10 @@ describe("Space tools lifecycle and session boundaries", () => {
   it.each([
     {},
     { agentId: "", name: " ", description: "", guidance: "" },
-    { name: "Tester", guidance: " " },
-    { guidance: "Test carefully" },
+    { name: "Tester", description: "Menus", guidance: " " },
+    { description: "Menus", guidance: "Test carefully" },
+    { name: "Tester", guidance: "Test carefully" },
+    { name: "Tester", description: "  ", guidance: "Test carefully" },
     { agentId: "agt_test", name: "Tester", guidance: "Test carefully" },
     { agentId: "agt_test", guidance: "Test carefully" },
     { agentId: "agt_test", description: "Tester" },
@@ -211,6 +232,13 @@ describe("Space tools lifecycle and session boundaries", () => {
       status: "failed",
       failure: { code: "INVALID_ARGUMENT" },
     });
+    expect(f.spaces.addMember).not.toHaveBeenCalled();
+    await f.dispose();
+  });
+  it("tells the coordinator what to write when a new member has no description", async () => {
+    const f = setup(headers);
+    const refused = await f.call("add_member", { name: "Tester", guidance: "Test carefully" }, "lead");
+    expect(refused.failure?.message).toContain("负责什么、不负责什么");
     expect(f.spaces.addMember).not.toHaveBeenCalled();
     await f.dispose();
   });

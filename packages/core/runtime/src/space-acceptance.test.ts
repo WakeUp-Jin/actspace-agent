@@ -939,7 +939,7 @@ it("lists models, creates and reconfigures a Space member, then uses the new mod
       return text("收到");
     }
     if (step++ === 0) return call("list_subagent_models", {}, "list");
-    if (step === 2) return call("add_member", { name: "Dev", guidance: "GUIDE_BEFORE", model: WORKER_MODEL,
+    if (step === 2) return call("add_member", { name: "Dev", description: "App", guidance: "GUIDE_BEFORE", model: WORKER_MODEL,
       reasoning_effort: "high", workDir: "app" }, "create");
     if (target && step === 4) return call("update_member", { agentId: target, name: "Review",
       guidance: "GUIDE_AFTER", model: PLAIN_MODEL, reasoning_effort: "max", workDir: "." }, "edit");
