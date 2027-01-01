@@ -2,7 +2,7 @@ import { prepareImageMessages } from "./image-messages.js";
 import { validateDeepSeekImage, validateDeepSeekImageMessages, validateDeepSeekPayload } from "./deepseek-images.js";
 import type { ModelPricingSnapshot } from "@actspace/shared";
 import { calculateUsageCost } from "@actspace/llm-service";
-import { withReasoningPayload, withoutReasoningPayload } from "./reasoning-options.js";
+import { OPENAI_FAST_TIER, withReasoningPayload, withoutReasoningPayload } from "./reasoning-options.js";
 import { builtinChatModel, builtinProviderForBaseUrl, loadBuiltinProvider, type PiAiBuiltinLoader, type PiAiBuiltinProvider } from "./builtin-providers.js";
 import { isProviderProxyError, type ProviderProxyPool } from "@actspace/llm-service";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
@@ -99,7 +99,7 @@ export async function streamPiAi(options: PiAiConnectionOptions, input: LlmAdapt
       const onPayload = (payload: Record<string, unknown>) => {
         const body = !target.known ? withReasoningPayload(payload, wireApi, options.providerId, requestOptions) : automaticReasoning ? withoutReasoningPayload(payload) : payload;
         if (deepseek) validateDeepSeekPayload(body);
-        if (requestOptions.speed === "fast" && wireApi !== "anthropic-messages") return { ...body, service_tier: "fast" };
+        if (requestOptions.speed === "fast" && wireApi !== "anthropic-messages") return { ...body, service_tier: OPENAI_FAST_TIER };
         return body;
       };
       const events = models.streamSimple(resolved, context, { apiKey: input.credential.apiKey, signal: input.signal, maxRetries: 0, maxRetryDelayMs: 0, ...(input.request.tools.length && requestOptions.toolChoice ? { toolChoice: requestOptions.toolChoice } : {}), temperature: requestOptions.temperature, maxTokens: requestOptions.maxTokens ?? Math.min(32_768, options.modelFacts?.maxTokens ?? 32_768), reasoning, sessionId: input.request.sessionId, ...(wireApi === "anthropic-messages" ? { cacheRetention: options.cacheRetention ?? requestOptions.cacheRetention ?? "short" } : {}), onPayload, headers: input.credential.headers, ...(fetch === undefined ? {} : { fetch }) } as never);
