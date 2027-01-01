@@ -43,14 +43,14 @@
 #### 组件级回归与预览页
 
 - 组件预览页在 `apps/desktop/src/renderer/test/fixtures/*-preview.html`（开发服务器直接打开，`?theme=dark` 切深色），只调用组件，不走 IPC；它们是代表场景，不能签收产品入口。
-- 真实 Chromium 布局回归：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）、`test:member-settings-layout`（成员设置弹窗配置区，长文件名和长插件名必须在值列里折行、不撑出弹窗，标签单行且两行的值对齐，折行后的 chip 随文字变高）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
+- 真实 Chromium 布局回归：`pnpm --filter @actspace/desktop test:composer-palette-layout`（Composer `+` 面板）、`test:file-grant-scope-layout`（文件授权范围弹层，长路径必须换行保留完整路径与读写权限）、`test:member-settings-layout`（成员设置弹窗配置区，长文件名和长插件名必须在值列里折行、不撑出弹窗，标签单行且两行的值对齐，折行后的 chip 随文字变高）、`test:space-panel-tab-layout`（Space 右栏标签：320/390/480/530/640px 与浅深主题下，悬停和键盘聚焦时文字及看板蓝点与 16×16 关闭按钮留出空隙、不覆盖文字或状态点、标签和邻居不跳动、右侧「+」与折叠按钮不被遮挡、窄面板溢出与点击分离）。它们不读应用数据、不调用 Provider，也不代替 Electron 的真实授权与入口验收。
 - 长会话滚动回归：`pnpm --filter @actspace/desktop test:conversation-scroll`，在 `?mock=long-session` 里查滚动位移、入场动画有没有残留、滚动锚定、分批挂回与收回、贴底跟随、选中文字时不收回、切会话回来逐帧贴底。
 - 小控件的边界回归：`pnpm --filter @actspace/desktop test:control-bounds`，查模型菜单 Options 面板不出窗口、侧栏工作区行折叠按钮和会话行的可点区域、`Switch` 关闭态描边的对比度。
 
 具体断言在 `apps/desktop/scripts/` 下对应的脚本里。
 
 - 给 `?mock=` 场景写这类脚本时注意两点。浏览器 mock 每开一个新的浏览器上下文都会弹出插件提示（约 12 秒后自己消失），它压在输入框工具行上面，要点输入框附近的控件就先把它关掉（「关闭插件提示」按钮）。`elementFromPoint(x, y)` 在 Chrome 里判断的是左上角在 (x, y) 的那 1×1 像素有没有碰到元素，带小数的坐标会把元素上边、左边外侧不到 1px 的地方也算成点中，Playwright 用小数坐标点击时也一样：探测边缘的断言要留出 1px 的余量。
-- 上面五个脚本每个代码 PR 都在 CI 的「桌面端浏览器回归」里跑（见 [CI/CD](CICD.md)）。本地跑只要求本机装有 Chrome。改到会话滚动、Composer `+` 面板、文件授权范围弹层、模型菜单、侧栏工作区行、侧栏会话行、`Switch` 或成员设置弹窗的配置区时，可以先在本地跑对应的那一个，不用等 CI。
+- 上面六个脚本每个代码 PR 都在 CI 的「桌面端浏览器回归」里跑（见 [CI/CD](CICD.md)）。本地跑只要求本机装有 Chrome。改到会话滚动、Composer `+` 面板、文件授权范围弹层、模型菜单、侧栏工作区行、侧栏会话行、`Switch`、成员设置弹窗的配置区或 Space 右栏标签时，可以先在本地跑对应的那一个，不用等 CI。
 
 #### 截图比对与可访问性检查
 

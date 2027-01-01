@@ -28,7 +28,7 @@ export type RightPanelTabStripItem = {
   icon?: ReactNode;
   /** 关闭按钮的动词，默认「关闭」（侧边对话是「收起」）。 */
   closeVerb?: string;
-  /** 关闭按钮不占宽度，悬停时浮在标签右端：给默认就开着好几个、名字很短的标签用（Space 的面板）。 */
+  /** 关闭按钮浮在标签右端，标签右侧预留它和文字/状态点之间的空隙：给默认就开着好几个、名字很短的标签用（Space 的面板）。 */
   floatingClose?: boolean;
   /** 标签文字右边的小标记（看板的蓝点）。 */
   badge?: ReactNode;
@@ -140,7 +140,7 @@ export function RightPanelTabStrip({
               key={tab.id}
               ref={isActive ? activeRef : undefined}
               data-tab-id={tab.id}
-              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS, tab.floatingClose && "relative pl-2.5 pr-3")}
+              className={cn(RIGHT_TAB_GROUP_BASE, isActive ? RIGHT_TAB_ACTIVE_CLASS : RIGHT_TAB_INACTIVE_CLASS, tab.floatingClose && "relative pl-2.5 pr-6")}
             >
               {tab.icon ? <span className="-mr-1 inline-flex shrink-0 items-center text-text-faint">{tab.icon}</span> : null}
               <button

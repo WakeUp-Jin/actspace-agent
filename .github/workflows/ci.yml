@@ -264,7 +264,7 @@ jobs:
       - name: Conversation scroll
         run: pnpm --filter @actspace/desktop test:conversation-scroll
 
-      # 后四步不等前一步通过：五个脚本查的是不同的界面，一次运行要看到全部失败。
+      # 后五步不等前一步通过：六个脚本查的是不同的界面，一次运行要看到全部失败。
       - name: Composer palette layout
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: pnpm --filter @actspace/desktop test:composer-palette-layout
@@ -280,6 +280,10 @@ jobs:
       - name: Member settings layout
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: pnpm --filter @actspace/desktop test:member-settings-layout
+
+      - name: Space panel tab layout
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm --filter @actspace/desktop test:space-panel-tab-layout
 
   build:
     name: 构建与原生验证 (${{ matrix.os }})
