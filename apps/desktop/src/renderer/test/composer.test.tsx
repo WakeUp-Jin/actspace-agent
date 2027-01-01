@@ -2098,7 +2098,7 @@ describe("Composer on a remote run target", () => {
   });
 
   it("keeps a remote queue visible but read-only until its Host is reachable", () => {
-    const item = { id: "q", kind: "message" as const, text: "还没发", options: {} };
+    const item = { id: "q", submissionId: "sub-q", kind: "message" as const, text: "还没发", options: {} };
     const messageQueue = {
       queue: { items: [item], steering: [], paused: true },
       running: false, steerBlockedReason: null,

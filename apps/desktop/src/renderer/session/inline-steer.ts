@@ -37,15 +37,15 @@ export function finishSendingSteer(store: SessionLocalStore, sessionId: string, 
 export function splitInlineSteers(projected: SessionMessageQueue, sending: readonly InlineSteer[] = []) {
   const inlineSteers: InlineSteer[] = [];
   const steering = projected.steering.filter(item => {
-    if (!item.inlineSubmissionId) return true;
-    inlineSteers.push({ submissionId: item.inlineSubmissionId, taskId: item.id, text: item.text, options: item.options });
+    if (!item.inline) return true;
+    inlineSteers.push({ submissionId: item.submissionId, taskId: item.id, text: item.text, options: item.options });
     return false;
   });
   if (!inlineSteers.length && !sending.length) return { queue: projected };
   const confirmed = new Set(inlineSteers.map(item => item.submissionId));
   const inFlight = new Set(sending.map(item => item.submissionId));
   for (const item of sending) if (!confirmed.has(item.submissionId)) inlineSteers.push(item);
-  const items = projected.items.filter(item => !item.inlineSubmissionId || !inFlight.has(item.inlineSubmissionId));
+  const items = projected.items.filter(item => !inFlight.has(item.submissionId));
   return { queue: { ...projected, items, steering }, inlineSteers };
 }
 
@@ -73,11 +73,11 @@ export async function designateAcceptedSteer(
     return;
   }
   const item = queuedMessageFromTask(sessionId, task);
-  if (!allowed || !item.inlineSubmissionId || snapshot.paused || !snapshot.runs.some(run => run.runId === runId && run.state === "running")) {
+  if (!allowed || item.kind !== "message" || item.serviceLetter || snapshot.paused || !snapshot.runs.some(run => run.runId === runId && run.state === "running")) {
     notice("无法引导当前运行，消息已加入队列。");
     return;
   }
-  tasks.rememberSteer(sessionId, task.taskId, item, runId);
+  tasks.rememberSteer(sessionId, task.taskId, { ...item, inline: true }, runId);
   try {
     const accepted = await runtime.command({ op: "designate", sessionId, taskId: task.taskId, runId, revision: snapshot.revision });
     if (!accepted) tasks.takeSteer(task.taskId, sessionId);

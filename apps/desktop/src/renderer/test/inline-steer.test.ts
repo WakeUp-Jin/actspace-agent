@@ -82,6 +82,59 @@ describe("Ctrl+Enter 快照和实时领取", () => {
     expect(effects.patchLocal.mock.calls.at(-1)![1].messageQueue.steering).toHaveLength(0);
   });
 
+  it.each([
+    ["O→I", 0], ["O→I", 1], ["O→I", 2], ["I→O", 0], ["I→O", 1], ["I→O", 2],
+  ] as const)("混合手动与快捷键引导 %s，已有 %i 条实时事件，按领取顺序各显示一次", (direction, early) => {
+    const tasks = createTaskQueueStore();
+    const runs = createLiveRunStore();
+    const patchLocal = vi.fn();
+    const effects = { tasks, runs, patchLocal, notice: vi.fn(), refreshSession: vi.fn() };
+    const order = direction === "O→I" ? ["O", "I"] : ["I", "O"];
+    const ordinary = { ...supplemental("O"), submissionId: crypto.randomUUID(), content: "普通O" };
+    const inline = { ...supplemental("I"), content: "内联I" };
+    const unrelated = { ...supplemental("other"), submissionId: crypto.randomUUID(), targetRunId: null };
+    const pending = { ...snapshot(1, [ordinary, unrelated, inline]), queue: [order[0], "other", order[1]] };
+    const visible = () => runs.view("s").blocks.filter(block => block.kind === "user").map(block => block.content);
+    const emit = (messageId: string) => runs.applyStreamEvent({ type: "user_message_steered", sessionId: "s", agentRunId: "run", turnId: "turn", messageId },
+      (id, key) => tasks.takeSteer(key, id, "run"));
+    const manualItem = projectTaskQueue(pending).steering.find(item => item.id === "O")!;
+    tasks.rememberSteer("s", "O", manualItem, "run");
+    applyTaskSnapshot(pending, effects);
+    expect(visible()).toEqual([]);
+    expect(splitInlineSteers(patchLocal.mock.calls.at(-1)![1].messageQueue).queue.steering).toEqual([manualItem]);
+    order.slice(0, early).forEach(emit);
+    const claimed = snapshot(2, pending.tasks.map(task => task.targetRunId ? { ...task, state: "claimed", targetRunId: null, runId: "run" } : task));
+    applyTaskSnapshot(claimed, effects);
+    const expected = order.map(id => id === "O" ? "普通O" : "内联I");
+    expect(visible()).toEqual(expected);
+    applyTaskSnapshot(pending, effects);
+    order.forEach(emit);
+    applyTaskSnapshot(claimed, effects);
+    expect(visible()).toEqual(expected);
+    expect(patchLocal.mock.calls.at(-1)![1].messageQueue.items.map((item: { id: string }) => item.id)).toEqual(["other"]);
+  });
+
+  it("普通 UUID 改用快捷键：切走重挂仍在聊天，冷启动保留指定事实和撤回入口", () => {
+    const retry = { ...supplemental("retry"), submissionId: crypto.randomUUID() };
+    const inline = supplemental("inline");
+    const pending = snapshot(5, [retry, inline]);
+    const project = (tasks: ReturnType<typeof createTaskQueueStore>) => {
+      const patchLocal = vi.fn();
+      applyTaskSnapshot(pending, { tasks, runs: createLiveRunStore(), patchLocal, notice: vi.fn(), refreshSession: vi.fn() });
+      return splitInlineSteers(patchLocal.mock.calls.at(-1)![1].messageQueue);
+    };
+    const current = createTaskQueueStore();
+    current.rememberOptions("s", retry.submissionId, { mode: "agent", selectedSkills: [], steerRunId: "run" });
+    expect(project(current).inlineSteers?.map(row => row.taskId)).toEqual(["retry", "inline"]);
+    const remounted = project(current);
+    expect(remounted.inlineSteers?.map(row => row.taskId)).toEqual(["retry", "inline"]);
+    expect(remounted.queue.steering).toHaveLength(0);
+    const cold = project(createTaskQueueStore());
+    expect(cold.inlineSteers?.map(row => row.taskId)).toEqual(["inline"]);
+    expect(cold.queue.steering.map(row => row.id)).toEqual(["retry"]);
+    expect(cold.queue.items).toHaveLength(0);
+  });
+
   it("领取后冷启动：没有领取前队列时等历史，不能根据任务接纳顺序捏造用户块", () => {
     const tasks = createTaskQueueStore();
     const runs = createLiveRunStore();
@@ -118,6 +171,18 @@ describe("Ctrl+Enter 快照和实时领取", () => {
     expect(tasks.takeSteer(item.id, "other", "run")?.text).toBe("别的会话");
     expect(tasks.takeSteer(item.id, "s", "run")?.text).toBe("同文");
     expect(tasks.takeSteer(item.id, "s", "run")).toBeUndefined();
+  });
+
+  it.each(["designated", "claimed"])("原普通提交已经 %s，不再重复指定", async state => {
+    const tasks = createTaskQueueStore();
+    const original = { ...supplemental("retry"), submissionId: crypto.randomUUID(), targetRunId: null };
+    const latest = state === "designated" ? { ...original, targetRunId: "run" } : { ...original, state: "claimed" as const, runId: "run" };
+    tasks.accept(snapshot(3, [latest]));
+    const runtime = { tasks, command: vi.fn(), refresh: vi.fn(), onCommandFailed: vi.fn() };
+    const notice = vi.fn();
+    await designateAcceptedSteer(runtime, "s", "run", { task: original, revision: 1, durableSeq: null }, true, notice);
+    expect(runtime.command).not.toHaveBeenCalled();
+    expect(notice).not.toHaveBeenCalled();
   });
 
   it("接纳后运行已换或审批阻塞，不指定其他运行，也不把队首错当刚提交的消息", async () => {

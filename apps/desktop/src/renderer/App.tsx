@@ -737,11 +737,11 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   // 流式事件归并进 live run（规则在 live-run-store.ts）；steer 的正文取自任务队列缓存。
   const handleStreamEvent = useCallback((event: StreamEvent) => liveRuns.applyStreamEvent(event, (sessionId, messageId) => {
     const item = taskQueue.takeSteer(messageId, sessionId, event.agentRunId);
-    if (item?.inlineSubmissionId) finishSendingSteer(localStore, sessionId, item.inlineSubmissionId);
+    if (item) finishSendingSteer(localStore, sessionId, item.submissionId);
     updateMessageQueue(sessionId, queue => {
       const next = takeSteering(queue, messageId).queue;
       // 撤回再引导时，领取事件可能比 designate 的响应早：托盘里仍是普通排队行。
-      if (item?.inlineSubmissionId && next === queue) return { ...queue, items: queue.items.filter(row => row.id !== messageId) };
+      if (item && next === queue) return { ...queue, items: queue.items.filter(row => row.id !== messageId) };
       return next;
     });
     return item;
@@ -926,10 +926,11 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
   const deliverToSession = useCallback(async (
     sessionId: string,
     text: string,
-    { steerRunId, ...options }: ComposerSendOptions,
+    submittedOptions: ComposerSendOptions,
     resumeAfterAcceptance: boolean,
     inline?: ReturnType<typeof startSendingSteer>,
   ) => {
+    const { steerRunId, ...options } = submittedOptions;
     // 快捷键可能在同一会话前一条消息之后等待过，不能因此偷偷开下一轮。
     if (steerRunId && !canStillSteer(localStore, liveRuns, sessionId, steerRunId)) {
       const error = "当前运行已变化，无法引导。草稿已保留。";
@@ -948,7 +949,8 @@ export function App({ bootstrapState: initialState }: { bootstrapState?: Bootstr
     const agentRunId = idle ? crypto.randomUUID() : undefined;
     const endOptimistic = agentRunId ? startOptimisticRun(sessionId, agentRunId, text, options) : undefined;
     try {
-      result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model,
+      // 保存在本地提交选项中，原样重试沿用普通 UUID 时也能识别这一次的 Ctrl+Enter 意图。
+      result = await sessionGateway.submit(sessionId, text, submittedOptions, !isLocalSession(sessionId) ? targetChoices.modelId : options.model,
         inline && steerRunId ? {
           inlineSubmissionId: inline.inlineSubmissionId, onReuseSubmission: inline.onReuseSubmission,
           canSubmit: () => canStillSteer(localStore, liveRuns, sessionId, steerRunId) &&
