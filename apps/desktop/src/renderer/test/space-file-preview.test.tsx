@@ -14,7 +14,6 @@ import { createSessionLocalStore } from "../session/session-local-store";
 import { createTaskQueueStore } from "../session/task-queue";
 import { MARKDOWN_SHOWCASE_IMAGE_PATH } from "../mock/markdown-fixture";
 import { mockReadMarkdown, mockStatMarkdown, MOCK_DOCS_SHOWCASE_PATH } from "../mock/docs-fixture";
-import { MOCK_WORKSPACE_ROOT } from "../mock/fixtures";
 import { MOCK_SPACE_IDS } from "../mock/space-fixture";
 import { SessionProjectionProvider } from "../session";
 import { setupBridge } from "./helpers/bridge";
@@ -249,7 +248,7 @@ describe("Space 里点文件", () => {
     expect(await within(await openedPanel()).findByRole("tree")).toBeInTheDocument();
     expect(storeOf(MEMBER).docsSelectedPath).toBe(MOCK_DOCS_SHOWCASE_PATH);
     await waitFor(() => expect(storeOf(MEMBER).docsDoc).toMatchObject({ relativePath: MOCK_DOCS_SHOWCASE_PATH, status: "ready" }));
-    expect(new Set(readFile.mock.calls.map(([params]) => params.workspaceRoot))).toEqual(new Set([MOCK_WORKSPACE_ROOT]));
+    expect(new Set(readFile.mock.calls.map(([params]) => params.workspaceRoot))).toEqual(new Set(["/Users/mock/code/checkout-web"]));
     expect(screen.getByTestId("ordinary-tabs").textContent).toBe("");
   });
 
