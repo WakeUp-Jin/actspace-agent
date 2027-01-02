@@ -1,67 +1,67 @@
 import { useMemo, useState, type RefObject } from "react";
 import { Search } from "lucide-react";
-import type { ConnectionProbeResult, ProbedModel } from "@actspace/shared";
+import type { ConnectionModelView, ConnectionProbeResult, ProbedModel } from "@actspace/shared";
 import { Button } from "../../ui/Button";
-import { cn } from "../../ui/cn";
 import { CheckMark } from "../../ui/Checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/Dialog";
 import { SettingsInput } from "../SettingsPrimitives";
 import { FamilyMark } from "./model-fields";
-import { formatPrice, formatTokens } from "./model-view";
+import { PURPOSES, formatPrice, formatTokens } from "./model-view";
 
-/**
- * 「获取可用模型」：连接返回的模型列表，用户自己勾。默认一个都不勾；已经在连接里的打勾置灰、标「已添加」。
- * 列表来自模型目录（连接的 /models 没响应）时，副标题里标出来。拿不到列表的情况由调用方处理，不会打开这个弹窗。
- */
-export function FetchModelsDialog({ label, probe, onClose, onAdd, returnFocus }: {
+/** 只记录用户改动的候选项。已安装状态跟随连接视图，部分保存失败后重试只提交剩余差异。 */
+export function FetchModelsDialog({ label, probe, models, error, onClose, onSave, returnFocus }: {
   label: string;
   probe: ConnectionProbeResult;
+  models: readonly ConnectionModelView[];
+  error: string | null;
   onClose: () => void;
-  onAdd: (models: ProbedModel[]) => Promise<boolean>;
+  onSave: (add: ProbedModel[], remove: ConnectionModelView[]) => Promise<boolean>;
   returnFocus: RefObject<HTMLElement | null>;
 }) {
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [changes, setChanges] = useState(() => new Map<string, boolean>());
   const [busy, setBusy] = useState(false);
   const q = query.trim().toLowerCase();
   const visible = useMemo(
     () => probe.models.filter((model) => !q || model.apiModel.toLowerCase().includes(q) || model.effective.label.toLowerCase().includes(q)),
     [probe.models, q],
   );
-  const pickable = visible.filter((model) => !model.added);
-  const allOn = pickable.length > 0 && pickable.every((model) => picked.has(model.apiModel));
-  const count = picked.size;
-  const total = probe.models.length;
-  const allAdded = total > 0 && probe.models.every((model) => model.added);
+  const installed = new Set(models.map((model) => model.apiModel));
+  const checked = ({ apiModel }: ProbedModel) => changes.get(apiModel) ?? installed.has(apiModel);
+  const allOn = visible.length > 0 && visible.every(checked);
+  const count = probe.models.filter(checked).length;
+  const add = probe.models.filter((model) => changes.get(model.apiModel) && !installed.has(model.apiModel));
+  const remove = models.filter((model) => changes.get(model.apiModel) === false);
+  const affected = PURPOSES.filter(({ id }) => remove.some((model) => model.usedBy.includes(id)));
+  const summary = [
+    `已选 ${count} 个`,
+    add.length > 0 && `添加 ${add.length} 个`,
+    remove.length > 0 && `移除 ${remove.length} 个`,
+  ].filter(Boolean).join(" · ");
 
-  const toggle = (apiModel: string) => setPicked((current) => {
-    const next = new Set(current);
-    if (next.has(apiModel)) next.delete(apiModel);
-    else next.add(apiModel);
-    return next;
-  });
-  const toggleAll = () => setPicked((current) => {
-    const next = new Set(current);
-    for (const model of pickable) {
-      if (allOn) next.delete(model.apiModel);
-      else next.add(model.apiModel);
+  const select = (items: ProbedModel[], on: boolean) => setChanges((current) => {
+    const next = new Map(current);
+    for (const { apiModel } of items) {
+      if (installed.has(apiModel) === on) next.delete(apiModel);
+      else next.set(apiModel, on);
     }
     return next;
   });
-  const add = async () => {
+  const save = async () => {
     setBusy(true);
-    const ok = await onAdd(probe.models.filter((model) => picked.has(model.apiModel)));
+    const ok = await onSave(add, remove);
     setBusy(false);
     if (ok) onClose();
   };
 
+  const total = probe.models.length;
   const description = probe.listSource === "catalog" ? `${label} · 模型目录中的 ${total} 个模型` : `${label} · ${total} 个模型`;
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent size="lg" withDescription returnFocus={returnFocus} className="flex max-h-[min(640px,86vh)] flex-col overflow-hidden">
         <div className="px-5 pb-1.5 pt-[18px]">
-          <DialogTitle className="text-act-lg font-semibold text-text-main">选择要添加的模型</DialogTitle>
+          <DialogTitle className="text-act-lg font-semibold text-text-main">选择可用模型</DialogTitle>
           <DialogDescription className="mt-1 text-act-xs text-text-muted">{description}</DialogDescription>
         </div>
         <div className="flex items-center gap-2 px-5 py-2.5">
@@ -69,11 +69,12 @@ export function FetchModelsDialog({ label, probe, onClose, onAdd, returnFocus }:
             <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-faint" />
             <SettingsInput width="full" autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索模型名称或 ID" aria-label="搜索模型" className="pl-8" />
           </span>
-          <Button variant="ghost" disabled={pickable.length === 0} onClick={toggleAll}>{allOn ? "取消全选" : "全选"}</Button>
+          <Button variant="ghost" disabled={busy || visible.length === 0} onClick={() => select(visible, !allOn)}>{allOn ? "取消全选" : "全选"}</Button>
         </div>
         <div className="min-h-[120px] flex-1 overflow-y-auto border-t border-line/60 px-3 pb-2 pt-0.5">
           {visible.length > 0 ? visible.map((model) => {
-            const on = model.added || picked.has(model.apiModel);
+            const on = checked(model);
+            const added = installed.has(model.apiModel);
             const meta = [
               model.effective.contextWindow ? formatTokens(model.effective.contextWindow) : "",
               model.effective.rates ? `${formatPrice(model.effective.rates.input)} / ${formatPrice(model.effective.rates.output)}` : "",
@@ -85,21 +86,18 @@ export function FetchModelsDialog({ label, probe, onClose, onAdd, returnFocus }:
                 type="button"
                 role="checkbox"
                 aria-checked={on}
-                aria-disabled={model.added || undefined}
+                disabled={busy}
                 aria-label={model.effective.label}
-                onClick={() => { if (!model.added) toggle(model.apiModel); }}
-                className={cn(
-                  "flex min-h-[42px] w-full items-center gap-2.5 rounded-act-md px-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring/30",
-                  model.added ? "cursor-default" : "hover:bg-hover-overlay",
-                )}
+                onClick={() => select([model], !on)}
+                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-act-md px-2 text-left hover:bg-hover-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring/30"
               >
-                <CheckMark checked={on} muted={model.added} />
+                <CheckMark checked={on} />
                 <FamilyMark model={model} />
-                <span title={model.effective.label} className={cn("min-w-0 truncate text-act-sm", model.added ? "text-text-faint" : "text-text-main")}>{model.effective.label}</span>
-                {model.effective.label !== model.apiModel ? <span className="min-w-0 shrink-[999] truncate font-mono text-act-xxs text-text-faint">{model.apiModel}</span> : null}
+                <span title={model.effective.label} className="min-w-0 truncate text-act-sm text-text-main">{model.effective.label}</span>
+                {model.effective.label !== model.apiModel ? <span title={model.apiModel} className="min-w-0 shrink-[999] truncate font-mono text-act-xxs text-text-faint">{model.apiModel}</span> : null}
                 <span className="flex-1" />
-                {model.added
-                  ? <span className="whitespace-nowrap text-act-xxs text-text-faint">已添加</span>
+                {added || on
+                  ? <span className="shrink-0 whitespace-nowrap text-act-xxs text-text-faint">{!on ? "待移除" : added ? "已添加" : "待添加"}</span>
                   : <span className="whitespace-nowrap text-act-xs text-text-faint max-[600px]:hidden">{meta}</span>}
               </button>
             );
@@ -107,10 +105,12 @@ export function FetchModelsDialog({ label, probe, onClose, onAdd, returnFocus }:
             <p className="px-2.5 py-7 text-center text-act-xs text-text-faint">没有匹配的模型。</p>
           )}
         </div>
+        {affected.length > 0 ? <p className="px-5 pb-2 text-act-xs text-warning">移除将影响{affected.map(({ label }) => `「${label}」`).join("、")}的模型设置。</p> : null}
+        {error ? <p role="alert" className="px-5 pb-2 text-act-xs text-on-danger">{error}</p> : null}
         <div className="flex items-center gap-2 border-t border-line/60 px-5 py-3">
-          <span className="flex-1 text-act-xs text-text-faint">{count > 0 ? `已选 ${count} 个` : allAdded ? "列表里的模型都已添加" : "还没选"}</span>
-          <Button variant="ghost" onClick={onClose}>取消</Button>
-          <Button variant="primary" busy={busy} disabled={count === 0 || busy} onClick={() => void add()}>{count > 0 ? `添加 ${count} 个` : "添加所选"}</Button>
+          <span className="flex-1 text-act-xs tabular-nums text-text-faint">{summary}</span>
+          <Button variant="ghost" size="md" disabled={busy} onClick={onClose}>取消</Button>
+          <Button variant="primary" size="md" busy={busy} disabled={busy || (!add.length && !remove.length)} onClick={() => void save()}>{busy ? "保存中…" : "保存"}</Button>
         </div>
       </DialogContent>
     </Dialog>
