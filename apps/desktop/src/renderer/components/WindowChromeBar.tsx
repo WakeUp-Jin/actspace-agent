@@ -16,10 +16,8 @@ const CHROME_TITLE_HOVER_CONTENT_CLASS = "!max-w-[420px] !p-0 !font-normal !lead
  * 设计要点（一次性解决过去四轮 sidebar 折叠 bug 的共同根因）：
  *
  *  - 整层 `position: fixed top:0 left:0 right:0`，覆盖在所有 split panes 上方。
- *  - 浮层容器自身 `pointer-events: none` → 不会偷下方三栏 / 内容区的任何点击；
- *    内部三段（chrome-left / chrome-center / chrome-right）再恢复 `pointer-events: auto`。
- *  - Window drag region 唯一保留在 `.chrome-center`，所有按钮显式 `no-drag`，
- *    避免 Electron 在 macOS 上「父级 drag + 浮层 no-drag」的 hit-test bug 抢点击。
+ *  - 三列空白都可拖窗。浮层 `pointer-events: none`，只在标题、按钮和操作区恢复命中。
+ *  - 按钮、标签和 SplitView 分隔条需显式 `no-drag`，让 Electron 把鼠标事件交给对应控件。
  *  - 桌面布局使用与 SplitView 相同的左 / 中 / 右列宽；面板隐藏或进入紧凑布局时退回窗口边缘控制宽度。
  *  - 左列承载 sidebar 收缩与会话历史导航；中间列承载 session title 与主工作区操作；右列只承载对象面板操作。
  *  - chrome bar 自身透明，只绘制统一底部分隔线；下方三栏的背景自然贯顶。

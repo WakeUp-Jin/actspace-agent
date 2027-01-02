@@ -818,6 +818,47 @@ async function verifyKeyboardFocusScroll(browser, port, width, theme) {
   }
 }
 
+// Chromium checks the CSS contract and DOM targets. Native window movement needs Electron.
+async function verifyWindowChrome(page, expectedHandles = 2) {
+  const regions = await page.evaluate(() => {
+    const region = (element) => getComputedStyle(element).webkitAppRegion;
+    const columns = [".chrome-left", ".chrome-center", ".chrome-right", ".chrome-right-actions"];
+    const controls = document.querySelectorAll('.window-chrome-bar button, [aria-label="面板操作"] [data-tab-id]');
+    const strips = document.querySelectorAll("[data-tab-scroller], .chrome-center .overflow-x-auto");
+    const scrolling = [...strips].filter((strip) => strip.clientWidth && strip.scrollWidth > strip.clientWidth + 1);
+    const handles = document.querySelectorAll('[role="separator"][aria-orientation="vertical"]');
+    return {
+      columns: columns.map((selector) => region(document.querySelector(selector))),
+      draggableControls: [...controls].filter((control) => {
+        const target = scrolling.find((strip) => strip.contains(control)) ?? control;
+        return region(target) !== "no-drag";
+      }).map((control) => control.textContent),
+      // Electron uses unclipped rectangles, including the invisible part of a partially scrolled tab.
+      offscreenRegions: scrolling.some((strip) => [...strip.querySelectorAll("*")].some((el) => region(el) !== "none")),
+      handles: [...handles].map((handle) => {
+        const box = handle.getBoundingClientRect();
+        return [region(handle), handle.contains(document.elementFromPoint(box.x + box.width / 2, 5))];
+      }),
+    };
+  });
+  assert.deepEqual(regions.columns, ["drag", "drag", "drag", "drag"], "all three chrome columns and the right margin must allow window drag");
+  assert.ok(!regions.offscreenRegions, "clipped tabs must not block window drag beyond their scroller");
+  assert.deepEqual(regions.draggableControls, [], "buttons and panel tabs must keep their pointer events");
+  assert.deepEqual(regions.handles, Array(expectedHandles).fill(["no-drag", true]), "resize handles stay reachable at the top");
+}
+
+async function verifyScrolledChrome(page, handles) {
+  const strip = page.locator("[data-tab-scroller]");
+  for (const end of [false, true, false]) {
+    const offset = await strip.evaluate((el, end) => {
+      el.scrollLeft = end ? el.scrollWidth : 0;
+      return el.scrollLeft;
+    }, end);
+    assert.equal(offset > 0, end, "six tabs should scroll to the end and back");
+    await verifyWindowChrome(page, handles);
+  }
+}
+
 async function verifyOrdinaryRightPanel(browser, port) {
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1, locale: "zh-CN", colorScheme: "light" });
   await context.addInitScript(() => {
@@ -872,6 +913,7 @@ async function verifyOrdinaryRightPanel(browser, port) {
       });
       return { tabs };
     });
+    await verifyWindowChrome(page);
     const rest = await readOrdinary();
     assert.equal(rest.tabs.length, 2, "ordinary right panel: expected two tabs");
     for (const tab of rest.tabs) {
@@ -906,6 +948,54 @@ try {
       console.error(`FAIL ${label}: ${error.message}`);
     }
   };
+
+  await run("space-window-chrome", async () => {
+    const { context, page } = await openSpace(browser, port, 390, "light", false);
+    try {
+      await page.setViewportSize({ width: 1440, height: 760 });
+      await page.getByRole("tab", { name: "成员" }).click();
+      await verifyWindowChrome(page);
+      const handle = page.getByRole("separator", { name: "调整预览面板宽度" });
+      const box = await handle.boundingBox();
+      const x = box.x + box.width / 2;
+      await page.mouse.move(x, 5);
+      await page.mouse.down();
+      await page.mouse.move(x + 70, 5, { steps: 6 });
+      await page.mouse.up();
+      await page.getByRole("button", { name: "所有标签页" }).waitFor();
+      assert.equal(await handle.getAttribute("aria-valuenow"), "320");
+      await verifyScrolledChrome(page, 2);
+      await page.getByRole("button", { name: "收起会话侧栏" }).click();
+      await verifyWindowChrome(page, 1);
+      await page.getByRole("button", { name: "关闭面板", exact: true }).click();
+      await verifyWindowChrome(page, 0);
+      // Match the macOS window controls inset from main.tsx. Without it, Linux has 70px
+      // more room and all six tabs fit at 480px, so there is no overflow menu to exercise.
+      await page.evaluate(() => document.documentElement.classList.add("mac-window-controls"));
+      await page.setViewportSize({ width: 480, height: 760 });
+      await page.getByRole("button", { name: "打开面板", exact: true }).click();
+      await page.locator('[data-compact-panel-open="true"]').waitFor();
+      await page.getByRole("button", { name: "所有标签页" }).waitFor();
+      await verifyScrolledChrome(page, 0);
+      await page.getByRole("tab", { name: "成员" }).click();
+      await page.getByRole("button", { name: "所有标签页" }).click();
+      await page.getByRole("menuitemradio", { name: "指令" }).click();
+      await page.waitForFunction(() => document.querySelector("[data-tab-scroller]").scrollLeft > 0);
+      await verifyWindowChrome(page, 0);
+      await page.getByRole("button", { name: "关闭面板", exact: true }).click();
+      await page.evaluate(async () => {
+        const { viewActions } = await import("/src/renderer/components/space/model/view-store.ts");
+        for (const member of ["agt_fe", "agt_te", "agt_be"]) viewActions.openTab("spc_checkout", member);
+      });
+      await page.locator(".chrome-center .overflow-x-auto").evaluate((strip) => {
+        if (strip.scrollWidth <= strip.clientWidth) throw new Error("expected overflowing member tabs");
+      });
+      await verifyWindowChrome(page, 0);
+      console.log("PASS Space window chrome: drag regions, controls, split handles and overflowing tabs");
+    } finally {
+      await context.close();
+    }
+  });
 
   // Measure real text metrics once per theme, then derive critical widths from text/button/viewport geometry.
   const metricsByTheme = {};

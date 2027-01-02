@@ -96,7 +96,7 @@ export function SpaceTabBar({ spaceId }: { spaceId: string }) {
   return (
     <div role="tablist" aria-label="Space 标签" className="flex h-full min-w-0 items-center gap-0.5">
       <CoordTab spaceId={spaceId} spaceAvatar={detail.space.avatar} status={detail.coordinator.status} active={active === COORD_TAB} />
-      <div ref={stripRef} className={cn("scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto", FADE_CLASS[fade])}>
+      <div ref={stripRef} className={cn("scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto", over && "chrome-tab-overflow", FADE_CLASS[fade])}>
         {members.map((member) => (
           <MemberTab key={member.agentId} spaceId={spaceId} tabKey={member.agentId} name={member.name} avatar={member.avatar} local={member.local} status={member.status} active={active === member.agentId} />
         ))}
