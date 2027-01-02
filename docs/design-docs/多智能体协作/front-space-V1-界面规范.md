@@ -231,6 +231,16 @@ Space 的右栏和普通会话的右栏各有自己的一组面板。Space 自�
 
 行是从树和展开状态算出来的一张平的表（`panel/board-rows.ts`），收起的分组下面不往下走；树用 `@actspace/shared` 的 `buildBoardTree`，同一份任务数据只建一次，看板、动态、成员页、任务卡共用（`model/board-tree.ts`）。
 
+#### 改版方向（还没定）
+
+上面这张表是现在的实现，任务多了以后不够用：仍然是一张缩进列表，大任务和小任务长得一样，看不到整块看板的分布，不能按成员看，不能搜索，图标和间距也粗。任务字段不动，只改界面。方向用 demo 选：[space-board-tree-demo.html](space-board-tree-demo.html)，A 钻取、B 大纲、C 宽视图三版，可以切数据量（15 / 约 110 / 1200 件）和深浅色。定了以后把结论写回上面的表，删掉 demo 和这一段。
+
+对标看的是两家的公开文档（[Linear 父子任务](https://linear.app/docs/parent-and-sub-issues)、[GitHub sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/browsing-sub-issues)）：
+
+- Linear 的父任务旁边只放进度，子任务可以默认藏掉做完的，同一份列表能按状态或负责人分组。取：分组行只放「做完/总数」和分布条，不放状态图标；默认藏做完的；「按成员」是同一份数据换一种分组。
+- GitHub 的 sub-issues 一层一层展开，子任务页头永远有回上级的链接，进度写成「1/3」。取：钻取时顶上留面包屑；进度统一写「做完/总数」。
+- 两家的任务状态都是一组圆：点线圈是没开始，半填是在做，勾是做完。取：沿用这组形状，不另外发明；颜色按[视觉 token 规范](../frontend/front-视觉token规范.md)，做完回到灰，绿只给进行中，黄只给卡住。
+
 ### 10.3 成员
 
 | 元素 | 显示什么 | 能做什么 | 状态 |
