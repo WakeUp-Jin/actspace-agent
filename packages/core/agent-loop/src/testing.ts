@@ -59,7 +59,7 @@ export async function runToolStreamFixture(options: {
   mode?: import("@actspace/shared/runtime-v2").RuntimeAgentMode;
   terminalOnly?: boolean;
   content?: import("@actspace/shared/runtime-v2").RuntimeJsonValue;
-  compaction?: import("@actspace/context-compaction").CompactionPlugin;
+  compaction?: import("@actspace/context-engine").ContextCompactor;
   usage?: import("@actspace/llm-service").LlmUsage;
   contextWindow?: number;
   /** 在 fixture 自己的回合开始前调用；返回 Promise 时会等它结束，可以用来先跑一个回合。 */

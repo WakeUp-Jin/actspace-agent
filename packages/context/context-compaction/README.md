@@ -9,7 +9,8 @@
 | `plugin.ts` | `CompactionService`：选摘要路由、建摘要器、向协调器登记策略；`CompactionPlugin`：策略本身，含可覆盖的触发比例（`withTriggerRatio`） |
 | `policy.ts` | 默认比例、预留和最少条数（`DEFAULT_COMPACTION_POLICY`），阈值算法（`compactionThreshold`） |
 | `region.ts` | 选段（`chooseCompactionRegion`）：留下最后一条，不拆开工具调用和它的结果 |
-| `summarizer.ts` | `LlmCompactionSummarizer`：一次不带工具的辅助请求；`DeterministicCompactionSummarizer` 只给测试用 |
+| `summarizer.ts` | `LlmCompactionSummarizer`：按目标模型预算分段生成摘要、超限后有界缩减；`DeterministicCompactionSummarizer` 只给测试用 |
+| `summary-input.ts` | 仅为摘要过滤回放数据，分组并按字节预算选取文本 |
 | `prompts.ts` | 摘要的系统指令、模板和合并旧摘要的规则。改措辞只改这里 |
 | `OPEN_CODE_LICENSE.txt` | 提示词上游（OpenCode）的 MIT 许可证 |
 

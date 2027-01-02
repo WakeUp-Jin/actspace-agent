@@ -1,3 +1,4 @@
+import { LlmRuntimeError } from "./failure.js";
 import type { AuxiliaryRequestOwner, AuxiliaryRequestRecorder, AuxiliaryRequestEnd } from "./auxiliary-request.js";
 import type { PreparedLlmCall } from "./prepared-call.js";
 import { EMPTY_LLM_USAGE } from "./usage.js";
@@ -32,6 +33,7 @@ export async function completeAuxiliaryText(prepared: PreparedLlmCall, input: {
         if (event.type === "error" || event.type === "aborted") {
           usage = event.usage ?? usage;
           status = event.type === "aborted" ? "aborted" : "failed";
+          if (event.type === "error" && event.failure.kind === "context-overflow") throw new LlmRuntimeError(event.failure);
           throw new Error(event.type === "error" ? event.failure.message : event.reason || "LLM request was aborted.");
         }
         if (input.maxTextLength !== undefined && text.length > input.maxTextLength) throw new Error("Auxiliary response exceeds limit");

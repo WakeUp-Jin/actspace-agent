@@ -90,7 +90,7 @@ export class CompactionPlugin implements ContextCompactionStrategy {
     return compactionThreshold(capacity, { ...this.policy, triggerRatio });
   }
   shouldCompact(usage: TokenUsage): boolean { const threshold = this.threshold(usage.contextWindow); return threshold !== null && usage.inputTokens + usage.outputTokens >= threshold; }
-  select(context: Context): CompactionRegion | null { return chooseCompactionRegion(context.content.conversation, this.policy); }
+  select(context: Context, overflow = false): CompactionRegion | null { return chooseCompactionRegion(context.content.conversation, this.policy, overflow); }
   summarize(context: Context, region: CompactionRegion, signal?: AbortSignal) {
     const summaryIds = (context.status.plugins["actspace.context.compaction"] as { summaryIds?: string[] } | undefined)?.summaryIds ?? [];
     return this.summarizer.summarize(context.content.conversation.entries.slice(region.start, region.end), { sessionId: context.request.sessionId, turnId: context.request.turnId, summaryIds, signal });

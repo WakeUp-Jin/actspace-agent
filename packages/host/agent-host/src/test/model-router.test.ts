@@ -117,6 +117,7 @@ it("prefers user overrides over provider facts and catalog, and follows later se
   await change(models => { models.overrides = { [keys[0]]: { contextWindow: 123_456, maxOutput: 7_777, input: ["text"] } }; });
   const call = send();
   expect(call.request.contextWindow).toBe(123_456);
+  expect(call.request.maxOutputTokens).toBe(7_777);
   expect(call.facts).toMatchObject({ maxTokens: 7_777, input: ["text"] });
 });
 

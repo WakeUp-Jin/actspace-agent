@@ -87,7 +87,7 @@ pi-ai 的事件在 Adapter 内转换为统一的 `LlmStreamEvent`（文本、推
 
 ## 12. Host 准备、连接与凭据
 
-独立 Host 建立[连接表](../../../packages/host/agent-host/src/node-ports/model-connection.ts)时读取可用连接的凭据。[HostModelRouter](../../../packages/host/agent-host/src/node-ports/model-router.ts)注册 `default`、`utility`、`auto-review`，准备时选定连接，派发时用绑定的 Key 和 Base URL。主循环同一步重试沿用原绑定。换 Key 或更新连接影响后续新准备的调用。一次性 CLI 环境模型另有直接注册入口。
+独立 Host 建立[连接表](../../../packages/host/agent-host/src/node-ports/model-connection.ts)时读取可用连接的凭据。[HostModelRouter](../../../packages/host/agent-host/src/node-ports/model-router.ts)注册 `default`、`utility`、`auto-review`，准备时选定连接，将已知窗口和模型输出上限分别提供为 `contextWindow`、`maxOutputTokens`，派发时用绑定的 Key 和 Base URL。主循环同一步重试沿用原绑定。换 Key 或更新连接影响后续新准备的调用。一次性 CLI 环境模型另有直接注册入口。
 
 通用 `PreparedLlmCall.dispatch` 会按 `credentialRef` 调用凭据解析器，但 Host 可在适配器里补入实际密钥。出站前按最终凭据建立请求级脱敏器，两条传输路径都用它处理失败。不能向会话、日志、快照或诊断写入 Key、认证头和带凭据的地址，见[安全约束](../../SECURITY.md)。
 
@@ -104,7 +104,7 @@ pi-ai 的事件在 Adapter 内转换为统一的 `LlmStreamEvent`（文本、推
 ### 当前实现
 
 1. 主循环每次重组上下文并调用 `agent/request`。消息和工具可逐次改写，路由和模型只在第一次采纳。首次改投时重新组装，移除旧的加速选择。
-2. 已中止或有可观察增量时不重试。`agent/request-error` 可以要求中止，也可显式提供 `retry.delayMs`。未指定延迟时采用[重试策略](../../../packages/llm/llm-service/src/retry-policy.ts)。默认只重试标为可重试的网络与超时错误，包括首次在内最多 3 次。两次退避基准为 1 秒、2 秒，和 Retry-After 取较大值，最长 30 秒。路由可自定义策略，钩子显式给定延迟可越过默认判断。
+2. 已中止或有可观察增量时不重试。`context-overflow` 单独执行[压缩恢复](../上下文管理引擎设计/agent-context-compaction.md)，仅在成功替换后立即重试一次。其他错误沿用以下退避规则。`agent/request-error` 可以要求中止，也可显式提供 `retry.delayMs`。未指定延迟时采用[重试策略](../../../packages/llm/llm-service/src/retry-policy.ts)。默认只重试标为可重试的网络与超时错误，包括首次在内最多 3 次。两次退避基准为 1 秒、2 秒，和 Retry-After 取较大值，最长 30 秒。路由可自定义策略，钩子显式给定延迟可越过默认判断。
 3. 退避期间不持有适配器租约。退避被取消就没有下次 `llm/retry-started`。下一次尝试以新请求 ID 调 `prepareCapturedAsync`，沿用首次注册项、模型和准备好的选项，通过 `forAttempt` 派生绑定，重新取一次租约。
 4. [租约实现](../../../packages/llm/llm-service/src/activation-lease.ts)允许已捕获的调用在 draining 时重新取租约。若旧项已经 disposed，会失败。常规 Run 还持有 Harness generation 的租约，两层生命周期应分别核对。
 5. 此规则不覆盖所有辅助请求。例如[图片检查](../tool-system/agent-image-inspection-tool.md)每次重试都会重新准备，路由和配置可能已更新。

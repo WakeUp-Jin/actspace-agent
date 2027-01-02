@@ -40,3 +40,10 @@ it("does not split an assistant call and its trailing tool results", () => {
   const entries = ["user", "user", "assistant", "tool-result", "tool-result"].map((kind, i) => ({ node: { kind, messageId: `m${i}`, content: "x" }, sourceEventSeqs: [i] }));
   expect(chooseCompactionRegion({ entries, replaceGeneration: 0 } as never, { ...DEFAULT_COMPACTION_POLICY, minimumRegionEntries: 2 })).toEqual({ start: 0, end: 2 });
 });
+
+it("protects the latest input or tool batch even in a short overflowing conversation", () => {
+  const entries = ["user", "assistant", "tool-result", "user"].map((kind, i) => ({ node: { kind, messageId: String(i), content: "x" }, sourceEventSeqs: [i] }));
+  expect(chooseCompactionRegion({ entries, replaceGeneration: 0 } as never, DEFAULT_COMPACTION_POLICY, true)).toEqual({ start: 0, end: 3 });
+  expect(chooseCompactionRegion({ entries: entries.slice(0, 3), replaceGeneration: 0 } as never, DEFAULT_COMPACTION_POLICY, true)).toEqual({ start: 0, end: 1 });
+  expect(chooseCompactionRegion({ entries: entries.slice(0, 1), replaceGeneration: 0 } as never, DEFAULT_COMPACTION_POLICY, true)).toBeNull();
+});
