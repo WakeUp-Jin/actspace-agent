@@ -73,7 +73,7 @@ describe("设置 › 模型", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Anthropic/ }));
     await userEvent.type(screen.getByLabelText("API Key"), "sk-ant-test");
     await userEvent.click(screen.getByRole("button", { name: "连接" }));
-    await screen.findByRole("dialog", { name: "选择要添加的模型" });
+    await screen.findByRole("dialog", { name: "选择可用模型" });
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.getByRole("button", { name: "获取可用模型" })).toHaveFocus());
   });
@@ -156,13 +156,13 @@ describe("设置 › 模型", () => {
     })));
     // 弹窗打开时页面其余部分对读屏隐藏，所以标题用 hidden 查。
     expect(await screen.findByRole("heading", { name: "Anthropic", level: 2, hidden: true })).toBeInTheDocument();
-    const dialog = await screen.findByRole("dialog", { name: "选择要添加的模型" });
+    const dialog = await screen.findByRole("dialog", { name: "选择可用模型" });
     expect(dialog).toHaveTextContent("Anthropic · 3 个模型");
     expect(within(dialog).getAllByRole("checkbox").every((box) => box.getAttribute("aria-checked") === "false")).toBe(true);
-    expect(within(dialog).getByRole("button", { name: "添加所选" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
 
     await userEvent.click(within(dialog).getByRole("checkbox", { name: "Claude Opus 4.1" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "添加 1 个" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(api.addModels).toHaveBeenCalledWith({ connectionId: "anthropic:default", models: [{ apiModel: "claude-opus-4-1", providerFacts: {} }] }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "展开 Claude Opus 4.1" })).toBeInTheDocument();
@@ -329,18 +329,86 @@ describe("设置 › 模型", () => {
     expect(api.probe).toHaveBeenCalledTimes(2);
   });
 
-  it("获取可用模型：已添加的打勾置灰，全选只选没加过的", async () => {
-    await openConnection(/^Claude 中转/);
+  const picker = async () => {
     await userEvent.click(screen.getByRole("button", { name: "获取可用模型" }));
-    const dialog = await screen.findByRole("dialog", { name: "选择要添加的模型" });
-    expect(dialog).toHaveTextContent("Claude 中转 · ");
-    const added = within(dialog).getByRole("checkbox", { name: "Claude Sonnet 4.5" });
-    expect(added).toHaveAttribute("aria-checked", "true");
-    expect(added).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(within(dialog).getByRole("button", { name: "全选" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "添加 1 个" }));
-    await waitFor(() => expect(api.addModels).toHaveBeenCalledWith({ connectionId: RELAY, models: [{ apiModel: "gpt-5-mini", providerFacts: {} }] }));
+    return within(await screen.findByRole("dialog"));
+  };
+
+  it("获取可用模型：已添加项可以取消和重勾，复原或取消不写入", async () => {
+    await openConnection(/^Claude 中转/);
+    const dialog = await picker();
+    expect(dialog.getByText(/Claude 中转 · /)).toBeInTheDocument();
+    const added = dialog.getByRole("checkbox", { name: "Claude Sonnet 4.5" });
+    expect(added).toBeChecked();
+    await userEvent.click(added);
+    expect(added).not.toBeChecked();
+    expect(dialog.getByText(/会话默认/)).toBeInTheDocument();
+    await userEvent.click(added);
+    expect(added).toBeChecked();
+    expect(dialog.getByRole("button", { name: "保存" })).toBeDisabled();
+    await userEvent.click(added);
+    await userEvent.click(dialog.getByRole("checkbox", { name: "GPT-5 mini" }));
+    await userEvent.click(dialog.getByRole("button", { name: "取消" }));
+    expect(api.removeModel).not.toHaveBeenCalled();
+    expect(api.addModels).not.toHaveBeenCalled();
+  });
+
+  it("获取可用模型：全选只添加新模型，全部已添加时也能取消全选、保存空选择并重开", async () => {
+    await openConnection(/^Claude 中转/);
+    const dialog = await picker();
+    await userEvent.click(dialog.getByRole("button", { name: "全选" }));
+    expect(dialog.getByText(/已选 4 个/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "保存" }));
+    expect(api.addModels).toHaveBeenCalledWith({ connectionId: RELAY, models: [{ apiModel: "gpt-5-mini", providerFacts: {} }] });
     expect(await screen.findByRole("button", { name: "展开 GPT-5 mini" })).toBeInTheDocument();
+    const all = await picker();
+    await userEvent.click(all.getByRole("button", { name: "取消全选" }));
+    expect(all.getByText(/已选 0 个/)).toBeInTheDocument();
+    await userEvent.click(all.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.addModels).toHaveBeenCalledTimes(1);
+    expect(api.removeModel).toHaveBeenCalledTimes(4);
+    expect(screen.getByRole("button", { name: "展开 Claude Haiku 4.5" })).toBeInTheDocument();
+    expect((await picker()).queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
+  });
+
+  it("获取可用模型：搜索只切换可见项，混合增删保留自定义值、列表外模型和其他连接", async () => {
+    const before = await api.list();
+    const { key } = before.connections.find(c => c.connectionId === RELAY)!.models.find(m => m.apiModel === "qwen3-coder-plus")!;
+    await api.updateModel({ key, overrides: { contextWindow: 12345 } });
+    await openConnection(/^Claude 中转/);
+    const dialog = await picker();
+    await userEvent.click(dialog.getByRole("checkbox", { name: "GPT-5 mini" }));
+    await userEvent.type(dialog.getByLabelText("搜索模型"), "20250929");
+    await userEvent.click(dialog.getByRole("button", { name: "取消全选" }));
+    await userEvent.clear(dialog.getByLabelText("搜索模型"));
+    expect(dialog.getByRole("checkbox", { name: "GPT-5 mini" })).toBeChecked();
+    expect(dialog.getByText(/添加 1 个.*移除 1 个/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.removeModel).toHaveBeenCalledExactlyOnceWith({ key: relayKey("claude-sonnet-4-5-20250929") });
+    expect(api.addModels).toHaveBeenCalledExactlyOnceWith({ connectionId: RELAY, models: [{ apiModel: "gpt-5-mini", providerFacts: {} }] });
+    const after = await api.list();
+    expect(after.connections.filter(c => c.connectionId !== RELAY)).toEqual(before.connections.filter(c => c.connectionId !== RELAY));
+    expect(after.connections.find(c => c.connectionId === RELAY)!.models.find(m => m.key === key)?.overrides).toEqual({ contextWindow: 12345 });
+    expect(screen.getByRole("button", { name: "展开 Claude Haiku 4.5" })).toBeInTheDocument();
+    const reopened = await picker();
+    expect(reopened.getByRole("checkbox", { name: "GPT-5 mini" })).toBeChecked();
+    expect(reopened.getByRole("checkbox", { name: /20250929/ })).not.toBeChecked();
+  });
+
+  it("获取可用模型：移除失败只重试剩余变更", async () => {
+    await openConnection(/^Claude 中转/);
+    const dialog = await picker();
+    await userEvent.click(dialog.getByRole("checkbox", { name: "GPT-5 mini" }));
+    await userEvent.click(dialog.getByRole("checkbox", { name: "qwen3-coder-plus" }));
+    api.removeModel.mockRejectedValueOnce(new Error("暂时无法移除"));
+    await userEvent.click(dialog.getByRole("button", { name: "保存" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("暂时无法移除");
+    await userEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.addModels).toHaveBeenCalledTimes(1);
+    expect(api.removeModel).toHaveBeenCalledTimes(2);
   });
 
   it("连接字段失焦即保存；倍率填错会退回原值；删除连接要点两次", async () => {

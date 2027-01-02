@@ -10,22 +10,32 @@ import { useSettingsSaveNotice } from "../SettingsPrimitives";
  */
 export function useModelConnections(onChanged?: () => void) {
   const [view, setView] = useState<ModelConnectionsView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const setError = useCallback((message: string | null) => {
+    setReadError(null);
+    setSaveError(message);
+  }, []);
   const notify = useSettingsSaveNotice();
   const changed = useRef(onChanged);
   changed.current = onChanged;
 
   const generation = useRef(0);
+  // 写入的 settingsChanged 可能比写入响应先到。回读尚未完成时仍要接收已保存的视图，
+  // 否则下一次写入会让这次回读也失效，部分失败后重试就会重复提交已成功的操作。
+  const applied = useRef(0);
   const reload = useCallback(async () => {
     const request = ++generation.current;
     try {
       const next = await modelConnectionsApi.list();
       if (request !== generation.current) return;
+      applied.current = request;
       setView(next);
-      setError(null);
+      // 后台刷新只能清除读取错误，不能替用户关掉保存失败提示。
+      setReadError(null);
     } catch (cause) {
       if (request !== generation.current) return;
-      setError(cause instanceof Error ? cause.message : "读取模型设置失败。");
+      setReadError(cause instanceof Error ? cause.message : "读取模型设置失败。");
     }
   }, []);
 
@@ -53,14 +63,17 @@ export function useModelConnections(onChanged?: () => void) {
       setError(result.error.message);
       return result;
     }
-    if (request === generation.current) setView(result.view);
+    if (request > applied.current) {
+      applied.current = request;
+      setView(result.view);
+    }
     setError(null);
     if (savedText !== null) notify(savedText);
     changed.current?.();
     return result;
-  }, [notify]);
+  }, [notify, setError]);
 
-  return { view, error, setError, reload, run };
+  return { view, error: saveError ?? readError, setError, reload, run };
 }
 
 export type ModelConnectionsController = ReturnType<typeof useModelConnections>;

@@ -121,6 +121,7 @@ export function ConnectionDetailPage({ connectionId, initialExpanded, initialPro
   const fetchModels = async () => {
     const version = routeVersion.current;
     setFetching(true);
+    controller.setError(null);
     try {
       if (saving.current && !(await saving.current)) return;
       if (routeVersion.current !== version) return;
@@ -142,14 +143,26 @@ export function ConnectionDetailPage({ connectionId, initialExpanded, initialPro
       setFetching(false);
     }
   };
-  const addModels = async (inputs: ConnectionModelInput[], savedText: string) => {
+  const addModels = async (inputs: ConnectionModelInput[], savedText: string | null) => {
     const result = await controller.run(() => modelConnectionsApi.addModels({ connectionId, models: inputs }), savedText);
     if (!result.ok) return false;
     flash(addedKeys(result.view, connectionId, inputs));
     return true;
   };
-  const addPicked = (picked: ProbedModel[]) =>
-    addModels(picked.map((model) => ({ apiModel: model.apiModel, providerFacts: model.providerFacts })), `已添加 ${picked.length} 个模型`);
+  const savePicked = async (add: ProbedModel[], remove: ConnectionModelView[]) => {
+    // 撤销条还在时重新勾选，保留原模型及其覆盖值，避免定时移除覆盖这次保存。
+    if (pending && add.some((model) => model.apiModel === pending.model.apiModel)) undo();
+    const inputs = add.filter((model) => model.apiModel !== pending?.model.apiModel)
+      .map(({ apiModel, providerFacts }) => ({ apiModel, providerFacts }));
+    // 先加后删。逐项使用服务端的移除规则，失败就停，已成功的变更由返回的连接视图回显。
+    if (inputs.length && !await addModels(inputs, remove.length ? null : "模型已保存")) return false;
+    for (const model of remove) {
+      const result = await controller.run(() => modelConnectionsApi.removeModel({ key: model.key }), model === remove.at(-1) ? "模型已保存" : null);
+      if (!result.ok) return false;
+      setExpanded((current) => toggled(current, model.key, false));
+    }
+    return true;
+  };
 
   const rows = models.map((model) => (
     <ModelRow
@@ -240,7 +253,9 @@ export function ConnectionDetailPage({ connectionId, initialExpanded, initialPro
           label={connection.label}
           probe={pick}
           onClose={() => setPick(null)}
-          onAdd={addPicked}
+          models={models}
+          error={controller.error}
+          onSave={savePicked}
         />
       ) : null}
     </>

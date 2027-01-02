@@ -90,7 +90,7 @@ export type ProbedModel = {
   /** 连接 /models 返回的字段；拿不到列表、退回目录时为空。 */
   providerFacts: ModelFacts;
   effective: EffectiveModel;
-  /** 已经在这个连接里了（只对 saved 探测有意义），弹窗里打勾置灰。 */
+  /** 探测时是否已经在这个连接里（只对 saved 探测有意义）。 */
   added: boolean;
 };
 
