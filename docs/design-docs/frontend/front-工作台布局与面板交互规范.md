@@ -56,6 +56,7 @@
 `WindowChromeBar` 是 `position: fixed; top: 0; height: var(--window-chrome-strip-height)`（44px）的浮层，z-index 在所有内容之上。它用与 `SplitView` 同源的三列 grid：左列宽 = 可见 Sidebar，中列 = 主区，右列 = 已打开的对象面板，宽度由 `WorkbenchLayout` 以 CSS 变量注入；左栏隐藏、右栏关闭或紧凑布局时，对应列退回只容纳窗口控制入口的边缘宽度。
 
 - 顶栏三列的空白与边距都能拖动窗口。`window-chrome-bar` 保持 `pointer-events: none`，只在按钮、标题区和操作组恢复指针命中。交互控件、标签和两条 14px 分隔条用 `-webkit-app-region: no-drag` 排除，保留点击、标签排序与调宽。拖窗范围到顶栏下沿为止。
+- 右栏和 Space 成员标签横向溢出时，只把可见滚动区整体标为 `no-drag`，包括其内部的标签间隙。Electron 会保留被裁掉的标签矩形，子元素需重置为 `initial`，否则滚动到两端时会挡住相邻的拖窗区。未溢出时按单个标签排除。
 - 底部分隔线只画在右侧对象面板列。
 - 右栏关闭时，边缘列只保留面板开关的稳定点击区；右栏打开后开关仍归右列，不跨 pane。
 
