@@ -10,8 +10,8 @@ export const BOARD_STATUS_FILL: Record<BoardLiveStatus, string> = {
   done: "bg-text-faint",
   "in-progress": "bg-operational",
   blocked: "bg-warning",
-  assigned: "bg-text-subtle/60",
-  planned: "bg-line",
+  assigned: "bg-text-subtle/80",
+  planned: "bg-toggle-off",
 };
 
 const BAR_SIZE = {
