@@ -20,6 +20,7 @@ import { hasNarrowInput } from "../roster/engine-agent";
 import { notifySpace } from "../toast/space-toast";
 import { ArchivedBanner } from "./ArchivedBanner";
 import { ServerPlace } from "./ServerMemberHeaderParts";
+import { useSpaceReplyComposer } from "./SpaceReplyAnnotations";
 import { SpaceStatusRow } from "./SpaceStatusRow";
 import { useSpaceAgentModel } from "./use-space-agent-model";
 
@@ -71,6 +72,7 @@ export const SpaceDock = memo(function SpaceDock({ spaceId, tabKey, sessionId, r
   const workspaceRoot = sessionRecord?.meta.workspaceRoot;
 
   const drafts = useSessionDrafts(localStore, sessionId);
+  const replyComposer = useSpaceReplyComposer();
   const draftRestore = useSessionLocalState(localStore, sessionId, selectDraft);
   const selectedSkills = useSessionLocalState(localStore, sessionId, selectSkills) ?? NO_SKILLS;
   const onSelectedSkillsChange = useCallback((skills: string[]) => {
@@ -203,6 +205,7 @@ export const SpaceDock = memo(function SpaceDock({ spaceId, tabKey, sessionId, r
         selectedWorkspaceRoot={workspaceRoot}
         draftRestore={draftRestore}
         {...drafts}
+        {...replyComposer}
         inputHistory={inputHistory}
         onExpandContext={isEngine ? undefined : openContext}
       />
