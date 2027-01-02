@@ -49,6 +49,12 @@
 
 `lint-typecheck`、`test-*`、`browser-regression`、`visual-a11y`、`build`、`site` 这些 job 自己不要设为必需：纯文档 PR 会跳过它们。分片 job 的 check 名还带片号（`包测试 (1/2)`、`桌面端测试 (2/3)`），改片数就改了名字，也不适合登记成必需检查。GitHub 把 job 级 `if` 跳过的必需 check 当作通过，但把「工作流因为 `paths` / `paths-ignore` 根本没触发」的必需 check 一直显示为 Expected 并卡住合并，所以 CodeQL、`agent-cli-binaries.yml`、`supply-chain-security.yml` 这类仍带工作流级路径过滤的 job 也不能设为必需。
 
+### 定位 CI 失败
+
+在仓库内登录 GitHub CLI 后，运行 `pnpm ci:diagnose --pr 309` 查该 PR 当前提交的 CI，或 `pnpm ci:diagnose --run 53135040349` 固定一次 ci.yml 运行。加 `--watch` 每 15 秒查询一次，看到首个失败作业或运行结束时返回，其他作业继续跑。退出码 0 表示运行成功，1 表示发现失败，2 表示取消、尚无结论或查询出错。只读 API，不重跑、不取消。
+
+输出包括作业链接、失败步骤、可识别的用例与本地复现参考。默认对照此前 5 次失败运行，可用 `--history 0` 关闭或指定 1 到 20。历史匹配按作业（忽略片号）、文件及用例标题比对。仅 main 的 push 计入主线记录，其他命中只列运行编号。PR 模式还会核对改动文件。重跑后通过、主线有相同记录、当前 PR 涉及失败文件都是线索，不能据此认定根因。日志过期或无法匹配时保留作业链接。没分到 runner 需要同时有取消状态、没有 runner 和执行步骤，以及 GitHub 明确的注解。
+
 ### 没分到 runner 时自动重跑
 
 GitHub 有时分不出托管 runner，近来是 macOS arm64：作业排队 15 分钟以上，被 GitHub 取消，一步都没跑，`CI 汇总` 少了一端的回执跟着失败。2026-12-18 到 12-23 的 CI 里有 62 个作业是这样，全是 `构建与原生验证 (macos-latest)`。
