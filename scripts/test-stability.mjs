@@ -39,7 +39,7 @@ export function targetFor(raw) {
   let target = raw.replaceAll("\\", "/").replace(/^\.\//, "");
   const workspace = readWorkspace(root);
   if (!workspace.some(pkg => pkg.name === target || pkg.dir === target)) {
-    if (!testFile.test(target) || posix.normalize(target) !== target || target.startsWith("../") || target.startsWith("/")) throw new Error("请指定包或测试文件");
+    if (!testFile.test(target) || posix.normalize(target) !== target || (target.includes("/") && !/^(apps|packages|scripts)\//.test(target))) throw new Error("请指定包或测试文件");
     if (basename(target) === target) {
       const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps", "packages", "scripts/test"],
         { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).split("\0").filter(file => posix.basename(file) === target && existsSync(join(root, file)));

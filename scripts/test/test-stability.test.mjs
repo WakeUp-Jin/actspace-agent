@@ -10,6 +10,7 @@ test("a unique test basename maps to the owning Vitest workspace, ambiguity neve
   assert.throws(() => targetFor("unknown.test.ts"), /找不到/);
   assert.throws(() => targetFor("apps/desktop/src/main/index.ts"), /测试文件/);
   assert.throws(() => targetFor("apps/desktop/../../package.json"), /测试文件/);
+  assert.throws(() => targetFor("../external.test.ts"), /测试文件/);
   assert.equal(targetFor("@actspace/desktop").cwd, "apps/desktop");
 });
 
