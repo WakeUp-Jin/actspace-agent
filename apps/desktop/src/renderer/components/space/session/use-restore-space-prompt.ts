@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ComposerAttachment, MessageBlock } from "@actspace/shared";
+import { responseAnnotationKey, type ComposerAttachment, type MessageBlock } from "@actspace/shared";
 import { sessionsApi } from "../../../api/sessions";
 import { returnMessageToInput } from "../../../session/return-to-input";
 import { isLocalSession } from "../../../target/locate-session";
@@ -51,10 +51,20 @@ export function useRestoreSpacePrompt(
       const restored = await Promise.all(draft.attachments.map(item => restoreAttachment(sessionId, item)));
       if (pending.current !== request) return;
       const attachments = restored.filter(item => item !== null);
-      // 读图期间仍可输入，放回时用此刻的文字、附件和批注合并。
+      // 放回时历史项排在前面。先排除与最新草稿冲突的批注，避免旧评论覆盖用户改写或清空的内容。
+      const current = localStore.get(sessionId).annotationDraft ?? [];
+      const ids = new Set(current.map(item => item.annotationId));
+      const ranges = new Set(current.map(responseAnnotationKey));
+      const responseAnnotations = draft.responseAnnotations.filter(item => {
+        const range = responseAnnotationKey(item);
+        if (ids.has(item.annotationId) || ranges.has(range)) return false;
+        ids.add(item.annotationId);
+        ranges.add(range);
+        return true;
+      });
       returnMessageToInput(localStore, sessionId, {
         text: draftText(user, draft.text),
-        options: { attachments, responseAnnotations: [...draft.responseAnnotations], fileReferences: [...draft.fileReferences] },
+        options: { attachments, responseAnnotations, fileReferences: [...draft.fileReferences] },
       }, attachments.length < restored.length ? { error: "部分附件无法读取，请重新添加。" } : {});
     } finally {
       if (pending.current === request) {
