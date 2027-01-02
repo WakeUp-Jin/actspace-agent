@@ -16,6 +16,9 @@
 - 只提交实际改动。先批量添加，再按当前连接里的模型键逐个移除。中途出错时停止并在弹窗显示原因，重试跳过已经保存的项。行内移除仍可撤销时，重新选中并保存会取消定时移除。
 - 先用旧实现复现已添加行点击后仍禁用、计数漏掉已有模型、筛选结果不能取消全选。补充复原、取消、纯移除、混合增删、重开、保留列表外模型和自定义配置、失败重试测试。
 
+- 独立验收在真实 Electron 中发现，部分失败后重试会重复提交前面已成功的操作。设置通知在写入响应之前到达，触发的回读让写入响应失效，下一次写入又让回读失效。现在按最后已应用的视图序号接收写入结果，继续丢弃过期回读。后台读取成功或失败都不会清掉保存错误。
+- 增加通知早于响应、延迟回读、回读失败、部分保存后重试或取消再重开的回归测试。隔离 Electron 中分别测试混合增删、纯移除及先添加失败再移除失败，核对实际调用记录，重试只再次移除了失败的那一项。
+
 ### 🧠 Design Intent (Why)
 
 原弹窗把已添加的行固定为勾选并禁用，提交入口只处理添加。现在探测结果决定候选范围，当前连接决定已安装状态。按差异保存可避免重建保留项，也不会误删本次探测没返回的模型。移除沿用服务端既有用途回落规则。
@@ -29,7 +32,9 @@
 
 - `apps/desktop/src/renderer/components/settings/models/FetchModelsDialog.tsx`
 - `apps/desktop/src/renderer/components/settings/models/ConnectionDetailPage.tsx`
+- `apps/desktop/src/renderer/components/settings/models/use-model-connections.ts`
 - `apps/desktop/src/renderer/test/model-settings.test.tsx`
+- `apps/desktop/src/renderer/test/model-picker-retry.test.tsx`
 - `packages/util/shared/src/model-connections.ts`（仅注释）
 - `docs/design-docs/frontend/front-设置页规范.md`
 - `docs/design-docs/frontend/front-组件与交互模式规范.md`

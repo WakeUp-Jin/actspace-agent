@@ -121,6 +121,7 @@ export function ConnectionDetailPage({ connectionId, initialExpanded, initialPro
   const fetchModels = async () => {
     const version = routeVersion.current;
     setFetching(true);
+    controller.setError(null);
     try {
       if (saving.current && !(await saving.current)) return;
       if (routeVersion.current !== version) return;
