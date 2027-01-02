@@ -45,9 +45,11 @@ export function packageOf(file, workspace) {
 
 /** 相对 base 的合并基点，工作区里改过的文件：已提交的、没提交的、没纳入版本管理的都算。 */
 export function changedFiles(repoRoot, base) {
-  const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\n").filter(Boolean);
-  const [mergeBase] = git("merge-base", "HEAD", base);
-  return { mergeBase, files: [...new Set([...git("diff", "--name-only", mergeBase), ...git("ls-files", "--others", "--exclude-standard")])].sort() };
+  const git = (...args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const mergeBase = git("merge-base", "HEAD", base).trim();
+  // -z 让 Git 按原名输出中文路径，避免 core.quotePath 使预检和改动测试漏掉包。
+  const names = git("diff", "--name-only", "-z", mergeBase) + git("ls-files", "-z", "--others", "--exclude-standard");
+  return { mergeBase, files: [...new Set(names.split("\0").filter(Boolean))].sort() };
 }
 
 /** 旧文件里有、新文件里没有的用例标题。用例总数没少就不报：改标题、换写法不算删。 */
@@ -96,6 +98,8 @@ function packageUnit(pkg, files = null) {
 }
 
 function withScriptTests(units, files) {
+  // 文件名不适合直接传给 shell 时，让脚本入口自己枚举全套脚本测试。
+  if (files?.some(file => !/^[\w./@-]+$/.test(file))) files = null;
   return units.flatMap((unit) => unit.id !== "scripts" ? [unit] : files === null ? [unit]
     : files.length === 0 ? [] : [{ ...unit, label: `脚本测试 ${files.length} 个文件`, command: `${unit.command} ${files.join(" ")}` }]);
 }
