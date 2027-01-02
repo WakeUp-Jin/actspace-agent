@@ -20,6 +20,9 @@ import { COORD_TAB, buildEvents, conversationEvents, dispatchMailLinks, tabInfo,
 import { EMPTY_NOTICE_INDEX, indexSpaceNotices } from "../model/space-notices";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import { selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
+import { isRemoteMember } from "../model/remote-member";
+import { hasNarrowInput } from "../roster/engine-agent";
+import { SpaceReplyAnnotations } from "./SpaceReplyAnnotations";
 import { SpaceDock, type SpaceDockTranscript } from "./SpaceDock";
 import { MemberHeader, WorktreeLine } from "./MemberHeader";
 import { SpaceBlank } from "./SpaceBlank";
@@ -246,6 +249,16 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-surface" aria-label={`${info?.name ?? "对话"}的对话`}>
+      <SpaceReplyAnnotations
+        key={sessionId}
+        sessionId={sessionId}
+        localStore={localStore}
+        messages={messages}
+        scrollContainerRef={stick.scrollRef}
+        readOnly={archived || offline || !info}
+        inputLocked={live.isStreaming && !(isCoordinator && isLocalSession(sessionId))}
+        textOnly={!isLocalSession(sessionId) || hasNarrowInput(info?.agentId) || Boolean(member && isRemoteMember(member))}
+      >
       <SpaceFileScope spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} record={sessionRecord} messages={transcript.messages}>
         <div className="relative min-h-0 flex-1">
           <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={earlier.onScroll} onWheel={earlier.onWheel} onKeyDown={earlier.onKeyDown} aria-label="对话消息">
@@ -291,6 +304,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
         </div>
       </SpaceFileScope>
       <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={dockTranscript} onSent={stick.scrollToBottom} onOpenAttachmentPreview={previewDraftAttachment} />
+      </SpaceReplyAnnotations>
     </section>
   );
 }

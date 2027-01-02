@@ -5,8 +5,9 @@ import { Button } from "../ui/Button";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/Popover";
 import { collectAnnotatableText, createAnnotationDraft, rangeToOffsets } from "./response-annotation-text";
 
+type TextQuote = { canQuote: (messageId: string) => boolean; append: (text: string) => void };
 type MenuState = {
-  draft: ResponseAnnotationReference;
+  action: { kind: "annotation"; draft: ResponseAnnotationReference } | { kind: "text"; messageId: string; text: string };
   /** 选区最后一行的矩形：菜单挂在它右下方。 */
   anchor: { top: number; bottom: number; right: number };
 };
@@ -25,23 +26,28 @@ function lastLineRect(range: Range): DOMRect {
 }
 
 /** 当前选区能否批注：起终点在同一条可批注回复内、映射得到偏移、且不超长。 */
-function readSelection(canAnnotate: (messageId: string) => boolean): MenuState | null {
+function readSelection(container: HTMLElement | null, canAnnotate: (messageId: string) => boolean, textQuote?: TextQuote): MenuState | null {
   const selection = document.getSelection();
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
   const reply = closestReply(range.startContainer);
-  if (!reply || reply !== closestReply(range.endContainer)) return null;
+  if (!reply || !container?.contains(reply) || reply !== closestReply(range.endContainer)) return null;
   const messageId = reply.dataset.assistantMessageId;
-  if (!messageId || !canAnnotate(messageId)) return null;
+  if (!messageId) return null;
+  const annotate = canAnnotate(messageId);
+  if (!annotate && !textQuote?.canQuote(messageId)) return null;
   const root = reply.querySelector<HTMLElement>("[data-annotation-root]");
   if (!root) return null;
   const model = collectAnnotatableText(root);
   const offsets = rangeToOffsets(model, range, root);
   if (!offsets) return null;
-  if (codePointLength(model.text.slice(offsets.start, offsets.end)) > COMPOSER_REFERENCE_LIMITS.maxSelectedTextCodePoints) return null;
+  const text = model.text.slice(offsets.start, offsets.end);
+  if (codePointLength(text) > COMPOSER_REFERENCE_LIMITS.maxSelectedTextCodePoints) return null;
   const rect = lastLineRect(range);
   return {
-    draft: createAnnotationDraft(model, offsets.start, offsets.end, messageId),
+    action: annotate
+      ? { kind: "annotation", draft: createAnnotationDraft(model, offsets.start, offsets.end, messageId) }
+      : { kind: "text", messageId, text },
     anchor: { top: rect.top, bottom: rect.bottom, right: rect.right },
   };
 }
@@ -56,7 +62,9 @@ export function ResponseSelectionMenu({
   scrollContainerRef,
   canAnnotate,
   onAddAnnotation,
+  textQuote,
 }: {
+  textQuote?: TextQuote;
   scrollContainerRef: RefObject<HTMLElement | null>;
   canAnnotate: (messageId: string) => boolean;
   onAddAnnotation: (annotation: ResponseAnnotationReference) => void;
@@ -75,7 +83,7 @@ export function ResponseSelectionMenu({
     let dragging = false;
     const evaluate = () => {
       frame = null;
-      setState(readSelection(canAnnotate));
+      setState(readSelection(scrollContainerRef.current, canAnnotate, textQuote));
     };
     const schedule = () => {
       if (frame === null) frame = window.requestAnimationFrame(evaluate);
@@ -109,7 +117,7 @@ export function ResponseSelectionMenu({
       document.removeEventListener("selectionchange", handleSelectionChange);
       scroller?.removeEventListener("scroll", close);
     };
-  }, [canAnnotate, scrollContainerRef]);
+  }, [canAnnotate, scrollContainerRef, textQuote]);
 
   if (!state) return null;
   return (
@@ -136,13 +144,18 @@ export function ResponseSelectionMenu({
           // 按下时不让按钮抢走焦点，否则原生选区会先被清掉。
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
-            onAddAnnotation(state.draft);
+            const { action } = state;
+            if (action.kind === "annotation") {
+              if (canAnnotate(action.draft.assistantMessageId)) onAddAnnotation(action.draft);
+            } else if (textQuote?.canQuote(action.messageId)) {
+              textQuote.append(action.text);
+            }
             document.getSelection()?.removeAllRanges();
             setState(null);
           }}
         >
           <MessageSquarePlus size={15} aria-hidden="true" />
-          添加到对话
+          {state.action.kind === "annotation" ? "添加到对话" : "引用为文本"}
         </Button>
       </PopoverContent>
     </Popover>
