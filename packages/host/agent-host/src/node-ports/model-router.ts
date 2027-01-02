@@ -56,7 +56,7 @@ export class HostModelRouter implements LlmAdapter {
       const cacheRetention = mode === "off" ? "none" : mode ?? options.cacheRetention ?? "short";
       options = Object.freeze({ ...options, cacheRetention });
     }
-    const prepared = adapters.get(entry)!.prepare({ ...input, request: { ...input.request, options, model: entry.model, contextWindow: modelFacts.contextWindow } }, modelFacts, pricing, catalog);
+    const prepared = adapters.get(entry)!.prepare({ ...input, request: { ...input.request, options, model: entry.model, contextWindow: modelFacts.contextWindow, maxOutputTokens: modelFacts.maxTokens } }, modelFacts, pricing, catalog);
     const bind = (call: LlmPreparedAdapterCall): LlmPreparedAdapterCall => ({
       request: Object.freeze({ ...call.request, modelIdentity }),
       dispatch: dispatch => call.dispatch({ ...dispatch, credential: { apiKey: entry.apiKey, baseUrl: entry.baseUrl } }),

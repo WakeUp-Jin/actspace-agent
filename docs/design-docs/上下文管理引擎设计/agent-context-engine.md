@@ -154,7 +154,7 @@ Agent Loop 在每个 Step 开始时根据当前注册、开关和作用域生成
 - **受管截图**：[工具图片筛选](../../../packages/context/context-engine/src/tool-images.ts)仅针对 `imageHistory`。每条可见工具流从同会话最近 12 条捕获候选与本 Step 的显式回看中，匹配当前有效对话里仍存在的记录。回看解析成功先占一个名额。再从新到旧扫描近期截图，重复帧只显示一次，但仍占近期名额，不再向前补足。读取失败的帧不占名额。`computer_use` 最多 3 张。解析失败给文字，未选中的截图略去。普通图片不套用这条上限。摘要请求另见[压缩输入](agent-context-compaction.md)。
 - 工具 = `content.tools`（说明文字已经过文本应用步骤）。
 
-**主循环派发前的硬容量检查**：每次准备后按实际消息、工具和选项重新计算。输入估算已达到窗口，或输入估算加请求明确预留的 `maxTokens` 后超过窗口，就释放调用并报 `Context exceeds model capacity`。窗口无效或未知时跳过。这里的预留与 SDK 最终给出的默认输出预算分开。
+**主循环派发前的硬容量检查**：每次准备后按实际消息、工具和选项重新计算。输入估算已达到窗口，或输入估算加请求明确预留的 `maxTokens` 后超过窗口，就释放未派发调用并尝试[一次超限压缩恢复](agent-context-compaction.md)。没有成功替换或重建后仍然超限时，报 `Context exceeds model capacity`。窗口无效或未知时跳过。这里的预留与 SDK 最终给出的默认输出预算分开。
 
 **重试会重新组装。** 每次换新的 `requestId`，重新组装、转换并校验容量。钩子仍能改写消息和工具，路由与模型只接受首次选择。主循环沿用首次注册和已准备的适配器绑定，见[LLM Core Pi](../agent-plugin-runtime/agent-llm-core-pi.md)第 13 节。
 

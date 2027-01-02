@@ -15,6 +15,8 @@ export type ResolvedLlmRequest = {
   readonly credentialRef: string;
   /** Non-secret model facts resolved before dispatch and safe to persist in a request snapshot. */
   readonly contextWindow?: number | null;
+  /** Model output ceiling, independent of the requested options.maxTokens. */
+  readonly maxOutputTokens?: number | null;
   readonly modelIdentity?: import("@actspace/shared").RequestModelIdentity;
 };
 

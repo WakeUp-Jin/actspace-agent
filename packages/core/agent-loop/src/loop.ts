@@ -54,6 +54,8 @@ export type AgentLoopLiveEvent = LiveIdentity & (
 type WithoutSession<T> = T extends unknown ? Omit<T, "sessionId"> : never;
 
 export type LoopExecutionConfiguration = Pick<RunTurnInput, "model" | "thinkingEnabled" | "speed" | "reasoningEffort" | "selectedSkillIds">;
+class ContextCapacityError extends Error {}
+
 /** 一个 Step 里各次请求（首次和重试）共用的输入。 */
 type StepRequestInput = {
   readonly agentRunId: string;
@@ -66,6 +68,7 @@ type StepRequestInput = {
   readonly budgetSummary: boolean;
   readonly extensions: readonly ContextSource[];
   readonly compaction: ContextCompactor | undefined;
+  overflowAttempted: boolean;
   readonly signal: AbortSignal;
 };
 /** 已写下请求记录、等待派发的一次请求。 */
@@ -177,7 +180,7 @@ export class AgentLoop {
         await this.options.session.append(coreEvent("step/start", { turnId, stepId, agentRunId, stepIndex: stepCount, ...(isRecord(preStep) ? { metadata: preStep as RuntimeJsonValue } : {}) }));
         // 每步读取生效的工具，重试沿用本步清单。收尾只禁止调用，仍发送定义。
         const budgetSummary = stepCount === this.options.descriptor.maxSteps;
-        const step: StepRequestInput = { agentRunId, turnId, stepId, mode, modeRevision, configuration, tools: this.toolDefinitions(mode), extensions, budgetSummary, compaction, signal: controller.signal };
+        const step: StepRequestInput = { agentRunId, turnId, stepId, mode, modeRevision, configuration, tools: this.toolDefinitions(mode), extensions, budgetSummary, compaction, overflowAttempted: false, signal: controller.signal };
         let request = await this.openRequest(step, 1);
         const retryPolicy = request.origin.registration.retryPolicy ?? DEFAULT_LLM_RETRY_POLICY;
         let output: Awaited<ReturnType<typeof collectStream>> | undefined;
@@ -204,7 +207,22 @@ export class AgentLoop {
           }
           if (output.failure === null) break;
           const recovery = requestRecoveryOf(await this.#events.waterfall("agent/request-error", { requestId, turnId, stepId, attempt, failure: output.failure }, () => undefined));
-          const delayMs = recovery?.kind === "abort" || output.aborted || output.sawObservableDelta ? null : recovery?.kind === "retry" ? (recovery.delayMs ?? retryDelay(retryPolicy, output.failure, attempt)) : retryDelay(retryPolicy, output.failure, attempt);
+          const blocked = recovery?.kind === "abort" || output.aborted || output.sawObservableDelta;
+          let delayMs: number | null = null;
+          if (!blocked && output.failure.kind === "context-overflow") {
+            // A rejected request has not run any tools. Only retry after a durable replacement,
+            // using the same Step, captured route and normal retry accounting.
+            try {
+              if (await this.recoverOverflow(step)) delayMs = 0;
+            } catch (error) {
+              if (!controller.signal.aborted || this.options.session.durabilityState === "blocked") throw error;
+              // The provider already returned this attempt. Settle its exact usage below
+              // instead of leaving an open request for outcome-unknown recovery.
+              output.aborted = true;
+            }
+          } else if (!blocked) {
+            delayMs = (recovery?.kind === "retry" ? recovery.delayMs : undefined) ?? retryDelay(retryPolicy, output.failure, attempt);
+          }
           if (delayMs === null) {
             // Failed partial tool calls must never enter the model surface or execute.
             const partialContent = output.content.filter(block => block.type !== "tool-call");
@@ -301,7 +319,7 @@ export class AgentLoop {
   }
 
   /** 一个 Step 里的一次请求，首次和重试共用：组装上下文、准备调用、写下请求记录。派发由调用方做。 */
-  private async openRequest(step: StepRequestInput, attempt: number, previous?: StepRequest): Promise<StepRequest> {
+  private async openRequest(step: StepRequestInput, attempt: number, previous?: Pick<StepRequest, "origin" | "routeId" | "model">): Promise<StepRequest> {
     const { turnId, stepId, mode, configuration, budgetSummary } = step;
     const sessionId = this.options.session.header.sessionId;
     const runtime = { mode, selectedSkillIds: configuration.selectedSkillIds ?? [], budgetSummary };
@@ -352,7 +370,7 @@ export class AgentLoop {
     const origin = previous?.origin ?? prepared;
     // 准备好之后、派发之前出任何错都释放：没派发的调用不会自己归还 lease，路由注销会等到超时后报错。
     try {
-      const estimate = this.checkContextCapacity({ ...converted.input, messages: prepared.request.messages, tools: prepared.request.tools, options: prepared.request.options }, prepared.request.contextWindow ?? null, () => prepared.release());
+      const estimate = this.checkContextCapacity({ ...converted.input, messages: prepared.request.messages, tools: prepared.request.tools, options: prepared.request.options }, prepared.request.contextWindow ?? null);
       const contextWindow = prepared.request.contextWindow ?? null;
       converted = { ...converted, context: await converted.engine.recordPrepared(converted.context, { modelKey: `${prepared.request.routeId}/${prepared.request.model}`, label: prepared.request.model, contextWindow, autoCompactAtTokens: step.compaction?.threshold?.(contextWindow) ?? null }) };
       const metadata: PreparedRequestMetadata = {
@@ -370,8 +388,22 @@ export class AgentLoop {
       return { requestId, converted, prepared, origin, routeId, model, estimate, visibleToolNames };
     } catch (error) {
       prepared.release();
+      if (error instanceof ContextCapacityError && await this.recoverOverflow(step)) {
+        // No header was written and nothing was dispatched. Rebuild against the new Surface.
+        return this.openRequest(step, attempt, { origin, routeId, model });
+      }
       throw error;
     }
+  }
+
+  private async recoverOverflow(step: StepRequestInput): Promise<boolean> {
+    if (!step.compaction || step.overflowAttempted || step.signal.aborted) return false;
+    step.overflowAttempted = true;
+    const before = this.options.session.journal.surface.replaceGeneration;
+    const changed = await this.autoCompact(step.compaction, { contextWindow: null, inputTokens: 0, outputTokens: 0 },
+      { agentRunId: step.agentRunId, turnId: step.turnId }, step.signal, true);
+    step.signal.throwIfAborted();
+    return changed && this.options.session.journal.surface.replaceGeneration !== before;
   }
 
   private candidate(input: import("@actspace/prompt").AssemblyInput, tools: readonly RuntimeJsonValue[], requestOptions: RuntimeJsonValue): import("@actspace/prompt").LogicalRequestCandidate {
@@ -432,13 +464,12 @@ export class AgentLoop {
   }
 
   /** 返回这次请求输入的估算 token 数；窗口大小未知时不检查，返回 null。 */
-  private checkContextCapacity(input: import("@actspace/context-engine").LlmInput, capacity: number | null, release: () => void): number | null {
+  private checkContextCapacity(input: import("@actspace/context-engine").LlmInput, capacity: number | null): number | null {
     if (capacity === null || !Number.isFinite(capacity) || capacity <= 0) return null;
     const estimate = estimateRequestInput(input);
     const reserve = Math.max(0, input.options.maxTokens ?? 0);
     if (estimate >= capacity || estimate + reserve > capacity) {
-      release();
-      throw new Error(`Context exceeds model capacity (${estimate} estimated input tokens + ${reserve} requested output tokens / ${capacity}). Reduce input or compact the conversation before continuing.`);
+      throw new ContextCapacityError(`Context exceeds model capacity (${estimate} estimated input tokens + ${reserve} requested output tokens / ${capacity}). Reduce input or compact the conversation before continuing.`);
     }
     return estimate;
   }
@@ -471,13 +502,13 @@ export class AgentLoop {
   }
 
   /** One attempt per safe point; failed summaries keep the original Surface. */
-  private async autoCompact(compaction: ContextCompactor, usage: import("@actspace/context-engine").CompactionUsage, ids: { agentRunId: string; turnId: string }, signal: AbortSignal): Promise<boolean> {
+  private async autoCompact(compaction: ContextCompactor, usage: import("@actspace/context-engine").CompactionUsage, ids: { agentRunId: string; turnId: string }, signal: AbortSignal, overflow = false): Promise<boolean> {
     let startedAt: number | null = null;
     let removedCount = 0;
     let outcome: import("@actspace/context-engine").CompactionOutcome | null = null;
     try {
       const compacted = await compaction.maybeCompact(this.options.session, usage, {
-        signal,
+        signal, overflow,
         onStarted: ({ entryCount }) => {
           startedAt = Date.now();
           removedCount = entryCount;

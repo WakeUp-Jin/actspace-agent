@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createCompactionTransaction, type SessionEventCandidateV1, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { Context } from "./types.js";
-import { contextEvents, latestContextEvent, type ContextSession } from "./supplements.js";
+import { latestContextEvent, type ContextSession } from "./supplements.js";
 import { ESTIMATOR_VERSION, contextSummaryKeys, estimateConversationNode } from "@actspace/shared";
 
 export interface CompactionSession extends ContextSession {
@@ -25,6 +25,8 @@ export type CompactionOutcome = {
   readonly beforeEstimated?: true;
 };
 export type CompactionObserver = {
+  /** The current request cannot be sent. Bypass normal pressure and cooldown checks. */
+  readonly overflow?: boolean;
   readonly onStarted?: (info: { readonly entryCount: number }) => void;
   readonly onFinished?: (outcome: CompactionOutcome) => void;
   readonly signal?: AbortSignal;
@@ -34,7 +36,7 @@ export type CompactionUsage = { readonly inputTokens: number; readonly outputTok
 export interface ContextCompactionStrategy {
   threshold?(contextWindow: number | null): number | null;
   shouldCompact(usage: CompactionUsage): boolean;
-  select(context: Context): CompactionRegion | null;
+  select(context: Context, overflow?: boolean): CompactionRegion | null;
   summarize(context: Context, region: CompactionRegion, signal?: AbortSignal): Promise<CompactionResult>;
 }
 export interface ContextCompactor {
@@ -55,6 +57,8 @@ export type ContextHydrator = { hydrate(context: Context, session: CompactionSes
 export class ContextCompactionCoordinator implements ContextCompactor {
   private strategy?: ContextCompactionStrategy;
   private disclosure?: CompactionDisclosure;
+  // O(1) per safe point. A session is eligible again after 1, 2, 4, ... 32 skipped checks.
+  private readonly failures = new WeakMap<CompactionSession, { delay: number; skip: number }>();
   private readonly pending = new WeakMap<CompactionSession, Promise<unknown>>();
 
   register(strategy: ContextCompactionStrategy): () => void {
@@ -73,11 +77,19 @@ export class ContextCompactionCoordinator implements ContextCompactor {
     return disclosure?.hydrate ? { hydrate: (context, session) => disclosure.hydrate!(context, session) } : undefined;
   }
   withStrategy(strategy: ContextCompactionStrategy): ContextCompactor {
-    return { threshold: capacity => strategy.threshold?.(capacity) ?? null, compact: (session, observer) => this.perform(session, strategy, observer, "manual"), maybeCompact: (session, usage, observer) => strategy.shouldCompact(usage) ? this.perform(session, strategy, observer, "auto") : Promise.resolve(false) };
+    return { threshold: capacity => strategy.threshold?.(capacity) ?? null, compact: (session, observer) => this.perform(session, strategy, observer, "manual"), maybeCompact: (session, usage, observer) => this.automatic(session, strategy, usage, observer) };
   }
   threshold(capacity: number | null): number | null { return this.strategy?.threshold?.(capacity) ?? null; }
   async maybeCompact(session: CompactionSession, usage: CompactionUsage, observer?: CompactionObserver): Promise<boolean> {
-    return this.strategy?.shouldCompact(usage) ? this.perform(session, this.strategy, observer, "auto") : false;
+    return this.strategy ? this.automatic(session, this.strategy, usage, observer) : false;
+  }
+  private async automatic(session: CompactionSession, strategy: ContextCompactionStrategy, usage: CompactionUsage, observer?: CompactionObserver): Promise<boolean> {
+    if (!observer?.overflow) {
+      if (!strategy.shouldCompact(usage)) return false;
+      const backoff = this.failures.get(session);
+      if (backoff && backoff.skip > 0) { backoff.skip--; return false; }
+    }
+    return this.perform(session, strategy, observer, "auto");
   }
   async compact(session: CompactionSession, observer?: CompactionObserver): Promise<boolean> {
     if (!this.strategy) throw new Error("Context compaction capability is unavailable.");
@@ -89,23 +101,35 @@ export class ContextCompactionCoordinator implements ContextCompactor {
       if (await this.disclosure?.recover(session)) return true;
       observer?.signal?.throwIfAborted();
       const surface = session.journal.surface;
+      // Append increases count. Any replacement increments the generation, including 1 → 1.
+      const unchanged = () => surface.replaceGeneration === session.journal.surface.replaceGeneration && surface.entries.length === session.journal.surface.entries.length;
       const context: Context = { request: { sessionId: session.header.sessionId, requestId: `compaction:${randomUUID()}`, routeId: "utility", model: "default", options: {} },
         content: { system: { sections: [], modelFacts: [] }, conversation: surface, supplements: [], tools: [] },
-        status: { throughJournalSeq: session.lastSeq, cycle: 0, paths: [], facts: [], plugins: { "actspace.context.compaction": { summaryIds: surface.entries.flatMap(entry => { const seq = entry.sourceEventSeqs.reduce((a, b) => Math.max(a, b), -1); const event = contextEvents(session, seq, seq + 1).next().value; return event?.surface?.kind === "replace" ? [entry.node.messageId] : []; }) } } },
+        status: { throughJournalSeq: session.lastSeq, cycle: 0, paths: [], facts: [], plugins: { "actspace.context.compaction": { summaryIds: surface.entries.flatMap(entry => entry.compactionId !== undefined ? [entry.node.messageId] : []) } } },
       };
-      const region = strategy.select(context);
+      const region = strategy.select(context, observer?.overflow);
       if (!region) return false;
       const started = Date.now();
       try { observer?.onStarted?.({ entryCount: region.end - region.start }); } catch { /* Progress observers cannot change durability. */ }
       await session.flush();
-      const result = await strategy.summarize(context, region, observer?.signal);
+      let result: CompactionResult;
+      try {
+        result = await strategy.summarize(context, region, observer?.signal);
+      } catch (error) {
+        if (trigger === "auto" && !observer?.signal?.aborted) {
+          const delay = Math.min(32, Math.max(1, (this.failures.get(session)?.delay ?? 0) * 2));
+          this.failures.set(session, { delay, skip: delay });
+        }
+        throw error;
+      }
       observer?.signal?.throwIfAborted();
       if (!result.content.trim()) throw new Error("Compaction returned an empty summary.");
-      if (surface.replaceGeneration !== session.journal.surface.replaceGeneration || JSON.stringify(surface.entries) !== JSON.stringify(session.journal.surface.entries)) return false;
+      if (!unchanged()) return false;
       const content: RuntimeJsonValue = result.metadata === undefined ? result.content : { text: result.content, metadata: result.metadata };
       const compactionId = randomUUID();
       await this.disclosure?.prepare(session, context, region, result, compactionId);
-      if (surface.replaceGeneration !== session.journal.surface.replaceGeneration || JSON.stringify(surface.entries) !== JSON.stringify(session.journal.surface.entries)) return false;
+      if (!unchanged()) return false;
+      observer?.signal?.throwIfAborted();
       const durationMs = Math.max(0, Date.now() - started);
       // The trigger's pressure value mixes estimates, so both manual and auto runs recount from the journal.
       const summary = { kind: "user" as const, messageId: `compaction-${randomUUID()}`, content };
@@ -115,6 +139,7 @@ export class ContextCompactionCoordinator implements ContextCompactor {
         contributorIds: ["core/compaction"], summaryDigest: createHash("sha256").update(JSON.stringify(content)).digest("hex"), durationMs, stats, replacedTokens, estimatorVersion: ESTIMATOR_VERSION });
       await session.appendMany(transaction);
       await session.flush();
+      this.failures.delete(session);
       await this.disclosure?.applied(session, compactionId);
       try { observer?.onFinished?.({ compactionId, entryCount: region.end - region.start, durationMs, ...stats }); } catch { /* Progress observers cannot change durability. */ }
       return true;
