@@ -7,7 +7,9 @@ import type { SpaceModel } from "../components/space/model/space-store";
 import { SpaceSessionView } from "../components/space/session/SpaceSessionView";
 import { MOCK_REMOTE_IDS, MOCK_SPACE_IDS } from "../mock/space-fixture";
 import { setupBridge } from "./helpers/bridge";
-import { makeModel } from "./space-panel-fixtures";
+import { makeModel, makeSpaceQueue } from "./space-panel-fixtures";
+
+const queue = makeSpaceQueue();
 
 // 远程成员有会话、但读不出来（会话投影报错）：连不上写「连不上」，在线时写原始原因。
 
@@ -30,6 +32,7 @@ vi.mock("../components/right-panel/side-chat/side-chat-runtime", async (importOr
   useSideChatRuntime: () => ({
     localStore: { get: () => ({}), update: vi.fn(), subscribe: () => () => undefined },
     sessionStore: {},
+    queue,
     retain: () => () => undefined,
     markRead: vi.fn(),
     restoreApprovals: h.restore,

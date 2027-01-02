@@ -7,7 +7,9 @@ import { EARLIER_PAGES_PER_REQUEST, REVEAL_TURNS, TAIL_TURNS } from "../componen
 import { SpaceSessionView } from "../components/space/session/SpaceSessionView";
 import { MOCK_SPACE_IDS } from "../mock/space-fixture";
 import { setupBridge } from "./helpers/bridge";
-import { makeModel } from "./space-panel-fixtures";
+import { makeModel, makeSpaceQueue } from "./space-panel-fixtures";
+
+const queue = makeSpaceQueue();
 
 // 切到一个标签时只挂消息流末尾一段；更早的往上滚到接近顶部时接上，先挂已经读到的，再读上一页。
 
@@ -53,6 +55,7 @@ vi.mock("../components/right-panel/side-chat/side-chat-runtime", async (importOr
   useSideChatRuntime: () => ({
     localStore: { get: () => ({}), update: vi.fn(), subscribe: () => () => undefined },
     sessionStore: {},
+    queue,
     retain: () => () => undefined,
     markRead: vi.fn(),
     restoreApprovals: vi.fn(async () => undefined),

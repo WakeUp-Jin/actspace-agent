@@ -12,7 +12,9 @@ import { SpaceSessionView } from "../components/space/session/SpaceSessionView";
 import { MembersSection } from "../components/space/settings/MembersSection";
 import { MOCK_REMOTE_IDS, MOCK_SPACE_IDS } from "../mock/space-fixture";
 import { setupBridge } from "./helpers/bridge";
-import { makeMember, makeModel } from "./space-panel-fixtures";
+import { makeMember, makeModel, makeSpaceQueue } from "./space-panel-fixtures";
+
+const queue = makeSpaceQueue();
 
 // 界面四处（V2-04 第 2.7、3、6.4 节）：按地址打开成员面板、首次调用前的空面板和「连不上」、
 // 远程成员托盘的「本会话都允许」和「完全权限」（按收据显示生效权限）、「当 Agent」只在服务器的默认 Agent 成员上。
@@ -29,7 +31,7 @@ vi.mock("../session", async (importOriginal) => ({
 }));
 vi.mock("../components/right-panel/side-chat/side-chat-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../components/right-panel/side-chat/side-chat-runtime")>()),
-  useSideChatRuntime: () => ({}),
+  useSideChatRuntime: () => ({ queue }),
 }));
 
 const REMOTE = MOCK_SPACE_IDS.remote;

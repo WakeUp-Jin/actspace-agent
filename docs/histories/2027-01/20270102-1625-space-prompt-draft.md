@@ -23,13 +23,14 @@
 ### Unverified & Leftovers（未验证与遗留）
 
 - 旧实现上 5 个入口用例均因找不到按钮而失败。修复后 10 个相关测试文件共 97 项通过，其中新增 8 项。隔离 Chromium 的桌面 renderer 使用模拟的已停止回合、运行中成员和图片，检查 1320px 与 480px 浅深色界面、键盘与鼠标、选区、焦点、草稿、附件、批注及新按钮的 axe 规则。
-- 此次未通过真实 Electron、Host 或模型执行端到端发送。非图片附件按原会话内的 ID 复用，文件可用性沿用发送时的检查。未运行全仓测试。
+- 联合验收时，离线 4 项和尾部加载 12 项在挂载正文时因模拟运行时缺少队列而失败。生产入口始终提供任务队列。给这两组和远程成员模拟补齐同一类型的队列，各文件独立实例，保留原断言。远程成员的投影替身未挂载正文，原有 20 项在补修前已通过。串行复测 9 个相关文件 90 项通过，扩大到 Space 和共享夹具使用方后 56 个文件 737 项通过。桌面端类型、lint、守卫数据、性能守卫、规模与高频路径检查通过。
+- 桌面交互验收在 Electron 与本地 Host 确认手动新发、图片与文本附件内容、批注和已有队列不变。缺图时提示重新添加，缺失非图片附件的本地缓存时发送会保留草稿，但通用错误没有指出文件名。未覆盖真实模型回复，未运行全仓测试。
 
 ### 📁 Files Modified
 
 - `apps/desktop/src/renderer/components/space/session/{SpaceStream,SpaceSessionView,SpaceDock}.tsx`
 - `apps/desktop/src/renderer/components/space/session/use-restore-space-prompt.ts`
 - `apps/desktop/src/renderer/components/composer/ResponseAnnotationPill.tsx`
-- `apps/desktop/src/renderer/test/space-prompt-draft.test.tsx`
+- `apps/desktop/src/renderer/test/space-{prompt-draft,session-offline,session-tail,remote-member}.test.tsx`、`apps/desktop/src/renderer/test/space-panel-fixtures.ts`
 - `docs/design-docs/frontend/front-中间消息区规范.md`、`docs/design-docs/多智能体协作/front-space-V1-界面规范.md`
 - `apps/site/src/content/docs/space.md`、`docs/releases/feature-release-notes.md`
